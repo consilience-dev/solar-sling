@@ -6,6 +6,7 @@ import { Hud } from './hud';
 import { aim, Controls, type Engine, type Held, noHands, nothingHeld } from './input';
 import type { FlightReport } from './results';
 import { SketchView } from './sketch-view';
+import { Sound } from './sound';
 import { applySettings, loadSettings, type Settings, saveSettings, sliderValues } from './tune';
 import type { FlightView, Gauges } from './view';
 
@@ -16,6 +17,11 @@ const TUNING = {
   longestFrame: 0.1,
   /** Rapidity at the start: 66% of light speed. */
   entryW: 0.8,
+  /**
+   * The model's numbers that this page starts from differently. A full tank: somebody who leans on thrust
+   * for the whole flight and takes the wisps on the way should still have control at the last gate.
+   */
+  model: { startFuel: 100 } satisfies Partial<momentum.FlightTuning>,
   firstSeed: 1,
   /** Seconds the end of a flight is left on screen before the card comes up. */
   cardDelay: 0.6,
@@ -55,9 +61,12 @@ class Page {
   private readonly controls: Controls;
   private readonly hud: Hud;
   private readonly view: FlightView;
+  private readonly sound = new Sound();
   private readonly bothEngines = TUNING.bothEngines.includes(window.location.hash);
   private settings: Settings = loadSettings();
-  private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING };
+  private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
+  /** A test pilot that flies in place of the hands, for checks and pictures. */
+  private pilot: momentum.Pilot | null = null;
   private seed = TUNING.firstSeed;
   private flight: Flight;
   private readonly prev: Flight;
@@ -111,6 +120,8 @@ class Page {
   }
 
   private begin(): void {
+    // Called from a click or a key, which is when a browser lets a page start its sound.
+    this.sound.start(this.seed);
     this.hud.hideCard();
     this.controls.release();
     this.flying = true;
@@ -127,6 +138,7 @@ class Page {
     this.frameSum = 0;
     this.frameWorst = 0;
     this.hud.resetLadder();
+    this.sound.reset();
     this.begin();
   }
 
@@ -140,6 +152,8 @@ class Page {
   private command(now: number): void {
     for (const command of this.controls.commands()) {
       if (command === 'tune') this.hud.togglePanel();
+      else if (command === 'mute')
+        this.hud.toast(this.sound.toggle() ? 'Sound off' : 'Sound on', now);
       else if (command === 'frames') this.showFrames = !this.showFrames;
       else if (this.hud.cardUp) {
         // With a card up, R and Enter start or restart, N takes the next course.
@@ -183,7 +197,7 @@ class Page {
       },
       this.hands,
     );
-    momentum.stepFlight(s, toModel(this.hands), TUNING.step);
+    momentum.stepFlight(s, this.pilot ? this.pilot(s) : toModel(this.hands), TUNING.step);
     for (const event of s.events) this.events.push(event);
     this.pointing[this.settings.engine] += TUNING.step;
   }
@@ -191,6 +205,8 @@ class Page {
   /** Advances by `dt` real seconds and draws. `now` is the page's clock in seconds. */
   frame(dt: number, now: number): void {
     this.command(now);
+    if (!this.flying) this.controls.read(this.held);
+    if (this.controls.controllerJoined()) this.hud.toast('Controller connected', now);
     const s = this.flight;
     if (this.flying && s.outcome === null) {
       this.carry += Math.min(dt, TUNING.longestFrame);
@@ -208,6 +224,7 @@ class Page {
     }
     const between = s.outcome === null ? this.carry / TUNING.step : 1;
     this.view.update(this.prev, s, between, this.events, gaugesOf(s, this.gauges));
+    this.sound.frame(s, this.events, 0);
     this.events.length = 0;
     this.hud.update(
       {
@@ -259,6 +276,11 @@ class Page {
     this.hud.showResults(this.report(), momentum.flightStars(this.flight));
   }
 
+  /** Hands the ship to a test pilot, or back to the keys. */
+  fly(pilot: momentum.Pilot | null): void {
+    this.pilot = pilot;
+  }
+
   /** For checks without a person: the state in brief. */
   brief(): Record<string, unknown> {
     const s = this.flight;
@@ -301,6 +323,14 @@ if (window.location.hash === '#manual') {
         }
       },
       brief: () => page.brief(),
+      pilot(name: 'straight' | 'casual' | 'careful' | null): void {
+        const pilots = {
+          straight: momentum.straightPilot,
+          casual: momentum.casualPilot,
+          careful: momentum.carefulPilot,
+        };
+        page.fly(name ? pilots[name]() : null);
+      },
       report: () => page.report(),
     },
   });

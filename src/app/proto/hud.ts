@@ -35,11 +35,16 @@ const KEYS: Record<Engine, ReadonlyArray<readonly [keys: string, does: string]>>
 
 const ENGINE_KEY = ['G', 'switch the way of pointing'] as const;
 
+const CONTROLLER =
+  'Controller, as in Rocket League: left stick aims, hold X or LB to roll with it, ' +
+  'RT thrust, B boost, A dodge, Y camera, Start flies again. Press any button to wake it.';
+
 const OTHER_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['C', 'camera'],
   ['R', 'fly again'],
   ['N', 'next course'],
   ['T', 'sliders'],
+  ['M', 'sound on or off'],
 ];
 
 /** The second question depends on whether both ways of pointing are on offer. */
@@ -224,6 +229,7 @@ export class Hud {
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Keys'),
       keyRows(KEYS[engine]),
       keyRows(this.bothEngines ? [ENGINE_KEY, ...OTHER_KEYS] : OTHER_KEYS),
+      el('p', 'small', CONTROLLER),
       go,
     );
     this.card.hidden = false;

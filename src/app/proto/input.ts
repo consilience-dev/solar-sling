@@ -29,7 +29,7 @@ const KEYS = {
 } as const;
 
 export type Engine = 'rocket' | 'drive';
-export type Command = 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune';
+export type Command = 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute';
 
 const COMMANDS: Readonly<Record<string, Command>> = {
   KeyC: 'camera',
@@ -39,6 +39,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   KeyN: 'next',
   KeyP: 'frames',
   KeyT: 'tune',
+  KeyM: 'mute',
 };
 
 const HANDLED = new Set<string>([...Object.values(KEYS).flat(), ...Object.keys(COMMANDS)]);
@@ -175,6 +176,8 @@ export class Controls {
   private readonly down = new Set<string>();
   private readonly queue: Command[] = [];
   private click = false;
+  private padSeen = false;
+  private padNews = false;
   private readonly padWas: Record<'camera' | 'engine' | 'again', boolean> = {
     camera: false,
     engine: false,
@@ -215,6 +218,8 @@ export class Controls {
     out.dodge ||= this.click;
     const pad = this.pad();
     if (pad) {
+      if (!this.padSeen) this.padNews = true;
+      this.padSeen = true;
       addPad(pad, out);
       for (const name of ['camera', 'engine', 'again'] as const) {
         const now = pad.buttons[TUNING.pad[name]]?.pressed === true;
@@ -223,6 +228,13 @@ export class Controls {
       }
     }
     return out;
+  }
+
+  /** True once, when a controller is first seen: the browser shows one only after a button is pressed. */
+  controllerJoined(): boolean {
+    const news = this.padNews;
+    this.padNews = false;
+    return news;
   }
 
   /** The commands pressed since the last call. */
