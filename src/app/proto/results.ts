@@ -3,13 +3,17 @@ import type { Engine } from './input';
 /** What one flight of the prototype leaves behind, for the card at the end and for pasting into the thread. */
 export interface FlightReport {
   seed: number;
-  outcome: 'arrived' | 'missed' | 'wrecked';
+  outcome: 'arrived' | 'towed' | 'wrecked' | 'flying';
   seconds: number;
+  /** Seconds to beat for a star. */
+  par: number;
   hits: number;
   hull: number;
   hullOf: number;
   gates: number;
   gatesOf: number;
+  /** Rings taken after the ship had left them behind. */
+  goneBackFor: number;
   fuelBurned: number;
   boostsUsed: number;
   /** Seconds flown without fuel. */
@@ -42,7 +46,12 @@ export interface FlightReport {
   sliders: Record<string, number>;
 }
 
-const OUTCOME = { arrived: 'arrived', missed: 'missed the gate', wrecked: 'wrecked' } as const;
+const OUTCOME = {
+  arrived: 'arrived',
+  towed: 'towed to the gate',
+  wrecked: 'wrecked',
+  flying: 'still flying',
+} as const;
 const ENGINE: Record<Engine, string> = { rocket: 'Rocket League pointing', drive: 'gravity drive' };
 
 const percent = (share: number): string => {
@@ -64,8 +73,8 @@ export function reportLine(r: Readonly<FlightReport>): string {
     .map(([name, value]) => `${name} ${Number(value.toFixed(2))}`)
     .join(', ');
   return [
-    `Momentum prototype, course ${r.seed}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s`,
-    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, gates ${r.gates}/${r.gatesOf}`,
+    `Momentum prototype, course ${r.seed}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s, par ${one(r.par)} s`,
+    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, rings ${r.gates}/${r.gatesOf}, gone back for ${r.goneBackFor}`,
     `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
     `dodges ${r.dodges}, stalls ${r.stalls}, drift removed ${r.driftRemoved.toFixed(0)}`,

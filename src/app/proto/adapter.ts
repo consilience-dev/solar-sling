@@ -34,3 +34,13 @@ export const spentOf = (
 export function courseFor(seed: number, density: number): momentum.FlightLeg {
   return makeCourse(seed, density);
 }
+
+/** The ship is where a current carries it back in. */
+export function isPastEdge({ x, y, z, leg, tuning }: Readonly<Flight>): boolean {
+  const { bounds } = leg;
+  const isOut = (at: number, [from, to]: readonly [number, number]): boolean =>
+    at < from || at > to;
+  if (bounds) return isOut(x, bounds.x) || isOut(y, bounds.y) || isOut(z, bounds.z);
+  const { softWall, endWall } = tuning;
+  return Math.hypot(x, y) > softWall || isOut(z, [-endWall, leg.length + endWall]);
+}

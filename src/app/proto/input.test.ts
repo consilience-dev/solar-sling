@@ -69,5 +69,10 @@ describe('gravity drive', () => {
     const hands = aim(keys('KeyD'), rolled, noHands());
     expect(hands.dirX).toBeCloseTo(0);
     expect(hands.dirY).toBeCloseTo(1);
+    // One that looks back along the course: its right is the leg's left. One that looks aside: along the leg.
+    const back = aim(keys('KeyD'), { ...drive, cameraRight: [-1, 0, 0] }, noHands());
+    expect(back).toMatchObject({ dirX: -1, dirZ: 0 });
+    const aside = aim(keys('KeyD'), { ...drive, cameraRight: [0, 0, -1] }, noHands());
+    expect(aside).toMatchObject({ dirX: 0, dirZ: -1 });
   });
 });

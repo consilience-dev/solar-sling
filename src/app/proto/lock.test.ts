@@ -75,6 +75,8 @@ describe('ring lock', () => {
   it('counts a ring that was gone back for, and not one that was taken on the way', () => {
     const lock = new RingLock(course);
     lock.follow(ship(400));
+    // Off centre and slanting away, the ring's middle is a little behind just before the ring is taken.
+    lock.follow({ ...ship(498), x: 40, vx: 40 });
     lock.follow(ship(510, 160, { taken: [0] }));
     expect(lock.goneBackFor).toBe(0);
     lock.follow(ship(1400, 160, { taken: [0] }));

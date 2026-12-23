@@ -173,11 +173,15 @@ export function createFlight(
   };
 }
 
+/** Seconds to beat for a star. */
+export function parOf({ leg, tuning }: Flight): number {
+  return leg.par ?? (TUNING.parShare * leg.length) / tuning.entrySpeed;
+}
+
 /** Arrived unhurt, through every ring, and inside par. A towed ship earns none. */
 export function flightStars(s: Flight): [unhurt: boolean, gates: boolean, inPar: boolean] {
   if (s.outcome !== 'arrived' || s.towed) return [false, false, false];
-  const par = s.leg.par ?? (TUNING.parShare * s.leg.length) / s.tuning.entrySpeed;
-  return [s.hits === 0, s.gates === s.leg.gates.length, s.seconds <= par];
+  return [s.hits === 0, s.gates === s.leg.gates.length, s.seconds <= parOf(s)];
 }
 
 /** Advances the flight by `dt` real seconds. Call it with a fixed, small step, such as 1/120. */

@@ -26,6 +26,8 @@ const TUNING = {
   rungs: [0.9, 0.99, 0.999, 0.9999],
   /** Seconds a short message stays up. */
   toastSeconds: 2.4,
+  /** The last seconds before the tow are counted down in large. */
+  countdown: 20,
   /** Seconds the dodge line flashes after a skim. */
   flashSeconds: 1.2,
   /** How far the stick's dot moves in the legend, px. */
@@ -47,7 +49,7 @@ const THRUST = 'thrust along the nose, burns fuel';
 const DRIVE_THRUST = 'push straight ahead';
 const BOOST = 'boost: one hard kick';
 /** The legend shows after this whether it is ready. */
-const DODGE = 'dodge a held way, or stall:';
+const DODGE = 'dodge a held way, or stall';
 
 function keyboardRows({ engine, keys, invertPitch }: Readonly<Settings>): Row[] {
   const caps = (...actions: KeyAction[]): Cap[] => actions.flatMap((a) => capsOf(keys[a]));
@@ -134,17 +136,18 @@ const OTHER_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['M', 'sound on or off'],
 ];
 
-/** The second question depends on whether both ways of pointing are on offer. */
-const questions = (bothEngines: boolean): string[] => [
-  'Does the ship carry its speed the way you meant?',
-  bothEngines
-    ? 'Which way of pointing is the game: Rocket League or the gravity drive?'
-    : 'Is aiming by pitch, yaw and roll right, or too much?',
-  'Is there enough in the way?',
-  'Would you play that again right now?',
+const QUESTIONS = [
+  'Do you feel you are in a space where you can go anywhere, stop, and come back?',
+  'Does the ship turn the way a Rocket League car turns in the air?',
+  'Would you fly that course again right now?',
 ];
 
-const HEADLINE = { arrived: 'Arrived', missed: 'Missed the gate', wrecked: 'Wrecked' } as const;
+const HEADLINE = {
+  arrived: 'Arrived',
+  towed: 'Out of time: towed to the gate',
+  wrecked: 'Wrecked',
+  flying: 'Still flying',
+} as const;
 
 type Child = Node | string;
 
@@ -157,6 +160,11 @@ function el<K extends keyof HTMLElementTagNameMap>(
   if (className) node.className = className;
   node.append(...children);
   return node;
+}
+
+/** Every frame, so it writes only what has changed. */
+function setText(node: HTMLElement, text: string): void {
+  if (node.textContent !== text) node.textContent = text;
 }
 
 function keyRows(rows: ReadonlyArray<readonly [string, string]>): HTMLElement {
@@ -222,8 +230,12 @@ export interface HudActions {
 }
 
 export interface Readout {
-  /** Share of light speed. */
+  /** The stream's share of light speed. */
   speed: number;
+  /** The ship's own speed inside the stream, cu/s. */
+  ownSpeed: number;
+  seconds: number;
+  secondsLeft: number;
   hull: number;
   hullOf: number;
   gates: number;
@@ -242,6 +254,9 @@ export class Hud {
   private readonly rung = el('div', 'speed-rung');
   private readonly hull = el('div', 'hull');
   private readonly gates = el('div', 'gates');
+  private readonly own = el('div', 'own-speed');
+  private readonly clock = el('div', 'clock');
+  private readonly countdown = el('div', 'countdown');
   private readonly pointing = el('div', 'pointing');
   private readonly legend = el('div', 'legend');
   private lights: Lights = { caps: [], dot: null, dodge: null };
@@ -293,15 +308,17 @@ export class Hud {
       el('div', 'speed-caption', 'of light speed'),
       el('div', 'speed-bar', this.bar),
       this.rung,
+      this.own,
     );
     const tune = el('button', 'tune-button', 'Sliders');
     tune.type = 'button';
     tune.addEventListener('click', () => this.togglePanel());
     root.append(
       speedBox,
-      el('div', 'status', this.hull, this.gates, this.pointing, this.padLine),
+      el('div', 'status', this.hull, this.gates, this.clock, this.pointing, this.padLine),
       this.legend,
       this.banner,
+      this.countdown,
       this.toastBox,
       this.prompt,
       this.frames,
@@ -384,7 +401,7 @@ export class Hud {
     const state = isReady ? 'ready' : dodgeRefills ? '' : 'used';
     if (this.dodgeText.textContent !== state) this.dodgeText.textContent = state;
     if (!this.dodgeText.isConnected)
-      line.replaceChildren(`${DODGE} `, this.dodgeText, this.dodgeBar);
+      line.replaceChildren(`${DODGE}: `, this.dodgeText, this.dodgeBar);
     this.dodgeBar.hidden = isReady || !dodgeRefills;
     this.dodgeFill.style.width = `${(dodgeReady * 100).toFixed(1)}%`;
     line.classList.toggle('ready', isReady);
@@ -406,9 +423,13 @@ export class Hud {
       this.hull.replaceChildren(
         ...Array.from({ length: r.hullOf }, (_, i) => el('span', i < r.hull ? 'pip on' : 'pip')),
       );
-      this.gates.textContent = `gates ${r.gates}/${r.gatesOf}`;
+      this.gates.textContent = `rings ${r.gates}/${r.gatesOf}`;
       this.pointing.textContent = this.bothEngines ? ENGINE_NAME[r.engine] : '';
     }
+    setText(this.own, `ship ${Math.round(r.ownSpeed / 5) * 5} cu/s`);
+    setText(this.clock, `${r.seconds.toFixed(0)} s`);
+    const isLate = r.secondsLeft < TUNING.countdown && r.secondsLeft > 0;
+    setText(this.countdown, isLate ? `Tow in ${Math.ceil(r.secondsLeft)}` : '');
     if (r.engine !== this.shownEngine) {
       this.shownEngine = r.engine;
       this.buildLegend();
@@ -464,13 +485,14 @@ export class Hud {
       el(
         'p',
         'lead',
-        'Your ship keeps its speed and its drift until you push against them. ' +
-          'Fly through the three speed gates, reach the far gate, and do not hit the rocks.',
+        'You move freely: push to speed up, turn round and push to slow down, and go back for a ring you ' +
+          'missed. Nothing slows you but your own engine, and a stall stops you.',
       ),
       el(
         'p',
         'lead',
-        'The white ring shows where your drift is carrying you. Put it inside the green gate.',
+        'Rings make the stream faster. Take all three, then fly through the far gate. ' +
+          'The white ring shows where your drift is carrying you.',
       ),
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
@@ -496,7 +518,7 @@ export class Hud {
     const line = reportLine(report);
     const text = el('textarea', 'line');
     text.readOnly = true;
-    text.rows = 5;
+    text.rows = 6;
     text.value = line;
     const copy = el('button', '', 'Copy');
     copy.type = 'button';
@@ -523,9 +545,9 @@ export class Hud {
       next.textContent = `Next course (${isPad ? padName(8, this.names()) : 'N'})`;
     };
     this.fillCard();
-    const starNames = ['unhurt', 'all three gates', 'faster than you left'];
+    const starNames = ['unhurt', 'every ring', `inside ${report.par.toFixed(0)} s`];
     const asked = el('ol', 'questions');
-    for (const q of questions(this.bothEngines)) asked.append(el('li', '', q));
+    for (const q of QUESTIONS) asked.append(el('li', '', q));
     this.card.replaceChildren(
       el('h1', '', HEADLINE[report.outcome]),
       el(
@@ -537,10 +559,12 @@ export class Hud {
         'p',
         'lead',
         `${speedText(report.entrySpeed)} to ${speedText(report.endSpeed)} of light speed in ` +
-          `${report.seconds.toFixed(1)} s, hit ${report.hits} ${report.hits === 1 ? 'time' : 'times'}.`,
+          `${report.seconds.toFixed(1)} s. Rings ${report.gates} of ${report.gatesOf}, ` +
+          `gone back for ${report.goneBackFor}. Hit ${report.hits} ${report.hits === 1 ? 'time' : 'times'}, ` +
+          `stalled ${report.stalls}.`,
       ),
       el('div', 'buttons', again, next),
-      el('h2', '', 'Four questions, when you have flown enough'),
+      el('h2', '', 'Three questions, when you have flown enough'),
       asked,
       el('h2', '', 'This flight in numbers, to paste into the thread'),
       text,
