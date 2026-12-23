@@ -23,6 +23,9 @@ const TUNING = {
     { w: 3.8002, name: '99.9%' },
     { w: 4.9517, name: '99.99%' },
   ],
+  /** Promised speeds have no decimals below the first, one below the second. */
+  roundFrom: 0.99,
+  fineFrom: 0.999,
   /** Upgrades made for hunger, which is off: no kiosk sells them. */
   notSold: ['pantry', 'hydroponics'] as readonly UpgradeId[],
 };
@@ -63,6 +66,15 @@ export function rungOf(w: number): { next: string | null; done: number } {
 
 export const lightSpeed = (w: number): string => formatPercent(tanh(w));
 
+/** A promised speed, no finer than a promise can be, unless it would then read the same as today's. */
+export function aboutSpeed(w: number, now: number): string {
+  const { roundFrom, fineFrom } = TUNING;
+  const beta = tanh(w);
+  const steps = beta < roundFrom ? 1 : beta < fineFrom ? 10 : 0;
+  const rough = (b: number) => `${Math.floor(b * 100 * steps) / steps}%`;
+  return steps === 0 || rough(beta) === rough(tanh(now)) ? lightSpeed(w) : rough(beta);
+}
+
 /** The cheapest upgrade the crew cannot pay for yet. */
 function outOfReach(run: RunState, kind: 'scrap' | 'exotic') {
   const offers = UPGRADE_IDS.flatMap((id) => {
@@ -92,7 +104,11 @@ export function stakeOf(node: MapNode, map: GalaxyMap, run: RunState): Stake {
     const step = (map.parW[node.layer + 1] ?? 0) - (map.parW[node.layer] ?? 0);
     const { limit } = redlineOf(map, { ...run, layer: node.layer });
     const to = Math.max(Math.min(run.w + Math.max(step, 0) * node.boostFactor, limit), run.w);
-    return { reason, text: fill(TEXT.speed, { n: lightSpeed(to) }), speed: { from: run.w, to } };
+    return {
+      reason,
+      text: fill(TEXT.speed, { n: aboutSpeed(to, run.w) }),
+      speed: { from: run.w, to },
+    };
   }
   if (reason === 'safe') {
     const hull = { now: Math.max(Math.round(run.res.hull), 0), max: run.stats.maxHull };

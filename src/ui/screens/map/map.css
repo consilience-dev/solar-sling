@@ -490,17 +490,17 @@
   background: var(--ink);
   box-shadow: 0 0 0 max(1px, calc(1.5 * var(--u))) var(--cream);
 }
-/* The colour runs over the whole gauge, so the fill only turns red near the next rung. */
+/* The colour runs over the whole gauge, so the fill only turns gold near the next rung. */
 .map-gauge i {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(90deg, #3b57d9 34%, #2fa5b8 34% 62%, #ffcf6b 62% 86%, #e8485a 86%);
+  background: linear-gradient(90deg, #3b57d9 34%, #2fa5b8 34% 62%, #ffcf6b 62%);
 }
 .map-view {
   position: absolute;
+  right: var(--edge-x);
   bottom: var(--edge-y);
-  left: var(--edge-x);
   min-height: max(30px, calc(34 * var(--u)));
   white-space: nowrap;
   padding: var(--s-1) var(--s-3);
@@ -545,7 +545,8 @@
   right: var(--edge-x);
   display: flex;
   flex-direction: column;
-  height: min(100% - 2 * var(--edge-y), 590 * var(--u));
+  /* The button to the other view sits below. */
+  height: min(100% - 2 * var(--edge-y) - max(38px, 44 * var(--u)), 590 * var(--u));
   gap: var(--s-4);
   width: var(--card-w);
   padding: 0 var(--s-5) calc(26 * var(--u));
@@ -724,14 +725,11 @@
   height: calc(12 * var(--u));
   border: max(1.5px, calc(2 * var(--u))) solid var(--sheet-ink);
   border-radius: calc(3 * var(--u));
-  background: #fffaf0;
+  background: #ffb52e;
 }
 .map-step-bar i {
   position: absolute;
   inset: 0 auto 0 0;
-  background: #ffb52e;
-}
-.map-step-bar i + i {
   background: var(--why);
 }
 .map-hull,
@@ -843,7 +841,6 @@
   top: var(--edge-y);
   right: var(--edge-x);
   bottom: auto;
-  left: auto;
 }
 .map-dots {
   position: absolute;
@@ -1140,6 +1137,13 @@
     grid-column: 1 / 3;
   }
 }
+@media (max-height: 500px) and (min-aspect-ratio: 1 / 1) {
+  .map-pick {
+    grid-template-columns: 54% 1fr;
+    max-height: 228px;
+    max-width: calc(560 * var(--u));
+  }
+}
 @media (max-aspect-ratio: 1 / 1) {
   .map--simple .map-header {
     display: grid;
@@ -1158,7 +1162,9 @@
   /* Clear of the sheet and of the stops behind the ship. */
   .map:not(.map--simple) .map-view {
     top: calc(var(--edge-y) + 74 * var(--u));
+    right: auto;
     bottom: auto;
+    left: var(--edge-x);
   }
   /* A phone has no M key. */
   .map-view kbd {

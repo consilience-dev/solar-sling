@@ -1,11 +1,11 @@
 import { REASON_NAMES, type Reason } from '@/content';
 import type { GalaxyMap, MapNode, RunState } from '@/contracts';
 import { BurgerIcon, PlusIcon, RESOURCE_ICON } from '../../components/icons';
-import { lightSpeed, type Stake, stakeOf } from './stake';
+import { aboutSpeed, lightSpeed, type Stake, stakeOf } from './stake';
 
 const TUNING = {
-  /** The bar is full at 99.99 per cent of light speed, the last rung. */
-  topW: 4.9517,
+  /** Keeps the bar finite at rest. */
+  least: 1e-6,
 };
 
 /** One solid sign per headline: a comet, a plaster, a cut stone. */
@@ -46,21 +46,16 @@ export const Sign = ({ reason }: { reason: Reason }) => (
   </svg>
 );
 
-/** Speed now, and the piece a par flight would add. */
+/** Speed now, and the piece a par flight would add. The bar is as long as the promise. */
 function SpeedStep({ from, to }: { from: number; to: number }) {
-  const share = (w: number) => `${((Math.min(w, TUNING.topW) / TUNING.topW) * 100).toFixed(1)}%`;
+  const goal = aboutSpeed(to, from);
   return (
-    <span
-      class="map-step"
-      role="img"
-      aria-label={`From ${lightSpeed(from)} to about ${lightSpeed(to)}`}
-    >
+    <span class="map-step" role="img" aria-label={`From ${lightSpeed(from)} to about ${goal}`}>
       <b class="ui-num">{lightSpeed(from)}</b>
       <span class="map-step-bar">
-        <i style={{ width: share(to) }} />
-        <i style={{ width: share(from) }} />
+        <i style={{ width: `${((from / Math.max(to, TUNING.least)) * 100).toFixed(1)}%` }} />
       </span>
-      <b class="ui-num">{lightSpeed(to)}</b>
+      <b class="ui-num">{goal}</b>
     </span>
   );
 }

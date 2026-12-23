@@ -3,7 +3,7 @@ import { ARCHETYPE_IDS, type ArchetypeId, type MapNode, type RunState } from '@/
 import { createMockStore } from '../../mock';
 import { MAP_PREVIEWS } from './previews';
 import { redlineOf } from './route';
-import { rungOf, stakeOf } from './stake';
+import { aboutSpeed, rungOf, stakeOf } from './stake';
 
 const store = createMockStore();
 MAP_PREVIEWS['map-choice']!(store);
@@ -47,6 +47,13 @@ describe('stakes', () => {
     expect(prize!.kind).toBe('scrap');
     expect(Number(price)).toBeGreaterThan(0);
   });
+});
+
+it('promises speed in round numbers, unless that hides the gain', () => {
+  expect(aboutSpeed(1.99, 1.4)).toBe('96%');
+  expect(aboutSpeed(2.73, 1.3)).toBe('99.1%');
+  expect(aboutSpeed(2.02, 1.99)).toBe('96.5%');
+  expect(aboutSpeed(4, 3)).toBe('99.932%');
 });
 
 it('climbs the ladder to light speed one rung at a time', () => {
