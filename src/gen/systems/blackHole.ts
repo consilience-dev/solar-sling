@@ -1,30 +1,28 @@
 /**
- * A stellar black hole. The spin pays more the closer the ship swings, the inward spiral starts at three
- * horizon radii, and the horizon ends the run: the whole stage asks how long you dare to hold on.
+ * A stellar black hole. Two chains of swings run round it: the outer one keeps its distance, the inner one
+ * steps down to the edge of the hole's own ring. The hole is the last peg, for the daring. Its spin pays
+ * more the closer the ship swings, the inward spiral starts at three horizon radii, and the horizon ends
+ * the run: the whole stage asks how long you dare to hold on.
  *
  * Spin and orbits turn the same way. From the centre lane, pass the hole on the right (east) to gain
  * when the system turns counter-clockwise, on the left when it turns clockwise. The other side brakes.
  */
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, SystemSpec } from '@/contracts/system';
-import { makeRng, TAU } from '@/core';
+import { atanh, makeRng, TAU } from '@/core';
+import { type Cast, castChains, chainPickups } from './cast';
 import {
   addBody,
   addPair,
-  aimAtLane,
-  aimPair,
-  anchorFor,
   circular,
   createDraft,
   type Draft,
   finish,
   gainTarget,
-  isGiant,
   keplerBeta,
   makeCompact,
   makePlanet,
   makeStar,
-  placeOrbits,
   planetName,
   sizeToPar,
   starName,
@@ -32,52 +30,46 @@ import {
 } from './kit';
 import {
   between,
-  corewardLine,
   laneOffset,
   meetInLanes,
-  movers,
-  pickDir,
   pieces,
-  shiftToLane,
+  plainRun,
   softening,
   spinCoupling,
   stock,
-  topUp,
   wellStrength,
-  withOpenPort,
 } from './kit-g5';
-import { lootBudget } from './pickups';
-import type { PlanetClass } from './tables';
+import { fillArcs, harvestArcs, lootBudget, sprinklePickups } from './pickups';
+import { orbitBeta, radialExtent } from './rails';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
-  /** Stage radius for a lone hole and for one with a companion star. */
-  radius: { lone: [450, 540] as const, pair: [540, 650] as const },
-  horizon: [4, 10] as const,
+  /** Stage radius at tier 0 and tier 1 for a lone hole. A companion star needs a wider one. */
+  radius: { lone: [460, 440] as const, pair: [485, 470] as const, spread: 8 },
+  /** A small hole gets a smaller stage and a big one a wider one, by up to this much, su. */
+  roomForHole: 25,
+  /** Horizon of a lone hole, and of one that shares the middle with a star. */
+  horizon: { lone: [4, 10] as const, pair: [4, 5.5] as const },
   spin: [0.6, 0.95] as const,
   mass: [5, 20] as const,
   companionChance: 0.5,
-  /** Planets of a lone hole, which has nothing else that moves, and of a pair. */
-  planets: { lone: [1, 2] as const, pair: [0, 2] as const },
-  /**
-   * How far outside the outer lanes their planet orbits, in anchor rings. Close to the lane it meets ships
-   * level with the centre, so that a plain quarter turn flies past the horizon instead of into it.
-   */
-  laneReach: [-0.6, -0.3] as const,
-  planetClasses: ['ice', 'rocky', 'gasGiant', 'iceGiant'] as const,
-  minGap: [12, 6] as const,
-  spread: [0.9, 0.7] as const,
-  beta1: 0.2,
+  /** Icy, broken and lost things: nothing here has a sun of its own. */
+  cast: { planet: 5, giant: 2, asteroid: 4, comet: 2, wreck: 2 } satisfies Cast,
+  classes: ['ice', 'rocky', 'desert'] as const,
+  /** Clear space between the middle and the lowest ring of the inner chain. */
+  gap: 3,
   star: {
-    radius: [14, 21] as const,
-    tempK: [4600, 6400] as const,
+    radius: [9, 13] as const,
+    tempK: [3600, 6400] as const,
     /** The hole's distance from the common centre as a share of the separation. */
     holeShare: [0.05, 0.1] as const,
-    /** Room kept between the hole's ring and the star's, enough for a planet. */
-    minRoom: 60,
-    /** Its orbit runs just inside the outer lanes: it can be caught from there and blocks neither. In rings. */
-    laneReach: [-0.9, -0.4] as const,
+    /** Space between the hole's ring and the star's. */
+    room: [6, 14] as const,
+    /** Orbital speed of the two around each other, as a share of the par gain. */
+    speed: 0.22,
   },
+  /** Rapidities of all moving bodies together, in units of par times boost. */
+  gain: 2.4,
   /** Everything below in horizon radii. */
   diskOuter: [7, 9] as const,
   /** Half a turn at this distance, in the spin sense, gives `spinGain` times the par gain. */
@@ -87,12 +79,18 @@ const TUNING = {
   decayRate: 8,
   /** A par ship passing at `bendAt` turns by this angle, rad. */
   bendAt: 5,
-  bend: [0.42, 0.6] as const,
-  /** The well ends here, or before it touches the outer lanes. */
-  wellReach: 26,
+  bend: [0.42, 0.57] as const,
+  /** The well ends here, or before it touches the outer lanes. It bends the last links of the inner chain only. */
+  wellReach: 14,
   wellLaneGap: 12,
   exotic: { r: 2.5, angVel: 0.5 },
-  snack: { r: 3.6, angVel: 0.4, riskyChance: [0.15, 0.65] as const },
+  /** Healing pods circle in the hot disc, or wait at the end of the innermost arcs. */
+  snack: { r: 3.6, angVel: 0.4, closeChance: [0.25, 0.7] as const },
+  /** Harvest arcs around the hole itself, in the disc, with this share of the fuel and scrap. */
+  arcs: { least: 4.3, share: 0.35 },
+  /** Layouts drawn, until one forgives a beginner in every lane. */
+  tries: 8,
+  /** A plain stage with two planets. It needs no search, so it always works. */
   fallback: {
     radius: 500,
     size: 0.4,
@@ -100,13 +98,13 @@ const TUNING = {
     angles: [2.6, -0.5] as const,
     radii: [3, 5.5] as const,
     classes: ['ice', 'gasGiant'] as const,
+    beta1: 0.2,
   },
 };
 
-function makeHole(d: Draft, rng: Rng, size: number) {
+function makeHole(d: Draft, rng: Rng, horizon: number, size: number) {
   const { p } = d;
   const t = TUNING;
-  const horizon = between(t.horizon, size);
   const diskOuter = between(t.diskOuter, rng.float()) * horizon;
   const loose = makeCompact(rng, 'blackHole', {
     name: d.name,
@@ -144,138 +142,125 @@ function addWell(d: Draft, hole: BodySpec, bend: number): void {
   });
 }
 
-const orbiterTarget = (p: GenParams): number =>
-  Math.max(TABLES.speed.leastTarget, gainTarget(p) - TUNING.spinGain * p.dwPar);
+const kitTarget = (p: GenParams): number =>
+  Math.max(TABLES.speed.leastTarget, p.dwPar * p.node.boostFactor);
 
-function addLoot(d: Draft, rng: Rng, hole: BodySpec, risky: boolean): void {
-  const { exotic, snack } = TUNING;
-  const budget = lootBudget(d.p);
-  stock(d, 'exotic', budget.exotic ?? 0, [
-    {
-      body: hole.id,
-      r: exotic.r * hole.radius,
-      angle0: rng.range(0, TAU),
-      angVel: d.dir * exotic.angVel,
-    },
-  ]);
-  const count = pieces(budget, 'snacks');
-  const close = Array.from({ length: count }, (_, i) => ({
-    body: hole.id,
-    r: snack.r * hole.radius,
-    angle0: (TAU * i) / count,
-    angVel: d.dir * snack.angVel,
-  }));
-  const open = corewardLine(d, count, movers(rng, d)[0]);
-  stock(d, 'snacks', budget.snacks ?? 0, risky ? close : open);
-  topUp(rng, d);
+/** Puts a hole and a star in the middle, close enough for the chains to run round both. */
+function addCompanion(d: Draft, rng: Rng, looseHole: ReturnType<typeof makeHole>) {
+  const t = TUNING.star;
+  const size = rng.float();
+  const looseStar = makeStar(rng, {
+    name: starName(d.name, 1),
+    radius: between(t.radius, size),
+    tempK: between(t.tempK, size),
+    mass: between(TABLES.star.sunlike.mass, size),
+  });
+  const share = rng.range(...t.holeShare);
+  return addPair(d, looseHole, looseStar, {
+    separation: looseHole.anchor!.ringRadius + looseStar.anchor!.ringRadius + rng.range(...t.room),
+    massRatio: share / (1 - share),
+    relBeta: t.speed * gainTarget(d.p),
+    angle: rng.range(0, TAU),
+  });
 }
 
-function layOut(rng: Rng, p: GenParams, paired: boolean): SystemSpec {
-  const { tier } = p.node;
-  const t = TUNING;
-  const [fewest, most] = paired ? t.planets.pair : t.planets.lone;
-  const planetCount = rng.int(fewest, most);
-  const d = createDraft(rng, p, 'blackHole', {
-    radius: between(paired ? t.radius.pair : t.radius.lone, rng.float()),
-    // With a single body for the outer lanes, it serves the default lane and has to come toward the ship.
-    dir: planetCount > 1 && !paired ? pickDir(rng) : 1,
-  });
-  const looseHole = makeHole(d, rng, rng.float());
-  const holeRing = looseHole.anchor!.ringRadius;
-  const edge = d.radius - TABLES.stage.rimMargin;
-
-  let hole: BodySpec;
-  let star: BodySpec | null = null;
-  let separation = 0;
-  if (paired) {
-    const size = rng.float();
-    const looseStar = makeStar(rng, {
-      name: starName(d.name, 1),
-      radius: between(t.star.radius, size),
-      tempK: between(t.star.tempK, size),
-      mass: between(TABLES.star.sunlike.mass, size),
-    });
-    const starRing = looseStar.anchor!.ringRadius;
-    const nearest = holeRing + starRing + t.star.minRoom;
-    const share = rng.range(...t.star.holeShare);
-    const wanted = laneOffset(d) + rng.range(...t.star.laneReach) * starRing;
-    separation = Math.max(nearest, wanted / (1 - share));
-    [hole, star] = addPair(d, looseHole, looseStar, {
-      separation,
-      massRatio: share / (1 - share),
-      relBeta: keplerBeta(t.beta1, holeRing, separation),
-      angle: rng.range(0, TAU),
-    });
-  } else {
-    hole = addBody(d, looseHole);
-  }
-
-  // Planets circle the hole. With a companion they stay between the two, where orbits are stable.
-  const outer = star ? separation - star.anchor!.ringRadius : edge;
-  const classes: PlanetClass[] = [];
-  const radii: number[] = [];
-  for (let i = planetCount; i > 0; i--) {
-    const cls = rng.pick(t.planetClasses);
-    classes.push(cls);
-    radii.push(
-      between(isGiant(cls) ? TABLES.planet.giantRadius : TABLES.planet.rockyRadius, rng.float()),
-    );
-  }
-  const rings = radii.map((r) => anchorFor('planet', r).ringRadius);
-  const room = {
-    inner: holeRing,
-    outer,
-    minGap: between(t.minGap, tier),
+function addLoot(d: Draft, rng: Rng, hole: BodySpec): void {
+  const { exotic, snack, arcs } = TUNING;
+  const budget = lootBudget(d.p);
+  const h = hole.radius;
+  const circle = (r: number, angVel: number, count: number) => {
+    const start = rng.range(0, TAU);
+    return Array.from({ length: count }, (_, i) => ({
+      body: hole.id,
+      r: r * h,
+      angle0: start + (TAU * i) / count,
+      angVel: d.dir * angVel,
+    }));
   };
-  const spread = between(t.spread, tier);
-  const orbits = placeOrbits(rng, { ...room, count: radii.length, spread, rings });
-  if (!star) shiftToLane(d, orbits, rings, { ...room, reach: t.laneReach });
-  const planets = orbits.map((a, i) =>
-    addBody(
-      d,
-      makePlanet(rng, { name: planetName(d.name, i), class: classes[i]!, radius: radii[i]! }),
-      star ? hole.id : -1,
-      circular(a, keplerBeta(t.beta1, holeRing, a), rng.range(0, TAU), d.dir),
-    ),
-  );
-
-  sizeToPar(d.bodies, orbiterTarget(p));
-  if (star) {
-    // It passes on the far side of the ship: a swing round something this big turns outward, not at the hole.
-    const lane = d.dir > 0 ? -1 : 1;
-    aimAtLane(d, rng, star, lane * laneOffset(d), lane);
-    aimPair(star, hole);
-  } else {
-    meetInLanes(d, rng, planets);
+  if (budget.exotic) {
+    stock(d, 'exotic', budget.exotic, circle(exotic.r, exotic.angVel, pieces(budget, 'exotic')));
   }
-  addWell(d, hole, rng.range(...t.bend));
-  addLoot(d, rng, hole, rng.chance(between(t.snack.riskyChance, tier)));
+  if (budget.snacks && rng.chance(between(snack.closeChance, d.tier))) {
+    stock(d, 'snacks', budget.snacks, circle(snack.r, snack.angVel, pieces(budget, 'snacks')));
+  }
+  const around = harvestArcs(d, rng, hole, { least: arcs.least * h });
+  const part = { fuel: arcs.share * (budget.fuel ?? 0), scrap: arcs.share * (budget.scrap ?? 0) };
+  fillArcs(d, around, part, () => ['fuel', 'scrap'] as const);
+}
+
+/** A stage with chains, or null when they found no room this time. */
+function layOut(rng: Rng, p: GenParams, paired: boolean): SystemSpec | null {
+  const t = TUNING;
+  const { spread } = t.radius;
+  const radius = between(paired ? t.radius.pair : t.radius.lone, p.node.tier);
+  const size = rng.float();
+  const d = createDraft(rng, p, 'blackHole', {
+    radius: radius + between([-t.roomForHole, t.roomForHole], size) + rng.range(-spread, spread),
+  });
+  const loose = makeHole(d, rng, between(paired ? t.horizon.pair : t.horizon.lone, size), size);
+  const [hole, star] = paired ? addCompanion(d, rng, loose) : [addBody(d, loose)];
+
+  const own = star ? atanh(orbitBeta(star.orbit!)) + atanh(orbitBeta(hole!.orbit!)) : 0;
+  const chains = castChains(d, rng, {
+    least:
+      t.gap +
+      Math.max(...d.bodies.map((b) => radialExtent(d.bodies, b.id).hi + b.anchor!.ringRadius)),
+    cast: t.cast,
+    classes: t.classes,
+    gain: t.gain - own / kitTarget(p),
+  });
+  if (!chains) return null;
+  addWell(d, hole!, rng.range(...t.bend));
+  addLoot(d, rng, hole!);
+  chainPickups(rng, d, chains, lootBudget(p));
   return finish(d);
+}
+
+/** The lanes where a plain quarter turn at the gate can lead into the horizon. From the middle it never does. */
+const RISKY_LANES = [2, 0];
+
+/** Whatever lane a beginner takes: a plain swing kills in none, and coasting does no harm in the default one. */
+function isKind(full: SystemSpec, p: GenParams): boolean {
+  // Pickups change nothing here and cost time.
+  const spec = { ...full, pickups: [] };
+  return (
+    RISKY_LANES.every((lane) => plainRun(spec, p, lane, true).outcome === 'exited') &&
+    plainRun(spec, p, 0, false).damageTaken === 0
+  );
 }
 
 function generate(rng: Rng, p: GenParams): SystemSpec {
   // Outside the redraws, or the kind that needs more of them would become rare.
   const paired = rng.chance(TUNING.companionChance);
-  return withOpenPort(rng, p, (r) => layOut(r, p, paired));
+  let spec: SystemSpec | null = null;
+  for (let i = 0; i < TUNING.tries; i++) {
+    const next = layOut(rng.fork(i), p, paired);
+    if (next && isKind(next, p)) return next;
+    spec ??= next;
+  }
+  return spec ?? fallback(p);
 }
 
 function fallback(p: GenParams): SystemSpec {
   const f = TUNING.fallback;
   const rng = makeRng(p.node.seed);
   const d = createDraft(rng, p, 'blackHole', { radius: f.radius, dir: 1 });
-  const hole = addBody(d, makeHole(d, makeRng(0), f.size));
+  const horizon = between(TUNING.horizon.lone, f.size);
+  const hole = addBody(d, makeHole(d, makeRng(0), horizon, f.size));
   f.orbits.forEach((a, i) => {
     addBody(
       d,
       makePlanet(rng, { name: planetName(d.name, i), class: f.classes[i]!, radius: f.radii[i]! }),
       -1,
-      circular(a, keplerBeta(TUNING.beta1, f.orbits[0], a), f.angles[i]!, d.dir),
+      circular(a, keplerBeta(f.beta1, f.orbits[0], a), f.angles[i]!, d.dir),
     );
   });
-  sizeToPar(d.bodies, orbiterTarget(p));
+  sizeToPar(d.bodies, Math.max(TABLES.speed.leastTarget, gainTarget(p)));
   meetInLanes(d, makeRng(0), d.bodies.slice(-1));
   addWell(d, hole, TUNING.bend[0]);
-  addLoot(d, rng, hole, false);
+  addLoot(d, rng, hole);
+  const hosts = d.bodies.slice(1).map((body) => ({ body, worth: 1 }));
+  sprinklePickups(rng, d, lootBudget(p), { hosts });
   return finish(d);
 }
 
