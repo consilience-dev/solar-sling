@@ -87,7 +87,9 @@ export function fitStage(d: Draft, rng: Rng): void {
 }
 
 export function finish(d: Draft): SystemSpec {
-  const { p, dir: _dir, ...spec } = d;
+  const { p, dir: _dir, ...rest } = d;
+  // `boostFactor` is an optional field from contracts v7 on. The view draws the medal bar with it.
+  const spec = { ...rest, boostFactor: p.node.boostFactor };
   return {
     ...spec,
     entryLanes: entryLanes(d.radius),

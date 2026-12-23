@@ -8,17 +8,17 @@ import { atan2, atanh, clamp, cos, hypot, lerp, sin, sinh, TAU, tanh, wrapPi } f
 import { transitSim } from '@/sim/transit';
 import { parEntryW } from './kit';
 import { lootBudget, lootTotals } from './pickups';
-import { radialExtent } from './rails';
+import { closestApproach, maxRadius, radialExtent } from './rails';
 import { TABLES } from './tables';
 import type { GenParams } from './types';
+
+export { closestApproach };
 
 const { bodyState } = transitSim;
 const scratch: BodyState = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
 const still = (): BodyState => ({ x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
 
 const TUNING = {
-  /** Instants tested over one period of the slower body of a pair. */
-  overlapSamples: 64,
   /** Shortest distance flown between two collision tests, su. Longer steps are taken in clear space. */
   laneStep: 1,
   /** Longest step inside a force field, su. The path bends too much for more. */
@@ -38,34 +38,6 @@ function orbitGroup(bodies: readonly BodySpec[], id: number): number {
   let top = id;
   for (let i = id; i >= 0; i = bodies[i]!.parent) if (bodies[i]!.orbit) top = i;
   return top;
-}
-
-const maxRadius = (b: BodySpec): number => b.radius * (1 + (b.pulsation?.amplitude ?? 0));
-
-function slowerPeriod(bodies: readonly BodySpec[], a: number, b: number): number {
-  let period = 0;
-  for (const id of [a, b]) {
-    for (let i = id; i >= 0; i = bodies[i]!.parent) {
-      period = Math.max(period, bodies[i]!.orbit?.period ?? 0);
-    }
-  }
-  return period;
-}
-
-/** Closest approach of two bodies over one period of the slower one. */
-export function closestApproach(spec: SystemSpec, a: number, b: number): number {
-  const period = slowerPeriod(spec.bodies, a, b);
-  const pa = still();
-  const pb = still();
-  let best = Number.POSITIVE_INFINITY;
-  const n = period > 0 ? TUNING.overlapSamples : 1;
-  for (let i = 0; i < n; i++) {
-    const t = (period * i) / n;
-    bodyState(spec, a, t, pa);
-    bodyState(spec, b, t, pb);
-    best = Math.min(best, hypot(pa.x - pb.x, pa.y - pb.y));
-  }
-  return best;
 }
 
 export interface OverlapOptions {
