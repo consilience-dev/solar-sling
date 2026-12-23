@@ -26,6 +26,7 @@ export function createSharedUniforms(): SharedUniforms {
     uRelBeta: { value: 0 },
     uRelGamma: { value: 1 },
     uRelBeam: { value: 0.6 },
+    uRelEye: { value: 1 },
     uRelCamPos: { value: new Vector3() },
     uBlackbodyLUT: { value: null },
     uSpectrumLUT: { value: null },

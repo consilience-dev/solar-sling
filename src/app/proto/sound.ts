@@ -102,9 +102,12 @@ export class Sound {
     this.streak = 0;
   }
 
-  /** A soft tick for each pair of buoys, so that their pace is heard as the speed toward the ring. */
-  ticks(passed: number): void {
-    if (this.started && passed > this.buoys) this.audio.playUi('uiHover');
+  /**
+   * A soft tick for each pair of buoys, so that their pace is heard as the speed toward the ring,
+   * from the side of the picture that the ring is on, -1 left to 1 right.
+   */
+  ticks(passed: number, side: number): void {
+    if (this.started && passed > this.buoys) this.audio.playUi('uiHover', side);
     this.buoys = passed;
   }
 

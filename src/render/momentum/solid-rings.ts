@@ -1,5 +1,6 @@
 import {
   type BufferGeometry,
+  type Camera,
   type Color,
   GLSL3,
   Group,
@@ -73,6 +74,7 @@ export class SolidRings {
   private readonly middle = new Vector3();
   private readonly normal = new Vector3();
   private readonly a = new Vector3();
+  private readonly b = new Vector3();
   /** Buoys flown past on the way in to a ring, since the start. A tick for each tells the closing speed. */
   passed = 0;
   private step: { ring: momentum.FlightGate; left: number } | null = null;
@@ -132,6 +134,17 @@ export class SolidRings {
     buoys.upload();
     lamps.sort((p, q) => p.middle.distanceTo(ship) - q.middle.distanceTo(ship));
     lamps.length = Math.min(lamps.length, 2);
+  }
+
+  /** Where the ring stands whose buoys are counted: -1 is far to the left of the picture, 1 far to the right. */
+  side(camera: Camera): number {
+    if (!this.step) return 0;
+    placeOf(this.step.ring, this.middle, this.normal);
+    this.a.setFromMatrixColumn(camera.matrixWorld, 0);
+    return this.middle
+      .sub(this.b.setFromMatrixPosition(camera.matrixWorld))
+      .normalize()
+      .dot(this.a);
   }
 
   /** Counts the buoys of the nearest open ring as the ship comes level with them, while it closes in. */

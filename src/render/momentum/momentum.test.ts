@@ -5,6 +5,7 @@ import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
+import { bankLight } from './banks';
 import { FlightCamera } from './camera';
 import {
   asideBy,
@@ -223,7 +224,7 @@ describe('cameras', () => {
       const cam = camera();
       const chase = new FlightCamera(cam);
       chase.mode = 'free';
-      chase.roof = rule;
+      chase.roof.free = rule;
       const pose = flying(at(0, 0, -200));
       run(chase, pose, at(0, 0, -900), 0.5);
       const before = top(cam);
@@ -241,6 +242,66 @@ describe('cameras', () => {
     expect(turnedSky('gently', 2).roof).toBeLessThan(0.1);
     expect(turnedSky('always', 0).roof).toBeLessThan(0.12);
     expect(turnedSky('never', 2).sky).toBeLessThan(0.1);
+  });
+
+  it('looks along the course of a ship that flies exactly tail first', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    const pose = flying(at(0, 141, -141));
+    run(chase, pose, at(0, 0, -90000), 1);
+    pose.velocity.set(0, 0, 200);
+    run(chase, pose, at(0, 0, -90000), 3);
+    expect(look(cam).z).toBeGreaterThan(0.99);
+  });
+
+  it('keeps the band of the galaxy level through a roll, and past straight up without a jump', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    chase.roof.free = 'galaxy';
+    const pose = flying(at(0, 0, -200));
+    pose.up.set(1, 0, 0);
+    run(chase, pose, at(0, 0, -90000), 1);
+    expect(top(cam).y).toBeGreaterThan(0.99);
+    let last = top(cam);
+    const seconds = 3;
+    // Half a loop, at whose end the ship flies back the way it came.
+    for (let i = 1; i <= seconds * 60; i++) {
+      const a = (Math.PI * i) / (seconds * 60);
+      pose.velocity.set(0, 200 * Math.sin(a), -200 * Math.cos(a));
+      run(chase, pose, at(0, 0, -90000), 1 / 60);
+      expect(top(cam).angleTo(last)).toBeLessThan(0.1);
+      last = top(cam);
+    }
+    run(chase, pose, at(0, 0, -90000), 3);
+    expect(top(cam).y).toBeGreaterThan(0.99);
+  });
+
+  it('twists to the roof on a change of camera without a jump, where only the new camera follows it', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    Object.assign(chase.roof, { ring: 'never', free: 'always' });
+    const pose = flying(at(0, 0, -200));
+    const ring = at(0, 0, -90000);
+    run(chase, pose, ring, 0.5);
+    pose.up
+      .set(0, -0.8, 0.6)
+      .cross(at(0, 0, 1))
+      .normalize();
+    run(chase, pose, ring, 2);
+    expect(top(cam).y).toBeGreaterThan(0.99);
+    chase.mode = 'free';
+    let last = top(cam);
+    for (let i = 0; i < 40; i++) {
+      run(chase, pose, ring, 1 / 60);
+      expect(top(cam).angleTo(last)).toBeLessThan(0.35);
+      last = top(cam);
+    }
+    expect(top(cam).dot(pose.up)).toBeGreaterThan(0.95);
+    chase.mode = 'ring';
+    run(chase, pose, ring, 1);
+    expect(top(cam).dot(pose.up)).toBeGreaterThan(0.95);
   });
 
   it('turn to another ring in the time of a transition, without a jump', () => {
@@ -469,6 +530,26 @@ describe('the buoys of a ring', () => {
     expect(passed(line(500, 998, 400))).toBe(0);
     expect(passed(line(1500, 1002, 0))).toBe(6);
   });
+
+  it('are heard from the side of the picture that their ring is on', () => {
+    const ctx = { shared: { uTime: { value: 0 } }, glsl: (x: string) => x };
+    const rings = new SolidRings(ctx as unknown as RenderContext, leg);
+    const camera = new PerspectiveCamera();
+    const side = (x: number, turn = 0) => {
+      const ship = new Vector3(x, 0, -950);
+      rings.update(leg, s, { ship, eye: ship }, 0, -1);
+      camera.position.copy(ship);
+      camera.rotation.y = turn;
+      camera.updateMatrixWorld();
+      return rings.side(camera);
+    };
+    expect(side(0)).toBeCloseTo(0, 9);
+    expect(side(50)).toBeCloseTo(-Math.SQRT1_2, 6);
+    expect(side(-50)).toBeCloseTo(Math.SQRT1_2, 6);
+    // Turned a quarter to the left, a ring straight ahead is on the right.
+    expect(side(0, Math.PI / 2)).toBeCloseTo(1, 6);
+    expect(side(2000)).toBe(0);
+  });
 });
 
 describe('mist', () => {
@@ -499,6 +580,23 @@ describe('mist', () => {
     const same = [...places(20)].filter((p) => before.has(p)).length;
     expect(before.size).toBeGreaterThan(100);
     expect(same / before.size).toBeGreaterThan(0.85);
+  });
+});
+
+describe('the banks of the stream', () => {
+  const light = (x: number, y: number, z: number) => {
+    const long = Math.hypot(x, y, z);
+    return bankLight([x / long, y / long, z / long], 3);
+  };
+
+  it('leave the sky ahead alone, and are red all round behind', () => {
+    expect(Math.max(...light(0, 0, -1), ...light(0.5, 0.3, -1))).toBe(0);
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * 2 * Math.PI;
+      const [r, g, b] = light(Math.cos(a), Math.sin(a), 1);
+      expect(r).toBeGreaterThan(0.01);
+      expect(r).toBeGreaterThan(2 * Math.max(g!, b!));
+    }
   });
 });
 

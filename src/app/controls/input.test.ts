@@ -25,8 +25,8 @@ describe('keys', () => {
   });
 
   it('has thrust on Space, boost on either Shift and the dodge on F or J, never on Ctrl', () => {
-    expect(keys('Space')).toMatchObject({ thrust: true, boost: false, dodge: false });
-    expect(keys('ShiftRight')).toMatchObject({ thrust: false, boost: true });
+    expect(keys('Space')).toMatchObject({ thrust: 1, boost: false, dodge: false });
+    expect(keys('ShiftRight')).toMatchObject({ thrust: 0, boost: true });
     expect(keys('KeyJ')).toMatchObject({ dodge: true });
     expect(keys('KeyF')).toMatchObject({ dodge: true });
     expect(keys('ControlLeft', 'ControlRight')).toEqual(nothingHeld());

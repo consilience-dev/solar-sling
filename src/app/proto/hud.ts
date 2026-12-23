@@ -1,4 +1,4 @@
-import type { CameraMode } from '@/render/momentum/camera';
+import type { CameraMode, UpRule } from '@/render/momentum/camera';
 import {
   bindKey,
   bindPad,
@@ -19,6 +19,7 @@ import {
   presetOf,
 } from '../controls/bindings';
 import type { Device, Engine, PadStatus } from '../controls/input';
+import type { Drills } from './coach';
 import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
 import { type FlightReport, reportLine, timeText, uncounted } from './results';
 import { type Picture, type Settings, SLIDERS, type Turning } from './tune';
@@ -281,7 +282,10 @@ export class Hud {
   private lastStatus = '';
   /** What is printed on the controller in use. */
   private printed: PadNames = 'xbox';
-  private readonly prompt = el('div', 'toast prompt');
+  private readonly promptBox = el('div', 'toast prompt');
+  private prompted: 'dodge' | 'stall' | null = null;
+  private readonly drills = el('div', 'drills');
+  private lastDrills = '';
   private flashUntil = 0;
   private readonly dodgeText = el('span');
   /** How much of the dodge has come back. */
@@ -345,13 +349,15 @@ export class Hud {
       this.banner,
       this.countdown,
       this.toastBox,
-      this.prompt,
+      this.promptBox,
+      this.drills,
       this.frames,
       this.pause,
       tune,
       this.panel,
       this.card,
     );
+    this.drills.hidden = true;
     this.panel.hidden = true;
     this.card.hidden = true;
     this.frames.hidden = true;
@@ -399,20 +405,70 @@ export class Hud {
       : keyboardRows(this.settings);
   }
 
+  /** The button of the dodge and the stall, as it is printed on what the player holds. */
+  private dodgeCap(): HTMLElement {
+    const { keys, buttons } = this.settings;
+    const isPad = this.device === 'pad';
+    return el(
+      'span',
+      'cap on',
+      isPad ? padName(buttons.dodge[0]!, this.names()) : keyName(keys.dodge[0]!),
+    );
+  }
+
   /** While it is up it takes the place of other messages. */
-  promptDodge(up: boolean): void {
-    if (up === this.prompt.classList.contains('up')) return;
-    if (up) {
-      const { keys, buttons } = this.settings;
-      const cap =
-        this.device === 'pad' ? padName(buttons.dodge[0]!, this.names()) : keyName(keys.dodge[0]!);
-      this.prompt.replaceChildren(
-        this.device === 'pad' ? 'Rock ahead. Stick aside and ' : 'Rock ahead. Hold a side and ',
-        el('span', 'cap on', cap),
+  prompt(move: 'dodge' | 'stall' | null): void {
+    if (move === this.prompted) return;
+    this.prompted = move;
+    this.promptBox.classList.toggle('up', move !== null);
+    if (move === null) return;
+    const isPad = this.device === 'pad';
+    if (move === 'dodge') {
+      this.promptBox.replaceChildren(
+        isPad ? 'Rock ahead. Stick aside and ' : 'Rock ahead. Hold a side and ',
+        this.dodgeCap(),
         'to dodge',
       );
+    } else {
+      this.promptBox.replaceChildren(
+        isPad ? 'Too fast for this ring. Let go of the stick and ' : 'Too fast for this ring. ',
+        this.dodgeCap(),
+        'to stall',
+      );
     }
-    this.prompt.classList.toggle('up', up);
+  }
+
+  /** The three things to try in free flight, or nothing. */
+  showDrills(done: Readonly<Drills['done']> | null): void {
+    this.drills.hidden = done === null;
+    if (!done) return;
+    const isPad = this.device === 'pad';
+    const now = `${Object.values(done).join()}|${isPad}|${this.names()}|${this.settings.keys.dodge[0]}|${this.settings.buttons.dodge[0]}`;
+    if (now === this.lastDrills) return;
+    this.lastDrills = now;
+    const line = (isDone: boolean, ...text: Child[]): HTMLElement =>
+      el('li', isDone ? 'done' : '', ...text);
+    const hold = isPad ? 'hold the stick' : 'hold the keys';
+    this.drills.replaceChildren(
+      el('h2', '', 'Three things to try'),
+      el(
+        'ul',
+        '',
+        line(
+          done.stop,
+          isPad ? 'Let go of the stick and press ' : 'Press ',
+          this.dodgeCap(),
+          'with nothing else held, to brake hard',
+        ),
+        line(
+          done.slide,
+          `Slide sideways, ${hold} against it and press `,
+          this.dodgeCap(),
+          'to cut the slide',
+        ),
+        line(done.skim, 'Pass close by a rock, belly first, to get the dodge back'),
+      ),
+    );
   }
 
   flashDodge(now: number): void {
@@ -452,7 +508,7 @@ export class Hud {
       this.pointing.textContent = this.bothEngines ? ENGINE_NAME[r.engine] : '';
     }
     this.root.classList.toggle('free', r.gatesOf === 0);
-    const reserve = r.isDry ? ' · reserve thrust' : '';
+    const reserve = r.isDry ? ' · reactor alone' : '';
     setText(this.own, `ship ${Math.round(r.ownSpeed / 5) * 5} cu/s${reserve}`);
     setText(this.clock, `${r.seconds.toFixed(0)} s`);
     setText(this.chain, r.chain > 0 ? `chain ×${r.chain} · ${Math.ceil(r.chainLeft)} s` : '');
@@ -471,14 +527,14 @@ export class Hud {
     this.banner.classList.toggle('up', now < this.bannerUntil);
     this.toastBox.classList.toggle(
       'up',
-      now < this.toastUntil && !this.prompt.classList.contains('up'),
+      now < this.toastUntil && !this.promptBox.classList.contains('up'),
     );
     this.showDodge(r, now);
   }
 
   /** The way into free flight, on both cards. */
   private freeButton(): HTMLButtonElement {
-    const free = el('button', '', 'Free flight: no rings, no clock');
+    const free = el('button', '', 'Free flight: three moves to try, no clock');
     free.type = 'button';
     free.addEventListener('click', () => this.actions.free());
     return free;
@@ -745,16 +801,8 @@ export class Hud {
           ],
           (camera) => this.change({ camera }),
         ),
-        this.choice<Settings['roof']>(
-          'Up follows the roof',
-          this.settings.roof,
-          [
-            ['gently', 'gently'],
-            ['always', 'always'],
-            ['never', 'never'],
-          ],
-          (roof) => this.change({ roof }),
-        ),
+        this.roofChoice('Ring camera: up follows', 'ringRoof'),
+        this.roofChoice('Free camera: up follows', 'freeRoof'),
         ...forCamera,
         this.tick('The stream rushes by at the edge', this.settings.edgeRush, (edgeRush) =>
           this.change({ edgeRush }),
@@ -829,6 +877,20 @@ export class Hud {
         ]),
         this.reset(() => this.change({ buttons: padPreset('bumpers'), againButton: AGAIN_BUTTON })),
       ),
+    );
+  }
+
+  private roofChoice(label: string, key: 'ringRoof' | 'freeRoof'): HTMLElement {
+    return this.choice<UpRule>(
+      label,
+      this.settings[key],
+      [
+        ['galaxy', 'the galaxy'],
+        ['gently', 'the roof, gently'],
+        ['always', 'the roof, always'],
+        ['never', 'nothing'],
+      ],
+      (rule) => this.change({ [key]: rule }),
     );
   }
 

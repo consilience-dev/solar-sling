@@ -762,8 +762,8 @@ const PRIORITY: Partial<Record<GameEventType, number>> = {
   death: TUNING.priority.critical,
 };
 
-const UI_SOUNDS: Record<UiSound, (k: Kit) => void> = {
-  uiHover: (k) => k.osc('sine', k.note(4) * 2, { dur: 0.012, release: 0.05 }),
+const UI_SOUNDS: Record<UiSound, (k: Kit, pan: number) => void> = {
+  uiHover: (k, pan) => k.osc('sine', k.note(4) * 2, { dur: 0.012, release: 0.05, pan }),
   uiSelect: (k) => {
     k.bell(k.note(0) * 2, { ratio: 2, release: 0.25, verb: 0.15 });
     k.bell(k.note(4) * 2, { at: 0.06, ratio: 2, release: 0.35, verb: 0.15 });
@@ -877,8 +877,9 @@ export class Sfx {
     return true;
   }
 
-  ui(name: UiSound, now: number): void {
-    if (this.ready(name, now)) UI_SOUNDS[name](this.kit(name, now, TUNING.priority.normal));
+  /** `side` is where it is heard, -1 left to 1 right. */
+  ui(name: UiSound, now: number, side = 0): void {
+    if (this.ready(name, now)) UI_SOUNDS[name](this.kit(name, now, TUNING.priority.normal), side);
   }
 
   /** `strength` 0..1. Two soft beats, called by the danger layer. */
