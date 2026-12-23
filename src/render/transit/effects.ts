@@ -2,7 +2,7 @@ import { Color } from 'three';
 import type { GameEvent, ResourceKind, SlingQuality } from '@/contracts';
 import { clamp } from '@/core/dmath';
 import { GAME_COLORS } from '../core/palettes';
-import { ICON, type TransitMarks } from './marks';
+import { braking, formatGain, ICON, type TransitMarks } from './marks';
 import { Glyph } from './overlay/glyphs';
 import { RingKind } from './overlay/rings';
 import type { SpinPower } from './power';
@@ -21,6 +21,8 @@ const TUNING = {
   flash: { from: 0.75, life: 0.35, reach: 150 },
   /** Camera shake per unit of strength beyond the least, and a chain's counter. */
   kick: 0.32,
+  /** A lost wind-up of at least `least` breaks into its digits and `shards` splinters. */
+  shatter: { least: 0.02, life: 1.1, reach: 150, shards: 22, fall: 0.6, spin: 5 },
   count: { life: 0.9, rise: 62, size: 30, grow: 5, most: 8 },
   sling: {
     perfect: { life: 0.75, reach: 120, streaks: 22, power: 1.8 },
@@ -39,6 +41,7 @@ const EffectKind = {
   Latch: 5,
   Halo: 6,
   Count: 7,
+  Shatter: 8,
 } as const;
 type EffectKind = (typeof EffectKind)[keyof typeof EffectKind];
 
@@ -62,6 +65,7 @@ interface Effect {
 }
 
 const COUNT = new Color('#ffd447');
+const shade = new Color();
 const hash = (n: number) => {
   const s = Math.sin(n * 127.1 + 11.7) * 43758.5453;
   return s - Math.floor(s);
@@ -86,6 +90,10 @@ export class TransitEffects {
     follow: false,
   }));
   private next = 0;
+
+  /** `wound` is the wind-up number as last drawn: the place and size it breaks apart at. */
+  constructor(private readonly wound: TransitMarks['wound']) {}
+
   private serial = 0;
   private boost = 0;
   /** Camera shake requested by the events of this frame. */
@@ -143,7 +151,17 @@ export class TransitEffects {
           break;
         case 'tetherRelease': {
           const s = TUNING.sling[e.quality];
-          const color = e.quality === 'bad' ? GAME_COLORS.loss : GAME_COLORS.gain;
+          const slowed = braking(f) && e.dw < 0;
+          const poor = !slowed && (e.quality === 'bad' || e.forced);
+          const color = poor ? GAME_COLORS.loss : GAME_COLORS.gain;
+          const lost = this.wound;
+          if (poor && lost.value >= TUNING.shatter.least) {
+            const { life, reach } = TUNING.shatter;
+            this.spawn(EffectKind.Shatter, lost.x, lost.y, COUNT, life, reach, {
+              power: lost.value,
+              angle: lost.height / f.px(1),
+            });
+          }
           const angle = Math.PI / 2 - e.bearing;
           const strength = clamp(e.dw / TUNING.fullGain, TUNING.least, TUNING.most);
           this.spawn(EffectKind.Sling, x, y, color, s.life, s.reach * strength, {
@@ -300,6 +318,47 @@ export class TransitEffects {
         const { size, grow, most } = TUNING.count;
         const height = f.px(size + grow * Math.min(e.count, most)) * (1 + 0.5 * (1 - out));
         glyphs.text(`×${e.count}`, x, y + reach * (0.35 + 0.65 * out), height, color, 1 - u ** 3);
+        break;
+      }
+      case EffectKind.Shatter: {
+        const T = TUNING.shatter;
+        const text = formatGain(e.power);
+        const height = f.px(e.angle);
+        const drop = reach * T.fall * u * u;
+        // Every digit flies its own way, turning, while red takes over from the gold.
+        const hue = shade.copy(color).lerp(GAME_COLORS.loss, Math.min(1, 2.5 * u));
+        [...text].forEach((ch, i) => {
+          const side = (i - (text.length - 1) / 2) * 0.62 * height;
+          const a = hash(e.seed + i) - 0.5;
+          glyphs.digit(
+            ch,
+            x + side * (1 + 1.6 * out) + a * reach * 0.5 * out,
+            y + (0.35 + a) * reach * 0.5 * out - drop,
+            height * (1.25 - 0.4 * u),
+            a * T.spin * u,
+            hue,
+            1 - u ** 2,
+          );
+        });
+        glyphs.glyph(Glyph.Glow, x, y, reach, reach, 0, GAME_COLORS.loss, 0.6 * fade);
+        for (let i = 0; i < T.shards; i++) {
+          const angle = hash(e.seed + i + 70) * 2 * Math.PI;
+          const speed = 0.4 + 0.6 * hash(e.seed + i + 90);
+          const at = reach * out * speed;
+          glyphs.glyph(
+            Glyph.Diamond,
+            x + Math.cos(angle) * at,
+            y + Math.sin(angle) * at - drop,
+            f.px(9),
+            f.px(8) * (1 - u),
+            angle,
+            i % 3 ? GAME_COLORS.loss : color,
+            1 - u * u,
+            0,
+            0.6,
+            1.5,
+          );
+        }
         break;
       }
       case EffectKind.Latch:

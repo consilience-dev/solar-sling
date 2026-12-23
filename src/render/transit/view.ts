@@ -34,6 +34,8 @@ const TUNING = {
   shadeSize: 1.5,
   /** Slightly under neutral, so the painted sky stays behind the gameplay marks. */
   exposure: 0.8,
+  /** The dock is drawn at least this tall, as a share of the view height. */
+  dockShare: 0.06,
   shipWidthSu: 2 * SHIP_RADIUS_SU,
   /** Longest step taken in one frame, s. */
   maxDt: 0.1,
@@ -237,7 +239,7 @@ export function createTransitView(host: ViewHost): TransitSceneView {
         backdrop,
         ship,
         layers,
-        effects: new TransitEffects(),
+        effects: new TransitEffects(marks.wound),
       };
       rig.reset();
       power.reset();
@@ -290,7 +292,9 @@ export function createTransitView(host: ViewHost): TransitSceneView {
         const at = f.bodies[i]!;
         bodies[i]!.object.position.set(at.x, at.y, LAYER_Z.bodies);
         bodyFrame.lights = stage.spec.bodies[i]!.visual.type === 'planet' ? planetLights : lights;
-        bodies[i]!.update(bodyFrame, at.radius);
+        const docks = stage.spec.dock?.body === i;
+        const least = docks ? 0.5 * TUNING.dockShare * f.viewHeight : 0;
+        bodies[i]!.update(bodyFrame, Math.max(at.radius, least));
       }
       bodyFrame.lights = lights;
       bodyFrame.dt = simDt;

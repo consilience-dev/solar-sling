@@ -6,7 +6,7 @@ import type { StageFrame } from './stage';
 const TUNING = {
   /** Angular speeds in rad/s where the spin starts to show as power, and where it is at its fullest. */
   slow: 0.8,
-  full: 3.6,
+  full: 5,
   /** Seconds the level and the measured reel speed take to settle. */
   ease: 0.12,
   /** The trail shows this many seconds of flight, at most this many radians, and fades this fast once let go. */

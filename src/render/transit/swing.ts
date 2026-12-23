@@ -9,7 +9,11 @@ export interface SwingWindow {
   half: number;
 }
 
-const TUNING = { minGain: 0.005 };
+const TUNING = {
+  minGain: 0.005,
+  /** Rapidity shed in one release that counts as braking well. */
+  brake: 0.15,
+};
 
 /**
  * The gain only depends on the angle between the release direction and the body's motion:
@@ -38,8 +42,9 @@ export function swingWindow(
   return out;
 }
 
-/** -1..1: how good releasing now is, against the best this circle offers. */
-export function releaseGrade(p: ReleasePreview, wIn: number): number {
+/** -1..1: how good releasing now is, against the best this circle offers. When braking, losing speed is good. */
+export function releaseGrade(p: ReleasePreview, wIn: number, braking = false): number {
+  if (braking) return clamp(-p.dw / TUNING.brake, -1, 1);
   const scale = Math.max(p.wBest - wIn, TUNING.minGain * 4);
   return Math.abs(p.dw) < TUNING.minGain ? 0 : clamp(p.dw / scale, -1, 1);
 }

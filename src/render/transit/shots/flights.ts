@@ -67,7 +67,7 @@ export const previewOf = (s: TransitState): ReleasePreview | null => {
 const TUNING = {
   maxSeconds: 20,
   /** Used until the sim reels by itself: line lost per second, and rapidity won per halving-like step. */
-  reel: 0.3,
+  reel: 0.6,
   wind: 0.1,
 };
 

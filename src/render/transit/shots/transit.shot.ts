@@ -90,14 +90,14 @@ const held = (seconds: number, pace = 2) => {
   return () => ++ticks > seconds * 120 - LEAD_IN * pace;
 };
 
-const release = (s: TransitState, dw: number): GameEvent => ({
+const release = (s: TransitState, dw: number, lost = false): GameEvent => ({
   type: 'tetherRelease',
   body: s.tBody,
   dw,
   w: s.w,
   bearing: s.bearing,
-  forced: false,
-  quality: 'perfect',
+  forced: lost,
+  quality: lost ? 'bad' : 'perfect',
 });
 
 const shots: ShotDef[] = [
@@ -204,5 +204,15 @@ const shots: ShotDef[] = [
       ],
     }),
   ),
+  shot('spin-lost', (s) => {
+    const flight = film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(3));
+    const free = snapshot(flight.at(-1)![1]);
+    for (let i = 0; i < 9; i++) {
+      const from = snapshot(free);
+      for (let k = 0; k < 2; k++) transitSim.step(free, COAST);
+      flight.push([from, snapshot(free)]);
+    }
+    return render(s, fxSunlike, flight, { ago: 8, events: (now) => [release(now, -0.1, true)] });
+  }),
 ];
 export default shots;
