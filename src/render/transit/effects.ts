@@ -25,7 +25,7 @@ const TUNING = {
   /** Camera shake per unit of strength beyond the least, and a chain's counter. */
   kick: 0.32,
   /** A lost wind-up of at least `least` breaks into its digits and `shards` splinters. */
-  shatter: { least: 0.02, life: 1.1, reach: 150, shards: 22, fall: 0.6, spin: 5 },
+  shatter: { least: 0.02, life: 1.1, reach: 150, shards: 22, fall: 0.6, spin: 5, spacing: 0.74 },
   /** `clear`: how far above the pickup it starts, in ship radii, so it never covers the ship. */
   count: { life: 0.9, clear: 3, rise: 44, size: 30, grow: 5, most: 8 },
   sling: {
@@ -69,7 +69,6 @@ interface Effect {
 }
 
 const COUNT = new Color('#ffd447');
-const shade = new Color();
 const hash = (n: number) => {
   const s = Math.sin(n * 127.1 + 11.7) * 43758.5453;
   return s - Math.floor(s);
@@ -346,13 +345,12 @@ export class TransitEffects {
       }
       case EffectKind.Shatter: {
         const T = TUNING.shatter;
-        const text = formatGain(e.power);
+        const text = formatGain(-e.power);
         const height = f.px(e.angle);
         const drop = reach * T.fall * u * u;
-        // Every digit flies its own way, turning, while red takes over from the gold.
-        const hue = shade.copy(color).lerp(GAME_COLORS.loss, Math.min(1, 2.5 * u));
+        // Every digit flies its own way, turning. Red with a minus from the start: in gold it looked like a gain.
         [...text].forEach((ch, i) => {
-          const side = (i - (text.length - 1) / 2) * 0.62 * height;
+          const side = (i - (text.length - 1) / 2) * T.spacing * height;
           const a = hash(e.seed + i) - 0.5;
           glyphs.digit(
             ch,
@@ -360,7 +358,7 @@ export class TransitEffects {
             y + (0.35 + a) * reach * 0.5 * out - drop,
             height * (1.25 - 0.4 * u),
             a * T.spin * u,
-            hue,
+            GAME_COLORS.loss,
             Math.max(calm, 0.8) * (1 - u ** 2),
           );
         });
