@@ -89,9 +89,12 @@ export class TransitMode implements Mode {
       const input = deps.input.readTransit(curr, this.game.autoplay ? this.autopilot() : null);
       deps.coach.readTransit(curr, input);
       deps.transit.step(curr, input);
-      this.stage.forward(curr.events);
+      this.stage.forward(curr.events, curr.t);
       // Back in time: nothing lies between the two states to draw.
-      if (deps.coach.afterTransit(curr)) deps.transit.copyInto(prev, curr);
+      if (deps.coach.afterTransit(curr)) {
+        deps.transit.copyInto(prev, curr);
+        this.stage.rewind(curr.t);
+      }
     } else if (this.stage.outro(this.mode, curr.outcome)) {
       const { run, map, spec } = session;
       const { medal } = runLogic.applyTransitResult(

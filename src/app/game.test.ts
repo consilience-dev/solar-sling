@@ -260,6 +260,24 @@ describe('presentation', () => {
   });
 });
 
+describe('the last picture of a stage', () => {
+  it('stays for the same real time however fast the ship was lost', () => {
+    const seconds = (w: number) => {
+      const game = flying();
+      Object.assign(game.transitState!, { outcome: 'destroyed', w });
+      game.transitState!.res.hull = 0;
+      let passed = 0;
+      while (game.mode === 'transit' && passed < 10) {
+        game.advance(1 / 60);
+        passed += 1 / 60;
+      }
+      return passed;
+    };
+    expect(seconds(2.5)).toBeCloseTo(seconds(0.3), 1);
+    expect(seconds(2.5)).toBeGreaterThan(1.5);
+  });
+});
+
 describe('HUD', () => {
   it('runs both clocks during a system, up to what the run then adds', () => {
     const game = flying(headlessGame());
