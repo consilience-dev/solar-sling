@@ -29,7 +29,7 @@ if (!(scale >= 0.25 && scale <= 1)) {
 async function listShots(browser, url) {
   const page = await browser.newPage();
   const errors = watchErrors(page);
-  // A file that throws while loading takes the page down: fail at once with its error.
+  // The page names shot files that fail to load. Anything else uncaught ends the run at once.
   const crashed = new Promise((_, reject) => page.once('pageerror', reject));
   crashed.catch(() => {});
   try {
