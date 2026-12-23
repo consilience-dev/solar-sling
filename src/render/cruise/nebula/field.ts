@@ -11,6 +11,7 @@ import {
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   LinearFilter,
+  MathUtils,
   Matrix4,
   Mesh,
   type Object3D,
@@ -54,6 +55,9 @@ const TUNING = {
   /** Noise is drawn at full sharpness from this many steps up. */
   sharpSteps: 40,
   qualityRange: [0.5, 1] as const,
+  /** Inside a hazard thick gas fills the screen, close and soft. So the march thins out from the first
+   * distance (in cloud radii) to this share of its steps at the second. Scenery would turn grainy. */
+  inside: { from: 1, full: 0.6, share: 0.6 },
   /** Draw after the sky and the stars, so that clouds dim them, and before other glowing things. */
   order: { clouds: -800, stars: -790, motes: -780 },
   maxSolids: 4,
@@ -209,7 +213,8 @@ class Field implements NebulaField {
     const { shared } = this.ctx;
     const eye = shared.uRelCamPos.value;
     this.pickSolids(eye);
-    const steps = this.steps;
+    const allSteps = this.steps;
+    const { inside } = TUNING;
     const height = shared.uResolution.value.y * marchSettings(this.ctx.quality.tier).scale;
     const footprint = 2 / (camera.projectionMatrix.elements[5]! * Math.max(1, height));
 
@@ -232,6 +237,15 @@ class Field implements NebulaField {
         .copy(this.offset)
         .multiplyScalar(-scale)
         .applyMatrix3(cloud.toLocal);
+      const depth = MathUtils.smoothstep(
+        inside.from - slot.distance / cloud.radius,
+        0,
+        inside.from - inside.full,
+      );
+      const steps = Math.max(
+        TUNING.minSteps,
+        Math.round(allSteps * MathUtils.lerp(1, cloud.hazard ? inside.share : 1, depth)),
+      );
       u.uSteps!.value = steps;
       u.uFootprint!.value = footprint;
       u.uSoften!.value = Math.max(0, Math.log2(TUNING.sharpSteps / steps));

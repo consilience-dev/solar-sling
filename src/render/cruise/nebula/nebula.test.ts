@@ -190,6 +190,25 @@ describe('nebula field', () => {
     }
   });
 
+  it('takes fewer steps deep inside a hazard, where thick gas fills the screen', () => {
+    const radius = 100;
+    const stepsAt = (distance: number, hazard = true) => {
+      const item = hazard
+        ? { hazard: { kind: 'dust' as const, x: 0, y: 0, z: distance, radius, heatRate: 1 } }
+        : spec('emission', { x: 0, y: 0, z: distance, radius });
+      const field = createNebulaField(context('high'), [item]);
+      field.update(frame());
+      const { uniforms } = offscreen(field)[0]!.mesh.material as unknown as {
+        uniforms: { uSteps: { value: number } };
+      };
+      return uniforms.uSteps.value;
+    };
+    expect(stepsAt(101)).toBe(40);
+    expect(stepsAt(80)).toBeLessThan(40);
+    expect(stepsAt(30)).toBe(24);
+    expect(stepsAt(30, false)).toBe(40);
+  });
+
   it('honours the step count of each tier, and lowers it on request', () => {
     const want = { low: 12, medium: 24, high: 40, ultra: 64 } as const;
     for (const tier of Object.keys(want) as QualityTier[]) {

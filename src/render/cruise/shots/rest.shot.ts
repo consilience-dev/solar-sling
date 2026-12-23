@@ -10,7 +10,10 @@ import { createCruiseView } from '../view';
 const STUB = `uniform highp vec3 uRelCamPos;
 uniform highp float uRelBeam;
 uniform highp float uRelBeta;
-${restStub}`;
+uniform highp vec3 uRelBetaDir;
+const highp float REL_MIN_CHROMA = 0.02;
+${restStub}
+highp vec4 relBlackbodyTexel(highp float tempK) { return vec4(relBlackbody(tempK, 1.0), 0.0); }`;
 
 const SETTLE_FRAMES = 60;
 
