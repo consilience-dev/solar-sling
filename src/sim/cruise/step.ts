@@ -8,11 +8,13 @@ import { mod, perkFired } from '../mods';
 import { type Leg, ringRadiusOf } from './leg';
 import {
   type CruiseSimState,
+  dashStep,
   fullTurnRate,
   HazardFlag,
   RingState,
   setHeading,
   sideways,
+  surgeOf,
 } from './state';
 
 const TUNING = {
@@ -69,6 +71,7 @@ export function step(s: CruiseState, input: CruiseInput): void {
     s.res.boost -= 1;
     s.w = Math.min(balance.run.maxW, s.w + stats.boostDw);
     s.events.push({ type: 'boost', dw: stats.boostDw, oberth: 1 });
+    (s as CruiseSimState)._surge = surgeOf(balance).seconds;
   }
   s.boostWasDown = input.boost;
 
@@ -76,14 +79,13 @@ export function step(s: CruiseState, input: CruiseInput): void {
   updateFlow(s as CruiseSimState, isDashing ? 0 : turnEffort(s as CruiseSimState));
 
   // 4. Move. The last tick is cut short at the far plane, so a leg is exactly `length` long.
-  const { speedFloor, dodgeDistance, dodgeSeconds } = balance.cruise;
+  const { speedFloor } = balance.cruise;
   const px = s.x;
   const py = s.y;
   const pz = s.z;
   const beta = tanh(s.w);
-  let distance = C_CU * (speedFloor + (1 - speedFloor) * beta) * DT;
-  // Using up what is left of the timer makes every dash exactly dodgeDistance long.
-  let dash = isDashing ? (dodgeDistance / dodgeSeconds) * Math.min(DT, s.dodgeTimer) : 0;
+  let distance = C_CU * (speedFloor + (1 - speedFloor) * beta) * DT * surge(s as CruiseSimState);
+  let dash = isDashing ? dashStep(s.dodgeTimer, DT, balance) : 0;
   const dz = s.nz * distance + s.dodgeZ * dash;
   const reachesEnd = pz + dz >= leg.length;
   if (reachesEnd) {
@@ -156,6 +158,15 @@ function updateDodge(s: CruiseSimState, input: CruiseInput): void {
   }
   s.ramTimer = dodgeRamSeconds;
   s.events.push({ type: 'dodge', x: s.dodgeX, y: s.dodgeY, z: s.dodgeZ });
+}
+
+/** Speed factor of this tick: a boost pushes the ship ahead for a moment, fading evenly to nothing. */
+function surge(s: CruiseSimState): number {
+  if (s._surge <= 0) return 1;
+  const { strength, seconds } = surgeOf(s.balance);
+  const factor = 1 + (strength * s._surge) / seconds;
+  s._surge = Math.max(0, s._surge - DT);
+  return factor;
 }
 
 /** The reward for a ring, a flyby or a smashed rock. */

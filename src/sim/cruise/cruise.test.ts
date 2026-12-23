@@ -636,6 +636,41 @@ describe('boost, pickups and rings', () => {
     expect(ofType(fly(s, press, 1), 'boost')).toHaveLength(0);
   });
 
+  it('surges ahead after a boost and settles again', () => {
+    const rules = {
+      ...balance,
+      cruise: { ...balance.cruise, boostSurge: 0.6, boostSurgeSeconds: 0.8 },
+    };
+    const flat = { ...rules, cruise: { ...rules.cruise, boostSurge: 0 } };
+    const speeds = (use: BalanceConfig, ...boosts: number[]) => {
+      const s = launch(fxStraight, { res: { boost: 3 }, rules: use });
+      return Array.from({ length: 300 }, (_, i) => {
+        const { z } = s;
+        step(s, { ...COAST, boost: boosts.includes(i) });
+        return s.z - z;
+      });
+    };
+    const base = speeds(flat, 0);
+    const factor = speeds(rules, 0).map((d, i) => d / base[i]!);
+    const end = Math.round(0.8 / DT);
+    expect(factor[0]).toBeCloseTo(1.6, 9);
+    expect(factor[end / 2]).toBeCloseTo(1.3, 9);
+    expect(factor[end]).toBeCloseTo(1, 9);
+    // A second boost starts it over instead of adding to it.
+    const again = speeds(flat, 0, 48);
+    const twice = speeds(rules, 0, 48).map((d, i) => d / again[i]!);
+    expect(twice[48]).toBeCloseTo(1.6, 9);
+    expect(Math.max(...twice)).toBeLessThan(1.61);
+  });
+
+  it('keeps the clocks true to the way flown during a surge', () => {
+    const s = launch(fxStraight);
+    fly(s, { ...COAST, boost: true }, 60);
+    const share = s.z / fxStraight.length;
+    const beta = tanh(1 + balance.ship.boostDw);
+    expect(s.galaxyYears).toBeCloseTo((share * fxStraight.legLy) / beta, 9);
+  });
+
   it('collects within reach, once, up to capacity', () => {
     const reach = balance.ship.pickupRadius * balance.cruise.pickupRadiusScale + SHIP_RADIUS_CU;
     const leg: LegSpec = {
@@ -738,6 +773,23 @@ describe('dodge (invariant 10)', () => {
     const forward = launch(fxStraight, { bearing: 1.5 });
     fly(forward, dodge(-1, 0), ticks(dodgeSeconds));
     expect(forward.z - coasting.z).toBeCloseTo(Math.sqrt(1 - 0.2 * 0.2) * dodgeDistance, 6);
+  });
+
+  it('launches hard and lands softly', () => {
+    const s = launch(fxStraight);
+    const moved: number[] = [];
+    for (let i = 0; i < ticks(dodgeSeconds); i++) {
+      const { x } = s;
+      step(s, dodge(1, 0));
+      moved.push(s.x - x);
+    }
+    const average = dodgeDistance / moved.length;
+    expect(moved[0]! / average).toBeGreaterThan(1.9);
+    expect(moved.at(-1)! / average).toBeLessThan(0.1);
+    for (let i = 1; i < moved.length; i++) expect(moved[i]).toBeLessThan(moved[i - 1]!);
+    // Half the time covers three quarters of the way.
+    const half = moved.slice(0, moved.length / 2).reduce((sum, d) => sum + d, 0);
+    expect(half / dodgeDistance).toBeCloseTo(0.75, 6);
   });
 
   it('lets a turn under way glide out, and starts no new one', () => {
@@ -1038,6 +1090,19 @@ describe('state handling (invariant 9)', () => {
     expect(dst).toEqual(src);
     dst.ringState[0] = 1;
     expect(src.ringState[0]).toBe(0);
+  });
+
+  it('takes the hazards as they are at create, and copyInto brings its own along', () => {
+    const rock: Hazard = { kind: 'debris', x: 0, y: 0, z: 1000, radius: 10, damage: 1 };
+    const s = launch(withHazards(rock));
+    // Not allowed, and this is why: the packed table still knows the old place.
+    s.leg = withHazards({ ...rock, z: 500 });
+    while (s.z < 550) step(s, COAST);
+    expect(s.damageTaken).toBe(0);
+    // The right way to change legs is a state made for the new one.
+    copyInto(s, launch(withHazards({ ...rock, z: 500 })));
+    while (s.z < 550) step(s, COAST);
+    expect(s.damageTaken).toBe(1);
   });
 
   it('does nothing once the leg is over', () => {

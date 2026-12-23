@@ -59,6 +59,8 @@ export interface CruiseSimState extends CruiseState {
   /** Double Dodge: dodges in hand that do not start the cooldown, and seconds until they are back. */
   _spareDodges: number;
   _spareTimer: number;
+  /** Seconds left of the surge after a boost. */
+  _surge: number;
   /** Clean rings per destination, in leg order. `cleanRings` shows only the chosen or reached one. */
   _cleanRings: Uint8Array;
   /** One flag per hazard: this rock has paid its near miss. */
@@ -72,6 +74,24 @@ export interface CruiseSimState extends CruiseState {
 export function fullTurnRate({ w, stats, balance }: CruiseState): number {
   const { steerRate, steerMassK } = balance.cruise;
   return (steerRate * stats.steerRateMul) / (1 + steerMassK * w);
+}
+
+/** How strong and how long the surge after a boost is. Optional in contracts v7, with these defaults. */
+export function surgeOf({ cruise }: BalanceConfig): { strength: number; seconds: number } {
+  const rules = cruise as typeof cruise & { boostSurge?: number; boostSurgeSeconds?: number };
+  return { strength: rules.boostSurge ?? 0.6, seconds: rules.boostSurgeSeconds ?? 0.8 };
+}
+
+/**
+ * How far a dash moves the ship in the next `dt` seconds, when `left` seconds of it remain. It launches at
+ * twice its average speed and slows evenly to nothing, so it hits hard, lands softly, and still adds up to
+ * exactly `dodgeDistance`.
+ */
+export function dashStep(left: number, dt: number, { cruise }: BalanceConfig): number {
+  const { dodgeDistance, dodgeSeconds } = cruise;
+  const before = Math.max(0, left) / dodgeSeconds;
+  const after = Math.max(0, left - dt) / dodgeSeconds;
+  return dodgeDistance * (before * before - after * after);
 }
 
 /** Writes yaw * right + pitch * up, the ship's own sideways axes, with right = (0,1,0) x n and up = n x right. */
@@ -122,6 +142,7 @@ export function create(
     _heavySteer: 0,
     _spareDodges: mod(stats, 'dodge2'),
     _spareTimer: 0,
+    _surge: 0,
     _cleanRings: new Uint8Array(leg.destinations.length),
     _hazards: hazardTable(leg),
     _grazed: new Uint8Array(leg.hazards.length),
@@ -259,6 +280,7 @@ export function hash(s: CruiseState): number {
     s.bestFlow,
     (s as CruiseSimState)._heavySteer,
     (s as CruiseSimState)._grazePaid,
+    (s as CruiseSimState)._surge,
     s.yawRate,
     s.pitchRate,
     s.cleanRings,
