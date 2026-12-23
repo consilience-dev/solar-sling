@@ -5,7 +5,7 @@
 import { HOME_SYSTEM_NAME, runNamer } from '@/content/names';
 import { derive, makeRng } from '@/core';
 import type { ProtoSystem } from '../types';
-import { dangerSling } from './danger';
+import { dangerSling, TURNS } from './danger';
 import { homeSling } from './home';
 
 export { dangerSling } from './danger';
@@ -23,5 +23,7 @@ function nameOf(seed: number, index: number): string {
 export function slingSystem(index: number, seed: number): ProtoSystem {
   const next = nameOf(seed, index + 1);
   if (index === 0) return homeSling(next);
-  return dangerSling(derive(seed, 'system', index), next, nameOf(seed, index));
+  // The traits of the boards go round from a random start, so that no two in a row share them.
+  const turn = index + makeRng(derive(seed, 'turn')).int(0, TURNS - 1);
+  return dangerSling(derive(seed, 'system', index), next, nameOf(seed, index), turn);
 }

@@ -24,6 +24,8 @@ import type { BodyExtra, ProtoSystem } from '../types';
 const TUNING = {
   /** Speed of every body, su per second: enough to see which way it goes, little enough to aim at. */
   bodySpeed: 1,
+  /** Period of a star that stands beside the middle, s. */
+  standing: 1e6,
   /** The line at its shortest, as a share of the ring. */
   shortest: 0.42,
   /** Half width of the gate, rad: about 40 degrees of rim in all. */
@@ -60,7 +62,13 @@ export interface Place {
 
 export interface Plan {
   radius: number;
-  star: { radius: number; tempK: number; heat: number };
+  star: {
+    radius: number;
+    tempK: number;
+    heat: number;
+    /** Where it stands when not in the middle: distance from there, su, and angle, rad, before mirroring. */
+    off?: { r: number; angle: number };
+  };
   places: Place[];
   gate: { bearing: number; name: string };
   /** A hit costs speed, never hull. */
@@ -99,16 +107,32 @@ function orbitOf({ r, angle, at, lean, turns }: Place, mirror: 1 | -1): OrbitSpe
   };
 }
 
+/** Holds the star beside the middle. It takes days to get anywhere. */
+const standing = ({ r, angle }: { r: number; angle: number }, mirror: 1 | -1): OrbitSpec => ({
+  a: r,
+  e: 0,
+  argPeri: mirror > 0 ? angle : PI - angle,
+  meanAnomaly0: 0,
+  period: TUNING.standing,
+  dir: 1,
+});
+
 export function layStage(rng: Rng, plan: Plan, params: GenParams): Stage {
   const { dir } = plan;
   const d = createDraft(rng, params, 'sunlike', { radius: plan.radius, dir });
-  const sun = makeStar(rng, { name: d.name, ...plan.star, mass: 1 });
-  const star = addBody(d, {
-    ...sun,
-    anchor: null,
-    damage: TUNING.damage,
-    heat: { radius: plan.star.heat, rate: sun.heat?.rate ?? 1 },
-  });
+  const { off, heat, ...looks } = plan.star;
+  const sun = makeStar(rng, { name: d.name, ...looks, mass: 1 });
+  const star = addBody(
+    d,
+    {
+      ...sun,
+      anchor: null,
+      damage: TUNING.damage,
+      heat: { radius: heat, rate: sun.heat?.rate ?? 1 },
+    },
+    -1,
+    off ? standing(off, dir) : null,
+  );
   const stage: Stage = { d, star, hosts: [] };
   plan.places.forEach((place, i) => {
     const { look, ring, arc } = place;
@@ -125,7 +149,7 @@ export function layStage(rng: Rng, plan: Plan, params: GenParams): Stage {
         scoop: null,
         anchor: { ringRadius: ring, minRadius: TUNING.shortest * ring },
       },
-      -1,
+      off ? star.id : -1,
       orbitOf(place, dir),
     );
     stage.hosts.push(host);
@@ -158,39 +182,32 @@ export function finishStage({ d }: Stage, plan: Plan): ProtoSystem {
   };
 }
 
-/** Clumps of rocks on one belt round the star, that turn with the planets but faster. */
+/** A place seen from the middle, the star or a world: su and rad, before mirroring. */
+export interface Polar {
+  r: number;
+  angle: number;
+}
+
+/** Rocks round the star, all on their way together, or round world `about`. At speed 0 they keep their place there. */
 export function addRocks(
   stage: Stage,
   rng: Rng,
-  o: {
-    r: number /** Middle of each clump as the ship comes in, rad, in the plan's own sense. */;
-    clumps: number[];
-    perClump: number;
-    radius: number;
-    spread: number;
-    speed: number;
-  },
+  o: { about?: number; places: Polar[]; radius: number; speed: number; turns: 1 | -1 },
 ): void {
-  const { d, star } = stage;
-  // A little more than one rock between neighbours, so that a clump reads as one thing.
-  const step = (3 * o.radius) / o.r;
-  const rocks = o.clumps.flatMap((middle) =>
-    Array.from({ length: o.perClump }, (_, i) => ({
-      r: o.r + rng.range(-o.spread, o.spread),
-      angle0:
-        (d.dir > 0 ? middle : PI - middle) +
-        (i - (o.perClump - 1) / 2 + rng.range(-0.2, 0.2)) * step,
-      radius: o.radius * rng.range(0.8, 1.2),
-    })),
-  );
+  const { d, star, hosts } = stage;
+  const rRef = o.places[0]!.r;
   const belt: HazardSpec = {
     kind: 'belt',
-    body: star.id,
-    rRef: o.r,
-    angVelRef: o.speed / o.r,
-    dir: d.dir,
+    body: (o.about === undefined ? star : hosts[o.about]!).id,
+    rRef,
+    angVelRef: o.speed / rRef,
+    dir: d.dir * o.turns > 0 ? 1 : -1,
     damage: TUNING.damage,
-    rocks,
+    rocks: o.places.map(({ r, angle }) => ({
+      r,
+      angle0: d.dir > 0 ? angle : PI - angle,
+      radius: o.radius * rng.range(0.8, 1.2),
+    })),
   };
   d.hazards.push(belt);
 }
