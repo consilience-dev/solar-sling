@@ -101,9 +101,11 @@ export function pathTaken(map: GalaxyMap, run: RunState): number[] {
   return [...new Set([...seen, run.nodeId])];
 }
 
+export const hasScanner = (run: RunState) => run.perks.includes(TUNING.scannerPerk);
+
 /** Whether name and pips are known: the next layer always, everything with the scanner. */
 export function isCharted(node: MapNode, run: RunState): boolean {
-  return node.layer <= run.layer + 1 || run.perks.includes(TUNING.scannerPerk);
+  return node.layer <= run.layer + 1 || hasScanner(run);
 }
 
 export type Schedule = 'ahead' | 'on' | 'behind';

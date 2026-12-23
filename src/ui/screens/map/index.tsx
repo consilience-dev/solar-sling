@@ -21,6 +21,7 @@ import { ARCHETYPE_TINT, Glyph, LifeRing, SaucerMark } from './glyphs';
 import { type ChartLayout, layoutChart, pointOn, routeCurve } from './layout';
 import {
   BEHIND_NOTE,
+  hasScanner,
   isCharted,
   pathTaken,
   type Route,
@@ -124,7 +125,7 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
   return (
     <Screen label={MODE_NAMES.map} class={`map ${leaving === null ? '' : 'map--leaving'}`}>
       <canvas class="map-galaxy" ref={canvas} />
-      <Placemat map={map} layer={run.layer} layout={layout} />
+      <Placemat map={map} run={run} layout={layout} />
       <Edges {...nodeProps} routes={routes} selected={selected} path={path} />
       <div class="map-stage" ref={stage} />
       <div
@@ -488,14 +489,14 @@ function Ship({
 }
 
 /** The printed part of the chart: border, distance rings and region names. */
-function Placemat({ map, layer, layout }: { map: GalaxyMap; layer: number; layout: ChartLayout }) {
+function Placemat({ map, run, layout }: { map: GalaxyMap; run: RunState; layout: ChartLayout }) {
   const { frame, aspect, reach } = layout;
   const { width, height, coreX, coreY } = frame;
   const rings = map.layers.flatMap((ids, k) => {
     const region = map.nodes[ids[0] ?? -1]?.region;
     const before = map.nodes[map.layers[k - 1]?.[0] ?? -1]?.region;
     const outer = reach[k - 1];
-    if (!region || region === before || outer === undefined || k <= layer + 1) return [];
+    if (!region || region === before || outer === undefined || k <= run.layer + 1) return [];
     // The border runs between two rows of systems, clear of both.
     const d = ((reach[k] ?? 0) + outer) / 2;
     return outer - (reach[k] ?? 0) > TUNING.ringRoom ? [{ region, d, k }] : [];
@@ -503,6 +504,7 @@ function Placemat({ map, layer, layout }: { map: GalaxyMap; layer: number; layou
   return (
     <svg
       class="map-placemat"
+      data-scanned={hasScanner(run) ? '' : undefined}
       viewBox={`0 0 ${width} ${height}`}
       aria-hidden="true"
       focusable="false"
