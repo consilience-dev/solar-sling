@@ -8,9 +8,9 @@ import { fly, launch, only, swingTape } from './test-kit';
 
 /** Press and release ticks of three swings, found by a search over tap times. */
 const GOLDEN_SWINGS = [
-  [1251, 1657],
-  [1981, 2305],
-  [2871, 3265],
+  [1281, 1637],
+  [1971, 2277],
+  [2821, 3229],
 ] as const;
 
 it('golden path: three swings through fxSunlike, leaving coreward and faster', () => {
@@ -36,8 +36,8 @@ it('golden path: three swings through fxSunlike, leaving coreward and faster', (
       .map((l) => l.event.id)
       .sort((a, b) => a - b),
   ).toEqual([0, 2, 8, 10]);
-  expect(s.w).toBeCloseTo(1.408079422, 8);
-  expect(hash(s)).toBe(4147655034);
+  expect(s.w).toBeCloseTo(1.508429676, 8);
+  expect(hash(s)).toBe(702569911);
   console.log(
     `golden path: w ${wIn} to ${s.w.toFixed(4)}, bearing ${s.exitBearing.toFixed(4)}, ` +
       `${s.t.toFixed(1)} s, swings ${swings.map((e) => `+${e.dw.toFixed(3)} ${e.quality}`).join(', ')}`,

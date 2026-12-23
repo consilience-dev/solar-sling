@@ -15,6 +15,8 @@ const TUNING = {
   minPossibleGain: 1e-6,
   /** Losses smaller than this are rounding: a swing around a body at rest must not be graded bad. */
   dwNoise: 1e-9,
+  /** A boost on a tether shortens the line by this share at once. */
+  boostPull: 0.2,
   /** Share of the wind-up kept, by quality, when the balance does not say. */
   windKeep: [1, 0.6, 0.3, 0],
   /** A body with less than this much sweep left (rad) cannot be grabbed again. */
@@ -225,7 +227,8 @@ export function refreshRelease(s: SimState, overheated = false): void {
   const wound = s.windUp - s._windCut;
   const plain = clampWRel(s, s.tWRel - wound);
   const w = clamp(exitAt(s, plain), minW, maxW);
-  exit.quality = gradeSling(s, w - s.tWIn, bestRelease(s, plain) - s.tWIn);
+  // The share of the body's own speed taken along, so how the ship came in does not matter.
+  exit.quality = gradeSling(s, w - plain, bestRelease(s, plain) - plain);
   exit.keep = overheated
     ? 0
     : (s.balance.transit.windKeep ?? TUNING.windKeep)[QUALITIES.indexOf(exit.quality)]!;
@@ -238,21 +241,23 @@ export function refreshRelease(s: SimState, overheated = false): void {
 
 /**
  * Sets the length of the line, between the anchor minimum and the ring. Every new smallest radius of the
- * visit winds the ship up; the visit's record is kept over a re-grab, so the same stretch never pays twice.
+ * visit winds the ship up, more around a faster body; the visit's record is kept over a re-grab, so the same stretch never pays twice.
  * The line to a dock keeps its length, or a ship that holds on to dock would wind past the docking speed.
  * The caller refreshes the release state afterwards.
  */
 export function reelTo(s: SimState, radius: number): void {
   if (s.spec.dock?.body === s.tBody) return;
   const spec = s.spec.bodies[s.tBody]!;
-  const minRadius = spec.anchor!.minRadius * s._bodies[s.tBody * BODY_STRIDE + PULSE]!;
+  const o = s.tBody * BODY_STRIDE;
+  const minRadius = spec.anchor!.minRadius * s._bodies[o + PULSE]!;
   const ring = spec.anchor!.ringRadius * s.stats.anchorRingMul;
   // A ship that decay has dragged below minRadius is not lifted out again: it is on its way in.
   const sinking = spec.decay !== null && s.tRadius < minRadius;
   const next = clamp(radius, sinking ? s.tRadius : minRadius, ring);
   if (next < s.visitMinR) {
     const shrink = Math.min(s.tRadius, s.visitMinR) / next;
-    const gain = s.balance.transit.windK * s.stats.windMul * log(shrink);
+    const bodyW = atanh(hypot(s._bodies[o + VX]!, s._bodies[o + VY]!));
+    const gain = s.balance.transit.windK * s.stats.windMul * bodyW * log(shrink);
     const before = s.tWRel;
     s.tWRel = clampWRel(s, before + gain);
     s.windUp += gain;
@@ -293,8 +298,14 @@ export function advanceTether(s: SimState, reelInput: number): void {
   const turn = tetherSpin(s) * DT;
   s.tAngle += s.tDir * turn;
   s.tSweep += turn;
-  s.x = b[o + X]! + s.tRadius * cos(s.tAngle);
-  s.y = b[o + Y]! + s.tRadius * sin(s.tAngle);
+  moveToLine(s);
+}
+
+/** Puts the ship at the end of the line. */
+function moveToLine(s: SimState): void {
+  const o = s.tBody * BODY_STRIDE;
+  s.x = s._bodies[o + X]! + s.tRadius * cos(s.tAngle);
+  s.y = s._bodies[o + Y]! + s.tRadius * sin(s.tAngle);
 }
 
 /** Best possible release rapidity from the current circle at body-frame rapidity `wRel`. Sets `bodyVel`. */
@@ -373,6 +384,9 @@ export function fireBoost(s: SimState): void {
     const before = s.tWRel;
     s.tWRel = clampWRel(s, before + s.stats.boostDw * oberth);
     dw = s.tWRel - before;
+    // After the kick, so that the depth where the button was pressed decides what the charge is worth.
+    reelTo(s, s.tRadius * (1 - TUNING.boostPull));
+    moveToLine(s);
   } else {
     const before = s.w;
     setRapidity(s, before + s.stats.boostDw);

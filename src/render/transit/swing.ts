@@ -14,7 +14,7 @@ const TUNING = { minGain: 0.005 };
 /**
  * The gain only depends on the angle between the release direction and the body's motion:
  * cosh(w) = cosh(a) cosh(phi) + sinh(a) sinh(phi) cos(angle), so the window can be solved exactly.
- * The sim grades the swing without the speed wound up by reeling in, so `a` leaves that out too.
+ * The sim grades the swing without the speed wound up by reeling in, so `a` leaves that out too. How the ship came in does not matter.
  */
 export function swingWindow(
   s: TransitState,
@@ -29,10 +29,10 @@ export function swingWindow(
   const phi = atanh(hypot(body.vx, body.vy));
   const wound = (s as { windUp?: number }).windUp ?? 0;
   const a = s.tWRel - wound;
-  const gain = Math.min(a + phi, s.balance.run.maxW) - s.tWIn;
+  const gain = Math.min(a + phi, s.balance.run.maxW) - a;
   const swing = sinh(a) * sinh(phi);
   if (gain > TUNING.minGain && swing > 1e-6) {
-    const w = s.tWIn + gain * quality;
+    const w = a + gain * quality;
     out.half = acos(clamp((cosh(w) - cosh(a) * cosh(phi)) / swing, -1, 1));
   }
   return out;
