@@ -4,25 +4,25 @@ What the scenery looks like to a ship near light speed. The maths is in `../shad
 
 **May import:** `contracts`, `core`, `three`, and `sim/index.ts` (pure helpers only)
 
-| File | Holds |
-| --- | --- |
-| `uniforms.ts` | `installRelativityLUTs(shared)` once at startup and after context loss, `setRelativity(shared, betaVec, camPos, exactBeaming)` every frame |
-| `reference.ts` | the GLSL in TypeScript, for tests |
-| `shiftMatrix.ts` | computes the `REL_SHIFT_NORM` constant of the chunk |
-| `testfield.ts`, `*.shot.ts` | the test sky and the `rel-*` shots |
+| File                        | Holds                                                                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `uniforms.ts`               | `installRelativityLUTs(shared)` once at startup and after context loss, `setRelativity(shared, betaVec, camPos, exactBeaming)` every frame |
+| `reference.ts`              | the GLSL in TypeScript, for tests                                                                                                          |
+| `shiftMatrix.ts`            | computes the `REL_SHIFT_NORM` constant of the chunk                                                                                        |
+| `testfield.ts`, `*.shot.ts` | the test sky and the `rel-*` shots                                                                                                         |
 
 ## Which colour function
 
 `D` is the Doppler factor, above 1 for things ahead.
 
-| Source | Call |
-| --- | --- |
-| Point star | `flux * relBlackbodyPoint(tempK, D)` |
-| Star disc, galaxy glow, accretion disk | `radiance * relBlackbody(tempK, D)` |
-| Glowing gas | `weight * relLine(nm, D)`, summed over its lines |
-| Lit or painted object: planet, rock, gate, pickup | `relSurface(litColour, lightK, D)` |
-| Self-luminous colour made of narrow lines (neon) | `relShiftRGB(rgb, D)`. It goes black outside D = 0.8 to 1.6. |
-| Player's ship, its effects, navigation aids | nothing: they move with the camera |
+| Source                                            | Call                                                         |
+| ------------------------------------------------- | ------------------------------------------------------------ |
+| Point star                                        | `flux * relBlackbodyPoint(tempK, D)`                         |
+| Star disc, galaxy glow, accretion disk            | `radiance * relBlackbody(tempK, D)`                          |
+| Glowing gas                                       | `weight * relLine(nm, D)`, summed over its lines             |
+| Lit or painted object: planet, rock, gate, pickup | `relSurface(litColour, lightK, D)`                           |
+| Self-luminous colour made of narrow lines (neon)  | `relShiftRGB(rgb, D)`. It goes black outside D = 0.8 to 1.6. |
+| Player's ship, its effects, navigation aids       | nothing: they move with the camera                           |
 
 ## World object
 
