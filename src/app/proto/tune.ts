@@ -1,4 +1,13 @@
 import type { momentum } from '@/sim';
+import {
+  cleanKeys,
+  cleanPad,
+  copyKeys,
+  DEFAULT_KEYS,
+  DEFAULT_PAD,
+  type KeyBindings,
+  type PadBindings,
+} from './bindings';
 import type { Engine } from './input';
 
 const TUNING = {
@@ -16,6 +25,8 @@ const TUNING = {
 };
 
 export type CameraMode = 'target' | 'ship';
+/** `medium` draws fewer pixels and a plainer sky, for a computer that runs slow. */
+export type Picture = 'high' | 'medium';
 
 /** What the player can change on the page. */
 export interface Settings {
@@ -31,6 +42,9 @@ export interface Settings {
   invertPitch: boolean;
   /** Turning fades as slowly as in Rocket League. */
   classicTurning: boolean;
+  picture: Picture;
+  keys: KeyBindings;
+  buttons: PadBindings;
 }
 
 export type SliderKey = 'thrust' | 'turn' | 'stabiliser' | 'rocks' | 'deadzone' | 'sensitivity';
@@ -110,6 +124,9 @@ export const DEFAULTS: Readonly<Settings> = {
   camera: 'target',
   invertPitch: false,
   classicTurning: false,
+  picture: 'high',
+  keys: copyKeys(DEFAULT_KEYS),
+  buttons: { ...DEFAULT_PAD },
 };
 
 /** Keeps what is of the right kind and in range, and fills the rest from the defaults. */
@@ -125,6 +142,9 @@ export function cleanSettings(saved: unknown): Settings {
   if (from.camera === 'target' || from.camera === 'ship') out.camera = from.camera;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
   if (typeof from.classicTurning === 'boolean') out.classicTurning = from.classicTurning;
+  if (from.picture === 'high' || from.picture === 'medium') out.picture = from.picture;
+  out.keys = cleanKeys(from.keys);
+  out.buttons = cleanPad(from.buttons);
   return out;
 }
 

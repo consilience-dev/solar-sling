@@ -1,6 +1,22 @@
-import { type Engine, KEY_CAPS } from './input';
+import {
+  bindKey,
+  bindPad,
+  canBind,
+  capsOf,
+  copyKeys,
+  DEFAULT_KEYS,
+  DEFAULT_PAD,
+  type KeyAction,
+  type KeyBindings,
+  keyName,
+  PAD_COMMANDS,
+  type PadAction,
+  type PadBindings,
+  padName,
+} from './bindings';
+import type { Engine } from './input';
 import { type FlightReport, reportLine } from './results';
-import { type CameraMode, type Settings, SLIDERS } from './tune';
+import { type CameraMode, type Picture, type Settings, SLIDERS } from './tune';
 
 const TUNING = {
   /** The speed ladder of the plan, as shares of light speed. */
@@ -16,28 +32,58 @@ const ENGINE_NAME: Record<Engine, string> = {
   drive: 'Gravity drive',
 };
 
-const KEYS: Record<Engine, ReadonlyArray<readonly [keys: string, does: string]>> = {
-  rocket: [
-    ['W S', 'tip the nose (S lifts it)'],
-    ['A D', 'swing the nose left and right'],
-    ['Q E', 'roll'],
-    ['Space', 'thrust along the nose, burns fuel'],
-    ['Shift', 'boost: one hard kick'],
-    ['F or J', 'dodge'],
-  ],
-  drive: [
-    ['W A S D', 'push that way, burns fuel'],
-    ['Space', 'push straight ahead'],
-    ['Shift', 'boost: one hard kick'],
-    ['F or J', 'dodge'],
-  ],
-};
+/** What the keys do, a row for each meaning. */
+type Row = readonly [actions: readonly KeyAction[], does: string];
+const ROLL: Row = [['rollLeft', 'rollRight'], 'roll'];
+const BOOST: Row = [['boost'], 'boost: one hard kick'];
+const DODGE: Row = [['dodge'], 'dodge'];
+
+const flightRows = (engine: Engine, invertPitch: boolean): Row[] =>
+  engine === 'rocket'
+    ? [
+        [['up', 'down'], invertPitch ? 'nose up and down' : 'nose down and up'],
+        [['left', 'right'], 'nose left and right'],
+        ROLL,
+        [['thrust'], 'thrust along the nose, burns fuel'],
+        BOOST,
+        DODGE,
+      ]
+    : [
+        [['up', 'left', 'down', 'right'], 'push that way, burns fuel'],
+        [['thrust'], 'push straight ahead'],
+        BOOST,
+        DODGE,
+      ];
+
+/** Names for the list where keys and buttons are changed. */
+const KEY_LABELS: ReadonlyArray<readonly [KeyAction, string]> = [
+  ['up', 'Nose down (stick forward)'],
+  ['down', 'Nose up (stick back)'],
+  ['left', 'Nose left'],
+  ['right', 'Nose right'],
+  ['rollLeft', 'Roll left'],
+  ['rollRight', 'Roll right'],
+  ['thrust', 'Thrust'],
+  ['boost', 'Boost'],
+  ['dodge', 'Dodge'],
+];
+
+const PAD_LABELS: ReadonlyArray<readonly [PadAction, string]> = [
+  ['thrust', 'Thrust'],
+  ['boost', 'Boost'],
+  ['dodge', 'Dodge'],
+  ['rollStick', 'Hold to roll with the stick'],
+  ['rollLeft', 'Roll left'],
+  ['rollRight', 'Roll right'],
+];
 
 const ENGINE_KEY = ['G', 'switch the way of pointing'] as const;
 
-const CONTROLLER =
-  'Controller, as in Rocket League: left stick aims, hold X to roll with it, LB and RB roll, ' +
-  'RT thrust, B boost, A dodge, Y camera, Start flies again. Press any button to wake it.';
+const controllerText = (b: Readonly<PadBindings>): string =>
+  `Controller, as in Rocket League: left stick aims, hold ${padName(b.rollStick)} to roll with it, ` +
+  `${padName(b.rollLeft)} and ${padName(b.rollRight)} roll on their own, ${padName(b.thrust)} thrust, ` +
+  `${padName(b.boost)} boost, ${padName(b.dodge)} dodge, Y camera, Menu flies again. ` +
+  'Press any button to wake it.';
 
 const OTHER_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['C', 'camera'],
@@ -78,6 +124,25 @@ function keyRows(rows: ReadonlyArray<readonly [string, string]>): HTMLElement {
   return list;
 }
 
+/** The flight's keys as caps with their meaning beside them. `lit` collects the caps with the keys that light them. */
+function capRows(
+  rows: readonly Row[],
+  keys: Readonly<KeyBindings>,
+  lit: Array<readonly [HTMLElement, readonly string[]]> = [],
+): HTMLElement {
+  const list = el('dl', 'keys');
+  for (const [actions, does] of rows) {
+    const caps = el('dt');
+    for (const { name, codes } of actions.flatMap((a) => capsOf(keys[a]))) {
+      const cap = el('span', 'cap', name);
+      lit.push([cap, codes]);
+      caps.append(cap);
+    }
+    list.append(caps, el('dd', '', does));
+  }
+  return list;
+}
+
 const atanh = (v: number): number => 0.5 * Math.log((1 + v) / (1 - v));
 
 /** Share of the way from the rung below to the rung above, measured in rapidity as the ship gains it. */
@@ -99,6 +164,10 @@ export interface HudActions {
   again(): void;
   next(): void;
   change(settings: Settings): void;
+  /** Asks for the next key or controller button, or stops asking. */
+  listen(
+    listener: { key?: (code: string) => void; button?: (button: number) => void } | null,
+  ): void;
 }
 
 export interface Readout {
@@ -120,15 +189,18 @@ export class Hud {
   private readonly gates = el('div', 'gates');
   private readonly pointing = el('div', 'pointing');
   private readonly legend = el('div', 'legend');
-  private readonly caps = new Map<string, HTMLElement>();
-  private readonly capBox = el('div', 'caps');
+  private caps: Array<readonly [HTMLElement, readonly string[]]> = [];
   private readonly card = el('div', 'card');
   private readonly panel = el('div', 'panel');
   private readonly toastBox = el('div', 'toast');
   private readonly banner = el('div', 'banner');
   private readonly frames = el('div', 'frames');
   private readonly pause = el('div', 'pause', 'Paused. Press a key or click here to fly on.');
-  private controllerOpen = false;
+  /** Which folds of the panel are open, by their title. */
+  private readonly open = new Set<string>();
+  /** What is being bound right now, as `key thrust 0` or `pad boost`. */
+  private binding = '';
+  private bindingNote = '';
   private toastUntil = 0;
   private bannerUntil = 0;
   private lastRung = 0;
@@ -157,7 +229,6 @@ export class Hud {
       speedBox,
       el('div', 'status', this.hull, this.gates, this.pointing),
       this.legend,
-      this.capBox,
       this.banner,
       this.toastBox,
       this.frames,
@@ -170,21 +241,17 @@ export class Hud {
     this.card.hidden = true;
     this.frames.hidden = true;
     this.pause.hidden = true;
-    for (const row of KEY_CAPS) {
-      const line = el('div', 'cap-row');
-      for (const [code, cap] of row) {
-        const key = el('span', cap.length > 1 ? 'cap wide' : 'cap', cap);
-        this.caps.set(code, key);
-        line.append(key);
-      }
-      this.capBox.append(line);
-    }
     this.buildPanel();
   }
 
   /** Lights the keys the page sees as held, so that a chord the keyboard cannot report shows at once. */
   showKeys(down: ReadonlySet<string>): void {
-    for (const [code, key] of this.caps) key.classList.toggle('on', down.has(code));
+    for (const [cap, codes] of this.caps) {
+      cap.classList.toggle(
+        'on',
+        codes.some((code) => down.has(code)),
+      );
+    }
   }
 
   get cardUp(): boolean {
@@ -207,7 +274,7 @@ export class Hud {
     }
     if (r.engine !== this.shownEngine) {
       this.shownEngine = r.engine;
-      this.legend.replaceChildren(keyRows(KEYS[r.engine]));
+      this.buildLegend(r.engine);
     }
     const rung = TUNING.rungs.filter((v) => r.speed >= v).length;
     if (rung > this.lastRung) {
@@ -217,6 +284,12 @@ export class Hud {
     this.lastRung = rung;
     this.banner.classList.toggle('up', now < this.bannerUntil);
     this.toastBox.classList.toggle('up', now < this.toastUntil);
+  }
+
+  private buildLegend(engine: Engine): void {
+    const { keys, invertPitch } = this.settings;
+    this.caps = [];
+    this.legend.replaceChildren(capRows(flightRows(engine, invertPitch), keys, this.caps));
   }
 
   showPause(paused: boolean): void {
@@ -253,9 +326,9 @@ export class Hud {
           'Fly through the three speed gates, reach the far gate, and do not hit the rocks.',
       ),
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Keys'),
-      keyRows(KEYS[engine]),
+      capRows(flightRows(engine, this.settings.invertPitch), this.settings.keys),
       keyRows(this.bothEngines ? [ENGINE_KEY, ...OTHER_KEYS] : OTHER_KEYS),
-      el('p', 'small', CONTROLLER),
+      el('p', 'small', controllerText(this.settings.buttons)),
       go,
     );
     this.card.hidden = false;
@@ -320,18 +393,22 @@ export class Hud {
   }
 
   togglePanel(): void {
+    this.stopListening();
     this.panel.hidden = !this.panel.hidden;
   }
 
   /** The sliders follow a change made with a key. */
   setSettings(settings: Settings): void {
     this.settings = settings;
+    this.binding = '';
+    this.actions.listen(null);
     this.buildPanel();
   }
 
   private change(patch: Partial<Settings>): void {
     this.settings = { ...this.settings, ...patch };
     this.actions.change(this.settings);
+    if (this.shownEngine) this.buildLegend(this.shownEngine);
   }
 
   private buildPanel(): void {
@@ -381,7 +458,16 @@ export class Hud {
         ],
         (camera) => this.change({ camera }),
       ),
-      this.tick('Invert pitch (W lifts the nose)', this.settings.invertPitch, (invertPitch) =>
+      this.choice<Picture>(
+        'Picture',
+        this.settings.picture,
+        [
+          ['high', 'high'],
+          ['medium', 'medium, runs faster'],
+        ],
+        (picture) => this.change({ picture }),
+      ),
+      this.tick('Invert pitch (forward lifts the nose)', this.settings.invertPitch, (invertPitch) =>
         this.change({ invertPitch }),
       ),
       this.tick(
@@ -390,12 +476,114 @@ export class Hud {
         (classicTurning) => this.change({ classicTurning }),
       ),
     );
-    const fold = el('details', 'fold', el('summary', '', 'Controller'), ...forController);
-    fold.open = this.controllerOpen;
+    const { keys, buttons } = this.settings;
+    const keyList = KEY_LABELS.map(([action, label]) =>
+      this.bindRow(
+        label,
+        keys[action].map((code, slot) => [
+          `key ${action} ${slot}`,
+          keyName(code),
+          () => this.waitForKey(action, slot),
+        ]),
+      ),
+    );
+    const buttonList = PAD_LABELS.map(([action, label]) =>
+      this.bindRow(label, [
+        [`pad ${action}`, padName(buttons[action]), () => this.waitForButton(action)],
+      ]),
+    );
+    this.panel.replaceChildren(
+      ...rows,
+      this.fold(
+        'Keys',
+        el('small', 'note', this.bindingNote || 'Click a key, then press the new one.'),
+        ...keyList,
+        this.reset(() => this.change({ keys: copyKeys(DEFAULT_KEYS) })),
+      ),
+      this.fold(
+        'Controller',
+        ...forController,
+        el('small', 'note', this.bindingNote || 'Click a button here, then press the new one.'),
+        ...buttonList,
+        this.reset(() => this.change({ buttons: { ...DEFAULT_PAD } })),
+      ),
+    );
+  }
+
+  private fold(title: string, ...children: HTMLElement[]): HTMLElement {
+    const fold = el('details', 'fold', el('summary', '', title), ...children);
+    fold.open = this.open.has(title);
     fold.addEventListener('toggle', () => {
-      this.controllerOpen = fold.open;
+      if (fold.open) this.open.add(title);
+      else this.open.delete(title);
     });
-    this.panel.replaceChildren(...rows, fold);
+    return fold;
+  }
+
+  private bindRow(
+    label: string,
+    bound: ReadonlyArray<readonly [id: string, name: string, wait: () => void]>,
+  ): HTMLElement {
+    const buttons = bound.map(([id, name, wait]) => {
+      const isWaiting = id === this.binding;
+      const b = el('button', isWaiting ? 'cap on' : 'cap', isWaiting ? 'press…' : name);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        // A second click changes nothing and stops waiting.
+        this.stopListening();
+        if (isWaiting) return;
+        this.binding = id;
+        this.bindingNote = '';
+        wait();
+        this.buildPanel();
+      });
+      return b;
+    });
+    return el('div', 'bind', el('span', '', label), el('span', '', ...buttons));
+  }
+
+  private waitForKey(action: KeyAction, slot: number): void {
+    this.actions.listen({
+      key: (code) => {
+        if (canBind(code)) this.change({ keys: bindKey(this.settings.keys, action, slot, code) });
+        else this.bindingNote = `${keyName(code)} cannot be used for flying.`;
+        this.endBinding();
+      },
+    });
+  }
+
+  private waitForButton(action: PadAction): void {
+    this.actions.listen({
+      button: (button) => {
+        if (button in PAD_COMMANDS) {
+          this.bindingNote = `${padName(button)} cannot be used for flying.`;
+        } else this.change({ buttons: bindPad(this.settings.buttons, action, button) });
+        this.endBinding();
+      },
+    });
+  }
+
+  private endBinding(): void {
+    this.binding = '';
+    this.buildPanel();
+  }
+
+  private stopListening(): void {
+    this.actions.listen(null);
+    if (!this.binding) return;
+    this.endBinding();
+  }
+
+  private reset(back: () => void): HTMLElement {
+    const b = el('button', 'reset', 'Back to the defaults');
+    b.type = 'button';
+    b.addEventListener('click', () => {
+      this.stopListening();
+      this.bindingNote = '';
+      back();
+      this.buildPanel();
+    });
+    return b;
   }
 
   private choice<T extends string>(
