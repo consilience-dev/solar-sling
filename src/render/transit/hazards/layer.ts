@@ -1,11 +1,11 @@
 import { Color, Group, type IUniform, Vector2 } from 'three';
 import type { BodyState, FlareEvent, HazardSpec, SystemSpec, TransitState } from '@/contracts';
 import { clamp, lerp, TAU, wrapPi } from '@/core/dmath';
+import { transit } from '@/sim';
 import { roughStarColor } from '../../bodies/placeholder';
 import { GAME_COLORS, PALETTES } from '../../core/palettes';
 import type { RenderContext } from '../../core/types';
 import { type Point, shipPosition } from '../interpolate';
-import { bodyState } from '../kepler';
 import { LAYER_Z, type TransitLayer } from '../layers';
 import { beamAngle, type FlareNow, flareAt, gwavePhase, rockAngle, shellFront } from './geometry';
 import beamFrag from './glsl/beam.frag.glsl?raw';
@@ -17,6 +17,8 @@ import shellFrag from './glsl/shell.frag.glsl?raw';
 import zoneFrag from './glsl/zone.frag.glsl?raw';
 import { RockField } from './rocks';
 import { SectorBatch, type SectorOptions } from './sectors';
+
+const { bodyState } = transit.transitSim;
 
 const TUNING = {
   segments: { wedge: 48, ring: 192, rock: 24 },

@@ -3,23 +3,18 @@ import { transit } from '@/sim';
 import { defaultPostParams } from '../../post/params';
 import type { ShotContext, ShotDef } from '../../shots/types';
 import { createTransitView } from '../index';
-import { bodyState } from '../kepler';
-import { freeState, straightPath } from '../shots/fixtures';
+import { launch, type Start, transitSim } from '../shots/flights';
 import './index';
 
 /** One shot per hazard kind on the sim's own test systems, seen through the real Transit view. */
 
-const PATH = { seconds: 1.5, points: 22 };
+const PATH = { seconds: 1.5, points: 22, strideTicks: 8 };
 const NO_EVENTS: readonly GameEvent[] = [];
 const { fxPulsar, fxFlare, fxBelt, fxShell, fxJet, fxSunlike, fxGiant, fxRipples, fxBlackHole } =
   transit;
 
-interface Moment {
+interface Moment extends Start {
   t: number;
-  x: number;
-  y: number;
-  w: number;
-  bearing: number;
   tweak?: (s: TransitState) => void;
 }
 
@@ -33,14 +28,12 @@ async function render(shot: ShotContext, spec: SystemSpec, m: Moment): Promise<v
   });
   view.resize?.(width / height, height);
   await view.load(spec);
-  const state = freeState(spec, m);
-  state.rockGone = new Uint8Array(
-    spec.hazards.reduce((n, h) => n + (h.kind === 'belt' ? h.rocks.length : 0), 0),
-  );
+  const state = launch(spec, m);
   m.tweak?.(state);
-  const path = straightPath(state, PATH.seconds, PATH.points);
+  const path = new Float32Array(PATH.points * 2);
+  const count = transitSim.predict(state, PATH.seconds, PATH.strideTicks, path);
   ctx.shared.uTime.value = m.t;
-  view.update(state, state, { alpha: 1, dt: 0, time: m.t }, NO_EVENTS, null, path, PATH.points);
+  view.update(state, state, { alpha: 1, dt: 0, time: m.t }, NO_EVENTS, null, path, count);
   shot.present(view.scene, view.camera);
   view.dispose();
 }
@@ -54,7 +47,7 @@ const shot = (id: string, spec: SystemSpec, m: Moment): ShotDef => ({
 
 /** A point near a body at time t. */
 function near(spec: SystemSpec, id: number, t: number, d: number, angle: number) {
-  const b = bodyState(spec, id, t, { x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
+  const b = transitSim.bodyState(spec, id, t, { x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
   return { x: b.x + d * Math.cos(angle), y: b.y + d * Math.sin(angle) };
 }
 

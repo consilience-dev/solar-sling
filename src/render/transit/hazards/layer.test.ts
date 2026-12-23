@@ -4,7 +4,7 @@ import type { SystemSpec } from '@/contracts';
 import { transit } from '@/sim';
 import { defaultQuality } from '../../core/quality';
 import type { RenderContext } from '../../core/types';
-import { freeState } from '../shots/fixtures';
+import { launch } from '../shots/flights';
 import { countSlices, HazardLayer } from './layer';
 
 /** The layer only builds scene objects, so it needs no GPU here. */
@@ -25,11 +25,7 @@ function drawn(layer: HazardLayer): Record<string, number> {
   visit(layer.object);
   return out;
 }
-function at(spec: SystemSpec, t: number) {
-  const s = freeState(spec, { t, x: 0, y: -100, w: 0.5, bearing: 0 });
-  s.rockGone = new Uint8Array(countSlices(spec).rock);
-  return s;
-}
+const at = (spec: SystemSpec, t: number) => launch(spec, { t, x: 0, y: -100, w: 0.5, bearing: 0 });
 
 describe('HazardLayer', () => {
   it('draws every test system within its slice budget', () => {

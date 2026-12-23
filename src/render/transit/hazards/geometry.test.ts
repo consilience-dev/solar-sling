@@ -4,9 +4,9 @@ import { DEFAULT_BALANCE, DT, SHIP_RADIUS_SU } from '@/contracts';
 import { wrapPi } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { transit } from '@/sim';
-import { bodyState } from '../kepler';
 import { beamAngle, flareAt, gwavePhase, rockAngle, shellFront } from './geometry';
 
+const { bodyState } = transit.transitSim;
 type Kind<K extends HazardSpec['kind']> = Extract<HazardSpec, { kind: K }>;
 const find = <K extends HazardSpec['kind']>(spec: SystemSpec, kind: K) =>
   spec.hazards.find((h) => h.kind === kind) as Kind<K>;
