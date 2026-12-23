@@ -25,7 +25,7 @@ async function titleFits(page, size) {
   assert.deepEqual(cut, [], 'cut off on the title of a small window');
 }
 
-/** Plays the shortest run from the title to the end card and saves a picture of each kind of screen. */
+/** Plays the shortest run of the earlier game (`url` ends in ?classic) from the title to the end card and saves a picture of each kind of screen. */
 export async function playRun(page, url) {
   mkdirSync(OUT, { recursive: true });
   const shot = (name) =>
@@ -48,7 +48,7 @@ export async function playRun(page, url) {
     );
 
   await fontsLoaded(page);
-  await page.goto(`${url}?layers=4`);
+  await page.goto(`${url}&layers=4`);
   await page.waitForFunction(() => window.__sling?.ready === true, null, { timeout: 30_000 });
   await page.waitForTimeout(300);
   await shot('1-title');
