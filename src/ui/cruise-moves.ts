@@ -8,6 +8,8 @@ import type { GameEvent, HudModel } from '@/contracts';
 export type FlightHud = HudModel & {
   flow?: boolean;
   dodgeReady?: number;
+  /** The redline: the highest rapidity the ship can reach in this layer. Absent = only its own maximum. */
+  limitW?: number;
   /** Stars earned in this run. */
   stars?: number;
   /** Medal earned so far in this system: 0 none, 1 bronze, 2 silver, 3 gold. */

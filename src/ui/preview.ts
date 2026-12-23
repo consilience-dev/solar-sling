@@ -1,4 +1,5 @@
 /** Dev-only page that shows one interface state over a busy, bright stand-in for the game. */
+import { HINT_IDS, type LessonLineId } from '@/content';
 import type { Overlay } from './context';
 import type { FlightHud } from './cruise-moves';
 import { CODEX_PREVIEWS } from './screens/codex/mock';
@@ -7,15 +8,20 @@ import { MAP_PREVIEWS } from './screens/map/previews';
 import { UPGRADE_PREVIEWS } from './screens/upgrade/mock';
 import { createMockStore, mountUi, type UiStore } from './store';
 import { pushEvents, pushPickup, pushToast } from './toasts/queue';
+import { createMockTutorial } from './tutorial/mock';
+import type { Prompt } from './tutorial/model';
 
 declare global {
   interface Window {
-    __ui?: { ready: boolean; store: UiStore };
+    __ui?: { ready: boolean; store?: UiStore; names: string[] };
   }
 }
 
 const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
-  title: () => undefined,
+  title: (s) => {
+    s.tutorial = createMockTutorial();
+    return undefined;
+  },
   settings: () => 'settings',
   ...CODEX_PREVIEWS,
   ...MAP_PREVIEWS,
@@ -48,7 +54,7 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
     return mode(s, 'cruise');
   },
   'hud-medal': (s) => {
-    const hud: FlightHud = { ...s.hud.value, hungerOff: true, medalNow: 2, stars: 11 };
+    const hud: FlightHud = { ...s.hud.value, hungerOff: true, medalNow: 2, stars: 11, limitW: 2.1 };
     s.hud.value = hud;
     return mode(s, 'transit');
   },
@@ -81,6 +87,7 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
       legCostPreview: 1.3,
       hungerOff: true,
       stars: 12,
+      limitW: 3.0,
       flow: true,
       dodgeReady: 0.6,
       ringsPassed: 3,
@@ -95,6 +102,63 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
     s.paused.value = true;
     return mode(s, 'transit');
   },
+};
+
+/** How each lesson card looks in the game: its mode, and what goes with the sentence. */
+const LESSON_CARDS: Record<LessonLineId, [UiStore['mode']['value'], Partial<Prompt>]> = {
+  coast: ['transit', { step: 0 }],
+  grab: ['transit', { step: 1, control: 'anchor', note: 'missedRing', tone: 'bad' }],
+  spin: ['transit', { step: 1, control: 'anchor' }],
+  release: ['transit', { step: 1, control: 'anchor', note: 'now', tone: 'good', now: true }],
+  steer: ['transit', { step: 2, control: 'steer', note: 'good', tone: 'good' }],
+  grabLoot: ['transit', { step: 3, control: 'anchor', note: 'missedLoot', tone: 'bad' }],
+  reel: ['transit', { step: 3, control: 'reel' }],
+  releaseCore: ['transit', { step: 3, control: 'anchor', note: 'watch' }],
+  medal: ['transit', { step: 4, note: 'sweptLoot', tone: 'good' }],
+  exit: ['transit', { step: 5, control: 'steer' }],
+  upgrade: ['upgrade', { step: 0, steps: 2 }],
+  map: ['map', { step: 1, steps: 2 }],
+  flightSteer: ['cruise', { step: 0, steps: 5, control: 'flightSteer' }],
+  wisps: ['cruise', { step: 1, steps: 5, control: 'flightSteer' }],
+  dodge: ['cruise', { step: 2, steps: 5, control: 'dodge' }],
+  gap: ['cruise', { step: 3, steps: 5, control: 'flightSteer' }],
+  rings: ['cruise', { step: 4, steps: 5, control: 'flightSteer' }],
+  arrived: ['cruise', { step: 0, steps: 1 }],
+};
+for (const line of Object.keys(LESSON_CARDS) as LessonLineId[]) {
+  const [m, extra] = LESSON_CARDS[line];
+  PREVIEWS[`lesson-${line}`] = (s) => {
+    s.tutorial = createMockTutorial();
+    s.tutorial.prompt.value = {
+      line,
+      note: null,
+      tone: 'neutral',
+      control: null,
+      now: false,
+      step: 0,
+      steps: 6,
+      ...extra,
+    };
+    if (m === 'cruise') PREVIEWS['hud-cruise']!(s);
+    if (m === 'transit') PREVIEWS['hud-medal']!(s);
+    return mode(s, m);
+  };
+}
+for (const id of HINT_IDS) {
+  PREVIEWS[`hint-${id}`] = (s) => {
+    s.tutorial = createMockTutorial();
+    s.tutorial.hint.value = id;
+    return PREVIEWS['hud-medal']!(s);
+  };
+}
+PREVIEWS.school = (s) => {
+  s.tutorial = createMockTutorial();
+  s.tutorial.seenHints.value = new Set(HINT_IDS);
+  return 'school';
+};
+PREVIEWS['school-new'] = (s) => {
+  s.tutorial = createMockTutorial();
+  return 'school';
 };
 
 function mode(s: UiStore, m: UiStore['mode']['value']): undefined {
@@ -140,8 +204,10 @@ const canvas = document.querySelector<HTMLCanvasElement>('#game');
 const ui = document.querySelector<HTMLElement>('#ui');
 if (!canvas || !ui) throw new Error('preview.html is missing #game or #ui');
 const name = new URLSearchParams(window.location.search).get('ui') ?? 'title';
+const names = Object.keys(PREVIEWS);
+window.__ui = { ready: false, names };
 const setup = PREVIEWS[name];
-if (!setup) throw new Error(`unknown preview '${name}', try: ${Object.keys(PREVIEWS).join(', ')}`);
+if (!setup) throw new Error(`unknown preview '${name}', try: ${names.join(', ')}`);
 
 paintBackdrop(canvas);
 window.addEventListener('resize', () => paintBackdrop(canvas));
@@ -152,4 +218,4 @@ await document.fonts.ready;
 // The galaxy map paints itself over several frames.
 while (document.querySelector('.map-galaxy:not([data-painted]), .map-art:not([data-painted])'))
   await new Promise(requestAnimationFrame);
-window.__ui = { ready: true, store };
+window.__ui = { ready: true, store, names };

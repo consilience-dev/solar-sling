@@ -1,3 +1,4 @@
+/* The middle belongs to the ship and the planets, down to the bottom edge. Panels keep to the sides. */
 .hud {
   /* Paint pots of the dashboard. Reserved gameplay colours come from tokens.css. */
   --hud-ink: #0b0a24;
@@ -23,7 +24,8 @@
   grid-template:
     "speed names journey" auto
     ". . ." 1fr
-    "ship supplies cargo" auto / minmax(0, 1fr) auto minmax(0, 1fr);
+    "supplies . cargo" auto
+    "ship . cargo" auto / minmax(0, 1fr) auto minmax(0, 1fr);
   gap: var(--s-2) var(--s-4);
   padding: var(--edge-y) var(--edge-x);
   animation: ui-fade var(--t-slow) ease-out;
@@ -40,10 +42,6 @@
   width: 1.3em;
   height: 1.3em;
   flex: none;
-}
-.hud .hud-par .ui-icon {
-  width: 0.9em;
-  height: 0.9em;
 }
 .hud-label,
 .hud-dim {
@@ -121,31 +119,23 @@
 /* Speed has no colour of its own: the strip is the cream of its digits, and par is a mustard peg. */
 .hud-bar--speed {
   --bar: var(--c-text);
+
+  /* The last stretch of the track is the redline. */
+  background-image: linear-gradient(90deg, transparent 90%, rgba(255, 77, 109, 0.75) 90%);
 }
-.hud-par-tick {
-  position: absolute;
-  top: calc(-4 * var(--u));
-  bottom: calc(-4 * var(--u));
-  width: max(4px, calc(5 * var(--u)));
-  margin-left: calc(-2.5 * var(--u));
-  border-radius: 1px;
-  background: var(--c-accent);
-  box-shadow:
-    inset 0 calc(-1 * var(--hud-edge)) 0 var(--hud-accent-low),
-    0 0 0 var(--hud-outline) var(--hud-ink);
-}
-.hud-par {
-  display: flex;
-  align-items: center;
-  gap: var(--s-1);
+.hud-limit {
   font-size: var(--fs-14);
-  font-weight: 650;
+  font-weight: 600;
+  color: var(--c-text-2);
 }
-.hud-par--ahead {
-  color: var(--c-gain);
+/* On the redline: a reward, so it turns hot instead of warning. */
+.is-redline .hud-limit {
+  color: #ff9a5c;
+  letter-spacing: 0.06em;
+  animation: hud-snap var(--t-med) ease-out;
 }
-.hud-par--behind {
-  color: var(--c-loss-text);
+.is-redline .hud-bar--speed {
+  --bar: linear-gradient(90deg, #ff4d6d, #ff9a5c 60%, #fff1c9);
 }
 
 /* Names */
@@ -256,6 +246,10 @@
 .hud-clocks dt {
   color: var(--c-text-2);
 }
+/* Room for six digits, so that running clocks do not push the pause button around. */
+.hud-clocks dd {
+  min-width: 10ch;
+}
 /* A square key on the dash, painted like the badges. */
 .hud-pause {
   display: grid;
@@ -363,6 +357,11 @@
   font-size: var(--fs-12);
   line-height: 1;
   color: var(--c-anchor);
+  white-space: nowrap;
+}
+.hud-dial-tether.is-straining {
+  color: var(--c-loss-text);
+  font-weight: 800;
 }
 .hud-pips {
   display: flex;
@@ -386,7 +385,7 @@
   align-self: end;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--s-2);
 }
 .hud-supply-rows {
@@ -615,6 +614,6 @@
     align-items: stretch;
   }
   .hud-flow {
-    align-self: center;
+    align-self: flex-start;
   }
 }

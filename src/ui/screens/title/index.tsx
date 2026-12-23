@@ -1,5 +1,7 @@
 import './title.css';
 import { useSignal } from '@preact/signals';
+import { useEffect } from 'preact/hooks';
+import { SCHOOL } from '@/content';
 import type { RunState } from '@/contracts';
 import { Button, Panel, Screen } from '../../components/controls';
 import { type Choice, ChoiceField } from '../../components/fields';
@@ -19,8 +21,26 @@ const LENGTHS: ReadonlyArray<Choice<Config['length']>> = [
   { value: 'full', label: 'Full Course', note: 'The whole journey' },
 ];
 
+/** A game inside a page hears no keys until it is clicked once. */
+function FocusHint() {
+  const isDeaf = useSignal(!document.hasFocus());
+  useEffect(() => {
+    const check = () => {
+      isDeaf.value = !document.hasFocus();
+    };
+    check();
+    window.addEventListener('focus', check);
+    window.addEventListener('blur', check);
+    return () => {
+      window.removeEventListener('focus', check);
+      window.removeEventListener('blur', check);
+    };
+  }, [isDeaf]);
+  return isDeaf.value ? <p class="title-focus">Click the game once to use the keyboard.</p> : null;
+}
+
 export function TitleScreen() {
-  const { actions } = useStore();
+  const { actions, tutorial } = useStore();
   const overlay = useOverlay();
   const difficulty = useSignal<Config['difficulty']>('main');
   const length = useSignal<Config['length']>('full');
@@ -97,6 +117,15 @@ export function TitleScreen() {
               New Run
             </Button>
             <Button onClick={() => start(true)}>Daily Run</Button>
+            {tutorial && (
+              <Button
+                onClick={() => {
+                  overlay.value = 'school';
+                }}
+              >
+                {SCHOOL.title}
+              </Button>
+            )}
             <Button
               onClick={() => {
                 overlay.value = 'codex';
@@ -114,6 +143,7 @@ export function TitleScreen() {
           </div>
         </form>
       </Panel>
+      <FocusHint />
     </Screen>
   );
 }
