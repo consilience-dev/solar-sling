@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
+import { toModel } from './adapter';
 import { bindKey, DEFAULT_KEYS, padPreset } from './bindings';
+import { noHands } from './input';
 import { applySettings, cleanSettings, DEFAULTS, sliderValues, turningFor } from './tune';
 
 describe('settings', () => {
@@ -52,8 +54,11 @@ describe('settings', () => {
     expect(tuning).toMatchObject({ thrust: 200, turnScale: 1.25, stabiliser: 1 });
     expect([tuning.pitchTorque, tuning.pitchDamping]).toEqual([20, 16]);
     applySettings({ ...DEFAULTS, turning: 'classic' }, tuning);
-    expect([tuning.pitchTorque, tuning.yawTorque, tuning.rollTorque]).toEqual([12.15, 8.92, 36.08]);
-    expect([tuning.pitchDamping, tuning.yawDamping, tuning.rollDamping]).toEqual([2.8, 1.89, 4.47]);
+    const { pitchTorque, yawTorque, rollTorque, pitchDamping, yawDamping, rollDamping } = tuning;
+    const torque = [pitchTorque, yawTorque, rollTorque].map((v) => v.toFixed(3));
+    const damping = [pitchDamping, yawDamping, rollDamping].map((v) => v.toFixed(3));
+    expect(torque).toEqual(['12.464', '9.108', '38.350']);
+    expect(damping).toEqual(['2.876', '1.917', '4.794']);
     expect(tuning.rollDampingHeld).toBe(1);
     expect(tuning.stabiliser).toBe(0);
   });
@@ -64,7 +69,16 @@ describe('settings', () => {
     expect(turningFor({ ...DEFAULTS, turning: 'tidy' }, 'pad')).toBe('tidy');
     const tuning = { ...momentum.FLIGHT_TUNING };
     applySettings(DEFAULTS, tuning, 'pad');
-    expect(tuning.pitchDamping).toBe(2.8);
+    expect(tuning.pitchDamping).toBeCloseTo(2.876, 3);
+  });
+
+  it("reach a full roll in Rocket League's 0.243 s on a controller", () => {
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings(DEFAULTS, tuning, 'pad');
+    const s = momentum.createFlight(momentum.makeLeg(1), 0.8, tuning);
+    const input = { ...toModel(noHands()), roll: 1 };
+    while (s.rollRate < 5.499) momentum.stepFlight(s, input, 1 / 120);
+    expect(Math.abs(s.seconds - 0.243)).toBeLessThan(0.01);
   });
 
   it('hand the dodge to the model by its own names', () => {
