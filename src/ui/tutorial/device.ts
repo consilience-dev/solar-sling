@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 import {
   codeName,
   controlNames,
@@ -21,7 +21,8 @@ const hasTouchOnly = () =>
 export function useDevice(onSkip?: () => void): Device {
   const { controls } = useStore();
   const [device, setDevice] = useState<Device>(() => (hasTouchOnly() ? 'touch' : 'desk'));
-  useEffect(() => {
+  // Before the text is painted, so that the key it names works from the first moment.
+  useLayoutEffect(() => {
     let wasSkip = true;
     const skipIf = (code: string) => {
       if (controls.bindings.peek().desk.common.skip.includes(code)) onSkip?.();

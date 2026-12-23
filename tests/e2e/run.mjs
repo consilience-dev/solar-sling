@@ -120,6 +120,9 @@ async function playByHand(page, url) {
   assert.ok(after.transit.x > before.transit.x, 'D steers to the right');
   // A slow machine holds D for so long that the ship misses the first world, so the guide gets its own start.
   await page.evaluate(() => localStorage.clear());
+  await fontsLoaded(page);
+  await page.goto(url);
+  await changeAKey(page);
   await startByHand(page, url);
   await followTheGuide(page);
   await page.keyboard.press('Escape');
@@ -135,7 +138,6 @@ async function startByHand(page, url) {
   await fontsLoaded(page);
   await page.goto(url);
   await page.waitForFunction(() => window.__sling?.ready === true);
-  await changeAKey(page);
   await page.getByRole('button', { name: /new run/i }).click();
   // Small, so that software rendering keeps up with the clock.
   await page.setViewportSize({ width: 800, height: 450 });
@@ -146,16 +148,14 @@ async function startByHand(page, url) {
   await page.waitForFunction(() => window.__sling.state().transit?.t > 0.1);
 }
 
-/** Puts holding on to a world on J, which has to last through a reload. */
+/** Puts holding on to a world on J, which has to last until the next visit. */
 async function changeAKey(page) {
+  await page.waitForFunction(() => window.__sling?.ready === true);
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Change controls' }).click();
   await page.getByRole('button', { name: 'Hold on: Space. Change it' }).click();
   await page.keyboard.press('KeyJ');
   await page.getByRole('button', { name: 'Hold on: J. Change it' }).waitFor();
-  await fontsLoaded(page);
-  await page.reload();
-  await page.waitForFunction(() => window.__sling?.ready === true);
 }
 
 /** The first three stops of the guide, answered as a new player would. */
