@@ -3,11 +3,13 @@ import { momentum } from '@/sim';
 import { courseFor } from './adapter';
 import { Ahead, isTooLate, takenOn, wayAhead } from './approach';
 
+/** What the engine alone can do, and where a drift leads, is asked of a ship whose keel is folded. */
+const FREE = { ...momentum.FLIGHT_TUNING, keelBite: 0 };
 const ring = { x: 0, y: 0, z: 0, radius: 60 };
 
 /** A ship so far in front of the ring and aside of it, flying along z. */
 function ship(z: number, x: number, vz: number, vx = 0) {
-  const s = momentum.createFlight({ ...courseFor(2, 1), rocks: [] }, 0.8);
+  const s = momentum.createFlight({ ...courseFor(2, 1), rocks: [] }, 0.8, { ...FREE });
   return Object.assign(s, { x, y: 0, z: -z, vx, vy: 0, vz });
 }
 
@@ -80,6 +82,7 @@ describe('what the drift will take', () => {
     const s = momentum.createFlight(
       { ...courseFor(2, 1), rocks: [], orbs: [], gates: [], wisps },
       0.8,
+      { ...FREE },
     );
     return Object.assign(s, { x: 0, y: 0, z: 0, vx, vy: 0, vz });
   };

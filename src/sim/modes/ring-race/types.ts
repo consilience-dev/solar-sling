@@ -54,6 +54,7 @@ type HandState =
   | 'yawRate'
   | 'rollRate'
   | 'dodgeWasDown'
+  | 'keelWait'
   | 'dodgeSafe'
   | 'boostWasDown'
   | 'hangV'

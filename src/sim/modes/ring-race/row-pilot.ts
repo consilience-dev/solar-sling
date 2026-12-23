@@ -52,6 +52,12 @@ interface Seen {
  * drift onto the row there: the nose alone would not do it. `late` is how long after the right moment it presses, s.
  */
 export function rowPilot(move: RowMove = 'dodge', late = 0): Pilot {
+  const fly = slidePilot(move, late);
+  return (s) => ({ ...fly(s), drift: true });
+}
+
+/** All of it is about the drift, so the keel, if the ship has one, stays folded. */
+function slidePilot(move: RowMove, late: number): Pilot {
   let isOn = false;
   let due: number | null = null;
   return (s) => {

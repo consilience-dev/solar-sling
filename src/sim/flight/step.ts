@@ -32,11 +32,16 @@ export const SHIP_TUNING: Readonly<ShipTuning> = {
   rollDampingHeld: 0,
   turnScale: 1,
   stabiliser: 0,
+  keelBite: 300,
+  keelGrip: 4,
+  keelDodge: 0.5,
+  keelOpens: 0.15,
+  scrubCharge: 4,
   dodgeFrame: 'ship',
   dodgeKick: 70,
   dodgeCut: 150,
   dodgeMinStick: 0.3,
-  dodgeDistance: 2000,
+  dodgeDistance: 1000,
   fieldReach: 30,
   fieldCone: 30,
   fieldForce: 360,
@@ -102,6 +107,10 @@ export function createShip(tuning: ShipTuning = { ...SHIP_TUNING }): Ship {
     thrusting: false,
     braking: false,
     dodgeReady: 1,
+    keel: [0, 0, 0],
+    keelOpen: 1,
+    drifting: false,
+    keelWait: 0,
     stall: 0,
     dodgeWasDown: false,
     dodgeSafe: 0,
@@ -119,6 +128,8 @@ export function createShip(tuning: ShipTuning = { ...SHIP_TUNING }): Ship {
     bounces: 0,
     stalls: 0,
     driftRemoved: 0,
+    scrubbed: 0,
+    driftSeconds: 0,
     distanceResets: 0,
     boosts: 0,
     fuelBurned: 0,
@@ -152,6 +163,7 @@ export function steerShip(s: Ship, input: ShipInput, tell: Tell<ShipEvent>, dt: 
   dodge(s, input, tell);
   hang(s, dt);
   if (!s.thrusting) stabilise(s, dt);
+  bite(s, input, dt, tell);
 }
 
 /** The second half: it goes where its velocity takes it. */
@@ -400,6 +412,7 @@ function dodge(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
   // A dodge breaks off a stall, which would swallow it.
   s.stall = 0;
   s.dodgeSafe = dodgeSafeSeconds;
+  s.keelWait = s.tuning.keelDodge;
   s.dodges += 1;
   s.driftRemoved += removed;
   tell({ type: 'dodge', x, y, z, removed });
@@ -467,6 +480,46 @@ function hang(s: Ship, dt: number): void {
   s.vx = lerp(hangV[0], s.vx, left);
   s.vy = lerp(hangV[1], s.vy, left);
   s.vz = lerp(hangV[2], s.vz, left);
+}
+
+/**
+ * The keel: the gas takes away what the ship has of speed across its nose, and leaves the rest alone. The field is
+ * folded while it is the anchor of a stall or lies on a surface, and in the gravity drive, which has no nose to follow.
+ */
+function bite(
+  s: Ship,
+  { drift = false, engine }: ShipInput,
+  dt: number,
+  tell: Tell<ShipEvent>,
+): void {
+  const { keelBite, keelGrip, keelOpens, scrubCharge } = s.tuning;
+  s.keel.fill(0);
+  s.drifting = drift;
+  if (drift) s.driftSeconds += dt;
+  const isHeld = s.landing === 'glide' || s.landing === 'bounce' || s.stall > 0;
+  const isFolded = drift || isHeld || s.keelWait > 0 || engine === 'drive';
+  s.keelWait = Math.max(0, s.keelWait - dt);
+  s.keelOpen = isFolded ? 0 : Math.min(1, s.keelOpen + dt / keelOpens);
+  if (s.keelOpen === 0 || keelBite <= 0) return;
+  const [gx, gy, gz] = s.gas;
+  const through = { vx: s.vx - gx, vy: s.vy - gy, vz: s.vz - gz, nose: s.nose };
+  const [x, y, z] = slideOf(through);
+  const slip = Math.sqrt(x * x + y * y + z * z);
+  if (slip === 0) return;
+  const force = Math.min(keelGrip * slip, keelBite) * s.keelOpen;
+  const taken = Math.min(1, (force * dt) / slip);
+  s.vx -= x * taken;
+  s.vy -= y * taken;
+  s.vz -= z * taken;
+  s.keel[0] = (-x * taken) / dt;
+  s.keel[1] = (-y * taken) / dt;
+  s.keel[2] = (-z * taken) / dt;
+  // Speed through the gas, before and after.
+  const { vx, vy, vz } = through;
+  const before = Math.sqrt(vx * vx + vy * vy + vz * vz);
+  const lost = before - Math.sqrt(before * before - slip * slip * taken * (2 - taken));
+  s.scrubbed += lost;
+  refill(s, scrubCharge * lost, tell);
 }
 
 /** Stops the drift of a coasting ship across its nose. */
