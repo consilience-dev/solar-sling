@@ -36,7 +36,9 @@ export interface FlightReport {
   topSpeed: number;
   /** Seconds flown with each way of pointing. */
   pointing: Record<Engine, number>;
-  camera: 'target' | 'ship';
+  camera: 'ring' | 'free';
+  /** The plain rule for the camera button, or the one press that picks the ring ahead. */
+  plainCamera: boolean;
   picture: 'high' | 'medium';
   /** What flew most of it, and how the turning faded at the end. */
   device: 'keys' | 'pad';
@@ -90,7 +92,7 @@ export function reportLine(r: Readonly<FlightReport>): string {
     `dodges ${r.dodges}, stalls ${r.stalls}, drift removed ${r.driftRemoved.toFixed(0)}`,
     `dodge back by belly skim ${r.flipResets}, gate ${r.gateResets}, distance ${r.distanceResets}, ` +
       `near misses ${r.nearMisses}, hints ${r.hints}`,
-    `${pointingText(r.pointing)}, ${r.camera} camera`,
+    `${pointingText(r.pointing)}, ${r.camera} camera, ${r.plainCamera ? 'plain toggle' : 'one press'}`,
     `${r.device === 'pad' ? 'controller' : 'keys'}, ${r.turning === 'classic' ? 'Rocket League' : 'quick'} turning`,
     `frames ${one(r.frameMean)} ms mean, ${r.frameWorst.toFixed(0)} ms worst, ${r.picture} picture`,
     sliders,

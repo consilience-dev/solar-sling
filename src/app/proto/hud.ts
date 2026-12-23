@@ -1,3 +1,4 @@
+import type { CameraMode } from '@/render/momentum/camera';
 import {
   bindKey,
   bindPad,
@@ -20,7 +21,7 @@ import {
 import type { Device, Engine, PadStatus } from '../controls/input';
 import { COMMANDS } from './commands';
 import { type FlightReport, reportLine, timeText } from './results';
-import { type CameraMode, type Picture, type Settings, SLIDERS, type Turning } from './tune';
+import { type Picture, type Settings, SLIDERS, type Turning } from './tune';
 
 const TUNING = {
   /** The speed ladder of the plan, as shares of light speed. */
@@ -123,14 +124,17 @@ const statusText = ({ state, name, standard }: Readonly<PadStatus>): string => {
   return standard ? name : `${name}. If its buttons are mixed up, change them under Sliders`;
 };
 
+const CAMERA_DOES = 'camera: on the ring ahead, or free';
+
 const otherButtons = (names: PadNames): Array<readonly [string, string]> => [
-  [padName(3, names), 'camera'],
+  [padName(3, names), CAMERA_DOES],
+  ['right stick', 'look around'],
   [padName(9, names), 'fly again'],
   [padName(8, names), 'next course'],
 ];
 
 const OTHER_KEYS: ReadonlyArray<readonly [string, string]> = [
-  ['C', 'camera'],
+  ['C', CAMERA_DOES],
   ['R', 'fly again'],
   ['N', 'next course'],
   ['T', 'sliders'],
@@ -631,7 +635,8 @@ export class Hud {
     const rows: HTMLElement[] = [];
     const forController: HTMLElement[] = [];
     const forDodge: HTMLElement[] = [];
-    const places = { controller: forController, dodge: forDodge };
+    const forCamera: HTMLElement[] = [];
+    const places = { controller: forController, dodge: forDodge, camera: forCamera };
     for (const s of SLIDERS) {
       const value = el('span', 'value', String(this.settings[s.key]));
       const input = el('input');
@@ -667,15 +672,6 @@ export class Hud {
       );
     }
     rows.push(
-      this.choice<CameraMode>(
-        'Camera',
-        this.settings.camera,
-        [
-          ['target', 'on the gate'],
-          ['ship', 'behind the ship'],
-        ],
-        (camera) => this.change({ camera }),
-      ),
       this.choice<Picture>(
         'Picture',
         this.settings.picture,
@@ -727,6 +723,27 @@ export class Hud {
     );
     this.panel.replaceChildren(
       ...rows,
+      this.fold(
+        'Camera',
+        this.choice<CameraMode>(
+          'Looks',
+          this.settings.camera,
+          [
+            ['ring', 'at the ring'],
+            ['free', 'where you fly'],
+          ],
+          (camera) => this.change({ camera }),
+        ),
+        ...forCamera,
+        this.tick(
+          'The camera button always switches, even with the ring behind you',
+          this.settings.plainCamera,
+          (plainCamera) => this.change({ plainCamera }),
+        ),
+        this.tick('The stream rushes by at the edge', this.settings.edgeRush, (edgeRush) =>
+          this.change({ edgeRush }),
+        ),
+      ),
       this.fold(
         'Dodge and stall',
         ...forDodge,

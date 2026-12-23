@@ -7,13 +7,13 @@ import { COMMANDS } from './commands';
 import { applySettings, cleanSettings, DEFAULTS, sliderValues, turningFor } from './tune';
 
 describe('settings', () => {
-  it('start from the plan: thrust 120, no stabiliser, Rocket League pointing, target camera', () => {
+  it('start from the plan: thrust 120, no stabiliser, Rocket League pointing, ring camera', () => {
     expect(cleanSettings(null)).toEqual(DEFAULTS);
     expect(DEFAULTS).toMatchObject({
       thrust: 120,
       stabiliser: 0,
       engine: 'rocket',
-      camera: 'target',
+      camera: 'ring',
     });
   });
 
@@ -29,7 +29,7 @@ describe('settings', () => {
       thrust: 360,
       turn: 0.75,
       engine: 'drive',
-      camera: 'target',
+      camera: 'ring',
       rocks: 1,
     });
   });
@@ -109,5 +109,15 @@ describe('settings', () => {
   it('list only the sliders for the results line', () => {
     expect(sliderValues(DEFAULTS)).toEqual({ thrust: 120, turn: 1, stabiliser: 0, rocks: 1 });
     expect(sliderValues({ ...DEFAULTS, dodgeCut: 200 })).toMatchObject({ rocks: 1, dodgeCut: 200 });
+  });
+
+  it('read the camera that an earlier version of the page saved', () => {
+    expect(cleanSettings({ camera: 'ship' }).camera).toBe('free');
+    expect(cleanSettings({ camera: 'target' }).camera).toBe('ring');
+  });
+
+  it('name the camera values in the results only when they were moved', () => {
+    expect(sliderValues(DEFAULTS)).not.toHaveProperty('swivelSpeed');
+    expect(sliderValues({ ...DEFAULTS, swivelSpeed: 6 })).toMatchObject({ swivelSpeed: 6 });
   });
 });

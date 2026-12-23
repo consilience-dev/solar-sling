@@ -1,3 +1,9 @@
+import {
+  CAMERA_RANGES,
+  CAMERA_VALUES,
+  type CameraMode,
+  type CameraValues,
+} from '@/render/momentum/camera';
 import { momentum } from '@/sim';
 import {
   cleanKeys,
@@ -39,12 +45,11 @@ const TUNING = {
 
 /** `auto`: quick to stop on keys, Rocket League's own on a controller. */
 export type Turning = 'auto' | 'tidy' | 'classic';
-export type CameraMode = 'target' | 'ship';
 /** `medium` draws fewer pixels and a plainer sky, for a computer that runs slow. */
 export type Picture = 'high' | 'medium';
 
 /** What the player can change on the page. */
-export interface Settings {
+export interface Settings extends CameraValues {
   thrust: number;
   turn: number;
   stabiliser: number;
@@ -70,6 +75,10 @@ export interface Settings {
   dodgeFrame: momentum.DodgeFrame;
   engine: Engine;
   camera: CameraMode;
+  /** Every press of the camera button changes the camera, also with the locked ring behind. */
+  plainCamera: boolean;
+  /** The stream is seen rushing by, far out at its edge. */
+  edgeRush: boolean;
   invertPitch: boolean;
   turning: Turning;
   /** The controller shakes on a hit, a boost and a gate. */
@@ -94,9 +103,12 @@ const MODEL_KEYS = [
   'skimBoosts',
 ] as const;
 
+const CAMERA_KEYS = Object.keys(CAMERA_VALUES) as Array<keyof CameraValues>;
+
 const SWITCHES = ['gateReset', 'stallKeepsNose', 'ringChain'] as const;
 
 export type SliderKey =
+  | keyof CameraValues
   | (typeof MODEL_KEYS)[number]
   | 'thrust'
   | 'turn'
@@ -110,11 +122,16 @@ export interface Slider {
   label: string;
   hint: string;
   /** Kept in a fold of its own. */
-  fold?: 'controller' | 'dodge';
+  fold?: 'controller' | 'dodge' | 'camera';
   min: number;
   max: number;
   step: number;
 }
+
+const cameraSlider = (key: keyof CameraValues, label: string, hint: string): Slider => {
+  const [min, max, step] = CAMERA_RANGES[key];
+  return { key, label, hint, fold: 'camera', min, max, step };
+};
 
 export const SLIDERS: readonly Slider[] = [
   {
@@ -167,7 +184,7 @@ export const SLIDERS: readonly Slider[] = [
   },
   {
     key: 'deadzone',
-    label: 'Stick dead zone',
+    label: 'Controller deadzone',
     hint: 'stick travel that counts as none',
     fold: 'controller',
     min: 0.05,
@@ -176,7 +193,7 @@ export const SLIDERS: readonly Slider[] = [
   },
   {
     key: 'sensitivity',
-    label: 'Stick sensitivity',
+    label: 'Aerial sensitivity',
     hint: 'higher reaches full turn sooner',
     fold: 'controller',
     min: 0.5,
@@ -255,6 +272,13 @@ export const SLIDERS: readonly Slider[] = [
     max: 1,
     step: 0.25,
   },
+  cameraSlider('swivelSpeed', 'Swivel speed', 'how fast the right stick looks around'),
+  cameraSlider('fov', 'Field of view', 'degrees from side to side'),
+  cameraSlider('distance', 'Distance', 'behind the ship'),
+  cameraSlider('height', 'Height', 'above the ship'),
+  cameraSlider('angle', 'Angle', 'degrees, below 0 looks down'),
+  cameraSlider('stiffness', 'Stiffness', '1 keeps the camera tied to the ship'),
+  cameraSlider('transitionSpeed', 'Transition speed', 'to another ring or the other camera'),
 ];
 
 const { FLIGHT_TUNING: MODEL } = momentum;
@@ -281,7 +305,10 @@ export const DEFAULTS: Readonly<Settings> = {
   ringChain: MODEL.ringChain,
   dodgeFrame: MODEL.dodgeFrame,
   engine: 'rocket',
-  camera: 'target',
+  camera: 'ring',
+  plainCamera: false,
+  edgeRush: true,
+  ...CAMERA_VALUES,
   invertPitch: false,
   turning: 'auto',
   rumble: true,
@@ -301,7 +328,10 @@ export function cleanSettings(saved: unknown): Settings {
     if (typeof v === 'number' && Number.isFinite(v)) out[key] = Math.max(min, Math.min(max, v));
   }
   if (from.engine === 'rocket' || from.engine === 'drive') out.engine = from.engine;
-  if (from.camera === 'target' || from.camera === 'ship') out.camera = from.camera;
+  // 'ship' is the free camera as an earlier version of the page saved it.
+  if (from.camera === 'free' || from.camera === 'ship') out.camera = 'free';
+  if (typeof from.plainCamera === 'boolean') out.plainCamera = from.plainCamera;
+  if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
   if (from.turning === 'auto' || from.turning === 'tidy' || from.turning === 'classic') {
     out.turning = from.turning;
@@ -364,10 +394,17 @@ export function applySettings(
   tuning.dodgeFrame = settings.dodgeFrame;
 }
 
+export const cameraValues = (settings: Readonly<Settings>): CameraValues => {
+  const out = { ...CAMERA_VALUES };
+  for (const key of CAMERA_KEYS) out[key] = settings[key];
+  return out;
+};
+
 /** The sliders that shape the flight, for the results line. The model's own only when they were moved. */
 export function sliderValues(settings: Readonly<Settings>): Record<string, number> {
   const { thrust, turn, stabiliser, rocks } = settings;
   const out: Record<string, number> = { thrust, turn, stabiliser, rocks };
-  for (const key of MODEL_KEYS) if (settings[key] !== DEFAULTS[key]) out[key] = settings[key];
+  for (const key of [...MODEL_KEYS, ...CAMERA_KEYS])
+    if (settings[key] !== DEFAULTS[key]) out[key] = settings[key];
   return out;
 }
