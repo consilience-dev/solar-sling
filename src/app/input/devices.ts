@@ -93,6 +93,15 @@ export function connectDevices(
   };
   window.addEventListener('pointerup', release, { signal });
   window.addEventListener('pointercancel', release, { signal });
+  surface.addEventListener(
+    'wheel',
+    (e) => {
+      if (!isFlying()) return;
+      e.preventDefault();
+      if (e.deltaY !== 0) state.wheel(e.deltaY < 0 ? 1 : -1);
+    },
+    { signal, passive: false },
+  );
   surface.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
 
   return {
