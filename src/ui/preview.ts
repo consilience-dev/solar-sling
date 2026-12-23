@@ -1,5 +1,6 @@
 /** Dev-only page that shows one interface state over a busy, bright stand-in for the game. */
 import type { Overlay } from './context';
+import { MAP_PREVIEWS } from './screens/map/previews';
 import { createMockStore, mountUi, type UiStore } from './store';
 import { pushPickup, pushToast } from './toasts/queue';
 
@@ -13,7 +14,7 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
   title: () => undefined,
   settings: () => 'settings',
   codex: () => 'codex',
-  map: (s) => mode(s, 'map'),
+  ...MAP_PREVIEWS,
   upgrade: (s) => mode(s, 'upgrade'),
   ending: (s) => mode(s, 'ending'),
   'hud-transit': (s) => {
@@ -118,4 +119,7 @@ const store = createMockStore();
 const overlay = setup(store);
 mountUi(ui, store, { overlay });
 await document.fonts.ready;
+// The galaxy map paints itself over several frames.
+while (document.querySelector('.map-galaxy:not([data-painted])'))
+  await new Promise(requestAnimationFrame);
 window.__ui = { ready: true, store };
