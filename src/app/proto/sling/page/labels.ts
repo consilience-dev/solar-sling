@@ -31,12 +31,12 @@ export class Labels {
     return !done || done.has(id) || done.size < TUNING.times;
   }
 
-  update(things: readonly Named[], dt: number): void {
+  update(things: readonly Named[], dt: number, top: number = TUNING.edge.top): void {
     const seen = new Set<string>();
     const shown = new Set<string>();
     for (const { id, label, kind, x, y } of things) {
       const { edge } = TUNING;
-      if (x < edge.x || x > 1 - edge.x || y < edge.top || y > 1 - edge.bottom) continue;
+      if (x < edge.x || x > 1 - edge.x || y < top || y > 1 - edge.bottom) continue;
       // One word per kind at a time: a belt is one danger, however many rocks it has.
       if (shown.has(kind) || !this.mayName(kind, id)) continue;
       shown.add(kind);

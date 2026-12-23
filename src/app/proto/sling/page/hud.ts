@@ -69,6 +69,7 @@ export class Hud {
   private readonly pops: HTMLElement;
   private readonly banner: HTMLElement;
   private readonly time: HTMLElement;
+  private readonly gainText: HTMLElement;
   private readonly texts = new Map<HTMLElement, string>();
 
   /** The number on show, running after the real one. */
@@ -106,6 +107,7 @@ export class Hud {
     this.pops = make(this.root, 'div', 'pops');
     this.banner = make(this.root, 'div', 'banner');
     this.time = make(this.root, 'div', 'time');
+    this.gainText = make(this.root, 'div', 'climb');
   }
 
   private text(node: HTMLElement, value: string): void {
@@ -238,6 +240,32 @@ export class Hud {
     node.style.left = `${Math.min(0.88, Math.max(0.12, x)) * 100}%`;
     node.style.top = `${Math.min(0.9, Math.max(0.3, y)) * 100}%`;
     this.live.push({ node, kind, amount: 0, until: this.clock + TUNING.popMs / 1000 });
+  }
+
+  /** The gain of the hold so far, or null off the line. */
+  gain(g: { text: string; stage: Stage; isMax: boolean; x: number; y: number } | null): void {
+    const { style } = this.gainText;
+    this.gainText.hidden = g === null;
+    if (!g) return;
+    this.text(this.gainText, g.text);
+    this.gainText.className = `climb${g.isMax ? ' full' : ''}`;
+    style.color = STAGE_HEX[g.stage];
+    style.left = `${(g.x * 100).toFixed(2)}%`;
+    style.top = `${(g.y * 100).toFixed(2)}%`;
+  }
+
+  /** Words of a loss that break apart, letter by letter. */
+  shatter(text: string, x: number, y: number): void {
+    this.pop('loss', '', x, y);
+    const { node } = this.live.at(-1)!;
+    node.classList.add('shatter');
+    [...text].forEach((letter, i) => {
+      const piece = make(node, 'b', '', letter === ' ' ? '\u00a0' : letter);
+      const side = i / Math.max(1, text.length - 1) - 0.5;
+      piece.style.setProperty('--x', `${(side * 3 + 0.5 * Math.sin(i * 7)).toFixed(2)}em`);
+      piece.style.setProperty('--y', `${(1 + 0.7 * Math.sin(i * 5)).toFixed(2)}em`);
+      piece.style.setProperty('--turn', `${Math.round(90 * Math.sin(i * 3))}deg`);
+    });
   }
 
   /** Pickups in a row add up in one number instead of covering each other. */

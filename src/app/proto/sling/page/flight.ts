@@ -128,6 +128,10 @@ export class Flight {
     this.wayTick = curr.tick;
     return this.way;
   }
+  /** What the hold had promised one tick ago, for a line that has just snapped. */
+  get lost(): number {
+    return this.prev.hold.promise;
+  }
   /** Real seconds in this system. */
   get seconds(): number {
     return this.curr.tick * TICK;

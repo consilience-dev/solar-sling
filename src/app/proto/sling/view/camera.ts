@@ -18,9 +18,9 @@ const TUNING = {
   /** While holding, the held circle keeps this share of its radius clear of the picture's edge. */
   margin: 1.35,
   /** Space around the whole stage, as a multiple of its radius. */
-  border: 1.04,
+  border: 1.02,
   /** Shares of the height kept clear around it, for the readout and the words under it. */
-  stage: { top: 0.2, bottom: 0.17 },
+  stage: { top: 0.035, bottom: 0.1 },
   /** Look-ahead in free flight as a share of the height. */
   ahead: 0.2,
   zoomIn: 0.34,

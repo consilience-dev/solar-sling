@@ -11,7 +11,7 @@ export type Spot =
   | 'orb'
   | 'boostArc'
   | 'gate'
-  | 'circle';
+  | 'hold';
 
 /** Names of the keys on the device last used. */
 export interface KeyNames {
@@ -42,11 +42,11 @@ export const makeLessons = (
   },
   {
     id: 'release',
-    text: 'Watch your speed climb. Let go before the line snaps.',
+    text: 'Your speed climbs while you hold. Let go on green, before the ring runs out.',
     verb: 'Let go of',
     key: () => keys().hold,
     until: { action: 'release' },
-    pointAt: ['number', 'circle'],
+    pointAt: ['hold'],
   },
   {
     id: 'ladder',
@@ -97,7 +97,7 @@ export interface Moment {
   held: boolean;
   /** A world can be grabbed right now. */
   inReach: boolean;
-  /** Red, and flying toward the bright window. */
+  /** Green with the promise full, or the last moment before the snap. */
   ripe: boolean;
   /** Gold or later: the line has wound for a moment. */
   winding: boolean;

@@ -20,6 +20,11 @@ const TUNING = {
   maxFrame: 0.1,
   /** Seconds the stars are shown between two systems, and the wreck before the end card. */
   between: 2,
+  /** The light of a lesson around the held world, in radii of its ring. */
+  holdLight: 1.3,
+  mostLight: 0.46,
+  /** How far above the held world's edge its gain is written, as a share of the height. */
+  gainLift: 0.045,
   /** Out of the gate past the last rung, before the card that says so. */
   won: 0.9,
   wreck: 1.6,
@@ -79,6 +84,8 @@ export class App {
   private wait = 0;
   private sinceSling: number | null = null;
   private quiet = 0;
+  /** Where the gain of the hold is, or last was, in shares of the screen. */
+  private gainAt = { x: 0.5, y: 0.5 };
   private pulse = { fuel: 0, boost: 0 };
   /** What happened since the last drawing. */
   private cues: Cue[] = [];
@@ -280,7 +287,7 @@ export class App {
         held: f.hold !== null,
         inReach: this.inReach(),
         // The last call: this lesson has to come before the line snaps, green or not.
-        ripe: f.hold?.stage === 'red' && (f.hold.isLast || (f.hold.inWindow && f.course.isGood)),
+        ripe: f.hold !== null && (f.hold.isLast || (f.hold.max && f.course.isGood)),
         winding: f.hold !== null && f.hold.stage !== 'white',
         sinceSling: this.sinceSling,
         quiet: this.quiet,
@@ -371,15 +378,17 @@ export class App {
         this.sinceSling = 0;
         hud.jump(strength);
         const small = rungsCrossed(c.to) > 0 || strength < 0.6;
-        hud.pop(small ? 'small' : 'gain', formatChange(c.from, c.to), at.x + 0.09, at.y - 0.05);
-        if (c.max && c.inWindow) hud.pop('max', 'MAX SLING', at.x + 0.09, at.y - 0.12);
+        // The number that climbed above the world is the one that comes off.
+        const from = this.gainAt;
+        hud.pop(small ? 'small' : 'gain', formatChange(c.from, c.to), from.x, from.y);
+        if (c.max) hud.pop('max', 'MAX SLING', from.x, from.y - 0.07);
         break;
       }
       case 'snap':
         sound.snap();
         this.input.rumble(0.8, 1, 260);
         hud.dropGhost();
-        hud.pop('loss', 'SNAPPED', at.x, at.y - 0.12);
+        hud.shatter(`SNAPPED ${formatChange(flight.lost, flight.w)}`, at.x, at.y - 0.12);
         this.quiet = 0;
         break;
       case 'hit':
@@ -434,6 +443,8 @@ export class App {
     };
     o.scene.show(f.prev, f.curr, this.picture(), this.cues, info);
     this.cues = [];
+    this.drawGain();
+    hud.root.classList.toggle('bare', this.phase === 'look');
     if (isShown) o.renderer.render({ ...info, dt });
     hud.update(
       {
@@ -450,13 +461,29 @@ export class App {
       },
       moving,
     );
-    if (this.phase === 'look') this.labels.update(this.sights(), 0);
+    if (this.phase === 'look') this.labels.update(this.sights(), 0, 0);
     else if (this.phase === 'fly' && !this.isFrozen) this.labels.update(this.things(), moving);
     o.sound.frame({
       w: f.w,
       hold: f.hold,
       isFlying: this.phase === 'fly' && !this.isFrozen && !this.isPaused,
     });
+  }
+
+  /** What the hold has won so far, above the held world, where the eyes are. */
+  private drawGain(): void {
+    const { flight: f, hud, o } = this;
+    const { frame } = o.scene;
+    const world = frame?.bodies[f.curr.tBody];
+    if (!frame || !world || !f.hold || f.promise === null || f.isUsed(f.curr.tBody)) {
+      hud.gain(null);
+      return;
+    }
+    const at = o.scene.project(world.x, world.y);
+    this.gainAt = { x: at.x, y: at.y - world.radius / frame.viewHeight - TUNING.gainLift };
+    const change = formatChange(f.w, f.promise);
+    const { stage, max } = f.hold;
+    hud.gain({ text: max ? `MAX ${change}` : change, stage, isMax: max, ...this.gainAt });
   }
 
   private picture(): Picture {
@@ -529,8 +556,12 @@ export class App {
         const r = spec.radius;
         return placed(r * Math.sin(bearing), r * Math.cos(bearing), 0.11 * frame.viewHeight);
       }
-      case 'circle':
-        return body(curr.tBody, curr.tRadius);
+      // The ring that burns down, the number in it and the arrow that leaves it.
+      case 'hold':
+        return body(
+          curr.tBody,
+          TUNING.holdLight * (spec.bodies[curr.tBody]?.anchor?.ringRadius ?? 0),
+        );
       default:
         return null;
     }
@@ -565,7 +596,7 @@ export class App {
     }
     const at = this.circle(spot);
     if (!at) return null;
-    const r = Math.min(at.r, 0.3) * height;
+    const r = Math.min(at.r, TUNING.mostLight) * height;
     return { x: at.x * width - r, y: at.y * height - r, w: 2 * r, h: 2 * r, round: true };
   }
 

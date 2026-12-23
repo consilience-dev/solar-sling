@@ -292,10 +292,52 @@ body {
 }
 .pop.fuel,
 .pop.boost {
-  font: 750 calc(21 * var(--u)) / 1 var(--words);
+  font: 800 calc(24 * var(--u)) / 1 var(--words);
 }
 .pop.fuel {
-  color: var(--fuel);
+  color: #8ad8ff;
+}
+.pop.shatter {
+  color: #ff93a0;
+  animation: none;
+  font-size: calc(38 * var(--u));
+}
+.pop.shatter b {
+  display: inline-block;
+  font-weight: inherit;
+  animation: shatter 1.5s ease-in both;
+}
+@keyframes shatter {
+  0% {
+    transform: scale(1.5);
+  }
+  8%,
+  42% {
+    transform: none;
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--x), var(--y)) rotate(var(--turn));
+    opacity: 0;
+  }
+}
+/* What the hold has won so far, above the held world. */
+.climb {
+  position: absolute;
+  translate: -50% -50%;
+  white-space: nowrap;
+  padding: 0.18em 0.45em 0.22em;
+  border-radius: 0.3em;
+  background: rgba(11, 8, 40, 0.72);
+  font: 800 calc(27 * var(--u)) / 1 var(--digits);
+}
+.climb.full {
+  font-size: calc(36 * var(--u));
+}
+.bare::before,
+.bare .speed,
+.bare .ladder {
+  visibility: hidden;
 }
 .pop.boost {
   color: var(--boost);
