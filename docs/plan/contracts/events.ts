@@ -20,7 +20,12 @@ export type GameEvent =
   | { type: 'dockProgress'; fraction: number }
   | { type: 'docked'; body: number }
   // Cruise
-  | { type: 'ringPass'; destination: number; index: number }
+  | { type: 'ringPass'; destination: number; index: number; clean: boolean }
+  | { type: 'dodge'; x: number; y: number; z: number }
+  | { type: 'dodgeReset' }
+  | { type: 'demolish'; hazard: number }
+  | { type: 'flowStart' }
+  | { type: 'flowEnd'; seconds: number }
   | { type: 'ringMiss'; destination: number; index: number }
   | { type: 'flyby'; hazard: number; dw: number }
   | { type: 'arrive'; nodeId: number; entryQuality: number; missDistance: number; towed: boolean }

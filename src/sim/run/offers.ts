@@ -1,0 +1,185 @@
+/** Upgrade offers, the outpost shop and purchases (07-economy §4). */
+import type { BalanceConfig } from '@/contracts/balance';
+import type { Rng } from '@/contracts/core-api';
+import {
+  MAX_UPGRADE_LEVEL,
+  type Resources,
+  type RunState,
+  UPGRADE_IDS,
+  type UpgradeCard,
+  type UpgradeCost,
+  type UpgradeId,
+  type UpgradeOffer,
+} from '@/contracts/run';
+import type { SystemSpec } from '@/contracts/system';
+import { derive, makeRng } from '@/core/prng';
+import { requirePhase, requireSpec } from './guards';
+import { PERK_TUNING, PERKS } from './perks';
+import { grantResources, shipStats } from './stats';
+
+const TUNING = {
+  /** Chance that the second card is a perk. */
+  perkChance: 0.2,
+  shopUpgrades: 5,
+};
+
+const SUPPLIES: Record<string, { scrap: number; gives: Partial<Resources> }> = {
+  repair: { scrap: 20, gives: { hull: 1 } },
+  refuel: { scrap: 15, gives: { fuel: 30 } },
+  rations: { scrap: 25, gives: { snacks: 1 } },
+};
+/** Shown when no supply is of use or within reach. */
+const TIP = { id: 'tip', gives: { scrap: 10 } };
+
+/** What an upgrade hands over on purchase, as a share of its `perLevel`. */
+const UPGRADE_GRANTS: Partial<Record<UpgradeId, keyof Resources>> = {
+  tank: 'fuel',
+  plating: 'hull',
+};
+
+const canPay = (res: Resources, cost: UpgradeCost): boolean =>
+  res.scrap >= cost.scrap && res.exotic >= cost.exotic;
+
+function card(
+  run: RunState,
+  kind: UpgradeCard['kind'],
+  id: string,
+  cost: UpgradeCost,
+  level = 0,
+): UpgradeCard {
+  return { kind, id, level, cost: { ...cost }, affordable: canPay(run.res, cost) };
+}
+
+function upgradeCard(run: RunState, id: UpgradeId, balance: BalanceConfig): UpgradeCard {
+  const owned = run.upgrades[id];
+  const price = balance.upgrades[id];
+  const share = run.perks.includes('haggler') ? 1 - PERK_TUNING.hagglerDiscount : 1;
+  const cost = {
+    scrap: Math.round(price.costScrap[owned]! * share),
+    exotic: Math.round(price.costExotic[owned]! * share),
+  };
+  return card(run, 'upgrade', id, cost, owned + 1);
+}
+
+const supplyCard = (run: RunState, id: string): UpgradeCard =>
+  card(run, 'supply', id, { scrap: SUPPLIES[id]!.scrap, exotic: 0 });
+
+const tipCard = (run: RunState): UpgradeCard =>
+  card(run, 'supply', TIP.id, { scrap: 0, exotic: 0 });
+
+/** Every upgrade that still has a level left, in a random order. */
+function openUpgrades(run: RunState, rng: Rng, balance: BalanceConfig): UpgradeCard[] {
+  const ids = UPGRADE_IDS.filter((id) => run.upgrades[id] < MAX_UPGRADE_LEVEL);
+  return rng.shuffle(ids).map((id) => upgradeCard(run, id, balance));
+}
+
+function pickSupply(run: RunState, rng: Rng): UpgradeCard {
+  const { res, stats } = run;
+  const useful: Record<string, boolean> = {
+    repair: res.hull < stats.maxHull,
+    refuel: res.fuel < stats.maxFuel,
+    rations: res.snacks < stats.maxSnacks,
+  };
+  const cards = Object.keys(SUPPLIES)
+    .filter((id) => useful[id])
+    .map((id) => supplyCard(run, id))
+    .filter((c) => c.affordable);
+  return cards.length > 0 ? rng.pick(cards) : tipCard(run);
+}
+
+/**
+ * The offer for the current upgrade stop: always three cards, or the outpost shop when one is open.
+ * Asking again returns the same offer, so a redraw cannot reroll it.
+ */
+export function makeOffer(
+  run: RunState,
+  spec: SystemSpec,
+  rng: Rng,
+  balance: BalanceConfig,
+): UpgradeOffer {
+  requirePhase(run, 'makeOffer', 'upgrade');
+  requireSpec(run, spec, 'makeOffer');
+  if (run.offer) return run.offer;
+
+  const upgrades = openUpgrades(run, rng, balance);
+  const perks = Object.values(PERKS)
+    .filter((p) => !run.perks.includes(p.id))
+    .map((p) => card(run, 'perk', p.id, p.cost));
+  const first = upgrades.find((c) => c.affordable) ?? upgrades[0];
+  const others = upgrades.filter((c) => c !== first);
+  const perkFirst = rng.chance(TUNING.perkChance);
+  const randomPerk = perks.length > 0 ? rng.pick(perks) : undefined;
+  const second = perkFirst ? (randomPerk ?? others[0]) : (others[0] ?? randomPerk);
+
+  run.offer = {
+    // Tips fill the slots of a ship that has bought everything.
+    cards: [first ?? tipCard(run), second ?? tipCard(run), pickSupply(run, rng)],
+  };
+  return run.offer;
+}
+
+/** Opens the outpost shop. Its stock depends only on the run seed, the node and what the ship owns. */
+export function openShop(run: RunState, balance: BalanceConfig): void {
+  const rng = makeRng(derive(run.config.seed, 'shop', run.nodeId));
+  const upgrades = openUpgrades(run, rng, balance).slice(0, TUNING.shopUpgrades);
+  run.offer = {
+    cards: [...upgrades, ...Object.keys(SUPPLIES).map((id) => supplyCard(run, id))],
+  };
+}
+
+/** Only a docked outpost reaches the upgrade phase, so the last stage tells the two kinds apart. */
+const isShop = (run: RunState): boolean => run.history.at(-1)?.archetype === 'outpost';
+
+function leave(run: RunState): void {
+  run.offer = null;
+  run.phase = 'map';
+}
+
+/**
+ * Buys a card, or leaves with `null`. Returns false, changing nothing, when the card is too expensive.
+ * An ordinary offer closes after one purchase. In a shop the bought card is taken out of the list
+ * (so later indices shift) and the shop stays open until the player leaves.
+ */
+export function acceptCard(
+  run: RunState,
+  cardIndex: number | null,
+  balance: BalanceConfig,
+): boolean {
+  requirePhase(run, 'acceptCard', 'upgrade');
+  if (cardIndex === null) {
+    leave(run);
+    return true;
+  }
+  const bought = run.offer?.cards[cardIndex];
+  if (!run.offer || !bought) throw new Error(`run.acceptCard: the offer has no card ${cardIndex}`);
+  if (!canPay(run.res, bought.cost)) return false;
+
+  run.res.scrap -= bought.cost.scrap;
+  run.res.exotic -= bought.cost.exotic;
+  applyCard(run, bought, balance);
+
+  if (!isShop(run)) {
+    leave(run);
+    return true;
+  }
+  run.offer.cards.splice(cardIndex, 1);
+  for (const c of run.offer.cards) c.affordable = canPay(run.res, c.cost);
+  return true;
+}
+
+function applyCard(run: RunState, bought: UpgradeCard, balance: BalanceConfig): void {
+  let gives: Partial<Resources> = {};
+  if (bought.kind === 'upgrade') {
+    const id = bought.id as UpgradeId;
+    run.upgrades[id] = bought.level;
+    const kind = UPGRADE_GRANTS[id];
+    if (kind) gives = { [kind]: balance.upgrades[id].perLevel };
+  } else if (bought.kind === 'perk') {
+    run.perks.push(bought.id);
+    gives = PERKS[bought.id]?.grant ?? {};
+  } else {
+    gives = bought.id === TIP.id ? TIP.gives : SUPPLIES[bought.id]!.gives;
+  }
+  run.stats = shipStats(run.upgrades, run.perks, run.config.difficulty, balance);
+  grantResources(run.res, gives, run.stats);
+}

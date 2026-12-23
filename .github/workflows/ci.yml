@@ -22,6 +22,8 @@ jobs:
       - run: npm run doctor # uses the Chrome that ships with the runner
       - run: npm run verify
       - run: npm run shots -- --filter smoke
+      - run: npm run shots -- --filter rel-doppler-chart # the only checks of the relativity shader itself
+      - run: npm run shots -- --filter rel-markers
       - run: npm run e2e
       - uses: actions/upload-artifact@v7
         if: always()
