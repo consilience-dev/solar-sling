@@ -5,6 +5,7 @@ import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
+import { bankLight } from './banks';
 import { FlightCamera } from './camera';
 import {
   asideBy,
@@ -529,6 +530,26 @@ describe('the buoys of a ring', () => {
     expect(passed(line(500, 998, 400))).toBe(0);
     expect(passed(line(1500, 1002, 0))).toBe(6);
   });
+
+  it('are heard from the side of the picture that their ring is on', () => {
+    const ctx = { shared: { uTime: { value: 0 } }, glsl: (x: string) => x };
+    const rings = new SolidRings(ctx as unknown as RenderContext, leg);
+    const camera = new PerspectiveCamera();
+    const side = (x: number, turn = 0) => {
+      const ship = new Vector3(x, 0, -950);
+      rings.update(leg, s, { ship, eye: ship }, 0, -1);
+      camera.position.copy(ship);
+      camera.rotation.y = turn;
+      camera.updateMatrixWorld();
+      return rings.side(camera);
+    };
+    expect(side(0)).toBeCloseTo(0, 9);
+    expect(side(50)).toBeCloseTo(-Math.SQRT1_2, 6);
+    expect(side(-50)).toBeCloseTo(Math.SQRT1_2, 6);
+    // Turned a quarter to the left, a ring straight ahead is on the right.
+    expect(side(0, Math.PI / 2)).toBeCloseTo(1, 6);
+    expect(side(2000)).toBe(0);
+  });
 });
 
 describe('mist', () => {
@@ -559,6 +580,23 @@ describe('mist', () => {
     const same = [...places(20)].filter((p) => before.has(p)).length;
     expect(before.size).toBeGreaterThan(100);
     expect(same / before.size).toBeGreaterThan(0.85);
+  });
+});
+
+describe('the banks of the stream', () => {
+  const light = (x: number, y: number, z: number) => {
+    const long = Math.hypot(x, y, z);
+    return bankLight([x / long, y / long, z / long], 3);
+  };
+
+  it('leave the sky ahead alone, and are red all round behind', () => {
+    expect(Math.max(...light(0, 0, -1), ...light(0.5, 0.3, -1))).toBe(0);
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * 2 * Math.PI;
+      const [r, g, b] = light(Math.cos(a), Math.sin(a), 1);
+      expect(r).toBeGreaterThan(0.01);
+      expect(r).toBeGreaterThan(2 * Math.max(g!, b!));
+    }
   });
 });
 

@@ -18,6 +18,7 @@ import { createPose, interpolatePose } from '../cruise/pose';
 import { CruiseSolids } from '../cruise/solids';
 import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
+import { StreamBanks } from './banks';
 import { type CameraMode, type CameraValues, FlightCamera, type UpRule } from './camera';
 import { FlightFx } from './fx';
 import { FlightHud } from './hud';
@@ -50,6 +51,8 @@ export interface FlightView extends SceneSource {
   setCamera(mode: CameraMode): void;
   /** Buoys flown past on the way in to a ring since `load`: six for a whole approach. For a tick at each. */
   buoysPassed(): number;
+  /** Which side of the picture their ring is on, from -1, left, to 1, right. 0 where none is counted. */
+  buoySide(): number;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
   setDriftWarning(on: boolean): void;
   /**
@@ -73,6 +76,8 @@ export interface FlightView extends SceneSource {
 }
 
 const TUNING = {
+  /** Cosines of the angle to straight ahead where the eye begins to open and is fully open, by how much, and 1/s. */
+  eye: { from: 0.5, full: -0.6, most: 3, rate: 2.5 },
   /** How fast the sky follows a new speed, 1/s. */
   skyRate: 3,
   near: 0.5,
@@ -98,6 +103,8 @@ export function createFlightView(host: ViewHost): FlightView {
   let late = false;
   let lock: number | null = null;
   let edgeRush = true;
+  let eye = 1;
+  const look = new Vector3();
   /** Rapidity that the sky shows. It eases after a ring or a hit, so that the change is seen. */
   let skyW: number | null = null;
   let parts: Awaited<ReturnType<typeof build>> | null = null;
@@ -119,6 +126,7 @@ export function createFlightView(host: ViewHost): FlightView {
       solids: new CruiseSolids(ctx, spec, true),
       rings: new SolidRings(ctx, leg),
       mist: new MistThreads(ctx, leg),
+      banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
       sparks,
@@ -131,6 +139,7 @@ export function createFlightView(host: ViewHost): FlightView {
     for (const layer of made.layers) scene.add(layer.object);
     scene.add(made.solids.object, sparks.object, made.motes.object, made.ship.object);
     scene.add(
+      made.banks.object,
       made.mist.object,
       made.rings.object,
       made.trail.object,
@@ -148,6 +157,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.solids.dispose();
     parts.rings.dispose();
     parts.mist.dispose();
+    parts.banks.dispose();
     parts.ship.dispose();
     parts.sparks.dispose();
     parts.trail.dispose();
@@ -155,6 +165,8 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.own.dispose();
     parts.labels.dispose();
     scene.clear();
+    // The sky is shared with the other views, which look at it with a plain eye.
+    ctx.shared.uRelEye.value = eye = 1;
     parts = null;
   }
 
@@ -171,8 +183,21 @@ export function createFlightView(host: ViewHost): FlightView {
 
     update(prev, curr, frame, events) {
       if (!parts) return;
-      const { leg, standIn, layers, rings, motes, mist, solids, ship, sparks, trail, fx, hud } =
-        parts;
+      const {
+        leg,
+        standIn,
+        layers,
+        rings,
+        motes,
+        mist,
+        banks,
+        solids,
+        ship,
+        sparks,
+        trail,
+        fx,
+        hud,
+      } = parts;
       const { dt, time } = frame;
       interpolateFlight(prev, curr, frame.alpha, pose);
       for (const e of events) {
@@ -205,6 +230,13 @@ export function createFlightView(host: ViewHost): FlightView {
         camera.position,
         ctx.quality.exactBeaming,
       );
+      // Turned away from the bright patch ahead, the eye opens for the dark, as a camera would.
+      camera.getWorldDirection(look);
+      const { from, full, most, rate } = TUNING.eye;
+      const dark = Math.min(1, Math.max(0, (from + look.z) / (from - full))) * beta;
+      eye += (1 + (most - 1) * dark - eye) * (dt > 0 ? 1 - Math.exp(-rate * dt) : 1);
+      ctx.shared.uRelEye.value = eye;
+      banks.update(eye, beta);
       post.aberration = beta;
       const { rest, fast, fullW } = TUNING.bloom;
       post.bloom = rest + (fast - rest) * Math.min(1, pose.w / fullW);
@@ -240,6 +272,7 @@ export function createFlightView(host: ViewHost): FlightView {
     },
 
     buoysPassed: () => parts?.rings.passed ?? 0,
+    buoySide: () => parts?.rings.side(camera) ?? 0,
     setDriftWarning(on) {
       late = on;
     },
