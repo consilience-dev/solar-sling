@@ -2,6 +2,7 @@
 #include <relativity>
 uniform float uPixelScale; // pixels per pixel of a 1080-line screen
 uniform float uDensity;
+uniform float uRelEye;
 in vec4 aStar;             // far star: direction, -1. Near star: its slot in the cell grid, random number
 in vec3 aLight;            // temperature K, brightness, density at which the star appears
 #ifdef PROBE
@@ -37,7 +38,7 @@ void main() {
   // are left out, so that the crowd stays a crowd of points and never becomes a white disc.
   float keep = min(1.0, pow(CROWD_FROM / D, CROWD_POWER));
   flux *= 1.0 - smoothstep(keep, 1.3 * keep, hash11(float(gl_VertexID) + 0.5));
-  vColor = flux * relBlackbodyPoint(aLight.x, D);
+  vColor = flux * uRelEye * relBlackbodyPoint(aLight.x, D);
   float peak = max(vColor.r, max(vColor.g, vColor.b));
   vColor /= 1.0 + peak / PEAK_CAP;
   peak /= 1.0 + peak / PEAK_CAP;

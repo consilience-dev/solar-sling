@@ -17,6 +17,8 @@ export interface SharedUniforms {
   uRelBeta: THREE.IUniform<number>;
   uRelGamma: THREE.IUniform<number>;
   uRelBeam: THREE.IUniform<number>;
+  /** How far the eye has opened for a dark sky. 1 is normal. Stars and Milky Way are this much brighter. */
+  uRelEye: THREE.IUniform<number>;
   uRelCamPos: THREE.IUniform<THREE.Vector3>;
   uBlackbodyLUT: THREE.IUniform<THREE.Texture | null>;
   uSpectrumLUT: THREE.IUniform<THREE.Texture | null>;

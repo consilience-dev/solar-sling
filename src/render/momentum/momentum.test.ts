@@ -5,6 +5,7 @@ import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
+import { bankLight } from './banks';
 import { FlightCamera } from './camera';
 import {
   asideBy,
@@ -397,6 +398,23 @@ describe('mist', () => {
     const same = [...places(20)].filter((p) => before.has(p)).length;
     expect(before.size).toBeGreaterThan(100);
     expect(same / before.size).toBeGreaterThan(0.85);
+  });
+});
+
+describe('the banks of the stream', () => {
+  const light = (x: number, y: number, z: number) => {
+    const long = Math.hypot(x, y, z);
+    return bankLight([x / long, y / long, z / long], 3);
+  };
+
+  it('leave the sky ahead alone, and are red all round behind', () => {
+    expect(Math.max(...light(0, 0, -1), ...light(0.5, 0.3, -1))).toBe(0);
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * 2 * Math.PI;
+      const [r, g, b] = light(Math.cos(a), Math.sin(a), 1);
+      expect(r).toBeGreaterThan(0.01);
+      expect(r).toBeGreaterThan(2 * Math.max(g!, b!));
+    }
   });
 });
 
