@@ -25,6 +25,8 @@ const TUNING = {
    */
   model: { startFuel: 100, softWall: 550, gateW: 0.15 } satisfies Partial<momentum.FlightTuning>,
   firstSeed: 1,
+  /** Seconds to read why the ship is being carried back, in the middle of flying. */
+  edgeToast: 4,
   /** Seconds the end of a flight is left on screen before the card comes up. */
   cardDelay: 0.6,
   /** Frames at the start of a flight that the frame-time figures leave out. */
@@ -42,6 +44,8 @@ const ENGINE_TOAST: Record<Engine, string> = {
   rocket: 'Rocket League pointing: turn the nose, thrust pushes along it',
   drive: 'Gravity drive: hold a way to push there, thrust pushes ahead',
 };
+
+const EDGE_TOAST = 'Edge of the lane. The current carries you back in';
 
 const share = (w: number): number => Math.tanh(w);
 
@@ -102,6 +106,8 @@ class Page {
   /** The page lost the keyboard in mid-flight; the flight waits for a key or a click. */
   private paused = false;
   private endedFor = 0;
+  /** This flight has been past the soft wall, and the player was told what it does. */
+  private edgeTold = false;
   private showFrames = false;
   private pointing: Record<Engine, number> = { rocket: 0, drive: 0 };
   private frames = 0;
@@ -183,6 +189,7 @@ class Page {
     copyState(this.prev, this.flight);
     this.carry = 0;
     this.endedFor = 0;
+    this.edgeTold = false;
     this.paused = false;
     this.pointing = { rocket: 0, drive: 0 };
     this.frames = 0;
@@ -277,6 +284,10 @@ class Page {
       while (this.carry >= TUNING.step && s.outcome === null) {
         this.tick();
         this.carry -= TUNING.step;
+      }
+      if (!this.edgeTold && Math.hypot(s.x, s.y) > s.tuning.softWall) {
+        this.edgeTold = true;
+        this.hud.toast(EDGE_TOAST, now, TUNING.edgeToast);
       }
       if (++this.frames > TUNING.warmFrames) {
         this.frameSum += dt * 1000;

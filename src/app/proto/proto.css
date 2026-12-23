@@ -422,6 +422,21 @@ button.on {
     font-size: 10px;
   }
 
+  /* Between the legend and the button, under the ship's gauges. */
+  .toast {
+    bottom: 10px;
+    max-width: 34vw;
+    font-size: 12px;
+    white-space: normal;
+  }
+
+  /* In sight without scrolling the card. */
+  .card .go {
+    position: sticky;
+    bottom: 0;
+    background: #1d3a33;
+  }
+
   .legend .cap {
     min-width: 18px;
     padding: 1px 3px;

@@ -302,9 +302,9 @@ export class Hud {
     this.bannerUntil = 0;
   }
 
-  toast(text: string, now: number): void {
+  toast(text: string, now: number, seconds: number = TUNING.toastSeconds): void {
     this.toastBox.textContent = text;
-    this.toastUntil = now + TUNING.toastSeconds;
+    this.toastUntil = now + seconds;
   }
 
   showFrames(visible: boolean, mean = 0, worst = 0): void {
@@ -324,6 +324,11 @@ export class Hud {
         'lead',
         'Your ship keeps its speed and its drift until you push against them. ' +
           'Fly through the three speed gates, reach the far gate, and do not hit the rocks.',
+      ),
+      el(
+        'p',
+        'lead',
+        'The white ring shows where your drift is carrying you. Put it inside the green gate.',
       ),
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Keys'),
       capRows(flightRows(engine, this.settings.invertPitch), this.settings.keys),
