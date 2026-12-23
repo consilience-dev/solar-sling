@@ -167,3 +167,26 @@ describe('the hull rule for an empty pantry', () => {
     expect(run).toMatchObject({ status: 'destroyed', phase: 'ended' });
   });
 });
+
+describe('flying past the diner', () => {
+  it('costs one pip but never the last, keeps the pickups, and brings no repairs, tips or points', () => {
+    const run = Object.assign(start(), { phase: 'finale', nodeId: map.layers[11]![0]!, layer: 11 });
+    run.perks.push('tipJar');
+    for (const hull of [3, 2, 1, 1]) {
+      finish(run, { res: { ...run.res, snacks: 6, fuel: 40 }, pickupCount: 9, perfects: 5 });
+      expect(run).toMatchObject({ phase: 'finale', status: 'active', score: 0 });
+      expect(run.res).toMatchObject({ hull, snacks: 6, fuel: 40, scrap: 0 });
+    }
+  });
+});
+
+describe('a tow from a bad exit bearing', () => {
+  it('costs a hull pip when the leg starts', () => {
+    expect(inCruise({}, 3).res.hull).toBe(3);
+    expect(inCruise({}, 1).res.hull).toBe(4);
+    expect(inCruise({ hull: 1, snacks: 0 }, 3)).toMatchObject({
+      status: 'active',
+      res: { hull: 1 },
+    });
+  });
+});
