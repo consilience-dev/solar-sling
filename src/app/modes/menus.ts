@@ -60,7 +60,7 @@ export function mapMode(game: GameContext): MapMode {
       autoplay.restart();
       game.deps.content.beforeChoice?.(map, run);
       game.publish();
-      game.deps.store.hud.value = menuHud(game.session, 'map', game.deps.balance);
+      game.deps.store.hud.value = menuHud(game.session, 'map', game.session.balance);
     },
     tick: autoplay.tick,
     frame: nothing,
@@ -79,8 +79,8 @@ export function upgradeMode(game: GameContext): UpgradeMode {
   const choose = (card: number | null) => {
     const { run } = game.session;
     if (card !== null && !run.offer?.cards[card]) return;
-    const accepted = runLogic.acceptCard(run, card, game.deps.balance);
-    game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.deps.balance);
+    const accepted = runLogic.acceptCard(run, card, game.session.balance);
+    game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.session.balance);
     if (run.phase === 'upgrade') game.publish();
     else game.followRun();
     // Last, because opening the map clears older messages.
@@ -93,9 +93,9 @@ export function upgradeMode(game: GameContext): UpgradeMode {
     // Every draw has its own stream, and a run that is continued later gets the same one.
     const { config, history, res } = run;
     const rng = makeRng(derive(config.seed, 'reroll', history.length, res.scrap, price.scrap));
-    if (!runLogic.rerollOffer(run, spec!, rng, game.deps.balance)) return;
+    if (!runLogic.rerollOffer(run, spec!, rng, game.session.balance)) return;
     game.publish();
-    game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.deps.balance);
+    game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.session.balance);
   };
   const autoplay = patient(game, () => {
     const card = game.session.run.offer?.cards.findIndex((c) => c.affordable) ?? -1;
@@ -110,9 +110,9 @@ export function upgradeMode(game: GameContext): UpgradeMode {
       autoplay.restart();
       // Each stage draws from its own stream, so a run that is continued later sees the same cards.
       const rng = makeRng(derive(run.config.seed, 'offers', run.history.length));
-      if (!run.offer) runLogic.makeOffer(run, spec, rng, game.deps.balance);
+      if (!run.offer) runLogic.makeOffer(run, spec, rng, game.session.balance);
       game.publish();
-      game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.deps.balance);
+      game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.session.balance);
       if (spec.archetype === 'outpost') game.deps.crew.say('outpost', spec);
     },
     tick: autoplay.tick,
@@ -128,11 +128,11 @@ export const endingMode = (game: GameContext): Mode => ({
     const { run, map, progress } = game.session;
     game.deps.tally.publish();
     // The records from before this run, so the ending can say that they fell.
-    bests.value = progress?.bestsFor(run.config) ?? { score: null, daily: null };
+    bests.value = progress?.bestsFor(run) ?? { score: null, daily: null };
     progress?.end(run, map);
-    seat.value = run.status === 'won' ? runLogic.tableFor(run, map, game.deps.balance) : null;
+    seat.value = run.status === 'won' ? runLogic.tableFor(run, map, game.session.balance) : null;
     game.publish();
-    game.deps.store.hud.value = menuHud(game.session, 'ending', game.deps.balance);
+    game.deps.store.hud.value = menuHud(game.session, 'ending', game.session.balance);
     game.deps.crew.ending(game.session.run);
   },
   tick: nothing,

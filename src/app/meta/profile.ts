@@ -1,6 +1,7 @@
 import { CODEX } from '@/content';
-import type { BalanceConfig, Difficulty, RunLength, RunState, RunStatus } from '@/contracts';
+import type { BalanceConfig, Difficulty, RunState, RunStatus } from '@/contracts';
 import { run as runLogic } from '@/sim';
+import type { TripLength } from '@/ui';
 import type { SlotDef } from '../persist';
 import { isRecord, oneOf, recordOf, subsetOf, tally } from '../persist/shape';
 import { PAINTS, type PaintId } from './milestones';
@@ -20,7 +21,13 @@ const STATUSES: readonly RunStatus[] = [
   'abandoned',
 ];
 
-export type BestScores = Record<Difficulty, Record<RunLength, number>>;
+const TRIPS: readonly TripLength[] = ['short', ...LENGTHS];
+
+/** A short run is a snack run by its config, but its scores are compared among themselves. */
+export const tripOf = ({ config }: RunState, isShort: boolean): TripLength =>
+  isShort ? 'short' : config.length;
+
+export type BestScores = Record<Difficulty, Record<TripLength, number>>;
 
 export interface Stats {
   runs: number;
@@ -91,8 +98,8 @@ function parseProfile(data: Record<string, unknown>): Profile {
 function parseBest(data: Record<string, unknown>): BestScores {
   const row = (difficulty: Difficulty) => {
     const scores = recordOf(data[difficulty]);
-    return Object.fromEntries(LENGTHS.map((l) => [l, tally(scores[l])])) as Record<
-      RunLength,
+    return Object.fromEntries(TRIPS.map((t) => [t, tally(scores[t])])) as Record<
+      TripLength,
       number
     >;
   };
@@ -127,7 +134,7 @@ export function withRunEnded(
   profile: Profile,
   run: RunState,
   score: number,
-  practice: boolean,
+  { practice, trip }: { practice: boolean; trip: TripLength },
   balance: BalanceConfig,
 ): Profile {
   const { stats, best } = profile;
@@ -155,7 +162,7 @@ export function withRunEnded(
       ...best,
       [difficulty]: {
         ...best[difficulty],
-        [length]: Math.max(best[difficulty][length], score),
+        [trip]: Math.max(best[difficulty][trip], score),
       },
     },
     daily,

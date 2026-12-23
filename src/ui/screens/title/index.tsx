@@ -1,12 +1,13 @@
 import './title.css';
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
-import { SCHOOL, UI } from '@/content';
+import { RUN_LENGTHS, SCHOOL, UI } from '@/content';
 import type { RunState } from '@/contracts';
 import { Button, Panel, Screen } from '../../components/controls';
 import { type Choice, ChoiceField } from '../../components/fields';
 import { Logo } from '../../components/logo';
 import { useOverlay, useStore } from '../../context';
+import type { TripLength } from '../../store';
 import { parseSeed } from './seed';
 
 type Config = RunState['config'];
@@ -16,8 +17,9 @@ const DIFFICULTIES: ReadonlyArray<Choice<Config['difficulty']>> = [
   { value: 'main', label: 'Main Course', note: 'As the chef intended' },
   { value: 'spicy', label: 'Extra Spicy', note: 'A thinner hull' },
 ];
-const LENGTHS: ReadonlyArray<Choice<Config['length']>> = [
-  { value: 'snack', label: 'Snack Run', note: 'Fewer star systems' },
+const LENGTHS: ReadonlyArray<Choice<TripLength>> = [
+  { value: 'short', label: RUN_LENGTHS.short.name, note: 'Three star systems' },
+  { value: 'snack', label: 'Snack Run', note: 'Seven star systems' },
   { value: 'full', label: 'Full Course', note: 'The whole journey' },
 ];
 
@@ -40,10 +42,11 @@ function FocusHint() {
 }
 
 export function TitleScreen() {
-  const { actions, saved, tutorial } = useStore();
+  const { actions, saved, suggestedTrip, tutorial } = useStore();
   const overlay = useOverlay();
   const difficulty = useSignal<Config['difficulty']>('main');
-  const length = useSignal<Config['length']>('full');
+  const chosen = useSignal<TripLength | null>(null);
+  const length = chosen.value ?? suggestedTrip?.value ?? 'full';
   const seed = useSignal('');
   const isOpen = saved?.run.value != null;
 
@@ -51,7 +54,7 @@ export function TitleScreen() {
     actions.startRun({
       seed: daily ? null : parseSeed(seed.value),
       difficulty: difficulty.value,
-      length: length.value,
+      length,
       daily,
     });
 
@@ -86,9 +89,9 @@ export function TitleScreen() {
             <ChoiceField
               label="Run length"
               choices={LENGTHS}
-              value={length.value}
+              value={length}
               onChange={(v) => {
-                length.value = v;
+                chosen.value = v;
               }}
             />
             <label class="title-seed">

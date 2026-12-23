@@ -36,7 +36,7 @@ export class CruiseMode implements Mode {
     const { deps, session } = this.game;
     const { run, map } = session;
     const leg = deps.content.leg(map, run.nodeId);
-    const balance = runLogic.stageBalance(run, map, deps.balance);
+    const balance = runLogic.stageBalance(run, map, session.balance);
     const { start, towed } = runLogic.beginCruise(run, map, balance, leg);
     this.stage.reset();
     if (run.status !== 'active') {
@@ -71,7 +71,7 @@ export class CruiseMode implements Mode {
       deps.coach.afterCruise(curr);
     } else if (this.stage.outro('cruise', curr.outcome)) {
       const result = deps.cruise.result(curr);
-      runLogic.applyCruiseResult(session.run, session.map, result, deps.balance);
+      runLogic.applyCruiseResult(session.run, session.map, result, session.balance);
       session.progress?.noteFlow(result.bestFlow);
       this.game.followRun();
     }
@@ -86,7 +86,7 @@ export class CruiseMode implements Mode {
       deps.views.cruise.setTargetCam?.(this.targetCam);
     }
     this.stage.draw((events) => deps.views.cruise.update(prev, curr, frame, events));
-    const hud = cruiseHud(session, curr, deps.balance);
+    const hud = cruiseHud(session, curr, session.balance);
     deps.store.hud.value = hud;
     deps.crew.speed(hud.beta);
     deps.audio.setParams({

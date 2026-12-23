@@ -17,7 +17,8 @@ import { cruise, run, transit } from '@/sim';
 
 /** Where maps, systems and legs come from. */
 export interface ContentSource {
-  map(config: RunConfig): GalaxyMap;
+  /** `rules` when the run has other ones than usual. Its systems and legs follow them too. */
+  map(config: RunConfig, rules?: BalanceConfig): GalaxyMap;
   system(map: GalaxyMap, nodeId: number): SystemSpec;
   leg(map: GalaxyMap, fromNode: number): LegSpec;
   /** Called before each choice of a destination. May help the next stops so that the run stays winnable. */
@@ -93,10 +94,10 @@ const PALETTES: readonly PaletteId[] = ['teal', 'rose', 'indigo', 'emerald', 'am
 export function fixtureContent(balance: BalanceConfig, layers?: number): ContentSource {
   const stops = new WeakMap<MapNode, Stop>();
 
-  function map(config: RunConfig): GalaxyMap {
-    const count = layers ?? run.layerCount(config.length, balance);
+  function map(config: RunConfig, rules = balance): GalaxyMap {
+    const count = layers ?? run.layerCount(config.length, rules);
     const last = count - 1;
-    const table = run.legTable(count, balance);
+    const table = run.legTable(count, rules);
     const rng = makeRng(config.seed).fork('fixture-map');
     const nodes: MapNode[] = [];
     const byLayer: number[][] = [];
@@ -141,7 +142,7 @@ export function fixtureContent(balance: BalanceConfig, layers?: number): Content
         ),
       ),
       layers: byLayer,
-      parW: byLayer.map((_, k) => run.parW(k, count, balance)),
+      parW: byLayer.map((_, k) => run.parW(k, count, rules)),
       tauStarYears: table.tauStarYears,
       totalLy: table.radiusLy[0]!,
     };

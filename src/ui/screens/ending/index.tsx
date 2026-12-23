@@ -10,6 +10,8 @@ import { MEDAL_NAMES, type Medal, MedalStar, StageStars } from '../../components
 import { useStore } from '../../context';
 import { formatBeta, formatDw, formatGamma, formatInt, formatLy, formatStock } from '../../format';
 import { Backdrop } from '../../paint/backdrop';
+import type { TripLength } from '../../store';
+import { isShortRun } from '../map/route';
 import { lessonOf } from './lesson';
 import { type Ending, paintEnding, paletteOf } from './scenes';
 import { scoreLines } from './score';
@@ -167,7 +169,7 @@ function Receipt({ run, map }: { run: RunState; map: GalaxyMap | null }) {
         <p>
           {config.daily
             ? fill(TEXT.daily, { date: config.daily })
-            : `${RUN_LENGTHS[config.length].name}, ${DIFFICULTIES[config.difficulty].name}`}
+            : `${RUN_LENGTHS[tripOf(run, map)].name}, ${DIFFICULTIES[config.difficulty].name}`}
           <br />
           {fill(TEXT.seed, { seed: config.seed })}
         </p>
@@ -220,9 +222,9 @@ function Receipt({ run, map }: { run: RunState; map: GalaxyMap | null }) {
   );
 }
 
-function Share({ run }: { run: RunState }) {
+function Share({ run, trip }: { run: RunState; trip: TripLength }) {
   const state = useSignal<'idle' | 'done' | 'failed'>('idle');
-  const text = shareText(run);
+  const text = shareText(run, trip);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -246,6 +248,10 @@ function Share({ run }: { run: RunState }) {
     </>
   );
 }
+
+/** A short run is a snack run by its config. Only its map tells. */
+const tripOf = ({ config }: RunState, map: GalaxyMap | null): TripLength =>
+  config.length === 'snack' && map && isShortRun(map) ? 'short' : config.length;
 
 /** Runs one of several actions, once, and not in the first moment. */
 function useOnce() {
@@ -281,12 +287,14 @@ export function EndingScreen() {
   const towLine = TOWED.lines[Math.abs(seed) % TOWED.lines.length]!;
   const text = ENDINGS[ending];
   const summary = text.summaries[Math.abs(seed) % text.summaries.length];
+  const trip = tripOf(run, map);
   const start = (again: boolean) =>
     once(() =>
       actions.startRun({
         seed: again && !daily ? seed : null,
         difficulty,
-        length,
+        // Whoever has found the Diner on the short way is ready for a longer one.
+        length: again || !isWon ? trip : length,
         daily: again && daily !== null,
       }),
     );
@@ -340,7 +348,7 @@ export function EndingScreen() {
               {UI.ending.newRun}
             </Button>
             <Button onClick={start(true)}>{daily ? TEXT.retryDaily : UI.ending.sameSeed}</Button>
-            <Share run={run} />
+            <Share run={run} trip={trip} />
             <Button onClick={once(() => actions.backToTitle())}>{UI.ending.title}</Button>
           </div>
         </div>
