@@ -392,6 +392,7 @@ export function createFlightView(host: ViewHost): FlightView {
     rockAhead: () => parts?.hud.threatened ?? false,
     prepare(frame) {
       for (const layer of parts?.layers ?? []) layer.prepare?.(frame);
+      parts?.banks.prepare();
       parts?.world?.prepare(parts.layers, camera);
     },
     resize(aspect) {
@@ -400,6 +401,7 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     contextRestored() {
       for (const layer of parts?.layers ?? []) layer.contextRestored?.();
+      parts?.banks.contextRestored();
     },
     dispose() {
       unload();
