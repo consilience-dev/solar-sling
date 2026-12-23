@@ -417,3 +417,15 @@ export function starPlacer(
     memberScale: () => 1,
   };
 }
+
+/** Whether the star cluster of this sky is young and blue, or old and golden. Also for the flight sky. */
+export const isYoungCluster = (seed: number): boolean =>
+  describePlace({
+    kind: 'cluster',
+    seed,
+    palette: 'indigo',
+    accent: null,
+    nebulaDensity: 0,
+    starDensity: 0,
+    features: [],
+  }).variant > YOUNG_CLUSTER;
