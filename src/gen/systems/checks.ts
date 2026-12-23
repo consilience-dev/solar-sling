@@ -431,7 +431,7 @@ export function idleShipLives(
   const { ship, run } = balance;
   const s = transitSim.create(spec, { lane, w }, ship, { ...run.start }, balance);
   while (!s.outcome) transitSim.step(s, { anchor: false, steer: 0, boost: false });
-  return s.outcome !== 'destroyed';
+  return s.outcome !== 'destroyed' && s.outcome !== 'swallowed';
 }
 
 /** True when no lane destroys an untouched ship at par. Only lanes that touch something are flown. */
