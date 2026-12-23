@@ -240,6 +240,23 @@ describe('applyLifeline', () => {
     expect(before.nodeId).toBeNull();
   });
 
+  it('takes off a tow the crew already owes, once the system is flown', () => {
+    const outcome = (snacks: number, exitBearing: number, flown: boolean) => {
+      const map = quietMap();
+      const run = runAt(map, map.layers[4]![0]!, { w: 1.2, snacks, hungerMul: 1.2, flown });
+      run.exitBearing = exitBearing;
+      return { result: applyLifeline(map, run, B, unknown), map };
+    };
+    const { towRations } = B.hunger;
+    const bad = B.run.maxExitBearing + 0.01;
+    const towed = outcome(3, bad, true);
+    expect(towed).toEqual(outcome(3 - towRations * 1.2, 0, true));
+    expect(outcome(3, -bad, true)).toEqual(towed);
+    expect(towed).not.toEqual(outcome(3, B.run.maxExitBearing, true));
+    // Before the Transit, exitBearing is left over from the system before.
+    expect(outcome(1.6, bad, false)).toEqual(outcome(1.6, 0, false));
+  });
+
   it('has nothing to convert when only Sgr A* is left', () => {
     const map = quietMap();
     const run = runAt(map, map.layers[10]![0]!, { w: 0.3, snacks: 0.1, flown: true });
