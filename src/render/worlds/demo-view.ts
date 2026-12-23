@@ -20,6 +20,7 @@ import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { halfAngle, type Reach } from './distance';
 import { type FlybyPoint, makeFlyby } from './flyby';
 import { floorShare, GravityUp } from './gravity-up';
+import { HeavyHole, shadowAngle } from './hole';
 import { WORLD_LOOKS, type WorldLookId } from './looks';
 import { World } from './world';
 
@@ -33,6 +34,20 @@ const TUNING = {
   pass: { height: 190, speed: 270, bend: 1.35, lean: 0.5 },
   /** True below the height where the planet still pulls with 12 cu/s². */
   reach: { exact: 2650, double: 750, power: 2 },
+  /**
+   * A black hole in the planet's place. Its horizon is so much of the planet's radius, which makes the dark disc a little
+   * larger than the planet. The pass is this many horizons high, and the ship looks down on the gas at this angle, rad.
+   */
+  hole: {
+    horizon: 0.45,
+    height: 3.2,
+    speed: 330,
+    over: 0.85,
+    exact: 3.5,
+    light: 4,
+    nod: { over: 0.4, ahead: 0.7 },
+  },
+  holeLight: new Color(1, 0.62, 0.32),
   /** Where the sun is: this much over the lowest point, back along the way in, and to the side. */
   sun: { over: 0.85, back: 0.5, side: 0.4 },
   sunColor: new Color(1.95, 1.78, 1.56),
@@ -53,7 +68,7 @@ const TUNING = {
 export const DEMO = { from: TUNING.from, to: TUNING.to };
 
 export interface DemoSettings {
-  look: WorldLookId;
+  look: WorldLookId | 'hole';
   /** Radius of the planet, cu. */
   radius: number;
   /** The way to a far planet is stretched. */
@@ -85,6 +100,8 @@ export interface DemoView extends SceneSource {
   set(settings: DemoSettings): void;
   /** Any moment of the flight, in any order. */
   show(t: number, frame: FrameInfo): DemoNumbers;
+  /** The sky is finished. Until then a hole shows no light from behind the camera. */
+  readonly isReady: boolean;
   dispose(): void;
 }
 
@@ -122,19 +139,40 @@ export function createDemoView({ ctx, post, aspect }: ViewHost): DemoView {
   let settings: DemoSettings | null = null;
   let path = makeFlyby({ radius: DEMO_SETTINGS.radius, ...pass });
   let worlds: World[] = [];
+  let hole: HeavyHole | null = null;
   /** The up of the view for each step of the flight. It is worked out before, so that any moment can be shown. */
   let ups: Vector3[] = [];
 
-  const reachOf = (s: DemoSettings): Reach =>
-    s.isStretched ? TUNING.reach : { ...TUNING.reach, power: 0 };
+  const radiusOf = (s: DemoSettings) =>
+    s.look === 'hole' ? s.radius * TUNING.hole.horizon : s.radius;
+  const passOf = (s: DemoSettings) => {
+    const { height, speed } = TUNING.hole;
+    const radius = radiusOf(s);
+    return s.look === 'hole'
+      ? { ...pass, radius, height: height * radius, speed }
+      : { ...pass, radius };
+  };
+  const reachOf = (s: DemoSettings): Reach => ({
+    ...TUNING.reach,
+    ...(s.look === 'hole' && { exact: TUNING.hole.exact * radiusOf(s) }),
+    ...(!s.isStretched && { power: 0 }),
+  });
   const widthOf = (s: DemoSettings, at: Vector3) =>
-    2 * halfAngle(at.length(), s.radius, reachOf(s));
+    2 * (s.look === 'hole' ? shadowAngle : halfAngle)(at.length(), radiusOf(s), reachOf(s));
 
   /** Along the way, a little toward the planet when it is near. */
   function noseAt(s: DemoSettings, { position, velocity }: FlybyPoint, out: Vector3): Vector3 {
     out.copy(velocity).normalize();
     right.copy(position).addScaledVector(out, -position.dot(out)).normalize();
-    const nod = TUNING.nod * floorShare(widthOf(s, position));
+    let nod = TUNING.nod * floorShare(widthOf(s, position));
+    if (s.look === 'hole') {
+      // The nose leans toward the hole on the way in, and away from it on the way out, so that a look back finds it.
+      const { over, ahead } = TUNING.hole.nod;
+      const cos = -position.dot(out) / position.length();
+      const sin = Math.sqrt(1 - cos * cos);
+      nod = sin * (over * sin + ahead * cos);
+      right.copy(position).addScaledVector(out, -position.dot(out)).normalize();
+    }
     return out.addScaledVector(right, -Math.tan(nod)).normalize();
   }
 
@@ -169,7 +207,7 @@ export function createDemoView({ ctx, post, aspect }: ViewHost): DemoView {
     set(next) {
       const before = settings;
       settings = { ...next };
-      path = makeFlyby({ radius: next.radius, ...pass });
+      path = makeFlyby(passOf(next));
       path.at(0, point);
       sun.copy(point.position).normalize().multiplyScalar(TUNING.sun.over);
       right.crossVectors(point.velocity, point.position).normalize();
@@ -185,6 +223,23 @@ export function createDemoView({ ctx, post, aspect }: ViewHost): DemoView {
       // The old ones go last, so that shaders both use are kept.
       const gone = worlds;
       const reach = reachOf(next);
+      hole?.dispose();
+      hole = null;
+      if (next.look === 'hole') {
+        // The gas lies so that the ship crosses its plane outside it, a quarter turn before and after the lowest point.
+        path.at(0, point);
+        const over = point.position.normalize();
+        const beside = new Vector3().crossVectors(point.velocity.normalize(), over);
+        const { over: angle } = TUNING.hole;
+        hole = new HeavyHole(ctx, {
+          ...{ position: new Vector3(), radius: radiusOf(next), seed: TUNING.seed, reach },
+          axis: beside.multiplyScalar(Math.cos(angle)).addScaledVector(over, Math.sin(angle)),
+        });
+        scene.add(hole.object);
+        for (const w of gone) w.dispose();
+        worlds = [];
+        return;
+      }
       const planet = new World(ctx, {
         position: new Vector3(),
         radius: next.radius,
@@ -245,18 +300,27 @@ export function createDemoView({ ctx, post, aspect }: ViewHost): DemoView {
       old.heading.copy(pose.course);
       motes.update(old, TUNING.dust * (speed / pass.speed) * 0.5, camera);
       for (const layer of layers) layer.update(stand, stand, frame, []);
-      ship.update(state, pose, camera, frame.time, frame.dt);
+      hole?.update(camera, frame.time, frame.dt);
+      const glow = hole && {
+        ...{ position: hole.object.position, color: TUNING.holeLight, radius: hole.spec.radius },
+        intensity: TUNING.hole.light * floorShare(widthOf(s, position)),
+      };
+      ship.update(state, pose, camera, frame.time, frame.dt, glow ?? undefined);
       const light = { camera, time: frame.time, sun, sunColor: TUNING.sunColor };
       for (const w of worlds) w.update(light);
       return {
         speed,
-        height: position.length() - s.radius,
-        across: (360 / Math.PI) * halfAngle(position.length(), s.radius, reachOf(s)),
-        ships: (2 * s.radius) / TUNING.shipLength,
+        height: position.length() - radiusOf(s),
+        across: (180 / Math.PI) * widthOf(s, position),
+        ships: (2 * radiusOf(s)) / TUNING.shipLength,
       };
+    },
+    get isReady() {
+      return layers.some((layer) => layer.restSky);
     },
     prepare(frame) {
       for (const layer of layers) layer.prepare?.(frame);
+      hole?.prepare(layers, camera);
     },
     resize(next) {
       camera.aspect = next;
@@ -268,6 +332,7 @@ export function createDemoView({ ctx, post, aspect }: ViewHost): DemoView {
     dispose() {
       for (const layer of layers) layer.dispose();
       for (const w of worlds) w.dispose();
+      hole?.dispose();
       motes.dispose();
       ship.dispose();
     },

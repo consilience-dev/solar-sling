@@ -3,7 +3,7 @@ import './worlds.css';
 import { defaultQuality } from '@/render/core/quality';
 import { DEMO, DEMO_SETTINGS, type DemoSettings, openDemo } from '@/render/worlds/demo-view';
 
-/** A page that flies itself past a planet, over and over, with the clock and the planet in the viewer's hands. */
+/** A page that flies itself past a planet or a black hole, over and over, with the clock and the body in the viewer's hands. */
 
 const TUNING = {
   /** A longer frame than this is not caught up on, s. */
@@ -14,7 +14,7 @@ const TUNING = {
   restAfter: 2.5,
 };
 
-const settings: DemoSettings = { ...DEMO_SETTINGS };
+const settings: DemoSettings = { ...DEMO_SETTINGS, look: 'hole' };
 let t = DEMO.from;
 let clock = 0;
 let pace = 1;
@@ -63,7 +63,12 @@ async function start(): Promise<void> {
       {},
       ...Object.entries(options).map(([value, text]) => make('option', { value }, text)),
     );
-  const look = choice({ ocean: 'Ocean world', giant: 'Banded giant', moon: 'Bare rock' });
+  const look = choice({
+    hole: 'Black hole',
+    ocean: 'Ocean world',
+    giant: 'Banded giant',
+    moon: 'Bare rock',
+  });
   const camera = choice({
     auto: 'Ahead, then look back',
     ahead: 'Always ahead',
@@ -78,12 +83,12 @@ async function start(): Promise<void> {
       'div',
       { className: 'bar' },
       make('div', { className: 'time' }, make('label', {}, play, time)),
-      make('label', {}, 'Planet', look),
+      make('label', {}, 'Fly past', look),
       make('label', {}, 'Size', size),
       make('label', {}, 'Speed', speed),
       make('label', {}, 'Camera', camera),
-      make('label', {}, down, 'A big world becomes down'),
-      make('label', {}, stretch, 'Far planets look farther'),
+      make('label', {}, down, 'The big body becomes down'),
+      make('label', {}, stretch, 'Far bodies look farther'),
       make(
         'p',
         { className: 'note' },
@@ -141,7 +146,10 @@ async function start(): Promise<void> {
     const line = (value: string, text: string) => [make('b', {}, value), text, make('br')];
     numbers.replaceChildren(
       ...line(String(Math.round(now.speed)), 'speed'),
-      ...line(String(Math.round(now.height)), 'above the ground'),
+      ...line(
+        String(Math.round(now.height)),
+        settings.look === 'hole' ? 'to the horizon' : 'above the ground',
+      ),
       ...line(`${now.across.toFixed(now.across < 10 ? 1 : 0)}°`, 'of your view, side to side'),
       ...line(String(Math.round(now.ships)), 'ships would fit across it'),
       ...line(String(Math.round(game.stats().fps)), 'frames a second'),

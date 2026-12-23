@@ -215,7 +215,7 @@ export class World {
 }
 
 /** Rings of points from the middle (x = 0) to the edge (x = 1), y the angle round it. Closer together near the edge. */
-function makeCap(): BufferGeometry {
+export function makeCap(): BufferGeometry {
   const { rings, corners } = TUNING;
   const position = new Float32Array((rings + 1) * (corners + 1) * 3);
   const index: number[] = [];

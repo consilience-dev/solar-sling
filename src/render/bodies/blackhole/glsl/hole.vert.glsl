@@ -3,10 +3,26 @@ uniform vec3 uCenter;
 uniform float uScale;      // horizon radius in world units
 uniform float uExtent;     // half size of the picture in horizon radii
 out vec3 vApparent;        // where this corner appears, world space
+#ifdef NEAR
+uniform float uAcross;     // the cap of rays reaches this far from the way to the hole, rad
+#endif
 
 const float MAX_HALF_ANGLE = 1.22;
 
 void main() {
+#ifdef NEAR
+  // A cap of rays round the way to the hole: x goes from its middle to its edge, y round it. From near by it is the
+  // whole sky, since the gas and the bent light are then all round the observer.
+  vec3 way = uCenter - cameraPosition;
+  float far = length(way);
+  way /= far;
+  vec3 side = normalize(cross(abs(way.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), way));
+  float a = position.x * uAcross;
+  vec3 dir = way * cos(a) + (side * cos(position.y) + cross(way, side) * sin(position.y)) * sin(a);
+  vApparent = relWorldPosition(cameraPosition + dir * far);
+  gl_Position = projectionMatrix * viewMatrix * vec4(vApparent, 1.0);
+  return;
+#endif
   vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   float halfSize = uExtent * uScale;

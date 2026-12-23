@@ -12,6 +12,9 @@ export const cruiseSkyLayer: CruiseLayerFactory = (leg, ctx) => {
     update(prev, curr, frame) {
       sky.update(frame, interpolatePose(prev, curr, frame.alpha, pose).progress);
     },
+    get restSky() {
+      return sky.cubeMap;
+    },
     contextRestored: sky.contextRestored,
     dispose: sky.dispose,
   };

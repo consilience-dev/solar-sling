@@ -10,7 +10,8 @@ const world = (id: string, t: number, settings: Partial<DemoSettings> = {}): Sho
     game.resize(shot.width, shot.height, 1);
     view.set({ ...DEMO_SETTINGS, ...settings });
     const frame = { alpha: 1, dt: 0, time: 20 + t };
-    view.show(t, frame);
+    do view.show(t, frame);
+    while (settings.look === 'hole' && !view.isReady);
     game.render(frame);
   },
 });
@@ -26,5 +27,13 @@ export default [
   world('8-gone', 14),
   world('giant-near', -3.6, { look: 'giant' }),
   world('giant-lowest', 0.3, { look: 'giant' }),
+  world('hole-1-far', -20, { look: 'hole' }),
+  world('hole-2-nearer', -11, { look: 'hole' }),
+  world('hole-3-near', -6, { look: 'hole' }),
+  world('hole-4-close', -3, { look: 'hole' }),
+  world('hole-5-lowest', 0, { look: 'hole' }),
+  world('hole-6-leaving', 3.2, { look: 'hole' }),
+  world('hole-7-behind', 6, { look: 'hole' }),
+  world('hole-8-gone', 15, { look: 'hole' }),
   world('moon', 3.9, { view: 'ahead' }),
 ];

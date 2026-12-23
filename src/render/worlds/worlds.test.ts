@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { drawnRadius, halfAngle, type Reach, seenDistance } from './distance';
 import { type FlybyPoint, makeFlyby } from './flyby';
 import { floorShare, GravityUp } from './gravity-up';
+import { shadowAngle } from './hole';
 import { NOISE_CELLS, noiseField } from './noise';
 
 const REACH: Reach = { exact: 2650, double: 750, power: 2 };
@@ -40,6 +41,30 @@ describe('how large a world looks', () => {
   it('is drawn inside its true surface, so it never covers a rock that is in front of it', () => {
     for (let d = R + 10; d < 20_000; d *= 1.1)
       expect(drawnRadius(d, R, REACH)).toBeLessThanOrEqual(R);
+  });
+});
+
+describe('how large a black hole looks', () => {
+  const radius = 675;
+  const reach: Reach = { exact: 3.5 * radius, double: 750, power: 2 };
+  const degrees = (d: number) => (360 / Math.PI) * shadowAngle(d, radius, reach);
+
+  it('is the shadow of general relativity where the way is true', () => {
+    // 27/4 (1 - 1/r) / r² is the square of its sine, r in horizon radii.
+    const sine = Math.sin(shadowAngle(4 * radius, radius, reach));
+    expect(sine ** 2).toBeCloseTo((27 / 4) * (3 / 4 / 16), 10);
+  });
+
+  it('grows the whole way in without a jump, from a dot to a third of the sky', () => {
+    let last = degrees(20_000);
+    expect(last).toBeLessThan(0.5);
+    for (let d = 19_990; d > 3 * radius; d -= 10) {
+      const now = degrees(d);
+      expect(now).toBeGreaterThan(last);
+      expect(now / last).toBeLessThan(1.02);
+      last = now;
+    }
+    expect(last).toBeGreaterThan(80);
   });
 });
 

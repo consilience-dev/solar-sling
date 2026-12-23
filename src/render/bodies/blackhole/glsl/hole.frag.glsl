@@ -21,6 +21,9 @@ uniform bool uKeepNow;
 uniform samplerCube uCube;
 uniform float uDepth;       // distance of the scenery behind the hole, horizon radii
 uniform float uFieldSeed;
+#ifdef NEAR
+uniform vec2 uSurround;     // 1 once the observer is inside the picture, and the size of a pixel, rad
+#endif
 uniform vec4 uOthers[OTHERS]; // other holes in the scene: centre and horizon radius, 0 = unused
 
 in vec3 vApparent;
@@ -35,6 +38,18 @@ const float RING_COVER = 0.85;
 const float RING_COVER = 0.97;
 #endif
 const float SKY_K = 6000.0;
+#ifdef NEAR
+const float FRAME_FADE = 0.8;  // the picture on the screen gives way to the cube from here to its edge
+const float OUT_BEND = 1.6;    // how far light that only leaves is bent, times 1 / b, with room to spare
+const float OUT_SPARE = 0.12;
+const float ONCE_ROUND = 160.0; // how much smaller the second picture of the gas is than the first
+const float RING_WIDTH = 0.02;  // of the ring of light round the dark disc, horizon radii
+const float RING_HALO = 0.05;
+#else
+const float ONCE_ROUND = 20.0;
+const float RING_WIDTH = 0.045;
+const float RING_HALO = 0.13;
+#endif
 
 // Stars and thin haze for when nobody told us what is behind the hole.
 vec3 builtinSky(vec3 d) {
@@ -61,6 +76,18 @@ vec3 screenAt(vec2 uv) {
 // `dir` is where the light came from, `foot` the closest point of its outgoing straight line to the
 // hole, both world space. `keep` fades the bending out toward the edge of the picture.
 vec3 scenery(vec3 dir, vec3 foot, float keep, vec3 apparent) {
+#ifdef NEAR
+  // Light can come from behind the observer. Where it comes from inside the frame the frame has it sharpest, and
+  // everything else is in the cube.
+  vec3 from = normalize(mix(relUnaberrate(apparent), dir, keep));
+  vec4 at = uToScreen * vec4(relAberrate(from), 0.0);
+  vec2 rim = abs(at.xy) / max(at.w, 1e-4);
+  float framed = at.w <= 0.0 ? 0.0 : 1.0 - smoothstep(FRAME_FADE, 1.0, max(rim.x, rim.y));
+  vec3 light = vec3(0.0);
+  if (framed < 1.0) light = relSurface(textureLod(uCube, vec3(-from.x, from.yz), 0.0).rgb, SKY_K, relDoppler(from));
+  if (framed > 0.0) light = mix(light, textureLod(uScreen, 0.5 + 0.5 * at.xy / at.w, 0.0).rgb, framed);
+  return light;
+#endif
   if (uSource > 1.5) {
     vec3 d = normalize(mix(relUnaberrate(apparent), dir, keep));
     return relSurface(textureLod(uCube, vec3(-d.x, d.yz), 0.0).rgb, SKY_K, relDoppler(d));
@@ -95,14 +122,18 @@ float territory(float b, vec3 observer, vec3 d) {
   return own;
 }
 
+#ifdef NEAR
+float gHit = 0.0;           // how far away the ray meets gas that hides what is behind it, 0 = nowhere
+#endif
+
 struct Traced {
   vec4 gas;       // premultiplied
   float sweep;    // total angle, only for rays that escape
 };
 
-Traced traceRay(float b, float u0, float w0, vec3 e1, vec3 e2, float firstCrossing, float shipD) {
+Traced traceRay(float b, float u0, float w0, vec3 e1, vec3 e2, float firstCrossing, float shipD, float reach) {
   Traced ray = Traced(vec4(0.0), weakSweep(b, u0));
-  float h = sweepEstimate(b) / float(STEPS);
+  float h = reach / float(STEPS);
   float u = u0, w = w0, phi = 0.0;
   float crossing = firstCrossing;
   int crossings = 0;
@@ -153,7 +184,14 @@ Traced traceRay(float b, float u0, float w0, vec3 e1, vec3 e2, float firstCrossi
         vec3 er = cos(crossing) * e1 + sin(crossing) * e2;
         vec3 ea = -sin(crossing) * e1 + cos(crossing) * e2;
         vec3 dir = normalize(-mix(w, wn, t) / sqrt(1.0 - us) * er + us * ea);
-        ray.gas += (1.0 - ray.gas.a) * thinDisc(1.0 / us, er, dir, shipD, crossings == 0 ? 1.0 : 20.0);
+#ifdef NEAR
+        float away = length(er / us - e1 / u0);
+        gFootprint = uSurround.y * away;
+#endif
+        ray.gas += (1.0 - ray.gas.a) * thinDisc(1.0 / us, er, dir, shipD, crossings == 0 ? 1.0 : ONCE_ROUND);
+#ifdef NEAR
+        if (gHit == 0.0 && ray.gas.a > 0.5) gHit = away;
+#endif
       }
       crossing += 3.14159265;
       crossings++;
@@ -226,10 +264,22 @@ void main() {
   // A spinning hole drags space along: light that travels with the spin passes closer, light
   // against it is caught from farther out. Exact to first order in spin for the shadow edge.
   float drag = -uSpin * uSense * cross(e1, e2).z;
+#ifdef NEAR
+  // Light that arrives from beside or behind the observer never comes near enough to be dragged.
+  drag *= smoothstep(0.0, 0.4, facing);
+#endif
   float q = b / SHADOW;
   float bs = max(b + drag * 2.0 * q * q / (1.0 + q * q * q * q), 0.02);
   if (facing > 0.0) w0 = sqrt(max(1.0 / (bs * bs) - u0 * u0 + u0 * u0 * u0, 0.0));
+#ifdef NEAR
+  float reach = sweepEstimate(bs);
+  float inward = step(0.0, facing);
+  if (facing <= 0.0) reach = acos(-facing) + OUT_BEND * (1.0 + facing) / b + OUT_SPARE;
+#else
   else bs = max(b, SHADOW + 1.0);
+  float reach = sweepEstimate(bs);
+  const float inward = 1.0;
+#endif
 
   float crossing = atan(-e1.z, e2.z);
   if (crossing <= 0.0) crossing += 3.14159265;
@@ -242,13 +292,19 @@ void main() {
     gas = ray.gas;
   }
   if (uDetail > 0.0) {
-    ray = traceRay(bs, u0, w0, e1, e2, crossing, shipD);
+    ray = traceRay(bs, u0, w0, e1, e2, crossing, shipD, reach);
     gas = mix(gas, ray.gas, uDetail);
     sweep = mix(sweep, ray.sweep, uDetail);
   }
 
   float open = smoothstep(-0.75, 0.75, (bs - SHADOW) / px);
+#ifdef NEAR
+  if (facing <= 0.0) open = 1.0;
+#endif
   float keep = (1.0 - smoothstep(0.62, 0.98, b / uExtent)) * territory(b, observer, d);
+#ifdef NEAR
+  keep *= mix(uSurround.x, 1.0, inward);
+#endif
   vec3 out3 = cos(sweep) * e1 + sin(sweep) * e2;
   vec3 foot3 = b * (sin(sweep) * e1 - cos(sweep) * e2);
   vec3 dir = normalize(transpose(uToLocal) * out3);
@@ -259,13 +315,13 @@ void main() {
 
   // Light that circled the hole. The traced picture holds the first turns, this adds the rest and
   // keeps the line at least a pixel wide.
-  float width = max(0.045, 0.9 * px);
+  float width = max(RING_WIDTH, 0.9 * px);
   float off = (bs - SHADOW - 0.6 * width) / width;
   float whirl = -uSense * cross(e1, e2).z;
   float ringD = 0.72 / (1.0 - 0.5 * whirl) * shipD;
   float halo = exp(-max(bs - SHADOW, 0.0) * 3.2) * open;
-  float line = exp(-off * off) * min(1.0, 0.045 / width * 1.6) + 0.13 * halo;
-  vec3 ring = uRing * uRingColor * line * pow(ringD, 3.0 * uRelBeam);
+  float line = exp(-off * off) * min(1.0, RING_WIDTH / width * 1.6) + RING_HALO * halo;
+  vec3 ring = inward * uRing * uRingColor * line * pow(ringD, 3.0 * uRelBeam);
 
   if (uKeepNow && behind > 0.0) {
     // Zones, ships and planets drawn since the sky do not bend. Split them into light they added
@@ -298,4 +354,10 @@ void main() {
   vec3 color = gas.rgb + (1.0 - gas.a) * (sky * behind) + (1.0 - RING_COVER * gas.a) * ring;
   float alpha = max(gas.a, behind);
   outColor = vec4(min(color, 2000.0), alpha);
+#ifdef NEAR
+  // The bent sky lies behind everything. Only the gas and the dark disc hide what is farther away than they are.
+  if (gHit == 0.0 && open < 0.5) gHit = 1.0 / u0;
+  vec4 hit = uToScreen * vec4(cameraPosition + apparent * gHit * uScale, 1.0);
+  gl_FragDepth = gHit > 0.0 && hit.w > 0.0 ? clamp(0.5 + 0.5 * hit.z / hit.w, 0.0, 1.0) : 1.0;
+#endif
 }
