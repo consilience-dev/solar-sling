@@ -4,7 +4,7 @@ import { cos, sin, TAU, tan } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { fxStraight } from './fixtures';
 import { distanceToLane } from './lane';
-import type { Gap, Hazard, Landmark, Leg } from './v7';
+import type { Gap, Hazard, Landmark, Leg } from './leg';
 
 /** Random obstacle courses for tests only: open space with 3 to 5 landmarks, about 40 hazards, a third drifting. */
 export interface FieldRules {

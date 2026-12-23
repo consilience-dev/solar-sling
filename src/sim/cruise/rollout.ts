@@ -2,9 +2,8 @@ import type { CruiseState } from '@/contracts/cruise';
 import type { Vec3 } from '@/contracts/math';
 import { C_CU, SHIP_RADIUS_CU } from '@/contracts/units';
 import { cosh, exp, tanh } from '@/core/dmath';
-import { fullTurnRate, handling } from './handling';
-import { type CruiseSimState, HazardFlag, sideways } from './state';
-import type { Gap, Hazard, Leg } from './v7';
+import type { Gap, Hazard, Leg } from './leg';
+import { type CruiseSimState, fullTurnRate, HazardFlag, sideways } from './state';
 
 const TUNING = {
   /** How far ahead the pilot looks, and the time step of that look, seconds. */
@@ -91,7 +90,7 @@ export function rollOut(
   const { dodgeDistance, dodgeSeconds, dodgeRamSeconds, heatCoolPerSecond } = s.balance.cruise;
   const speed = speedOf(s);
   const fullRate = fullTurnRate(s);
-  const blend = 1 - exp(-step / handling(s.balance).steerResponse);
+  const blend = 1 - exp(-step / s.balance.cruise.steerResponse);
   const heatScale = heatScaleOf(s);
   sideways(s, s.yawRate, s.pitchRate, turn);
   let { x, y, z, nx, ny, nz, heat } = s;

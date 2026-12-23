@@ -56,9 +56,12 @@ export interface CruiseSimState extends CruiseState {
   _heavySteer: number;
   /** Clean rings per destination, in leg order. `cleanRings` shows only the chosen or reached one. */
   _cleanRings: Uint8Array;
-  /** Current turn rates about the ship's up and right axes, rad/s. Public from contracts v7. */
-  yawRate: number;
-  pitchRate: number;
+}
+
+/** Turn rate at full stick, rad/s. Fast ships turn more slowly. */
+export function fullTurnRate({ w, stats, balance }: CruiseState): number {
+  const { steerRate, steerMassK } = balance.cruise;
+  return (steerRate * stats.steerRateMul) / (1 + steerMassK * w);
 }
 
 /** Writes yaw * right + pitch * up, the ship's own sideways axes, with right = (0,1,0) x n and up = n x right. */
@@ -237,8 +240,8 @@ export function hash(s: CruiseState): number {
     s.flowActive ? 1 : 0,
     s.bestFlow,
     (s as CruiseSimState)._heavySteer,
-    (s as CruiseSimState).yawRate,
-    (s as CruiseSimState).pitchRate,
+    s.yawRate,
+    s.pitchRate,
     s.cleanRings,
     s.demolished,
     s.pickupCount,

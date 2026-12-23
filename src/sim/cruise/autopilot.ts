@@ -4,9 +4,9 @@ import type { Vec3 } from '@/contracts/math';
 import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, sin, TAU } from '@/core/dmath';
 import { alongLane, distanceToLane } from './lane';
+import { type Hazard, type Landmark, type Leg, ringRadiusOf } from './leg';
 import { type Aim, hazardsAhead, isLaneTooHot, type Rollout, rollOut, speedOf } from './rollout';
 import { type CruiseSimState, RingState } from './state';
-import { type Hazard, type Landmark, type Leg, ringRadiusOf } from './v7';
 
 const TUNING = {
   /** Steering per radian of heading error, before clamping to full deflection. */

@@ -6,7 +6,7 @@ import type { AutopilotOptions } from './autopilot';
 import { FIELD_RULES, type FieldRules, randomField, withPrize } from './fields';
 import { create, createAutopilot, fxCore, fxFork, fxStraight, RingState, step } from './index';
 import { distanceToLane } from './lane';
-import type { Hazard, Leg } from './v7';
+import type { Hazard, Leg } from './leg';
 
 const balance = DEFAULT_BALANCE;
 

@@ -4,9 +4,15 @@ import type { Vec3 } from '@/contracts/math';
 import type { ResourceKind, ShipStats } from '@/contracts/run';
 import { C_CU, DT, SHIP_RADIUS_CU } from '@/contracts/units';
 import { cosh, exp, lerp, sinh, tanh } from '@/core/dmath';
-import { fullTurnRate, handling } from './handling';
-import { type CruiseSimState, HazardFlag, RingState, setHeading, sideways } from './state';
-import { type Leg, ringRadiusOf, starving } from './v7';
+import { type Leg, ringRadiusOf } from './leg';
+import {
+  type CruiseSimState,
+  fullTurnRate,
+  HazardFlag,
+  RingState,
+  setHeading,
+  sideways,
+} from './state';
 
 const TUNING = {
   /** Flyby gain at the outer edge of the ring; the rest is earned by passing closer. */
@@ -166,7 +172,7 @@ function breakFlow(s: CruiseState): void {
 
 /** Eases the turn rates toward what the stick asks for, then turns the heading by them. */
 function steer(s: CruiseSimState, input: CruiseInput, deflection: number): void {
-  const { steerFuelPerSecond, steerResponse } = handling(s.balance);
+  const { steerFuelPerSecond, steerResponse } = s.balance.cruise;
   const canSteer = deflection > 0 && (steerFuelPerSecond === 0 || s.res.fuel > 0);
   let yawGoal = 0;
   let pitchGoal = 0;
@@ -203,7 +209,7 @@ function turnEffort(s: CruiseSimState): number {
 }
 
 function eat(s: CruiseState, rations: number): void {
-  if (starving(s.balance).starveMode === 'off') return;
+  if (s.balance.hunger.starveMode === 'off') return;
   const { lowThreshold } = s.balance.hunger;
   const before = s.res.snacks;
   s.res.snacks -= rations;
@@ -215,7 +221,7 @@ function eat(s: CruiseState, rations: number): void {
 
 /** The pantry is empty: depending on the rules, nothing happens, it costs hull, or the run ends. */
 function goHungry(s: CruiseState): void {
-  const { starveMode, starveRefill } = starving(s.balance);
+  const { starveMode, starveRefill } = s.balance.hunger;
   if (starveMode === 'off') return;
   s.res.snacks = 0;
   if (starveMode === 'hull') {

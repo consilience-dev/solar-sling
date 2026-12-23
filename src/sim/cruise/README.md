@@ -33,11 +33,9 @@ const outcome = cruise.result(s); // throws while the leg is still running
 
 ## Handling
 
-The stick sets a goal for `yawRate` and `pitchRate` (rad/s), and the rates ease toward it with the time constant `steerResponse`. Views can bank the ship by `yawRate`. Until contracts v7 lands, both rates are on `CruiseSimState` (`state.ts`) and `handling.ts` supplies the new numbers for a balance without `steerResponse`.
+The stick sets a goal for `yawRate` and `pitchRate` (rad/s), and the rates ease toward it with the time constant `steerResponse`. Views can bank the ship by `yawRate`.
 
-## Contracts v7, ahead of its landing
-
-`v7.ts` holds the new optional fields until they are in `src/contracts`: drifting hazards, landmarks with a gap, `lastRingRadius` and `hunger.starveMode`. A leg or balance without them flies as before, except that the straight line no longer has to be clear.
+## Drift, last rings and hunger
 
 - **Drift.** `vx`, `vy` and `vz` are cu per leg second. A hazard is at `start + velocity * s.t`, for contacts, demolitions and flybys. Views must use the same formula.
 - **Last ring.** `lastRingRadius` replaces `ringRadius` for the last ring of each destination.
