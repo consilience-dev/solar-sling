@@ -8,8 +8,10 @@ const TUNING = {
   repeatWeight: 0.15,
   /** For kinds that do not normally occur in the region, used only when nothing else fits. */
   strangerWeight: 0.01,
-  /** How many stops back a kind may not have been met, the most first. The map settles for less where it must. */
-  lookBack: [4, 3, 2],
+  /** What it costs to meet a kind again, per stop that had it one, two, three or four stops back. */
+  repeatCost: [1000, 1000, 10, 1],
+  /** From this cost on, a riskier kind is the lesser evil. */
+  tooClose: 10,
   /** Layer that is too early for the kinds in `NOT_FIRST`. */
   firstChoice: 1,
 };
@@ -22,7 +24,8 @@ const EVERY_KIND = (Object.keys(ARCHETYPE_TABLE) as ArchetypeId[]).filter((id) =
 
 /**
  * Changes the kind of a stop where a route would meet the same kind again within a few stops or the choice
- * would hold it twice, and wherever it is `hidden` because its generator is not built yet. Never makes a stop riskier.
+ * would hold it twice, and wherever it is `hidden` because it is not good enough yet.
+ * Makes a stop riskier only to keep a kind from coming back within three stops.
  */
 export function withVariety(map: GalaxyMap, hidden: ReadonlySet<ArchetypeId>): GalaxyMap {
   const uses = new Map<ArchetypeId, number>();
@@ -36,11 +39,10 @@ export function withVariety(map: GalaxyMap, hidden: ReadonlySet<ArchetypeId>): G
       const isSecondRest = node.archetype === 'outpost' && before.includes('outpost');
       if (node.layer === 0 || (FIXED.has(node.archetype) && !isSecondRest)) continue;
       const early = node.layer === TUNING.firstChoice ? NOT_FIRST : [];
-      const beside = [...hidden, ...early, ...kinds(layer.filter((other) => other < id))];
-      const taken = TUNING.lookBack.map(
-        (stops) => new Set([...beside, ...kinds(ancestors(map, id, stops))]),
-      );
-      if (isSecondRest || taken[0]!.has(node.archetype)) redraw(node, taken, uses);
+      const banned = new Set([...hidden, ...early, ...kinds(layer.filter((other) => other < id))]);
+      const costs = repeatCosts(map, id, nodes);
+      if (isSecondRest || banned.has(node.archetype) || costs.has(node.archetype))
+        redraw(node, banned, costs, uses);
     }
     for (const kind of kinds(layer)) uses.set(kind, (uses.get(kind) ?? 0) + 1);
   }
@@ -50,27 +52,39 @@ export function withVariety(map: GalaxyMap, hidden: ReadonlySet<ArchetypeId>): G
 const sources = (map: GalaxyMap, ids: readonly number[]) =>
   map.edges.filter((e) => ids.includes(e.to)).map((e) => e.from);
 
-/** Every stop a route may have passed in the last `stops` before this one. */
-function ancestors(map: GalaxyMap, id: number, stops: number): number[] {
-  const found: number[] = [];
+/** For each kind that a route may have met in the last stops before this one: how bad it would be to repeat it. */
+function repeatCosts(
+  map: GalaxyMap,
+  id: number,
+  nodes: readonly MapNode[],
+): Map<ArchetypeId, number> {
+  const costs = new Map<ArchetypeId, number>();
   let ids = [id];
-  for (let i = 0; i < stops; i++) {
+  for (const cost of TUNING.repeatCost) {
     ids = [...new Set(sources(map, ids))];
-    found.push(...ids);
+    for (const stop of ids) {
+      const { archetype } = nodes[stop]!;
+      costs.set(archetype, (costs.get(archetype) ?? 0) + cost);
+    }
   }
-  return found;
+  return costs;
 }
 
-/** `taken` lists what the new kind may not be, the strictest first. */
 function redraw(
   node: MapNode,
-  taken: readonly ReadonlySet<ArchetypeId>[],
+  banned: ReadonlySet<ArchetypeId>,
+  costs: ReadonlyMap<ArchetypeId, number>,
   uses: ReadonlyMap<ArchetypeId, number>,
 ): void {
   const { risk } = ARCHETYPE_TABLE[node.archetype];
-  const free = taken.map((kinds) => EVERY_KIND.filter((id) => !kinds.has(id)));
-  const gentle = free.map((ids) => ids.filter((id) => ARCHETYPE_TABLE[id].risk <= risk));
-  const choices = [...gentle, ...free].find((ids) => ids.length > 0)!;
+  const costOf = (id: ArchetypeId) => costs.get(id) ?? 0;
+  const free = EVERY_KIND.filter((id) => !banned.has(id));
+  const gentle = free.filter(
+    (id) => ARCHETYPE_TABLE[id].risk <= risk && costOf(id) < TUNING.tooClose,
+  );
+  const open = gentle.length > 0 ? gentle : free;
+  const least = Math.min(...open.map(costOf));
+  const choices = open.filter((id) => costOf(id) === least);
   const weights = choices.map(
     (id) =>
       (REGION_WEIGHTS[node.region][id] ?? TUNING.strangerWeight) *
