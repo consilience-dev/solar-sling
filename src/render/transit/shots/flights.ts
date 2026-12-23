@@ -73,6 +73,8 @@ export interface Extras {
   combo?: number;
   comboTimer?: number;
   dwEarned?: number;
+  /** Best swing so far around each body. */
+  bodyBest?: number[];
 }
 
 /** Holds one input until `done`. Returns the last two states, as the app would pass them to the view. */

@@ -26,7 +26,7 @@ export const Glyph = {
 } as const;
 export type Glyph = (typeof Glyph)[keyof typeof Glyph];
 
-const TUNING = { capacity: 900, digitAspect: 32 / 44, digitAdvance: 0.62, dotAdvance: 0.34 };
+const TUNING = { capacity: 900, digitAspect: 32 / 44, digitAdvance: 0.74, dotAdvance: 0.34 };
 
 /** Every small mark: icons, arrows, dots, sparks, the tether beam and numbers. Sizes are half extents in su. */
 export class GlyphBatch extends MarkBatch {
