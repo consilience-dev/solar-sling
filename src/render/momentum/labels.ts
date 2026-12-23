@@ -47,13 +47,22 @@ export class Labels {
   }
 
   /** `tanHalf` is tan(fov / 2), which keeps the size the same when the view widens. */
-  add(text: string, color: string, x: number, y: number, z: number, tanHalf: number, alpha = 1) {
+  add(
+    text: string,
+    color: string,
+    x: number,
+    y: number,
+    z: number,
+    tanHalf: number,
+    alpha = 1,
+    scale = 1,
+  ) {
     const sprite = this.pool[this.used];
     if (!sprite || alpha <= 0.01) return;
     this.used++;
     const texture = this.texture(text, color);
     const image = texture.image as { width: number; height: number };
-    const h = 2 * tanHalf * TUNING.size;
+    const h = 2 * tanHalf * TUNING.size * scale;
     sprite.material.map = texture;
     sprite.material.opacity = alpha;
     sprite.position.set(x, y, z);

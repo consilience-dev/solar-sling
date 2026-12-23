@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
-import { courseFor, isPastEdge, ringWorth } from './adapter';
+import { noHands } from '../controls/input';
+import { clockFor, courseFor, FREE_FLIGHT, isPastEdge, keepFresh, ringWorth } from './adapter';
 
 describe('courses', () => {
   it('come as a gentle ring map, a full one, the belts, and then new ring maps', () => {
@@ -28,5 +29,29 @@ describe('courses', () => {
       s.z = -5000;
       expect(isPastEdge(s)).toBe(true);
     }
+  });
+});
+
+describe('free flight', () => {
+  it('has rocks and nothing to win, and never ends, however long and hard one flies', () => {
+    const leg = courseFor(FREE_FLIGHT, 1);
+    expect(leg.rocks.length).toBeGreaterThan(100);
+    expect([leg.gates, leg.wisps, leg.orbs]).toEqual([[], [], []]);
+    const tuning = { ...momentum.FLIGHT_TUNING, clock: clockFor(leg) };
+    const s = momentum.createFlight(leg, 0.8, tuning);
+    const hands = { ...noHands(), thrust: true, pitch: 0.2, yaw: 0.1 };
+    for (let i = 0; i < 200 * 120; i++) {
+      momentum.stepFlight(s, hands, 1 / 120);
+      keepFresh(s);
+    }
+    expect(s.outcome).toBeNull();
+    expect(s.hits).toBeGreaterThan(0);
+    expect(s.fuel).toBe(tuning.maxFuel);
+    expect(s.w).toBe(0.8);
+    expect(s.boostCharges).toBeGreaterThan(0);
+  });
+
+  it('leaves the clock of a course alone', () => {
+    expect(clockFor(courseFor(1, 1))).toBe(momentum.FLIGHT_TUNING.clock);
   });
 });

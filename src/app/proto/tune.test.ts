@@ -1,18 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
+import { bindKey, DEFAULT_KEYS, padPreset } from '../controls/bindings';
+import { noHands } from '../controls/input';
 import { toModel } from './adapter';
-import { bindKey, DEFAULT_KEYS, padPreset } from './bindings';
-import { noHands } from './input';
+import { COMMANDS } from './commands';
 import { applySettings, cleanSettings, DEFAULTS, sliderValues, turningFor } from './tune';
 
 describe('settings', () => {
-  it('start from the plan: thrust 120, no stabiliser, Rocket League pointing, target camera', () => {
+  it('start from the plan: thrust 120, no stabiliser, Rocket League pointing, ring camera', () => {
     expect(cleanSettings(null)).toEqual(DEFAULTS);
     expect(DEFAULTS).toMatchObject({
       thrust: 120,
       stabiliser: 0,
       engine: 'rocket',
-      camera: 'target',
+      camera: 'ring',
     });
   });
 
@@ -28,13 +29,13 @@ describe('settings', () => {
       thrust: 360,
       turn: 0.75,
       engine: 'drive',
-      camera: 'target',
+      camera: 'ring',
       rocks: 1,
     });
   });
 
   it('keep a whole set of keys, and start over from a broken or doubled one', () => {
-    const keys = bindKey(DEFAULT_KEYS, 'thrust', 0, 'KeyK');
+    const keys = bindKey(DEFAULT_KEYS, 'thrust', 0, 'KeyK', COMMANDS);
     expect(cleanSettings({ keys, picture: 'medium' })).toMatchObject({ keys, picture: 'medium' });
     for (const broken of [{ up: ['KeyW'] }, { ...keys, dodge: ['KeyK', 'KeyJ'] }, 'KeyW', null]) {
       expect(cleanSettings({ keys: broken }).keys).toEqual(DEFAULT_KEYS);
@@ -108,5 +109,15 @@ describe('settings', () => {
   it('list only the sliders for the results line', () => {
     expect(sliderValues(DEFAULTS)).toEqual({ thrust: 120, turn: 1, stabiliser: 0, rocks: 1 });
     expect(sliderValues({ ...DEFAULTS, dodgeCut: 200 })).toMatchObject({ rocks: 1, dodgeCut: 200 });
+  });
+
+  it('read the camera that an earlier version of the page saved', () => {
+    expect(cleanSettings({ camera: 'ship' }).camera).toBe('free');
+    expect(cleanSettings({ camera: 'target' }).camera).toBe('ring');
+  });
+
+  it('name the camera values in the results only when they were moved', () => {
+    expect(sliderValues(DEFAULTS)).not.toHaveProperty('swivelSpeed');
+    expect(sliderValues({ ...DEFAULTS, swivelSpeed: 6 })).toMatchObject({ swivelSpeed: 6 });
   });
 });

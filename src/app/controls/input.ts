@@ -1,10 +1,7 @@
-import type { momentum } from '@/sim';
 import {
-  COMMANDS,
-  type Command,
+  type Commands,
   DEFAULT_KEYS,
   type KeyBindings,
-  PAD_COMMANDS,
   type PadBindings,
   type PadNames,
   padPreset,
@@ -12,18 +9,15 @@ import {
 import { PadReader, type StickFeel } from './pad';
 import { Taps } from './taps';
 
-type Dir = momentum.Dir;
+/** A direction: x, y and z. */
+type Dir = [number, number, number];
 
-/** A on a card starts the flight. */
-const GO_BUTTON = 0;
-
-/** Short shakes of the controller: milliseconds, then the strong and the weak motor from 0 to 1. */
-const RUMBLE = {
-  hit: [200, 1, 0.6],
-  boost: [130, 0, 0.5],
-  gate: [90, 0, 0.35],
-} as const;
-export type Shake = keyof typeof RUMBLE;
+/** One short shake of the controller: how long, and its strong and weak motors from 0 to 1. */
+export interface Shake {
+  milliseconds: number;
+  strong: number;
+  weak: number;
+}
 
 /** What the player last used. The page shows its buttons and turns the way that suits it. */
 export type Device = 'keys' | 'pad';
@@ -52,13 +46,13 @@ export interface Held {
 export interface Pointing {
   engine: Engine;
   invertPitch: boolean;
-  /** The camera's right and up in leg axes. */
+  /** The camera's right and up in the axes of the world. */
   cameraRight: Readonly<Dir>;
   cameraUp: Readonly<Dir>;
 }
 
-/** What the flight model is told. `dirX`, `dirY`, `dirZ` is the held direction in the axes of the
- * course, as the player sees it. */
+/** What a flight is told. `dirX`, `dirY`, `dirZ` is the held direction in the axes of the
+ * world, as the player sees it. */
 export interface Hands {
   pitch: number;
   yaw: number;
@@ -151,13 +145,13 @@ const isField = (target: EventTarget | null): boolean =>
   target instanceof HTMLSelectElement ||
   (target instanceof HTMLInputElement && target.type !== 'range' && target.type !== 'checkbox');
 
-/** Keyboard, mouse and controller of the prototype page. */
-export class Controls {
+/** The keyboard and one controller. `C` names the commands of the game that uses them. */
+export class Controls<C extends string> {
   /** The keys as they are, and as the flight's steps see them. */
   private readonly down = new Set<string>();
   private readonly taps = new Taps();
-  private readonly queue: Command[] = [];
-  private readonly reader = new PadReader();
+  private readonly queue: C[] = [];
+  private readonly reader: PadReader;
   private readonly seenCodes = new Set<string>();
   private padIndex = -1;
   private padNews: 'joined' | 'left' | null = null;
@@ -175,7 +169,8 @@ export class Controls {
   buttons: Readonly<PadBindings> = padPreset('bumpers');
 
   /** Nothing is on the mouse or the trackpad: a palm on a MacBook's trackpad must not fly the ship. */
-  constructor() {
+  constructor(private readonly own: Readonly<Commands<C>>) {
+    this.reader = new PadReader(own);
     window.addEventListener('keydown', (e) => {
       if (this.listener?.key) {
         e.preventDefault();
@@ -185,7 +180,7 @@ export class Controls {
         return;
       }
       if (isField(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-      const command = COMMANDS[e.code];
+      const command = this.own.keys[e.code];
       if (!command && !this.isBound(e.code)) return;
       e.preventDefault();
       this.device = 'keys';
@@ -274,7 +269,7 @@ export class Controls {
       return;
     }
     this.padWasPressed = true;
-    const command = PAD_COMMANDS[button] ?? (button === GO_BUTTON ? 'go' : undefined);
+    const command = this.own.pad[button] ?? this.own.shared[button];
     if (command) this.queue.push(command);
   }
 
@@ -293,12 +288,15 @@ export class Controls {
   }
 
   /** Shakes the controller, where the browser can. */
-  shake(kind: Shake): void {
+  shake({ milliseconds, strong, weak }: Readonly<Shake>): void {
     const pad = this.pads().find((p) => p?.index === this.padIndex);
-    const [duration, strongMagnitude, weakMagnitude] = RUMBLE[kind];
     try {
       pad?.vibrationActuator
-        ?.playEffect('dual-rumble', { duration, strongMagnitude, weakMagnitude })
+        ?.playEffect('dual-rumble', {
+          duration: milliseconds,
+          strongMagnitude: strong,
+          weakMagnitude: weak,
+        })
         ?.catch(() => {});
     } catch {
       // A controller without motors.
@@ -306,7 +304,7 @@ export class Controls {
   }
 
   /** The commands pressed since the last call. */
-  commands(): Command[] {
+  commands(): C[] {
     return this.queue.splice(0);
   }
 

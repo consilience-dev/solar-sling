@@ -1,6 +1,7 @@
 import type { FrameInfo } from '@/contracts';
+import type { CameraMode, CameraValues } from '@/render/momentum/camera';
 import type { momentum } from '@/sim';
-import type { CameraMode, Picture } from './tune';
+import type { Picture } from './tune';
 
 /** What is drawn by the ship: how much is left of what it burns. */
 export interface Gauges {
@@ -26,6 +27,12 @@ export interface FlightView {
     gauges: Readonly<Gauges>,
   ): void;
   setCamera(mode: CameraMode): void;
+  /** The ring that is marked and that the ring camera looks at: its index, or -1 for the destination. */
+  setLock(ring: number): void;
+  /** The right stick, right and pulled back positive. */
+  look(x: number, y: number): void;
+  setCameraValues(values: Readonly<CameraValues>): void;
+  setEdgeRush(on: boolean): void;
   setPicture(picture: Picture): void;
   /** The camera's right and up in leg axes, so that the held direction can follow what is seen. */
   cameraRight(): Readonly<momentum.Dir>;

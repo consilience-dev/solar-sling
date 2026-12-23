@@ -1,3 +1,4 @@
+import type { CameraMode } from '@/render/momentum/camera';
 import {
   bindKey,
   bindPad,
@@ -16,10 +17,11 @@ import {
   padName,
   padPreset,
   presetOf,
-} from './bindings';
-import type { Device, Engine, PadStatus } from './input';
+} from '../controls/bindings';
+import type { Device, Engine, PadStatus } from '../controls/input';
+import { COMMANDS } from './commands';
 import { type FlightReport, reportLine, timeText } from './results';
-import { type CameraMode, type Picture, type Settings, SLIDERS, type Turning } from './tune';
+import { type Picture, type Settings, SLIDERS, type Turning } from './tune';
 
 const TUNING = {
   /** The speed ladder of the plan, as shares of light speed. */
@@ -122,14 +124,17 @@ const statusText = ({ state, name, standard }: Readonly<PadStatus>): string => {
   return standard ? name : `${name}. If its buttons are mixed up, change them under Sliders`;
 };
 
+const CAMERA_DOES = 'camera: on the ring ahead, or free';
+
 const otherButtons = (names: PadNames): Array<readonly [string, string]> => [
-  [padName(3, names), 'camera'],
+  [padName(3, names), CAMERA_DOES],
+  ['right stick', 'look around'],
   [padName(9, names), 'fly again'],
   [padName(8, names), 'next course'],
 ];
 
 const OTHER_KEYS: ReadonlyArray<readonly [string, string]> = [
-  ['C', 'camera'],
+  ['C', CAMERA_DOES],
   ['R', 'fly again'],
   ['N', 'next course'],
   ['T', 'sliders'],
@@ -222,6 +227,8 @@ export interface HudActions {
   start(): void;
   again(): void;
   next(): void;
+  /** Open space without rings, clock or score. */
+  free(): void;
   change(settings: Settings): void;
   /** Asks for the next key or controller button, or stops asking. */
   listen(
@@ -299,7 +306,7 @@ export class Hud {
   private last = '';
 
   constructor(
-    root: HTMLElement,
+    private readonly root: HTMLElement,
     private settings: Settings,
     private readonly actions: HudActions,
     /** Offer the gravity drive beside Rocket League pointing. */
@@ -439,6 +446,7 @@ export class Hud {
       this.gates.textContent = `rings ${r.gates}/${r.gatesOf}`;
       this.pointing.textContent = this.bothEngines ? ENGINE_NAME[r.engine] : '';
     }
+    this.root.classList.toggle('free', r.gatesOf === 0);
     setText(this.own, `ship ${Math.round(r.ownSpeed / 5) * 5} cu/s`);
     setText(this.clock, `${r.seconds.toFixed(0)} s`);
     setText(this.chain, r.chain > 0 ? `chain ×${r.chain} · ${Math.ceil(r.chainLeft)} s` : '');
@@ -460,6 +468,14 @@ export class Hud {
       now < this.toastUntil && !this.prompt.classList.contains('up'),
     );
     this.showDodge(r, now);
+  }
+
+  /** The way into free flight, on both cards. */
+  private freeButton(): HTMLButtonElement {
+    const free = el('button', '', 'Free flight: no rings, no clock');
+    free.type = 'button';
+    free.addEventListener('click', () => this.actions.free());
+    return free;
   }
 
   private buildLegend(): void {
@@ -511,7 +527,7 @@ export class Hud {
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
-      go,
+      el('div', 'buttons', go, this.freeButton()),
     );
     this.fillCard = () => {
       const isPad = this.device === 'pad';
@@ -578,7 +594,7 @@ export class Hud {
           `gone back for ${report.goneBackFor}, longest chain ${report.longestChain}. Hit ${report.hits} ${report.hits === 1 ? 'time' : 'times'}, ` +
           `stalled ${report.stalls}.`,
       ),
-      el('div', 'buttons', again, next),
+      el('div', 'buttons', again, next, this.freeButton()),
       el('h2', '', 'Three questions, when you have flown enough'),
       asked,
       el('h2', '', 'This flight in numbers, to paste into the thread'),
@@ -619,7 +635,8 @@ export class Hud {
     const rows: HTMLElement[] = [];
     const forController: HTMLElement[] = [];
     const forDodge: HTMLElement[] = [];
-    const places = { controller: forController, dodge: forDodge };
+    const forCamera: HTMLElement[] = [];
+    const places = { controller: forController, dodge: forDodge, camera: forCamera };
     for (const s of SLIDERS) {
       const value = el('span', 'value', String(this.settings[s.key]));
       const input = el('input');
@@ -655,15 +672,6 @@ export class Hud {
       );
     }
     rows.push(
-      this.choice<CameraMode>(
-        'Camera',
-        this.settings.camera,
-        [
-          ['target', 'on the gate'],
-          ['ship', 'behind the ship'],
-        ],
-        (camera) => this.change({ camera }),
-      ),
       this.choice<Picture>(
         'Picture',
         this.settings.picture,
@@ -715,6 +723,27 @@ export class Hud {
     );
     this.panel.replaceChildren(
       ...rows,
+      this.fold(
+        'Camera',
+        this.choice<CameraMode>(
+          'Looks',
+          this.settings.camera,
+          [
+            ['ring', 'at the ring'],
+            ['free', 'where you fly'],
+          ],
+          (camera) => this.change({ camera }),
+        ),
+        ...forCamera,
+        this.tick(
+          'The camera button always switches, even with the ring behind you',
+          this.settings.plainCamera,
+          (plainCamera) => this.change({ plainCamera }),
+        ),
+        this.tick('The stream rushes by at the edge', this.settings.edgeRush, (edgeRush) =>
+          this.change({ edgeRush }),
+        ),
+      ),
       this.fold(
         'Dodge and stall',
         ...forDodge,
@@ -807,7 +836,8 @@ export class Hud {
   private waitForKey(action: KeyAction, slot: number): void {
     this.actions.listen({
       key: (code) => {
-        if (canBind(code)) this.change({ keys: bindKey(this.settings.keys, action, slot, code) });
+        if (canBind(code, COMMANDS))
+          this.change({ keys: bindKey(this.settings.keys, action, slot, code, COMMANDS) });
         else this.bindingNote = `${keyName(code)} cannot be used for flying.`;
         this.endBinding();
       },
@@ -817,8 +847,8 @@ export class Hud {
   private waitForButton(action: PadAction, slot: number): void {
     this.actions.listen({
       button: (button) => {
-        if (canBindPad(button)) {
-          this.change({ buttons: bindPad(this.settings.buttons, action, slot, button) });
+        if (canBindPad(button, COMMANDS)) {
+          this.change({ buttons: bindPad(this.settings.buttons, action, slot, button, COMMANDS) });
         } else this.bindingNote = `${padName(button, this.names())} cannot be used for flying.`;
         this.endBinding();
       },

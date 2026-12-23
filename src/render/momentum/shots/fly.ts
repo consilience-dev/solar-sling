@@ -28,9 +28,14 @@ export interface Take {
   pilot?: momentum.Pilot;
   hands?: (seconds: number) => Partial<Input>;
   camera?: CameraMode;
+  /** A locked ring, and the right stick. */
+  lock?: number;
+  look?: [x: number, y: number];
+  /** Changes the state just before the picture, for flights that the model cannot do yet. */
+  pose?: (s: FlightState) => void;
   fuel?: number;
-  /** Stop this long after the first event of this kind instead, or before it if negative. */
-  after?: { type: FlightEvent['type']; seconds: number };
+  /** Stop this long after the first event of this kind instead, or the `nth`, or before it if negative. */
+  after?: { type: FlightEvent['type']; seconds: number; nth?: number };
 }
 
 const IDLE: Input = {
@@ -57,6 +62,7 @@ function fly(take: Take) {
   });
   let end = take.seconds ?? LONGEST;
   let seen = false;
+  let count = 0;
   while (s.seconds < end && s.outcome === null) {
     let prev = freeze();
     const events: FlightEvent[] = [];
@@ -65,11 +71,15 @@ function fly(take: Take) {
       momentum.stepFlight(s, take.pilot?.(s) ?? { ...IDLE, ...take.hands?.(s.seconds) }, DT);
       events.push(...s.events.map((e) => ({ ...e })));
     }
-    if (take.after && !seen && events.some((e) => e.type === take.after?.type)) {
+    count += events.filter((e) => e.type === take.after?.type).length;
+    if (take.after && !seen && count >= (take.after.nth ?? 1)) {
       seen = true;
       end = s.seconds + take.after.seconds;
     }
-    frames.push({ prev, curr: freeze(), events });
+    const curr = freeze();
+    take.pose?.(prev);
+    take.pose?.(curr);
+    frames.push({ prev, curr, events });
     if (frames.length > LEAD + BEFORE) frames.shift();
   }
   if (take.after && !seen) throw new Error(`No ${take.after.type} on this flight`);
@@ -82,7 +92,9 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
   game.resize(shot.width, shot.height, 1);
   const { leg, frames } = fly(take);
   await view.load(leg);
-  view.setCamera(take.camera ?? 'target');
+  if (take.lock !== undefined) view.setLock(take.lock);
+  view.look(...(take.look ?? [0, 0]));
+  view.setCamera(take.camera ?? 'ring');
   let frame: FrameInfo = { alpha: 1, dt: 0, time: 0 };
   frames.forEach(({ prev, curr, events }, i) => {
     frame = { alpha: 1, dt: i === 0 ? 0 : TICKS_PER_FRAME * DT, time: 10 + curr.seconds };
