@@ -125,9 +125,7 @@ export class PostChain {
       uBlueNoise: shared.uBlueNoise,
       uOverlay: { value: 0 },
       uOverlayGlow: { value: 1 },
-      uOverlayShade: {
-        value: new Vector2(TUNING.overlayShade[0] * this.glow.normalise, TUNING.overlayShade[1]),
-      },
+      uOverlayShade: { value: new Vector2() },
       uDitherOffset: { value: new Vector2() },
     });
   }
@@ -340,7 +338,10 @@ export class PostChain {
     u.tOverlay.value = this.overlay.texture;
     u.tOverlayGlow.value = this.glow.texture;
     u.uOverlay.value = marks ? 1 : 0;
-    u.uOverlayGlow.value = params.overlayGlow * this.glow.normalise;
+    // Marks keep their width in canvas pixels, so on a fine display they put less light into the wider glow.
+    const gain = this.glow.normalise * this.canvasSize.dpr;
+    u.uOverlayGlow.value = params.overlayGlow * gain;
+    u.uOverlayShade.value.set(TUNING.overlayShade[0] * gain, TUNING.overlayShade[1]);
     const [x, y] = TUNING.ditherStep;
     u.uDitherOffset.value.set(
       Math.floor(((this.frame * x) % 1) * 64),
