@@ -1,7 +1,7 @@
 /** Finished runs for previews and tests. The numbers are plausible, not simulated. */
 import type { ArchetypeId, GalaxyMap, RunState, StageResult } from '@/contracts';
 import type { UiStore } from '../../store';
-import { type Bests, bests, type Tally, tally } from './state';
+import { type Bests, bests, type Seat, seat, type Tally, tally } from './state';
 
 const ROUTE: ReadonlyArray<[ArchetypeId, number, number]> = [
   ['sunlike', 0.3, 0.86],
@@ -12,6 +12,8 @@ const ROUTE: ReadonlyArray<[ArchetypeId, number, number]> = [
   ['xrayBinary', 2.9, 3.3],
 ];
 
+const MEDALS = [2, 1, 3, 2, 3, 2] as const;
+
 function stages(map: GalaxyMap, count: number, base: StageResult): StageResult[] {
   return ROUTE.slice(0, count).map(([archetype, wIn, wOut], layer) => ({
     ...base,
@@ -20,6 +22,7 @@ function stages(map: GalaxyMap, count: number, base: StageResult): StageResult[]
     wIn,
     wOut,
     damageTaken: layer % 3 === 1 ? 1 : 0,
+    medal: MEDALS[layer]!,
     bestSling: 0.12 + 0.03 * layer,
   }));
 }
@@ -32,6 +35,7 @@ export function endRun(
   patch: Partial<RunState> = {},
   before: Partial<Bests> = {},
   counts: Tally | null = null,
+  table: Seat | null = null,
 ): undefined {
   const data = store.data.peek();
   const { run, map } = data;
@@ -42,6 +46,7 @@ export function endRun(
   const node = map.nodes.find((n) => n.id === last.nodeId)!;
   bests.value = { score: null, daily: null, ...before };
   tally.value = counts;
+  seat.value = table;
   store.data.value = {
     ...data,
     offer: null,
@@ -59,6 +64,7 @@ export function endRun(
       shipYears: 7420,
       galaxyYears: 24180,
       score: 4570,
+      stars: history.reduce((sum, stage) => sum + (stage.medal ?? 0), 0),
       ...patch,
     },
   };
@@ -72,8 +78,13 @@ const WIN: Partial<RunState> = {
   score: 13870,
 };
 
+const win = (s: UiStore, at: Seat): undefined =>
+  endRun(s, 'won', 6, { ...WIN, stars: at.stars }, { score: 11200 }, null, at);
+
 export const ENDING_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
-  ending: (s) => endRun(s, 'won', 6, WIN, { score: 11200 }),
+  ending: (s) => win(s, { table: 'booth', stars: 17, onOffer: 34 }),
+  'ending-counter': (s) => win(s, { table: 'counter', stars: 9, onOffer: 34 }),
+  'ending-chef': (s) => win(s, { table: 'chef', stars: 30, onOffer: 34 }),
   'ending-daily': (s) => {
     const { run } = s.data.peek();
     return endRun(
@@ -83,10 +94,12 @@ export const ENDING_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
       {
         ...WIN,
         score: 15470,
+        stars: 41,
         config: { ...run!.config, daily: '2026-12-23', length: 'full', seed: 90210 },
       },
       { daily: 15980 },
       { perfects: 9, pickups: 44, cleanRings: 11, demolished: 4, flowSeconds: 38 },
+      { table: 'booth', stars: 41, onOffer: 58 },
     );
   },
   'ending-starved': (s) =>

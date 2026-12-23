@@ -10,9 +10,9 @@ import { parseSeed } from './seed';
 type Config = RunState['config'];
 
 const DIFFICULTIES: ReadonlyArray<Choice<Config['difficulty']>> = [
-  { value: 'appetizer', label: 'Appetizer', note: 'More snacks and hull' },
+  { value: 'appetizer', label: 'Appetizer', note: 'A tougher hull' },
   { value: 'main', label: 'Main Course', note: 'As the chef intended' },
-  { value: 'spicy', label: 'Extra Spicy', note: 'Thin hull, less food' },
+  { value: 'spicy', label: 'Extra Spicy', note: 'Thin hull, more hazards' },
 ];
 const LENGTHS: ReadonlyArray<Choice<Config['length']>> = [
   { value: 'snack', label: 'Snack Run', note: 'Fewer star systems' },

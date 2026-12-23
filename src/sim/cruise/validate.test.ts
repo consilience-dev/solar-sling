@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_BALANCE as balance } from '@/contracts/balance';
 import type { CruiseHazard, LegSpec } from '@/contracts/cruise';
 import { fxCore, fxFork, fxHazards, fxStraight, validateLeg } from './index';
-import type { Gap, Hazard, Leg } from './v7';
+import type { Gap, Hazard, Leg } from './leg';
 
 const side = balance.cruise.lateralSpreadCu;
 const codes = (leg: LegSpec, tier = 0.5) => validateLeg(leg, balance, tier).map((p) => p.code);

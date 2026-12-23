@@ -22,6 +22,8 @@ const TUNING = {
   fullCombo: 9,
   /** Rapidity gain that counts as a huge sling. */
   bigSling: 0.6,
+  /** A perfect release has to gain at least this much rapidity to earn its fanfare. */
+  fanfareGain: 0.01,
   /** Lowest seconds between two plays of the same sound; the sims can emit these every tick. */
   minGap: {
     scoop: 0.075,
@@ -837,6 +839,12 @@ export function soundId(e: GameEvent): string {
     default:
       return e.type;
   }
+}
+
+/** The event as the player should hear it: a perfect release that gained next to nothing sounds like an ok one. */
+export function heard(e: GameEvent): GameEvent {
+  const hollow = e.type === 'tetherRelease' && e.quality === 'perfect' && e.dw < TUNING.fanfareGain;
+  return hollow ? { ...e, quality: 'ok' } : e;
 }
 
 export class Sfx {
