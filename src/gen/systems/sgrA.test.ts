@@ -18,6 +18,9 @@ const LANE_NAMES = ['port', 'centre', 'starboard'];
 /** Arrival rapidities the item brief asks for. */
 const ARRIVALS = [1.2, 2, 2.6, 3, 3.3];
 const STAGE_SECONDS = 75;
+/** Docking this fast earns the finale's second star. It has to be possible from every fast arrival. */
+const STAR_SECONDS = 60;
+const FAST = 2.6;
 
 const finale = (seed: number): SystemSpec =>
   generateSystem(sampleNode('sgrA', seed, 1), SAMPLE_CONTEXT);
@@ -226,7 +229,7 @@ describe('the reference pilot', () => {
     it.each(LANES)('docks unharmed in time when no star is near, lane %s', (lane) => {
       const { s } = dock(starless(), lane, w);
       expect([s.outcome, s.damageTaken]).toEqual(['docked', 0]);
-      expect(s.t).toBeLessThan(w === 0.6 ? 40 : STAGE_SECONDS);
+      expect(s.t).toBeLessThan(w === 0.6 ? 40 : w >= FAST ? STAR_SECONDS : STAGE_SECONDS);
       // A slow ship needs a single swing around the hole. The other hold, if any, is the diner.
       if (w === 0.6) expect(s.tethers).toBeLessThanOrEqual(2);
     });
@@ -278,6 +281,18 @@ describe('the reference pilot', () => {
 
   it('knows every arrival speed of the brief', () => {
     expect(REFERENCE_PLANS.map((r) => r.w)).toEqual(expect.arrayContaining([0.6, ...ARRIVALS]));
+  });
+
+  it('lets line out as fast as a self-reeling tether pulls it in', () => {
+    const transit = { ...B.transit, reelAuto: 0.3, reelK: 0.5 };
+    const s = transitSim.create(starless(), { lane: 1, w: 3 }, B.ship, B.run.start, {
+      ...B,
+      transit,
+    });
+    const out: TransitInput & { reel?: number } = { anchor: false, steer: 0, boost: false };
+    policy.reset(s);
+    policy.act(s, out);
+    expect(transit.reelAuto + transit.reelK * out.reel!).toBeCloseTo(0, 12);
   });
 
   it('gives the same flight twice', () => {

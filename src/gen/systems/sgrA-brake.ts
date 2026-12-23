@@ -158,10 +158,24 @@ function relativeSpeed(s: TransitState): number {
   return hypot(vel.x, vel.y);
 }
 
+/** Contracts v7 let the tether reel in by itself. Optional here, so the pilot flies with v6 and v7 alike. */
+type ReelBalance = BalanceConfig['transit'] & { reelAuto?: number; reelK?: number };
+type ReelInput = TransitInput & { reel?: number };
+
+/**
+ * Lets line out exactly as fast as the tether reels in. A shorter line winds the ship up, burns it in
+ * the inner flow and uses up the sweep, which is the opposite of braking.
+ */
+function holdLine(s: TransitState, out: ReelInput): void {
+  const { reelAuto = 0, reelK = 0 }: ReelBalance = s.balance.transit;
+  if (reelK > 0) out.reel = clamp(-reelAuto / reelK, -1, 1);
+}
+
 function control(s: TransitState, f: Flight, out: TransitInput): void {
   out.anchor = false;
   out.steer = 0;
   out.boost = false;
+  holdLine(s, out);
   const tethered = s.mode === ShipMode.Tethered;
   if (tethered && s.tBody !== HOLE) {
     out.anchor = true;
