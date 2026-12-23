@@ -7,6 +7,8 @@ const server = await buildAndServe();
 const browser = await launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  // Without a GPU the first picture of a place takes 8 s, and three times that on a busy CI machine.
+  page.setDefaultTimeout(90_000);
   const errors = watchErrors(page);
   await page.goto(server.url);
   await page.waitForFunction(() => window.__sling?.ready === true, null, { timeout: 30_000 });
