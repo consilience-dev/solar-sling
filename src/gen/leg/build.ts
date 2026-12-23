@@ -297,6 +297,10 @@ export function buildCourse(
 class Builder {
   private readonly course: Course;
   private readonly length: number;
+  /** Of a par ship, cu/s. */
+  private readonly speed: number;
+  /** How often a ship flying straight on may be hit. */
+  private readonly mostHits: number;
   private readonly wantedHazards: number;
   private movers: number;
   private blooms = 0;
@@ -316,6 +320,8 @@ class Builder {
   ) {
     this.course = new Course(balance, plan.parW);
     this.length = plan.length;
+    this.speed = speedAt(plan.parW, balance);
+    this.mostHits = plan.isFirst ? TUNING.straight.most.first : TUNING.straight.most.later;
     this.noses = plan.bearings.map((b) => ({ x: sin(b), y: 0, z: cos(b) }));
     this.straights = destinations.map((d) => {
       const reach = distance({ x: 0, y: 0, z: 0 }, { x: d.x, y: d.y, z: plan.length });
@@ -578,14 +584,11 @@ class Builder {
 
   /** Places a rock, unless a ship flying straight on would then be hit too often. */
   private tryObstacle(rock: CruiseHazard, drift?: Vec3, crossing?: Gap): boolean {
-    const { course, plan } = this;
-    const { first, later } = TUNING.straight.most;
+    const { course } = this;
     if (!course.tryHazard(rock, drift, crossing)) return false;
     const placed = course.hazards.at(-1)!;
     const isTooMuch = [...this.noses, ...this.straights].some(
-      (way) =>
-        hitTime(placed, way, plan.parW, this.balance) !== null &&
-        this.hitsOn(way) > (plan.isFirst ? first : later),
+      (way) => hitTime(placed, way, this.speed) !== null && this.hitsOn(way) > this.mostHits,
     );
     if (isTooMuch) course.dropAfter(course.hazards.length - 1);
     return !isTooMuch;
@@ -594,7 +597,7 @@ class Builder {
   /** How often a ship is hit that flies straight along `way`. For a moment after each hit nothing can hurt it. */
   private hitsOn(way: Vec3): number {
     const times = this.course.hazards
-      .map((h) => hitTime(h, way, this.plan.parW, this.balance))
+      .map((h) => hitTime(h, way, this.speed))
       .filter((t) => t !== null)
       .sort((a, b) => a - b);
     let hits = 0;
@@ -609,11 +612,11 @@ class Builder {
 
   /** A ship that leaves the system and never steers meets a rock too. */
   private blockNoses(): void {
-    const { rng, course, plan, balance, length } = this;
+    const { rng, course, length } = this;
     const { at, off, radius: size } = TUNING.straight;
     for (const way of this.noses) {
       const isBlocked = course.hazards.some(
-        (h) => !isDrifting(h) && hitTime(h, way, plan.parW, balance) !== null,
+        (h) => !isDrifting(h) && hitTime(h, way, this.speed) !== null,
       );
       if (isBlocked) continue;
       this.attempt(() => {
@@ -728,6 +731,7 @@ class Builder {
     const { count, off, radius } = TUNING.blockers;
     for (const route of place.routes) {
       for (let i = Math.round(lerp(...count, plan.tier)); i > 0; i--) {
+        if (this.hitsOn(this.straights[route]!) >= this.mostHits) break;
         this.attempt(() => {
           const z = place.centre.z + place.depth * rng.range(-0.9, 0.9);
           const line = this.onRoute(destinations[route]!, z / length);

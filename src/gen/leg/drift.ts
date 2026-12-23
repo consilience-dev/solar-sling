@@ -63,17 +63,11 @@ export function meetWindow(
 }
 
 /**
- * When a par ship that starts out along the unit vector `way` and never steers hits a rock or body, s. Null when
+ * When a ship that starts out along the unit vector `way` at `speed` and never steers hits a rock or body, s. Null when
  * it does not.
  */
-export function hitTime(
-  h: CruiseHazard,
-  way: Vec3,
-  parW: number,
-  balance: BalanceConfig,
-): number | null {
+export function hitTime(h: CruiseHazard, way: Vec3, speed: number): number | null {
   if (h.kind !== 'debris' && h.kind !== 'rogue') return null;
-  const speed = speedAt(parW, balance);
   const v = driftOf(h);
   // The ship as the hazard sees it: starting at -h, moving at the difference of the speeds.
   const u = { x: way.x * speed - v.x, y: way.y * speed - v.y, z: way.z * speed - v.z };
