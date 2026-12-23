@@ -45,6 +45,8 @@ export interface ProtoSystem {
   gate: Gate;
   /** By body index, one for each body. null = cannot be held. */
   bodies: (BodyExtra | null)[];
+  /** Body indices of one good way through, in order, for the look before the start. */
+  route?: number[];
   /** True for the home system: a hit costs speed, never hull. */
   safe: boolean;
 }
@@ -124,6 +126,13 @@ export type ProtoEvent =
   | { type: 'gate'; stars: number; from: number; to: number }
   | { type: 'over' };
 
+export interface SpinPlan {
+  from: number;
+  turns: number;
+  red: number;
+  climb: number;
+}
+
 /** Everything about the hold, for drawing. Valid while `mode` is Tethered. */
 export interface HoldState {
   /** Seconds since the grab, plus what boosts skipped. Stage ends are in TUNING.hold. */
@@ -145,9 +154,16 @@ export interface HoldState {
   length: number;
   /** Rapidity that boosts have added to the promise. */
   kick: number;
-  /** Length of the line and turns per second at the grab. */
+  /**
+   * Green: letting go right now pays in full and carries the ship to this body, whose ring has not paid yet,
+   * or through the gate, with nothing in the way. null = not green.
+   * `bearing` then points down that way, up to TUNING.green.assist off the tangent.
+   */
+  leadsTo: number | 'gate' | null;
+  /** Length of the line at the grab. */
   startRadius: number;
-  startTurns: number;
+  /** The spin: from `turns` at hold second `from` it climbs to `red` within `climb` seconds. */
+  spin: SpinPlan;
 }
 
 /**

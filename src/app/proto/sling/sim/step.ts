@@ -20,6 +20,9 @@ import { BODY_STRIDE, pickupPos, RADIUS, VX, VY, writeBodies, X, Y } from '@/sim
 import type { SimState } from '@/sim/transit/state';
 import { TUNING } from '../tuning';
 import type { HitCause, HoldStage, ProtoInput, ProtoState } from '../types';
+import { leadsTo } from './predict';
+import { rockAt } from './rocks';
+import { aimOf, planSpin } from './spin';
 import { starsFor } from './state';
 
 /** Rounding left over from counting in steps of DT. */
@@ -105,6 +108,7 @@ function fireBoost(s: ProtoState): void {
     s.hold.kick += dw;
     s.hold.time += skip;
     s.hold.length -= skip;
+    s.hold.spin = planSpin(s, s.turns, s.hold.time, [1, 1]);
   } else {
     const before = s.w;
     setSpeed(s, before + dw);
@@ -171,7 +175,7 @@ function tryGrab(s: ProtoState, hold: boolean): void {
   s.tWIn = s.w;
   s.tSweep = 0;
   s.tethers += 1;
-  const { minTurns, maxTurns } = TUNING.hold;
+  const { minTurns, maxTurns, startScale } = TUNING.hold;
   const turns = (Math.abs(cross / d) * C_SU * s.clock) / (TAU * d);
   s.turns = clamp(turns, minTurns, maxTurns);
   const used = s.used[body] === 1;
@@ -183,7 +187,7 @@ function tryGrab(s: ProtoState, hold: boolean): void {
     kick: 0,
     length: TUNING.hold.red,
     startRadius: d,
-    startTurns: s.turns,
+    spin: planSpin(s, s.turns, 0, startScale),
   });
   promise(s);
   s.log.push({ type: 'grab', body, used });
@@ -216,7 +220,8 @@ function swing(s: ProtoState): void {
   const b = cache(s);
   // A line that starts inside the shortest one pays out to it.
   s.tRadius = lerp(hold.startRadius, shortest(s, s.tBody), hold.time / h.red);
-  s.turns = lerp(hold.startTurns, h.turns, smoothstep(0, h.gold, hold.time));
+  const { spin } = hold;
+  s.turns = lerp(spin.turns, spin.red, smoothstep(0, spin.climb, hold.time - spin.from));
   const turn = s.turns * TAU * DT;
   s.tAngle = wrapPi(s.tAngle + s.tDir * turn);
   s.tSweep += turn;
@@ -234,14 +239,6 @@ function swing(s: ProtoState): void {
   promise(s);
 }
 
-/** Direction the window is centred on. */
-function aimOf(s: ProtoState): number {
-  const aim = s.system.bodies[s.tBody]?.aim;
-  if (aim !== undefined) return aim;
-  const o = s.tBody * BODY_STRIDE;
-  return atan2(cache(s)[o + VX]!, cache(s)[o + VY]!);
-}
-
 /** Refreshes what a release would give, here and in the window. */
 function promise(s: ProtoState): void {
   const { half, floor } = TUNING.window;
@@ -256,12 +253,29 @@ function promise(s: ProtoState): void {
   hold.windowAngle = atan2(-s.tDir * sin(aim), s.tDir * cos(aim));
   const paid = hold.inWindow ? 1 : lerp(1, floor, smoothstep(half, Math.PI, off));
   hold.promise = s.tWIn + gain;
+  hold.leadsTo = null;
+  if (hold.inWindow) findWay(s);
   hold.left = Math.max(0, TUNING.hold.red - hold.time);
   hold.pays = s.tWIn + gain * paid;
   s.windUp = gain;
   // What the painter reads the spin from.
   const beta = (s.turns * TAU * s.tRadius) / (C_SU * s.clock);
   s.tWRel = atanh(Math.min(MAX_BETA, beta));
+}
+
+/** Looks for a good way out close to the tangent, nearest first, and turns the ship onto it. */
+function findWay(s: ProtoState): void {
+  const { assist, tries } = TUNING.green;
+  const tangent = s.bearing;
+  for (let i = 0; i <= 2 * tries; i++) {
+    const side = i % 2 === 0 ? 1 : -1;
+    const bearing = tangent + (side * Math.ceil(i / 2) * assist) / tries;
+    const way = leadsTo(s, s.hold.pays, bearing);
+    if (way === null) continue;
+    s.hold.leadsTo = way;
+    point(s, bearing);
+    return;
+  }
 }
 
 /** Makes the hold what it is at its best: MAX, inside the window. The direction stays. */
@@ -273,6 +287,7 @@ function payInFull(s: ProtoState): void {
   promise(s);
   hold.pays = hold.promise;
   hold.inWindow = true;
+  findWay(s);
 }
 
 function letGo(s: ProtoState): void {
@@ -399,16 +414,11 @@ function touchRocks(s: ProtoState): void {
     for (const rock of h.rocks) {
       const reach = rock.radius + SHIP_RADIUS_SU;
       if (Math.abs(d - rock.r) >= reach) continue;
-      const ratio = h.rRef / rock.r;
-      const spin = h.dir * h.angVelRef * ratio * Math.sqrt(ratio);
-      const angle = rock.angle0 + spin * s.t;
-      const c = cos(angle);
-      const n = sin(angle);
-      const rx = dx - rock.r * c;
-      const ry = dy - rock.r * n;
+      const { x, y, vx, vy } = rockAt(h, rock, s.t);
+      const rx = dx - x;
+      const ry = dy - y;
       if (rx * rx + ry * ry >= reach * reach) continue;
-      const v = (spin * rock.r) / C_SU;
-      bounce(s, 'rock', h.body, rx, ry, reach, -v * n, v * c);
+      bounce(s, 'rock', h.body, rx, ry, reach, vx, vy);
       return;
     }
   }
@@ -488,6 +498,7 @@ function collect(s: ProtoState): void {
     const y = at[1]!;
     if (hypot(s.x - x, s.y - y) > pickupReach) continue;
     const before = s.res[kind];
+    if (kind === 'boost' && before >= boost.charges) continue; // it stays for when it is needed
     s.res[kind] = Math.min(kind === 'fuel' ? fuel.max : boost.charges, before + amount);
     const added = s.res[kind] - before;
     s.pickupTaken[id] = 1;
