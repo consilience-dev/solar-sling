@@ -29,7 +29,7 @@ const material = new ShaderMaterial({
 ## Draw a body
 
 ```ts
-registerBodyView('star', createStarView); // add the line at the end of bodies/registry.ts
+registerBodyView('star', createStarView); // in bodies/star/index.ts, which bodies/all.ts finds and loads
 ```
 
 `createBodyView(body, ctx)` uses it, or a tinted placeholder when nothing is registered.

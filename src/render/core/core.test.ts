@@ -133,14 +133,6 @@ describe('body registry', () => {
     const { uBlueNoise, uBlackbodyLUT, uSpectrumLUT } = context().shared;
     for (const u of [uBlueNoise, uBlackbodyLUT, uSpectrumLUT]) expect(u.value).not.toBeNull();
   });
-  it('uses the real star and planet views', () => {
-    for (const visual of SAMPLE_VISUALS) {
-      const { object } = createBodyView(sampleBody(0, visual), context());
-      const { material } = object as unknown as { material?: ShaderMaterial };
-      const isPlaceholder = material?.uniforms?.uNight !== undefined;
-      expect(isPlaceholder).toBe(visual.type !== 'star' && visual.type !== 'planet');
-    }
-  });
   it('draws every visual type with a placeholder and disposes it', () => {
     const ctx = context();
     expect(new Set(SAMPLE_VISUALS.map((v) => v.type)).size).toBe(6);

@@ -1,5 +1,6 @@
 import { NoToneMapping, WebGLRenderer } from 'three';
 import type { FrameInfo, GameMode, GameRenderer, QualitySettings, RenderStats } from '@/contracts';
+import '../bodies/all';
 import { PostChain } from '../post/chain';
 import { defaultPostParams, type PostParams } from '../post/params';
 import { createRenderContext } from './context';

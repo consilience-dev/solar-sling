@@ -1,5 +1,6 @@
 import { WebGLRenderer } from 'three';
 import { hashString } from '@/core/prng';
+import '../bodies/all';
 import { createRenderContext } from '../core/context';
 import { defaultQuality } from '../core/quality';
 import { createPresent } from './present';
