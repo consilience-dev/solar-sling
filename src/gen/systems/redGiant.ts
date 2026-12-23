@@ -61,8 +61,8 @@ const TUNING = {
     turn: 0.4,
     dare: 0.75,
   } satisfies LitArcs,
-  /** Share of the stage's fuel and snacks that waits in the gas. */
-  skimShare: { fuel: 0.65, snacks: 0.6 },
+  /** Share of the stage's fuel that waits in the gas. */
+  skimShare: { fuel: 0.65 },
   /** Radii: the chains keep out of here, whatever the star does. The inner one just skims the light. */
   nearest: 1.65,
   /** What the swelling star has reached. `ember` is the body nearest to it, the end of the dive. */
@@ -240,7 +240,7 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec | null {
   const { inner, outer } = arcs;
   if (chains) faceDive(d, chains, arcs);
   fillArcs(d, [inner, outer], { fuel: t.skimShare.fuel * parLoot(budget, 'fuel') }, () => ['fuel']);
-  addPickup(d, 'snacks', t.skimShare.snacks * parLoot(budget, 'snacks'), inner.beyond);
+  addPickup(d, 'snacks', 1, inner.beyond);
   spreadLoot(rng, d, chains, budget, [star]);
   return finish(d);
 }

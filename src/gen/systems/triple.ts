@@ -120,7 +120,7 @@ const TUNING = {
    * The prize for threading the needle between the two close stars: a snack pod at their balance
    * point with scrap around it. Shares are of the stage's total.
    */
-  stash: { scrap: 0.35, snacks: 0.6, pieces: 3, r: 5 },
+  stash: { scrap: 0.35, pieces: 3, r: 5 },
 };
 
 interface StarPlan {
@@ -257,7 +257,7 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec | null {
 
   const budget = lootBudget(p);
   const { pieces, r } = t.stash;
-  addPickup(d, 'snacks', t.stash.snacks * parLoot(budget, 'snacks'), {
+  addPickup(d, 'snacks', 1, {
     body: buoy.id,
     r: 0,
     angle0: 0,

@@ -67,7 +67,6 @@ const TUNING = {
     span: 2.4,
     pieces: 6,
     scrap: 0.6,
-    snacks: 0.6,
   },
   /** Clear space between the rings in the middle and the lowest chain body's. */
   gap: 4,
@@ -225,7 +224,7 @@ function addRubble(d: Draft, rng: Rng, dwarf: BodySpec, budget: Loot): void {
     }),
   );
   fillArcs(d, arcs, { scrap: harvest.scrap * parLoot(budget, 'scrap') }, () => ['scrap']);
-  addPickup(d, 'snacks', harvest.snacks * parLoot(budget, 'snacks'), arcs[0]!.beyond);
+  addPickup(d, 'snacks', 1, arcs[0]!.beyond);
 }
 
 function build(rng: Rng, p: GenParams, l: Layout): SystemSpec | null {

@@ -85,8 +85,6 @@ const TUNING = {
   scoopRate: 5,
   /** A chain of fuel drifting inside each thinner ring of gas: pieces, and su between them. */
   chain: { pieces: [6, 9] as const, step: 10 },
-  /** Share of the snacks at the end of those chains, among the rocks. */
-  chainSnacks: 0.5,
   /** Rocks per annulus at tier 0 and tier 1. */
   rocks: [1, 4] as const,
   rockRadius: [1, 1.9] as const,
@@ -259,9 +257,8 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec | null {
     trails.push(handArc(d, star, { r, weight: 1, from, span, count, angVel: (beta * C_SU) / r }));
   }
   fillArcs(d, trails, { fuel: parLoot(budget, 'fuel') }, () => ['fuel']);
-  for (const { beyond } of trails) {
-    const snacks = (t.chainSnacks * parLoot(budget, 'snacks')) / trails.length;
-    addPickup(d, 'snacks', snacks, beyond);
+  for (const [i, { beyond }] of trails.entries()) {
+    if (i < parLoot(budget, 'snacks')) addPickup(d, 'snacks', 1, beyond);
   }
   spreadLoot(rng, d, chains, budget, []);
   return finish(d);

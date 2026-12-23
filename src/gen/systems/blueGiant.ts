@@ -67,8 +67,8 @@ const TUNING = {
     turn: 0.5,
     dare: 0.8,
   } satisfies LitArcs,
-  /** Share of the stage's fuel and snacks on those arcs. */
-  diveShare: { fuel: 0.5, snacks: 0.6 },
+  /** Share of the stage's fuel on those arcs. */
+  diveShare: { fuel: 0.5 },
   /** Radii, and rad/s: where exotic matter drifts in the wind. */
   exotic: { at: [1.9, 2.9] as const, spin: 0.12 },
   pair: {
@@ -333,7 +333,7 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec | null {
   }
   const { inner, outer } = litArcs(d, rng, p, host, t.dive);
   fillArcs(d, [inner, outer], { fuel: t.diveShare.fuel * parLoot(budget, 'fuel') }, () => ['fuel']);
-  addPickup(d, 'snacks', t.diveShare.snacks * parLoot(budget, 'snacks'), inner.beyond);
+  addPickup(d, 'snacks', 1, inner.beyond);
   // The rest waits along the chains, in the cold.
   spreadLoot(rng, d, chains, budget, stars);
   return finish(d);
