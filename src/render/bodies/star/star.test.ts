@@ -109,6 +109,37 @@ describe('createStarView', () => {
     expect(material.vertexShader).not.toContain('vec3 relWorldPosition');
   });
 
+  it('skips the colour lookups at rest, so unset lookup textures cannot turn stars black', () => {
+    for (const m of meshes(track(make('dwarf')))) {
+      const source = (m.material as ShaderMaterial).fragmentShader;
+      const body = source.slice(source.indexOf('vec3 starDoppler('));
+      const guard = body.indexOf('if (uRelBeta == 0.0) return vec3(1.0);');
+      expect(guard).toBeGreaterThan(0);
+      expect(guard).toBeLessThan(body.indexOf('relBlackbody('));
+    }
+  });
+
+  it('lights hot stars well above warm ones so they do not read as ice planets', () => {
+    const at = (tempK: number) => {
+      const body = { id: 1, radius: 5 } as BodySpec;
+      const view = track(createStarView(body, { ...visual('giant'), tempK }, context()));
+      return uniform(view, 0, 'uIntensity') as number;
+    };
+    expect(at(25000)).toBeGreaterThan(2 * at(3800));
+  });
+
+  it('fades the far glint in instead of popping at the threshold', () => {
+    const view = track(make('dwarf'));
+    const glint = (px: number) => {
+      view.update(frame(0), (px / 2 / 720) * 100);
+      return uniform(view, 1, 'uGlint') as number;
+    };
+    expect(glint(30)).toBe(0);
+    expect(glint(23)).toBe(0);
+    expect(glint(16)).toBeGreaterThan(0);
+    expect(glint(8)).toBeGreaterThan(glint(16));
+  });
+
   it('is a pure function of frame.time', () => {
     const a = track(make('dwarf'));
     const b = track(make('dwarf'));

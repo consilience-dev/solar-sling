@@ -127,6 +127,27 @@ const shots: ShotDef[] = [
         'transit',
       ),
   },
+  // Our worst cases for reading as a star: just turning blue, and very hot and large.
+  single('star-white', { ...STARS.sunlike, tempK: 9000 }, 20, 'transit'),
+  single('star-blue-supergiant', { ...STARS.supergiant, tempK: 38000 }, 28, 'transit'),
+  {
+    // Each star just below and just above the far-version threshold: the rows should match.
+    id: 'star-lod-match',
+    expect: { minLuma: 0.01, maxLuma: 0.3, minCoverage: 0.8 },
+    setup: (shot) =>
+      draw(
+        shot,
+        Object.values(STARS).flatMap((star, i) =>
+          [23, 30].map((px, row) => ({
+            star,
+            x: -70 + 20 * i,
+            y: 12 - 24 * row,
+            radius: (px * 50) / 720,
+          })),
+        ),
+        'transit',
+      ),
+  },
   {
     id: 'star-small',
     expect: { minLuma: 0.01, maxLuma: 0.3, minCoverage: 0.8 },

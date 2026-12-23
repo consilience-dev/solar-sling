@@ -8,12 +8,9 @@ uniform float uCorona;       // corona reach in star radii
 uniform float uCoronaGain;
 uniform float uStreaks;      // 0..1 how strongly the corona breaks into rays
 uniform float uHaloGain;
-uniform float uGlint;
-uniform float uGlintReach;   // star radii
-uniform float uGlintTurn;    // rad
 uniform float uProminence;   // 0..1
-uniform vec3 uHalo;
 uniform vec3 uFlame;         // prominence colour
+uniform vec3 uFlameFoot;
 uniform float uWind;         // 0..1 streaming wind shell
 uniform float uDisc;         // 1 = draw the star itself here (far LOD, the sphere is hidden)
 uniform float uDiscLight;
@@ -24,7 +21,8 @@ out vec4 outColor;
 
 const float TAU = 6.2831853;
 
-float softLoop(vec2 q, float r, int i, float ragged) {
+// x = light, y = 1 at the foot and 0 at the top.
+vec2 softLoop(vec2 q, float r, int i, vec2 ragged) {
   vec3 h = starHash3(ivec3(i, 3, 1), uSeed);
   float life = uClock * mix(0.035, 0.07, h.y) + h.z;
   // Each loop is reborn somewhere else while it is invisible.
@@ -33,21 +31,25 @@ float softLoop(vec2 q, float r, int i, float ragged) {
   float grow = smoothstep(0.0, 0.35, age) * smoothstep(1.0, 0.7, age);
   float a = TAU * (k.x + 0.02 * age);
   vec2 dir = vec2(cos(a), sin(a));
-  if (dot(q, dir) < 0.0) return 0.0;
-  float width = mix(0.07, 0.2, k.y);
-  float height = mix(0.1, 0.34, k.z) * (0.55 + 0.45 * grow) * (0.5 + 0.5 * uProminence);
+  if (dot(q, dir) < 0.0) return vec2(0.0);
+  float size = 0.35 + 1.1 * k.y * k.y; // many small, few large
+  float width = 0.16 * size * mix(0.6, 1.3, h.x);
+  float height = 0.24 * size * mix(0.6, 1.4, k.z) * (0.55 + 0.45 * grow) * (0.5 + 0.5 * uProminence);
   vec2 e = vec2(dot(q, vec2(-dir.y, dir.x)) / width, (r - 0.985) / height);
-  e.x += 0.35 * (k.y - 0.5) * e.y; // lean
-  e += ragged * vec2(0.42, 0.3);
+  e.x += 0.9 * (h.x - 0.5) * e.y; // lean
+  e += vec2(0.28, 0.2) * vec2(ragged.y, ragged.x);
   float ring = length(e) - 1.0;
-  // A hot strand with a looser one outside it, thinning toward the top.
-  float foot = min(e.x * e.x, 1.0);
-  float thick = 0.07 + 0.08 * foot;
-  float a1 = ring / thick;
-  float a2 = (ring - 0.24) / (thick * 1.7);
-  float arc = exp(-a1 * a1) + 0.35 * exp(-a2 * a2);
-  float veil = 0.2 * smoothstep(0.25, -0.9, ring) * smoothstep(1.1, 0.0, e.y);
-  return (arc * max(0.5 + 0.6 * foot + 0.8 * ragged, 0.1) + veil) * grow * step(k.x + 0.15, 1.15 * uProminence + 0.15);
+  // Three loose strands that fray and break where the noise is low.
+  float foot = clamp(1.0 - e.y, 0.0, 1.0);
+  float arc = 0.0;
+  for (int j = 0; j < 3; j++) {
+    float at = (ring + 0.16 - 0.2 * float(j) + 0.12 * ragged.x * float(j)) / (0.1 + 0.08 * foot);
+    float torn = smoothstep(-0.35, 0.45, ragged.y + 0.5 * ragged.x * float(1 - j) + 0.35 * foot);
+    arc += exp(-at * at) * torn * (j == 1 ? 1.0 : 0.6);
+  }
+  float veil = 0.22 * smoothstep(0.3, -0.9, ring) * foot;
+  float on = grow * step(k.x + 0.15, 1.15 * uProminence + 0.15);
+  return vec2(arc * (0.45 + 0.9 * foot) + veil, foot) * on;
 }
 
 void main() {
@@ -62,14 +64,14 @@ void main() {
   vec3 color = vec3(0.0);
 
   float rays = 1.0;
-  float ragged = 0.0;
+  vec2 ragged = vec2(0.0);
   float detail = smoothstep(8.0, 30.0, uPxRadius) * smoothstep(uCorona * 2.2, uCorona, r);
   if (detail > 0.0) {
     float turn = uClock * 0.012;
     vec2 d = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * dir;
     float broad = starNoise(vec3(d * 2.1, out1 * 0.5 - uClock * 0.05), uSeed + 61, uClock * 0.1).x;
     float thin = starNoise(vec3(d * 7.5 + broad, out1 * 1.2 - uClock * 0.12), uSeed + 73, uClock * 0.2).x;
-    ragged = thin;
+    ragged = vec2(thin, starNoise(vec3(d * 9.0, out1 * 7.0 - uClock * 0.2), uSeed + 79, uClock * 0.3).x) * 1.4;
     rays = mix(1.0, clamp(0.75 + 0.95 * broad + 0.6 * thin, 0.05, 2.0), uStreaks * detail);
   }
 
@@ -103,9 +105,10 @@ void main() {
 #endif
 
   if (uProminence > 0.0 && r < 1.6 && detail > 0.0) {
-    float loops = 0.0;
-    for (int i = 0; i < 7; i++) loops += softLoop(vQ, r, i, ragged);
-    color += uFlame * max(loops, 0.0) * 2.4 * detail;
+    for (int i = 0; i < 7; i++) {
+      vec2 loop = softLoop(vQ, r, i, ragged);
+      color += mix(uFlame, uFlameFoot, loop.y * loop.y) * loop.x * 2.6 * detail;
+    }
   }
   color *= window;
 
@@ -116,16 +119,7 @@ void main() {
     color = mix(color, mix(uCool, uBase, 0.35 + 0.65 * mu) * uDiscLight * (0.45 + 0.55 * mu), disc);
   }
 
-  if (uGlint > 0.0) {
-    float c = cos(uGlintTurn), s = sin(uGlintTurn);
-    vec2 g = abs(mat2(c, -s, s, c) * vQ);
-    float thin = max(min(0.05, 2.2 / uPxRadius), 0.75 / max(uPxRadius, 0.5));
-    vec2 taper = max(1.0 - g / uGlintReach, 0.0);
-    vec2 w = thin * (0.15 + taper);
-    vec2 across = exp(-(g.yx * g.yx) / (w * w));
-    float spikes = across.x * pow(taper.x, 3.0) + across.y * pow(taper.y, 3.0);
-    color += mix(uHalo, vec3(1.0), 0.3) * uGlint * spikes * edge;
-  }
+  if (uGlint > 0.0) color += starGlint(vQ) * edge;
 
   vec3 dRest = isOrthographic ? -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])
                               : normalize(vWorld - cameraPosition);

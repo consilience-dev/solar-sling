@@ -50,6 +50,8 @@ interface ClassLook {
   glint: number;
   /** Star radii. */
   glintReach: number;
+  /** Far LOD brightness relative to `intensity`, matched to the textured disc. */
+  discLight: number;
   prominences: number;
   wind: number;
 }
@@ -70,6 +72,7 @@ const DWARF: ClassLook = {
   haloGain: 0.42,
   glint: 0,
   glintReach: 3.6,
+  discLight: 0.62,
   prominences: 1,
   wind: 0,
 };
@@ -79,6 +82,7 @@ const TUNING = {
     dwarf: DWARF,
     giant: {
       ...DWARF,
+      discLight: 0.48,
       intensity: 5.4,
       granScale: 3.6,
       granContrast: 0.72,
@@ -96,6 +100,7 @@ const TUNING = {
     },
     supergiant: {
       ...DWARF,
+      discLight: 0.58,
       intensity: 5,
       granScale: 2.8,
       granContrast: 0.8,
@@ -129,6 +134,7 @@ const TUNING = {
     },
     brownDwarf: {
       ...DWARF,
+      discLight: 0.26,
       intensity: 2.2,
       granScale: 17,
       granContrast: 0.6,
@@ -162,6 +168,13 @@ const TUNING = {
   } satisfies Record<LumClass, ClassLook>,
   /** Temperatures of dark lanes and hot cells, relative to the star. */
   coolTemp: 0.6,
+  /** Hot stars have milder lanes, or the lanes would turn orange on a blue star. */
+  coolTempHot: 0.92,
+  /** Where stars turn from gold through white to painted blue. */
+  blue: { fromK: 6500, toK: 11000 },
+  limbHue: { warm: 0.2, blue: 0.75 },
+  /** Extra surface light on hot stars, which otherwise read as ice planets. */
+  hotLight: 1.8,
   hotTemp: 1.15,
   hotWhite: 0.08,
   /** Hot stars start to glint on their own above this temperature. */
@@ -170,6 +183,8 @@ const TUNING = {
   radiative: { fromK: 7500, toK: 14000, contrast: 0.45 },
   flame: new Color(1, 0.05, 0.09),
   flameMix: 0.75,
+  /** How far a prominence turns to the star's own colour at its foot. */
+  flameFootMix: 0.45,
   /** Pushes hot stars from pale to painted blue. */
   hotFilter: new Color(0.5, 0.74, 1),
   /** Exponent on the halo colour: halos carry the hue, cores go white. */
@@ -189,9 +204,8 @@ const TUNING = {
   extent: { perCorona: 2.4, min: 3.4 },
   /** Star diameter in pixels. Two thresholds so a pulsing star does not flicker between them. */
   lod: { enterPx: 24, leavePx: 28 },
-  /** Far LOD brightness relative to `intensity`: the average of the textured disc. */
-  discLight: 0.62,
-  lodGlint: 0.9,
+  /** Extra glint that fades in as a star shrinks between these diameters. */
+  lodGlint: { strength: 0.9, fromPx: 22, toPx: 10 },
   sphereSegments: [96, 64] as const,
   /** Fine enough that relativistic aberration can curve the quad. */
   glowSegments: 24,
@@ -277,21 +291,29 @@ export const createStarView: BodyViewFactory<StarVisual> = (body, visual, ctx) =
   const wind = visual.lumClass === 'wolfRayet';
   const radiative = brown ? 0 : smoothstep(TUNING.radiative.fromK, TUNING.radiative.toK, tempK);
 
+  const blue = brown ? 0 : smoothstep(TUNING.blue.fromK, TUNING.blue.toK, tempK);
+  const coolTemp = TUNING.coolTemp + (TUNING.coolTempHot - TUNING.coolTemp) * blue;
+  const boost =
+    visual.lumClass === 'giant' || visual.lumClass === 'supergiant' || visual.lumClass === 'dwarf'
+      ? TUNING.hotLight * blue
+      : 0;
+  const intensity = look.intensity * (1 + boost);
+
   const base = brown ? TUNING.brown.base.clone() : starTint(tempK);
-  const cool = brown ? TUNING.brown.cool.clone() : starTint(tempK * TUNING.coolTemp);
+  const cool = brown ? TUNING.brown.cool.clone() : starTint(tempK * coolTemp);
   const hot = brown
     ? TUNING.brown.hot.clone()
     : starTint(tempK * TUNING.hotTemp).lerp(WHITE, TUNING.hotWhite);
   if (!brown) {
     deepen(base, TUNING.surfaceSaturation.base);
     deepen(cool, TUNING.surfaceSaturation.cool);
-    const filter = WHITE.clone().lerp(TUNING.hotFilter, radiative);
+    const filter = WHITE.clone().lerp(TUNING.hotFilter, blue);
     for (const c of [base, cool]) c.multiply(filter);
   }
   let halo = brown
     ? TUNING.brown.halo.clone()
     : deepen(starTint(tempK).lerp(cool, 0.3), TUNING.haloSaturation);
-  let flame = cool.clone().lerp(TUNING.flame, TUNING.flameMix * (1 - radiative));
+  let flame = cool.clone().lerp(TUNING.flame, TUNING.flameMix);
   if (wind) {
     halo = TUNING.windHalo.clone();
     flame = TUNING.windFlame.clone();
@@ -303,16 +325,25 @@ export const createStarView: BodyViewFactory<StarVisual> = (body, visual, ctx) =
     TUNING.hotGlint.strength * smoothstep(TUNING.hotGlint.fromK, TUNING.hotGlint.toK, tempK);
   const glint = brown ? 0 : Math.max(look.glint, hotGlint);
 
+  const silhouette = { value: 1 };
+  const glintNow = { value: glint };
+  const centre = new Vector3();
+  const worldRadius = { value: body.radius };
   const common: Record<string, IUniform> = {
     ...ctx.shared,
     uTempK: { value: tempK },
     uCool: { value: cool },
     uBase: { value: base },
     uHot: { value: hot },
-    uIntensity: { value: look.intensity },
+    uIntensity: { value: intensity },
     uPxRadius: { value: 100 },
     uRadius: { value: body.radius },
     uSeed: { value: seed },
+    uSilhouette: silhouette,
+    uGlint: glintNow,
+    uGlintReach: { value: look.glintReach },
+    uGlintTurn: { value: ((seed % 7) - 3) * 0.03 },
+    uHalo: { value: halo },
   };
   const spin = new Matrix3();
   const normalToWorld = new Matrix3();
@@ -336,14 +367,15 @@ export const createStarView: BodyViewFactory<StarVisual> = (body, visual, ctx) =
       uSpots: { value: look.spots * activity * (1 - radiative) },
       uSpotScale: { value: look.spotScale },
       uLimb: { value: look.limb },
+      uLimbHue: { value: TUNING.limbHue.warm + (TUNING.limbHue.blue - TUNING.limbHue.warm) * blue },
+      uCentre: { value: centre },
+      uWorldRadius: worldRadius,
     },
     vertexShader: ctx.glsl(surfaceVert),
     fragmentShader: ctx.glsl(surfaceFrag),
   });
 
-  const silhouette = { value: 1 };
   const disc = { value: 0 };
-  const glintNow = { value: glint };
   const glow = new ShaderMaterial({
     name: 'star-glow',
     glslVersion: GLSL3,
@@ -352,20 +384,16 @@ export const createStarView: BodyViewFactory<StarVisual> = (body, visual, ctx) =
       ...common,
       uClock: clock,
       uExtent: { value: Math.max(extent, glint > 0 ? look.glintReach : 0) },
-      uSilhouette: silhouette,
       uCorona: { value: visual.coronaScale },
       uCoronaGain: { value: look.coronaGain },
       uStreaks: { value: look.streaks },
       uHaloGain: { value: look.haloGain },
-      uGlint: glintNow,
-      uGlintReach: { value: look.glintReach },
-      uGlintTurn: { value: ((seed % 7) - 3) * 0.03 },
-      uProminence: { value: look.prominences * activity * (1 - radiative) },
-      uHalo: { value: halo },
+      uProminence: { value: look.prominences * activity * (1 - blue) },
       uFlame: { value: flame },
+      uFlameFoot: { value: flame.clone().lerp(base, TUNING.flameFootMix) },
       uWind: { value: look.wind },
       uDisc: disc,
-      uDiscLight: { value: look.intensity * TUNING.discLight },
+      uDiscLight: { value: intensity * look.discLight },
     },
     vertexShader: ctx.glsl(glowVert),
     fragmentShader: ctx.glsl(glowFrag),
@@ -389,7 +417,6 @@ export const createStarView: BodyViewFactory<StarVisual> = (body, visual, ctx) =
 
   const lean = new Matrix4().makeRotationX(TUNING.spinLean);
   const turn = new Matrix4();
-  const centre = new Vector3();
   const eye = new Vector3();
   let far = false;
   let disposed = false;
@@ -407,13 +434,17 @@ export const createStarView: BodyViewFactory<StarVisual> = (body, visual, ctx) =
         ctx.shared.uResolution.value.y,
       );
       common.uRadius!.value = radius;
+      worldRadius.value = radius * object.matrixWorld.getMaxScaleOnAxis();
       common.uPxRadius!.value = view.px;
       silhouette.value = view.silhouette;
 
       far = view.px * 2 < (far ? TUNING.lod.leavePx : TUNING.lod.enterPx);
       sphere.visible = !far;
       disc.value = far ? 1 : 0;
-      glintNow.value = far && !brown ? Math.max(glint, TUNING.lodGlint) : glint;
+      if (!brown) {
+        const { strength, fromPx, toPx } = TUNING.lodGlint;
+        glintNow.value = Math.max(glint, strength * smoothstep(-fromPx, -toPx, -2 * view.px));
+      }
 
       clock.value = frame.time;
       phase.value = frame.time * look.boil;

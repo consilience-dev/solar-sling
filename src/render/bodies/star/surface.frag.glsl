@@ -12,6 +12,10 @@ uniform float uSwirl;       // how far large flows drag the cells
 uniform float uSpots;       // 0..1
 uniform float uSpotScale;
 uniform float uLimb;        // limb darkening exponent
+uniform float uLimbHue;     // 0..1 how far the edge turns to the halo colour
+uniform float uSilhouette;
+uniform vec3 uCentre;       // world space
+uniform float uWorldRadius;
 
 in vec3 vUnit;
 in vec3 vWorld;
@@ -55,8 +59,8 @@ void main() {
   vec4 field = starNoise(q * uSpotScale + 0.2 * mid.yzw, uSeed + 51, uPhase * 0.25);
   float dark = field.x + 0.12 * n1;
   float edge = mix(0.75, 0.2, uSpots);
-  float penumbra = smoothstep(edge, edge + 0.12, dark);
-  float umbra = smoothstep(edge + 0.1, edge + 0.22, dark);
+  float penumbra = smoothstep(edge, edge + 0.26, dark);
+  float umbra = smoothstep(edge + 0.12, edge + 0.42, dark);
   float faculae = smoothstep(edge - 0.2, edge, dark) * (1.0 - penumbra);
   heat += 0.3 * uSpots * faculae * cells;
   heat *= 1.0 - step(0.001, uSpots) * (0.5 * penumbra + 0.36 * umbra);
@@ -67,8 +71,21 @@ void main() {
   heat = clamp(heat * (0.5 + 0.62 * limb), 0.0, 1.15);
   float light = uIntensity * (0.17 + 1.2 * heat * heat * heat) * (0.5 + 0.5 * limb);
   vec3 color = starRamp(heat) * light;
-  // Thin chromosphere line at the very edge.
-  color += uCool * uIntensity * 0.16 * pow(1.0 - mu, 5.0);
+  // Hue deepens toward the edge, where we look through cooler gas.
+  color = mix(color, uHalo * max(color.r, max(color.g, color.b)), uLimbHue * pow(1.0 - mu, 2.5));
+
+  if (uGlint > 0.0) {
+    // Same coordinates as the glow quad: project this point onto the plane through the centre.
+    vec3 axis = isOrthographic ? toCam : normalize(cameraPosition - uCentre);
+    vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    vec3 right = normalize(cross(up, axis));
+    vec3 offset = vWorld - uCentre;
+    if (!isOrthographic) {
+      vec3 ray = vWorld - cameraPosition;
+      offset = cameraPosition + ray * (distance(cameraPosition, uCentre) / dot(ray, -axis)) - uCentre;
+    }
+    color += starGlint(vec2(dot(offset, right), dot(offset, cross(axis, right))) / (uWorldRadius * uSilhouette));
+  }
 
   outColor = vec4(color * starDoppler(isOrthographic ? -toCam : normalize(vWorld - cameraPosition)), 1.0);
 }
