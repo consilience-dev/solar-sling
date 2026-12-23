@@ -15,8 +15,11 @@ The targets, checked over 100 seeds in `course.test.ts` with the pilots of `src/
 
 ## The ring map
 
-`makeRingMap(seed, density)` is the course for flight in true 3D, where a ship can stop, turn and go back. Six rings, 70 down to 45 cu, on a winding line with 30° to 90° between one stretch and the next, and the gate at the end. It follows section 5 of `prototype-A2-true-3d.md` in the hand-over folder.
+`makeRingMap(seed, { density, isGentle })` is the course for flight in true 3D, where a ship can stop, turn and go back. Six rings, 70 down to 45 cu, on a winding line, and the gate at the end. It follows section 4 of `FB3-playtest-2-rework.md`.
 
+- **It runs every way.** The line has a hairpin of more than 120° and a climb or dive steeper than 45°, and along no axis does every ring lie further than the one before. A gentle map, for the first flight of a run, turns by 60° at most.
+- **The landmark** is one big thing in the middle to find the way by. It is solid, so it is also the rock at `landmark.rock`.
+- `par` is in seconds and `lineLength` in cu. `bounds` are the edges of the space, 550 cu outside the rings.
 - **The line** is flown by an unhurried pilot while the map is made. Wisps lie on it, standing rocks keep off it, more so just after a ring, and layouts it cannot fly are thrown away. Each ring faces halfway between its way in and its way out.
 - **Belts** of big rocks stand across every stretch after the first, open only where the line goes through.
 - **Rocks that move do it on repeating paths**, so that their timing can be read: swingers cross the line to and fro, moons circle a ring just outside its opening, and big wanderers pass through the line on wide circles.

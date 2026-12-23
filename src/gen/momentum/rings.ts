@@ -17,11 +17,11 @@ interface Vec {
 
 /** Section 5 of the feel spec for flight in true 3D. Lengths in cu, times in s. */
 const TUNING = {
-  /** The volume, nearer a cube than a tube. A ship enters at the origin, along z. */
-  bounds: { x: [-1250, 1250] as Span, y: [-1000, 1000] as Span, z: [-300, 2700] as Span },
+  /** Rings lie in here, nearer a cube than a tube. A ship enters at the origin, along z. */
+  space: { x: [-950, 950] as Span, y: [-700, 700] as Span, z: [0, 2400] as Span },
+  /** The edges are this far outside the rings and the start. */
+  edge: 550,
   rings: {
-    /** Rings stay this far inside the edges. */
-    inside: 300,
     apart: [600, 880] as Span,
     /** Turn from one stretch to the next, degrees. A gentle map has smaller ones and no hairpin. */
     turn: [32, 88] as Span,
@@ -87,7 +87,7 @@ const TUNING = {
     seconds: [14, 24] as Span,
   },
   /** Rocks all over the volume. They show the pilot how it moves, whichever way it goes. */
-  scattered: { count: 150, radius: [16, 70] as Span, reach: 740, beyond: 250, room: 40, spread: 4 },
+  scattered: { count: 120, radius: [16, 70] as Span, reach: 740, beyond: 250, room: 40, spread: 4 },
 
   /** Wisps along the line, one every so many cu, in the middle part of each stretch. */
   wisps: { count: 3, at: [0.3, 0.75] as Span },
@@ -208,7 +208,7 @@ class Builder {
       orbs,
       gates,
       destination,
-      bounds: TUNING.bounds,
+      bounds: this.bounds,
       landmark,
       par: this.line.at(-1)!.t * TUNING.par,
       lineLength,
@@ -228,12 +228,9 @@ class Builder {
   }
 
   private tryStops(rng: Rng): Vec[] | null {
-    const { rings, bounds } = TUNING;
+    const { rings, space } = TUNING;
     const hairpin = this.isGentle ? -1 : rng.int(...rings.hairpinAt);
-    const isInside = (p: Vec) =>
-      (['x', 'y', 'z'] as const).every(
-        (k) => p[k] > bounds[k][0] + rings.inside && p[k] < bounds[k][1] - rings.inside,
-      );
+    const isInside = (p: Vec) => AXIS_NAMES.every((k) => p[k] > space[k][0] && p[k] < space[k][1]);
     const angle = rng.range(0, TAU);
     const off = rng.range(...rings.firstOff);
     const stops: Vec[] = [
@@ -326,6 +323,14 @@ class Builder {
     return { p: steps[i]!, way: unit(minus(steps[i + 1]!, steps[i]!)) };
   }
 
+  private get bounds(): RingMap['bounds'] {
+    const [x, y, z] = AXIS_NAMES.map((k): Span => {
+      const all = [0, ...this.stops.map((p) => p[k])];
+      return [Math.min(...all) - TUNING.edge, Math.max(...all) + TUNING.edge];
+    });
+    return { x: x!, y: y!, z: z! };
+  }
+
   private placePickups(): void {
     const { wisps, orbs } = TUNING;
     for (let i = 0; i < this.stops.length; i++) {
@@ -351,7 +356,7 @@ class Builder {
     const toLine = (p: Vec) => Math.min(...this.line.map((s) => distance(s, p)));
     for (let i = 0; i < tries; i++) {
       // Farther and farther out, until there is room.
-      const far = (i / tries) * TUNING.bounds.x[1];
+      const far = (i / tries) * TUNING.space.x[1];
       const p = around(rng, centre, unit(sphere(rng)), far);
       if (toLine(p) < radius + off || !this.isFree(p, radius)) continue;
       this.landmark = { ...p, radius, kind: rng.pick(kinds), rock: this.rocks.length };
@@ -434,7 +439,7 @@ class Builder {
 
   private scatter(rng: Rng): void {
     const { count, radius: size, room, spread } = TUNING.scattered;
-    const { x, y, z } = TUNING.bounds;
+    const { x, y, z } = this.bounds;
     this.spreadOut(this.scaled(rng, count), spread, room, () => ({
       p: { x: rng.range(...x), y: rng.range(...y), z: rng.range(...z) },
       radius: rng.range(...size),
@@ -524,6 +529,7 @@ class Builder {
   }
 }
 
+const AXIS_NAMES = ['x', 'y', 'z'] as const;
 const ORIGIN: Vec = { x: 0, y: 0, z: 0 };
 
 /** A direction, any way. */

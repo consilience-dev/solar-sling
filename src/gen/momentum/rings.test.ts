@@ -72,7 +72,7 @@ describe('makeRingMap', () => {
       expect(degrees(facing(destination), minus(destination, gates[5]!))).toBeLessThan(1);
       for (const p of stops) {
         for (const k of ['x', 'y', 'z'] as const) {
-          expect(Math.min(p[k] - bounds[k][0], bounds[k][1] - p[k])).toBeGreaterThan(250);
+          expect(Math.min(p[k] - bounds[k][0], bounds[k][1] - p[k])).toBeGreaterThan(549);
         }
       }
     }
@@ -206,10 +206,10 @@ describe('makeRingMap', () => {
   it('fills the volume, so that a ship sees itself move wherever it is', () => {
     let near = 0;
     let places = 0;
-    for (const { rocks } of maps) {
-      for (let x = -800; x <= 800; x += 400) {
-        for (let y = -600; y <= 600; y += 300) {
-          for (let z = 200; z < 2400; z += 200) {
+    for (const { rocks, bounds } of maps) {
+      for (let x = bounds.x[0] + 150; x < bounds.x[1]; x += 300) {
+        for (let y = bounds.y[0] + 150; y < bounds.y[1]; y += 300) {
+          for (let z = bounds.z[0] + 150; z < bounds.z[1]; z += 300) {
             places += 1;
             const p = { x, y, z };
             if (rocks.some((r) => distance(r, p) - r.radius < 300)) near += 1;
