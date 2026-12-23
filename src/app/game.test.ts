@@ -216,7 +216,10 @@ describe('HUD', () => {
     expect(ringProgress(s)).toEqual({ passed: 1, total: 5 });
     const hud = cruiseHud(game.session, s);
     expect(hud.ringsPassed).toBe(1);
-    expect(hud.legCostPreview).toBeCloseTo(s.leg.legLy / Math.sinh(s.w) / s.leg.tauStarYears, 9);
+    expect(hud.legCostPreview).toBeCloseTo(
+      s.leg.legLy / 2 / Math.sinh(s.w) / s.leg.tauStarYears,
+      9,
+    );
     const { nodes } = game.session.map;
     expect(hud.distanceLy).toBeCloseTo((nodes[0]!.radiusLy + nodes[2]!.radiusLy) / 2, 6);
   });

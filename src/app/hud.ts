@@ -106,7 +106,13 @@ export function cruiseHud(session: Session, s: CruiseState): HudModel {
     shipYears: run.shipYears + s.shipYears,
     galaxyYears: run.galaxyYears + s.galaxyYears,
     distanceLy: run.distanceLy + ((target?.radiusLy ?? run.distanceLy) - run.distanceLy) * along,
-    legCostPreview: runLogic.legRations(leg.legLy, s.w, leg.tauStarYears, s.stats.hungerMul),
+    // What is still ahead, so it can be compared with the snacks left.
+    legCostPreview: runLogic.legRations(
+      leg.legLy * (1 - along),
+      s.w,
+      leg.tauStarYears,
+      s.stats.hungerMul,
+    ),
     systemName: target?.name ?? '',
     regionName: REGION_NAMES[(along < 0.5 ? from : (target ?? from)).region],
     ringsPassed: rings.passed,

@@ -47,6 +47,7 @@ export async function playRun(page, url) {
   assert.ok(await stepUntil('s.transit?.mode === 1 && s.transit.t > 3', 20), 'never tethered');
   await page.evaluate(() => window.__sling.step(25));
   await draw();
+  await page.waitForTimeout(1500); // the camera glides to the tethered body
   await shot('3-transit');
 
   assert.ok(await stepUntil("s.mode === 'upgrade'", 10), 'never left the home system');
