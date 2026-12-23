@@ -1,3 +1,5 @@
+import { DMATH_GOLDEN, type DmathHashes, hashDmath } from '@/core/determinism';
+
 /** Driving surface for end-to-end tests, exposed as `window.__sling`. */
 export interface SlingHooks {
   ready: boolean;
@@ -9,6 +11,8 @@ export interface SlingHooks {
   getState(): unknown;
   /** Reloads the page into the shot harness. */
   loadShot(id: string): void;
+  /** Hashes of core/dmath in this browser, and the values every engine must give. */
+  dmathHashes(): { got: DmathHashes; want: DmathHashes };
 }
 
 declare global {
@@ -26,6 +30,7 @@ export function installTestHooks(): SlingHooks {
     loadShot: (id) => {
       window.location.search = `?shot=${encodeURIComponent(id)}`;
     },
+    dmathHashes: () => ({ got: hashDmath(), want: DMATH_GOLDEN }),
   };
   window.__sling = hooks;
   return hooks;
