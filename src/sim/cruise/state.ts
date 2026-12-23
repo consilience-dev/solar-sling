@@ -9,6 +9,8 @@ import type {
 import type { Vec3 } from '@/contracts/math';
 import type { ResourceKind, Resources, ShipStats } from '@/contracts/run';
 import { clamp, cos, sin } from '@/core/dmath';
+import { mod } from '../mods';
+import { type HazardTable, hazardTable } from './leg';
 
 /** Values of `CruiseState.ringState`. */
 export const RingState = { Pending: 0, Passed: 1, Missed: 2 } as const;
@@ -20,6 +22,16 @@ export const HazardFlag = {
   Spent: 1,
   /** Rogue body was touched, so it can no longer grant a flyby. */
   Touched: 2,
+} as const;
+
+/** Where a rock stands with its near miss. */
+export const Graze = {
+  /** Not passed yet, or passed while the rock could not have hurt the ship. */
+  None: 0,
+  /** Judged once and for all: paid, or passed too wide. */
+  Settled: 1,
+  /** The ship has crossed the rock's plane and the two are still closing, so it may yet end in a hit. */
+  Closing: 2,
 } as const;
 
 /** The heading never points further sideways than this z component allows (spec §3 step 2). */
@@ -54,11 +66,42 @@ export function setHeading(s: CruiseState, x: number, y: number, z: number): voi
 export interface CruiseSimState extends CruiseState {
   /** Seconds of unbroken heavy steering, toward `flowBreakGrace`. */
   _heavySteer: number;
+  /** Double Dodge: dodges in hand that do not start the cooldown, and seconds until they are back. */
+  _spareDodges: number;
+  _spareTimer: number;
+  /** Seconds left of the surge after a boost. */
+  _surge: number;
   /** Clean rings per destination, in leg order. `cleanRings` shows only the chosen or reached one. */
   _cleanRings: Uint8Array;
-  /** Current turn rates about the ship's up and right axes, rad/s. Public from contracts v7. */
-  yawRate: number;
-  pitchRate: number;
+  /** One `Graze` value per hazard. */
+  _grazed: Uint8Array;
+  /** Speed gained by near misses on this leg so far. */
+  _grazePaid: number;
+  _hazards: HazardTable;
+}
+
+/** Turn rate at full stick, rad/s. Fast ships turn more slowly. */
+export function fullTurnRate({ w, stats, balance }: CruiseState): number {
+  const { steerRate, steerMassK } = balance.cruise;
+  return (steerRate * stats.steerRateMul) / (1 + steerMassK * w);
+}
+
+/** How strong and how long the surge after a boost is. Optional in contracts v7, with these defaults. */
+export function surgeOf({ cruise }: BalanceConfig): { strength: number; seconds: number } {
+  const rules = cruise as typeof cruise & { boostSurge?: number; boostSurgeSeconds?: number };
+  return { strength: rules.boostSurge ?? 0.6, seconds: rules.boostSurgeSeconds ?? 0.8 };
+}
+
+/**
+ * How far a dash moves the ship in the next `dt` seconds, when `left` seconds of it remain. It launches at
+ * twice its average speed and slows evenly to nothing, so it hits hard, lands softly, and still adds up to
+ * exactly `dodgeDistance`.
+ */
+export function dashStep(left: number, dt: number, { cruise }: BalanceConfig): number {
+  const { dodgeDistance, dodgeSeconds } = cruise;
+  const before = Math.max(0, left) / dodgeSeconds;
+  const after = Math.max(0, left - dt) / dodgeSeconds;
+  return dodgeDistance * (before * before - after * after);
 }
 
 /** Writes yaw * right + pitch * up, the ship's own sideways axes, with right = (0,1,0) x n and up = n x right. */
@@ -107,7 +150,13 @@ export function create(
     flowActive: false,
     bestFlow: 0,
     _heavySteer: 0,
+    _spareDodges: mod(stats, 'dodge2'),
+    _spareTimer: 0,
+    _surge: 0,
     _cleanRings: new Uint8Array(leg.destinations.length),
+    _hazards: hazardTable(leg),
+    _grazed: new Uint8Array(leg.hazards.length),
+    _grazePaid: 0,
     yawRate: 0,
     pitchRate: 0,
     cleanRings: 0,
@@ -141,6 +190,7 @@ export function clone(s: CruiseState): CruiseState {
   const copy: CruiseSimState = {
     ...(s as CruiseSimState),
     _cleanRings: (s as CruiseSimState)._cleanRings.slice(),
+    _grazed: (s as CruiseSimState)._grazed.slice(),
     res: { ...s.res },
     collected: { ...s.collected },
     ringState: s.ringState.slice(),
@@ -162,10 +212,12 @@ export function copyInto(dst: CruiseState, src: CruiseState): void {
   if (dst === src) return;
   const { res, collected, ringState, pickupTaken, hazardFlag, events } = dst;
   const cleanRings = (dst as CruiseSimState)._cleanRings;
+  const grazed = (dst as CruiseSimState)._grazed;
   Object.assign(dst, src);
   dst.res = Object.assign(res, src.res);
   dst.collected = Object.assign(collected, src.collected);
   (dst as CruiseSimState)._cleanRings = copyBytes(cleanRings, (src as CruiseSimState)._cleanRings);
+  (dst as CruiseSimState)._grazed = copyBytes(grazed, (src as CruiseSimState)._grazed);
   dst.ringState = copyBytes(ringState, src.ringState);
   dst.pickupTaken = copyBytes(pickupTaken, src.pickupTaken);
   dst.hazardFlag = copyBytes(hazardFlag, src.hazardFlag);
@@ -237,8 +289,10 @@ export function hash(s: CruiseState): number {
     s.flowActive ? 1 : 0,
     s.bestFlow,
     (s as CruiseSimState)._heavySteer,
-    (s as CruiseSimState).yawRate,
-    (s as CruiseSimState).pitchRate,
+    (s as CruiseSimState)._surge,
+    (s as CruiseSimState)._grazePaid,
+    s.yawRate,
+    s.pitchRate,
     s.cleanRings,
     s.demolished,
     s.pickupCount,
@@ -256,6 +310,10 @@ export function hash(s: CruiseState): number {
     s.entryQuality,
     s.towed ? 1 : 0,
   ];
+  // Only ships with the perk have any, so replays without it keep their hash.
+  if (mod(s.stats, 'dodge2') > 0) {
+    numbers.push((s as CruiseSimState)._spareDodges, (s as CruiseSimState)._spareTimer);
+  }
   let h = FNV_OFFSET;
   for (const value of numbers) h = hashNumber(h, value);
   for (const kind of RESOURCE_KINDS) {
@@ -263,6 +321,7 @@ export function hash(s: CruiseState): number {
     h = hashNumber(h, s.collected[kind]);
   }
   h = hashBytes(h, (s as CruiseSimState)._cleanRings);
+  h = hashBytes(h, (s as CruiseSimState)._grazed);
   h = hashBytes(h, s.ringState);
   h = hashBytes(h, s.pickupTaken);
   h = hashBytes(h, s.hazardFlag);

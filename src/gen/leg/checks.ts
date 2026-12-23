@@ -1,144 +1,215 @@
 import type { BalanceConfig } from '@/contracts/balance';
-import type { LegSpec } from '@/contracts/cruise';
+import type { CruiseHazard, LegSpec } from '@/contracts/cruise';
 import { hypot } from '@/core/dmath';
-import { hazardRange } from './build';
-import { coastingReach, isSolid } from './course';
-import { distance, distanceToLine, linesOf } from './lines';
+import { CROSSING, STAGES } from './build';
+import { clearanceTo, isSolid } from './course';
+import { isDrifting, meetTime, pacedSpeedAt, positionAt } from './drift';
+import { distance, distanceToSegment } from './lines';
+import { longestQuiet, MAX_QUIET } from './rhythm';
+
+type Span = readonly [number, number];
 
 const TUNING = {
   /** Fuel on offer, in fuel at the nominal pad amounts, so tuning the amounts does not break legs. */
-  fuel: { min: 60, max: 80, wisp: 2, bloom: 15 },
-  blooms: [2, 3] as const,
-  /** Blooms sit this far from the nearest line, cu. */
-  bloomOffLine: [150, 350] as const,
-  /** A bloom is guarded when a damaging hazard is at most this far away, surface to pickup, cu. */
-  guardReach: 120,
-  /** Pickups never sit deeper than this in a rock's shadow, cu from its surface. */
+  fuel: { range: [35, 115] as Span, wisp: 2, bloom: 15 },
+  places: [2, 7] as Span,
+  /** Hazards per 1,000 cu. */
+  density: [4.5, 15] as Span,
+  /** Length of the direct routes at par speed, s on the player's clock. */
+  seconds: [22, 28] as Span,
+  flybys: 2,
+  /** Greatest distance from a direct route to a flyby ring that counts for it, cu. */
+  flybyReach: 120,
+  /** Drifting rocks this near to the exotic matter guard it, cu. At least so many. */
+  guard: { reach: 140, least: 2 },
+  /** Narrowest gap, in dodge distances. */
+  gapDodges: 2.5,
+  /** Pickups are never closer to a rock than this when a par ship gets there, cu. */
   pickupRoom: 15,
-  maxRogues: 2,
-  maxFlybyDw: 0.12,
-  /** Flyby rings are centred this far from the nearest line, cu. */
-  rogueOffLine: [80, 200] as const,
-  nebulae: [3, 7] as const,
-  nebulaOffAxis: 1.2,
+  flybyDw: [0.05, 0.12] as Span,
+  nebulae: [3, 7] as Span,
   epsilon: 1e-6,
 };
 
+const within = (value: number, [lo, hi]: Span): boolean =>
+  value >= lo - TUNING.epsilon && value <= hi + TUNING.epsilon;
+
 /**
- * Rules for generated legs that `validateLeg` does not know, because hand-made legs may break them.
- * Returns the problems, empty when the leg is fine.
+ * What every generated leg promises, beyond the rules of `validateLeg`: gaps that stay open and marked,
+ * pickups off the rocks, free rings and arrivals. `parW` is the par rapidity of the leg, which tells when
+ * ships and drifting rocks meet. Returns the problems, empty when the leg is fine.
  */
-export function legChecks(leg: LegSpec, balance: BalanceConfig): string[] {
+export function fairChecks(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
   return [
-    ...checkPads(leg, balance),
-    ...checkHazards(leg),
-    ...checkApproach(leg),
-    ...checkScenery(leg),
+    ...checkGaps(leg, balance, parW),
+    ...checkPickups(leg, balance, parW),
+    ...checkApproach(leg, balance, parW),
   ];
 }
 
-const within = (value: number, [lo, hi]: readonly [number, number]): boolean =>
-  value >= lo - TUNING.epsilon && value <= hi + TUNING.epsilon;
+/** Whether there is enough to do, to win and to fear. */
+export function richChecks(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
+  return [
+    ...checkRoutes(leg, balance, parW),
+    ...checkOffer(leg, balance),
+    ...checkHazards(leg),
+    ...checkExotic(leg, balance, parW),
+  ];
+}
 
-function checkPads(leg: LegSpec, balance: BalanceConfig): string[] {
+export const legChecks = (leg: LegSpec, balance: BalanceConfig, parW: number): string[] => [
+  ...fairChecks(leg, balance, parW),
+  ...richChecks(leg, balance, parW),
+];
+
+/** Every direct route is as long as it should be, crosses two places and is never dull. */
+function checkRoutes(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
   const problems: string[] = [];
-  const { padWispFuel, padBloomFuel } = balance.cruise;
-  const { fuel, blooms: bloomRange, bloomOffLine } = TUNING;
-  const lines = linesOf(leg.destinations);
-  const pads = leg.pickups.filter((p) => p.kind === 'fuel');
-  const blooms = pads.filter((p) => p.amount === padBloomFuel);
-  const wisps = pads.filter((p) => p.amount === padWispFuel);
-  if (blooms.length + wisps.length !== pads.length) problems.push('fuel that is no wisp or bloom');
-  const total = wisps.length * fuel.wisp + blooms.length * fuel.bloom;
-  if (!within(total, [fuel.min, fuel.max])) problems.push(`${total} fuel on offer`);
-  if (!within(blooms.length, bloomRange)) problems.push(`${blooms.length} blooms`);
-
-  for (const bloom of blooms) {
-    const gap = Math.min(...lines.map((line) => distanceToLine(line, bloom, leg.length)));
-    if (!within(gap, bloomOffLine)) {
-      problems.push(`bloom ${bloom.id} is ${gap.toFixed(0)} cu off the lines`);
+  const { landmarks = [], length } = leg;
+  if (!within(landmarks.length, TUNING.places)) problems.push(`${landmarks.length} landmarks`);
+  for (const d of leg.destinations) {
+    const { nodeId, x, y } = d;
+    const seconds = Math.sqrt(x * x + y * y + length * length) / pacedSpeedAt(parW, balance);
+    if (!within(seconds, TUNING.seconds)) {
+      problems.push(`the flight to node ${nodeId} takes ${seconds.toFixed(1)} s`);
     }
-  }
-  const dangers = leg.hazards.filter((h) => h.kind !== 'darkCloud');
-  const isGuarded = blooms.some((bloom) =>
-    dangers.some((h) => distance(bloom, h) - h.radius <= TUNING.guardReach),
-  );
-  if (!isGuarded) problems.push('no guarded bloom');
-
-  const reach = coastingReach(balance);
-  const rocks = leg.hazards.filter(isSolid);
-  for (const pickup of leg.pickups) {
-    const coasting = lines.some(
-      (line) => line.kind === 'level' && distanceToLine(line, pickup, leg.length) < reach,
-    );
-    if (coasting) problems.push(`pickup ${pickup.id} falls to a pilot who never steers`);
-    if (rocks.some((h) => distance(pickup, h) - h.radius < TUNING.pickupRoom)) {
-      problems.push(`pickup ${pickup.id} sits against a rock`);
+    const crossed = landmarks.filter((l) => {
+      const f = l.z / length;
+      return hypot(l.x - x * f, l.y - y * f) < l.radius * CROSSING;
+    });
+    if (crossed.length < STAGES.length) {
+      problems.push(`the route to node ${nodeId} crosses ${crossed.length} places`);
+    }
+    const quiet = longestQuiet(d, leg, parW, length, balance);
+    if (quiet.seconds > MAX_QUIET) {
+      const where = `z ${quiet.from.toFixed(0)} to ${quiet.to.toFixed(0)}`;
+      problems.push(`the route to node ${nodeId} is quiet from ${where}`);
     }
   }
   return problems;
+}
+
+/** One piece of exotic matter, outside the gaps and behind drifting rocks. */
+function checkExotic(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
+  const found = leg.pickups.filter((p) => p.kind === 'exotic');
+  const [prize] = found;
+  if (found.length !== 1 || !prize) return [`${found.length} exotic pickups`];
+  const isSafe = (leg.landmarks ?? []).some(({ gap }) => {
+    const a = { x: gap.ax, y: gap.ay, z: gap.az };
+    return distanceToSegment(a, { x: gap.bx, y: gap.by, z: gap.bz }, prize) < gap.radius;
+  });
+  const t = meetTime(prize.z, parW, balance);
+  const guards = leg.hazards.filter(
+    (h) => isDrifting(h) && distance(positionAt(h, t), prize) - h.radius < TUNING.guard.reach,
+  );
+  if (isSafe) return ['the exotic matter lies in a gap'];
+  const isInField = (leg.landmarks ?? []).some(
+    (l) =>
+      hypot(prize.x - l.x, prize.y - l.y) < l.radius && prize.z > l.gap.az && prize.z < l.gap.bz,
+  );
+  if (!isInField) return ['the exotic matter lies outside every place'];
+  return guards.length < TUNING.guard.least ? ['the exotic matter is not guarded'] : [];
+}
+
+function checkGaps(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
+  const problems: string[] = [];
+  const places = leg.landmarks ?? [];
+  const narrowest = (TUNING.gapDodges * balance.cruise.dodgeDistance) / 2;
+  const wisps = leg.pickups.filter((p) => p.amount === balance.cruise.padWispFuel);
+  for (const [i, { gap }] of places.entries()) {
+    const { ax, ay, az, bx, by, bz, radius } = gap;
+    const lane = { a: { x: ax, y: ay, z: az }, b: { x: bx, y: by, z: bz }, radius };
+    if (radius < narrowest - TUNING.epsilon) problems.push(`gap ${i} is too narrow`);
+    const marks = wisps.filter((p) => distanceToSegment(lane.a, lane.b, p) < 1);
+    if (marks.length < 2) problems.push(`gap ${i} is not marked`);
+    for (const [k, hazard] of leg.hazards.entries()) {
+      if (clearanceTo(lane, hazard, parW, balance) < radius - TUNING.epsilon) {
+        problems.push(`hazard ${k} closes gap ${i}`);
+      }
+    }
+  }
+  return problems;
+}
+
+function checkOffer(leg: LegSpec, balance: BalanceConfig): string[] {
+  const problems: string[] = [];
+  if (!within(leg.backdrop.nebulae.length, TUNING.nebulae)) {
+    problems.push(`${leg.backdrop.nebulae.length} nebulae`);
+  }
+  const { padWispFuel, padBloomFuel } = balance.cruise;
+  const { range, wisp, bloom } = TUNING.fuel;
+  const pods = leg.pickups.filter((p) => p.kind === 'snacks');
+  if (pods.length > 1 || pods.some((p) => p.amount !== 1)) problems.push('more than one snack pod');
+  let total = 0;
+  for (const { kind, amount } of leg.pickups) {
+    if (kind !== 'fuel') continue;
+    if (amount === padWispFuel) total += wisp;
+    else if (amount === padBloomFuel) total += bloom;
+    else problems.push('fuel that is no wisp or bloom');
+  }
+  if (!within(total, range)) problems.push(`${total} fuel on offer`);
+  return problems;
+}
+
+function checkPickups(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
+  const problems: string[] = [];
+  const rocks = leg.hazards.filter(isSolid);
+  for (const pickup of leg.pickups) {
+    const t = meetTime(pickup.z, parW, balance);
+    // Rocks were placed for their own meeting time, a moment before or after this one.
+    const inRock = rocks.some(
+      (h) => !isDrifting(h) && distance(positionAt(h, t), pickup) < h.radius + TUNING.pickupRoom,
+    );
+    if (inRock) problems.push(`pickup ${pickup.id} sits against a rock`);
+  }
+  return problems;
+}
+
+/** Whether a direct route runs close enough to a body to swing by. */
+function isBesideRoute(h: Extract<CruiseHazard, { kind: 'rogue' }>, leg: LegSpec): boolean {
+  const f = h.z / leg.length;
+  return leg.destinations.some(
+    (d) => hypot(h.x - d.x * f, h.y - d.y * f) - h.flybyRadius < TUNING.flybyReach,
+  );
 }
 
 function checkHazards(leg: LegSpec): string[] {
+  const { hazards, length } = leg;
   const problems: string[] = [];
-  const { hazards } = leg;
-  if (!within(hazards.length, hazardRange(leg.backdrop.regionTo))) {
+  if (!within((hazards.length * 1000) / length, TUNING.density)) {
     problems.push(`${hazards.length} hazards`);
   }
-  hazards.forEach((a, i) => {
-    for (let j = i + 1; j < hazards.length; j++) {
-      const b = hazards[j]!;
-      if (distance(a, b) < a.radius + b.radius) problems.push(`hazards ${i} and ${j} overlap`);
-    }
-  });
-  const lines = linesOf(leg.destinations);
-  let rogues = 0;
-  let flybyDw = 0;
+  const flybys = hazards.filter((h) => h.kind === 'rogue' && isBesideRoute(h, leg)).length;
+  if (flybys < TUNING.flybys) problems.push(`${flybys} flybys`);
   for (const h of hazards) {
-    if (h.kind !== 'rogue') continue;
-    rogues += 1;
-    flybyDw += h.flybyDw;
-    const gap = Math.min(...lines.map((line) => distanceToLine(line, h, leg.length)));
-    if (!within(gap, TUNING.rogueOffLine)) problems.push(`flyby ${gap.toFixed(0)} cu off a line`);
-    if (gap <= h.flybyRadius) problems.push('a line runs through a flyby ring');
+    if (h.kind === 'rogue' && !within(h.flybyDw, TUNING.flybyDw)) {
+      problems.push(`flyby gain ${h.flybyDw}`);
+    }
   }
-  if (rogues > TUNING.maxRogues) problems.push(`${rogues} rogue bodies`);
-  if (flybyDw > TUNING.maxFlybyDw + TUNING.epsilon) problems.push(`flybys add ${flybyDw} rapidity`);
   return problems;
 }
 
-/** Nothing but pickups inside a ring, and nothing at all in the way of the arrival. */
-function checkApproach(leg: LegSpec): string[] {
+/** Nothing but pickups inside a ring while ships pass, and nothing at all in the way of the arrival. */
+function checkApproach(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
   const problems: string[] = [];
   for (const { nodeId, x, y, captureRadius, rings } of leg.destinations) {
     const end = { x, y, z: leg.length };
     for (const [i, hazard] of leg.hazards.entries()) {
-      if (distance(hazard, end) < hazard.radius + captureRadius) {
+      const arrival = positionAt(hazard, meetTime(leg.length, parW, balance));
+      if (distance(arrival, end) < hazard.radius + captureRadius) {
         problems.push(`hazard ${i} overlaps the arrival at node ${nodeId}`);
       }
       for (let k = 0; k < rings.length; k += 3) {
+        const h = positionAt(hazard, meetTime(rings[k + 2]!, parW, balance));
         // Radius of the hazard where the ring's plane cuts it.
-        const dz = hazard.z - rings[k + 2]!;
+        const dz = h.z - rings[k + 2]!;
         const cut = hazard.radius * hazard.radius - dz * dz;
-        const gap = hypot(hazard.x - rings[k]!, hazard.y - rings[k + 1]!);
+        const gap = hypot(h.x - rings[k]!, h.y - rings[k + 1]!);
         if (cut > 0 && gap < leg.ringRadius + Math.sqrt(cut)) {
           problems.push(`hazard ${i} is inside ring ${k / 3} of node ${nodeId}`);
         }
       }
     }
   }
-  return problems;
-}
-
-function checkScenery(leg: LegSpec): string[] {
-  const { nebulae } = leg.backdrop;
-  const lines = linesOf(leg.destinations);
-  const problems: string[] = [];
-  if (!within(nebulae.length, TUNING.nebulae)) problems.push(`${nebulae.length} nebulae`);
-  nebulae.forEach((nebula, i) => {
-    const room = nebula.radius * TUNING.nebulaOffAxis;
-    const crossed = lines.some((line) => distanceToLine(line, nebula, leg.length) < room);
-    if (crossed || hypot(nebula.x, nebula.y) < room) problems.push(`nebula ${i} is on the course`);
-  });
   return problems;
 }

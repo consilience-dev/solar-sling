@@ -114,6 +114,16 @@ it('says nothing about rations, hunger or closed routes', async () => {
   expect(chosen).toHaveLength(1);
 });
 
+it('names the diner and never speaks of par', async () => {
+  await open('map-mid');
+  expect(ui.text('.map-goal')).toBe('A★ Diner');
+  expect(ui.text('.map-speed')).toMatch(/^0\.\d{4}c ?Redline 0\.\d{4}c$/);
+  expect(ui.text('.map')).not.toMatch(/\bpar\b/i);
+  ui.unmount();
+  await open('map-scanner');
+  expect(ui.text('.map-speed')).toContain('Riding the redline!');
+});
+
 it('shows what is on offer: speed, danger and the way there', async () => {
   await open('map');
   const facts = ui.text('.map-facts');
@@ -169,4 +179,33 @@ it('hides names and ratings beyond the next layer unless the scanner is aboard',
   ui.unmount();
   await open('map-scanner');
   expect(ui.root.querySelectorAll('.is-far .map-pips').length).toBeGreaterThan(20);
+});
+
+it('says in words what the resources are for', async () => {
+  await open('map');
+  const goods = [...ui.root.querySelectorAll('.map-card .map-loot b')].map((b) => b.textContent);
+  expect(goods).toContain('Snacks');
+  const tips = [...ui.root.querySelectorAll<HTMLElement>('.map-strip li')].map((li) => li.title);
+  expect(tips).toHaveLength(6);
+  expect(tips[0]).toMatch(/^Snacks: .*hull/);
+});
+
+it('writes the names of regions clear of the systems, and each region once on the last card', async () => {
+  await open('map');
+  const names = [...ui.root.querySelectorAll<SVGTextElement>('.map-region')];
+  expect(names.length).toBeGreaterThan(1);
+  const systems = [...ui.root.querySelectorAll<HTMLElement>('.map-systems .map-node')];
+  for (const name of names) {
+    const [x, y] = name
+      .getAttribute('transform')!
+      .match(/-?[\d.]+/g)!
+      .map(Number) as [number, number];
+    for (const { style } of systems) {
+      const [dx, dy] = [Number.parseFloat(style.left) - x, Number.parseFloat(style.top) - y];
+      expect(Math.hypot(dx, dy), name.textContent!).toBeGreaterThan(18);
+    }
+  }
+  ui.unmount();
+  await open('map-final');
+  expect(ui.text('.map-card-kind')).toBe('The Centre of the Galaxy');
 });

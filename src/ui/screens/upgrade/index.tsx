@@ -1,9 +1,12 @@
 import './upgrade.css';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { UI } from '@/content';
-import type { RunState, UpgradeCard, UpgradeOffer } from '@/contracts';
+import { RESOURCES, UI } from '@/content';
+import type { PaletteId, RunState, UpgradeCard, UpgradeOffer } from '@/contracts';
+import { derive } from '@/core';
 import { Button, Panel, Screen } from '../../components/controls';
+import { HexNutIcon, StarIcon } from '../../components/icons';
 import { useStore } from '../../context';
+import { Backdrop } from './backdrop';
 import { canBuy, OfferCard } from './card';
 import { type Remark, remarkOn } from './remarks';
 import { doggyBag } from './state';
@@ -17,6 +20,8 @@ const TUNING = {
   armMs: 300,
   /** Room for rounding before a pantry counts as filled past its brim. */
   brimSlack: 0.05,
+  /** The sky when the app does not say which system was flown. */
+  palette: 'indigo' as PaletteId,
 };
 
 /** The accessible name the interface shell announces. */
@@ -69,25 +74,77 @@ interface OfferProps {
   choose(index: number | null): void;
 }
 
+/** Deals new cards, for scrap or on the house. Hidden unless the run offers it. */
+function Reroll({ run, offer }: Pick<OfferProps, 'run' | 'offer'>) {
+  const { actions } = useStore();
+  const dealt = useRef<UpgradeOffer | null>(null);
+  const { reroll } = offer;
+  if (!reroll || !actions.rerollUpgrades) return null;
+  const { scrap, exotic } = reroll;
+  const canPay = run.res.scrap >= scrap && run.res.exotic >= exotic;
+  return (
+    <Button
+      class="offer-reroll"
+      disabled={!canPay}
+      onClick={() => {
+        // One press, one deal, until the new cards arrive.
+        if (dealt.current === offer) return;
+        dealt.current = offer;
+        actions.rerollUpgrades?.();
+      }}
+    >
+      {TEXT.reroll}
+      <span class="offer-reroll-price ui-num">
+        {scrap === 0 && exotic === 0 && TEXT.oneFree}
+        {scrap > 0 && (
+          <span style={{ color: 'var(--c-scrap)' }}>
+            <HexNutIcon />
+            {scrap}
+            <span class="ui-sr">{RESOURCES.scrap.name}</span>
+          </span>
+        )}
+        {exotic > 0 && (
+          <span style={{ color: 'var(--c-exotic)' }}>
+            <StarIcon />
+            {exotic}
+            <span class="ui-sr">{RESOURCES.exotic.name}</span>
+          </span>
+        )}
+      </span>
+    </Button>
+  );
+}
+
 function PickOne({ run, offer, remark, choose }: OfferProps) {
   const stage = run.history.at(-1);
+  const { map } = useStore().data.value;
+  const boostFactor = map?.nodes.find((n) => n.id === stage?.nodeId)?.boostFactor ?? 1;
   const first = offer.cards.findIndex((card) => canBuy(card, run));
+  const isDraft =
+    stage?.medal !== undefined &&
+    offer.cards.every(({ cost }) => cost.scrap === 0 && cost.exotic === 0);
+  const medal = stage?.medal ?? 0;
+  const hasFreeDeal = offer.reroll?.scrap === 0 && offer.reroll.exotic === 0;
+  const line = medal === 3 && !hasFreeDeal ? TEXT.goldDealt : TEXT.draft[medal];
+  const subtitle = isDraft ? line : UI.upgrade.subtitle;
   return (
     <>
       <header class="offer-head">
         <div>
-          <h2 class="ui-heading">{UI.upgrade.title}</h2>
-          <p>{UI.upgrade.subtitle}</p>
+          <h2 class="ui-heading">
+            {offer.cards.length === 1 ? UI.upgrade.titleSingle : UI.upgrade.title}
+          </h2>
+          <p>{subtitle}</p>
         </div>
         <Purse run={run} />
       </header>
       {stage && (
         <section class="offer-report">
-          <StageSummary stage={stage} />
+          <StageSummary stage={stage} boostFactor={boostFactor} stars={run.stars} />
           {remark && <CrewRemark remark={remark} />}
         </section>
       )}
-      <div class="offer-cards">
+      <div class="offer-cards" data-count={offer.cards.length}>
         {offer.cards.map((card, i) => (
           <OfferCard
             key={i}
@@ -99,9 +156,12 @@ function PickOne({ run, offer, remark, choose }: OfferProps) {
           />
         ))}
       </div>
-      <Button class="offer-leave" autofocus={first < 0} onClick={() => choose(null)}>
-        {UI.upgrade.skip}
-      </Button>
+      <div class="offer-actions">
+        <Reroll run={run} offer={offer} />
+        <Button class="offer-leave" autofocus={first < 0} onClick={() => choose(null)}>
+          {UI.upgrade.skip}
+        </Button>
+      </div>
     </>
   );
 }
@@ -160,7 +220,7 @@ function Kiosk({ run, offer, remark, choose }: OfferProps) {
 
 /** What the player buys between stages: one of three cards, or anything at a snack kiosk. */
 export function UpgradeScreen() {
-  const { run, offer } = useStore().data.value;
+  const { run, offer, nextSystem } = useStore().data.value;
   const choose = useChoice(offer);
   const ref = useNumberKeys();
   if (!run || !offer) {
@@ -181,7 +241,11 @@ export function UpgradeScreen() {
   const remark = stage ? remarkOn(stage, run.config.seed, { isKiosk, isGift }) : null;
   const Offer = isKiosk ? Kiosk : PickOne;
   return (
-    <Screen label={LABEL} dim class="offer">
+    <Screen label={LABEL} class="offer">
+      <Backdrop
+        palette={nextSystem?.backdrop.palette ?? TUNING.palette}
+        seed={derive(run.config.seed, 'counter', run.history.length)}
+      />
       <div class="offer-page" ref={ref} data-interactive>
         <Offer run={run} offer={offer} remark={remark} choose={choose} />
       </div>

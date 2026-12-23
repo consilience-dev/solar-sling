@@ -58,6 +58,8 @@ describe.each(FULL)('harvest arcs, %s', (id) => {
         radii.slice(1).forEach((r, i) => {
           expect(r - radii[i]!).toBeGreaterThanOrEqual(5 - 1e-9);
         });
+        // A star only has the one arc at the edge of its heat.
+        if (spec.bodies[arcs[0]![0]!.body]!.heat) continue;
         all++;
         if (radii.length > 1) several++;
       }
@@ -74,9 +76,7 @@ describe.each(FULL)('harvest arcs, %s', (id) => {
 
   it('leave healing and rare finds at the innermost radius only', () => {
     for (const spec of specs) {
-      const snacks = lootTotals(spec).snacks!;
-      expect(snacks).toBeGreaterThanOrEqual(1);
-      expect(snacks).toBeLessThanOrEqual(1.5);
+      expect([1, 2]).toContain(lootTotals(spec).snacks);
       const inner = new Map(arcsOf(spec).map((arcs) => [arcs[0]![0]!.body, arcs[0]![0]!.r]));
       for (const k of spec.pickups.filter((q) => q.kind === 'snacks')) {
         expect(k.r).toBe(inner.get(k.body));

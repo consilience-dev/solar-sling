@@ -69,6 +69,24 @@ describe('events', () => {
     }
   });
 
+  it('keeps the perfect fanfare for releases that really gained speed', () => {
+    type Release = Extract<GameEvent, { type: 'tetherRelease' }>;
+    const play = (quality: Release['quality'], dw: number) => {
+      const { ctx, engine } = setup();
+      const before = ctx.sources.length;
+      const dip = vi.spyOn(engine.duckBus, 'dip');
+      const rest = { body: 0, w: 1, bearing: 0, forced: false };
+      engine.handleEvents([{ type: 'tetherRelease', quality, dw, ...rest }]);
+      return { voices: ctx.sources.length - before, dips: dip.mock.calls.length };
+    };
+    const quiet = play('ok', 0);
+    expect(quiet.dips).toBe(0);
+    for (const dw of [-0.2, 0, 0.0099]) expect(play('perfect', dw), `${dw}`).toEqual(quiet);
+    const fanfare = play('perfect', 0.01);
+    expect(fanfare.dips).toBe(1);
+    expect(fanfare.voices).toBeGreaterThan(quiet.voices);
+  });
+
   it('plays every interface sound', () => {
     for (const id of UI_IDS) {
       const { ctx, engine } = setup();
@@ -101,6 +119,28 @@ describe('engine', () => {
     }
     expect(engine.synth.pool.peak).toBe(ONE_SHOT_VOICES);
   });
+
+  it.each(['ending', 'title', 'map', 'upgrade'] as const)(
+    'stops the hum, the spin ticks and the heartbeat when a flight ends in %s',
+    (menu) => {
+      /** Voices started in ten seconds of the menu, after a flight that sounded like `last`. */
+      const after = (last: Parameters<typeof params>[0]) => {
+        const { ctx, engine, run } = setup();
+        engine.setMode('transit');
+        run(1, () => engine.setParams(params(last)));
+        engine.setMode(menu);
+        expect(engine.humLevel).toBe(0);
+        run(8);
+        const before = ctx.sources.length;
+        run(10);
+        return ctx.sources.length - before;
+      };
+      const calm = after({ w: 1 });
+      expect(after({ w: 1, tetherOmega: 6, tetherHeat: 0.95, danger: 1, dwPreview: 0.4 })).toBe(
+        calm,
+      );
+    },
+  );
 
   it('creates no nodes for continuous layers', () => {
     const { ctx, engine } = setup();

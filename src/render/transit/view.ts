@@ -25,7 +25,7 @@ const TUNING = {
   neutronTemp: 25000,
   /** Distant starlight from the coreward side, so planets of a dark system still show their shape. */
   starlight: { x: 0, y: 4000, z: 1500, tempK: 7500, intensity: 0.45 },
-  /** Extra sunlight on the bodies only, so their day side holds up against a bright sky. */
+  /** Extra sunlight on planets only, so their day side holds up against a bright sky. */
   daylight: 2.3,
   defaultHeightPx: 1080,
   /** The saucer is drawn at least this wide on a 1080 line screen. Its collision size stays the same. */
@@ -34,6 +34,8 @@ const TUNING = {
   shadeSize: 1.5,
   /** Slightly under neutral, so the painted sky stays behind the gameplay marks. */
   exposure: 0.8,
+  /** The dock is drawn at least this tall, as a share of the view height. */
+  dockShare: 0.06,
   shipWidthSu: 2 * SHIP_RADIUS_SU,
   /** Longest step taken in one frame, s. */
   maxDt: 0.1,
@@ -59,7 +61,7 @@ interface Stage {
   spinners: Array<{ view: SpinningView; phase0: number; angVel: number }>;
   lights: LightInfo[];
   /** The same lights at `daylight` strength. They share their positions with `lights`. */
-  bodyLights: LightInfo[];
+  planetLights: LightInfo[];
   /** Body each light sits on, -1 for the distant starlight. */
   lightBodies: number[];
   backdrop: Backdrop;
@@ -129,7 +131,17 @@ export function createTransitView(host: ViewHost): TransitSceneView {
     hullFraction: 1,
     mode: 'transit',
   };
-  const held = { x: 0, y: 0, vx: 0, vy: 0, ring: 0, id: 0, spin: 0 };
+  const nextRing = { x: 0, y: 0, ring: 0 };
+  const held: NonNullable<CameraFollow['tether']> = {
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    ring: 0,
+    id: 0,
+    beta: 0,
+    next: null,
+  };
   const follow: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0, tether: null };
   const bodyFrame = {
     time: 0,
@@ -171,7 +183,14 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       held.vy = at.vy;
       held.ring = f.ringRadius(body, curr);
       held.id = body.id;
-      held.spin = power.level;
+      held.beta = Math.tanh(curr.tWIn);
+      const goal = f.spec.bodies[f.next];
+      held.next = goal ? nextRing : null;
+      if (goal) {
+        nextRing.x = f.bodies[f.next]!.x;
+        nextRing.y = f.bodies[f.next]!.y;
+        nextRing.ring = f.ringRadius(goal, curr);
+      }
       follow.tether = held;
     }
     rig.update(follow, info.dt, info.time, ctx.quality.shake, simDt);
@@ -229,7 +248,7 @@ export function createTransitView(host: ViewHost): TransitSceneView {
             : [];
         }),
         lights,
-        bodyLights: lights.map((l) => ({
+        planetLights: lights.map((l) => ({
           ...l,
           color: l.color.clone().multiplyScalar(TUNING.daylight),
         })),
@@ -237,7 +256,7 @@ export function createTransitView(host: ViewHost): TransitSceneView {
         backdrop,
         ship,
         layers,
-        effects: new TransitEffects(),
+        effects: new TransitEffects(marks.wound),
       };
       rig.reset();
       power.reset();
@@ -258,7 +277,7 @@ export function createTransitView(host: ViewHost): TransitSceneView {
         frame: f,
         bodies,
         lights,
-        bodyLights,
+        planetLights,
         lightBodies,
         backdrop,
         layers,
@@ -271,8 +290,10 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       // Nothing was drawn for a while (a hidden tab, a test that skips ahead): start on the ship.
       if (passed > TUNING.skipped) rig.reset();
       lastT = f.t;
-      power.update(prev, curr, f, preview, simDt);
-      effects.handle(events, f, power, Math.min(simDt, TUNING.effectRate * info.dt));
+      // After the last tick the sim stands still, but the crash or the docking still has to play out.
+      const effectDt = curr.outcome ? info.dt : Math.min(simDt, TUNING.effectRate * info.dt);
+      power.update(prev, curr, f, preview, curr.outcome ? info.dt : simDt);
+      effects.handle(events, f, power, effectDt);
       rig.addShake(effects.shake);
       rig.punch(effects.punch * ctx.quality.shake);
       moveCamera(f, curr, info, simDt);
@@ -284,16 +305,18 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       });
       bodyFrame.time = info.time;
       bodyFrame.dt = info.dt;
-      bodyFrame.lights = bodyLights;
       bodyFrame.modeBlend = host.modeBlend;
       for (const { view, phase0, angVel } of stage.spinners) view.setSpin(phase0 + angVel * f.t);
       for (let i = 0; i < bodies.length; i++) {
         const at = f.bodies[i]!;
         bodies[i]!.object.position.set(at.x, at.y, LAYER_Z.bodies);
-        bodies[i]!.update(bodyFrame, at.radius);
+        bodyFrame.lights = stage.spec.bodies[i]!.visual.type === 'planet' ? planetLights : lights;
+        const docks = stage.spec.dock?.body === i;
+        const least = docks ? 0.5 * TUNING.dockShare * f.viewHeight : 0;
+        bodies[i]!.update(bodyFrame, Math.max(at.radius, least));
       }
       bodyFrame.lights = lights;
-      bodyFrame.dt = simDt;
+      bodyFrame.dt = curr.outcome ? info.dt : simDt;
       drawShip(stage, curr);
       for (const layer of layers) layer.update(prev, curr, info, events);
 

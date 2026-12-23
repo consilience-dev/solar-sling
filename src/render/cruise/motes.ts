@@ -1,6 +1,7 @@
 import {
   AdditiveBlending,
   GLSL3,
+  Group,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Mesh,
@@ -9,7 +10,6 @@ import {
   ShaderMaterial,
   Vector3,
 } from 'three';
-import { C_CU } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import { TIERS } from '../core/quality';
 import type { RenderContext } from '../core/types';
@@ -17,67 +17,98 @@ import frag from './glsl/motes.frag.glsl?raw';
 import vert from './glsl/motes.vert.glsl?raw';
 import type { CruisePose } from './pose';
 
-const TUNING = { count: 900, brightness: [0.6, 3] as const };
-const DEFINES = {
-  MOTE_BOX: '260.0',
-  /** Seconds of the camera's exposure. */
-  MOTE_EXPOSURE: '0.03',
-  MOTE_SIZE: '0.05',
+const TUNING = {
+  brightness: [0.6, 3] as const,
+  /** Brightness at a standstill, per cu/s of speed on screen, and at most. */
+  gain: { rest: 0.4, perSpeed: 0.0024, max: 1.6 },
 };
 
-/** Fine dust streaming past the ship: the honest version of warp streaks. */
+/**
+ * Three depths of dust. Streaks close to the ship carry the speed, fine dust fills the space, and
+ * large grains far out slide slowly past, which shows how wide the space is.
+ * BOX is the size of the repeating volume in cu, EXPOSURE the camera's exposure in seconds, SIZE the
+ * grain in cu, and HOLD how much of its light a long streak keeps.
+ */
+const LAYERS = [
+  { name: 'near', count: 420, box: 130, exposure: 0.05, size: 0.05, maxPx: 3.4, hold: 30 },
+  { name: 'dust', count: 900, box: 280, exposure: 0.03, size: 0.05, maxPx: 2.6, hold: 8 },
+  { name: 'far', count: 700, box: 1500, exposure: 0.03, size: 0.5, maxPx: 2, hold: 12 },
+] as const;
+
+const float = (x: number) => x.toFixed(4);
+
+/** Dust streaming past the ship: the honest version of warp streaks. */
 export class CruiseMotes {
-  readonly object: Mesh<InstancedBufferGeometry, ShaderMaterial>;
+  readonly object = new Group();
   private readonly velocity = { value: new Vector3() };
   private readonly ship = { value: new Vector3() };
   private readonly pxPerUnit = { value: 1 };
+  private readonly gain = { value: 1 };
 
   constructor(ctx: RenderContext, seed: number) {
-    const count = Math.round(TUNING.count * TIERS[ctx.quality.tier].particles);
-    const rng = makeRng(seed).fork('cruise-motes');
-    const motes = new Float32Array(count * 4);
-    const [lo, hi] = TUNING.brightness;
-    for (let i = 0; i < count; i++) {
-      motes.set([rng.float(), rng.float(), rng.float(), lo + (hi - lo) * rng.float() ** 3], i * 4);
-    }
-    const quad = new PlaneGeometry(2, 2);
-    const geometry = new InstancedBufferGeometry();
-    geometry.setIndex(quad.index);
-    geometry.setAttribute('position', quad.getAttribute('position'));
-    geometry.setAttribute('aMote', new InstancedBufferAttribute(motes, 4));
-    geometry.instanceCount = count;
-    const material = new ShaderMaterial({
-      glslVersion: GLSL3,
-      vertexShader: ctx.glsl(vert),
-      fragmentShader: frag,
-      uniforms: {
-        ...ctx.shared,
-        uVelocity: this.velocity,
-        uShip: this.ship,
-        uPxPerUnit: this.pxPerUnit,
-      },
-      defines: DEFINES,
-      transparent: true,
-      blending: AdditiveBlending,
-      depthWrite: false,
-      side: 2,
-    });
-    this.object = new Mesh(geometry, material);
     this.object.name = 'cruise-motes';
-    this.object.frustumCulled = false;
-    this.object.renderOrder = 50;
+    const rng = makeRng(seed).fork('cruise-motes');
+    const [lo, hi] = TUNING.brightness;
+    for (const layer of LAYERS) {
+      const count = Math.round(layer.count * TIERS[ctx.quality.tier].particles);
+      const motes = new Float32Array(count * 4);
+      for (let i = 0; i < count; i++) {
+        const light = lo + (hi - lo) * rng.float() ** 3;
+        motes.set([rng.float(), rng.float(), rng.float(), light], i * 4);
+      }
+      const quad = new PlaneGeometry(2, 2);
+      const geometry = new InstancedBufferGeometry();
+      geometry.setIndex(quad.index);
+      geometry.setAttribute('position', quad.getAttribute('position'));
+      geometry.setAttribute('aMote', new InstancedBufferAttribute(motes, 4));
+      geometry.instanceCount = count;
+      const material = new ShaderMaterial({
+        glslVersion: GLSL3,
+        vertexShader: ctx.glsl(vert),
+        fragmentShader: frag,
+        uniforms: {
+          ...ctx.shared,
+          uVelocity: this.velocity,
+          uShip: this.ship,
+          uPxPerUnit: this.pxPerUnit,
+          uGain: this.gain,
+        },
+        defines: {
+          MOTE_BOX: float(layer.box),
+          MOTE_EXPOSURE: float(layer.exposure),
+          MOTE_SIZE: float(layer.size),
+          MOTE_MAX_PX: float(layer.maxPx),
+          MOTE_HOLD: float(layer.hold),
+        },
+        transparent: true,
+        blending: AdditiveBlending,
+        depthWrite: false,
+        side: 2,
+      });
+      const mesh = new Mesh(geometry, material);
+      mesh.name = `cruise-motes-${layer.name}`;
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 50;
+      this.object.add(mesh);
+    }
   }
 
-  update(pose: CruisePose, speedFloor: number, camera: PerspectiveCamera): void {
-    const speed = C_CU * (speedFloor + (1 - speedFloor) * pose.beta);
+  /** `speed` is what the player sees, cu per real second. */
+  update(pose: CruisePose, speed: number, camera: PerspectiveCamera): void {
+    const { rest, perSpeed, max } = TUNING.gain;
     this.velocity.value.copy(pose.heading).multiplyScalar(speed);
     this.ship.value.copy(pose.position);
     this.pxPerUnit.value = Math.tan((camera.fov * Math.PI) / 360) / 540;
+    this.gain.value = Math.min(max, rest + perSpeed * speed);
   }
 
   dispose(): void {
     this.object.removeFromParent();
-    this.object.geometry.dispose();
-    this.object.material.dispose();
+    for (const mesh of this.object.children as Array<
+      Mesh<InstancedBufferGeometry, ShaderMaterial>
+    >) {
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
   }
 }

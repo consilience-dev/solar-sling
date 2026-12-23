@@ -1,39 +1,58 @@
-import type { LegDestination } from '@/contracts/cruise';
 import type { Vec3 } from '@/contracts/math';
-
-/** A straight course from the origin to (x, y) on the far plane. */
-export interface CourseLine {
-  /** Index into the leg's destinations. */
-  destination: number;
-  kind: 'true' | 'level';
-  x: number;
-  y: number;
-}
-
-/** True and level line of every destination (04-cruise-spec §2). */
-export function linesOf(destinations: readonly LegDestination[]): CourseLine[] {
-  return destinations.flatMap(({ x, y }, destination): CourseLine[] => [
-    { destination, kind: 'true', x, y },
-    { destination, kind: 'level', x, y: 0 },
-  ]);
-}
-
-export function pointOn(line: CourseLine, z: number, length: number): Vec3 {
-  const f = z / length;
-  return { x: line.x * f, y: line.y * f, z };
-}
-
-/** Shortest distance from `p` to the line. */
-export function distanceToLine(line: CourseLine, p: Vec3, length: number): number {
-  const f =
-    (p.x * line.x + p.y * line.y + p.z * length) /
-    (line.x * line.x + line.y * line.y + length * length);
-  return distance(p, pointOn(line, f * length, length));
-}
+import { clamp, cos, lerp, sin } from '@/core/dmath';
 
 export function distance(a: Vec3, b: Vec3): number {
   const dx = a.x - b.x;
   const dy = a.y - b.y;
   const dz = a.z - b.z;
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+export const minus = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+export const dot = (a: Vec3, b: Vec3): number => a.x * b.x + a.y * b.y + a.z * b.z;
+
+export const mix = (a: Vec3, b: Vec3, t: number): Vec3 => ({
+  x: lerp(a.x, b.x, t),
+  y: lerp(a.y, b.y, t),
+  z: lerp(a.z, b.z, t),
+});
+
+/** Moves `reach` sideways at `angle` (0 = east, a quarter turn = north) and `dz` ahead. */
+export const offset = (p: Vec3, reach: number, angle: number, dz = 0): Vec3 => ({
+  x: p.x + reach * cos(angle),
+  y: p.y + reach * sin(angle),
+  z: p.z + dz,
+});
+
+/** Point of the segment a..b nearest to `p`, as a fraction of its length. */
+export function nearestOnSegment(a: Vec3, b: Vec3, p: Vec3): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const dz = b.z - a.z;
+  const along = (p.x - a.x) * dx + (p.y - a.y) * dy + (p.z - a.z) * dz;
+  return clamp(along / (dx * dx + dy * dy + dz * dz), 0, 1);
+}
+
+export const distanceToSegment = (a: Vec3, b: Vec3, p: Vec3): number =>
+  distance(p, mix(a, b, nearestOnSegment(a, b, p)));
+
+/** Shortest distance between the segments a..b and p..q. */
+export function segmentDistance(a: Vec3, b: Vec3, p: Vec3, q: Vec3): number {
+  // The nearest points are either inside both segments, or one of them is an end.
+  const least = Math.min(
+    distanceToSegment(a, b, p),
+    distanceToSegment(a, b, q),
+    distanceToSegment(p, q, a),
+    distanceToSegment(p, q, b),
+  );
+  const u = minus(b, a);
+  const v = minus(q, p);
+  const w = minus(a, p);
+  const [uu, uv, vv, uw, vw] = [dot(u, u), dot(u, v), dot(v, v), dot(u, w), dot(v, w)];
+  const spread = uu * vv - uv * uv;
+  if (spread <= 0) return least;
+  const s = (uv * vw - vv * uw) / spread;
+  const t = (uu * vw - uv * uw) / spread;
+  const isInside = s > 0 && s < 1 && t > 0 && t < 1;
+  return isInside ? Math.min(least, distance(mix(a, b, s), mix(p, q, t))) : least;
 }

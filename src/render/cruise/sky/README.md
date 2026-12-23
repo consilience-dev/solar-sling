@@ -24,8 +24,11 @@ Elsewhere, call `createCruiseSky(backdrop, ctx)`. Then `update(frame, progress)`
 | Shape of the galaxy                      | `MODEL` in `bake.ts`                                |
 | Brightness at a distance from the centre | `TUNING.gain` in `galaxy.ts`                        |
 | Gas, haze, region tint                   | `DEFINES` in `sky.ts`, `TUNING.clouds` in `bake.ts` |
+| Warm band, indigo darks                  | `BAND_*` and `TUNING.indigo` in `sky.ts`            |
+| Dust lanes along the band                | `LANE*` in `MODEL` in `bake.ts`                     |
+| How bright the glow may get              | `TUNING.glowCap` in `sky.ts`                        |
 | Star counts, colours, brightness         | `STAR_COUNTS` and `TUNING` in `stars.ts`            |
 
 ## Checks
 
-`npm run shots -- --filter sky-` draws the pictures. `sky-checks` fails if a star is more than 1e-4 from `core/lorentz.aberrate` or if the sky at rest differs from its bake. `sky-bake-faces` fails on visible cube seams.
+`npm run shots -- --filter sky-` draws the pictures. `sky-checks` fails if a star is more than 1e-4 from `core/lorentz.aberrate` or if the sky at rest differs from its bake. `sky-bake-faces` fails on visible cube seams. The four `sky-brightness-*` shots measure the finished frame at five speeds and fail if any patch of the glow is brighter than 0.70 of white, or 0.80 with the stars on.

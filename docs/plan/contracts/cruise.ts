@@ -2,7 +2,7 @@ import type { BalanceConfig } from './balance';
 import type { GameEvent } from './events';
 import type { RegionId } from './galaxy';
 import type { ResourceKind, Resources, ShipStats } from './run';
-import type { PaletteId } from './system';
+import type { PaletteId, SkyPlace } from './system';
 
 /** Cruise = the 3D flight between systems. Full semantics: 04-cruise-spec.md. Frame: +z coreward, see units.ts. */
 
@@ -14,6 +14,8 @@ export interface LegDestination {
   captureRadius: number;
   /** Centres of the approach rings, nearest first; ring radius is LegSpec.ringRadius. Flat array x,y,z per ring. */
   rings: number[];
+  /** Optional (v7, CCR SKY-1): the sky of the system this destination leads to. */
+  place?: SkyPlace;
 }
 
 export type CruiseHazard =
@@ -57,6 +59,8 @@ export interface CruiseBackdrop {
   lateralTo: number;
   paletteFrom: PaletteId;
   paletteTo: PaletteId;
+  /** Optional (v7, CCR SKY-1): the sky of the system the leg leaves. */
+  placeFrom?: SkyPlace;
   /** 0..1 local star density (rises toward the core). */
   starDensity: number;
   nebulae: NebulaSpec[];

@@ -1,8 +1,11 @@
+import { Vector3 } from 'three';
 import type { GameEvent, ReleasePreview, SystemSpec, TransitState } from '@/contracts';
 import { atanh } from '@/core/dmath';
 import { transit } from '@/sim';
 import { defaultPostParams } from '../../post/params';
 import type { ShotContext, ShotDef } from '../../shots/types';
+import { LAYERS, skySubject, viewWindow } from '../backdrop/compose';
+import type { PlaceKind } from '../backdrop/place-types';
 import { createTransitView } from '../index';
 import {
   COAST,
@@ -14,7 +17,6 @@ import {
   near,
   previewOf,
   type Start,
-  snapshot,
   transitSim,
 } from './flights';
 
@@ -43,7 +45,7 @@ function film(
   flyUntil(s, hold ? HOLD : COAST, (now, preview) => {
     if (ticks++ % pace === 0) {
       const last = frames.at(-1)?.[1] ?? now;
-      frames.push([snapshot(last), snapshot(now)]);
+      frames.push([transitSim.clone(last), transitSim.clone(now)]);
     }
     return frames.length >= LEAD_IN && done(now, preview);
   });
@@ -55,7 +57,13 @@ async function render(
   spec: SystemSpec,
   flight: Flight,
   /** Events and how many frames before the picture they happen. */
-  extra: { events?: (s: TransitState) => GameEvent[]; ago?: number; state?: Extras } = {},
+  extra: {
+    events?: (s: TransitState) => GameEvent[];
+    ago?: number;
+    state?: Extras;
+    /** Slides the play layer over the sky, so the ship lies at this spot of the painting. */
+    over?: { x: number; y: number };
+  } = {},
 ): Promise<void> {
   const { ctx, width, height } = shot;
   const post = defaultPostParams();
@@ -73,6 +81,23 @@ async function render(
     const events = left === extra.ago ? (extra.events?.(curr) ?? []) : [];
     view.update(prev, curr, { alpha: 1, dt: FRAME, time }, events, previewOf(curr), path, count);
   });
+  if (extra.over) {
+    const { camera } = view;
+    camera.updateMatrixWorld();
+    const { x, y } = flight.at(-1)![1];
+    const ship = new Vector3(x, y, 0);
+    const depth = ship.clone().project(camera).z;
+    const at = (ndcX: number, ndcY: number) => new Vector3(ndcX, ndcY, depth).unproject(camera);
+    const { x: camX, y: camY } = camera.position;
+    const viewHeight = at(0, 1).distanceTo(at(0, -1));
+    const sky = viewWindow(LAYERS.sky, camX, camY, viewHeight, width / height);
+    const spot = at(
+      (2 * (extra.over.x - sky.shiftX)) / sky.spanX,
+      (2 * (extra.over.y - sky.shiftY)) / sky.spanY,
+    );
+    camera.position.add(ship.sub(spot));
+    camera.updateMatrixWorld();
+  }
   shot.present(view.scene, view.camera, { exposure: post.exposure });
   view.dispose();
 }
@@ -84,23 +109,34 @@ const shot = (id: string, setup: ShotDef['setup']): ShotDef => ({
   setup,
 });
 
-/** Holds on for `seconds`, so the line reels in and the spin builds up. */
-const held = (seconds: number, pace = 2) => {
-  let ticks = 0;
-  return () => ++ticks > seconds * 120 - LEAD_IN * pace;
-};
+/** Holds on until this share of the line's sweep is used up. The spin is fastest just before 1. */
+const held = (share: number) => (s: TransitState) => s.tSweep > share * s.stats.maxTetherAngle;
 
-const release = (s: TransitState, dw: number): GameEvent => ({
+const release = (s: TransitState, dw: number, lost = false): GameEvent => ({
   type: 'tetherRelease',
   body: s.tBody,
   dw,
   w: s.w,
   bearing: s.bearing,
-  forced: false,
-  quality: 'perfect',
+  forced: lost,
+  quality: lost ? 'bad' : 'perfect',
 });
 
+/** Worst case for reading the play layer: a swing right on the brightest part of a kind of sky. */
+const overSubject = (kind: PlaceKind, seed: number, name: string = kind): ShotDef =>
+  shot(`over-${name}`, (s) => {
+    const backdrop = { ...fxSunlike.backdrop, kind, seed };
+    const spec: SystemSpec = { ...fxSunlike, backdrop };
+    const start = near(spec, 2, 24, -1.9, 0.6, 1.2);
+    const flight = film(spec, start, true, (_, p) => p !== null && p.dw > 0.12);
+    return render(s, spec, flight, { over: skySubject(kind, seed)! });
+  });
+
 const shots: ShotDef[] = [
+  overSubject('cluster', 977, 'young-cluster'),
+  overSubject('cluster', 55862, 'old-cluster'),
+  overSubject('bulge', 977),
+  overSubject('halo', 977),
   shot('sunlike-wide', (s) =>
     render(s, fxSunlike, film(fxSunlike, { x: 46, y: -96, w: 1.0, bearing: 0.25 }, false)),
   ),
@@ -172,17 +208,35 @@ const shots: ShotDef[] = [
     }),
   ),
   shot('spin', (s) =>
-    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.6, 1.2), true, held(1.8)), {
+    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.6, 1.2), true, held(0.4)), {
       state: { combo: 3, comboTimer: 0.9, dwEarned: 0.16 },
     }),
   ),
   shot('spin-full', (s) =>
-    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(3.2)), {
-      state: { combo: 6, comboTimer: 0.6, dwEarned: 0.32 },
-    }),
+    render(
+      s,
+      fxSunlike,
+      film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(0.92)),
+      {
+        state: { combo: 6, comboTimer: 0.6, dwEarned: 0.32 },
+      },
+    ),
+  ),
+  shot('spin-wound', (s) =>
+    render(
+      s,
+      fxSunlike,
+      film(
+        fxSunlike,
+        near(fxSunlike, 3, 12, -1.9, 0.9, 1.2),
+        true,
+        (now) => now.tRadius < 7.51 && now.tSweep > 0.97 * now.stats.maxTetherAngle,
+      ),
+      { state: { dwEarned: 0.2 } },
+    ),
   ),
   shot('spin-star', (s) =>
-    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 0, 60, -1.9, 0.9, 1.2), true, held(2.4)), {
+    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 0, 60, -1.9, 0.9, 1.2), true, held(0.3)), {
       state: { dwEarned: 0.05 },
     }),
   ),
@@ -190,7 +244,7 @@ const shots: ShotDef[] = [
     render(
       s,
       fxSunlike,
-      film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(3.2, 6), 6),
+      film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(0.92), 6),
       { state: { combo: 6, comboTimer: 0.6, dwEarned: 0.32 } },
     ),
   ),
@@ -204,5 +258,15 @@ const shots: ShotDef[] = [
       ],
     }),
   ),
+  shot('spin-lost', (s) => {
+    const flight = film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(0.85));
+    const free = transitSim.clone(flight.at(-1)![1]);
+    for (let i = 0; i < 9; i++) {
+      const from = transitSim.clone(free);
+      for (let k = 0; k < 2; k++) transitSim.step(free, COAST);
+      flight.push([from, transitSim.clone(free)]);
+    }
+    return render(s, fxSunlike, flight, { ago: 8, events: (now) => [release(now, -0.1, true)] });
+  }),
 ];
 export default shots;

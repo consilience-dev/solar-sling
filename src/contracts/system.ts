@@ -250,8 +250,20 @@ export interface EntryLane {
   label: 'port' | 'centre' | 'starboard';
 }
 
+/** Optional (v7, CCR SKY-1): the kind of place a system sits in, chosen by PG for the 2D and 3D skies. */
+export type PlaceKind = 'nebula' | 'open' | 'plane' | 'cluster' | 'halo' | 'bulge' | 'darkCloud' | 'remnant';
+/** What the sky of a system shows. The painted 2D sky and the 3D flight sky draw the same one. */
+export interface SkyPlace {
+  kind: PlaceKind;
+  seed: number;
+  palette: PaletteId;
+  accent: PaletteId | null;
+}
+
 /** Painted backdrop behind the system (rendered once per stage). */
 export interface BackdropSpec {
+  /** Optional (v7, CCR SKY-1). Absent = 'nebula'. */
+  kind?: PlaceKind;
   palette: PaletteId;
   /** Secondary palette blended in, or null. */
   accent: PaletteId | null;

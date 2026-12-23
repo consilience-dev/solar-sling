@@ -1,15 +1,43 @@
-import { CircleGeometry, Mesh, MeshBasicMaterial, OrthographicCamera, Scene, Vector3 } from 'three';
+import {
+  CircleGeometry,
+  DataUtils,
+  Mesh,
+  MeshBasicMaterial,
+  OrthographicCamera,
+  Scene,
+  Vector3,
+} from 'three';
 import type { BackdropSpec, PaletteId } from '@/contracts';
 import type { ShotContext, ShotDef } from '../../shots/types';
 import { createBackdrop } from './backdrop';
 import { createBake } from './bake';
+import { skySubject } from './compose';
+import type { PlaceKind, SkySpec } from './place-types';
 
 const VIEW_HEIGHT = 600;
 const EXPECT = { minLuma: 0.03, maxLuma: 0.45, minCoverage: 0.97, maxClipped: 0.02 };
+/**
+ * The sky around Sagittarius A*, and the check that it stays dark: of the half of the painting that
+ * lies away from the core glow, at most `maxShare` may be fire-coloured (red above `redOverBlue`
+ * times blue). Its own hot clouds are; open sky is not.
+ */
+const SGRA = {
+  spec: {
+    palette: 'abyss',
+    accent: 'violet',
+    seed: 21,
+    nebulaDensity: 0.6,
+    starDensity: 0.95,
+    features: ['coreGlow'],
+  } satisfies BackdropSpec,
+  size: 64,
+  redOverBlue: 2,
+  maxShare: 0.16,
+};
 
 function show(
   shot: ShotContext,
-  spec: BackdropSpec,
+  spec: SkySpec,
   view: { x?: number; y?: number; height?: number } = {},
   decorate?: (scene: Scene) => void,
 ): void {
@@ -53,7 +81,60 @@ const LAYERING: BackdropSpec = {
   features: ['distantCluster'],
 };
 
-const single = (id: string, spec: BackdropSpec): ShotDef => ({
+/** One sky per kind of place, in palettes that suit it. */
+const KINDS: Array<[Exclude<PlaceKind, 'nebula'>, PaletteId, PaletteId, number]> = [
+  ['open', 'indigo', 'teal', 1054],
+  ['cluster', 'abyss', 'amber', 1054],
+  ['halo', 'violet', 'indigo', 1285],
+  ['remnant', 'emerald', 'teal', 1131],
+  ['plane', 'abyss', 'amber', 1054],
+  ['darkCloud', 'crimson', 'rose', 977],
+  ['bulge', 'violet', 'indigo', 1285],
+];
+
+const place = (kind: PlaceKind, palette: PaletteId, accent: PaletteId, seed: number): SkySpec => ({
+  kind,
+  palette,
+  accent,
+  seed,
+  nebulaDensity: 0.6,
+  starDensity: 0.5,
+  features: [],
+});
+
+/** Saucer-sized marks (24 px and 12 px), to check that they still pop. */
+function marks(scene: Scene, spots: ReadonlyArray<readonly [number, number, number]>): void {
+  for (const [x, y, r] of spots) {
+    const mark = new Mesh(new CircleGeometry(r, 32), new MeshBasicMaterial({ color: '#c9d3e0' }));
+    mark.position.set(x, y, 0);
+    scene.add(mark);
+  }
+}
+
+/** The marks right on the brightest part of a kind's subject. */
+const underShip = (
+  kind: PlaceKind,
+  palette: PaletteId,
+  accent: PaletteId,
+  seed: number,
+): ShotDef => ({
+  id: `backdrop-kind-${kind}-ship`,
+  expect: EXPECT,
+  setup: (shot) =>
+    show(shot, place(kind, palette, accent, seed), {}, (scene) => {
+      const at = skySubject(kind, seed)!;
+      const x = at.x * VIEW_HEIGHT;
+      const y = at.y * VIEW_HEIGHT;
+      marks(scene, [
+        [x, y, 10],
+        [x + 60, y + 30, 5],
+        [x - 90, y - 40, 10],
+        [-x, -y, 10],
+      ]);
+    }),
+});
+
+const single = (id: string, spec: SkySpec): ShotDef => ({
   id,
   expect: EXPECT,
   setup: (shot) => show(shot, spec),
@@ -61,6 +142,12 @@ const single = (id: string, spec: BackdropSpec): ShotDef => ({
 
 const shots: ShotDef[] = [
   ...PALETTES.map(([palette, rest]) => single(`backdrop-${palette}`, { palette, ...rest })),
+  ...KINDS.map(([kind, palette, accent, seed]) =>
+    single(`backdrop-kind-${kind}`, place(kind, palette, accent, seed)),
+  ),
+  underShip('cluster', 'crimson', 'rose', 977),
+  underShip('halo', 'crimson', 'rose', 977),
+  underShip('bulge', 'crimson', 'rose', 977),
   single('backdrop-features', {
     palette: 'indigo',
     accent: 'rose',
@@ -93,6 +180,31 @@ const shots: ShotDef[] = [
     starDensity: 1,
     features: ['coreGlow'],
   }),
+  {
+    // Fails when the red tail of the core glow washes over the whole sky: the abyss must stay indigo.
+    id: 'backdrop-sgra',
+    expect: EXPECT,
+    setup(shot) {
+      const bake = createBake(SGRA.spec, shot.ctx);
+      bake.paint();
+      const texels = bake.sample(SGRA.size);
+      bake.dispose();
+      // Rows run from the bottom of the painting up, and the glow sits at the top.
+      const count = (SGRA.size * SGRA.size) / 2;
+      let warm = 0;
+      for (let i = 0; i < count; i++) {
+        const red = DataUtils.fromHalfFloat(texels[4 * i]!);
+        const blue = DataUtils.fromHalfFloat(texels[4 * i + 2]!);
+        if (red > SGRA.redOverBlue * blue) warm++;
+      }
+      const share = warm / count;
+      if (share > SGRA.maxShare)
+        throw new Error(
+          `fire tones cover ${(100 * share).toFixed(1)}% of the sky away from the core glow`,
+        );
+      show(shot, SGRA.spec);
+    },
+  },
   single('backdrop-sparse', {
     palette: 'indigo',
     accent: 'teal',
@@ -124,20 +236,13 @@ const shots: ShotDef[] = [
         },
         {},
         (scene) => {
-          for (const [x, y, r] of [
+          marks(scene, [
             [-250, 40, 10],
             [60, 10, 10],
             [60, 150, 10],
             [-120, 90, 5],
             [250, -40, 5],
-          ] as const) {
-            const mark = new Mesh(
-              new CircleGeometry(r, 32),
-              new MeshBasicMaterial({ color: '#c9d3e0' }),
-            );
-            mark.position.set(x, y, 0);
-            scene.add(mark);
-          }
+          ]);
         },
       ),
   },

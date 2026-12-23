@@ -15,18 +15,19 @@ import { Screen } from '../../components/controls';
 import { BurgerIcon, RESOURCE_ICON } from '../../components/icons';
 import { useStore } from '../../context';
 import { formatBeta, fraction } from '../../format';
+import { prepare, SystemMark } from './art';
 import { Loot, Pips, SystemCard } from './card';
 import { paintGalaxy, regionColour } from './galaxy-paint';
-import { ARCHETYPE_TINT, Glyph, LifeRing, SaucerMark, Shape, Star } from './glyphs';
+import { ARCHETYPE_TINT, LifeRing, SaucerMark, Star } from './glyphs';
 import { type ChartLayout, layoutChart, pointOn, routeCurve } from './layout';
 import {
   hasScanner,
   isCharted,
   medalAt,
-  PAR_TEXT,
-  parOf,
+  offersSpeed,
   pathTaken,
   type Route,
+  redlineOf,
   routesFrom,
   starsOf,
   suggestedRoute,
@@ -39,12 +40,13 @@ const TUNING = {
   /** Repaint only after the window has kept its size for this long. */
   resizeMs: 180,
   maxPixelRatio: 2,
-  /** Room at the end of the speed gauge past the highest par. */
-  gaugeHeadroom: 1.08,
   /** A region's name is left out when its rows of systems are closer than this, in pixels. */
   ringRoom: 26,
-  /** Where a region's name sits on its ring, in half chart widths left of the middle. */
-  regionShift: 0.4,
+  /** Where a region's name may sit on its ring, in half chart widths from the middle. The first free place wins. */
+  regionShifts: [-0.4, -0.55, -0.25, -0.7, 0.4, 0.25, 0.55, 0.7, -0.1, 0.1],
+  /** Room for a region's name on a 1280x720 page: width of a letter, and distance to a system above or below. */
+  regionLetter: 7.4,
+  regionClear: 21,
   /** Rings narrower than this many half chart widths stay unnamed. */
   regionRoom: 1.1,
   /** Widest label, and the gap kept between two, in pixels. */
@@ -57,6 +59,9 @@ const TUNING = {
   /** Used when the page has no layout, as in tests. */
   fallback: { width: 1280, height: 720 },
 };
+
+/** Where every route ends. */
+const DINER = 'A★ Diner';
 
 const STRIP: readonly ResourceKind[] = ['snacks', 'hull', 'fuel', 'boost', 'scrap', 'exotic'];
 
@@ -103,6 +108,10 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
     }
     choose(id);
   };
+
+  useEffect(() => {
+    for (const { node } of routes) prepare(node.archetype, node.region);
+  }, [routes]);
 
   const paused = store.paused.value;
   useEffect(() => {
@@ -169,7 +178,6 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
       </div>
       <Ship {...nodeProps} flight={flight} />
       <Header map={map} run={run} />
-      <Strip run={run} />
       {shownNode && (
         <SystemCard
           node={shownNode}
@@ -307,21 +315,20 @@ function Choice({
 function Disc({ node }: { node: MapNode }) {
   return (
     <span class="map-disc">
-      <Shape id={node.archetype} />
-      <Glyph id={node.archetype} />
+      <SystemMark id={node.archetype} />
       {node.lifeline && <LifeRing />}
     </span>
   );
 }
 
 /** Speed on offer (where there is any), danger and loot, at a glance. */
-function Ratings({ node }: { node: MapNode }) {
+function Ratings({ node, brief }: { node: MapNode; brief?: boolean }) {
   const { boost, risk, loot } = node.preview;
   return (
     <span class="map-label-pips">
-      {node.boostFactor > 0 && <Pips value={boost} kind="boost" label={UI.map.boost} />}
-      <Pips value={risk} kind="risk" label={UI.map.risk} />
-      <Loot kinds={loot} />
+      {offersSpeed(node) && <Pips value={boost} kind="boost" label={UI.map.boost} brief={brief} />}
+      <Pips value={risk} kind="risk" label={UI.map.risk} brief={brief} />
+      {!brief && <Loot kinds={loot} />}
     </span>
   );
 }
@@ -329,7 +336,9 @@ function Ratings({ node }: { node: MapNode }) {
 function Label({ node, children }: { node: MapNode; children?: ComponentChildren }) {
   return (
     <span class="map-label">
-      <span class="map-kind">{ARCHETYPE_NAMES[node.archetype]}</span>
+      <span class="map-kind">
+        {node.archetype === 'sgrA' ? DINER : ARCHETYPE_NAMES[node.archetype]}
+      </span>
       <span class="map-name">{node.name}</span>
       {children}
     </span>
@@ -364,7 +373,7 @@ function Marker({
     return (
       <div class="map-node map-goal" style={style}>
         <BurgerIcon />
-        <span class="map-goal-label">Dinner</span>
+        <span class="map-goal-label">{DINER}</span>
       </div>
     );
   }
@@ -392,7 +401,7 @@ function Marker({
       )}
       {charted && !next && (
         <span class="map-label map-label--small">
-          <Ratings node={node} />
+          <Ratings node={node} brief />
         </span>
       )}
     </div>
@@ -447,7 +456,7 @@ function Edges({
       ))}
       {chosen && (
         <g style={{ '--tint': ARCHETYPE_TINT[chosen.node.archetype] }}>
-          <path class="map-edge map-edge--glow" d={curve(run.nodeId, selected)} />
+          <path class="map-edge map-edge--under" d={curve(run.nodeId, selected)} />
           <path class="map-edge map-edge--chosen" d={curve(run.nodeId, selected)} />
         </g>
       )}
@@ -493,6 +502,23 @@ function Ship({
   );
 }
 
+/** A place on a ring where a name is not covered by any system, if there is one. */
+export function freeSpot(layout: ChartLayout, d: number, text: string) {
+  const { frame, aspect, nodes } = layout;
+  const unit = Math.max(Math.min(frame.width / 1280, frame.height / 720), 0.7);
+  const clear = TUNING.regionClear * unit;
+  const half = (text.length * TUNING.regionLetter * unit) / 2;
+  return TUNING.regionShifts
+    .map((shift) => pointOn(frame, aspect, d, frame.halfWidth * shift))
+    .find((spot) => {
+      return !nodes.some((n) => {
+        // The name follows its ring, so compare with the ring at the system's place.
+        const ring = pointOn(frame, aspect, d, n.x - frame.coreX);
+        return Math.abs(n.x - spot.x) < half + clear * 0.7 && Math.abs(n.y - ring.y) < clear;
+      });
+    });
+}
+
 /** The printed part of the chart: border, distance rings and region names. */
 function Placemat({ map, run, layout }: { map: GalaxyMap; run: RunState; layout: ChartLayout }) {
   const { frame, aspect, reach } = layout;
@@ -514,10 +540,12 @@ function Placemat({ map, run, layout }: { map: GalaxyMap; run: RunState; layout:
       aria-hidden="true"
       focusable="false"
     >
-      {rings.map(({ region, d, k }) => {
+      {rings.map(({ region, d }) => {
         const rx = aspect * d;
-        const name = pointOn(frame, aspect, d, -frame.halfWidth * TUNING.regionShift);
-        const slope = ((name.x - coreX) * d) / (rx * aspect * Math.max(name.y - coreY, 1));
+        const name = freeSpot(layout, d, REGION_NAMES[region]);
+        const slope = !name
+          ? 0
+          : ((name.x - coreX) * d) / (rx * aspect * Math.max(name.y - coreY, 1));
         const tilt = (Math.atan(-slope) * 180) / Math.PI;
         return (
           <g key={region} style={{ '--region': regionColour(region) }}>
@@ -525,7 +553,7 @@ function Placemat({ map, run, layout }: { map: GalaxyMap; run: RunState; layout:
               class="map-ring"
               d={`M${(coreX - rx).toFixed(1)} ${coreY}A${rx.toFixed(1)} ${d.toFixed(1)} 0 0 0 ${(coreX + rx).toFixed(1)} ${coreY}`}
             />
-            {rx > frame.halfWidth * TUNING.regionRoom && (
+            {name && rx > frame.halfWidth * TUNING.regionRoom && (
               <text
                 class="map-region"
                 transform={`translate(${name.x} ${name.y - 5}) rotate(${tilt.toFixed(1)})`}
@@ -569,8 +597,7 @@ function Border({ width, height }: { width: number; height: number }) {
 }
 
 function Header({ map, run }: { map: GalaxyMap; run: RunState }) {
-  const { par, state } = parOf(map, run);
-  const top = Math.max(...map.parW, run.w) * TUNING.gaugeHeadroom;
+  const { limit, riding } = redlineOf(map, run);
   return (
     <header class="map-header">
       <div class="map-title">
@@ -580,16 +607,18 @@ function Header({ map, run }: { map: GalaxyMap; run: RunState }) {
           <b class="ui-num">{starsOf(run)}</b>
         </p>
       </div>
-      <div class={`map-speed map-speed--${state}`}>
+      <div class={`map-speed ${riding ? 'is-riding' : ''}`}>
         <div class="map-gauge" aria-hidden="true">
-          <i style={{ transform: `scaleX(${fraction(run.w, top)})` }} />
-          <b style={{ left: `${fraction(par, top) * 100}%` }} />
+          <i style={{ clipPath: `inset(0 ${(1 - fraction(run.w, limit)) * 100}% 0 0)` }} />
         </div>
         <p>
           <span class="ui-num">{formatBeta(tanh(run.w))}c</span>
-          <span>{PAR_TEXT[state]}</span>
+          <span class="map-redline">
+            {riding ? 'Riding the redline!' : `Redline ${formatBeta(tanh(limit))}c`}
+          </span>
         </p>
       </div>
+      <Strip run={run} />
     </header>
   );
 }
@@ -601,7 +630,12 @@ function Strip({ run }: { run: RunState }) {
         const Icon = RESOURCE_ICON[kind];
         const value = run.res[kind];
         return (
-          <li key={kind} style={{ color: `var(--c-${kind})` }}>
+          <li
+            key={kind}
+            style={{ color: `var(--c-${kind})` }}
+            title={`${RESOURCES[kind].name}: ${RESOURCES[kind].description}`}
+            data-interactive=""
+          >
             <Icon />
             <span class="ui-sr">{RESOURCES[kind].name}</span>
             <b class="ui-num">{Math.round(value * 10) / 10}</b>

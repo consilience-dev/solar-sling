@@ -46,15 +46,17 @@ export const TABLES = {
     /** How far inside the rim the gates orbit. That puts a ring within 100 su of every lane's start. */
     gateDepth: [76, 96] as Range,
     gateRing: 28,
-    ring: [20, 26] as Range,
+    /** How far beside its lane a gate waits, as a share of its ring. */
+    gateOffset: [0.6, 0.8] as Range,
+    ring: [22, 28] as Range,
     /** Closest a line may be reeled in: this, or the surface plus `surface`. */
     minRadius: 4,
     surface: 1.8,
     /** Bodies besides the gates. */
     outer: [4, 6] as Range,
     inner: [3, 7] as Range,
-    /** Gates included. With the star that makes 14 at most. */
-    mostBodies: 13,
+    /** Everything with a ring, the star included. */
+    mostBodies: 14,
     /** Space between the rings of neighbouring shells. */
     shellGap: [1, 6] as Range,
     search: 4,
@@ -70,8 +72,10 @@ export const TABLES = {
     /** A normal hold, for the timing. */
     holdSeconds: 2,
     /** All rapidities add up to `gain` times par, and no body has more than `most` of it. */
-    gain: 2.4,
-    most: 0.45,
+    gain: 2,
+    /** Chains move at least this much when the centre offers a lot by itself. */
+    leastGain: 0.8,
+    most: 0.35,
     speedSteps: 30,
     /** Spacing of the points along a link, su. */
     pathStep: 9,
@@ -94,9 +98,10 @@ export const TABLES = {
   },
 
   /** Heat zone outer edge in body radii, and heat per second at the surface. */
+  /** Heat zones of dwarf stars end inside their rings, so a ship can hold on without burning. */
   heat: {
-    redDwarf: { extent: 2, rate: 0.7 },
-    dwarf: { extent: 2.2, rate: 0.85 },
+    redDwarf: { extent: 1.8, rate: 0.7 },
+    dwarf: { extent: 1.95, rate: 0.85 },
     giant: { extent: 1.6, rate: 0.7 },
     /** Absolute radius: a tiny star still cooks what hugs it. */
     whiteDwarf: { radius: 9, rate: 0.6 },
@@ -157,8 +162,8 @@ export const TABLES = {
 
   loot: {
     scrap: 35,
-    /** Snack pods heal the hull. A stage offers this much, more where the map advertises food. */
-    snacks: { plain: 1.15, rich: 1.35 },
+    /** Every snack pod is worth exactly 1, one hull pip. A stage has one, and a second with this chance. */
+    secondSnack: { plain: 0.4, rich: 0.9 },
     exotic: 1,
     boost: 1,
     hull: 1,
@@ -168,7 +173,7 @@ export const TABLES = {
     /** Random spread of each total. Must stay below `tolerance`. */
     jitter: 0.1,
     tolerance: 0.25,
-    piece: { fuel: 6, snacks: 0.4, scrap: 7, exotic: 1, boost: 1, hull: 1 } as Record<
+    piece: { fuel: 6, snacks: 1, scrap: 7, exotic: 1, boost: 1, hull: 1 } as Record<
       ResourceKind,
       number
     >,
@@ -215,6 +220,8 @@ export const TABLES = {
     trailOffset: 0.65,
     /** Clear space kept around pickups. */
     clearance: 3,
+    /** A hot body's innermost arc lies just inside its heat zone: going for it is a choice. */
+    brink: 0.95,
   },
 
   /** How the first swings are lined up for a ship at par. */

@@ -1,16 +1,18 @@
 import { CREW, fill, RESOURCES } from '@/content';
 import type { ResourceKind, RunState, StageResult } from '@/contracts';
+import { CrewFace } from '../../components/crew';
 import { BurgerIcon, GainIcon, LossIcon, RESOURCE_ICON } from '../../components/icons';
-import { formatDw, formatInt, formatRations } from '../../format';
+import { MEDAL_NAMES, type Medal, MedalIcon } from '../../components/medal';
+import { formatDw, formatInt, formatStock } from '../../format';
+import { Painting } from '../../paint/painting';
+import { prizeOf } from './effects';
+import { objectFor } from './objects';
 import type { Remark } from './remarks';
 import { TEXT } from './text';
 
 const PURSE: readonly ResourceKind[] = ['scrap', 'exotic', 'snacks', 'fuel', 'hull'];
 const LOOT: readonly ResourceKind[] = ['scrap', 'exotic', 'snacks', 'fuel', 'boost', 'hull'];
 
-function amount(kind: ResourceKind, value: number): string {
-  return kind === 'snacks' ? formatRations(value) : formatInt(value);
-}
 const capacityOf = ({ stats }: RunState): Partial<Record<ResourceKind, number>> => ({
   snacks: stats.maxSnacks,
   fuel: stats.maxFuel,
@@ -31,7 +33,7 @@ export function Purse({ run }: { run: RunState }) {
               <Icon />
             </span>
             <span class="ui-sr">{RESOURCES[kind].name}</span>
-            <b class="ui-num">{amount(kind, run.res[kind])}</b>
+            <b class="ui-num">{formatStock(run.res[kind])}</b>
             {max !== undefined && <small class="ui-num">/{Number(max.toFixed(1))}</small>}
           </li>
         );
@@ -41,34 +43,77 @@ export function Purse({ run }: { run: RunState }) {
 }
 
 export function CrewRemark({ remark }: { remark: Remark }) {
-  const { name, initials } = CREW[remark.speaker];
+  const { name } = CREW[remark.speaker];
   return (
     <p class={`remark remark--${remark.speaker}`}>
-      <span class="remark-face" aria-hidden="true">
-        {initials}
-      </span>
-      <span>
+      <CrewFace who={remark.speaker} class="remark-face" />
+      <span class="remark-text">
         <b>{name}</b> {remark.text}
       </span>
     </p>
   );
 }
 
-/** How the last stage went: speed against par, best sling, damage and loot. */
-export function StageSummary({ stage }: { stage: StageResult }) {
-  const gained = stage.wOut - stage.wIn;
-  const isAhead = gained >= stage.dwPar;
-  const loot = LOOT.filter((kind) => (stage.pickups[kind] ?? 0) > 0);
+interface AwardProps {
+  medal: Medal;
+  boostFactor: number;
+  stars: number | undefined;
+}
+
+/** The medal of the stage, what it paid, and the stars collected so far. */
+function MedalAward({ medal, boostFactor, stars }: AwardProps) {
+  const paid = prizeOf(medal, boostFactor);
+  const prize = (['scrap', 'exotic'] as const)
+    .map((kind) => ({ kind, n: paid[kind] }))
+    .filter(({ n }) => n > 0);
   return (
+    <div class="award" data-medal={medal}>
+      <MedalIcon medal={medal} />
+      <p>
+        <b>{MEDAL_NAMES[medal]}</b>
+        {prize.length > 0 && (
+          <span class="award-prize ui-num">
+            {prize.map(({ kind, n }) => {
+              const Icon = RESOURCE_ICON[kind];
+              return (
+                <span key={kind}>
+                  <span style={{ color: `var(--c-${kind})` }}>
+                    <Icon />
+                  </span>
+                  <span class="ui-sr">{RESOURCES[kind].name}</span>+{n}
+                </span>
+              );
+            })}
+          </span>
+        )}
+        {stars !== undefined && (
+          <small class="ui-num">
+            {stars === 1 ? TEXT.oneStar : fill(TEXT.stars, { n: stars })}
+          </small>
+        )}
+      </p>
+    </div>
+  );
+}
+
+interface SummaryProps {
+  stage: StageResult;
+  boostFactor: number;
+  stars?: number | undefined;
+}
+
+/** How the last stage went: the medal, speed, best sling, damage and loot. */
+export function StageSummary({ stage, boostFactor, stars }: SummaryProps) {
+  const gained = stage.wOut - stage.wIn;
+  const isFaster = gained >= 0;
+  const loot = LOOT.filter((kind) => formatStock(stage.pickups[kind] ?? 0) !== '0');
+  const facts = (
     <dl class="stage">
-      <div data-tone={isAhead ? 'good' : 'bad'}>
+      <div data-tone={isFaster ? 'good' : undefined}>
         <dt>{TEXT.gained}</dt>
         <dd class="ui-num">
-          {isAhead ? <GainIcon /> : <LossIcon />}
+          {isFaster ? <GainIcon /> : <LossIcon />}
           <b>{formatDw(gained)}</b>
-          <small>
-            {TEXT.par} {formatDw(stage.dwPar)}
-          </small>
         </dd>
       </div>
       <div>
@@ -95,7 +140,7 @@ export function StageSummary({ stage }: { stage: StageResult }) {
                   <Icon />
                 </span>
                 <span class="ui-sr">{RESOURCES[kind].name}</span>
-                <b>{amount(kind, stage.pickups[kind] ?? 0)}</b>
+                <b>{formatStock(stage.pickups[kind] ?? 0)}</b>
               </span>
             );
           })}
@@ -103,23 +148,26 @@ export function StageSummary({ stage }: { stage: StageResult }) {
       </div>
     </dl>
   );
+  // A rest stop has no medal to win.
+  if (stage.medal === undefined) return facts;
+  return (
+    <div class="stage-report">
+      <MedalAward medal={stage.medal} boostFactor={boostFactor} stars={stars} />
+      {facts}
+    </div>
+  );
 }
 
 /** The free top-up a kiosk hands to a hungry crew. */
 export function DoggyBag({ snacks }: { snacks: number }) {
   return (
     <p class="doggy-bag">
-      <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-        <path class="bag" d="M14 22h36l-3 38H17z" />
-        <path class="fold" d="M14 22l5-9 5 6 5-7 6 7 5-6 5 6 5-5v8z" />
-        <path class="ink" d="M24 36v-5l5 4h6l5-4v11a8 8 0 0 1-16 0z" />
-        <path class="eyes" d="M28.500 40v.1M35.500 40v.1M30.500 45h3" />
-      </svg>
+      <Painting pieces={objectFor('leftovers')} class="doggy-bag-art" pixels={180} />
       <span>
         <b>{TEXT.gift}</b>
         <span class="ui-num">
           <BurgerIcon />
-          {snacks > 0 ? fill(TEXT.giftAmount, { n: formatRations(snacks) }) : TEXT.giftPlain}
+          {snacks >= 1 ? fill(TEXT.giftAmount, { n: formatStock(snacks) }) : TEXT.giftPlain}
         </span>
       </span>
     </p>

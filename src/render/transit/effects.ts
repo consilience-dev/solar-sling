@@ -1,8 +1,8 @@
 import { Color } from 'three';
 import type { GameEvent, ResourceKind, SlingQuality } from '@/contracts';
-import { clamp } from '@/core/dmath';
+import { clamp, smoothstep } from '@/core/dmath';
 import { GAME_COLORS } from '../core/palettes';
-import { ICON, type TransitMarks } from './marks';
+import { braking, formatGain, ICON, type TransitMarks } from './marks';
 import { Glyph } from './overlay/glyphs';
 import { RingKind } from './overlay/rings';
 import type { SpinPower } from './power';
@@ -16,12 +16,18 @@ const TUNING = {
   boostSeconds: 0.4,
   /** A release of this much rapidity plays at full strength. Bigger ones grow on up to `most`. */
   fullGain: 0.3,
+  /** The best release a slow body offers plays like this gain or more, once it gives at least `worth`. */
+  bestGain: 0.27,
+  worth: 0.08,
   least: 0.55,
   most: 2,
   flash: { from: 0.75, life: 0.35, reach: 150 },
   /** Camera shake per unit of strength beyond the least, and a chain's counter. */
   kick: 0.32,
-  count: { life: 0.9, rise: 62, size: 30, grow: 5, most: 8 },
+  /** A lost wind-up of at least `least` breaks into its digits and `shards` splinters. */
+  shatter: { least: 0.02, life: 1.1, reach: 150, shards: 22, fall: 0.6, spin: 5 },
+  /** `clear`: how far above the pickup it starts, in ship radii, so it never covers the ship. */
+  count: { life: 0.9, clear: 3, rise: 44, size: 30, grow: 5, most: 8 },
   sling: {
     perfect: { life: 0.75, reach: 120, streaks: 22, power: 1.8 },
     good: { life: 0.6, reach: 85, streaks: 14, power: 1.3 },
@@ -39,6 +45,7 @@ const EffectKind = {
   Latch: 5,
   Halo: 6,
   Count: 7,
+  Shatter: 8,
 } as const;
 type EffectKind = (typeof EffectKind)[keyof typeof EffectKind];
 
@@ -62,6 +69,7 @@ interface Effect {
 }
 
 const COUNT = new Color('#ffd447');
+const shade = new Color();
 const hash = (n: number) => {
   const s = Math.sin(n * 127.1 + 11.7) * 43758.5453;
   return s - Math.floor(s);
@@ -86,6 +94,10 @@ export class TransitEffects {
     follow: false,
   }));
   private next = 0;
+
+  /** `wound` is the wind-up number as last drawn: the place and size it breaks apart at. */
+  constructor(private readonly wound: TransitMarks['wound']) {}
+
   private serial = 0;
   private boost = 0;
   /** Camera shake requested by the events of this frame. */
@@ -136,16 +148,36 @@ export class TransitEffects {
     const { x, y } = f.ship;
     const heading = Math.atan2(f.heading.y, f.heading.x);
     const S = TUNING.shake;
+    let overheated = false;
     for (const e of events) {
       switch (e.type) {
         case 'tetherEngage':
           this.spawn(EffectKind.Latch, x, y, GAME_COLORS.anchor, 0.3, 40, { follow: true });
           break;
         case 'tetherRelease': {
-          const s = TUNING.sling[e.quality];
-          const color = e.quality === 'bad' ? GAME_COLORS.loss : GAME_COLORS.gain;
+          // `gain` is what the player wants here: speed, or the loss of it when braking.
+          const slowing = braking(f);
+          const gain = slowing ? -e.dw : e.dw;
+          const quality = slowing ? (gain > 0 ? 'good' : 'bad') : e.quality;
+          const s = TUNING.sling[quality];
+          const color = quality === 'bad' ? GAME_COLORS.loss : GAME_COLORS.gain;
+          const lost = this.wound;
+          // A stun or a bump also forces a release, but only a bad one or an overheated line loses the wind-up.
+          if (
+            (e.quality === 'bad' || overheated) &&
+            lost.value >= TUNING.shatter.least &&
+            !slowing
+          ) {
+            const { life, reach } = TUNING.shatter;
+            this.spawn(EffectKind.Shatter, lost.x, lost.y, COUNT, life, reach, {
+              power: lost.value,
+              angle: lost.height / f.px(1),
+            });
+          }
           const angle = Math.PI / 2 - e.bearing;
-          const strength = clamp(e.dw / TUNING.fullGain, TUNING.least, TUNING.most);
+          const share = power.best > 0 ? clamp(gain / power.best, 0, 1) : 0;
+          const felt = Math.max(gain, share * TUNING.bestGain * smoothstep(0, TUNING.worth, gain));
+          const strength = clamp(felt / TUNING.fullGain, TUNING.least, TUNING.most);
           this.spawn(EffectKind.Sling, x, y, color, s.life, s.reach * strength, {
             angle,
             count: Math.round(s.streaks * strength),
@@ -158,15 +190,17 @@ export class TransitEffects {
             });
           }
           this.shake += TUNING.kick * (strength - TUNING.least);
-          this.punch = Math.max(0, e.dw > 0 ? strength / TUNING.most : 0);
-          if (e.quality === 'perfect') this.shake += S.perfect;
+          this.punch = gain > 0 ? strength / TUNING.most : 0;
+          if (quality === 'perfect') this.shake += S.perfect;
           break;
         }
         case 'pickup':
           this.pop(e.kind, e.x, e.y);
           {
-            const combo = (e as { combo?: number }).combo ?? power.combo;
+            const combo = e.combo ?? power.combo;
             const { life, rise } = TUNING.count;
+            // Only the newest count stays, or a fast sweep buries the ship in them.
+            for (const old of this.pool) if (old.kind === EffectKind.Count) old.age = old.life;
             if (combo > 1)
               this.spawn(EffectKind.Count, e.x, e.y, COUNT, life, rise, { count: combo });
           }
@@ -196,6 +230,7 @@ export class TransitEffects {
           this.spawn(EffectKind.Sparks, x, y, GAME_COLORS.anchor, 0.5, 60, { count: 10 });
           break;
         case 'tetherOverheat':
+          overheated = true;
           this.spawn(EffectKind.Halo, x, y, GAME_COLORS.hazard, 0.5, 70, { follow: true });
           break;
         case 'docked':
@@ -299,7 +334,55 @@ export class TransitEffects {
       case EffectKind.Count: {
         const { size, grow, most } = TUNING.count;
         const height = f.px(size + grow * Math.min(e.count, most)) * (1 + 0.5 * (1 - out));
-        glyphs.text(`×${e.count}`, x, y + reach * (0.35 + 0.65 * out), height, color, 1 - u ** 3);
+        glyphs.text(
+          `×${e.count}`,
+          x,
+          y + f.shipRadius * TUNING.count.clear + reach * out,
+          height,
+          color,
+          1 - u ** 3,
+        );
+        break;
+      }
+      case EffectKind.Shatter: {
+        const T = TUNING.shatter;
+        const text = formatGain(e.power);
+        const height = f.px(e.angle);
+        const drop = reach * T.fall * u * u;
+        // Every digit flies its own way, turning, while red takes over from the gold.
+        const hue = shade.copy(color).lerp(GAME_COLORS.loss, Math.min(1, 2.5 * u));
+        [...text].forEach((ch, i) => {
+          const side = (i - (text.length - 1) / 2) * 0.62 * height;
+          const a = hash(e.seed + i) - 0.5;
+          glyphs.digit(
+            ch,
+            x + side * (1 + 1.6 * out) + a * reach * 0.5 * out,
+            y + (0.35 + a) * reach * 0.5 * out - drop,
+            height * (1.25 - 0.4 * u),
+            a * T.spin * u,
+            hue,
+            Math.max(calm, 0.8) * (1 - u ** 2),
+          );
+        });
+        glyphs.glyph(Glyph.Glow, x, y, reach, reach, 0, GAME_COLORS.loss, 0.6 * fade);
+        for (let i = 0; i < T.shards; i++) {
+          const angle = hash(e.seed + i + 70) * 2 * Math.PI;
+          const speed = 0.4 + 0.6 * hash(e.seed + i + 90);
+          const at = reach * out * speed;
+          glyphs.glyph(
+            Glyph.Diamond,
+            x + Math.cos(angle) * at,
+            y + Math.sin(angle) * at - drop,
+            f.px(9),
+            f.px(8) * (1 - u),
+            angle,
+            i % 3 ? GAME_COLORS.loss : color,
+            calm * (1 - u * u),
+            0,
+            0.6,
+            1.5,
+          );
+        }
         break;
       }
       case EffectKind.Latch:

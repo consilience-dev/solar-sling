@@ -1,5 +1,6 @@
 /** Words only this screen uses. Everything else comes from `@/content`. */
 import type { ReasonId } from '@/contracts';
+import type { Table } from './state';
 
 /** The moment at the counter, one short line at a time. */
 export const ARRIVAL: Record<ReasonId, readonly string[]> = {
@@ -21,7 +22,28 @@ export const ARRIVAL: Record<ReasonId, readonly string[]> = {
   ],
 };
 
+/** The three tables, from good to best. */
+export const TABLES: Record<Table, { name: string; note: string }> = {
+  counter: {
+    name: 'Seats at the counter',
+    note: 'You can see the grill from here. Blorp calls it the front row.',
+  },
+  booth: {
+    name: 'The booth by the window',
+    note: 'Soft seats, and a view of the end of everything.',
+  },
+  chef: {
+    name: 'The chef’s table',
+    note: 'The chef came out to shake every hand. With Blorp, that took a while.',
+  },
+};
+
 export const TEXT = {
+  stars: '{n} of {total} stars',
+  nextBooth: '{n} more for the booth by the window',
+  nextChef: '{n} more for the chef’s table',
+  starsEarned: 'Stars earned',
+  medals: 'Medals',
   shop: 'The A★ Diner',
   shopNote: 'Open until the end of time',
   bill: 'Trip so far',
@@ -32,13 +54,14 @@ export const TEXT = {
   lines: {
     speed: 'Speed gained',
     flawless: 'Systems without a scratch',
-    beatPar: 'Systems left above par',
+    beatPar: 'Quick getaways',
     perfects: 'Perfect slings',
     pickups: 'Things picked up',
     rings: 'Clean rings',
     demolished: 'Debris smashed',
     flow: 'Seconds in the flow',
     style: 'Perfect slings, pickups and stunts',
+    other: 'Other',
     win: 'Made it to the diner',
     snacks: 'Snacks left over',
   },

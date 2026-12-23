@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PERKS, SUPPLIES, UPGRADES } from '@/content';
+import { PERKS, SUPPLIES, UI, UPGRADES } from '@/content';
 import {
   DEFAULT_BALANCE,
   MAX_UPGRADE_LEVEL,
@@ -12,9 +12,9 @@ import {
 import { createMockStore } from '../../mock';
 import { type Mounted, mountForTest } from '../../test-utils';
 import { describeCard, PERK_GAINS } from './effects';
-import { hasIcon } from './icons';
 import { doggyBag } from './index';
 import { sellFor, showOffer } from './mock';
+import { objectFor } from './objects';
 import { remarkOn } from './remarks';
 
 const card = (
@@ -77,8 +77,8 @@ describe('one of three', () => {
   it('skips once, with no card', async () => {
     const choose = await open(THREE);
     choose.mockImplementation(() => {});
-    await ui.click(ui.button('Keep the parts'));
-    await ui.click(ui.button('Keep the parts'));
+    await ui.click(ui.button('No, thank you'));
+    await ui.click(ui.button('No, thank you'));
     await ui.click(cards()[0]!);
     expect(choose.mock.calls).toEqual([[null]]);
   });
@@ -121,8 +121,98 @@ describe('one of three', () => {
   it('sums up the stage', async () => {
     await open(THREE, {}, { wIn: 0.3, wOut: 0.5, dwPar: 0.45, damageTaken: 2, bestSling: 0.12 });
     const report = ui.text('.stage');
-    for (const part of ['+0.200', 'par +0.450', '+0.120', '−2']) expect(report).toContain(part);
+    for (const part of ['+0.200', '+0.120', '−2']) expect(report).toContain(part);
     expect(ui.root.querySelector('.remark')).toBeTruthy();
+  });
+});
+
+describe('the medal', () => {
+  it.each([
+    [3, 'Gold medal', ['Scrap+45', 'Exotic matter+1']],
+    [2, 'Silver medal', ['Scrap+25']],
+    [1, 'Bronze medal', ['Scrap+10']],
+    [0, 'No medal', []],
+  ] as const)('%i shows its name, its prize and the stars so far', async (medal, name, prizes) => {
+    await open(THREE, {}, { medal });
+    const award = ui.text('.award');
+    expect(award).toContain(name);
+    for (const prize of prizes) expect(award).toContain(prize);
+    if (prizes.length === 0) expect(award).not.toContain('+');
+    expect(award).toContain('9 stars so far');
+  });
+
+  it('is absent when the run logic gives none', async () => {
+    await open(THREE, {}, { medal: undefined });
+    expect(ui.root.querySelector('.award')).toBeNull();
+    expect(ui.root.querySelector('.stage')).toBeTruthy();
+  });
+});
+
+describe('the free draft', () => {
+  const deal = async (reroll: { scrap: number; exotic: number } | null, scrap = 12) => {
+    await open(THREE, { scrap }, { medal: 2 });
+    const spy = vi.fn();
+    await act(() => {
+      const data = ui.store.data.value;
+      ui.store.actions.rerollUpgrades = spy;
+      ui.store.data.value = { ...data, offer: { ...data.offer!, reroll } };
+    });
+    return spy;
+  };
+  const button = () => ui.root.querySelector<HTMLButtonElement>('.offer-reroll');
+
+  it('says what the medal was worth', async () => {
+    await open([card('supply', 'repair', 0)], {}, { medal: 0 });
+    expect(ui.text('.offer-head h2')).toBe('For the road');
+    expect(ui.text('.offer-head p')).toContain('A medal gets you a choice.');
+  });
+
+  it('does not promise a free choice while the cards still cost something', async () => {
+    await open(THREE, {}, { medal: 2 });
+    expect(ui.text('.offer-head p')).toBe(UI.upgrade.subtitle);
+  });
+
+  it('stops promising a free deal once gold has used it', async () => {
+    await open([card('supply', 'repair', 0)], {}, { medal: 3 });
+    const line = () => ui.text('.offer-head p');
+    const price = async (scrap: number) => {
+      const data = ui.store.data.value;
+      await act(() => {
+        const offer = { ...data.offer!, reroll: { scrap, exotic: 0 } };
+        ui.store.data.value = { ...data, offer };
+      });
+    };
+    await price(0);
+    expect(line()).toContain('on the house');
+    await price(10);
+    expect(line()).not.toContain('on the house');
+  });
+
+  it('deals again once per offer', async () => {
+    const spy = await deal({ scrap: 0, exotic: 0 });
+    expect(button()!.textContent).toContain('free');
+    await ui.click(button()!);
+    await ui.click(button()!);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the price, and refuses a crew that cannot pay it', async () => {
+    await deal({ scrap: 10, exotic: 0 }, 9);
+    expect(button()!.textContent).toContain('10');
+    expect(button()!.disabled).toBe(true);
+  });
+
+  it('is hidden when there is no reroll', async () => {
+    await deal(null);
+    expect(button()).toBeNull();
+  });
+});
+
+describe('without the word par', () => {
+  it('sums up a slow stage calmly', async () => {
+    await open(THREE, {}, { medal: 0, wIn: 0.3, wOut: 0.35, dwPar: 0.45 });
+    expect(ui.root.textContent).not.toMatch(/\bpar\b/i);
+    expect(ui.root.querySelector('.stage [data-tone="bad"]')).toBeNull();
   });
 });
 
@@ -162,7 +252,7 @@ describe('the kiosk', () => {
       doggyBag.value = 2.4;
     });
     expect(ui.text('.doggy-bag')).toContain('Nobody leaves hungry.');
-    expect(ui.text('.doggy-bag')).toContain('2.4 snacks');
+    expect(ui.text('.doggy-bag')).toContain('Snacks in the doggy bag: 2');
   });
 
   it('notices a pantry filled past its brim without being told', async () => {
@@ -184,7 +274,7 @@ describe('card texts', () => {
   });
 
   it.each(UPGRADE_IDS.map((id) => [id]))('describes every level of %s', (id) => {
-    expect(hasIcon(id)).toBe(true);
+    expect(objectFor(id)).toBeDefined();
     for (let level = 1; level <= MAX_UPGRADE_LEVEL; level++) {
       const effect = describeCard(card('upgrade', id, 1, 0, level), run);
       expect(effect.name).toBe(UPGRADES[id].name);
@@ -197,7 +287,8 @@ describe('card texts', () => {
     const change = (id: UpgradeId, level: number) =>
       describeCard(card('upgrade', id, 1, 0, level), run);
     expect(change('coolant', 1).gain).toBe('Anchor holds 90° longer');
-    expect(change('coolant', 1).change).toMatchObject({ from: '540°', to: '630°' });
+    const swing = Math.round((DEFAULT_BALANCE.ship.maxTetherAngle * 180) / Math.PI);
+    expect(change('coolant', 1).change).toMatchObject({ from: `${swing}°`, to: `${swing + 90}°` });
     expect(change('tank', 1).change).toMatchObject({ from: '100', to: '125' });
     const reach = DEFAULT_BALANCE.ship.pickupRadius * 1.35;
     const upgraded = { ...run, stats: { ...run.stats, pickupRadius: reach } };
@@ -211,17 +302,32 @@ describe('card texts', () => {
     expect(Object.keys(PERK_GAINS).sort()).toEqual(PERKS.map((p) => p.id).sort());
     for (const { id, name } of PERKS) {
       expect(describeCard(card('perk', id, 0, 1), run)).toMatchObject({ name });
-      expect(hasIcon(id), id).toBe(true);
+      expect(objectFor(id), id).toBeDefined();
     }
     for (const id of Object.keys(SUPPLIES)) {
       expect(describeCard(card('supply', id, 1), run).gain, id).toMatch(/\d/);
-      expect(hasIcon(id), id).toBe(true);
+      expect(objectFor(id), id).toBeDefined();
     }
   });
 
   it('never takes gift snacks away when topping up', () => {
     const stuffed = { ...run, res: { ...run.res, snacks: 9.5 } };
-    expect(describeCard(card('supply', 'rations', 25), stuffed).change?.to).toBe('9.5');
+    expect(describeCard(card('supply', 'rations', 25), stuffed).change?.to).toBe('9');
+  });
+});
+
+describe('the look of the shop', () => {
+  it('shows the crew as painted aliens, not as initials', async () => {
+    await open(THREE);
+    const face = ui.root.querySelector('.remark-face');
+    expect(face?.querySelector('canvas')).not.toBeNull();
+    expect(face?.textContent).toBe('');
+  });
+
+  it('paints every thing on sale on its own ticket', async () => {
+    await open(THREE);
+    expect(cards()).toHaveLength(3);
+    for (const card of cards()) expect(card.querySelectorAll('.offer-picture')).toHaveLength(1);
   });
 });
 
@@ -234,5 +340,12 @@ describe('remarks', () => {
       new Set(Array.from({ length: 40 }, (_, seed) => remarkOn(s, seed, shop).text));
     const calm = texts(stage);
     for (const text of texts({ ...stage, damageTaken: 1 })) expect(calm.has(text)).toBe(false);
+  });
+
+  it('follows the medal where there is one', () => {
+    const text = (medal: 0 | 1 | 2 | 3) =>
+      remarkOn({ ...stage, medal }, 7, { isKiosk: false, isGift: false }).text;
+    expect(text(0)).toBe(text(1));
+    expect(new Set([text(1), text(2), text(3)]).size).toBe(3);
   });
 });

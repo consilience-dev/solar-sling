@@ -33,11 +33,9 @@ const outcome = cruise.result(s); // throws while the leg is still running
 
 ## Handling
 
-The stick sets a goal for `yawRate` and `pitchRate` (rad/s), and the rates ease toward it with the time constant `steerResponse`. Views can bank the ship by `yawRate`. Until contracts v7 lands, both rates are on `CruiseSimState` (`state.ts`) and `handling.ts` supplies the new numbers for a balance without `steerResponse`.
+The stick sets a goal for `yawRate` and `pitchRate` (rad/s), and the rates ease toward it with the time constant `steerResponse`. Views can bank the ship by `yawRate`.
 
-## Contracts v7, ahead of its landing
-
-`v7.ts` holds the new optional fields until they are in `src/contracts`: drifting hazards, landmarks with a gap, `lastRingRadius` and `hunger.starveMode`. A leg or balance without them flies as before, except that the straight line no longer has to be clear.
+## Drift, last rings and hunger
 
 - **Drift.** `vx`, `vy` and `vz` are cu per leg second. A hazard is at `start + velocity * s.t`, for contacts, demolitions and flybys. Views must use the same formula.
 - **Last ring.** `lastRingRadius` replaces `ringRadius` for the last ring of each destination.
@@ -51,6 +49,8 @@ A leg is fair when the autopilot crosses it unharmed. It flies with the same sti
 - It aims at the next ring. If the way there enters a landmark, it takes that landmark's gap, unless the dust in the gap would cost hull.
 - Twenty times a second it flies a copy of the ship 2.6 s ahead along a fan of courses, with the hazards moving, and takes the best one.
 - It dodges when turning is too late, and to save a ring.
+
+`createAutopilot({ takesPrizes: true })` also goes for exotic matter, where the way there and on to the next ring is not too steep. It shows whether a prize can be won unharmed.
 
 `fields.ts` makes random courses to test the pilot on, with rocks standing in and flying into the straight way. A pilot that ignores hazards is hurt on more than half of them.
 
@@ -85,5 +85,7 @@ A leg is fair when the autopilot crosses it unharmed. It flies with the same sti
 13. **Damage breaks flow on the same tick**, not the next one. That needs no hidden state, and the feedback is immediate. A hit taken by a bumper or while invulnerable is not damage.
 14. **A clean ring starts flow on the same tick** and restarts the grace time. Otherwise flow won in a hard turn would end at once.
 15. **Smashed debris gives no invulnerability**, and its scrap counts in `collected`.
-16. **Turn rates snap to their goal** once they are within 1e-5 rad/s of it, so a ship left alone soon flies exactly straight.
-17. **Running out of fuel only stops steering if the balance charges for it.** With `steerFuelPerSecond` at 0 an empty tank changes nothing.
+16. **A dash launches at twice its average speed and slows evenly to nothing.** The spec gives only its length and time. The length stays exactly `dodgeDistance`.
+17. **A boost surges.** For `boostSurgeSeconds` the ship covers up to `boostSurge` more ground per tick, fading evenly. Rapidity and the event stay as they are, and the clocks follow the way flown. The autopilot never boosts, so its look-ahead does not know the surge.
+18. **Turn rates snap to their goal** once they are within 1e-5 rad/s of it, so a ship left alone soon flies exactly straight.
+19. **Running out of fuel only stops steering if the balance charges for it.** With `steerFuelPerSecond` at 0 an empty tank changes nothing.

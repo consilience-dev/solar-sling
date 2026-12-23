@@ -33,7 +33,10 @@ import noiseChunk from './noise2.glsl?raw';
 import paintFrag from './paint.glsl?raw';
 import paletteChunk from './palette5.glsl?raw';
 import { linearStops } from './palettes';
+import placeChunk from './place.glsl?raw';
+import type { SkySpec } from './place-types';
 import quadVert from './quad.vert.glsl?raw';
+import subjectsChunk from './subjects.glsl?raw';
 import veilFrag from './veil.glsl?raw';
 
 const TUNING = {
@@ -77,11 +80,16 @@ export function bakeSize(tier: QualityTier, maxTextureSize: number): { w: number
 export function registerBackdropChunks(ctx: RenderContext): void {
   ctx.registerChunk('backdropNoise', noiseChunk);
   ctx.registerChunk('backdropPalette', paletteChunk);
+  ctx.registerChunk('backdropPlace', placeChunk);
+  ctx.registerChunk('backdropSubjects', subjectsChunk);
 }
 
-function specUniforms(spec: BackdropSpec): Record<string, IUniform> {
+function specUniforms(spec: SkySpec): Record<string, IUniform> {
   const c = composeBackdrop(spec);
   const o = c.offsets;
+  const { place } = c;
+  const { recipe } = place;
+  const s = place.subject ?? { x: 0, y: 0, radius: 1, angle: 0, squash: 1 };
   return {
     uExtent: { value: new Vector2(EXTENT.x, EXTENT.y) },
     uPal: { value: linearStops(spec.palette) },
@@ -95,9 +103,16 @@ function specUniforms(spec: BackdropSpec): Record<string, IUniform> {
     uRemnant: { value: new Vector4(c.remnant.x, c.remnant.y, c.remnant.radius, 0) },
     uBand: { value: new Vector4(c.band.dirX, c.band.dirY, c.band.offset, 0) },
     uLane: { value: new Vector4(c.lane.dirX, c.lane.dirY, c.lane.offset, 0) },
-    uNebula: { value: spec.nebulaDensity },
-    uStars: { value: spec.starDensity },
-    uFeatures: { value: FEATURES.map((f) => (spec.features.includes(f) ? 1 : 0)) },
+    uNebula: { value: place.nebulaDensity },
+    uStars: { value: place.starDensity },
+    uPlace: { value: place.index },
+    uCloud: { value: new Vector4(recipe.river, recipe.patches, recipe.bias, recipe.dark) },
+    uHeat: { value: recipe.heat },
+    uSubject: { value: new Vector4(s.x, s.y, s.radius, s.angle) },
+    uSubject2: { value: new Vector2(s.squash, place.variant) },
+    uFar: { value: place.farGalaxies.map((g) => new Vector4(g.x, g.y, g.radius, g.angle)) },
+    uFarSquash: { value: new Vector3(...place.farGalaxies.map((g) => g.squash)) },
+    uFeatures: { value: FEATURES.map((f) => (place.features.includes(f) ? 1 : 0)) },
   };
 }
 
@@ -199,7 +214,7 @@ function releaseTextures(material: RawShaderMaterial): void {
   }
 }
 
-export function createBake(spec: BackdropSpec, ctx: RenderContext): BackdropBake {
+export function createBake(spec: SkySpec, ctx: RenderContext): BackdropBake {
   registerBackdropChunks(ctx);
   const { renderer } = ctx;
   const { w, h } = bakeSize(ctx.quality.tier, renderer.capabilities.maxTextureSize);

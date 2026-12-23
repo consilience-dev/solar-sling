@@ -38,9 +38,9 @@ export const CONCEPT_CODEX: Record<ConceptKey, Body> = {
       'Brightness changes are toned down so the view stays readable. Turn on Exact physics in Settings for the real thing.',
   },
   'relativity-time': {
-    title: 'Time Dilation: the Hunger Clock',
-    tagline: 'Fly faster. Eat less.',
-    body: 'A moving clock runs slow compared with the clocks it flies past. At 90% of light speed the ship’s clock runs about 2.3 times slower than the galaxy’s. At 99.5% it is about 10 times. To the crew nothing feels strange. From their seats, it is the road ahead that has become shorter. Either way, a faster ship arrives with fewer years on its own clock and fewer meals eaten.',
+    title: 'Time Dilation: the Slow Clock',
+    tagline: 'Fly faster. Age slower.',
+    body: 'A moving clock runs slow compared with the clocks it flies past. At 90% of light speed the ship’s clock runs about 2.3 times slower than the galaxy’s. At 99.5% it is about 10 times. To the crew nothing feels strange. From their seats, it is the road ahead that has become shorter. Either way, a faster ship arrives with fewer years on its own clock.',
     realExamples: [
       {
         name: 'Muons',
@@ -52,7 +52,7 @@ export const CONCEPT_CODEX: Record<ConceptKey, Body> = {
       },
     ],
     howItPlays:
-      'Snacks are eaten on ship time. More speed on a leg means a shorter trip for you and fewer rations gone.',
+      'The bill at the end shows both clocks: how much the crew aged, and how many years went by at home. More speed pulls them apart.',
     licence: null,
   },
   slingshot: {

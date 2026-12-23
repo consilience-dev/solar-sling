@@ -2,9 +2,8 @@ import type { CruiseState } from '@/contracts/cruise';
 import type { Vec3 } from '@/contracts/math';
 import { C_CU, SHIP_RADIUS_CU } from '@/contracts/units';
 import { cosh, exp, tanh } from '@/core/dmath';
-import { fullTurnRate, handling } from './handling';
-import { type CruiseSimState, HazardFlag, sideways } from './state';
-import type { Gap, Hazard, Leg } from './v7';
+import type { Gap, Hazard, Leg } from './leg';
+import { type CruiseSimState, dashStep, fullTurnRate, HazardFlag, sideways } from './state';
 
 const TUNING = {
   /** How far ahead the pilot looks, and the time step of that look, seconds. */
@@ -37,6 +36,7 @@ export interface Aim {
   z: number;
   radius: number;
   isRing: boolean;
+  isPrize?: boolean;
 }
 
 export interface Rollout {
@@ -87,10 +87,10 @@ export function rollOut(
   out: Rollout,
 ): Rollout {
   const { horizon, step, gain, margin, comfort } = TUNING;
-  const { dodgeDistance, dodgeSeconds, dodgeRamSeconds, heatCoolPerSecond } = s.balance.cruise;
+  const { dodgeSeconds, dodgeRamSeconds, heatCoolPerSecond } = s.balance.cruise;
   const speed = speedOf(s);
   const fullRate = fullTurnRate(s);
-  const blend = 1 - exp(-step / handling(s.balance).steerResponse);
+  const blend = 1 - exp(-step / s.balance.cruise.steerResponse);
   const heatScale = heatScaleOf(s);
   sideways(s, s.yawRate, s.pitchRate, turn);
   let { x, y, z, nx, ny, nz, heat } = s;
@@ -99,7 +99,6 @@ export function rollOut(
   let burn = 0;
   let drag = 0;
   let dashLeft = dash ? dodgeSeconds : s.dodgeTimer;
-  const dashSpeed = dodgeDistance / dodgeSeconds;
   const ddx = dash ? dash.x : s.dodgeX;
   const ddy = dash ? dash.y : s.dodgeY;
   const ddz = Math.max(0, dash ? dash.z : s.dodgeZ);
@@ -137,7 +136,7 @@ export function rollOut(
     ny *= inv;
     nz *= inv;
 
-    const dashed = Math.min(step, Math.max(0, dashLeft)) * dashSpeed;
+    const dashed = dashStep(dashLeft, step, s.balance);
     dashLeft -= step;
     x += nx * speed * step + ddx * dashed;
     y += ny * speed * step + ddy * dashed;

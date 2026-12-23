@@ -15,6 +15,7 @@ import {
   HOME_SYSTEM_NAME,
   LOADING_FACTS,
   NO_REPEAT_WINDOW,
+  nameWords,
   PERKS,
   pickLine,
   planetName,
@@ -225,6 +226,14 @@ describe('names', () => {
       }
   });
 
+  it('splits a name into the words that must not repeat', () => {
+    expect(nameWords('Eurydice’s Dark Twins')).toEqual(['Eurydice', 'Dark', 'Twins']);
+    expect(nameWords('Lantern of Erebus')).toEqual(['Lantern', 'Erebus']);
+    expect(nameWords('The Cinder Twins')).toEqual(['Cinder', 'Twins']);
+    expect(nameWords('Erebus’ Shroud')).toEqual(['Erebus', 'Shroud']);
+    expect(nameWords('HD 441790 Ashfall')).toEqual(['441790', 'Ashfall']);
+  });
+
   it('names planets', () => {
     expect(planetName('HD 441790', 0)).toBe('HD 441790 b');
     expect(planetName('HD 441790 Ashfall', 1)).toBe('HD 441790 c');
@@ -249,18 +258,32 @@ describe('strings', () => {
   it('has enough perks, facts, endings and tutorial prompts', () => {
     // The perks listed in 07-economy-and-difficulty §4.
     expect(PERKS.map((p) => p.id).sort()).toEqual([
+      'afterburner',
       'bumperCar',
+      'chainLightning',
       'coldFusion',
+      'coldLine',
+      'cometTail',
+      'doubleDodge',
+      'flywheel',
       'gourmet',
+      'gravitySurfer',
       'haggler',
       'heatSink',
       'leftovers',
+      'longLine',
       'magnetBoots',
       'oneMoreLine',
+      'ricochetPlating',
       'scanner',
       'secondBreakfast',
+      'secondHelping',
+      'solarSail',
       'tailwind',
       'tipJar',
+      'whipcrack',
+      'winchMotor',
+      'wreckingBall',
     ]);
     expect(LOADING_FACTS).toHaveLength(20);
     for (const ending of Object.values(ENDINGS))

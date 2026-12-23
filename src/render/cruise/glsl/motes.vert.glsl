@@ -3,6 +3,7 @@
 uniform vec3 uVelocity;    // cu per second, world axes
 uniform vec3 uShip;
 uniform float uPxPerUnit;
+uniform float uGain;
 in vec4 aMote;             // place inside the repeating box, brightness
 out vec2 vUv;
 out vec3 vColor;
@@ -21,7 +22,7 @@ void main() {
   // Keep the space around the ship clear.
   fade *= smoothstep(3.0, 9.0, length(cross(world - uShip, normalize(uVelocity))));
   float D = relDoppler(offset / max(dist, 1e-3));
-  vColor = relSurface(vec3(0.55, 0.62, 0.8), 6500.0, D) * aMote.w * fade;
+  vColor = relSurface(vec3(0.42, 0.66, 1.0), 9000.0, D) * aMote.w * fade * uGain;
   vUv = position.xy;
   if (a.w < 0.6 || b.w < 0.6 || fade < 0.01) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -33,10 +34,10 @@ void main() {
   vec2 dir = len > 1e-5 ? along / len : vec2(1.0, 0.0);
   vec2 across = vec2(-dir.y, dir.x);
   vec4 clip = mix(a, b, position.x * 0.5 + 0.5);
-  float halfPx = clamp(MOTE_SIZE / (uPxPerUnit * dist), 0.8, 2.6);
+  float halfPx = clamp(MOTE_SIZE / (uPxPerUnit * dist), 0.8, MOTE_MAX_PX);
   vec2 px = (across * position.y + dir * position.x) * halfPx / 540.0;
   clip.xy += px / aspect * clip.w;
   gl_Position = clip;
   // The same light spread over a longer streak is dimmer.
-  vColor *= 1.0 / (1.0 + len * 540.0 / (6.0 * halfPx));
+  vColor *= 1.0 / (1.0 + len * 540.0 / (MOTE_HOLD * halfPx));
 }

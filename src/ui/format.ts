@@ -1,5 +1,7 @@
 /** Number formatting for the interface. Locale-independent so screenshots and tests are stable. */
 const MINUS = '\u2212';
+/** Keeps sums such as 0.1 + 0.2 from falling a step when rounded down. */
+const EPSILON = 1e-6;
 
 const group = (digits: string) => digits.replace(/\B(?=(\d{3})+$)/g, ',');
 
@@ -14,9 +16,17 @@ export function formatGamma(gamma: number): string {
 }
 
 /** Whole number with thousands separators: 26700 becomes 26,700. */
+/** 3 snacks that were added up as 2.9999999 are still 3. */
+const STOCK_SLACK = 1e-6;
+
 export function formatInt(value: number): string {
   const n = Math.round(value);
   return `${n < 0 ? MINUS : ''}${group(String(Math.abs(n)))}`;
+}
+
+/** Stock on board, in whole units. Rounded down, so the ship never seems to hold more than it can spend. */
+export function formatStock(value: number): string {
+  return formatInt(Math.floor(value + STOCK_SLACK));
 }
 
 /** Light-years: whole numbers far out, one decimal in the last ten. */
@@ -31,21 +41,15 @@ export function formatDw(dw: number): string {
   return `${dw > 0 ? '+' : MINUS}${digits}`;
 }
 
-export function formatRations(rations: number): string {
-  return Math.max(0, rations).toFixed(1);
+/** Whole pieces the player can spend. Rounded down: 0.9 of a piece buys nothing. */
+export function formatPieces(value: number): string {
+  return formatInt(Math.floor(value + EPSILON));
 }
 
-export type ParState = 'ahead' | 'behind' | 'level';
-export function parState(w: number, parW: number): ParState {
-  const diff = w - parW;
-  if (Math.abs(diff) < 0.01) return 'level';
-  return diff > 0 ? 'ahead' : 'behind';
+/** Snacks with one decimal, rounded down: a snack only repairs the hull once it is whole. */
+export function formatRations(rations: number): string {
+  return (Math.floor(Math.max(0, rations) * 10 + EPSILON) / 10).toFixed(1);
 }
-export const PAR_LABEL: Record<ParState, string> = {
-  ahead: 'ahead of par',
-  behind: 'behind par',
-  level: 'on par',
-};
 
 /** Share of a bar that is filled, 0..1, safe for empty or missing maxima. */
 export function fraction(value: number, max: number): number {

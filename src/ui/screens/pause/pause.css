@@ -1,14 +1,65 @@
 .pause {
+  /** Diner red, lifted a touch so that it reads at 4.5 to 1 on ink even over a white sky. */
+  --stamp-on-ink: #ec5567;
   display: grid;
   gap: var(--s-3);
   width: calc(340 * var(--u) + 40px);
-  padding: var(--s-8);
+  padding: var(--s-6) var(--s-8);
   text-align: center;
 }
+/* Lettered like the sign on the door, between two glints, over the panel's double rule. */
 .pause .ui-heading {
-  margin-bottom: var(--s-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-3);
+  margin-bottom: var(--s-1);
+  padding-bottom: var(--s-3);
+  background:
+    linear-gradient(var(--c-line) 0 0) left calc(100% - 3 * var(--u)) / 100%
+    max(1px, calc(1.5 * var(--u))) no-repeat,
+    linear-gradient(var(--c-line-soft) 0 0) left 100% / 100% max(1px, var(--u)) no-repeat;
+  font-size: var(--fs-44);
+  line-height: 1.05;
+}
+.pause .ui-heading::before,
+.pause .ui-heading::after {
+  content: "";
+  flex: none;
+  width: 0.36em;
+  aspect-ratio: 1;
+  background: var(--c-accent);
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+}
+.pause--ask .ui-heading {
+  font-size: var(--fs-28);
 }
 .pause p {
   margin-bottom: var(--s-2);
   font-size: var(--fs-16);
+}
+/* Giving up is a rubber stamp in diner red: a ruled box, lettered, pressed on a little crooked. */
+.pause .ui-btn--danger {
+  justify-self: center;
+  min-width: 64%;
+  margin-top: var(--s-3);
+  border: max(3px, calc(4.5 * var(--u))) double var(--stamp-on-ink);
+  border-radius: var(--r-sm);
+  background: none;
+  box-shadow: none;
+  color: var(--stamp-on-ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-20);
+  font-style: italic;
+  font-weight: 800;
+  transform: rotate(-1.5deg);
+}
+.pause .ui-btn--danger:hover {
+  border-color: var(--c-loss-text);
+  background: rgba(232, 72, 90, 0.16);
+  box-shadow: none;
+  color: var(--c-loss-text);
+}
+.pause .ui-btn--danger:active {
+  transform: rotate(-1.5deg) scale(0.97);
 }
