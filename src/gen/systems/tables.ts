@@ -35,6 +35,53 @@ export const TABLES = {
     moonShare: [0.35, 0.5] as Range,
   },
 
+  /** Chains of swings, see chains.ts. Angles in the frame where bodies turn counter-clockwise. */
+  chain: {
+    /** Free flight between two rings, su, and the turn away from the body's own motion, rad. */
+    gap: [60, 140] as Range,
+    maxOff: 0.436,
+    /** Links that lead toward the centre may turn further: the first one, and the rest. */
+    diveOff: [0.8, 0.6],
+    dives: [2, 4] as Range,
+    /** How far inside the rim the gates orbit. That puts a ring within 100 su of every lane's start. */
+    gateDepth: [76, 96] as Range,
+    gateRing: 28,
+    ring: [20, 26] as Range,
+    /** Closest a line may be reeled in: this, or the surface plus `surface`. */
+    minRadius: 4,
+    surface: 1.8,
+    /** Bodies besides the gates. */
+    outer: [4, 6] as Range,
+    inner: [3, 7] as Range,
+    /** Gates included. With the star that makes 14 at most. */
+    mostBodies: 13,
+    /** Space between the rings of neighbouring shells. */
+    shellGap: [1, 6] as Range,
+    search: 4,
+    /** The outer chain keeps to this many shells, counted from the rim. */
+    outerShells: 2,
+    swapChance: 0.8,
+    /** Where a release along the orbit leads out coreward, rad. */
+    outerEnd: 0.9,
+    /** Space between rings that share a shell. */
+    clear: 4,
+    turnStep: 0.04,
+    maxTurn: 1.6,
+    /** A normal hold, for the timing. */
+    holdSeconds: 2,
+    /** All rapidities add up to `gain` times par, and no body has more than `most` of it. */
+    gain: 2,
+    /** Chains move at least this much when the centre offers a lot by itself. */
+    leastGain: 0.8,
+    most: 0.35,
+    speedSteps: 30,
+    /** Spacing of the points along a link, su. */
+    pathStep: 9,
+    tries: 80,
+    /** Working layouts to choose from. */
+    layouts: 6,
+  },
+
   /** ring = max(ringFloor, ringPerRadius * radius); min = max(radius * minPerRadius, radius + minGap). */
   anchor: {
     /** Wide rings forgive late releases. Giants follow the same rule. */
@@ -97,6 +144,7 @@ export const TABLES = {
     /** Relative to a Sun-like star. Exaggerated: used for visuals only. */
     rockyMass: 0.00001,
     giantMass: 0.001,
+    asteroidTints: ['#8d8378', '#7a6a5c', '#9a8f86', '#6f7480'],
     /** Moon orbit as a share of its planet's anchor ring. */
     moonOrbit: [0.5, 0.8] as Range,
     /** Orbit distance in stellar radii where each climate zone ends. */
