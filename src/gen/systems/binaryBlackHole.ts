@@ -3,7 +3,8 @@
  *
  * - The safe line: from the centre lane, one swing around the hole that is running coreward.
  * - The expert line: a figure-eight, around one hole and then around the other the opposite way.
- * - The way out: both outer lanes pass far outside the anchor rings.
+ * - The way out: both outer lanes pass far outside the holes' anchor rings. In the port lane a boulder
+ *   with an anchor of its own waits, to turn back toward the holes for those who dare.
  *
  * When everything turns counter-clockwise the east side gains speed and the west side loses it.
  */
@@ -15,8 +16,10 @@ import { laneIsClear } from './checks';
 import {
   addBody,
   addPair,
+  aimAtLane,
   aimBody,
   aimPair,
+  anchorFor,
   circular,
   createDraft,
   type Draft,
@@ -72,6 +75,11 @@ const TUNING = {
     length: 34,
     tint: ['#8d7f96', '#a08672', '#74808f'] as const,
   },
+  boulder: {
+    radius: [3.4, 4.6] as const,
+    /** Orbit as a multiple of the lane's distance from the centre. */
+    orbit: [1.12, 1.3] as const,
+  },
   loot: {
     /** Radius of the figure-eight's loops, as a share of the ring. */
     loop: 0.62,
@@ -87,6 +95,8 @@ const TUNING = {
     spin: 0.7,
     wavelength: 115,
     deflectionDeg: 3,
+    /** Just inside the lane: the ring crosses it, the boulder itself never does. */
+    boulderOrbit: 0.97,
   },
 };
 
@@ -102,6 +112,8 @@ interface Shape {
   aim: number;
   wavelength: number;
   deflectionDeg: number;
+  /** Boulder orbit as a multiple of the outer lane's distance from the centre. */
+  boulderOrbit: number;
 }
 
 function hole(rng: Rng, name: string, horizon: number, spin: number, sense: 1 | -1): LooseBody {
@@ -166,18 +178,54 @@ interface Clump {
   angVel: number;
 }
 
-function addRubble(d: Draft, rng: Rng, holes: readonly BodySpec[], count: number): Clump[] {
+function rock(d: Draft, rng: Rng, name: string, size: readonly [number, number]): LooseBody {
+  return {
+    kind: 'asteroid',
+    name: `${d.name} ${name}`,
+    radius: rng.range(...size),
+    mass: 0,
+    collide: 'bounce',
+    damage: TABLES.damage.planet,
+    anchor: null,
+    heat: null,
+    scoop: null,
+    spin: null,
+    decay: null,
+    pulsation: null,
+    visual: { type: 'asteroid', seed: rng.u32(), tint: rng.pick(TUNING.rubble.tint) },
+  };
+}
+
+/** Period of a rock at distance `a`: Kepler's third law around both holes together, slowed down. */
+function rubblePeriod([heavy, light]: readonly [BodySpec, BodySpec], a: number): number {
+  const ratio = a / (heavy.orbit!.a + light.orbit!.a);
+  return TUNING.rubble.slowdown * heavy.orbit!.period * ratio * Math.sqrt(ratio);
+}
+
+/** Something to swing around for a ship that takes the quiet lane, which is the default one. */
+function addBoulder(d: Draft, rng: Rng, holes: readonly [BodySpec, BodySpec], share: number): void {
+  const t = TUNING.boulder;
+  const lane = entryLanes(d.radius)[0]!.offset;
+  const a = Math.abs(lane) * share;
+  const body = rock(d, rng, 'boulder', t.radius);
+  body.anchor = anchorFor('planet', body.radius);
+  const orbit = { ...circular(a, 1, 0, d.dir), period: rubblePeriod(holes, a) };
+  aimAtLane(d, rng, addBody(d, body, -1, orbit), lane, share < 1 || rng.chance(0.5) ? 1 : -1);
+}
+
+function addRubble(
+  d: Draft,
+  rng: Rng,
+  holes: readonly [BodySpec, BodySpec],
+  count: number,
+): Clump[] {
   const t = TUNING.rubble;
-  const [heavy, light] = holes as [BodySpec, BodySpec];
+  const [, light] = holes;
   const inner = light.orbit!.a + light.anchor!.ringRadius + t.fromRings;
   const outer = TABLES.stage.laneOffset * d.radius - t.fromLane;
   if (inner > outer) return [];
-  const separation = heavy.orbit!.a + light.orbit!.a;
-  const { period } = heavy.orbit!;
   const a = rng.range(inner, outer);
-  const ratio = a / separation;
-  const clumpPeriod = t.slowdown * period * ratio * Math.sqrt(ratio);
-  const tint = rng.pick(t.tint);
+  const period = rubblePeriod(holes, a);
   const first = rng.range(0, TAU);
   return Array.from({ length: count }, (_, c) => {
     const angle = first + (TAU * c) / count + rng.range(-0.5, 0.5);
@@ -185,30 +233,10 @@ function addRubble(d: Draft, rng: Rng, holes: readonly BodySpec[], count: number
     for (let i = 0; i < rocks; i++) {
       const at = a + (i % 2 ? 1 : -1) * rng.range(...t.offset);
       const along = (i / (rocks - 1) - 0.5) * (t.length / a);
-      const radius = rng.range(...t.rockRadius);
-      const orbit = circular(at, 1, angle + along, d.dir);
-      addBody(
-        d,
-        {
-          kind: 'asteroid',
-          name: `${d.name} rubble`,
-          radius,
-          mass: 0,
-          collide: 'bounce',
-          damage: TABLES.damage.planet,
-          anchor: null,
-          heat: null,
-          scoop: null,
-          spin: null,
-          decay: null,
-          pulsation: null,
-          visual: { type: 'asteroid', seed: rng.u32(), tint },
-        },
-        -1,
-        { ...orbit, period: clumpPeriod },
-      );
+      const orbit = { ...circular(at, 1, angle + along, d.dir), period };
+      addBody(d, rock(d, rng, 'rubble', t.rockRadius), -1, orbit);
     }
-    return { a, angle, angVel: (d.dir * TAU) / clumpPeriod };
+    return { a, angle, angVel: (d.dir * TAU) / period };
   });
 }
 
@@ -282,6 +310,7 @@ function build(rng: Rng, p: GenParams, s: Shape, clumps: number): SystemSpec {
     dir: s.dir,
   });
   const holes = addHoles(d, rng, s);
+  addBoulder(d, rng, holes, s.boulderOrbit);
   addLoot(d, rng, holes, addRubble(d, rng, holes, clumps));
   return finish(d);
 }
@@ -315,6 +344,7 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
     aim: 0,
     wavelength: rng.range(...t.ripples.wavelength),
     deflectionDeg: rng.range(...t.ripples.deflectionDeg),
+    boulderOrbit: rng.range(...t.boulder.orbit),
   };
   const clumps = rng.int(0, t.rubble.most);
   let spec: SystemSpec;

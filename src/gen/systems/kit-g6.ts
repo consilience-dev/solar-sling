@@ -1,10 +1,12 @@
 /** Helpers for the two systems whose massive bodies all move: the binary black hole and the star cluster. */
 import type { Vec2 } from '@/contracts/math';
-import type { FieldSpec, OrbitSpec, SystemSpec } from '@/contracts/system';
+import type { BodySpec, FieldSpec, OrbitSpec, SystemSpec } from '@/contracts/system';
+import type { BodyState } from '@/contracts/transit';
 import { C_SU } from '@/contracts/units';
 import { atan2, cos, hypot, sin, sinh, TAU, tanh } from '@/core';
+import { transitSim } from '@/sim/transit';
 import { parEntryW } from './kit';
-import { orbitBeta, orbitPos } from './rails';
+import { orbitBeta } from './rails';
 import { TABLES } from './tables';
 import type { GenParams } from './types';
 
@@ -59,13 +61,16 @@ export interface Mover {
  * It follows changes of the orbit's phase, direction and orientation, but not of its size or shape.
  * Between the points it is off by at most `pathError`.
  */
-export function orbitPath(orbit: OrbitSpec): Mover {
+export function orbitPath(body: BodySpec): Mover {
+  const orbit = body.orbit!;
   const n = TUNING.pathPoints;
-  const upright = { ...orbit, argPeri: 0, meanAnomaly0: 0, dir: 1 as const };
+  const upright: OrbitSpec = { ...orbit, argPeri: 0, meanAnomaly0: 0, dir: 1 };
+  // bodyState reads nothing but the bodies.
+  const alone = { bodies: [{ ...body, parent: -1, orbit: upright }] } as unknown as SystemSpec;
   const xy = new Float64Array(2 * (n + 1));
-  const p = { x: 0, y: 0 };
+  const p: BodyState = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
   for (let i = 0; i <= n; i++) {
-    orbitPos(upright, (orbit.period * i) / n, p);
+    transitSim.bodyState(alone, 0, (orbit.period * i) / n, p);
     xy[2 * i] = p.x;
     xy[2 * i + 1] = p.y;
   }

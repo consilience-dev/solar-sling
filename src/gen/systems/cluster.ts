@@ -7,12 +7,13 @@
  */
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, SystemSpec } from '@/contracts/system';
-import { SHIP_RADIUS_SU } from '@/contracts/units';
-import { atan2, clamp, cos, hypot, lerp, makeRng, PI, sin, TAU, wrapPi } from '@/core';
-import type { CheckOptions } from './checks';
+import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
+import { atan2, clamp, cos, hypot, lerp, makeRng, PI, sin, TAU, tanh, wrapPi } from '@/core';
+import { type CheckOptions, entryRapidities } from './checks';
 import {
   addBody,
   addPair,
+  aimBody,
   circular,
   createDraft,
   type Draft,
@@ -24,12 +25,13 @@ import {
   laneTime,
   makeBarycentre,
   makeStar,
+  parEntryW,
   sizeToPar,
   TABLES,
 } from './kit';
 import { encounter, type Mover, nested, orbitPath, pathError, portions, staysAway } from './kit-g6';
 import { addPickup, lootBudget } from './pickups';
-import { orbitPos, radialExtent } from './rails';
+import { radialExtent } from './rails';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
@@ -81,6 +83,8 @@ const TUNING = {
     aimed: 6,
     /** How far beside the star the lane runs, as a share of its anchor ring. The star fills 0.45 of it. */
     miss: [0.6, 0.85] as const,
+    /** Clear space around a ship that coasts down the port lane. */
+    berth: 2,
     /** Refinements of the moment the two meet. */
     aimSteps: 6,
   },
@@ -95,14 +99,18 @@ const TUNING = {
   },
   /** Whole layouts tried before the fixed one is used. */
   layouts: 12,
-  /** Separate rings on circles that stay between the two outer lanes, so those are always safe. */
+  /**
+   * Separate rings on circles between the two outer lanes, so those are always safe. The ring of the
+   * outermost star crosses the port lane, the star itself never does.
+   */
   fallback: {
     radius: 640,
     starRadius: 9.8,
-    orbits: [24, 69, 114, 159] as const,
-    tempK: [3100, 14000, 5600, 8800] as const,
+    orbits: [24, 69, 205, 267.5] as const,
+    // A red dwarf's heat ends short of its ring, so the outermost star leaves the lane cool.
+    tempK: [8800, 14000, 5600, 3100] as const,
     angles: [1.2, -2.2, 0.4, 2.8] as const,
-    pair: { a: 228, separation: 44, tempK: [4300, 3300] as const, angle: -1.1 },
+    pair: { a: 138, separation: 44, tempK: [4300, 3300] as const, angle: -1.1 },
   },
 };
 
@@ -147,8 +155,8 @@ interface Tracked extends Drifter {
 
 function track(drifter: Drifter): Tracked {
   const { root, stars } = drifter;
-  const path = orbitPath(root.orbit!);
-  const paths = stars.map((s) => (s === root ? path : nested(path, orbitPath(s.orbit!))));
+  const path = orbitPath(root);
+  const paths = stars.map((s) => (s === root ? path : nested(path, orbitPath(s))));
   return { ...drifter, path, paths };
 }
 
@@ -224,8 +232,20 @@ function keepsDistance(moved: Tracked, others: readonly Tracked[]): boolean {
   });
 }
 
+/** A ship that coasts down a lane, and how long it takes. */
+function shipIn(d: Draft, lane: number, w: number): { ship: Mover; seconds: number } {
+  const x = entryLanes(d.radius)[lane]!.offset;
+  const half = Math.sqrt(d.radius * d.radius - x * x);
+  const speed = C_SU * tanh(w);
+  const at: Mover['at'] = (t, out) => {
+    out.x = x;
+    out.y = speed * t - half;
+  };
+  return { ship: { speed, at }, seconds: (2 * half) / speed };
+}
+
 /** Turns an orbit so that a ship at par in this lane flies through the star's anchor ring, off centre. */
-function meetLane(d: Draft, rng: Rng, { root, stars }: Drifter, lane: number): void {
+function meetLane(d: Draft, rng: Rng, { root, stars, path }: Tracked, lane: number): void {
   const orbit = root.orbit!;
   // A pair turns, so aim beside the circle its stars run on.
   const inner = Math.max(...stars.map((s) => (s === root ? 0 : s.orbit!.a)));
@@ -237,7 +257,7 @@ function meetLane(d: Draft, rng: Rng, { root, stars }: Drifter, lane: number): v
   const at = { x: 0, y: 0 };
   let y = 0;
   for (let i = 0; i < TUNING.spacing.aimSteps; i++) {
-    orbitPos(orbit, laneTime(d, x, y), at);
+    path.at(laneTime(d, x, y), at);
     const r = hypot(at.x, at.y);
     // Too close to the centre ever to reach an outer lane.
     if (r < Math.abs(target)) return;
@@ -248,8 +268,30 @@ function meetLane(d: Draft, rng: Rng, { root, stars }: Drifter, lane: number): v
 
 /** Gives every drifter a phase, a direction and an orientation. False when one of them does not fit. */
 function placeDrifters(d: Draft, rng: Rng, drifters: readonly Tracked[]): boolean {
-  // The widest ones are the hardest to fit.
-  const order = [...drifters].sort((a, b) => b.stars.length - a.stars.length);
+  const port = Math.abs(entryLanes(d.radius)[0]!.offset);
+  // First the star that waits beside the port lane, then the pairs, which are the hardest to fit.
+  const rank = (o: Tracked) => (o.root.orbit!.a > port && o.stars.length === 1 ? 0 : 1);
+  const host = [...drifters].sort((a, b) => rank(a) - rank(b))[0];
+  const order = drifters.filter((o) => o !== host).sort((a, b) => b.stars.length - a.stars.length);
+  if (host) order.unshift(host);
+  const ships = entryRapidities(d.p).map((w) => shipIn(d, 0, w));
+  const { step, berth } = TUNING.spacing;
+  // The port lane is the default one. It must be safe with no input.
+  const leavesLane = ({ stars, paths }: Tracked) =>
+    ships.every(({ ship, seconds }) =>
+      stars.every((b, k) => {
+        const reach = b.radius + SHIP_RADIUS_SU + berth;
+        const pass = { from: 0, to: seconds, step, watch: reach, floor: reach };
+        return encounter(paths[k]!, ship, pass).nearest >= reach;
+      }),
+    );
+  const parShip = shipIn(d, 0, parEntryW(d.p));
+  const meetsLane = ({ stars, paths }: Tracked) =>
+    stars.some((b, k) => {
+      const watch = b.anchor!.ringRadius - pathError;
+      const pass = { from: 0, to: parShip.seconds, step, watch };
+      return encounter(paths[k]!, parShip.ship, pass).nearest < watch;
+    });
   return order.every((drifter, i) => {
     const orbit = drifter.root.orbit!;
     for (let k = 0; k < TUNING.spacing.tries; k++) {
@@ -257,7 +299,8 @@ function placeDrifters(d: Draft, rng: Rng, drifters: readonly Tracked[]): boolea
       orbit.argPeri = rng.range(-PI, PI);
       orbit.meanAnomaly0 = rng.range(-PI, PI);
       if (i < TUNING.spacing.aimed) meetLane(d, rng, drifter, i % 3);
-      if (keepsDistance(drifter, order.slice(0, i))) return true;
+      if (i === 0 && !meetsLane(drifter)) continue;
+      if (leavesLane(drifter) && keepsDistance(drifter, order.slice(0, i))) return true;
     }
     return false;
   });
@@ -382,6 +425,8 @@ function fallback(p: GenParams): SystemSpec {
   });
   drifters.push({ root, stars });
   sizeToPar(d.bodies, TUNING.surplus * gainTarget(p));
+  // The outermost star waits beside the port lane.
+  aimBody(drifters[f.orbits.length - 1]!.root, PI, laneTime(d, entryLanes(d.radius)[0]!.offset, 0));
   return complete(d, rng, drifters.map(track));
 }
 

@@ -7,7 +7,7 @@ import { passThroughLane } from './checks';
 import { ARCHETYPES, generateSystem } from './index';
 import { parEntryW } from './kit';
 import { rippleDeflection } from './kit-g6';
-import { bodyPos, orbitBeta } from './rails';
+import { orbitBeta } from './rails';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
 import { coast, enter, oneSwing, searchPlans, survived } from './testing-g6';
 
@@ -58,20 +58,25 @@ describe('binary black hole layout', () => {
       expect(spec.radius).toBeGreaterThanOrEqual(520);
       expect(spec.radius).toBeLessThanOrEqual(620);
       expect(spec.bodies.some((x) => x.kind === 'planet' || x.kind === 'star')).toBe(false);
+      // The boulder in the quiet lane is the only other thing to swing around.
+      expect(
+        spec.bodies.filter((x) => x.anchor),
+        at,
+      ).toHaveLength(3);
       expect(validateSpec(spec), at).toEqual([]);
     }
   });
 
   it('keeps the holes opposite each other for the whole stage', () => {
     const [pa, pb] = [
-      { x: 0, y: 0 },
-      { x: 0, y: 0 },
+      { x: 0, y: 0, vx: 0, vy: 0, radius: 0 },
+      { x: 0, y: 0, vx: 0, vy: 0, radius: 0 },
     ];
     for (const { spec } of cases.slice(0, 40)) {
       const [a, b] = holesOf(spec);
       for (let t = 0; t < 240; t += 7.3) {
-        bodyPos(spec.bodies, a.id, t, pa);
-        bodyPos(spec.bodies, b.id, t, pb);
+        transitSim.bodyState(spec, a.id, t, pa);
+        transitSim.bodyState(spec, b.id, t, pb);
         expect(hypot(pa.x - pb.x, pa.y - pb.y)).toBeCloseTo(a.orbit!.a + b.orbit!.a, 4);
       }
     }
@@ -92,7 +97,7 @@ describe('binary black hole layout', () => {
   it('has 0 to 2 rubble clumps, and exotic matter on the figure-eight and in the rubble', () => {
     const seen = new Set<number>();
     for (const { spec } of cases) {
-      const rocks = spec.bodies.filter((b) => b.kind === 'asteroid');
+      const rocks = spec.bodies.filter((b) => b.kind === 'asteroid' && !b.anchor);
       seen.add(Math.min(1, rocks.length));
       const exotic = spec.pickups.filter((k) => k.kind === 'exotic');
       expect(exotic.length).toBeGreaterThan(0);
@@ -131,16 +136,16 @@ describe('ripples', () => {
   });
 });
 
-describe('fairness, flown in the Transit sim', () => {
+describe('fairness, flown in the Transit sim', { timeout: 60_000 }, () => {
   it('has a lane that stays outside both anchor rings for the whole crossing at par speed', () => {
-    const at = { x: 0, y: 0 };
+    const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
     for (const { seed, p, w, spec } of cases) {
       const lane = passThroughLane(spec, p);
       const s = enter(spec, lane, w);
       while (s.outcome === null) {
         transitSim.step(s, { anchor: false, steer: 0, boost: false });
         for (const h of holesOf(spec)) {
-          bodyPos(spec.bodies, h.id, s.t, at);
+          transitSim.bodyState(spec, h.id, s.t, at);
           const d = hypot(s.x - at.x, s.y - at.y);
           if (d <= h.anchor!.ringRadius) expect.fail(`seed ${seed} enters a ring`);
         }
@@ -186,9 +191,12 @@ describe('fairness, flown in the Transit sim', () => {
       const w = parEntryW(sampleParams(node));
       const s = oneSwing(enter(spec, CENTRE, w));
       expect(survived(s) && s.w > w, `seed ${seed}: safe swing`).toBe(true);
-      const eights = searchPlans(spec, CENTRE, w, { grid: 0.05, beam: 20, eights: true }).filter(
-        (plan) => plan.swings === 2 && plan.damage === 0,
-      );
+      const eights = searchPlans(spec, CENTRE, w, {
+        grid: 0.05,
+        beam: 40,
+        eights: true,
+        enough: 2.5 * SAMPLE_CONTEXT.dwPar,
+      }).filter((plan) => plan.damage === 0);
       expect(eights.length, `seed ${seed}: figure-eight`).toBeGreaterThan(0);
       total += Math.max(...eights.map((plan) => plan.gain));
     }

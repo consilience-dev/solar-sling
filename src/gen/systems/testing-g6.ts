@@ -57,6 +57,8 @@ export interface SearchOptions {
   beam?: number;
   /** Only plans that go to a different body every time, turning the other way: figure-eights. */
   eights?: boolean;
+  /** Stop at the first plan that gains this much. */
+  enough?: number;
 }
 
 const LOOK_AHEAD = { from: 0.2, to: 3, step: 0.1 };
@@ -84,10 +86,11 @@ export function searchPlans(
   o: SearchOptions = {},
 ): Plan[] {
   const every = Math.round((o.grid ?? 0.1) / DT);
+  const most = o.swings ?? 2;
   const plans: Plan[] = [];
   let front: Leg[] = [{ s: enter(spec, lane, w), bodies: [], turn: 0 }];
   const probe = transitSim.clone(front[0]!.s);
-  for (let swing = 1; swing <= (o.swings ?? 2); swing++) {
+  for (let swing = 1; swing <= most; swing++) {
     const next: Leg[] = [];
     for (const { s, bodies, turn } of front) {
       while (s.outcome === null && s.t < 60) {
@@ -103,8 +106,10 @@ export function searchPlans(
             if (k % every === 0) {
               transitSim.copyInto(probe, held);
               transitSim.step(probe, COAST);
-              const after = transitSim.clone(probe);
-              coast(probe);
+              if (swing < most)
+                next.push({ s: transitSim.clone(probe), bodies: [...bodies, body], turn: tDir });
+              // An eight that stops halfway is not worth flying to the end.
+              if (!o.eights || swing === most) coast(probe);
               if (survived(probe)) {
                 plans.push({
                   gain: probe.w - w,
@@ -113,8 +118,8 @@ export function searchPlans(
                   exitBearing: probe.exitBearing,
                   damage: probe.damageTaken,
                 });
+                if (probe.w - w >= (o.enough ?? Number.POSITIVE_INFINITY)) return plans;
               }
-              next.push({ s: after, bodies: [...bodies, body], turn: tDir });
             }
             const count = held.tethers;
             transitSim.step(held, HOLD);
