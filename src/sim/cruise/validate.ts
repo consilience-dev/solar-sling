@@ -3,7 +3,7 @@ import type { LegDestination, LegSpec } from '@/contracts/cruise';
 import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { hypot } from '@/core/dmath';
 import { distanceToLane } from './lane';
-import type { Leg } from './v7';
+import type { Leg } from './leg';
 
 const TUNING = {
   /** Narrowest gap through a landmark, in dodge distances. */
