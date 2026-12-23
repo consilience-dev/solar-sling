@@ -153,14 +153,16 @@ export class TransitCamera {
       this.offX.velocity += this.anchorVx - src.vx * k;
       this.offY.velocity += this.anchorVy - src.vy * k;
     }
+    // A stopped game clock must not leave the camera halfway to the ship.
+    const settle = Math.max(flown, dt);
     this.anchorId = id;
     this.anchorX = src.x;
     this.anchorY = src.y;
     this.anchorVx = src.vx * this.suPerBeta;
     this.anchorVy = src.vy * this.suPerBeta;
 
-    let x = src.x + this.offX.step(0, flown) + this.aheadX.step(ax, dt);
-    let y = src.y + this.offY.step(0, flown) + this.aheadY.step(ay, dt);
+    let x = src.x + this.offX.step(0, settle) + this.aheadX.step(ax, dt);
+    let y = src.y + this.offY.step(0, settle) + this.aheadY.step(ay, dt);
 
     this.trauma = Math.max(0, this.trauma - TUNING.shakeDecay * dt * Math.max(this.trauma, 0.2));
     const kick = this.trauma * this.trauma * shake * TUNING.shakeSu;

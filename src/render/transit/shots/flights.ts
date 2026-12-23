@@ -79,39 +79,29 @@ export interface Extras {
 }
 interface Wound extends Extras {
   windUp?: number;
-  visitMinR?: number;
+  reelMin?: number;
 }
 
 /**
  * The reel-in and wind-up rules of 03-transit-spec section 6.3, for a sim that does not have them yet.
- * A sim that fills in `windUp` is left alone.
+ * It steps aside once the balance has `windK`, because then the sim does this itself.
  */
-const nativeReel = 'windUp' in launchProbe();
-function launchProbe(): TransitState {
-  const { ship, run } = DEFAULT_BALANCE;
-  return transitSim.create(
-    transit.fxSunlike,
-    { lane: 1, w: 0.5 },
-    ship,
-    run.start,
-    DEFAULT_BALANCE,
-  );
-}
+const nativeReel = 'windK' in DEFAULT_BALANCE.transit;
 function reelIn(s: TransitState & Wound): void {
   if (nativeReel) return;
   const body = s.spec.bodies[s.tBody];
   if (s.mode !== ShipMode.Tethered || !body?.anchor) {
     s.windUp = 0;
-    s.visitMinR = undefined;
+    s.reelMin = undefined;
     return;
   }
-  const from = Math.min(s.tRadius, s.visitMinR ?? s.tRadius);
+  const from = Math.min(s.tRadius, s.reelMin ?? s.tRadius);
   const { minRadius, ringRadius } = body.anchor;
   const to = clamp(s.tRadius * (1 - TUNING.reel * DT), minRadius, ringRadius);
   const gain = TUNING.wind * Math.log(from / to);
   s.tWRel += gain;
   s.windUp = (s.windUp ?? 0) + gain;
-  s.visitMinR = to;
+  s.reelMin = to;
   s.tRadius = to;
 }
 

@@ -31,6 +31,8 @@ type Wound = TransitState & {
   combo?: number;
   comboTimer?: number;
   dwEarned?: number;
+  /** Best gain so far around each body. Only a better one counts toward the medal. */
+  bodyBest?: ArrayLike<number>;
 };
 type WoundBalance = {
   transit: { comboWindow?: number };
@@ -100,7 +102,7 @@ export class SpinPower {
     this.combo = s.combo ?? 0;
     this.comboLeft = clamp((s.comboTimer ?? 0) / window, 0, 1);
     this.dwEarned = s.dwEarned ?? 0;
-    this.pending = Math.max(0, preview?.dw ?? 0);
+    this.pending = preview ? Math.max(0, preview.dw - Math.max(0, s.bodyBest?.[s.tBody] ?? 0)) : 0;
     this.goals = medalGoals(s);
 
     const omega = f.tethered ? spinRate(s) : 0;

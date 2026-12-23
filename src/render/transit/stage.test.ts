@@ -3,16 +3,19 @@ import type { TransitState } from '@/contracts';
 import { transit } from '@/sim';
 import { lerpAngle, shipPosition } from './interpolate';
 import { formatGain } from './marks';
-import { COAST, flyUntil, HOLD, launch, near, previewOf, transitSim } from './shots/flights';
+import { COAST, HOLD, launch, near, previewOf, transitSim } from './shots/flights';
 import { StageFrame, steerFrom } from './stage';
 import { releaseGrade, swingWindow } from './swing';
 
 const { fxSunlike: spec } = transit;
 const at = (id: number, t: number) =>
   transitSim.bodyState(spec, id, t, { x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
-const swingAround = (id: number, distance: number, bearing: number): TransitState =>
-  flyUntil(launch(spec, near(spec, id, distance, -1.2, 0.7, bearing)), HOLD, (s) => s.tSweep > 0.3)
-    .curr;
+/** Flown by the sim alone, without the stand-in reel of the shots. */
+const swingAround = (id: number, distance: number, bearing: number): TransitState => {
+  const s = launch(spec, near(spec, id, distance, -1.2, 0.7, bearing));
+  while (s.tSweep <= 0.3) transitSim.step(s, HOLD);
+  return s;
+};
 
 describe('lerpAngle', () => {
   it('takes the short way across the wrap', () => {
@@ -33,7 +36,10 @@ describe('shipPosition', () => {
     for (const alpha of [0, 0.3, 0.5, 1]) {
       const p = shipPosition(prev, curr, alpha, bodyAt, { x: 0, y: 0 });
       const b = at(2, prev.t + (curr.t - prev.t) * alpha);
-      expect(Math.hypot(p.x - b.x, p.y - b.y)).toBeCloseTo(curr.tRadius, 9);
+      expect(Math.hypot(p.x - b.x, p.y - b.y)).toBeCloseTo(
+        prev.tRadius + (curr.tRadius - prev.tRadius) * alpha,
+        9,
+      );
     }
     const end = shipPosition(prev, curr, 1, bodyAt, { x: 0, y: 0 });
     expect(end.x).toBeCloseTo(curr.x, 9);
@@ -98,18 +104,21 @@ describe('swingWindow', () => {
       const s = swingAround(2, 24, bearing);
       const p = previewOf(s)!;
       const w = swingWindow(s, at(2, s.t), p, 0.9, { best: 0, half: 0 });
-      const gainAt = (angle: number) => {
+      expect(w.half).toBeGreaterThan(0.1);
+      // Let the sim itself grade a release just inside and just outside the window.
+      const gradeAt = (angle: number) => {
         const turned = transitSim.clone(s);
         turned.tAngle = angle;
-        // Holding for one tick refreshes the preview at the new angle.
         transitSim.step(turned, HOLD);
-        const q = previewOf(turned)!;
-        return { f: q.dw / (q.wBest - s.tWIn), moved: turned.tAngle - angle };
+        transitSim.step(turned, COAST);
+        const e = turned.events.find((event) => event.type === 'tetherRelease');
+        return e?.type === 'tetherRelease' ? e.quality : null;
       };
-      expect(w.half).toBeGreaterThan(0.1);
-      expect(gainAt(w.best).f).toBeCloseTo(1, 2);
-      for (const side of [-1, 1]) expect(gainAt(w.best + side * w.half).f).toBeCloseTo(0.9, 1);
-      expect(gainAt(w.best + 1.6 * w.half).f).toBeLessThan(0.8);
+      expect(gradeAt(w.best)).toBe('perfect');
+      for (const side of [-1, 1]) {
+        expect(gradeAt(w.best + side * 0.85 * w.half)).toBe('perfect');
+        expect(gradeAt(w.best + side * 1.2 * w.half)).toBe('good');
+      }
     },
   );
 

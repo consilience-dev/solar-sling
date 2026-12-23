@@ -37,6 +37,8 @@ const TUNING = {
   shipWidthSu: 2 * SHIP_RADIUS_SU,
   /** Longest step taken in one frame, s. */
   maxDt: 0.1,
+  /** Sim seconds between two frames that count as a cut instead of motion. */
+  skipped: 0.6,
   /** Effects run on the game clock, but never faster than this against the wall clock, so they can be seen. */
   effectRate: 2,
 };
@@ -264,7 +266,10 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       } = stage;
       f.update(prev, curr, info.alpha);
       // The game clock runs up to several times faster than the wall clock, and stops when paused.
-      const simDt = Number.isNaN(lastT) ? info.dt : clamp(f.t - lastT, 0, TUNING.maxDt);
+      const passed = Number.isNaN(lastT) ? info.dt : f.t - lastT;
+      const simDt = clamp(passed, 0, TUNING.maxDt);
+      // Nothing was drawn for a while (a hidden tab, a test that skips ahead): start on the ship.
+      if (passed > TUNING.skipped) rig.reset();
       lastT = f.t;
       power.update(prev, curr, f, preview, simDt);
       effects.handle(events, f, power, Math.min(simDt, TUNING.effectRate * info.dt));

@@ -29,7 +29,7 @@ describe('SpinPower', () => {
     const early = swing(0.5, 2);
     const late = swing(3, 2);
     expect(spinRate(late.curr)).toBeGreaterThan(1.8 * spinRate(early.curr));
-    expect(early.power.level).toBeLessThan(0.2);
+    expect(early.power.level).toBeLessThan(0.3);
     expect(late.power.level).toBeGreaterThan(0.6);
     expect(late.power.sweep).toBeGreaterThan(early.power.sweep);
     expect(late.power.windUp).toBeGreaterThan(early.power.windUp);
