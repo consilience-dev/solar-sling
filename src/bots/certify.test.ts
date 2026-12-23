@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_BALANCE, type MapNode, type SystemSpec } from '@/contracts';
 import { generateMap } from '@/gen/galaxy';
 import { runConfig } from '@/gen/galaxy/fixtures';
-import { homeSystem } from '@/gen/systems';
+import { generateSystem, homeSystem } from '@/gen/systems';
 import { SAMPLE_CONTEXT, sampleNode } from '@/gen/systems/testing';
 import { TRANSIT_FIXTURES } from '@/sim/transit';
 import { BALANCE } from '@/sim/transit/test-kit';
@@ -57,6 +57,30 @@ describe('certify', () => {
     const home = homeSystem(sampleNode('sunlike', 1, 0), SAMPLE_CONTEXT);
     const { ship, run } = DEFAULT_BALANCE;
     expect(certify(home, run.startW, ship, DEFAULT_BALANCE).reasons).toEqual([]);
+  });
+
+  it('spends little on a layout without a simple plan, and changes nothing about a passing one', () => {
+    const full = { budget: 3_000_000 };
+    const fast = { ...full, failFast: true };
+    const passing = [full, fast].map((o) => certify(sunlike, 0.3, STATS, BALANCE, o));
+    expect(passing[1]).toEqual({ ...passing[0], ticksSearched: expect.any(Number) });
+    expect(passing[1]!.ok).toBe(true);
+
+    // Nobody can count on a gain when every press may be off by a second and a half.
+    const shaky = { ...BALANCE, par: { ...BALANCE.par, simpleJitterMs: 1500 } };
+    const [slow, quick] = [full, fast].map((o) => certify(sunlike, 0.3, STATS, shaky, o));
+    expect(slow!.reasons.join()).toContain('no simple plan');
+    expect(quick!.reasons).toEqual(slow!.reasons);
+    expect(slow!.ticksSearched - quick!.ticksSearched).toBeGreaterThan(2_000_000);
+  });
+
+  it('finds a short simple plan also where many swings are allowed', () => {
+    // With all five swings from the start the search runs out of effort in this system.
+    const generous = { ...DEFAULT_BALANCE, par: { ...DEFAULT_BALANCE.par, simpleMaxSwings: 5 } };
+    const spec = generateSystem(sampleNode('sunlike', 24, 0.3), SAMPLE_CONTEXT);
+    const c = certify(spec, 1.32, generous.ship, generous, QUICK);
+    expect(c.reasons).toEqual([]);
+    expect(c.simple!.slings.length).toBeLessThanOrEqual(2);
   });
 
   it('gives the same certificate every time', () => {
