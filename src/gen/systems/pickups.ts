@@ -1,4 +1,5 @@
 import type { Rng } from '@/contracts/core-api';
+import type { Vec2 } from '@/contracts/math';
 import type { ResourceKind } from '@/contracts/run';
 import type { BodySpec, PickupSpec, SystemSpec } from '@/contracts/system';
 import { SHIP_RADIUS_SU } from '@/contracts/units';
@@ -212,9 +213,19 @@ function releaseTrail(d: Draft, host: BodySpec, count: number): Spot[] {
     .slice(0, count);
 }
 
+/** The points of a path that no body ever sweeps over. */
+const pathSpots = (d: Draft, path: readonly Vec2[]): Spot[] =>
+  path
+    .map(({ x, y }) => ({ body: -1, r: hypot(x, y), angle0: atan2(y, x), angVel: 0 }))
+    .filter((spot) => staysClear(d, spot.r));
+
 export interface SprinkleOptions {
   /** Smallest radius of the innermost arc per body id, where the default would be too cruel. */
   least?: Readonly<Record<number, number>>;
+  /** Bodies that get arcs, instead of the kit's own choice, with the worth of their arcs from 0 to 1. */
+  hosts?: ReadonlyArray<{ body: BodySpec; worth: number }>;
+  /** Lines of free flight where pickups help to find the way, best first. */
+  paths?: ReadonlyArray<readonly Vec2[]>;
 }
 
 /**
@@ -241,15 +252,20 @@ export function sprinklePickups(
   const orbiters = movers(d, rng);
   const centre = centreOf(d);
   const groups: HarvestArc[][] = [];
-  const harvest = (host: BodySpec | undefined): void => {
+  const harvest = (host: BodySpec | undefined, worth = 1): void => {
     if (!host || groups.some(([arc]) => arc!.host === host)) return;
     const arcs = harvestArcs(d, rng, host, { least: options.least?.[host.id] });
-    if (arcs.length) groups.push(arcs);
+    if (arcs.length) groups.push(arcs.map((arc) => ({ ...arc, weight: worth * arc.weight })));
   };
   // The hot middle joins in more often as the tier rises.
-  if (rng.chance(lerp(...t.diveChance, d.tier))) harvest(centre);
-  for (const host of orbiters) if (groups.length < wanted) harvest(host);
-  if (groups.length < wanted) harvest(centre);
+  const dive = rng.chance(lerp(...t.diveChance, d.tier));
+  if (options.hosts) {
+    for (const { body, worth } of options.hosts) harvest(body, worth);
+  } else {
+    if (dive) harvest(centre);
+    for (const host of orbiters) if (groups.length < wanted) harvest(host);
+    if (groups.length < wanted) harvest(centre);
+  }
 
   const bulk: Loot = {};
   for (const kind of ['fuel', 'scrap'] as const) {
@@ -258,8 +274,10 @@ export function sprinklePickups(
   }
   if (bulk.fuel) {
     const count = rng.int(...t.trailCount);
-    for (const host of orbiters) {
-      const line = releaseTrail(d, host, count);
+    const lines = options.paths
+      ? options.paths.map((path) => pathSpots(d, path).slice(0, count))
+      : orbiters.map((host) => releaseTrail(d, host, count));
+    for (const line of lines) {
       if (line.length < t.trailCount[0]) continue;
       const part = groups.length ? t.trailShare * bulk.fuel : bulk.fuel;
       for (const spot of line) addPickup(d, 'fuel', part / line.length, spot);
