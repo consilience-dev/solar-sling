@@ -1,5 +1,6 @@
 /** Splits the final score into the lines of 07-economy §9. */
 import type { BalanceConfig, GalaxyMap, RunState } from '@/contracts';
+import { formatStock } from '../../format';
 import type { Tally } from './state';
 import { TEXT } from './text';
 
@@ -35,7 +36,7 @@ export function scoreLines(
   const isWon = run.status === 'won';
   if (isWon) {
     add(TEXT.lines.win, null, s.winBonus);
-    add(TEXT.lines.snacks, run.res.snacks.toFixed(1), s.perRationLeft * run.res.snacks);
+    add(TEXT.lines.snacks, formatStock(run.res.snacks), s.perRationLeft * run.res.snacks);
   }
   // The stage that ended the run earns no bonus for style, and braking at the finale is not a loss.
   const isLostInSystem = run.status === 'destroyed' || run.status === 'swallowed';

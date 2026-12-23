@@ -1,5 +1,23 @@
 /* The middle belongs to the ship and the planets, down to the bottom edge. Panels keep to the sides. */
 .hud {
+  /* Paint pots of the dashboard. Reserved gameplay colours come from tokens.css. */
+  --hud-ink: #0b0a24;
+  --hud-rule: max(1px, calc(1.5 * var(--u)));
+  --hud-outline: max(1.5px, calc(2 * var(--u)));
+  /* Enamel has three tones: a lit top edge, the colour, a shaded lower edge. */
+  --hud-lit: rgba(255, 255, 255, 0.5);
+  --hud-shade: rgba(11, 10, 36, 0.34);
+  --hud-edge: max(2px, calc(2.5 * var(--u)));
+  --hud-accent-low: #d99a2b;
+  /*
+   * A badge on the dashboard: one cream rule set in from the edge of the paint, and a hard lower
+   * edge so the badge sits on the sky as an object.
+   */
+  --hud-plate:
+    inset 0 0 0 calc(2.5 * var(--u)) #100b34,
+    inset 0 0 0 calc(2.5 * var(--u) + var(--hud-rule)) var(--c-line),
+    0 calc(3 * var(--u)) 0 rgba(7, 5, 30, 0.6);
+
   position: absolute;
   inset: 0;
   display: grid;
@@ -12,16 +30,12 @@
   padding: var(--edge-y) var(--edge-x);
   animation: ui-fade var(--t-slow) ease-out;
 }
-/* No backdrop blur here: blurring a live canvas every frame is expensive. */
+/* A coat of ink paint. Nothing here is blurred or glows: it is drawn over a live canvas. */
 .hud-block {
   padding: var(--s-2) var(--s-4);
   border-radius: var(--r-md);
   background: var(--glass);
-  /* A thin neon tube around each panel. */
-  box-shadow:
-    inset 0 0 0 max(1px, calc(1.25 * var(--u))) rgba(111, 242, 255, 0.5),
-    0 0 calc(12 * var(--u)) rgba(111, 242, 255, 0.28);
-  text-shadow: var(--shadow-text);
+  box-shadow: var(--hud-plate);
 }
 .hud .ui-icon {
   display: block;
@@ -51,13 +65,15 @@
   color: var(--c-text-2);
 }
 
-/* Bars */
+/* Bars: a dark well with an enamel strip in it. */
 .hud-bar {
   position: relative;
-  height: max(7px, calc(10 * var(--u)));
-  border-radius: var(--r-pill);
+  height: max(8px, calc(11 * var(--u)));
+  border-radius: calc(3.5 * var(--u));
   background: var(--c-track);
-  box-shadow: inset 0 0 0 1px rgba(8, 8, 28, 0.5);
+  box-shadow:
+    inset 0 var(--hud-edge) 0 var(--hud-shade),
+    0 0 0 var(--hud-outline) var(--hud-ink);
   overflow: hidden;
 }
 .hud-bar::before {
@@ -65,8 +81,11 @@
   position: absolute;
   inset: 0;
   width: var(--fill);
-  border-radius: inherit;
   background: var(--bar);
+  box-shadow:
+    inset calc(-1 * var(--hud-outline)) 0 0 var(--hud-ink),
+    inset 0 var(--hud-edge) 0 var(--hud-lit),
+    inset 0 calc(-1 * var(--hud-edge)) 0 var(--hud-shade);
 }
 
 /* Speed */
@@ -97,8 +116,9 @@
   position: relative;
   margin: var(--s-2) 0 var(--s-1);
 }
+/* Speed has no colour of its own: the strip is the cream of its digits, and par is a mustard peg. */
 .hud-bar--speed {
-  --bar: linear-gradient(90deg, #4a7dff, var(--c-anchor) 60%, #ffffff);
+  --bar: var(--c-text);
 
   /* The last stretch of the track is the redline. */
   background-image: linear-gradient(90deg, transparent 90%, rgba(255, 77, 109, 0.75) 90%);
@@ -108,7 +128,7 @@
   font-weight: 600;
   color: var(--c-text-2);
 }
-/* On the redline: a reward, so it glows hot instead of warning. */
+/* On the redline: a reward, so it turns hot instead of warning. */
 .is-redline .hud-limit {
   color: #ff9a5c;
   letter-spacing: 0.06em;
@@ -116,7 +136,6 @@
 }
 .is-redline .hud-bar--speed {
   --bar: linear-gradient(90deg, #ff4d6d, #ff9a5c 60%, #fff1c9);
-  box-shadow: 0 0 calc(12 * var(--u)) rgba(255, 122, 80, 0.7);
 }
 
 /* Names */
@@ -131,15 +150,20 @@
   text-wrap: balance;
   text-align: center;
 }
+/* Lettered like a sign: heavy, leaning, tight. */
 .hud-system {
   font-family: var(--font-display);
   font-size: var(--fs-20);
-  font-weight: 650;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -0.01em;
   line-height: 1.25;
 }
 .hud-system .hud-dim {
   font-family: var(--font-text);
   font-size: var(--fs-14);
+  font-style: normal;
+  letter-spacing: 0;
 }
 .hud-region {
   font-size: var(--fs-14);
@@ -155,17 +179,21 @@
 }
 .hud-ring-pips {
   display: flex;
-  gap: var(--s-1);
+  gap: calc(5 * var(--u));
 }
+/* Rings still to fly are empty sockets; a ring flown is a mustard stud. */
 .hud-ring-pips i {
   width: calc(12 * var(--u) + 1px);
   aspect-ratio: 1;
-  border: max(1.5px, calc(2 * var(--u))) solid rgba(111, 242, 255, 0.45);
   border-radius: 50%;
+  background: var(--hud-ink);
+  box-shadow: inset 0 0 0 var(--hud-rule) var(--c-line);
 }
 .hud-ring-pips .is-on {
-  background: var(--c-anchor);
-  border-color: var(--c-anchor);
+  background: var(--c-accent);
+  box-shadow:
+    inset 0 calc(-1 * var(--hud-edge)) 0 var(--hud-accent-low),
+    0 0 0 var(--hud-rule) var(--hud-ink);
 }
 
 /* Medals: dim until earned. */
@@ -210,6 +238,9 @@
   grid-template-columns: 1fr auto;
   gap: 0 var(--s-3);
   margin-top: var(--s-1);
+  padding-top: var(--s-1);
+  /* A printed rule, as between the lines of a bill. */
+  border-top: var(--hud-rule) dashed var(--c-line-soft);
   font-size: var(--fs-14);
 }
 .hud-clocks dt {
@@ -219,6 +250,7 @@
 .hud-clocks dd {
   min-width: 10ch;
 }
+/* A square key on the dash, painted like the badges. */
 .hud-pause {
   display: grid;
   place-items: center;
@@ -226,14 +258,14 @@
   aspect-ratio: 1;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--r-md);
   background: var(--glass);
-  box-shadow: inset 0 0 0 1px var(--c-line);
+  box-shadow: var(--hud-plate);
   font-size: var(--fs-14);
   cursor: pointer;
 }
 .hud-pause:hover {
-  background: rgba(38, 48, 104, 0.85);
+  background: rgba(38, 30, 104, 0.95);
 }
 
 /* Ship condition */
@@ -249,8 +281,19 @@
 .hud-dial {
   flex: none;
   position: relative;
+  z-index: 0;
   width: max(58px, calc(84 * var(--u)));
   aspect-ratio: 1;
+}
+/* The face of the gauge: a dark plate behind the arcs, so each arc has an even dark edge. */
+.hud-dial::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--u));
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--hud-ink);
+  box-shadow: inset 0 0 0 var(--hud-rule) var(--c-line-soft);
 }
 .hud-dial svg {
   display: block;
@@ -260,7 +303,7 @@
 .hud-arc,
 .hud-arc-track {
   fill: none;
-  stroke-width: 9;
+  stroke-width: 10;
   stroke-linecap: butt;
 }
 .hud-arc-track {
@@ -301,6 +344,10 @@
 .is-hot .hud-dial-text small {
   color: var(--c-hazard-text);
   font-weight: 800;
+  text-transform: lowercase;
+}
+.is-hot .hud-dial-text small::first-letter {
+  text-transform: uppercase;
 }
 .hud-dial-tether {
   position: absolute;
@@ -343,7 +390,7 @@
 }
 .hud-supply-rows {
   display: grid;
-  gap: var(--s-1);
+  gap: calc(6 * var(--u));
   width: max(230px, calc(330 * var(--u)));
 }
 .hud-supply {
@@ -373,7 +420,7 @@
   --bar: var(--c-snacks);
   height: max(10px, calc(15 * var(--u)));
 }
-/* The part this leg will eat, then one notch per ration. */
+/* One notch per ration, and the part this leg will eat shown as bitten off. */
 .hud-bar--snacks::after {
   content: "";
   position: absolute;
@@ -381,11 +428,15 @@
   background:
     repeating-linear-gradient(
       90deg,
-      transparent 0 calc(var(--step) - max(1.5px, 2 * var(--u))),
-      rgba(8, 8, 28, 0.85) 0 var(--step)
+      transparent 0 calc(var(--step) - var(--hud-outline)),
+      var(--hud-ink) 0 var(--step)
     ),
-    linear-gradient(rgba(8, 8, 28, 0.55), rgba(8, 8, 28, 0.55)) no-repeat
-    calc(var(--fill) - var(--cost)) 0 / var(--cost) 100%;
+    linear-gradient(
+      90deg,
+      transparent calc(var(--fill) - var(--cost)),
+      rgba(11, 10, 36, 0.6) 0 var(--fill),
+      transparent 0
+    );
 }
 .hud-note {
   font-size: var(--fs-14);
@@ -416,7 +467,10 @@
   animation: hud-flash 0.9s ease-in-out infinite alternate;
 }
 .hud-supply.is-low .hud-bar {
-  box-shadow: 0 0 0 max(1.5px, calc(2 * var(--u))) var(--c-loss);
+  box-shadow:
+    inset 0 var(--hud-edge) 0 var(--hud-shade),
+    0 0 0 var(--hud-outline) var(--hud-ink),
+    0 0 0 calc(2 * var(--hud-outline)) var(--c-loss);
 }
 @keyframes hud-flash {
   to {
@@ -427,7 +481,7 @@
   animation: none;
 }
 
-/* Dodge: the ring refills, then the arrows light up. */
+/* Dodge: the ring refills, then the key lights up in enamel. */
 .hud-dodge-dial {
   position: relative;
   display: grid;
@@ -435,6 +489,7 @@
   width: max(24px, calc(30 * var(--u)));
   aspect-ratio: 1;
   border-radius: 50%;
+  background: var(--hud-ink);
   color: var(--c-text-2);
   font-size: var(--fs-12);
 }
@@ -442,16 +497,22 @@
   position: absolute;
   inset: 0;
 }
+.hud-dodge-dial :is(.hud-arc, .hud-arc-track) {
+  stroke-width: 14;
+}
 .hud-arc--dodge {
-  stroke: var(--c-text-2);
+  stroke: var(--c-text);
 }
 .is-ready .hud-dodge-dial {
-  color: var(--c-anchor);
-  box-shadow: var(--glow-anchor);
+  background: var(--c-accent);
+  color: var(--paper-ink);
+  box-shadow:
+    inset 0 calc(-1 * var(--hud-edge)) 0 var(--hud-accent-low),
+    0 0 0 var(--hud-outline) var(--hud-ink);
   animation: hud-snap var(--t-med) ease-out;
 }
-.is-ready .hud-arc--dodge {
-  stroke: var(--c-anchor);
+.is-ready .hud-dodge-dial svg:first-child {
+  visibility: hidden;
 }
 .hud-dodge:not(.is-ready) .ui-icon {
   opacity: 0.45;
@@ -462,29 +523,36 @@
   }
 }
 
-/* Flow: white-gold, like the trail. */
+/* Flow: a mustard enamel tag hung on the supplies. It does not glow. */
 .hud-flow {
   display: flex;
   align-items: baseline;
   gap: var(--s-2);
-  padding: var(--s-1) var(--s-5);
-  border-radius: var(--r-pill);
-  background: var(--glass);
+  padding: var(--s-1) var(--s-4) calc(var(--s-1) + 3 * var(--u));
+  border-radius: var(--r-md);
+  background: var(--c-accent);
   box-shadow:
-    inset 0 0 0 max(1.5px, calc(2 * var(--u))) #ffe9ad,
-    var(--glow-snacks);
-  color: #fff1c9;
+    inset 0 calc(-3 * var(--u)) 0 var(--hud-accent-low),
+    0 0 0 var(--hud-outline) var(--hud-ink);
+  color: var(--paper-ink);
+  rotate: -1.2deg;
   animation: hud-snap var(--t-med) ease-out;
 }
 .hud-flow b {
+  display: inline-block;
   font-family: var(--font-display);
   font-size: var(--fs-20);
+  font-style: italic;
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: -0.01em;
+  text-transform: lowercase;
+}
+.hud-flow b::first-letter {
+  text-transform: uppercase;
 }
 .hud .hud-flow small {
   font-size: var(--fs-12);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 /* Cargo */

@@ -11,10 +11,13 @@ const TUNING = {
   zoomTime: 0.4,
   /** Space kept around a tethered ring, as a multiple of its radius. */
   ringMargin: 1.12,
-  /** A hold brings the camera in until the ring fills this share of the view height. */
-  ringFill: 0.45,
-  /** How much closer still it comes at full spin, and how far a full-strength release throws it back. */
-  pushIn: 0.12,
+  /** With another body to go to, a hold frames both rings, with this margin and up to this view height. */
+  pairMargin: 1.08,
+  pairMax: 300,
+  /** Shares of the view height that the display covers at the top and the bottom. */
+  panelTop: 0.18,
+  panelBottom: 0.13,
+  /** How far a full-strength release throws the camera back. */
   punch: 1.3,
   /** Share of the half view the ship must stay inside of, so it never slides under the HUD. */
   safeArea: 0.8,
@@ -54,10 +57,7 @@ export interface CameraFollow {
   /** Ship velocity, beta units. */
   vx: number;
   vy: number;
-  /**
-   * The body being swung around with its velocity in beta units, or null in free flight.
-   * `spin` is 0..1: how close the camera leans in.
-   */
+  /** The body being swung around with its velocity in beta units, or null in free flight. */
   tether: {
     x: number;
     y: number;
@@ -65,10 +65,34 @@ export interface CameraFollow {
     vy: number;
     ring: number;
     id: number;
-    spin: number;
     /** Speed at the grab. The speed of letting go swings up and down every turn, and the zoom must not. */
     beta: number;
+    /** Where the next swing is, to aim at while holding on. */
+    next: { x: number; y: number; ring: number } | null;
   } | null;
+}
+
+/** The view height and the centre, relative to the held body, that show its ring and the next one. */
+export function framePair(
+  t: NonNullable<CameraFollow['tether']>,
+  next: { x: number; y: number; ring: number },
+  aspect: number,
+): { height: number; x: number; y: number } {
+  const x0 = Math.min(-t.ring, next.x - t.x - next.ring);
+  const x1 = Math.max(t.ring, next.x - t.x + next.ring);
+  const y0 = Math.min(-t.ring, next.y - t.y - next.ring);
+  const y1 = Math.max(t.ring, next.y - t.y + next.ring);
+  const least = targetViewHeight(t.beta, t.ring, aspect);
+  const open = 1 - TUNING.panelTop - TUNING.panelBottom;
+  const fit = Math.max((y1 - y0) / open, (x1 - x0) / aspect) * TUNING.pairMargin;
+  const height = Math.max(least, Math.min(fit, TUNING.pairMax));
+  // Too far apart to fit: the held ring stays whole and the next one shows as much as it can.
+  const roomX = Math.max(0, 0.5 * height * aspect - t.ring * TUNING.ringMargin);
+  const most = t.ring * TUNING.ringMargin;
+  const up = Math.max(0, (0.5 - TUNING.panelBottom) * height - most);
+  const down = Math.max(0, (0.5 - TUNING.panelTop) * height - most);
+  const middle = (y0 + y1) / 2 + ((TUNING.panelTop - TUNING.panelBottom) / 2) * height;
+  return { height, x: clamp((x0 + x1) / 2, -roomX, roomX), y: clamp(middle, -down, up) };
 }
 
 /** View height that shows everything the ship needs, before smoothing. */
@@ -76,8 +100,7 @@ export function targetViewHeight(beta: number, ring: number, aspect: number): nu
   const base = lerp(TUNING.viewSlow, TUNING.viewFast, clamp(beta, 0, 1));
   if (ring <= 0) return base;
   const room = (0.5 - TUNING.lookAheadTethered) * Math.min(1, aspect);
-  const close = Math.min(base, (2 * ring) / TUNING.ringFill);
-  return Math.max(close, (ring * TUNING.ringMargin) / room);
+  return Math.max(base, (ring * TUNING.ringMargin) / room);
 }
 
 /**
@@ -132,9 +155,9 @@ export class TransitCamera {
     const flown = Math.min(simDt, TUNING.maxDt);
     const { tether } = f;
     const beta = Math.hypot(f.vx, f.vy);
+    const pair = tether?.next ? framePair(tether, tether.next, this.aspect) : null;
     const height =
-      targetViewHeight(tether?.beta ?? beta, tether?.ring ?? 0, this.aspect) *
-      (1 - TUNING.pushIn * (tether?.spin ?? 0));
+      pair?.height ?? targetViewHeight(tether?.beta ?? beta, tether?.ring ?? 0, this.aspect);
     const id = tether?.id ?? -1;
     const src = tether ?? f;
 
@@ -145,8 +168,8 @@ export class TransitCamera {
     const reach = share * this.viewHeight;
     // Tall screens: do not look so far sideways that the ship leaves the picture.
     const reachX = Math.min(reach, 0.5 * TUNING.safeArea * this.aspect * this.viewHeight);
-    const ax = beta > 0 ? (f.vx / beta) * reachX : 0;
-    const ay = beta > 0 ? (f.vy / beta) * reach : 0;
+    const ax = pair ? pair.x : beta > 0 ? (f.vx / beta) * reachX : 0;
+    const ay = pair ? pair.y : beta > 0 ? (f.vy / beta) * reach : 0;
 
     if (this.fresh) {
       this.aheadX.snap(ax);

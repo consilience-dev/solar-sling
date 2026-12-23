@@ -15,7 +15,7 @@ export function PauseScreen() {
   if (confirming.value) {
     return (
       <Screen key="confirm" label="Abandon this run?" onBack={cancel} dim modal>
-        <Panel class="pause">
+        <Panel class="pause pause--ask">
           <h2 class="ui-heading">Abandon this run?</h2>
           <p>The crew turns back hungry, and this journey is over.</p>
           <Button autofocus onClick={cancel}>

@@ -27,6 +27,16 @@ vec3 gasColor(float row, vec3 tint, float D) {
   return mix(lines, tint * luminance3(lines) / luminance3(tint) * TINT_GAIN, uPaint * exp(-x * x));
 }
 
+// Starlight near rest is painted too: rose where it is faint, orange, then pale gold at the heart.
+vec3 paintStarlight(vec3 light, float D) {
+  float bright = luminance3(light);
+  float level = bright / (bright + uGlowCap);
+  vec3 tint = mix(BAND_FAINT, BAND_MID, smoothstep(0.1, 0.6, level));
+  tint = mix(tint, BAND_HEART, smoothstep(0.65, 0.97, level));
+  float x = log(D) * BAND_RANGE;
+  return mix(light, tint * bright / luminance3(tint), uPaint * exp(-x * x));
+}
+
 vec3 shadeSky(vec3 rest, float D) {
   vec4 light = texture(uLightA, rest);
   vec4 gas = texture(uGasA, rest);
@@ -36,6 +46,7 @@ vec3 shadeSky(vec3 rest, float D) {
   gas = mix(gas, gasB, uMix);
 
   vec3 color = STARLIGHT * (light.x * relBlackbody(light.y * 1e4, D) + light.z * relBlackbody(light.w * 1e4, D));
+  color = paintStarlight(color, D);
   vec3 cloud = mix(uCloudDark, uCloudLight, smoothstep(0.1, 0.9, gas.w));
   color += HAZE * gas.w * relSurface(cloud, HAZE_K, D);
   float dense = smoothstep(0.15, 1.3, gas.x + gas.y);
@@ -45,8 +56,9 @@ vec3 shadeSky(vec3 rest, float D) {
   // the eye, so a white glow is held lower than a golden one. The hue deepens as it is held back.
   float peak = max(color.r, max(color.g, max(color.b, 1e-6)));
   float over = mix(peak, luminance3(color), EYE) / uGlowCap;
-  float hold = 1.0 / sqrt(1.0 + over * over);
+  float hold = pow(1.0 + pow(over, GLOW_KNEE), -1.0 / GLOW_KNEE);
   color = pow(color / peak, vec3(1.0 + GLOW_DEEPEN * over * hold)) * peak * hold;
   // The darkest value of the display, not light from the scene, so it does not shift.
-  return color + uDeep * FLOOR;
+  // It sinks at high speed to let the rainbow ring stand out.
+  return color + uDeep * (FLOOR_FAST + FLOOR_PAINT * uPaint);
 }

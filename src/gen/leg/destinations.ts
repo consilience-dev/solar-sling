@@ -10,7 +10,7 @@ const TUNING = {
    */
   spread: 1.6,
   /** Ring planes as fractions of the leg, for the ring counts in use. */
-  ringPlanes: { 3: [0.76, 0.86, 0.96] } as Record<number, readonly number[]>,
+  ringPlanes: { 3: [0.79, 0.865, 0.94] } as Record<number, readonly number[]>,
   /** Planes for any other count (04-cruise-spec §5). */
   manyPlanes: [0.72, 0.79, 0.86, 0.92, 0.97],
   /** Largest swing of the ring S-curve at tier 1, as a fraction of the ring radius. */
@@ -32,9 +32,9 @@ function approachRings(
   y: number,
   swing: number,
   angle: number,
-  balance: BalanceConfig,
+  length: number,
+  ringCount: number,
 ): number[] {
-  const { legLengthCu: length, ringCount } = balance.cruise;
   const planes = TUNING.ringPlanes[ringCount] ?? TUNING.manyPlanes.slice(0, ringCount);
   const first = planes[0]!;
   return planes.flatMap((f) => {
@@ -48,20 +48,21 @@ export function placeDestinations(
   rng: Rng,
   routes: readonly Route[],
   tier: number,
+  length: number,
   balance: BalanceConfig,
 ): LegDestination[] {
-  const { legLengthCu, lateralSpreadCu, captureRadius, ringRadius, destYBase, destYTier } =
+  const { lateralSpreadCu, ringCount, captureRadius, ringRadius, destYBase, destYTier } =
     balance.cruise;
   const top = destYBase + destYTier * tier;
   const firstSign = rng.chance(0.5) ? 1 : -1;
   const westToEast = [...routes].sort((a, b) => a.bearing - b.bearing || a.nodeId - b.nodeId);
   return routes.map((route) => {
     const sign = westToEast.indexOf(route) % 2 === 0 ? firstSign : -firstSign;
-    const straight = legLengthCu * tan(route.bearing);
+    const straight = length * tan(route.bearing);
     const x = clamp(straight * TUNING.spread, -lateralSpreadCu, lateralSpreadCu);
     const y = sign * top * rng.range(TUNING.minHeight, 1);
     const swing = TUNING.ringSwing * ringRadius * tier * rng.range(TUNING.minSwingShare, 1);
-    const rings = approachRings(x, y, swing, rng.range(0, TAU), balance);
+    const rings = approachRings(x, y, swing, rng.range(0, TAU), length, ringCount);
     return { nodeId: route.nodeId, x, y, captureRadius, rings };
   });
 }

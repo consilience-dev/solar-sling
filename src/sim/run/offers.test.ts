@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { type Resources, type RunState, UPGRADE_IDS } from '@/contracts/run';
 import { makeRng } from '@/core/prng';
 import * as api from './index';
+import { PLAYSTYLE_PERKS } from './playstyle';
 import { B, config, makeMap, makeSpec, transitResult } from './test-fixtures';
 
+const PLAYSTYLE_IDS = PLAYSTYLE_PERKS.map((p) => p.id);
 const map = makeMap();
 const spec = makeSpec(0);
 
@@ -33,7 +35,7 @@ function offerCard(
 }
 
 describe('makeOffer', () => {
-  it('always shows three cards, the first affordable when any upgrade is', () => {
+  it('always shows an upgrade, a perk that changes how the ship plays, and a supply', () => {
     const cheapest = Math.min(...UPGRADE_IDS.map((id) => B.upgrades[id].costScrap[0]));
     for (let seed = 0; seed < 400; seed++) {
       const scrap = seed % 50;
@@ -42,19 +44,42 @@ describe('makeOffer', () => {
       expect(cards).toHaveLength(3);
       expect(cards[0]!.kind).toBe('upgrade');
       expect(cards[0]!.affordable).toBe(scrap >= cheapest);
-      expect(cards[1]!.id).not.toBe(cards[0]!.id);
+      expect(PLAYSTYLE_IDS).toContain(cards[1]!.id);
       expect(cards[2]!.kind).toBe('supply');
       expect(cards[2]!.affordable).toBe(true);
     }
   });
 
-  it('makes about one second card in five a perk', () => {
+  it('shows a play-changing perk the player can pay for, if there is one', () => {
+    const cheapest = Math.min(...PLAYSTYLE_PERKS.map((p) => p.cost.scrap || Infinity));
+    const seen = new Set<string>();
+    for (let seed = 0; seed < 300; seed++) {
+      const run = atOffer({ scrap: seed % 60, exotic: seed % 2 });
+      const second = api.makeOffer(run, spec, makeRng(seed), B).cards[1]!;
+      expect(second.affordable).toBe(run.res.scrap >= cheapest || run.res.exotic > 0);
+      seen.add(second.id);
+    }
+    expect([...seen].sort()).toEqual([...PLAYSTYLE_IDS].sort());
+  });
+
+  it('makes about one first card in five an ordinary perk, once there is exotic matter for it', () => {
     let perks = 0;
     for (let seed = 0; seed < 2000; seed++) {
-      if (api.makeOffer(atOffer(), spec, makeRng(seed), B).cards[1]!.kind === 'perk') perks++;
+      const first = api.makeOffer(atOffer({ exotic: 1 }), spec, makeRng(seed), B).cards[0]!;
+      if (first.kind !== 'perk') continue;
+      expect(PLAYSTYLE_IDS).not.toContain(first.id);
+      perks++;
     }
     expect(perks / 2000).toBeGreaterThan(0.17);
     expect(perks / 2000).toBeLessThan(0.23);
+  });
+
+  it('falls back to a second upgrade when every play-changing perk is owned', () => {
+    for (let seed = 0; seed < 50; seed++) {
+      const { cards } = api.makeOffer(atOffer({}, PLAYSTYLE_IDS), spec, makeRng(seed), B);
+      expect(cards.map((c) => c.kind)).toEqual(['upgrade', 'upgrade', 'supply']);
+      expect(cards[1]!.id).not.toBe(cards[0]!.id);
+    }
   });
 
   it('is stable: the same seed gives the same offer, and asking again does not reroll', () => {
@@ -79,7 +104,7 @@ describe('makeOffer', () => {
 
   it('takes a fifth off upgrades for hagglers', () => {
     for (let seed = 0; seed < 50; seed++) {
-      const run = atOffer({ scrap: 500, exotic: 5 }, ['haggler']);
+      const run = atOffer({ scrap: 500 }, ['haggler']);
       const first = api.makeOffer(run, spec, makeRng(seed), B).cards[0]!;
       const full = B.upgrades[first.id as (typeof UPGRADE_IDS)[number]].costScrap[0];
       expect(first.cost.scrap).toBe(Math.round(full * 0.8));
@@ -147,11 +172,12 @@ describe('acceptCard', () => {
 });
 
 describe('the outpost shop', () => {
-  it('stocks five different upgrades and every supply', () => {
+  it('stocks three upgrades, two play-changing perks and every supply', () => {
     const run = atShop({ scrap: 100 });
     const { cards } = api.makeOffer(run, makeSpec(0, 'outpost'), makeRng(1), B);
     expect(cards.map((c) => c.kind)).toEqual([
-      ...Array(5).fill('upgrade'),
+      ...Array(3).fill('upgrade'),
+      ...Array(2).fill('perk'),
       ...Array(3).fill('supply'),
     ]);
     expect(new Set(cards.map((c) => c.id)).size).toBe(8);
@@ -164,7 +190,9 @@ describe('the outpost shop', () => {
     expect(run.res).toMatchObject({ hull: 3, scrap: 25 });
     expect(index()).toBe(-1);
     expect(run.phase).toBe('upgrade');
-    for (const c of run.offer!.cards) expect(c.affordable).toBe(c.cost.scrap <= 25);
+    for (const c of run.offer!.cards) {
+      expect(c.affordable).toBe(c.cost.scrap <= 25 && c.cost.exotic === 0);
+    }
     expect(
       api.acceptCard(
         run,

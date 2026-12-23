@@ -2,8 +2,10 @@
 import {
   type ArchetypeId,
   DEFAULT_BALANCE,
+  type PaletteId,
   type RunState,
   type StageResult,
+  type SystemSpec,
   type UpgradeCard,
   type UpgradeId,
 } from '@/contracts';
@@ -43,6 +45,7 @@ export function showOffer(
   cards: readonly UpgradeCard[],
   patch: Partial<RunState['res']> = {},
   last: Partial<StageResult> = {},
+  palette: PaletteId = 'emerald',
 ): void {
   const data = store.data.peek();
   const run = data.run;
@@ -61,6 +64,7 @@ export function showOffer(
     ...data,
     run: { ...run, res, history, offer, stars: run.stars ?? 9 },
     offer,
+    nextSystem: { backdrop: { palette } } as SystemSpec,
   };
   store.mode.value = 'upgrade';
 }
@@ -76,6 +80,8 @@ export function sellFor(store: UiStore): void {
       store,
       offer.cards.filter((c) => c !== card),
       { scrap: run.res.scrap - card.cost.scrap, exotic: run.res.exotic - card.cost.exotic },
+      {},
+      store.data.peek().nextSystem?.backdrop.palette,
     );
   };
 }
@@ -104,7 +110,8 @@ function draft(
   reroll: number | null,
   last: Partial<StageResult> = {},
 ): undefined {
-  showOffer(store, cards.map(free), { scrap: 24 }, { medal, ...last });
+  const sky = (['crimson', 'amber', 'indigo', 'emerald'] as const)[medal];
+  showOffer(store, cards.map(free), { scrap: 24 }, { medal, ...last }, sky);
   const data = store.data.peek();
   const offer = {
     ...data.offer!,
@@ -115,7 +122,22 @@ function draft(
     draft(store, medal, [upgrade('scoop', 1), perk('tailwind'), SUPPLIES[1]!], 10, last);
 }
 
+/** Perks that change how the ship plays, three at a time as in a gold draft. */
+const PLAYSTYLE = [
+  ['whipcrack', 'winchMotor', 'flywheel'],
+  ['afterburner', 'ricochetPlating', 'solarSail'],
+  ['gravitySurfer', 'longLine', 'coldLine'],
+  ['cometTail', 'doubleDodge', 'wreckingBall'],
+  ['secondHelping', 'chainLightning'],
+];
+
 export const UPGRADE_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
+  ...Object.fromEntries(
+    PLAYSTYLE.map((ids, i) => [
+      `upgrade-playstyle-${i + 1}`,
+      (s: UiStore) => draft(s, 3, ids.map(perk), 0),
+    ]),
+  ),
   upgrade: (s) => draft(s, 3, [upgrade('coolant', 2), perk('oneMoreLine'), SUPPLIES[2]!], 0),
   'upgrade-bronze': (s) => draft(s, 1, [upgrade('plating', 1), perk('coldFusion')], 10),
   'upgrade-single': (s) =>
@@ -128,7 +150,7 @@ export const UPGRADE_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
   'upgrade-kiosk': (s) => {
     doggyBag.value = 0;
     sellFor(s);
-    showOffer(s, KIOSK_STOCK, { scrap: 74, exotic: 1, fuel: 100 }, KIOSK);
+    showOffer(s, KIOSK_STOCK, { scrap: 74, exotic: 1, fuel: 100 }, KIOSK, 'crimson');
     // One thing already bought, once the screen has seen the full stock.
     queueMicrotask(() => s.actions.chooseUpgrade(1));
   },

@@ -48,6 +48,10 @@ const TUNING = {
 
 /** Constants of the galaxy model, thousands of ly and kelvin. 06-galaxy-and-systems section 6. */
 const MODEL = {
+  LANES: '0.85',
+  LANE_SCALE: '1.6',
+  LANE_STRETCH: '5.0',
+  LANE_LATITUDE: '14.0',
   ARM_R0: '26.0',
   ARM_TAN_PITCH: '0.21256',
   ARM_INNER: 'vec2(6.0, 11.0)',

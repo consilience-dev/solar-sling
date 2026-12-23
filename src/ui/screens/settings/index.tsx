@@ -34,6 +34,26 @@ const CONTROLS = [
   },
 ];
 
+/** One key or pad button. Anything else in a cell is a gesture and stays as words. */
+const KEY_CAP = /^(?:Space|Shift|[A-Z]{1,4}|[↑↓←→])$/;
+
+/** The text of a cell, with each key drawn as a cap. Keys that go together stay on one line. */
+function Keys({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(, )/).map((group) => {
+        const words = group.split(/( )/);
+        if (!words.some((word) => KEY_CAP.test(word))) return group;
+        return (
+          <span key={group} class="settings-keys">
+            {words.map((word) => (KEY_CAP.test(word) ? <kbd key={word}>{word}</kbd> : word))}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
 function ControlHints() {
   return (
     <>
@@ -56,7 +76,9 @@ function ControlHints() {
                 <tr key={device}>
                   <th scope="row">{device}</th>
                   {keys.map((k, i) => (
-                    <td key={columns[i]}>{k}</td>
+                    <td key={columns[i]}>
+                      <Keys text={k} />
+                    </td>
                   ))}
                 </tr>
               ))}
@@ -65,7 +87,8 @@ function ControlHints() {
         </section>
       ))}
       <p class="settings-note">
-        Pause with Esc, P, gamepad Start or the pause button. Dodge goes the way you are steering.
+        Pause with <kbd>Esc</kbd>, <kbd>P</kbd>, gamepad Start or the pause button. Dodge goes the
+        way you are steering.
       </p>
     </>
   );
@@ -80,7 +103,7 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
       <Panel class="settings">
         <header class="settings-head">
           <h2 class="ui-heading">Settings</h2>
-          <Button autofocus onClick={onClose}>
+          <Button variant="primary" autofocus onClick={onClose}>
             Done
           </Button>
         </header>

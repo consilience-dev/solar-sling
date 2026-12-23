@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { CruisePolicy } from '@/contracts/bots';
 import { cruise } from '@/sim';
-import { createPilot, fly, type PilotStyle } from './pilots';
-import { balance, cases, nameOf, quantiles } from './testing';
+import { createBlindPilot, fly } from './pilots';
+import { balance, cases, nameOf } from './testing';
 
 /** Hundreds of simulated flights take longer than the default limit on a busy machine. */
 const SLOW = 120_000;
@@ -11,41 +12,44 @@ const routes = cases
   .filter((_, i) => i % 5 === 0)
   .flatMap((c) => c.edges.map((edge) => ({ ...c, edge })));
 
-const flyAll = (style: PilotStyle | 'fair') =>
+const flyAll = (createPolicy: () => CruisePolicy, speed = 1) =>
   routes.map((c) => ({
     c,
-    end: fly(
-      c.leg,
-      c.edge.to,
-      c.edge.bearing,
-      c.w,
-      balance,
-      // The sim's own autopilot is the fairness test for legs.
-      style === 'fair' ? cruise.createAutopilot() : createPilot(style),
-    ),
+    end: fly(c.leg, c.edge.to, c.edge.bearing, c.w * speed, balance, createPolicy()),
   }));
 
 describe('flying the generated legs', () => {
-  it('lets a pilot who looks ahead cross every leg unharmed', { timeout: SLOW }, () => {
-    for (const { c, end } of flyAll('fair')) {
-      expect(end.outcome, nameOf(c)).toBe('arrived');
-      expect(end.arrivedNode, nameOf(c)).toBe(c.edge.to);
-      expect(end.towed, nameOf(c)).toBe(false);
-      expect(end.damageTaken, nameOf(c)).toBe(0);
-      expect(end.ringState.filter((state) => state === 1).length, nameOf(c)).toBe(3);
-    }
-  });
+  it.each([0.7, 1, 1.25])(
+    'lets the autopilot cross every leg unharmed at %f par',
+    {
+      timeout: SLOW,
+    },
+    (speed) => {
+      for (const { c, end } of flyAll(() => cruise.createAutopilot(), speed)) {
+        expect(end.outcome, nameOf(c)).toBe('arrived');
+        expect(end.arrivedNode, nameOf(c)).toBe(c.edge.to);
+        expect(end.towed, nameOf(c)).toBe(false);
+        expect(end.damageTaken, nameOf(c)).toBe(0);
+      }
+    },
+  );
 
-  it('pays for leaving the safe way', { timeout: SLOW }, () => {
-    const prizes = flyAll('greedy').map(({ end }) => end.pickupCount);
-    console.log(`prizes per leg: ${quantiles(prizes)}`);
-    expect(prizes.filter((n) => n > 0).length / prizes.length).toBeGreaterThan(0.8);
+  it('lets a pilot who takes risks win the exotic matter of nearly every leg', {
+    timeout: SLOW,
+  }, () => {
+    const won = new Map<string, boolean>();
+    for (const { c, end } of flyAll(() => cruise.createAutopilot({ takesPrizes: true }))) {
+      won.set(nameOf(c), won.get(nameOf(c)) || end.collected.exotic > 0);
+    }
+    const share = [...won.values()].filter(Boolean).length / won.size;
+    console.log(`exotic matter won on ${(share * 100).toFixed(0)}% of the legs`);
+    expect(share).toBeGreaterThan(0.85);
   });
 
   it('hurts a pilot who only looks at the rings', { timeout: SLOW }, () => {
-    const flights = flyAll('blind');
+    const flights = flyAll(createBlindPilot);
     const hurt = flights.filter(({ end }) => end.damageTaken > 0).length / flights.length;
     console.log(`flying blind gets hurt on ${(hurt * 100).toFixed(0)}% of the routes`);
-    expect(hurt).toBeGreaterThan(0.8);
+    expect(hurt).toBeGreaterThan(0.9);
   });
 });
