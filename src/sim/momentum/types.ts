@@ -74,6 +74,10 @@ export interface FlightState {
   fuelBurned: number;
   /** Seconds flown without fuel. */
   emptySeconds: number;
+  /** Rings taken one soon after another: how many in the chain that lives now, how long it still lives, s. */
+  chain: number;
+  chainLeft: number;
+  longestChain: number;
   /** Seconds until the stream closes and the ship is towed to the gate. */
   secondsLeft: number;
   /** It was towed. That costs one hull pip, but never the last, and every star. */
@@ -138,7 +142,7 @@ export interface FlightLeg {
   /** In the order of the course. They may be taken in any order. */
   gates: FlightGate[];
   destination: FlightGate & { name: string };
-  /** Seconds to beat for a star. */
+  /** Seconds to beat for a star. Ring chains take their time from it, so a course without one has none. */
   par?: number;
   /** Outside it a current carries the ship back in. Without it `softWall` and `endWall` say where. */
   bounds?: FlightBounds;
@@ -149,6 +153,7 @@ export interface FlightEvent {
    * `miss`: the clock ran out and the ship is towed. `empty`: the last of the fuel has just burned. `dodgeEmpty`: a press of the dodge without a charge.
    * `dodgeReady`: the charge came back by distance flown. `flipReset`: a gate or a rock gave it back.
    * `skimBoost`: a belly skim gave a boost, because the charge was still there.
+   * `chainGrow`: a second ring or a later one of a chain, `chainBreak`: such a chain ran out of time.
    * `nearMiss`: a rock was passed close by and gave nothing back.
    */
   type:
@@ -156,6 +161,8 @@ export interface FlightEvent {
     | 'wisp'
     | 'orb'
     | 'gate'
+    | 'chainGrow'
+    | 'chainBreak'
     | 'boost'
     | 'dodge'
     | 'stall'
@@ -176,6 +183,10 @@ export interface FlightEvent {
   z?: number;
   /** For a dodge: the speed against it that it took away, cu/s. */
   removed?: number;
+  /** For a gate: the rapidity it gave. */
+  gain?: number;
+  /** For the events of a chain: its rings. */
+  chain?: number;
   /** For a flip reset: what gave the charge back. */
   cause?: 'gate' | 'skim';
   /** For a near miss: the underside did face the rock, but there was nothing to fill up. */
@@ -270,6 +281,8 @@ export interface FlightTuning {
   stallCut: number;
   /** The share of it, and of every push meanwhile, that is left after each 1/120 s of the hang. */
   stallFade: number;
+  /** The stall keeps the speed along the nose, and its cut goes only to the slide across it. */
+  stallKeepsNose: boolean;
   /** What a rock costs, in rapidity, its shove, cu/s, and seconds without harm after it. */
   hitW: number;
   hitShove: number;
@@ -281,8 +294,14 @@ export interface FlightTuning {
   skimMargin: number;
   skimCone: number;
   skimSpeed: number;
-  /** Rapidity for flying through a speed gate. */
+  /** Rapidity for flying through a ring, without chains. */
   gateW: number;
+  /** Rings taken soon after each other form a chain: the first is worth `chainW`, each later one a step more. */
+  ringChain: boolean;
+  chainW: number;
+  chainStep: number;
+  /** A chain lives this share of par ÷ (rings + 1) after each ring. */
+  chainShare: number;
   /** How near the ship must come to pick them up, cu. */
   wispReach: number;
   orbReach: number;
