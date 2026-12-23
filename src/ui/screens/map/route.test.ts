@@ -19,9 +19,7 @@ import {
 function scene(id: string): { map: GalaxyMap; run: RunState; closed: number[] } {
   const store = createMockStore();
   MAP_PREVIEWS[id]!(store);
-  const { map, run, closedNodes } = store.data.value as typeof store.data.value & {
-    closedNodes?: number[];
-  };
+  const { map, run, closedNodes } = store.data.value;
   return { map: map!, run: run!, closed: closedNodes ?? [] };
 }
 

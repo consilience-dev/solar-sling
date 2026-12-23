@@ -139,11 +139,9 @@ export const MAP_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
     visit(s, { layer: 5, w: 1.45, snacks: 2.4, heading: -0.3 });
     const { map } = s.data.value;
     const [first, second] = reachable(s);
-    if (!map) return;
+    if (!map || second === undefined) return;
     const nodes = map.nodes.map((n) => (n.id === first ? { ...n, lifeline: true } : n));
-    // `closedNodes` is part of contracts v3.
-    const data = { ...s.data.value, map: { ...map, nodes }, closedNodes: [second] };
-    s.data.value = data;
+    s.data.value = { ...s.data.value, map: { ...map, nodes }, closedNodes: [second] };
   },
   'map-scanner': (s) => {
     visit(s, { layer: 3, w: 1.6, snacks: 4.1, heading: 0.05, perks: ['scanner'] });

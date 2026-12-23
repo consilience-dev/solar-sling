@@ -9,7 +9,7 @@ import {
   RESOURCES,
   UI,
 } from '@/content';
-import type { GalaxyMap, MapNode, ResourceKind, RunState, UiData } from '@/contracts';
+import type { GalaxyMap, MapNode, ResourceKind, RunState } from '@/contracts';
 import { tanh } from '@/core';
 import { Screen } from '../../components/controls';
 import { BurgerIcon, RESOURCE_ICON } from '../../components/icons';
@@ -61,10 +61,6 @@ const STRIP: readonly ResourceKind[] = ['snacks', 'hull', 'fuel', 'boost', 'scra
 const reducedMotion = () =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** `closedNodes` arrives with contracts v3; until then nothing is closed. */
-const closedOf = (data: UiData): readonly number[] =>
-  (data as { closedNodes?: readonly number[] }).closedNodes ?? [];
-
 export function MapScreen() {
   const { data } = useStore();
   const { map, run } = data.value;
@@ -75,7 +71,7 @@ export function MapScreen() {
 
 function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
   const store = useStore();
-  const closed = closedOf(store.data.value);
+  const closed = store.data.value.closedNodes;
   const routes = useMemo(() => routesFrom(map, run, closed), [map, run, closed]);
   const first = useMemo(() => suggestedRoute(routes, run.exitBearing), [routes, run.exitBearing]);
   const [selected, setSelected] = useState(first?.node.id ?? -1);
