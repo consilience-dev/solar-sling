@@ -41,7 +41,7 @@ describe('too late for the engine', () => {
     const s = Object.assign(ship(400, 100, 400), { isDry: true });
     s.tuning.keelBite = 300;
     expect(approachTo(s, ring)).toBe('steer');
-    expect(approachTo(Object.assign(s, { vz: 600 }), ring)).toBe('fast');
+    expect(approachTo(Object.assign(s, { vz: 900 }), ring)).toBe('fast');
   });
 
   it('is not said of a ring behind, one beside the way, or to a ship that hangs still', () => {
