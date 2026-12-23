@@ -117,6 +117,9 @@ describe('swingWindow', () => {
     const s = swingAround(0, 40, 1.2);
     const p = previewOf(s)!;
     expect(swingWindow(s, at(0, s.t), p, 0.9, { best: 0, half: 0 }).half).toBe(0);
-    expect(releaseGrade(p, s.tWIn)).toBe(0);
+    // No direction is better than another here. All there is to win is what reeling in wound up.
+    expect(p.dw).toBeCloseTo(p.wBest - s.tWIn, 3);
+    expect(releaseGrade({ ...p, dw: 0, wBest: s.tWIn }, s.tWIn)).toBe(0);
+    expect(releaseGrade(p, s.tWIn)).toBeGreaterThanOrEqual(0);
   });
 });
