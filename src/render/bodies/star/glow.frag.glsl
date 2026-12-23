@@ -37,12 +37,17 @@ float softLoop(vec2 q, float r, int i, float ragged) {
   float width = mix(0.07, 0.2, k.y);
   float height = mix(0.1, 0.34, k.z) * (0.55 + 0.45 * grow) * (0.5 + 0.5 * uProminence);
   vec2 e = vec2(dot(q, vec2(-dir.y, dir.x)) / width, (r - 0.985) / height);
-  e += ragged * vec2(0.3, 0.16);
+  e.x += 0.35 * (k.y - 0.5) * e.y; // lean
+  e += ragged * vec2(0.42, 0.3);
   float ring = length(e) - 1.0;
-  float thick = 0.13 + 0.1 * abs(e.x);
-  float arc = exp(-ring * ring / (thick * thick));
-  float veil = 0.16 * smoothstep(0.1, -0.7, ring);
-  return (arc * (0.65 + 0.35 * abs(e.x)) + veil) * grow * step(k.x + 0.15, 1.15 * uProminence + 0.15);
+  // A hot strand with a looser one outside it, thinning toward the top.
+  float foot = min(e.x * e.x, 1.0);
+  float thick = 0.07 + 0.08 * foot;
+  float a1 = ring / thick;
+  float a2 = (ring - 0.24) / (thick * 1.7);
+  float arc = exp(-a1 * a1) + 0.35 * exp(-a2 * a2);
+  float veil = 0.2 * smoothstep(0.25, -0.9, ring) * smoothstep(1.1, 0.0, e.y);
+  return (arc * max(0.5 + 0.6 * foot + 0.8 * ragged, 0.1) + veil) * grow * step(k.x + 0.15, 1.15 * uProminence + 0.15);
 }
 
 void main() {
@@ -71,7 +76,7 @@ void main() {
   // Corona: a bright inner skin plus rays whose length varies with angle.
   float skin = exp(-out1 * 9.0);
   float body = exp(-out1 * 2.6 / (reach * (0.45 + 0.55 * rays)));
-  color += uCoronaGain * (uBase * 0.8 * skin + mix(uHalo, uBase, 0.35 * body) * 0.42 * body * rays);
+  color += uCoronaGain * (uBase * 0.5 * skin + mix(uHalo, uBase, 0.35 * body) * 0.36 * body * rays);
 
   // Wide halo, carries the colour far out.
   float wide = 1.0 / (1.0 + 2.2 * out1 + 2.6 * out1 * out1);
@@ -89,7 +94,8 @@ void main() {
     float ribbon = 1.0 - smoothstep(0.0, 0.42, abs(b + 0.35 * a.x));
     float clump = clamp(0.35 + 0.8 * a.x + 0.3 * c, 0.0, 1.5);
     float fall = exp(-out1 * 1.9 / reach) * smoothstep(uCorona * 1.25, uCorona * 0.55, r);
-    float shell = exp(-pow((r - uCorona * (0.78 + 0.1 * a.x)) / (0.13 * uCorona), 2.0));
+    float rim = (r - uCorona * (0.78 + 0.1 * a.x)) / (0.13 * uCorona);
+    float shell = exp(-rim * rim);
     vec3 tint = mix(uFlame, uHalo, clamp(0.5 + 0.9 * a.x + 0.4 * c, 0.0, 1.0));
     color += uWind * tint * (fall * (0.5 * clump + 1.5 * ribbon * ribbon * clump) +
                              0.4 * shell * (0.4 + ribbon) * clump);
@@ -99,7 +105,7 @@ void main() {
   if (uProminence > 0.0 && r < 1.6 && detail > 0.0) {
     float loops = 0.0;
     for (int i = 0; i < 7; i++) loops += softLoop(vQ, r, i, ragged);
-    color += uFlame * loops * 3.2 * detail;
+    color += uFlame * max(loops, 0.0) * 2.4 * detail;
   }
   color *= window;
 
@@ -113,12 +119,12 @@ void main() {
   if (uGlint > 0.0) {
     float c = cos(uGlintTurn), s = sin(uGlintTurn);
     vec2 g = abs(mat2(c, -s, s, c) * vQ);
-    float thin = max(0.05, 0.75 / max(uPxRadius, 0.5));
+    float thin = max(min(0.05, 2.2 / uPxRadius), 0.75 / max(uPxRadius, 0.5));
     vec2 taper = max(1.0 - g / uGlintReach, 0.0);
     vec2 w = thin * (0.15 + taper);
     vec2 across = exp(-(g.yx * g.yx) / (w * w));
     float spikes = across.x * pow(taper.x, 3.0) + across.y * pow(taper.y, 3.0);
-    color += mix(uHalo, vec3(1.0), 0.45) * uGlint * spikes * edge;
+    color += mix(uHalo, vec3(1.0), 0.3) * uGlint * spikes * edge;
   }
 
   vec3 dRest = isOrthographic ? -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])

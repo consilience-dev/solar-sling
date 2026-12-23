@@ -56,10 +56,10 @@ interface ClassLook {
 
 const DWARF: ClassLook = {
   intensity: 5.2,
-  granScale: 13,
-  granContrast: 0.75,
+  granScale: 17,
+  granContrast: 0.6,
   lane: 0.3,
-  swirl: 1,
+  swirl: 0.5,
   boil: 0.9,
   spin: 0.05,
   spotScale: 3.2,
@@ -69,7 +69,7 @@ const DWARF: ClassLook = {
   streaks: 0.85,
   haloGain: 0.42,
   glint: 0,
-  glintReach: 5,
+  glintReach: 3.6,
   prominences: 1,
   wind: 0,
 };
@@ -79,11 +79,11 @@ const TUNING = {
     dwarf: DWARF,
     giant: {
       ...DWARF,
-      intensity: 4.8,
-      granScale: 4.2,
-      granContrast: 0.95,
-      lane: 0.42,
-      swirl: 1.6,
+      intensity: 5.4,
+      granScale: 3.6,
+      granContrast: 0.72,
+      lane: 0.38,
+      swirl: 0.8,
       boil: 0.28,
       spin: 0.012,
       spotScale: 1.6,
@@ -98,9 +98,9 @@ const TUNING = {
       ...DWARF,
       intensity: 5,
       granScale: 2.8,
-      granContrast: 1.05,
-      lane: 0.5,
-      swirl: 2,
+      granContrast: 0.8,
+      lane: 0.45,
+      swirl: 1,
       boil: 0.2,
       spin: 0.008,
       spotScale: 1.3,
@@ -129,7 +129,7 @@ const TUNING = {
     },
     brownDwarf: {
       ...DWARF,
-      intensity: 2.6,
+      intensity: 2.2,
       granScale: 17,
       granContrast: 0.6,
       swirl: 1,
@@ -161,20 +161,27 @@ const TUNING = {
     },
   } satisfies Record<LumClass, ClassLook>,
   /** Temperatures of dark lanes and hot cells, relative to the star. */
-  coolTemp: 0.68,
-  hotTemp: 1.4,
+  coolTemp: 0.6,
+  hotTemp: 1.15,
+  hotWhite: 0.08,
   /** Hot stars start to glint on their own above this temperature. */
   hotGlint: { fromK: 14000, toK: 28000, strength: 2.2 },
   /** Hot stars have radiative surfaces: weaker cells, no spots. */
   radiative: { fromK: 7500, toK: 14000, contrast: 0.45 },
-  flame: new Color(1, 0.13, 0.2),
-  flameMix: 0.6,
-  windFlame: new Color(0.62, 0.16, 1),
-  windHalo: new Color(0.22, 0.4, 1),
+  flame: new Color(1, 0.05, 0.09),
+  flameMix: 0.75,
+  /** Pushes hot stars from pale to painted blue. */
+  hotFilter: new Color(0.5, 0.74, 1),
+  /** Exponent on the halo colour: halos carry the hue, cores go white. */
+  haloSaturation: 1.9,
+  /** Same idea for the surface, so the filmic curve does not bleach it. */
+  surfaceSaturation: { base: 1.7, cool: 1.8 },
+  windFlame: new Color(0.55, 0.05, 1),
+  windHalo: new Color(0.08, 0.27, 1),
   brown: {
     cool: new Color(0.24, 0.035, 0.12),
     base: new Color(0.62, 0.12, 0.2),
-    hot: new Color(1, 0.4, 0.2),
+    hot: new Color(1, 0.3, 0.12),
     halo: new Color(0.7, 0.1, 0.25),
   },
   spinLean: 1.05,
@@ -190,6 +197,10 @@ const TUNING = {
   glowSegments: 24,
   seedRange: 100000,
 };
+
+const deepen = (c: Color, k: number) => c.setRGB(c.r ** k, c.g ** k, c.b ** k);
+
+const WHITE = new Color(1, 1, 1);
 
 interface SharedGeometry {
   sphere: SphereGeometry;
@@ -268,8 +279,18 @@ export const createStarView: BodyViewFactory<StarVisual> = (body, visual, ctx) =
 
   const base = brown ? TUNING.brown.base.clone() : starTint(tempK);
   const cool = brown ? TUNING.brown.cool.clone() : starTint(tempK * TUNING.coolTemp);
-  const hot = brown ? TUNING.brown.hot.clone() : starTint(tempK * TUNING.hotTemp);
-  let halo = brown ? TUNING.brown.halo.clone() : base.clone().lerp(cool, 0.55);
+  const hot = brown
+    ? TUNING.brown.hot.clone()
+    : starTint(tempK * TUNING.hotTemp).lerp(WHITE, TUNING.hotWhite);
+  if (!brown) {
+    deepen(base, TUNING.surfaceSaturation.base);
+    deepen(cool, TUNING.surfaceSaturation.cool);
+    const filter = WHITE.clone().lerp(TUNING.hotFilter, radiative);
+    for (const c of [base, cool]) c.multiply(filter);
+  }
+  let halo = brown
+    ? TUNING.brown.halo.clone()
+    : deepen(starTint(tempK).lerp(cool, 0.3), TUNING.haloSaturation);
   let flame = cool.clone().lerp(TUNING.flame, TUNING.flameMix * (1 - radiative));
   if (wind) {
     halo = TUNING.windHalo.clone();

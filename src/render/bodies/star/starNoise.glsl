@@ -57,3 +57,20 @@ vec4 starNoise(vec3 p, int seed, float phase) {
                      u.yzx * u.zxy * abc);
   return vec4(value, slope);
 }
+
+// Boiling Voronoi cells. x = distance to the nearest point, y = gap to the second (0 on a lane),
+// z = random value of the cell.
+vec3 starCells(vec3 p, int seed, float phase) {
+  vec3 fl = floor(p);
+  vec3 f = p - fl;
+  float d1 = 8.0, d2 = 8.0, id = 0.0;
+  for (int k = 0; k < 27; k++) {
+    ivec3 o = ivec3(k % 3, (k / 3) % 3, k / 9) - 1;
+    vec3 h = starHash3(ivec3(fl) + o, seed);
+    vec3 v = vec3(o) + 0.5 + 0.38 * sin(h * 6.2831853 + phase) - f;
+    float d = dot(v, v);
+    if (d < d1) { d2 = d1; d1 = d; id = h.x; }
+    else if (d < d2) d2 = d;
+  }
+  return vec3(sqrt(d1), sqrt(d2) - sqrt(d1), id);
+}

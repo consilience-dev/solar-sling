@@ -37,19 +37,20 @@ void main() {
   float bands = 0.5 + 0.5 * sin(lat * uGranScale + 1.6 * streak);
   float heat = 0.14 + 0.36 * bands + 0.22 * fine + 0.14 * big.x;
   // Hot interior showing through breaks in the cloud deck.
-  float gap = smoothstep(0.2, 0.55, fine + 0.55 * streak - 0.25 * bands);
+  float gap = smoothstep(0.0, 0.95, fine + 0.55 * streak - 0.25 * bands);
   heat += uGranContrast * gap;
 #else
   vec4 big = starNoise(p * 1.7, uSeed, uPhase * 0.35);
   vec3 q = p + uSwirl * 0.16 * cross(p, big.yzw);
   vec4 mid = starNoise(q * uGranScale * 0.42, uSeed + 11, uPhase * 0.6);
-  vec3 g = q * uGranScale + 0.32 * mid.yzw;
-  float n1 = starNoise(g, uSeed + 23, uPhase).x;
-  float n2 = starNoise(g * 2.13 + 0.6 * n1, uSeed + 37, uPhase * 1.6).x;
-  // Zero crossings of the noise become the dark lanes between bright cells.
-  float cells = smoothstep(0.0, uLane, abs(n1)) * 0.68 + smoothstep(0.0, uLane, abs(n2)) * 0.32;
-  cells = mix(0.72, cells, smoothstep(1.5, 5.0, pxPerCell));
-  float heat = 0.62 + uGranContrast * (cells - 0.66) + 0.2 * mid.x + 0.22 * big.x;
+  vec3 g = q * uGranScale + uSwirl * 0.22 * mid.yzw;
+  float n1 = starNoise(g * 1.9, uSeed + 37, uPhase * 1.4).x;
+  float n2 = starNoise(g * 4.3 + 1.4 * n1, uSeed + 41, uPhase * 2.0).x * smoothstep(8.0, 24.0, pxPerCell);
+  // Bright rising cells, each with its own heat, split by cool sinking lanes.
+  vec3 cell = starCells(g + 0.2 * n1 + 0.08 * n2, uSeed + 23, uPhase);
+  float cells = (0.3 + 0.36 * cell.z) * smoothstep(0.0, uLane, cell.y) + 0.55 * (0.72 - cell.x) + 0.5 * n1 + 0.36 * n2;
+  cells = mix(0.55, cells, smoothstep(3.0, 9.0, pxPerCell));
+  float heat = 0.62 + uGranContrast * (cells - 0.55) + 0.24 * mid.x + 0.26 * big.x;
 
   vec4 field = starNoise(q * uSpotScale + 0.2 * mid.yzw, uSeed + 51, uPhase * 0.25);
   float dark = field.x + 0.12 * n1;
@@ -63,11 +64,11 @@ void main() {
 
   // Limb: darker and also cooler, which is what makes the disc read as a ball.
   float limb = pow(max(mu, 1e-3), uLimb);
-  heat = clamp(heat * (0.5 + 0.5 * limb), 0.0, 1.15);
-  float light = uIntensity * (0.1 + 1.15 * heat * heat) * (0.3 + 0.7 * limb);
+  heat = clamp(heat * (0.5 + 0.62 * limb), 0.0, 1.15);
+  float light = uIntensity * (0.17 + 1.2 * heat * heat * heat) * (0.5 + 0.5 * limb);
   vec3 color = starRamp(heat) * light;
   // Thin chromosphere line at the very edge.
-  color += uCool * uIntensity * 0.35 * pow(1.0 - mu, 6.0);
+  color += uCool * uIntensity * 0.16 * pow(1.0 - mu, 5.0);
 
   outColor = vec4(color * starDoppler(isOrthographic ? -toCam : normalize(vWorld - cameraPosition)), 1.0);
 }

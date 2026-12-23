@@ -38,7 +38,12 @@ export function presentPreview(shot: ShotContext, scene: Scene, camera: Camera):
       wrapS: ClampToEdgeWrapping,
       wrapT: ClampToEdgeWrapping,
     });
-  const pass = (mode: string, to: WebGLRenderTarget | null, a: WebGLRenderTarget, b: WebGLRenderTarget | null) => {
+  const pass = (
+    mode: string,
+    to: WebGLRenderTarget | null,
+    a: WebGLRenderTarget,
+    b: WebGLRenderTarget | null,
+  ) => {
     const uniforms: Record<string, IUniform> = {
       tA: { value: a.texture },
       tB: { value: b?.texture ?? null },

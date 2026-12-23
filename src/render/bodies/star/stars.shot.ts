@@ -20,7 +20,8 @@ const STARS = {
   sunlike: { tempK: 5800, lumClass: 'dwarf', activity: 0.45, coronaScale: 1.9, seed: 11 },
   redDwarf: { tempK: 3200, lumClass: 'dwarf', activity: 0.95, coronaScale: 1.8, seed: 23 },
   blueGiant: { tempK: 25000, lumClass: 'giant', activity: 0.3, coronaScale: 2.2, seed: 5 },
-  redGiant: { tempK: 3800, lumClass: 'giant', activity: 0.6, coronaScale: 1.6, seed: 42 },
+  redGiant: { tempK: 3800, lumClass: 'giant', activity: 0.6, coronaScale: 1.6, seed: 46 },
+  supergiant: { tempK: 3500, lumClass: 'supergiant', activity: 0.8, coronaScale: 1.7, seed: 19 },
   whiteDwarf: { tempK: 18000, lumClass: 'whiteDwarf', activity: 0.1, coronaScale: 2.4, seed: 8 },
   brownDwarf: { tempK: 2400, lumClass: 'brownDwarf', activity: 0.4, coronaScale: 1.2, seed: 77 },
   wolfRayet: { tempK: 45000, lumClass: 'wolfRayet', activity: 0.8, coronaScale: 3.2, seed: 31 },
@@ -104,6 +105,7 @@ const shots: ShotDef[] = [
   single('star-blue-giant', STARS.blueGiant, 24, 'cruise'),
   // 60% of the frame height.
   single('star-red-giant', STARS.redGiant, 30, 'transit'),
+  single('star-supergiant', STARS.supergiant, 33, 'cruise'),
   single('star-white-dwarf', STARS.whiteDwarf, 6, 'transit'),
   single('star-brown-dwarf', STARS.brownDwarf, 20, 'cruise'),
   single('star-wolf-rayet', STARS.wolfRayet, 11, 'transit'),
@@ -133,13 +135,9 @@ const shots: ShotDef[] = [
       draw(
         shot,
         [20, 23, 27, 32, 40].map((px, i) => ({
-          star: [
-            STARS.whiteDwarf,
-            STARS.sunlike,
-            STARS.sunlike,
-            STARS.redDwarf,
-            STARS.blueGiant,
-          ][i]!,
+          star: [STARS.whiteDwarf, STARS.sunlike, STARS.sunlike, STARS.redDwarf, STARS.blueGiant][
+            i
+          ]!,
           x: -60 + 30 * i,
           y: 0,
           radius: (px * 50) / 720,
