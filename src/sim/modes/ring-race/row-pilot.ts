@@ -137,7 +137,7 @@ function dodgeOnto(s: Race, { row, off }: Seen): Dir {
     const share = (low + high) / 2;
     way = plus(times(against, share), row, Math.sqrt(1 - share * share));
     const { change } = dodged(s, way, s.tuning);
-    if (share * change < length(across)) low = share;
+    if (dot(change, against) < length(across)) low = share;
     else high = share;
   }
   return way;

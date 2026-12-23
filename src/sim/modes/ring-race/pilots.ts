@@ -465,7 +465,7 @@ function plan(
   if (dodges && s.dodgeReady === 1 && !s.dodgeWasDown) {
     for (const [x, y] of ROUND) {
       const dir = plus(times(s.right, x), s.up, y);
-      const after = plus(now, dir, dodged(s, dir, s.tuning).change);
+      const after = plus(now, dodged(s, dir, s.tuning).change);
       const held = { yaw: x, pitch: y, dirX: dir[0], dirY: dir[1], dirZ: dir[2] };
       consider(after, -TUNING.aceDodgePrice, 'dodge', held);
     }

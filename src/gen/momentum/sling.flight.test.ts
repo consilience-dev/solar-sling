@@ -23,7 +23,8 @@ describe('the sling on ring maps without mist', () => {
       return { home: home.length, seconds: seconds[seconds.length >> 1]!, flights };
     };
     const slinger = middle(momentum.slingerPilot);
-    const careful = middle(momentum.carefulPilot);
+    // Neither of the two dodges, so that only the sling is measured.
+    const careful = middle(() => momentum.carefulPilot({ dodges: false }));
     console.log(
       `sling ${slinger.home}/12 in ${slinger.seconds.toFixed(1)} s, careful ${careful.home}/12 in ${careful.seconds.toFixed(1)} s`,
     );

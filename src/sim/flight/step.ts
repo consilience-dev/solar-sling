@@ -533,7 +533,7 @@ function dodge(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
   const { change, removed } = dodged(s, way, s.tuning);
   // On an empty tank it can turn the ship, but like the reserve it makes nobody fast.
   const limit = s.isDry ? entrySpeed : topSpeed;
-  accelerate(s, x * change, y * change, z * change, limit);
+  accelerate(s, change[0], change[1], change[2], limit);
   // A dodge breaks off a stall, which would swallow it.
   s.stall = 0;
   s.dodgeSafe = dodgeSafeSeconds;
@@ -565,18 +565,32 @@ function dodgeWay(s: Ship, input: ShipInput): Dir | null {
   return [u * up[0] + r * right[0], u * up[1] + r * right[1], u * up[2] + r * right[2]];
 }
 
-/** What a dodge along the unit vector `way` does: first it cuts the speed against it, then it adds its kick. */
+/** How a dodge along the unit vector `way` changes the velocity: first it cuts the speed against it, then it adds its kick. */
 export function dodged(
   { vx, vy, vz, gas }: Pick<Ship, 'vx' | 'vy' | 'vz' | 'gas'>,
   way: Readonly<Dir>,
   { dodgeKick, dodgeKickGrowth, dodgeCut, topSpeed }: ShipTuning,
-): { change: number; removed: number } {
-  const against = -(vx * way[0] + vy * way[1] + vz * way[2]);
-  const removed = Math.min(dodgeCut, Math.max(0, against));
+): { removed: number; change: Dir } {
+  // Like the stall, it works against the gas that the ship is in.
   const [x, y, z] = [vx - gas[0], vy - gas[1], vz - gas[2]];
+  const along = x * way[0] + y * way[1] + z * way[2];
+  const removed = Math.min(dodgeCut, Math.max(0, -along));
   const through = Math.sqrt(x * x + y * y + z * z);
   const kick = dodgeKick * (1 + (dodgeKickGrowth * through) / topSpeed);
-  return { change: kick + removed, removed };
+  // The jets may speed the ship up. What the gas adds to them only turns it, as a wing does, so the sideways part is
+  // whole and the excess comes off the rest.
+  const across: Dir = [x - along * way[0], y - along * way[1], z - along * way[2]];
+  const rest = Math.sqrt(across[0] ** 2 + across[1] ** 2 + across[2] ** 2);
+  const most = hypot(along + removed + dodgeKick, rest);
+  const pushed = along + removed + kick;
+  if (hypot(pushed, rest) <= most) {
+    const by = kick + removed;
+    return { removed, change: [way[0] * by, way[1] * by, way[2] * by] };
+  }
+  const by = Math.min(most, pushed) - along;
+  const lost = rest > 0 ? 1 - Math.sqrt(Math.max(0, most * most - pushed * pushed)) / rest : 0;
+  const part = (i: 0 | 1 | 2): number => way[i] * by - across[i] * lost;
+  return { removed, change: [part(0), part(1), part(2)] };
 }
 
 /**
