@@ -1,0 +1,123 @@
+import type { BalanceConfig } from '@/contracts/balance';
+import type { GalaxyMap, MapNode } from '@/contracts/galaxy';
+import type { RunState } from '@/contracts/run';
+import { outEdges } from './generate';
+import { type AceGainOf, aceMargin, estimatedAceGain, flyStage, legRations } from './run-math';
+import { ARCHETYPE_TABLE, previewOf, REGION_BOOSTER } from './tables';
+
+const TUNING = {
+  maxBoostFactor: 3,
+  boostStepsPerUnit: 20,
+  rationStep: 0.25,
+};
+
+export interface LifelineResult {
+  /** True when a map node was altered by this call. */
+  changed: boolean;
+  /** The lifeline this ship needs, also when it was already on the map. Null when none is needed or possible. */
+  nodeId: number | null;
+  kind: 'boost' | 'rations' | null;
+  /** Rations the kiosk hands out on docking. Set it for that node, do not add it up. 0 for a boost lifeline. */
+  rations: number;
+}
+
+const NONE: LifelineResult = { changed: false, nodeId: null, kind: null, rations: 0 };
+
+/**
+ * Keeps the run winnable (07-economy §6). Call it whenever the player is about to choose a destination,
+ * so that it sees how the last system really went. Only nodes of the next layer can change.
+ *
+ * `aceGainOf` values cached for a node are stale once that node has changed.
+ */
+export function applyLifeline(
+  map: GalaxyMap,
+  run: RunState,
+  balance: BalanceConfig,
+  aceGainOf: AceGainOf,
+): LifelineResult {
+  const here = map.nodes[run.nodeId]!;
+  const routes = outEdges(map, here.id);
+  const reachable = routes.map((edge) => map.nodes[edge.to]!);
+  if (reachable.every((node) => node.archetype === 'sgrA')) return NONE;
+
+  // The current system still has speed and snacks to give unless it is already in the history.
+  const flown = run.history.at(-1)?.nodeId === here.id;
+  const hereGain =
+    aceGainOf(here.id) ?? estimatedAceGain(map, here.layer, here.boostFactor, balance);
+  const ship = { w: run.w, snacks: run.res.snacks };
+  const leaving = flown ? ship : flyStage(ship, hereGain, run.stats, balance);
+  const leg = legRations(routes[0]!.legLy, leaving.w, map.tauStarYears, run.stats.hungerMul);
+  const arriving = leaving.snacks - leg;
+
+  /** Lowest snack level from docking or entering `node` with `snacks` onward. */
+  const marginVia = (node: MapNode, snacks: number, gainOf: AceGainOf): number => {
+    const ahead = { w: leaving.w, res: { snacks }, stats: run.stats };
+    return Math.min(snacks, aceMargin(ahead, map, node.id, gainOf, balance).margin);
+  };
+  const enough = (margin: number): boolean => margin >= balance.par.lifelineMargin;
+
+  if (reachable.some((node) => enough(marginVia(node, arriving, aceGainOf)))) return NONE;
+
+  const systems = reachable.filter((node) => node.archetype !== 'outpost');
+  const target =
+    reachable.find((node) => node.lifeline) ??
+    (systems.length > 0 ? systems : reachable).reduce((a, b) =>
+      b.boostFactor < a.boostFactor ? b : a,
+    );
+  const withGain =
+    (gain: number): AceGainOf =>
+    (id) =>
+      id === target.id ? gain : aceGainOf(id);
+
+  const canBoost = target.archetype !== 'outpost';
+  const booster = target.lifeline ? target.archetype : REGION_BOOSTER[target.region];
+  const boostPlan = { factor: 0, margin: Number.NEGATIVE_INFINITY };
+  if (canBoost) {
+    const start = Math.max(ARCHETYPE_TABLE[booster].boostFactor, target.boostFactor);
+    const steps = TUNING.boostStepsPerUnit;
+    for (let i = Math.round(start * steps); i <= TUNING.maxBoostFactor * steps; i++) {
+      boostPlan.factor = i / steps;
+      const gain = estimatedAceGain(map, target.layer, boostPlan.factor, balance);
+      boostPlan.margin = marginVia(target, arriving, withGain(gain));
+      if (enough(boostPlan.margin)) break;
+    }
+  }
+
+  const rationPlan = { rations: 0, margin: Number.NEGATIVE_INFINITY };
+  if (!enough(boostPlan.margin)) {
+    const onArrival = Math.max(0, arriving);
+    while (onArrival + rationPlan.rations < run.stats.maxSnacks && !enough(rationPlan.margin)) {
+      rationPlan.rations += TUNING.rationStep;
+      const stocked = Math.min(run.stats.maxSnacks, onArrival + rationPlan.rations);
+      rationPlan.margin = marginVia(target, stocked, withGain(0));
+    }
+  }
+
+  // When neither lasts the whole trip, a later lifeline can still help, so what counts is getting past
+  // the target's own leg. A boost that manages that is better, because the speed stays.
+  const levelAfterTarget = (snacks: number, gain: number): number => {
+    const next = flyStage({ w: leaving.w, snacks }, gain, run.stats, balance);
+    const legLy = outEdges(map, target.id)[0]!.legLy;
+    return next.snacks - legRations(legLy, next.w, map.tauStarYears, run.stats.hungerMul);
+  };
+  const boostGain = estimatedAceGain(map, target.layer, boostPlan.factor, balance);
+  const boostLevel = levelAfterTarget(arriving, boostGain);
+  const rationLevel = levelAfterTarget(Math.max(0, arriving) + rationPlan.rations, 0);
+  const useBoost =
+    enough(boostPlan.margin) ||
+    (canBoost && !enough(rationPlan.margin) && (enough(boostLevel) || boostLevel >= rationLevel));
+  const archetype = useBoost ? booster : 'outpost';
+  const boostFactor = useBoost ? boostPlan.factor : 0;
+  const changed =
+    !target.lifeline || target.archetype !== archetype || target.boostFactor !== boostFactor;
+  target.archetype = archetype;
+  target.boostFactor = boostFactor;
+  target.preview = previewOf(archetype, boostFactor);
+  target.lifeline = true;
+  return {
+    changed,
+    nodeId: target.id,
+    kind: useBoost ? 'boost' : 'rations',
+    rations: useBoost ? 0 : rationPlan.rations,
+  };
+}
