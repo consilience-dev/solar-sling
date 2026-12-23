@@ -3,11 +3,10 @@
  * Renders each named shot in headless Chrome, saves PNGs and report.json, exits 1 on any failure.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { PNG } from 'pngjs';
 import { buildAndServe, launch, watchErrors } from './browser.mjs';
-import { listShotIds } from './shot-files.mjs';
 import { judge, measure } from './shot-metrics.mjs';
 
 const TIMEOUT_MS = 60_000;
@@ -26,12 +25,25 @@ if (!(scale >= 0.25 && scale <= 1)) {
   process.exit(2);
 }
 
-const ids = listShotIds(join(import.meta.dirname, '..', 'src')).filter((id) =>
-  id.includes(args.filter),
-);
-if (ids.length === 0) {
-  console.error(`no shot matches '${args.filter}'`);
-  process.exit(2);
+/** Asks the built page, because one *.shot.ts file may define several shots. */
+async function listShots(browser, url) {
+  const page = await browser.newPage();
+  const errors = watchErrors(page);
+  // A file that throws while loading takes the page down: fail at once with its error.
+  const crashed = new Promise((_, reject) => page.once('pageerror', reject));
+  crashed.catch(() => {});
+  try {
+    await page.goto(`${url}?shot=`);
+    await Promise.race([
+      page.waitForFunction(() => window.__shot?.ids, null, { timeout: TIMEOUT_MS }),
+      crashed,
+    ]);
+    return await page.evaluate(() => window.__shot);
+  } catch (e) {
+    throw new Error(`could not list shots: ${[...new Set([...errors, e.message])].join('; ')}`);
+  } finally {
+    await page.close();
+  }
 }
 
 async function capture(browser, url, id) {
@@ -82,6 +94,14 @@ const server = await buildAndServe();
 const browser = await launch();
 const shots = [];
 try {
+  const listed = await listShots(browser, server.url);
+  const ids = listed.ids.filter((id) => id.includes(args.filter));
+  const broken = listed.problems.filter((p) => basename(p.file).includes(args.filter));
+  if (ids.length + broken.length === 0) throw new Error(`no shot matches '${args.filter}'`);
+  for (const { file, message } of broken) {
+    shots.push({ id: file, ok: false, failures: [message], seconds: 0 });
+    console.log(`FAIL ${file}\n       ${message}`);
+  }
   for (const id of ids) {
     const r = await capture(browser, server.url, id);
     shots.push(r);
