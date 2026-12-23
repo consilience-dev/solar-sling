@@ -2,6 +2,7 @@
 import { HINT_IDS, type LessonLineId } from '@/content';
 import type { Overlay } from './context';
 import type { FlightHud } from './cruise-moves';
+import { ARRIVAL_PREVIEWS } from './screens/arrival/mock';
 import { CODEX_PREVIEWS } from './screens/codex/mock';
 import { ENDING_PREVIEWS } from './screens/ending/mock';
 import { MAP_PREVIEWS } from './screens/map/previews';
@@ -23,6 +24,7 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
     return undefined;
   },
   settings: () => 'settings',
+  ...ARRIVAL_PREVIEWS,
   ...CODEX_PREVIEWS,
   ...MAP_PREVIEWS,
   ...UPGRADE_PREVIEWS,

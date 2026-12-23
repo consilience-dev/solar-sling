@@ -1,0 +1,8 @@
+/** Words only this screen uses. Everything else comes from `@/content`. */
+export const TEXT = {
+  title: 'Arriving at',
+  lanes: { port: 'Left lane', centre: 'Centre lane', starboard: 'Right lane' },
+  first: 'Hold Space or the mouse button near a world to swing round it. Let go to fly off.',
+  finale: 'Slow down and hold on to the diner until the ring fills. That is where the food is.',
+  other: 'Everything on this chart keeps moving once we cross the rim.',
+} as const;

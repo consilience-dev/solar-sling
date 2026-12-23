@@ -134,6 +134,8 @@ export class Game implements GameContext {
     const offer = run.offer && { cards: [...run.offer.cards] };
     // Copies, because the interface only notices new objects.
     this.deps.store.data.value = { run: { ...run }, map, offer, nextSystem: spec };
+    const { choosingLane } = this.deps.store;
+    if (choosingLane) choosingLane.value = this.isChoosingLane;
   }
 
   /** One simulation tick. Returns false when the mode changed, so the frame's remaining time is dropped. */
