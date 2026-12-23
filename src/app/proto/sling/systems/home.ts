@@ -9,6 +9,8 @@ import { paramsFor } from './params';
 const HOME_SEED = 1;
 const HOME = {
   radius: 360,
+  /** Takes the ship from 30% past half of light speed. */
+  first: 0.28,
   star: { radius: 30, tempK: 5800, heat: 64 },
   looks: [
     { class: 'terran', radius: 7 },
@@ -25,7 +27,13 @@ export function homeSling(nextStop: string): ProtoSystem {
   const plan: Plan = {
     radius: HOME.radius,
     star: HOME.star,
-    places: twoChains({ radius: HOME.radius, outer: 280, inner: 182, looks: HOME.looks }),
+    places: twoChains({
+      radius: HOME.radius,
+      first: HOME.first,
+      outer: 280,
+      inner: 182,
+      looks: HOME.looks,
+    }),
     gate: { bearing: GATE_BEARING, name: nextStop },
     safe: true,
     dir: 1,
