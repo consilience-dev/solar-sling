@@ -50,7 +50,7 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
     sky: CruiseSky | null;
     stars: CruiseStars | null;
     motes: CruiseMotes;
-    clouds: CruiseClouds;
+    clouds: CruiseClouds | null;
     rogues: CruiseRogues;
     solids: CruiseSolids;
     sparks: Sparks;
@@ -70,8 +70,8 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
     }
     parts.sky?.dispose();
     parts.stars?.dispose();
-    for (const part of [parts.motes, parts.clouds, parts.rogues, parts.solids, parts.effects])
-      part.dispose();
+    parts.clouds?.dispose();
+    for (const part of [parts.motes, parts.rogues, parts.solids, parts.effects]) part.dispose();
     parts.sparks.dispose();
     parts.ship.dispose();
     parts.marks.dispose();
@@ -111,7 +111,7 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       unload();
       if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
         installRelativityLUTs(ctx.shared);
-      const layers = createCruiseLayers(leg, ctx);
+      const layers = createCruiseLayers(leg, ctx, camera);
       const taken = new Set<CruiseBuiltin>(layers.flatMap((l) => l.replaces ?? []));
       const marks = new Marks(ctx);
       const nav = new Navigation(marks);
@@ -123,7 +123,7 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
         sky: taken.has('sky') ? null : new CruiseSky(ctx, leg.backdrop),
         stars: taken.has('stars') ? null : new CruiseStars(ctx, leg.backdrop),
         motes: new CruiseMotes(ctx, leg.seed),
-        clouds: new CruiseClouds(ctx, leg),
+        clouds: taken.has('clouds') ? null : new CruiseClouds(ctx, leg),
         rogues: new CruiseRogues(ctx, leg),
         solids,
         sparks,
@@ -135,7 +135,8 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       if (parts.sky) scene.add(parts.sky.object);
       if (parts.stars) scene.add(parts.stars.object);
       for (const layer of layers) scene.add(layer.object);
-      scene.add(parts.clouds.object, parts.rogues.object, parts.solids.object, sparks.object);
+      if (parts.clouds) scene.add(parts.clouds.object);
+      scene.add(parts.rogues.object, parts.solids.object, sparks.object);
       scene.add(parts.effects.vignette);
       scene.add(parts.motes.object, parts.ship.object, marks.object);
       lift[0].copy(PALETTES[leg.backdrop.paletteFrom][0]!);
@@ -172,7 +173,7 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       const { speedFloor } = curr.balance.cruise;
       const speed = C_CU * (speedFloor + (1 - speedFloor) * pose.beta);
       const { time, dt } = frame;
-      parts.clouds.update(pose, camera);
+      parts.clouds?.update(pose, camera);
       parts.rogues.update(camera, pose.heading, ctx.shared.uRelBeta.value, time, dt);
       parts.solids.update(curr, pose.position.z, time, dt);
       parts.effects.update(curr, pose, mastery, camera, speed, time, dt);

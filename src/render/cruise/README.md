@@ -21,9 +21,9 @@ The player steers by the second layer. Everything in the first must include `<re
 ## Add scenery
 
 ```ts
-registerCruiseLayer((leg, ctx) => ({
+registerCruiseLayer((leg, ctx, camera) => ({
   object,
-  replaces: ['sky', 'stars'], // built-ins that are then not created: sky, stars, nebulae
+  replaces: ['sky', 'stars'], // built-ins that are then not created: sky, stars, nebulae, clouds
   update(prev, curr, frame, events) {},
   dispose() {},
 }));

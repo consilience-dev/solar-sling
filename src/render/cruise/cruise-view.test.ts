@@ -199,6 +199,30 @@ describe('createCruiseView', () => {
     expect(disposed).toBe(1);
   });
 
+  it('gives layers its own camera and lets one replace the clouds', async () => {
+    let seen: PerspectiveCamera | null = null;
+    const remove = registerCruiseLayer((_leg, _ctx, camera) => {
+      seen = camera;
+      return {
+        object: new Object3D(),
+        replaces: ['clouds'],
+        update: () => {},
+        dispose: () => {},
+      };
+    });
+    const s = makeState();
+    expect(s.leg.hazards.some((h) => h.kind === 'dust' || h.kind === 'darkCloud')).toBe(true);
+    const view = createCruiseView(makeHost());
+    await view.load(s.leg);
+    remove();
+    expect(seen).toBe(view.camera);
+    expect(view.scene.getObjectByName('cruise-clouds')).toBeUndefined();
+    view.update(s, s, FRAME, []);
+    await view.load(s.leg);
+    expect(view.scene.getObjectByName('cruise-clouds')).toBeDefined();
+    view.dispose();
+  });
+
   it('plays every effect to its end and comes back to the plain view', async () => {
     const view = createCruiseView(makeHost());
     const s = makeState();
