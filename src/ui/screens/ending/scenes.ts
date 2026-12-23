@@ -2,13 +2,14 @@
 import type { PaletteId, RunStatus } from '@/contracts';
 import { makeRng } from '@/core';
 import { CREW_BUSTS } from '../../components/crew';
-import { BOX, lighten, oval, type Piece, paintObject } from '../../paint/object';
+import { BOX, box, lighten, oval, type Piece, paintObject } from '../../paint/object';
 import { paintClouds, paintWorld, SKY_W } from '../../paint/sky';
 import { Brush, H, W } from '../codex/brush';
 import { path, sign, station } from '../codex/plates';
 import type { Table } from './state';
 
-export type Ending = Exclude<RunStatus, 'active'>;
+/** How the run ended, with the arrival on the tow truck as an ending of its own. */
+export type Ending = Exclude<RunStatus, 'active'> | 'towed';
 interface Scene {
   palette: PaletteId;
   seed: number;
@@ -162,8 +163,15 @@ function crew(b: Brush, x: number, y: number, size: number, gap: number) {
 }
 
 /** The saucer, as solid as the food. `half` is the distance from its middle to its rim. */
-function saucer(b: Brush, x: number, y: number, half: number, turn = 0, isDark = false) {
-  thing(b, isDark ? SHIP_DARK : SHIP, x, y, half * 2.1, turn);
+function saucer(
+  b: Brush,
+  x: number,
+  y: number,
+  half: number,
+  turn = 0,
+  look: readonly Piece[] = SHIP,
+) {
+  thing(b, look, x, y, half * 2.1, turn);
 }
 const ship = (lamp: string): readonly Piece[] => [
   ['M14 28a16 18 0 0 1 32 0z', '#7fc4d8'],
@@ -193,6 +201,22 @@ const ship = (lamp: string): readonly Piece[] => [
 ];
 const SHIP = ship('#ffd35c');
 const SHIP_DARK = ship('#6b4a4a');
+/** Nobody aboard: the glass, a shine and the hull, without the three heads and their eyes. */
+const SHIP_EMPTY = SHIP.filter((_, i) => i === 0 || i > 6);
+
+/** The tow truck of the diner, flying to the right with its hook behind it. */
+const TRUCK: readonly Piece[] = [
+  ['M4 13 24 34h-8L1 16z', '#ffd35c'],
+  [oval(3.5, 14.5, 3.2), '#e8ebff'],
+  [box(13, 32, 44, 11, 4), '#e8413c'],
+  ['M33 33V20q0-4 4-4h8q3 0 5 4l6 13z', '#fff1dc'],
+  ['M39 30V21h6q2 0 3 2l4 7z', '#7fc4d8'],
+  [box(37, 11, 8, 5, 2), '#ffb03c'],
+  [box(13, 36, 44, 3, 1), '#fff1dc', { flat: true }],
+  [oval(22, 46, 7, 4), '#5a63b8'],
+  [oval(47, 46, 7, 4), '#5a63b8'],
+  [oval(22, 47, 4, 1.8) + oval(47, 47, 4, 1.8), '#8ff0ff', { flat: true }],
+];
 
 function burger(b: Brush, x: number, y: number, s: number) {
   const { ctx } = b;
@@ -412,17 +436,22 @@ function cloche(b: Brush, x: number, y: number, s: number) {
   );
 }
 
+/** Seats at the counter: the plainest table, for the crew and two plates. */
+function counter(b: Brush) {
+  crew(b, 222, 100, 46, 34);
+  tabletop(b, 118, '#c9d2f4', '#3a2a68', [
+    [112, 38],
+    [180, 22],
+  ]);
+  burger(b, 112, 100, 32);
+  fries(b, 180, 104, 22);
+}
+
 /** What stands in front of the crew. The better the table, the closer the window and the taller the food. */
 const TABLE_SCENES: Record<Table, (b: Brush) => void> = {
   counter(b) {
     hole(b, 250, 34, 11, -0.12);
-    crew(b, 222, 100, 46, 34);
-    tabletop(b, 118, '#c9d2f4', '#3a2a68', [
-      [112, 38],
-      [180, 22],
-    ]);
-    burger(b, 112, 100, 32);
-    fries(b, 180, 104, 22);
+    counter(b);
   },
   booth(b) {
     hole(b, 200, 38, 19, -0.12);
@@ -462,7 +491,23 @@ const TABLE_SCENES: Record<Table, (b: Brush) => void> = {
   },
 };
 
+/** The saucer comes in on the hook, while the crew is already at the counter. */
+function towed(b: Brush) {
+  const { ctx } = b;
+  hole(b, 298, 62, 8, -0.12);
+  counter(b);
+  ctx.strokeStyle = TUNING.ink;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(201, 38);
+  ctx.lineTo(178, 52);
+  ctx.stroke();
+  saucer(b, 160, 57, 24, 0.24, SHIP_EMPTY);
+  thing(b, TRUCK, 226, 49, 54, -0.08);
+}
+
 const SCENES: Record<Ending, Scene> = {
+  towed: { palette: 'abyss', seed: 11, paint: towed },
   won: {
     palette: 'abyss',
     seed: 11,
@@ -476,7 +521,7 @@ const SCENES: Record<Ending, Scene> = {
       b.glow(276, 40, 60, '#ffb35c', 0.35);
       station(b, 276, 48, 15);
       sign(b, 276, 34, 5.5);
-      saucer(b, 132, 96, 54, 0.12, true);
+      saucer(b, 132, 96, 54, 0.12, SHIP_DARK);
       // Its lights are out, and the snack drawer has been checked twice.
       b.at(
         212,
