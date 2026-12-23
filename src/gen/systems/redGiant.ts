@@ -1,10 +1,11 @@
 import type { Rng } from '@/contracts/core-api';
 import type { OrbitSpec, Pulsation, SystemSpec } from '@/contracts/system';
-import { lerp, makeRng, TAU } from '@/core';
+import { lerp, TAU } from '@/core';
 import { type Cast, castBody } from './cast';
 import { type ChainSlot, type Chains, layChains } from './chains';
 import {
   addBody,
+  anchorFor,
   createDraft,
   type Draft,
   finish,
@@ -16,55 +17,59 @@ import {
   starName,
 } from './kit';
 import {
-  firstWithRoom,
+  chainArchetype,
   fixedPlanets,
   type LitArcs,
   litArcs,
   type PlanetPlan,
   parLoot,
+  riskyPod,
   spreadLoot,
   windStrength,
 } from './kit-g4';
-import { addPickup, fillArcs, type HarvestArc, lootBudget } from './pickups';
+import { fillArcs, type HarvestArc, lootBudget } from './pickups';
 import type { PlanetClass, Range } from './tables';
-import type { ArchetypeDef, GenParams } from './types';
+import type { GenParams } from './types';
 
 /** Distances marked "radii" are in stellar radii. */
 const TUNING = {
-  /** The stage reaches this far beyond the hot gas. */
-  room: [325, 380] as const,
+  /** The stage reaches this far beyond the star's ring. */
+  room: [330, 370] as const,
   /** Star size: a random draw that leans larger as the tier rises. */
-  starRadius: [76, 120] as const,
+  starRadius: [70, 84] as const,
   tierLean: 0.35,
-  supergiantFrom: 104,
+  supergiantFrom: 78,
   tempK: [3200, 4500] as const,
   mass: [1, 8] as const,
   activity: 0.6,
+  /** Radii. A ship can hold on in the cool outer part of the ring, and reel in when it dares. */
+  ring: 1.62,
   /** Radii. Cooler light than a dwarf's, so a skim is warm rather than deadly. Rate at tier 0 and 1. */
-  heat: { extent: 1.6, rate: [0.35, 0.55] as const },
+  heat: { extent: 1.21, rate: [0.35, 0.55] as const },
   /** Radii. */
-  scoop: { inner: 1.15, outer: 1.55, rate: 6 },
+  scoop: { inner: 1.1, outer: 1.2, rate: 6 },
   /** Radii, and the rapidity a radial crossing at par speed costs. */
   wind: { extent: 3, cost: [0.03, 0.06] as const },
   pulse: {
     chance: 0.4,
     alwaysAbove: 0.6,
-    amplitude: [0.08, 0.12] as const,
+    amplitude: [0.04, 0.07] as const,
     period: [6, 9] as const,
   },
   /** Fuel in the outer gas, with a snack pod at the end of the richer inner arc. */
   skim: {
-    at: [1.38, 1.46],
+    at: [1.17, 1.38],
     weight: [1, 0.6],
     pieces: 7,
     span: 1.3,
     turn: 0.4,
     dare: 0.75,
   } satisfies LitArcs,
-  /** Share of the stage's fuel and snacks that waits in the gas. */
-  skimShare: { fuel: 0.65, snacks: 0.6 },
-  /** Radii: the chains keep out of here, whatever the star does. The inner one just skims the light. */
-  nearest: 1.65,
+  /** Share of the stage's fuel that waits in the gas. */
+  skimShare: 0.35,
+  /** Clear space between the star's ring and the lowest chain body's, and between its heat and the centre lane. */
+  gap: 4,
+  laneGap: 6,
   /** What the swelling star has reached. `ember` is the body nearest to it, the end of the dive. */
   scenes: {
     /** Moons and planets that thaw one after the other. */
@@ -77,8 +82,8 @@ const TUNING = {
     companion: { often: 2, ember: 'whiteDwarf', cast: { asteroid: 4, planet: 4, comet: 2 } },
   } satisfies Record<string, Scene>,
   /**
-   * Everything turns so that the outer chain starts at the port lane, the one a ship is given by
-   * default. From the other side the way round so large a star is long, and few beginners would make it.
+   * Everything turns so that the outer chain starts at the port lane, the one a
+   * ship is given by default: from the other side the way round so large a star is long.
    */
   dir: -1 as const,
   /** Bodies in the two chains: a long way round the limb of the star, an even split, a long detour. */
@@ -94,8 +99,6 @@ const TUNING = {
     { upTo: 1, classes: ['ice', 'ice', 'rocky'] },
   ] satisfies Array<{ upTo: number; classes: PlanetClass[] }>,
   ember: { radius: [2.6, 3.4] as const, tempK: [20000, 60000] as const, mass: 0.6 },
-  /** What the chains offer together, in units of par, at tier 0 and 1. A fast ship gets less out of a swing. */
-  gain: [2.9, 3.6] as const,
   /** Seconds until a ship at par leaves the deepest link, and how far round the gas it arrives, rad. */
   dive: { arrive: 9, lead: 0.5 },
   beta1: 0.1,
@@ -127,7 +130,7 @@ const FALLBACK: Layout = {
   starRadius: 90,
   tempK: 3700,
   windCost: 0.04,
-  pulse: { period: 8, amplitude: 0.08, phase0: 0 },
+  pulse: { period: 8, amplitude: 0.05, phase0: 0 },
   scene: TUNING.scenes.thaw,
   shape: TUNING.shapes[1]!,
   planets: [
@@ -144,7 +147,7 @@ function roll(rng: Rng, p: GenParams): Layout {
   const starRadius = lerp(...t.starRadius, size);
   const pulses = rng.chance(t.pulse.chance) || tier > t.pulse.alwaysAbove;
   return {
-    stage: t.nearest * starRadius + rng.range(...t.room),
+    stage: t.ring * starRadius + rng.range(...t.room),
     starRadius,
     tempK: lerp(...t.tempK, 1 - size) + rng.range(-1, 1),
     windCost: lerp(...t.wind.cost, rng.float()),
@@ -209,6 +212,7 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec | null {
       lumClass: r > t.supergiantFrom ? 'supergiant' : 'giant',
       activity: t.activity,
     }),
+    anchor: { ...anchorFor('giantStar', r), ringRadius: t.ring * r },
     heat: { radius: t.heat.extent * r, rate: lerp(...t.heat.rate, p.node.tier) },
     scoop: {
       inner: t.scoop.inner * r,
@@ -229,9 +233,9 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec | null {
     ? null
     : layChains(d, rng, {
         ...l.shape,
-        least: t.nearest * r,
-        gain: lerp(...t.gain, p.node.tier),
-        make: (slot) => world(d, rng, slot, l.scene, t.nearest * r),
+        least: t.ring * r + t.gap,
+        beside: star.heat!.radius + t.laneGap,
+        make: (slot) => world(d, rng, slot, l.scene, t.ring * r),
       });
   if (l.planets) fixedPlanets(d, rng, l.planets, t.beta1);
   else if (!chains) return null;
@@ -239,20 +243,14 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec | null {
   const arcs = litArcs(d, rng, p, star, t.skim);
   const { inner, outer } = arcs;
   if (chains) faceDive(d, chains, arcs);
-  fillArcs(d, [inner, outer], { fuel: t.skimShare.fuel * parLoot(budget, 'fuel') }, () => ['fuel']);
-  addPickup(d, 'snacks', t.skimShare.snacks * parLoot(budget, 'snacks'), inner.beyond);
+  fillArcs(d, [inner, outer], { fuel: t.skimShare * parLoot(budget, 'fuel') }, () => ['fuel']);
+  riskyPod(d, budget, inner.beyond);
   spreadLoot(rng, d, chains, budget, [star]);
   return finish(d);
 }
-
-const fallback = (p: GenParams): SystemSpec => build(makeRng(p.node.seed), p, FALLBACK)!;
 
 /**
  * A star that fills the middle of the stage. It gives no speed, only a long warm skim through its
  * outer gas that fills the tank. The chains bend around it, over frozen worlds.
  */
-export const redGiant: ArchetypeDef = {
-  id: 'redGiant',
-  generate: (rng, p) => firstWithRoom(() => build(rng, p, roll(rng, p))) ?? fallback(p),
-  fallback,
-};
+export const redGiant = chainArchetype('redGiant', roll, build, FALLBACK);

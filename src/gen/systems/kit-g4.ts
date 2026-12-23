@@ -1,12 +1,18 @@
 /** Building blocks shared by the giant, dwarf, disc and triple systems: pairs of stars, winds, drag and rubble. */
 import type { Rng } from '@/contracts/core-api';
+import type { ArchetypeId } from '@/contracts/galaxy';
 import type { ResourceKind } from '@/contracts/run';
 import type { BeltRock, BodySpec, HazardSpec, SystemSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
-import { sinh, TAU, tanh } from '@/core';
-import { chainPickups } from './cast';
+import { derive, makeRng, sinh, TAU, tanh } from '@/core';
 import { type ChainOptions, type Chains, chainGain } from './chains';
-import { entryRapidities, laneIsClear } from './checks';
+import {
+  type CheckOptions,
+  chainFallback,
+  entryRapidities,
+  laneIsClear,
+  turnUntilSurvivable,
+} from './checks';
 import {
   addBody,
   aimAtLane,
@@ -22,10 +28,10 @@ import {
   planetName,
   sizeToPar,
 } from './kit';
-import { type HarvestArc, type Loot, pickupArc, sprinklePickups } from './pickups';
+import { addPickup, type HarvestArc, type Loot, pickupArc, sprinklePickups } from './pickups';
 import { orbitBeta } from './rails';
 import { type PlanetClass, type Range, TABLES } from './tables';
-import type { GenParams } from './types';
+import type { ArchetypeDef, GenParams } from './types';
 
 /** Phases tried until the port lane is safe at every entry speed. */
 const AIM_TRIES = 10;
@@ -33,6 +39,11 @@ const AIM_TRIES = 10;
 const TUNING = {
   /** A fallback planet whose ring reaches the outer lanes with this share of itself gets timed to one. */
   laneReach: 0.65,
+  /**
+   * Bodies with harvest arcs. More on the outside than usual: large stars push the chains far out, and
+   * a ship that dares little should still find something to sweep at most of its swings.
+   */
+  hosts: { inner: 3, outer: 5, outerWorth: 0.6 },
   /** Rounds of drawing a new layout when the chains find no room. */
   layouts: 8,
 };
@@ -118,6 +129,36 @@ export function firstWithRoom(draw: () => SystemSpec | null): SystemSpec | null 
     if (spec) return spec;
   }
   return null;
+}
+
+/** No lane of these stages takes a ship that does nothing from a full hull to none. */
+const CHECKS: CheckOptions = { idleShipLives: true };
+
+/**
+ * An archetype that draws layouts until one has room for its chains. Its fallback is a chain layout as
+ * well. The fixed layout, which `build` always has room for, is only for conditions no other fits.
+ */
+export function chainArchetype<L>(
+  id: ArchetypeId,
+  roll: (rng: Rng, p: GenParams) => L,
+  build: (rng: Rng, p: GenParams, layout: L) => SystemSpec | null,
+  fixed: L,
+): ArchetypeDef {
+  const last = (p: GenParams): SystemSpec =>
+    turnUntilSurvivable(p, (turn) => build(makeRng(derive(p.node.seed, 'last', turn)), p, fixed)!);
+  const generate = (rng: Rng, p: GenParams): SystemSpec => {
+    for (let i = 0; i < TUNING.layouts; i++) {
+      const spec = build(rng, p, roll(rng, p));
+      if (spec) return spec;
+    }
+    return last(p);
+  };
+  return {
+    id,
+    checks: CHECKS,
+    generate,
+    fallback: (p) => chainFallback(p, CHECKS, generate, () => last(p)),
+  };
 }
 
 /* ---------- fields ---------- */
@@ -247,11 +288,27 @@ export function spreadLoot(
   budget: Loot,
   done: readonly BodySpec[],
 ): void {
-  if (chains) chainPickups(rng, d, chains, budget);
-  else {
+  if (chains) {
+    const { inner, outer, outerWorth } = TUNING.hosts;
+    const depth = (b: BodySpec) => b.orbit!.a;
+    const deep = [...chains.inner].sort((a, b) => depth(a) - depth(b)).slice(0, inner);
+    const wide = rng.shuffle([...chains.gates, ...chains.outer]).slice(0, outer);
+    sprinklePickups(rng, d, budget, {
+      hosts: [
+        ...deep.map((body) => ({ body, worth: 1 })),
+        ...wide.map((body) => ({ body, worth: outerWorth })),
+      ],
+      paths: chains.paths,
+    });
+  } else {
     const least = Object.fromEntries(done.map((b) => [b.id, Number.POSITIVE_INFINITY]));
     sprinklePickups(rng, d, budget, { least });
   }
+}
+
+/** One whole snack pod, which repairs one hull pip. The rest of the budget goes along the chains. */
+export function riskyPod(d: Draft, budget: Loot, spot: HarvestArc['beyond']): void {
+  if (parLoot(budget, 'snacks') >= 1) addPickup(d, 'snacks', 1, spot);
 }
 
 /** Amount of `kind` par asks for, 0 when the map does not offer it. */
