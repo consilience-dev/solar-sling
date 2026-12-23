@@ -38,6 +38,9 @@ export const legTier = (map: GalaxyMap, fromNode: number): number =>
 /**
  * The course flown from `fromNode` to any of its onward systems. Pure: the same map, node and
  * attempt give the same leg. It always passes `validateLeg` and `legChecks`.
+ * Only the place, tier and region of the systems matter, not what they are, so a lifeline that changes
+ * a system leaves the leg as it was. Throws for a node without onward routes, and if even the
+ * hand-laid course fails the checks.
  */
 export function generateLeg(map: GalaxyMap, fromNode: number, ctx: LegContext): LegSpec {
   const first = ctx.attempt ?? 0;
