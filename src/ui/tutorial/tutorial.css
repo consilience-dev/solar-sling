@@ -111,9 +111,14 @@
   border-radius: calc(3 * var(--u));
   box-shadow: 0 0 0 var(--ink-rule) var(--paper-ink);
 }
+/* The speaker is cut out of cream card and stuck on, without a box: a cream edge, then the ink outline. */
 .tut-card .tut-portrait {
-  padding: calc(4 * var(--u));
-  background: var(--paper-ink);
+  border-radius: 0;
+  box-shadow: none;
+  filter: drop-shadow(1.5px 0 var(--sheet)) drop-shadow(-1.5px 0 var(--sheet))
+    drop-shadow(0 1.5px var(--sheet)) drop-shadow(0 -1.5px var(--sheet))
+    drop-shadow(1px 0 var(--paper-ink)) drop-shadow(-1px 0 var(--paper-ink))
+    drop-shadow(0 1px var(--paper-ink)) drop-shadow(0 -1px var(--paper-ink));
 }
 .tut-body {
   flex: 1;

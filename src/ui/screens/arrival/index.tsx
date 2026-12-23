@@ -9,7 +9,14 @@ import { CHART, defaultLane, layOut, nameTags } from './chart';
 import { Drawing } from './drawing';
 import { TEXT } from './text';
 
-const percent = (units: number) => `${((units + CHART.half) / (2 * CHART.half)) * 100}%`;
+const TUNING = {
+  /** Where "ways out" is lettered, measured from its arrow in drawing units. */
+  wayOutGap: 22,
+  wayOutRise: 10,
+};
+
+const across = (x: number) => `${((x + CHART.half) / (2 * CHART.half)) * 100}%`;
+const down = (y: number) => `${((y - CHART.top) / CHART.height) * 100}%`;
 
 function Sheet({ system }: { system: SystemSpec }) {
   const { actions, data, mode } = useStore();
@@ -22,6 +29,11 @@ function Sheet({ system }: { system: SystemSpec }) {
   const first = defaultLane(chart);
   const lit = useSignal(first);
   const isRisky = chart.lanes.some((l) => l.index === lit.value && l.isRisky);
+  // Named once, beside the rightmost arrow.
+  const wayOut = chart.exits.reduce<(typeof chart.exits)[number] | null>(
+    (best, e) => (best && best.x >= e.x ? best : e),
+    null,
+  );
   const isFirst = data.value.run?.layer === 0;
   const job = mode.value === 'finale' ? TEXT.finale : isFirst ? TEXT.first : TEXT.other;
   return (
@@ -35,11 +47,22 @@ function Sheet({ system }: { system: SystemSpec }) {
         </header>
         <div class="arrival-chart">
           <Drawing chart={chart} lit={lit.value} />
+          {wayOut && (
+            <span
+              class="arrival-name arrival-name--start"
+              style={{
+                left: across(wayOut.x + TUNING.wayOutGap),
+                top: down(wayOut.y - TUNING.wayOutRise),
+              }}
+            >
+              {TEXT.waysOut}
+            </span>
+          )}
           {tags.map(({ index, text, x, y, align }) => (
             <span
               key={index}
               class={`arrival-name arrival-name--${align}`}
-              style={{ left: percent(x), top: percent(y) }}
+              style={{ left: across(x), top: down(y) }}
             >
               {text}
             </span>

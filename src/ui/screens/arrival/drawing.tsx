@@ -1,4 +1,4 @@
-import { CHART, type Chart, type LaneLine, type Placed } from './chart';
+import { CHART, type Chart, type LaneLine, type Placed, STAMP } from './chart';
 
 const TUNING = {
   /** Rays round a star: how many, and where they start and end as a share of its radius. */
@@ -12,7 +12,7 @@ const TUNING = {
   ringTilt: -18,
   ringFlat: 0.32,
   /** Worlds smaller than this are plain dots. */
-  dotBelow: 3.5,
+  dotBelow: 3,
 };
 
 function Rays({ x, y, r }: Placed) {
@@ -92,11 +92,11 @@ function Lane({ lane, isLit }: { lane: LaneLine; isLit: boolean }) {
 
 /** The system from above: flat paint, three tones, one even ink line. */
 export function Drawing({ chart, lit }: { chart: Chart; lit: number }) {
-  const { half, rim } = CHART;
+  const { half, top, height, rim } = CHART;
   return (
     <svg
       class="chart-drawing"
-      viewBox={`${-half} ${-half} ${2 * half} ${2 * half}`}
+      viewBox={`${-half} ${top} ${2 * half} ${height}`}
       aria-hidden="true"
       focusable="false"
     >
@@ -129,6 +129,21 @@ export function Drawing({ chart, lit }: { chart: Chart; lit: number }) {
       {chart.bodies.map((placed) => (
         <World key={placed.index} {...placed} />
       ))}
+      <Stamp />
     </svg>
+  );
+}
+
+/** Moxa's rubber stamp: a ring, one eye and an antenna, pressed on a little askew. */
+function Stamp() {
+  const { x, y, r } = STAMP;
+  return (
+    <g class="chart-stamp" transform={`translate(${x} ${y}) rotate(-14)`}>
+      <circle cx="0" cy="0" r={r - 2} />
+      <circle cx="0" cy="0" r={r - 6} />
+      <path d="M-14 14v-12a14 15 0 0 1 28 0v12M-6 -12l-3 -7M6 -12l3 -7M-6 9q6 5 12 0" />
+      <circle cx="0" cy="-1" r="6.5" />
+      <circle class="chart-stamp-dot" cx="0" cy="-1" r="2.4" />
+    </g>
   );
 }

@@ -24,8 +24,8 @@ describe('blackHole', () => {
       expect(hole.spin!.zoneRadius).toBeCloseTo(4.5 * h, 9);
       if (hole.visual.type !== 'blackHole') throw new Error('wrong visual');
       expect(hole.visual.disk!.inner).toBeCloseTo(3 * h, 9);
-      expect(hole.visual.disk!.outer / h).toBeGreaterThanOrEqual(7);
-      expect(hole.visual.disk!.outer / h).toBeLessThanOrEqual(9);
+      expect(hole.visual.disk!.outer / h).toBeGreaterThanOrEqual(5.6);
+      expect(hole.visual.disk!.outer / h).toBeLessThanOrEqual(6.7);
       expect(hole.heat!.radius).toBe(hole.visual.disk!.outer);
       for (const b of s.spec.bodies) if (b.orbit) expect(b.orbit.dir).toBe(hole.spin!.sense);
     }

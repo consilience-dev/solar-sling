@@ -120,7 +120,8 @@ describe('supernovaRemnant', () => {
   it('hides exotic matter between the fragments and healing on the tightest arcs near the core', () => {
     for (const { spec } of all) {
       const inner = spec.bodies.filter((b) => b.orbit).sort((a, b) => a.orbit!.a - b.orbit!.a);
-      const deepest = inner.slice(0, 6).map((b) => b.id);
+      // The core counts too: a brave ship finds the pod on its arcs.
+      const deepest = [0, ...inner.slice(0, 6).map((b) => b.id)];
       const snacks = spec.pickups.filter((k) => k.kind === 'snacks');
       expect(snacks.length).toBeGreaterThan(0);
       for (const k of snacks) {

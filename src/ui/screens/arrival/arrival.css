@@ -3,7 +3,7 @@
   --ink-line: max(1.5px, calc(2 * var(--u)));
   position: relative;
   width: min(100%, calc(500 * var(--u)));
-  padding: calc(18 * var(--u)) var(--s-5) 0;
+  padding: calc(14 * var(--u)) var(--s-5) 0;
   background: var(--paper);
   color: var(--paper-ink);
   box-shadow:
@@ -74,7 +74,7 @@
 /* The drawing */
 .arrival-chart {
   position: relative;
-  width: min(100%, calc(360 * var(--u)));
+  width: min(100%, calc(440 * var(--u)));
   margin: 0 auto;
 }
 .chart-drawing {
@@ -175,6 +175,19 @@
   stroke: #ff9a8f;
   stroke-width: 2;
 }
+.chart-stamp {
+  fill: none;
+  stroke: var(--c-stamp);
+  stroke-width: 2.4;
+  opacity: 0.75;
+}
+.chart-stamp-dot {
+  fill: var(--c-stamp);
+}
+/* The sheet names the system, so the plate behind it steps aside. */
+.ui-layer:has(.arrival) .hud-names {
+  visibility: hidden;
+}
 .arrival-name {
   position: absolute;
   font-size: var(--fs-12);
@@ -209,7 +222,7 @@
   display: grid;
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
-  margin: var(--s-2) calc(-1 * var(--s-5)) 0;
+  margin: var(--s-1) calc(-1 * var(--s-5)) 0;
   border-top: var(--ink-line) dashed var(--paper-ink);
 }
 .arrival-stubs button {
