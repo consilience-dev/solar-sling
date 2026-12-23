@@ -232,7 +232,7 @@ body {
 @keyframes charged {
   0% {
     background: #fff;
-    transform: scale(2.2);
+    transform: scale(1.4);
   }
 }
 @keyframes broken {
