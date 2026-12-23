@@ -1,0 +1,113 @@
+import type { CruisePolicy, CruiseState, FrameInfo } from '@/contracts';
+import { SHIP_RADIUS_CU } from '@/contracts';
+import { run as runLogic } from '@/sim';
+import { cruiseHud } from '../hud';
+import type { GameContext, Mode } from '../types';
+import { Stage } from './stage';
+
+const TUNING = {
+  /** Distance to a surface, cu, at which danger starts to be heard. */
+  dangerRange: 150,
+};
+
+/** The flight between two systems. */
+export class CruiseMode implements Mode {
+  private readonly stage: Stage;
+  private prev: CruiseState | null = null;
+  private curr: CruiseState | null = null;
+  private pilot: CruisePolicy | null = null;
+  private targetCam = false;
+
+  constructor(private readonly game: GameContext) {
+    this.stage = new Stage(game);
+  }
+
+  get state(): CruiseState | null {
+    return this.curr;
+  }
+
+  enter(): void {
+    const { deps, session } = this.game;
+    const { run, map } = session;
+    const leg = deps.content.leg(map, run.nodeId);
+    const { start, towed } = runLogic.beginCruise(run, map, deps.balance);
+    this.stage.reset();
+    if (run.status !== 'active') {
+      // The tow ate the last of the snacks.
+      this.game.followRun();
+      return;
+    }
+    session.spec = null;
+    this.curr = deps.cruise.create(leg, start, run.stats, run.res, deps.balance);
+    this.prev = deps.cruise.clone(this.curr);
+    this.stage.load(deps.views.cruise.load(leg));
+    deps.input.devices.reset();
+    this.game.publish();
+    deps.crew.say(towed ? 'towed' : 'cruiseStart');
+  }
+
+  tick(): void {
+    const { deps, session } = this.game;
+    const { curr, prev } = this;
+    if (!curr || !prev) return;
+    deps.cruise.copyInto(prev, curr);
+    if (curr.outcome === null) {
+      const input = deps.input.readCruise(curr, this.game.autoplay ? this.autopilot() : null);
+      deps.cruise.step(curr, input);
+      this.stage.forward(curr.events);
+    } else if (this.stage.outro(curr.outcome !== 'arrived')) {
+      runLogic.applyCruiseResult(session.run, session.map, deps.cruise.result(curr), deps.balance);
+      this.game.followRun();
+    }
+  }
+
+  frame(frame: FrameInfo): void {
+    const { deps, session } = this.game;
+    const { curr, prev } = this;
+    if (!curr || !prev) return;
+    if (deps.input.devices.takeTargetCam()) {
+      this.targetCam = !this.targetCam;
+      deps.views.cruise.setTargetCam?.(this.targetCam);
+    }
+    this.stage.draw((events) => deps.views.cruise.update(prev, curr, frame, events));
+    const hud = cruiseHud(session, curr);
+    deps.store.hud.value = hud;
+    deps.crew.speed(hud.beta);
+    deps.audio.setParams({
+      beta: hud.beta,
+      w: curr.w,
+      tetherOmega: 0,
+      tetherHeat: 0,
+      heat: curr.heat,
+      danger: danger(curr),
+      hunger: Math.max(0, 1 - curr.res.snacks / curr.stats.maxSnacks),
+      dwPreview: 0,
+    });
+  }
+
+  exit(): void {
+    this.prev = null;
+    this.curr = null;
+    this.pilot = null;
+  }
+
+  private autopilot(): CruisePolicy {
+    if (!this.pilot) {
+      this.pilot = this.game.deps.bots.cruise();
+      this.pilot.reset(this.curr!);
+    }
+    return this.pilot;
+  }
+}
+
+/** 0..1, how close the nearest solid thing ahead is. */
+function danger(s: CruiseState): number {
+  let nearest = Number.POSITIVE_INFINITY;
+  s.leg.hazards.forEach((h, i) => {
+    if (h.kind !== 'debris' && h.kind !== 'rogue') return;
+    if (h.z < s.z || (h.kind === 'debris' && s.hazardFlag[i] !== 0)) return;
+    const distance = Math.hypot(h.x - s.x, h.y - s.y, h.z - s.z) - h.radius - SHIP_RADIUS_CU;
+    nearest = Math.min(nearest, distance);
+  });
+  return Math.min(1, Math.max(0, 1 - nearest / TUNING.dangerRange));
+}
