@@ -1,10 +1,10 @@
 import { DataTexture, LinearFilter, RedFormat, UnsignedByteType } from 'three';
 
 /**
- * Digits for in-world numbers, drawn from strokes as a distance field. No font file is needed, the
+ * Digits and a few letters for in-world numbers and labels, drawn from strokes as a distance field. No font file is needed, the
  * result is the same everywhere, and it stays sharp at any zoom.
  */
-export const GLYPHS = '0123456789+-.×';
+export const GLYPHS = '0123456789+-.×<ACDEIKMNORX';
 
 /** Stroke points on a 4 wide by 6 tall grid, origin bottom left. */
 const STROKES: Record<string, number[][]> = {
@@ -33,6 +33,34 @@ const STROKES: Record<string, number[][]> = {
   '×': [
     [0.6, 0.8, 3.4, 3.8],
     [0.6, 3.8, 3.4, 0.8],
+  ],
+  '<': [[3.6, 5, 0.6, 3, 3.6, 1]],
+  A: [
+    [0, 0, 0, 4, 2, 6, 4, 4, 4, 0],
+    [0, 2.2, 4, 2.2],
+  ],
+  C: [[4, 5, 3, 6, 1, 6, 0, 5, 0, 1, 1, 0, 3, 0, 4, 1]],
+  D: [[0, 0, 0, 6, 2.8, 6, 4, 4.8, 4, 1.2, 2.8, 0, 0, 0]],
+  E: [
+    [4, 6, 0, 6, 0, 0, 4, 0],
+    [0, 3.1, 3.2, 3.1],
+  ],
+  I: [[2, 0, 2, 6]],
+  K: [
+    [0, 0, 0, 6],
+    [4, 6, 0, 2.6],
+    [1.4, 3.8, 4, 0],
+  ],
+  M: [[0, 0, 0, 6, 2, 3.4, 4, 6, 4, 0]],
+  N: [[0, 0, 0, 6, 4, 0, 4, 6]],
+  O: [[1, 0, 3, 0, 4, 1, 4, 5, 3, 6, 1, 6, 0, 5, 0, 1, 1, 0]],
+  R: [
+    [0, 0, 0, 6, 3, 6, 4, 5, 4, 3.8, 3, 2.8, 0, 2.8],
+    [2, 2.8, 4, 0],
+  ],
+  X: [
+    [0, 0, 4, 6],
+    [0, 6, 4, 0],
   ],
 };
 

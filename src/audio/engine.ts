@@ -33,6 +33,17 @@ export interface Volumes {
   sfx: number;
 }
 
+/** What a ship at rest far from everything sounds like. */
+const SILENT: FlightParams = {
+  beta: 0,
+  w: 0,
+  tetherOmega: 0,
+  tetherHeat: 0,
+  heat: 0,
+  danger: 0,
+  hunger: 0,
+  dwPreview: 0,
+};
 const FLYING: ReadonlySet<GameMode> = new Set(['cruise', 'transit', 'finale']);
 
 /** Linear below the knee, then a smooth bend that lands on the ceiling at full scale. */
@@ -77,6 +88,8 @@ export class AudioEngine {
   private readonly tone: BiquadFilterNode;
   private mode: GameMode = 'boot';
   private shift = 0;
+  /** The music of the menus keeps the energy of the last flight. */
+  private lastW = 0;
 
   constructor(private readonly ctx: BaseAudioContext) {
     const out = createMaster(ctx);
@@ -109,6 +122,9 @@ export class AudioEngine {
   setMode(mode: GameMode): void {
     this.mode = mode;
     this.music.setMode(mode);
+    // Only flights send parameters, so without this the last hum, ticks and heartbeat would play on.
+    // Boot is no menu: nothing is ever left for it, and the sound tests use it as a stage without music.
+    if (!FLYING.has(mode) && mode !== 'boot') this.setParams({ ...SILENT, w: this.lastW });
   }
   setRegion(region: RegionId): void {
     this.music.setRegion(region);
@@ -156,6 +172,7 @@ export class AudioEngine {
   setParams(p: FlightParams): void {
     const now = this.ctx.currentTime;
     const flying = FLYING.has(this.mode);
+    this.lastW = p.w;
     this.layers.set(p, now, flying);
     this.music.setDrive(p.w, p.danger, flying ? (p.pace ?? 1) : 1);
     const speed = flying ? clamp(p.beta, 0, 1) ** 2 : 0;

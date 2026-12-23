@@ -12,6 +12,7 @@ import type {
 } from '@/contracts';
 import { ShipMode } from '@/contracts';
 import { clamp, sinh } from '@/core/dmath';
+import { mod } from '../mods';
 import { BODY_STRIDE, writeBodies } from './bodies';
 
 const TUNING = {
@@ -21,17 +22,8 @@ const TUNING = {
 
 /** TransitState plus the private fields. The README lists what each one is for. */
 export interface SimState extends TransitState {
-  /** Contracts v6: while Free, the body `tSweep` still counts for, or -1. Declared here until v6 lands. */
-  sweepBody: number;
-  /** Contracts v7: smallest radius reached on this visit, rapidity wound up on this tether, medal progress. */
-  visitMinR: number;
-  windUp: number;
-  dwEarned: number;
-  /** Contracts v7: per body, the best gain of one swing around it. `dwEarned` is the sum. */
+  /** Optional in the contracts, always there in this sim. */
   bodyBest: number[];
-  /** Contracts v7: pickup chain. Always 0 until the combo rules are built. */
-  combo: number;
-  comboTimer: number;
   /** Body cache for time `t`, see bodies.ts for the layout. */
   _bodies: Float64Array;
   /** 1 once a flare event has hit. Events of all 'flare' hazards concatenated in hazard order. */
@@ -41,6 +33,19 @@ export interface SimState extends TransitState {
   _scoopGain: Float64Array;
   /** The part of `windUp` that the `maxW` limit cut off. */
   _windCut: number;
+  /** Perks: free bounces left, seconds of line pull left, and the ring being surfed with its deepest point. */
+  _ricochets: number;
+  _pullTimer: number;
+  _surfBody: number;
+  _surfDepth: number;
+  /** Chain Lightning: catches in a row, and until when and from which body the next one counts. */
+  _links: number;
+  _linkUntil: number;
+  _linkBody: number;
+  /** Rapidity added by boosts during this hold. */
+  _kick: number;
+  /** Longest pickup chain so far. */
+  _bestCombo: number;
   /** sinh of the rapidity floor and cap. */
   _pMin: number;
   _pMax: number;
@@ -129,6 +134,15 @@ function blank(spec: SystemSpec, stats: ShipStats, balance: BalanceConfig): SimS
     _scoopTicks: new Float64Array(bodies),
     _scoopGain: new Float64Array(bodies),
     _windCut: 0,
+    _ricochets: 0,
+    _pullTimer: 0,
+    _surfBody: -1,
+    _surfDepth: 0,
+    _links: 0,
+    _linkUntil: 0,
+    _linkBody: -1,
+    _kick: 0,
+    _bestCombo: 0,
     _pMin: 0,
     _pMax: 0,
   };
@@ -151,6 +165,7 @@ export function create(
   s.w = clamp(entry.w, balance.run.minW, balance.run.maxW);
   s.py = clamp(sinh(s.w), s._pMin, s._pMax);
   s.bumpersLeft = stats.bumpers;
+  s._ricochets = mod(stats, 'ricochet');
   s.res.fuel = clamp(res.fuel, 0, stats.maxFuel);
   // Not capped: a kiosk's doggy bag may hold more than the pantry, and it lasts until it is eaten.
   s.res.snacks = Math.max(0, res.snacks);
@@ -241,6 +256,15 @@ export function copyInto(target: TransitState, source: TransitState): void {
   dst._scoopTicks = copyArray(dst._scoopTicks, src._scoopTicks);
   dst._scoopGain = copyArray(dst._scoopGain, src._scoopGain);
   dst._windCut = src._windCut;
+  dst._ricochets = src._ricochets;
+  dst._pullTimer = src._pullTimer;
+  dst._surfBody = src._surfBody;
+  dst._surfDepth = src._surfDepth;
+  dst._links = src._links;
+  dst._linkUntil = src._linkUntil;
+  dst._linkBody = src._linkBody;
+  dst._kick = src._kick;
+  dst._bestCombo = src._bestCombo;
   dst._pMin = src._pMin;
   dst._pMax = src._pMax;
 }
@@ -251,7 +275,7 @@ export function clone(s: TransitState): TransitState {
   return copy;
 }
 
-export function result(state: TransitState): TransitResult & Pick<SimState, 'dwEarned'> {
+export function result(state: TransitState): TransitResult {
   const s = state as SimState;
   if (s.outcome === null) throw new Error('transit: result() called before the stage ended');
   return {
@@ -270,6 +294,7 @@ export function result(state: TransitState): TransitResult & Pick<SimState, 'dwE
     perfects: s.perfects,
     pickupCount: s.pickupCount,
     dwEarned: s.dwEarned,
+    bestCombo: s._bestCombo,
   };
 }
 
@@ -298,7 +323,16 @@ export function hash(state: TransitState): number {
   let h = mixAll(FNV_BASIS, [
     ...[s.tick, s.t, s.x, s.y, s.px, s.py, s.w, s.bearing, s.mode],
     ...[s.tBody, s.tRadius, s.tAngle, s.tDir, s.tWRel, s.tWIn, s.tSweep, s.sweepBody],
-    ...[s.visitMinR, s.windUp, s.dwEarned, s._windCut, s.combo, s.comboTimer],
+    ...[
+      s.visitMinR,
+      s.windUp,
+      s.dwEarned,
+      s._windCut,
+      s._kick,
+      s.combo,
+      s.comboTimer,
+      s._bestCombo,
+    ],
     ...[Number(s.anchorWasDown), Number(s.anchorArmed), Number(s.boostWasDown)],
     ...[s.cooldown, s.invuln, s.stun, s.heat, s.bumpersLeft, s.dockTimer],
     ...[s.properSeconds, s.rationsUsed, s.damageTaken, s.tethers, s.bestSling, s.dwGained],
@@ -314,5 +348,10 @@ export function hash(state: TransitState): number {
   h = mixAll(h, s._flareHit);
   h = mixAll(h, s._scoopTicks);
   h = mixAll(h, s._scoopGain);
+  // Only ships with perks have mods, so replays without them keep their hash.
+  if (s.stats.mods) {
+    h = mixAll(h, [s._ricochets, s._pullTimer, s._surfBody, s._surfDepth]);
+    h = mixAll(h, [s._links, s._linkUntil, s._linkBody]);
+  }
   return h >>> 0;
 }

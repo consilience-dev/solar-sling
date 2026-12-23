@@ -8,9 +8,7 @@ import {
   ChevronIcon,
   DodgeIcon,
   DropletIcon,
-  GainIcon,
   HexNutIcon,
-  LossIcon,
   MedalIcon,
   MeritStarIcon,
   PauseIcon,
@@ -24,10 +22,9 @@ import {
   formatGamma,
   formatInt,
   formatLy,
+  formatPieces,
   formatRations,
   fraction,
-  PAR_LABEL,
-  parState,
 } from '../format';
 
 const TUNING = {
@@ -36,6 +33,8 @@ const TUNING = {
   lowSnacks: DEFAULT_BALANCE.hunger.lowThreshold,
   lowFuel: 0.2,
   hot: 0.75,
+  /** The ship counts as on the redline this close to it, in rapidity. */
+  redlineSlack: 0.02,
 };
 
 /** Index is the medal in the model. */
@@ -54,23 +53,33 @@ const percent = (v: number) => `${(v * 100).toFixed(1)}%`;
 function SpeedBlock() {
   const beta = useHud((h) => formatBeta(h.beta));
   const gamma = useHud((h) => formatGamma(h.gamma));
-  const fill = useHud((h) => `--fill: ${percent(fraction(h.w, TUNING.maxW))}`);
-  const par = useHud((h) => `left: ${percent(fraction(h.parW, TUNING.maxW))}`);
-  const state = useHud((h) => parState(h.w, h.parW)).value;
+  const fill = useHud((h) => `--fill: ${percent(fraction(h.w, h.limitW ?? TUNING.maxW))}`);
+  const limit = useHud((h) => formatBeta(Math.tanh(h.limitW ?? TUNING.maxW)));
+  const isMaxed = useHud((h) => h.w >= (h.limitW ?? TUNING.maxW) - TUNING.redlineSlack).value;
+  const isBraking = useHud((h) => h.mode === 'finale').value;
   return (
-    <section class="hud-block hud-speed" aria-label="Speed">
+    <section
+      class={`hud-block hud-speed ${isMaxed && !isBraking ? 'is-redline' : ''}`}
+      aria-label="Speed"
+    >
       <div class="hud-speed-value">
         <BigNumber class="hud-huge" text={beta.value} />
         <span class="hud-unit">c</span>
       </div>
       <div class="hud-rapidity">
         <div class="hud-bar hud-bar--speed" style={fill} />
-        <span class="hud-par-tick" style={par} />
       </div>
       <div class="hud-speed-notes">
-        <p class={`hud-par hud-par--${state}`}>
-          {state !== 'level' && (state === 'ahead' ? <GainIcon /> : <LossIcon />)}
-          {PAR_LABEL[state]}
+        <p class="hud-limit">
+          {isBraking ? (
+            'brake to dock'
+          ) : isMaxed ? (
+            <b>REDLINE!</b>
+          ) : (
+            <>
+              redline <span class="ui-num">{limit}</span>
+            </>
+          )}
         </p>
         <p class="hud-gamma">
           <i>γ</i> <span class="ui-num">{gamma}</span>
@@ -82,7 +91,8 @@ function SpeedBlock() {
 
 function NamesBlock() {
   const system = useHud((h) => h.systemName);
-  const region = useHud((h) => h.regionName);
+  // The last stop is called the same as its region.
+  const region = useHud((h) => (h.regionName === h.systemName ? '' : h.regionName));
   const passed = useHud((h) => h.ringsPassed).value;
   const total = useHud((h) => (h.mode === 'cruise' ? h.ringsTotal : 0)).value;
   const cruising = useHud((h) => h.mode === 'cruise').value;
@@ -135,6 +145,10 @@ function JourneyBlock() {
   const ship = useHud((h) => formatInt(h.shipYears));
   const galaxy = useHud((h) => formatInt(h.galaxyYears));
   const score = useHud((h) => formatInt(h.score));
+  // Points are counted at the end of a stage. A zero before that looks like failure.
+  const hasScore = useHud((h) => h.score > 0).value;
+  // The clocks run apart between the stars. In a system they only take up room.
+  const cruising = useHud((h) => h.mode === 'cruise').value;
   return (
     <div class="hud-journey">
       <section class="hud-block" aria-label="Journey">
@@ -143,16 +157,24 @@ function JourneyBlock() {
         </p>
         <p class="hud-label">to Sgr A*</p>
         <dl class="hud-clocks">
-          <dt>Ship time</dt>
-          <dd>
-            <span class="ui-num">{ship}</span> yr
-          </dd>
-          <dt>Galaxy time</dt>
-          <dd>
-            <span class="ui-num">{galaxy}</span> yr
-          </dd>
-          <dt>Score</dt>
-          <dd class="ui-num">{score}</dd>
+          {cruising && (
+            <>
+              <dt>Ship time</dt>
+              <dd>
+                <span class="ui-num">{ship}</span> yr
+              </dd>
+              <dt>Galaxy time</dt>
+              <dd>
+                <span class="ui-num">{galaxy}</span> yr
+              </dd>
+            </>
+          )}
+          {hasScore && (
+            <>
+              <dt>Score</dt>
+              <dd class="ui-num">{score}</dd>
+            </>
+          )}
         </dl>
       </section>
       <button
@@ -209,7 +231,11 @@ function HeatDial() {
         <span class="ui-num">{heatText}</span>
         <small>{hot ? 'HOT' : 'heat'}</small>
       </span>
-      {tethered && <span class="hud-dial-tether">tether</span>}
+      {tethered && (
+        <span class={`hud-dial-tether ${straining ? 'is-straining' : ''}`}>
+          {straining ? 'LET GO!' : 'tether'}
+        </span>
+      )}
     </div>
   );
 }
@@ -368,7 +394,7 @@ function SuppliesBlock() {
 }
 
 function CargoBlock() {
-  const scrap = useHud((h) => formatInt(h.scrap));
+  const scrap = useHud((h) => formatPieces(h.scrap));
   const exotic = useHud((h) => formatInt(h.exotic));
   const stars = useHud((h) => (h.stars === undefined ? null : formatInt(h.stars)));
   return (

@@ -34,6 +34,8 @@ const TUNING = {
   flash: { seconds: 0.55, grow: 0.5, gain: 5, widthPx: 7 },
   guide: { from: 26, to: 420, step: 30, size: 0.8, minPx: 2.2, maxPx: 7, alpha: 0.9, speed: 60 },
   reticle: { px: 44, otherPx: 13, otherAlpha: 0.6, labelPx: 13, labelDrop: 78, edge: 0.88 },
+  /** Screen area of the ship. The distance moves above a marker that is close to it, and the marker fades. */
+  ship: { x: 125, y: 75, dim: 0.35 },
   hazard: {
     /** Seconds of flight in which a hazard gets its outline, and the last ones in which it blinks. */
     look: 5,
@@ -61,7 +63,14 @@ const TUNING = {
     dotsFrom: 1200,
     crawl: 0.35,
   },
-  flyby: { look: 7, leaders: 7, dashes: 24, widthPx: 2.2 },
+  flyby: {
+    look: 7,
+    leaders: 7,
+    dashes: 24,
+    widthPx: 2.2,
+    /** Arrows on the ring that point inward: pass through here. */
+    arrows: { count: 4, at: 0.88, size: 7, minPx: 13, maxPx: 24 },
+  },
   pickup: { look: 5.5, hideNear: 70, size: 3.2, minPx: 9, maxPx: 26 },
   arc: { px: 74, drop: 6, showBelow: 0.999, snapSeconds: 0.45 },
   inset: { right: 58, y: -60, width: 170, height: 230, lateral: 1500, margin: 14 },
@@ -319,21 +328,21 @@ export class Navigation {
         continue;
       }
       const breathe = 0.5 + 0.5 * Math.sin(time * 3);
-      marks.screenGlyph(Glyph.Reticle, sx, sy, reticle.px, GAME_COLORS.anchor, 2.4, 1, breathe);
+      const { ship } = TUNING;
+      const at = this.b.copy(pose.position).project(camera);
+      const beside = Math.abs(at.x * halfWidth - sx) < ship.x;
+      const above = sy - at.y * 540;
+      const covers = beside && Math.abs(above) < ship.y;
+      const labelCovers = beside && Math.abs(above - reticle.labelDrop) < ship.y;
+      const labelY = sy + (covers || labelCovers ? reticle.labelDrop : -reticle.labelDrop);
+      const alpha = covers ? ship.dim : 1;
+      marks.screenGlyph(Glyph.Reticle, sx, sy, reticle.px, GAME_COLORS.anchor, 2.4, alpha, breathe);
       const ly = (distance / s.leg.length) * s.leg.legLy;
       const label = `${Math.round(ly)} LY`;
       this.labelShown = true;
       this.labelX = sx;
-      this.labelY = sy - reticle.labelDrop;
-      marks.screenText(
-        label,
-        sx,
-        sy - reticle.labelDrop,
-        reticle.labelPx,
-        GAME_COLORS.anchor,
-        1.3,
-        0.95,
-      );
+      this.labelY = labelY;
+      marks.screenText(label, sx, labelY, reticle.labelPx, GAME_COLORS.anchor, 1.3, 0.95);
     }
   }
 
@@ -391,6 +400,26 @@ export class Navigation {
           fill: 0.55,
           turn: -time * 0.25,
         });
+        const { arrows } = flyby;
+        for (let j = 0; j < arrows.count; j++) {
+          const angle = ((j + 0.5) / arrows.count) * 2 * Math.PI;
+          const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+          const r = h.flybyRadius * arrows.at;
+          marks.glyph(
+            Glyph.Arrow,
+            at.x + r * cos,
+            at.y + r * sin,
+            -at.z,
+            arrows.size,
+            arrows.minPx,
+            arrows.maxPx,
+            GAME_COLORS.gain,
+            1.8,
+            0.25 + 0.75 * near,
+            0,
+            Math.atan2(cos, -sin),
+          );
+        }
       }
       if (h.kind === 'rogue' && dz > h.radius) {
         // The body appears nearer to the path than it is. Dots lead from the picture to the place.
@@ -425,7 +454,7 @@ export class Navigation {
           billboard: h.kind !== 'rogue',
         },
       );
-      if (urgent && h.kind !== 'debris') {
+      if (h.kind !== 'debris') {
         const { labelClear, warningPx } = hazard;
         const q = this.c.set(at.x, at.y, -at.z).project(camera);
         const covers =

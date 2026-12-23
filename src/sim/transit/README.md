@@ -32,29 +32,34 @@ const stage = transitSim.result(s); // throws while the stage is still running
 
 ## Files
 
-| File          | Holds                                                                                         |
-| ------------- | --------------------------------------------------------------------------------------------- |
-| `step.ts`     | the tick, in the order of spec section 4                                                      |
-| `bodies.ts`   | Kepler orbits and the per-tick body cache                                                     |
-| `motion.ts`   | speed bookkeeping, force fields, tether, boost                                                |
-| `damage.ts`   | collisions, heat, the five hazards                                                            |
-| `collect.ts`  | pickups, scoop bands, docking                                                                 |
-| `v7.ts`       | contracts v7 fields that are not in `src/contracts` yet                                       |
-| `predict.ts`  | free-flight prediction                                                                        |
-| `state.ts`    | create, clone, copyInto, result, hash                                                         |
-| `fixtures.ts` | hand-made systems, listed in `TRANSIT_FIXTURES` with the lanes that are safe to coast through |
-| `validate.ts` | `validateSpec(spec)` returns a list of problems, empty when the spec is fine                  |
-| `test-kit.ts` | test helpers, not exported                                                                    |
+| File          | Holds                                                                                                    |
+| ------------- | -------------------------------------------------------------------------------------------------------- |
+| `step.ts`     | the tick, in the order of spec section 4                                                                 |
+| `bodies.ts`   | Kepler orbits and the per-tick body cache                                                                |
+| `motion.ts`   | speed bookkeeping, force fields, tether, boost                                                           |
+| `damage.ts`   | collisions, heat, the five hazards                                                                       |
+| `collect.ts`  | pickups, scoop bands, docking                                                                            |
+| `mods.ts`     | what perks change: Whipcrack, Ricochet Plating, Afterburner, Solar Sail, Gravity Surfer, Chain Lightning |
+| `predict.ts`  | free-flight prediction                                                                                   |
+| `state.ts`    | create, clone, copyInto, result, hash                                                                    |
+| `fixtures.ts` | hand-made systems, listed in `TRANSIT_FIXTURES` with the lanes that are safe to coast through            |
+| `validate.ts` | `validateSpec(spec)` returns a list of problems, empty when the spec is fine                             |
+| `test-kit.ts` | test helpers, not exported                                                                               |
 
 ## Private state
 
-| Field                       | Meaning                                                               |
-| --------------------------- | --------------------------------------------------------------------- |
-| `_bodies`                   | body cache for time `t`: x, y, vx, vy, radius, pulse per body         |
-| `_flareHit`                 | 1 once a flare event has hit; events of all flare hazards in a row    |
-| `_scoopTicks`, `_scoopGain` | per body: length of the open scoop window and the amount gained in it |
-| `_windCut`                  | part of `windUp` that the `maxW` limit cut off                        |
-| `_pMin`, `_pMax`            | sinh of the rapidity floor and cap                                    |
+| Field                               | Meaning                                                               |
+| ----------------------------------- | --------------------------------------------------------------------- |
+| `_bodies`                           | body cache for time `t`: x, y, vx, vy, radius, pulse per body         |
+| `_flareHit`                         | 1 once a flare event has hit; events of all flare hazards in a row    |
+| `_scoopTicks`, `_scoopGain`         | per body: length of the open scoop window and the amount gained in it |
+| `_bestCombo`                        | longest pickup chain so far                                           |
+| `_windCut`                          | part of `windUp` that the `maxW` limit cut off                        |
+| `_ricochets`                        | free bounces left (Ricochet Plating)                                  |
+| `_pullTimer`                        | seconds the line is still being pulled in (Afterburner)               |
+| `_links`, `_linkUntil`, `_linkBody` | catches in a row, and what the next one must beat (Chain Lightning)   |
+| `_surfBody`, `_surfDepth`           | ring being crossed without a grab, and how deep (Gravity Surfer)      |
+| `_pMin`, `_pMax`                    | sinh of the rapidity floor and cap                                    |
 
 `copyInto` and `hash` list the fields by hand. A test fails if `copyInto` misses one.
 
@@ -64,7 +69,7 @@ const stage = transitSim.result(s); // throws while the stage is still running
 2. **Rammed from behind:** a planet faster than the ship would hit it again on every tick, because each hit also costs speed. When the loss would leave the ship still in the planet's way, it keeps the reflected speed.
 3. **Shell while tethered:** the anchor holds, so there is no kick (`shellHit.kick` is 0). The heat still applies.
 4. **Belt rock while tethered:** the speed loss is taken from the swing speed `tWRel`.
-5. **Tiny negative `dw`:** below 1e-9 it is rounding, so a free turn around a body at rest is never graded bad.
+5. **Tiny negative `dw`:** below 1e-9 it is rounding, so a free turn around a body at rest is never graded bad. It is graded ok, because there is nothing to aim for.
 6. **Rapidity floor:** it also applies to a release that would leave the ship slower than `minW`.
 7. **Boost charges from scoop bands** build up as fractions. A boost needs a whole one, so show `floor(res.boost)`.
 8. **A burn's heat** is only added when the hit counts, that is, outside the grace period.
@@ -72,4 +77,8 @@ const stage = transitSim.result(s); // throws while the stage is still running
 10. **Reeling at a black hole:** a ship that decay has dragged below the anchor's `minRadius` stays on its way in. Elsewhere the line never gets shorter than `minRadius`, so a swelling star pushes the ship outward.
 11. **State while tethered:** `px`, `py`, `w` and `bearing` show what a release gives right now, including the share of the wind-up that its quality keeps. They jump a little when the quality changes.
 12. **Forced releases:** only an overheated line loses its whole wind-up. Being knocked off by a beam or a collision pays by quality like any other release.
-13. **Speed:** the true anomaly's sine and cosine come straight from the eccentric anomaly. It is the same angle as the spec's `atan2` form without the extra calls.
+13. **Pickup chains** count pickups that did not fit as well. The bonus applies to the amount before the capacity.
+14. **Starving in `'hull'` mode** reports the damage as `debris`, because the contracts have no cause for hunger. When it takes the last pip, the ship is destroyed, as in the flight stage.
+15. **Boost on a tether:** the kick comes first, valued at the depth where the button was pressed. Then the line shortens and winds the ship up.
+16. **Boost and spent bodies:** a body pays its best swing once per stage. Speed from a boost on the tether is always paid out, or the charge would be lost around a spent body.
+17. **Speed:** the true anomaly's sine and cosine come straight from the eccentric anomaly. It is the same angle as the spec's `atan2` form without the extra calls.

@@ -33,6 +33,38 @@ describe('toasts', () => {
     expect(shown()).toEqual([]);
   });
 
+  it('says once that the tank is full instead of adding nothing', async () => {
+    await act(() => {
+      pushPickup(ui.store, 'fuel', 0);
+      pushPickup(ui.store, 'fuel', 0);
+      pushPickup(ui.store, 'scrap', 0);
+    });
+    expect(shown()).toEqual(['Tank full']);
+    await act(() => pushPickup(ui.store, 'fuel', 3));
+    expect(ui.store.toasts.value.at(-1)).toMatchObject({ text: 'Fuel', detail: '+3' });
+  });
+
+  it('praises braking in the finale, whatever the quality of the release', async () => {
+    const release = (dw: number): GameEvent => ({
+      type: 'tetherRelease',
+      body: 1,
+      dw,
+      w: 1,
+      bearing: 0,
+      forced: false,
+      quality: 'bad',
+    });
+    await act(() => pushEvents(ui.store, [release(-0.3)]));
+    expect(ui.store.toasts.value.at(-1)).toMatchObject({ text: 'Bad release', tone: 'bad' });
+    await act(() => {
+      ui.store.mode.value = 'finale';
+      pushEvents(ui.store, [release(-0.3)]);
+    });
+    expect(ui.store.toasts.value.at(-1)).toMatchObject({ text: 'Braking', tone: 'good' });
+    await act(() => pushEvents(ui.store, [release(0.2)]));
+    expect(ui.store.toasts.value.at(-1)).toMatchObject({ text: 'Speeding up', tone: 'bad' });
+  });
+
   it('merges pickups of one kind and restarts their time', async () => {
     await act(() => pushPickup(ui.store, 'scrap', 5));
     await wait(2000);
