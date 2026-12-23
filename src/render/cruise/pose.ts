@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import type { CruiseState } from '@/contracts';
+import type { CruiseHazard, CruiseState } from '@/contracts';
 
 /** Ship state interpolated between two sim ticks, in world axes: sim (x, y, z) is world (x, y, -z). */
 export interface CruisePose {
@@ -12,6 +12,8 @@ export interface CruisePose {
   heat: number;
   /** Sim z divided by the leg length, 0..1. */
   progress: number;
+  /** Sim seconds since the leg began. */
+  t: number;
 }
 
 export const createPose = (): CruisePose => ({
@@ -22,6 +24,7 @@ export const createPose = (): CruisePose => ({
   gamma: 1,
   heat: 0,
   progress: 0,
+  t: 0,
 });
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -46,5 +49,12 @@ export function interpolatePose(
   out.gamma = Math.cosh(out.w);
   out.heat = lerp(prev.heat, curr.heat, alpha);
   out.progress = Math.min(1, Math.max(0, z / curr.leg.length));
+  out.t = lerp(prev.t, curr.t, alpha);
   return out;
+}
+
+/** Where a hazard is after `t` seconds, in sim axes. Debris and rogue bodies may drift. */
+export function hazardAt(h: CruiseHazard, t: number, out: Vector3): Vector3 {
+  const { vx = 0, vy = 0, vz = 0 } = h as { vx?: number; vy?: number; vz?: number };
+  return out.set(h.x + vx * t, h.y + vy * t, h.z + vz * t);
 }
