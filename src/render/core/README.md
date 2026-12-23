@@ -29,7 +29,7 @@ const material = new ShaderMaterial({
 ## Draw a body
 
 ```ts
-registerBodyView('star', (body, visual, ctx) => ({ object, update, dispose })); // in bodies/star/index.ts
+registerBodyView('star', createStarView); // add the line at the end of bodies/registry.ts
 ```
 
 `createBodyView(body, ctx)` uses it, or a tinted placeholder when nothing is registered.
@@ -80,4 +80,4 @@ setup({ ctx, present, width, height, seed }) {
 
 ## Add a post filter
 
-`registerPostFilter((ctx) => filter)` from `../post/chain.ts`. It runs between the grade and FXAA; see `PostFilter` in `../post/params.ts`.
+`registerPostFilter((ctx) => filter)` from `../post/chain.ts`. It runs between the grade and FXAA; see `PostFilter` in `../post/params.ts`. With `stage: 'final'` it writes the canvas itself and may choose the world size.
