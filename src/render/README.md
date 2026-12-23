@@ -21,6 +21,8 @@ picture has to fit it.
 | Hoops that the ship turns against    | `spin-hoops.ts`                       | `momentum-turn-`     |
 | White rims of what the drift takes   | `ahead.ts`, drawn by `hud.ts`         | `momentum-ahead-`    |
 | Elastic field under the belly        | `field.ts`                            | `momentum-hull-`     |
+| Keel and its wake                    | `keel.ts`                             | `momentum-keel-`     |
+| Will the ship make the next ring     | `approach.ts`, on `solid-rings.ts`    | `momentum-approach-` |
 | Trail                                | `trail.ts`                            | `momentum-`          |
 | Engine fire, dodge jets, sparks      | `fx.ts`                               | `momentum-`          |
 | Bent light of a dodge and a stall    | `haze.ts`                             | `momentum-haze-`     |
