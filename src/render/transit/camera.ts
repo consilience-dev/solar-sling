@@ -24,6 +24,8 @@ const TUNING = {
   shakeDecay: 3.2,
   shakeRates: [71, 113, 89, 131] as const,
   maxDt: 0.1,
+  /** A window can be zero pixels wide for a moment. */
+  minAspect: 0.1,
 };
 
 /** Critically damped spring, exact for any step size. */
@@ -64,6 +66,8 @@ export interface CameraFollow {
     ring: number;
     id: number;
     spin: number;
+    /** Speed at the grab. The speed of letting go swings up and down every turn, and the zoom must not. */
+    beta: number;
   } | null;
 }
 
@@ -108,7 +112,7 @@ export class TransitCamera {
     this.trauma = 0;
   }
   resize(aspect: number): void {
-    this.aspect = aspect;
+    this.aspect = Math.max(aspect, TUNING.minAspect);
     this.project();
   }
   /** A jolt outward as the ship is let go, 0..1. */
@@ -129,7 +133,7 @@ export class TransitCamera {
     const { tether } = f;
     const beta = Math.hypot(f.vx, f.vy);
     const height =
-      targetViewHeight(beta, tether?.ring ?? 0, this.aspect) *
+      targetViewHeight(tether?.beta ?? beta, tether?.ring ?? 0, this.aspect) *
       (1 - TUNING.pushIn * (tether?.spin ?? 0));
     const id = tether?.id ?? -1;
     const src = tether ?? f;

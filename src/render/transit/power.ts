@@ -11,10 +11,16 @@ const TUNING = {
   ease: 0.12,
   /** The line counts as fully in below this multiple of the smallest radius. */
   bottom: 1.01,
+  /** Fastest reel the spiral follows, per second. A sudden pull must not fling its tail away. */
+  maxReel: 2,
   /** The trail shows this many seconds of flight, at most this many radians, and fades this fast once let go. */
   trailSeconds: 1.2,
   trailMax: 5.6,
   fadeSeconds: 0.3,
+  /** Spin levels at which the numbers move from the ship to the side and back, and the seconds that takes. */
+  asideAt: 0.12,
+  backAt: 0.05,
+  asideSeconds: 0.25,
   /** Radians per second at which the streaks around the body turn, as a share of the ship's own speed. */
   swirl: 0.7,
 };
@@ -39,6 +45,8 @@ export function medalGoals(s: TransitState): Medals | null {
 export class SpinPower {
   /** 0 at a gentle swing, 1 at full spin. */
   level = 0;
+  /** 0 = the numbers fly along with the ship, 1 = they stand still beside the circle, readable at any speed. */
+  aside = 0;
   windUp = 0;
   /** 1 once the line cannot get any shorter, so holding on wins nothing more. */
   full = 0;
@@ -64,6 +72,7 @@ export class SpinPower {
 
   private flown = 0;
   private holding = false;
+  private fast = false;
 
   reset(): void {
     this.level = 0;
@@ -89,10 +98,11 @@ export class SpinPower {
     this.pending = preview ? Math.max(0, preview.dw - Math.max(0, s.bodyBest?.[s.tBody] ?? 0)) : 0;
     this.goals = medalGoals(s);
 
-    const omega = f.tethered ? spinRate(s) : 0;
+    const swinging = f.tethered && !s.outcome;
+    const omega = swinging ? spinRate(s) : 0;
     const k = 1 - Math.exp(-dt / TUNING.ease);
     this.level += (smoothstep(TUNING.slow, TUNING.full, omega) - this.level) * k;
-    if (!f.tethered) {
+    if (!swinging) {
       this.holding = false;
       this.full = 0;
       this.glow = Math.max(0, this.glow - dt / TUNING.fadeSeconds);
@@ -100,12 +110,18 @@ export class SpinPower {
     }
     if (!this.holding || this.body !== s.tBody) {
       this.holding = true;
+      this.fast = false;
+      this.aside = 0;
       this.flown = 0;
       this.shrink = 0;
     }
+    // One quick move with a dead zone. Halfway between, the numbers would keep crossing the ship.
+    this.fast = this.level > (this.fast ? TUNING.backAt : TUNING.asideAt);
+    const step = dt / TUNING.asideSeconds;
+    this.aside = clamp(this.aside + (this.fast ? step : -step), 0, 1);
     const at = f.bodies[s.tBody]!;
     const least = f.coreRadius(f.spec.bodies[s.tBody]!);
-    const wound = s.windUp > 0 && s.tRadius <= least * TUNING.bottom ? 1 : 0;
+    const wound = !s.spec.dock && s.tRadius <= least * TUNING.bottom ? 1 : 0;
     this.full += (wound - this.full) * k;
     this.body = s.tBody;
     this.glow = 1;
@@ -119,7 +135,8 @@ export class SpinPower {
     const steady = prev.mode === curr.mode && prev.tBody === curr.tBody && ticks > 0;
     if (steady && omega > 0) {
       const reel = Math.log(prev.tRadius / Math.max(curr.tRadius, 1e-6)) / ticks;
-      this.shrink += (reel / omega - this.shrink) * k;
+      const pull = clamp(reel, -TUNING.maxReel, TUNING.maxReel);
+      this.shrink += (pull / omega - this.shrink) * k;
     }
   }
 }

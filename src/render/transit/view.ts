@@ -131,7 +131,7 @@ export function createTransitView(host: ViewHost): TransitSceneView {
     hullFraction: 1,
     mode: 'transit',
   };
-  const held = { x: 0, y: 0, vx: 0, vy: 0, ring: 0, id: 0, spin: 0 };
+  const held = { x: 0, y: 0, vx: 0, vy: 0, ring: 0, id: 0, spin: 0, beta: 0 };
   const follow: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0, tether: null };
   const bodyFrame = {
     time: 0,
@@ -174,6 +174,7 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       held.ring = f.ringRadius(body, curr);
       held.id = body.id;
       held.spin = power.level;
+      held.beta = Math.tanh(curr.tWIn);
       follow.tether = held;
     }
     rig.update(follow, info.dt, info.time, ctx.quality.shake, simDt);
@@ -273,8 +274,10 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       // Nothing was drawn for a while (a hidden tab, a test that skips ahead): start on the ship.
       if (passed > TUNING.skipped) rig.reset();
       lastT = f.t;
-      power.update(prev, curr, f, preview, simDt);
-      effects.handle(events, f, power, Math.min(simDt, TUNING.effectRate * info.dt));
+      // After the last tick the sim stands still, but the crash or the docking still has to play out.
+      const effectDt = curr.outcome ? info.dt : Math.min(simDt, TUNING.effectRate * info.dt);
+      power.update(prev, curr, f, preview, curr.outcome ? info.dt : simDt);
+      effects.handle(events, f, power, effectDt);
       rig.addShake(effects.shake);
       rig.punch(effects.punch * ctx.quality.shake);
       moveCamera(f, curr, info, simDt);
@@ -297,7 +300,7 @@ export function createTransitView(host: ViewHost): TransitSceneView {
         bodies[i]!.update(bodyFrame, Math.max(at.radius, least));
       }
       bodyFrame.lights = lights;
-      bodyFrame.dt = simDt;
+      bodyFrame.dt = curr.outcome ? info.dt : simDt;
       drawShip(stage, curr);
       for (const layer of layers) layer.update(prev, curr, info, events);
 

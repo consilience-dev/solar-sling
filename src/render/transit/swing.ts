@@ -31,11 +31,16 @@ export function swingWindow(
   out.best = atan2(-s.tDir * Math.sin(p.bearingBest), s.tDir * Math.cos(p.bearingBest));
   out.half = 0;
   const phi = atanh(hypot(body.vx, body.vy));
-  const a = s.tWRel - s.windUp;
-  const gain = Math.min(a + phi, s.balance.run.maxW) - s.tWIn;
+  // At the speed limit part of the wind-up is cut off and never reached tWRel. The sim keeps count of it privately.
+  const cut = (s as { _windCut?: number })._windCut ?? 0;
+  const a = s.tWRel - (s.windUp - cut);
+  const best = Math.min(a + phi, s.balance.run.maxW);
+  const gain = best - s.tWIn;
   const swing = sinh(a) * sinh(phi);
-  if (gain > TUNING.minGain && swing > 1e-6) {
-    const w = s.tWIn + gain * quality;
+  // A ship that came in at the limit has nothing to win. There the sim calls keeping the speed perfect.
+  const capped = a + phi > best;
+  if ((gain > TUNING.minGain || capped) && swing > 1e-6) {
+    const w = s.tWIn + Math.max(gain, 0) * quality;
     out.half = acos(clamp((cosh(w) - cosh(a) * cosh(phi)) / swing, -1, 1));
   }
   return out;

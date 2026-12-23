@@ -139,6 +139,29 @@ describe('swingWindow', () => {
     },
   );
 
+  it('agrees with the sim at the speed limit, where part of the wind-up is cut off', () => {
+    const s = launch(spec, near(spec, 3, 30, -1.9, 1.4, 1.2));
+    s.balance = { ...s.balance, run: { ...s.balance.run, maxW: 1.4 } };
+    let perfect = 0;
+    let wrong = 0;
+    for (let i = 0; i < 240; i++) {
+      transitSim.step(s, HOLD);
+      const p = previewOf(s);
+      if (!p) break;
+      const w = swingWindow(s, at(3, s.t), p, 0.9, { best: 0, half: 0 });
+      const off = Math.abs(lerpAngle(w.best, s.tAngle, 1) - w.best);
+      const free = transitSim.clone(s);
+      transitSim.step(free, COAST);
+      const e = free.events.find((event) => event.type === 'tetherRelease');
+      const graded = e?.type === 'tetherRelease' && e.quality === 'perfect';
+      if (graded) perfect++;
+      if (graded !== off < w.half) wrong++;
+    }
+    expect(perfect).toBeGreaterThan(10);
+    // Only where the ship crosses an edge of the window.
+    expect(wrong).toBeLessThan(12);
+  });
+
   it('is empty around a star at rest', () => {
     const s = swingAround(0, 40, 1.2);
     const p = previewOf(s)!;
