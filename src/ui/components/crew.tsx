@@ -23,7 +23,7 @@ const eye = (x: number, y: number, r: number, iris: string, look = 0): Piece[] =
   [oval(x + look - r * 0.25, y - r * 0.25, r * 0.2), C.white, flat],
 ];
 
-const BUSTS: Record<Speaker, readonly Piece[]> = {
+export const CREW_BUSTS: Record<Speaker, readonly Piece[]> = {
   // Zib: round, two eyes, two bobbly antennae and a very sure smile.
   pilot: [
     ['M20 23L12 8M40 23L48 8', C.zib, { tube: 3 }],
@@ -70,8 +70,7 @@ export function CrewFace({
 }) {
   return (
     <span class={`crew-face ${name}`} style={size ? { display: 'block', width: size } : undefined}>
-      <Painting pieces={BUSTS[who]} class="crew-face-art" pixels={180} />
+      <Painting pieces={CREW_BUSTS[who]} class="crew-face-art" pixels={180} />
     </span>
   );
 }
-export { BUSTS };

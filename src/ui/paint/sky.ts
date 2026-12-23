@@ -26,6 +26,8 @@ const TAU = Math.PI * 2;
 const W = 960;
 const H = 540;
 
+export { H as SKY_H, W as SKY_W };
+
 /** A smooth, folded field from -1 to 1. Strokes follow its level lines, colours follow its height. */
 function fieldOf(rng: Rng) {
   const [a, b, c, d] = [rng.range(0, 9), rng.range(0, 9), rng.range(0, 9), rng.range(0, 9)];
@@ -57,7 +59,8 @@ function strokeAlong(
   ctx.stroke();
 }
 
-function world(
+/** A cratered world with a hard night side, lit from the upper right. */
+export function paintWorld(
   ctx: CanvasRenderingContext2D,
   rng: Rng,
   x: number,
@@ -166,19 +169,17 @@ const WORLDS: Record<PaletteId, readonly [string, string, string]> = {
   abyss: ['#b5763a', '#54283a', '#ffdf9a'],
 };
 
-/** Space is never brown or black: warm skies get violet and indigo in their dark parts. */
-const DARKS: Partial<Record<PaletteId, readonly [string, string]>> = {
-  amber: ['#1b1145', '#54264f'],
+type Stops = readonly [deep: string, shadow: string, mid: string, bright: string, accent: string];
+/** Space is never brown or black: these skies get indigo and violet where the shared palette is too dark. */
+const REPAINTED: Partial<Record<PaletteId, Stops>> = {
+  amber: ['#1b1145', '#54264f', '#d9861b', '#ffc65c', '#9fd8ff'],
+  abyss: ['#130b3d', '#291766', '#4a34a8', '#7d62de', '#ffb552'],
 };
+const stopsOf = (palette: PaletteId): Stops => REPAINTED[palette] ?? PALETTES[palette];
 
-/** Paints the sky over the whole canvas. The same seed gives the same sky. */
-export function paintSky(canvas: HTMLCanvasElement, palette: PaletteId, seed: number): void {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const rng = makeRng(seed);
-  const [skyDeep, skyShadow, mid, bright, accent] = PALETTES[palette];
-  const [deep, shadow] = DARKS[palette] ?? [skyDeep, skyShadow];
-  ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+/** The brushed clouds and the stars, over the rectangle from 0, 0 to `SKY_W`, `SKY_H`. */
+export function paintClouds(ctx: CanvasRenderingContext2D, palette: PaletteId, rng: Rng): void {
+  const [deep, shadow, mid, bright, accent] = stopsOf(palette);
   ctx.fillStyle = shadow;
   ctx.fillRect(0, 0, W, H);
   ctx.lineCap = 'round';
@@ -220,14 +221,27 @@ export function paintSky(canvas: HTMLCanvasElement, palette: PaletteId, seed: nu
   }
   for (let i = 0; i < TUNING.glints; i++)
     glint(ctx, rng.range(0, W), rng.range(0, H), rng.range(5, 12), i % 3 ? '#fff6e6' : accent);
+}
 
+/** Paints the sky and its worlds over the whole canvas. The same seed gives the same sky. */
+export function paintSky(canvas: HTMLCanvasElement, palette: PaletteId, seed: number): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const rng = makeRng(seed);
+  ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+  paintClouds(ctx, palette, rng);
+  const [, shadow, mid, , accent] = stopsOf(palette);
   const colors = WORLDS[palette];
   // One big world low in a corner and a small one high across from it. Every system swaps or shifts them.
   const isLeft = rng.float() < 0.5;
   const side = (x: number) => (isLeft ? x : W - x);
-  world(ctx, rng, side(rng.range(0, 60)), H - rng.range(-20, 50), rng.range(140, 200), colors);
+  paintWorld(ctx, rng, side(rng.range(0, 60)), H - rng.range(-20, 50), rng.range(140, 200), colors);
   const moon = rng.range(40, 72);
-  world(ctx, rng, side(W - rng.range(40, 80)), rng.range(50, 150), moon, [mid, shadow, accent]);
+  paintWorld(ctx, rng, side(W - rng.range(40, 80)), rng.range(50, 150), moon, [
+    mid,
+    shadow,
+    accent,
+  ]);
   for (let i = 0; i < TUNING.rocks; i++) {
     const t = i / TUNING.rocks;
     const x = side(250 + t * (W - 220) + rng.range(-24, 24));

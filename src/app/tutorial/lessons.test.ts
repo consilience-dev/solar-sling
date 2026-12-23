@@ -20,6 +20,12 @@ const perfect: Player = (input, prompt, s) => {
 };
 const idle: Player = () => {};
 
+/** Letting go now would throw speed away, wherever the planets lie. */
+const isBadMoment = (s: TransitState) => {
+  const preview = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
+  return sim.releasePreview(s, preview) && preview.dw < 0;
+};
+
 const LINES = [
   'coast',
   'grab',
@@ -54,10 +60,26 @@ describe('the first system', () => {
     expect(trip.state.outcome).toBe('exited');
     expect(trip.seconds).toBeLessThan(90);
     expect(trip.state.damageTaken).toBe(0);
-    // Two swings of a chain that is five long.
-    expect(trip.state.w).toBeGreaterThan(homeState().w + homeState().spec.dwPar * 0.4);
     expect([...new Set(trip.prompts.map((p) => p.line))]).toEqual(LINES);
     expect([...kit.seen.get().lessons]).toEqual(['swing']);
+  });
+
+  it.each([0.15, 0.25, 0.3])('forgives a player who lets go %s s after the call', (reaction) => {
+    let since = -1;
+    const kit = setUp();
+    const human: Player = (input, prompt, s) => {
+      perfect(input, prompt, s);
+      if (s.mode !== ShipMode.Tethered) since = -1;
+      else if (prompt?.now || since >= 0)
+        since = Math.max(since, 0) + TICK_SECONDS / kit.coach.pace();
+      if (s.mode === ShipMode.Tethered) input.anchor = since < reaction;
+    };
+    const trip = flyHome(kit, human);
+    expect(trip.rewinds).toBe(0);
+    // Two swings of a chain that is five long. The call comes early, so a quick hand gains the most.
+    const share = (trip.state.w - homeState().w) / trip.state.spec.dwPar;
+    expect(share).toBeGreaterThan(reaction < 0.2 ? 0.4 : 0.3);
+    expect(trip.state.outcome).toBe('exited');
   });
 
   it('brings a player who does nothing through: a miss, a retry, then the pilot shows how', () => {
@@ -98,10 +120,11 @@ describe('the first system', () => {
     let hasMissed = false;
     const holder: Player = (input, prompt, s) => {
       perfect(input, prompt, s);
-      hasMissed ||= prompt?.note === 'tooEarly';
+      const line = prompt?.line;
+      hasMissed ||= prompt?.tone === 'bad';
       if (prompt?.line === 'grabLoot' || prompt?.line === 'reel') input.anchor = true;
-      if (!hasMissed && s.mode === ShipMode.Tethered && prompt?.line === 'reel')
-        input.anchor = s.tSweep < 3;
+      if (!hasMissed && s.mode === ShipMode.Tethered && (line === 'reel' || line === 'releaseCore'))
+        input.anchor = !isBadMoment(s);
     };
     const trip = flyHome(setUp(), holder);
     expect(trip.rewinds).toBe(1);
@@ -136,8 +159,7 @@ describe('the first system', () => {
       if (s.mode !== ShipMode.Tethered) return;
       if (isFirst) grabbedAt = s.t;
       isFirst = false;
-      // Half a turn: the ship is flying back the way it came.
-      input.anchor = s.tSweep < 3;
+      input.anchor = !isBadMoment(s);
     };
     const trip = flyHome(kit, hasty, (s) => {
       if (missed || !kit.coach.ghost) return;
@@ -196,15 +218,17 @@ describe('the first system', () => {
     expect(shown).toBeGreaterThan(2);
   });
 
-  it('slows time before the anchor holds and while the line is explained, never for the release', () => {
+  it('slows time before the anchor holds and while the line is explained, and for the call to let go', () => {
     const kit = setUp();
     const paces = new Map<string, Set<number>>();
     flyHome(kit, perfect, (s) => {
-      const { line } = kit.view.prompt.peek() ?? {};
-      if (!line || s.outcome !== null) return;
+      const prompt = kit.view.prompt.peek();
+      if (!prompt || s.outcome !== null) return;
+      const line = prompt.now ? 'now' : prompt.line;
       paces.set(line, (paces.get(line) ?? new Set()).add(kit.coach.pace()));
     });
-    for (const line of ['spin', 'reel']) expect(paces.get(line), line).toEqual(new Set([0.5]));
+    for (const line of ['spin', 'reel', 'now'])
+      expect(paces.get(line), line).toEqual(new Set([0.5]));
     for (const line of ['release', 'releaseCore', 'steer', 'medal'])
       expect(paces.get(line), line).toEqual(new Set([1]));
     expect(paces.get('grab')).toEqual(new Set([1, 0.5]));
@@ -241,7 +265,7 @@ describe('the first system', () => {
     // Both planets are out of reach.
     state.spec = structuredClone(state.spec);
     for (const b of state.spec.bodies) if (b.orbit) b.orbit.a += 2000;
-    kit.coach.startRun(true);
+    kit.coach.startRun(true, true);
     kit.coach.enterMode('transit');
     kit.coach.enterTransit(state);
     const input = { anchor: false, steer: 0, boost: false };
@@ -281,7 +305,7 @@ function fly(dodges: boolean, landmarks?: LegLandmark[]) {
   );
   const pilot = cruise.createAutopilot();
   pilot.reset(s);
-  kit.coach.startRun(true);
+  kit.coach.startRun(true, true);
   kit.coach.enterMode('cruise');
   const lines: string[] = [];
   const input = { yaw: 0, pitch: 0, boost: false, dodge: false };
@@ -337,7 +361,7 @@ describe('a field with a marked gap', () => {
 describe('the shop and the map', () => {
   it('get one sentence each, which leaves by itself', () => {
     const { coach, view } = setUp();
-    coach.startRun(true);
+    coach.startRun(true, true);
     for (const mode of ['upgrade', 'map'] as const) {
       coach.enterMode(mode);
       expect(view.prompt.peek()?.line).toBe(mode);
@@ -352,7 +376,7 @@ describe('flying help', () => {
     const kit = setUp();
     kit.coach.skip();
     kit.coach.setAssists({ [assist]: true });
-    kit.coach.startRun(true);
+    kit.coach.startRun(true, true);
     kit.coach.enterMode('transit');
     return kit;
   };

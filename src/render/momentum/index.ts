@@ -11,7 +11,7 @@ import {
 // Brings in the sky and nebula layers. This file then puts its own view in place of today's.
 import '../cruise';
 import type { momentum } from '@/sim';
-import { createCruiseLayers } from '../cruise/layers';
+import { cruiseLayerMakers } from '../cruise/layers';
 import { Marks } from '../cruise/marks';
 import { CruiseMotes } from '../cruise/motes';
 import { createPose, interpolatePose } from '../cruise/pose';
@@ -156,7 +156,7 @@ export function createFlightView(host: ViewHost): FlightView {
       leg,
       spec,
       standIn: new StandIn(spec),
-      layers: createCruiseLayers(spec, ctx, camera),
+      layers: cruiseLayerMakers(spec, ctx, camera).map((make) => make()),
       motes: new CruiseMotes(ctx, leg.seed, true),
       solids: new CruiseSolids(ctx, spec, true),
       rings: new SolidRings(ctx, leg),

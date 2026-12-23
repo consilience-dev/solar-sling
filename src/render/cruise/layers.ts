@@ -43,8 +43,9 @@ export function registerCruiseLayer(factory: CruiseLayerFactory): () => void {
   };
 }
 
-export const createCruiseLayers = (
+/** One function per layer, so that a loading view can make them one by one. */
+export const cruiseLayerMakers = (
   leg: LegSpec,
   ctx: RenderContext,
   camera: PerspectiveCamera,
-): CruiseLayer[] => factories.map((factory) => factory(leg, ctx, camera));
+): (() => CruiseLayer)[] => factories.map((factory) => () => factory(leg, ctx, camera));

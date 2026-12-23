@@ -1,38 +1,92 @@
-/* The ship flies up the middle and the messages come down it, so the crew talks from the side. */
+/* The ship flies up the middle, so the crew talks from the side. */
 .tut-layer {
   position: absolute;
   top: calc(var(--edge-y) + 124 * var(--u));
   left: var(--edge-x);
   width: calc(270 * var(--u) + 24px);
 }
+/* A note from the crew: a slip of paper stuck to the windscreen, a little crooked. Lessons are taped up and
+   the colour of the tape says how it is going; tips are held by a pin. Nothing here is glass and nothing glows. */
 .tut-card {
-  --tone: var(--c-anchor);
+  --tape: var(--c-accent);
+  /** The brighter stock of a key cap. */
+  --sheet: #fffdf6;
+  --sheet-edge: #d8c9a0;
+  /** Good and bad news, dark enough to print at 4.5 to 1 on the paper. */
+  --note-good: #0c6a3a;
+  --note-bad: #a81b38;
+  --ink-rule: max(1px, calc(1.5 * var(--u)));
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: var(--s-3);
-  padding: var(--s-3) var(--s-4) var(--s-3) var(--s-3);
-  border-radius: var(--r-lg);
-  background: var(--glass);
+  padding: var(--s-4) var(--s-4) var(--s-3) var(--s-3);
+  border-radius: calc(2 * var(--u));
+  background: var(--paper);
   box-shadow:
-    inset 0 0 0 max(1px, calc(1.5 * var(--u))) color-mix(in srgb, var(--tone) 75%, transparent),
-    0 0 calc(18 * var(--u)) color-mix(in srgb, var(--tone) 28%, transparent);
+    0 0 0 var(--ink-rule) var(--paper-ink),
+    calc(3 * var(--u)) calc(4 * var(--u)) 0 rgba(5, 4, 20, 0.45);
+  color: var(--paper-ink);
   font-size: var(--fs-16);
   line-height: 1.35;
+  transform: rotate(-1deg);
   animation: tut-in var(--t-med) cubic-bezier(0.2, 1.3, 0.5, 1);
 }
+/* The strip of tape, torn off the roll at both ends. */
+.tut-card::before {
+  content: "";
+  position: absolute;
+  top: calc(-8 * var(--u));
+  left: calc(50% - 36 * var(--u));
+  width: calc(72 * var(--u));
+  height: calc(16 * var(--u));
+  background: var(--tape);
+  clip-path: polygon(
+    0 0,
+    4% 17%,
+    0 33%,
+    4% 50%,
+    0 67%,
+    4% 83%,
+    0 100%,
+    100% 100%,
+    96% 83%,
+    100% 67%,
+    96% 50%,
+    100% 33%,
+    96% 17%,
+    100% 0
+  );
+  opacity: 0.92;
+  transform: rotate(-3deg);
+}
 .tut-card--good {
-  --tone: var(--c-gain);
+  --tape: var(--c-gain);
 }
 .tut-card--bad {
-  --tone: var(--c-hazard);
+  --tape: var(--c-hazard);
 }
-.tut-card--hint {
-  --tone: var(--c-snacks);
+/* A tip is pinned: a round red head with a light side and a shadow side. */
+.tut-card--hint::before {
+  top: calc(-7 * var(--u));
+  left: calc(50% - 8 * var(--u));
+  width: calc(16 * var(--u));
+  height: calc(16 * var(--u));
+  border: var(--ink-rule) solid var(--paper-ink);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 30%, #ffb3bc 0 20%, transparent 22%),
+    radial-gradient(circle at 42% 38%, var(--c-stamp) 0 56%, #a81b38 58%);
+  clip-path: none;
+  opacity: 1;
+  transform: none;
 }
+/* Act now: the whole note turns into the mustard tag, with a heavier rule. */
 .tut-card.is-now {
+  background: var(--c-accent);
   box-shadow:
-    inset 0 0 0 max(2px, calc(3 * var(--u))) var(--c-gain),
-    0 0 calc(34 * var(--u)) rgba(125, 255, 176, 0.6);
+    0 0 0 max(2px, calc(3 * var(--u))) var(--paper-ink),
+    calc(4 * var(--u)) calc(5 * var(--u)) 0 rgba(5, 4, 20, 0.5);
 }
 @keyframes tut-in {
   from {
@@ -52,6 +106,20 @@
   background: radial-gradient(circle at 40% 30%, #2f2478, #0b0930 75%);
   box-shadow: inset 0 0 0 1px var(--c-line);
 }
+/* On the note both are small prints: the picture on its night sky, the speaker on a square of ink. */
+.tut-card :is(.tut-portrait, .tut-picture) {
+  border-radius: calc(3 * var(--u));
+  box-shadow: 0 0 0 var(--ink-rule) var(--paper-ink);
+}
+/* The speaker is cut out of cream card and stuck on, without a box: a cream edge, then the ink outline. */
+.tut-card .tut-portrait {
+  border-radius: 0;
+  box-shadow: none;
+  filter: drop-shadow(1.5px 0 var(--sheet)) drop-shadow(-1.5px 0 var(--sheet))
+    drop-shadow(0 1.5px var(--sheet)) drop-shadow(0 -1.5px var(--sheet))
+    drop-shadow(1px 0 var(--paper-ink)) drop-shadow(-1px 0 var(--paper-ink))
+    drop-shadow(0 1px var(--paper-ink)) drop-shadow(0 -1px var(--paper-ink));
+}
 .tut-body {
   flex: 1;
   min-width: 0;
@@ -61,20 +129,23 @@
 }
 .tut-text b {
   margin-right: 0.25em;
-  color: var(--c-snacks);
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 800;
 }
 .tut-note {
-  color: var(--c-anchor);
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 800;
 }
 .tut-card--good .tut-note {
-  color: var(--c-gain);
+  color: var(--note-good);
 }
 .tut-card--bad .tut-note {
-  color: var(--c-hazard-text);
+  color: var(--note-bad);
 }
 .is-now .tut-note {
-  font-family: var(--font-display);
+  color: var(--paper-ink);
   font-size: var(--fs-20);
   line-height: 1.2;
 }
@@ -84,21 +155,28 @@
   align-items: center;
   gap: var(--s-1) var(--s-4);
   margin-top: var(--s-2);
-  color: var(--c-text-2);
+  color: var(--paper-ink-2);
   font-size: var(--fs-14);
+  font-weight: 600;
 }
+.is-now .tut-foot {
+  color: var(--paper-ink);
+}
+/* Key caps, as in Settings: cream with a shadow side, outlined in ink. */
 .tut-card kbd,
 .key-strip kbd {
   display: inline-block;
-  padding: 0 0.5em;
+  min-width: 1.55em;
+  padding: 0 0.4em calc(1.5 * var(--u));
+  border: var(--ink-rule) solid var(--paper-ink);
   border-radius: var(--r-sm);
-  background: rgba(243, 246, 255, 0.14);
-  box-shadow:
-    inset 0 0 0 1px rgba(243, 246, 255, 0.5),
-    0 max(1px, calc(2 * var(--u))) 0 rgba(243, 246, 255, 0.35);
-  color: var(--c-text);
+  background: var(--sheet);
+  box-shadow: inset 0 calc(-2.5 * var(--u)) 0 var(--sheet-edge);
+  color: var(--paper-ink);
   font: inherit;
-  font-weight: 700;
+  font-weight: 800;
+  line-height: 1.35;
+  text-align: center;
   white-space: nowrap;
 }
 .tut-steps {
@@ -109,31 +187,35 @@
   width: max(6px, calc(8 * var(--u)));
   aspect-ratio: 1;
   border-radius: 50%;
-  background: var(--c-track);
+  background: rgba(29, 22, 66, 0.24);
 }
 .tut-steps i.is-on {
-  background: var(--c-anchor);
+  background: var(--paper-ink);
 }
+/* Not a flex box: its underline would run on under the key cap. */
 .tut-skip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-height: max(24px, calc(26 * var(--u)));
+  --skip-h: max(24px, calc(26 * var(--u)));
+  display: inline-block;
+  min-height: var(--skip-h);
   margin-left: auto;
   padding: 0;
   border: 0;
   background: none;
+  line-height: var(--skip-h);
   text-decoration: underline;
   text-underline-offset: 0.2em;
   cursor: pointer;
 }
+.tut-skip kbd {
+  margin-left: var(--s-2);
+}
 .tut-skip:hover {
-  color: var(--c-text);
+  color: var(--paper-ink);
 }
 /* Fingers need a bigger target. */
 @media (pointer: coarse) {
   .tut-skip {
-    min-height: 44px;
+    --skip-h: 44px;
     padding: 0 var(--s-2);
   }
 }
@@ -152,9 +234,10 @@
     align-items: center;
   }
   & .tut-card {
+    transform: none;
     padding: var(--s-1) var(--s-4);
   }
-  & .tut-card > svg {
+  & .tut-portrait {
     width: calc(30 * var(--u));
     height: auto;
   }
@@ -174,6 +257,9 @@
 /* Flight school */
 /* The keys of this mode, in the free middle of the bottom edge. */
 .key-strip {
+  --sheet: #fffdf6;
+  --sheet-edge: #d8c9a0;
+  --ink-rule: max(1px, calc(1.5 * var(--u)));
   position: absolute;
   bottom: var(--edge-y);
   left: 50%;
@@ -184,8 +270,9 @@
   width: max-content;
   max-width: calc(100vw - 2 * var(--edge-x));
   padding: var(--s-2) var(--s-4);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-md);
   background: var(--glass);
+  box-shadow: var(--rule-panel);
   font-size: var(--fs-14);
   font-weight: 600;
   transform: translateX(-50%);
@@ -231,14 +318,18 @@
   font-size: var(--fs-16);
 }
 .school-body h3 {
-  color: var(--c-snacks);
+  color: var(--c-accent);
   font-family: var(--font-display);
-  font-size: var(--fs-16);
-  font-weight: 700;
+  font-size: var(--fs-20);
+  font-style: italic;
+  font-weight: 800;
 }
 .school-body h3 small {
   color: var(--c-text-2);
   font-family: var(--font-text);
+  font-size: var(--fs-14);
+  font-style: normal;
+  font-weight: 600;
 }
 .school-body > section {
   display: grid;
@@ -267,13 +358,13 @@
   background: linear-gradient(120deg, rgba(110, 30, 110, 0.75), rgba(40, 30, 130, 0.75));
 }
 .school-lesson:hover {
-  box-shadow:
-    inset 0 0 0 max(1px, calc(2 * var(--u))) var(--c-anchor),
-    var(--glow-anchor);
+  box-shadow: inset 0 0 0 max(1.5px, calc(2 * var(--u))) var(--c-accent);
 }
 .school-lesson b {
   font-family: var(--font-display);
   font-size: var(--fs-20);
+  font-style: italic;
+  font-weight: 800;
 }
 .school-notes ul {
   display: grid;
@@ -286,7 +377,7 @@
   gap: var(--s-3);
 }
 .school-notes b {
-  color: var(--c-snacks);
+  color: var(--c-accent);
 }
 .school-notes .is-locked {
   color: var(--c-text-2);
@@ -300,15 +391,21 @@
 @media (max-width: 699px) {
   /* Above the panels, which fill the bottom of a phone. */
   .key-strip {
-    bottom: calc(var(--edge-y) + 200px);
+    bottom: calc(var(--edge-y) + 176px);
   }
-  /* No room at the side: the card takes the place of the messages, which move below it. */
+  /* At first there is only the hull, and the strip fits beside it. */
+  .key-strip.is-beside {
+    right: var(--edge-x);
+    bottom: var(--edge-y);
+    left: auto;
+    flex-direction: column;
+    max-width: calc(100vw - 2 * var(--edge-x) - 116px);
+    transform: none;
+  }
+  /* No room at the side: the card takes the whole width. */
   .tut-layer:not([data-mode="map"], [data-mode="upgrade"]) {
     top: calc(var(--edge-y) + 132px);
     width: calc(100vw - 2 * var(--edge-x));
-  }
-  .ui-layer:has(> .tut-layer) .toasts {
-    top: calc(var(--edge-y) + 270px);
   }
   .school-lessons,
   .school-notes ul {

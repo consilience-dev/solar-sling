@@ -1,50 +1,16 @@
-.medal {
-  --rim: #6a6796;
-  --face: #35325f;
-  --light: #8f8cc0;
+.stage-stars {
   display: block;
   flex: none;
-  width: calc(44 * var(--u));
-  min-width: 30px;
+  width: calc(var(--count) * 1.2em);
   overflow: visible;
 }
-.medal[data-metal="bronze"] {
-  --rim: #9a5230;
-  --face: #d98a58;
-  --light: #ffd0a8;
+.stage-stars path {
+  fill: #cdbb93;
+  stroke: #1b0d26;
+  stroke-width: 5;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
 }
-.medal[data-metal="silver"] {
-  --rim: #7f8cba;
-  --face: #cdd6f4;
-  --light: #ffffff;
-}
-.medal[data-metal="gold"] {
-  --rim: #d8842a;
-  --face: #ffd35c;
-  --light: #fff6c8;
-  filter: drop-shadow(0 0 calc(10 * var(--u)) rgba(255, 200, 90, 0.75));
-}
-.medal-ribbon {
-  fill: #7a3fd0;
-}
-.medal-ribbon--front {
-  fill: #ff6f9c;
-}
-.medal[data-metal="none"] .medal-ribbon {
-  fill: #4b4880;
-}
-.medal-rim {
-  fill: var(--rim);
-}
-.medal-face {
-  fill: var(--face);
-}
-.medal-star {
-  fill: var(--rim);
-}
-.medal-shine {
-  fill: none;
-  stroke: var(--light);
-  stroke-width: 3;
-  stroke-linecap: round;
+.stage-stars path[data-won] {
+  fill: #ffc93c;
 }

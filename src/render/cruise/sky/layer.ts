@@ -4,12 +4,18 @@ import { createCruiseSky } from './sky';
 
 /** Mounts the sky in the Cruise view: `registerCruiseLayer(cruiseSkyLayer)`. */
 export const cruiseSkyLayer: CruiseLayerFactory = (leg, ctx) => {
-  const sky = createCruiseSky(leg.backdrop, ctx);
+  const sky = createCruiseSky(leg.backdrop, ctx, leg.backdrop.placeFrom);
   const pose = createPose();
+  let target: number | null = null;
   return {
     object: sky.object,
     replaces: ['sky', 'stars'],
     update(prev, curr, frame) {
+      if (curr.targetNode !== target) {
+        target = curr.targetNode;
+        const goal = leg.destinations.find((d) => d.nodeId === target);
+        if (goal?.place) sky.headFor(goal.place);
+      }
       sky.update(frame, interpolatePose(prev, curr, frame.alpha, pose).progress);
     },
     get restSky() {

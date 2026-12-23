@@ -84,7 +84,7 @@
   opacity: 0.26;
 }
 .map-edge--path {
-  stroke: var(--c-snacks);
+  stroke: var(--c-accent);
   stroke-width: calc(3 * var(--u));
   opacity: 0.9;
 }
@@ -154,35 +154,28 @@
   line-height: 1.2;
   text-align: center;
 }
+.map-label-reason {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  font-size: var(--fs-20);
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}
 .map-kind {
   color: var(--tint);
-  font-size: var(--fs-16);
-  font-style: italic;
-  font-weight: 800;
+  font-size: var(--fs-14);
+  font-weight: 750;
 }
 .map-name {
   font-size: var(--fs-12);
   font-weight: 600;
 }
-.map-label-pips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: calc(3 * var(--u)) calc(9 * var(--u));
-  margin-top: calc(3 * var(--u));
-}
 .map-pips {
   display: inline-flex;
   align-items: center;
   gap: calc(2 * var(--u));
-}
-.map-loot .ui-icon {
-  display: block;
-  width: calc(14 * var(--u));
-  height: calc(14 * var(--u));
-  min-width: 10px;
-  min-height: 10px;
 }
 .map-pips i {
   width: calc(8 * var(--u));
@@ -194,26 +187,20 @@
   display: block;
   width: 100%;
   height: 100%;
-  fill: rgba(214, 200, 255, 0.24);
+  fill: rgba(90, 60, 80, 0.2);
 }
 .map-stalk {
   fill: none;
-  stroke: rgba(214, 200, 255, 0.24);
+  stroke: rgba(90, 60, 80, 0.2);
   stroke-width: 2.4;
   stroke-linecap: round;
 }
-.map-pips--boost .is-on svg {
-  fill: var(--c-text);
-}
-.map-pips--risk .is-on svg {
-  fill: var(--c-hazard);
+.map-pips .is-on svg {
+  fill: #cf2f2b;
 }
 .is-on .map-stalk {
-  stroke: #6fc46a;
-}
-.map-loot {
-  display: inline-flex;
-  gap: calc(3 * var(--u));
+  fill: none;
+  stroke: #2c7a3f;
 }
 
 /* The button is as large as its disc, centred on the system; its label hangs below. */
@@ -271,9 +258,6 @@
   box-shadow: 0 calc(3 * var(--u)) 0 #160b32;
   color: var(--sheet-ink);
 }
-.map-choice.is-selected .map-kind {
-  color: inherit;
-}
 .map-disc .map-lifering {
   position: absolute;
   top: 0;
@@ -289,12 +273,11 @@
 .is-near .map-kind {
   font-size: var(--fs-14);
 }
+.map-choice.is-selected .map-kind {
+  color: inherit;
+}
 .is-far {
   --disc: calc(33 * var(--u));
-}
-.is-past {
-  --disc: calc(22 * var(--u));
-  opacity: 0.55;
 }
 /* Medals: bronze, silver, gold, and a plain mark for none. */
 .map-medal--0 {
@@ -307,7 +290,7 @@
   --medal: #dfe7f5;
 }
 .map-medal--3 {
-  --medal: var(--c-snacks);
+  --medal: var(--c-accent);
 }
 .is-visited {
   --disc: calc(22 * var(--u));
@@ -324,6 +307,10 @@
   min-width: 11px;
   min-height: 11px;
   fill: currentColor;
+}
+.map-stars .map-star {
+  width: calc(21 * var(--u));
+  height: calc(21 * var(--u));
 }
 .map-visit .map-star {
   width: 72%;
@@ -346,22 +333,8 @@
   gap: calc(4 * var(--u));
   padding: calc(2 * var(--u)) calc(4 * var(--u));
 }
-.map-label--small .map-label-pips {
-  flex-wrap: nowrap;
-  gap: calc(4 * var(--u));
-  margin: 0;
-}
-.map-label--small b {
-  font-size: max(10px, calc(12 * var(--u)));
-}
-.map-label--small i {
-  width: calc(8 * var(--u));
-  height: calc(11 * var(--u));
-  min-width: 6px;
-  min-height: 8px;
-}
 .map-goal {
-  color: var(--c-snacks);
+  color: var(--c-accent);
 }
 .map-goal .ui-icon {
   position: absolute;
@@ -470,6 +443,13 @@
   transition: opacity calc(var(--t-leave) * 0.45) ease-in calc(var(--t-leave) * 0.55);
 }
 
+.map-goal-label small {
+  margin-left: var(--s-1);
+  font-size: var(--fs-12);
+  font-style: normal;
+  font-weight: 650;
+}
+
 /* Header and stores */
 .map-header {
   position: absolute;
@@ -491,12 +471,8 @@
   flex: none;
   align-items: center;
   gap: var(--s-1);
-  color: var(--c-snacks);
+  color: var(--c-accent);
   font-size: var(--fs-20);
-}
-.map-stars .map-star {
-  width: calc(21 * var(--u));
-  height: calc(21 * var(--u));
 }
 .map-header h1 {
   color: var(--cream);
@@ -513,9 +489,6 @@
   gap: var(--s-2);
   font-weight: 600;
 }
-.map-redline {
-  color: #ffc6cc;
-}
 .map-gauge {
   position: relative;
   height: calc(10 * var(--u));
@@ -524,29 +497,28 @@
   background: var(--ink);
   box-shadow: 0 0 0 max(1px, calc(1.5 * var(--u))) var(--cream);
 }
-/* The colour runs over the whole gauge, so the fill only turns red near its end. */
+/* The colour runs over the whole gauge, so the fill only turns gold near the next rung. */
 .map-gauge i {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(90deg, #3b57d9 34%, #2fa5b8 34% 62%, #ffcf6b 62% 86%, #e8485a 86%);
+  background: linear-gradient(90deg, #3b57d9 34%, #2fa5b8 34% 62%, #ffcf6b 62%);
 }
-/* The end of the gauge is the redline. */
-.map-gauge::after {
+.map-view {
   position: absolute;
-  top: calc(-4 * var(--u));
-  right: 0;
-  bottom: calc(-4 * var(--u));
-  width: max(3px, calc(4 * var(--u)));
-  border-radius: 2px;
-  background: #e8485a;
-  content: "";
+  right: var(--edge-x);
+  bottom: var(--edge-y);
+  min-height: max(30px, calc(34 * var(--u)));
+  white-space: nowrap;
+  padding: var(--s-1) var(--s-3);
+  font-size: var(--fs-14);
 }
-.map-speed.is-riding .map-redline {
-  color: var(--mustard);
-}
-.map-speed.is-riding .map-gauge {
-  box-shadow: 0 0 0 max(2px, calc(3 * var(--u))) #e8485a;
+.map-view kbd {
+  padding: 0 calc(5 * var(--u));
+  border-radius: calc(3 * var(--u));
+  background: var(--cream);
+  color: var(--sheet-ink);
+  font-family: inherit;
 }
 .map-strip {
   display: grid;
@@ -578,10 +550,11 @@
   position: absolute;
   top: var(--edge-y);
   right: var(--edge-x);
-  bottom: var(--edge-y);
   display: flex;
   flex-direction: column;
-  gap: var(--s-2);
+  /* The button to the other view sits below. */
+  height: min(100% - 2 * var(--edge-y) - max(38px, 44 * var(--u)), 590 * var(--u));
+  gap: var(--s-4);
   width: var(--card-w);
   padding: 0 var(--s-5) calc(26 * var(--u));
   overflow: hidden;
@@ -607,31 +580,216 @@
     50% 0 / calc(332 / 21 * var(--u)) 100% repeat-x;
 }
 .map-picture {
+  position: relative;
   display: block;
   width: calc(100% + 2 * var(--s-5) - 16 * var(--u));
-  height: calc(182 * var(--u));
-  margin: calc(8 * var(--u)) calc(8 * var(--u) - var(--s-5)) calc(-4 * var(--u));
+  height: auto;
+  /* No taller than this for its width: a narrower view would cut off the end of the flight path. */
+  aspect-ratio: 1.45;
+  margin: calc(8 * var(--u)) calc(8 * var(--u) - var(--s-5)) 0;
+}
+.map-scene,
+.map-swing {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
 }
-.map-card h2 {
+.map-swing path {
+  fill: none;
+  stroke-linecap: round;
+}
+.map-swing .map-swing-under {
+  stroke: #160b32;
+  stroke-width: 0.13;
+  opacity: 0.85;
+}
+.map-swing .map-swing-line {
+  stroke: #fff1cf;
+  stroke-width: 0.055;
+  stroke-dasharray: 0.12 0.1;
+}
+.map-swing .map-swing-tip {
+  fill: #fff1cf;
+  stroke: #160b32;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+.map-new {
+  position: absolute;
+  top: calc(8 * var(--u));
+  left: calc(8 * var(--u));
+  padding: calc(1 * var(--u)) calc(9 * var(--u));
+  transform: rotate(-5deg);
+  border-radius: var(--r-sm);
+  background: var(--stamp);
+  box-shadow: 0 calc(2 * var(--u)) 0 #160b32;
+  color: #fff4e0;
+  font-size: var(--fs-14);
+  font-style: italic;
+  font-weight: 800;
+}
+
+/* Why to go there: the headline, four words, and now against then. */
+.map-why {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-1);
+}
+.map-why--fast {
+  --why: #2f45b8;
+}
+.map-why--safe {
+  --why: #1f7a4a;
+}
+.map-why--rich {
+  --why: #a3246f;
+}
+.map-why--diner {
+  --why: var(--stamp);
+}
+.map-headline {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--why);
+  font-size: calc(44 * var(--u));
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.map-headline .ui-icon {
+  width: 1.1em;
+  height: 1.1em;
+  color: var(--c-accent);
+  overflow: visible;
+  stroke: #160b32;
+  stroke-width: 2;
+  paint-order: stroke;
+}
+.map-headline .map-sign {
+  width: calc(50 * var(--u));
+  height: calc(44 * var(--u));
+}
+.map-sign {
+  flex: none;
+  width: calc(26 * var(--u));
+  height: calc(23 * var(--u));
+  overflow: visible;
+  stroke: #160b32;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.map-sign--fast {
+  --sign: #ffb52e;
+  --sign-light: #ffe9a8;
+  --sign-dark: #e8502a;
+}
+.map-sign--safe {
+  --sign: #f2b98a;
+  --sign-light: #ffe4c4;
+  --sign-dark: #2c9a5a;
+}
+.map-sign--rich {
+  --sign: #f04fc0;
+  --sign-light: #ffb3ea;
+  --sign-dark: #a3248a;
+}
+.sign-base {
+  fill: var(--sign);
+}
+.sign-light {
+  fill: var(--sign-light);
+  stroke-width: 0;
+}
+.map-sign--safe .sign-light {
+  stroke-width: 1.4;
+}
+.sign-dark {
+  fill: var(--sign-dark);
+}
+.map-sign--rich .sign-dark {
+  stroke-width: 0;
+}
+.map-stake {
+  font-size: var(--fs-20);
+  font-weight: 750;
+  line-height: 1.2;
+}
+.map-step {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  font-size: var(--fs-16);
+  font-weight: 700;
+}
+.map-step-bar {
+  position: relative;
+  flex: 1;
+  height: calc(12 * var(--u));
+  border: max(1.5px, calc(2 * var(--u))) solid var(--sheet-ink);
+  border-radius: calc(3 * var(--u));
+  background: #ffb52e;
+}
+.map-step-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--why);
+}
+.map-hull,
+.map-prize {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  font-size: var(--fs-16);
+}
+.map-hull b {
+  margin-right: var(--s-1);
+}
+.map-hull i,
+.map-prize i {
+  display: flex;
+}
+.map-hull .ui-icon,
+.map-prize .ui-icon {
+  width: calc(24 * var(--u));
+  height: calc(24 * var(--u));
+  overflow: visible;
+  color: #fffaf0;
+  stroke: var(--sheet-ink);
+  stroke-width: 2.2;
+  paint-order: stroke;
+}
+.map-hull .is-on .ui-icon {
+  color: var(--c-hull);
+}
+.map-prize {
+  gap: var(--s-2);
+  line-height: 1.25;
+}
+.map-prize .ui-icon {
+  color: inherit;
+}
+.map-small {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s-3);
+  color: var(--sheet-ink-2);
+  font-size: var(--fs-14);
+  font-weight: 650;
+}
+.map-card h2,
+.map-pick .map-name {
   font-family: var(--font-display);
-  font-size: var(--fs-28);
+  font-size: var(--fs-20);
   font-style: italic;
   font-weight: 800;
   letter-spacing: -0.01em;
   line-height: 1.05;
-}
-.map-card-kind {
-  color: var(--region-ink);
-  font-size: var(--fs-16);
-  font-weight: 750;
-}
-.map-card-kind span {
-  font-weight: 550;
-}
-.map-card-tagline {
-  font-size: var(--fs-16);
-  font-style: italic;
 }
 .map-note {
   display: flex;
@@ -654,207 +812,268 @@
   width: calc(22 * var(--u));
   height: calc(22 * var(--u));
 }
-.map-facts {
-  display: grid;
-  gap: calc(3 * var(--u));
-  padding-top: var(--s-2);
-  border-top: max(2px, calc(3 * var(--u))) double var(--region-ink);
-}
-.map-facts > div {
-  display: flex;
-  align-items: center;
-}
-/* Dots lead from the dish to its price. */
-.map-facts dt::after {
-  flex: 1;
-  height: calc(3 * var(--u));
-  margin: 0 var(--s-2);
-  background:
-    radial-gradient(circle, var(--region-ink) 40%, transparent 46%) 0 50% / calc(7 * var(--u))
-    calc(3 * var(--u)) repeat-x;
-  content: "";
-}
-.map-facts dt {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  font-weight: 650;
-}
-.map-facts dd {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-}
-.map-fact {
-  font-size: var(--fs-16);
-  font-weight: 800;
-}
-.map-facts .map-pips i {
-  width: calc(13 * var(--u));
-  height: calc(17 * var(--u));
-}
-.map-card .map-loot .ui-icon {
-  width: calc(21 * var(--u));
-  height: calc(21 * var(--u));
-}
-.map-facts .map-loot {
-  gap: var(--s-3);
-}
-.map-facts .map-loot span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-1);
-}
-.map-facts .map-loot b {
-  color: var(--sheet-ink);
-}
-/* On paper, colours need an ink outline and empty places a darker tone. */
-.map-card .map-loot .ui-icon,
-.is-selected .map-loot .ui-icon {
-  overflow: visible;
-  stroke: var(--sheet-ink);
-  stroke-width: 2.4;
-  paint-order: stroke;
-}
-.map-card .map-pips svg,
-.is-selected .map-pips svg {
-  fill: rgba(90, 60, 80, 0.2);
-}
-.map-card .map-stalk,
-.is-selected .map-stalk {
-  stroke: rgba(90, 60, 80, 0.2);
-}
-.map-card .map-pips--boost .is-on svg,
-.is-selected .map-pips--boost .is-on svg {
-  fill: #2f45b8;
-}
-.map-card .map-pips--risk .is-on svg,
-.is-selected .map-pips--risk .is-on svg {
-  fill: #cf2f2b;
-}
-.map-card .is-on .map-stalk,
-.is-selected .is-on .map-stalk {
-  fill: none;
-  stroke: #2c7a3f;
-}
-.map-trip {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  padding: var(--s-2) 0;
-  border-block: max(1px, calc(1.5 * var(--u))) solid var(--region-ink);
-}
-.map-compass {
-  flex: none;
-  width: calc(64 * var(--u));
-  height: calc(40 * var(--u));
-}
-.map-compass path {
-  fill: none;
-  stroke-linecap: round;
-}
-.map-compass-dial,
-.map-compass-ticks {
-  stroke: var(--sheet-ink);
-  stroke-width: 2;
-}
-.map-compass-now {
-  stroke: var(--sheet-ink-2);
-  stroke-width: 2.5;
-  stroke-dasharray: 1 4;
-}
-.map-compass .map-compass-need {
-  fill: var(--stamp);
-}
-.map-card-example {
-  color: var(--sheet-ink-2);
-  font-size: var(--fs-12);
-}
 .map-card > * {
   flex: none;
 }
-.map-card > .map-card-more {
-  display: flex;
-  flex: 1 1 0;
-  flex-flow: column wrap;
-  gap: var(--s-2);
+.map-card > .map-picture {
+  flex: 0 1 auto;
   min-height: 0;
-  overflow: hidden;
 }
-/* An empty first row, so that even the first paragraph can move out of sight when it is too long. */
-.map-card-more::before {
-  width: 100%;
-  margin-bottom: calc(-1 * var(--s-2));
-  content: "";
-}
-.map-card-more > p {
-  width: 100%;
+.map-card-head {
+  padding-top: var(--s-3);
+  border-top: max(2px, calc(3 * var(--u))) double var(--region-ink);
 }
 .map-go {
   margin-top: auto;
 }
 
-/* Phones and small windows: a card with less in it. */
+/* The simple view: the next stops as cards, and the way to the Diner as dots. */
+.map--simple .map-galaxy {
+  filter: brightness(0.72);
+}
+.map--simple .map-header {
+  right: var(--edge-x);
+  display: flex;
+  align-items: center;
+  gap: var(--s-6);
+  width: auto;
+}
+.map--simple .map-title {
+  gap: var(--s-6);
+}
+.map--simple .map-speed {
+  width: calc(270 * var(--u));
+}
+.map--simple .map-view {
+  top: var(--edge-y);
+  right: var(--edge-x);
+  bottom: auto;
+}
+.map-dots {
+  position: absolute;
+  top: calc(var(--edge-y) + 84 * var(--u));
+  right: 0;
+  left: 0;
+  display: flex;
+  justify-content: space-between;
+  width: calc(var(--gaps) * 110 * var(--u));
+  max-width: calc(100% - 2 * var(--edge-x) - 60 * var(--u));
+  height: 0;
+  margin: 0 auto;
+}
+/* The way still to go. */
+.map-dots::before {
+  position: absolute;
+  top: calc(-2 * var(--u));
+  right: 0;
+  left: calc(100% * var(--here) / var(--gaps));
+  height: calc(4 * var(--u));
+  background: repeating-linear-gradient(
+    90deg,
+    var(--cream) 0 calc(9 * var(--u)),
+    transparent 0 calc(17 * var(--u))
+  );
+  content: "";
+}
+.map-dot {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(22 * var(--u));
+  height: calc(22 * var(--u));
+  margin: calc(-11 * var(--u));
+  border: calc(3 * var(--u)) solid #160b32;
+  border-radius: 50%;
+  background: var(--cream);
+}
+.map-dot.is-behind {
+  background: var(--medal);
+  color: #1c0d2e;
+}
+.map-dot .map-star {
+  width: 90%;
+  height: 90%;
+  min-width: 0;
+  min-height: 0;
+}
+.map-dot.is-diner {
+  border-color: transparent;
+  background: none;
+  color: var(--c-accent);
+}
+.map-dot .ui-icon {
+  position: absolute;
+  width: calc(46 * var(--u));
+  height: calc(46 * var(--u));
+  filter: drop-shadow(0 calc(2 * var(--u)) 0 #1c0d2e) drop-shadow(0 0 calc(2 * var(--u)) #1c0d2e);
+}
+.map-dots-ship {
+  position: absolute;
+  left: calc(100% * var(--here) / var(--gaps));
+  transition: left var(--t-leave) ease-in-out;
+}
+.map-dots.is-leaving .map-dots-ship {
+  left: calc(100% * (var(--here) + 1) / var(--gaps));
+}
+.map-picks {
+  position: absolute;
+  top: calc(var(--edge-y) + 122 * var(--u));
+  right: var(--edge-x);
+  bottom: calc(var(--edge-y) + 4 * var(--u));
+  left: var(--edge-x);
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: calc(26 * var(--u));
+}
+.map-pick {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--s-3);
+  width: auto;
+  min-width: 0;
+  max-width: calc(380 * var(--u));
+  height: auto;
+  max-height: calc(530 * var(--u));
+  margin: 0;
+  padding: 0 var(--s-5) calc(24 * var(--u));
+  filter: drop-shadow(0 calc(5 * var(--u)) calc(6 * var(--u)) rgba(5, 3, 24, 0.6));
+  color: var(--sheet-ink);
+  text-align: left;
+  transition:
+    transform var(--t-med),
+    opacity var(--t-med);
+}
+.map-pick::after {
+  content: none;
+}
+.map-pick::before {
+  inset: calc(-7 * var(--u)) calc(-7 * var(--u)) calc(-9 * var(--u));
+  border-color: var(--mustard);
+  border-radius: calc(10 * var(--u));
+}
+.map-pick .map-picture {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.map-pick.is-selected {
+  transform: translateY(calc(-6 * var(--u)));
+}
+.map-pick.is-left {
+  opacity: 0;
+}
+.map-pick.is-going {
+  transform: translateY(calc(-20 * var(--u)));
+}
+.map-pick-foot {
+  display: grid;
+  gap: calc(2 * var(--u));
+  margin-top: auto;
+  padding-top: var(--s-2);
+  border-top: max(2px, calc(3 * var(--u))) double var(--region-ink);
+}
+.map-pick-go {
+  padding: var(--s-2);
+  border: max(1.5px, calc(2 * var(--u))) solid var(--sheet-ink);
+  border-radius: var(--r-md);
+  font-size: var(--fs-16);
+  font-style: italic;
+  font-weight: 800;
+  text-align: center;
+}
+.map-pick.is-selected .map-pick-go {
+  background: var(--mustard);
+}
+
+/* Messages pass in front of the cards, and in the simple view they have a free place beside the speed. */
+.side-lane[data-mode="map"] .toasts {
+  z-index: 4;
+  pointer-events: none;
+}
+.map--simple ~ .side-lane .toasts {
+  top: var(--edge-y);
+  right: calc(var(--edge-x) + 150 * var(--u) + 20px);
+  left: 55%;
+  width: auto;
+  max-width: none;
+  transform: none;
+}
+/* On small screens the free place is below the cards, above the line of the guide. */
+@media (max-aspect-ratio: 1 / 1), (max-height: 500px), (max-width: 900px) {
+  .map--simple ~ .side-lane .toasts {
+    top: auto;
+    right: var(--edge-x);
+    bottom: calc(var(--edge-y) + 40 * var(--u));
+    left: var(--edge-x);
+  }
+}
+/* Over the chart, clear of the card at the right. */
+@media (min-aspect-ratio: 1 / 1) {
+  .map:not(.map--simple) ~ .side-lane .toasts {
+    left: 33%;
+    max-width: 58%;
+  }
+}
+
+/* Phones and small windows: the button moves up beside the headline, and the picture shrinks. */
 @media (max-aspect-ratio: 1 / 1), (max-height: 500px) {
   .map-card {
-    gap: var(--s-2);
+    gap: var(--s-3);
     padding: var(--s-4);
-  }
-  .map-card-head {
-    display: grid;
-    align-content: center;
-    min-height: calc(58 * var(--u));
-    padding: 0 max(116px, calc(150 * var(--u))) 0 calc(84 * var(--u));
-  }
-  .map-card h2 {
-    font-size: var(--fs-20);
   }
   .map-card > .map-picture {
     position: absolute;
     top: var(--s-3);
     left: var(--s-3);
-    width: calc(82 * var(--u));
-    height: calc(62 * var(--u));
+    width: calc(112 * var(--u));
+    height: calc(84 * var(--u));
     margin: 0;
   }
-  .map-card > .map-go {
-    position: absolute;
-    top: var(--s-4);
-    right: var(--s-4);
-    margin: 0;
+  .map-card > .map-why {
+    align-content: center;
+    min-height: calc(84 * var(--u));
+    padding-left: calc(120 * var(--u));
   }
-  .map-card-tagline,
-  .map-card-example {
+  .map-card .map-headline {
+    font-size: calc(34 * var(--u));
+  }
+  .map-card .map-headline .map-sign {
+    width: calc(38 * var(--u));
+    height: calc(34 * var(--u));
+  }
+}
+
+/* Small windows with a little height to spare: the picture gets its own row, as high as what is left. */
+@media (min-aspect-ratio: 1 / 1) and (min-height: 430px) and (max-height: 500px) {
+  .map-card > .map-picture {
+    position: relative;
+    top: auto;
+    left: auto;
+    align-self: center;
+    width: auto;
+    height: calc(100% - 236px);
+  }
+  .map-card > .map-why {
+    min-height: 0;
+    padding-left: 0;
+  }
+}
+
+/* The card has the name. */
+@media (max-aspect-ratio: 1 / 1), (max-height: 500px) {
+  .map-label .map-name {
     display: none;
-  }
-  .map-note {
-    padding-block: var(--s-1);
-  }
-  .map-facts {
-    grid-template-columns: repeat(3, auto);
-    justify-content: space-between;
-  }
-  .map-facts > div {
-    display: grid;
-    justify-items: start;
-  }
-  .map-facts dt {
-    font-size: var(--fs-12);
-  }
-  .map-facts dt::after {
-    display: none;
-  }
-  .map-facts .map-pips i {
-    width: calc(10 * var(--u));
-    height: calc(14 * var(--u));
-  }
-  .map-trip {
-    padding: var(--s-2) 0;
   }
 }
 
 /* Phones held sideways. */
 @media (max-height: 500px) and (min-aspect-ratio: 1 / 1) {
+  .map-view kbd {
+    display: none;
+  }
   .map {
     --card-w: max(292px, calc(332 * var(--u)));
     --disc: 46px;
@@ -863,26 +1082,13 @@
     bottom: calc(var(--edge-y) + 22px);
   }
   .map-here-label,
-  .map-strip,
-  .map-header h1 {
+  .map:not(.map--simple) :is(.map-strip, .map-header h1) {
     display: none;
   }
-  .map-header {
+  .map:not(.map--simple) .map-header {
     width: 130px;
   }
-  .map-card-kind span,
-  .map-facts .map-loot b {
-    display: none;
-  }
-  .map-speed p {
-    flex-direction: column;
-    gap: 0;
-  }
-}
-
-/* Small windows: the scanner's ratings need the room between the rows. */
-@media (max-height: 500px) {
-  .map-placemat[data-scanned] .map-region {
+  .map:not(.map--simple) .map-rung {
     display: none;
   }
 }
@@ -898,11 +1104,11 @@
 @media (max-aspect-ratio: 1 / 1) {
   .map {
     --u: clamp(0.7px, min(calc(100vw / 480), calc(100vh / 860)), 3px);
-    --sheet: max(262px, calc(300 * var(--u)));
+    --sheet: max(244px, calc(276 * var(--u)));
     --disc: calc(58 * var(--u));
   }
   .map-stage {
-    top: calc(var(--edge-y) + 104 * var(--u));
+    top: calc(var(--edge-y) + max(104 * var(--u), 74 * var(--u) + 44px));
     right: calc(var(--edge-x) + 46 * var(--u));
     bottom: calc(var(--sheet) + 66 * var(--u));
     left: calc(var(--edge-x) + 46 * var(--u));
@@ -926,11 +1132,6 @@
   }
   .map-card > .map-go {
     right: var(--edge-x);
-  }
-  .map-label-pips {
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: calc(3 * var(--u)) calc(8 * var(--u));
   }
   .map-here .map-here-label {
     top: calc(24 * var(--u));
@@ -957,9 +1158,83 @@
   .map-label--small {
     display: none;
   }
-  /* The card has the name. */
-  .map-label .map-name {
+}
+
+/* The simple view on small screens: cards side by side when wide, stacked when tall. */
+@media (max-aspect-ratio: 1 / 1), (max-height: 500px) {
+  .map-pick {
+    display: grid;
+    grid-template: auto 1fr auto / calc(168 * var(--u)) 1fr;
+    gap: var(--s-2) var(--s-4);
+    max-width: calc(440 * var(--u));
+    padding: var(--s-3) var(--s-3) var(--s-4);
+  }
+  .map-pick .map-picture {
+    width: auto;
+    height: auto;
+    margin: 0;
+    grid-row: 1 / 3;
+  }
+  .map-pick .map-headline {
+    font-size: calc(34 * var(--u));
+  }
+  .map-pick .map-headline .map-sign {
+    width: calc(38 * var(--u));
+    height: calc(34 * var(--u));
+  }
+  .map-pick-foot {
+    grid-column: 2;
+    align-self: end;
+  }
+  .map-pick-go {
+    grid-column: 1 / 3;
+  }
+}
+@media (max-height: 500px) and (min-aspect-ratio: 1 / 1) {
+  .map-pick {
+    grid-template-columns: 54% 1fr;
+    max-height: 228px;
+    max-width: calc(560 * var(--u));
+  }
+}
+@media (max-aspect-ratio: 1 / 1) {
+  .map--simple .map-header {
+    display: grid;
+    gap: var(--s-2);
+  }
+  .map--simple .map-title {
+    justify-content: start;
+    gap: var(--s-4);
+  }
+  .map--simple .map-speed {
+    width: 100%;
+  }
+  .map--simple .map-view {
+    top: calc(var(--edge-y) - 3 * var(--u));
+  }
+  /* Clear of the sheet and of the stops behind the ship. */
+  .map:not(.map--simple) .map-view {
+    top: calc(var(--edge-y) + 74 * var(--u));
+    right: auto;
+    bottom: auto;
+    left: var(--edge-x);
+  }
+  /* A phone has no M key. */
+  .map-view kbd {
     display: none;
+  }
+  .map-dots {
+    top: calc(var(--edge-y) + 122 * var(--u));
+  }
+  .map-picks {
+    top: calc(var(--edge-y) + 166 * var(--u));
+    flex-direction: column;
+    align-items: center;
+    padding-bottom: calc(40 * var(--u));
+  }
+  .map-pick {
+    width: 100%;
+    max-height: max(216px, calc(232 * var(--u)));
   }
 }
 
@@ -980,9 +1255,14 @@
   }
 }
 
-/* The narrowest phones: no room for the names of resources beside their icons. */
-@media (max-width: 380px) {
-  .map-facts .map-loot b {
+/* The smallest phones, held upright: the whole card is the button. */
+@media (max-aspect-ratio: 1 / 1) and (max-height: 620px) {
+  .map-pick-go,
+  .map-label .map-kind,
+  .map--simple .map-stars {
     display: none;
+  }
+  .map-pick {
+    max-height: 180px;
   }
 }

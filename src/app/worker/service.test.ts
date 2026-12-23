@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_BALANCE } from '@/contracts';
+import { DEFAULT_BALANCE, type LegSpec } from '@/contracts';
 import type { GenKit } from './engine';
 import { type StartHost, serve, sliceHost, type WorkerLike, workerHost } from './host';
 import type { RunSummary } from './plan';
@@ -77,6 +77,21 @@ describe('StageService', () => {
     const leg = service.leg(0);
     vi.runAllTimers();
     expect(service.leg(0)).toBe(leg);
+  });
+
+  it('makes a leg again when a lifeline changes a system it leads to', () => {
+    const kit = fakeKit();
+    const { service, map } = setup({ kit });
+    kit.leg = (current, fromNode) =>
+      ({ fromNode, skies: current.nodes.map((n) => n.archetype) }) as unknown as LegSpec;
+    service.begin(map, HOME);
+    vi.runAllTimers();
+    const before = service.leg(0);
+    map.nodes[1]!.archetype = 'outpost';
+    service.update({ ...HOME, phase: 'map' });
+    vi.runAllTimers();
+    expect(service.leg(0)).not.toEqual(before);
+    expect(service.leg(0)).toMatchObject({ skies: map.nodes.map((n) => n.archetype) });
   });
 
   it('gives the same stages in a worker and in time slices', () => {

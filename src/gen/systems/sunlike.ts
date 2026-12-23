@@ -4,7 +4,6 @@ import type {
   BodySpec,
   HazardSpec,
   OrbitSpec,
-  PaletteId,
   StationVisual,
   SystemSpec,
 } from '@/contracts/system';
@@ -67,7 +66,6 @@ const TUNING = {
 /** How the stub archetypes dress up a Sun-like system until their own generator lands. */
 export interface Look {
   id: ArchetypeId;
-  palette?: PaletteId;
   tempK?: number;
   /** Puts a docking station on the outermost orbit instead of a planet. */
   station?: { name: string; style: StationVisual['style'] };
@@ -131,7 +129,6 @@ export function generateSunlike(rng: Rng, p: GenParams, look: Look = PLAIN): Sys
   const s = TUNING.stageRadius;
   const d = createDraft(rng, p, look.id, {
     radius: lerp(s.calm, s.tight, tier) + rng.range(-s.spread, s.spread),
-    palette: look.palette,
   });
 
   const size = rng.float();
@@ -167,7 +164,7 @@ export const fallbackSunlike = (p: GenParams, look: Look = PLAIN): SystemSpec =>
 function fixedSunlike(p: GenParams, look: Look, turn: number): SystemSpec {
   const f = TUNING.fallback;
   const rng = makeRng(p.node.seed);
-  const d = createDraft(rng, p, look.id, { radius: f.radius, palette: look.palette, dir: 1 });
+  const d = createDraft(rng, p, look.id, { radius: f.radius, dir: 1 });
   addBody(
     d,
     makeStar(rng, { name: d.name, radius: f.starRadius, tempK: look.tempK ?? f.tempK, mass: 1 }),
@@ -210,6 +207,7 @@ export const sunlike: ArchetypeDef = {
 /** A playable placeholder: a Sun-like system in this archetype's colours. */
 export const stubOf = (look: Look): ArchetypeDef => ({
   id: look.id,
+  isPlaceholder: true,
   generate: (rng, p) => generateSunlike(rng, p, look),
   fallback: (p) => fallbackSunlike(p, look),
 });

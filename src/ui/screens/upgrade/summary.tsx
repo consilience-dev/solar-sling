@@ -2,7 +2,7 @@ import { CREW, fill, RESOURCES } from '@/content';
 import type { ResourceKind, RunState, StageResult } from '@/contracts';
 import { CrewFace } from '../../components/crew';
 import { BurgerIcon, GainIcon, LossIcon, RESOURCE_ICON } from '../../components/icons';
-import { MEDAL_NAMES, type Medal, MedalIcon } from '../../components/medal';
+import { MEDAL_NAMES, type Medal, StageStars } from '../../components/medal';
 import { formatDw, formatInt, formatStock } from '../../format';
 import { Painting } from '../../paint/painting';
 import { prizeOf } from './effects';
@@ -23,7 +23,7 @@ const capacityOf = ({ stats }: RunState): Partial<Record<ResourceKind, number>> 
 export function Purse({ run }: { run: RunState }) {
   const capacity = capacityOf(run);
   return (
-    <ul class="purse" aria-label={TEXT.carrying}>
+    <ul class="purse" aria-label={TEXT.carrying} data-point="purse">
       {PURSE.map((kind) => {
         const Icon = RESOURCE_ICON[kind];
         const max = capacity[kind];
@@ -68,7 +68,7 @@ function MedalAward({ medal, boostFactor, stars }: AwardProps) {
     .filter(({ n }) => n > 0);
   return (
     <div class="award" data-medal={medal}>
-      <MedalIcon medal={medal} />
+      <StageStars medal={medal} all />
       <p>
         <b>{MEDAL_NAMES[medal]}</b>
         {prize.length > 0 && (

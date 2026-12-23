@@ -1,4 +1,4 @@
-export { type PathPoint, predictPath } from './predict';
+export { flyAhead, type PathPoint, predictPath } from './predict';
 export { createVisitor, crossTargets, flyMap, isThrough, MAP_TUNING, rockAt } from './step';
 export { type SurfaceSpot, spotOn } from './surfaces';
 export * from './types';

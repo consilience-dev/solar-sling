@@ -1,4 +1,4 @@
-/** The free draft after a system, the outpost shop and purchases (07-economy §4, FB2 section 4). */
+/** The draft after a system, the outpost shop and purchases (07-economy §4, FB2 section 4, FB3 section 11). */
 import type { BalanceConfig } from '@/contracts/balance';
 import type { Rng } from '@/contracts/core-api';
 import {
@@ -20,10 +20,8 @@ import { grantResources, isHungerOff, shipStats } from './stats';
 
 const TUNING = {
   /** Cards in the draft, by medal: none, bronze, silver, gold. */
-  draftCards: [1, 2, 3, 3],
-  /** The medal whose first reroll is free. */
-  freeRerollMedal: 3,
-  /** Scrap for any other reroll. */
+  draftCards: [1, 2, 3, 4],
+  /** Scrap for new cards. */
   rerollScrap: 10,
   /** Chance that a card with no fixed role is an ordinary perk instead of an upgrade. */
   perkChance: 0.2,
@@ -123,6 +121,24 @@ const ORDINARY_PERKS = Object.values(PERKS).filter((p) => !PLAYSTYLE_PERKS.inclu
 const asGift = (run: RunState, c: UpgradeCard): UpgradeCard =>
   card(run, c.kind, c.id, FREE, c.level);
 
+/** The same card at the price of the shop. */
+function atPrice(run: RunState, c: UpgradeCard, balance: BalanceConfig): UpgradeCard {
+  if (c.kind === 'upgrade') return upgradeCard(run, c.id as UpgradeId, balance);
+  if (c.kind === 'perk') return card(run, 'perk', c.id, PERKS[c.id]!.cost);
+  return supplyCard(run, c.id);
+}
+
+/** Puts prices on what is left of a draft. The tip has none: it is a gift, never goods. */
+const priceTags = (
+  run: RunState,
+  cards: readonly UpgradeCard[],
+  balance: BalanceConfig,
+): UpgradeCard[] => cards.filter((c) => c.id !== TIP.id).map((c) => atPrice(run, c, balance));
+
+const isFree = ({ cost }: UpgradeCard): boolean => cost.scrap === 0 && cost.exotic === 0;
+/** A draft is dealt for free and gets its price tags once the free card is picked. */
+const hasFreePick = (offer: UpgradeOffer): boolean => offer.cards.every(isFree);
+
 /** One free supply the ship has use for. */
 function giftSupply(run: RunState, rng: Rng): UpgradeCard {
   const useful = suppliesOnSale(run).filter((id) => isUseful(run, 'supply', id));
@@ -132,7 +148,8 @@ function giftSupply(run: RunState, rng: Rng): UpgradeCard {
 /**
  * Draws `count` different free cards: a perk that changes how the ship plays, while one is left, and
  * then upgrades and ordinary perks. A single card is always a supply. Cards in `shown` come back only when
- * nothing else of their kind is left.
+ * nothing new is left, except for the last
+ * play-changing perk.
  */
 function drawCards(
   run: RunState,
@@ -142,8 +159,8 @@ function drawCards(
   balance: BalanceConfig,
 ): UpgradeCard[] {
   if (count === 1) return [giftSupply(run, rng)];
+  const isOld = (c: UpgradeCard) => shown.some((o) => o.id === c.id);
   const newFirst = (pool: UpgradeCard[]): UpgradeCard[] => {
-    const isOld = (c: UpgradeCard) => shown.some((o) => o.id === c.id);
     return [...pool.filter((c) => !isOld(c)), ...pool.filter(isOld)];
   };
   const playstyle = newFirst(openPerks(run, rng, PLAYSTYLE_PERKS));
@@ -154,7 +171,8 @@ function drawCards(
     const pools = rng.chance(TUNING.perkChance)
       ? [ordinary, upgrades, playstyle]
       : [upgrades, ordinary, playstyle];
-    const next = pools.find((pool) => pool.length > 0)?.shift();
+    const hasNew = pools.find((pool) => pool[0] && !isOld(pool[0]));
+    const next = (hasNew ?? pools.find((pool) => pool.length > 0))?.shift();
     // A ship that owns nearly everything gets a supply for the empty place.
     if (!next) return [...drawn.map((c) => asGift(run, c)), giftSupply(run, rng)];
     drawn.push(next);
@@ -163,18 +181,14 @@ function drawCards(
 }
 
 /** The price of the next reroll, or null when a new draw could only show the same goods again. */
-function rerollFor(
-  run: RunState,
-  cards: readonly UpgradeCard[],
-  price: UpgradeCost,
-): UpgradeCost | null {
+function rerollFor(run: RunState, cards: readonly UpgradeCard[]): UpgradeCost | null {
   if (cards.length < 2) return null;
   const perks = Object.keys(PERKS).filter((id) => !run.perks.includes(id));
   const upgrades = UPGRADE_IDS.filter((id) => run.upgrades[id] < MAX_UPGRADE_LEVEL);
   const hasNew = [...perks, ...upgrades].some(
     (id) => isOnSale(run, id) && !cards.some((c) => c.id === id),
   );
-  return hasNew ? { ...price } : null;
+  return hasNew ? { ...REROLL } : null;
 }
 
 const lastMedal = (run: RunState): number => run.history.at(-1)?.medal ?? 0;
@@ -193,16 +207,15 @@ export function makeOffer(
   requireSpec(run, spec, 'makeOffer');
   if (run.offer) return run.offer;
 
-  const medal = lastMedal(run);
-  const count = TUNING.draftCards[medal]!;
+  const count = TUNING.draftCards[lastMedal(run)]!;
   const cards = drawCards(run, count, [], rng, balance);
-  const price = medal >= TUNING.freeRerollMedal ? FREE : REROLL;
-  run.offer = { cards, reroll: rerollFor(run, cards, price) };
+  run.offer = { cards, reroll: rerollFor(run, cards) };
   return run.offer;
 }
 
 /**
- * Swaps the cards of a draft for new ones. Returns false, changing nothing, when there is nothing to reroll
+ * Swaps the cards of a draft for new ones, which cost what the old ones did: nothing until the free card is
+ * picked, and the price of the shop from then on. Returns false, changing nothing, when there is nothing to reroll
  * or too little scrap. `rng` must differ from the ones of the earlier draws.
  */
 export function rerollOffer(
@@ -216,8 +229,9 @@ export function rerollOffer(
   const { offer } = run;
   if (!offer?.reroll || run.res.scrap < offer.reroll.scrap) return false;
   run.res.scrap -= offer.reroll.scrap;
-  const cards = drawCards(run, offer.cards.length, offer.cards, rng, balance);
-  run.offer = { cards, reroll: rerollFor(run, cards, REROLL) };
+  const drawn = drawCards(run, offer.cards.length, offer.cards, rng, balance);
+  const cards = hasFreePick(offer) ? drawn : priceTags(run, drawn, balance);
+  run.offer = { cards, reroll: rerollFor(run, cards) };
   return true;
 }
 
@@ -242,8 +256,9 @@ function leave(run: RunState): void {
 /**
  * Buys a card, or leaves with `null`. Returns false, changing nothing, when the card is too expensive
  * or a supply would be wasted.
- * A draft closes after one card. In a shop the bought card is taken out of the list
- * (so later indices shift) and the shop stays open until the player leaves.
+ * The bought card is taken out of the list, so later indices shift. A shop stays open until the player
+ * leaves. In a draft the first card is free and the others can then be bought. It closes by itself when
+ * nothing left in it can be.
  */
 export function acceptCard(
   run: RunState,
@@ -263,12 +278,14 @@ export function acceptCard(
   run.res.exotic -= bought.cost.exotic;
   applyCard(run, bought, balance);
 
-  if (!isShop(run)) {
-    leave(run);
+  const left = run.offer.cards.filter((_, i) => i !== cardIndex);
+  if (isShop(run)) {
+    run.offer.cards = left.map((c) => ({ ...c, affordable: canBuy(run, c) }));
     return true;
   }
-  run.offer.cards.splice(cardIndex, 1);
-  for (const c of run.offer.cards) c.affordable = canBuy(run, c);
+  const cards = priceTags(run, left, balance);
+  if (cards.some((c) => c.affordable)) run.offer = { cards, reroll: rerollFor(run, cards) };
+  else leave(run);
   return true;
 }
 

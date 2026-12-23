@@ -6,10 +6,10 @@
   --c-loss: #ff5a6e;
   --c-hazard: #ff7a3c;
   --c-fuel: #5cd6ff;
-  --c-snacks: #ffd35c;
+  --c-snacks: #ff5a48;
   --c-scrap: #c9d3e0;
-  --c-exotic: #ff5cf0;
-  --c-boost: #b6ff5c;
+  --c-exotic: #b98aff;
+  --c-boost: #ffd84a;
   --c-hull: #ff6b8a;
 
   /* Neutrals and surfaces. */
@@ -27,8 +27,10 @@
   --c-line: rgba(255, 236, 200, 0.42);
   --c-line-soft: rgba(255, 236, 200, 0.16);
   --c-track: rgba(214, 200, 255, 0.2);
-  /** Panels that hold text: a coat of indigo paint. Keeps 4.5:1 contrast for every text colour, even over white. */
+  /** Plates of the flight display: a coat of indigo paint over the sky. Keeps 4.5:1 contrast for every text colour, even over white. */
   --glass: rgba(16, 11, 52, 0.9);
+  /** Panels of a screen: the same paint, solid, so a screen underneath never shows through the text. */
+  --ink-panel: #100b34;
   /** Things the crew holds in their hands: tickets, menu cards, the bill. */
   --paper: #f6ecd6;
   --paper-2: #eadbb9;
@@ -71,8 +73,8 @@
   --edge-y: max(4vh, env(safe-area-inset-top), env(safe-area-inset-bottom));
 
   --glow-anchor: 0 0 calc(18 * var(--u)) rgba(111, 242, 255, 0.45);
-  --glow-exotic: 0 0 calc(18 * var(--u)) rgba(255, 92, 240, 0.45);
-  --glow-snacks: 0 0 calc(18 * var(--u)) rgba(255, 211, 92, 0.45);
+  --glow-exotic: 0 0 calc(18 * var(--u)) rgba(185, 138, 255, 0.45);
+  --glow-snacks: 0 0 calc(18 * var(--u)) rgba(255, 90, 72, 0.45);
   --shadow-panel: 0 calc(6 * var(--u)) calc(18 * var(--u)) rgba(2, 2, 14, 0.45);
   /** Double rule of a panel: one firm line, a gap, one faint line. */
   --rule-panel:

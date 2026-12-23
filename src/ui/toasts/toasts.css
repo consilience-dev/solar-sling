@@ -10,6 +10,25 @@
   max-width: min(92vw, calc(460 * var(--u) + 60px));
   transform: translateX(-50%);
 }
+/* In play the middle belongs to the ship and the rings: messages come in at the left, under the crew's card. */
+.side-lane:is([data-mode="transit"], [data-mode="cruise"], [data-mode="finale"]) {
+  position: absolute;
+  top: calc(var(--edge-y) + 124 * var(--u));
+  left: var(--edge-x);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(10 * var(--u));
+
+  & > * {
+    position: static;
+    transform: none;
+  }
+  & .toasts {
+    align-items: flex-start;
+    max-width: min(92vw, calc(330 * var(--u) + 40px));
+  }
+}
 /*
  * A stub torn off the order pad: cream paper with an even ink edge, a coloured tab at the left that
  * holds the icon, a printed tear line, and a pinked right end. Reads over any sky, bright or dark.
@@ -213,29 +232,9 @@
   font-style: italic;
   font-weight: 800;
 }
-/* Stands in until the crew busts arrive; the even ink edge puts it in the same world. */
 .toast-portrait {
-  display: grid;
-  place-items: center;
   flex: none;
-  width: max(26px, calc(34 * var(--u)));
-  aspect-ratio: 1;
-  border-radius: 50%;
-  box-shadow:
-    inset 0 calc(-2 * var(--u)) 0 rgba(11, 10, 36, 0.18),
-    0 0 0 var(--edge) var(--ink);
-  color: #14102c;
-  font-family: var(--font-display);
-  font-weight: 800;
-}
-.toast-portrait--pilot {
-  background: #8ff0b8;
-}
-.toast-portrait--navigator {
-  background: #c9a8ff;
-}
-.toast-portrait--hungry {
-  background: #ffb27a;
+  width: max(32px, calc(42 * var(--u)));
 }
 @keyframes toast-in {
   from {
@@ -246,7 +245,8 @@
 
 /* Below the speed and name panels, which stack on narrow screens. */
 @media (max-width: 699px) {
-  .toasts {
+  .toasts,
+  .side-lane:is([data-mode="transit"], [data-mode="cruise"], [data-mode="finale"]) {
     top: calc(var(--edge-y) + 132px);
   }
 }

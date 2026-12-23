@@ -1,0 +1,71 @@
+/* The way to the Diner, printed like the stops on a tram map. */
+.route {
+  display: grid;
+  gap: var(--s-1);
+  justify-items: center;
+}
+.route-line {
+  --stop: max(7px, calc(9 * var(--u)));
+  position: relative;
+  display: block;
+  width: calc(100% - 44 * var(--u));
+  height: calc(28 * var(--u));
+  margin-right: calc(14 * var(--u));
+}
+.route-line::before,
+.route-done {
+  position: absolute;
+  top: calc(50% - 1.5 * var(--u));
+  left: 0;
+  width: 100%;
+  height: max(2px, calc(3 * var(--u)));
+  background: rgba(255, 236, 200, 0.32);
+  content: "";
+}
+.route-line .route-done {
+  background: var(--c-accent);
+}
+.route-stop {
+  position: absolute;
+  top: 50%;
+  box-sizing: border-box;
+  width: var(--stop);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border: max(1.5px, calc(2 * var(--u))) solid #b9afd6;
+  border-radius: 50%;
+  background: #100b34;
+}
+.route-stop.is-past {
+  border-color: var(--c-accent);
+  background: var(--c-accent);
+}
+.route-diner,
+.route-ship {
+  position: absolute;
+  top: 50%;
+  translate: -50% -50%;
+}
+.route-diner {
+  left: 100%;
+  padding: 0 calc(3 * var(--u));
+  background: #100b34;
+  color: var(--c-accent);
+}
+.route-diner .ui-icon {
+  display: block;
+  width: calc(26 * var(--u));
+  height: calc(26 * var(--u));
+}
+.route-ship .map-saucer {
+  position: static;
+  display: block;
+  height: auto;
+  margin: 0;
+  width: max(28px, calc(36 * var(--u)));
+}
+.route-left {
+  color: var(--c-text-2);
+  font-size: var(--fs-14);
+  font-weight: 600;
+}

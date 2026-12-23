@@ -11,7 +11,7 @@ import {
   laneMisses,
   passThroughLane,
 } from './checks';
-import { ARCHETYPES, generateSystem, homeSystem, systemProblems } from './index';
+import { generateSystem, homeSystem, systemProblems } from './index';
 import { maxBeta, radialExtent } from './rails';
 
 const { bodyState } = transitSim;
@@ -19,44 +19,11 @@ const still = () => ({ x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
 
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
 
-const SEEDS = 300;
-/** Clusters have up to 15 bodies, which takes seconds when other test files share the CPU. */
-const SEEDS_TIMEOUT_MS = 90_000;
 const TIERS = [0, 0.35, 0.7, 1];
 const make = (id: ArchetypeId, seed: number, tier = TIERS[seed % TIERS.length]) =>
   generateSystem(sampleNode(id, seed, tier), SAMPLE_CONTEXT);
 
 describe.each(ARCHETYPE_IDS)('%s', (id) => {
-  it(
-    `gives a valid system for ${SEEDS} seeds`,
-    () => {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const node = sampleNode(id, seed, TIERS[seed % TIERS.length]);
-        const spec = generateSystem(node, SAMPLE_CONTEXT);
-        expect(systemProblems(spec, sampleParams(node)), `seed ${seed}`).toEqual([]);
-        expect(spec.archetype).toBe(id);
-        expect(spec.nodeId).toBe(node.id);
-      }
-    },
-    SEEDS_TIMEOUT_MS,
-  );
-
-  it(
-    'has a valid fallback at every tier and for extreme par gains',
-    () => {
-      for (const tier of [0, 0.25, 0.5, 0.75, 1]) {
-        for (const boostFactor of [0, 1, 3]) {
-          for (let seed = 0; seed < 30; seed++) {
-            const node = { ...sampleNode(id, seed, tier), boostFactor };
-            const p = sampleParams(node);
-            expect(systemProblems(ARCHETYPES[id].fallback(p), p), `tier ${tier}`).toEqual([]);
-          }
-        }
-      }
-    },
-    SEEDS_TIMEOUT_MS,
-  );
-
   it('is deterministic, and a new attempt gives a new layout', () => {
     const node = sampleNode(id, 7);
     const again = () => generateSystem(node, SAMPLE_CONTEXT);

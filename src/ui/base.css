@@ -97,7 +97,7 @@
   max-height: 100%;
   padding: var(--s-6);
   border-radius: var(--r-lg);
-  background: var(--glass);
+  background: var(--ink-panel);
   box-shadow: var(--rule-panel), var(--shadow-panel);
 }
 .ui-heading {
@@ -159,4 +159,9 @@
 .ui-btn--danger:hover {
   background: rgba(96, 20, 44, 0.85);
   box-shadow: inset 0 0 0 max(1px, calc(1.5 * var(--u))) var(--c-loss);
+}
+
+/* Over whatever the screen beneath has lifted. */
+.ui-layer--stop {
+  z-index: 5;
 }

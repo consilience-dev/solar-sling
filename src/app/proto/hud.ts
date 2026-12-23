@@ -477,7 +477,7 @@ export class Hud {
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
-      el('div', 'buttons', go, this.freeButton()),
+      el('div', 'buttons main', go, this.freeButton()),
       this.ghostBox(0),
     );
     this.fillCard = () => {
@@ -493,7 +493,7 @@ export class Hud {
     this.fillCard();
     this.card.hidden = false;
     this.race.show(false);
-    go.focus();
+    this.openAtTop(go);
   }
 
   /** The ghosts appear one by one while a card is up. */
@@ -530,6 +530,12 @@ export class Hud {
         }),
       );
     });
+  }
+
+  /** The card opens at its headline, and Enter still presses `button`. */
+  private openAtTop(button: HTMLButtonElement): void {
+    this.card.scrollTop = 0;
+    button.focus({ preventScroll: true });
   }
 
   /** Who flies along, and the way for a friend's flight in. */

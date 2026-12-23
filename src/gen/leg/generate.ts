@@ -3,6 +3,7 @@ import type { LegSpec } from '@/contracts/cruise';
 import type { GalaxyMap, MapNode } from '@/contracts/galaxy';
 import { derive, makeRng } from '@/core/prng';
 import { cruise } from '@/sim';
+import { skyPlaceFor } from '../systems/sky';
 import { buildCourse, type LegPlan } from './build';
 import { fairChecks, richChecks } from './checks';
 import { placeDestinations, type Route } from './destinations';
@@ -41,9 +42,9 @@ export const legTier = (map: GalaxyMap, fromNode: number): number =>
 /**
  * The course flown from `fromNode` to any of its onward systems. Pure: the same map, node and
  * attempt give the same leg. It passes `problemsOf`.
- * Only the place, tier and region of the systems matter, not what they are, so a lifeline that changes
- * a system leaves the leg as it was. Should no attempt give a full course, it settles for a sparser one
- * that is just as fair. Throws for a node without onward routes.
+ * Only the place, tier and region of the systems matter to the course, not what they are. A lifeline that
+ * changes a system changes its sky (`place`) and nothing else. Should no attempt give a full course, it
+ * settles for a sparser one that is just as fair. Throws for a node without onward routes.
  */
 export function generateLeg(map: GalaxyMap, fromNode: number, ctx: LegContext): LegSpec {
   const first = (ctx.attempt ?? 0) * (TUNING.retries + 1);
@@ -95,21 +96,18 @@ export function layOut(
     tauStarYears: map.tauStarYears,
     ringRadius,
     lastRingRadius: ringRadius * TUNING.lastRing,
-    destinations,
+    // The sky of every system, the same as in its own stage.
+    destinations: destinations.map((d) => ({ ...d, place: skyPlaceFor(map.nodes[d.nodeId]!) })),
     hazards: course.hazards,
     pickups: course.pickups,
     landmarks: course.landmarks.map(({ kind, centre, radius, gap: { a, b, radius: width } }) => {
       const gap = { ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, radius: width };
       return { kind, ...centre, radius, gap };
     }),
-    backdrop: makeBackdrop(
-      rng.fork('backdrop'),
-      from,
-      targets,
-      destinations,
-      course.landmarks,
-      length,
-    ),
+    backdrop: {
+      ...makeBackdrop(rng.fork('backdrop'), from, targets, destinations, course.landmarks, length),
+      placeFrom: skyPlaceFor(from),
+    },
   };
   const problems = relaxed
     ? unfair(leg, balance, tier, parW)

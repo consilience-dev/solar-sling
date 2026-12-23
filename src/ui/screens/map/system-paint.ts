@@ -402,11 +402,18 @@ const PAINT = {
   mint: ramp('#083a5a', '#0f7d92', '#2fc4b8', '#9df5d8', '#ffffff'),
 };
 
+/** The gap a ship flies through a star cluster: its height at `x`. */
+export const clusterLane = (x: number): number => 0.16 * Math.sin(2.6 * x) - 0.3 * x;
+
 const stars = Array.from({ length: 12 }, (_, i) => {
   const a = i * 2.4;
   const far = Math.sqrt(i / 12) * 0.86;
+  const x = Math.cos(a) * far;
+  const y = Math.sin(a) * far;
+  const side = i % 2 === 0 ? 1 : -1;
+  const off = Math.abs(y - clusterLane(x)) * 0.5;
   return {
-    at: [Math.cos(a) * far, Math.sin(a) * far] as const,
+    at: [x, clusterLane(x) + side * (0.36 + off)] as const,
     r: 0.1 + 0.15 * noise(i * 3.1 + 0.5, 2.5) ** 1.6 + (i === 0 ? 0.08 : 0),
     paint: [PAINT.yellow, PAINT.blue, PAINT.white, PAINT.orange][i % 4]!,
     seed: i,
@@ -451,13 +458,13 @@ const PICTURES: Record<ArchetypeId, (b: Brush) => void> = {
     });
   },
   binary(b) {
-    sun(b, { at: [0.42, -0.28], r: 0.4, paint: PAINT.blue, seed: 4 });
-    sun(b, { at: [-0.34, 0.24], r: 0.52, paint: PAINT.orange, flames: 0.07 });
+    sun(b, { at: [0.56, -0.4], r: 0.37, paint: PAINT.blue, seed: 4 });
+    sun(b, { at: [-0.52, 0.3], r: 0.43, paint: PAINT.orange, flames: 0.07 });
   },
   triple(b) {
-    sun(b, { at: [0.5, -0.5], r: 0.27, paint: PAINT.ember, seed: 6 });
-    sun(b, { at: [0.3, 0.38], r: 0.38, paint: PAINT.white, seed: 4 });
-    sun(b, { at: [-0.42, 0.02], r: 0.45, paint: PAINT.yellow, flames: 0.06 });
+    sun(b, { at: [0.72, -0.5], r: 0.24, paint: PAINT.ember, seed: 6 });
+    sun(b, { at: [0.22, 0.48], r: 0.31, paint: PAINT.white, seed: 4 });
+    sun(b, { at: [-0.64, -0.08], r: 0.38, paint: PAINT.yellow, flames: 0.06 });
   },
   redGiant(b) {
     sun(b, {
@@ -533,8 +540,8 @@ const PICTURES: Record<ArchetypeId, (b: Brush) => void> = {
     });
   },
   binaryBlackHole(b) {
-    hole(b, { at: [0.42, -0.32], r: 0.2, paint: PAINT.violet, size: 2.7, turn: -0.4 });
-    hole(b, { at: [-0.34, 0.26], r: 0.27, paint: PAINT.hot, size: 2.4, turn: -0.4 });
+    hole(b, { at: [0.58, -0.42], r: 0.17, paint: PAINT.violet, size: 2.7, turn: -0.4 });
+    hole(b, { at: [-0.54, 0.32], r: 0.2, paint: PAINT.hot, size: 2.4, turn: -0.4 });
   },
   cluster(b) {
     b.glow(rgb('#5a6cff'), (1 - smooth(0.1, 1, Math.hypot(b.x, b.y))) * 0.4);
@@ -681,4 +688,13 @@ export function paperSketch(region: RegionId, width: number, height: number): Sk
     const stroke = noise(b.x * 1.6 + 5, (b.y + b.x * 0.12) * 24 + 5) - 0.5;
     b.over(wash, toned(smooth(0.55, 1.05, b.y + stroke * 0.22 + (patch - 0.5) * 0.3)) * 0.5);
   });
+}
+
+/** Whether something solid is painted there, as opposed to light, gas or open sky. */
+export function isSolid(id: ArchetypeId, x: number, y: number): boolean {
+  const b = new Brush();
+  b.px = 0.01;
+  b.start(x, y);
+  PICTURES[id](b);
+  return b.solid > 0.5;
 }

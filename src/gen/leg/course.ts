@@ -121,6 +121,12 @@ export class Course {
       .length;
   }
 
+  /** Takes back one hazard. */
+  drop(index: number): void {
+    this.hazards.splice(index, 1);
+    this.meetings.splice(index, 1);
+  }
+
   /** Takes back every hazard after the first `count`. */
   dropAfter(count: number): void {
     this.hazards.length = count;

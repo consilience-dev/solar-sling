@@ -143,6 +143,26 @@ describe('key strip', () => {
     expect(strip()).toBeNull();
   });
 
+  it('waits while the game stands still, and stands beside the hull until more counters come', async () => {
+    await mount();
+    const tutorial = ui.store.tutorial!;
+    await act(() => {
+      tutorial.prompt.value = null;
+      tutorial.shown.value = new Set(['speed', 'hull']);
+      tutorial.stop.value = { text: 'Hold', speaker: 'pilot', subject: null, until: 'anchor' };
+    });
+    expect(strip()).toBeNull();
+    await wait(20_000);
+    await act(() => {
+      tutorial.stop.value = null;
+    });
+    expect(strip()?.classList.contains('is-beside')).toBe(true);
+    await act(() => {
+      tutorial.shown.value = new Set(['speed', 'hull', 'fuel']);
+    });
+    expect(strip()?.classList.contains('is-beside')).toBe(false);
+  });
+
   it('comes back with the next run', async () => {
     await mount();
     await setMode('ending');

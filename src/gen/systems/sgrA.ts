@@ -336,7 +336,6 @@ function build(rng: Rng, p: GenParams): SystemSpec {
   const { hole, diner } = TUNING;
   const d = createDraft(rng, p, 'sgrA', {
     radius: TUNING.stageRadius,
-    palette: 'abyss',
     dir: hole.spin.sense,
   });
   if (!d.backdrop.features.includes('coreGlow')) d.backdrop.features.push('coreGlow');

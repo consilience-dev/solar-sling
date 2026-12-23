@@ -2,6 +2,7 @@ import { Color, type PerspectiveCamera, Vector3 } from 'three';
 import type { LegLandmark, LegSpec } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import { PALETTES } from '../core/palettes';
+import { bendShare, sharedBeta } from './approach';
 import type { CruisePose } from './pose';
 import { apparentSphere } from './rogues';
 import { Spark, type Sparks } from './sparks';
@@ -135,7 +136,14 @@ export class LandmarkLights {
     for (const field of fields) cloud(field, new Color(rng.pick(TUNING.tints)), TUNING.gain, false);
   }
 
-  draw(sparks: Sparks, pose: CruisePose, camera: PerspectiveCamera, time: number): void {
+  draw(
+    sparks: Sparks,
+    pose: CruisePose,
+    camera: PerspectiveCamera,
+    speed: number,
+    time: number,
+  ): void {
+    const betaAt = (z: number) => sharedBeta(pose.beta, bendShare(pose, z, speed));
     const half = Math.tan((camera.fov * Math.PI) / 360);
     const { at, beam } = this;
     const [from, to] = TUNING.fade;
@@ -145,7 +153,8 @@ export class LandmarkLights {
       if (fade === 0 || field.center.z > camera.position.z) continue;
       const radius = Math.max(field.radius, TUNING.minScreen * half * far);
       at.copy(field.center).addScaledVector(offset, radius);
-      const scale = bent ? apparentSphere(at, camera.position, pose.heading, pose.beta, at) : 1;
+      const beta = bent ? betaAt(field.center.z) : 0;
+      const scale = apparentSphere(at, camera.position, pose.heading, beta, at);
       sparks.add(Spark.Glow, at.x, at.y, at.z, radius * size * scale, tint, gain * fade);
     }
     const { lamp, pulsar } = TUNING;
@@ -155,7 +164,7 @@ export class LandmarkLights {
       sparks.add(Spark.Glow, p.x, p.y, p.z, size, this.lamp, lamp.gain * on);
     }
     for (const { center, radius } of this.pulsars) {
-      const scale = apparentSphere(center, camera.position, pose.heading, pose.beta, at);
+      const scale = apparentSphere(center, camera.position, pose.heading, betaAt(center.z), at);
       const size = Math.max(
         radius * scale,
         pulsar.minScreen * half * at.distanceTo(camera.position),

@@ -39,7 +39,7 @@ vec3 spiral(vec2 p, vec4 place, float squash, float detail, vec4 w, vec4 h, out 
   float lane = smoothstep(0.25, 0.0, abs(arm - 0.42)) * smoothstep(0.12, 0.35, r);
   // Gold at the heart, the palette in the middle, young blue-white light outside: never one hue.
   vec3 middle = mixRoot(uAcc[3], uPal[3], smoothstep(0.20, 0.5, r));
-  vec3 outside = mixRoot(uAcc[3], vec3(0.36, 0.52, 1.0), 0.65);
+  vec3 outside = mixRoot(uAcc[3], vec3(0.36, 0.48, 1.0), 0.86);
   vec3 armColor = mix(middle, outside, detail * smoothstep(0.38, 0.85, r + 0.12 * h.y));
   armColor = mix(armColor, oldLight(0.95), exp(-5.0 * r));
   armColor *= mix(armColor, vec3(1.0), 0.35);
@@ -71,6 +71,16 @@ vec3 spiral(vec2 p, vec4 place, float squash, float detail, vec4 w, vec4 h, out 
   return color;
 }
 
+/** One broad, dry brush stroke: a loaded middle, faint bristle marks, a torn end. */
+float stroke(vec2 p, vec2 dir, float offset, float width, vec4 w, vec4 h) {
+  vec2 q = p + 0.20 * w.xy;
+  float along = dot(q, dir);
+  float d = (dot(q, vec2(-dir.y, dir.x)) - offset) / width;
+  float bristles = fbm(vec2(along * 1.6, d * 6.0) + 17.0 + offset, 4);
+  float torn = smoothstep(-0.45, 0.30, fbm(vec2(along * 1.4, d * 0.6) + 40.0 * offset, 3));
+  return exp(-d * d) * torn * clamp(0.65 + 0.9 * bristles + 0.2 * h.y, 0.0, 1.3);
+}
+
 /** A broad ribbon of deep colour laid with a dry brush: a loaded edge, bristle streaks, a torn end. */
 float ribbon(vec2 p, vec2 dir, float offset, float width, vec4 w, vec4 h) {
   vec2 q = p + 0.34 * w.xy + 0.07 * w.zw;
@@ -84,11 +94,13 @@ float ribbon(vec2 p, vec2 dir, float offset, float width, vec4 w, vec4 h) {
 }
 
 vec3 paintOpen(vec2 p, vec4 w, vec4 h) {
-  // Open space is deep, not empty: two broad strokes cross it, the second thinner and cooler.
+  // Open space is quiet, not empty. Half the skies hold one broad stroke, half two marbled ribbons.
+  vec2 cross_ = normalize(uBand.xy + vec2(0.35, -0.55));
+  float offset = -0.8 * uBand.z - 0.12;
+  if (uSubject2.y < 0.5) return mixRoot(uPal[1], uPal[2], 0.55) * 0.26 * stroke(p, uBand.xy, uBand.z, 0.30, w, h);
   float first = ribbon(p, uBand.xy, uBand.z, 0.20, w, h);
-  float second = ribbon(p, normalize(uBand.xy + vec2(0.35, -0.55)), -0.8 * uBand.z - 0.12, 0.10, w, h);
-  vec3 deep = mixRoot(uPal[1], uPal[2], 0.35 + 0.65 * first);
-  return deep * 0.40 * first + mixRoot(uPal[2], uAcc[2], 0.6) * 0.20 * second;
+  float second = ribbon(p, cross_, offset, 0.10, w, h);
+  return mixRoot(uPal[1], uPal[2], 0.35 + 0.65 * first) * 0.26 * first + mixRoot(uPal[2], uAcc[2], 0.6) * 0.13 * second;
 }
 
 vec3 paintPlane(vec2 p, vec4 w, vec4 h) {

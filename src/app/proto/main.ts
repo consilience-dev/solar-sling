@@ -30,7 +30,7 @@ import {
   spentOf,
   toModel,
 } from './adapter';
-import { isTooLate } from './approach';
+import { Approach } from './approach';
 import { Coach, Drills } from './coach';
 import { type Command, commandsFor, SHAKES } from './commands';
 import { GhostRace } from './ghost-race';
@@ -81,8 +81,6 @@ const TUNING = {
   bothEngines: ['#engines', '#manual'],
   /** With this ending to its address the page draws the plain sketch, as it does where WebGL is missing. */
   sketch: '#sketch',
-  /** Seconds between two looks at the way ahead. In mist one takes some milliseconds. */
-  lookEvery: 0.15,
   /** With one of these endings to its address the page starts with that course. */
   courses: { '#corner': CORNER_AT, '#glide': GLIDE_AT } as Readonly<Record<string, number>>,
 };
@@ -192,7 +190,7 @@ class Page {
   private ticks = 0;
   /** The engine alone will not bring the ship through the next ring, and how long ago that was looked at. */
   private isTooLate = false;
-  private sinceLook = 0;
+  private readonly approach = new Approach();
   private readonly drills = new Drills();
   /** How the race stood at each ring. */
   private readonly splits: Split[] = [];
@@ -541,13 +539,13 @@ class Page {
   /** Whether the engine alone can still bring the ship through the ring that is locked. */
   private watchApproach(isFlying: boolean, dt: number): void {
     const { leg } = this.flight;
-    this.sinceLook += dt;
-    if (!isFlying || isFreeFlight(leg)) this.isTooLate = false;
-    else if (this.sinceLook >= TUNING.lookEvery) {
-      this.sinceLook = 0;
-      const { index } = this.lock;
-      this.isTooLate = isTooLate(this.flight, index === GATE ? leg.destination : leg.gates[index]!);
-    }
+    const { index } = this.lock;
+    const ring = index === GATE ? leg.destination : leg.gates[index]!;
+    this.isTooLate = this.approach.update(
+      this.flight,
+      isFlying && !isFreeFlight(leg) ? ring : null,
+      dt,
+    );
     this.view.setDriftWarning(this.isTooLate);
   }
 

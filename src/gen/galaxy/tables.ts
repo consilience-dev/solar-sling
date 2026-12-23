@@ -25,11 +25,22 @@ export const ARCHETYPE_TABLE: Record<ArchetypeId, ArchetypeInfo> = {
   pulsar: { boostFactor: 1.6, risk: 4, loot: ['exotic'] },
   blackHole: { boostFactor: 1.6, risk: 5, loot: ['exotic'] },
   xrayBinary: { boostFactor: 1.8, risk: 5, loot: ['exotic', 'fuel'] },
-  binaryBlackHole: { boostFactor: 2.5, risk: 5, loot: ['exotic'] },
+  binaryBlackHole: { boostFactor: 1.5, risk: 5, loot: ['exotic'] },
   cluster: { boostFactor: 1.3, risk: 3, loot: ['scrap', 'snacks', 'boost'] },
   outpost: { boostFactor: 0, risk: 1, loot: [] },
   sgrA: { boostFactor: 0, risk: 5, loot: [] },
 };
+
+/**
+ * A first run (FB3 §10): home, one stop with a signature of its own, a choice between a fast and a safe
+ * stop, the Diner. One option is drawn for every entry.
+ */
+export const FIRST_RUN: ReadonlyArray<ReadonlyArray<readonly ArchetypeId[]>> = [
+  [['sunlike']],
+  [['binary', 'hotJupiter']],
+  [['pulsar'], ['outpost', 'redGiant']],
+  [['sgrA']],
+];
 
 /** 06-galaxy-and-systems §2, percent. */
 export const REGION_WEIGHTS: Record<RegionId, Partial<Record<ArchetypeId, number>>> = {
@@ -94,13 +105,25 @@ export const REGION_WEIGHTS: Record<RegionId, Partial<Record<ArchetypeId, number
     blackHole: 10,
     binaryBlackHole: 6,
   },
-  cmz: { blueGiant: 30, pulsar: 15, cluster: 25, xrayBinary: 15, binaryBlackHole: 15 },
+  // The red giants are the only safe stops there. Old giants are common around the real centre too.
+  cmz: {
+    blueGiant: 24,
+    pulsar: 12,
+    cluster: 20,
+    xrayBinary: 12,
+    binaryBlackHole: 12,
+    redGiant: 20,
+  },
+  // Both giants are seen around the real centre. Without them a route from a cluster has only fast stops,
+  // and without the red ones no route could end on a safe stop.
   nuclearCluster: {
     pulsar: 10,
-    cluster: 35,
-    xrayBinary: 15,
-    blackHole: 20,
-    binaryBlackHole: 20,
+    cluster: 30,
+    xrayBinary: 10,
+    blackHole: 15,
+    binaryBlackHole: 15,
+    blueGiant: 10,
+    redGiant: 10,
   },
   sgrA: {},
 };

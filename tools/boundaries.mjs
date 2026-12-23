@@ -19,6 +19,40 @@ const RULES = {
   app: { any: true },
 };
 
+/** The racing game's own folders. */
+const RACE = [
+  ...['app/proto/', 'gen/momentum/', 'render/momentum/', 'ui/race/'],
+  ...['sim/flight/', 'sim/ghosts/', 'sim/map/', 'sim/modes/', 'sim/momentum/'],
+];
+/**
+ * All that the race may import, so that it needs nothing of the earlier game, which is kept but hidden
+ * (FB4 section 2). A name that ends in / is a whole folder. `sim` goes once the race imports its folders by name.
+ */
+const RACE_MAY_IMPORT = [
+  ...RACE,
+  ...[
+    'app/controls/',
+    'audio/',
+    'contracts/',
+    'core/',
+    'sim',
+    'sim/index',
+    'ui/base.css',
+    'ui/fonts',
+    'ui/tokens.css',
+  ],
+  ...[
+    'render/bodies/star/',
+    'render/core/',
+    'render/cruise/',
+    'render/relativity/',
+    'render/ship/',
+    'render/shots/types',
+  ],
+];
+const within = (path, places) =>
+  places.some((p) => (p.endsWith('/') ? `${path}/`.startsWith(p) : path === p));
+
 const DMATH = 'core/dmath.ts';
 
 /**
@@ -215,7 +249,8 @@ export function checkSource(file, src) {
   }
   const isTest = /\.test\.tsx?$/.test(file);
 
-  if (!rule.any) {
+  const inRace = within(file, RACE) && !isTest;
+  if (!rule.any || inRace) {
     const text = strip(src, { strings: false });
     const imports =
       /\bimport\s*\(\s*(['"`])([^'"`]+)\1|(?:^|[;}\n])\s*(?:import|export)\b[^'"`;=]*?\bfrom\s*(['"])([^'"]+)\3|(?:^|[;}\n])\s*import\s*(['"])([^'"]+)\5/g;
@@ -227,14 +262,18 @@ export function checkSource(file, src) {
         const target = resolve(file, spec)?.replace(/\.(ts|tsx|js)$/, '');
         const to = target?.split('/')[0];
         const ok =
+          rule.any ||
           to === folder ||
           (to !== undefined && rule.folders.includes(to)) ||
           (target !== undefined && rule.files?.includes(target));
         const layered = ok ? layerProblem(file, target) : null;
         if (!ok) add(line, `${folder} may not import '${raw}'`);
         else if (layered) add(line, `${layered} ('${raw}')`);
+        else if (inRace && target !== undefined && !within(target, RACE_MAY_IMPORT))
+          add(line, `the race may not import '${raw}'`);
       } else {
         const ok =
+          rule.any ||
           rule.packages?.some((p) => spec === p || spec.startsWith(`${p}/`)) ||
           (isTest && (spec === 'vitest' || spec.startsWith('node:')));
         if (!ok) add(line, `${folder} may not import package '${raw}'`);

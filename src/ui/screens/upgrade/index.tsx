@@ -6,7 +6,8 @@ import { derive } from '@/core';
 import { Button, Panel, Screen } from '../../components/controls';
 import { HexNutIcon, StarIcon } from '../../components/icons';
 import { useStore } from '../../context';
-import { Backdrop } from './backdrop';
+import { RouteStrip } from '../../journey';
+import { Backdrop } from '../../paint/backdrop';
 import { canBuy, OfferCard } from './card';
 import { type Remark, remarkOn } from './remarks';
 import { doggyBag } from './state';
@@ -27,7 +28,21 @@ const TUNING = {
 /** The accessible name the interface shell announces. */
 const LABEL = 'Upgrades';
 
-const slotKey = (card: UpgradeCard): string => `${card.kind}:${card.id}`;
+const slotKey = (card: UpgradeCard): string => `${card.kind}:${card.id}:${card.level}`;
+
+/**
+ * The cards as they were dealt, with their present place in the offer, or -1 once taken. A taken card
+ * leaves a "sold" sign, so nothing moves and the number keys keep their meaning. New cards start afresh.
+ */
+function useStock(offer: UpgradeOffer) {
+  const stock = useRef<UpgradeCard[]>(offer.cards);
+  const dealt = new Set(stock.current.map(slotKey));
+  if (!offer.cards.every((c) => dealt.has(slotKey(c)))) stock.current = offer.cards;
+  return stock.current.map((card, i) => {
+    const index = offer.cards.findIndex((c) => slotKey(c) === slotKey(card));
+    return { card: offer.cards[index] ?? card, index, hotkey: i + 1 };
+  });
+}
 
 /**
  * Sends each choice once. An answer locks the offer until the app shows a new one, so a double click
@@ -115,28 +130,37 @@ function Reroll({ run, offer }: Pick<OfferProps, 'run' | 'offer'>) {
   );
 }
 
+/** What the ship carries, and how far it still has to go. */
+function OfferSide({ run }: { run: RunState }) {
+  return (
+    <div class="offer-side">
+      <Purse run={run} />
+      <RouteStrip />
+    </div>
+  );
+}
+
 function PickOne({ run, offer, remark, choose }: OfferProps) {
   const stage = run.history.at(-1);
   const { map } = useStore().data.value;
   const boostFactor = map?.nodes.find((n) => n.id === stage?.nodeId)?.boostFactor ?? 1;
-  const first = offer.cards.findIndex((card) => canBuy(card, run));
-  const isDraft =
-    stage?.medal !== undefined &&
-    offer.cards.every(({ cost }) => cost.scrap === 0 && cost.exotic === 0);
-  const medal = stage?.medal ?? 0;
-  const hasFreeDeal = offer.reroll?.scrap === 0 && offer.reroll.exotic === 0;
-  const line = medal === 3 && !hasFreeDeal ? TEXT.goldDealt : TEXT.draft[medal];
-  const subtitle = isDraft ? line : UI.upgrade.subtitle;
+  // The tip is a gift and never for sale, so it leaves the table with the free pick, taken or not.
+  const slots = useStock(offer).filter(({ card, index }) => index >= 0 || card.id !== 'tip');
+  const first = slots.find(({ card, index }) => index >= 0 && canBuy(card, run));
+  const medal = stage?.medal;
+  // The cards get their prices once the free one is picked.
+  const isFree = offer.cards.every(({ cost }) => cost.scrap === 0 && cost.exotic === 0);
+  const isSelling = medal !== undefined && !isFree;
+  const title = offer.cards.length === 1 ? UI.upgrade.titleSingle : UI.upgrade.title;
+  const line = medal === undefined ? UI.upgrade.subtitle : TEXT.draft[medal];
   return (
     <>
       <header class="offer-head">
         <div>
-          <h2 class="ui-heading">
-            {offer.cards.length === 1 ? UI.upgrade.titleSingle : UI.upgrade.title}
-          </h2>
-          <p>{subtitle}</p>
+          <h2 class="ui-heading">{isSelling ? TEXT.buyTitle : title}</h2>
+          <p aria-live="polite">{isSelling ? TEXT.buyMore : line}</p>
         </div>
-        <Purse run={run} />
+        <OfferSide run={run} />
       </header>
       {stage && (
         <section class="offer-report">
@@ -144,22 +168,28 @@ function PickOne({ run, offer, remark, choose }: OfferProps) {
           {remark && <CrewRemark remark={remark} />}
         </section>
       )}
-      <div class="offer-cards" data-count={offer.cards.length}>
-        {offer.cards.map((card, i) => (
+      <div data-point="offers" class="offer-cards" data-count={slots.length}>
+        {slots.map(({ card, index, hotkey }) => (
           <OfferCard
-            key={i}
+            key={slotKey(card)}
             card={card}
             run={run}
-            hotkey={i + 1}
-            autofocus={i === first}
-            onPick={() => choose(i)}
+            hotkey={hotkey}
+            sold={index < 0}
+            autofocus={hotkey === first?.hotkey}
+            onPick={() => choose(index)}
           />
         ))}
       </div>
       <div class="offer-actions">
         <Reroll run={run} offer={offer} />
-        <Button class="offer-leave" autofocus={first < 0} onClick={() => choose(null)}>
-          {UI.upgrade.skip}
+        <Button
+          variant={isSelling ? 'primary' : undefined}
+          class="offer-leave"
+          autofocus={!first}
+          onClick={() => choose(null)}
+        >
+          {isSelling ? TEXT.flyOn : UI.upgrade.skip}
         </Button>
       </div>
     </>
@@ -167,13 +197,7 @@ function PickOne({ run, offer, remark, choose }: OfferProps) {
 }
 
 function Kiosk({ run, offer, remark, choose }: OfferProps) {
-  // The stock as it was on arrival: a bought card leaves a "sold" sign, so nothing moves and the
-  // number keys keep their meaning.
-  const stock = useRef<UpgradeCard[]>(offer.cards);
-  const slots = stock.current.map((card, i) => {
-    const index = offer.cards.findIndex((c) => slotKey(c) === slotKey(card));
-    return { card: offer.cards[index] ?? card, index, hotkey: i + 1 };
-  });
+  const slots = useStock(offer);
   const first = slots.find(({ card, index }) => index >= 0 && canBuy(card, run));
   const shelf = (wanted: (card: UpgradeCard) => boolean) =>
     slots
@@ -195,13 +219,15 @@ function Kiosk({ run, offer, remark, choose }: OfferProps) {
       <div class="kiosk-awning" aria-hidden="true" />
       <header class="offer-head">
         <h2 class="ui-heading">{UI.upgrade.kioskTitle}</h2>
-        <Purse run={run} />
+        <OfferSide run={run} />
       </header>
       <div class="kiosk-talk">
         {isGift && <DoggyBag snacks={doggyBag.value} />}
         {remark && <CrewRemark remark={remark} />}
       </div>
-      <div class="kiosk-shelf">{shelf((card) => card.kind !== 'supply')}</div>
+      <div class="kiosk-shelf" data-point="offers">
+        {shelf((card) => card.kind !== 'supply')}
+      </div>
       <div class="kiosk-counter">
         <h3 class="ui-sr">{TEXT.supplies}</h3>
         {shelf((card) => card.kind === 'supply')}
@@ -218,7 +244,7 @@ function Kiosk({ run, offer, remark, choose }: OfferProps) {
   );
 }
 
-/** What the player buys between stages: one of three cards, or anything at a snack kiosk. */
+/** What the player buys between stages: one card for free and more for a price, or anything at a snack kiosk. */
 export function UpgradeScreen() {
   const { run, offer, nextSystem } = useStore().data.value;
   const choose = useChoice(offer);

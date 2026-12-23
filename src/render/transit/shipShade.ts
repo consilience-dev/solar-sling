@@ -12,7 +12,11 @@ export function createShipShade(): Mesh<PlaneGeometry, ShaderMaterial> {
     new ShaderMaterial({
       name: 'ship-shade',
       glslVersion: GLSL3,
-      uniforms: { uDarkness: { value: TUNING.darkness }, uHalo: { value: TUNING.halo } },
+      uniforms: {
+        uDarkness: { value: TUNING.darkness },
+        uHalo: { value: TUNING.halo },
+        uStrength: { value: 1 },
+      },
       vertexShader: `out vec2 vUv;
         void main() {
           vUv = position.xy;
@@ -20,12 +24,13 @@ export function createShipShade(): Mesh<PlaneGeometry, ShaderMaterial> {
         }`,
       fragmentShader: `uniform float uDarkness;
         uniform float uHalo;
+        uniform float uStrength;
         in vec2 vUv;
         out vec4 outColor;
         void main() {
           float r = length(vUv);
-          float pool = uDarkness * (1.0 - smoothstep(0.25, 1.0, r));
-          float edge = uHalo * exp(-pow((r - 0.62) * 9.0, 2.0));
+          float pool = uStrength * uDarkness * (1.0 - smoothstep(0.25, 1.0, r));
+          float edge = uStrength * uHalo * exp(-pow((r - 0.62) * 9.0, 2.0));
           outColor = vec4(vec3(0.42, 0.8, 1.0) * edge + vec3(0.004, 0.004, 0.02) * pool, pool);
         }`,
       transparent: true,

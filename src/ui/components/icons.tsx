@@ -10,7 +10,18 @@ function Svg({ children, class: extra = '' }: { children: ComponentChildren; cla
   );
 }
 
+/** The even outline of everything drawn in the interface. */
+const INK = '#1d1642';
 const DARK = 'rgba(8, 8, 28, 0.75)';
+
+/** A solid thing in three tones of `currentColor`: ink outline, face, lit upper edge, shaded lower edge. */
+const Solid = ({ shape, lit, shade }: { shape: string; lit: string; shade: string }) => (
+  <>
+    <path fill="currentColor" stroke={INK} stroke-width="2" stroke-linejoin="round" d={shape} />
+    <path fill="#fff" opacity=".55" d={lit} />
+    <path fill={INK} opacity=".3" d={shade} />
+  </>
+);
 
 export const DropletIcon = () => (
   <Svg>
@@ -80,21 +91,38 @@ export const MeritStarIcon = () => (
 );
 export const MedalIcon = () => (
   <Svg>
-    <path fill="currentColor" opacity=".55" d="M5 1h5.500l3 7h-5.500zM19 1h-5.500l-3 7h5.500z" />
-    <circle cx="12" cy="15" r="7.5" fill="currentColor" />
-    <circle cx="12" cy="15" r="4.6" fill="none" stroke="#1a1240" stroke-width="1.3" opacity=".6" />
+    <path
+      fill="currentColor"
+      stroke={INK}
+      stroke-width="1.6"
+      stroke-linejoin="round"
+      d="M4.500 1.200h5l2.500 6 2.500-6h5l-3.700 8.300h-7.600z"
+    />
+    <path fill={INK} opacity=".3" d="M12 7.200l2.500-6h5l-3.700 8.300h-2.800z" />
+    <circle cx="12" cy="15" r="7.200" fill="currentColor" stroke={INK} stroke-width="1.8" />
+    <path
+      fill={INK}
+      opacity=".25"
+      d="M18.300 15a6.300 6.300 0 0 1-10.800 4.400 7.500 7.500 0 0 0 8.900-9 6.300 6.300 0 0 1 1.900 4.600z"
+    />
+    <circle cx="10.200" cy="13.200" r="2.900" fill="#fff" opacity=".6" />
   </Svg>
 );
 export const ChevronIcon = () => (
   <Svg>
-    <path fill="currentColor" d="M12 3.500l9.5 9.200v6.600L12 10.600l-9.5 8.700v-6.600z" />
+    <Solid
+      shape="M12 3.500l9.500 9.200v6.600L12 10.600l-9.500 8.700v-6.600z"
+      lit="M12 3.500l9.500 9.200v2.200L12 5.900l-9.500 9v-2.200z"
+      shade="M12 10.600l9.500 8.700v-2.200L12 8.400l-9.500 8.700v2.200z"
+    />
   </Svg>
 );
 export const PlusIcon = () => (
   <Svg>
-    <path
-      fill="currentColor"
-      d="M8.6 2.500h6.800v6.100h6.100v6.800h-6.100v6.100H8.600v-6.100H2.500V8.600h6.100z"
+    <Solid
+      shape="M8.600 2.500h6.800v6.100h6.100v6.800h-6.100v6.100H8.600v-6.100H2.500V8.600h6.100z"
+      lit="M8.600 2.500h6.800v2.100h-4.700v6.100H4.600v4.700H2.500V8.600h6.100z"
+      shade="M15.400 21.500H8.600v-2.100h4.700v-6.100h6.100V8.600h2.100v6.800h-6.100z"
     />
   </Svg>
 );

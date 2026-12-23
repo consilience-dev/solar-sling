@@ -88,7 +88,7 @@ describe('free flight', () => {
     fly(slow, 500);
     expect(slow.w).toBe(BALANCE.run.minW);
     expect(slow.bearing).toBeCloseTo(0.2, 9);
-    const fast = place(launch(arena()), 0, 0, 0.2, 3.55);
+    const fast = place(launch(arena()), 0, 0, 0.2, 3.58);
     fly(fast, 1, { ...COAST, boost: true });
     expect(fast.w).toBe(BALANCE.run.maxW);
   });

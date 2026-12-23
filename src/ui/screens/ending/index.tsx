@@ -2,19 +2,22 @@ import './ending.css';
 import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
-import { DIFFICULTIES, ENDINGS, fill, RUN_LENGTHS, UI } from '@/content';
+import { CREW, DIFFICULTIES, ENDINGS, fill, RUN_LENGTHS, UI } from '@/content';
 import { DEFAULT_BALANCE, type GalaxyMap, type RunState } from '@/contracts';
 import { cosh, tanh } from '@/core';
 import { Button, Panel, Screen } from '../../components/controls';
-import { MEDAL_NAMES, type Medal, MedalIcon, MedalStar } from '../../components/medal';
+import { MEDAL_NAMES, type Medal, MedalStar, StageStars } from '../../components/medal';
 import { useStore } from '../../context';
 import { formatBeta, formatDw, formatGamma, formatInt, formatLy, formatStock } from '../../format';
+import { Backdrop } from '../../paint/backdrop';
+import type { TripLength } from '../../store';
+import { isShortRun } from '../map/route';
 import { lessonOf } from './lesson';
-import { type Ending, paintEnding } from './scenes';
+import { type Ending, paintEnding, paletteOf } from './scenes';
 import { scoreLines } from './score';
 import { shareText } from './share';
-import { bests, type Seat, seat, type Table, tally } from './state';
-import { ARRIVAL, TABLES, TEXT } from './text';
+import { bests, isTowed, missesSpicyPaint, type Seat, seat, type Table, tally } from './state';
+import { ARRIVAL, TABLES, TEXT, TOWED } from './text';
 
 export { type Bests, bests, type Seat, seat, type Table, type Tally, tally } from './state';
 
@@ -74,15 +77,18 @@ function Row({
   label,
   note,
   strong = false,
+  fold,
   children,
 }: {
   label: string;
   note?: string | null;
   strong?: boolean;
+  /** `small` rows give way to the one `sum` row on short screens. */
+  fold?: 'small' | 'sum';
   children: ComponentChildren;
 }) {
   return (
-    <div class="receipt-row" data-strong={strong ? '' : undefined}>
+    <div class="receipt-row" data-strong={strong ? '' : undefined} data-fold={fold}>
       <dt>
         {label}
         {note && <small>{note}</small>}
@@ -93,10 +99,11 @@ function Row({
 }
 
 /** Which table the stars bought, and how far away the next one was. */
-function TableCard({ table, stars, onOffer }: Seat) {
+function TableCard({ table, stars, onOffer, towed }: Seat & { towed: boolean }) {
   const [, booth, chef] = DEFAULT_BALANCE.medals.tableFractions;
   const goal = { counter: booth, booth: chef, chef: null }[table];
-  const missing = goal === null ? 0 : Math.ceil(goal * onOffer) - stars;
+  // More stars would not have changed the seat of a towed crew.
+  const missing = goal === null || towed ? 0 : Math.ceil(goal * onOffer) - stars;
   return (
     <div class="ending-table" data-table={table}>
       <h3>{TABLES[table].name}</h3>
@@ -109,13 +116,15 @@ function TableCard({ table, stars, onOffer }: Seat) {
           </small>
         )}
       </p>
-      <div class="ending-meter" aria-hidden="true">
-        <i style={{ width: `${Math.min(100, (stars / onOffer) * 100)}%` }} />
-        {[booth, chef].map((at) => (
-          <s key={at} style={{ left: `${at * 100}%` }} />
-        ))}
-      </div>
-      <p>{TABLES[table].note}</p>
+      {!towed && (
+        <div class="ending-meter" aria-hidden="true">
+          <i style={{ width: `${Math.min(100, (stars / onOffer) * 100)}%` }} />
+          {[booth, chef].map((at) => (
+            <s key={at} style={{ left: `${at * 100}%` }} />
+          ))}
+        </div>
+      )}
+      <p data-flavour={towed ? undefined : ''}>{towed ? TOWED.table : TABLES[table].note}</p>
     </div>
   );
 }
@@ -133,7 +142,7 @@ function Medals({ run }: { run: RunState }) {
       <span class="receipt-medals">
         {won.map(({ medal, n }) => (
           <span key={medal}>
-            <MedalIcon medal={medal} />
+            <StageStars medal={medal} />
             <span class="ui-sr">{MEDAL_NAMES[medal]}</span>×{n}
           </span>
         ))}
@@ -148,6 +157,7 @@ function Receipt({ run, map }: { run: RunState; map: GalaxyMap | null }) {
   const isWon = run.status === 'won';
   const score = Math.round(run.score);
   const lines = scoreLines(run, map, tally.value, DEFAULT_BALANCE);
+  const small = lines.filter((line) => line.isSmall);
   const best = config.daily ? bests.value.daily : bests.value.score;
   const isBest = score > 0 && (best === null || score > best);
   const bestSling = Math.max(0, ...run.history.map((stage) => stage.bestSling));
@@ -159,7 +169,7 @@ function Receipt({ run, map }: { run: RunState; map: GalaxyMap | null }) {
         <p>
           {config.daily
             ? fill(TEXT.daily, { date: config.daily })
-            : `${RUN_LENGTHS[config.length].name}, ${DIFFICULTIES[config.difficulty].name}`}
+            : `${RUN_LENGTHS[tripOf(run, map)].name}, ${DIFFICULTIES[config.difficulty].name}`}
           <br />
           {fill(TEXT.seed, { seed: config.seed })}
         </p>
@@ -183,10 +193,20 @@ function Receipt({ run, map }: { run: RunState; map: GalaxyMap | null }) {
       </dl>
       <dl class="receipt-score">
         {lines.map((line) => (
-          <Row key={line.label} label={line.label} note={line.count}>
+          <Row
+            key={line.label}
+            label={line.label}
+            note={line.count}
+            fold={line.isSmall ? 'small' : undefined}
+          >
             {formatInt(line.points)}
           </Row>
         ))}
+        {small.length > 0 && (
+          <Row label={TEXT.lines.style} fold="sum">
+            {formatInt(small.reduce((sum, line) => sum + line.points, 0))}
+          </Row>
+        )}
         <Row strong label={UI.ending.score}>
           <CountUp value={score} />
         </Row>
@@ -202,9 +222,9 @@ function Receipt({ run, map }: { run: RunState; map: GalaxyMap | null }) {
   );
 }
 
-function Share({ run }: { run: RunState }) {
+function Share({ run, trip }: { run: RunState; trip: TripLength }) {
   const state = useSignal<'idle' | 'done' | 'failed'>('idle');
-  const text = shareText(run);
+  const text = shareText(run, trip);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -228,6 +248,10 @@ function Share({ run }: { run: RunState }) {
     </>
   );
 }
+
+/** A short run is a snack run by its config. Only its map tells. */
+const tripOf = ({ config }: RunState, map: GalaxyMap | null): TripLength =>
+  config.length === 'snack' && map && isShortRun(map) ? 'short' : config.length;
 
 /** Runs one of several actions, once, and not in the first moment. */
 function useOnce() {
@@ -257,36 +281,47 @@ export function EndingScreen() {
     );
   }
   const { seed, difficulty, length, daily, reason } = run.config;
-  const ending: Ending = run.status === 'active' ? 'abandoned' : run.status;
+  const ending = run.status === 'active' ? 'abandoned' : run.status;
   const isWon = ending === 'won';
+  const towed = isTowed(run);
+  const towLine = TOWED.lines[Math.abs(seed) % TOWED.lines.length]!;
   const text = ENDINGS[ending];
   const summary = text.summaries[Math.abs(seed) % text.summaries.length];
+  const trip = tripOf(run, map);
   const start = (again: boolean) =>
     once(() =>
       actions.startRun({
         seed: again && !daily ? seed : null,
         difficulty,
-        length,
+        // Whoever has found the Diner on the short way is ready for a longer one.
+        length: again || !isWon ? trip : length,
         daily: again && daily !== null,
       }),
     );
   return (
-    <Screen label={LABEL} dim class="ending">
-      <div class="ending-page" data-ending={ending} data-interactive>
+    <Screen label={LABEL} class="ending">
+      <Backdrop palette={paletteOf(ending)} seed={seed} />
+      <div class="ending-page" data-ending={towed ? 'towed' : ending} data-interactive>
         <div class="ending-story">
-          <Scene ending={ending} table={seat.value?.table ?? 'booth'} />
+          <Scene ending={towed ? 'towed' : ending} table={seat.value?.table ?? 'booth'} />
           <div class="ending-words">
-            <h2 class="ui-heading">{text.heading}</h2>
+            <h2 class="ui-heading">{towed ? TOWED.heading : text.heading}</h2>
             {isWon ? (
               <>
-                <ul class="ending-order">
-                  {ARRIVAL[reason].map((line, i) => (
-                    <li key={line} style={{ '--i': i }}>
-                      {line}
-                    </li>
-                  ))}
-                </ul>
-                {seat.value ? <TableCard {...seat.value} /> : <p>{summary}</p>}
+                {towed ? (
+                  <p class="ending-quote">
+                    <b>{CREW[towLine.speaker].name}</b> {towLine.text}
+                  </p>
+                ) : (
+                  <ul class="ending-order">
+                    {ARRIVAL[reason].map((line, i) => (
+                      <li key={line} style={{ '--i': i }}>
+                        {line}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {seat.value ? <TableCard {...seat.value} towed={towed} /> : <p>{summary}</p>}
                 <p class="ending-time">
                   {fill(TEXT.dilation, {
                     ship: formatInt(run.shipYears),
@@ -294,6 +329,7 @@ export function EndingScreen() {
                   })}{' '}
                   <b>{TEXT.held}</b>
                 </p>
+                {missesSpicyPaint.value && <p>{TEXT.spicyPaint}</p>}
               </>
             ) : (
               <>
@@ -313,7 +349,7 @@ export function EndingScreen() {
               {UI.ending.newRun}
             </Button>
             <Button onClick={start(true)}>{daily ? TEXT.retryDaily : UI.ending.sameSeed}</Button>
-            <Share run={run} />
+            <Share run={run} trip={trip} />
             <Button onClick={once(() => actions.backToTitle())}>{UI.ending.title}</Button>
           </div>
         </div>

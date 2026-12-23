@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CruisePolicy } from '@/contracts/bots';
 import { cruise } from '@/sim';
 import { createBlindPilot, createLatePilot, fly } from './pilots';
-import { balance, cases, nameOf } from './testing';
+import { balance, cases, casesOf, mapOf, nameOf } from './testing';
 
 /** Hundreds of simulated flights take longer than the default limit on a busy machine. */
 const SLOW = 120_000;
@@ -70,13 +70,22 @@ describe('flying the generated legs', () => {
     expect(lost).toBeLessThan(0.05);
   });
 
-  it('never takes a full hull on the first leg of a run', { timeout: SLOW }, () => {
-    for (const c of cases.filter(({ map, node }) => map.nodes[node]!.layer === 0)) {
+  it('never takes a full hull on the first leg of a run, not even a Spicy one', {
+    timeout: SLOW,
+  }, () => {
+    const least = balance.run.start.hull + balance.difficulty.spicy.hullBonus;
+    // Maps whose first leg used to cost three hull points.
+    const worst = [
+      ...[84, 112, 129, 131, 159].map((seed) => mapOf(seed, seed % 2 ? 'snack' : 'full')),
+      // A burning cloud between two rocks, a bounce off a body, and rocks that come later than on paper.
+      ...[28, 30, 84, 93, 120].map((seed) => mapOf(seed, 'snack')),
+    ].flatMap(casesOf);
+    for (const c of [...cases, ...worst].filter(({ map, node }) => map.nodes[node]!.layer === 0)) {
       for (const { to, bearing } of c.edges) {
         for (const pilot of [idle, createBlindPilot()]) {
           for (const speed of [0.7, 1, 1.25]) {
             const end = fly(c.leg, to, bearing, c.w * speed, balance, pilot);
-            expect(end.damageTaken, nameOf(c)).toBeLessThan(balance.run.start.hull);
+            expect(end.damageTaken, nameOf(c)).toBeLessThan(least);
           }
         }
       }

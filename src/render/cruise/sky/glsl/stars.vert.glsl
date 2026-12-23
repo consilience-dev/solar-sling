@@ -3,7 +3,10 @@
 uniform float uPixelScale; // pixels per pixel of a 1080-line screen
 uniform float uDensity;
 uniform float uRelEye;
-in vec4 aStar;             // far star: direction, -1. Near star: its slot in the cell grid, random number
+uniform float uProgress;   // 0 at the start of the leg, 1 at its end
+uniform samplerCube uGasA;  // sky.frag's maps: z is the dust in front of the far stars
+uniform samplerCube uGasB;
+in vec4 aStar;             // far star: direction, -1 (-2 and -3: only near the start and the end of the leg). Near star: its slot in the cell grid, random number
 in vec3 aLight;            // temperature K, brightness, density at which the star appears
 #ifdef PROBE
 out vec3 vSeen;
@@ -14,6 +17,9 @@ out float vSize;
 
 void main() {
   float flux = aLight.y * smoothstep(aLight.z, aLight.z + DENSITY_FADE, uDensity);
+  if (aStar.w < 0.0)
+    flux *= exp(-mix(textureLod(uGasA, aStar.xyz, 0.0).z, textureLod(uGasB, aStar.xyz, 0.0).z, uProgress));
+  if (aStar.w < -1.5) flux *= aStar.w > -2.5 ? 1.0 - uProgress : uProgress;
   vec3 offset = aStar.xyz * FAR_DISTANCE;
   if (aStar.w >= 0.0) {
     // The grid of cells follows the ship. A cell left behind becomes a new one ahead, and the

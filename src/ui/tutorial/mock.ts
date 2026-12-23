@@ -8,9 +8,17 @@ export function createMockTutorial(): TutorialStore {
     hint: signal(null),
     seenHints: signal(new Set()),
     assists: signal(NO_ASSISTS),
+    stop: signal(null),
+    spot: signal(null),
+    tags: signal([]),
+    ship: signal(null),
+    shown: signal(null),
     actions: {
       skip: () => {
         store.prompt.value = null;
+      },
+      next: () => {
+        store.stop.value = null;
       },
       startSchool: () => {},
       setAssists: (change) => {

@@ -1,5 +1,5 @@
 import './hud.css';
-import { type ReadonlySignal, useComputed } from '@preact/signals';
+import { useComputed } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { BigNumber } from '../components/big-number';
@@ -16,7 +16,6 @@ import {
   StarIcon,
 } from '../components/icons';
 import { useStore } from '../context';
-import type { FlightHud } from '../cruise-moves';
 import {
   formatBeta,
   formatGamma,
@@ -26,6 +25,11 @@ import {
   formatRations,
   fraction,
 } from '../format';
+import { RouteStrip } from '../journey';
+import type { PanelName } from '../tutorial/model';
+import { Counter, useShown } from '../tutorial/shown';
+import { ShipGauges } from './ship-gauges';
+import { useHud } from './use-hud';
 
 const TUNING = {
   /** Right end of the speed bar. */
@@ -40,14 +44,6 @@ const TUNING = {
 /** Index is the medal in the model. */
 const MEDALS = ['No medal yet', 'Bronze', 'Silver', 'Gold'] as const;
 
-/**
- * One value derived from the HUD model. The app replaces the model every frame, but a component
- * re-renders only when its own derived value changes, and text and styles update without rendering.
- */
-function useHud<T>(select: (h: FlightHud) => T): ReadonlySignal<T> {
-  const { hud } = useStore();
-  return useComputed(() => select(hud.value));
-}
 const percent = (v: number) => `${(v * 100).toFixed(1)}%`;
 
 function SpeedBlock() {
@@ -61,6 +57,7 @@ function SpeedBlock() {
     <section
       class={`hud-block hud-speed ${isMaxed && !isBraking ? 'is-redline' : ''}`}
       aria-label="Speed"
+      data-point="speed"
     >
       <div class="hud-speed-value">
         <BigNumber class="hud-huge" text={beta.value} />
@@ -97,7 +94,7 @@ function NamesBlock() {
   const total = useHud((h) => (h.mode === 'cruise' ? h.ringsTotal : 0)).value;
   const cruising = useHud((h) => h.mode === 'cruise').value;
   return (
-    <section class="hud-block hud-names" aria-label="Location">
+    <section class="hud-block hud-names" aria-label="Location" data-point="place">
       <p class="hud-system">
         {cruising && <span class="hud-dim">to </span>}
         {system}
@@ -119,6 +116,7 @@ function NamesBlock() {
           rings
         </p>
       )}
+      <RouteStrip />
     </section>
   );
 }
@@ -151,32 +149,34 @@ function JourneyBlock() {
   const cruising = useHud((h) => h.mode === 'cruise').value;
   return (
     <div class="hud-journey">
-      <section class="hud-block" aria-label="Journey">
-        <p class="hud-distance">
-          <span class="ui-num hud-large">{distance}</span> <span class="hud-unit">ly</span>
-        </p>
-        <p class="hud-label">to Sgr A*</p>
-        <dl class="hud-clocks">
-          {cruising && (
-            <>
-              <dt>Ship time</dt>
-              <dd>
-                <span class="ui-num">{ship}</span> yr
-              </dd>
-              <dt>Galaxy time</dt>
-              <dd>
-                <span class="ui-num">{galaxy}</span> yr
-              </dd>
-            </>
-          )}
-          {hasScore && (
-            <>
-              <dt>Score</dt>
-              <dd class="ui-num">{score}</dd>
-            </>
-          )}
-        </dl>
-      </section>
+      <Counter name="journey">
+        <section class="hud-block" aria-label="Journey" data-point="journey">
+          <p class="hud-distance">
+            <span class="ui-num hud-large">{distance}</span> <span class="hud-unit">ly</span>
+          </p>
+          <p class="hud-label">to the Diner</p>
+          <dl class="hud-clocks">
+            {cruising && (
+              <>
+                <dt>Ship time</dt>
+                <dd>
+                  <span class="ui-num">{ship}</span> yr
+                </dd>
+                <dt>Galaxy time</dt>
+                <dd>
+                  <span class="ui-num">{galaxy}</span> yr
+                </dd>
+              </>
+            )}
+            {hasScore && (
+              <>
+                <dt>Score</dt>
+                <dd class="ui-num">{score}</dd>
+              </>
+            )}
+          </dl>
+        </section>
+      </Counter>
       <button
         type="button"
         class="hud-pause"
@@ -267,10 +267,14 @@ function Pips({
 function ShipBlock() {
   const hull = useHud((h) => h.hull).value;
   const maxHull = useHud((h) => h.maxHull).value;
+  // Nobody has to be told to look at a dial that has just turned red.
+  const isHot = useHud((h) => h.heat >= TUNING.hot || h.tetherHeat >= TUNING.hot).value;
   return (
     <section class="hud-block hud-ship" aria-label="Ship condition">
-      <HeatDial />
-      <div>
+      <Counter name="heat" isUrgent={isHot}>
+        <HeatDial />
+      </Counter>
+      <div data-point="hull">
         <p class="hud-label">{hull <= 1 ? 'Hull critical' : 'Hull'}</p>
         <Pips
           label="Hull"
@@ -304,6 +308,7 @@ function DodgeGauge() {
   if (!cruising) return null;
   return (
     <div
+      data-point="dodge"
       class={`hud-dodge ${ready ? 'is-ready' : ''}`}
       role="img"
       aria-label={ready ? 'Dodge ready' : 'Dodge recharging'}
@@ -362,54 +367,84 @@ function SnackRows() {
 }
 
 function SuppliesBlock() {
+  const { tutorial } = useStore();
+  const shown = tutorial?.shown.value;
+  // Beside the ship while there is one to stand beside.
+  const isAtShip = useComputed(() => tutorial?.ship.value != null).value;
+  const cruising = useHud((h) => h.mode === 'cruise').value;
   const hungry = useHud((h) => !h.hungerOff).value;
   const fuel = useHud((h) => formatInt(h.fuel));
   const fuelBar = useHud((h) => `--fill: ${percent(fraction(h.fuel, h.maxFuel))}`);
   const lowFuel = useHud((h) => fraction(h.fuel, h.maxFuel) <= TUNING.lowFuel).value;
   const boost = useHud((h) => Math.floor(h.boost)).value;
   const maxBoost = useHud((h) => h.maxBoost).value;
+  const isTold = (name: PanelName) => !shown || shown.has(name);
+  const hasRows =
+    hungry ||
+    (cruising && isTold('dodge')) ||
+    (!isAtShip && (lowFuel || isTold('fuel') || isTold('boost')));
   return (
     <section class="hud-supplies" aria-label="Supplies">
       <FlowBadge />
-      <div class="hud-block hud-supply-rows">
-        {hungry && <SnackRows />}
-        <div class={`hud-supply hud-supply--fuel ${lowFuel ? 'is-low' : ''}`}>
-          <DropletIcon />
-          <div class="hud-bar hud-bar--fuel" style={fuelBar} />
-          <span class="ui-num hud-supply-value">{fuel}</span>
-          <span class="ui-sr">fuel</span>
-        </div>
-        <div class="hud-moves">
-          <div class="hud-boost">
-            <span class="hud-label">Boost</span>
-            <Pips label="Boost charges" count={boost} max={maxBoost} class="hud-boost-pips">
-              <ChevronIcon />
-            </Pips>
+      {hasRows && (
+        <div class={`hud-block hud-supply-rows ${isAtShip && !hungry ? 'is-small' : ''}`}>
+          {hungry && <SnackRows />}
+          {!isAtShip && (
+            <Counter name="fuel" isUrgent={lowFuel}>
+              <div
+                class={`hud-supply hud-supply--fuel ${lowFuel ? 'is-low' : ''}`}
+                data-point="fuel"
+              >
+                <DropletIcon />
+                <div class="hud-bar hud-bar--fuel" style={fuelBar} />
+                <span class="ui-num hud-supply-value">{fuel}</span>
+                <span class="ui-sr">fuel</span>
+              </div>
+            </Counter>
+          )}
+          <div class="hud-moves">
+            {!isAtShip && (
+              <Counter name="boost">
+                <div class="hud-boost" data-point="boost">
+                  <span class="hud-label">Boost</span>
+                  <Pips label="Boost charges" count={boost} max={maxBoost} class="hud-boost-pips">
+                    <ChevronIcon />
+                  </Pips>
+                </div>
+              </Counter>
+            )}
+            <Counter name="dodge">
+              <DodgeGauge />
+            </Counter>
           </div>
-          <DodgeGauge />
         </div>
-      </div>
+      )}
     </section>
   );
 }
 
 function CargoBlock() {
+  const areStarsShown = useShown('stars');
   const scrap = useHud((h) => formatPieces(h.scrap));
   const exotic = useHud((h) => formatInt(h.exotic));
   const stars = useHud((h) => (h.stars === undefined ? null : formatInt(h.stars)));
   return (
-    <section class="hud-block hud-cargo" aria-label="Cargo">
-      <p class="hud-scrap">
-        <HexNutIcon />
-        <span class="ui-num">{scrap}</span>
-        <span class="hud-label">scrap</span>
-      </p>
-      <p class="hud-exotic">
-        <StarIcon />
-        <span class="ui-num">{exotic}</span>
-        <span class="hud-label">exotic</span>
-      </p>
-      {stars.value !== null && (
+    <section class="hud-block hud-cargo" aria-label="Cargo" data-point="cargo">
+      <Counter name="scrap">
+        <p class="hud-scrap">
+          <HexNutIcon />
+          <span class="ui-num">{scrap}</span>
+          <span class="hud-label">scrap</span>
+        </p>
+      </Counter>
+      <Counter name="exotic">
+        <p class="hud-exotic">
+          <StarIcon />
+          <span class="ui-num">{exotic}</span>
+          <span class="hud-label">exotic</span>
+        </p>
+      </Counter>
+      {stars.value !== null && areStarsShown && (
         <p class="hud-stars">
           <MeritStarIcon />
           <span class="ui-num">{stars}</span>
@@ -424,12 +459,15 @@ function CargoBlock() {
 export function Hud() {
   return (
     <div class="hud">
+      <ShipGauges />
       <SpeedBlock />
       <NamesBlock />
       <JourneyBlock />
       <ShipBlock />
       <SuppliesBlock />
-      <CargoBlock />
+      <Counter name="cargo">
+        <CargoBlock />
+      </Counter>
     </div>
   );
 }

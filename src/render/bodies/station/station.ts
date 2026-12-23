@@ -135,6 +135,13 @@ export const createStation: BodyViewFactory<StationVisual> = (_body, visual, ctx
     mesh.frustumCulled = false;
     body.add(mesh);
   });
+  if (model.mat) {
+    // Found by name by whoever flies a ship here.
+    const mat = new Object3D();
+    mat.name = 'landing-mat';
+    mat.position.fromArray(model.mat);
+    body.add(mat);
+  }
   const lampAt = new Vector3();
 
   return {

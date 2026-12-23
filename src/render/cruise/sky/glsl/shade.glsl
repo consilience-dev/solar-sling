@@ -27,14 +27,18 @@ vec3 gasColor(float row, vec3 tint, float D) {
   return mix(lines, tint * luminance3(lines) / luminance3(tint) * TINT_GAIN, uPaint * exp(-x * x));
 }
 
-// Starlight near rest is painted too: rose where it is faint, orange, then pale gold at the heart.
-vec3 paintStarlight(vec3 light, float D) {
+// Starlight near rest is painted too: rose where it is faint, orange, then pale gold at the
+// heart. `hot` is the share of blue stars, which stay blue.
+vec3 paintStarlight(vec3 light, float hot, float D) {
   float bright = luminance3(light);
   float level = bright / (bright + uGlowCap);
   vec3 tint = mix(BAND_FAINT, BAND_MID, smoothstep(0.1, 0.6, level));
   tint = mix(tint, BAND_HEART, smoothstep(0.65, 0.97, level));
   float x = log(D) * BAND_RANGE;
-  return mix(light, tint * bright / luminance3(tint), uPaint * exp(-x * x));
+  float share = exp(-x * x);
+  // Halfway from gold to blue-white it would turn grey, so it passes through rose and lilac.
+  vec3 seen = mix(light, BAND_TURN * bright / luminance3(BAND_TURN), BAND_TURN_SHARE * 4.0 * share * (1.0 - share) * uPaint);
+  return mix(light, mix(seen, tint * bright / luminance3(tint), uPaint * share), 1.0 - hot);
 }
 
 vec3 shadeSky(vec3 rest, float D) {
@@ -46,9 +50,11 @@ vec3 shadeSky(vec3 rest, float D) {
   gas = mix(gas, gasB, uMix);
 
   vec3 color = STARLIGHT * (light.x * relBlackbody(light.y * 1e4, D) + light.z * relBlackbody(light.w * 1e4, D));
-  color = paintStarlight(color, D);
+  color = paintStarlight(color, smoothstep(0.95, 1.4, light.w) * light.z / max(light.x + light.z, 1e-6), D);
   vec3 cloud = mix(uCloudDark, uCloudLight, smoothstep(0.1, 0.9, gas.w));
-  color += HAZE * gas.w * relSurface(cloud, HAZE_K, D);
+  // Dust piles up without end towards the heart, where its shifted colour would turn the gold green.
+  float haze = gas.w / sqrt(1.0 + gas.w * gas.w / (HAZE_MOST * HAZE_MOST));
+  color += HAZE * haze * relSurface(cloud, HAZE_K, D);
   float dense = smoothstep(0.15, 1.3, gas.x + gas.y);
   vec3 glow = gas.x * gasColor(0.0, mix(uTintH, uTintBright, dense), D) + gas.y * gasColor(1.0, mix(uTintO, uTintBright, 0.35 * dense), D) + LINE_HAZE * gas.w * gasLines(2.0, D);
   color += GAS * glow * pow(D, 4.0 * uRelBeam - GAS_LUT_GAIN);

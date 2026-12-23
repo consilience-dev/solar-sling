@@ -14,7 +14,14 @@ const { fxBinary, fxBusy, fxPulsar, fxSunlike } = transit;
 // The bake needs a GPU. Its own tests cover it.
 vi.mock('./backdrop', async () => {
   const { Group } = await import('three');
-  return { createBackdrop: () => ({ object: new Group(), update() {}, dispose() {} }) };
+  return {
+    createUnpaintedBackdrop: () => ({
+      object: new Group(),
+      update() {},
+      *painting() {},
+      dispose() {},
+    }),
+  };
 });
 
 function makeView() {

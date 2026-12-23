@@ -63,16 +63,25 @@ export function meetWindow(
 }
 
 /**
- * When a ship that starts out along the unit vector `way` at `speed` and never steers hits a rock or body, s. Null when
- * it does not.
+ * When a ship that starts out along the unit vector `way` at `speed` and never steers comes within
+ * `margin` of a rock or body, s. Null when it does not.
  */
-export function hitTime(h: CruiseHazard, way: Vec3, speed: number): number | null {
+export function hitTime(h: CruiseHazard, way: Vec3, speed: number, margin = 0): number | null {
   if (h.kind !== 'debris' && h.kind !== 'rogue') return null;
   const v = driftOf(h);
   // The ship as the hazard sees it: starting at -h, moving at the difference of the speeds.
   const u = { x: way.x * speed - v.x, y: way.y * speed - v.y, z: way.z * speed - v.z };
   const along = dot(h, u) / dot(u, u);
   const reach = h.radius + SHIP_RADIUS_CU;
-  const inside = reach * reach - (dot(h, h) - along * along * dot(u, u));
-  return inside <= 0 || along <= 0 ? null : along - Math.sqrt(inside / dot(u, u));
+  const apart2 = dot(h, h) - along * along * dot(u, u);
+  if (along <= 0 || apart2 >= (reach + margin) * (reach + margin)) return null;
+  // A near miss counts as a touch at the closest point.
+  return along - Math.sqrt(Math.max(0, reach * reach - apart2) / dot(u, u));
+}
+
+/** When a ship that flies straight along `way` is in the middle of a cloud, s. Null when it misses it. */
+export function crossTime(cloud: CruiseHazard, way: Vec3, speed: number): number | null {
+  const along = dot(cloud, way);
+  const isMissed = along <= 0 || dot(cloud, cloud) - along * along >= cloud.radius * cloud.radius;
+  return isMissed ? null : along / speed;
 }

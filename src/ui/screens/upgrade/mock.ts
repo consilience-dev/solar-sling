@@ -110,8 +110,23 @@ function draft(
   reroll: number | null,
   last: Partial<StageResult> = {},
 ): undefined {
+  // The free pick puts price tags on the other cards. Each of those is then sold like at a kiosk.
+  const leave = store.actions.chooseUpgrade;
+  let left = cards;
+  store.actions.chooseUpgrade = (index) => {
+    const { run, offer } = store.data.peek();
+    const card = index === null ? null : offer?.cards[index];
+    if (!run || !offer || !card) return leave(index);
+    left = left.filter((c) => c.id !== card.id);
+    const { scrap, exotic } = run.res;
+    const res = { scrap: scrap - card.cost.scrap, exotic: exotic - card.cost.exotic };
+    showOffer(store, left, res, { medal, ...last }, sky);
+    const data = store.data.peek();
+    const next = { ...data.offer!, reroll: { scrap: 10, exotic: 0 } };
+    store.data.value = { ...data, run: { ...data.run!, offer: next }, offer: next };
+  };
   const sky = (['crimson', 'amber', 'indigo', 'emerald'] as const)[medal];
-  showOffer(store, cards.map(free), { scrap: 24 }, { medal, ...last }, sky);
+  showOffer(store, cards.map(free), { scrap: 64, exotic: 1 }, { medal, ...last }, sky);
   const data = store.data.peek();
   const offer = {
     ...data.offer!,
@@ -122,7 +137,7 @@ function draft(
     draft(store, medal, [upgrade('scoop', 1), perk('tailwind'), SUPPLIES[1]!], 10, last);
 }
 
-/** Perks that change how the ship plays, three at a time as in a gold draft. */
+/** Perks that change how the ship plays, a few at a time. */
 const PLAYSTYLE = [
   ['whipcrack', 'winchMotor', 'flywheel'],
   ['afterburner', 'ricochetPlating', 'solarSail'],
@@ -131,14 +146,21 @@ const PLAYSTYLE = [
   ['secondHelping', 'chainLightning'],
 ];
 
+const GOLD = [upgrade('coolant', 2), perk('oneMoreLine'), upgrade('plating', 1), SUPPLIES[2]!];
+
 export const UPGRADE_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
   ...Object.fromEntries(
     PLAYSTYLE.map((ids, i) => [
       `upgrade-playstyle-${i + 1}`,
-      (s: UiStore) => draft(s, 3, ids.map(perk), 0),
+      (s: UiStore) => draft(s, 2, ids.map(perk), 10),
     ]),
   ),
-  upgrade: (s) => draft(s, 3, [upgrade('coolant', 2), perk('oneMoreLine'), SUPPLIES[2]!], 0),
+  upgrade: (s) => draft(s, 3, GOLD, 10),
+  'upgrade-buy': (s) => {
+    draft(s, 3, GOLD, 10);
+    // The free card is picked once the screen has seen all four.
+    queueMicrotask(() => s.actions.chooseUpgrade(1));
+  },
   'upgrade-bronze': (s) => draft(s, 1, [upgrade('plating', 1), perk('coldFusion')], 10),
   'upgrade-single': (s) =>
     draft(s, 0, [SUPPLIES[0]!], null, {

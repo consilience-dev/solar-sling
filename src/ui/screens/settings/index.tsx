@@ -2,7 +2,7 @@ import './settings.css';
 import type { QualityTier } from '@/contracts';
 import { Button, Panel, Screen } from '../../components/controls';
 import { type Choice, ChoiceField, SliderField, SwitchField } from '../../components/fields';
-import { useStore } from '../../context';
+import { useOverlay, useStore } from '../../context';
 
 const TIERS: ReadonlyArray<Choice<QualityTier>> = [
   { value: 'low', label: 'Low' },
@@ -11,91 +11,9 @@ const TIERS: ReadonlyArray<Choice<QualityTier>> = [
   { value: 'ultra', label: 'Ultra' },
 ];
 
-const CONTROLS = [
-  {
-    title: 'Slingshot controls',
-    columns: ['Anchor', 'Reel in, out', 'Steer', 'Boost'],
-    rows: [
-      ['Keyboard', 'Space', 'W S, ↑ ↓', 'A D, ← →', 'Shift'],
-      ['Mouse', 'Hold left', 'Wheel', '–', 'Right button'],
-      ['Gamepad', 'A', 'Right stick', 'Left stick', 'B, X or RT'],
-      ['Touch', 'Hold', 'Drag up, down', '–', '–'],
-    ],
-  },
-  {
-    title: 'Cruise controls',
-    columns: ['Steer', 'Dodge', 'Boost', 'Target cam'],
-    rows: [
-      ['Keyboard', 'WASD, arrows', 'Space', 'Shift', 'C'],
-      ['Mouse', 'Point', 'Left button', 'Right button', '–'],
-      ['Gamepad', 'Left stick', 'A', 'B, X or RT', 'Y'],
-      ['Touch', 'Drag', 'Double-tap', '–', '–'],
-    ],
-  },
-];
-
-/** One key or pad button. Anything else in a cell is a gesture and stays as words. */
-const KEY_CAP = /^(?:Space|Shift|[A-Z]{1,4}|[↑↓←→])$/;
-
-/** The text of a cell, with each key drawn as a cap. Keys that go together stay on one line. */
-function Keys({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(/(, )/).map((group) => {
-        const words = group.split(/( )/);
-        if (!words.some((word) => KEY_CAP.test(word))) return group;
-        return (
-          <span key={group} class="settings-keys">
-            {words.map((word) => (KEY_CAP.test(word) ? <kbd key={word}>{word}</kbd> : word))}
-          </span>
-        );
-      })}
-    </>
-  );
-}
-
-function ControlHints() {
-  return (
-    <>
-      {CONTROLS.map(({ title, columns, rows }) => (
-        <section key={title}>
-          <h3>{title}</h3>
-          <table class="settings-controls">
-            <thead>
-              <tr>
-                <td />
-                {columns.map((c) => (
-                  <th key={c} scope="col">
-                    {c}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(([device, ...keys]) => (
-                <tr key={device}>
-                  <th scope="row">{device}</th>
-                  {keys.map((k, i) => (
-                    <td key={columns[i]}>
-                      <Keys text={k} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ))}
-      <p class="settings-note">
-        Pause with <kbd>Esc</kbd>, <kbd>P</kbd>, gamepad Start or the pause button. Dodge goes the
-        way you are steering.
-      </p>
-    </>
-  );
-}
-
 export function SettingsScreen({ onClose }: { onClose: () => void }) {
   const { quality, volumes, actions } = useStore();
+  const overlay = useOverlay();
   const q = quality.value;
   const v = volumes.value;
   return (
@@ -167,7 +85,19 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
               onChange={(shake) => actions.setQuality({ shake })}
             />
           </section>
-          <ControlHints />
+          <section class="settings-controls">
+            <h3>Controls</h3>
+            <p>
+              Keyboard, mouse, Xbox and PlayStation controllers. Any key or button can be changed.
+            </p>
+            <Button
+              onClick={() => {
+                overlay.value = 'controls';
+              }}
+            >
+              Change controls
+            </Button>
+          </section>
         </div>
       </Panel>
     </Screen>

@@ -264,6 +264,21 @@ button.on {
   margin-top: 10px;
 }
 
+/* The way on stays in sight at the foot of a card that is taller than the window. */
+.card .main {
+  z-index: 1;
+  position: sticky;
+  /* Over the card's own padding, so that nothing shows below it. */
+  bottom: -24px;
+  margin-inline: -28px;
+  padding: 10px 28px;
+  background: #0c091a;
+}
+
+.card .main .go {
+  margin-top: 0;
+}
+
 .card .line {
   width: 100%;
   box-sizing: border-box;
@@ -284,6 +299,10 @@ button.on {
   width: 270px;
   font-size: 14px;
   line-height: 1.5;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgb(16 11 52 / 78%);
 }
 
 .drills h2 {
@@ -462,15 +481,14 @@ button.on {
 }
 
 @media (max-width: 900px), (max-height: 560px) {
-  /* In sight without scrolling the card. */
-  .card .go {
-    position: sticky;
-    bottom: 0;
-    background: #1d3a33;
-  }
-
   .card {
     padding: 16px 18px;
+  }
+
+  .card .main {
+    bottom: -16px;
+    margin-inline: -18px;
+    padding-inline: 18px;
   }
 
   .watch {

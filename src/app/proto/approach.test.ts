@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
 import { courseFor } from './adapter';
-import { isTooLate } from './approach';
+import { Approach, isTooLate } from './approach';
 
 const ring = { x: 0, y: 0, z: 0, radius: 60 };
 
@@ -55,5 +55,35 @@ describe('too late for the engine', () => {
     while (!isTooLate(ship(z, 100, 300), ring)) z -= 1;
     expect(passes(z - 15)).toBe(false);
     expect(passes(z + 25)).toBe(true);
+  });
+
+  it('does only a part of the work in a frame, and then says the same', () => {
+    // Mist somewhere, so that the whole way has to be flown. The flight asks for it in every step.
+    const s = ship(400, 100, 400);
+    const line = [
+      { x: 9000, y: 0, z: 0 },
+      { x: 9000, y: 0, z: 100 },
+    ];
+    const mist = [{ drag: 1, pull: 100, fuel: 0, edge: 10, tube: { line, radius: 50 } }];
+    let steps = 0;
+    s.leg = Object.defineProperty({ ...s.leg }, 'mist', {
+      get: () => {
+        steps += 1;
+        return mist;
+      },
+    });
+    isTooLate(s, ring);
+    const whole = steps;
+    const approach = new Approach();
+    const frames: number[] = [];
+    while (!approach.isTooLate && frames.length < 20) {
+      steps = 0;
+      approach.update(s, ring, 1 / 60);
+      frames.push(steps);
+    }
+    expect(approach.isTooLate).toBe(true);
+    expect(frames.length).toBeGreaterThan(1);
+    expect(Math.max(...frames)).toBeLessThan(whole / 2);
+    expect(approach.update(s, null, 1 / 60)).toBe(false);
   });
 });

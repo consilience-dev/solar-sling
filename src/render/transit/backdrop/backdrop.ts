@@ -18,12 +18,13 @@ import {
   Vector2,
   type Vector3,
 } from 'three';
+import type { BackdropSpec } from '@/contracts';
 import type { RenderContext } from '../../core/types';
+import type { Parts } from '../../core/views';
 import { createBake } from './bake';
 import { EXTENT, LAYERS, type ParallaxLayer, scatterStars, viewWindow } from './compose';
 import layerFrag from './layer.frag.glsl?raw';
 import layerVert from './layer.vert.glsl?raw';
-import type { SkySpec } from './place-types';
 import starsFrag from './stars.frag.glsl?raw';
 import starsVert from './stars.vert.glsl?raw';
 
@@ -55,10 +56,19 @@ interface LayerMesh {
   time: IUniform<number>;
 }
 
-/** Paints a backdrop for the spec (once, now) and returns the layers that show it. */
-export function createBackdrop(spec: SkySpec, ctx: RenderContext): Backdrop {
+/** Paints a backdrop for the spec, now, and returns the layers that show it. */
+export function createBackdrop(spec: BackdropSpec, ctx: RenderContext): Backdrop {
+  const backdrop = createUnpaintedBackdrop(spec, ctx);
+  for (const _ of backdrop.painting());
+  return backdrop;
+}
+
+/** The same, but run `painting` to its end before it is shown. One step per frame keeps the frames short. */
+export function createUnpaintedBackdrop(
+  spec: BackdropSpec,
+  ctx: RenderContext,
+): Backdrop & { painting(): Parts } {
   const bake = createBake(spec, ctx);
-  bake.paint();
   const canvas = ctx.renderer.domElement;
   const repaint = () => bake.paint();
   canvas.addEventListener('webglcontextrestored', repaint);
@@ -154,6 +164,7 @@ export function createBackdrop(spec: SkySpec, ctx: RenderContext): Backdrop {
 
   return {
     object: group,
+    painting: bake.painting,
     update(cameraPos, viewHeight, time) {
       const { x, y } = ctx.shared.uResolution.value;
       const aspect = x / Math.max(y, 1);

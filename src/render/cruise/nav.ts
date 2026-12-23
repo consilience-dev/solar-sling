@@ -4,8 +4,7 @@ import { GAME_COLORS } from '../core/palettes';
 import { nextLandmarks, ringRadiusOf } from './landmarks';
 import { Glyph, type Marks, RESOURCE_GLYPH } from './marks';
 import type { Mastery } from './mastery';
-import { type CruisePose, hazardAt } from './pose';
-import { apparentSphere } from './rogues';
+import { type CruisePose, hazardAt, simSpeedOf } from './pose';
 
 const TUNING = {
   ring: {
@@ -40,6 +39,8 @@ const TUNING = {
     /** Seconds of flight in which a hazard gets its outline, and the last ones in which it blinks. */
     look: 5,
     urgent: 1.6,
+    /** Dots from a drifting rock to where it will be when the ship gets there. */
+    drift: { dots: 6, minMove: 12, size: 2.4, minPx: 5, maxPx: 9, alpha: 1 },
     /** Extra distance from the path within which a hazard is worth marking, cu. */
     corridor: 130,
     dashes: 36,
@@ -65,7 +66,6 @@ const TUNING = {
   },
   flyby: {
     look: 7,
-    leaders: 7,
     dashes: 24,
     widthPx: 2.2,
     /** Arrows on the ring that point inward: pass through here. */
@@ -383,6 +383,7 @@ export class Navigation {
     const { hazard, flyby } = TUNING;
     const { marks } = this;
     const { position: p, heading: n } = pose;
+    const simSpeed = simSpeedOf(s, pose.beta);
     s.leg.hazards.forEach((h, i) => {
       const used = s.hazardFlag[i] !== 0;
       if (used && h.kind === 'debris') return;
@@ -392,6 +393,8 @@ export class Navigation {
       const along = Math.max(0, dz / Math.max(0.2, -n.z));
       const miss = Math.hypot(p.x + n.x * along - at.x, p.y + n.y * along - at.y);
       const seconds = along / speed;
+      const later = hazardAt(h, pose.t + along / simSpeed, this.c);
+      const meets = Math.hypot(p.x + n.x * along - later.x, p.y + n.y * along - later.y);
       if (h.kind === 'rogue' && !used) {
         const near = 1 - clamp01(seconds / flyby.look);
         marks.hoop(at.x, at.y, -at.z, h.flybyRadius, GAME_COLORS.gain, 1.7, 0.25 + 0.75 * near, {
@@ -421,22 +424,30 @@ export class Navigation {
           );
         }
       }
-      if (h.kind === 'rogue' && dz > h.radius) {
-        // The body appears nearer to the path than it is. Dots lead from the picture to the place.
-        const rest = this.a.set(at.x, at.y, -at.z);
-        apparentSphere(rest, camera.position, n, pose.beta, this.b);
-        const alpha = 0.8 * (1 - clamp01(seconds / flyby.look));
-        for (let j = 1; j <= flyby.leaders; j++) {
-          const q = this.c.lerpVectors(this.b, rest, j / flyby.leaders);
-          this.marks.glyph(Glyph.Dot, q.x, q.y, q.z, 0, 2.4, 2.4, GAME_COLORS.hazard, 1.6, alpha);
-        }
-      }
-      if (seconds > hazard.look || miss > h.radius + hazard.corridor) return;
-      const onPath = miss < h.radius + 6;
+      if (seconds > hazard.look || Math.min(miss, meets) > h.radius + hazard.corridor) return;
+      const onPath = meets < h.radius + 6;
       const near = 1 - clamp01(seconds / hazard.look);
       const urgent = onPath && seconds < hazard.urgent;
       const blink = urgent ? 0.6 + 0.4 * Math.sin(time * hazard.blinkRate) : 1;
       const alpha = (0.2 + 0.8 * near) * (onPath ? 1 : 0.55) * blink;
+      const { drift } = hazard;
+      if (Math.hypot(later.x - at.x, later.y - at.y) > drift.minMove) {
+        for (let j = 1; j <= drift.dots; j++) {
+          const q = this.b.lerpVectors(at, later, j / drift.dots);
+          marks.glyph(
+            Glyph.Dot,
+            q.x,
+            q.y,
+            -q.z,
+            drift.size,
+            drift.minPx,
+            drift.maxPx,
+            GAME_COLORS.hazard,
+            1.8,
+            alpha * drift.alpha,
+          );
+        }
+      }
       const drag = h.kind === 'darkCloud';
       marks.hoop(
         at.x,
