@@ -29,7 +29,7 @@ export interface SimState extends TransitState {
   dwEarned: number;
   /** Contracts v7: per body, the best gain of one swing around it. `dwEarned` is the sum. */
   bodyBest: number[];
-  /** Contracts v7: pickup chain. Always 0 until the combo rules are built. */
+  /** Contracts v7: pickups in the current chain and seconds left to extend it. */
   combo: number;
   comboTimer: number;
   /** Body cache for time `t`, see bodies.ts for the layout. */
@@ -41,6 +41,8 @@ export interface SimState extends TransitState {
   _scoopGain: Float64Array;
   /** The part of `windUp` that the `maxW` limit cut off. */
   _windCut: number;
+  /** Longest pickup chain so far. */
+  _bestCombo: number;
   /** sinh of the rapidity floor and cap. */
   _pMin: number;
   _pMax: number;
@@ -129,6 +131,7 @@ function blank(spec: SystemSpec, stats: ShipStats, balance: BalanceConfig): SimS
     _scoopTicks: new Float64Array(bodies),
     _scoopGain: new Float64Array(bodies),
     _windCut: 0,
+    _bestCombo: 0,
     _pMin: 0,
     _pMax: 0,
   };
@@ -241,6 +244,7 @@ export function copyInto(target: TransitState, source: TransitState): void {
   dst._scoopTicks = copyArray(dst._scoopTicks, src._scoopTicks);
   dst._scoopGain = copyArray(dst._scoopGain, src._scoopGain);
   dst._windCut = src._windCut;
+  dst._bestCombo = src._bestCombo;
   dst._pMin = src._pMin;
   dst._pMax = src._pMax;
 }
@@ -251,7 +255,9 @@ export function clone(s: TransitState): TransitState {
   return copy;
 }
 
-export function result(state: TransitState): TransitResult & Pick<SimState, 'dwEarned'> {
+export function result(
+  state: TransitState,
+): TransitResult & { dwEarned: number; bestCombo: number } {
   const s = state as SimState;
   if (s.outcome === null) throw new Error('transit: result() called before the stage ended');
   return {
@@ -270,6 +276,7 @@ export function result(state: TransitState): TransitResult & Pick<SimState, 'dwE
     perfects: s.perfects,
     pickupCount: s.pickupCount,
     dwEarned: s.dwEarned,
+    bestCombo: s._bestCombo,
   };
 }
 
@@ -298,7 +305,7 @@ export function hash(state: TransitState): number {
   let h = mixAll(FNV_BASIS, [
     ...[s.tick, s.t, s.x, s.y, s.px, s.py, s.w, s.bearing, s.mode],
     ...[s.tBody, s.tRadius, s.tAngle, s.tDir, s.tWRel, s.tWIn, s.tSweep, s.sweepBody],
-    ...[s.visitMinR, s.windUp, s.dwEarned, s._windCut, s.combo, s.comboTimer],
+    ...[s.visitMinR, s.windUp, s.dwEarned, s._windCut, s.combo, s.comboTimer, s._bestCombo],
     ...[Number(s.anchorWasDown), Number(s.anchorArmed), Number(s.boostWasDown)],
     ...[s.cooldown, s.invuln, s.stun, s.heat, s.bumpersLeft, s.dockTimer],
     ...[s.properSeconds, s.rationsUsed, s.damageTaken, s.tethers, s.bestSling, s.dwGained],
