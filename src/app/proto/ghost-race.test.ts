@@ -126,6 +126,18 @@ describe('the player against them', () => {
     expect(gap).toMatchObject({ name: 'Pilot', text: '+1.2 s' });
   });
 
+  it('has a ghost ahead that has taken more rings, until it takes them too', () => {
+    const made = race();
+    const [first] = made.runOf('pilot')!.events.filter(({ name }) => name === 'ring');
+    const at = first!.step * DT;
+    const isAhead = (seconds: number) => made.ships(seconds)[0]!.isAhead;
+    expect([isAhead(at - 0.1), isAhead(at + 0.1)]).toEqual([false, true]);
+    made.gaps(first!.index, at + 0.2);
+    expect(isAhead(at + 0.2)).toBe(false);
+    begin(made);
+    expect(isAhead(at + 0.1)).toBe(true);
+  });
+
   it('has the best kept, and reads who won', () => {
     const made = race();
     const first = made.finish(runs.middle);

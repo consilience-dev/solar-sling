@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { makeRng } from '@/core/prng';
 import { ghosts } from '@/sim';
 import type { RenderContext } from '../core/types';
-import { ClearSpace, GHOST_COLORS, GhostShips, ghostGeometry, moveWord, SignLines } from './ghosts';
+import {
+  arrowTo,
+  ClearSpace,
+  GHOST_COLORS,
+  GhostShips,
+  ghostGeometry,
+  moveWord,
+  SignLines,
+} from './ghosts';
 
 const ctx = { glsl: (source: string) => source } as unknown as RenderContext;
 const PILOT = new Vector3(100, 20, -300);
@@ -127,5 +135,24 @@ describe('the signs of ghosts', () => {
     };
     expect(at(1.6)).toBe(1);
     expect(at(1)).toBe(0);
+  });
+});
+
+describe('the arrow to a ghost out of view', () => {
+  const camera = new PerspectiveCamera(70, 16 / 9, 0.5, 60_000);
+  const tanHalf = Math.tan((35 * Math.PI) / 180);
+  const arrow = (x: number, y: number, z: number) => arrowTo(new Vector3(x, y, z), camera, tanHalf);
+
+  it('is not there while the ghost is in view', () => {
+    expect(arrow(0, 0, -300)).toBeNull();
+    expect(arrow(300, -100, -300)).toBeNull();
+  });
+
+  it('is near the edge on the side of the ghost, also when it is behind the camera', () => {
+    expect(arrow(900, 0, -300)).toMatchObject({ y: 0, angle: 0 });
+    expect(arrow(900, 0, 300)!.x).toBeCloseTo(0.8 * (16 / 9));
+    expect(arrow(0, 900, -300)!.y).toBeCloseTo(0.7);
+    expect(arrow(-50, -50, 300)!.angle).toBeCloseTo(-0.75 * Math.PI);
+    expect(arrow(0, 0, 300)!.y).toBeCloseTo(-0.7);
   });
 });

@@ -17,6 +17,8 @@ const TUNING = {
 /** A run of the player's and one of somebody else's, apart from the simulated ones and from each other. */
 const COLORS = { best: GHOST_COLORS.player, last: '#c99a86', pasted: '#ff9ee8' };
 
+const STEP = 1 / 120;
+
 type Rival = ghosts.Rival;
 type Flight = momentum.Flight;
 
@@ -91,6 +93,8 @@ export class GhostRace {
   private readonly slots: (Slot | null)[] = Array.from({ length: ghosts.MOST_GHOSTS }, () => null);
   private readonly list: (GhostShip | null)[] = this.slots.map(() => null);
   private seconds = 0;
+  /** Rings that the player has taken in this flight. */
+  private readonly taken = new Set<number>();
   private pastes = 0;
 
   constructor(
@@ -103,6 +107,7 @@ export class GhostRace {
   start(choice: ghosts.CourseChoice, { leg, tuning }: Pick<Flight, 'leg' | 'tuning'>): void {
     this.seconds = 0;
     this.slots.fill(null);
+    this.taken.clear();
     this.tuning = tuning;
     this.here = isFreeFlight(leg) ? null : this.courseFor(choice, leg);
   }
@@ -128,13 +133,18 @@ export class GhostRace {
       const { run } = slot.rival;
       ghosts.poseAt(run, seconds, slot.pose);
       slot.ship.events = ghosts.eventsBetween(run, from, seconds);
+      slot.ship.isAhead = ringsBy(run, seconds) > this.taken.size;
       list[i] = slot.ship;
     });
     return list;
   }
 
-  /** How far behind each ghost the player is at a ring just taken. A ghost that never took it is left out. */
+  /**
+   * How far behind each ghost the player is at a ring just taken. A ghost that never took it is left out. Call it at
+   * every ring, because it also tells which ghosts are ahead.
+   */
   gaps(ring: number, seconds: number): Gap[] {
+    this.taken.add(ring);
     const out: Gap[] = [];
     for (const rival of this.racing()) {
       const gap = ghosts.gapAt(rival.run, ring, seconds);
@@ -316,6 +326,14 @@ export class GhostRace {
       slots[free] = { id: rival.id, rival, pose, ship: { pose, events: [], color, label } };
     }
   }
+}
+
+/** How many rings a run has taken by a moment. */
+function ringsBy(run: Readonly<ghosts.GhostRun>, seconds: number): number {
+  let rings = 0;
+  for (const { name, step } of run.events)
+    if (name === 'ring' && step * STEP <= seconds) rings += 1;
+  return rings;
 }
 
 function look({ from, run }: Readonly<Rival>): { name: string; color: string } {
