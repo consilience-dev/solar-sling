@@ -128,7 +128,10 @@ export function sumFields(
 
 /* ---------- tether ---------- */
 
-/** The body whose ring the ship is deepest in, relative to the ring size, or -1. */
+/**
+ * The body whose ring the ship is deepest in, relative to the ring size, or -1. A body whose sweep is
+ * used up does not count, so it never blocks the grab of another one.
+ */
 export function findAnchor(s: SimState): number {
   const specs = s.spec.bodies;
   const b = s._bodies;
@@ -136,7 +139,7 @@ export function findAnchor(s: SimState): number {
   let bestShare = Infinity;
   for (let i = 0; i < specs.length; i++) {
     const anchor = specs[i]!.anchor;
-    if (anchor === null) continue;
+    if (anchor === null || isUsedUp(s, i)) continue;
     const o = i * BODY_STRIDE;
     const dx = s.x - b[o + X]!;
     const dy = s.y - b[o + Y]!;
@@ -165,7 +168,7 @@ export function forgetSweep(s: SimState): void {
 }
 
 /** True when this visit to the body has used up the tether's sweep. */
-export const isUsedUp = (s: SimState, body: number): boolean =>
+const isUsedUp = (s: SimState, body: number): boolean =>
   body === s.sweepBody && s.tSweep >= s.stats.maxTetherAngle - TUNING.minSweepLeft;
 
 export function engage(s: SimState, body: number): void {
@@ -265,6 +268,9 @@ function reel(s: SimState, reelInput: number): void {
   reelTo(s, s.tRadius * (1 - rate * DT));
 }
 
+/** Angular speed around the anchor, rad/s. */
+export const tetherSpin = (s: SimState): number => (C_SU * tanh(s.tWRel)) / s.tRadius;
+
 /** Moves the ship one tick around the body. The caller refreshes the release state afterwards. */
 export function advanceTether(s: SimState, reelInput: number): void {
   const spec = s.spec.bodies[s.tBody]!;
@@ -282,7 +288,7 @@ export function advanceTether(s: SimState, reelInput: number): void {
     s.tRadius -= decay.rate * depth * DT;
   }
   reel(s, reelInput);
-  const turn = ((C_SU * tanh(s.tWRel)) / s.tRadius) * DT;
+  const turn = tetherSpin(s) * DT;
   s.tAngle += s.tDir * turn;
   s.tSweep += turn;
   s.x = b[o + X]! + s.tRadius * cos(s.tAngle);
