@@ -185,11 +185,11 @@ describe('score', () => {
 describe('random runs', () => {
   const PHASES = ['map', 'cruise', 'transit', 'upgrade', 'finale', 'ended'];
 
-  function check(run: RunState): void {
+  function check(run: RunState, snacksLimit: number): void {
     const { res, stats } = run;
     const caps = {
       fuel: stats.maxFuel,
-      snacks: stats.maxSnacks,
+      snacks: Math.max(stats.maxSnacks, snacksLimit),
       boost: stats.maxBoost,
       hull: stats.maxHull,
     };
@@ -244,6 +244,7 @@ describe('random runs', () => {
       return { res, collected, w: run.w + rng.range(-0.2, 0.6), rationsUsed: rng.range(0, 2) };
     };
     for (let i = 0; i < 200 && run.phase !== 'ended'; i++) {
+      const snacksBefore = run.res.snacks;
       if (run.phase === 'transit' || run.phase === 'finale') {
         const spec = makeSpec(run.nodeId, rng.chance(0.2) ? 'outpost' : 'sunlike');
         api.beginTransit(run, spec, rng.int(0, 2), B);
@@ -286,7 +287,9 @@ describe('random runs', () => {
         const result = { ...flown(), ...years, outcome, entryQuality: rng.float() };
         api.applyCruiseResult(run, galaxy, cruiseResult(run, result), B);
       }
-      check(run);
+      // Only a kiosk's doggy bag may overfill the pantry. Everything else can just use the extra up.
+      const bagged = run.phase === 'upgrade' && run.history.at(-1)!.archetype === 'outpost';
+      check(run, bagged ? Number.POSITIVE_INFINITY : snacksBefore);
     }
     return run;
   }

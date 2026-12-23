@@ -109,6 +109,86 @@ describe('aceMargin', () => {
   });
 });
 
+describe('closedNodes', () => {
+  /** Home, three candidates (1, 2, 3), three more, the finale. Tau* 1,000 years, every leg 1,000 ly. */
+  function threeRoutes(): GalaxyMap {
+    const map = makeMap(4, 3);
+    map.tauStarYears = 1000;
+    for (const e of map.edges) e.legLy = 1000;
+    return map;
+  }
+  const gains = (id: number) => (id === 2 ? 0.1 : 0.9);
+
+  it('closes the one doomed route of three', () => {
+    // At w = 1 the first leg costs 0.851 and leaves 0.149. With 0.7 found and 0.078 eaten, 0.771 is left.
+    // Onward costs 0.749 at w 1.1 and 0.306 at w 1.9, so 0.02 less at the start dooms node 2 alone.
+    const map = threeRoutes();
+    expect(api.closedNodes(ship(1, 1), map, gains, B)).toEqual([]);
+    expect(api.closedNodes(ship(1, 0.97), map, gains, B)).toEqual([2]);
+    const left = 0.97 - 1 / sinh(1) + 0.7 - transit(1);
+    expect(left - 1 / sinh(1.1)).toBeLessThan(0);
+    expect(left - 1 / sinh(1.9)).toBeGreaterThan(0);
+  });
+
+  it('looks at the cheapest leg onward', () => {
+    const map = threeRoutes();
+    map.edges.find((e) => e.from === 2)!.legLy = 500;
+    expect(api.closedNodes(ship(1, 0.97), map, gains, B)).toEqual([]);
+  });
+
+  it('closes a route whose first leg already starves the crew', () => {
+    const map = threeRoutes();
+    map.edges.find((e) => e.to === 3)!.legLy = 5000;
+    expect(api.closedNodes(ship(1, 2), map, () => 0.9, B)).toEqual([3]);
+  });
+
+  it('never closes a kiosk or the finale', () => {
+    const map = threeRoutes();
+    map.nodes[2]!.archetype = 'outpost';
+    expect(api.closedNodes(ship(1, 0.5), map, gains, B)).toEqual([1, 3]);
+    const last = Object.assign(ship(1, 0.1), { nodeId: 4, layer: 2 });
+    expect(api.closedNodes(last, map, gains, B)).toEqual([]);
+  });
+
+  it('keeps the lifeline open for a slow, hungry crew on Extra Spicy', () => {
+    const run = api.createRun(config({ difficulty: 'spicy' }), B);
+    Object.assign(run, { w: B.run.minW });
+    run.res.snacks = 0.2;
+    const map = makeMap(12, 3);
+    Object.assign(map.nodes[2]!, { lifeline: true, archetype: 'outpost' });
+    expect(api.closedNodes(run, map, none, B)).toEqual([1, 3]);
+    // A lifeline that works by speed is open as well.
+    map.nodes[2]!.archetype = 'pulsar';
+    expect(api.closedNodes(run, map, none, B)).toEqual([1, 3]);
+  });
+
+  it('leaves the map open when every route is doomed', () => {
+    expect(api.closedNodes(ship(1, 0.5), threeRoutes(), gains, B)).toEqual([]);
+  });
+
+  it('agrees with the ace margin: a route it calls survivable is open', () => {
+    const rng = makeRng(5);
+    let closedSeen = 0;
+    for (let i = 0; i < 300; i++) {
+      const map = makeMap(8, 3);
+      for (const e of map.edges) e.legLy *= rng.range(0.7, 1.3);
+      const known = map.nodes.map(() => rng.range(0, 0.6));
+      const run = ship(rng.range(0.3, 0.6), rng.range(0.5, 4));
+      const closed = api.closedNodes(run, map, (id) => known[id]!, B);
+      closedSeen += closed.length;
+      for (const id of map.layers[1]!) {
+        const leg = map.edges.find((e) => e.from === 0 && e.to === id)!;
+        const cost = api.legRations(leg.legLy, run.w, map.tauStarYears, 1);
+        const there = ship(run.w, run.res.snacks - cost);
+        if (there.res.snacks <= 0) continue;
+        const { margin } = api.aceMargin(there, map, id, (n) => known[n]!, B);
+        if (margin > 0) expect(closed).not.toContain(id);
+      }
+    }
+    expect(closedSeen).toBeGreaterThan(20);
+  });
+});
+
 describe('lifelineNeeded', () => {
   it('flips at the configured margin', () => {
     expect(api.lifelineNeeded(0.5, B)).toBe(false);

@@ -22,6 +22,7 @@ import type { TransitEntry, TransitResult } from '@/contracts/transit';
 import { clamp } from '@/core/dmath';
 import { requirePhase, requireSpec } from './guards';
 import { layerCount, legTable } from './legs';
+import { withDoggyBag } from './margin';
 import { openShop } from './offers';
 import { PERK_TUNING } from './perks';
 import { legScore, stageScore, winScore } from './score';
@@ -128,10 +129,19 @@ export function canTravel(run: RunState, map: GalaxyMap, toNode: number): boolea
   return run.phase === 'map' && edgeTo(run, map, toNode) !== undefined;
 }
 
-export function chooseDestination(run: RunState, map: GalaxyMap, toNode: number): void {
+/** `closed` is the answer of `closedNodes`: routes the navigator refuses (07-economy §6). */
+export function chooseDestination(
+  run: RunState,
+  map: GalaxyMap,
+  toNode: number,
+  closed: readonly number[] = [],
+): void {
   requirePhase(run, 'chooseDestination', 'map');
   if (!canTravel(run, map, toNode)) {
     throw new Error(`run.chooseDestination: no route from node ${run.nodeId} to node ${toNode}`);
+  }
+  if (closed.includes(toNode)) {
+    throw new Error(`run.chooseDestination: node ${toNode} is closed, the crew would starve there`);
   }
   run.targetNodeId = toNode;
 }
@@ -170,7 +180,7 @@ export function applyCruiseResult(
   if (arrived && !edgeTo(run, map, result.nodeId)) {
     throw new Error(`run.applyCruiseResult: no route from node ${run.nodeId} to ${result.nodeId}`);
   }
-  run.res = clampResources(result.res, run.stats);
+  run.res = clampResources(result.res, run.stats, run.res.snacks);
   setRapidity(run, result.w, balance);
   run.shipYears += result.shipYears;
   run.galaxyYears += result.galaxyYears;
@@ -242,7 +252,7 @@ export function applyTransitResult(
   const docked = result.outcome === 'docked';
   const wIn = entryRapidity(run, balance);
 
-  run.res = clampResources(result.res, run.stats);
+  run.res = clampResources(result.res, run.stats, run.res.snacks);
   setRapidity(run, result.w, balance);
   // A docked ship is sent off straight coreward.
   run.exitBearing = result.outcome === 'exited' ? result.exitBearing : 0;
@@ -267,7 +277,7 @@ export function applyTransitResult(
     exitBearing: run.exitBearing,
   };
   run.history.push(stage);
-  advance(run, spec, result, isFinale, docked, balance);
+  advance(run, map, spec, result, isFinale, docked, balance);
 
   // Flying past the diner is not a finished stage, so retries cannot collect its bonuses.
   const survived = isFinale ? run.status === 'won' : run.status === 'active';
@@ -279,6 +289,7 @@ export function applyTransitResult(
 
 function advance(
   run: RunState,
+  map: GalaxyMap,
   spec: SystemSpec,
   result: TransitResult,
   isFinale: boolean,
@@ -299,6 +310,9 @@ function advance(
     return;
   }
   if (result.outcome === 'starved') run.res.snacks = 0;
+  if (docked && spec.archetype === 'outpost') {
+    run.res.snacks = withDoggyBag(run, map, run.nodeId, run.res.snacks, run.w, balance);
+  }
   if (!survivesHunger(run)) return;
   if (result.damageTaken === 0 && run.perks.includes('tipJar')) {
     run.res.scrap += PERK_TUNING.tipJarScrap;

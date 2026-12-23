@@ -1,6 +1,6 @@
 /** The ace margin and the lifeline rule (07-economy §6). */
 import type { BalanceConfig } from '@/contracts/balance';
-import type { GalaxyMap } from '@/contracts/galaxy';
+import type { GalaxyMap, MapNode } from '@/contracts/galaxy';
 import type { RunState } from '@/contracts/run';
 import { cosh } from '@/core/dmath';
 import { legRations } from './legs';
@@ -43,6 +43,79 @@ function routeOf(end: PartialRoute): number[] {
   return route;
 }
 
+type AceGainOf = (nodeId: number) => number | null;
+type Flyer = Pick<RunState, 'stats'>;
+
+/** The certified ace gain of a node, or the estimate of 07-economy §6 while it is unknown. */
+function aceGain(
+  map: GalaxyMap,
+  node: MapNode,
+  aceGainOf: AceGainOf,
+  balance: BalanceConfig,
+): number {
+  const dwPar = map.parW[node.layer + 1]! - map.parW[node.layer]!;
+  return aceGainOf(node.id) ?? balance.par.aceFactor * dwPar * node.boostFactor;
+}
+
+/** Snacks after one Transit entered at `w`: par income up to the pantry size, less the time spent. */
+function afterStage(run: Flyer, snacks: number, w: number, balance: BalanceConfig): number {
+  const { maxSnacks, hungerMul } = run.stats;
+  const eaten = balance.hunger.transitRationsPerSecond * TUNING.stageSeconds * hungerMul;
+  return Math.min(maxSnacks, snacks + balance.par.parSnackIncome) - eaten / cosh(w);
+}
+
+/** Rations for the cheapest leg out of a node. Infinite when there is none. */
+function cheapestLeg(run: Flyer, map: GalaxyMap, nodeId: number, w: number): number {
+  let cheapest = Number.POSITIVE_INFINITY;
+  for (const e of map.edges) {
+    if (e.from !== nodeId) continue;
+    cheapest = Math.min(cheapest, legRations(e.legLy, w, map.tauStarYears, run.stats.hungerMul));
+  }
+  return cheapest;
+}
+
+/**
+ * What a kiosk makes sure its guest leaves with: the cheapest onward leg plus the lifeline margin. It may
+ * be more than the pantry holds. Never less than `snacks`.
+ */
+export function withDoggyBag(
+  run: Flyer,
+  map: GalaxyMap,
+  nodeId: number,
+  snacks: number,
+  w: number,
+  balance: BalanceConfig,
+): number {
+  const leg = cheapestLeg(run, map, nodeId, w);
+  return Number.isFinite(leg) ? Math.max(snacks, leg + balance.par.lifelineMargin) : snacks;
+}
+
+/**
+ * Next-layer nodes that even perfect flying cannot leave alive: the leg there, an ace Transit, then the
+ * cheapest leg onward. Lifelines, kiosks and the finale are always open. The lifeline rule leaves one of
+ * them in every doomed layer. Should it be missing, nothing is closed, because a map without a choice
+ * would freeze the run.
+ */
+export function closedNodes(
+  run: Pick<RunState, 'w' | 'res' | 'nodeId' | 'stats'>,
+  map: GalaxyMap,
+  aceGainOf: AceGainOf,
+  balance: BalanceConfig,
+): number[] {
+  const routes = map.edges.filter((e) => e.from === run.nodeId);
+  const closed = routes.filter((e) => {
+    const node = map.nodes.find((n) => n.id === e.to)!;
+    if (node.lifeline || node.archetype === 'outpost') return false;
+    if (node.layer === map.layers.length - 1) return false;
+    const arriving =
+      run.res.snacks - legRations(e.legLy, run.w, map.tauStarYears, run.stats.hungerMul);
+    if (arriving <= 0) return true;
+    const w = Math.min(balance.run.maxW, run.w + aceGain(map, node, aceGainOf, balance));
+    return afterStage(run, arriving, run.w, balance) - cheapestLeg(run, map, node.id, w) <= 0;
+  });
+  return closed.length === routes.length ? [] : closed.map((e) => e.to);
+}
+
 /**
  * The lowest snack level on the rest of the trip when the ship, about to enter `fromNode`, gains the ace
  * amount everywhere on the best route to the finale. The level now is not counted, because no choice can
@@ -55,12 +128,10 @@ export function aceMargin(
   run: Pick<RunState, 'w' | 'res' | 'layer' | 'stats'>,
   map: GalaxyMap,
   fromNode: number,
-  aceGainOf: (nodeId: number) => number | null,
+  aceGainOf: AceGainOf,
   balance: BalanceConfig,
 ): { margin: number; bestRoute: number[] } {
-  const { maxSnacks, hungerMul } = run.stats;
-  const { aceFactor, parSnackIncome } = balance.par;
-  const transitRations = balance.hunger.transitRationsPerSecond * TUNING.stageSeconds * hungerMul;
+  const { hungerMul } = run.stats;
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   const lastLayer = map.layers.length - 1;
   const from = nodes.get(fromNode);
@@ -71,15 +142,14 @@ export function aceMargin(
     [fromNode, [{ w: run.w, snacks: run.res.snacks, low: Infinity, node: fromNode, prev: null }]],
   ]);
   for (let layer = from.layer; layer < lastLayer; layer++) {
-    const dwPar = map.parW[layer + 1]! - map.parW[layer]!;
     for (const id of map.layers[layer]!) {
       const here = partials.get(id);
       if (!here) continue;
-      const gain = aceGainOf(id) ?? aceFactor * dwPar * nodes.get(id)!.boostFactor;
+      const gain = aceGain(map, nodes.get(id)!, aceGainOf, balance);
       const edges = map.edges.filter((e) => e.from === id);
       for (const p of here) {
         const w = Math.min(balance.run.maxW, p.w + gain);
-        const fed = Math.min(maxSnacks, p.snacks + parSnackIncome) - transitRations / cosh(p.w);
+        const fed = afterStage(run, p.snacks, p.w, balance);
         for (const edge of edges) {
           const snacks = fed - legRations(edge.legLy, w, map.tauStarYears, hungerMul);
           const list = partials.get(edge.to) ?? [];
