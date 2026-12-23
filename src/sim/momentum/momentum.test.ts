@@ -383,6 +383,42 @@ describe('danger and fairness', () => {
     expect(flights.every((s) => s.outcome === 'arrived')).toBe(true);
   });
 
+  it('does not bend its path into a rock that it is just clearing', () => {
+    // From a course where it did: coasting clears the first rock from below, and the ones behind it ask for
+    // a push up. Where that push ends is clear again, but the bend on the way there is not.
+    const field: [x: number, y: number, z: number, radius: number][] = [
+      [-333, -431, 98, 52],
+      [86, -252, 106, 54],
+      [-69, -227, 208, 85],
+      [165, -445, 242, 84],
+      [126, -115, 327, 82],
+      [-244, -471, 369, 52],
+      [37, -532, 429, 78],
+      [-22, 24, 755, 52],
+      [41, 8, 825, 60],
+      [-51, -355, 859, 46],
+      [-257, -219, 1030, 51],
+      [111, -55, 1071, 59],
+    ];
+    const leg = {
+      length: 2990,
+      rocks: field.map(([x, y, z, radius]) => ({ ...rock(x, z, radius), y })),
+      gates: [{ x: 54, y: 133, z: 1690, radius: 40 }],
+      destination: { ...EMPTY.destination, z: 2990 },
+    };
+    const hurt: number[] = [];
+    for (let y = -270; y <= -240; y++) {
+      const s = launch(leg);
+      Object.assign(s, { x: -82, y, vx: -16, vy: -63, dodgeReady: 0.2 });
+      s.nose = [-1, 0, 0];
+      s.right = [0, 0, 1];
+      const pilot = carefulPilot();
+      while (s.outcome === null) stepFlight(s, pilot(s), DT);
+      if (s.hits > 0) hurt.push(y);
+    }
+    expect(hurt).toEqual([]);
+  });
+
   it('repeats a flight exactly', () => {
     expect(makeLeg(7)).toEqual(makeLeg(7));
     const once = () => {

@@ -1,5 +1,5 @@
 import { DT, SHIP_RADIUS_CU } from '@/contracts/units';
-import { PI } from '@/core/dmath';
+import { lerp, PI } from '@/core/dmath';
 import { type Flight, pace } from './step';
 import type { FlightInput } from './types';
 
@@ -25,7 +25,9 @@ const TUNING = {
   casualRoom: 8,
   aceRoom: 14,
   /** Less room than this counts as a hit when there is no time for more, cu. */
-  aceClose: 3,
+  aceClose: 6,
+  /** Longest piece of a bend that it takes as straight, s. */
+  aceBend: 0.5,
   /** The casual pilot sees a rock this long before it would hit, s, and reacts this much later. */
   casualSight: 1,
   casualDelay: 0.4,
@@ -84,7 +86,11 @@ export function casualPilot(): Pilot {
     const { destination } = s.leg;
     const left = Math.max(TUNING.casualSoon, (destination.z - s.z) / s.vz);
     const sight = TUNING.casualSight;
-    const threat = nextHit(s, s.vx, s.vy, sight, TUNING.casualRoom);
+    const threat = nextHit(
+      s,
+      { x: s.x, y: s.y, vx: s.vx, vy: s.vy, from: 0, to: sight },
+      TUNING.casualRoom,
+    );
     seen.push(threat.rock);
     const noticed = seen.length > delay ? seen.shift()! : -1;
     if (noticed < 0) away = null;
@@ -137,19 +143,16 @@ function plan(s: Flight, goal: Side): { goal: Side; means: Means } {
   const now = { x: s.vx, y: s.vy };
   const afford = (s.fuel / s.tuning.fuelBurn) * s.tuning.thrustSide;
   const ahead = rocksAhead(s, TUNING.aceSight, TUNING.aceRoom);
-  const soonest = nextHit(s, s.vx, s.vy, TUNING.aceSight, TUNING.aceClose, 0, ahead).time;
   const consider = (v: Side, bonus: number, by: Means = 'thrust') => {
     const change = distance(v, now);
     if (change > afford && by === 'thrust') return;
-    const lag =
-      change > 0 && by === 'thrust' ? turnSeconds(s, v) + change / s.tuning.thrustSide / 2 : 0;
-    const later = nextHit(s, v.x, v.y, TUNING.aceSight, TUNING.aceRoom, lag, ahead).time;
-    // A push that comes too late does not help against what the ship meets first.
-    const until = lag > soonest ? Math.min(soonest, later) : later;
-    const danger = until < TUNING.aceSight ? TUNING.aceFear / (TUNING.aceHaste + until) : 0;
     // Being off the way to the gate matters more the nearer it is.
     const miss = distance(v, to) * Math.min(TUNING.aceGateMost, TUNING.aceGateSoon / time);
-    const cost = danger + miss + (by === 'dodge' ? 0 : thrift * change) - bonus;
+    const effort = miss + (by === 'dodge' ? 0 : thrift * change) - bonus;
+    if (effort >= least) return;
+    const until = by === 'thrust' ? pushedHit(s, v, ahead) : straightHit(s, v, ahead);
+    const danger = until < TUNING.aceSight ? TUNING.aceFear / (TUNING.aceHaste + until) : 0;
+    const cost = effort + danger;
     if (cost < least) {
       least = cost;
       best = v;
@@ -226,44 +229,84 @@ function rocksAhead(s: Flight, sight: number, room: number): number[] {
   return near;
 }
 
+/** A straight stretch of the way ahead: flown from `from` to `to` seconds from now, starting at (x, y). */
+interface Stretch {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  from: number;
+  to: number;
+}
+
+/** When the ship meets a rock if it has the side velocity `v` at once. */
+function straightHit(s: Flight, v: Side, among: number[]): number {
+  const way = { x: s.x, y: s.y, vx: v.x, vy: v.y, from: 0, to: TUNING.aceSight };
+  return nextHit(s, way, TUNING.aceRoom, among).time;
+}
+
 /**
- * The first rock the ship meets within `sight` seconds if it took up the side velocity (vx, vy). Until
- * `lag` seconds from now it moves on as it does already.
+ * When it meets one if it turns and pushes until it has the side velocity `v`: on as it goes now while it
+ * turns, then a bend, taken as short straight stretches, then the new way.
  */
+function pushedHit(s: Flight, v: Side, among: number[]): number {
+  const change = distance(v, { x: s.vx, y: s.vy });
+  if (change === 0) return straightHit(s, v, among);
+  const turned = turnSeconds(s, v);
+  const pushed = turned + change / s.tuning.thrustSide;
+  const way: Stretch = { x: s.x, y: s.y, vx: s.vx, vy: s.vy, from: 0, to: turned };
+  const goOn = (vx: number, vy: number, to: number) => {
+    way.x += way.vx * (way.to - way.from);
+    way.y += way.vy * (way.to - way.from);
+    way.vx = vx;
+    way.vy = vy;
+    way.from = way.to;
+    way.to = to;
+  };
+  // There is no time to keep the full distance until the ship is on its new way.
+  let hit = nextHit(s, way, TUNING.aceClose, among);
+  if (hit.rock >= 0) return hit.time;
+  const pieces = Math.ceil((pushed - turned) / TUNING.aceBend);
+  for (let i = 1; i <= pieces; i++) {
+    const share = (i - 0.5) / pieces;
+    const until = turned + ((pushed - turned) * i) / pieces;
+    goOn(lerp(s.vx, v.x, share), lerp(s.vy, v.y, share), until);
+    hit = nextHit(s, way, TUNING.aceClose, among);
+    if (hit.rock >= 0) return hit.time;
+  }
+  goOn(v.x, v.y, Math.max(pushed, TUNING.aceSight));
+  return nextHit(s, way, TUNING.aceRoom, among).time;
+}
+
+/** The first rock the ship meets on a stretch, and when. */
 function nextHit(
   s: Flight,
-  vx: number,
-  vy: number,
-  sight: number,
+  { x, y, vx, vy, from, to }: Stretch,
   room: number,
-  lag = 0,
-  among = rocksAhead(s, sight, room),
+  among = rocksAhead(s, to, room),
 ): { rock: number; time: number } {
   const { rocks } = s.leg;
   // Rocks drift by the course clock.
   const hurry = pace(s.w);
-  const sx = s.x + (s.vx - vx) * lag;
-  const sy = s.y + (s.vy - vy) * lag;
+  const clock = s.t + hurry * from;
+  const z = s.z + s.vz * from;
   let rock = -1;
-  let time = sight;
+  let time = to;
   for (const i of among) {
     const r = rocks[i]!;
     const reach = r.radius + SHIP_RADIUS_CU + room;
-    const az = s.z - r.z;
-    const ax = sx - r.x - r.vx * s.t;
-    const ay = sy - r.y - r.vy * s.t;
+    const az = z - r.z;
+    const ax = x - r.x - r.vx * clock;
+    const ay = y - r.y - r.vy * clock;
     const dx = vx - r.vx * hurry;
     const dy = vy - r.vy * hurry;
     const a = dx * dx + dy * dy + s.vz * s.vz;
     const b = ax * dx + ay * dy + az * s.vz;
     const c = ax * ax + ay * ay + az * az - reach * reach;
-    if (c <= 0) {
-      // Already inside the room it likes to leave: only a worry while still closing in.
-      if (b >= 0) continue;
-    }
     const root = b * b - a * c;
+    // Moving away already, even from inside the room it likes to leave, is no worry.
     if (root <= 0 || b >= 0) continue;
-    const t = Math.max(0, (-b - Math.sqrt(root)) / a);
+    const t = from + Math.max(0, (-b - Math.sqrt(root)) / a);
     if (t < time) {
       time = t;
       rock = i;
