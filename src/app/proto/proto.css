@@ -98,6 +98,11 @@ body {
   opacity: 0.8;
 }
 
+.chain {
+  font-size: 14px;
+  color: #ffd24a;
+}
+
 .countdown {
   position: absolute;
   top: 24%;

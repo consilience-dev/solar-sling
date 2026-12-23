@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type FlightReport, pointingText, reportLine } from './results';
+import { type FlightReport, pointingText, reportLine, timeText } from './results';
 
 const report: FlightReport = {
   seed: 3,
@@ -12,6 +12,7 @@ const report: FlightReport = {
   gates: 2,
   gatesOf: 3,
   goneBackFor: 1,
+  longestChain: 2,
   fuelBurned: 61.4,
   boostsUsed: 2,
   emptySeconds: 0,
@@ -39,7 +40,7 @@ const report: FlightReport = {
 describe('results line', () => {
   it('says everything on one line that can be pasted', () => {
     expect(reportLine(report)).toBe(
-      'Momentum prototype, course 3: arrived in 34.3 s, par 46.9 s · hits 1, hull 3/4, rings 2/3, gone back for 1 · ' +
+      'Momentum prototype, course 3: arrived in 34.3 s, par 46.9 s · hits 1, hull 3/4, rings 2/3, gone back for 1, longest chain 2 · ' +
         'speed 66% to 80% (top 85%) · fuel burned 61, boosts 2, empty tank 0.0 s · ' +
         'dodges 3, stalls 1, drift removed 212 · ' +
         'dodge back by belly skim 1, gate 0, distance 2, near misses 4, hints 2 · Rocket League pointing, target camera · controller, Rocket League turning · ' +
@@ -61,5 +62,11 @@ describe('results line', () => {
 
   it('shows the decimals of a speed close to light speed', () => {
     expect(reportLine({ ...report, topSpeed: 0.9991 })).toContain('top 99.91%');
+  });
+
+  it('compares a time with par and with the best one before it', () => {
+    expect(timeText(42, 40)).toBe('2.0 s over par.');
+    expect(timeText(38.5, 40, 41)).toBe('1.5 s under par. Your best here, by 2.5 s.');
+    expect(timeText(39, 40, 37)).toBe('1.0 s under par. Your best here is 37.0 s.');
   });
 });

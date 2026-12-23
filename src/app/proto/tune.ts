@@ -63,6 +63,9 @@ export interface Settings {
   skimCone: number;
   skimBoosts: number;
   gateReset: boolean;
+  stallKeepsNose: boolean;
+  /** Rings taken soon after each other are worth more and more. */
+  ringChain: boolean;
   dodgeFrame: momentum.DodgeFrame;
   engine: Engine;
   camera: CameraMode;
@@ -89,6 +92,8 @@ const MODEL_KEYS = [
   'skimCone',
   'skimBoosts',
 ] as const;
+
+const SWITCHES = ['gateReset', 'stallKeepsNose', 'ringChain'] as const;
 
 export type SliderKey =
   | (typeof MODEL_KEYS)[number]
@@ -271,6 +276,8 @@ export const DEFAULTS: Readonly<Settings> = {
   skimCone: MODEL.skimCone,
   skimBoosts: MODEL.skimBoosts,
   gateReset: MODEL.gateReset,
+  stallKeepsNose: MODEL.stallKeepsNose,
+  ringChain: MODEL.ringChain,
   dodgeFrame: MODEL.dodgeFrame,
   engine: 'rocket',
   camera: 'target',
@@ -298,7 +305,7 @@ export function cleanSettings(saved: unknown): Settings {
   if (from.turning === 'auto' || from.turning === 'tidy' || from.turning === 'classic') {
     out.turning = from.turning;
   }
-  if (typeof from.gateReset === 'boolean') out.gateReset = from.gateReset;
+  for (const key of SWITCHES) if (typeof from[key] === 'boolean') out[key] = from[key];
   if (from.dodgeFrame === 'ship' || from.dodgeFrame === 'screen') out.dodgeFrame = from.dodgeFrame;
   if (typeof from.rumble === 'boolean') out.rumble = from.rumble;
   if (from.picture === 'high' || from.picture === 'medium') out.picture = from.picture;
@@ -352,7 +359,7 @@ export function applySettings(
   tuning.rollDamping = damping[2]!;
   tuning.rollDampingHeld = rollHeld;
   for (const key of MODEL_KEYS) tuning[key] = settings[key];
-  tuning.gateReset = settings.gateReset;
+  for (const key of SWITCHES) tuning[key] = settings[key];
   tuning.dodgeFrame = settings.dodgeFrame;
 }
 

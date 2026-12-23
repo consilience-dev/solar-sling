@@ -1,4 +1,4 @@
-import { makeCourse } from '@/gen/momentum';
+import { makeCourse, makeRingMap } from '@/gen/momentum';
 import type { momentum } from '@/sim';
 import type { Hands } from './input';
 import type { Gauges } from './view';
@@ -30,10 +30,22 @@ export const spentOf = (
   emptySeconds: s.emptySeconds,
 });
 
-/** The tuned course for a seed. `density` scales the rocks and leaves gates, wisps and orbs where they are. */
-export function courseFor(seed: number, density: number): momentum.FlightLeg {
-  return makeCourse(seed, density);
+/** The first belt course stands third, to compare; every later one is a ring map again. */
+const BELTS_AT = 3;
+
+/**
+ * The course with a number, from 1: a gentle ring map, one with a hairpin and a climb, the three rings
+ * between belts, and then new ring maps. `density` scales the rocks and leaves rings, wisps and orbs alone.
+ */
+export function courseFor(number: number, density: number): momentum.FlightLeg {
+  if (number === BELTS_AT) return makeCourse(1, density);
+  return makeRingMap(number, { density, isGentle: number === 1 });
 }
+
+/** Rapidity for a ring when rings do not chain: a flight's rings together are worth about as much as a system. */
+export const ringWorth = (leg: Readonly<momentum.FlightLeg>): number =>
+  leg.gates.length > 3 ? RING_W.many : RING_W.few;
+const RING_W = { few: 0.15, many: 0.08 };
 
 /** The ship is where a current carries it back in. */
 export function isPastEdge({ x, y, z, leg, tuning }: Readonly<Flight>): boolean {

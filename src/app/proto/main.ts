@@ -1,7 +1,16 @@
 import '@/ui/fonts';
 import './proto.css';
 import { momentum } from '@/sim';
-import { courseFor, type Flight, gaugesOf, HULL, isPastEdge, spentOf, toModel } from './adapter';
+import {
+  courseFor,
+  type Flight,
+  gaugesOf,
+  HULL,
+  isPastEdge,
+  ringWorth,
+  spentOf,
+  toModel,
+} from './adapter';
 import { Coach } from './coach';
 import { Hud } from './hud';
 import { aim, Controls, type Device, type Engine, type Held, noHands, nothingHeld } from './input';
@@ -127,6 +136,8 @@ class Page {
   private ticks = 0;
   /** This flight has been past the edge, and the player was told what it does. */
   private edgeTold = false;
+  /** Seconds of the best arrival on each course since the page was opened. */
+  private readonly best = new Map<number, number>();
   private showFrames = false;
   private pointing: Record<Engine, number> = { rocket: 0, drive: 0 };
   private frames = 0;
@@ -185,6 +196,7 @@ class Page {
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
     const leg = courseFor(this.seed, this.settings.rocks);
+    this.tuning.gateW = ringWorth(leg);
     this.loading = true;
     this.view
       .load(leg)
@@ -316,6 +328,7 @@ class Page {
     for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {
       const { type, cause } = event;
       if (type === 'flipReset' || type === 'dodgeReady') this.hud.flashDodge(now);
+      if (type === 'chainBreak') this.hud.toast(`Chain of ${event.chain} ended`, now);
       if (type === 'dodgeEmpty') this.hud.toast('Dodge is not back yet', now);
       else if (type === 'flipReset' && cause === 'skim' && this.coach.skim()) {
         this.hud.toast(SKIM_TOAST, now, TUNING.edgeToast);
@@ -408,6 +421,8 @@ class Page {
         ownSpeed: Math.hypot(s.vx, s.vy, s.vz),
         seconds: s.seconds,
         secondsLeft: s.secondsLeft,
+        chain: s.chain,
+        chainLeft: s.chainLeft,
         dodgeReady: s.dodgeReady,
         dodgeRefills: s.tuning.dodgeDistance > 0,
       },
@@ -435,6 +450,7 @@ class Page {
       gates: s.gates,
       gatesOf: s.leg.gates.length,
       goneBackFor: this.lock.goneBackFor,
+      longestChain: s.longestChain,
       ...spentOf(s),
       dodges: s.dodges,
       stalls: s.stalls,
@@ -461,7 +477,12 @@ class Page {
   private finish(): void {
     this.flying = false;
     this.controls.release();
-    this.hud.showResults(this.report(), momentum.flightStars(this.flight));
+    const s = this.flight;
+    const before = this.best.get(this.seed);
+    if (s.outcome === 'arrived' && !s.towed) {
+      this.best.set(this.seed, Math.min(before ?? s.seconds, s.seconds));
+    }
+    this.hud.showResults(this.report(), momentum.flightStars(s), before);
   }
 
   /** Hands the ship to a test pilot, or back to the keys. */
