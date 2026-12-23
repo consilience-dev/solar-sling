@@ -182,8 +182,8 @@ export class Game implements GameContext {
     this.visited.push(next);
     deps.loop.reset();
     this.pace.reset();
-    // Messages about the flight would lie over the choices of the next screen.
-    if (!FLYING.has(next)) deps.store.toasts.value = [];
+    // Messages about the last stage would lie over the choices of the next one.
+    deps.store.toasts.value = [];
     deps.audio.setMode(next);
     if (this.current) deps.audio.setRegion?.(this.regionOfRun(this.current));
     // Before the mode starts, because a flight changes the run at once.

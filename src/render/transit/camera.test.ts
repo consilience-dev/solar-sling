@@ -28,7 +28,9 @@ describe('targetViewHeight', () => {
     expect(targetViewHeight(1, 0, ASPECT)).toBe(190);
   });
   it('widens until a tethered ring fits, on tall screens too', () => {
-    expect(targetViewHeight(0, 20, ASPECT)).toBe(110);
+    // A small ring pulls the camera in until it fills 45% of the height.
+    expect(targetViewHeight(0.5, 24, ASPECT)).toBeCloseTo(48 / 0.45, 9);
+    expect(targetViewHeight(0, 40, ASPECT)).toBe(110);
     for (const aspect of [ASPECT, 0.5]) {
       const h = targetViewHeight(0.4, 90, aspect);
       // Half the picture, less the look-ahead the camera may lean by.

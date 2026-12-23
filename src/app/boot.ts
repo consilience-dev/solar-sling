@@ -20,6 +20,7 @@ import { generatedContent } from './generated';
 import { connectDevices } from './input/devices';
 import { InputSource } from './input/source';
 import { FixedLoop } from './loop';
+import { connectHoverSounds, withSounds } from './menu-sounds';
 import { latest, Progress, paintToast, utcDate } from './meta';
 import { KeyStore } from './persist';
 import { createScreen } from './screen';
@@ -112,10 +113,6 @@ export async function bootGame(
   });
   audio.setVolumes(store.volumes.peek());
   Object.assign(store.actions, {
-    ...runActions(game, {
-      today: () => utcDate(new Date()),
-      randomSeed: () => Math.floor(Math.random() * 2 ** 32),
-    }),
     setQuality: (q) => {
       store.quality.value = progress.setQuality(q);
       screen.setQuality(store.quality.peek());
@@ -125,7 +122,19 @@ export async function bootGame(
       audio.setVolumes(v);
       progress.updateSettings({ volumes: v });
     },
+    ...runActions(game, {
+      today: () => utcDate(new Date()),
+      randomSeed: () => Math.floor(Math.random() * 2 ** 32),
+    }),
   } satisfies typeof store.actions);
+  Object.assign(
+    store.actions,
+    withSounds(store.actions, audio, (card) => {
+      const cost = game.session.run.offer?.cards[card]?.cost;
+      return !!cost && cost.scrap + cost.exotic > 0;
+    }),
+  );
+  connectHoverSounds(ui, audio);
 
   connectTutorial(tutorial, coach, (school) =>
     game.startRun(
@@ -154,9 +163,14 @@ export async function bootGame(
   const wakeAudio = () => void audio.init().catch(reportError);
   window.addEventListener('pointerdown', wakeAudio, true);
   window.addEventListener('keydown', wakeAudio, true);
+  const pauseFlight = () => {
+    if (game.isFlying) game.pause(true);
+  };
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && game.isFlying) game.pause(true);
+    if (document.hidden) pauseFlight();
   });
+  // Another window in front leaves the page visible but takes the keys away.
+  window.addEventListener('blur', pauseFlight);
 
   const hooks = installTestHooks(game, input);
   const meter = createFrameMeter(screen.stats);

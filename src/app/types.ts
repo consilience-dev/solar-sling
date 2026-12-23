@@ -1,3 +1,4 @@
+import type { UiSound } from '@/audio';
 import type {
   AudioApi,
   AudioParams,
@@ -45,6 +46,7 @@ export interface MusicalAudio extends Omit<AudioApi, 'setParams'> {
   /** The sting for the medal of a system: 1 bronze, 2 silver, 3 gold. */
   playMedal?(medal: 0 | 1 | 2 | 3): void;
   setRegion?(region: RegionId): void;
+  playUi?(name: UiSound): void;
   setSeed?(seed: number): void;
 }
 

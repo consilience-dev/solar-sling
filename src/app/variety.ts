@@ -15,8 +15,8 @@ const FIXED: ReadonlySet<ArchetypeId> = new Set<ArchetypeId>(['outpost', 'sgrA']
 const EVERY_KIND = (Object.keys(ARCHETYPE_TABLE) as ArchetypeId[]).filter((id) => !FIXED.has(id));
 
 /**
- * Changes the kind of a stop where a route would meet the same kind twice in a row or the choice would hold
- * it twice, and wherever it is `hidden` because its generator is not built yet. Never makes a stop riskier.
+ * Changes the kind of a stop where a route would meet the same kind again within three stops or the choice
+ * would hold it twice, and wherever it is `hidden` because its generator is not built yet. Never makes a stop riskier.
  */
 export function withVariety(map: GalaxyMap, hidden: ReadonlySet<ArchetypeId>): GalaxyMap {
   const uses = new Map<ArchetypeId, number>();
@@ -26,17 +26,21 @@ export function withVariety(map: GalaxyMap, hidden: ReadonlySet<ArchetypeId>): G
   for (const layer of map.layers) {
     for (const id of layer) {
       const node = nodes[id]!;
-      const before = kinds(map.edges.filter((e) => e.to === id).map((e) => e.from));
+      const parents = sources(map, [id]);
+      const before = kinds(parents);
       const isSecondRest = node.archetype === 'outpost' && before.includes('outpost');
       if (node.layer === 0 || (FIXED.has(node.archetype) && !isSecondRest)) continue;
       const beside = kinds(layer.filter((other) => other < id));
-      const taken = new Set([...hidden, ...before, ...beside]);
+      const taken = new Set([...hidden, ...before, ...kinds(sources(map, parents)), ...beside]);
       if (taken.has(node.archetype)) redraw(node, taken, uses);
     }
     for (const kind of kinds(layer)) uses.set(kind, (uses.get(kind) ?? 0) + 1);
   }
   return { ...map, nodes };
 }
+
+const sources = (map: GalaxyMap, ids: readonly number[]) =>
+  map.edges.filter((e) => ids.includes(e.to)).map((e) => e.from);
 
 function redraw(
   node: MapNode,

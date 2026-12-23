@@ -4,7 +4,6 @@ import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type { ArchetypeId, GalaxyMap, MapNode, RegionId } from '@/contracts/galaxy';
 import { atan2 } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
-import { derive } from '@/core/prng';
 import { BEFORE_PLAYTEST } from '@/sim/before-playtest';
 import { runConfig } from './fixtures';
 import { ARCHETYPE_TABLE, generateMap, mapToAscii, outEdges, REGION_WEIGHTS } from './index';

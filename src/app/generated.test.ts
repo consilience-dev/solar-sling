@@ -30,11 +30,17 @@ describe('generated runs', () => {
     expect(nodes[0]!.name).toBe(HOME_SYSTEM_NAME);
   });
 
-  it('never meets the same kind of system twice in a row, nor twice in one choice', () => {
+  it('never meets a kind of system again within three stops, nor twice in one choice', () => {
     for (let seed = 1; seed <= 200; seed++) {
       const { nodes, edges, layers } = content.map({ ...CONFIG, seed, length: 'full' });
       for (const { from, to } of edges) {
-        expect(nodes[to]!.archetype).not.toBe(nodes[from]!.archetype);
+        const { archetype } = nodes[to]!;
+        expect(archetype).not.toBe(nodes[from]!.archetype);
+        // Outposts and the finale have fixed places.
+        if (archetype === 'outpost' || archetype === 'sgrA') continue;
+        for (const e of edges) {
+          if (e.to === from) expect(archetype).not.toBe(nodes[e.from]!.archetype);
+        }
       }
       for (const layer of layers)
         expect(new Set(layer.map((id) => nodes[id]!.archetype)).size).toBe(layer.length);

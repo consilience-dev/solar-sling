@@ -11,8 +11,10 @@ const TUNING = {
   zoomTime: 0.4,
   /** Space kept around a tethered ring, as a multiple of its radius. */
   ringMargin: 1.12,
-  /** How much closer the camera comes at full spin, and how far a full-strength release throws it back. */
-  pushIn: 0.17,
+  /** A hold brings the camera in until the ring fills this share of the view height. */
+  ringFill: 0.45,
+  /** How much closer still it comes at full spin, and how far a full-strength release throws it back. */
+  pushIn: 0.12,
   punch: 1.3,
   /** Share of the half view the ship must stay inside of, so it never slides under the HUD. */
   safeArea: 0.8,
@@ -50,8 +52,10 @@ export interface CameraFollow {
   /** Ship velocity, beta units. */
   vx: number;
   vy: number;
-  /** The body being swung around with its velocity in beta units, or null in free flight. */
-  /** `spin` is 0..1: how close the camera leans in. */
+  /**
+   * The body being swung around with its velocity in beta units, or null in free flight.
+   * `spin` is 0..1: how close the camera leans in.
+   */
   tether: {
     x: number;
     y: number;
@@ -68,7 +72,8 @@ export function targetViewHeight(beta: number, ring: number, aspect: number): nu
   const base = lerp(TUNING.viewSlow, TUNING.viewFast, clamp(beta, 0, 1));
   if (ring <= 0) return base;
   const room = (0.5 - TUNING.lookAheadTethered) * Math.min(1, aspect);
-  return Math.max(base, (ring * TUNING.ringMargin) / room);
+  const close = Math.min(base, (2 * ring) / TUNING.ringFill);
+  return Math.max(close, (ring * TUNING.ringMargin) / room);
 }
 
 /**

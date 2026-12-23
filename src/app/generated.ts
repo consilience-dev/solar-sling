@@ -1,4 +1,4 @@
-import { HOME_SYSTEM_NAME, systemName } from '@/content';
+import { HOME_SYSTEM_NAME, runNamer } from '@/content';
 import type { ArchetypeId, BalanceConfig, GalaxyMap } from '@/contracts';
 import { derive, makeRng } from '@/core';
 import { applyLifeline, generateMap } from '@/gen/galaxy';
@@ -7,11 +7,6 @@ import { ARCHETYPES, generateSystem, homeSystem } from '@/gen/systems';
 import type { ContentSource } from './content';
 import { withVariety } from './variety';
 
-const TUNING = {
-  /** Draws before two stops may share a name. */
-  nameTries: 20,
-};
-
 /** Kinds whose generator is still a placeholder. The map does not offer them. */
 const UNBUILT: ReadonlySet<ArchetypeId> = new Set(
   Object.values(ARCHETYPES).flatMap(({ id, isPlaceholder }) => (isPlaceholder ? [id] : [])),
@@ -19,19 +14,12 @@ const UNBUILT: ReadonlySet<ArchetypeId> = new Set(
 
 /** Names every stop after its final kind, because a name can hint at the kind. */
 function withNames(map: GalaxyMap): GalaxyMap {
-  const used = new Set([HOME_SYSTEM_NAME]);
+  const nameOf = runNamer();
   for (const node of map.nodes) {
-    if (node.layer === 0) {
-      node.name = HOME_SYSTEM_NAME;
-      continue;
-    }
-    const rng = makeRng(derive(node.seed, 'name'));
-    let name = systemName(rng, node.archetype);
-    for (let i = 1; i < TUNING.nameTries && used.has(name); i++) {
-      name = systemName(rng, node.archetype);
-    }
-    used.add(name);
-    node.name = name;
+    node.name =
+      node.layer === 0
+        ? HOME_SYSTEM_NAME
+        : nameOf(makeRng(derive(node.seed, 'name')), node.archetype);
   }
   return map;
 }
