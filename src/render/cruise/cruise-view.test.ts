@@ -140,11 +140,33 @@ describe('ChaseCamera', () => {
     const { camera, chase, pose } = settle(0, null);
     chase.punch(9);
     chase.jolt(1);
-    chase.update(pose, null, 1 / 60, 5, 1);
+    // A kick swells to its peak over kickAttack (0.05 s), so it needs a few frames to show in full.
+    for (let i = 0; i < 4; i++) chase.update(pose, null, 1 / 60, 5 + i / 60, 1);
     expect(camera.fov).toBeGreaterThan(77);
     for (let i = 0; i < 300; i++) chase.update(pose, null, 1 / 60, 5 + i / 60, 1);
     expect(camera.fov).toBeCloseTo(70, 3);
     expect(camera.position.x).toBeCloseTo(0, 3);
+  });
+  it('swells into a punch over a few frames instead of popping', () => {
+    const { camera, chase, pose } = settle(0, null);
+    chase.punch(7);
+    let last = camera.fov;
+    let widest = last;
+    let largestStep = 0;
+    const frame = (i: number) => {
+      chase.update(pose, null, 1 / 60, 5 + i / 60, 0);
+      largestStep = Math.max(largestStep, Math.abs(camera.fov - last));
+      last = camera.fov;
+    };
+    for (let i = 0; i < 4; i++) {
+      frame(i);
+      widest = Math.max(widest, camera.fov);
+    }
+    expect(widest).toBeGreaterThanOrEqual(76.9);
+    for (let i = 4; i < 34; i++) frame(i);
+    expect(camera.fov).toBeLessThan(widest - 3);
+    // In one frame the whole picture would jump in scale.
+    expect(largestStep).toBeLessThan(2.5);
   });
 });
 
@@ -378,6 +400,49 @@ describe('createCruiseView', () => {
     };
     expect(draw(d.y - 4)).toEqual(['screen']);
     expect(draw(d.y + 20)).toEqual(['world']);
+  });
+
+  it('keeps the distance off the ship when the target is below the heading', () => {
+    const s = makeState();
+    let label = 0;
+    let marker = { y: 0, alpha: 0 };
+    const marks = {
+      begin() {},
+      end() {},
+      hoop() {},
+      glyph() {},
+      screenText: (...a: Parameters<Marks['screenText']>) => {
+        label = a[2];
+      },
+      screenGlyph: (...a: Parameters<Marks['screenGlyph']>) => {
+        // The course map draws small markers of the same shape.
+        if (a[0] === Glyph.Reticle && a[3] > 20) marker = { y: a[2], alpha: a[6] };
+      },
+    } as unknown as Marks;
+    const nav = new Navigation(marks);
+    nav.load(s.leg);
+    const mastery: Mastery = { dodgeReady: 1, dodging: false, flow: false };
+    const camera = new PerspectiveCamera(70, 16 / 9, 0.5, 20000);
+    const chase = new ChaseCamera(camera);
+    const pose = createPose();
+    interpolatePose(s, s, 1, pose);
+    const d = s.leg.destinations.find((x) => x.nodeId === s.targetNode)!;
+    pose.position.set(d.x, d.y, 0);
+    let covered = 0;
+    for (let pitch = 0; pitch <= 0.4; pitch += 0.02) {
+      pose.heading.set(0, Math.sin(pitch), -Math.cos(pitch));
+      chase.reset();
+      chase.update(pose, null, 1 / 60, 0, 0);
+      nav.draw(s, pose, mastery, camera, 300, 0, 1 / 60);
+      const ship = pose.position.clone().project(camera).y * 540;
+      // The hull is about 60 units tall to each side, the letters 13.
+      expect(Math.abs(label - ship)).toBeGreaterThan(73);
+      if (Math.abs(marker.y - ship) < 60) {
+        covered++;
+        expect(marker.alpha).toBeLessThan(0.5);
+      }
+    }
+    expect(covered).toBeGreaterThan(0);
   });
 
   it('keeps the course map on screen and off the centre, also on an upright phone', () => {
