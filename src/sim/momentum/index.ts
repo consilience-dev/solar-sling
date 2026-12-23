@@ -4,6 +4,8 @@
  */
 
 export {
+  type Approach,
+  approachTo,
   flowAt,
   type Gas,
   gasAt,
