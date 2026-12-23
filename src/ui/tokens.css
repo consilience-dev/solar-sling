@@ -1,0 +1,78 @@
+/* Design tokens. Everything in src/ui is styled from these variables. */
+:root {
+  /* Reserved gameplay colours (art bible section 3). */
+  --c-anchor: #6ff2ff;
+  --c-gain: #7dffb0;
+  --c-loss: #ff5a6e;
+  --c-hazard: #ff7a3c;
+  --c-fuel: #5cd6ff;
+  --c-snacks: #ffd35c;
+  --c-scrap: #c9d3e0;
+  --c-exotic: #ff5cf0;
+  --c-boost: #b6ff5c;
+  --c-hull: #ff6b8a;
+
+  /* Neutrals and surfaces. */
+  --c-space: #05051a;
+  --c-text: #f3f6ff;
+  --c-text-2: #c6cdec;
+  /** Loss and hazard colours lightened for small text on glass. */
+  --c-loss-text: #ff9aa6;
+  --c-hazard-text: #ffb08a;
+  --c-line: rgba(190, 240, 255, 0.34);
+  --c-line-soft: rgba(190, 240, 255, 0.16);
+  --c-track: rgba(196, 214, 255, 0.18);
+  --glass: rgba(8, 8, 28, 0.55);
+  --glass-strong: rgba(8, 8, 28, 0.8);
+
+  /* One design pixel: 1 at 1280x720, grows to 3 at 4K, never below 0.7. */
+  --u: clamp(0.7px, min(calc(100vw / 1280), calc(100vh / 720)), 3px);
+
+  /* Type scale 12/14/16/20/28/44/72 with readable floors on small screens. */
+  --fs-12: max(11px, calc(12 * var(--u)));
+  --fs-14: max(12px, calc(14 * var(--u)));
+  --fs-16: max(13px, calc(16 * var(--u)));
+  --fs-20: max(15px, calc(20 * var(--u)));
+  --fs-28: max(20px, calc(28 * var(--u)));
+  --fs-44: max(30px, calc(44 * var(--u)));
+  --fs-72: max(42px, calc(72 * var(--u)));
+  --font-display: "Orbitron Variable", "Orbitron", "Eurostile", sans-serif;
+  --font-text: "Exo 2 Variable", "Exo 2", "Segoe UI", sans-serif;
+
+  /* 4 px spacing grid. */
+  --s-1: calc(4 * var(--u));
+  --s-2: calc(8 * var(--u));
+  --s-3: calc(12 * var(--u));
+  --s-4: calc(16 * var(--u));
+  --s-5: calc(20 * var(--u));
+  --s-6: calc(24 * var(--u));
+  --s-8: calc(32 * var(--u));
+  --s-12: calc(48 * var(--u));
+
+  --r-sm: calc(6 * var(--u));
+  --r-md: calc(12 * var(--u));
+  --r-lg: calc(20 * var(--u));
+  --r-pill: 999px;
+
+  /** Nothing is drawn closer to the edge than this (4% plus device notches). */
+  --edge-x: max(4vw, env(safe-area-inset-left), env(safe-area-inset-right));
+  --edge-y: max(4vh, env(safe-area-inset-top), env(safe-area-inset-bottom));
+
+  --glow-anchor: 0 0 calc(18 * var(--u)) rgba(111, 242, 255, 0.45);
+  --glow-exotic: 0 0 calc(18 * var(--u)) rgba(255, 92, 240, 0.45);
+  --glow-snacks: 0 0 calc(18 * var(--u)) rgba(255, 211, 92, 0.45);
+  --shadow-panel: 0 calc(12 * var(--u)) calc(40 * var(--u)) rgba(2, 2, 14, 0.5);
+  --shadow-text: 0 0 calc(4 * var(--u)) rgba(4, 4, 20, 0.95), 0 1px 2px rgba(4, 4, 20, 0.9);
+
+  --t-fast: 120ms;
+  --t-med: 240ms;
+  --t-slow: 480ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-fast: 1ms;
+    --t-med: 1ms;
+    --t-slow: 1ms;
+  }
+}
