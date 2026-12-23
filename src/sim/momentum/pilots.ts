@@ -24,6 +24,8 @@ const TUNING = {
   /** Room a pilot leaves beside a rock, cu. */
   casualRoom: 8,
   aceRoom: 14,
+  /** Less room than this counts as a hit when there is no time for more, cu. */
+  aceClose: 3,
   /** The casual pilot sees a rock this long before it would hit, s, and reacts this much later. */
   casualSight: 1,
   casualDelay: 0.4,
@@ -41,7 +43,7 @@ const TUNING = {
   /** Seconds lost to starting and stopping a turn. */
   aceTurn: 0.3,
   /** What it weighs: a hit against its nearness, the way to the gate, fuel spent, and wisps when it is low. */
-  aceFear: 12000,
+  aceFear: 4000,
   aceHaste: 0.2,
   aceSoon: 0.3,
   aceGateSoon: 10,
@@ -50,7 +52,7 @@ const TUNING = {
   aceWorry: 1.5,
   aceLoyalty: 10,
   aceWisp: 25,
-  aceBoostPrice: 60,
+  aceBoostPrice: 30,
 };
 
 export const idle = (): FlightInput => ({
@@ -135,12 +137,15 @@ function plan(s: Flight, goal: Side): { goal: Side; means: Means } {
   const now = { x: s.vx, y: s.vy };
   const afford = (s.fuel / s.tuning.fuelBurn) * s.tuning.thrustSide;
   const ahead = rocksAhead(s, TUNING.aceSight, TUNING.aceRoom);
+  const soonest = nextHit(s, s.vx, s.vy, TUNING.aceSight, TUNING.aceClose, 0, ahead).time;
   const consider = (v: Side, bonus: number, by: Means = 'thrust') => {
     const change = distance(v, now);
     if (change > afford && by === 'thrust') return;
     const lag =
       change > 0 && by === 'thrust' ? turnSeconds(s, v) + change / s.tuning.thrustSide / 2 : 0;
-    const { time: until } = nextHit(s, v.x, v.y, TUNING.aceSight, TUNING.aceRoom, lag, ahead);
+    const later = nextHit(s, v.x, v.y, TUNING.aceSight, TUNING.aceRoom, lag, ahead).time;
+    // A push that comes too late does not help against what the ship meets first.
+    const until = lag > soonest ? Math.min(soonest, later) : later;
     const danger = until < TUNING.aceSight ? TUNING.aceFear / (TUNING.aceHaste + until) : 0;
     // Being off the way to the gate matters more the nearer it is.
     const miss = distance(v, to) * Math.min(TUNING.aceGateMost, TUNING.aceGateSoon / time);
