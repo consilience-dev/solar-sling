@@ -1,20 +1,20 @@
 import type { Rng } from '@/contracts/core-api';
 import type { FlareEvent, SystemSpec } from '@/contracts/system';
 import { lerp, makeRng, TAU } from '@/core';
+import { type Cast, castChains, chainPickups } from './cast';
+import type { Chains } from './chains';
 import {
   addBody,
   aimFirstSwings,
-  anchorFor,
   circular,
   classForOrbit,
   createDraft,
+  type Draft,
   finish,
-  fitStage,
   gainTarget,
   keplerBeta,
   makePlanet,
   makeStar,
-  placeOrbits,
   planetName,
   sizeToPar,
   TABLES,
@@ -24,11 +24,10 @@ import type { ArchetypeDef, GenParams } from './types';
 
 /** TRAPPIST-1 style: small worlds packed around a dim star that flares. */
 const TUNING = {
-  stageRadius: 540,
-  planets: [5, 7] as const,
-  planetRadius: [2, 3] as const,
-  minGap: [6, 3] as const,
-  spread: [0.5, 0.25] as const,
+  stageRadius: { calm: 480, tight: 440, spread: 15 },
+  starGap: 4,
+  /** Small rocky worlds, a few of them icy. */
+  cast: { planet: 7, asteroid: 2, comet: 1 } satisfies Cast,
   activity: [0.7, 1] as const,
   flare: {
     /** Seconds between flares at tier 0 and tier 1, with some spread. */
@@ -49,34 +48,10 @@ const TUNING = {
 interface Plan {
   radius: number;
   star: number;
-  /** Set only when the layout depends on it. */
-  dir?: 1 | -1;
+  dir: 1 | -1;
   radii: number[];
   orbits: number[];
   angles: number[];
-}
-
-function drawPlan(rng: Rng, p: GenParams): Plan {
-  const { tier } = p.node;
-  const t = TUNING;
-  const star = rng.float();
-  const radii = Array.from({ length: rng.int(...t.planets) }, () => rng.range(...t.planetRadius));
-  const starRadius = lerp(...TABLES.star.redDwarf.radius, star);
-  const orbits = placeOrbits(rng, {
-    inner: anchorFor('dwarfStar', starRadius).ringRadius,
-    outer: t.stageRadius - TABLES.stage.rimMargin,
-    count: radii.length,
-    minGap: lerp(...t.minGap, tier),
-    spread: lerp(...t.spread, tier),
-    rings: radii.map((r) => anchorFor('planet', r).ringRadius),
-  });
-  return {
-    radius: t.stageRadius,
-    star,
-    radii,
-    orbits,
-    angles: orbits.map(() => rng.range(0, TAU)),
-  };
 }
 
 /** Every planet stays inside the outer lanes. */
@@ -107,31 +82,32 @@ function flares(rng: Rng, tier: number, range: number): FlareEvent[] {
   return events;
 }
 
-function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
+/** With a plan it builds that layout, without one it draws chains of swings. */
+function build(rng: Rng, p: GenParams, plan?: Plan): SystemSpec {
   const t = TABLES.star.redDwarf;
-  const d = createDraft(rng, p, 'redDwarf', { radius: plan.radius, dir: plan.dir });
+  const { stageRadius: s } = TUNING;
+  const size = plan?.star ?? rng.float();
+  const d = createDraft(rng, p, 'redDwarf', {
+    radius: plan?.radius ?? lerp(s.calm, s.tight, p.node.tier) + rng.range(-s.spread, s.spread),
+    dir: plan?.dir,
+  });
   const star = addBody(
     d,
     makeStar(rng, {
       name: d.name,
-      radius: lerp(...t.radius, plan.star),
-      tempK: lerp(...t.tempK, plan.star),
-      mass: lerp(...t.mass, plan.star),
+      radius: lerp(...t.radius, size),
+      tempK: lerp(...t.tempK, size),
+      mass: lerp(...t.mass, size),
       activity: rng.range(...TUNING.activity),
     }),
   );
-  plan.orbits.forEach((a, i) => {
-    const planet = makePlanet(rng, {
-      name: planetName(d.name, i),
-      class: classForOrbit(rng, a, star.radius),
-      radius: plan.radii[i]!,
-    });
-    addBody(d, planet, -1, circular(a, keplerBeta(0.2, 50, a), plan.angles[i]!, d.dir));
-  });
-  // The fixed layout relies on where its lanes are.
-  if (plan !== FIXED) fitStage(d, rng);
-  sizeToPar(d.bodies, gainTarget(p));
-  aimFirstSwings(d, rng);
+  let chains: Chains | null = null;
+  if (plan) addPlanets(d, rng, plan, star.radius);
+  else {
+    const least = star.anchor!.ringRadius + TUNING.starGap;
+    chains = castChains(d, rng, { least, cast: TUNING.cast });
+    if (!chains) return build(rng, p, FIXED);
+  }
   const range = TUNING.flare.reach * TABLES.stage.laneOffset * d.radius;
   d.hazards.push({
     kind: 'flare',
@@ -139,12 +115,26 @@ function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
     damage: 1,
     events: flares(rng.fork('flares'), d.tier, range),
   });
-  sprinklePickups(rng, d, lootBudget(p));
+  if (chains) chainPickups(rng, d, chains, lootBudget(p));
+  else sprinklePickups(rng, d, lootBudget(p));
   return finish(d);
+}
+
+function addPlanets(d: Draft, rng: Rng, plan: Plan, starRadius: number): void {
+  plan.orbits.forEach((a, i) => {
+    const planet = makePlanet(rng, {
+      name: planetName(d.name, i),
+      class: classForOrbit(rng, a, starRadius),
+      radius: plan.radii[i]!,
+    });
+    addBody(d, planet, -1, circular(a, keplerBeta(0.2, 50, a), plan.angles[i]!, d.dir));
+  });
+  sizeToPar(d.bodies, gainTarget(d.p));
+  aimFirstSwings(d, rng);
 }
 
 export const redDwarf: ArchetypeDef = {
   id: 'redDwarf',
-  generate: (rng, p) => build(rng, p, drawPlan(rng, p)),
+  generate: (rng, p) => build(rng, p),
   fallback: (p) => build(makeRng(p.node.seed), p, FIXED),
 };
