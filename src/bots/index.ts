@@ -19,6 +19,7 @@ export {
 } from './policies';
 export { drain, type Steps } from './search';
 export {
+  beginnerNeed,
   findAce,
   findSimple,
   flyPolicy,

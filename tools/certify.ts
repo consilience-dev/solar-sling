@@ -11,6 +11,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import {
+  beginnerNeed,
   type CertifiedSystem,
   certify,
   certifyNode,
@@ -142,7 +143,8 @@ function flyAll(rows: Row[], flights: number): void {
   const tally = { corners: 0, cornersShort: 0, any: 0, anyShort: 0 };
   for (const { certificate, spec, target } of rows) {
     if (!certificate.ok || certificate.simple === null || spec.dock !== null) continue;
-    const gain = Math.min(target * BALANCE.medals.bronze, certificate.simpleWorstDw) - 1e-6;
+    const gain =
+      Math.min(beginnerNeed(BALANCE, BALANCE.ship, target), certificate.simpleWorstDw) - 1e-6;
     const entry = { lane: certificate.simple.lane, w: certificate.wIn };
     const fly = shakyPilot(new SystemSolver(spec, BALANCE.ship, BALANCE), entry, gain);
     const rng = makeRng(spec.seed);

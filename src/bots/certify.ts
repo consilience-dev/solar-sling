@@ -1,7 +1,7 @@
 /** The fairness certificate of a system: 07-economy-and-difficulty.md section 5. */
 import type { BalanceConfig, Certificate, MapNode, ShipStats, SystemSpec } from '@/contracts';
 import { drain, type Steps } from './search';
-import { type SimplePlan, type SolvedPlan, SystemSolver } from './solver';
+import { beginnerNeed, type SimplePlan, type SolvedPlan, SystemSolver } from './solver';
 
 const TUNING = {
   version: 1,
@@ -16,6 +16,8 @@ const TUNING = {
   probe: 500_000,
   /** Most swings of the simple plan in the first layouts of a node: another layout is cheaper than a deep search. */
   quickSwings: 2,
+  /** Most swings of the simple plan in any layout. */
+  simpleSwings: 3,
   /** Layouts of a node that are only tried with `quickSwings`. */
   quickAttempts: 4,
   /** The home system is played from here, and so is any system without a safe lane. */
@@ -30,6 +32,8 @@ export interface SolvedCertificate extends Certificate {
   simple: SolvedPlan | null;
   /** The lowest medal progress that the simple strategy is left with under any timing error tried. */
   simpleWorstDw: number;
+  /** Not `ok`, but only because there is no simple plan. */
+  failsBeginnersOnly: boolean;
 }
 
 export interface CertifyOptions {
@@ -45,7 +49,7 @@ export interface CertifyOptions {
    * early when there is no simple plan. A certificate that is `ok` holds the same plans either way.
    */
   failFast?: boolean;
-  /** Most swings of the simple plan. Default and upper limit: `par.simpleMaxSwings`. */
+  /** Most swings of the simple plan. Default: 3. Never more than `par.simpleMaxSwings`. */
   simpleSwings?: number;
 }
 
@@ -74,7 +78,7 @@ export function* certifySteps(
   const docking = spec.dock !== null;
   // Where the stage is won by docking there is nothing to gain, so docking itself is the test.
   const aceNeed = docking ? -Infinity : medals.gold * target;
-  const simpleNeed = docking ? -Infinity : medals.bronze * target;
+  const simpleNeed = docking ? -Infinity : beginnerNeed(balance, stats, target);
   const budget = options.budget ?? TUNING.budget;
   const reasons: string[] = [];
 
@@ -107,8 +111,9 @@ export function* certifySteps(
 
   // A layout that has failed already is not worth the slower search.
   let simple: SimplePlan | null = null;
+  const suitsAce = reasons.length === 0;
   if (reasons.length === 0) {
-    const most = Math.min(par.simpleMaxSwings, options.simpleSwings ?? par.simpleMaxSwings);
+    const most = Math.min(par.simpleMaxSwings, options.simpleSwings ?? TUNING.simpleSwings);
     const need = docking ? 0 : simpleNeed - TUNING.gainSlack;
     simple = yield* solver.simpleSteps(entry, par.simpleJitterMs, { need, maxSwings: most });
     if (simple === null) {
@@ -132,6 +137,7 @@ export function* certifySteps(
     passThroughLanes,
     ticksSearched: solver.ticksSearched,
     ok: reasons.length === 0,
+    failsBeginnersOnly: suitsAce && simple === null,
     reasons,
   };
 }
@@ -194,6 +200,7 @@ export function* certifyNodeSteps(
   };
   const maxAttempts = ctx.maxAttempts ?? TUNING.maxAttempts;
   const rejected: string[] = [];
+  let playable: { spec: SystemSpec; certificate: SolvedCertificate } | null = null;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const spec = source.generate(node, { ...ctx, attempt });
     yield;
@@ -205,7 +212,14 @@ export function* certifyNodeSteps(
     if (certificate.ok) {
       return { spec, certificate, attempts: attempt + 1, usedFallback: false, rejected };
     }
+    // Fine for an expert, but without a proven line for a beginner: better than a fixed layout.
+    if (certificate.failsBeginnersOnly) {
+      playable ??= { spec, certificate };
+    }
     rejected.push(certificate.reasons.join('; '));
+  }
+  if (playable !== null) {
+    return { ...playable, attempts: maxAttempts, usedFallback: false, rejected };
   }
   const spec = source.fallback(node, { ...ctx, attempt: maxAttempts });
   yield;
