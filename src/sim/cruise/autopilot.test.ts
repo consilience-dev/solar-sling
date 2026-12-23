@@ -1,17 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type { CruiseInput, CruiseState, LegSpec } from '@/contracts/cruise';
+import { FIELD_RULES, type FieldRules, randomField } from './fields';
 import { create, createAutopilot, fxCore, fxFork, fxStraight, RingState, step } from './index';
+import { distanceToLane } from './lane';
+import type { Hazard, Leg } from './v7';
 
 const balance = DEFAULT_BALANCE;
 
-function pilot(leg: LegSpec, targetNode: number, w: number): CruiseState {
-  const s = create(leg, { bearing: 0, w, targetNode }, balance.ship, balance.run.start, balance);
+const START = balance.run.start;
+
+/** Flies a leg to its end. With `seen`, the pilot is shown that leg instead of the real one. */
+function pilot(leg: LegSpec, targetNode: number, w: number, seen = leg): CruiseState {
+  const s = create(leg, { bearing: 0, w, targetNode }, balance.ship, START, balance);
   const input = { yaw: 0, pitch: 0, boost: false };
   const autopilot = createAutopilot();
   autopilot.reset(s);
   while (s.outcome === null) {
-    autopilot.act(s, input);
+    autopilot.act(seen === leg ? s : { ...s, leg: seen }, input);
     step(s, input);
   }
   return s;
@@ -76,6 +82,81 @@ describe('autopilot', () => {
       expect(fly(outside, false)).toEqual({ ring: RingState.Missed, dodges: 0 });
     }
     expect(fly(dodgeDistance + 60, true)).toEqual({ ring: RingState.Missed, dodges: 0 });
+  });
+
+  describe('as the fairness test, on random fields', () => {
+    const SEEDS = Array.from({ length: 30 }, (_, i) => i + 1);
+    const targetOf = (seed: number) => 1 + (seed % 3);
+
+    const DENSE: FieldRules = { ...FIELD_RULES, rocksPerField: [14, 20] };
+
+    it.each([
+      ['at low speed', FIELD_RULES, 0.6],
+      ['at medium speed', FIELD_RULES, 1.5],
+      ['at high speed', FIELD_RULES, 3],
+      ['with twice the rocks', DENSE, 1.5],
+    ])('crosses every one unharmed and on target %s', { timeout: 30_000 }, (_, rules, w) => {
+      let quality = 0;
+      for (const seed of SEEDS) {
+        const s = pilot(randomField(seed, rules), targetOf(seed), w);
+        expect(s, `seed ${seed}`).toMatchObject({
+          outcome: 'arrived',
+          towed: false,
+          damageTaken: 0,
+          arrivedNode: targetOf(seed),
+        });
+        quality += s.entryQuality;
+      }
+      expect(quality / SEEDS.length).toBeGreaterThan(0.9);
+    });
+
+    it('which a pilot blind to hazards does not', () => {
+      let hurt = 0;
+      for (const seed of SEEDS) {
+        const leg = randomField(seed);
+        const seen = { ...leg, hazards: [], landmarks: [] };
+        const s = pilot(leg, targetOf(seed), 1.5, seen);
+        if (s.damageTaken > 0) hurt += 1;
+      }
+      expect(hurt).toBeGreaterThan(SEEDS.length * 0.4);
+    });
+  });
+
+  it('takes the gap of a landmark in its way', () => {
+    const gap = { ax: 200, ay: 100, az: 2500, bx: 260, by: 60, bz: 3500, radius: 90 };
+    const place = { kind: 'asteroids', x: 0, y: 0, z: 3000, radius: 500, gap } as const;
+    const leg: Leg = { ...fxStraight, landmarks: [place] };
+    const s = create(leg, { bearing: 0, w: 1, targetNode: 1 }, balance.ship, START, balance);
+    const autopilot = createAutopilot();
+    const input: CruiseInput = { yaw: 0, pitch: 0, boost: false };
+    while (s.outcome === null) {
+      autopilot.act(s, input);
+      step(s, input);
+      if (s.z > gap.az && s.z < gap.bz) {
+        expect(distanceToLane(gap, s.x, s.y, s.z)).toBeLessThan(gap.radius);
+      }
+    }
+    expect(s.towed).toBe(false);
+  });
+
+  it('dodges when it is too late to turn', () => {
+    const rock: Hazard = { kind: 'debris', x: 5, y: 0, z: 110, radius: 40, damage: 1 };
+    const cross = (canDodge: boolean) => {
+      const leg: Leg = { ...fxStraight, hazards: [rock] };
+      const s = create(leg, { bearing: 0, w: 1, targetNode: 1 }, balance.ship, START, balance);
+      if (!canDodge) s.dodgeCooldown = 10;
+      const autopilot = createAutopilot();
+      const input: CruiseInput = { yaw: 0, pitch: 0, boost: false };
+      let dodges = 0;
+      while (s.z < 300) {
+        autopilot.act(s, input);
+        step(s, input);
+        dodges += s.events.filter((e) => e.type === 'dodge').length;
+      }
+      return { dodges, damage: s.damageTaken };
+    };
+    expect(cross(true)).toEqual({ dodges: 1, damage: 0 });
+    expect(cross(false)).toEqual({ dodges: 0, damage: 1 });
   });
 
   it('rejects a target that is not on the leg', () => {

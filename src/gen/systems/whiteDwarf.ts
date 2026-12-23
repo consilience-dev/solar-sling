@@ -196,7 +196,8 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
   aimLanes(d, rng);
   const budget = lootBudget(p);
   addRubble(d, rng, dwarf, parLoot(budget, 'scrap'));
-  sprinklePickups(rng, d, budget);
+  // The rubble leaves no free circle for the kit's arcs, only the lanes filled above.
+  sprinklePickups(rng, d, budget, { least: { [dwarf.id]: Number.POSITIVE_INFINITY } });
   return finish(d);
 }
 

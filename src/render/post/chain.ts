@@ -2,6 +2,7 @@ import {
   type Camera,
   Color,
   HalfFloatType,
+  type Object3D,
   type Scene,
   type Texture,
   Vector2,
@@ -24,7 +25,11 @@ const TUNING = {
   bloom: { threshold: 1, knee: 0.5, maximum: 64, scatter: 0.82 },
   bloomIntensity: 0.9,
   overlayGlow: { mips: 4, threshold: 1, knee: 0, maximum: 8, scatter: 0.75, keepAlpha: true },
-  overlaySamples: 4,
+  /** From this device pixel ratio on, pixels are small enough for fewer overlay samples. */
+  fineDpr: 1.5,
+  fineSamples: 2,
+  /** Frames without marks after which the overlay gives its memory back. */
+  overlayIdleFrames: 60,
   /** Darkening of the world around overlay marks, so they read on bright backgrounds: gain and limit. */
   overlayShade: [3, 0.45] as const,
   saturation: 1.3,
@@ -59,7 +64,8 @@ export class PostChain {
   private readonly graded = hdrTarget();
   /** Second display-referred target. Stays tiny until a filter or FXAA needs it. */
   private readonly spare = hdrTarget();
-  private readonly overlay = hdrTarget(TUNING.overlaySamples, true);
+  /** Stays tiny until something is drawn on it: at full size it is the largest target of all. */
+  private readonly overlay = hdrTarget();
   private exposureNow = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
   private exposureLast = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
   private readonly bloom: BloomChain;
@@ -69,6 +75,8 @@ export class PostChain {
   private readonly fxaa;
   private readonly output;
   private readonly savedClear = new Color();
+  private canvasSize = { width: 2, height: 2, dpr: 1 };
+  private idleFrames = 0;
   private adapted = false;
   private bloomLevel: number | null = null;
   private frame = 0;
@@ -117,9 +125,7 @@ export class PostChain {
       uBlueNoise: shared.uBlueNoise,
       uOverlay: { value: 0 },
       uOverlayGlow: { value: 1 },
-      uOverlayShade: {
-        value: new Vector2(TUNING.overlayShade[0] * this.glow.normalise, TUNING.overlayShade[1]),
-      },
+      uOverlayShade: { value: new Vector2() },
       uDitherOffset: { value: new Vector2() },
     });
   }
@@ -127,12 +133,14 @@ export class PostChain {
   /**
    * Call it again after a quality change, because an enabled final filter can choose the world size.
    * World size is what the scene renders at, canvas size is what the player sees. Both in pixels.
+   * `canvasDpr` is the number of canvas pixels per CSS pixel.
    */
   setSize(
     worldWidth: number,
     worldHeight: number,
     canvasWidth: number,
     canvasHeight: number,
+    canvasDpr = 1,
   ): void {
     const own = this.finalFilter()?.worldSize?.(canvasWidth, canvasHeight);
     const w = Math.max(2, Math.round(own?.width ?? worldWidth));
@@ -141,8 +149,12 @@ export class PostChain {
     this.graded.setSize(w, h);
     if (this.spare.width > 2) this.spare.setSize(w, h);
     this.bloom.setSize(w, h);
-    this.overlay.setSize(Math.max(2, canvasWidth), Math.max(2, canvasHeight));
-    this.glow.setSize(this.overlay.width, this.overlay.height);
+    this.canvasSize = {
+      width: Math.max(2, canvasWidth),
+      height: Math.max(2, canvasHeight),
+      dpr: canvasDpr,
+    };
+    if (this.overlay.width > 2) this.growOverlay();
     for (const f of this.filters) f.setSize(w, h);
     this.composite.uniforms.uAspect.value = w / h;
     this.fxaa.uniforms.uWorldTexel.value.set(1 / w, 1 / h);
@@ -172,8 +184,8 @@ export class PostChain {
         renderer,
         source: world.texture,
         target: null,
-        width: this.overlay.width,
-        height: this.overlay.height,
+        width: this.canvasSize.width,
+        height: this.canvasSize.height,
         overlay: marks ? this.overlay.texture : null,
         params,
         quality: this.ctx.quality,
@@ -196,21 +208,56 @@ export class PostChain {
     renderer.clear();
     renderer.render(scene, camera);
 
+    const marks = this.hasMarks(scene);
+    if (marks) this.drawOverlay(scene, camera);
+    else if (this.overlay.width > 2 && ++this.idleFrames > TUNING.overlayIdleFrames)
+      this.shrinkOverlay();
+    camera.layers.mask = mask;
+    return marks;
+  }
+
+  /** The renderer skips the same objects, but only after clearing and resolving a full-size target. */
+  private hasMarks(object: Object3D): boolean {
+    if (!object.visible) return false;
+    if (object.layers.isEnabled(OVERLAY_LAYER) && 'material' in object) return true;
+    return object.children.some((child) => this.hasMarks(child));
+  }
+
+  private drawOverlay(scene: Scene, camera: Camera): void {
+    const { renderer } = this.ctx;
+    this.idleFrames = 0;
+    this.growOverlay();
     const { background, matrixWorldAutoUpdate } = scene;
     scene.background = null;
     scene.matrixWorldAutoUpdate = false;
     camera.layers.set(OVERLAY_LAYER);
     renderer.setRenderTarget(this.overlay);
     renderer.clear();
-    const calls = renderer.info.render.calls;
     const autoReset = renderer.info.autoReset;
     renderer.info.autoReset = false;
     renderer.render(scene, camera);
     renderer.info.autoReset = autoReset;
     scene.background = background;
     scene.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
-    camera.layers.mask = mask;
-    return renderer.info.render.calls > calls;
+  }
+
+  private growOverlay(): void {
+    const { width, height, dpr } = this.canvasSize;
+    const { overlaySamples } = this.tier;
+    const samples =
+      dpr >= TUNING.fineDpr ? Math.min(TUNING.fineSamples, overlaySamples) : overlaySamples;
+    if (this.overlay.samples !== samples) {
+      this.overlay.samples = samples;
+      this.overlay.dispose(); // three allocates it again on next use
+    }
+    this.overlay.setSize(width, height);
+    // The glow is soft, so extra display pixels add nothing. This also keeps its width the same on every display.
+    this.glow.setSize(width / dpr, height / dpr);
+  }
+
+  private shrinkOverlay(): void {
+    this.overlay.setSize(2, 2);
+    this.glow.setSize(2, 2);
   }
 
   private adapt(dt: number): void {
@@ -292,7 +339,10 @@ export class PostChain {
     u.tOverlay.value = this.overlay.texture;
     u.tOverlayGlow.value = this.glow.texture;
     u.uOverlay.value = marks ? 1 : 0;
-    u.uOverlayGlow.value = params.overlayGlow * this.glow.normalise;
+    // Marks keep their width in canvas pixels, so on a fine display they put less light into the wider glow.
+    const gain = this.glow.normalise * this.canvasSize.dpr;
+    u.uOverlayGlow.value = params.overlayGlow * gain;
+    u.uOverlayShade.value.set(TUNING.overlayShade[0] * gain, TUNING.overlayShade[1]);
     const [x, y] = TUNING.ditherStep;
     u.uDitherOffset.value.set(
       Math.floor(((this.frame * x) % 1) * 64),
