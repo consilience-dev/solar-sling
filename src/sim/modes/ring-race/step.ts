@@ -22,7 +22,7 @@ import type { Race, RaceCourse, RaceEvent, RaceOutcome, RaceTuning } from './typ
  * Raise it with every change to how a flight goes, or to the starting values, since runs recorded before then no
  * longer fly the same. The test of the stored run fails when it has to be raised.
  */
-export const RULES_VERSION = 7;
+export const RULES_VERSION = 8;
 
 export const RACE_TUNING: Readonly<RaceTuning> = {
   ...SHIP_TUNING,
@@ -36,7 +36,6 @@ export const RACE_TUNING: Readonly<RaceTuning> = {
   chainW: 0.06,
   chainStep: 0.01,
   chainShare: 0.7,
-  clock: 120,
 };
 
 const TUNING = {
@@ -72,8 +71,6 @@ export function createRace(
     chain: 0,
     chainLeft: 0,
     longestChain: 0,
-    secondsLeft: tuning.clock,
-    towed: false,
     outcome: null,
   };
 }
@@ -83,9 +80,9 @@ export function parOf({ leg, tuning }: Race): number {
   return leg.par ?? (TUNING.parShare * leg.length) / tuning.entrySpeed;
 }
 
-/** Arrived unhurt, through every ring, and inside par. A towed ship earns none. */
+/** Arrived unhurt, through every ring, and inside par. */
 export function raceStars(s: Race): [unhurt: boolean, gates: boolean, inPar: boolean] {
-  if (s.outcome !== 'arrived' || s.towed) return [false, false, false];
+  if (s.outcome !== 'arrived') return [false, false, false];
   return [
     s.hits === 0,
     s.leg.gates.every((g, i) => g.isBonus || s.gateTaken[i] === 1),
@@ -93,18 +90,20 @@ export function raceStars(s: Race): [unhurt: boolean, gates: boolean, inPar: boo
   ];
 }
 
-/** Advances the race by `dt` real seconds. Call it with a fixed, small step, such as 1/120. */
+/**
+ * Nothing but the gate or a wreck ends a race. A pilot who is lost or slow has all the time there is.
+ *
+ * Advances the race by `dt` real seconds. Call it with a fixed, small step, such as 1/120.
+ */
 export function stepRace(s: Race, input: ShipInput, dt = STEP_SECONDS): void {
   s.events.length = 0;
   if (s.outcome !== null) return;
   const tell = (event: ShipEvent | MapEvent) => judge(s, event);
   const from: Dir = flyMap(s, input, tell, dt);
-  s.secondsLeft = Math.max(0, s.tuning.clock - s.seconds);
   drainChain(s, dt);
   crossTargets(s, from, tell);
   if (s.hull <= 0) finish(s, 'wrecked', 'wreck');
   else if (isThrough(s, from, s.leg.destination)) finish(s, 'arrived', 'arrive');
-  else if (s.secondsLeft <= 0) tow(s);
 }
 
 /** What a skim was of, and where the ship was. */
@@ -119,13 +118,6 @@ function judge(s: Race, event: ShipEvent | MapEvent): void {
   else if (event.type === 'target') takeRing(s, event.index);
   else s.events.push(event);
   if (event.type === 'glide') land(s, event.surface);
-}
-
-/** The clock never ends a flight in a dead end: the ship is towed to the gate. */
-function tow(s: Race): void {
-  s.towed = true;
-  s.hull = Math.max(1, s.hull - 1);
-  finish(s, 'arrived', 'miss');
 }
 
 function finish(s: Race, outcome: RaceOutcome, type: RaceEvent['type']): void {

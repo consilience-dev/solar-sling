@@ -33,8 +33,6 @@ import { type WatchActions, WatchBar } from './watch-bar';
 const TUNING = {
   /** Stick travel that says that the hands do something. */
   stick: 0.3,
-  /** The last seconds before the tow are counted down in large. */
-  countdown: 20,
   /** The list of keys stays at least this long, s, so that the press that starts a flight does not fold it. */
   keysStay: 1,
 };
@@ -185,7 +183,6 @@ export interface Readout {
   /** The ship's own speed inside the stream, cu/s. */
   ownSpeed: number;
   seconds: number;
-  secondsLeft: number;
   /** The tank is empty and the engine runs on its reserve. */
   isDry: boolean;
   hull: number;
@@ -403,7 +400,7 @@ export class Hud {
       hull: r.hull,
       hullOf: r.hullOf,
       lightShare: r.speed,
-      secondsLeft: r.secondsLeft > 0 && r.secondsLeft < TUNING.countdown ? r.secondsLeft : null,
+      secondsLeft: null,
     });
     if (this.keysUp && this.isTouched && r.seconds > TUNING.keysStay) {
       this.keysUp = false;

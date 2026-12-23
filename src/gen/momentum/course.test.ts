@@ -5,6 +5,8 @@ import { makeCourse } from './index';
 
 const SEEDS = Array.from({ length: 100 }, (_, i) => i + 1);
 const ENTRY_W = 0.8;
+/** Nobody is watched for longer than this, s. */
+const LONG = 120;
 /** A hundred flights take a few seconds on a busy machine. */
 const SLOW = 60_000;
 
@@ -14,7 +16,7 @@ const flyAll = (createPilot: () => momentum.Pilot, density: number) =>
       ...momentum.FLIGHT_TUNING,
     });
     const pilot = createPilot();
-    while (s.outcome === null) momentum.stepFlight(s, pilot(s), DT);
+    while (s.outcome === null && s.seconds < LONG) momentum.stepFlight(s, pilot(s), DT);
     return s;
   });
 const shareHit = (flights: momentum.Flight[]) =>
@@ -91,7 +93,7 @@ describe('makeCourse', () => {
       const s = momentum.createFlight(makeCourse(seed), ENTRY_W, { ...momentum.FLIGHT_TUNING });
       const pilot = momentum.casualPilot();
       let [alone, most] = [0, 0];
-      while (s.outcome === null) {
+      while (s.outcome === null && s.seconds < LONG) {
         momentum.stepFlight(s, pilot(s), DT);
         const isNear = s.leg.rocks.some(
           (r) =>

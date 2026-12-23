@@ -21,6 +21,8 @@ import type { GhostRun } from './types';
 import { cleanName, LIMITS, secondsOf } from './units';
 
 const DT = 1 / 120;
+/** No flight here takes longer than this, s. */
+const LONG = 120;
 const ENTRY_W = 0.8;
 const COURSE = {
   kind: 'track',
@@ -53,7 +55,7 @@ function fly(pilot: Pilot, leg: FlightLeg, change: Partial<FlightTuning> = {}): 
     path.push({ at: [x, y, z], nose: [...nose], up: [...up], right: [...right] });
   };
   keep();
-  while (flight.outcome === null) {
+  while (flight.outcome === null && flight.seconds < LONG) {
     const input = roundInput(pilot(flight), tuning);
     stepFlight(flight, input, DT);
     const freeCam = flight.seconds > 5;
@@ -66,12 +68,17 @@ function fly(pilot: Pilot, leg: FlightLeg, change: Partial<FlightTuning> = {}): 
   return { run, flight, leg, tuning, path, inputs };
 }
 
-/** Hands that never rest: noise on every axis, sixty times a second as a controller reports, and every button. */
+/**
+ * Hands that never rest: noise on every axis, sixty times a second as a controller reports, and every button. After a
+ * minute somebody else flies the ship home, since only an ended flight is kept.
+ */
 function wildPilot(seed: number): Pilot {
   const rng = makeRng(seed);
   let input = idle();
   let step = 0;
-  return () => {
+  const home = carefulPilot();
+  return (s) => {
+    if (s.seconds > 60) return home(s);
     if (step % 2 === 0) {
       const sway = (period: number): number => 0.8 * sin(step / period) + rng.range(-0.05, 0.05);
       input = {
@@ -280,7 +287,9 @@ describe('a flight over hulls', () => {
   // A level one just under the ship, and one that rises to meet it faster.
   const surfaces = [hull(200, -25, 0), hull(1100, 0, 0.45)];
   const leg: FlightLeg = { ...makeLeg(1), rocks: [], gates: [], surfaces };
-  const { run } = fly(() => idle(), leg);
+  // Hands off over both, and then home, since only an ended flight is kept.
+  const home = carefulPilot();
+  const { run } = fly((s) => (s.z < 1500 ? idle() : home(s)), leg);
 
   it('has the glide and the bounce with the hull they were on, and is proven', () => {
     const landings = run.events.filter(({ name }) => /glide|bounce|hit/.test(name));
@@ -333,8 +342,9 @@ describe('how well an old run fits', () => {
   });
 
   it('marks a flight whose settings changed on the way', () => {
-    const own = { ...FLIGHT_TUNING, clock: 1 };
-    const flight = createFlight(leg, ENTRY_W, own);
+    const own = { ...FLIGHT_TUNING };
+    const near = { ...leg, destination: { ...leg.destination, x: 0, y: 0, z: 200 } };
+    const flight = createFlight(near, ENTRY_W, own);
     const recorder = new FlightRecorder(flight, COURSE);
     while (flight.outcome === null) {
       stepFlight(flight, idle(), DT);
@@ -343,9 +353,9 @@ describe('how well an old run fits', () => {
     }
     const mixed = recorder.finish(PLAYER)!;
     expect(mixed.rules.changed).toBe(true);
-    expect(isProven(mixed, leg)).toBe(false);
-    expect(mixed.events.at(-1)?.name).toBe('tow');
-    expect(fitOf(mixed, { ...today, tuning: own })).toBe('settings');
+    expect(isProven(mixed, near)).toBe(false);
+    expect(mixed.events.at(-1)?.name).toBe('arrive');
+    expect(fitOf(mixed, { ...today, leg: near, tuning: own })).toBe('settings');
   });
 });
 
