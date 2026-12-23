@@ -57,13 +57,15 @@ export interface Pointing {
   cameraUp: Readonly<Dir>;
 }
 
-/** What the flight model is told. `dirX`, `dirY` is the held direction across the leg, as the player sees it. */
+/** What the flight model is told. `dirX`, `dirY`, `dirZ` is the held direction in the axes of the
+ * course, as the player sees it. */
 export interface Hands {
   pitch: number;
   yaw: number;
   roll: number;
   dirX: number;
   dirY: number;
+  dirZ: number;
   thrust: boolean;
   boost: boolean;
   dodge: boolean;
@@ -76,6 +78,7 @@ export const noHands = (): Hands => ({
   roll: 0,
   dirX: 0,
   dirY: 0,
+  dirZ: 0,
   thrust: false,
   boost: false,
   dodge: false,
@@ -117,6 +120,7 @@ export function aim(held: Readonly<Held>, pointing: Readonly<Pointing>, out: Han
   const { cameraRight: r, cameraUp: u } = pointing;
   out.dirX = clampUnit(seenX * r[0] + seenY * u[0]);
   out.dirY = clampUnit(seenX * r[1] + seenY * u[1]);
+  out.dirZ = clampUnit(seenX * r[2] + seenY * u[2]);
   out.thrust = held.thrust;
   out.boost = held.boost;
   out.dodge = held.dodge;

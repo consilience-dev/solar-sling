@@ -92,6 +92,22 @@ body {
   opacity: 0.8;
 }
 
+.own-speed,
+.clock {
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.countdown {
+  position: absolute;
+  top: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 26px;
+  font-weight: 700;
+  color: #ffd24a;
+}
+
 .pad-line {
   max-width: 230px;
   margin-left: auto;

@@ -9,6 +9,8 @@ const TUNING = {
   ahead: 0.342,
   /** A ring left behind closer than this was missed, and not just far away, cu. */
   missed: 400,
+  /** And only when it is well behind: 120 degrees. Just before a ring's edge its middle lies far to the side. */
+  passed: -0.5,
 };
 
 /** The lock on the destination gate, beside the indexes of the rings. */
@@ -48,7 +50,7 @@ export class RingLock {
         return;
       }
       const { cos, distance } = this.toward(s, i);
-      if (cos < 0 && distance < TUNING.missed) this.missed.add(i);
+      if (cos < TUNING.passed && distance < TUNING.missed) this.missed.add(i);
     });
     if (this.index === GATE || !s.gateTaken[this.index]) return;
     const next = this.course.gates.findIndex((_, i) => i > this.index && !s.gateTaken[i]);

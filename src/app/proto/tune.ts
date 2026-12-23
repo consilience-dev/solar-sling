@@ -51,10 +51,13 @@ export interface Settings {
   /** The controller's stick: travel that counts as none, and how keen it is. */
   deadzone: number;
   sensitivity: number;
+  boostKick: number;
+  topSpeed: number;
   /** The dodge and the stall, by the model's own names. */
   dodgeKick: number;
   dodgeCut: number;
   moveSeconds: number;
+  stallCut: number;
   dodgeDistance: number;
   skimMargin: number;
   skimCone: number;
@@ -74,10 +77,13 @@ export interface Settings {
   padNames: 'auto' | PadNames;
 }
 
-const DODGE_KEYS = [
+const MODEL_KEYS = [
+  'boostKick',
+  'topSpeed',
   'dodgeKick',
   'dodgeCut',
   'moveSeconds',
+  'stallCut',
   'dodgeDistance',
   'skimMargin',
   'skimCone',
@@ -85,7 +91,7 @@ const DODGE_KEYS = [
 ] as const;
 
 export type SliderKey =
-  | (typeof DODGE_KEYS)[number]
+  | (typeof MODEL_KEYS)[number]
   | 'thrust'
   | 'turn'
   | 'stabiliser'
@@ -112,6 +118,22 @@ export const SLIDERS: readonly Slider[] = [
     min: 60,
     max: 360,
     step: 10,
+  },
+  {
+    key: 'boostKick',
+    label: 'Boost',
+    hint: 'speed that one kick adds, cu/s',
+    min: 50,
+    max: 300,
+    step: 10,
+  },
+  {
+    key: 'topSpeed',
+    label: 'Top speed',
+    hint: 'of the ship among the rocks, cu/s',
+    min: 200,
+    max: 1000,
+    step: 50,
   },
   {
     key: 'turn',
@@ -183,6 +205,15 @@ export const SLIDERS: readonly Slider[] = [
     step: 0.05,
   },
   {
+    key: 'stallCut',
+    label: 'Stall stops',
+    hint: 'the most speed that a stall takes away, cu/s',
+    fold: 'dodge',
+    min: 50,
+    max: 1000,
+    step: 50,
+  },
+  {
     key: 'dodgeDistance',
     label: 'Comes back after',
     hint: 'distance flown, 0 is never',
@@ -229,6 +260,9 @@ export const DEFAULTS: Readonly<Settings> = {
   rocks: 1,
   deadzone: 0.15,
   sensitivity: 1,
+  boostKick: MODEL.boostKick,
+  topSpeed: MODEL.topSpeed,
+  stallCut: MODEL.stallCut,
   dodgeKick: MODEL.dodgeKick,
   dodgeCut: MODEL.dodgeCut,
   moveSeconds: MODEL.moveSeconds,
@@ -317,15 +351,15 @@ export function applySettings(
   tuning.yawDamping = damping[1]!;
   tuning.rollDamping = damping[2]!;
   tuning.rollDampingHeld = rollHeld;
-  for (const key of DODGE_KEYS) tuning[key] = settings[key];
+  for (const key of MODEL_KEYS) tuning[key] = settings[key];
   tuning.gateReset = settings.gateReset;
   tuning.dodgeFrame = settings.dodgeFrame;
 }
 
-/** The sliders that shape the flight, for the results line. Those of the dodge only when they were moved. */
+/** The sliders that shape the flight, for the results line. The model's own only when they were moved. */
 export function sliderValues(settings: Readonly<Settings>): Record<string, number> {
   const { thrust, turn, stabiliser, rocks } = settings;
   const out: Record<string, number> = { thrust, turn, stabiliser, rocks };
-  for (const key of DODGE_KEYS) if (settings[key] !== DEFAULTS[key]) out[key] = settings[key];
+  for (const key of MODEL_KEYS) if (settings[key] !== DEFAULTS[key]) out[key] = settings[key];
   return out;
 }

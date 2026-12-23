@@ -1,10 +1,11 @@
 import '@/ui/fonts';
 import './proto.css';
 import { momentum } from '@/sim';
-import { courseFor, type Flight, gaugesOf, HULL, spentOf, toModel } from './adapter';
+import { courseFor, type Flight, gaugesOf, HULL, isPastEdge, spentOf, toModel } from './adapter';
 import { Coach } from './coach';
 import { Hud } from './hud';
 import { aim, Controls, type Device, type Engine, type Held, noHands, nothingHeld } from './input';
+import { RingLock } from './lock';
 import { openRealView } from './real-view';
 import type { FlightReport } from './results';
 import { SketchView } from './sketch-view';
@@ -27,17 +28,10 @@ const TUNING = {
   /** Rapidity at the start: 66% of light speed. */
   entryW: 0.8,
   /**
-   * The model's numbers that this page starts from differently. A full tank: somebody who leans on thrust
-   * for the whole flight and takes the wisps on the way should still have control at the last gate. And a
-   * nearer wall: nobody should be able to fly around the outside of a rock belt. Gates give more and hits take
-   * less, so that a flight with a mistake or two in it still ends faster than it began.
+   * A full tank, unlike the model's own start: somebody who leans on thrust for the whole flight and takes
+   * the wisps on the way should still have control at the last ring.
    */
-  model: {
-    startFuel: 100,
-    softWall: 550,
-    gateW: 0.15,
-    hitW: 0.1,
-  } satisfies Partial<momentum.FlightTuning>,
+  model: { startFuel: 100 } satisfies Partial<momentum.FlightTuning>,
   firstSeed: 1,
   /** Seconds to read why the ship is being carried back, in the middle of flying. */
   edgeToast: 4,
@@ -63,7 +57,7 @@ const ENGINE_TOAST: Record<Engine, string> = {
 
 const SKIM_TOAST = 'Belly skim. Dodge is back';
 const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
-const EDGE_TOAST = 'Edge of the lane. The current carries you back in';
+const EDGE_TOAST = 'Edge of the course. The current carries you back in';
 
 const share = (w: number): number => Math.tanh(w);
 
@@ -116,6 +110,7 @@ class Page {
   private seed = TUNING.firstSeed;
   private flight: Flight;
   private readonly prev: Flight;
+  private readonly lock: RingLock;
   private readonly held: Held = nothingHeld();
   private readonly hands = noHands();
   private readonly gauges: Gauges = { fuel: 1, boosts: 0 };
@@ -130,7 +125,7 @@ class Page {
   private device: Device = 'keys';
   private padTicks = 0;
   private ticks = 0;
-  /** This flight has been past the soft wall, and the player was told what it does. */
+  /** This flight has been past the edge, and the player was told what it does. */
   private edgeTold = false;
   private showFrames = false;
   private pointing: Record<Engine, number> = { rocket: 0, drive: 0 };
@@ -160,6 +155,7 @@ class Page {
     applySettings(this.settings, this.tuning);
     this.setControls();
     this.flight = this.newFlight();
+    this.lock = new RingLock(this.flight.leg);
     this.prev = {
       ...this.flight,
       nose: [0, 0, 1],
@@ -210,6 +206,7 @@ class Page {
   private restart(seed: number): void {
     this.seed = seed;
     this.flight = this.newFlight();
+    this.lock.reset(this.flight.leg);
     copyState(this.prev, this.flight);
     this.carry = 0;
     this.endedFor = 0;
@@ -297,6 +294,7 @@ class Page {
       this.hands,
     );
     momentum.stepFlight(s, this.pilot ? this.pilot(s) : toModel(this.hands), TUNING.step);
+    this.lock.follow(s);
     for (const event of s.events) {
       this.events.push(event);
       const { type } = event;
@@ -366,7 +364,7 @@ class Page {
         this.tick();
         this.carry -= TUNING.step;
       }
-      if (!this.edgeTold && Math.hypot(s.x, s.y) > s.tuning.softWall) {
+      if (!this.edgeTold && isPastEdge(s)) {
         this.edgeTold = true;
         this.hud.toast(EDGE_TOAST, now, TUNING.edgeToast);
       }
@@ -407,6 +405,9 @@ class Page {
         gates: s.gates,
         gatesOf: s.leg.gates.length,
         engine: this.settings.engine,
+        ownSpeed: Math.hypot(s.vx, s.vy, s.vz),
+        seconds: s.seconds,
+        secondsLeft: s.secondsLeft,
         dodgeReady: s.dodgeReady,
         dodgeRefills: s.tuning.dodgeDistance > 0,
       },
@@ -425,13 +426,15 @@ class Page {
     const s = this.flight;
     return {
       seed: this.seed,
-      outcome: s.outcome ?? 'missed',
+      outcome: s.towed ? 'towed' : (s.outcome ?? 'flying'),
       seconds: s.seconds,
+      par: momentum.parOf(s),
       hits: s.hits,
       hull: s.hull,
       hullOf: HULL,
       gates: s.gates,
       gatesOf: s.leg.gates.length,
+      goneBackFor: this.lock.goneBackFor,
       ...spentOf(s),
       dodges: s.dodges,
       stalls: s.stalls,
@@ -483,6 +486,7 @@ class Page {
       hull: s.hull,
       hits: s.hits,
       gates: s.gates,
+      secondsLeft: s.secondsLeft,
       dodgeReady: s.dodgeReady,
       outcome: s.outcome,
       cardUp: this.hud.cardUp,
