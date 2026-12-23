@@ -52,7 +52,8 @@ export type Picture = 'high' | 'medium';
 export interface Settings extends CameraValues {
   thrust: number;
   turn: number;
-  stabiliser: number;
+  /** The model's steady flight: while it thrusts the ship goes where its nose points. */
+  stabiliser: boolean;
   rocks: number;
   /** The controller's stick: travel that counts as none, and how keen it is. */
   deadzone: number;
@@ -110,7 +111,6 @@ export type SliderKey =
   | (typeof MODEL_KEYS)[number]
   | 'thrust'
   | 'turn'
-  | 'stabiliser'
   | 'rocks'
   | 'deadzone'
   | 'sensitivity';
@@ -162,14 +162,6 @@ export const SLIDERS: readonly Slider[] = [
     hint: 'how fast the nose swings',
     min: 0.5,
     max: 1.5,
-    step: 0.05,
-  },
-  {
-    key: 'stabiliser',
-    label: 'Stabiliser',
-    hint: 'cancels sideways drift while you coast',
-    min: 0,
-    max: 1,
     step: 0.05,
   },
   {
@@ -284,7 +276,7 @@ const { FLIGHT_TUNING: MODEL } = momentum;
 export const DEFAULTS: Readonly<Settings> = {
   thrust: 120,
   turn: 1,
-  stabiliser: 0,
+  stabiliser: false,
   rocks: 1,
   deadzone: 0.15,
   sensitivity: 1,
@@ -327,6 +319,8 @@ export function cleanSettings(saved: unknown): Settings {
   if (from.engine === 'rocket' || from.engine === 'drive') out.engine = from.engine;
   // 'ship' is the free camera as an earlier version of the page saved it.
   if (from.camera === 'free' || from.camera === 'ship') out.camera = 'free';
+  // An earlier version saved a number here, from a slider that is gone.
+  if (typeof from.stabiliser === 'boolean') out.stabiliser = from.stabiliser;
   if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
   if (from.turning === 'auto' || from.turning === 'tidy' || from.turning === 'classic') {
@@ -377,7 +371,6 @@ export function applySettings(
   const before = { ...tuning };
   tuning.thrust = settings.thrust;
   tuning.turnScale = settings.turn;
-  tuning.stabiliser = settings.stabiliser;
   const { torque, damping, rollHeld } = TUNING.turning[turningFor(settings, device)];
   tuning.pitchTorque = torque[0]!;
   tuning.yawTorque = torque[1]!;
@@ -389,6 +382,10 @@ export function applySettings(
   for (const key of MODEL_KEYS) tuning[key] = settings[key];
   for (const key of SWITCHES) tuning[key] = settings[key];
   tuning.dodgeFrame = settings.dodgeFrame;
+  // The top speed is a slider's, set above. The rest go back to the model's own when it is switched off.
+  const { slipAssist, slipForce, fuelBurn } = MODEL;
+  Object.assign(tuning, { slipAssist, slipForce, fuelBurn });
+  if (settings.stabiliser) Object.assign(tuning, momentum.STEADY_FLIGHT);
   const keys = Object.keys(before) as Array<keyof momentum.FlightTuning>;
   return keys.some((key) => tuning[key] !== before[key]);
 }
@@ -401,8 +398,8 @@ export const cameraValues = (settings: Readonly<Settings>): CameraValues => {
 
 /** The sliders that shape the flight, for the results line. The model's own only when they were moved. */
 export function sliderValues(settings: Readonly<Settings>): Record<string, number> {
-  const { thrust, turn, stabiliser, rocks } = settings;
-  const out: Record<string, number> = { thrust, turn, stabiliser, rocks };
+  const { thrust, turn, rocks } = settings;
+  const out: Record<string, number> = { thrust, turn, rocks };
   for (const key of [...MODEL_KEYS, ...CAMERA_KEYS])
     if (settings[key] !== DEFAULTS[key]) out[key] = settings[key];
   return out;

@@ -11,7 +11,7 @@ describe('settings', () => {
     expect(cleanSettings(null)).toEqual(DEFAULTS);
     expect(DEFAULTS).toMatchObject({
       thrust: 120,
-      stabiliser: 0,
+      stabiliser: false,
       engine: 'rocket',
       camera: 'ring',
     });
@@ -51,8 +51,8 @@ describe('settings', () => {
 
   it('reach the model through its tuning', () => {
     const tuning = { ...momentum.FLIGHT_TUNING };
-    applySettings({ ...DEFAULTS, thrust: 200, turn: 1.25, stabiliser: 1 }, tuning);
-    expect(tuning).toMatchObject({ thrust: 200, turnScale: 1.25, stabiliser: 1 });
+    applySettings({ ...DEFAULTS, thrust: 200, turn: 1.25 }, tuning);
+    expect(tuning).toMatchObject({ thrust: 200, turnScale: 1.25 });
     expect([tuning.pitchTorque, tuning.pitchDamping]).toEqual([20, 16]);
     applySettings({ ...DEFAULTS, turning: 'classic' }, tuning);
     const { pitchTorque, yawTorque, rollTorque, pitchDamping, yawDamping, rollDamping } = tuning;
@@ -61,7 +61,6 @@ describe('settings', () => {
     expect(torque).toEqual(['12.464', '9.108', '38.350']);
     expect(damping).toEqual(['2.876', '1.917', '4.794']);
     expect(tuning.rollDampingHeld).toBe(1);
-    expect(tuning.stabiliser).toBe(0);
   });
 
   it('turn as in Rocket League on a controller and stop quickly on keys, unless one is chosen', () => {
@@ -107,7 +106,7 @@ describe('settings', () => {
   });
 
   it('list only the sliders for the results line', () => {
-    expect(sliderValues(DEFAULTS)).toEqual({ thrust: 120, turn: 1, stabiliser: 0, rocks: 1 });
+    expect(sliderValues(DEFAULTS)).toEqual({ thrust: 120, turn: 1, rocks: 1 });
     expect(sliderValues({ ...DEFAULTS, dodgeCut: 200 })).toMatchObject({ rocks: 1, dodgeCut: 200 });
   });
 
@@ -129,5 +128,17 @@ describe('settings', () => {
     expect(applySettings({ ...DEFAULTS, thrust: 200 }, tuning, 'keys')).toBe(true);
     applySettings(DEFAULTS, tuning, 'keys');
     expect(applySettings(DEFAULTS, tuning, 'pad')).toBe(true);
+  });
+
+  it('switch the stabiliser on over the sliders and off without a trace', () => {
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings({ ...DEFAULTS, topSpeed: 450 }, tuning);
+    const free = { ...tuning };
+    expect(applySettings({ ...DEFAULTS, topSpeed: 450, stabiliser: true }, tuning)).toBe(true);
+    expect(tuning).toMatchObject(momentum.STEADY_FLIGHT);
+    applySettings({ ...DEFAULTS, topSpeed: 450 }, tuning);
+    expect(tuning).toEqual(free);
+    // An earlier version saved the number of a slider that is gone.
+    expect(cleanSettings({ stabiliser: 1 }).stabiliser).toBe(false);
   });
 });
