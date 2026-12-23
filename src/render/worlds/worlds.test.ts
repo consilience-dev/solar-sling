@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { drawnRadius, halfAngle, type Reach, seenDistance } from './distance';
 import { type FlybyPoint, makeFlyby } from './flyby';
 import { floorShare, GravityUp } from './gravity-up';
-import { shadowAngle } from './hole';
+import { orbitSeconds, shadowAngle } from './hole';
 import { NOISE_CELLS, noiseField } from './noise';
 
 const REACH: Reach = { exact: 2650, double: 750, power: 2 };
@@ -53,6 +53,15 @@ describe('how large a black hole looks', () => {
     // 27/4 (1 - 1/r) / r² is the square of its sine, r in horizon radii.
     const sine = Math.sin(shadowAngle(4 * radius, radius, reach));
     expect(sine ** 2).toBeCloseTo((27 / 4) * (3 / 4 / 16), 10);
+  });
+
+  it('has gas that never seems to outrun light, however large it is', () => {
+    const cuOfLight = 299_792 / 25;
+    for (const r of [100, 675, 40_000, 500_000]) {
+      const inner = 3;
+      const speed = (2 * Math.PI * inner * r) / (orbitSeconds(r) * inner ** 1.5);
+      expect(speed / cuOfLight).toBeLessThan(0.41);
+    }
   });
 
   it('grows the whole way in without a jump, from a dot to a third of the sky', () => {

@@ -34,7 +34,10 @@ near version (`NEAR` in the shaders, the `near` argument of `createBlackHoleView
 - **The sky it bends** is drawn once more by itself, in `prepare`, after the layers did theirs. Light from outside the
   frame comes from the sky's cube at rest, which has no stars. Only a course with a hole pays for this.
 - **The bent sky is behind everything.** Only the gas and the dark disc hide what is farther away than they are.
-- **Finer strands** of gas fade in by pixel size. Gas turns slowly: 26 s at the horizon.
+- **Finer strands** of gas fade in by pixel size. Gas turns slowly: 26 s counted at one
+  horizon radius, which is 135 s at its inner edge, and never faster than the true time for the hole's size.
+- **For slow maps only.** The camera counts as at rest. Where the ship flies near light speed the ring has to crowd toward
+  the nose and brighten there, and that is not built.
 
 `shadowAngle` is how wide the dark disc looks. A hole of horizon radius 675 cu turns to "down" with 18 degrees left 3 s
 before the lowest point of the demo's pass, and is finished 2 s before it. Smaller ones do not finish.
