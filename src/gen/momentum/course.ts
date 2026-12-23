@@ -32,7 +32,7 @@ interface Gap {
 /** Follows section 6 of the feel spec, from the start to the destination gate. All lengths in cu. */
 const TUNING = {
   length: 6000,
-  destinationRadius: 80,
+  destinationRadius: 110,
   /** A line of fuel wisps straight ahead, to try the thrust on. */
   opening: [150, 270, 390, 510],
 
