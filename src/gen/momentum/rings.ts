@@ -17,24 +17,33 @@ interface Vec {
 
 /** Section 5 of the feel spec for flight in true 3D. Lengths in cu, times in s. */
 const TUNING = {
-  /** Rings stay this near the middle of the volume, and this far apart. */
+  /** The volume, nearer a cube than a tube. A ship enters at the origin, along z. */
+  bounds: { x: [-1250, 1250] as Span, y: [-1000, 1000] as Span, z: [-300, 2700] as Span },
   rings: {
-    reach: 520,
+    /** Rings stay this far inside the edges. */
+    inside: 300,
     apart: [600, 880] as Span,
-    /** Turn from one stretch to the next, degrees. */
-    turn: [32, 85] as Span,
+    /** Turn from one stretch to the next, degrees. A gentle map has smaller ones and no hairpin. */
+    turn: [32, 88] as Span,
+    gentle: [32, 58] as Span,
+    hairpin: [122, 150] as Span,
+    /** The rings at which the hairpin can be, counted from 0. */
+    hairpinAt: [1, 4] as Span,
+    /** At least one stretch climbs or dives this steeply: the sine of 45 degrees, and a little. */
+    climb: 0.72,
+    /** Along every axis some ring lies at least this share of a stretch behind the one before. */
+    back: 0.15,
+    axes: 300,
     /** Tighter and tighter. The first one is a gift: a ship that only coasts passes through it. */
     radii: [70, 65, 60, 55, 50, 45],
     firstAt: [600, 700] as Span,
     firstOff: [15, 35] as Span,
     /** No ring comes this near the way between two others. */
     clear: 330,
-    /** The way does not go back past the start. */
-    leastZ: 350,
   },
   destinationRadius: 110,
   /** Layouts tried before the turns count as impossible. */
-  layouts: 400,
+  layouts: 4000,
 
   /**
    * The line: how an unhurried pilot flies it. It enters at the entry speed, thinks for a moment at every ring, and
@@ -43,8 +52,11 @@ const TUNING = {
   line: { speed: 160, thrust: 100, delay: 0.35, step: 1 / 30, off: 0.6, seconds: 60 },
   /** Par, as a share of the time the line takes. */
   par: 1,
-  /** Free of standing rocks on every side of the line, and more of it just after a ring, where everybody turns. */
-  lane: { room: 45, afterRing: 95, seconds: 1.4 },
+  /**
+   * Free of standing rocks: this many radii of the next ring round the line and round the straight way there, and
+   * so many cu just after a ring, where everybody turns.
+   */
+  lane: { radii: 1.5, afterRing: 110, seconds: 1.4 },
 
   /** A belt of big rocks across every stretch but the first, square to the line, with the lane through it. */
   belt: {
@@ -75,7 +87,7 @@ const TUNING = {
     seconds: [14, 24] as Span,
   },
   /** Rocks all over the volume. They show the pilot how it moves, whichever way it goes. */
-  scattered: { count: 85, radius: [16, 70] as Span, reach: 740, beyond: 250, room: 40, spread: 4 },
+  scattered: { count: 150, radius: [16, 70] as Span, reach: 740, beyond: 250, room: 40, spread: 4 },
 
   /** Wisps along the line, one every so many cu, in the middle part of each stretch. */
   wisps: { count: 3, at: [0.3, 0.75] as Span },
@@ -86,8 +98,13 @@ const TUNING = {
   /** Free space round rings and pickups. */
   room: 24,
   tries: 40,
-  /** The edges of the volume. */
-  bounds: { side: 800, beyond: 300 },
+  /** One big thing to find the way by, off the line but in sight of most of it. */
+  landmark: {
+    radius: [150, 210] as Span,
+    off: 130,
+    tries: 400,
+    kinds: ['wreck', 'moon', 'station'] as const,
+  },
 };
 
 const NAMES = ['Vega Vista', 'Port Cinder', 'Halfway Halo', 'Tin Lantern', 'Old Meridian'];
@@ -109,10 +126,25 @@ export interface RingMap extends Omit<FlightLeg, 'rocks' | 'gates' | 'destinatio
   gates: Ring[];
   destination: Ring & { name: string };
   bounds: { x: Span; y: Span; z: Span };
+  landmark: Landmark;
   /** Seconds that a good flight takes. */
   par: number;
   /** Length of the line through all rings, cu. */
   lineLength: number;
+}
+
+/** It is solid, so it is one of the rocks too: `rocks[rock]`. */
+export interface Landmark extends Vec {
+  kind: (typeof TUNING.landmark.kinds)[number];
+  radius: number;
+  rock: number;
+}
+
+export interface RingMapOptions {
+  /** Scales the rocks, 0.5 to 2. Rings, wisps and orbs stay where they are. */
+  density?: number;
+  /** For the first flight of a run: turns up to 60 degrees and no hairpin. */
+  isGentle?: boolean;
 }
 
 /** A moment on the line. */
@@ -125,11 +157,11 @@ interface Step extends Vec {
 }
 
 /**
- * Six rings on a winding line through open space, for the ship that can go anywhere. The same seed and density give
- * the same map. `density` scales the rocks from 0.5 to 2. Rings, wisps and orbs stay where they are.
+ * Six rings on a winding line through open space, for the ship that can go anywhere. The line has a hairpin and a
+ * steep climb or dive, and runs along no axis. The same seed and options always give the same map.
  */
-export function makeRingMap(seed: number, density = 1): RingMap {
-  return new Builder(makeRng(derive(seed, 'momentum-rings')), density).build(seed);
+export function makeRingMap(seed: number, options: RingMapOptions = {}): RingMap {
+  return new Builder(makeRng(derive(seed, 'momentum-rings')), options).build(seed);
 }
 
 class Builder {
@@ -141,37 +173,43 @@ class Builder {
   private readonly wisps: Vec[] = [];
   private readonly orbs: Vec[] = [];
 
+  private landmark!: Landmark;
+  private readonly density: number;
+  private readonly isGentle: boolean;
+
   constructor(
     private readonly rng: Rng,
-    private readonly density: number,
-  ) {}
+    { density = 1, isGentle = false }: RingMapOptions,
+  ) {
+    this.density = density;
+    this.isGentle = isGentle;
+  }
 
   build(seed: number): RingMap {
-    const { bounds } = TUNING;
     this.layOut();
     this.placePickups();
+    this.placeLandmark(this.rng.fork('landmark'));
     // Each kind has its own dice, so a slider that adds one leaves the others where they are.
     for (let i = 1; i < this.stops.length; i++) this.placeBelt(this.rng.fork(`belt${i}`), i);
     this.placeSwingers(this.rng.fork('swingers'));
     this.placeMoons(this.rng.fork('moons'));
     this.placeWanderers(this.rng.fork('wanderers'));
     this.scatter(this.rng.fork('scattered'));
-    const top = Math.max(...this.stops.map((p) => p.z));
     const lineLength = this.line
       .slice(1)
       .reduce((sum, p, i) => sum + distance(p, this.line[i]!), 0);
-    const side: Span = [-bounds.side, bounds.side];
-    const { rocks, wisps, orbs, gates } = this;
+    const { rocks, wisps, orbs, gates, landmark } = this;
     const destination = { ...this.destination, name: this.rng.fork('name').pick(NAMES) };
     return {
       seed,
-      length: top,
+      length: Math.max(...this.stops.map((p) => p.z)),
       rocks,
       wisps,
       orbs,
       gates,
       destination,
-      bounds: { x: side, y: side, z: [-bounds.beyond, top + bounds.beyond] },
+      bounds: TUNING.bounds,
+      landmark,
       par: this.line.at(-1)!.t * TUNING.par,
       lineLength,
     };
@@ -190,7 +228,12 @@ class Builder {
   }
 
   private tryStops(rng: Rng): Vec[] | null {
-    const { rings } = TUNING;
+    const { rings, bounds } = TUNING;
+    const hairpin = this.isGentle ? -1 : rng.int(...rings.hairpinAt);
+    const isInside = (p: Vec) =>
+      (['x', 'y', 'z'] as const).every(
+        (k) => p[k] > bounds[k][0] + rings.inside && p[k] < bounds[k][1] - rings.inside,
+      );
     const angle = rng.range(0, TAU);
     const off = rng.range(...rings.firstOff);
     const stops: Vec[] = [
@@ -199,16 +242,16 @@ class Builder {
     let way: Vec = { x: 0, y: 0, z: 1 };
     while (stops.length <= rings.radii.length) {
       const from = stops.at(-1)!;
+      const isHairpin = stops.length - 1 === hairpin;
+      const turns = isHairpin ? rings.hairpin : this.isGentle ? rings.gentle : rings.turn;
       let next: Vec | null = null;
       for (let k = 0; k < TUNING.tries && !next; k++) {
-        const turn = (rng.range(...rings.turn) * TAU) / 360;
+        const turn = (rng.range(...turns) * TAU) / 360;
         const [side, over] = squareTo(way);
         const round = rng.range(0, TAU);
         const across = add(scale(side, cos(round)), scale(over, sin(round)));
         const to = add(scale(way, cos(turn)), scale(across, sin(turn)));
         const p = add(from, scale(to, rng.range(...rings.apart)));
-        const isInside =
-          Math.abs(p.x) < rings.reach && Math.abs(p.y) < rings.reach && p.z > rings.leastZ;
         const isClear = stops
           .slice(0, -1)
           .every(
@@ -217,23 +260,25 @@ class Builder {
               toSegment(p, i > 0 ? stops[i - 1]! : ORIGIN, s) > rings.clear &&
               toSegment(s, from, p) > rings.clear,
           );
-        if (!isInside || !isClear) continue;
+        if (!isInside(p) || !isClear) continue;
         next = p;
         way = to;
       }
       if (!next) return null;
       stops.push(next);
     }
-    return stops;
+    return this.isGentle || hasShape(stops) ? stops : null;
   }
 
-  /** A ring faces halfway between the way in and the way out. The gate at the end faces the way in. */
+  /** A ring faces halfway between the way in and the way out, and the gate at the end the way in. */
   private faceRings(): void {
     const { rings, destinationRadius } = TUNING;
     const faced = this.stops.map((p, i): Ring => {
       const way = unit(minus(p, i > 0 ? this.stops[i - 1]! : ORIGIN));
       const on = this.stops[i + 1];
-      const n = on ? unit(add(way, unit(minus(on, p)))) : way;
+      const out = on ? unit(minus(on, p)) : way;
+      // Before a hairpin it faces the way in: nobody can turn round inside a ring.
+      const n = dot(way, out) > 0 ? unit(add(way, out)) : way;
       const radius = rings.radii[i] ?? destinationRadius;
       return { ...p, radius, normal: [n.x, n.y, n.z] };
     });
@@ -295,6 +340,27 @@ class Builder {
     }
   }
 
+  /** As central as it can be, so that it is seen from everywhere. */
+  private placeLandmark(rng: Rng): void {
+    const { radius: size, off, tries, kinds } = TUNING.landmark;
+    const radius = rng.range(...size);
+    const centre = scale(
+      this.stops.reduce((sum, p) => add(sum, p), ORIGIN),
+      1 / this.stops.length,
+    );
+    const toLine = (p: Vec) => Math.min(...this.line.map((s) => distance(s, p)));
+    for (let i = 0; i < tries; i++) {
+      // Farther and farther out, until there is room.
+      const far = (i / tries) * TUNING.bounds.x[1];
+      const p = around(rng, centre, unit(sphere(rng)), far);
+      if (toLine(p) < radius + off || !this.isFree(p, radius)) continue;
+      this.landmark = { ...p, radius, kind: rng.pick(kinds), rock: this.rocks.length };
+      this.rocks.push({ ...p, radius, vx: 0, vy: 0, vz: 0 });
+      return;
+    }
+    throw new Error('no room for a landmark');
+  }
+
   private placeBelt(rng: Rng, stretch: number): void {
     const { at, depth, reach, count, radius: size, room, spread } = TUNING.belt;
     const { p: middle, way } = this.onLine(stretch, rng.range(...at));
@@ -343,14 +409,12 @@ class Builder {
 
   private placeWanderers(rng: Rng): void {
     const { count, radius: size, out, seconds } = TUNING.wanderers;
-    const { reach } = TUNING.rings;
     for (let i = this.scaled(rng, count); i > 0; i--) {
       this.attempt(() => {
         const stretch = rng.int(1, this.stops.length - 1);
         const { p: near, way } = this.onLine(stretch, rng.float());
         const far = rng.range(...out);
         const p = around(rng, near, way, far);
-        if (Math.abs(p.x) > reach + far || Math.abs(p.y) > reach + far) return false;
         // Its circle passes through the line, on any slant.
         const inward = scale(minus(near, p), rng.range(0.85, 1.1));
         const [side, over] = squareTo(unit(inward));
@@ -369,10 +433,10 @@ class Builder {
   }
 
   private scatter(rng: Rng): void {
-    const { count, radius: size, reach, beyond, room, spread } = TUNING.scattered;
-    const top = Math.max(...this.stops.map((p) => p.z)) + beyond;
+    const { count, radius: size, room, spread } = TUNING.scattered;
+    const { x, y, z } = TUNING.bounds;
     this.spreadOut(this.scaled(rng, count), spread, room, () => ({
-      p: { x: rng.range(-reach, reach), y: rng.range(-reach, reach), z: rng.range(0, top) },
+      p: { x: rng.range(...x), y: rng.range(...y), z: rng.range(...z) },
       radius: rng.range(...size),
     }));
   }
@@ -407,11 +471,16 @@ class Builder {
   private isFree(p: Vec, radius: number): boolean {
     const { lane, room } = TUNING;
     const reach = radius + SHIP_RADIUS_CU;
+    const stops = [...this.gates, this.destination];
+    const wide = stops.map((g) => reach + Math.min(g.radius * lane.radii, lane.afterRing));
+    const isOffWay = stops.every(
+      (g, i) => toSegment(p, i > 0 ? stops[i - 1]! : ORIGIN, g) > wide[i]!,
+    );
     const isOffLine = this.line.every((s) => {
       const isTurning = s.stretch > 0 && s.since < lane.seconds;
-      return distance(s, p) > reach + (isTurning ? lane.afterRing : lane.room);
+      return distance(s, p) > (isTurning ? reach + lane.afterRing : wide[s.stretch]!);
     });
-    return isOffLine && this.isOffThings(p, reach + room);
+    return isOffWay && isOffLine && this.isOffThings(p, reach + room);
   }
 
   private isOffThings(p: Vec, reach: number): boolean {
@@ -456,6 +525,30 @@ class Builder {
 }
 
 const ORIGIN: Vec = { x: 0, y: 0, z: 0 };
+
+/** A direction, any way. */
+function sphere(rng: Rng): Vec {
+  const z = rng.range(-1, 1);
+  const angle = rng.range(0, TAU);
+  const flat = Math.sqrt(1 - z * z);
+  return { x: flat * cos(angle), y: flat * sin(angle), z };
+}
+
+const AXES = (() => {
+  const rng = makeRng(1);
+  return Array.from({ length: TUNING.rings.axes }, () => sphere(rng));
+})();
+
+/** The rings lie along no axis, not even roughly, and one stretch goes steeply up or down. */
+function hasShape(stops: readonly Vec[]): boolean {
+  const { climb, back } = TUNING.rings;
+  const ways = stops.slice(1).map((p, i) => unit(minus(p, stops[i]!)));
+  const betweenRings = ways.slice(0, -1);
+  return (
+    ways.some((w) => Math.abs(w.y) > climb) &&
+    AXES.every((axis) => betweenRings.some((w) => dot(w, axis) < -back))
+  );
+}
 
 const facing = ({ normal: [x, y, z] }: Ring): Vec => ({ x, y, z });
 const add = (a: Vec, b: Vec): Vec => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });

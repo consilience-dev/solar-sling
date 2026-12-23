@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, sin, TAU } from '@/core/dmath';
-import { makeRingMap, type Ring, type RingRock } from './rings';
+import { makeRingMap, type Ring, type RingMap, type RingRock } from './rings';
 
 const SEEDS = Array.from({ length: 60 }, (_, i) => i + 1);
 type Vec = { x: number; y: number; z: number };
@@ -10,7 +10,7 @@ const dot = (a: Vec, b: Vec) => a.x * b.x + a.y * b.y + a.z * b.z;
 const facing = ({ normal: [x, y, z] }: Ring): Vec => ({ x, y, z });
 const distance = (a: Vec, b: Vec) => Math.sqrt(dot(minus(a, b), minus(a, b)));
 const degrees = (a: Vec, b: Vec) =>
-  (Math.acos(dot(a, b) / Math.sqrt(dot(a, a) * dot(b, b))) * 360) / TAU;
+  (Math.acos(Math.min(1, dot(a, b) / Math.sqrt(dot(a, a) * dot(b, b)))) * 360) / TAU;
 
 const at = ({ x, y, z, swing }: RingRock, t: number): Vec => {
   if (!swing) return { x, y, z };
@@ -18,6 +18,23 @@ const at = ({ x, y, z, swing }: RingRock, t: number): Vec => {
   const [s, c] = [sin((t * TAU) / seconds), cos((t * TAU) / seconds)];
   return { x: x + ax * s + bx * c, y: y + ay * s + by * c, z: z + az * s + bz * c };
 };
+const stopsOf = ({ gates, destination }: RingMap): Vec[] => [
+  { x: 0, y: 0, z: 0 },
+  ...gates,
+  destination,
+];
+const waysOf = (map: RingMap): Vec[] =>
+  stopsOf(map)
+    .slice(1)
+    .map((p, i) => minus(p, stopsOf(map)[i]!));
+
+/** Directions all over the sphere. */
+const AXES = Array.from({ length: 2000 }, (_, i): Vec => {
+  const z = 1 - (2 * i + 1) / 2000;
+  const flat = Math.sqrt(1 - z * z);
+  return { x: flat * cos(i * 2.399963), y: flat * sin(i * 2.399963), z };
+});
+const gentle = SEEDS.map((seed) => makeRingMap(seed, { isGentle: true }));
 const maps = SEEDS.map((seed) => makeRingMap(seed));
 
 describe('makeRingMap', () => {
@@ -28,7 +45,10 @@ describe('makeRingMap', () => {
 
   it('keeps rings and pickups where they are when the density changes', () => {
     for (const seed of SEEDS.slice(0, 15)) {
-      const [thin, thick] = [makeRingMap(seed, 0.5), makeRingMap(seed, 2)];
+      const [thin, thick] = [
+        makeRingMap(seed, { density: 0.5 }),
+        makeRingMap(seed, { density: 2 }),
+      ];
       expect(thin.gates).toEqual(thick.gates);
       expect([thin.wisps, thin.orbs]).toEqual([thick.wisps, thick.orbs]);
       expect(thick.rocks.length).toBeGreaterThan(thin.rocks.length * 1.8);
@@ -36,28 +56,77 @@ describe('makeRingMap', () => {
   });
 
   it('winds six rings through the volume, each facing along the line', () => {
-    for (const { gates, destination, bounds, seed } of maps) {
+    for (const map of [...maps, ...gentle]) {
+      const { gates, destination, bounds, seed } = map;
       expect(gates.map((g) => g.radius)).toEqual([70, 65, 60, 55, 50, 45]);
-      const stops = [{ x: 0, y: 0, z: 0 }, ...gates, destination];
-      stops.slice(2).forEach((p, i) => {
-        const [before, here] = [stops[i]!, gates[i]!];
-        const [way, on] = [minus(here, before), minus(p, here)];
-        const turn = degrees(way, on);
-        expect(turn, `seed ${seed}`).toBeGreaterThan(30);
-        expect(turn, `seed ${seed}`).toBeLessThan(90);
-        const apart = distance(p, here);
+      const stops = stopsOf(map);
+      gates.forEach((here, i) => {
+        const way = minus(here, stops[i]!);
+        const apart = distance(stops[i + 2]!, here);
         expect(apart).toBeGreaterThan(500);
         expect(apart).toBeLessThan(900);
         const normal = facing(here);
         expect(dot(normal, normal)).toBeCloseTo(1);
-        expect(degrees(normal, way)).toBeLessThan(46);
-        expect(degrees(normal, on)).toBeLessThan(46);
+        expect(degrees(normal, way), `seed ${seed}`).toBeLessThan(46);
       });
-      for (const { x, y, z } of stops) {
-        expect(Math.min(x - bounds.x[0], bounds.x[1] - x)).toBeGreaterThan(200);
-        expect(Math.min(y - bounds.y[0], bounds.y[1] - y)).toBeGreaterThan(200);
-        expect(Math.min(z - bounds.z[0], bounds.z[1] - z)).toBeGreaterThan(200);
+      expect(degrees(facing(destination), minus(destination, gates[5]!))).toBeLessThan(1);
+      for (const p of stops) {
+        for (const k of ['x', 'y', 'z'] as const) {
+          expect(Math.min(p[k] - bounds[k][0], bounds[k][1] - p[k])).toBeGreaterThan(250);
+        }
       }
+    }
+  });
+
+  it('has a hairpin, a steep climb or dive, and no axis that every ring follows', () => {
+    for (const map of maps) {
+      const ways = waysOf(map);
+      const turns = ways.slice(1).map((w, i) => degrees(ways[i]!, w));
+      expect(Math.max(...turns)).toBeGreaterThan(120);
+      expect(ways.some((w) => Math.abs(w.y) > Math.SQRT1_2 * Math.sqrt(dot(w, w)))).toBe(true);
+      const betweenRings = ways.slice(1, -1);
+      for (const axis of AXES) {
+        expect(
+          betweenRings.some((w) => dot(w, axis) <= 0),
+          `seed ${map.seed}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('turns gently on a first flight', () => {
+    for (const map of gentle) {
+      const ways = waysOf(map);
+      ways.slice(1).forEach((w, i) => {
+        expect(degrees(ways[i]!, w)).toBeGreaterThan(30);
+        expect(degrees(ways[i]!, w)).toBeLessThan(60);
+      });
+    }
+  });
+
+  it('keeps standing rocks one and a half ring radii off the way between rings', () => {
+    for (const map of maps) {
+      const stops = stopsOf(map);
+      const still = map.rocks.filter((r) => !r.swing);
+      map.gates.slice(1).forEach((ring, i) => {
+        const [from, way] = [stops[i + 1]!, minus(ring, stops[i + 1]!)];
+        for (let f = 0; f <= 1; f += 0.02) {
+          const p = { x: from.x + way.x * f, y: from.y + way.y * f, z: from.z + way.z * f };
+          const room = Math.min(...still.map((r) => distance(r, p) - r.radius));
+          expect(room).toBeGreaterThan(ring.radius * 1.5);
+        }
+      });
+    }
+  });
+
+  it('has one big landmark, off the line and inside the volume', () => {
+    for (const { landmark, rocks } of maps) {
+      const { x, y, z, radius } = landmark;
+      expect(rocks[landmark.rock]).toMatchObject({ x, y, z, radius });
+      expect(radius).toBeGreaterThanOrEqual(150);
+      expect(
+        Math.max(...rocks.filter((_, i) => i !== landmark.rock).map((r) => r.radius)),
+      ).toBeLessThan(radius / 1.8);
     }
   });
 
@@ -131,16 +200,16 @@ describe('makeRingMap', () => {
     console.log(
       `rocks come by ${((100 * reached) / places).toFixed(0)}% of the places on the line`,
     );
-    expect(reached / places).toBeGreaterThan(0.07);
+    expect(reached / places).toBeGreaterThan(0.04);
   });
 
   it('fills the volume, so that a ship sees itself move wherever it is', () => {
     let near = 0;
     let places = 0;
-    for (const { rocks, length } of maps) {
-      for (let x = -400; x <= 400; x += 200) {
-        for (let y = -400; y <= 400; y += 200) {
-          for (let z = 200; z < length; z += 200) {
+    for (const { rocks } of maps) {
+      for (let x = -800; x <= 800; x += 400) {
+        for (let y = -600; y <= 600; y += 300) {
+          for (let z = 200; z < 2400; z += 200) {
             places += 1;
             const p = { x, y, z };
             if (rocks.some((r) => distance(r, p) - r.radius < 300)) near += 1;
