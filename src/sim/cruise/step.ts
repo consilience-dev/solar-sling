@@ -71,7 +71,8 @@ export function step(s: CruiseState, input: CruiseInput): void {
   const px = s.x;
   const py = s.y;
   const pz = s.z;
-  let distance = C_CU * (speedFloor + (1 - speedFloor) * tanh(s.w)) * DT;
+  const beta = tanh(s.w);
+  let distance = C_CU * (speedFloor + (1 - speedFloor) * beta) * DT;
   // Using up what is left of the timer makes every dash exactly dodgeDistance long.
   let dash = isDashing ? (dodgeDistance / dodgeSeconds) * Math.min(DT, s.dodgeTimer) : 0;
   const dz = s.nz * distance + s.dodgeZ * dash;
@@ -89,7 +90,7 @@ export function step(s: CruiseState, input: CruiseInput): void {
   const dLy = (distance * leg.legLy) / leg.length;
   const dShipYears = dLy / sinh(s.w);
   s.shipYears += dShipYears;
-  s.galaxyYears += dLy / tanh(s.w);
+  s.galaxyYears += dLy / beta;
   const flowHungerMul = s.flowActive ? balance.cruise.flowHungerMul : 1;
   eat(s, (dShipYears / leg.tauStarYears) * stats.hungerMul * flowHungerMul);
   if (s.res.snacks <= 0) goHungry(s);
@@ -258,14 +259,15 @@ function crash(s: CruiseState, damage: number, wLoss: number, cause: DamageCause
 
 function touchHazards(s: CruiseState): void {
   const { hazards } = s.leg as Leg;
+  const { bounds } = (s as CruiseSimState)._hazards;
   const { crashWLoss, invulnSeconds } = s.balance.cruise;
   let heatInput = 0;
   for (let i = 0; i < hazards.length; i++) {
-    const hazard = hazards[i]!;
-    const reach = hazard.radius + SHIP_RADIUS_CU;
-    const hz = hazard.z + (hazard.vz ?? 0) * s.t;
+    const reach = bounds[3 * i + 2]!;
+    const hz = bounds[3 * i]! + bounds[3 * i + 1]! * s.t;
     const dz = s.z - hz;
     if (dz > reach || dz < -reach) continue;
+    const hazard = hazards[i]!;
     const hx = hazard.x + (hazard.vx ?? 0) * s.t;
     const hy = hazard.y + (hazard.vy ?? 0) * s.t;
     const dx = s.x - hx;
@@ -301,7 +303,7 @@ function touchHazards(s: CruiseState): void {
         break;
     }
   }
-  updateHeat(s, heatInput * Math.sqrt(cosh(s.w)) * s.stats.dustMul);
+  updateHeat(s, heatInput > 0 ? heatInput * Math.sqrt(cosh(s.w)) * s.stats.dustMul : 0);
 }
 
 /** Dodging into debris smashes it for scrap. */
@@ -389,7 +391,7 @@ function crossingDistance(
 function passFlybys(s: CruiseState, px: number, py: number, pz: number): void {
   const { hazards } = s.leg as Leg;
   const before = s.t - DT;
-  for (let i = 0; i < hazards.length; i++) {
+  for (const i of (s as CruiseSimState)._hazards.rogues) {
     const hazard = hazards[i]!;
     if (hazard.kind !== 'rogue' || s.hazardFlag[i] !== HazardFlag.Fresh) continue;
     const { x, y, z, vx = 0, vy = 0, vz = 0 } = hazard;
