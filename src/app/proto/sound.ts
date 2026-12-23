@@ -11,6 +11,8 @@ const TUNING = {
   boostW: 0.05,
   /** The hum is full at this speed of the ship, cu/s, and rises quickly at first: 160 cu/s gives two thirds. */
   hum: { full: 400, power: 0.45 },
+  /** The field under the belly sounds like the tether of the slingshot at this many turns when fully pressed, rad/s. */
+  field: 3,
 };
 
 /**
@@ -124,8 +126,10 @@ export class Sound {
     this.audio.setParams({
       beta: humOf(Math.hypot(s.vx, s.vy, s.vz)),
       w: s.w,
-      tetherOmega: 0,
+      tetherOmega: TUNING.field * s.fieldPress,
       tetherHeat: 0,
+      // Without the clicks of the winch.
+      pace: 0,
       heat: 0,
       danger,
       hunger: 0,
