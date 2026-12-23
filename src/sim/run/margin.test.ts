@@ -4,7 +4,10 @@ import type { RunState } from '@/contracts/run';
 import { cosh, sinh } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import * as api from './index';
-import { B, config, makeMap } from './test-fixtures';
+import { B as BASE, config, makeMap } from './test-fixtures';
+
+/** The hand calculations assume a stage of 40 s, whatever the solver's current limit is. */
+const B: typeof BASE = { ...BASE, par: { ...BASE.par, aceMaxSeconds: 40 } };
 
 const none = () => null;
 const ship = (w: number, snacks: number): RunState => {

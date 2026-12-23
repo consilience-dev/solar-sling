@@ -271,9 +271,6 @@
   box-shadow: 0 calc(3 * var(--u)) 0 #160b32;
   color: var(--sheet-ink);
 }
-.map-choice.is-selected .map-kind {
-  color: inherit;
-}
 .map-disc .map-lifering {
   position: absolute;
   top: 0;
@@ -288,6 +285,9 @@
 }
 .is-near .map-kind {
   font-size: var(--fs-14);
+}
+.map-choice.is-selected .map-kind {
+  color: inherit;
 }
 .is-far {
   --disc: calc(33 * var(--u));
