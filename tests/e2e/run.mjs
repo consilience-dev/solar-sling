@@ -1,4 +1,3 @@
-/** Plays the shortest run from the title to the end card and saves a picture of each kind of screen. */
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,6 +6,23 @@ const OUT = 'out/e2e';
 const TICKS_PER_CALL = 600;
 const MAX_CALLS = 120;
 
+/** The whole sign and every control of the title must show on a small window. */
+async function titleFits(page, size) {
+  const before = page.viewportSize();
+  await page.setViewportSize(size);
+  const cut = await page.evaluate(() =>
+    [...document.querySelectorAll('.title .logo, .title button, .title input')]
+      .filter((e) => {
+        const { left, top, right, bottom } = e.getBoundingClientRect();
+        return left < 0 || top < 0 || right > innerWidth || bottom > innerHeight;
+      })
+      .map((e) => e.textContent || e.tagName),
+  );
+  await page.setViewportSize(before);
+  assert.deepEqual(cut, [], 'cut off on the title of a small window');
+}
+
+/** Plays the shortest run from the title to the end card and saves a picture of each kind of screen. */
 export async function playRun(page, url) {
   mkdirSync(OUT, { recursive: true });
   const shot = (name) =>
@@ -32,6 +48,7 @@ export async function playRun(page, url) {
   await page.waitForFunction(() => window.__sling?.ready === true, null, { timeout: 30_000 });
   await page.waitForTimeout(300);
   await shot('1-title');
+  await titleFits(page, { width: 800, height: 450 });
 
   await page.evaluate(() => {
     window.__sling.step(0);
