@@ -482,8 +482,8 @@ describe('plane crossings (invariant 6)', () => {
 
 describe('near miss', () => {
   const ROCK = { kind: 'debris', x: 0, y: 0, z: 1000, radius: 10, damage: 1 } as const;
-  /** Contact is at radius + ship radius = 12 cu. The margin beyond it is 18 cu and a scrape pays 0.04. */
-  const pay = (gap: number) => 0.04 * (0.4 + 0.6 * (1 - gap / 18));
+  /** Contact is at radius + ship radius = 12 cu. The margin beyond it is 18 cu and a scrape pays 0.025. */
+  const pay = (gap: number) => 0.025 * (0.4 + 0.6 * (1 - gap / 18));
   const pass = (...rocks: Hazard[]) => {
     const s = launch(withHazards(...rocks));
     return { s, events: fly(s) };
@@ -528,15 +528,15 @@ describe('near miss', () => {
     expect(ofType(events, 'flyby')).toHaveLength(0);
   });
 
-  it('pays a leg no more than 0.12 in all, and readies the dodge even then', () => {
+  it('pays a leg no more than 0.06 in all, and readies the dodge even then', () => {
     const rocks = Array.from({ length: 6 }, (_, i) => ({ ...ROCK, x: 13, z: 1000 + 400 * i }));
     const { s, events } = pass(...rocks);
     const paid = ofType(events, 'flyby').map((e) => e.dw);
-    // Three scrapes in full, the rest of the allowance for the fourth, nothing for the last two.
-    expect(paid).toHaveLength(4);
-    expect(paid[2]).toBeCloseTo(pay(1), 12);
-    expect(paid[3]).toBeCloseTo(0.12 - 3 * pay(1), 12);
-    expect(s.w).toBeCloseTo(1.12, 12);
+    // Two scrapes in full, the rest of the allowance for the third, nothing for the last three.
+    expect(paid).toHaveLength(3);
+    expect(paid[1]).toBeCloseTo(pay(1), 12);
+    expect(paid[2]).toBeCloseTo(0.06 - 2 * pay(1), 12);
+    expect(s.w).toBeCloseTo(1.06, 12);
     expect(ofType(events, 'dodgeReset')).toHaveLength(6);
   });
 
