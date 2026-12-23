@@ -138,7 +138,8 @@ describe('autopilot', () => {
         taken += s.collected.exotic;
       }
       expect(taken / SEEDS.length).toBeGreaterThan(0.85);
-    });
+      // Takes about 3 s here and twice that on a busy CI machine.
+    }, 30_000);
 
     it('which a pilot blind to hazards does not', () => {
       let hurt = 0;

@@ -111,6 +111,12 @@ void main() {
   vec4 light = gain * vec4(s.old, s.oldHeat, s.young, s.youngHeat);
   vec4 gas = vec4(uGain.x * s.gas, 0.0, s.tau, gain * s.haze);
 
+  // Brushed dust lanes along the band, in front of the glow.
+  vec3 along = vec3(d.x, d.y * LANE_STRETCH, d.z) * LANE_SCALE + 0.35 * bend + uSeed.yxz;
+  float lanes = smoothstep(0.42, 0.78, ridgedFbm(along, 5)) * smoothstep(0.35, 0.6, fbm(along * 0.45 + 13.0, 3));
+  float dim = 1.0 - LANES * lanes * exp(-d.y * d.y * LANE_LATITUDE);
+  light *= dim * vec4(1.0, mix(0.8, 1.0, dim), 1.0, mix(0.8, 1.0, dim));
+
   // Clouds near the ship, painted straight onto the sky. They flow along the galactic plane.
   vec3 p = domainWarp(vec3(d.x, d.y * 1.5, d.z) * CLOUD_SCALE + uSeed, 0.9, 4);
   float body = fbm(p * 1.1, 5);

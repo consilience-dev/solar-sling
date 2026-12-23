@@ -328,6 +328,16 @@
   .ending-scene canvas {
     height: 156px;
   }
+  /* The heading moves up into the sky, clear of the food. */
+  .ending-words {
+    position: static;
+    margin-top: 0;
+  }
+  .ending-words h2 {
+    position: absolute;
+    top: 12px;
+    left: 20px;
+  }
   .ending-table {
     padding-block: var(--s-2);
   }

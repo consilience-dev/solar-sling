@@ -7,7 +7,7 @@ uniform float uTime;
 uniform sampler2D uDigits;
 out vec4 outColor;
 
-const float GLYPH_COUNT = 14.0;
+const float GLYPH_TEXELS = 32.0;
 const float GLOW_PX = 13.0;
 const vec3 INK = vec3(0.012, 0.012, 0.05);
 
@@ -137,7 +137,7 @@ void main() {
     ink = 0.6 * clamp(2.5 - d, 0.0, 1.0);
   } else if (kind == 13) {
     vec2 uv = clamp(vPx / vHalf * 0.5 + 0.5, 0.02, 0.98);
-    float field = texture(uDigits, vec2((uv.x + param) / GLYPH_COUNT, uv.y)).r;
+    float field = texture(uDigits, vec2((uv.x + param) * GLYPH_TEXELS / float(textureSize(uDigits, 0).x), uv.y)).r;
     // The field spans 8 of 44 texels of the glyph height.
     d = (1.0 - field) * 8.0 / 44.0 * 2.0 * unit;
     float stroke = max(0.115 * unit, 0.9);

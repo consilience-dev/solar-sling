@@ -14,16 +14,26 @@
 
   /* Neutrals and surfaces. */
   --c-space: #05051a;
-  --c-text: #f3f6ff;
-  --c-text-2: #c6cdec;
+  /* Warm cream on ink, like sign paint. Cold blue-white is left to the stars. */
+  --c-text: #fff4e0;
+  --c-text-2: #d3c9ea;
+  /** The interface's own accent: the mustard of the diner sign. Cyan belongs to anchors and the tether. */
+  --c-accent: #ffcf6b;
+  --c-stamp: #e8485a;
   /** Loss and hazard colours lightened for small text on glass. */
   --c-loss-text: #ff9aa6;
   --c-hazard-text: #ffb08a;
-  --c-line: rgba(190, 240, 255, 0.34);
-  --c-line-soft: rgba(190, 240, 255, 0.16);
-  --c-track: rgba(196, 214, 255, 0.18);
-  /** Panels that hold text. Keeps 4.5:1 contrast for every text colour, even over white. */
-  --glass: rgba(12, 8, 44, 0.82);
+  /* Keylines are drawn in cream, the way a menu border is ruled. */
+  --c-line: rgba(255, 236, 200, 0.42);
+  --c-line-soft: rgba(255, 236, 200, 0.16);
+  --c-track: rgba(214, 200, 255, 0.2);
+  /** Panels that hold text: a coat of indigo paint. Keeps 4.5:1 contrast for every text colour, even over white. */
+  --glass: rgba(16, 11, 52, 0.9);
+  /** Things the crew holds in their hands: tickets, menu cards, the bill. */
+  --paper: #f6ecd6;
+  --paper-2: #eadbb9;
+  --paper-ink: #1d1642;
+  --paper-ink-2: #5a4f7c;
 
   /* One design pixel: 1 at 1280x720, grows to 3 at 4K, never below 0.7. */
   --u: clamp(0.7px, min(calc(100vw / 1280), calc(100vh / 720)), 3px);
@@ -36,7 +46,9 @@
   --fs-28: max(20px, calc(28 * var(--u)));
   --fs-44: max(30px, calc(44 * var(--u)));
   --fs-72: max(42px, calc(72 * var(--u)));
-  --font-display: "Orbitron Variable", "Orbitron", "Eurostile", sans-serif;
+  /* Words are lettered in the text face, heavy and leaning. The instrument face is for digits only. */
+  --font-display: "Exo 2 Variable", "Exo 2", "Segoe UI", sans-serif;
+  --font-digits: "Orbitron Variable", "Orbitron", "Eurostile", sans-serif;
   --font-text: "Exo 2 Variable", "Exo 2", "Segoe UI", sans-serif;
 
   /* 4 px spacing grid. */
@@ -49,9 +61,9 @@
   --s-8: calc(32 * var(--u));
   --s-12: calc(48 * var(--u));
 
-  --r-sm: calc(6 * var(--u));
-  --r-md: calc(12 * var(--u));
-  --r-lg: calc(20 * var(--u));
+  --r-sm: calc(4 * var(--u));
+  --r-md: calc(8 * var(--u));
+  --r-lg: calc(12 * var(--u));
   --r-pill: 999px;
 
   /** Nothing is drawn closer to the edge than this (4% plus device notches). */
@@ -61,7 +73,12 @@
   --glow-anchor: 0 0 calc(18 * var(--u)) rgba(111, 242, 255, 0.45);
   --glow-exotic: 0 0 calc(18 * var(--u)) rgba(255, 92, 240, 0.45);
   --glow-snacks: 0 0 calc(18 * var(--u)) rgba(255, 211, 92, 0.45);
-  --shadow-panel: 0 calc(12 * var(--u)) calc(40 * var(--u)) rgba(2, 2, 14, 0.5);
+  --shadow-panel: 0 calc(6 * var(--u)) calc(18 * var(--u)) rgba(2, 2, 14, 0.45);
+  /** Double rule of a panel: one firm line, a gap, one faint line. */
+  --rule-panel:
+    inset 0 0 0 max(1px, calc(1.5 * var(--u))) var(--c-line),
+    inset 0 0 0 calc(4.5 * var(--u)) rgba(16, 11, 52, 0.9),
+    inset 0 0 0 calc(5.5 * var(--u)) var(--c-line-soft);
   --shadow-text: 0 0 calc(4 * var(--u)) rgba(4, 4, 20, 0.95), 0 1px 2px rgba(4, 4, 20, 0.9);
 
   --t-fast: 120ms;

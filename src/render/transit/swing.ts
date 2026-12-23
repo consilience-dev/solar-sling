@@ -18,7 +18,7 @@ const TUNING = {
 /**
  * The gain only depends on the angle between the release direction and the body's motion:
  * cosh(w) = cosh(a) cosh(phi) + sinh(a) sinh(phi) cos(angle), so the window can be solved exactly.
- * The sim grades the swing without the speed wound up by reeling in, so `a` leaves that out too.
+ * The sim grades the swing without the speed wound up by reeling in, so `a` leaves that out too. How the ship came in does not matter.
  */
 export function swingWindow(
   s: TransitState,
@@ -34,13 +34,9 @@ export function swingWindow(
   // At the speed limit part of the wind-up is cut off and never reached tWRel. The sim keeps count of it privately.
   const cut = (s as { _windCut?: number })._windCut ?? 0;
   const a = s.tWRel - (s.windUp - cut);
-  const best = Math.min(a + phi, s.balance.run.maxW);
-  const gain = best - s.tWIn;
   const swing = sinh(a) * sinh(phi);
-  // A ship that came in at the limit has nothing to win. There the sim calls keeping the speed perfect.
-  const capped = a + phi > best;
-  if ((gain > TUNING.minGain || capped) && swing > 1e-6) {
-    const w = s.tWIn + Math.max(gain, 0) * quality;
+  if (phi > TUNING.minGain && swing > 1e-6) {
+    const w = a + phi * quality;
     out.half = acos(clamp((cosh(w) - cosh(a) * cosh(phi)) / swing, -1, 1));
   }
   return out;

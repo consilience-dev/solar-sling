@@ -2,8 +2,9 @@
 import type { TransitState } from '@/contracts';
 import { C_SU, DT, SHIP_RADIUS_SU, ShipMode } from '@/contracts';
 import { hypot } from '@/core/dmath';
+import { mod } from '../mods';
 import { BODY_STRIDE, RADIUS, writeBodies, X, Y } from './bodies';
-import { fieldSum, sumFields } from './motion';
+import { fieldSum, sailFactor, sumFields } from './motion';
 import type { SimState } from './state';
 
 /** Scratch body cache. Grows to the largest system seen, then never allocates again. */
@@ -32,15 +33,17 @@ export function predict(
   let py = s.py;
   let t = s.t;
   let points = 0;
+  const sail = mod(s.stats, 'sail');
   // The tick that lets go of a tether does not move the ship.
   const start = s.mode === ShipMode.Tethered ? 2 : 1;
   for (let i = 1; i <= ticks && points < maxPoints; i++) {
     t += DT;
     if (i >= start) {
       writeBodies(spec, t, scratch);
-      sumFields(spec, scratch, x, y, t);
-      px = (px + fieldSum.ax * DT) * fieldSum.keep;
-      py = (py + fieldSum.ay * DT) * fieldSum.keep;
+      sumFields(spec, scratch, x, y, t, sail);
+      const sailed = sailFactor(px, py);
+      px = (px * sailed + fieldSum.ax * DT) * fieldSum.keep;
+      py = (py * sailed + fieldSum.ay * DT) * fieldSum.keep;
       const m = hypot(px, py);
       if (m > s._pMax || (m < s._pMin && m > 0)) {
         const k = (m > s._pMax ? s._pMax : s._pMin) / m;
