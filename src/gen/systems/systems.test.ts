@@ -184,7 +184,7 @@ describe('checks', () => {
 describe('rails', () => {
   it('keeps an eccentric orbit inside its radial extent and under its top speed', () => {
     const s = generateSystem(sampleNode('sunlike', 2), SAMPLE_CONTEXT);
-    const bodies = structuredClone(s.bodies);
+    const { bodies } = s;
     bodies[1]!.orbit!.e = 0.6;
     const { lo, hi } = radialExtent(bodies, 1);
     const period = bodies[1]!.orbit!.period;
@@ -205,6 +205,6 @@ describe('rails', () => {
     expect(near).toBeCloseTo(lo, 1);
     expect(far).toBeCloseTo(hi, 1);
     expect(fastest).toBeCloseTo(maxBeta(bodies, 1), 3);
-    expect(closestApproach(bodies, 0, 1)).toBeCloseTo(lo, 1);
+    expect(closestApproach(s, 0, 1)).toBeCloseTo(lo, 1);
   });
 });
