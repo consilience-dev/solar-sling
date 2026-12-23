@@ -25,7 +25,7 @@ const TUNING = {
   neutronTemp: 25000,
   /** Distant starlight from the coreward side, so planets of a dark system still show their shape. */
   starlight: { x: 0, y: 4000, z: 1500, tempK: 7500, intensity: 0.45 },
-  /** Extra sunlight on the bodies only, so their day side holds up against a bright sky. */
+  /** Extra sunlight on planets only, so their day side holds up against a bright sky. */
   daylight: 2.3,
   defaultHeightPx: 1080,
   /** The saucer is drawn at least this wide on a 1080 line screen. Its collision size stays the same. */
@@ -59,7 +59,7 @@ interface Stage {
   spinners: Array<{ view: SpinningView; phase0: number; angVel: number }>;
   lights: LightInfo[];
   /** The same lights at `daylight` strength. They share their positions with `lights`. */
-  bodyLights: LightInfo[];
+  planetLights: LightInfo[];
   /** Body each light sits on, -1 for the distant starlight. */
   lightBodies: number[];
   backdrop: Backdrop;
@@ -229,7 +229,7 @@ export function createTransitView(host: ViewHost): TransitSceneView {
             : [];
         }),
         lights,
-        bodyLights: lights.map((l) => ({
+        planetLights: lights.map((l) => ({
           ...l,
           color: l.color.clone().multiplyScalar(TUNING.daylight),
         })),
@@ -258,7 +258,7 @@ export function createTransitView(host: ViewHost): TransitSceneView {
         frame: f,
         bodies,
         lights,
-        bodyLights,
+        planetLights,
         lightBodies,
         backdrop,
         layers,
@@ -284,12 +284,12 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       });
       bodyFrame.time = info.time;
       bodyFrame.dt = info.dt;
-      bodyFrame.lights = bodyLights;
       bodyFrame.modeBlend = host.modeBlend;
       for (const { view, phase0, angVel } of stage.spinners) view.setSpin(phase0 + angVel * f.t);
       for (let i = 0; i < bodies.length; i++) {
         const at = f.bodies[i]!;
         bodies[i]!.object.position.set(at.x, at.y, LAYER_Z.bodies);
+        bodyFrame.lights = stage.spec.bodies[i]!.visual.type === 'planet' ? planetLights : lights;
         bodies[i]!.update(bodyFrame, at.radius);
       }
       bodyFrame.lights = lights;
