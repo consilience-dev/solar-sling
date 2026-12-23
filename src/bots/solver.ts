@@ -34,18 +34,9 @@ const TUNING = {
   replayTicks: 240 * TICK_HZ,
 };
 
-/** Full steering for `ticks` ticks, starting with tick `after + 1`. */
-export interface PlannedTurn {
-  after: number;
-  steer: number;
-  ticks: number;
-}
-
-/** TransitPlan plus an input that the contract has no field for. */
-export interface SolvedPlan extends TransitPlan {
-  /** Steering later on. Only simple plans have it. */
-  turns?: PlannedTurn[];
-}
+/** Full steering for `ticks` ticks, the first of which is `tick`. */
+export type PlannedTurn = NonNullable<TransitPlan['turns']>[number];
+export type SolvedPlan = TransitPlan;
 
 export interface SimplePlan {
   plan: SolvedPlan;
@@ -191,7 +182,7 @@ export class SystemSolver {
       if (move === null) return null;
       worst ??= move.worst;
       if (move.turn !== null) {
-        turns.push({ after: ship.tick, ...move.turn });
+        turns.push({ tick: ship.tick + 1, ...move.turn });
         fuel -= move.turn.ticks * fuelPerTick;
       }
       if (move.swing === null) break;
@@ -268,7 +259,7 @@ export class SystemSolver {
         const ticks = Math.round((angle / rate) * TICK_HZ);
         const turned = copyShip(blankShip(), ship);
         if (!this.model.turn(turned, steer, ticks)) break;
-        starts.push({ ship: turned, turns: [{ after: 0, steer, ticks }] });
+        starts.push({ ship: turned, turns: [{ tick: 1, steer, ticks }] });
       }
     }
     return starts;
@@ -281,8 +272,8 @@ export class SystemSolver {
     turns: readonly PlannedTurn[],
     boost = false,
   ): SolvedPlan | null {
-    const lead = turns.find((t) => t.after === 0);
-    const later = turns.filter((t) => t.after > 0);
+    const lead = turns.find((t) => t.tick === 1);
+    const later = turns.filter((t) => t.tick > 1);
     const slings = swings.map((s) => ({
       body: s.body,
       engageTick: s.press,
@@ -341,7 +332,7 @@ export function planFollower(plan: SolvedPlan): TransitPolicy {
       out.anchor = sling !== undefined;
       out.steer = plan.lead !== undefined && tick <= plan.lead.ticks ? plan.lead.steer : 0;
       for (const t of plan.turns ?? []) {
-        if (tick > t.after && tick <= t.after + t.ticks) out.steer = t.steer;
+        if (tick >= t.tick && tick < t.tick + t.ticks) out.steer = t.steer;
       }
       out.boost = sling?.boost === true && s.mode === ShipMode.Tethered && s.tSweep === 0;
     },

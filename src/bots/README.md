@@ -47,7 +47,7 @@ Budget against quality: gain as a share of the best known gain, mean of 10 fixtu
 ## Blind spots
 
 - The search is not exhaustive. At the default budget it finds about 93% of the best known gain, and in the worst fixture 84%. It misses in the safe direction: a good layout may be turned down, but no bad one is accepted.
-- Grabbing the body just released, before leaving its ring, is never tried. The sim's tether limit makes that an exploit at the moment. The rule that closes it is on its way.
+- Grabbing the body just released, before leaving its ring, is never tried. The model does not know that the sim continues the old sweep count there.
 - No steering between swings in ace plans, and no boost charges in certificates.
 - The simple rule tests the corners and the middle of the timing error, not everything in between. 200 random flights through `fxSunlike` survive, see `solver.test.ts`.
 - Certificates hold for the stated entry speed and lane, a ship without upgrades and full supplies.
