@@ -264,7 +264,7 @@ export interface ShipTuning {
   dodgeFrame: DodgeFrame;
   /**
    * Speed that a dodge adds, cu/s, and the share more that it adds at the top speed: a fast ship meets more gas to
-   * push off from. Before that it takes away what opposes it, up to `dodgeCut`, cu/s.
+   * push off from. That share only turns the ship and never makes it faster. Before that it takes away what opposes it, up to `dodgeCut`, cu/s.
    */
   dodgeKick: number;
   dodgeKickGrowth: number;

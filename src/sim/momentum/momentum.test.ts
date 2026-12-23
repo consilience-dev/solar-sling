@@ -6,6 +6,7 @@ import {
   casualPilot,
   createFlight,
   type Dir,
+  dodged,
   type FirstTool,
   FLIGHT_TUNING,
   type Flight,
@@ -535,7 +536,8 @@ describe('dodge', () => {
       s.vz = speed;
       hold(s, { dodge: true, yaw: 1 }, DT);
       expect(s.vx).toBeCloseTo(KICK * (1 + (dodgeKickGrowth * speed) / topSpeed), 0);
-      expect(s.vz).toBeCloseTo(speed, 0);
+      // The gas turns the way: only the jets' own part makes the ship faster.
+      expect(speedOf(s)).toBeCloseTo(Math.sqrt(speed ** 2 + KICK ** 2), 0);
     }
     const [resting, moving] = [0, 200].map((flow) => {
       const s = drifting(0, 0, { dodgeKickGrowth });
@@ -546,6 +548,32 @@ describe('dodge', () => {
     });
     expect(moving).toBeCloseTo(KICK, 0);
     expect(resting).toBeGreaterThan(moving!);
+  });
+
+  it('makes no ship faster through the gas than its jets alone would', () => {
+    const rng = makeRng(8);
+    const any = () => rng.range(-1, 1);
+    const { dodgeKickGrowth } = FLIGHT_TUNING;
+    for (let i = 0; i < 1000; i++) {
+      const wild = drifting(300 * any(), 300 * any(), { dodgeKickGrowth });
+      wild.vz = 300 * any();
+      wild.gas = [100 * any(), 100 * any(), 100 * any()];
+      const [x, y, z] = [any(), any(), any() + 2];
+      const size = Math.sqrt(x * x + y * y + z * z);
+      const way: Dir = [x / size, y / size, z / size];
+      const v: Dir = [wild.vx, wild.vy, wild.vz];
+      const through = (change: Dir) =>
+        Math.sqrt(v.reduce((sum, part, k) => sum + (part + change[k]! - wild.gas[k]!) ** 2, 0));
+      const grown = dodged(wild, way, wild.tuning).change;
+      const jets = dodged(wild, way, { ...wild.tuning, dodgeKickGrowth: 0 }).change;
+      expect(through(grown)).toBeLessThanOrEqual(through(jets) + 1e-9);
+      // At right angles to the way that is the speed before and the jets' kick, square on square.
+      const before = through([0, 0, 0]);
+      const side: Dir = [wild.vy - wild.gas[1], -(wild.vx - wild.gas[0]), 0];
+      const long = Math.sqrt(side[0] ** 2 + side[1] ** 2);
+      const square = dodged(wild, [side[0] / long, side[1] / long, 0], wild.tuning);
+      expect(through(square.change)).toBeCloseTo(Math.sqrt(before ** 2 + KICK ** 2), 6);
+    }
   });
 
   it('breaks a small rock that it meets in time, for fuel and the charge, and loses nothing', () => {
@@ -559,7 +587,7 @@ describe('dodge', () => {
     expect([s.hull, s.hits, s.rocksBroken, s.fuel, s.dodgeReady, s.w]).toEqual([
       ...[4, 0, 1, 50 + FLIGHT_TUNING.breakFuel, 1, 0.8],
     ]);
-    expect(s.vz).toBeCloseTo(FLIGHT_TUNING.entrySpeed, 0);
+    expect(speedOf(s)).toBeGreaterThan(FLIGHT_TUNING.entrySpeed);
     // It is gone, and gives nothing a second time.
     expect(count(hold(s, { yaw: 1 }, 1), 'break')).toBe(0);
   });
@@ -2002,10 +2030,10 @@ describe('danger and fairness', () => {
       -125.53650599009204, 0.8, 0, 1, 1, 1, 0,
     ]);
     expect({ version: RULES_VERSION, end: endOf({}) }).toEqual({
-      version: 12,
+      version: 13,
       end: [
-        158.66381703034278, 868.6020090901524, 5881.541937197747, 531.2282498791991,
-        58.04805816641764, -114.80057064099385, 0.8, 0, 1, 1, 1, 0,
+        138.23674029267812, 874.8522219919082, 5816.898068608915, 531.9862948572712,
+        64.65694584796154, -115.40801974379447, 0.8, 0, 1, 1, 1, 0,
       ],
     });
   });
