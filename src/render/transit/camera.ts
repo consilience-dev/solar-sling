@@ -1,0 +1,162 @@
+import { OrthographicCamera } from 'three';
+import { clamp, lerp } from '@/core/dmath';
+
+const TUNING = {
+  viewSlow: 110,
+  viewFast: 190,
+  /** Look-ahead as a share of the view height, when free and when swinging. */
+  lookAhead: 0.3,
+  lookAheadTethered: 0.08,
+  smoothTime: 0.25,
+  zoomTime: 0.4,
+  /** Space kept around a tethered ring, as a multiple of its radius. */
+  ringMargin: 1.12,
+  /** Share of the half view the ship must stay inside of, so it never slides under the HUD. */
+  safeArea: 0.8,
+  height: 600,
+  far: 1400,
+  shakeSu: 2.4,
+  shakeDecay: 3.2,
+  shakeRates: [71, 113, 89, 131] as const,
+  maxDt: 0.1,
+};
+
+/** Critically damped spring, exact for any step size. */
+export class Spring {
+  value = 0;
+  velocity = 0;
+  constructor(private readonly time: number) {}
+  snap(value: number): void {
+    this.value = value;
+    this.velocity = 0;
+  }
+  step(target: number, dt: number): number {
+    const k = 2 / this.time;
+    const x = this.value - target;
+    const c = this.velocity + k * x;
+    const decay = Math.exp(-k * dt);
+    this.value = target + (x + c * dt) * decay;
+    this.velocity = (c - k * (x + c * dt)) * decay;
+    return this.value;
+  }
+}
+
+export interface CameraFollow {
+  x: number;
+  y: number;
+  /** Ship velocity, beta units. */
+  vx: number;
+  vy: number;
+  /** The body being swung around with its velocity in beta units, or null in free flight. */
+  tether: { x: number; y: number; vx: number; vy: number; ring: number; id: number } | null;
+}
+
+/** View height that shows everything the ship needs, before smoothing. */
+export function targetViewHeight(beta: number, ring: number, aspect: number): number {
+  const base = lerp(TUNING.viewSlow, TUNING.viewFast, clamp(beta, 0, 1));
+  if (ring <= 0) return base;
+  const room = 0.5 - TUNING.lookAheadTethered;
+  return Math.max(base, (ring * TUNING.ringMargin) / Math.min(room, 0.5 * aspect));
+}
+
+/**
+ * Follows the ship in free flight and the anchor body during a swing: chasing the circling ship itself
+ * would make the whole sky wobble. Every hand-over starts from where the camera already is and how
+ * fast it moves, and the difference then decays, so there is no lag in steady flight and never a jump.
+ */
+export class TransitCamera {
+  readonly camera = new OrthographicCamera(-1, 1, 1, -1, 1, TUNING.far);
+  viewHeight = TUNING.viewSlow;
+  private aspect = 16 / 9;
+  private readonly offX = new Spring(TUNING.smoothTime);
+  private readonly offY = new Spring(TUNING.smoothTime);
+  private readonly aheadX = new Spring(TUNING.smoothTime);
+  private readonly aheadY = new Spring(TUNING.smoothTime);
+  private readonly zoom = new Spring(TUNING.zoomTime);
+  private anchorX = 0;
+  private anchorY = 0;
+  private anchorVx = 0;
+  private anchorVy = 0;
+  private anchorId = -1;
+  private fresh = true;
+  private trauma = 0;
+
+  constructor(private readonly suPerBeta: number) {
+    this.camera.position.z = TUNING.height;
+  }
+
+  /** The next update jumps straight to its target. */
+  reset(): void {
+    this.fresh = true;
+    this.trauma = 0;
+  }
+  resize(aspect: number): void {
+    this.aspect = aspect;
+    this.project();
+  }
+  addShake(amount: number): void {
+    this.trauma = Math.min(1, this.trauma + amount);
+  }
+
+  update(f: CameraFollow, dtRaw: number, time: number, shake: number): void {
+    const dt = Math.min(dtRaw, TUNING.maxDt);
+    const { tether } = f;
+    const beta = Math.hypot(f.vx, f.vy);
+    const height = targetViewHeight(beta, tether?.ring ?? 0, this.aspect);
+    const id = tether?.id ?? -1;
+    const src = tether ?? f;
+
+    if (this.fresh) this.zoom.snap(Math.log(height));
+    this.viewHeight = Math.exp(this.zoom.step(Math.log(height), dt));
+
+    const reach = (tether ? TUNING.lookAheadTethered : TUNING.lookAhead) * this.viewHeight;
+    // Tall screens: do not look so far sideways that the ship leaves the picture.
+    const reachX = Math.min(reach, 0.5 * TUNING.safeArea * this.aspect * this.viewHeight);
+    const ax = beta > 0 ? (f.vx / beta) * reachX : 0;
+    const ay = beta > 0 ? (f.vy / beta) * reach : 0;
+
+    if (this.fresh) {
+      this.aheadX.snap(ax);
+      this.aheadY.snap(ay);
+      this.offX.snap(0);
+      this.offY.snap(0);
+      this.fresh = false;
+    } else if (id !== this.anchorId) {
+      // Both anchors as of the previous frame; the springs below then move on by dt.
+      const k = this.suPerBeta;
+      this.offX.value += this.anchorX - (src.x - src.vx * k * dt);
+      this.offY.value += this.anchorY - (src.y - src.vy * k * dt);
+      this.offX.velocity += this.anchorVx - src.vx * k;
+      this.offY.velocity += this.anchorVy - src.vy * k;
+    }
+    this.anchorId = id;
+    this.anchorX = src.x;
+    this.anchorY = src.y;
+    this.anchorVx = src.vx * this.suPerBeta;
+    this.anchorVy = src.vy * this.suPerBeta;
+
+    let x = src.x + this.offX.step(0, dt) + this.aheadX.step(ax, dt);
+    let y = src.y + this.offY.step(0, dt) + this.aheadY.step(ay, dt);
+
+    this.trauma = Math.max(0, this.trauma - TUNING.shakeDecay * dt * Math.max(this.trauma, 0.2));
+    const kick = this.trauma * this.trauma * shake * TUNING.shakeSu;
+    if (kick > 0) {
+      const [a, b, c, d] = TUNING.shakeRates;
+      x += kick * 0.5 * (Math.sin(time * a) + Math.sin(time * b + 1));
+      y += kick * 0.5 * (Math.sin(time * c + 2) + Math.sin(time * d + 3));
+    }
+    this.camera.position.set(x, y, TUNING.height);
+    this.project();
+  }
+
+  private project(): void {
+    const h = this.viewHeight / 2;
+    const c = this.camera;
+    c.top = h;
+    c.bottom = -h;
+    c.right = h * this.aspect;
+    c.left = -c.right;
+    c.updateProjectionMatrix();
+    c.updateMatrixWorld();
+  }
+}
