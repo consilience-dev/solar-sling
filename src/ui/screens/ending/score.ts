@@ -28,7 +28,8 @@ export function scoreLines(
     // Never promise more than the total, for example while no score is kept yet.
     const shown = Math.min(Math.round(points), left);
     if (shown <= 0) return;
-    lines.push({ label, count, points: shown });
+    // A count next to points it does not explain would mislead.
+    lines.push({ label, count: shown < Math.round(points) ? null : count, points: shown });
     left -= shown;
   };
   const isWon = run.status === 'won';

@@ -50,7 +50,9 @@ function destroyed(run: RunState): string {
     null,
   );
   const plating =
-    run.upgrades.plating === 0 ? ` One level of ${UPGRADES.plating.name} takes one more.` : '';
+    run.upgrades.plating === 0
+      ? ` One level of ${UPGRADES.plating.name} would take one more hit.`
+      : '';
   // The final system is always in the history, so a clean last entry means the ship was lost between stars.
   if (!worst || last?.damageTaken === 0)
     return `The last hit came on the way between systems.${plating}`;

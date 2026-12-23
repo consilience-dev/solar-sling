@@ -39,7 +39,7 @@ function system(b: Brush, x: number, y: number, worlds: readonly World[], star: 
 }
 
 /** A path for the ship, sampled from a function of 0..1. */
-const path = (f: (t: number) => [number, number], n = 60): Array<[number, number]> =>
+export const path = (f: (t: number) => [number, number], n = 60): Array<[number, number]> =>
   Array.from({ length: n + 1 }, (_, i) => f(i / n));
 
 /** A neon burger, the sign of the diner. */

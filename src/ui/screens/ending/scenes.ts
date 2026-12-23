@@ -1,7 +1,7 @@
 /** The picture for each way a run can end, painted with the codex brushes. */
 import type { PaletteId, RunStatus } from '@/contracts';
 import { Brush, H, W } from '../codex/brush';
-import { sign, station } from '../codex/plates';
+import { path, sign, station } from '../codex/plates';
 
 export type Ending = Exclude<RunStatus, 'active'>;
 interface Scene {
@@ -180,24 +180,24 @@ const SCENES: Record<Ending, Scene> = {
     stars: 2,
     paint(b) {
       const { ctx } = b;
-      b.hole(CX, 34, 17, ['#fff4dc', '#ffa53c'], -0.12);
+      b.hole(112, 40, 19, ['#fff4dc', '#ffa53c'], -0.12);
       // A chrome counter, with the black hole through the window behind it.
       solid(b, 140, H, '#ffb0c4', '#5c1a58', () => ctx.rect(0, 142, W, H));
       ctx.fillStyle = 'rgba(255,255,255,0.75)';
       ctx.fillRect(0, 142, W, 2);
       ctx.fillStyle = 'rgba(20,6,40,0.35)';
       for (const [x, rx] of [
-        [92, 32],
-        [164, 48],
-        [234, 26],
+        [142, 32],
+        [212, 48],
+        [280, 26],
       ] as const) {
         ctx.beginPath();
         ctx.ellipse(x, 152, rx, 5, 0, 0, TAU);
         ctx.fill();
       }
-      fries(b, 92, 124, 32);
-      burger(b, 164, 122, 40);
-      shake(b, 234, 126, 32);
+      fries(b, 142, 124, 32);
+      burger(b, 212, 122, 40);
+      shake(b, 280, 126, 32);
     },
   },
   starved: {
@@ -269,11 +269,7 @@ const SCENES: Record<Ending, Scene> = {
       shard(b, 186, 116, 28, -0.4, -0.5, 1.3);
       // The escape pod, with everybody in it.
       b.trail(
-        [
-          [214, 92],
-          [236, 80],
-          [256, 66],
-        ],
+        path((t) => [206 + 54 * t, 98 - 34 * t * t - 2 * t], 24),
         '#6ff2ff',
         5,
       );
@@ -290,13 +286,16 @@ const SCENES: Record<Ending, Scene> = {
       // The ship as seen from outside: slower, redder and longer with every orbit.
       for (let i = 0; i < 9; i++) {
         const t = i / 8;
-        const a = 3.7 - t * 1.5;
+        const a = 3 - t * 1.5;
         const r = 150 - t * 98;
         ctx.save();
         ctx.globalAlpha = 0.95 - t * 0.7;
-        ctx.filter = `hue-rotate(${Math.round(-t * 40)}deg) sepia(${t.toFixed(2)}) saturate(${1 + t * 4})`;
-        b.saucer(178 + Math.cos(a) * r, 94 - Math.sin(a) * r * 0.5, 15 - t * 9, 0.4 + t);
+        ctx.filter = `sepia(${t.toFixed(2)}) hue-rotate(${Math.round(-t * 45)}deg) saturate(${(1 + t * 4).toFixed(1)})`;
+        const x = 178 + Math.cos(a) * r;
+        const y = 94 - Math.sin(a) * r * 0.5;
+        b.saucer(x, y, 15 - t * 9, 0.4 + t);
         ctx.restore();
+        b.glow(x, y, 20 - t * 8, '#ff2a1c', t * 0.9);
       }
     },
   },
@@ -309,11 +308,7 @@ const SCENES: Record<Ending, Scene> = {
       station(b, 284, 38, 12);
       sign(b, 284, 27, 4.5);
       b.trail(
-        [
-          [262, 52],
-          [230, 62],
-          [206, 70],
-        ],
+        path((t) => [270 - 70 * t, 48 + 22 * t], 24),
         '#6ff2ff',
         4,
       );

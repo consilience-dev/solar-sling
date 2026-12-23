@@ -58,7 +58,7 @@ export function endRun(
       distanceLy: node.radiusLy,
       shipYears: 7420,
       galaxyYears: 24180,
-      score: 3260,
+      score: 4570,
       ...patch,
     },
   };
@@ -80,8 +80,12 @@ export const ENDING_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
       s,
       'won',
       6,
-      { ...WIN, config: { ...run!.config, daily: '2026-12-23', length: 'full', seed: 90210 } },
-      { daily: 15040 },
+      {
+        ...WIN,
+        score: 15470,
+        config: { ...run!.config, daily: '2026-12-23', length: 'full', seed: 90210 },
+      },
+      { daily: 15980 },
       { perfects: 9, pickups: 44, cleanRings: 11, demolished: 4, flowSeconds: 38 },
     );
   },
@@ -92,5 +96,5 @@ export const ENDING_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
     }),
   'ending-destroyed': (s) => endRun(s, 'destroyed', 5, {}, { score: 9000 }),
   'ending-swallowed': (s) => endRun(s, 'swallowed', 5, {}, { score: 9000 }),
-  'ending-abandoned': (s) => endRun(s, 'abandoned', 3, { score: 1900 }, { score: 9000 }),
+  'ending-abandoned': (s) => endRun(s, 'abandoned', 3, { score: 2660 }, { score: 9000 }),
 };

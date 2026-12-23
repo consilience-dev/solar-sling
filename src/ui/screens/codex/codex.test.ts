@@ -87,6 +87,15 @@ describe('the codex', () => {
 });
 
 describe('opening and announcing', () => {
+  it('opens from the pause menu', async () => {
+    ui = await mountForTest((s) => {
+      s.mode.value = 'transit';
+      s.paused.value = true;
+    });
+    await ui.click(ui.button('Codex'));
+    expect(ui.root.querySelector('.codex-book')).toBeTruthy();
+  });
+
   it('opens on the page asked for', () => {
     const overlay = signal<Overlay | null>(null);
     openCodex(overlay, 'pulsar');
