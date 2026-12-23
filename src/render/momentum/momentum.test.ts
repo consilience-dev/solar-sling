@@ -7,6 +7,7 @@ import type { RenderContext } from '../core/types';
 import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
 import { halfAngle } from '../worlds';
+import { AheadRims } from './ahead';
 import { bankLight, StreamBanks } from './banks';
 import { FlightCamera } from './camera';
 import { BellyField, StallDish } from './field';
@@ -1205,6 +1206,32 @@ describe('the saucer', () => {
   });
 });
 
+describe('the rims of what the drift will take', () => {
+  it('come and go softly, each by itself', () => {
+    const rims = new AheadRims();
+    const run = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) rims.update(1 / 60);
+    };
+    rims.set({ wisps: [2, 3], orbs: [], gates: [1] });
+    rims.update(1 / 60);
+    expect(rims.of('wisps', 2)).toBeGreaterThan(0.05);
+    expect(rims.of('wisps', 2)).toBeLessThan(0.4);
+    run(0.4);
+    expect(rims.of('wisps', 2)).toBeGreaterThan(0.95);
+    // One list without it, a seventh of a second long, is no flicker.
+    rims.set({ wisps: [3], orbs: [], gates: [1] });
+    run(1 / 7);
+    expect(rims.of('wisps', 2)).toBeGreaterThan(0.35);
+    expect(rims.of('wisps', 3)).toBeGreaterThan(0.95);
+    run(1);
+    expect(rims.of('wisps', 2)).toBe(0);
+    expect([rims.of('orbs', 2), rims.of('gates', 1) > 0.9]).toEqual([0, true]);
+    rims.clear();
+    rims.update(1);
+    expect(rims.of('gates', 1)).toBe(0);
+  });
+});
+
 describe('a free flight', () => {
   const drawn = (gates: momentum.FlightGate[], rocks: momentum.FlightRock[] = [], look = -900) => {
     const calls: string[] = [];
@@ -1220,7 +1247,7 @@ describe('a free flight', () => {
     const pose = interpolateFlight(s, s, 1, createFlightPose());
     const cam = camera();
     new FlightCamera(cam).update(pose, new Vector3(0, 0, look), DT, 0, 0);
-    hud.draw(leg, s, pose, cam, 0, firstRing(leg, s));
+    hud.draw(leg, s, pose, cam, 0, firstRing(leg, s), new AheadRims());
     return calls;
   };
 

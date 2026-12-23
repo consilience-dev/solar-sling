@@ -18,6 +18,8 @@ picture has to fit it.
 | Ship                                 | `ship.ts`, its new parts in `trim.ts` | `saucer-sheet`       |
 | Named places on the ship             | `points.ts`                           |                      |
 | Scoop that opens in gas              | `scoop.ts`                            | `saucer-scoop`       |
+| Hoops that the ship turns against    | `spin-hoops.ts`                       | `momentum-turn-`     |
+| White rims of what the drift takes   | `ahead.ts`, drawn by `hud.ts`         | `momentum-ahead-`    |
 | Elastic field under the belly        | `field.ts`                            | `momentum-hull-`     |
 | Trail                                | `trail.ts`                            | `momentum-`          |
 | Engine fire, dodge jets, sparks      | `fx.ts`                               | `momentum-`          |

@@ -86,6 +86,8 @@ void main() {
     vec3 hue = chained ? GOLD : mix(vColor, vec3(1.0), 0.35);
     c = mix(c, hue * light * lit * (1.3 + 2.2 * run) + 0.02, lamp);
   }
+  // The ship drifts through this one: its whole outside is lit white.
+  c += vec3(1.0) * vState.w * (1.5 * smoothstep(0.45, 0.75, -inner) + 0.5 * rim);
   outColor = vec4(c, 1.0);
 #endif
 }
