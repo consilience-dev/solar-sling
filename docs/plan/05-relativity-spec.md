@@ -61,7 +61,7 @@ Properties the tests must check:
 
 * `α_out = 0` gives `w_out = w_rel + φ` exactly. `α_out = π` gives `|w_rel − φ|`.
 * Head-on in (`α_in = π`) and along out (`α_out = 0`) gives exactly `+2φ`.
-* Along in (`α_in = 0`) and along out gives exactly 0.
+* Along in (`α_in = 0`) and along out gives exactly 0 when the ship is at least as fast as the body (`w_in ≥ φ`); a slower ship is picked up and gains `2(φ − w_in)`.
 * Ultra-relativistic limit (`w_in ≳ 3`): `Δw → ln[ (cosh φ − sinh φ cos α_in)(cosh φ + sinh φ cos α_out) ]`.
 * Small φ: `Δw ≈ φ (cos α_out − cos α_in)`. In words: **the gain is the body's speed times how much you turned toward its direction of motion.** This sentence is the tutorial.
 
@@ -88,7 +88,8 @@ float relDoppler(vec3 dRest);              // D from the rest-frame direction
 float relDopplerApparent(vec3 dApparent);  // D from the apparent direction
 vec3  relWorldPosition(vec3 worldPos);     // uRelCamPos + relAberrate(normalize(worldPos - uRelCamPos)) * distance
 vec3  relBlackbody(float tempK, float D);  // colour * brightness of a blackbody source seen with Doppler factor D (see below)
-vec3  relShiftRGB(vec3 rgb, float D);      // Doppler shift of a reflective or painted colour
+vec3  relShiftRGB(vec3 rgb, float D);      // Doppler shift of a self-luminous painted colour (three lines)
+vec3  relSurface(vec3 rgb, float lightTempK, float D);  // lit or painted surface under blackbody light (use this for objects)
 vec3  relLine(float lambdaNm, float D);    // an emission line seen with Doppler factor D
 ```
 
@@ -106,7 +107,9 @@ F′/F = V(D·T) / ( D² · V(T) )         V(T) = visible-band radiance of a bla
 
 **Emission nebulae.** Each nebula is a sum of spectral lines with painted weights: Lyman-α 121.6 nm (invisible at rest, appears behind the ship when red-shifted into view), [O III] 500.7 nm, Hα 656.3 nm, Paschen-α 1875 nm (invisible at rest, appears ahead when blue-shifted). Seen wavelength `λ′ = λ / D`, radiance factor `D⁴` compressed as `pow(D, 4.0 * uRelBeam)`. Colour from `uSpectrumLUT`.
 
-**Painted and lit surfaces** (planets, rocks, gates, pickups): `relShiftRGB` treats the three channels as lines at 610, 550 and 465 nm, shifts each to `λ/D`, looks each up in the spectrum LUT, recombines with a fixed 3×3 normalisation matrix so `D = 1` returns the input exactly, and multiplies by `pow(D, 3.0 * uRelBeam)`.
+**Self-luminous painted colours** (neon signs, emissive markings): `relShiftRGB` treats the three channels as lines at 610, 550 and 465 nm, shifts each to `λ/D`, looks each up in the spectrum LUT, recombines with a fixed 3×3 normalisation matrix so `D = 1` returns the input exactly, and multiplies by `pow(D, 3.0 * uRelBeam)`. Three lines leave the visible band quickly (on axis from about β = 0.44), so it must not be used for lit objects.
+
+**Lit and painted surfaces** (planets, rocks, gates, pickups): `vec3 relSurface(vec3 rgb, float lightTempK, float D)`. Real surfaces reflect a continuum, so infrared shifts in to replace what shifts out. Each observed channel samples the surface's rest reflectance at `λ·D` (the three colours interpolated across 465–610 nm, fading to their neutral mean outside that range) and multiplies by the illuminant's blackbody seen at `D·T`. It is the identity at `D = 1` and exact for a grey surface under blackbody light. Cruise objects use this function. (Added on the R2 builder's proposal.)
 
 **Not shifted**: the player's ship, its FX, and HUD-like navigation aids (they are in the ship's frame).
 
@@ -118,11 +121,11 @@ F′/F = V(D·T) / ( D² · V(T) )         V(T) = visible-band radiance of a bla
 |---|---|---|
 | 0.0 | 1.0 | Ordinary sky. |
 | 0.5 | 1.15 | Stars visibly crowd toward the direction of travel; a gentle blue tint ahead and red tint behind. |
-| 0.9 | 2.3 | Most of the sky's stars are inside the forward 40°; blue-white ahead, a red-orange rim, a dark sky behind. Hα nebulae ahead have turned green-blue. |
+| 0.9 | 2.3 | Most of the sky's stars are inside the forward 40°; blue-white ahead, a red-orange rim, a dark sky behind. On axis D = 4.36, so Hα has left the visible band there and Paschen-α (now 430 nm) glows straight ahead; Hα shows green-blue only in a ring about 42° off axis. |
 | 0.99 | 7.1 | A dense bright cap ahead (rest-frame forward hemisphere compressed inside 8°), a rainbow "starbow" ring where D ≈ 1 (about 30° off axis), and darkness outside. Infrared lines glow ahead. |
 | 0.995 | 10 | The game's designed maximum. Forward hemisphere inside 5.7°, D = 20 on axis, D = 1 ring near 25°. |
 
-Numerical checks for tests: at β = 0.995 a rest-frame direction 90° off axis appears at `acos(0.995) = 5.73°`; rest-frame 170° appears at 60.0°; on-axis D = 19.97.
+Numerical checks for tests: at β = 0.995 a rest-frame direction 90° off axis appears at `acos(0.995) = 5.73°`; rest-frame 170° appears at 59.56°; on-axis D = 19.97.
 
 ## 6. Clocks and HUD
 
