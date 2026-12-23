@@ -2,7 +2,7 @@
  * The interface may not import the simulation, so the shop keeps its own copy of a few numbers. This
  * test, outside both, buys every card for real and compares the ship with what the card promised.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PERKS } from '@/content';
 import { DEFAULT_BALANCE, type RunState, UPGRADE_IDS, type UpgradeCard } from '@/contracts';
 import { run as runLogic } from '@/sim';
@@ -39,6 +39,12 @@ const buy = (run: RunState): RunState => {
   runLogic.acceptCard(after, 0, DEFAULT_BALANCE);
   return after;
 };
+
+/** Hunger is off by default, and then nobody sells hydroponics. Its card must be right when hunger is on. */
+const { spicy } = DEFAULT_BALANCE.difficulty;
+const asShipped = { ...spicy };
+beforeAll(() => void Object.assign(spicy, { hungerMul: 1.2, starve: 'hull' }));
+afterAll(() => void Object.assign(spicy, asShipped));
 
 describe('the shop keeps its promises', () => {
   it.each(UPGRADE_IDS.flatMap((id) => [1, 2, 3].map((level) => [id, level] as const)))(
