@@ -70,7 +70,7 @@ export interface AppParts {
   canvas: HTMLCanvasElement;
   sound: Sound;
   /** Builds the system that the run enters next. System 0 is home. */
-  makeSystem(index: number, seed: number): ProtoSystem;
+  makeSystem(index: number, seed: number, rungs: number): ProtoSystem;
 }
 
 /** The prototype from its start card to its end card: one flight at a time, the readout, the guide and the sound. */
@@ -207,7 +207,7 @@ export class App {
   }
 
   private build(): Flight {
-    const system = this.o.makeSystem(this.run.system, this.seed);
+    const system = this.o.makeSystem(this.run.system, this.seed, this.run.rungs);
     if (this.cards.options.isPure) {
       // Fuel is of no use there.
       const orbs = system.spec.pickups.filter((p) => p.kind !== 'fuel');
