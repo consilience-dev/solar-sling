@@ -55,6 +55,8 @@ const stage = transitSim.result(s); // throws while the stage is still running
 | `_scoopTicks`, `_scoopGain`         | per body: length of the open scoop window and the amount gained in it |
 | `_bestCombo`                        | longest pickup chain so far                                           |
 | `_windCut`                          | part of `windUp` that the `maxW` limit cut off                        |
+| `_kick`                             | rapidity added by boosts during this hold                             |
+| `_medalGain`                        | what letting go now would add to `dwEarned`; not hashed               |
 | `_ricochets`                        | free bounces left (Ricochet Plating)                                  |
 | `_pullTimer`                        | seconds the line is still being pulled in (Afterburner)               |
 | `_links`, `_linkUntil`, `_linkBody` | catches in a row, and what the next one must beat (Chain Lightning)   |
@@ -74,11 +76,11 @@ const stage = transitSim.result(s); // throws while the stage is still running
 7. **Boost charges from scoop bands** build up as fractions. A boost needs a whole one, so show `floor(res.boost)`.
 8. **A burn's heat** is only added when the hit counts, that is, outside the grace period.
 9. **Leaving a scoop band** reports the unfinished quarter second straight away, so the events add up to `collected`.
-10. **Reeling at a black hole:** a ship that decay has dragged below the anchor's `minRadius` stays on its way in. Elsewhere the line never gets shorter than `minRadius`, so a swelling star pushes the ship outward.
+10. **Reeling at a black hole:** a ship that decay has dragged below the anchor's `minRadius` stays on its way in. A line that starts in the heat zone pays out by itself around other bodies, but not around one with decay. Elsewhere the line never gets shorter than `minRadius`, so a swelling star pushes the ship outward.
 11. **State while tethered:** `px`, `py`, `w` and `bearing` show what a release gives right now, including the share of the wind-up that its quality keeps. They jump a little when the quality changes.
 12. **Forced releases:** only an overheated line loses its whole wind-up. Being knocked off by a beam or a collision pays by quality like any other release.
-13. **Pickup chains** count pickups that did not fit as well. The bonus applies to the amount before the capacity.
+13. **Pickup chains** count pickups that did not fit as well. The bonus applies to the amount before the capacity. The amount is rounded to whole units, at least one, before the capacity too.
 14. **Starving in `'hull'` mode** reports the damage as `debris`, because the contracts have no cause for hunger. When it takes the last pip, the ship is destroyed, as in the flight stage.
-15. **Boost on a tether:** the kick comes first, valued at the depth where the button was pressed. Then the line shortens and winds the ship up.
-16. **Boost and spent bodies:** a body pays its best swing once per stage. Speed from a boost on the tether is always paid out, or the charge would be lost around a spent body.
+15. **Boost on a tether:** the kick comes first, valued at the depth where the button was pressed. Then the line shortens and winds the ship up. The kick counts as wind-up: the release grade keeps all or part of it, and an overheated line loses it. Off the line a boost pays at once.
+16. **Boost and spent bodies:** a body pays its best swing once per stage. A boost on the tether pays there too, as far as the release keeps it.
 17. **Speed:** the true anomaly's sine and cosine come straight from the eccentric anomaly. It is the same angle as the spec's `atan2` form without the extra calls.

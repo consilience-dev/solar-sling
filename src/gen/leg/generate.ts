@@ -75,7 +75,14 @@ export function layOut(
 
   const routes = edges.map((edge): Route => ({ nodeId: edge.to, bearing: edge.bearing }));
   const destinations = placeDestinations(rng.fork('destinations'), routes, tier, length, balance);
-  const plan: LegPlan = { tier, region, parW, length };
+  const plan: LegPlan = {
+    tier,
+    region,
+    parW,
+    length,
+    bearings: edges.map((edge) => edge.bearing),
+    isFirst: from.layer === 0,
+  };
   const course = buildCourse(rng.fork('course'), destinations, plan, balance, relaxed);
   if (course === null) return null;
 
