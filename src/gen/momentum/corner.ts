@@ -1,4 +1,5 @@
 import type { momentum } from '@/sim';
+import type { TrackOptions } from './options';
 
 type Vec = [x: number, y: number, z: number];
 
@@ -79,6 +80,8 @@ const TUNING = {
   stone: { at: [330, 55, 60] as Vec, radius: 25 },
   /** The careful pilot's 20.7 s and a quarter more, s. */
   par: 26,
+  /** For a ship with a keel: a thinner river, so that the engine pays, and the engine pilot's time and a quarter more. */
+  keel: { riverDrag: 0.96, par: 21 },
   /** Room round everything before the current carries a ship back in, cu. */
   room: 600,
 };
@@ -124,8 +127,8 @@ function ring({ at, along, radius }: { at: Vec; along: Vec; radius: number }): R
  * the far side, and it climbs out to the gate. The wide lane, the shelf, is safe. The lane near the star is
  * faster and has to be held with the engine. It is a fixed track, so it takes no seed.
  */
-export function makeCorner(): CornerMap {
-  const { star, river, whirlpool, plume, orb, stone, room } = TUNING;
+export function makeCorner({ hasKeel = false }: TrackOptions = {}): CornerMap {
+  const { star, river, whirlpool, plume, orb, stone, room, keel } = TUNING;
   const middle = place([0, 0, 0]);
   const still = { vx: 0, vy: 0, vz: 0 };
   const gates = TUNING.rings.map(ring);
@@ -151,7 +154,7 @@ export function makeCorner(): CornerMap {
     seed: 0,
     length: Math.max(...stops.map((p) => p.z)),
     lineLength: stops.slice(1).reduce((sum, stop, i) => sum + length(between(stops[i]!, stop)), 0),
-    par: TUNING.par,
+    par: hasKeel ? keel.par : TUNING.par,
     bounds: { x: span('x'), y: span('y'), z: span('z') },
     gates,
     destination,
@@ -166,6 +169,7 @@ export function makeCorner(): CornerMap {
     mist: [
       {
         ...river.gas,
+        ...(hasKeel && { drag: keel.riverDrag }),
         tube: { line: river.line.map(place), radius: river.radius },
         flow: [...river.flow],
       },
