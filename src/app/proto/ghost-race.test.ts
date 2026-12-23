@@ -253,7 +253,8 @@ describe('a pasted run', () => {
     const words = (run: ghosts.GhostRun): string => made.paste(ghosts.writeRunCode(run)!).words;
     expect(made.paste('hello')).toEqual({ ok: false, words: ghosts.CODE_WORDS.notACode });
     const hands = runs.middle.hands.slice();
-    hands[40]! += 9;
+    // The stick of the fifth change.
+    hands[4 * (runs.middle.handNames.axes.length + 1)]! += 9;
     expect(words({ ...runs.middle, hands })).toMatch(/does not fly the way it says/);
     const { course, rules } = runs.middle;
     const lost: ghosts.GhostCourse = { ...course, options: [['density', 1e4]] };

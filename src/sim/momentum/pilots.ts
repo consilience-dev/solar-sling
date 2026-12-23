@@ -10,5 +10,6 @@ export {
   type Pilot,
   type RowMove,
   rowPilot,
+  slingerPilot,
   straightPilot,
 } from '../modes/ring-race/index';

@@ -47,15 +47,28 @@ export interface FlightHands {
   lookY: number;
   /** 0 to 1, how far it is squeezed. */
   thrust: number;
+  reverse: number;
   boost: boolean;
   dodge: boolean;
   brake: boolean;
   /** The gravity drive flies in place of the rocket. */
   drive: boolean;
   drift: boolean;
+  sling: boolean;
 }
-const AXES = ['pitch', 'yaw', 'roll', 'dirX', 'dirY', 'dirZ', 'lookX', 'lookY', 'thrust'] as const;
-const BUTTONS = ['boost', 'dodge', 'brake', 'drive', 'drift'] as const;
+const AXES = [
+  'pitch',
+  'yaw',
+  'roll',
+  'dirX',
+  'dirY',
+  'dirZ',
+  'lookX',
+  'lookY',
+  'thrust',
+  'reverse',
+] as const;
+const BUTTONS = ['boost', 'dodge', 'brake', 'drive', 'drift', 'sling'] as const;
 const NAMES: HandNames = { axes: [...AXES], buttons: [...BUTTONS] };
 
 /** The camera of the pilot. It is not part of the flight, but watching a ghost needs it. */
@@ -174,16 +187,18 @@ function heldIn(input: Readonly<FlightInput>, view?: Readonly<PilotView>): Held 
     dirY,
     dirZ = 0,
     thrust,
+    reverse = 0,
     boost,
     dodge,
     brake = false,
     drift = false,
+    sling = false,
     engine,
   } = input;
   const { lookX, lookY } = view ?? { lookX: 0, lookY: 0 };
   return {
-    axes: [pitch, yaw, roll, dirX, dirY, dirZ, lookX, lookY, Number(thrust)],
-    buttons: [boost, dodge, brake, engine === 'drive', drift],
+    axes: [pitch, yaw, roll, dirX, dirY, dirZ, lookX, lookY, Number(thrust), Number(reverse)],
+    buttons: [boost, dodge, brake, engine === 'drive', drift, sling],
   };
 }
 
@@ -197,11 +212,13 @@ export const newHands = (): FlightHands => ({
   lookX: 0,
   lookY: 0,
   thrust: 0,
+  reverse: 0,
   boost: false,
   dodge: false,
   brake: false,
   drive: false,
   drift: false,
+  sling: false,
 });
 
 /** What the pilot held at a moment, to light up the controls with. `out` is filled and returned. */
@@ -349,9 +366,39 @@ export function isProven(run: Readonly<GhostRun>, leg: FlightLeg): boolean {
 }
 
 function toInput(hands: Readonly<FlightHands>): FlightInput {
-  const { pitch, yaw, roll, dirX, dirY, dirZ, thrust, boost, dodge, brake, drive, drift } = hands;
+  const {
+    pitch,
+    yaw,
+    roll,
+    dirX,
+    dirY,
+    dirZ,
+    thrust,
+    reverse,
+    boost,
+    dodge,
+    brake,
+    drive,
+    drift,
+    sling,
+  } = hands;
   const engine = drive ? 'drive' : 'rocket';
-  return { engine, pitch, yaw, roll, dirX, dirY, dirZ, thrust, boost, dodge, brake, drift };
+  return {
+    engine,
+    pitch,
+    yaw,
+    roll,
+    dirX,
+    dirY,
+    dirZ,
+    thrust,
+    reverse,
+    boost,
+    dodge,
+    brake,
+    drift,
+    sling,
+  };
 }
 
 const PROBE = {

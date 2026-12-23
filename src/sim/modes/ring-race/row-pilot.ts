@@ -1,4 +1,4 @@
-import type { Dir, ShipInput } from '../../flight/index';
+import { type Dir, dodged, type ShipInput } from '../../flight/index';
 import {
   at,
   dot,
@@ -127,7 +127,6 @@ function brakeOnto(s: Race, seen: Seen): ShipInput {
  * it is off, and the rest of the kick goes along.
  */
 function dodgeOnto(s: Race, { row, off }: Seen): Dir {
-  const { dodgeKick, dodgeCut } = s.tuning;
   const v = velocity(s);
   const back = times(off, isNear(s, row, off) ? -TUNING.back : 0);
   const across = minus(plus(v, row, -dot(v, row)), back);
@@ -137,7 +136,7 @@ function dodgeOnto(s: Race, { row, off }: Seen): Dir {
   for (let i = 0; i < TUNING.halvings; i++) {
     const share = (low + high) / 2;
     way = plus(times(against, share), row, Math.sqrt(1 - share * share));
-    const change = dodgeKick + Math.min(dodgeCut, Math.max(0, -dot(v, way)));
+    const { change } = dodged(s, way, s.tuning);
     if (share * change < length(across)) low = share;
     else high = share;
   }

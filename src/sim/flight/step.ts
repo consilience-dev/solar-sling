@@ -1,4 +1,5 @@
 import { atan2, clamp, cos, exp, hypot, lerp, PI, pow, sin } from '@/core/dmath';
+import { endSling, holdSling, swing } from './sling';
 import type { Dir, Ship, ShipEvent, ShipInput, ShipTuning, Tell } from './types';
 
 /** The step that the ship is tuned for. */
@@ -9,6 +10,8 @@ export const SHIP_TUNING: Readonly<ShipTuning> = {
   radius: 2,
   entrySpeed: 160,
   thrust: 120,
+  reverse: 60,
+  reverseFuel: 2,
   brake: 80,
   brakeFuel: 4,
   slipAssist: false,
@@ -45,19 +48,30 @@ export const SHIP_TUNING: Readonly<ShipTuning> = {
   leadSlow: 40,
   leadFast: 120,
   dodgeFrame: 'ship',
-  dodgeKick: 70,
+  dodgeKick: 90,
+  dodgeKickGrowth: 0.9,
   dodgeCut: 150,
   dodgeMinStick: 0.3,
   dodgeDistance: 1000,
   fieldReach: 30,
   fieldCone: 30,
   fieldForce: 360,
+  fieldMost: 1000,
   fieldSoft: 40,
   fieldHard: 90,
   fieldBounce: 0.8,
   glideDrag: 0.02,
   glideSeconds: 0.3,
-  dodgeSafeSeconds: 0,
+  slingReach: 120,
+  slingLeast: 30,
+  slingLean: 5,
+  slingPull: 1000,
+  slingParts: 2,
+  slingBurn: 120,
+  slingDry: 250,
+  slingWait: 0.3,
+  dodgeSafeSeconds: 0.3,
+  dodgeShell: 5,
   moveSeconds: 0.65,
   stallDelay: 0.15,
   stallCut: 200,
@@ -72,6 +86,9 @@ export const SHIP_TUNING: Readonly<ShipTuning> = {
 export const STEADY_FLIGHT: Readonly<
   Pick<ShipTuning, 'slipAssist' | 'slipForce' | 'topSpeed' | 'fuelBurn'>
 > = { slipAssist: true, slipForce: 120, topSpeed: 160, fuelBurn: 2 };
+
+/** Ahead for the gravity drive. */
+const AHEAD: Readonly<Dir> = [0, 0, 1];
 
 const TUNING = {
   /** With more fuel than this a tank that ran empty counts as filled again. */
@@ -114,6 +131,7 @@ export function createShip(tuning: ShipTuning = { ...SHIP_TUNING }): Ship {
     engine: 'rocket',
     push: [0, 0, 0],
     thrusting: false,
+    reversing: 0,
     braking: false,
     dodgeReady: 1,
     keel: [0, 0, 0],
@@ -122,6 +140,14 @@ export function createShip(tuning: ShipTuning = { ...SHIP_TUNING }): Ship {
     leadWait: 0,
     travel: [0, 0, 0],
     keelWait: 0,
+    isSlung: false,
+    anchor: [0, 0, 0],
+    slingLength: 0,
+    slingForce: 0,
+    anchorGas: [0, 0, 0],
+    goal: null,
+    slingWasDown: false,
+    slingWait: 0,
     stall: 0,
     dodgeWasDown: false,
     dodgeSafe: 0,
@@ -142,6 +168,9 @@ export function createShip(tuning: ShipTuning = { ...SHIP_TUNING }): Ship {
     scrubbed: 0,
     driftSeconds: 0,
     distanceResets: 0,
+    slings: 0,
+    slingSeconds: 0,
+    slingFuel: 0,
     boosts: 0,
     fuelBurned: 0,
     isDry: tuning.startFuel <= 0,
@@ -169,8 +198,10 @@ export function steerShip(s: Ship, input: ShipInput, tell: Tell<ShipEvent>, dt: 
   aim(s, input);
   boost(s, input, tell);
   thrust(s, input, dt, tell);
+  reverse(s, input, dt, tell);
   if (s.tuning.slipAssist && s.thrusting && s.engine === 'rocket') gripSlide(s, dt, tell);
   brake(s, input, dt, tell);
+  holdSling(s, input, tell);
   dodge(s, input, tell);
   hang(s, dt);
   if (!s.thrusting) stabilise(s, dt);
@@ -180,6 +211,7 @@ export function steerShip(s: Ship, input: ShipInput, tell: Tell<ShipEvent>, dt: 
 /** The second half: it goes where its velocity takes it. */
 export function moveShip(s: Ship, tell: Tell<ShipEvent>, dt: number): void {
   holdCeiling(s);
+  swing(s, tell, dt);
   s.x += s.vx * dt;
   s.y += s.vy * dt;
   s.z += s.vz * dt;
@@ -407,6 +439,24 @@ function thrust(s: Ship, { brake: isBraking }: ShipInput, dt: number, tell: Tell
   for (let i = 0; i < 3; i++) push[i] = push[i]! * (fed + reserve);
 }
 
+/** The jets at the nose push back along it, whichever way the ship moves. */
+function reverse(s: Ship, input: ShipInput, dt: number, tell: Tell<ShipEvent>): void {
+  const squeezed = input.brake ? 0 : clamp(Number(input.reverse ?? 0), 0, 1);
+  s.reversing = 0;
+  const { reverse: force, reverseFuel, reserveThrust, thrust: engine, entrySpeed } = s.tuning;
+  if (squeezed === 0 || force <= 0) return;
+  const [x, y, z] = input.engine === 'rocket' ? s.nose : AHEAD;
+  const fed = burn(s, reverseFuel * squeezed * dt, tell);
+  const kick = -force * squeezed * fed * dt;
+  accelerate(s, x * kick, y * kick, z * kick);
+  const reserve = Math.min(force, reserveThrust * engine) * squeezed * (1 - fed);
+  if (reserve > 0) {
+    const slow = -reserve * dt;
+    accelerate(s, x * slow, y * slow, z * slow, entrySpeed);
+  }
+  s.reversing = squeezed * fed + reserve / force;
+}
+
 /** Burns so much fuel, or what is left of it, and returns the share that there was. */
 function burn(s: Ship, wanted: number, tell: Tell<ShipEvent>): number {
   if (s.fuel <= 0) return 0;
@@ -474,6 +524,8 @@ function dodge(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
     return;
   }
   s.dodgeReady = 0;
+  // The field is wanted elsewhere.
+  endSling(s, 'dodge', tell);
   const way = dodgeWay(s, input);
   if (way === null) {
     s.stall = moveSeconds;
@@ -519,13 +571,16 @@ function dodgeWay(s: Ship, input: ShipInput): Dir | null {
 
 /** What a dodge along the unit vector `way` does: first it cuts the speed against it, then it adds its kick. */
 export function dodged(
-  { vx, vy, vz }: Pick<Ship, 'vx' | 'vy' | 'vz'>,
+  { vx, vy, vz, gas }: Pick<Ship, 'vx' | 'vy' | 'vz' | 'gas'>,
   way: Readonly<Dir>,
-  { dodgeKick, dodgeCut }: ShipTuning,
+  { dodgeKick, dodgeKickGrowth, dodgeCut, topSpeed }: ShipTuning,
 ): { change: number; removed: number } {
   const against = -(vx * way[0] + vy * way[1] + vz * way[2]);
   const removed = Math.min(dodgeCut, Math.max(0, against));
-  return { change: dodgeKick + removed, removed };
+  const [x, y, z] = [vx - gas[0], vy - gas[1], vz - gas[2]];
+  const through = Math.sqrt(x * x + y * y + z * z);
+  const kick = dodgeKick * (1 + (dodgeKickGrowth * through) / topSpeed);
+  return { change: kick + removed, removed };
 }
 
 /**
@@ -562,7 +617,7 @@ function hang(s: Ship, dt: number): void {
 
 /**
  * The keel: the gas takes away what the ship has of speed across its nose, and leaves the rest alone. The field is
- * folded while it is the anchor of a stall or lies on a surface, and in the gravity drive, which has no nose to follow.
+ * folded while it is the anchor of a stall or of the sling, or lies on a surface, and in the gravity drive, which has no nose to follow.
  */
 function bite(s: Ship, input: ShipInput, dt: number, tell: Tell<ShipEvent>): void {
   const { drift = false } = input;
@@ -596,7 +651,7 @@ function bite(s: Ship, input: ShipInput, dt: number, tell: Tell<ShipEvent>): voi
 }
 
 function isFolded(s: Ship, { drift = false, engine }: ShipInput): boolean {
-  const isHeld = s.landing === 'glide' || s.landing === 'bounce' || s.stall > 0;
+  const isHeld = s.landing === 'glide' || s.landing === 'bounce' || s.stall > 0 || s.isSlung;
   return drift || isHeld || s.keelWait > 0 || engine === 'drive';
 }
 
