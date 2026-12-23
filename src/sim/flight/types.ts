@@ -37,6 +37,8 @@ export interface Ship {
   push: Dir;
   /** The ship is pushing. */
   thrusting: boolean;
+  /** The jets at the nose push back along it: which share of their greatest push, 0 to 1. */
+  reversing: number;
   /** The brake is pushing against its velocity. */
   braking: boolean;
   /** The one charge that a dodge or a stall spends: 1 is ready, and less is how much of it has come back. */
@@ -81,7 +83,7 @@ export interface Ship {
   dodgeWasDown: boolean;
   /** Seconds left for which a dodge keeps the keel folded. */
   keelWait: number;
-  /** Seconds left in which a dodge keeps the ship from harm. */
+  /** Seconds left in which small rocks burst on the ship. */
   dodgeSafe: number;
   boostWasDown: boolean;
   /** What became of the landing that is going on, on which surface, and how fast the ship came in, cu/s. */
@@ -140,6 +142,8 @@ export interface ShipInput {
    * button is `true`, which is all of it.
    */
   thrust: boolean | number;
+  /** The same for the jets at the nose, which push back along it. The drive has them push against its ahead. */
+  reverse?: boolean | number;
   /**
    * Held: pushes against the velocity, wherever the nose points, until the ship is at rest. Burns fuel, and
    * thrust does nothing meanwhile.
@@ -160,6 +164,9 @@ export interface ShipTuning {
   entrySpeed: number;
   /** Push along the nose, the same in every direction, cu/s². */
   thrust: number;
+  /** Push of the jets at the nose, cu/s², and their fuel per second. On an empty tank the reserve is their limit. */
+  reverse: number;
+  reverseFuel: number;
   /** Push of the brake, cu/s², and its fuel per second. To turn and burn is meant to be quicker and cheaper. */
   brake: number;
   brakeFuel: number;
@@ -211,8 +218,12 @@ export interface ShipTuning {
   /** Each cu/s of speed that it scrubs brings the charge back like so many cu flown. */
   scrubCharge: number;
   dodgeFrame: DodgeFrame;
-  /** Speed that a dodge adds, and the most it first takes away of what opposes it, cu/s. */
+  /**
+   * Speed that a dodge adds, cu/s, and the share more that it adds at the top speed: a fast ship meets more gas to
+   * push off from. Before that it takes away what opposes it, up to `dodgeCut`, cu/s.
+   */
   dodgeKick: number;
+  dodgeKickGrowth: number;
   dodgeCut: number;
   /** A stick held less far than this, 0 to 1, has no direction: the press is a stall. */
   dodgeMinStick: number;
@@ -235,7 +246,7 @@ export interface ShipTuning {
   /** The share of its speed that a glide costs, per second, and how long one lasts before it counts, s. */
   glideDrag: number;
   glideSeconds: number;
-  /** Seconds without harm at the start of a dodge. */
+  /** For so many seconds after the press the field lies round the hull, and small rocks burst on it. */
   dodgeSafeSeconds: number;
   /** A stall lasts so many seconds from the press, and only waits for the first `stallDelay` of them. */
   moveSeconds: number;

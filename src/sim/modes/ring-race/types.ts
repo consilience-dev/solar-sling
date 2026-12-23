@@ -32,7 +32,9 @@ export interface RaceState extends Omit<Visitor, 'leg' | 'tuning' | HandState> {
   hull: number;
   /** Counts for the results. */
   hits: number;
-  /** How often the charge came back: from a skim or a glide, and from a ring. */
+  /** Rocks that burst on the field of a dodge. */
+  rocksBroken: number;
+  /** How often the charge came back: from a skim, a glide or a broken rock, and from a ring. */
   flipResets: number;
   gateResets: number;
   /** Rocks passed close by, belly first. */
@@ -73,6 +75,7 @@ export interface Race extends RaceState, Pick<Visitor, HandState> {
 
 export interface RaceEvent {
   /**
+   * `break`: a rock burst on the field of a dodge, unlike a `hit`.
    * `empty`: the last of the fuel has just burned. `dodgeEmpty`: a press of the dodge without a charge.
    * `dodgeReady`: the charge came back by distance flown. `flipReset`: a gate or a rock gave it back.
    * `skim`: a rock was passed close by, belly first. `skimBoost`: that gave a boost, as the charge was there.
@@ -83,6 +86,7 @@ export interface RaceEvent {
    */
   type:
     | 'hit'
+    | 'break'
     | 'wisp'
     | 'orb'
     | 'gate'
@@ -119,7 +123,7 @@ export interface RaceEvent {
   /** For the events of a chain: its rings. */
   chain?: number;
   /** For a flip reset: what gave the charge back. */
-  cause?: 'gate' | 'skim' | 'glide';
+  cause?: 'gate' | 'skim' | 'glide' | 'break';
 }
 
 export interface RaceTuning extends ShipTuning, MapTuning {

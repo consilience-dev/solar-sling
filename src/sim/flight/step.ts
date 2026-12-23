@@ -9,6 +9,8 @@ export const SHIP_TUNING: Readonly<ShipTuning> = {
   radius: 2,
   entrySpeed: 160,
   thrust: 120,
+  reverse: 60,
+  reverseFuel: 2,
   brake: 80,
   brakeFuel: 4,
   slipAssist: false,
@@ -38,7 +40,8 @@ export const SHIP_TUNING: Readonly<ShipTuning> = {
   keelOpens: 0.15,
   scrubCharge: 4,
   dodgeFrame: 'ship',
-  dodgeKick: 70,
+  dodgeKick: 90,
+  dodgeKickGrowth: 0.9,
   dodgeCut: 150,
   dodgeMinStick: 0.3,
   dodgeDistance: 1000,
@@ -50,7 +53,7 @@ export const SHIP_TUNING: Readonly<ShipTuning> = {
   fieldBounce: 0.8,
   glideDrag: 0.02,
   glideSeconds: 0.3,
-  dodgeSafeSeconds: 0,
+  dodgeSafeSeconds: 0.3,
   moveSeconds: 0.65,
   stallDelay: 0.15,
   stallCut: 200,
@@ -65,6 +68,9 @@ export const SHIP_TUNING: Readonly<ShipTuning> = {
 export const STEADY_FLIGHT: Readonly<
   Pick<ShipTuning, 'slipAssist' | 'slipForce' | 'topSpeed' | 'fuelBurn'>
 > = { slipAssist: true, slipForce: 120, topSpeed: 160, fuelBurn: 2 };
+
+/** Ahead for the gravity drive. */
+const AHEAD: Readonly<Dir> = [0, 0, 1];
 
 const TUNING = {
   /** With more fuel than this a tank that ran empty counts as filled again. */
@@ -105,6 +111,7 @@ export function createShip(tuning: ShipTuning = { ...SHIP_TUNING }): Ship {
     engine: 'rocket',
     push: [0, 0, 0],
     thrusting: false,
+    reversing: 0,
     braking: false,
     dodgeReady: 1,
     keel: [0, 0, 0],
@@ -158,6 +165,7 @@ export function steerShip(s: Ship, input: ShipInput, tell: Tell<ShipEvent>, dt: 
   aim(s, input);
   boost(s, input, tell);
   thrust(s, input, dt, tell);
+  reverse(s, input, dt, tell);
   if (s.tuning.slipAssist && s.thrusting && s.engine === 'rocket') gripSlide(s, dt, tell);
   brake(s, input, dt, tell);
   dodge(s, input, tell);
@@ -330,6 +338,24 @@ function thrust(s: Ship, { brake: isBraking }: ShipInput, dt: number, tell: Tell
   for (let i = 0; i < 3; i++) push[i] = push[i]! * (fed + reserve);
 }
 
+/** The jets at the nose push back along it, whichever way the ship moves. */
+function reverse(s: Ship, input: ShipInput, dt: number, tell: Tell<ShipEvent>): void {
+  const squeezed = input.brake ? 0 : clamp(Number(input.reverse ?? 0), 0, 1);
+  s.reversing = 0;
+  const { reverse: force, reverseFuel, reserveThrust, thrust: engine, entrySpeed } = s.tuning;
+  if (squeezed === 0 || force <= 0) return;
+  const [x, y, z] = input.engine === 'rocket' ? s.nose : AHEAD;
+  const fed = burn(s, reverseFuel * squeezed * dt, tell);
+  const kick = -force * squeezed * fed * dt;
+  accelerate(s, x * kick, y * kick, z * kick);
+  const reserve = Math.min(force, reserveThrust * engine) * squeezed * (1 - fed);
+  if (reserve > 0) {
+    const slow = -reserve * dt;
+    accelerate(s, x * slow, y * slow, z * slow, entrySpeed);
+  }
+  s.reversing = squeezed * fed + reserve / force;
+}
+
 /** Burns so much fuel, or what is left of it, and returns the share that there was. */
 function burn(s: Ship, wanted: number, tell: Tell<ShipEvent>): number {
   if (s.fuel <= 0) return 0;
@@ -441,13 +467,16 @@ function dodgeWay(s: Ship, input: ShipInput): Dir | null {
 
 /** What a dodge along the unit vector `way` does: first it cuts the speed against it, then it adds its kick. */
 export function dodged(
-  { vx, vy, vz }: Pick<Ship, 'vx' | 'vy' | 'vz'>,
+  { vx, vy, vz, gas }: Pick<Ship, 'vx' | 'vy' | 'vz' | 'gas'>,
   way: Readonly<Dir>,
-  { dodgeKick, dodgeCut }: ShipTuning,
+  { dodgeKick, dodgeKickGrowth, dodgeCut, topSpeed }: ShipTuning,
 ): { change: number; removed: number } {
   const against = -(vx * way[0] + vy * way[1] + vz * way[2]);
   const removed = Math.min(dodgeCut, Math.max(0, against));
-  return { change: dodgeKick + removed, removed };
+  const [x, y, z] = [vx - gas[0], vy - gas[1], vz - gas[2]];
+  const through = Math.sqrt(x * x + y * y + z * z);
+  const kick = dodgeKick * (1 + (dodgeKickGrowth * through) / topSpeed);
+  return { change: kick + removed, removed };
 }
 
 /**

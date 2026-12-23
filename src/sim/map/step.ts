@@ -26,6 +26,8 @@ export const MAP_TUNING: Readonly<MapTuning> = {
   wispFuel: 6,
   hitShove: 50,
   invulnSeconds: 1,
+  breakRadius: 30,
+  breakFuel: 8,
   skimMargin: 15,
   skimCone: 45,
   skimSpeed: 60,
@@ -247,7 +249,7 @@ function isBellyNear(s: Visitor): boolean {
   return false;
 }
 
-/** A rock shoves the ship off and gives way, a star throws it clear. (x, y, z) is the ship, seen from the rock. */
+/** A rock bursts, or shoves the ship off and gives way. A star throws it clear. (x, y, z) is the ship, seen from the rock. */
 function touch(
   s: Visitor,
   index: number,
@@ -257,6 +259,12 @@ function touch(
   tell: Tell<MapEvent>,
 ): void {
   const rock = s.leg.rocks[index]!;
+  if (s.dodgeSafe > 0 && rock.shove === undefined && rock.radius <= s.tuning.breakRadius) {
+    s.rockHit[index] = 1;
+    addFuel(s, s.tuning.breakFuel);
+    tell({ type: 'break', index, x: s.x, y: s.y, z: s.z });
+    return;
+  }
   const off = Math.sqrt(x * x + y * y + z * z);
   // From its very middle any way is out.
   const way: Dir = off > 0 ? [x / off, y / off, z / off] : [0, 1, 0];
@@ -277,7 +285,7 @@ function touch(
 
 /** False while the ship is safe from harm. Afterwards it is so for a while. */
 function strike(s: Visitor): boolean {
-  if (s.invuln > 0 || s.dodgeSafe > 0) return false;
+  if (s.invuln > 0) return false;
   s.invuln = s.tuning.invulnSeconds;
   return true;
 }

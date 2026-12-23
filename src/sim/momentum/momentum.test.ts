@@ -198,7 +198,10 @@ describe('momentum', () => {
     }
     expect(speedOf(dodges(entrySpeed, 50))).toBeGreaterThan(500);
     // It still takes away what opposes it.
-    const back = Object.assign(launch({}, { startFuel: 0 }), { vz: 0, vy: 300 });
+    const back = Object.assign(launch({}, { startFuel: 0, dodgeKickGrowth: 0 }), {
+      vz: 0,
+      vy: 300,
+    });
     hold(back, { dodge: true, pitch: -1 }, DT);
     expect(back.vy).toBeCloseTo(300 - FLIGHT_TUNING.dodgeCut - FLIGHT_TUNING.dodgeKick, 3);
     // Drops of fuel from the mist do not count as a full tank.
@@ -319,6 +322,41 @@ describe('brake', () => {
   });
 });
 
+describe('the jets at the nose', () => {
+  const { reverse, reverseFuel, reserveThrust, thrust } = FLIGHT_TUNING;
+
+  it('push back along the nose as far as they are squeezed, whichever way the ship moves', () => {
+    const s = launch();
+    hold(s, { reverse: 0.5 }, 1);
+    expect(s.vz).toBeCloseTo(FLIGHT_TUNING.entrySpeed - reverse / 2, 6);
+    expect(s.fuelBurned).toBeCloseTo(reverseFuel / 2, 6);
+    expect(s.reversing).toBe(0.5);
+    // It is no brake: it goes on past rest, and adds speed to a ship that flies tail first.
+    const back = Object.assign(launch(), { vz: -100 });
+    hold(back, { reverse: true }, 1);
+    expect(back.vz).toBeCloseTo(-100 - reverse, 6);
+    hold(back, {}, DT);
+    expect(back.reversing).toBe(0);
+  });
+
+  it('push against the engine when both are held, and each burns its own fuel', () => {
+    const s = launch();
+    hold(s, { reverse: true, thrust: true }, 1);
+    expect(s.vz).toBeCloseTo(FLIGHT_TUNING.entrySpeed + thrust - reverse, 6);
+    expect(s.fuelBurned).toBeCloseTo(reverseFuel + FLIGHT_TUNING.fuelBurn, 6);
+  });
+
+  it('have the reserve for their limit on an empty tank, and make nobody fast on it', () => {
+    const s = launch({}, { startFuel: 0 });
+    hold(s, { reverse: true }, 1);
+    expect(s.vz).toBeCloseTo(FLIGHT_TUNING.entrySpeed - reserveThrust * thrust, 6);
+    expect(s.reversing).toBeCloseTo((reserveThrust * thrust) / reverse, 9);
+    const back = Object.assign(launch({}, { startFuel: 0, endWall: 1e9 }), { vz: -100 });
+    hold(back, { reverse: true }, 10);
+    expect(speedOf(back)).toBeCloseTo(FLIGHT_TUNING.entrySpeed, 6);
+  });
+});
+
 describe('turning', () => {
   it('turns each axis the way the stick says', () => {
     const up = launch();
@@ -417,7 +455,8 @@ describe('gravity drive', () => {
 
 describe('dodge', () => {
   const { dodgeKick: KICK, dodgeCut: CUT, dodgeDistance: DISTANCE } = FLIGHT_TUNING;
-  const FREE = { softWall: 1e9, endWall: 1e9 };
+  /** The same kick at any speed, so that it can be told from the cut. */
+  const FREE = { softWall: 1e9, endWall: 1e9, dodgeKickGrowth: 0 };
   const drifting = (vx: number, vy = 0, tuning: Partial<FlightTuning> = {}) =>
     Object.assign(launch({}, { ...FREE, ...tuning }), { vx, vy, vz: 0 });
   const spent = (leg: Partial<FlightLeg> = {}, tuning: Partial<FlightTuning> = {}) =>
@@ -489,10 +528,57 @@ describe('dodge', () => {
     expect(s.dodges).toBe(1);
   });
 
-  it('is no protection: a dodge into a rock is a hit', () => {
-    const s = launch({ rocks: [rock(35, 40)] });
+  it('kicks harder the faster the ship goes through its gas', () => {
+    const { dodgeKickGrowth, topSpeed } = FLIGHT_TUNING;
+    for (const speed of [0, 160, 400]) {
+      const s = drifting(0, 0, { dodgeKickGrowth });
+      s.vz = speed;
+      hold(s, { dodge: true, yaw: 1 }, DT);
+      expect(s.vx).toBeCloseTo(KICK * (1 + (dodgeKickGrowth * speed) / topSpeed), 0);
+      expect(s.vz).toBeCloseTo(speed, 0);
+    }
+    const [resting, moving] = [0, 200].map((flow) => {
+      const s = drifting(0, 0, { dodgeKickGrowth });
+      s.gas = [0, 0, flow];
+      s.vz = 200;
+      hold(s, { dodge: true, yaw: 1 }, DT);
+      return s.vx;
+    });
+    expect(moving).toBeCloseTo(KICK, 0);
+    expect(resting).toBeGreaterThan(moving!);
+  });
+
+  it('breaks a small rock that it meets in time, for fuel and the charge, and loses nothing', () => {
+    const s = launch({ rocks: [rock(35, 40)] }, { startFuel: 50 });
     const events = hold(s, { dodge: true, yaw: 1 }, 0.3);
-    expect(events.map((e) => e.type)).toEqual(['dodge', 'hit']);
+    expect(events.map((e) => [e.type, e.cause])).toEqual([
+      ['dodge', undefined],
+      ['break', undefined],
+      ['flipReset', 'break'],
+    ]);
+    expect([s.hull, s.hits, s.rocksBroken, s.fuel, s.dodgeReady, s.w]).toEqual([
+      ...[4, 0, 1, 50 + FLIGHT_TUNING.breakFuel, 1, 0.8],
+    ]);
+    expect(s.vz).toBeCloseTo(FLIGHT_TUNING.entrySpeed, 0);
+    // It is gone, and gives nothing a second time.
+    expect(count(hold(s, { yaw: 1 }, 1), 'break')).toBe(0);
+  });
+
+  it('is no protection from a rock met too late, a big one, a star or a hull', () => {
+    const { dodgeSafeSeconds, breakRadius } = FLIGHT_TUNING;
+    const typesOf = (leg: Partial<FlightLeg>, seconds = 0.3) =>
+      hold(launch(leg), { dodge: true, pitch: 1 }, seconds).map((e) => e.type);
+    // Straight up it goes, so a rock right above the line is what it meets.
+    const late = { ...rock(0, entrySpeed * (dodgeSafeSeconds + 0.25)), y: 55 };
+    expect(typesOf({ rocks: [late] }, 0.6)).toEqual(['dodge', 'hit']);
+    expect(typesOf({ rocks: [rock(0, 20 + breakRadius, breakRadius + 1)] })).toEqual([
+      'dodge',
+      'hit',
+    ]);
+    expect(typesOf({ rocks: [{ ...rock(0, 25), shove: 50 }] })).toEqual(['dodge', 'hit']);
+    const slab = { x: 0, y: 0, z: 30, length: 400, width: 400 };
+    const wall: FlightSurface = { ...slab, normal: [0, 0, -1], along: [0, 1, 0] };
+    expect(typesOf({ surfaces: [wall] })).toEqual(['dodge', 'hit']);
   });
 
   it('comes back with the path flown, in any direction and at any speed, and tells how far it is', () => {
@@ -1215,8 +1301,9 @@ describe('keel', () => {
     hold(s, {}, 1 - DT);
     expect(offNose(s)).toBeLessThan(10);
     hold(s, {}, 1);
-    expect(s.x).toBeGreaterThan(40);
-    expect(s.x).toBeLessThan(60);
+    // Wide enough to go round a rock of 30 cu that lies dead ahead.
+    expect(s.x).toBeGreaterThan(80);
+    expect(s.x).toBeLessThan(110);
     expect(keelDodge).toBeLessThan(1);
   });
 
@@ -1592,7 +1679,12 @@ describe('danger and fairness', () => {
       return [x, y, z, vx, vy, vz, w, fuel, dodgeReady, dodges, stalls, hits];
     };
     // Whoever folds the keel for good flies as before there was one, to the last digit.
-    const before = { dodgeDistance: 2000 };
+    const before = {
+      dodgeDistance: 2000,
+      dodgeKick: 70,
+      dodgeKickGrowth: 0,
+      dodgeSafeSeconds: 0,
+    };
     const folded = endOf({ ...before, keelBite: 0 });
     expect(folded).toEqual([
       -65.17114824135679, 557.6857394263787, 6665.560033087603, 71.16660273137897,
@@ -1600,10 +1692,10 @@ describe('danger and fairness', () => {
     ]);
     expect(endOf(before, { drift: true })).toEqual(folded);
     expect({ version: RULES_VERSION, end: endOf({}) }).toEqual({
-      version: 9,
+      version: 10,
       end: [
-        184.72134108154114, 1315.8493092196281, 4150.577604365758, -36.0430436196391,
-        -55.52358558617413, 26.846012317593402, 0.8, 0, 1, 1, 1, 0,
+        184.1880486725479, 1273.8878171245487, 4049.4995033269224, -36.17987493240557,
+        -55.38768675166373, 26.85970885492143, 0.8, 0, 1, 1, 1, 0,
       ],
     });
   });
