@@ -8,10 +8,11 @@
  * turns counter-clockwise, and on the left when it turns clockwise.
  */
 import type { Rng } from '@/contracts/core-api';
-import type { BodySpec, HazardSpec, SystemSpec } from '@/contracts/system';
+import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { C_SU, SHIP_RADIUS_SU, TICK_HZ } from '@/contracts/units';
-import { atan2, hypot, lerp, makeRng, PI, TAU, tanh, wrapPi } from '@/core';
+import { hypot, lerp, makeRng, PI, TAU, tanh, wrapPi } from '@/core';
 import { transitSim } from '@/sim/transit';
+import { type Beam, beamOf, idleScores, PHASES, phaseAt, Track } from './beams-g5';
 import { type Cast, castChains, chainPickups } from './cast';
 import { type Chains, passBeside } from './chains';
 import { type CheckOptions, chainFallback } from './checks';
@@ -69,20 +70,18 @@ const TUNING = {
   },
   /** How the beams are timed: see timeBeams. */
   timing: {
-    /** Rotation angles tried over half a turn. */
-    phases: 36,
     /** Time between two looks at a flight, ticks, and at a hold, s. */
     stepTicks: 6,
     step: 0.1,
     /** A hold on the inner chain, s, and the rounds it takes to settle on an arrival time. */
     holdSeconds: 2,
     arrivalSteps: 4,
-    /** Extra width given to the beams, rad: covers what happens between two looks. */
-    margin: 0.02,
     /** Longest flight, ticks. */
     longest: 60 * TICK_HZ,
     /** An unharmed beginner counts as much as this many unharmed holds. */
     beginnerWorth: 3,
+    /** The same for a ship that does nothing in the centre lane, per point of idleScores. */
+    idleWorth: 5,
     /** Layouts tried until one has room for the chains and lets a beginner out alive from every lane. */
     tries: 6,
   },
@@ -96,6 +95,11 @@ const TUNING = {
     leastAngVel: 0.18,
   },
   /** Exotic matter circles just outside the spin zone (20 su), in the path of the beams. */
+  /**
+   * How far beside the star the centre lane runs, on the side where a ship flies along with the beams.
+   * On the other side it would meet every beam head-on.
+   */
+  laneBeside: 16,
   exotic: { r: [24, 30] as const, angVel: 0.15 },
   fallback: {
     radius: 620,
@@ -150,34 +154,8 @@ function addPulsar(d: Draft, rng: Rng, size: number, magnetar: boolean): BodySpe
   return star;
 }
 
-type Beam = Extract<HazardSpec, { kind: 'beam' }>;
-
-/** The rotation angles tried for the beams, over half a turn. */
-const phaseAt = (i: number): number => (PI * i) / TUNING.timing.phases;
-
-/** Watches a flight and keeps, for every rotation angle, whether the beams have missed the ship so far. */
-class Track {
-  readonly clear = new Array<boolean>(TUNING.timing.phases).fill(true);
-
-  constructor(private readonly beam: Beam) {}
-
-  add(x: number, y: number, t: number): void {
-    const { beam } = this;
-    const r = hypot(x, y);
-    if (r > beam.length + SHIP_RADIUS_SU || r < beam.innerRadius) return;
-    const reach = beam.halfWidth + SHIP_RADIUS_SU / r + TUNING.timing.margin;
-    const angle = atan2(y, x) - beam.angVel * t;
-    // Rotation angles that would put a beam here. They repeat every half turn, because there are two beams.
-    const { phases } = TUNING.timing;
-    const last = Math.floor(((angle + reach) * phases) / PI);
-    for (let i = Math.ceil(((angle - reach) * phases) / PI); i <= last; i++) {
-      this.clear[((i % phases) + phases) % phases] = false;
-    }
-  }
-}
-
 /**
- * Turns the beams so that a beginner's swing goes unharmed from as many lanes as possible, and as many holds
+ * Turns the beams so that a ship that does nothing in the centre lane goes unharmed, a beginner's swing goes unharmed from as many lanes as possible, and as many holds
  * along the inner chain as possible fall between two beams. The flights are flown once without beams.
  */
 function timeBeams(
@@ -186,13 +164,15 @@ function timeBeams(
   inner: readonly BodySpec[],
   lanes: readonly number[],
 ): void {
-  const beam = spec.hazards.find((h): h is Beam => h.kind === 'beam')!;
+  const beam = beamOf(spec.hazards)!;
   const plain = beginnerTracks(p, spec, beam, lanes);
+  const idle = idleScores(p, spec, spec.entryLanes[1]!.offset);
   const holds = holdTracks(p, spec, beam, inner);
   let best = -1;
-  for (let i = 0; i < TUNING.timing.phases; i++) {
+  for (let i = 0; i < PHASES; i++) {
     const open = (tracks: Track[]) => tracks.filter((track) => track.clear[i]).length;
-    const score = TUNING.timing.beginnerWorth * open(plain) + open(holds);
+    const { beginnerWorth, idleWorth } = TUNING.timing;
+    const score = idleWorth * idle[i]! + beginnerWorth * open(plain) + open(holds);
     if (score <= best) continue;
     best = score;
     beam.phase0 = wrapPi(phaseAt(i));
@@ -275,9 +255,10 @@ function layOut(rng: Rng, p: GenParams, magnetar: boolean): SystemSpec | null {
     cast: TUNING.cast,
     classes: TUNING.planetClasses,
     gain: TUNING.gain,
+    beside: -TUNING.laneBeside,
   });
   // Without a body in the beams there is nothing to dare.
-  const { length } = d.hazards.find((h): h is Beam => h.kind === 'beam')!;
+  const { length } = beamOf(d.hazards)!;
   if (!chains?.inner.some((b) => b.orbit!.a - b.anchor!.ringRadius < length)) return null;
   const { exotic, ...rest } = lootBudget(p);
   addPrize(d, rng, star, exotic ?? 0);
@@ -316,7 +297,7 @@ function plain(p: GenParams): SystemSpec {
   const rng = makeRng(p.node.seed);
   const d = createDraft(rng, p, 'pulsar', { radius: f.radius, dir: 1 });
   const star = addPulsar(d, rng, f.size, false);
-  passBeside(d);
+  passBeside(d, -TUNING.laneBeside);
   f.orbits.forEach((a, i) => {
     addBody(
       d,
