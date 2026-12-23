@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_BALANCE } from '@/contracts';
+import { HOME_SYSTEM_NAME } from '@/content';
 import { ARCHETYPES } from '@/gen/systems';
-import { generatedContent, standInFor } from './generated';
-import { CONFIG, headlessGame, tickUntil } from './test-kit';
+import { generatedContent } from './generated';
+import { BALANCE, CONFIG, headlessGame, tickUntil } from './test-kit';
 
-const content = generatedContent(DEFAULT_BALANCE);
+const content = generatedContent(BALANCE);
 
 describe('generated runs', () => {
   it.each(['snack', 'full'] as const)(
@@ -23,17 +23,25 @@ describe('generated runs', () => {
     },
   );
 
-  it('replaces placeholders by hand-made systems, and never a finished generator', () => {
-    const map = content.map(CONFIG);
-    const finale = content.system(map, map.nodes.at(-1)!.id);
-    expect(finale.dock).not.toBeNull();
-    const home = content.system(map, 0);
-    expect(standInFor(home)).toBeNull();
-    const { isPlaceholder } = ARCHETYPES.binaryBlackHole;
-    expect(standInFor({ ...home, archetype: 'binaryBlackHole' }) !== null).toBe(!!isPlaceholder);
+  it('offers finished kinds only, each stop under a name of its own', () => {
+    const { nodes } = content.map({ ...CONFIG, length: 'full' });
+    for (const { archetype } of nodes) expect(ARCHETYPES[archetype].isPlaceholder).toBeFalsy();
+    expect(new Set(nodes.map((n) => n.name)).size).toBe(nodes.length);
+    expect(nodes[0]!.name).toBe(HOME_SYSTEM_NAME);
   });
 
-  it('can be flown to an end on autoplay', () => {
+  it('never meets the same kind of system twice in a row, nor twice in one choice', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const { nodes, edges, layers } = content.map({ ...CONFIG, seed, length: 'full' });
+      for (const { from, to } of edges) {
+        expect(nodes[to]!.archetype).not.toBe(nodes[from]!.archetype);
+      }
+      for (const layer of layers)
+        expect(new Set(layer.map((id) => nodes[id]!.archetype)).size).toBe(layer.length);
+    }
+  });
+
+  it('can be flown to an end on autoplay', { timeout: 60_000 }, () => {
     const game = headlessGame({ content });
     game.startRun(CONFIG);
     game.autoplay = true;

@@ -1,5 +1,6 @@
 import type { TransitPolicy, TransitSimApi, TransitState } from '@/contracts';
 import { ShipMode } from '@/contracts';
+import { createBrakePolicy } from '@/gen/systems/sgrA-brake';
 
 const TUNING = {
   /** Ticks to coast before looking again when no swing is worth it. */
@@ -90,5 +91,24 @@ export function createLookaheadPilot(sim: TransitSimApi): TransitPolicy {
         out.anchor = true;
       }
     },
+  };
+}
+
+/** Flies the finale with its own braking pilot, and every other system by looking ahead. */
+export function createDemoPilot(sim: TransitSimApi): TransitPolicy {
+  let pilot: TransitPolicy | null = null;
+  return {
+    reset(s) {
+      if (s.spec.archetype === 'sgrA') {
+        const braking = createBrakePolicy();
+        braking.reset(s);
+        pilot = braking;
+        // It knows the real finale only, not the hand-made one of the browser test.
+        if (braking.plan) return;
+      }
+      pilot = createLookaheadPilot(sim);
+      pilot.reset(s);
+    },
+    act: (s, out) => pilot!.act(s, out),
   };
 }

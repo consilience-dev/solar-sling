@@ -66,6 +66,11 @@ export interface ShipVisualState {
    * but not the trail's length. May change every frame.
    */
   scale?: number;
+  /**
+   * Only for the camera transitions, which fly the ship through the map's axes (+Z toward the map camera):
+   * 0 = tilted toward the map camera, 1 = level with the map plane. Replaces the attitude that modeBlend gives.
+   */
+  level?: number;
 }
 
 export interface ShipView {
@@ -311,6 +316,11 @@ export function createShip(ctx: RenderContext): ShipView {
     up.set(0, Math.sin(T.transitTilt) * (1 - m) + m, Math.cos(T.transitTilt) * (1 - m)).normalize();
     // Dropped along the Transit view axis, so the nozzles line up with the path on screen despite the tilt.
     drop.set(0, m, 1 - m).normalize();
+    if (s.level !== undefined) {
+      const tilt = T.transitTilt * (1 - s.level);
+      up.set(0, Math.sin(tilt), Math.cos(tilt));
+      drop.copy(AXIS_Z);
+    }
     fwd.copy(s.heading).addScaledVector(drop, -s.heading.dot(up) / drop.dot(up));
     if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1).addScaledVector(up, up.z);
     fwd.normalize();

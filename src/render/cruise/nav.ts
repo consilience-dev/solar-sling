@@ -1,9 +1,10 @@
 import { Color, type PerspectiveCamera, Vector3 } from 'three';
 import { type CruiseState, type GameEvent, type LegSpec, SHIP_RADIUS_CU } from '@/contracts';
 import { GAME_COLORS } from '../core/palettes';
+import { landmarksOf, ringRadiusOf } from './landmarks';
 import { Glyph, type Marks, RESOURCE_GLYPH } from './marks';
 import type { Mastery } from './mastery';
-import type { CruisePose } from './pose';
+import { type CruisePose, hazardAt } from './pose';
 import { apparentSphere } from './rogues';
 
 const TUNING = {
@@ -44,15 +45,29 @@ const TUNING = {
     labelClear: { x: 80, y: 42, drop: 46 },
     warningPx: 26,
   },
+  /** Clear lane of a landmark: a gate at each end and dots between them. */
+  lane: {
+    far: 2200,
+    full: 900,
+    alpha: 0.75,
+    widthPx: 2.4,
+    corners: 4,
+    fill: 0.42,
+    dots: 9,
+    dotsFrom: 1200,
+    crawl: 0.35,
+  },
   flyby: { look: 7, leaders: 7, dashes: 24, widthPx: 2.2 },
   pickup: { look: 5.5, hideNear: 70, size: 3.2, minPx: 9, maxPx: 26 },
   arc: { px: 74, drop: 6, showBelow: 0.999, snapSeconds: 0.45 },
-  inset: { right: 58, y: -60, width: 170, height: 230, lateral: 1750, margin: 14 },
+  inset: { right: 58, y: -60, width: 170, height: 230, lateral: 1500, margin: 14 },
 };
 
 const WHITE = new Color(1, 1, 1);
 const GOLD = new Color(1, 0.72, 0.28);
 const PANEL = new Color(0.35, 0.8, 0.95);
+/** Safe lanes. Pale mint keeps them apart from cyan rings and orange hazards. */
+const LANE = new Color(0.62, 1, 0.8);
 const DIM = new Color(0.45, 0.6, 0.85);
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
@@ -81,6 +96,7 @@ export class Navigation {
   private readonly a = new Vector3();
   private readonly b = new Vector3();
   private readonly c = new Vector3();
+  private readonly d = new Vector3();
 
   constructor(private readonly marks: Marks) {}
 
@@ -125,6 +141,7 @@ export class Navigation {
     this.rings(s, pose, camera, time, dt);
     this.guide(s, pose, time);
     this.reticles(s, pose, camera, time);
+    this.lanes(s, pose, time);
     this.hazards(s, pose, camera, speed, time);
     this.pickups(s, pose, speed, time);
     if (mastery.flow) this.magnet(s, pose, time);
@@ -171,6 +188,7 @@ export class Navigation {
         }
         const ahead = pose.position.z - z;
         if (ahead < 0) continue;
+        const R = ringRadiusOf(s.leg, i, d.rings.length / 3);
         const state = s.ringState[k];
         const [gain, alpha] = !chosen ? ring.other : i === next ? ring.next : ring.later;
         let a = alpha! * (1 - clamp01((ahead / ring.far) * 1.6 - 0.6));
@@ -183,13 +201,12 @@ export class Navigation {
               (x - eye.x) / near - (d.x - eye.x) / far,
               (y - eye.y) / near - (d.y - eye.y) / far,
             );
-            const gap = Math.abs(offset - s.leg.ringRadius / near) * focal;
+            const gap = Math.abs(offset - R / near) * focal;
             a *= ring.crowdAlpha + (1 - ring.crowdAlpha) * clamp01(gap / ring.crowdPx);
           }
         }
         const beat = chosen && i === next ? 1 + ring.pulse * Math.sin(time * ring.pulseRate) : 1;
         const color = GAME_COLORS.anchor;
-        const R = s.leg.ringRadius;
         marks.hoop(x, y, z, R, color, gain! * beat, a, { widthPx: ring.widthPx });
         marks.hoop(x, y, z, R * ring.inner, color, gain!, a * 0.7, {
           widthPx: ring.innerWidthPx,
@@ -312,6 +329,33 @@ export class Navigation {
     }
   }
 
+  /** The safe way through each landmark. */
+  private lanes(s: CruiseState, pose: CruisePose, time: number): void {
+    const { lane } = TUNING;
+    const { marks } = this;
+    for (const { gap } of landmarksOf(s.leg)) {
+      const a = this.a.set(gap.ax, gap.ay, -gap.az);
+      const b = this.b.set(gap.bx, gap.by, -gap.bz);
+      const style = { widthPx: lane.widthPx, dashes: lane.corners, fill: lane.fill, turn: 0.45 };
+      const show = (p: Vector3) => {
+        const ahead = pose.position.z - p.z;
+        // A gate fades as the ship flies through it instead of cutting across the view.
+        return ahead <= 0
+          ? 0
+          : clamp01((lane.far - ahead) / (lane.far - lane.full)) * clamp01(ahead / gap.radius);
+      };
+      for (const p of [a, b])
+        marks.hoop(p.x, p.y, p.z, gap.radius, LANE, 1.3, lane.alpha * show(p), style);
+      for (let i = 0; i < lane.dots; i++) {
+        const p = this.c.lerpVectors(a, b, (i + ((time * lane.crawl) % 1)) / lane.dots);
+        const ahead = pose.position.z - p.z;
+        if (ahead < 20) continue;
+        const alpha = lane.alpha * clamp01(2 - (2 * ahead) / lane.dotsFrom);
+        marks.glyph(Glyph.Dot, p.x, p.y, p.z, 1.2, 1.6, 5, LANE, 1.5, alpha);
+      }
+    }
+  }
+
   private hazards(
     s: CruiseState,
     pose: CruisePose,
@@ -325,14 +369,15 @@ export class Navigation {
     s.leg.hazards.forEach((h, i) => {
       const used = s.hazardFlag[i] !== 0;
       if (used && h.kind === 'debris') return;
-      const dz = p.z + h.z;
+      const at = hazardAt(h, pose.t, this.d);
+      const dz = p.z + at.z;
       if (dz < -h.radius || dz > speed * flyby.look) return;
       const along = Math.max(0, dz / Math.max(0.2, -n.z));
-      const miss = Math.hypot(p.x + n.x * along - h.x, p.y + n.y * along - h.y);
+      const miss = Math.hypot(p.x + n.x * along - at.x, p.y + n.y * along - at.y);
       const seconds = along / speed;
       if (h.kind === 'rogue' && !used) {
         const near = 1 - clamp01(seconds / flyby.look);
-        marks.hoop(h.x, h.y, -h.z, h.flybyRadius, GAME_COLORS.gain, 1.7, 0.25 + 0.75 * near, {
+        marks.hoop(at.x, at.y, -at.z, h.flybyRadius, GAME_COLORS.gain, 1.7, 0.25 + 0.75 * near, {
           widthPx: flyby.widthPx,
           dashes: flyby.dashes,
           fill: 0.55,
@@ -341,7 +386,7 @@ export class Navigation {
       }
       if (h.kind === 'rogue' && dz > h.radius) {
         // The body appears nearer to the path than it is. Dots lead from the picture to the place.
-        const rest = this.a.set(h.x, h.y, -h.z);
+        const rest = this.a.set(at.x, at.y, -at.z);
         apparentSphere(rest, camera.position, n, pose.beta, this.b);
         const alpha = 0.8 * (1 - clamp01(seconds / flyby.look));
         for (let j = 1; j <= flyby.leaders; j++) {
@@ -357,9 +402,9 @@ export class Navigation {
       const alpha = (0.2 + 0.8 * near) * (onPath ? 1 : 0.55) * blink;
       const drag = h.kind === 'darkCloud';
       marks.hoop(
-        h.x,
-        h.y,
-        -h.z,
+        at.x,
+        at.y,
+        -at.z,
         h.radius,
         GAME_COLORS.hazard,
         onPath ? 2 : 1.2,
@@ -374,7 +419,7 @@ export class Navigation {
       );
       if (urgent && h.kind !== 'debris') {
         const { labelClear, warningPx } = hazard;
-        const q = this.c.set(h.x, h.y, -h.z).project(camera);
+        const q = this.c.set(at.x, at.y, -at.z).project(camera);
         const covers =
           this.labelShown &&
           Math.abs(q.x * 540 * camera.aspect - this.labelX) < labelClear.x &&
@@ -382,7 +427,8 @@ export class Navigation {
         if (covers) {
           const y = this.labelY - labelClear.drop;
           marks.screenGlyph(Glyph.Warning, this.labelX, y, warningPx, GAME_COLORS.hazard, 2, alpha);
-        } else marks.glyph(Glyph.Warning, h.x, h.y, -h.z, 8, 16, 34, GAME_COLORS.hazard, 2, alpha);
+        } else
+          marks.glyph(Glyph.Warning, at.x, at.y, -at.z, 8, 16, 34, GAME_COLORS.hazard, 2, alpha);
       }
     });
   }
@@ -458,19 +504,31 @@ export class Navigation {
     const { marks } = this;
     const cx = 540 * aspect - t.right - t.width / 2;
     const half = t.height / 2;
+    const lateral =
+      1.15 * s.leg.destinations.reduce((m, d) => Math.max(m, Math.abs(d.x)), t.lateral);
     marks.screenGlyph(Glyph.Panel, cx, t.y, half / 0.94, PANEL, 0.9, 1, t.width / t.height);
-    const X = (x: number) =>
-      cx + Math.min(1, Math.max(-1, x / t.lateral)) * (t.width / 2 - t.margin);
+    const X = (x: number) => cx + Math.min(1, Math.max(-1, x / lateral)) * (t.width / 2 - t.margin);
     const Y = (z: number) =>
       t.y - half + t.margin + clamp01(z / s.leg.length) * (t.height - 2 * t.margin);
     const scale = (t.height - 2 * t.margin) / s.leg.length;
+    for (const l of landmarksOf(s.leg))
+      marks.screenGlyph(
+        Glyph.Circle,
+        X(l.x),
+        Y(l.z),
+        Math.max(6, l.radius * scale),
+        LANE,
+        0.8,
+        l.z < -pose.position.z ? 0.15 : 0.45,
+      );
     s.leg.hazards.forEach((h, i) => {
       if (s.hazardFlag[i] !== 0 && h.kind === 'debris') return;
       const px = Math.max(2, h.radius * scale * 1.3);
-      const alpha = h.z < -pose.position.z ? 0.25 : 0.8;
-      marks.screenGlyph(Glyph.Dot, X(h.x), Y(h.z), px, GAME_COLORS.hazard, 0.9, alpha);
+      const at = hazardAt(h, pose.t, this.d);
+      const alpha = at.z < -pose.position.z ? 0.25 : 0.8;
+      marks.screenGlyph(Glyph.Dot, X(at.x), Y(at.z), px, GAME_COLORS.hazard, 0.9, alpha);
       if (h.kind === 'rogue')
-        marks.screenGlyph(Glyph.Circle, X(h.x), Y(h.z), px + 4, GAME_COLORS.gain, 0.9, alpha);
+        marks.screenGlyph(Glyph.Circle, X(at.x), Y(at.z), px + 4, GAME_COLORS.gain, 0.9, alpha);
     });
     let k = 0;
     for (const d of s.leg.destinations) {

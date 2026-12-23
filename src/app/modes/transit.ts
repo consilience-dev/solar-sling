@@ -10,7 +10,6 @@ import { C_SU, SHIP_RADIUS_SU } from '@/contracts';
 import { run as runLogic } from '@/sim';
 import { doggyBag } from '@/ui/screens/upgrade';
 import { menuHud, transitHud } from '../hud';
-import { eatToHeal } from '../rework';
 import type { GameContext, Mode } from '../types';
 import { Stage } from './stage';
 
@@ -68,7 +67,7 @@ export class TransitMode implements Mode {
     this.curr = null;
     this.waited = 0;
     this.plotting = true;
-    this.game.deps.store.hud.value = menuHud(this.game.session, this.mode);
+    this.game.deps.store.hud.value = menuHud(this.game.session, this.mode, this.game.deps.balance);
     this.arrive();
     if (this.plotting) this.game.publish();
   }
@@ -82,7 +81,8 @@ export class TransitMode implements Mode {
     this.plotting = false;
     session.spec = spec;
     this.stage.load(deps.views.transit.load(spec));
-    if (!runLogic.laneChoiceAllowed(run)) this.launch(this.defaultLane());
+    deps.store.hud.value = menuHud(session, this.mode, deps.balance);
+    if (deps.coach.picksLane || !runLogic.laneChoiceAllowed(run)) this.launch(this.defaultLane());
     this.game.publish();
     deps.crew.say(this.mode === 'finale' ? 'finaleStart' : 'systemEnter', spec);
   }
@@ -109,9 +109,12 @@ export class TransitMode implements Mode {
     deps.transit.copyInto(prev, curr);
     if (curr.outcome === null) {
       const input = deps.input.readTransit(curr, this.game.autoplay ? this.autopilot() : null);
+      deps.coach.readTransit(curr, input);
       deps.transit.step(curr, input);
       this.stage.forward(curr.events);
-    } else if (this.stage.outro(curr.outcome !== 'exited' && curr.outcome !== 'docked')) {
+      // Back in time: nothing lies between the two states to draw.
+      if (deps.coach.afterTransit(curr)) deps.transit.copyInto(prev, curr);
+    } else if (this.stage.outro(this.mode, curr.outcome)) {
       this.finish(curr);
       this.game.followRun();
     }
@@ -125,7 +128,7 @@ export class TransitMode implements Mode {
     const preview = tethered ? this.preview : null;
     const count = deps.transit.predict(
       curr,
-      curr.stats.predictorSeconds,
+      deps.coach.previewSeconds(curr.stats.predictorSeconds),
       TUNING.pathStride,
       this.path,
     );
@@ -144,6 +147,7 @@ export class TransitMode implements Mode {
       danger: this.danger(curr),
       hunger: Math.max(0, 1 - curr.res.snacks / curr.stats.maxSnacks),
       dwPreview: preview?.dw ?? 0,
+      pace: deps.loop.pace,
       dwBest: preview ? preview.wBest - curr.tWIn : 0,
     });
   }
@@ -159,10 +163,10 @@ export class TransitMode implements Mode {
       result.res.snacks = Math.max(before, Math.min(run.stats.maxSnacks, before + rations));
     }
     const dwAce = deps.content.aceGainOf?.(run.nodeId) ?? 0;
-    runLogic.applyTransitResult(run, map, spec!, result, dwAce, deps.balance);
+    const { medal } = runLogic.applyTransitResult(run, map, spec!, result, dwAce, deps.balance);
+    if (medal) deps.audio.playMedal?.(medal);
     const isGuest = result.outcome === 'docked' && spec!.archetype === 'outpost';
     doggyBag.value = isGuest ? Math.max(0, run.res.snacks - before) : 0;
-    eatToHeal(run);
   }
 
   exit(): void {
@@ -174,11 +178,15 @@ export class TransitMode implements Mode {
 
   private launch(lane: number): void {
     const { deps, session } = this.game;
-    const { run, spec } = session;
-    const entry = runLogic.beginTransit(run, spec!, lane, deps.balance, this.defaultLane());
-    this.curr = deps.transit.create(spec!, entry, run.stats, run.res, deps.balance);
+    const { run, map, spec } = session;
+    const balance = runLogic.stageBalance(run, map, deps.balance);
+    const entry = runLogic.beginTransit(run, spec!, lane, balance, this.defaultLane());
+    this.curr = deps.transit.create(spec!, entry, run.stats, run.res, balance);
     this.prev = deps.transit.clone(this.curr);
+    // The very first stage opens on the title or on nothing, so there is no flight to arrive from.
+    if (run.history.length > 0) deps.moves.arrive();
     deps.input.devices.reset();
+    deps.coach.enterTransit(this.curr);
   }
 
   /** The lane that is safe with hands off: the certified one, else the centre. */

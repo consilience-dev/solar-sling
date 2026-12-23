@@ -1,10 +1,12 @@
 import type { FrameInfo, GameMode, RunConfig, RunPhase, UiActions } from '@/contracts';
 import { hashString } from '@/core';
 import { run as runLogic } from '@/sim';
+import type { SchoolLesson } from '@/ui/tutorial';
 import { CruiseMode } from './modes/cruise';
 import { endingMode, mapMode, titleMode, upgradeMode } from './modes/menus';
 import { TransitMode } from './modes/transit';
 import { Pace, paceOf } from './pace';
+import { skipToFirstFlight } from './tutorial/school';
 import type { GameContext, GameDeps, Mode, Session } from './types';
 
 const PHASE_MODE: Record<RunPhase, GameMode> = {
@@ -78,11 +80,19 @@ export class Game implements GameContext {
 
   /** Runs what `dt` real seconds are worth and returns the interpolation factor. Waits for the view first. */
   advance(dt: number): number {
+    const { loop, moves, input, coach } = this.deps;
+    if (moves.active) {
+      if (input.devices.takeSkip()) moves.skip();
+      return 0;
+    }
     if (this.isLoading) return 0;
-    const { loop } = this.deps;
     const ship = this.modeName === 'cruise' ? this.cruiseState : this.transitState;
     const kind = this.modeName === 'cruise' ? 'cruise' : 'transit';
-    loop.pace = ship && FLYING.has(this.modeName) ? this.pace.follow(paceOf(kind, ship.w), dt) : 1;
+    loop.pace =
+      ship && FLYING.has(this.modeName)
+        ? this.pace.follow(paceOf(kind, ship.w, this.deps.balance), dt)
+        : 1;
+    loop.pace *= coach.pace();
     return loop.advance(dt, () => this.tick());
   }
 
@@ -112,7 +122,11 @@ export class Game implements GameContext {
     return this.modeName === 'finale' ? this.finale : null;
   }
 
-  startRun(config: RunConfig): void {
+  /** `taught` turns the lessons and hints on. A `school` run goes straight to the lesson asked for. */
+  startRun(
+    config: RunConfig,
+    { taught = false, school }: { taught?: boolean; school?: SchoolLesson } = {},
+  ): void {
     if (this.modeName !== 'title' && this.modeName !== 'ending') return;
     const { deps } = this;
     this.visited.length = 0;
@@ -122,12 +136,25 @@ export class Game implements GameContext {
       spec: null,
     };
     deps.content.begin?.(this.current.map, this.current.run);
+    deps.moves.reset();
     deps.input.startRecording();
     deps.store.toasts.value = [];
+    if (school) deps.coach.forget(school);
+    deps.coach.startRun(taught && !this.autoplay);
     deps.crew.startRun();
+    deps.tally.startRun();
     deps.crew.say('runStart');
     deps.audio.setSeed?.(config.seed);
-    this.followRun();
+    if (school === 'flight') this.practiseFlight();
+    else this.followRun();
+  }
+
+  private practiseFlight(): void {
+    const { run, map } = this.session;
+    // Home has only one layout, so no source ever keeps it waiting.
+    const home = this.deps.content.system(map, run.nodeId)!;
+    skipToFirstFlight(run, map, home, this.deps.balance);
+    this.go('cruise');
   }
 
   followRun(): void {
@@ -146,6 +173,7 @@ export class Game implements GameContext {
     deps.audio.setMode(next);
     if (this.current) deps.audio.setRegion?.(this.regionOfRun(this.current));
     // The mode prepares its data first, so the interface never draws a new screen from old data.
+    deps.coach.enterMode(next);
     this.modes[next]!.enter();
     // After the mode, because it can move the run on. A mode that left again has done this already.
     if (this.modeName === next && this.current) deps.content.follow?.();
@@ -172,7 +200,11 @@ export class Game implements GameContext {
   }
 
   frame(frame: FrameInfo): void {
-    if (!this.deps.store.paused.peek()) this.deps.crew.advance(frame.dt);
+    const { store, crew, coach } = this.deps;
+    if (!store.paused.peek()) {
+      crew.advance(frame.dt);
+      coach.frame(frame.dt);
+    }
     this.modes[this.modeName]?.frame(frame);
   }
 
@@ -227,13 +259,16 @@ export function runActions(
   return {
     startRun({ seed, difficulty, length, daily }) {
       const today = daily ? clock.today() : null;
-      game.startRun({
-        seed: today ? hashString(today) : (seed ?? clock.randomSeed()),
-        difficulty,
-        length,
-        reason: 'hungry',
-        daily: today,
-      });
+      game.startRun(
+        {
+          seed: today ? hashString(today) : (seed ?? clock.randomSeed()),
+          difficulty,
+          length,
+          reason: 'hungry',
+          daily: today,
+        },
+        { taught: true },
+      );
     },
     chooseDestination: (id) => game.chooseDestination(id),
     chooseUpgrade: (card) => game.chooseUpgrade(card),

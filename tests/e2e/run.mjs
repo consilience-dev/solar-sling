@@ -87,12 +87,17 @@ async function playByHand(page) {
     .click();
   assert.equal(await mode(), 'title');
   await page.getByRole('button', { name: /new run/i }).click();
-  await page.waitForFunction(() => window.__sling.state().choosingLane);
-  await page.getByRole('button', { name: /centre lane/i }).click();
+  // A new player gets the lesson, which enters through the centre lane by itself.
+  await page.getByText(/skip/i).first().waitFor();
+  await page.keyboard.press('KeyT');
   await page.waitForFunction(() => window.__sling.state().transit?.t > 0.1);
   const before = await page.evaluate(() => window.__sling.state());
   await page.keyboard.down('KeyD');
-  await page.waitForTimeout(400);
+  // Counted in game time: without a GPU a single frame can take longer than any fixed wait.
+  await page.waitForFunction(
+    (from) => window.__sling.state().transit.t > from + 0.4,
+    before.transit.t,
+  );
   await page.keyboard.up('KeyD');
   const after = await page.evaluate(() => window.__sling.state());
   assert.ok(after.transit.x > before.transit.x, 'D steers to the right');
@@ -116,7 +121,7 @@ export async function startInSandbox(page, url) {
   const frame = page.frameLocator('iframe');
   // Clicked by script, because the frame's size does not matter here.
   await frame.getByRole('button', { name: 'New Run' }).evaluate((button) => button.click());
-  await frame.getByRole('button', { name: /centre lane/i }).waitFor();
+  await frame.getByText(/skip/i).first().waitFor();
 }
 
 /** The background must prepare systems in a real worker, also where the page has an origin of its own. */

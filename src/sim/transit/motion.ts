@@ -1,10 +1,12 @@
 /** Ship kinematics: speed bookkeeping, force fields, the tether. Spec sections 5 and 6. */
 import type { ReleasePreview, SlingQuality, SystemSpec, TransitState } from '@/contracts';
 import { C_SU, DT, ShipMode } from '@/contracts';
-import { asinh, atan2, atanh, clamp, cos, hypot, sin, sinh, TAU, tanh } from '@/core/dmath';
+import { asinh, atan2, atanh, clamp, cos, hypot, log, sin, sinh, TAU, tanh } from '@/core/dmath';
 import { addVel, betaOfP, pOfBeta, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, PULSE, VX, VY, X, Y } from './bodies';
+import { chainCatch, chainRelease, pullLine, startPull, whipGain } from './mods';
 import type { SimState } from './state';
+import { type ReelStats, reelTuning, windKeep } from './v7';
 
 const TUNING = {
   /** Slowest body-frame rapidity on a tether, so a ship that matched the body's speed still swings. */
@@ -24,6 +26,11 @@ const bodyVel = { x: 0, y: 0 };
 const vel = { x: 0, y: 0 };
 const relVel = { x: 0, y: 0 };
 const proper = { x: 0, y: 0 };
+/** Filled by refreshRelease: the grade, the share of wind-up kept, and the rapidity before the `maxW` limit. */
+const exit = { quality: 'ok' as SlingQuality, keep: 0, w: 0 };
+
+/** In the order of `balance.transit.windKeep`. */
+const QUALITIES: readonly SlingQuality[] = ['perfect', 'good', 'ok', 'bad'];
 
 /** Call after changing (px, py): applies the rapidity floor and cap and refreshes w and bearing. */
 export function settleSpeed(s: SimState): void {
@@ -69,12 +76,16 @@ export function loseRapidity(s: SimState, fraction: number): void {
   }
 }
 
-const clampWRel = (s: SimState, w: number): number => clamp(w, TUNING.minWRel, s.balance.run.maxW);
+export const clampWRel = (s: SimState, w: number): number =>
+  clamp(w, TUNING.minWRel, s.balance.run.maxW);
 
 /* ---------- force fields ---------- */
 
-/** Result of `sumFields`: acceleration of the proper velocity, and the factor left after drag. */
-export const fieldSum = { ax: 0, ay: 0, keep: 1 };
+/**
+ * Result of `sumFields`: acceleration of the proper velocity, the factor left after drag, and the
+ * acceleration along the ship's own path that a solar sail makes of the wind.
+ */
+export const fieldSum = { ax: 0, ay: 0, keep: 1, along: 0 };
 
 export function sumFields(
   spec: SystemSpec,
@@ -82,10 +93,12 @@ export function sumFields(
   x: number,
   y: number,
   t: number,
+  sail = 0,
 ): void {
   let ax = 0;
   let ay = 0;
   let keep = 1;
+  let along = 0;
   const fields = spec.fields;
   for (let i = 0; i < fields.length; i++) {
     const f = fields[i]!;
@@ -100,6 +113,10 @@ export function sumFields(
         break;
       case 'wind':
         if (d < f.radius) push = f.strength * (1 - d / f.radius);
+        if (sail > 0) {
+          along += sail * push;
+          push = 0;
+        }
         break;
       case 'drag':
         if (d >= f.inner && d <= f.outer) keep *= 1 - f.k * DT;
@@ -118,11 +135,19 @@ export function sumFields(
   fieldSum.ax = ax;
   fieldSum.ay = ay;
   fieldSum.keep = keep;
+  fieldSum.along = along;
 }
+
+/** What `fieldSum.along` multiplies the proper velocity by in one tick. Call after `sumFields`. */
+export const sailFactor = (px: number, py: number): number =>
+  fieldSum.along > 0 ? 1 + (fieldSum.along * DT) / hypot(px, py) : 1;
 
 /* ---------- tether ---------- */
 
-/** The body whose ring the ship is deepest in, relative to the ring size, or -1. */
+/**
+ * The body whose ring the ship is deepest in, relative to the ring size, or -1. A body whose sweep is
+ * used up does not count, so it never blocks the grab of another one.
+ */
 export function findAnchor(s: SimState): number {
   const specs = s.spec.bodies;
   const b = s._bodies;
@@ -130,7 +155,7 @@ export function findAnchor(s: SimState): number {
   let bestShare = Infinity;
   for (let i = 0; i < specs.length; i++) {
     const anchor = specs[i]!.anchor;
-    if (anchor === null) continue;
+    if (anchor === null || isUsedUp(s, i)) continue;
     const o = i * BODY_STRIDE;
     const dx = s.x - b[o + X]!;
     const dy = s.y - b[o + Y]!;
@@ -159,7 +184,7 @@ export function forgetSweep(s: SimState): void {
 }
 
 /** True when this visit to the body has used up the tether's sweep. */
-export const isUsedUp = (s: SimState, body: number): boolean =>
+const isUsedUp = (s: SimState, body: number): boolean =>
   body === s.sweepBody && s.tSweep >= s.stats.maxTetherAngle - TUNING.minSweepLeft;
 
 export function engage(s: SimState, body: number): void {
@@ -178,37 +203,99 @@ export function engage(s: SimState, body: number): void {
   s.tWRel = clampWRel(s, atanh(hypot(relVel.x, relVel.y)));
   s.tRadius = d;
   s.tAngle = atan2(dy, dx);
-  if (body !== s.sweepBody) s.tSweep = 0;
+  if (body !== s.sweepBody) {
+    s.tSweep = 0;
+    s.visitMinR = d;
+  }
+  s.windUp = 0;
+  s._windCut = 0;
   s.sweepBody = -1;
+  s._pullTimer = 0;
+  s._surfBody = -1;
   s.tWIn = s.w;
   s.tBody = body;
   s.mode = ShipMode.Tethered;
   s.tethers += 1;
+  chainCatch(s);
   s.anchorArmed = false;
   refreshRelease(s);
   s.events.push({ type: 'tetherEngage', body, radius: d, wRel: s.tWRel });
 }
 
-/** Sets p, w and bearing to what the ship would have if it let go now. */
-export function refreshRelease(s: SimState): void {
+/** Lab-frame proper velocity of a release at body-frame rapidity `wRel`, into `proper`. Returns its rapidity. */
+function exitAt(s: SimState, wRel: number): number {
   const o = s.tBody * BODY_STRIDE;
+  const beta = tanh(wRel) * s.tDir;
+  relVel.x = -sin(s.tAngle) * beta;
+  relVel.y = cos(s.tAngle) * beta;
   bodyVel.x = s._bodies[o + VX]!;
   bodyVel.y = s._bodies[o + VY]!;
-  const speed = s.tDir * tanh(s.tWRel);
-  relVel.x = -sin(s.tAngle) * speed;
-  relVel.y = cos(s.tAngle) * speed;
   pOfBeta(addVel(bodyVel, relVel, vel), proper);
+  return asinh(hypot(proper.x, proper.y));
+}
+
+/**
+ * While tethered, p, w and bearing are those of letting go now. The swing is graded without the wound-up
+ * speed, and the grade decides how much of that speed is kept. An overheated line keeps none.
+ */
+export function refreshRelease(s: SimState, overheated = false): void {
+  const { minW, maxW } = s.balance.run;
+  const wound = s.windUp - s._windCut;
+  const plain = clampWRel(s, s.tWRel - wound);
+  const w = clamp(exitAt(s, plain), minW, maxW);
+  exit.quality = gradeSling(s, w - s.tWIn, bestRelease(s, plain) - s.tWIn);
+  exit.keep = overheated ? 0 : windKeep(s.balance)[QUALITIES.indexOf(exit.quality)]!;
+  exit.w = exitAt(s, clampWRel(s, plain + exit.keep * wound));
   s.px = proper.x;
   s.py = proper.y;
   settleSpeed(s);
 }
 
+/**
+ * Sets the length of the line, between the anchor minimum and the ring. Every new smallest radius of the
+ * visit winds the ship up; the visit's record is kept over a re-grab, so the same stretch never pays twice.
+ * The line to a dock keeps its length, or a ship that holds on to dock would wind past the docking speed.
+ * The caller refreshes the release state afterwards.
+ */
+export function reelTo(s: SimState, radius: number): void {
+  if (s.spec.dock?.body === s.tBody) return;
+  const spec = s.spec.bodies[s.tBody]!;
+  const minRadius = spec.anchor!.minRadius * s._bodies[s.tBody * BODY_STRIDE + PULSE]!;
+  const ring = spec.anchor!.ringRadius * s.stats.anchorRingMul;
+  // A ship that decay has dragged below minRadius is not lifted out again: it is on its way in.
+  const sinking = spec.decay !== null && s.tRadius < minRadius;
+  const next = clamp(radius, sinking ? s.tRadius : minRadius, ring);
+  if (next < s.visitMinR) {
+    const shrink = Math.min(s.tRadius, s.visitMinR) / next;
+    const windMul = (s.stats as ReelStats).windMul ?? 1;
+    const gain = reelTuning(s.balance).windK * windMul * log(shrink);
+    const before = s.tWRel;
+    s.tWRel = clampWRel(s, before + gain);
+    s.windUp += gain;
+    // Still counts for the medal if the release is a good one.
+    s._windCut += Math.max(0, before + gain - s.balance.run.maxW);
+    s.visitMinR = next;
+  }
+  s.tRadius = next;
+}
+
+/** Reels in by itself, faster or outward with the reel input (-1 to 1). */
+function reel(s: SimState, reelInput: number): void {
+  const tune = reelTuning(s.balance);
+  const reelMul = (s.stats as ReelStats).reelMul ?? 1;
+  const rate = (tune.reelAuto + tune.reelK * clamp(reelInput, -1, 1)) * reelMul;
+  reelTo(s, s.tRadius * (1 - rate * DT));
+}
+
+/** Angular speed around the anchor, rad/s. */
+export const tetherSpin = (s: SimState): number => (C_SU * tanh(s.tWRel)) / s.tRadius;
+
 /** Moves the ship one tick around the body. The caller refreshes the release state afterwards. */
-export function advanceTether(s: SimState): void {
+export function advanceTether(s: SimState, reelInput: number): void {
   const spec = s.spec.bodies[s.tBody]!;
   const o = s.tBody * BODY_STRIDE;
   const b = s._bodies;
-  const minRadius = (spec.anchor?.minRadius ?? 0) * b[o + PULSE]!;
+  const minRadius = spec.anchor!.minRadius * b[o + PULSE]!;
   const spin = spec.spin;
   if (spin !== null && s.tRadius < spin.zoneRadius) {
     const depth = clamp((spin.zoneRadius - s.tRadius) / (spin.zoneRadius - minRadius), 0, 1);
@@ -219,25 +306,26 @@ export function advanceTether(s: SimState): void {
     const depth = clamp((decay.iscoRadius - s.tRadius) / (decay.iscoRadius - minRadius), 0, 1);
     s.tRadius -= decay.rate * depth * DT;
   }
-  const turn = ((C_SU * tanh(s.tWRel)) / s.tRadius) * DT;
+  reel(s, reelInput);
+  pullLine(s);
+  const turn = tetherSpin(s) * DT;
   s.tAngle += s.tDir * turn;
   s.tSweep += turn;
   s.x = b[o + X]! + s.tRadius * cos(s.tAngle);
   s.y = b[o + Y]! + s.tRadius * sin(s.tAngle);
 }
 
-/** Rapidity and direction of the best possible release from the current circle. */
-function bestRelease(s: SimState): number {
+/** Best possible release rapidity from the current circle at body-frame rapidity `wRel`. Sets `bodyVel`. */
+function bestRelease(s: SimState, wRel: number): number {
   const o = s.tBody * BODY_STRIDE;
   bodyVel.x = s._bodies[o + VX]!;
   bodyVel.y = s._bodies[o + VY]!;
   const run = s.balance.run;
-  return clamp(s.tWRel + atanh(hypot(bodyVel.x, bodyVel.y)), run.minW, run.maxW);
+  return clamp(wRel + atanh(hypot(bodyVel.x, bodyVel.y)), run.minW, run.maxW);
 }
 
-function gradeSling(s: SimState, dw: number): SlingQuality {
+function gradeSling(s: SimState, dw: number, possible: number): SlingQuality {
   if (dw < -TUNING.dwNoise) return 'bad';
-  const possible = bestRelease(s) - s.tWIn;
   const share = possible > TUNING.minPossibleGain ? dw / possible : 1;
   const t = s.balance.transit;
   if (share >= t.qualityPerfect) return 'perfect';
@@ -245,15 +333,28 @@ function gradeSling(s: SimState, dw: number): SlingQuality {
   return share >= t.qualityOk ? 'ok' : 'bad';
 }
 
-/** Lets go. p, w and bearing already hold the release state. */
-export function release(s: SimState, forced: boolean): void {
+/** The medal counts every body once, by the best swing around it, so going back and forth earns nothing. */
+export function countEarned(s: SimState, body: number, gain: number): void {
+  if (gain <= s.bodyBest[body]!) return;
+  s.bodyBest[body] = gain;
+  s.dwEarned = 0;
+  for (const best of s.bodyBest) s.dwEarned += best;
+}
+
+/** Lets go. `forced`: not by the player's choice. `overheated`: because the sweep ran out. */
+export function release(s: SimState, forced: boolean, overheated = false): void {
+  refreshRelease(s, overheated);
+  const { quality, keep } = exit;
+  const whip = quality === 'perfect' && !forced ? whipGain(s) : 0;
+  if (whip > 0) setRapidity(s, s.w + whip);
   const dw = s.w - s.tWIn;
   s.bestSling = Math.max(s.bestSling, dw);
   if (dw > 0) s.dwGained += dw;
+  countEarned(s, s.tBody, Math.max(0, exit.w + whip - s.tWIn) + keep * s._windCut);
   s.cooldown = s.balance.transit.tetherCooldown;
   s.sweepBody = s.tBody;
+  chainRelease(s, forced);
   s.mode = ShipMode.Free;
-  const quality = gradeSling(s, dw);
   if (quality === 'perfect') s.perfects += 1;
   s.events.push({
     type: 'tetherRelease',
@@ -269,10 +370,14 @@ export function release(s: SimState, forced: boolean): void {
 export function releasePreview(state: TransitState, out: ReleasePreview): boolean {
   const s = state as SimState;
   if (s.mode !== ShipMode.Tethered) return false;
-  out.w = s.w;
-  out.dw = s.w - s.tWIn;
+  const bonus = whipGain(s);
+  // Changes nothing in the state: it only works out the quality again.
+  if (bonus > 0) refreshRelease(s);
+  const whip = bonus > 0 && exit.quality === 'perfect' ? bonus : 0;
+  out.w = Math.min(s.balance.run.maxW, s.w + whip);
+  out.dw = out.w - s.tWIn;
   out.bearing = s.bearing;
-  out.wBest = bestRelease(s);
+  out.wBest = bestRelease(s, s.tWRel);
   // Around a body at rest every direction is as good as the current one.
   const atRest = bodyVel.x === 0 && bodyVel.y === 0;
   out.bearingBest = atRest ? s.bearing : atan2(bodyVel.x, bodyVel.y);
@@ -293,6 +398,7 @@ export function fireBoost(s: SimState): void {
     const before = s.tWRel;
     s.tWRel = clampWRel(s, before + s.stats.boostDw * oberth);
     dw = s.tWRel - before;
+    startPull(s);
   } else {
     const before = s.w;
     setRapidity(s, before + s.stats.boostDw);

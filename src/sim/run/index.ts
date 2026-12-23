@@ -1,5 +1,6 @@
-export { layerCount, legRations, legTable, parW } from './legs';
+export { layerCount, legRations, legTable, parW, stageMaxW } from './legs';
 export { aceMargin, closedNodes, lifelineNeeded } from './margin';
+export { medalFor, tableFor } from './medals';
 export { acceptCard, makeOffer } from './offers';
 export { PERKS } from './perks';
 export {
@@ -12,5 +13,6 @@ export {
   createRun,
   entryRapidity,
   laneChoiceAllowed,
+  stageBalance,
 } from './phases';
 export { shipStats } from './stats';

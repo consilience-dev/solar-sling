@@ -14,7 +14,8 @@ import {
 } from './fixtures';
 import { predict } from './predict';
 import { clone, copyInto, create, hash, result, type SimState } from './state';
-import { arena, BALANCE, COAST, fly, HOLD, launch, masher, only, place } from './test-kit';
+import { arena, BALANCE, COAST, fly, HOLD, LOCKED, launch, masher, only, place } from './test-kit';
+import type { PickupEvent } from './v7';
 
 const fixtures = Object.entries(TRANSIT_FIXTURES);
 const RIGHT = { ...COAST, steer: 1 };
@@ -43,7 +44,8 @@ describe('free flight', () => {
     const s = place(launch(arena()), 0, 0, 0, 0.3);
     s.res.fuel = 0.55;
     const log = fly(s, 30, RIGHT);
-    expect(only(log, 'fuelEmpty').map((l) => l.tick)).toEqual([6]);
+    const perTick = BALANCE.transit.steerFuelPerSecond * DT;
+    expect(only(log, 'fuelEmpty').map((l) => l.tick)).toEqual([Math.ceil(0.55 / perTick)]);
     expect(s.res.fuel).toBe(0);
     const { bearing } = s;
     fly(s, 10, RIGHT);
@@ -146,13 +148,12 @@ describe('invariants', () => {
 
   it.each(fixtures)('6: %s: coasting through the safe lanes does no damage', (_, fixture) => {
     for (const lane of fixture.safeLanes) {
-      const s = launch(fixture.spec, lane);
-      fly(s, 30_000);
-      expect([lane, s.outcome, s.damageTaken]).toEqual([
-        lane,
-        expect.stringMatching('exited|docked'),
-        0,
-      ]);
+      for (const w of [0.3, 0.6]) {
+        const s = launch(fixture.spec, lane, {}, w);
+        fly(s, 30_000);
+        const ending = expect.stringMatching('exited|docked');
+        expect([lane, w, s.outcome, s.damageTaken]).toEqual([lane, w, ending, 0]);
+      }
     }
   });
 
@@ -175,12 +176,12 @@ describe('invariants', () => {
     const first = run();
     expect(run()).toBe(first);
     // Changing this value changes every seeded run. Only do so together with a deliberate rule change.
-    expect(first).toBe(1925566608);
+    expect(first).toBe(2659675141);
   });
 
   it('8: a clone is independent and copyInto restores exactly', () => {
     const s = launch(fxSunlike, 0);
-    fly(s, 3000, masher(5));
+    fly(s, 1200, masher(5));
     expect(s.outcome).toBeNull();
     const saved = clone(s);
     const before = hash(s);
@@ -207,6 +208,7 @@ describe('invariants', () => {
       else if (typeof v === 'boolean') src[key] = !v;
       else if (v instanceof Uint8Array || v instanceof Float64Array) v.fill(1);
     }
+    src.bodyBest = fxBusy.bodies.map((_, i) => i + 1);
     src.outcome = 'docked';
     src.res = { fuel: 1, snacks: 2, scrap: 3, exotic: 4, boost: 5, hull: 6 };
     src.collected = { fuel: 7, snacks: 8, scrap: 9, exotic: 10, boost: 11, hull: 12 };
@@ -216,6 +218,7 @@ describe('invariants', () => {
     expect(dst).toEqual(src);
     expect(dst.res).not.toBe(src.res);
     expect(dst.events).not.toBe(src.events);
+    expect(dst.bodyBest).not.toBe(src.bodyBest);
   });
 
   it('9: collected matches what was added', () => {
@@ -270,6 +273,7 @@ describe('collecting', () => {
       x: 0,
       y: 0,
       z: 0,
+      combo: 1,
     });
     const speed = C_SU * Math.tanh(0.5) * DT;
     expect(log[0]!.tick).toBe(Math.ceil((10 - 4) / speed));
@@ -299,6 +303,64 @@ describe('collecting', () => {
 
   it('misses a pickup just out of reach', () => {
     expect(fly(place(launch(stocked), 4.01, -10, 0, 0.5), 200)).toEqual([]);
+  });
+
+  describe('pickup chains', () => {
+    /** Scrap at the given distances along +y, passed at about 36 su per second. */
+    const row = (...at: number[]): SystemSpec => {
+      const make = (r: number, id: number) =>
+        ({ id, kind: 'scrap', amount: 4, body: -1, r, angle0: Math.PI / 2, angVel: 0 }) as const;
+      return arena({}, { pickups: at.map(make) });
+    };
+    const combos = (s: SimState, ticks: number) =>
+      only(fly(s, ticks), 'pickup').map(({ event }) => {
+        return [(event as PickupEvent).combo, event.amount];
+      });
+
+    it('each pickup within the window adds a quarter, up to three times', () => {
+      const s = place(
+        launch(row(...Array.from({ length: 11 }, (_, i) => 10 + 5 * i))),
+        0,
+        0,
+        0,
+        0.5,
+      );
+      const seen = combos(s, 400);
+      expect(seen.map((c) => c[0])).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+      expect(seen.map((c) => c[1])).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 12]);
+      expect(s.res.scrap).toBe(96);
+      expect(s.collected.scrap).toBe(96);
+    });
+
+    it('ends when the window runs out, and the longest chain is kept', () => {
+      const speed = C_SU * Math.tanh(0.5);
+      const near = 1.2 * speed - 1;
+      const far = 1.2 * speed + 1;
+      const s = place(launch(row(10, 10 + near, 10 + near + far)), 0, 0, 0, 0.5);
+      expect(combos(s, 600)).toEqual([
+        [1, 4],
+        [2, 5],
+        [1, 4],
+      ]);
+      fly(s, 150);
+      expect([s.combo, s.comboTimer]).toEqual([0, 0]);
+      fly(s, 5000);
+      expect(result(s).bestCombo).toBe(2);
+    });
+  });
+
+  it('scooping on a tether is faster the faster the ship spins', () => {
+    const band = { inner: 5, outer: 60, resource: 'scrap', rate: 1 } as const;
+    const spec = arena({ scoop: band, anchor: { ringRadius: 60, minRadius: 5 } });
+    const s = place(launch(spec, 1, LOCKED), 20, 0, 0, 0.8);
+    fly(s, 1);
+    expect(s.res.scrap).toBeCloseTo(DT, 12);
+    fly(s, 1, HOLD);
+    const before = s.res.scrap;
+    fly(s, 60, HOLD);
+    const spin = (C_SU * Math.tanh(s.tWRel)) / s.tRadius;
+    expect(spin).toBeGreaterThan(1.5);
+    expect(s.res.scrap - before).toBeCloseTo(60 * DT * (1 + spin / 3), 9);
   });
 
   it('scoops at the stated rate and reports every quarter second and on leaving', () => {
@@ -374,6 +436,36 @@ describe('clocks and hunger', () => {
     expect(s.res.snacks).toBe(0);
     expect(s.rationsUsed).toBeCloseTo(2, 12);
   });
+
+  const hungry = (mode: 'off' | 'hull', snacks: number): SimState => {
+    const s = place(launch(arena(), 1, { hungerMul: 5000 }), 0, 0, 0, 0.12);
+    s.balance = {
+      ...BALANCE,
+      hunger: { ...BALANCE.hunger, starveMode: mode, starveRefill: 2 } as never,
+    };
+    s.res.snacks = snacks;
+    return s;
+  };
+
+  it("mode 'off': nobody gets hungry, even with an empty pantry", () => {
+    const full = hungry('off', 2);
+    const empty = hungry('off', 0);
+    expect([...fly(full, 1000), ...fly(empty, 1000)]).toEqual([]);
+    expect([full.res.snacks, full.rationsUsed, empty.outcome]).toEqual([2, 0, null]);
+  });
+
+  it("mode 'hull': an empty pantry costs a hull pip and refills, until the last pip", () => {
+    const s = hungry('hull', 0.5);
+    s.res.hull = 2;
+    const log = fly(s, 20);
+    expect(only(log, 'damage').map((l) => l.event.hull)).toEqual([1]);
+    expect([s.res.hull, s.outcome]).toEqual([1, null]);
+    expect(s.res.snacks).toBeGreaterThan(0.5);
+    const rest = fly(s, 1000);
+    expect(only(rest, 'damage')).toHaveLength(1);
+    expect(only(rest, 'death').map((l) => l.event.cause)).toEqual(['starved']);
+    expect(s.outcome).toBe('starved');
+  });
 });
 
 describe('leaving', () => {
@@ -392,7 +484,7 @@ describe('leaving', () => {
       anchor: { ringRadius: 40, minRadius: 3 },
       orbit: { a: 290, e: 0, argPeri: 0, meanAnomaly0: 0, period: 1e9, dir: 1 },
     });
-    const s = place(launch(edge), 270, 0, 0, 0.5);
+    const s = place(launch(edge, 1, LOCKED), 270, 0, 0, 0.5);
     let farthest = 0;
     fly(s, 400, (q) => {
       farthest = Math.max(farthest, Math.hypot(q.x, q.y));

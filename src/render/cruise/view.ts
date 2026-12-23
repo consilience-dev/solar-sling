@@ -6,6 +6,7 @@ import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { ChaseCamera } from './camera';
 import { CruiseClouds } from './clouds';
 import { CruiseEffects } from './effects';
+import { LandmarkLights } from './landmarks';
 import { type CruiseBuiltin, type CruiseLayer, createCruiseLayers } from './layers';
 import { Marks } from './marks';
 import { type Mastery, readMastery } from './mastery';
@@ -22,7 +23,10 @@ import { CruiseStars } from './stars';
 const TUNING = {
   near: 0.5,
   far: 60_000,
-  punch: { boost: 9, dodge: 6 },
+  punch: { boost: 11, dodge: 7 },
+  /** The app runs the sim faster as the ship speeds up. Limits and easing of the measured rate. */
+  maxPace: 4,
+  paceRate: 5,
   jolt: { damage: 1, bumper: 0.6 },
 };
 
@@ -43,7 +47,9 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
   const target = new Vector3();
   const dash = new Vector3();
   const lastPosition = new Vector3();
-  const slide = new Vector3();
+  const step = new Vector3();
+  /** Sim seconds per real second, measured from the movement on screen. */
+  let pace = 1;
   const lift: [Color, Color] = [new Color(), new Color()];
   let parts: {
     layers: CruiseLayer[];
@@ -55,6 +61,7 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
     solids: CruiseSolids;
     sparks: Sparks;
     effects: CruiseEffects;
+    landmarks: LandmarkLights;
     ship: ShipRig;
     marks: Marks;
     nav: Navigation;
@@ -128,6 +135,7 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
         solids,
         sparks,
         effects: new CruiseEffects(ctx, sparks, solids, leg.seed),
+        landmarks: new LandmarkLights(leg),
         ship: new ShipRig(ctx),
         marks,
         nav,
@@ -142,6 +150,7 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       lift[0].copy(PALETTES[leg.backdrop.paletteFrom][0]!);
       lift[1].copy(PALETTES[leg.backdrop.paletteTo][0]!);
       chase.reset();
+      pace = 1;
     },
 
     update(prev: CruiseState, curr: CruiseState, frame: FrameInfo, events: readonly GameEvent[]) {
@@ -150,12 +159,18 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       readMastery(curr, mastery);
       react(events, curr);
 
-      // The camera follows a dodge late, so the saucer visibly jumps across the screen.
-      if (mastery.dodging && frame.dt > 0) {
-        slide.subVectors(pose.position, lastPosition);
-        chase.lag(slide.addScaledVector(pose.heading, -slide.dot(pose.heading)));
+      const { speedFloor, steerRate, steerMassK } = curr.balance.cruise;
+      const simSpeed = C_CU * (speedFloor + (1 - speedFloor) * pose.beta);
+      if (frame.dt > 0) {
+        const seen = step.subVectors(pose.position, lastPosition).dot(pose.heading) / frame.dt;
+        const want = Math.min(TUNING.maxPace, Math.max(1, seen / simSpeed));
+        pace += (want - pace) * (1 - Math.exp(-TUNING.paceRate * frame.dt));
       }
       lastPosition.copy(pose.position);
+      const speed = simSpeed * pace;
+      const fullTurn = (steerRate * curr.stats.steerRateMul * pace) / (1 + steerMassK * pose.w);
+      chase.fullTurn = fullTurn;
+      parts.ship.fullTurn = fullTurn;
       parts.nav.targetPosition(curr, target);
       chase.update(pose, targetCam ? target : null, frame.dt, frame.time, ctx.quality.shake);
       setRelativity(
@@ -169,14 +184,16 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
 
       parts.sky?.update(pose.progress);
       parts.stars?.update();
-      parts.motes.update(pose, curr.balance.cruise.speedFloor, camera);
-      const { speedFloor } = curr.balance.cruise;
-      const speed = C_CU * (speedFloor + (1 - speedFloor) * pose.beta);
+      parts.motes.update(pose, speed, camera);
       const { time, dt } = frame;
       parts.clouds?.update(pose, camera);
-      parts.rogues.update(camera, pose.heading, ctx.shared.uRelBeta.value, time, dt);
-      parts.solids.update(curr, pose.position.z, time, dt);
-      parts.effects.update(curr, pose, mastery, camera, speed, time, dt);
+      parts.rogues.update(camera, pose.heading, ctx.shared.uRelBeta.value, pose.t, time, dt);
+      parts.solids.update(curr, pose, time, dt);
+      parts.sparks.begin(pose.heading);
+      parts.rogues.halos(parts.sparks, camera);
+      parts.effects.update(curr, pose, mastery, camera, speed, dt);
+      parts.landmarks.draw(parts.sparks, pose, camera, time);
+      parts.sparks.end();
       parts.ship.showTrail(parts.effects.flow < 0.5);
       for (const layer of parts.layers) layer.update(prev, curr, frame, events);
       parts.ship.update(curr, pose, camera, time, dt);
@@ -197,7 +214,6 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
     },
 
     contextRestored() {
-      installRelativityLUTs(ctx.shared);
       parts?.sky?.bake();
       for (const layer of parts?.layers ?? []) layer.contextRestored?.();
     },

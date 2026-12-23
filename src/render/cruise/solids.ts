@@ -10,6 +10,7 @@ import {
   InstancedBufferGeometry,
   Mesh,
   ShaderMaterial,
+  TorusGeometry,
   Vector3,
 } from 'three';
 import type { CruiseState, LegSpec, Rng } from '@/contracts';
@@ -18,17 +19,22 @@ import { GAME_COLORS } from '../core/palettes';
 import type { RenderContext } from '../core/types';
 import solidFrag from './glsl/solid.frag.glsl?raw';
 import solidVert from './glsl/solid.vert.glsl?raw';
+import { landmarksOf, wreckPlace, wreckSize } from './landmarks';
 import { Instances } from './marks';
+import { type CruisePose, hazardAt } from './pose';
 
 const TUNING = {
   /** Drawn from this far ahead until this far behind the ship, cu. */
-  ahead: 2600,
+  ahead: 5200,
   behind: 40,
   rockDetail: 9,
   podSize: 4.2,
   scrapSize: 3.4,
   spinRate: [0.15, 0.7] as const,
+  /** A hulk turns slowly. Share of the usual spin. */
+  wreckSpin: 0.15,
   fragments: { capacity: 48, rocks: 15, scrap: 5, speed: 30, life: 1 },
+  wreckTint: '#93a0b5',
   rockTints: ['#6b5a78', '#7d6a5c', '#4f5f7a'] as const,
 };
 
@@ -40,8 +46,8 @@ interface Solid {
   axis: Vector3;
   rate: number;
   tint: Color;
-  kind: 0 | 1 | 2;
-  /** Index into hazards (rocks) or pickups. */
+  kind: 0 | 1 | 2 | 3;
+  /** Index into hazards (rocks), pickups or landmarks (wrecks). */
   source: number;
 }
 
@@ -96,7 +102,26 @@ function podGeometry(): BufferGeometry {
   );
 }
 
-/** Debris, snack pods and scrap as solid objects at their true positions. Three draw calls. */
+/** A torn-open station: part of a ring, a hub, spokes and two bent solar panels. */
+function wreckGeometry(): BufferGeometry {
+  const parts = [
+    new TorusGeometry(0.85, 0.09, 8, 40, 4.3),
+    new TorusGeometry(0.85, 0.07, 6, 6, 0.9).rotateZ(4.9).translate(0.12, -0.2, 0.25),
+    new CylinderGeometry(0.17, 0.22, 0.9, 10).rotateX(1.57),
+    new CylinderGeometry(0.03, 0.03, 0.75, 6).translate(0, 0.45, 0),
+    new CylinderGeometry(0.03, 0.03, 0.75, 6).translate(0, 0.45, 0).rotateZ(2.1),
+    new CylinderGeometry(0.03, 0.03, 0.5, 6).translate(0, 0.35, 0).rotateZ(4.2),
+    new BoxGeometry(0.34, 0.9, 0.02).rotateY(0.4).translate(0.12, 0.1, 0.75),
+    new BoxGeometry(0.34, 0.6, 0.02).rotateZ(0.6).translate(-0.2, -0.25, 0.8),
+  ].map((g) => g.toNonIndexed());
+  const position = parts.flatMap((g) => Array.from(g.getAttribute('position').array));
+  return new InstancedBufferGeometry().setAttribute(
+    'position',
+    new Float32BufferAttribute(position, 3),
+  );
+}
+
+/** Debris, wrecks, snack pods and scrap as solid objects at their true positions. Four draw calls at most. */
 export class CruiseSolids {
   readonly object = new Group();
   private readonly solids: Solid[] = [];
@@ -104,6 +129,7 @@ export class CruiseSolids {
   private readonly rng: Rng;
   private readonly pools: Instances[] = [];
   private readonly material: ShaderMaterial;
+  private readonly at = new Vector3();
 
   constructor(ctx: RenderContext, leg: LegSpec) {
     const rng = makeRng(leg.seed).fork('cruise-solids');
@@ -125,6 +151,11 @@ export class CruiseSolids {
       const tint = GAME_COLORS[p.kind];
       add({ x: p.x, y: p.y, z: -p.z, size, tint, kind: pod ? 1 : 2, source });
     });
+    landmarksOf(leg).forEach((l, source) => {
+      if (l.kind !== 'wreck') return;
+      const { x, y, z } = wreckPlace(l);
+      add({ x, y, z, size: wreckSize(l), tint: new Color(TUNING.wreckTint), kind: 3, source });
+    });
     this.rng = rng.fork('fragments');
     this.material = new ShaderMaterial({
       glslVersion: GLSL3,
@@ -141,11 +172,11 @@ export class CruiseSolids {
     const rock = new IcosahedronGeometry(1, TUNING.rockDetail);
     const rockGeometry = new InstancedBufferGeometry();
     rockGeometry.setAttribute('position', rock.getAttribute('position'));
-    [rockGeometry, podGeometry(), nutGeometry()].forEach((geometry, kind) => {
+    [rockGeometry, podGeometry(), nutGeometry(), wreckGeometry()].forEach((geometry, kind) => {
       const count = this.solids.filter((s) => s.kind === kind).length;
       const g = geometry as InstancedBufferGeometry;
       this.pools.push(
-        new Instances(g, count + (kind === 1 ? 1 : TUNING.fragments.capacity), {
+        new Instances(g, count + (kind % 2 ? 1 : TUNING.fragments.capacity), {
           iPlace: 4,
           iSpin: 4,
           iTint: 4,
@@ -197,17 +228,21 @@ export class CruiseSolids {
     this.fragments.length = kept;
   }
 
-  update(s: CruiseState, shipZ: number, time: number, dt: number): void {
+  update(s: CruiseState, pose: CruisePose, time: number, dt: number): void {
     for (const pool of this.pools) pool.count = 0;
     for (const o of this.solids) {
-      const gone = o.kind === 0 ? s.hazardFlag[o.source] : s.pickupTaken[o.source];
-      const ahead = shipZ - o.z;
+      const taken = o.kind === 0 ? s.hazardFlag : s.pickupTaken;
+      const gone = o.kind !== 3 && taken[o.source];
+      const p = this.at.set(o.x, o.y, o.z);
+      if (o.kind === 0) hazardAt(s.leg.hazards[o.source]!, pose.t, p).setZ(-p.z);
+      const ahead = pose.position.z - p.z;
       if (gone || ahead > TUNING.ahead || ahead < -TUNING.behind) continue;
       const pool = this.pools[o.kind]!;
       const i = pool.next();
       if (i < 0) continue;
-      pool.array(0).set([o.x, o.y, o.z, o.size], i * 4);
-      pool.array(1).set([o.axis.x, o.axis.y, o.axis.z, time * o.rate], i * 4);
+      pool.array(0).set([p.x, p.y, p.z, o.size], i * 4);
+      const spin = o.kind === 3 ? TUNING.wreckSpin : 1;
+      pool.array(1).set([o.axis.x, o.axis.y, o.axis.z, time * o.rate * spin], i * 4);
       pool.array(2).set([o.tint.r, o.tint.g, o.tint.b, o.kind], i * 4);
     }
     this.drawFragments(dt);

@@ -10,7 +10,12 @@ import { createCruiseView } from '../view';
 const STUB = `uniform highp vec3 uRelCamPos;
 uniform highp float uRelBeam;
 uniform highp float uRelBeta;
-${restStub}`;
+uniform highp vec3 uRelBetaDir;
+const highp float REL_MIN_CHROMA = 0.02;
+${restStub}
+highp vec4 relBlackbodyTexel(highp float tempK) { return vec4(relBlackbody(tempK, 1.0), 0.0); }`;
+
+const SETTLE_FRAMES = 60;
 
 /** Draws the whole Cruise scene at rest and returns the canvas bytes. */
 async function restFrame(shot: ShotContext, withoutChunk: boolean): Promise<Uint8Array> {
@@ -33,7 +38,11 @@ async function restFrame(shot: ShotContext, withoutChunk: boolean): Promise<Uint
   // The sim never lets the ship stop, so set rest by hand.
   s.w = 0;
   await view.load(s.leg);
-  view.update(s, s, { alpha: 1, dt: 0, time: 1 }, []);
+  const frame = { alpha: 1, dt: 0, time: 1 };
+  // Skies may be baked a piece per frame, so give them time to finish.
+  for (let i = 0; i < SETTLE_FRAMES; i++) view.update(s, s, frame, []);
+  // Layers draw their skies and clouds offscreen here.
+  view.prepare?.(frame);
   present(view.scene, view.camera, { exposure: 1.5 });
   view.dispose();
   const pixels = new Uint8Array(width * height * 4);

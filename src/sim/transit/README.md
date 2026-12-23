@@ -25,31 +25,42 @@ const stage = transitSim.result(s); // throws while the stage is still running
 - For search, allocate one scratch state with `clone` and reset it with `copyInto`, which does not allocate.
 - `predict` point k is the ship's position after `(k + 1) * strideTicks` ticks. It matches `step` exactly until an input, hazard or pickup interferes.
 - The sweep limit counts per visit to a body. After a release `tSweep` and `sweepBody` keep the count until the ship leaves that body's ring, so a quick second grab continues it. A body with less than 0.05 rad left refuses the grab.
+- While tethered, the line reels in by itself and `reel` (-1 to 1) speeds that up or lets line out. Each new smallest radius of a visit adds `windK * ln(shrink)` of rapidity, so a long hold spins faster and faster. `windUp` is the amount from this tether.
+- A tether that overheats also stuns the ship for 0.3 s.
+- `dwEarned` adds up the gains of all slings, including what the `maxW` limit cut off.
 - A bot that wants to press or release on tick n sets the input for the step that makes `s.tick` equal n.
 
 ## Files
 
-| File          | Holds                                                                                         |
-| ------------- | --------------------------------------------------------------------------------------------- |
-| `step.ts`     | the tick, in the order of spec section 4                                                      |
-| `bodies.ts`   | Kepler orbits and the per-tick body cache                                                     |
-| `motion.ts`   | speed bookkeeping, force fields, tether, boost                                                |
-| `damage.ts`   | collisions, heat, the five hazards                                                            |
-| `collect.ts`  | pickups, scoop bands, docking                                                                 |
-| `predict.ts`  | free-flight prediction                                                                        |
-| `state.ts`    | create, clone, copyInto, result, hash                                                         |
-| `fixtures.ts` | hand-made systems, listed in `TRANSIT_FIXTURES` with the lanes that are safe to coast through |
-| `validate.ts` | `validateSpec(spec)` returns a list of problems, empty when the spec is fine                  |
-| `test-kit.ts` | test helpers, not exported                                                                    |
+| File          | Holds                                                                                                    |
+| ------------- | -------------------------------------------------------------------------------------------------------- |
+| `step.ts`     | the tick, in the order of spec section 4                                                                 |
+| `bodies.ts`   | Kepler orbits and the per-tick body cache                                                                |
+| `motion.ts`   | speed bookkeeping, force fields, tether, boost                                                           |
+| `damage.ts`   | collisions, heat, the five hazards                                                                       |
+| `collect.ts`  | pickups, scoop bands, docking                                                                            |
+| `mods.ts`     | what perks change: Whipcrack, Ricochet Plating, Afterburner, Solar Sail, Gravity Surfer, Chain Lightning |
+| `v7.ts`       | contracts v7 fields that are not in `src/contracts` yet                                                  |
+| `predict.ts`  | free-flight prediction                                                                                   |
+| `state.ts`    | create, clone, copyInto, result, hash                                                                    |
+| `fixtures.ts` | hand-made systems, listed in `TRANSIT_FIXTURES` with the lanes that are safe to coast through            |
+| `validate.ts` | `validateSpec(spec)` returns a list of problems, empty when the spec is fine                             |
+| `test-kit.ts` | test helpers, not exported                                                                               |
 
 ## Private state
 
-| Field                       | Meaning                                                               |
-| --------------------------- | --------------------------------------------------------------------- |
-| `_bodies`                   | body cache for time `t`: x, y, vx, vy, radius, pulse per body         |
-| `_flareHit`                 | 1 once a flare event has hit; events of all flare hazards in a row    |
-| `_scoopTicks`, `_scoopGain` | per body: length of the open scoop window and the amount gained in it |
-| `_pMin`, `_pMax`            | sinh of the rapidity floor and cap                                    |
+| Field                               | Meaning                                                               |
+| ----------------------------------- | --------------------------------------------------------------------- |
+| `_bodies`                           | body cache for time `t`: x, y, vx, vy, radius, pulse per body         |
+| `_flareHit`                         | 1 once a flare event has hit; events of all flare hazards in a row    |
+| `_scoopTicks`, `_scoopGain`         | per body: length of the open scoop window and the amount gained in it |
+| `_bestCombo`                        | longest pickup chain so far                                           |
+| `_windCut`                          | part of `windUp` that the `maxW` limit cut off                        |
+| `_ricochets`                        | free bounces left (Ricochet Plating)                                  |
+| `_pullTimer`                        | seconds the line is still being pulled in (Afterburner)               |
+| `_links`, `_linkUntil`, `_linkBody` | catches in a row, and what the next one must beat (Chain Lightning)   |
+| `_surfBody`, `_surfDepth`           | ring being crossed without a grab, and how deep (Gravity Surfer)      |
+| `_pMin`, `_pMax`                    | sinh of the rapidity floor and cap                                    |
 
 `copyInto` and `hash` list the fields by hand. A test fails if `copyInto` misses one.
 
@@ -64,4 +75,9 @@ const stage = transitSim.result(s); // throws while the stage is still running
 7. **Boost charges from scoop bands** build up as fractions. A boost needs a whole one, so show `floor(res.boost)`.
 8. **A burn's heat** is only added when the hit counts, that is, outside the grace period.
 9. **Leaving a scoop band** reports the unfinished quarter second straight away, so the events add up to `collected`.
-10. **Speed:** the true anomaly's sine and cosine come straight from the eccentric anomaly. It is the same angle as the spec's `atan2` form without the extra calls.
+10. **Reeling at a black hole:** a ship that decay has dragged below the anchor's `minRadius` stays on its way in. Elsewhere the line never gets shorter than `minRadius`, so a swelling star pushes the ship outward.
+11. **State while tethered:** `px`, `py`, `w` and `bearing` show what a release gives right now, including the share of the wind-up that its quality keeps. They jump a little when the quality changes.
+12. **Forced releases:** only an overheated line loses its whole wind-up. Being knocked off by a beam or a collision pays by quality like any other release.
+13. **Pickup chains** count pickups that did not fit as well. The bonus applies to the amount before the capacity.
+14. **Starving in `'hull'` mode** reports the damage as `debris`, because the contracts have no cause for hunger. When it takes the last pip, the outcome is `starved`.
+15. **Speed:** the true anomaly's sine and cosine come straight from the eccentric anomaly. It is the same angle as the spec's `atan2` form without the extra calls.

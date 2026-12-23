@@ -12,8 +12,10 @@ import { bucketOf, legKey, planJobs, type RunSummary, systemKey, systemRequest }
 import type { GenReply, Job } from './protocol';
 
 const TUNING = {
-  /** Longest "plotting course" wait before the fallback layout is used. */
-  maxWaitMs: 2500,
+  /** Longest "plotting course" wait before another layout is used. */
+  maxWaitMs: 1000,
+  /** How many speed buckets away a proven layout may be to stand in for a missing one. */
+  nearbyBuckets: 2,
   /** Finished stages this many layers behind the ship are dropped. */
   layersKept: 2,
 };
@@ -24,9 +26,10 @@ export interface Stage {
   certificate: Certificate | null;
   /**
    * `scripted`: the home system, which has only one layout. `certified`: a generated layout with its proof. `fallback`: no layout passed, so this is the
-   * hand-checked one. `late`: the hand-checked one, because the player got there first.
+   * hand-checked one. `nearby`: the player got there first, so this is a layout that was
+   * proven for a neighbouring speed. `late`: the same, but the hand-checked layout, because there was none.
    */
-  source: 'scripted' | 'certified' | 'fallback' | 'late';
+  source: 'scripted' | 'certified' | 'fallback' | 'nearby' | 'late';
 }
 
 /** One finished certificate, for reports. */
@@ -102,8 +105,8 @@ export class StageService {
 
   /**
    * The stage for a ship entering with rapidity `w` (see `RunSummary.w`), or null while it is still being prepared: ask again
-   * on the next frame and show "plotting course". After 2.5 s of asking the answer is the hand-checked
-   * layout. The first answer for a node is final.
+   * on the next frame and show "plotting course". After a second of asking the answer is a layout proven
+   * for a neighbouring speed, else the hand-checked one. The first answer for a node is final.
    */
   stage(nodeId: number, w: number): Stage | null {
     const seen = this.entered.get(nodeId);
@@ -115,7 +118,8 @@ export class StageService {
     if (this.failed.has(key)) return this.enter(nodeId, this.lateStage(nodeId, w));
     const found = this.systems.get(key);
     if (found) return this.enter(nodeId, found.stage);
-    return this.hasWaited(nodeId) ? this.enter(nodeId, this.lateStage(nodeId, w)) : null;
+    if (!this.hasWaited(nodeId)) return null;
+    return this.enter(nodeId, this.nearbyStage(nodeId, w) ?? this.lateStage(nodeId, w));
   }
 
   /** The course flown from `fromNode`. Legs take about a millisecond, so a missing one is made at once. */
@@ -252,6 +256,19 @@ export class StageService {
     return null;
   }
 
+  /** The proven layout whose speed is closest. */
+  private nearbyStage(nodeId: number, w: number): Stage | null {
+    const node = this.map!.nodes[nodeId]!;
+    const bucket = bucketOf(w, this.options.balance);
+    for (let step = 1; step <= TUNING.nearbyBuckets; step++) {
+      for (const other of [bucket - step, bucket + step]) {
+        const stage = this.systems.get(systemKey(node, other))?.stage;
+        if (stage?.certificate?.ok) return { ...stage, source: 'nearby' };
+      }
+    }
+    return null;
+  }
+
   private lateStage(nodeId: number, w: number): Stage {
     const { balance, kit } = this.options;
     const request = systemRequest(this.map!, nodeId, bucketOf(w, balance), balance);
@@ -280,7 +297,7 @@ export class StageService {
 }
 
 const emptyLog = (): Omit<ServiceReport, 'host'> => ({
-  stages: { scripted: 0, certified: 0, fallback: 0, late: 0 },
+  stages: { scripted: 0, certified: 0, fallback: 0, nearby: 0, late: 0 },
   prepared: [],
   errors: [],
 });

@@ -3,14 +3,18 @@ import { DEFAULT_BALANCE } from '@/contracts';
 import { makeRng } from '@/core';
 import { defaultQuality } from '@/render/core/quality';
 import { cruise, transit } from '@/sim';
-import { createLookaheadPilot } from './autoplay';
+import { createDemoPilot } from './autoplay';
+import { NO_MOVES } from './camera-moves';
 import { fixtureContent } from './content';
 import { Crew } from './crew';
 import { Game } from './game';
 import { InputSource } from './input/source';
 import { FixedLoop } from './loop';
-import { reworkBalance } from './rework';
 import { createStore } from './store';
+import { RunTally } from './tally';
+import { Coach } from './tutorial/coach';
+import { createSeenStore } from './tutorial/seen';
+import { createTutorialStore } from './tutorial/store';
 import type { GameDeps } from './types';
 
 export const CONFIG: RunConfig = {
@@ -22,7 +26,7 @@ export const CONFIG: RunConfig = {
 };
 
 /** The balance the game really runs with. */
-export const BALANCE = reworkBalance(DEFAULT_BALANCE);
+export const BALANCE = DEFAULT_BALANCE;
 
 /** A game with the real simulations and nothing to draw on or play sound with. */
 export function headlessGame(over: Partial<GameDeps> = {}): Game {
@@ -44,12 +48,15 @@ export function headlessGame(over: Partial<GameDeps> = {}): Game {
       suspend: nothing,
       resume: nothing,
     },
+    moves: NO_MOVES,
     input: new InputSource(),
     loop: new FixedLoop(),
     store,
+    tally: new RunTally(),
     crew: new Crew(store, makeRng(1)),
+    coach: new Coach(transit.transitSim, createTutorialStore(), createSeenStore()),
     bots: {
-      transit: () => createLookaheadPilot(transit.transitSim),
+      transit: () => createDemoPilot(transit.transitSim),
       cruise: () => cruise.createAutopilot(),
     },
     onError: (error) => {

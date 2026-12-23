@@ -3,22 +3,28 @@ import type { BalanceConfig, FrameInfo } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { makeRng } from '@/core';
 import { defaultQuality, pickTier } from '@/render/core';
+import { registerTransitLayer } from '@/render/transit/layers';
 import { cruise, transit } from '@/sim';
 import { mountUi } from '@/ui';
-import { createLookaheadPilot } from './autoplay';
+import { createDemoPilot } from './autoplay';
 import { type ContentSource, fixtureContent } from './content';
 import { Crew } from './crew';
 import { createFallbackChoices } from './debug/choices';
 import { reportError } from './debug/error-overlay';
+import { createFrameMeter } from './debug/frame-meter';
 import { Game, runActions } from './game';
 import { connectDevices } from './input/devices';
 import { InputSource } from './input/source';
 import { FixedLoop } from './loop';
 import { preparedContent } from './prepared';
-import { reworkBalance } from './rework';
 import { createScreen } from './screen';
 import { createStore } from './store';
+import { RunTally } from './tally';
 import { installTestHooks } from './test-hooks';
+import { Coach } from './tutorial/coach';
+import { ghostLayer } from './tutorial/ghost-layer';
+import { createSeenStore } from './tutorial/seen';
+import { connectTutorial, createTutorialStore } from './tutorial/store';
 import { createStageService } from './worker';
 
 const TUNING = {
@@ -47,6 +53,10 @@ export async function bootGame(
   options: BootOptions,
 ): Promise<void> {
   const store = createStore(defaultQuality(pickTier()));
+  const tutorial = createTutorialStore();
+  store.tutorial = tutorial;
+  const coach = new Coach(transit.transitSim, tutorial, createSeenStore());
+  registerTransitLayer(ghostLayer(coach));
   const input = new InputSource();
   const loop = new FixedLoop();
   const audio = createAudio();
@@ -57,20 +67,23 @@ export async function bootGame(
     options.debug,
     reportError,
   );
-  const balance = reworkBalance(DEFAULT_BALANCE);
+  const balance = DEFAULT_BALANCE;
   const game = new Game({
     balance,
     transit: transit.transitSim,
     cruise: cruise.cruiseSim,
     content: contentFor(options, balance),
     views: screen.views,
+    moves: screen.moves,
     audio,
     input,
     loop,
     store,
+    tally: new RunTally(),
     crew: new Crew(store, makeRng(Date.now())),
+    coach,
     bots: {
-      transit: () => createLookaheadPilot(transit.transitSim),
+      transit: () => createDemoPilot(transit.transitSim),
       cruise: () => cruise.createAutopilot(),
     },
     onError: reportError,
@@ -91,6 +104,19 @@ export async function bootGame(
     },
   } satisfies typeof store.actions);
 
+  connectTutorial(tutorial, coach, (school) =>
+    game.startRun(
+      {
+        seed: Math.floor(Math.random() * 2 ** 32),
+        difficulty: 'main',
+        length: 'snack',
+        reason: 'hungry',
+        daily: null,
+      },
+      { taught: true, school },
+    ),
+  );
+
   mountUi(ui, store);
   const updateChoices = createFallbackChoices(ui, game, store);
   const devices = connectDevices(canvas, input.devices, () => game.isFlying);
@@ -109,6 +135,7 @@ export async function bootGame(
   });
 
   const hooks = installTestHooks(game, input);
+  const meter = createFrameMeter(screen.stats);
   const frame: FrameInfo = { alpha: 0, dt: 0, time: 0 };
   let last = performance.now();
   const onFrame = (now: number) => {
@@ -125,6 +152,7 @@ export async function bootGame(
       game.frame(frame);
       updateChoices();
       screen.render(frame, game.mode);
+      meter.frame(dt, loop.pace);
     } catch (error) {
       reportError(error);
     }

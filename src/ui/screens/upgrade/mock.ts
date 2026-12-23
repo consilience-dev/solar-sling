@@ -88,7 +88,22 @@ const KIOSK: Partial<StageResult> = {
   pickups: {},
 };
 
+/** Perks that change how the ship plays, three at a time as in an offer. */
+const PLAYSTYLE = [
+  ['whipcrack', 'winchMotor', 'flywheel'],
+  ['afterburner', 'ricochetPlating', 'solarSail'],
+  ['gravitySurfer', 'longLine', 'coldLine'],
+  ['cometTail', 'doubleDodge', 'wreckingBall'],
+  ['secondHelping', 'chainLightning'],
+];
+
 export const UPGRADE_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
+  ...Object.fromEntries(
+    PLAYSTYLE.map((ids, i) => [
+      `upgrade-playstyle-${i + 1}`,
+      (s: UiStore) => showOffer(s, ids.map(perk), { exotic: 1 }) as undefined,
+    ]),
+  ),
   upgrade: (s) =>
     showOffer(s, [upgrade('coolant', 2), upgrade('plating', 1), SUPPLIES[2]!], {
       snacks: 4.6,

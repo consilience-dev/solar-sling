@@ -2,7 +2,6 @@ import type { CruisePolicy, CruiseState, FrameInfo } from '@/contracts';
 import { SHIP_RADIUS_CU } from '@/contracts';
 import { run as runLogic } from '@/sim';
 import { cruiseHud } from '../hud';
-import { eatToHeal } from '../rework';
 import type { GameContext, Mode } from '../types';
 import { Stage } from './stage';
 
@@ -36,7 +35,8 @@ export class CruiseMode implements Mode {
     const { deps, session } = this.game;
     const { run, map } = session;
     const leg = deps.content.leg(map, run.nodeId);
-    const { start, towed } = runLogic.beginCruise(run, map, deps.balance);
+    const balance = runLogic.stageBalance(run, map, deps.balance);
+    const { start, towed } = runLogic.beginCruise(run, map, balance);
     this.stage.reset();
     if (run.status !== 'active') {
       // The tow ate the last of the snacks.
@@ -44,9 +44,10 @@ export class CruiseMode implements Mode {
       return;
     }
     session.spec = null;
-    this.curr = deps.cruise.create(leg, start, run.stats, run.res, deps.balance);
+    this.curr = deps.cruise.create(leg, start, run.stats, run.res, balance);
     this.prev = deps.cruise.clone(this.curr);
     this.stage.load(deps.views.cruise.load(leg));
+    deps.moves.depart();
     deps.input.devices.reset();
     this.game.publish();
     deps.crew.say(towed ? 'towed' : 'cruiseStart');
@@ -61,9 +62,9 @@ export class CruiseMode implements Mode {
       const input = deps.input.readCruise(curr, this.game.autoplay ? this.autopilot() : null);
       deps.cruise.step(curr, input);
       this.stage.forward(curr.events);
-    } else if (this.stage.outro(curr.outcome !== 'arrived')) {
+      deps.coach.afterCruise(curr);
+    } else if (this.stage.outro('cruise', curr.outcome)) {
       runLogic.applyCruiseResult(session.run, session.map, deps.cruise.result(curr), deps.balance);
-      eatToHeal(session.run);
       this.game.followRun();
     }
   }
@@ -77,7 +78,7 @@ export class CruiseMode implements Mode {
       deps.views.cruise.setTargetCam?.(this.targetCam);
     }
     this.stage.draw((events) => deps.views.cruise.update(prev, curr, frame, events));
-    const hud = cruiseHud(session, curr);
+    const hud = cruiseHud(session, curr, deps.balance);
     deps.store.hud.value = hud;
     deps.crew.speed(hud.beta);
     deps.audio.setParams({
@@ -90,6 +91,7 @@ export class CruiseMode implements Mode {
       hunger: Math.max(0, 1 - curr.res.snacks / curr.stats.maxSnacks),
       dwPreview: 0,
       flow: Number(curr.flowActive),
+      pace: deps.loop.pace,
     });
   }
 

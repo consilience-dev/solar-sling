@@ -11,7 +11,8 @@ interface Member {
 
 /**
  * Several hosts that share one list of jobs. The most urgent systems are worked on at the same time, one
- * per host, and a host that has begun a system goes on with it. When one host fails, the whole pool does.
+ * per host, and a host that has begun a system goes on with it. When a host fails, the others take over its
+ * work. The pool fails with the last one.
  */
 export const poolHost =
   (start: StartHost, size: number): StartHost =>
@@ -26,9 +27,14 @@ export const poolHost =
       isDone = true;
       for (const { host } of members) host?.dispose();
     };
-    const fail = () => {
+    const fail = (member: Member) => {
       if (isDone) return;
-      dispose();
+      members.splice(members.indexOf(member), 1);
+      if (members.length > 0) {
+        share();
+        return;
+      }
+      isDone = true;
       onFail();
     };
 
@@ -84,15 +90,16 @@ export const poolHost =
       for (let i = 0; i < size; i++) {
         const member: Member = { host: null, list: [] };
         members.push(member);
-        member.host = start(receive, fail);
+        member.host = start(receive, () => fail(member));
       }
     } catch (error) {
       dispose();
       throw error;
     }
 
+    const { kind } = members[0]!.host!;
     return {
-      kind: members[0]!.host!.kind,
+      kind,
       send(message) {
         if (message.type === 'prepare') {
           request = message;

@@ -1,7 +1,7 @@
 import type { BalanceConfig, RunState } from '@/contracts';
 import { run as runLogic } from '@/sim';
 import type { ContentSource } from './content';
-import { generatedContent, standInFor } from './generated';
+import { generatedContent } from './generated';
 import type { StageService } from './worker';
 
 /**
@@ -19,8 +19,6 @@ export function preparedContent(
     const { phase, nodeId, targetNodeId } = run!;
     return { phase, nodeId, targetNodeId, w: entryW() };
   };
-  /** Systems flown as a stand-in: their certificate is about another layout. */
-  const standIns = new Set<number>();
   const { map, beforeChoice, kioskRations } = generatedContent(balance);
 
   const source: ContentSource & { service: StageService } = {
@@ -31,23 +29,17 @@ export function preparedContent(
     report: () => service.report(),
     begin(galaxy, newRun) {
       run = newRun;
-      standIns.clear();
       service.begin(galaxy, summary());
     },
     follow() {
       if (run) service.update(summary());
     },
     system(_, nodeId) {
-      const stage = service.stage(nodeId, entryW());
-      if (!stage) return null;
-      const standIn = standInFor(stage.spec);
-      if (standIn) standIns.add(nodeId);
-      return standIn ?? stage.spec;
+      return service.stage(nodeId, entryW())?.spec ?? null;
     },
     leg: (_, fromNode) => service.leg(fromNode),
-    defaultLane: (nodeId) =>
-      standIns.has(nodeId) ? undefined : service.certificateOf(nodeId)?.passThroughLanes[0],
-    aceGainOf: (nodeId) => (standIns.has(nodeId) ? null : service.aceGainOf(nodeId)),
+    defaultLane: (nodeId) => service.certificateOf(nodeId)?.passThroughLanes[0],
+    aceGainOf: service.aceGainOf,
   };
   return source;
 }

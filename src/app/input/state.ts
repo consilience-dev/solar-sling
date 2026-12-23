@@ -25,7 +25,7 @@ export function rampKey(value: number, target: number): number {
   return value < target ? Math.min(target, value + step) : Math.max(target, value - step);
 }
 
-/** TransitInput with the tether reel of contracts v7: 1 pulls the line in, -1 lets it out. */
+/** TransitInput with the reel always filled in: 1 pulls the line in, -1 lets it out. */
 export type SlingInput = TransitInput & { reel: number };
 
 /** CruiseInput with the dodge always filled in. */
@@ -109,6 +109,15 @@ export class InputState {
 
   doubleTap(side: -1 | 1): void {
     this.sideTapped = side;
+  }
+
+  /** True when a key, button or finger was pressed since the last call. The press is used up. */
+  takeSkip(): boolean {
+    const pressed = this.tapped.size > 0 || this.primaryTapped || this.padTapped.size > 0;
+    this.tapped.clear();
+    this.primaryTapped = false;
+    this.padTapped.clear();
+    return pressed;
   }
 
   /** True once per press of the target cam toggle. */

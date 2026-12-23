@@ -16,7 +16,7 @@ Prepares star systems, their fairness certificates and flight courses ahead of t
 | `testing.ts`  | a small map and a make-believe solver for tests                                           |
 
 - Call `begin` when a run starts and `update` after every change of phase, destination or map. The speed to pass is the entry speed, `entryRapidity(run)`, not `run.w`: a perk adds to it.
-- Poll `stage(nodeId, w)` every frame until it is not null, showing "plotting course" meanwhile. After 2.5 s it answers with the archetype's hand-checked layout. The home system never waits, because it has only one layout.
+- Poll `stage(nodeId, w)` every frame until it is not null, showing "plotting course" meanwhile. After a second it answers with a layout proven for a neighbouring speed, or with the archetype's hand-checked one. The home system never waits, because it has only one layout.
 - Give `aceGainOf` to `closedNodes`, and work that out again on `onChange`. Give the lifeline rule `() => null`, so that the map does not depend on how fast the device is.
 - Certificates are a property of the layout.
 - A stage depends only on the map node, the balance and the entry speed bucket (0.25 wide). Clocks decide when work pauses, never what it gives.

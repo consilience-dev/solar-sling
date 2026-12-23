@@ -99,7 +99,7 @@ describe('prepared content', () => {
     game.chooseLane(1);
     game.tick();
     expect(game.transitState).toBeNull();
-    wait(2500);
+    wait(1000);
     game.tick();
     expect([game.isPlotting, game.isChoosingLane]).toEqual([false, true]);
     expect(game.session.spec!.nodeId).toBe(game.session.run.nodeId);

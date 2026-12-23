@@ -54,7 +54,9 @@ export class Crew {
   }
 
   say(trigger: BarkTrigger, spec: SystemSpec | null = null): void {
-    if (this.now < this.quietUntil && !URGENT.has(trigger)) return;
+    // The lesson card is the crew talking already.
+    const isBusy = this.now < this.quietUntil || Boolean(this.store.tutorial?.prompt.peek());
+    if (isBusy && !URGENT.has(trigger)) return;
     if (ONCE.has(trigger) && this.said.has(trigger)) return;
     this.said.add(trigger);
     this.quietUntil = this.now + TUNING.quietSeconds;
@@ -71,6 +73,8 @@ export class Crew {
   events(events: readonly GameEvent[], spec: SystemSpec | null): void {
     for (const e of events) {
       const trigger = this.triggerOf(e);
+      // At the diner losing speed is the whole point.
+      if (trigger === 'badSling' && spec?.archetype === 'sgrA') continue;
       if (trigger) this.say(trigger, spec);
     }
   }

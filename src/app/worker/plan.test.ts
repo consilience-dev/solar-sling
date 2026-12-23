@@ -21,8 +21,8 @@ const plan = (over: Partial<RunSummary>) =>
 
 describe('planJobs', () => {
   it('starts a run with the home system, the first leg and the first choices', () => {
-    // Par adds 0.3, so the ship leaves home at about 0.6.
-    expect(plan({})).toEqual(['0@1', 'leg:0', '1@2', '2@2', '3@2']);
+    // Par adds 0.2, so the ship leaves home at about 0.8.
+    expect(plan({})).toEqual(['0@2', 'leg:0', '1@2', '2@2', '3@2']);
   });
 
   it('puts the chosen destination first on the map', () => {

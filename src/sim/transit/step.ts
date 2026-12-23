@@ -2,9 +2,11 @@
 import type { TransitInput, TransitState } from '@/contracts';
 import { C_SU, DT, ShipMode } from '@/contracts';
 import { clamp, cos, sin } from '@/core/dmath';
+import { mod } from '../mods';
 import { writeBodies } from './bodies';
 import { collectPickups, dock, scoop } from './collect';
-import { applyHazards, collideBodies, die, updateHeat } from './damage';
+import { applyHazards, collideBodies, die, starve, updateHeat } from './damage';
+import { surf } from './mods';
 import {
   advanceTether,
   engage,
@@ -12,17 +14,20 @@ import {
   findAnchor,
   fireBoost,
   forgetSweep,
-  isUsedUp,
   refreshRelease,
   release,
+  sailFactor,
   settleSpeed,
   sumFields,
 } from './motion';
 import type { SimState } from './state';
+import type { HungerTuning, ReelInput } from './v7';
 
 const TUNING = {
   /** Timers below this are rounding left over from counting down in steps of DT. */
   timerSlack: 1e-9,
+  /** Loss of control when a tether overheats. */
+  overheatStunSeconds: 0.3,
 };
 
 function countDown(seconds: number): number {
@@ -41,6 +46,8 @@ export function step(state: TransitState, input: TransitInput): void {
   s.cooldown = countDown(s.cooldown);
   s.invuln = countDown(s.invuln);
   s.stun = countDown(s.stun);
+  s.comboTimer = countDown(s.comboTimer);
+  if (s.comboTimer === 0) s.combo = 0;
 
   const pressed = input.anchor && !s.anchorWasDown;
   const boost = input.boost && !s.boostWasDown && s.res.boost >= 1;
@@ -51,12 +58,16 @@ export function step(state: TransitState, input: TransitInput): void {
     if (!input.anchor || overheated || s.stun > 0) {
       // Before the bodies move: the player gets exactly the release that the last frame showed.
       if (overheated) s.events.push({ type: 'tetherOverheat', body: s.tBody });
-      release(s, input.anchor);
+      release(s, input.anchor, overheated);
+      if (overheated) {
+        s.stun = Math.max(s.stun, TUNING.overheatStunSeconds);
+        s.events.push({ type: 'stun', seconds: TUNING.overheatStunSeconds });
+      }
       if (boost) fireBoost(s);
       writeBodies(s.spec, s.t, s._bodies);
     } else {
       writeBodies(s.spec, s.t, s._bodies);
-      advanceTether(s);
+      advanceTether(s, (input as ReelInput).reel ?? 0);
       if (boost) fireBoost(s);
       refreshRelease(s);
     }
@@ -83,7 +94,7 @@ export function step(state: TransitState, input: TransitInput): void {
   }
 
   if (s.mode !== ShipMode.Dead) runClocks(s);
-  if (s.outcome === null && s.res.snacks <= 0) die(s, 'starved');
+  if (s.outcome === null && s.res.snacks <= 0) starve(s);
   if (
     s.outcome === null &&
     s.mode === ShipMode.Free &&
@@ -102,7 +113,7 @@ export function step(state: TransitState, input: TransitInput): void {
 function tryEngage(s: SimState, anchor: boolean, pressed: boolean): boolean {
   if (s.stun === 0 && s.cooldown === 0 && (pressed || (anchor && s.anchorArmed))) {
     const body = findAnchor(s);
-    if (body >= 0 && !isUsedUp(s, body)) {
+    if (body >= 0) {
       engage(s, body);
       return true;
     }
@@ -113,12 +124,14 @@ function tryEngage(s: SimState, anchor: boolean, pressed: boolean): boolean {
 }
 
 function flyFree(s: SimState, steerInput: number): void {
-  sumFields(s.spec, s._bodies, s.x, s.y, s.t);
+  sumFields(s.spec, s._bodies, s.x, s.y, s.t, mod(s.stats, 'sail'));
   const steer = clamp(steerInput, -1, 1);
   if (steer !== 0 && s.stun === 0 && s.res.fuel > 0) steerShip(s, steer);
-  s.px = (s.px + fieldSum.ax * DT) * fieldSum.keep;
-  s.py = (s.py + fieldSum.ay * DT) * fieldSum.keep;
+  const sailed = sailFactor(s.px, s.py);
+  s.px = (s.px * sailed + fieldSum.ax * DT) * fieldSum.keep;
+  s.py = (s.py * sailed + fieldSum.ay * DT) * fieldSum.keep;
   settleSpeed(s);
+  surf(s);
   const move = (C_SU * DT) / Math.sqrt(1 + s.px * s.px + s.py * s.py);
   s.x += s.px * move;
   s.y += s.py * move;
@@ -141,7 +154,8 @@ function steerShip(s: SimState, steer: number): void {
 function runClocks(s: SimState): void {
   const shipSeconds = DT / Math.sqrt(1 + s.px * s.px + s.py * s.py);
   s.properSeconds += shipSeconds;
-  const hunger = s.balance.hunger;
+  const hunger: typeof s.balance.hunger & HungerTuning = s.balance.hunger;
+  if (hunger.starveMode === 'off') return;
   const before = s.res.snacks;
   const eaten = Math.min(before, hunger.transitRationsPerSecond * s.stats.hungerMul * shipSeconds);
   s.res.snacks = before - eaten;

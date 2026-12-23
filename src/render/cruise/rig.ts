@@ -17,10 +17,16 @@ const TUNING = {
   scale: 1.9,
   flipSeconds: 0.42,
   boostSeconds: 0.7,
-  /** Heading change that counts as full steering, rad/s. */
-  fullSteer: 0.4,
+  /** Lean on top of the ship's own banking, rad. It makes up for the tilt of the camera. */
+  lean: 0.3,
   steerRate: 12,
 };
+
+/** The glow of the galactic centre: offset from the ship, cu, and colour. */
+export const SHIP_LIGHT = {
+  offset: new Vector3(-60, 70, -120),
+  color: new Color(1, 0.86, 0.7),
+} as const;
 
 const RIGHT = new Vector3(1, 0, 0);
 
@@ -33,14 +39,17 @@ export class ShipRig {
   private boost = 0;
   private steer = 0;
   private started = false;
+  /** Turn rate that counts as steering hard, rad per real second. */
+  fullTurn = 1;
   private readonly flipAxis = new Vector3(0, 0, -1);
   private readonly lastHeading = new Vector3();
   private readonly turn = new Quaternion();
+  private readonly lean = new Quaternion();
   private readonly offset = new Matrix4();
   private readonly right = new Vector3();
   private readonly scratch = new Vector3();
   private readonly lights: LightInfo[] = [
-    { position: new Vector3(), color: new Color(1, 0.86, 0.7), intensity: 1, radius: 5 },
+    { position: new Vector3(), color: SHIP_LIGHT.color, intensity: 1, radius: 5 },
   ];
   private readonly look: ShipVisualState = {
     beta: 0,
@@ -101,7 +110,7 @@ export class ShipRig {
     right.crossVectors(pose.heading, this.scratch.set(0, 1, 0)).normalize();
     if (dt > 0) {
       const rate = this.scratch.subVectors(pose.heading, this.lastHeading).dot(right) / dt;
-      const want = Math.min(1, Math.max(-1, rate / TUNING.fullSteer));
+      const want = Math.min(1, Math.max(-1, rate / this.fullTurn));
       this.steer += (want - this.steer) * (1 - Math.exp(-TUNING.steerRate * dt));
     }
     this.lastHeading.copy(pose.heading);
@@ -116,15 +125,16 @@ export class ShipRig {
     look.heat = pose.heat;
     look.invuln = s.invuln > 0;
     look.hullFraction = s.stats.maxHull > 0 ? s.res.hull / s.stats.maxHull : 1;
-    // The glow of the galactic centre lights the hull from ahead.
-    this.lights[0]!.position.copy(pose.position).add(this.scratch.set(-60, 70, -120));
+    this.lights[0]!.position.copy(pose.position).add(SHIP_LIGHT.offset);
     ship.object.position.copy(pose.position);
     ship.update(look, { time, dt, lights: this.lights, camera, modeBlend: 1 });
 
     // Turn and scale about the ship's own position, which stays a world position for its trail.
     const t = 1 - this.flip / TUNING.flipSeconds;
     const eased = this.flip > 0 ? t * t * (3 - 2 * t) : 0;
-    this.turn.setFromAxisAngle(this.flipAxis, eased * 2 * Math.PI);
+    this.turn
+      .setFromAxisAngle(this.flipAxis, eased * 2 * Math.PI)
+      .multiply(this.lean.setFromAxisAngle(pose.heading, TUNING.lean * this.steer));
     const p = pose.position;
     this.object.matrix
       .makeRotationFromQuaternion(this.turn)

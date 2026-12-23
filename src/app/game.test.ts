@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CruiseOutcome, GameEvent, TransitOutcome } from '@/contracts';
+import type { BalanceConfig, CruiseOutcome, GameEvent, TransitOutcome } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { run as runLogic } from '@/sim';
 import { pushToast } from '@/ui';
@@ -8,6 +8,15 @@ import { runActions } from './game';
 import { cruiseHud, ringProgress, transitHud } from './hud';
 import { paceOf } from './pace';
 import { BALANCE, CONFIG, headlessGame, tickUntil } from './test-kit';
+
+/** Hunger is off in every difficulty, but its rules still have to work when a balance turns it on. */
+const HUNGRY: BalanceConfig = {
+  ...BALANCE,
+  difficulty: {
+    ...BALANCE.difficulty,
+    main: { ...BALANCE.difficulty.main, hungerMul: 1, starve: 'death' },
+  },
+};
 
 const flying = (game = headlessGame()) => {
   game.startRun(CONFIG);
@@ -37,8 +46,8 @@ const toMap = (game = flying()) => {
   game.chooseUpgrade(null);
   return game;
 };
-const toCruise = () => {
-  const game = toMap();
+const toCruise = (balance = BALANCE) => {
+  const game = toMap(flying(headlessGame({ balance })));
   game.chooseDestination(1);
   return game;
 };
@@ -91,20 +100,20 @@ describe('mode changes', () => {
   it.each(['destroyed', 'swallowed', 'starved'] as const)(
     'ends the run when %s in Transit',
     (o) => {
-      const game = flying();
+      const game = flying(headlessGame({ balance: HUNGRY }));
       endTransit(game, o);
       expect([game.mode, game.session.run.status]).toEqual(['ending', o]);
     },
   );
 
   it.each(['destroyed', 'starved'] as const)('ends the run when %s in Cruise', (o) => {
-    const game = toCruise();
+    const game = toCruise(HUNGRY);
     endCruise(game, o);
     expect([game.mode, game.session.run.status]).toEqual(['ending', o]);
   });
 
   it('ends the run when a tow eats the last snacks, where hunger is on', () => {
-    const game = toMap(flying(headlessGame({ balance: DEFAULT_BALANCE })));
+    const game = toMap(flying(headlessGame({ balance: HUNGRY })));
     game.session.run.exitBearing = 3;
     game.session.run.res.snacks = 0.1;
     game.chooseDestination(1);
@@ -266,7 +275,7 @@ describe('HUD', () => {
     s.ringState[6] = 2;
     s.z = s.leg.length / 2;
     expect(ringProgress(s)).toEqual({ passed: 1, total: 5 });
-    const hud = cruiseHud(game.session, s);
+    const hud = cruiseHud(game.session, s, BALANCE);
     expect(hud.ringsPassed).toBe(1);
     expect(hud.legCostPreview).toBeNull();
     const { nodes } = game.session.map;
@@ -278,7 +287,7 @@ describe('flight moves', () => {
   it('dodges on Shift, and shows the wait and the flow', () => {
     const game = toCruise();
     const s = game.cruiseState!;
-    const hud = () => cruiseHud(game.session, s);
+    const hud = () => cruiseHud(game.session, s, BALANCE);
     expect(hud()).toMatchObject({ dodgeReady: 1, flow: false });
     game.deps.input.devices.key('KeyD', true);
     game.deps.input.devices.key('ShiftLeft', true);
@@ -329,8 +338,8 @@ describe('pace', () => {
     const slow = await flown(0.6);
     expect(slow).toBeGreaterThan(0.6);
     expect(await flown(2)).toBeGreaterThan(slow * 1.5);
-    expect(paceOf('transit', 9)).toBe(3.5);
-    expect(paceOf('cruise', 9)).toBe(3.5);
+    expect(paceOf('transit', 9, BALANCE)).toBe(3.5);
+    expect(paceOf('cruise', 9, BALANCE)).toBe(3.5);
   });
 });
 

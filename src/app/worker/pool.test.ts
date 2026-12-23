@@ -100,11 +100,25 @@ describe('poolHost', () => {
     expect(made()).toHaveLength(2 * before);
   });
 
-  it('fails as a whole, once', () => {
-    const { disposed, onFail, fails } = setup(3);
+  it('goes on with the hosts that are left, and fails with the last one', () => {
+    const { pool, lists, onFail, fails } = setup(3);
+    const jobs = at({});
+    const [a, b, c] = systems(jobs);
+    pool.send({ type: 'prepare', map, jobs });
+    expect(lists).toEqual([[a], [b], [c]]);
+    fails[0]!();
+    // The most urgent system goes to a host that is still there.
+    expect(lists.slice(1).some((list) => list[0] === a)).toBe(true);
     fails[1]!();
+    expect(lists[2]![0]).toBe(a);
+    expect(onFail).not.toHaveBeenCalled();
     fails[2]!();
     expect(onFail).toHaveBeenCalledTimes(1);
+  });
+
+  it('disposes of every host', () => {
+    const { pool, disposed } = setup(3);
+    pool.dispose();
     expect(disposed).toHaveBeenCalledTimes(3);
   });
 });

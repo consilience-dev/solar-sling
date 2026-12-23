@@ -9,7 +9,8 @@ import {
   type UpgradeId,
 } from '@/contracts/run';
 import { clamp } from '@/core/dmath';
-import { PERKS } from './perks';
+import type { ModKey, Mods } from '../mods';
+import { PERKS, type ShipNumbers } from './perks';
 
 const TUNING = {
   /** Lowest value a "less is better" multiplier can be stacked down to. */
@@ -45,17 +46,24 @@ export function shipStats(
   s.oberthCap += level('injector') * TUNING.injectorOberthPerLevel;
   s.dustMul -= bonus('deflector');
 
+  const mods: Mods = {};
   // Perks come in a set, so owning one twice or in another order changes nothing.
   for (const def of Object.values(PERKS)) {
     if (!perks.includes(def.id)) continue;
-    for (const key of Object.keys(def.mul ?? {}) as (keyof ShipStats)[]) s[key] *= def.mul![key]!;
-    for (const key of Object.keys(def.add ?? {}) as (keyof ShipStats)[]) s[key] += def.add![key]!;
+    for (const key of Object.keys(def.mul ?? {}) as (keyof ShipNumbers)[]) s[key] *= def.mul![key]!;
+    for (const key of Object.keys(def.add ?? {}) as (keyof ShipNumbers)[]) s[key] += def.add![key]!;
+    for (const key of Object.keys(def.mods ?? {}) as ModKey[]) {
+      mods[key] = (mods[key] ?? 0) + def.mods![key]!;
+    }
   }
+
+  if (Object.keys(mods).length > 0) s.mods = mods;
 
   for (const key of ['fuelUseMul', 'heatMul', 'hungerMul', 'dustMul'] as const) {
     s[key] = Math.max(TUNING.minMul, s[key]);
   }
-  s.hungerMul *= mode.hungerMul;
+  // One number says whether hunger exists: the margins, tows and offers all read it.
+  s.hungerMul = mode.starve === 'off' ? 0 : s.hungerMul * mode.hungerMul;
   s.maxHull = Math.max(1, s.maxHull);
   return s;
 }
@@ -84,3 +92,6 @@ export function grantResources(res: Resources, gain: Partial<Resources>, stats: 
   for (const kind of Object.keys(gain) as (keyof Resources)[]) res[kind] += gain[kind]!;
   Object.assign(res, clampResources(res, stats, snacksBefore));
 }
+
+/** True when nothing eats the snacks. They are then only food for repairs. */
+export const isHungerOff = (stats: Pick<ShipStats, 'hungerMul'>): boolean => stats.hungerMul === 0;

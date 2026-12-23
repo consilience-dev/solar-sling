@@ -1,27 +1,39 @@
 import { HOME_SYSTEM_NAME, systemName } from '@/content';
-import type { ArchetypeId, BalanceConfig, GalaxyMap, SystemSpec } from '@/contracts';
+import type { ArchetypeId, BalanceConfig, GalaxyMap } from '@/contracts';
+import { derive, makeRng } from '@/core';
 import { applyLifeline, generateMap } from '@/gen/galaxy';
 import { generateLeg } from '@/gen/leg';
 import { ARCHETYPES, generateSystem, homeSystem } from '@/gen/systems';
-import { transit } from '@/sim';
 import type { ReadyContent } from './content';
+import { withVariety } from './variety';
 
-/** Hand-made systems that stand in while the generator is a placeholder. Entries without use can go. */
-const BORROWED: Partial<Record<ArchetypeId, SystemSpec>> = {
-  blackHole: transit.fxBlackHole,
-  binaryBlackHole: transit.fxBlackHole,
-  pulsar: transit.fxPulsar,
-  xrayBinary: transit.fxJet,
-  supernovaRemnant: transit.fxShell,
-  sgrA: transit.fxDock,
+const TUNING = {
+  /** Draws before two stops may share a name. */
+  nameTries: 20,
 };
 
-/** The hand-made system flown instead of `spec`, or null when its generator is finished. */
-export function standInFor(spec: SystemSpec): SystemSpec | null {
-  const borrowed = BORROWED[spec.archetype];
-  if (!borrowed || !ARCHETYPES[spec.archetype].isPlaceholder) return null;
-  const { nodeId, name, region, tier, archetype, dwPar, exitBearings, backdrop } = spec;
-  return { ...borrowed, nodeId, name, region, tier, archetype, dwPar, exitBearings, backdrop };
+/** Kinds whose generator is still a placeholder. The map does not offer them. */
+const UNBUILT: ReadonlySet<ArchetypeId> = new Set(
+  Object.values(ARCHETYPES).flatMap(({ id, isPlaceholder }) => (isPlaceholder ? [id] : [])),
+);
+
+/** Names every stop after its final kind, because a name can hint at the kind. */
+function withNames(map: GalaxyMap): GalaxyMap {
+  const used = new Set([HOME_SYSTEM_NAME]);
+  for (const node of map.nodes) {
+    if (node.layer === 0) {
+      node.name = HOME_SYSTEM_NAME;
+      continue;
+    }
+    const rng = makeRng(derive(node.seed, 'name'));
+    let name = systemName(rng, node.archetype);
+    for (let i = 1; i < TUNING.nameTries && used.has(name); i++) {
+      name = systemName(rng, node.archetype);
+    }
+    used.add(name);
+    node.name = name;
+  }
+  return map;
 }
 
 /** Maps, systems and flight courses from the generators, made on the spot and without a certificate. */
@@ -40,17 +52,13 @@ export function generatedContent(balance: BalanceConfig): ReadyContent {
   };
   return {
     map(config) {
-      const map = generateMap(config, balance, { nameOf: systemName });
-      map.nodes[0]!.name = HOME_SYSTEM_NAME;
       kiosk.clear();
-      return map;
+      return withNames(withVariety(generateMap(config, balance), UNBUILT));
     },
     system(map, nodeId) {
       const node = map.nodes[nodeId]!;
       const ctx = context(map, nodeId);
-      if (node.layer === 0) return homeSystem(node, ctx);
-      const spec = generateSystem(node, ctx);
-      return standInFor(spec) ?? spec;
+      return node.layer === 0 ? homeSystem(node, ctx) : generateSystem(node, ctx);
     },
     leg: (map, fromNode) => generateLeg(map, fromNode, { balance }),
     // The rule gets no certified gains, because how many are known depends on the speed of the device, and

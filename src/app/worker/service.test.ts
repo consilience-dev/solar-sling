@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_BALANCE } from '@/contracts';
 import type { GenKit } from './engine';
 import { type StartHost, serve, sliceHost, type WorkerLike, workerHost } from './host';
-import type { RunSummary } from './plan';
+import { type RunSummary, systemKey, systemRequest } from './plan';
 import type { GenReply, GenRequest } from './protocol';
 import { StageService } from './service';
 import { fakeKit, testMap } from './testing';
@@ -140,13 +140,13 @@ describe('StageService', () => {
     expect([start(2500), start(3500)]).toEqual(['worker', 'slices']);
   });
 
-  it('uses the hand-checked layout after 2.5 s of waiting, and keeps it', () => {
+  it('uses the hand-checked layout after a second of waiting, and keeps it', () => {
     const { service, map } = setup({ hosts: [stuck] });
     service.begin(map, HOME);
     vi.advanceTimersByTime(10_000);
     // The wait starts when the player gets there, not when the work was ordered.
     expect(service.stage(1, 0.6)).toBeNull();
-    vi.advanceTimersByTime(2400);
+    vi.advanceTimersByTime(900);
     expect(service.stage(1, 0.6)).toBeNull();
     vi.advanceTimersByTime(200);
     const stage = service.stage(1, 0.6)!;
@@ -154,6 +154,30 @@ describe('StageService', () => {
     expect(service.stage(1, 0.6)).toBe(stage);
     expect(service.aceGainOf(1)).toBeNull();
     expect(service.report().stages).toMatchObject({ certified: 0, late: 1 });
+    service.dispose();
+  });
+
+  it('prefers a layout proven for a neighbouring speed when time runs out', () => {
+    let send: Parameters<StartHost>[0] = () => {};
+    const kit = fakeKit();
+    const { service, map } = setup({
+      kit,
+      hosts: [
+        (onReply) => {
+          send = onReply;
+          return { kind: 'slices', send: () => {}, dispose: () => {} };
+        },
+      ],
+    });
+    service.begin(map, HOME);
+    const steps = kit.system(systemRequest(map, 1, 3, DEFAULT_BALANCE), DEFAULT_BALANCE);
+    let step = steps.next();
+    while (!step.done) step = steps.next();
+    const key = systemKey(map.nodes[1]!, 3);
+    send({ type: 'system', run: 1, key, nodeId: 1, ms: 1, ...step.value });
+    expect(service.stage(1, 0.6)).toBeNull();
+    vi.advanceTimersByTime(1100);
+    expect(service.stage(1, 0.6)).toMatchObject({ source: 'nearby', spec: step.value.spec });
     service.dispose();
   });
 

@@ -184,6 +184,27 @@ describe('size and beams', () => {
     view.dispose();
   });
 
+  it('keeps its light close in flight, where pickups sit about 2 radii from its centre', () => {
+    const view = make();
+    const light = (name: string): number => uniform(view, 'glow', name);
+    // The halo part of glow.frag.glsl in units of the star's own colour, without the bright skin.
+    const haloAt = (r: number) => {
+      const beyond = (r - 1) * light('uFalloff');
+      return light('uHalo') / (1 + 1.6 * beyond + 1.5 * beyond * beyond);
+    };
+    view.update(frame(0, 0), 2);
+    const map = haloAt(2);
+    expect(light('uWideReach')).toBe(10);
+    expect(uniform(view, 'field', 'uSpread')).toBe(1);
+    view.update(frame(0, 1), 2);
+    expect(haloAt(2)).toBeLessThan(map / 5);
+    expect(light('uWideReach')).toBeLessThanOrEqual(4);
+    expect(light('uGlintReach')).toBeLessThan(3);
+    // The longest field line reaches 9 radii on the map.
+    expect(1 + 8 * uniform(view, 'field', 'uSpread')).toBeLessThan(2.5);
+    view.dispose();
+  });
+
   it('notices when the camera is inside a beam', () => {
     const view = make();
     const camera = new PerspectiveCamera(60, 1, 0.1, 1000);
