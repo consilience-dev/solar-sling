@@ -104,6 +104,7 @@ function fireBoost(s: ProtoState): void {
     dw *= lerp(1, depth, clamp((ring - s.tRadius) / Math.max(ring - least, SLACK), 0, 1));
     s.hold.kick += dw;
     s.hold.time += skip;
+    s.hold.length -= skip;
   } else {
     const before = s.w;
     setSpeed(s, before + dw);
@@ -175,6 +176,7 @@ function tryGrab(s: ProtoState, hold: boolean): void {
     used,
     full: false,
     kick: 0,
+    length: TUNING.hold.red,
     startRadius: d,
     startTurns: s.turns,
   });
@@ -246,9 +248,10 @@ function promise(s: ProtoState): void {
   const aim = aimOf(s);
   const off = Math.abs(wrapPi(s.bearing - aim));
   hold.inWindow = off <= half;
-  hold.windowAngle = atan2(-s.tDir * cos(aim), s.tDir * sin(aim));
+  hold.windowAngle = atan2(-s.tDir * sin(aim), s.tDir * cos(aim));
   const paid = hold.inWindow ? 1 : lerp(1, floor, smoothstep(half, Math.PI, off));
   hold.promise = s.tWIn + gain;
+  hold.left = Math.max(0, TUNING.hold.red - hold.time);
   hold.pays = s.tWIn + gain * paid;
   s.windUp = gain;
   // What the painter reads the spin from.
