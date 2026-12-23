@@ -18,7 +18,7 @@ const TUNING = {
   tier: 0.5,
   belt: { r: 244, perClump: 3, radius: 5, spread: 6, speed: 7 },
   /** Degrees round the star. None starts near the first body: the way out of the first sling is always open. */
-  clumps: [-22, 28, 78, 165],
+  clumps: [-30, 75, 120, 170],
   clumpNudge: 12,
   classes: ['rocky', 'lava', 'desert', 'ocean', 'ice', 'gasGiant', 'iceGiant'] as const,
   bodyRadius: { giant: 9, other: 6 },

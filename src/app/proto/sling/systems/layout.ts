@@ -145,7 +145,6 @@ export function finishStage({ d }: Stage, plan: Plan): ProtoSystem {
     gate: { bearing, half: TUNING.gateHalfWidth, name: plan.gate.name },
     // The star comes first in the kit and has nothing to hold on to.
     bodies: [null, ...plan.places.map(({ role, value }) => ({ role, value }))],
-    bigOrbs: [],
     safe: plan.safe,
   };
 }

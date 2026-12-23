@@ -95,25 +95,32 @@ describe('systems of the slingshot prototype', () => {
   });
 
   it('lead from ring to ring and out of the gate on every chain, slow and fast', () => {
-    for (const w of [0.31, 1.2, 2.5]) {
+    // Home is where a run starts. Nobody reaches the others that slowly.
+    for (const speeds of [
+      [0.31, 0.9],
+      [0.6, 1.4],
+      [0.31, 2.5],
+    ]) {
       const lost: string[] = [];
       systems.forEach((s, i) => {
+        const w = speeds[i === 0 ? 0 : 1]!;
         for (const [name, way] of Object.entries(ways(i))) {
           const f = fly(s, along(way), w);
-          expect(f.firstGrab, `system ${i} at ${w}`).toBeLessThan(3);
+          expect(f.firstGrab, `system ${i}`).toBeLessThan(3);
           const isClean =
             f.leads === 'gate' && f.hits.length === 0 && f.grabs.join() === way.join();
           if (!isClean) {
             lost.push(`${i} ${name}: ${f.grabs} ${f.hits} ${f.leads}`);
             continue;
           }
-          expect(f.seconds, `system ${i} ${name} at ${w}`).toBeLessThan(35);
-          expect(f.stars, `system ${i} ${name} at ${w}`).toBeGreaterThanOrEqual(1);
+          expect(f.seconds, `system ${i} ${name}`).toBeLessThan(35);
+          expect(f.longest, `system ${i} ${name}`).toBeLessThan(6.5);
+          expect(f.stars, `system ${i} ${name}`).toBeGreaterThanOrEqual(1);
         }
       });
       // Now and then a rock stands in the only way during the one second in red. This pilot does not steer.
       expect(lost.filter((line) => line.startsWith('0 '))).toEqual([]);
-      expect(lost.length, lost.join('\n')).toBeLessThan(0.12 * 3 * systems.length);
+      expect(lost.length, lost.join('\n')).toBeLessThan(0.05 * 3 * systems.length);
     }
   }, 120_000);
 
