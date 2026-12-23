@@ -8,11 +8,11 @@ import type {
   StationVisual,
   SystemSpec,
 } from '@/contracts/system';
-import { lerp, makeRng, PI, TAU } from '@/core';
+import { lerp, makeRng, TAU } from '@/core';
 import {
   addBody,
   addMoon,
-  aimBody,
+  aimFirstSwings,
   anchorFor,
   circular,
   classForOrbit,
@@ -26,7 +26,6 @@ import {
   makePlanet,
   makeStar,
   makeStation,
-  parTime,
   placeOrbits,
   planetName,
   sizeToPar,
@@ -59,8 +58,6 @@ const TUNING = {
     /** Angular length of a clump, rad. */
     clumpSpan: 0.55,
   },
-  /** Where the first two good swings wait for a ship at par: a planet to meet head-on, one to leave with. */
-  aim: { meet: 1.05, leave: 0.15, jitter: 0.25 },
   fallback: {
     radius: 600,
     starRadius: 20,
@@ -196,31 +193,12 @@ export function generateSunlike(rng: Rng, p: GenParams, look: Look = PLAIN): Sys
     }
   }
 
-  fitStage(d);
+  fitStage(d, rng);
   sizeToPar(d.bodies, gainTarget(p));
-  aimFirstSwings(d, rng, p);
+  aimFirstSwings(d, rng);
   if (tier > TUNING.belt.fromTier && rng.chance(TUNING.belt.chance)) addBelt(d, rng, star);
   sprinklePickups(rng, d, lootBudget(p));
   return finish(d);
-}
-
-/**
- * Puts one planet on the side where bodies come toward the ship, just as a ship at par gets there, and
- * another on the side where they run coreward a little later. That is the basic gain: meet one head-on,
- * leave with the other.
- */
-export function aimFirstSwings(d: Draft, rng: Rng, p: GenParams): void {
-  const lane = TABLES.stage.laneOffset * d.radius;
-  const planets = d.bodies.filter((b) => b.kind === 'planet' && b.orbit);
-  const byLane = (b: BodySpec) => Math.abs(b.orbit!.a - lane * 1.1);
-  const [meet, leave] = [...planets].sort((a, b) => byLane(a) - byLane(b));
-  const { aim } = TUNING;
-  const wobble = () => rng.range(-aim.jitter, aim.jitter);
-  // Written for a counter-clockwise system: west is where bodies fall rimward. Mirrored otherwise.
-  const mirror = (angle: number) => (d.dir > 0 ? angle : PI - angle);
-  const entryY = Math.sqrt(d.radius * d.radius - lane * lane);
-  if (meet) aimBody(meet, mirror(PI + aim.meet * 0.3 + wobble()), parTime(p, entryY));
-  if (leave) aimBody(leave, mirror(-aim.leave + wobble()), parTime(p, entryY + 2 * lane));
 }
 
 export function fallbackSunlike(p: GenParams, look: Look = PLAIN): SystemSpec {

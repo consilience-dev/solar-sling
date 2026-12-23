@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { ARCHETYPE_IDS, type ArchetypeId } from '@/contracts/galaxy';
 import type { SystemSpec } from '@/contracts/system';
 import { hypot } from '@/core';
+import { transitSim } from '@/sim/transit';
 import { closestApproach, entryRapidities, laneIsClear, passThroughLane } from './checks';
 import { ARCHETYPES, generateSystem, homeSystem, systemProblems } from './index';
-import { bodyPos, maxBeta, radialExtent } from './rails';
+import { maxBeta, radialExtent } from './rails';
+
+const { bodyState } = transitSim;
+const still = () => ({ x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
+
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
 
 const SEEDS = 300;
@@ -51,10 +56,10 @@ describe.each(ARCHETYPE_IDS)('%s', (id) => {
   it('keeps bodies apart and pickups free when watched over time', () => {
     for (let seed = 0; seed < 6; seed++) {
       const spec = make(id, seed);
-      const at = { x: 0, y: 0 };
+      const at = still();
       const touching = new Set<string>();
       for (let t = 0; t < 120; t += 0.5) {
-        const pos = spec.bodies.map((b) => ({ ...bodyPos(spec.bodies, b.id, t, at) }));
+        const pos = spec.bodies.map((b) => ({ ...bodyState(spec, b.id, t, at) }));
         for (const a of spec.bodies) {
           if (a.collide === 'none') continue;
           const pa = pos[a.id]!;
@@ -184,18 +189,18 @@ describe('checks', () => {
 describe('rails', () => {
   it('keeps an eccentric orbit inside its radial extent and under its top speed', () => {
     const s = generateSystem(sampleNode('sunlike', 2), SAMPLE_CONTEXT);
-    const bodies = structuredClone(s.bodies);
+    const bodies = s.bodies;
     bodies[1]!.orbit!.e = 0.6;
     const { lo, hi } = radialExtent(bodies, 1);
     const period = bodies[1]!.orbit!.period;
-    const at = { x: 0, y: 0 };
+    const at = still();
     let near = Infinity;
     let far = 0;
     let fastest = 0;
-    let last = { ...bodyPos(bodies, 1, 0, at) };
+    let last = { ...bodyState(s, 1, 0, at) };
     const n = 4000;
     for (let i = 1; i <= n; i++) {
-      bodyPos(bodies, 1, (i * period) / n, at);
+      bodyState(s, 1, (i * period) / n, at);
       const d = hypot(at.x, at.y);
       near = Math.min(near, d);
       far = Math.max(far, d);
@@ -205,6 +210,60 @@ describe('rails', () => {
     expect(near).toBeCloseTo(lo, 1);
     expect(far).toBeCloseTo(hi, 1);
     expect(fastest).toBeCloseTo(maxBeta(bodies, 1), 3);
-    expect(closestApproach(bodies, 0, 1)).toBeCloseTo(lo, 1);
+    expect(closestApproach(s, 0, 1)).toBeCloseTo(lo, 1);
+  });
+});
+
+describe('archetype character', () => {
+  const all = (id: ArchetypeId) => Array.from({ length: 30 }, (_, seed) => make(id, seed));
+
+  it('hotJupiter: the giant skims the star in the heat and outruns everything', () => {
+    for (const s of all('hotJupiter')) {
+      const [star, giant, ...rest] = s.bodies;
+      const ratio = giant!.orbit!.a / star!.radius;
+      expect(ratio).toBeGreaterThan(1.6);
+      expect(ratio).toBeLessThan(1.95);
+      expect(giant!.orbit!.a).toBeLessThan(star!.heat!.radius);
+      const speed = maxBeta(s.bodies, 1);
+      for (const b of rest) expect(speed).toBeGreaterThan(1.5 * maxBeta(s.bodies, b.id));
+    }
+  });
+
+  it('binary: the suns stay opposite each other and planets keep to stable orbits', () => {
+    for (const s of all('binary')) {
+      const [a, b, ...planets] = s.bodies.map((x) => x.orbit!);
+      expect(a!.period).toBe(b!.period);
+      const separation = a!.a + b!.a;
+      expect(separation).toBeGreaterThanOrEqual(90);
+      expect(separation).toBeLessThanOrEqual(160);
+      for (const o of planets) expect(o.a).toBeGreaterThanOrEqual(2.5 * separation - 1e-9);
+    }
+  });
+
+  it('redDwarf: flares are announced, get more frequent with tier and never reach the outer lanes', () => {
+    const flares = (tier: number) => {
+      const s = make('redDwarf', 4, tier);
+      const h = s.hazards[0]!;
+      if (h.kind !== 'flare') throw new Error('expected flares');
+      for (const e of h.events) {
+        expect(e.warn).toBe(1.5);
+        expect(e.range + e.thickness).toBeLessThan(s.entryLanes[2]!.offset);
+      }
+      h.events.slice(1).forEach((e, i) => {
+        const gap = e.t0 - h.events[i]!.t0;
+        expect(gap).toBeGreaterThanOrEqual(6);
+        expect(gap).toBeLessThanOrEqual(10);
+      });
+      return h.events.length;
+    };
+    expect(flares(1)).toBeGreaterThan(flares(0));
+  });
+
+  it('brownDwarf and outpost have no hazards, and only brown dwarfs lack heat', () => {
+    for (const s of [...all('brownDwarf'), ...all('outpost')]) expect(s.hazards).toEqual([]);
+    for (const s of all('brownDwarf')) {
+      expect(s.bodies.every((b) => b.heat === null)).toBe(true);
+      expect(s.bodies.slice(1).every((b) => b.scoop?.resource === 'snacks')).toBe(true);
+    }
   });
 });

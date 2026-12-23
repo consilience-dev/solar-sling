@@ -1,19 +1,27 @@
 /** Fairness checks on top of validateSpec: what makes a stage playable rather than merely well formed. */
 import type { Vec2 } from '@/contracts/math';
 import type { BodySpec, FieldSpec, HazardSpec, SystemSpec } from '@/contracts/system';
+import type { BodyState } from '@/contracts/transit';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
 import { atan2, clamp, cos, hypot, lerp, sin, sinh, TAU, wrapPi } from '@/core';
+import { transitSim } from '@/sim/transit';
 import { parEntryW } from './kit';
 import { lootBudget, lootTotals } from './pickups';
-import { bodyPos, radialExtent } from './rails';
+import { radialExtent } from './rails';
 import { TABLES } from './tables';
 import type { GenParams } from './types';
+
+const { bodyState } = transitSim;
+const scratch: BodyState = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
+const still = (): BodyState => ({ x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
 
 const TUNING = {
   /** Instants tested over one period of the slower body of a pair. */
   overlapSamples: 64,
-  /** Distance flown between two collision tests, su. */
+  /** Shortest distance flown between two collision tests, su. Longer steps are taken in clear space. */
   laneStep: 1,
+  /** No body moves faster than this. */
+  bodyBeta: 0.6,
   /** Extra clearance that makes up for testing between steps. */
   laneMargin: 0.6,
   /** A drifting ship that has not left by then counts as stuck. */
@@ -40,16 +48,16 @@ function slowerPeriod(bodies: readonly BodySpec[], a: number, b: number): number
 }
 
 /** Closest approach of two bodies over one period of the slower one. */
-export function closestApproach(bodies: readonly BodySpec[], a: number, b: number): number {
-  const period = slowerPeriod(bodies, a, b);
-  const pa: Vec2 = { x: 0, y: 0 };
-  const pb: Vec2 = { x: 0, y: 0 };
+export function closestApproach(spec: SystemSpec, a: number, b: number): number {
+  const period = slowerPeriod(spec.bodies, a, b);
+  const pa = still();
+  const pb = still();
   let best = Number.POSITIVE_INFINITY;
   const n = period > 0 ? TUNING.overlapSamples : 1;
   for (let i = 0; i < n; i++) {
     const t = (period * i) / n;
-    bodyPos(bodies, a, t, pa);
-    bodyPos(bodies, b, t, pb);
+    bodyState(spec, a, t, pa);
+    bodyState(spec, b, t, pb);
     best = Math.min(best, hypot(pa.x - pb.x, pa.y - pb.y));
   }
   return best;
@@ -80,7 +88,7 @@ function overlapProblems(spec: SystemSpec, opts: OverlapOptions): string[] {
       const ea = extents[a.id]!;
       const eb = extents[b.id]!;
       if (Math.max(ea.lo - eb.hi, eb.lo - ea.hi) >= need) continue;
-      const near = closestApproach(bodies, a.id, b.id);
+      const near = closestApproach(spec, a.id, b.id);
       if (near < solid) bad.push(`${a.name} and ${b.name} collide`);
       else if (near < rings) bad.push(`the anchor rings of ${a.name} and ${b.name} overlap`);
     }
@@ -106,6 +114,8 @@ function pickupProblems(spec: SystemSpec): string[] {
       else {
         const e = radialExtent(bodies, b.id);
         near = Math.max(e.lo - hi, lo - e.hi);
+        // The distances from the origin overlap: compare with the host body itself.
+        if (near < reach && k.body >= 0) near = closestApproach(spec, k.body, b.id) - k.r;
       }
       if (near < reach) bad.push(`pickup ${k.id} is inside ${b.name}`);
     }
@@ -128,7 +138,7 @@ function lootProblems(spec: SystemSpec, p: GenParams): string[] {
 }
 
 function hazardHits(spec: SystemSpec, h: HazardSpec, x: number, y: number, t: number): boolean {
-  const c = bodyPos(spec.bodies, h.body, t, { x: 0, y: 0 });
+  const c = bodyState(spec, h.body, t, scratch);
   const dx = x - c.x;
   const dy = y - c.y;
   const d = hypot(dx, dy);
@@ -169,7 +179,7 @@ function hazardHits(spec: SystemSpec, h: HazardSpec, x: number, y: number, t: nu
 }
 
 function applyField(spec: SystemSpec, f: FieldSpec, s: Vec2, p: Vec2, t: number, dt: number): void {
-  const c = bodyPos(spec.bodies, f.body, t, { x: 0, y: 0 });
+  const c = bodyState(spec, f.body, t, still());
   const dx = s.x - c.x;
   const dy = s.y - c.y;
   const d = Math.max(hypot(dx, dy), 1e-6);
@@ -190,6 +200,22 @@ function applyField(spec: SystemSpec, f: FieldSpec, s: Vec2, p: Vec2, t: number,
   p.y += (push * dy * dt) / d;
 }
 
+/** Distances from the hazard's body between which it can hit a ship. */
+function hazardBand(spec: SystemSpec, h: HazardSpec): { lo: number; hi: number } {
+  const band = { lo: 0, hi: 0 };
+  if (h.kind === 'belt') {
+    band.lo = Math.min(...h.rocks.map((k) => k.r - k.radius));
+    band.hi = Math.max(...h.rocks.map((k) => k.r + k.radius));
+  } else if (h.kind === 'flare') {
+    band.hi = Math.max(0, ...h.events.map((e) => e.range + 2 * e.thickness));
+  } else if (h.kind === 'beam') {
+    band.lo = h.innerRadius;
+    band.hi = h.length;
+  }
+  const body = radialExtent(spec.bodies, h.body);
+  return { lo: Math.max(0, body.lo - band.hi, band.lo - body.hi), hi: body.hi + band.hi };
+}
+
 /**
  * Flies a lane with no input. True when the ship leaves the stage without touching a body, a beam, a
  * flare or a rock. A coarse stand-in for the Transit sim that is fast enough to run on every layout.
@@ -200,26 +226,42 @@ export function laneIsClear(spec: SystemSpec, lane: number, w: number): boolean 
   const s: Vec2 = { x: x0, y: TABLES.stage.entryInset - Math.sqrt(radius * radius - x0 * x0) };
   const p: Vec2 = { x: 0, y: sinh(w) };
   const extents = bodies.map((b) => radialExtent(bodies, b.id));
-  const at: Vec2 = { x: 0, y: 0 };
+  const bands = spec.hazards.map((h) => hazardBand(spec, h));
+  const at = still();
+  let stride = TUNING.laneStep;
   for (let t = 0; t < TUNING.maxLaneSeconds; ) {
-    const beta = 1 / Math.sqrt(1 + p.x * p.x + p.y * p.y);
-    const speed = C_SU * beta * hypot(p.x, p.y);
-    const dt = TUNING.laneStep / Math.max(speed, TUNING.laneStep);
+    const slow = 1 / Math.sqrt(1 + p.x * p.x + p.y * p.y);
+    const beta = slow * hypot(p.x, p.y);
+    const dt = stride / Math.max(C_SU * beta, TUNING.laneStep);
     for (const f of spec.fields) applyField(spec, f, s, p, t, dt);
     t += dt;
-    s.x += C_SU * beta * p.x * dt;
-    s.y += C_SU * beta * p.y * dt;
+    s.x += C_SU * slow * p.x * dt;
+    s.y += C_SU * slow * p.y * dt;
     const d = hypot(s.x, s.y);
     if (d >= radius) return true;
+    // `room` is how far the ship can fly before anything could touch it.
+    let room = spec.fields.length ? 0 : radius;
     for (const b of bodies) {
       if (b.collide === 'none') continue;
       const reach = maxRadius(b) + SHIP_RADIUS_SU + TUNING.laneMargin;
       const e = extents[b.id]!;
-      if (d < e.lo - reach || d > e.hi + reach) continue;
-      bodyPos(bodies, b.id, t, at);
-      if (hypot(at.x - s.x, at.y - s.y) <= reach) return false;
+      const outside = Math.max(e.lo - reach - d, d - e.hi - reach);
+      if (outside > 0) {
+        room = Math.min(room, outside);
+        continue;
+      }
+      bodyState(spec, b.id, t, at);
+      const gap = hypot(at.x - s.x, at.y - s.y) - reach;
+      if (gap <= 0) return false;
+      room = Math.min(room, (gap * beta) / (beta + TUNING.bodyBeta));
     }
-    for (const h of spec.hazards) if (hazardHits(spec, h, s.x, s.y, t)) return false;
+    for (const [i, h] of spec.hazards.entries()) {
+      const outside =
+        Math.max(bands[i]!.lo - d, d - bands[i]!.hi) - SHIP_RADIUS_SU - TUNING.laneMargin;
+      room = Math.min(room, outside);
+      if (outside <= 0 && hazardHits(spec, h, s.x, s.y, t)) return false;
+    }
+    stride = Math.max(TUNING.laneStep, room);
   }
   return false;
 }

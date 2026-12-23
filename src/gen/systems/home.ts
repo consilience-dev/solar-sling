@@ -19,13 +19,25 @@ import {
   planetName,
 } from './kit';
 import { addPickup, type Loot, lootBudget, pickupArc, trailSpots } from './pickups';
+import type { PlanetClass } from './tables';
 import type { GenContext, GenParams } from './types';
+
+interface HomePlanet {
+  class: PlanetClass;
+  radius: number;
+  a: number;
+  /** Where the planet is `at` seconds after entry, rad from +x. */
+  angle: number;
+  at: number;
+  /** Wider than usual where a first-time player needs a forgiving catch. */
+  ring?: number;
+}
 
 const TUNING = {
   radius: 440,
   star: { radius: 18, tempK: 5800 },
   /** Speed on the innermost orbit. The others follow Kepler. */
-  innerBeta: 0.22,
+  innerBeta: 0.24,
   /**
    * `angle` at time `at` puts each planet where the lesson needs it, for a ship that enters the centre
    * lane at the start speed: a swing to the right at 16 s, coreward at 25 s, past the giant at 34 s.
@@ -33,9 +45,9 @@ const TUNING = {
   planets: [
     { class: 'lava', radius: 2.4, a: 80, angle: 2.5, at: 0 },
     { class: 'terran', radius: 3.4, a: 150, angle: -1.49, at: 16 },
-    { class: 'desert', radius: 3.2, a: 225, angle: -0.16, at: 25.4 },
+    { class: 'desert', radius: 3.2, a: 225, angle: -0.16, at: 25.4, ring: 40 },
     { class: 'gasGiant', radius: 7, a: 330, angle: 0.79, at: 33.7 },
-  ] as const,
+  ] satisfies HomePlanet[],
   /** Fuel leads from the second swing to the giant. */
   trail: { x: 246, fromY: 20, step: 20, count: 4 },
   scrapArc: { radius: 11, from: 3.6, span: -2, count: 5 },
@@ -47,14 +59,15 @@ export function homeSystem(node: MapNode, ctx: GenContext): SystemSpec {
   const rng = makeRng(node.seed);
   const d = createDraft(rng, p, 'sunlike', { radius: TUNING.radius, dir: 1 });
   addBody(d, makeStar(rng, { name: d.name, ...TUNING.star, mass: 1 }));
-  const inner = TUNING.planets[0].a;
-  const planets = TUNING.planets.map((o, i) => {
+  const inner = TUNING.planets[0]!.a;
+  const planets = TUNING.planets.map((o: HomePlanet, i) => {
     const body = addBody(
       d,
       makePlanet(rng, { name: planetName(d.name, i), class: o.class, radius: o.radius }),
       -1,
       circular(o.a, keplerBeta(TUNING.innerBeta, inner, o.a), 0, d.dir),
     );
+    if (o.ring) body.anchor!.ringRadius = o.ring;
     aimBody(body, o.angle, o.at);
     return body;
   });

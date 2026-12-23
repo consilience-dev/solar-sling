@@ -13,6 +13,8 @@ export const TABLES = {
 
   stage: {
     radius: [420, 700] as Range,
+    /** Compact systems still get a stage this large, so there is room to turn. */
+    smallest: [420, 480] as Range,
     /** Free space kept between the outermost anchor ring and the rim. */
     rimMargin: 16,
     /** Lane offsets as a fraction of the stage radius. */
@@ -71,6 +73,8 @@ export const TABLES = {
     holeDiskTempK: 12000,
   },
 
+  barycentreRadius: 1,
+
   dock: { radius: 3, holdSeconds: 1.2 },
 
   damage: { planet: 1, star: 2 },
@@ -78,6 +82,11 @@ export const TABLES = {
   star: {
     sunlike: { radius: [14, 26] as Range, tempK: [4200, 7000] as Range, mass: [0.7, 1.4] as Range },
     redDwarf: { radius: [9, 14] as Range, tempK: [2600, 3700] as Range, mass: [0.1, 0.5] as Range },
+    brownDwarf: {
+      radius: [9, 12] as Range,
+      tempK: [2400, 2700] as Range,
+      mass: [0.02, 0.07] as Range,
+    },
   },
 
   planet: {
@@ -136,8 +145,14 @@ export const TABLES = {
     diveChance: [0.2, 0.7] as Range,
   },
 
+  /** How the first swings are lined up for a ship at par. */
+  aim: {
+    /** Miss distance as a share of the anchor ring. */
+    offset: [0.4, 0.75] as Range,
+  },
+
   /** Rapidities a stage may be entered at, relative to par for its tier. */
-  entryW: { below: 0.5, above: 0.5, samples: 5 },
+  entryW: { below: 0.5, above: 0.5, samples: 9 },
 
   regionOrder: [
     'localArm',

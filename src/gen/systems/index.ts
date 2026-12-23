@@ -2,6 +2,7 @@
 import type { ArchetypeId, MapNode } from '@/contracts/galaxy';
 import type { SystemSpec } from '@/contracts/system';
 import { derive, makeRng } from '@/core';
+import { validateSpec } from '@/sim/transit';
 import { binary } from './binary';
 import { binaryBlackHole } from './binaryBlackHole';
 import { blackHole } from './blackHole';
@@ -20,7 +21,6 @@ import { sunlike } from './sunlike';
 import { supernovaRemnant } from './supernovaRemnant';
 import { triple } from './triple';
 import type { ArchetypeDef, GenContext, GenParams } from './types';
-import { validateSpec } from './validate';
 import { whiteDwarf } from './whiteDwarf';
 import { xrayBinary } from './xrayBinary';
 
