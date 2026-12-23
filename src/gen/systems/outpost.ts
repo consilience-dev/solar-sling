@@ -27,7 +27,7 @@ import type { ArchetypeDef, GenParams } from './types';
 
 /**
  * A snack kiosk beside the port lane, which is the default one, so even a poor approach can dock. Everything else stays inside those lanes, so flying
- * straight down the kiosk's lane is always safe and passes the snacks and then the dock.
+ * straight down the kiosk's lane is always safe and passes some fuel and then the dock.
  */
 const TUNING = {
   stageRadius: [420, 460] as const,
@@ -46,8 +46,8 @@ const TUNING = {
     outside: [8, 13] as const,
     height: [-20, 60] as const,
   },
-  /** Snack pods on the lane, before the kiosk. */
-  snacks: { fromY: -190, step: 45, count: 3 },
+  /** Fuel on the lane, before the kiosk, and its share of all fuel here. */
+  welcome: { fromY: -190, step: 30, count: 4, share: 0.3 },
 };
 
 interface Plan {
@@ -133,9 +133,9 @@ function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
   d.dock = dockGoal(kiosk);
 
   const budget = lootBudget(p);
-  const { snacks } = t;
-  for (const spot of trailSpots(lane, snacks.fromY, snacks.step, snacks.count)) {
-    addPickup(d, 'snacks', budget.snacks! / snacks.count, spot);
+  const { welcome } = t;
+  for (const spot of trailSpots(lane, welcome.fromY, welcome.step, welcome.count)) {
+    addPickup(d, 'fuel', (welcome.share * budget.fuel!) / welcome.count, spot);
   }
   sprinklePickups(rng, d, budget);
   return finish(d);

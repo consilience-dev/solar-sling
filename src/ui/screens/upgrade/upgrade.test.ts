@@ -189,7 +189,9 @@ describe('card texts', () => {
       const effect = describeCard(card('upgrade', id, 1, 0, level), run);
       expect(effect.name).toBe(UPGRADES[id].name);
       expect(effect.gain).toMatch(/\d/);
-      expect(effect.change?.to).not.toBe(effect.change?.from);
+      // Without hunger there is nothing for hydroponics to slow, and the shop does not sell it.
+      const isIdle = id === 'hydroponics' && DEFAULT_BALANCE.difficulty.main.hungerMul === 0;
+      if (!isIdle) expect(effect.change?.to).not.toBe(effect.change?.from);
     }
   });
 
@@ -197,7 +199,8 @@ describe('card texts', () => {
     const change = (id: UpgradeId, level: number) =>
       describeCard(card('upgrade', id, 1, 0, level), run);
     expect(change('coolant', 1).gain).toBe('Anchor holds 90° longer');
-    expect(change('coolant', 1).change).toMatchObject({ from: '540°', to: '630°' });
+    const hold = Math.round((DEFAULT_BALANCE.ship.maxTetherAngle * 180) / Math.PI);
+    expect(change('coolant', 1).change).toMatchObject({ from: `${hold}°`, to: `${hold + 90}°` });
     expect(change('tank', 1).change).toMatchObject({ from: '100', to: '125' });
     const reach = DEFAULT_BALANCE.ship.pickupRadius * 1.35;
     const upgraded = { ...run, stats: { ...run.stats, pickupRadius: reach } };

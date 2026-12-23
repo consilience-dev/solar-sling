@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import type { TransitState } from '@/contracts';
+import { transit } from '@/sim';
+import { medalGoals, SpinPower, spinRate } from './power';
+import { flyUntil, HOLD, launch, near } from './shots/flights';
+import { StageFrame } from './stage';
+
+const { fxDock, fxSunlike } = transit;
+
+/** One frame of a swing around planet 3, `ticks` sim ticks long, sampled after `seconds` of holding. */
+function swing(seconds: number, ticks: number): { power: SpinPower; curr: TransitState } {
+  const s = launch(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2));
+  const f = new StageFrame(fxSunlike);
+  const power = new SpinPower();
+  let n = 0;
+  let last = s.t;
+  const { curr } = flyUntil(s, HOLD, (now) => {
+    if (++n % ticks) return false;
+    f.update(now, now, 1);
+    power.update(now, now, f, null, now.t - last);
+    last = now.t;
+    return n >= seconds * 120;
+  });
+  return { power, curr };
+}
+
+describe('SpinPower', () => {
+  it('grows as the line reels in and the ship whirls faster', () => {
+    const early = swing(0.5, 2);
+    const late = swing(3, 2);
+    expect(spinRate(late.curr)).toBeGreaterThan(1.8 * spinRate(early.curr));
+    expect(early.power.level).toBeLessThan(0.3);
+    expect(late.power.level).toBeGreaterThan(0.6);
+    expect(late.power.sweep).toBeGreaterThan(early.power.sweep);
+    expect(late.power.windUp).toBeGreaterThan(early.power.windUp);
+  });
+
+  it('shows the same swing whatever the pace of the game clock', () => {
+    const slow = swing(3, 2).power;
+    const fast = swing(3, 6).power;
+    expect(fast.level).toBeCloseTo(slow.level, 1);
+    expect(fast.sweep).toBeCloseTo(slow.sweep, 1);
+    expect(fast.turned).toBeCloseTo(slow.turned, 0);
+  });
+
+  it('fades the trail after a release and drops the numbers at once', () => {
+    const { power, curr } = swing(3, 2);
+    const free = { ...curr, mode: 0 } as TransitState;
+    const f = new StageFrame(fxSunlike);
+    f.update(free, free, 1);
+    power.update(free, free, f, null, 0.1);
+    expect(power.windUp).toBe(0);
+    expect(power.glow).toBeGreaterThan(0.5);
+    for (let i = 0; i < 5; i++) power.update(free, free, f, null, 0.1);
+    expect(power.glow).toBe(0);
+    expect(power.level).toBeLessThan(0.05);
+  });
+});
+
+describe('medalGoals', () => {
+  const start = { x: 0, y: -200, w: 0.5, bearing: 0 };
+  it('scales with the par and the boost factor of the system', () => {
+    const plain = medalGoals(launch(fxSunlike, start))!;
+    expect(plain.bronze).toBeCloseTo(0.5 * fxSunlike.dwPar, 9);
+    expect(plain.gold).toBeCloseTo(1.6 * fxSunlike.dwPar, 9);
+    const rich = medalGoals(launch(Object.assign({ ...fxSunlike }, { boostFactor: 2 }), start))!;
+    expect(rich.silver).toBeCloseTo(2 * plain.silver, 9);
+  });
+  it('has none where the goal is to dock', () => {
+    expect(medalGoals(launch(fxDock, start))).toBeNull();
+  });
+});

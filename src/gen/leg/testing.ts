@@ -1,15 +1,15 @@
 /** Shared by the tests of this folder. */
-import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type { CruiseHazard, LegSpec } from '@/contracts/cruise';
 import type { GalaxyMap, MapEdge, RegionId } from '@/contracts/galaxy';
 import type { RunLength } from '@/contracts/run';
 import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { hypot } from '@/core/dmath';
+import { BEFORE_PLAYTEST } from '@/sim/before-playtest';
 import { generateMap, outEdges } from '../galaxy';
 import { generateLeg, legTier } from './index';
 import { distanceToLine, linesOf } from './lines';
 
-export const balance = DEFAULT_BALANCE;
+export const balance = BEFORE_PLAYTEST;
 
 export const mapOf = (seed: number, length: RunLength = 'full'): GalaxyMap =>
   generateMap({ seed, difficulty: 'main', length, reason: 'hungry', daily: null }, balance);
