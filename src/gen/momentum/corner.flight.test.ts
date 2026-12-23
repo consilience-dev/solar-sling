@@ -134,7 +134,7 @@ describe('flying the corner', () => {
   it('has no trap: whoever lets go and then points and pushes still gets out', {
     timeout: SLOW,
   }, () => {
-    for (let wait = 8; wait < 44; wait++) {
+    for (let wait = 8; wait < 44; wait += 0.5) {
       const pilot = firstTimer();
       const { s, starHits, isThere } = fly((f) => (f.seconds < wait ? idle() : pilot(f)));
       expect(isThere, `after ${wait} s`).toBe(true);

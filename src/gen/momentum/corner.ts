@@ -37,7 +37,8 @@ const TUNING = {
   whirlpool: {
     inner: 110,
     outer: 480,
-    half: 30,
+    /** Ring 3 reaches 25 cu above it: a thin band to fall through at speed, without any drag. */
+    half: 45,
     /**
      * Outside the shelf the gas goes round at the speed of an orbit. Inside, it goes faster than that, so the
      * lane near the star pays, but only a pilot who pushes toward the star can stay in it.
@@ -56,8 +57,9 @@ const TUNING = {
   /**
    * A wide, slow stream from past ring 4 to the gate. It catches a ship that shot past the ring out of the thin
    * whirlpool, wherever on the lap its pilot woke up, and begins far enough off to leave a drifting ship alone.
+   * An engine makes 75 cu/s against this gas, so a pilot who missed ring 4 can go back up the stream.
    */
-  plume: { after: 200, flow: 80, radius: 250, gas: { drag: 1.6, pull: 200, fuel: 2, edge: 60 } },
+  plume: { after: 200, flow: 55, radius: 250, gas: { drag: 1.6, pull: 200, fuel: 2, edge: 60 } },
   rings: [
     { at: [-450, -60, -850], along: [0, 0, 1], radius: 70 },
     { at: [-370, 0, -100], along: [0, 0, 1], radius: 65 },
