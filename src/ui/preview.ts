@@ -161,7 +161,11 @@ const STOPS: Record<string, [string, Omit<Stop, 'speaker' | 'text'>, Spot | null
     { subject: { kind: 'body', id: 1 }, until: 'anchor' },
     { x: 0.62, y: 0.42, r: 0.17 },
   ],
-  letGo: ['hud-medal', { subject: { kind: 'ship' }, until: 'letGo' }, { x: 0.45, y: 0.5, r: 0.04 }],
+  letGo: [
+    'hud-medal',
+    { subject: { kind: 'release' }, until: 'letGo' },
+    { x: 0.5, y: 0.5, r: 0.17 },
+  ],
   speed: ['hud-medal', { subject: { kind: 'panel', name: 'speed' }, until: 'next' }, null],
   fuelGauge: ['hud-medal', { subject: { kind: 'panel', name: 'fuel' }, until: 'next' }, null],
   rock: [

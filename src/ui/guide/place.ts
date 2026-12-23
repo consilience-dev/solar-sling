@@ -24,6 +24,8 @@ const TUNING = {
   gap: 74,
   minGap: 26,
   edge: 16,
+  /** Air around what the card must not cover. */
+  keep: 8,
   /** The arrow stops this far from both ends, and bends by this share of its length. */
   clear: 9,
   bend: 0.16,
@@ -31,32 +33,53 @@ const TUNING = {
 
 const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(v, high));
 
-/** Beside, under or over the hole: where the most room is left after the card. Sideways wins a tie. */
-export function placeCard(hole: Rect | null, card: Size, view: Size): Point {
+const isTouching = (a: Rect, b: Rect, air: number) =>
+  a.x < b.x + b.w + air && a.x + a.w > b.x - air && a.y < b.y + b.h + air && a.y + a.h > b.y - air;
+
+/**
+ * Beside, under or over the hole: where the most room is left after the card. Sideways wins a tie. The card
+ * slides along the hole, or takes the next best side, rather than lie over `keep`.
+ */
+export function placeCard(
+  hole: Rect | null,
+  card: Size,
+  view: Size,
+  keep: Rect | null = null,
+): Point {
   const { edge, gap, minGap } = TUNING;
   const maxX = Math.max(edge, view.w - card.w - edge);
   const maxY = Math.max(edge, view.h - card.h - edge);
-  if (!hole) return { x: (view.w - card.w) / 2, y: (view.h - card.h) / 2 };
-  const rooms = [
-    { side: 'right', room: view.w - (hole.x + hole.w) - card.w - edge },
-    { side: 'left', room: hole.x - card.w - edge },
-    { side: 'below', room: view.h - (hole.y + hole.h) - card.h - edge },
-    { side: 'above', room: hole.y - card.h - edge },
-  ];
-  const best = rooms.reduce((a, b) => (b.room > a.room ? b : a));
-  const away = clamp(best.room, minGap, gap);
-  const alongX = clamp(hole.x + hole.w / 2 - card.w / 2, edge, maxX);
-  const alongY = clamp(hole.y + hole.h / 2 - card.h / 2, edge, maxY);
-  switch (best.side) {
-    case 'right':
-      return { x: clamp(hole.x + hole.w + away, edge, maxX), y: alongY };
-    case 'left':
-      return { x: clamp(hole.x - away - card.w, edge, maxX), y: alongY };
-    case 'below':
-      return { x: alongX, y: clamp(hole.y + hole.h + away, edge, maxY) };
-    default:
-      return { x: alongX, y: clamp(hole.y - away - card.h, edge, maxY) };
-  }
+  const centre = { x: (view.w - card.w) / 2, y: (view.h - card.h) / 2 };
+  if (!hole) return centre;
+  const roomX = { after: view.w - (hole.x + hole.w), before: hole.x };
+  const roomY = { after: view.h - (hole.y + hole.h), before: hole.y };
+  const away = (room: number) => clamp(room, minGap, gap);
+  const alongX = hole.x + hole.w / 2 - card.w / 2;
+  const alongY = hole.y + hole.h / 2 - card.h / 2;
+  const slideX = keep ? [keep.x - card.w - minGap, keep.x + keep.w + minGap] : [];
+  const slideY = keep ? [keep.y - card.h - minGap, keep.y + keep.h + minGap] : [];
+  const beside = (room: number, xOf: (away: number) => number) => ({
+    room,
+    spots: [alongY, ...slideY].map((y) => ({ x: xOf(away(room)), y })),
+  });
+  const over = (room: number, yOf: (away: number) => number) => ({
+    room,
+    spots: [alongX, ...slideX].map((x) => ({ x, y: yOf(away(room)) })),
+  });
+  const spots = [
+    beside(roomX.after - card.w - edge, (d) => hole.x + hole.w + d),
+    beside(roomX.before - card.w - edge, (d) => hole.x - d - card.w),
+    over(roomY.after - card.h - edge, (d) => hole.y + hole.h + d),
+    over(roomY.before - card.h - edge, (d) => hole.y - d - card.h),
+  ]
+    .sort((a, b) => b.room - a.room)
+    .flatMap((side) => side.spots)
+    .map(({ x, y }) => ({ x: clamp(x, edge, maxX), y: clamp(y, edge, maxY) }));
+  const isFree = (at: Point) => {
+    const box = { ...at, ...card };
+    return !isTouching(box, hole, 0) && !(keep && isTouching(box, keep, TUNING.keep));
+  };
+  return spots.find(isFree) ?? spots[0] ?? centre;
 }
 
 const middle = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });

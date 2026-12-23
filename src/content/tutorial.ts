@@ -89,7 +89,7 @@ export const GUIDE_LINES = {
     speaker: 'pilot',
     text: 'Keep holding this time. We will tell you when to let go.',
   },
-  letGo: { speaker: 'pilot', text: 'Look at our speed climb! Let go now, before the line snaps.' },
+  letGo: { speaker: 'pilot', text: 'The arrow is green: let go now, before the line snaps!' },
   speed: {
     speaker: 'navigator',
     text: 'This is the goal: light speed. The faster we arrive, the better the table.',

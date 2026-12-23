@@ -2,7 +2,7 @@ import './tags.css';
 import { useCallback, useLayoutEffect, useState } from 'preact/hooks';
 import { UI } from '@/content';
 import { useStore, useUi } from '../context';
-import { type Hole, type Size, Spotlight } from '../guide';
+import { type Hole, type Rect, type Size, Spotlight } from '../guide';
 import { CONTROL_KEYS, type Device, SKIP_KEY, useDevice } from './device';
 import type { Spot, Stop, TutorialStore } from './model';
 import { speakerName } from './pictures';
@@ -11,6 +11,8 @@ const TUNING = {
   /** Air between a thing and the edge of the light on it, CSS pixels. */
   air: 10,
   round: 14,
+  /** The drawn saucer, in radii of the ship that hits things. */
+  ship: 2.2,
 };
 
 const windowSize = (): Size => ({ w: window.innerWidth, h: window.innerHeight });
@@ -43,8 +45,15 @@ function holeFor(stop: Stop, spot: Spot | null, view: Size): Hole | null {
   }
   if (!subject || !spot) return null;
   const r = spot.r * view.h + air;
-  return { x: spot.x * view.w - r, y: spot.y * view.h - r, w: 2 * r, h: 2 * r, round: r };
+  return { ...squareAt(spot, view, r), round: r };
 }
+
+const squareAt = ({ x, y }: Spot, view: Size, r: number): Rect => ({
+  x: x * view.w - r,
+  y: y * view.h - r,
+  w: 2 * r,
+  h: 2 * r,
+});
 
 const isSameHole = (a: Hole | null, b: Hole | null) =>
   a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
@@ -66,6 +75,7 @@ interface CardProps {
 function StopCard({ stop, tutorial, device, onSkip }: CardProps) {
   const { syncFocus } = useUi();
   const spot = tutorial.spot.value;
+  const ship = tutorial.ship.value;
   const [view, setView] = useState(windowSize);
   const [hole, setHole] = useState<Hole | null>(null);
 
@@ -100,6 +110,7 @@ function StopCard({ stop, tutorial, device, onSkip }: CardProps) {
       name={speakerName(stop.speaker)}
       text={stop.text}
       hole={hole}
+      keep={ship && squareAt(ship, view, ship.r * view.h * TUNING.ship)}
       view={view}
       isDialog={hasButton}
       skip={

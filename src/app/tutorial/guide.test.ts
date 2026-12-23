@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { GUIDE_LINES } from '@/content';
+import type { TransitState } from '@/contracts';
 import { ShipMode } from '@/contracts';
+import { cruise } from '@/sim';
+import { generatedContent } from '../generated';
 import { InputState } from '../input/state';
+import { runRules } from '../rules';
+import { BALANCE, CONFIG } from '../test-kit';
 import { Coach } from './coach';
 import { LESSON_IDS } from './guide';
 import { createSeenStore, parseSeen, type SeenBackend } from './seen';
@@ -50,7 +55,43 @@ function playHome(
   return { state: s, texts };
 }
 
+/** Home as a new player's first run has it: its first world already pays 0.08 for a tap. */
+function realHome(): TransitState {
+  const rules = runRules(BALANCE, true);
+  const content = generatedContent(BALANCE);
+  const { w, stats, res } = homeState();
+  const spec = content.system(content.map(CONFIG, rules), 0);
+  const lane = spec.entryLanes.findIndex((l) => l.label === 'centre');
+  return sim.create(spec, { lane, w }, stats, res, rules);
+}
+
+/** Flies into the rocks of a flight. The first one that comes close is where `at` says. */
+function meetRock(at: { x: number; y: number }) {
+  const { coach, view } = setUp();
+  const { stats, res, balance } = homeState();
+  const leg = generatedContent(BALANCE).leg(generatedContent(BALANCE).map(CONFIG), 0);
+  const hazards = [{ kind: 'debris' as const, x: 0, y: 0, z: 1500, radius: 12, damage: 1 }];
+  const start = { bearing: 0, w: 1, targetNode: leg.destinations[0]!.nodeId };
+  const s = cruise.cruiseSim.create({ ...leg, hazards, pickups: [] }, start, stats, res, balance);
+  coach.startRun(true);
+  coach.enterMode('cruise');
+  while (s.outcome === null && s.t < 20 && !coach.isHalted) {
+    cruise.cruiseSim.step(s, { yaw: 0, pitch: 0, boost: false });
+    s.x = 0;
+    s.y = 0;
+    coach.see([{ ...at, id: 'hazard0', word: 'ROCK', tone: 'bad', r: 0.05, distance: 9 }], null);
+    coach.afterCruise(s);
+    coach.frame(TICK_SECONDS);
+  }
+  return view.stop.peek()?.text;
+}
+
 describe('the first run', () => {
+  it('points at a rock in plain sight, never at one behind a panel', () => {
+    expect(meetRock({ x: 0.5, y: 0.5 })).toBe(GUIDE_LINES.rock.text);
+    expect(meetRock({ x: 0.5, y: 0.2 })).not.toBe(GUIDE_LINES.rock.text);
+  });
+
   it('teaches to hold, to let go at a good moment, and what the speed is for', () => {
     const kit = setUp();
     const { texts, state } = playHome(kit, 14);
@@ -118,9 +159,8 @@ describe('the first run', () => {
    * Flies home and presses the key at each stop about the line. At first the key goes up again after `held`
    * seconds of flight. After "Keep holding" it stays down until the crew says to let go.
    */
-  function playTaps(kit: ReturnType<typeof setUp>, held: number) {
+  function playTaps(kit: ReturnType<typeof setUp>, held: number, s: TransitState) {
     const { coach, view, devices } = kit;
-    const s = homeState();
     const input = { anchor: false, steer: 0, boost: false, reel: 0 };
     const texts: string[] = [];
     const modes: ShipMode[] = [];
@@ -155,16 +195,28 @@ describe('the first run', () => {
     return { texts, modes };
   }
 
-  it.each([0, 0.1, 0.5])('asks somebody who lets go after %f s to keep holding', (held) => {
-    const { texts, modes } = playTaps(setUp(), held);
-    expect(texts.slice(0, 4)).toEqual([
-      GUIDE_LINES.hold.text,
-      GUIDE_LINES.keepHolding.text,
-      GUIDE_LINES.letGo.text,
-      GUIDE_LINES.speed.text,
-    ]);
-    expect(modes[2]).toBe(ShipMode.Tethered);
-  });
+  const starts = { sample: homeState, real: realHome };
+  it.each([
+    ['sample', 0],
+    ['sample', 0.1],
+    ['sample', 0.5],
+    ['real', 0],
+    ['real', 0.05],
+    ['real', 0.2],
+    ['real', 0.5],
+  ] as const)(
+    'in the %s first system asks who lets go after %f s to keep holding',
+    (home, held) => {
+      const { texts, modes } = playTaps(setUp(), held, starts[home]());
+      expect(texts.slice(0, 4)).toEqual([
+        GUIDE_LINES.hold.text,
+        GUIDE_LINES.keepHolding.text,
+        GUIDE_LINES.letGo.text,
+        GUIDE_LINES.speed.text,
+      ]);
+      expect(modes[2]).toBe(ShipMode.Tethered);
+    },
+  );
 
   it('asks nobody to keep holding who has just let go well', () => {
     const { coach, view, seen } = setUp();
@@ -172,6 +224,12 @@ describe('the first run', () => {
     coach.startRun(true);
     coach.enterMode('transit');
     coach.enterTransit(s);
+    s.mode = ShipMode.Tethered;
+    s.tSweep = 4;
+    s.tBody = 0;
+    s.tWIn = 9;
+    coach.afterTransit(s);
+    s.mode = ShipMode.Free;
     s.events.push({
       type: 'tetherRelease',
       body: 0,

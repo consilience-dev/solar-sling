@@ -6,7 +6,9 @@ import {
   type PerspectiveCamera,
   Points,
   PointsMaterial,
+  Vector2,
   Vector3,
+  type WebGLRenderer,
 } from 'three';
 import type {
   BodyState,
@@ -37,6 +39,16 @@ const TUNING = {
   minGain: 0.02,
   /** Smallest circle around a thing that is pointed at, as a share of the screen height. */
   minSpot: 0.035,
+  /** The drawn saucer with the light around it, and a world with its glow, in radii of what can be hit. */
+  shipGlow: 3.5,
+  worldGlow: 1.6,
+  /** A ship this close to the ring of a world, in ring radii, is lit together with it. */
+  nearRing: 1.1,
+  /**
+   * How far the release arrow and its number reach from the ship, and the room around the number, in pixels
+   * of a picture `lines` high. The arrow does not shrink below `minScale`. Follows `marks.ts`.
+   */
+  arrow: { reach: 210, room: 64, lines: 1080, minScale: 0.62 },
 };
 
 const PICKUP_WORD: Record<ResourceKind, TagWord> = {
@@ -58,6 +70,19 @@ export interface WorldReader {
   follow(ship: Spot | null): void;
 }
 
+/** The smallest circle around both. `r` is a share of the height, so widths are compared by `aspect`. */
+export function around(a: Spot, b: Spot, aspect: number): Spot {
+  const dx = (b.x - a.x) * aspect;
+  const dy = b.y - a.y;
+  const d = Math.hypot(dx, dy);
+  if (d + b.r <= a.r) return a;
+  if (d + a.r <= b.r) return b;
+  const r = (d + a.r + b.r) / 2;
+  const share = (r - a.r) / d;
+  return { x: a.x + (b.x - a.x) * share, y: a.y + dy * share, r };
+}
+
+const size = new Vector2();
 const v = new Vector3();
 const seen = new Vector3();
 
@@ -76,9 +101,11 @@ export function transitWorld(sim: TransitSimApi, reader: WorldReader): TransitLa
     const at = new Float64Array(2);
     const preview: ReleasePreview = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
 
-    const read = (camera: Camera) => {
+    const read = (renderer: WebGLRenderer, camera: Camera) => {
       if (!state) return;
       const { prev, curr, alpha } = state;
+      const { width, height } = renderer.getSize(size);
+      const aspect = width / height;
       const t = prev.t + (curr.t - prev.t) * alpha;
       const ship = {
         x: prev.x + (curr.x - prev.x) * alpha,
@@ -92,6 +119,7 @@ export function transitWorld(sim: TransitSimApi, reader: WorldReader): TransitLa
         return spot;
       };
       const shipSpot = () => spotOf(ship.x, ship.y, SHIP_RADIUS_SU);
+      const shipGlow = () => spotOf(ship.x, ship.y, SHIP_RADIUS_SU * TUNING.shipGlow);
       const far = (x: number, y: number) => Math.hypot(x - ship.x, y - ship.y);
       const candidates: Candidate[] = [];
       const isTied = curr.mode === ShipMode.Tethered;
@@ -166,9 +194,30 @@ export function transitWorld(sim: TransitSimApi, reader: WorldReader): TransitLa
         });
       }
 
+      /** Everything that says why now: the ship, its world, the arrow and what letting go would win. */
+      const releaseSpot = () => {
+        sim.bodyState(curr.spec, curr.tBody, t, body);
+        const all = around(
+          shipGlow(),
+          spotOf(body.x, body.y, body.radius * TUNING.worldGlow),
+          aspect,
+        );
+        if (!sim.releasePreview(curr, preview)) return all;
+        const { reach, room, lines, minScale } = TUNING.arrow;
+        const px = Math.max(1 / lines, minScale / height);
+        const at = shipSpot();
+        const tip = {
+          x: at.x + (Math.sin(preview.bearing) * reach * px) / aspect,
+          y: at.y - Math.cos(preview.bearing) * reach * px,
+          r: room * px,
+        };
+        return around(all, tip, aspect);
+      };
+
       const { subject } = reader;
       let spot: Spot | null = null;
       if (subject?.kind === 'ship') spot = shipSpot();
+      else if (subject?.kind === 'release') spot = releaseSpot();
       else if (subject?.kind === 'pickup' && curr.spec.pickups[subject.id])
         spot = pickupSpot(subject.id);
       else if (subject?.kind === 'body') {
@@ -179,12 +228,15 @@ export function transitWorld(sim: TransitSimApi, reader: WorldReader): TransitLa
             ? target.anchor.ringRadius * curr.stats.anchorRingMul
             : target.radius;
           spot = spotOf(body.x, body.y, reach);
+          // The one that does the grabbing belongs in the picture.
+          if (far(body.x, body.y) <= reach * TUNING.nearRing)
+            spot = around(spot, shipGlow(), aspect);
         }
       }
       reader.follow(shipSpot());
       reader.see(candidates, spot && { ...spot, r: Math.max(spot.r, TUNING.minSpot) });
     };
-    object.onBeforeRender = (_renderer, _scene, camera) => read(camera);
+    object.onBeforeRender = (renderer, _scene, camera) => read(renderer, camera);
 
     return {
       object,

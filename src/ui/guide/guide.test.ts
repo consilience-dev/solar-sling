@@ -28,6 +28,33 @@ describe('place of the card', () => {
     expect(isApart).toBe(true);
   });
 
+  it.each([
+    [
+      { w: 1280, h: 720 },
+      CARD,
+      { x: 560, y: 180, w: 120, h: 120 },
+      { x: 560, y: 420, w: 160, h: 90 },
+    ],
+    [
+      { w: 800, h: 450 },
+      { w: 314, h: 122 },
+      { x: 360, y: 90, w: 100, h: 100 },
+      { x: 350, y: 260, w: 110, h: 70 },
+    ],
+    [
+      { w: 390, h: 844 },
+      { w: 314, h: 122 },
+      { x: 60, y: 260, w: 120, h: 120 },
+      { x: 130, y: 470, w: 150, h: 110 },
+    ],
+  ])('keeps clear of the ship when another place has room: $w', (view, card, hole, ship) => {
+    const at = placeCard(hole, card, view, ship);
+    const isApart = (b: typeof ship) =>
+      at.x >= b.x + b.w || at.x + card.w <= b.x || at.y >= b.y + b.h || at.y + card.h <= b.y;
+    expect(isApart(ship)).toBe(true);
+    expect(isApart(hole)).toBe(true);
+  });
+
   it('draws the arrow from the card to the thing, and none when they touch', () => {
     const hole = { x: 40, y: 20, w: 260, h: 110, round: 14 };
     const arrow = arrowTo(hole, { x: 400, y: 20, ...CARD })!;
