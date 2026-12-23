@@ -5,9 +5,12 @@ import {
   canBind,
   capsOf,
   DEFAULT_KEYS,
-  DEFAULT_PAD,
   keyName,
   PAD_COMMANDS,
+  PAD_PRESETS,
+  padName,
+  padPreset,
+  presetOf,
 } from './bindings';
 
 describe('changing keys', () => {
@@ -35,14 +38,22 @@ describe('changing keys', () => {
 });
 
 describe('changing controller buttons', () => {
+  const pad = padPreset('bumpers');
+
   it('swaps, and leaves the buttons of the page alone', () => {
-    expect(bindPad(DEFAULT_PAD, 'boost', DEFAULT_PAD.dodge)).toMatchObject({
-      boost: DEFAULT_PAD.dodge,
-      dodge: DEFAULT_PAD.boost,
-    });
+    expect(bindPad(pad, 'boost', 0, 1)).toMatchObject({ boost: [1], thrust: [7, 6] });
     for (const button of Object.keys(PAD_COMMANDS)) {
-      expect(bindPad(DEFAULT_PAD, 'boost', Number(button))).toEqual(DEFAULT_PAD);
+      expect(bindPad(pad, 'boost', 0, Number(button))).toEqual(pad);
     }
+  });
+
+  it('gives every button of a preset one meaning, and knows a preset again', () => {
+    for (const name of ['bumpers', 'free'] as const) {
+      const all = Object.values(PAD_PRESETS[name]).flat();
+      expect(new Set(all).size).toBe(all.length);
+      expect(presetOf(padPreset(name))).toBe(name);
+    }
+    expect(presetOf(bindPad(pad, 'boost', 0, 10))).toBe(null);
   });
 });
 
@@ -54,5 +65,12 @@ describe('caps', () => {
     expect(capsOf(DEFAULT_KEYS.up)).toEqual([{ name: 'W', codes: ['KeyW', 'ArrowUp'] }]);
     expect(capsOf(DEFAULT_KEYS.dodge).map((c) => c.name)).toEqual(['F', 'J']);
     expect(['Digit1', 'Semicolon', 'Space'].map(keyName)).toEqual(['1', ';', 'Space']);
+  });
+
+  it('names the buttons as they are printed on each controller', () => {
+    const all = (names: 'xbox' | 'playstation') =>
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((b) => padName(b, names)).join(' ');
+    expect(all('xbox')).toBe('A B X Y LB RB LT RT View Menu');
+    expect(all('playstation')).toBe('Cross Circle Square Triangle L1 R1 L2 R2 Create Options');
   });
 });

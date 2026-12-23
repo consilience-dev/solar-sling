@@ -2,13 +2,21 @@ import '@/ui/fonts';
 import './proto.css';
 import { momentum } from '@/sim';
 import { courseFor, type Flight, gaugesOf, HULL, spentOf, toModel } from './adapter';
+import { Coach } from './coach';
 import { Hud } from './hud';
-import { aim, Controls, type Engine, type Held, noHands, nothingHeld } from './input';
+import { aim, Controls, type Device, type Engine, type Held, noHands, nothingHeld } from './input';
 import { openRealView } from './real-view';
 import type { FlightReport } from './results';
 import { SketchView } from './sketch-view';
 import { Sound } from './sound';
-import { applySettings, loadSettings, type Settings, saveSettings, sliderValues } from './tune';
+import {
+  applySettings,
+  loadSettings,
+  type Settings,
+  saveSettings,
+  sliderValues,
+  turningFor,
+} from './tune';
 import type { FlightView, Gauges } from './view';
 
 const TUNING = {
@@ -21,12 +29,20 @@ const TUNING = {
   /**
    * The model's numbers that this page starts from differently. A full tank: somebody who leans on thrust
    * for the whole flight and takes the wisps on the way should still have control at the last gate. And a
-   * nearer wall: nobody should be able to fly around the outside of a rock belt.
+   * nearer wall: nobody should be able to fly around the outside of a rock belt. Gates give more and hits take
+   * less, so that a flight with a mistake or two in it still ends faster than it began.
    */
-  model: { startFuel: 100, softWall: 550, gateW: 0.15 } satisfies Partial<momentum.FlightTuning>,
+  model: {
+    startFuel: 100,
+    softWall: 550,
+    gateW: 0.15,
+    hitW: 0.1,
+  } satisfies Partial<momentum.FlightTuning>,
   firstSeed: 1,
   /** Seconds to read why the ship is being carried back, in the middle of flying. */
   edgeToast: 4,
+  /** Seconds a card ignores the controller, so that a last dodge does not skip the results. */
+  cardGuard: 0.7,
   /** Seconds the end of a flight is left on screen before the card comes up. */
   cardDelay: 0.6,
   /** Frames at the start of a flight that the frame-time figures leave out. */
@@ -45,6 +61,7 @@ const ENGINE_TOAST: Record<Engine, string> = {
   drive: 'Gravity drive: hold a way to push there, thrust pushes ahead',
 };
 
+const SKIM_TOAST = 'Skim. Dodge is back';
 const EDGE_TOAST = 'Edge of the lane. The current carries you back in';
 
 const share = (w: number): number => Math.tanh(w);
@@ -90,6 +107,7 @@ class Page {
   /** How many of the waiting events the sound has had. */
   private heard = 0;
   private readonly sound = new Sound();
+  private readonly coach = new Coach();
   private readonly bothEngines = TUNING.bothEngines.includes(window.location.hash);
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
   /** A test pilot that flies in place of the hands, for checks and pictures. */
@@ -106,6 +124,11 @@ class Page {
   /** The page lost the keyboard in mid-flight; the flight waits for a key or a click. */
   private paused = false;
   private endedFor = 0;
+  private cardSince = Number.NEGATIVE_INFINITY;
+  /** What the turning was last set for. */
+  private device: Device = 'keys';
+  private padTicks = 0;
+  private ticks = 0;
   /** This flight has been past the soft wall, and the player was told what it does. */
   private edgeTold = false;
   private showFrames = false;
@@ -192,10 +215,13 @@ class Page {
     this.edgeTold = false;
     this.paused = false;
     this.pointing = { rocket: 0, drive: 0 };
+    this.ticks = 0;
+    this.padTicks = 0;
     this.frames = 0;
     this.frameSum = 0;
     this.frameWorst = 0;
     this.hud.resetLadder();
+    this.coach.newFlight();
     this.sound.reset();
     this.begin();
   }
@@ -209,7 +235,7 @@ class Page {
 
   private change(settings: Settings): void {
     this.settings = settings;
-    applySettings(settings, this.tuning);
+    applySettings(settings, this.tuning, this.device);
     this.setControls();
     this.view.setCamera(settings.camera);
     this.view.setPicture(settings.picture);
@@ -223,10 +249,14 @@ class Page {
         this.hud.toast(this.sound.toggle() ? 'Sound off' : 'Sound on', now);
       else if (command === 'frames') this.showFrames = !this.showFrames;
       else if (this.hud.cardUp) {
-        // With a card up, R and Enter start or restart, N takes the next course.
-        if (command === 'again') this.flight.seconds > 0 ? this.restart(this.seed) : this.begin();
-        else if (command === 'next') this.restart(this.seed + 1);
-      } else if (command === 'again') this.restart(this.seed);
+        // With a card up, R, Enter, A and Menu start or restart; N and View take the next course.
+        if (this.controls.device === 'pad' && now - this.cardSince < TUNING.cardGuard) continue;
+        if (command === 'again' || command === 'go') {
+          if (this.flight.seconds > 0) this.restart(this.seed);
+          else this.begin();
+        } else if (command === 'next') this.restart(this.seed + 1);
+      } else if (command === 'go') continue;
+      else if (command === 'again') this.restart(this.seed);
       else if (command === 'next') this.restart(this.seed + 1);
       else if (command === 'camera') {
         this.change({
@@ -265,8 +295,52 @@ class Page {
       this.hands,
     );
     momentum.stepFlight(s, this.pilot ? this.pilot(s) : toModel(this.hands), TUNING.step);
-    for (const event of s.events) this.events.push(event);
+    for (const event of s.events) {
+      this.events.push(event);
+      const { type } = event;
+      if (this.settings.rumble && this.device === 'pad') {
+        if (type === 'hit' || type === 'boost' || type === 'gate') this.controls.shake(type);
+      }
+    }
+    this.ticks += 1;
+    if (this.device === 'pad') this.padTicks += 1;
     this.pointing[this.settings.engine] += TUNING.step;
+  }
+
+  /** Points out what a dodge is for and what brings it back. */
+  private hintDodge(dt: number, now: number): void {
+    const s = this.flight;
+    const isFlying = this.flying && !this.paused && s.outcome === null;
+    const isRinged = isFlying && !this.loading && this.view.rockAhead();
+    this.hud.promptDodge(this.coach.rock(isRinged, s.dodgeReady >= 1, dt));
+    for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {
+      if (event.type !== 'flipReset') continue;
+      this.hud.flashDodge(now);
+      if (this.coach.skim()) this.hud.toast(SKIM_TOAST, now, TUNING.edgeToast);
+    }
+  }
+
+  /** Which of keys and controller is in use, and whether the controller came, went or was pressed. */
+  private followDevice(now: number): void {
+    const { device } = this.controls;
+    const status = this.controls.padStatus();
+    if (device !== this.device) {
+      this.device = device;
+      applySettings(this.settings, this.tuning, device);
+    }
+    this.hud.showDevice(device, status);
+    const news = this.controls.controllerNews();
+    if (news === 'joined') this.hud.toast(`${status.name} connected`, now);
+    if (news === 'left') {
+      this.hud.toast('Controller lost', now);
+      if (this.flying && this.flight.outcome === null) this.paused = true;
+    }
+    if (this.controls.padPressed() && this.paused) {
+      // The press only ends the pause.
+      this.paused = false;
+      this.controls.release();
+      this.controls.commands();
+    }
   }
 
   /**
@@ -274,9 +348,9 @@ class Page {
    * the last frame of many passes `draw` as false for the others.
    */
   frame(dt: number, now: number, draw = true): void {
+    this.controls.read(this.held);
+    this.followDevice(now);
     this.command(now);
-    if (!this.flying) this.controls.read(this.held);
-    if (this.controls.controllerJoined()) this.hud.toast('Controller connected', now);
     const s = this.flight;
     this.hud.showPause(this.paused);
     if (this.flying && !this.paused && !this.loading && s.outcome === null) {
@@ -295,8 +369,12 @@ class Page {
       }
     } else if (s.outcome !== null && !this.hud.cardUp) {
       this.endedFor += dt;
-      if (this.endedFor >= TUNING.cardDelay) this.finish();
+      if (this.endedFor >= TUNING.cardDelay) {
+        this.finish();
+        this.cardSince = now;
+      }
     }
+    this.hintDodge(dt, now);
     // Events wait for the next frame that is drawn, but each is heard once.
     this.sound.frame(s, this.heard > 0 ? this.events.slice(this.heard) : this.events, 0);
     this.heard = this.events.length;
@@ -319,11 +397,12 @@ class Page {
         gates: s.gates,
         gatesOf: s.leg.gates.length,
         engine: this.settings.engine,
+        dodgeReady: s.dodgeReady >= 1,
       },
       now,
     );
     this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
-    this.hud.showKeys(this.controls.seen());
+    this.hud.showKeys(this.controls.seen(), this.controls.stick());
   }
 
   private frameMean(): number {
@@ -345,12 +424,15 @@ class Page {
       ...spentOf(s),
       dodges: s.dodges,
       flipResets: s.flipResets,
+      hints: this.coach.shown,
       entrySpeed: share(s.entryW),
       endSpeed: share(s.w),
       topSpeed: share(s.topW),
       pointing: { ...this.pointing },
       camera: this.settings.camera,
       picture: this.settings.picture,
+      device: this.padTicks > this.ticks / 2 ? 'pad' : 'keys',
+      turning: turningFor(this.settings, this.device),
       frameMean: this.frameMean(),
       frameWorst: this.frameWorst,
       sliders: sliderValues(this.settings),

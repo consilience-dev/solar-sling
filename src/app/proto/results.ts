@@ -16,6 +16,8 @@ export interface FlightReport {
   emptySeconds: number;
   dodges: number;
   flipResets: number;
+  /** How often the page pointed out the dodge. */
+  hints: number;
   /** Speeds as shares of light speed. */
   entrySpeed: number;
   endSpeed: number;
@@ -24,6 +26,9 @@ export interface FlightReport {
   pointing: Record<Engine, number>;
   camera: 'target' | 'ship';
   picture: 'high' | 'medium';
+  /** What flew most of it, and how the turning faded at the end. */
+  device: 'keys' | 'pad';
+  turning: 'tidy' | 'classic';
   frameMean: number;
   frameWorst: number;
   /** The sliders as the flight ended. */
@@ -56,8 +61,9 @@ export function reportLine(r: Readonly<FlightReport>): string {
     `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, gates ${r.gates}/${r.gatesOf}`,
     `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
-    `dodges ${r.dodges}, flip resets ${r.flipResets}`,
+    `dodges ${r.dodges}, flip resets ${r.flipResets}, dodge hints ${r.hints}`,
     `${pointingText(r.pointing)}, ${r.camera} camera`,
+    `${r.device === 'pad' ? 'controller' : 'keys'}, ${r.turning === 'classic' ? 'Rocket League' : 'quick'} turning`,
     `frames ${one(r.frameMean)} ms mean, ${r.frameWorst.toFixed(0)} ms worst, ${r.picture} picture`,
     sliders,
   ].join(' · ');

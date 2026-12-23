@@ -4,7 +4,7 @@ import { DT } from '@/contracts';
 import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import { FlightCamera } from './camera';
-import { closestPass, driftPoint, nextGate, onScreen, type ScreenPoint } from './hud';
+import { asideBy, closestPass, driftPoint, nextGate, onScreen, type ScreenPoint } from './hud';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { BoostTrail } from './trail';
 
@@ -191,6 +191,27 @@ describe('markers', () => {
     const pass = closestPass(rock, pose);
     expect(pass.distance).toBeLessThan(0.5);
     expect(pass.seconds).toBeCloseTo(meet, 1);
+  });
+});
+
+describe('names', () => {
+  it('move to the side that they are on until they are off the ship, and no further', () => {
+    const half = 90;
+    const free = 120;
+    expect(asideBy(400, 0, half, free)).toBe(0);
+    expect(asideBy(0, -300, half, free)).toBe(0);
+    for (const [x, y] of [
+      [0, 0],
+      [-30, 40],
+      [60, -80],
+      [5, 130],
+    ] as const) {
+      const moved = x + asideBy(x, y, half, free);
+      expect(Math.sign(moved)).toBe(x < 0 ? -1 : 1);
+      // The nearest corner of the name is outside the disc.
+      const near = Math.max(0, -y, y - 40);
+      expect(Math.hypot(Math.abs(moved) - half, near)).toBeGreaterThanOrEqual(free);
+    }
   });
 });
 

@@ -4,7 +4,10 @@ flat in vec2 vDash; // dashes per turn, share that is drawn
 flat in float vHalf;
 out vec4 outColor;
 
-void main() {
+in vec3 vScreen;
+uniform vec4 uClear; // a disc on the screen that is kept free: centre and radius in reference px, what is left
+
+void draw() {
   float d = abs(vBand.y) - vHalf;
   float line = 1.0 - smoothstep(-0.5, 0.5, d);
   // A dark edge keeps the ring readable against the white core of the galaxy.
@@ -20,4 +23,10 @@ void main() {
   float a = ink + shade * sqrt(vColor.a);
   if (a * dash < 0.004) discard;
   outColor = vec4(vColor.rgb * ink / a, a * dash);
+}
+
+void main() {
+  draw();
+  float away = distance(vScreen.xy / vScreen.z, uClear.xy);
+  outColor.a *= mix(uClear.w, 1.0, smoothstep(0.8 * uClear.z, uClear.z + 0.001, away));
 }

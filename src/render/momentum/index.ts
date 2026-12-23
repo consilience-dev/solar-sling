@@ -45,6 +45,8 @@ export interface FlightView extends SceneSource {
   setCamera(mode: CameraMode): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
   cameraAxes(): { right: momentum.Dir; up: momentum.Dir };
+  /** A rock has the red ring: the present drift leads into it. */
+  rockAhead(): boolean;
   dispose(): void;
 }
 
@@ -74,6 +76,7 @@ export function createFlightView(host: ViewHost): FlightView {
     const spec = legFor(leg);
     const sparks = new Sparks(ctx);
     const marks = new Marks(ctx);
+    const own = new Marks(ctx);
     const labels = new Labels();
     const made = {
       leg,
@@ -87,12 +90,13 @@ export function createFlightView(host: ViewHost): FlightView {
       sparks,
       fx: new FlightFx(sparks, leg.seed),
       marks,
+      own,
       labels,
-      hud: new FlightHud(marks, labels),
+      hud: new FlightHud(marks, own, labels),
     };
     for (const layer of made.layers) scene.add(layer.object);
     scene.add(made.solids.object, sparks.object, made.motes.object, made.ship.object);
-    scene.add(made.trail.object, marks.object, labels.object);
+    scene.add(made.trail.object, marks.object, own.object, labels.object);
     return made;
   }
 
@@ -105,6 +109,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.sparks.dispose();
     parts.trail.dispose();
     parts.marks.dispose();
+    parts.own.dispose();
     parts.labels.dispose();
     scene.clear();
     parts = null;
@@ -174,6 +179,7 @@ export function createFlightView(host: ViewHost): FlightView {
       chase.mode = mode;
     },
     cameraAxes: () => chase.axes(),
+    rockAhead: () => parts?.hud.threatened ?? false,
     prepare(frame) {
       for (const layer of parts?.layers ?? []) layer.prepare?.(frame);
     },

@@ -40,6 +40,7 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
       setCamera: (mode) => view.setCamera(mode),
       cameraRight: () => view.cameraAxes().right,
       cameraUp: () => view.cameraAxes().up,
+      rockAhead: () => view.rockAhead(),
       resize,
     };
   } catch (error) {

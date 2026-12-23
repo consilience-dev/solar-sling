@@ -9,6 +9,7 @@ out vec2 vP;
 out vec4 vColor;
 flat out vec2 vGlyph;
 flat out float vPx; // half size, px
+out vec3 vScreen; // reference px from the centre times w, and w
 
 void main() {
   vP = position.xy * 1.15;
@@ -23,6 +24,7 @@ void main() {
   if (iPlace.w > 0.5) {
     vPx = iSize.y;
     gl_Position = vec4((iPlace.xy + corner * vPx) * ndcPerPx, 0.0, 1.0);
+    vScreen = vec3(iPlace.xy + corner * vPx, 1.0);
     return;
   }
   vec4 clip = projectionMatrix * viewMatrix * vec4(iPlace.xyz, 1.0);
@@ -33,4 +35,5 @@ void main() {
   vPx = clamp(iSize.x / (uPxPerUnit * clip.w), iSize.y, iSize.z);
   clip.xy += corner * vPx * ndcPerPx * clip.w;
   gl_Position = clip;
+  vScreen = vec3(clip.xy / ndcPerPx, clip.w);
 }

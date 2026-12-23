@@ -3,25 +3,37 @@ import {
   COMMANDS,
   type Command,
   DEFAULT_KEYS,
-  DEFAULT_PAD,
   type KeyBindings,
   PAD_COMMANDS,
   type PadBindings,
+  type PadNames,
+  padPreset,
 } from './bindings';
+import { PadReader, type StickFeel } from './pad';
 
 type Dir = momentum.Dir;
 
-const TUNING = {
-  /** How far a trigger must be pulled to count as held. */
-  trigger: 0.3,
-};
+/** A on a card starts the flight. */
+const GO_BUTTON = 0;
 
-/** How a stick is read. Players of Rocket League expect to set both. */
-export interface StickFeel {
-  /** Stick travel that counts as none, 0 to 1. */
-  deadzone: number;
-  /** Multiplies the stick, so that full turn comes before full travel. */
-  sensitivity: number;
+/** Short shakes of the controller: milliseconds, then the strong and the weak motor from 0 to 1. */
+const RUMBLE = {
+  hit: [200, 1, 0.6],
+  boost: [130, 0, 0.5],
+  gate: [90, 0, 0.35],
+} as const;
+export type Shake = keyof typeof RUMBLE;
+
+/** What the player last used. The page shows its buttons and turns the way that suits it. */
+export type Device = 'keys' | 'pad';
+
+export interface PadStatus {
+  /** `blocked`: the browser or the frame around the page refuses controllers. */
+  state: 'seen' | 'none' | 'blocked';
+  name: string;
+  names: PadNames;
+  /** Its buttons are where a standard controller has them. */
+  standard: boolean;
 }
 
 export type Engine = 'rocket' | 'drive';
@@ -129,41 +141,6 @@ export function heldFromKeys(
   return out;
 }
 
-/** A stick axis with its dead zone taken out, rescaled so that it still reaches 1, then made keener. */
-export function stick(value: number, feel: Readonly<StickFeel>): number {
-  const size = Math.abs(value);
-  if (size <= feel.deadzone) return 0;
-  const travel = (size - feel.deadzone) / (1 - feel.deadzone);
-  return Math.sign(value) * Math.min(1, travel * feel.sensitivity);
-}
-
-const isDown = (button: GamepadButton | undefined): boolean =>
-  button !== undefined && (button.pressed || button.value > TUNING.trigger);
-
-/** A controller's share, added to what the keyboard holds. */
-export function addPad(
-  pad: Pick<Gamepad, 'axes' | 'buttons'>,
-  feel: Readonly<StickFeel>,
-  bound: Readonly<PadBindings>,
-  out: Held,
-): Held {
-  // A trigger counts from part of its travel on, wherever it is bound.
-  const pressed = (i: number): boolean => isDown(pad.buttons[i]);
-  const x = stick(pad.axes[0] ?? 0, feel);
-  const y = -stick(pad.axes[1] ?? 0, feel);
-  const alone = (pressed(bound.rollRight) ? 1 : 0) - (pressed(bound.rollLeft) ? 1 : 0);
-  if (pressed(bound.rollStick)) out.roll = clampUnit(out.roll + x + alone);
-  else {
-    out.x = clampUnit(out.x + x);
-    out.roll = clampUnit(out.roll + alone);
-  }
-  out.y = clampUnit(out.y + y);
-  out.thrust ||= pressed(bound.thrust);
-  out.boost ||= pressed(bound.boost);
-  out.dodge ||= pressed(bound.dodge);
-  return out;
-}
-
 const isField = (target: EventTarget | null): boolean =>
   target instanceof HTMLTextAreaElement ||
   target instanceof HTMLSelectElement ||
@@ -173,9 +150,14 @@ const isField = (target: EventTarget | null): boolean =>
 export class Controls {
   private readonly down = new Set<string>();
   private readonly queue: Command[] = [];
-  private padSeen = false;
-  private padNews = false;
-  private padWas = new Set<number>();
+  private readonly reader = new PadReader();
+  private readonly seenCodes = new Set<string>();
+  private padIndex = -1;
+  private padNews: 'joined' | 'left' | null = null;
+  private padWasPressed = false;
+  private blocked = false;
+  /** What the player last used. */
+  device: Device = 'keys';
   /** Waits for the next key or button instead of flying with it. */
   private listener: { key?: (code: string) => void; button?: (button: number) => void } | null =
     null;
@@ -183,7 +165,7 @@ export class Controls {
   /** How the controller's stick is read; the page's sliders change it. */
   feel: StickFeel = { deadzone: 0.15, sensitivity: 1 };
   keys: Readonly<KeyBindings> = DEFAULT_KEYS;
-  buttons: Readonly<PadBindings> = DEFAULT_PAD;
+  buttons: Readonly<PadBindings> = padPreset('bumpers');
 
   /** Nothing is on the mouse or the trackpad: a palm on a MacBook's trackpad must not fly the ship. */
   constructor() {
@@ -199,6 +181,7 @@ export class Controls {
       const command = COMMANDS[e.code];
       if (!command && !this.isBound(e.code)) return;
       e.preventDefault();
+      this.device = 'keys';
       if (command && !e.repeat) this.queue.push(command);
       this.down.add(e.code);
     });
@@ -219,30 +202,41 @@ export class Controls {
     this.listener = listener;
   }
 
-  /** The keys the page sees as held right now. */
+  /** The keys and controller buttons that the page sees as held right now, by their codes. */
   seen(): ReadonlySet<string> {
-    return this.down;
+    this.seenCodes.clear();
+    for (const code of this.down) this.seenCodes.add(code);
+    for (const code of this.reader.codes) this.seenCodes.add(code);
+    return this.seenCodes;
   }
 
-  /** Lets go of everything, as when the window loses the keyboard. */
+  /** The stick as it stands, right and down positive. */
+  stick(): readonly [x: number, y: number] {
+    return [this.reader.x, this.reader.y];
+  }
+
+  padStatus(): PadStatus {
+    const { name, names, standard } = this.reader;
+    return { state: name ? 'seen' : this.blocked ? 'blocked' : 'none', name, names, standard };
+  }
+
+  /** Lets go of the keys, as when the window loses the keyboard, and of the button that gave a command. */
   release(): void {
     this.down.clear();
+    this.reader.spendCommands();
   }
 
   read(out: Held): Held {
     heldFromKeys(this.down, this.keys, out);
-    const pad = this.pad();
-    if (pad) {
-      if (!this.padSeen) this.padNews = true;
-      this.padSeen = true;
-      addPad(pad, this.feel, this.buttons, out);
-      const now = new Set<number>();
-      pad.buttons.forEach((button, i) => {
-        if (isDown(button)) now.add(i);
-      });
-      for (const i of now) if (!this.padWas.has(i)) this.press(i);
-      this.padWas = now;
-    }
+    const had = this.reader.name !== '';
+    const pads = this.pads();
+    const fresh = this.reader.read(pads, this.feel, this.buttons, out);
+    const has = this.reader.name !== '';
+    if (has !== had) this.padNews = has ? 'joined' : 'left';
+    if (this.reader.active) this.device = 'pad';
+    else if (!has) this.device = 'keys';
+    this.padIndex = this.reader.index;
+    for (const button of fresh) this.press(button);
     return out;
   }
 
@@ -250,18 +244,40 @@ export class Controls {
     if (this.listener?.button) {
       const { button: tell } = this.listener;
       this.listener = null;
+      this.reader.spend(button);
       tell(button);
       return;
     }
-    const command = PAD_COMMANDS[button];
+    this.padWasPressed = true;
+    const command = PAD_COMMANDS[button] ?? (button === GO_BUTTON ? 'go' : undefined);
     if (command) this.queue.push(command);
   }
 
-  /** True once, when a controller is first seen: the browser shows one only after a button is pressed. */
-  controllerJoined(): boolean {
+  /** Once: a controller was first seen, which a browser allows only after a button is pressed, or was lost. */
+  controllerNews(): 'joined' | 'left' | null {
     const news = this.padNews;
-    this.padNews = false;
+    this.padNews = null;
     return news;
+  }
+
+  /** True once after any button of the controller was pressed. */
+  padPressed(): boolean {
+    const was = this.padWasPressed;
+    this.padWasPressed = false;
+    return was;
+  }
+
+  /** Shakes the controller, where the browser can. */
+  shake(kind: Shake): void {
+    const pad = this.pads().find((p) => p?.index === this.padIndex);
+    const [duration, strongMagnitude, weakMagnitude] = RUMBLE[kind];
+    try {
+      pad?.vibrationActuator
+        ?.playEffect('dual-rumble', { duration, strongMagnitude, weakMagnitude })
+        ?.catch(() => {});
+    } catch {
+      // A controller without motors.
+    }
   }
 
   /** The commands pressed since the last call. */
@@ -270,14 +286,14 @@ export class Controls {
   }
 
   /** A page inside a frame may be refused the controllers; the keyboard still works then. */
-  private pad(): Gamepad | null {
+  private pads(): ReadonlyArray<Gamepad | null> {
     try {
-      for (const pad of navigator.getGamepads?.() ?? []) {
-        if (pad?.connected && pad.mapping === 'standard') return pad;
-      }
+      const pads = navigator.getGamepads();
+      this.blocked = false;
+      return pads;
     } catch {
-      return null;
+      this.blocked = true;
+      return [];
     }
-    return null;
   }
 }

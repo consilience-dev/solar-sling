@@ -8,6 +8,8 @@ out vec2 vBand;  // turn 0..1, signed distance from the line in px
 flat out float vHalf;
 out vec4 vColor;
 flat out vec2 vDash;
+uniform float uAspect;
+out vec3 vScreen; // reference px from the centre times w, and w
 
 void main() {
   float a = position.x * 6.28318530718 + iStyle.y;
@@ -27,4 +29,5 @@ void main() {
   vColor = iColor;
   vDash = vec2(iShape.z, iShape.w);
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+  vScreen = vec3(gl_Position.xy * vec2(540.0 * uAspect, 540.0), gl_Position.w);
 }

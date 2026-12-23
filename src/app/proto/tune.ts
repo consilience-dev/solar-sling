@@ -4,11 +4,12 @@ import {
   cleanPad,
   copyKeys,
   DEFAULT_KEYS,
-  DEFAULT_PAD,
   type KeyBindings,
   type PadBindings,
+  type PadNames,
+  padPreset,
 } from './bindings';
-import type { Engine } from './input';
+import type { Device, Engine } from './input';
 
 const TUNING = {
   /** Where one browser keeps the sliders between visits. */
@@ -24,6 +25,8 @@ const TUNING = {
   },
 };
 
+/** `auto`: quick to stop on keys, Rocket League's own on a controller. */
+export type Turning = 'auto' | 'tidy' | 'classic';
 export type CameraMode = 'target' | 'ship';
 /** `medium` draws fewer pixels and a plainer sky, for a computer that runs slow. */
 export type Picture = 'high' | 'medium';
@@ -40,11 +43,14 @@ export interface Settings {
   engine: Engine;
   camera: CameraMode;
   invertPitch: boolean;
-  /** Turning fades as slowly as in Rocket League. */
-  classicTurning: boolean;
+  turning: Turning;
+  /** The controller shakes on a hit, a boost and a gate. */
+  rumble: boolean;
   picture: Picture;
   keys: KeyBindings;
   buttons: PadBindings;
+  /** `auto` goes by the controller in use. */
+  padNames: 'auto' | PadNames;
 }
 
 export type SliderKey = 'thrust' | 'turn' | 'stabiliser' | 'rocks' | 'deadzone' | 'sensitivity';
@@ -123,10 +129,12 @@ export const DEFAULTS: Readonly<Settings> = {
   engine: 'rocket',
   camera: 'target',
   invertPitch: false,
-  classicTurning: false,
+  turning: 'auto',
+  rumble: true,
   picture: 'high',
   keys: copyKeys(DEFAULT_KEYS),
-  buttons: { ...DEFAULT_PAD },
+  buttons: padPreset('bumpers'),
+  padNames: 'auto',
 };
 
 /** Keeps what is of the right kind and in range, and fills the rest from the defaults. */
@@ -141,8 +149,12 @@ export function cleanSettings(saved: unknown): Settings {
   if (from.engine === 'rocket' || from.engine === 'drive') out.engine = from.engine;
   if (from.camera === 'target' || from.camera === 'ship') out.camera = from.camera;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
-  if (typeof from.classicTurning === 'boolean') out.classicTurning = from.classicTurning;
+  if (from.turning === 'auto' || from.turning === 'tidy' || from.turning === 'classic') {
+    out.turning = from.turning;
+  }
+  if (typeof from.rumble === 'boolean') out.rumble = from.rumble;
   if (from.picture === 'high' || from.picture === 'medium') out.picture = from.picture;
+  if (from.padNames === 'xbox' || from.padNames === 'playstation') out.padNames = from.padNames;
   out.keys = cleanKeys(from.keys);
   out.buttons = cleanPad(from.buttons);
   return out;
@@ -165,14 +177,25 @@ export function saveSettings(settings: Readonly<Settings>): void {
   }
 }
 
+/** How the ship turns right now. A stick can feather and players know its feel; a key can only stop. */
+export const turningFor = (
+  settings: Readonly<Settings>,
+  device: Device,
+): Exclude<Turning, 'auto'> => {
+  if (settings.turning !== 'auto') return settings.turning;
+  return device === 'pad' ? 'classic' : 'tidy';
+};
+
 /** Writes the sliders into the model's tuning, which it reads on every tick. */
-export function applySettings(settings: Readonly<Settings>, tuning: momentum.FlightTuning): void {
+export function applySettings(
+  settings: Readonly<Settings>,
+  tuning: momentum.FlightTuning,
+  device: Device = 'keys',
+): void {
   tuning.thrustSide = settings.thrust;
   tuning.turnScale = settings.turn;
   tuning.stabiliser = settings.stabiliser;
-  const { torque, damping } = settings.classicTurning
-    ? TUNING.turning.classic
-    : TUNING.turning.tidy;
+  const { torque, damping } = TUNING.turning[turningFor(settings, device)];
   tuning.pitchTorque = torque[0]!;
   tuning.yawTorque = torque[1]!;
   tuning.rollTorque = torque[2]!;

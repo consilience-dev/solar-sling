@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
-import { bindKey, DEFAULT_KEYS, DEFAULT_PAD } from './bindings';
-import { applySettings, cleanSettings, DEFAULTS, sliderValues } from './tune';
+import { bindKey, DEFAULT_KEYS, padPreset } from './bindings';
+import { applySettings, cleanSettings, DEFAULTS, sliderValues, turningFor } from './tune';
 
 describe('settings', () => {
   it('start from the plan: thrust 120, no stabiliser, Rocket League pointing, target camera', () => {
@@ -37,7 +37,13 @@ describe('settings', () => {
     for (const broken of [{ up: ['KeyW'] }, { ...keys, dodge: ['KeyK', 'KeyJ'] }, 'KeyW', null]) {
       expect(cleanSettings({ keys: broken }).keys).toEqual(DEFAULT_KEYS);
     }
-    expect(cleanSettings({ buttons: { ...DEFAULT_PAD, boost: 3 } }).buttons).toEqual(DEFAULT_PAD);
+    expect(cleanSettings({ buttons: { ...padPreset('free'), boost: [3] } }).buttons).toEqual(
+      padPreset('bumpers'),
+    );
+    // As the page saved them before a button could have a second place.
+    expect(cleanSettings({ buttons: { thrust: 7, boost: 1 } }).buttons).toEqual(
+      padPreset('bumpers'),
+    );
   });
 
   it('reach the model through its tuning', () => {
@@ -45,10 +51,19 @@ describe('settings', () => {
     applySettings({ ...DEFAULTS, thrust: 200, turn: 1.25, stabiliser: 1 }, tuning);
     expect(tuning).toMatchObject({ thrustSide: 200, turnScale: 1.25, stabiliser: 1 });
     expect([tuning.pitchTorque, tuning.pitchDamping]).toEqual([20, 16]);
-    applySettings({ ...DEFAULTS, classicTurning: true }, tuning);
+    applySettings({ ...DEFAULTS, turning: 'classic' }, tuning);
     expect([tuning.pitchTorque, tuning.yawTorque, tuning.rollTorque]).toEqual([12.15, 8.92, 36.08]);
     expect([tuning.pitchDamping, tuning.yawDamping, tuning.rollDamping]).toEqual([2.8, 1.89, 4.47]);
     expect(tuning.stabiliser).toBe(0);
+  });
+
+  it('turn as in Rocket League on a controller and stop quickly on keys, unless one is chosen', () => {
+    expect(turningFor(DEFAULTS, 'pad')).toBe('classic');
+    expect(turningFor(DEFAULTS, 'keys')).toBe('tidy');
+    expect(turningFor({ ...DEFAULTS, turning: 'tidy' }, 'pad')).toBe('tidy');
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings(DEFAULTS, tuning, 'pad');
+    expect(tuning.pitchDamping).toBe(2.8);
   });
 
   it('list only the sliders for the results line', () => {

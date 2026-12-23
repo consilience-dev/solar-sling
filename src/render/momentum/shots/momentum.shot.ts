@@ -32,6 +32,11 @@ export default [
   flight('trail', { seconds: 1.7, hands: (t) => ({ yaw: 0.35 * tap(t, 0.8, 1.7), thrust: true }) }),
   // Rolled over: the belly shows its ring.
   flight('belly', { seconds: 1.4, hands: (t) => ({ roll: tap(t, 0, 0.62) }) }),
+  // The next gate and its name line up behind the ship, and leave it free.
+  flight('covered', {
+    seconds: 4,
+    hands: (t) => ({ engine: 'drive', dirX: -tap(t, 0.8, 1.3), dirY: tap(t, 0.8, 1.7) }),
+  }),
   flight('coast', { seconds: 1.4, hands: (t) => ({ yaw: tap(t, 0, 0.3) }) }),
   flight('trail-boost', {
     after: { type: 'boost', seconds: 0.4 },
