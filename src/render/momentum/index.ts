@@ -19,10 +19,18 @@ import { CruiseSolids } from '../cruise/solids';
 import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { StreamBanks } from './banks';
-import { type CameraMode, type CameraValues, FlightCamera, type UpRule } from './camera';
+import {
+  type CameraMode,
+  type CameraValues,
+  FlightCamera,
+  type FreeLooks,
+  type UpRule,
+} from './camera';
+import { BellyField } from './field';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
 import { FlightHud } from './hud';
+import { Hulls } from './hulls';
 import { Labels } from './labels';
 import { LandmarkStar, starOf } from './landmark';
 import { MistThreads } from './mist';
@@ -39,7 +47,7 @@ type FlightState = momentum.FlightState;
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
-export type { CameraMode, CameraValues, UpRule };
+export type { CameraMode, CameraValues, FreeLooks, UpRule };
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -55,6 +63,10 @@ export interface FlightView extends SceneSource {
   buoysPassed(): number;
   /** Which side of the picture their ring is on, from -1, left, to 1, right. 0 where none is counted. */
   buoySide(): number;
+  /** Which buoy of its ring was passed last, 0 for the farthest out to 5. */
+  buoyStep(): number;
+  /** Where the free camera looks. */
+  setFreeLooks(looks: FreeLooks): void;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
   setDriftWarning(on: boolean): void;
   /**
@@ -132,6 +144,8 @@ export function createFlightView(host: ViewHost): FlightView {
       mist: new MistThreads(ctx, leg),
       gas: new FlowingGas(ctx, leg, star),
       star,
+      hulls: new Hulls(ctx, leg),
+      field: new BellyField(ctx),
       banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
@@ -148,6 +162,8 @@ export function createFlightView(host: ViewHost): FlightView {
       made.banks.object,
       made.mist.object,
       made.gas.object,
+      made.hulls.object,
+      made.field.object,
       made.rings.object,
       made.trail.object,
       marks.object,
@@ -166,6 +182,8 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.rings.dispose();
     parts.mist.dispose();
     parts.gas.dispose();
+    parts.hulls.dispose();
+    parts.field.dispose();
     parts.star?.dispose();
     parts.banks.dispose();
     parts.ship.dispose();
@@ -202,6 +220,8 @@ export function createFlightView(host: ViewHost): FlightView {
         mist,
         gas,
         star,
+        hulls,
+        field,
         banks,
         solids,
         ship,
@@ -271,6 +291,8 @@ export function createFlightView(host: ViewHost): FlightView {
       mist.update(pose.position);
       gas.update(pose.position, dt);
       star?.update(camera, time, dt);
+      hulls.update(pose.position, curr.fieldPress);
+      field.update(pose, curr.fieldPress, dt);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);
@@ -286,6 +308,7 @@ export function createFlightView(host: ViewHost): FlightView {
     },
 
     buoysPassed: () => parts?.rings.passed ?? 0,
+    buoyStep: () => parts?.rings.last ?? 0,
     buoySide: () => parts?.rings.side(camera) ?? 0,
     setDriftWarning(on) {
       late = on;
@@ -302,6 +325,9 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     setRoofRules(rules) {
       Object.assign(chase.roof, rules);
+    },
+    setFreeLooks(looks) {
+      chase.freeLooks = looks;
     },
     setEdgeRush(on) {
       edgeRush = on;

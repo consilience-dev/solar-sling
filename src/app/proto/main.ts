@@ -88,6 +88,8 @@ const ENGINE_TOAST: Record<Engine, string> = {
 
 const SKIM_TOAST = 'Belly skim. Dodge is back';
 const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
+const GLIDE_TOAST = 'Glide. The field carries you while the belly faces the hull';
+const BOUNCE_TOAST = 'Bounce. Come down on the hull more softly to glide';
 const MIST_TOAST = 'Mist. It slows and steadies the ship, and fills the tank';
 const EMPTY_TOAST = 'Tank empty. The reactor alone gives a quarter thrust, up to 160';
 const EDGE_TOAST = 'Edge of the course. The current carries you back in';
@@ -107,11 +109,12 @@ function ownList<T extends { length: number; set(from: T): void; slice(): T }>(
 /** A copy of the state that the model will not touch, for drawing between two ticks. */
 function copyState(into: Flight, from: Readonly<Flight>): void {
   const { nose, up, right, push } = into;
-  const taken = [into.wispTaken, into.orbTaken, into.gateTaken, into.rockHit] as const;
+  const taken = [into.wispTaken, into.orbTaken, into.gateTaken, into.rockHit, into.glided] as const;
   Object.assign(into, from);
   into.wispTaken = ownList(taken[0], from.wispTaken);
   into.orbTaken = ownList(taken[1], from.orbTaken);
   into.gateTaken = ownList(taken[2], from.gateTaken);
+  into.glided = ownList(taken[4], from.glided);
   into.rockHit = ownList(taken[3], from.rockHit);
   for (let i = 0; i < 3; i++) {
     nose[i] = from.nose[i]!;
@@ -300,6 +303,7 @@ class Page {
     view.setCamera(isFreeFlight(this.flight.leg) ? 'free' : settings.camera);
     view.setCameraValues(cameraValues(settings));
     view.setRoofRules({ ring: settings.ringRoof, free: settings.freeRoof });
+    view.setFreeLooks(settings.freeLooks);
     view.setEdgeRush(settings.edgeRush);
   }
 
@@ -425,6 +429,12 @@ class Page {
       if (type === 'mistIn' && this.coach.explain('mist')) {
         this.hud.toast(MIST_TOAST, now, TUNING.edgeToast);
       }
+      if (type === 'glide' && this.coach.explain('glide')) {
+        this.hud.toast(GLIDE_TOAST, now, TUNING.edgeToast);
+      }
+      if (type === 'bounce' && this.coach.explain('bounce')) {
+        this.hud.toast(BOUNCE_TOAST, now, TUNING.edgeToast);
+      }
       if (type === 'empty') this.hud.toast(EMPTY_TOAST, now, TUNING.edgeToast);
       if (type === 'dodgeEmpty') this.hud.toast('Dodge is not back yet', now);
       else if (type === 'flipReset' && cause === 'skim' && this.coach.explain('skim')) {
@@ -495,7 +505,7 @@ class Page {
     this.hintDodge(dt, now);
     // Events wait for the next frame that is drawn, but each is heard once.
     this.sound.frame(s, this.heard > 0 ? this.events.slice(this.heard) : this.events, 0);
-    this.sound.ticks(this.view.buoysPassed(), this.view.buoySide());
+    this.sound.ticks(this.view.buoysPassed(), this.view.buoyStep(), this.view.buoySide());
     this.heard = this.events.length;
     this.undrawn += dt;
     if (draw && !this.loading) {
@@ -560,6 +570,8 @@ class Page {
       distanceResets: s.distanceResets,
       skims: s.skims,
       nearMisses: s.nearMisses,
+      glides: s.glides,
+      bounces: s.bounces,
       stabiliser: this.settings.stabiliser,
       hints: this.coach.shown,
       entrySpeed: share(s.entryW),

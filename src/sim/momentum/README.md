@@ -35,6 +35,9 @@ parts work together:
   `leg.pulls` are heavy things. A rock with a `shove` is solid for good and throws the ship off. The stall and
   the dodge measure against the course, not the gas, and the course goes on pushing during a stall. Only
   `ceiling` limits what it does, not `topSpeed`.
+- `leg.surfaces` are hulls, flat or bent, large enough to land on. The ship's field (`sim/flight/field.ts`) meets one
+  under its belly: a soft landing glides (`s.gliding`), a faster one bounces, a hard one hits. It never pulls and adds
+  no speed. A glide gives the dodge back, once a surface.
 - `predictPath(s, seconds)` flies a copy ahead with hands off, for the marker. `handsOffPilot` does so for a course.
 - A ring with `isBonus` pays like any other, but the star of the rings and the pilots do without it.
 - `STEADY_FLIGHT` is an optional switch to lay over the tuning: slip assist, top speed and fuel rate together.

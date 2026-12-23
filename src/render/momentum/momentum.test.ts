@@ -8,6 +8,7 @@ import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
 import { bankLight } from './banks';
 import { FlightCamera } from './camera';
+import { BellyField } from './field';
 import { FlowingGas, placeIn } from './flowing';
 import {
   asideBy,
@@ -18,6 +19,7 @@ import {
   onScreen,
   type ScreenPoint,
 } from './hud';
+import { Hulls, placeOn } from './hulls';
 import type { Labels } from './labels';
 import { starOf } from './landmark';
 import { isFlowing, MistThreads, mistThere } from './mist';
@@ -186,6 +188,7 @@ describe('cameras', () => {
       const cam = camera();
       const chase = new FlightCamera(cam);
       chase.mode = mode;
+      chase.roof[mode] = 'never';
       const pose = flying(at(0, 0, -200));
       run(chase, pose, at(0, 0, -900), 0.5);
       let last = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
@@ -209,6 +212,8 @@ describe('cameras', () => {
       const cam = camera();
       const chase = new FlightCamera(cam);
       chase.mode = 'free';
+      chase.roof.free = 'gently';
+      chase.freeLooks = 'travel';
       const pose = flying(at(0, 0, -200));
       run(chase, pose, at(0, 0, -900), 0.5);
       if (turned !== 'roll') {
@@ -251,6 +256,7 @@ describe('cameras', () => {
     const cam = camera();
     const chase = new FlightCamera(cam);
     chase.mode = 'free';
+    chase.freeLooks = 'travel';
     const pose = flying(at(0, 141, -141));
     run(chase, pose, at(0, 0, -90000), 1);
     pose.velocity.set(0, 0, 200);
@@ -258,11 +264,48 @@ describe('cameras', () => {
     expect(look(cam).z).toBeGreaterThan(0.99);
   });
 
+  it('follows the nose calmly in the free camera, and never the travel', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    const pose = flying(at(200, 0, 0));
+    run(chase, pose, at(0, 0, -900), 1);
+    expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.1);
+    let last = look(cam);
+    for (let i = 1; i <= 90; i++) {
+      // Half a turn in 0.7 s, faster than the view may go.
+      const a = Math.PI * Math.min(1, i / 42);
+      pose.nose.set(Math.sin(a), 0, -Math.cos(a));
+      run(chase, pose, at(0, 0, -900), 1 / 60);
+      const now = look(cam);
+      expect(now.angleTo(last) * 60).toBeLessThan(Math.PI * 1.001);
+      last = now;
+    }
+    expect((look(cam).angleTo(pose.nose) * 180) / Math.PI).toBeLessThan(10);
+  });
+
+  it('is not turned at all by a roll or by a change of camera, with the galaxy as its up', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    const pose = flying(at(0, 0, -200));
+    run(chase, pose, at(0, 0, -90000), 1);
+    const [sight, up] = [look(cam), top(cam)];
+    for (let i = 0; i < 180; i++) {
+      if (i === 90) chase.mode = 'ring';
+      pose.up.set(Math.sin(i * 0.09), Math.cos(i * 0.09), 0);
+      run(chase, pose, at(0, 0, -90000), 1 / 60);
+      expect(look(cam).angleTo(sight)).toBeLessThan(0.01);
+      expect(top(cam).angleTo(up)).toBeLessThan(0.01);
+    }
+  });
+
   it('keeps the band of the galaxy level through a roll, and past straight up without a jump', () => {
     const cam = camera();
     const chase = new FlightCamera(cam);
     chase.mode = 'free';
     chase.roof.free = 'galaxy';
+    chase.freeLooks = 'travel';
     const pose = flying(at(0, 0, -200));
     pose.up.set(1, 0, 0);
     run(chase, pose, at(0, 0, -90000), 1);
@@ -329,6 +372,7 @@ describe('cameras', () => {
     const cam = camera();
     const chase = new FlightCamera(cam);
     chase.mode = 'free';
+    chase.freeLooks = 'travel';
     const pose = flying(at(200, 0, 0));
     const ring = at(0, 0, -900);
     run(chase, pose, ring, 2);
@@ -668,6 +712,70 @@ describe('flowing gas', () => {
     expect([river, pool, still].map(isFlowing)).toEqual([true, true, false]);
     expect(legFor(leg).hazards.map((h) => h.radius)).toEqual([0, 25]);
     expect(starOf(momentum.makeLeg(3))).toBeNull();
+  });
+});
+
+describe('hulls', () => {
+  const flat: momentum.FlightSurface = {
+    ...{ x: 40, y: -30, z: 500, normal: [0, 0.6, -0.8], along: [0, 0.8, 0.6] },
+    ...{ length: 600, width: 200 },
+  };
+  const all = [flat, { ...flat, bend: -300 }, { ...flat, bend: 400 }];
+
+  it('stand where the model stops a ship, flat, hollow and round', () => {
+    for (const hull of all)
+      for (const [far, beside, high] of [
+        [-250, 90, 12],
+        [0, 0, 0],
+        [180, -60, -8],
+      ] as const) {
+        const { at, out } = placeOn(hull, far, beside, high);
+        const spot = momentum.spotOn(hull, at);
+        expect(spot.height).toBeCloseTo(high, 6);
+        expect(spot.isOver).toBe(true);
+        out.forEach((v, i) => expect(spot.normal[i]).toBeCloseTo(v, 6));
+      }
+  });
+
+  it('are solid on both sides, thinner than the gap that the model keeps, with a frame past the edges', () => {
+    const ctx = {
+      shared: { uTime: { value: 0 } },
+      glsl: (x: string) => x,
+    } as unknown as RenderContext;
+    for (const hull of all) {
+      const { geometry } = new Hulls(ctx, { ...momentum.makeLeg(3), surfaces: [hull] }).object;
+      const place = geometry.getAttribute('position');
+      const normal = geometry.getAttribute('normal');
+      const frame = geometry.getAttribute('aFrame');
+      const sides = new Set<number>();
+      for (let i = 0; i < place.count; i++) {
+        const [x, y, z] = [place.getX(i), place.getY(i), -place.getZ(i)];
+        const spot = momentum.spotOn(hull, { x, y, z });
+        if (frame.getX(i) === 1) {
+          expect(Math.abs(spot.height)).toBeLessThan(3.01);
+          continue;
+        }
+        expect(Math.abs(spot.height)).toBeLessThan(1);
+        const n = [normal.getX(i), normal.getY(i), -normal.getZ(i)];
+        const facing = n.reduce((sum, v, k) => sum + v * spot.normal[k]!, 0);
+        expect(facing * Math.sign(spot.height)).toBeCloseTo(1, 5);
+        sides.add(Math.sign(spot.height));
+      }
+      expect(sides.size).toBe(2);
+    }
+  });
+
+  it('show the field under the belly only while something presses it', () => {
+    const ctx = { shared: { uTime: { value: 0 } } } as unknown as RenderContext;
+    const field = new BellyField(ctx);
+    const pose = createFlightPose();
+    field.update(pose, 0, 0.1);
+    expect(field.object.visible).toBe(false);
+    for (let i = 0; i < 20; i++) field.update(pose, 0.5, 0.1);
+    expect(field.object.visible).toBe(true);
+    const free = field.object.scale.y;
+    for (let i = 0; i < 20; i++) field.update(pose, 1, 0.1);
+    expect(field.object.scale.y).toBeLessThan(free);
   });
 });
 
