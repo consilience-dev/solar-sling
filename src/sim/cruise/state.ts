@@ -54,6 +54,9 @@ export function setHeading(s: CruiseState, x: number, y: number, z: number): voi
 export interface CruiseSimState extends CruiseState {
   /** Seconds of unbroken heavy steering, toward `flowBreakGrace`. */
   _heavySteer: number;
+  /** Current turn rates about the ship's up and right axes, rad/s. Public from contracts v7. */
+  yawRate: number;
+  pitchRate: number;
 }
 
 /** Writes yaw * right + pitch * up, the ship's own sideways axes, with right = (0,1,0) x n and up = n x right. */
@@ -89,6 +92,8 @@ export function create(
     nx: 0,
     ny: 0,
     nz: 1,
+    yawRate: 0,
+    pitchRate: 0,
     w: clamp(start.w, balance.run.minW, balance.run.maxW),
     boostWasDown: false,
     dodgeWasDown: false,
@@ -225,6 +230,8 @@ export function hash(s: CruiseState): number {
     s.flowActive ? 1 : 0,
     s.bestFlow,
     (s as CruiseSimState)._heavySteer,
+    (s as CruiseSimState).yawRate,
+    (s as CruiseSimState).pitchRate,
     s.cleanRings,
     s.demolished,
     s.pickupCount,

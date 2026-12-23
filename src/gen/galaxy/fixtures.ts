@@ -1,7 +1,8 @@
-import { type BalanceConfig, DEFAULT_BALANCE } from '@/contracts/balance';
+import type { BalanceConfig } from '@/contracts/balance';
 import type { ArchetypeId, GalaxyMap, RegionId } from '@/contracts/galaxy';
 import type { RunConfig, RunLength, RunState, StageResult } from '@/contracts/run';
 import { START_RADIUS_LY } from '@/contracts/units';
+import { BEFORE_PLAYTEST } from '@/sim/before-playtest';
 import { layerCount, legTable, parW } from './run-math';
 import { ARCHETYPE_TABLE, previewOf } from './tables';
 
@@ -20,7 +21,7 @@ export function runAt(
   map: GalaxyMap,
   nodeId: number,
   ship: { w: number; snacks: number; hungerMul?: number; flown: boolean },
-  balance: BalanceConfig = DEFAULT_BALANCE,
+  balance: BalanceConfig = BEFORE_PLAYTEST,
 ): RunState {
   const node = map.nodes[nodeId]!;
   const stage: StageResult = {
@@ -81,7 +82,7 @@ export function runAt(
 export function handMap(
   rows: ReadonlyArray<readonly ArchetypeId[]>,
   regions: readonly RegionId[],
-  balance: BalanceConfig = DEFAULT_BALANCE,
+  balance: BalanceConfig = BEFORE_PLAYTEST,
 ): GalaxyMap {
   const total = layerCount('full', balance);
   if (rows.length !== total) throw new Error(`expected ${total} layers`);

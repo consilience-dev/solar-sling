@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { type ShipStats, UPGRADE_IDS, type UpgradeId } from '@/contracts/run';
-import { PERKS } from './perks';
+import { UPGRADE_IDS, type UpgradeId } from '@/contracts/run';
+import { PERKS, type ShipNumbers } from './perks';
 import { shipStats } from './stats';
-import { B } from './test-fixtures';
+import { B, FED } from './test-fixtures';
 
 const levels = (over: Partial<Record<UpgradeId, number>> = {}, fill = 0) =>
   ({ ...Object.fromEntries(UPGRADE_IDS.map((id) => [id, fill])), ...over }) as Record<
@@ -12,7 +12,7 @@ const levels = (over: Partial<Record<UpgradeId, number>> = {}, fill = 0) =>
 const base = B.ship;
 
 /** Stats after levels 1, 2 and 3 of each upgrade, worked out by hand from 07-economy §4. */
-const UPGRADES: Record<UpgradeId, Partial<Record<keyof ShipStats, number[]>>> = {
+const UPGRADES: Record<UpgradeId, Partial<Record<keyof ShipNumbers, number[]>>> = {
   anchor: { anchorRingMul: [1.15, 1.3, 1.45] },
   coolant: { maxTetherAngle: [3.5 * Math.PI, 4 * Math.PI, 4.5 * Math.PI] },
   thrusters: { steerRateMul: [1.2, 1.4, 1.6] },
@@ -29,7 +29,7 @@ const UPGRADES: Record<UpgradeId, Partial<Record<keyof ShipStats, number[]>>> = 
 };
 
 /** Perks that change the ship numbers. The rest must leave them alone. */
-const PERK_EFFECTS: Record<string, Partial<ShipStats>> = {
+const PERK_EFFECTS: Record<string, Partial<ShipNumbers>> = {
   secondBreakfast: { maxSnacks: 9 },
   bumperCar: { bumpers: 1 },
   magnetBoots: { pickupRadius: 4.5 },
@@ -38,9 +38,9 @@ const PERK_EFFECTS: Record<string, Partial<ShipStats>> = {
   oneMoreLine: { maxBoost: 4 },
 };
 
-function expectStats(got: ShipStats, changed: Partial<ShipStats>): void {
+function expectStats(got: ShipNumbers, changed: Partial<ShipNumbers>): void {
   const want = { ...base, ...changed };
-  for (const key of Object.keys(want) as (keyof ShipStats)[]) {
+  for (const key of Object.keys(want) as (keyof ShipNumbers)[]) {
     expect(got[key], key).toBeCloseTo(want[key], 12);
   }
 }
@@ -89,5 +89,13 @@ describe('shipStats', () => {
         expect(value).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('switches hunger off with the difficulty, whatever else is owned', () => {
+    for (const difficulty of ['appetizer', 'main', 'spicy'] as const) {
+      expect(shipStats(levels(), [], difficulty, FED).hungerMul).toBe(0);
+      expect(shipStats(levels({ hydroponics: 3 }), [], difficulty, FED).hungerMul).toBe(0);
+    }
+    expect(shipStats(levels(), [], 'main', FED)).toMatchObject({ reelMul: 1, windMul: 1 });
   });
 });

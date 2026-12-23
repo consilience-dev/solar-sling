@@ -3,18 +3,23 @@ import type { RegionId } from '@/contracts/galaxy';
 import type { AudioApi, GameMode } from '@/contracts/view';
 import { AudioEngine, type Volumes } from './engine';
 import type { FlightParams } from './layers';
-import type { UiSound } from './sfx';
+import type { Medal, UiSound } from './sfx';
 
 export type { FlightParams } from './layers';
-export type { UiSound } from './sfx';
+export type { Medal, UiSound } from './sfx';
 
 const TUNING = { tickMs: 40 };
 
 /** The shared contract plus what the music and the menus need. */
 export interface GameAudio extends AudioApi {
-  /** Pass `dwBest` while tethered, so the hum peaks at the true best moment to let go. */
+  /**
+   * Pass `dwBest` while tethered, so the hum peaks at the true best moment to let go, and `pace`
+   * (sim seconds per real second), so spin clicks and music keep up with the game clock.
+   */
   setParams(p: FlightParams): void;
   playUi(name: UiSound): void;
+  /** Stage-end sting: 1 bronze, 2 silver, 3 gold. 0 is silent. */
+  playMedal(medal: Medal): void;
   /** Region the ship is in; picks the key and mood of the music from the next bar. */
   setRegion(region: RegionId): void;
   /** Run seed. The same seed always plays the same music. */
@@ -80,6 +85,9 @@ export function createAudio(): GameAudio {
     },
     playUi(name) {
       if (ctx?.state === 'running') engine?.playUi(name);
+    },
+    playMedal(medal) {
+      if (ctx?.state === 'running') engine?.playMedal(medal);
     },
     handleEvents(events: readonly GameEvent[]) {
       if (events.length > 0 && ctx?.state === 'running') engine?.handleEvents(events);

@@ -21,5 +21,5 @@ Enforced by `npm run boundaries`.
 
 ## Looking at it
 
-`npm run dev`, then `/src/ui/preview.html?ui=<title|settings|codex|map|upgrade|ending|hud-transit|hud-cruise|hud-danger|pause>`.
+`npm run dev`, then `/src/ui/preview.html?ui=<title|settings|codex|map|map-mid|map-scanner|map-final|upgrade|ending|hud-transit|hud-cruise|hud-danger|pause>`.
 `node tools/ui-shots.mjs --filter <name>` saves the same pages to `out/ui-shots/`. Neither is part of the production build.
