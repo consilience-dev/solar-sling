@@ -38,7 +38,11 @@ describe('the lane that checks.ts calls safe', () => {
       const speeds = entryRapidities(sampleParams(node));
       for (const w of [speeds[0]!, speeds[2]!, speeds[4]!]) {
         const s = fly(spec, lane, w, () => false);
-        expect([s.outcome, s.damageTaken], `seed ${seed}, w ${w}`).toEqual(['exited', 0]);
+        // Drifting slowly past a kiosk docks by itself.
+        expect(s.outcome, `seed ${seed}, w ${w}`).toMatch(
+          id === 'outpost' ? /exited|docked/ : /exited/,
+        );
+        expect(s.damageTaken, `seed ${seed}, w ${w}`).toBe(0);
       }
     }
   });

@@ -3,6 +3,7 @@ import type { SystemSpec } from '@/contracts/system';
 import { atan2, hypot, lerp, makeRng, TAU } from '@/core';
 import {
   addBody,
+  addMoon,
   aimBody,
   anchorFor,
   circular,
@@ -31,7 +32,9 @@ import type { ArchetypeDef, GenParams } from './types';
 const TUNING = {
   stageRadius: [420, 460] as const,
   star: { radius: [10, 14] as const, tempK: [3400, 4600] as const, mass: [0.4, 0.75] as const },
-  planets: [2, 3] as const,
+  planets: [1, 2] as const,
+  /** Chance that the outer planet has a moon. */
+  moonChance: 0.4,
   planetRadius: [2, 3] as const,
   minGap: 4,
   /** Clear space between the outermost planet ring and the kiosk's. */
@@ -110,6 +113,10 @@ function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
     });
     addBody(d, planet, -1, circular(a, keplerBeta(0.1, 60, a), plan.angles[i]!, d.dir));
   });
+  if (rng.chance(t.moonChance)) {
+    const host = d.bodies.at(-1)!;
+    addMoon(d, rng, host, 0, rng.range(...TABLES.planet.moonOrbit) * host.anchor!.ringRadius);
+  }
   sizeToPar(d.bodies, gainTarget(p));
 
   const lane = -TABLES.stage.laneOffset * d.radius;
