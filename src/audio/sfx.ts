@@ -395,6 +395,12 @@ const rumble = (k: Kit, at = 0): void => {
  * Every event type must appear here (the compiler checks it); `null` marks one as silent on purpose.
  */
 export const EVENT_SOUNDS: { [T in GameEventType]: Recipe<EventOf<T>> | null } = {
+  // Silent until the sounds for the flight moves land (#32).
+  dodge: null,
+  dodgeReset: null,
+  demolish: null,
+  flowStart: null,
+  flowEnd: null,
   tetherEngage: (k, e) => {
     // Latch click, then an upward twang; tight rings sound higher.
     const f = k.note(0) * (1 + 0.6 / (1 + Math.max(e.radius, 0) / 20));
