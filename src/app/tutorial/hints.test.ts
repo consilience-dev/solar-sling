@@ -12,7 +12,7 @@ type Kit = ReturnType<typeof setUp>;
 function graduate(): Kit {
   const kit = setUp();
   kit.coach.skip();
-  kit.coach.startRun(true);
+  kit.coach.startRun(true, true);
   return kit;
 }
 
@@ -91,7 +91,7 @@ describe('first-time hints', () => {
         coast(kit, spec);
       flyLeg(kit, cruise.fxHazards);
       holdTooLong(kit);
-      kit.coach.startRun(true);
+      kit.coach.startRun(true, true);
     }
     expect([...shown].sort()).toEqual([...HINT_IDS].sort());
     expect(kit.view.seenHints.peek().size).toBe(HINT_IDS.length);
@@ -153,7 +153,7 @@ describe('what the player has seen', () => {
       },
     };
     const kit = setUp(backend);
-    kit.coach.startRun(true);
+    kit.coach.startRun(true, true);
     kit.coach.skip();
     kit.coach.setAssists({ longPreview: true });
     coast(kit, fxPulsar);
@@ -161,12 +161,12 @@ describe('what the player has seen', () => {
     const later = setUp(backend);
     expect(later.seen.get()).toEqual(kit.seen.get());
     expect(later.view.assists.peek().longPreview).toBe(true);
-    later.coach.startRun(true);
+    later.coach.startRun(true, true);
     const shown = record(later);
     coast(later, fxPulsar);
     expect(shown).not.toContain('beam');
     later.coach.forget('swing');
-    later.coach.startRun(true);
+    later.coach.startRun(true, true);
     expect(later.coach.picksLane).toBe(true);
   });
 

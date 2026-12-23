@@ -212,7 +212,9 @@ function Kiosk({ run, offer, remark, choose }: OfferProps) {
         {isGift && <DoggyBag snacks={doggyBag.value} />}
         {remark && <CrewRemark remark={remark} />}
       </div>
-      <div class="kiosk-shelf">{shelf((card) => card.kind !== 'supply')}</div>
+      <div class="kiosk-shelf" data-point="offers">
+        {shelf((card) => card.kind !== 'supply')}
+      </div>
       <div class="kiosk-counter">
         <h3 class="ui-sr">{TEXT.supplies}</h3>
         {shelf((card) => card.kind === 'supply')}

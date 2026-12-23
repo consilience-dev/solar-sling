@@ -59,8 +59,9 @@ export class Halt {
   /** Every frame while the game stands still, with the real seconds it took. */
   frame(seconds: number, devices: Asked): void {
     const { current } = this;
-    if (!current || current.until === 'next') return;
+    if (!current) return;
     this.age += seconds;
+    if (current.until === 'next') return;
     const { until } = current;
     if (until === 'letGo') {
       if (!devices.asks('anchor') && this.age >= TUNING.minSeconds) this.advance(devices);

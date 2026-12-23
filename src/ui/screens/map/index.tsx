@@ -315,7 +315,7 @@ function Choice({
 
 function Disc({ node }: { node: MapNode }) {
   return (
-    <span class="map-disc">
+    <span class="map-disc" data-point-part>
       <SystemMark id={node.archetype} />
       {node.lifeline && <LifeRing />}
     </span>
@@ -336,7 +336,7 @@ function Ratings({ node, brief }: { node: MapNode; brief?: boolean }) {
 
 function Label({ node, children }: { node: MapNode; children?: ComponentChildren }) {
   return (
-    <span class="map-label">
+    <span class="map-label" data-point-part>
       <span class="map-kind">
         {node.archetype === 'sgrA' ? DINER : ARCHETYPE_NAMES[node.archetype]}
       </span>

@@ -265,7 +265,7 @@ describe('the first system', () => {
     // Both planets are out of reach.
     state.spec = structuredClone(state.spec);
     for (const b of state.spec.bodies) if (b.orbit) b.orbit.a += 2000;
-    kit.coach.startRun(true);
+    kit.coach.startRun(true, true);
     kit.coach.enterMode('transit');
     kit.coach.enterTransit(state);
     const input = { anchor: false, steer: 0, boost: false };
@@ -305,7 +305,7 @@ function fly(dodges: boolean, landmarks?: LegLandmark[]) {
   );
   const pilot = cruise.createAutopilot();
   pilot.reset(s);
-  kit.coach.startRun(true);
+  kit.coach.startRun(true, true);
   kit.coach.enterMode('cruise');
   const lines: string[] = [];
   const input = { yaw: 0, pitch: 0, boost: false, dodge: false };
@@ -361,7 +361,7 @@ describe('a field with a marked gap', () => {
 describe('the shop and the map', () => {
   it('get one sentence each, which leaves by itself', () => {
     const { coach, view } = setUp();
-    coach.startRun(true);
+    coach.startRun(true, true);
     for (const mode of ['upgrade', 'map'] as const) {
       coach.enterMode(mode);
       expect(view.prompt.peek()?.line).toBe(mode);
@@ -376,7 +376,7 @@ describe('flying help', () => {
     const kit = setUp();
     kit.coach.skip();
     kit.coach.setAssists({ [assist]: true });
-    kit.coach.startRun(true);
+    kit.coach.startRun(true, true);
     kit.coach.enterMode('transit');
     return kit;
   };

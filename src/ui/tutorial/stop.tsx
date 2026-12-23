@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useState } from 'preact/hooks';
 import { UI } from '@/content';
 import { useStore, useUi } from '../context';
 import { type Hole, type Size, Spotlight } from '../guide';
-import { CONTROL_KEYS, SKIP_KEY, useDevice } from './device';
+import { CONTROL_KEYS, type Device, SKIP_KEY, useDevice } from './device';
 import type { Spot, Stop, TutorialStore } from './model';
 import { speakerName } from './pictures';
 
@@ -15,14 +15,14 @@ const TUNING = {
 
 const windowSize = (): Size => ({ w: window.innerWidth, h: window.innerHeight });
 
-/** A wrapper without a size of its own is as large as what lies in it. */
+/** A wrapper without a size of its own is as large as the parts of it that are marked as such. */
 function boxOf(el: Element | null) {
   if (!el) return null;
   const own = el.getBoundingClientRect();
   const boxes =
     own.width > 0 && own.height > 0
       ? [own]
-      : [...el.querySelectorAll('*')].map((c) => c.getBoundingClientRect());
+      : [...el.querySelectorAll('[data-point-part]')].map((c) => c.getBoundingClientRect());
   const solid = boxes.filter((b) => b.width > 0 && b.height > 0);
   if (solid.length === 0) return null;
   const x = Math.min(...solid.map((b) => b.left));
@@ -46,6 +46,9 @@ function holeFor(stop: Stop, spot: Spot | null, view: Size): Hole | null {
   return { x: spot.x * view.w - r, y: spot.y * view.h - r, w: 2 * r, h: 2 * r, round: r };
 }
 
+const isSameHole = (a: Hole | null, b: Hole | null) =>
+  a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
+
 const VERB: Partial<Record<Stop['until'], string>> = {
   anchor: 'Hold',
   letGo: 'Let go of',
@@ -53,23 +56,35 @@ const VERB: Partial<Record<Stop['until'], string>> = {
   steer: 'Steer with',
 };
 
-function StopCard({ stop, tutorial }: { stop: Stop; tutorial: TutorialStore }) {
-  const { paused } = useStore();
+interface CardProps {
+  stop: Stop;
+  tutorial: TutorialStore;
+  device: Device;
+  onSkip: () => void;
+}
+
+function StopCard({ stop, tutorial, device, onSkip }: CardProps) {
   const { syncFocus } = useUi();
   const spot = tutorial.spot.value;
   const [view, setView] = useState(windowSize);
   const [hole, setHole] = useState<Hole | null>(null);
-  const skip = useCallback(() => {
-    if (!paused.peek()) tutorial.actions.next(true);
-  }, [tutorial, paused]);
-  const device = useDevice(skip);
 
   useLayoutEffect(() => {
     const resize = () => setView(windowSize());
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, []);
-  useLayoutEffect(() => setHole(holeFor(stop, spot, view)), [stop, spot, view]);
+  useLayoutEffect(() => {
+    // The screen behind may still be moving into place, so its panels are measured until the stop ends.
+    let request = 0;
+    const measure = () => {
+      const next = holeFor(stop, spot, view);
+      setHole((old) => (isSameHole(old, next) ? old : next));
+      if (stop.subject?.kind === 'panel') request = requestAnimationFrame(measure);
+    };
+    measure();
+    return () => cancelAnimationFrame(request);
+  }, [stop, spot, view]);
   useLayoutEffect(syncFocus, [stop, syncFocus]);
 
   const { until } = stop;
@@ -87,7 +102,7 @@ function StopCard({ stop, tutorial }: { stop: Stop; tutorial: TutorialStore }) {
       isDialog={hasButton}
       skip={
         // Out of the tab order: while flying, a focused button would swallow the anchor key.
-        <button type="button" class="stop-skip" tabIndex={-1} onClick={skip}>
+        <button type="button" class="stop-skip" tabIndex={-1} onClick={onSkip}>
           Skip
           {SKIP_KEY.label[device] && <kbd>{SKIP_KEY.label[device]}</kbd>}
         </button>
@@ -119,10 +134,15 @@ function StopCard({ stop, tutorial }: { stop: Stop; tutorial: TutorialStore }) {
 
 /** The game stands still, and somebody from the crew points at one thing. */
 export function StopLayer() {
-  const { tutorial } = useStore();
+  const { tutorial, paused } = useStore();
+  const skip = useCallback(() => {
+    if (tutorial?.stop.peek() && !paused.peek()) tutorial.actions.next(true);
+  }, [tutorial, paused]);
+  // Watched between the stops as well, so a stop names the right keys from its first moment.
+  const device = useDevice(skip);
   const stop = tutorial?.stop.value;
   if (!tutorial || !stop) return null;
-  return <StopCard key={stop.text} stop={stop} tutorial={tutorial} />;
+  return <StopCard key={stop.text} stop={stop} tutorial={tutorial} device={device} onSkip={skip} />;
 }
 
 /** One word beside each thing in the world that is still new. */
