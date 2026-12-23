@@ -6,6 +6,7 @@ import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
+import { halfAngle } from '../worlds';
 import { bankLight, StreamBanks } from './banks';
 import { FlightCamera } from './camera';
 import { BellyField, StallDish } from './field';
@@ -847,7 +848,7 @@ describe('a landmark', () => {
     } as unknown as RenderContext;
     const base = momentum.makeLeg(3);
     const { x, y, z, radius } = base.rocks[2]!;
-    for (const kind of ['station', 'wreck', 'moon', 'riddle']) {
+    for (const kind of ['station', 'wreck', 'moon', 'planet', 'hole', 'riddle']) {
       const landmark = { x, y, z, radius, kind, rock: 2 };
       const drawn = kind !== 'riddle';
       const course = { ...base, landmark };
@@ -859,6 +860,71 @@ describe('a landmark', () => {
       expect(box.getCenter(new Vector3()).distanceTo(new Vector3(x, y, -z))).toBeLessThan(0.01);
       expect(box.getSize(new Vector3()).x / 2 / radius).toBeCloseTo(1, 1);
     }
+  });
+});
+
+describe('the camera near a world that is down', () => {
+  const radius = 1500;
+  const middle = new Vector3(0, radius + 60, 0);
+  const reach = { exact: 2650, double: 750, power: 2 };
+  /** Flies level under the world, nose along the way, and calls back after every frame. */
+  const pass = (
+    hasFloor: boolean,
+    speed: number,
+    each: (cam: PerspectiveCamera, z: number) => void,
+  ) => {
+    const cam = new PerspectiveCamera(70, 16 / 9, 0.5, 60_000);
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    const pose = createFlightPose();
+    pose.position.set(0, 0, 14 * speed);
+    pose.velocity.set(0, 0, -speed);
+    while (pose.position.z > -34 * speed) {
+      pose.position.addScaledVector(pose.velocity, 1 / 60);
+      const width = 2 * halfAngle(pose.position.distanceTo(middle), radius, reach);
+      chase.floor = hasFloor ? { middle, radius, width } : null;
+      chase.update(pose, middle, 1 / 60, 0, 0);
+      each(cam, pose.position.z);
+    }
+  };
+  const up = (cam: PerspectiveCamera) => new Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+
+  it('turns over before the lowest point, slowly, keeps off the ground, and turns back to the galaxy', () => {
+    let last: Vector3 | null = null;
+    let fastest = 0;
+    let nearest = Number.POSITIVE_INFINITY;
+    let atLowest = 0;
+    let end = 0;
+    pass(true, 330, (cam, z) => {
+      const now = up(cam);
+      if (last) fastest = Math.max(fastest, now.angleTo(last) * 60);
+      last = now;
+      nearest = Math.min(nearest, cam.position.distanceTo(middle));
+      if (z > 0) atLowest = now.y;
+      end = now.y;
+    });
+    expect(atLowest).toBeLessThan(-0.95);
+    // 30 degrees a second, and the tilt of the view toward the ground on top.
+    expect((fastest * 180) / Math.PI).toBeLessThan(36);
+    expect(nearest).toBeGreaterThan(radius);
+    expect(Math.abs(end)).toBeGreaterThan(0.95);
+  });
+
+  it('does nothing where the course has no such world', () => {
+    pass(false, 330, (cam) => expect(up(cam).y).toBeGreaterThan(0.99));
+  });
+
+  it('shortens its arm rather than enter the ground', () => {
+    const cam = new PerspectiveCamera(70, 16 / 9, 0.5, 60_000);
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    const pose = createFlightPose();
+    // Nose straight away from a world whose ground is right behind the ship.
+    pose.position.set(0, 0, 0);
+    const behind = new Vector3(0, 0, radius + 5);
+    chase.floor = { middle: behind, radius, width: 3 };
+    chase.update(pose, behind, 1 / 60, 0, 0);
+    expect(cam.position.distanceTo(behind)).toBeCloseTo(radius + 2, 3);
   });
 });
 
