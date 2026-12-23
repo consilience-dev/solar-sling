@@ -240,7 +240,8 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
       expect(survived(s) && s.w > w, `seed ${seed}: safe swing`).toBe(true);
       const eights = searchPlans(spec, CENTRE, w, {
         grid: 0.05,
-        beam: 40,
+        // The reel makes a swing fast, so few of the tested release times lead to the second hole.
+        beam: 120,
         eights: true,
         enough: 2.5 * SAMPLE_CONTEXT.dwPar,
       }).filter((plan) => plan.damage === 0);
