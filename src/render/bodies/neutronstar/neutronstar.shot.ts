@@ -1,5 +1,8 @@
 import {
+  type BufferGeometry,
   type Camera,
+  CircleGeometry,
+  type Color,
   Mesh,
   MeshBasicMaterial,
   OrthographicCamera,
@@ -161,6 +164,39 @@ const shots: ShotDef[] = [
         time: 5,
         modeBlend: 1,
         stars: [{ visual: PULSAR, spin: 0.5 }],
+      }),
+  },
+  {
+    // As the flight courses place it: 38 cu across the radius, with its flyby ring at 92 cu and pickups
+    // between the two. The ring and the pickups must stay readable.
+    id: 'ns-flight-rogue',
+    expect,
+    setup: (shot) =>
+      draw(shot, {
+        camera: chase(shot, 330, 75),
+        palette: 'amber',
+        time: 5,
+        modeBlend: 1,
+        stars: [{ visual: PULSAR, radius: 38, spin: 0.5 }],
+        dress(scene) {
+          const mark = (geometry: BufferGeometry, color: Color, x: number, y: number) => {
+            const mesh = new Mesh(geometry, new MeshBasicMaterial());
+            mesh.material.color.copy(color);
+            mesh.position.set(x, y, 0);
+            scene.add(toOverlay(mesh));
+          };
+          mark(new RingGeometry(91.2, 92.8, 160), GAME_COLORS.gain, 0, 0);
+          for (const [i, color] of [
+            GAME_COLORS.fuel,
+            GAME_COLORS.snacks,
+            GAME_COLORS.scrap,
+            GAME_COLORS.exotic,
+          ].entries()) {
+            const angle = 0.9 + (i * Math.PI) / 2;
+            const at = 66 + 4 * i;
+            mark(new CircleGeometry(5, 24), color, at * Math.cos(angle), at * Math.sin(angle));
+          }
+        },
       }),
   },
   {
