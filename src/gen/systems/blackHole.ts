@@ -25,6 +25,7 @@ import {
   makeCompact,
   makePlanet,
   makeStar,
+  parEntryW,
   planetName,
   sizeToPar,
   starName,
@@ -218,12 +219,10 @@ function layOut(rng: Rng, p: GenParams, paired: boolean): SystemSpec | null {
 const RISKY_LANES = [2, 0];
 
 /** Whatever lane a beginner takes: a plain swing kills in none, and coasting does no harm in the default one. */
-function isKind(full: SystemSpec, p: GenParams): boolean {
-  // Pickups change nothing here and cost time.
-  const spec = { ...full, pickups: [] };
+function isKind(spec: SystemSpec, p: GenParams): boolean {
   return (
     RISKY_LANES.every((lane) => plainRun(spec, p, lane, true).outcome === 'exited') &&
-    plainRun(spec, p, 0, false).damageTaken === 0
+    plainRun(spec, p, 0, false, parEntryW(p), true).damageTaken === 0
   );
 }
 

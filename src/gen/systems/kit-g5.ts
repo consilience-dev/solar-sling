@@ -115,7 +115,8 @@ export function meetInLanes(
 
 /**
  * Flies a beginner's run, at par speed unless told otherwise: hold the anchor from the start, swing the first body in reach for
- * a quarter turn, let go and coast to the end. Without `swing` the ship only coasts.
+ * a quarter turn, let go and coast to the end. Without `swing` the ship only coasts. Pickups are left out,
+ * and `untilHurt` ends the flight at the first damage: both save time.
  */
 export function plainRun(
   spec: SystemSpec,
@@ -123,14 +124,16 @@ export function plainRun(
   lane: number,
   swing: boolean,
   w = parEntryW(p),
+  untilHurt = false,
 ): TransitState {
   const { ship, run } = p.balance;
   const entry = { lane, w };
-  const s = transitSim.create(spec, entry, ship, { ...run.start }, p.balance);
+  const s = transitSim.create({ ...spec, pickups: [] }, entry, ship, { ...run.start }, p.balance);
   let anchor = swing;
   for (let i = 0; i < TUNING.maxTicks && !s.outcome; i++) {
     if (s.tethers > 0 && s.tSweep >= PI / 2) anchor = false;
     transitSim.step(s, { anchor, steer: 0, boost: false });
+    if (untilHurt && s.damageTaken > 0) break;
   }
   return s;
 }

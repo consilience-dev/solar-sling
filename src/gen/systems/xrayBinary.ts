@@ -287,7 +287,7 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   for (let i = 0; i < TUNING.tries; i++) {
     const spec = layOut(rng.fork(i), p);
     // Flown without pickups, which only cost time here.
-    if (spec && plainRun({ ...spec, pickups: [] }, p, 0, true).outcome === 'exited') return spec;
+    if (spec && plainRun(spec, p, 0, true).outcome === 'exited') return spec;
   }
   return fallback(p);
 }
