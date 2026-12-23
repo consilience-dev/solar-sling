@@ -23,6 +23,30 @@ export default [
     seconds: 1.5,
     hands: (t) => ({ engine: 'drive', dirX: t > 0.8 ? -0.8 : 0, dirY: t > 0.8 ? 0.6 : 0 }),
   }),
+  // The jet goes left, so the ship was thrown right.
+  flight('dodge', {
+    after: { type: 'dodge', seconds: 0.08 },
+    hands: (t) => ({ dodge: t > 1, dirX: 1, dirY: 0.3 }),
+  }),
+  // Turning while the engine burns bends the trail.
+  flight('trail', { seconds: 1.7, hands: (t) => ({ yaw: 0.35 * tap(t, 0.8, 1.7), thrust: true }) }),
+  // Rolled over: the belly shows its ring.
+  flight('belly', { seconds: 1.4, hands: (t) => ({ roll: tap(t, 0, 0.62) }) }),
+  // The next gate and its name line up behind the ship, and leave it free.
+  flight('covered', {
+    seconds: 4,
+    hands: (t) => ({ engine: 'drive', dirX: -tap(t, 0.8, 1.3), dirY: tap(t, 0.8, 1.7) }),
+  }),
+  flight('coast', { seconds: 1.4, hands: (t) => ({ yaw: tap(t, 0, 0.3) }) }),
+  flight('trail-boost', {
+    after: { type: 'boost', seconds: 0.4 },
+    hands: (t) => ({
+      yaw: tap(t, 0, 0.25),
+      pitch: tap(t, 0, 0.12),
+      boost: t > 1.1,
+      thrust: t > 0.8,
+    }),
+  }),
   flight('field', { seconds: 9, pilot: momentum.carefulPilot() }),
   flight('fast', { seconds: 9, w: 2.4, pilot: momentum.carefulPilot() }),
   // The rock on the ship's path has its red outline.

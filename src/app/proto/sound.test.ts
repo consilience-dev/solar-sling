@@ -38,6 +38,13 @@ describe("the prototype's events as the game's sounds", () => {
     expect(types).toEqual(['ringPass', 'boost', 'dodge', 'dodgeReset', 'fuelEmpty']);
   });
 
+  it('gives a stall the sound of a dodge, and its return by distance that of a reset', () => {
+    const types = toGameEvents([{ type: 'stall' }, { type: 'dodgeReady' }], 4, 0).map(
+      (e) => e.type,
+    );
+    expect(types).toEqual(['dodge', 'dodgeReset']);
+  });
+
   it('ends a flight as an arrival, a tow or a wreck', () => {
     expect(toGameEvents([{ type: 'arrive' }], 4, 0)[0]).toMatchObject({
       type: 'arrive',

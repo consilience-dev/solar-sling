@@ -11,6 +11,7 @@ import {
   type PerspectiveCamera,
   PlaneGeometry,
   ShaderMaterial,
+  Vector4,
 } from 'three';
 import type { ResourceKind } from '@/contracts';
 import { toOverlay } from '../core/overlay';
@@ -109,9 +110,10 @@ export class Marks {
   private readonly glyphs: Instances;
   private readonly pxPerUnit: IUniform<number> = { value: 1 };
   private readonly aspect: IUniform<number> = { value: 1 };
+  private readonly free: IUniform<Vector4> = { value: new Vector4(0, 0, 0, 1) };
 
   constructor(ctx: RenderContext) {
-    const uniforms = { uPxPerUnit: this.pxPerUnit, uAspect: this.aspect };
+    const uniforms = { uPxPerUnit: this.pxPerUnit, uAspect: this.aspect, uClear: this.free };
     const material = (vertexShader: string, fragmentShader: string) =>
       new ShaderMaterial({
         glslVersion: GLSL3,
@@ -157,6 +159,10 @@ export class Marks {
     const halfHeight = Math.tan((camera.fov * Math.PI) / 360);
     this.pxPerUnit.value = halfHeight / (TUNING.referenceHeight / 2);
     this.aspect.value = camera.aspect;
+  }
+  /** Fades everything inside a disc on the screen to `left`. Reference pixels from the centre. */
+  keepClear(x: number, y: number, radius: number, left: number): void {
+    this.free.value.set(x, y, radius, left);
   }
   end(): void {
     this.hoops.upload();

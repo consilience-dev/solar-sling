@@ -47,7 +47,8 @@ export function toGameEvents(
       out.push({ type: 'ringPass', destination: 0, index: id, clean: true });
     else if (e.type === 'boost') out.push({ type: 'boost', dw: TUNING.boostW, oberth: 1 });
     else if (e.type === 'dodge') out.push({ type: 'dodge', ...at });
-    else if (e.type === 'flipReset') out.push({ type: 'dodgeReset' });
+    else if (e.type === 'stall') out.push({ type: 'dodge', ...at });
+    else if (e.type === 'flipReset' || e.type === 'dodgeReady') out.push({ type: 'dodgeReset' });
     else if (e.type === 'empty') out.push({ type: 'fuelEmpty' });
     else if (e.type === 'arrive' || e.type === 'miss') {
       const missed = e.type === 'miss';

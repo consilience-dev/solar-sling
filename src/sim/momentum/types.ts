@@ -243,6 +243,8 @@ export interface FlightTuning {
   pitchDamping: number;
   yawDamping: number;
   rollDamping: number;
+  /** The share of the roll's damping that stays with the stick held right over. 1 is Rocket League's. */
+  rollDampingHeld: number;
   /** Scales top rate and torque together, for one slider. */
   turnScale: number;
   /** 0 to 1: how firmly a coasting ship stops drifting across its nose. 0 is true momentum. */

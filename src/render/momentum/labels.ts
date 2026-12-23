@@ -63,6 +63,12 @@ export class Labels {
     sprite.visible = true;
   }
 
+  /** Half the width of a sign, in reference pixels (540 from the middle to the top). */
+  halfWidth(text: string, color: string): number {
+    const image = this.texture(text, color).image as { width: number; height: number };
+    return (540 * TUNING.size * image.width) / image.height;
+  }
+
   private texture(text: string, color: string): Texture {
     const key = `${text}|${color}`;
     const known = this.textures.get(key);

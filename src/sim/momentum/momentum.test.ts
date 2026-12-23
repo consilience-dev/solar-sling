@@ -192,6 +192,18 @@ describe('turning', () => {
     expect(s.yawRate).toBeLessThan(-0.5);
   });
 
+  it("reaches full roll in Rocket League's time when its damping stays on", () => {
+    const seconds = (rollDampingHeld: number): number => {
+      const tuning = { rollTorque: 36.08, rollDamping: 4.47, rollDampingHeld };
+      const s = launch({}, tuning);
+      while (s.rollRate < 5.499) hold(s, { roll: 1 }, DT);
+      return s.seconds;
+    };
+    // (36.08 / 4.47) (1 - exp(-4.47 t)) = 5.5 at t = 0.256 s. Without the damping it is 5.5 / 36.08.
+    expect(Math.abs(seconds(1) - 0.256)).toBeLessThan(0.01);
+    expect(Math.abs(seconds(0) - 0.152)).toBeLessThan(0.01);
+  });
+
   it('keeps its axes square through a long tumble', () => {
     const s = launch({ length: 1e6 });
     hold(s, { pitch: 1, yaw: 0.7, roll: -1 }, 60);
