@@ -17,7 +17,15 @@ import {
 } from '../components/icons';
 import { useStore } from '../context';
 import type { FlightHud } from '../cruise-moves';
-import { formatBeta, formatGamma, formatInt, formatLy, formatRations, fraction } from '../format';
+import {
+  formatBeta,
+  formatGamma,
+  formatInt,
+  formatLy,
+  formatPieces,
+  formatRations,
+  fraction,
+} from '../format';
 
 const TUNING = {
   /** Right end of the speed bar. */
@@ -369,7 +377,7 @@ function SuppliesBlock() {
 }
 
 function CargoBlock() {
-  const scrap = useHud((h) => formatInt(h.scrap));
+  const scrap = useHud((h) => formatPieces(h.scrap));
   const exotic = useHud((h) => formatInt(h.exotic));
   const stars = useHud((h) => (h.stars === undefined ? null : formatInt(h.stars)));
   return (
