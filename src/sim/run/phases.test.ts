@@ -151,6 +151,7 @@ describe('Transit', () => {
     api.beginTransit(run, makeSpec(0), 1, B);
     const entry = api.beginTransit(run, makeSpec(0), 1, B);
     expect(entry.w).toBeCloseTo(0.32, 12);
+    expect(api.entryRapidity(run, B)).toBe(entry.w);
     const stage = api.applyTransitResult(
       run,
       map,
