@@ -1,37 +1,9 @@
-/** Runs after every build: dist/ must be self-contained and fit the artifact host's limits. */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import { findExternalUrls } from './dist-rules.mjs';
+/** Runs after every release build: size budgets, and nothing that would break it on another host. */
+import { checkSizes, findProblems, MIB, readBuild, report } from './dist-files.mjs';
 
-const MIB = 1024 * 1024;
-const LIMITS = { files: 256, fileBytes: 32 * MIB, totalBytes: 64 * MIB };
+const MB = 1e6;
+const BUDGET = { files: 256, fileBytes: 32 * MIB, totalBytes: 6 * MB, jsGzipBytes: 1.6 * MB };
 
-const dist = join(import.meta.dirname, '..', 'dist');
-if (!existsSync(dist)) throw new Error('dist/ is missing, run npm run build');
-const files = readdirSync(dist, { recursive: true, withFileTypes: true })
-  .filter((e) => e.isFile())
-  .map((e) => join(e.parentPath, e.name));
-
-const problems = [];
-let total = 0;
-for (const f of files) {
-  const name = relative(dist, f);
-  const { size } = statSync(f);
-  total += size;
-  if (size > LIMITS.fileBytes) problems.push(`${name}: larger than 32 MiB`);
-  if (/\.(html|js|css|json|svg)$/.test(name)) {
-    const text = readFileSync(f, 'utf8');
-    for (const url of findExternalUrls(text)) problems.push(`${name}: external URL ${url}`);
-    if (name.endsWith('.html') && /\b(?:src|href)="\//.test(text)) {
-      problems.push(`${name}: absolute path, the build must work from any folder`);
-    }
-  }
-}
-if (files.length > LIMITS.files) problems.push(`${files.length} files, the limit is 256`);
-if (total > LIMITS.totalBytes) problems.push('dist/ is larger than 64 MiB');
-
-for (const p of problems) console.error(p);
-console.log(
-  `dist: ${files.length} files, ${(total / MIB).toFixed(2)} MiB, ${problems.length} problem(s)`,
-);
-process.exit(problems.length > 0 ? 1 : 0);
+const files = readBuild('dist');
+const ok = report('dist', checkSizes(files, BUDGET), findProblems(files));
+process.exit(ok ? 0 : 1);

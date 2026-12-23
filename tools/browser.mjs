@@ -16,11 +16,19 @@ export const launch = () =>
     ],
   });
 
+/** Builds with the shot harness included, into a folder of its own so it never replaces a release. */
 export async function buildAndServe() {
-  await build({ root: ROOT, logLevel: 'warn' });
+  const outDir = 'out/site';
+  await build({ root: ROOT, mode: 'harness', logLevel: 'warn', build: { outDir } });
+  return serve(outDir);
+}
+
+/** Serves a finished build. */
+export async function serve(outDir) {
   const server = await preview({
     root: ROOT,
     logLevel: 'warn',
+    build: { outDir },
     preview: { host: '127.0.0.1', port: 4180, strictPort: false, open: false },
   });
   const url = server.resolvedUrls?.local[0];
