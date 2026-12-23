@@ -94,6 +94,8 @@ const TUNING = {
   snack: { r: 3.6, angVel: 0.4, closeChance: [0.25, 0.7] as const },
   /** Harvest arcs around the hole itself, in the disc, with this share of the fuel and scrap. */
   arcs: { least: 4.3, share: 0.35 },
+  /** Loot on the arcs of the three gates, relative to a body of the inner chain. */
+  gateWorth: 0.5,
   /** Layouts drawn, until one forgives a beginner in every lane. */
   tries: 8,
   /** A plain stage with two planets. It needs no search, so it always works. */
@@ -186,7 +188,7 @@ function addLoot(d: Draft, rng: Rng, hole: BodySpec): void {
   if (budget.snacks && rng.chance(between(snack.closeChance, d.tier))) {
     stock(d, 'snacks', budget.snacks, circle(snack.r, snack.angVel, pieces(budget, 'snacks')));
   }
-  const around = harvestArcs(d, rng, hole, { least: arcs.least * h });
+  const around = harvestArcs(d, rng, hole, { least: arcs.least * h, count: 1 });
   const part = { fuel: arcs.share * (budget.fuel ?? 0), scrap: arcs.share * (budget.scrap ?? 0) };
   fillArcs(d, around, part, () => ['fuel', 'scrap'] as const);
 }
@@ -215,7 +217,9 @@ function layOut(rng: Rng, p: GenParams, paired: boolean): SystemSpec | null {
   if (!chains) return null;
   addWell(d, hole!, rng.range(...t.bend));
   addLoot(d, rng, hole!);
-  chainPickups(rng, d, chains, lootBudget(p));
+  // Every lane's first swing has something to collect, so that no way through comes out empty.
+  const gates = chains.gates.map((body) => ({ body, worth: t.gateWorth }));
+  chainPickups(rng, d, chains, lootBudget(p), gates);
   return finish(d);
 }
 
