@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { momentum } from '@/sim';
+import { ghosts, momentum } from '@/sim';
 import { noHands } from '../controls/input';
 import {
+  buildCourse,
+  chooseCourse,
   clockFor,
   courseFor,
   FREE_FLIGHT,
@@ -77,5 +79,25 @@ describe('free flight', () => {
 
   it('leaves the clock of a course alone', () => {
     expect(clockFor(courseFor(1, 1))).toBe(momentum.FLIGHT_TUNING.clock);
+  });
+});
+
+describe('a recorded flight', () => {
+  it('can be flown again from its code alone, on the course that the code names', () => {
+    const choice = chooseCourse(1, 1.25);
+    const flight = momentum.createFlight(buildCourse(choice), 0.8);
+    const recorder = new ghosts.FlightRecorder(flight, choice);
+    const pilot = momentum.carefulPilot();
+    while (flight.outcome === null) {
+      const input = ghosts.roundInput(pilot(flight), flight.tuning);
+      momentum.stepFlight(flight, input, 1 / 120);
+      recorder.step(input);
+    }
+    const run = recorder.finish({ name: 'Test', rung: 'player', when: 0 });
+    const read = ghosts.readRunCode(ghosts.writeRunCode(run!)!);
+    if (!read.ok) throw new Error('The code could not be read.');
+    const { course } = read.run;
+    const again = buildCourse({ ...course, options: Object.fromEntries(course.options) as never });
+    expect(ghosts.isProven(read.run, again)).toBe(true);
   });
 });
