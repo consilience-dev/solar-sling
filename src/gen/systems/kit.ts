@@ -451,6 +451,9 @@ export function placeOrbits(rng: Rng, o: OrbitSlots): number[] {
 /** Sum of rapidities the fastest bodies should offer for this stage. */
 export const gainTarget = (p: GenParams): number =>
   Math.max(TABLES.speed.leastTarget, TABLES.speed.gainShare * p.dwPar * p.node.boostFactor);
+/** The gain a player at par makes here. Chains are measured in it. */
+export const gainUnit = (p: GenParams): number =>
+  Math.max(TABLES.speed.leastTarget, p.dwPar * p.node.boostFactor);
 
 /**
  * Scales every orbital speed by one factor, so Kepler ratios survive, until the four fastest

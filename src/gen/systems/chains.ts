@@ -14,7 +14,7 @@ import type { Vec2 } from '@/contracts/math';
 import type { BodySpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
 import { asin, atan2, atanh, cos, hypot, PI, sin, tanh, wrapPi } from '@/core';
-import { addBody, aimBody, circular, type Draft, type LooseBody, parEntryW } from './kit';
+import { addBody, aimBody, circular, type Draft, gainUnit, type LooseBody, parEntryW } from './kit';
 import { orbitBeta, radialExtent } from './rails';
 import { type Range, TABLES } from './tables';
 
@@ -43,7 +43,9 @@ export interface ChainOptions {
   /** Bodies wanted besides the three gates. */
   outer?: Range;
   inner?: Range;
-  /** Sum of the rapidities of all chain bodies, in units of par. Give less when the centre moves too. */
+  /** Leaves out the gate of the first lane, which no chain starts from. */
+  openLane?: boolean;
+  /** Sum of the rapidities of all chain bodies, in units of par. By default what the bodies already there leave over. */
   gain?: number;
 }
 
@@ -226,6 +228,8 @@ export function layChains(d: Draft, rng: Rng, o: ChainOptions): Chains | null {
   const speed = C_SU * tanh(parEntryW(d.p));
   const rim = d.radius - TABLES.stage.rimMargin;
   const bands = o.bands ?? [[o.least, rim] as Range];
+  const offered = chainGain(d.bodies.filter((b) => b.anchor)) / gainUnit(d.p);
+  const gain = o.gain ?? Math.max(T.leastGain, T.gain - offered);
   // Of a few layouts that work, the one that dives deepest wins.
   let best: { gates: Peg[]; outer: Peg[]; inner: Peg[]; crossing: number; low: number } | null =
     null;
@@ -244,15 +248,15 @@ export function layChains(d: Draft, rng: Rng, o: ChainOptions): Chains | null {
     if (innerShells.length === 0) continue;
     const dive = walkInner(rng, gates[1]!, innerShells, outer, gates, o.inner ?? T.inner, speed);
     if (!dive) continue;
-    const pegs = [...gates, ...outer, ...dive.chain];
-    if (pegs.length > T.mostBodies || crowded(pegs, speeds(d, pegs, o.gain ?? T.gain))) continue;
+    const pegs = [...gates.slice(o.openLane ? 1 : 0), ...outer, ...dive.chain];
+    if (pegs.length > T.mostBodies || crowded(pegs, speeds(d, pegs, gain))) continue;
     found++;
     const low = Math.min(...dive.chain.map((q) => q.a));
     if (!best || low < best.low) {
       best = { gates, outer, inner: dive.chain, crossing: dive.crossing, low };
     }
   }
-  return best && place(d, o, best.gates, best.outer, best.inner, best.crossing);
+  return best && place(d, { ...o, gain }, best.gates, best.outer, best.inner, best.crossing);
 }
 
 /** True when two rings on one shell overlap: the angles of the pegs hold at different times. */
@@ -269,15 +273,16 @@ function crowded(pegs: readonly Peg[], betas: readonly number[]): boolean {
 
 function place(
   d: Draft,
-  o: ChainOptions,
+  o: ChainOptions & { gain: number },
   gates: Peg[],
   outer: Peg[],
   inner: Peg[],
   crossing: number,
 ): Chains {
+  const flown = gates.slice(o.openLane ? 1 : 0);
   // Innermost first, for the names.
-  const pegs = [...gates, ...outer, ...inner].sort((p, q) => p.a - q.a);
-  const betas = speeds(d, pegs, o.gain ?? T.gain);
+  const pegs = [...flown, ...outer, ...inner].sort((p, q) => p.a - q.a);
+  const betas = speeds(d, pegs, o.gain);
   const bodies = new Map<Peg, BodySpec>();
   pegs.forEach((peg, index) => {
     const { role, a, ring } = peg;
@@ -293,10 +298,10 @@ function place(
   const links = [
     ...pairs([gates[1]!, ...inner, outer[crossing]!]),
     ...pairs([gates[2]!, ...outer]),
-    ...pairs(gates),
+    ...pairs(flown),
   ];
   return {
-    gates: of(gates),
+    gates: of(flown),
     outer: of(outer),
     inner: of(inner),
     crossing: bodies.get(outer[crossing]!)!,
@@ -320,7 +325,7 @@ function path(d: Draft, p: Peg, q: Peg): Vec2[] {
 
 /** Kepler speeds: the rapidities add up to `gain` times par, and none is above its limit. */
 function speeds(d: Draft, pegs: readonly Peg[], gain: number): number[] {
-  const par = Math.max(TABLES.speed.leastTarget, d.p.dwPar * d.p.node.boostFactor);
+  const par = gainUnit(d.p);
   const cap = tanh(T.most * par);
   const at = (k: number) => pegs.map((p) => Math.min(cap, k / Math.sqrt(p.a)));
   const total = (k: number) => at(k).reduce((sum, beta) => sum + atanh(beta), 0);
