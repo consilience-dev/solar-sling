@@ -23,8 +23,11 @@ try {
   assert.ok(Object.keys(want).length > 0, 'no dmath hashes to compare');
   assert.deepEqual(got, want, 'core/dmath gives different bits in this browser');
   await playRun(page, server.url);
-  await startInSandbox(page, server.url);
   assert.deepEqual(errors, []);
+  await startInSandbox(page, server.url);
+  // Chrome logs this when the title takes focus in a frame nobody has clicked yet. It changes nothing.
+  const inFrame = errors.filter((e) => !e.includes('focus-without-user-activation'));
+  assert.deepEqual(inFrame, []);
   console.log('e2e: ok');
 } finally {
   await browser.close();
