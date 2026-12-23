@@ -14,6 +14,7 @@ const TUNING = { minGain: 0.005 };
 /**
  * The gain only depends on the angle between the release direction and the body's motion:
  * cosh(w) = cosh(a) cosh(phi) + sinh(a) sinh(phi) cos(angle), so the window can be solved exactly.
+ * The sim grades the swing without the speed wound up by reeling in, so `a` leaves that out too.
  */
 export function swingWindow(
   s: TransitState,
@@ -26,11 +27,13 @@ export function swingWindow(
   out.best = atan2(-s.tDir * Math.sin(p.bearingBest), s.tDir * Math.cos(p.bearingBest));
   out.half = 0;
   const phi = atanh(hypot(body.vx, body.vy));
-  const gain = p.wBest - s.tWIn;
-  const swing = sinh(s.tWRel) * sinh(phi);
+  const wound = (s as { windUp?: number }).windUp ?? 0;
+  const a = s.tWRel - wound;
+  const gain = Math.min(a + phi, s.balance.run.maxW) - s.tWIn;
+  const swing = sinh(a) * sinh(phi);
   if (gain > TUNING.minGain && swing > 1e-6) {
     const w = s.tWIn + gain * quality;
-    out.half = acos(clamp((cosh(w) - cosh(s.tWRel) * cosh(phi)) / swing, -1, 1));
+    out.half = acos(clamp((cosh(w) - cosh(a) * cosh(phi)) / swing, -1, 1));
   }
   return out;
 }

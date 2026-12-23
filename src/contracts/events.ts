@@ -30,7 +30,7 @@ export type GameEvent =
   | { type: 'flyby'; hazard: number; dw: number }
   | { type: 'arrive'; nodeId: number; entryQuality: number; missDistance: number; towed: boolean }
   // Both
-  | { type: 'pickup'; kind: ResourceKind; amount: number; id: number; x: number; y: number; z: number }
+  | { type: 'pickup'; kind: ResourceKind; amount: number; id: number; x: number; y: number; z: number; combo?: number }
   | { type: 'scoop'; kind: ResourceKind; amount: number }
   | { type: 'boost'; dw: number; oberth: number }
   | { type: 'damage'; amount: number; cause: DamageCause; hull: number }
