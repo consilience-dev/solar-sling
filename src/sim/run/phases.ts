@@ -215,18 +215,20 @@ function entryRapidity(run: RunState, balance: BalanceConfig): number {
   return Math.min(balance.run.maxW, run.w + tailwind);
 }
 
-/** Entry for the Transit sim. Without the right to choose, the ship always takes the centre lane. */
+/**
+ * Entry for the Transit sim. A ship without the right to choose gets the system's default lane, which is
+ * `certificate.passThroughLanes[0]` (04-cruise §4), or the centre lane while there is no certificate.
+ */
 export function beginTransit(
   run: RunState,
   spec: SystemSpec,
   lane: number,
   balance: BalanceConfig,
+  defaultLane: number = spec.entryLanes.findIndex((l) => l.label === 'centre'),
 ): TransitEntry {
   requirePhase(run, 'beginTransit', 'transit', 'finale');
   requireSpec(run, spec, 'beginTransit');
-  const taken = laneChoiceAllowed(run)
-    ? lane
-    : spec.entryLanes.findIndex((l) => l.label === 'centre');
+  const taken = laneChoiceAllowed(run) ? lane : defaultLane;
   if (!spec.entryLanes[taken]) throw new Error(`run.beginTransit: no entry lane ${taken}`);
   return { lane: taken, w: entryRapidity(run, balance) };
 }

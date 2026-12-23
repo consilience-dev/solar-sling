@@ -136,8 +136,10 @@ describe('Transit', () => {
     run.entryQuality = 0.4;
     expect(api.laneChoiceAllowed(run)).toBe(false);
     expect(api.beginTransit(run, spec, 2, B).lane).toBe(1);
+    expect(api.beginTransit(run, spec, 2, B, 0).lane).toBe(0);
+    expect(api.beginTransit(run, spec, 2, B, undefined).lane).toBe(1);
     run.perks.push('scanner');
-    expect(api.beginTransit(run, spec, 2, B).lane).toBe(2);
+    expect(api.beginTransit(run, spec, 2, B, 0).lane).toBe(2);
     run.entryQuality = 3 / 5;
     run.perks = [];
     expect(api.laneChoiceAllowed(run)).toBe(true);
