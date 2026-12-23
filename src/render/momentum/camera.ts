@@ -21,6 +21,8 @@ export interface CameraValues {
   swivelSpeed: number;
   /** How fast the view turns to another ring or to the other camera. */
   transitionSpeed: number;
+  /** The free camera comes round to the nose over about this long, s. */
+  noseSeconds: number;
 }
 
 /** A common set among competitive players. */
@@ -32,6 +34,7 @@ export const CAMERA_VALUES: Readonly<CameraValues> = {
   stiffness: 0.45,
   swivelSpeed: 2.5,
   transitionSpeed: 1,
+  noseSeconds: 0.7,
 };
 /** Lowest, highest and step, for sliders. */
 export const CAMERA_RANGES: Readonly<
@@ -44,6 +47,7 @@ export const CAMERA_RANGES: Readonly<
   stiffness: [0, 1, 0.05],
   swivelSpeed: [1, 10, 0.1],
   transitionSpeed: [1, 2, 0.1],
+  noseSeconds: [0.1, 1.5, 0.1],
 };
 
 const TUNING = {
@@ -62,8 +66,11 @@ const TUNING = {
     nose: 30,
     course: 90,
   },
-  /** Along the nose the view follows over about this long, s, and may turn faster, rad/s. */
-  nose: { seconds: 0.25, swing: Math.PI },
+  /**
+   * Along the nose the view may turn faster, rad/s: 150 degrees. It comes well after the hand, so that the ship is
+   * seen to turn against a calm sky first. A view close behind the hand is one that a pilot starts to chase.
+   */
+  nose: { swing: (150 * Math.PI) / 180 },
   /** Nearer to the ring than the first distance the camera looks along the course, beyond the second at the ring, cu. */
   through: [100, 300],
   /** The view turns no faster than this, rad/s, and starts and stops this softly, rad/s². */
@@ -259,7 +266,7 @@ export class FlightCamera {
     const share = Math.min(1, Math.max(0, (speed - free.nose) / (free.course - free.nose)));
     way.copy(pose.nose);
     if (share > 0 && !onNose) toward(way, goal.copy(pose.velocity).normalize(), share, top);
-    const seconds = onNose ? nose.seconds : free.seconds;
+    const seconds = onNose ? this.values.noseSeconds : free.seconds;
     toward(course, way, this.started ? approach(1 / seconds, dt) : 1, top);
     goal.copy(course);
     if (this.view === 'ring') {

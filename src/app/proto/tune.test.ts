@@ -110,6 +110,12 @@ describe('settings', () => {
     expect(sliderValues({ ...DEFAULTS, dodgeCut: 200 })).toMatchObject({ rocks: 1, dodgeCut: 200 });
   });
 
+  it('take a new default over the old one that a page had saved, but not over a choice', () => {
+    expect(cleanSettings({ deadzone: 0.15 }).deadzone).toBe(0.2);
+    expect(cleanSettings({ deadzone: 0.1 }).deadzone).toBe(0.1);
+    expect(cleanSettings({ deadzone: 0.15, revision: 2 }).deadzone).toBe(0.15);
+  });
+
   it('read the camera that an earlier version of the page saved', () => {
     expect(cleanSettings({ camera: 'ship' }).camera).toBe('free');
     expect(cleanSettings({ camera: 'target' }).camera).toBe('ring');

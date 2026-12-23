@@ -201,7 +201,9 @@ describe('cameras', () => {
         expect(right.angleTo(last)).toBeLessThan(0.002);
         last = right;
       }
-      expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.3);
+      // The free camera comes after a nose that turns all the time by its own delay, on purpose.
+      const behind = mode === 'free' ? 0.8 * chase.values.noseSeconds : 0;
+      expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.3 + behind);
     }
   });
 
@@ -270,13 +272,13 @@ describe('cameras', () => {
     run(chase, pose, at(0, 0, -900), 1);
     expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.1);
     let last = look(cam);
-    for (let i = 1; i <= 90; i++) {
+    for (let i = 1; i <= 210; i++) {
       // Half a turn in 0.7 s, faster than the view may go.
       const a = Math.PI * Math.min(1, i / 42);
       pose.nose.set(Math.sin(a), 0, -Math.cos(a));
       run(chase, pose, at(0, 0, -900), 1 / 60);
       const now = look(cam);
-      expect(now.angleTo(last) * 60).toBeLessThan(Math.PI * 1.001);
+      expect(now.angleTo(last) * 60).toBeLessThan(((150 * Math.PI) / 180) * 1.001);
       last = now;
     }
     expect((look(cam).angleTo(pose.nose) * 180) / Math.PI).toBeLessThan(10);

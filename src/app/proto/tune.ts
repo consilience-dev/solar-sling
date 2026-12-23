@@ -30,6 +30,12 @@ const TUNING = {
   /** Where one browser keeps the sliders between visits. */
   storageKey: 'solar-sling-proto-a-2',
   /**
+   * Defaults that were changed after pages had saved them: a page saved before that revision takes the new one
+   * where it still has the old.
+   */
+  revision: 2,
+  replaced: { deadzone: { before: 2, was: 0.15 } },
+  /**
    * Turning about pitch, yaw and roll: the force at full input, rad/s², and how fast a turn fades with the key
    * up, per second. `tidy` is for keys, which cannot feather as a stick can: it starts quicker and stops
    * within about 20 degrees from full rate. `classic` is Rocket League's own, which coasts on for a quarter turn. Its roll is
@@ -281,6 +287,7 @@ export const SLIDERS: readonly Slider[] = [
     max: 0.1,
     step: 0.01,
   },
+  cameraSlider('noseSeconds', 'Free camera follows the nose in', 'seconds, lower is closer'),
   cameraSlider('swivelSpeed', 'Swivel speed', 'how fast the right stick looks around'),
   cameraSlider('fov', 'Field of view', 'degrees from side to side'),
   cameraSlider('distance', 'Distance', 'behind the ship'),
@@ -297,7 +304,8 @@ export const DEFAULTS: Readonly<Settings> = {
   turn: 1,
   stabiliser: false,
   rocks: 1,
-  deadzone: 0.15,
+  // Rocket League's own.
+  deadzone: 0.2,
   sensitivity: 1,
   boostKick: MODEL.boostKick,
   topSpeed: MODEL.topSpeed,
@@ -340,6 +348,10 @@ export function cleanSettings(saved: unknown): Settings {
     const v = from[key];
     if (typeof v === 'number' && Number.isFinite(v)) out[key] = Math.max(min, Math.min(max, v));
   }
+  const revision = typeof from.revision === 'number' ? from.revision : 1;
+  const { deadzone } = TUNING.replaced;
+  if (revision < deadzone.before && from.deadzone === deadzone.was)
+    out.deadzone = DEFAULTS.deadzone;
   if (from.engine === 'rocket' || from.engine === 'drive') out.engine = from.engine;
   // 'ship' is the free camera as an earlier version of the page saved it.
   if (from.camera === 'free' || from.camera === 'ship') out.camera = 'free';
@@ -381,7 +393,10 @@ export function loadSettings(): Settings {
 
 export function saveSettings(settings: Readonly<Settings>): void {
   try {
-    localStorage.setItem(TUNING.storageKey, JSON.stringify(settings));
+    localStorage.setItem(
+      TUNING.storageKey,
+      JSON.stringify({ ...settings, revision: TUNING.revision }),
+    );
   } catch {
     // Nothing to do: the sliders still work for this visit.
   }
