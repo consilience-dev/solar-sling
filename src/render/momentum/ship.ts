@@ -78,6 +78,7 @@ export class TumblingShip {
     camera: PerspectiveCamera,
     time: number,
     dt: number,
+    star?: LightInfo,
   ): void {
     const { look, ship, offset } = this;
     const p = pose.position;
@@ -96,7 +97,13 @@ export class TumblingShip {
     const ready = s.dodgeReady >= 1 ? 1 : dark + part * s.dodgeReady + near;
     const wave = s.bellyNear ? 1 + 0.6 * Math.sin(time * beat) : 1;
     this.trim.update(this.burn, ready * wave + flash * this.flash);
-    ship.update(look, { time, dt, lights: this.lights, camera, modeBlend: 1 });
+    ship.update(look, {
+      time,
+      dt,
+      lights: star ? [...this.lights, star] : this.lights,
+      camera,
+      modeBlend: 1,
+    });
     if (this.trail) this.trail.visible = false;
     this.object.matrix
       // The model pitches its nose up by itself, for the old flight. Here the nose is where the ship points.

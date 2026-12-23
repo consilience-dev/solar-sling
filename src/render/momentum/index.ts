@@ -20,9 +20,11 @@ import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { StreamBanks } from './banks';
 import { type CameraMode, type CameraValues, FlightCamera, type RoofRule } from './camera';
+import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
 import { FlightHud } from './hud';
 import { Labels } from './labels';
+import { LandmarkStar, starOf } from './landmark';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { firstRing, isFree, ringAt } from './rings';
@@ -117,6 +119,8 @@ export function createFlightView(host: ViewHost): FlightView {
     const marks = new Marks(ctx);
     const own = new Marks(ctx);
     const labels = new Labels();
+    const landmark = starOf(leg);
+    const star = landmark && new LandmarkStar(ctx, landmark);
     const made = {
       leg,
       spec,
@@ -126,6 +130,8 @@ export function createFlightView(host: ViewHost): FlightView {
       solids: new CruiseSolids(ctx, spec, true),
       rings: new SolidRings(ctx, leg),
       mist: new MistThreads(ctx, leg),
+      gas: new FlowingGas(ctx, leg, star),
+      star,
       banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
@@ -141,12 +147,14 @@ export function createFlightView(host: ViewHost): FlightView {
     scene.add(
       made.banks.object,
       made.mist.object,
+      made.gas.object,
       made.rings.object,
       made.trail.object,
       marks.object,
       own.object,
       labels.object,
     );
+    if (star) scene.add(star.object);
     return made;
   }
 
@@ -157,6 +165,8 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.solids.dispose();
     parts.rings.dispose();
     parts.mist.dispose();
+    parts.gas.dispose();
+    parts.star?.dispose();
     parts.banks.dispose();
     parts.ship.dispose();
     parts.sparks.dispose();
@@ -190,6 +200,8 @@ export function createFlightView(host: ViewHost): FlightView {
         rings,
         motes,
         mist,
+        gas,
+        star,
         banks,
         solids,
         ship,
@@ -257,6 +269,8 @@ export function createFlightView(host: ViewHost): FlightView {
       solids.setRings(rings.lamps);
       motes.setRing(rings.lamps[0]?.middle);
       mist.update(pose.position);
+      gas.update(pose.position, dt);
+      star?.update(camera, time, dt);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);
@@ -265,7 +279,7 @@ export function createFlightView(host: ViewHost): FlightView {
       fx.draw(leg, curr, pose, time, dt, edgeRush);
       sparks.end();
       trail.update(pose, curr.thrusting, camera.position, dt);
-      ship.update(curr, pose, camera, time, dt);
+      ship.update(curr, pose, camera, time, dt, star?.lightOn(pose.position));
       hud.isLate = late;
       hud.handle(events, curr, dt);
       hud.draw(leg, curr, pose, camera, time, lock);

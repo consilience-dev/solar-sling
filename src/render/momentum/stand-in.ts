@@ -1,6 +1,7 @@
 import type { CruiseHazard, CruiseState, LegSpec, ShipStats } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { cruise, momentum } from '@/sim';
+import { starOf } from './landmark';
 import type { FlightPose } from './pose';
 
 type FlightLeg = momentum.FlightLeg;
@@ -12,12 +13,21 @@ const SCENERY = cruise.fxFork;
 export function legFor(leg: FlightLeg): LegSpec {
   const first = SCENERY.destinations[0]!;
   const { x, y } = leg.destination;
+  // The star is not drawn as a rock.
+  const star = starOf(leg)?.rock;
   return {
     ...SCENERY,
     seed: leg.seed,
     length: leg.length,
     landmarks: [],
-    hazards: leg.rocks.map((r): CruiseHazard => ({ kind: 'debris', damage: 1, ...r })),
+    hazards: leg.rocks.map(
+      (r, i): CruiseHazard => ({
+        kind: 'debris',
+        damage: 1,
+        ...r,
+        ...(i === star && { radius: 0 }),
+      }),
+    ),
     pickups: [],
     destinations: [{ ...first, x, y }],
   };
