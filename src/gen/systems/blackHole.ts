@@ -19,6 +19,7 @@ import {
   type Draft,
   finish,
   gainTarget,
+  isGiant,
   keplerBeta,
   makeCompact,
   makePlanet,
@@ -35,6 +36,7 @@ import {
   laneOffset,
   meetInLanes,
   movers,
+  pickDir,
   pieces,
   shiftToLane,
   softening,
@@ -42,6 +44,7 @@ import {
   stock,
   topUp,
   wellStrength,
+  withOpenPort,
 } from './kit-g5';
 import { lootBudget } from './pickups';
 import type { PlanetClass } from './tables';
@@ -60,7 +63,7 @@ const TUNING = {
    * How far outside the outer lanes their planet orbits, in anchor rings. Close to the lane it meets ships
    * level with the centre, so that a plain quarter turn flies past the horizon instead of into it.
    */
-  laneReach: [-0.45, 0.05] as const,
+  laneReach: [-0.6, -0.3] as const,
   planetClasses: ['ice', 'rocky', 'gasGiant', 'iceGiant'] as const,
   minGap: [12, 6] as const,
   spread: [0.9, 0.7] as const,
@@ -72,14 +75,16 @@ const TUNING = {
     holeShare: [0.05, 0.1] as const,
     /** Room kept between the hole's ring and the star's, enough for a planet. */
     minRoom: 60,
+    /** Its orbit runs just inside the outer lanes: it can be caught from there and blocks neither. In rings. */
+    laneReach: [-0.9, -0.4] as const,
   },
   /** Everything below in horizon radii. */
   diskOuter: [7, 9] as const,
   /** Half a turn at this distance, in the spin sense, gives `spinGain` times the par gain. */
   spinAt: 2.4,
   spinGain: 0.45,
-  /** Inward spiral at the anchor minimum, per second. */
-  decayRate: 1,
+  /** Inward spiral at the anchor minimum, su/s. Holding on for a full turn from `spinAt` ends in the horizon. */
+  decayRate: 8,
   /** A par ship passing at `bendAt` turns by this angle, rad. */
   bendAt: 5,
   bend: [0.42, 0.6] as const,
@@ -91,7 +96,7 @@ const TUNING = {
   fallback: {
     radius: 500,
     size: 0.4,
-    orbits: [104, 218] as const,
+    orbits: [122, 213] as const,
     angles: [2.6, -0.5] as const,
     radii: [3, 5.5] as const,
     classes: ['ice', 'gasGiant'] as const,
@@ -120,7 +125,7 @@ function makeHole(d: Draft, rng: Rng, size: number) {
       gain: t.spinGain * p.dwPar,
       sense: d.dir,
     }),
-    decay: { ...loose.decay!, rate: t.decayRate * horizon },
+    decay: { ...loose.decay!, rate: t.decayRate },
   };
 }
 
@@ -165,12 +170,15 @@ function addLoot(d: Draft, rng: Rng, hole: BodySpec, risky: boolean): void {
   topUp(rng, d);
 }
 
-function generate(rng: Rng, p: GenParams): SystemSpec {
+function layOut(rng: Rng, p: GenParams, paired: boolean): SystemSpec {
   const { tier } = p.node;
   const t = TUNING;
-  const paired = rng.chance(t.companionChance);
+  const [fewest, most] = paired ? t.planets.pair : t.planets.lone;
+  const planetCount = rng.int(fewest, most);
   const d = createDraft(rng, p, 'blackHole', {
     radius: between(paired ? t.radius.pair : t.radius.lone, rng.float()),
+    // With a single body for the outer lanes, it serves the default lane and has to come toward the ship.
+    dir: planetCount > 1 && !paired ? pickDir(rng) : 1,
   });
   const looseHole = makeHole(d, rng, rng.float());
   const holeRing = looseHole.anchor!.ringRadius;
@@ -189,8 +197,9 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
     });
     const starRing = looseStar.anchor!.ringRadius;
     const nearest = holeRing + starRing + t.star.minRoom;
-    separation = rng.range(nearest, Math.max(nearest, edge - starRing));
     const share = rng.range(...t.star.holeShare);
+    const wanted = laneOffset(d) + rng.range(...t.star.laneReach) * starRing;
+    separation = Math.max(nearest, wanted / (1 - share));
     [hole, star] = addPair(d, looseHole, looseStar, {
       separation,
       massRatio: share / (1 - share),
@@ -203,18 +212,16 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
 
   // Planets circle the hole. With a companion they stay between the two, where orbits are stable.
   const outer = star ? separation - star.anchor!.ringRadius : edge;
-  const [fewest, most] = paired ? t.planets.pair : t.planets.lone;
   const classes: PlanetClass[] = [];
   const radii: number[] = [];
-  for (let i = rng.int(fewest, most); i > 0; i--) {
+  for (let i = planetCount; i > 0; i--) {
     const cls = rng.pick(t.planetClasses);
-    const giant = cls === 'gasGiant' || cls === 'iceGiant';
     classes.push(cls);
-    radii.push(between(giant ? TABLES.planet.giantRadius : TABLES.planet.rockyRadius, rng.float()));
+    radii.push(
+      between(isGiant(cls) ? TABLES.planet.giantRadius : TABLES.planet.rockyRadius, rng.float()),
+    );
   }
-  const rings = radii.map(
-    (r, i) => anchorFor(classes[i]!.endsWith('Giant') ? 'giantPlanet' : 'planet', r).ringRadius,
-  );
+  const rings = radii.map((r) => anchorFor('planet', r).ringRadius);
   const room = {
     inner: holeRing,
     outer,
@@ -244,6 +251,12 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   addWell(d, hole, rng.range(...t.bend));
   addLoot(d, rng, hole, rng.chance(between(t.snack.riskyChance, tier)));
   return finish(d);
+}
+
+function generate(rng: Rng, p: GenParams): SystemSpec {
+  // Outside the redraws, or the kind that needs more of them would become rare.
+  const paired = rng.chance(TUNING.companionChance);
+  return withOpenPort(rng, p, (r) => layOut(r, p, paired));
 }
 
 function fallback(p: GenParams): SystemSpec {

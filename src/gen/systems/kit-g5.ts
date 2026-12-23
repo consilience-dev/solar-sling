@@ -1,12 +1,22 @@
 /** Helpers for the systems built around dead stars: pulsar, black hole, X-ray binary, supernova remnant. */
 import type { Rng } from '@/contracts/core-api';
 import type { ResourceKind } from '@/contracts/run';
-import type { BodySpec, HazardSpec, PickupSpec, SpinCoupling } from '@/contracts/system';
+import type {
+  BodySpec,
+  HazardSpec,
+  OrbitSpec,
+  PickupSpec,
+  SpinCoupling,
+  SystemSpec,
+} from '@/contracts/system';
+import type { TransitState } from '@/contracts/transit';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
-import { clamp, lerp, PI, sinh, tan, tanh } from '@/core';
+import { clamp, lerp, PI, sin, sinh, TAU, tan, tanh } from '@/core';
+import { transitSim } from '@/sim/transit';
+import { passThroughLane } from './checks';
 import { aimAtLane, type Draft, laneTime, parEntryW, TABLES } from './kit';
 import { addPickup, type Loot, lootBudget, sprinklePickups, trailSpots } from './pickups';
-import { bodyPos, orbitBeta, radialExtent } from './rails';
+import { orbitBeta, radialExtent } from './rails';
 import type { Range } from './tables';
 import type { GenParams } from './types';
 
@@ -21,6 +31,10 @@ const TUNING = {
   lineOffset: 0.65,
   /** And without a host: this share of the outer lane's offset. */
   bareLine: 0.9,
+  ccwChance: 0.65,
+  portTries: 5,
+  /** Longest flight simulated here, in ticks. */
+  maxTicks: 40_000,
   meetSteps: 12,
   /** Rounding allowance when matching an orbit to a lane, su. */
   passSlack: 0.5,
@@ -92,16 +106,62 @@ export function meetInLanes(
   return first;
 }
 
+/** Direction from the origin of a body on a circular orbit, at time `t`. */
+export const circleAngle = (o: OrbitSpec, t: number): number =>
+  o.dir * (o.meanAnomaly0 + (TAU * t) / o.period);
+
 /** Seconds until a par ship in an outer lane is level with a body that was timed to meet it there. */
 export function meetingTime(d: Draft, body: BodySpec, lane: 1 | -1): number {
   const x = lane * laneOffset(d);
-  const at = { x: 0, y: 0 };
+  const o = body.orbit!;
   let t = laneTime(d, x, 0);
   // The body moves slower than the ship, so this settles quickly.
-  for (let i = 0; i < TUNING.meetSteps; i++)
-    t = laneTime(d, x, bodyPos(d.bodies, body.id, t, at).y);
+  for (let i = 0; i < TUNING.meetSteps; i++) t = laneTime(d, x, o.a * sin(circleAngle(o, t)));
   return t;
 }
+
+/**
+ * Flies a beginner's run at par speed: hold the anchor from the start, swing the first body in reach for
+ * a quarter turn, let go and coast to the end. Without `swing` the ship only coasts.
+ */
+export function plainRun(
+  spec: SystemSpec,
+  p: GenParams,
+  lane: number,
+  swing: boolean,
+): TransitState {
+  const { ship, run } = p.balance;
+  const entry = { lane, w: parEntryW(p) };
+  const s = transitSim.create(spec, entry, ship, { ...run.start }, p.balance);
+  let anchor = swing;
+  for (let i = 0; i < TUNING.maxTicks && !s.outcome; i++) {
+    if (s.tethers > 0 && s.tSweep >= PI / 2) anchor = false;
+    transitSim.step(s, { anchor, steer: 0, boost: false });
+  }
+  return s;
+}
+
+const openPort = (spec: SystemSpec, p: GenParams): boolean =>
+  passThroughLane(spec, p) === 0 &&
+  plainRun(spec, p, 0, true).outcome === 'exited' &&
+  // The lane check knows where hazards are but not that a shell shoves the ship aside.
+  plainRun(spec, p, 0, false).damageTaken === 0;
+
+/**
+ * Draws a system again, a few times at most, until its port lane is the safe one and a beginner's swing
+ * from there does not end in a crash. That lane is the default: systems that turn counter-clockwise send
+ * their planets head-on at the ships in it.
+ */
+export function withOpenPort(rng: Rng, p: GenParams, draw: (rng: Rng) => SystemSpec): SystemSpec {
+  let spec = draw(rng.fork(0));
+  for (let i = 1; i < TUNING.portTries && !openPort(spec, p); i++) {
+    spec = draw(rng.fork(i));
+  }
+  return spec;
+}
+
+/** Sense of the orbits. Most systems turn so that the port lane, the default one, meets bodies head-on. */
+export const pickDir = (rng: Rng): 1 | -1 => (rng.chance(TUNING.ccwChance) ? 1 : -1);
 
 /**
  * Moves the orbit nearest to the outer lanes until ships in them can catch its planet, as far as the

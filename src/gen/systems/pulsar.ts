@@ -29,21 +29,23 @@ import {
 } from './kit';
 import {
   between,
+  circleAngle,
   corewardLine,
   laneOffset,
   meetInLanes,
   meetingTime,
   movers,
   parBeta,
+  pickDir,
   pieces,
   shiftToLane,
   spinCoupling,
   stock,
   topUp,
   twinBeams,
+  withOpenPort,
 } from './kit-g5';
 import { lootBudget } from './pickups';
-import { bodyPos } from './rails';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
@@ -54,7 +56,7 @@ const TUNING = {
   /** Planets stay within this multiple of the outer lanes' offset, where ships pass. */
   planetReach: 1.3,
   /** The planet that serves the outer lanes orbits this far outside them, in anchor rings: clear of the beams. */
-  laneReach: [2, 5] as const,
+  laneReach: [-0.6, -0.3] as const,
   planetClasses: ['rocky', 'lava', 'desert', 'ice'] as const,
   /** Clear space between anchor rings at tier 0 and tier 1. */
   minGap: [14, 6] as const,
@@ -65,16 +67,16 @@ const TUNING = {
   spinGain: 0.5,
   headroom: 1.8,
   beam: {
-    halfWidth: [0.1, 0.13] as const,
+    halfWidth: [0.1, 0.12] as const,
     innerRadius: 8,
     leastLength: 260,
     /** Space between the tip of a beam and the outer lanes. */
     laneGap: 5,
     /** Turning speed at tier 0 and tier 1, rad/s, with some spread. */
-    angVel: [0.52, 0.62] as const,
-    angVelSpread: 0.02,
+    angVel: [0.51, 0.62] as const,
+    angVelSpread: 0.01,
     /** A beam passes the first planet this long after a par ship gets there, s: time for one swing. */
-    delay: [0.3, 2.2] as const,
+    delay: [-0.7, -0.1] as const,
     tries: 8,
     /** Time step when counting hits, s. */
     hitStep: 0.05,
@@ -95,11 +97,11 @@ const TUNING = {
   snack: { r: 15, angVel: 0.2, riskyChance: [0.15, 0.65] as const },
   fallback: {
     radius: 620,
-    orbits: [105, 314] as const,
+    orbits: [105, 268] as const,
     angles: [2.4, -0.7] as const,
     radii: [2.6, 3.2] as const,
     classes: ['lava', 'ice'] as const,
-    delay: 1,
+    delay: -0.4,
     size: 0.5,
   },
 };
@@ -149,9 +151,9 @@ function addPulsar(d: Draft, rng: Rng, size: number, magnetar: boolean): BodySpe
 function openGate(d: Draft, first: BodySpec, delay: number): void {
   const lane = d.dir > 0 ? -1 : 1;
   const t = meetingTime(d, first, lane);
-  const at = bodyPos(d.bodies, first.id, t, { x: 0, y: 0 });
+  const angle = circleAngle(first.orbit!, t);
   for (const h of d.hazards) {
-    if (h.kind === 'beam') h.phase0 = wrapPi(atan2(at.y, at.x) - h.angVel * (t + delay));
+    if (h.kind === 'beam') h.phase0 = wrapPi(angle - h.angVel * (t + delay));
   }
 }
 
@@ -210,14 +212,18 @@ function addLoot(d: Draft, rng: Rng, star: BodySpec, risky: boolean): void {
   topUp(rng, d);
 }
 
-function generate(rng: Rng, p: GenParams): SystemSpec {
+function layOut(rng: Rng, p: GenParams): SystemSpec {
   const { tier, region } = p.node;
   const t = TUNING;
-  const d = createDraft(rng, p, 'pulsar', { radius: rng.range(...t.radius) });
+  const count = t.planets.counts[rng.weighted(t.planets.weights)]!;
+  const d = createDraft(rng, p, 'pulsar', {
+    radius: rng.range(...t.radius),
+    // A single planet serves the default lane, where it has to come toward the ship.
+    dir: count > 1 ? pickDir(rng) : 1,
+  });
   const magnetar = t.magnetar.regions.includes(region) && rng.chance(t.magnetar.chance);
   const star = addPulsar(d, rng, rng.float(), magnetar);
 
-  const count = t.planets.counts[rng.weighted(t.planets.weights)]!;
   const radii = Array.from({ length: count }, () => rng.range(...TABLES.planet.rockyRadius));
   const rings = radii.map((r) => anchorFor('planet', r).ringRadius);
   const room = {
@@ -254,6 +260,8 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   addLoot(d, rng, star, rng.chance(between(t.snack.riskyChance, tier)));
   return finish(d);
 }
+
+const generate = (rng: Rng, p: GenParams): SystemSpec => withOpenPort(rng, p, (r) => layOut(r, p));
 
 function fallback(p: GenParams): SystemSpec {
   const f = TUNING.fallback;

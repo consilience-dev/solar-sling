@@ -38,11 +38,13 @@ import {
   corewardLine,
   laneOffset,
   outwardLine,
+  pickDir,
   pieces,
   spinCoupling,
   stock,
   topUp,
   twinBeams,
+  withOpenPort,
 } from './kit-g5';
 import { lootBudget } from './pickups';
 import { orbitBeta } from './rails';
@@ -68,7 +70,7 @@ const TUNING = {
     thickness: 18,
     heat: 0.35,
     /** Rapidity a par ship gains or loses when the shell hits it from behind or head-on, in par gains. */
-    kickGain: 0.5,
+    kickGain: 0.3,
     /** The second one starts when a par ship gets to the core, within these limits. */
     second: { delay: [-1, 3] as const, from: 12, to: 20 },
   },
@@ -81,7 +83,7 @@ const TUNING = {
   },
   planets: [1, 2] as const,
   /** The first planet orbits at least this share of its ring outside the lanes: the shell shoves ships out. */
-  laneOutside: 0.6,
+  laneOutside: -0.3,
   planetClasses: ['rocky', 'lava', 'ice'] as const,
   /** Extra free space between orbits, on top of `minGap`. */
   slack: [0, 14] as const,
@@ -90,7 +92,7 @@ const TUNING = {
   /** Time step for working out where the first shell pushes a ship, s. */
   pathStep: 0.05,
   /** Stretched orbits spend most of their time far out and slow. */
-  headroom: 1.3,
+  headroom: 1.8,
   belt: {
     halfWidth: 4,
     /** Clear space between the rocks and the neighbouring rings. */
@@ -106,13 +108,13 @@ const TUNING = {
     shellStart: 0.3,
     shellSpeed: 18,
     knots: [
-      { a: 84, e: 0.18, at: 2.4 },
-      { a: 84, e: 0.18, at: 2.4 + PI },
+      { a: 93, e: 0.18, at: 2.4 },
+      { a: 93, e: 0.18, at: 2.4 + PI },
     ] as const,
     knotRadius: 2.5,
-    beltAt: 125,
+    beltAt: 145,
     rocks: 10,
-    planet: { a: 254, angle: 2.9, radius: 3.2 },
+    planet: { a: 238, angle: 2.9, radius: 3.2 },
   },
 };
 
@@ -300,10 +302,15 @@ function meetShoved(d: Draft, rng: Rng, planet: BodySpec, lane: 1 | -1): void {
 const orbiterTarget = (p: GenParams): number =>
   TUNING.headroom * gainTarget(p) + TUNING.shell.kickGain * p.dwPar;
 
-function generate(rng: Rng, p: GenParams): SystemSpec {
+function layOut(rng: Rng, p: GenParams): SystemSpec {
   const { tier } = p.node;
   const t = TUNING;
-  const d = createDraft(rng, p, 'supernovaRemnant', { radius: rng.range(...t.radius) });
+  const planetCount = rng.int(...t.planets);
+  const d = createDraft(rng, p, 'supernovaRemnant', {
+    radius: rng.range(...t.radius),
+    // A single planet serves the default lane, where it has to come toward the ship.
+    dir: planetCount > 1 ? pickDir(rng) : 1,
+  });
   const core = addCore(d, rng, rng.chance(t.pulsarChance));
   const speeds = [rng.range(...t.shell.speed), rng.range(...t.shell.speed)];
   addShells(d, core, rng.range(...t.shell.start), speeds, rng.range(...t.shell.second.delay));
@@ -334,7 +341,6 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
       edge += 2 * half;
     }
   }
-  const planetCount = rng.int(...t.planets);
   for (let i = 0; i < planetCount; i++) {
     const planet = makePlanet(rng, {
       name: planetName(d.name, i),
@@ -359,6 +365,8 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   addExitLine(d, rng);
   return finish(d);
 }
+
+const generate = (rng: Rng, p: GenParams): SystemSpec => withOpenPort(rng, p, (r) => layOut(r, p));
 
 function fallback(p: GenParams): SystemSpec {
   const f = TUNING.fallback;

@@ -21,6 +21,7 @@ import {
   type Draft,
   finish,
   gainTarget,
+  isGiant,
   keplerBeta,
   type LooseBody,
   makeCompact,
@@ -40,11 +41,13 @@ import {
   laneOffset,
   meetInLanes,
   parBeta,
+  pickDir,
   pieces,
   shiftToLane,
   spinCoupling,
   stock,
   topUp,
+  withOpenPort,
 } from './kit-g5';
 import { lootBudget } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
@@ -82,7 +85,7 @@ const TUNING = {
    * How far outside the outer lanes their planet orbits, in anchor rings. Close to the lane it meets ships
    * level with the centre, so that a plain quarter turn flies past the horizon instead of into it.
    */
-  laneReach: [-0.45, 0.05] as const,
+  laneReach: [-0.6, -0.3] as const,
   planetClasses: ['ice', 'gasGiant', 'rocky', 'iceGiant'] as const,
   minGap: [14, 6] as const,
   jet: {
@@ -111,7 +114,7 @@ const TUNING = {
     share: 0.66,
     tilt: 0.75,
     length: 170,
-    planet: { a: 256, angle: 2.8, radius: 3 },
+    planet: { a: 249, angle: 2.8, radius: 3 },
   },
 };
 
@@ -240,10 +243,15 @@ function addLoot(d: Draft, rng: Rng, compact: BodySpec): void {
   topUp(rng, d);
 }
 
-function generate(rng: Rng, p: GenParams): SystemSpec {
+function layOut(rng: Rng, p: GenParams): SystemSpec {
   const { tier } = p.node;
   const t = TUNING;
-  const d = createDraft(rng, p, 'xrayBinary', { radius: rng.range(...t.radius) });
+  const classes = Array.from({ length: rng.int(...t.planets) }, () => rng.pick(t.planetClasses));
+  const d = createDraft(rng, p, 'xrayBinary', {
+    radius: rng.range(...t.radius),
+    // A single planet serves the default lane, where it has to come toward the ship.
+    dir: classes.length > 1 ? pickDir(rng) : 1,
+  });
   const looseCompact = makeAccretor(d, rng, rng.chance(t.holeChance), rng.float());
   const looseDonor = makeDonor(d, rng, rng.chance(t.donor.giantChance), rng.float());
 
@@ -262,14 +270,10 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   });
 
   const inner = Math.max(compact.orbit!.a + compactRing, donor.orbit!.a + donorReach);
-  const classes = Array.from({ length: rng.int(...t.planets) }, () => rng.pick(t.planetClasses));
-  const kinds = classes.map((c) =>
-    c.endsWith('Giant') ? ('giantPlanet' as const) : ('planet' as const),
+  const radii = classes.map((c) =>
+    between(isGiant(c) ? TABLES.planet.giantRadius : TABLES.planet.rockyRadius, rng.float()),
   );
-  const radii = kinds.map((k) =>
-    between(k === 'planet' ? TABLES.planet.rockyRadius : TABLES.planet.giantRadius, rng.float()),
-  );
-  const rings = radii.map((r, i) => anchorFor(kinds[i]!, r).ringRadius);
+  const rings = radii.map((r) => anchorFor('planet', r).ringRadius);
   const room = {
     inner,
     outer: d.radius - TABLES.stage.rimMargin,
@@ -299,6 +303,8 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   addLoot(d, rng, compact);
   return finish(d);
 }
+
+const generate = (rng: Rng, p: GenParams): SystemSpec => withOpenPort(rng, p, (r) => layOut(r, p));
 
 function fallback(p: GenParams): SystemSpec {
   const f = TUNING.fallback;
