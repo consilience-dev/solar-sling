@@ -43,8 +43,8 @@ export const legTier = (map: GalaxyMap, fromNode: number): number =>
  * The course flown from `fromNode` to any of its onward systems. Pure: the same map, node and
  * attempt give the same leg. It passes `problemsOf`.
  * Only the place, tier and region of the systems matter to the course, not what they are. A lifeline that
- * changes a system changes its sky (`place`) and nothing else. Should no attempt give a full course, it settles for a sparser one
- * that is just as fair. Throws for a node without onward routes.
+ * changes a system changes its sky (`place`) and nothing else. Should no attempt give a full course, it
+ * settles for a sparser one that is just as fair. Throws for a node without onward routes.
  */
 export function generateLeg(map: GalaxyMap, fromNode: number, ctx: LegContext): LegSpec {
   const first = (ctx.attempt ?? 0) * (TUNING.retries + 1);
