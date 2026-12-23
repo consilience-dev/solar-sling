@@ -6,7 +6,7 @@ import type { Vec3 } from '@/contracts/math';
 import { cos, cosh, hypot, lerp, sin, TAU } from '@/core/dmath';
 import { Course, type Gap, isInside, type Landmark, type LandmarkKind } from './course';
 import { hitTime, isDrifting, laneTime, meetTime, pacedSpeedAt, speedAt } from './drift';
-import { distance, distanceToSegment, minus, mix, offset } from './lines';
+import { distance, distanceToSegment, minus, mix, offset, unit } from './lines';
 import { longestQuiet, MAX_QUIET } from './rhythm';
 import { REGION_COURSE, type RogueBody } from './tables';
 
@@ -58,6 +58,10 @@ const TUNING = {
   straight: {
     /** Most hits on a straight line, on the first leg of a run and on every other. */
     most: { first: 2, later: 3 },
+    /** Speeds at which the first leg is checked, as shares of the par rapidity. */
+    paces: [0.7, 0.85, 1, 1.15, 1.3],
+    /** Rocks count as this much bigger in that check, because no way is quite straight, cu. */
+    margin: 25,
     /** Where a rock stands in a way that would else be free, as a share of the leg. */
     at: [0.12, 0.7] as Span,
     /** How far off the line it is at most, as a share of its radius. */
@@ -323,10 +327,7 @@ class Builder {
     this.speed = speedAt(plan.parW, balance);
     this.mostHits = plan.isFirst ? TUNING.straight.most.first : TUNING.straight.most.later;
     this.noses = plan.bearings.map((b) => ({ x: sin(b), y: 0, z: cos(b) }));
-    this.straights = destinations.map((d) => {
-      const reach = distance({ x: 0, y: 0, z: 0 }, { x: d.x, y: d.y, z: plan.length });
-      return { x: d.x / reach, y: d.y / reach, z: plan.length / reach };
-    });
+    this.straights = destinations.map(({ x, y }) => unit({ x, y, z: plan.length }));
     const { density, jitter } = TUNING.hazards;
     const base = (lerp(...density, plan.tier) * plan.length) / 1000;
     this.wantedHazards = Math.round(base) + rng.int(-jitter, jitter);
@@ -352,7 +353,7 @@ class Builder {
     this.fillQuiet();
     this.fillPlaces();
     this.blockNoses();
-    return course;
+    return this.isGentleStart() || relaxed ? course : null;
   }
 
   private attempt(place: () => boolean): boolean {
@@ -595,9 +596,9 @@ class Builder {
   }
 
   /** How often a ship is hit that flies straight along `way`. For a moment after each hit nothing can hurt it. */
-  private hitsOn(way: Vec3): number {
+  private hitsOn(way: Vec3, speed = this.speed, margin = 0): number {
     const times = this.course.hazards
-      .map((h) => hitTime(h, way, this.speed))
+      .map((h) => hitTime(h, way, speed, margin))
       .filter((t) => t !== null)
       .sort((a, b) => a - b);
     let hits = 0;
@@ -608,6 +609,23 @@ class Builder {
       safeUntil = t + this.balance.cruise.invulnSeconds;
     }
     return hits;
+  }
+
+  /**
+   * On the first leg of a run no ship that flies straight on, slow or fast, meets more than it can take, bodies
+   * included.
+   */
+  private isGentleStart(): boolean {
+    const { paces, margin } = TUNING.straight;
+    const { parW, isFirst } = this.plan;
+    if (!isFirst) return true;
+    // A pilot who ignores the rocks heads for the first ring, which is not quite the way to the destination.
+    const toRings = this.destinations.map(({ rings: [x, y, z] }) => unit({ x: x!, y: y!, z: z! }));
+    return [...this.noses, ...this.straights, ...toRings].every((way) =>
+      paces.every(
+        (pace) => this.hitsOn(way, speedAt(parW * pace, this.balance), margin) <= this.mostHits,
+      ),
+    );
   }
 
   /** A ship that leaves the system and never steers meets a rock too. */
