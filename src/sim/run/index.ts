@@ -1,4 +1,5 @@
 export { layerCount, legRations, legTable, parW } from './legs';
+export { aceMargin, lifelineNeeded } from './margin';
 export { acceptCard, makeOffer } from './offers';
 export { PERKS } from './perks';
 export {

@@ -9,6 +9,8 @@ import type { BalanceConfig } from '@/contracts/balance';
 import type { CruiseResult, CruiseStart } from '@/contracts/cruise';
 import type { GalaxyMap, MapEdge, MapNode } from '@/contracts/galaxy';
 import {
+  type PerkId,
+  type ResourceKind,
   type RunConfig,
   type RunState,
   type RunStatus,
@@ -23,7 +25,8 @@ import { requirePhase, requireSpec } from './guards';
 import { layerCount, legTable } from './legs';
 import { openShop } from './offers';
 import { PERK_TUNING } from './perks';
-import { clampResources, shipStats } from './stats';
+import { stageScore, winScore } from './score';
+import { clampResources, grantResources, shipStats } from './stats';
 
 const TUNING = {
   /** Entry quality from which the player picks the lane (04-cruise §4). */
@@ -55,11 +58,29 @@ function endRun(run: RunState, status: RunStatus): void {
   run.offer = null;
 }
 
-/** Ends the run when the pantry is empty. Returns true when the crew can go on. */
-function survivesHunger(run: RunState): boolean {
+/** Once-per-run perks already spent. Kept on the run so that a save remembers them (CCR E1-1). */
+type RunWithUsedPerks = RunState & { _usedPerks?: PerkId[] };
+
+/** Ends the run when the pantry is empty and no leftovers turn up. Returns true when the crew can go on. */
+function survivesHunger(run: RunWithUsedPerks): boolean {
   if (run.res.snacks > 0) return true;
+  if (run.perks.includes('leftovers') && !run._usedPerks?.includes('leftovers')) {
+    run._usedPerks = [...(run._usedPerks ?? []), 'leftovers'];
+    grantResources(run.res, { snacks: PERK_TUNING.leftoversRations }, run.stats);
+    return true;
+  }
   endRun(run, 'starved');
   return false;
+}
+
+/** The extra helping of the `gourmet` perk on snacks collected in either mode. */
+function applyGourmet(run: RunState, collected: Partial<Record<ResourceKind, number>>): void {
+  if (!run.perks.includes('gourmet')) return;
+  grantResources(
+    run.res,
+    { snacks: PERK_TUNING.gourmetBonus * (collected.snacks ?? 0) },
+    run.stats,
+  );
 }
 
 /** Charges a tow in rations. Returns true when the crew survives it. */
@@ -163,13 +184,15 @@ export function applyCruiseResult(
   }
   if (!arrived) run.res.snacks = 0;
   if (!survivesHunger(run)) return;
+  applyGourmet(run, result.collected);
 
-  const node = nodeOf(map, result.nodeId);
+  // Leftovers found mid-leg carry the ship to where it was heading, without the approach bonus.
+  const node = nodeOf(map, arrived ? result.nodeId : run.targetNodeId);
   const lastLayer = map.layers.length - 1;
   run.nodeId = node.id;
   run.layer = node.layer;
   run.targetNodeId = -1;
-  run.entryQuality = clamp(result.entryQuality, 0, 1);
+  run.entryQuality = arrived ? clamp(result.entryQuality, 0, 1) : 0;
   run.distanceLy = legTable(map.layers.length, balance).radiusLy[node.layer]!;
   run.phase = node.layer === lastLayer ? 'finale' : 'transit';
 }
@@ -247,6 +270,12 @@ export function applyTransitResult(
   };
   run.history.push(stage);
   advance(run, spec, result, isFinale, docked, balance);
+
+  // Flying past the diner is not a finished stage, so retries cannot collect its bonuses.
+  const survived = isFinale ? run.status === 'won' : run.status === 'active';
+  const parOut = isFinale ? undefined : map.parW[run.layer + 1];
+  run.score += stageScore(stage, result, survived, parOut, balance);
+  if (run.status === 'won') run.score += winScore(run.res.snacks, balance);
   return stage;
 }
 
@@ -266,12 +295,16 @@ function advance(
     endRun(run, 'destroyed');
     return;
   }
+  applyGourmet(run, result.collected);
   if (isFinale && docked) {
     endRun(run, 'won');
     return;
   }
   if (result.outcome === 'starved') run.res.snacks = 0;
   if (!survivesHunger(run)) return;
+  if (result.damageTaken === 0 && run.perks.includes('tipJar')) {
+    run.res.scrap += PERK_TUNING.tipJarScrap;
+  }
 
   if (isFinale) {
     chargeTow(run, balance);
