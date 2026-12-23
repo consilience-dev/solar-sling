@@ -9,6 +9,9 @@ type Ring = momentum.FlightGate & {
 /** The lock on the destination. Other locks are the index of a ring. */
 export const DESTINATION = -1;
 
+/** A free flight has no rings, and its destination is out of reach: nothing points anywhere. */
+export const isFree = (leg: momentum.FlightLeg): boolean => leg.gates.length === 0;
+
 /** The ring that a lock stands for. */
 export const ringAt = (leg: momentum.FlightLeg, lock: number): Ring =>
   leg.gates[lock] ?? leg.destination;
