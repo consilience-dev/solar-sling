@@ -122,7 +122,7 @@ export const REGION_CODEX: Record<RegionId, Body> = {
     realExamples: [
       {
         name: 'IRS 16',
-        note: 'A knot of bright, hot, massive stars well within a light-year of Sagittarius A*.',
+        note: 'A knot of bright, hot, massive stars within a few light-years of Sagittarius A*.',
       },
       {
         name: 'IRS 7',
@@ -144,7 +144,7 @@ export const REGION_CODEX: Record<RegionId, Body> = {
       },
       {
         name: 'S55',
-        note: 'A star, also called S0-102, that goes around the black hole in about 13 years.',
+        note: 'A star, also called S0-102, that goes around the black hole in about 12 to 13 years.',
       },
     ],
     howItPlays: 'The finale. Slow down, dock at the A★ Diner, and order.',
