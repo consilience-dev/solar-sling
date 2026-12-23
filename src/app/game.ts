@@ -1,5 +1,5 @@
 import type { FrameInfo, GameMode, RunConfig, RunPhase, UiActions } from '@/contracts';
-import { derive, hashString, makeRng } from '@/core';
+import { hashString } from '@/core';
 import { run as runLogic } from '@/sim';
 import { CruiseMode } from './modes/cruise';
 import { endingMode, mapMode, titleMode, upgradeMode } from './modes/menus';
@@ -101,7 +101,6 @@ export class Game implements GameContext {
       run: runLogic.createRun(config, deps.balance),
       map: deps.content.map(config),
       spec: null,
-      offers: makeRng(derive(config.seed, 'offers')),
     };
     deps.input.startRecording();
     deps.store.toasts.value = [];

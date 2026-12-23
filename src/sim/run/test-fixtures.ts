@@ -94,6 +94,8 @@ export const transitResult = (run: RunState, over: Partial<TransitResult> = {}):
   bestSling: 0,
   dwGained: 0,
   collected: nothing(),
+  perfects: 0,
+  pickupCount: 0,
   ...over,
 });
 
@@ -110,5 +112,9 @@ export const cruiseResult = (run: RunState, over: Partial<CruiseResult> = {}): C
   towed: false,
   damageTaken: 0,
   collected: nothing(),
+  pickupCount: 0,
+  cleanRings: 0,
+  demolished: 0,
+  bestFlow: 0,
   ...over,
 });

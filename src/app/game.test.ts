@@ -272,6 +272,37 @@ describe('HUD', () => {
   });
 });
 
+describe('flight moves', () => {
+  it('dodges on Shift, and shows the wait and the flow', () => {
+    const game = toCruise();
+    const s = game.cruiseState!;
+    const hud = () => cruiseHud(game.session, s);
+    expect(hud()).toMatchObject({ dodgeReady: 1, flow: false });
+    game.deps.input.devices.key('KeyD', true);
+    game.deps.input.devices.key('ShiftLeft', true);
+    game.tick();
+    expect(s.dodgeTimer).toBeGreaterThan(0);
+    expect(hud().dodgeReady).toBeLessThan(0.1);
+    s.flowActive = true;
+    expect(hud().flow).toBe(true);
+  });
+});
+
+describe('upgrade offers', () => {
+  it('depend on the seed and the stage only, and an open offer stays', () => {
+    const atUpgrade = () => {
+      const game = flying();
+      endTransit(game, 'exited');
+      return game;
+    };
+    const game = atUpgrade();
+    const { offer } = game.session.run;
+    expect(atUpgrade().session.run.offer).toEqual(offer);
+    game.go('upgrade');
+    expect(game.session.run.offer).toBe(offer);
+  });
+});
+
 describe('fixture content', () => {
   it('gives every stop its own sky, in the main colour the flight there ends in', () => {
     const content = fixtureContent(DEFAULT_BALANCE);

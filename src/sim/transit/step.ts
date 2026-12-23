@@ -69,12 +69,16 @@ export function step(state: TransitState, input: TransitInput): void {
   if (s.outcome === null) {
     const hazardHeat = applyHazards(s, tPrev);
     updateHeat(s, hazardHeat, heatBefore);
+    // Before docking and the rim, so that no ship leaves a system with an empty hull.
+    if (s.res.hull <= 0) die(s, 'hull');
+  }
+  if (s.outcome === null) {
     collectPickups(s);
     scoop(s);
     dock(s);
   }
 
-  runClocks(s);
+  if (s.mode !== ShipMode.Dead) runClocks(s);
   if (s.outcome === null && s.res.snacks <= 0) die(s, 'starved');
   if (
     s.outcome === null &&
@@ -86,7 +90,6 @@ export function step(state: TransitState, input: TransitInput): void {
     s.exitBearing = s.bearing;
     s.events.push({ type: 'exit', bearing: s.bearing, w: s.w });
   }
-  if (s.outcome === null && s.res.hull <= 0) die(s, 'hull');
 
   s.anchorWasDown = input.anchor;
   s.boostWasDown = input.boost;

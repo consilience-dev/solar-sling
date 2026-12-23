@@ -87,6 +87,7 @@ export class CruiseMode implements Mode {
       danger: danger(curr),
       hunger: Math.max(0, 1 - curr.res.snacks / curr.stats.maxSnacks),
       dwPreview: 0,
+      flow: Number(curr.flowActive),
     });
   }
 

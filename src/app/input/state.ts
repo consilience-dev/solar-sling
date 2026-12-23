@@ -22,7 +22,7 @@ export function rampKey(value: number, target: number): number {
   return value < target ? Math.min(target, value + step) : Math.max(target, value - step);
 }
 
-/** CruiseInput of contracts v2, which adds the dodge. */
+/** CruiseInput with the dodge always filled in. */
 export type FlightInput = CruiseInput & { dodge: boolean };
 
 /** Rescales so that output starts at 0 on the edge of the dead zone. */

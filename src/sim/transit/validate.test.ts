@@ -16,6 +16,13 @@ describe('validateSpec', () => {
     ['is not its index', (s) => (planet(s).id = 7)],
     ['does not come before it', (s) => (planet(s).parent = 5)],
     ['minRadius is inside the body', (s) => (planet(s).anchor!.minRadius = planet(s).radius)],
+    [
+      'minRadius is inside the body',
+      (s) => {
+        planet(s).anchor!.minRadius = planet(s).radius + 1.5;
+        planet(s).pulsation = { period: 5, amplitude: 0.5, phase0: 0 };
+      },
+    ],
     ['leaves the stage disc', (s) => (planet(s).anchor!.ringRadius = 400)],
     ['needs exactly 3 entry lanes', (s) => s.entryLanes.pop()],
     ['is not finite', (s) => (planet(s).orbit!.argPeri = Number.NaN)],

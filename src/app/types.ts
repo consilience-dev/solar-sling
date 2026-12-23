@@ -9,7 +9,6 @@ import type {
   GalaxyMap,
   GameMode,
   RegionId,
-  Rng,
   RunState,
   SystemSpec,
   TransitPolicy,
@@ -65,8 +64,6 @@ export interface Session {
   map: GalaxyMap;
   /** System being flown or last flown. */
   spec: SystemSpec | null;
-  /** Stream for offers. Kept apart from cosmetic randomness. */
-  offers: Rng;
 }
 
 /** What a mode may do to the game around it. */
