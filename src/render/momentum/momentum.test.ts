@@ -554,7 +554,9 @@ describe('markers', () => {
   });
 
   it('puts the velocity marker where a coasting ship really crosses the ring', () => {
+    // A keel would bend the way toward the nose.
     const s = start();
+    s.tuning.keelBite = 0;
     s.vx = 22;
     s.vy = -9;
     const { position, velocity } = poseOf(s);

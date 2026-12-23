@@ -52,9 +52,10 @@ export interface FlightHands {
   brake: boolean;
   /** The gravity drive flies in place of the rocket. */
   drive: boolean;
+  drift: boolean;
 }
 const AXES = ['pitch', 'yaw', 'roll', 'dirX', 'dirY', 'dirZ', 'lookX', 'lookY', 'thrust'] as const;
-const BUTTONS = ['boost', 'dodge', 'brake', 'drive'] as const;
+const BUTTONS = ['boost', 'dodge', 'brake', 'drive', 'drift'] as const;
 const NAMES: HandNames = { axes: [...AXES], buttons: [...BUTTONS] };
 
 /** The camera of the pilot. It is not part of the flight, but watching a ghost needs it. */
@@ -176,12 +177,13 @@ function heldIn(input: Readonly<FlightInput>, view?: Readonly<PilotView>): Held 
     boost,
     dodge,
     brake = false,
+    drift = false,
     engine,
   } = input;
   const { lookX, lookY } = view ?? { lookX: 0, lookY: 0 };
   return {
     axes: [pitch, yaw, roll, dirX, dirY, dirZ, lookX, lookY, Number(thrust)],
-    buttons: [boost, dodge, brake, engine === 'drive'],
+    buttons: [boost, dodge, brake, engine === 'drive', drift],
   };
 }
 
@@ -199,6 +201,7 @@ export const newHands = (): FlightHands => ({
   dodge: false,
   brake: false,
   drive: false,
+  drift: false,
 });
 
 /** What the pilot held at a moment, to light up the controls with. `out` is filled and returned. */
@@ -346,9 +349,9 @@ export function isProven(run: Readonly<GhostRun>, leg: FlightLeg): boolean {
 }
 
 function toInput(hands: Readonly<FlightHands>): FlightInput {
-  const { pitch, yaw, roll, dirX, dirY, dirZ, thrust, boost, dodge, brake, drive } = hands;
+  const { pitch, yaw, roll, dirX, dirY, dirZ, thrust, boost, dodge, brake, drive, drift } = hands;
   const engine = drive ? 'drive' : 'rocket';
-  return { engine, pitch, yaw, roll, dirX, dirY, dirZ, thrust, boost, dodge, brake };
+  return { engine, pitch, yaw, roll, dirX, dirY, dirZ, thrust, boost, dodge, brake, drift };
 }
 
 const PROBE = {

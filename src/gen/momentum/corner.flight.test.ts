@@ -4,6 +4,8 @@ import { momentum } from '@/sim';
 import { makeCorner } from './corner';
 
 const SLOW = 120_000;
+/** The ship as it is with its keel folded for good. The page offers both, and this course has to work for both. */
+const FREE = { ...momentum.FLIGHT_TUNING, keelBite: 0 };
 const ENTRY_W = 0.8;
 /** Every simulated pilot stays below this, cu/s: the engine's own limit is 600. */
 const TOO_FAST = 600;
@@ -85,7 +87,7 @@ const SHELF: Lane = { out: 320, speed: 230, leave: 1, inside: 0 };
 
 /** Flies the corner and keeps what the track is measured by. `aside` moves the start, cu. */
 function fly(pilot: momentum.Pilot, aside: [number, number] = [0, 0], seconds = 200) {
-  const s = momentum.createFlight(leg, ENTRY_W, { ...momentum.FLIGHT_TUNING, startFuel: 100 });
+  const s = momentum.createFlight(leg, ENTRY_W, { ...FREE, startFuel: 100 });
   s.x += aside[0];
   s.y += aside[1];
   let top = 0;
@@ -147,7 +149,7 @@ describe('flying the corner', () => {
       for (let i = 0; i < 8; i++) {
         const x = Math.cos((i * Math.PI) / 4);
         const z = Math.sin((i * Math.PI) / 4);
-        const s = momentum.createFlight(leg, ENTRY_W, momentum.FLIGHT_TUNING);
+        const s = momentum.createFlight(leg, ENTRY_W, FREE);
         Object.assign(s, { x: star.x + out * x, y: star.y, z: star.z + out * z });
         // At the speed of the gas there, which is at least this.
         Object.assign(s, { vx: 190 * z, vy: 0, vz: -190 * x });

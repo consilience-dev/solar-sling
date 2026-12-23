@@ -4,6 +4,8 @@ import { momentum } from '@/sim';
 import { makeGlideMap } from './glide';
 
 const SLOW = 120_000;
+/** The ship as it is with its keel folded for good. The page offers both, and this course has to work for both. */
+const FREE = { ...momentum.FLIGHT_TUNING, keelBite: 0 };
 const ENTRY_W = 0.8;
 
 type Vec = [x: number, y: number, z: number];
@@ -122,8 +124,7 @@ function glider(speed: number, isPushing: boolean): momentum.Pilot {
   };
 }
 
-const launch = () =>
-  momentum.createFlight(leg, ENTRY_W, { ...momentum.FLIGHT_TUNING, startFuel: 100 });
+const launch = () => momentum.createFlight(leg, ENTRY_W, { ...FREE, startFuel: 100 });
 
 function fly(pilot: momentum.Pilot, aside: [number, number] = [0, 0], seconds = 200) {
   const s = launch();

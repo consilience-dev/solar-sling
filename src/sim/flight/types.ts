@@ -46,6 +46,11 @@ export interface Ship {
   glideTime: number;
   /** How far the field under the belly is pressed in, 0 to 1. */
   fieldPress: number;
+  /** The push of the keel in this step, cu/s², and how far it is open: 0 is folded. */
+  keel: Dir;
+  keelOpen: number;
+  /** The pilot holds the keel folded. */
+  drifting: boolean;
   /** Seconds left of a stall, 0 when there is none. The hang itself begins `stallDelay` after the press. */
   stall: number;
   /** Counts for the results. */
@@ -56,6 +61,9 @@ export interface Ship {
   stalls: number;
   /** Speed that dodges and stalls have taken away, cu/s. */
   driftRemoved: number;
+  /** Speed that the keel has scrubbed, cu/s, and seconds for which the pilot held it folded. */
+  scrubbed: number;
+  driftSeconds: number;
   /** How often the charge came back: from a rock passed belly first, from a speed gate, by distance flown. */
   distanceResets: number;
   /** Close passes that gave nothing back because the underside was turned away. */
@@ -71,6 +79,8 @@ export interface Ship {
   yawRate: number;
   rollRate: number;
   dodgeWasDown: boolean;
+  /** Seconds left for which a dodge keeps the keel folded. */
+  keelWait: number;
   /** Seconds left in which a dodge keeps the ship from harm. */
   dodgeSafe: number;
   boostWasDown: boolean;
@@ -135,6 +145,8 @@ export interface ShipInput {
    * thrust does nothing meanwhile.
    */
   brake?: boolean;
+  /** Held: folds the keel, so that the ship keeps its velocity wherever the nose points. */
+  drift?: boolean;
   /** Pressed: spends a charge on a shove along the push direction, or ahead when nothing is held. */
   boost: boolean;
   /** Pressed: spends the charge on a dodge the held way, or on a stall with no way held. */
@@ -186,6 +198,18 @@ export interface ShipTuning {
   turnScale: number;
   /** 0 to 1: how firmly a coasting ship stops drifting across its nose. 0 is true momentum. */
   stabiliser: number;
+  /**
+   * The keel, a blade of the ship's field along its nose: it takes away what the ship has of speed through the gas
+   * across the nose, `keelGrip` of it per second, but never more than `keelBite`, cu/s². It adds no speed and burns no
+   * fuel. A bite of 0 is a ship without one.
+   */
+  keelBite: number;
+  keelGrip: number;
+  /** A dodge folds it for so many seconds. Once it may open again it takes `keelOpens` seconds. */
+  keelDodge: number;
+  keelOpens: number;
+  /** Each cu/s of speed that it scrubs brings the charge back like so many cu flown. */
+  scrubCharge: number;
   dodgeFrame: DodgeFrame;
   /** Speed that a dodge adds, and the most it first takes away of what opposes it, cu/s. */
   dodgeKick: number;

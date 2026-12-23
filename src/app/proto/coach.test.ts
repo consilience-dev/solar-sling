@@ -77,10 +77,10 @@ describe('drills', () => {
   it('count a throw against the keel, and not what it takes little by little', () => {
     const drills = new Drills();
     for (let t = 0; t < 10; t++)
-      drills.see([], { ...at(160), seconds: t, scrubbed: 60 * t }, false);
+      drills.see([], { ...at(160), seconds: t, scrubbed: 35 * t }, false);
     expect(drills.done.follow).toBe(false);
-    drills.see([], { ...at(160), seconds: 10, scrubbed: 540 }, false);
-    expect(drills.see([], { ...at(30), seconds: 10.8, scrubbed: 670 }, false)).toBe(true);
+    drills.see([], { ...at(160), seconds: 10, scrubbed: 315 }, false);
+    expect(drills.see([], { ...at(30), seconds: 10.5, scrubbed: 385 }, false)).toBe(true);
     expect(drills.done.follow).toBe(true);
   });
 

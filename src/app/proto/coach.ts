@@ -17,8 +17,8 @@ const TUNING = {
   slide: 20,
   /** The nose is off to the side when at most this share of the travel is along it: 60 degrees and more. */
   aside: 0.5,
-  /** The keel has thrown the ship round when it scrubbed so much within so long, cu/s and s. */
-  thrown: { scrubbed: 120, within: 1.5 },
+  /** The keel has pulled the ship round when it scrubbed so much, cu/s, beyond so much a second, cu/s². */
+  thrown: { scrubbed: 25, beyond: 40 },
   /** Held so long with the nose off to the side, a drift is one, s. */
   drifted: 0.7,
 };
@@ -132,8 +132,8 @@ export class Drills {
   private before = 0;
   /** The nose was off to the side of the travel then. */
   private wasAside = false;
-  /** When the keel began to brake, and what it had taken by then. */
-  private brake = { since: 0, from: 0 };
+  /** What the keel has scrubbed of late, and when and at what sum it was last read. */
+  private brake = { seconds: 0, scrubbed: 0, recent: 0 };
   /** When the last drift with the nose off to the side began to count. */
   private slide = { from: 0 };
 
@@ -147,10 +147,17 @@ export class Drills {
     const isAside = Math.abs(along) < TUNING.aside * speed;
     const { brake, slide } = this;
     const { thrown } = TUNING;
-    if (ship.seconds < brake.since || ship.seconds - brake.since > thrown.within)
-      Object.assign(brake, { since: ship.seconds, from: ship.scrubbed });
-    if (ship.scrubbed - brake.from >= thrown.scrubbed) done.follow = true;
-    if (!isAside || ship.driftSeconds < slide.from) slide.from = ship.driftSeconds;
+    const { seconds, scrubbed } = ship;
+    const isNew = seconds < brake.seconds;
+    const more = scrubbed - brake.scrubbed - thrown.beyond * (seconds - brake.seconds);
+    Object.assign(brake, {
+      seconds,
+      scrubbed,
+      recent: isNew ? 0 : Math.max(0, brake.recent + more),
+    });
+    if (brake.recent >= thrown.scrubbed) done.follow = true;
+    const isAhead = along >= TUNING.aside * speed;
+    if (isAhead || ship.driftSeconds < slide.from) slide.from = ship.driftSeconds;
     if (ship.driftSeconds - slide.from >= TUNING.drifted) done.drift = true;
     for (const { type, removed = 0 } of events) {
       if (type === 'stall') {
