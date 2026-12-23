@@ -1,7 +1,7 @@
 import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, lerp, sin, TAU } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
-import type { momentum } from '@/sim';
+import { momentum } from '@/sim';
 
 type FlightRock = momentum.FlightRock;
 type Rng = ReturnType<typeof makeRng>;
@@ -50,6 +50,23 @@ const TUNING = {
   line: { speed: 160, thrust: 100, delay: 0.35, step: 1 / 30, off: 0.6, seconds: 60 },
   /** Par, as a share of the time the line takes. A careful pilot takes a hundredth more than the line. */
   par: 1.26,
+  /** The same where mist fills the map: it slows a careful pilot too. */
+  parInMist: 1.64,
+  /**
+   * Rings in the open on a map with mist, each in the middle of a clear hole in it. They stand beside the line and
+   * face along it, so far off that the hole does not touch the line: leaving the mist is a choice.
+   */
+  bonus: {
+    count: [1, 2] as Span,
+    radius: 60,
+    hole: 190,
+    out: [330, 420] as Span,
+    at: [0.3, 0.7] as Span,
+    /** Distance from the line and from other rings, and room without rocks round the ring. */
+    offLine: 310,
+    offRings: 380,
+    rockFree: 90,
+  },
   /**
    * Free of standing rocks: this many radii of the next ring round the line and round the straight way there, and
    * so many cu just after a ring, where everybody turns.
@@ -135,6 +152,8 @@ export interface RingMapOptions {
   density?: number;
   /** For the first flight of a run: turns up to 60 degrees and no hairpin. */
   isGentle?: boolean;
+  /** Mist fills the map, and one or two bonus rings stand in the open. */
+  hasMist?: boolean;
 }
 
 /** A moment on the line. */
@@ -154,10 +173,15 @@ export function makeRingMap(seed: number, options: RingMapOptions = {}): RingMap
   return new Builder(makeRng(derive(seed, 'momentum-rings')), options).build(seed);
 }
 
+/** The map for somebody who has never flown: gentle, and full of mist. */
+export const makeFirstMap = (seed: number, density = 1): RingMap =>
+  makeRingMap(seed, { density, isGentle: true, hasMist: true });
+
 class Builder {
   private stops: Vec[] = [];
   private gates: Ring[] = [];
   private destination!: Ring;
+  private readonly bonus: Ring[] = [];
   private line: Step[] = [];
   private readonly rocks: FlightRock[] = [];
   private readonly wisps: Vec[] = [];
@@ -166,17 +190,20 @@ class Builder {
   private landmark!: Landmark;
   private readonly density: number;
   private readonly isGentle: boolean;
+  private readonly hasMist: boolean;
 
   constructor(
     private readonly rng: Rng,
-    { density = 1, isGentle = false }: RingMapOptions,
+    { density = 1, isGentle = false, hasMist = false }: RingMapOptions,
   ) {
     this.density = density;
     this.isGentle = isGentle;
+    this.hasMist = hasMist;
   }
 
   build(seed: number): RingMap {
     this.layOut();
+    if (this.hasMist) this.placeBonus(this.rng.fork('bonus'));
     this.placePickups();
     this.placeLandmark(this.rng.fork('landmark'));
     // Each kind has its own dice, so a slider that adds one leaves the others where they are.
@@ -188,7 +215,8 @@ class Builder {
     const lineLength = this.line
       .slice(1)
       .reduce((sum, p, i) => sum + distance(p, this.line[i]!), 0);
-    const { rocks, wisps, orbs, gates, landmark } = this;
+    const { rocks, wisps, orbs, landmark, bonus, hasMist } = this;
+    const holes = bonus.map(({ x, y, z }) => ({ x, y, z, radius: TUNING.bonus.hole }));
     const destination = { ...this.destination, name: this.rng.fork('name').pick(NAMES) };
     return {
       seed,
@@ -196,11 +224,13 @@ class Builder {
       rocks,
       wisps,
       orbs,
-      gates,
+      // The six come first: they are the course.
+      gates: [...this.gates, ...bonus],
       destination,
+      ...(hasMist && { mist: [{ ...momentum.MIST, holes }] }),
       bounds: this.bounds,
       landmark,
-      par: this.line.at(-1)!.t * TUNING.par,
+      par: this.line.at(-1)!.t * (hasMist ? TUNING.parInMist : TUNING.par),
       lineLength,
     };
   }
@@ -311,6 +341,26 @@ class Builder {
     const steps = this.line.filter((s) => s.stretch === stretch);
     const i = Math.min(steps.length - 2, Math.floor(share * (steps.length - 1)));
     return { p: steps[i]!, way: unit(minus(steps[i + 1]!, steps[i]!)) };
+  }
+
+  private placeBonus(rng: Rng): void {
+    const { count, radius, out, at, offLine, offRings } = TUNING.bonus;
+    const wanted = rng.int(...count);
+    for (let i = 0; i < TUNING.layouts && this.bonus.length < wanted; i++) {
+      // Not beside the first stretch, which is for learning.
+      const stretch = rng.int(1, this.stops.length - 1);
+      const { p: near, way } = this.onLine(stretch, rng.range(...at));
+      const p = around(rng, near, way, rng.range(...out));
+      const isApart =
+        this.line.every((s) => distance(s, p) > offLine) &&
+        this.allRings.every((g) => distance(g, p) > offRings);
+      if (!isApart) continue;
+      this.bonus.push({ ...p, radius, normal: [way.x, way.y, way.z], isBonus: true });
+    }
+  }
+
+  private get allRings(): Ring[] {
+    return [...this.gates, this.destination, ...this.bonus];
   }
 
   private get bounds(): RingMap['bounds'] {
@@ -471,7 +521,7 @@ class Builder {
     const isOffWay = stops.every(
       (g, i) => toSegment(p, i > 0 ? stops[i - 1]! : ORIGIN, g) > wide[i]!,
     );
-    const isOffLights = stops.every((g) => {
+    const isOffLights = this.allRings.every((g) => {
       const axis = scale(facing(g), approach.length);
       return toSegment(p, minus(g, axis), add(g, axis)) > reach + approach.room;
     });
@@ -482,11 +532,17 @@ class Builder {
     return isOffWay && isOffLights && isOffLine && this.isOffThings(p, reach + room);
   }
 
-  private isOffThings(p: Vec, reach: number): boolean {
-    const isOffRings = [...this.gates, this.destination].every(
-      (g) => distance(p, g) > reach + g.radius,
+  private isOffRings(p: Vec, reach: number): boolean {
+    return this.allRings.every(
+      (g) => distance(p, g) > reach + g.radius + (g.isBonus ? TUNING.bonus.rockFree : 0),
     );
-    return isOffRings && [...this.wisps, ...this.orbs].every((o) => distance(p, o) > reach);
+  }
+
+  private isOffThings(p: Vec, reach: number): boolean {
+    return (
+      this.isOffRings(p, reach) &&
+      [...this.wisps, ...this.orbs].every((o) => distance(p, o) > reach)
+    );
   }
 
   /** A rock that moves may cross the line, but never a ring, the gate at the end or the start. */
@@ -497,11 +553,12 @@ class Builder {
     for (let i = 0; i < tries; i++) {
       const angle = (i * TAU) / tries;
       const at = add(p, add(scale(a, sin(angle)), scale(b, cos(angle))));
-      const isOffRings = [...this.gates, this.destination].every(
-        (g) => distance(at, g) > reach + g.radius,
-      );
       const isInRock = this.rocks.some((o) => !o.swing && distance(at, o) < radius + o.radius);
-      if (!isOffRings || isInRock || toSegment(at, ORIGIN, start) < reach + TUNING.calm)
+      if (
+        !this.isOffRings(at, reach) ||
+        isInRock ||
+        toSegment(at, ORIGIN, start) < reach + TUNING.calm
+      )
         return false;
     }
     this.push(p, radius, a, b, seconds);

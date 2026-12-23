@@ -27,3 +27,5 @@ The targets, checked over 100 seeds in `course.test.ts` with the pilots of `src/
 - No rock ever covers a ring, and the way to the first one is always free.
 
 `rings.flight.test.ts` flies it. At density 1 the pilot who reacts late and never dodges is hit in about half the flights, the careful one takes every ring unhurt at every density, and a ship that nobody touches is safe for its first five seconds. `scattered`, `belt`, `swingers` and `wanderers` in `TUNING` are the dials. Wisps lie all along the line, because a pilot who corrects a lot runs dry with fewer.
+
+`makeFirstMap(seed)` is the map for somebody who has never flown: the gentle one, full of mist (`leg.mist`), with a par of its own because mist slows every ship. One or two rings with `isBonus` stand after the six in `gates`, each in a hole in the mist beside the line, clear of rocks. A pilot with stick and thrust alone, half a second late, has to arrive with half the rings in four of five flights, and the test holds it to nine of ten.

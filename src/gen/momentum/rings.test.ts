@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, sin, TAU } from '@/core/dmath';
 import { momentum } from '@/sim';
-import { makeRingMap, type Ring, type RingMap } from './rings';
+import { makeFirstMap, makeRingMap, type Ring, type RingMap } from './rings';
 
 const SEEDS = Array.from({ length: 60 }, (_, i) => i + 1);
 type Vec = { x: number; y: number; z: number };
@@ -235,5 +235,40 @@ describe('makeRingMap', () => {
     }
     console.log(`a rock within 300 cu at ${((100 * near) / places).toFixed(0)}% of places`);
     expect(near / places).toBeGreaterThan(0.9);
+  });
+
+  it('fills the first map with mist, and puts bonus rings in clear holes away from the line', () => {
+    let two = 0;
+    for (const seed of SEEDS) {
+      const map = makeFirstMap(seed);
+      const plain = makeRingMap(seed, { isGentle: true });
+      const [course, bonus] = [map.gates.slice(0, 6), map.gates.slice(6)];
+      expect(course).toEqual(plain.gates);
+      expect(plain.mist).toBeUndefined();
+      expect(bonus.length).toBeGreaterThanOrEqual(1);
+      expect(bonus.length).toBeLessThanOrEqual(2);
+      if (bonus.length === 2) two += 1;
+      expect(map.par).toBeGreaterThan(plain.par);
+      const stops = stopsOf({ ...map, gates: course });
+      for (const ring of bonus) {
+        expect(ring.isBonus).toBe(true);
+        expect(momentum.thicknessAt(map.mist![0]!, ring)).toBe(0);
+        // The way from ring to ring stays in thick mist.
+        stops.slice(1).forEach((to, i) => {
+          for (let f = 0; f <= 1; f += 0.05) {
+            const way = minus(to, stops[i]!);
+            const { x, y, z } = stops[i]!;
+            const p = { x: x + way.x * f, y: y + way.y * f, z: z + way.z * f };
+            expect(momentum.thicknessAt(map.mist![0]!, p), `seed ${seed}`).toBe(1);
+          }
+        });
+        for (const rock of map.rocks) {
+          for (let t = 0; t < 24; t += 0.5) {
+            expect(distance(at(rock, t), ring) - rock.radius).toBeGreaterThan(ring.radius + 80);
+          }
+        }
+      }
+    }
+    expect(two).toBeGreaterThan(15);
   });
 });
