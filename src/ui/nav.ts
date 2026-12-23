@@ -155,12 +155,19 @@ export function createNav(root: HTMLElement, handlers: NavHandlers): Nav {
     if (!handled) handlers.onPause();
   }
 
+  /** The screen each held key was pressed on, so a key held since flying does nothing in a menu. */
+  const pressedOn = new Map<string, Element | null>();
+
   function onKey(e: KeyboardEvent) {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     const scope = topScope();
     const dir = KEYS[e.key];
     const typing = isText(document.activeElement);
-    if (e.key === 'Escape' || (e.key.toLowerCase() === 'p' && !typing)) {
+    if (!e.repeat) pressedOn.set(e.code, scope);
+    const activates = !typing && (e.key === ' ' || e.key === 'Enter');
+    if (scope && e.repeat && (activates || pressedOn.get(e.code) !== scope)) {
+      // Swallowed: auto-repeat must not press or move to anything the player has not chosen.
+    } else if (e.key === 'Escape' || (e.key.toLowerCase() === 'p' && !typing)) {
       if (e.repeat) return;
       if (e.key === 'Escape' || !scope) back();
       else return;
@@ -188,6 +195,7 @@ export function createNav(root: HTMLElement, handlers: NavHandlers): Nav {
   let held: Direction | null = null;
   let repeatAt = 0;
   let before: boolean[] = [];
+  let padScope: Element | null = null;
 
   function padDirection(pad: Gamepad): Direction | null {
     const [x = 0, y = 0] = pad.axes;
@@ -208,6 +216,12 @@ export function createNav(root: HTMLElement, handlers: NavHandlers): Nav {
     const hit = (i: number) => pressed[i] === true && before[i] === false;
     const dir = padDirection(pad);
     const scope = topScope();
+    if (scope !== padScope) {
+      padScope = scope;
+      // A stick held since the last screen must be moved again before it counts.
+      held = dir;
+      repeatAt = Number.POSITIVE_INFINITY;
+    }
     if (scope) {
       if (dir && (dir !== held || now >= repeatAt)) {
         repeatAt = now + (dir === held ? TUNING.repeatEveryMs : TUNING.repeatDelayMs);

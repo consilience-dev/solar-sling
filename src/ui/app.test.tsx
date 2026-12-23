@@ -87,6 +87,71 @@ describe('pause', () => {
   });
 });
 
+describe('input held while a screen opens', () => {
+  const key = (type: string, init: KeyboardEventInit) => {
+    const e = new KeyboardEvent(type, { cancelable: true, bubbles: true, ...init });
+    (document.activeElement ?? document.body).dispatchEvent(e);
+    return e;
+  };
+
+  it.each([
+    [' ', 'Space'],
+    ['Enter', 'Enter'],
+  ])('auto-repeat of %j never reaches the focused button', async (k, code) => {
+    await setMode('transit');
+    expect(key('keydown', { key: k, code }).defaultPrevented).toBe(false);
+    await setMode('upgrade');
+    expect(document.activeElement?.tagName).toBe('BUTTON');
+    expect(key('keydown', { key: k, code, repeat: true }).defaultPrevented).toBe(true);
+    key('keyup', { key: k, code });
+    expect(key('keydown', { key: k, code }).defaultPrevented).toBe(false);
+  });
+
+  it('a held steering arrow does not move focus until it is pressed again', async () => {
+    await setMode('transit');
+    key('keydown', { key: 'ArrowRight', code: 'ArrowRight' });
+    await act(() => {
+      store.paused.value = true;
+    });
+    const first = document.activeElement;
+    key('keydown', { key: 'ArrowRight', code: 'ArrowRight', repeat: true });
+    expect(document.activeElement).toBe(first);
+    key('keydown', { key: 'ArrowRight', code: 'ArrowRight' });
+    expect(document.activeElement).not.toBe(first);
+  });
+
+  it('a held gamepad stick does not move focus until it is moved again', async () => {
+    let frame: FrameRequestCallback = () => {};
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      frame = cb;
+      return 1;
+    });
+    const pad = { connected: true, axes: [1, 0], buttons: [] };
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+    try {
+      window.dispatchEvent(new Event('gamepadconnected'));
+      const poll = frame;
+      await setMode('transit');
+      poll(0);
+      await act(() => {
+        store.paused.value = true;
+      });
+      const first = document.activeElement;
+      poll(16);
+      poll(2000);
+      expect(document.activeElement).toBe(first);
+      pad.axes = [0, 0];
+      poll(2016);
+      pad.axes = [1, 0];
+      poll(2032);
+      expect(document.activeElement).not.toBe(first);
+    } finally {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(navigator, 'getGamepads');
+    }
+  });
+});
+
 it('stops listening after unmount', async () => {
   await setMode('transit');
   unmount();
