@@ -96,6 +96,41 @@ describe('guide on a page of its own', () => {
     expect(guide.active).toBeNull();
   });
 
+  it('names the control of the device in use, and lets the page skip and go on', () => {
+    guide.dispose();
+    let isPad = false;
+    guide = createGuide({
+      mount,
+      lessons: [
+        {
+          id: 'hold',
+          text: 'Hold it.',
+          key: () => (isPad ? 'A' : 'Space'),
+          until: { action: 'x' },
+        },
+        { id: 'read', text: () => (isPad ? 'Pad.' : 'Keys.'), until: { key: true } },
+      ],
+      target: () => null,
+      skipKey: () => (isPad ? 'Y' : 'T'),
+      onFreeze: () => {},
+      onResume: (id, skipped) => log.push(`${id} ${skipped}`),
+    });
+    const caps = () => [...mount.querySelectorAll('kbd')].map((k) => k.textContent).sort();
+    guide.show('hold');
+    expect(caps()).toEqual(['Space', 'T']);
+    isPad = true;
+    guide.frame(1);
+    expect(caps()).toEqual(['A', 'Y']);
+    guide.press();
+    expect(guide.active).toBe('hold');
+    guide.skip();
+    guide.show('read');
+    expect(mount.textContent).toContain('Pad.');
+    guide.frame(1);
+    guide.press();
+    expect(log).toEqual(['hold true', 'read false']);
+  });
+
   it('shows one lesson at a time, and one key skips only that one', () => {
     guide.show('hold');
     expect(guide.show('wait')).toBe(false);

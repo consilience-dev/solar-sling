@@ -25,9 +25,9 @@ export interface Target {
 
 export interface Lesson {
   id: string;
-  text: string;
-  /** Name of the key to use, shown on a key cap: "Hold [Space]". */
-  key?: string;
+  text: string | (() => string);
+  /** Name of the key to use, shown on a key cap: "Hold [Space]". A function can name the device in use. */
+  key?: string | (() => string);
   /** The word before the key. */
   verb?: string;
   speaker?: Speaker;
@@ -45,6 +45,8 @@ export interface GuideOptions {
   lessons: readonly Lesson[];
   /** Where a thing is now. Asked on every frame of a lesson. */
   target(name: string): Target | null;
+  /** What the skip control is called on the device in use. The guide itself listens for T on the keyboard. */
+  skipKey?(): string;
   onFreeze(id: string): void;
   onResume(id: string, skipped: boolean): void;
 }
@@ -57,6 +59,10 @@ export interface GuideHandle {
   /** Call for every drawn frame, with the real seconds since the last one. */
   frame(seconds: number): void;
   readonly active: string | null;
+  /** Ends the open lesson. For a control the guide does not listen to, such as a button of a controller. */
+  skip(): void;
+  /** The same as any key: ends a lesson that waits for one. */
+  press(): void;
   /** Ends the open lesson, and none is given after it. One key or the button on the card skips only the open one. */
   skipAll(): void;
   dispose(): void;
@@ -70,6 +76,7 @@ export function createGuide({
   mount,
   lessons,
   target,
+  skipKey = () => TUNING.skipKey,
   onFreeze,
   onResume,
 }: GuideOptions): GuideHandle {
@@ -92,15 +99,15 @@ export function createGuide({
       'button',
       { type: 'button', class: 'stop-skip', tabIndex: -1, onClick: () => close(true) },
       'Skip',
-      h('kbd', null, TUNING.skipKey),
+      h('kbd', null, skipKey()),
     );
-    const label = key ?? ('key' in until ? 'any key' : null);
+    const label = named(key) ?? ('key' in until ? 'any key' : null);
     render(
       h(
         Spotlight,
         {
           speaker,
-          text,
+          text: named(text),
           hole: at && holeAround(at),
           view: { w: mount.clientWidth, h: mount.clientHeight },
           skip,
@@ -162,6 +169,10 @@ export function createGuide({
     get active() {
       return open?.id ?? null;
     },
+    skip() {
+      if (open) close(true);
+    },
+    press,
     skipAll,
     dispose() {
       open = null;
@@ -171,6 +182,11 @@ export function createGuide({
       window.removeEventListener('pointerdown', onPointer);
     },
   };
+}
+
+/** Asked for every frame, so the name changes with the device. */
+function named<T extends string | undefined>(name: T | (() => string)): T | string {
+  return typeof name === 'function' ? name() : name;
 }
 
 function holeAround({ x, y, w, h: height, round = false }: Target): Hole {
