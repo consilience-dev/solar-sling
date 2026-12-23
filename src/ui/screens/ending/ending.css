@@ -1,0 +1,261 @@
+.ending {
+  overflow-y: auto;
+  align-items: safe center;
+}
+.ending-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(310 * var(--u) + 30px);
+  align-items: center;
+  gap: var(--s-8);
+  width: min(100%, calc(1120 * var(--u)));
+}
+.ending-story {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: linear-gradient(rgba(34, 18, 88, 0.92), rgba(10, 6, 40, 0.96) 60%);
+  box-shadow:
+    inset 0 0 0 1px var(--c-line),
+    var(--shadow-panel);
+}
+.ending-scene {
+  display: block;
+}
+.ending-scene canvas {
+  display: block;
+  width: 100%;
+  height: calc(330 * var(--u));
+  object-fit: cover;
+  -webkit-mask: linear-gradient(#000 70%, transparent);
+  mask: linear-gradient(#000 70%, transparent);
+}
+.ending-words {
+  position: relative;
+  display: grid;
+  gap: var(--s-2);
+  margin-top: calc(-64 * var(--u));
+  padding: 0 var(--s-8);
+  font-size: var(--fs-16);
+}
+.ending-words h2 {
+  font-size: var(--fs-44);
+  text-shadow:
+    0 0 calc(26 * var(--u)) rgba(255, 190, 120, 0.75),
+    var(--shadow-text);
+}
+.ending-order {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-3);
+  color: var(--c-snacks);
+  font-weight: 650;
+}
+.ending-order li {
+  animation: ending-serve var(--t-slow) cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
+  animation-delay: calc(300ms + var(--i) * 550ms);
+}
+@keyframes ending-serve {
+  from {
+    opacity: 0;
+    transform: translateY(calc(14 * var(--u)));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ending-order li {
+    animation: none;
+  }
+}
+.ending-time b {
+  color: #ffc4a3;
+}
+.ending-far {
+  color: var(--c-text-2);
+}
+.ending-far b {
+  color: #ffc4a3;
+  font-size: var(--fs-28);
+}
+.ending-lesson {
+  margin-top: var(--s-1);
+  padding: var(--s-2) var(--s-4);
+  border-radius: var(--r-md);
+  background: rgba(125, 255, 176, 0.1);
+}
+.ending-lesson h3 {
+  color: var(--c-gain);
+  font-size: var(--fs-12);
+  font-weight: 700;
+}
+.ending-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  padding: var(--s-5) var(--s-8) var(--s-6);
+}
+.ending-actions .ui-btn {
+  padding-inline: var(--s-4);
+  font-size: var(--fs-14);
+}
+.ending-actions .ui-btn--primary {
+  padding-inline: var(--s-8);
+  font-size: var(--fs-16);
+}
+.ending-copy {
+  display: grid;
+  width: 100%;
+  gap: var(--s-1);
+  font-size: var(--fs-14);
+}
+.ending-copy textarea {
+  width: 100%;
+  border: 0;
+  border-radius: var(--r-md);
+  padding: var(--s-2) var(--s-3);
+  background: rgba(4, 4, 28, 0.7);
+  color: var(--c-text);
+  font: inherit;
+  resize: none;
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Thermal paper from the till */
+.receipt {
+  --paper: #fff6e4;
+  --ink: #33224f;
+  --tooth: calc(9 * var(--u) + 1px);
+  position: relative;
+  padding: calc(var(--tooth) + var(--s-4)) var(--s-5);
+  background: linear-gradient(100deg, #fffdf6, var(--paper) 40%, #f3e2cf);
+  color: var(--ink);
+  font-size: var(--fs-14);
+  transform: rotate(1.4deg);
+  filter: drop-shadow(0 calc(14 * var(--u)) calc(22 * var(--u)) rgba(2, 0, 20, 0.6));
+  /* Torn along both ends. */
+  -webkit-mask:
+    linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--tooth)) no-repeat,
+    conic-gradient(from 135deg at top, transparent, #000 1deg 89deg, transparent 90deg) top /
+    calc(2 * var(--tooth)) calc(var(--tooth) + 1px) repeat-x,
+    conic-gradient(from -45deg at bottom, transparent, #000 1deg 89deg, transparent 90deg) bottom /
+    calc(2 * var(--tooth)) calc(var(--tooth) + 1px) repeat-x;
+  mask:
+    linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--tooth)) no-repeat,
+    conic-gradient(from 135deg at top, transparent, #000 1deg 89deg, transparent 90deg) top /
+    calc(2 * var(--tooth)) calc(var(--tooth) + 1px) repeat-x,
+    conic-gradient(from -45deg at bottom, transparent, #000 1deg 89deg, transparent 90deg) bottom /
+    calc(2 * var(--tooth)) calc(var(--tooth) + 1px) repeat-x;
+}
+.receipt header {
+  text-align: center;
+  line-height: 1.35;
+}
+.receipt h3 {
+  font-family: var(--font-display);
+  font-size: var(--fs-20);
+  font-weight: 800;
+}
+.receipt header p + p {
+  margin-top: var(--s-1);
+  font-weight: 650;
+}
+.receipt dl {
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 2px dashed rgba(51, 34, 79, 0.4);
+}
+.receipt-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  line-height: 1.5;
+}
+.receipt-row small {
+  margin-left: var(--s-2);
+  color: #6d5a86;
+  font-size: var(--fs-12);
+}
+.receipt-row dd {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.receipt-row[data-strong] {
+  margin-top: var(--s-2);
+  font-family: var(--font-display);
+  font-size: var(--fs-20);
+  font-weight: 800;
+}
+.receipt-row[data-strong] dd {
+  font-size: var(--fs-28);
+  font-weight: 850;
+}
+.count {
+  position: relative;
+  display: inline-block;
+}
+.count-final {
+  opacity: 0;
+}
+.count-now {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+.receipt-stamp {
+  width: max-content;
+  margin: var(--s-2) auto 0;
+  padding: 0 var(--s-3);
+  border: 3px double #c0265a;
+  border-radius: var(--r-sm);
+  color: #c0265a;
+  font-family: var(--font-display);
+  font-size: var(--fs-20);
+  font-weight: 850;
+  transform: rotate(-5deg);
+}
+
+@media (max-width: 699px) {
+  .ending-page {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .ending-scene canvas {
+    height: 48vw;
+  }
+  .ending-words {
+    margin-top: -34px;
+    padding: 0 18px;
+  }
+  .ending-actions {
+    padding: 16px 18px 20px;
+    gap: 10px;
+  }
+  .ending-actions .ui-btn {
+    flex: 1 1 40%;
+    min-height: 44px;
+  }
+  .ending-actions .ui-btn--primary {
+    flex-basis: 100%;
+  }
+  .receipt {
+    transform: none;
+  }
+}
+@media (min-width: 700px) and (max-height: 519px) {
+  .ending {
+    padding-block: max(2vh, env(safe-area-inset-top), env(safe-area-inset-bottom));
+  }
+  .ending-scene canvas {
+    height: 170px;
+  }
+  .ending-actions {
+    padding-block: 10px 12px;
+  }
+  .receipt {
+    line-height: 1.25;
+  }
+  .receipt-row {
+    line-height: 1.3;
+  }
+}

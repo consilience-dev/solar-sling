@@ -129,6 +129,8 @@ describe('acceptCard', () => {
     ['supply', 'tip', { scrap: 10 }, {}],
   ] as const)('%s %s hands over its goods', (kind, id, res, stats) => {
     const run = atOffer();
+    // One pip short of full, so that the repair has something to mend.
+    if (id === 'repair') run.res.hull = 3;
     offerCard(run, kind, id);
     api.acceptCard(run, 0, B);
     expect(run.res).toMatchObject(res);
@@ -173,5 +175,26 @@ describe('the outpost shop', () => {
     expect(run.res.scrap).toBe(0);
     api.acceptCard(run, null, B);
     expect(run).toMatchObject({ phase: 'map', offer: null });
+  });
+
+  it('does not sell supplies the ship has no room for', () => {
+    const run = atShop({ scrap: 500, fuel: 100, snacks: 8, hull: 4 });
+    const at = (id: string) => run.offer!.cards.findIndex((c) => c.id === id);
+    for (const id of ['repair', 'refuel', 'rations']) {
+      expect(run.offer!.cards[at(id)]!.affordable, id).toBe(false);
+      expect(api.acceptCard(run, at(id), B), id).toBe(false);
+    }
+    expect(run.res.scrap).toBe(500);
+    // A bigger pantry makes room for rations while the shop is open.
+    run.offer!.cards.unshift({
+      kind: 'upgrade',
+      id: 'pantry',
+      level: 1,
+      cost: { scrap: 25, exotic: 0 },
+      affordable: true,
+    });
+    api.acceptCard(run, 0, B);
+    expect(run.offer!.cards[at('rations')]!.affordable).toBe(true);
+    expect(run.offer!.cards[at('repair')]!.affordable).toBe(false);
   });
 });

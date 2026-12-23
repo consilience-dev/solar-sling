@@ -37,18 +37,29 @@ export interface PostFilterInput {
   renderer: WebGLRenderer;
   /** Graded world without overlay, display-referred sRGB values in half float. */
   source: Texture;
-  /** Must be filled completely, in the same encoding as `source`. */
-  target: WebGLRenderTarget;
+  /** Must be filled completely, in the same encoding as `source`. `null` is the canvas, for final filters. */
+  target: WebGLRenderTarget | null;
+  /** Size of the target in pixels. */
   width: number;
   height: number;
+  /** Final filters only: gameplay marks, linear and premultiplied, at canvas size. `null` when there are none. */
+  overlay: Texture | null;
   params: PostParams;
   quality: QualitySettings;
 }
 
-/** Runs between the grade and FXAA, in registration order. */
+/** World filters run between the grade and FXAA, in registration order. */
 export interface PostFilter {
   readonly id: string;
+  /**
+   * `final` runs last and replaces FXAA, overlay glow and the output pass: it writes the canvas itself,
+   * including overlay and dither. If several are enabled, the last registered wins. Default `world`.
+   */
+  readonly stage?: 'world' | 'final';
+  /** Final filters only: render the world at this size instead of the tier's while the filter is enabled. */
+  worldSize?(canvasWidth: number, canvasHeight: number): { width: number; height: number };
   enabled(quality: QualitySettings): boolean;
+  /** World size in pixels. */
   setSize(width: number, height: number): void;
   render(input: PostFilterInput): void;
   dispose(): void;

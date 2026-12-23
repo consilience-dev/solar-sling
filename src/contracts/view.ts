@@ -111,6 +111,8 @@ export interface HudModel {
   w: number;
   /** Par rapidity for the current layer. */
   parW: number;
+  /** Posted speed limit for the current stage as a rapidity (07-economy §7). Optional (absent = no marker). */
+  limitW?: number;
   fuel: number;
   maxFuel: number;
   hull: number;
