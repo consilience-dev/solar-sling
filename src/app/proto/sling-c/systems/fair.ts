@@ -21,6 +21,8 @@ const TUNING = {
   beside: 0.42,
   /** It has to come this deep into the next ring, as a share of the radius, */
   depth: 0.8,
+  /** Off the middle of the gate, rad: for a gate too narrow for both lines, which the bend at the release makes up for. */
+  door: 0.12,
   /** and to stay this far from the hot zone, su. */
   berth: 8,
   /** Seconds after which a ship at an ordinary pace is at the first world and at each next one. */
@@ -33,10 +35,10 @@ const TUNING = {
 };
 
 type At = { x: number; y: number; vx: number; vy: number; radius: number };
-const place = (s: ProtoSystem, id: number, t: number): At =>
+export const place = (s: ProtoSystem, id: number, t: number): At =>
   bodyState(s.spec, id, t, { x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
 
-const ringsOf = (s: ProtoSystem) =>
+export const ringsOf = (s: ProtoSystem) =>
   s.spec.bodies.flatMap((b) => (b.anchor ? [{ id: b.id, ring: b.anchor.ringRadius }] : []));
 
 function ringsApart(s: ProtoSystem): boolean {
@@ -74,7 +76,7 @@ function rocksClear(s: ProtoSystem): boolean {
   return true;
 }
 
-interface Line {
+export interface Line {
   from: number;
   x: number;
   y: number;
@@ -97,7 +99,7 @@ function leads(s: ProtoSystem, line: Line, to: number | 'gate'): boolean {
     const y = line.y + line.uy * d;
     if (hypot(x, y) >= s.spec.radius) {
       const off = Math.abs(wrapPi(atan2(x, y) - s.gate.bearing));
-      return to === 'gate' && off < depth * s.gate.half;
+      return to === 'gate' && off < Math.max(depth * s.gate.half, TUNING.door);
     }
     if (hypot(x - sun.x, y - sun.y) < heat + berth) return false;
     for (const a of rings) {
@@ -148,15 +150,47 @@ function staysOpen(s: ProtoSystem, line: Line): boolean {
   return true;
 }
 
+const idsOf = (s: ProtoSystem, ...roles: string[]) =>
+  s.bodies.flatMap((b, id) => (b?.role && roles.includes(b.role) ? [id] : []));
+
+/** Every line on which a ship leaves a world along its motion. */
+export function waysOf(s: ProtoSystem): Line[] {
+  return [
+    ...idsOf(s, 'start', 'outer').flatMap((id, k) => aims(s, id, k)),
+    ...idsOf(s, 'inner').flatMap((id, k) => aims(s, id, k + 1)),
+  ];
+}
+
+/** The stretches that ships fly on both ways, from world to world and out of the gate, on either side of the middle. */
+export function beaten(s: ProtoSystem): Array<Line & { length: number }> {
+  const safe = idsOf(s, 'start', 'outer');
+  const fast = idsOf(s, 'inner');
+  const legs: Array<[number, number]> = [[safe[0]!, fast[0]!]];
+  for (const way of [safe, fast])
+    legs.push(...way.slice(1).map((id, k): [number, number] => [way[k]!, id]));
+  const between = legs.flatMap(([from, to]) => {
+    const line = lineTo(s, from, to);
+    const b = TUNING.beside * s.spec.bodies[from]!.anchor!.ringRadius;
+    const p = place(s, from, line.t);
+    const q = place(s, to, line.t);
+    const length = hypot(q.x - p.x, q.y - p.y);
+    return [-b, b].map((off) => ({
+      ...line,
+      x: line.x - line.uy * off,
+      y: line.y + line.ux * off,
+      length,
+    }));
+  });
+  return [...between, ...waysOf(s).map((line) => ({ ...line, length: 2 * s.spec.radius }))];
+}
+
 /**
  * True when a system can be flown as it promises: from every world the aim leads to the next one of its way or to the
  * gate, the safe way is free of rocks, and from the start there is an open line to the fast way too.
  */
 export function isFair(s: ProtoSystem): boolean {
-  const ids = (...roles: string[]) =>
-    s.bodies.flatMap((b, id) => (b?.role && roles.includes(b.role) ? [id] : []));
-  const safe = ids('start', 'outer');
-  const fast = ids('inner');
+  const safe = idsOf(s, 'start', 'outer');
+  const fast = idsOf(s, 'inner');
   const goes = (way: number[], first: number) =>
     way.every((id, k) =>
       aims(s, id, k + first).every((line) => leads(s, line, way[k + 1] ?? 'gate')),

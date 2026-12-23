@@ -22,7 +22,7 @@ const LATER: Difficulty = {
   fuelStart: 0,
   boostMax: 3,
   hitLoss: 0.2,
-  bend: 0.15,
+  bend: 0.3,
   starShares: [0.3, 0.6, 0.9],
 };
 /**
@@ -33,7 +33,7 @@ export const TUNING = {
   /** One row for each system, and the last one for all that follow. */
   difficulty: [
     // Home: the speed, the worlds, the star and the gate.
-    { ...LATER, push: 0, boostMax: 0, bend: 0.3 },
+    { ...LATER, push: 0, boostMax: 0 },
     // Hull, the wall and rocks.
     { ...LATER, push: 0, boostMax: 0 },
     // Fuel and steering.
@@ -95,12 +95,21 @@ export const TUNING = {
     /** How far ahead a release is looked at, world seconds, and in what steps. */
     seconds: 9,
     step: 0.05,
-    /** The way has to lead this deep into a ring, as a share of its radius. */
-    depth: 0.9,
+    /** The way has to lead this deep into a ring, as a share of its radius. A ship catches a ring at its very edge. */
+    depth: 0.97,
+    /** It keeps this far from everything solid and from the ends of the gate, su: more than one step can hide. */
+    clear: 0.8,
     /** While it is not green, look only on every this many ticks. A release always looks. */
     every: 3,
-    /** Directions tried on each side. */
-    tries: 4,
+    /**
+     * A green lasts at least this long, real seconds. To get there the way of the moment before stays open: it is
+     * looked for in steps of `fine`, up to `near` to either side of where it was, rad.
+     */
+    least: 0.12,
+    fine: 0.02,
+    near: 0.3,
+    /** Directions that are tried are this far apart, rad. */
+    apart: 0.075,
   },
   /** Value of a body when the system does not say. */
   defaultValue: 0.22,
@@ -131,6 +140,23 @@ export const TUNING = {
     /** It is bent toward a ring: how far ahead that is looked for, world seconds, and in what steps, rad. */
     seconds: 30,
     step: 0.05,
+  },
+  /** What the systems are laid out from. Read whenever one is built. */
+  board: {
+    /** Whole width of the gate, degrees: at home, then for each number of rungs crossed. */
+    gate: { home: 30, after: [20, 16, 12, 10] },
+    /**
+     * One row for each system of a trip, one new thing at a time; the last row stays. `fuel`: in the arc on the safe
+     * side, the one on the fast side holds 1.75 times that. `boost`: orbs in the arc on the fast side. `rocks`: in all.
+     */
+    systems: [
+      { fuel: 0, boost: 0, rocks: 0 },
+      { fuel: 0, boost: 0, rocks: 12 },
+      { fuel: 12, boost: 0, rocks: 14 },
+      { fuel: 12, boost: 2, rocks: 14 },
+    ],
+    /** What all worlds of a way pay together, however many there are. */
+    pays: { outer: 0.65, inner: 0.95 },
   },
 };
 

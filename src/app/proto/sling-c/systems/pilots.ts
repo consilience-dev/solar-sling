@@ -1,5 +1,4 @@
 /** Test support: simulated players that fly the systems on the real rules of the prototype. */
-import type { Rng } from '@/contracts';
 import { ShipMode } from '@/contracts';
 import { atan2, cos, hypot, PI, sin, wrapPi } from '@/core';
 import { transit } from '@/sim';
@@ -109,26 +108,6 @@ export function along(way: readonly number[]): Pilot {
     }
     if (s.hold.time < RULES.hold.gold || s.tick % TUNING.look > 0) return HOLD;
     return coast(cloneState(s)) === (way[next] ?? 'gate') ? FREE : HOLD;
-  };
-}
-
-/** Lets go at a random moment in gold or red, half of the time inside the window. Never steers, never boosts. */
-export function casual(rng: Rng): Pilot {
-  let at = 0;
-  let waits = false;
-  let wasHeld = false;
-  let body = -1;
-  return (s) => {
-    const isHeld = s.mode === ShipMode.Tethered;
-    if (isHeld && !wasHeld) {
-      at = rng.range(RULES.hold.white, RULES.hold.red);
-      waits = rng.chance(0.5);
-    }
-    wasHeld = isHeld;
-    if (!isHeld) return pressAgain(s, body);
-    body = s.tBody;
-    if (s.hold.time < at) return HOLD;
-    return waits && !s.hold.inWindow ? HOLD : FREE;
   };
 }
 

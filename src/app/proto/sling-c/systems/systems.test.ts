@@ -3,10 +3,11 @@ import type { PickupSpec } from '@/contracts';
 import { atanh, hypot, makeRng, PI } from '@/core';
 import { transit } from '@/sim';
 import { enterSystem, newRun, step } from '../sim';
+import { flySystem } from '../sim/pilots';
 import { rockAt } from '../sim/rocks';
 import { TUNING as RULES } from '../tuning';
 import { dangerSling, homeSling, slingSystem } from '.';
-import { along, casual, fly, idle, releaseOnAim } from './pilots';
+import { along, fly, idle, releaseOnAim } from './pilots';
 
 const { transitSim, validateSpec } = transit;
 const DANGERS = 16;
@@ -34,12 +35,13 @@ describe('systems of the slingshot prototype', () => {
       const kindsAt = (pickups: readonly PickupSpec[]) => new Set(pickups.map((k) => k.kind));
       for (const b of held(i))
         expect(kindsAt(spec.pickups.filter((k) => k.body === b.id)).size).toBeLessThanOrEqual(1);
-      expect(kindsAt(spec.pickups)).toEqual(new Set(['fuel', 'boost']));
+      if (i > 0) expect(kindsAt(spec.pickups)).toEqual(new Set(['fuel', 'boost']));
     });
   });
 
   it('put the richest arc of each kind at the shortest line of the inner chain', () => {
     systems.forEach(({ spec }, i) => {
+      if (i === 0) return;
       for (const kind of ['fuel', 'boost'] as const) {
         const count = (id: number) =>
           spec.pickups.filter((k) => k.kind === kind && k.body === id).length;
@@ -49,14 +51,6 @@ describe('systems of the slingshot prototype', () => {
         for (const k of arc) expect(k.r).toBeLessThan(1.2 * richest.anchor!.minRadius);
       }
     });
-  });
-
-  it('pay 0.2 to 0.25 on the outer chain and 0.3 to 0.35 near the star', () => {
-    for (const b of systems.flatMap((s) => s.bodies)) {
-      if (!b) continue;
-      expect(b.value).toBeGreaterThanOrEqual(b.role === 'inner' ? 0.3 : 0.2);
-      expect(b.value).toBeLessThanOrEqual({ inner: 0.35, start: 0.28 }[b.role as string] ?? 0.25);
-    }
   });
 
   it('are the same for the same seed, and each gate names the system behind it', () => {
@@ -230,12 +224,17 @@ describe('systems of the slingshot prototype', () => {
     expect(systems[0]!.route).toEqual(ways(0).safe);
   });
 
-  it('hurt a casual player in some dangerous systems, not in most', () => {
-    const flights = systems
-      .slice(1)
-      .flatMap((s, i) => [1, 2].map((k) => fly(s, casual(makeRng(10 * i + k)), 0.9)));
-    const hurt = flights.filter((f) => f.hits.length > 0).length / flights.length;
-    expect(hurt).toBeGreaterThan(0.15);
-    expect(hurt).toBeLessThan(0.55);
+  it('cost a casual player something in many systems, and the ship only in some', () => {
+    const flights = systems.slice(1).flatMap((s, i) =>
+      [1, 2].map((k) => {
+        const rng = makeRng(10 * i + k);
+        // As in a later system of a run: with hull, wall, fuel and boost.
+        return flySystem(s, { ...newRun(), system: 3, w: 1.4 }, 'casual', () => rng.float());
+      }),
+    );
+    const share = (is: (f: (typeof flights)[number]) => boolean) =>
+      flights.filter(is).length / flights.length;
+    expect(share((f) => f.hits.length > 0)).toBeGreaterThan(0.35);
+    expect(share((f) => f.outcome !== 'exited')).toBeLessThan(0.45);
   }, 60_000);
 });

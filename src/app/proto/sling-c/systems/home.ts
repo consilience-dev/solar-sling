@@ -3,6 +3,7 @@ import { HOME_SYSTEM_NAME } from '@/content/names';
 import { makeRng } from '@/core';
 import type { ProtoSystem } from '../types';
 import { GATE_BEARING, SAFE_ROUTE, twoChains } from './chains';
+import { boardKnobs, dealt } from './knobs';
 import { finishStage, layStage, type Plan } from './layout';
 import { paramsFor } from './params';
 
@@ -23,18 +24,21 @@ const HOME = {
   ],
 } as const;
 
-export function homeSling(nextStop: string): ProtoSystem {
+export function homeSling(nextStop: string, knobs = boardKnobs(0)): ProtoSystem {
   const plan: Plan = {
     radius: HOME.radius,
     star: HOME.star,
-    places: twoChains({
-      radius: HOME.radius,
-      first: HOME.first,
-      outer: 280,
-      inner: 186,
-      looks: HOME.looks,
-    }),
-    gate: { bearing: GATE_BEARING, name: nextStop },
+    places: dealt(
+      twoChains({
+        radius: HOME.radius,
+        first: HOME.first,
+        outer: 280,
+        inner: 186,
+        looks: HOME.looks,
+      }),
+      knobs,
+    ),
+    gate: { bearing: GATE_BEARING, name: nextStop, half: knobs.gateHalf },
     safe: true,
     route: SAFE_ROUTE,
     dir: 1,

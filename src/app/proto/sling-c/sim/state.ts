@@ -21,6 +21,7 @@ const NO_HOLD: HoldState = {
   kick: 0,
   startRadius: 0,
   leadsTo: null,
+  greenFor: 0,
   spin: { from: 0, turns: 0, red: 0, climb: 1 },
 };
 

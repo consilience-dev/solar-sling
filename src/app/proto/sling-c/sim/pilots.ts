@@ -13,11 +13,21 @@ import { step } from './step';
  * - blind: lets go at any moment in gold or red, whatever the arrow says, and never steers.
  * - greedy: lets go at the end of gold, whatever the arrow says, and steers for the nearest world that still pays.
  * - casual: at some moment decides to go for the next green and meets it roughly. Steers when that went wrong.
+ * - steady: the same with a better hand.
  * - first: meets the first green from gold on, exactly, and never steers.
  * - green: meets the first green at MAX, exactly, and never steers.
  * - sharp: meets the first green at MAX closely, with boosts on the line. Steers when that went wrong.
  */
-export const PILOTS = ['straight', 'blind', 'greedy', 'casual', 'first', 'green', 'sharp'] as const;
+export const PILOTS = [
+  'straight',
+  'blind',
+  'greedy',
+  'casual',
+  'steady',
+  'first',
+  'green',
+  'sharp',
+] as const;
 export type Pilot = (typeof PILOTS)[number];
 
 interface Hands {
@@ -33,7 +43,8 @@ const HANDS: Record<Pilot, Hands | null> = {
   straight: null,
   blind: { from: [0.7, 2.2], miss: null, steers: false, boosts: false },
   greedy: { from: [1.4, 1.4], miss: null, steers: true, boosts: false },
-  casual: { from: [0.5, 2], miss: 0.08, steers: true, boosts: false },
+  casual: { from: [0.5, 2], miss: 0.1, steers: true, boosts: false },
+  steady: { from: [0.5, 2], miss: 0.05, steers: true, boosts: false },
   first: { from: [0.7, 0.7], miss: 0, steers: false, boosts: false },
   green: { from: [1.8, 1.8], miss: 0, steers: false, boosts: false },
   sharp: { from: [1.8, 1.8], miss: 0.04, steers: true, boosts: true },
