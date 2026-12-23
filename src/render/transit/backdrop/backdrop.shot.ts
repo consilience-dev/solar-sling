@@ -108,6 +108,15 @@ const shots: ShotDef[] = [
     setup: (shot) => show(shot, LAYERING, { x: 300 }),
   },
   {
+    id: 'backdrop-low-tier',
+    expect: EXPECT,
+    setup: (shot) =>
+      show(
+        { ...shot, ctx: { ...shot.ctx, quality: { ...shot.ctx.quality, tier: 'low' } } },
+        LAYERING,
+      ),
+  },
+  {
     // Farthest camera, widest zoom: the edge of the painting must stay out of view.
     id: 'backdrop-far-corner',
     expect: EXPECT,

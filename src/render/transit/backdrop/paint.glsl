@@ -26,6 +26,16 @@ out vec4 outColor;
 #include <backdropNoise>
 #include <backdropPalette>
 
+// Fire tones: as the accent darkens it turns redder, because dimmed yellow alone reads as olive.
+vec3 fire(float v) {
+  vec3 a = uPal[4] * uPal[4];
+  float cool = smoothstep(0.0, 0.25, a.b - a.r);
+  vec3 falloff = mix(vec3(0.50, 1.55, 2.1), vec3(1.5, 1.0, 0.7), cool);
+  return a * pow(vec3(clamp(v, 0.0, 1.2)), falloff);
+}
+
+const vec3 INDIGO = vec3(0.0052, 0.0048, 0.030);
+
 float bodyAt(vec2 uv) { return texture(tHeight, uv).x; }
 
 void main() {
@@ -55,11 +65,13 @@ void main() {
   // 1. Base: deep space tinted by the palette, never black.
   vec3 deep = mixRoot(uPal[0], uPal[1], 0.22 + 0.25 * smoothstep(-0.7, 0.7, p.y + 0.6 * w.x));
   vec3 color = deep * 0.9;
-  color *= 0.55 + 0.75 * smoothstep(-0.7, 0.8, h.z + 0.7 * w.y);
-  color += mixRoot(uPal[1], uAcc[2], 0.18 + 0.30 * hue) * 0.30 * smoothstep(-0.15, 0.9, h.z + 0.25 * w.z) * (0.4 + 0.6 * uNebula);
+  // Indigo in the darks gives the warm palettes something cool to glow against.
+  color = mix(color, INDIGO, 0.38);
+  color *= 0.50 + 0.70 * smoothstep(-0.7, 0.8, h.z + 0.7 * w.y);
+  color += mixRoot(uPal[1], uAcc[2], 0.12 + 0.22 * hue) * 0.30 * smoothstep(-0.15, 0.9, h.z + 0.25 * w.z) * (0.4 + 0.6 * uNebula);
 
   // 2. Far haze around the river.
-  vec3 hazeColor = mixRoot(ramp(uPal, 0.55), ramp(uAcc, 0.6), hue);
+  vec3 hazeColor = mixRoot(ramp(uPal, 0.55), ramp(uAcc, 0.6), 0.55 * hue);
   color = mix(color, hazeColor * 0.42, 0.75 * veil * (0.5 + 0.5 * smoothstep(-0.4, 0.5, h.y)));
 
   // Features that sit behind the main cloud.
@@ -67,8 +79,8 @@ void main() {
     float d = dot(p + 0.10 * w.xy, vec2(-uBand.y, uBand.x)) - uBand.z;
     float glow = exp(-d * d / 0.045);
     float rift = smoothstep(0.02, 0.10, abs(d + 0.05 * w.z) + 0.10 * h.y + 0.03);
-    vec3 band = mixRoot(uPal[3], uPal[4], 0.55 + 0.4 * w.w);
-    color += band * glow * (0.18 + 0.5 * exp(-d * d / 0.010)) * mix(0.18, 1.0, rift) * (0.75 + 0.6 * h.z);
+    vec3 band = mix(uPal[3] * uPal[3], fire(0.8), 0.5 + 0.5 * w.w);
+    color += band * glow * (0.10 + 0.62 * exp(-d * d / 0.009)) * mix(0.18, 1.0, rift) * (0.75 + 0.6 * h.z);
   }
   if (uFeatures[2] > 0.0) {
     vec2 g = p - uGalaxy.xy;
@@ -76,12 +88,19 @@ void main() {
     float sa = sin(uGalaxy.w);
     g = vec2(ca * g.x + sa * g.y, (-sa * g.x + ca * g.y) * 1.75) / uGalaxy.z;
     float r = length(g) + 0.03 * h.y;
-    float arm = cos(2.0 * atan(g.y, g.x) - 6.0 * log(r + 0.10) + 0.7 * h.z);
-    float strands = 0.65 + 0.7 * gnoise(vec2(9.0 * log(r + 0.05) + 0.7 * atan(g.y, g.x), 3.0));
-    float disc = exp(-1.7 * r * r) * smoothstep(1.3, 0.7, r);
-    vec3 armColor = mixRoot(mixRoot(uAcc[3], uPal[3], smoothstep(0.2, 0.9, r)), uPal[4], exp(-6.0 * r));
-    color += armColor * disc * (0.05 + 1.0 * pow(0.5 + 0.5 * arm, 2.2) * strands);
-    color += mix(uPal[4], vec3(1.0), 0.3) * 1.5 * exp(-60.0 * r * r) + uPal[4] * uPal[4] * 0.55 * exp(-11.0 * r * r);
+    float turn = atan(g.y, g.x) - 3.4 * log(r + 0.10);
+    float arm = 0.5 + 0.5 * cos(2.0 * turn + 1.1 * h.z);
+    float minor = 0.5 + 0.5 * cos(5.0 * turn + 2.0 * h.z + 1.0);
+    // Brush strands follow the spiral.
+    vec2 along = r * vec2(cos(turn), sin(turn));
+    float strands = 0.5 + 1.3 * fbm(along * 9.0 + 3.0, 3) + 0.45 * h.y;
+    float disc = exp(-1.9 * r * r) * smoothstep(1.3, 0.6, r);
+    float lane = smoothstep(0.25, 0.0, abs(arm - 0.42)) * smoothstep(0.12, 0.35, r);
+    vec3 armColor = mix(mixRoot(uAcc[3], uPal[3], smoothstep(0.25, 0.8, r)), fire(0.95), exp(-5.0 * r));
+    armColor *= mix(armColor, vec3(1.0), 0.35);
+    float light = 0.05 + 0.95 * pow(arm, 1.7) + 0.28 * minor * smoothstep(0.15, 0.5, r);
+    color += armColor * disc * light * clamp(0.35 + strands, 0.15, 1.7) * (1.0 - 0.8 * lane);
+    color += mix(uPal[4], vec3(1.0), 0.3) * 1.7 * exp(-60.0 * r * r) + fire(0.7) * 0.6 * exp(-9.0 * r * r);
   }
 
   // 3. The main cloud: value from light, hue from the layout, ribbons from height contours.
@@ -94,12 +113,12 @@ void main() {
   vec3 cloud = mixRoot(ramp(uPal, value), ramp(uAcc, value), hue) * (0.55 + 0.75 * value);
 
   // Hot cores glow from inside: the accent deepened to a fire tone, going white only at the peak.
-  vec3 warm = uPal[4] * uPal[4] * mix(vec3(1.0), uPal[4], 0.6) + 0.10 * uPal[3];
+  vec3 warm = fire(0.75);
   float core = heat * smoothstep(0.15, 0.75, value) * density;
-  cloud = mix(cloud, warm * (0.30 + 1.15 * value), 0.80 * min(core * 1.25, 1.0));
+  cloud = mix(cloud, fire(0.18 + 1.15 * value) * 1.1, 0.85 * min(core * 1.2, 1.0));
   cloud += uPal[4] * pow(core, 3.0) * smoothstep(0.5, 0.9, value) * 1.1;
   color = mix(color, cloud, density * mix(0.80, 0.97, density));
-  color += warm * heat * heat * 0.16;
+  color += fire(0.45) * heat * heat * 0.22;
 
   // Ionised rims: thin bright lines where the cloud meets open sky on the lit side.
   float rim = smoothstep(0.02, 0.10, h.x) * smoothstep(0.24, 0.10, h.x) * smoothstep(0.15, 0.7, facing);
@@ -117,14 +136,14 @@ void main() {
     float inside = smoothstep(1.0, 0.3, r);
     vec2 f = g * 7.0 + 1.1 * w.zw;
     float patchy = smoothstep(-0.25, 0.45, gnoise(g * 4.0 + 11.0) + 0.3 * h.y);
-    float a = exp(-abs(gnoise(f)) * 26.0);
-    float b = exp(-abs(gnoise(f * 2.3 + 40.0)) * 20.0);
-    float c = exp(-abs(gnoise(f * 4.9 + 80.0)) * 13.0);
+    float a = exp(-abs(gnoise(f)) * 15.0);
+    float b = exp(-abs(gnoise(f * 2.3 + 40.0)) * 13.0);
+    float c = exp(-abs(gnoise(f * 4.9 + 80.0)) * 10.0);
     vec3 cool = mixRoot(uPal[3], uPal[2], 0.4);
     vec3 hot = mixRoot(uAcc[3], uAcc[2], 0.35);
     float net = a * 0.9 + b * 0.55 + c * 0.25;
-    color = mix(color, color * 0.55, inside * 0.8);
-    color += mix(cool, hot, smoothstep(0.62, 0.98, r)) * net * patchy * (1.15 * shell + 0.30 * inside);
+    color = mix(color, color * 0.4, inside);
+    color += mix(cool, hot, smoothstep(0.62, 0.98, r)) * net * (0.25 + patchy) * (1.5 * shell + 0.40 * inside);
     color += hot * shell * 0.10 * patchy + cool * inside * 0.05;
   }
   if (uFeatures[0] > 0.0) {
@@ -132,13 +151,13 @@ void main() {
     float body = smoothstep(0.17, 0.03, abs(d) + 0.10 * h.y + 0.05 * h.z);
     float edge = body * (1.0 - body) * 4.0;
     color = mix(color, uPal[1] * 0.22 + uPal[0] * 0.5, 0.9 * body);
-    color += uPal[4] * edge * 0.10 * (0.5 + 0.5 * lit);
+    color += fire(0.4) * edge * 0.22 * (0.5 + 0.5 * lit);
   }
   if (uFeatures[4] > 0.0) {
     vec2 g = (p - vec2(0.05, 0.50)) * vec2(0.8, 1.15);
     float r = length(g) + 0.05 * h.z;
-    vec3 warmGlow = mixRoot(uPal[4], uAcc[3], smoothstep(0.1, 0.7, r));
-    color += warmGlow * (0.55 * exp(-5.5 * r * r) + 1.1 * exp(-38.0 * r * r)) * (0.55 + 0.6 * lit);
+    float glow = exp(-7.5 * r * r);
+    color += fire(glow) * (0.35 + 0.5 * lit) * 0.9 + mix(uPal[4], vec3(1.0), 0.3) * 0.9 * exp(-40.0 * r * r);
   }
   outColor = vec4(max(color, 0.0), 1.0);
 }

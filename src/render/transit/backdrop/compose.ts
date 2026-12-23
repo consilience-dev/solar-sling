@@ -59,12 +59,12 @@ export function composeBackdrop(spec: BackdropSpec): Composition {
   };
   const first = rng.range(-0.55, -0.2);
   const knots = [
-    { ...onSpine(first, rng.range(-0.05, 0.05)), radius: rng.range(0.15, 0.24) },
+    { ...onSpine(first, rng.range(-0.05, 0.05)), radius: rng.range(0.13, 0.2) },
     {
       ...onSpine(first + rng.range(0.5, 0.75), rng.range(-0.08, 0.08)),
-      radius: rng.range(0.1, 0.17),
+      radius: rng.range(0.09, 0.15),
     },
-    { ...onSpine(rng.range(0.75, 1.0), 0), radius: rng.range(0.12, 0.2) },
+    { ...onSpine(rng.range(0.75, 1.0), 0), radius: rng.range(0.1, 0.16) },
   ];
 
   // The dark foreground bank rises from a lower corner, opposite the light.
@@ -142,12 +142,13 @@ export function scatterStars(spec: BackdropSpec, layer: 'far' | 'near'): StarFie
         : rank < TUNING.brightShare + TUNING.mediumShare
           ? 'medium'
           : 'dim';
-    const vary = rng.range(0.65, 1.35);
-    const radius = TUNING.coreRadius[kind] * scale * (0.8 + 0.2 * vary);
+    // Bright stars differ most, so the glints do not look stamped.
+    const vary = kind === 'bright' ? 0.5 + 1.3 * rng.float() ** 2 : rng.range(0.65, 1.35);
+    const radius = TUNING.coreRadius[kind] * scale * (0.6 + 0.4 * vary);
     const glint = kind === 'bright' ? rng.range(0.45, 1) : 0;
     star.set([x, y, radius, glint], i * 4);
     // Toward the galactic centre the crowd is old and warm.
-    const t = Math.min(1, Math.max(0, rng.normal(0.62 - 0.32 * density, 0.24)));
+    const t = Math.min(1, Math.max(0, rng.normal(0.62 - 0.32 * density, 0.3)));
     const tint = starTint(t);
     const power = TUNING.light[kind] * vary;
     light.set([tint[0] * power, tint[1] * power, tint[2] * power, rng.float()], i * 4);

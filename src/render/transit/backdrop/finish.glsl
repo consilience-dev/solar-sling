@@ -77,11 +77,17 @@ void main() {
     heart = exp(-dot(g, g) / 0.0006);
     color += uPal[4] * uPal[4] * (0.05 * cluster + 0.55 * heart);
   }
+  if (uFeatures[2] > 0.0) {
+    float d = length((p - uGalaxy.xy) / uGalaxy.z);
+    crowd += 0.55 * exp(-2.5 * d * d);
+  }
   float texel = 0.95 * uExtent.y / size.y;
   float warmth = 0.45 * uStars;
   vec3 stars = dust(p, 41.0, 0.3, 0.30 + 0.7 * crowd, texel * 1.35, warmth) * 1.4;
   stars += dust(p, 83.0, 1.1, 0.12 + 0.75 * crowd, texel, warmth);
   stars += dust(p, 150.0, 1.9, 0.75 * crowd * crowd + cluster, texel, warmth) * (0.6 + 2.0 * cluster);
   stars += dust(p, 230.0, 2.6, 0.8 * max(crowd - 0.7, 0.0) + cluster, texel, warmth) * (0.6 + 2.5 * cluster);
+  // A coarser bake has fatter texels: dim them so the sky keeps the same amount of starlight.
+  stars *= clamp(pow(unit, 1.4), 0.3, 1.0);
   outColor = vec4(color + stars * max(clear, cluster), 1.0);
 }
