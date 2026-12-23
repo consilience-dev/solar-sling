@@ -1,0 +1,39 @@
+/** The twelve perks (07-economy §4) as data. Names and descriptions live in src/content. */
+import type { PerkId, Resources, ShipStats, UpgradeCost } from '@/contracts/run';
+
+export interface PerkDef {
+  id: PerkId;
+  cost: UpgradeCost;
+  /** Ship numbers multiplied by, then increased by, these amounts while the perk is owned. */
+  mul?: Partial<ShipStats>;
+  add?: Partial<ShipStats>;
+  /** Handed over once, on purchase. */
+  grant?: Partial<Resources>;
+}
+
+/** Perks that act on the run instead of on the ship numbers. */
+export const PERK_TUNING = {
+  /** `haggler`: fraction taken off upgrade prices. */
+  hagglerDiscount: 0.2,
+  /** `tailwind`: rapidity added on every system entry. */
+  tailwindDw: 0.02,
+};
+
+const ONE_EXOTIC: UpgradeCost = { scrap: 0, exotic: 1 };
+
+const DEFS: readonly PerkDef[] = [
+  { id: 'secondBreakfast', cost: ONE_EXOTIC, add: { maxSnacks: 1 }, grant: { snacks: 2 } },
+  { id: 'bumperCar', cost: ONE_EXOTIC, add: { bumpers: 1 } },
+  { id: 'magnetBoots', cost: ONE_EXOTIC, mul: { pickupRadius: 1.5 } },
+  { id: 'coldFusion', cost: ONE_EXOTIC, add: { fuelUseMul: -0.2 } },
+  { id: 'heatSink', cost: ONE_EXOTIC, add: { heatMul: -0.25 } },
+  { id: 'oneMoreLine', cost: ONE_EXOTIC, add: { maxBoost: 1 }, grant: { boost: 1 } },
+  { id: 'scanner', cost: ONE_EXOTIC },
+  { id: 'leftovers', cost: ONE_EXOTIC },
+  { id: 'tipJar', cost: ONE_EXOTIC },
+  { id: 'gourmet', cost: ONE_EXOTIC },
+  { id: 'tailwind', cost: ONE_EXOTIC },
+  { id: 'haggler', cost: ONE_EXOTIC },
+];
+
+export const PERKS: Record<string, PerkDef> = Object.fromEntries(DEFS.map((d) => [d.id, d]));
