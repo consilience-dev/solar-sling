@@ -366,6 +366,8 @@ describe('pace', () => {
     Object.assign(s, { mode: ShipMode.Tethered, tWIn: 3 });
     s.w = 0.4;
     expect(transitHud(game.session, 'transit', s, null, BALANCE).w).toBe(3);
+    // Braking at the galactic centre shows the true speed coming down.
+    expect(transitHud(game.session, 'finale', s, null, BALANCE).w).toBe(0.4);
     const pace = new Pace();
     expect(pace.focused(free, true, 0.15, BALANCE.run.paceHold)).toBe(1.6);
     expect(pace.focused(free, false, 0.15)).toBeGreaterThan(1.6);
