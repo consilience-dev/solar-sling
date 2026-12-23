@@ -31,6 +31,11 @@ const TUNING = {
   deep: new Color(0.34, 0.025, 0.05),
   bright: new Color(1, 0.2, 0.09),
   side: new Color(0.3, 0.07, 0.42),
+  /**
+   * The band of the galaxy, which is the horizon: its light with the eye at rest and fully open, the cosines to
+   * straight ahead between which it takes over from the sky's own, and half the width of its heart and its glow.
+   */
+  band: { light: [0.13, 0.3] as const, ahead: [0.9, 0.35] as const, wide: [0.085, 0.24] as const },
 };
 
 /** Light of the banks in every direction of a unit sphere. `dirs` holds x, y, z in world axes. */
@@ -71,9 +76,12 @@ export function bankLight(dirs: ArrayLike<number>, seed: number): Float32Array {
   return out;
 }
 
+const pair = (p: readonly number[]) => `vec2(${p.map((x) => x.toFixed(4)).join(', ')})`;
+
 export class StreamBanks {
   readonly object: Mesh<SphereGeometry, ShaderMaterial>;
   private readonly gain = { value: 0 };
+  private readonly band = { value: 0 };
 
   constructor(ctx: RenderContext, seed: number) {
     // The poles lie along the stream, so that the folds run along the mesh and not across it.
@@ -86,7 +94,8 @@ export class StreamBanks {
         glslVersion: GLSL3,
         vertexShader: banksVert,
         fragmentShader: ctx.glsl(banksFrag),
-        uniforms: { uGain: this.gain },
+        uniforms: { uGain: this.gain, uBand: this.band },
+        defines: { BAND_AHEAD: pair(TUNING.band.ahead), BAND_WIDE: pair(TUNING.band.wide) },
         blending: AdditiveBlending,
         transparent: true,
         depthWrite: false,
@@ -102,6 +111,8 @@ export class StreamBanks {
   /** `eye` is how far the eye has opened for the dark, 1 and up. `speed` is the stream's, in shares of light. */
   update(eye: number, speed: number): void {
     this.gain.value = TUNING.gain * eye * speed;
+    const [least, most] = TUNING.band.light;
+    this.band.value = least + (most - least) * Math.min(1, (eye - 1) / 2);
   }
 
   dispose(): void {

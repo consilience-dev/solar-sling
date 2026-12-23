@@ -32,7 +32,7 @@ import { FlightFx } from './fx';
 import { type GhostShip, GhostShips } from './ghosts';
 import { FlightHud } from './hud';
 import { Hulls } from './hulls';
-import { Labels } from './labels';
+import { Labels, signFont } from './labels';
 import { LandmarkStar, starOf } from './landmark';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
@@ -123,6 +123,9 @@ export function createFlightView(host: ViewHost): FlightView {
   let others: readonly (GhostShip | null)[] = [];
   let lock: number | null = null;
   let edgeRush = true;
+  // Kept from one flight to the next: their shaders would be compiled again if nothing used them for a moment.
+  const labels = new Labels();
+  const ghosts = new GhostShips(ctx);
   let eye = 1;
   const look = new Vector3();
   const kick = new Vector3();
@@ -137,9 +140,8 @@ export function createFlightView(host: ViewHost): FlightView {
     const sparks = new Sparks(ctx);
     const marks = new Marks(ctx);
     const own = new Marks(ctx);
-    const labels = new Labels();
     const landmark = starOf(leg);
-    const star = landmark && new LandmarkStar(ctx, landmark);
+    const star = landmark && new LandmarkStar(ctx, landmark, leg);
     const made = {
       leg,
       spec,
@@ -157,12 +159,10 @@ export function createFlightView(host: ViewHost): FlightView {
       banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
-      ghosts: new GhostShips(ctx),
       sparks,
       fx: new FlightFx(sparks, leg.seed),
       marks,
       own,
-      labels,
       hud: new FlightHud(marks, own, labels),
     };
     for (const layer of made.layers) scene.add(layer.object);
@@ -176,7 +176,7 @@ export function createFlightView(host: ViewHost): FlightView {
       made.dish.object,
       made.rings.object,
       made.trail.object,
-      made.ghosts.object,
+      ghosts.object,
       marks.object,
       own.object,
       labels.object,
@@ -191,7 +191,6 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.motes.dispose();
     parts.solids.dispose();
     parts.rings.dispose();
-    parts.ghosts.dispose();
     parts.mist.dispose();
     parts.gas.dispose();
     parts.hulls.dispose();
@@ -204,7 +203,6 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.trail.dispose();
     parts.marks.dispose();
     parts.own.dispose();
-    parts.labels.dispose();
     scene.clear();
     // The sky is shared with the other views, which look at it with a plain eye.
     ctx.shared.uRelEye.value = eye = 1;
@@ -217,6 +215,7 @@ export function createFlightView(host: ViewHost): FlightView {
 
     async load(leg, maxHull = 4) {
       unload();
+      ghosts.reset();
       parts = build(leg, maxHull);
       chase.reset();
       asked = lock = skyW = null;
@@ -318,7 +317,7 @@ export function createFlightView(host: ViewHost): FlightView {
       fx.draw(leg, curr, pose, time, dt, edgeRush);
       sparks.end();
       trail.update(pose, curr.thrusting, camera.position, dt);
-      parts.ghosts.update(others, pose.position, camera, dt);
+      ghosts.update(others, pose.position, camera, dt);
       ship.update(curr, pose, camera, time, dt, star?.lightOn(pose.position));
       hud.isLate = late;
       hud.handle(events, curr, dt);
@@ -374,7 +373,11 @@ export function createFlightView(host: ViewHost): FlightView {
     contextRestored() {
       for (const layer of parts?.layers ?? []) layer.contextRestored?.();
     },
-    dispose: unload,
+    dispose() {
+      unload();
+      labels.dispose();
+      ghosts.dispose();
+    },
   };
 }
 
@@ -386,6 +389,7 @@ export async function openFlight(
 ) {
   // The renderer only ever calls the scene part. The page calls the rest, with its own types.
   registerCruiseView((host) => createFlightView(host) as unknown as CruiseSceneView);
+  await signFont();
   const game = createRenderer(renderer ? { renderer, dynamicResolution: false } : {});
   await game.init(canvas, quality);
   game.setMode('cruise');

@@ -21,7 +21,7 @@ import {
 } from './hud';
 import { Hulls, placeOn } from './hulls';
 import type { Labels } from './labels';
-import { starOf } from './landmark';
+import { hoopsOf, starOf } from './landmark';
 import { isFlowing, MistThreads, mistThere } from './mist';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { crossing, DESTINATION, firstRing } from './rings';
@@ -783,6 +783,25 @@ describe('flowing gas', () => {
     expect([river, pool, still].map(isFlowing)).toEqual([true, true, false]);
     expect(legFor(leg).hazards.map((h) => h.radius)).toEqual([0, 25]);
     expect(starOf(momentum.makeLeg(3))).toBeNull();
+  });
+});
+
+describe('the hoops of a star', () => {
+  it('stand where its pull is one engine, half an engine and nothing', () => {
+    const star = { x: 0, y: 0, z: 900, pull: 280, near: 150, fade: 700, reach: 800 };
+    const [one, half, none] = hoopsOf(star, 120);
+    const empty = { rocks: [], wisps: [], orbs: [], gates: [], pulls: [star] };
+    /** What a ship at rest gains in one tick, cu/s². */
+    const pull = (away: number) => {
+      const s = momentum.createFlight({ ...momentum.makeLeg(3), ...empty }, 0.8);
+      Object.assign(s, { x: 0, y: 0, z: 900 - away, vx: 0, vy: 0, vz: 0 });
+      momentum.stepFlight(s, IDLE, DT);
+      return s.vz / DT;
+    };
+    expect(pull(one)).toBeCloseTo(120, 1);
+    expect(pull(half)).toBeCloseTo(60, 1);
+    expect(pull(none)).toBeCloseTo(0, 6);
+    expect(pull(none - 20)).toBeGreaterThan(0);
   });
 });
 
