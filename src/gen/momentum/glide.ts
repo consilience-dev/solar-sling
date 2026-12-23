@@ -7,17 +7,19 @@ const TUNING = {
   first: { z: 400, radius: 70 },
   second: { z: 1700, radius: 60 },
   /** The long slab under the way from ring 1 to ring 2. The ship's field, 30 cu deep, does not reach it from there. */
-  slab: { y: -95, from: 600, length: 900, width: 300 },
+  slab: { y: -95, from: 650, length: 550, width: 300 },
   /** The hollow wall on the outside of the turn. It begins so far to the left of ring 2. */
-  hollow: { from: 1800, left: 70, radius: 300, width: 200 },
+  hollow: { from: 2100, left: 70, radius: 300, width: 200 },
+  /** A flat piece of wall that runs into the hollow, to land on before the bend begins. */
+  runUp: { length: 370 },
   /** Past the end of the wall, and nearer than the wall to the inside of the turn. */
-  third: { after: 100, inside: 65, radius: 60 },
+  third: { after: 180, inside: 40, radius: 60, right: 0.8, ahead: 0.6 },
   /** A slab over the way to the gate that looks down, to be glided rolled over. */
-  roof: { above: 80, after: 100, length: 500, width: 260 },
+  roof: { above: 95, after: 150, length: 600, width: 260 },
   /** So far past ring 3. */
-  gate: { after: 850, radius: 90 },
-  /** Set from the careful pilot, s. */
-  par: 25,
+  gate: { after: 900, radius: 90 },
+  /** The careful pilot takes 21.9 s; this is a quarter more, s. */
+  par: 27,
   /** Room round everything before the current carries a ship back in, cu. */
   room: 600,
 };
@@ -31,7 +33,7 @@ export interface GlideMap extends momentum.FlightLeg {
   gates: Ring[];
   destination: Ring & { name: string };
   bounds: momentum.FlightBounds;
-  /** The slab, the hollow and the roof, in this order. */
+  /** The slab, the run-up, the hollow and the roof, in this order. */
   surfaces: momentum.FlightSurface[];
   par: number;
   /** Length of the straight ways through all rings, cu. */
@@ -40,7 +42,7 @@ export interface GlideMap extends momentum.FlightLeg {
 
 /** A small fixed map to try gliding on. Every ring can be taken without going near a surface. */
 export function makeGlideMap(): GlideMap {
-  const { low, first, second, slab, hollow, third, roof, gate, room } = TUNING;
+  const { low, first, second, slab, hollow, runUp, third, roof, gate, room } = TUNING;
   // The wall bends round an upright axis on the inside of the turn.
   const axis = { x: hollow.radius - hollow.left, z: hollow.from };
   const half = Math.SQRT1_2;
@@ -52,7 +54,8 @@ export function makeGlideMap(): GlideMap {
   const gates: Ring[] = [
     { x: 0, y: 0, z: first.z, radius: first.radius, normal: [0, 0, 1] },
     { x: 0, y: low, z: second.z, radius: second.radius, normal: [0, 0, 1] },
-    { ...last, radius: third.radius, normal: [1, 0, 0] },
+    // Turned toward the straight way from ring 2, so that nobody has to come round along the wall to see it.
+    { ...last, radius: third.radius, normal: [third.right, 0, third.ahead] },
   ];
   const destination: Ring & { name: string } = {
     ...last,
@@ -70,6 +73,15 @@ export function makeGlideMap(): GlideMap {
       along: [0, 0, 1],
       length: slab.length,
       width: slab.width,
+    },
+    {
+      x: axis.x - hollow.radius,
+      y: low,
+      z: axis.z - runUp.length / 2,
+      normal: [1, 0, 0],
+      along: [0, 0, 1],
+      length: runUp.length,
+      width: hollow.width,
     },
     {
       // Halfway round the quarter: from the axis out to the left and ahead.
