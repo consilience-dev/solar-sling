@@ -5,24 +5,46 @@ import type { ShotDef } from './types';
  * default-exports a ShotDef or an array of them anywhere under src/render/, or in src/app/shots/
  * when it needs UI or simulation code that render may not import.
  */
-const modules = import.meta.glob<ShotDef | ShotDef[]>(
+const modules = import.meta.glob<unknown>(
   ['/src/render/**/*.shot.ts', '/src/app/shots/**/*.shot.ts', '/src/app/shots/**/*.shot.tsx'],
   { eager: true, import: 'default' },
 );
 
-export function collectShots(
-  found: Readonly<Record<string, ShotDef | ShotDef[] | undefined>>,
-): Map<string, ShotDef> {
-  const map = new Map<string, ShotDef>();
-  for (const [path, value] of Object.entries(found)) {
-    const defs = Array.isArray(value) ? value : [value];
-    for (const def of defs) {
-      if (!def?.id) throw new Error(`${path} must default-export a ShotDef or an array of them`);
-      if (map.has(def.id)) throw new Error(`${path}: shot id '${def.id}' is already taken`);
-      map.set(def.id, def);
-    }
-  }
-  return map;
+/** A shot file that cannot be used. The runner fails it by name and still renders the others. */
+export interface ShotProblem {
+  file: string;
+  message: string;
 }
 
-export const shots: ReadonlyMap<string, ShotDef> = collectShots(modules);
+const isShotDef = (v: unknown): v is ShotDef =>
+  typeof v === 'object' &&
+  v !== null &&
+  typeof (v as ShotDef).id === 'string' &&
+  (v as ShotDef).id !== '' &&
+  typeof (v as ShotDef).setup === 'function';
+
+export function collectShots(found: Readonly<Record<string, unknown>>): {
+  shots: Map<string, ShotDef>;
+  problems: ShotProblem[];
+} {
+  const shots = new Map<string, ShotDef>();
+  const owner = new Map<string, string>();
+  const problems: ShotProblem[] = [];
+  for (const [file, value] of Object.entries(found)) {
+    const defs: unknown[] = Array.isArray(value) ? value : [value];
+    if (defs.length === 0) problems.push({ file, message: 'exports an empty list of shots' });
+    for (const def of defs) {
+      if (!isShotDef(def)) {
+        problems.push({ file, message: 'must default-export a ShotDef or an array of them' });
+      } else if (shots.has(def.id)) {
+        problems.push({ file, message: `shot id '${def.id}' is taken by ${owner.get(def.id)}` });
+      } else {
+        shots.set(def.id, def);
+        owner.set(def.id, file);
+      }
+    }
+  }
+  return { shots, problems };
+}
+
+export const { shots, problems } = collectShots(modules);
