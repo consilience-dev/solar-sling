@@ -1,6 +1,7 @@
 import type { CruisePolicy, CruiseState, FrameInfo } from '@/contracts';
 import { SHIP_RADIUS_CU } from '@/contracts';
 import { run as runLogic } from '@/sim';
+import { pushToast } from '@/ui';
 import { cruiseHud } from '../hud';
 import type { GameContext, Mode } from '../types';
 import { Stage } from './stage';
@@ -51,6 +52,10 @@ export class CruiseMode implements Mode {
     deps.input.devices.reset();
     session.progress?.takeOff();
     this.game.publish();
+    if (towed) {
+      const detail = `Hull ${run.res.hull}`;
+      pushToast(deps.store, { kind: 'warning', text: 'Towed back on course', detail, tone: 'bad' });
+    }
     deps.crew.say(towed ? 'towed' : 'cruiseStart');
   }
 
