@@ -222,23 +222,23 @@ export const fxSunlike: SystemSpec = system({
       anchor: ring(22, 58),
       scoop: { inner: 18, outer: 30, resource: 'boost', rate: 0.25 },
     }),
-    planet('Cinder', planetLook('lava', 21), 3.5, 24, orbit(90, sunK(90), 5.2)),
+    planet('Cinder', planetLook('lava', 21), 3.5, 28, orbit(90, sunK(90), 0.4)),
     planet(
       'Marble',
       planetLook('terran', 22, { cityLights: true }),
       5,
       32,
-      orbit(150, sunK(150), 3.6),
+      orbit(150, sunK(150), 5.4),
     ),
-    planet('Dune', planetLook('desert', 23), 4.5, 32, orbit(215, sunK(215), 0.4), {
+    planet('Dune', planetLook('desert', 23), 4.5, 32, orbit(215, sunK(215), 3.1), {
       scoop: { inner: 6, outer: 12, resource: 'scrap', rate: 6 },
     }),
-    planet('Goliath', planetLook('gasGiant', 24), 12, 56, orbit(310, sunK(310), 5.5), {
+    planet('Goliath', planetLook('gasGiant', 24), 12, 56, orbit(310, sunK(310), 5), {
       mass: 0.1,
       anchor: ring(17, 56),
       scoop: { inner: 14, outer: 26, resource: 'fuel', rate: 14 },
     }),
-    planet('Hoar', planetLook('ice', 25), 6, 40, orbit(425, sunK(425), 1.9), {
+    planet('Hoar', planetLook('ice', 25), 6, 40, orbit(425, sunK(425), 4.7), {
       scoop: { inner: 8, outer: 14, resource: 'snacks', rate: 0.3 },
     }),
     body('moon', 'Pebble', 1.6, planetLook('rocky', 26, { atmosphere: 0 }), {
@@ -340,7 +340,7 @@ export const fxBelt: SystemSpec = system({
   archetype: 'sunlike',
   name: 'Test Belt',
   palette: 'rose',
-  lanes: [-290, 50, 290],
+  lanes: [-290, 45, 290],
   bodies: [
     sun('Hearth', 12, starLook(5200)),
     planet('Inner', planetLook('desert', 51), 5, 34, orbit(110, 0.3, 4.4)),
