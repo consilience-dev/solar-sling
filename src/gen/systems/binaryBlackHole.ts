@@ -323,7 +323,6 @@ function build(rng: Rng, p: GenParams, s: Shape, clumps: number, bare = false): 
   const t = TUNING;
   const d = createDraft(rng, p, 'binaryBlackHole', {
     radius: s.radius,
-    palette: 'abyss',
     dir: s.dir,
   });
   const pair = addHoles(d, rng, s);

@@ -18,13 +18,13 @@ import {
   Vector2,
   type Vector3,
 } from 'three';
+import type { BackdropSpec } from '@/contracts';
 import type { RenderContext } from '../../core/types';
 import type { Parts } from '../../core/views';
 import { createBake } from './bake';
 import { EXTENT, LAYERS, type ParallaxLayer, scatterStars, viewWindow } from './compose';
 import layerFrag from './layer.frag.glsl?raw';
 import layerVert from './layer.vert.glsl?raw';
-import type { SkySpec } from './place-types';
 import starsFrag from './stars.frag.glsl?raw';
 import starsVert from './stars.vert.glsl?raw';
 
@@ -57,7 +57,7 @@ interface LayerMesh {
 }
 
 /** Paints a backdrop for the spec, now, and returns the layers that show it. */
-export function createBackdrop(spec: SkySpec, ctx: RenderContext): Backdrop {
+export function createBackdrop(spec: BackdropSpec, ctx: RenderContext): Backdrop {
   const backdrop = createUnpaintedBackdrop(spec, ctx);
   for (const _ of backdrop.painting());
   return backdrop;
@@ -65,7 +65,7 @@ export function createBackdrop(spec: SkySpec, ctx: RenderContext): Backdrop {
 
 /** The same, but run `painting` to its end before it is shown. One step per frame keeps the frames short. */
 export function createUnpaintedBackdrop(
-  spec: SkySpec,
+  spec: BackdropSpec,
   ctx: RenderContext,
 ): Backdrop & { painting(): Parts } {
   const bake = createBake(spec, ctx);

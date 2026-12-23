@@ -1,6 +1,7 @@
 import {
   AdditiveBlending,
-  type BufferAttribute,
+  BufferAttribute,
+  BufferGeometry,
   DoubleSide,
   GLSL3,
   Group,
@@ -10,9 +11,9 @@ import {
   PlaneGeometry,
   RawShaderMaterial,
   ShaderMaterial,
-  TetrahedronGeometry,
   Vector3,
 } from 'three';
+import type { Rng } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import type { BodyViewFrame, RenderContext } from '../core/types';
 import { createShip, type ShipView, type ShipVisualState } from '../ship';
@@ -27,7 +28,9 @@ const TUNING = {
   size: [0.08, 0.55] as const,
   speed: [0.9, 6.5] as const,
   spin: [0.15, 1.1] as const,
-  stretch: [0.6, 2.6] as const,
+  stretch: [0.6, 1.9] as const,
+  /** One torn plate: corners, how deep the tears go, how far it bends and its thickness, in its own radii. */
+  plate: { corners: 11, tear: 0.5, bend: 0.42, thickness: 0.09, rings: 3 },
   brake: 0.8,
   burstRadius: 11,
   /** Of the flash, when the player asked for less flashing. */
@@ -145,12 +148,57 @@ function keepCrewOnly({ object }: ShipView): void {
   hull.geometry.setDrawRange(from, index.count - from);
 }
 
+/** A piece of the saucer's skin: a torn outline, bent like the disc it came from, with some thickness. */
+export function plateGeometry(rng: Rng): BufferGeometry {
+  const { corners, tear, bend, thickness, rings } = TUNING.plate;
+  const outline = Array.from({ length: corners }, () => 1 - tear * rng.float());
+  const position: number[] = [];
+  const normal: number[] = [];
+  const rim: number[] = [];
+  const index: number[] = [];
+  const add = (corner: number, ring: number, side: number, edge: boolean) => {
+    const angle = (corner / corners) * 2 * Math.PI;
+    const r = (ring / rings) * outline[corner % corners]!;
+    const x = r * Math.cos(angle);
+    const z = r * Math.sin(angle);
+    position.push(x, -bend * r * r + (side * thickness) / 2, z);
+    const n = edge
+      ? unitOf(Math.cos(angle), 0, Math.sin(angle))
+      : unitOf(2 * bend * x * side, side, 2 * bend * z * side);
+    normal.push(...n);
+    rim.push(ring / rings);
+    return rim.length - 1;
+  };
+  const strip = (at: (corner: number, far: 0 | 1) => number) => {
+    for (let c = 0; c < corners; c++) {
+      const [a, b, d, e] = [at(c, 0), at(c + 1, 0), at(c, 1), at(c + 1, 1)];
+      index.push(a, b, d, b, e, d);
+    }
+  };
+  for (const side of [1, -1])
+    for (let ring = 0; ring < rings; ring++) strip((c, far) => add(c, ring + far, side, false));
+  strip((c, far) => add(c, rings, far ? 1 : -1, true));
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
+  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normal), 3));
+  geometry.setAttribute('aRim', new BufferAttribute(new Float32Array(rim), 1));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+const unitOf = (x: number, y: number, z: number): [number, number, number] => {
+  const length = Math.hypot(x, y, z);
+  return [x / length, y / length, z / length];
+};
+
 function shardGeometry(): InstancedBufferGeometry {
   const rng = makeRng(TUNING.seed).fork('wreck');
-  const shape = new TetrahedronGeometry(1);
+  const shape = plateGeometry(rng);
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute('position', shape.getAttribute('position'));
   geometry.setAttribute('normal', shape.getAttribute('normal'));
+  geometry.setAttribute('aRim', shape.getAttribute('aRim'));
+  geometry.setIndex(shape.index);
   const n = TUNING.shards;
   const flight = new Float32Array(n * 4);
   const spin = new Float32Array(n * 4);

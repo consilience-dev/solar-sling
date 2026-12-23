@@ -59,6 +59,9 @@
   color: var(--c-accent);
   font-weight: 650;
 }
+.ending-quote b {
+  color: var(--c-snacks);
+}
 .ending-order li {
   animation: ending-serve var(--t-slow) cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
   animation-delay: calc(300ms + var(--i) * 550ms);
@@ -257,6 +260,9 @@
   gap: var(--s-3);
   line-height: 1.5;
 }
+.receipt-row[data-fold="sum"] {
+  display: none;
+}
 .receipt-row small {
   margin-left: var(--s-2);
   color: #6d5a86;
@@ -345,15 +351,17 @@
     top: 12px;
     left: 20px;
   }
-  /* Here the sky at the top holds the row of saucers, so the heading keeps to the bottom. */
-  .ending-page[data-ending="swallowed"] .ending-words h2 {
+  /* These hold their saucers at the top, so the heading keeps to the bottom. */
+  .ending-page:is([data-ending="starved"], [data-ending="swallowed"], [data-ending="abandoned"])
+    .ending-words
+    h2 {
     top: 108px;
   }
   .ending-table {
     padding-block: var(--s-2);
   }
   /* The joke about the table gives way to the buttons. */
-  .ending-table > p:last-child {
+  .ending-table > [data-flavour] {
     display: none;
   }
   .ending-actions {
@@ -364,5 +372,11 @@
   }
   .receipt-row {
     line-height: 1.3;
+  }
+  .receipt-row[data-fold="small"] {
+    display: none;
+  }
+  .receipt-row[data-fold="sum"] {
+    display: flex;
   }
 }

@@ -63,7 +63,7 @@ describe('the free draft', () => {
     ['none', 1, undefined],
     ['bronze', 2, 10],
     ['silver', 3, 10],
-    ['gold', 3, 0],
+    ['gold', 4, 10],
   ] as const)('after %s: %d cards, reroll for %s', (medal, count, scrap) => {
     for (let seed = 0; seed < 200; seed++) {
       const offer = draw(atDraft(medal), seed);
@@ -135,9 +135,9 @@ describe('the free draft', () => {
 });
 
 describe('rerollOffer', () => {
-  it('is free once after gold, then costs scrap, and shows new cards each time', () => {
+  it('costs scrap every time and shows new cards', () => {
     for (let seed = 0; seed < 50; seed++) {
-      const run = atDraft('gold', { scrap: 25 });
+      const run = atDraft('silver', { scrap: 35 });
       let before = ids(draw(run, seed));
       for (const scrap of [25, 15, 5]) {
         expect(api.rerollOffer(run, spec, makeRng(1000 + seed + scrap), B)).toBe(true);
@@ -169,10 +169,10 @@ describe('rerollOffer', () => {
     expect(cards.map((c) => c.kind)).toEqual(['perk', 'supply']);
     expect(reroll).toBeNull();
     expect(api.rerollOffer(run, spec, makeRng(2), B)).toBe(false);
-    // With three upgrades left there is one more than the draft can show.
+    // With four upgrades left there is one more than the draft can show.
     run.offer = null;
-    for (const id of ['tank', 'coolant', 'scoop'] as const) run.upgrades[id] = 2;
-    expect(draw(run, 1).reroll).toEqual({ scrap: 0, exotic: 0 });
+    for (const id of ['tank', 'coolant', 'scoop', 'anchor'] as const) run.upgrades[id] = 2;
+    expect(draw(run, 1).reroll).toEqual({ scrap: 10, exotic: 0 });
   });
 
   it('always shows something new, even to a ship that owns nearly everything', () => {
@@ -207,6 +207,56 @@ describe('acceptCard', () => {
     expect(run.stats).toEqual(api.shipStats(run.upgrades, run.perks, 'main', B));
     expect(run).toMatchObject({ phase: 'map', offer: null });
     expect(() => api.acceptCard(run, 0, B)).toThrow(/phase upgrade/);
+  });
+
+  it('then sells the other cards at the prices of the shop', () => {
+    for (let seed = 0; seed < 100; seed++) {
+      const run = atDraft('gold', { scrap: 1000, exotic: 9 });
+      const dealt = ids(draw(run, seed));
+      api.acceptCard(run, 0, B);
+      expect(run.phase).toBe('upgrade');
+      expect(run.res).toMatchObject({ scrap: 1000, exotic: 9 });
+      expect(ids(run.offer)).toEqual(dealt.slice(1));
+      for (const c of run.offer!.cards) {
+        const upgrade = B.upgrades[c.id as (typeof UPGRADE_IDS)[number]];
+        const cost = upgrade
+          ? { scrap: upgrade.costScrap[0], exotic: upgrade.costExotic[0] }
+          : api.PERKS[c.id]!.cost;
+        // A freshly picked Haggler takes a fifth off.
+        if (upgrade && run.perks.includes('haggler')) cost.scrap = Math.round(cost.scrap * 0.8);
+        expect(c).toMatchObject({ cost, affordable: true });
+      }
+      const [next] = run.offer!.cards;
+      api.acceptCard(run, 0, B);
+      expect(run.res.scrap).toBe(1000 - next!.cost.scrap);
+      expect(run.res.exotic).toBe(9 - next!.cost.exotic);
+      expect(run.perks.includes(next!.id) || run.upgrades[next!.id as 'tank'] === 1).toBe(true);
+      api.acceptCard(run, 0, B);
+      expect(run.phase).toBe('upgrade');
+      api.acceptCard(run, 0, B);
+      expect(run).toMatchObject({ phase: 'map', offer: null });
+    }
+  });
+
+  it('gives one free card a stop, however often the cards are dealt again', () => {
+    for (let seed = 0; seed < 100; seed++) {
+      const run = atDraft('gold', { scrap: 1000, exotic: 9 });
+      draw(run, seed);
+      api.acceptCard(run, 0, B);
+      expect(api.rerollOffer(run, spec, makeRng(1000 + seed), B)).toBe(true);
+      expect(run.res.scrap).toBe(990);
+      expect(run.offer!.cards).toHaveLength(3);
+      for (const { cost } of run.offer!.cards) expect(cost.scrap + cost.exotic).toBeGreaterThan(0);
+    }
+  });
+
+  it('never sells the tip that filled an empty place', () => {
+    const full = { fuel: 100, snacks: 8, hull: 4, scrap: 500 };
+    const run = atDraft('bronze', full, ALL_PERKS.slice(1));
+    for (const id of UPGRADE_IDS) run.upgrades[id] = 3;
+    expect(ids(draw(run, 1))).toEqual([ALL_PERKS[0], 'tip']);
+    api.acceptCard(run, 0, B);
+    expect(run).toMatchObject({ phase: 'map', res: { scrap: 500 } });
   });
 
   it('refuses a card the player cannot pay for', () => {

@@ -47,7 +47,7 @@ export const LESSON_LINES = {
   },
   upgrade: {
     speaker: 'hungry',
-    text: 'Pick one, it is free! A better medal means more to choose from.',
+    text: 'Pick one, it is free! More stars deal more cards.',
   },
   map: {
     speaker: 'navigator',
@@ -109,7 +109,7 @@ export const GUIDE_LINES = {
   rock: { speaker: 'pilot', text: 'Rock ahead! It costs hull. Dodge it now.' },
   cards: {
     speaker: 'hungry',
-    text: 'Pick one, it is free! The more speed we gain at a stop, the more there is to choose from.',
+    text: 'Pick one, it is free! More stars deal more cards. After that, scrap buys the rest.',
   },
   route: {
     speaker: 'navigator',
