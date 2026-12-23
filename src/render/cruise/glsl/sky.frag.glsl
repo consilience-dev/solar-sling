@@ -15,7 +15,7 @@ void main() {
   float D = relDopplerApparent(seen);
   vec4 sky = texture(uSky, rest);
 
-  vec3 color = STARLIGHT * sky.b * relBlackbody(STARLIGHT_K, D);
+  vec3 color = STARLIGHT * REDDENING * sky.b * relBlackbody(STARLIGHT_K, D);
   vec3 dust = mix(uDustDark, uDustLight, smoothstep(0.25, 1.0, sky.a));
   color += DUST * sky.a * relSurface(dust, DUST_K, D);
   // Emission features from 122 nm to 11 microns. Whatever the speed, some of them are visible.

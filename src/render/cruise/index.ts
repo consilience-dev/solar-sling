@@ -1,3 +1,6 @@
+// Rogue planets and brown dwarfs use the shared body views, which register on import.
+import '../bodies/planet';
+import '../bodies/star';
 import { registerCruiseView } from '../core/views';
 import { createCruiseView } from './view';
 
