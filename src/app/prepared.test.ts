@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Certificate } from '@/contracts';
+import type { BalanceConfig, Certificate } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { generateLeg } from '@/gen/leg';
 import { generateSystem, homeSystem } from '@/gen/systems';
@@ -30,6 +30,14 @@ const kit: GenKit = {
   fallback: ({ node, ...ctx }, balance) =>
     (node.layer === 0 ? homeSystem : generateSystem)(node, { ...ctx, balance }),
 };
+/** With hunger switched on, so that the rules about it can be tested as well. */
+const HUNGRY: BalanceConfig = {
+  ...DEFAULT_BALANCE,
+  difficulty: {
+    ...DEFAULT_BALANCE.difficulty,
+    main: { ...DEFAULT_BALANCE.difficulty.main, hungerMul: 1, starve: 'death' },
+  },
+};
 /** Never answers. */
 const silent: StartHost = () => ({ kind: 'slices', send: () => {}, dispose: () => {} });
 
@@ -46,8 +54,7 @@ function setup(host: StartHost = sliceHost(kit)) {
         now: () => time,
       }),
   );
-  // With hunger switched on, so that the rules about it can be tested as well.
-  const game = headlessGame({ content, balance: DEFAULT_BALANCE });
+  const game = headlessGame({ content, balance: HUNGRY });
   game.startRun(CONFIG);
   return {
     game,
@@ -148,13 +155,14 @@ describe('prepared content', () => {
     game.chooseLane(1);
     game.transitState!.outcome = 'exited';
     tickUntil(game, () => game.mode === 'upgrade', 1000);
+    game.session.run.res.snacks = 5;
     game.chooseUpgrade(null);
     const { run, map } = game.session;
     expect(game.deps.store.data.value.closedNodes).toEqual([]);
     const open = map.nodes.find((n) => n.layer === 1 && !n.lifeline && n.archetype !== 'outpost')!;
     // With few enough snacks, one system is a dead end once it is known to give no speed.
     content.aceGainOf = (id) => (id === open.id ? 0 : 3);
-    const closed = () => runLogic.closedNodes(run, map, content.aceGainOf!, DEFAULT_BALANCE);
+    const closed = () => runLogic.closedNodes(run, map, content.aceGainOf!, HUNGRY);
     while (closed().length === 0 && run.res.snacks > 0) run.res.snacks -= 0.05;
     content.onChange!();
     expect(game.deps.store.data.value.closedNodes).toEqual([open.id]);
