@@ -65,6 +65,8 @@ const TUNING = {
   pickup: { look: 5.5, hideNear: 70, size: 3.2, minPx: 9, maxPx: 26 },
   arc: { px: 74, drop: 6, showBelow: 0.999, snapSeconds: 0.45 },
   inset: { right: 58, y: -60, width: 170, height: 230, lateral: 1500, margin: 14 },
+  /** Upright phones: a small map in the free band below the HUD's top rows, clear of the target. */
+  insetNarrow: { below: 0.8, right: 10, y: 185, width: 100, height: 130, margin: 10 },
 };
 
 const WHITE = new Color(1, 1, 1);
@@ -506,7 +508,8 @@ export class Navigation {
 
   /** Top-down map of the leg at rest: x across, destinations at the top. */
   private inset(s: CruiseState, pose: CruisePose, time: number, aspect: number): void {
-    const t = TUNING.inset;
+    const narrow = aspect < TUNING.insetNarrow.below;
+    const t = { ...TUNING.inset, ...(narrow ? TUNING.insetNarrow : {}) };
     const { marks } = this;
     const cx = 540 * aspect - t.right - t.width / 2;
     const half = t.height / 2;

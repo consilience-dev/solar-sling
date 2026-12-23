@@ -380,6 +380,38 @@ describe('createCruiseView', () => {
     expect(draw(d.y + 20)).toEqual(['world']);
   });
 
+  it('keeps the course map on screen and off the centre, also on an upright phone', () => {
+    const s = makeState();
+    let panel = { x: 0, y: 0, halfWidth: 0, halfHeight: 0 };
+    const marks = {
+      begin() {},
+      end() {},
+      hoop() {},
+      screenText() {},
+      glyph() {},
+      screenGlyph(...a: Parameters<Marks['screenGlyph']>) {
+        const [id, x, y, px, , , , ratio] = a;
+        if (id !== Glyph.Panel) return;
+        const halfHeight = px * 0.94;
+        panel = { x, y, halfHeight, halfWidth: halfHeight * (ratio ?? 1) };
+      },
+    } as unknown as Marks;
+    const nav = new Navigation(marks);
+    nav.load(s.leg);
+    const pose = createPose();
+    interpolatePose(s, s, 1, pose);
+    const mastery: Mastery = { dodgeReady: 1, dodging: false, flow: false };
+    for (const aspect of [16 / 9, 390 / 667, 390 / 844, 360 / 800]) {
+      const camera = new PerspectiveCamera(70, aspect, 0.5, 20000);
+      nav.draw(s, pose, mastery, camera, 300, 0, 1 / 60);
+      // Clear of the target bracket and its distance label, which are about 90 units to each side.
+      expect(panel.x - panel.halfWidth).toBeGreaterThan(90);
+      expect(panel.x + panel.halfWidth).toBeLessThan(540 * aspect);
+      // On a phone the HUD's top rows end about 275 of the 540 units above the centre.
+      if (aspect < 0.8) expect(panel.y + panel.halfHeight).toBeLessThan(265);
+    }
+  });
+
   it('plays every effect to its end and comes back to the plain view', async () => {
     const view = createCruiseView(makeHost());
     const s = makeState();

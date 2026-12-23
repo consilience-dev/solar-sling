@@ -189,6 +189,7 @@ const cruise = (id: string, pose: Pose, expect: ShotDef['expect'] = {}): ShotDef
 });
 
 export default [
+  { ...cruise('portrait', { beta: 0.55, at: [0, 0, 600] }), width: 780, height: 1688 },
   cruise('start-b030', { beta: 0.3 }),
   cruise('b090', { beta: 0.9, at: [0, 0, 600] }),
   cruise('b099', { beta: 0.99, at: [0, 0, 600] }),
