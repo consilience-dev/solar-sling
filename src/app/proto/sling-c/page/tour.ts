@@ -40,11 +40,11 @@ const STOPS: readonly Stop[] = [
   { id: 'world', with: null, text: 'Worlds. Hold to swing round one.' },
   { id: 'gate', with: null, text: 'The gate. Your way out.' },
   { id: 'number', with: null, text: 'Your speed. Reach light speed.' },
+  { id: 'fuelArc', with: 'engine', text: (k) => `Fuel. Steer with ${k.steer}.` },
   { id: 'hull', with: 'hull', text: 'Your hull. Four hits break it.' },
   { id: 'wall', with: 'wall', text: 'The edge is a wall.' },
   { id: 'rocks', with: 'rocks', text: 'Rocks hurt too.' },
-  { id: 'drops', with: 'fuel', text: 'Blue drops are fuel.' },
-  { id: 'fuelArc', with: 'fuel', text: (k) => `Your fuel. Steer with ${k.steer}.` },
+  { id: 'drops', with: 'drops', text: 'Blue drops are fuel.' },
   { id: 'orb', with: 'boost', text: 'Yellow orbs are boost.' },
   { id: 'boostArc', with: 'boost', text: (k) => `Your boost. ${k.boost} while you swing.` },
 ];
@@ -58,5 +58,7 @@ export const makeTour = (keys: () => KeyNames): Lesson[] =>
   }));
 
 /** The stops of a system, in order. */
-export const stopsOf = (system: number): Spot[] =>
-  STOPS.filter((s) => (s.with === null ? 0 : arrivesIn(s.with)) === system).map((s) => s.id);
+export const stopsOf = (system: number, hasEngine: boolean): Spot[] =>
+  STOPS.filter((s) => (s.with === null ? 0 : arrivesIn(s.with, hasEngine)) === system).map(
+    (s) => s.id,
+  );

@@ -15,6 +15,8 @@ export interface HoldPicture {
   max: boolean;
   /** Less than a moment is left. */
   isLast: boolean;
+  /** The line holds out for a green arrow: its time stands still. */
+  isWaiting: boolean;
   inWindow: boolean;
   /** The arc to let go in: angle around the body, rad from +x, and its half width. */
   windowAt: number;

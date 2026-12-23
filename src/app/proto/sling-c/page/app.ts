@@ -1,7 +1,6 @@
 import { DT, type GameRenderer } from '@/contracts';
 import { createGuide, type GuideHandle, type Target } from '@/ui/guide';
 import { newRun } from '../sim';
-import { TUNING as RULES } from '../tuning';
 import type { ProtoSystem, RunState } from '../types';
 import { edgePlace } from '../view/edge';
 import { slingStrength } from '../view/effects';
@@ -102,6 +101,8 @@ export class App {
   private stops: Spot[] = [];
   private isTourOver = false;
   private taught = false;
+  /** The run is flown with fuel to steer. Chosen on the start card. */
+  private hasEngine = false;
   private hasSteered = false;
   private hasBoosted = false;
   private flame = 0;
@@ -210,11 +211,6 @@ export class App {
 
   private build(): Flight {
     const system = this.o.makeSystem(this.run.system, this.seed, this.run.rungs);
-    if (this.cards.options.isPure) {
-      // Fuel is of no use there.
-      const orbs = system.spec.pickups.filter((p) => p.kind !== 'fuel');
-      system.spec.pickups = orbs.map((p, id) => ({ ...p, id }));
-    }
     return new Flight(system, this.run);
   }
 
@@ -235,7 +231,8 @@ export class App {
     this.seed = seed;
     this.run = { ...newRun(), system };
     this.isPaused = false;
-    RULES.pure = this.cards.options.isPure;
+    this.hasEngine = this.cards.options.hasEngine;
+    this.knobs.setEngine(this.hasEngine);
     await this.enter();
   }
 
@@ -248,7 +245,9 @@ export class App {
     this.settle();
     this.hud.root.classList.remove('off');
     this.phase = 'look';
-    this.stops = this.isTourOver ? [] : stopsOf(this.run.system).filter((s) => this.can(s));
+    this.stops = this.isTourOver
+      ? []
+      : stopsOf(this.run.system, this.hasEngine).filter((s) => this.can(s));
     if (this.cards.options.isFlyingStart) this.go();
     else if (this.stops.length === 0) this.cards.look();
     else this.cards.hide();
@@ -279,13 +278,11 @@ export class App {
 
   /** A stop needs its thing on this board. */
   private can(spot: Spot): boolean {
-    if (spot === 'fuelArc') return this.has('fuel');
     return this.target(spot) !== null;
   }
 
   private has(thing: Parameters<typeof hasArrived>[0]): boolean {
-    if (thing === 'fuel' && this.cards.options.isPure) return false;
-    return hasArrived(thing, this.run.system);
+    return hasArrived(thing, this.run.system, this.hasEngine);
   }
 
   /** Real seconds pass: the world flies unless it is stopped. */
@@ -323,9 +320,7 @@ export class App {
     const { flight } = this;
     if (this.phase !== 'fly') return;
     const input = this.input.read();
-    // No steering before the system that brings fuel, and none at all in Pure.
-    if (!this.has('fuel')) input.steer = 0;
-    if (input.steer !== 0) this.hasSteered = true;
+    if (input.steer !== 0 && !flight.isHeld) this.hasSteered = true;
     const cues = flight.step(input);
     for (const c of cues) this.react(c);
     this.cues.push(...cues);
@@ -563,7 +558,7 @@ export class App {
       } else if (this.inReach()) {
         if (isHome) ask = { text: 'HOLD', key: names.hold };
       } else if (f.curr.stun <= 0 && f.fuel.level > 0 && !this.hasSteered && !f.course.isGood) {
-        if (this.has('fuel')) ask = { text: 'STEER', key: names.steer };
+        if (this.has('engine')) ask = { text: 'STEER', key: names.steer };
       }
     }
     const at = this.shipAt();
@@ -592,7 +587,7 @@ export class App {
     return {
       hold: f.hold,
       course: f.course,
-      fuel: this.has('fuel') ? { ...f.fuel, level: fuel.level, pulse: fuel.pulse } : null,
+      fuel: this.has('engine') ? { ...f.fuel, level: fuel.level, pulse: fuel.pulse } : null,
       boost: this.has('boost') ? { ...f.boost, level: boost.level, pulse: boost.pulse } : null,
       boosting: this.flame > 0,
       // From the first picture of a system on, so that the camera starts there instead of travelling.
@@ -733,7 +728,7 @@ export class App {
     add('gate', `GATE to ${flight.gate.name}`, 'gate', -0.85);
     if (this.has('wall')) add('wall', 'WALL', 'wall', 0.3);
     if (this.has('rocks')) add('rock', 'ROCKS', 'rocks', 0.3);
-    if (this.has('fuel')) add('fuel', 'FUEL', 'drops');
+    if (this.has('drops')) add('fuel', 'FUEL', 'drops');
     if (this.has('boost')) add('boost', 'BOOST', 'orb');
     return out;
   }
@@ -761,12 +756,12 @@ export class App {
       add('gate', 'GATE', at, edge.angle < 0 ? TUNING.gateName : -2 * TUNING.gateName);
     } else add('gate', 'GATE', gate, gate?.r);
     if (this.has('wall')) add('wall', 'WALL', this.wallSpot(), -0.03);
-    if (!f.hold && this.has('fuel')) add('drop', 'FUEL', this.circle('drops'), 0.04);
+    if (!f.hold && this.has('drops')) add('drop', 'FUEL', this.circle('drops'), 0.04);
     if (!f.hold && this.has('boost')) add('orb', 'BOOST', this.circle('orb'), 0.045);
     const ship = this.shipAt();
     // Shares of the width, from a size in shares of the height.
     const side = (TUNING.arcName * this.shipSize * frame.view.halfHeight) / frame.view.halfWidth;
-    if (this.has('fuel')) add('fuel arc', 'FUEL', { x: ship.x - side, y: ship.y });
+    if (this.has('engine')) add('fuel arc', 'FUEL', { x: ship.x - side, y: ship.y });
     if (this.has('boost')) add('boost arc', 'BOOST', { x: ship.x + side, y: ship.y });
     return out;
   }

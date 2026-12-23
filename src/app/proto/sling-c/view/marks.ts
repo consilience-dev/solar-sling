@@ -39,7 +39,7 @@ const TUNING = {
   beam: { white: 20, gold: 28, red: 38 },
   /** How far the red line shakes, in pixels, and how fast. */
   tremble: { px: 5, rates: [83, 131] as const },
-  fuse: { width: 15, back: 21, track: 0.6, spark: 52, beat: 40 },
+  fuse: { width: 15, back: 21, track: 0.6, spark: 52, beat: 40, breath: 9 },
   aim: { length: 150, half: 17, from: 1.6, stage: { white: 0.7, gold: 0.95, red: 1.2 }, full: 1.7 },
   trail: { width: 26, gain: 2, alpha: 1 },
   swirl: { count: 26, from: 0.6, to: 3.4, length: [0.35, 1.4] as const, width: 5, alpha: 0.9 },
@@ -519,8 +519,10 @@ export class SlingMarks {
     time: number,
   ): void {
     const T = TUNING.fuse;
-    const color = STAGE_COLOR[h.stage];
-    const beat = h.isLast ? 0.5 + 0.5 * Math.sin(time * T.beat) : 0;
+    // While it waits for a green it is gold and breathes slowly. Red and fast is the last call.
+    const color = STAGE_COLOR[h.isWaiting ? 'gold' : h.stage];
+    const rate = h.isWaiting ? T.breath : T.beat;
+    const beat = h.isLast || h.isWaiting ? 0.5 + 0.5 * Math.sin(time * rate) : 0;
     this.rings.ring(RingKind.Line, at.x, at.y, r, r, {
       color: INK,
       alpha: T.track,

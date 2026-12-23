@@ -123,12 +123,14 @@ export class Flight {
     if (!this.isHeld) return null;
     // Every hold has its own length.
     const whole = Math.max(hold.time + hold.left, 0.01);
+    const isWaiting = hold.full && !hold.hadGreen && hold.time > hold.snapAt - RULES.green.room;
     return {
       stage: hold.stage,
       tension: Math.min(1, hold.time / whole),
       ends: [RULES.hold.white / whole, RULES.hold.gold / whole],
       max: hold.full,
-      isLast: hold.left < LAST_SECONDS,
+      isLast: hold.left < LAST_SECONDS && !isWaiting,
+      isWaiting,
       inWindow: hold.inWindow,
       windowAt: hold.windowAngle,
       windowHalf: RULES.window.half,

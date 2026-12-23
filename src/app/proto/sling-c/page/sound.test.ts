@@ -9,6 +9,7 @@ const hold = (tension: number): HoldPicture => ({
   ends,
   max: tension > 0.75,
   isLast: false,
+  isWaiting: false,
   inWindow: false,
   windowAt: 0,
   windowHalf: 0.7,

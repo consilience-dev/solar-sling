@@ -26,13 +26,13 @@ export interface Options {
   isFlyingStart: boolean;
   /** Marks at the edge of the picture for what is out of it. */
   hasMarkers: boolean;
-  /** No steering at all: the sling is the only way to turn. */
-  isPure: boolean;
+  /** Fuel to steer with. Without it the sling is the only way to turn. */
+  hasEngine: boolean;
 }
 const CHOICES: ReadonlyArray<[keyof Options, string]> = [
   ['isFlyingStart', 'Flying start'],
   ['hasMarkers', 'Markers'],
-  ['isPure', 'Pure: no steering'],
+  ['hasEngine', 'Engine: steer with fuel'],
 ];
 /** Sliders run from a quarter to three times the usual, in percent. */
 const SLIDER = { min: 25, max: 300, step: 25 };
@@ -40,7 +40,7 @@ const SLIDER = { min: 25, max: 300, step: 25 };
 /** The start card, the pause, the stars between two systems, and the end of a run. */
 export class Cards {
   private readonly root = document.createElement('div');
-  readonly options: Options = { isFlyingStart: false, hasMarkers: true, isPure: false };
+  readonly options: Options = { isFlyingStart: false, hasMarkers: true, hasEngine: false };
   private age = 0;
 
   constructor(
@@ -102,6 +102,7 @@ export class Cards {
     box.checked = this.options[name];
     box.addEventListener('change', () => {
       this.options[name] = box.checked;
+      if (name === 'hasEngine') this.root.querySelector('.tuning')?.replaceWith(this.tuning());
       // The next press of the hold key is for the ship again.
       box.blur();
     });

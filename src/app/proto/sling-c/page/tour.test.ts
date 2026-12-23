@@ -11,11 +11,19 @@ const keys = {
 };
 
 it('names four things at home and only what is new after it', () => {
-  expect(stopsOf(0)).toEqual(['ship', 'world', 'gate', 'number']);
-  expect(stopsOf(1)).toEqual(['hull', 'wall', 'rocks']);
-  expect(stopsOf(2)).toEqual(['drops', 'fuelArc']);
-  expect(stopsOf(3)).toEqual(['orb', 'boostArc']);
-  expect(stopsOf(4)).toEqual([]);
+  const stops = [0, 1, 2, 3].map((system) => stopsOf(system, false));
+  expect(stops).toEqual([
+    ['ship', 'world', 'gate', 'number'],
+    ['hull', 'wall', 'rocks'],
+    ['orb', 'boostArc'],
+    [],
+  ]);
+});
+
+it('brings fuel at home and boost later for a player with the engine', () => {
+  const stops = [0, 1, 2, 3].map((system) => stopsOf(system, true));
+  expect(stops[0]).toEqual(['ship', 'world', 'gate', 'number', 'fuelArc']);
+  expect(stops.slice(2)).toEqual([['drops'], ['orb', 'boostArc']]);
 });
 
 it('says each in a few words', () => {
