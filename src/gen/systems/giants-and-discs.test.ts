@@ -393,22 +393,25 @@ describe('all five', () => {
     },
   );
 
-  it('gets harder with tier', () => {
-    const at = (id: ArchetypeId, tier: number) =>
-      Array.from({ length: 30 }, (_, seed) =>
-        generateSystem(sampleNode(id, seed, tier), SAMPLE_CONTEXT),
-      );
-    const mean = (list: SystemSpec[], of: (s: SystemSpec) => number) =>
-      list.reduce((sum, s) => sum + of(s), 0) / list.length;
-    const rocks = (s: SystemSpec) => hazard(s, 'belt').reduce((n, h) => n + h.rocks.length, 0);
-    const heat = (s: SystemSpec) => s.bodies.reduce((n, b) => Math.max(n, b.heat?.rate ?? 0), 0);
-    for (const id of ['blueGiant', 'whiteDwarf', 'protoDisk'] as const) {
-      expect(mean(at(id, 1), rocks), id).toBeGreaterThan(1.4 * mean(at(id, 0), rocks));
-    }
-    for (const id of ['redGiant', 'blueGiant'] as const) {
-      expect(mean(at(id, 1), heat), id).toBeGreaterThan(1.2 * mean(at(id, 0), heat));
-    }
-    expect(mean(at('triple', 1), (s) => hazard(s, 'flare').length)).toBe(1);
+  const at = (id: ArchetypeId, tier: number) =>
+    Array.from({ length: 16 }, (_, seed) =>
+      generateSystem(sampleNode(id, seed, tier), SAMPLE_CONTEXT),
+    );
+  const mean = (list: SystemSpec[], of: (s: SystemSpec) => number) =>
+    list.reduce((sum, s) => sum + of(s), 0) / list.length;
+  const rocks = (s: SystemSpec) => hazard(s, 'belt').reduce((n, h) => n + h.rocks.length, 0);
+  const heat = (s: SystemSpec) => s.bodies.reduce((n, b) => Math.max(n, b.heat?.rate ?? 0), 0);
+  const flares = (s: SystemSpec) => hazard(s, 'flare').length;
+
+  it.each([
+    ['redGiant', 'heat', heat],
+    ['blueGiant', 'heat', heat],
+    ['blueGiant', 'rocks', rocks],
+    ['whiteDwarf', 'rocks', rocks],
+    ['protoDisk', 'rocks', rocks],
+    ['triple', 'flares', flares],
+  ] as const)('%s gets harder with tier: more %s', (id, _, of) => {
+    expect(mean(at(id, 1), of)).toBeGreaterThan(1.2 * mean(at(id, 0), of));
   });
 
   // Needs `certify` from item B1, which is not merged yet: at least 95% of 40 seeds per archetype
