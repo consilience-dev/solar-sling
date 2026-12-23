@@ -21,7 +21,8 @@ export async function buildAndServe() {
   const server = await preview({
     root: ROOT,
     logLevel: 'warn',
-    preview: { host: '127.0.0.1', port: 4180, strictPort: false, open: false },
+    // A sandboxed frame has no origin, so its requests need `cors`, as an artifact host gives them.
+    preview: { host: '127.0.0.1', port: 4180, strictPort: false, open: false, cors: true },
   });
   const url = server.resolvedUrls?.local[0];
   if (!url) throw new Error('preview server has no local URL');

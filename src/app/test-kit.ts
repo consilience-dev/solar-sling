@@ -9,6 +9,7 @@ import { Crew } from './crew';
 import { Game } from './game';
 import { InputSource } from './input/source';
 import { FixedLoop } from './loop';
+import { reworkBalance } from './rework';
 import { createStore } from './store';
 import type { GameDeps } from './types';
 
@@ -20,16 +21,19 @@ export const CONFIG: RunConfig = {
   daily: null,
 };
 
+/** The balance the game really runs with. */
+export const BALANCE = reworkBalance(DEFAULT_BALANCE);
+
 /** A game with the real simulations and nothing to draw on or play sound with. */
 export function headlessGame(over: Partial<GameDeps> = {}): Game {
   const store = createStore(defaultQuality('high'));
   const nothing = () => {};
   const view = { load: () => Promise.resolve(), update: nothing, dispose: nothing };
   const game = new Game({
-    balance: DEFAULT_BALANCE,
+    balance: BALANCE,
     transit: transit.transitSim,
     cruise: cruise.cruiseSim,
-    content: fixtureContent(DEFAULT_BALANCE, 4),
+    content: fixtureContent(BALANCE, 4),
     views: { transit: view, cruise: view },
     audio: {
       init: () => Promise.resolve(),

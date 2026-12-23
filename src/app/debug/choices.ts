@@ -79,14 +79,16 @@ export function createFallbackChoices(root: HTMLElement, game: Game, store: UiSt
     const key = JSON.stringify([game.mode, card.title, card.lines, card.options]);
     if (key === shown) return;
     hide();
-    if (root.querySelectorAll(CONTROLS).length < card.options.length) draw(card, key);
+    const isNotice = card.options.length === 0;
+    if (isNotice || root.querySelectorAll(CONTROLS).length < card.options.length) draw(card, key);
     else shown = key;
   };
 }
 
 const loot = (kinds: readonly string[]) => (kinds.length > 0 ? ` · ${kinds.join(', ')}` : '');
 
-function describe(game: Game): Card | null {
+export function describe(game: Game): Card | null {
+  if (game.isPlotting) return PLOTTING;
   if (game.isChoosingLane) return laneCard(game);
   switch (game.mode) {
     case 'map':
@@ -100,6 +102,13 @@ function describe(game: Game): Card | null {
   }
 }
 
+/** Shown while the next system is still being prepared. */
+const PLOTTING: Card = {
+  title: 'Plotting course',
+  lines: ['The navigator is still unfolding the map.'],
+  options: [],
+};
+
 function laneCard(game: Game): Card {
   const spec = game.session.spec!;
   const names = { port: 'Left lane', centre: 'Centre lane', starboard: 'Right lane' };
@@ -112,7 +121,7 @@ function laneCard(game: Game): Card {
       ? ['Slow down and hold on to the diner until the ring fills. That is where the food is.']
       : [
           'Hold Space or the mouse button near a world to swing around it. Let go to fly off.',
-          'Leave in the direction the world is moving to gain speed. A and D steer, W boosts.',
+          'Leave in the direction the world is moving to gain speed. W and S reel the line in and out, A and D steer, Shift boosts.',
         ];
   return {
     title: `Entering ${spec.name}`,
@@ -128,6 +137,7 @@ function laneCard(game: Game): Card {
 function mapCard(game: Game): Card {
   const { run, map } = game.session;
   const heading = Math.round((run.exitBearing * 180) / Math.PI);
+  const closed = game.deps.store.data.peek().closedNodes ?? [];
   const routes = map.edges.filter((e) => e.from === run.nodeId);
   return {
     title: 'Where to next?',
@@ -141,6 +151,7 @@ function mapCard(game: Game): Card {
       return {
         label: `${node.name} (${ARCHETYPE_NAMES[node.archetype]})`,
         detail: `${side(Math.round((e.bearing * 180) / Math.PI))} · speed ${preview.boost}/5 · risk ${preview.risk}/5${loot(preview.loot)}`,
+        disabled: closed.includes(e.to),
         pick: () => game.chooseDestination(e.to),
       };
     }),

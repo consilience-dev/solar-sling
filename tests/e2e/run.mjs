@@ -118,3 +118,26 @@ export async function startInSandbox(page, url) {
   await frame.getByRole('button', { name: 'New Run' }).evaluate((button) => button.click());
   await frame.getByRole('button', { name: /centre lane/i }).waitFor();
 }
+
+/** The background must prepare systems in a real worker, also where the page has an origin of its own. */
+export async function prepareInSandbox(page, url) {
+  await page.goto(url);
+  await page.evaluate((src) => {
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.src = src;
+    document.body.replaceChildren(frame);
+  }, url);
+  await page.frameLocator('iframe').getByRole('button', { name: 'New Run' }).waitFor();
+  const frame = page.frames()[1];
+  await frame.evaluate(() => {
+    window.__sling.step(0);
+    window.__sling.startRun({ seed: 1, length: 'full' });
+  });
+  await frame.waitForFunction(() => window.__sling.preparation().prepared.length > 0, null, {
+    timeout: 60_000,
+    polling: 250,
+  });
+  const { host, errors } = await frame.evaluate(() => window.__sling.preparation());
+  assert.deepEqual({ host, errors }, { host: 'worker', errors: [] });
+}

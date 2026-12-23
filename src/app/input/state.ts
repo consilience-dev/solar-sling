@@ -13,6 +13,9 @@ const TUNING = {
   /** Seconds a key takes to reach full deflection in the flight mode, and to let go of it. */
   keyRise: 0.15,
   keyFall: 0.1,
+  /** Seconds that one notch of the mouse wheel reels, and the most that can be stored up. */
+  wheelNotch: 0.12,
+  wheelMax: 0.5,
 };
 
 /** Moves `value` one tick toward `target`: a tap is a nudge, a held key is full deflection. */
@@ -21,6 +24,9 @@ export function rampKey(value: number, target: number): number {
   const step = DT / (isRising ? TUNING.keyRise : TUNING.keyFall);
   return value < target ? Math.min(target, value + step) : Math.max(target, value - step);
 }
+
+/** TransitInput with the tether reel of contracts v7: 1 pulls the line in, -1 lets it out. */
+export type SlingInput = TransitInput & { reel: number };
 
 /** CruiseInput with the dodge always filled in. */
 export type FlightInput = CruiseInput & { dodge: boolean };
@@ -51,6 +57,8 @@ export class InputState {
   private sideTapped = 0;
   private targetCamTapped = false;
   private touching = false;
+  /** Seconds of reeling left from the mouse wheel, negative to let line out. */
+  private wheelLeft = 0;
   private dragX = 0;
   private dragY = 0;
   /** Null until the mouse moves in the current mode, so keyboard players are not steered by a parked mouse. */
@@ -91,6 +99,12 @@ export class InputState {
   secondaryButton(isDown: boolean): void {
     this.secondary = isDown;
     if (isDown) this.secondaryTapped = true;
+  }
+
+  /** One notch of the mouse wheel: 1 reels in, -1 lets line out. */
+  wheel(direction: number): void {
+    const sum = this.wheelLeft + direction * TUNING.wheelNotch;
+    this.wheelLeft = Math.min(TUNING.wheelMax, Math.max(-TUNING.wheelMax, sum));
   }
 
   doubleTap(side: -1 | 1): void {
@@ -139,6 +153,7 @@ export class InputState {
     this.secondary = false;
     this.targetCamTapped = false;
     this.touching = false;
+    this.wheelLeft = 0;
     this.mouse = null;
     this.keyYaw = 0;
     this.keyPitch = 0;
@@ -149,16 +164,33 @@ export class InputState {
     this.endTick();
   }
 
-  readTransit(out: TransitInput): void {
+  readTransit(out: SlingInput): void {
     const keys = this.bindings.transit;
     out.anchor = this.held(keys.anchor) || this.primary || this.primaryTapped || this.button(PAD.a);
     out.steer = this.axis(keys.left, keys.right) || this.stick(0);
     out.boost =
       this.held(keys.boost) ||
       this.secondTapped ||
+      this.secondary ||
+      this.secondaryTapped ||
       this.button(PAD.x) ||
       this.button(PAD.rightTrigger);
+    out.reel = this.reel();
     this.endTick();
+  }
+
+  /** Keys, then the right stick, then a finger dragged up or down, then the wheel. */
+  private reel(): number {
+    const keys = this.bindings.transit;
+    const direct = this.axis(keys.reelOut, keys.reelIn) || -this.stick(3);
+    if (direct !== 0) return direct;
+    if (this.touching) {
+      const drag = -this.dragY / TUNING.touchFullPx;
+      return Math.min(1, Math.max(-1, drag));
+    }
+    const side = Math.sign(this.wheelLeft);
+    this.wheelLeft = side * Math.max(0, Math.abs(this.wheelLeft) - DT);
+    return side;
   }
 
   readCruise(out: FlightInput): void {

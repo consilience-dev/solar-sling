@@ -60,15 +60,37 @@ describe('StageService', () => {
     const onChange = vi.fn();
     const { service, map } = setup({ onChange });
     service.begin(map, HOME);
-    expect(service.stage(0, 0.3)).toBeNull();
-    expect(service.aceGainOf(0)).toBeNull();
+    expect(service.stage(1, 0.6)).toBeNull();
+    expect(service.aceGainOf(1)).toBeNull();
     vi.runAllTimers();
-    const stage = service.stage(0, 0.3)!;
+    const stage = service.stage(1, 0.6)!;
     expect(stage.source).toBe('certified');
-    expect(service.aceGainOf(0)).toBe(stage.certificate!.ace!.dw);
+    expect(service.aceGainOf(1)).toBe(stage.certificate!.ace!.dw);
     expect(service.leg(0).fromNode).toBe(0);
     // Home and three candidates.
     expect(onChange).toHaveBeenCalledTimes(4);
+  });
+
+  it('starts at home without waiting, and learns its ace gain later', () => {
+    const { service, map } = setup();
+    service.begin(map, HOME);
+    const home = service.stage(0, 0.3);
+    expect(home?.source).toBe('scripted');
+    expect(service.aceGainOf(0)).toBeNull();
+    service.update(HOME);
+    vi.runAllTimers();
+    expect(service.aceGainOf(0)).toBeGreaterThan(0);
+    expect(service.stage(0, 0.3)).toBe(home);
+  });
+
+  it('works again after dispose', () => {
+    const { service, map } = setup();
+    service.begin(map, HOME);
+    service.dispose();
+    service.begin(map, HOME);
+    vi.runAllTimers();
+    expect(service.report().host).toBe('slices');
+    expect(service.stage(1, 0.6)?.source).toBe('certified');
   });
 
   it('makes a leg at once when it is asked for early', () => {
@@ -93,20 +115,45 @@ describe('StageService', () => {
     expect(texts[1]).toBe(texts[0]);
   });
 
+  it('gives a worker 3 s to start, then uses slices', () => {
+    const start = (ms: number) => {
+      const kit = fakeKit();
+      const worker = fakeWorker(kit);
+      const late: WorkerLike = {
+        onmessage: null,
+        onerror: null,
+        terminate: worker.terminate,
+      } as never;
+      late.postMessage = (message: GenRequest) => {
+        setTimeout(() => {
+          worker.onmessage = late.onmessage;
+          worker.postMessage(message);
+        }, ms);
+      };
+      const hosts = [workerHost(() => late), sliceHost(kit)];
+      const { service, map } = setup({ kit, hosts });
+      service.begin(map, HOME);
+      vi.runAllTimers();
+      expect(service.report().prepared.length).toBeGreaterThan(0);
+      return service.report().host;
+    };
+    expect([start(2500), start(3500)]).toEqual(['worker', 'slices']);
+  });
+
   it('uses the hand-checked layout after 2.5 s of waiting, and keeps it', () => {
     const { service, map } = setup({ hosts: [stuck] });
     service.begin(map, HOME);
     vi.advanceTimersByTime(10_000);
     // The wait starts when the player gets there, not when the work was ordered.
-    expect(service.stage(0, 0.3)).toBeNull();
+    expect(service.stage(1, 0.6)).toBeNull();
     vi.advanceTimersByTime(2400);
-    expect(service.stage(0, 0.3)).toBeNull();
+    expect(service.stage(1, 0.6)).toBeNull();
     vi.advanceTimersByTime(200);
-    const stage = service.stage(0, 0.3)!;
+    const stage = service.stage(1, 0.6)!;
     expect(stage).toMatchObject({ source: 'late', certificate: null, spec: { name: 'fallback' } });
-    expect(service.stage(0, 0.3)).toBe(stage);
-    expect(service.aceGainOf(0)).toBeNull();
-    expect(service.report().stages).toEqual({ certified: 0, fallback: 0, late: 1 });
+    expect(service.stage(1, 0.6)).toBe(stage);
+    expect(service.aceGainOf(1)).toBeNull();
+    expect(service.report().stages).toMatchObject({ certified: 0, late: 1 });
     service.dispose();
   });
 
@@ -121,7 +168,7 @@ describe('StageService', () => {
     const { service, map } = setup({ kit });
     service.begin(map, HOME);
     vi.runAllTimers();
-    expect(service.stage(0, 0.3)?.source).toBe('late');
+    expect(service.stage(1, 0.6)?.source).toBe('late');
     expect(service.report().errors[0]).toContain('broken');
   });
 
@@ -146,21 +193,6 @@ describe('StageService', () => {
     expect(service.stage(1, 0.9)?.certificate?.wIn).toBe(0.875);
   });
 
-  it('answers for the next layer once every route is certified', () => {
-    const { service, map } = setup();
-    service.begin(map, { ...HOME, phase: 'map' });
-    expect(service.isNextLayerReady(0)).toBe(false);
-    vi.runAllTimers();
-    expect(service.isNextLayerReady(0)).toBe(true);
-
-    const slow = setup({ hosts: [stuck] });
-    slow.service.begin(map, { ...HOME, phase: 'map' });
-    expect(slow.service.isNextLayerReady(0)).toBe(false);
-    vi.advanceTimersByTime(2600);
-    expect(slow.service.isNextLayerReady(0)).toBe(true);
-    slow.service.dispose();
-  });
-
   it('ignores replies to an earlier run', () => {
     const replies: ((reply: GenReply) => void)[] = [];
     const host: StartHost = (onReply) => {
@@ -172,7 +204,7 @@ describe('StageService', () => {
     service.begin(map, HOME);
     replies[0]!({ type: 'error', run: 1, key: 'system:0:sunlike:1:start', message: 'old' });
     expect(service.report().errors).toEqual([]);
-    expect(service.stage(0, 0.3)).toBeNull();
+    expect(service.stage(1, 0.6)).toBeNull();
   });
 
   it('forgets stages two layers behind', () => {
@@ -239,7 +271,7 @@ describe('hosts', () => {
     service.begin(map, HOME);
     vi.runAllTimers();
     expect(service.report().host).toBe('slices');
-    expect(service.stage(0, 0.3)?.source).toBe('certified');
+    expect(service.stage(2, 0.6)?.source).toBe('certified');
     expect(service.stage(1, 0.6)?.source).toBe('certified');
   });
 

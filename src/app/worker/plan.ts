@@ -8,7 +8,10 @@ const TUNING = {
 };
 
 /** The parts of a run that decide what to prepare. */
-export type RunSummary = Pick<RunState, 'phase' | 'nodeId' | 'targetNodeId' | 'w'>;
+export interface RunSummary extends Pick<RunState, 'phase' | 'nodeId' | 'targetNodeId'> {
+  /** Rapidity with which the ship would enter a system now: `run.w` plus what perks add on entry. */
+  w: number;
+}
 
 export const bucketOf = (w: number, balance: BalanceConfig): number =>
   Math.floor(clamp(w, balance.run.minW, balance.run.maxW) / TUNING.bucketWidth);
@@ -19,6 +22,13 @@ export function parGain(map: GalaxyMap, layer: number): number {
   const next = map.parW[layer + 1];
   return next === undefined ? 0 : next - map.parW[layer]!;
 }
+
+/**
+ * The middle of the bucket, but never faster than a ship can be. The home system does not use this: it is
+ * always entered at the start speed.
+ */
+const certifiedW = (bucket: number, balance: BalanceConfig): number =>
+  Math.min(balance.run.maxW, (bucket + 0.5) * TUNING.bucketWidth);
 
 export function systemRequest(
   map: GalaxyMap,
@@ -31,8 +41,7 @@ export function systemRequest(
     node,
     dwPar: parGain(map, node.layer),
     exitBearings: onward(map, nodeId).map((e) => e.bearing),
-    // The home system is always entered at the start speed, so it is certified for exactly that.
-    wIn: node.layer === 0 ? balance.run.startW : (bucket + 0.5) * TUNING.bucketWidth,
+    wIn: node.layer === 0 ? balance.run.startW : certifiedW(bucket, balance),
   };
 }
 

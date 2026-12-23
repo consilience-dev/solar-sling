@@ -1,8 +1,9 @@
-import type { GameMode, RunConfig, RunState, TransitInput } from '@/contracts';
+import type { GameMode, RunConfig, RunState } from '@/contracts';
 import { DMATH_GOLDEN, type DmathHashes, hashDmath } from '@/core/determinism';
 import type { Game } from './game';
 import type { GameTape, InputSource } from './input/source';
-import type { FlightInput } from './input/state';
+import type { FlightInput, SlingInput } from './input/state';
+import type { ServiceReport } from './worker/service';
 
 /** What `state()` returns. Plain JSON. */
 export interface StateSummary {
@@ -41,13 +42,15 @@ export interface SlingHooks {
   resume(): void;
   isManual(): boolean;
   /** Merges into the input used from now on. Null gives control back to the player. */
-  setInput(input: Partial<TransitInput & FlightInput> | null): void;
+  setInput(input: Partial<SlingInput & FlightInput> | null): void;
   playTape(tape: GameTape): void;
   /** Input of the run so far, in the form `playTape` takes. */
   recording(): Required<GameTape>;
   startRun(config?: Partial<RunConfig>): void;
   choose(choice: Choice): void;
   autoplay(on: boolean): void;
+  /** How the background prepares the stages of this run. Null with the hand-made systems. */
+  preparation(): ServiceReport | null;
   /** Reloads the page into the shot harness. */
   loadShot(id: string): void;
   /** Hashes of core/dmath in this browser, and the values every engine must give. */
@@ -121,6 +124,7 @@ export function installTestHooks(game: Game, input: InputSource): SlingHooks {
     autoplay(on) {
       game.autoplay = on;
     },
+    preparation: () => game.deps.content.report?.() ?? null,
     loadShot(id) {
       window.location.search = `?shot=${encodeURIComponent(id)}`;
     },

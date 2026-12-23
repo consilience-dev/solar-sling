@@ -6,8 +6,8 @@ import { pushToast } from '@/ui';
 import { fixtureContent } from './content';
 import { runActions } from './game';
 import { cruiseHud, ringProgress, transitHud } from './hud';
-import { stageBalance } from './speed-limit';
-import { CONFIG, headlessGame, tickUntil } from './test-kit';
+import { paceOf } from './pace';
+import { BALANCE, CONFIG, headlessGame, tickUntil } from './test-kit';
 
 const flying = (game = headlessGame()) => {
   game.startRun(CONFIG);
@@ -103,8 +103,8 @@ describe('mode changes', () => {
     expect([game.mode, game.session.run.status]).toEqual(['ending', o]);
   });
 
-  it('ends the run when the tow at the start of a leg eats the last snacks', () => {
-    const game = toMap();
+  it('ends the run when a tow eats the last snacks, where hunger is on', () => {
+    const game = toMap(flying(headlessGame({ balance: DEFAULT_BALANCE })));
     game.session.run.exitBearing = 3;
     game.session.run.res.snacks = 0.1;
     game.chooseDestination(1);
@@ -257,8 +257,8 @@ describe('HUD', () => {
     expect(held).toMatchObject({ tethered: true, dwPreview: 0.2, tetherHeat: 0.25 });
   });
 
-  it('reads the flight: leg cost, distance and the rings of the target', () => {
-    const game = toMap(flying(headlessGame({ content: fixtureContent(DEFAULT_BALANCE) })));
+  it('reads the flight: no food cost, distance and the rings of the target', () => {
+    const game = toMap(flying(headlessGame({ content: fixtureContent(BALANCE) })));
     game.chooseDestination(2);
     const s = game.cruiseState!;
     s.ringState.fill(1, 0, 5);
@@ -268,10 +268,7 @@ describe('HUD', () => {
     expect(ringProgress(s)).toEqual({ passed: 1, total: 5 });
     const hud = cruiseHud(game.session, s);
     expect(hud.ringsPassed).toBe(1);
-    expect(hud.legCostPreview).toBeCloseTo(
-      s.leg.legLy / 2 / Math.sinh(s.w) / s.leg.tauStarYears,
-      9,
-    );
+    expect(hud.legCostPreview).toBeNull();
     const { nodes } = game.session.map;
     expect(hud.distanceLy).toBeCloseTo((nodes[0]!.radiusLy + nodes[2]!.radiusLy) / 2, 6);
   });
@@ -316,19 +313,46 @@ describe('the crew', () => {
   });
 });
 
-describe('speed limit', () => {
-  it('holds a system and the leg after it to a fixed lead over par, but not the finale', () => {
-    const { maxW } = DEFAULT_BALANCE.run;
+describe('pace', () => {
+  /** Simulated seconds in half a real second of the slingshot at rapidity `w`. */
+  const flown = async (w: number) => {
     const game = flying();
-    const { map } = game.session;
-    const limit = map.parW[1]! + 0.6;
-    expect(limit).toBeLessThan(maxW);
-    expect(game.transitState!.balance.run.maxW).toBeCloseTo(limit, 9);
-    game.transitState!.w = maxW;
-    toMap(game);
+    await Promise.resolve();
+    for (let i = 0; i < 30; i++) {
+      game.transitState!.w = w;
+      game.advance(1 / 60);
+    }
+    return game.transitState!.t;
+  };
+
+  it('runs faster than the clock from the start, and faster still for a fast ship', async () => {
+    const slow = await flown(0.6);
+    expect(slow).toBeGreaterThan(0.6);
+    expect(await flown(2)).toBeGreaterThan(slow * 1.5);
+    expect(paceOf('transit', 9)).toBe(3.5);
+    expect(paceOf('cruise', 9)).toBe(3.5);
+  });
+});
+
+describe('food', () => {
+  it('never runs out, and still the clocks run', () => {
+    const game = toMap();
+    const { run } = game.session;
+    run.res.snacks = 0.001;
     game.chooseDestination(1);
-    expect(game.cruiseState!.w).toBeCloseTo(limit, 9);
-    expect(stageBalance(map.parW.length - 1, map, DEFAULT_BALANCE)).toBe(DEFAULT_BALANCE);
+    game.autoplay = true;
+    tickUntil(game, () => game.mode !== 'cruise');
+    expect(run.status).toBe('active');
+    expect(run.res.snacks).toBeGreaterThan(0);
+    expect(run.shipYears).toBeGreaterThan(0);
+  });
+
+  it('repairs the hull at the end of a stage', () => {
+    const game = flying();
+    game.transitState!.res.hull = 1;
+    game.transitState!.res.snacks = 1.5;
+    endTransit(game, 'exited');
+    expect(game.session.run.res).toMatchObject({ hull: 2, snacks: 0.5 });
   });
 });
 

@@ -8,8 +8,9 @@ import type {
 } from '@/contracts';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts';
 import { run as runLogic } from '@/sim';
+import { doggyBag } from '@/ui/screens/upgrade';
 import { menuHud, transitHud } from '../hud';
-import { stageBalance } from '../speed-limit';
+import { eatToHeal } from '../rework';
 import type { GameContext, Mode } from '../types';
 import { Stage } from './stage';
 
@@ -29,6 +30,7 @@ export class TransitMode implements Mode {
   private curr: TransitState | null = null;
   private pilot: TransitPolicy | null = null;
   private waited = 0;
+  private plotting = false;
   private readonly path = new Float32Array(TUNING.pathPoints * 2);
   private readonly preview: ReleasePreview = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
   private readonly body: BodyState = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
@@ -51,21 +53,36 @@ export class TransitMode implements Mode {
 
   /** True while the player is choosing an entry lane. */
   get isChoosingLane(): boolean {
-    return this.curr === null;
+    return this.curr === null && !this.plotting;
+  }
+
+  /** True while the system is still being prepared. */
+  get isPlotting(): boolean {
+    return this.plotting;
   }
 
   enter(): void {
-    const { deps, session } = this.game;
-    const { run, map } = session;
-    const spec = deps.content.system(map, run.nodeId);
-    session.spec = spec;
+    this.game.session.spec = null;
     this.stage.reset();
     this.prev = null;
     this.curr = null;
     this.waited = 0;
+    this.plotting = true;
+    this.game.deps.store.hud.value = menuHud(this.game.session, this.mode);
+    this.arrive();
+    if (this.plotting) this.game.publish();
+  }
+
+  /** Enters the system as soon as it is ready. */
+  private arrive(): void {
+    const { deps, session } = this.game;
+    const { run, map } = session;
+    const spec = deps.content.system(map, run.nodeId);
+    if (!spec) return;
+    this.plotting = false;
+    session.spec = spec;
     this.stage.load(deps.views.transit.load(spec));
-    deps.store.hud.value = menuHud(session, this.mode);
-    if (!runLogic.laneChoiceAllowed(run)) this.launch(this.centreLane());
+    if (!runLogic.laneChoiceAllowed(run)) this.launch(this.defaultLane());
     this.game.publish();
     deps.crew.say(this.mode === 'finale' ? 'finaleStart' : 'systemEnter', spec);
   }
@@ -78,11 +95,15 @@ export class TransitMode implements Mode {
   }
 
   tick(): void {
-    const { deps, session } = this.game;
+    const { deps } = this.game;
     const { curr, prev } = this;
+    if (this.plotting) {
+      this.arrive();
+      return;
+    }
     if (!curr || !prev) {
       if (this.game.autoplay && ++this.waited >= TUNING.autoplayLaneTicks)
-        this.chooseLane(this.centreLane());
+        this.chooseLane(this.defaultLane());
       return;
     }
     deps.transit.copyInto(prev, curr);
@@ -91,8 +112,7 @@ export class TransitMode implements Mode {
       deps.transit.step(curr, input);
       this.stage.forward(curr.events);
     } else if (this.stage.outro(curr.outcome !== 'exited' && curr.outcome !== 'docked')) {
-      const { run, map, spec } = session;
-      runLogic.applyTransitResult(run, map, spec!, deps.transit.result(curr), 0, deps.balance);
+      this.finish(curr);
       this.game.followRun();
     }
   }
@@ -128,7 +148,25 @@ export class TransitMode implements Mode {
     });
   }
 
+  /** Books the result, with what a kiosk hands its guest. */
+  private finish(curr: TransitState): void {
+    const { deps, session } = this.game;
+    const { run, map, spec } = session;
+    const result = deps.transit.result(curr);
+    const before = result.res.snacks;
+    if (result.outcome === 'docked') {
+      const rations = deps.content.kioskRations?.(run.nodeId) ?? 0;
+      result.res.snacks = Math.max(before, Math.min(run.stats.maxSnacks, before + rations));
+    }
+    const dwAce = deps.content.aceGainOf?.(run.nodeId) ?? 0;
+    runLogic.applyTransitResult(run, map, spec!, result, dwAce, deps.balance);
+    const isGuest = result.outcome === 'docked' && spec!.archetype === 'outpost';
+    doggyBag.value = isGuest ? Math.max(0, run.res.snacks - before) : 0;
+    eatToHeal(run);
+  }
+
   exit(): void {
+    this.plotting = false;
     this.prev = null;
     this.curr = null;
     this.pilot = null;
@@ -136,16 +174,19 @@ export class TransitMode implements Mode {
 
   private launch(lane: number): void {
     const { deps, session } = this.game;
-    const { run, map, spec } = session;
-    const balance = stageBalance(run.layer, map, deps.balance);
-    const entry = runLogic.beginTransit(run, spec!, lane, balance);
-    this.curr = deps.transit.create(spec!, entry, run.stats, run.res, balance);
+    const { run, spec } = session;
+    const entry = runLogic.beginTransit(run, spec!, lane, deps.balance, this.defaultLane());
+    this.curr = deps.transit.create(spec!, entry, run.stats, run.res, deps.balance);
     this.prev = deps.transit.clone(this.curr);
     deps.input.devices.reset();
   }
 
-  private centreLane(): number {
-    const lanes = this.game.session.spec!.entryLanes;
+  /** The lane that is safe with hands off: the certified one, else the centre. */
+  private defaultLane(): number {
+    const { deps, session } = this.game;
+    const lanes = session.spec!.entryLanes;
+    const certified = deps.content.defaultLane?.(session.run.nodeId);
+    if (certified !== undefined && lanes[certified]) return certified;
     return Math.max(
       0,
       lanes.findIndex((l) => l.label === 'centre'),

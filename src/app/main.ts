@@ -17,5 +17,6 @@ if (shot !== null) {
   bootGame(canvas, ui, {
     debug: params.get('debug') === '1',
     layers: layers >= 4 ? layers : undefined,
+    fixtures: params.get('content') === 'fixtures',
   }).catch(reportError);
 }

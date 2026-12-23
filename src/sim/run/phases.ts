@@ -210,7 +210,7 @@ export function laneChoiceAllowed(run: RunState): boolean {
 }
 
 /** Rapidity on crossing the rim. Derived and not stored, so asking twice cannot add the tailwind twice. */
-function entryRapidity(run: RunState, balance: BalanceConfig): number {
+export function entryRapidity(run: RunState, balance: BalanceConfig): number {
   const tailwind = run.perks.includes('tailwind') ? PERK_TUNING.tailwindDw : 0;
   return Math.min(balance.run.maxW, run.w + tailwind);
 }

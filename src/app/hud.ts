@@ -8,7 +8,6 @@ import type {
   Resources,
   TransitState,
 } from '@/contracts';
-import { run as runLogic } from '@/sim';
 import type { Session } from './types';
 
 export const EMPTY_HUD: HudModel = {
@@ -110,13 +109,6 @@ export function cruiseHud(session: Session, s: CruiseState): HudModel {
     shipYears: run.shipYears + s.shipYears,
     galaxyYears: run.galaxyYears + s.galaxyYears,
     distanceLy: run.distanceLy + ((target?.radiusLy ?? run.distanceLy) - run.distanceLy) * along,
-    // What is still ahead, so it can be compared with the snacks left.
-    legCostPreview: runLogic.legRations(
-      leg.legLy * (1 - along),
-      s.w,
-      leg.tauStarYears,
-      s.stats.hungerMul,
-    ),
     systemName: target?.name ?? '',
     regionName: REGION_NAMES[(along < 0.5 ? from : (target ?? from)).region],
     ringsPassed: rings.passed,
