@@ -206,27 +206,27 @@ describe('random runs', () => {
       boost: stats.maxBoost,
       hull: stats.maxHull,
     };
+    // Plain comparisons with one assertion at the end: `expect` in a loop this hot takes seconds on CI.
+    const wrong: string[] = [];
+    const rule = (ok: boolean, name: string) => {
+      if (!ok) wrong.push(name);
+    };
     for (const [kind, value] of Object.entries(res)) {
-      expect(value, kind).toBeGreaterThanOrEqual(0);
-      expect(value, kind).toBeLessThanOrEqual(caps[kind as keyof typeof caps] ?? 1e9);
+      rule(value >= 0 && value <= (caps[kind as keyof typeof caps] ?? 1e9), `${kind} ${value}`);
     }
-    for (const value of [
-      run.w,
-      run.score,
-      run.shipYears,
-      run.galaxyYears,
-      run.distanceLy,
-      run.exitBearing,
-    ]) {
-      expect(Number.isFinite(value)).toBe(true);
+    for (const key of ['score', 'shipYears', 'galaxyYears', 'distanceLy', 'exitBearing'] as const) {
+      rule(Number.isFinite(run[key]), `${key} ${run[key]}`);
     }
-    expect(run.w).toBeGreaterThanOrEqual(B.run.minW);
-    expect(run.w).toBeLessThanOrEqual(B.run.maxW);
-    expect(PHASES).toContain(run.phase);
-    expect(run.phase === 'ended').toBe(run.status !== 'active');
-    if (run.status === 'active') expect(Math.min(res.snacks, res.hull)).toBeGreaterThan(0);
-    for (const id of UPGRADE_IDS) expect(run.upgrades[id]).toBeLessThanOrEqual(3);
-    expect(new Set(run.perks).size).toBe(run.perks.length);
+    rule(run.w >= B.run.minW && run.w <= B.run.maxW, `w ${run.w}`);
+    rule(PHASES.includes(run.phase), `phase ${run.phase}`);
+    rule((run.phase === 'ended') === (run.status !== 'active'), `${run.phase} but ${run.status}`);
+    rule(run.status !== 'active' || (res.snacks > 0 && res.hull > 0), 'flying on empty');
+    rule(
+      UPGRADE_IDS.every((id) => run.upgrades[id] >= 0 && run.upgrades[id] <= 3),
+      'upgrade level',
+    );
+    rule(new Set(run.perks).size === run.perks.length, 'perk owned twice');
+    if (wrong.length > 0) expect.fail(`seed ${run.config.seed}: ${wrong.join(', ')}`);
   }
 
   function play(seed: number): RunState {
