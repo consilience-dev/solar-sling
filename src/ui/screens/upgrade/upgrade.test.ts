@@ -199,7 +199,8 @@ describe('card texts', () => {
     const change = (id: UpgradeId, level: number) =>
       describeCard(card('upgrade', id, 1, 0, level), run);
     expect(change('coolant', 1).gain).toBe('Anchor holds 90° longer');
-    expect(change('coolant', 1).change).toMatchObject({ from: '540°', to: '630°' });
+    const hold = Math.round((DEFAULT_BALANCE.ship.maxTetherAngle * 180) / Math.PI);
+    expect(change('coolant', 1).change).toMatchObject({ from: `${hold}°`, to: `${hold + 90}°` });
     expect(change('tank', 1).change).toMatchObject({ from: '100', to: '125' });
     const reach = DEFAULT_BALANCE.ship.pickupRadius * 1.35;
     const upgraded = { ...run, stats: { ...run.stats, pickupRadius: reach } };
