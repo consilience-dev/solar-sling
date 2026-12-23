@@ -1,0 +1,278 @@
+import { describe, expect, it } from 'vitest';
+import type { RunState } from '@/contracts/run';
+import { makeRng } from '@/core/prng';
+import * as api from './index';
+import { B, config, cruiseResult, makeMap, makeSpec, transitResult } from './test-fixtures';
+
+const map = makeMap();
+
+/** A run standing on the map after the home system, with node 1 chosen. */
+function onMap(over: Partial<RunState> = {}): RunState {
+  const run = api.createRun(config(), B);
+  api.applyTransitResult(run, map, makeSpec(0), transitResult(run), 0, B);
+  api.acceptCard(run, null, B);
+  api.chooseDestination(run, map, 1);
+  return Object.assign(run, over);
+}
+function atFinale(): RunState {
+  return Object.assign(onMap(), { phase: 'finale', nodeId: 11, layer: 11, targetNodeId: -1 });
+}
+
+describe('createRun', () => {
+  it('starts in the home system with the balance start values', () => {
+    const run = api.createRun(config(), B);
+    expect(run).toMatchObject({ phase: 'transit', status: 'active', layer: 0, nodeId: 0, w: 0.3 });
+    expect(run.res).toEqual(B.run.start);
+    expect(run.res).not.toBe(B.run.start);
+    expect(api.laneChoiceAllowed(run)).toBe(true);
+  });
+
+  it('measures the distance from where the run starts', () => {
+    expect(api.createRun(config(), B).distanceLy).toBe(26700);
+    const snack = api.createRun(config({ length: 'snack' }), B).distanceLy;
+    expect(snack / 1000).toBeCloseTo(22, 1);
+  });
+
+  it('applies the difficulty bonuses', () => {
+    const easy = api.createRun(config({ difficulty: 'appetizer' }), B);
+    expect(easy.res).toMatchObject({ snacks: 6.5, hull: 5 });
+    const hard = api.createRun(config({ difficulty: 'spicy' }), B);
+    expect(hard.res).toMatchObject({ snacks: 4.5, hull: 3 });
+    expect(hard.stats.hungerMul).toBeCloseTo(1.2);
+  });
+});
+
+describe('map and Cruise', () => {
+  it('travels only along edges', () => {
+    const run = onMap();
+    expect(api.canTravel(run, map, 1)).toBe(true);
+    expect(api.canTravel(run, map, 2)).toBe(false);
+    expect(() => api.chooseDestination(run, map, 2)).toThrow(/no route/);
+    run.targetNodeId = -1;
+    expect(() => api.beginCruise(run, map, B)).toThrow(/destination/);
+  });
+
+  it('starts the leg on the exit bearing without a tow', () => {
+    const run = onMap({ exitBearing: -1.2 });
+    const { start, towed } = api.beginCruise(run, map, B);
+    expect(start).toEqual({ bearing: -1.2, w: run.w, targetNode: 1 });
+    expect(towed).toBe(false);
+    expect(run.res.snacks).toBe(5);
+  });
+
+  it('tows a bad exit bearing once and clamps the heading', () => {
+    const run = onMap({ exitBearing: -2.8 });
+    const { start, towed } = api.beginCruise(run, map, B);
+    expect(towed).toBe(true);
+    expect(start.bearing).toBe(-1.35);
+    expect(run.exitBearing).toBe(-1.35);
+    expect(run.res.snacks).toBeCloseTo(4.25, 12);
+    expect(() => api.beginCruise(run, map, B)).toThrow(/phase map/);
+    expect(run.res.snacks).toBeCloseTo(4.25, 12);
+  });
+
+  it('starves when the tow eats the last snacks', () => {
+    const run = onMap({ exitBearing: 2 });
+    run.res.snacks = 0.5;
+    api.beginCruise(run, map, B);
+    expect(run).toMatchObject({ status: 'starved', phase: 'ended' });
+    expect(run.res.snacks).toBe(0);
+  });
+
+  it('books the arrival', () => {
+    const run = onMap();
+    api.beginCruise(run, map, B);
+    const res = { ...run.res, snacks: 3.5 };
+    api.applyCruiseResult(
+      run,
+      map,
+      cruiseResult(run, { res, w: 0.6, shipYears: 900, galaxyYears: 1100, entryQuality: 0.4 }),
+      B,
+    );
+    expect(run).toMatchObject({
+      phase: 'transit',
+      nodeId: 1,
+      layer: 1,
+      targetNodeId: -1,
+      w: 0.6,
+      maxW: 0.6,
+      shipYears: 900,
+      galaxyYears: 1100,
+      entryQuality: 0.4,
+    });
+    expect(run.res).toEqual(res);
+    expect(run.res).not.toBe(res);
+    expect(run.distanceLy).toBeCloseTo(26700 - 624, -1);
+  });
+
+  it.each(['destroyed', 'starved'] as const)('ends the run when the leg ends %s', (outcome) => {
+    const run = onMap();
+    api.beginCruise(run, map, B);
+    api.applyCruiseResult(run, map, cruiseResult(run, { outcome, nodeId: -1 }), B);
+    expect(run).toMatchObject({ status: outcome, phase: 'ended', nodeId: 0 });
+  });
+
+  it('enters the finale on the last layer', () => {
+    const run = onMap({ nodeId: 10, layer: 10, targetNodeId: 11 });
+    api.beginCruise(run, map, B);
+    api.applyCruiseResult(run, map, cruiseResult(run), B);
+    expect(run).toMatchObject({ phase: 'finale', layer: 11, distanceLy: 0 });
+  });
+});
+
+describe('Transit', () => {
+  it('needs a good approach or the scanner to choose the lane', () => {
+    const run = api.createRun(config(), B);
+    const spec = makeSpec(0);
+    expect(api.beginTransit(run, spec, 2, B)).toEqual({ lane: 2, w: 0.3 });
+    run.entryQuality = 0.4;
+    expect(api.laneChoiceAllowed(run)).toBe(false);
+    expect(api.beginTransit(run, spec, 2, B).lane).toBe(1);
+    run.perks.push('scanner');
+    expect(api.beginTransit(run, spec, 2, B).lane).toBe(2);
+    run.entryQuality = 3 / 5;
+    run.perks = [];
+    expect(api.laneChoiceAllowed(run)).toBe(true);
+  });
+
+  it('adds the tailwind once, however often it is asked, up to the cap', () => {
+    const run = api.createRun(config(), B);
+    run.perks.push('tailwind');
+    api.beginTransit(run, makeSpec(0), 1, B);
+    const entry = api.beginTransit(run, makeSpec(0), 1, B);
+    expect(entry.w).toBeCloseTo(0.32, 12);
+    const stage = api.applyTransitResult(
+      run,
+      map,
+      makeSpec(0),
+      transitResult(run, { w: 0.5 }),
+      0,
+      B,
+    );
+    expect(stage.wIn).toBeCloseTo(0.32, 12);
+    Object.assign(run, { phase: 'transit', w: B.run.maxW });
+    expect(api.beginTransit(run, makeSpec(0), 1, B).w).toBe(B.run.maxW);
+  });
+
+  it('books the stage and converts rations to years', () => {
+    const run = api.createRun(config({ difficulty: 'spicy' }), B);
+    const stage = api.applyTransitResult(
+      run,
+      map,
+      makeSpec(0),
+      transitResult(run, {
+        w: 0.6,
+        exitBearing: 0.2,
+        rationsUsed: 0.12,
+        systemSeconds: 60,
+        damageTaken: 1,
+        tethers: 3,
+        bestSling: 0.2,
+      }),
+      0.4,
+      B,
+    );
+    expect(stage).toMatchObject({
+      nodeId: 0,
+      archetype: 'sunlike',
+      wIn: 0.3,
+      wOut: 0.6,
+      dwAce: 0.4,
+      damageTaken: 1,
+      tethers: 3,
+      bestSling: 0.2,
+      exitBearing: 0.2,
+    });
+    expect(stage.dwPar).toBeCloseTo(2.7 / 11, 12);
+    expect(run.history).toEqual([stage]);
+    expect(run).toMatchObject({ phase: 'upgrade', w: 0.6, maxW: 0.6, exitBearing: 0.2 });
+    expect(run.shipYears).toBeCloseTo((0.12 / 1.2) * map.tauStarYears, 9);
+    expect(run.galaxyYears).toBeCloseTo(60 * 0.002 * map.tauStarYears, 9);
+  });
+
+  it.each(['destroyed', 'swallowed', 'starved'] as const)('ends the run when %s', (outcome) => {
+    const run = api.createRun(config(), B);
+    api.applyTransitResult(run, map, makeSpec(0), transitResult(run, { outcome }), 0, B);
+    expect(run).toMatchObject({ status: outcome, phase: 'ended', offer: null });
+  });
+
+  it('ends the run when the last pip or the last snack went on the exit tick', () => {
+    for (const [kind, status] of [
+      ['hull', 'destroyed'],
+      ['snacks', 'starved'],
+    ] as const) {
+      const run = api.createRun(config(), B);
+      const res = { ...run.res, [kind]: 0 };
+      api.applyTransitResult(run, map, makeSpec(0), transitResult(run, { res }), 0, B);
+      expect(run.status).toBe(status);
+    }
+  });
+
+  it('opens the shop at a docked outpost and nothing at a missed one', () => {
+    const spec = makeSpec(0, 'outpost');
+    const docked = api.createRun(config(), B);
+    api.applyTransitResult(
+      docked,
+      map,
+      spec,
+      transitResult(docked, { outcome: 'docked', exitBearing: 9 }),
+      0,
+      B,
+    );
+    expect(docked).toMatchObject({ phase: 'upgrade', exitBearing: 0 });
+    expect(docked.offer?.cards).toHaveLength(8);
+    const missed = api.createRun(config(), B);
+    api.applyTransitResult(missed, map, spec, transitResult(missed), 0, B);
+    expect(missed).toMatchObject({ phase: 'map', offer: null });
+  });
+
+  it('wins by docking at the finale', () => {
+    const run = atFinale();
+    api.applyTransitResult(
+      run,
+      map,
+      makeSpec(11, 'sgrA'),
+      transitResult(run, { outcome: 'docked' }),
+      0,
+      B,
+    );
+    expect(run).toMatchObject({ status: 'won', phase: 'ended' });
+  });
+
+  it('tows the ship back for another try after flying past the diner', () => {
+    const run = atFinale();
+    const spec = makeSpec(11, 'sgrA');
+    api.applyTransitResult(run, map, spec, transitResult(run, { w: 2 }), 0, B);
+    expect(run).toMatchObject({ status: 'active', phase: 'finale', w: 2 });
+    expect(run.res.snacks).toBeCloseTo(4.25, 12);
+    expect(api.beginTransit(run, spec, 1, B).w).toBe(2);
+  });
+});
+
+describe('guards', () => {
+  it('throws a descriptive error in the wrong phase, changing nothing', () => {
+    const run = api.createRun(config(), B);
+    const before = structuredClone(run);
+    const spec = makeSpec(0);
+    const calls: [string, () => unknown][] = [
+      ['chooseDestination', () => api.chooseDestination(run, map, 1)],
+      ['beginCruise', () => api.beginCruise(run, map, B)],
+      ['applyCruiseResult', () => api.applyCruiseResult(run, map, cruiseResult(run), B)],
+      ['makeOffer', () => api.makeOffer(run, spec, makeRng(1), B)],
+      ['acceptCard', () => api.acceptCard(run, null, B)],
+    ];
+    for (const [name, call] of calls) expect(call).toThrow(new RegExp(`${name}.*transit`));
+    expect(run).toEqual(before);
+    run.phase = 'map';
+    expect(() => api.beginTransit(run, spec, 1, B)).toThrow(/beginTransit.*map/);
+    expect(() => api.applyTransitResult(run, map, spec, transitResult(run), 0, B)).toThrow(/map/);
+  });
+
+  it('rejects a spec for another node and broken numbers', () => {
+    const run = api.createRun(config(), B);
+    expect(() => api.beginTransit(run, makeSpec(3), 1, B)).toThrow(/node 3/);
+    expect(() =>
+      api.applyTransitResult(run, map, makeSpec(0), transitResult(run, { w: Number.NaN }), 0, B),
+    ).toThrow(/NaN/);
+  });
+});
