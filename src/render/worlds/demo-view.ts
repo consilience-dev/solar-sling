@@ -182,7 +182,8 @@ export function createDemoView({ ctx, post, aspect }: ViewHost): DemoView {
         before.radius === next.radius &&
         before.isStretched === next.isStretched;
       if (same) return;
-      for (const w of worlds) w.dispose();
+      // The old ones go last, so that shaders both use are kept.
+      const gone = worlds;
       const reach = reachOf(next);
       const planet = new World(ctx, {
         position: new Vector3(),
@@ -208,6 +209,7 @@ export function createDemoView({ ctx, post, aspect }: ViewHost): DemoView {
         }),
       ];
       for (const w of worlds) scene.add(w.object);
+      for (const w of gone) w.dispose();
     },
 
     show(t, frame) {
