@@ -8,15 +8,16 @@ import type {
   TransitInput,
   TransitState,
 } from '@/contracts';
-import { DEFAULT_BALANCE, ShipMode } from '@/contracts';
+import { ShipMode } from '@/contracts';
 import { cos, sin, sinh } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
+import { BEFORE_PLAYTEST } from '../before-playtest';
 import { writeBodies } from './bodies';
 import { fxEmpty } from './fixtures';
 import { create, type SimState } from './state';
 import { step } from './step';
 
-export const BALANCE = DEFAULT_BALANCE;
+export const BALANCE = BEFORE_PLAYTEST;
 export const COAST: TransitInput = { anchor: false, steer: 0, boost: false };
 export const HOLD: TransitInput = { anchor: true, steer: 0, boost: false };
 export const BOOST: TransitInput = { anchor: false, steer: 0, boost: true };
