@@ -97,6 +97,7 @@ const TRIM: Record<string, number> = {
   flowEnd: 0.54,
   heartbeat: 0.45,
   ratchet: 0.12,
+  overheatTick: 0.2,
   'medal-1': 0.2,
   'medal-2': 0.22,
   'medal-3': 0.24,
@@ -878,17 +879,28 @@ export class Sfx {
     k.thump(82, 44, 0.22, { level: strength });
     k.thump(70, 38, 0.26, { at: 0.17, level: strength * 0.7 });
   }
-  /** One click of the winch; higher and harder as the line nears overheat. */
-  ratchet(now: number, tension: number): void {
+  /** One click of the winch. */
+  ratchet(now: number): void {
     const k = this.kit('ratchet', now, TUNING.priority.quiet);
-    k.bell(900 + 900 * tension, {
+    k.bell(900, {
       ratio: 1.41,
       index: 0.9,
-      level: 0.4 + 0.6 * tension,
+      level: 0.6,
       dur: 0.008,
       release: 0.045,
       tuned: false,
       verb: 0.1,
+    });
+  }
+  /** "Let go soon": sits above the hum's strong overtones, climbs over an octave and grows as `alarm` goes from 0 to 1. */
+  overheatTick(now: number, alarm: number): void {
+    const k = this.kit('overheatTick', now, TUNING.priority.loud);
+    k.osc('triangle', 1650 * 2 ** (1.3 * alarm), {
+      level: 0.45 + 0.55 * alarm,
+      dur: 0.018,
+      release: 0.05,
+      filter: { type: 'lowpass', from: 6000 },
+      verb: 0.12,
     });
   }
   medal(medal: Exclude<Medal, 0>, now: number): void {
