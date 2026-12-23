@@ -320,6 +320,10 @@
   min-height: 11px;
   fill: currentColor;
 }
+.map-stars .map-star {
+  width: calc(21 * var(--u));
+  height: calc(21 * var(--u));
+}
 .map-visit .map-star {
   width: 72%;
   height: 72%;
@@ -482,10 +486,6 @@
   gap: var(--s-1);
   color: var(--c-snacks);
   font-size: var(--fs-20);
-}
-.map-stars .map-star {
-  width: calc(21 * var(--u));
-  height: calc(21 * var(--u));
 }
 .map-header h1 {
   color: var(--cream);

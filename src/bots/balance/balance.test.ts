@@ -71,7 +71,10 @@ describe('playRun', () => {
   });
 
   it('ends a run that starves, repeats exactly, and differs for another profile', () => {
+    // The game is played with hunger off. The rules are kept, and so is their test.
     const hungry = structuredClone(B);
+    hungry.hunger.starveMode = 'death';
+    hungry.difficulty.appetizer.starve = 'death';
     hungry.run.start.snacks = 0.4;
     hungry.difficulty.appetizer.hungerMul = 6;
     hungry.difficulty.appetizer.startSnacksBonus = 0;
