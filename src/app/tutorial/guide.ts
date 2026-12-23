@@ -45,7 +45,7 @@ const TUNING = {
   rockSeconds: { from: 0.7, to: 1.6 },
   /** A pickup is explained when it is this large a share of the screen height, or nearer than this. */
   nearSu: 70,
-  nearCu: 450,
+  nearCu: 240,
   /** Part of the picture in which something can be pointed at. */
   view: { left: 0.12, right: 0.88, top: 0.22, bottom: 0.8 },
   /** The flight has to be under way before it is explained, seconds. */

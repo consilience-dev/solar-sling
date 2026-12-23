@@ -74,7 +74,8 @@
 /* The drawing */
 .arrival-chart {
   position: relative;
-  width: min(100%, calc(440 * var(--u)));
+  /* A phone held sideways is short: what the heading, the note and the lanes leave is for the drawing. */
+  width: min(100%, calc(440 * var(--u)), calc((100dvh - 172px) * 1.06));
   margin: 0 auto;
 }
 .chart-drawing {

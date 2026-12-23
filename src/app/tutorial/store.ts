@@ -12,6 +12,7 @@ export function createTutorialStore(): TutorialStore {
     stop: signal(null),
     spot: signal(null),
     tags: signal([]),
+    ship: signal(null),
     shown: signal(null),
     actions: {} as TutorialStore['actions'],
   };

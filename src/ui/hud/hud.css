@@ -399,6 +399,11 @@
   gap: calc(6 * var(--u));
   width: max(230px, calc(330 * var(--u)));
 }
+.hud-supply-rows.is-small {
+  width: auto;
+  justify-self: start;
+  align-self: flex-start;
+}
 .hud-supply {
   display: grid;
   grid-template-columns: auto 1fr 2.9em;

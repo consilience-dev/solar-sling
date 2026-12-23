@@ -221,7 +221,8 @@ export class Game implements GameContext {
   }
 
   frame(frame: FrameInfo): void {
-    const { store, crew, coach } = this.deps;
+    const { store, crew, coach, moves } = this.deps;
+    coach.isShipAway = moves.active || this.isLoading;
     if (!store.paused.peek()) {
       if (!coach.isHalted) crew.advance(frame.dt);
       coach.frame(frame.dt);

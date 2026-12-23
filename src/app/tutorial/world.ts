@@ -54,6 +54,8 @@ export interface WorldReader {
   readonly subject: Subject | null;
   /** Called while a frame is drawn, with everything in it that could carry a word. */
   see(candidates: readonly Candidate[], spot: Spot | null): void;
+  /** Where the ship is in the picture. Null when it is not in it, or when the stage has ended. */
+  follow(ship: Spot | null): void;
 }
 
 const v = new Vector3();
@@ -179,6 +181,7 @@ export function transitWorld(sim: TransitSimApi, reader: WorldReader): TransitLa
           spot = spotOf(body.x, body.y, reach);
         }
       }
+      reader.follow(shipSpot());
       reader.see(candidates, spot && { ...spot, r: Math.max(spot.r, TUNING.minSpot) });
     };
     object.onBeforeRender = (_renderer, _scene, camera) => read(camera);
@@ -190,6 +193,7 @@ export function transitWorld(sim: TransitSimApi, reader: WorldReader): TransitLa
       },
       dispose() {
         state = null;
+        reader.follow(null);
         geometry.dispose();
         material.dispose();
       },
@@ -209,9 +213,10 @@ export function cruiseWorld(reader: WorldReader): CruiseLayerFactory {
         camera.getWorldDirection(forward);
         const candidates = flightCandidates(curr, pose, camera, forward);
         const { subject } = reader;
+        const ship = spotIn(camera, forward, v.copy(pose.position), SHIP_RADIUS_CU);
+        reader.follow(ship);
         let spot: Spot | null = null;
-        if (subject?.kind === 'ship')
-          spot = spotIn(camera, forward, v.copy(pose.position), SHIP_RADIUS_CU);
+        if (subject?.kind === 'ship') spot = ship;
         else if (subject?.kind === 'gate') spot = gateSpot(curr, camera, forward);
         else if (subject?.kind === 'pickup') {
           const p = leg.pickups[subject.id];
@@ -220,7 +225,9 @@ export function cruiseWorld(reader: WorldReader): CruiseLayerFactory {
           spot = hazardSpot(curr, subject.index, pose, camera, forward);
         reader.see(candidates, spot && { ...spot, r: Math.max(spot.r, TUNING.minSpot) });
       },
-      dispose() {},
+      dispose() {
+        reader.follow(null);
+      },
     };
   };
 }

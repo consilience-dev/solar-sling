@@ -177,6 +177,13 @@ export class Coach implements WorldReader {
     return this.halt.current?.subject ?? null;
   }
 
+  /** The camera travels between two stages, and the ship is not where the stage says it is. */
+  isShipAway = false;
+
+  follow(ship: Spot | null): void {
+    this.view.ship.value = this.isShipAway ? null : ship;
+  }
+
   /** The view has drawn a frame: these things are in it, and this is where the subject is. */
   see(candidates: readonly Candidate[], spot: Spot | null): void {
     if (!this.isActive) return;
@@ -213,6 +220,7 @@ export class Coach implements WorldReader {
 
   /** Every change of mode, before the new mode prepares its data. */
   enterMode(mode: GameMode): void {
+    this.view.ship.value = null;
     this.mode = mode;
     if (mode === 'ending' && this.isActive && !this.isSchool)
       this.seen.update({ hasFinished: true });

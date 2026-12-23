@@ -7,5 +7,7 @@ export const TEXT = {
   finale: 'Slow down and hold on to the diner until the ring fills. That is where the food is.',
   hot: 'Into the star',
   risky: 'This way leads straight into the star. Swing or steer aside before you get there.',
+  swept: 'Into the rays',
+  rays: 'Straight on, this way meets a beam or a flare. Swing round a world to dodge it.',
   other: 'Everything on this chart keeps moving once we cross the rim.',
 } as const;

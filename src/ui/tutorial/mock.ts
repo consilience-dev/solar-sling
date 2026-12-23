@@ -11,6 +11,7 @@ export function createMockTutorial(): TutorialStore {
     stop: signal(null),
     spot: signal(null),
     tags: signal([]),
+    ship: signal(null),
     shown: signal(null),
     actions: {
       skip: () => {

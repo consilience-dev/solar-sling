@@ -191,6 +191,16 @@ PREVIEWS['first-run'] = (s) => {
   ];
   return PREVIEWS['hud-medal']!(s);
 };
+/** Fuel, boost and gains beside a ship that is drawn by the game, not here. */
+for (const behind of ['hud-medal', 'hud-cruise'])
+  PREVIEWS[`ship-${behind}`] = (s) => {
+    s.tutorial = createMockTutorial();
+    s.tutorial.ship.value = { x: 0.5, y: 0.55, r: behind === 'hud-cruise' ? 0.05 : 0.03 };
+    const result = PREVIEWS[behind]!(s);
+    pushPickup(s, 'fuel', 12);
+    pushPickup(s, 'boost', 1);
+    return result;
+  };
 PREVIEWS.school = (s) => {
   s.tutorial = createMockTutorial();
   s.tutorial.seenHints.value = new Set(HINT_IDS);

@@ -95,6 +95,8 @@ export interface TutorialStore {
   /** Where the world thing that the stop points at is now. Null when it is out of the picture. */
   spot: Signal<Spot | null>;
   tags: Signal<readonly Tag[]>;
+  /** Where the ship is, for what is drawn beside it. Null while no ship is flying. */
+  ship: Signal<Spot | null>;
   /** Counters that a first run has explained so far. Null shows everything. */
   shown: Signal<ReadonlySet<PanelName> | null>;
   actions: {

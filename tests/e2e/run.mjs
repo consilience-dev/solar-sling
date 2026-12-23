@@ -157,5 +157,8 @@ export async function startInSandbox(page, url) {
   const frame = page.frameLocator('iframe');
   // Clicked by script, because the frame's size does not matter here.
   await frame.getByRole('button', { name: 'New Run' }).evaluate((button) => button.click());
+  // The goal card ignores a press that comes too soon after it.
+  await page.waitForTimeout(500);
+  await frame.getByRole('button', { name: 'Go', exact: true }).evaluate((b) => b.click());
   await frame.getByText(/skip/i).first().waitFor();
 }
