@@ -17,7 +17,7 @@ import type {
 } from '@/contracts';
 import { ShipMode, TICK_HZ } from '@/contracts';
 import { wrapPi } from '@/core/dmath';
-import { createBrakePolicy } from '@/gen/systems/sgrA-brake';
+import { createBrakePolicy, DINER, HOLE } from '@/gen/systems/sgrA-brake';
 import { createAutopilot } from '@/sim/cruise';
 import { transitSim } from '@/sim/transit';
 import { blankShip, copyShip, type Ship } from './model';
@@ -311,7 +311,7 @@ export function noisyPlayer(
       mode = -1;
       decisions = 0;
       if (solver !== null && solver.spec !== s.spec) solver = null;
-      brakes = s.spec.archetype === 'sgrA' && s.tick === 0;
+      brakes = isFinale(s.spec) && s.tick === 0;
       if (brakes) braking.reset(s);
       button.down = button.wanted = false;
     },
@@ -346,6 +346,10 @@ export function noisyPlayer(
     },
   };
 }
+
+/** The generated finale. Goes by the layout, because small docking fixtures carry the same archetype. */
+const isFinale = (spec: SystemSpec): boolean =>
+  spec.archetype === 'sgrA' && spec.bodies[HOLE]?.kind === 'blackHole' && spec.dock?.body === DINER;
 
 /** A bounce or a stun changes the course, so the plan is worthless afterwards. */
 const isAccident = (e: GameEvent): boolean => e.type === 'collision' || e.type === 'damage';

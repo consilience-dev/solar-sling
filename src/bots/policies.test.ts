@@ -80,6 +80,13 @@ describe('noisyPlayer in the finale', () => {
     expect(docked(flights)).toBeGreaterThan(0.65);
   });
 
+  it('uses the swing planner where only the label says finale', () => {
+    const spec = { ...TRANSIT_FIXTURES.fxDock.spec, archetype: 'sgrA' as const };
+    const s = transitSim.create(spec, { lane: 1, w: 0.5 }, STATS, BALANCE.run.start, BALANCE);
+    flyPolicy(s, noisyPlayer(PROFILES.good, makeRng(1)));
+    expect(s.outcome).toBe('docked');
+  });
+
   it('good players find the dock nearly always', () => {
     expect(docked(arrivals(PROFILES.good))).toBeGreaterThan(0.9);
   });
