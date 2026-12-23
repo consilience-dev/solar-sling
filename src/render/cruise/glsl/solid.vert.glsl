@@ -1,7 +1,7 @@
 // Rocks and cargo. They belong to the navigation layer, so they stand where they really are.
 in vec4 iPlace; // position, size
 in vec4 iSpin;  // axis, angle
-in vec4 iTint;  // colour, kind: 0 rock, 1 snack pod, 2 scrap
+in vec4 iTint;  // colour, kind: 0 rock, 1 snack pod, 2 scrap, 3 wreck
 out vec3 vWorld;
 out vec3 vLocal;
 out vec4 vTint;
