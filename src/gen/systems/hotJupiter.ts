@@ -1,29 +1,28 @@
 import type { Rng } from '@/contracts/core-api';
 import type { SystemSpec } from '@/contracts/system';
-import { lerp, makeRng, TAU } from '@/core';
+import { lerp, makeRng, TAU, tanh } from '@/core';
+import { type Cast, castChains, chainPickups } from './cast';
 import {
   addBody,
   aimFirstSwings,
-  anchorFor,
   circular,
   createDraft,
   finish,
   fitStage,
   gainTarget,
+  gainUnit,
   keplerBeta,
   makePlanet,
   makeStar,
-  placeOrbits,
   planetName,
   sizeToPar,
-  TABLES,
 } from './kit';
 import { lootBudget, sprinklePickups } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 /** 51 Pegasi style: one huge, fast, hot prize close to the star and little else. */
 const TUNING = {
-  stageRadius: { calm: 530, tight: 460, spread: 30 },
+  stageRadius: { calm: 485, tight: 455, spread: 22 },
   star: { radius: [20, 26] as const, tempK: [5400, 6900] as const, mass: [1, 1.5] as const },
   giant: {
     radius: [4.6, 5.8] as const,
@@ -32,50 +31,25 @@ const TUNING = {
     orbitJitter: 0.03,
     scoopMul: 1.8,
   },
-  others: [2, 3] as const,
-  /** No planets this close to the star's ring: the giant swept the area clean. */
-  clearedGap: 45,
-  minGap: 14,
+  /** Nothing this close to the star's ring: the giant swept the area clean. */
+  clearedGap: 20,
+  /** The leftovers of its journey inward: more rubble than worlds. */
+  cast: { planet: 3, asteroid: 4, comet: 2, wreck: 1 } satisfies Cast,
+  classes: ['rocky', 'desert', 'terran', 'ice'] as const,
+  /** In units of par: the biggest swing the rules allow. The chains share the rest. */
+  giantGain: 0.35,
 };
 
 interface Plan {
   radius: number;
   star: number;
-  /** Set only when the layout depends on it. */
-  dir?: 1 | -1;
+  dir: 1 | -1;
   giantRadius: number;
   /** In stellar radii. */
   giantOrbit: number;
   radii: number[];
   orbits: number[];
   angles: number[];
-}
-
-function drawPlan(rng: Rng, p: GenParams): Plan {
-  const { tier } = p.node;
-  const { stageRadius: s, giant } = TUNING;
-  const star = rng.float();
-  const radius = lerp(s.calm, s.tight, tier) + rng.range(-s.spread, s.spread);
-  const radii = Array.from({ length: rng.int(...TUNING.others) }, () =>
-    rng.range(...TABLES.planet.rockyRadius),
-  );
-  const starRing = anchorFor('dwarfStar', lerp(...TUNING.star.radius, star)).ringRadius;
-  const orbits = placeOrbits(rng, {
-    inner: starRing + TUNING.clearedGap,
-    outer: radius - TABLES.stage.rimMargin,
-    count: radii.length,
-    minGap: TUNING.minGap,
-    rings: radii.map((r) => anchorFor('planet', r).ringRadius),
-  });
-  return {
-    radius,
-    star,
-    giantRadius: rng.range(...giant.radius),
-    giantOrbit: lerp(...giant.orbit, tier) + rng.range(-giant.orbitJitter, giant.orbitJitter),
-    radii,
-    orbits,
-    angles: [rng.range(0, TAU), ...orbits.map(() => rng.range(0, TAU))],
-  };
 }
 
 const FIXED: Plan = {
@@ -89,35 +63,54 @@ const FIXED: Plan = {
   angles: [4.4, 3.3, 5.9],
 };
 
-function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
-  const t = TUNING.star;
-  const d = createDraft(rng, p, 'hotJupiter', { radius: plan.radius, dir: plan.dir });
+/** With a plan it builds that layout, without one it draws chains of swings. */
+function build(rng: Rng, p: GenParams, plan?: Plan): SystemSpec {
+  const { star: t, stageRadius: s, giant: g } = TUNING;
+  const { tier } = p.node;
+  const size = plan?.star ?? rng.float();
+  const d = createDraft(rng, p, 'hotJupiter', {
+    radius: plan?.radius ?? lerp(s.calm, s.tight, tier) + rng.range(-s.spread, s.spread),
+    dir: plan?.dir,
+  });
   const star = addBody(
     d,
     makeStar(rng, {
       name: d.name,
-      radius: lerp(...t.radius, plan.star),
-      tempK: lerp(...t.tempK, plan.star),
-      mass: lerp(...t.mass, plan.star),
+      radius: lerp(...t.radius, size),
+      tempK: lerp(...t.tempK, size),
+      mass: lerp(...t.mass, size),
     }),
   );
-  const a1 = plan.giantOrbit * star.radius;
-  const orbitAt = (a: number, i: number) =>
-    circular(a, keplerBeta(0.3, a1, a), plan.angles[i]!, d.dir);
+  const orbit =
+    plan?.giantOrbit ?? lerp(...g.orbit, tier) + rng.range(-g.orbitJitter, g.orbitJitter);
+  const a1 = orbit * star.radius;
+  const beta1 = plan ? 0.3 : tanh(TUNING.giantGain * gainUnit(p));
   const giant = addBody(
     d,
-    makePlanet(rng, { name: planetName(d.name, 0), class: 'gasGiant', radius: plan.giantRadius }),
+    makePlanet(rng, {
+      name: planetName(d.name, 0),
+      class: 'gasGiant',
+      radius: plan?.giantRadius ?? rng.range(...g.radius),
+    }),
     -1,
-    orbitAt(a1, 0),
+    circular(a1, beta1, plan?.angles[0] ?? rng.range(0, TAU), d.dir),
   );
-  giant.scoop!.rate *= TUNING.giant.scoopMul;
+  giant.scoop!.rate *= g.scoopMul;
+  if (!plan) {
+    const least = star.anchor!.ringRadius + TUNING.clearedGap;
+    const { cast, classes } = TUNING;
+    const chains = castChains(d, rng, { least, cast, classes });
+    if (!chains) return build(rng, p, FIXED);
+    chainPickups(rng, d, chains, lootBudget(p), [{ body: giant, worth: 1 }]);
+    return finish(d);
+  }
   plan.orbits.forEach((a, i) => {
     const planet = makePlanet(rng, {
       name: planetName(d.name, i + 1),
-      class: rng.pick(['rocky', 'desert', 'terran', 'ice'] as const),
+      class: rng.pick(TUNING.classes),
       radius: plan.radii[i]!,
     });
-    addBody(d, planet, -1, orbitAt(a, i + 1));
+    addBody(d, planet, -1, circular(a, keplerBeta(beta1, a1, a), plan.angles[i + 1]!, d.dir));
   });
   fitStage(d, rng);
   sizeToPar(d.bodies, gainTarget(p));
@@ -130,6 +123,6 @@ export const hotJupiter: ArchetypeDef = {
   id: 'hotJupiter',
   // The giant (body 1) lives inside the ring of its star (body 0).
   checks: { allowRings: [[0, 1]] },
-  generate: (rng, p) => build(rng, p, drawPlan(rng, p)),
+  generate: (rng, p) => build(rng, p),
   fallback: (p) => build(makeRng(p.node.seed), p, FIXED),
 };

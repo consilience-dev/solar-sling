@@ -49,14 +49,34 @@ const TUNING = {
     crawl: 0.22,
     gap: 5,
     pulseRate: 7,
+    /** How far a used-up body fades, and the shares of twice its own speed between which it does. */
+    spent: 0.4,
+    spentFrom: 0.45,
+    spentTo: 0.9,
   },
   core: { idle: 0.16, near: 0.5 },
   scoop: { idle: 0.5, active: 1 },
   tether: { width: 22, shipGap: 0.95, spinTension: 1.6, spinGain: 1.1 },
-  trail: { width: 26, gain: 2.2, alpha: 1, warm: 0.8 },
+  trail: { ring: 5, width: 26, gain: 2.2, alpha: 1, warm: 0.8 },
   swirl: { count: 30, from: 0.5, to: 4, length: [0.35, 1.5], width: 5, alpha: 0.95 },
   /** At this spin the numbers leave the whirling ship and hold still beside the circle. */
-  readout: { from: 0.12, to: 0.4, side: 150, windUp: 0.68, drop: 0.95, dial: 7 },
+  /** The wind-up number grows from `windUp` to `windUpFull` of the main one as it reaches `windFull`. */
+  readout: {
+    side: 150,
+    /** Half size of the oval around the ship that the numbers stay out of. */
+    clearX: 125,
+    clearY: 95,
+    windUp: 0.68,
+    windUpFull: 1.15,
+    windFull: 0.2,
+    drop: 0.55,
+    dial: 7,
+    /** Room the dial and digits need on either side, in digit heights. */
+    span: 2.3,
+    /** Fully wound, the number turns white-gold and beats. */
+    beat: 0.1,
+    beatRate: 11,
+  },
   combo: { max: 8, arc: 2.15, arcHalf: 0.8, arcWidth: 3 },
   medals: {
     fromTop: 168,
@@ -100,6 +120,15 @@ const MEDALS = {
 const MEDAL_ORDER = ['bronze', 'silver', 'gold'] as const;
 
 const spot: Point = { x: 0, y: 0 };
+const WHITE = new Color(1, 1, 1);
+
+/** Cyan through white to red as the sweep budget of the line runs out, 0..1. */
+export function lineColor(heat: number, out: Color): Color {
+  const h = clamp(heat, 0, 1);
+  return h < 0.5
+    ? out.copy(GAME_COLORS.anchor).lerp(WHITE, 2 * h)
+    : out.copy(WHITE).lerp(GAME_COLORS.loss, 2 * h - 1);
+}
 
 /** Red through pale to green for a grade of -1..1. Quick to leave the middle, so the sign is obvious. */
 export function gradeColor(grade: number, out: Color): Color {
@@ -116,6 +145,9 @@ export function formatGain(dw: number): string {
   return `${dw < 0 ? '-' : '+'}${size}`;
 }
 
+/** Where the dock has a speed limit the goal is to slow down, so losing speed is the good news. Outposts have none. */
+export const braking = (f: StageFrame) => f.spec.dock !== null && f.spec.dock.maxRelBeta < 1;
+
 /** The gameplay language of the slingshot stage: three draw calls, rebuilt every frame. */
 export class TransitMarks {
   readonly object = new Group();
@@ -125,6 +157,8 @@ export class TransitMarks {
   private readonly uniforms: OverlayUniforms;
   private readonly digits = createDigitTexture();
   private readonly color = new Color();
+  /** The wind-up number as last drawn, for effects to break apart. */
+  readonly wound = { x: 0, y: 0, height: 0, value: 0 };
   private readonly window: SwingWindow = { best: 0, half: 0 };
 
   constructor(time: IUniform<number>) {
@@ -172,7 +206,7 @@ export class TransitMarks {
     this.drawDock(f, s, time);
     this.drawPickups(f, s, time);
     this.drawLanes(f);
-    const grade = f.tethered && preview ? releaseGrade(preview, s.tWIn) : 0;
+    const grade = f.tethered && preview ? releaseGrade(preview, s.tWIn, braking(f)) : 0;
     this.drawPath(f, path, pathCount, f.tethered ? grade : null);
     this.drawSpin(f, power);
     if (f.tethered) this.drawTether(f, s, power, preview, grade);
@@ -220,12 +254,22 @@ export class TransitMarks {
         width: this.width(T.width * (0.4 + 0.6 * p.level), f),
       },
     );
+    if (p.full > 0.01) {
+      // Fully wound: the trail closes into a ring.
+      this.rings.ring(RingKind.Line, at.x, at.y, p.radius, p.radius, {
+        color: this.color.lerp(WHITE, 0.4),
+        alpha: p.full * p.glow,
+        gain: 1.8,
+        width: this.width(T.ring, f),
+        glow: 1,
+      });
+    }
     if (heat < 0.02) return;
     for (let i = 0; i < W.count; i++) {
       const u = (i + 0.5) / W.count;
-      // Inner streaks turn faster, like water going down a drain.
+      // Every streak has its own pace. A pace that followed the radius would line them up into bands.
       const share = lerp(W.from, W.to, u);
-      const angle = i * SPREAD + p.turned * (1.35 - 0.7 * u);
+      const angle = i * SPREAD + p.turned * (0.7 + 0.65 * ((i * 0.7549) % 1));
       const r = Math.max(p.radius * share, at.radius * 1.15);
       const length = lerp(W.length[0]!, W.length[1]!, ((i * 0.618) % 1) * p.level);
       this.rings.trail(at.x, at.y, r, r, angle, -p.dir * length, {
@@ -323,9 +367,20 @@ export class TransitMarks {
   private readout(f: StageFrame, p: SpinPower, x: number, y: number, out: Point) {
     const T = TUNING.readout;
     const at = f.tethered ? f.bodies[p.body] : undefined;
-    const still = at ? smoothstep(T.from, T.to, p.level) : 0;
+    const still = at ? smoothstep(0, 1, p.aside) : 0;
     out.x = at ? lerp(x, at.x + (p.radius + f.px(T.side)), still) : x;
     out.y = at ? lerp(y, at.y, still) : y;
+    const wide = f.px(T.clearX);
+    const high = f.px(T.clearY);
+    const dx = (out.x - f.ship.x) / wide;
+    const dy = (out.y - f.ship.y) / high;
+    const d = Math.hypot(dx, dy);
+    if (d > 0 && d < 1) {
+      // Not while they change places: a push that flips sides midway would make them jump.
+      const push = (1 / d - 1) * Math.abs(2 * still - 1);
+      out.x += dx * push * wide;
+      out.y += dy * push * high;
+    }
     // Kept inside the picture: on a phone the arrow can point off the edge.
     const roomX = f.view.halfWidth - f.px(TUNING.arrow.number * 1.6);
     const roomY = f.view.halfHeight - f.px(TUNING.arrow.number * 2);
@@ -440,7 +495,11 @@ export class TransitMarks {
       const inRange = d <= ring;
       const near = 1 - smoothstep(1, T.approach, d / ring);
       const pulse = 0.5 + 0.5 * Math.sin(time * T.pulseRate);
-      const others = f.tethered && !held ? 0.5 : 1;
+      // A body pays only its best swing, so one that has given about all it can fades back.
+      const most = 2 * Math.atanh(Math.min(Math.hypot(at.vx, at.vy), 0.99));
+      const paid = s.bodyBest?.[body.id] ?? 0;
+      const spent = most > 0 ? smoothstep(T.spentFrom, T.spentTo, paid / most) : 0;
+      const others = (f.tethered && !held ? 0.5 : 1) * lerp(1, T.spent, spent);
       const alpha = (inRange ? T.inRange : lerp(T.idle, T.near, near)) * others;
       const dashes = Math.max(12, Math.round((TAU * ring) / T.dashSpacing));
       const swell = target ? f.px(3) * pulse : 0;
@@ -603,7 +662,8 @@ export class TransitMarks {
       clamp(0.35 + 0.65 * Math.abs(grade), 0, 1),
       TUNING.tether.spinTension * level,
     );
-    const tint = gradeColor(grade, this.color).lerp(GAME_COLORS.anchor, 1 - Math.abs(grade));
+    const heat = clamp(s.tSweep / s.stats.maxTetherAngle, 0, 1);
+    const tint = lineColor(heat, this.color);
     this.glyphs.glyph(
       Glyph.Beam,
       ship.x + dx * mid,
@@ -625,7 +685,7 @@ export class TransitMarks {
       width: this.width(TUNING.line * 0.8, f),
     });
     const { qualityGood, qualityPerfect } = s.balance.transit;
-    if (preview) {
+    if (preview && !braking(f)) {
       for (const [quality, alpha, width] of [
         [qualityGood, 0.4, 0.7],
         [qualityPerfect, 1, 1],
@@ -650,7 +710,6 @@ export class TransitMarks {
       }
     }
 
-    const heat = clamp(s.tSweep / s.stats.maxTetherAngle, 0, 1);
     const r = Math.max(d - f.px(TUNING.heat.gap), at.radius);
     const hot = smoothstep(TUNING.heat.warnAt, 1, heat);
     this.rings.ring(RingKind.Line, at.x, at.y, r, r, {
@@ -681,15 +740,22 @@ export class TransitMarks {
   }
 
   /** The speed wound up by reeling in, under the release gain. A turning dial tells the two apart. */
-  private drawWindUp(f: StageFrame, p: SpinPower, x: number, yTop: number): void {
+  private drawWindUp(f: StageFrame, p: SpinPower, near: number, yTop: number): void {
     const text = formatGain(p.windUp);
-    if (Number(text) === 0) return;
+    this.wound.value = Number(text);
+    if (this.wound.value === 0) return;
     const { number } = TUNING.arrow;
     const T = TUNING.readout;
-    const y = yTop - f.px(number * T.drop);
-    const dial = f.px(T.dial);
-    const color = this.color.copy(MEDALS.gold);
-    this.rings.ring(RingKind.Line, x - f.px(number * 1.25), y, dial, dial, {
+    const beat = 1 + p.full * T.beat * Math.sin(this.uniforms.uTime.value * T.beatRate);
+    const grown = beat * lerp(T.windUp, T.windUpFull, clamp(p.windUp / T.windFull, 0, 1));
+    const height = f.px(number * grown);
+    const y = yTop - f.px(number * T.drop) - 0.5 * height;
+    const dial = f.px(T.dial) * (grown / T.windUp);
+    const color = this.color.copy(MEDALS.gold).lerp(WHITE, 0.6 * p.full);
+    // The dial and the digits stay inside the picture together.
+    const room = f.view.halfWidth - T.span * height;
+    const x = clamp(near + f.px(T.dial), f.view.x - room, f.view.x + room);
+    this.rings.ring(RingKind.Line, x - 1.85 * height, y, dial, dial, {
       color,
       alpha: 1,
       width: this.width(2.4, f),
@@ -697,7 +763,8 @@ export class TransitMarks {
       sweep: 0.75 * TAU,
       glow: 0.3,
     });
-    this.glyphs.text(text, x + f.px(T.dial), y, f.px(number * T.windUp), color, 1);
+    Object.assign(this.wound, { x, y, height });
+    this.glyphs.text(text, x, y, height, color, 1);
   }
 
   dispose(): void {

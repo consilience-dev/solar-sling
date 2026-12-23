@@ -15,18 +15,18 @@ export type Leg = LegSpec & { hazards: Hazard[] };
 export interface HazardTable {
   /** Per hazard: start z, drift along z, and contact distance from its centre. */
   bounds: Float64Array;
-  /** Indices of the rogue bodies. */
-  rogues: readonly number[];
+  /** Indices of what pays for a close pass: rogue bodies and rocks. */
+  passes: readonly number[];
 }
 
 export function hazardTable(leg: LegSpec): HazardTable {
   const bounds = new Float64Array(leg.hazards.length * 3);
-  const rogues: number[] = [];
+  const passes: number[] = [];
   (leg.hazards as Hazard[]).forEach(({ kind, z, vz = 0, radius }, i) => {
     bounds.set([z, vz, radius + SHIP_RADIUS_CU], 3 * i);
-    if (kind === 'rogue') rogues.push(i);
+    if (kind === 'rogue' || kind === 'debris') passes.push(i);
   });
-  return { bounds, rogues };
+  return { bounds, passes };
 }
 
 /** Radius of ring `index` out of `count` of one destination. The last one may be tighter. */

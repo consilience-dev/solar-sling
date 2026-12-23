@@ -23,8 +23,8 @@ float line(float d, float w) { return abs(d) - w; }
 float reticle(vec2 p, float spread) {
   vec2 q = abs(p) - (0.72 + 0.2 * spread);
   vec2 corner = vec2(max(q.x, q.y), min(q.x, q.y));
-  float bracket = max(abs(corner.x) - 0.055, -corner.y - 0.34);
-  float diamond = line(abs(p.x) + abs(p.y) - 0.26, 0.05);
+  float bracket = max(abs(corner.x) - 0.08, -corner.y - 0.36);
+  float diamond = line(abs(p.x) + abs(p.y) - 0.24, 0.075);
   return min(bracket, diamond);
 }
 float droplet(vec2 p) {
@@ -127,7 +127,7 @@ void main() {
   float px = d * vPx;
   float a = max(1.0 - smoothstep(-0.6, 0.6, px), fill);
   // A thin dark edge keeps icons readable on bright clouds.
-  float shade = 0.55 * (1.0 - smoothstep(0.5, 2.6, px));
+  float shade = 0.85 * (1.0 - smoothstep(1.0, 5.0, px));
   float alpha = max(a, shade * (1.0 - a));
   if (alpha < 0.004) discard;
   outColor = vec4(vColor.rgb * a / alpha, alpha * vColor.a);

@@ -1,8 +1,9 @@
+import { Color } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { TransitState } from '@/contracts';
 import { transit } from '@/sim';
 import { lerpAngle, shipPosition } from './interpolate';
-import { formatGain } from './marks';
+import { formatGain, lineColor } from './marks';
 import { COAST, HOLD, launch, near, previewOf, transitSim } from './shots/flights';
 import { StageFrame, steerFrom } from './stage';
 import { releaseGrade, swingWindow } from './swing';
@@ -10,7 +11,6 @@ import { releaseGrade, swingWindow } from './swing';
 const { fxSunlike: spec } = transit;
 const at = (id: number, t: number) =>
   transitSim.bodyState(spec, id, t, { x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
-/** Flown by the sim alone, without the stand-in reel of the shots. */
 const swingAround = (id: number, distance: number, bearing: number): TransitState => {
   const s = launch(spec, near(spec, id, distance, -1.2, 0.7, bearing));
   while (s.tSweep <= 0.3) transitSim.step(s, HOLD);
@@ -86,6 +86,23 @@ describe('StageFrame', () => {
   });
 });
 
+describe('releaseGrade', () => {
+  it('counts lost speed as good when braking for a dock', () => {
+    const p = { w: 0.5, dw: -0.1, bearing: 0, wBest: 0.8, bearingBest: 0 };
+    expect(releaseGrade(p, 0.6)).toBeLessThan(0);
+    expect(releaseGrade(p, 0.6, true)).toBeGreaterThan(0.5);
+  });
+});
+
+describe('lineColor', () => {
+  it('runs from cyan through white to red', () => {
+    const at = (heat: number) => lineColor(heat, new Color());
+    expect(at(0).b).toBeGreaterThan(at(0).r);
+    expect(at(0.5).r).toBeCloseTo(at(0.5).b, 9);
+    expect(at(1).r).toBeGreaterThan(2 * at(1).b);
+  });
+});
+
 describe('formatGain', () => {
   it('never shows a signed zero', () => {
     expect([0.004, -0.004, 0.17, -0.12].map(formatGain)).toEqual([
@@ -121,6 +138,29 @@ describe('swingWindow', () => {
       }
     },
   );
+
+  it('agrees with the sim at the speed limit, where part of the wind-up is cut off', () => {
+    const s = launch(spec, near(spec, 3, 30, -1.9, 1.4, 1.2));
+    s.balance = { ...s.balance, run: { ...s.balance.run, maxW: 1.4 } };
+    let perfect = 0;
+    let wrong = 0;
+    for (let i = 0; i < 400; i++) {
+      transitSim.step(s, HOLD);
+      const p = previewOf(s);
+      if (!p) break;
+      const w = swingWindow(s, at(3, s.t), p, 0.9, { best: 0, half: 0 });
+      const off = Math.abs(lerpAngle(w.best, s.tAngle, 1) - w.best);
+      const free = transitSim.clone(s);
+      transitSim.step(free, COAST);
+      const e = free.events.find((event) => event.type === 'tetherRelease');
+      const graded = e?.type === 'tetherRelease' && e.quality === 'perfect';
+      if (graded) perfect++;
+      if (graded !== off < w.half) wrong++;
+    }
+    expect(perfect).toBeGreaterThan(10);
+    // Only where the ship crosses an edge of the window.
+    expect(wrong).toBeLessThan(12);
+  });
 
   it('is empty around a star at rest', () => {
     const s = swingAround(0, 40, 1.2);
