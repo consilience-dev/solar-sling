@@ -47,7 +47,11 @@ export function validateLeg(leg: LegSpec, balance: BalanceConfig, tier = 0): Leg
   if (!(leg.length > 0)) return problems;
   for (const destination of leg.destinations) {
     checkRings(leg, destination, report);
-    checkCleanLine(leg, destination, balance, tier, report);
+    checkCleanLine(leg, destination, 'straight line', balance, tier, report);
+    // Every leg starts level, so a pilot who never steers flies below or above a destination with height.
+    if (destination.y !== 0) {
+      checkCleanLine(leg, { ...destination, y: 0 }, 'level course', balance, tier, report);
+    }
   }
   return problems;
 }
@@ -144,21 +148,22 @@ function gapToLine(
 function checkCleanLine(
   leg: LegSpec,
   destination: LegDestination,
+  course: string,
   balance: BalanceConfig,
   tier: number,
   report: Report,
 ): void {
   const isCalm = tier <= TUNING.calmTier;
-  const name = `destination ${destination.nodeId}`;
+  const name = `destination ${destination.nodeId}: ${course}`;
   const solid = leg.hazards.filter((h) => h.kind === 'rogue' || h.kind === 'debris');
   const required = isCalm ? TUNING.clearance : SHIP_RADIUS_CU;
   const blockers = solid.filter((h) => gapToLine(leg, destination, h) < required);
   if (blockers.length > 0 && (isCalm || !canDodge(leg, destination, solid, blockers))) {
     const list = blockers.map((h) => `${h.kind} at z ${h.z.toFixed(0)}`).join(', ');
-    report('cleanLine', `${name}: straight line blocked by ${list}`);
+    report('cleanLine', `${name} blocked by ${list}`);
   }
   if (overheats(leg, destination, balance, isCalm ? TUNING.clearance : 0)) {
-    report('cleanLine', `${name}: dust on the straight line costs hull`);
+    report('cleanLine', `${name} has dust that costs hull`);
   }
 }
 
