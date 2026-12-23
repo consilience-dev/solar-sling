@@ -381,7 +381,10 @@ export class Hud {
       ' with nothing else held: the ship stops',
     );
     const withKeel = [
-      line(done.follow, 'Turn the nose, and the ship follows. Throw it sideways to stop'),
+      line(
+        done.follow,
+        `Turn the nose, and the ship follows. Hold ${isPad ? 'the stick over' : 'a turn key'} to fly a circle`,
+      ),
       line(done.drift, 'Hold ', this.capOf('drift'), ' to slide free, and turn the nose meanwhile'),
       stop,
     ];
@@ -438,7 +441,7 @@ export class Hud {
         'p',
         '',
         this.settings.keel
-          ? 'You drift across the row. Turn the nose along it just before the first pickup, and the ship comes round after it. Or use a move:'
+          ? 'You drift across the row. Begin to turn well before the first pickup, and the ship comes round into the row. Or use a move:'
           : 'You drift across the row. Turning the nose along it is not enough.',
       ),
       way(
@@ -623,30 +626,27 @@ export class Hud {
   /** The same course with the keel or without. */
   private flightChoice(isPad: boolean): HTMLElement[] {
     const { keel } = this.settings;
-    const pick = (value: boolean, text: string): HTMLElement => {
-      const button = el('button', value === keel ? 'on' : '', text);
+    const pick = (value: boolean, key: string, text: string): HTMLElement => {
+      const cap = isPad ? [] : [el('span', 'cap', key), ' '];
+      const button = el('button', value === keel ? 'on' : '', ...cap, text);
       button.type = 'button';
       button.setAttribute('aria-pressed', String(value === keel));
       button.addEventListener('click', () => this.setKeel(value));
       return button;
     };
     const says = keel
-      ? 'The ship goes where its nose points, and a turn keeps your speed. Throw it sideways to stop.'
+      ? `The ship goes where its nose points, and a turn keeps your speed. Hold ${isPad ? 'the stick over' : 'a turn key'} to fly a circle.`
       : 'The ship keeps its drift wherever the nose points. Only the engine, a dodge or a stall changes it.';
     return [
-      el('div', 'choice', pick(true, KEEL), pick(false, NO_KEEL)),
+      el('div', 'choice', pick(true, '1', KEEL), pick(false, '2', NO_KEEL)),
       el('p', 'small', says, isPad ? ` ${padName(14, this.names())} changes it.` : ''),
     ];
   }
 
-  private setKeel(keel: boolean): void {
+  setKeel(keel: boolean): void {
+    if (keel === this.settings.keel) return;
     this.change({ keel });
     this.buildPanel();
-  }
-
-  /** For a controller, on the start card. */
-  switchKeel(): void {
-    this.setKeel(!this.settings.keel);
   }
 
   /** The ghosts appear one by one while a card is up. */

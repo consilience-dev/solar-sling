@@ -17,17 +17,15 @@ const TUNING = {
   slide: 20,
   /** The nose is off to the side when at most this share of the travel is along it: 60 degrees and more. */
   aside: 0.5,
-  /** The keel has pulled the ship round when it scrubbed so much, cu/s, beyond so much a second, cu/s². */
-  thrown: { scrubbed: 25, beyond: 40 },
+  /** The ship has flown a circle when its way turned so far, rad, of which it forgets a share each second. */
+  circle: { turned: 4.2, forgets: 0.08 },
   /** Held so long with the nose off to the side, a drift is one, s. */
   drifted: 0.7,
 };
 
 type Event = Pick<momentum.FlightEvent, 'type' | 'removed'>;
-type Ship = Pick<
-  momentum.FlightState,
-  'vx' | 'vy' | 'vz' | 'nose' | 'seconds' | 'scrubbed' | 'driftSeconds'
->;
+type Dir = momentum.Dir;
+type Ship = Pick<momentum.FlightState, 'vx' | 'vy' | 'vz' | 'nose' | 'seconds' | 'driftSeconds'>;
 
 /** One prompt that comes up at the moment of need, for as long as the need lasts. */
 class Prompt {
@@ -115,7 +113,7 @@ const MOVES = ['follow', 'drift', 'stop', 'aside', 'slide', 'skim'] as const;
 /** Moves to try in free flight. Each is ticked by doing it, in any order. */
 export class Drills {
   /**
-   * Throw the ship sideways against its keel, slide free of it, brake with a stall, do it again with the nose off to
+   * Fly a circle on the keel, slide free of it, brake with a stall, do it again with the nose off to
    * the side, cut a slide with a dodge, get the charge back with the belly, and take a whole row of pickups from the
    * side, which is a course of its own.
    */
@@ -132,8 +130,8 @@ export class Drills {
   private before = 0;
   /** The nose was off to the side of the travel then. */
   private wasAside = false;
-  /** What the keel has scrubbed of late, and when and at what sum it was last read. */
-  private brake = { seconds: 0, scrubbed: 0, recent: 0 };
+  /** Where the ship was heading at the last look, and how far and about which axis its way has turned of late. */
+  private circle = { seconds: 0, way: [0, 0, 1] as Dir, turned: [0, 0, 0] as Dir };
   /** When the last drift with the nose off to the side began to count. */
   private slide = { from: 0 };
 
@@ -145,17 +143,8 @@ export class Drills {
     const speed = Math.hypot(vx, vy, vz);
     const along = vx * nose[0] + vy * nose[1] + vz * nose[2];
     const isAside = Math.abs(along) < TUNING.aside * speed;
-    const { brake, slide } = this;
-    const { thrown } = TUNING;
-    const { seconds, scrubbed } = ship;
-    const isNew = seconds < brake.seconds;
-    const more = scrubbed - brake.scrubbed - thrown.beyond * (seconds - brake.seconds);
-    Object.assign(brake, {
-      seconds,
-      scrubbed,
-      recent: isNew ? 0 : Math.max(0, brake.recent + more),
-    });
-    if (brake.recent >= thrown.scrubbed) done.follow = true;
+    const { slide } = this;
+    if (this.turned(ship, speed) >= TUNING.circle.turned) done.follow = true;
     const isAhead = along >= TUNING.aside * speed;
     if (isAhead || ship.driftSeconds < slide.from) slide.from = ship.driftSeconds;
     if (ship.driftSeconds - slide.from >= TUNING.drifted) done.drift = true;
@@ -172,5 +161,23 @@ export class Drills {
       done.stop = true;
     }
     return MOVES.some((move) => done[move] !== were[move]);
+  }
+
+  /** How far the way has turned round one axis, rad. Turning back takes it away again. */
+  private turned({ vx, vy, vz, seconds }: Readonly<Ship>, speed: number): number {
+    const { circle } = this;
+    const dt = seconds - circle.seconds;
+    circle.seconds = seconds;
+    if (dt < 0 || speed < TUNING.stopped) circle.turned = [0, 0, 0];
+    if (speed < TUNING.stopped) return 0;
+    const [ax, ay, az] = circle.way;
+    const [bx, by, bz] = [vx / speed, vy / speed, vz / speed];
+    circle.way = [bx, by, bz];
+    if (dt < 0) return 0;
+    // Between two steps the way turns so little that the sine is the angle.
+    const turn = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx] as const;
+    const keeps = 1 - TUNING.circle.forgets * Math.min(1, dt);
+    circle.turned = circle.turned.map((v, i) => v * keeps + turn[i]!) as Dir;
+    return Math.hypot(...circle.turned);
   }
 }

@@ -447,7 +447,9 @@ class Page {
           if (this.flight.seconds > 0) this.restart(this.seed);
           else this.begin();
         } else if (command === 'next') this.restart(this.seed + 1);
-        else if (command === 'back') this.hud.switchKeel();
+        else if (command === 'back') this.hud.setKeel(!this.settings.keel);
+        else if (command === 'withKeel') this.hud.setKeel(true);
+        else if (command === 'without') this.hud.setKeel(false);
       } else if (command === 'go') continue;
       else if (command === 'again') this.restart(this.seed);
       else if (command === 'next') this.restart(this.seed + 1);
