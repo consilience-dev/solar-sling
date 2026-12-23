@@ -85,15 +85,16 @@ export function transitHud(
   balance: BalanceConfig,
 ): HudModel {
   const { run, map } = session;
+  const yearsPerSecond = balance.hunger.transitRationsPerSecond * map.tauStarYears;
   return {
     ...base(session, mode, s.w, s.res),
     heat: s.heat,
     tethered: preview !== null,
     tetherHeat: preview ? Math.min(1, s.tSweep / s.stats.maxTetherAngle) : 0,
     dwPreview: preview ? preview.dw : null,
-    shipYears: run.shipYears + (s.rationsUsed * map.tauStarYears) / s.stats.hungerMul,
-    // The same sum as the run adds when the stage ends, so the clock does not jump there.
-    galaxyYears: run.galaxyYears + s.t * balance.hunger.transitRationsPerSecond * map.tauStarYears,
+    // The same sums as the run adds when the stage ends, so the clocks do not jump there.
+    shipYears: run.shipYears + s.properSeconds * yearsPerSecond,
+    galaxyYears: run.galaxyYears + s.t * yearsPerSecond,
   };
 }
 

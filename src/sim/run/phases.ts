@@ -21,12 +21,13 @@ import type { SystemSpec } from '@/contracts/system';
 import type { TransitEntry, TransitResult } from '@/contracts/transit';
 import { clamp } from '@/core/dmath';
 import { requirePhase, requireSpec } from './guards';
-import { layerCount, legTable } from './legs';
+import { layerCount, legTable, stageMaxW } from './legs';
 import { withDoggyBag } from './margin';
+import { earnedRapidity, finaleStars, legStars, medalFor, payMedal } from './medals';
 import { openShop } from './offers';
 import { PERK_TUNING } from './perks';
 import { legScore, stageScore, winScore } from './score';
-import { clampResources, grantResources, shipStats } from './stats';
+import { clampResources, grantResources, isHungerOff, shipStats } from './stats';
 
 const TUNING = {
   /** Entry quality from which the player picks the lane (04-cruise §4). */
@@ -58,9 +59,19 @@ function endRun(run: RunState, status: RunStatus): void {
   run.offer = null;
 }
 
-/** Ends the run when the pantry is empty and no leftovers turn up. Returns true when the crew can go on. */
-function survivesHunger(run: RunState): boolean {
-  if (run.res.snacks > 0) return true;
+/**
+ * Settles an empty pantry the way the difficulty says: nothing happens, it costs a hull pip, or the run
+ * ends unless leftovers turn up. Returns true when the crew can go on.
+ */
+function survivesHunger(run: RunState, balance: BalanceConfig): boolean {
+  if (isHungerOff(run.stats) || run.res.snacks > 0) return true;
+  if (balance.difficulty[run.config.difficulty].starve === 'hull') {
+    run.res.hull = Math.max(0, run.res.hull - 1);
+    grantResources(run.res, { snacks: balance.hunger.starveRefill }, run.stats);
+    if (run.res.hull > 0) return true;
+    endRun(run, 'destroyed');
+    return false;
+  }
   if (run.perks.includes('leftovers') && !run.usedPerks.includes('leftovers')) {
     run.usedPerks.push('leftovers');
     grantResources(run.res, { snacks: PERK_TUNING.leftoversRations }, run.stats);
@@ -80,11 +91,29 @@ function applyGourmet(run: RunState, collected: Partial<Record<ResourceKind, num
   );
 }
 
-/** Charges a tow in rations. Returns true when the crew survives it. */
+/** Food heals: spends snacks on missing hull pips at the end of a stage. */
+function eatForRepairs(run: RunState, balance: BalanceConfig): void {
+  const { snackHeal } = balance.hunger;
+  if (snackHeal <= 0) return;
+  // Second Helping adds pips to every meal.
+  const pips = 1 + (run.stats.mods?.heal2 ?? 0);
+  while (run.res.hull < run.stats.maxHull && run.res.snacks >= snackHeal) {
+    run.res.snacks -= snackHeal;
+    grantResources(run.res, { hull: pips }, run.stats);
+  }
+}
+
+/** A tow costs rations, and a hull pip unless it is the last one. Returns true when the crew survives it. */
 function chargeTow(run: RunState, balance: BalanceConfig): boolean {
   const cost = balance.hunger.towRations * run.stats.hungerMul;
   run.res.snacks = Math.max(0, run.res.snacks - cost);
-  return survivesHunger(run);
+  dentHull(run);
+  return survivesHunger(run, balance);
+}
+
+/** The hull damage of a tow. It never takes the last pip. */
+function dentHull(run: RunState): void {
+  if (run.res.hull > 1) run.res.hull -= 1;
 }
 
 export function createRun(config: RunConfig, balance: BalanceConfig): RunState {
@@ -112,6 +141,7 @@ export function createRun(config: RunConfig, balance: BalanceConfig): RunState {
     upgrades,
     perks: [],
     usedPerks: [],
+    stars: 0,
     stats,
     shipYears: 0,
     galaxyYears: 0,
@@ -190,9 +220,14 @@ export function applyCruiseResult(
     endRun(run, 'destroyed');
     return;
   }
-  if (!arrived) run.res.snacks = 0;
-  if (!survivesHunger(run)) return;
+  if (!arrived && !isHungerOff(run.stats)) run.res.snacks = 0;
+  if (!survivesHunger(run, balance)) return;
   applyGourmet(run, result.collected);
+  // The sim has charged the rations of a missed approach. The hull is damaged here.
+  if (arrived && result.towed) dentHull(run);
+  eatForRepairs(run, balance);
+
+  if (arrived) run.stars = (run.stars ?? 0) + legStars(result);
 
   // Leftovers found mid-leg carry the ship to where it was heading, without the approach bonus.
   const node = nodeOf(map, arrived ? result.nodeId : run.targetNodeId);
@@ -205,12 +240,25 @@ export function applyCruiseResult(
   run.phase = node.layer === lastLayer ? 'finale' : 'transit';
 }
 
+/**
+ * The balance to hand to the Transit sim of the current system and to the Cruise sim of the leg after it,
+ * with the difficulty's hunger rule and the redline of the layer.
+ */
+export function stageBalance(run: RunState, map: GalaxyMap, balance: BalanceConfig): BalanceConfig {
+  const { starve } = balance.difficulty[run.config.difficulty];
+  return {
+    ...balance,
+    hunger: { ...balance.hunger, starveMode: starve },
+    run: { ...balance.run, maxW: stageMaxW(run.layer, map, balance) },
+  };
+}
+
 export function laneChoiceAllowed(run: RunState): boolean {
   return run.entryQuality >= TUNING.laneChoiceQuality || run.perks.includes('scanner');
 }
 
 /** Rapidity on crossing the rim. Derived and not stored, so asking twice cannot add the tailwind twice. */
-function entryRapidity(run: RunState, balance: BalanceConfig): number {
+export function entryRapidity(run: RunState, balance: BalanceConfig): number {
   const tailwind = run.perks.includes('tailwind') ? PERK_TUNING.tailwindDw : 0;
   return Math.min(balance.run.maxW, run.w + tailwind);
 }
@@ -258,10 +306,11 @@ export function applyTransitResult(
   setRapidity(run, result.w, balance);
   // A docked ship is sent off straight coreward.
   run.exitBearing = result.outcome === 'exited' ? result.exitBearing : 0;
-  run.shipYears += (result.rationsUsed * map.tauStarYears) / run.stats.hungerMul;
-  // The same clock without time dilation: the sim charges transitRationsPerSecond / gamma.
-  run.galaxyYears +=
-    result.systemSeconds * balance.hunger.transitRationsPerSecond * map.tauStarYears;
+  // The sim charges transitRationsPerSecond for each second aboard, and a ration is tauStarYears of ship
+  // time. Seconds are used instead of rations, because there are no rations to count with hunger off.
+  const yearsPerSecond = balance.hunger.transitRationsPerSecond * map.tauStarYears;
+  run.shipYears += result.properSeconds * yearsPerSecond;
+  run.galaxyYears += result.systemSeconds * yearsPerSecond;
 
   const stage: StageResult = {
     nodeId: run.nodeId,
@@ -281,10 +330,26 @@ export function applyTransitResult(
   run.history.push(stage);
   advance(run, map, spec, result, isFinale, docked, balance);
 
-  // Flying past the diner is not a finished stage, so retries cannot collect its bonuses.
+  // Flying past the diner is not a finished stage, so retries earn neither points nor stars.
   const survived = isFinale ? run.status === 'won' : run.status === 'active';
   const parOut = isFinale ? null : map.parW[run.layer + 1]!;
-  run.score += stageScore(stage, result, survived, parOut, balance);
+  if (survived && isFinale) {
+    stage.medal = finaleStars(
+      run.history.filter((h) => h.nodeId === run.nodeId),
+      map.parW[run.layer]!,
+      balance,
+    );
+  } else if (survived && spec.archetype !== 'outpost') {
+    const { boostFactor } = nodeOf(map, run.nodeId);
+    // A ship that needs a tow from here did not leave under its own power.
+    const towed = Math.abs(run.exitBearing) > balance.run.maxExitBearing;
+    stage.medal = towed ? 0 : medalFor(earnedRapidity(result), stage.dwPar, boostFactor, balance);
+    payMedal(run, stage.medal, boostFactor, balance);
+  }
+  run.stars = (run.stars ?? 0) + (stage.medal ?? 0);
+  if (!isFinale || run.status !== 'active') {
+    run.score += stageScore(stage, result, survived, parOut, balance);
+  }
   if (run.status === 'won') run.score += winScore(run.res.snacks, balance);
   return stage;
 }
@@ -306,23 +371,27 @@ function advance(
     endRun(run, 'destroyed');
     return;
   }
-  applyGourmet(run, result.collected);
   if (isFinale && docked) {
+    applyGourmet(run, result.collected);
     endRun(run, 'won');
     return;
   }
-  if (result.outcome === 'starved') run.res.snacks = 0;
+  applyGourmet(run, result.collected);
+  if (result.outcome === 'starved' && !isHungerOff(run.stats)) run.res.snacks = 0;
   if (docked && spec.archetype === 'outpost') {
     run.res.snacks = withDoggyBag(run, map, run.nodeId, run.res.snacks, run.w, balance);
   }
-  if (!survivesHunger(run)) return;
+  if (!survivesHunger(run, balance)) return;
+  if (isFinale) {
+    chargeTow(run, balance);
+    return;
+  }
+  eatForRepairs(run, balance);
   if (result.damageTaken === 0 && run.perks.includes('tipJar')) {
     run.res.scrap += PERK_TUNING.tipJarScrap;
   }
 
-  if (isFinale) {
-    chargeTow(run, balance);
-  } else if (spec.archetype !== 'outpost') {
+  if (spec.archetype !== 'outpost') {
     run.phase = 'upgrade';
   } else if (docked) {
     run.phase = 'upgrade';

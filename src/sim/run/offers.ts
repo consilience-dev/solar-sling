@@ -15,7 +15,7 @@ import type { SystemSpec } from '@/contracts/system';
 import { derive, makeRng } from '@/core/prng';
 import { requirePhase, requireSpec } from './guards';
 import { PERK_TUNING, PERKS } from './perks';
-import { grantResources, shipStats } from './stats';
+import { grantResources, isHungerOff, shipStats } from './stats';
 
 const TUNING = {
   /** Chance that the second card is a perk. */
@@ -78,9 +78,14 @@ const supplyCard = (run: RunState, id: string): UpgradeCard =>
 const tipCard = (run: RunState): UpgradeCard =>
   card(run, 'supply', TIP.id, { scrap: 0, exotic: 0 });
 
-/** Every upgrade that still has a level left, in a random order. */
+/** Goods that only slow or survive hunger. They are off the shelves while there is none. */
+const HUNGER_GOODS: readonly string[] = ['hydroponics', 'leftovers'];
+const isOnSale = (run: RunState, id: string): boolean =>
+  !isHungerOff(run.stats) || !HUNGER_GOODS.includes(id);
+
+/** Every upgrade on sale that still has a level left, in a random order. */
 function openUpgrades(run: RunState, rng: Rng, balance: BalanceConfig): UpgradeCard[] {
-  const ids = UPGRADE_IDS.filter((id) => run.upgrades[id] < MAX_UPGRADE_LEVEL);
+  const ids = UPGRADE_IDS.filter((id) => run.upgrades[id] < MAX_UPGRADE_LEVEL && isOnSale(run, id));
   return rng.shuffle(ids).map((id) => upgradeCard(run, id, balance));
 }
 
@@ -107,7 +112,7 @@ export function makeOffer(
 
   const upgrades = openUpgrades(run, rng, balance);
   const perks = Object.values(PERKS)
-    .filter((p) => !run.perks.includes(p.id))
+    .filter((p) => !run.perks.includes(p.id) && isOnSale(run, p.id))
     .map((p) => card(run, 'perk', p.id, p.cost));
   const first = upgrades.find((c) => c.affordable) ?? upgrades[0];
   const others = upgrades.filter((c) => c !== first);
