@@ -52,6 +52,11 @@ float calmGain(vec2 p) {
   return pow(CALM_LUMA / max(luma, CALM_LUMA), mix(CALM_CENTRE, CALM_EDGE, edge));
 }
 
+// The bulge is bright and marbled over much of the frame, so where play happens it is laid in
+// softer and darker: thin orbit lines and an orange star have to stand out against it.
+const float BULGE_CALM = 0.42;
+const float BULGE_SOFT = 0.55;
+
 void main() {
   vec2 p = (vUv - 0.5) * uExtent;
   vec2 size = vec2(textureSize(tPaint, 0));
@@ -79,6 +84,10 @@ void main() {
   color += 0.20 * textureLod(tPaint, vUv, 5.0).rgb * textureLod(tPaint, vUv, 5.0).rgb;
   color += 0.10 * textureLod(tPaint, vUv, 7.0).rgb;
 
+  if (uPlace == BULGE) {
+    float play = smoothstep(0.80, 0.30, length(p * vec2(0.62, 1.0)));
+    color = mix(color, textureLod(tPaint, vUv, 6.0).rgb, BULGE_SOFT * play) * (1.0 - BULGE_CALM * play);
+  }
   float gain = calmGain(p);
   float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
   color = gain * max(mix(vec3(grey), color, 1.0 + CALM_SATURATION * (1.0 - gain)), 0.0);
