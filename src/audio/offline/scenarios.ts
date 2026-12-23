@@ -119,7 +119,7 @@ const ui = (name: UiSound): Scenario => ({
 
 const layers: Scenario[] = [
   {
-    // One long hold: the line reels in, spin climbs from 1 to 7 rad/s and heat runs to overheat.
+    // One long hold: the line reels in fast, spin climbs from 1.3 to 14 rad/s, heat runs to overheat.
     name: 'tether-windup',
     kind: 'layer',
     seconds: 7,
@@ -129,16 +129,12 @@ const layers: Scenario[] = [
       const pace = 1.4;
       const k = clamp((t - 0.5) / 4, 0, 1);
       const on = t >= 0.5 && t < 4.5;
-      const angle = pace * 4 * (k + 3 * k * k);
+      const tetherOmega = 1.3 + 12.7 * k;
+      const angle = pace * 4 * (1.3 * k + 6.35 * k * k);
       const dwBest = 0.2 + 0.35 * k;
       const dwPreview = dwBest * (0.5 - 0.5 * Math.cos(angle));
-      e.setParams(
-        params(
-          on
-            ? { w: 0.6, tetherOmega: 1 + 6 * k, dwPreview, dwBest, tetherHeat: k, pace }
-            : { w: 0.6 },
-        ),
-      );
+      const hold = { w: 0.6, tetherOmega, dwPreview, dwBest, tetherHeat: k, pace };
+      e.setParams(params(on ? hold : { w: 0.6 }));
       if (hits(4.5, t, dt)) e.handleEvents([{ type: 'tetherOverheat', body: 0 }]);
     },
   },

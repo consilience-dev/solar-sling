@@ -13,7 +13,7 @@ const TUNING = {
   beamCompressed: 0.6,
 };
 
-/** Creates the two lookup textures. Call once at startup, and again after a lost context. */
+/** Creates the two lookup textures. `createRenderContext` calls it; three uploads them again after a lost context. */
 export function installRelativityLUTs(shared: SharedUniforms): void {
   shared.uBlackbodyLUT.value?.dispose();
   shared.uSpectrumLUT.value?.dispose();

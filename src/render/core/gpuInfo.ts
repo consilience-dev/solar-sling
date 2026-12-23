@@ -14,6 +14,9 @@ const TUNING = {
   mediumMs: 7,
 };
 
+/** Graphics built into the processor. Fast enough for a short test, but short on memory and cooling. */
+const BUILT_IN =
+  /apple gpu|apple m\d+(?! (?:pro|max|ultra))|intel|iris|radeon(?:\(tm\))? graphics/i;
 const SOFTWARE = /swiftshader|llvmpipe|software|basic render/i;
 
 export function gpuName(gl: WebGL2RenderingContext): string {
@@ -21,8 +24,8 @@ export function gpuName(gl: WebGL2RenderingContext): string {
   return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
 }
 
-export function tierForFrameTime(ms: number): QualityTier {
-  if (ms <= TUNING.ultraMs) return 'ultra';
+export function tierForFrameTime(ms: number, gpu = ''): QualityTier {
+  if (ms <= TUNING.ultraMs && !BUILT_IN.test(gpu)) return 'ultra';
   if (ms <= TUNING.highMs) return 'high';
   return ms <= TUNING.mediumMs ? 'medium' : 'low';
 }
@@ -34,8 +37,9 @@ export function tierForFrameTime(ms: number): QualityTier {
 export function pickTier(): QualityTier {
   const renderer = new WebGLRenderer({ canvas: document.createElement('canvas') });
   try {
-    if (SOFTWARE.test(gpuName(renderer.getContext() as WebGL2RenderingContext))) return 'high';
-    return tierForFrameTime(benchmark(renderer));
+    const gpu = gpuName(renderer.getContext() as WebGL2RenderingContext);
+    if (SOFTWARE.test(gpu)) return 'high';
+    return tierForFrameTime(benchmark(renderer), gpu);
   } finally {
     renderer.dispose();
     renderer.forceContextLoss();

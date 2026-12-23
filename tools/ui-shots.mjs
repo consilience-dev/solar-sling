@@ -14,6 +14,7 @@ const PREVIEWS = [
   'hud-cruise',
   'hud-cruise-ready',
   'hud-danger',
+  'hud-medal',
   'settings',
   'pause',
   'map',
