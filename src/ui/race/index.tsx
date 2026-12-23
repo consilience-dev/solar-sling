@@ -1,0 +1,322 @@
+import '../tokens.css';
+import '../base.css';
+import './race.css';
+import { type ReadonlySignal, type Signal, signal } from '@preact/signals';
+import { type ComponentChildren, render } from 'preact';
+import type {
+  FlightData,
+  KeyRow,
+  Notice,
+  Prompt,
+  RaceActions,
+  ResultData,
+  ResultKeys,
+} from './model';
+import { Notices, type Shown } from './notices';
+import { Result } from './result';
+import { clockText, percent } from './text';
+
+export type * from './model';
+
+const TUNING = {
+  /** The ship's speed is shown in steps, so that the number can be read while it changes. */
+  speedStep: 5,
+  /** Steps the fuel bar moves in, over its whole length. */
+  fuelSteps: 200,
+  /** Rings are drawn one by one up to this many, and only counted above it. */
+  ringPips: 8,
+  /** Milliseconds a notice stays up, and how many are up at once. */
+  noticeMs: 2000,
+  notices: 2,
+};
+
+const STEPS: Readonly<Record<string, 1 | -1>> = {
+  ArrowRight: 1,
+  ArrowDown: 1,
+  ArrowLeft: -1,
+  ArrowUp: -1,
+};
+
+/** What is on the screen, already in words. A signal is written on every frame and redraws only when it changes. */
+interface Shows {
+  isRace: Signal<boolean>;
+  isUp: Signal<boolean>;
+  speed: Signal<string>;
+  clock: Signal<string>;
+  taken: Signal<number>;
+  of: Signal<number>;
+  light: Signal<string>;
+  fuel: Signal<number>;
+  isReserve: Signal<boolean>;
+  hull: Signal<number>;
+  hullOf: Signal<number>;
+  tow: Signal<string>;
+  prompt: Signal<Prompt | null>;
+  keys: Signal<readonly KeyRow[] | null>;
+  notices: Signal<readonly Shown[]>;
+  result: Signal<ResultData | null>;
+  resultKeys: Signal<ResultKeys>;
+}
+
+export interface RaceDisplay {
+  /** Call it on every frame. It touches the page only where a shown value has changed. */
+  update(data: Readonly<FlightData>): void;
+  /** Something has just happened. */
+  notice(notice: Notice): void;
+  /** The one line low in the middle, or null to take it away. It may be set again on every frame. */
+  prompt(prompt: Prompt | null): void;
+  /** Opens the list of keys, or folds it away with null. */
+  keys(rows: readonly KeyRow[] | null): void;
+  /** Puts up the result, or takes it away with null. The flight's display is out of sight meanwhile. */
+  result(result: ResultData | null, keys?: ResultKeys): void;
+  /** Moves the choice among the buttons of the result, for a controller. */
+  move(step: 1 | -1): void;
+  /** Presses the chosen button of the result, for a controller. */
+  press(): void;
+  /** Hides everything, for the start card and for pictures without a display. */
+  show(isUp: boolean): void;
+  dispose(): void;
+}
+
+/** Orbitron has no digits of one width, so each character gets a cell and nothing shakes. */
+const Digits = ({ text }: { text: ReadonlySignal<string> }) => (
+  <span class="ui-bignum">
+    {[...text.value].map((c, i) => (
+      <i key={i} class={/\d/.test(c) ? '' : 'race-point'}>
+        {c}
+      </i>
+    ))}
+  </span>
+);
+
+const Pips = ({ on, of, kind }: { on: Signal<number>; of: Signal<number>; kind: string }) => (
+  <span class={`race-pips race-pips--${kind}`} aria-hidden="true">
+    {Array.from({ length: of.value }, (_, i) => (
+      <i key={i} class={i < on.value ? 'is-on' : ''} />
+    ))}
+  </span>
+);
+
+const Fuel = ({ level, isReserve }: { level: Signal<number>; isReserve: Signal<boolean> }) => (
+  <div class={`race-fuel ${isReserve.value ? 'is-reserve' : ''}`}>
+    <span class="race-label">{isReserve.value ? 'reserve' : 'fuel'}</span>
+    <span class="race-bar">
+      <i style={{ transform: `scaleX(${level.value / TUNING.fuelSteps})` }} />
+    </span>
+  </div>
+);
+
+const Hull = ({ on, of }: { on: Signal<number>; of: Signal<number> }) => (
+  <div class="race-hull">
+    <span class="race-label">hull</span>
+    <Pips on={on} of={of} kind="hull" />
+    <span class="ui-sr">
+      {on} of {of}
+    </span>
+  </div>
+);
+
+const Rings = ({ on, of }: { on: Signal<number>; of: Signal<number> }) => (
+  <div class="race-rings">
+    <span class="race-label">rings</span>
+    {of.value <= TUNING.ringPips && <Pips on={on} of={of} kind="ring" />}
+    <span class="race-count">
+      {on}/{of}
+    </span>
+  </div>
+);
+
+const Keys = ({ rows }: { rows: Signal<readonly KeyRow[] | null> }) =>
+  rows.value && (
+    <dl class="race-keys race-plate">
+      {rows.value.map(({ keys, does }) => (
+        <div key={does}>
+          <dt>
+            {keys.map((key) => (
+              <kbd key={key}>{key}</kbd>
+            ))}
+          </dt>
+          <dd>{does}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+
+const PromptLine = ({ prompt }: { prompt: Signal<Prompt | null> }) => (
+  <p class="race-prompt" role="status">
+    {prompt.value && (
+      <span class="race-plate">
+        {prompt.value.map((part, i) =>
+          typeof part === 'string' ? part : <kbd key={i}>{part.key}</kbd>,
+        )}
+      </span>
+    )}
+  </p>
+);
+
+const Tow = ({ text }: { text: Signal<string> }) =>
+  text.value ? <p class="race-tow race-plate">{text}</p> : null;
+
+const Race = ({ shows, children }: { shows: Shows; children: ComponentChildren }) =>
+  shows.isRace.value ? <div class="race-top race-plate">{children}</div> : null;
+
+const Flight = ({ shows }: { shows: Shows }) =>
+  shows.isUp.value && !shows.result.value ? (
+    <div class="race-flight">
+      <Race shows={shows}>
+        <div class="race-clock">
+          <Digits text={shows.clock} />
+        </div>
+        <Rings on={shows.taken} of={shows.of} />
+        <p class="race-light">
+          <b>{shows.light}</b> of light speed
+        </p>
+      </Race>
+      <div class="race-middle">
+        <Tow text={shows.tow} />
+        <Notices shown={shows.notices} />
+      </div>
+      <div class="race-ship race-plate">
+        <div class="race-speed">
+          <span class="race-label">speed</span>
+          <Digits text={shows.speed} />
+        </div>
+        <Fuel level={shows.fuel} isReserve={shows.isReserve} />
+        <Hull on={shows.hull} of={shows.hullOf} />
+      </div>
+      <PromptLine prompt={shows.prompt} />
+      <Keys rows={shows.keys} />
+    </div>
+  ) : null;
+
+/**
+ * The display of a race and its result. It holds no rules: the page hands it values, and it words and draws them.
+ * `mount` should cover the picture. Nothing here takes the pointer except the buttons of the result.
+ */
+export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): RaceDisplay {
+  const shows: Shows = {
+    isRace: signal(false),
+    isUp: signal(true),
+    speed: signal('0'),
+    clock: signal(clockText(0)),
+    taken: signal(0),
+    of: signal(0),
+    light: signal(''),
+    fuel: signal(TUNING.fuelSteps),
+    isReserve: signal(false),
+    hull: signal(0),
+    hullOf: signal(0),
+    tow: signal(''),
+    prompt: signal(null),
+    keys: signal(null),
+    notices: signal([]),
+    result: signal(null),
+    resultKeys: signal({ again: '', next: '' }),
+  };
+  const root = document.createElement('div');
+  root.className = 'ui-root race';
+  mount.append(root);
+  render(
+    <>
+      <Flight shows={shows} />
+      <Result result={shows.result} keys={shows.resultKeys} actions={actions} />
+    </>,
+    root,
+  );
+
+  // A key held since the flight must not press what the result has just chosen.
+  const pressed = new Set<string>();
+  const onKey = (e: KeyboardEvent) => {
+    if (!shows.result.value) return;
+    const isPress = e.key === ' ' || e.key === 'Enter';
+    if (e.type === 'keyup') {
+      if (isPress && !pressed.delete(e.key)) e.preventDefault();
+      return;
+    }
+    if (isPress && e.repeat) e.preventDefault();
+    else if (isPress) pressed.add(e.key);
+    const step = STEPS[e.key];
+    if (!step) return;
+    e.preventDefault();
+    display.move(step);
+  };
+  root.addEventListener('keydown', onKey);
+  root.addEventListener('keyup', onKey);
+
+  let nextId = 0;
+  let lastPrompt = 'null';
+  const timers = new Map<number, ReturnType<typeof setTimeout>>();
+  const clear = () => {
+    for (const timer of timers.values()) clearTimeout(timer);
+    timers.clear();
+    shows.notices.value = [];
+  };
+  const drop = (id: number) => {
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    shows.notices.value = shows.notices.value.filter((n) => n.id !== id);
+  };
+
+  const display: RaceDisplay = {
+    update(data) {
+      const { rings } = data;
+      shows.isRace.value = rings !== null;
+      shows.speed.value = String(Math.round(data.speed / TUNING.speedStep) * TUNING.speedStep);
+      shows.clock.value = clockText(data.seconds ?? 0);
+      shows.taken.value = rings?.taken ?? 0;
+      shows.of.value = rings?.of ?? 0;
+      shows.light.value = percent(data.lightShare);
+      shows.fuel.value = Math.ceil(Math.max(0, Math.min(1, data.fuel)) * TUNING.fuelSteps);
+      shows.isReserve.value = data.isReserve;
+      shows.hull.value = data.hull;
+      shows.hullOf.value = data.hullOf;
+      shows.tow.value =
+        data.secondsLeft === null ? '' : `Tow in ${Math.max(0, Math.ceil(data.secondsLeft))}`;
+    },
+    notice(notice) {
+      // The same news again takes the place of the old one.
+      for (const old of shows.notices.value) if (old.notice.kind === notice.kind) drop(old.id);
+      const all = shows.notices.value;
+      for (const old of all.slice(0, Math.max(0, all.length + 1 - TUNING.notices))) drop(old.id);
+      const id = nextId++;
+      shows.notices.value = [...shows.notices.value, { id, notice }];
+      timers.set(
+        id,
+        setTimeout(() => drop(id), TUNING.noticeMs),
+      );
+    },
+    prompt(prompt) {
+      const now = JSON.stringify(prompt);
+      if (now === lastPrompt) return;
+      lastPrompt = now;
+      shows.prompt.value = prompt;
+    },
+    keys(rows) {
+      shows.keys.value = rows;
+    },
+    result(result, keys = { again: '', next: '' }) {
+      clear();
+      pressed.clear();
+      shows.resultKeys.value = keys;
+      shows.result.value = result;
+    },
+    move(step) {
+      const buttons = [...root.querySelectorAll<HTMLElement>('.race-result button')];
+      const at = buttons.indexOf(document.activeElement as HTMLElement);
+      buttons[at < 0 ? 0 : (at + step + buttons.length) % buttons.length]?.focus();
+    },
+    press() {
+      const chosen = document.activeElement;
+      if (chosen instanceof HTMLElement && root.contains(chosen)) chosen.click();
+    },
+    show(isUp) {
+      shows.isUp.value = isUp;
+    },
+    dispose() {
+      clear();
+      render(null, root);
+      root.remove();
+    },
+  };
+  return display;
+}
