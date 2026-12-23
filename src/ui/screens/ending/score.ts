@@ -9,6 +9,8 @@ export interface ScoreLine {
   /** How many, when the line counts something. */
   count: string | null;
   points: number;
+  /** One of the small things that a short screen adds up in a single line. */
+  isSmall?: boolean;
 }
 
 /**
@@ -25,12 +27,12 @@ export function scoreLines(
   const total = Math.round(run.score);
   const lines: ScoreLine[] = [];
   let left = total;
-  const add = (label: string, count: string | null, points: number) => {
+  const add = (label: string, count: string | null, points: number, isSmall = false) => {
     // Never promise more than the total, for example while no score is kept yet.
     const shown = Math.min(Math.round(points), left);
     if (shown <= 0) return;
     // A count next to points it does not explain would mislead.
-    lines.push({ label, count: shown < Math.round(points) ? null : count, points: shown });
+    lines.push({ label, count: shown < Math.round(points) ? null : count, points: shown, isSmall });
     left -= shown;
   };
   const isWon = run.status === 'won';
@@ -58,12 +60,12 @@ export function scoreLines(
     add(TEXT.lines.beatPar, String(ahead), s.beatPar * ahead);
   }
   if (tally) {
-    add(TEXT.lines.perfects, String(tally.perfects), s.perfectSling * tally.perfects);
-    add(TEXT.lines.pickups, String(tally.pickups), s.perPickup * tally.pickups);
-    add(TEXT.lines.rings, String(tally.cleanRings), s.cleanRing * tally.cleanRings);
-    add(TEXT.lines.demolished, String(tally.demolished), s.demolish * tally.demolished);
-    add(TEXT.lines.flow, tally.flowSeconds.toFixed(0), s.perFlowSecond * tally.flowSeconds);
+    add(TEXT.lines.perfects, String(tally.perfects), s.perfectSling * tally.perfects, true);
+    add(TEXT.lines.pickups, String(tally.pickups), s.perPickup * tally.pickups, true);
+    add(TEXT.lines.rings, String(tally.cleanRings), s.cleanRing * tally.cleanRings, true);
+    add(TEXT.lines.demolished, String(tally.demolished), s.demolish * tally.demolished, true);
+    add(TEXT.lines.flow, tally.flowSeconds.toFixed(0), s.perFlowSecond * tally.flowSeconds, true);
   }
-  add(tally ? TEXT.lines.other : TEXT.lines.style, null, left);
+  add(tally ? TEXT.lines.other : TEXT.lines.style, null, left, tally !== null);
   return lines;
 }

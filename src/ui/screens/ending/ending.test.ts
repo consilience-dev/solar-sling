@@ -179,6 +179,19 @@ describe('the score', () => {
     expect(last(full)).toBe('Other');
   });
 
+  it('adds the small lines up in one row for short screens', async () => {
+    await open('won', 6, { score: 30_000 });
+    act(() => {
+      tally.value = full;
+    });
+    const points = (fold: string) =>
+      [...ui.root.querySelectorAll(`[data-fold="${fold}"] dd`)].map((dd) =>
+        Number(dd.textContent!.replace(/\D/g, '')),
+      );
+    expect(points('small').length).toBeGreaterThan(3);
+    expect(points('sum')).toEqual([points('small').reduce((a, b) => a + b, 0)]);
+  });
+
   it('works out what the history can prove', () => {
     const { run, map } = finished('won', 6, { score: 20_000 });
     const find = (label: string) =>
@@ -196,12 +209,15 @@ describe('what would have helped', () => {
     const legs = [1, 2].map((i) => ({ w: run.history[i]!.wOut, from: run.history[i]!.nodeId }));
     const to = [run.history[2]!.nodeId, map.layers[3]![0]!];
     const dead = { ...run, targetNodeId: to[1]! };
-    const saved = legs.reduce((sum, { w, from }, i) => {
-      const { legLy } = map.edges.find((e) => e.from === from && e.to === to[i])!;
-      return sum + (legLy / map.tauStarYears) * (1 / sinh(w) - 1 / sinh(w + 0.1));
-    }, 0);
+    const eaten = (extra: number) =>
+      legs.reduce((sum, { w, from }, i) => {
+        const { legLy } = map.edges.find((e) => e.from === from && e.to === to[i])!;
+        return sum + (legLy / map.tauStarYears) * (1 / sinh(w + extra));
+      }, 0);
+    const share = Math.round((1 - eaten(0.1) / eaten(0)) * 100);
+    expect(share).toBeGreaterThan(0);
     expect(lessonOf(dead, map)).toBe(
-      `Leaving the last 2 systems 0.1 faster would have saved ${saved.toFixed(1)} snacks.`,
+      `Leaving the last 2 systems 0.1 faster would have used ${share}% fewer snacks on the way.`,
     );
   });
 
@@ -231,6 +247,8 @@ describe('what would have helped', () => {
     expect(lessonOf(run, map)).toContain('You could have made it.');
     const hungry = { ...run, res: { ...run.res, snacks: 0.1 } };
     expect(lessonOf(hungry, map)).toContain('Turning back was the clever choice.');
+    // Snacks are shown whole everywhere, so tenths would not match the ship's own count.
+    for (const crew of [run, hungry]) expect(lessonOf(crew, map)).not.toMatch(/\d\.\d/);
   });
 });
 

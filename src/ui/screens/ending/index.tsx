@@ -75,15 +75,18 @@ function Row({
   label,
   note,
   strong = false,
+  fold,
   children,
 }: {
   label: string;
   note?: string | null;
   strong?: boolean;
+  /** `small` rows give way to the one `sum` row on short screens. */
+  fold?: 'small' | 'sum';
   children: ComponentChildren;
 }) {
   return (
-    <div class="receipt-row" data-strong={strong ? '' : undefined}>
+    <div class="receipt-row" data-strong={strong ? '' : undefined} data-fold={fold}>
       <dt>
         {label}
         {note && <small>{note}</small>}
@@ -149,6 +152,7 @@ function Receipt({ run, map }: { run: RunState; map: GalaxyMap | null }) {
   const isWon = run.status === 'won';
   const score = Math.round(run.score);
   const lines = scoreLines(run, map, tally.value, DEFAULT_BALANCE);
+  const small = lines.filter((line) => line.isSmall);
   const best = config.daily ? bests.value.daily : bests.value.score;
   const isBest = score > 0 && (best === null || score > best);
   const bestSling = Math.max(0, ...run.history.map((stage) => stage.bestSling));
@@ -184,10 +188,20 @@ function Receipt({ run, map }: { run: RunState; map: GalaxyMap | null }) {
       </dl>
       <dl class="receipt-score">
         {lines.map((line) => (
-          <Row key={line.label} label={line.label} note={line.count}>
+          <Row
+            key={line.label}
+            label={line.label}
+            note={line.count}
+            fold={line.isSmall ? 'small' : undefined}
+          >
             {formatInt(line.points)}
           </Row>
         ))}
+        {small.length > 0 && (
+          <Row label={TEXT.lines.style} fold="sum">
+            {formatInt(small.reduce((sum, line) => sum + line.points, 0))}
+          </Row>
+        )}
         <Row strong label={UI.ending.score}>
           <CountUp value={score} />
         </Row>
