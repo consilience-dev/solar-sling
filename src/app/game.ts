@@ -1,5 +1,5 @@
 import type { FrameInfo, GameMode, RunConfig, RunPhase, UiActions } from '@/contracts';
-import { ShipMode } from '@/contracts';
+import { C_SU, ShipMode } from '@/contracts';
 import { hashString } from '@/core';
 import { run as runLogic } from '@/sim';
 import type { SchoolLesson } from '@/ui/tutorial';
@@ -7,7 +7,7 @@ import { shownRapidity } from './hud';
 import { CruiseMode } from './modes/cruise';
 import { endingMode, mapMode, titleMode, upgradeMode } from './modes/menus';
 import { TransitMode } from './modes/transit';
-import { Pace, paceOf } from './pace';
+import { holdPace, Pace, paceOf } from './pace';
 import { skipToFirstFlight } from './tutorial/school';
 import type { GameContext, GameDeps, Mode, Session } from './types';
 
@@ -97,7 +97,9 @@ export class Game implements GameContext {
     if (!sling) return 1;
     // On the line the speed swings up and down, so the pace stays with the speed of the grab.
     const pace = this.pace.follow(paceOf('transit', shownRapidity(sling), balance), dt);
-    return this.pace.focused(pace, sling.mode === ShipMode.Tethered, dt, balance.run.paceHold);
+    const isHeld = sling.mode === ShipMode.Tethered;
+    const omega = isHeld ? (C_SU * Math.tanh(sling.tWRel)) / sling.tRadius : 0;
+    return this.pace.focused(pace, isHeld ? holdPace(omega, balance) : null, dt);
   }
 
   private get isLoading(): boolean {

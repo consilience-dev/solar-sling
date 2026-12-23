@@ -30,6 +30,9 @@ export interface BalanceConfig {
     paceGammaExp: number;
     /** Optional (v7, feel pass 1): while tethered the app eases the clock multiplier down to at most this (a moment of focus on every grab), over 0.15 s in and 0.3 s out. Absent = 1.6. */
     paceHold?: number;
+    /** Optional (v7, slingshot feel thread): the hold focus deepens with spin. While tethered the clock multiplier is min(pace(w), paceHold, max(paceHoldMin, spinFocus / omega)), omega = the ship's angular speed about its anchor in rad per sim second. So the spin shown on screen never exceeds about spinFocus rad per real second and the perfect window never falls under about 75 real ms. Absent = 12 and 0.85. */
+    spinFocus?: number;
+    paceHoldMin?: number;
     /** Optional (v7, B2's medal measurement): on entering any Transit stage, boost charges are raised to at least ceil(boostRefillSystem * stats.maxBoost). Absent = 1 (full). */
     boostRefillSystem?: number;
     /** Optional (v7): on entering a flight, boost charges are raised to at least this many (never above stats.maxBoost). Absent = 1. */
@@ -240,6 +243,8 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     paceCruise: 1.2,
     paceGammaExp: 0.35,
     paceHold: 1.6,
+    spinFocus: 12,
+    paceHoldMin: 0.85,
     boostRefillSystem: 1,
     boostRefillFlight: 1,
     paceCruiseGammaExp: 0.3,

@@ -7,7 +7,7 @@ import { seat } from '@/ui/screens/ending/state';
 import { fixtureContent } from './content';
 import { runActions } from './game';
 import { cruiseHud, ringProgress, transitHud } from './hud';
-import { Pace, paceOf } from './pace';
+import { holdPace, Pace, paceOf } from './pace';
 import { BALANCE, CONFIG, headlessGame, tickUntil } from './test-kit';
 
 /** Hunger is off in every difficulty, but its rules still have to work when a balance turns it on. */
@@ -369,10 +369,18 @@ describe('pace', () => {
     // Braking at the galactic centre shows the true speed coming down.
     expect(transitHud(game.session, 'finale', s, null, BALANCE).w).toBe(0.4);
     const pace = new Pace();
-    expect(pace.focused(free, true, 0.15, BALANCE.run.paceHold)).toBe(1.6);
-    expect(pace.focused(free, false, 0.15)).toBeGreaterThan(1.6);
-    expect(pace.focused(free, false, 0.15)).toBe(free);
-    expect(pace.focused(1.3, true, 1)).toBe(1.3);
+    const hold = holdPace(1, BALANCE);
+    expect(hold).toBe(BALANCE.run.paceHold);
+    expect(pace.focused(free, hold, 0.15)).toBe(hold);
+    expect(pace.focused(free, null, 0.15)).toBeGreaterThan(hold);
+    expect(pace.focused(free, null, 0.15)).toBe(free);
+    expect(pace.focused(1.3, hold, 1)).toBe(1.3);
+  });
+
+  it('slows further the faster the line whirls, down to a floor', () => {
+    const { spinFocus = 0, paceHoldMin = 0 } = BALANCE.run;
+    expect(holdPace(10, BALANCE)).toBeCloseTo(spinFocus / 10, 9);
+    expect(holdPace(100, BALANCE)).toBe(paceHoldMin);
     s.mode = ShipMode.Free;
     expect(transitHud(game.session, 'transit', s, null, BALANCE).w).toBe(0.4);
   });

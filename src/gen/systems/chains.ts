@@ -247,7 +247,8 @@ export function layChains(d: Draft, rng: Rng, o: ChainOptions): Chains | null {
     const inBand = (list: readonly Range[]) =>
       shells.filter((s) => list.some(([lo, hi]) => s.a - s.ring >= lo && s.a + s.ring <= hi));
     const gates = layGates(d, rng, gate, speed);
-    if (!o.openLane && !isLink(gates[0]!, gates[1]!)) continue;
+    // The first lane should have a way on. Wide central bodies may leave no such layout, so later tries go without.
+    if (!o.openLane && i < T.tries / 2 && !isLink(gates[0]!, gates[1]!)) continue;
     const outerShells = inBand(bands).slice(0, T.outerShells);
     const outer = walkOuter(rng, gates[2]!, outerShells, gates, o.outer ?? T.outer, speed);
     if (!outer) continue;

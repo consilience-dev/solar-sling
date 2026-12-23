@@ -7,10 +7,11 @@ import { ARCHETYPES, generateSystem, homeSystem } from '@/gen/systems';
 import type { ContentSource } from './content';
 import { withVariety } from './variety';
 
-/** Kinds whose generator is still a placeholder. The map does not offer them. */
-const UNBUILT: ReadonlySet<ArchetypeId> = new Set(
-  Object.values(ARCHETYPES).flatMap(({ id, isPlaceholder }) => (isPlaceholder ? [id] : [])),
-);
+/** Kinds the map does not offer: placeholders, and twin black holes until a good player can win medals there. */
+const HIDDEN: ReadonlySet<ArchetypeId> = new Set<ArchetypeId>([
+  'binaryBlackHole',
+  ...Object.values(ARCHETYPES).flatMap(({ id, isPlaceholder }) => (isPlaceholder ? [id] : [])),
+]);
 
 /** Names every stop after its final kind, because a name can hint at the kind. */
 function withNames(map: GalaxyMap): GalaxyMap {
@@ -37,7 +38,7 @@ export function generatedContent(balance: BalanceConfig): ContentSource {
     };
   };
   return {
-    map: (config) => withNames(withVariety(generateMap(config, balance), UNBUILT)),
+    map: (config) => withNames(withVariety(generateMap(config, balance), HIDDEN)),
     system(map, nodeId) {
       const node = map.nodes[nodeId]!;
       const ctx = context(map, nodeId);

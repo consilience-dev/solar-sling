@@ -26,6 +26,7 @@ describe('generated runs', () => {
   it('offers finished kinds only, each stop under a name of its own', () => {
     const { nodes } = content.map({ ...CONFIG, length: 'full' });
     for (const { archetype } of nodes) expect(ARCHETYPES[archetype].isPlaceholder).toBeFalsy();
+    expect(nodes.some((n) => n.archetype === 'binaryBlackHole')).toBe(false);
     expect(new Set(nodes.map((n) => n.name)).size).toBe(nodes.length);
     expect(nodes[0]!.name).toBe(HOME_SYSTEM_NAME);
   });
