@@ -23,6 +23,8 @@ void main() {
   vec3 tail = mix(vec3(0.03, 0.08, 0.6), vec3(0.26, 0.05, 1.1), uSpeed);
   vec3 c = mix(cool, tail, smoothstep(0.1, 0.85, t)) * body * life * streaks;
   c += mix(vec3(0.5, 1.3, 1.5), vec3(2.2, 2.7, 3.4), uSpeed) * core * (0.8 + 0.4 * flow);
+  // A deep blue skirt gives the trail an edge against bright skies.
+  c *= mix(1.0, 0.45, smoothstep(0.35, 0.8, x));
   float gain = vFade * (0.3 + 1.25 * uSpeed) * (1.0 + uBoost * 0.8);
   c *= gain;
   // Some coverage as well as light, so the trail still shows over a bright star.
