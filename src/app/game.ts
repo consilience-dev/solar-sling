@@ -97,12 +97,15 @@ export class Game implements GameContext {
     if (!sling) return 1;
     // On the line the speed swings up and down, so the pace stays with the speed of the grab.
     const pace = this.pace.follow(paceOf('transit', paceRapidity(sling), balance), dt);
-    const isHeld = sling.mode === ShipMode.Tethered;
+    // Braking around the central black hole is a long job, not a moment to aim at.
+    const isBraking = this.modeName === 'finale' && sling.tBody === 0;
+    const isHeld = sling.mode === ShipMode.Tethered && !isBraking;
     const omega = isHeld ? (C_SU * Math.tanh(sling.tWRel)) / sling.tRadius : 0;
     return this.pace.focused(pace, isHeld ? holdPace(omega, balance) : null, dt);
   }
 
-  private get isLoading(): boolean {
+  /** True while the picture of the current stage is not there yet. */
+  get isLoading(): boolean {
     if (this.modeName === 'cruise') return this.cruise.isLoading;
     if (this.modeName === 'finale') return this.finale.isLoading;
     return this.modeName === 'transit' && this.transit.isLoading;
