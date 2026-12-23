@@ -6,8 +6,8 @@ import { Vector3 } from 'three';
  */
 const TUNING = {
   /** How wide the world looks where the turn begins, and where it is whole, rad. */
-  from: (25 * Math.PI) / 180,
-  full: (100 * Math.PI) / 180,
+  from: (6 * Math.PI) / 180,
+  full: (45 * Math.PI) / 180,
   /** The view never rolls faster than this, rad/s, and eases into and out of it, 1/s. */
   most: Math.PI / 6,
   settle: 2,

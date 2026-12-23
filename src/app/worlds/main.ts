@@ -84,6 +84,11 @@ async function start(): Promise<void> {
       make('label', {}, 'Camera', camera),
       make('label', {}, down, 'A big world becomes down'),
       make('label', {}, stretch, 'Far planets look farther'),
+      make(
+        'p',
+        { className: 'note' },
+        'The path, the nose and the look back belong to this demo. In the real flight you steer, and look back with the right stick.',
+      ),
     ),
   );
 

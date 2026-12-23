@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { drawnRadius, halfAngle, type Reach, seenDistance } from './distance';
 import { type FlybyPoint, makeFlyby } from './flyby';
@@ -90,10 +90,10 @@ describe('the up of the view near a world', () => {
   const dt = 1 / 60;
 
   it('is left alone while the world looks small', () => {
-    expect(floorShare((24 * Math.PI) / 180)).toBe(0);
-    expect(floorShare((100 * Math.PI) / 180)).toBe(1);
+    expect(floorShare((5 * Math.PI) / 180)).toBe(0);
+    expect(floorShare((45 * Math.PI) / 180)).toBe(1);
     const g = new GravityUp();
-    for (let i = 0; i < 600; i++) g.update(sight, new Vector3(0, -1, 0), 0.3, dt);
+    for (let i = 0; i < 600; i++) g.update(sight, new Vector3(0, -1, 0), 0.09, dt);
     expect(g.up.y).toBeCloseTo(1, 6);
   });
 
@@ -107,6 +107,28 @@ describe('the up of the view near a world', () => {
       last.copy(g.up);
     }
     expect(g.up.angleTo(away)).toBeLessThan(0.02);
+  });
+
+  it('has the world of the demo as its floor 3 s before the lowest point', () => {
+    for (const lean of [0.05, 0.5]) {
+      const path = makeFlyby({ radius: R, height: 190, speed: 270, bend: 1.35, lean });
+      const point = { position: new Vector3(), velocity: new Vector3() };
+      const g = new GravityUp();
+      const away = new Vector3();
+      const way = new Vector3();
+      const last = new Vector3(0, 0, -1);
+      const turn = new Quaternion();
+      for (let i = 0; i <= 17 / dt; i++) {
+        path.at(-20 + i * dt, point);
+        way.copy(point.velocity).normalize();
+        if (i > 0) g.up.applyQuaternion(turn.setFromUnitVectors(last, way));
+        last.copy(way);
+        away.copy(point.position).normalize();
+        g.update(way, away, 2 * halfAngle(point.position.length(), R, REACH), dt);
+      }
+      away.addScaledVector(way, -away.dot(way)).normalize();
+      expect(g.up.angleTo(away)).toBeLessThan(0.05);
+    }
   });
 
   it('keeps to the side it began to turn to', () => {

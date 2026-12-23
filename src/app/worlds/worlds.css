@@ -70,6 +70,14 @@ body {
   flex: 1;
 }
 
+.bar .note {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 13px;
+  text-align: center;
+  opacity: 0.8;
+}
+
 .bar input {
   accent-color: #6ff2ff;
 }

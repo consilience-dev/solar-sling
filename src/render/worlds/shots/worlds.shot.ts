@@ -19,7 +19,7 @@ export default [
   world('1-far', -20),
   world('2-nearer', -10),
   world('3-near', -5.5),
-  world('4-close', -2.4),
+  world('4-close', -3),
   world('5-lowest', 0),
   world('6-leaving', 2.4),
   world('7-behind', 5),
