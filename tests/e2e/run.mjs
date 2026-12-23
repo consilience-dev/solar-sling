@@ -156,7 +156,7 @@ async function followTheGuide(page) {
   assert.equal((await transit()).t, t, 'the game stands still while the guide points');
   await page.keyboard.down('Space');
   await page.waitForFunction(() => window.__sling.state().transit.mode === 1);
-  await stop('Look at our speed');
+  await stop('The arrow is green');
   await page.waitForTimeout(600);
   await page.keyboard.up('Space');
   await stop('This is the goal');
