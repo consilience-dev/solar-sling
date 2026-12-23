@@ -91,7 +91,8 @@ function SpeedBlock() {
 
 function NamesBlock() {
   const system = useHud((h) => h.systemName);
-  const region = useHud((h) => h.regionName);
+  // The last stop is called the same as its region.
+  const region = useHud((h) => (h.regionName === h.systemName ? '' : h.regionName));
   const passed = useHud((h) => h.ringsPassed).value;
   const total = useHud((h) => (h.mode === 'cruise' ? h.ringsTotal : 0)).value;
   const cruising = useHud((h) => h.mode === 'cruise').value;
@@ -144,6 +145,10 @@ function JourneyBlock() {
   const ship = useHud((h) => formatInt(h.shipYears));
   const galaxy = useHud((h) => formatInt(h.galaxyYears));
   const score = useHud((h) => formatInt(h.score));
+  // Points are counted at the end of a stage. A zero before that looks like failure.
+  const hasScore = useHud((h) => h.score > 0).value;
+  // The clocks run apart between the stars. In a system they only take up room.
+  const cruising = useHud((h) => h.mode === 'cruise').value;
   return (
     <div class="hud-journey">
       <section class="hud-block" aria-label="Journey">
@@ -152,16 +157,24 @@ function JourneyBlock() {
         </p>
         <p class="hud-label">to Sgr A*</p>
         <dl class="hud-clocks">
-          <dt>Ship time</dt>
-          <dd>
-            <span class="ui-num">{ship}</span> yr
-          </dd>
-          <dt>Galaxy time</dt>
-          <dd>
-            <span class="ui-num">{galaxy}</span> yr
-          </dd>
-          <dt>Score</dt>
-          <dd class="ui-num">{score}</dd>
+          {cruising && (
+            <>
+              <dt>Ship time</dt>
+              <dd>
+                <span class="ui-num">{ship}</span> yr
+              </dd>
+              <dt>Galaxy time</dt>
+              <dd>
+                <span class="ui-num">{galaxy}</span> yr
+              </dd>
+            </>
+          )}
+          {hasScore && (
+            <>
+              <dt>Score</dt>
+              <dd class="ui-num">{score}</dd>
+            </>
+          )}
         </dl>
       </section>
       <button
@@ -218,7 +231,11 @@ function HeatDial() {
         <span class="ui-num">{heatText}</span>
         <small>{hot ? 'HOT' : 'heat'}</small>
       </span>
-      {tethered && <span class="hud-dial-tether">tether</span>}
+      {tethered && (
+        <span class={`hud-dial-tether ${straining ? 'is-straining' : ''}`}>
+          {straining ? 'LET GO!' : 'tether'}
+        </span>
+      )}
     </div>
   );
 }
@@ -405,9 +422,8 @@ function CargoBlock() {
 
 /** The flight display for Transit, Cruise and the finale. */
 export function Hud() {
-  const mode = useHud((h) => h.mode).value;
   return (
-    <div class="hud" data-mode={mode}>
+    <div class="hud">
       <SpeedBlock />
       <NamesBlock />
       <JourneyBlock />

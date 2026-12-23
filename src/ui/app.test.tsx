@@ -80,6 +80,17 @@ describe('pause', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('asks for a click while the page cannot hear the keyboard', async () => {
+    const hint = () => root.querySelector('.title-focus');
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    await act(() => void window.dispatchEvent(new Event('blur')));
+    expect(hint()).not.toBeNull();
+    hasFocus.mockReturnValue(true);
+    await act(() => void window.dispatchEvent(new Event('focus')));
+    expect(hint()).toBeNull();
+    hasFocus.mockRestore();
+  });
+
   it('never pauses the title', async () => {
     const pause = vi.spyOn(store.actions, 'pause');
     await press('Escape');

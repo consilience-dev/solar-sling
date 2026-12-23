@@ -33,6 +33,17 @@ describe('toasts', () => {
     expect(shown()).toEqual([]);
   });
 
+  it('says once that the tank is full instead of adding nothing', async () => {
+    await act(() => {
+      pushPickup(ui.store, 'fuel', 0);
+      pushPickup(ui.store, 'fuel', 0);
+      pushPickup(ui.store, 'scrap', 0);
+    });
+    expect(shown()).toEqual(['Tank full']);
+    await act(() => pushPickup(ui.store, 'fuel', 3));
+    expect(ui.store.toasts.value.at(-1)).toMatchObject({ text: 'Fuel', detail: '+3' });
+  });
+
   it('praises braking in the finale, whatever the quality of the release', async () => {
     const release = (dw: number): GameEvent => ({
       type: 'tetherRelease',
