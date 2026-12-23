@@ -10,9 +10,15 @@ const TUNING = {
   mouseFull: 0.75,
   /** Touch drag in CSS pixels that gives full deflection. */
   touchFullPx: 90,
-  /** Seconds a key takes to reach full deflection in the flight mode, and to let go of it. */
-  keyRise: 0.15,
-  keyFall: 0.1,
+  /**
+   * Seconds a key takes to reach full deflection in the flight mode, and to let go of it. Short, because
+   * the simulation eases the turn itself (`cruise.steerResponse`): a longer ramp here smooths twice.
+   */
+  keyRise: 0.05,
+  keyFall: 0.025,
+  /** Seconds that one notch of the mouse wheel reels, and the most that can be stored up. */
+  wheelNotch: 0.12,
+  wheelMax: 0.5,
 };
 
 /** Moves `value` one tick toward `target`: a tap is a nudge, a held key is full deflection. */
@@ -21,6 +27,9 @@ export function rampKey(value: number, target: number): number {
   const step = DT / (isRising ? TUNING.keyRise : TUNING.keyFall);
   return value < target ? Math.min(target, value + step) : Math.max(target, value - step);
 }
+
+/** TransitInput with the reel always filled in: 1 pulls the line in, -1 lets it out. */
+export type SlingInput = TransitInput & { reel: number };
 
 /** CruiseInput with the dodge always filled in. */
 export type FlightInput = CruiseInput & { dodge: boolean };
@@ -44,6 +53,8 @@ export class InputState {
   private readonly tapped = new Set<string>();
   private primary = false;
   private primaryTapped = false;
+  /** Like `primaryTapped`, but only for the mouse. */
+  private clickTapped = false;
   private secondTapped = false;
   private secondary = false;
   private secondaryTapped = false;
@@ -51,12 +62,16 @@ export class InputState {
   private sideTapped = 0;
   private targetCamTapped = false;
   private touching = false;
+  /** Seconds of reeling left from the mouse wheel, negative to let line out. */
+  private wheelLeft = 0;
   private dragX = 0;
   private dragY = 0;
   /** Null until the mouse moves in the current mode, so keyboard players are not steered by a parked mouse. */
   private mouse: { x: number; y: number } | null = null;
   private keyYaw = 0;
   private keyPitch = 0;
+  /** The dodge was down on the last flight tick, so only a fresh press is given a direction. */
+  private dodgeHeld = false;
   private padAxes: readonly number[] = [];
   private readonly padDown = new Set<number>();
   private readonly padTapped = new Set<number>();
@@ -78,6 +93,7 @@ export class InputState {
   pointer(isDown: boolean, touch: boolean): void {
     this.primary = isDown;
     if (isDown) this.primaryTapped = true;
+    if (isDown && !touch) this.clickTapped = true;
     this.touching = isDown && touch;
     this.dragX = 0;
     this.dragY = 0;
@@ -93,8 +109,24 @@ export class InputState {
     if (isDown) this.secondaryTapped = true;
   }
 
+  /** One notch of the mouse wheel: 1 reels in, -1 lets line out. */
+  wheel(direction: number): void {
+    const sum = this.wheelLeft + direction * TUNING.wheelNotch;
+    this.wheelLeft = Math.min(TUNING.wheelMax, Math.max(-TUNING.wheelMax, sum));
+  }
+
   doubleTap(side: -1 | 1): void {
     this.sideTapped = side;
+  }
+
+  /** True when a key, button or finger was pressed since the last call. The press is used up. */
+  takeSkip(): boolean {
+    const pressed = this.tapped.size > 0 || this.primaryTapped || this.padTapped.size > 0;
+    this.tapped.clear();
+    this.primaryTapped = false;
+    this.clickTapped = false;
+    this.padTapped.clear();
+    return pressed;
   }
 
   /** True once per press of the target cam toggle. */
@@ -139,9 +171,11 @@ export class InputState {
     this.secondary = false;
     this.targetCamTapped = false;
     this.touching = false;
+    this.wheelLeft = 0;
     this.mouse = null;
     this.keyYaw = 0;
     this.keyPitch = 0;
+    this.dodgeHeld = false;
     this.padAxes = [];
     // The press that closed a menu is still held, and may not have been read yet.
     for (const button of this.padDown) this.padStale.add(button);
@@ -149,26 +183,38 @@ export class InputState {
     this.endTick();
   }
 
-  readTransit(out: TransitInput): void {
+  readTransit(out: SlingInput): void {
     const keys = this.bindings.transit;
     out.anchor = this.held(keys.anchor) || this.primary || this.primaryTapped || this.button(PAD.a);
     out.steer = this.axis(keys.left, keys.right) || this.stick(0);
-    out.boost =
-      this.held(keys.boost) ||
-      this.secondTapped ||
-      this.button(PAD.x) ||
-      this.button(PAD.rightTrigger);
+    out.boost = this.boosts(keys.boost);
+    out.reel = this.reel();
     this.endTick();
+  }
+
+  /** Keys, then the right stick, then a finger dragged up or down, then the wheel. */
+  private reel(): number {
+    const keys = this.bindings.transit;
+    const direct = this.axis(keys.reelOut, keys.reelIn) || -this.stick(3);
+    if (direct !== 0) return direct;
+    if (this.touching) {
+      const drag = -this.dragY / TUNING.touchFullPx;
+      return Math.min(1, Math.max(-1, drag));
+    }
+    const side = Math.sign(this.wheelLeft);
+    this.wheelLeft = side * Math.max(0, Math.abs(this.wheelLeft) - DT);
+    return side;
   }
 
   readCruise(out: FlightInput): void {
     const keys = this.bindings.cruise;
     const dodge =
       this.held(keys.dodge) ||
-      this.secondary ||
-      this.secondaryTapped ||
+      // A finger on the screen steers. It dodges with a double tap.
+      (this.primary && !this.touching) ||
+      this.clickTapped ||
       this.sideTapped !== 0 ||
-      this.button(PAD.b) ||
+      this.button(PAD.a) ||
       this.button(PAD.rightShoulder);
     const keyX = this.axis(keys.left, keys.right);
     const keyY = this.axis(keys.down, keys.up);
@@ -191,18 +237,36 @@ export class InputState {
       pitch = 0;
     }
     const size = Math.hypot(yaw, pitch);
-    const scale = size > 1 ? 1 / size : 1;
+    // A fresh dodge always answers: a faint direction counts in full, and none at all hops up.
+    const isFreshDodge = dodge && !this.dodgeHeld;
+    this.dodgeHeld = dodge;
+    const scale = size > 1 || (isFreshDodge && size > 0) ? 1 / size : 1;
     out.yaw = yaw * scale;
     out.pitch = pitch * scale * (this.invertY ? -1 : 1);
-    out.boost = this.held(keys.boost) || this.secondTapped || this.button(PAD.a);
+    if (isFreshDodge && size === 0) out.pitch = 1;
+    out.boost = this.boosts(keys.boost);
     out.dodge = dodge;
     this.endTick();
+  }
+
+  /** Boost is on the same buttons in both modes: the keys, the second finger, the right mouse button, B, X, RT. */
+  private boosts(keys: readonly string[]): boolean {
+    return (
+      this.held(keys) ||
+      this.secondTapped ||
+      this.secondary ||
+      this.secondaryTapped ||
+      this.button(PAD.b) ||
+      this.button(PAD.x) ||
+      this.button(PAD.rightTrigger)
+    );
   }
 
   private endTick(): void {
     this.tapped.clear();
     this.padTapped.clear();
     this.primaryTapped = false;
+    this.clickTapped = false;
     this.secondTapped = false;
     this.secondaryTapped = false;
     this.sideTapped = 0;

@@ -271,9 +271,6 @@
   box-shadow: 0 calc(3 * var(--u)) 0 #160b32;
   color: var(--sheet-ink);
 }
-.map-choice.is-selected .map-kind {
-  color: inherit;
-}
 .map-disc .map-lifering {
   position: absolute;
   top: 0;
@@ -288,6 +285,9 @@
 }
 .is-near .map-kind {
   font-size: var(--fs-14);
+}
+.map-choice.is-selected .map-kind {
+  color: inherit;
 }
 .is-far {
   --disc: calc(33 * var(--u));
@@ -324,6 +324,10 @@
   min-width: 11px;
   min-height: 11px;
   fill: currentColor;
+}
+.map-stars .map-star {
+  width: calc(21 * var(--u));
+  height: calc(21 * var(--u));
 }
 .map-visit .map-star {
   width: 72%;
@@ -493,10 +497,6 @@
   gap: var(--s-1);
   color: var(--c-snacks);
   font-size: var(--fs-20);
-}
-.map-stars .map-star {
-  width: calc(21 * var(--u));
-  height: calc(21 * var(--u));
 }
 .map-header h1 {
   color: var(--cream);

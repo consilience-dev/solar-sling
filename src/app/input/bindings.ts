@@ -1,6 +1,13 @@
 /** Keyboard codes per action. Plain data, so a settings screen can replace any entry. */
 export interface Bindings {
-  transit: { anchor: string[]; left: string[]; right: string[]; boost: string[] };
+  transit: {
+    anchor: string[];
+    left: string[];
+    right: string[];
+    boost: string[];
+    reelIn: string[];
+    reelOut: string[];
+  };
   cruise: {
     left: string[];
     right: string[];
@@ -12,20 +19,23 @@ export interface Bindings {
   };
 }
 
+/** One layout for both modes: Space is the main action (anchor, dodge) and Shift boosts. */
 export const DEFAULT_BINDINGS: Bindings = {
   transit: {
     anchor: ['Space'],
     left: ['KeyA', 'ArrowLeft'],
     right: ['KeyD', 'ArrowRight'],
-    boost: ['KeyW', 'ArrowUp', 'ShiftLeft', 'ShiftRight'],
+    boost: ['ShiftLeft', 'ShiftRight'],
+    reelIn: ['KeyW', 'ArrowUp'],
+    reelOut: ['KeyS', 'ArrowDown'],
   },
   cruise: {
     left: ['KeyA', 'ArrowLeft'],
     right: ['KeyD', 'ArrowRight'],
     up: ['KeyW', 'ArrowUp'],
     down: ['KeyS', 'ArrowDown'],
-    boost: ['Space'],
-    dodge: ['ShiftLeft', 'ShiftRight'],
+    boost: ['ShiftLeft', 'ShiftRight'],
+    dodge: ['Space'],
     targetCam: ['KeyC'],
   },
 };

@@ -6,7 +6,7 @@ import type {
   TransitPolicy,
   TransitState,
 } from '@/contracts';
-import { type FlightInput, InputState } from './state';
+import { type FlightInput, InputState, type SlingInput } from './state';
 import { type Tape, TapePlayer, TapeRecorder } from './tape';
 
 /** A tape for either mode, or for a whole run: `transit` and `cruise` runs are consumed separately. */
@@ -21,17 +21,17 @@ export interface GameTape {
  */
 export class InputSource {
   readonly devices = new InputState();
-  readonly transit: TransitInput = { anchor: false, steer: 0, boost: false };
+  readonly transit: SlingInput = { anchor: false, steer: 0, boost: false, reel: 0 };
   readonly cruise: FlightInput = { yaw: 0, pitch: 0, boost: false, dodge: false };
 
-  private scripted: Partial<TransitInput & FlightInput> | null = null;
+  private scripted: Partial<SlingInput & FlightInput> | null = null;
   private transitTape: TapePlayer<TransitInput> | null = null;
   private cruiseTape: TapePlayer<CruiseInput> | null = null;
   private transitLog = new TapeRecorder<TransitInput>();
   private cruiseLog = new TapeRecorder<CruiseInput>();
 
   /** Merges into the scripted input. Null hands control back to the devices. */
-  script(partial: Partial<TransitInput & FlightInput> | null): void {
+  script(partial: Partial<SlingInput & FlightInput> | null): void {
     this.scripted = partial && { ...this.scripted, ...partial };
   }
 
@@ -50,17 +50,19 @@ export class InputSource {
     this.cruiseLog = new TapeRecorder();
   }
 
-  readTransit(state: TransitState, pilot: TransitPolicy | null): TransitInput {
+  readTransit(state: TransitState, pilot: TransitPolicy | null): SlingInput {
     const out = this.transit;
     out.anchor = false;
     out.steer = 0;
     out.boost = false;
+    out.reel = 0;
     if (!this.transitTape?.read(out)) {
       if (pilot) pilot.act(state, out);
       else if (this.scripted) {
         out.anchor = this.scripted.anchor ?? false;
         out.steer = this.scripted.steer ?? 0;
         out.boost = this.scripted.boost ?? false;
+        out.reel = this.scripted.reel ?? 0;
       } else this.devices.readTransit(out);
     }
     this.transitLog.push(out);

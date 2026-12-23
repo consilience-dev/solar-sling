@@ -210,6 +210,7 @@ export const sunlike: ArchetypeDef = {
 /** A playable placeholder: a Sun-like system in this archetype's colours. */
 export const stubOf = (look: Look): ArchetypeDef => ({
   id: look.id,
+  isPlaceholder: true,
   generate: (rng, p) => generateSunlike(rng, p, look),
   fallback: (p) => fallbackSunlike(p, look),
 });

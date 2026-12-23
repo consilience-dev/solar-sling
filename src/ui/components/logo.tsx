@@ -15,7 +15,8 @@ const PAINT = {
   tealDark: '#2b9dbb',
   hull: '#b9b2e4',
   hullDark: '#5d55a6',
-  crew: ['#a8f0b8', '#9fd8ff', '#ff9fb8'],
+  /** Zib, Blorp and Moxa, in the colours of `components/crew`. */
+  crew: { zib: '#6fbf4a', blorp: '#ef7a3c', moxa: '#9a5fd0' },
 } as const;
 
 const TUNING = {
@@ -303,18 +304,19 @@ export function Logo() {
           stroke-width="3"
           stroke-linecap="round"
         />
+        {/* Moxa stands tall at the back with her one eye; Zib and Blorp lean on the sill. */}
         <g stroke-width="3.6">
-          <circle cx="-12" cy="-12" r="7.5" fill={PAINT.crew[0]} />
-          <circle cx="12" cy="-12" r="7.5" fill={PAINT.crew[1]} />
-          <circle cx="0" cy="-20" r="8.5" fill={PAINT.crew[2]} />
+          <path d="M-8 -9C-9 -24 -6 -31 0 -31S9 -24 8 -9Z" fill={PAINT.crew.moxa} />
+          <circle cx="-13" cy="-11" r="7.5" fill={PAINT.crew.zib} />
+          <circle cx="13" cy="-11" r="7.5" fill={PAINT.crew.blorp} />
         </g>
+        <circle cx="0" cy="-23" r="4.4" fill={PAINT.cream} stroke="none" />
         <g fill={PAINT.ink} stroke="none">
-          <circle cx="-14.5" cy="-13" r="1.7" />
-          <circle cx="-9.5" cy="-13" r="1.7" />
-          <circle cx="9.5" cy="-13" r="1.7" />
-          <circle cx="14.5" cy="-13" r="1.7" />
-          <circle cx="-3" cy="-21" r="2" />
-          <circle cx="3" cy="-21" r="2" />
+          <circle cx="0.6" cy="-22.6" r="2.2" />
+          <circle cx="-15.5" cy="-12" r="1.7" />
+          <circle cx="-10.5" cy="-12" r="1.7" />
+          <circle cx="10.5" cy="-12" r="1.7" />
+          <circle cx="15.5" cy="-12" r="1.7" />
         </g>
         <g fill={PAINT.mustard} stroke="none">
           <circle cx="-35" cy="19.5" r="3.4" />

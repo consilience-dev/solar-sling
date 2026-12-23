@@ -17,20 +17,21 @@
 
 ## Commands
 
-| Command                                      | Does                                                          |
-| -------------------------------------------- | ------------------------------------------------------------- |
-| `npm run dev`                                | Vite dev server                                               |
-| `npm run build`                              | production build to `dist/`, then checks it is self-contained |
-| `npm run typecheck`                          | `tsc --noEmit`                                                |
-| `npm run lint` / `npm run format`            | Biome check / Biome fix                                       |
-| `npm run boundaries`                         | import boundary and purity check                              |
-| `npm run test`                               | Vitest                                                        |
-| `npm run shots -- --filter <id> --scale 0.5` | renders shots to `out/shots/*.png` with `report.json`         |
-| `npm run e2e`                                | boots the built game in headless Chrome                       |
-| `npm run balance` / `npm run certify`        | placeholders until the bots items land                        |
-| `npm run doctor`                             | versions, WebGL2 support, CPU, memory                         |
-| `npm run verify`                             | typecheck, lint, boundaries, test, build (the gate)           |
-| `npm run verify:full`                        | verify, all shots, e2e                                        |
+| Command                                      | Does                                                               |
+| -------------------------------------------- | ------------------------------------------------------------------ |
+| `npm run dev`                                | Vite dev server                                                    |
+| `npm run build`                              | production build to `dist/`, then checks it is self-contained      |
+| `npm run typecheck`                          | `tsc --noEmit`                                                     |
+| `npm run lint` / `npm run format`            | Biome check / Biome fix                                            |
+| `npm run boundaries`                         | import boundary and purity check                                   |
+| `npm run test`                               | Vitest                                                             |
+| `npm run shots -- --filter <id> --scale 0.5` | renders shots to `out/shots/*.png` with `report.json`              |
+| `npm run strips`                             | renders the transitions and lays them out in `out/shots/sheet.png` |
+| `npm run e2e`                                | boots the built game in headless Chrome                            |
+| `npm run balance` / `npm run certify`        | placeholders until the bots items land                             |
+| `npm run doctor`                             | versions, WebGL2 support, CPU, memory                              |
+| `npm run verify`                             | typecheck, lint, boundaries, test, build (the gate)                |
+| `npm run verify:full`                        | verify, all shots, e2e                                             |
 
 ## Adding a shot
 

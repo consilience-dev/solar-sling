@@ -15,7 +15,7 @@ import { C_SU } from '@/contracts/units';
 import { atan2, cosh, hypot, lerp, makeRng, PI, sinh, TAU } from '@/core';
 import { type Cast, castBody, chainPickups } from './cast';
 import { layChains, passBeside } from './chains';
-import { turnUntilSurvivable } from './checks';
+import { type CheckOptions, chainFallback, turnUntilSurvivable } from './checks';
 import {
   addBody,
   aimBody,
@@ -38,7 +38,6 @@ import {
 } from './kit';
 import {
   between,
-  chainFallback,
   corewardLine,
   laneOffset,
   outwardLine,
@@ -353,7 +352,15 @@ function layOut(rng: Rng, p: GenParams): SystemSpec | null {
 
 const generate = (rng: Rng, p: GenParams): SystemSpec => layOut(rng, p) ?? fallback(p);
 
-const fallback = (p: GenParams): SystemSpec => chainFallback(p, layOut, plain);
+const CHECKS: CheckOptions = { idleShipLives: true };
+
+const fallback = (p: GenParams): SystemSpec =>
+  chainFallback(
+    p,
+    CHECKS,
+    (rng, q) => layOut(rng, q) ?? plain(q),
+    () => plain(p),
+  );
 
 /** The knots start further round, until no lane destroys a ship that does nothing. */
 const plain = (p: GenParams): SystemSpec => turnUntilSurvivable(p, (turn) => fixed(p, turn));
@@ -392,7 +399,7 @@ function fixed(p: GenParams, turn: number): SystemSpec {
 
 export const supernovaRemnant: ArchetypeDef = {
   id: 'supernovaRemnant',
-  checks: { idleShipLives: true },
+  checks: CHECKS,
   generate,
   fallback,
 };

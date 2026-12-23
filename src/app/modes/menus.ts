@@ -1,6 +1,6 @@
 import { derive, makeRng } from '@/core';
 import { run as runLogic } from '@/sim';
-import { seat } from '@/ui/screens/ending/state';
+import { bests, seat } from '@/ui/screens/ending/state';
 import { EMPTY_HUD, menuHud } from '../hud';
 import type { GameContext, Mode } from '../types';
 
@@ -14,6 +14,7 @@ const nothing = () => {};
 export const titleMode = (game: GameContext): Mode => ({
   enter() {
     game.deps.store.hud.value = { ...EMPTY_HUD, mode: 'title' };
+    game.deps.moves.over('title');
   },
   tick: nothing,
   frame: nothing,
@@ -59,7 +60,7 @@ export function mapMode(game: GameContext): MapMode {
       autoplay.restart();
       game.deps.content.beforeChoice?.(map, run);
       game.publish();
-      game.deps.store.hud.value = menuHud(game.session, 'map');
+      game.deps.store.hud.value = menuHud(game.session, 'map', game.deps.balance);
     },
     tick: autoplay.tick,
     frame: nothing,
@@ -70,6 +71,8 @@ export function mapMode(game: GameContext): MapMode {
 
 export interface UpgradeMode extends Mode {
   choose(card: number | null): void;
+  /** Pays for new cards, if the offer allows it. */
+  reroll(): void;
 }
 
 export function upgradeMode(game: GameContext): UpgradeMode {
@@ -77,11 +80,22 @@ export function upgradeMode(game: GameContext): UpgradeMode {
     const { run } = game.session;
     if (card !== null && !run.offer?.cards[card]) return;
     const accepted = runLogic.acceptCard(run, card, game.deps.balance);
-    game.deps.store.hud.value = menuHud(game.session, 'upgrade');
+    game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.deps.balance);
     if (run.phase === 'upgrade') game.publish();
     else game.followRun();
     // Last, because opening the map clears older messages.
     if (accepted && card !== null) game.deps.crew.say('upgrade');
+  };
+  const reroll = () => {
+    const { run, spec } = game.session;
+    const { reroll: price } = run.offer ?? {};
+    if (!price) return;
+    // Every draw has its own stream, and a run that is continued later gets the same one.
+    const { config, history, res } = run;
+    const rng = makeRng(derive(config.seed, 'reroll', history.length, res.scrap, price.scrap));
+    if (!runLogic.rerollOffer(run, spec!, rng, game.deps.balance)) return;
+    game.publish();
+    game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.deps.balance);
   };
   const autoplay = patient(game, () => {
     const card = game.session.run.offer?.cards.findIndex((c) => c.affordable) ?? -1;
@@ -89,28 +103,36 @@ export function upgradeMode(game: GameContext): UpgradeMode {
   });
   return {
     enter() {
-      const { run, spec } = game.session;
+      const { run, map } = game.session;
+      // A run that was continued comes here without having flown the system.
+      game.session.spec ??= game.deps.content.system(map, run.nodeId);
+      const { spec } = game.session;
       autoplay.restart();
       // Each stage draws from its own stream, so a run that is continued later sees the same cards.
       const rng = makeRng(derive(run.config.seed, 'offers', run.history.length));
-      if (!run.offer) runLogic.makeOffer(run, spec!, rng, game.deps.balance);
+      if (!run.offer) runLogic.makeOffer(run, spec, rng, game.deps.balance);
       game.publish();
-      game.deps.store.hud.value = menuHud(game.session, 'upgrade');
-      if (spec!.archetype === 'outpost') game.deps.crew.say('outpost', spec);
+      game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.deps.balance);
+      if (spec.archetype === 'outpost') game.deps.crew.say('outpost', spec);
     },
     tick: autoplay.tick,
     frame: nothing,
     exit: nothing,
     choose,
+    reroll,
   };
 }
 
 export const endingMode = (game: GameContext): Mode => ({
   enter() {
-    const { run, map } = game.session;
+    const { run, map, progress } = game.session;
+    game.deps.tally.publish();
+    // The records from before this run, so the ending can say that they fell.
+    bests.value = progress?.bestsFor(run.config) ?? { score: null, daily: null };
+    progress?.end(run, map);
     seat.value = run.status === 'won' ? runLogic.tableFor(run, map, game.deps.balance) : null;
     game.publish();
-    game.deps.store.hud.value = menuHud(game.session, 'ending');
+    game.deps.store.hud.value = menuHud(game.session, 'ending', game.deps.balance);
     game.deps.crew.ending(game.session.run);
   },
   tick: nothing,

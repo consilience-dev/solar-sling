@@ -1,4 +1,4 @@
-import type { ComponentChildren, JSX } from 'preact';
+import type { JSX } from 'preact';
 import type { HintId, Speaker } from '@/content';
 
 /** Small drawings for the crew's notes, in the game's reserved colours. The box is 72 units wide. */
@@ -271,7 +271,7 @@ export function HintPicture({ id }: { id: HintId }) {
   );
 }
 
-const Eye = ({ x, y, r }: { x: number; y: number; r: number }) => (
+const _Eye = ({ x, y, r }: { x: number; y: number; r: number }) => (
   <>
     <circle cx={x} cy={y} r={r} fill="#fff" />
     <circle cx={x + r * 0.15} cy={y} r={r * 0.52} fill={INK} />
@@ -279,55 +279,5 @@ const Eye = ({ x, y, r }: { x: number; y: number; r: number }) => (
 );
 
 /** Zib has one big eye and an antenna, Moxa has glasses, Blorp is mostly mouth. */
-const FACES: Record<Speaker, { name: string; face: ComponentChildren }> = {
-  pilot: {
-    name: 'Zib',
-    face: (
-      <>
-        <path {...line} stroke="#8ff0b8" stroke-width="2.5" d="M20 10V4" />
-        <circle cx="20" cy="4" r="2.5" fill={SNACKS} />
-        <ellipse cx="20" cy="23" rx="14" ry="14" fill="#8ff0b8" />
-        <Eye x={20} y={20} r={7} />
-        <path {...line} stroke={INK} stroke-width="2" d="M14 31q6 4 12 0" />
-      </>
-    ),
-  },
-  navigator: {
-    name: 'Moxa',
-    face: (
-      <>
-        <path d="M6 12 14 6h12l8 6v14q-3 12-14 12T6 26z" fill="#c9a8ff" />
-        <Eye x={13} y={20} r={4.5} />
-        <Eye x={27} y={20} r={4.5} />
-        <g fill="none" stroke={INK} stroke-width="1.8">
-          <circle cx="13" cy="20" r="5.6" />
-          <circle cx="27" cy="20" r="5.6" />
-          <path d="M18.600 19h2.800" />
-        </g>
-        <path {...line} stroke={INK} stroke-width="2" d="M16 32h8" />
-      </>
-    ),
-  },
-  hungry: {
-    name: 'Blorp',
-    face: (
-      <>
-        <path d="M4 26Q4 8 20 8t16 18-16 12S4 40 4 26z" fill="#ffb27a" />
-        <Eye x={13} y={15} r={3.8} />
-        <Eye x={26} y={14} r={4.6} />
-        <path d="M9 23h22q-1 11-11 11T9 23z" fill={INK} />
-        <path d="M13 23h5v3.500zM22 23h5l-2.500 3.500z" fill="#fff" />
-        <ellipse cx="20" cy="31.500" rx="5" ry="2.200" fill={LOSS} />
-      </>
-    ),
-  },
-};
-export const speakerName = (speaker: Speaker): string => FACES[speaker].name;
-
-export function Portrait({ speaker }: { speaker: Speaker }) {
-  return (
-    <svg class="tut-portrait" viewBox="0 0 40 40" aria-hidden="true">
-      {FACES[speaker].face}
-    </svg>
-  );
-}
+const NAMES: Record<Speaker, string> = { pilot: 'Zib', navigator: 'Moxa', hungry: 'Blorp' };
+export const speakerName = (speaker: Speaker): string => NAMES[speaker];

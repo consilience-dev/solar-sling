@@ -21,7 +21,7 @@ const PROFILE: Record<ArchetypeId, [boost: number, region: RegionId, loot: Resou
   pulsar: [1.6, 'scutumArm', ['exotic']],
   blackHole: [1.6, 'normaArm', ['exotic']],
   xrayBinary: [1.8, 'bulge', ['exotic', 'fuel']],
-  binaryBlackHole: [2.5, 'cmz', ['exotic']],
+  binaryBlackHole: [1.5, 'cmz', ['exotic']],
   cluster: [1.3, 'nuclearCluster', ['scrap', 'snacks', 'boost']],
   outpost: [0, 'scutumArm', []],
   sgrA: [1, 'sgrA', []],

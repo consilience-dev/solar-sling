@@ -71,11 +71,12 @@ export async function playRun(page, url) {
   assert.equal(end.run.layer, end.run.layers - 1);
   assert.equal(end.run.stages, 4);
 
-  await playByHand(page);
+  await playByHand(page, url);
+  await continueAfterReload(page);
 }
 
 /** The same start again with a real mouse and keyboard and the real clock. */
-async function playByHand(page) {
+async function playByHand(page, url) {
   const mode = () => page.evaluate(() => window.__sling.mode());
   await page.evaluate(() => {
     window.__sling.autoplay(false);
@@ -86,14 +87,21 @@ async function playByHand(page) {
     .last()
     .click();
   assert.equal(await mode(), 'title');
+  // From here on the real galaxy, whose home system is the one the lesson is made for.
+  await page.goto(url);
+  await page.waitForFunction(() => window.__sling?.ready === true);
   await page.getByRole('button', { name: /new run/i }).click();
-  await page.waitForFunction(() => window.__sling.state().choosingLane);
-  await page.getByRole('button', { name: /centre lane/i }).click();
+  // A new player gets the lesson, which enters through the centre lane by itself.
+  await page.getByText(/skip/i).first().waitFor();
+  await page.keyboard.press('KeyT');
   await page.waitForFunction(() => window.__sling.state().transit?.t > 0.1);
   const before = await page.evaluate(() => window.__sling.state());
   await page.keyboard.down('KeyD');
-  // Game time, because a slow machine may not draw a single frame in a fixed part of a second.
-  await page.waitForFunction((t) => window.__sling.state().transit.t > t + 0.3, before.transit.t);
+  // Counted in game time: without a GPU a single frame can take longer than any fixed wait.
+  await page.waitForFunction(
+    (from) => window.__sling.state().transit.t > from + 0.4,
+    before.transit.t,
+  );
   await page.keyboard.up('KeyD');
   const after = await page.evaluate(() => window.__sling.state());
   assert.ok(after.transit.x > before.transit.x, 'D steers to the right');
@@ -105,17 +113,32 @@ async function playByHand(page) {
   assert.equal(await page.evaluate(() => window.__sling.state().transit.t), held, 'Escape pauses');
 }
 
+/** Reloads in mid-flight: the run must still be there, for the price of a tow. */
+async function continueAfterReload(page) {
+  const run = () => page.evaluate(() => window.__sling.state().run);
+  const before = await run();
+  await page.reload();
+  await page.waitForFunction(() => window.__sling?.ready === true);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.waitForFunction(() => window.__sling.mode() === 'transit');
+  const after = await run();
+  assert.deepEqual(after.config, before.config);
+  assert.equal(after.res.hull, before.res.hull - 1, 'leaving in mid-flight costs a tow');
+}
+
 /** The game is published inside a sandboxed frame that may not submit forms. */
 export async function startInSandbox(page, url) {
   await page.goto(url);
   await page.evaluate((src) => {
+    // Without what the earlier run saved, so this is a new player again.
+    localStorage.clear();
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
     frame.src = src;
     document.body.replaceChildren(frame);
-  }, `${url}?layers=4`);
+  }, url);
   const frame = page.frameLocator('iframe');
   // Clicked by script, because the frame's size does not matter here.
   await frame.getByRole('button', { name: 'New Run' }).evaluate((button) => button.click());
-  await frame.getByRole('button', { name: /centre lane/i }).waitFor();
+  await frame.getByText(/skip/i).first().waitFor();
 }

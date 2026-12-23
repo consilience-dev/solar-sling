@@ -141,7 +141,7 @@ function laneCard(game: Game): Card {
       ? ['Slow down and hold on to the diner until the ring fills. That is where the food is.']
       : [
           'Hold Space or the mouse button near a world to swing around it. Let go to fly off.',
-          'Leave in the direction the world is moving to gain speed. A and D steer, W boosts.',
+          'Leave in the direction the world is moving to gain speed. W and S reel the line in and out, A and D steer, Shift boosts.',
         ];
   return {
     title: `Entering ${spec.name}`,

@@ -530,7 +530,7 @@ function Placemat({ map, run, layout }: { map: GalaxyMap; run: RunState; layout:
     if (!region || region === before || outer === undefined || k <= run.layer + 1) return [];
     // The border runs between two rows of systems, clear of both.
     const d = ((reach[k] ?? 0) + outer) / 2;
-    return outer - (reach[k] ?? 0) > TUNING.ringRoom ? [{ region, d, k }] : [];
+    return outer - (reach[k] ?? 0) > TUNING.ringRoom ? [{ region, d }] : [];
   });
   return (
     <svg
