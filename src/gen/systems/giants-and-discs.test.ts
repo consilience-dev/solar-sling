@@ -4,12 +4,14 @@ import type { ArchetypeId } from '@/contracts/galaxy';
 import type { BodySpec, FieldSpec, HazardSpec, SystemSpec } from '@/contracts/system';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
 import { atanh, cos, hypot, PI, sin, sinh, TAU, tanh } from '@/core';
+import { transitSim } from '@/sim/transit';
 import { closestApproach } from './checks';
 import { ARCHETYPES, generateSystem } from './index';
 import { gainTarget, parEntryW } from './kit';
-import { bodyPos, orbitBeta, radialExtent } from './rails';
+import { orbitBeta, radialExtent } from './rails';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
 
+const still = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
 const TIERS = [0, 0.35, 0.7, 1];
 interface Sample {
   spec: SystemSpec;
@@ -335,7 +337,7 @@ describe('triple', () => {
         spec.entryLanes.some(({ offset }) => {
           const y0 = -Math.sqrt(spec.radius ** 2 - offset ** 2);
           for (let t = 0; t < (2 * -y0) / speed; t += 0.25) {
-            const at = bodyPos(spec.bodies, hub.id, t, { x: 0, y: 0 });
+            const at = transitSim.bodyState(spec, hub.id, t, { ...still });
             if (hypot(at.x - offset, at.y - y0 - speed * t) < reach(spec, hub)) return true;
           }
           return false;
@@ -376,18 +378,20 @@ describe('all five', () => {
     }
   });
 
-  it.each(IDS)('%s has a fallback that two outer lanes can cross without a scratch', (id) => {
-    for (const seed of [0, 1, 2]) {
-      const spec = ARCHETYPES[id].fallback(sampleParams(sampleNode(id, seed)));
-      const lane = spec.entryLanes[2]!.offset;
-      for (const b of spec.bodies) {
-        // The third star of the triple is the exception: it stands in one of the two lanes.
-        if (id === 'triple' && (b.id === 0 || b.parent === 0)) continue;
-        const { hi } = radialExtent(spec.bodies, b.id);
-        expect(hi + b.radius + SHIP_RADIUS_SU, b.name).toBeLessThan(lane);
+  // Not the triple: its planet sweeps across the port lane, timed to miss. systems.test.ts flies that.
+  it.each(['redGiant', 'blueGiant', 'whiteDwarf', 'protoDisk'] as const)(
+    '%s has a fallback that two outer lanes can cross without a scratch',
+    (id) => {
+      for (const seed of [0, 1, 2]) {
+        const spec = ARCHETYPES[id].fallback(sampleParams(sampleNode(id, seed)));
+        const lane = spec.entryLanes[2]!.offset;
+        for (const b of spec.bodies) {
+          const { hi } = radialExtent(spec.bodies, b.id);
+          expect(hi + b.radius + SHIP_RADIUS_SU, b.name).toBeLessThan(lane);
+        }
       }
-    }
-  });
+    },
+  );
 
   it('gets harder with tier', () => {
     const at = (id: ArchetypeId, tier: number) =>

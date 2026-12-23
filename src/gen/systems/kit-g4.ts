@@ -4,13 +4,30 @@ import type { ResourceKind } from '@/contracts/run';
 import type { BeltRock, BodySpec, HazardSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
 import { sinh, TAU } from '@/core';
-import { addBody, anchorFor, circular, type Draft, makePlanet, parEntryW, periodFor } from './kit';
+import { entryRapidities, laneIsClear } from './checks';
+import {
+  addBody,
+  aimAtLane,
+  aimFirstSwings,
+  anchorFor,
+  circular,
+  type Draft,
+  finish,
+  isGiant,
+  makePlanet,
+  parEntryW,
+  periodFor,
+} from './kit';
 import { addPickup, type Loot, pickupArc } from './pickups';
 import { orbitBeta } from './rails';
 import { type PlanetClass, type Range, TABLES } from './tables';
 import type { GenParams } from './types';
 
+/** Phases tried until the port lane is safe at every entry speed. */
+export const AIM_TRIES = 10;
+
 const TUNING = {
+  safeOffset: { clearance: 3, reach: 0.65 },
   /** Pickups beside a planet: distance from its orbit as a share of its ring, count, and spacing in su. */
   trail: { offset: 0.6, spots: 3, step: 11 },
 };
@@ -23,13 +40,10 @@ export interface PlanetPlan {
   angle: number;
 }
 
-export const isBig = (cls: PlanetClass): boolean => cls === 'gasGiant' || cls === 'iceGiant';
-
-export const planetRing = (cls: PlanetClass, radius: number): number =>
-  anchorFor(isBig(cls) ? 'giantPlanet' : 'planet', radius).ringRadius;
+export const planetRing = (radius: number): number => anchorFor('planet', radius).ringRadius;
 
 export const rollPlanetRadius = (rng: Rng, cls: PlanetClass): number =>
-  rng.range(...(isBig(cls) ? TABLES.planet.giantRadius : TABLES.planet.rockyRadius));
+  rng.range(...(isGiant(cls) ? TABLES.planet.giantRadius : TABLES.planet.rockyRadius));
 
 export function addPlanet(
   d: Draft,
@@ -52,6 +66,37 @@ export function limitPair(pair: readonly BodySpec[], maxBeta: number): void {
   const orbits = pair.map((b) => b.orbit!);
   const period = Math.max(...orbits.map((o) => Math.max(o.period, periodFor(o.a, maxBeta))));
   for (const o of orbits) o.period = period;
+}
+
+/** True when bodies alone never block the port lane. Leaving fields and hazards out makes it quick. */
+export function portIsClear(d: Draft): boolean {
+  const bare = { ...finish(d), fields: [], hazards: [] };
+  return entryRapidities(d.p).every((w) => laneIsClear(bare, 0, w));
+}
+
+/**
+ * How far outside a planet's orbit a lane may run so that ships in it always clear the planet, at any
+ * speed, and still pass through its anchor ring.
+ */
+export const safeOffset = (rng: Rng, radius: number): number =>
+  rng.range(radius + TUNING.safeOffset.clearance, TUNING.safeOffset.reach * planetRing(radius));
+
+/**
+ * Lines up first swings, and makes sure that ships faster or slower than par miss the planet in the
+ * port lane, the one a ship without a choice is sent down. When only one planet reaches the outer
+ * lanes, it goes there.
+ */
+export function aimLanes(d: Draft, rng: Rng): void {
+  const lane = TABLES.stage.laneOffset * d.radius;
+  const inReach = d.bodies.filter(
+    (b) =>
+      b.kind === 'planet' && b.orbit!.a > lane - TUNING.safeOffset.reach * b.anchor!.ringRadius,
+  );
+  for (let i = 0; i < AIM_TRIES; i++) {
+    aimFirstSwings(d, rng);
+    if (inReach.length === 1) aimAtLane(d, rng, inReach[0]!, -lane, i % 2 === 0 ? 1 : -1);
+    if (portIsClear(d)) return;
+  }
 }
 
 /* ---------- fields ---------- */

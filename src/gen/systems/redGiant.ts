@@ -3,7 +3,6 @@ import type { Pulsation, SystemSpec } from '@/contracts/system';
 import { lerp, makeRng, TAU } from '@/core';
 import {
   addBody,
-  aimFirstSwings,
   createDraft,
   finish,
   fitStage,
@@ -17,6 +16,7 @@ import {
 } from './kit';
 import {
   addPlanet,
+  aimLanes,
   type PlanetPlan,
   parLoot,
   planetRing,
@@ -69,16 +69,16 @@ interface Layout {
   dir?: 1 | -1;
 }
 
-/** Everything stays inside the outer lanes at 0.45 R = 292 su, so both are always safe. */
+/** Everything stays inside the outer lanes at 0.45 R = 270 su, so both are always safe. */
 const FALLBACK: Layout = {
-  stage: 650,
+  stage: 600,
   starRadius: 90,
   tempK: 3700,
   windCost: 0.04,
   pulse: { period: 8, amplitude: 0.08, phase0: 0 },
   planets: [
-    { class: 'ice', radius: 3.2, a: 205, angle: 2.8 },
-    { class: 'gasGiant', radius: 6, a: 255, angle: -0.4 },
+    { class: 'ice', radius: 3.2, a: 200, angle: 2.8 },
+    { class: 'gasGiant', radius: 6, a: 258, angle: -0.4 },
   ],
   dir: 1,
 };
@@ -94,7 +94,7 @@ function roll(rng: Rng, p: GenParams): Layout {
     const cls = i === 0 ? 'ice' : rng.pick(['gasGiant', 'iceGiant', 'ice', 'rocky'] as const);
     return { class: cls, radius: rollPlanetRadius(rng, cls) };
   });
-  const rings = bodies.map((b) => planetRing(b.class, b.radius));
+  const rings = bodies.map((b) => planetRing(b.radius));
   const orbits = placeOrbits(rng, {
     inner: t.nearestOrbit * starRadius - rings[0]!,
     outer: stage - TABLES.stage.rimMargin,
@@ -151,10 +151,12 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
     const beta = keplerBeta(t.beta1, l.planets[0]!.a, plan.a);
     addPlanet(d, rng, plan, planetName(d.name, i), beta);
   });
-  fitStage(d, rng);
-  d.radius = Math.max(d.radius, Math.min(l.stage, rng.range(...t.smallest)));
+  if (l !== FALLBACK) {
+    fitStage(d, rng);
+    d.radius = Math.max(d.radius, Math.min(l.stage, rng.range(...t.smallest)));
+  }
   sizeToPar(d.bodies, gainTarget(p));
-  if (l !== FALLBACK) aimFirstSwings(d, rng);
+  aimLanes(d, rng);
   const budget = lootBudget(p);
   const { streams } = t;
   const first = rng.range(0, TAU);

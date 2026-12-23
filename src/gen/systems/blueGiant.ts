@@ -4,7 +4,6 @@ import { lerp, makeRng, TAU } from '@/core';
 import {
   addBody,
   addPair,
-  aimFirstSwings,
   anchorFor,
   createDraft,
   type Draft,
@@ -24,6 +23,7 @@ import {
 import {
   addBelt,
   addPlanet,
+  aimLanes,
   betaAt,
   type PlanetPlan,
   parLoot,
@@ -66,6 +66,8 @@ const TUNING = {
     heatShare: 0.6,
   },
   /** A lone star gives no speed, so it needs at least two planets. A pair can do with one. */
+  /** Clear space between the heat and the outer entry lanes. */
+  laneMargin: 4,
   planets: { single: [2, 3] as const, pair: [1, 3] as const },
   minGap: [16, 8] as const,
   beta1: 0.12,
@@ -106,7 +108,7 @@ const FALLBACK: Layout = {
     { class: 'rocky', radius: 3, a: 165, angle: 2.8 },
     { class: 'iceGiant', radius: 5.5, a: 275, angle: -0.5 },
   ],
-  belt: { r: 202, count: 8 },
+  belt: { r: 220, count: 8 },
   dir: 1,
 };
 
@@ -143,7 +145,7 @@ function roll(rng: Rng, p: GenParams): Layout {
       return { class: cls, radius: rollPlanetRadius(rng, cls) };
     },
   );
-  const rings = bodies.map((b) => planetRing(b.class, b.radius));
+  const rings = bodies.map((b) => planetRing(b.radius));
   const orbits = placeOrbits(rng, {
     inner: hot + beltRoom,
     outer: stage - TABLES.stage.rimMargin,
@@ -215,9 +217,14 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
     const beta = keplerBeta(t.beta1, l.planets[0]!.a, plan.a);
     addPlanet(d, rng, plan, planetName(d.name, i), beta);
   });
-  if (l !== FALLBACK) fitStage(d, rng);
+  if (l !== FALLBACK) {
+    fitStage(d, rng);
+    // The outer lanes stay out of the light, or no lane would be safe.
+    const hot = Math.max(...stars.map((s) => (s.orbit?.a ?? 0) + s.heat!.radius));
+    d.radius = Math.max(d.radius, (hot + t.laneMargin) / TABLES.stage.laneOffset);
+  }
   sizeToPar(d.bodies, gainTarget(p));
-  if (l !== FALLBACK) aimFirstSwings(d, rng);
+  aimLanes(d, rng);
 
   for (const star of stars) {
     const end = Math.min(

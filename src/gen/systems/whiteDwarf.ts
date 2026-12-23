@@ -5,7 +5,6 @@ import { clamp, lerp, makeRng, TAU } from '@/core';
 import {
   addBody,
   addPair,
-  aimFirstSwings,
   createDraft,
   type Draft,
   finish,
@@ -22,12 +21,14 @@ import {
 import {
   addBelt,
   addPlanet,
+  aimLanes,
   limitPair,
   type PlanetPlan,
   parLoot,
   planetRing,
   rockRing,
   rollPlanetRadius,
+  safeOffset,
 } from './kit-g4';
 import { addPickup, lootBudget, sprinklePickups } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
@@ -51,9 +52,7 @@ const TUNING = {
   /** Scrap riding in the two clear lanes: distance, pieces, and share of the stage's scrap. */
   scrap: { lanes: [13.1, 18.75] as const, pieces: 3, share: 0.6 },
   planets: [1, 2] as const,
-  /** One survivor crosses the outer entry lanes: its orbit as a share of the lane's distance. */
-  laneOrbit: [0.97, 1.12] as const,
-  /** A second one hugs the dwarf: farthest it may go. */
+  /** One survivor reaches the outer entry lanes. A second one hugs the dwarf: farthest it may go. */
   closeOrbit: 120,
   minGap: [14, 7] as const,
   beta1: 0.25,
@@ -118,14 +117,16 @@ function roll(rng: Rng, p: GenParams): Layout {
     const cls = rng.pick(['rocky', 'lava', 'desert', 'ice', 'gasGiant'] as const);
     return { class: cls, radius: rollPlanetRadius(rng, cls) };
   });
-  const rings = bodies.map((b) => planetRing(b.class, b.radius));
+  const rings = bodies.map((b) => planetRing(b.radius));
   const minGap = lerp(...t.minGap, p.node.tier);
+  const far = TABLES.stage.laneOffset * stage - safeOffset(rng, bodies.at(-1)!.radius);
   let orbits: number[];
   if (companion) {
     const outer = stage - TABLES.stage.rimMargin;
     orbits = placeOrbits(rng, { inner, outer, count: bodies.length, minGap, rings, spread: 0.6 });
+    const last = orbits.length - 1;
+    orbits[last] = Math.max(orbits[last]!, far);
   } else {
-    const far = rng.range(...t.laneOrbit) * TABLES.stage.laneOffset * stage;
     const near = { inner, outer: t.closeOrbit, count: bodies.length - 1, minGap, rings };
     orbits = [...placeOrbits(rng, near), far];
   }
@@ -192,7 +193,7 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
   });
   sizeToPar(d.bodies, gainTarget(p));
   if (l.companion) limitPair(d.bodies.slice(0, 2), c.maxDwarfBeta);
-  if (l !== FALLBACK) aimFirstSwings(d, rng);
+  aimLanes(d, rng);
   const budget = lootBudget(p);
   addRubble(d, rng, dwarf, parLoot(budget, 'scrap'));
   sprinklePickups(rng, d, budget);

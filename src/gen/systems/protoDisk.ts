@@ -4,7 +4,6 @@ import { C_SU } from '@/contracts/units';
 import { clamp, lerp, makeRng, PI, TAU } from '@/core';
 import {
   addBody,
-  aimFirstSwings,
   anchorFor,
   createDraft,
   finish,
@@ -18,6 +17,7 @@ import {
 import {
   addBelt,
   addPlanet,
+  aimLanes,
   betaAt,
   dragFor,
   type PlanetPlan,
@@ -25,28 +25,29 @@ import {
   planetRing,
   rockRing,
   rollPlanetRadius,
+  safeOffset,
 } from './kit-g4';
 import { addPickup, lootBudget, sprinklePickups } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
-  stage: [420, 690] as const,
+  stage: [420, 700] as const,
   /** Least clear space between the disc, or the last planet, and the rim. */
   margin: 60,
-  /** The outer entry lanes run this far from the star, as a share of the last planet's orbit. */
-  laneReach: [0.95, 1.04] as const,
   starRadius: [14, 20] as const,
   tempK: [4000, 5000] as const,
   mass: [0.6, 1.2] as const,
   activity: 0.95,
-  annuli: [2, 3] as const,
-  /** Annulus width in a disc of two, and in a disc of three. */
-  width: { two: [50, 78] as const, three: [40, 60] as const },
+  /** Discs of three only come at higher tiers: their outer lanes run through the gas. */
+  thirdAnnulus: { fromTier: 0.45, chance: 0.5 },
+  /** Annulus width in a disc of two and in a disc of three. */
+  width: { two: [50, 62] as const, three: [50, 70] as const },
   /** A gap is as wide as the anchor ring inside it plus this, at tier 0 and tier 1. */
-  gapMargin: [18, 6] as const,
+  gapMargin: [14, 4] as const,
   /** Width of the hollow around the star when no planet lives there. */
   hollow: [16, 26] as const,
-  hollowPlanetChance: 0.7,
+  /** Chance of a third planet, in the hollow around the star of a disc of three. */
+  hollowPlanetChance: 0.5,
   drag: {
     /** Rapidity lost over half an orbit inside, at tier 0 and tier 1. */
     halfOrbit: [0.26, 0.36] as const,
@@ -58,7 +59,7 @@ const TUNING = {
   scoopRate: 5,
   fuelPieces: [3, 5] as const,
   /** Rocks per annulus at tier 0 and tier 1. */
-  rocks: [2, 7] as const,
+  rocks: [1, 4] as const,
   rockRadius: [1, 1.9] as const,
   /** Rocks keep this share of the annulus's half-width. */
   rockSpread: 0.75,
@@ -79,19 +80,19 @@ interface Layout {
   dir?: 1 | -1;
 }
 
-/** Everything stays inside the outer lanes at 0.45 R = 256 su, so both are always safe. */
+/** Everything stays inside the outer lanes at 0.45 R = 284 su, so both are always safe. */
 const FALLBACK: Layout = {
-  stage: 570,
+  stage: 632,
   starRadius: 16,
   tempK: 4400,
   annuli: [
-    { inner: 78, outer: 122 },
-    { inner: 170, outer: 225 },
+    { inner: 96, outer: 140 },
+    { inner: 200, outer: 244 },
   ],
   planets: [
-    { class: 'lava', radius: 2.8, a: 57, angle: 2.7 },
-    { class: 'rocky', radius: 3.2, a: 146, angle: -0.6 },
-    { class: 'ice', radius: 3, a: 246, angle: 3.4 },
+    { class: 'lava', radius: 2.8, a: 66, angle: 2.7 },
+    { class: 'rocky', radius: 3.2, a: 170, angle: -0.6 },
+    { class: 'ice', radius: 3, a: 274, angle: 3.4 },
   ],
   dir: 1,
 };
@@ -100,8 +101,10 @@ function roll(rng: Rng, p: GenParams): Layout {
   const t = TUNING;
   const { tier } = p.node;
   const starRadius = rng.range(...t.starRadius);
-  const count = rng.int(...t.annuli);
-  const hollowHost = count === 2 && rng.chance(t.hollowPlanetChance);
+  const count = tier > t.thirdAnnulus.fromTier && rng.chance(t.thirdAnnulus.chance) ? 3 : 2;
+  const hollowHost = count === 3 && rng.chance(t.hollowPlanetChance);
+
+  const widths = count === 3 ? t.width.three : t.width.two;
 
   const annuli: Annulus[] = [];
   const planets: PlanetPlan[] = [];
@@ -109,21 +112,22 @@ function roll(rng: Rng, p: GenParams): Layout {
   const gap = (classes: readonly PlanetPlan['class'][]) => {
     const cls = rng.pick(classes);
     const radius = rollPlanetRadius(rng, cls);
-    const half = planetRing(cls, radius) + lerp(...t.gapMargin, tier) / 2;
+    const half = planetRing(radius) + lerp(...t.gapMargin, tier) / 2;
     planets.push({ class: cls, radius, a: edge + half, angle: rng.range(0, TAU) });
     edge += 2 * half;
   };
   if (hollowHost) gap(['lava', 'rocky']);
   else edge += rng.range(...t.hollow);
   for (let i = 0; i < count; i++) {
-    const outer = edge + (count === 2 ? rng.range(...t.width.two) : rng.range(...t.width.three));
+    const outer = edge + rng.range(widths[0], widths[1]);
     annuli.push({ inner: edge, outer });
     edge = outer;
     if (i < count - 1) gap(i === 0 ? ['rocky', 'lava'] : ['gasGiant', 'iceGiant', 'rocky']);
   }
-  // A line through the gas is slow. The outer entry lanes meet this planet just outside it instead.
-  gap(['ice', 'iceGiant', 'gasGiant']);
-  const lane = planets.at(-1)!.a * rng.range(...t.laneReach);
+  // A line through the gas is slow. In a disc of two, the outer lanes meet a planet just outside it.
+  if (count === 2) gap(['ice', 'iceGiant', 'gasGiant']);
+  const last = planets.at(-1)!;
+  const lane = last.a + safeOffset(rng, last.radius);
   const wanted = Math.max(edge + t.margin, lane / TABLES.stage.laneOffset);
   return {
     stage: clamp(wanted, t.stage[0] + rng.range(0, 40), t.stage[1]),
@@ -162,21 +166,17 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
   // Every line pays the gas on its way in and out, so the planets have to offer that much more.
   const toll = 2 * costs.reduce((sum, cost) => sum + cost, 0);
   sizeToPar(d.bodies, gainTarget(p) + t.tollShare * toll);
-  if (l !== FALLBACK) aimFirstSwings(d, rng);
+  l.annuli.forEach((annulus, i) => {
+    const k = dragFor(costs[i]!, width(annulus));
+    d.fields.push({ kind: 'drag', body: star.id, ...annulus, k });
+  });
+  aimLanes(d, rng);
   const guide = d.bodies[1]!;
 
   const budget = lootBudget(p);
   const fuelled = l.annuli.filter((a) => a !== widest);
-  for (const [i, annulus] of l.annuli.entries()) {
-    const { inner, outer } = annulus;
+  for (const annulus of l.annuli) {
     const r = middle(annulus);
-    d.fields.push({
-      kind: 'drag',
-      body: star.id,
-      inner,
-      outer,
-      k: dragFor(costs[i]!, width(annulus)),
-    });
 
     const beta = betaAt(r, guide);
     const rocks = rockRing(rng, {

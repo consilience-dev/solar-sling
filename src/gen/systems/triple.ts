@@ -1,6 +1,6 @@
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, FlareEvent, StarVisual, SystemSpec } from '@/contracts/system';
-import { lerp, makeRng, PI, TAU } from '@/core';
+import { atan2, clamp, cos, lerp, makeRng, PI, sin, TAU } from '@/core';
 import {
   addBody,
   addPair,
@@ -12,9 +12,9 @@ import {
   finish,
   gainTarget,
   keplerBeta,
+  laneTime,
   makeBarycentre,
   makeStar,
-  parTime,
   placeOrbits,
   planetName,
   sizeToPar,
@@ -22,10 +22,12 @@ import {
   TABLES,
 } from './kit';
 import {
+  AIM_TRIES,
   addPlanet,
   type PlanetPlan,
   parLoot,
   planetRing,
+  portIsClear,
   rollPlanetRadius,
   swingLoot,
 } from './kit-g4';
@@ -51,6 +53,8 @@ const TUNING = {
     nearest: 1.6,
     farthest: 265,
     planetBeta: 0.3,
+    /** How far beside the lane the outermost planet passes, as a share of its ring. */
+    aim: [0.35, 0.8] as const,
   },
   third: {
     radius: [9, 13] as const,
@@ -59,15 +63,14 @@ const TUNING = {
     activity: 0.9,
     distance: [380, 480] as const,
     planets: [1, 2] as const,
-    farthest: 118,
+    farthest: 160,
     planetBeta: 0.22,
+    /** How far beside its lane the star stands when a ship at par gets there, as a share of its ring. */
+    aim: [0.7, 0.9] as const,
   },
   minGap: [12, 5] as const,
   /** Slow drift of the two arenas around each other: speed of the third star. */
   driftBeta: 0.05,
-  /** Direction of the third star when a ship at par is halfway through, and its spread. */
-  thirdAngle: 0.7,
-  thirdJitter: 0.2,
   /** Small red stars flare. Only from this tier on. */
   flares: {
     fromTier: 0.4,
@@ -96,14 +99,13 @@ interface Layout {
   offset: number;
   third: StarPlan;
   distance: number;
-  thirdAngle: number;
   /** Orbits around the pair's barycentre, and around the third star. */
   pairPlanets: PlanetPlan[];
   thirdPlanets: PlanetPlan[];
   dir?: 1 | -1;
 }
 
-/** The pair's arena ends at 100 + 209 su, inside the outer lanes at 0.45 R = 315 su. */
+/** The pair's planet sweeps just inside the port lane at 0.45 R = 315 su, which is safe at every tier. */
 const FALLBACK: Layout = {
   stage: 700,
   pair: [
@@ -116,9 +118,8 @@ const FALLBACK: Layout = {
   offset: 100,
   third: { radius: 11, tempK: 3100 },
   distance: 410,
-  thirdAngle: TUNING.thirdAngle,
-  pairPlanets: [{ class: 'terran', radius: 3.2, a: 205, angle: 2.6 }],
-  thirdPlanets: [{ class: 'rocky', radius: 2.6, a: 58, angle: 3.6 }],
+  pairPlanets: [{ class: 'terran', radius: 3.2, a: 222, angle: 2.6 }],
+  thirdPlanets: [{ class: 'rocky', radius: 2.6, a: 64, angle: 3.6 }],
   dir: 1,
 };
 
@@ -146,7 +147,7 @@ function roll(rng: Rng, p: GenParams): Layout {
       outer,
       count,
       minGap,
-      rings: bodies.map((b) => planetRing(b.class, b.radius)),
+      rings: bodies.map((b) => planetRing(b.radius)),
     });
     return orbits.map((a, i) => ({ ...bodies[i]!, a, angle: rng.range(0, TAU) }));
   };
@@ -160,7 +161,6 @@ function roll(rng: Rng, p: GenParams): Layout {
     offset: rng.range(...t.pair.offset),
     third,
     distance: rng.range(...t.third.distance),
-    thirdAngle: t.thirdAngle + rng.range(-t.thirdJitter, t.thirdJitter),
     pairPlanets: planetsBetween(
       t.pair.nearest * separation,
       t.pair.farthest,
@@ -191,6 +191,32 @@ function addFlares(d: Draft, rng: Rng, star: BodySpec, range: number): void {
     });
   }
   d.hazards.push({ kind: 'flare', body: star.id, damage: 1, events });
+}
+
+/**
+ * Times both arenas for a ship at par: the third star stands beside one outer lane when the ship gets
+ * there, and the outermost planet of the pair passes the other one.
+ */
+function aimArenas(d: Draft, rng: Rng, third: BodySpec, buoy: BodySpec, planet?: BodySpec): void {
+  const t = TUNING;
+  const mirror = (angle: number) => (d.dir > 0 ? angle : PI - angle);
+  const side = () => (rng.chance(0.5) ? 1 : -1);
+  const laneX = TABLES.stage.laneOffset * d.radius;
+  const distance = third.orbit!.a;
+  const beside = rng.range(...t.third.aim) * third.anchor!.ringRadius * side();
+  const thirdX = Math.min(laneX + beside, distance);
+  const thirdY = Math.sqrt(distance * distance - thirdX * thirdX);
+  const angle = mirror(atan2(thirdY, thirdX));
+  const arrival = laneTime(d, laneX, thirdY);
+  aimBody(third, angle, arrival);
+  aimBody(buoy, angle + PI, arrival);
+  if (!planet) return;
+  const { a } = planet.orbit!;
+  const lane = -d.dir * laneX;
+  const offset = rng.range(...t.pair.aim) * planet.anchor!.ringRadius * side();
+  const x = clamp(lane + offset - buoy.orbit!.a * cos(angle + PI), -a, a);
+  const y = -Math.sqrt(a * a - x * x);
+  aimBody(planet, atan2(y, x), laneTime(d, lane, y + buoy.orbit!.a * sin(angle + PI)));
 }
 
 function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
@@ -247,9 +273,10 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
 
   sizeToPar(d.bodies, gainTarget(p));
   // Ship in from below, pair first, then across to the third star on the side that moves coreward.
-  const halfway = parTime(p, d.radius);
-  aimBody(third, mirror(l.thirdAngle), halfway);
-  aimBody(buoy, mirror(l.thirdAngle) + PI, halfway);
+  for (let i = 0; i < AIM_TRIES; i++) {
+    aimArenas(d, rng, third, buoy, pairPlanets.at(-1));
+    if (portIsClear(d)) break;
+  }
 
   if (p.node.tier > t.flares.fromTier && l !== FALLBACK) {
     const last = thirdPlanets.at(-1);
