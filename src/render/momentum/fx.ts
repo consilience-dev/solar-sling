@@ -10,8 +10,6 @@ import type { FlightPose } from './pose';
 type FlightEvent = momentum.FlightEvent;
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
-/** How hard the reverse thruster pushes, 0 to 1. Older rules have none. */
-type WithReverse = FlightState & { reverse?: number };
 
 /** Where the engine's fire leaves the ship, cu ahead of its middle. */
 const MOUTH = SHIP_POINTS.engine[2];
@@ -34,8 +32,8 @@ const TUNING = {
     ...{ sparks: 36, speed: 95, cone: 0.35, life: 0.35, size: 0.3 },
     mark: { seconds: 0.5, width: 0.5, gain: 1.6 },
   },
-  /** The reverse thruster: two flames forward from the nose, turned out so far that the pilot sees them past the hull. */
-  reverse: { length: 5.5, width: 0.2, gain: 2.6, out: 0.9, rate: 14, glow: 0.9 },
+  /** The reverse thruster: two flames as blue as the engine's and smaller, forward from the nose, turned out so far that the pilot sees them past the hull. */
+  reverse: { length: 5.8, width: 0.13, gain: 0.95, out: 0.9, rate: 14, glow: 0.7 },
   wisp: { look: 1800, size: 9, gain: 1.5 },
   /** The engine glows even when idle, so that front and back differ. */
   engine: { size: 1.7, idle: 0.35, full: 1.6 },
@@ -55,6 +53,8 @@ const TUNING = {
 };
 const FIRE = new Color(0.45, 0.75, 1);
 const CORE = new Color(1, 0.95, 0.8);
+/** Deeper than the engine's, because a flame this thin would look white. */
+const JET = new Color(0.14, 0.42, 1);
 const EMBER = new Color(1, 0.45, 0.14);
 const AIR = new Color(0.62, 0.86, 1);
 
@@ -148,7 +148,9 @@ export class FlightFx {
           this.before.copy(this.lastWay);
           this.jetAlong.set(e.x ?? 0, e.y ?? 1, -(e.z ?? 0)).normalize();
           this.thrown(pose);
-          this.ring(pose, CORE, 7, 0.25);
+          break;
+        case 'break':
+          this.burst(pose.position, pose, EMBER, TUNING.hit);
           break;
         case 'flipReset':
           this.ring(pose, CORE, 9, 0.35);
@@ -186,7 +188,7 @@ export class FlightFx {
     if (this.jet > 0) this.jets(pose, dt);
     if (this.mark > 0) this.stepAside(position, dt);
     this.lastWay.copy(pose.velocity);
-    this.reverse(pose, (s as WithReverse).reverse ?? 0, time, dt);
+    this.reverse(pose, s.reverse, time, dt);
     this.burn += ((s.thrusting ? 1 : 0) - this.burn) * (1 - Math.exp(-plume.rate * dt));
     if (this.burn > 0.02) {
       const flicker = 1 + 0.12 * Math.sin(time * 71) + 0.08 * Math.sin(time * 113);
@@ -314,10 +316,10 @@ export class FlightFx {
         .normalize();
       pointOn(pose, 'jet', at);
       if (k < 0) at.addScaledVector(side, -2 * SHIP_POINTS.jet[0]);
-      this.sparks.add(Spark.Glow, at.x, at.y, at.z, glow, FIRE, gain * 0.5 * this.back);
+      this.sparks.add(Spark.Glow, at.x, at.y, at.z, glow, JET, gain * 0.5 * this.back);
       at.addScaledVector(way, half);
-      this.streak(at, way, half, width * 2, FIRE, gain * 0.5 * this.back);
-      this.streak(at, way, half, width, CORE, gain * this.back);
+      this.streak(at, way, half, width * 2, JET, gain * 0.5 * this.back);
+      this.streak(at, way, half, width, JET, gain * this.back);
     }
   }
 

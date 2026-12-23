@@ -8,6 +8,7 @@ import type { Labels } from './labels';
 import { landmarkOf } from './landmark';
 import type { FlightPose } from './pose';
 import { colorOf, crossing, DESTINATION, isFree, placeOf, ringAt } from './rings';
+import { turnRound } from './sling';
 
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
@@ -37,8 +38,22 @@ const TUNING = {
     dotPx: 2.6,
     roof: { dots: 4, from: 34, to: 50, px: 3.4 },
   },
-  /** The path of a ship that coasts on: a faint dotted line with a tick every half second. */
-  path: { seconds: 2, ticks: 4, between: 5, tickPx: 7, dotPx: 2.4, alpha: 0.55 },
+  /**
+   * The path of a ship that coasts on: a faint dotted line with a tick every half second. On the line of the sling it is
+   * the next `turn` of the circle, rad. The marker of the drift is then where the ship goes if it lets go now.
+   */
+  path: {
+    turn: Math.PI / 2,
+    swingPx: 5.5,
+    seconds: 2,
+    ticks: 4,
+    between: 5,
+    tickPx: 7,
+    dotPx: 2.4,
+    alpha: 0.55,
+  },
+  /** The knot of the sling, where its line leaves the picture: its size, and how fast it winds, rad/s. */
+  knot: { px: 34, winds: 4, gain: 1.8 },
   /** Dots that run out of the drift dot while thrusting: the way the push moves it. */
   push: { dots: 5, px: 6, reach: 150, runs: 1.6 },
   /** What a ring gives and a hit costs, in shares of light speed, written over the ship. */
@@ -141,6 +156,8 @@ export const GATE = GAME_COLORS.gain;
 /** Same colour as the lamp on the hull, see `fx.ts`. */
 export const NOSE = new Color('#ffb84d');
 const WHITE = new Color(1, 1, 1);
+/** The pale light of the ship's own field. */
+const KNOT = new Color(0.72, 1, 1);
 
 export interface ScreenPoint {
   /** Reference pixels from the centre, +y up, 540 to the top. */
@@ -151,6 +168,24 @@ export interface ScreenPoint {
 }
 
 const probe = new Vector3();
+
+/** Where the straight line from a point in view to one out of view leaves the picture. */
+export function leaves(
+  from: Vector3,
+  to: Vector3,
+  camera: PerspectiveCamera,
+  edge: number,
+  at: Vector3,
+  out: ScreenPoint,
+): ScreenPoint {
+  let [inside, outside] = [0, 1];
+  for (let i = 0; i < 24; i++) {
+    const k = (inside + outside) / 2;
+    if (onScreen(at.lerpVectors(from, to, k), camera, edge, out).held) outside = k;
+    else inside = k;
+  }
+  return onScreen(at.lerpVectors(from, to, inside), camera, edge, out);
+}
 
 /** Where a world point is on the screen. Points out of view are held at the edge, on their side. */
 export function onScreen(
@@ -281,6 +316,9 @@ export function secondsTo(middle: Vector3, { position, velocity }: FlightPose): 
 export class FlightHud {
   private readonly a = new Vector3();
   private readonly hue = new Color();
+  private readonly anchor = new Vector3();
+  private readonly out = new Vector3();
+  private readonly along = new Vector3();
   private readonly middle = new Vector3();
   private readonly normal = new Vector3();
   private readonly side = new Vector3();
@@ -658,13 +696,31 @@ export class FlightHud {
     const speed = v.length();
     const moving = speed > slowest;
     const hue = this.isLate ? NOSE : WHITE;
+    const swings = this.sling(s, pose, camera, time);
     if (moving) {
       const steps = path.ticks * path.between;
       for (let i = 1; i <= steps; i++) {
         const k = i / steps;
-        a.copy(p).addScaledVector(v, k * path.seconds);
-        const px = i % path.between === 0 ? path.tickPx : path.dotPx;
-        marks.glyph(Glyph.Dot, a.x, a.y, a.z, 0, px, px, hue, 1.4, path.alpha * (1 - 0.5 * k));
+        if (swings) {
+          const angle = k * path.turn;
+          a.copy(this.anchor)
+            .addScaledVector(this.out, Math.cos(angle))
+            .addScaledVector(this.along, Math.sin(angle));
+        } else a.copy(p).addScaledVector(v, k * path.seconds);
+        const between = swings ? path.swingPx : path.dotPx;
+        const px = i % path.between === 0 ? path.tickPx : between;
+        marks.glyph(
+          Glyph.Dot,
+          a.x,
+          a.y,
+          a.z,
+          0,
+          px,
+          px,
+          hue,
+          1.4,
+          (swings ? 1 : path.alpha) * (1 - 0.5 * k),
+        );
       }
       const crosses = ring !== null && crossing(ring, p, v, seconds, a);
       if (!ring) a.copy(p).addScaledVector(v, seconds);
@@ -705,6 +761,24 @@ export class FlightHud {
       const y = drift.y + hy * k * push.reach;
       marks.screenGlyph(Glyph.Dot, x, y, push.px, NOSE, 1.8, 1 - k);
     }
+  }
+
+  /** The sign of the sling's knot where its line leaves the picture. True if the ship swings round it. */
+  private sling(
+    { sling }: FlightState,
+    pose: FlightPose,
+    camera: PerspectiveCamera,
+    time: number,
+  ): boolean {
+    if (!sling) return false;
+    const { px, winds, gain } = TUNING.knot;
+    const { anchor, other, a } = this;
+    anchor.set(sling.x, sling.y, -sling.z);
+    if (onScreen(anchor, camera, TUNING.edge, other).held) {
+      leaves(pose.position, anchor, camera, TUNING.edge, a, other);
+      this.own.screenGlyph(Glyph.Swirl, other.x, other.y, px, KNOT, gain, 1, 1, -time * winds);
+    }
+    return turnRound(anchor, pose, this.out, this.along);
   }
 
   /** Where the nose points, at the distance of the drift's marker, with a tick on the roof's side for the roll. */

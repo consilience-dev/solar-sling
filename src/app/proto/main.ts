@@ -149,7 +149,7 @@ function ownList<T extends { length: number; set(from: T): void; slice(): T }>(
 
 /** A copy of the state that the model will not touch, for drawing between two ticks. */
 function copyState(into: Flight, from: Readonly<Flight>): void {
-  const { nose, up, right, push } = into;
+  const { nose, up, right, push, keel, gas } = into;
   const taken = [into.wispTaken, into.orbTaken, into.gateTaken, into.rockHit, into.glided] as const;
   Object.assign(into, from);
   into.wispTaken = ownList(taken[0], from.wispTaken);
@@ -162,11 +162,16 @@ function copyState(into: Flight, from: Readonly<Flight>): void {
     up[i] = from.up[i]!;
     right[i] = from.right[i]!;
     push[i] = from.push[i]!;
+    keel[i] = from.keel[i]!;
+    gas[i] = from.gas[i]!;
   }
   into.nose = nose;
   into.up = up;
   into.right = right;
   into.push = push;
+  into.keel = keel;
+  into.gas = gas;
+  into.sling = from.sling && { ...from.sling };
 }
 
 /** The numbers of a flight for the display. */
@@ -281,6 +286,8 @@ class Page {
       up: [0, 1, 0],
       right: [1, 0, 0],
       push: [0, 0, 0],
+      keel: [0, 0, 0],
+      gas: [0, 0, 0],
     };
     copyState(this.prev, this.flight);
     this.showCamera();

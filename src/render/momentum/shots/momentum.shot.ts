@@ -15,28 +15,14 @@ const turned = {
 /** Nothing to take, so that only the ship itself is lit. */
 const empty = { ...momentum.makeLeg(3), wisps: [], orbs: [] };
 
-/** What the keel does to a ship at this moment. A stand-in until the model has one. */
-const keeled =
-  (open: number, speed = 300) =>
-  (s: momentum.FlightState) => {
-    const k = speed / Math.hypot(s.vx, s.vy, s.vz);
-    const [vx, vy, vz] = [s.vx * k, s.vy * k, s.vz * k];
-    const along = vx * s.nose[0] + vy * s.nose[1] + vz * s.nose[2];
-    const slip = [vx, vy, vz].map((v, i) => v - s.nose[i]! * along);
-    const size = Math.hypot(...slip);
-    const push = Math.min(4 * size, 300) * open;
-    const keel = slip.map((v) => (size > 0 ? (-v / size) * push : 0));
-    Object.assign(s, { vx, vy, vz, keel, keelOpen: open });
-  };
-
-/** A line to an anchor on the right and a little above, held for so long. A stand-in until the model has the sling. */
-const slung = (until: number) => (s: momentum.FlightState) => {
-  const { x, y, z, nose, right, up } = s;
-  const at = [x, y, z].map((v, i) => v + 104 * right[i]! + 40 * up[i]! + 45 * nose[i]!);
-  // Once it is let go the ship flies on, and the knot stays.
-  const sling = s.seconds < until ? { x: at[0], y: at[1], z: at[2], pull: 750 } : null;
-  Object.assign(s, { sling });
-};
+/** The stick over to one side from the start, at full thrust: the ship carves a circle on its keel. */
+const carve = (t: number) => ({ yaw: tap(t, 0, 9), thrust: true });
+const fast = { leg: empty, seconds: 1.6, speed: 300 };
+/** A small rock beside the way, where a dodge to the right meets it. */
+const beside = (radius: number) => ({
+  ...empty,
+  rocks: [{ ...{ x: 26, y: 0, z: 200, radius }, ...{ vx: 0, vy: 0, vz: 0 } }],
+});
 
 export default [
   flight('start', { seconds: 1 }),
@@ -79,7 +65,7 @@ export default [
   ).map((look, i) =>
     flight(`reverse-${i}`, {
       ...{ leg: empty, seconds: 1.4, look },
-      pose: (s) => Object.assign(s, { reverse: 1 }),
+      hands: (t) => ({ reverse: tap(t, 0.8, 2) }),
     }),
   ),
   // Turning while the engine burns bends the trail.
@@ -141,28 +127,32 @@ export default [
       hands: (t) => ({ [axis]: tap(t, 1, 1.4) }),
     }),
   ]),
-  // The keel: along the nose, holding against a slide to a wing and to the belly, and folded in the same slide.
-  flight('keel-straight', { leg: empty, seconds: 1.4, pose: keeled(1) }),
-  flight('keel-turn', {
-    ...{ leg: empty, seconds: 1.4, pose: keeled(1) },
-    hands: (t) => ({ yaw: 0.6 * tap(t, 1, 2), roll: 0.5 * tap(t, 0.8, 1) }),
+  // The keel: along the nose, holding against a slide to a wing and to the belly, and folded for a drift.
+  flight('keel-straight', { ...fast }),
+  flight('keel-turn', { ...fast, hands: carve }),
+  flight('keel-climb', { ...fast, hands: (t) => ({ pitch: tap(t, 0, 9), thrust: true }) }),
+  flight('keel-free', { ...fast, camera: 'free', hands: carve }),
+  flight('keel-drift', { ...fast, hands: (t) => ({ yaw: 0.5 * tap(t, 1.2, 1.6), drift: true }) }),
+  // The sling: held from the ring camera, with the view turned to its knot, just let go, and so fast that it pays out.
+  flight('sling', { ...fast, seconds: 1.2, hands: (t) => ({ sling: t > 1 }) }),
+  flight('sling-free', { ...fast, seconds: 1.4, camera: 'free', hands: (t) => ({ sling: t > 1 }) }),
+  flight('sling-aside', {
+    ...{ ...fast, seconds: 1.2, look: [0.7, 0] },
+    hands: (t) => ({ sling: t > 1 }),
   }),
-  flight('keel-climb', {
-    ...{ leg: empty, seconds: 1.4, pose: keeled(1) },
-    hands: (t) => ({ pitch: 0.6 * tap(t, 1, 2) }),
+  flight('sling-let-go', {
+    ...{ ...fast, seconds: 1.5, look: [0.7, 0] },
+    hands: (t) => ({ sling: tap(t, 1, 1.3) > 0 }),
   }),
-  flight('keel-free', {
-    ...{ leg: empty, seconds: 1.4, pose: keeled(1), camera: 'free' },
-    hands: (t) => ({ yaw: 0.6 * tap(t, 1, 2) }),
+  flight('sling-pays-out', {
+    ...{ ...fast, seconds: 1.35, speed: 550, look: [0.7, 0] },
+    hands: (t) => ({ sling: t > 1 }),
   }),
-  flight('keel-drift', {
-    ...{ leg: empty, seconds: 1.4, pose: keeled(0) },
-    hands: (t) => ({ yaw: 0.6 * tap(t, 1, 2), roll: 0.5 * tap(t, 0.8, 1) }),
+  // A small rock bursts on the shell of a dodge.
+  flight('break', {
+    ...{ leg: beside(14), after: { type: 'break', seconds: 0.12 } },
+    hands: (t) => ({ dodge: t > 1, yaw: tap(t, 1, 1.1) }),
   }),
-  // The sling: its knot in the gas, the line and the quarter turn ahead, and the knot that is left behind.
-  flight('sling', { leg: empty, seconds: 1.4, pose: slung(9) }),
-  flight('sling-aside', { leg: empty, seconds: 1.4, pose: slung(9), look: [0.6, 0] }),
-  flight('sling-let-go', { leg: empty, seconds: 1.4, pose: slung(1.2), look: [0.6, 0] }),
   // Half way round: the roof is under the ship.
   flight('dodge-roll', {
     after: { type: 'dodge', seconds: 0.13 },
