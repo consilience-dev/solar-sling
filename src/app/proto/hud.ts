@@ -530,7 +530,7 @@ export class Hud {
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
-      el('div', 'buttons', go, this.freeButton()),
+      el('div', 'buttons main', go, this.freeButton()),
     );
     this.fillCard = () => {
       const isPad = this.device === 'pad';
@@ -544,7 +544,7 @@ export class Hud {
     };
     this.fillCard();
     this.card.hidden = false;
-    go.focus();
+    this.openAtTop(go);
   }
 
   /** `best` is the best time on this course before this flight. */
@@ -597,7 +597,7 @@ export class Hud {
           `gone back for ${report.goneBackFor}, longest chain ${report.longestChain}. Hit ${report.hits} ${report.hits === 1 ? 'time' : 'times'}, ` +
           `stalled ${report.stalls}. ${uncounted(report)}`,
       ),
-      el('div', 'buttons', again, next, this.freeButton()),
+      el('div', 'buttons main', again, next, this.freeButton()),
       el('h2', '', 'Three questions, when you have flown enough'),
       asked,
       el('h2', '', 'This flight in numbers, to paste into the thread'),
@@ -605,7 +605,13 @@ export class Hud {
       el('div', 'buttons', copy),
     );
     this.card.hidden = false;
-    again.focus();
+    this.openAtTop(again);
+  }
+
+  /** The card opens at its headline, and Enter still presses `button`. */
+  private openAtTop(button: HTMLButtonElement): void {
+    this.card.scrollTop = 0;
+    button.focus({ preventScroll: true });
   }
 
   hideCard(): void {
