@@ -3,6 +3,7 @@ import type { Pulsation, SystemSpec } from '@/contracts/system';
 import { lerp, makeRng, TAU } from '@/core';
 import {
   addBody,
+  aimFirstSwings,
   createDraft,
   finish,
   fitStage,
@@ -14,14 +15,22 @@ import {
   sizeToPar,
   TABLES,
 } from './kit';
-import { addPlanet, type PlanetPlan, planetRing, rollPlanetRadius, windStrength } from './kit-g4';
-import { lootBudget, sprinklePickups } from './pickups';
-import { aimFirstSwings } from './sunlike';
+import {
+  addPlanet,
+  type PlanetPlan,
+  parLoot,
+  planetRing,
+  rollPlanetRadius,
+  windStrength,
+} from './kit-g4';
+import { addPickup, lootBudget, pickupArc, sprinklePickups } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 /** Distances marked "radii" are in stellar radii. */
 const TUNING = {
   stage: [600, 700] as const,
+  /** However few planets there are, the stage never shrinks below this. */
+  smallest: [600, 660] as const,
   /** Star size: a random draw that leans larger as the tier rises. */
   starRadius: [70, 180] as const,
   tierLean: 0.35,
@@ -41,6 +50,8 @@ const TUNING = {
     amplitude: [0.08, 0.12] as const,
     period: [6, 9] as const,
   },
+  /** Fuel floating at the edge of the outer gas, in two streams. Distance in radii, length in rad. */
+  streams: { at: 1.42, count: 2, pieces: 3, span: 0.7, spin: 0.05 },
   planets: [2, 3] as const,
   /** Radii: planets keep out of here, whatever the star does. */
   nearestOrbit: 2.2,
@@ -140,11 +151,21 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
     const beta = keplerBeta(t.beta1, l.planets[0]!.a, plan.a);
     addPlanet(d, rng, plan, planetName(d.name, i), beta);
   });
-  fitStage(d);
-  d.radius = Math.max(d.radius, t.stage[0]);
+  fitStage(d, rng);
+  d.radius = Math.max(d.radius, Math.min(l.stage, rng.range(...t.smallest)));
   sizeToPar(d.bodies, gainTarget(p));
-  if (l !== FALLBACK) aimFirstSwings(d, rng, p);
-  sprinklePickups(rng, d, lootBudget(p));
+  if (l !== FALLBACK) aimFirstSwings(d, rng);
+  const budget = lootBudget(p);
+  const { streams } = t;
+  const first = rng.range(0, TAU);
+  for (let i = 0; i < streams.count; i++) {
+    const from = first + (TAU * i) / streams.count;
+    const spin = d.dir * streams.spin;
+    const spots = pickupArc(star.id, streams.at * r, from, streams.span, streams.pieces, spin);
+    const amount = parLoot(budget, 'fuel') / (streams.count * streams.pieces);
+    for (const spot of spots) if (amount > 0) addPickup(d, 'fuel', amount, spot);
+  }
+  sprinklePickups(rng, d, budget);
   return finish(d);
 }
 

@@ -3,6 +3,7 @@ import type { BodySpec, FlareEvent, StarVisual, SystemSpec } from '@/contracts/s
 import { lerp, makeRng, PI, TAU } from '@/core';
 import {
   addBody,
+  addPair,
   aimBody,
   anchorFor,
   circular,
@@ -11,8 +12,8 @@ import {
   finish,
   gainTarget,
   keplerBeta,
+  makeBarycentre,
   makeStar,
-  makeStation,
   parTime,
   placeOrbits,
   planetName,
@@ -21,9 +22,7 @@ import {
   TABLES,
 } from './kit';
 import {
-  addPair,
   addPlanet,
-  lockPair,
   type PlanetPlan,
   parLoot,
   planetRing,
@@ -37,7 +36,8 @@ const TUNING = {
   stage: [650, 700] as const,
   pair: {
     separation: [70, 110] as const,
-    massShare: [0.5, 0.62] as const,
+    /** Mass of the second star over the first. */
+    massRatio: [0.6, 1] as const,
     radius: [10, 20] as const,
     tempK: [3900, 6600] as const,
     mass: [0.6, 1.3] as const,
@@ -91,7 +91,7 @@ interface Layout {
   stage: number;
   pair: [StarPlan, StarPlan];
   separation: number;
-  massShare: number;
+  massRatio: number;
   pairAngle: number;
   offset: number;
   third: StarPlan;
@@ -103,7 +103,7 @@ interface Layout {
   dir?: 1 | -1;
 }
 
-/** The pair's arena ends at 100 + 170 su, inside the outer lanes at 0.45 R = 315 su. */
+/** The pair's arena ends at 100 + 209 su, inside the outer lanes at 0.45 R = 315 su. */
 const FALLBACK: Layout = {
   stage: 700,
   pair: [
@@ -111,13 +111,13 @@ const FALLBACK: Layout = {
     { radius: 13, tempK: 4600 },
   ],
   separation: 80,
-  massShare: 0.55,
+  massRatio: 0.8,
   pairAngle: 0.4,
   offset: 100,
   third: { radius: 11, tempK: 3100 },
   distance: 410,
   thirdAngle: TUNING.thirdAngle,
-  pairPlanets: [{ class: 'terran', radius: 3.2, a: 165, angle: 2.6 }],
+  pairPlanets: [{ class: 'terran', radius: 3.2, a: 205, angle: 2.6 }],
   thirdPlanets: [{ class: 'rocky', radius: 2.6, a: 58, angle: 3.6 }],
   dir: 1,
 };
@@ -155,7 +155,7 @@ function roll(rng: Rng, p: GenParams): Layout {
     stage: rng.range(...t.stage),
     pair: [closeStar(), closeStar()],
     separation,
-    massShare: rng.range(...t.pair.massShare),
+    massRatio: rng.range(...t.pair.massRatio),
     pairAngle: rng.range(0, TAU),
     offset: rng.range(...t.pair.offset),
     third,
@@ -215,18 +215,18 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
   // The balance point of the close pair needs a body to hang the pair on: a harmless buoy.
   const buoy = addBody(
     d,
-    { ...makeStation(rng, `${d.name} AB buoy`, 'beacon'), radius: 1, anchor: null },
+    makeBarycentre(rng, `${d.name} AB buoy`),
     -1,
     circular(l.offset, (t.driftBeta * l.offset) / l.distance, PI, d.dir),
   );
-  const [a, b] = addPair(
+  addPair(
     d,
     makeOne(l.pair[0], 0, rng.range(...t.pair.mass)),
     makeOne(l.pair[1], 1, rng.range(...t.pair.mass)),
     {
       separation: l.separation,
-      massShare: l.massShare,
-      beta: t.pair.beta,
+      massRatio: l.massRatio,
+      relBeta: t.pair.beta,
       angle: l.pairAngle,
       parent: buoy.id,
     },
@@ -246,7 +246,6 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
   const thirdPlanets = planetsOf(l.thirdPlanets, third, t.third.planetBeta, pairPlanets.length);
 
   sizeToPar(d.bodies, gainTarget(p));
-  lockPair(a, b);
   // Ship in from below, pair first, then across to the third star on the side that moves coreward.
   const halfway = parTime(p, d.radius);
   aimBody(third, mirror(l.thirdAngle), halfway);

@@ -4,6 +4,8 @@ import { C_SU } from '@/contracts/units';
 import { clamp, lerp, makeRng, TAU } from '@/core';
 import {
   addBody,
+  addPair,
+  aimFirstSwings,
   createDraft,
   type Draft,
   finish,
@@ -19,9 +21,8 @@ import {
 } from './kit';
 import {
   addBelt,
-  addPair,
   addPlanet,
-  lockPair,
+  limitPair,
   type PlanetPlan,
   parLoot,
   planetRing,
@@ -29,7 +30,6 @@ import {
   rollPlanetRadius,
 } from './kit-g4';
 import { addPickup, lootBudget, sprinklePickups } from './pickups';
-import { aimFirstSwings } from './sunlike';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
@@ -51,8 +51,10 @@ const TUNING = {
   /** Scrap riding in the two clear lanes: distance, pieces, and share of the stage's scrap. */
   scrap: { lanes: [13.1, 18.75] as const, pieces: 3, share: 0.6 },
   planets: [1, 2] as const,
-  /** Surviving planets hug the dwarf. */
-  farthestOrbit: 235,
+  /** One survivor crosses the outer entry lanes: its orbit as a share of the lane's distance. */
+  laneOrbit: [0.97, 1.12] as const,
+  /** A second one hugs the dwarf: farthest it may go. */
+  closeOrbit: 120,
   minGap: [14, 7] as const,
   beta1: 0.25,
   companion: {
@@ -60,8 +62,8 @@ const TUNING = {
     separation: [60, 110] as const,
     radius: [9, 24] as const,
     ringGap: 3,
-    /** Dwarf's share of the pair's mass: the less, the wider and faster it swings. */
-    massShare: [0.3, 0.42] as const,
+    /** Mass of the companion over the dwarf's: the more, the wider and faster the dwarf swings. */
+    massRatio: [1.4, 2.4] as const,
     /** Speed of the two relative to each other, against a planet's beta1. */
     beta: 0.6,
     maxDwarfBeta: 0.45,
@@ -75,7 +77,7 @@ const TUNING = {
 interface Layout {
   stage: number;
   tempK: number;
-  companion: { radius: number; separation: number; massShare: number; angle: number } | null;
+  companion: { radius: number; separation: number; massRatio: number; angle: number } | null;
   planets: PlanetPlan[];
   dir?: 1 | -1;
 }
@@ -87,7 +89,7 @@ const FALLBACK: Layout = {
   companion: null,
   planets: [
     { class: 'rocky', radius: 3, a: 85, angle: 2.7 },
-    { class: 'gasGiant', radius: 5.5, a: 155, angle: -0.5 },
+    { class: 'desert', radius: 3.2, a: 196, angle: -0.5 },
   ],
   dir: 1,
 };
@@ -104,26 +106,29 @@ function roll(rng: Rng, p: GenParams): Layout {
     const perRadius = TABLES.anchor.dwarfStar.ringPerRadius;
     const widest = clamp((separation - dwarfRing - c.ringGap) / perRadius, ...c.radius);
     const radius = rng.range(c.radius[0], widest);
-    const massShare = rng.range(...c.massShare);
-    companion = { radius, separation, massShare, angle: rng.range(0, TAU) };
+    const massRatio = rng.range(...c.massRatio);
+    companion = { radius, separation, massRatio, angle: rng.range(0, TAU) };
     inner = Math.max(
       c.nearestPlanet * separation,
-      (1 - massShare) * separation + dwarfRing,
-      massShare * separation + perRadius * radius,
+      (massRatio * separation) / (1 + massRatio) + dwarfRing,
+      separation / (1 + massRatio) + perRadius * radius,
     );
   }
   const bodies = Array.from({ length: rng.int(...t.planets) }, () => {
     const cls = rng.pick(['rocky', 'lava', 'desert', 'ice', 'gasGiant'] as const);
     return { class: cls, radius: rollPlanetRadius(rng, cls) };
   });
-  const orbits = placeOrbits(rng, {
-    inner,
-    outer: companion ? stage - TABLES.stage.rimMargin : t.farthestOrbit,
-    count: bodies.length,
-    minGap: lerp(...t.minGap, p.node.tier),
-    rings: bodies.map((b) => planetRing(b.class, b.radius)),
-    spread: companion ? 0.6 : 1,
-  });
+  const rings = bodies.map((b) => planetRing(b.class, b.radius));
+  const minGap = lerp(...t.minGap, p.node.tier);
+  let orbits: number[];
+  if (companion) {
+    const outer = stage - TABLES.stage.rimMargin;
+    orbits = placeOrbits(rng, { inner, outer, count: bodies.length, minGap, rings, spread: 0.6 });
+  } else {
+    const far = rng.range(...t.laneOrbit) * TABLES.stage.laneOffset * stage;
+    const near = { inner, outer: t.closeOrbit, count: bodies.length - 1, minGap, rings };
+    orbits = [...placeOrbits(rng, near), far];
+  }
   return {
     stage,
     tempK: rng.range(...t.tempK),
@@ -168,7 +173,7 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
   const loose = makeCompact(rng, 'whiteDwarf', { name, mass: t.mass, tempK: l.tempK });
   let dwarf: BodySpec;
   if (l.companion) {
-    const { radius, separation, massShare, angle } = l.companion;
+    const { radius, separation, massRatio, angle } = l.companion;
     const size = (radius - c.radius[0]) / (c.radius[1] - c.radius[0]);
     const star = makeStar(rng, {
       name: starName(d.name, 0),
@@ -176,7 +181,7 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
       tempK: lerp(...c.tempK, size),
       mass: lerp(...c.mass, size),
     });
-    const pair = addPair(d, loose, star, { separation, massShare, beta: c.beta, angle });
+    const pair = addPair(d, loose, star, { separation, massRatio, relBeta: c.beta, angle });
     dwarf = pair[0];
   } else {
     dwarf = addBody(d, loose);
@@ -186,8 +191,8 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
     addPlanet(d, rng, plan, planetName(d.name, i), beta);
   });
   sizeToPar(d.bodies, gainTarget(p));
-  if (l.companion) lockPair(dwarf, d.bodies[1]!, c.maxDwarfBeta);
-  if (l !== FALLBACK) aimFirstSwings(d, rng, p);
+  if (l.companion) limitPair(d.bodies.slice(0, 2), c.maxDwarfBeta);
+  if (l !== FALLBACK) aimFirstSwings(d, rng);
   const budget = lootBudget(p);
   addRubble(d, rng, dwarf, parLoot(budget, 'scrap'));
   sprinklePickups(rng, d, budget);

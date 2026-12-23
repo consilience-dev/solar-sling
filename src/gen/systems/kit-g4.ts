@@ -4,16 +4,7 @@ import type { ResourceKind } from '@/contracts/run';
 import type { BeltRock, BodySpec, HazardSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
 import { PI, sinh, TAU } from '@/core';
-import {
-  addBody,
-  anchorFor,
-  circular,
-  type Draft,
-  type LooseBody,
-  makePlanet,
-  parEntryW,
-  periodFor,
-} from './kit';
+import { addBody, anchorFor, circular, type Draft, makePlanet, parEntryW, periodFor } from './kit';
 import { addPickup, type Loot, pickupArc } from './pickups';
 import { orbitBeta } from './rails';
 import { type PlanetClass, type Range, TABLES } from './tables';
@@ -56,39 +47,9 @@ export function addPlanet(
   );
 }
 
-/* ---------- pairs ---------- */
-
-export interface PairOpts {
-  separation: number;
-  /** Mass of the first body as a share of the pair's mass. The lighter body swings wider and faster. */
-  massShare: number;
-  /** Speed of the two relative to each other. sizeToPar rescales it. */
-  beta: number;
-  /** Direction of the first body from the barycentre at t = 0. */
-  angle: number;
-  /** Body the barycentre travels with, or -1 for the system origin. */
-  parent?: number;
-}
-
-/** Two bodies on opposite sides of their barycentre, always exactly `separation` apart. */
-export function addPair(
-  d: Draft,
-  first: LooseBody,
-  second: LooseBody,
-  o: PairOpts,
-): [BodySpec, BodySpec] {
-  const place = (body: LooseBody, share: number, angle: number) =>
-    addBody(d, body, o.parent ?? -1, circular(share * o.separation, share * o.beta, angle, d.dir));
-  return [place(first, 1 - o.massShare, o.angle), place(second, o.massShare, o.angle + PI)];
-}
-
-/**
- * Gives both bodies the period of the slower one, and slows them further if either would pass
- * `maxBeta`. Call it after sizeToPar, whose speed limit can slow one of the two alone and so break
- * the pair apart.
- */
-export function lockPair(a: BodySpec, b: BodySpec, maxBeta: number = TABLES.speed.maxBeta): void {
-  const orbits = [a.orbit!, b.orbit!];
+/** Slows a pair, both alike, until neither star moves faster than `maxBeta`. Call it after sizeToPar. */
+export function limitPair(pair: readonly BodySpec[], maxBeta: number): void {
+  const orbits = pair.map((b) => b.orbit!);
   const period = Math.max(...orbits.map((o) => Math.max(o.period, periodFor(o.a, maxBeta))));
   for (const o of orbits) o.period = period;
 }
@@ -100,7 +61,8 @@ export function lockPair(a: BodySpec, b: BodySpec, maxBeta: number = TABLES.spee
  * the wind ends, to `inner`. Flying out gives the same amount back.
  */
 export function windStrength(p: GenParams, dw: number, inner: number, outer: number): number {
-  const push = (outer - inner) ** 2 / (2 * outer);
+  const width = outer - inner;
+  const push = (width * width) / (2 * outer);
   return (dw * C_SU * sinh(parEntryW(p))) / push;
 }
 

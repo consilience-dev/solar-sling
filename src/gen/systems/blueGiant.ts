@@ -3,6 +3,8 @@ import type { BodySpec, StarVisual, SystemSpec } from '@/contracts/system';
 import { lerp, makeRng, TAU } from '@/core';
 import {
   addBody,
+  addPair,
+  aimFirstSwings,
   anchorFor,
   createDraft,
   type Draft,
@@ -11,6 +13,7 @@ import {
   gainTarget,
   keplerBeta,
   type LooseBody,
+  makeBarycentre,
   makeStar,
   placeOrbits,
   planetName,
@@ -20,20 +23,18 @@ import {
 } from './kit';
 import {
   addBelt,
-  addPair,
   addPlanet,
   betaAt,
-  lockPair,
   type PlanetPlan,
   parLoot,
   planetRing,
   rockRing,
   rollPlanetRadius,
+  swingLoot,
   windStrength,
 } from './kit-g4';
 import { addPickup, lootBudget, sprinklePickups } from './pickups';
 import { radialExtent } from './rails';
-import { aimFirstSwings } from './sunlike';
 import type { ArchetypeDef, GenParams } from './types';
 
 /** Distances marked "radii" are in stellar radii. */
@@ -45,7 +46,7 @@ const TUNING = {
   activity: 0.75,
   wolfRayetChance: 0.35,
   /** Radii. Rate at tier 0 and tier 1. */
-  heat: { extent: 3, rate: [0.45, 0.7] as const },
+  heat: { extent: 3, rate: [0.35, 0.55] as const },
   /** Radii. Inside the heat: a charge costs a scorching. */
   scoop: { inner: 1.6, outer: 2.6, rate: 0.12 },
   /** Radii, and the rapidity a radial crossing at par speed costs. */
@@ -55,13 +56,17 @@ const TUNING = {
   pair: {
     chance: 0.3,
     separation: [180, 240] as const,
-    massShare: [0.42, 0.58] as const,
+    /** Mass of the second star over the first. */
+    massRatio: [0.75, 1] as const,
     /** Clear space between the two anchor rings. */
     ringGap: 3,
     /** Speed of the stars relative to each other, against a planet's beta1. */
-    beta: 0.3,
+    beta: 0.55,
+    /** Their heat zones overlap, so each brings only this share. */
+    heatShare: 0.6,
   },
-  planets: [1, 3] as const,
+  /** A lone star gives no speed, so it needs at least two planets. A pair can do with one. */
+  planets: { single: [2, 3] as const, pair: [1, 3] as const },
   minGap: [16, 8] as const,
   beta1: 0.12,
   belt: {
@@ -80,12 +85,12 @@ interface Layout {
   /** One star, or two of a pair. */
   stars: { radius: number; tempK: number; lumClass: StarVisual['lumClass'] }[];
   separation: number;
-  massShare: number;
+  massRatio: number;
   pairAngle: number;
   windCost: number;
   planets: PlanetPlan[];
   /** Rocks in the belt, and its distance from the centre. */
-  belt: { r: number; count: number } | null;
+  belt: { r: number; count: number };
   dir?: 1 | -1;
 }
 
@@ -94,12 +99,12 @@ const FALLBACK: Layout = {
   stage: 640,
   stars: [{ radius: 42, tempK: 24000, lumClass: 'giant' }],
   separation: 0,
-  massShare: 1,
+  massRatio: 1,
   pairAngle: 0,
   windCost: 0.09,
   planets: [
     { class: 'rocky', radius: 3, a: 165, angle: 2.8 },
-    { class: 'iceGiant', radius: 5.5, a: 250, angle: -0.5 },
+    { class: 'iceGiant', radius: 5.5, a: 275, angle: -0.5 },
   ],
   belt: { r: 202, count: 8 },
   dir: 1,
@@ -110,7 +115,7 @@ function roll(rng: Rng, p: GenParams): Layout {
   const { tier } = p.node;
   const paired = rng.chance(t.pair.chance);
   const separation = paired ? rng.range(...t.pair.separation) : 0;
-  const massShare = paired ? rng.range(...t.pair.massShare) : 1;
+  const massRatio = paired ? rng.range(...t.pair.massRatio) : 1;
   const [small, large] = t.starRadius;
   // Two stars must fit their rings into the space between them.
   const widest = paired
@@ -125,15 +130,19 @@ function roll(rng: Rng, p: GenParams): Layout {
     };
   });
   const stage = paired ? t.stage[1] - rng.range(0, 40) : rng.range(...t.stage);
-  const wobble = separation * Math.max(massShare, 1 - massShare);
+  // The lighter star is the second one, so it swings wider.
+  const wobble = separation / (1 + massRatio);
   const hot = wobble + t.heat.extent * Math.max(...stars.map((s) => s.radius));
   const { halfWidth, clearance, rocks } = t.belt;
   const beltRoom = 2 * (halfWidth + clearance);
 
-  const bodies = Array.from({ length: rng.int(...t.planets) }, () => {
-    const cls = rng.pick(['gasGiant', 'iceGiant', 'rocky', 'desert', 'lava'] as const);
-    return { class: cls, radius: rollPlanetRadius(rng, cls) };
-  });
+  const bodies = Array.from(
+    { length: paired ? rng.int(...t.planets.pair) : rng.int(...t.planets.single) },
+    () => {
+      const cls = rng.pick(['gasGiant', 'iceGiant', 'rocky', 'desert', 'lava'] as const);
+      return { class: cls, radius: rollPlanetRadius(rng, cls) };
+    },
+  );
   const rings = bodies.map((b) => planetRing(b.class, b.radius));
   const orbits = placeOrbits(rng, {
     inner: hot + beltRoom,
@@ -147,21 +156,24 @@ function roll(rng: Rng, p: GenParams): Layout {
     stage,
     stars,
     separation,
-    massShare,
+    massRatio,
     pairAngle: rng.range(0, TAU),
     windCost: rng.range(...t.wind.cost),
     planets: orbits.map((a, i) => ({ ...bodies[i]!, a, angle: rng.range(0, TAU) })),
-    // A belt around a pair would circle the barycentre, where there is no body to hold it.
-    belt: paired
-      ? null
-      : {
-          r: rng.range(hot + beltRoom / 2, orbits[0]! - rings[0]! - beltRoom / 2),
-          count: Math.round(lerp(...rocks, tier)),
-        },
+    belt: {
+      r: rng.range(hot + beltRoom / 2, orbits[0]! - rings[0]! - beltRoom / 2),
+      count: Math.round(lerp(...rocks, tier)),
+    },
   };
 }
 
-function blueStar(d: Draft, rng: Rng, star: Layout['stars'][number], name: string): LooseBody {
+function blueStar(
+  d: Draft,
+  rng: Rng,
+  star: Layout['stars'][number],
+  name: string,
+  heatShare = 1,
+): LooseBody {
   const t = TUNING;
   const { radius } = star;
   const share = (radius - t.starRadius[0]) / (t.starRadius[1] - t.starRadius[0]);
@@ -169,7 +181,7 @@ function blueStar(d: Draft, rng: Rng, star: Layout['stars'][number], name: strin
     ...makeStar(rng, { name, ...star, mass: lerp(...t.mass, share), activity: t.activity }),
     // The wide ring of a dwarf, so that a swing can run inside the boost band.
     anchor: anchorFor('dwarfStar', radius),
-    heat: { radius: t.heat.extent * radius, rate: lerp(...t.heat.rate, d.tier) },
+    heat: { radius: t.heat.extent * radius, rate: heatShare * lerp(...t.heat.rate, d.tier) },
     scoop: {
       inner: t.scoop.inner * radius,
       outer: t.scoop.outer * radius,
@@ -183,25 +195,29 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
   const t = TUNING;
   const d = createDraft(rng, p, 'blueGiant', { radius: l.stage, dir: l.dir });
   let stars: BodySpec[];
+  let centre: BodySpec;
   if (l.stars.length === 1) {
-    stars = [addBody(d, blueStar(d, rng, l.stars[0]!, d.name))];
+    centre = addBody(d, blueStar(d, rng, l.stars[0]!, d.name));
+    stars = [centre];
   } else {
-    const [a, b] = l.stars.map((s, i) => blueStar(d, rng, s, starName(d.name, i)));
+    const [a, b] = l.stars.map((s, i) =>
+      blueStar(d, rng, s, starName(d.name, i), t.pair.heatShare),
+    );
     stars = addPair(d, a!, b!, {
       separation: l.separation,
-      massShare: l.massShare,
-      beta: t.pair.beta,
+      massRatio: l.massRatio,
+      relBeta: t.pair.beta,
       angle: l.pairAngle,
     });
+    centre = addBody(d, makeBarycentre(rng, `${d.name} AB buoy`));
   }
   l.planets.forEach((plan, i) => {
     const beta = keplerBeta(t.beta1, l.planets[0]!.a, plan.a);
     addPlanet(d, rng, plan, planetName(d.name, i), beta);
   });
-  fitStage(d);
+  if (l !== FALLBACK) fitStage(d, rng);
   sizeToPar(d.bodies, gainTarget(p));
-  if (stars.length === 2) lockPair(stars[0]!, stars[1]!);
-  if (l !== FALLBACK) aimFirstSwings(d, rng, p);
+  if (l !== FALLBACK) aimFirstSwings(d, rng);
 
   for (const star of stars) {
     const end = Math.min(
@@ -218,14 +234,14 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
   }
 
   const guide = d.bodies.find((b) => b.kind === 'planet');
-  if (l.belt && guide) {
+  if (guide) {
     const rocks = rockRing(rng, {
       ...l.belt,
       halfWidth: t.belt.halfWidth,
       radius: t.belt.rockRadius,
       jitter: t.belt.jitter,
     });
-    addBelt(d, stars[0]!, l.belt.r, betaAt(l.belt.r, guide), rocks);
+    addBelt(d, centre, l.belt.r, betaAt(l.belt.r, guide), rocks);
   }
 
   const budget = lootBudget(p);
@@ -239,6 +255,8 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
       angVel: d.dir * t.exotic.spin,
     });
   }
+  const planets = d.bodies.filter((b) => b.kind === 'planet');
+  swingLoot(d, planets, 'fuel', parLoot(budget, 'fuel'));
   sprinklePickups(rng, d, budget);
   return finish(d);
 }
