@@ -35,6 +35,11 @@ const TUNING = {
   /** Small orbs on the way to the first gate, as shares of the way there from where the opening ends. */
   lead: [0.35, 0.6, 0.85],
 
+  /** Wisps along the way through the second field, as shares of its length. */
+  through: [0.15, 0.35, 0.75, 0.95],
+  /** Boost orbs deep in the second field, as shares of its length, and how far off the way through. */
+  deep: { at: [0.3, 0.65], jitter: 0.08, out: [60, 120] as Span },
+
   /** The first field, with one gap on the far side from where the drift of gate 1 carries the ship. */
   first: {
     z: [1300, 2300] as Span,
@@ -160,13 +165,16 @@ class Builder {
   }
 
   private placeOrbs(): void {
-    const { opening, lead } = TUNING;
+    const { opening, lead, through } = TUNING;
     for (const z of opening) this.orbs.push({ x: 0, y: 0, z, big: false });
     const from = { x: 0, y: 0, z: opening.at(-1)! };
     for (const share of lead) this.orbs.push({ ...mix(from, this.gates[0]!, share), big: false });
+    for (const share of through) {
+      this.orbs.push({ ...this.onRoute(lerp(...TUNING.second.z, share)), big: false });
+    }
   }
 
-  /** The way through the first field, with a big orb at its edge. The second big orb lies deep in the second. */
+  /** The way through the first field, with a boost orb at its edge. Two more lie deep in the second. */
   private placeGap(side: number): Point & { radius: number } {
     const { rng } = this;
     const { z, gapOut, gapRadius } = TUNING.first;
@@ -174,9 +182,11 @@ class Builder {
     const middle = { x: 0, y: 0, z: (z[0] + z[1]) / 2 };
     const gap = beside(middle, rng.range(...gapOut), side + TAU / 2 + rng.range(-0.5, 0.5));
     this.orbs.push({ ...beside(gap, radius * 0.8, rng.range(0, TAU)), big: true });
-    const [from, to] = TUNING.second.z;
-    const deep = this.onRoute(lerp(from, to, rng.range(0.45, 0.65)));
-    this.orbs.push({ ...beside(deep, rng.range(50, 110), rng.range(0, TAU)), big: true });
+    const { at, jitter, out } = TUNING.deep;
+    for (const share of at) {
+      const deep = this.onRoute(lerp(...TUNING.second.z, share + rng.range(-jitter, jitter)));
+      this.orbs.push({ ...beside(deep, rng.range(...out), rng.range(0, TAU)), big: true });
+    }
     return { ...gap, radius };
   }
 

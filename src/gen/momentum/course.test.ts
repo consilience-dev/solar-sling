@@ -42,7 +42,7 @@ describe('makeCourse', () => {
       expect(gates[0]!.x * gates[1]!.x).toBeLessThan(0);
       expect(gates[0]!.x * gates[2]!.x).toBeGreaterThan(0);
       expect(gates[1]!.y).toBeLessThan(gates[2]!.y);
-      expect(orbs.filter((o) => o.big)).toHaveLength(2);
+      expect(orbs.filter((o) => o.big)).toHaveLength(3);
       expect(Math.min(...rocks.map((r) => r.z - r.radius))).toBeGreaterThan(1100);
       for (const orb of orbs) {
         for (const r of rocks.filter(({ vx, vy }) => vx === 0 && vy === 0)) {
