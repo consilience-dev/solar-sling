@@ -91,6 +91,8 @@ export const REFERENCE_PLANS: ReadonlyArray<{ w: number; lanes: readonly BrakePl
   { w: 2.6, lanes: [late(185, 0.42, 30), late(185, 0.42, 55), late(203, 0.385, 30)] },
   { w: 3, lanes: [early(173, 0.455), early(173, 0.455), late(173, 0.455, 30)] },
   { w: 3.3, lanes: [early(161, 0.525), early(167, 0.525), early(173, 0.455)] },
+  // The speed limit of the game.
+  { w: 3.6, lanes: [early(173, 0.7), early(161, 0.595), early(161, 0.525)] },
 ];
 
 const LAST_RESORT: BrakePlan = { swingRadius: 165, letGoW: 0.5, aimInside: 8, late: false };
