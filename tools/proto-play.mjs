@@ -1,9 +1,10 @@
 /**
- * npm run proto:play -- --pilot green|late|blind|stubborn --seed 100 --systems 2 --out <folder> [--page sling|sling-c] [--start look|flying] [--pad] [--no-guide] [--no-words] [--no-build]
+ * npm run proto:play -- --pilot green|late|casual|blind|stubborn --seed 100 --systems 2 --out <folder> [--page sling|sling-c] [--start look|flying] [--pad] [--no-guide] [--no-words] [--no-build]
  * Plays the slingshot prototype's page with a scripted player and saves what a player would see: a frame a second,
  * one for each thing that happens, and run.json with the list. The frames need no GPU: time is stepped by hand.
  *
- * green: lets go on the first green arrow from gold on. late: waits for MAX first. blind: lets go at any time and
+ * green: lets go on the first green arrow from gold on. late: waits for MAX first.
+ * casual: the same, but every few holds lets go without looking, and boosts on the line. blind: lets go at any time and
  * never steers. stubborn: never lets go, so every line snaps, and never steers either. --start flying ticks "Flying start", so both ways in can be compared.
  * --no-words hides the sentences of the tour and leaves its light and the labels, to see what the pictures say alone.
  * --pad plays through a pretend Xbox controller alone, from the start card on, with a pause and a restart at the end.
@@ -23,6 +24,10 @@ const TUNING = {
   patience: 240,
   /** Seconds after the grab between which the blind player lets go. */
   blind: [0.7, 2.3],
+  /** The casual player looks away in one hold of this many. */
+  careless: 4,
+  /** And presses this many looks at the game after a ring is in reach. */
+  reaction: 5,
   /** The others let go this long before the snap, green or not. */
   lastCall: 0.05,
   /** Smallest turn worth steering for, rad. */
@@ -55,7 +60,7 @@ const { values: args } = parseArgs({
   },
 });
 const { pilot, out } = args;
-if (!['green', 'late', 'blind', 'stubborn'].includes(pilot))
+if (!['green', 'late', 'casual', 'blind', 'stubborn'].includes(pilot))
   throw new Error(`no such pilot: ${pilot}`);
 const seed = Number(args.seed);
 const systems = Number(args.systems);
@@ -160,6 +165,8 @@ function isWorthAFrame(kind) {
 const chance = random(seed);
 let letGoAfter = 0;
 let heldFor = 0;
+let holds = 0;
+let inReachFor = 0;
 let rest = 0;
 let lastSecond = -1;
 let look = -1;
@@ -194,25 +201,31 @@ function controls(s) {
     // The guide asks for the first release itself.
     if (isTaught && !lessons.has('release')) return { hold: true, steer: 0, boost: false };
     if (pilot === 'stubborn') return { hold: true, steer: 0, boost: false };
-    const isReady =
-      pilot === 'blind'
-        ? heldFor >= letGoAfter
-        : s.left <= TUNING.lastCall ||
-          (s.isGood && (pilot === 'late' ? s.isMax : s.stage !== 'white'));
-    return { hold: !isReady, steer: 0, boost: false };
+    const isCasual = pilot === 'casual';
+    const isBlind = pilot === 'blind' || (isCasual && holds % TUNING.careless === 0);
+    const isReady = isBlind
+      ? heldFor >= letGoAfter
+      : s.left <= TUNING.lastCall ||
+        (s.isGood && (pilot === 'late' || isCasual ? s.isMax : s.stage !== 'white'));
+    const boost = isCasual && s.stage === 'gold' && s.boost > 0;
+    return { hold: !isReady, steer: 0, boost };
   }
   if (heldFor > 0 || letGoAfter === 0) {
     const [from, to] = TUNING.blind;
     letGoAfter = from + chance() * (to - from);
     heldFor = 0;
+    holds++;
   }
   // After a snap or a hit the key has to come up once before the next grab.
   if (rest > 0) {
     rest--;
     return { hold: false, steer: 0, boost: false };
   }
-  const isOff = ['green', 'late'].includes(pilot) && !s.isGood && Math.abs(s.turn) > TUNING.slack;
-  const hold = !isTaught || lessons.has('hold');
+  const isOff =
+    ['green', 'late', 'casual'].includes(pilot) && !s.isGood && Math.abs(s.turn) > TUNING.slack;
+  // The casual player presses when the ring is there, and a moment late.
+  inReachFor = s.inReach ? inReachFor + 1 : 0;
+  const hold = pilot === 'casual' ? inReachFor > TUNING.reaction : !isTaught || lessons.has('hold');
   return { hold, steer: isOff ? Math.sign(s.turn) : 0, boost: false };
 }
 
@@ -297,6 +310,10 @@ for (;;) {
     const held = s.mode === 'held';
     if (held && s.stage !== before?.stage && isWorthAFrame(s.stage)) await shoot(s.stage);
     if (held && s.isGood && !before?.isGood && isWorthAFrame('green')) await shoot('green');
+    if (!held && s.inReach && !before?.inReach && isWorthAFrame('in-reach'))
+      await shoot('in-reach');
+    if (held && s.isGood && s.isMax && !before?.isMax && isWorthAFrame('max-green'))
+      await shoot('max-green');
     if (!held && !s.isGood && before?.isGood !== false && isWorthAFrame('nowhere'))
       await shoot('nowhere');
     before = s;

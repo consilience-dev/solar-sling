@@ -16,6 +16,8 @@ const TUNING = {
     string,
     [number, number]
   >,
+  /** Half the width that such news needs, as a share of the screen. */
+  room: { fuel: 0.08, boost: 0.1, loss: 0.17 },
   bannerMs: 2600,
   wreckMs: 1100,
 };
@@ -279,7 +281,8 @@ export class Hud {
 
   private place({ style }: HTMLElement, kind: Beside, ship: { x: number; y: number }): void {
     const [dx, dy] = TUNING.beside[kind]!;
-    style.left = `${(Math.min(0.92, Math.max(0.08, ship.x + dx)) * 100).toFixed(2)}%`;
+    const side = TUNING.room[kind];
+    style.left = `${(Math.min(1 - side, Math.max(side, ship.x + dx)) * 100).toFixed(2)}%`;
     style.top = `${(Math.min(0.94, Math.max(0.24, ship.y + dy)) * 100).toFixed(2)}%`;
   }
 

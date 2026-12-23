@@ -12,6 +12,8 @@ export interface ProtoSummary {
   seconds: number;
   w: number;
   percent: string;
+  /** A press now would grab a world that still pays. */
+  inReach: boolean;
   mode: 'free' | 'held' | 'stunned' | 'over';
   stage: string | null;
   promised: number | null;
@@ -96,6 +98,7 @@ export function installHooks(app: App, loop: { isManual: boolean }): ProtoHooks 
         seconds: curr.tick * TICK,
         w: f.w,
         percent: formatPercent(f.promise ?? f.w),
+        inReach: app.inReach(),
         mode: f.outcome ? 'over' : f.isHeld ? 'held' : curr.stun > 0 ? 'stunned' : 'free',
         stage: f.hold?.stage ?? null,
         promised: f.promise,

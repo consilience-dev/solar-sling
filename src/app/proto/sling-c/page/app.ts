@@ -31,6 +31,8 @@ const TUNING = {
   /** The gain stands above the held ring, by this share of the height, and never under the readout. */
   gainLift: 0.045,
   gainTop: 0.27,
+  /** "MAX SLING" stands this much above the number. */
+  maxLift: 0.07,
   /** Out of the gate past the last rung, before the card that says so. */
   won: 0.9,
   /** From a wreck to the same system once more, s. */
@@ -331,7 +333,8 @@ export class App {
     if (flight.outcome) this.leave(flight.outcome);
   }
 
-  private inReach(): boolean {
+  /** A press now would grab a world that still pays. */
+  inReach(): boolean {
     const f = this.flight;
     const id = this.o.scene.frame?.eligible ?? -1;
     return f.outcome === null && id >= 0 && !f.isUsed(id);
@@ -401,9 +404,12 @@ export class App {
         hud.jump(strength);
         const small = rungsCrossed(c.to) > 0 || strength < 0.6;
         // The number that climbed above the world is the one that comes off.
-        const from = this.gainAt;
+        const from = {
+          x: this.gainAt.x,
+          y: Math.max(TUNING.gainTop + TUNING.maxLift, this.gainAt.y),
+        };
         hud.pop(small ? 'small' : 'gain', formatChange(c.from, c.to), from.x, from.y);
-        if (c.max) hud.pop('max', 'MAX SLING', from.x, from.y - 0.07);
+        if (c.max) hud.pop('max', 'MAX SLING', from.x, from.y - TUNING.maxLift);
         break;
       }
       case 'snap':
