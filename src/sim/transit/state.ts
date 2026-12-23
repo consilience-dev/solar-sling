@@ -134,7 +134,8 @@ export function create(
   s.py = clamp(sinh(s.w), s._pMin, s._pMax);
   s.bumpersLeft = stats.bumpers;
   s.res.fuel = clamp(res.fuel, 0, stats.maxFuel);
-  s.res.snacks = clamp(res.snacks, 0, stats.maxSnacks);
+  // Not capped: a kiosk's doggy bag may hold more than the pantry, and it lasts until it is eaten.
+  s.res.snacks = Math.max(0, res.snacks);
   s.res.scrap = res.scrap;
   s.res.exotic = res.exotic;
   s.res.boost = clamp(res.boost, 0, stats.maxBoost);

@@ -59,7 +59,8 @@ function checkBody(spec: SystemSpec, b: BodySpec, i: number): string[] {
   if (a !== null) {
     // Any closer and the ship would touch the body in the tick it engages.
     const clearance = b.collide === 'none' ? 0 : SHIP_RADIUS_SU;
-    check(a.minRadius > b.radius + clearance, 'anchor minRadius is inside the body');
+    const shrink = 1 - (b.pulsation?.amplitude ?? 0);
+    check((a.minRadius - b.radius) * shrink > clearance, 'anchor minRadius is inside the body');
     check(a.ringRadius > a.minRadius * swell, 'anchor ring is not wider than minRadius');
   }
   if (b.heat !== null) check(b.heat.radius > b.radius * swell, 'heat zone is inside the body');

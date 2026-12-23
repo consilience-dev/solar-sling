@@ -20,7 +20,7 @@ const stage = transitSim.result(s); // throws while the stage is still running
 ```
 
 - Pass the raw button state every tick. The sim finds the press and release edges itself.
-- The `res` you pass in is copied and clamped to the ship's capacity, never changed.
+- The `res` you pass in is copied, never changed. The copy is clamped to the ship's capacity, except for snacks: extra ones from a kiosk stay until they are eaten.
 - `spec`, `stats` and `balance` are shared, not copied. Do not change them during a stage.
 - For search, allocate one scratch state with `clone` and reset it with `copyInto`, which does not allocate.
 - `predict` point k is the ship's position after `(k + 1) * strideTicks` ticks. It matches `step` exactly until an input, hazard or pickup interferes.
