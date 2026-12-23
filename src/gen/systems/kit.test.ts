@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { BodySpec } from '@/contracts/system';
+import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { atanh, hypot, makeRng } from '@/core';
+import { transitSim } from '@/sim/transit';
+import { laneHasSwing } from './checks';
 import { ARCHETYPES } from './index';
 import {
   addBody,
@@ -15,16 +17,17 @@ import {
   makeCompact,
   makePlanet,
   makeStar,
-  parTime,
+  parEntryW,
   placeOrbits,
   sizeToPar,
   TABLES,
 } from './kit';
 import { lootBudget, lootTotals } from './pickups';
-import { bodyPos, orbitBeta } from './rails';
+import { orbitBeta } from './rails';
 import { sampleNode, sampleParams } from './testing';
 
-const where = (bodies: BodySpec[], id: number, t: number) => bodyPos(bodies, id, t, { x: 0, y: 0 });
+const where = (bodies: BodySpec[], id: number, t: number) =>
+  transitSim.bodyState({ bodies } as SystemSpec, id, t, { x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
 const planets = (n: number, dir: 1 | -1 = 1): BodySpec[] => {
   const rng = makeRng(5);
   const d = { bodies: [] as BodySpec[] };
@@ -164,18 +167,7 @@ it('aimFirstSwings puts a planet in both outer lanes of a Sun-like system at par
     const p = sampleParams(node);
     const s = ARCHETYPES.sunlike.generate(makeRng(node.seed), p);
     for (const lane of [0, 2]) {
-      const x = s.entryLanes[lane]!.offset;
-      const half = Math.sqrt(s.radius * s.radius - x * x);
-      let caught = false;
-      for (let y = -half; y < half && !caught; y++) {
-        const t = parTime(p, y + half);
-        caught = s.bodies.some((b) => {
-          if (b.kind !== 'planet') return false;
-          const at = where(s.bodies, b.id, t);
-          return hypot(at.x - x, at.y - y) < b.anchor!.ringRadius;
-        });
-      }
-      expect(caught, `seed ${seed}, lane ${lane}`).toBe(true);
+      expect(laneHasSwing(s, lane, parEntryW(p)), `seed ${seed}, lane ${lane}`).toBe(true);
     }
   }
 });

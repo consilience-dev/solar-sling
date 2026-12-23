@@ -11,8 +11,9 @@ import { ARCHETYPE_IDS, type ArchetypeId } from '../src/contracts/galaxy';
 import type { BodySpec, HazardSpec, SystemSpec } from '../src/contracts/system';
 import { passThroughLane } from '../src/gen/systems/checks';
 import { generateSystem, homeSystem } from '../src/gen/systems/index';
-import { bodyPos, orbitBeta } from '../src/gen/systems/rails';
+import { orbitBeta } from '../src/gen/systems/rails';
 import { SAMPLE_CONTEXT, sampleNode } from '../src/gen/systems/testing';
+import { transitSim } from '../src/sim/transit';
 
 const OUT = 'out/systems';
 const LOOT = {
@@ -25,6 +26,8 @@ const LOOT = {
 };
 const HAZARD = '#ff7a3c';
 
+const at = (spec: SystemSpec, body: number, t: number) =>
+  transitSim.bodyState(spec, body, t, { x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
 const n = (x: number) => x.toFixed(1);
 const circle = (x: number, y: number, r: number, style: string) =>
   `<circle cx="${n(x)}" cy="${n(y)}" r="${n(r)}" ${style}/>`;
@@ -49,7 +52,7 @@ function colourOf(b: BodySpec): string {
 }
 
 function drawHazard(spec: SystemSpec, h: HazardSpec): string {
-  const { x, y } = bodyPos(spec.bodies, h.body, 0, { x: 0, y: 0 });
+  const { x, y } = at(spec, h.body, 0);
   switch (h.kind) {
     case 'belt':
       return h.rocks
@@ -93,21 +96,20 @@ function drawSystem(spec: SystemSpec, safeLane: number): string {
     parts.push(circle(x, y, 9, 'fill="none" stroke="#7dffb0" stroke-width="3"'));
   }
   for (const f of spec.fields) {
-    const c = bodyPos(spec.bodies, f.body, 0, { x: 0, y: 0 });
+    const c = at(spec, f.body, 0);
     const r = f.kind === 'drag' ? f.outer : f.kind === 'gravity' ? f.maxRadius : f.radius;
     parts.push(circle(c.x, c.y, r, 'fill="#8a3fd6" fill-opacity=".08" stroke="#8a3fd6"'));
   }
   for (const h of spec.hazards) parts.push(drawHazard(spec, h));
   for (const b of spec.bodies) {
-    const c = bodyPos(spec.bodies, b.id, 0, { x: 0, y: 0 });
+    const c = at(spec, b.id, 0);
     if (b.orbit) {
-      const host =
-        b.parent < 0 ? { x: 0, y: 0 } : bodyPos(spec.bodies, b.parent, 0, { x: 0, y: 0 });
+      const host = b.parent < 0 ? { x: 0, y: 0 } : at(spec, b.parent, 0);
       parts.push(
         circle(host.x, host.y, b.orbit.a, 'fill="none" stroke="#fff" stroke-opacity=".18"'),
       );
       // Arrow: where the body will be in two seconds.
-      const next = bodyPos(spec.bodies, b.id, 2, { x: 0, y: 0 });
+      const next = at(spec, b.id, 2);
       parts.push(
         `<line x1="${n(c.x)}" y1="${n(c.y)}" x2="${n(next.x)}" y2="${n(next.y)}" stroke="#7dffb0" stroke-width="2.5" marker-end="url(#tip)"/>`,
       );
@@ -127,7 +129,7 @@ function drawSystem(spec: SystemSpec, safeLane: number): string {
     }
   }
   for (const k of spec.pickups) {
-    const host = k.body < 0 ? { x: 0, y: 0 } : bodyPos(spec.bodies, k.body, 0, { x: 0, y: 0 });
+    const host = k.body < 0 ? { x: 0, y: 0 } : at(spec, k.body, 0);
     parts.push(
       circle(
         host.x + k.r * Math.cos(k.angle0),

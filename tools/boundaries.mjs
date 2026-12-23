@@ -7,8 +7,8 @@ const RULES = {
   contracts: { folders: [] },
   core: { folders: ['contracts'] },
   sim: { folders: ['contracts', 'core'] },
-  gen: { folders: ['contracts', 'core', 'sim'] },
-  bots: { folders: ['contracts', 'core', 'sim', 'gen'] },
+  gen: { folders: ['contracts', 'core', 'sim', 'content'] },
+  bots: { folders: ['contracts', 'core', 'sim', 'gen', 'content'] },
   content: { folders: ['contracts'] },
   render: { folders: ['contracts', 'core'], files: ['sim', 'sim/index'], packages: ['three'] },
   audio: { folders: ['contracts', 'core'] },
@@ -48,8 +48,10 @@ const EXACT_MATH = [
   ...['PI', 'E', 'LN2', 'LN10', 'LOG2E', 'LOG10E', 'SQRT2', 'SQRT1_2'],
 ];
 
-const GLOBAL_USE = new RegExp(`(?<![\\w$.])(?:${BANNED_GLOBALS.join('|')})(?![\\w$])`, 'g');
-const MATH_USE = /(?<![\w$.])Math(?![\w$])(?:\s*\.\s*(\w+))?/g;
+/** Not part of a longer name and not a member (`a.b`), but a spread (`...b`) still counts. */
+const FREE = String.raw`(?<![\w$]|(?<!\.\.)\.)`;
+const GLOBAL_USE = new RegExp(`${FREE}(?:${BANNED_GLOBALS.join('|')})(?![\\w$])`, 'g');
+const MATH_USE = new RegExp(String.raw`${FREE}Math(?![\w$])(?:\s*\.\s*(\w+))?`, 'g');
 
 /** True for `name:` or `name?:` as a property key or parameter, false inside a ternary. */
 function isKey(text, start, end) {
