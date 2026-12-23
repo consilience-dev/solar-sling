@@ -1,0 +1,110 @@
+import { run as runLogic } from '@/sim';
+import { EMPTY_HUD, menuHud } from '../hud';
+import type { GameContext, Mode } from '../types';
+
+const TUNING = {
+  /** How long autoplay looks at a menu before it chooses. */
+  autoplayTicks: 30,
+};
+
+const nothing = () => {};
+
+export const titleMode = (game: GameContext): Mode => ({
+  enter() {
+    game.deps.store.hud.value = { ...EMPTY_HUD, mode: 'title' };
+  },
+  tick: nothing,
+  frame: nothing,
+  exit: nothing,
+});
+
+/** Runs `choose` once autoplay has waited a moment. */
+function patient(game: GameContext, choose: () => void) {
+  let waited = 0;
+  return {
+    restart: () => {
+      waited = 0;
+    },
+    tick: () => {
+      if (!game.autoplay || ++waited < TUNING.autoplayTicks) return;
+      waited = 0;
+      choose();
+    },
+  };
+}
+
+export interface MapMode extends Mode {
+  choose(nodeId: number): void;
+}
+
+export function mapMode(game: GameContext): MapMode {
+  const choose = (nodeId: number) => {
+    const { run, map } = game.session;
+    if (!runLogic.canTravel(run, map, nodeId)) return;
+    runLogic.chooseDestination(run, map, nodeId);
+    game.go('cruise');
+  };
+  const autoplay = patient(game, () => {
+    const { run, map } = game.session;
+    const routes = map.edges.filter((e) => e.from === run.nodeId);
+    const turn = (bearing: number) => Math.abs(bearing - run.exitBearing);
+    routes.sort((a, b) => turn(a.bearing) - turn(b.bearing));
+    if (routes[0]) choose(routes[0].to);
+  });
+  return {
+    enter() {
+      autoplay.restart();
+      game.publish();
+      game.deps.store.hud.value = menuHud(game.session, 'map');
+    },
+    tick: autoplay.tick,
+    frame: nothing,
+    exit: nothing,
+    choose,
+  };
+}
+
+export interface UpgradeMode extends Mode {
+  choose(card: number | null): void;
+}
+
+export function upgradeMode(game: GameContext): UpgradeMode {
+  const choose = (card: number | null) => {
+    const { run } = game.session;
+    if (card !== null && !run.offer?.cards[card]) return;
+    const accepted = runLogic.acceptCard(run, card, game.deps.balance);
+    if (accepted && card !== null) game.deps.crew.say('upgrade');
+    game.deps.store.hud.value = menuHud(game.session, 'upgrade');
+    if (run.phase === 'upgrade') game.publish();
+    else game.followRun();
+  };
+  const autoplay = patient(game, () => {
+    const card = game.session.run.offer?.cards.findIndex((c) => c.affordable) ?? -1;
+    choose(card < 0 ? null : card);
+  });
+  return {
+    enter() {
+      const { run, spec, offers } = game.session;
+      autoplay.restart();
+      runLogic.makeOffer(run, spec!, offers, game.deps.balance);
+      game.publish();
+      game.deps.store.hud.value = menuHud(game.session, 'upgrade');
+      if (spec!.archetype === 'outpost') game.deps.crew.say('outpost', spec);
+    },
+    tick: autoplay.tick,
+    frame: nothing,
+    exit: nothing,
+    choose,
+  };
+}
+
+export const endingMode = (game: GameContext): Mode => ({
+  enter() {
+    game.publish();
+    game.deps.store.hud.value = menuHud(game.session, 'ending');
+    game.deps.crew.ending(game.session.run);
+  },
+  tick: nothing,
+  frame: nothing,
+  exit: nothing,
+});

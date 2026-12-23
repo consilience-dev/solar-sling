@@ -1,0 +1,166 @@
+import type {
+  BodyState,
+  FrameInfo,
+  GameMode,
+  ReleasePreview,
+  TransitPolicy,
+  TransitState,
+} from '@/contracts';
+import { C_SU, SHIP_RADIUS_SU } from '@/contracts';
+import { run as runLogic } from '@/sim';
+import { menuHud, transitHud } from '../hud';
+import type { GameContext, Mode } from '../types';
+import { Stage } from './stage';
+
+const TUNING = {
+  /** Ticks between points of the predicted path, and the most points kept. */
+  pathStride: 3,
+  pathPoints: 400,
+  /** Distance to a surface, su, at which danger starts to be heard. */
+  dangerRange: 25,
+  autoplayLaneTicks: 30,
+};
+
+/** The slingshot stage, for ordinary systems and for the finale. */
+export class TransitMode implements Mode {
+  private readonly stage: Stage;
+  private prev: TransitState | null = null;
+  private curr: TransitState | null = null;
+  private pilot: TransitPolicy | null = null;
+  private waited = 0;
+  private readonly path = new Float32Array(TUNING.pathPoints * 2);
+  private readonly preview: ReleasePreview = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
+  private readonly body: BodyState = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
+
+  constructor(
+    private readonly game: GameContext,
+    private readonly mode: GameMode,
+  ) {
+    this.stage = new Stage(game);
+  }
+
+  get state(): TransitState | null {
+    return this.curr;
+  }
+
+  /** True while the player is choosing an entry lane. */
+  get isChoosingLane(): boolean {
+    return this.curr === null;
+  }
+
+  enter(): void {
+    const { deps, session } = this.game;
+    const { run, map } = session;
+    const spec = deps.content.system(map, run.nodeId);
+    session.spec = spec;
+    this.stage.reset();
+    this.prev = null;
+    this.curr = null;
+    this.waited = 0;
+    this.stage.load(deps.views.transit.load(spec));
+    deps.store.hud.value = menuHud(session, this.mode);
+    if (!runLogic.laneChoiceAllowed(run)) this.launch(this.centreLane());
+    this.game.publish();
+    deps.crew.say(this.mode === 'finale' ? 'finaleStart' : 'systemEnter', spec);
+  }
+
+  chooseLane(lane: number): void {
+    if (this.isChoosingLane && this.game.session.spec?.entryLanes[lane]) {
+      this.launch(lane);
+      this.game.publish();
+    }
+  }
+
+  tick(): void {
+    const { deps, session } = this.game;
+    const { curr, prev } = this;
+    if (!curr || !prev) {
+      if (this.game.autoplay && ++this.waited >= TUNING.autoplayLaneTicks)
+        this.chooseLane(this.centreLane());
+      return;
+    }
+    deps.transit.copyInto(prev, curr);
+    if (curr.outcome === null) {
+      const input = deps.input.readTransit(curr, this.game.autoplay ? this.autopilot() : null);
+      deps.transit.step(curr, input);
+      this.stage.forward(curr.events);
+    } else if (this.stage.outro(curr.outcome !== 'exited' && curr.outcome !== 'docked')) {
+      const { run, map, spec } = session;
+      runLogic.applyTransitResult(run, map, spec!, deps.transit.result(curr), 0, deps.balance);
+      this.game.followRun();
+    }
+  }
+
+  frame(frame: FrameInfo): void {
+    const { deps, session } = this.game;
+    const { curr, prev } = this;
+    if (!curr || !prev) return;
+    const tethered = deps.transit.releasePreview(curr, this.preview);
+    const preview = tethered ? this.preview : null;
+    const count = deps.transit.predict(
+      curr,
+      curr.stats.predictorSeconds,
+      TUNING.pathStride,
+      this.path,
+    );
+    this.stage.draw((events) =>
+      deps.views.transit.update(prev, curr, frame, events, preview, this.path, count),
+    );
+    const hud = transitHud(session, this.mode, curr, preview);
+    deps.store.hud.value = hud;
+    deps.crew.speed(hud.beta);
+    deps.audio.setParams({
+      beta: hud.beta,
+      w: curr.w,
+      tetherOmega: tethered ? (C_SU * Math.tanh(curr.tWRel)) / curr.tRadius : 0,
+      tetherHeat: hud.tetherHeat,
+      heat: curr.heat,
+      danger: this.danger(curr),
+      hunger: Math.max(0, 1 - curr.res.snacks / curr.stats.maxSnacks),
+      dwPreview: preview?.dw ?? 0,
+      dwBest: preview ? preview.wBest - curr.tWIn : 0,
+    });
+  }
+
+  exit(): void {
+    this.prev = null;
+    this.curr = null;
+    this.pilot = null;
+  }
+
+  private launch(lane: number): void {
+    const { deps, session } = this.game;
+    const { run, spec } = session;
+    const entry = runLogic.beginTransit(run, spec!, lane, deps.balance);
+    this.curr = deps.transit.create(spec!, entry, run.stats, run.res, deps.balance);
+    this.prev = deps.transit.clone(this.curr);
+    deps.input.devices.reset();
+  }
+
+  private centreLane(): number {
+    const lanes = this.game.session.spec!.entryLanes;
+    return Math.max(
+      0,
+      lanes.findIndex((l) => l.label === 'centre'),
+    );
+  }
+
+  private autopilot(): TransitPolicy {
+    if (!this.pilot) {
+      this.pilot = this.game.deps.bots.transit();
+      this.pilot.reset(this.curr!);
+    }
+    return this.pilot;
+  }
+
+  /** 0..1, how close the nearest solid body is. */
+  private danger(s: TransitState): number {
+    let nearest = Number.POSITIVE_INFINITY;
+    for (const { id, collide } of s.spec.bodies) {
+      if (collide === 'none') continue;
+      const b = this.game.deps.transit.bodyState(s.spec, id, s.t, this.body);
+      nearest = Math.min(nearest, Math.hypot(s.x - b.x, s.y - b.y) - b.radius - SHIP_RADIUS_SU);
+    }
+    return Math.min(1, Math.max(0, 1 - nearest / TUNING.dangerRange));
+  }
+}

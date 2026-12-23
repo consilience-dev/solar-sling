@@ -1,19 +1,123 @@
-import { WebGLRenderer } from 'three';
+import { createAudio } from '@/audio';
+import type { FrameInfo } from '@/contracts';
+import { DEFAULT_BALANCE } from '@/contracts';
+import { makeRng } from '@/core';
+import { defaultQuality } from '@/render/core';
+import { cruise, transit } from '@/sim';
+import { mountUi } from '@/ui';
+import { createLookaheadPilot } from './autoplay';
+import { fixtureContent } from './content';
+import { Crew } from './crew';
+import { createFallbackChoices } from './debug/choices';
+import { reportError } from './debug/error-overlay';
+import { Game, runActions } from './game';
+import { connectDevices } from './input/devices';
+import { InputSource } from './input/source';
+import { FixedLoop } from './loop';
+import { createScreen } from './screen';
+import { createStore } from './store';
 import { installTestHooks } from './test-hooks';
 
-const TUNING = { clearColor: 0x120a2a, maxPixelRatio: 2 };
+const TUNING = {
+  /** A longer gap than this between frames means the page was asleep. */
+  maxFrameSeconds: 0.25,
+};
 
-export function bootGame(canvas: HTMLCanvasElement): void {
-  const hooks = installTestHooks();
-  const renderer = new WebGLRenderer({ canvas, antialias: false });
-  renderer.setClearColor(TUNING.clearColor, 1);
+export interface BootOptions {
+  /** `?debug=1`: always use the plain 2D views. */
+  debug: boolean;
+  /** `?layers=4`: a shorter map, for tests. */
+  layers?: number | undefined;
+}
 
-  const draw = () => {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, TUNING.maxPixelRatio));
-    renderer.setSize(window.innerWidth, window.innerHeight, false);
-    renderer.clear();
+export async function bootGame(
+  canvas: HTMLCanvasElement,
+  ui: HTMLElement,
+  options: BootOptions,
+): Promise<void> {
+  const store = createStore(defaultQuality('high'));
+  const input = new InputSource();
+  const loop = new FixedLoop();
+  const audio = createAudio();
+  const screen = await createScreen(
+    canvas,
+    transit.transitSim,
+    store.quality.peek(),
+    options.debug,
+    reportError,
+  );
+  const game = new Game({
+    balance: DEFAULT_BALANCE,
+    transit: transit.transitSim,
+    cruise: cruise.cruiseSim,
+    content: fixtureContent(DEFAULT_BALANCE, options.layers),
+    views: screen.views,
+    audio,
+    input,
+    loop,
+    store,
+    crew: new Crew(store, makeRng(Date.now())),
+    bots: {
+      transit: () => createLookaheadPilot(transit.transitSim),
+      cruise: () => cruise.createAutopilot(),
+    },
+    onError: reportError,
+  });
+  audio.setVolumes(store.volumes.peek());
+  Object.assign(store.actions, {
+    ...runActions(game, {
+      today: () => new Date().toISOString().slice(0, 10),
+      randomSeed: () => Math.floor(Math.random() * 2 ** 32),
+    }),
+    setQuality: (q) => {
+      store.quality.value = { ...store.quality.peek(), ...q };
+      screen.setQuality(store.quality.peek());
+    },
+    setVolumes: (v) => {
+      store.volumes.value = v;
+      audio.setVolumes(v);
+    },
+  } satisfies typeof store.actions);
+
+  mountUi(ui, store);
+  const updateChoices = createFallbackChoices(ui, game, store);
+  const devices = connectDevices(canvas, input.devices, () => game.isFlying);
+
+  const resize = () =>
+    screen.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio);
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Browsers only allow sound after a gesture.
+  const wakeAudio = () => void audio.init().catch(reportError);
+  window.addEventListener('pointerdown', wakeAudio, true);
+  window.addEventListener('keydown', wakeAudio, true);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && game.isFlying) game.pause(true);
+  });
+
+  const hooks = installTestHooks(game, input);
+  const frame: FrameInfo = { alpha: 0, dt: 0, time: 0 };
+  let last = performance.now();
+  const onFrame = (now: number) => {
+    requestAnimationFrame(onFrame);
+    const dt = Math.min(TUNING.maxFrameSeconds, Math.max(0, (now - last) / 1000));
+    last = now;
+    try {
+      devices.poll();
+      const isRunning = !store.paused.peek() && !hooks.isManual();
+      if (isRunning) frame.alpha = loop.advance(dt, () => game.tick());
+      else if (hooks.isManual()) frame.alpha = 1;
+      frame.dt = store.paused.peek() ? 0 : dt;
+      frame.time += frame.dt;
+      game.frame(frame);
+      updateChoices();
+      screen.render(frame, game.mode);
+    } catch (error) {
+      reportError(error);
+    }
   };
-  window.addEventListener('resize', draw);
-  draw();
+  game.go('title');
+  requestAnimationFrame(onFrame);
   hooks.ready = true;
 }
