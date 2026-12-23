@@ -43,7 +43,7 @@ const path = (f: (t: number) => [number, number], n = 60): Array<[number, number
   Array.from({ length: n + 1 }, (_, i) => f(i / n));
 
 /** A neon burger, the sign of the diner. */
-function sign(b: Brush, x: number, y: number, s: number) {
+export function sign(b: Brush, x: number, y: number, s: number) {
   const { ctx } = b;
   b.glow(x, y, s * 2.6, '#ff7a9c', 0.7);
   ctx.save();
@@ -74,7 +74,7 @@ function sign(b: Brush, x: number, y: number, s: number) {
 }
 
 /** A ring-shaped station with lit windows. */
-function station(b: Brush, x: number, y: number, r: number, squash = 0.3) {
+export function station(b: Brush, x: number, y: number, r: number, squash = 0.3) {
   const { ctx } = b;
   b.glow(x, y, r * 2, '#ffb36a', 0.5);
   b.at(

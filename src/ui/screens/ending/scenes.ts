@@ -1,0 +1,357 @@
+/** The picture for each way a run can end, painted with the codex brushes. */
+import type { PaletteId, RunStatus } from '@/contracts';
+import { Brush, H, W } from '../codex/brush';
+import { sign, station } from '../codex/plates';
+
+export type Ending = Exclude<RunStatus, 'active'>;
+interface Scene {
+  palette: PaletteId;
+  seed: number;
+  stars?: number;
+  clouds?: number;
+  paint(b: Brush): void;
+}
+const CX = W / 2;
+const TAU = Math.PI * 2;
+
+/** Fills a shape with a top-lit gradient. */
+function solid(
+  b: Brush,
+  top: number,
+  bottom: number,
+  light: string,
+  dark: string,
+  draw: () => void,
+) {
+  const { ctx } = b;
+  const g = ctx.createLinearGradient(0, top, 0, bottom);
+  g.addColorStop(0, light);
+  g.addColorStop(1, dark);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  draw();
+  ctx.fill();
+}
+
+function burger(b: Brush, x: number, y: number, s: number) {
+  const { ctx } = b;
+  b.glow(x, y, s * 2.4, '#ffb35c', 0.55);
+  solid(b, y + s * 0.3, y + s * 0.75, '#e8a04c', '#9a4f24', () =>
+    ctx.roundRect(x - s, y + s * 0.34, s * 2, s * 0.4, [s * 0.1, s * 0.1, s * 0.34, s * 0.34]),
+  );
+  solid(b, y + s * 0.1, y + s * 0.4, '#8a4428', '#4a1f18', () =>
+    ctx.roundRect(x - s * 1.04, y + s * 0.12, s * 2.08, s * 0.27, s * 0.13),
+  );
+  solid(b, y, y + s * 0.3, '#ffd35c', '#f09a2c', () => {
+    ctx.moveTo(x - s, y + s * 0.02);
+    ctx.lineTo(x + s, y + s * 0.02);
+    ctx.lineTo(x + s * 0.5, y + s * 0.26);
+    ctx.lineTo(x + s * 0.2, y + s * 0.1);
+    ctx.lineTo(x - s * 0.3, y + s * 0.32);
+    ctx.closePath();
+  });
+  solid(b, y - s * 0.14, y + s * 0.1, '#a8f06c', '#3f9a4c', () => {
+    ctx.moveTo(x - s * 1.08, y - s * 0.08);
+    for (let i = 1; i <= 9; i++)
+      ctx.quadraticCurveTo(
+        x - s * 1.08 + s * 0.24 * (i - 0.5),
+        y + s * (i % 2 ? 0.2 : 0.02),
+        x - s * 1.08 + s * 0.24 * i,
+        y - s * 0.04,
+      );
+    ctx.lineTo(x + s, y - s * 0.12);
+    ctx.lineTo(x - s, y - s * 0.12);
+  });
+  solid(b, y - s * 0.95, y - s * 0.08, '#ffc874', '#c8702c', () => {
+    ctx.moveTo(x - s, y - s * 0.1);
+    ctx.bezierCurveTo(x - s, y - s * 1.2, x + s, y - s * 1.2, x + s, y - s * 0.1);
+    ctx.closePath();
+  });
+  ctx.fillStyle = '#fff1d0';
+  for (const [dx, dy, a] of [
+    [-0.5, -0.5, -0.5],
+    [-0.12, -0.74, 0],
+    [0.3, -0.66, 0.4],
+    [0.58, -0.42, 0.7],
+    [0.06, -0.46, 0.2],
+    [-0.28, -0.32, -0.2],
+  ] as const) {
+    ctx.beginPath();
+    ctx.ellipse(x + s * dx, y + s * dy, s * 0.075, s * 0.04, a, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function fries(b: Brush, x: number, y: number, s: number) {
+  const { ctx } = b;
+  for (let i = 0; i < 11; i++) {
+    const dx = (i - 5) * s * 0.13;
+    const tall = s * (0.75 + 0.4 * b.rng.float());
+    b.at(
+      x + dx,
+      y,
+      () =>
+        solid(b, -tall, 0, '#ffe08a', '#e89a34', () => ctx.rect(-s * 0.065, -tall, s * 0.13, tall)),
+      (i - 5) * 0.05,
+    );
+  }
+  solid(b, y - s * 0.3, y + s * 0.8, '#ff7a8c', '#a82a54', () => {
+    ctx.moveTo(x - s * 0.8, y - s * 0.3);
+    ctx.quadraticCurveTo(x, y + s * 0.1, x + s * 0.8, y - s * 0.3);
+    ctx.lineTo(x + s * 0.56, y + s * 0.78);
+    ctx.lineTo(x - s * 0.56, y + s * 0.78);
+  });
+  b.glint(x, y + s * 0.34, s * 0.26, '#fff1d0');
+}
+
+function shake(b: Brush, x: number, y: number, s: number) {
+  const { ctx } = b;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineWidth = s * 0.1;
+  for (const [dx, lean, color] of [
+    [-0.24, -0.3, '#ff6f7d'],
+    [-0.08, -0.1, '#6ff2ff'],
+    [0.1, 0.12, '#a8f06c'],
+    [0.26, 0.34, '#ffd35c'],
+  ] as const) {
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x + s * dx, y - s * 0.6);
+    ctx.lineTo(x + s * (dx + lean), y - s * 1.55);
+    ctx.stroke();
+  }
+  ctx.restore();
+  solid(b, y - s * 1.05, y - s * 0.5, '#fffaf0', '#f0c0d8', () => {
+    ctx.arc(x - s * 0.24, y - s * 0.66, s * 0.27, 0, TAU);
+    ctx.arc(x + s * 0.24, y - s * 0.66, s * 0.27, 0, TAU);
+    ctx.arc(x, y - s * 0.86, s * 0.28, 0, TAU);
+  });
+  solid(b, y - s * 1.3, y - s, '#ff8a9c', '#c82a4c', () =>
+    ctx.arc(x, y - s * 1.16, s * 0.12, 0, TAU),
+  );
+  solid(b, y - s * 0.6, y + s * 0.8, '#ffc0dc', '#b85a98', () => {
+    ctx.moveTo(x - s * 0.52, y - s * 0.6);
+    ctx.lineTo(x + s * 0.52, y - s * 0.6);
+    ctx.lineTo(x + s * 0.32, y + s * 0.7);
+    ctx.lineTo(x - s * 0.32, y + s * 0.7);
+  });
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.beginPath();
+  ctx.moveTo(x - s * 0.38, y - s * 0.5);
+  ctx.lineTo(x - s * 0.24, y - s * 0.5);
+  ctx.lineTo(x - s * 0.16, y + s * 0.6);
+  ctx.lineTo(x - s * 0.24, y + s * 0.6);
+  ctx.fill();
+}
+
+/** A shard of hull, still wearing its running lights. */
+function shard(b: Brush, x: number, y: number, r: number, turn: number, from: number, to: number) {
+  const { ctx } = b;
+  b.at(
+    x,
+    y,
+    () => {
+      solid(b, -r * 0.4, r * 0.4, '#e8ebff', '#4b4a86', () => {
+        ctx.moveTo(0, 0);
+        ctx.ellipse(0, 0, r, r * 0.42, 0, from, to);
+        ctx.lineTo(r * 0.1, r * 0.08);
+        ctx.lineTo(-r * 0.06, -r * 0.05);
+      });
+      ctx.fillStyle = '#ffd35c';
+      ctx.beginPath();
+      ctx.arc(
+        Math.cos((from + to) / 2) * r * 0.8,
+        Math.sin((from + to) / 2) * r * 0.32,
+        r * 0.06,
+        0,
+        TAU,
+      );
+      ctx.fill();
+    },
+    turn,
+  );
+}
+
+const SCENES: Record<Ending, Scene> = {
+  won: {
+    palette: 'rose',
+    seed: 11,
+    stars: 2,
+    paint(b) {
+      const { ctx } = b;
+      b.hole(CX, 34, 17, ['#fff4dc', '#ffa53c'], -0.12);
+      // A chrome counter, with the black hole through the window behind it.
+      solid(b, 140, H, '#ffb0c4', '#5c1a58', () => ctx.rect(0, 142, W, H));
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.fillRect(0, 142, W, 2);
+      ctx.fillStyle = 'rgba(20,6,40,0.35)';
+      for (const [x, rx] of [
+        [92, 32],
+        [164, 48],
+        [234, 26],
+      ] as const) {
+        ctx.beginPath();
+        ctx.ellipse(x, 152, rx, 5, 0, 0, TAU);
+        ctx.fill();
+      }
+      fries(b, 92, 124, 32);
+      burger(b, 164, 122, 40);
+      shake(b, 234, 126, 32);
+    },
+  },
+  starved: {
+    palette: 'indigo',
+    seed: 5,
+    paint(b) {
+      const { ctx } = b;
+      b.glow(276, 40, 60, '#ffb35c', 0.35);
+      station(b, 276, 48, 15);
+      sign(b, 276, 34, 5.5);
+      b.saucer(132, 96, 54, 0.12);
+      // Its lights are nearly out, and the snack drawer has been checked twice.
+      ctx.fillStyle = 'rgba(8,6,40,0.45)';
+      b.at(
+        132,
+        96,
+        () => {
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 55, 17, 0, 0, TAU);
+          ctx.fill();
+        },
+        0.12,
+      );
+      b.at(
+        212,
+        122,
+        () => {
+          solid(b, -12, 14, '#e2a56a', '#8a5030', () => ctx.rect(-11, -10, 22, 24));
+          ctx.fillStyle = '#5a2f1c';
+          ctx.beginPath();
+          ctx.ellipse(0, -10, 11, 3, 0, 0, TAU);
+          ctx.fill();
+        },
+        0.7,
+      );
+      ctx.fillStyle = '#ffd9a0';
+      for (const [x, y] of [
+        [228, 112],
+        [236, 118],
+        [232, 104],
+        [243, 109],
+      ] as const)
+        ctx.fillRect(x, y, 1.8, 1.8);
+    },
+  },
+  destroyed: {
+    palette: 'crimson',
+    seed: 9,
+    paint(b) {
+      b.glow(CX - 20, 88, 120, '#ff7a3c', 0.6);
+      b.glow(CX - 20, 88, 40, '#fff0c8', 0.8);
+      for (let i = 0; i < 46; i++) {
+        const a = b.rng.float() * TAU;
+        const from = 18 + b.rng.float() * 30;
+        const to = from + 10 + b.rng.float() * 46;
+        b.trail(
+          [
+            [CX - 20 + Math.cos(a) * from, 88 + Math.sin(a) * from * 0.8],
+            [CX - 20 + Math.cos(a) * to, 88 + Math.sin(a) * to * 0.8],
+          ],
+          i % 3 ? '#ff9a5c' : '#fff0c8',
+          0.8 + b.rng.float(),
+        );
+      }
+      b.rocks(CX - 20, 88, 20, 110, 40, '#8a8fc0', 0.7);
+      shard(b, 96, 66, 30, -0.7, 2.4, 4.4);
+      shard(b, 176, 52, 24, 0.5, 4.2, 6);
+      shard(b, 112, 124, 26, 0.3, 1.2, 3);
+      shard(b, 186, 116, 28, -0.4, -0.5, 1.3);
+      // The escape pod, with everybody in it.
+      b.trail(
+        [
+          [214, 92],
+          [236, 80],
+          [256, 66],
+        ],
+        '#6ff2ff',
+        5,
+      );
+      b.saucer(264, 60, 13, -0.4);
+    },
+  },
+  swallowed: {
+    palette: 'violet',
+    seed: 3,
+    stars: 1.6,
+    paint(b) {
+      const { ctx } = b;
+      b.hole(178, 94, 46, ['#fff0dc', '#ff8a4c'], -0.18);
+      // The ship as seen from outside: slower, redder and longer with every orbit.
+      for (let i = 0; i < 9; i++) {
+        const t = i / 8;
+        const a = 3.7 - t * 1.5;
+        const r = 150 - t * 98;
+        ctx.save();
+        ctx.globalAlpha = 0.95 - t * 0.7;
+        ctx.filter = `hue-rotate(${Math.round(-t * 40)}deg) sepia(${t.toFixed(2)}) saturate(${1 + t * 4})`;
+        b.saucer(178 + Math.cos(a) * r, 94 - Math.sin(a) * r * 0.5, 15 - t * 9, 0.4 + t);
+        ctx.restore();
+      }
+    },
+  },
+  abandoned: {
+    palette: 'teal',
+    seed: 8,
+    paint(b) {
+      const { ctx } = b;
+      b.planet(56, 128, 62, ['#2a78c8', '#5fe0c8', '#a8f0ff'], -0.5);
+      station(b, 284, 38, 12);
+      sign(b, 284, 27, 4.5);
+      b.trail(
+        [
+          [262, 52],
+          [230, 62],
+          [206, 70],
+        ],
+        '#6ff2ff',
+        4,
+      );
+      b.saucer(188, 76, 24, 0.24);
+      // Toast. It is fine toast.
+      b.at(
+        136,
+        60,
+        () => {
+          b.glow(0, 0, 30, '#ffb35c', 0.5);
+          solid(b, -14, 14, '#ffd9a0', '#b8703c', () => {
+            ctx.roundRect(-12, -12, 24, 24, [9, 9, 3, 3]);
+          });
+          solid(b, -9, 10, '#fff0c8', '#e8b070', () => {
+            ctx.roundRect(-9, -9, 18, 18, [7, 7, 2, 2]);
+          });
+        },
+        -0.3,
+      );
+    },
+  },
+};
+
+/** Paints an ending. Without a 2D context (in tests) it does nothing. */
+export function paintEnding(canvas: HTMLCanvasElement, ending: Ending): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const scene = SCENES[ending];
+  const scale = Math.max(canvas.width / W, canvas.height / H);
+  ctx.setTransform(
+    scale,
+    0,
+    0,
+    scale,
+    (canvas.width - W * scale) / 2,
+    (canvas.height - H * scale) / 2,
+  );
+  const brush = new Brush(ctx, scene.seed);
+  brush.sky(scene.palette, { stars: scene.stars ?? 1, clouds: scene.clouds ?? 1.2 });
+  scene.paint(brush);
+}

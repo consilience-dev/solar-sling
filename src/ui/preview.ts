@@ -1,6 +1,7 @@
 /** Dev-only page that shows one interface state over a busy, bright stand-in for the game. */
 import type { Overlay } from './context';
 import { CODEX_PREVIEWS } from './screens/codex/mock';
+import { ENDING_PREVIEWS } from './screens/ending/mock';
 import { UPGRADE_PREVIEWS } from './screens/upgrade/mock';
 import { createMockStore, mountUi, type UiStore } from './store';
 import { pushPickup, pushToast } from './toasts/queue';
@@ -17,7 +18,7 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
   ...CODEX_PREVIEWS,
   map: (s) => mode(s, 'map'),
   ...UPGRADE_PREVIEWS,
-  ending: (s) => mode(s, 'ending'),
+  ...ENDING_PREVIEWS,
   'hud-transit': (s) => {
     pushToast(s, { kind: 'sling', text: 'PERFECT', detail: '+0.082', tone: 'good' });
     pushPickup(s, 'scrap', 15);
