@@ -127,6 +127,13 @@ describe('food heals', () => {
     expect(run.res.snacks).toBeCloseTo(0, 12);
   });
 
+  it('heals more per meal with the heal2 modifier, never past full', () => {
+    const run = start();
+    run.stats.mods = { heal2: 1 };
+    finish(run, { res: { ...run.res, hull: 1, snacks: 5 } });
+    expect(run.res).toMatchObject({ hull: 4, snacks: 3 });
+  });
+
   it('does not bring back a wreck', () => {
     const run = start();
     finish(run, { outcome: 'destroyed', res: { ...run.res, hull: 0, snacks: 5 } });

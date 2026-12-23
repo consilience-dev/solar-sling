@@ -94,9 +94,11 @@ function applyGourmet(run: RunState, collected: Partial<Record<ResourceKind, num
 function eatForRepairs(run: RunState, balance: BalanceConfig): void {
   const { snackHeal } = balance.hunger;
   if (snackHeal <= 0) return;
+  // Second Helping adds pips to every meal.
+  const pips = 1 + (run.stats.mods?.heal2 ?? 0);
   while (run.res.hull < run.stats.maxHull && run.res.snacks >= snackHeal) {
     run.res.snacks -= snackHeal;
-    grantResources(run.res, { hull: 1 }, run.stats);
+    grantResources(run.res, { hull: pips }, run.stats);
   }
 }
 
