@@ -13,7 +13,7 @@ import {
   TRANSIT_FIXTURES,
 } from './fixtures';
 import { predict } from './predict';
-import { clone, copyInto, hash, result, type SimState } from './state';
+import { clone, copyInto, create, hash, result, type SimState } from './state';
 import { arena, BALANCE, COAST, fly, HOLD, launch, masher, only, place } from './test-kit';
 
 const fixtures = Object.entries(TRANSIT_FIXTURES);
@@ -270,6 +270,27 @@ describe('collecting', () => {
     const speed = C_SU * Math.tanh(0.5) * DT;
     expect(log[0]!.tick).toBe(Math.ceil((10 - 4) / speed));
     expect([s.res.fuel, s.collected.fuel, s.pickupTaken[0]]).toEqual([100, 40, 1]);
+  });
+
+  it('keeps snacks above the capacity until they are eaten, and adds none meanwhile', () => {
+    const snack = {
+      id: 0,
+      kind: 'snacks',
+      amount: 1,
+      body: -1,
+      r: 0,
+      angle0: 0,
+      angVel: 0,
+    } as const;
+    const { ship, run } = BALANCE;
+    const bag = { ...run.start, snacks: ship.maxSnacks + 2 };
+    const s = create(arena({}, { pickups: [snack] }), { lane: 1, w: 0.5 }, ship, bag, BALANCE);
+    expect(s.res.snacks).toBe(ship.maxSnacks + 2);
+    place(s as SimState, 0, 0, 0, 0.5);
+    const [taken] = only(fly(s, 1), 'pickup');
+    expect(taken!.event.amount).toBe(0);
+    expect(s.collected.snacks).toBe(0);
+    expect(s.res.snacks).toBeCloseTo(ship.maxSnacks + 2 - s.rationsUsed, 12);
   });
 
   it('misses a pickup just out of reach', () => {

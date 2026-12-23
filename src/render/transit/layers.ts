@@ -20,7 +20,14 @@ export interface TransitLayer {
 export type TransitLayerFactory = (spec: SystemSpec, ctx: RenderContext) => TransitLayer;
 
 /** World z of each depth slot, back to front. The camera looks down from above all of them. */
-export const LAYER_Z = { backdrop: -400, fields: -60, bodies: 0, hazards: 60, ship: 100 } as const;
+export const LAYER_Z = {
+  backdrop: -400,
+  fields: -60,
+  bodies: 0,
+  hazards: 60,
+  shade: 90,
+  ship: 100,
+} as const;
 
 const factories = new Set<TransitLayerFactory>();
 

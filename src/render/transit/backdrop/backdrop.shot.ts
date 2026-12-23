@@ -1,0 +1,164 @@
+import { CircleGeometry, Mesh, MeshBasicMaterial, OrthographicCamera, Scene, Vector3 } from 'three';
+import type { BackdropSpec, PaletteId } from '@/contracts';
+import type { ShotContext, ShotDef } from '../../shots/types';
+import { createBackdrop } from './backdrop';
+import { createBake } from './bake';
+
+const VIEW_HEIGHT = 600;
+const EXPECT = { minLuma: 0.03, maxLuma: 0.45, minCoverage: 0.97, maxClipped: 0.02 };
+
+function show(
+  shot: ShotContext,
+  spec: BackdropSpec,
+  view: { x?: number; y?: number; height?: number } = {},
+  decorate?: (scene: Scene) => void,
+): void {
+  const { x = 0, y = 0, height = VIEW_HEIGHT } = view;
+  const aspect = shot.width / shot.height;
+  const camera = new OrthographicCamera(
+    (-height * aspect) / 2,
+    (height * aspect) / 2,
+    height / 2,
+    -height / 2,
+    1,
+    2000,
+  );
+  camera.position.set(x, y, 1000);
+  const scene = new Scene();
+  const backdrop = createBackdrop(spec, shot.ctx);
+  scene.add(backdrop.object);
+  decorate?.(scene);
+  backdrop.update(new Vector3(x, y, 1000), height, 0);
+  shot.present(scene, camera);
+}
+
+/** Each palette with its region's accent (art bible §3); teal has no region of its own. */
+const PALETTES: Array<[PaletteId, Omit<BackdropSpec, 'palette'>]> = [
+  ['indigo', { accent: 'teal', seed: 11, nebulaDensity: 0.55, starDensity: 0.3, features: [] }],
+  ['crimson', { accent: 'rose', seed: 22, nebulaDensity: 0.65, starDensity: 0.35, features: [] }],
+  ['emerald', { accent: 'teal', seed: 33, nebulaDensity: 0.6, starDensity: 0.4, features: [] }],
+  ['violet', { accent: 'indigo', seed: 44, nebulaDensity: 0.65, starDensity: 0.45, features: [] }],
+  ['amber', { accent: 'crimson', seed: 55, nebulaDensity: 0.55, starDensity: 0.65, features: [] }],
+  ['rose', { accent: 'amber', seed: 66, nebulaDensity: 0.7, starDensity: 0.7, features: [] }],
+  ['teal', { accent: 'violet', seed: 77, nebulaDensity: 0.6, starDensity: 0.4, features: [] }],
+  ['abyss', { accent: 'violet', seed: 88, nebulaDensity: 0.6, starDensity: 0.85, features: [] }],
+];
+
+const LAYERING: BackdropSpec = {
+  palette: 'violet',
+  accent: 'teal',
+  seed: 101,
+  nebulaDensity: 0.6,
+  starDensity: 0.4,
+  features: ['distantCluster'],
+};
+
+const single = (id: string, spec: BackdropSpec): ShotDef => ({
+  id,
+  expect: EXPECT,
+  setup: (shot) => show(shot, spec),
+});
+
+const shots: ShotDef[] = [
+  ...PALETTES.map(([palette, rest]) => single(`backdrop-${palette}`, { palette, ...rest })),
+  single('backdrop-features', {
+    palette: 'indigo',
+    accent: 'rose',
+    seed: 7,
+    nebulaDensity: 0.5,
+    starDensity: 0.5,
+    features: ['dustLane', 'galaxyBand', 'coreGlow'],
+  }),
+  single('backdrop-galaxy', {
+    palette: 'indigo',
+    accent: 'violet',
+    seed: 5,
+    nebulaDensity: 0.5,
+    starDensity: 0.4,
+    features: ['distantCluster'],
+  }),
+  single('backdrop-remnant', {
+    palette: 'teal',
+    accent: 'crimson',
+    seed: 9,
+    nebulaDensity: 0.35,
+    starDensity: 0.4,
+    features: ['remnantWisps'],
+  }),
+  single('backdrop-dense-core', {
+    palette: 'abyss',
+    accent: 'amber',
+    seed: 3,
+    nebulaDensity: 0.5,
+    starDensity: 1,
+    features: ['coreGlow'],
+  }),
+  single('backdrop-sparse', {
+    palette: 'indigo',
+    accent: 'teal',
+    seed: 14,
+    nebulaDensity: 0.15,
+    starDensity: 0.3,
+    features: [],
+  }),
+  { id: 'backdrop-parallax-a', expect: EXPECT, setup: (shot) => show(shot, LAYERING) },
+  {
+    id: 'backdrop-parallax-b',
+    expect: EXPECT,
+    setup: (shot) => show(shot, LAYERING, { x: 300 }),
+  },
+  {
+    id: 'backdrop-low-tier',
+    expect: EXPECT,
+    setup: (shot) =>
+      show(
+        { ...shot, ctx: { ...shot.ctx, quality: { ...shot.ctx.quality, tier: 'low' } } },
+        LAYERING,
+      ),
+  },
+  {
+    // Farthest camera, widest zoom: the edge of the painting must stay out of view.
+    id: 'backdrop-far-corner',
+    expect: EXPECT,
+    setup: (shot) => show(shot, LAYERING, { x: 566, y: 566, height: 1700 }),
+  },
+  {
+    id: 'backdrop-with-planets',
+    expect: EXPECT,
+    setup: (shot) =>
+      show(shot, { ...LAYERING, seed: 12, palette: 'crimson', accent: 'rose' }, {}, (scene) => {
+        const discs = [
+          { x: -190, y: 40, r: 62, color: '#3fa7d6' },
+          { x: 240, y: -90, r: 34, color: '#e8a04a' },
+        ];
+        for (const d of discs) {
+          const disc = new Mesh(
+            new CircleGeometry(d.r, 64),
+            new MeshBasicMaterial({ color: d.color }),
+          );
+          disc.position.set(d.x, d.y, 0);
+          scene.add(disc);
+        }
+      }),
+  },
+  {
+    // Fails when painting the same spec twice gives different pixels, or another seed the same ones.
+    id: 'backdrop-deterministic',
+    expect: EXPECT,
+    setup(shot) {
+      const hash = (seed: number) => {
+        const bake = createBake({ ...LAYERING, seed }, shot.ctx);
+        bake.paint();
+        let h = 0x811c9dc5;
+        for (const v of bake.sample(64)) h = Math.imul(h ^ v, 0x01000193) >>> 0;
+        bake.dispose();
+        return h;
+      };
+      const first = hash(1);
+      if (hash(1) !== first) throw new Error('the same spec painted two different pictures');
+      if (hash(2) === first) throw new Error('two seeds painted the same picture');
+      show(shot, { ...LAYERING, seed: 1 });
+    },
+  },
+];
+export default shots;

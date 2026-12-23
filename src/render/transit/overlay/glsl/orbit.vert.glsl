@@ -5,6 +5,7 @@ uniform float uSuPerPx;
 out float vAcross;
 out float vBehind;
 out vec2 vFromBody;
+out vec2 vWorld;
 flat out float vClear;
 flat out vec4 vColor;
 
@@ -31,6 +32,6 @@ void main() {
   vFromBody = fromBody;
   vClear = iOrbit.w;
   vColor = iColor;
-  gl_Position = projectionMatrix * viewMatrix
-    * vec4(iEllipse.xy + mat2(c, s, -s, c) * p, 0.0, 1.0);
+  vWorld = iEllipse.xy + mat2(c, s, -s, c) * p;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 0.0, 1.0);
 }

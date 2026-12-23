@@ -55,8 +55,8 @@ export interface CameraFollow {
 export function targetViewHeight(beta: number, ring: number, aspect: number): number {
   const base = lerp(TUNING.viewSlow, TUNING.viewFast, clamp(beta, 0, 1));
   if (ring <= 0) return base;
-  const room = 0.5 - TUNING.lookAheadTethered;
-  return Math.max(base, (ring * TUNING.ringMargin) / Math.min(room, 0.5 * aspect));
+  const room = (0.5 - TUNING.lookAheadTethered) * Math.min(1, aspect);
+  return Math.max(base, (ring * TUNING.ringMargin) / room);
 }
 
 /**
@@ -109,7 +109,8 @@ export class TransitCamera {
     if (this.fresh) this.zoom.snap(Math.log(height));
     this.viewHeight = Math.exp(this.zoom.step(Math.log(height), dt));
 
-    const reach = (tether ? TUNING.lookAheadTethered : TUNING.lookAhead) * this.viewHeight;
+    const share = tether ? TUNING.lookAheadTethered * Math.min(1, this.aspect) : TUNING.lookAhead;
+    const reach = share * this.viewHeight;
     // Tall screens: do not look so far sideways that the ship leaves the picture.
     const reachX = Math.min(reach, 0.5 * TUNING.safeArea * this.aspect * this.viewHeight);
     const ax = beta > 0 ? (f.vx / beta) * reachX : 0;

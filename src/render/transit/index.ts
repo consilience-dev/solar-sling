@@ -1,7 +1,6 @@
 import { registerTransitView } from '../core/views';
 import { createTransitView } from './view';
 
-export { bodyState, pickupPos } from './kepler';
 export {
   createTransitLayers,
   LAYER_Z,

@@ -5,6 +5,7 @@ flat in vec4 vStyle;
 flat in vec4 vColor;
 flat in vec4 vArc;
 uniform float uSuPerPx;
+uniform vec3 uShip;
 out vec4 outColor;
 
 const float TAU = 6.28318530718;
@@ -41,11 +42,13 @@ void main() {
   } else if (kind == 2) {
     float inside = smoothstep(-0.6, 0.6, innerPx) * (1.0 - smoothstep(-0.6, 0.6, outerPx));
     float across = clamp((r - vShape.z) / max(vShape.w - vShape.z, 1e-3), 0.0, 1.0);
-    float body = 0.5 + 0.5 * cos((across - 0.5) * TAU);
-    // Slow streaks along the band hint at something to be gathered.
-    float flow = 0.5 + 0.5 * sin(angle * 9.0 + vStyle.w * 9.0 + 5.0 * across);
-    light = inside * (0.16 + 0.2 * body * (0.55 + 0.45 * flow));
-    solid = 0.5 * max(line(innerPx, halfWidth), line(outerPx, halfWidth));
+    // Arcs of light drift along a few lanes: something to be gathered here, without veiling the world.
+    float lane = across * 4.0;
+    float id = floor(lane);
+    float flow = 0.5 + 0.5 * sin((angle + vStyle.w * (1.0 + 0.35 * id)) * (3.0 + id) + id * 2.4);
+    float thread = exp(-pow((fract(lane) - 0.5) * 5.0, 2.0)) * smoothstep(0.35, 1.0, flow);
+    light = inside * (0.05 + 0.5 * thread);
+    solid = 0.75 * max(line(innerPx, halfWidth), line(outerPx, halfWidth));
   } else if (kind == 3) {
     float inside = 1.0 - smoothstep(-0.6, 0.6, outerPx);
     solid = 0.55 * line(outerPx, halfWidth);
@@ -71,6 +74,9 @@ void main() {
 
   // Reaches zero before the strip ends.
   if (kind <= 1) light *= smoothstep(14.0, 5.0, abs(outerPx + 0.5 * vArc.w));
+
+  // Bursts are meant to surround the ship. Every other line makes room for it.
+  if (kind != 5) cut *= smoothstep(1.15, 1.5, distance(vShape.xy + vLocal, uShip.xy) / uShip.z);
 
   float glow = kind >= 2 ? 1.0 : vArc.z;
   float a = clamp(solid * vColor.a * cut, 0.0, 1.0);

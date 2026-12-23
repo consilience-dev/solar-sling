@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BodySpec, HazardSpec } from '@/contracts';
 import { C_SU, DT, ShipMode } from '@/contracts';
+import { fxGiant } from './fixtures';
 import { arena, BALANCE, COAST, fly, HOLD, launch, only, place } from './test-kit';
 
 const LOSS = BALANCE.transit.crashWLoss;
@@ -82,6 +83,22 @@ describe('collisions', () => {
     expect(only(log, 'collision')).toHaveLength(1);
     expect(s.damageTaken).toBe(1);
     expect(s.w).toBeGreaterThan(Math.atanh(0.35));
+  });
+
+  it('a swelling star hits a grazing ship once', () => {
+    // The surface of fxGiant moves outward faster than these ships move away from it.
+    const s = place(launch(fxGiant), 0, 200, 0, W);
+    s.t = 5.75;
+    place(s, 27, -41.9, 0, 0.2);
+    expect(only(fly(s, 480), 'collision')).toHaveLength(1);
+  });
+
+  it('a shrinking star hits a slow ship once', () => {
+    // The surface of fxGiant draws back faster than this ship flies in.
+    const s = place(launch(fxGiant), 0, 200, 0, W);
+    s.t = 3;
+    place(s, 0, -50.2, 0, 0.12);
+    expect(only(fly(s, 480), 'collision')).toHaveLength(1);
   });
 
   it('hitting something while tethered forces a release first', () => {

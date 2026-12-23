@@ -188,7 +188,7 @@ export class TransitEffects {
         color,
         alpha,
         gain: 1 + e.power * calm,
-        width: Math.max(1.5, width * f.uiScale),
+        width: Math.max(1.2, 0.5 * width * f.uiScale),
       });
     const streak = (angle: number, from: number, length: number, half: number, alpha: number) => {
       const mid = from + length / 2;

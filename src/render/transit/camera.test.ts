@@ -31,7 +31,9 @@ describe('targetViewHeight', () => {
     expect(targetViewHeight(0, 20, ASPECT)).toBe(110);
     for (const aspect of [ASPECT, 0.5]) {
       const h = targetViewHeight(0.4, 90, aspect);
-      expect(Math.min(h * 0.42, (h * aspect) / 2)).toBeGreaterThan(90);
+      // Half the picture, less the look-ahead the camera may lean by.
+      const lean = 0.08 * Math.min(1, aspect) * h;
+      expect(Math.min(h, h * aspect) / 2 - lean).toBeGreaterThan(90);
     }
   });
 });

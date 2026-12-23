@@ -24,7 +24,7 @@ export const Glyph = {
 } as const;
 export type Glyph = (typeof Glyph)[keyof typeof Glyph];
 
-const TUNING = { capacity: 900, digitAspect: 32 / 44, digitAdvance: 0.6 };
+const TUNING = { capacity: 900, digitAspect: 32 / 44, digitAdvance: 0.62, dotAdvance: 0.34 };
 
 /** Every small mark: icons, arrows, dots, sparks, the tether beam and numbers. Sizes are half extents in su. */
 export class GlyphBatch extends MarkBatch {
@@ -66,14 +66,17 @@ export class GlyphBatch extends MarkBatch {
   /** Centred, upright text. `height` in su. */
   text(value: string, x: number, y: number, height: number, color: Color, alpha: number): void {
     const half = height / 2;
-    const step = height * TUNING.digitAdvance;
-    let at = x - (step * (value.length - 1)) / 2;
+    const advance = (ch: string) => height * (ch === '.' ? TUNING.dotAdvance : TUNING.digitAdvance);
+    let left = x;
+    for (const ch of value) left -= advance(ch) / 2;
     for (const ch of value) {
+      const step = advance(ch);
+      const at = left + step / 2;
       const index = GLYPHS.indexOf(ch);
       if (index >= 0) {
         this.glyph(Glyph.Digit, at, y, half * TUNING.digitAspect, half, 0, color, alpha, index);
       }
-      at += step;
+      left += step;
     }
   }
 }

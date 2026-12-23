@@ -34,10 +34,12 @@ function capacity(s: SimState, kind: ResourceKind): number {
   }
 }
 
-/** Adds up to the capacity and returns what fitted. */
+/** Adds up to the capacity and returns what fitted. A level already above capacity stays as it is. */
 function gain(s: SimState, kind: ResourceKind, amount: number): number {
   const before = s.res[kind];
-  s.res[kind] = Math.min(capacity(s, kind), before + amount);
+  const cap = capacity(s, kind);
+  if (before >= cap) return 0;
+  s.res[kind] = Math.min(cap, before + amount);
   const added = s.res[kind] - before;
   s.collected[kind] += added;
   return added;
