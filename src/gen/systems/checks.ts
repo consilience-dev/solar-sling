@@ -1,4 +1,5 @@
 /** Fairness checks on top of validateSpec: what makes a stage playable rather than merely well formed. */
+import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type { Vec2 } from '@/contracts/math';
 import type { BodySpec, FieldSpec, HazardSpec, SystemSpec } from '@/contracts/system';
 import type { BodyState } from '@/contracts/transit';
@@ -245,32 +246,73 @@ function hazardBand(h: HazardSpec): { lo: number; hi: number } {
   return band;
 }
 
+const betaOf = (p: Vec2): number => {
+  const pp = p.x * p.x + p.y * p.y;
+  return Math.sqrt(pp / (1 + pp));
+};
+
+/** Moves a ship with proper velocity `p` in a straight line for `dt` seconds. */
+function drift(s: Vec2, p: Vec2, dt: number): void {
+  const k = (C_SU * dt) / Math.sqrt(1 + p.x * p.x + p.y * p.y);
+  s.x += k * p.x;
+  s.y += k * p.y;
+}
+
+/** Distances from the field's body between which it acts on a ship. */
+function fieldBand(f: FieldSpec): { lo: number; hi: number } {
+  if (f.kind === 'drag') return { lo: f.inner, hi: f.outer };
+  return { lo: 0, hi: f.kind === 'gravity' ? f.maxRadius : f.radius };
+}
+
 /**
  * Flies a lane with no input. True when the ship leaves the stage without touching a body, a beam, a
- * flare or a rock, and without overheating. Cooling is ignored, so the answer errs on the safe side. A coarse stand-in for the Transit sim that is fast enough to run on every layout.
+ * flare or a rock, and without overheating. Cooling is ignored, so the answer errs on the safe side. A
+ * coarse stand-in for the Transit sim that is fast enough to run on every layout. Like the sim, it
+ * never lets a field slow the ship below `minW`.
  */
-export function laneIsClear(spec: SystemSpec, lane: number, w: number): boolean {
+export function laneIsClear(
+  spec: SystemSpec,
+  lane: number,
+  w: number,
+  minW: number = DEFAULT_BALANCE.run.minW,
+): boolean {
   const { bodies, radius } = spec;
   const x0 = spec.entryLanes[lane]!.offset;
   const s: Vec2 = { x: x0, y: TABLES.stage.entryInset - Math.sqrt(radius * radius - x0 * x0) };
   const p: Vec2 = { x: 0, y: sinh(w) };
   const extents = bodies.map((b) => radialExtent(bodies, b.id));
   const bands = spec.hazards.map((h) => hazardBand(h));
+  const fieldBands = spec.fields.map((f) => fieldBand(f));
+  const slowest = sinh(minW);
   const at = still();
   let stride = TUNING.laneStep;
   let heat = 0;
   for (let t = 0; t < TUNING.maxLaneSeconds; ) {
-    const slow = 1 / Math.sqrt(1 + p.x * p.x + p.y * p.y);
-    const beta = slow * hypot(p.x, p.y);
+    const beta = betaOf(p);
     const dt = stride / Math.max(C_SU * beta, TUNING.laneStep);
-    for (const f of spec.fields) applyField(spec, f, s, p, t, dt);
+    // Half the move, the push at the midpoint, the other half: bent paths stay true at this step.
+    drift(s, p, dt / 2);
+    if (spec.fields.length > 0) {
+      for (const f of spec.fields) applyField(spec, f, s, p, t + dt / 2, dt);
+      const now = hypot(p.x, p.y);
+      if (now > 0 && now < slowest) {
+        p.x *= slowest / now;
+        p.y *= slowest / now;
+      }
+    }
+    drift(s, p, dt / 2);
     t += dt;
-    s.x += C_SU * slow * p.x * dt;
-    s.y += C_SU * slow * p.y * dt;
     const d = hypot(s.x, s.y);
     if (d >= radius) return true;
     // `room` is how far the ship can fly before anything could touch it.
-    let room = spec.fields.length ? 0 : radius;
+    let room = radius;
+    for (const [i, f] of spec.fields.entries()) {
+      bodyState(spec, f.body, t, at);
+      const away = hypot(at.x - s.x, at.y - s.y);
+      const outside = Math.max(fieldBands[i]!.lo - away, away - fieldBands[i]!.hi, 0);
+      const moves = extents[f.body]!.hi > 0;
+      room = Math.min(room, moves ? (outside * beta) / (beta + TUNING.bodyBeta) : outside);
+    }
     for (const b of bodies) {
       if (b.collide === 'none') continue;
       const reach = maxRadius(b) + SHIP_RADIUS_SU + TUNING.laneMargin;
@@ -325,7 +367,9 @@ export function entryRapidities(p: Pick<GenParams, 'balance' | 'node'>): number[
 /** A lane that is safe with no input at every entry speed, or -1. */
 export function passThroughLane(spec: SystemSpec, p: Pick<GenParams, 'balance' | 'node'>): number {
   const speeds = entryRapidities(p);
-  return spec.entryLanes.findIndex((_, lane) => speeds.every((w) => laneIsClear(spec, lane, w)));
+  return spec.entryLanes.findIndex((_, lane) =>
+    speeds.every((w) => laneIsClear(spec, lane, w, p.balance.run.minW)),
+  );
 }
 
 /** The same range of rapidities as `entryRapidities`, packed closer together, slowest first. */
@@ -353,7 +397,7 @@ export function laneMisses(
   let misses = 0;
   for (const w of betweenRapidities(p)) {
     if (misses >= enough) break;
-    if (!laneIsClear(spec, lane, w)) misses++;
+    if (!laneIsClear(spec, lane, w, p.balance.run.minW)) misses++;
   }
   return misses;
 }

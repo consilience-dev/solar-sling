@@ -5,7 +5,7 @@ import { ARCHETYPE_IDS } from '@/contracts/galaxy';
 import type { SystemSpec } from '@/contracts/system';
 import type { TransitState } from '@/contracts/transit';
 import { transitSim } from '@/sim/transit';
-import { entryRapidities, passThroughLane } from './checks';
+import { entryRapidities, laneIsClear, passThroughLane } from './checks';
 import { generateSystem, homeSystem } from './index';
 import { parEntryW } from './kit';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
@@ -43,6 +43,37 @@ describe('the lane that checks.ts calls safe', () => {
         expect(s.damageTaken, `seed ${seed}, w ${w}`).toBe(0);
       }
     }
+  });
+});
+
+describe('laneIsClear in force fields', () => {
+  it('follows a path bent by wind closely enough to never call a hit safe', () => {
+    let safe = 0;
+    for (let seed = 0; seed < 25; seed++) {
+      const spec = generateSystem(sampleNode('sunlike', seed), SAMPLE_CONTEXT);
+      spec.fields = [{ kind: 'wind', body: 0, strength: 0.03, radius: 0.9 * spec.radius }];
+      for (const w of [0.12, 0.16, 0.2, 0.3]) {
+        for (const lane of [0, 1, 2]) {
+          if (!laneIsClear(spec, lane, w)) continue;
+          safe++;
+          const s = fly(spec, lane, w, () => false);
+          expect([s.outcome, s.damageTaken], `seed ${seed}, lane ${lane}, w ${w}`).toEqual([
+            'exited',
+            0,
+          ]);
+        }
+      }
+    }
+    expect(safe).toBeGreaterThan(50);
+  });
+
+  it('lets drag slow a ship to the least speed the sim allows, and no further', () => {
+    const spec = generateSystem(sampleNode('sunlike', 1), SAMPLE_CONTEXT);
+    spec.bodies = [spec.bodies[0]!];
+    spec.pickups = [];
+    spec.fields = [{ kind: 'drag', body: 0, inner: 0, outer: spec.radius, k: 0.2 }];
+    expect(fly(spec, 0, 0.3, () => false).outcome).toBe('exited');
+    expect(laneIsClear(spec, 0, 0.3)).toBe(true);
   });
 });
 
