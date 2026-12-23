@@ -142,7 +142,7 @@ export class SketchView implements FlightView {
   setLock(): void {}
   look(): void {}
   setCameraValues(): void {}
-  setRoofRule(): void {}
+  setRoofRules(): void {}
   setEdgeRush(): void {}
   setDriftWarning(): void {}
   buoysPassed(): number {

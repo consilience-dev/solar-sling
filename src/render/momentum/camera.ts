@@ -112,7 +112,8 @@ function toward(v: Vector3, goal: Vector3, share: number, up: Vector3): Vector3 
  */
 export class FlightCamera {
   values: CameraValues = { ...CAMERA_VALUES };
-  roof: RoofRule = 'gently';
+  /** The rule of each camera. */
+  readonly roof: Record<CameraMode, RoofRule> = { ring: 'gently', free: 'gently' };
   private view: CameraMode = 'ring';
   /** The ship's speed as the picture shows it: slow to follow, so that no push is seen in it. */
   private pace = 0;
@@ -290,15 +291,20 @@ export class FlightCamera {
     const isBusy = turning > roof.steady;
     this.steady +=
       ((isBusy ? 0 : 1) - this.steady) * approach(isBusy ? roof.busyRate : roof.steadyRate, dt);
-    if (this.roof === 'never') return;
+    const rule = this.roof[this.view];
+    if (rule === 'never') return;
     flat.copy(pose.up).addScaledVector(sight, -pose.up.dot(sight));
     if (flat.length() < roof.least) return;
     flat.normalize();
     const angle = Math.atan2(axis.crossVectors(top, flat).dot(sight), top.dot(flat));
-    const most = swing * this.steady * dt;
-    const step =
-      this.roof === 'always' ? angle : clamp(angle * approach(roof.settle, dt) * this.steady, most);
-    top.applyAxisAngle(sight, step).normalize();
+    let share = approach(roof.settle, dt) * this.steady;
+    let most = swing * this.steady * dt;
+    if (rule === 'always') {
+      // Bolted, but on a change of camera it gets there with the swing and not in one jump.
+      share = this.turned < 1 ? smooth(this.turned) : 1;
+      most = Math.PI;
+    }
+    top.applyAxisAngle(sight, clamp(angle * share, most)).normalize();
   }
 
   /** The right stick: sideways looks left and right, back looks behind, forward tilts the view up. */

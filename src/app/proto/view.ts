@@ -32,7 +32,7 @@ export interface FlightView {
   /** The right stick, right and pulled back positive. */
   look(x: number, y: number): void;
   setCameraValues(values: Readonly<CameraValues>): void;
-  setRoofRule(rule: RoofRule): void;
+  setRoofRules(rules: Readonly<Record<CameraMode, RoofRule>>): void;
   setEdgeRush(on: boolean): void;
   setPicture(picture: Picture): void;
   /** The camera's right and up in leg axes, so that the held direction can follow what is seen. */

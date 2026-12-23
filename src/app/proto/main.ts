@@ -26,7 +26,8 @@ import {
   spentOf,
   toModel,
 } from './adapter';
-import { Coach } from './coach';
+import { isTooLate } from './approach';
+import { Coach, Drills } from './coach';
 import { type Command, commandsFor, SHAKES } from './commands';
 import { Hud } from './hud';
 import { GATE, RingLock } from './lock';
@@ -73,6 +74,8 @@ const TUNING = {
   bothEngines: ['#engines', '#manual'],
   /** With this ending to its address the page draws the plain sketch, as it does where WebGL is missing. */
   sketch: '#sketch',
+  /** Seconds between two looks at the way ahead. In mist one takes some milliseconds. */
+  lookEvery: 0.15,
   /** With ?corner in its address the page starts with the corner round a star, until all of it is drawn. */
   corner: 'corner',
 };
@@ -155,6 +158,10 @@ class Page {
   private device: Device = 'keys';
   private padTicks = 0;
   private ticks = 0;
+  /** The engine alone will not bring the ship through the next ring, and how long ago that was looked at. */
+  private isTooLate = false;
+  private sinceLook = 0;
+  private readonly drills = new Drills();
   /** This flight has been past the edge, and the player was told what it does. */
   private edgeTold = false;
   /** The rules changed in the middle of this flight. */
@@ -292,7 +299,7 @@ class Page {
     this.lock.isFree = settings.camera === 'free';
     view.setCamera(isFreeFlight(this.flight.leg) ? 'free' : settings.camera);
     view.setCameraValues(cameraValues(settings));
-    view.setRoofRule(settings.roof);
+    view.setRoofRules({ ring: settings.ringRoof, free: settings.freeRoof });
     view.setEdgeRush(settings.edgeRush);
   }
 
@@ -374,8 +381,12 @@ class Page {
     this.recorder?.step(input, this.pilotView());
     if (isFreeFlight(s.leg)) keepFresh(s);
     this.lock.follow(s);
+    if (isFreeFlight(s.leg)) {
+      this.drills.see(s.events, Math.hypot(s.vx, s.vy, s.vz), s.stall > 0);
+    }
     for (const event of s.events) {
       this.events.push(event);
+      this.coach.saw(event);
       const { type } = event;
       if (this.settings.rumble && this.device === 'pad') {
         const shake = SHAKES[type];
@@ -387,24 +398,38 @@ class Page {
     this.pointing[this.settings.engine] += TUNING.step;
   }
 
+  /** Whether the engine alone can still bring the ship through the ring that is locked. */
+  private watchApproach(isFlying: boolean, dt: number): void {
+    const { leg } = this.flight;
+    this.sinceLook += dt;
+    if (!isFlying || isFreeFlight(leg)) this.isTooLate = false;
+    else if (this.sinceLook >= TUNING.lookEvery) {
+      this.sinceLook = 0;
+      const { index } = this.lock;
+      this.isTooLate = isTooLate(this.flight, index === GATE ? leg.destination : leg.gates[index]!);
+    }
+    this.view.setDriftWarning(this.isTooLate);
+  }
+
   /** Points out what a dodge is for and what brings it back. */
   private hintDodge(dt: number, now: number): void {
     const s = this.flight;
     const isFlying = this.flying && !this.paused && s.outcome === null;
     const isRinged = isFlying && !this.loading && this.view.rockAhead();
-    this.hud.promptDodge(this.coach.rock(isRinged, s.dodgeReady >= 1, dt));
+    this.watchApproach(isFlying, dt);
+    this.hud.prompt(this.coach.prompt(isRinged, this.isTooLate, s.dodgeReady >= 1, dt));
     for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {
       const { type, cause } = event;
       if (type === 'flipReset' || type === 'dodgeReady') this.hud.flashDodge(now);
       if (type === 'chainBreak') this.hud.toast(`Chain of ${event.chain} ended`, now);
-      if (type === 'mistIn' && this.coach.mist()) {
+      if (type === 'mistIn' && this.coach.explain('mist')) {
         this.hud.toast(MIST_TOAST, now, TUNING.edgeToast);
       }
       if (type === 'empty') this.hud.toast(EMPTY_TOAST, now, TUNING.edgeToast);
       if (type === 'dodgeEmpty') this.hud.toast('Dodge is not back yet', now);
-      else if (type === 'flipReset' && cause === 'skim' && this.coach.skim()) {
+      else if (type === 'flipReset' && cause === 'skim' && this.coach.explain('skim')) {
         this.hud.toast(SKIM_TOAST, now, TUNING.edgeToast);
-      } else if (type === 'nearMiss' && s.dodgeReady < 1 && this.coach.nearMiss()) {
+      } else if (type === 'nearMiss' && s.dodgeReady < 1 && this.coach.explain('nearMiss')) {
         this.hud.toast(NEAR_TOAST, now, TUNING.edgeToast);
       }
     }
@@ -504,6 +529,7 @@ class Page {
       now,
     );
     this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
+    this.hud.showDrills(isFreeFlight(s.leg) && !this.hud.cardUp ? this.drills.done : null);
     this.hud.showKeys(this.controls.seen(), this.controls.stick());
   }
 

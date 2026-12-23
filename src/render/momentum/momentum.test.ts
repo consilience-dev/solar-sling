@@ -224,7 +224,7 @@ describe('cameras', () => {
       const cam = camera();
       const chase = new FlightCamera(cam);
       chase.mode = 'free';
-      chase.roof = rule;
+      chase.roof.free = rule;
       const pose = flying(at(0, 0, -200));
       run(chase, pose, at(0, 0, -900), 0.5);
       const before = top(cam);
@@ -242,6 +242,32 @@ describe('cameras', () => {
     expect(turnedSky('gently', 2).roof).toBeLessThan(0.1);
     expect(turnedSky('always', 0).roof).toBeLessThan(0.12);
     expect(turnedSky('never', 2).sky).toBeLessThan(0.1);
+  });
+
+  it('twists to the roof on a change of camera without a jump, where only the new camera follows it', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    Object.assign(chase.roof, { ring: 'never', free: 'always' });
+    const pose = flying(at(0, 0, -200));
+    const ring = at(0, 0, -90000);
+    run(chase, pose, ring, 0.5);
+    pose.up
+      .set(0, -0.8, 0.6)
+      .cross(at(0, 0, 1))
+      .normalize();
+    run(chase, pose, ring, 2);
+    expect(top(cam).y).toBeGreaterThan(0.99);
+    chase.mode = 'free';
+    let last = top(cam);
+    for (let i = 0; i < 40; i++) {
+      run(chase, pose, ring, 1 / 60);
+      expect(top(cam).angleTo(last)).toBeLessThan(0.35);
+      last = top(cam);
+    }
+    expect(top(cam).dot(pose.up)).toBeGreaterThan(0.95);
+    chase.mode = 'ring';
+    run(chase, pose, ring, 1);
+    expect(top(cam).dot(pose.up)).toBeGreaterThan(0.95);
   });
 
   it('turn to another ring in the time of a transition, without a jump', () => {
