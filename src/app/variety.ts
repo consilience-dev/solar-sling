@@ -28,7 +28,8 @@ const EVERY_KIND = (Object.keys(ARCHETYPE_TABLE) as ArchetypeId[]).filter((id) =
 /**
  * Changes the kind of a stop where a route would meet the same kind again within a few stops or the choice
  * would hold it twice, and wherever it is `hidden` because it is not good enough yet.
- * Makes a stop riskier only to keep a kind from coming back within three stops.
+ * Makes a stop riskier only to keep a kind from coming back within three stops, or a fork from offering a
+ * single reason (fast, safe or rich).
  */
 export function withVariety(map: GalaxyMap, hidden: ReadonlySet<ArchetypeId>): GalaxyMap {
   const uses = new Map<ArchetypeId, number>();
