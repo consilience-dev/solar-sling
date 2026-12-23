@@ -97,6 +97,8 @@ export interface Settings extends CameraValues {
   freeLooks: FreeLooks;
   /** The stream is seen rushing by, far out at its edge. */
   edgeRush: boolean;
+  /** Near a big world the view's down turns toward it. */
+  worldIsDown: boolean;
   invertPitch: boolean;
   turning: Turning;
   /** The controller shakes on a hit, a boost and a gate. */
@@ -334,6 +336,7 @@ export const DEFAULTS: Readonly<Settings> = {
   freeRoof: 'galaxy',
   freeLooks: 'nose',
   edgeRush: true,
+  worldIsDown: true,
   ...CAMERA_VALUES,
   invertPitch: false,
   turning: 'auto',
@@ -369,6 +372,7 @@ export function cleanSettings(saved: unknown): Settings {
   }
   if (from.freeLooks === 'travel') out.freeLooks = from.freeLooks;
   if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
+  if (typeof from.worldIsDown === 'boolean') out.worldIsDown = from.worldIsDown;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
   for (const turning of ['auto', 'tidy', 'steady', 'classic'] as const)
     if (from.turning === turning) out.turning = turning;

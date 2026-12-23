@@ -23,6 +23,7 @@ import {
 import type { Device, Engine, PadStatus } from '../controls/input';
 import type { Drills } from './coach';
 import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
+import { DelayPanel } from './delay-panel';
 import { type Child, el } from './dom';
 import type { RivalLine } from './ghost-race';
 import type { GhostWatch } from './ghost-watch';
@@ -32,8 +33,6 @@ import { type WatchActions, WatchBar } from './watch-bar';
 const TUNING = {
   /** Stick travel that says that the hands do something. */
   stick: 0.3,
-  /** The last seconds before the tow are counted down in large. */
-  countdown: 20,
   /** The list of keys stays at least this long, s, so that the press that starts a flight does not fold it. */
   keysStay: 1,
 };
@@ -184,7 +183,6 @@ export interface Readout {
   /** The ship's own speed inside the stream, cu/s. */
   ownSpeed: number;
   seconds: number;
-  secondsLeft: number;
   /** The tank is empty and the engine runs on its reserve. */
   isDry: boolean;
   hull: number;
@@ -209,6 +207,7 @@ export class Hud {
   private prompted: 'dodge' | 'stall' | null = null;
   /** For watching another flight. */
   readonly watchBar = new WatchBar();
+  readonly delay = new DelayPanel(() => this.closeDelay());
   private readonly drills = el('div', 'drills');
   private lastDrills = '';
   /** One on the start card and one among the sliders. */
@@ -253,6 +252,7 @@ export class Hud {
       tune,
       this.panel,
       this.card,
+      this.delay.root,
     );
     this.drills.hidden = true;
     this.panel.hidden = true;
@@ -400,7 +400,6 @@ export class Hud {
       hull: r.hull,
       hullOf: r.hullOf,
       lightShare: r.speed,
-      secondsLeft: r.secondsLeft > 0 && r.secondsLeft < TUNING.countdown ? r.secondsLeft : null,
     });
     if (this.keysUp && this.isTouched && r.seconds > TUNING.keysStay) {
       this.keysUp = false;
@@ -415,6 +414,22 @@ export class Hud {
     free.type = 'button';
     free.addEventListener('click', () => this.actions.free());
     return free;
+  }
+
+  /** The check lies over the flight, which waits meanwhile, but is still drawn: that is the load that counts. */
+  private delayButton(): HTMLButtonElement {
+    const check = el('button', 'wide', 'Check the delay from hand to screen');
+    check.type = 'button';
+    check.addEventListener('click', () => {
+      check.blur();
+      this.panel.hidden = true;
+      this.delay.open();
+    });
+    return check;
+  }
+
+  closeDelay(): void {
+    this.delay.close();
   }
 
   private listKeys(): void {
@@ -724,6 +739,7 @@ export class Hud {
     this.panel.replaceChildren(
       this.freeButton(),
       ...rows,
+      this.delayButton(),
       this.fold(
         'Ghosts',
         this.ghostBox(1),
@@ -752,6 +768,9 @@ export class Hud {
         this.roofChoice('Ring camera: up follows', 'ringRoof'),
         this.roofChoice('Free camera: up follows', 'freeRoof'),
         ...forCamera,
+        this.tick('A big world becomes down', this.settings.worldIsDown, (worldIsDown) =>
+          this.change({ worldIsDown }),
+        ),
         this.tick('The stream rushes by at the edge', this.settings.edgeRush, (edgeRush) =>
           this.change({ edgeRush }),
         ),

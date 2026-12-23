@@ -20,6 +20,13 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
   try {
     const { game, view } = await openFlight(canvas, defaultQuality(start));
     let picture = start;
+    const gl = canvas.getContext('webgl2');
+    /** One for each frame that was handed over, the oldest first. */
+    const fences: WebGLSync[] = [];
+    const clearFences = (): void => {
+      while (gl && fences[0] && gl.getSyncParameter(fences[0], gl.SYNC_STATUS) !== gl.UNSIGNALED)
+        gl.deleteSync(fences.shift()!);
+    };
     const resize = (): void => {
       const ratio = Math.min(window.devicePixelRatio || 1, TUNING.pixelRatio[picture]);
       game.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight), ratio);
@@ -29,7 +36,10 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
       load: (leg) => view.load(leg, HULL),
       update(prev, curr, frame, events) {
         view.update(prev, curr, frame, events);
+        clearFences();
         game.render(frame);
+        const fence = gl?.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (fence) fences.push(fence);
       },
       setPicture(next) {
         if (next === picture) return;
@@ -44,6 +54,7 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
       setCameraValues: (values) => view.setCameraValues(values),
       setRoofRules: (rules) => view.setRoofRules(rules),
       setFreeLooks: (looks) => view.setFreeLooks(looks),
+      setWorldIsDown: (on) => view.setWorldIsDown(on),
       setEdgeRush: (on) => view.setEdgeRush(on),
       cameraRight: () => view.cameraAxes().right,
       cameraUp: () => view.cameraAxes().up,
@@ -51,6 +62,12 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
       buoyStep: () => view.buoyStep(),
       buoySide: () => view.buoySide(),
       setDriftWarning: (on) => view.setDriftWarning(on),
+      framesBehind() {
+        clearFences();
+        return fences.length;
+      },
+      // Drawn in the view's next version.
+      setAhead() {},
       jump: () => view.jump(),
       rockAhead: () => view.rockAhead(),
       resize,

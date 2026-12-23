@@ -62,7 +62,6 @@ export function noticeText(notice: Notice): string {
 
 export const TITLES: Record<ResultData['outcome'], string> = {
   arrived: 'You arrived',
-  towed: 'Out of time',
   wrecked: 'Wrecked',
 };
 
@@ -74,8 +73,6 @@ const called = (name: string): string =>
 export function headline(result: ResultData): string {
   const { outcome, rings } = result;
   const missed = rings.of - rings.taken;
-  if (outcome === 'towed')
-    return `The tow picked you up after ${rings.taken} of ${count(rings.of, 'ring')}.`;
   if (outcome === 'wrecked')
     return `The hull gave out after ${rings.taken} of ${count(rings.of, 'ring')}.`;
   const rival = result.rivals.find((r) => r.id === result.against);

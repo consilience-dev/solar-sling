@@ -5,7 +5,7 @@ import type { Turning } from './tune';
 /** What one flight of the prototype leaves behind, for the card at the end and for pasting into the thread. */
 export interface FlightReport {
   seed: number;
-  outcome: 'arrived' | 'towed' | 'wrecked' | 'flying';
+  outcome: 'arrived' | 'wrecked' | 'flying';
   seconds: number;
   /** Seconds to beat for a star. */
   par: number;
@@ -60,7 +60,6 @@ export interface FlightReport {
 
 const OUTCOME = {
   arrived: 'arrived',
-  towed: 'towed to the gate',
   wrecked: 'wrecked',
   flying: 'still flying',
 } as const;

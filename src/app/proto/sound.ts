@@ -54,14 +54,13 @@ export function toGameEvents(
     else if (e.type === 'stall') out.push({ type: 'dodge', ...at });
     else if (e.type === 'flipReset' || e.type === 'dodgeReady') out.push({ type: 'dodgeReset' });
     else if (e.type === 'empty') out.push({ type: 'fuelEmpty' });
-    else if (e.type === 'arrive' || e.type === 'miss') {
-      const missed = e.type === 'miss';
+    else if (e.type === 'arrive') {
       out.push({
         type: 'arrive',
         nodeId: 0,
-        entryQuality: missed ? 0 : 1,
+        entryQuality: 1,
         missDistance: 0,
-        towed: missed,
+        towed: false,
       });
     } else if (e.type === 'wreck') out.push({ type: 'death', cause: 'hull' });
   }

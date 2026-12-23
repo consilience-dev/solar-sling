@@ -13,8 +13,7 @@ describe('results line', () => {
     );
   });
 
-  it('names the other endings', () => {
-    expect(reportLine({ ...report, outcome: 'towed' })).toContain('towed to the gate in');
+  it('names the other ending', () => {
     expect(reportLine({ ...report, outcome: 'wrecked' })).toContain('wrecked in');
   });
 
