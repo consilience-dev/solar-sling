@@ -34,7 +34,8 @@ function offerCard(
   run.offer = { cards: [{ kind, id, level: 1, cost: { scrap, exotic }, affordable: true }] };
 }
 
-const RATIO = { none: 0, bronze: 0.5, silver: 1, gold: 1.6 };
+const { bronze, silver, gold } = B.medals;
+const RATIO = { none: 0, bronze, silver, gold };
 type MedalName = keyof typeof RATIO;
 const ALL_PERKS = Object.keys(api.PERKS);
 

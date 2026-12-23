@@ -90,6 +90,16 @@ describe('map and Cruise', () => {
     expect(api.beginCruise(onMap({ exitBearing: 1 }), map, B, leg).start.bearing).toBe(1);
   });
 
+  it('starts a flight with at least one boost', () => {
+    const fly = (boost: number) => {
+      const run = onMap();
+      run.res.boost = boost;
+      api.beginCruise(run, map, B);
+      return run.res.boost;
+    };
+    expect([0, 1, 3].map(fly)).toEqual([1, 1, 3]);
+  });
+
   it('starves when the tow eats the last snacks', () => {
     const run = onMap({ exitBearing: 2 });
     run.res.snacks = 0.5;
@@ -162,6 +172,21 @@ describe('Transit', () => {
     run.entryQuality = 3 / 5;
     run.perks = [];
     expect(api.laneChoiceAllowed(run)).toBe(true);
+  });
+
+  it('refills the boosts on entry, without taking any away', () => {
+    const run = api.createRun(config(), B);
+    const enter = (share: number, boost: number) => {
+      run.res.boost = boost;
+      const balance = { ...B, run: { ...B.run, boostRefillSystem: share } };
+      api.beginTransit(run, makeSpec(0), 1, balance);
+      return run.res.boost;
+    };
+    expect(run.stats.maxBoost).toBe(3);
+    expect(enter(1, 0)).toBe(3);
+    expect(enter(0.5, 0)).toBe(2);
+    expect(enter(0.5, 3)).toBe(3);
+    expect(enter(0, 1)).toBe(1);
   });
 
   it('adds the tailwind once, however often it is asked, up to the cap', () => {
