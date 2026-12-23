@@ -17,6 +17,12 @@ describe('results line', () => {
     expect(reportLine({ ...report, outcome: 'wrecked' })).toContain('wrecked in');
   });
 
+  it('says that a flight longer than a recording can be is not kept', () => {
+    const flown = { isPractice: false, stabiliser: false };
+    expect(uncounted({ ...flown, seconds: 299 })).toBe('');
+    expect(uncounted({ ...flown, seconds: 301 })).toBe('Over 5 minutes: this flight is not kept.');
+  });
+
   it('gives the seconds of each way of pointing when both were flown', () => {
     expect(pointingText({ rocket: 20.04, drive: 14.2 })).toBe(
       'Rocket League pointing 20.0 s, gravity drive 14.2 s',
@@ -33,8 +39,8 @@ describe('results line', () => {
   });
 
   it('keeps no time as a best that was flown with help or under two sets of rules', () => {
-    expect(uncounted({ isPractice: false, stabiliser: false })).toBe('');
-    expect(uncounted({ isPractice: true, stabiliser: false })).toContain('Practice');
-    expect(uncounted({ isPractice: false, stabiliser: true })).toContain('stabiliser');
+    expect(uncounted({ isPractice: false, stabiliser: false, seconds: 40 })).toBe('');
+    expect(uncounted({ isPractice: true, stabiliser: false, seconds: 40 })).toContain('Practice');
+    expect(uncounted({ isPractice: false, stabiliser: true, seconds: 40 })).toContain('stabiliser');
   });
 });

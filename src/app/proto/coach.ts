@@ -99,8 +99,11 @@ const MOVES = ['stop', 'aside', 'slide', 'skim'] as const;
 
 /** Moves to try in free flight. Each is ticked by doing it, in any order. */
 export class Drills {
-  /** Brake with a stall, do it again with the nose off to the side, cut a slide with a dodge, get the charge back with the belly. */
-  readonly done = { stop: false, aside: false, slide: false, skim: false };
+  /**
+   * Brake with a stall, do it again with the nose off to the side, cut a slide with a dodge, get the charge back with the belly, and take
+   * a whole row of pickups from the side, which is a course of its own.
+   */
+  readonly done = { stop: false, aside: false, slide: false, skim: false, row: false };
   /** The speed as the last stall began. */
   private before = 0;
   /** The nose was off to the side of the travel then. */

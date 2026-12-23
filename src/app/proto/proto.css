@@ -295,7 +295,7 @@ button.on {
 
 .drills {
   position: absolute;
-  top: 150px;
+  top: 70px;
   left: 22px;
   width: 270px;
   font-size: 14px;
@@ -327,6 +327,23 @@ button.on {
 
 .drills li.done::before {
   content: "✓ ";
+}
+
+.drills h2.done {
+  color: #7dffa9;
+}
+
+.drills p {
+  margin: 0 0 8px;
+}
+
+.drills button {
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
+.drills > button {
+  margin-top: 8px;
 }
 
 .ghost {

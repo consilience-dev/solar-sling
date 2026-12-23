@@ -24,6 +24,7 @@ import {
   isInStream,
   isPastEdge,
   keepFresh,
+  ROW,
   ringsOf,
   ringWorth,
   spentOf,
@@ -32,13 +33,14 @@ import {
 import { Ahead } from './approach';
 import { Coach, Drills } from './coach';
 import { type Command, commandsFor, SHAKES } from './commands';
-import { GhostRace } from './ghost-race';
+import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 import { Hud, type Readout } from './hud';
 import { GATE, RingLock } from './lock';
 import { resultData, type Split } from './race-result';
 import { openRealView } from './real-view';
 import { type FlightReport, uncounted } from './results';
+import { flyRow, type RowMove } from './row';
 import { SketchView } from './sketch-view';
 import { Sound } from './sound';
 import {
@@ -73,6 +75,8 @@ const TUNING = {
   push: 0.3,
   /** Seconds the end of a flight is left on screen before the card comes up. */
   cardDelay: 0.6,
+  /** On the row the next try begins by itself, so long after the end of this one, s. */
+  rowAgain: 1.2,
   /** Frames at the start of a flight that the frame-time figures leave out. */
   warmFrames: 30,
   /**
@@ -206,6 +210,8 @@ class Page {
   private lastRun: ghosts.GhostRun | null = null;
   /** Another flight that is being watched in place of the player's. */
   private watching: GhostWatch | null = null;
+  /** The pilot's flights along the row, once they were asked for. */
+  private readonly rows: Partial<Record<RowMove, ghosts.GhostRun | null>> = {};
   /** What came of the flight that ended last, to come back to. */
   private lastResult: ResultData | null = null;
   private showFrames = false;
@@ -236,6 +242,8 @@ class Page {
         pasteRun: (text) => this.race.paste(text).words,
         runCode: () => this.runCode(),
         watch: (id) => this.watch(id),
+        row: () => this.restart(ROW),
+        watchRow: (move) => this.watchRow(move),
       },
       this.bothEngines,
     );
@@ -423,22 +431,39 @@ class Page {
   private watch(id: string): void {
     const run = this.race.runOf(id);
     const line = this.race.rivals().find((rival) => rival.id === id);
-    const watch = run && GhostWatch.of(run, this.flight.leg);
-    if (!watch || !line) return;
-    this.sound.start(this.seed);
-    this.watching = watch;
-    this.jump();
-    this.hud.watch(watch, line, {
-      race: () => {
-        this.race.against(id);
-        this.restart(this.seed);
-      },
-      close: () => this.stopWatching(),
+    if (!run || !line) return;
+    this.openWatch(run, line, () => {
+      this.race.against(id);
+      this.restart(this.seed);
     });
   }
 
-  /** Back to the card that it was opened from. */
+  /** Shows how a pilot takes the row that the player is trying. */
+  private watchRow(move: RowMove): void {
+    this.rows[move] ??= flyRow(move, TUNING.entryW, TUNING.model);
+    const run = this.rows[move];
+    if (run) this.openWatch(run, { name: `a pilot take the row by a ${move}`, canRace: false });
+  }
+
+  private openWatch(
+    run: ghosts.GhostRun,
+    line: Pick<RivalLine, 'name' | 'canRace'>,
+    race = (): void => {},
+  ): void {
+    const watch = GhostWatch.of(run, this.flight.leg);
+    if (!watch) return;
+    this.sound.start(this.seed);
+    this.watching = watch;
+    this.jump();
+    this.hud.watch(watch, line, { race, close: () => this.stopWatching() });
+  }
+
+  /** Back to the card that it was opened from, or to a new try at the row. */
   private stopWatching(): void {
+    if (this.seed === ROW) {
+      this.restart(ROW);
+      return;
+    }
     this.watching = null;
     this.jump();
     this.showCamera();
@@ -478,7 +503,8 @@ class Page {
     this.sound.frame(flight, watch.events, 0);
     this.sound.ticks(this.view.buoysPassed(), this.view.buoyStep(), this.view.buoySide());
     this.events.push(...watch.events);
-    this.view.setCamera(view ? (view.isFree ? 'free' : 'ring') : this.settings.camera);
+    const own = isFreeFlight(flight.leg) ? 'free' : this.settings.camera;
+    this.view.setCamera(view ? (view.isFree ? 'free' : 'ring') : own);
     this.undrawn += dt;
     if (draw && !this.loading) {
       // While it is paused only the watcher's own eye may move.
@@ -525,6 +551,7 @@ class Page {
     this.missed = this.lock.misses.length;
     if (isFreeFlight(s.leg)) {
       this.drills.see(s.events, s, s.stall > 0);
+      if (s.leg.wisps.length > 0 && s.wisps === s.leg.wisps.length) this.drills.done.row = true;
     }
     for (const event of s.events) {
       this.events.push(event);
@@ -654,7 +681,9 @@ class Page {
       this.controls.settle();
       if (s.outcome !== null && !this.hud.cardUp) {
         this.endedFor += dt;
-        if (this.endedFor >= TUNING.cardDelay) {
+        if (this.seed === ROW) {
+          if (this.endedFor >= TUNING.rowAgain) this.restart(ROW);
+        } else if (this.endedFor >= TUNING.cardDelay) {
           this.finish();
           this.cardSince = now;
         }
@@ -684,7 +713,10 @@ class Page {
     this.hud.update(readout(s), now);
     this.hud.refreshGhosts();
     this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
-    this.hud.showDrills(isFreeFlight(s.leg) && !this.hud.cardUp ? this.drills.done : null);
+    this.hud.showDrills(
+      isFreeFlight(s.leg) && !this.hud.cardUp ? this.drills.done : null,
+      this.seed === ROW ? { taken: s.wisps, of: s.leg.wisps.length } : null,
+    );
     this.hud.showKeys(this.controls.seen(), this.controls.stick());
   }
 
