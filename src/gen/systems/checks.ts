@@ -3,7 +3,7 @@ import type { Vec2 } from '@/contracts/math';
 import type { BodySpec, FieldSpec, HazardSpec, SystemSpec } from '@/contracts/system';
 import type { BodyState } from '@/contracts/transit';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
-import { atan2, clamp, cos, hypot, lerp, sin, sinh, TAU, tanh, wrapPi } from '@/core';
+import { atan2, atanh, clamp, cos, hypot, lerp, sin, sinh, TAU, tanh, wrapPi } from '@/core';
 import { transitSim } from '@/sim/transit';
 import { parEntryW } from './kit';
 import { lootBudget, lootTotals } from './pickups';
@@ -326,6 +326,36 @@ export function entryRapidities(p: Pick<GenParams, 'balance' | 'node'>): number[
 export function passThroughLane(spec: SystemSpec, p: Pick<GenParams, 'balance' | 'node'>): number {
   const speeds = entryRapidities(p);
   return spec.entryLanes.findIndex((_, lane) => speeds.every((w) => laneIsClear(spec, lane, w)));
+}
+
+/** The same range of rapidities as `entryRapidities`, packed closer together, slowest first. */
+export function betweenRapidities(p: Pick<GenParams, 'balance' | 'node'>): number[] {
+  const { crossing, secondsApart, samples } = TABLES.betweenW;
+  const tested = entryRapidities(p);
+  const longest = crossing / (C_SU * tanh(tested[0]!));
+  const shortest = crossing / (C_SU * tanh(tested.at(-1)!));
+  const count = Math.ceil(clamp((longest - shortest) / secondsApart, ...samples));
+  return Array.from({ length: count }, (_, i) =>
+    atanh(crossing / (C_SU * lerp(longest, shortest, i / (count - 1)))),
+  );
+}
+
+/**
+ * How many in-between speeds hit something on the default lane. A valid stage may have a few; the
+ * generator prefers stages with none. Stops counting at `enough`.
+ */
+export function laneMisses(
+  spec: SystemSpec,
+  p: Pick<GenParams, 'balance' | 'node'>,
+  enough: number,
+): number {
+  const lane = passThroughLane(spec, p);
+  let misses = 0;
+  for (const w of betweenRapidities(p)) {
+    if (misses >= enough) break;
+    if (!laneIsClear(spec, lane, w)) misses++;
+  }
+  return misses;
 }
 
 /** True when a ship that flies the lane without input at `w` passes through an anchor ring. */
