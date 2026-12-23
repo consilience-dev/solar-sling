@@ -137,7 +137,7 @@ describe('autopilot', () => {
         expect(s, `seed ${seed}`).toMatchObject({ damageTaken: 0, towed: false });
         taken += s.collected.exotic;
       }
-      expect(taken / SEEDS.length).toBeGreaterThan(0.6);
+      expect(taken / SEEDS.length).toBeGreaterThan(0.85);
     });
 
     it('which a pilot blind to hazards does not', () => {
