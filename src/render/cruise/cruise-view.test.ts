@@ -9,6 +9,7 @@ import {
 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { type CruiseState, DEFAULT_BALANCE, type ShipStats } from '@/contracts';
+import { aberrate, doppler } from '@/core/lorentz';
 import { cruise as sim } from '@/sim';
 import { createRenderContext } from '../core/context';
 import { defaultQuality } from '../core/quality';
@@ -19,6 +20,7 @@ import { gasColor } from './gas';
 import { registerCruiseLayer } from './layers';
 import { nextRing } from './nav';
 import { createPose, interpolatePose } from './pose';
+import { apparentSphere } from './rogues';
 import { createCruiseView } from './view';
 
 const FRAME = { alpha: 0.5, dt: 1 / 60, time: 1 };
@@ -114,6 +116,30 @@ describe('gasColor', () => {
   });
 });
 
+describe('apparentSphere', () => {
+  it('agrees with core/lorentz on direction and keeps the distance', () => {
+    const eye = new Vector3(3, -2, 5);
+    const rest = new Vector3(90, 40, -200);
+    const heading = new Vector3(0.1, 0, -1).normalize();
+    const out = new Vector3();
+    const scale = apparentSphere(rest, eye, heading, 0.9, out);
+    const dir = rest.clone().sub(eye).normalize();
+    const v = heading.clone().multiplyScalar(0.9);
+    const want = aberrate(dir, v, { x: 0, y: 0, z: 0 });
+    const got = out.clone().sub(eye);
+    expect(got.length()).toBeCloseTo(rest.distanceTo(eye), 6);
+    got.normalize();
+    expect(got.distanceTo(new Vector3(want.x, want.y, want.z))).toBeLessThan(1e-9);
+    expect(scale).toBeCloseTo(1 / doppler(dir, v), 9);
+  });
+  it('changes nothing at rest', () => {
+    const rest = new Vector3(9, 4, -20);
+    const out = new Vector3();
+    expect(apparentSphere(rest, new Vector3(), new Vector3(0, 0, -1), 0, out)).toBe(1);
+    expect(out.equals(rest)).toBe(true);
+  });
+});
+
 describe('nextRing', () => {
   it('skips passed and missed rings of the right destination', () => {
     const s = makeState();
@@ -171,6 +197,36 @@ describe('createCruiseView', () => {
     expect(names).toContain('ship-rig');
     view.dispose();
     expect(disposed).toBe(1);
+  });
+
+  it('plays every effect to its end and comes back to the plain view', async () => {
+    const view = createCruiseView(makeHost());
+    const s = makeState();
+    s.z = 1890;
+    await view.load(s.leg);
+    const step = (events: unknown[] = []) =>
+      view.update(s, s, FRAME, events as Parameters<typeof view.update>[3]);
+    step();
+    const camera = view.camera as PerspectiveCamera;
+    const fov = camera.fov;
+    const vignette = view.scene.getObjectByName('cruise-vignette')!;
+    step([
+      { type: 'dodge', x: 0, y: 1, z: 0 },
+      { type: 'dodgeReset' },
+      { type: 'demolish', hazard: 3 },
+      { type: 'flowStart' },
+      { type: 'flyby', hazard: 5, dw: 0.1 },
+      { type: 'boost', dw: 0.1, oberth: 1 },
+      { type: 'ringPass', destination: 1, index: 0, clean: true },
+      { type: 'pickup', kind: 'fuel', amount: 25, id: 0, x: 0, y: 0, z: 1890 },
+      { type: 'damage', amount: 1, cause: 'debris', hull: 2 },
+    ]);
+    expect(camera.fov).toBeGreaterThan(fov + 3);
+    expect(vignette.visible).toBe(true);
+    for (let i = 0; i < 240; i++) step();
+    expect(camera.fov).toBeCloseTo(fov, 3);
+    expect(vignette.visible).toBe(false);
+    view.dispose();
   });
 
   it('survives extreme speeds, empty tanks and missing rings', async () => {

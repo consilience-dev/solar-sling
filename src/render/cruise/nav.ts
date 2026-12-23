@@ -1,5 +1,5 @@
 import { Color, type PerspectiveCamera, Vector3 } from 'three';
-import type { CruiseState, LegSpec } from '@/contracts';
+import { type CruiseState, type LegSpec, SHIP_RADIUS_CU } from '@/contracts';
 import { GAME_COLORS } from '../core/palettes';
 import { Glyph, type Marks, RESOURCE_GLYPH } from './marks';
 import type { CruiseFxEvent, Mastery } from './mastery';
@@ -26,6 +26,8 @@ const TUNING = {
   },
   /** Used until the balance config carries cleanRingFraction. */
   cleanFraction: 0.35,
+  flowPickupMul: 1.5,
+  magnetAhead: 48,
   flash: { seconds: 0.55, grow: 0.5, gain: 5, widthPx: 7 },
   guide: { from: 26, to: 420, step: 30, size: 0.8, minPx: 1.5, maxPx: 6, alpha: 0.8, speed: 60 },
   reticle: { px: 30, otherPx: 11, otherAlpha: 0.5, labelPx: 10, labelDrop: 56, edge: 0.88 },
@@ -119,6 +121,7 @@ export class Navigation {
     this.reticles(s, pose, camera, time);
     this.hazards(s, pose, camera, speed, time);
     this.pickups(s, pose, speed, time);
+    if (mastery.flow) this.magnet(s, pose, time);
     this.dodgeArc(pose, mastery, camera, dt);
     this.inset(s, pose, time, camera.aspect);
     this.marks.end();
@@ -368,6 +371,25 @@ export class Navigation {
         // Close up, the object itself is easy to see, so its icon steps aside.
         (0.25 + 0.75 * Math.sqrt(near)) * clamp01((dz - pickup.hideNear) / pickup.hideNear),
       );
+    });
+  }
+
+  /** Reach of the pickup magnet, shown while flow widens it. */
+  private magnet(s: CruiseState, pose: CruisePose, time: number): void {
+    const { pickupRadiusScale, flowPickupMul = TUNING.flowPickupMul } = s.balance.cruise as {
+      pickupRadiusScale: number;
+      flowPickupMul?: number;
+    };
+    const reach = s.stats.pickupRadius * pickupRadiusScale * flowPickupMul + SHIP_RADIUS_CU;
+    // At the ship itself the circle would be wider than the screen, so it flies a little ahead.
+    const { x, y, z } = this.a
+      .copy(pose.position)
+      .addScaledVector(pose.heading, TUNING.magnetAhead);
+    this.marks.hoop(x, y, z, reach, GOLD, 1.2, 0.45, {
+      widthPx: 1.8,
+      dashes: 40,
+      fill: 0.3,
+      turn: time * 0.5,
     });
   }
 
