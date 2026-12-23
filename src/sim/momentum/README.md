@@ -27,6 +27,11 @@ The model of the momentum flight prototype (`docs`: FB3 section 4). It has priva
 - `leg.mist` is gas that is part of a course: it pulls every ship toward rest (`drag`, at most `pull`) and feeds it
   `fuel`. It fills the course, or a `tube` round a line, with `holes`. `s.mist` says how thick it is round the ship,
   and `thicknessAt(mist, point)` anywhere. `MIST` holds the measured values: 100 of 100 first-timers arrive in it.
+- Gas may move: with a `flow` along the line of its tube, or round the middle of a `disc`. The ship is pulled toward moving with it.
+  `leg.pulls` are heavy things. A rock with a `shove` is solid for good and throws the ship off. The stall and
+  the dodge measure against the course, not the gas, and the course goes on pushing during a stall. Only
+  `ceiling` limits what it does, not `topSpeed`. `world.ts` holds all this without knowing the ship.
+- `predictPath(s, seconds)` flies a copy ahead with hands off, for the marker. `handsOffPilot` does so for a course.
 - A ring with `isBonus` pays like any other, but the star of the rings and the pilots do without it.
 - `STEADY_FLIGHT` is an optional switch to lay over the tuning: slip assist, top speed and fuel rate together.
 - `RULES_VERSION` goes with every recorded run. Whoever changes how a flight goes raises it.
