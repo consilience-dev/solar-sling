@@ -6,7 +6,7 @@ const TUNING = {
   back: 14,
   up: 5,
   /** The camera aims at a point this far ahead, so the ship sits below the centre of the screen. */
-  look: 46,
+  look: 30,
   fovRest: 70,
   /** Added at full speed, and the most that speed, boosts and dodges reach together, degrees. */
   fovSpeed: 20,
@@ -30,6 +30,8 @@ const TUNING = {
   /** A longer step than this between two frames is a jump, not a flight, cu. */
   jump: 220,
   kickDecay: 4.5,
+  /** A kick swells to its peak over this long, s. In one frame the whole picture would jump in scale. */
+  kickAttack: 0.05,
   /** Target cam: largest angle between the view and the velocity, rad. */
   maxTargetAngle: 0.5,
   targetRate: 3.5,
@@ -47,6 +49,8 @@ const UP = new Vector3(0, 1, 0);
 export class ChaseCamera {
   /** Degrees added to the field of view by a boost or dodge. Decays by itself. */
   private kick = 0;
+  /** Peak that the kick is still swelling toward, or 0. */
+  private kickPeak = 0;
   private shake = 0;
   private roll = 0;
   private aim = 0;
@@ -67,6 +71,7 @@ export class ChaseCamera {
   reset(): void {
     this.started = false;
     this.kick = 0;
+    this.kickPeak = 0;
     this.shake = 0;
     this.roll = 0;
     this.aim = 0;
@@ -74,7 +79,7 @@ export class ChaseCamera {
   }
 
   punch(degrees: number): void {
-    this.kick = Math.max(this.kick, degrees);
+    this.kickPeak = Math.max(this.kickPeak, degrees);
   }
   /** `amount` is 0..1. */
   jolt(amount: number): void {
@@ -126,7 +131,12 @@ export class ChaseCamera {
       .copy(right)
       .multiplyScalar(soften(across, TUNING.maxLag.across))
       .addScaledVector(UP, soften(behind.y, TUNING.maxLag.up));
-    this.kick *= 1 - approach(TUNING.kickDecay, dt);
+    if (this.kickPeak > this.kick) {
+      this.kick = Math.min(this.kickPeak, this.kick + (this.kickPeak / TUNING.kickAttack) * dt);
+    } else {
+      this.kickPeak = 0;
+      this.kick *= 1 - approach(TUNING.kickDecay, dt);
+    }
     this.shake *= 1 - approach(TUNING.shakeDecay, dt);
 
     const fast = Math.min(1, Math.atanh(Math.min(pose.beta, 0.9999)) / TUNING.fullW);
