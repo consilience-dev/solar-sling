@@ -48,12 +48,13 @@ function fly(
   return seen;
 }
 
-/** Only the hole and the diner, for measuring what the hole does. */
-const starless = (): SystemSpec => ({
+/** Only the hole and the diner, with the pickups. */
+const noStars = (): SystemSpec => ({
   ...finales[0]!,
   bodies: finales[0]!.bodies.slice(0, DINER + 1),
-  pickups: [],
 });
+/** Without pickups too, for measuring what the hole does. */
+const starless = (): SystemSpec => ({ ...noStars(), pickups: [] });
 
 /** Puts a free ship at a polar position around the hole, flying at `heading` (rad from +x). */
 function placed(r: number, angle: number, heading: number, w: number): TransitState {
@@ -226,8 +227,13 @@ describe('the reference pilot', () => {
    * minutes. `npx tsx tools/finale-report.ts` flies them all.
    */
   describe.each([0.6, ...ARRIVALS])('arriving at %s', (w) => {
-    it.each(LANES)('docks unharmed in time when no star is near, lane %s', (lane) => {
-      const { s } = dock(starless(), lane, w);
+    it.each(
+      LANES.flatMap((lane) => [
+        [lane, B.run.start.fuel],
+        [lane, 0],
+      ]),
+    )('docks unharmed in time when no star is near, lane %s with %s fuel', (lane, fuel) => {
+      const { s } = dock(noStars(), lane, w, fuel);
       expect([s.outcome, s.damageTaken]).toEqual(['docked', 0]);
       expect(s.t).toBeLessThan(w === 0.6 ? 40 : w >= FAST ? STAR_SECONDS : STAGE_SECONDS);
       // A slow ship needs a single swing around the hole. The other hold, if any, is the diner.
@@ -238,8 +244,8 @@ describe('the reference pilot', () => {
   it('never has a star within reach of those lines, in 200 seeds', () => {
     const stride = 4;
     const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
-    const tracks = referenceTracks(starless(), B, stride);
-    expect(tracks.length).toBe(3 * REFERENCE_PLANS.length);
+    const tracks = referenceTracks(noStars(), B, stride);
+    expect(tracks.length).toBe(2 * 3 * REFERENCE_PLANS.length);
     for (const spec of finales) {
       for (const star of spec.bodies.slice(DINER + 1)) {
         const reach = Math.max(star.radius + 1, star.heat!.radius, star.anchor!.ringRadius);
@@ -257,11 +263,13 @@ describe('the reference pilot', () => {
     }
   });
 
-  it('docks among the stars, each seed on another lane and speed', { timeout: 60_000 }, () => {
+  it('docks among the stars, each seed on another lane and speed, every other one with an empty tank', {
+    timeout: 60_000,
+  }, () => {
     const cases = ARRIVALS.flatMap((w) => LANES.map((lane) => [w, lane] as const));
     for (const [i, spec] of finales.slice(0, 60).entries()) {
       const [w, lane] = cases[i % cases.length]!;
-      const { s } = dock(spec, lane, w);
+      const { s } = dock(spec, lane, w, i % 2 === 0 ? 0 : B.run.start.fuel);
       expect([s.outcome, s.damageTaken], `seed ${i}, ${w}, lane ${lane}`).toEqual(['docked', 0]);
       expect(s.t).toBeLessThan(STAGE_SECONDS);
     }
@@ -323,14 +331,4 @@ describe('flying past the diner', () => {
     expect(run.res.snacks).toBeCloseTo(before - B.hunger.towRations, 9);
     expect(run.w).toBeCloseTo(s.w, 9);
   });
-});
-
-it('puts fuel on both lanes that need a turn', () => {
-  const near = (lane: number) => {
-    const s = enter(finales[0]!, lane, 3, 0);
-    fly(s, 1);
-    return s.collected.fuel;
-  };
-  expect(near(0)).toBeGreaterThan(4);
-  expect(near(2)).toBeGreaterThan(8);
 });

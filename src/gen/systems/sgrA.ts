@@ -32,7 +32,7 @@ const TUNING = {
   stageRadius: 700,
   /**
    * None points at the hole. Centre meets the braking circle without any steering, port stays clear of
-   * the gas and needs a nudge inward, starboard starts on the wrong side but has fuel for the turn.
+   * the gas and needs a nudge inward, starboard starts on the wrong side and needs a turn.
    */
   lanes: { port: -290, centre: -165, starboard: 175 },
 
@@ -90,15 +90,13 @@ const TUNING = {
 
   pickups: {
     /**
-     * Shares of the fuel budget. A ship that arrives with an empty tank must still be able to win from
-     * any lane: port and starboard start with what the turn costs, and the braking circle holds enough
-     * to steer to the diner. The lane pods sit beyond the reach of any star.
+     * A ship that arrives with an empty tank must still be able to win from any lane. So each lane opens
+     * with enough fuel for the thirstiest reference flight, which steers for 3 s in all. It lies right
+     * at the rim, where a ship has it before it needs it, and beyond the reach of any star.
      */
-    fuel: {
-      port: { fromY: -622, step: 11, count: 1, share: 0.24 },
-      starboard: { fromY: -670, step: 11, count: 2, share: 0.48 },
-      circle: { from: 0.7, span: -0.9, count: 2, share: 0.48 },
-    },
+    laneFuel: { steerSeconds: 3.3, fromRim: 2 },
+    /** The usual fuel income of a stage waits on the braking circle. */
+    circleFuel: { from: 0.7, span: -0.9, count: 3 },
     circleRadius: 168,
     /** Snack pods on the braking circle, in the order a braking ship meets them. */
     snacks: { from: [2.6, 3.2] as Range, span: -1.6, count: 3 },
@@ -298,16 +296,15 @@ function addPickups(d: Draft, rng: Rng, budget: Loot): void {
   const share = (total: number | undefined, count: number) =>
     ((total ?? 0) * (1 + rng.range(-jitter, jitter))) / count;
 
-  const fuel = budget.fuel ?? 0;
-  for (const side of ['port', 'starboard'] as const) {
-    const { fromY, step, count, share: part } = t.fuel[side];
-    for (const spot of trailSpots(TUNING.lanes[side], fromY, step, count)) {
-      addPickup(d, 'fuel', (part * fuel) / count, spot);
-    }
+  const { steerSeconds, fromRim } = t.laneFuel;
+  const laneFuel = steerSeconds * d.p.balance.transit.steerFuelPerSecond;
+  for (const x of Object.values(TUNING.lanes)) {
+    const rimY = -Math.sqrt(TUNING.stageRadius * TUNING.stageRadius - x * x);
+    for (const spot of trailSpots(x, rimY + fromRim, 0, 1)) addPickup(d, 'fuel', laneFuel, spot);
   }
-  const { circle } = t.fuel;
-  for (const spot of pickupArc(HOLE, t.circleRadius, circle.from, circle.span, circle.count)) {
-    addPickup(d, 'fuel', (circle.share * fuel) / circle.count, spot);
+  const { from, span, count } = t.circleFuel;
+  for (const spot of pickupArc(HOLE, t.circleRadius, from, span, count)) {
+    addPickup(d, 'fuel', (budget.fuel ?? 0) / count, spot);
   }
   const arcs = [
     ['snacks', t.circleRadius, t.snacks],
@@ -383,7 +380,7 @@ const STAR_PAIRS = Array.from({ length: MAX_BODIES }, (_, a) =>
 export const sgrA: ArchetypeDef = {
   id: 'sgrA',
   // Not every lane is safe for a ship that drifts in very slowly. sgrA.test.ts says which ones are.
-  checks: { allowRings: STAR_PAIRS, noPassThrough: true },
+  checks: { allowRings: STAR_PAIRS, noPassThrough: true, extraFuel: true },
   generate: build,
   fallback: (p) => build(makeRng(FALLBACK_SEED), p),
 };
