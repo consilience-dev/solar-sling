@@ -76,7 +76,7 @@ describe('cameras', () => {
   const run = (chase: FlightCamera, pose: FlightPose, target: Vector3, seconds: number) => {
     for (let i = 0; i < seconds * 60; i++) {
       pose.position.addScaledVector(pose.velocity, 1 / 60);
-      chase.update(pose, target, false, 1 / 60, i / 60, 0);
+      chase.update(pose, target, 1 / 60, i / 60, 0);
     }
   };
   const rolled = (cam: PerspectiveCamera) =>
@@ -108,6 +108,35 @@ describe('cameras', () => {
         run(chase, pose, target, 1 / 60);
         const p = pose.position.clone().project(cam);
         expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThan(0.45);
+      }
+    }
+  });
+
+  it('stay bolted to the ship when it thrusts', () => {
+    const screen = { x: 1280 / 2, y: 720 / 2 };
+    for (const push of [at(0, 0, -120), at(120, 0, 0), at(0, 120, 0)]) {
+      for (const mode of ['free', 'ring'] as const) {
+        const cam = camera();
+        const chase = new FlightCamera(cam);
+        chase.mode = mode;
+        const pose = flying(at(0, 0, -160));
+        const ring = at(0, 0, -9000);
+        const seen = () => {
+          const middle = pose.position.clone().project(cam);
+          const right = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+          const side = pose.position.clone().addScaledVector(right, 2.9).project(cam);
+          return { x: middle.x * screen.x, y: middle.y * screen.y, half: side.x - middle.x };
+        };
+        run(chase, pose, ring, 1);
+        const before = seen();
+        for (let i = 0; i < 60; i++) {
+          // 0.2 s of full thrust, then none.
+          if (i < 12) pose.velocity.addScaledVector(push, 1 / 60);
+          run(chase, pose, ring, 1 / 60);
+          const now = seen();
+          expect(Math.abs(now.half / before.half - 1)).toBeLessThan(0.02);
+          expect(Math.hypot(now.x - before.x, now.y - before.y)).toBeLessThan(4);
+        }
       }
     }
   });
@@ -452,7 +481,7 @@ describe('a free flight', () => {
     );
     const pose = interpolateFlight(s, s, 1, createFlightPose());
     const cam = camera();
-    new FlightCamera(cam).update(pose, new Vector3(0, 0, look), false, DT, 0, 0);
+    new FlightCamera(cam).update(pose, new Vector3(0, 0, look), DT, 0, 0);
     hud.draw(leg, s, pose, cam, 0, firstRing(leg, s));
     return calls;
   };

@@ -76,7 +76,7 @@ const TUNING = {
   near: 0.5,
   far: 60_000,
   bloom: { rest: 1, fast: 0.45, fullW: 2.5 },
-  jolt: { hit: 1, boost: 0.25 },
+  jolt: { hit: 1 },
   punch: { gate: 8, dodge: 5, boost: 9 },
 };
 
@@ -182,7 +182,6 @@ export function createFlightView(host: ViewHost): FlightView {
         else if (e.type === 'boost') {
           trail.boost();
           chase.punch(TUNING.punch.boost);
-          chase.jolt(TUNING.jolt.boost);
         }
       }
       // Without rings there is nothing for the ring camera to look at.
@@ -192,7 +191,7 @@ export function createFlightView(host: ViewHost): FlightView {
       lock = wanted;
       const ring = ringAt(leg, lock);
       target.set(ring.x, ring.y, -ring.z);
-      chase.update(pose, target, curr.thrusting, dt, time, ctx.quality.shake);
+      chase.update(pose, target, dt, time, ctx.quality.shake);
 
       // The sky bends along the stream that carries everything, not along the ship's own way in it.
       skyW ??= pose.w;
