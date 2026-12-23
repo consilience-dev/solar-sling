@@ -14,11 +14,44 @@ import { coast, HOLD, hazardsOf, launch, samples } from './testing-g5';
 const TIMEOUT_MS = 30_000;
 const all = samples('pulsar', 60);
 
-const isGood = (s: TransitState, enough: number) =>
-  s.outcome === 'exited' &&
-  s.damageTaken === 0 &&
-  s.w >= enough &&
-  Math.abs(s.exitBearing) <= DEFAULT_BALANCE.run.maxExitBearing;
+/** Best gain of an unharmed exit after a chain of swings from the port lane. A beam search. */
+function bestChain(spec: SystemSpec, w: number): number {
+  const [swings, width, releases, every] = [6, 12, 18, 12];
+  const quiet = { ...spec, pickups: [] };
+  /** Holds the button until another ring catches the ship. False when it flies out or gets hurt. */
+  const grabs = (s: TransitState): boolean => {
+    const { tethers } = s;
+    while (!s.outcome && !s.damageTaken && s.tethers === tethers) transitSim.step(s, HOLD);
+    return !s.outcome && !s.damageTaken;
+  };
+  let best = 0;
+  const first = launch(quiet, 0, w);
+  let ships = grabs(first) ? [first] : [];
+  for (let k = 0; k < swings; k++) {
+    const freed: TransitState[] = [];
+    for (const s of ships) {
+      for (let i = 0; i < releases && !s.outcome && !s.damageTaken; i++) {
+        for (let n = 0; n < every; n++) transitSim.step(s, HOLD);
+        const free = transitSim.clone(s);
+        // Out of the ring first, or the next press would catch the same body again.
+        do transitSim.step(free, { ...HOLD, anchor: false });
+        while (free.sweepBody >= 0 && !free.outcome);
+        if (free.damageTaken === 0 && !free.outcome) freed.push(free);
+      }
+    }
+    for (const s of freed) {
+      const out = coast(transitSim.clone(s));
+      if (out.outcome !== 'exited' || out.damageTaken > 0) continue;
+      const turned = Math.abs(out.exitBearing) > DEFAULT_BALANCE.run.maxExitBearing;
+      if (!turned) best = Math.max(best, out.w - w);
+    }
+    ships = freed
+      .filter(grabs)
+      .sort((a, b) => b.w - a.w)
+      .slice(0, width);
+  }
+  return best;
+}
 const beamSpeed = (spec: SystemSpec) => Math.abs(hazardsOf(spec, 'beam')[0]!.angVel);
 
 describe('pulsar', () => {
@@ -27,11 +60,38 @@ describe('pulsar', () => {
       const [beam, ...more] = hazardsOf(spec, 'beam');
       expect(more).toEqual([]);
       expect(beam!.count).toBe(2);
-      expect(beam!.length).toBeGreaterThanOrEqual(260);
+      expect(beam!.length).toBeGreaterThanOrEqual(170);
       expect(beam!.length + 2).toBeLessThan(spec.entryLanes[2]!.offset);
       // Slow enough for a par ship to cross the whole field behind a beam, fast enough to matter.
       expect(Math.abs(beam!.angVel)).toBeGreaterThanOrEqual(0.18);
       expect(Math.abs(beam!.angVel)).toBeLessThanOrEqual(0.4);
+    }
+  });
+
+  it('is a chain of 9 to 14 bodies: a safe way round the beams and a way through them', () => {
+    for (const { spec, seed } of all) {
+      const pegs = spec.bodies.filter((b) => b.anchor);
+      expect(pegs.length, `seed ${seed}`).toBeGreaterThanOrEqual(9);
+      expect(pegs.length, `seed ${seed}`).toBeLessThanOrEqual(14);
+      const { length } = hazardsOf(spec, 'beam')[0]!;
+      const orbiters = pegs.filter((b) => b.orbit);
+      const outside = orbiters.filter((b) => b.orbit!.a - b.anchor!.ringRadius > length);
+      const inside = orbiters.filter((b) => b.orbit!.a - b.anchor!.ringRadius < length);
+      // Three gates and at least four more swings that no beam ever reaches.
+      expect(outside.length, `seed ${seed}`).toBeGreaterThanOrEqual(7);
+      expect(inside.length, `seed ${seed}`).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('offers a first grab soon after the start of every lane', () => {
+    for (const { spec, w, seed } of all.slice(0, 24)) {
+      for (const lane of [0, 1, 2]) {
+        const s = launch(spec, lane, w);
+        const from = { x: s.x, y: s.y };
+        while (!s.outcome && s.tethers === 0) transitSim.step(s, HOLD);
+        expect(s.outcome, `seed ${seed}`).toBeNull();
+        expect(hypot(s.x - from.x, s.y - from.y), `seed ${seed}`).toBeLessThan(110);
+      }
     }
   });
 
@@ -100,29 +160,11 @@ describe('pulsar', () => {
   );
 
   it(
-    'leaves a gap between the beams: an unharmed line with a good gain from the default lane',
+    'leaves a way through: an unharmed chain of swings with a good gain from the default lane',
     () => {
-      const flown = all.slice(0, 24);
-      const open = flown.filter(({ spec, p, w }) => {
-        const enough = w + beginnerGain(p);
-        const s = launch(spec, 0, w);
-        while (!s.outcome && s.tethers === 0) transitSim.step(s, HOLD);
-        while (!s.outcome && s.tSweep < PI) {
-          // Let go here, then either fly out or swing the pulsar and try every moment to let go again.
-          const next = transitSim.clone(s);
-          if (isGood(coast(transitSim.clone(s)), enough)) return true;
-          do {
-            transitSim.step(next, { ...HOLD, anchor: hypot(next.x, next.y) < 80 });
-          } while (!next.outcome && next.tBody !== 0);
-          for (let i = 0; i < 240 && !next.outcome; i++) {
-            if (i % 10 === 0 && isGood(coast(transitSim.clone(next)), enough)) return true;
-            transitSim.step(next, HOLD);
-          }
-          for (let i = 0; i < 4; i++) transitSim.step(s, HOLD);
-        }
-        return false;
-      });
-      expect(open.length).toBeGreaterThanOrEqual(0.9 * flown.length);
+      for (const { spec, p, w, seed } of all.slice(0, 6)) {
+        expect(bestChain(spec, w), `seed ${seed}`).toBeGreaterThan(beginnerGain(p));
+      }
     },
     TIMEOUT_MS,
   );

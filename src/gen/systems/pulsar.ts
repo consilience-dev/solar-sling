@@ -1,22 +1,21 @@
 /**
  * A neutron star whose two beams sweep the inner system like the hand of a clock.
  *
- * The outer lanes run just outside the reach of the beams, so staying out is always safe and going in is
- * a choice. Beams, spin and planets all turn the same way: swinging in that sense gains speed and keeps
- * the ship in the gap between the beams, swinging against it loses speed and meets them head-on.
- * From the centre lane the gain is on the right (east) when the system turns counter-clockwise, and on
- * the left when it turns clockwise.
+ * The outer lanes, the gates and the outer chain lie beyond the tips of the beams: staying out is always
+ * safe. The inner chain leads through the field, where each hold has to end before the next beam comes
+ * round. Beams, spin and bodies all turn the same way, so good swings run with the beams and stay in the
+ * gap behind one for longer. From the centre lane the star's spin pays on the right (east) when the system
+ * turns counter-clockwise, and on the left when it turns clockwise.
  */
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, HazardSpec, SystemSpec } from '@/contracts/system';
-import { ShipMode, type TransitState } from '@/contracts/transit';
-import { C_SU, DT, SHIP_RADIUS_SU } from '@/contracts/units';
-import { atan2, cos, hypot, lerp, makeRng, PI, sin, TAU, tanh, wrapPi } from '@/core';
+import { C_SU, SHIP_RADIUS_SU, TICK_HZ } from '@/contracts/units';
+import { atan2, hypot, lerp, makeRng, PI, TAU, tanh, wrapPi } from '@/core';
 import { transitSim } from '@/sim/transit';
-import { laneHasSwing } from './checks';
+import { type Cast, castChains, chainPickups } from './cast';
+import type { Chains } from './chains';
 import {
   addBody,
-  anchorFor,
   circular,
   createDraft,
   type Draft,
@@ -26,23 +25,16 @@ import {
   makeCompact,
   makePlanet,
   parEntryW,
-  placeOrbits,
   planetName,
   sizeToPar,
   TABLES,
 } from './kit';
 import {
-  beginnerGain,
-  beginnerJitter,
   between,
-  corewardLine,
   laneOffset,
   meetInLanes,
-  movers,
-  openPort,
-  pieces,
+  pickDir,
   plainRun,
-  shiftToLane,
   spinCoupling,
   stock,
   topUp,
@@ -52,32 +44,19 @@ import { lootBudget } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
-  /** Wide enough that the outer lanes pass outside even the shortest beam. */
-  radius: [590, 645] as const,
+  /** Small: the inner chain dives well into the beams, and the star itself is in reach from its lowest body. */
+  radius: [400, 440] as const,
   mass: [1.2, 2] as const,
-  planets: { counts: [1, 2, 3], weights: [3, 3, 1] },
-  /** Planets stay within this multiple of the outer lanes' offset, where ships pass. */
-  planetReach: 1.3,
-  /**
-   * The planet that serves the default lane, in anchor rings: its orbit runs just inside the lane, and it
-   * passes the ship this far from the lane. It then falls inward as they meet, before the ship is level with
-   * the pulsar, so that a head-on swing leads across the stage and not back to the rim.
-   */
-  laneReach: [-0.3, -0.25] as const,
-  laneOffset: [0.75, 0.9] as const,
+  /** Clear space between the star's ring and the lowest chain body's. */
+  starGap: 4,
+  cast: { planet: 6, asteroid: 3, wreck: 2 } satisfies Cast,
+  /** What a supernova leaves behind: scorched rock and frozen cores. */
   planetClasses: ['rocky', 'lava', 'desert', 'ice'] as const,
-  /** Clear space between anchor rings at tier 0 and tier 1. */
-  minGap: [14, 6] as const,
-  spread: [0.95, 0.75] as const,
-  /** Any speed works here: sizeToPar rescales it. */
-  beta1: 0.2,
   /** Rapidity from half a turn at the anchor minimum, in units of the par gain. */
   spinGain: 0.5,
-  headroom: 1.8,
   beam: {
     halfWidth: [0.1, 0.12] as const,
     innerRadius: 8,
-    leastLength: 260,
     /** Space between the tip of a beam and the outer lanes. */
     laneGap: 5,
     /** Turning speed at tier 0 and tier 1, rad/s, with some spread: slow enough to fly behind a beam. */
@@ -85,27 +64,24 @@ const TUNING = {
     angVelSpread: 0.06,
     stunSeconds: 0.8,
   },
-  /** How the beams are timed: see openGate. */
-  gate: {
+  /** How the beams are timed: see timeBeams. */
+  timing: {
     /** Rotation angles tried over half a turn. */
     phases: 36,
-    /** Time between two looks at the beams, s and ticks. */
-    step: 0.05,
+    /** Time between two looks at a flight, ticks, and at a hold, s. */
     stepTicks: 6,
+    step: 0.1,
+    /** A hold on the inner chain, s, and the rounds it takes to settle on an arrival time. */
+    holdSeconds: 2,
+    arrivalSteps: 4,
     /** Extra width given to the beams, rad: covers what happens between two looks. */
     margin: 0.02,
-    longestSweep: 3.5,
-    /** The flights begin this far below the centre, in lane offsets: before the first planet is in reach. */
-    startAt: 0.75,
-    /** The ship reaches for the pulsar from this distance, in its anchor rings. */
-    pressAt: 2,
-    /** Longest flight from planet to pulsar, ticks. */
-    longestFlight: 2400,
-    /** Layouts tried, unless one has this much room before that. */
-    tries: 5,
-    enoughRoom: 5,
-    /** Time between two tested moments to let go of the planet. */
-    releaseTicks: 3,
+    /** Longest flight, ticks. */
+    longest: 60 * TICK_HZ,
+    /** An unharmed beginner counts as much as this many unharmed holds. */
+    beginnerWorth: 3,
+    /** Layouts tried until one has room for the chains and lets a beginner out alive from every lane. */
+    tries: 6,
   },
   magnetar: {
     regions: ['cmz', 'nuclearCluster'] as readonly string[],
@@ -118,19 +94,21 @@ const TUNING = {
   },
   /** Exotic matter circles just outside the spin zone (20 su), in the path of the beams. */
   exotic: { r: [24, 30] as const, angVel: 0.15 },
-  /** Snack pods move into the spin zone more often as the tier rises. */
-  snack: { r: 15, angVel: 0.2, riskyChance: [0.15, 0.65] as const },
   fallback: {
     radius: 620,
     orbits: [105, 271] as const,
     angles: [2.4, -0.7] as const,
     radii: [2.6, 3.2] as const,
     classes: ['lava', 'ice'] as const,
-    /** The fastest beams for the tier leave the widest gate in this layout. */
-    size: 1,
+    size: 0.5,
+    /** Rapidity of the two planets in units of the usual target: there are only two of them. */
+    headroom: 1.8,
+    laneOffset: [0.75, 0.9] as const,
+    beta1: 0.2,
   },
 };
 
+/** The star and its beams. The beams go into the draft right away, and get their timing in the end. */
 function addPulsar(d: Draft, rng: Rng, size: number, magnetar: boolean): BodySpec {
   const { p } = d;
   const m = TUNING.magnetar;
@@ -160,7 +138,7 @@ function addPulsar(d: Draft, rng: Rng, size: number, magnetar: boolean): BodySpe
       body: star.id,
       halfWidth,
       innerRadius: b.innerRadius,
-      length: Math.max(b.leastLength, laneOffset(d) - b.laneGap),
+      length: laneOffset(d) - b.laneGap,
       angVel: d.dir * angVel,
       phase0: 0,
       stunSeconds: b.stunSeconds,
@@ -172,212 +150,151 @@ function addPulsar(d: Draft, rng: Rng, size: number, magnetar: boolean): BodySpe
 type Beam = Extract<HazardSpec, { kind: 'beam' }>;
 
 /** The rotation angles tried for the beams, over half a turn. */
-const phaseAt = (i: number): number => (PI * i) / TUNING.gate.phases;
+const phaseAt = (i: number): number => (PI * i) / TUNING.timing.phases;
 
 /** Watches a flight and keeps, for every rotation angle, whether the beams have missed the ship so far. */
 class Track {
-  constructor(
-    private readonly beam: Beam,
-    readonly clear: boolean[] = new Array<boolean>(TUNING.gate.phases).fill(true),
-  ) {}
+  readonly clear = new Array<boolean>(TUNING.timing.phases).fill(true);
 
-  copy(): Track {
-    return new Track(this.beam, [...this.clear]);
-  }
+  constructor(private readonly beam: Beam) {}
 
   add(x: number, y: number, t: number): void {
     const { beam } = this;
     const r = hypot(x, y);
     if (r > beam.length + SHIP_RADIUS_SU || r < beam.innerRadius) return;
-    const reach = beam.halfWidth + SHIP_RADIUS_SU / r + TUNING.gate.margin;
+    const reach = beam.halfWidth + SHIP_RADIUS_SU / r + TUNING.timing.margin;
     const angle = atan2(y, x) - beam.angVel * t;
     // Rotation angles that would put a beam here. They repeat every half turn, because there are two beams.
-    const { phases } = TUNING.gate;
+    const { phases } = TUNING.timing;
     const last = Math.floor(((angle + reach) * phases) / PI);
     for (let i = Math.ceil(((angle - reach) * phases) / PI); i <= last; i++) {
       this.clear[((i % phases) + phases) % phases] = false;
     }
   }
-
-  /** The straight flight of a ship let go now, until it is out of reach. */
-  addExit(s: TransitState): void {
-    const speed = C_SU * tanh(s.w);
-    const dx = speed * sin(s.bearing);
-    const dy = speed * cos(s.bearing);
-    const seconds = (2 * this.beam.length) / speed;
-    for (let t = 0; t < seconds; t += TUNING.gate.step) {
-      this.add(s.x + dx * t, s.y + dy * t, s.t + t);
-    }
-  }
-}
-
-/** What can follow when the first planet is let go at one moment. Null: no good end, whatever the beams do. */
-interface Release {
-  /** Straight out of the system. */
-  out: Track | null;
-  /** By way of the pulsar, for its releases in order. */
-  swung: (Track | null)[];
 }
 
 /**
- * Times the beams for the line that this stage is built around: meet the first planet head-on, swing the
- * pulsar with its spin and leave in the gap between two beams. All releases from planet and pulsar are
- * flown without beams. Then the beams get the rotation angle that leaves the most room, which is returned:
- * the number of moments to let go of the planet that lead to a good exit, forgiving at the pulsar.
+ * Turns the beams so that a beginner's swing goes unharmed from as many lanes as possible, and as many holds
+ * along the inner chain as possible fall between two beams. The flights are flown once without beams.
  */
-function openGate(p: GenParams, spec: SystemSpec): number {
+function timeBeams(
+  p: GenParams,
+  spec: SystemSpec,
+  inner: readonly BodySpec[],
+  lanes: readonly number[],
+): void {
   const beam = spec.hazards.find((h): h is Beam => h.kind === 'beam')!;
-  const releases = flyReleases(p, spec, beam);
+  const plain = beginnerTracks(p, spec, beam, lanes);
+  const holds = holdTracks(p, spec, beam, inner);
   let best = -1;
-  for (let i = 0; i < TUNING.gate.phases; i++) {
-    const open = (track: Track | null) => track?.clear[i] === true;
-    const room = releases.filter((r) => open(r.out) || r.swung.map(open).some(isSteady)).length;
-    if (room <= best) continue;
-    best = room;
+  for (let i = 0; i < TUNING.timing.phases; i++) {
+    const open = (tracks: Track[]) => tracks.filter((track) => track.clear[i]).length;
+    const score = TUNING.timing.beginnerWorth * open(plain) + open(holds);
+    if (score <= best) continue;
+    best = score;
     beam.phase0 = wrapPi(phaseAt(i));
   }
-  return best;
 }
 
-/** Good, and still good when a careful beginner lets go early or late. */
-const isSteady = (good: boolean, i: number, all: readonly boolean[]): boolean =>
-  good && all[i - 1] === true && all[i + 1] === true;
-
-function flyReleases(p: GenParams, system: SystemSpec, beam: Beam): Release[] {
-  const { gate } = TUNING;
+/** One swing for a quarter turn round the first body in reach of each lane, then straight on. */
+function beginnerTracks(
+  p: GenParams,
+  system: SystemSpec,
+  beam: Beam,
+  lanes: readonly number[],
+): Track[] {
   const { ship, run } = p.balance;
-  // Beams are left out, and pickups only take time.
   const spec = { ...system, hazards: [], pickups: [] };
-  const entryLane = spec.entryLanes[0]!;
-  const entry = { lane: 0, w: parEntryW(p) };
-  const need = entry.w + beginnerGain(p);
-  const ring = spec.bodies[beam.body]!.anchor!.ringRadius;
-
-  const held = (s: TransitState) => s.mode === ShipMode.Tethered && s.tSweep < gate.longestSweep;
-  const fly = (s: TransitState, anchor: boolean, track: Track, ticks: number) => {
-    for (let i = 0; i < ticks && !s.outcome; i++) {
+  return lanes.map((lane) => {
+    const track = new Track(beam);
+    const s = transitSim.create(spec, { lane, w: parEntryW(p) }, ship, { ...run.start }, p.balance);
+    let anchor = true;
+    for (let i = 0; i < TUNING.timing.longest && !s.outcome; i++) {
+      if (s.tethers > 0 && s.tSweep >= PI / 2) anchor = false;
       transitSim.step(s, { anchor, steer: 0, boost: false });
-      if (s.tick % gate.stepTicks === 0) track.add(s.x, s.y, s.t);
+      if (s.tick % TUNING.timing.stepTicks !== 0) continue;
+      track.add(s.x, s.y, s.t);
+      const outbound = s.x * s.px + s.y * s.py > 0;
+      if (!anchor && outbound && hypot(s.x, s.y) > beam.length + SHIP_RADIUS_SU) break;
     }
-  };
-  const exit = (s: TransitState, track: Track): Track | null => {
-    // A tethered state already shows the speed and direction that letting go would give.
-    if (s.w < need || Math.abs(s.bearing) > run.maxExitBearing) return null;
-    const way = track.copy();
-    way.addExit(s);
-    return way;
-  };
-
-  const releases: Release[] = [];
-  const s = transitSim.create(spec, entry, ship, { ...run.start }, p.balance);
-  // Nothing happens on the first part of the way in.
-  const skipped = Math.floor((gate.startAt * entryLane.offset - s.y) / (C_SU * tanh(s.w)) / DT);
-  s.tick += skipped;
-  s.t += skipped * DT;
-  s.y += skipped * DT * C_SU * tanh(s.w);
-  const inbound = new Track(beam);
-  while (!s.outcome && !held(s)) fly(s, true, inbound, 1);
-  for (; held(s); fly(s, true, inbound, gate.releaseTicks)) {
-    const release: Release = { out: exit(s, inbound), swung: [] };
-    releases.push(release);
-    // Most releases fly past the pulsar: only the others are worth a flight.
-    if (Math.abs(s.x * cos(s.bearing) - s.y * sin(s.bearing)) > ring) continue;
-    const next = transitSim.clone(s);
-    const track = inbound.copy();
-    const atPulsar = () => next.mode === ShipMode.Tethered && next.tBody === beam.body;
-    for (let i = 0; i < gate.longestFlight && !next.outcome && !atPulsar(); i++) {
-      fly(next, hypot(next.x, next.y) < gate.pressAt * ring, track, 1);
-    }
-    if (!atPulsar()) continue;
-    for (; held(next); fly(next, true, track, beginnerJitter(p))) {
-      release.swung.push(exit(next, track));
-    }
-  }
-  return releases;
+    return track;
+  });
 }
 
-/** The beams put most lines out of reach at any moment, so each planet has to be worth the trip. */
-const planetTarget = (p: GenParams): number => TUNING.headroom * gainTarget(p);
+/** The ship at each body of the inner chain, for as long as a normal hold takes. */
+function holdTracks(
+  p: GenParams,
+  spec: SystemSpec,
+  beam: Beam,
+  inner: readonly BodySpec[],
+): Track[] {
+  const { step, holdSeconds, arrivalSteps } = TUNING.timing;
+  const speed = C_SU * tanh(parEntryW(p));
+  const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
+  // From the start of the centre lane, always on to where the next body will be on arrival.
+  let from = { x: 0, y: -spec.radius, ring: 0 };
+  let t = 0;
+  return inner.map((body) => {
+    const ring = body.anchor!.ringRadius;
+    let arrival = t;
+    for (let i = 0; i < arrivalSteps; i++) {
+      transitSim.bodyState(spec, body.id, arrival, at);
+      const gap = hypot(at.x - from.x, at.y - from.y) - ring - from.ring;
+      arrival = t + Math.max(0, gap) / speed;
+    }
+    t = arrival + holdSeconds;
+    const track = new Track(beam);
+    for (let u = arrival; u <= t; u += step) {
+      transitSim.bodyState(spec, body.id, u, at);
+      track.add(at.x, at.y, u);
+    }
+    from = { x: at.x, y: at.y, ring };
+    return track;
+  });
+}
 
-function addLoot(d: Draft, rng: Rng, star: BodySpec, risky: boolean): void {
-  const { exotic, snack } = TUNING;
-  const budget = lootBudget(d.p);
-  stock(d, 'exotic', budget.exotic ?? 0, [
-    {
-      body: star.id,
-      r: rng.range(...exotic.r),
-      angle0: rng.range(0, TAU),
-      angVel: d.dir * exotic.angVel,
-    },
+/** The prize: exotic matter that circles just outside the spin zone, where the beams pass. */
+function addPrize(d: Draft, rng: Rng, star: BodySpec, exotic: number): void {
+  const { r, angVel } = TUNING.exotic;
+  stock(d, 'exotic', exotic, [
+    { body: star.id, r: rng.range(...r), angle0: rng.range(0, TAU), angVel: d.dir * angVel },
   ]);
-  const count = pieces(budget, 'snacks');
-  const close = Array.from({ length: count }, (_, i) => ({
-    body: star.id,
-    r: snack.r,
-    angle0: (TAU * i) / count,
-    angVel: d.dir * snack.angVel,
-  }));
-  const open = corewardLine(d, count, movers(rng, d)[0]);
-  stock(d, 'snacks', budget.snacks ?? 0, risky ? close : open);
-  topUp(rng, d);
 }
 
-function layOut(rng: Rng, p: GenParams, magnetar: boolean): SystemSpec {
-  const { tier } = p.node;
-  const t = TUNING;
-  const count = t.planets.counts[rng.weighted(t.planets.weights)]!;
+function layOut(rng: Rng, p: GenParams, magnetar: boolean): SystemSpec | null {
   const d = createDraft(rng, p, 'pulsar', {
-    radius: rng.range(...t.radius),
-    // The default lane is the port one, and there bodies come toward the ship only this way round.
-    dir: 1,
+    radius: rng.range(...TUNING.radius),
+    dir: pickDir(rng),
   });
   const star = addPulsar(d, rng, rng.float(), magnetar);
-
-  const radii = Array.from({ length: count }, () => rng.range(...TABLES.planet.rockyRadius));
-  const rings = radii.map((r) => anchorFor('planet', r).ringRadius);
-  const room = {
-    inner: star.anchor!.ringRadius,
-    outer: t.planetReach * laneOffset(d),
-    minGap: between(t.minGap, tier),
-  };
-  const spread = between(t.spread, tier);
-  const orbits = placeOrbits(rng, { ...room, count, spread, rings });
-  shiftToLane(d, orbits, rings, { ...room, reach: t.laneReach });
-  const planets = orbits.map((a, i) =>
-    addBody(
-      d,
-      makePlanet(rng, {
-        name: planetName(d.name, i),
-        class: rng.pick(t.planetClasses),
-        radius: radii[i]!,
-      }),
-      -1,
-      circular(a, keplerBeta(t.beta1, orbits[0]!, a), rng.range(0, TAU), d.dir),
-    ),
-  );
-  sizeToPar(d.bodies, planetTarget(p));
-  meetInLanes(d, rng, planets, t.laneOffset);
-  addLoot(d, rng, star, rng.chance(between(t.snack.riskyChance, tier)));
-  return finish(d);
+  const chains: Chains | null = castChains(d, rng, {
+    least: star.anchor!.ringRadius + TUNING.starGap,
+    cast: TUNING.cast,
+    classes: TUNING.planetClasses,
+  });
+  if (!chains) return null;
+  const { exotic, ...rest } = lootBudget(p);
+  addPrize(d, rng, star, exotic ?? 0);
+  // Everything else sits on the chains, the richest arcs and the healing pods on the deepest bodies.
+  chainPickups(rng, d, chains, rest);
+  const spec = finish(d);
+  timeBeams(p, spec, [chains.gates[1]!, ...chains.inner], [0, 1, 2]);
+  return spec;
 }
-
-const isFair = (spec: SystemSpec, p: GenParams): boolean =>
-  laneHasSwing(spec, 0, parEntryW(p)) &&
-  openPort(spec, p) &&
-  spec.entryLanes.every((_, lane) => plainRun(spec, p, lane, true).outcome === 'exited');
 
 function generate(rng: Rng, p: GenParams): SystemSpec {
   const { regions, chance } = TUNING.magnetar;
   const magnetar = regions.includes(p.node.region) && rng.chance(chance);
-  let best = { spec: layOut(rng.fork(0), p, magnetar), room: -1 };
-  for (let i = 1; i <= TUNING.gate.tries && best.room < TUNING.gate.enoughRoom; i++) {
+  for (let i = 0; i < TUNING.timing.tries; i++) {
     const spec = layOut(rng.fork(i), p, magnetar);
-    const room = openGate(p, spec);
-    if (room > best.room && isFair(spec, p)) best = { spec, room };
+    if (!spec) continue;
+    const survives = (lane: number) => plainRun(spec, p, lane, true).outcome === 'exited';
+    if (spec.entryLanes.every((_, lane) => survives(lane))) return spec;
   }
-  return best.spec;
+  return fallback(p);
 }
 
+/** Two planets on fixed orbits. The outer one meets the default lane. */
 function fallback(p: GenParams): SystemSpec {
   const f = TUNING.fallback;
   const rng = makeRng(p.node.seed);
@@ -388,14 +305,15 @@ function fallback(p: GenParams): SystemSpec {
       d,
       makePlanet(rng, { name: planetName(d.name, i), class: f.classes[i]!, radius: f.radii[i]! }),
       -1,
-      circular(a, keplerBeta(TUNING.beta1, f.orbits[0], a), f.angles[i]!, d.dir),
+      circular(a, keplerBeta(f.beta1, f.orbits[0], a), f.angles[i]!, d.dir),
     );
   });
-  sizeToPar(d.bodies, planetTarget(p));
-  meetInLanes(d, makeRng(0), d.bodies.slice(-1), TUNING.laneOffset);
-  addLoot(d, rng, star, false);
+  sizeToPar(d.bodies, f.headroom * gainTarget(p));
+  meetInLanes(d, makeRng(0), d.bodies.slice(-1), f.laneOffset);
+  addPrize(d, rng, star, lootBudget(p).exotic ?? 0);
+  topUp(rng, d);
   const spec = finish(d);
-  openGate(p, spec);
+  timeBeams(p, spec, d.bodies.slice(1), [0]);
   return spec;
 }
 
