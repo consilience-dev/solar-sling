@@ -7,7 +7,7 @@ type VisualOf<T extends VisualType> = Extract<BodyVisual, { type: T }>;
 
 const factories = new Map<VisualType, BodyViewFactory>();
 
-/** Call at module load from the `index.ts` of a body folder. The last registration for a type wins. */
+/** The last registration for a type wins. */
 export function registerBodyView<T extends VisualType>(
   type: T,
   factory: BodyViewFactory<VisualOf<T>>,

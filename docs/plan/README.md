@@ -19,7 +19,7 @@ Everything needed to build the game, written so that many builders can work at o
 | `CHANGELOG.md` | Every change to a spec or contract, with who found the problem |
 
 ## Folders
-* `contracts/`: the shared TypeScript types every item builds against (version 4). Copied to `src/contracts/` by the integrator. One owner: the planner.
+* `contracts/`: the shared TypeScript types every item builds against (version 5). Copied to `src/contracts/` by the integrator. One owner: the planner.
 * `items/`: one brief per build item. A brief is standalone: goal, files it may touch, requirements, acceptance, what is out of scope.
 * `reference/`: PG's inspiration images (mood only, never shipped or committed), the canonical render types, and the first economy check.
 

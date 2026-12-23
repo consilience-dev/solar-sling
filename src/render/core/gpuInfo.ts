@@ -1,8 +1,8 @@
 import { HalfFloatType, WebGLRenderer, WebGLRenderTarget } from 'three';
 import type { QualityTier } from '@/contracts';
 import { FullscreenPass } from '../post/fullscreen';
-import { createRenderContext } from './context';
-import { defaultQuality } from './quality';
+import { builtinChunks } from './context';
+import { resolveIncludes } from './glsl';
 
 const TUNING = {
   width: 960,
@@ -43,20 +43,22 @@ export function pickTier(): QualityTier {
 }
 
 function benchmark(renderer: WebGLRenderer): number {
-  const ctx = createRenderContext(renderer, defaultQuality('high'));
   const target = new WebGLRenderTarget(TUNING.width, TUNING.height, {
     type: HalfFloatType,
     depthBuffer: false,
   });
   const pass = new FullscreenPass(
-    ctx.glsl(`#include <noise>
+    resolveIncludes(
+      `#include <noise>
       uniform float uFrame;
       in vec2 vUv;
       out vec4 outColor;
       void main() {
         vec3 p = vec3(vUv * 6.0, uFrame);
         outColor = vec4(vec3(fbm(domainWarp(p, 0.6, 4), 6)), 1.0);
-      }`),
+      }`,
+      builtinChunks(),
+    ),
     { uFrame: { value: 0 } },
   );
   const pixel = new Uint16Array(4);

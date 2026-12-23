@@ -108,6 +108,40 @@ const shots: ShotDef[] = [
     setup: (shot) => show(shot, LAYERING, { x: 300 }),
   },
   {
+    // The brightest sky with saucer-sized marks (24 px and 12 px): they must still pop (squint test).
+    id: 'backdrop-bright-ship',
+    expect: EXPECT,
+    setup: (shot) =>
+      show(
+        shot,
+        {
+          palette: 'amber',
+          accent: 'crimson',
+          seed: 55,
+          nebulaDensity: 0.65,
+          starDensity: 0.8,
+          features: ['coreGlow'],
+        },
+        {},
+        (scene) => {
+          for (const [x, y, r] of [
+            [-250, 40, 10],
+            [60, 10, 10],
+            [60, 150, 10],
+            [-120, 90, 5],
+            [250, -40, 5],
+          ] as const) {
+            const mark = new Mesh(
+              new CircleGeometry(r, 32),
+              new MeshBasicMaterial({ color: '#c9d3e0' }),
+            );
+            mark.position.set(x, y, 0);
+            scene.add(mark);
+          }
+        },
+      ),
+  },
+  {
     id: 'backdrop-low-tier',
     expect: EXPECT,
     setup: (shot) =>
@@ -155,8 +189,13 @@ const shots: ShotDef[] = [
         return h;
       };
       const first = hash(1);
+      const programs = new Set(shot.ctx.renderer.info.programs);
       if (hash(1) !== first) throw new Error('the same spec painted two different pictures');
       if (hash(2) === first) throw new Error('two seeds painted the same picture');
+      // three.js drops a program with its last material, so a recompile would show up as a new object.
+      if (shot.ctx.renderer.info.programs?.some((p) => !programs.has(p))) {
+        throw new Error('the second backdrop compiled the bake shaders again');
+      }
       show(shot, { ...LAYERING, seed: 1 });
     },
   },

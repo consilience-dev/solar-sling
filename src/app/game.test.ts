@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CruiseOutcome, GameEvent, TransitOutcome } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { run as runLogic } from '@/sim';
+import { pushToast } from '@/ui';
 import { fixtureContent } from './content';
 import { runActions } from './game';
 import { cruiseHud, ringProgress, transitHud } from './hud';
+import { stageBalance } from './speed-limit';
 import { CONFIG, headlessGame, tickUntil } from './test-kit';
 
 const flying = (game = headlessGame()) => {
@@ -41,7 +43,10 @@ const toCruise = () => {
   return game;
 };
 
-describe('a whole run', () => {
+/** Whole runs take seconds on a slow machine. */
+const WHOLE_RUN = { timeout: 60_000 };
+
+describe('a whole run', WHOLE_RUN, () => {
   it('goes from the title to the diner on autoplay', () => {
     const game = headlessGame();
     game.startRun(CONFIG);
@@ -285,6 +290,45 @@ describe('flight moves', () => {
     expect(hud().dodgeReady).toBeLessThan(0.1);
     s.flowActive = true;
     expect(hud().flow).toBe(true);
+  });
+});
+
+describe('messages', () => {
+  it('about the flight are gone when a choice comes up', () => {
+    const game = flying();
+    pushToast(game.deps.store, { kind: 'sling', text: 'PERFECT', tone: 'good' });
+    endTransit(game, 'exited');
+    expect(game.mode).toBe('upgrade');
+    expect(game.deps.store.toasts.value).toEqual([]);
+  });
+});
+
+describe('the crew', () => {
+  it('still comments on an upgrade once the map is open', () => {
+    const game = flying();
+    game.session.run.res.scrap = 999;
+    endTransit(game, 'exited');
+    game.deps.crew.advance(10); // nobody has spoken for a while
+    const card = game.session.run.offer!.cards.findIndex((c) => c.affordable);
+    game.chooseUpgrade(card);
+    expect(game.mode).toBe('map');
+    expect(game.deps.store.toasts.value).toHaveLength(1);
+  });
+});
+
+describe('speed limit', () => {
+  it('holds a system and the leg after it to a fixed lead over par, but not the finale', () => {
+    const { maxW } = DEFAULT_BALANCE.run;
+    const game = flying();
+    const { map } = game.session;
+    const limit = map.parW[1]! + 0.6;
+    expect(limit).toBeLessThan(maxW);
+    expect(game.transitState!.balance.run.maxW).toBeCloseTo(limit, 9);
+    game.transitState!.w = maxW;
+    toMap(game);
+    game.chooseDestination(1);
+    expect(game.cruiseState!.w).toBeCloseTo(limit, 9);
+    expect(stageBalance(map.parW.length - 1, map, DEFAULT_BALANCE)).toBe(DEFAULT_BALANCE);
   });
 });
 

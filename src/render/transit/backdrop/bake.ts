@@ -12,7 +12,10 @@ import {
   OrthographicCamera,
   PlaneGeometry,
   RawShaderMaterial,
+  RGBAFormat,
+  RGBFormat,
   type Texture,
+  UnsignedInt101111Type,
   Vector2,
   Vector3,
   Vector4,
@@ -25,6 +28,7 @@ import { composeBackdrop, EXTENT } from './compose';
 import fieldFrag from './field.glsl?raw';
 import finishFrag from './finish.glsl?raw';
 import heightFrag from './height.glsl?raw';
+import layerFrag from './layer.frag.glsl?raw';
 import noiseChunk from './noise2.glsl?raw';
 import paintFrag from './paint.glsl?raw';
 import paletteChunk from './palette5.glsl?raw';
@@ -97,10 +101,24 @@ function specUniforms(spec: BackdropSpec): Record<string, IUniform> {
   };
 }
 
-function createTarget(w: number, h: number, final: boolean, count = 1): WebGLRenderTarget {
+interface TargetOptions {
+  /** Sampled later at other scales, so it needs mipmaps. */
+  final?: boolean;
+  /** Opaque colour in 4 bytes per texel instead of 8. */
+  packed?: boolean;
+  count?: number;
+}
+
+function createTarget(
+  w: number,
+  h: number,
+  { final = false, packed = false, count = 1 }: TargetOptions = {},
+): WebGLRenderTarget {
   return new WebGLRenderTarget(w, h, {
     count,
-    type: HalfFloatType,
+    format: packed ? RGBFormat : RGBAFormat,
+    type: packed ? UnsignedInt101111Type : HalfFloatType,
+    internalFormat: packed ? 'R11F_G11F_B10F' : null,
     depthBuffer: false,
     generateMipmaps: final,
     minFilter: final ? LinearMipmapLinearFilter : LinearFilter,
@@ -128,37 +146,77 @@ function drawPass(
   renderer.autoClear = autoClear;
 }
 
-export function createBake(spec: BackdropSpec, ctx: RenderContext): BackdropBake {
-  registerBackdropChunks(ctx);
-  const { renderer } = ctx;
-  const { w, h } = bakeSize(ctx.quality.tier, renderer.capabilities.maxTextureSize);
-  const sky = createTarget(w, h, true);
-  const veil = createTarget(
-    Math.round(w * TUNING.veilScale),
-    Math.round(h * TUNING.veilScale),
-    true,
-  );
-  const camera = new OrthographicCamera();
+type PassName = 'field' | 'height' | 'paint' | 'finish' | 'veil' | 'copy';
 
-  const pass = (fragment: string, uniforms: Record<string, IUniform>) =>
-    new RawShaderMaterial({
+const FRAGMENTS: Record<PassName, string> = {
+  field: fieldFrag,
+  height: heightFrag,
+  paint: paintFrag,
+  finish: finishFrag,
+  veil: veilFrag,
+  copy: layerFrag,
+};
+
+/**
+ * Pass materials live as long as their renderer: disposing one also drops its compiled program, and
+ * these are the heaviest shaders to compile in the game.
+ */
+const passes = new WeakMap<WebGLRenderer, Map<PassName, RawShaderMaterial>>();
+
+function passMaterial(
+  ctx: RenderContext,
+  name: PassName,
+  uniforms: Record<string, IUniform>,
+): RawShaderMaterial {
+  let cache = passes.get(ctx.renderer);
+  if (!cache) {
+    cache = new Map();
+    passes.set(ctx.renderer, cache);
+  }
+  let material = cache.get(name);
+  if (!material) {
+    material = new RawShaderMaterial({
       glslVersion: GLSL3,
       vertexShader: quadVert,
-      fragmentShader: ctx.glsl(fragment),
-      uniforms,
+      fragmentShader: ctx.glsl(FRAGMENTS[name]),
+      uniforms: Object.fromEntries(Object.keys(uniforms).map((key) => [key, { value: null }])),
       depthTest: false,
       depthWrite: false,
       blending: NoBlending,
     });
+    cache.set(name, material);
+  }
+  for (const [key, uniform] of Object.entries(uniforms)) {
+    material.uniforms[key]!.value = uniform.value;
+  }
+  return material;
+}
+
+/** Lets go of the baked-in textures, so a cached material does not keep them alive. */
+function releaseTextures(material: RawShaderMaterial): void {
+  for (const [key, uniform] of Object.entries(material.uniforms)) {
+    if (key.startsWith('t')) uniform.value = null;
+  }
+}
+
+export function createBake(spec: BackdropSpec, ctx: RenderContext): BackdropBake {
+  registerBackdropChunks(ctx);
+  const { renderer } = ctx;
+  const { w, h } = bakeSize(ctx.quality.tier, renderer.capabilities.maxTextureSize);
+  const sky = createTarget(w, h, { final: true, packed: true });
+  const veil = createTarget(Math.round(w * TUNING.veilScale), Math.round(h * TUNING.veilScale), {
+    final: true,
+  });
+  const camera = new OrthographicCamera();
 
   return {
     sky: sky.texture,
     veil: veil.texture,
     paint() {
       const fieldH = Math.round((TUNING.fieldSize * EXTENT.y) / EXTENT.x);
-      const field = createTarget(TUNING.fieldSize, fieldH, false, 2);
-      const height = createTarget(w, h, false);
-      const paint = createTarget(w, h, true);
+      const field = createTarget(TUNING.fieldSize, fieldH, { count: 2 });
+      const height = createTarget(w, h);
+      const paint = createTarget(w, h, { final: true, packed: true });
       const uniforms = {
         ...specUniforms(spec),
         tWarp: { value: field.textures[0]! },
@@ -168,16 +226,17 @@ export function createBake(spec: BackdropSpec, ctx: RenderContext): BackdropBake
       };
       const quad = new Mesh(new PlaneGeometry(2, 2));
       quad.frustumCulled = false;
-      const steps: Array<[RawShaderMaterial, WebGLRenderTarget]> = [
-        [pass(fieldFrag, uniforms), field],
-        [pass(heightFrag, uniforms), height],
-        [pass(paintFrag, uniforms), paint],
-        [pass(finishFrag, uniforms), sky],
-        [pass(veilFrag, uniforms), veil],
+      const steps: Array<[PassName, WebGLRenderTarget]> = [
+        ['field', field],
+        ['height', height],
+        ['paint', paint],
+        ['finish', sky],
+        ['veil', veil],
       ];
-      for (const [material, target] of steps) {
+      for (const [name, target] of steps) {
+        const material = passMaterial(ctx, name, uniforms);
         drawPass(renderer, quad, camera, material, target);
-        material.dispose();
+        releaseTextures(material);
       }
       quad.geometry.dispose();
       for (const target of [field, height, paint]) target.dispose();
@@ -191,18 +250,14 @@ export function createBake(spec: BackdropSpec, ctx: RenderContext): BackdropBake
       });
       const quad = new Mesh(new PlaneGeometry(2, 2));
       quad.frustumCulled = false;
-      const copy = pass(
-        `precision highp float;
-        uniform sampler2D tLayer;
-        in vec2 vUv;
-        out vec4 outColor;
-        void main() { outColor = texture(tLayer, vUv); }`,
-        { tLayer: { value: sky.texture } },
-      );
+      const copy = passMaterial(ctx, 'copy', {
+        tLayer: { value: sky.texture },
+        uGain: { value: 1 },
+      });
       drawPass(renderer, quad, camera, copy, small);
       const pixels = new Uint16Array(size * size * 4);
       renderer.readRenderTargetPixels(small, 0, 0, size, size, pixels);
-      copy.dispose();
+      releaseTextures(copy);
       quad.geometry.dispose();
       small.dispose();
       return pixels;
