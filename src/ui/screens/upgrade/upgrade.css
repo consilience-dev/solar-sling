@@ -254,6 +254,10 @@
   grid-template-columns: repeat(auto-fit, minmax(0, calc(344 * var(--u))));
   justify-content: center;
 }
+.offer-cards[data-count="4"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-4);
+}
 .offer-actions {
   display: flex;
   flex-wrap: wrap;

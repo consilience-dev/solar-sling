@@ -43,7 +43,7 @@ export const TEXT = {
   nextBooth: '{n} more for the booth by the window',
   nextChef: '{n} more for the chef’s table',
   starsEarned: 'Stars earned',
-  medals: 'Medals',
+  medals: 'Starred stops',
   shop: 'The A★ Diner',
   shopNote: 'Open until the end of time',
   bill: 'Trip so far',

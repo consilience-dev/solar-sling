@@ -85,9 +85,9 @@ describe('the ending screen', () => {
   it('counts the medals and stars on the bill, and has no table for a lost ship', async () => {
     await open('destroyed', 5);
     const bill = ui.text('.receipt');
-    expect(bill).toContain('Gold medal×2');
-    expect(bill).toContain('Silver medal×2');
-    expect(bill).toContain('Bronze medal×1');
+    expect(bill).toContain('Three stars×2');
+    expect(bill).toContain('Two stars×2');
+    expect(bill).toContain('One star×1');
     expect(bill).toContain('Stars earned11');
     expect(ui.root.querySelector('.ending-table')).toBeNull();
   });
