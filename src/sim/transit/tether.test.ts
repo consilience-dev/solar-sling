@@ -262,6 +262,27 @@ describe('boost', () => {
     expect(fly(s, 1, BOOST)).toEqual([]);
   });
 
+  it('pressed together with a grab, fires at once as a tethered boost', () => {
+    const s = place(launch(arena(HANDLE)), 27.5, 0, 0, 0.5);
+    const log = fly(s, 1, { ...HOLD, boost: true });
+    expect(log.map((l) => l.event.type)).toEqual(['tetherEngage', 'boost']);
+    expect(only(log, 'boost')[0]!.event.oberth).toBeCloseTo(1.5, 9);
+    expect(s.w).toBeCloseTo(0.5 + 0.12 * 1.5, 9);
+    const [out] = only(fly(s, 1, COAST), 'tetherRelease');
+    expect(out!.event.dw).toBeCloseTo(0.12 * 1.5, 9);
+  });
+
+  it('pressed together with a release, fires at once as a free boost', () => {
+    const s = place(launch(arena(HANDLE)), 5, 0, 0, 0.5);
+    fly(s, 10, HOLD);
+    const log = fly(s, 1, BOOST);
+    expect(log.map((l) => l.event.type)).toEqual(['tetherRelease', 'boost']);
+    expect(only(log, 'tetherRelease')[0]!.event.dw).toBeCloseTo(0, 9);
+    expect(only(log, 'boost')[0]!.event).toMatchObject({ oberth: 1, dw: expect.closeTo(0.12, 9) });
+    expect(s.w).toBeCloseTo(0.62, 9);
+    expect(s.res.boost).toBe(0);
+  });
+
   it('is worth up to double deep in the well', () => {
     const at = (x: number) => {
       const s = place(launch(arena(HANDLE)), x, 0, 0, 0.5);
