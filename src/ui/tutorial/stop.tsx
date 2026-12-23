@@ -2,7 +2,7 @@ import './tags.css';
 import { useCallback, useLayoutEffect, useState } from 'preact/hooks';
 import { UI } from '@/content';
 import { useStore, useUi } from '../context';
-import { type Hole, type Size, Spotlight } from '../guide';
+import { type Hole, type Rect, type Size, Spotlight } from '../guide';
 import { type Device, useDevice, useNames } from './device';
 import type { Spot, Stop, TutorialStore } from './model';
 import { speakerName } from './pictures';
@@ -11,6 +11,10 @@ const TUNING = {
   /** Air between a thing and the edge of the light on it, CSS pixels. */
   air: 10,
   round: 14,
+  /** Keys named for one control. The controls screen has them all. */
+  most: 2,
+  /** The drawn saucer, in radii of the ship that hits things. */
+  ship: 2.2,
 };
 
 const windowSize = (): Size => ({ w: window.innerWidth, h: window.innerHeight });
@@ -43,8 +47,15 @@ function holeFor(stop: Stop, spot: Spot | null, view: Size): Hole | null {
   }
   if (!subject || !spot) return null;
   const r = spot.r * view.h + air;
-  return { x: spot.x * view.w - r, y: spot.y * view.h - r, w: 2 * r, h: 2 * r, round: r };
+  return { ...squareAt(spot, view, r), round: r };
 }
+
+const squareAt = ({ x, y }: Spot, view: Size, r: number): Rect => ({
+  x: x * view.w - r,
+  y: y * view.h - r,
+  w: 2 * r,
+  h: 2 * r,
+});
 
 const isSameHole = (a: Hole | null, b: Hole | null) =>
   a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
@@ -67,6 +78,7 @@ function StopCard({ stop, tutorial, device, onSkip }: CardProps) {
   const { syncFocus } = useUi();
   const names = useNames(device);
   const spot = tutorial.spot.value;
+  const ship = tutorial.ship.value;
   const [view, setView] = useState(windowSize);
   const [hole, setHole] = useState<Hole | null>(null);
 
@@ -90,7 +102,9 @@ function StopCard({ stop, tutorial, device, onSkip }: CardProps) {
 
   const { until } = stop;
   const control = until === 'letGo' ? 'anchor' : until;
-  const keys = control === 'next' ? [] : names.of(control);
+  // With one press to hold on and one to let go, there is nothing to keep down.
+  const isPress = control === 'anchor' && tutorial.assists.value.toggleTether;
+  const keys = control === 'next' ? [] : names.of(control).slice(0, TUNING.most);
   // A device without the control gets a button, so that nobody is ever stuck.
   const hasButton = keys.length === 0;
   return (
@@ -99,6 +113,7 @@ function StopCard({ stop, tutorial, device, onSkip }: CardProps) {
       name={speakerName(stop.speaker)}
       text={stop.text}
       hole={hole}
+      keep={ship && squareAt(ship, view, ship.r * view.h * TUNING.ship)}
       view={view}
       isDialog={hasButton}
       skip={
@@ -120,7 +135,7 @@ function StopCard({ stop, tutorial, device, onSkip }: CardProps) {
         </button>
       ) : (
         <p class="stop-do">
-          {VERB[until] ?? 'Press'}{' '}
+          {(!isPress && VERB[until]) || 'Press'}{' '}
           {keys.map((key, i) => (
             <span key={key}>
               {i > 0 && ' or '}

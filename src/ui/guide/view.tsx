@@ -3,7 +3,16 @@ import type { ComponentChildren, Ref } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Speaker } from '@/content/types';
 import { CrewFace } from '../components/crew';
-import { type Arrow, arrowTo, dimPath, type Hole, type Point, placeCard, type Size } from './place';
+import {
+  type Arrow,
+  arrowTo,
+  dimPath,
+  type Hole,
+  type Point,
+  placeCard,
+  type Rect,
+  type Size,
+} from './place';
 
 const TUNING = {
   /** Length of the arrow's head, CSS pixels, and how far it opens, rad. */
@@ -32,6 +41,8 @@ export interface SpotlightProps {
   text: string;
   /** What stays lit. Null dims everything and puts the card in the middle. */
   hole: Hole | null;
+  /** The card goes somewhere else rather than cover this. */
+  keep?: Rect | null;
   view: Size;
   /** What the game waits for: a line about a key, or a button. */
   children?: ComponentChildren;
@@ -44,7 +55,7 @@ export interface SpotlightProps {
 
 /** Everything but one thing goes dark, and a card with one sentence points at it. Draws only what it is given. */
 export function Spotlight(props: SpotlightProps) {
-  const { speaker, name, text, hole, view, children, skip, isDialog = false } = props;
+  const { speaker, name, text, hole, keep, view, children, skip, isDialog = false } = props;
   const card = useRef<HTMLElement>(null);
   const [size, setSize] = useState<Size | null>(null);
   useLayoutEffect(() => {
@@ -53,7 +64,7 @@ export function Spotlight(props: SpotlightProps) {
     const next = { w: el.offsetWidth, h: el.offsetHeight };
     if (next.w !== size?.w || next.h !== size.h) setSize(next);
   });
-  const at: Point | null = size && placeCard(hole, size, view);
+  const at: Point | null = size && placeCard(hole, size, view, keep);
   const arrow = hole && at && size ? arrowTo(hole, { ...at, ...size }) : null;
   return (
     <div class="stop">

@@ -988,6 +988,36 @@
   background: var(--mustard);
 }
 
+/* Messages pass in front of the cards, and in the simple view they have a free place beside the speed. */
+.side-lane[data-mode="map"] .toasts {
+  z-index: 4;
+  pointer-events: none;
+}
+.map--simple ~ .side-lane .toasts {
+  top: var(--edge-y);
+  right: calc(var(--edge-x) + 150 * var(--u) + 20px);
+  left: 55%;
+  width: auto;
+  max-width: none;
+  transform: none;
+}
+/* On small screens the free place is below the cards, above the line of the guide. */
+@media (max-aspect-ratio: 1 / 1), (max-height: 500px), (max-width: 900px) {
+  .map--simple ~ .side-lane .toasts {
+    top: auto;
+    right: var(--edge-x);
+    bottom: calc(var(--edge-y) + 40 * var(--u));
+    left: var(--edge-x);
+  }
+}
+/* Over the chart, clear of the card at the right. */
+@media (min-aspect-ratio: 1 / 1) {
+  .map:not(.map--simple) ~ .side-lane .toasts {
+    left: 33%;
+    max-width: 58%;
+  }
+}
+
 /* Phones and small windows: the button moves up beside the headline, and the picture shrinks. */
 @media (max-aspect-ratio: 1 / 1), (max-height: 500px) {
   .map-card {

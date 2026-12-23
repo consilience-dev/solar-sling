@@ -4,7 +4,7 @@ import { KEY_STRIP } from '@/content';
 import { CONTROL_PLACES, codesAt, isPadCodeDown, readPad } from '../bindings';
 import { useStore } from '../context';
 import { useDevice, useNames } from './device';
-import type { Control } from './model';
+import type { Control, PanelName } from './model';
 
 const TUNING = {
   /** Real seconds of flying after which the strip leaves, used or not. */
@@ -19,6 +19,8 @@ const TUNING = {
 
 type StripMode = keyof typeof KEY_STRIP;
 const isStripMode = (mode: string): mode is StripMode => mode in KEY_STRIP;
+/** Counters that take up the bottom of an upright window. Before them the strip has room beside the hull. */
+const WIDE_PANELS: readonly PanelName[] = ['fuel', 'boost', 'dodge', 'cargo'];
 
 /**
  * One line of keys at the first system and the first flight of a run. It leaves once every named key was used,
@@ -37,8 +39,9 @@ export function KeyStrip() {
     active.value = current;
     const unused = new Set<Control>(KEY_STRIP[current].map((k) => k.control));
     let left = TUNING.showSeconds;
-    // A lane menu or the pause screen lies over the flight.
-    const isFlying = () => !paused.peek() && !document.querySelector('.ui-screen');
+    // A stop names the key itself. A lane menu or the pause screen lies over the flight.
+    const isFlying = () =>
+      !paused.peek() && !tutorial?.stop.peek() && !document.querySelector('.ui-screen');
     const use = (matches: (code: string) => boolean, by: 'desk' | 'pad' = 'desk') => {
       if (!isFlying()) return;
       const binds = controls.bindings.peek()[by];
@@ -81,8 +84,11 @@ export function KeyStrip() {
     const keys = names.of(control).slice(0, TUNING.names[control]);
     return keys.length > 0 ? [{ control, before, after, keys }] : [];
   });
+  const isOn = active.value === current && !choosingLane?.value && !tutorial?.stop.value;
+  const shownPanels = tutorial?.shown.value;
+  const isBeside = shownPanels && !WIDE_PANELS.some((name) => shownPanels.has(name));
   return (
-    <p class={`key-strip ${active.value === current && !choosingLane?.value ? 'is-on' : ''}`}>
+    <p class={`key-strip ${isBeside ? 'is-beside' : ''} ${isOn ? 'is-on' : ''}`}>
       {items.map(({ control, before, after, keys }) => (
         <span key={control}>
           {before && `${before} `}

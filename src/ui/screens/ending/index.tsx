@@ -16,7 +16,7 @@ import { lessonOf } from './lesson';
 import { type Ending, paintEnding, paletteOf } from './scenes';
 import { scoreLines } from './score';
 import { shareText } from './share';
-import { bests, isTowed, type Seat, seat, type Table, tally } from './state';
+import { bests, isTowed, missesSpicyPaint, type Seat, seat, type Table, tally } from './state';
 import { ARRIVAL, TABLES, TEXT, TOWED } from './text';
 
 export { type Bests, bests, type Seat, seat, type Table, type Tally, tally } from './state';
@@ -329,6 +329,7 @@ export function EndingScreen() {
                   })}{' '}
                   <b>{TEXT.held}</b>
                 </p>
+                {missesSpicyPaint.value && <p>{TEXT.spicyPaint}</p>}
               </>
             ) : (
               <>

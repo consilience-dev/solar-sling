@@ -90,6 +90,8 @@ export class InputState {
   private dragY = 0;
   /** Null until the mouse moves in the current mode, so keyboard players are not steered by a parked mouse. */
   private mouse: { x: number; y: number } | null = null;
+  /** Where the mouse was when the game stopped, so that a parked mouse is not taken for steering. */
+  private mouseRest: { x: number; y: number } | null = null;
   private keyYaw = 0;
   private keyPitch = 0;
   /** The dodge was down on the last flight tick, so only a fresh press is given a direction. */
@@ -171,6 +173,7 @@ export class InputState {
   /** Mouse offset from the screen centre in units of half the screen height, y down. */
   mouseAt(x: number, y: number): void {
     this.mouse = { x, y };
+    this.mouseRest ??= this.mouse;
   }
 
   pad(axes: readonly number[], pressed: readonly boolean[]): void {
@@ -191,10 +194,12 @@ export class InputState {
       this.padStale.delete(code);
       return;
     }
-    if (this.isFirstPadRead) this.padStale.add(code);
-    else if (!this.padDown.has(code)) {
-      this.padTapped.add(code);
-      this.noteTargetCam(code);
+    if (!this.padDown.has(code)) {
+      if (this.isFirstPadRead) this.padStale.add(code);
+      else {
+        this.padTapped.add(code);
+        this.noteTargetCam(code);
+      }
     }
     this.padDown.add(code);
   }
@@ -206,6 +211,7 @@ export class InputState {
     this.touching = false;
     this.wheelLeft = 0;
     this.mouse = null;
+    this.mouseRest = null;
     this.keyYaw = 0;
     this.keyPitch = 0;
     this.dodgeHeld = false;
@@ -216,10 +222,31 @@ export class InputState {
     this.endTick();
   }
 
+  /** The game stops here. From now on only a mouse that moves counts as steering. */
+  beginStop(): void {
+    this.mouseRest = this.mouse;
+  }
+
+  /** Forgets presses that nobody read. What is still held stays held. */
+  dropTaps(): void {
+    this.targetCamTapped = false;
+    this.wheelLeft = 0;
+    this.endTick();
+    if (!this.dodges()) this.dodgeHeld = false;
+  }
+
+  /** The same for presses meant for a button on the screen: on a gamepad they also do nothing until let go. */
+  swallowTaps(): void {
+    for (const code of this.padTapped) this.padStale.add(code);
+    // The interface may have seen the press before this class did.
+    this.isFirstPadRead = true;
+    this.dropTaps();
+  }
+
   /** True while a control is in use or was tapped since the last tick. Uses nothing up. */
   asks(control: Control): boolean {
     const at = this.codes;
-    const { mouse } = this;
+    const { mouse, mouseRest } = this;
     switch (control) {
       case 'anchor':
         return this.anchors();
@@ -241,7 +268,8 @@ export class InputState {
           this.touching ||
           (this.options.mouseSteer &&
             mouse !== null &&
-            Math.hypot(mouse.x, mouse.y) > TUNING.mouseDeadZone)
+            Math.hypot(mouse.x - (mouseRest?.x ?? 0), mouse.y - (mouseRest?.y ?? 0)) >
+              TUNING.mouseDeadZone)
         );
     }
   }

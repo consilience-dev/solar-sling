@@ -171,7 +171,7 @@ async function followTheGuide(page) {
   assert.equal(asks, 'Hold J or Left mouse', 'the guide names the key the player chose');
   await page.keyboard.down('KeyJ');
   await page.waitForFunction(() => window.__sling.state().transit.mode === 1);
-  await stop('Look at our speed');
+  await stop('The arrow is green');
   await page.waitForTimeout(600);
   await page.keyboard.up('KeyJ');
   await stop('This is the goal');

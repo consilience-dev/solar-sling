@@ -49,6 +49,8 @@ export type PanelName =
 export type Subject =
   | { kind: 'panel'; name: PanelName }
   | { kind: 'ship' }
+  /** The ship on its line, the world it swings around, and the arrow it would leave along. */
+  | { kind: 'release' }
   /** Slingshot stage: a body with its ring, by id. */
   | { kind: 'body'; id: number }
   | { kind: 'pickup'; id: number }

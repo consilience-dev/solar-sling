@@ -52,7 +52,7 @@ const TUNING = {
   nearSu: 70,
   nearCu: 240,
   /** Part of the picture in which something can be pointed at. */
-  view: { left: 0.12, right: 0.88, top: 0.22, bottom: 0.8 },
+  view: { left: 0.18, right: 0.82, top: 0.3, bottom: 0.8 },
   /** The flight has to be under way before it is explained, seconds. */
   settleSeconds: 1,
 };
@@ -81,9 +81,9 @@ const line = (id: GuideLineId, subject: Subject | null, until: Stop['until'] = '
   until,
 });
 /** In the open middle of the picture, where no panel lies over it. */
-function isClear({ x, y }: Candidate): boolean {
+function isClear({ x, y, r }: Candidate): boolean {
   const { left, right, top, bottom } = TUNING.view;
-  return x > left && x < right && y > top && y < bottom;
+  return x > left && x < right && y - r / 2 > top && y < bottom;
 }
 
 const panel = (name: PanelName): Subject => ({ kind: 'panel', name });
@@ -122,12 +122,14 @@ export interface GuideRecord {
  */
 export class Guide {
   private sinceLast = TUNING.gapSeconds;
-  /** The line snapped before letting go was taught, so holding on is offered once more. */
-  private isRetry = false;
+  /** The line was lost before letting go was taught, so holding on is offered once more, with these words. */
+  private retry: 'holdAgain' | 'keepHolding' | null = null;
   /** The first system as the ship came in, to go back to when it flies past the first world. */
   private entry: TransitState | null = null;
   /** The ship was taken back, so it flies straight to the world this time. */
   private isSteady = false;
+  /** How far the ship swings, or swung last, on its line, rad. */
+  private sweep = 0;
   private preview: ReleasePreview = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
   private visible: readonly Candidate[] = [];
 
@@ -177,19 +179,21 @@ export class Guide {
 
   private watchTransit(s: TransitState): void {
     if (s.outcome !== null) return;
-    if (this.wants('letGo') && s.events.some((e) => e.type === 'tetherRelease' && e.forced))
-      this.isRetry = true;
-    if ((this.wants('hold') || this.isRetry) && s.mode === ShipMode.Free) {
+    this.noteRelease(s.events);
+    if (s.mode === ShipMode.Tethered) this.sweep = s.tSweep;
+    if ((this.wants('hold') || this.retry) && s.mode === ShipMode.Free) {
+      // A press during the cooldown would do nothing, and nobody would learn why.
+      if (s.cooldown > 0 || s.stun > 0) return;
       const body = s.spec.bodies.find((b) => canGrab(this.sim, s, b.id));
       if (!body) return;
-      const id = this.isRetry ? 'holdAgain' : 'hold';
-      this.isRetry = false;
+      const id = this.retry ?? 'hold';
+      this.retry = null;
       this.give('hold', line(id, { kind: 'body', id: body.id }, 'anchor'));
       return;
     }
     const isTied = s.mode === ShipMode.Tethered;
     if (isTied && this.wants('letGo')) {
-      if (this.isGoodMoment(s)) this.give('letGo', line('letGo', { kind: 'ship' }, 'letGo'));
+      if (this.isGoodMoment(s)) this.give('letGo', line('letGo', { kind: 'release' }, 'letGo'));
       return;
     }
     if (this.wants('speed') && this.taught.has('letGo') && !isTied) {
@@ -204,6 +208,23 @@ export class Guide {
       return;
     }
     this.offerPickup(TUNING.nearSu);
+  }
+
+  /** Somebody who taps never gets to the lesson about letting go, unless the crew asks to hold on again. */
+  private noteRelease(events: readonly GameEvent[]): void {
+    if (!this.wants('letGo')) return;
+    for (const e of events) {
+      if (e.type !== 'tetherRelease') continue;
+      // A lucky tap gains something too, so only a real swing counts.
+      if (!e.forced && e.dw >= TUNING.minGain && this.sweep >= TUNING.minSweep) {
+        // Nobody has to be told what they have just done well.
+        this.taught.add('hold');
+        this.taught.add('letGo');
+        return;
+      }
+      if (e.forced) this.retry = 'holdAgain';
+      else if (!this.wants('hold')) this.retry = 'keepHolding';
+    }
   }
 
   afterCruise(s: CruiseState): void {
@@ -270,11 +291,12 @@ export class Guide {
     this.give(it.lesson, ...it.stops({ kind: 'pickup', id }));
   }
 
-  /** Index of a rock the ship is about to hit, or -1. */
+  /** Index of a rock in plain sight that the ship is about to hit, or -1. */
   private rockAhead(s: CruiseState): number {
     const { from, to } = TUNING.rockSeconds;
+    const inSight = new Set(this.visible.filter(isClear).map((c) => c.id));
     return s.leg.hazards.findIndex((h, i) => {
-      if (h.kind !== 'debris' || s.hazardFlag[i]) return false;
+      if (h.kind !== 'debris' || s.hazardFlag[i] || !inSight.has(`hazard${i}`)) return false;
       const ahead = h.z - s.z;
       const closing = ahead / forwardSpeed(s);
       if (closing < from || closing > to) return false;

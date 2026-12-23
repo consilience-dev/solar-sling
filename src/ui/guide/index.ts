@@ -5,5 +5,5 @@ export {
   type Lesson,
   type Target,
 } from './create';
-export type { Hole, Size } from './place';
+export type { Hole, Rect, Size } from './place';
 export { Spotlight } from './view';
