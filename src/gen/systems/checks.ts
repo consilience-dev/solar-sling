@@ -1,11 +1,26 @@
 /** Fairness checks on top of validateSpec: what makes a stage playable rather than merely well formed. */
 import { DEFAULT_BALANCE } from '@/contracts/balance';
+import type { Rng } from '@/contracts/core-api';
 import type { Vec2 } from '@/contracts/math';
 import type { BodySpec, FieldSpec, HazardSpec, SystemSpec } from '@/contracts/system';
 import type { BodyState } from '@/contracts/transit';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
-import { atan2, atanh, clamp, cos, hypot, lerp, sin, sinh, TAU, tanh, wrapPi } from '@/core';
-import { transitSim } from '@/sim/transit';
+import {
+  atan2,
+  atanh,
+  clamp,
+  cos,
+  derive,
+  hypot,
+  lerp,
+  makeRng,
+  sin,
+  sinh,
+  TAU,
+  tanh,
+  wrapPi,
+} from '@/core';
+import { transitSim, validateSpec } from '@/sim/transit';
 import { parEntryW } from './kit';
 import { lootBudget, lootTotals } from './pickups';
 import { closestApproach, maxRadius, radialExtent } from './rails';
@@ -31,6 +46,11 @@ const TUNING = {
   laneMargin: 0.6,
   /** A drifting ship that has not left by then counts as stuck. */
   maxLaneSeconds: 240,
+  /** Turns of a fixed layout that are tried, and the step between them, rad. */
+  turns: 12,
+  turnStep: 0.5,
+  /** Chain layouts tried before the fixed one. */
+  fallbackSeeds: 24,
 };
 
 /** The topmost ancestor that moves, so that a planet and its moons count as one orbit. */
@@ -236,6 +256,14 @@ function drift(s: Vec2, p: Vec2, dt: number): void {
   s.y += k * p.y;
 }
 
+/** Keeps a proper velocity at `slowest` or more. */
+function keepAbove(p: Vec2, slowest: number): void {
+  const now = hypot(p.x, p.y);
+  if (now === 0 || now >= slowest) return;
+  p.x *= slowest / now;
+  p.y *= slowest / now;
+}
+
 /** Distances from the field's body between which it acts on a ship. */
 function fieldBand(f: FieldSpec): { lo: number; hi: number } {
   if (f.kind === 'drag') return { lo: f.inner, hi: f.outer };
@@ -262,6 +290,7 @@ export function laneIsClear(
   const bands = spec.hazards.map((h) => hazardBand(h));
   const fieldBands = spec.fields.map((f) => fieldBand(f));
   const slowest = sinh(minW);
+  const shoved = new Set<number>();
   const at = still();
   let stride = TUNING.laneStep;
   let heat = 0;
@@ -272,11 +301,7 @@ export function laneIsClear(
     drift(s, p, dt / 2);
     if (spec.fields.length > 0) {
       for (const f of spec.fields) applyField(spec, f, s, p, t + dt / 2, dt);
-      const now = hypot(p.x, p.y);
-      if (now > 0 && now < slowest) {
-        p.x *= slowest / now;
-        p.y *= slowest / now;
-      }
+      keepAbove(p, slowest);
     }
     drift(s, p, dt / 2);
     t += dt;
@@ -326,6 +351,14 @@ export function laneIsClear(
       if (outside > 0) continue;
       if (hazardHits(spec, h, s.x, s.y, t)) return false;
       heat += hazardHeat(spec, h, s.x, s.y, t) * dt;
+      if (h.kind !== 'shell' || shoved.has(i) || away === 0) continue;
+      const front = h.speed * (t - h.t0);
+      if (front <= 0 || front >= h.maxRadius || Math.abs(away - front) > h.thickness / 2) continue;
+      // Each front pushes once, as in the sim, and bends the rest of the path.
+      shoved.add(i);
+      p.x += (h.kick * (s.x - at.x)) / away;
+      p.y += (h.kick * (s.y - at.y)) / away;
+      keepAbove(p, slowest);
     }
     if (heat >= 1) return false;
     stride = Math.max(TUNING.laneStep, room);
@@ -401,9 +434,41 @@ export function laneHasSwing(spec: SystemSpec, lane: number, w: number): boolean
   return false;
 }
 
+/** Crosses the stage in the Transit sim without any input. False when a hit or a horizon ends the run. */
+export function idleShipLives(
+  spec: SystemSpec,
+  lane: number,
+  w: number,
+  { balance }: Pick<GenParams, 'balance'>,
+): boolean {
+  const { ship, run } = balance;
+  const s = transitSim.create(spec, { lane, w }, ship, { ...run.start }, balance);
+  while (!s.outcome) transitSim.step(s, { anchor: false, steer: 0, boost: false });
+  return s.outcome !== 'destroyed' && s.outcome !== 'swallowed';
+}
+
+/** True when no lane destroys an untouched ship at par. Only lanes that touch something are flown. */
+export function everyLaneSurvivable(spec: SystemSpec, p: GenParams): boolean {
+  const w = parEntryW(p);
+  return spec.entryLanes.every(
+    (_, lane) => laneIsClear(spec, lane, w, p.balance.run.minW) || idleShipLives(spec, lane, w, p),
+  );
+}
+
+/** A fixed layout, turned by some angle until every lane is survivable. `make` gets that angle. */
+export function turnUntilSurvivable(p: GenParams, make: (turn: number) => SystemSpec): SystemSpec {
+  let spec = make(0);
+  for (let i = 1; i < TUNING.turns && !everyLaneSurvivable(spec, p); i++) {
+    spec = make(i * TUNING.turnStep);
+  }
+  return spec;
+}
+
 export interface CheckOptions extends OverlapOptions {
   /** The finale has no way through: it ends at the diner. */
   noPassThrough?: boolean;
+  /** No lane may take an untouched ship at par from a full hull to nothing. Flies the real sim, so it is slow. */
+  idleShipLives?: boolean;
   /** The home system is always entered through its scripted centre lane, not the default one. */
   scriptedLane?: boolean;
   /** More fuel than par is fine: the finale must be winnable with an empty tank from every lane. */
@@ -423,5 +488,27 @@ export function checkSystem(spec: SystemSpec, p: GenParams, opts: CheckOptions =
     else if (!opts.scriptedLane && !laneHasSwing(spec, lane, parEntryW(p)))
       bad.push('the default lane passes no body');
   }
+  if (bad.length === 0 && opts.idleShipLives && !everyLaneSurvivable(spec, p)) {
+    bad.push('a ship that does nothing is destroyed on one of the lanes');
+  }
   return bad;
+}
+
+/**
+ * The layout of last resort is a chain layout too: the first of a fixed row of seeds that keeps every
+ * rule. `last` is only for conditions no layout of the kit fits.
+ */
+export function chainFallback(
+  p: GenParams,
+  checks: CheckOptions | undefined,
+  generate: (rng: Rng, p: GenParams) => SystemSpec,
+  last: () => SystemSpec,
+): SystemSpec {
+  for (let i = 0; i < TUNING.fallbackSeeds; i++) {
+    const spec = generate(makeRng(derive(p.node.seed, 'fallback', i)), p);
+    const pegs = spec.bodies.filter((b) => b.anchor).length;
+    if (pegs < TABLES.chain.fewestBodies || validateSpec(spec).length > 0) continue;
+    if (checkSystem(spec, p, checks).length === 0) return spec;
+  }
+  return last();
 }
