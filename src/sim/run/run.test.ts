@@ -173,6 +173,19 @@ describe('score', () => {
     expect(run.score).toBeCloseTo(4 * 10 + 3 * 40 + 2 * 60 + 5.5 * 10, 9);
   });
 
+  it('ignores speed at the finale, gained or shed', () => {
+    const finale = { phase: 'finale', nodeId: 11, layer: 11, w: 3 } as const;
+    const scores = [
+      { w: 0.2, dwGained: 0 },
+      { w: 3.2, dwGained: 0.4 },
+    ].map((speed) => {
+      const run = Object.assign(home(), finale);
+      finish(run, { ...speed, outcome: 'docked' });
+      return run.score;
+    });
+    expect(scores).toEqual([300 + 5000 + 5 * 400, 300 + 5000 + 5 * 400]);
+  });
+
   it('pays for winning and for the rations left, but not for flying past the diner', () => {
     const run = Object.assign(home(), { phase: 'finale', nodeId: 11, layer: 11 });
     finish(run);

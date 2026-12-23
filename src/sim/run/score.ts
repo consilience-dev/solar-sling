@@ -4,20 +4,24 @@ import type { CruiseResult } from '@/contracts/cruise';
 import type { StageResult } from '@/contracts/run';
 import type { TransitResult } from '@/contracts/transit';
 
-/** Points for one stage. The bonuses for a clean or fast stage need the ship to leave it alive. */
+/**
+ * Points for one stage. The bonuses for a clean or fast stage need the ship to leave it alive.
+ * `parOut` is the par rapidity on leaving, or null at the finale.
+ */
 export function stageScore(
   stage: StageResult,
   result: TransitResult,
   survived: boolean,
-  parOut: number | undefined,
+  parOut: number | null,
   balance: BalanceConfig,
 ): number {
   const s = balance.score;
+  // Only gains count, never losses. At the finale the job is to brake, so speed neither adds nor subtracts.
+  const gained = parOut === null ? 0 : result.dwGained;
   let points =
-    s.perDw * result.dwGained + s.perPickup * result.pickupCount + s.perfectSling * result.perfects;
+    s.perDw * gained + s.perPickup * result.pickupCount + s.perfectSling * result.perfects;
   if (survived && stage.damageTaken === 0) points += s.flawlessStage;
-  // The finale is about shedding speed, so it has no par to beat.
-  if (survived && parOut !== undefined && stage.wOut > parOut) points += s.beatPar;
+  if (survived && parOut !== null && stage.wOut > parOut) points += s.beatPar;
   return points;
 }
 

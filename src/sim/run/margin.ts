@@ -6,8 +6,6 @@ import { cosh } from '@/core/dmath';
 import { legRations } from './legs';
 
 const TUNING = {
-  /** System time one Transit takes in the estimate. */
-  stageSeconds: 60,
   /** Most partial routes kept per node. Dropping one can only lower the margin, which errs toward helping. */
   maxPartials: 32,
 };
@@ -69,7 +67,9 @@ function aceGain(
 /** Snacks after one Transit entered at `w`: par income up to the pantry size, less the time spent. */
 function afterStage(run: Flyer, snacks: number, w: number, balance: BalanceConfig): number {
   const { maxSnacks, hungerMul } = run.stats;
-  const eaten = balance.hunger.transitRationsPerSecond * TUNING.stageSeconds * hungerMul;
+  // The longest an ace line may take, so the estimate is never better than what the solver certifies.
+  const seconds = balance.par.aceMaxSeconds;
+  const eaten = balance.hunger.transitRationsPerSecond * seconds * hungerMul;
   return Math.min(maxSnacks, snacks + balance.par.parSnackIncome) - eaten / cosh(w);
 }
 

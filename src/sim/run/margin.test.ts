@@ -12,8 +12,8 @@ const ship = (w: number, snacks: number): RunState => {
   return Object.assign(run, { w, res: { ...run.res, snacks } });
 };
 
-/** One Transit of the estimate: 60 s at 0.002 rations per second, divided by gamma. */
-const transit = (w: number) => 0.12 / cosh(w);
+/** One Transit of the estimate: 40 s at 0.002 rations per second, divided by gamma. */
+const transit = (w: number) => 0.08 / cosh(w);
 
 /** Home (0), then 1 or 2, then the finale (3). Tau* is 1,000 years, legs 500 and 1,000 ly. */
 function threeLayers(): GalaxyMap {
@@ -50,7 +50,7 @@ describe('aceMargin', () => {
     const afterHome = 2 + 0.7 - transit(0.3) - 0.5 / sinh(0.7);
     const afterNode2 = afterHome + 0.7 - transit(0.7) - 1 / sinh(1.6);
     expect(margin).toBeCloseTo(Math.min(afterHome, afterNode2), 12);
-    expect(margin).toBeCloseTo(1.926, 3);
+    expect(margin).toBeCloseTo(1.964, 3);
     expect(bestRoute).toEqual([0, 2, 3]);
   });
 
@@ -133,18 +133,18 @@ describe('closedNodes', () => {
   const gains = (id: number) => (id === 2 ? 0.1 : 0.9);
 
   it('closes the one doomed route of three', () => {
-    // At w = 1 the first leg costs 0.851 and leaves 0.149. With 0.7 found and 0.078 eaten, 0.771 is left.
-    // Onward costs 0.749 at w 1.1 and 0.306 at w 1.9, so 0.02 less at the start dooms node 2 alone.
+    // At w = 1 the first leg costs 0.851 and leaves 0.149. With 0.7 found and 0.052 eaten, 0.797 is left.
+    // Onward costs 0.749 at w 1.1 and 0.306 at w 1.9, so 0.06 less at the start dooms node 2 alone.
     const map = threeRoutes();
     expect(api.closedNodes(ship(1, 1), map, gains, B)).toEqual([]);
-    expect(api.closedNodes(ship(1, 0.97), map, gains, B)).toEqual([2]);
-    const left = 0.97 - 1 / sinh(1) + 0.7 - transit(1);
+    expect(api.closedNodes(ship(1, 0.94), map, gains, B)).toEqual([2]);
+    const left = 0.94 - 1 / sinh(1) + 0.7 - transit(1);
     expect(left - 1 / sinh(1.1)).toBeLessThan(0);
     expect(left - 1 / sinh(1.9)).toBeGreaterThan(0);
   });
 
   it('takes off a tow the crew still owes', () => {
-    const run = ship(1, 0.97 + B.hunger.towRations);
+    const run = ship(1, 0.94 + B.hunger.towRations);
     expect(api.closedNodes(run, threeRoutes(), gains, B)).toEqual([]);
     run.exitBearing = 2;
     expect(api.closedNodes(run, threeRoutes(), gains, B)).toEqual([2]);
@@ -153,7 +153,7 @@ describe('closedNodes', () => {
   it('looks at the cheapest leg onward', () => {
     const map = threeRoutes();
     map.edges.find((e) => e.from === 2)!.legLy = 500;
-    expect(api.closedNodes(ship(1, 0.97), map, gains, B)).toEqual([]);
+    expect(api.closedNodes(ship(1, 0.94), map, gains, B)).toEqual([]);
   });
 
   it('closes a route whose first leg already starves the crew', () => {

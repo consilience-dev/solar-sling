@@ -283,7 +283,7 @@ export function applyTransitResult(
 
   // Flying past the diner is not a finished stage, so retries cannot collect its bonuses.
   const survived = isFinale ? run.status === 'won' : run.status === 'active';
-  const parOut = isFinale ? undefined : map.parW[run.layer + 1];
+  const parOut = isFinale ? null : map.parW[run.layer + 1]!;
   run.score += stageScore(stage, result, survived, parOut, balance);
   if (run.status === 'won') run.score += winScore(run.res.snacks, balance);
   return stage;
