@@ -17,6 +17,7 @@ import type { BodyViewFrame, RenderContext } from '../../core/types';
 import { installRelativityLUTs } from '../../relativity/uniforms';
 import { GAS_LUT_DEFINES, makeGasLUT } from '../gas';
 import { FACES, makeCube, SkyBaker, type SkyMaps } from './bake';
+import { starDensityAt } from './galaxy';
 import faceVert from './glsl/face.vert.glsl?raw';
 import screenVert from './glsl/screen.vert.glsl?raw';
 import shadeChunk from './glsl/shade.glsl?raw';
@@ -31,19 +32,28 @@ const TUNING = {
   /** Exponent that deepens the pale accent colours for use in gas. */
   vivid: 1.8,
   /** Share of the region's painted colour in the gas at rest. It fades as beta^4. */
-  paint: 0.65,
+  paint: 0.8,
+  /**
+   * Brightest the glow can get among sparse stars and among dense ones. The eye adapts to a bright
+   * sky, so the same brightness on screen allows more light near the core. `fast` is the share taken off
+   * towards light speed, where the glow ahead turns blue-white. sky-brightness checks it.
+   */
+  glowCap: { sparse: 0.295, dense: 0.58, from: 0.35, to: 0.75, fast: 0.42 },
 };
 
 const DEFINES = {
   STARLIGHT: '1.0',
-  GLOW_CAP: '12.0',
+  /** How much the colour of the glow deepens where it is held back. */
+  GLOW_DEEPEN: '0.5',
+  /** How far the limit goes by brightness to the eye instead of by the brightest channel. */
+  EYE: '0.7',
   HAZE: '0.32',
   HAZE_K: '7500.0',
   GAS: '0.6',
   LINE_HAZE: '0.3',
   FLOOR: '0.55',
   /** Brightness of the region's painted colour in the gas, and how soon a shift ends it. */
-  TINT_GAIN: '1.2',
+  TINT_GAIN: '1.8',
   TINT_RANGE: '1.8',
   /** The compressed brightness exponent that the gas table already contains (../gas.ts). */
   GAS_LUT_GAIN: '2.4',
@@ -84,6 +94,7 @@ export function createCruiseSky(backdrop: CruiseBackdrop, ctx: RenderContext): C
     uGasB: { value: baker.preview.gas.texture },
     uMix: { value: 0 },
     uPaint: { value: TUNING.paint },
+    uGlowCap: { value: TUNING.glowCap.sparse },
     uDeep: { value: new Color() },
     uCloudDark: { value: new Color() },
     uCloudLight: { value: new Color() },
@@ -99,11 +110,13 @@ export function createCruiseSky(backdrop: CruiseBackdrop, ctx: RenderContext): C
     depthWrite: false,
     blending: NoBlending,
   };
+  // The rest picture shares the other uniforms, so the limit at speed is a separate one.
+  const capAtSpeed = { value: TUNING.glowCap.sparse };
   const defines = { ...DEFINES, ...GAS_LUT_DEFINES };
   const material = new ShaderMaterial({
     ...common,
     vertexShader: screenVert,
-    uniforms: { ...ctx.shared, ...sky },
+    uniforms: { ...ctx.shared, ...sky, uGlowCap: capAtSpeed },
     defines,
   });
   const face = { value: new Matrix3() };
@@ -171,6 +184,8 @@ export function createCruiseSky(backdrop: CruiseBackdrop, ctx: RenderContext): C
       'uTintBright',
     ] as const)
       sky[key].value.lerpColors(looks[0][key], looks[1][key], t);
+    sky.uGlowCap.value = glowCap(starDensityAt(backdrop, t), 0);
+    capAtSpeed.value = glowCap(starDensityAt(backdrop, t), ctx.shared.uRelBeta.value);
     stars.update(t);
     return t;
   };
@@ -213,6 +228,12 @@ export function createCruiseSky(backdrop: CruiseBackdrop, ctx: RenderContext): C
       restMaterial.dispose();
     },
   };
+}
+
+function glowCap(density: number, beta: number): number {
+  const { sparse, dense, from, to, fast } = TUNING.glowCap;
+  const crowded = Math.min(1, Math.max(0, (density - from) / (to - from)));
+  return (sparse + (dense - sparse) * crowded) * (1 - fast * beta);
 }
 
 /** Colours a region gives to its gas and dust. Starlight is never tinted. */
