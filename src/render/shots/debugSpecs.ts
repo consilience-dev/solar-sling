@@ -70,7 +70,11 @@ export const SAMPLE_SYSTEM: SystemSpec = {
   fields: [],
   hazards: [],
   pickups: [],
-  entryLanes: [],
+  entryLanes: [
+    { offset: -20, label: 'port' },
+    { offset: 0, label: 'centre' },
+    { offset: 20, label: 'starboard' },
+  ],
   exitBearings: [0],
   dock: null,
   backdrop: {
