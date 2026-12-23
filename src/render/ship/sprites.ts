@@ -109,6 +109,11 @@ export class SpritePool {
     this.misc.setXY(i, e.brightness, e.seed);
   }
 
+  /** Drops every live particle, for when the ship is moved to a new place. */
+  clear(): void {
+    for (const p of this.live) p.age = p.life;
+  }
+
   update(dt: number, moved: Vector3): void {
     const drag = Math.exp(-TUNING.drag * dt);
     for (let k = 0; k < this.live.length; k++) {
