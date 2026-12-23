@@ -9,6 +9,10 @@ uniform vec3 uFade;
 uniform vec3 uFadeTone;
 // Brightness when dim, and as a dark shape.
 uniform vec2 uFadeGain;
+// Rings nearby that shine on the rocks: middle and radius, axis, light.
+uniform vec4 uRing[2];
+uniform vec3 uRingAxis[2];
+uniform vec3 uRingLight[2];
 in vec3 vWorld;
 in vec3 vLocal;
 in vec4 vTint;
@@ -60,6 +64,15 @@ void main() {
     c += uHazard * torn * (1.6 + 0.6 * sin(uTime * 2.3 + vLocal.x * 9.0));
   } else {
     c = vTint.rgb * (0.16 + 1.0 * key + 1.5 * pow(key, 12.0)) + vTint.rgb * uFill * (0.3 + back) + 0.6 * rim * uKey;
+  }
+  for (int i = 0; i < 2; i++) {
+    if (uRingLight[i] == vec3(0.0)) continue;
+    vec3 off = vWorld - uRing[i].xyz;
+    vec3 inPlane = off - uRingAxis[i] * dot(off, uRingAxis[i]);
+    // The light comes from the nearest point of the ring.
+    vec3 way = uRing[i].xyz + normalize(inPlane + 1e-4) * uRing[i].w - vWorld;
+    float d = length(way) / RING_REACH;
+    c += (0.25 + vTint.rgb) * uRingLight[i] * saturate1(dot(n, way) / max(length(way), 1e-3)) / (1.0 + d * d * d);
   }
   outColor = vec4(c, 1.0);
 }

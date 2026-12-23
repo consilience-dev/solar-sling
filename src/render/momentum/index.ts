@@ -25,6 +25,7 @@ import { Labels } from './labels';
 import { createFlightPose, interpolateFlight } from './pose';
 import { firstRing, isFree, ringAt } from './rings';
 import { TumblingShip } from './ship';
+import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
 
@@ -106,8 +107,9 @@ export function createFlightView(host: ViewHost): FlightView {
       spec,
       standIn: new StandIn(spec),
       layers: createCruiseLayers(spec, ctx, camera),
-      motes: new CruiseMotes(ctx, leg.seed),
+      motes: new CruiseMotes(ctx, leg.seed, true),
       solids: new CruiseSolids(ctx, spec, true),
+      rings: new SolidRings(ctx, leg),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
       sparks,
@@ -119,7 +121,7 @@ export function createFlightView(host: ViewHost): FlightView {
     };
     for (const layer of made.layers) scene.add(layer.object);
     scene.add(made.solids.object, sparks.object, made.motes.object, made.ship.object);
-    scene.add(made.trail.object, marks.object, own.object, labels.object);
+    scene.add(made.rings.object, made.trail.object, marks.object, own.object, labels.object);
     return made;
   }
 
@@ -128,6 +130,7 @@ export function createFlightView(host: ViewHost): FlightView {
     for (const layer of parts.layers) layer.dispose();
     parts.motes.dispose();
     parts.solids.dispose();
+    parts.rings.dispose();
     parts.ship.dispose();
     parts.sparks.dispose();
     parts.trail.dispose();
@@ -151,7 +154,7 @@ export function createFlightView(host: ViewHost): FlightView {
 
     update(prev, curr, frame, events) {
       if (!parts) return;
-      const { leg, standIn, layers, motes, solids, ship, sparks, trail, fx, hud } = parts;
+      const { leg, standIn, layers, rings, motes, solids, ship, sparks, trail, fx, hud } = parts;
       const { dt, time } = frame;
       interpolateFlight(prev, curr, frame.alpha, pose);
       for (const e of events) {
@@ -195,6 +198,9 @@ export function createFlightView(host: ViewHost): FlightView {
       post.lift.lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress);
       // The dust stands still among the rocks, so it shows the ship's own way.
       old.heading.copy(pose.course);
+      rings.update(leg, curr, pose.position, lock, hud.chainShare(curr));
+      solids.setRings(rings.lamps);
+      motes.setRing(rings.lamps[0]?.middle);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);

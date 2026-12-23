@@ -6,7 +6,15 @@ import type { RenderContext } from '../core/types';
 import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
 import { FlightCamera } from './camera';
-import { asideBy, closestPass, FlightHud, inCorner, onScreen, type ScreenPoint } from './hud';
+import {
+  asideBy,
+  closestPass,
+  FlightHud,
+  hiddenShare,
+  inCorner,
+  onScreen,
+  type ScreenPoint,
+} from './hud';
 import type { Labels } from './labels';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { crossing, firstRing } from './rings';
@@ -268,6 +276,29 @@ describe('swinging rocks', () => {
     const pass = closestPass(rock, pose);
     expect(pass.seconds).toBeCloseTo(1, 1);
     expect(pass.distance).toBeLessThan(1);
+  });
+});
+
+describe('the outline of a hidden ring', () => {
+  const ring = { x: 0, y: 0, z: 800, radius: 60 };
+  const rock = (x: number, z: number, radius: number) => ({
+    ...{ x, y: 0, z, radius },
+    ...{ vx: 0, vy: 0, vz: 0 },
+  });
+  const share = (...rocks: momentum.FlightRock[]) =>
+    hiddenShare(
+      { ...momentum.makeLeg(3), rocks },
+      { rockHit: new Uint8Array(rocks.length) },
+      0,
+      ring,
+      new Vector3(),
+    );
+
+  it('grows with what rocks cover, and ignores rocks beside, behind and beyond', () => {
+    expect(share()).toBe(0);
+    expect(share(rock(0, 400, 60))).toBe(1);
+    expect(share(rock(30, 400, 12))).toBeCloseTo(0.2, 9);
+    expect(share(rock(300, 400, 60), rock(0, -300, 60), rock(0, 1000, 60))).toBe(0);
   });
 });
 

@@ -33,35 +33,18 @@ const TUNING = {
   push: { dots: 5, px: 6, reach: 150, runs: 1.6 },
   /** What a ring gives and a hit costs, in shares of light speed, written over the ship. */
   change: { seconds: 1.5, above: 3.6, rise: 2.2 },
-  /** While a chain of rings lives, dots round the locked ring go out one by one until its time is up. */
-  chain: { dots: 40, size: 3.2, minPx: 3, maxPx: 9, outside: 1.12 },
   /** Faint chevrons along the line of the course, from ring to ring. */
-  course: { every: 70, clear: 60, look: 1500, size: 5, minPx: 4, maxPx: 13, alpha: 0.42 },
-  gate: {
-    /** A ring that has been flown through stays as a thin shadow. */
-    taken: { alpha: 0.16, widthPx: 2, look: 900 },
-    ...{ look: 2600, widthPx: 4, nextWidthPx: 7, later: 0.35 },
-    /**
-     * The next gate stands out from any distance and through rocks: a glow, brackets that never get
-     * smaller than this, and rings that close in on it. All of it is gone once the gate itself is
-     * this many times as large as the brackets, so that it never covers the ship or the dot.
-     */
-    beacon: {
-      px: 62,
-      glow: 2.2,
-      rings: 2,
-      runs: 0.7,
-      reach: 3,
-      widthPx: 3,
-      goneAt: 3,
-      arrowPx: 40,
-    },
-    /** A ring is a short tube, so that its two edges show which way it faces, cu. */
-    deep: 5,
-    /** Chevrons run from the rim toward the middle. Shares of the radius. */
-    chevrons: { count: 4, from: 0.86, to: 0.5, size: 0.13, minPx: 5, maxPx: 34, runs: 0.9 },
+  course: { every: 70, clear: 320, look: 1500, size: 5, minPx: 4, maxPx: 13, alpha: 0.42 },
+  /**
+   * Finds the locked ring: full beyond the first distance, gone inside the second, cu. Behind a rock it is
+   * a faint outline.
+   */
+  marker: {
+    ...{ px: 46, glow: 2.2, rings: 2, runs: 0.7, reach: 3, widthPx: 3, digitPx: 10, above: 66 },
+    edgePx: 40,
+    far: { full: 600, gone: 400 },
+    outline: { alpha: 0.5, widthPx: 2 },
   },
-  goal: { px: 26, minHoopPx: 6 },
   /**
    * Nothing out in space may cover the ship: inside a disc around it, `radius` cu wide at the ship,
    * markers fade to `left` and names move to its side, `gap` px away.
@@ -178,10 +161,54 @@ export function inCorner(x: number, y: number, halfWidth: number, aspect: number
   return y > HALF_HEIGHT - corner.y && Math.abs(x) + halfWidth > HALF_HEIGHT * aspect - corner.x;
 }
 
+const ringMiddle = new Vector3();
+const ringNormal = new Vector3();
+const ringSide = new Vector3();
+const ringRise = new Vector3();
+
 /** A rock's speed is read over this long, because it may swing, s. */
 const MOMENT = 1 / 120;
 const rockNow: momentum.Dir = [0, 0, 0];
 const rockSoon: momentum.Dir = [0, 0, 0];
+
+/** How much of a ring rocks hide from `eye`: the share of its middle and four points of its rim. */
+export function hiddenShare(
+  leg: FlightLeg,
+  s: Pick<FlightState, 'rockHit'>,
+  t: number,
+  ring: FlightLeg['gates'][number],
+  eye: Vector3,
+): number {
+  placeOf(ring, ringMiddle, ringNormal);
+  ringSide.set(0, 1, 0).cross(ringNormal);
+  if (ringSide.lengthSq() < 1e-6) ringSide.set(1, 0, 0);
+  ringSide.normalize().multiplyScalar(ring.radius);
+  ringRise.crossVectors(ringNormal, ringSide);
+  const points = [
+    ringMiddle.clone(),
+    ringMiddle.clone().add(ringSide),
+    ringMiddle.clone().sub(ringSide),
+    ringMiddle.clone().add(ringRise),
+    ringMiddle.clone().sub(ringRise),
+  ].map((p) => p.sub(eye));
+  let open = points.length;
+  const hidden = points.map(() => false);
+  leg.rocks.forEach((rock, i) => {
+    if (s.rockHit[i] || open === 0) return;
+    const [x, y, z] = momentum.rockAt(rock, t, rockNow);
+    probe.set(x - eye.x, y - eye.y, -z - eye.z);
+    points.forEach((way, k) => {
+      if (hidden[k]) return;
+      const along = probe.dot(way) / way.lengthSq();
+      if (along <= 0 || along >= 1) return;
+      const off = probe.lengthSq() - along * along * way.lengthSq();
+      if (off > rock.radius * rock.radius) return;
+      hidden[k] = true;
+      open -= 1;
+    });
+  });
+  return 1 - open / points.length;
+}
 
 /** Seconds until the present drift comes closest to a rock, and how far from its centre. */
 export function closestPass(
@@ -239,6 +266,10 @@ export class FlightHud {
     private readonly labels: Labels,
   ) {}
 
+  /** The share of a ring chain's time that is left, or -1 when no chain lives. */
+  chainShare = (s: FlightState): number =>
+    s.chain > 0 && this.chainFull > 0 ? s.chainLeft / this.chainFull : -1;
+
   handle(events: readonly momentum.FlightEvent[], s: FlightState, dt: number): void {
     const share = 100 * (Math.tanh(s.w) - Math.tanh(this.w ?? s.w));
     this.w = s.w;
@@ -278,13 +309,12 @@ export class FlightHud {
     this.free = TUNING.clear.radius * pxPerCu(pose.position, camera);
     this.marks.keepClear(this.ship.x, this.ship.y, this.free, TUNING.clear.left);
     // Gates come first: they matter most, so their names win where two would touch.
-    this.gates(leg, s, camera, time, lock);
+    this.gates(leg, s, pose, camera, time, lock);
     this.orbs(leg, s, time);
     this.wisps(leg, s);
     this.rocks(leg, s, pose, time);
     this.aim(isFree(leg) ? null : ringAt(leg, lock), s, pose, camera, time);
     this.meters(s, pose, camera, time);
-    this.chain(ringAt(leg, lock), s);
     this.gain(pose, camera);
     this.stall(s, pose);
     this.labels.end();
@@ -318,70 +348,69 @@ export class FlightHud {
     return this.here.distanceTo(probe.set(o.x, o.y, -o.z));
   }
 
+  /**
+   * The rings themselves are solid things out in space. The display only helps to find the locked one: far
+   * away, behind a rock or out of view.
+   */
   private gates(
     leg: FlightLeg,
     s: FlightState,
+    pose: FlightPose,
     camera: PerspectiveCamera,
     time: number,
     lock: number,
   ): void {
     if (isFree(leg)) return;
-    const { gate, goal } = TUNING;
     this.course(leg, camera);
-    leg.gates.forEach((g, i) => {
-      if (s.gateTaken[i]) this.shadow(g);
-      if (s.gateTaken[i] || (this.away(g) > gate.look && i !== lock)) return;
-      this.ring(g, i === lock, GATE, camera, time);
-      if (i === lock) this.sign('SPEED GATE', SIGN.gate, g.x, g.y - g.radius, -g.z);
-    });
-    const d = leg.destination;
-    if (lock === DESTINATION) this.ring(d, true, GAME_COLORS.anchor, camera, time);
-    else {
-      const at = onScreen(this.a.set(d.x, d.y, -d.z), camera, TUNING.edge, this.other);
-      // One arrow at the edge is enough, and it belongs to the locked ring.
-      if (at.held) return;
-      const normal = this.normal;
-      placeOf(d, this.middle, normal);
-      const { x, y, z } = this.middle;
-      this.marks.hoop(x, y, z, d.radius, GAME_COLORS.anchor, 2, 1, {
-        widthPx: goal.minHoopPx,
+    const { marks, middle, normal } = this;
+    const { edgePx, glow, far, outline } = TUNING.marker;
+    const ring = ringAt(leg, lock);
+    const color = lock === DESTINATION ? GAME_COLORS.anchor : GATE;
+    placeOf(ring, middle, normal);
+    const at = onScreen(middle, camera, TUNING.edge, this.other);
+    if (at.held) {
+      const turn = Math.atan2(-at.x, at.y);
+      marks.screenGlyph(Glyph.Arrow, at.x, at.y, edgePx, color, 2.4, 1, 0, turn);
+      marks.screenGlyph(Glyph.Glow, at.x, at.y, edgePx * glow, color, 1, 0.5);
+      return;
+    }
+    const away = this.away(ring);
+    const share = Math.min(1, Math.max(0, (away - far.gone) / (far.full - far.gone)));
+    if (share <= 0) return;
+    const { x, y, z } = middle;
+    const hidden = hiddenShare(leg, s, pose.t, ring, camera.position);
+    if (hidden > 0)
+      marks.hoop(x, y, z, ring.radius, color, 1.4, outline.alpha * hidden * share, {
+        widthPx: outline.widthPx,
         normal,
       });
-      this.marks.glyph(Glyph.Diamond, x, y, z, 4, 12, 20, GAME_COLORS.anchor, 2, 0.9);
-    }
-    this.sign(d.name.toUpperCase(), SIGN.goal, d.x, d.y - d.radius, -d.z);
+    this.marker(at, away, color, camera, share, time);
+    if (lock === DESTINATION)
+      this.sign(leg.destination.name.toUpperCase(), SIGN.goal, x, y - ring.radius * 1.3, z);
   }
 
-  private shadow(g: FlightLeg['gates'][number]): void {
-    const { alpha, widthPx, look } = TUNING.gate.taken;
-    const near = 1 - this.away(g) / look;
-    if (near <= 0) return;
-    placeOf(g, this.middle, this.normal);
-    const { x, y, z } = this.middle;
-    this.marks.hoop(x, y, z, g.radius, WHITE, 1, alpha * Math.min(1, 2 * near), {
-      widthPx,
-      normal: this.normal,
-    });
-  }
-
-  private ring(
-    g: FlightLeg['gates'][number],
-    locked: boolean,
+  /** Brackets, a glow, circles that close in, and the distance in cu. */
+  private marker(
+    at: ScreenPoint,
+    away: number,
     color: Color,
     camera: PerspectiveCamera,
+    share: number,
     time: number,
   ): void {
-    const { marks, middle, normal } = this;
-    const { gate } = TUNING;
-    placeOf(g, middle, normal);
-    if (locked) this.beacon(g.radius, color, camera, time);
-    const alpha = locked ? 1 : gate.later;
-    const widthPx = locked ? gate.nextWidthPx : gate.widthPx;
-    for (const k of [-0.5, 0.5]) {
-      const { x, y, z } = this.a.copy(middle).addScaledVector(normal, k * gate.deep);
-      marks.hoop(x, y, z, g.radius, color, 1.6, alpha, { widthPx: widthPx * 0.7, normal });
+    const { px, glow, rings, runs, reach, widthPx, digitPx, above } = TUNING.marker;
+    const { marks, middle } = this;
+    const perCu = pxPerCu(middle, camera);
+    const beat = 0.75 + 0.25 * Math.sin(time * 5);
+    marks.screenGlyph(Glyph.Glow, at.x, at.y, px * glow, color, 1, 0.45 * share * beat);
+    marks.screenGlyph(Glyph.Reticle, at.x, at.y, px, color, 2, share, 0);
+    marks.screenText(String(Math.round(away)), at.x, at.y + above, digitPx, color, 1.3, share);
+    const { x, y, z } = middle;
+    for (let i = 0; i < rings; i++) {
+      const k = (time * runs + i / rings) % 1;
+      const wide = (px / perCu) * (1 + (reach - 1) * (1 - k) ** 2);
+      marks.hoop(x, y, z, wide, color, 1.6, 0.8 * share * k, { widthPx, billboard: true });
     }
-    this.chevrons(g.radius, color, camera, alpha, time);
   }
 
   /** Small chevrons that lead from one ring to the next, and to the destination. */
@@ -409,27 +438,6 @@ export class FlightHud {
     }
   }
 
-  /** The time left to take the next ring of a chain. */
-  private chain(ring: FlightLeg['gates'][number], s: FlightState): void {
-    if (s.chain <= 0 || this.chainFull <= 0) return;
-    const { dots, size, minPx, maxPx, outside } = TUNING.chain;
-    const { marks, middle, normal, side, rise, a } = this;
-    placeOf(ring, middle, normal);
-    side.set(0, 1, 0).cross(normal);
-    // A ring that lies flat has no side of its own.
-    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
-    side.normalize();
-    rise.crossVectors(normal, side);
-    const lit = Math.ceil((dots * s.chainLeft) / this.chainFull);
-    for (let i = 0; i < lit; i++) {
-      const turn = (2 * Math.PI * i) / dots;
-      a.copy(middle)
-        .addScaledVector(side, ring.radius * outside * Math.sin(turn))
-        .addScaledVector(rise, ring.radius * outside * Math.cos(turn));
-      marks.glyph(Glyph.Dot, a.x, a.y, a.z, size, minPx, maxPx, BOOST, 2, 1);
-    }
-  }
-
   private stall(s: FlightState, pose: FlightPose): void {
     if (s.stall <= 0) return;
     const { from, to, widthPx, inner } = TUNING.stall;
@@ -449,65 +457,6 @@ export class FlightHud {
     p.multiplyScalar(above + rise * (1 - left)).add(pose.position);
     const spread = Math.tan((camera.fov * Math.PI) / 360);
     this.labels.add(text, color, p.x, p.y, p.z, spread, Math.min(1, 3 * left), 1.7);
-  }
-
-  /** Around `middle`. */
-  private beacon(radius: number, color: Color, camera: PerspectiveCamera, time: number): void {
-    const { px, glow, rings, runs, reach, widthPx, goneAt, arrowPx } = TUNING.gate.beacon;
-    const { marks, middle } = this;
-    const at = onScreen(middle, camera, TUNING.edge, this.other);
-    if (at.held) {
-      const turn = Math.atan2(-at.x, at.y);
-      marks.screenGlyph(Glyph.Arrow, at.x, at.y, arrowPx, color, 2.4, 1, 0, turn);
-      marks.screenGlyph(Glyph.Glow, at.x, at.y, arrowPx * glow, color, 1, 0.5);
-      return;
-    }
-    // Size of the ring on the screen, in the same pixels as the icons.
-    const perCu = pxPerCu(middle, camera);
-    const own = (radius * perCu * 1.35) / px;
-    const size = px * Math.max(1, own);
-    const far = Math.min(1, Math.max(0, (goneAt - own) / (goneAt - 1)));
-    if (far <= 0) return;
-    const beat = 0.75 + 0.25 * Math.sin(time * 5);
-    marks.screenGlyph(Glyph.Glow, at.x, at.y, size * glow, color, 1, 0.55 * far * beat);
-    marks.screenGlyph(Glyph.Reticle, at.x, at.y, size, color, 2, far, 0);
-    const { x, y, z } = middle;
-    for (let i = 0; i < rings; i++) {
-      const k = (time * runs + i / rings) % 1;
-      const wide = (size / perCu) * (1 + (reach - 1) * (1 - k) ** 2);
-      marks.hoop(x, y, z, wide, color, 1.6, 0.8 * far * k, { widthPx, billboard: true });
-    }
-  }
-
-  /** In the plane through `middle` that faces `normal`. */
-  private chevrons(
-    radius: number,
-    color: Color,
-    camera: PerspectiveCamera,
-    alpha: number,
-    time: number,
-  ): void {
-    const { count, from, to, size, minPx, maxPx, runs } = TUNING.gate.chevrons;
-    const { a, marks, middle, normal, side, rise } = this;
-    side.set(0, 1, 0);
-    if (Math.abs(normal.y) > 0.99) side.set(0, 0, 1);
-    side.cross(normal).normalize();
-    rise.crossVectors(normal, side);
-    const k = (time * runs) % 1;
-    const reach = radius * (from + (to - from) * k);
-    const fade = alpha * Math.sin(Math.PI * (0.15 + 0.85 * k));
-    const icon = RESOURCE_GLYPH.boost;
-    for (let i = 0; i < count; i++) {
-      const angle = ((i + 0.5) / count) * 2 * Math.PI;
-      a.copy(side).multiplyScalar(Math.cos(angle)).addScaledVector(rise, Math.sin(angle));
-      const x = middle.x + a.x * reach;
-      const y = middle.y + a.y * reach;
-      const z = middle.z + a.z * reach;
-      // Icons face the screen, so the way to the middle is taken from the camera.
-      a.negate().transformDirection(camera.matrixWorldInverse);
-      const turn = Math.atan2(-a.x, a.y);
-      marks.glyph(icon, x, y, z, radius * size, minPx, maxPx, color, 1.8, fade, 0, turn);
-    }
   }
 
   private wisps(leg: FlightLeg, s: FlightState): void {

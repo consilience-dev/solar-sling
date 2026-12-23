@@ -1,0 +1,178 @@
+import {
+  type BufferGeometry,
+  type Color,
+  GLSL3,
+  Group,
+  InstancedBufferGeometry,
+  Mesh,
+  OctahedronGeometry,
+  ShaderMaterial,
+  TorusGeometry,
+  Vector3,
+} from 'three';
+import type { momentum } from '@/sim';
+import { GAME_COLORS } from '../core/palettes';
+import type { RenderContext } from '../core/types';
+import { Instances } from '../cruise/marks';
+import ringFrag from './glsl/ring.frag.glsl?raw';
+import ringVert from './glsl/ring.vert.glsl?raw';
+import { DESTINATION, isFree, placeOf } from './rings';
+
+type FlightLeg = momentum.FlightLeg;
+type FlightState = momentum.FlightState;
+
+const TUNING = {
+  /** Thickness of the tube, as a share of the ring's radius. */
+  tube: 0.08,
+  segments: 24,
+  around: 144,
+  acrossTube: 14,
+  /** Lamp size as a share of the radius, and how fast the lights run, 1/s. */
+  lamp: 0.03,
+  runs: 0.8,
+  /** Fine detail is there at the first distance and gone at the second, cu. */
+  close: [70, 220] as const,
+  /** Between these the light of the strip spreads over the whole tube, cu. */
+  wash: [250, 700] as const,
+  /** Light of the locked ring, the others and the ones already taken. */
+  light: { locked: 1.5, later: 0.5, taken: 0.03 },
+  /** Buoys on the axis at both sides: the distance between them tells how far away the ring is. */
+  buoys: { every: 50, count: 6, size: 2.6, later: 0.35 },
+  /** A buoy in the way of the ship shrinks, cu. */
+  room: { from: 14, gone: 5 },
+};
+
+/** One ring's light on the rocks. */
+export interface RingLamp {
+  middle: Vector3;
+  normal: Vector3;
+  radius: number;
+  color: Color;
+  gain: number;
+}
+
+const LAYOUT = { iPlace: 4, iNormal: 3, iColor: 3, iState: 4 };
+const float = (x: number) => x.toFixed(5);
+
+/** The rings as solid things at their true place and size, with approach lights along their axes. */
+export class SolidRings {
+  readonly object = new Group();
+  /** The two rings nearest to the ship that are still lit. */
+  readonly lamps: RingLamp[] = [];
+  private readonly rings: Instances;
+  private readonly buoys: Instances;
+  private readonly time: { value: number };
+  private readonly middle = new Vector3();
+  private readonly normal = new Vector3();
+  private readonly a = new Vector3();
+
+  constructor(ctx: RenderContext, leg: FlightLeg) {
+    const { tube, segments, around, acrossTube, lamp, runs, close, wash, buoys } = TUNING;
+    this.time = ctx.shared.uTime;
+    const most = leg.gates.length + 1;
+    const defines = {
+      ...{ SEGMENTS: float(segments), TUBE: float(tube), LAMP: float(lamp), RUNS: float(runs) },
+      CLOSE: `vec2(${close.map(float).join(', ')})`,
+      WASH: `vec2(${wash.map(float).join(', ')})`,
+    };
+    const add = (name: string, shape: BufferGeometry, count: number, more = {}): Instances => {
+      const geometry = new InstancedBufferGeometry();
+      geometry.setIndex(shape.index);
+      for (const key of ['position', 'normal', 'uv'])
+        geometry.setAttribute(key, shape.getAttribute(key));
+      const pool = new Instances(geometry, count, LAYOUT);
+      const material = new ShaderMaterial({
+        glslVersion: GLSL3,
+        vertexShader: ringVert,
+        fragmentShader: ctx.glsl(ringFrag),
+        uniforms: { uTime: this.time },
+        defines: { ...defines, ...more },
+      });
+      const mesh = new Mesh(geometry, material);
+      mesh.name = name;
+      mesh.frustumCulled = false;
+      this.object.add(mesh);
+      return pool;
+    };
+    this.rings = add('solid-rings', new TorusGeometry(1, tube, acrossTube, around), most);
+    const lights = most * 2 * buoys.count;
+    this.buoys = add('ring-buoys', new OctahedronGeometry(1, 1), lights, { BUOY: '' });
+  }
+
+  /** `chain` is the share of a ring chain's time that is left, or -1 without one. */
+  update(leg: FlightLeg, s: FlightState, ship: Vector3, lock: number, chain: number): void {
+    const { light } = TUNING;
+    const { rings, buoys, lamps } = this;
+    rings.count = buoys.count = lamps.length = 0;
+    if (!isFree(leg)) {
+      leg.gates.forEach((g, i) => {
+        const locked = i === lock;
+        const gain = s.gateTaken[i] ? light.taken : locked ? light.locked : light.later;
+        this.put(g, GAME_COLORS.gain, gain, locked ? chain : -1, i + 1, ship);
+      });
+      const last = lock === DESTINATION;
+      const gain = last ? light.locked : light.later;
+      this.put(leg.destination, GAME_COLORS.anchor, gain, last ? chain : -1, 0, ship);
+    }
+    rings.upload();
+    buoys.upload();
+    lamps.sort((p, q) => p.middle.distanceTo(ship) - q.middle.distanceTo(ship));
+    lamps.length = Math.min(lamps.length, 2);
+  }
+
+  private put(
+    ring: momentum.FlightGate,
+    color: Color,
+    gain: number,
+    chain: number,
+    number: number,
+    ship: Vector3,
+  ): void {
+    const { middle, normal, a, rings, buoys, lamps } = this;
+    const { light, room } = TUNING;
+    placeOf(ring, middle, normal);
+    this.write(rings, middle, ring.radius, color, [gain, chain, number, 0]);
+    if (gain <= light.taken) return;
+    lamps.push({
+      ...{ middle: middle.clone(), normal: normal.clone(), radius: ring.radius },
+      ...{ color, gain },
+    });
+    const { every, count, size, later } = TUNING.buoys;
+    const bright = gain >= light.locked ? 1 : later;
+    for (let i = 1; i <= count; i++)
+      for (const side of [-1, 1]) {
+        a.copy(middle).addScaledVector(normal, side * i * every);
+        const free = (a.distanceTo(ship) - room.gone) / (room.from - room.gone);
+        if (free <= 0) continue;
+        this.write(buoys, a, size * Math.min(1, free), color, [bright, -1, 0, i / count]);
+      }
+  }
+
+  private write(
+    pool: Instances,
+    at: Vector3,
+    size: number,
+    { r, g, b }: Color,
+    state: readonly number[],
+  ): void {
+    const i = pool.next();
+    if (i < 0) return;
+    const { x, y, z } = this.normal;
+    pool.array(0).set([at.x, at.y, at.z, size], i * 4);
+    pool.array(1).set([x, y, z], i * 3);
+    pool.array(2).set([r, g, b], i * 3);
+    pool.array(3).set(state, i * 4);
+  }
+
+  dispose(): void {
+    this.object.removeFromParent();
+    for (const { geometry, material } of this.object.children as Mesh<
+      InstancedBufferGeometry,
+      ShaderMaterial
+    >[]) {
+      geometry.dispose();
+      material.dispose();
+    }
+    this.object.clear();
+  }
+}
