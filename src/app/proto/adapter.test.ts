@@ -11,6 +11,7 @@ import {
   FREE_FLIGHT,
   GLIDE_AT,
   gasRound,
+  HAIRPIN_AT,
   isPastEdge,
   keepFresh,
   ringsOf,
@@ -35,7 +36,7 @@ describe('courses', () => {
     expect(courseFor(GLIDE_AT, 1).surfaces?.length).toBeGreaterThan(0);
     expect(courseFor(CORNER_AT, 1).pulls?.length).toBeGreaterThan(0);
     expect(courseFor(FLANK_AT, 1)).toMatchObject({ landmark: { look: 'giant', isDown: true } });
-    expect(courseFor(FLANK_AT + 1, 1).gates[0]).not.toEqual(courseFor(CORNER_AT - 1, 1).gates[0]);
+    expect(courseFor(HAIRPIN_AT + 1, 1).gates[0]).not.toEqual(courseFor(CORNER_AT - 1, 1).gates[0]);
   });
 
   it('give about the same speed in all, however many rings they have', () => {
@@ -134,6 +135,18 @@ describe('a recorded flight', () => {
     };
     expect(sharpest(3)).toBeGreaterThan(0);
     expect(sharpest(5)).toBeLessThan(0);
+    expect(sharpest(HAIRPIN_AT)).toBeLessThan(0);
+  });
+
+  it('has a tighter par for a ship with a keel, and thinner mist on course 1, with the same rings', () => {
+    for (const number of [1, 2, 3, CORNER_AT, GLIDE_AT, FLANK_AT]) {
+      const [free, keel] = [courseFor(number, 1), courseFor(number, 1, true)];
+      expect(keel.par, `${number}`).toBeLessThan(free.par!);
+      expect(keel.gates.map(({ x }) => x)).toEqual(free.gates.map(({ x }) => x));
+    }
+    const drag = (hasKeel: boolean) => courseFor(1, 1, hasKeel).mist![0]!.drag;
+    expect(drag(true)).toBeLessThan(drag(false));
+    expect(chooseCourse(1, 1).options).not.toHaveProperty('hasKeel');
   });
 
   it('is refused when it asks for a course that this page would not build', () => {

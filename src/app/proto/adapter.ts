@@ -64,10 +64,12 @@ export function keepFresh(s: Flight): void {
 
 /** The belt course that came first stands here among the ring maps, to compare. */
 const BELTS_AT = 4;
-/** A corner round a star, hulls to glide on, and the side of a giant planet. New ring maps go on after them. */
+/** A corner round a star, hulls to glide on, and the side of a giant planet. The next ones after them are ring maps. */
 export const CORNER_AT = 7;
 export const GLIDE_AT = 8;
 export const FLANK_AT = 9;
+/** The turn of 143 degrees that course 3 had at first. */
+export const HAIRPIN_AT = 10;
 
 /** By kind. Raise one when what it builds changes, so that a run flown before is known to be older. */
 const VERSIONS: Readonly<Record<string, number>> = {
@@ -86,15 +88,20 @@ const DENSITY = { min: 0.5, max: 2 };
 /**
  * Which course has a number, from 1: a gentle ring map filled with mist, the same without, one with a climb, the
  * three rings between belts, two new ring maps with a hairpin, a corner round a star, hulls to glide on, the side of
- * a giant planet, and then new ring maps without end. `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps
+ * a giant planet, the ring map that course 3 had with its hairpin, and then new ring maps without end. For a ship with
+ * a keel the gas is thinner on some and the par is that of a pilot who uses the engine. `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps
  * this choice.
  */
-export function chooseCourse(number: number, density: number): ghosts.CourseChoice {
+export function chooseCourse(
+  number: number,
+  density: number,
+  hasKeel = false,
+): ghosts.CourseChoice {
   const choice = (kind: string, seed: number, more = {}): ghosts.CourseChoice => ({
     kind,
     id: String(seed),
     version: VERSIONS[kind]!,
-    options: { density, ...more },
+    options: { density, ...more, ...(hasKeel ? { hasKeel } : {}) },
   });
   if (number === FREE_FLIGHT) return choice('open', 1);
   if (number === ROW) return choice('row', 1);
@@ -103,6 +110,7 @@ export function chooseCourse(number: number, density: number): ghosts.CourseChoi
   if (number === CORNER_AT) return choice('corner', 1);
   if (number === GLIDE_AT) return choice('glide', 1);
   if (number === FLANK_AT) return choice('flank', 1);
+  if (number === HAIRPIN_AT) return choice('rings', 2, { isGentle: false });
   // Nobody has to stop on the course where a new player learns to climb.
   if (number === 3) return choice('rings', 2, { isGentle: false, hasHairpin: false });
   return choice('rings', number - 1, { isGentle: number === 2 });
@@ -112,17 +120,18 @@ export function chooseCourse(number: number, density: number): ghosts.CourseChoi
 export function buildCourse({ kind, id, options }: ghosts.CourseChoice): momentum.FlightLeg {
   const seed = Number(id);
   const density = Number(options.density);
+  const hasKeel = options.hasKeel === true;
   if (kind === 'open') return openSpace(density);
   if (kind === 'row') return makeRow();
-  if (kind === 'mist') return makeFirstMap(seed, density);
-  if (kind === 'corner') return makeCorner();
-  if (kind === 'glide') return makeGlideMap();
-  if (kind === 'flank') return makeFlankMap();
+  if (kind === 'mist') return makeFirstMap(seed, density, { hasKeel });
+  if (kind === 'corner') return makeCorner({ hasKeel });
+  if (kind === 'glide') return makeGlideMap({ hasKeel });
+  if (kind === 'flank') return makeFlankMap({ hasKeel });
   if (kind === 'belts') return makeCourse(seed, density);
   if (kind === 'rings') {
     const isGentle = options.isGentle === true;
     return makeRingMap(seed, {
-      ...{ density, isGentle },
+      ...{ density, isGentle, hasKeel },
       hasHairpin: !isGentle && options.hasHairpin !== false,
     });
   }
@@ -141,8 +150,8 @@ export function courseOf({ course }: Readonly<ghosts.GhostRun>): momentum.Flight
   return buildCourse({ kind, id, version, options });
 }
 
-export const courseFor = (number: number, density: number): momentum.FlightLeg =>
-  buildCourse(chooseCourse(number, density));
+export const courseFor = (number: number, density: number, hasKeel = false): momentum.FlightLeg =>
+  buildCourse(chooseCourse(number, density, hasKeel));
 
 /** Rapidity for a ring when rings do not chain: a flight's rings together are worth about as much as a system. */
 export const ringWorth = (leg: Readonly<momentum.FlightLeg>): number =>
