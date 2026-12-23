@@ -114,7 +114,7 @@ void main() {
     float y = abs(vPx.y);
     float core = 0.8 + 0.9 * param + 1.6 * max(param - 1.0, 0.0);
     float wave = fract(along / 74.0 - uTime * (1.4 + 1.6 * param));
-    float pulse = exp(-pow((wave - 0.5) * 7.0, 2.0));
+    float pulse = exp(-49.0 * (wave - 0.5) * (wave - 0.5));
     float fat = core + pulse * (1.4 + 1.8 * param);
     solid = (1.0 - smoothstep(fat - 0.6, fat + 0.6, y)) * ends;
     light = ends * pow(clamp(1.0 - y / unit, 0.0, 1.0), 2.0) * (exp(-y / (3.0 + 2.5 * param)) * 0.75 + pulse * exp(-y / 6.0) * 0.7);
@@ -129,7 +129,7 @@ void main() {
     float along = clamp((vPx.x + vHalf.x) / (2.0 * vHalf.x), 0.0, 1.0);
     float width = unit * (0.25 + 0.75 * along);
     float ends = clamp(0.5 + vHalf.x - abs(vPx.x), 0.0, 1.0);
-    light = exp(-pow(vPx.y / width, 2.0) * 2.0) * along * along * ends;
+    light = exp(-2.0 * vPx.y * vPx.y / (width * width)) * along * along * ends;
     solid = 0.5 * light;
   } else if (kind == 12) {
     d = (abs(vPx.x) + abs(vPx.y) - unit) * 0.7071;
@@ -142,7 +142,8 @@ void main() {
     d = (1.0 - field) * 8.0 / 44.0 * 2.0 * unit;
     float stroke = max(0.115 * unit, 0.9);
     solid = clamp(0.5 + stroke - d, 0.0, 1.0);
-    ink = 0.85 * (1.0 - smoothstep(0.1 * unit, 0.4 * unit + 1.0, d - stroke));
+    // Gone before the end of the cell (d = 0.36 unit), or its square outline would show.
+    ink = 0.85 * (1.0 - smoothstep(0.05 * unit, 0.24 * unit, d - stroke));
     d = 1e3;
   } else if (kind == 15) {
     // Gauge: a dark slot, filled from the left up to param.

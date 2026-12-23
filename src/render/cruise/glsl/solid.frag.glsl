@@ -32,6 +32,19 @@ void main() {
     c = paint * (0.22 + 0.95 * key) + paint * uFill * 0.4 * back + vTint.rgb * 0.7 * rim;
     float lamp = smoothstep(0.26, 0.12, length(vLocal - vec3(0.0, 0.62, 0.0)));
     c += vec3(1.0, 0.45, 0.12) * lamp * (1.0 + 5.0 * step(0.5, fract(uTime * 1.5 + vCenter.x)));
+  } else if (vTint.w > 2.5) {
+    // Wreck: scuffed plates, a few windows still lit, and edges that glow where it broke.
+    vec3 q = vLocal * 9.0;
+    vec3 seam = abs(fract(q) - 0.5);
+    float plate = 0.75 + 0.5 * valueNoise(floor(q) * 1.7);
+    float groove = smoothstep(0.5, 0.44, max(seam.x, max(seam.y, seam.z)));
+    float soot = fbm(vLocal * 2.6, 4);
+    vec3 paint = vTint.rgb * plate * mix(0.35, 1.1, soot) * mix(0.45, 1.0, groove);
+    c = paint * (0.08 + 1.3 * key) + paint * uFill * (0.25 + 0.9 * back) + 0.35 * rim * uKey;
+    float lit = step(0.86, valueNoise(floor(vLocal * 22.0) * 3.1));
+    c += vec3(1.0, 0.72, 0.35) * lit * 2.4 * groove;
+    float torn = smoothstep(0.62, 0.82, fbm(vLocal * 3.3 + 7.0, 3));
+    c += uHazard * torn * (1.6 + 0.6 * sin(uTime * 2.3 + vLocal.x * 9.0));
   } else {
     c = vTint.rgb * (0.16 + 1.0 * key + 1.5 * pow(key, 12.0)) + vTint.rgb * uFill * (0.3 + back) + 0.6 * rim * uKey;
   }

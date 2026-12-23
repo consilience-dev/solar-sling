@@ -1,4 +1,4 @@
-import type { WebGLRenderer } from 'three';
+import type { InstancedBufferGeometry, Mesh, WebGLRenderer } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { transit } from '@/sim';
 import { registerBodyView } from '../bodies/registry';
@@ -127,5 +127,21 @@ describe('TransitView', () => {
     view.update(prev, curr, frame, [], null, path, 0);
     expect(setSpin).toHaveBeenCalledTimes(1);
     expect(setSpin.mock.calls[0]![0]).toBeCloseTo(beam.phase0 + beam.angVel * (prev.t + 0.1), 9);
+  });
+
+  it('plays the crash out after the sim has stopped', async () => {
+    const view = makeView();
+    await view.load(fxSunlike);
+    const s = launch(fxSunlike, { x: 0, y: -200, w: 0.5, bearing: 0 });
+    s.outcome = 'destroyed';
+    const glyphs = () =>
+      (view.scene.getObjectByName('glyphs') as Mesh<InstancedBufferGeometry>).geometry
+        .instanceCount;
+    view.update(s, s, frame, [], null, path, 0);
+    const calm = glyphs();
+    view.update(s, s, frame, [{ type: 'collision', body: 0, x: 0, y: -200 }], null, path, 0);
+    expect(glyphs()).toBeGreaterThan(calm);
+    for (let i = 0; i < 90; i++) view.update(s, s, frame, [], null, path, 0);
+    expect(glyphs()).toBe(calm);
   });
 });
