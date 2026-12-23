@@ -6,6 +6,7 @@ import type { AudioParams } from '@/contracts/view';
 import { clamp, tanh } from '@/core/dmath';
 import { ARRANGEMENTS, type MusicMode } from '../compose';
 import type { AudioEngine } from '../engine';
+import type { FlightParams } from '../layers';
 import { EVENT_SOUNDS, soundId, type UiSound } from '../sfx';
 
 export type ScenarioKind = 'sfx' | 'layer' | 'music' | 'mix';
@@ -27,7 +28,7 @@ const QUIET: AudioParams = {
   hunger: 0,
   dwPreview: 0,
 };
-export const params = (p: Partial<AudioParams>): AudioParams => ({
+export const params = (p: Partial<FlightParams>): FlightParams => ({
   ...QUIET,
   beta: tanh(p.w ?? 0),
   ...p,
@@ -112,6 +113,22 @@ const ui = (name: UiSound): Scenario => ({
 
 const layers: Scenario[] = [
   {
+    // One turn each on a small, medium and big sling. The swell must top out mid-turn: 1.5, 4.5, 7.5 s.
+    name: 'tether-first-turn',
+    kind: 'layer',
+    seconds: 9,
+    drive: (e, t) => {
+      e.setMode('transit');
+      e.setVolumes({ master: 1, music: 0, sfx: 1 });
+      const turn = t % 3;
+      const on = turn > 0.25 && turn < 2.75;
+      const dwBest = [0.1, 0.25, 0.5][Math.min(Math.floor(t / 3), 2)]!;
+      const angle = ((turn - 0.25) / 2.5) * 2 * Math.PI;
+      const dwPreview = dwBest * (0.5 - 0.5 * Math.cos(angle));
+      e.setParams(params(on ? { w: 0.3, tetherOmega: 2.5, dwPreview, dwBest } : { w: 0.3 }));
+    },
+  },
+  {
     // Three turns around a planet: pitch climbs, and the hum blooms each time the gain peaks.
     name: 'tether-sweep',
     kind: 'layer',
@@ -126,6 +143,7 @@ const layers: Scenario[] = [
           w: 0.6,
           tetherOmega: on ? 1 + 5 * k : 0,
           dwPreview: on ? 0.35 * k * (0.5 - 0.5 * Math.cos(k * 6 * Math.PI)) : 0,
+          dwBest: 0.35 * k,
           tetherHeat: k,
         }),
       );
@@ -247,7 +265,7 @@ const flight: Scenario = {
     e.setMode('transit');
     const events: GameEvent[] = [];
     let w = 0.6;
-    let sling: Partial<AudioParams> = {};
+    let sling: Partial<FlightParams> = {};
     for (const [i, s] of FLIGHT_SLINGS.entries()) {
       if (hits(s.from, t, dt))
         events.push({ type: 'tetherEngage', body: i, radius: 25 - 5 * i, wRel: w });
@@ -264,7 +282,12 @@ const flight: Scenario = {
       if (t >= s.to) w += 0.45;
       if (t >= s.from && t < s.to) {
         const k = (t - s.from) / (s.to - s.from);
-        sling = { tetherOmega: 2.4 + i * 0.8, dwPreview: 0.35 * k * k, tetherHeat: k * 0.7 };
+        sling = {
+          tetherOmega: 2.4 + i * 0.8,
+          dwPreview: 0.35 * k * k,
+          dwBest: 0.35,
+          tetherHeat: k * 0.7,
+        };
       }
       for (let p = 0; p < 5; p++)
         if (hits(s.to + 1 + p * 0.28, t, dt))
@@ -291,6 +314,7 @@ const mix: Scenario[] = [
           w: 3,
           tetherOmega: 5,
           dwPreview: 0.3,
+          dwBest: 0.3,
           tetherHeat: 0.9,
           heat: 0.9,
           danger: 1,

@@ -1,15 +1,19 @@
 import type { GameEvent } from '@/contracts/events';
 import type { RegionId } from '@/contracts/galaxy';
-import type { AudioApi, AudioParams, GameMode } from '@/contracts/view';
+import type { AudioApi, GameMode } from '@/contracts/view';
 import { AudioEngine, type Volumes } from './engine';
+import type { FlightParams } from './layers';
 import type { UiSound } from './sfx';
 
+export type { FlightParams } from './layers';
 export type { UiSound } from './sfx';
 
 const TUNING = { tickMs: 40 };
 
 /** The shared contract plus what the music and the menus need. */
 export interface GameAudio extends AudioApi {
+  /** Pass `dwBest` while tethered, so the hum peaks at the true best moment to let go. */
+  setParams(p: FlightParams): void;
   playUi(name: UiSound): void;
   /** Region the ship is in; picks the key and mood of the music from the next bar. */
   setRegion(region: RegionId): void;
@@ -80,7 +84,7 @@ export function createAudio(): GameAudio {
     handleEvents(events: readonly GameEvent[]) {
       if (events.length > 0 && ctx?.state === 'running') engine?.handleEvents(events);
     },
-    setParams(p: AudioParams) {
+    setParams(p: FlightParams) {
       if (ctx?.state === 'running') engine?.setParams(p);
     },
     suspend() {

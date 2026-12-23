@@ -22,9 +22,13 @@ const TUNING = {
     brightHz: 2600,
     /** The harmony voice that blooms at the sweet spot. */
     shimmerLevel: 0.5,
-    /** Smallest peak gain treated as worth singing about. */
-    peakFloor: 0.22,
-    swellPower: 2.2,
+    /** Used only when the app does not say what the best gain on this circle is. */
+    unknownPeakFloor: 0.22,
+    /** High, so the bloom narrows around the best moment. */
+    swellPower: 4,
+    /** A sling with this much to gain swells fully; tiny ones still bloom, but down to `smallest`. */
+    fullSling: 0.35,
+    smallest: 0.45,
     verb: 0.35,
     wobbleHz: [3, 12] as const,
     wobbleDepth: 0.4,
@@ -36,11 +40,17 @@ const TUNING = {
   hunger: { from: 0.8, gapSeconds: 11, starvingGapSeconds: 6 },
 };
 
-/** 0..1: how near the best release is, given the best preview seen on this tether so far. */
-export const sweetness = (dwPreview: number, bestSoFar: number): number => {
-  const peak = Math.max(bestSoFar, TUNING.hum.peakFloor);
-  return clamp(dwPreview / peak, 0, 1) ** TUNING.hum.swellPower;
-};
+export interface FlightParams extends AudioParams {
+  /**
+   * Best rapidity gain reachable on the current tether circle: `ReleasePreview.wBest` minus the
+   * rapidity at engage. Without it the hum can only guess, and blooms early on a first turn.
+   */
+  dwBest?: number;
+}
+
+/** 0..1, reaching 1 exactly when the gain on offer equals the best one. */
+export const sweetness = (dwPreview: number, dwBest: number): number =>
+  dwBest > 0 ? clamp(dwPreview / dwBest, 0, 1) ** TUNING.hum.swellPower : 0;
 
 export const humHz = (omega: number): number =>
   TUNING.hum.baseHz *
@@ -48,7 +58,8 @@ export const humHz = (omega: number): number =>
 
 /** Moves an AudioParam only when the target really changed, so idle frames cost nothing. */
 class Follow {
-  private last = Number.NaN;
+  /** Current target. */
+  last = Number.NaN;
   constructor(
     private readonly param: AudioParam,
     private readonly tau = TUNING.slew,
@@ -155,17 +166,19 @@ export class Layers {
     this.hissGain = new Follow(hissGain.gain, TUNING.slowSlew);
   }
 
-  set(p: AudioParams, now: number, flying: boolean): void {
+  set(p: FlightParams, now: number, flying: boolean): void {
     const h = TUNING.hum;
     const omega = Math.abs(p.tetherOmega);
     if (flying && omega > 0) {
       this.bestPreview = Math.max(this.bestPreview, p.dwPreview);
-      const sweet = sweetness(p.dwPreview, this.bestPreview);
+      const best = p.dwBest ?? Math.max(this.bestPreview, h.unknownPeakFloor);
+      const sweet = sweetness(p.dwPreview, best);
+      const size = h.smallest + (1 - h.smallest) * clamp(best / h.fullSling, 0, 1);
       const hz = humHz(omega);
       this.humPitch.forEach((f, i) => {
         f.to(hz * this.ratios[i]!, now);
       });
-      this.humGain.to(h.level + h.swellLevel * sweet, now);
+      this.humGain.to(h.level + h.swellLevel * size * sweet, now);
       this.humTone.to(h.dullHz + hz + (h.brightHz - h.dullHz) * sweet, now);
       this.shimmer.to(h.shimmerLevel * sweet, now);
       const hot = smoothstep(h.wobbleFrom, 1, p.tetherHeat);
@@ -187,6 +200,11 @@ export class Layers {
 
     this.danger = flying ? p.danger : 0;
     this.hunger = flying ? p.hunger : 0;
+  }
+
+  /** Where the hum's volume is heading. */
+  get humLevel(): number {
+    return this.humGain.last;
   }
 
   tick(now: number): void {
