@@ -42,7 +42,8 @@ const RACE_MAY_IMPORT = [
     'ui/tokens.css',
   ],
   ...[
-    'render/bodies/star/',
+    'render/bodies/',
+    'render/post/',
     'render/core/',
     'render/cruise/',
     'render/relativity/',

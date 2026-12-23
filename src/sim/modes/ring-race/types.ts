@@ -62,7 +62,6 @@ type HandState =
   | 'dodgeSafe'
   | 'boostWasDown'
   | 'hangV'
-  | 'gas'
   | 'landing'
   | 'landed'
   | 'landedAt'

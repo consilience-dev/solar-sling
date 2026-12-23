@@ -7,6 +7,7 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
+import type { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import fieldFrag from './glsl/field.frag.glsl?raw';
 import fieldVert from './glsl/field.vert.glsl?raw';
@@ -98,6 +99,7 @@ export class BellyField extends FieldShell {
 /** What brakes the ship in a stall: it stands against the travel, wherever the nose points. */
 export class StallDish extends FieldShell {
   private readonly way = new Vector3(0, 0, -1);
+  private readonly through = new Vector3();
   private last = 0;
   /** How long the whole stall is, s. */
   private whole = 0;
@@ -107,13 +109,18 @@ export class StallDish extends FieldShell {
   }
 
   /** `left` is what is left of the stall, s. */
-  update({ position, velocity, course }: FlightPose, left: number): void {
+  update({ position, velocity }: FlightPose, left: number, gas: Readonly<momentum.Dir>): void {
     const { wide, deep, away, opens, fades, still } = TUNING.dish;
     const { object, way } = this;
     // It keeps the side that it opened on: at the end there is no travel left to tell.
     if (left > this.last) {
       this.whole = left;
-      if (velocity.length() > still) way.copy(course);
+      // A stall is drag on the gas that the ship is in, so it stands against the way through that.
+      const through = this.through.copy(velocity);
+      through.x -= gas[0];
+      through.y -= gas[1];
+      through.z += gas[2];
+      if (through.length() > still) way.copy(through.normalize());
     }
     this.last = left;
     object.visible = left > 0;
