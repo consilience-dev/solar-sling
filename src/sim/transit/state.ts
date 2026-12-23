@@ -23,6 +23,15 @@ const TUNING = {
 export interface SimState extends TransitState {
   /** Contracts v6: while Free, the body `tSweep` still counts for, or -1. Declared here until v6 lands. */
   sweepBody: number;
+  /** Contracts v7: smallest radius reached on this visit, rapidity wound up on this tether, medal progress. */
+  visitMinR: number;
+  windUp: number;
+  dwEarned: number;
+  /** Contracts v7: per body, the best gain of one swing around it. `dwEarned` is the sum. */
+  bodyBest: number[];
+  /** Contracts v7: pickup chain. Always 0 until the combo rules are built. */
+  combo: number;
+  comboTimer: number;
   /** Body cache for time `t`, see bodies.ts for the layout. */
   _bodies: Float64Array;
   /** 1 once a flare event has hit. Events of all 'flare' hazards concatenated in hazard order. */
@@ -30,6 +39,8 @@ export interface SimState extends TransitState {
   /** Per body: ticks spent in the open scoop window and the amount gained in it. */
   _scoopTicks: Float64Array;
   _scoopGain: Float64Array;
+  /** The part of `windUp` that the `maxW` limit cut off. */
+  _windCut: number;
   /** sinh of the rapidity floor and cap. */
   _pMin: number;
   _pMax: number;
@@ -82,6 +93,12 @@ function blank(spec: SystemSpec, stats: ShipStats, balance: BalanceConfig): SimS
     tWIn: 0,
     tSweep: 0,
     sweepBody: -1,
+    visitMinR: 0,
+    windUp: 0,
+    dwEarned: 0,
+    bodyBest: new Array<number>(bodies).fill(0),
+    combo: 0,
+    comboTimer: 0,
     anchorWasDown: false,
     anchorArmed: false,
     boostWasDown: false,
@@ -111,6 +128,7 @@ function blank(spec: SystemSpec, stats: ShipStats, balance: BalanceConfig): SimS
     _flareHit: new Uint8Array(flares),
     _scoopTicks: new Float64Array(bodies),
     _scoopGain: new Float64Array(bodies),
+    _windCut: 0,
     _pMin: 0,
     _pMax: 0,
   };
@@ -184,6 +202,13 @@ export function copyInto(target: TransitState, source: TransitState): void {
   dst.tWIn = src.tWIn;
   dst.tSweep = src.tSweep;
   dst.sweepBody = src.sweepBody;
+  dst.visitMinR = src.visitMinR;
+  dst.windUp = src.windUp;
+  dst.dwEarned = src.dwEarned;
+  dst.bodyBest.length = src.bodyBest.length;
+  for (let i = 0; i < src.bodyBest.length; i++) dst.bodyBest[i] = src.bodyBest[i]!;
+  dst.combo = src.combo;
+  dst.comboTimer = src.comboTimer;
   dst.anchorWasDown = src.anchorWasDown;
   dst.anchorArmed = src.anchorArmed;
   dst.boostWasDown = src.boostWasDown;
@@ -215,6 +240,7 @@ export function copyInto(target: TransitState, source: TransitState): void {
   dst._flareHit = copyArray(dst._flareHit, src._flareHit);
   dst._scoopTicks = copyArray(dst._scoopTicks, src._scoopTicks);
   dst._scoopGain = copyArray(dst._scoopGain, src._scoopGain);
+  dst._windCut = src._windCut;
   dst._pMin = src._pMin;
   dst._pMax = src._pMax;
 }
@@ -225,7 +251,8 @@ export function clone(s: TransitState): TransitState {
   return copy;
 }
 
-export function result(s: TransitState): TransitResult {
+export function result(state: TransitState): TransitResult & Pick<SimState, 'dwEarned'> {
+  const s = state as SimState;
   if (s.outcome === null) throw new Error('transit: result() called before the stage ended');
   return {
     outcome: s.outcome,
@@ -242,6 +269,7 @@ export function result(s: TransitState): TransitResult {
     collected: { ...s.collected },
     perfects: s.perfects,
     pickupCount: s.pickupCount,
+    dwEarned: s.dwEarned,
   };
 }
 
@@ -270,6 +298,7 @@ export function hash(state: TransitState): number {
   let h = mixAll(FNV_BASIS, [
     ...[s.tick, s.t, s.x, s.y, s.px, s.py, s.w, s.bearing, s.mode],
     ...[s.tBody, s.tRadius, s.tAngle, s.tDir, s.tWRel, s.tWIn, s.tSweep, s.sweepBody],
+    ...[s.visitMinR, s.windUp, s.dwEarned, s._windCut, s.combo, s.comboTimer],
     ...[Number(s.anchorWasDown), Number(s.anchorArmed), Number(s.boostWasDown)],
     ...[s.cooldown, s.invuln, s.stun, s.heat, s.bumpersLeft, s.dockTimer],
     ...[s.properSeconds, s.rationsUsed, s.damageTaken, s.tethers, s.bestSling, s.dwGained],
@@ -278,6 +307,7 @@ export function hash(state: TransitState): number {
   ]);
   h = mixResources(h, s.res);
   h = mixResources(h, s.collected);
+  h = mixAll(h, s.bodyBest);
   h = mixAll(h, s.pickupTaken);
   h = mixAll(h, s.rockGone);
   h = mixAll(h, s.hazardFlag);
