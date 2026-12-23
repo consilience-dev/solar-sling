@@ -38,6 +38,7 @@ import {
 } from './kit';
 import {
   between,
+  chainFallback,
   corewardLine,
   laneOffset,
   outwardLine,
@@ -309,7 +310,7 @@ function meetShoved(d: Draft, rng: Rng, planet: BodySpec, lane: 1 | -1): void {
 const orbiterTarget = (p: GenParams): number =>
   TUNING.headroom * gainTarget(p) + TUNING.shell.kickGain * p.dwPar;
 
-function generate(rng: Rng, p: GenParams): SystemSpec {
+function layOut(rng: Rng, p: GenParams): SystemSpec | null {
   const { tier } = p.node;
   const t = TUNING;
   const { calm, tight, spread } = t.radius;
@@ -331,7 +332,7 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
       return loose;
     },
   });
-  if (!chains) return fallback(p);
+  if (!chains) return null;
 
   const speeds = [rng.range(...t.shell.speed), rng.range(...t.shell.speed)];
   addShells(d, core, rng.range(...t.shell.start), speeds, rng.range(...t.shell.second.delay));
@@ -350,8 +351,12 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   return finish(d);
 }
 
+const generate = (rng: Rng, p: GenParams): SystemSpec => layOut(rng, p) ?? fallback(p);
+
+const fallback = (p: GenParams): SystemSpec => chainFallback(p, layOut, plain);
+
 /** The knots start further round, until no lane destroys a ship that does nothing. */
-const fallback = (p: GenParams): SystemSpec => turnUntilSurvivable(p, (turn) => fixed(p, turn));
+const plain = (p: GenParams): SystemSpec => turnUntilSurvivable(p, (turn) => fixed(p, turn));
 
 function fixed(p: GenParams, turn: number): SystemSpec {
   const f = TUNING.fallback;
