@@ -65,6 +65,15 @@ const TUNING = {
 
 const STEPS = ['coast', 'swing', 'steer', 'sweep', 'medal', 'exit'] as const;
 type Step = (typeof STEPS)[number];
+/** Where the lesson goes on when not even the crew can fly a step here. */
+const SKIP_TO: Record<Step, Step | null> = {
+  coast: 'steer',
+  swing: 'steer',
+  steer: 'medal',
+  sweep: 'medal',
+  medal: 'exit',
+  exit: null,
+};
 const CONTROL: Record<Step, Control | null> = {
   coast: null,
   swing: 'anchor',
@@ -355,24 +364,43 @@ export class SwingLesson {
   }
 
   private retry(s: TransitState, note: LessonNoteId): boolean {
-    // Even with the crew flying it does not work out, so this system is not one to learn in.
-    if (this.demo || this.isLocked) {
-      this.done = true;
-      return false;
-    }
+    // Even with the crew flying it does not work out.
+    if (this.demo || this.isLocked) return this.skipStep(s);
     this.misses += this.touched ? 1 : TUNING.idleWeight;
     this.sim.copyInto(s, this.checkpoint);
     s.events.length = 0;
     this.startTry();
     this.say(note, 'bad');
     if (!this.isSwing) this.isLocked = this.misses >= TUNING.demoAfter;
-    if (this.isSwing && this.misses >= TUNING.ghostAfter)
-      this.ghost ??= solveSwing(this.sim, s, this.goal(s));
+    if (this.isSwing && this.misses >= TUNING.ghostAfter) this.ghost ??= this.solve(s);
     if (this.isSwing && this.misses >= TUNING.demoAfter) {
+      if (!this.ghost) return this.skipStep(s);
       this.demo = this.ghost;
-      this.done = this.demo === null;
       this.say('watch', 'neutral');
     }
+    return true;
+  }
+
+  /** The swing the card asks for, or else any swing around that planet. */
+  private solve(s: TransitState): Swing | null {
+    const goal = this.goal(s);
+    return (
+      solveSwing(this.sim, s, goal) ??
+      solveSwing(this.sim, s, { ...goal, minSweep: 0, radius: null })
+    );
+  }
+
+  /** Goes back to before the step and on to the next one, so that the rest of the lesson is still taught. */
+  private skipStep(s: TransitState): boolean {
+    const next = SKIP_TO[this.step];
+    if (!next) {
+      this.done = true;
+      return false;
+    }
+    this.sim.copyInto(s, this.checkpoint);
+    s.events.length = 0;
+    this.note = null;
+    this.begin(next, s);
     return true;
   }
 
