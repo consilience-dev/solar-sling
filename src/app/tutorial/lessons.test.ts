@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DT, type LegLandmark, ShipMode, type TransitState } from '@/contracts';
 import { cruise } from '@/sim';
-import { lootAround } from './pilot';
+import { lootAround, lootRadius } from './pilot';
 import { lessonBodies } from './swing-lesson';
 import { flyHome, homeState, type Player, setUp, sim, TICK_SECONDS } from './test-kit';
 
@@ -11,7 +11,9 @@ const perfect: Player = (input, prompt, s) => {
   else if (prompt?.line === 'grabLoot') input.anchor = true;
   else if (s.mode === ShipMode.Tethered) input.anchor = !prompt?.now;
   // Two keys: in, out, or nothing.
-  if (prompt?.line === 'reel') input.reel = s.tRadius > 11.5 ? 1 : s.tRadius < 10.5 ? -1 : 0;
+  if (prompt?.line !== 'reel') return;
+  const wanted = lootRadius(lootAround(s, s.tBody))!;
+  input.reel = s.tRadius > wanted + 0.5 ? 1 : s.tRadius < wanted - 0.5 ? -1 : 0;
 };
 const idle: Player = () => {};
 
@@ -117,18 +119,20 @@ describe('the first system', () => {
     const kit = setUp();
     const trip = flyHome(kit, perfect);
     const { second } = lessonBodies(trip.state.spec)!;
-    expect(lootAround(homeState(), second.id).length).toBeGreaterThan(0);
-    expect(lootAround(trip.state, second.id)).toHaveLength(0);
+    const before = lootAround(homeState(), second.id).length;
+    const swept = before - lootAround(trip.state, second.id).length;
+    expect(swept).toBeGreaterThan(1);
+    expect(swept).toBeGreaterThanOrEqual(Math.min(5, before));
     expect(trip.prompts.some((p) => p.control === 'reel')).toBe(true);
     expect(trip.prompts.some((p) => p.note === 'sweptLoot')).toBe(true);
   });
 
-  it('sends a player who never reels back for the loot once, and no more', () => {
-    const lazy: Player = (input, prompt, s) => {
+  it('sends a player who keeps the line too long back for the loot once, and no more', () => {
+    const wide: Player = (input, prompt, s) => {
       perfect(input, prompt, s);
-      input.reel = 0;
+      input.reel = -1;
     };
-    const trip = flyHome(setUp(), lazy);
+    const trip = flyHome(setUp(), wide);
     expect(trip.rewinds).toBe(1);
     expect(trip.prompts.some((p) => p.note === 'missedLoot')).toBe(true);
     expect(trip.state.outcome).toBe('exited');

@@ -31,7 +31,7 @@ export const LESSON_LINES = {
   },
   reel: {
     speaker: 'pilot',
-    text: 'Reel in to the loot and fly along it. Every piece in a row is worth more.',
+    text: 'Fly along the loot and grab five in a row. A longer line keeps the spin slow.',
   },
   releaseCore: {
     speaker: 'navigator',
@@ -47,11 +47,11 @@ export const LESSON_LINES = {
   },
   upgrade: {
     speaker: 'hungry',
-    text: 'Shopping! Pick one upgrade. Everything we found out there is money.',
+    text: 'Pick one, it is free! A better medal means more to choose from.',
   },
   map: {
     speaker: 'navigator',
-    text: 'Pick the next stop. Check how much speed it offers, and how much trouble.',
+    text: 'Pick the next stop. More speed on offer usually means more trouble.',
   },
   flightSteer: {
     speaker: 'pilot',

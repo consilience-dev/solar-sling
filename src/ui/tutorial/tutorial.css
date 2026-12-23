@@ -138,11 +138,37 @@
 }
 
 /* The shop and the map use the whole screen, so the card is a strip along the top. */
+/* Over a menu: one line at the bottom edge, which both the map and the shop leave free. */
 .tut-layer:is([data-mode="map"], [data-mode="upgrade"]) {
-  top: calc(var(--edge-y) + 8 * var(--u));
+  top: auto;
+  bottom: calc(6 * var(--u));
   left: 50%;
-  width: min(92vw, calc(470 * var(--u) + 60px));
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--edge-x));
   transform: translateX(-50%);
+
+  & .tut-card,
+  & .tut-body {
+    align-items: center;
+  }
+  & .tut-card {
+    padding: var(--s-1) var(--s-4);
+  }
+  & .tut-card > svg {
+    width: calc(30 * var(--u));
+    height: auto;
+  }
+  & .tut-body {
+    display: flex;
+    gap: var(--s-4);
+  }
+  & .tut-foot {
+    margin: 0;
+    flex: none;
+  }
+  & .tut-steps {
+    display: none;
+  }
 }
 
 /* Flight school */

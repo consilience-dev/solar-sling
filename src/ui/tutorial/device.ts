@@ -12,7 +12,7 @@ export type Device = 'desk' | 'pad' | 'touch';
 /** Key or gesture names for each control. An empty list means the device has no such control. */
 export const CONTROL_KEYS: Record<Control, Record<Device, readonly string[]>> = {
   anchor: { desk: ['Space', 'Left mouse'], pad: ['A'], touch: ['Finger down'] },
-  reel: { desk: ['W S', 'Wheel'], pad: ['Right stick'], touch: ['Drag up or down'] },
+  reel: { desk: ['W in', 'S out', 'Wheel'], pad: ['Right stick'], touch: ['Drag up or down'] },
   steer: { desk: ['A D', '← →'], pad: ['Left stick'], touch: [] },
   flightSteer: { desk: ['Mouse', 'WASD'], pad: ['Left stick'], touch: ['Drag'] },
   boost: { desk: ['Shift', 'Right mouse'], pad: ['X'], touch: [] },
