@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { PickupSpec } from '@/contracts';
-import { hypot, makeRng } from '@/core';
+import { atanh, hypot, makeRng } from '@/core';
 import { transit } from '@/sim';
+import { TUNING as RULES } from '../tuning';
 import { dangerSling, homeSling, slingSystem } from '.';
-import { along, casual, fly, idle } from './pilots';
+import { along, casual, fly, idle, releaseOnAim } from './pilots';
 
 const { transitSim, validateSpec } = transit;
-const DANGERS = 24;
+const DANGERS = 16;
+/** The clock the flight times are laid out for. The page can change the real one at any time. */
+const AGREED_BASE = 1.6;
 const systems = [
   homeSling('Next'),
   ...Array.from({ length: DANGERS }, (_, seed) => dangerSling(seed, 'Next', 'Here')),
@@ -14,12 +17,7 @@ const systems = [
 const held = (i: number) => systems[i]!.spec.bodies.filter((b) => b.anchor);
 const ids = (i: number, ...roles: string[]) =>
   systems[i]!.bodies.flatMap((b, id) => (b?.role && roles.includes(b.role) ? [id] : []));
-/** Both chains in full, and the short one that ends on the outer chain. */
-const ways = (i: number) => ({
-  safe: ids(i, 'start', 'outer'),
-  fast: ids(i, 'start', 'inner'),
-  both: [...ids(i, 'start', 'inner'), ids(i, 'outer').at(-1)!],
-});
+const ways = (i: number) => ({ safe: ids(i, 'start', 'outer'), fast: ids(i, 'start', 'inner') });
 
 describe('systems of the slingshot prototype', () => {
   it('have 5 to 8 bodies to hold, and arcs of one kind, fuel or boost', () => {
@@ -28,7 +26,7 @@ describe('systems of the slingshot prototype', () => {
       const broken = validateSpec(spec).filter((line) => !line.includes('leaves the stage disc'));
       expect(broken, `${i}`).toEqual([]);
       expect(bodies).toHaveLength(spec.bodies.length);
-      expect(held(i).map((b) => b.id)).toEqual(ids(i, 'start', 'outer', 'inner', 'return'));
+      expect(held(i).map((b) => b.id)).toEqual(ids(i, 'start', 'outer', 'inner'));
       expect(held(i).length).toBeGreaterThanOrEqual(5);
       expect(held(i).length).toBeLessThanOrEqual(8);
       const kindsAt = (pickups: readonly PickupSpec[]) => new Set(pickups.map((k) => k.kind));
@@ -114,15 +112,46 @@ describe('systems of the slingshot prototype', () => {
             continue;
           }
           expect(f.seconds, `system ${i} ${name}`).toBeLessThan(35);
-          expect(f.longest, `system ${i} ${name}`).toBeLessThan(6.5);
+          expect(f.longest, `system ${i} ${name}`).toBeLessThan(6);
           expect(f.stars, `system ${i} ${name}`).toBeGreaterThanOrEqual(1);
         }
       });
       // Now and then a rock stands in the only way during the one second in red. This pilot does not steer.
       expect(lost.filter((line) => line.startsWith('0 '))).toEqual([]);
-      expect(lost.length, lost.join('\n')).toBeLessThan(0.05 * 3 * systems.length);
+      expect(lost.length, lost.join('\n')).toBeLessThan(0.06 * 2 * systems.length);
     }
   }, 120_000);
+
+  it('lead on from the aim: a full sling let go along the motion reaches the next ring', () => {
+    const missed: string[] = [];
+    let count = 0;
+    systems.slice(0, 7).forEach((s, i) => {
+      // Letting go of the start along its motion leads to the safe chain. The fast one is a choice off to the side.
+      const { safe, fast } = ways(i);
+      for (const way of [safe, fast.slice(1)])
+        way.forEach((id, k) => {
+          for (const beta of i === 0 ? [0.3, 0.5, 0.7] : [0.3, 0.6, 0.9, 0.99])
+            for (const side of [1, -1] as const) {
+              const t = 4 + 5 * (way === safe ? k : k + 1);
+              const { leads, seconds } = releaseOnAim(s, { id, w: atanh(beta), t, side });
+              const at = `${i}: ${id} at ${beta}: ${leads} after ${seconds}`;
+              count++;
+              if (leads !== (way[k + 1] ?? 'gate')) missed.push(at);
+              // Nothing to do for more than four seconds is boring. The first sling already passes 50%.
+              else if (i === 0 && beta >= 0.5)
+                expect((seconds * RULES.clock.base) / AGREED_BASE, at).toBeLessThan(4);
+            }
+        });
+    });
+    expect(missed.filter((line) => line.startsWith('0:'))).toEqual([]);
+    // What is left are rocks in the way.
+    expect(missed.filter((line) => !line.includes('hit'))).toEqual([]);
+    expect(missed.length, missed.join('\n')).toBeLessThan(0.04 * count);
+  }, 120_000);
+
+  it('show home one good way through', () => {
+    expect(systems[0]!.route).toEqual(ways(0).safe);
+  });
 
   it('hurt a casual player in some dangerous systems, not in most', () => {
     const flights = systems

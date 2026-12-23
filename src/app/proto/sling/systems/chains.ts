@@ -4,20 +4,22 @@ import type { Place } from './layout';
 
 const DEG = PI / 180;
 
-/** Slightly to the side the outer chain comes from, so that both chains end facing it. */
-export const GATE_BEARING = -10 * DEG;
+export const GATE_BEARING = 0;
 
 const TUNING = {
   /** Angles are degrees round the star, 0 to the right, -90 where the ship comes in. */
-  /** The first ring reaches this close to where the ship comes in, su. */
-  start: { angle: -86, lean: 20, fromRim: 90 },
-  outer: { angles: [-43, 3, 50], leans: [21, 21, 0], values: [0.2, 0.2, 0.25] },
-  inner: { angles: [-34, 27], leans: [21, 0], values: [0.3, 0.35], closer: 18 },
-  back: { angle: 192, lean: 21, closer: 20 },
-  backValue: 0.2,
+  start: { angle: -86, lean: 23, fromRim: 90 },
+  outer: { angles: [-40, 9, 58], leans: [24, 24, 0], values: [0.2, 0.2, 0.25] },
+  inner: {
+    angles: [-132, -182, -230],
+    leans: [25, 19, -24],
+    /** Distance from the star beyond that of the chain, su. */
+    out: [8, 0, 12],
+    values: [0.3, 0.3, 0.35],
+  },
   ring: { outer: 48, inner: 43 },
   /** Seconds of system time at which a ship at an ordinary pace is there. */
-  at: { start: 3, outer: [8, 13, 18], inner: [8, 13], back: 20 },
+  at: { start: 3, chain: [8, 13, 18] },
 };
 
 export interface ChainPlan {
@@ -28,11 +30,14 @@ export interface ChainPlan {
   inner: number;
   /** What the first body pays. */
   first: number;
-  /** What the seven bodies are: start, outer chain, inner chain, the one on the empty side. */
+  /** What the seven bodies are: start, outer chain, inner chain. */
   looks: ReadonlyArray<Place['look']>;
   /** Shifts a body along its circle, rad. */
   nudge?: () => number;
 }
+
+/** The start and the outer chain, in order, among the places below. */
+export const SAFE_ROUTE = [0, 1, 2, 3];
 
 const ARCS: Array<Place['arc']> = [
   undefined,
@@ -46,53 +51,40 @@ const ARCS: Array<Place['arc']> = [
   undefined,
 ];
 
-export function twoChains({
-  radius,
-  first,
-  outer,
-  inner,
-  looks,
-  nudge = () => 0,
-}: ChainPlan): Place[] {
+export function twoChains(plan: ChainPlan): Place[] {
+  const { radius, first, outer, inner, looks, nudge = () => 0 } = plan;
   const t = TUNING;
-  const wide = { r: outer, ring: t.ring.outer };
-  const near = { ring: t.ring.inner };
   const places: Array<Omit<Place, 'look' | 'arc'>> = [
     {
-      ...wide,
       role: 'start',
       r: radius - t.start.fromRim,
+      ring: t.ring.outer,
       value: first,
       at: t.at.start,
       angle: t.start.angle * DEG,
+      turns: 1,
       lean: t.start.lean * DEG,
     },
     ...t.outer.angles.map((angle, i) => ({
-      ...wide,
       role: 'outer' as const,
+      r: outer,
+      ring: t.ring.outer,
       value: t.outer.values[i]!,
-      at: t.at.outer[i]!,
+      at: t.at.chain[i]!,
       angle: angle * DEG + nudge(),
+      turns: 1 as const,
       lean: t.outer.leans[i]! * DEG,
     })),
     ...t.inner.angles.map((angle, i) => ({
-      ...near,
       role: 'inner' as const,
-      r: inner - i * t.inner.closer,
+      r: inner + t.inner.out[i]!,
+      ring: t.ring.inner,
       value: t.inner.values[i]!,
-      at: t.at.inner[i]!,
+      at: t.at.chain[i]!,
       angle: angle * DEG + nudge(),
+      turns: -1 as const,
       lean: t.inner.leans[i]! * DEG,
     })),
-    {
-      ...wide,
-      r: outer - t.back.closer,
-      role: 'return',
-      value: t.backValue,
-      at: t.at.back,
-      angle: t.back.angle * DEG,
-      lean: t.back.lean * DEG,
-    },
   ];
   return places.map((place, i) => ({ ...place, look: looks[i % looks.length]!, arc: ARCS[i] }));
 }

@@ -1,8 +1,8 @@
-/** The first system: always the same. Star in the way, safe chain round the right, faster chain past the star. */
+/** The first system: always the same. Star in the way, a safe way round the right, a faster one round the left. */
 import { HOME_SYSTEM_NAME } from '@/content/names';
 import { makeRng } from '@/core';
 import type { ProtoSystem } from '../types';
-import { GATE_BEARING, twoChains } from './chains';
+import { GATE_BEARING, SAFE_ROUTE, twoChains } from './chains';
 import { finishStage, layStage, type Plan } from './layout';
 import { paramsFor } from './params';
 
@@ -31,11 +31,12 @@ export function homeSling(nextStop: string): ProtoSystem {
       radius: HOME.radius,
       first: HOME.first,
       outer: 280,
-      inner: 182,
+      inner: 186,
       looks: HOME.looks,
     }),
     gate: { bearing: GATE_BEARING, name: nextStop },
     safe: true,
+    route: SAFE_ROUTE,
     dir: 1,
   };
   return finishStage(
