@@ -90,15 +90,15 @@ describe('binary black hole layout', () => {
   });
 
   it('gets tighter and faster with the tier', () => {
-    const mean = (tier: number, of: (s: SystemSpec) => number) => {
-      let sum = 0;
-      for (let s = 0; s < 40; s++) {
-        // Straight from the generator: the shape does not depend on the slow lane checks.
-        const node = nodeFor(s, tier);
-        sum += of(ARCHETYPES.binaryBlackHole.generate(makeRng(node.seed), sampleParams(node)));
-      }
-      return sum / 40;
-    };
+    // Straight from the generator, once per tier: the shape does not depend on the slow lane checks.
+    const [calm, tight] = [0, 1].map((tier) =>
+      Array.from({ length: 40 }, (_, seed) => {
+        const node = nodeFor(seed, tier);
+        return ARCHETYPES.binaryBlackHole.generate(makeRng(node.seed), sampleParams(node));
+      }),
+    );
+    const mean = (tier: number, of: (s: SystemSpec) => number) =>
+      (tier ? tight! : calm!).reduce((sum, s) => sum + of(s), 0) / 40;
     const separation = (s: SystemSpec) => holesOf(s)[0].orbit!.a + holesOf(s)[1].orbit!.a;
     const lap = (s: SystemSpec) => holesOf(s)[0].orbit!.period;
     const top = (s: SystemSpec) => Math.max(...holesOf(s).map((h) => orbitBeta(h.orbit!)));
