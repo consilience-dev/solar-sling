@@ -1,9 +1,9 @@
 /** Shared by the tests of this folder. */
 import { DEFAULT_BALANCE } from '@/contracts/balance';
+import type { LegSpec } from '@/contracts/cruise';
 import type { GalaxyMap, MapEdge, RegionId } from '@/contracts/galaxy';
 import type { RunLength } from '@/contracts/run';
 import { generateMap, outEdges } from '../galaxy';
-import type { CourseLeg } from './contract';
 import { generateLeg, legTier } from './index';
 
 export const balance = DEFAULT_BALANCE;
@@ -14,7 +14,7 @@ export const mapOf = (seed: number, length: RunLength = 'full'): GalaxyMap =>
 export interface Case {
   map: GalaxyMap;
   node: number;
-  leg: CourseLeg;
+  leg: LegSpec;
   tier: number;
   region: RegionId;
   edges: MapEdge[];
