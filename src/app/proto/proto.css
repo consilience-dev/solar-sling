@@ -591,3 +591,47 @@ button.on {
 .drills li.done::before {
   content: "✓ ";
 }
+
+/* Seconds to a ghost at the ring just taken: over the ship, where the eyes are. */
+.gap {
+  position: absolute;
+  top: 20%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 6px;
+  background: rgb(5 3 13 / 60%);
+  color: #ff9a8a;
+  font-weight: 700;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+.gap.up {
+  opacity: 1;
+}
+
+.gap.ahead {
+  color: #7dffa9;
+}
+
+.ghost {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.ghost small {
+  opacity: 0.7;
+}
+
+.ghost .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.ghosts .line {
+  margin: 6px 0;
+}

@@ -28,6 +28,7 @@ import {
 } from './camera';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
+import { type GhostShip, GhostShips } from './ghosts';
 import { FlightHud } from './hud';
 import { Labels } from './labels';
 import { LandmarkStar, starOf } from './landmark';
@@ -63,6 +64,8 @@ export interface FlightView extends SceneSource {
   buoySide(): number;
   /** Which buoy of its ring was passed last, 0 for the farthest out to 5. */
   buoyStep(): number;
+  /** The other ships that are drawn, as `GhostShips.update` takes them. Give it before every `update`. */
+  setShips(ships: readonly (GhostShip | null)[]): void;
   /** Where the free camera looks. */
   setFreeLooks(looks: FreeLooks): void;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
@@ -113,6 +116,7 @@ export function createFlightView(host: ViewHost): FlightView {
   let asked: number | null = null;
   let mode: CameraMode = 'ring';
   let late = false;
+  let others: readonly (GhostShip | null)[] = [];
   let lock: number | null = null;
   let edgeRush = true;
   let eye = 1;
@@ -145,6 +149,7 @@ export function createFlightView(host: ViewHost): FlightView {
       banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
+      ghosts: new GhostShips(ctx),
       sparks,
       fx: new FlightFx(sparks, leg.seed),
       marks,
@@ -160,6 +165,7 @@ export function createFlightView(host: ViewHost): FlightView {
       made.gas.object,
       made.rings.object,
       made.trail.object,
+      made.ghosts.object,
       marks.object,
       own.object,
       labels.object,
@@ -174,6 +180,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.motes.dispose();
     parts.solids.dispose();
     parts.rings.dispose();
+    parts.ghosts.dispose();
     parts.mist.dispose();
     parts.gas.dispose();
     parts.star?.dispose();
@@ -289,6 +296,7 @@ export function createFlightView(host: ViewHost): FlightView {
       fx.draw(leg, curr, pose, time, dt, edgeRush);
       sparks.end();
       trail.update(pose, curr.thrusting, camera.position, dt);
+      parts.ghosts.update(others, pose.position, camera, dt);
       ship.update(curr, pose, camera, time, dt, star?.lightOn(pose.position));
       hud.isLate = late;
       hud.handle(events, curr, dt);
@@ -300,6 +308,9 @@ export function createFlightView(host: ViewHost): FlightView {
     buoySide: () => parts?.rings.side(camera) ?? 0,
     setDriftWarning(on) {
       late = on;
+    },
+    setShips(ships) {
+      others = ships;
     },
     setCamera(next) {
       mode = next;

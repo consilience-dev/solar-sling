@@ -185,7 +185,8 @@ export class Controls<C extends string> {
       const command = this.own.keys[e.code];
       if (!command && !this.isBound(e.code)) return;
       e.preventDefault();
-      this.device = 'keys';
+      // A command, such as sound off, is no way of flying: somebody with a controller goes on with it.
+      if (this.isBound(e.code)) this.device = 'keys';
       if (command && !e.repeat) this.queue.push(command);
       this.down.add(e.code);
       this.taps.change(e.code, true);

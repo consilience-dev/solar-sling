@@ -17,6 +17,7 @@ import {
   clockFor,
   type Flight,
   FREE_FLIGHT,
+  GLIDE_AT,
   gaugesOf,
   HULL,
   isFreeFlight,
@@ -30,6 +31,7 @@ import {
 import { isTooLate } from './approach';
 import { Coach, Drills } from './coach';
 import { type Command, commandsFor, SHAKES } from './commands';
+import { GhostRace } from './ghost-race';
 import { Hud } from './hud';
 import { GATE, RingLock } from './lock';
 import { openRealView } from './real-view';
@@ -78,7 +80,7 @@ const TUNING = {
   /** Seconds between two looks at the way ahead. In mist one takes some milliseconds. */
   lookEvery: 0.15,
   /** With one of these endings to its address the page starts with that course. */
-  courses: { '#corner': CORNER_AT } as Readonly<Record<string, number>>,
+  courses: { '#corner': CORNER_AT, '#glide': GLIDE_AT } as Readonly<Record<string, number>>,
 };
 
 const ENGINE_TOAST: Record<Engine, string> = {
@@ -169,8 +171,8 @@ class Page {
   private edgeTold = false;
   /** The rules changed in the middle of this flight. */
   private isPractice = false;
-  /** Seconds of the best arrival on each course since the page was opened. */
-  private readonly best = new Map<number, number>();
+  /** The other ships, and the best on each course since the page was opened. */
+  private readonly race = new GhostRace(TUNING.entryW, TUNING.model);
   private recorder: ghosts.FlightRecorder | null = null;
   /** The flight that ended last, written down. */
   private lastRun: ghosts.GhostRun | null = null;
@@ -197,6 +199,10 @@ class Page {
         free: () => this.restart(FREE_FLIGHT),
         change: (settings) => this.change(settings),
         listen: (listener) => this.controls.listen(listener),
+        ghosts: () => this.race.rivals(),
+        toggleGhost: (id) => this.race.toggle(id),
+        pasteRun: (text) => this.race.paste(text).words,
+        runCode: () => this.runCode(),
       },
       this.bothEngines,
     );
@@ -246,6 +252,7 @@ class Page {
         this.loading = false;
       });
     const flight = momentum.createFlight(leg, TUNING.entryW, this.tuning);
+    this.race.start(course, flight);
     // Free flight never ends, so there is no run to keep.
     this.recorder = isFreeFlight(leg)
       ? null
@@ -286,6 +293,7 @@ class Page {
     this.hud.resetLadder();
     this.coach.newFlight();
     this.sound.reset();
+    this.lastRun = null;
     this.begin();
   }
 
@@ -425,6 +433,11 @@ class Page {
     for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {
       const { type, cause } = event;
       if (type === 'flipReset' || type === 'dodgeReady') this.hud.flashDodge(now);
+      if (type === 'gate' && event.index !== undefined) {
+        // The first ghost of the list is the one to beat.
+        const [gap] = this.race.gaps(event.index, s.seconds);
+        if (gap) this.hud.gap(`${gap.text} to ${gap.name}`, gap.seconds < 0, now);
+      }
       if (type === 'chainBreak') this.hud.toast(`Chain of ${event.chain} ended`, now);
       if (type === 'mistIn' && this.coach.explain('mist')) {
         this.hud.toast(MIST_TOAST, now, TUNING.edgeToast);
@@ -502,6 +515,7 @@ class Page {
         }
       }
     }
+    this.race.work();
     this.hintDodge(dt, now);
     // Events wait for the next frame that is drawn, but each is heard once.
     this.sound.frame(s, this.heard > 0 ? this.events.slice(this.heard) : this.events, 0);
@@ -511,6 +525,8 @@ class Page {
     if (draw && !this.loading) {
       const alpha = s.outcome === null ? this.carry / TUNING.step : 1;
       const frame = { alpha, dt: this.undrawn, time: now };
+      const from = this.prev.seconds;
+      this.view.setShips(this.race.ships(from + (s.seconds - from) * alpha));
       this.view.setLock(this.lock.index);
       this.view.look(...this.controls.look());
       this.view.update(this.prev, s, frame, this.events, gaugesOf(s, this.gauges));
@@ -538,6 +554,7 @@ class Page {
       },
       now,
     );
+    this.hud.refreshGhosts();
     this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
     this.hud.showDrills(isFreeFlight(s.leg) && !this.hud.cardUp ? this.drills.done : null);
     this.hud.showKeys(this.controls.seen(), this.controls.stick());
@@ -596,16 +613,14 @@ class Page {
     const s = this.flight;
     this.lastRun =
       this.recorder?.finish({
-        name: 'Pilot',
+        // Until there is a field for a name. "Pilot" is a simulated ghost.
+        name: '',
         rung: 'player',
         when: Math.floor(Date.now() / 1000),
       }) ?? null;
     const report = this.report();
-    const before = this.best.get(this.seed);
-    if (s.outcome === 'arrived' && !s.towed && !uncounted(report)) {
-      this.best.set(this.seed, Math.min(before ?? s.seconds, s.seconds));
-    }
-    this.hud.showResults(report, momentum.flightStars(s), before);
+    const race = this.race.finish(this.lastRun, !s.towed && !uncounted(report));
+    this.hud.showResults(report, momentum.flightStars(s), race);
   }
 
   /** Hands the ship to a test pilot, or back to the keys. */
@@ -694,9 +709,11 @@ if (window.location.hash === '#manual') {
   let last = 0;
   const loop = (ms: number): void => {
     const now = ms / 1000;
-    page.frame(last > 0 ? now - last : 0, now);
-    last = now;
+    // First, so that an error in one frame does not end the flight.
     requestAnimationFrame(loop);
+    const dt = last > 0 ? now - last : 0;
+    last = now;
+    page.frame(dt, now);
   };
   requestAnimationFrame(loop);
 }

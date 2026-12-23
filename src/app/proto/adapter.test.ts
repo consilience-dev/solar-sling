@@ -9,6 +9,7 @@ import {
   courseFor,
   courseOf,
   FREE_FLIGHT,
+  GLIDE_AT,
   isPastEdge,
   keepFresh,
   ringsOf,
@@ -29,9 +30,10 @@ describe('courses', () => {
     expect(courses[4]!.gates[0]).not.toEqual(courses[5]!.gates[0]);
   });
 
-  it('have the corner round a star among them, and go on after it', () => {
+  it('have the corner round a star and the hulls to glide on among them, and go on after them', () => {
+    expect(courseFor(GLIDE_AT, 1).surfaces?.length).toBeGreaterThan(0);
     expect(courseFor(CORNER_AT, 1).pulls?.length).toBeGreaterThan(0);
-    expect(courseFor(CORNER_AT + 1, 1).gates[0]).not.toEqual(courseFor(CORNER_AT - 1, 1).gates[0]);
+    expect(courseFor(GLIDE_AT + 1, 1).gates[0]).not.toEqual(courseFor(CORNER_AT - 1, 1).gates[0]);
   });
 
   it('give about the same speed in all, however many rings they have', () => {

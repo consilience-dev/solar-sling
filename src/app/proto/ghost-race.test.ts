@@ -50,6 +50,18 @@ beforeAll(() => {
   runs.quick = fly(170);
 });
 
+describe('the best', () => {
+  it('is only compared with flights under the same settings', () => {
+    const made = race();
+    made.finish(runs.quick);
+    const strong = { ...defaultTuning(LEG, MODEL), thrust: 200 };
+    made.start(COURSE, { leg: LEG, tuning: strong });
+    expect(made.best).toBeNull();
+    begin(made);
+    expect(made.best?.seconds).toBeGreaterThan(0);
+  });
+});
+
 describe('the ghosts of a course', () => {
   it('come a little at a time, the Pilot first, and only the Pilot is on', () => {
     const made = new GhostRace(ENTRY_W, MODEL);
