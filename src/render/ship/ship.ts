@@ -106,7 +106,7 @@ const TUNING = {
   nearFade: 5,
   /** sideways offset, head half-width, tail half-width, brightness */
   ribbons: [
-    [0, 0.6, 0.3, 0.6],
+    [0, 0.66, 0.34, 0.6],
     [-0.34, 0.17, 0.07, 1],
     [0.34, 0.17, 0.07, 1],
   ],
@@ -134,7 +134,7 @@ const TUNING = {
 };
 
 /** Soft mint, peach-coral and lilac: clear of the reserved gameplay colours. */
-const SKINS = [new Color(0.42, 0.78, 0.4), new Color(1.0, 0.42, 0.26), new Color(0.58, 0.36, 0.95)];
+const SKINS = [new Color(0.3, 0.8, 0.2), new Color(1.0, 0.27, 0.12), new Color(0.46, 0.2, 0.95)];
 
 const approach = (from: number, to: number, rate: number, dt: number) =>
   to + (from - to) * Math.exp(-rate * dt);

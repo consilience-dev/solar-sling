@@ -56,7 +56,7 @@ vec3 hull(vec3 n, vec3 v, float ndv) {
   float r = length(o.xz);
   float ang = atan(o.x, -o.z);
   float top = smoothstep(-0.01, 0.01, o.y);
-  vec3 base = mix(vec3(0.2, 0.17, 0.42), vec3(0.4, 0.42, 0.62), top);
+  vec3 base = mix(vec3(0.15, 0.1, 0.36), vec3(0.36, 0.38, 0.6), top);
 
   // Copper band, collar and rim lip keep a warm note on the cool metal.
   float aw = fwidth(r);
@@ -96,7 +96,7 @@ vec3 hull(vec3 n, vec3 v, float ndv) {
   float fres = pow(1.0 - ndv, 3.0);
   c += mirror(reflect(-v, n)) * base * (0.5 + 1.3 * fres) * (1.0 - soot);
   float rimBand = smoothstep(0.5, 0.78, 1.0 - ndv);
-  c += vec3(0.22, 0.46, 1.15) * rimBand * (0.6 + 0.4 * top) * 0.85;
+  c += vec3(0.22, 0.46, 1.15) * rimBand * (0.32 + 0.68 * top) * 0.85;
 
   // Contact shade under the collar and warm spill from the cabin.
   c *= mix(0.6, 1.0, max(smoothstep(0.545, 0.62, r), step(0.262, o.y)));
@@ -110,7 +110,7 @@ vec3 hull(vec3 n, vec3 v, float ndv) {
 
   float back = clamp(o.z * 0.5 + 0.5, 0.0, 1.0);
   float under = (1.0 - top) * (1.0 - smoothstep(0.3, 0.85, r));
-  c += vec3(0.12, 0.6, 1.0) * under * (0.35 + uThrust * 0.9) * (0.4 + back);
+  c += vec3(0.05, 0.42, 1.0) * under * under * (0.15 + uThrust * 0.8) * (0.3 + back);
 
   vec3 toTether = vec3(uTether.x, 0.0, uTether.z);
   float catchLight = smoothstep(0.72, 1.0, dot(normalize(o.xz + 1e-5), normalize(toTether.xz + 1e-5)))
@@ -164,7 +164,7 @@ vec3 eye(vec3 v, float ndv, int id) {
   float a = acos(clamp(dot(d, gaze), -1.0, 1.0));
   float aa = fwidth(a) + 0.01;
   float size = id == 2 ? 0.62 : 0.72;
-  vec3 c = vec3(1.02, 1.0, 1.06) * (0.72 + 0.4 * smoothstep(-0.5, 0.6, d.y));
+  vec3 c = vec3(1.7, 1.65, 1.8) * (0.72 + 0.4 * smoothstep(-0.5, 0.6, d.y));
   vec3 iris = id == 2 ? vec3(0.95, 0.5, 0.12) : vec3(0.1, 0.07, 0.3);
   c = mix(c, iris, 1.0 - smoothstep(size - aa, size + aa, a));
   c = mix(c, INK, 1.0 - smoothstep(size * 0.7 - aa, size * 0.7 + aa, a));

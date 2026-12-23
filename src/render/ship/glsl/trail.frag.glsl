@@ -26,5 +26,5 @@ void main() {
   float gain = vFade * (0.3 + 1.25 * uSpeed) * (1.0 + uBoost * 0.8);
   c *= gain;
   // Some coverage as well as light, so the trail still shows over a bright star.
-  outColor = vec4(c, clamp(body * life * streaks * vFade * (0.5 + 0.6 * uSpeed), 0.0, 0.88));
+  outColor = vec4(c, clamp(body * life * streaks * vFade * (0.8 + 0.8 * uSpeed), 0.0, 0.92));
 }

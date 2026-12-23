@@ -49,6 +49,6 @@ void main() {
   c *= uGain;
   float g = distance(p, uGlow.xy * vec2(uSize.x / uSize.y, 1.0));
   c += vec3(1.0, 0.8, 0.5) * uGlow.z * (exp(-g * g * 7.0) + 0.3 * exp(-g * 2.0));
-  c += (shipHash(vec3(gl_FragCoord.xy, 1.0)) - 0.5) / 160.0;
+  c += (shipHash(vec3(gl_FragCoord.xy, 1.0)) - 0.5) / 700.0;
   outColor = vec4(max(c, 0.0), 1.0);
 }

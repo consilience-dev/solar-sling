@@ -257,14 +257,14 @@ export const ALIEN_SEATS: readonly P3[] = [
 function aliens(b: MeshBuilder): void {
   const back: P3 = [0, 0.3, 0.9];
   // 0: the pilot. Round, two eyes, two bobbly antennae.
-  blob(b, [0, 0.13, 0], [0.135, 0.15, 0.125], 8, 14, Mat.Skin, 0, { pear: 0.12 });
+  blob(b, [0, 0.13, 0], [0.135, 0.15, 0.125], 11, 18, Mat.Skin, 0, { pear: 0.12 });
   for (const s of [-1, 1]) {
     blob(b, [s * 0.056, 0.205, -0.088], [0.05, 0.056, 0.045], 6, 10, Mat.Eye, 0);
     tube(b, [s * 0.05, 0.26, 0], [s * 0.095, 0.355, 0.01], 0.011, 0.008, 4, Mat.Skin, 0);
     blob(b, [s * 0.098, 0.37, 0.01], [0.024, 0.024, 0.024], 4, 6, Mat.Antenna, 0);
   }
   // 1: the hungry one. Wide, eyes on stalks, mouth open, fork and knife held high.
-  blob(b, [0, 0.125, 0], [0.16, 0.14, 0.14], 8, 14, Mat.Skin, 1, { pear: 0.18 });
+  blob(b, [0, 0.125, 0], [0.16, 0.14, 0.14], 11, 18, Mat.Skin, 1, { pear: 0.18 });
   for (const s of [-1, 1]) {
     tube(b, [s * 0.05, 0.22, -0.02], [s * 0.066, 0.3, -0.03], 0.022, 0.02, 5, Mat.Skin, 1);
     blob(b, [s * 0.068, 0.32, -0.035], [0.05, 0.052, 0.048], 6, 10, Mat.Eye, 1);
@@ -279,7 +279,7 @@ function aliens(b: MeshBuilder): void {
   tube(b, [0.172, 0.09, -0.09], [0.18, 0.18, -0.09], 0.009, 0.009, 4, Mat.Cutlery, 1);
   tube(b, [0.18, 0.18, -0.09], [0.186, 0.3, -0.09], 0.02, 0.006, 4, Mat.Cutlery, 1);
   // 2: the tall one. A single enormous eye and one antenna.
-  blob(b, [0, 0.165, 0], [0.105, 0.185, 0.1], 9, 12, Mat.Skin, 2, { pear: 0.14 });
+  blob(b, [0, 0.165, 0], [0.105, 0.185, 0.1], 11, 16, Mat.Skin, 2, { pear: 0.14 });
   blob(b, [0, 0.245, -0.062], [0.074, 0.076, 0.06], 8, 12, Mat.Eye, 2);
   tube(b, [0, 0.34, 0.01], [0.02, 0.4, 0.02], 0.012, 0.008, 4, Mat.Skin, 2);
   blob(b, [0.022, 0.415, 0.02], [0.022, 0.022, 0.022], 4, 6, Mat.Antenna, 2);

@@ -69,7 +69,7 @@ const hero: ShotDef = {
     camera.lookAt(0.35, 0.05, 0.3);
     const ship = createShip(shot.ctx);
     scene.add(ship.object);
-    settle(ship, camera, [star(-40, 45, -20, '#ffd9b0')], 1, 1.2, () => ({
+    settle(ship, camera, [star(-40, 14, -14, '#ffcf9a')], 1, 1.2, () => ({
       beta: 0.75,
       w: 1,
       heading: new Vector3(0, 0, -1),
@@ -127,11 +127,9 @@ const chase: ShotDef = {
   expect: { minLuma: 0.05, maxLuma: 0.5, minCoverage: 0.9, maxClipped: 0.04 },
   setup(shot) {
     const scene = new Scene();
-    scene.add(
-      paintedBackdrop(shot, { palette: 'teal', seed: 21, gain: 1, glow: [0.5, 0.75, 0.3] }),
-    );
+    scene.add(paintedBackdrop(shot, { palette: 'violet', seed: 27, gain: 1.1 }));
     const camera = new PerspectiveCamera(60, shot.width / shot.height, 0.1, 500);
-    camera.position.set(0, 3.1, 7.2);
+    camera.position.set(0, 2.8, 6.3);
     camera.lookAt(0, -0.25, -4);
     const ship = createShip(shot.ctx);
     scene.add(ship.object);
@@ -192,7 +190,7 @@ const crew: ShotDef = {
     camera.lookAt(0, 0.4, 0);
     const ship = createShip(shot.ctx);
     scene.add(ship.object);
-    settle(ship, camera, [star(-40, 40, -30, '#ffe0c0')], 1, 1, () => ({
+    settle(ship, camera, [star(-40, 18, -12, '#ffd2a4')], 1, 1, () => ({
       beta: 0.3,
       w: 0.31,
       heading: new Vector3(0, 0, -1),
