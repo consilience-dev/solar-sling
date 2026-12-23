@@ -277,7 +277,7 @@
 .map-disc .map-lifering {
   position: absolute;
   top: 0;
-  right: -4%;
+  left: -4%;
   width: 38%;
   height: 38%;
 }
@@ -697,6 +697,17 @@
   width: calc(21 * var(--u));
   height: calc(21 * var(--u));
 }
+.map-facts .map-loot {
+  gap: var(--s-3);
+}
+.map-facts .map-loot span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+.map-facts .map-loot b {
+  color: var(--sheet-ink);
+}
 /* On paper, colours need an ink outline and empty places a darker tone. */
 .map-card .map-loot .ui-icon,
 .is-selected .map-loot .ui-icon {
@@ -859,7 +870,8 @@
   .map-header {
     width: 130px;
   }
-  .map-card-kind span {
+  .map-card-kind span,
+  .map-facts .map-loot b {
     display: none;
   }
   .map-speed p {
