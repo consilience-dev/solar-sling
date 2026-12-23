@@ -3,7 +3,7 @@ import type { Vec2 } from '@/contracts/math';
 import type { ResourceKind } from '@/contracts/run';
 import type { BodySpec, PickupSpec, SystemSpec } from '@/contracts/system';
 import { SHIP_RADIUS_SU } from '@/contracts/units';
-import { atan2, clamp, hypot, lerp, log, PI } from '@/core';
+import { atan2, clamp, derive, hypot, lerp, log, makeRng, PI } from '@/core';
 import type { Draft } from './kit';
 import { closestApproach, maxRadius, radialExtent } from './rails';
 import { TABLES } from './tables';
@@ -16,9 +16,13 @@ type Spot = Pick<PickupSpec, 'body' | 'r' | 'angle0' | 'angVel'>;
 export function lootBudget(p: GenParams): Loot {
   const { loot } = TABLES;
   const rich = (kind: ResourceKind) => (p.node.preview.loot.includes(kind) ? loot.richMul : 1);
+  const second = p.node.preview.loot.includes('snacks')
+    ? loot.secondSnack.rich
+    : loot.secondSnack.plain;
   const budget: Loot = {
     fuel: p.balance.par.parFuelIncome * rich('fuel'),
-    snacks: p.node.preview.loot.includes('snacks') ? loot.snacks.rich : loot.snacks.plain,
+    // The first stage is the same lesson in every run, so it always has one.
+    snacks: p.node.layer > 0 && makeRng(derive(p.node.seed, 'snacks')).chance(second) ? 2 : 1,
     scrap: loot.scrap * rich('scrap'),
   };
   if (p.node.preview.loot.includes('exotic')) budget.exotic = loot.exotic;
@@ -102,7 +106,7 @@ function circleIsFree(d: Draft, host: BodySpec, r: number): boolean {
     }
     const [mine, theirs] = [radialExtent(d.bodies, host.id), radialExtent(d.bodies, b.id)];
     if (Math.max(theirs.lo - mine.hi, mine.lo - theirs.hi) > r + pad) return true;
-    return closestApproach(d, host.id, b.id) > r + pad;
+    return closestApproach(d, host.id, b.id, true) > r + pad;
   });
 }
 
@@ -183,6 +187,15 @@ export function fillArcs(
   }
 }
 
+/** Innermost arc of a hot body: just inside the heat, where the automatic reel does not go. */
+const brink = (host: BodySpec): number =>
+  host.heat
+    ? Math.min(
+        TABLES.pickups.brink * host.heat.radius,
+        TABLES.pickups.arc.reach * host.anchor!.ringRadius,
+      )
+    : 0;
+
 /** The body at rest in the middle, when a ship can swing around it. */
 const centreOf = (d: Draft): BodySpec | undefined =>
   d.bodies.find((b) => b.anchor && !b.orbit && b.parent < 0 && b.kind !== 'station');
@@ -254,7 +267,7 @@ export function sprinklePickups(
   const groups: HarvestArc[][] = [];
   const harvest = (host: BodySpec | undefined, worth = 1): void => {
     if (!host || groups.some(([arc]) => arc!.host === host)) return;
-    const arcs = harvestArcs(d, rng, host, { least: options.least?.[host.id] });
+    const arcs = harvestArcs(d, rng, host, { least: options.least?.[host.id] ?? brink(host) });
     if (arcs.length) groups.push(arcs.map((arc) => ({ ...arc, weight: worth * arc.weight })));
   };
   // The hot middle joins in more often as the tier rises.
@@ -306,10 +319,9 @@ export function sprinklePickups(
     addPickup(d, kind, amount, { ...beyond, angle0: beyond.angle0 + step * slot.used++ });
   };
   for (const kind of ['snacks', 'exotic', 'boost'] as const) {
-    const left = missing(kind);
-    const count = left > 0 ? Math.max(1, Math.round(left / loot.piece[kind])) : 0;
-    // Exotic matter and charges come whole.
-    const amount = kind === 'snacks' ? left / count : loot.piece[kind];
+    // These come whole: never split, never more or fewer than the budget says.
+    const amount = loot.piece[kind];
+    const count = Math.round(((budget[kind] ?? 0) - (placed[kind] ?? 0)) / amount);
     for (let i = 0; i < count; i++) prize(kind, amount);
   }
   if (rng.chance(loot.hullChance) && !budget.hull) prize('hull', loot.hull);

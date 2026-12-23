@@ -12,7 +12,7 @@ out vec4 outColor;
 
 void main() {
   float line = 1.0 - smoothstep(0.4, 1.4, abs(vAcross));
-  float tail = mix(0.42, 1.0, pow(1.0 - vBehind, 5.0));
+  float tail = mix(0.42, 1.0, pow(max(1.0 - vBehind, 0.0), 5.0));
   float clear = smoothstep(vClear, vClear + 3.0 * uSuPerPx, length(vFromBody));
   clear *= smoothstep(1.15, 1.5, distance(vWorld, uShip.xy) / uShip.z);
   for (int i = 0; i < MAX_BODIES; i++) {

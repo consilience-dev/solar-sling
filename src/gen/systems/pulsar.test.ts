@@ -14,8 +14,11 @@ import { coast, HOLD, hazardsOf, launch, samples } from './testing-g5';
 const TIMEOUT_MS = 30_000;
 const all = samples('pulsar', 60);
 
-/** Best gain of an unharmed exit after a chain of swings from the port lane. A beam search. */
-function bestChain(spec: SystemSpec, w: number): number {
+/**
+ * Best gain of an unharmed exit after a chain of swings from the port lane. A beam search, which ends
+ * as soon as it finds more than `enough`.
+ */
+function bestChain(spec: SystemSpec, w: number, enough: number): number {
   const [swings, width, releases, every] = [6, 12, 18, 12];
   const quiet = { ...spec, pickups: [] };
   /** Holds the button until another ring catches the ship. False when it flies out or gets hurt. */
@@ -44,6 +47,7 @@ function bestChain(spec: SystemSpec, w: number): number {
       if (out.outcome !== 'exited' || out.damageTaken > 0) continue;
       const turned = Math.abs(out.exitBearing) > DEFAULT_BALANCE.run.maxExitBearing;
       if (!turned) best = Math.max(best, out.w - w);
+      if (best > enough) return best;
     }
     ships = freed
       .filter(grabs)
@@ -163,7 +167,8 @@ describe('pulsar', () => {
     'leaves a way through: an unharmed chain of swings with a good gain from the default lane',
     () => {
       for (const { spec, p, w, seed } of all.slice(0, 6)) {
-        expect(bestChain(spec, w), `seed ${seed}`).toBeGreaterThan(beginnerGain(p));
+        const enough = beginnerGain(p);
+        expect(bestChain(spec, w, enough), `seed ${seed}`).toBeGreaterThan(enough);
       }
     },
     TIMEOUT_MS,

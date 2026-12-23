@@ -29,7 +29,7 @@ import type { ArchetypeDef, GenParams } from './types';
 
 /** Kepler-16 style: two suns that move, so swinging a star gives speed, with planets around both. */
 const TUNING = {
-  stageRadius: [500, 550] as const,
+  stageRadius: [455, 505] as const,
   massRatio: [0.5, 1] as const,
   /** Separation at tier 0 and tier 1: harder pairs are tighter. */
   separation: { calm: 100, tight: 84, spread: 4 },

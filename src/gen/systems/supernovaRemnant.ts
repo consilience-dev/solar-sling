@@ -15,7 +15,6 @@ import { C_SU } from '@/contracts/units';
 import { atan2, cosh, hypot, lerp, makeRng, PI, sinh, TAU } from '@/core';
 import { type Cast, castBody, chainPickups } from './cast';
 import { layChains } from './chains';
-import { entryRapidities } from './checks';
 import {
   addBody,
   aimBody,
@@ -42,7 +41,6 @@ import {
   laneOffset,
   outwardLine,
   pieces,
-  plainRun,
   spinCoupling,
   stock,
   topUp,
@@ -56,7 +54,7 @@ const TUNING = {
   /** Rapidities of all moving bodies, in units of par times boost: more than elsewhere, because hazards rule out many lines. */
   gain: 3,
   /** At tier 0 and tier 1, each with some spread: high tiers are tighter. */
-  radius: { calm: 510, tight: 470, spread: 25 },
+  radius: { calm: 473, tight: 460, spread: 27 },
   /** Clear space between the core's ring and the lowest chain ring. */
   coreGap: 4,
   /** What the explosion left behind. Planets are survivors, one or two of them among the inner places. */
@@ -64,7 +62,6 @@ const TUNING = {
   planets: [1, 2] as const,
   /** Every layout has at least this many bodies in its chains. */
   sureSlots: 9,
-  tries: 4,
   coreMass: 1.4,
   pulsarChance: 0.6,
   /** A weak pulsar: short thin beams that guard only the core. */
@@ -311,7 +308,7 @@ function meetShoved(d: Draft, rng: Rng, planet: BodySpec, lane: 1 | -1): void {
 const orbiterTarget = (p: GenParams): number =>
   TUNING.headroom * gainTarget(p) + TUNING.shell.kickGain * p.dwPar;
 
-function layOut(rng: Rng, p: GenParams): SystemSpec {
+function generate(rng: Rng, p: GenParams): SystemSpec {
   const { tier } = p.node;
   const t = TUNING;
   const { calm, tight, spread } = t.radius;
@@ -350,19 +347,6 @@ function layOut(rng: Rng, p: GenParams): SystemSpec {
   // This also adds what the exit line leaves over of the scrap.
   chainPickups(rng, d, chains, lootBudget(p));
   return finish(d);
-}
-
-/** Redraws until a ship without input drifts through: the lane check does not know that shells shove. */
-function generate(rng: Rng, p: GenParams): SystemSpec {
-  // Slow ships are shoved furthest, so the speeds from the slowest up to par are the ones to try.
-  const speeds = entryRapidities(p).filter((w, i) => i % 2 === 0 && w <= parEntryW(p));
-  const hurts = (s: SystemSpec) =>
-    speeds.some((w) => plainRun(s, p, 0, false, w, true).damageTaken > 0);
-  let spec = layOut(rng.fork(0), p);
-  for (let i = 1; i < TUNING.tries && hurts(spec); i++) {
-    spec = layOut(rng.fork(i), p);
-  }
-  return spec;
 }
 
 function fallback(p: GenParams): SystemSpec {

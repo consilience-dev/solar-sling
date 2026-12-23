@@ -142,7 +142,9 @@ describe('xrayBinary', () => {
       expect(pods.length).toBeGreaterThan(0);
       for (const k of pods) {
         expect(k.body).toBeGreaterThanOrEqual(0);
-        expect(k.r).toBeLessThan(0.7 * spec.bodies[k.body]!.anchor!.ringRadius);
+        const { anchor, heat } = spec.bodies[k.body]!;
+        // Close to the body, or inside its heat.
+        expect(k.r).toBeLessThan(Math.max(0.7 * anchor!.ringRadius, heat?.radius ?? 0));
       }
     }
   });

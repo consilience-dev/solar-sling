@@ -14,7 +14,7 @@ import { GAME_COLORS } from '../core/palettes';
 import { TIERS } from '../core/quality';
 import type { RenderContext } from '../core/types';
 import type { Mastery } from './mastery';
-import type { CruisePose } from './pose';
+import { type CruisePose, hazardAt } from './pose';
 import type { CruiseSolids } from './solids';
 import { Spark, type Sparks } from './sparks';
 
@@ -26,11 +26,11 @@ const TUNING = {
   bloomSize: 17,
   /** A bloom never looks smaller than this share of the screen height, so it shows from far away. */
   bloomMinScreen: 0.014,
-  fuelAhead: 2600,
+  fuelAhead: 4200,
   halo: 5,
   flowRate: 3,
   wind: { count: 46, radius: [5, 17] as const, length: 7, span: 74, back: 22, speed: 1.25 },
-  trail: { length: 34, width: 0.62, gain: 1.5, cover: 0.25 },
+  trail: { length: 34, width: 0.42, gain: 4.2, cover: 0 },
   burst: { sparks: 46, speed: 54, life: 0.76, carry: 0.93 },
   pop: { sparks: 12, speed: 15, life: 0.45 },
   flash: { damage: 0.75, decay: 3.2, calm: 0.25 },
@@ -40,6 +40,8 @@ const TUNING = {
 
 const GOLD = new Color(1, 0.42, 0.05);
 const PALE = new Color(1, 0.8, 0.45);
+/** Wind and dust are cool white. Warm streaks look like dirt against the dark sky. */
+const WIND = new Color(0.62, 0.86, 1);
 const EMBER = new Color(1, 0.42, 0.12);
 const BOW = new Color(0.4, 0.75, 1);
 const HULL = new Color(1, 0.12, 0.16);
@@ -71,6 +73,9 @@ export class CruiseEffects {
   /** 0..1, eased. */
   flow = 0;
   private hurt = 0;
+  /** Distance flown and speed on screen, cu and cu per real second. */
+  private travelled = 0;
+  private speed = 150;
   private swoosh = 0;
   private readonly side = new Vector3();
   private readonly lift = new Vector3();
@@ -141,7 +146,9 @@ export class CruiseEffects {
           break;
         case 'demolish': {
           const h = hazards[e.hazard];
-          if (h) this.demolish(h.x, h.y, -h.z, h.radius, pose);
+          if (!h) break;
+          const at = hazardAt(h, pose.t, new Vector3());
+          this.demolish(at.x, at.y, -at.z, h.radius, pose);
           break;
         }
         case 'flowStart':
@@ -161,20 +168,18 @@ export class CruiseEffects {
     m: Mastery,
     camera: PerspectiveCamera,
     speed: number,
-    time: number,
     dt: number,
   ): void {
-    const { sparks } = this;
     this.side.crossVectors(pose.heading, this.v.set(0, 1, 0)).normalize();
     this.lift.crossVectors(this.side, pose.heading);
+    this.speed = speed;
+    this.travelled += speed * dt;
     this.flow += ((m.flow ? 1 : 0) - this.flow) * (1 - Math.exp(-TUNING.flowRate * dt));
-    sparks.begin(pose.heading);
     this.fuel(s, pose, camera);
     this.bow(pose);
-    this.flowTrail(pose, speed, time);
+    this.flowTrail(pose);
     this.flybyTrail(pose, dt);
     this.fly(pose, dt);
-    sparks.end();
     const calm = this.ctx.quality.reducedFlashing;
     this.hurt = Math.max(0, this.hurt - TUNING.flash.decay * dt * (calm ? 0.4 : 1));
     const heat = Math.max(0, pose.heat - 0.3) * 0.45;
@@ -215,7 +220,7 @@ export class CruiseEffects {
     this.sparks.add(Spark.Glow, p.x, p.y, p.z, 4.6, BOW, TUNING.bow * (pose.gamma - 1));
   }
 
-  private flowTrail(pose: CruisePose, speed: number, time: number): void {
+  private flowTrail(pose: CruisePose): void {
     const f = this.flow;
     if (f < 0.01) return;
     const { wind, trail } = TUNING;
@@ -227,7 +232,7 @@ export class CruiseEffects {
         .addScaledVector(n, -trail.length / 2 - 1.5);
       const h = trail.length / 2;
       const wide = offset === 0 ? 1 : 0.45;
-      const color = offset === 0 ? GOLD : PALE;
+      const color = GOLD;
       this.sparks.add(
         Spark.Streak,
         c.x,
@@ -248,7 +253,7 @@ export class CruiseEffects {
     for (let i = 0; i < wind.count * this.amount; i++) {
       const a = this.wind[i * 4]!;
       const r = this.wind[i * 4 + 1]!;
-      const phase = (this.wind[i * 4 + 2]! - (time * speed * wind.speed) / 150 + 1e4) % 1;
+      const phase = (((this.wind[i * 4 + 2]! - (this.travelled * wind.speed) / 150) % 1) + 1) % 1;
       const along = phase * wind.span - wind.back;
       const fade = Math.sin(phase * Math.PI);
       const p = this.v
@@ -262,9 +267,9 @@ export class CruiseEffects {
         p.x,
         p.y,
         p.z,
-        0.07,
-        PALE,
-        1.5 * f * fade,
+        0.045,
+        WIND,
+        1.3 * f * fade,
         0,
         0,
         n.x * h,
@@ -326,7 +331,7 @@ export class CruiseEffects {
 
   /** World velocity of something that keeps up with a share of the ship's speed. */
   private shipVelocity(pose: CruisePose, share: number): Vector3 {
-    return pose.heading.clone().multiplyScalar(150 * (0.55 + 0.45 * pose.beta) * share);
+    return pose.heading.clone().multiplyScalar(this.speed * share);
   }
 
   private spray(

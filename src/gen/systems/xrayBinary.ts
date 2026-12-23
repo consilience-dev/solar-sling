@@ -11,7 +11,7 @@
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
-import { lerp, makeRng, PI, sin, TAU } from '@/core';
+import { lerp, makeRng, PI, sin, TAU, tanh } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
 import {
   addBody,
@@ -49,7 +49,7 @@ import { lootBudget, sprinklePickups } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
-  radius: [560, 620] as const,
+  radius: [445, 500] as const,
   tries: 6,
   holeChance: 0.7,
   horizon: [4, 5.2] as const,
@@ -260,7 +260,8 @@ function layOut(rng: Rng, p: GenParams): SystemSpec | null {
     angle: 0,
   });
   sizeToPar(d.bodies, t.pairGain * gainUnit(p));
-  capSpeed(d, compact, t.compactMaxBeta);
+  // No body offers more than the kit allows its own.
+  capSpeed(d, compact, Math.min(t.compactMaxBeta, tanh(TABLES.chain.most * gainUnit(p))));
   meetCompact(d, compact, donor, t.meet.angle + rng.range(-t.meet.spread, t.meet.spread));
 
   const reach = Math.max(compact.orbit!.a + compactRing, donor.orbit!.a + donorReach);
@@ -282,12 +283,15 @@ function layOut(rng: Rng, p: GenParams): SystemSpec | null {
   return finish(d);
 }
 
-/** Draws again, a few times at most, until a beginner's first swing in the default lane does not end in a crash. */
+/** One of these is the default lane: the centre leads through the pair. */
+const OUTER_LANES = [0, 2];
+
+/** Draws again, a few times at most, until a beginner's first swing in either outer lane does not end in a crash. */
 function generate(rng: Rng, p: GenParams): SystemSpec {
   for (let i = 0; i < TUNING.tries; i++) {
     const spec = layOut(rng.fork(i), p);
-    // Flown without pickups, which only cost time here.
-    if (spec && plainRun(spec, p, 0, true).outcome === 'exited') return spec;
+    const survives = (lane: number) => plainRun(spec!, p, lane, true).outcome === 'exited';
+    if (spec && OUTER_LANES.every(survives)) return spec;
   }
   return fallback(p);
 }
