@@ -91,6 +91,7 @@ const TUNING = {
   engineShare: 0.6,
   engineLeast: 160,
   inFront: 1,
+  edge: 0.05,
   sideSeconds: 1.2,
   slowest: 40,
 };
@@ -570,6 +571,26 @@ function awayFrom(s: Race, rock: number): Dir {
   return length(aside) > 0 ? aside : cross(v, s.right);
 }
 
+/** With the keel out and some speed the stick does not turn the nose but sets how far it leads the way. */
+function isSteadied(s: Race): boolean {
+  const { leadMost, leadSlow, leadFast } = s.tuning;
+  const isFolded = s.keelWait > 0 || s.stall > 0 || s.landing === 'glide' || s.landing === 'bounce';
+  if (!hasKeel(s) || isFolded || leadMost <= 0) return false;
+  return length(minus(velocity(s), s.gas)) > (leadSlow + leadFast) / 2;
+}
+
+/** The stick that holds the nose along `u`, or as near to it as the keel lets it. */
+function leadTo(s: Race, u: Dir): Pick<ShipInput, 'pitch' | 'yaw'> {
+  const way = unit(minus(velocity(s), s.gas));
+  const off = minus(u, way);
+  const [above, beside] = [dot(off, s.up), dot(off, s.right)];
+  const full = (s.tuning.leadMost * PI) / 180;
+  // Behind the ship the stick goes right over.
+  const far =
+    dot(u, way) < 0 ? 1 / Math.max(TUNING.edge, Math.sqrt(above * above + beside * beside)) : 1;
+  return { pitch: (above * far) / full, yaw: (beside * far) / full };
+}
+
 /** Turns the nose along a push, and thrusts once it points there. */
 export function push(s: Race, way: Dir): ShipInput {
   const { nose, up, right } = s;
@@ -584,6 +605,7 @@ export function push(s: Race, way: Dir): ShipInput {
     ...idle(),
     pitch: isBehind ? 1 : TUNING.aim * above * reach - TUNING.damp * s.pitchRate,
     yaw: isBehind ? 0 : TUNING.aim * beside * reach - TUNING.damp * s.yawRate,
+    ...(isSteadied(s) ? leadTo(s, u) : {}),
     thrust: ahead > TUNING.aligned,
     dirX: u[0],
     dirY: u[1],
