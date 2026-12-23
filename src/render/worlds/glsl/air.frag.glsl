@@ -15,15 +15,22 @@ void main() {
   vec3 ray = normalize(vRay);
   float middle = dot(uToMiddle, ray);
   vec3 off = ray * middle - uToMiddle;
+  // Looking up from within the air, its thickest part is where the eye is.
+  float eye = length(uToMiddle);
+  bool isUp = middle < 0.0;
+  if (isUp) off = -uToMiddle;
   float b = length(off);
-  float pixel = middle * uPixel;
+  float pixel = max(middle, 0.0) * uPixel + 1e-7;
   float cover = clamp((1.0 - b) / pixel + 0.5, 0.0, 1.0);
   float height = max(b - 1.0, 0.0);
   // From far away the air is thinner than a pixel. It then spreads over one and keeps its light.
   float thick = sqrt(uAir.y * uAir.y + 0.5 * pixel * pixel);
   float edge = AIR_TOP * thick;
   float air = uAir.x * sqrt(6.2832 / uAir.y) * exp(-height / thick) * uAir.y / thick;
-  float haze = AIR_HAZE * exp(-height / (AIR_TOP * 0.28 * thick));
+  // Only what lies ahead of the eye: half of the air at the level of the eye, all of it far off, a little overhead.
+  float ahead = isUp ? 0.5 * waMass(-middle / eye) / waMass(0.0) : 0.5 + 0.5 * tanh(1.2 * middle / sqrt(2.0 * thick));
+  air *= ahead;
+  float haze = AIR_HAZE * exp(-height / (AIR_TOP * 0.28 * thick)) * ahead;
   float fade = 1.0 - smoothstep(0.5 * edge, edge, height);
   vec3 n = off / b;
   float high = dot(n, uSunDir);
