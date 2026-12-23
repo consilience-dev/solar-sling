@@ -1,3 +1,4 @@
+import { reasonOf } from '@/content/reasons';
 import type { BalanceConfig } from '@/contracts/balance';
 import type { Rng } from '@/contracts/core-api';
 import type { ArchetypeId, GalaxyMap, MapEdge, MapNode, RegionId } from '@/contracts/galaxy';
@@ -6,14 +7,7 @@ import { atan2, clamp } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
 import { FINALE_NAME, HOME_NAME, runNamer } from './names';
 import { layerCount, legTable, parW } from './run-math';
-import {
-  ARCHETYPE_TABLE,
-  FIRST_RUN,
-  HEADLINE,
-  previewOf,
-  REGION_WEIGHTS,
-  regionOfRadius,
-} from './tables';
+import { ARCHETYPE_TABLE, FIRST_RUN, previewOf, REGION_WEIGHTS, regionOfRadius } from './tables';
 
 const TUNING = {
   /** Home. The three core layers follow it, as in every run. */
@@ -115,7 +109,7 @@ const alwaysChanges = (from: readonly Stop[], routes: readonly Stop[][]): boolea
 
 /** True when every fork offers at least two reasons to choose: fast, safe or rich. */
 const alwaysDiffers = (routes: readonly Stop[][]): boolean =>
-  routes.every((r) => r.length < 2 || new Set(r.map((b) => HEADLINE[b.archetype])).size > 1);
+  routes.every((r) => r.length < 2 || new Set(r.map((b) => reasonOf(b.archetype))).size > 1);
 
 const isGood = (from: readonly Stop[], routes: readonly Stop[][]): boolean =>
   alwaysChanges(from, routes) && alwaysDiffers(routes);

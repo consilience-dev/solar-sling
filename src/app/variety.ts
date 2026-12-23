@@ -1,3 +1,4 @@
+import { reasonOf } from '@/content';
 import type { ArchetypeId, GalaxyMap, MapNode } from '@/contracts';
 import { derive, makeRng } from '@/core';
 import { ARCHETYPE_TABLE, REGION_WEIGHTS } from '@/gen/galaxy';
@@ -10,6 +11,8 @@ const TUNING = {
   strangerWeight: 0.01,
   /** What it costs to meet a kind again, per stop that had it one, two, three or four stops back. */
   repeatCost: [1000, 1000, 10, 1],
+  /** What it costs to leave a fork whose stops all have the same reason. Only a repeat within two stops is worse. */
+  flatCost: 100,
   /** From this cost on, a riskier kind is the lesser evil. */
   tooClose: 10,
   /** Layer that is too early for the kinds in `NOT_FIRST`. */
@@ -39,8 +42,13 @@ export function withVariety(map: GalaxyMap, hidden: ReadonlySet<ArchetypeId>): G
       const isSecondRest = node.archetype === 'outpost' && before.includes('outpost');
       if (node.layer === 0 || (FIXED.has(node.archetype) && !isSecondRest)) continue;
       const early = node.layer === TUNING.firstChoice ? NOT_FIRST : [];
-      const banned = new Set([...hidden, ...early, ...kinds(layer.filter((other) => other < id))]);
+      const taken = kinds(layer.filter((other) => other < id));
+      const banned = new Set([...hidden, ...early, ...taken]);
       const costs = repeatCosts(map, id, nodes);
+      for (const kind of EVERY_KIND) {
+        if (!keepsChoices(map, id, kind, nodes))
+          costs.set(kind, (costs.get(kind) ?? 0) + TUNING.flatCost);
+      }
       if (isSecondRest || banned.has(node.archetype) || costs.has(node.archetype))
         redraw(node, banned, costs, uses);
     }
@@ -51,6 +59,20 @@ export function withVariety(map: GalaxyMap, hidden: ReadonlySet<ArchetypeId>): G
 
 const sources = (map: GalaxyMap, ids: readonly number[]) =>
   map.edges.filter((e) => ids.includes(e.to)).map((e) => e.from);
+
+/** False when a fork that leads here would offer a single reason (fast, safe or rich) with this kind. */
+function keepsChoices(
+  map: GalaxyMap,
+  id: number,
+  kind: ArchetypeId,
+  nodes: readonly MapNode[],
+): boolean {
+  return sources(map, [id]).every((from) => {
+    const stops = map.edges.filter((e) => e.from === from).map((e) => e.to);
+    const reasons = stops.map((to) => reasonOf(to === id ? kind : nodes[to]!.archetype));
+    return stops.length < 2 || new Set(reasons).size > 1;
+  });
+}
 
 /** For each kind that a route may have met in the last stops before this one: how bad it would be to repeat it. */
 function repeatCosts(

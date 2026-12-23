@@ -31,31 +31,6 @@ export const ARCHETYPE_TABLE: Record<ArchetypeId, ArchetypeInfo> = {
   sgrA: { boostFactor: 0, risk: 5, loot: [] },
 };
 
-/** Why a player would pick a stop. The map card says it in one word (FB3 §9). */
-export type Headline = 'fast' | 'safe' | 'rich' | 'finale';
-
-/** Same table as the map screen's `reasonOf`: more speed and danger, an easy stop, or a prize. */
-export const HEADLINE: Record<ArchetypeId, Headline> = {
-  hotJupiter: 'fast',
-  binary: 'fast',
-  triple: 'fast',
-  pulsar: 'fast',
-  blackHole: 'fast',
-  xrayBinary: 'fast',
-  binaryBlackHole: 'fast',
-  sunlike: 'safe',
-  redDwarf: 'safe',
-  brownDwarf: 'safe',
-  redGiant: 'safe',
-  outpost: 'safe',
-  blueGiant: 'rich',
-  whiteDwarf: 'rich',
-  protoDisk: 'rich',
-  supernovaRemnant: 'rich',
-  cluster: 'rich',
-  sgrA: 'finale',
-};
-
 /**
  * A first run (FB3 §10): home, one stop with a signature of its own, a choice between a fast and a safe
  * stop, the Diner. One option is drawn for every entry.

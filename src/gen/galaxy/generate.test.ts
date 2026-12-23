@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HOME_SYSTEM_NAME, nameWords, runNamer } from '@/content/names';
+import { reasonOf } from '@/content/reasons';
 import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type { ArchetypeId, GalaxyMap, MapNode, RegionId } from '@/contracts/galaxy';
 import { atan2 } from '@/core/dmath';
@@ -14,7 +15,7 @@ import {
   outEdges,
   REGION_WEIGHTS,
 } from './index';
-import { HEADLINE, regionOfRadius } from './tables';
+import { regionOfRadius } from './tables';
 
 const SEEDS = Array.from({ length: 500 }, (_, i) => derive(2026, 'galaxy-test', i));
 const FULL = SEEDS.map((seed) => generateMap(runConfig(seed), DEFAULT_BALANCE));
@@ -43,7 +44,7 @@ describe('a first run', () => {
       expect(home!.map((n) => n.archetype)).toEqual(['sunlike']);
       expect(second).toHaveLength(1);
       expect(['binary', 'hotJupiter']).toContain(second![0]!.archetype);
-      expect(third!.map((n) => HEADLINE[n.archetype]).sort()).toEqual(['fast', 'safe']);
+      expect(third!.map((n) => reasonOf(n.archetype)).sort()).toEqual(['fast', 'safe']);
       expect(last!.map((n) => n.archetype)).toEqual(['sgrA']);
       expect(outEdges(map, second![0]!.id)).toHaveLength(2);
     }
@@ -175,14 +176,14 @@ describe('candidates', () => {
 
   it('follows the region weights within sampling error', () => {
     // Chance that three draws without replacement include `target`, among the hands that offer a choice:
-    // a hand with a single headline can never be linked, so it is always drawn again.
+    // a hand with a single reason can never be linked, so it is always drawn again.
     const inclusion = (region: RegionId, target: ArchetypeId): number => {
       const entries = Object.entries(REGION_WEIGHTS[region]) as Array<[ArchetypeId, number]>;
       let kept = 0;
       let withTarget = 0;
       const walk = (left: typeof entries, hand: ArchetypeId[], p: number): void => {
         if (hand.length === 3) {
-          if (new Set(hand.map((id) => HEADLINE[id])).size < 2) return;
+          if (new Set(hand.map((id) => reasonOf(id))).size < 2) return;
           kept += p;
           if (hand.includes(target)) withTarget += p;
           return;
@@ -256,7 +257,7 @@ describe('edges', () => {
   it('gives every fork at least two reasons to choose, fast, safe or rich', () => {
     for (const map of ALL) {
       for (const node of map.nodes) {
-        const reasons = outEdges(map, node.id).map((e) => HEADLINE[map.nodes[e.to]!.archetype]);
+        const reasons = outEdges(map, node.id).map((e) => reasonOf(map.nodes[e.to]!.archetype));
         if (reasons.length > 1)
           expect(new Set(reasons).size, map.seed + node.name).toBeGreaterThan(1);
       }

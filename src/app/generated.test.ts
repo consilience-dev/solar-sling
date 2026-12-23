@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { HOME_SYSTEM_NAME } from '@/content';
+import { HOME_SYSTEM_NAME, reasonOf } from '@/content';
+import type { GalaxyMap } from '@/contracts';
+import { firstRunBalance, generateMap } from '@/gen/galaxy';
 import { ARCHETYPES } from '@/gen/systems';
 import { generatedContent } from './generated';
 import { BALANCE, CONFIG, headlessGame, tickUntil } from './test-kit';
@@ -58,6 +60,33 @@ describe('generated runs', () => {
       }
     }
     expect([...later]).toEqual(expect.arrayContaining(['blackHole', 'redGiant']));
+  });
+
+  it('offers a real choice, fast, safe or rich, at nearly every fork', () => {
+    // Hiding kinds of systems takes choices away, and a repeat within two stops would be worse.
+    let forks = 0;
+    let flat = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const { nodes, edges } = content.map({ ...CONFIG, seed, length: 'full' });
+      for (const { id } of nodes) {
+        const stops = edges.filter((e) => e.from === id).map((e) => nodes[e.to]!.archetype);
+        if (stops.length < 2) continue;
+        forks++;
+        if (new Set(stops.map(reasonOf)).size < 2) flat++;
+      }
+    }
+    expect(flat / forks).toBeLessThan(0.01);
+  });
+
+  it('leaves the stops of a first run as the generator chose them', () => {
+    const balance = firstRunBalance(BALANCE);
+    for (let seed = 1; seed <= 100; seed++) {
+      const config = { ...CONFIG, seed, length: 'snack' as const };
+      const kinds = (map: GalaxyMap) => map.nodes.map((n) => n.archetype);
+      expect(kinds(generatedContent(balance).map(config))).toEqual(
+        kinds(generateMap(config, balance)),
+      );
+    }
   });
 
   it('hardly ever brings a kind back after three stops on a short run', () => {
