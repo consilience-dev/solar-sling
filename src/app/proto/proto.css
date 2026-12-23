@@ -1,0 +1,561 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05030d;
+  color: #e9ecff;
+  font-family: "Exo 2 Variable", system-ui, sans-serif;
+  font-size: 15px;
+}
+
+#view,
+#hud {
+  position: fixed;
+  inset: 0;
+}
+
+#view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hud {
+  pointer-events: none;
+}
+
+.speed {
+  position: absolute;
+  top: 18px;
+  left: 22px;
+  width: 210px;
+}
+
+.speed-number {
+  font-family: "Orbitron Variable", sans-serif;
+  font-size: 46px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.speed-caption,
+.speed-rung {
+  font-size: 12px;
+  opacity: 0.7;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.speed-bar {
+  height: 6px;
+  margin: 8px 0 4px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 15%);
+  overflow: hidden;
+}
+
+.speed-fill {
+  height: 100%;
+  background: #7dffb0;
+}
+
+.status {
+  position: absolute;
+  top: 20px;
+  right: 22px;
+  text-align: right;
+  line-height: 1.7;
+}
+
+.pip {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-left: 5px;
+  border-radius: 4px;
+  border: 2px solid #ff8bd0;
+  box-sizing: border-box;
+}
+
+.pip.on {
+  background: #ff8bd0;
+}
+
+.gates {
+  font-family: "Orbitron Variable", sans-serif;
+  color: #7dffb0;
+}
+
+.pointing {
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.own-speed,
+.clock {
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.chain {
+  font-size: 14px;
+  color: #ffd24a;
+}
+
+.countdown {
+  position: absolute;
+  top: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 26px;
+  font-weight: 700;
+  color: #ffd24a;
+}
+
+.pad-line {
+  max-width: 230px;
+  margin-left: auto;
+  font-size: 11px;
+  line-height: 1.35;
+  opacity: 0.7;
+}
+
+.pad-line.on {
+  color: #7dffb0;
+}
+
+.stick {
+  position: relative;
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgb(255 255 255 / 40%);
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.stick i {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffd24a;
+}
+
+.legend {
+  position: absolute;
+  left: 22px;
+  bottom: 18px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.cap {
+  display: inline-block;
+  min-width: 22px;
+  margin-right: 4px;
+  padding: 2px 5px;
+  color: #e9ecff;
+  border-radius: 4px;
+  border: 1px solid rgb(255 255 255 / 30%);
+  font-family: "Orbitron Variable", sans-serif;
+  font-size: 11px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.cap.on {
+  background: #ffd24a;
+  border-color: #ffd24a;
+  color: #05030d;
+}
+
+.bind {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 5px;
+  font-size: 13px;
+}
+
+.bind .cap {
+  margin: 0 0 0 5px;
+  background: none;
+}
+
+.bind .cap.on {
+  background: #ffd24a;
+}
+
+.note {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.reset {
+  margin: 4px 0 10px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.fold summary {
+  cursor: pointer;
+  opacity: 0.8;
+  margin-bottom: 8px;
+}
+
+.keys {
+  display: grid;
+  align-items: center;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 12px;
+  margin: 0;
+}
+
+.keys dt {
+  font-family: "Orbitron Variable", sans-serif;
+  color: #ffd24a;
+  white-space: nowrap;
+}
+
+.keys dd {
+  margin: 0;
+}
+
+.banner,
+.toast {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 0.25s;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.banner {
+  top: 16%;
+  font-family: "Orbitron Variable", sans-serif;
+  font-size: 34px;
+  font-weight: 700;
+  color: #7dffb0;
+  text-transform: uppercase;
+}
+
+.toast {
+  bottom: 16%;
+  padding: 6px 14px;
+  border-radius: 6px;
+  background: rgb(5 3 13 / 70%);
+}
+
+.banner.up,
+.toast.up {
+  opacity: 1;
+}
+
+.prompt {
+  color: #ffd24a;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.prompt .cap {
+  margin: 0 6px 0 2px;
+  font-size: 14px;
+}
+
+.refill {
+  display: inline-block;
+  width: 44px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 22%);
+  vertical-align: middle;
+}
+
+.refill[hidden] {
+  display: none;
+}
+
+.refill i {
+  display: block;
+  height: 100%;
+  background: #7dffb0;
+}
+
+.legend .ready {
+  color: #7dffb0;
+}
+
+.legend .flash {
+  animation: dodge-back 0.3s infinite alternate;
+}
+
+@keyframes dodge-back {
+  to {
+    color: #05030d;
+    background: #7dffb0;
+  }
+}
+
+.frames {
+  position: absolute;
+  top: 110px;
+  left: 22px;
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  padding: 7px 14px;
+  border-radius: 6px;
+  border: 1px solid rgb(255 255 255 / 35%);
+  background: rgb(255 255 255 / 8%);
+  cursor: pointer;
+}
+
+button:hover {
+  background: rgb(255 255 255 / 16%);
+}
+
+button.go,
+button.on {
+  border-color: #7dffb0;
+  background: rgb(125 255 176 / 18%);
+}
+
+.tune-button {
+  position: absolute;
+  right: 22px;
+  bottom: 18px;
+}
+
+.panel {
+  /* Opened on purpose, so it lies over the cards. */
+  z-index: 1;
+  position: absolute;
+  right: 22px;
+  bottom: 62px;
+  width: 290px;
+  max-height: calc(100vh - 100px);
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: rgb(12 9 26 / 92%);
+  border: 1px solid rgb(255 255 255 / 15%);
+}
+
+.panel .row {
+  display: block;
+  margin-bottom: 12px;
+}
+
+.panel label,
+.panel .label {
+  display: flex;
+  justify-content: space-between;
+}
+
+.panel input[type="range"] {
+  width: 100%;
+}
+
+.panel small {
+  opacity: 0.6;
+}
+
+.panel .choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.panel .tick {
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 24px 28px;
+  border-radius: 14px;
+  background: rgb(12 9 26 / 94%);
+  border: 1px solid rgb(255 255 255 / 18%);
+}
+
+.pause {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 12px 20px;
+  border-radius: 8px;
+  background: rgb(12 9 26 / 92%);
+  border: 1px solid #ffd24a;
+  font-size: 17px;
+  white-space: nowrap;
+}
+
+.card[hidden],
+.panel[hidden],
+.pause[hidden],
+.frames[hidden] {
+  display: none;
+}
+
+/* The card lists the keys itself. */
+#hud:has(.card:not([hidden])) .legend {
+  visibility: hidden;
+}
+
+.card h1 {
+  margin: 0 0 8px;
+  font-family: "Orbitron Variable", sans-serif;
+  font-size: 28px;
+}
+
+.card h2 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.card .lead {
+  margin: 0 0 6px;
+  line-height: 1.45;
+}
+
+.card .keys {
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.card .small {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  opacity: 0.7;
+}
+
+.card .go {
+  margin-top: 12px;
+  font-size: 17px;
+  padding: 10px 22px;
+}
+
+.card .buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.card .line {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  background: rgb(255 255 255 / 6%);
+  border: 1px solid rgb(255 255 255 / 15%);
+  border-radius: 6px;
+  padding: 8px;
+  resize: none;
+}
+
+.stars {
+  display: flex;
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+
+.star {
+  padding: 3px 10px;
+  border-radius: 12px;
+  border: 1px solid rgb(255 255 255 / 25%);
+  opacity: 0.45;
+  font-size: 13px;
+}
+
+.star.on {
+  opacity: 1;
+  border-color: #ffd24a;
+  color: #ffd24a;
+}
+
+.questions {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+
+/* The readouts let clicks through to the picture; what can be pressed takes them back. */
+#hud button,
+#hud input,
+#hud textarea,
+#hud .card,
+#hud .panel {
+  pointer-events: auto;
+}
+
+/* In a small frame the legend shrinks and stays clear of the ship and its fuel arc in the middle. */
+@media (max-width: 900px), (max-height: 560px) {
+  .legend {
+    left: 14px;
+    bottom: 10px;
+    font-size: 10px;
+  }
+
+  /* Between the legend and the button, under the ship's gauges. */
+  .toast {
+    bottom: 10px;
+    max-width: 34vw;
+    font-size: 12px;
+    white-space: normal;
+  }
+
+  /* In sight without scrolling the card. */
+  .card .go {
+    position: sticky;
+    bottom: 0;
+    background: #1d3a33;
+  }
+
+  .legend .cap {
+    min-width: 18px;
+    padding: 1px 3px;
+    font-size: 9px;
+  }
+
+  .speed-number {
+    font-size: 34px;
+  }
+
+  .card {
+    padding: 16px 18px;
+  }
+}
+
+/* Free flight has no score: only the ship's own speed stays. */
+.free :is(.speed-number, .speed-caption, .speed-bar, .speed-rung, .hull, .gates, .clock) {
+  display: none;
+}

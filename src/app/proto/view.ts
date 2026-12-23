@@ -1,0 +1,48 @@
+import type { FrameInfo } from '@/contracts';
+import type { CameraMode, CameraValues, RoofRule } from '@/render/momentum/camera';
+import type { momentum } from '@/sim';
+import type { Picture } from './tune';
+
+/** What is drawn by the ship: how much is left of what it burns. */
+export interface Gauges {
+  /** Fuel, 0 to 1. */
+  fuel: number;
+  /** Boost charges left. */
+  boosts: number;
+}
+
+/** What the page asks of a picture of the flight. The real view and the sketch both answer to it. */
+export interface FlightView {
+  /** Builds the picture of a course. Also for a restart. */
+  load(leg: momentum.FlightLeg): Promise<void>;
+  /**
+   * Draws one frame between two ticks of the model; `frame.alpha` is the share of the way from `prev` to
+   * `curr`. `events` holds those of every tick since the frame before.
+   */
+  update(
+    prev: Readonly<momentum.FlightState>,
+    curr: Readonly<momentum.FlightState>,
+    frame: Readonly<FrameInfo>,
+    events: readonly momentum.FlightEvent[],
+    gauges: Readonly<Gauges>,
+  ): void;
+  setCamera(mode: CameraMode): void;
+  /** The ring that is marked and that the ring camera looks at: its index, or -1 for the destination. */
+  setLock(ring: number): void;
+  /** The right stick, right and pulled back positive. */
+  look(x: number, y: number): void;
+  setCameraValues(values: Readonly<CameraValues>): void;
+  setRoofRule(rule: RoofRule): void;
+  setEdgeRush(on: boolean): void;
+  setPicture(picture: Picture): void;
+  /** The camera's right and up in leg axes, so that the held direction can follow what is seen. */
+  cameraRight(): Readonly<momentum.Dir>;
+  cameraUp(): Readonly<momentum.Dir>;
+  /** The picture marks a rock that the present drift leads into. */
+  rockAhead(): boolean;
+  /** Pairs of buoys passed on the way into a ring, counted since the course was built. */
+  buoysPassed(): number;
+  /** The marker of the ship's drift warns, or not. */
+  setDriftWarning(on: boolean): void;
+  resize(): void;
+}

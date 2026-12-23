@@ -1,0 +1,633 @@
+import { PerspectiveCamera, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { DT } from '@/contracts';
+import { momentum } from '@/sim';
+import type { RenderContext } from '../core/types';
+import type { Marks } from '../cruise/marks';
+import { hazardAt } from '../cruise/pose';
+import { FlightCamera } from './camera';
+import {
+  asideBy,
+  closestPass,
+  FlightHud,
+  hiddenShare,
+  inCorner,
+  onScreen,
+  type ScreenPoint,
+} from './hud';
+import type { Labels } from './labels';
+import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
+import { crossing, firstRing } from './rings';
+import { SolidRings } from './solid-rings';
+import { legFor, StandIn } from './stand-in';
+import { BoostTrail } from './trail';
+import { trimGeometry } from './trim';
+
+const IDLE: momentum.FlightInput = {
+  ...{ engine: 'rocket', pitch: 0, yaw: 0, roll: 0, dirX: 0, dirY: 0 },
+  ...{ thrust: false, boost: false, dodge: false },
+};
+const leg = momentum.makeLeg(3);
+const start = (w = 0.8) => momentum.createFlight(leg, w);
+const poseOf = (s: momentum.FlightState): FlightPose =>
+  interpolateFlight(s, s, 1, createFlightPose());
+const camera = () => new PerspectiveCamera(70, 16 / 9, 0.5, 60_000);
+const point = (): ScreenPoint => ({ x: 0, y: 0, held: false });
+
+describe('pose', () => {
+  it('turns the model so that its front is the nose and its top is up, mirrored in z', () => {
+    const s = start();
+    s.nose = [1, 0, 0];
+    s.up = [0, 0, 1];
+    const pose = poseOf(s);
+    const front = new Vector3(0, 0, -1).applyQuaternion(pose.attitude);
+    const top = new Vector3(0, 1, 0).applyQuaternion(pose.attitude);
+    expect(front.distanceTo(new Vector3(1, 0, 0))).toBeLessThan(1e-6);
+    expect(top.distanceTo(new Vector3(0, 0, -1))).toBeLessThan(1e-6);
+  });
+});
+
+describe('push', () => {
+  it('is the nose with the rocket, and the held direction with the gravity drive', () => {
+    const s = start();
+    s.nose = [1, 0, 0];
+    expect(poseOf(s).push.x).toBeCloseTo(1, 6);
+    expect(poseOf(s).aiming).toBe(true);
+    s.engine = 'drive';
+    s.push = [0, 0.6, 0.8];
+    const pose = poseOf(s);
+    expect(pose.push.distanceTo(new Vector3(0, 0.6, -0.8))).toBeLessThan(1e-6);
+    s.push = [0, 0, 0];
+    expect(poseOf(s).aiming).toBe(false);
+  });
+});
+
+describe('cameras', () => {
+  const at = (x: number, y: number, z: number) => new Vector3(x, y, z);
+  const LEVEL = 1e-6;
+  const flying = (velocity: Vector3): FlightPose => {
+    const pose = createFlightPose();
+    pose.velocity.copy(velocity);
+    pose.w = 0.8;
+    return pose;
+  };
+  const look = (cam: PerspectiveCamera) => cam.getWorldDirection(new Vector3());
+  const run = (chase: FlightCamera, pose: FlightPose, target: Vector3, seconds: number) => {
+    for (let i = 0; i < seconds * 60; i++) {
+      pose.position.addScaledVector(pose.velocity, 1 / 60);
+      chase.update(pose, target, 1 / 60, i / 60, 0);
+    }
+  };
+  const rolled = (cam: PerspectiveCamera) =>
+    Math.abs(new Vector3().setFromMatrixColumn(cam.matrixWorld, 0).y);
+
+  it('keep the ring and the ship in view, level, whichever way the ring is', () => {
+    for (const target of [at(0, 0, -900), at(0, 0, 900), at(600, 300, 0), at(-200, -500, 300)]) {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      const pose = flying(at(0, 0, 0));
+      pose.attitude.setFromAxisAngle(at(0, 0, 1), 2);
+      run(chase, pose, target, 1);
+      expect(onScreen(target, cam, 0.8, point()).held).toBe(false);
+      expect(onScreen(pose.position, cam, 0.5, point()).held).toBe(false);
+      expect(rolled(cam)).toBeLessThan(LEVEL);
+    }
+  });
+
+  it('keep the ship in the middle of the frame through any push', () => {
+    const cam = camera();
+    for (const kick of [at(0, 220, 0), at(0, -220, 0), at(250, 0, 0), at(-160, -160, 300)]) {
+      const chase = new FlightCamera(cam);
+      const pose = flying(at(0, 0, -160));
+      const target = at(100, 0, -1200);
+      run(chase, pose, target, 1);
+      pose.velocity.add(kick);
+      chase.punch(9);
+      for (let i = 0; i < 60; i++) {
+        run(chase, pose, target, 1 / 60);
+        const p = pose.position.clone().project(cam);
+        expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThan(0.45);
+      }
+    }
+  });
+
+  it('stay bolted to the ship when it thrusts', () => {
+    const screen = { x: 1280 / 2, y: 720 / 2 };
+    for (const push of [at(0, 0, -120), at(120, 0, 0), at(0, 120, 0)]) {
+      for (const mode of ['free', 'ring'] as const) {
+        const cam = camera();
+        const chase = new FlightCamera(cam);
+        chase.mode = mode;
+        const pose = flying(at(0, 0, -160));
+        const ring = at(0, 0, -9000);
+        const seen = () => {
+          const middle = pose.position.clone().project(cam);
+          const right = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+          const side = pose.position.clone().addScaledVector(right, 2.9).project(cam);
+          return { x: middle.x * screen.x, y: middle.y * screen.y, half: side.x - middle.x };
+        };
+        run(chase, pose, ring, 1);
+        const before = seen();
+        for (let i = 0; i < 60; i++) {
+          // 0.2 s of full thrust, then none.
+          if (i < 12) pose.velocity.addScaledVector(push, 1 / 60);
+          run(chase, pose, ring, 1 / 60);
+          const now = seen();
+          expect(Math.abs(now.half / before.half - 1)).toBeLessThan(0.02);
+          expect(Math.hypot(now.x - before.x, now.y - before.y)).toBeLessThan(4);
+        }
+      }
+    }
+  });
+
+  /** How fast the view turns at most while the ship flies past a ring from `ahead` cu before it, degrees/s. */
+  const fastest = (aside: number, ahead: number, beyond: number): number => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    const pose = flying(at(0, 0, -160));
+    pose.position.set(aside, 0, 700);
+    const ring = at(0, 0, 0);
+    let last: Vector3 | null = null;
+    let most = 0;
+    while (pose.position.z > -beyond) {
+      run(chase, pose, ring, 1 / 60);
+      const now = look(cam);
+      if (last && pose.position.z < ahead) most = Math.max(most, now.angleTo(last) * 60);
+      last = now;
+    }
+    return (most * 180) / Math.PI;
+  };
+
+  it('looks through a ring as the ship flies through it', () => {
+    expect(fastest(0, 100, 0)).toBeLessThan(10);
+    expect(fastest(5, 100, 0)).toBeLessThan(10);
+    expect(fastest(40, 700, 50)).toBeLessThan(60);
+  });
+
+  it('comes back to a ring that was missed, no faster than its limit', () => {
+    expect(fastest(120, 700, 900)).toBeLessThan(125);
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    const pose = flying(at(0, 0, -160));
+    pose.position.set(120, 0, 300);
+    run(chase, pose, at(0, 0, 0), 6);
+    expect(look(cam).z).toBeGreaterThan(0.9);
+  });
+
+  const top = (cam: PerspectiveCamera) => new Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+
+  it('climbs straight up like any other way, without a twist', () => {
+    for (const mode of ['free', 'ring'] as const) {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.mode = mode;
+      const pose = flying(at(0, 0, -200));
+      run(chase, pose, at(0, 0, -900), 0.5);
+      let last = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+      for (let i = 0; i < 180; i++) {
+        // The ship pitches up through the old vertical and on.
+        const a = (i / 180) * 2.4;
+        pose.nose.set(0, Math.sin(a), -Math.cos(a));
+        pose.up.set(0, Math.cos(a), Math.sin(a));
+        pose.velocity.copy(pose.nose).multiplyScalar(200);
+        run(chase, pose, pose.position.clone().addScaledVector(pose.nose, 900), 1 / 60);
+        const right = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+        expect(right.angleTo(last)).toBeLessThan(0.002);
+        last = right;
+      }
+      expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.3);
+    }
+  });
+
+  it('has the roof at the top of the screen once the ship is steady, whichever way it turned round', () => {
+    for (const turned of ['pitch', 'yaw', 'roll'] as const) {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.mode = 'free';
+      const pose = flying(at(0, 0, -200));
+      run(chase, pose, at(0, 0, -900), 0.5);
+      if (turned !== 'roll') {
+        pose.nose.set(0, 0, 1);
+        pose.velocity.set(0, 0, 200);
+      }
+      if (turned !== 'yaw') pose.up.set(0, -1, 0);
+      run(chase, pose, at(0, 0, -900), 4);
+      expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.1);
+      expect(top(cam).dot(pose.up)).toBeGreaterThan(0.95);
+    }
+  });
+
+  it('leaves the sky still while the ship rolls, unless it is bolted to the roof', () => {
+    const turnedSky = (rule: 'gently' | 'always' | 'never', after: number) => {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.mode = 'free';
+      chase.roof = rule;
+      const pose = flying(at(0, 0, -200));
+      run(chase, pose, at(0, 0, -900), 0.5);
+      const before = top(cam);
+      let a = 0;
+      for (let i = 0; i < 30; i++) {
+        // Rocket League's roll: full speed after about a quarter of a second.
+        a += Math.min(5.5, i * 0.4) / 60;
+        pose.up.set(Math.sin(a), Math.cos(a), 0);
+        run(chase, pose, at(0, 0, -900), 1 / 60);
+      }
+      if (after > 0) run(chase, pose, at(0, 0, -900), after);
+      return { sky: (top(cam).angleTo(before) * 180) / Math.PI, roof: top(cam).angleTo(pose.up) };
+    };
+    expect(turnedSky('gently', 0).sky).toBeLessThan(10);
+    expect(turnedSky('gently', 2).roof).toBeLessThan(0.1);
+    expect(turnedSky('always', 0).roof).toBeLessThan(0.12);
+    expect(turnedSky('never', 2).sky).toBeLessThan(0.1);
+  });
+
+  it('turn to another ring in the time of a transition, without a jump', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    const pose = flying(at(0, 0, 0));
+    run(chase, pose, at(0, 0, -900), 0.5);
+    chase.swing();
+    const behind = at(100, 50, 900);
+    let last = look(cam);
+    // 0.6 s: PG found quicker swings disorienting.
+    for (let i = 0; i < 36; i++) {
+      run(chase, pose, behind, 1 / 60);
+      const now = look(cam);
+      expect(now.angleTo(last)).toBeLessThan(0.3);
+      last = now;
+    }
+    expect(onScreen(behind, cam, 0.3, point()).held).toBe(false);
+  });
+
+  it('free: looks along the velocity, and with the nose when the ship almost stops', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    const pose = flying(at(200, 0, 0));
+    const ring = at(0, 0, -900);
+    run(chase, pose, ring, 2);
+    expect(look(cam).x).toBeGreaterThan(0.98);
+    // Stalled, and turned round.
+    pose.velocity.set(-5, 0, 0);
+    pose.nose.set(-1, 0, 0);
+    run(chase, pose, ring, 2);
+    expect(look(cam).x).toBeLessThan(-0.98);
+  });
+
+  it('does not spin when a ring passes overhead', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    const pose = flying(at(0, 0, -300));
+    const ring = at(4, 60, -300);
+    let last: Vector3 | null = null;
+    for (let i = 0; i < 180; i++) {
+      run(chase, pose, ring, 1 / 60);
+      const right = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+      expect(right.angleTo(last ?? right)).toBeLessThan(0.08);
+      last = right;
+    }
+    expect(look(cam).z).toBeGreaterThan(0.8);
+  });
+
+  it('the right stick looks aside, behind and up, and the view springs back', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    const pose = flying(at(0, 0, 0));
+    const ring = at(0, 0, -900);
+    const after = (x: number, y: number) => {
+      chase.setLook(x, y);
+      run(chase, pose, ring, 2);
+      expect(rolled(cam)).toBeLessThan(LEVEL);
+      return look(cam);
+    };
+    expect(after(1, 0).x).toBeGreaterThan(0.99);
+    expect(after(-1, 0).x).toBeLessThan(-0.99);
+    expect(after(0, 1).z).toBeGreaterThan(0.98);
+    expect(after(0, -1).y).toBeGreaterThan(0.4);
+    expect(after(0, 0).z).toBeLessThan(-0.99);
+  });
+
+  it('looks a quarter turn round in about 0.9 s at the swivel speed it starts with', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    const pose = flying(at(0, 0, 0));
+    run(chase, pose, at(0, 0, -900), 0.1);
+    chase.setLook(1, 0);
+    run(chase, pose, at(0, 0, -900), 0.7);
+    expect(look(cam).x).toBeLessThan(0.97);
+    run(chase, pose, at(0, 0, -900), 0.35);
+    expect(look(cam).x).toBeGreaterThan(0.99);
+  });
+
+  it('a higher swivel speed turns the view faster', () => {
+    const turned = (swivelSpeed: number) => {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.values.swivelSpeed = swivelSpeed;
+      const pose = flying(at(0, 0, 0));
+      run(chase, pose, at(0, 0, -900), 0.1);
+      chase.setLook(1, 0);
+      run(chase, pose, at(0, 0, -900), 0.15);
+      return look(cam).x;
+    };
+    expect(turned(6)).toBeGreaterThan(turned(2.5) + 0.1);
+    expect(turned(2.5)).toBeGreaterThan(turned(1) + 0.1);
+  });
+});
+
+describe('markers', () => {
+  it('holds points at the edge on their own side, also when they are behind', () => {
+    const cam = camera();
+    cam.updateMatrixWorld();
+    const ahead = onScreen(new Vector3(0, 0, -100), cam, 0.86, point());
+    expect(ahead).toEqual({ x: 0, y: 0, held: false });
+    const right = onScreen(new Vector3(500, 0, -100), cam, 0.86, point());
+    expect(right.held).toBe(true);
+    expect(right.x).toBeCloseTo(0.86 * 960, 5);
+    const behind = onScreen(new Vector3(-30, 0, 100), cam, 0.86, point());
+    expect(behind.held).toBe(true);
+    expect(behind.x).toBeCloseTo(-0.86 * 960, 5);
+  });
+
+  it('puts the velocity marker where a coasting ship really crosses the ring', () => {
+    const s = start();
+    s.vx = 22;
+    s.vy = -9;
+    const { position, velocity } = poseOf(s);
+    const ring = leg.gates[0]!;
+    const dot = new Vector3();
+    expect(crossing(ring, position, velocity, 60, dot)).toBe(true);
+    s.invuln = 1e9;
+    while (s.z < ring.z) momentum.stepFlight(s, IDLE, DT);
+    expect(Math.hypot(s.x - dot.x, s.y - dot.y)).toBeLessThan(2);
+  });
+
+  it('knows a path that never crosses a ring, and rings that face any way', () => {
+    const ring = { x: 100, y: 0, z: 0, radius: 40, normal: [1, 0, 0] as momentum.Dir };
+    const here = new Vector3();
+    const out = new Vector3();
+    expect(crossing(ring, here, new Vector3(50, 5, 0), 60, out)).toBe(true);
+    expect(out.distanceTo(new Vector3(100, 10, 0))).toBeLessThan(1e-9);
+    expect(crossing(ring, here, new Vector3(-50, 0, 0), 60, out)).toBe(false);
+    // The marker then lies far ahead on the course.
+    expect(out.x).toBeLessThan(-1000);
+    expect(crossing(ring, here, new Vector3(0, 0, -50), 60, out)).toBe(false);
+  });
+
+  it('foresees a hit on a drifting rock', () => {
+    const s = start();
+    const prev = { ...s, t: s.t, seconds: s.seconds };
+    momentum.stepFlight(s, IDLE, DT);
+    const pose = interpolateFlight(prev, s, 1, createFlightPose());
+    // Rocks and ship share one clock since the flight is free in 3D.
+    expect(pose.pace).toBeCloseTo(1, 9);
+    const meet = 1.5;
+    const vx = 30;
+    const rock = {
+      ...{ radius: 10, vx, vy: 0, vz: 0, y: 0 },
+      x: s.x + s.vx * meet - vx * (s.t + meet * pose.pace),
+      z: s.z + s.vz * meet,
+    };
+    const pass = closestPass(rock, pose);
+    expect(pass.distance).toBeLessThan(0.5);
+    expect(pass.seconds).toBeCloseTo(meet, 1);
+  });
+});
+
+describe('swinging rocks', () => {
+  const swing = { ...{ ax: 40, ay: 0, az: 0, bx: 0, by: 25, bz: 10 }, seconds: 3 };
+  const rock = { ...{ x: 5, y: -8, z: 400, radius: 12 }, ...{ vx: 6, vy: 0, vz: -4 }, swing };
+
+  it('are drawn where the model has them', () => {
+    const leg = { ...momentum.makeLeg(3), rocks: [rock] };
+    const s = momentum.createFlight(leg, 0.8);
+    const standIn = new StandIn(legFor(leg));
+    for (const t of [0.4, 1.7, 2.9]) {
+      const pose = Object.assign(createFlightPose(), { t });
+      const state = standIn.follow(leg, pose, s);
+      const drawn = hazardAt(state.leg.hazards[0]!, t, new Vector3());
+      const real = momentum.rockAt(rock, t, [0, 0, 0]);
+      expect(drawn.distanceTo(new Vector3(...real))).toBeLessThan(1e-9);
+    }
+  });
+
+  it('count as moving when the closest pass is foreseen', () => {
+    const pose = createFlightPose();
+    const [x, y, z] = momentum.rockAt(rock, 0, [0, 0, 0]);
+    // At t = 0 the swing moves it at 2 pi / 3 * 40 to the right, on top of its drift.
+    const vx = 6 + ((2 * Math.PI) / 3) * 40;
+    pose.velocity.set(vx + 10, 0, 4);
+    pose.position.set(x - 10, y, -z);
+    const pass = closestPass(rock, pose);
+    expect(pass.seconds).toBeCloseTo(1, 1);
+    expect(pass.distance).toBeLessThan(1);
+  });
+});
+
+describe('the outline of a hidden ring', () => {
+  const ring = { x: 0, y: 0, z: 800, radius: 60 };
+  const rock = (x: number, z: number, radius: number) => ({
+    ...{ x, y: 0, z, radius },
+    ...{ vx: 0, vy: 0, vz: 0 },
+  });
+  const share = (...rocks: momentum.FlightRock[]) =>
+    hiddenShare(
+      { ...momentum.makeLeg(3), rocks },
+      { rockHit: new Uint8Array(rocks.length) },
+      0,
+      ring,
+      new Vector3(),
+    );
+
+  it('grows with what rocks cover, and ignores rocks beside, behind and beyond', () => {
+    expect(share()).toBe(0);
+    expect(share(rock(0, 400, 60))).toBe(1);
+    expect(share(rock(30, 400, 12))).toBeCloseTo(0.2, 9);
+    expect(share(rock(300, 400, 60), rock(0, -300, 60), rock(0, 1000, 60))).toBe(0);
+  });
+});
+
+describe('the buoys of a ring', () => {
+  const ring = { x: 0, y: 0, z: 1000, radius: 60 };
+  const leg = { ...momentum.makeLeg(3), gates: [ring] };
+  const s = momentum.createFlight(leg, 0.8);
+  const passed = (path: (t: number) => Vector3) => {
+    const ctx = { shared: { uTime: { value: 0 } }, glsl: (x: string) => x };
+    const rings = new SolidRings(ctx as unknown as RenderContext, leg);
+    for (let i = 0; i <= 400; i++)
+      rings.update(leg, s, { ship: path(i / 400), eye: new Vector3() }, 0, -1);
+    return rings.passed;
+  };
+
+  it('count six on the way in, none on the way out and none far to the side', () => {
+    const line = (from: number, to: number, x: number) => (t: number) =>
+      new Vector3(x, 0, -(from + (to - from) * t));
+    expect(passed(line(500, 998, 20))).toBe(6);
+    expect(passed(line(1002, 1500, 20))).toBe(0);
+    expect(passed(line(500, 998, 400))).toBe(0);
+    expect(passed(line(1500, 1002, 0))).toBe(6);
+  });
+});
+
+describe('the saucer', () => {
+  /** Whether a paint is red, green, blue or none of them. */
+  const parts = () => {
+    const g = trimGeometry();
+    const [at, paint, glow] = ['position', 'aPaint', 'aGlow'].map((n) => g.getAttribute(n));
+    return Array.from({ length: at!.count }, (_, i) => ({
+      ...{ x: at!.getX(i), y: at!.getY(i), z: at!.getZ(i) },
+      ...{ r: paint!.getX(i), g: paint!.getY(i), b: paint!.getZ(i) },
+      glows: glow!.getX(i) > 0,
+    }));
+  };
+  const middle = (of: ReturnType<typeof parts>, axis: 'x' | 'y' | 'z') =>
+    of.reduce((sum, p) => sum + p[axis], 0) / of.length;
+
+  it('has red light on the left, green on the right, cool light below and behind, warm above', () => {
+    const lit = parts().filter((p) => p.glows);
+    expect(
+      middle(
+        lit.filter((p) => p.r > 0.9 && p.g < 0.2),
+        'x',
+      ),
+    ).toBeLessThan(-0.7);
+    expect(
+      middle(
+        lit.filter((p) => p.g > 0.9 && p.r < 0.2),
+        'x',
+      ),
+    ).toBeGreaterThan(0.7);
+    const cool = lit.filter((p) => p.b > 0.9 && p.r < 0.5);
+    expect(cool.every((p) => p.y < -0.25 || p.z > 1.2)).toBe(true);
+    const warm = lit.filter((p) => p.r > 0.9 && p.g > 0.4 && p.b < 0.3 && p.z > -0.7);
+    expect(warm.length).toBeGreaterThan(0);
+    expect(warm.every((p) => p.y > 0.2)).toBe(true);
+  });
+
+  it('is longer than wide, with the fin as its highest point and a flat belly', () => {
+    const all = parts();
+    const reach = (axis: 'x' | 'y' | 'z') => {
+      const v = all.map((p) => p[axis]);
+      return [Math.min(...v), Math.max(...v)] as const;
+    };
+    const [left, right] = reach('x');
+    const [nose, tail] = reach('z');
+    expect(tail - nose).toBeGreaterThan(1.25 * (right - left));
+    const [low, high] = reach('y');
+    expect(all.filter((p) => p.y === high).every((p) => p.z > 0.9)).toBe(true);
+    // The dome ends at 0.77.
+    expect(high).toBeGreaterThan(0.9);
+    expect(Math.max(...all.filter((p) => p.y < low + 1e-6).map((p) => p.x))).toBeGreaterThan(0.5);
+  });
+});
+
+describe('a free flight', () => {
+  const drawn = (gates: momentum.FlightGate[], rocks: momentum.FlightRock[] = [], look = -900) => {
+    const calls: string[] = [];
+    const recorder = (name: string) =>
+      new Proxy({}, { get: (_, key) => () => (calls.push(`${name}.${String(key)}`) > 0 ? 50 : 0) });
+    const leg = { ...momentum.makeLeg(3), gates, rocks, wisps: [], orbs: [] };
+    const s = momentum.createFlight(leg, 0.8);
+    const hud = new FlightHud(
+      recorder('marks') as unknown as Marks,
+      recorder('own') as unknown as Marks,
+      recorder('labels') as unknown as Labels,
+    );
+    const pose = interpolateFlight(s, s, 1, createFlightPose());
+    const cam = camera();
+    new FlightCamera(cam).update(pose, new Vector3(0, 0, look), DT, 0, 0);
+    hud.draw(leg, s, pose, cam, 0, firstRing(leg, s));
+    return calls;
+  };
+
+  it('names no ring and no destination, and shows none', () => {
+    const calls = drawn([]);
+    expect(calls).not.toContain('labels.add');
+    expect(calls).not.toContain('marks.hoop');
+    expect(drawn([{ x: 0, y: 0, z: 700, radius: 60 }])).toContain('marks.hoop');
+  });
+
+  it('warns at the edge of the screen of a rock in the way that is out of view', () => {
+    const rock = { ...{ x: 0, y: 0, z: 200, radius: 40 }, ...{ vx: 0, vy: 0, vz: 0 } };
+    const arrows = (calls: string[]) => calls.filter((c) => c === 'marks.screenGlyph').length;
+    const plain = arrows(drawn([], [], 900));
+    expect(arrows(drawn([], [rock], 900))).toBe(plain + 2);
+    // In view it has the red ring and the sign above it instead.
+    expect(arrows(drawn([], [rock], -900))).toBe(arrows(drawn([], [], -900)));
+  });
+});
+
+describe('names', () => {
+  it('stay out of the top corners, where the page writes', () => {
+    const wide = 16 / 9;
+    expect(inCorner(-900, 500, 60, wide)).toBe(true);
+    expect(inCorner(900, 500, 60, wide)).toBe(true);
+    expect(inCorner(560, 500, 60, wide)).toBe(true);
+    expect(inCorner(0, 500, 60, wide)).toBe(false);
+    expect(inCorner(900, 200, 60, wide)).toBe(false);
+  });
+
+  it('move to the side that they are on until they are off the ship, and no further', () => {
+    const half = 90;
+    const free = 120;
+    expect(asideBy(400, 0, half, free)).toBe(0);
+    expect(asideBy(0, -300, half, free)).toBe(0);
+    for (const [x, y] of [
+      [0, 0],
+      [-30, 40],
+      [60, -80],
+      [5, 130],
+    ] as const) {
+      const moved = x + asideBy(x, y, half, free);
+      expect(Math.sign(moved)).toBe(x < 0 ? -1 : 1);
+      // The nearest corner of the name is outside the disc.
+      const near = Math.max(0, -y, y - 40);
+      expect(Math.hypot(Math.abs(moved) - half, near)).toBeGreaterThanOrEqual(free);
+    }
+  });
+});
+
+describe('trail', () => {
+  const eye = new Vector3(0, 7, 26);
+  const ctx = { glsl: (source: string) => source } as RenderContext;
+  const fly = (trail: BoostTrail, pose: FlightPose, seconds: number, thrusting = false) => {
+    for (let i = 0; i < seconds * 60; i++) {
+      pose.position.addScaledVector(pose.velocity, 1 / 60);
+      trail.update(pose, thrusting, eye, 1 / 60);
+    }
+  };
+
+  it('lies along the last 2.5 seconds of the way, also round a corner', () => {
+    const trail = new BoostTrail(ctx);
+    const pose = createFlightPose();
+    pose.velocity.set(0, 0, -100);
+    fly(trail, pose, 4);
+    pose.velocity.set(100, 0, 0);
+    fly(trail, pose, 1);
+    const { points } = trail;
+    const oldest = points[points.length - 1]!.p;
+    expect(points[0]!.p.distanceTo(pose.position)).toBeLessThan(4);
+    // One second to the right, and one and a half before the corner.
+    expect(oldest.x).toBeCloseTo(0, 6);
+    expect(oldest.z - pose.position.z).toBeGreaterThan(140);
+    expect(oldest.z - pose.position.z).toBeLessThan(160);
+  });
+
+  it('is brighter under thrust, brightest after a boost, and gone after a long stop', () => {
+    const trail = new BoostTrail(ctx);
+    const pose = createFlightPose();
+    pose.velocity.set(0, 0, -100);
+    fly(trail, pose, 0.2);
+    const coasting = trail.points[0]!.gain;
+    fly(trail, pose, 0.2, true);
+    const pushing = trail.points[0]!.gain;
+    trail.boost();
+    fly(trail, pose, 0.1, true);
+    expect(pushing).toBeGreaterThan(2 * coasting);
+    expect(trail.points[0]!.gain).toBeGreaterThan(pushing);
+    pose.velocity.set(0, 0, 0);
+    fly(trail, pose, 3);
+    expect(trail.points.length).toBeLessThanOrEqual(1);
+  });
+});

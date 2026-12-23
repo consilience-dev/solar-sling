@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import { ghosts, momentum } from '@/sim';
+import { noHands } from '../controls/input';
+import {
+  buildCourse,
+  chooseCourse,
+  clockFor,
+  courseFor,
+  courseOf,
+  FREE_FLIGHT,
+  isPastEdge,
+  keepFresh,
+  ringsOf,
+  ringWorth,
+} from './adapter';
+
+describe('courses', () => {
+  it('come as a gentle ring map, a full one, the belts, and then new ring maps', () => {
+    const rings = [1, 2, 3, 4, 5].map((n) => courseFor(n, 1).gates.length);
+    expect(rings).toEqual([6, 6, 3, 6, 6]);
+    expect(courseFor(4, 1).gates[0]).not.toEqual(courseFor(5, 1).gates[0]);
+  });
+
+  it('start with a map full of mist where that is offered, and move the others back', () => {
+    expect(courseFor(1, 1, true).mist?.length).toBeGreaterThan(0);
+    expect(courseFor(1, 1).mist).toBeUndefined();
+    expect(courseFor(2, 1, true).pulls?.length).toBeGreaterThan(0);
+    expect(courseFor(3, 1, true).gates).toEqual(courseFor(1, 1).gates);
+    expect(courseFor(5, 1, true).gates).toHaveLength(3);
+  });
+
+  it('give about the same speed in all, however many rings they have', () => {
+    for (const number of [1, 3]) {
+      const leg = courseFor(number, 1);
+      const sum = ringWorth(leg) * leg.gates.length;
+      expect(sum).toBeGreaterThanOrEqual(0.45 - 1e-9);
+      expect(sum).toBeLessThan(0.5);
+    }
+  });
+
+  it('count extra rings apart from those they ask for', () => {
+    const leg = courseFor(3, 1);
+    leg.gates[1] = { ...leg.gates[1]!, isBonus: true };
+    const s = momentum.createFlight(leg, 0.8);
+    s.gateTaken[1] = 1;
+    s.gateTaken[2] = 1;
+    expect(ringsOf(s)).toEqual({ gates: 1, gatesOf: 2, bonus: 1 });
+  });
+
+  it('have edges, by their bounds or round their axis', () => {
+    for (const number of [1, 3]) {
+      const s = momentum.createFlight(courseFor(number, 1), 0.8);
+      expect(isPastEdge(s)).toBe(false);
+      s.x = 5000;
+      expect(isPastEdge(s)).toBe(true);
+      s.x = 0;
+      s.z = -5000;
+      expect(isPastEdge(s)).toBe(true);
+    }
+  });
+});
+
+describe('free flight', () => {
+  it('has rocks and nothing to win, and never ends, however long and hard one flies', () => {
+    const leg = courseFor(FREE_FLIGHT, 1);
+    expect(leg.rocks.length).toBeGreaterThan(100);
+    expect([leg.gates, leg.wisps, leg.orbs]).toEqual([[], [], []]);
+    const tuning = { ...momentum.FLIGHT_TUNING, clock: clockFor(leg) };
+    const s = momentum.createFlight(leg, 0.8, tuning);
+    const hands = { ...noHands(), thrust: true, pitch: 0.2, yaw: 0.1 };
+    for (let i = 0; i < 200 * 120; i++) {
+      momentum.stepFlight(s, hands, 1 / 120);
+      keepFresh(s);
+    }
+    expect(s.outcome).toBeNull();
+    expect(s.hits).toBeGreaterThan(0);
+    expect(s.fuel).toBe(tuning.maxFuel);
+    expect(s.w).toBe(0.8);
+    expect(s.boostCharges).toBeGreaterThan(0);
+  });
+
+  it('leaves the clock of a course alone', () => {
+    expect(clockFor(courseFor(1, 1))).toBe(momentum.FLIGHT_TUNING.clock);
+  });
+});
+
+describe('a recorded flight', () => {
+  it('can be flown again from its code alone, on the course that the code names', () => {
+    const choice = chooseCourse(1, 1.25);
+    const flight = momentum.createFlight(buildCourse(choice), 0.8);
+    const recorder = new ghosts.FlightRecorder(flight, choice);
+    const pilot = momentum.carefulPilot();
+    while (flight.outcome === null) {
+      const input = ghosts.roundInput(pilot(flight), flight.tuning);
+      momentum.stepFlight(flight, input, 1 / 120);
+      recorder.step(input);
+    }
+    const run = recorder.finish({ name: 'Test', rung: 'player', when: 0 });
+    const read = ghosts.readRunCode(ghosts.writeRunCode(run!)!);
+    if (!read.ok) throw new Error('The code could not be read.');
+    const again = courseOf(read.run)!;
+    expect(ghosts.isProven(read.run, again)).toBe(true);
+  });
+
+  it('is refused when it asks for a course that this page would not build', () => {
+    const run = (over: object) =>
+      ({
+        course: { ...chooseCourse(4, 1), options: [['density', 1]], stamp: 0, ...over },
+      }) as never;
+    expect(courseOf(run({}))?.gates).toHaveLength(6);
+    for (const over of [
+      { kind: 'maze' },
+      { kind: 'constructor' },
+      { version: 99 },
+      { id: '0' },
+      { id: '-3' },
+      { id: '1.5' },
+      { id: 'corner' },
+      { options: [] },
+      { options: [['density', 10000]] },
+      { options: [['density', 0.1]] },
+      { options: [['density', Number.NaN]] },
+      { options: [['density', '1']] },
+    ]) {
+      expect(courseOf(run(over)), JSON.stringify(over)).toBeNull();
+    }
+  });
+});

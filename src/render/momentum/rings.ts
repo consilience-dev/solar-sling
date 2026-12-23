@@ -1,0 +1,50 @@
+import { Vector3 } from 'three';
+import type { momentum } from '@/sim';
+
+type Ring = momentum.FlightGate & {
+  /** Which way it faces. Rings without one face along the leg. */
+  normal?: momentum.Dir;
+};
+
+/** The lock on the destination. Other locks are the index of a ring. */
+export const DESTINATION = -1;
+
+/** A free flight has no rings, and its destination is out of reach: nothing points anywhere. */
+export const isFree = (leg: momentum.FlightLeg): boolean => leg.gates.length === 0;
+
+/** The ring that a lock stands for. */
+export const ringAt = (leg: momentum.FlightLeg, lock: number): Ring =>
+  leg.gates[lock] ?? leg.destination;
+
+/** The first ring in the order of the course that is still to be taken, or the destination. */
+export const firstRing = (leg: momentum.FlightLeg, s: momentum.FlightState): number =>
+  leg.gates.findIndex((_, i) => !s.gateTaken[i]);
+
+/** Middle and facing of a ring in world axes. */
+export function placeOf(ring: Ring, middle: Vector3, normal: Vector3): void {
+  const [x, y, z] = ring.normal ?? [0, 0, 1];
+  middle.set(ring.x, ring.y, -ring.z);
+  normal.set(x, y, -z);
+}
+
+const middle = new Vector3();
+const normal = new Vector3();
+
+/**
+ * Where a ship that coasts on crosses the plane of a ring. If it never does, the result is false and
+ * `out` is a point far ahead on its course. Crossings later than `most` seconds do not count.
+ */
+export function crossing(
+  ring: Ring,
+  position: Vector3,
+  velocity: Vector3,
+  most: number,
+  out: Vector3,
+): boolean {
+  placeOf(ring, middle, normal);
+  const closing = velocity.dot(normal);
+  const seconds = middle.sub(position).dot(normal) / closing;
+  const crosses = closing !== 0 && seconds >= 0 && seconds <= most;
+  out.copy(position).addScaledVector(velocity, crosses ? seconds : most);
+  return crosses;
+}

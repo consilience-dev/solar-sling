@@ -6,8 +6,10 @@ import { findExternalUrls } from './dist-rules.mjs';
 const MIB = 1024 * 1024;
 const LIMITS = { files: 256, fileBytes: 32 * MIB, totalBytes: 64 * MIB };
 
-const dist = join(import.meta.dirname, '..', 'dist');
-if (!existsSync(dist)) throw new Error('dist/ is missing, run npm run build');
+/** The folder to check, `dist` unless another is named, as the prototype page's build does. */
+const folder = process.argv[2] ?? 'dist';
+const dist = join(import.meta.dirname, '..', folder);
+if (!existsSync(dist)) throw new Error(`${folder}/ is missing, run the build first`);
 const files = readdirSync(dist, { recursive: true, withFileTypes: true })
   .filter((e) => e.isFile())
   .map((e) => join(e.parentPath, e.name));
@@ -32,6 +34,6 @@ if (total > LIMITS.totalBytes) problems.push('dist/ is larger than 64 MiB');
 
 for (const p of problems) console.error(p);
 console.log(
-  `dist: ${files.length} files, ${(total / MIB).toFixed(2)} MiB, ${problems.length} problem(s)`,
+  `${folder}: ${files.length} files, ${(total / MIB).toFixed(2)} MiB, ${problems.length} problem(s)`,
 );
 process.exit(problems.length > 0 ? 1 : 0);
