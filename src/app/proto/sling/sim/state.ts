@@ -19,7 +19,8 @@ const NO_HOLD: HoldState = {
   length: 0,
   kick: 0,
   startRadius: 0,
-  startTurns: 0,
+  leadsTo: null,
+  spin: { from: 0, turns: 0, red: 0, climb: 1 },
 };
 
 export const newRun = (): RunState => ({
@@ -64,7 +65,7 @@ export function enterSystem(system: ProtoSystem, run: RunState): ProtoState {
   return Object.assign(base, {
     system,
     run: { ...run, stars: [...run.stars] },
-    hold: { ...NO_HOLD },
+    hold: { ...NO_HOLD, spin: { ...NO_HOLD.spin } },
     turns: 0,
     clock: 1,
     wEntry: base.w,
@@ -97,7 +98,7 @@ export function copyState(dst: ProtoState, src: ProtoState): void {
   copyInto(dst, src);
   dst.system = src.system;
   dst.run = src.run;
-  Object.assign(dst.hold, src.hold);
+  Object.assign(dst.hold, src.hold, { spin: { ...src.hold.spin } });
   dst.turns = src.turns;
   dst.clock = src.clock;
   dst.wEntry = src.wEntry;
@@ -110,7 +111,12 @@ export function copyState(dst: ProtoState, src: ProtoState): void {
 }
 
 export function cloneState(s: ProtoState): ProtoState {
-  const copy = { ...s, ...clone(s), hold: { ...s.hold }, used: s.used.slice() } as ProtoState;
+  const copy = {
+    ...s,
+    ...clone(s),
+    hold: { ...s.hold, spin: { ...s.hold.spin } },
+    used: s.used.slice(),
+  } as ProtoState;
   copyState(copy, s);
   return copy;
 }

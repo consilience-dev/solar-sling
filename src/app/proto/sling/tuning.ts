@@ -22,11 +22,18 @@ export const TUNING = {
     /** Share of the body's value promised at the end of white and of gold. */
     whiteShare: 0.5,
     goldShare: 0.75,
-    /** Turns per second in red. The spin climbs to it from the speed of the grab. */
-    turns: 1.15,
+    /**
+     * Turns per second in red, from and to. Within these the rules pick the spin that brings the ship through
+     * the window while the promise is full, so that every hold has its best moment.
+     */
+    turns: [1, 1.25],
     /** Slowest and fastest spin right after the grab, turns per second. */
     minTurns: 0.3,
-    maxTurns: 1.15,
+    maxTurns: 0.9,
+    /** Shortest and longest climb from that spin to the one in red, seconds. */
+    climb: [0.3, 1.4],
+    /** What may be made of the spin of the grab to get there. */
+    startScale: [0.7, 1.3],
     /** Loss of control after a snap. */
     stun: 0.5,
     /** After a release, before the next grab. */
@@ -39,6 +46,17 @@ export const TUNING = {
     half: Math.PI / 4,
     /** Share paid at the opposite side. */
     floor: 0.3,
+  },
+  green: {
+    /** How far ahead a release is looked at, world seconds, and in what steps. */
+    seconds: 9,
+    step: 0.05,
+    /** The way has to lead this deep into a ring, as a share of its radius. */
+    depth: 0.9,
+    /** A release this far off a good way (rad) is bent onto it, which keeps green on for long enough to react. */
+    assist: 0.3,
+    /** Directions tried on each side. */
+    tries: 4,
   },
   /** Value of a body when the system does not say. */
   defaultValue: 0.22,

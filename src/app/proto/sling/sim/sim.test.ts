@@ -143,13 +143,13 @@ describe('the hold', () => {
         if (!held(s)) break;
         const turn = Math.abs(wrapPi(s.tAngle - last)) / (2 * Math.PI);
         last = s.tAngle;
-        expect(turn / DT).toBeLessThanOrEqual(1.25);
+        expect(turn / DT).toBeLessThan(1.25 + 1e-9);
         if (s.hold.stage === 'red') red += turn;
         open = s.hold.inWindow && s.hold.stage === 'red' ? open + DT : 0;
         longest = Math.max(longest, open);
       }
       expect(red).toBeGreaterThanOrEqual(1);
-      expect(longest).toBeGreaterThanOrEqual(0.2);
+      expect(longest).toBeGreaterThan(0.2 - 1e-9);
     }
   });
 
@@ -216,11 +216,11 @@ describe('the hold', () => {
   it('pays a lesson in full, wherever the ship is', () => {
     const s = grabbed();
     play(s, HOLD, 0.3);
-    const { bearing } = s;
+    const tangent = s.bearing;
     const [out] = only(play(s, { ...IDLE, payInFull: true }, DT), 'release');
     expect(out).toMatchObject({ max: true, inWindow: true });
     expect(out!.to).toBeCloseTo(0.53, 9);
-    expect(s.bearing).toBe(bearing);
+    expect(Math.abs(wrapPi(s.bearing - tangent))).toBeLessThanOrEqual(TUNING.green.assist);
   });
 
   it('stays clear of the hot zone of the body it holds', () => {
@@ -256,7 +256,6 @@ describe('boost and fuel', () => {
     for (const [kind, amount, added] of [
       ['fuel', 12, 12],
       ['fuel', 60, 40],
-      ['boost', 1, 0],
     ] as const) {
       const system = alone(({ spec, bodies }) => {
         spec.bodies = [];
@@ -266,6 +265,58 @@ describe('boost and fuel', () => {
       const s = enterSystem({ ...system, entry: { offset: 0, bearing: 0 } }, newRun());
       expect(only(play(s, IDLE, 6), 'pickup')).toMatchObject([{ kind, added }]);
     }
+  });
+});
+
+describe('orbs and green', () => {
+  it('leaves a boost orb where it is while the charges are full', () => {
+    const system = alone(({ spec, bodies }) => {
+      spec.bodies = [];
+      bodies.length = 0;
+      spec.pickups = [
+        { id: 0, kind: 'boost', amount: 1, body: -1, r: 200, angle0: -Math.PI / 2, angVel: 0 },
+      ];
+    });
+    system.entry = { offset: 0, bearing: 0 };
+    const full = enterSystem(system, newRun());
+    expect(only(play(full, IDLE, 6), 'pickup')).toEqual([]);
+    expect(full.pickupTaken[0]).toBe(0);
+    const spent = enterSystem(system, newRun());
+    spent.res.boost = 1;
+    expect(only(play(spent, IDLE, 6), 'pickup')).toMatchObject([{ kind: 'boost', added: 1 }]);
+  });
+
+  it('means full pay and a free way to the next ring or the gate', () => {
+    let green = 0;
+    for (const index of [0, 1]) {
+      const s = enterSystem(fixtureSystem(index), newRun());
+      play(s, HOLD, 5, held);
+      for (let hold = 0; hold < 4 && s.outcome === null; hold++) {
+        let next: ProtoState | null = null;
+        while (held(s)) {
+          const { leadsTo, inWindow, pays, promise } = s.hold;
+          if (leadsTo !== null) {
+            green++;
+            expect(inWindow).toBe(true);
+            expect(pays).toBe(promise);
+            if (green % 5 === 0) {
+              const trial = cloneState(s);
+              const log = play(trial, IDLE, DT);
+              log.push(...play(trial, leadsTo === 'gate' ? IDLE : HOLD, 8, held));
+              expect(only(log, 'hit')).toEqual([]);
+              if (leadsTo === 'gate') expect(trial.outcome).toBe('exited');
+              // The button is held all the way, so the edge of another ring may catch the ship first.
+              else expect(s.used[trial.tBody]).toBe(0);
+              next = trial;
+            }
+          }
+          step(s, HOLD);
+        }
+        if (next === null) break;
+        copyState(s, next);
+      }
+    }
+    expect(green).toBeGreaterThan(100);
   });
 });
 
