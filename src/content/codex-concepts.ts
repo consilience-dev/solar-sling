@@ -40,7 +40,7 @@ export const CONCEPT_CODEX: Record<ConceptKey, Body> = {
   'relativity-time': {
     title: 'Time Dilation: the Slow Clock',
     tagline: 'Fly faster. Age slower.',
-    body: 'A moving clock runs slow compared with the clocks it flies past. At 90% of light speed the ship’s clock runs about 2.3 times slower than the galaxy’s. At 99.5% it is about 10 times. To the crew nothing feels strange. From their seats, it is the road ahead that has become shorter. Either way, a faster ship arrives with fewer years on its own clock and fewer meals eaten.',
+    body: 'A moving clock runs slow compared with the clocks it flies past. At 90% of light speed the ship’s clock runs about 2.3 times slower than the galaxy’s. At 99.5% it is about 10 times. To the crew nothing feels strange. From their seats, it is the road ahead that has become shorter. Either way, a faster ship arrives with fewer years on its own clock.',
     realExamples: [
       {
         name: 'Muons',

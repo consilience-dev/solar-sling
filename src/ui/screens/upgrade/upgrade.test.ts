@@ -172,6 +172,22 @@ describe('the free draft', () => {
     expect(ui.text('.offer-head p')).toBe(UI.upgrade.subtitle);
   });
 
+  it('stops promising a free deal once gold has used it', async () => {
+    await open([card('supply', 'repair', 0)], {}, { medal: 3 });
+    const line = () => ui.text('.offer-head p');
+    const price = async (scrap: number) => {
+      const data = ui.store.data.value;
+      await act(() => {
+        const offer = { ...data.offer!, reroll: { scrap, exotic: 0 } };
+        ui.store.data.value = { ...data, offer };
+      });
+    };
+    await price(0);
+    expect(line()).toContain('on the house');
+    await price(10);
+    expect(line()).not.toContain('on the house');
+  });
+
   it('deals again once per offer', async () => {
     const spy = await deal({ scrap: 0, exotic: 0 });
     expect(button()!.textContent).toContain('free');

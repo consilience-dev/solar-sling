@@ -123,6 +123,10 @@ function PickOne({ run, offer, remark, choose }: OfferProps) {
   const isDraft =
     stage?.medal !== undefined &&
     offer.cards.every(({ cost }) => cost.scrap === 0 && cost.exotic === 0);
+  const medal = stage?.medal ?? 0;
+  const hasFreeDeal = offer.reroll?.scrap === 0 && offer.reroll.exotic === 0;
+  const line = medal === 3 && !hasFreeDeal ? TEXT.goldDealt : TEXT.draft[medal];
+  const subtitle = isDraft ? line : UI.upgrade.subtitle;
   return (
     <>
       <header class="offer-head">
@@ -130,7 +134,7 @@ function PickOne({ run, offer, remark, choose }: OfferProps) {
           <h2 class="ui-heading">
             {offer.cards.length === 1 ? UI.upgrade.titleSingle : UI.upgrade.title}
           </h2>
-          <p>{isDraft ? TEXT.draft[stage?.medal ?? 0] : UI.upgrade.subtitle}</p>
+          <p>{subtitle}</p>
         </div>
         <Purse run={run} />
       </header>
