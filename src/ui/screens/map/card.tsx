@@ -60,7 +60,8 @@ export function Pips({
   );
 }
 
-export function Loot({ kinds }: { kinds: readonly ResourceKind[] }) {
+/** What a system is good for. `named` spells it out for anyone who does not know the icons yet. */
+export function Loot({ kinds, named }: { kinds: readonly ResourceKind[]; named?: boolean }) {
   return (
     <span class="map-loot" role="img" aria-label={kinds.map((k) => RESOURCES[k].name).join(', ')}>
       {kinds.map((kind) => {
@@ -68,6 +69,7 @@ export function Loot({ kinds }: { kinds: readonly ResourceKind[] }) {
         return (
           <span key={kind} style={{ color: `var(--c-${kind})` }}>
             <Icon />
+            {named && <b>{RESOURCES[kind].name}</b>}
           </span>
         );
       })}
@@ -155,7 +157,8 @@ export function SystemCard({ node, route, map, run, onChoose }: CardProps) {
       <header class="map-card-head">
         <h2>{node.name}</h2>
         <p class="map-card-kind">
-          {ARCHETYPE_NAMES[node.archetype]}, <span>{REGION_NAMES[node.region]}</span>
+          {ARCHETYPE_NAMES[node.archetype]}
+          {REGION_NAMES[node.region] !== node.name && <span>, {REGION_NAMES[node.region]}</span>}
         </p>
       </header>
       {visited && (
@@ -186,7 +189,7 @@ export function SystemCard({ node, route, map, run, onChoose }: CardProps) {
           <div>
             <dt>{UI.map.loot}</dt>
             <dd>
-              <Loot kinds={loot} />
+              <Loot kinds={loot} named />
             </dd>
           </div>
         )}

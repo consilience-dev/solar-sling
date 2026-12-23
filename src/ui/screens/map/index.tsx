@@ -42,8 +42,11 @@ const TUNING = {
   maxPixelRatio: 2,
   /** A region's name is left out when its rows of systems are closer than this, in pixels. */
   ringRoom: 26,
-  /** Where a region's name sits on its ring, in half chart widths left of the middle. */
-  regionShift: 0.4,
+  /** Where a region's name may sit on its ring, in half chart widths from the middle. The first free place wins. */
+  regionShifts: [-0.4, -0.55, -0.25, -0.7, 0.4, 0.25, 0.55, 0.7, -0.1, 0.1],
+  /** Room for a region's name on a 1280x720 page: width of a letter, and distance to a system above or below. */
+  regionLetter: 7.4,
+  regionClear: 21,
   /** Rings narrower than this many half chart widths stay unnamed. */
   regionRoom: 1.1,
   /** Widest label, and the gap kept between two, in pixels. */
@@ -499,6 +502,23 @@ function Ship({
   );
 }
 
+/** A place on a ring where a name is not covered by any system, if there is one. */
+export function freeSpot(layout: ChartLayout, d: number, text: string) {
+  const { frame, aspect, nodes } = layout;
+  const unit = Math.max(Math.min(frame.width / 1280, frame.height / 720), 0.7);
+  const clear = TUNING.regionClear * unit;
+  const half = (text.length * TUNING.regionLetter * unit) / 2;
+  return TUNING.regionShifts
+    .map((shift) => pointOn(frame, aspect, d, frame.halfWidth * shift))
+    .find((spot) => {
+      return !nodes.some((n) => {
+        // The name follows its ring, so compare with the ring at the system's place.
+        const ring = pointOn(frame, aspect, d, n.x - frame.coreX);
+        return Math.abs(n.x - spot.x) < half + clear * 0.7 && Math.abs(n.y - ring.y) < clear;
+      });
+    });
+}
+
 /** The printed part of the chart: border, distance rings and region names. */
 function Placemat({ map, run, layout }: { map: GalaxyMap; run: RunState; layout: ChartLayout }) {
   const { frame, aspect, reach } = layout;
@@ -522,8 +542,10 @@ function Placemat({ map, run, layout }: { map: GalaxyMap; run: RunState; layout:
     >
       {rings.map(({ region, d }) => {
         const rx = aspect * d;
-        const name = pointOn(frame, aspect, d, -frame.halfWidth * TUNING.regionShift);
-        const slope = ((name.x - coreX) * d) / (rx * aspect * Math.max(name.y - coreY, 1));
+        const name = freeSpot(layout, d, REGION_NAMES[region]);
+        const slope = !name
+          ? 0
+          : ((name.x - coreX) * d) / (rx * aspect * Math.max(name.y - coreY, 1));
         const tilt = (Math.atan(-slope) * 180) / Math.PI;
         return (
           <g key={region} style={{ '--region': regionColour(region) }}>
@@ -531,7 +553,7 @@ function Placemat({ map, run, layout }: { map: GalaxyMap; run: RunState; layout:
               class="map-ring"
               d={`M${(coreX - rx).toFixed(1)} ${coreY}A${rx.toFixed(1)} ${d.toFixed(1)} 0 0 0 ${(coreX + rx).toFixed(1)} ${coreY}`}
             />
-            {rx > frame.halfWidth * TUNING.regionRoom && (
+            {name && rx > frame.halfWidth * TUNING.regionRoom && (
               <text
                 class="map-region"
                 transform={`translate(${name.x} ${name.y - 5}) rotate(${tilt.toFixed(1)})`}
@@ -608,7 +630,12 @@ function Strip({ run }: { run: RunState }) {
         const Icon = RESOURCE_ICON[kind];
         const value = run.res[kind];
         return (
-          <li key={kind} style={{ color: `var(--c-${kind})` }}>
+          <li
+            key={kind}
+            style={{ color: `var(--c-${kind})` }}
+            title={`${RESOURCES[kind].name}: ${RESOURCES[kind].description}`}
+            data-interactive=""
+          >
             <Icon />
             <span class="ui-sr">{RESOURCES[kind].name}</span>
             <b class="ui-num">{Math.round(value * 10) / 10}</b>
