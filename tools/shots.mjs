@@ -3,7 +3,7 @@
  * Renders each named shot in headless Chrome, saves PNGs and report.json, exits 1 on any failure.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { PNG } from 'pngjs';
 import { buildAndServe, launch, watchErrors } from './browser.mjs';
@@ -29,12 +29,18 @@ if (!(scale >= 0.25 && scale <= 1)) {
 async function listShots(browser, url) {
   const page = await browser.newPage();
   const errors = watchErrors(page);
+  // A file that throws while loading takes the page down: fail at once with its error.
+  const crashed = new Promise((_, reject) => page.once('pageerror', reject));
+  crashed.catch(() => {});
   try {
     await page.goto(`${url}?shot=`);
-    await page.waitForFunction(() => window.__shot?.ids, null, { timeout: TIMEOUT_MS });
-    return await page.evaluate(() => window.__shot.ids);
+    await Promise.race([
+      page.waitForFunction(() => window.__shot?.ids, null, { timeout: TIMEOUT_MS }),
+      crashed,
+    ]);
+    return await page.evaluate(() => window.__shot);
   } catch (e) {
-    throw new Error(`could not list shots: ${[...errors, e.message].join('; ')}`);
+    throw new Error(`could not list shots: ${[...new Set([...errors, e.message])].join('; ')}`);
   } finally {
     await page.close();
   }
@@ -48,6 +54,8 @@ async function capture(browser, url, id) {
   try {
     const page = await context.newPage();
     const errors = watchErrors(page);
+    // The harness may never report after an uncaught error, so do not wait for it.
+    const crashed = new Promise((resolve) => page.once('pageerror', resolve));
     const work = async () => {
       await page.goto(`${url}?shot=${encodeURIComponent(id)}&scale=${scale}`);
       await page.waitForFunction(() => window.__shot?.ready || window.__shot?.error, null, {
@@ -67,7 +75,7 @@ async function capture(browser, url, id) {
     const running = work();
     running.catch(() => {}); // the race may already have settled when this rejects
     try {
-      await Promise.race([running, timeout]);
+      await Promise.race([running, timeout, crashed]);
     } catch (e) {
       result.failures.push(e.message);
     }
@@ -86,8 +94,14 @@ const server = await buildAndServe();
 const browser = await launch();
 const shots = [];
 try {
-  const ids = (await listShots(browser, server.url)).filter((id) => id.includes(args.filter));
-  if (ids.length === 0) throw new Error(`no shot matches '${args.filter}'`);
+  const listed = await listShots(browser, server.url);
+  const ids = listed.ids.filter((id) => id.includes(args.filter));
+  const broken = listed.problems.filter((p) => basename(p.file).includes(args.filter));
+  if (ids.length + broken.length === 0) throw new Error(`no shot matches '${args.filter}'`);
+  for (const { file, message } of broken) {
+    shots.push({ id: file, ok: false, failures: [message], seconds: 0 });
+    console.log(`FAIL ${file}\n       ${message}`);
+  }
   for (const id of ids) {
     const r = await capture(browser, server.url, id);
     shots.push(r);

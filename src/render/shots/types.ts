@@ -22,6 +22,8 @@ export interface ShotStatus {
   error?: string;
   /** Every known shot id, set by `?shot=` with an empty id. */
   ids?: string[];
+  /** Shot files that could not be used, set together with `ids`. */
+  problems?: Array<{ file: string; message: string }>;
   meta?: { width: number; height: number; expect: NonNullable<ShotDef['expect']> };
 }
 

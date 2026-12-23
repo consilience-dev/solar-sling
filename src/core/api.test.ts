@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DMathApi, LorentzApi, PrngApi } from '@/contracts/core-api';
 import * as dmath from './dmath';
+import * as core from './index';
 import * as lorentz from './lorentz';
 import * as prng from './prng';
 
@@ -10,6 +11,15 @@ const api: { dmath: DMathApi; prng: PrngApi; lorentz: LorentzApi } = { dmath, pr
 describe('core API', () => {
   it('exports every module', () => {
     expect(Object.keys(api)).toHaveLength(3);
+  });
+  it('re-exports everything from the barrel', () => {
+    // `export *` silently drops a name that two modules share, so check each one.
+    for (const module of [dmath, prng, lorentz]) {
+      for (const [name, value] of Object.entries(module)) {
+        if (name !== 'default') expect(core).toHaveProperty(name, value);
+      }
+    }
+    expect(core.dmath).toBe(dmath.default);
   });
   it('wraps angles to (-PI, PI]', () => {
     const { wrapPi, PI } = dmath;
