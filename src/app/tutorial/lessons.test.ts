@@ -77,6 +77,37 @@ describe('the first system', () => {
     expect(trip.seconds).toBeLessThan(180);
   });
 
+  it('takes hold again after a retry when the key is still down', () => {
+    let hasMissed = false;
+    const holder: Player = (input, prompt, s) => {
+      perfect(input, prompt, s);
+      hasMissed ||= prompt?.note === 'tooEarly';
+      if (prompt?.line === 'grabLoot' || prompt?.line === 'reel') input.anchor = true;
+      if (!hasMissed && s.mode === ShipMode.Tethered && prompt?.line === 'reel')
+        input.anchor = s.tSweep < 0.3;
+    };
+    const trip = flyHome(setUp(), holder);
+    expect(trip.rewinds).toBe(1);
+    expect(trip.prompts.map((p) => p.note)).not.toContain('missedRing');
+    expect([...new Set(trip.prompts.map((p) => p.line))]).toEqual(LINES);
+  });
+
+  it('goes on with the next step when no swing around a planet can be shown', () => {
+    const kit = setUp();
+    const { second } = lessonBodies(homeState().spec)!;
+    // The planet slips out of reach once its step has begun.
+    const trip = flyHome(kit, perfect, (s) => {
+      if (kit.view.prompt.peek()?.line !== 'grabLoot') return;
+      const spec = structuredClone(s.spec);
+      spec.bodies[second.id]!.anchor!.ringRadius = 1;
+      s.spec = spec;
+    });
+    expect(trip.state.outcome).toBe('exited');
+    const lines = trip.prompts.map((p) => p.line);
+    expect(lines).toContain('medal');
+    expect(lines).toContain('exit');
+  });
+
   it('says what went wrong, goes back to before the swing and draws the ghost line', () => {
     const kit = setUp();
     let isFirst = true;
