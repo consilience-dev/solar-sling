@@ -1,10 +1,18 @@
 /** What the perks that change how the ship plays do in Transit (07-economy §4). Every hook is a no-op without its perk. */
 import { DT, ShipMode } from '@/contracts';
 import { exp, hypot, log } from '@/core/dmath';
-import { mod } from '../mods';
+import { mod, perkFired } from '../mods';
 import { BODY_STRIDE, X, Y } from './bodies';
 import { gain } from './collect';
-import { clampWRel, countEarned, findAnchor, reelTo, refreshRelease, setRapidity } from './motion';
+import {
+  clampWRel,
+  countEarned,
+  findAnchor,
+  reelTo,
+  refreshRelease,
+  setRapidity,
+  wind,
+} from './motion';
 import type { SimState } from './state';
 
 const TUNING = {
@@ -35,6 +43,12 @@ function push(s: SimState, dw: number): void {
   s.dwGained += s.w - before;
 }
 
+/** Cold Line: at its shortest the line keeps winding the ship up, slowly. A dock line never winds. */
+export function keepWinding(s: SimState, minRadius: number): void {
+  const cold = mod(s.stats, 'cold');
+  if (cold > 0 && s.tRadius <= minRadius && s.spec.dock?.body !== s.tBody) wind(s, cold * DT);
+}
+
 /** Whipcrack: rapidity that a perfect release adds on top of the sling. */
 export const whipGain = (s: SimState): number => mod(s.stats, 'whip') * s.windUp;
 
@@ -42,12 +56,15 @@ export const whipGain = (s: SimState): number => mod(s.stats, 'whip') * s.windUp
 export function ricochets(s: SimState): boolean {
   if (s._ricochets <= 0 || s.invuln > 0) return false;
   s._ricochets -= 1;
+  perkFired(s, 'ricochetPlating');
   return true;
 }
 
 /** Afterburner: a boost on the tether starts pulling the line in. */
 export function startPull(s: SimState): void {
-  if (mod(s.stats, 'after') > 0) s._pullTimer = TUNING.pullSeconds;
+  if (mod(s.stats, 'after') <= 0) return;
+  s._pullTimer = TUNING.pullSeconds;
+  perkFired(s, 'afterburner');
 }
 
 /** Afterburner: one tick of the pull, down to the promised share of the line after `pullSeconds`. */
@@ -64,6 +81,7 @@ export function rideFlare(s: SimState): boolean {
   const sail = mod(s.stats, 'sail');
   if (sail <= 0) return false;
   push(s, sail * TUNING.flareKick);
+  perkFired(s, 'solarSail');
   return true;
 }
 
@@ -98,6 +116,7 @@ export function surf(s: SimState): void {
   const kick = strength * (surfEdgeShare + (1 - surfEdgeShare) * s._surfDepth);
   push(s, kick);
   countEarned(s, body, kick);
+  perkFired(s, 'gravitySurfer');
 }
 
 /** Chain Lightning: letting go keeps the pickup combo alive for as long as the next catch may take. */
@@ -119,6 +138,7 @@ export function chainCatch(s: SimState): void {
   // Grabbing the same body again neither adds a link nor breaks the chain.
   if (s.tBody === s._linkBody) return;
   s._links += 1;
+  perkFired(s, 'chainLightning');
   if (s.combo > 0) s.comboTimer = Math.max(s.comboTimer, s.balance.transit.comboWindow);
   if (s._links % TUNING.linksPerCharge === 0) gain(s, 'boost', 1);
 }

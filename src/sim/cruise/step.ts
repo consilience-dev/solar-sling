@@ -4,7 +4,7 @@ import type { Vec3 } from '@/contracts/math';
 import type { ResourceKind, ShipStats } from '@/contracts/run';
 import { C_CU, DT, SHIP_RADIUS_CU } from '@/contracts/units';
 import { cosh, exp, lerp, sinh, tanh } from '@/core/dmath';
-import { mod } from '../mods';
+import { mod, perkFired } from '../mods';
 import { fullTurnRate, handling } from './handling';
 import { type CruiseSimState, HazardFlag, RingState, setHeading, sideways } from './state';
 import { type Leg, ringRadiusOf, starving } from './v7';
@@ -115,8 +115,10 @@ function stickMagnitude({ yaw, pitch }: CruiseInput): number {
 function updateDodge(s: CruiseSimState, input: CruiseInput): void {
   const { dodgeSeconds, dodgeCooldown, dodgeRamSeconds } = s.balance.cruise;
   s.dodgeCooldown = Math.max(0, s.dodgeCooldown - DT);
-  s._spareTimer = Math.max(0, s._spareTimer - DT);
-  if (s._spareTimer === 0) s._spareDodges = mod(s.stats, 'dodge2');
+  if (s._spareTimer > 0) {
+    s._spareTimer = Math.max(0, s._spareTimer - DT);
+    if (s._spareTimer === 0) s._spareDodges = mod(s.stats, 'dodge2');
+  }
   s.dodgeTimer = Math.max(0, s.dodgeTimer - DT);
   s.ramTimer = Math.max(0, s.ramTimer - DT);
   const isDown = input.dodge === true;
@@ -135,6 +137,7 @@ function updateDodge(s: CruiseSimState, input: CruiseInput): void {
   if (s._spareDodges > 0) {
     s._spareDodges -= 1;
     s._spareTimer = dodgeCooldown;
+    perkFired(s, 'doubleDodge');
   } else {
     s.dodgeCooldown = dodgeCooldown;
   }
@@ -318,6 +321,7 @@ function demolish(s: CruiseState, hazard: number): void {
   if (wreck > 0) {
     s.w = Math.min(s.balance.run.maxW, s.w + wreck);
     if (s.demolished % TUNING.wrecksPerCharge === 0) s.collected.boost += gain(s, 'boost', 1);
+    perkFired(s, 'wreckingBall');
   }
   s.events.push({ type: 'demolish', hazard });
   resetDodge(s);

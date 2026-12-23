@@ -3,8 +3,9 @@ import type { ReleasePreview, SlingQuality, SystemSpec, TransitState } from '@/c
 import { C_SU, DT, ShipMode } from '@/contracts';
 import { asinh, atan2, atanh, clamp, cos, hypot, log, sin, sinh, TAU, tanh } from '@/core/dmath';
 import { addVel, betaOfP, pOfBeta, subVel } from '@/core/lorentz';
+import { perkFired } from '../mods';
 import { BODY_STRIDE, PULSE, VX, VY, X, Y } from './bodies';
-import { chainCatch, chainRelease, pullLine, startPull, whipGain } from './mods';
+import { chainCatch, chainRelease, keepWinding, pullLine, startPull, whipGain } from './mods';
 import type { SimState } from './state';
 
 const TUNING = {
@@ -255,6 +256,16 @@ export function refreshRelease(s: SimState, overheated = false): void {
   settleSpeed(s);
 }
 
+/** Winds the ship up as much as shortening the line by a factor of e^`logShrink` does. */
+export function wind(s: SimState, logShrink: number): void {
+  const gain = s.balance.transit.windK * s.stats.windMul * logShrink;
+  const before = s.tWRel;
+  s.tWRel = clampWRel(s, before + gain);
+  s.windUp += gain;
+  // Still counts for the medal if the release is a good one.
+  s._windCut += Math.max(0, before + gain - s.balance.run.maxW);
+}
+
 /**
  * Sets the length of the line, between the anchor minimum and the ring. Every new smallest radius of the
  * visit winds the ship up; the visit's record is kept over a re-grab, so the same stretch never pays twice.
@@ -271,12 +282,7 @@ export function reelTo(s: SimState, radius: number): void {
   const next = clamp(radius, sinking ? s.tRadius : minRadius, ring);
   if (next < s.visitMinR) {
     const shrink = Math.min(s.tRadius, s.visitMinR) / next;
-    const gain = s.balance.transit.windK * s.stats.windMul * log(shrink);
-    const before = s.tWRel;
-    s.tWRel = clampWRel(s, before + gain);
-    s.windUp += gain;
-    // Still counts for the medal if the release is a good one.
-    s._windCut += Math.max(0, before + gain - s.balance.run.maxW);
+    wind(s, log(shrink));
     s.visitMinR = next;
   }
   s.tRadius = next;
@@ -310,6 +316,7 @@ export function advanceTether(s: SimState, reelInput: number): void {
   }
   reel(s, reelInput);
   pullLine(s);
+  keepWinding(s, minRadius);
   const turn = tetherSpin(s) * DT;
   s.tAngle += s.tDir * turn;
   s.tSweep += turn;
@@ -348,7 +355,10 @@ export function release(s: SimState, forced: boolean, overheated = false): void 
   refreshRelease(s, overheated);
   const { quality, keep } = exit;
   const whip = quality === 'perfect' && !forced ? whipGain(s) : 0;
-  if (whip > 0) setRapidity(s, s.w + whip);
+  if (whip > 0) {
+    setRapidity(s, s.w + whip);
+    perkFired(s, 'whipcrack');
+  }
   const dw = s.w - s.tWIn;
   s.bestSling = Math.max(s.bestSling, dw);
   if (dw > 0) s.dwGained += dw;
