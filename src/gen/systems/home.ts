@@ -39,13 +39,18 @@ const TUNING = {
    * deepest, and a ship that does nothing on the centre lane crosses unharmed. Search again after changing anything above or
    * in TABLES.chain: the tests of this stage fail when the layout no longer teaches.
    */
-  layoutSeed: 298,
+  layoutSeed: 552,
   /** The gates, the shell of the wide ring with room on both sides, and everything below it. */
   bands: [
     [354, 464],
     [284, 334],
     [44, 258],
   ] satisfies Range[],
+  /**
+   * The centre lane passes the star's heat (35 su) on the side where the chain goes, so that a ship that does
+   * nothing crosses the rings of the first two bodies. The tutorial counts on that.
+   */
+  beside: -39,
   /** The second body is far away but its ring is wide, which makes up for a steeper way in. */
   firstOff: 0.8,
   /** Anchor ring of the second body of the lesson, su. */
@@ -93,6 +98,7 @@ export function homeSystem(node: MapNode, ctx: GenContext): SystemSpec {
     least: Math.min(...bands.map(([lo]) => lo)),
     bands,
     firstOff: TUNING.firstOff,
+    beside: TUNING.beside,
   });
   // Only for a balance this layout was never flown with.
   if (!chains) return fallbackSunlike(p);

@@ -45,7 +45,7 @@ export interface ChainOptions {
   inner?: Range;
   /**
    * How far beside the middle the centre lane and its gate run, su. By default just outside the heat of
-   * what is there. Give more where gravity bends the path.
+   * what is there. Give more where gravity bends the path, and less than 0 for the side of the chains.
    */
   beside?: number;
   /** Largest turn of the first link inward, rad. Only for bands that leave no gentler way in. */
@@ -148,7 +148,7 @@ function besideCentre(d: Draft): number {
 
 /** Moves the centre lane beside the star, so that a ship that does nothing misses it. layChains calls it. */
 export function passBeside(d: Draft, beside = besideCentre(d)): void {
-  if (beside > 0) d.centreLane = -d.dir * beside;
+  if (beside !== 0) d.centreLane = -d.dir * beside;
 }
 
 /** Lines the three gates up with the lanes: a ship at par grabs one soon after it enters. */
