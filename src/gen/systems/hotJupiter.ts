@@ -2,6 +2,8 @@ import type { Rng } from '@/contracts/core-api';
 import type { SystemSpec } from '@/contracts/system';
 import { lerp, makeRng, TAU, tanh } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
+import { passBeside } from './chains';
+import { type CheckOptions, chainFallback, turnUntilSurvivable } from './checks';
 import {
   addBody,
   aimFirstSwings,
@@ -113,16 +115,28 @@ function build(rng: Rng, p: GenParams, plan?: Plan): SystemSpec {
     addBody(d, planet, -1, circular(a, keplerBeta(beta1, a1, a), plan.angles[i + 1]!, d.dir));
   });
   fitStage(d, rng);
+  passBeside(d);
   sizeToPar(d.bodies, gainTarget(p));
   aimFirstSwings(d, rng);
   sprinklePickups(rng, d, lootBudget(p));
   return finish(d);
 }
 
+const CHECKS: CheckOptions = { allowRings: [[0, 1]], idleShipLives: true };
+
 export const hotJupiter: ArchetypeDef = {
   id: 'hotJupiter',
   // The giant (body 1) lives inside the ring of its star (body 0).
-  checks: { allowRings: [[0, 1]] },
+  checks: CHECKS,
   generate: (rng, p) => build(rng, p),
-  fallback: (p) => build(makeRng(p.node.seed), p, FIXED),
+  fallback: (p) =>
+    chainFallback(
+      p,
+      CHECKS,
+      (rng) => build(rng, p),
+      () =>
+        turnUntilSurvivable(p, (turn) =>
+          build(makeRng(p.node.seed), p, { ...FIXED, angles: FIXED.angles.map((a) => a + turn) }),
+        ),
+    ),
 };
