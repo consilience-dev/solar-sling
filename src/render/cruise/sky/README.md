@@ -6,12 +6,7 @@ The view out of the windscreen: the Milky Way from wherever the ship is, and the
 
 ## Use
 
-```ts
-import { registerCruiseLayer } from './layers';
-import { cruiseSkyLayer } from './sky/layer'; // './sky' is the built-in sky.ts
-
-registerCruiseLayer(cruiseSkyLayer); // replaces the built-in 'sky' and 'stars'
-```
+`../index.ts` mounts it with `registerCruiseLayer(cruiseSkyLayer)`, which replaces the built-in `sky` and `stars`. Import from `./sky/layer`, because `./sky` is the built-in `sky.ts`.
 
 Elsewhere, call `createCruiseSky(backdrop, ctx)`. Then `update(frame, progress)` every frame, before the main pass and after `setRelativity`. `cubeMap` is the finished picture at rest, for lensing and reflections. It is `null` until the bake is done, and it has no point stars.
 

@@ -30,6 +30,8 @@ const TUNING = {
   cubeMapStep: 0.2,
   /** Exponent that deepens the pale accent colours for use in gas. */
   vivid: 1.8,
+  /** Share of the region's painted colour in the gas at rest. It fades as beta^4. */
+  paint: 0.65,
 };
 
 const DEFINES = {
@@ -40,8 +42,7 @@ const DEFINES = {
   GAS: '0.6',
   LINE_HAZE: '0.3',
   FLOOR: '0.55',
-  /** Share of the region's painted colour in the gas at rest, its brightness, and how soon a shift ends it. */
-  TINT: '0.65',
+  /** Brightness of the region's painted colour in the gas, and how soon a shift ends it. */
   TINT_GAIN: '1.2',
   TINT_RANGE: '1.8',
   /** The compressed brightness exponent that the gas table already contains (../gas.ts). */
@@ -82,6 +83,7 @@ export function createCruiseSky(backdrop: CruiseBackdrop, ctx: RenderContext): C
     uLightB: { value: baker.preview.light.texture },
     uGasB: { value: baker.preview.gas.texture },
     uMix: { value: 0 },
+    uPaint: { value: TUNING.paint },
     uDeep: { value: new Color() },
     uCloudDark: { value: new Color() },
     uCloudLight: { value: new Color() },
@@ -113,6 +115,7 @@ export function createCruiseSky(backdrop: CruiseBackdrop, ctx: RenderContext): C
       ...sky,
       uRelBeta: { value: 0 },
       uRelGamma: { value: 1 },
+      uPaint: { value: TUNING.paint },
       uFace: face,
     },
     defines: { ...defines, AT_REST: '' },
@@ -158,6 +161,7 @@ export function createCruiseSky(backdrop: CruiseBackdrop, ctx: RenderContext): C
     const start = baker.startReady ? baker.start : baker.preview;
     show(start, baker.endReady ? baker.end : start);
     sky.uMix.value = t;
+    sky.uPaint.value = TUNING.paint * (1 - ctx.shared.uRelBeta.value ** 4);
     for (const key of [
       'uDeep',
       'uCloudDark',

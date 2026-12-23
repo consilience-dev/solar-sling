@@ -10,6 +10,7 @@ uniform vec3 uCloudLight;
 uniform vec3 uTintH;         // region colours of the two kinds of gas, brightest channel 1
 uniform vec3 uTintO;
 uniform vec3 uTintBright;     // where the gas is densest
+uniform float uPaint;        // share of the painted region colour in the gas
 uniform sampler2D uGasLines; // rows: hydrogen, oxygen, dust; columns: ln D
 
 vec3 gasLines(float row, float D) {
@@ -22,7 +23,7 @@ vec3 gasLines(float row, float D) {
 vec3 gasColor(float row, vec3 tint, float D) {
   vec3 lines = gasLines(row, D);
   float x = log(D) * TINT_RANGE;
-  return mix(lines, tint * luminance3(lines) / luminance3(tint) * TINT_GAIN, TINT * exp(-x * x) * (1.0 - uRelBeta * uRelBeta * uRelBeta * uRelBeta));
+  return mix(lines, tint * luminance3(lines) / luminance3(tint) * TINT_GAIN, uPaint * exp(-x * x));
 }
 
 vec3 shadeSky(vec3 rest, float D) {
