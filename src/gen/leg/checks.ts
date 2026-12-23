@@ -3,7 +3,7 @@ import type { CruiseHazard, LegSpec } from '@/contracts/cruise';
 import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { hypot } from '@/core/dmath';
 import { CROSSING, STAGES } from './build';
-import { clearanceTo, type Gap, isSolid } from './course';
+import { clearanceTo, type Gap, isSolid, sweepOf } from './course';
 import { isDrifting, laneTime, meetTime, pacedSpeedAt, positionAt, speedAt } from './drift';
 import { distance, distanceToSegment, mix } from './lines';
 import { longestQuiet, MAX_QUIET } from './rhythm';
@@ -118,6 +118,7 @@ function checkGaps(leg: LegSpec, balance: BalanceConfig, parW: number): string[]
   const problems: string[] = [];
   const places = leg.landmarks ?? [];
   const narrowest = (TUNING.gapDodges * balance.cruise.dodgeDistance) / 2;
+  const sweeps = leg.hazards.map((h) => sweepOf(h, parW, balance));
   const wisps = leg.pickups.filter((p) => p.amount === balance.cruise.padWispFuel);
   for (const [i, { gap }] of places.entries()) {
     const { ax, ay, az, bx, by, bz, radius } = gap;
@@ -127,7 +128,7 @@ function checkGaps(leg: LegSpec, balance: BalanceConfig, parW: number): string[]
     if (marks.length < 2) problems.push(`gap ${i} is not marked`);
     let crossers = 0;
     for (const [k, hazard] of leg.hazards.entries()) {
-      if (clearanceTo(lane, hazard, parW, balance) >= radius - TUNING.epsilon) continue;
+      if (clearanceTo(lane, hazard, sweeps[k]!) >= radius - TUNING.epsilon) continue;
       if (!isFairCrosser(hazard, parW, balance)) problems.push(`hazard ${k} closes gap ${i}`);
       else if (meetsPar(hazard, lane, parW, balance)) crossers += 1;
     }
