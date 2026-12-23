@@ -42,6 +42,7 @@ export const Glyph = {
   Panel: 14,
   Glow: 15,
   Plate: 16,
+  Swirl: 17,
 } as const;
 
 export const RESOURCE_GLYPH: Record<ResourceKind, number> = {

@@ -47,6 +47,8 @@ import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
 import { crossing, DESTINATION, firstRing } from './rings';
 import { GasScoop } from './scoop';
+import { Shards } from './shards';
+import { DodgeShell } from './shell';
 import { barrelRoll, rollSide } from './ship';
 import { Sling, turnRound } from './sling';
 import { SolidRings } from './solid-rings';
@@ -1431,25 +1433,23 @@ describe('the sling', () => {
   } as unknown as RenderContext;
   const pose = createFlightPose();
   pose.velocity.set(0, 0, -200);
-  const anchor = { x: 120, y: 0, z: 0, pull: 333 };
+  const anchor = { x: 120, y: 0, z: 0, pull: 333, length: 120, gas: [0, 0, 0] as momentum.Dir };
   const STILL: momentum.Dir = [0, 0, 0];
   const run = (sling: Sling, at: typeof anchor | null, seconds: number, gas = STILL) => {
     for (let i = 0; i < Math.round(seconds * 60); i++)
-      sling.update(pose, at, gas, camera(), 1 / 60);
+      sling.update(pose, { sling: at, gas }, camera(), 1 / 60);
   };
   const shown = (sling: Sling, name: string) =>
     sling.object.children.filter((c) => c.name === name && c.visible);
 
-  it('shows knot, line and arc while it holds, and only the knot for four seconds after', () => {
+  it('shows knot and line while it holds, and only the knot for four seconds after', () => {
     const sling = new Sling(ctx);
     run(sling, null, 0.1);
     expect(sling.object.children.some((c) => c.visible)).toBe(false);
     run(sling, anchor, 0.5);
-    for (const name of ['sling-knot', 'sling-line', 'sling-arc'])
-      expect(shown(sling, name)).toHaveLength(1);
+    for (const name of ['sling-knot', 'sling-line']) expect(shown(sling, name)).toHaveLength(1);
     run(sling, null, 3.8);
     expect(shown(sling, 'sling-line')).toHaveLength(0);
-    expect(shown(sling, 'sling-arc')).toHaveLength(0);
     expect(shown(sling, 'sling-knot')).toHaveLength(1);
     run(sling, null, 0.4);
     expect(shown(sling, 'sling-knot')).toHaveLength(0);
@@ -1465,6 +1465,49 @@ describe('the sling', () => {
     expect(shown(sling, 'sling-knot').map((k) => k.position.x)).toEqual([120, -120]);
     sling.clear();
     expect(shown(sling, 'sling-knot')).toHaveLength(0);
+  });
+
+  it('shows the circle ahead in place of the straight way, and its knot at the edge of the picture', () => {
+    const drawnWith = (sling: momentum.FlightState['sling']) => {
+      const dots: Vector3[] = [];
+      const swirls: { x: number; y: number }[] = [];
+      const marks = new Proxy(
+        {},
+        {
+          get: (_, key) => (id: number, x: number, y: number, z: number) => {
+            if (key === 'glyph' && id === Glyph.Dot) dots.push(new Vector3(x, y, z));
+            if (key === 'screenGlyph' && id === Glyph.Swirl) swirls.push({ x, y });
+          },
+        },
+      ) as Marks;
+      const own = new Proxy(
+        {},
+        {
+          get: (_, key) => (id: number, x: number, y: number) => {
+            if (key === 'screenGlyph' && id === Glyph.Swirl) swirls.push({ x, y });
+          },
+        },
+      ) as Marks;
+      const labels = new Proxy({}, { get: () => () => 50 }) as Labels;
+      const bare = { ...momentum.makeLeg(3), rocks: [], wisps: [], orbs: [] };
+      const s = Object.assign(momentum.createFlight(bare, 0.8), { vx: 0, vy: 0, vz: 200, sling });
+      const now = interpolateFlight(s, s, 1, createFlightPose());
+      const cam = camera();
+      new FlightCamera(cam).update(now, new Vector3(0, 0, -900), DT, 0, 0);
+      new FlightHud(marks, own, labels).draw(bare, s, now, cam, 0, 0, new AheadRims());
+      return { dots: dots.map((d) => d.sub(now.position)), swirls };
+    };
+    const free = drawnWith(null);
+    expect(free.swirls).toHaveLength(0);
+    expect(Math.max(...free.dots.map((d) => Math.abs(d.x)))).toBeLessThan(1e-6);
+    const { x, y, z } = momentum.createFlight(momentum.makeLeg(3), 0.8);
+    const held = drawnWith({ x: x + 120, y, z, length: 120, pull: 333, gas: [0, 0, 0] });
+    const middle = new Vector3(120, 0, 0);
+    for (const dot of held.dots) expect(dot.distanceTo(middle)).toBeCloseTo(120, 6);
+    // A quarter turn: from beside the anchor to straight ahead of it.
+    expect(held.dots.at(-1)!.distanceTo(new Vector3(120, 0, -120))).toBeLessThan(1e-6);
+    expect(held.swirls).toHaveLength(1);
+    expect(held.swirls[0]!.x).toBeGreaterThan(540);
   });
 
   it('foretells a turn round the anchor that begins along the travel', () => {
@@ -1572,7 +1615,7 @@ describe('the sight', () => {
 
 describe('the jets of a dodge and of the reverse thruster', () => {
   /** Streaks drawn in the last of so many frames at 60 a second, after a kick to the right in the first. */
-  const flown = (frames: number, reverse?: number, kick = 112) => {
+  const flown = (frames: number, reverse = 0, kick = 112) => {
     const streaks: { at: Vector3; half: Vector3 }[] = [];
     const add: Sparks['add'] = (kind, x, y, z, _size, _color, _gain, _age, _seed, sx, sy, sz) => {
       if (kind === Spark.Streak)
@@ -1613,7 +1656,7 @@ describe('the jets of a dodge and of the reverse thruster', () => {
   });
 
   it('push back from the nose only while the thruster is held', () => {
-    expect(flown(20, undefined, 0).streaks).toHaveLength(0);
+    expect(flown(20, 0, 0).streaks).toHaveLength(0);
     const { streaks, ship } = flown(20, 1, 0);
     expect(streaks).toHaveLength(4);
     for (const { at, half } of streaks) {
@@ -1621,6 +1664,77 @@ describe('the jets of a dodge and of the reverse thruster', () => {
       expect(half.z).toBeLessThan(0);
     }
     expect(streaks[0]!.at.x).toBeCloseTo(-streaks[2]!.at.x, 6);
+  });
+});
+
+describe('a dodge into a small rock', () => {
+  const ctx = {
+    shared: { uTime: { value: 0 } },
+    glsl: (x: string) => x,
+  } as unknown as RenderContext;
+
+  it('has a shell as large as the model breaks rocks with, for as long', () => {
+    const shell = new DodgeShell(ctx);
+    const pose = createFlightPose();
+    shell.update(pose, 1 / 60);
+    expect(shell.object.visible).toBe(false);
+    shell.wrap();
+    const { radius, dodgeShell, dodgeSafeSeconds } = momentum.FLIGHT_TUNING;
+    let seconds = 0;
+    for (shell.update(pose, 1 / 60); shell.object.visible; shell.update(pose, 1 / 60)) {
+      expect(shell.object.scale.x).toBe(radius + dodgeShell);
+      seconds += 1 / 60;
+    }
+    expect(Math.abs(seconds - dodgeSafeSeconds)).toBeLessThan(1.5 / 60);
+  });
+
+  it('flies apart from where the rock was, and nothing is left after two seconds', () => {
+    const shards = new Shards(1);
+    const rock = { ...{ x: 50, y: 10, z: 300, radius: 20 }, ...{ vx: 0, vy: 0, vz: 0 } };
+    const pose = createFlightPose();
+    shards.burst(rock, pose);
+    const spread = () => {
+      const { geometry } = shards.object;
+      const at = geometry.getAttribute('iPlace');
+      const middle = new Vector3(50, 10, -300);
+      return Array.from({ length: geometry.instanceCount }, (_, i) =>
+        new Vector3(at.getX(i), at.getY(i), at.getZ(i)).distanceTo(middle),
+      );
+    };
+    shards.update(0);
+    expect(spread().length).toBeGreaterThan(20);
+    expect(Math.max(...spread())).toBeLessThan(20);
+    for (let i = 0; i < 30; i++) shards.update(1 / 60);
+    expect(Math.min(...spread())).toBeGreaterThan(14);
+    for (let i = 0; i < 90; i++) shards.update(1 / 60);
+    expect(shards.object.visible).toBe(false);
+  });
+});
+
+describe('the keel in a circle', () => {
+  it('holds its light and its wake steady while the stick is held over', () => {
+    const ctx = {
+      shared: { uTime: { value: 0 } },
+      glsl: (x: string) => x,
+    } as unknown as RenderContext;
+    const keel = new Keel(ctx);
+    const s = momentum.createFlight({ ...leg, rocks: [], wisps: [], orbs: [] }, 0.8);
+    s.vz = 300;
+    const wake = keel.object.getObjectByName('keel-wake') as Mesh<BufferGeometry, ShaderMaterial>;
+    const [lights, wakes]: [number[], number[]] = [[], []];
+    for (let i = 0; i < 180; i++) {
+      const prev = { ...s, nose: [...s.nose], up: [...s.up] } as momentum.FlightState;
+      for (let k = 0; k < 2; k++) momentum.stepFlight(s, { ...IDLE, yaw: 1, thrust: true }, DT);
+      const pose = interpolateFlight(prev, s, 1, createFlightPose());
+      keel.update(pose, s.keel, s.keelOpen, s.gas, 1 / 60);
+      if (i < 60) continue;
+      lights.push(keel.load.length());
+      wakes.push(wake.material.uniforms.uStrength!.value as number);
+    }
+    expect(Math.min(...lights)).toBeGreaterThan(0.8);
+    for (const seen of [lights, wakes])
+      for (let i = 1; i < seen.length; i++)
+        expect(Math.abs(seen[i]! - seen[i - 1]!)).toBeLessThan(0.02);
   });
 });
 

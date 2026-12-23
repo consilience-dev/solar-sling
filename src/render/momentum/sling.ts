@@ -10,7 +10,7 @@ import {
   Vector2,
   Vector3,
 } from 'three';
-import type { momentum } from '@/sim';
+import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import knotFrag from './glsl/knot.frag.glsl?raw';
 import knotVert from './glsl/knot.vert.glsl?raw';
@@ -34,22 +34,11 @@ const TUNING = {
     /** So many can be seen at once: the oldest gives way. */
     most: 4,
   },
-  /** Half their width on a picture 1080 high, px, and their light. `slack` is the light without a pull. */
-  line: { px: 2.6, gain: 1.5, slack: 0.35, steps: 48 },
-  arc: { px: 3, gain: 1.3, turn: Math.PI / 2 },
-  /** The strongest pull, cu/s². The model's limit. */
-  pull: 1000,
+  /** Half its width on a picture 1080 high, px, and its light. `slack` is the light without a pull. */
+  line: { px: 3, gain: 1.7, slack: 0.22, steps: 48 },
   /** Below this speed there is no turn to foretell, cu/s. */
   slowest: 5,
 };
-
-/** An anchor in the axes of the leg, and what the line pulls with, cu/s². */
-export interface SlingState {
-  x: number;
-  y: number;
-  z: number;
-  pull: number;
-}
 
 interface Knot {
   mesh: Mesh<PlaneGeometry, ShaderMaterial>;
@@ -80,13 +69,12 @@ export class Sling {
   private readonly plane = new PlaneGeometry(1, 1);
   private readonly strip = new PlaneGeometry(1, 1, TUNING.line.steps, 1);
   private readonly line: Mesh<PlaneGeometry, ShaderMaterial>;
-  private readonly arc: Mesh<PlaneGeometry, ShaderMaterial>;
   private readonly anchor = { value: new Vector3() };
   private readonly ship = { value: new Vector3() };
-  private readonly along = { value: new Vector3() };
+  /** How far the line has paid out, 0 to 1, where it parts. */
+  private readonly paid = { value: 0 };
   private readonly picture = { value: new Vector2(1, 1) };
   private readonly pull = { value: 0 };
-  private readonly out = new Vector3();
 
   constructor(ctx: RenderContext) {
     const { uTime } = ctx.shared;
@@ -117,37 +105,30 @@ export class Sling {
         left: -1,
       });
     }
-    const drawn = (name: string, { px, gain }: { px: number; gain: number }, defines: object) =>
-      add(
-        new Mesh(
-          this.strip,
-          new ShaderMaterial({
-            ...base,
-            vertexShader: lineVert,
-            fragmentShader: lineFrag,
-            uniforms: {
-              ...{ uTime, uAnchor: this.anchor, uShip: this.ship, uAlong: this.along },
-              ...{ uPicture: this.picture, uPull: this.pull },
-              ...{ uPx: { value: px }, uGain: { value: gain } },
-            },
-            defines: { TURN: TUNING.arc.turn.toFixed(5), ...defines },
-          }),
-        ),
-        name,
-      );
-    this.line = drawn('sling-line', TUNING.line, {});
-    this.arc = drawn('sling-arc', TUNING.arc, { ARC: '' });
+    const { px, gain } = TUNING.line;
+    this.line = add(
+      new Mesh(
+        this.strip,
+        new ShaderMaterial({
+          ...{ ...base, vertexShader: lineVert, fragmentShader: ctx.glsl(lineFrag) },
+          uniforms: {
+            ...{ uTime, uAnchor: this.anchor, uShip: this.ship, uPicture: this.picture },
+            ...{ uPull: this.pull, uPaid: this.paid, uPx: { value: px }, uGain: { value: gain } },
+          },
+        }),
+      ),
+      'sling-line',
+    );
   }
 
   /** `sling` is the anchor while the line holds, and nothing before and after. */
   update(
     pose: FlightPose,
-    sling: Readonly<SlingState> | null,
-    gas: Readonly<momentum.Dir>,
+    { sling, gas }: Pick<momentum.FlightState, 'sling' | 'gas'>,
     camera: PerspectiveCamera,
     dt: number,
   ): void {
-    const { knot, line, pull } = TUNING;
+    const { knot, line } = TUNING;
     if (sling && !this.held) this.held = this.take();
     if (!sling && this.held) this.held = null;
     for (const k of this.knots) {
@@ -167,13 +148,13 @@ export class Sling {
       k.mesh.visible = k.left > 0;
     }
     this.line.visible = sling !== null;
-    this.arc.visible = false;
     if (!sling) return;
     this.anchor.value.set(sling.x, sling.y, -sling.z);
     this.ship.value.copy(pose.position);
     this.picture.value.set(1 / (540 * camera.aspect), 1 / 540);
-    this.pull.value = line.slack + (1 - line.slack) * Math.min(1, sling.pull / pull);
-    this.arc.visible = turnRound(this.anchor.value, pose, this.out, this.along.value);
+    const { slingPull, slingReach, slingParts } = momentum.FLIGHT_TUNING;
+    this.pull.value = line.slack + (1 - line.slack) * Math.min(1, sling.pull / slingPull);
+    this.paid.value = Math.max(0, sling.length / slingReach - 1) / (slingParts - 1);
   }
 
   /** Another moment of the flight: nothing is left of the knots. */
@@ -195,8 +176,7 @@ export class Sling {
 
   dispose(): void {
     this.object.removeFromParent();
-    for (const mesh of [...this.knots.map((k) => k.mesh), this.line, this.arc])
-      mesh.material.dispose();
+    for (const mesh of [...this.knots.map((k) => k.mesh), this.line]) mesh.material.dispose();
     this.plane.dispose();
     this.strip.dispose();
   }

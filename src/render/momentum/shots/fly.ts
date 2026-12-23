@@ -24,6 +24,8 @@ export interface Take {
   /** Seconds of flight before the picture. */
   seconds?: number;
   w?: number;
+  /** The ship's own speed at the start, cu/s, along its nose. */
+  speed?: number;
   /** Who flies: a pilot of the model's own, or hands. */
   pilot?: momentum.Pilot;
   hands?: (seconds: number) => Partial<Input>;
@@ -53,6 +55,7 @@ const LONGEST = 60;
 /** Flies the real model and returns the last frames as pairs of ticks. */
 function fly(take: Take) {
   const s = momentum.createFlight(take.leg ?? momentum.makeLeg(SEED), take.w ?? 0.8);
+  if (take.speed !== undefined) s.vz = take.speed;
   if (take.fuel !== undefined) s.fuel = take.fuel;
   const frames: Array<{ prev: FlightState; curr: FlightState; events: FlightEvent[] }> = [];
   const freeze = (): FlightState => ({
@@ -61,6 +64,9 @@ function fly(take: Take) {
     up: [...s.up],
     right: [...s.right],
     push: [...s.push],
+    keel: [...s.keel],
+    gas: [...s.gas],
+    sling: s.sling && { ...s.sling, gas: [...s.sling.gas] },
     wispTaken: s.wispTaken.slice(),
     orbTaken: s.orbTaken.slice(),
     gateTaken: s.gateTaken.slice(),

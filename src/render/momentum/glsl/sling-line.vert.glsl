@@ -1,18 +1,12 @@
-// The line from the ship to its anchor, or the quarter turn that lies ahead. As wide on the screen near and far.
+// The line from the ship to its anchor. As wide on the screen near and far.
 uniform vec3 uAnchor;
 uniform vec3 uShip;
-uniform vec3 uAlong; // the way on, square to the line and as long as it
 uniform vec2 uPicture;
 uniform float uPx;
 out vec2 vAt; // along, 0 to 1, and across, -1 to 1
 
 vec3 at(float t) {
-#ifdef ARC
-  float a = t * TURN;
-  return uAnchor + (uShip - uAnchor) * cos(a) + uAlong * sin(a);
-#else
   return mix(uShip, uAnchor, t);
-#endif
 }
 
 void main() {

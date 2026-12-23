@@ -44,8 +44,10 @@ import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
 import { firstRing, isFree, ringAt } from './rings';
+import { Shards } from './shards';
+import { DodgeShell } from './shell';
 import { TumblingShip } from './ship';
-import { Sling, type SlingState } from './sling';
+import { Sling } from './sling';
 import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
@@ -53,15 +55,6 @@ import { BoostTrail } from './trail';
 type FlightEvent = momentum.FlightEvent;
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
-/**
- * What newer rules add: the keel's push in this step, cu/s², and how far it is open, and the anchor of the sling while
- * its line holds.
- */
-type Newer = FlightState & {
-  keel?: Readonly<momentum.Dir>;
-  keelOpen?: number;
-  sling?: Readonly<SlingState> | null;
-};
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
@@ -131,8 +124,6 @@ const TUNING = {
   punch: { gate: 8, dodge: 5, boost: 9 },
 };
 
-const NO_PUSH: momentum.Dir = [0, 0, 0];
-
 /** The momentum flight as a scene for the game's own renderer: sky, bloom and overlay included. */
 export function createFlightView(host: ViewHost): FlightView {
   const { ctx, post } = host;
@@ -196,6 +187,8 @@ export function createFlightView(host: ViewHost): FlightView {
       dish: new StallDish(ctx),
       keel: new Keel(ctx),
       sling: new Sling(ctx),
+      shell: new DodgeShell(ctx),
+      shards: new Shards(leg.seed),
       banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
@@ -217,6 +210,8 @@ export function createFlightView(host: ViewHost): FlightView {
       made.dish.object,
       made.keel.object,
       made.sling.object,
+      made.shell.object,
+      made.shards.object,
       made.rings.object,
       made.trail.object,
       ghosts.object,
@@ -244,6 +239,8 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.dish.dispose();
     parts.keel.dispose();
     parts.sling.dispose();
+    parts.shell.dispose();
+    parts.shards.dispose();
     parts.star?.dispose();
     parts.body?.dispose();
     parts.world?.dispose();
@@ -302,11 +299,13 @@ export function createFlightView(host: ViewHost): FlightView {
       for (const e of events) {
         if (e.type === 'hit') {
           chase.jolt(TUNING.jolt.hit);
-        } else if (e.type === 'gate') chase.punch(TUNING.punch.gate);
+        } else if (e.type === 'break') parts.shards.burst(leg.rocks[e.index!]!, pose);
+        else if (e.type === 'gate') chase.punch(TUNING.punch.gate);
         else if (e.type === 'dodge') {
           chase.punch(TUNING.punch.dodge);
           ship.kicked(kick.set(e.x ?? 0, e.y ?? 0, -(e.z ?? 0)), pose);
           haze.dodge(kick);
+          parts.shell.wrap();
         } else if (e.type === 'stall') haze.stall();
         else if (e.type === 'flipReset') ship.restored();
         else if (e.type === 'boost') {
@@ -373,9 +372,10 @@ export function createFlightView(host: ViewHost): FlightView {
       hulls.update(pose.position, curr.fieldPress);
       field.update(pose, curr.fieldPress, dt);
       dish.update(pose, curr.stall, curr.gas);
-      const { keel = NO_PUSH, keelOpen = 0, sling = null } = curr as Newer;
-      parts.keel.update(pose, keel, keelOpen, curr.gas, dt);
-      parts.sling.update(pose, sling, curr.gas, camera, dt);
+      parts.keel.update(pose, curr.keel, curr.keelOpen, curr.gas, dt);
+      parts.sling.update(pose, curr, camera, dt);
+      parts.shell.update(pose, dt);
+      parts.shards.update(dt);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);
@@ -402,6 +402,8 @@ export function createFlightView(host: ViewHost): FlightView {
       approach.clear();
       parts?.keel.settle();
       parts?.sling.clear();
+      parts?.shards.clear();
+      parts?.shell.settle();
       parts?.ship.settle();
       lock = skyW = null;
     },
