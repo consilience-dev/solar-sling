@@ -96,7 +96,7 @@ const TUNING = {
 const approach = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 const clamp = (x: number, most: number) => Math.min(most, Math.max(-most, x));
 /**
- * What the view's up follows: the disc of the galaxy, so that its band lies level, or the ship's roof, once the ship is
+ * What the view's up follows: the disc of the galaxy, so that its band lies level, on either face, or the ship's roof, once the ship is
  * steady or at every moment, or nothing.
  */
 export type UpRule = 'galaxy' | 'gently' | 'always' | 'never';
@@ -104,6 +104,7 @@ export type UpRule = 'galaxy' | 'gently' | 'always' | 'never';
 const smooth = (x: number) => x * x * (3 - 2 * x);
 const axis = new Vector3();
 const flat = new Vector3();
+const face = new Vector3();
 
 /** Turns unit vector `v` toward `goal` by a share of the angle between them. Straight back goes round `up`. */
 function toward(v: Vector3, goal: Vector3, share: number, up: Vector3): Vector3 {
@@ -275,7 +276,7 @@ export class FlightCamera {
       this.lastNose.copy(pose.nose);
       this.lastRoof.copy(pose.up);
       // Square to the sight and as near what it follows as can be.
-      const follows = this.upOf(pose);
+      const follows = this.upOf(pose, pose.up);
       top.copy(follows).addScaledVector(sight, -follows.dot(sight));
       if (top.length() < TUNING.roof.least) top.crossVectors(pose.nose, sight).cross(sight);
       if (top.length() < 1e-3) top.set(0, 1, 0).addScaledVector(sight, -sight.y);
@@ -298,9 +299,14 @@ export class FlightCamera {
     top.addScaledVector(sight, -top.dot(sight)).normalize();
   }
 
-  /** What the up of this camera follows, in world axes. */
-  private upOf(pose: FlightPose): Vector3 {
-    return this.roof[this.view] === 'galaxy' ? TUNING.galaxy.axis : pose.up;
+  /**
+   * What the up of this camera follows, in world axes. The galaxy's disc has two faces, and the one nearer to `near`
+   * counts: a loop over the top goes on upside down instead of rolling the view half round.
+   */
+  private upOf(pose: FlightPose, near: Vector3): Vector3 {
+    if (this.roof[this.view] !== 'galaxy') return pose.up;
+    face.copy(TUNING.galaxy.axis);
+    return near.dot(face) < 0 ? face.negate() : face;
   }
 
   /** Lets the view's up settle on what it follows. */
@@ -316,7 +322,7 @@ export class FlightCamera {
       ((isBusy ? 0 : 1) - this.steady) * approach(isBusy ? roof.busyRate : roof.steadyRate, dt);
     const rule = this.roof[this.view];
     if (rule === 'never') return;
-    const follows = this.upOf(pose);
+    const follows = this.upOf(pose, top);
     flat.copy(follows).addScaledVector(sight, -follows.dot(sight));
     if (flat.length() < roof.least) return;
     flat.normalize();
