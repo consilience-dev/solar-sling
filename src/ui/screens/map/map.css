@@ -84,7 +84,7 @@
   opacity: 0.26;
 }
 .map-edge--path {
-  stroke: var(--c-snacks);
+  stroke: var(--c-accent);
   stroke-width: calc(3 * var(--u));
   opacity: 0.9;
 }
@@ -290,7 +290,7 @@
   --medal: #dfe7f5;
 }
 .map-medal--3 {
-  --medal: var(--c-snacks);
+  --medal: var(--c-accent);
 }
 .is-visited {
   --disc: calc(22 * var(--u));
@@ -334,7 +334,7 @@
   padding: calc(2 * var(--u)) calc(4 * var(--u));
 }
 .map-goal {
-  color: var(--c-snacks);
+  color: var(--c-accent);
 }
 .map-goal .ui-icon {
   position: absolute;
@@ -471,7 +471,7 @@
   flex: none;
   align-items: center;
   gap: var(--s-1);
-  color: var(--c-snacks);
+  color: var(--c-accent);
   font-size: var(--fs-20);
 }
 .map-header h1 {
@@ -663,7 +663,7 @@
 .map-headline .ui-icon {
   width: 1.1em;
   height: 1.1em;
-  color: var(--c-snacks);
+  color: var(--c-accent);
   overflow: visible;
   stroke: #160b32;
   stroke-width: 2;
@@ -900,7 +900,7 @@
 .map-dot.is-diner {
   border-color: transparent;
   background: none;
-  color: var(--c-snacks);
+  color: var(--c-accent);
 }
 .map-dot .ui-icon {
   position: absolute;
