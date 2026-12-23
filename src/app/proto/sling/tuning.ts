@@ -43,17 +43,17 @@ export const TUNING = {
   /** Value of a body when the system does not say. */
   defaultValue: 0.22,
   boost: {
-    max: 100,
-    start: 33,
-    burn: 33,
-    /** Rapidity per second off the line. */
-    push: 0.08,
-    /** How much faster the hold runs. */
-    wind: 2,
-    small: 12,
-    big: 100,
+    /** Charges on entering every system, and the most the ship carries. */
+    charges: 3,
+    /** Rapidity of one charge, times up to `depth` on a short line. */
+    kick: 0.05,
+    depth: 1.5,
+    /** A charge on the line moves the hold this many seconds along, toward MAX and toward the snap. */
+    skip: 0.3,
   },
-  hull: { max: 4, repair: 1 },
+  hull: { max: 4 },
+  /** Fuel for steering. Drops give what the system says. */
+  fuel: { start: 60, max: 100 },
   hit: {
     loss: 0.2,
     /** Seconds in which nothing can hit again. */
@@ -63,14 +63,14 @@ export const TUNING = {
   },
   /** The line stays this much clear of a body's hot zone, su. */
   heatGap: 1.5,
-  /** Distance at which the ship takes an orb, su. */
-  orbReach: 5,
+  /** Distance at which the ship takes a pickup, su. */
+  pickupReach: 5,
   /** Rapidity gained between entry and gate for one, two and three stars. */
   stars: [0.25, 0.5, 0.8],
   /** The current inside the rim: how deep it is, su, and how hard it turns the ship, radians per second. */
   rim: { depth: 16, turn: 7 },
-  /** Radians per second at rest, and how much rapidity weakens it. */
-  steer: { rate: 0.9, mass: 0.35 },
+  /** Radians per world second at rest, how much rapidity weakens it, and fuel burned per world second. */
+  steer: { rate: 1.6, mass: 0.6, fuel: 6 },
 };
 
 export type ProtoTuning = typeof TUNING;

@@ -17,6 +17,8 @@ import {
 
 const IDLE: ProtoInput = { hold: false, boost: false, steer: 0 };
 const HOLD: ProtoInput = { ...IDLE, hold: true };
+/** Presses boost anew every other tick. */
+const mash = (base: ProtoInput) => (s: ProtoState) => ({ ...base, boost: s.tick % 2 === 0 });
 
 type Kind = ProtoEvent['type'];
 type Of<K extends Kind> = Extract<ProtoEvent, { type: K }>;
@@ -169,16 +171,31 @@ describe('the hold', () => {
     expect(s.w).toBe(s.tWIn);
   });
 
-  it('runs twice as fast while boost burns', () => {
-    const s = grabbed(
-      0.31,
-      alone(() => {}),
-    );
-    s.boost = 100;
-    const t0 = s.tick - 1;
-    play(s, { ...HOLD, boost: true }, 3, (q) => q.hold.time >= 1.8);
-    expect((s.tick - t0) * DT).toBeCloseTo(0.9, 1);
-    expect(100 - s.boost).toBeCloseTo(33 * 0.9, 0);
+  it('takes a boost into the promise and jumps 0.3 s ahead, toward the snap too', () => {
+    const s = grabbed();
+    play(s, HOLD, 0.5);
+    const { promise, time } = s.hold;
+    const [boost] = only(play(s, { ...HOLD, boost: true }, DT), 'boost');
+    expect(boost).toMatchObject({ onLine: true, left: 2 });
+    expect(boost!.dw).toBeGreaterThan(0.05);
+    expect(boost!.dw).toBeLessThan(0.075);
+    expect(s.hold.time).toBeCloseTo(time + 0.3 + DT, 9);
+    expect(s.hold.promise).toBeGreaterThan(promise + boost!.dw);
+    expect(s.w).toBeCloseTo(0.31, 12);
+    // Held down it fires once. Lost with the rest on a snap.
+    play(s, { ...HOLD, boost: true }, 3, (q) => !held(q));
+    expect(s.res.boost).toBe(2);
+    expect(s.w).toBeCloseTo(0.31, 12);
+  });
+
+  it('pays a lesson in full, wherever the ship is', () => {
+    const s = grabbed();
+    play(s, HOLD, 0.3);
+    const { bearing } = s;
+    const [out] = only(play(s, { ...IDLE, payInFull: true }, DT), 'release');
+    expect(out).toMatchObject({ max: true, inWindow: true });
+    expect(out!.to).toBeCloseTo(0.53, 9);
+    expect(s.bearing).toBe(bearing);
   });
 
   it('stays clear of the hot zone of the body it holds', () => {
@@ -192,43 +209,37 @@ describe('the hold', () => {
   });
 });
 
-describe('boost', () => {
-  it('pushes 0.08 a second along the heading, burns 33 a second and stops when empty', () => {
+describe('boost and fuel', () => {
+  it('a boost off the line is a kick of 0.05, three to a system', () => {
     const s = enterSystem(empty, newRun());
-    expect(s.boost).toBe(33);
-    const log = play(s, { ...IDLE, boost: true }, 2);
-    expect(s.w).toBeCloseTo(0.31 + 0.08, 2);
-    expect(s.boost).toBe(0);
-    expect(only(log, 'boostEnd')).toEqual([{ type: 'boostEnd', empty: true }]);
+    const log = play(s, mash(IDLE), 1);
+    expect(only(log, 'boost').map((e) => e.left)).toEqual([2, 1, 0]);
+    expect(s.w).toBeCloseTo(0.31 + 0.15, 9);
   });
 
-  it('small orbs give 12, big ones fill the meter', () => {
-    for (const [big, want] of [
-      [false, 45],
-      [true, 100],
+  it('steering burns fuel and stops without it', () => {
+    const s = enterSystem(empty, { ...newRun(), fuel: 1 });
+    const log = play(s, { ...IDLE, steer: 1 }, 1);
+    expect(only(log, 'fuelEmpty')).toHaveLength(1);
+    expect(s.bearing).toBeGreaterThan(empty.entry.bearing + 0.1);
+    const { bearing } = s;
+    play(s, { ...IDLE, steer: 1 }, 1);
+    expect(s.bearing).toBe(bearing);
+  });
+
+  it('pickups give what the system says, up to what fits', () => {
+    for (const [kind, amount, added] of [
+      ['fuel', 12, 12],
+      ['fuel', 60, 40],
+      ['boost', 1, 0],
     ] as const) {
       const system = alone(({ spec, bodies }) => {
         spec.bodies = [];
         bodies.length = 0;
-        const y = -200;
-        spec.pickups = [
-          {
-            id: 0,
-            kind: 'boost',
-            amount: 1,
-            body: -1,
-            r: 200,
-            angle0: Math.atan2(y, 0),
-            angVel: 0,
-          },
-        ];
+        spec.pickups = [{ id: 0, kind, amount, body: -1, r: 200, angle0: -Math.PI / 2, angVel: 0 }];
       });
-      system.entry = { offset: 0, bearing: 0 };
-      system.bigOrbs = big ? [0] : [];
-      const s = enterSystem(system, newRun());
-      const log = play(s, IDLE, 6);
-      expect(only(log, 'orb')).toHaveLength(1);
-      expect(s.boost).toBe(want);
+      const s = enterSystem({ ...system, entry: { offset: 0, bearing: 0 } }, newRun());
+      expect(only(play(s, IDLE, 6), 'pickup')).toMatchObject([{ kind, added }]);
     }
   });
 });
@@ -281,7 +292,7 @@ describe('the rim and the gate', () => {
     const log = play(s, IDLE, 40);
     expect(s.outcome).toBe('exited');
     expect(only(log, 'gate')).toEqual([{ type: 'gate', stars: 0, from: 0.31, to: 0.31 }]);
-    expect(leaveSystem(s)).toMatchObject({ system: 1, stars: [0], w: 0.31, boost: 33 });
+    expect(leaveSystem(s)).toMatchObject({ system: 1, stars: [0], w: 0.31, fuel: 60 });
   });
 
   it('turns the ship back everywhere else, at every speed and at no cost', () => {
@@ -304,10 +315,12 @@ describe('the rim and the gate', () => {
 
 describe('the run', () => {
   it('counts each rung once', () => {
-    const s = enterSystem(empty, { ...newRun(), w: 1.45, boost: 100 });
-    expect(only(play(s, { ...IDLE, boost: true }, 1), 'rung')).toEqual([{ type: 'rung', rung: 1 }]);
-    s.w = 1;
-    expect(only(play(s, { ...IDLE, boost: true }, 1), 'rung')).toEqual([]);
+    const s = enterSystem(empty, { ...newRun(), w: 1.45 });
+    const press = { ...IDLE, boost: true };
+    expect(only(play(s, press, 0.1), 'rung')).toEqual([{ type: 'rung', rung: 1 }]);
+    s.w = 1.45;
+    play(s, IDLE, 0.1);
+    expect(only(play(s, press, 0.1), 'rung')).toEqual([]);
   });
 
   it('plays the same twice, also from a copy, and random players never leave the system or get stuck', () => {

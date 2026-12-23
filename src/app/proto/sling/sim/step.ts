@@ -45,11 +45,14 @@ export function step(s: ProtoState, input: ProtoInput): void {
   s.invuln = countDown(s.invuln);
   s.stun = countDown(s.stun);
 
-  if (s.mode === ShipMode.Tethered && !input.hold) letGo(s); // before the world moves: exactly what was shown
+  if (s.mode === ShipMode.Tethered && !input.hold) {
+    if (input.payInFull) payInFull(s);
+    letGo(s); // before the world moves: exactly what was shown
+  }
   runClock(s);
   writeBodies(s.spec, s.t, cache(s));
-  burn(s, input.boost);
   if (s.mode === ShipMode.Free) tryGrab(s, input.hold);
+  if (input.boost && !s.boostWasDown && s.res.boost >= 1) fireBoost(s);
   if (s.mode === ShipMode.Tethered) swing(s);
   else fly(s, input.steer);
   touch(s);
@@ -89,16 +92,26 @@ function point(s: ProtoState, bearing: number): void {
 
 /* ---------- boost ---------- */
 
-function burn(s: ProtoState, wanted: boolean): void {
-  const was = s.burning;
-  s.burning = wanted && s.boost > 0;
-  if (s.burning) s.boost = Math.max(0, s.boost - TUNING.boost.burn * DT);
-  if (s.burning && !was) {
-    s.log.push({ type: 'boostStart' });
-    s.events.push({ type: 'boost', dw: 0, oberth: 1 });
+/** Off the line a kick along the heading. On it the kick joins the promise and the hold jumps ahead. */
+function fireBoost(s: ProtoState): void {
+  const { kick, depth, skip } = TUNING.boost;
+  s.res.boost -= 1;
+  const onLine = s.mode === ShipMode.Tethered;
+  let dw = kick;
+  if (onLine) {
+    const ring = s.spec.bodies[s.tBody]!.anchor!.ringRadius;
+    const least = shortest(s, s.tBody);
+    dw *= lerp(1, depth, clamp((ring - s.tRadius) / Math.max(ring - least, SLACK), 0, 1));
+    s.hold.kick += dw;
+    s.hold.time += skip;
+  } else {
+    const before = s.w;
+    setSpeed(s, before + dw);
+    dw = s.w - before;
+    s.dwGained += dw;
   }
-  if (!s.burning && was) s.log.push({ type: 'boostEnd', empty: wanted });
-  if (s.burning && s.mode === ShipMode.Free) setSpeed(s, s.w + TUNING.boost.push * DT);
+  s.log.push({ type: 'boost', dw, onLine, left: s.res.boost });
+  s.events.push({ type: 'boost', dw, oberth: 1 });
 }
 
 /* ---------- the hold ---------- */
@@ -160,6 +173,8 @@ function tryGrab(s: ProtoState, hold: boolean): void {
     time: 0,
     stage: 'white',
     used,
+    full: false,
+    kick: 0,
     startRadius: d,
     startTurns: s.turns,
   });
@@ -185,8 +200,7 @@ function shareAt(time: number): number {
 function swing(s: ProtoState): void {
   const h = TUNING.hold;
   const hold = s.hold;
-  const before = hold.time;
-  hold.time += DT * (s.burning ? TUNING.boost.wind : 1);
+  hold.time += DT;
   if (hold.time >= h.red - SLACK) {
     snap(s);
     return;
@@ -206,7 +220,8 @@ function swing(s: ProtoState): void {
     hold.stage = stage;
     s.log.push({ type: 'stage', stage });
   }
-  if (before < h.max - SLACK && hold.time >= h.max - SLACK && !hold.used) {
+  if (!hold.full && hold.time >= h.max - SLACK) {
+    hold.full = true;
     s.log.push({ type: 'max' });
   }
   promise(s);
@@ -225,7 +240,8 @@ function promise(s: ProtoState): void {
   const { half, floor } = TUNING.window;
   const hold = s.hold;
   const value = hold.used ? 0 : (s.system.bodies[s.tBody]?.value ?? TUNING.defaultValue);
-  const gain = Math.min(value * shareAt(hold.time), TUNING.speed.maxW - s.tWIn);
+  const wound = value * shareAt(hold.time) + hold.kick;
+  const gain = Math.min(wound, TUNING.speed.maxW - s.tWIn);
   point(s, atan2(-s.tDir * sin(s.tAngle), s.tDir * cos(s.tAngle)));
   const aim = aimOf(s);
   const off = Math.abs(wrapPi(s.bearing - aim));
@@ -240,8 +256,19 @@ function promise(s: ProtoState): void {
   s.tWRel = atanh(Math.min(MAX_BETA, beta));
 }
 
+/** Makes the hold what it is at its best: MAX, inside the window. The direction stays. */
+function payInFull(s: ProtoState): void {
+  const hold = s.hold;
+  hold.time = Math.max(hold.time, TUNING.hold.max);
+  hold.stage = 'red';
+  hold.full = true;
+  promise(s);
+  hold.pays = hold.promise;
+  hold.inWindow = true;
+}
+
 function letGo(s: ProtoState): void {
-  const { time, stage, pays, inWindow, used } = s.hold;
+  const { time, stage, pays, inWindow, used, full } = s.hold;
   const body = s.tBody;
   const from = s.tWIn;
   s.mode = ShipMode.Free;
@@ -255,7 +282,7 @@ function letGo(s: ProtoState): void {
   s.dwGained += dw;
   s.dwEarned += dw;
   s.bestSling = Math.max(s.bestSling, dw);
-  const max = !used && inWindow && time >= TUNING.hold.max - SLACK;
+  const max = !used && inWindow && full;
   if (max) s.perfects += 1;
   s.log.push({ type: 'release', body, from, to: s.w, stage, inWindow, max });
   s.events.push({
@@ -286,10 +313,15 @@ function snap(s: ProtoState): void {
 /* ---------- free flight ---------- */
 
 function fly(s: ProtoState, steer: number): void {
-  const { rate, mass } = TUNING.steer;
+  const { rate, mass, fuel } = TUNING.steer;
   const turn = clamp(steer, -1, 1);
-  if (turn !== 0 && s.stun === 0) {
+  if (turn !== 0 && s.stun === 0 && s.res.fuel > 0) {
     point(s, s.bearing + ((turn * rate) / (1 + mass * s.w)) * DT * s.clock);
+    s.res.fuel = Math.max(0, s.res.fuel - Math.abs(turn) * fuel * DT * s.clock);
+    if (s.res.fuel === 0) {
+      s.log.push({ type: 'fuelEmpty' });
+      s.events.push({ type: 'fuelEmpty' });
+    }
   }
   const move = C_SU * tanh(s.w) * DT * s.clock;
   s.x += sin(s.bearing) * move;
@@ -435,29 +467,24 @@ function bounce(
   }
 }
 
-/* ---------- orbs and rungs ---------- */
+/* ---------- pickups and rungs ---------- */
 
 function collect(s: ProtoState): void {
-  const { boost, hull, orbReach } = TUNING;
-  for (const p of s.spec.pickups) {
-    if (s.pickupTaken[p.id] === 1) continue;
-    pickupPos(s.spec, p.id, s.t, at);
+  const { boost, fuel, pickupReach } = TUNING;
+  for (const { id, kind, amount } of s.spec.pickups) {
+    if (s.pickupTaken[id] === 1 || (kind !== 'fuel' && kind !== 'boost')) continue;
+    pickupPos(s.spec, id, s.t, at);
     const x = at[0]!;
     const y = at[1]!;
-    if (hypot(s.x - x, s.y - y) > orbReach) continue;
-    if (p.kind === 'hull') {
-      if (s.res.hull >= hull.max) continue; // left for when it is needed
-      s.res.hull = Math.min(hull.max, s.res.hull + hull.repair);
-      s.log.push({ type: 'repair', id: p.id, hull: s.res.hull, x, y });
-    } else {
-      const big = s.system.bigOrbs.includes(p.id);
-      const before = s.boost;
-      s.boost = Math.min(boost.max, before + (big ? boost.big : boost.small));
-      s.log.push({ type: 'orb', id: p.id, big, added: s.boost - before, x, y });
-    }
-    s.pickupTaken[p.id] = 1;
+    if (hypot(s.x - x, s.y - y) > pickupReach) continue;
+    const before = s.res[kind];
+    s.res[kind] = Math.min(kind === 'fuel' ? fuel.max : boost.charges, before + amount);
+    const added = s.res[kind] - before;
+    s.pickupTaken[id] = 1;
     s.pickupCount += 1;
-    s.events.push({ type: 'pickup', kind: p.kind, amount: 1, id: p.id, x, y, z: 0 });
+    s.collected[kind] += added;
+    s.log.push({ type: 'pickup', kind, id, added, x, y });
+    s.events.push({ type: 'pickup', kind, amount: added, id, x, y, z: 0 });
   }
 }
 

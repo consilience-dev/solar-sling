@@ -33,7 +33,7 @@ export interface BodyExtra {
  *   its edge is a hit, `rate` does not matter. Any `collide` but 'none' is solid. `damage`, `scoop`, `spin`,
  *   `decay` and `fields` are ignored.
  * - `hazards` of kind 'belt' only. Every rock is solid and stays where it is after a hit.
- * - `pickups`: kind 'boost' is an orb, kind 'hull' a repair orb. `amount` is ignored.
+ * - `pickups` of kind 'fuel' (a drop, `amount` of fuel) and 'boost' (an orb, `amount` of charges).
  * - `entryLanes` is ignored in favour of `entry`.
  */
 export interface ProtoSystem {
@@ -45,8 +45,6 @@ export interface ProtoSystem {
   gate: Gate;
   /** By body index, one for each body. null = cannot be held. */
   bodies: (BodyExtra | null)[];
-  /** Ids of the pickups that fill the meter. Every other 'boost' pickup is a small orb. */
-  bigOrbs: number[];
   /** True for the home system: a hit costs speed, never hull. */
   safe: boolean;
 }
@@ -59,8 +57,8 @@ export interface RunState {
   system: number;
   w: number;
   hull: number;
-  /** 0 to 100. */
-  boost: number;
+  /** 0 to 100. Boost charges are not carried: every system starts with all of them. */
+  fuel: number;
   /** Rungs crossed so far, 0 to 4. A rung stays crossed when the ship slows down again. */
   rungs: number;
   topW: number;
@@ -75,9 +73,12 @@ export interface RunState {
 export interface ProtoInput {
   /** Hold to grab, let go to sling. May be held before the ship reaches a ring. */
   hold: boolean;
+  /** Every new press fires one charge. */
   boost: boolean;
-  /** -1 to 1, +1 turns clockwise. Only off the line. */
+  /** -1 to 1, +1 turns clockwise. Only off the line, and it burns fuel. */
   steer: number;
+  /** For the lesson: a release in this tick pays as MAX inside the window, wherever and whenever it comes. */
+  payInFull?: boolean;
 }
 
 export type HoldStage = 'white' | 'gold' | 'red';
@@ -111,12 +112,11 @@ export type ProtoEvent =
       x: number;
       y: number;
     }
-  /** `added` is what fitted into the meter. */
-  | { type: 'orb'; id: number; big: boolean; added: number; x: number; y: number }
-  | { type: 'repair'; id: number; hull: number; x: number; y: number }
-  | { type: 'boostStart' }
-  /** `empty`: the meter ran out, the key may still be down. */
-  | { type: 'boostEnd'; empty: boolean }
+  /** `added` is what fitted. */
+  | { type: 'pickup'; kind: 'fuel' | 'boost'; id: number; added: number; x: number; y: number }
+  /** A charge was fired: `dw` went straight into the speed, or on the line into the promise. */
+  | { type: 'boost'; dw: number; onLine: boolean; left: number }
+  | { type: 'fuelEmpty' }
   /** `rung` counts from 1 (90%) to 4 (99.99%). */
   | { type: 'rung'; rung: number }
   /** The current at the rim has caught the ship and turns it back. */
@@ -126,7 +126,7 @@ export type ProtoEvent =
 
 /** Everything about the hold, for drawing. Valid while `mode` is Tethered. */
 export interface HoldState {
-  /** Seconds on the hold's own scale: twice as fast while boosting. Stage ends are in TUNING.hold. */
+  /** Seconds since the grab, plus what boosts skipped. Stage ends are in TUNING.hold. */
   time: number;
   stage: HoldStage;
   /** Rapidity the ship leaves with if it lets go now inside the window. Never falls during a hold. */
@@ -136,8 +136,12 @@ export interface HoldState {
   inWindow: boolean;
   /** Middle of the window as an angle around the body, rad from +x. Its half width is TUNING.window.half. */
   windowAngle: number;
-  /** True when this body has paid already: the hold only turns the ship. */
+  /** True when this body has paid already: the hold only turns the ship, and pays boosts. */
   used: boolean;
+  /** True from MAX on. */
+  full: boolean;
+  /** Rapidity that boosts have added to the promise. */
+  kick: number;
   /** Length of the line and turns per second at the grab. */
   startRadius: number;
   startTurns: number;
@@ -147,7 +151,8 @@ export interface HoldState {
  * The built TransitState, so that the existing painter can draw it, plus the prototype's own numbers.
  * One step is 1/120 REAL second: the clock that speeds the world up is inside the rules, so the page must not
  * scale time again. `t` is the world's time. While held, `w` stays the speed of the grab and (px, py) and
- * `bearing` point where a release would send the ship. `res.hull` is the hull; the other resources stay 0.
+ * `bearing` point where a release would send the ship. `res` holds hull, fuel and boost charges;
+ * the other resources stay 0. `stun` and `invuln` are the real seconds left.
  * `events` still carries the built events that fit, for the painter's effects; `log` has the prototype's own.
  */
 export interface ProtoState extends TransitState {
@@ -155,10 +160,6 @@ export interface ProtoState extends TransitState {
   /** The run as it was on entering this system. */
   run: RunState;
   hold: HoldState;
-  /** 0 to 100. */
-  boost: number;
-  /** True while boost burns. */
-  burning: boolean;
   /** Turns per real second around the held body. */
   turns: number;
   /** World seconds per real second right now. */
