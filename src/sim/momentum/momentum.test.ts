@@ -984,6 +984,32 @@ describe('gas that moves, and heavy things', () => {
     expect(path.at(-1)).toEqual({ x: s.x, y: s.y, z: s.z, seconds: 3 });
   });
 
+  it('is flown round a star by the careful pilot, unhurt', () => {
+    const ring = (x: number, z: number) => ({ x, y: 0, z, radius: 60 });
+    const bounds: FlightLeg['bounds'] = { x: [-2000, 2000], y: [-2000, 2000], z: [-1500, 3000] };
+    for (const mist of [undefined, [MIST]]) {
+      const s = launch(
+        {
+          rocks: [{ ...rock(0, 900, 70), shove: 270 }],
+          pulls: [{ ...star, z: 900 }],
+          gates: [
+            ring(0, 400),
+            ring(330, 900),
+            { ...ring(0, 1230), normal: [1, 0, 0] },
+            ring(-330, 900),
+          ],
+          destination: { ...ring(-300, 100), name: 'Test' },
+          bounds,
+          mist,
+        },
+        { startFuel: 100 },
+      );
+      const pilot = carefulPilot({ dodges: false });
+      while (s.outcome === null) stepFlight(s, pilot(s), DT);
+      expect([s.towed, s.gates, s.hits]).toEqual([false, 4, 0]);
+    }
+  });
+
   it('ends a foretold way at a rock', () => {
     const s = launch({ rocks: [rock(0, 160)] });
     const end = predictPath(s, 3).at(-1)!;

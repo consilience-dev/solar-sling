@@ -40,4 +40,5 @@ The model of the momentum flight prototype (`docs`: FB3 section 4). It has priva
 - `pilots.ts`: test pilots. `firstTimer` has never flown: it points at the next ring and holds thrust, half a
   second late, and may be given the stall or the brake. `casualPilot` holds its entry speed, reacts late and never dodges: a course should
   hit it in one flight of two. `carefulPilot` takes every ring unhurt, also with `dodges: false`. With a low
-  `cruise` it creeps past everything and takes twice as long.
+  `cruise` it creeps past everything and takes twice as long. It allows for the pull of `leg.pulls`,
+  but not for the flow of gas. `firstTimer` and `casualPilot` allow for neither.
