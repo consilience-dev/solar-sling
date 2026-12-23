@@ -203,3 +203,14 @@ it.each<ArchetypeId>(['sunlike', 'redDwarf', 'brownDwarf', 'hotJupiter', 'binary
     expect(chained / SEEDS).toBeGreaterThan(0.95);
   },
 );
+
+it.each<ArchetypeId>(['sunlike', 'redDwarf', 'brownDwarf', 'hotJupiter', 'binary', 'outpost'])(
+  '%s falls back to a chain layout as well',
+  (id) => {
+    for (let seed = 0; seed < 20; seed++) {
+      const p = sampleParams(sampleNode(id, seed, (seed % 5) / 4));
+      const { bodies } = ARCHETYPES[id].fallback(p);
+      expect(bodies.filter((b) => b.anchor).length).toBeGreaterThanOrEqual(9);
+    }
+  },
+);

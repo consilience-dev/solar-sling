@@ -11,7 +11,7 @@ import type {
 import { lerp, makeRng, TAU } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
 import { passBeside } from './chains';
-import { turnUntilSurvivable } from './checks';
+import { type CheckOptions, chainFallback, turnUntilSurvivable } from './checks';
 import {
   addBody,
   aimFirstSwings,
@@ -192,11 +192,19 @@ function fixedSunlike(p: GenParams, look: Look, turn: number): SystemSpec {
   return finish(d);
 }
 
+const CHECKS: CheckOptions = { idleShipLives: true };
+
 export const sunlike: ArchetypeDef = {
   id: 'sunlike',
-  checks: { idleShipLives: true },
+  checks: CHECKS,
   generate: (rng, p) => generateSunlike(rng, p),
-  fallback: (p) => fallbackSunlike(p),
+  fallback: (p) =>
+    chainFallback(
+      p,
+      CHECKS,
+      (rng) => generateSunlike(rng, p),
+      () => fallbackSunlike(p),
+    ),
 };
 
 /** A playable placeholder: a Sun-like system in this archetype's colours. */
