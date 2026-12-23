@@ -86,10 +86,9 @@ export function fullTurnRate({ w, stats, balance }: CruiseState): number {
   return (steerRate * stats.steerRateMul) / (1 + steerMassK * w);
 }
 
-/** How strong and how long the surge after a boost is. Optional in contracts v7, with these defaults. */
+/** How strong and how long the surge after a boost is. Both are optional in the contract, with these defaults. */
 export function surgeOf({ cruise }: BalanceConfig): { strength: number; seconds: number } {
-  const rules = cruise as typeof cruise & { boostSurge?: number; boostSurgeSeconds?: number };
-  return { strength: rules.boostSurge ?? 0.6, seconds: rules.boostSurgeSeconds ?? 0.8 };
+  return { strength: cruise.boostSurge ?? 0.6, seconds: cruise.boostSurgeSeconds ?? 0.8 };
 }
 
 /**

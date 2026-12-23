@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { GameEvent } from '@/contracts';
 import { transit } from '@/sim';
+import { GAME_COLORS } from '../core/palettes';
 import { TransitEffects } from './effects';
 import { TransitMarks } from './marks';
 import { SpinPower } from './power';
@@ -29,10 +30,12 @@ function marksAfter(
     new SpinPower(),
     0,
   );
+  const digit = vi.spyOn(marks.glyphs, 'digit');
   marks.begin(f);
   effects.draw(marks, f, false);
   marks.end();
-  return { glyphs: marks.glyphs.count, shake: effects.shake, punch: effects.punch };
+  const shown = digit.mock.calls;
+  return { shown, glyphs: marks.glyphs.count, shake: effects.shake, punch: effects.punch };
 }
 
 describe('TransitEffects on a release', () => {
@@ -89,5 +92,13 @@ describe('TransitEffects on a release', () => {
     const plain = count([1]);
     expect(count([2]) - plain).toBe(2);
     expect(count([2, 3, 4]) - 3 * plain).toBe(2);
+  });
+
+  it('shows a lost wind-up as a loss, never as a gain', () => {
+    const { shown } = marksAfter({ dw: -0.1, forced: true }, false, [
+      { type: 'tetherOverheat', body: 0 },
+    ]);
+    expect(shown.map(([ch]) => ch).join('')).toBe('-0.10');
+    for (const [, , , , , color] of shown) expect(color).toBe(GAME_COLORS.loss);
   });
 });

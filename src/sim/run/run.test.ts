@@ -291,7 +291,9 @@ describe.each([
         api.applyTransitResult(run, galaxy, spec, result, 0, balance);
       } else if (run.phase === 'upgrade') {
         const spec = makeSpec(run.nodeId);
-        const { cards } = api.makeOffer(run, spec, rng, balance);
+        api.makeOffer(run, spec, rng, balance);
+        if (rng.chance(0.3)) api.rerollOffer(run, spec, rng, balance);
+        const { cards } = run.offer!;
         const leave = cards.length === 0 || rng.chance(0.2);
         api.acceptCard(run, leave ? null : rng.int(0, cards.length - 1), balance);
       } else if (run.phase === 'map') {

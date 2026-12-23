@@ -245,10 +245,11 @@ function exitAt(s: SimState, wRel: number): number {
 
 /**
  * What a swing that gained `gain` adds to the ship's speed. Every body pays its best swing once per stage, so
- * a better second try gets the difference and a spent body only turns the ship. A boost is always paid out.
+ * a better second try gets the difference and a spent body only turns the ship. A boost pays there too, as far
+ * as the release keeps it.
  */
 function payable(s: SimState, gain: number): number {
-  return Math.max(gain - s.bodyBest[s.tBody]!, Math.min(gain, s._kick));
+  return Math.max(gain - s.bodyBest[s.tBody]!, Math.min(gain, exit.keep * s._kick));
 }
 
 /**
@@ -270,6 +271,7 @@ export function refreshRelease(s: SimState, forced = false, overheated = false):
   exit.whip = exit.quality === 'perfect' && !forced ? whipGain(s) : 0;
   const free = sling + exit.whip;
   exit.gain = Math.max(0, free - s.tWIn) + exit.keep * s._windCut;
+  s._medalGain = Math.max(0, exit.gain - s.bodyBest[s.tBody]!);
   const paid = Math.min(free, s.tWIn + payable(s, exit.gain));
   const scale = free > s.tWIn ? sinh(paid) / sinh(sling) : 1;
   s.px = proper.x * scale;
@@ -314,15 +316,23 @@ export function reelTo(s: SimState, radius: number): void {
 
 /**
  * Reels in by itself, faster or outward with the reel input (-1 to 1). By itself the line stops short of the
- * body's heat zone: whoever just holds on is safe, and going deeper for more is the player's choice.
+ * body's heat zone, and pays out to there when it starts inside: whoever just holds on is safe, and going
+ * deeper for more is the player's choice.
  */
 function reel(s: SimState, reelInput: number): void {
   const tune = s.balance.transit;
   const rate = (tune.reelAuto + tune.reelK * clamp(reelInput, -1, 1)) * s.stats.reelMul;
   const next = s.tRadius * (1 - rate * DT);
-  const heat = s.spec.bodies[s.tBody]!.heat;
+  const { heat, decay } = s.spec.bodies[s.tBody]!;
   const stop = heat === null || reelInput > 0 ? 0 : heat.radius * TUNING.heatMargin;
-  reelTo(s, next < stop ? Math.max(next, Math.min(s.tRadius, stop)) : next);
+  if (s.tRadius >= stop) {
+    reelTo(s, Math.max(next, stop));
+  } else if (decay !== null) {
+    reelTo(s, Math.max(next, s.tRadius)); // a black hole does not let go that easily
+  } else {
+    const out = Math.max(tune.reelAuto * s.stats.reelMul, -rate);
+    reelTo(s, Math.min(stop, s.tRadius * (1 + out * DT)));
+  }
 }
 
 /** Angular speed around the anchor, rad/s. */
@@ -442,7 +452,8 @@ export function fireBoost(s: SimState): void {
     s.tWRel = clampWRel(s, before + s.stats.boostDw * oberth);
     dw = s.tWRel - before;
     s._kick += dw;
-    const { boostReel } = s.balance.transit as { boostReel?: number };
+    s.windUp += dw; // kept only as well as the release is timed, like the wind-up from reeling
+    const { boostReel } = s.balance.transit;
     // After the kick, so that the depth where the button was pressed decides what the charge is worth.
     reelTo(s, s.tRadius * (1 - (boostReel ?? TUNING.boostReel)));
     moveToLine(s);
