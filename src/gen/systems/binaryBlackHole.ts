@@ -11,7 +11,7 @@
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { SHIP_RADIUS_SU } from '@/contracts/units';
-import { atan2, atanh, clamp, cos, hypot, lerp, makeRng, PI, sin, TAU } from '@/core';
+import { atanh, clamp, lerp, makeRng, PI, TAU } from '@/core';
 import { laneIsClear } from './checks';
 import {
   addBody,
@@ -35,8 +35,15 @@ import {
   starName,
   TABLES,
 } from './kit';
-import { angularSpeed, portions, rippleDeflection } from './kit-g6';
-import { addPickup, lootBudget, trailSpots } from './pickups';
+import { addPrizes, angularSpeed, portions, rippleDeflection } from './kit-g6';
+import {
+  addPickup,
+  fillArcs,
+  type HarvestArc,
+  harvestArcs,
+  lootBudget,
+  trailSpots,
+} from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
@@ -84,9 +91,16 @@ const TUNING = {
     orbit: [0.94, 0.97] as const,
   },
   loot: {
-    /** Radius of the figure-eight's loops, as a share of the ring. */
-    loop: 0.62,
+    /** Closest arc to a hole, in horizon radii: outside the photon sphere at 1.5, deep in the hot disc. */
+    innermost: 2.2,
+    /** Worth of the boulder's arcs next to those of the holes. Safe swings pay less. */
+    boulderWeight: 0.5,
+    /** Share of the fuel on the line that leads out, and how far beside the hole it starts, in rings. */
+    lineShare: 0.3,
+    lineOffset: 0.62,
     clearance: 1.5,
+    /** Distance between the two prizes in a rubble clump, su. */
+    beside: 7,
     trailStep: 19,
     trailStart: 20,
   },
@@ -133,8 +147,13 @@ function hole(rng: Rng, name: string, horizon: number, spin: number, sense: 1 | 
   return body;
 }
 
-/** The buoy at the barycentre, the two holes at their right speed and phase, and the ripples. */
-function addHoles(d: Draft, rng: Rng, s: Shape): [BodySpec, BodySpec] {
+type Pair = readonly [BodySpec, BodySpec];
+
+/**
+ * The buoy at the barycentre, the two holes at their right speed and phase, and the ripples.
+ * Returns the heavier hole first, and the holes in the order in which a ship swings around them.
+ */
+function addHoles(d: Draft, rng: Rng, s: Shape): { holes: Pair; order: Pair } {
   const { p } = d;
   const buoy = addBody(d, makeBarycentre(rng, `${d.name} buoy`));
   const horizons = (s.separation * (1 - s.ringGap)) / TUNING.ring;
@@ -170,7 +189,7 @@ function addHoles(d: Draft, rng: Rng, s: Shape): [BodySpec, BodySpec] {
   const stage = { radius: d.radius, entryLanes: entryLanes(d.radius) };
   ripples.amplitude = (s.deflectionDeg * PI) / 180 / rippleDeflection(stage, ripples, p);
   d.fields.push(ripples);
-  return holes;
+  return { holes, order: [first, second] };
 }
 
 /** A few rocks travelling together, and the spot between them. */
@@ -199,28 +218,25 @@ function rock(d: Draft, rng: Rng, name: string, size: readonly [number, number])
 }
 
 /** Period of a rock at distance `a`: Kepler's third law around both holes together, slowed down. */
-function rubblePeriod([heavy, light]: readonly [BodySpec, BodySpec], a: number): number {
+function rubblePeriod([heavy, light]: Pair, a: number): number {
   const ratio = a / (heavy.orbit!.a + light.orbit!.a);
   return TUNING.rubble.slowdown * heavy.orbit!.period * ratio * Math.sqrt(ratio);
 }
 
 /** Something to swing around for a ship that takes the quiet lane, which is the default one. */
-function addBoulder(d: Draft, rng: Rng, holes: readonly [BodySpec, BodySpec], share: number): void {
+function addBoulder(d: Draft, rng: Rng, holes: Pair, share: number): BodySpec {
   const t = TUNING.boulder;
   const lane = entryLanes(d.radius)[0]!.offset;
   const a = Math.abs(lane) * share;
   const body = rock(d, rng, 'boulder', t.radius);
   body.anchor = anchorFor('planet', body.radius);
   const orbit = { ...circular(a, 1, 0, d.dir), period: rubblePeriod(holes, a) };
-  aimAtLane(d, rng, addBody(d, body, -1, orbit), lane, 1);
+  const boulder = addBody(d, body, -1, orbit);
+  aimAtLane(d, rng, boulder, lane, 1);
+  return boulder;
 }
 
-function addRubble(
-  d: Draft,
-  rng: Rng,
-  holes: readonly [BodySpec, BodySpec],
-  count: number,
-): Clump[] {
+function addRubble(d: Draft, rng: Rng, holes: Pair, count: number): Clump[] {
   const t = TUNING.rubble;
   const [, light] = holes;
   const inner = light.orbit!.a + light.anchor!.ringRadius + t.fromRings;
@@ -242,67 +258,79 @@ function addRubble(
   });
 }
 
-/** Scrap and exotic matter turn with the pair and draw the figure-eight. Fuel marks the way out. */
-function addLoot(d: Draft, rng: Rng, holes: readonly [BodySpec, BodySpec], clumps: Clump[]): void {
+/** The same arc for a ship that turns the other way. */
+function mirrored(arc: HarvestArc): HarvestArc {
+  const flip = <T extends { angle0: number }>(spot: T): T => ({
+    ...spot,
+    angle0: PI - spot.angle0,
+  });
+  return { ...arc, spots: arc.spots.map(flip), beyond: flip(arc.beyond) };
+}
+
+/**
+ * Harvest arcs draw the figure-eight: fuel around the first hole, scrap around the second one, where
+ * the ship turns the other way. The boulder has a little scrap for those who stay out. Exotic matter
+ * waits where the two rings meet and in the rubble, snack pods at the ends of the innermost arcs.
+ */
+function addLoot(
+  d: Draft,
+  rng: Rng,
+  { holes, order }: { holes: Pair; order: Pair },
+  boulder: BodySpec,
+  clumps: readonly Clump[],
+): void {
   const t = TUNING.loot;
   const budget = lootBudget(d.p);
   const [heavy, light] = holes;
-  const angVel = angularSpeed(heavy.orbit!);
-  // In the frame of the pair, with the heavy hole on the +x side.
-  const zero = heavy.orbit!.dir * heavy.orbit!.meanAnomaly0;
+  const around = (h: BodySpec) => harvestArcs(d, rng, h, { least: t.innermost * h.radius });
+  const first = around(order[0]);
+  const second = around(order[1]).map(mirrored);
+  const quiet = harvestArcs(d, rng, boulder).map((arc) => ({
+    ...arc,
+    weight: arc.weight * t.boulderWeight,
+  }));
+  /** True when a body on a circle around the centre never sweeps over this distance from it. */
   const clears = (b: BodySpec, r: number) =>
     Math.abs(r - b.orbit!.a) > b.radius + SHIP_RADIUS_SU + t.clearance;
-  const free = (x: number, y: number) => holes.every((h) => clears(h, hypot(x, y)));
-  const turning = (kind: 'scrap' | 'exotic' | 'snacks', amount: number, x: number, y: number) =>
-    addPickup(d, kind, amount, { body: -1, r: hypot(x, y), angle0: zero + atan2(y, x), angVel });
 
-  const loop: Array<[number, number]> = [];
-  for (const [h, side] of [
-    [heavy, 1],
-    [light, -1],
-  ] as const) {
-    const r = t.loop * h.anchor!.ringRadius;
-    for (let i = -6; i <= 6; i++) {
-      const x = side * (h.orbit!.a + r * cos((i * PI) / 7));
-      const y = r * sin((i * PI) / 7);
-      if (free(x, y)) loop.push([x, y]);
-    }
-  }
-  const [scraps, scrap] = portions(budget.scrap!, 'scrap');
-  for (let i = 0; i < scraps; i++) {
-    const [x, y] = loop[Math.floor(((i + 0.5) * loop.length) / scraps)]!;
-    turning('scrap', scrap, x, y);
-  }
-
-  // The rings meet where the figure-eight crosses itself: the richest and most dangerous spot.
-  const cross = heavy.orbit!.a - heavy.anchor!.ringRadius;
-  const share = clumps.length ? 0.5 : 1;
-  if (budget.exotic) {
-    turning('exotic', budget.exotic * share, free(cross, 0) ? cross : 0, 0);
-    for (const c of clumps) {
-      addPickup(d, 'exotic', (budget.exotic * (1 - share)) / clumps.length, {
-        body: -1,
-        r: c.a,
-        angle0: c.angle,
-        angVel: c.angVel,
-      });
-    }
-  }
-
-  // Lines running coreward from the outside of the hole that runs coreward.
-  const reach = light.orbit!.a + light.anchor!.ringRadius * t.loop;
-  const y0 = reach + t.trailStart;
-  const [fuels, fuel] = portions(budget.fuel!, 'fuel');
-  const [snacks, snack] = portions(budget.snacks!, 'snacks');
-  const count = fuels + snacks;
-  const line = trailSpots(d.dir * reach, y0, t.trailStep, 2 * count)
+  // A line running coreward from the outside of the first hole, where a good release leads.
+  const lineFuel = budget.fuel! * t.lineShare;
+  const wanted = rng.int(...TABLES.pickups.trailCount);
+  const reach = light.orbit!.a + light.anchor!.ringRadius * t.lineOffset;
+  const line = trailSpots(d.dir * reach, reach + t.trailStart, t.trailStep, 2 * wanted)
     .filter(({ r }) => d.bodies.every((b) => !b.orbit || clears(b, r)))
-    .slice(0, count);
-  line.forEach((spot, i) => {
-    if (i < fuels) addPickup(d, 'fuel', fuel, spot);
-    else addPickup(d, 'snacks', snack, spot);
-  });
-  if (rng.chance(TABLES.loot.hullChance)) addPickup(d, 'hull', TABLES.loot.hull, line[0]!);
+    .slice(0, wanted);
+  for (const spot of line) addPickup(d, 'fuel', lineFuel / line.length, spot);
+
+  fillArcs(d, first, { fuel: budget.fuel! - (line.length ? lineFuel : 0) }, () => ['fuel']);
+  fillArcs(d, [...second, ...quiet], { scrap: budget.scrap! }, () => ['scrap']);
+
+  const inRubble = (kind: 'exotic' | 'snacks', amount: number, { a, angle, angVel }: Clump) =>
+    addPickup(d, kind, amount, { body: -1, r: a, angle0: angle, angVel });
+  // The rings meet where the figure-eight crosses itself: the most dangerous spot. It turns with the
+  // pair. In the frame of the pair the heavy hole is on the +x side.
+  if (budget.exotic) {
+    const cross = heavy.orbit!.a - heavy.anchor!.ringRadius;
+    const share = clumps.length ? 0.5 : 1;
+    addPickup(d, 'exotic', budget.exotic * share, {
+      body: -1,
+      r: holes.every((h) => clears(h, Math.abs(cross))) ? Math.abs(cross) : 0,
+      angle0: heavy.orbit!.dir * heavy.orbit!.meanAnomaly0 + (cross < 0 ? PI : 0),
+      angVel: angularSpeed(heavy.orbit!),
+    });
+    for (const c of clumps) inRubble('exotic', (budget.exotic * (1 - share)) / clumps.length, c);
+  }
+
+  const [snacks, snack] = portions(budget.snacks!, 'snacks');
+  const pods = Array.from({ length: snacks }, () => ['snacks', snack] as const);
+  // One in each clump of rubble, the rest close to the holes.
+  for (const c of clumps) {
+    if (pods.length > 1)
+      inRubble('snacks', pods.pop()![1], { ...c, angle: c.angle + t.beside / c.a });
+  }
+  addPrizes(d, [second[0]!, first[0]!], pods);
+
+  if (rng.chance(TABLES.loot.hullChance)) addPickup(d, 'hull', TABLES.loot.hull, quiet[0]!.beyond);
 }
 
 function build(rng: Rng, p: GenParams, s: Shape, clumps: number): SystemSpec {
@@ -311,9 +339,9 @@ function build(rng: Rng, p: GenParams, s: Shape, clumps: number): SystemSpec {
     palette: 'abyss',
     dir: s.dir,
   });
-  const holes = addHoles(d, rng, s);
-  addBoulder(d, rng, holes, s.boulderOrbit);
-  addLoot(d, rng, holes, addRubble(d, rng, holes, clumps));
+  const pair = addHoles(d, rng, s);
+  const boulder = addBoulder(d, rng, pair.holes, s.boulderOrbit);
+  addLoot(d, rng, pair, boulder, addRubble(d, rng, pair.holes, clumps));
   return finish(d);
 }
 

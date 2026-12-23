@@ -1,6 +1,6 @@
 /** Flies generated stages in the real Transit sim, for the fairness tests of G6. Test support only. */
 import { DEFAULT_BALANCE } from '@/contracts/balance';
-import type { SystemSpec } from '@/contracts/system';
+import type { PickupSpec, SystemSpec } from '@/contracts/system';
 import type { TransitState } from '@/contracts/transit';
 import { C_SU, DT } from '@/contracts/units';
 import { hypot } from '@/core';
@@ -147,4 +147,34 @@ export function searchPlans(
     }
   }
   return plans;
+}
+
+/** The harvest arcs around one body, innermost first, each in the order a ship passes its pickups. */
+export function arcsAround(spec: SystemSpec, body: number): PickupSpec[][] {
+  const radii = new Map<number, PickupSpec[]>();
+  for (const k of spec.pickups) {
+    if (k.body !== body || (k.kind !== 'fuel' && k.kind !== 'scrap')) continue;
+    radii.set(k.r, [...(radii.get(k.r) ?? []), k]);
+  }
+  return [...radii].sort(([a], [b]) => a - b).map(([, arc]) => arc);
+}
+
+/** What is wrong with these arcs by the rules of the playtest rework. */
+export function arcProblems(spec: SystemSpec, body: number): string[] {
+  const bad: string[] = [];
+  const arcs = arcsAround(spec, body);
+  const { minRadius, ringRadius } = spec.bodies[body]!.anchor!;
+  const worth = (arc: PickupSpec[]) => arc.reduce((sum, k) => sum + k.amount, 0);
+  arcs.forEach((arc, i) => {
+    const [first, last] = [arc[0]!, arc.at(-1)!];
+    const degrees = (Math.abs(last.angle0 - first.angle0) * 180) / Math.PI;
+    if (arc.length < 5 || arc.length > 9) bad.push(`${arc.length} pickups`);
+    if (degrees < 59.9 || degrees > 150) bad.push(`${degrees} degrees long`);
+    if (first.r < minRadius || first.r > ringRadius) bad.push(`out of reach at ${first.r}`);
+    if (Math.abs(last.amount - 2 * first.amount) > 1e-6) bad.push('the last one is not double');
+    if (i === 0) return;
+    if (first.r - arcs[i - 1]![0]!.r < 5 - 1e-9) bad.push('arcs less than 5 su apart');
+    if (worth(arc) >= worth(arcs[0]!)) bad.push('an outer arc is the richest');
+  });
+  return bad;
 }

@@ -4,8 +4,17 @@ import { hypot } from '@/core';
 import { transitSim, validateSpec } from '@/sim/transit';
 import { ARCHETYPES, generateSystem } from './index';
 import { parEntryW } from './kit';
+import { lootTotals } from './pickups';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
-import { coast, enter, oneSwing, searchPlans, survived } from './testing-g6';
+import {
+  arcProblems,
+  arcsAround,
+  coast,
+  enter,
+  oneSwing,
+  searchPlans,
+  survived,
+} from './testing-g6';
 
 const SEEDS = 300;
 const TIERS = [0, 0.35, 0.7, 1];
@@ -90,6 +99,33 @@ describe('cluster layout', () => {
         expect(b.scoop!.resource).toBe('boost');
         expect(b.scoop!.outer).toBeLessThan(b.heat!.radius);
         expect(b.scoop!.outer).toBeGreaterThan(b.anchor!.minRadius);
+      }
+    }
+  });
+
+  it('has harvest arcs around three or four stars, most with two radii or more', () => {
+    let all = 0;
+    let several = 0;
+    for (const { seed, spec } of cases) {
+      const hosts = starsOf(spec).filter((b) => arcsAround(spec, b.id).length > 0);
+      expect(hosts.length, `seed ${seed}`).toBeGreaterThanOrEqual(3);
+      expect(hosts.length, `seed ${seed}`).toBeLessThanOrEqual(4);
+      for (const b of hosts) {
+        expect(arcProblems(spec, b.id), `seed ${seed}`).toEqual([]);
+        all++;
+        if (arcsAround(spec, b.id).length > 1) several++;
+      }
+    }
+    expect(several / all).toBeGreaterThan(0.9);
+  });
+
+  it('hides healing and rare finds at the innermost radius', () => {
+    for (const { seed, spec } of cases) {
+      const snacks = lootTotals(spec).snacks!;
+      expect(snacks, `seed ${seed}`).toBeGreaterThanOrEqual(1);
+      expect(snacks, `seed ${seed}`).toBeLessThanOrEqual(1.5);
+      for (const k of spec.pickups.filter((k) => k.kind !== 'fuel' && k.kind !== 'scrap')) {
+        expect(k.r, `seed ${seed}`).toBe(arcsAround(spec, k.body)[0]![0]!.r);
       }
     }
   });
