@@ -1,5 +1,5 @@
 import { makeCorner, makeCourse, makeFirstMap, makeGlideMap, makeRingMap } from '@/gen/momentum';
-import { type ghosts, map, momentum } from '@/sim';
+import { type ghosts, map, type momentum } from '@/sim';
 import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
 
@@ -51,10 +51,6 @@ export function keepFresh(s: Flight): void {
   s.hull = HULL;
   s.w = s.entryW;
 }
-
-/** Seconds until the tow. */
-export const clockFor = (leg: Readonly<momentum.FlightLeg>): number =>
-  isFreeFlight(leg) ? Number.POSITIVE_INFINITY : momentum.FLIGHT_TUNING.clock;
 
 /** The belt course that came first stands here among the ring maps, to compare. */
 const BELTS_AT = 4;

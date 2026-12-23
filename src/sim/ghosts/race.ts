@@ -3,7 +3,7 @@ import { createFlight, type Flight, stepFlight } from '../momentum/step';
 import type { FlightLeg, FlightTuning } from '../momentum/types';
 import { type CourseChoice, type Fit, FlightRecorder, roundInput } from './momentum';
 import type { GhostRun, Rung } from './types';
-import { secondsOf, UNITS } from './units';
+import { LIMITS, secondsOf, UNITS } from './units';
 
 /** Racing ghosts on a course of rings: who flies, which are on, and how a flight compares with them. */
 
@@ -94,8 +94,9 @@ export class GhostMaker {
     return { flight, pilot: carefulPilot({ cruise }), recorder };
   }
 
-  /** It can no longer be faster than this pilot's best so far, or than the ladder asks for. */
+  /** It can no longer be faster than this pilot's best so far, or than the ladder asks for, or it never arrives. */
   private isTooSlow({ seconds }: Flight): boolean {
+    if (seconds * UNITS.stepsPerSecond >= LIMITS.steps) return true;
     const { rung } = this.jobs[0]!;
     const own = this.runs.find((run) => run.pilot.rung === rung);
     if (own) return seconds >= secondsOf(own);

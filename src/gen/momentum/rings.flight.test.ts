@@ -76,8 +76,9 @@ describe('flying the ring map', () => {
     timeout: SLOW,
   }, () => {
     const flights = seeds(60).map((seed) => flyOn(makeFirstMap(seed), firstTimer()));
-    const share =
-      flights.filter((s) => s.outcome === 'arrived' && s.seconds < 119 && s.gates >= 3).length / 60;
+    const isGood = (s: momentum.Flight) =>
+      s.outcome === 'arrived' && s.gates >= 3 && s.seconds < 2 * s.leg.par!;
+    const share = flights.filter(isGood).length / 60;
     const hits = flights.reduce((sum, s) => sum + s.hits, 0) / 60;
     console.log(`a first-timer makes it in ${(share * 100).toFixed(0)}%, ${hits.toFixed(2)} hits`);
     // The floor is four in five.

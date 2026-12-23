@@ -15,7 +15,6 @@ import {
   buildCourse,
   CORNER_AT,
   chooseCourse,
-  clockFor,
   type Flight,
   FREE_FLIGHT,
   GLIDE_AT,
@@ -152,7 +151,6 @@ const readout = (s: Readonly<Flight>): Readout => ({
   ...ringsOf(s),
   ownSpeed: Math.hypot(s.vx, s.vy, s.vz),
   seconds: s.seconds,
-  secondsLeft: s.secondsLeft,
   isDry: s.isDry,
   fuel: s.fuel / s.tuning.maxFuel,
 });
@@ -280,7 +278,6 @@ class Page {
     const course = chooseCourse(this.seed, this.settings.rocks);
     const leg = buildCourse(course);
     this.tuning.gateW = ringWorth(leg);
-    this.tuning.clock = clockFor(leg);
     // Without rings there is nothing for the camera to look at but where the nose points.
     this.view.setCamera(isFreeFlight(leg) ? 'free' : this.settings.camera);
     this.loading = true;
@@ -711,7 +708,7 @@ class Page {
     const s = this.flight;
     return {
       seed: this.seed,
-      outcome: s.towed ? 'towed' : (s.outcome ?? 'flying'),
+      outcome: s.outcome ?? 'flying',
       seconds: s.seconds,
       par: momentum.parOf(s),
       hits: s.hits,
@@ -762,7 +759,7 @@ class Page {
       }) ?? null;
     const report = this.report();
     const rivals = this.race.rivals();
-    const race = this.race.finish(this.lastRun, !s.towed && !uncounted(report));
+    const race = this.race.finish(this.lastRun, !uncounted(report));
     const { splits } = this;
     const canWatch = (id: string): boolean => {
       const run = this.race.runOf(id);
@@ -799,7 +796,6 @@ class Page {
       hull: s.hull,
       hits: s.hits,
       gates: s.gates,
-      secondsLeft: s.secondsLeft,
       dodgeReady: s.dodgeReady,
       outcome: s.outcome,
       cardUp: this.hud.cardUp,

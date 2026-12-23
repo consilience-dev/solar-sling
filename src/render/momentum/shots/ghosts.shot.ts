@@ -22,16 +22,20 @@ interface Ghost {
 
 const tap = (t: number, from: number, to: number) => (t >= from && t < to ? 1 : 0);
 const leg = { ...momentum.makeLeg(SEED), rocks: [] };
-const tuning = { ...momentum.FLIGHT_TUNING, clock: 6 };
+const tuning = { ...momentum.FLIGHT_TUNING };
+/** So much of a flight is enough for a picture, s. */
+const LONG = 6;
 
 function record({ rung, label, hands }: Ghost): ghosts.GhostRun {
   const flight = momentum.createFlight(leg, 0.8, tuning);
   const recorder = new ghosts.FlightRecorder(flight, COURSE);
-  while (flight.outcome === null) {
+  while (flight.seconds < LONG) {
     const input = ghosts.roundInput({ ...momentum.idle(), ...hands(flight.seconds) }, tuning);
     momentum.stepFlight(flight, input, DT);
     recorder.step(input);
   }
+  // Only a flight that has ended is kept.
+  flight.outcome = 'arrived';
   return recorder.finish({ name: label, rung, when: 0 })!;
 }
 

@@ -45,14 +45,10 @@ describe("the prototype's events as the game's sounds", () => {
     expect(types).toEqual(['dodge', 'dodgeReset']);
   });
 
-  it('ends a flight as an arrival, a tow or a wreck', () => {
+  it('ends a flight as an arrival or a wreck', () => {
     expect(toGameEvents([{ type: 'arrive' }], 4, 0)[0]).toMatchObject({
       type: 'arrive',
       towed: false,
-    });
-    expect(toGameEvents([{ type: 'miss' }], 4, 0)[0]).toMatchObject({
-      type: 'arrive',
-      towed: true,
     });
     expect(toGameEvents([{ type: 'wreck' }], 0, 0)[0]).toEqual({ type: 'death', cause: 'hull' });
   });

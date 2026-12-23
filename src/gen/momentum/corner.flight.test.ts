@@ -97,7 +97,7 @@ function fly(pilot: momentum.Pilot, aside: [number, number] = [0, 0], seconds = 
       if (e.type === 'hit' && e.index === star.rock) starHits.push(s.seconds);
   }
   const soonest = Math.min(...starHits.slice(1).map((t, i) => t - starHits[i]!));
-  return { s, top, starHits, soonest, isThere: s.outcome === 'arrived' && !s.towed };
+  return { s, top, starHits, soonest, isThere: s.outcome === 'arrived' };
 }
 
 /** The same pilot from 25 places round the start, as nobody holds the ship quite the same way twice. */
@@ -111,7 +111,9 @@ const time = (all: ReturnType<typeof fly>[]) => middle(all.map(({ s }) => s.seco
 describe('flying the corner', () => {
   it('carries somebody who has never flown to the gate', { timeout: SLOW }, () => {
     const all = flights(() => firstTimer());
-    const good = all.filter(({ s, isThere }) => isThere && s.gates >= 3).length;
+    const good = all.filter(
+      ({ s, isThere }) => isThere && s.gates >= 3 && s.seconds < 2 * leg.par,
+    ).length;
     console.log(`first-timer: ${good} of 25 arrive, ${time(all).toFixed(1)} s`);
     expect(good).toBeGreaterThanOrEqual(20);
     // The star throws a ship clear: it is never hit again before it could do something about it.

@@ -76,6 +76,8 @@ function point(s: Flight, yaw: number): void {
   s.right = [cos(yaw), 0, -sin(yaw)];
 }
 
+/** No test pilot is given longer than this to arrive, s. */
+const LONG = 120;
 const speedOf = (s: Flight) => Math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz);
 const { entrySpeed } = FLIGHT_TUNING;
 const count = (events: FlightEvent[], type: FlightEvent['type']) =>
@@ -411,7 +413,7 @@ describe('gravity drive', () => {
 
 describe('dodge', () => {
   const { dodgeKick: KICK, dodgeCut: CUT, dodgeDistance: DISTANCE } = FLIGHT_TUNING;
-  const FREE = { softWall: 1e9, endWall: 1e9, clock: 1e9 };
+  const FREE = { softWall: 1e9, endWall: 1e9 };
   const drifting = (vx: number, vy = 0, tuning: Partial<FlightTuning> = {}) =>
     Object.assign(launch({}, { ...FREE, ...tuning }), { vx, vy, vz: 0 });
   const spent = (leg: Partial<FlightLeg> = {}, tuning: Partial<FlightTuning> = {}) =>
@@ -836,7 +838,7 @@ describe('the course', () => {
     }
   });
 
-  it('ends at the destination, in a tow when the clock runs out, or without a hull', () => {
+  it('ends at the destination or without a hull, and never by the clock', () => {
     const near = { ...EMPTY.destination, z: 500 };
     const home = launch({ length: 500, destination: near });
     expect(count(hold(home, {}, 10), 'arrive')).toBe(1);
@@ -845,21 +847,11 @@ describe('the course', () => {
     expect(flightStars(home)).toEqual([true, true, true]);
     home.leg.par = 3;
     expect(flightStars(home)).toEqual([true, true, false]);
-    // Flying past it is no end: there is time to come back.
+    // Flying past it is no end: there is all the time in the world to come back.
     const beside = launch({ length: 500, destination: { ...near, x: 200 } });
-    hold(beside, {}, 119);
-    expect(beside.outcome).toBeNull();
-    expect(count(hold(beside, {}, 2), 'miss')).toBe(1);
-    expect([beside.outcome, beside.towed, beside.hull]).toEqual(['arrived', true, 3]);
-    expect(beside.seconds).toBeCloseTo(FLIGHT_TUNING.clock, 1);
+    hold(beside, {}, 600);
+    expect([beside.outcome, beside.hull]).toEqual([null, 4]);
     expect(flightStars(beside)).toEqual([false, false, false]);
-    // The tow never takes the last pip.
-    const last = launch({ length: 500, destination: { ...near, x: 200 } }, { clock: 1 });
-    last.hull = 1;
-    hold(last, {}, 0.5);
-    expect(last.secondsLeft).toBeCloseTo(0.5, 9);
-    hold(last, {}, 1);
-    expect([last.outcome, last.hull]).toEqual(['arrived', 1]);
     const wreck = launch({ rocks: [1, 2, 3, 4].map((i) => rock(0, 700 * i)) }, { hitShove: 0 });
     expect(count(hold(wreck, {}, 40), 'wreck')).toBe(1);
     expect(wreck.outcome).toBe('wrecked');
@@ -1118,8 +1110,8 @@ describe('gas that moves, and heavy things', () => {
         { startFuel: 100 },
       );
       const pilot = carefulPilot({ dodges: false });
-      while (s.outcome === null) stepFlight(s, pilot(s), DT);
-      expect([s.towed, s.gates, s.hits]).toEqual([false, 4, 0]);
+      while (s.outcome === null && s.seconds < LONG) stepFlight(s, pilot(s), DT);
+      expect([s.outcome, s.gates, s.hits]).toEqual(['arrived', 4, 0]);
     }
   });
 
@@ -1283,7 +1275,7 @@ describe('danger and fairness', () => {
     Array.from({ length: LEGS }, (_, i) => {
       const s = createFlight(makeLeg(i + 1), 0.8);
       const pilot = makePilot();
-      while (s.outcome === null) stepFlight(s, pilot(s), DT);
+      while (s.outcome === null && s.seconds < LONG) stepFlight(s, pilot(s), DT);
       return s;
     });
   const hurt = (flights: Flight[]) => flights.filter((s) => s.hits > 0).length / LEGS;
@@ -1306,14 +1298,14 @@ describe('danger and fairness', () => {
   it.each([true, false])('lets a careful pilot take every ring unhurt, dodges %s', (dodges) => {
     const flights = fly(() => carefulPilot({ dodges }));
     expect(flights.filter((s) => s.hits > 0).map((s) => s.leg.seed)).toEqual([]);
-    expect(flights.every((s) => !s.towed && s.outcome === 'arrived' && s.gates === 3)).toBe(true);
+    expect(flights.every((s) => s.outcome === 'arrived' && s.gates === 3)).toBe(true);
     expect(Math.max(...flights.map((s) => s.seconds))).toBeLessThan(1.3 * PAR);
     expect(flights.some((s) => s.dodges > 0)).toBe(dodges);
   });
 
   it('lets a pilot who creeps along get through unhurt too, in twice the time', () => {
     const flights = fly(() => carefulPilot({ dodges: false, cruise: 75 }));
-    expect(flights.filter((s) => s.hits > 0 || s.towed)).toEqual([]);
+    expect(flights.filter((s) => s.hits > 0 || s.outcome !== 'arrived')).toEqual([]);
     expect(Math.min(...flights.map((s) => s.seconds))).toBeGreaterThan(2 * PAR);
   });
 
@@ -1328,7 +1320,7 @@ describe('danger and fairness', () => {
         const destination = { ...EMPTY.destination, z: LENGTH };
         const s = launch({ gates, length: LENGTH, destination }, { startFuel: 100 });
         const pilot = carefulPilot({ dodges });
-        while (s.outcome === null) stepFlight(s, pilot(s), DT);
+        while (s.outcome === null && s.seconds < LONG) stepFlight(s, pilot(s), DT);
         sum += s.seconds;
       }
       return sum;
@@ -1344,13 +1336,13 @@ describe('danger and fairness', () => {
     const flown = (tuning: Partial<FlightTuning>, tool?: FirstTool) => {
       const s = launch(leg, { startFuel: 100, softWall: 1200, ...tuning });
       const pilot = firstTimer(tool);
-      while (s.outcome === null) stepFlight(s, pilot(s), DT);
+      while (s.outcome === null && s.seconds < LONG) stepFlight(s, pilot(s), DT);
       return s;
     };
-    expect(flown({}).towed).toBe(true);
+    expect(flown({}).outcome).toBeNull();
     for (const tool of ['none', 'stall', 'brake'] as const) {
       const s = flown(STEADY_FLIGHT, tool);
-      expect([s.towed, s.gates]).toEqual([false, 6]);
+      expect([s.outcome, s.gates]).toEqual(['arrived', 6]);
     }
   });
 
@@ -1371,8 +1363,8 @@ describe('danger and fairness', () => {
     const bounds = { x: [-500, 2500], y: [-900, 900], z: [-500, 5500] } as FlightLeg['bounds'];
     const s = launch({ gates, rocks, destination, bounds }, { startFuel: 100 });
     const pilot = carefulPilot();
-    while (s.outcome === null) stepFlight(s, pilot(s), DT);
-    expect([s.towed, s.gates, s.hits]).toEqual([false, 6, 0]);
+    while (s.outcome === null && s.seconds < LONG) stepFlight(s, pilot(s), DT);
+    expect([s.outcome, s.gates, s.hits]).toEqual(['arrived', 6, 0]);
   });
 
   it('does not bend its path into a rock that it is just clearing', () => {
@@ -1405,7 +1397,7 @@ describe('danger and fairness', () => {
       s.nose = [-1, 0, 0];
       s.right = [0, 0, 1];
       const pilot = carefulPilot();
-      while (s.outcome === null) stepFlight(s, pilot(s), DT);
+      while (s.outcome === null && s.seconds < LONG) stepFlight(s, pilot(s), DT);
       if (s.hits > 0) hurt.push(y);
     }
     expect(hurt).toEqual([]);
@@ -1416,7 +1408,7 @@ describe('danger and fairness', () => {
     const once = () => {
       const s = createFlight(makeLeg(7), 0.8);
       const pilot = casualPilot();
-      while (s.outcome === null) stepFlight(s, pilot(s), DT);
+      while (s.outcome === null && s.seconds < LONG) stepFlight(s, pilot(s), DT);
       return [s.x, s.y, s.w, s.seconds, s.fuel];
     };
     expect(once()).toEqual(once());
@@ -1431,8 +1423,8 @@ describe('danger and fairness', () => {
       const leg = { gates, length: 4900, destination, mist: [MIST] };
       const s = launch(leg, { startFuel: 100, softWall: 1200 });
       const pilot = firstTimer(tool);
-      while (s.outcome === null) stepFlight(s, pilot(s), DT);
-      expect([s.towed, s.gates]).toEqual([false, 6]);
+      while (s.outcome === null && s.seconds < LONG) stepFlight(s, pilot(s), DT);
+      expect([s.outcome, s.gates]).toEqual(['arrived', 6]);
     }
   });
 
@@ -1465,7 +1457,7 @@ describe('danger and fairness', () => {
       s.hits,
     ];
     expect({ version: RULES_VERSION, end }).toEqual({
-      version: 7,
+      version: 8,
       end: [
         -65.17114824135679, 557.6857394263787, 6665.560033087603, 71.16660273137897,
         -52.02940529873999, -98.11660829865546, 0.8, 4.0000000000011795, 0.5058046859903179, 1, 1,

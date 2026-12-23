@@ -5,7 +5,6 @@ import {
   buildCourse,
   CORNER_AT,
   chooseCourse,
-  clockFor,
   courseFor,
   courseOf,
   FREE_FLIGHT,
@@ -85,7 +84,7 @@ describe('free flight', () => {
     const leg = courseFor(FREE_FLIGHT, 1);
     expect(leg.rocks.length).toBeGreaterThan(100);
     expect([leg.gates, leg.wisps, leg.orbs]).toEqual([[], [], []]);
-    const tuning = { ...momentum.FLIGHT_TUNING, clock: clockFor(leg) };
+    const tuning = { ...momentum.FLIGHT_TUNING };
     const s = momentum.createFlight(leg, 0.8, tuning);
     const hands = { ...noHands(), thrust: true, pitch: 0.2, yaw: 0.1 };
     for (let i = 0; i < 200 * 120; i++) {
@@ -97,10 +96,6 @@ describe('free flight', () => {
     expect(s.fuel).toBe(tuning.maxFuel);
     expect(s.w).toBe(0.8);
     expect(s.boostCharges).toBeGreaterThan(0);
-  });
-
-  it('leaves the clock of a course alone', () => {
-    expect(clockFor(courseFor(1, 1))).toBe(momentum.FLIGHT_TUNING.clock);
   });
 });
 

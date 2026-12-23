@@ -10,8 +10,8 @@ parts work together:
   velocity (`vx`, `vy`, `vz`) is how the ship moves among rings and rocks: a free vector with no drag, so it can
   stop, turn round and go back. The cruise rapidity `w` belongs to the stream that carries them all; only rings
   and hits change it, and nothing in the movement reads it.
-- A ring is a disc with a `normal`, taken once and from either side. The destination ends the flight. When the
-  clock runs out (`secondsLeft`) the ship is `towed` there for one hull pip and no stars.
+- A ring is a disc with a `normal`, taken once and from either side. Only the destination and a wreck
+  end a flight: there is no countdown, and par is for the stars alone.
 - `rockAt(rock, t, out)` is where a rock is, with its drift and its `swing`. Everybody who needs it uses this.
 - A course may bring its own `bounds` and `par`. With a par, rings taken soon after each other form a chain and
   are worth more (`ringChain`); without one every ring is worth `gateW`.
