@@ -22,3 +22,27 @@ and fine mesh and so nothing to swap. Two draw calls, about 16,000 triangles.
 
 Not known: the frame rate on a real graphics card. The ground costs up to about 65 look-ups in a small 3D texture for each
 pixel, fewer the farther it is. If it is too slow, lower the layer counts in the look's shader first.
+
+## Large black holes
+
+`HeavyHole` (`hole.ts`) is a hole that is flown past closely. It uses the light paths of `../bodies/blackhole` in their
+near version (`NEAR` in the shaders, the `near` argument of `createBlackHoleView`), which differs from the one on the map:
+
+- **One version at every distance.** There is no simple far picture and so no cross-fade.
+- **All round the ship.** It is drawn on a cap of rays that grows to the whole sky inside 14 horizon radii or so, because
+  gas and bent light are then behind the ship too.
+- **The sky it bends** is drawn once more by itself, in `prepare`, after the layers did theirs. Light from outside the
+  frame comes from the sky's cube at rest, which has no stars. Only a course with a hole pays for this.
+- **The bent sky is behind everything.** Only the gas and the dark disc hide what is farther away than they are.
+- **Finer strands** of gas fade in by pixel size. Gas turns slowly: 26 s at the horizon.
+
+`shadowAngle` is how wide the dark disc looks. A hole of horizon radius 675 cu turns to "down" with 18 degrees left 3 s
+before the lowest point of the demo's pass, and is finished 2 s before it. Smaller ones do not finish.
+
+## In the real flight
+
+`../momentum/landmark-world.ts` draws a landmark of kind `planet` or `hole`. The course gives `x, y, z, radius, rock` as
+for every landmark, and may add `look` (a planet: `ocean`, `giant`, `moon`), `axis` (what the gas of a hole turns about)
+and `isDown` (the view may turn its feet to it, for a radius of 1,500 cu or more). The rock with that index is what a ship
+hits, so it has to have the same place and radius. The rule for the view's up is in `../momentum/camera.ts` (`floor`) and
+`gravity-up.ts`. `setWorldIsDown` on the flight view is for the tick box "A big world becomes down".
