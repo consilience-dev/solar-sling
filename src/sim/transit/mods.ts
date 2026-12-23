@@ -2,7 +2,7 @@
 import { DT, ShipMode } from '@/contracts';
 import { exp, hypot, log } from '@/core/dmath';
 import { mod, perkFired } from '../mods';
-import { BODY_STRIDE, VX, VY, X, Y } from './bodies';
+import { BODY_STRIDE, X, Y } from './bodies';
 import { gain } from './collect';
 import {
   clampWRel,
@@ -34,7 +34,10 @@ const TUNING = {
 /** Speeds the ship up along its path, on a tether as faster swinging. */
 function push(s: SimState, dw: number): void {
   if (s.mode === ShipMode.Tethered) {
-    s.tWRel = clampWRel(s, s.tWRel + dw);
+    const spin = s.tWRel;
+    s.tWRel = clampWRel(s, spin + dw);
+    // Like a boost, it is no part of the swing, so a spent body pays it out too.
+    s._kick += s.tWRel - spin;
     refreshRelease(s);
     return;
   }
@@ -49,12 +52,8 @@ export function keepWinding(s: SimState, minRadius: number): void {
   if (cold > 0 && s.tRadius <= minRadius && s.spec.dock?.body !== s.tBody) wind(s, cold * DT);
 }
 
-/** Whipcrack: rapidity that a perfect release adds on top of the sling. Around a body at rest there is nothing to time. */
-export function whipGain(s: SimState): number {
-  const o = s.tBody * BODY_STRIDE;
-  if (s._bodies[o + VX] === 0 && s._bodies[o + VY] === 0) return 0;
-  return mod(s.stats, 'whip') * s.windUp;
-}
+/** Whipcrack: rapidity that a perfect release adds to the sling. */
+export const whipGain = (s: SimState): number => mod(s.stats, 'whip') * s.windUp;
 
 /** Ricochet Plating: true when this bounce is free. Uses the charge up. */
 export function ricochets(s: SimState): boolean {
@@ -118,7 +117,10 @@ export function surf(s: SimState): void {
   const { surfEdgeShare } = TUNING;
   // A close pass is flying skill like a sling, so it counts for the medal, once per body.
   const kick = strength * (surfEdgeShare + (1 - surfEdgeShare) * s._surfDepth);
-  push(s, kick);
+  // Like a sling, a body pays its best pass once.
+  const paid = kick - s.bodyBest[body]!;
+  if (paid <= 0) return;
+  push(s, paid);
   countEarned(s, body, kick);
   perkFired(s, 'gravitySurfer');
 }
