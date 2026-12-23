@@ -4,7 +4,7 @@ import type { LightInfo } from '../../core/types';
 import { installRelativityLUTs, setRelativity } from '../../relativity/uniforms';
 import { paintedBackdrop } from '../../ship/shots/backdrop';
 import { sampleBody } from '../../shots/debugSpecs';
-import type { ShotDef } from '../../shots/types';
+import type { ShotContext, ShotDef } from '../../shots/types';
 import { createAsteroid } from './asteroid';
 import { createFragmentBurst } from './burst';
 import { createRockField } from './field';
@@ -37,6 +37,25 @@ const single: ShotDef = {
     shot.present(scene, camera);
   },
 };
+
+/** Draws a full field of 600 on its own, counts the draw calls, then checks that nothing stays on the GPU. */
+function assertOneDrawCall({ ctx }: ShotContext): void {
+  const { renderer } = ctx;
+  const before = renderer.info.memory.geometries;
+  const field = createRockField(ctx, { count: 600, seed: 1, tint: '#b39a86' });
+  for (let i = 0; i < 600; i++) field.setRock(i, i % 30, Math.floor(i / 30), 0, 0.4, i);
+  field.commit();
+  const camera = new OrthographicCamera(0, 30, 20, 0, 0.1, 10);
+  camera.position.z = 5;
+  const scene = new Scene();
+  scene.add(field.object);
+  renderer.render(scene, camera);
+  const { calls } = renderer.info.render;
+  if (calls !== 1) throw new Error(`600 rocks took ${calls} draw calls`);
+  field.dispose();
+  const left = renderer.info.memory.geometries - before;
+  if (left !== 0) throw new Error(`rock field left ${left} geometries behind`);
+}
 
 /** 300 rocks orbiting a star just off the left edge. `beta` 0 = seen from above, else flown past in Cruise. */
 function belt(id: string, beta: number): ShotDef {
@@ -79,6 +98,7 @@ function belt(id: string, beta: number): ShotDef {
       field.commit();
       field.light({ lights: [star(0, 0, 4, '#ffc98f')], camera });
       scene.add(field.object);
+      if (beta === 0) assertOneDrawCall(shot);
       shot.present(scene, camera);
     },
   };
