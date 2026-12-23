@@ -32,17 +32,15 @@ const LATER: Difficulty = {
 export const TUNING = {
   /** One row for each system, and the last one for all that follow. */
   difficulty: [
-    // Home: the speed, the worlds, the star and the gate.
-    { ...LATER, push: 0, boostMax: 0 },
-    // Hull, the wall and rocks.
-    { ...LATER, push: 0, boostMax: 0 },
-    // Fuel and steering.
+    // Home. With the engine on, this is where it still turns the ship.
     { ...LATER, fuelStart: 60, boostMax: 0 },
-    // Boost, and from here on everything.
+    // Hull, the wall and rocks.
+    { ...LATER, boostMax: 0 },
+    // Boost, where orbs lie on the board.
     { ...LATER },
   ] as Difficulty[],
-  /** No steering at all, as in One More Line. */
-  pure: false,
+  /** The engine is off: no steering and no fuel, as in One More Line. Boost then comes one system earlier. */
+  pure: true,
   speed: {
     startW: 0.31,
     minW: 0.2,

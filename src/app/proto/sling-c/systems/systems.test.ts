@@ -13,6 +13,8 @@ const { transitSim, validateSpec } = transit;
 const DANGERS = 16;
 /** The clock the flight times are laid out for. The page can change the real one at any time. */
 const AGREED_BASE = 1.6;
+// With the engine on, a board has everything: fuel too.
+RULES.pure = false;
 const systems = [
   homeSling('Next'),
   ...Array.from({ length: DANGERS }, (_, seed) => dangerSling(seed, 'Next', 'Here')),

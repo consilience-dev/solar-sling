@@ -568,10 +568,11 @@ function pay(
 function collect(s: ProtoState): void {
   const { fuel, pickupReach } = TUNING;
   const row = difficultyOf(s.run.system);
+  const canSteer = !TUNING.pure && row.push > 0;
   let passing = -1;
   for (const { id, kind, amount } of s.spec.pickups) {
     if (s.pickupTaken[id] === 1 || (kind !== 'fuel' && kind !== 'boost')) continue;
-    if ((kind === 'fuel' ? row.push : row.boostMax) === 0) continue; // nothing to use it for yet
+    if (kind === 'fuel' ? !canSteer : row.boostMax === 0) continue; // nothing to use it for yet
     pickupPos(s.spec, id, s.t, at);
     const x = at[0]!;
     const y = at[1]!;

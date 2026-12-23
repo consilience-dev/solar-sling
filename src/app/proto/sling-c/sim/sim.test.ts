@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DT, ShipMode } from '@/contracts';
 import { wrapPi } from '@/core/dmath';
 import { bodyState } from '@/sim/transit/bodies';
-import { slingSystem } from '../systems';
+import { boardKnobs, slingSystem } from '../systems';
 import { difficultyOf, TUNING } from '../tuning';
 import type { ProtoEvent, ProtoInput, ProtoState, ProtoSystem, RunState } from '../types';
 import {
@@ -257,7 +257,14 @@ describe('the hold', () => {
   });
 });
 
-describe('boost and fuel', () => {
+describe('boost and fuel, with the engine on', () => {
+  beforeEach(() => {
+    TUNING.pure = false;
+  });
+  afterEach(() => {
+    TUNING.pure = true;
+  });
+
   it('a boost off the line is a kick of 0.05', () => {
     const s = enterSystem(empty, later());
     const log = play(s, mash(IDLE), 1);
@@ -287,25 +294,57 @@ describe('boost and fuel', () => {
     expect(s.bearing).toBe(bearing);
   });
 
-  it('nobody steers with "Pure" on', () => {
+  it('is off to start with: nobody steers, and no fuel lies about', () => {
     TUNING.pure = true;
-    try {
-      const s = enterSystem(empty, later());
-      play(s, { ...IDLE, steer: 1 }, 1);
-      expect(s.bearing).toBe(empty.entry.bearing);
-      expect(s.res.fuel).toBe(60);
-    } finally {
-      TUNING.pure = false;
-    }
+    const s = enterSystem(empty, later());
+    play(s, { ...IDLE, steer: 1 }, 1);
+    expect(s.bearing).toBe(empty.entry.bearing);
+    expect(s.res.fuel).toBe(60);
+    const lies = () =>
+      [0, 1, 2, 3].map((i) => boardKnobs(i)).map(({ fuel, boost }) => [fuel, boost]);
+    expect(lies()).toEqual([
+      [0, 0],
+      [0, 0],
+      [0, 2],
+      [0, 2],
+    ]);
+    TUNING.pure = false;
+    expect(lies()).toEqual([
+      [0, 0],
+      [0, 0],
+      [12, 0],
+      [12, 2],
+    ]);
   });
 
-  it('brings fuel and steering in the third system and boost in the fourth, from orbs only', () => {
+  it('steers from the home system on, and has boost only from orbs', () => {
+    expect(newRun()).toMatchObject({ fuel: 60, boost: 0 });
+    const s = enterSystem(empty, newRun());
+    play(s, { ...IDLE, steer: 1 }, 0.5);
+    expect(s.bearing).toBeGreaterThan(empty.entry.bearing + 0.5);
     const systems = [0, 1, 2, 3].map((system) =>
-      enterSystem(empty, { ...newRun(), system, boost: 2 }),
+      enterSystem(empty, { ...newRun(), system, fuel: 7, boost: 2 }),
     );
-    expect(systems.map((s) => s.res.fuel)).toEqual([0, 0, 60, 0]);
-    expect(systems.map((s) => s.res.boost)).toEqual([0, 0, 0, 2]);
-    expect(newRun().boost).toBe(0);
+    expect(systems.map((q) => q.res.fuel)).toEqual([60, 7, 7, 7]);
+    expect(systems.map((q) => q.res.boost)).toEqual([0, 0, 2, 2]);
+  });
+
+  it('leaves an orb where it is while there is no room for it, and says so once', () => {
+    for (const kind of ['boost', 'fuel'] as const) {
+      const system = alone(({ spec, bodies }) => {
+        spec.bodies = [];
+        bodies.length = 0;
+        spec.pickups = [
+          { id: 0, kind, amount: 1, body: -1, r: 200, angle0: -Math.PI / 2, angVel: 0 },
+        ];
+      });
+      system.entry = { offset: 0, bearing: 0 };
+      const full = enterSystem(system, later({ fuel: 100 }));
+      const log = play(full, IDLE, 6);
+      expect(only(log, 'pickup')).toEqual([]);
+      expect(only(log, 'full')).toMatchObject([{ kind, id: 0 }]);
+      expect(full.pickupTaken[0]).toBe(0);
+    }
   });
 
   it('pickups give what the system says, up to what fits', () => {
@@ -458,27 +497,7 @@ describe('in the real systems', () => {
   });
 });
 
-describe('orbs and green', () => {
-  it('leaves an orb where it is while there is no room for it, and says so once', () => {
-    for (const kind of ['boost', 'fuel'] as const) {
-      const system = alone(({ spec, bodies }) => {
-        spec.bodies = [];
-        bodies.length = 0;
-        spec.pickups = [
-          { id: 0, kind, amount: 1, body: -1, r: 200, angle0: -Math.PI / 2, angVel: 0 },
-        ];
-      });
-      system.entry = { offset: 0, bearing: 0 };
-      const full = enterSystem(system, later({ fuel: 100 }));
-      const log = play(full, IDLE, 6);
-      expect(only(log, 'pickup')).toEqual([]);
-      expect(only(log, 'full')).toMatchObject([{ kind, id: 0 }]);
-      expect(full.pickupTaken[0]).toBe(0);
-      const early = enterSystem(system, newRun());
-      expect(play(early, IDLE, 6)).toEqual([]);
-    }
-  });
-
+describe('green', () => {
   it('means full pay and a free way to the next ring or the gate', () => {
     let green = 0;
     for (const index of [0, 1]) {
@@ -563,7 +582,7 @@ describe('the rim and the gate', () => {
     const log = play(s, IDLE, 40);
     expect(s.outcome).toBe('exited');
     expect(only(log, 'gate')).toEqual([{ type: 'gate', stars: 0, from: 0.31, to: 0.31 }]);
-    expect(leaveSystem(s)).toMatchObject({ system: 1, stars: [0], w: 0.31, fuel: 0 });
+    expect(leaveSystem(s)).toMatchObject({ system: 1, stars: [0], w: 0.31, fuel: 60 });
   });
 
   it('is a wall everywhere else: a pip, 0.2, and back in', () => {

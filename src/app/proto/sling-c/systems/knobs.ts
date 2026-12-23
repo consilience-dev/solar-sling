@@ -22,8 +22,12 @@ export interface BoardKnobs {
 /** What the table says now for system `index`, for a ship that has crossed `rungs` rungs of the ladder. */
 export function boardKnobs(index: number, rungs = 0): BoardKnobs {
   const { gate, systems } = RULES.board;
+  const rowOf = (i: number) => systems[Math.min(i, systems.length - 1)]!;
+  // Without the engine no fuel lies about, and boost takes its place in the order of new things.
+  const fuel = RULES.pure ? 0 : rowOf(index).fuel;
+  const { boost } = rowOf(RULES.pure ? index + 1 : index);
   const width = index === 0 ? gate.home : gate.after[Math.min(rungs, gate.after.length - 1)]!;
-  return { ...systems[Math.min(index, systems.length - 1)]!, gateHalf: (width * PI) / 360 };
+  return { fuel, boost, rocks: rowOf(index).rocks, gateHalf: (width * PI) / 360 };
 }
 
 function paid(

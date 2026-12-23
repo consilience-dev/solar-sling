@@ -16,8 +16,19 @@ const way = (s: (typeof trips)[number][number], ...roles: string[]) =>
   s.bodies.flatMap((b, id) => (b?.role && roles.includes(b.role) ? [id] : []));
 
 describe('systems laid out from the table of difficulty', () => {
-  it('bring one new thing at a time: worlds, rocks, fuel, boost', () => {
+  it('bring one new thing at a time: worlds, rocks, boost', () => {
     for (const trip of trips)
+      trip.forEach((s, i) => {
+        const has = (kind: string) => s.spec.pickups.some((p) => p.kind === kind);
+        expect([rocksOf(s).length > 0, has('fuel'), has('boost')]).toEqual([i > 0, false, i > 1]);
+      });
+  });
+
+  it('bring one new thing at a time with the engine on: worlds, rocks, fuel, boost', () => {
+    RULES.pure = false;
+    const engineTrips = trips.map((_, seed) => [0, 1, 2, 3, 4].map((i) => slingSystem(i, seed)));
+    RULES.pure = true;
+    for (const trip of engineTrips)
       trip.forEach((s, i) => {
         const has = (kind: string) => s.spec.pickups.some((p) => p.kind === kind);
         expect([rocksOf(s).length > 0, has('fuel'), has('boost')]).toEqual([i > 0, i > 1, i > 2]);
