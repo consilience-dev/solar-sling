@@ -21,6 +21,15 @@ export interface BalanceConfig {
     diskLayers: number;
     /** Same for a snack run. */
     diskLayersSnack: number;
+    /**
+     * Pace: the app runs paceTransit (paceCruise) times gamma^paceGammaExp (paceCruiseGammaExp) sim seconds per real second,
+     * capped at paceMax. The sims are unchanged; only the wall clock speeds up as the ship does.
+     */
+    paceTransit: number;
+    paceCruise: number;
+    paceGammaExp: number;
+    paceCruiseGammaExp: number;
+    paceMax: number;
     /** Candidate systems per layer on the map. */
     candidatesPerLayer: number;
     cmzRadiusLy: number;
@@ -49,6 +58,11 @@ export interface BalanceConfig {
     missRationsPerRadius: number;
     /** Snacks at or below this emit snacksLow. */
     lowThreshold: number;
+    /** What happens at zero snacks: 'off' nothing (hunger disabled), 'hull' lose one hull and regain starveRefill, 'death' the run ends. The run logic copies the difficulty's choice in here for each stage. */
+    starveMode: 'off' | 'hull' | 'death';
+    starveRefill: number;
+    /** Food heals: at the end of a stage, each `snackHeal` rations held repair one missing hull pip (0 = off). */
+    snackHeal: number;
   };
 
   transit: {
@@ -70,9 +84,24 @@ export interface BalanceConfig {
     qualityPerfect: number;
     qualityGood: number;
     qualityOk: number;
+    /** Reel-in: while tethered the radius shrinks by the fraction (reelAuto + reelK * input.reel) * stats.reelMul per second, between the anchor minimum and the ring. */
+    reelAuto: number;
+    reelK: number;
+    /** Wind-up: body-frame rapidity gained per unit of ln(radius shrink), times stats.windMul. */
+    windK: number;
+    /** Optional (v7): share of a hold's wind-up kept at release, by release quality [perfect, good, ok, bad]; a forced (overheat) release keeps none. Absent = [1, 0.6, 0.3, 0]. */
+    windKeep?: [number, number, number, number];
+    /** Pickup combo: seconds to extend a chain, bonus per link, and the largest multiplier. */
+    comboWindow: number;
+    comboStep: number;
+    comboMax: number;
+    /** Scoop rate is multiplied by 1 + (tether angular speed / scoopSpinRef) while tethered inside a scoop band. */
+    scoopSpinRef: number;
   };
 
   cruise: {
+    /** Time constant (s) of the steering response: the turn rate eases toward the commanded rate. */
+    steerResponse: number;
     /** Forward extent of every leg in cruise units. */
     legLengthCu: number;
     /** Forward speed = C_CU * (speedFloor + (1 - speedFloor) * beta). */
@@ -156,7 +185,22 @@ export interface BalanceConfig {
     startSnacksBonus: number;
     /** Added to run.start.hull and ship.maxHull. */
     hullBonus: number;
+    /** Copied into hunger.starveMode for each stage. */
+    starve: 'off' | 'hull' | 'death';
   }>;
+
+  /** Stage medals (07-economy §2): thresholds on dwEarned / (dwPar * boostFactor) and the rewards for bronze, silver, gold. */
+  medals: {
+    bronze: number;
+    silver: number;
+    gold: number;
+    scrap: [number, number, number];
+    exotic: [number, number, number];
+    /** Stars needed for the three endings (counter seat, booth, chef's table) as fractions of the stars on offer. */
+    tableFractions: [number, number, number];
+    /** Optional (v7): the finale's second star needs a docking within this many seconds. Absent = 60. */
+    finaleParSeconds?: number;
+  };
 
   score: {
     perDw: number;
@@ -175,17 +219,22 @@ export interface BalanceConfig {
 export const DEFAULT_BALANCE: BalanceConfig = {
   version: 1,
   run: {
-    startW: 0.3,
+    startW: 0.6,
     endParW: 3.0,
     maxW: 3.6,
     minW: 0.12,
     diskLayers: 9,
     diskLayersSnack: 5,
+    paceTransit: 1.25,
+    paceCruise: 1.2,
+    paceGammaExp: 0.5,
+    paceCruiseGammaExp: 0.3,
+    paceMax: 3.5,
     candidatesPerLayer: 3,
     cmzRadiusLy: 600,
     nscRadiusLy: 10,
     maxExitBearing: 1.35,
-    start: { fuel: 60, snacks: 5, scrap: 0, exotic: 0, boost: 1, hull: 4 },
+    start: { fuel: 60, snacks: 2, scrap: 0, exotic: 0, boost: 1, hull: 4 },
   },
   ship: {
     anchorRingMul: 1,
@@ -205,6 +254,8 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     maxBoost: 3,
     dustMul: 1,
     bumpers: 0,
+    reelMul: 1,
+    windMul: 1,
   },
   upgrades: {
     anchor: { perLevel: 0.15, costScrap: [30, 60, 100], costExotic: [0, 0, 1] },
@@ -226,11 +277,14 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     towRations: 0.75,
     missRationsPerRadius: 0.25,
     lowThreshold: 1.5,
+    starveMode: 'off',
+    starveRefill: 2,
+    snackHeal: 1,
   },
   transit: {
     steerRate: 1.6,
     steerMassK: 0.6,
-    steerFuelPerSecond: 12,
+    steerFuelPerSecond: 6,
     tetherCooldown: 0.1,
     crashWLoss: 0.12,
     invulnSeconds: 1.2,
@@ -239,18 +293,27 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     qualityPerfect: 0.9,
     qualityGood: 0.65,
     qualityOk: 0.25,
+    reelAuto: 0.3,
+    reelK: 0.5,
+    windK: 0.1,
+    windKeep: [1, 0.6, 0.3, 0],
+    comboWindow: 1.2,
+    comboStep: 0.25,
+    comboMax: 3,
+    scoopSpinRef: 3,
   },
   cruise: {
+    steerResponse: 0.12,
     legLengthCu: 6000,
     speedFloor: 0.55,
-    steerRate: 0.5,
-    steerMassK: 0.6,
-    steerFuelPerSecond: 6,
+    steerRate: 0.9,
+    steerMassK: 0.3,
+    steerFuelPerSecond: 0,
     pickupRadiusScale: 6,
-    ringCount: 5,
-    ringRadius: 60,
+    ringCount: 3,
+    ringRadius: 50,
     captureRadius: 220,
-    lateralSpreadCu: 1500,
+    lateralSpreadCu: 2600,
     heatCoolPerSecond: 0.2,
     crashWLoss: 0.1,
     invulnSeconds: 1.5,
@@ -278,7 +341,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     aceFactor: 1.6,
     simpleFactor: 0.6,
     simpleJitterMs: 80,
-    leadCap: 0.6,
+    leadCap: 9,
     aceMaxSwings: 5,
     aceMaxSeconds: 40,
     simpleMaxSwings: 3,
@@ -288,9 +351,18 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     parFuelIncome: 25,
   },
   difficulty: {
-    appetizer: { hungerMul: 0.8, startSnacksBonus: 1.5, hullBonus: 1 },
-    main: { hungerMul: 1, startSnacksBonus: 0, hullBonus: 0 },
-    spicy: { hungerMul: 1.2, startSnacksBonus: -0.5, hullBonus: -1 },
+    appetizer: { hungerMul: 0, startSnacksBonus: 0, hullBonus: 1, starve: 'off' },
+    main: { hungerMul: 0, startSnacksBonus: 0, hullBonus: 0, starve: 'off' },
+    spicy: { hungerMul: 0, startSnacksBonus: 0, hullBonus: -1, starve: 'off' },
+  },
+  medals: {
+    bronze: 0.5,
+    silver: 1.0,
+    gold: 1.6,
+    scrap: [10, 25, 45],
+    exotic: [0, 0, 1],
+    tableFractions: [0, 0.45, 0.8],
+    finaleParSeconds: 60,
   },
   score: {
     perDw: 1000,

@@ -86,12 +86,7 @@ export function step(s: CruiseState, input: CruiseInput): void {
   s.galaxyYears += dLy / tanh(s.w);
   const flowHungerMul = s.flowActive ? balance.cruise.flowHungerMul : 1;
   eat(s, (dShipYears / leg.tauStarYears) * stats.hungerMul * flowHungerMul);
-  if (s.res.snacks <= 0) {
-    s.res.snacks = 0;
-    s.outcome = 'starved';
-    s.events.push({ type: 'death', cause: 'starved' });
-    return;
-  }
+  if (s.res.snacks <= 0 && !survivesEmptyPantry(s)) return;
 
   // 6 to 8
   touchHazards(s);
@@ -206,8 +201,24 @@ function turnEffort(s: CruiseSimState): number {
   return full > 0 ? Math.sqrt(s.yawRate * s.yawRate + s.pitchRate * s.pitchRate) / full : 0;
 }
 
+/** Settles an empty pantry by the stage's rule. Returns false when it ends the run. */
+function survivesEmptyPantry(s: CruiseState): boolean {
+  const { starveMode, starveRefill } = s.balance.hunger;
+  s.res.snacks = 0;
+  if (starveMode === 'off') return true;
+  if (starveMode === 'hull') {
+    s.res.hull = Math.max(0, s.res.hull - 1);
+    s.res.snacks = starveRefill;
+    return true;
+  }
+  s.outcome = 'starved';
+  s.events.push({ type: 'death', cause: 'starved' });
+  return false;
+}
+
 function eat(s: CruiseState, rations: number): void {
-  const { lowThreshold } = s.balance.hunger;
+  const { lowThreshold, starveMode } = s.balance.hunger;
+  if (starveMode === 'off') return;
   const before = s.res.snacks;
   s.res.snacks -= rations;
   s.rationsUsed += rations;

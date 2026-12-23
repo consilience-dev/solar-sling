@@ -22,9 +22,10 @@ export type CruiseHazard =
   /** Dense dark cloud: drag, dw/dt = -dragK inside. */
   | { kind: 'darkCloud'; x: number; y: number; z: number; radius: number; dragK: number }
   /** Rogue body. Touching it costs hull. Passing through its flyby ring (a disc facing -z at the body, annulus radius..flybyRadius) grants dw once. */
-  | { kind: 'rogue'; x: number; y: number; z: number; radius: number; damage: number; flybyRadius: number; flybyDw: number; body: 'planet' | 'brownDwarf' | 'neutronStar' }
+  | { kind: 'rogue'; x: number; y: number; z: number; radius: number; damage: number; flybyRadius: number; flybyDw: number; body: 'planet' | 'brownDwarf' | 'neutronStar'; vx?: number; vy?: number; vz?: number }
   /** Debris or rock: costs hull on contact. */
-  | { kind: 'debris'; x: number; y: number; z: number; radius: number; damage: number };
+  /** vx, vy, vz (cu/s, optional): the hazard drifts in a straight line from its start position; position = start + v * t. */
+  | { kind: 'debris'; x: number; y: number; z: number; radius: number; damage: number; vx?: number; vy?: number; vz?: number };
 
 export interface CruisePickup {
   id: number;
@@ -62,6 +63,17 @@ export interface CruiseBackdrop {
   seed: number;
 }
 
+/** A place on a leg (v7): something big to fly to, through or around. The view draws it from afar; the autopilot steers by its gap. */
+export interface LegLandmark {
+  kind: 'nebula' | 'asteroids' | 'rogue' | 'wreck' | 'pulsar';
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  /** The clear lane through or past the place, from a to b, at least 2.5 dodge distances wide (radius = half width). */
+  gap: { ax: number; ay: number; az: number; bx: number; by: number; bz: number; radius: number };
+}
+
 export interface LegSpec {
   version: number;
   seed: number;
@@ -73,6 +85,10 @@ export interface LegSpec {
   /** Years of ship time per ration (from the GalaxyMap). */
   tauStarYears: number;
   ringRadius: number;
+  /** Optional (v7): radius of the last approach ring of each destination; absent = ringRadius. */
+  lastRingRadius?: number;
+  /** Optional (v7): the leg's landmarks. Absent = none. */
+  landmarks?: LegLandmark[];
   destinations: LegDestination[];
   hazards: CruiseHazard[];
   pickups: CruisePickup[];
@@ -114,6 +130,9 @@ export interface CruiseState {
   nx: number;
   ny: number;
   nz: number;
+  /** Current turn rates (rad/s), eased toward the commanded rates (04-cruise-spec §3 step 2). */
+  yawRate: number;
+  pitchRate: number;
   w: number;
 
   boostWasDown: boolean;
