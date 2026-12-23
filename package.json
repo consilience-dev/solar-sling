@@ -8,13 +8,19 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node tools/check-dist.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome check --write .",
     "boundaries": "node tools/check-boundaries.mjs",
     "test": "vitest run",
-    "verify": "npm run typecheck && npm run lint && npm run boundaries && npm run test && npm run build"
+    "shots": "node tools/shots.mjs",
+    "e2e": "node tools/e2e.mjs",
+    "balance": "tsx tools/balance.ts",
+    "certify": "tsx tools/certify.ts",
+    "doctor": "bash tools/doctor.sh",
+    "verify": "npm run typecheck && npm run lint && npm run boundaries && npm run test && npm run build",
+    "verify:full": "npm run verify && npm run shots && npm run e2e"
   },
   "dependencies": {
     "@preact/signals": "^2.12.0",
