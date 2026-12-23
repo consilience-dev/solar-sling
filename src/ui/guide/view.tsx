@@ -77,7 +77,8 @@ export function Spotlight(props: SpotlightProps) {
         role={isDialog ? 'dialog' : 'status'}
         aria-label={text}
         data-nav-scope={isDialog ? '' : undefined}
-        style={at ? { left: `${at.x}px`, top: `${at.y}px` } : { visibility: 'hidden' }}
+        // Measured before it is placed. Not hidden by `visibility`, which would keep the focus out.
+        style={at ? { left: `${at.x}px`, top: `${at.y}px` } : { opacity: 0 }}
       >
         {speaker && <CrewFace who={speaker} class="stop-face" />}
         <div class="stop-body">

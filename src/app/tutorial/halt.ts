@@ -27,6 +27,8 @@ export class Halt {
   private age = 0;
   /** The control was up at some moment since the stop began, so a press now is a new one. */
   private isFresh = false;
+  /** Holding on means something in this stage, so nobody should have to let go to read on. */
+  private hasLine = false;
 
   constructor(private readonly onChange: (stop: Stop | null) => void) {}
 
@@ -35,7 +37,8 @@ export class Halt {
     return this.current !== null && this.current.until !== 'next';
   }
 
-  begin(stops: readonly Stop[], devices: Asked): void {
+  begin(stops: readonly Stop[], devices: Asked, hasLine: boolean): void {
+    this.hasLine = hasLine;
     this.waiting.push(...stops);
     if (!this.current) this.advance(devices);
   }
@@ -79,7 +82,7 @@ export class Halt {
   private advance(devices: Asked): void {
     const stop = this.waiting.shift() ?? null;
     // Pressing a button to go on would let go of the line. The player takes hold again instead.
-    const isHolding = stop?.until === 'next' && devices.asks('anchor');
+    const isHolding = this.hasLine && stop?.until === 'next' && devices.asks('anchor');
     this.set(stop && isHolding ? { ...stop, until: 'anchor' } : stop);
   }
 

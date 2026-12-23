@@ -151,7 +151,10 @@ export class Coach implements WorldReader {
 
   /** Stops the game, says something and points at it. Several stops follow each other. */
   stop(...stops: readonly Stop[]): void {
-    if (this.isActive) this.halt.begin(stops, this.devices);
+    if (this.isActive) {
+      const hasLine = this.mode === 'transit' || this.mode === 'finale';
+      this.halt.begin(stops, this.devices, hasLine);
+    }
   }
 
   /** The player has read the stop that is up. */

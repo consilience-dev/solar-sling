@@ -117,11 +117,9 @@ export function App({
           )}
           {PAUSABLE.has(mode) && <KeyStrip />}
         </div>
-        {stops && (
-          <div class="ui-layer ui-layer--stop" inert={paused || open !== null}>
-            <StopLayer />
-          </div>
-        )}
+        <div class="ui-layer ui-layer--stop" inert={paused || open !== null}>
+          <StopLayer />
+        </div>
         {paused && (
           <div class="ui-layer" inert={open !== null}>
             <PauseScreen />

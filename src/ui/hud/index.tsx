@@ -27,7 +27,7 @@ import {
   fraction,
 } from '../format';
 import { RouteStrip } from '../journey';
-import { Counter } from '../tutorial/shown';
+import { Counter, useShown } from '../tutorial/shown';
 
 const TUNING = {
   /** Right end of the speed bar. */
@@ -417,22 +417,27 @@ function SuppliesBlock() {
 }
 
 function CargoBlock() {
+  const areStarsShown = useShown('stars');
   const scrap = useHud((h) => formatPieces(h.scrap));
   const exotic = useHud((h) => formatInt(h.exotic));
   const stars = useHud((h) => (h.stars === undefined ? null : formatInt(h.stars)));
   return (
     <section class="hud-block hud-cargo" aria-label="Cargo" data-point="cargo">
-      <p class="hud-scrap">
-        <HexNutIcon />
-        <span class="ui-num">{scrap}</span>
-        <span class="hud-label">scrap</span>
-      </p>
-      <p class="hud-exotic">
-        <StarIcon />
-        <span class="ui-num">{exotic}</span>
-        <span class="hud-label">exotic</span>
-      </p>
-      {stars.value !== null && (
+      <Counter name="scrap">
+        <p class="hud-scrap">
+          <HexNutIcon />
+          <span class="ui-num">{scrap}</span>
+          <span class="hud-label">scrap</span>
+        </p>
+      </Counter>
+      <Counter name="exotic">
+        <p class="hud-exotic">
+          <StarIcon />
+          <span class="ui-num">{exotic}</span>
+          <span class="hud-label">exotic</span>
+        </p>
+      </Counter>
+      {stars.value !== null && areStarsShown && (
         <p class="hud-stars">
           <MeritStarIcon />
           <span class="ui-num">{stars}</span>

@@ -59,11 +59,11 @@ const REVEALS: Partial<Record<LessonId, readonly PanelName[]>> = {
   fuel: ['fuel'],
   boost: ['boost'],
   boostUse: ['boost'],
-  scrap: ['cargo', 'purse'],
-  exotic: ['cargo', 'purse'],
+  scrap: ['cargo', 'scrap', 'purse'],
+  exotic: ['cargo', 'exotic', 'purse'],
   rock: ['dodge'],
-  cards: ['purse'],
-  shop: ['purse', 'cargo'],
+  cards: ['purse', 'cargo', 'stars'],
+  shop: ['purse', 'cargo', 'scrap'],
 };
 
 export function shownPanels(taught: ReadonlySet<LessonId>): ReadonlySet<PanelName> {
@@ -75,6 +75,12 @@ const line = (id: GuideLineId, subject: Subject | null, until: Stop['until'] = '
   subject,
   until,
 });
+/** In the open middle of the picture, where no panel lies over it. */
+function isClear({ x, y }: Candidate): boolean {
+  const { left, right, top, bottom } = TUNING.view;
+  return x > left && x < right && y > top && y < bottom;
+}
+
 const panel = (name: PanelName): Subject => ({ kind: 'panel', name });
 
 /** What a pickup lesson says: first about the thing, then about where it is counted. */
@@ -171,7 +177,9 @@ export class Guide {
       }
     }
     if (this.isResting || s.t < TUNING.settleSeconds) return;
-    if (this.wants('steer')) this.give('steer', line('steer', { kind: 'gate' }, 'flightSteer'));
+    const canSeeGate = this.visible.some((c) => c.word === 'GATE' && isClear(c));
+    if (this.wants('steer') && canSeeGate)
+      this.give('steer', line('steer', { kind: 'gate' }, 'flightSteer'));
     else this.offerPickup(TUNING.nearCu);
   }
 
@@ -209,12 +217,11 @@ export class Guide {
   }
 
   private offerPickup(near: number): void {
-    const { left, right, top, bottom } = TUNING.view;
     let best: Candidate | null = null;
     for (const c of this.visible) {
       const lesson = PICKUP[c.word]?.lesson;
       if (!lesson || !this.wants(lesson) || c.distance > (best?.distance ?? near)) continue;
-      if (c.x > left && c.x < right && c.y > top && c.y < bottom) best = c;
+      if (isClear(c)) best = c;
     }
     const it = best && PICKUP[best.word];
     if (!best || !it) return;

@@ -29,6 +29,8 @@ const TUNING = {
   /** Rest before the same word comes back on another thing, seconds. */
   restSeconds: 6,
   /** The middle of the picture. Outside it the display lies over the world. */
+  /** Two words closer than this would lie on each other, as shares of the picture. */
+  apart: { x: 0.13, y: 0.07 },
   view: { left: 0.05, right: 0.95, top: 0.2, bottom: 0.82 },
 };
 
@@ -45,6 +47,10 @@ const inView = ({ x, y }: Tag) => {
   const { left, right, top, bottom } = TUNING.view;
   return x > left && x < right && y > top && y < bottom;
 };
+
+/** Words stand above their thing. */
+const isApart = (a: Tag, b: Tag) =>
+  Math.abs(a.x - b.x) > TUNING.apart.x || Math.abs(a.y - a.r - (b.y - b.r)) > TUNING.apart.y;
 
 /** How often each word has been shown. Kept with the rest of what the player has learned. */
 export interface TagCounts {
@@ -77,6 +83,8 @@ export class Tagger {
         this.end(word);
         continue;
       }
+      // The one that came later gives way until there is room.
+      if (!tags.every((t) => isApart(t, same))) continue;
       now.seconds += seconds;
       tags.push(same);
     }
@@ -85,6 +93,7 @@ export class Tagger {
       if (tags.length >= TUNING.most) break;
       if (this.shown.has(c.word) || this.rest.has(c.word)) continue;
       if (this.counts.get(c.word) >= TUNING.times) continue;
+      if (!tags.every((t) => isApart(t, c))) continue;
       this.shown.set(c.word, { id: c.id, seconds: 0, isCue: c.isCue ?? false });
       tags.push(c);
     }

@@ -239,7 +239,7 @@ function spotIn(
   return { x: (at.x + 1) / 2, y: (1 - at.y) / 2, r: radius / (2 * half) };
 }
 
-/** Bodies and clouds are seen where their light comes from. Marks such as rings are drawn where the thing is. */
+/** Worlds and clouds are seen where their light comes from. Rocks and rings are drawn where they are. */
 function hazardSpot(
   s: CruiseState,
   index: number,
@@ -250,6 +250,7 @@ function hazardSpot(
   const h = s.leg.hazards[index]!;
   hazardAt(h, pose.t, v);
   v.z = -v.z;
+  if (h.kind === 'debris') return spotIn(camera, forward, v, h.radius);
   const scale = apparentSphere(v.clone(), camera.position, pose.heading, pose.beta, v);
   return spotIn(camera, forward, v, h.radius * scale);
 }
