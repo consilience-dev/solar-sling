@@ -1,4 +1,7 @@
-/** What the pulsar, black hole, X-ray binary and supernova remnant have in common: 300 seeds, flown for real. */
+/**
+ * What the pulsar, black hole, X-ray binary and supernova remnant have in common, flown in the real sim.
+ * The validity of 300 seeds each is covered by systems.test.ts, for every archetype.
+ */
 import { describe, expect, it } from 'vitest';
 import { CODEX } from '@/content';
 import type { SystemSpec } from '@/contracts/system';
@@ -8,9 +11,8 @@ import { ARCHETYPES, systemProblems } from './index';
 import { fairness, samples } from './testing-g5';
 
 const IDS = ['pulsar', 'blackHole', 'xrayBinary', 'supernovaRemnant'] as const;
-const SEEDS = 300;
-/** Systems flown in the sim. Each takes four full crossings. */
-const FLOWN = 100;
+const SEEDS = 100;
+const TIMEOUT_MS = 30_000;
 
 /** Hazards that already cover the start of a lane as the ship enters. */
 function entryProblems(spec: SystemSpec): string[] {
@@ -37,21 +39,29 @@ function entryProblems(spec: SystemSpec): string[] {
 describe.each(IDS)('%s', (id) => {
   const all = samples(id, SEEDS);
 
-  it(`${SEEDS} seeds pass every rule, start clear of hazards and rarely need the fallback`, () => {
-    let fallbacks = 0;
-    for (const { seed, spec, p } of all) {
-      expect(systemProblems(spec, p), `seed ${seed}`).toEqual([]);
-      expect(entryProblems(spec), `seed ${seed}`).toEqual([]);
-      if (JSON.stringify(spec) === JSON.stringify(ARCHETYPES[id].fallback(p))) fallbacks++;
-    }
-    expect(fallbacks).toBeLessThanOrEqual(SEEDS / 100);
-  });
+  it(
+    `${SEEDS} seeds pass every rule, start clear of hazards and rarely need the fallback`,
+    () => {
+      let fallbacks = 0;
+      for (const { seed, spec, p } of all) {
+        expect(systemProblems(spec, p), `seed ${seed}`).toEqual([]);
+        expect(entryProblems(spec), `seed ${seed}`).toEqual([]);
+        if (JSON.stringify(spec) === JSON.stringify(ARCHETYPES[id].fallback(p))) fallbacks++;
+      }
+      expect(fallbacks).toBeLessThanOrEqual(SEEDS / 100);
+    },
+    TIMEOUT_MS,
+  );
 
-  it('is fair: no input survives untouched, one plain swing survives at least 98 times in 100', () => {
-    const result = fairness(all.slice(0, FLOWN), ({ spec, p }) => passThroughLane(spec, p));
-    expect(result.untouched).toBeGreaterThanOrEqual(0.98);
-    expect(result.oneSwing).toBeGreaterThanOrEqual(0.98);
-  });
+  it(
+    'is fair: no input survives untouched, one plain swing survives at least 98 times in 100',
+    () => {
+      const result = fairness(all, ({ spec, p }) => passThroughLane(spec, p));
+      expect(result.untouched).toBeGreaterThanOrEqual(0.98);
+      expect(result.oneSwing).toBeGreaterThanOrEqual(0.98);
+    },
+    TIMEOUT_MS,
+  );
 
   it('has a codex entry', () => {
     expect(CODEX.some((entry) => entry.key === all[0]!.spec.codexKey)).toBe(true);

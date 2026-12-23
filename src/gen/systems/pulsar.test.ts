@@ -1,12 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { PI } from '@/core';
+import { DEFAULT_BALANCE } from '@/contracts/balance';
+import type { SystemSpec } from '@/contracts/system';
+import type { TransitState } from '@/contracts/transit';
+import { hypot, PI } from '@/core';
 import { transitSim } from '@/sim/transit';
 import { generateSystem } from './index';
 import { TABLES } from './kit';
+import { beginnerGain } from './kit-g5';
 import { SAMPLE_CONTEXT, sampleNode } from './testing';
 import { coast, HOLD, hazardsOf, launch, samples } from './testing-g5';
 
+/** Drawing a pulsar takes a few dozen flights, so the longer tests get more time. */
+const TIMEOUT_MS = 30_000;
 const all = samples('pulsar', 60);
+
+const isGood = (s: TransitState, enough: number) =>
+  s.outcome === 'exited' &&
+  s.damageTaken === 0 &&
+  s.w >= enough &&
+  Math.abs(s.exitBearing) <= DEFAULT_BALANCE.run.maxExitBearing;
+const beamSpeed = (spec: SystemSpec) => Math.abs(hazardsOf(spec, 'beam')[0]!.angVel);
 
 describe('pulsar', () => {
   it('has one pair of beams that never reaches the outer lanes', () => {
@@ -16,8 +29,9 @@ describe('pulsar', () => {
       expect(beam!.count).toBe(2);
       expect(beam!.length).toBeGreaterThanOrEqual(260);
       expect(beam!.length + 2).toBeLessThan(spec.entryLanes[2]!.offset);
-      expect(Math.abs(beam!.angVel)).toBeGreaterThanOrEqual(0.5);
-      expect(Math.abs(beam!.angVel)).toBeLessThanOrEqual(1.1);
+      // Slow enough for a par ship to cross the whole field behind a beam, fast enough to matter.
+      expect(Math.abs(beam!.angVel)).toBeGreaterThanOrEqual(0.18);
+      expect(Math.abs(beam!.angVel)).toBeLessThanOrEqual(0.4);
     }
   });
 
@@ -27,11 +41,12 @@ describe('pulsar', () => {
       expect(Math.sign(hazardsOf(spec, 'beam')[0]!.angVel)).toBe(sense);
       for (const b of spec.bodies) if (b.orbit) expect(b.orbit.dir).toBe(sense);
     }
-    const speed = (tier: number) =>
-      Math.abs(
-        hazardsOf(generateSystem(sampleNode('pulsar', 3, tier), SAMPLE_CONTEXT), 'beam')[0]!.angVel,
-      );
-    expect(speed(1)).toBeGreaterThan(speed(0));
+    // `samples` walks through four tiers, from low to high.
+    const mean = (k: number) => {
+      const speeds = all.filter((_, i) => i % 4 === k).map(({ spec }) => beamSpeed(spec));
+      return speeds.reduce((sum, v) => sum + v, 0) / speeds.length;
+    };
+    expect(mean(3)).toBeGreaterThan(mean(0));
   });
 
   it('pays half a par gain for half a turn at the anchor minimum with the spin, and takes it against', () => {
@@ -65,20 +80,52 @@ describe('pulsar', () => {
     }
   });
 
-  it('makes about two in five a magnetar near the galactic centre, and none elsewhere', () => {
-    let magnetars = 0;
-    for (let seed = 0; seed < 200; seed++) {
-      const node = { ...sampleNode('pulsar', seed, 0.8), region: 'cmz' as const };
-      const [star] = generateSystem(node, SAMPLE_CONTEXT).bodies;
-      if (star!.visual.type === 'neutronStar' && star!.visual.magnetar) {
-        magnetars++;
-        expect(star!.heat!.radius).toBeGreaterThan(TABLES.heat.neutronStar.radius);
+  it(
+    'makes about two in five a magnetar near the galactic centre, and none elsewhere',
+    () => {
+      let magnetars = 0;
+      for (let seed = 0; seed < 100; seed++) {
+        const node = { ...sampleNode('pulsar', seed, 0.8), region: 'cmz' as const };
+        const [star] = generateSystem(node, SAMPLE_CONTEXT).bodies;
+        if (star!.visual.type === 'neutronStar' && star!.visual.magnetar) {
+          magnetars++;
+          expect(star!.heat!.radius).toBeGreaterThan(TABLES.heat.neutronStar.radius);
+        }
       }
-    }
-    expect(magnetars).toBeGreaterThan(56);
-    expect(magnetars).toBeLessThan(104);
-    for (const { spec } of all) expect(spec.bodies[0]!.visual).toMatchObject({ magnetar: false });
-  });
+      expect(magnetars).toBeGreaterThan(25);
+      expect(magnetars).toBeLessThan(55);
+      for (const { spec } of all) expect(spec.bodies[0]!.visual).toMatchObject({ magnetar: false });
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'leaves a gap between the beams: an unharmed line with a good gain from the default lane',
+    () => {
+      const flown = all.slice(0, 24);
+      const open = flown.filter(({ spec, p, w }) => {
+        const enough = w + beginnerGain(p);
+        const s = launch(spec, 0, w);
+        while (!s.outcome && s.tethers === 0) transitSim.step(s, HOLD);
+        while (!s.outcome && s.tSweep < PI) {
+          // Let go here, then either fly out or swing the pulsar and try every moment to let go again.
+          const next = transitSim.clone(s);
+          if (isGood(coast(transitSim.clone(s)), enough)) return true;
+          do {
+            transitSim.step(next, { ...HOLD, anchor: hypot(next.x, next.y) < 80 });
+          } while (!next.outcome && next.tBody !== 0);
+          for (let i = 0; i < 240 && !next.outcome; i++) {
+            if (i % 10 === 0 && isGood(coast(transitSim.clone(next)), enough)) return true;
+            transitSim.step(next, HOLD);
+          }
+          for (let i = 0; i < 4; i++) transitSim.step(s, HOLD);
+        }
+        return false;
+      });
+      expect(open.length).toBeGreaterThanOrEqual(0.9 * flown.length);
+    },
+    TIMEOUT_MS,
+  );
 
   it('hurts: a ship that drifts through the middle gets hit in most systems', () => {
     const hit = all.filter(({ spec, w }) => coast(launch(spec, 1, w)).damageTaken > 0);

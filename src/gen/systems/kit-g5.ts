@@ -4,17 +4,15 @@ import type { ResourceKind } from '@/contracts/run';
 import type {
   BodySpec,
   HazardSpec,
-  OrbitSpec,
   PickupSpec,
   SpinCoupling,
   SystemSpec,
 } from '@/contracts/system';
 import type { TransitState } from '@/contracts/transit';
-import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
-import { clamp, lerp, PI, sin, sinh, TAU, tan, tanh } from '@/core';
+import { C_SU, SHIP_RADIUS_SU, TICK_HZ } from '@/contracts/units';
+import { atan2, clamp, lerp, PI, sinh, tan, tanh } from '@/core';
 import { transitSim } from '@/sim/transit';
-import { passThroughLane } from './checks';
-import { aimAtLane, type Draft, laneTime, parEntryW, TABLES } from './kit';
+import { aimBody, type Draft, laneTime, parEntryW, TABLES } from './kit';
 import { addPickup, type Loot, lootBudget, sprinklePickups, trailSpots } from './pickups';
 import { orbitBeta, radialExtent } from './rails';
 import type { Range } from './tables';
@@ -35,7 +33,6 @@ const TUNING = {
   portTries: 5,
   /** Longest flight simulated here, in ticks. */
   maxTicks: 40_000,
-  meetSteps: 12,
   /** Rounding allowance when matching an orbit to a lane, su. */
   passSlack: 0.5,
   /** Softening length of a gravity well in horizon radii: too short to notice outside the horizon. */
@@ -84,10 +81,22 @@ export function capSpeed(d: Draft, body: BodySpec, cap: number): void {
 
 /**
  * Times a body so that a par ship in one of the outer lanes flies into its ring, on the side facing the
- * centre, so that the swing turns the ship inward. `lane` is -1 for port, +1 for starboard.
+ * centre, so that the swing turns the ship inward. `lane` is -1 for port, +1 for starboard, `offset` how
+ * far from the lane the body passes, in anchor rings.
  */
-export const meetInLane = (d: Draft, rng: Rng, body: BodySpec, lane: 1 | -1): void =>
-  aimAtLane(d, rng, body, lane * laneOffset(d), lane > 0 ? -1 : 1);
+export function meetInLane(
+  d: Draft,
+  rng: Rng,
+  body: BodySpec,
+  lane: 1 | -1,
+  offset: Range = TABLES.aim.offset,
+): void {
+  const { a } = body.orbit!;
+  const x = lane * laneOffset(d);
+  const target = clamp(x - lane * rng.range(...offset) * body.anchor!.ringRadius, -a, a);
+  const y = -Math.sqrt(a * a - target * target);
+  aimBody(body, atan2(y, target), laneTime(d, x, y));
+}
 
 /**
  * One planet for each outer lane: first the side where bodies fall toward the ship, a head-on swing,
@@ -97,27 +106,14 @@ export function meetInLanes(
   d: Draft,
   rng: Rng,
   planets: readonly BodySpec[],
+  offset?: Range,
 ): BodySpec | undefined {
   const lane = laneOffset(d);
   const miss = (b: BodySpec) => Math.abs(b.orbit!.a - lane);
   const [first, second] = [...planets].sort((a, b) => miss(a) - miss(b));
-  if (first) meetInLane(d, rng, first, d.dir > 0 ? -1 : 1);
+  if (first) meetInLane(d, rng, first, d.dir > 0 ? -1 : 1, offset);
   if (second) meetInLane(d, rng, second, d.dir);
   return first;
-}
-
-/** Direction from the origin of a body on a circular orbit, at time `t`. */
-export const circleAngle = (o: OrbitSpec, t: number): number =>
-  o.dir * (o.meanAnomaly0 + (TAU * t) / o.period);
-
-/** Seconds until a par ship in an outer lane is level with a body that was timed to meet it there. */
-export function meetingTime(d: Draft, body: BodySpec, lane: 1 | -1): number {
-  const x = lane * laneOffset(d);
-  const o = body.orbit!;
-  let t = laneTime(d, x, 0);
-  // The body moves slower than the ship, so this settles quickly.
-  for (let i = 0; i < TUNING.meetSteps; i++) t = laneTime(d, x, o.a * sin(circleAngle(o, t)));
-  return t;
 }
 
 /**
@@ -141,11 +137,22 @@ export function plainRun(
   return s;
 }
 
-const openPort = (spec: SystemSpec, p: GenParams): boolean =>
-  passThroughLane(spec, p) === 0 &&
-  plainRun(spec, p, 0, true).outcome === 'exited' &&
-  // The lane check knows where hazards are but not that a shell shoves the ship aside.
-  plainRun(spec, p, 0, false).damageTaken === 0;
+/** What certification asks of a careful beginner in this stage: rapidity to gain in spite of sloppy timing. */
+export function beginnerGain(p: GenParams): number {
+  const { par, run } = p.balance;
+  const room = (run.maxW - parEntryW(p)) / par.aceFactor;
+  return par.simpleFactor * Math.min(p.dwPar * p.node.boostFactor, room);
+}
+/** Timing error of a careful beginner, in ticks. */
+export const beginnerJitter = (p: GenParams): number =>
+  Math.ceil((p.balance.par.simpleJitterMs / 1000) * TICK_HZ);
+
+/**
+ * Whether the port lane forgives a beginner's swing at par, and leaves a ship unharmed without input, shells
+ * and their shove included. The lane check for all entry speeds follows in checkSystem.
+ */
+export const openPort = (spec: SystemSpec, p: GenParams): boolean =>
+  plainRun(spec, p, 0, true).outcome === 'exited' && plainRun(spec, p, 0, false).damageTaken === 0;
 
 /**
  * Draws a system again, a few times at most, until its port lane is the safe one and a beginner's swing
