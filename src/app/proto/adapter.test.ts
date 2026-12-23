@@ -5,12 +5,12 @@ import {
   buildCourse,
   CORNER_AT,
   chooseCourse,
-  clockFor,
   courseFor,
   courseOf,
+  FLANK_AT,
   FREE_FLIGHT,
   GLIDE_AT,
-  isInStream,
+  gasRound,
   isPastEdge,
   keepFresh,
   ringsOf,
@@ -31,10 +31,11 @@ describe('courses', () => {
     expect(courses[4]!.gates[0]).not.toEqual(courses[5]!.gates[0]);
   });
 
-  it('have the corner round a star and the hulls to glide on among them, and go on after them', () => {
+  it('have the corner round a star, the hulls to glide on and the giant planet among them, and go on after them', () => {
     expect(courseFor(GLIDE_AT, 1).surfaces?.length).toBeGreaterThan(0);
     expect(courseFor(CORNER_AT, 1).pulls?.length).toBeGreaterThan(0);
-    expect(courseFor(GLIDE_AT + 1, 1).gates[0]).not.toEqual(courseFor(CORNER_AT - 1, 1).gates[0]);
+    expect(courseFor(FLANK_AT, 1)).toMatchObject({ landmark: { look: 'giant', isDown: true } });
+    expect(courseFor(FLANK_AT + 1, 1).gates[0]).not.toEqual(courseFor(CORNER_AT - 1, 1).gates[0]);
   });
 
   it('give about the same speed in all, however many rings they have', () => {
@@ -55,16 +56,17 @@ describe('courses', () => {
     expect(ringsOf(s)).toEqual({ gates: 1, gatesOf: 2, bonus: 1 });
   });
 
-  it('tell a stream from mist', () => {
+  it('tell a stream and ring dust from mist', () => {
     const inGas = (number: number) => {
       const leg = courseFor(number, 1);
       const pilot = momentum.carefulPilot();
       const s = momentum.createFlight(leg, 0.8);
       while (s.outcome === null && s.mist === 0) momentum.stepFlight(s, pilot(s), 1 / 120);
-      return isInStream(s);
+      return gasRound(s);
     };
-    expect(inGas(1)).toBe(false);
-    expect(inGas(CORNER_AT)).toBe(true);
+    expect(inGas(1)).toBe('mist');
+    expect(inGas(FLANK_AT)).toBe('dust');
+    expect(inGas(CORNER_AT)).toBe('stream');
   });
 
   it('have edges, by their bounds or round their axis', () => {
@@ -85,7 +87,7 @@ describe('free flight', () => {
     const leg = courseFor(FREE_FLIGHT, 1);
     expect(leg.rocks.length).toBeGreaterThan(100);
     expect([leg.gates, leg.wisps, leg.orbs]).toEqual([[], [], []]);
-    const tuning = { ...momentum.FLIGHT_TUNING, clock: clockFor(leg) };
+    const tuning = { ...momentum.FLIGHT_TUNING };
     const s = momentum.createFlight(leg, 0.8, tuning);
     const hands = { ...noHands(), thrust: true, pitch: 0.2, yaw: 0.1 };
     for (let i = 0; i < 200 * 120; i++) {
@@ -97,10 +99,6 @@ describe('free flight', () => {
     expect(s.fuel).toBe(tuning.maxFuel);
     expect(s.w).toBe(0.8);
     expect(s.boostCharges).toBeGreaterThan(0);
-  });
-
-  it('leaves the clock of a course alone', () => {
-    expect(clockFor(courseFor(1, 1))).toBe(momentum.FLIGHT_TUNING.clock);
   });
 });
 

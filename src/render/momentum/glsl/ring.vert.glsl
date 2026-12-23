@@ -2,7 +2,7 @@
 in vec4 iPlace;  // middle, radius
 in vec3 iNormal; // which way it faces
 in vec3 iColor;
-in vec4 iState;  // light, share of a chain's time or -1, number or 0, phase
+in vec4 iState;  // light, share of a chain's time or -1, number or 0, phase of a buoy or light of a ring's rim
 out vec3 vWorld;
 out vec3 vNormal;
 out vec2 vTurn;  // round the ring, round the tube, both 0 to 1

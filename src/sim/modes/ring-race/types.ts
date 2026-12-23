@@ -2,12 +2,11 @@ import type { ShipTuning } from '../../flight/index';
 import type { MapTuning, Target, Visitor, WorldMap } from '../../map/index';
 
 /**
- * The ring race: rings in the order of a course, a clock and a par. There are two speeds. The stream carries the
+ * The ring race: rings in the order of a course, and a par. There are two speeds. The stream carries the
  * ship, the rings and the rocks together at the cruise rapidity `w`, which only rings, skims and hits change. The
  * velocity of the ship is how it moves among them, and no rule here reads it.
  */
 
-/** A ship that is towed to the gate has `arrived` too, see `towed`. */
 export type RaceOutcome = 'arrived' | 'wrecked';
 
 /** A ring. The race takes each once. */
@@ -45,10 +44,6 @@ export interface RaceState extends Omit<Visitor, 'leg' | 'tuning' | HandState> {
   chain: number;
   chainLeft: number;
   longestChain: number;
-  /** Seconds until the stream closes and the ship is towed to the gate. */
-  secondsLeft: number;
-  /** It was towed. That costs one hull pip, but never the last, and every star. */
-  towed: boolean;
   /** Null while flying. */
   outcome: RaceOutcome | null;
 }
@@ -77,7 +72,7 @@ export interface Race extends RaceState, Pick<Visitor, HandState> {
 
 export interface RaceEvent {
   /**
-   * `miss`: the clock ran out and the ship is towed. `empty`: the last of the fuel has just burned. `dodgeEmpty`: a press of the dodge without a charge.
+   * `empty`: the last of the fuel has just burned. `dodgeEmpty`: a press of the dodge without a charge.
    * `dodgeReady`: the charge came back by distance flown. `flipReset`: a gate or a rock gave it back.
    * `skim`: a rock was passed close by, belly first. `skimBoost`: that gave a boost, as the charge was there.
    * `chainGrow`: a second ring or a later one of a chain, `chainBreak`: such a chain ran out of time.
@@ -107,7 +102,6 @@ export interface RaceEvent {
     | 'mistOut'
     | 'empty'
     | 'arrive'
-    | 'miss'
     | 'wreck';
   /** Which rock, wisp, orb or gate. */
   index?: number;
@@ -144,6 +138,4 @@ export interface RaceTuning extends ShipTuning, MapTuning {
   chainStep: number;
   /** A chain lives this share of par ÷ (rings + 1) after each ring. */
   chainShare: number;
-  /** Seconds from the start until the stream closes. */
-  clock: number;
 }

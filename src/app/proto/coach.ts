@@ -55,7 +55,15 @@ class Prompt {
 export class Coach {
   private readonly dodge = new Prompt();
   private readonly stall = new Prompt();
-  private readonly told = { skim: 0, nearMiss: 0, mist: 0, stream: 0, glide: 0, bounce: 0 };
+  private readonly told = {
+    skim: 0,
+    nearMiss: 0,
+    mist: 0,
+    dust: 0,
+    stream: 0,
+    glide: 0,
+    bounce: 0,
+  };
   /** Hints of any kind given in this flight. */
   shown = 0;
 
@@ -99,8 +107,11 @@ const MOVES = ['stop', 'aside', 'slide', 'skim'] as const;
 
 /** Moves to try in free flight. Each is ticked by doing it, in any order. */
 export class Drills {
-  /** Brake with a stall, do it again with the nose off to the side, cut a slide with a dodge, get the charge back with the belly. */
-  readonly done = { stop: false, aside: false, slide: false, skim: false };
+  /**
+   * Brake with a stall, do it again with the nose off to the side, cut a slide with a dodge, get the charge back with the belly, and take
+   * a whole row of pickups from the side, which is a course of its own.
+   */
+  readonly done = { stop: false, aside: false, slide: false, skim: false, row: false };
   /** The speed as the last stall began. */
   private before = 0;
   /** The nose was off to the side of the travel then. */

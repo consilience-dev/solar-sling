@@ -15,6 +15,7 @@ import type { momentum } from '@/sim';
 import { GAME_COLORS } from '../core/palettes';
 import type { RenderContext } from '../core/types';
 import { Instances } from '../cruise/marks';
+import type { AheadRims } from './ahead';
 import ringFrag from './glsl/ring.frag.glsl?raw';
 import ringVert from './glsl/ring.vert.glsl?raw';
 import { colorOf, DESTINATION, isFree, placeOf } from './rings';
@@ -114,7 +115,14 @@ export class SolidRings {
   }
 
   /** `chain` is the share of a ring chain's time that is left, or -1 without one. */
-  update(leg: FlightLeg, s: FlightState, { ship, eye }: Eyes, lock: number, chain: number): void {
+  update(
+    leg: FlightLeg,
+    s: FlightState,
+    { ship, eye }: Eyes,
+    lock: number,
+    chain: number,
+    ahead?: AheadRims,
+  ): void {
     this.eyes = { ship, eye };
     this.count(leg, s, ship);
     const { light } = TUNING;
@@ -124,7 +132,8 @@ export class SolidRings {
       leg.gates.forEach((g, i) => {
         const locked = i === lock;
         const gain = s.gateTaken[i] ? light.taken : locked ? light.locked : light.later;
-        this.put(g, colorOf(g), gain, locked ? chain : -1, g.isBonus ? 0 : i + 1);
+        const rim = s.gateTaken[i] ? 0 : (ahead?.of('gates', i) ?? 0);
+        this.put(g, colorOf(g), gain, locked ? chain : -1, g.isBonus ? 0 : i + 1, rim);
       });
       const last = lock === DESTINATION;
       const gain = last ? light.locked : light.later;
@@ -189,12 +198,13 @@ export class SolidRings {
     gain: number,
     chain: number,
     number: number,
+    rim = 0,
   ): void {
     const { middle, normal, a, rings, buoys, lamps } = this;
     const { light, room } = TUNING;
     const { ship, eye } = this.eyes;
     placeOf(ring, middle, normal);
-    this.write(rings, middle, ring.radius, color, [gain, chain, number, 0]);
+    this.write(rings, middle, ring.radius, color, [gain, chain, number, rim]);
     if (gain <= light.taken) return;
     lamps.push({
       ...{ middle: middle.clone(), normal: normal.clone(), radius: ring.radius },

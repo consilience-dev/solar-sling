@@ -12,6 +12,7 @@ import type { LightInfo, RenderContext } from '../core/types';
 import { createShip, type ShipView, type ShipVisualState } from '../ship';
 import type { FlightPose } from './pose';
 import { GasScoop } from './scoop';
+import { SpinHoops } from './spin-hoops';
 import { ShipTrim } from './trim';
 
 type FlightState = momentum.FlightState;
@@ -51,6 +52,7 @@ export class TumblingShip {
   private readonly trail: Object3D | undefined;
   private readonly trim: ShipTrim;
   private readonly scoop: GasScoop;
+  private readonly hoops: SpinHoops;
   private readonly body: Object3D;
   private readonly level = new Quaternion();
   private burn = 0;
@@ -89,7 +91,8 @@ export class TumblingShip {
     // The parts sit on the hull itself, so that they move with it.
     this.body = this.ship.object.getObjectByName('hull')?.parent ?? this.ship.object;
     this.scoop = new GasScoop(ctx);
-    this.body.add(this.trim.object, this.scoop.object);
+    this.hoops = new SpinHoops(ctx);
+    this.body.add(this.trim.object, this.scoop.object, this.hoops.object);
     this.trail = this.ship.object.getObjectByName('trail');
   }
 
@@ -108,6 +111,7 @@ export class TumblingShip {
   settle(): void {
     this.roll.done = 1;
     this.flash = 0;
+    this.hoops.settle();
   }
 
   update(
@@ -136,6 +140,7 @@ export class TumblingShip {
     const wave = s.bellyNear ? 1 + 0.6 * Math.sin(time * beat) : 1;
     this.trim.update(this.burn, ready * wave + flash * this.flash);
     this.scoop.update(s.mist, time, dt);
+    this.hoops.update(pose.turn, dt);
     ship.update(look, {
       time,
       dt,
@@ -156,10 +161,16 @@ export class TumblingShip {
     this.object.matrixWorldNeedsUpdate = true;
   }
 
+  /** The wheels of light that show what the ship turns against. */
+  setWheels(on: boolean): void {
+    this.hoops.object.visible = on;
+  }
+
   dispose(): void {
     this.object.removeFromParent();
     this.trim.dispose();
     this.scoop.dispose();
+    this.hoops.dispose();
     this.ship.dispose();
   }
 }

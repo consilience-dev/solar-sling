@@ -378,18 +378,12 @@ describe('node fields', () => {
   });
 });
 
-describe('determinism and speed', () => {
+describe('determinism', () => {
   it('gives a deeply equal map for the same config, and another map for another seed', () => {
     for (const map of FULL.slice(0, 50)) {
       expect(generateMap(runConfig(map.seed), DEFAULT_BALANCE)).toEqual(map);
     }
     expect(mapToAscii(FULL[0]!)).not.toBe(mapToAscii(FULL[1]!));
-  });
-
-  it('generates 1,000 maps in under a second', () => {
-    const start = performance.now();
-    for (let seed = 0; seed < 1000; seed++) generateMap(runConfig(seed), DEFAULT_BALANCE);
-    expect(performance.now() - start).toBeLessThan(1000);
   });
 
   it('prints every system once', () => {

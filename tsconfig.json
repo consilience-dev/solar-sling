@@ -28,6 +28,7 @@
     "tools",
     "vite.config.ts",
     "vite.proto.config.ts",
+    "vite.worlds.config.ts",
     "vitest.config.ts"
   ],
   "exclude": ["tools/fixtures"]

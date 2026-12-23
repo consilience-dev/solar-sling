@@ -15,7 +15,19 @@ uniform vec2 uSeedShift;
 uniform float uFootprint;    // size of a pixel at the hole, horizon radii
 uniform sampler2D uGas;      // angle x radius: streaks, clouds, filaments, knots
 
+#ifdef NEAR
+float gFootprint = 0.01;     // size of a pixel where this ray meets the gas, horizon radii
+#else
+#define gFootprint uFootprint
+#endif
+
 const vec2 GAS_TEXELS = vec2(512.0, 256.0);
+#ifdef NEAR
+const int FINER = 2;
+// Repeats round the hole (whole numbers, or there is a seam) and across, for each layer.
+const vec2 FINE[FINER] = vec2[](vec2(2.0, 2.7), vec2(5.0, 7.3));
+const float FINE_DEPTH = 1.1;
+#endif
 const float GAS_RADIAL = 0.13;   // texture repeats per horizon radius
 
 // Two copies of the pattern, each wound up by the gas for a while and then faded out and renewed,
@@ -23,6 +35,10 @@ const float GAS_RADIAL = 0.13;   // texture repeats per horizon radius
 vec4 gasPattern(float r, float angle, float height, float blur) {
   float rate = uOrbitRate * pow(r, -1.5);
   float lod = log2(max(blur * GAS_RADIAL * GAS_TEXELS.y, 1.0));
+#ifdef NEAR
+  // Finer strands inside the broad ones. Each fades to its own mean before a pixel is too large to show it.
+  vec3 mean = textureLod(uGas, vec2(0.5), 20.0).rgb;
+#endif
   vec4 sum = vec4(0.0);
   for (int i = 0; i < 2; i++) {
     float phase = uClock / uTurnover + 0.5 * float(i);
@@ -30,7 +46,16 @@ vec4 gasPattern(float r, float angle, float height, float blur) {
     float turn = angle - rate * (age + 0.35) * uTurnover;
     vec2 uv = vec2(turn / 6.2831853, r * GAS_RADIAL + height * 0.1) + uSeedShift +
               vec2(0.37, 0.61) * (floor(phase) + 0.5 * float(i));
-    sum += textureLod(uGas, uv, lod) * (1.0 - abs(2.0 * age - 1.0));
+    vec4 gas = textureLod(uGas, uv, lod);
+#ifdef NEAR
+    for (int k = 0; k < FINER; k++) {
+      vec2 grain = FINE[k];
+      float fineLod = log2(max(blur * GAS_RADIAL * GAS_TEXELS.y * grain.y, 1.0));
+      vec3 fine = textureLod(uGas, uv * grain + 0.31 * float(k + 1), fineLod).rgb - mean;
+      gas.rgb = max(gas.rgb * (1.0 + FINE_DEPTH * fine), 0.0);
+    }
+#endif
+    sum += gas * (1.0 - abs(2.0 * age - 1.0));
   }
   return sum;
 }
@@ -57,7 +82,7 @@ vec4 thinDisc(float r, vec3 radial, vec3 dir, float shipD, float squeeze) {
   float angle = uSense * atan(radial.y, radial.x);
   float x = (r - uInner) / (uOuter - uInner);
   if (uDiscGain > 0.0 && x > -0.05 && x < 1.25) {
-    vec4 gas = gasPattern(r, angle, 0.0, uFootprint * slant * squeeze);
+    vec4 gas = gasPattern(r, angle, 0.0, gFootprint * slant * squeeze);
     float tempK = uDiscK * pow(max(r / uInner, 0.6), -0.75);
     float D = gasDoppler(r, radial, dir) * shipD;
     float inside = smoothstep(-0.012, 0.03, x);
@@ -75,7 +100,7 @@ vec4 thinDisc(float r, vec3 radial, vec3 dir, float shipD, float squeeze) {
   }
   float zone = smoothstep(4.6, 3.6, r) * smoothstep(2.0, 2.7, r);
   if (uSwirl > 0.0 && zone > 0.0) {
-    vec4 flow = gasPattern(r, angle + 2.2 * log(r), 0.0, uFootprint * slant * squeeze);
+    vec4 flow = gasPattern(r, angle + 2.2 * log(r), 0.0, gFootprint * slant * squeeze);
     float line = smoothstep(0.42, 0.95, flow.b) + 0.35 * flow.r * flow.r;
     result.rgb += (1.0 - result.a) * uSwirl * zone * line * uSwirlColor;
   }

@@ -50,7 +50,6 @@ interface Shows {
   isReserve: Signal<boolean>;
   hull: Signal<number>;
   hullOf: Signal<number>;
-  tow: Signal<string>;
   prompt: Signal<Prompt | null>;
   keys: Signal<readonly KeyRow[] | null>;
   notices: Signal<readonly Shown[]>;
@@ -154,9 +153,6 @@ const PromptLine = ({ prompt }: { prompt: Signal<Prompt | null> }) => (
   </p>
 );
 
-const Tow = ({ text }: { text: Signal<string> }) =>
-  text.value ? <p class="race-tow race-plate">{text}</p> : null;
-
 const Race = ({ shows, children }: { shows: Shows; children: ComponentChildren }) =>
   shows.isRace.value ? <div class="race-top race-plate">{children}</div> : null;
 
@@ -173,7 +169,6 @@ const Flight = ({ shows }: { shows: Shows }) =>
         </p>
       </Race>
       <div class="race-middle">
-        <Tow text={shows.tow} />
         <Notices shown={shows.notices} />
       </div>
       <div class="race-ship race-plate">
@@ -206,7 +201,6 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
     isReserve: signal(false),
     hull: signal(0),
     hullOf: signal(0),
-    tow: signal(''),
     prompt: signal(null),
     keys: signal(null),
     notices: signal([]),
@@ -270,8 +264,6 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
       shows.isReserve.value = data.isReserve;
       shows.hull.value = data.hull;
       shows.hullOf.value = data.hullOf;
-      shows.tow.value =
-        data.secondsLeft === null ? '' : `Tow in ${Math.max(0, Math.ceil(data.secondsLeft))}`;
     },
     notice(notice) {
       // The same news again takes the place of the old one.

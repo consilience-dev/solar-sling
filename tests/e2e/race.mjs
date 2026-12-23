@@ -40,11 +40,11 @@ export async function flyRace(browser, url, viewport) {
   await page.waitForFunction(() => window.__proto !== undefined);
   assert.equal(await page.locator('#view canvas').count(), 1, 'the race draws nothing');
   assert.equal(await page.locator('a').count(), 0, 'the race links nowhere');
-  await page.locator('button.go').waitFor();
+  await page.locator('.card button.go').waitFor();
   await fontsLoaded(page);
   await cardFits(page, '.card', ['.card h1', '.card button.go']);
   await page.screenshot({ path: join(OUT, `race-${viewport.height}-start.png`) });
-  await page.locator('button.go').click();
+  await page.locator('.card button.go').click();
   const outcome = await page.evaluate(
     ([limit, bite]) => {
       window.__proto.pilot('careful');
@@ -75,7 +75,7 @@ export async function raceInSandbox(browser, url) {
   page.setDefaultTimeout(TIMEOUT);
   const errors = watchErrors(page);
   await page.goto(url);
-  await page.locator('button.go').waitFor();
+  await page.locator('.card button.go').waitFor();
   await fontsLoaded(page);
   await page.evaluate((src) => {
     localStorage.clear();
@@ -85,7 +85,7 @@ export async function raceInSandbox(browser, url) {
     frame.src = src;
     document.body.replaceChildren(frame);
   }, url);
-  const go = page.frameLocator('iframe').locator('button.go');
+  const go = page.frameLocator('iframe').locator('.card button.go');
   await go.click();
   await go.waitFor({ state: 'hidden' });
   assert.deepEqual(errorsInFrame(errors), []);

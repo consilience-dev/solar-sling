@@ -1,3 +1,4 @@
+import { ghosts } from '@/sim';
 import type { Engine } from '../controls/input';
 import type { Miss } from './lock';
 import type { Turning } from './tune';
@@ -5,7 +6,7 @@ import type { Turning } from './tune';
 /** What one flight of the prototype leaves behind, for the card at the end and for pasting into the thread. */
 export interface FlightReport {
   seed: number;
-  outcome: 'arrived' | 'towed' | 'wrecked' | 'flying';
+  outcome: 'arrived' | 'wrecked' | 'flying';
   seconds: number;
   /** Seconds to beat for a star. */
   par: number;
@@ -58,9 +59,13 @@ export interface FlightReport {
   sliders: Record<string, number>;
 }
 
+const TUNING = {
+  /** A recording ends here, so a longer flight can be neither watched nor a best, s. */
+  longest: ghosts.LIMITS.steps / ghosts.UNITS.stepsPerSecond,
+};
+
 const OUTCOME = {
   arrived: 'arrived',
-  towed: 'towed to the gate',
   wrecked: 'wrecked',
   flying: 'still flying',
 } as const;
@@ -88,9 +93,10 @@ const missText = (misses: readonly Miss[]): string =>
     : `flew past ${misses.map(({ ring, camera }) => `ring ${ring} (${camera} camera)`).join(', ')}`;
 
 /** Why this time is not kept as a best, or nothing. */
-export function uncounted(r: Pick<FlightReport, 'isPractice' | 'stabiliser'>): string {
+export function uncounted(r: Pick<FlightReport, 'isPractice' | 'stabiliser' | 'seconds'>): string {
   if (r.isPractice) return 'Practice: the settings changed on the way, so the time does not count.';
   if (r.stabiliser) return 'The stabiliser was on, so the time does not count as a best.';
+  if (r.seconds > TUNING.longest) return 'Over 5 minutes: this flight is not kept.';
   return '';
 }
 

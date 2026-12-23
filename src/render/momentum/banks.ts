@@ -3,12 +3,17 @@ import {
   BufferAttribute,
   Color,
   GLSL3,
+  HalfFloatType,
   Mesh,
+  RepeatWrapping,
   ShaderMaterial,
   SphereGeometry,
+  WebGLRenderTarget,
 } from 'three';
 import { makeRng } from '@/core/prng';
 import type { RenderContext } from '../core/types';
+import { FullscreenPass } from '../post/fullscreen';
+import bandFrag from './glsl/band.frag.glsl?raw';
 import banksFrag from './glsl/banks.frag.glsl?raw';
 import banksVert from './glsl/banks.vert.glsl?raw';
 
@@ -34,8 +39,12 @@ const TUNING = {
   /**
    * The band of the galaxy, which is the horizon: its light with the eye at rest and fully open, the cosines to
    * straight ahead between which it takes over from the sky's own, and half the width of its heart and its glow.
+   * Its picture is this many texels round and high, and goes this far up and down, as a height on a unit sphere.
    */
-  band: { light: [0.13, 0.3] as const, ahead: [0.9, 0.35] as const, wide: [0.085, 0.24] as const },
+  band: {
+    ...{ light: [0.13, 0.3] as const, ahead: [0.9, 0.35] as const, wide: [0.085, 0.24] as const },
+    ...{ size: [2048, 384] as const, reach: 0.6 },
+  },
 };
 
 /** Light of the banks in every direction of a unit sphere. `dirs` holds x, y, z in world axes. */
@@ -82,8 +91,18 @@ export class StreamBanks {
   readonly object: Mesh<SphereGeometry, ShaderMaterial>;
   private readonly gain = { value: 0 };
   private readonly band = { value: 0 };
+  /** The band is the same for a whole flight. Worked out anew for each pixel it was the dearest thing in the sky. */
+  private readonly strip = new WebGLRenderTarget(...TUNING.band.size, {
+    type: HalfFloatType,
+    wrapS: RepeatWrapping,
+    depthBuffer: false,
+  });
+  private isPainted = false;
 
-  constructor(ctx: RenderContext, seed: number) {
+  constructor(
+    private readonly ctx: RenderContext,
+    seed: number,
+  ) {
     // The poles lie along the stream, so that the folds run along the mesh and not across it.
     const geometry = new SphereGeometry(1, ...TUNING.segments).rotateX(Math.PI / 2);
     const at = geometry.getAttribute('position').array;
@@ -94,8 +113,8 @@ export class StreamBanks {
         glslVersion: GLSL3,
         vertexShader: banksVert,
         fragmentShader: ctx.glsl(banksFrag),
-        uniforms: { uGain: this.gain, uBand: this.band },
-        defines: { BAND_AHEAD: pair(TUNING.band.ahead), BAND_WIDE: pair(TUNING.band.wide) },
+        uniforms: { uGain: this.gain, uBand: this.band, tBand: { value: this.strip.texture } },
+        defines: { BAND_REACH: TUNING.band.reach.toFixed(4) },
         blending: AdditiveBlending,
         transparent: true,
         depthWrite: false,
@@ -115,7 +134,23 @@ export class StreamBanks {
     this.band.value = least + (most - least) * Math.min(1, (eye - 1) / 2);
   }
 
+  /** Before the main pass. It has work only once, and again when the graphics card has lost its memory. */
+  prepare(): void {
+    if (this.isPainted) return;
+    this.isPainted = true;
+    const { ahead, wide, reach } = TUNING.band;
+    const [a, w] = [pair(ahead), pair(wide)];
+    const defines = { BAND_AHEAD: a, BAND_WIDE: w, BAND_REACH: reach.toFixed(4) };
+    const pass = new FullscreenPass(this.ctx.glsl(bandFrag), {}, { defines });
+    pass.render(this.ctx.renderer, this.strip);
+    pass.dispose();
+  }
+  contextRestored(): void {
+    this.isPainted = false;
+  }
+
   dispose(): void {
+    this.strip.dispose();
     this.object.removeFromParent();
     this.object.geometry.dispose();
     this.object.material.dispose();

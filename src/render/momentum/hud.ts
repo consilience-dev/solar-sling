@@ -2,6 +2,7 @@ import { Color, type PerspectiveCamera, Vector3 } from 'three';
 import { momentum } from '@/sim';
 import { GAME_COLORS } from '../core/palettes';
 import { Glyph, type Marks, RESOURCE_GLYPH } from '../cruise/marks';
+import type { AheadRims, TakenKind } from './ahead';
 import type { Labels } from './labels';
 import { landmarkOf } from './landmark';
 import type { FlightPose } from './pose';
@@ -66,6 +67,11 @@ const TUNING = {
   },
   orb: { look: 1500, size: 3.4, minPx: 6, maxPx: 26 },
   wisp: { look: 900, size: 2.6, minPx: 6, maxPx: 20 },
+  /**
+   * The rim of what the drift will take. It closes in as it lights up, from `far` of its size. Its line is thinner than
+   * that of the drift's marker, which stays the one thing with a number.
+   */
+  rim: { size: 2.1, minPx: 17, maxPx: 40, far: 1.35, gain: 2.4, linePx: 2.2 },
   /** The meters grow and shrink with the ship: they are drawn for a ship this large, px per cu. */
   meters: { perCu: 28, least: 0.7, most: 1.55 },
   /** `low` is a share of the tank. */
@@ -310,6 +316,7 @@ export class FlightHud {
     camera: PerspectiveCamera,
     time: number,
     lock: number,
+    ahead: AheadRims,
   ): void {
     this.here.copy(pose.position);
     this.marks.begin(camera);
@@ -322,8 +329,8 @@ export class FlightHud {
     this.marks.keepClear(this.ship.x, this.ship.y, this.free, TUNING.clear.left);
     // Gates come first: they matter most, so their names win where two would touch.
     this.gates(leg, s, pose, camera, time, lock);
-    this.orbs(leg, s, time);
-    this.wisps(leg, s);
+    this.orbs(leg, s, time, ahead);
+    this.wisps(leg, s, ahead);
     this.rocks(leg, s, pose, time);
     this.aim(isFree(leg) ? null : ringAt(leg, lock), s, pose, camera, time);
     this.meters(s, pose, camera, time);
@@ -471,12 +478,23 @@ export class FlightHud {
     this.labels.add(text, color, p.x, p.y, p.z, spread, Math.min(1, 3 * left), 1.7);
   }
 
-  private wisps(leg: FlightLeg, s: FlightState): void {
+  private rim(kind: TakenKind, i: number, { x, y, z }: momentum.FlightPickup, ahead: AheadRims) {
+    const level = ahead.of(kind, i);
+    if (level === 0) return;
+    const { size, minPx, maxPx, far, gain, linePx } = TUNING.rim;
+    const wide = far + (1 - far) * level;
+    const own = size * TUNING[kind === 'orbs' ? 'orb' : 'wisp'].size * wide;
+    const [least, most] = [minPx * wide, maxPx * wide];
+    this.marks.glyph(Glyph.Circle, x, y, -z, own, least, most, WHITE, gain, level, linePx);
+  }
+
+  private wisps(leg: FlightLeg, s: FlightState, ahead: AheadRims): void {
     const { look, size, minPx, maxPx } = TUNING.wisp;
     let named = false;
     leg.wisps.forEach((o, i) => {
       const away = this.away(o);
       if (s.wispTaken[i] || away > look) return;
+      this.rim('wisps', i, o, ahead);
       const { fuel } = GAME_COLORS;
       const near = Math.min(1, (look - away) / 300);
       this.marks.glyph(RESOURCE_GLYPH.fuel, o.x, o.y, -o.z, size, minPx, maxPx, fuel, 1.6, near);
@@ -486,12 +504,13 @@ export class FlightHud {
     });
   }
 
-  private orbs(leg: FlightLeg, s: FlightState, time: number): void {
+  private orbs(leg: FlightLeg, s: FlightState, time: number, ahead: AheadRims): void {
     const { look, size, minPx, maxPx } = TUNING.orb;
     let named = false;
     leg.orbs.forEach((o, i) => {
       const away = this.away(o);
       if (s.orbTaken[i] || away > look) return;
+      this.rim('orbs', i, o, ahead);
       const near = Math.min(1, (look - away) / 400);
       const beat = size * (1 + 0.08 * Math.sin(time * 4 + i));
       this.marks.glyph(Glyph.Dot, o.x, o.y, -o.z, beat, minPx, maxPx, BOOST, 1.8, near);

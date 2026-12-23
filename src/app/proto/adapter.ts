@@ -1,5 +1,13 @@
-import { makeCorner, makeCourse, makeFirstMap, makeGlideMap, makeRingMap } from '@/gen/momentum';
-import { type ghosts, map, momentum } from '@/sim';
+import {
+  makeCorner,
+  makeCourse,
+  makeFirstMap,
+  makeFlankMap,
+  makeGlideMap,
+  makeRingMap,
+  makeRow,
+} from '@/gen/momentum';
+import { type ghosts, map, type momentum } from '@/sim';
 import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
 
@@ -32,10 +40,12 @@ export const spentOf = (
 
 /** The number of the open space without rings. */
 export const FREE_FLIGHT = 0;
+/** And of the row of pickups to be met from the side, which is a move to learn and no race either. */
+export const ROW = -1;
 /** The model wants somewhere to arrive. In free flight that is far beyond where anybody can fly, cu. */
 const NOWHERE = 1e6;
 
-/** Nothing to collect and nowhere to arrive: the ship, the rocks and the landmark. */
+/** No rings, so no clock and no race: open space, or the row. */
 export const isFreeFlight = (leg: Readonly<momentum.FlightLeg>): boolean => leg.gates.length === 0;
 
 function openSpace(density: number): momentum.FlightLeg {
@@ -52,22 +62,21 @@ export function keepFresh(s: Flight): void {
   s.w = s.entryW;
 }
 
-/** Seconds until the tow. */
-export const clockFor = (leg: Readonly<momentum.FlightLeg>): number =>
-  isFreeFlight(leg) ? Number.POSITIVE_INFINITY : momentum.FLIGHT_TUNING.clock;
-
 /** The belt course that came first stands here among the ring maps, to compare. */
 const BELTS_AT = 4;
-/** A corner round a star, and hulls to glide on. New ring maps go on after them. */
+/** A corner round a star, hulls to glide on, and the side of a giant planet. New ring maps go on after them. */
 export const CORNER_AT = 7;
 export const GLIDE_AT = 8;
+export const FLANK_AT = 9;
 
 /** By kind. Raise one when what it builds changes, so that a run flown before is known to be older. */
 const VERSIONS: Readonly<Record<string, number>> = {
   open: 1,
+  row: 1,
   mist: 1,
   corner: 2,
   glide: 1,
+  flank: 1,
   belts: 1,
   rings: 1,
 };
@@ -76,7 +85,7 @@ const DENSITY = { min: 0.5, max: 2 };
 
 /**
  * Which course has a number, from 1: a gentle ring map filled with mist, the same without, one with a hairpin
- * and a climb, the three rings between belts, two new ring maps, a corner round a star, hulls to glide on, and then new ring maps
+ * and a climb, the three rings between belts, two new ring maps, a corner round a star, hulls to glide on, the side of a giant planet, and then new ring maps
  * without end. `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps
  * this choice.
  */
@@ -88,10 +97,12 @@ export function chooseCourse(number: number, density: number): ghosts.CourseChoi
     options: { density, ...more },
   });
   if (number === FREE_FLIGHT) return choice('open', 1);
+  if (number === ROW) return choice('row', 1);
   if (number === 1) return choice('mist', 1);
   if (number === BELTS_AT) return choice('belts', 1);
   if (number === CORNER_AT) return choice('corner', 1);
   if (number === GLIDE_AT) return choice('glide', 1);
+  if (number === FLANK_AT) return choice('flank', 1);
   return choice('rings', number - 1, { isGentle: number === 2 });
 }
 
@@ -100,9 +111,11 @@ export function buildCourse({ kind, id, options }: ghosts.CourseChoice): momentu
   const seed = Number(id);
   const density = Number(options.density);
   if (kind === 'open') return openSpace(density);
+  if (kind === 'row') return makeRow();
   if (kind === 'mist') return makeFirstMap(seed, density);
   if (kind === 'corner') return makeCorner();
   if (kind === 'glide') return makeGlideMap();
+  if (kind === 'flank') return makeFlankMap();
   if (kind === 'belts') return makeCourse(seed, density);
   if (kind === 'rings') return makeRingMap(seed, { density, isGentle: options.isGentle === true });
   throw new Error(`No such course: ${kind}`);
@@ -142,10 +155,13 @@ export function ringsOf({ leg, gateTaken }: Readonly<Flight>): {
   return out;
 }
 
-/** The gas round the ship is a stream that carries it, and not mist at rest. */
-export function isInStream(s: Readonly<Flight>): boolean {
-  const gas = map.gasAt(s.leg.mist ?? [], s);
-  return gas !== null && Math.hypot(...gas.flow) > STREAM;
+/** What the gas round the ship is: a stream that carries it, the dust of a planet's ring, or mist at rest. */
+export function gasRound(s: Readonly<Flight>): 'stream' | 'dust' | 'mist' {
+  const all = s.leg.mist ?? [];
+  const gas = map.gasAt(all, s);
+  if (gas && Math.hypot(...gas.flow) > STREAM) return 'stream';
+  const dust = all.filter(({ look }) => look === 'dust');
+  return map.gasAt(dust, s) ? 'dust' : 'mist';
 }
 /** Slower gas than this is mist, cu/s. */
 const STREAM = 10;

@@ -82,7 +82,7 @@ describe('drills', () => {
     expect(drills.see([{ type: 'skim' }], at(160), false)).toBe(true);
     expect(drills.see([], at(12), true)).toBe(true);
     expect(drills.see([{ type: 'dodge', removed: 60 }], at(160), false)).toBe(true);
-    expect(drills.done).toEqual({ stop: true, aside: false, slide: true, skim: true });
+    expect(drills.done).toEqual({ stop: true, aside: false, slide: true, skim: true, row: false });
     expect(drills.see([{ type: 'skim' }], at(12), true)).toBe(false);
   });
 });

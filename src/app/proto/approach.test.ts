@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
 import { courseFor } from './adapter';
-import { Approach, isTooLate } from './approach';
+import { Ahead, isTooLate, takenOn, wayAhead } from './approach';
 
 const ring = { x: 0, y: 0, z: 0, radius: 60 };
 
@@ -52,38 +52,63 @@ describe('too late for the engine', () => {
       return Math.abs(s.x) < 60;
     };
     let z = 900;
+    while (!isTooLate(ship(z, 100, 300), ring)) z -= 30;
+    z += 30;
     while (!isTooLate(ship(z, 100, 300), ring)) z -= 1;
     expect(passes(z - 15)).toBe(false);
     expect(passes(z + 25)).toBe(true);
   });
 
-  it('does only a part of the work in a frame, and then says the same', () => {
-    // Mist somewhere, so that the whole way has to be flown. The flight asks for it in every step.
+  it('says the same when the work is spread over frames, and forgets it when nothing flies', () => {
     const s = ship(400, 100, 400);
-    const line = [
-      { x: 9000, y: 0, z: 0 },
-      { x: 9000, y: 0, z: 100 },
-    ];
-    const mist = [{ drag: 1, pull: 100, fuel: 0, edge: 10, tube: { line, radius: 50 } }];
-    let steps = 0;
-    s.leg = Object.defineProperty({ ...s.leg }, 'mist', {
-      get: () => {
-        steps += 1;
-        return mist;
-      },
-    });
-    isTooLate(s, ring);
-    const whole = steps;
-    const approach = new Approach();
-    const frames: number[] = [];
-    while (!approach.isTooLate && frames.length < 20) {
-      steps = 0;
-      approach.update(s, ring, 1 / 60);
-      frames.push(steps);
+    const ahead = new Ahead();
+    let frames = 0;
+    while (!ahead.isTooLate && frames < 20) {
+      ahead.update(s, ring, 1 / 60);
+      frames += 1;
     }
-    expect(approach.isTooLate).toBe(true);
-    expect(frames.length).toBeGreaterThan(1);
-    expect(Math.max(...frames)).toBeLessThan(whole / 2);
-    expect(approach.update(s, null, 1 / 60)).toBe(false);
+    expect(ahead.isTooLate).toBe(true);
+    expect(frames).toBeGreaterThan(4);
+    ahead.update(null, ring, 1 / 60);
+    expect(ahead.isTooLate).toBe(false);
+  });
+});
+
+describe('what the drift will take', () => {
+  const wisps = [0, 1, 2, 3, 4].map((i) => ({ x: 0, y: 0, z: 200 + i * 60 }));
+  const course = (vx: number, vz: number) => {
+    const s = momentum.createFlight(
+      { ...courseFor(2, 1), rocks: [], orbs: [], gates: [], wisps },
+      0.8,
+    );
+    return Object.assign(s, { x: 0, y: 0, z: 0, vx, vy: 0, vz });
+  };
+
+  it('is the whole row when the ship travels along it, wherever the nose points, and not what was taken', () => {
+    const s = course(0, 200);
+    s.nose = [1, 0, 0];
+    expect(takenOn(wayAhead(s), s).wisps).toEqual([0, 1, 2, 3, 4]);
+    s.wispTaken[1] = 1;
+    expect(takenOn(wayAhead(s), s).wisps).toEqual([0, 2, 3, 4]);
+  });
+
+  it('is only the near ones when the ship slides off the line, and ends after 3 s', () => {
+    const slide = course(10, 200);
+    expect(takenOn(wayAhead(slide), slide).wisps).toEqual([0, 1]);
+    const slow = course(0, 100);
+    expect(takenOn(wayAhead(slow), slow).wisps).toEqual([0, 1]);
+  });
+
+  it('is right: the model takes the same with hands off', () => {
+    const s = courseFor(2, 1);
+    const flight = momentum.createFlight(s, 0.8);
+    Object.assign(flight, { z: s.gates[0]!.z - 300, x: s.gates[0]!.x, y: s.gates[0]!.y, vz: 200 });
+    const said = takenOn(wayAhead(flight), flight);
+    for (let i = 0; i < 360; i++) momentum.stepFlight(flight, momentum.idle(), 1 / 120);
+    const taken = (list: ArrayLike<number>) => Array.from(list).flatMap((is, i) => (is ? [i] : []));
+    expect(said.gates).toContain(0);
+    expect(said.wisps).toEqual(taken(flight.wispTaken));
+    expect(said.orbs).toEqual(taken(flight.orbTaken));
+    expect(said.gates).toEqual(taken(flight.gateTaken));
   });
 });
