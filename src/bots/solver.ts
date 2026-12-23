@@ -1,7 +1,6 @@
 /** Finds slingshot plans in a system. How it works: README.md. */
 import type {
   BalanceConfig,
-  PlannedSling,
   ResourceKind,
   Resources,
   ShipStats,
@@ -42,16 +41,8 @@ export interface PlannedTurn {
   ticks: number;
 }
 
-/** A sling that may fire one boost charge on the first tick after the grab. */
-export interface SolvedSling extends PlannedSling {
-  boost?: boolean;
-}
-
-/** TransitPlan plus inputs that the contract has no field for. */
+/** TransitPlan plus an input that the contract has no field for. */
 export interface SolvedPlan extends TransitPlan {
-  slings: SolvedSling[];
-  /** Steering on entry, before the first sling. */
-  lead?: { steer: number; ticks: number };
   /** Steering later on. Only simple plans have it. */
   turns?: PlannedTurn[];
 }
@@ -112,13 +103,6 @@ export function certifyResources(stats: ShipStats, boost = false): Resources {
   };
 }
 
-/** Contracts v4 fields of `balance.par`, with their default values until every branch has them. */
-const PAR_LIMITS = { aceMaxSwings: 5, aceMaxSeconds: 40, simpleMaxSwings: 3, simpleMaxFuel: 10 };
-const parLimits = (balance: BalanceConfig): typeof PAR_LIMITS => ({
-  ...PAR_LIMITS,
-  ...balance.par,
-});
-
 /** Everything known about one system for one ship. Reuse it: the body table is shared by all searches. */
 export class SystemSolver {
   readonly model: FlightModel;
@@ -149,7 +133,7 @@ export class SystemSolver {
   /** The strongest plan found: highest exit rapidity without a scratch, or the quickest docking. */
   *aceSteps(entry: TransitEntry, options: SolveOptions = {}): Steps<SolvedPlan | null> {
     const starts = this.starts(entry, options);
-    const limits = parLimits(this.balance);
+    const limits = this.balance.par;
     const seconds = options.maxSeconds ?? this.stageSeconds(entry.w);
     const found = yield* new PlanSearch(this.model, this.goal, {
       budget: options.budget ?? TUNING.aceBudget,
@@ -172,7 +156,7 @@ export class SystemSolver {
    */
   stageSeconds(w: number): number {
     const crossing = (2 * this.spec.radius) / (C_SU * tanh(w));
-    return Math.max(parLimits(this.balance).aceMaxSeconds, TUNING.crossings * crossing);
+    return Math.max(this.balance.par.aceMaxSeconds, TUNING.crossings * crossing);
   }
 
   simple(entry: TransitEntry, jitterMs: number, options: SimpleOptions = {}): SimplePlan | null {
@@ -188,7 +172,7 @@ export class SystemSolver {
     jitterMs: number,
     options: SimpleOptions = {},
   ): Steps<SimplePlan | null> {
-    const limits = parLimits(this.balance);
+    const limits = this.balance.par;
     const { transit, run } = this.balance;
     const fuelPerTick = (transit.steerFuelPerSecond * this.stats.fuelUseMul) / TICK_HZ;
     // Turning back afterwards costs fuel, not the run. Only a tow would, so that is where it ends.

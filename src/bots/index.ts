@@ -27,7 +27,6 @@ export {
   type SimpleOptions,
   type SimplePlan,
   type SolvedPlan,
-  type SolvedSling,
   type SolveOptions,
   SystemSolver,
 } from './solver';
