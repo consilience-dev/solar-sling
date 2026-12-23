@@ -25,9 +25,11 @@ Solvers, certification and simulated players. Pure: runs in Node, so no DOM, thr
 
 The ship may also steer once on entry. Limits: `par.aceMaxSwings` swings, and max(`par.aceMaxSeconds`, 1.6 × the time to coast across).
 
-**The simple plan** answers another question: how much is safe to expect from somebody who takes at most three swings, looks where each one led before aiming the next, and is off by up to `par.simpleJitterMs` on every press and release? Each swing is tested at the nine combinations of early, exact and late. The next swing is chosen from the worst state that this can lead to. `simpleWorstDw` is the gain along that worst branch, and `simple` is the line flown with exact timing. It may leave at any bearing up to `run.maxExitBearing`.
+**The simple plan** answers another question: how much is safe to expect from somebody who takes at most three swings, looks where each one led before aiming the next, and is off by up to `par.simpleJitterMs` on every press and release? The search looks for a first move that keeps the required gain within reach whatever happens. Each swing is flown with 15 combinations of timing errors (press early, exact or late, release at five offsets). It only counts when every one of the 15 results either coasts out with the required gain or has a next move that passes the same test. So a beginner who follows it at those timings always has a next move. `simpleWorstDw` is the lowest gain among all those results. It is a promise, not the most that is possible: the search stops at the first line that is good enough. `simple` is the line flown with exact timing. It may leave at any bearing up to `run.maxExitBearing`.
 
-**A certificate** is `ok` when a lane can be coasted through unharmed, the ace gains at least `aceFactor × par × boostFactor`, and the simple plan gains at least `simpleFactor × par × boostFactor`. Both plans start in the first safe lane, or in the centre lane for the home system. Near `run.maxW` both demands shrink in the same ratio, because no layout can offer more than the speed limit leaves room for. Certify with the global `run.maxW`, not with the posted limit of a stage. A docking stage only has to be dockable. `certifyNode` tries up to 20 layouts, then takes the archetype's fixed one and sets `usedFallback`. That one's certificate can still say `ok: false`.
+**A certificate** proves that the medals are within reach. It is `ok` when a lane can be coasted through unharmed, the ace earns at least `medals.gold × par × boostFactor`, and the simple plan is sure of at least `medals.bronze × par × boostFactor`. What counts is `dwEarned` of the sim: the best swing on each body, added up, before the speed limit cuts anything off. Certify with the global `run.maxW`, not with the posted limit of a stage. Both plans start in the first safe lane, or in the centre lane for the home system. A docking stage only has to be dockable. `certifyNode` tries up to 20 layouts, then takes the archetype's fixed one and sets `usedFallback`. That one's certificate can still say `ok: false`.
+
+**The reel.** A swing holds one reel input from grab to release: -1, 0 or 1. Ace plans and the better player profiles choose it, simple plans and weak players leave the line to itself. The model copies the wind-up, its loss on a poor release, and the sweep limit per visit. `sling.reel` in a plan is an addition to the contract's `PlannedSling`.
 
 **Simulated players** look at the state, plan a few swings, act with a normally distributed timing error, and think again after every grab, release and accident. `blunderRate` picks another plan than the best one, `greed` weighs gain against the share of mistimed swings that crash. The flawless `ace` profile plans once and follows the plan.
 
@@ -35,7 +37,7 @@ The ship may also steer once on entry. Limits: `par.aceMaxSwings` swings, and ma
 
 All tunables sit in the `TUNING` block at the top of each file. Effort is counted in positions evaluated, not in time, so results do not depend on the machine.
 
-Budget against quality: gain as a share of the best known gain, mean of 10 fixtures × 2 seeds, entry at w = 0.3. Times are from a shared 4-core container with four searches running at once.
+Budget against quality: gain as a share of the best known gain, mean of 10 fixtures × 2 seeds, entry at w = 0.3, measured before the reel was added. Times are from a shared 4-core container with four searches running at once.
 
 | Positions         | Share of best known | Lowest fixture | Median time |
 | ----------------- | ------------------- | -------------- | ----------- |
@@ -46,10 +48,12 @@ Budget against quality: gain as a share of the best known gain, mean of 10 fixtu
 
 ## Blind spots
 
-- The search is not exhaustive. At the default budget it finds about 93% of the best known gain, and in the worst fixture 84%. It misses in the safe direction: a good layout may be turned down, but no bad one is accepted.
-- Grabbing the body just released, before leaving its ring, is never tried. The model does not know that the sim continues the old sweep count there.
+- The search is not exhaustive. At the default budget it finds about 93% of the best known gain, and in the worst fixture 84%. It misses in the safe direction: a good layout may be turned down, but no bad one is accepted by the ace rule.
+- Grabbing the body just released, before leaving its ring, is never planned, although the sim allows it until the sweep is used up.
+- A plan never lets a tether overheat, and never changes the reel in the middle of a swing.
 - No steering between swings in ace plans, and no boost charges in certificates.
-- The simple rule tests the corners and the middle of the timing error, not everything in between. 200 random flights through `fxSunlike` survive, see `solver.test.ts`.
+- Between the 15 timings the simple promise is nearly, not strictly, exact. On 40 generated systems flown 12 times each, 0 of 240 flights fell short at -80, 0 or +80 ms, and 1 of 240 at random timings in between. `npm run certify -- --fly 12` repeats this.
+- An ace plan may steer up to 0.7 rad on entry and is replayed with a full tank. A ship that arrives without fuel cannot fly it.
 - Certificates hold for the stated entry speed and lane, a ship without upgrades and full supplies.
 - Loot is reported but does not influence the search.
 

@@ -1,6 +1,7 @@
 /** Finds slingshot plans in a system. How it works: README.md. */
 import type {
   BalanceConfig,
+  PlannedSling,
   ResourceKind,
   Resources,
   ShipStats,
@@ -14,8 +15,17 @@ import type {
 import { C_SU, ShipMode, TICK_HZ } from '@/contracts';
 import { atanh, tanh } from '@/core/dmath';
 import { transitSim } from '@/sim/transit';
+import type { SimState } from '@/sim/transit/state';
 import { blankShip, copyShip, End, FlightModel, type Ship } from './model';
-import { drain, type Goal, PlanSearch, type Steps, type Swing } from './search';
+import {
+  acceptable,
+  drain,
+  type Goal,
+  PlanSearch,
+  type Reel,
+  type Steps,
+  type Swing,
+} from './search';
 import { type Move, SimpleStrategy } from './strategy';
 
 const TUNING = {
@@ -36,11 +46,22 @@ const TUNING = {
 
 /** Full steering for `ticks` ticks, the first of which is `tick`. */
 export type PlannedTurn = NonNullable<TransitPlan['turns']>[number];
-export type SolvedPlan = TransitPlan;
+
+/** A sling with the reel input held throughout. Absent = 0. */
+export interface ReeledSling extends PlannedSling {
+  reel?: Reel;
+}
+
+/** TransitPlan plus what the contract has no field for. */
+export interface SolvedPlan extends TransitPlan {
+  slings: ReeledSling[];
+  /** Medal progress of the flight: the sim's `dwEarned`. */
+  earned: number;
+}
 
 export interface SimplePlan {
   plan: SolvedPlan;
-  /** Gain under the worst timing errors tried. */
+  /** The lowest medal progress that any of the timing errors tried leads to. At least the gain asked for. */
   worstDw: number;
 }
 
@@ -48,6 +69,8 @@ export interface SimpleOptions {
   maxSwings?: number;
   /** Fuel that may be spent on steering in total. */
   maxFuel?: number;
+  /** Medal progress that must be reached whatever the timing. Default: what a certificate asks for at boostFactor 1. */
+  need?: number;
 }
 
 export interface SolveOptions {
@@ -60,8 +83,6 @@ export interface SolveOptions {
   boost?: boolean;
   /** Longest stage, seconds. Infinity for no limit. */
   maxSeconds?: number;
-  /** Stop at the first plan with this gain. */
-  enough?: number;
   seed?: number;
 }
 
@@ -70,7 +91,7 @@ interface Start {
   turns: PlannedTurn[];
 }
 
-export const NO_INPUT: Readonly<TransitInput> = { anchor: false, steer: 0, boost: false };
+export const NO_INPUT: Readonly<TransitInput> = { anchor: false, steer: 0, boost: false, reel: 0 };
 
 export function goalOf(spec: SystemSpec): Goal {
   const dock = spec.dock;
@@ -132,11 +153,13 @@ export class SystemSolver {
       maxTick: seconds * TICK_HZ,
       useBoost: options.boost,
       seed: options.seed,
-      enough: entry.w + (options.enough ?? Infinity),
       varied: true,
     }).steps(starts.map((s) => s.ship));
     for (const plan of found) {
-      const checked = this.confirm(entry, plan.swings, starts[plan.root]!.turns, options.boost);
+      const checked = this.confirm(entry, plan.swings, starts[plan.root]!.turns, {
+        boost: options.boost,
+        maxTick: seconds * TICK_HZ,
+      });
       if (checked !== null) return checked;
     }
     return null;
@@ -165,20 +188,17 @@ export class SystemSolver {
     options: SimpleOptions = {},
   ): Steps<SimplePlan | null> {
     const limits = this.balance.par;
-    const { transit, run } = this.balance;
-    const fuelPerTick = (transit.steerFuelPerSecond * this.stats.fuelUseMul) / TICK_HZ;
-    // Turning back afterwards costs fuel, not the run. Only a tow would, so that is where it ends.
-    const goal = { ...this.goal, exitBearings: [0], exitWindow: run.maxExitBearing };
-    const jitter = Math.ceil((jitterMs / 1000) * TICK_HZ - 1e-9);
-    const strategy = new SimpleStrategy(this.model, { goal, jitter, fuelPerTick });
+    const { strategy, fuelPerTick } = this.simpleStrategy(jitterMs);
     let swings = options.maxSwings ?? limits.simpleMaxSwings;
     let fuel = options.maxFuel ?? limits.simpleMaxFuel;
     let ship: Ship | null = this.model.shipFrom(this.launch(entry), blankShip());
     let worst: number | null = null;
+    const need = options.need ?? this.balance.medals.bronze * this.spec.dwPar;
+    const target = this.goal.dockBody >= 0 ? 0 : need;
     const slings: Swing[] = [];
     const turns: PlannedTurn[] = [];
     while (ship !== null) {
-      const move: Move | null = yield* strategy.choose(ship, swings, fuel);
+      const move: Move | null = yield* strategy.choose(ship, swings, fuel, target);
       if (move === null) return null;
       worst ??= move.worst;
       if (move.turn !== null) {
@@ -190,9 +210,26 @@ export class SystemSolver {
       ship = strategy.after(ship, move);
       swings--;
     }
-    const plan = this.confirm(entry, slings, turns);
+    const plan = this.confirm(entry, slings, turns, {
+      exitWindow: this.balance.run.maxExitBearing,
+    });
     if (plan === null || worst === null) return null;
-    return { plan, worstDw: this.goal.dockBody >= 0 ? plan.dw : worst - entry.w };
+    return { plan, worstDw: this.goal.dockBody >= 0 ? plan.earned : worst };
+  }
+
+  /** The strategy behind `simple`, for flying it move by move. `jitter` is the timing error in ticks. */
+  simpleStrategy(jitterMs: number): {
+    strategy: SimpleStrategy;
+    jitter: number;
+    fuelPerTick: number;
+  } {
+    const { transit, run } = this.balance;
+    const fuelPerTick = (transit.steerFuelPerSecond * this.stats.fuelUseMul) / TICK_HZ;
+    // Turning back afterwards costs fuel, not the run. Only a tow would, so that is where it ends.
+    const goal = { ...this.goal, exitBearings: [0], exitWindow: run.maxExitBearing };
+    const jitter = Math.ceil((jitterMs / 1000) * TICK_HZ - 1e-9);
+    const strategy = new SimpleStrategy(this.model, { goal, jitter, fuelPerTick });
+    return { strategy, jitter, fuelPerTick };
   }
 
   /** Lanes that a ship can coast through from end to end without a scratch. Checked in the real sim. */
@@ -223,13 +260,13 @@ export class SystemSolver {
       return m.at.tick - from.tick > swing.release - from.tick + TUNING.calmTicks;
     if (end !== End.Engaged) return true;
     const ship = copyShip(blankShip(), m.at);
-    m.swing(ship, m.holdBody, ship.tick + 1, swing.boost);
+    m.swing(ship, m.holdBody, ship.tick + 1, swing.boost, swing.reel);
     return this.leavesWell(swing.release);
   }
 
   /** The same for letting go of the tether in `s` on tick `release`. */
-  survivesRelease(s: TransitState, release: number): boolean {
-    this.tester.swingFrom(s);
+  survivesRelease(s: TransitState, release: number, reel: Reel = 0): boolean {
+    this.tester.swingFrom(s, reel);
     return this.leavesWell(release);
   }
 
@@ -270,7 +307,7 @@ export class SystemSolver {
     entry: TransitEntry,
     swings: readonly Swing[],
     turns: readonly PlannedTurn[],
-    boost = false,
+    how: { boost?: boolean; maxTick?: number; exitWindow?: number } = {},
   ): SolvedPlan | null {
     const lead = turns.find((t) => t.tick === 1);
     const later = turns.filter((t) => t.tick > 1);
@@ -279,12 +316,14 @@ export class SystemSolver {
       engageTick: s.press,
       releaseTick: s.release,
       ...(s.boost ? { boost: true } : {}),
+      ...(s.reel !== 0 ? { reel: s.reel } : {}),
     }));
     const plan: SolvedPlan = {
       lane: entry.lane,
       slings,
       wOut: 0,
       dw: 0,
+      earned: 0,
       exitBearing: 0,
       damage: 0,
       loot: {},
@@ -292,12 +331,18 @@ export class SystemSolver {
       ...(lead ? { lead: { steer: lead.steer, ticks: lead.ticks } } : {}),
       ...(later.length > 0 ? { turns: later } : {}),
     };
-    const s = this.launch(entry, boost);
+    const s = this.launch(entry, how.boost);
     flyPolicy(s, planFollower(plan));
     const wanted = this.goal.dockBody >= 0 ? 'docked' : 'exited';
     if (s.outcome !== wanted || s.damageTaken > 0) return null;
+    if (s.tick > (how.maxTick ?? Infinity)) return null;
+    const reach = how.exitWindow;
+    const inWindow =
+      reach === undefined ? acceptable(this.goal, s.exitBearing) : Math.abs(s.exitBearing) <= reach;
+    if (wanted === 'exited' && !inWindow) return null;
     plan.wOut = s.w;
     plan.dw = s.w - entry.w;
+    plan.earned = (s as SimState).dwEarned;
     plan.exitBearing = s.exitBearing;
     plan.damage = s.damageTaken;
     plan.ticks = s.tick;
@@ -330,6 +375,7 @@ export function planFollower(plan: SolvedPlan): TransitPolicy {
       const tick = s.tick + 1;
       const sling = plan.slings.find((p) => tick >= p.engageTick && tick < p.releaseTick);
       out.anchor = sling !== undefined;
+      out.reel = sling?.reel ?? 0;
       out.steer = plan.lead !== undefined && tick <= plan.lead.ticks ? plan.lead.steer : 0;
       for (const t of plan.turns ?? []) {
         if (tick >= t.tick && tick < t.tick + t.ticks) out.steer = t.steer;

@@ -1,6 +1,7 @@
 /** Simulated players: a planner's eye with human hands. */
 import type {
   BalanceConfig,
+  CruiseInput,
   CruisePolicy,
   CruiseState,
   GalaxyMap,
@@ -18,7 +19,7 @@ import { wrapPi } from '@/core/dmath';
 import { createAutopilot } from '@/sim/cruise';
 import { transitSim } from '@/sim/transit';
 import { blankShip, copyShip, type Ship } from './model';
-import { type Found, PlanSearch, type Swing } from './search';
+import { type Found, PlanSearch, type Reel, type Swing } from './search';
 import { NO_INPUT, SystemSolver } from './solver';
 
 export { planFollower } from './solver';
@@ -49,6 +50,8 @@ const TUNING = {
 
 /** SkillProfile plus how far a player thinks. B2 tunes these against the win-rate targets. */
 export interface PlayerProfile extends SkillProfile {
+  /** Works the reel. Default: true. */
+  reels?: boolean;
   /** Swings planned ahead. */
   lookahead?: number;
   /** Swings per stage before the player heads for the exit. */
@@ -70,11 +73,11 @@ export const PROFILES = {
   },
   average: {
     ...{ name: 'average', timingSigmaMs: 75, blunderRate: 0.14, greed: 0.45, cruiseSkill: 0.65 },
-    ...{ lookahead: 1, maxSwings: 4 },
+    ...{ reels: false, lookahead: 1, maxSwings: 4 },
   },
   novice: {
     ...{ name: 'novice', timingSigmaMs: 120, blunderRate: 0.28, greed: 0.4, cruiseSkill: 0.4 },
-    ...{ lookahead: 1, maxSwings: 3 },
+    ...{ reels: false, lookahead: 1, maxSwings: 3 },
   },
 } satisfies Record<string, PlayerProfile>;
 
@@ -92,6 +95,7 @@ interface Intent {
   press: number;
   release: number;
   boost: boolean;
+  reel: Reel;
   /** Think again on this tick even if nothing has happened. */
   lookAgain: number;
   /** Swings after this one. Only flawless players trust a plan that far. */
@@ -104,6 +108,7 @@ const idle = (): Intent => ({
   press: -1,
   release: -1,
   boost: false,
+  reel: 0,
   lookAgain: Infinity,
   later: [],
 });
@@ -141,6 +146,7 @@ export function noisyPlayer(
       budget,
       maxSlings: Math.min(left, lookahead - 1) + 1,
       useBoost: s.res.boost >= 1,
+      useReel: profile.reels,
       seed: decisions,
       keep: TUNING.choices,
     }).runTethered(s);
@@ -150,7 +156,8 @@ export function noisyPlayer(
     if (chosen === null)
       return { ...next, release: Infinity, lookAgain: s.tick + TUNING.retryTicks };
     const release = chosen.swings[0]!.release + slip();
-    return { ...next, release: Math.max(s.tick + TUNING.reactionTicks, release) };
+    const reel = chosen.swings[0]!.reel;
+    return { ...next, reel, release: Math.max(s.tick + TUNING.reactionTicks, release) };
   }
 
   function planAhead(sv: SystemSolver, s: TransitState): Intent {
@@ -159,6 +166,7 @@ export function noisyPlayer(
       budget,
       maxSlings: Math.min(Math.max(0, maxSwings - s.tethers), lookahead),
       useBoost: s.res.boost >= 1,
+      useReel: profile.reels,
       seed: decisions,
       keep: TUNING.choices,
     }).run(roots.map((r) => r.ship));
@@ -177,6 +185,7 @@ export function noisyPlayer(
     // Until the grab is made and looked at, the planned release is only a stopgap.
     next.release = Infinity;
     next.boost = swing.boost;
+    next.reel = swing.reel;
     // A press that catches nothing is given up when the planned swing would be over.
     next.lookAgain = Math.max(next.press, swing.release);
     return next;
@@ -184,8 +193,10 @@ export function noisyPlayer(
 
   function follow(from: Intent, swings: readonly Swing[]): Intent {
     const [swing, ...later] = swings;
-    if (swing === undefined) return { ...from, press: -1, release: -1, boost: false, later };
-    return { ...from, press: swing.press, release: swing.release, boost: swing.boost, later };
+    if (swing === undefined)
+      return { ...from, press: -1, release: -1, boost: false, reel: 0, later };
+    const { press, release, boost, reel } = swing;
+    return { ...from, press, release, boost, reel, later };
   }
 
   /** Usually the plan with the best mix of gain and safety, now and then any other one. */
@@ -228,7 +239,7 @@ export function noisyPlayer(
     let crashes = 0;
     for (const b of TUNING.riskSigmas) {
       const release = plan.swings[0]!.release + Math.round(b * sigma);
-      if (!sv.survivesRelease(s, Math.max(s.tick + 1, release))) crashes++;
+      if (!sv.survivesRelease(s, Math.max(s.tick + 1, release), plan.swings[0]!.reel)) crashes++;
     }
     return crashes / TUNING.riskSigmas.length;
   }
@@ -256,6 +267,7 @@ export function noisyPlayer(
         } else think(s);
       }
       out.steer = s.mode === ShipMode.Free && tick <= intent.steerUntil ? intent.steer : 0;
+      out.reel = intent.reel;
       if (s.mode === ShipMode.Tethered) {
         out.anchor = tick < intent.release;
         out.boost = intent.boost && s.tSweep === 0;
@@ -318,25 +330,41 @@ const CRUISE_TUNING = {
   lootWorth: 0.1,
   /** Worth lost per radian that the ship has to turn to get there. */
   turnCost: 0.6,
+  /** How late a pilot without any skill acts on what there is to see, ticks. Scales down with skill. */
+  slowestReaction: 42,
+  /** Moments per second in which a pilot without any skill looks away and lets the ship fly on. */
+  lapsesPerSecond: 0.35,
+  lapseTicks: [40, 100],
   /** Rings are told apart by their flat index in CruiseState.ringState. 0 = still ahead. */
   pending: 0,
 };
 
 /**
- * Flies the reference pilot with imperfect hands: every approach ring is fumbled
- * with probability 1 - cruiseSkill, and then the ship coasts until that ring is behind it.
+ * Flies the reference pilot with imperfect hands. The less skill, the later every input comes, dodges
+ * included, and the more often the player looks away for a moment. On top of that every approach ring is
+ * fumbled with probability 1 - cruiseSkill: the ship then coasts until that ring is behind it.
  */
 export function cruisePlayer(
   profile: SkillProfile,
   rng: Rng,
   pilot = createAutopilot(),
 ): CruisePolicy {
+  const clumsy = 1 - profile.cruiseSkill;
+  const delay = Math.round(clumsy * CRUISE_TUNING.slowestReaction);
+  const lapseChance = (clumsy * CRUISE_TUNING.lapsesPerSecond) / TICK_HZ;
+  /** What the pilot wanted on the last `delay` ticks and on this one, oldest at `next`. */
+  const wanted: CruiseInput[] = Array.from({ length: delay + 1 }, neutral);
+  let next = 0;
   let decided = -1;
   let fumble = false;
+  let awayUntil = -1;
   return {
     reset(s) {
       decided = -1;
       fumble = false;
+      awayUntil = -1;
+      next = 0;
+      for (const input of wanted) Object.assign(input, neutral());
       pilot.reset(s);
     },
     act(s, out) {
@@ -345,14 +373,24 @@ export function cruisePlayer(
         decided = ring;
         fumble = ring >= 0 && !rng.chance(profile.cruiseSkill);
       }
-      pilot.act(s, out);
-      if (fumble) {
+      const slot = Object.assign(wanted[next]!, neutral());
+      pilot.act(s, slot);
+      next = (next + 1) % wanted.length;
+      Object.assign(out, wanted[next]!);
+      if (s.tick >= awayUntil && lapseChance > 0 && rng.chance(lapseChance)) {
+        const [shortest, longest] = CRUISE_TUNING.lapseTicks;
+        awayUntil = s.tick + rng.int(shortest!, longest!);
+      }
+      if (fumble || s.tick < awayUntil) {
         out.yaw = 0;
         out.pitch = 0;
+        out.dodge = false;
       }
     },
   };
 }
+
+const neutral = (): CruiseInput => ({ yaw: 0, pitch: 0, boost: false, dodge: false });
 
 /**
  * Picks the next system from those that can be reached: speed on offer, less the risk that this player is

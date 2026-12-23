@@ -19,7 +19,7 @@ const TUNING = {
 export interface SolvedCertificate extends Certificate {
   ace: SolvedPlan | null;
   simple: SolvedPlan | null;
-  /** Gain of `simple` under the worst timing errors tried. */
+  /** The lowest medal progress that the simple strategy is left with under any timing error tried. */
   simpleWorstDw: number;
 }
 
@@ -55,13 +55,12 @@ export function* certifySteps(
 ): Steps<SolvedCertificate> {
   const solver = new SystemSolver(spec, stats, balance);
   const { par } = balance;
-  // Close to the speed limit no layout can offer the full gain. Both rules then ask for less, in the same ratio.
-  const room = Math.max(0, balance.run.maxW - wIn);
-  const target = Math.min(spec.dwPar * (options.boostFactor ?? 1), room / par.aceFactor);
+  const target = spec.dwPar * (options.boostFactor ?? 1);
+  const medals = balance.medals;
   const docking = spec.dock !== null;
   // Where the stage is won by docking there is nothing to gain, so docking itself is the test.
-  const aceNeed = docking ? -Infinity : par.aceFactor * target;
-  const simpleNeed = docking ? -Infinity : par.simpleFactor * target;
+  const aceNeed = docking ? -Infinity : medals.gold * target;
+  const simpleNeed = docking ? -Infinity : medals.bronze * target;
   const budget = options.budget ?? TUNING.budget;
   const reasons: string[] = [];
 
@@ -76,18 +75,21 @@ export function* certifySteps(
     // The reason is on the list already.
   } else if (ace === null)
     reasons.push(docking ? 'no way to dock unharmed' : 'no unharmed way out');
-  else if (ace.dw < aceNeed - TUNING.gainSlack) {
-    reasons.push(`best gain ${show(ace.dw)} is below the ${show(aceNeed)} an ace must be offered`);
+  else if (ace.earned < aceNeed - TUNING.gainSlack) {
+    reasons.push(
+      `best gain ${show(ace.earned)} is below the ${show(aceNeed)} an ace must be offered`,
+    );
   }
 
   // A layout that has failed already is not worth the slower search.
   let simple: SimplePlan | null = null;
   if (reasons.length === 0) {
-    simple = yield* solver.simpleSteps(entry, par.simpleJitterMs);
-    const within = `with timing off by up to ${par.simpleJitterMs} ms`;
-    if (simple === null) reasons.push(`no simple plan survives ${within}`);
-    else if (simple.worstDw < simpleNeed - TUNING.gainSlack) {
-      reasons.push(`simple gain ${show(simple.worstDw)} ${within} is below ${show(simpleNeed)}`);
+    simple = yield* solver.simpleSteps(entry, par.simpleJitterMs, {
+      need: docking ? 0 : simpleNeed - TUNING.gainSlack,
+    });
+    if (simple === null) {
+      const goal = docking ? 'docks' : `gains ${show(simpleNeed)}`;
+      reasons.push(`no simple plan ${goal} with timing off by up to ${par.simpleJitterMs} ms`);
     }
   }
 

@@ -1,9 +1,10 @@
 /**
  * Certifies systems in bulk and reports how many are fair.
  *
- *   npm run certify -- [--archetype sunlike] [--count 20] [--tier 0.5] [--w 1.2] [--first 0]
+ *   npm run certify -- [--archetype sunlike] [--count 20] [--tier 0.5] [--w 1.2] [--first 0] [--fly 20]
  *
  * Without --tier the systems are spread over all tiers. Without --w each is entered at par rapidity.
+ * With --fly every passing system is flown that often by a careful beginner with shaky timing.
  * Uses the generators once they exist and the hand-made fixtures otherwise (or with --fixtures).
  * Systems that needed their fallback are drawn to out/certify/<archetype>-<seed>.svg.
  */
@@ -18,16 +19,20 @@ import {
   SystemSolver,
   type SystemSource,
 } from '../src/bots';
+import { shakyPilot } from '../src/bots/testing';
 import {
   ARCHETYPE_IDS,
   type ArchetypeId,
-  DEFAULT_BALANCE as BALANCE,
   type BodyState,
+  DEFAULT_BALANCE,
   type MapNode,
   type SystemSpec,
 } from '../src/contracts';
+import { makeRng } from '../src/core/prng';
 import { TRANSIT_FIXTURES, transitSim } from '../src/sim/transit';
+import type { SimState } from '../src/sim/transit/state';
 
+const BALANCE = DEFAULT_BALANCE;
 const OUT = 'out/certify';
 const { values } = parseArgs({
   options: {
@@ -36,6 +41,7 @@ const { values } = parseArgs({
     first: { type: 'string', default: '0' },
     tier: { type: 'string' },
     w: { type: 'string' },
+    fly: { type: 'string', default: '0' },
     fixtures: { type: 'boolean', default: false },
   },
 });
@@ -69,6 +75,13 @@ const times = (x: number): string => `${x.toFixed(2)}x`;
 const spread = (list: number[], show: (x: number) => string): string =>
   [0.1, 0.5, 0.9].map((q) => show(quantile(list, q))).join(' / ');
 
+function steadySilver({ certificate, spec, target }: Row): boolean {
+  const entry = { lane: certificate.ace?.lane ?? 1, w: certificate.wIn };
+  const need = BALANCE.medals.silver * target;
+  const solver = new SystemSolver(spec, BALANCE.ship, BALANCE);
+  return solver.simple(entry, BALANCE.par.simpleJitterMs, { need }) !== null;
+}
+
 function report(name: string, rows: Row[]): void {
   const passed = rows.filter((r) => r.certificate.ok);
   const within3 = rows.filter((r) => !r.usedFallback && r.attempts <= 3);
@@ -84,7 +97,7 @@ function report(name: string, rows: Row[]): void {
     `${name.padEnd(17)} ok ${share(passed.length).padStart(4)}`,
     `within 3 ${share(within3.length).padStart(4)}`,
     `ace ${spread(
-      gains((r) => r.certificate.ace?.dw ?? 0),
+      gains((r) => r.certificate.ace?.earned ?? 0),
       times,
     )}`,
     `simple ${spread(
@@ -101,6 +114,15 @@ function report(name: string, rows: Row[]): void {
       .join(' ')}`,
   ];
   console.log(line.join(' | '));
+  const reach = (bar: number, pick: (r: Row) => number) =>
+    share(rows.filter((r) => pick(r) >= bar * r.target).length);
+  // Certificates stop at bronze, so silver gets a proof of its own.
+  const silver = share(rows.filter(steadySilver).length);
+  const bronze = share(rows.filter((r) => r.certificate.simple !== null).length);
+  const gold = reach(BALANCE.medals.gold, (r) => r.certificate.ace?.earned ?? 0);
+  console.log(
+    `    medals: beginner bronze ${bronze}, beginner silver ${silver}, expert gold ${gold}`,
+  );
   // Rejections grouped by reason, with the numbers taken out.
   const causes = new Map<string, string[]>();
   for (const r of rows) {
@@ -113,6 +135,28 @@ function report(name: string, rows: Row[]): void {
     const some = [...new Set(ids)].slice(0, 4).join(', ');
     console.log(`    ${ids.length} rejected: ${cause} (${some})`);
   }
+}
+
+/** Share of flights that keep the promise of the certificate, at the timings it covers and in between. */
+function flyAll(rows: Row[], flights: number): void {
+  const tally = { corners: 0, cornersShort: 0, any: 0, anyShort: 0 };
+  for (const { certificate, spec, target } of rows) {
+    if (!certificate.ok || certificate.simple === null || spec.dock !== null) continue;
+    const gain = Math.min(target * BALANCE.medals.bronze, certificate.simpleWorstDw) - 1e-6;
+    const entry = { lane: certificate.simple.lane, w: certificate.wIn };
+    const fly = shakyPilot(new SystemSolver(spec, BALANCE.ship, BALANCE), entry, gain);
+    const rng = makeRng(spec.seed);
+    for (let i = 0; i < flights; i++) {
+      const corners = i % 2 === 0;
+      const { state, stuck } = fly(rng, corners);
+      const short = stuck || state.damageTaken > 0 || (state as SimState).dwEarned < gain;
+      tally[corners ? 'corners' : 'any']++;
+      if (short) tally[corners ? 'cornersShort' : 'anyShort']++;
+    }
+  }
+  const { corners, cornersShort, any, anyShort } = tally;
+  console.log(`    flown: ${cornersShort} of ${corners} short at -80, 0, +80 ms`);
+  console.log(`    flown: ${anyShort} of ${any} short at any timing in between`);
 }
 
 /** The system at t = 0 with the ace line, for a look at what went wrong. */
@@ -162,7 +206,7 @@ if (gen === null) {
     const t0 = performance.now();
     const c = certify(spec, w, BALANCE.ship, BALANCE);
     const ms = performance.now() - t0;
-    const gain = `ace +${(c.ace?.dw ?? 0).toFixed(3)}, simple +${c.simpleWorstDw.toFixed(3)}`;
+    const gain = `ace +${(c.ace?.earned ?? 0).toFixed(3)}, simple +${c.simpleWorstDw.toFixed(3)}`;
     console.log(
       `${name.padEnd(12)} ${c.ok ? 'ok  ' : 'FAIL'} ${gain}, ${ms.toFixed(0)} ms ${c.reasons.join('; ')}`,
     );
@@ -208,5 +252,6 @@ if (gen === null) {
       );
     }
     report(archetype, rows);
+    if (Number(values.fly) > 0) flyAll(rows, Number(values.fly));
   }
 }
