@@ -61,8 +61,8 @@ export interface FlightView extends SceneSource {
   look(x: number, y: number): void;
   /** Any of `CAMERA_VALUES`, within `CAMERA_RANGES`. */
   setCameraValues(values: Partial<CameraValues>): void;
-  /** How the view's up follows the ship's roof. */
-  setRoofRule(rule: RoofRule): void;
+  /** How the view's up follows the ship's roof, for each camera. */
+  setRoofRules(rules: Readonly<Record<CameraMode, RoofRule>>): void;
   /** The stream rushing by, far out at its edge. */
   setEdgeRush(on: boolean): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
@@ -253,8 +253,8 @@ export function createFlightView(host: ViewHost): FlightView {
     setCameraValues(values) {
       Object.assign(chase.values, values);
     },
-    setRoofRule(rule) {
-      chase.roof = rule;
+    setRoofRules(rules) {
+      Object.assign(chase.roof, rules);
     },
     setEdgeRush(on) {
       edgeRush = on;

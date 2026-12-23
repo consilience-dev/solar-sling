@@ -41,7 +41,7 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
       setLock: (ring) => view.setLock(ring),
       look: (x, y) => view.look(x, y),
       setCameraValues: (values) => view.setCameraValues(values),
-      setRoofRule: (rule) => view.setRoofRule(rule),
+      setRoofRules: (rules) => view.setRoofRules(rules),
       setEdgeRush: (on) => view.setEdgeRush(on),
       cameraRight: () => view.cameraAxes().right,
       cameraUp: () => view.cameraAxes().up,
