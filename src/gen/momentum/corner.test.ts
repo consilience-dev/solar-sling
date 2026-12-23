@@ -19,7 +19,7 @@ describe('the corner', () => {
 
   it('is plain data with a name and a version, so that a ghost can say what it was flown on', () => {
     expect(leg.id).toBe('corner');
-    expect(leg.version).toBe(1);
+    expect(leg.version).toBe(2);
     expect(JSON.parse(JSON.stringify(leg))).toEqual(leg);
   });
 
