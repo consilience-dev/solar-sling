@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_KEYS, DEFAULT_PAD } from './bindings';
 import { addPad, aim, heldFromKeys, noHands, nothingHeld, type Pointing, stick } from './input';
 
 const level: Pointing = {
@@ -8,7 +9,7 @@ const level: Pointing = {
   cameraUp: [0, 1, 0],
 };
 
-const keys = (...codes: string[]) => heldFromKeys(new Set(codes), nothingHeld());
+const keys = (...codes: string[]) => heldFromKeys(new Set(codes), DEFAULT_KEYS, nothingHeld());
 
 describe('keys', () => {
   it('reads W A S D and the arrows as the same directions', () => {
@@ -99,20 +100,33 @@ describe('controller', () => {
   });
 
   it('pitches up when the stick is pulled back', () => {
-    const held = addPad(pad([0, 1]), feel, nothingHeld());
+    const held = addPad(pad([0, 1]), feel, DEFAULT_PAD, nothingHeld());
     expect(aim(held, level, noHands()).pitch).toBeCloseTo(1);
   });
 
-  it('rolls with the stick while X is held, and with the bumpers on their own', () => {
-    expect(addPad(pad([1, 0], [2]), feel, nothingHeld())).toMatchObject({ x: 0, roll: 1 });
-    expect(addPad(pad([0, 0], [4]), feel, nothingHeld())).toMatchObject({ x: 0, roll: -1 });
-    expect(addPad(pad([1, 0], [5]), feel, nothingHeld())).toMatchObject({ x: 1, roll: 1 });
+  it('rolls with the stick while LB is held, and with LT and RB on their own', () => {
+    expect(addPad(pad([1, 0], [4]), feel, DEFAULT_PAD, nothingHeld())).toMatchObject({
+      x: 0,
+      roll: 1,
+    });
+    expect(addPad(pad([0, 0], [6]), feel, DEFAULT_PAD, nothingHeld())).toMatchObject({
+      x: 0,
+      roll: -1,
+    });
+    expect(addPad(pad([1, 0], [5]), feel, DEFAULT_PAD, nothingHeld())).toMatchObject({
+      x: 1,
+      roll: 1,
+    });
   });
 
   it('thrusts on the right trigger, boosts on B and dodges on A', () => {
-    expect(addPad(pad([0, 0], [], 0.8), feel, nothingHeld())).toMatchObject({ thrust: true });
-    expect(addPad(pad([0, 0], [], 0.1), feel, nothingHeld())).toMatchObject({ thrust: false });
-    expect(addPad(pad([0, 0], [1, 0]), feel, nothingHeld())).toMatchObject({
+    expect(addPad(pad([0, 0], [], 0.8), feel, DEFAULT_PAD, nothingHeld())).toMatchObject({
+      thrust: true,
+    });
+    expect(addPad(pad([0, 0], [], 0.1), feel, DEFAULT_PAD, nothingHeld())).toMatchObject({
+      thrust: false,
+    });
+    expect(addPad(pad([0, 0], [1, 0]), feel, DEFAULT_PAD, nothingHeld())).toMatchObject({
       boost: true,
       dodge: true,
     });

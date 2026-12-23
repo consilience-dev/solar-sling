@@ -1,6 +1,6 @@
 import type { FrameInfo } from '@/contracts';
 import type { momentum } from '@/sim';
-import type { CameraMode } from './tune';
+import type { CameraMode, Picture } from './tune';
 
 /** What is drawn by the ship: how much is left of what it burns. */
 export interface Gauges {
@@ -26,6 +26,7 @@ export interface FlightView {
     gauges: Readonly<Gauges>,
   ): void;
   setCamera(mode: CameraMode): void;
+  setPicture(picture: Picture): void;
   /** The camera's right and up in leg axes, so that the held direction can follow what is seen. */
   cameraRight(): Readonly<momentum.Dir>;
   cameraUp(): Readonly<momentum.Dir>;

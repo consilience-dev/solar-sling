@@ -97,28 +97,15 @@ body {
   left: 22px;
   bottom: 18px;
   font-size: 12px;
-  opacity: 0.75;
-}
-
-.caps {
-  position: absolute;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  display: grid;
-  gap: 4px;
-  justify-items: center;
-  opacity: 0.8;
-}
-
-.cap-row {
-  display: flex;
-  gap: 4px;
+  opacity: 0.85;
 }
 
 .cap {
+  display: inline-block;
   min-width: 22px;
-  padding: 2px 4px;
+  margin-right: 4px;
+  padding: 2px 5px;
+  color: #e9ecff;
   border-radius: 4px;
   border: 1px solid rgb(255 255 255 / 30%);
   font-family: "Orbitron Variable", sans-serif;
@@ -127,14 +114,38 @@ body {
   box-sizing: border-box;
 }
 
-.cap.wide {
-  min-width: 56px;
-}
-
 .cap.on {
   background: #ffd24a;
   border-color: #ffd24a;
   color: #05030d;
+}
+
+.bind {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 5px;
+  font-size: 13px;
+}
+
+.bind .cap {
+  margin: 0 0 0 5px;
+  background: none;
+}
+
+.bind .cap.on {
+  background: #ffd24a;
+}
+
+.note {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.reset {
+  margin: 4px 0 10px;
+  padding: 4px 10px;
+  font-size: 12px;
 }
 
 .fold summary {
@@ -145,6 +156,7 @@ body {
 
 .keys {
   display: grid;
+  align-items: center;
   grid-template-columns: max-content 1fr;
   gap: 3px 12px;
   margin: 0;
@@ -231,6 +243,9 @@ button.on {
   right: 22px;
   bottom: 62px;
   width: 290px;
+  max-height: calc(100vh - 100px);
+  box-sizing: border-box;
+  overflow: auto;
   padding: 14px 16px;
   border-radius: 10px;
   background: rgb(12 9 26 / 92%);
@@ -301,6 +316,11 @@ button.on {
 .pause[hidden],
 .frames[hidden] {
   display: none;
+}
+
+/* The card lists the keys itself. */
+#hud:has(.card:not([hidden])) .legend {
+  visibility: hidden;
 }
 
 .card h1 {
@@ -394,10 +414,18 @@ button.on {
   pointer-events: auto;
 }
 
-/* In a narrow frame the key caps alone name the keys, and the card keeps to the height there is. */
+/* In a small frame the legend shrinks and stays clear of the ship and its fuel arc in the middle. */
 @media (max-width: 900px), (max-height: 560px) {
   .legend {
-    display: none;
+    left: 14px;
+    bottom: 10px;
+    font-size: 10px;
+  }
+
+  .legend .cap {
+    min-width: 18px;
+    padding: 1px 3px;
+    font-size: 9px;
   }
 
   .speed-number {

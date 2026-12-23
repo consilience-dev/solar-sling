@@ -20,6 +20,7 @@ const report: FlightReport = {
   topSpeed: 0.853,
   pointing: { rocket: 34.26, drive: 0 },
   camera: 'target',
+  picture: 'high',
   frameMean: 16.93,
   frameWorst: 41.2,
   sliders: { thrust: 120, turn: 1, stabiliser: 0, rocks: 1.25 },
@@ -31,7 +32,7 @@ describe('results line', () => {
       'Momentum prototype, course 3: arrived in 34.3 s · hits 1, hull 3/4, gates 2/3 · ' +
         'speed 66% to 80% (top 85%) · fuel burned 61, boosts 2, empty tank 0.0 s · ' +
         'dodges 3, flip resets 1 · Rocket League pointing, target camera · ' +
-        'frames 16.9 ms mean, 41 ms worst · thrust 120, turn 1, stabiliser 0, rocks 1.25',
+        'frames 16.9 ms mean, 41 ms worst, high picture · thrust 120, turn 1, stabiliser 0, rocks 1.25',
     );
   });
 

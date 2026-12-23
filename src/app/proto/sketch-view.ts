@@ -126,6 +126,9 @@ export class SketchView implements FlightView {
     return Promise.resolve();
   }
 
+  /** The sketch is plain already. */
+  setPicture(): void {}
+
   setCamera(mode: CameraMode): void {
     this.mode = mode;
   }

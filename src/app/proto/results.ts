@@ -23,6 +23,7 @@ export interface FlightReport {
   /** Seconds flown with each way of pointing. */
   pointing: Record<Engine, number>;
   camera: 'target' | 'ship';
+  picture: 'high' | 'medium';
   frameMean: number;
   frameWorst: number;
   /** The sliders as the flight ended. */
@@ -57,7 +58,7 @@ export function reportLine(r: Readonly<FlightReport>): string {
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
     `dodges ${r.dodges}, flip resets ${r.flipResets}`,
     `${pointingText(r.pointing)}, ${r.camera} camera`,
-    `frames ${one(r.frameMean)} ms mean, ${r.frameWorst.toFixed(0)} ms worst`,
+    `frames ${one(r.frameMean)} ms mean, ${r.frameWorst.toFixed(0)} ms worst, ${r.picture} picture`,
     sliders,
   ].join(' · ');
 }

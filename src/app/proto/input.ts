@@ -1,26 +1,19 @@
 import type { momentum } from '@/sim';
+import {
+  COMMANDS,
+  type Command,
+  DEFAULT_KEYS,
+  DEFAULT_PAD,
+  type KeyBindings,
+  PAD_COMMANDS,
+  type PadBindings,
+} from './bindings';
 
 type Dir = momentum.Dir;
 
 const TUNING = {
   /** How far a trigger must be pulled to count as held. */
   trigger: 0.3,
-  /**
-   * Controller buttons in the standard layout, as Rocket League has them: A dodge (its jump), B boost, X held
-   * to roll with the stick, Y camera, right trigger thrust. The bumpers roll left and right on their own,
-   * the binding most players of that game choose.
-   */
-  pad: {
-    dodge: 0,
-    boost: 1,
-    rollWithStick: 2,
-    camera: 3,
-    rollLeft: 4,
-    rollRight: 5,
-    thrust: 7,
-    engine: 8,
-    again: 9,
-  },
 };
 
 /** How a stick is read. Players of Rocket League expect to set both. */
@@ -31,60 +24,7 @@ export interface StickFeel {
   sensitivity: number;
 }
 
-/**
- * Keys by their place on the keyboard, so that Shift and the layout do not change them. Ctrl is left out on
- * purpose: with W it closes the tab on Windows, with an arrow it switches desktops on a Mac, and a page can
- * stop neither.
- */
-const KEYS = {
-  up: ['KeyW', 'ArrowUp'],
-  down: ['KeyS', 'ArrowDown'],
-  left: ['KeyA', 'ArrowLeft'],
-  right: ['KeyD', 'ArrowRight'],
-  rollLeft: ['KeyQ'],
-  rollRight: ['KeyE'],
-  thrust: ['Space'],
-  boost: ['ShiftLeft', 'ShiftRight'],
-  dodge: ['KeyF', 'KeyJ'],
-} as const;
-
-/** The keys of the flight in the rows of a keyboard, for the panel that shows which ones the page sees. */
-export const KEY_CAPS: ReadonlyArray<ReadonlyArray<readonly [code: string, cap: string]>> = [
-  [
-    ['KeyQ', 'Q'],
-    ['KeyW', 'W'],
-    ['KeyE', 'E'],
-  ],
-  [
-    ['KeyA', 'A'],
-    ['KeyS', 'S'],
-    ['KeyD', 'D'],
-    ['KeyF', 'F'],
-    ['KeyJ', 'J'],
-  ],
-  [
-    ['ShiftLeft', 'Shift'],
-    ['Space', 'Space'],
-    ['ShiftRight', 'Shift'],
-  ],
-];
-
 export type Engine = 'rocket' | 'drive';
-export type Command = 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute';
-
-const COMMANDS: Readonly<Record<string, Command>> = {
-  KeyC: 'camera',
-  KeyG: 'engine',
-  KeyR: 'again',
-  Enter: 'again',
-  KeyN: 'next',
-  KeyP: 'frames',
-  KeyT: 'tune',
-  KeyM: 'mute',
-};
-
-const HANDLED = new Set<string>([...Object.values(KEYS).flat(), ...Object.keys(COMMANDS)]);
-
 /** What the hands hold, before it means anything. `y` is +1 for W, the up arrow or the stick pushed away. */
 export interface Held {
   x: number;
@@ -175,13 +115,17 @@ const any = (down: ReadonlySet<string>, codes: readonly string[]): boolean =>
   codes.some((c) => down.has(c));
 
 /** The keyboard's share of what is held. */
-export function heldFromKeys(down: ReadonlySet<string>, out: Held): Held {
-  out.x = (any(down, KEYS.right) ? 1 : 0) - (any(down, KEYS.left) ? 1 : 0);
-  out.y = (any(down, KEYS.up) ? 1 : 0) - (any(down, KEYS.down) ? 1 : 0);
-  out.roll = (any(down, KEYS.rollRight) ? 1 : 0) - (any(down, KEYS.rollLeft) ? 1 : 0);
-  out.thrust = any(down, KEYS.thrust);
-  out.boost = any(down, KEYS.boost);
-  out.dodge = any(down, KEYS.dodge);
+export function heldFromKeys(
+  down: ReadonlySet<string>,
+  keys: Readonly<KeyBindings>,
+  out: Held,
+): Held {
+  out.x = (any(down, keys.right) ? 1 : 0) - (any(down, keys.left) ? 1 : 0);
+  out.y = (any(down, keys.up) ? 1 : 0) - (any(down, keys.down) ? 1 : 0);
+  out.roll = (any(down, keys.rollRight) ? 1 : 0) - (any(down, keys.rollLeft) ? 1 : 0);
+  out.thrust = any(down, keys.thrust);
+  out.boost = any(down, keys.boost);
+  out.dodge = any(down, keys.dodge);
   return out;
 }
 
@@ -193,25 +137,30 @@ export function stick(value: number, feel: Readonly<StickFeel>): number {
   return Math.sign(value) * Math.min(1, travel * feel.sensitivity);
 }
 
+const isDown = (button: GamepadButton | undefined): boolean =>
+  button !== undefined && (button.pressed || button.value > TUNING.trigger);
+
 /** A controller's share, added to what the keyboard holds. */
 export function addPad(
   pad: Pick<Gamepad, 'axes' | 'buttons'>,
   feel: Readonly<StickFeel>,
+  bound: Readonly<PadBindings>,
   out: Held,
 ): Held {
-  const pressed = (i: number): boolean => pad.buttons[i]?.pressed === true;
+  // A trigger counts from part of its travel on, wherever it is bound.
+  const pressed = (i: number): boolean => isDown(pad.buttons[i]);
   const x = stick(pad.axes[0] ?? 0, feel);
   const y = -stick(pad.axes[1] ?? 0, feel);
-  const bumpers = (pressed(TUNING.pad.rollRight) ? 1 : 0) - (pressed(TUNING.pad.rollLeft) ? 1 : 0);
-  if (pressed(TUNING.pad.rollWithStick)) out.roll = clampUnit(out.roll + x + bumpers);
+  const alone = (pressed(bound.rollRight) ? 1 : 0) - (pressed(bound.rollLeft) ? 1 : 0);
+  if (pressed(bound.rollStick)) out.roll = clampUnit(out.roll + x + alone);
   else {
     out.x = clampUnit(out.x + x);
-    out.roll = clampUnit(out.roll + bumpers);
+    out.roll = clampUnit(out.roll + alone);
   }
   out.y = clampUnit(out.y + y);
-  out.thrust ||= (pad.buttons[TUNING.pad.thrust]?.value ?? 0) > TUNING.trigger;
-  out.boost ||= pressed(TUNING.pad.boost);
-  out.dodge ||= pressed(TUNING.pad.dodge);
+  out.thrust ||= pressed(bound.thrust);
+  out.boost ||= pressed(bound.boost);
+  out.dodge ||= pressed(bound.dodge);
   return out;
 }
 
@@ -226,22 +175,30 @@ export class Controls {
   private readonly queue: Command[] = [];
   private padSeen = false;
   private padNews = false;
-  private readonly padWas: Record<'camera' | 'engine' | 'again', boolean> = {
-    camera: false,
-    engine: false,
-    again: false,
-  };
+  private padWas = new Set<number>();
+  /** Waits for the next key or button instead of flying with it. */
+  private listener: { key?: (code: string) => void; button?: (button: number) => void } | null =
+    null;
 
   /** How the controller's stick is read; the page's sliders change it. */
   feel: StickFeel = { deadzone: 0.15, sensitivity: 1 };
+  keys: Readonly<KeyBindings> = DEFAULT_KEYS;
+  buttons: Readonly<PadBindings> = DEFAULT_PAD;
 
   /** Nothing is on the mouse or the trackpad: a palm on a MacBook's trackpad must not fly the ship. */
   constructor() {
     window.addEventListener('keydown', (e) => {
+      if (this.listener?.key) {
+        e.preventDefault();
+        const { key } = this.listener;
+        this.listener = null;
+        key(e.code);
+        return;
+      }
       if (isField(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (!HANDLED.has(e.code)) return;
-      e.preventDefault();
       const command = COMMANDS[e.code];
+      if (!command && !this.isBound(e.code)) return;
+      e.preventDefault();
       if (command && !e.repeat) this.queue.push(command);
       this.down.add(e.code);
     });
@@ -249,6 +206,17 @@ export class Controls {
       this.down.delete(e.code);
     });
     window.addEventListener('blur', () => this.release());
+  }
+
+  private isBound(code: string): boolean {
+    return Object.values(this.keys).some((codes) => codes.includes(code));
+  }
+
+  /** Hands the next key or controller button to the page, once. Null stops waiting. */
+  listen(
+    listener: { key?: (code: string) => void; button?: (button: number) => void } | null,
+  ): void {
+    this.listener = listener;
   }
 
   /** The keys the page sees as held right now. */
@@ -262,19 +230,31 @@ export class Controls {
   }
 
   read(out: Held): Held {
-    heldFromKeys(this.down, out);
+    heldFromKeys(this.down, this.keys, out);
     const pad = this.pad();
     if (pad) {
       if (!this.padSeen) this.padNews = true;
       this.padSeen = true;
-      addPad(pad, this.feel, out);
-      for (const name of ['camera', 'engine', 'again'] as const) {
-        const now = pad.buttons[TUNING.pad[name]]?.pressed === true;
-        if (now && !this.padWas[name]) this.queue.push(name);
-        this.padWas[name] = now;
-      }
+      addPad(pad, this.feel, this.buttons, out);
+      const now = new Set<number>();
+      pad.buttons.forEach((button, i) => {
+        if (isDown(button)) now.add(i);
+      });
+      for (const i of now) if (!this.padWas.has(i)) this.press(i);
+      this.padWas = now;
     }
     return out;
+  }
+
+  private press(button: number): void {
+    if (this.listener?.button) {
+      const { button: tell } = this.listener;
+      this.listener = null;
+      tell(button);
+      return;
+    }
+    const command = PAD_COMMANDS[button];
+    if (command) this.queue.push(command);
   }
 
   /** True once, when a controller is first seen: the browser shows one only after a button is pressed. */

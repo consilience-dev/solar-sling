@@ -23,7 +23,7 @@ const TUNING = {
    * for the whole flight and takes the wisps on the way should still have control at the last gate. And a
    * nearer wall: nobody should be able to fly around the outside of a rock belt.
    */
-  model: { startFuel: 100, softWall: 550 } satisfies Partial<momentum.FlightTuning>,
+  model: { startFuel: 100, softWall: 550, gateW: 0.15 } satisfies Partial<momentum.FlightTuning>,
   firstSeed: 1,
   /** Seconds the end of a flight is left on screen before the card comes up. */
   cardDelay: 0.6,
@@ -39,8 +39,8 @@ const TUNING = {
 };
 
 const ENGINE_TOAST: Record<Engine, string> = {
-  rocket: 'Rocket League pointing: turn the nose, Space pushes along it',
-  drive: 'Gravity drive: W A S D push that way, Space pushes ahead',
+  rocket: 'Rocket League pointing: turn the nose, thrust pushes along it',
+  drive: 'Gravity drive: hold a way to push there, thrust pushes ahead',
 };
 
 const share = (w: number): number => Math.tanh(w);
@@ -87,7 +87,6 @@ class Page {
   private heard = 0;
   private readonly sound = new Sound();
   private readonly bothEngines = TUNING.bothEngines.includes(window.location.hash);
-  private settings: Settings = loadSettings();
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
   /** A test pilot that flies in place of the hands, for checks and pictures. */
   private pilot: momentum.Pilot | null = null;
@@ -112,6 +111,7 @@ class Page {
   constructor(
     private readonly view: FlightView,
     hudRoot: HTMLElement,
+    private settings: Settings,
   ) {
     if (!this.bothEngines) this.settings.engine = 'rocket';
     this.controls = new Controls();
@@ -123,14 +123,12 @@ class Page {
         again: () => this.restart(this.seed),
         next: () => this.restart(this.seed + 1),
         change: (settings) => this.change(settings),
+        listen: (listener) => this.controls.listen(listener),
       },
       this.bothEngines,
     );
     applySettings(this.settings, this.tuning);
-    this.controls.feel = {
-      deadzone: this.settings.deadzone,
-      sensitivity: this.settings.sensitivity,
-    };
+    this.setControls();
     this.flight = this.newFlight();
     this.prev = {
       ...this.flight,
@@ -195,11 +193,19 @@ class Page {
     this.begin();
   }
 
+  private setControls(): void {
+    const { deadzone, sensitivity, keys, buttons } = this.settings;
+    this.controls.feel = { deadzone, sensitivity };
+    this.controls.keys = keys;
+    this.controls.buttons = buttons;
+  }
+
   private change(settings: Settings): void {
     this.settings = settings;
     applySettings(settings, this.tuning);
-    this.controls.feel = { deadzone: settings.deadzone, sensitivity: settings.sensitivity };
+    this.setControls();
     this.view.setCamera(settings.camera);
+    this.view.setPicture(settings.picture);
     saveSettings(settings);
   }
 
@@ -333,6 +339,7 @@ class Page {
       topSpeed: share(s.topW),
       pointing: { ...this.pointing },
       camera: this.settings.camera,
+      picture: this.settings.picture,
       frameMean: this.frameMean(),
       frameWorst: this.frameWorst,
       sliders: sliderValues(this.settings),
@@ -380,10 +387,10 @@ const hudRoot = document.querySelector<HTMLElement>('#hud');
 if (!viewHost || !hudRoot) throw new Error('The page is missing #view or #hud');
 
 /** The game's own renderer, or the plain sketch where there is no WebGL or the address asks for it. */
-async function openView(host: HTMLElement): Promise<FlightView> {
+async function openView(host: HTMLElement, picture: Settings['picture']): Promise<FlightView> {
   if (window.location.hash !== TUNING.sketch) {
     try {
-      return await openRealView(host);
+      return await openRealView(host, picture);
     } catch (error) {
       console.warn('The full picture could not start, so the sketch is drawn instead.', error);
     }
@@ -391,7 +398,8 @@ async function openView(host: HTMLElement): Promise<FlightView> {
   return new SketchView(host);
 }
 
-const page = new Page(await openView(viewHost), hudRoot);
+const settings = loadSettings();
+const page = new Page(await openView(viewHost, settings.picture), hudRoot, settings);
 
 if (window.location.hash === '#manual') {
   // No loop of its own: a check steps the clock and looks at single frames.

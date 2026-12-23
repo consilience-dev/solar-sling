@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
+import { bindKey, DEFAULT_KEYS, DEFAULT_PAD } from './bindings';
 import { applySettings, cleanSettings, DEFAULTS, sliderValues } from './tune';
 
 describe('settings', () => {
@@ -28,6 +29,15 @@ describe('settings', () => {
       camera: 'target',
       rocks: 1,
     });
+  });
+
+  it('keep a whole set of keys, and start over from a broken or doubled one', () => {
+    const keys = bindKey(DEFAULT_KEYS, 'thrust', 0, 'KeyK');
+    expect(cleanSettings({ keys, picture: 'medium' })).toMatchObject({ keys, picture: 'medium' });
+    for (const broken of [{ up: ['KeyW'] }, { ...keys, dodge: ['KeyK', 'KeyJ'] }, 'KeyW', null]) {
+      expect(cleanSettings({ keys: broken }).keys).toEqual(DEFAULT_KEYS);
+    }
+    expect(cleanSettings({ buttons: { ...DEFAULT_PAD, boost: 3 } }).buttons).toEqual(DEFAULT_PAD);
   });
 
   it('reach the model through its tuning', () => {
