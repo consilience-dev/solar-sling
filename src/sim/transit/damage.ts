@@ -3,7 +3,7 @@ import type { BodyKind, DamageCause, DeathCause, HazardSpec } from '@/contracts'
 import { DT, SHIP_RADIUS_SU, ShipMode } from '@/contracts';
 import { atan2, atanh, clamp, cos, hypot, sin, sinh, TAU, wrapPi } from '@/core/dmath';
 import { addVel, betaOfP, subVel } from '@/core/lorentz';
-import { BODY_STRIDE, RADIUS, VX, VY, X, Y } from './bodies';
+import { BODY_STRIDE, RADIUS, surfaceBeta, VX, VY, X, Y } from './bodies';
 import { loseRapidity, release, settleSpeed } from './motion';
 import type { SimState } from './state';
 
@@ -69,8 +69,10 @@ function bounce(s: SimState, body: number, dx: number, dy: number, d: number): v
   if (s.mode === ShipMode.Tethered) release(s, true);
   const nx = d > 0 ? dx / d : -sin(s.bearing);
   const ny = d > 0 ? dy / d : -cos(s.bearing);
-  bodyVel.x = b[o + VX]!;
-  bodyVel.y = b[o + VY]!;
+  // The ship meets the surface, which on a pulsating star moves in or out on top of the orbit.
+  const swell = surfaceBeta(s.spec, body, s.t);
+  bodyVel.x = b[o + VX]! + swell * nx;
+  bodyVel.y = b[o + VY]! + swell * ny;
   proper.x = s.px;
   proper.y = s.py;
   subVel(bodyVel, betaOfP(proper, vel), relVel);
@@ -88,7 +90,7 @@ function bounce(s: SimState, body: number, dx: number, dy: number, d: number): v
   proper.x = dirX * sinh(slowed);
   proper.y = dirY * sinh(slowed);
   subVel(bodyVel, betaOfP(proper, vel), relVel);
-  // A planet that rams the ship from behind would catch it again next tick if the ship lost speed here,
+  // A body that rams the ship from behind would catch it again next tick if the ship lost speed here,
   // and push it along, hit after hit. Then the ship keeps the reflected speed and gets away.
   const caught = relVel.x * nx + relVel.y * ny < 0;
   const p = sinh(caught ? reflected : slowed);
