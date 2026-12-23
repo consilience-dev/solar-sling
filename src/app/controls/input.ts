@@ -192,6 +192,8 @@ export class Controls<C extends string> {
       this.taps.change(e.code, true);
     });
     window.addEventListener('keyup', (e) => {
+      // A Mac never says that a letter was let go while Cmd was held, so every key is let go with it.
+      if (e.key === 'Meta') this.letGo();
       this.down.delete(e.code);
       this.taps.change(e.code, false);
     });
@@ -240,9 +242,13 @@ export class Controls<C extends string> {
 
   /** Lets go of the keys, as when the window loses the keyboard, and of the button that gave a command. */
   release(): void {
+    this.letGo();
+    this.reader.spendCommands();
+  }
+
+  private letGo(): void {
     this.down.clear();
     this.taps.clear();
-    this.reader.spendCommands();
   }
 
   /** Before each step of the flight, so that no tap falls between two of them. */

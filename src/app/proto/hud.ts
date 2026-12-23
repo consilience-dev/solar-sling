@@ -666,6 +666,8 @@ export class Hud {
       if (!paste.value.trim()) return;
       said.textContent = this.actions.pasteRun(paste.value);
       paste.value = '';
+      // The keys fly the ship again.
+      paste.blur();
       this.refreshGhosts();
     });
     this.lastGhosts = '';

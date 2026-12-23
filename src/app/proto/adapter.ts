@@ -1,5 +1,5 @@
 import { makeCorner, makeCourse, makeFirstMap, makeGlideMap, makeRingMap } from '@/gen/momentum';
-import { type ghosts, momentum } from '@/sim';
+import { type ghosts, map, momentum } from '@/sim';
 import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
 
@@ -141,6 +141,14 @@ export function ringsOf({ leg, gateTaken }: Readonly<Flight>): {
   });
   return out;
 }
+
+/** The gas round the ship is a stream that carries it, and not mist at rest. */
+export function isInStream(s: Readonly<Flight>): boolean {
+  const gas = map.gasAt(s.leg.mist ?? [], s);
+  return gas !== null && Math.hypot(...gas.flow) > STREAM;
+}
+/** Slower gas than this is mist, cu/s. */
+const STREAM = 10;
 
 /** The ship is where a current carries it back in. */
 export function isPastEdge({ x, y, z, leg, tuning }: Readonly<Flight>): boolean {
