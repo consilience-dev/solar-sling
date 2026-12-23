@@ -91,10 +91,18 @@ export class SimpleStrategy {
     private readonly limits: StrategyLimits,
   ) {}
 
-  /** A next move from `ship` after which medal progress `need` stays within reach, or null. */
+  /**
+   * A next move from `ship` after which medal progress `need` stays within reach, or null.
+   * Plans of few swings are looked for first, because a deep search can run out of effort where a short plan
+   * exists. It also means that what was proven with n swings is found again after the first of them.
+   */
   *choose(ship: Ship, swings: number, fuel: number, need: number): Steps<Move | null> {
-    this.stopAt = this.model.work + TUNING.effort;
-    return yield* this.search(ship, swings, fuel, need);
+    for (let most = Math.min(1, swings); most <= swings; most++) {
+      this.stopAt = this.model.work + TUNING.effort;
+      const move = yield* this.search(ship, most, fuel, need);
+      if (move !== null) return move;
+    }
+    return null;
   }
 
   private stopAt = 0;
