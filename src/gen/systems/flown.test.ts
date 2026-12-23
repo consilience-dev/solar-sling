@@ -4,9 +4,10 @@ import { DEFAULT_BALANCE } from '@/contracts/balance';
 import { ARCHETYPE_IDS } from '@/contracts/galaxy';
 import type { SystemSpec } from '@/contracts/system';
 import type { TransitState } from '@/contracts/transit';
+import { makeRng } from '@/core';
 import { transitSim } from '@/sim/transit';
 import { entryRapidities, laneIsClear, passThroughLane } from './checks';
-import { generateSystem, homeSystem } from './index';
+import { ARCHETYPES, generateSystem, homeSystem, systemProblems } from './index';
 import { parEntryW } from './kit';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
 
@@ -97,6 +98,38 @@ describe('outpost', () => {
       expect(docked, `seed ${seed} (${kiosk.name})`).toHaveLength(1);
       expect(docked[0]!.damageTaken).toBe(0);
       expect(docked[0]!.collected.fuel).toBeGreaterThan(5);
+    }
+  });
+
+  it('almost always gets a valid layout at the first try, with 9 to 14 bodies to swing around', () => {
+    const count = 60;
+    for (const tier of [0, 0.5, 1]) {
+      let valid = 0;
+      for (let seed = 0; seed < count; seed++) {
+        const p = sampleParams(sampleNode('outpost', seed, tier));
+        const spec = ARCHETYPES.outpost.generate(makeRng(seed), p);
+        if (systemProblems(spec, p).length > 0) continue;
+        const pegs = spec.bodies.filter((b) => b.anchor).length;
+        if (pegs >= 9 && pegs <= 14) valid++;
+      }
+      expect(valid / count, `tier ${tier}`).toBeGreaterThanOrEqual(0.97);
+    }
+  });
+
+  it('has fuel to pick up within three seconds on the lane of the kiosk', () => {
+    for (let seed = 0; seed < 30; seed++) {
+      const node = sampleNode('outpost', seed, (seed % 4) / 3);
+      const spec = generateSystem(node, SAMPLE_CONTEXT);
+      const w = parEntryW(sampleParams(node));
+      const s = fly(
+        spec,
+        0,
+        w,
+        () => false,
+        (now) => now.collected.fuel > 0,
+      );
+      expect(s.collected.fuel, `seed ${seed}`).toBeGreaterThan(0);
+      expect(s.t, `seed ${seed}`).toBeLessThan(3);
     }
   });
 });
