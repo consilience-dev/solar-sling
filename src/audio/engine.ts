@@ -6,7 +6,7 @@ import { clamp } from '@/core/dmath';
 import type { SongKey } from './compose';
 import { type FlightParams, Layers } from './layers';
 import { Music } from './music';
-import { Sfx, type UiSound } from './sfx';
+import { type Medal, Sfx, type UiSound } from './sfx';
 import { Bus, FLAT_Q, Synth } from './synth';
 
 const TUNING = {
@@ -23,6 +23,7 @@ const TUNING = {
   toneSlew: 0.4,
   /** How far the music steps back for big moments. */
   duck: { depth: 0.35, hold: 0.5, recover: 0.5 },
+  medalDuck: { depth: 0.25, hold: 1.1, recover: 0.6 },
   deathDuck: { depth: 0.08, hold: 2.6, recover: 1.2 },
 };
 
@@ -121,6 +122,16 @@ export class AudioEngine {
   get humLevel(): number {
     return this.layers.humLevel;
   }
+  playMedal(medal: Medal): void {
+    if (medal === 0) return;
+    const now = this.ctx.currentTime;
+    const d = TUNING.medalDuck;
+    this.duckBus.dip(d.depth, now, d.hold, d.recover);
+    this.sfx.medal(medal, now);
+  }
+  get bpm(): number {
+    return this.music.bpm;
+  }
   /** The song playing now, for tests and the diagnostics overlay. */
   get song(): SongKey | null {
     return this.music.playing;
@@ -145,7 +156,7 @@ export class AudioEngine {
     const now = this.ctx.currentTime;
     const flying = FLYING.has(this.mode);
     this.layers.set(p, now, flying);
-    this.music.setDrive(p.w, p.danger);
+    this.music.setDrive(p.w, p.danger, flying ? (p.pace ?? 1) : 1);
     const speed = flying ? clamp(p.beta, 0, 1) ** 2 : 0;
     if (Math.abs(speed - this.shift) < 0.002) return;
     this.shift = speed;
