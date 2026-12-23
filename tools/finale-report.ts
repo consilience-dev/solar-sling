@@ -1,10 +1,11 @@
 /**
  * Flies the reference pilot through many finales and draws some of the flights.
  *
- *   npx tsx tools/finale-report.ts [--seeds 200] [--w 0.6,1.2,2,2.6,3,3.3] [--draw 0]
+ *   npx tsx tools/finale-report.ts [--seeds 200] [--w 0.6,1.2,2,2.6,3,3.3] [--draw 0] [--fuel 60]
  *
  * Prints one table row per arrival rapidity and lane: docked flights, time, rations, fuel and heat.
  * `--draw n` also writes out/finale/sheet.svg with n seeds, each flown at rapidity 1.2 and 3.0.
+ * `--fuel 0` starts every flight with an empty tank.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -24,14 +25,16 @@ const { values } = parseArgs({
     seeds: { type: 'string', default: '200' },
     w: { type: 'string', default: '0.6,1.2,2,2.6,3,3.3' },
     draw: { type: 'string', default: '0' },
+    fuel: { type: 'string', default: String(B.run.start.fuel) },
   },
 });
 
 const finale = (seed: number) => generateSystem(sampleNode('sgrA', seed, 1), SAMPLE_CONTEXT);
 const policy = createBrakePolicy();
+const tank = Number(values.fuel);
 
 function fly(spec: SystemSpec, lane: number, w: number) {
-  const s = transitSim.create(spec, { lane, w }, B.ship, B.run.start, B);
+  const s = transitSim.create(spec, { lane, w }, B.ship, { ...B.run.start, fuel: tank }, B);
   const input: TransitInput = { anchor: false, steer: 0, boost: false };
   const path: string[] = [];
   let heat = 0;
@@ -42,7 +45,7 @@ function fly(spec: SystemSpec, lane: number, w: number) {
     heat = Math.max(heat, s.heat);
     if (s.tick % 12 === 0) path.push(`${s.x.toFixed(1)} ${s.y.toFixed(1)}`);
   }
-  const fuel = B.run.start.fuel + s.collected.fuel - s.res.fuel;
+  const fuel = tank + s.collected.fuel - s.res.fuel;
   return { s, heat, fuel, path };
 }
 

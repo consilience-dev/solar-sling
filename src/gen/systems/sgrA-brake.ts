@@ -191,24 +191,35 @@ function control(s: TransitState, f: Flight, out: TransitInput): void {
 /** Positions of a ship over time. */
 export type Track = Array<{ t: number; x: number; y: number }>;
 
-/** Flies every reference plan and writes down where the ship was, every `stride` ticks. */
+/**
+ * Flies every reference plan and writes down where the ship was, every `stride` ticks. Once with the
+ * usual tank and once with an empty one: that ship misses its first tick of steering, and close to the
+ * hole a small difference grows.
+ */
 export function referenceTracks(spec: SystemSpec, balance: BalanceConfig, stride: number): Track[] {
   const { start } = balance.run;
-  const lastTick = Math.floor(TUNING.maxSeconds / DT);
-  return REFERENCE_PLANS.flatMap(({ w, lanes }) =>
-    lanes.map((plan, lane) => {
-      const s = transitSim.create(spec, { lane, w }, balance.ship, start, balance);
-      const f: Flight = { plan, braking: true };
-      const input: TransitInput = { anchor: false, steer: 0, boost: false };
-      const track: Track = [];
-      while (s.outcome === null && s.tick < lastTick) {
-        if (s.tick % stride === 0) track.push({ t: s.t, x: s.x, y: s.y });
-        control(s, f, input);
-        transitSim.step(s, input);
-      }
-      return track;
-    }),
+  const tanks = [start.fuel, 0];
+  return tanks.flatMap((fuel) =>
+    REFERENCE_PLANS.flatMap(({ w, lanes }) =>
+      lanes.map((plan, lane) => {
+        const s = transitSim.create(spec, { lane, w }, balance.ship, { ...start, fuel }, balance);
+        return trackOf(s, plan, stride);
+      }),
+    ),
   );
+}
+
+function trackOf(s: TransitState, plan: BrakePlan, stride: number): Track {
+  const f: Flight = { plan, braking: true };
+  const input: TransitInput = { anchor: false, steer: 0, boost: false };
+  const lastTick = Math.floor(TUNING.maxSeconds / DT);
+  const track: Track = [];
+  while (s.outcome === null && s.tick < lastTick) {
+    if (s.tick % stride === 0) track.push({ t: s.t, x: s.x, y: s.y });
+    control(s, f, input);
+    transitSim.step(s, input);
+  }
+  return track;
 }
 
 interface Trial {
