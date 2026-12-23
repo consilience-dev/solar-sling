@@ -267,6 +267,8 @@ export class FlightHud {
   private free = 0;
   /** A rock had the red ring in the last frame drawn. */
   threatened = false;
+  /** The engine alone can no longer bring the ship to the ring. */
+  isLate = false;
 
   constructor(
     private readonly marks: Marks,
@@ -553,26 +555,27 @@ export class FlightHud {
     const { dotPx, ringPx, arrowPx, digitPx, beside, slowest, seconds } = TUNING.drift;
     const speed = v.length();
     const moving = speed > slowest;
+    const hue = this.isLate ? NOSE : WHITE;
     if (moving) {
       const steps = path.ticks * path.between;
       for (let i = 1; i <= steps; i++) {
         const k = i / steps;
         a.copy(p).addScaledVector(v, k * path.seconds);
         const px = i % path.between === 0 ? path.tickPx : path.dotPx;
-        marks.glyph(Glyph.Dot, a.x, a.y, a.z, 0, px, px, WHITE, 1.4, path.alpha * (1 - 0.5 * k));
+        marks.glyph(Glyph.Dot, a.x, a.y, a.z, 0, px, px, hue, 1.4, path.alpha * (1 - 0.5 * k));
       }
       const crosses = ring !== null && crossing(ring, p, v, seconds, a);
       if (!ring) a.copy(p).addScaledVector(v, seconds);
       onScreen(a, camera, TUNING.edge, drift);
       if (drift.held) {
         const turn = Math.atan2(-drift.x, drift.y);
-        marks.screenGlyph(Glyph.Arrow, drift.x, drift.y, arrowPx, WHITE, 1.8, 1, 0, turn);
+        marks.screenGlyph(Glyph.Arrow, drift.x, drift.y, arrowPx, hue, 1.8, 1, 0, turn);
       } else {
-        marks.screenGlyph(Glyph.Circle, drift.x, drift.y, ringPx, WHITE, 1.4, 0.9);
-        if (crosses) marks.screenGlyph(Glyph.Dot, drift.x, drift.y, dotPx, WHITE, 1.8, 1);
+        marks.screenGlyph(Glyph.Circle, drift.x, drift.y, ringPx, hue, 1.4, 0.9);
+        if (crosses) marks.screenGlyph(Glyph.Dot, drift.x, drift.y, dotPx, hue, 1.8, 1);
       }
       const x = drift.x + (drift.x > 0 && drift.held ? -beside : beside);
-      marks.screenText(String(Math.round(speed)), x, drift.y, digitPx, WHITE, 1.4, 0.9);
+      marks.screenText(String(Math.round(speed)), x, drift.y, digitPx, hue, 1.4, 0.9);
     } else onScreen(p, camera, TUNING.edge, drift);
 
     // Without a front there is nothing to show until a push is held.

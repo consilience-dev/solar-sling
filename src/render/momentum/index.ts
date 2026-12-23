@@ -47,6 +47,10 @@ export interface FlightView extends SceneSource {
     events: readonly FlightEvent[],
   ): void;
   setCamera(mode: CameraMode): void;
+  /** Buoys flown past on the way in to a ring since `load`: six for a whole approach. For a tick at each. */
+  buoysPassed(): number;
+  /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
+  setDriftWarning(on: boolean): void;
   /**
    * The ring that the ring camera looks at and that is marked: its index in `leg.gates`, or -1 for the
    * destination. Until the first call it is the first ring that is still to be taken.
@@ -88,6 +92,7 @@ export function createFlightView(host: ViewHost): FlightView {
   /** What the page asked for, and what the camera last looked at. */
   let asked: number | null = null;
   let mode: CameraMode = 'ring';
+  let late = false;
   let lock: number | null = null;
   let edgeRush = true;
   /** Rapidity that the sky shows. It eases after a ring or a hit, so that the change is seen. */
@@ -216,10 +221,15 @@ export function createFlightView(host: ViewHost): FlightView {
       sparks.end();
       trail.update(pose, curr.thrusting, camera.position, dt);
       ship.update(curr, pose, camera, time, dt);
+      hud.isLate = late;
       hud.handle(events, curr, dt);
       hud.draw(leg, curr, pose, camera, time, lock);
     },
 
+    buoysPassed: () => parts?.rings.passed ?? 0,
+    setDriftWarning(on) {
+      late = on;
+    },
     setCamera(next) {
       mode = next;
     },

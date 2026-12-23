@@ -38,6 +38,8 @@ const TUNING = {
   light: { locked: 1.5, later: 0.5, taken: 0.03 },
   /** Buoys on the axis at both sides: the distance between them tells how far away the ring is. */
   buoys: { every: 50, count: 6, size: 2.6, later: 0.35 },
+  /** Buoys count while the ship is within this many radii of the ring's axis. */
+  heard: 3,
   /** A buoy shrinks when it comes near the ship or the camera, cu. */
   room: { from: 26, gone: 8 },
 };
@@ -71,6 +73,9 @@ export class SolidRings {
   private readonly middle = new Vector3();
   private readonly normal = new Vector3();
   private readonly a = new Vector3();
+  /** Buoys flown past on the way in to a ring, since the start. A tick for each tells the closing speed. */
+  passed = 0;
+  private step: { ring: momentum.FlightGate; left: number } | null = null;
   private eyes: Eyes = { ship: new Vector3(), eye: new Vector3() };
 
   constructor(ctx: RenderContext, leg: FlightLeg) {
@@ -109,6 +114,7 @@ export class SolidRings {
   /** `chain` is the share of a ring chain's time that is left, or -1 without one. */
   update(leg: FlightLeg, s: FlightState, { ship, eye }: Eyes, lock: number, chain: number): void {
     this.eyes = { ship, eye };
+    this.count(leg, s, ship);
     const { light } = TUNING;
     const { rings, buoys, lamps } = this;
     rings.count = buoys.count = lamps.length = 0;
@@ -126,6 +132,37 @@ export class SolidRings {
     buoys.upload();
     lamps.sort((p, q) => p.middle.distanceTo(ship) - q.middle.distanceTo(ship));
     lamps.length = Math.min(lamps.length, 2);
+  }
+
+  /** Counts the buoys of the nearest open ring as the ship comes level with them, while it closes in. */
+  private count(leg: FlightLeg, s: FlightState, ship: Vector3): void {
+    const { every, count } = TUNING.buoys;
+    const { middle, normal, a } = this;
+    let nearest: momentum.FlightGate | null = null;
+    let least = Infinity;
+    const look = (ring: momentum.FlightGate) => {
+      placeOf(ring, middle, normal);
+      const away = middle.distanceTo(ship);
+      if (away < least) [least, nearest] = [away, ring];
+    };
+    if (!isFree(leg)) {
+      leg.gates.forEach((g, i) => {
+        if (!s.gateTaken[i]) look(g);
+      });
+      look(leg.destination);
+    }
+    const last = this.step;
+    this.step = null;
+    if (!nearest) return;
+    const ring: momentum.FlightGate = nearest;
+    placeOf(ring, middle, normal);
+    a.copy(ship).sub(middle);
+    const along = Math.abs(a.dot(normal));
+    const beside = Math.sqrt(Math.max(0, a.lengthSq() - along * along));
+    if (beside > ring.radius * TUNING.heard) return;
+    const left = Math.min(count + 1, Math.ceil(along / every));
+    if (last?.ring === ring && left < last.left) this.passed += last.left - Math.max(1, left);
+    this.step = { ring, left: Math.max(1, left) };
   }
 
   private put(
