@@ -29,8 +29,24 @@ import {
   sizeToPar,
   TABLES,
 } from './kit';
-import { encounter, type Mover, nested, orbitPath, pathError, portions, staysAway } from './kit-g6';
-import { addPickup, lootBudget } from './pickups';
+import {
+  addPrizes,
+  encounter,
+  type Mover,
+  nested,
+  orbitPath,
+  pathError,
+  portions,
+  staysAway,
+} from './kit-g6';
+import {
+  addPickup,
+  fillArcs,
+  type HarvestArc,
+  harvestArcs,
+  lootBudget,
+  pickupArc,
+} from './pickups';
 import { radialExtent } from './rails';
 import type { ArchetypeDef, GenParams } from './types';
 
@@ -84,12 +100,13 @@ const TUNING = {
     aimSteps: 6,
   },
   loot: {
-    /** Pickups per group, spacing along the arc in su, and how often a new place is tried. */
-    group: [3, 4] as const,
+    /** One row of fuel between the stars: its share of the fuel, how many, and their distance in su. */
+    rowShare: 0.3,
+    row: [3, 4] as const,
     spacing: 17,
     tries: 160,
     clearance: 2,
-    /** Groups lie between these shares of the stage radius, or farther out when the middle is full. */
+    /** It lies between these shares of the stage radius, or farther out when the middle is full. */
     band: [0.06, 0.72] as const,
     farthest: 0.93,
   },
@@ -319,17 +336,9 @@ function addScoops(stars: readonly BodySpec[]): void {
   }
 }
 
-/** Short arcs of pickups in the lanes between the stars, where no star comes by during the stage. */
-function addLoot(d: Draft, rng: Rng, drifters: readonly Tracked[]): void {
+/** A short row of fuel between the stars, where none comes by during the stage. */
+function addFuelRow(d: Draft, rng: Rng, drifters: readonly Tracked[], total: number): boolean {
   const t = TUNING.loot;
-  const budget = lootBudget(d.p);
-  const queue: Array<[kind: 'fuel' | 'scrap' | 'snacks' | 'boost' | 'hull', amount: number]> = [];
-  for (const kind of ['fuel', 'scrap', 'snacks', 'boost'] as const) {
-    if (!budget[kind]) continue;
-    const [n, each] = portions(budget[kind], kind);
-    for (let i = 0; i < n; i++) queue.push([kind, each]);
-  }
-  if (rng.chance(TABLES.loot.hullChance)) queue.push(['hull', TABLES.loot.hull]);
   const { seconds, step } = TUNING.spacing;
   const zones = drifters.flatMap(({ stars, paths }) =>
     stars.map((b, i) => ({
@@ -351,27 +360,71 @@ function addLoot(d: Draft, rng: Rng, drifters: readonly Tracked[]): void {
         r > hi + reach ||
         staysAway(path, r * cos(angle), r * sin(angle), reach, seconds, step),
     );
-  while (queue.length) {
-    const count = Math.min(queue.length, rng.int(...t.group));
-    let spots: Array<{ r: number; angle: number }> = [];
-    for (let i = 0; i < t.tries; i++) {
-      const outer = i < t.tries / 2 ? t.band[1] : t.farthest;
-      const r = d.radius * Math.sqrt(rng.range(t.band[0] * t.band[0], outer * outer));
-      const from = rng.range(-PI, PI);
-      if (!isOpen(r)) continue;
-      const arc = Array.from({ length: count }, (_, k) => ({
-        r,
-        angle: from + (k * t.spacing) / r,
-      })).filter((s) => isFree(s.r, s.angle));
-      if (arc.length > spots.length) spots = arc;
-      if (spots.length === count) break;
-    }
-    if (!spots.length) return;
-    for (const { r, angle } of spots) {
-      const [kind, amount] = queue.shift()!;
-      addPickup(d, kind, amount, { body: -1, r, angle0: angle, angVel: 0 });
-    }
+  const count = rng.int(...t.row);
+  for (let i = 0; i < t.tries; i++) {
+    const outer = i < t.tries / 2 ? t.band[1] : t.farthest;
+    const r = d.radius * Math.sqrt(rng.range(t.band[0] * t.band[0], outer * outer));
+    const row = pickupArc(-1, r, rng.range(-PI, PI), ((count - 1) * t.spacing) / r, count);
+    if (!isOpen(r) || !row.every((spot) => isFree(r, spot.angle0))) continue;
+    for (const spot of row) addPickup(d, 'fuel', total / count, spot);
+    return true;
   }
+  return false;
+}
+
+/**
+ * Harvest arcs around three or four stars, those near an outer lane first. In a crowd many stars have
+ * room for one circle only, so stars with room for two or three go before them.
+ */
+function chooseHosts(d: Draft, rng: Rng, stars: readonly BodySpec[]): HarvestArc[][] {
+  const { arc, clearance, hosts, hostShuffle } = TABLES.pickups;
+  const wanted = rng.int(...hosts);
+  const lane = Math.abs(entryLanes(d.radius)[0]!.offset);
+  const distance = (b: BodySpec) => {
+    const root = b.parent < 0 ? b : d.bodies[b.parent]!;
+    return Math.abs(root.orbit!.a - lane) + rng.range(0, hostShuffle) * d.radius;
+  };
+  // Looking for free circles is slow, so stars too small for a second one wait at the end of the queue.
+  const isSmall = ({ radius, anchor }: BodySpec) => {
+    const least = Math.max(anchor!.minRadius, radius + SHIP_RADIUS_SU + clearance);
+    return arc.reach * anchor!.ringRadius - least < arc.gap;
+  };
+  const order = stars
+    .map((b) => ({ b, small: Number(isSmall(b)), off: distance(b) }))
+    .sort((p, q) => p.small - q.small || p.off - q.off);
+  const roomy: HarvestArc[][] = [];
+  const narrow: HarvestArc[][] = [];
+  for (const { b } of order) {
+    if (roomy.length === wanted) break;
+    const arcs = harvestArcs(d, rng, b);
+    if (arcs.length) (arcs.length > 1 ? roomy : narrow).push(arcs);
+  }
+  return [...roomy, ...narrow].slice(0, wanted);
+}
+
+/** Fuel and scrap on harvest arcs, and the prizes at the ends of the innermost ones, hottest first. */
+function addLoot(d: Draft, rng: Rng, drifters: readonly Tracked[]): void {
+  const budget = lootBudget(d.p);
+  const groups = chooseHosts(
+    d,
+    rng,
+    drifters.flatMap((o) => o.stars),
+  );
+  const rowFuel = budget.fuel! * TUNING.loot.rowShare;
+  const inRow = addFuelRow(d, rng, drifters, rowFuel) ? rowFuel : 0;
+  const kinds = rng.shuffle(['fuel', 'scrap'] as const);
+  const kindOf = new Map(groups.map(([arc], i) => [arc!.host, kinds[i % kinds.length]!]));
+  const loot = { fuel: budget.fuel! - inRow, scrap: budget.scrap! };
+  fillArcs(d, groups.flat(), loot, (arc) => [kindOf.get(arc.host)!]);
+
+  const inner = groups.map(([arc]) => arc!).sort((a, b) => tempOf(b.host) - tempOf(a.host));
+  const prizes = (['boost', 'snacks'] as const).flatMap((kind) => {
+    if (!budget[kind]) return [];
+    const [n, each] = portions(budget[kind], kind);
+    return Array.from({ length: n }, () => [kind, each] as const);
+  });
+  const hull = rng.chance(TABLES.loot.hullChance) ? [['hull', TABLES.loot.hull] as const] : [];
+  addPrizes(d, inner, [...prizes, ...hull]);
 }
 
 function complete(d: Draft, rng: Rng, drifters: readonly Tracked[]): SystemSpec {

@@ -7,9 +7,18 @@ import { passThroughLane } from './checks';
 import { ARCHETYPES, generateSystem } from './index';
 import { parEntryW } from './kit';
 import { rippleDeflection } from './kit-g6';
+import { lootTotals } from './pickups';
 import { orbitBeta } from './rails';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
-import { coast, enter, oneSwing, searchPlans, survived } from './testing-g6';
+import {
+  arcProblems,
+  arcsAround,
+  coast,
+  enter,
+  oneSwing,
+  searchPlans,
+  survived,
+} from './testing-g6';
 
 const SEEDS = 300;
 const TIERS = [0, 0.35, 0.7, 1];
@@ -114,6 +123,40 @@ describe('binary black hole layout', () => {
   });
 });
 
+describe('pickups', () => {
+  it('lie on arcs around both holes, turning opposite ways like a figure-eight', () => {
+    for (const { spec } of cases) {
+      const turns = holesOf(spec).map((h) => {
+        const arcs = arcsAround(spec, h.id);
+        expect(arcs.length).toBeGreaterThanOrEqual(2);
+        expect(arcProblems(spec, h.id)).toEqual([]);
+        return Math.sign(arcs[0]!.at(-1)!.angle0 - arcs[0]![0]!.angle0);
+      });
+      expect(turns[0]).toBe(-turns[1]!);
+      const boulder = spec.bodies.find((b) => b.kind === 'asteroid' && b.anchor)!;
+      expect(arcProblems(spec, boulder.id)).toEqual([]);
+    }
+  });
+
+  it('that heal wait only deep in the discs or in the rubble', () => {
+    for (const { spec } of cases) {
+      const holes = holesOf(spec);
+      const snacks = lootTotals(spec).snacks!;
+      expect(snacks).toBeGreaterThanOrEqual(1);
+      expect(snacks).toBeLessThanOrEqual(1.5);
+      for (const k of spec.pickups.filter((k) => k.kind === 'snacks')) {
+        if (k.body < 0) {
+          const rocks = spec.bodies.filter((b) => b.kind === 'asteroid' && !b.anchor);
+          expect(rocks.some((b) => Math.abs(b.orbit!.a - k.r) < 15)).toBe(true);
+        } else {
+          expect(holes.map((h) => h.id)).toContain(k.body);
+          expect(k.r).toBe(arcsAround(spec, k.body)[0]![0]!.r);
+        }
+      }
+    }
+  });
+});
+
 describe('ripples', () => {
   it('turn a par ship by 2 to 4 degrees at most', () => {
     for (const { p, spec } of cases) {
@@ -197,7 +240,8 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
       expect(survived(s) && s.w > w, `seed ${seed}: safe swing`).toBe(true);
       const eights = searchPlans(spec, CENTRE, w, {
         grid: 0.05,
-        beam: 40,
+        // The reel makes a swing fast, so few of the tested release times lead to the second hole.
+        beam: 120,
         eights: true,
         enough: 2.5 * SAMPLE_CONTEXT.dwPar,
       }).filter((plan) => plan.damage === 0);

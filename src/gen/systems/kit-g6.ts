@@ -5,7 +5,8 @@ import type { BodyState } from '@/contracts/transit';
 import { C_SU } from '@/contracts/units';
 import { atan2, cos, hypot, sin, sinh, TAU, tanh } from '@/core';
 import { transitSim } from '@/sim/transit';
-import { parEntryW } from './kit';
+import { type Draft, parEntryW } from './kit';
+import { addPickup, type HarvestArc } from './pickups';
 import { orbitBeta } from './rails';
 import { TABLES } from './tables';
 import type { GenParams } from './types';
@@ -181,4 +182,16 @@ export function portions(
 ): [n: number, each: number] {
   const n = Math.max(1, Math.round(total / TABLES.loot.piece[kind]));
   return [n, total / n];
+}
+
+type Prize = readonly [kind: keyof typeof TABLES.loot.piece, amount: number];
+
+/** Puts prizes at the ends of these arcs in turn, each one step further round than the one before. */
+export function addPrizes(d: Draft, arcs: readonly HarvestArc[], prizes: readonly Prize[]): void {
+  prizes.forEach(([kind, amount], i) => {
+    const { spots, beyond } = arcs[i % arcs.length]!;
+    const step = beyond.angle0 - spots.at(-1)!.angle0;
+    const angle0 = beyond.angle0 + step * Math.floor(i / arcs.length);
+    addPickup(d, kind, amount, { ...beyond, angle0 });
+  });
 }
