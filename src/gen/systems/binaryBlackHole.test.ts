@@ -67,8 +67,8 @@ describe('binary black hole layout', () => {
       const gap = separation - a.anchor!.ringRadius - b.anchor!.ringRadius;
       expect(gap, at).toBeGreaterThanOrEqual(-1e-9);
       expect(gap / separation, at).toBeLessThan(0.13);
-      expect(spec.radius).toBeGreaterThanOrEqual(440);
-      expect(spec.radius).toBeLessThanOrEqual(470);
+      expect(spec.radius).toBeGreaterThanOrEqual(430);
+      expect(spec.radius).toBeLessThanOrEqual(480);
       expect(spec.bodies.some((x) => x.kind === 'star')).toBe(false);
       expect(validateSpec(spec), at).toEqual([]);
     }

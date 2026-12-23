@@ -181,7 +181,7 @@ describe('cluster layout', () => {
     }
   });
 
-  it('has harvest arcs along the chains and in the core, most with two radii or more', () => {
+  it('has harvest arcs along the chains and in the core, most small stars with two radii or more', () => {
     let all = 0;
     let several = 0;
     for (const { seed, spec } of cases) {
@@ -190,6 +190,8 @@ describe('cluster layout', () => {
       expect(hosts.length, `seed ${seed}`).toBeLessThanOrEqual(7);
       for (const b of hosts) {
         expect(arcProblems(spec, b.id), `seed ${seed}`).toEqual([]);
+        // Around the hot giants of the core only the edge of the heat is left, so they may have just one.
+        if (b.anchor!.ringRadius > 28) continue;
         all++;
         if (arcsAround(spec, b.id).length > 1) several++;
       }

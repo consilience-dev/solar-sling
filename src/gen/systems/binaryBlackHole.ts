@@ -47,7 +47,7 @@ import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
   /** Small, so that the inner chain ends within reach of the holes. At 550 su a steady pilot never got there. */
-  stageRadius: [440, 470] as const,
+  stageRadius: [430, 480] as const,
   /**
    * The small bodies offer as much as those of any plain system: `chains` steps of par, whatever the map
    * promises here. The holes come on top, as the risky prize. The lighter one gives the biggest swing
