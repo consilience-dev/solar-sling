@@ -97,7 +97,8 @@ export class SpinPower {
     this.combo = s.combo;
     this.comboLeft = clamp(s.comboTimer / s.balance.transit.comboWindow, 0, 1);
     this.dwEarned = s.dwEarned;
-    this.pending = Math.max(0, preview?.dw ?? 0);
+    // Not the paid speed: a boost pays on a spent body too, and the speed limit cuts gains off.
+    this.pending = preview ? ((s as { _medalGain?: number })._medalGain ?? 0) : 0;
     if (preview) this.best = preview.wBest - s.tWIn;
     this.goals = medalGoals(s);
 

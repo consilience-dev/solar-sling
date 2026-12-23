@@ -334,9 +334,21 @@ describe('collecting', () => {
     it('raises only fuel and scrap, never snacks, exotic matter or boost charges', () => {
       const kinds = ['scrap', 'fuel', 'snacks', 'exotic', 'boost', 'scrap'] as const;
       const spec = row(...kinds.map((_, i) => 10 + 5 * i));
-      spec.pickups = spec.pickups.map((p, i) => ({ ...p, kind: kinds[i]!, amount: 1 }));
+      spec.pickups = spec.pickups.map((p, i) => ({ ...p, kind: kinds[i]!, amount: 4 }));
       const s = place(launch(spec), 0, 0, 0, 0.5);
-      expect(combos(s, 400).map((c) => c[1])).toEqual([1, 1.25, 1, 1, 1, 2.25]);
+      s.res.snacks = 2; // leaves room in the pantry
+      expect(combos(s, 400).map((c) => c[1])).toEqual([4, 5, 4, 4, 2, 9]);
+    });
+
+    it('pays whole units, at least one', () => {
+      const spec = row(10, 15, 20);
+      const amounts = [0.3, 5, 5];
+      spec.pickups = spec.pickups.map((p, i) => ({ ...p, amount: amounts[i]! }));
+      expect(combos(place(launch(spec), 0, 0, 0, 0.5), 400)).toEqual([
+        [1, 1],
+        [2, 6],
+        [3, 8],
+      ]);
     });
 
     it('ends when the window runs out, and the longest chain is kept', () => {

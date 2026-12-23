@@ -120,11 +120,6 @@ function dentHull(run: RunState): void {
   if (run.res.hull > 1) run.res.hull -= 1;
 }
 
-/** Raises the boost charges to at least `charges`, as far as the ship has room. It never takes any away. */
-function refillBoost(run: RunState, charges: number): void {
-  run.res.boost = Math.max(run.res.boost, Math.min(charges, run.stats.maxBoost));
-}
-
 export function createRun(config: RunConfig, balance: BalanceConfig): RunState {
   const upgrades = Object.fromEntries(UPGRADE_IDS.map((id) => [id, 0])) as Record<
     UpgradeId,
@@ -204,8 +199,6 @@ export function beginCruise(
   }
   const towed = Math.abs(run.exitBearing) > balance.run.maxExitBearing;
   run.phase = 'cruise';
-  const { boostRefillFlight = 1 } = balance.run;
-  refillBoost(run, boostRefillFlight);
   if (towed) {
     // Left pointing sideways, the ship would miss its destination and be towed twice.
     const goal = leg?.destinations.find((d) => d.nodeId === run.targetNodeId);
