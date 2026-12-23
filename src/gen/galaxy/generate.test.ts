@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { HOME_SYSTEM_NAME, systemName } from '@/content/names';
 import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type { ArchetypeId, GalaxyMap, MapNode, RegionId } from '@/contracts/galaxy';
 import { atan2 } from '@/core/dmath';
-import { derive } from '@/core/prng';
+import { derive, makeRng } from '@/core/prng';
 import { runConfig } from './fixtures';
 import { ARCHETYPE_TABLE, generateMap, mapToAscii, outEdges, REGION_WEIGHTS } from './index';
 import { regionOfRadius } from './tables';
@@ -234,6 +235,13 @@ describe('node fields', () => {
     expect(stars.get('cluster')).toBe(3);
     expect(stars.get('binary')).toBe(4);
     expect(stars.get('xrayBinary')).toBe(5);
+  });
+
+  it('names systems from the content tables, starting at the home the planets belong to', () => {
+    for (const map of ALL) expect(map.nodes[0]!.name).toBe(HOME_SYSTEM_NAME);
+    const node = FULL[0]!.nodes[1]!;
+    const rng = makeRng(derive(FULL[0]!.seed, 'galaxy', 'name', node.id));
+    expect(node.name).toBe(systemName(rng, node.archetype));
   });
 
   it('takes names from nameOf, home included', () => {
