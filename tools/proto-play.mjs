@@ -26,6 +26,8 @@ const TUNING = {
   lastCall: 0.05,
   /** Smallest turn worth steering for, rad. */
   slack: 0.06,
+  /** Lessons whose light moves on to a second thing. */
+  pointsTwice: ['fuel', 'orb'],
   /** Seconds of play after which the player with a controller pauses once. */
   pauseAt: 8,
   /** Ticks for a lesson's card to come up, and for the picture to follow an event. */
@@ -176,7 +178,7 @@ if (args.pad) {
   await press([]);
   await step(TUNING.settle.lesson);
   await tap(PAD.a);
-  await page.waitForFunction(() => window.__proto.state().phase === 'look');
+  await page.waitForFunction(() => ['look', 'fly'].includes(window.__proto.state().phase));
 } else await page.evaluate((o) => window.__proto.start(o), { seed, guide: isTaught });
 
 function controls(s) {
@@ -235,7 +237,7 @@ for (;;) {
     await shoot('end');
     if (args.pad) await tap(PAD.a);
     else await page.keyboard.press('Space');
-    await page.waitForFunction(() => window.__proto.state().phase === 'look', null, {
+    await page.waitForFunction(() => ['look', 'fly'].includes(window.__proto.state().phase), null, {
       timeout: 9000,
     });
     await step(TUNING.settle.look);
@@ -268,6 +270,10 @@ for (;;) {
       const entry = { at: Number(played.toFixed(2)), system: s.system, percent: s.percent };
       const frame = await shoot(`lesson-${lesson}`);
       happened.push({ ...entry, type: 'lesson', id: lesson, frame });
+      if (TUNING.pointsTwice.includes(lesson)) {
+        await step(TUNING.ticksPerSecond);
+        await shoot(`lesson-${lesson}-then`);
+      }
     }
     await answer(lesson);
     await step(TUNING.stride);

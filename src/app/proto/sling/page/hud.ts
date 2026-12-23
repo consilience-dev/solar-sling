@@ -169,7 +169,7 @@ export class Hud {
       // A new stretch of the ladder starts empty. The piece just won flies in.
       this.filled = Math.max(this.filled, bar.from);
       this.text(this.low, bar.fromName);
-      this.text(this.high, bar.toName);
+      this.text(this.high, `Next: ${bar.toName}`);
       this.root.dataset.rung = String(rung);
     }
     const k = Math.min(1, (dt * 3) / TUNING.catchUp);
@@ -249,7 +249,8 @@ export class Hud {
     if (!g) return;
     this.text(this.gainText, g.text);
     this.gainText.className = `climb${g.isMax ? ' full' : ''}`;
-    style.color = STAGE_HEX[g.stage];
+    // Red is for the ring that runs out. A full promise is a prize.
+    style.color = STAGE_HEX[g.isMax ? 'gold' : g.stage];
     style.left = `${(g.x * 100).toFixed(2)}%`;
     style.top = `${(g.y * 100).toFixed(2)}%`;
   }

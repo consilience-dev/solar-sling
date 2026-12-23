@@ -495,19 +495,7 @@ export class SlingMarks {
       const x = f.ship.x + Math.cos(angle) * d;
       const y = f.ship.y + Math.sin(angle) * d;
       const alpha = Math.sin(Math.PI * u);
-      this.glyphs.glyph(
-        Glyph.Chevron,
-        x,
-        y,
-        size,
-        size,
-        angle,
-        STAGE_COLOR.gold,
-        alpha,
-        0,
-        0.6,
-        1.5,
-      );
+      this.glyphs.glyph(Glyph.Chevron, x, y, size, size, angle, GATE_COLOR, alpha, 0, 0.6, 1.5);
     }
   }
 
@@ -540,7 +528,7 @@ export class SlingMarks {
         size,
         size,
         angle,
-        STAGE_COLOR.gold,
+        GATE_COLOR,
         1 - 0.45 * i,
         0,
         0.6,
