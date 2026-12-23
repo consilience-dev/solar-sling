@@ -98,6 +98,8 @@ const TUNING = {
     rockRadius: [1.4, 2.6] as const,
     /** Rocks sit this far inside or outside the pickup they guard. */
     offset: [8, 14] as const,
+    /** How far a clump may stray from an even spread around the orbit, rad. */
+    scatter: 0.5,
     /** Length of a clump along its orbit, su. */
     length: 34,
     tint: ['#8d7f96', '#a08672', '#74808f'] as const,
@@ -107,6 +109,8 @@ const TUNING = {
     innermost: 2.7,
     /** Share of the fuel and scrap on the arcs around the holes. The chains have the rest. */
     holeShare: 0.45,
+    /** Share of the exotic matter where the rings meet, when there is rubble to hold the rest. */
+    crossShare: 0.5,
     clearance: 1.5,
   },
   fallback: {
@@ -248,7 +252,7 @@ function addRubble(d: Draft, rng: Rng, holes: Pair, count: number): Clump[] {
   const period = rubblePeriod(holes, a);
   const first = rng.range(0, TAU);
   return Array.from({ length: count }, (_, c) => {
-    const angle = first + (TAU * c) / count + rng.range(-0.5, 0.5);
+    const angle = first + (TAU * c) / count + rng.range(-t.scatter, t.scatter);
     const rocks = rng.int(...t.rocks);
     for (let i = 0; i < rocks; i++) {
       const at = a + (i % 2 ? 1 : -1) * rng.range(...t.offset);
@@ -293,7 +297,7 @@ function addLoot(
   // pair. In the frame of the pair the heavy hole is on the +x side.
   if (budget.exotic) {
     const cross = heavy.orbit!.a - heavy.anchor!.ringRadius;
-    const share = clumps.length ? 0.5 : 1;
+    const share = clumps.length ? t.crossShare : 1;
     const clears = (b: BodySpec) =>
       Math.abs(Math.abs(cross) - b.orbit!.a) > b.radius + SHIP_RADIUS_SU + t.clearance;
     addPickup(d, 'exotic', budget.exotic * share, {

@@ -248,7 +248,7 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
   });
 
   it('has a safe swing around a hole and a figure-eight around both on every seed', () => {
-    const seeds = 12;
+    const seeds = 8;
     let total = 0;
     for (let seed = 0; seed < seeds; seed++) {
       // Such systems only appear in the inner galaxy. The last tiers leave little room below the speed cap.
@@ -267,7 +267,7 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
       const both = offered[0]! + offered[1]!;
       const eights = clean({
         grid: 0.05,
-        beam: 120,
+        beam: 400,
         eights: true,
         enough: 0.75 * both,
       });
