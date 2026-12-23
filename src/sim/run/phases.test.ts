@@ -68,12 +68,14 @@ describe('map and Cruise', () => {
     expect(run.res.snacks).toBe(5);
   });
 
-  it('tows a bad exit bearing once and clamps the heading', () => {
+  it('tows a bad exit bearing once and drops the ship on its course', () => {
     const run = onMap({ exitBearing: -2.8 });
-    const { start, towed } = api.beginCruise(run, map, B);
+    const winding = structuredClone(map);
+    winding.edges.find((e) => e.from === run.nodeId && e.to === run.targetNodeId)!.bearing = 0.2;
+    const { start, towed } = api.beginCruise(run, winding, B);
     expect(towed).toBe(true);
-    expect(start.bearing).toBe(-1.35);
-    expect(run.exitBearing).toBe(-1.35);
+    expect(start.bearing).toBe(0.2);
+    expect(run.exitBearing).toBe(0.2);
     expect(run.res.snacks).toBeCloseTo(4.25, 12);
     expect(() => api.beginCruise(run, map, B)).toThrow(/phase map/);
     expect(run.res.snacks).toBeCloseTo(4.25, 12);

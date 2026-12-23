@@ -186,14 +186,15 @@ export function beginCruise(
   balance: BalanceConfig,
 ): { start: CruiseStart; towed: boolean } {
   requirePhase(run, 'beginCruise', 'map');
-  if (!canTravel(run, map, run.targetNodeId)) {
+  const route = edgeTo(run, map, run.targetNodeId);
+  if (!route) {
     throw new Error('run.beginCruise: choose a destination first');
   }
-  const limit = balance.run.maxExitBearing;
-  const towed = Math.abs(run.exitBearing) > limit;
+  const towed = Math.abs(run.exitBearing) > balance.run.maxExitBearing;
   run.phase = 'cruise';
   if (towed) {
-    run.exitBearing = clamp(run.exitBearing, -limit, limit);
+    // The tow truck drops the ship on its course. Left pointing sideways it would miss and be towed twice.
+    run.exitBearing = route.bearing;
     chargeTow(run, balance);
   }
   return { start: { bearing: run.exitBearing, w: run.w, targetNode: run.targetNodeId }, towed };
