@@ -23,10 +23,10 @@ import {
   hasScanner,
   isCharted,
   medalAt,
-  PAR_TEXT,
-  parOf,
+  offersSpeed,
   pathTaken,
   type Route,
+  redlineOf,
   routesFrom,
   starsOf,
   suggestedRoute,
@@ -39,8 +39,6 @@ const TUNING = {
   /** Repaint only after the window has kept its size for this long. */
   resizeMs: 180,
   maxPixelRatio: 2,
-  /** Room at the end of the speed gauge past the highest par. */
-  gaugeHeadroom: 1.08,
   /** A region's name is left out when its rows of systems are closer than this, in pixels. */
   ringRoom: 26,
   /** Where a region's name sits on its ring, in half chart widths left of the middle. */
@@ -57,6 +55,9 @@ const TUNING = {
   /** Used when the page has no layout, as in tests. */
   fallback: { width: 1280, height: 720 },
 };
+
+/** Where every route ends. */
+const DINER = 'A★ Diner';
 
 const STRIP: readonly ResourceKind[] = ['snacks', 'hull', 'fuel', 'boost', 'scrap', 'exotic'];
 
@@ -169,7 +170,6 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
       </div>
       <Ship {...nodeProps} flight={flight} />
       <Header map={map} run={run} />
-      <Strip run={run} />
       {shownNode && (
         <SystemCard
           node={shownNode}
@@ -319,7 +319,7 @@ function Ratings({ node }: { node: MapNode }) {
   const { boost, risk, loot } = node.preview;
   return (
     <span class="map-label-pips">
-      {node.boostFactor > 0 && <Pips value={boost} kind="boost" label={UI.map.boost} />}
+      {offersSpeed(node) && <Pips value={boost} kind="boost" label={UI.map.boost} />}
       <Pips value={risk} kind="risk" label={UI.map.risk} />
       <Loot kinds={loot} />
     </span>
@@ -329,7 +329,9 @@ function Ratings({ node }: { node: MapNode }) {
 function Label({ node, children }: { node: MapNode; children?: ComponentChildren }) {
   return (
     <span class="map-label">
-      <span class="map-kind">{ARCHETYPE_NAMES[node.archetype]}</span>
+      <span class="map-kind">
+        {node.archetype === 'sgrA' ? DINER : ARCHETYPE_NAMES[node.archetype]}
+      </span>
       <span class="map-name">{node.name}</span>
       {children}
     </span>
@@ -364,7 +366,7 @@ function Marker({
     return (
       <div class="map-node map-goal" style={style}>
         <BurgerIcon />
-        <span class="map-goal-label">Dinner</span>
+        <span class="map-goal-label">{DINER}</span>
       </div>
     );
   }
@@ -569,8 +571,7 @@ function Border({ width, height }: { width: number; height: number }) {
 }
 
 function Header({ map, run }: { map: GalaxyMap; run: RunState }) {
-  const { par, state } = parOf(map, run);
-  const top = Math.max(...map.parW, run.w) * TUNING.gaugeHeadroom;
+  const { limit, riding } = redlineOf(map, run);
   return (
     <header class="map-header">
       <div class="map-title">
@@ -580,16 +581,18 @@ function Header({ map, run }: { map: GalaxyMap; run: RunState }) {
           <b class="ui-num">{starsOf(run)}</b>
         </p>
       </div>
-      <div class={`map-speed map-speed--${state}`}>
+      <div class={`map-speed ${riding ? 'is-riding' : ''}`}>
         <div class="map-gauge" aria-hidden="true">
-          <i style={{ transform: `scaleX(${fraction(run.w, top)})` }} />
-          <b style={{ left: `${fraction(par, top) * 100}%` }} />
+          <i style={{ clipPath: `inset(0 ${(1 - fraction(run.w, limit)) * 100}% 0 0)` }} />
         </div>
         <p>
           <span class="ui-num">{formatBeta(tanh(run.w))}c</span>
-          <span>{PAR_TEXT[state]}</span>
+          <span class="map-redline">
+            {riding ? 'Riding the redline!' : `Redline ${formatBeta(tanh(limit))}c`}
+          </span>
         </p>
       </div>
+      <Strip run={run} />
     </header>
   );
 }
