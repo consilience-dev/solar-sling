@@ -1,4 +1,4 @@
-import type { CameraMode, UpRule } from '@/render/momentum/camera';
+import type { CameraMode, FreeLooks, UpRule } from '@/render/momentum/camera';
 import {
   bindKey,
   bindPad,
@@ -797,9 +797,18 @@ export class Hud {
           this.settings.camera,
           [
             ['ring', 'at the ring'],
-            ['free', 'where you fly'],
+            ['free', 'freely'],
           ],
           (camera) => this.change({ camera }),
+        ),
+        this.choice<FreeLooks>(
+          'Free camera looks',
+          this.settings.freeLooks,
+          [
+            ['nose', 'along the nose'],
+            ['travel', 'along your travel'],
+          ],
+          (freeLooks) => this.change({ freeLooks }),
         ),
         this.roofChoice('Ring camera: up follows', 'ringRoof'),
         this.roofChoice('Free camera: up follows', 'freeRoof'),

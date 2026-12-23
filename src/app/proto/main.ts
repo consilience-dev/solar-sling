@@ -109,11 +109,12 @@ function ownList<T extends { length: number; set(from: T): void; slice(): T }>(
 /** A copy of the state that the model will not touch, for drawing between two ticks. */
 function copyState(into: Flight, from: Readonly<Flight>): void {
   const { nose, up, right, push } = into;
-  const taken = [into.wispTaken, into.orbTaken, into.gateTaken, into.rockHit] as const;
+  const taken = [into.wispTaken, into.orbTaken, into.gateTaken, into.rockHit, into.glided] as const;
   Object.assign(into, from);
   into.wispTaken = ownList(taken[0], from.wispTaken);
   into.orbTaken = ownList(taken[1], from.orbTaken);
   into.gateTaken = ownList(taken[2], from.gateTaken);
+  into.glided = ownList(taken[4], from.glided);
   into.rockHit = ownList(taken[3], from.rockHit);
   for (let i = 0; i < 3; i++) {
     nose[i] = from.nose[i]!;
@@ -302,6 +303,7 @@ class Page {
     view.setCamera(isFreeFlight(this.flight.leg) ? 'free' : settings.camera);
     view.setCameraValues(cameraValues(settings));
     view.setRoofRules({ ring: settings.ringRoof, free: settings.freeRoof });
+    view.setFreeLooks(settings.freeLooks);
     view.setEdgeRush(settings.edgeRush);
   }
 
@@ -503,7 +505,7 @@ class Page {
     this.hintDodge(dt, now);
     // Events wait for the next frame that is drawn, but each is heard once.
     this.sound.frame(s, this.heard > 0 ? this.events.slice(this.heard) : this.events, 0);
-    this.sound.ticks(this.view.buoysPassed(), this.view.buoySide());
+    this.sound.ticks(this.view.buoysPassed(), this.view.buoyStep(), this.view.buoySide());
     this.heard = this.events.length;
     this.undrawn += dt;
     if (draw && !this.loading) {

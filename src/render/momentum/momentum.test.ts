@@ -183,6 +183,7 @@ describe('cameras', () => {
       const cam = camera();
       const chase = new FlightCamera(cam);
       chase.mode = mode;
+      chase.roof[mode] = 'never';
       const pose = flying(at(0, 0, -200));
       run(chase, pose, at(0, 0, -900), 0.5);
       let last = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
@@ -206,6 +207,8 @@ describe('cameras', () => {
       const cam = camera();
       const chase = new FlightCamera(cam);
       chase.mode = 'free';
+      chase.roof.free = 'gently';
+      chase.freeLooks = 'travel';
       const pose = flying(at(0, 0, -200));
       run(chase, pose, at(0, 0, -900), 0.5);
       if (turned !== 'roll') {
@@ -248,6 +251,7 @@ describe('cameras', () => {
     const cam = camera();
     const chase = new FlightCamera(cam);
     chase.mode = 'free';
+    chase.freeLooks = 'travel';
     const pose = flying(at(0, 141, -141));
     run(chase, pose, at(0, 0, -90000), 1);
     pose.velocity.set(0, 0, 200);
@@ -255,11 +259,48 @@ describe('cameras', () => {
     expect(look(cam).z).toBeGreaterThan(0.99);
   });
 
+  it('follows the nose calmly in the free camera, and never the travel', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    const pose = flying(at(200, 0, 0));
+    run(chase, pose, at(0, 0, -900), 1);
+    expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.1);
+    let last = look(cam);
+    for (let i = 1; i <= 90; i++) {
+      // Half a turn in 0.7 s, faster than the view may go.
+      const a = Math.PI * Math.min(1, i / 42);
+      pose.nose.set(Math.sin(a), 0, -Math.cos(a));
+      run(chase, pose, at(0, 0, -900), 1 / 60);
+      const now = look(cam);
+      expect(now.angleTo(last) * 60).toBeLessThan(Math.PI * 1.001);
+      last = now;
+    }
+    expect((look(cam).angleTo(pose.nose) * 180) / Math.PI).toBeLessThan(10);
+  });
+
+  it('is not turned at all by a roll or by a change of camera, with the galaxy as its up', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    const pose = flying(at(0, 0, -200));
+    run(chase, pose, at(0, 0, -90000), 1);
+    const [sight, up] = [look(cam), top(cam)];
+    for (let i = 0; i < 180; i++) {
+      if (i === 90) chase.mode = 'ring';
+      pose.up.set(Math.sin(i * 0.09), Math.cos(i * 0.09), 0);
+      run(chase, pose, at(0, 0, -90000), 1 / 60);
+      expect(look(cam).angleTo(sight)).toBeLessThan(0.01);
+      expect(top(cam).angleTo(up)).toBeLessThan(0.01);
+    }
+  });
+
   it('keeps the band of the galaxy level through a roll, and past straight up without a jump', () => {
     const cam = camera();
     const chase = new FlightCamera(cam);
     chase.mode = 'free';
     chase.roof.free = 'galaxy';
+    chase.freeLooks = 'travel';
     const pose = flying(at(0, 0, -200));
     pose.up.set(1, 0, 0);
     run(chase, pose, at(0, 0, -90000), 1);
@@ -326,6 +367,7 @@ describe('cameras', () => {
     const cam = camera();
     const chase = new FlightCamera(cam);
     chase.mode = 'free';
+    chase.freeLooks = 'travel';
     const pose = flying(at(200, 0, 0));
     const ring = at(0, 0, -900);
     run(chase, pose, ring, 2);

@@ -1,8 +1,10 @@
 import { type PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { FlightPose } from './pose';
 
-/** `ring` looks at the locked ring, like Rocket League's ball cam. `free` looks where the ship is going. */
+/** `ring` looks at the locked ring, like Rocket League's ball cam. `free` looks along the ship. */
 export type CameraMode = 'ring' | 'free';
+/** Where the free camera looks: along the ship's nose, or along its way. */
+export type FreeLooks = 'nose' | 'travel';
 
 /** The camera's values under Rocket League's names and in its units, so that hands bring their own. */
 export interface CameraValues {
@@ -60,6 +62,8 @@ const TUNING = {
     nose: 30,
     course: 90,
   },
+  /** Along the nose the view follows over about this long, s, and may turn faster, rad/s. */
+  nose: { seconds: 0.25, swing: Math.PI },
   /** Nearer to the ring than the first distance the camera looks along the course, beyond the second at the ring, cu. */
   through: [100, 300],
   /** The view turns no faster than this, rad/s, and starts and stops this softly, rad/s². */
@@ -121,7 +125,8 @@ function toward(v: Vector3, goal: Vector3, share: number, up: Vector3): Vector3 
 export class FlightCamera {
   values: CameraValues = { ...CAMERA_VALUES };
   /** The rule of each camera. */
-  readonly roof: Record<CameraMode, UpRule> = { ring: 'gently', free: 'gently' };
+  readonly roof: Record<CameraMode, UpRule> = { ring: 'galaxy', free: 'galaxy' };
+  freeLooks: FreeLooks = 'nose';
   private view: CameraMode = 'ring';
   /** The ship's speed as the picture shows it: slow to follow, so that no push is seen in it. */
   private pace = 0;
@@ -241,16 +246,20 @@ export class FlightCamera {
     camera.updateMatrixWorld();
   }
 
-  /** Turns the sight toward the ring or the course of the ship, and carries the up along. */
+  /** Turns the sight toward the ring, or along the nose or the course of the ship, and carries the up along. */
   private aim(pose: FlightPose, target: Vector3, dt: number): void {
     const { sight, top, goal, from, course, way, turn } = this;
-    const { free, swing, soft, through } = TUNING;
+    const { free, nose, soft, through } = TUNING;
+    // The gravity drive has no nose to look along.
+    const onNose = this.view === 'free' && this.freeLooks === 'nose' && !pose.gravity;
+    const swing = onNose ? nose.swing : TUNING.swing;
     // A slow ship is about to turn round, so the view turns with its nose.
     const speed = pose.velocity.length();
     const share = Math.min(1, Math.max(0, (speed - free.nose) / (free.course - free.nose)));
     way.copy(pose.nose);
-    if (share > 0) toward(way, goal.copy(pose.velocity).normalize(), share, top);
-    toward(course, way, this.started ? approach(1 / free.seconds, dt) : 1, top);
+    if (share > 0 && !onNose) toward(way, goal.copy(pose.velocity).normalize(), share, top);
+    const seconds = onNose ? nose.seconds : free.seconds;
+    toward(course, way, this.started ? approach(1 / seconds, dt) : 1, top);
     goal.copy(course);
     if (this.view === 'ring') {
       // Close to a ring its middle is no place to look at: the view goes through it, along the course.

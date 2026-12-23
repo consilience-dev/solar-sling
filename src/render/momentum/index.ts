@@ -19,7 +19,13 @@ import { CruiseSolids } from '../cruise/solids';
 import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { StreamBanks } from './banks';
-import { type CameraMode, type CameraValues, FlightCamera, type UpRule } from './camera';
+import {
+  type CameraMode,
+  type CameraValues,
+  FlightCamera,
+  type FreeLooks,
+  type UpRule,
+} from './camera';
 import { FlightFx } from './fx';
 import { FlightHud } from './hud';
 import { Labels } from './labels';
@@ -37,7 +43,7 @@ type FlightState = momentum.FlightState;
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
-export type { CameraMode, CameraValues, UpRule };
+export type { CameraMode, CameraValues, FreeLooks, UpRule };
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -53,6 +59,10 @@ export interface FlightView extends SceneSource {
   buoysPassed(): number;
   /** Which side of the picture their ring is on, from -1, left, to 1, right. 0 where none is counted. */
   buoySide(): number;
+  /** Which buoy of its ring was passed last, 0 for the farthest out to 5. */
+  buoyStep(): number;
+  /** Where the free camera looks. */
+  setFreeLooks(looks: FreeLooks): void;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
   setDriftWarning(on: boolean): void;
   /**
@@ -272,6 +282,7 @@ export function createFlightView(host: ViewHost): FlightView {
     },
 
     buoysPassed: () => parts?.rings.passed ?? 0,
+    buoyStep: () => parts?.rings.last ?? 0,
     buoySide: () => parts?.rings.side(camera) ?? 0,
     setDriftWarning(on) {
       late = on;
@@ -288,6 +299,9 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     setRoofRules(rules) {
       Object.assign(chase.roof, rules);
+    },
+    setFreeLooks(looks) {
+      chase.freeLooks = looks;
     },
     setEdgeRush(on) {
       edgeRush = on;

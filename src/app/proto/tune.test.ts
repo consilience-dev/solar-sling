@@ -151,15 +151,11 @@ describe('settings', () => {
     }
   });
 
-  it('keep a rule for the up of each camera, and take over the one that was for both', () => {
-    expect(cleanSettings({ ringRoof: 'galaxy', freeRoof: 'always' })).toMatchObject({
-      ringRoof: 'galaxy',
+  it('keep a rule for the up of each camera, which is the galaxy by itself', () => {
+    expect(cleanSettings({ ringRoof: 'gently', freeRoof: 'always' })).toMatchObject({
+      ringRoof: 'gently',
       freeRoof: 'always',
     });
-    expect(cleanSettings({ roof: 'never' })).toMatchObject({
-      ringRoof: 'never',
-      freeRoof: 'never',
-    });
-    expect(cleanSettings({ ringRoof: 'sideways' }).ringRoof).toBe('gently');
+    expect(cleanSettings({ ringRoof: 'sideways' }).ringRoof).toBe('galaxy');
   });
 });
