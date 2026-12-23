@@ -47,7 +47,10 @@ export function applyLifeline(
   const flown = run.history.at(-1)?.nodeId === here.id;
   const hereGain =
     aceGainOf(here.id) ?? estimatedAceGain(map, here.layer, here.boostFactor, balance);
-  const ship = { w: run.w, snacks: run.res.snacks };
+  // A bad exit bearing is paid for at the start of the next leg, so the snacks still include that tow.
+  const owesTow = flown && Math.abs(run.exitBearing) > balance.run.maxExitBearing;
+  const tow = owesTow ? balance.hunger.towRations * run.stats.hungerMul : 0;
+  const ship = { w: run.w, snacks: run.res.snacks - tow };
   const leaving = flown ? ship : flyStage(ship, hereGain, run.stats, balance);
   const leg = legRations(routes[0]!.legLy, leaving.w, map.tauStarYears, run.stats.hungerMul);
   const arriving = leaving.snacks - leg;

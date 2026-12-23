@@ -8,6 +8,7 @@ uniform float uChase;
 uniform float uThrust;
 uniform float uHot;
 uniform float uDamage;
+uniform float uFlicker; // damaged lights: 1 stutter, 0 glow dimly without flashing
 uniform vec3 uTether; // ship-local direction, zero when free
 uniform vec3 uSkin[3];
 in vec3 vWorld;
@@ -186,7 +187,7 @@ void main() {
   } else if (mat == 1) {
     // Rim lights. aLocal.x is the turn fraction.
     float on = chaseLevel(vLocal.x);
-    float flicker = mix(1.0, step(0.45, shipHash(vec3(floor(uTime * 14.0), vLocal.x * 40.0, 2.0))), uDamage);
+    float flicker = mix(1.0, mix(0.5, step(0.45, shipHash(vec3(floor(uTime * 14.0), vLocal.x * 40.0, 2.0))), uFlicker), uDamage);
     vec3 warm = mix(vec3(0.5, 0.1, 0.05), vec3(4.4, 1.7, 0.45), on);
     c = (warm + vec3(3.0, 2.6, 2.0) * on * pow(ndv, 3.0)) * (0.5 + 0.5 * ndv) * mix(0.25, 1.0, flicker);
     float near = smoothstep(0.6, 1.0, dot(normalize(vObj.xz), normalize(uTether.xz + 1e-5))) * min(1.0, dot(uTether, uTether));

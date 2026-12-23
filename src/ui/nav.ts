@@ -1,7 +1,8 @@
 /**
  * Keyboard and gamepad navigation for every screen. A screen is any element with `data-nav-scope`;
  * the last one in the document is on top and receives input. With none present the player is flying,
- * and only the pause key belongs to the interface.
+ * and only the pause key belongs to the interface. With `data-nav-scope="list"`, up and down follow
+ * reading order instead of position.
  */
 const TUNING = {
   /** Sideways distance counts this much more than distance along the pressed direction. */
@@ -73,7 +74,7 @@ export function focusables(scope: Element): HTMLElement[] {
 }
 
 export interface NavHandlers {
-  /** The player asked to pause, or backed out of a screen that has nowhere to go back to. */
+  /** The player pressed pause (which also ends a pause), or backed out of a screen that has nowhere to go back to. */
   onPause(): void;
 }
 
@@ -109,8 +110,7 @@ export function createNav(root: HTMLElement, handlers: NavHandlers): Nav {
     if (dir !== 'left' && dir !== 'right') return false;
     const step = dir === 'right' ? 1 : -1;
     if (isRange(el)) {
-      if (step > 0) el.stepUp(TUNING.sliderSteps);
-      else el.stepDown(TUNING.sliderSteps);
+      el.value = String(Number(el.value) + step * TUNING.sliderSteps * (Number(el.step) || 1));
       el.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     }
@@ -137,12 +137,17 @@ export function createNav(root: HTMLElement, handlers: NavHandlers): Nav {
     if (adjust(active, dir)) return;
     const items = focusables(scope);
     const from = items.indexOf(active as HTMLElement);
-    const boxes = items.map((el) => el.getBoundingClientRect());
-    // Without layout (tests, hidden pages) fall back to reading order.
+    // A radio group is one stop, as wide as the whole group.
+    const boxes = items.map((el) =>
+      ((isRadio(el) && el.closest('fieldset')) || el).getBoundingClientRect(),
+    );
+    // Lists, and pages without layout, go in reading order.
     const laidOut = boxes.some((b) => b.width > 0);
-    const to = laidOut
-      ? pickNext(boxes, from, dir)
-      : from + (dir === 'down' || dir === 'right' ? 1 : -1);
+    const listed = scope.dataset.navScope === 'list' && (dir === 'up' || dir === 'down');
+    const to =
+      laidOut && !listed
+        ? pickNext(boxes, from, dir)
+        : from + (dir === 'down' || dir === 'right' ? 1 : -1);
     const target = items[to];
     target?.focus();
     target?.scrollIntoView?.({ block: 'nearest' });
@@ -169,8 +174,8 @@ export function createNav(root: HTMLElement, handlers: NavHandlers): Nav {
       // Swallowed: auto-repeat must not press or move to anything the player has not chosen.
     } else if (e.key === 'Escape' || (e.key.toLowerCase() === 'p' && !typing)) {
       if (e.repeat) return;
-      if (e.key === 'Escape' || !scope) back();
-      else return;
+      if (e.key === 'Escape') back();
+      else handlers.onPause();
     } else if (scope && dir) {
       if (typing && (dir === 'left' || dir === 'right')) return;
       move(dir);
