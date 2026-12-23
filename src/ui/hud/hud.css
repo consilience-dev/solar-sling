@@ -27,7 +27,7 @@
   height: 1.3em;
   flex: none;
 }
-.hud :is(.hud-par, .hud-release) .ui-icon {
+.hud .hud-par .ui-icon {
   width: 0.9em;
   height: 0.9em;
 }
@@ -173,6 +173,32 @@
 .hud-ring-pips .is-on {
   background: var(--c-anchor);
   border-color: var(--c-anchor);
+}
+
+/* Medals: dim until earned. */
+.hud-place {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+}
+.hud-medals {
+  display: flex;
+}
+.hud-medal {
+  color: rgba(200, 200, 230, 0.32);
+}
+.hud-medal.is-on {
+  animation: hud-snap var(--t-med) ease-out;
+}
+.hud-medal--bronze.is-on {
+  color: #f09a5b;
+}
+.hud-medal--silver.is-on {
+  color: #dfe8f5;
+}
+.hud-medal--gold.is-on {
+  color: #ffd257;
 }
 
 /* Journey */
@@ -399,29 +425,6 @@
   animation: none;
 }
 
-.hud-release {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  padding: var(--s-1) var(--s-4);
-  border-radius: var(--r-pill);
-  background: var(--glass);
-  box-shadow: inset 0 0 0 max(1px, calc(1.5 * var(--u))) currentColor;
-  font-size: var(--fs-28);
-  font-weight: 700;
-  line-height: 1.2;
-}
-.hud .hud-release small {
-  font-size: var(--fs-12);
-  color: var(--c-text-2);
-}
-.hud-release.is-gain {
-  color: var(--c-gain);
-}
-.hud-release.is-loss {
-  color: var(--c-loss-text);
-}
-
 /* Dodge: the ring refills, then the arrows light up. */
 .hud-dodge-dial {
   position: relative;
@@ -503,6 +506,9 @@
 .hud .hud-cargo .hud-exotic .ui-icon {
   color: var(--c-exotic);
 }
+.hud .hud-cargo .hud-stars .ui-icon {
+  color: #ffd257;
+}
 
 /* Phones held upright: two columns, clocks and small print go. */
 @media (max-width: 699px) {
@@ -537,7 +543,6 @@
   .hud-supplies {
     align-items: stretch;
   }
-  .hud-release,
   .hud-flow {
     align-self: center;
   }

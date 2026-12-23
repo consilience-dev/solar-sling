@@ -248,3 +248,54 @@ export function LifeRing() {
     </svg>
   );
 }
+
+/** Outline by family, so kinds can be told apart before their glyph can be read. On a 64-unit grid. */
+const SHAPES = {
+  /** One star: a circle. */
+  single: 'M32 3a29 29 0 1 1 0 58a29 29 0 1 1 0-58z',
+  /** Several stars: a rounded diamond. */
+  several:
+    'M27 4.500a7 7 0 0 1 10 0L59.500 27a7 7 0 0 1 0 10L37 59.500a7 7 0 0 1-10 0L4.500 37a7 7 0 0 1 0-10z',
+  /** Dead and dense: a hexagon. */
+  dense: 'M32 2l26 15v30L32 62 6 47V17z',
+  /** Gas and crowds: a cloud with eight lobes. */
+  cloud:
+    'M23 7a11 11 0 0 1 18 0a11 11 0 0 1 14 11a11 11 0 0 1 3 17a11 11 0 0 1-7 15a11 11 0 0 1-15 8a11 11 0 0 1-15-1a11 11 0 0 1-12-10a11 11 0 0 1-4-16a11 11 0 0 1 5-15a11 11 0 0 1 13-9z',
+  /** Somewhere to stop: a square. */
+  stop: 'M14 5h36a9 9 0 0 1 9 9v36a9 9 0 0 1-9 9H14a9 9 0 0 1-9-9V14a9 9 0 0 1 9-9z',
+};
+const FAMILY: Record<ArchetypeId, keyof typeof SHAPES> = {
+  sunlike: 'single',
+  redDwarf: 'single',
+  hotJupiter: 'single',
+  brownDwarf: 'single',
+  redGiant: 'single',
+  blueGiant: 'single',
+  binary: 'several',
+  triple: 'several',
+  protoDisk: 'cloud',
+  supernovaRemnant: 'cloud',
+  cluster: 'cloud',
+  whiteDwarf: 'dense',
+  pulsar: 'dense',
+  blackHole: 'dense',
+  xrayBinary: 'dense',
+  binaryBlackHole: 'dense',
+  sgrA: 'dense',
+  outpost: 'stop',
+};
+export function Shape({ id }: { id: ArchetypeId }) {
+  return (
+    <svg class="map-shape" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+      <path d={SHAPES[FAMILY[id]]} />
+    </svg>
+  );
+}
+
+const STAR =
+  'M12 1.800l3.100 6.700 7.300.9-5.400 5 1.400 7.200L12 18l-6.400 3.600L7 14.400l-5.400-5 7.300-.9z';
+export const Star = () => (
+  <svg class="map-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d={STAR} />
+  </svg>
+);

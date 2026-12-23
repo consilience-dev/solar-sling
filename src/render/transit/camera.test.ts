@@ -78,17 +78,55 @@ describe('TransitCamera', () => {
       }
     };
     watch(40);
-    const at = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3 };
+    const at = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, spin: 0 };
     f.tether = at;
     watch(500);
     f.tether = null;
     watch(500);
   });
 
+  it('grabs a moving body without a jump when the game clock runs three times faster', () => {
+    const rig = new TransitCamera(C_SU);
+    rig.resize(ASPECT);
+    const pace = 3;
+    const f: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0.6, tether: null };
+    const step = () => {
+      f.y += f.vy * C_SU * DT * pace;
+      if (f.tether) f.tether.y += f.tether.vy * C_SU * DT * pace;
+      rig.update(f, DT, 0, 0, DT * pace);
+    };
+    rig.update(f, 0, 0, 0);
+    for (let i = 0; i < 200; i++) step();
+    const y0 = rig.camera.position.y;
+    step();
+    const usual = rig.camera.position.y - y0;
+    f.tether = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, spin: 0 };
+    const y1 = rig.camera.position.y;
+    step();
+    expect(Math.abs(rig.camera.position.y - y1 - usual)).toBeLessThan(0.5 * usual);
+  });
+
+  it('leans in as the spin builds and is thrown back by a release', () => {
+    const rig = new TransitCamera(C_SU);
+    rig.resize(ASPECT);
+    const tether = { x: 0, y: 0, ...still, ring: 40, id: 0, spin: 0 };
+    const f: CameraFollow = { x: 20, y: 0, vx: 0, vy: 0.7, tether };
+    rig.update(f, 0, 0, 0);
+    const calm = rig.viewHeight;
+    tether.spin = 1;
+    fly(rig, f, 200);
+    expect(rig.viewHeight).toBeLessThan(0.9 * calm);
+    expect(rig.viewHeight).toBeGreaterThan(0.75 * calm);
+    const tight = rig.viewHeight;
+    rig.punch(1);
+    fly(rig, f, 8);
+    expect(rig.viewHeight).toBeGreaterThan(1.02 * tight);
+  });
+
   it('holds still while the ship circles a resting body', () => {
     const rig = new TransitCamera(C_SU);
     rig.resize(ASPECT);
-    const tether = { x: 0, y: 0, ...still, ring: 25, id: 0 };
+    const tether = { x: 0, y: 0, ...still, ring: 25, id: 0, spin: 0 };
     const f: CameraFollow = { x: 20, y: 0, vx: 0, vy: 0.7, tether };
     rig.update(f, 0, 0, 0);
     let far = 0;
