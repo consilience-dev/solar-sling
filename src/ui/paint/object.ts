@@ -8,11 +8,11 @@ export const BOX = 60;
 
 const TUNING = {
   ink: '#1b0d26',
-  /** What the light is mixed towards, and how much. */
-  light: '#fff3d6',
+  /** Red, green and blue that the light is mixed towards, and how much. */
+  light: [255, 243, 214] as const,
   lightMix: 0.5,
   /** What is left of red, green and blue in the shadow: warm colours turn red, cool ones violet. */
-  shade: [0.8, 0.53, 0.7],
+  shade: [0.8, 0.53, 0.7] as const,
   bristle: '#3a1040',
   /** Width of the ink line, and how far the light and the shadow reach in from the edge. */
   line: 2.3,
@@ -42,17 +42,18 @@ export const box = (x: number, y: number, w: number, h: number, r = 2): string =
   `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}` +
   `h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}z`;
 
-function mix(from: string, to: string, t: number): string {
-  const part = (i: number) => {
-    const a = Number.parseInt(from.slice(i, i + 2), 16);
-    const b = Number.parseInt(to.slice(i, i + 2), 16);
-    return Math.round(a + (b - a) * t);
-  };
-  return `rgb(${part(1)} ${part(3)} ${part(5)})`;
+/** Changes red, green and blue of a `#rrggbb` colour. The result can be changed again. */
+function change(color: string, to: (value: number, channel: 0 | 1 | 2) => number): string {
+  const part = (i: 0 | 1 | 2) =>
+    Math.round(to(Number.parseInt(color.slice(1 + i * 2, 3 + i * 2), 16), i))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${part(0)}${part(1)}${part(2)}`;
 }
-export const lighten = (color: string, t = TUNING.lightMix): string => mix(color, TUNING.light, t);
+export const lighten = (color: string, t = TUNING.lightMix): string =>
+  change(color, (value, i) => value + (TUNING.light[i] - value) * t);
 export const darken = (color: string): string =>
-  `rgb(${TUNING.shade.map((k, i) => Math.round(Number.parseInt(color.slice(1 + i * 2, 3 + i * 2), 16) * k)).join(' ')})`;
+  change(color, (value, i) => value * TUNING.shade[i]);
 
 const moved = (path: Path2D, by: number): Path2D => {
   const copy = new Path2D();
