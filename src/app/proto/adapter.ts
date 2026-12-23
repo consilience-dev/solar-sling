@@ -2,6 +2,7 @@ import {
   makeCorner,
   makeCourse,
   makeFirstMap,
+  makeFlankMap,
   makeGlideMap,
   makeRingMap,
   makeRow,

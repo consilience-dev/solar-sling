@@ -34,7 +34,7 @@ describe('courses', () => {
   it('have the corner round a star, the hulls to glide on and the giant planet among them, and go on after them', () => {
     expect(courseFor(GLIDE_AT, 1).surfaces?.length).toBeGreaterThan(0);
     expect(courseFor(CORNER_AT, 1).pulls?.length).toBeGreaterThan(0);
-    expect(courseFor(FLANK_AT, 1).landmark).toMatchObject({ look: 'giant', isDown: true });
+    expect(courseFor(FLANK_AT, 1)).toMatchObject({ landmark: { look: 'giant', isDown: true } });
     expect(courseFor(FLANK_AT + 1, 1).gates[0]).not.toEqual(courseFor(CORNER_AT - 1, 1).gates[0]);
   });
 
