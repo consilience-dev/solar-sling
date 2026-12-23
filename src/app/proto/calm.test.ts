@@ -16,6 +16,8 @@ const FAR = new Vector3(0, 0, -9000);
 function flick(seconds: number, noseSeconds = DEFAULTS.noseSeconds) {
   const s = momentum.createFlight(momentum.makeLeg(3), 0.8);
   applySettings(DEFAULTS, s.tuning, 'pad');
+  // The keel would hold the nose near the way, and this is about a ship that turns as far as it can.
+  s.tuning.leadMost = 0;
   const camera = new PerspectiveCamera(70, 16 / 9, 0.5, 60_000);
   const chase = new FlightCamera(camera);
   Object.assign(chase.values, cameraValues({ ...DEFAULTS, noseSeconds }));

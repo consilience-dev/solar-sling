@@ -1019,7 +1019,8 @@ describe('the hoops that the ship turns against', () => {
     const turned = new Vector3();
     while (s.seconds < seconds) {
       const prev = { ...s, nose: [...s.nose], up: [...s.up] } as momentum.FlightState;
-      momentum.stepFlight(s, { ...IDLE, ...(s.seconds < HELD ? hands : {}) }, DT);
+      // The keel holds the nose near the way. Folded, it lets the ship turn as fast as it can.
+      momentum.stepFlight(s, { ...IDLE, drift: true, ...(s.seconds < HELD ? hands : {}) }, DT);
       interpolateFlight(prev, s, 1, pose);
       hoops.update(pose.turn, DT);
       turned.addScaledVector(pose.turn, DT);

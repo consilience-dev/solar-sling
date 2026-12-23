@@ -1,4 +1,4 @@
-import { hypot } from '@/core/dmath';
+import { hypot, PI, sin } from '@/core/dmath';
 import type { Point } from '../flight/index';
 import { type PathPoint, predictPath } from './predict';
 import type { Target, Visitor } from './types';
@@ -9,10 +9,10 @@ const TUNING = {
   /** And no farther than so many seconds more. */
   beyond: 12,
   /** Seconds until the nose is round and the ship begins to give way: to the keel, and to the engine alone. */
-  keelTurning: 0.25,
+  keelTurning: 0.2,
   thrustTurning: 0.45,
   /** A ship that turns on its keel also slows, which gives it more time: it gets so much farther aside. */
-  keelMore: 1.7,
+  keelMore: 2,
 };
 
 /** `line`: with hands off it goes through. `steer`: whoever turns at once still gets through. `fast`: nobody does. */
@@ -34,11 +34,15 @@ export function approachTo(
 }
 
 /** How far to the side a ship can get in so many seconds, cu. */
-function shiftIn({ tuning, drifting, engine, isDry }: Readonly<Visitor>, seconds: number): number {
-  const { keelBite, thrust, reserveThrust } = tuning;
+function shiftIn(s: Readonly<Visitor>, seconds: number): number {
+  const { drifting, engine, isDry, vx, vy, vz, gas } = s;
+  const { keelBite, keelGrip, leadMost, thrust, reserveThrust } = s.tuning;
   const push = thrust * (isDry ? reserveThrust : 1);
   const hasKeel = keelBite > 0 && !drifting && engine === 'rocket';
-  const force = hasKeel ? TUNING.keelMore * keelBite : push;
+  // The nose leads the way by no more than the keel lets it, and a slow ship then has little for it to bite on.
+  const speed = hypot(hypot(vx - gas[0], vy - gas[1]), vz - gas[2]);
+  const most = leadMost > 0 ? keelGrip * speed * sin((leadMost * PI) / 180) : keelBite;
+  const force = hasKeel ? TUNING.keelMore * Math.min(keelBite, most) : push;
   const left = Math.max(0, seconds - (hasKeel ? TUNING.keelTurning : TUNING.thrustTurning));
   return 0.5 * force * left * left;
 }

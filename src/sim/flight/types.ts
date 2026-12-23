@@ -79,6 +79,10 @@ export interface Ship {
   yawRate: number;
   rollRate: number;
   dodgeWasDown: boolean;
+  /** Seconds left in which the keel brings the way back to the nose after a dodge, and not the nose to the way. */
+  leadWait: number;
+  /** The way through the gas at the last turn of the nose, or all zero. */
+  travel: Dir;
   /** Seconds left for which a dodge keeps the keel folded. */
   keelWait: number;
   /** Seconds left in which a dodge keeps the ship from harm. */
@@ -210,6 +214,20 @@ export interface ShipTuning {
   keelOpens: number;
   /** Each cu/s of speed that it scrubs brings the charge back like so many cu flown. */
   scrubCharge: number;
+  /**
+   * With the keel out it steadies the nose as feathers steady an arrow: a full stick holds the nose so many degrees ahead
+   * of the way through the gas, and a stick let go brings it back onto it. 0 leaves the turning alone.
+   */
+  leadMost: number;
+  /** How quickly the nose gets there, 1/s, how gently it comes back with the stick let go, and how fast it swings round to a way far off it at most, rad/s. */
+  leadSettle: number;
+  leadReturn: number;
+  leadSwing: number;
+  /** After a dodge has let the keel out again, a nose that the pilot leaves alone stays where it is for so long, s. */
+  leadDodge: number;
+  /** Up to `leadSlow`, cu/s through the gas, the ship turns freely, and from `leadFast` on the hold is whole. */
+  leadSlow: number;
+  leadFast: number;
   dodgeFrame: DodgeFrame;
   /** Speed that a dodge adds, and the most it first takes away of what opposes it, cu/s. */
   dodgeKick: number;

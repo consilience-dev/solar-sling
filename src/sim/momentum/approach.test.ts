@@ -60,23 +60,24 @@ const ringOf = (radius: number): Gate => ({ x: 0, y: 0, z: 0, radius });
 
 /** Turns at once for the ring and flies on: on the keel by its nose alone, without one by its engine. */
 function makesIt(s: Flight, { x, y, z, radius }: Gate): boolean {
-  const LEAD = 1.5;
+  const hasKeel = s.tuning.keelBite > 0;
   const AIMED = 0.9;
   for (let i = 0; i < 6 / STEP_SECONDS; i++) {
     const to = unit([x - s.x, y - s.y, z - s.z]);
     const v: Three = [s.vx, s.vy, s.vz];
     const going = unit(v);
-    const [a, b, c] = s.tuning.keelBite > 0 ? scaled(to, 1 + LEAD) : scaled(to, dot(v, to));
-    const [d, e, f] = s.tuning.keelBite > 0 ? scaled(going, LEAD) : v;
-    const want = unit([a - d, b - e, c - f]);
+    const [a, b, c] = scaled(to, dot(v, to));
+    const want = unit([a - v[0], b - v[1], c - v[2]]);
     const [ahead, above, beside] = [dot(want, s.nose), dot(want, s.up), dot(want, s.right)];
+    // With a keel the stick says how far the nose leads the way.
+    const lead: Three = [to[0] - going[0], to[1] - going[1], to[2] - going[2]];
     // Behind the ship the stick goes right over.
     const more = ahead < 0 ? 1 / Math.max(0.05, Math.hypot(above, beside)) : 1;
     const before = s.z;
     const hands = {
-      pitch: 5 * above * more - 0.9 * s.pitchRate,
-      yaw: 5 * beside * more - 0.9 * s.yawRate,
-      thrust: s.tuning.keelBite === 0 && ahead > AIMED,
+      pitch: hasKeel ? 8 * dot(lead, s.up) : 5 * above * more - 0.9 * s.pitchRate,
+      yaw: hasKeel ? 8 * dot(lead, s.right) : 5 * beside * more - 0.9 * s.yawRate,
+      thrust: !hasKeel && ahead > AIMED,
     };
     stepFlight(s, { ...idle(), ...hands }, STEP_SECONDS);
     if ((before - z) * (s.z - z) <= 0) return Math.hypot(s.x - x, s.y - y) < radius;
