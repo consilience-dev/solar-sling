@@ -80,6 +80,7 @@ export type LessonLineId = keyof typeof LESSON_LINES;
  */
 export const GUIDE_LINES = {
   hold: { speaker: 'pilot', text: 'Hold to grab this world.' },
+  holdAgain: { speaker: 'pilot', text: 'The line snapped. Never mind: hold on again!' },
   letGo: { speaker: 'pilot', text: 'Look at our speed climb! Let go now, before the line snaps.' },
   speed: {
     speaker: 'navigator',

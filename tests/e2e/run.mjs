@@ -108,26 +108,51 @@ async function playByHand(page, url) {
   await page.goto(url);
   await page.waitForFunction(() => window.__sling?.ready === true);
   await page.getByRole('button', { name: /new run/i }).click();
-  // A new player gets the lesson, which enters through the centre lane by itself.
-  await page.getByText(/skip/i).first().waitFor();
-  await page.keyboard.press('KeyT');
+  // Small, so that software rendering keeps up with the clock.
+  await page.setViewportSize({ width: 800, height: 450 });
+  // The goal card ignores a press that comes too soon after it.
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Go', exact: true }).click();
+  // A new player enters through the centre lane without being asked.
   await page.waitForFunction(() => window.__sling.state().transit?.t > 0.1);
   const before = await page.evaluate(() => window.__sling.state());
   await page.keyboard.down('KeyD');
   // Counted in game time: without a GPU a single frame can take longer than any fixed wait.
   await page.waitForFunction(
-    (from) => window.__sling.state().transit.t > from + 0.4,
+    // Short, or the ship would miss the first world.
+    (from) => window.__sling.state().transit.t > from + 0.2,
     before.transit.t,
   );
   await page.keyboard.up('KeyD');
   const after = await page.evaluate(() => window.__sling.state());
   assert.ok(after.transit.x > before.transit.x, 'D steers to the right');
-  await page.setViewportSize({ width: 800, height: 450 });
+  await followTheGuide(page);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(100);
   const held = await page.evaluate(() => window.__sling.state().transit.t);
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => window.__sling.state().transit.t), held, 'Escape pauses');
+}
+
+/** The first three stops of the guide, answered as a new player would. */
+async function followTheGuide(page) {
+  const transit = () => page.evaluate(() => window.__sling.state().transit);
+  const stop = (text) => page.locator('.stop-card').getByText(text).waitFor({ timeout: 60_000 });
+  await stop('Hold to grab');
+  const { t } = await transit();
+  // Longer than the moment in which a press does not count yet.
+  await page.waitForTimeout(600);
+  assert.equal((await transit()).t, t, 'the game stands still while the guide points');
+  await page.keyboard.down('Space');
+  await page.waitForFunction(() => window.__sling.state().transit.mode === 1);
+  await stop('Look at our speed');
+  await page.waitForTimeout(600);
+  await page.keyboard.up('Space');
+  await stop('This is the goal');
+  await page.waitForTimeout(600);
+  const { t: read } = await transit();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((from) => window.__sling.state().transit.t > from, read);
 }
 
 /** Reloads in mid-flight: the run must still be there, for the price of a tow. */

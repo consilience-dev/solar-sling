@@ -41,6 +41,8 @@ const TUNING = {
   /** Letting go is taught at a moment this close to the best one, and only when it wins something. */
   goodShare: 0.85,
   minGain: 0.05,
+  /** A poor hold has no such moment. From this sweep on, rad, any gain will do. */
+  patience: 9,
   /** Rocks are taught this many seconds before they arrive: late enough to matter, early enough to dodge. */
   rockSeconds: { from: 0.7, to: 1.6 },
   /** A pickup is explained when it is this large a share of the screen height, or nearer than this. */
@@ -117,6 +119,8 @@ export interface GuideRecord {
  */
 export class Guide {
   private sinceLast = TUNING.gapSeconds;
+  /** The line snapped before letting go was taught, so holding on is offered once more. */
+  private isRetry = false;
   private preview: ReleasePreview = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
   private visible: readonly Candidate[] = [];
 
@@ -142,9 +146,14 @@ export class Guide {
 
   afterTransit(s: TransitState): void {
     if (s.outcome !== null) return;
-    if (this.wants('hold') && s.mode === ShipMode.Free) {
+    if (this.wants('letGo') && s.events.some((e) => e.type === 'tetherRelease' && e.forced))
+      this.isRetry = true;
+    if ((this.wants('hold') || this.isRetry) && s.mode === ShipMode.Free) {
       const body = s.spec.bodies.find((b) => canGrab(this.sim, s, b.id));
-      if (body) this.give('hold', line('hold', { kind: 'body', id: body.id }, 'anchor'));
+      if (!body) return;
+      const id = this.isRetry ? 'holdAgain' : 'hold';
+      this.isRetry = false;
+      this.give('hold', line(id, { kind: 'body', id: body.id }, 'anchor'));
       return;
     }
     const isTied = s.mode === ShipMode.Tethered;
@@ -206,6 +215,7 @@ export class Guide {
   private isGoodMoment(s: TransitState): boolean {
     const { preview } = this;
     if (s.tSweep < TUNING.minSweep || !this.sim.releasePreview(s, preview)) return false;
+    if (s.tSweep > TUNING.patience) return preview.dw > 0;
     const best = preview.wBest - s.tWIn;
     return preview.dw >= TUNING.minGain && preview.dw >= TUNING.goodShare * best;
   }

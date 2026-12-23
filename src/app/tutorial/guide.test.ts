@@ -57,6 +57,38 @@ describe('the first run', () => {
     expect(state.w, 'the first sling pays').toBeGreaterThan(homeState().w);
   });
 
+  it('offers the line again when it snapped before anybody could learn to let go', () => {
+    const kit = setUp();
+    const { coach, view, used } = kit;
+    const s = homeState();
+    coach.startRun(true);
+    coach.enterMode('transit');
+    coach.enterTransit(s);
+    const seen: string[] = [];
+    // Holds on whatever happens, and skips the lesson that says to let go only after the snap.
+    for (let i = 0; i < 20_000 && seen.length < 2; i++) {
+      const stop = view.stop.peek();
+      if (stop && seen.at(-1) !== stop.text) seen.push(stop.text);
+      if (stop) used.add('anchor');
+      if (!coach.isHalted) {
+        if (seen.length === 1)
+          s.events.push({
+            type: 'tetherRelease',
+            body: 0,
+            dw: -0.02,
+            w: s.w,
+            bearing: 0,
+            forced: true,
+            quality: 'bad',
+          });
+        coach.afterTransit(s);
+        sim.step(s, { anchor: false, steer: 0, boost: false });
+      }
+      coach.frame(TICK_SECONDS);
+    }
+    expect(seen).toEqual([GUIDE_LINES.hold.text, GUIDE_LINES.holdAgain.text]);
+  });
+
   it('gives each lesson once, also after a reload', () => {
     let saved: string | null = null;
     const backend = {
