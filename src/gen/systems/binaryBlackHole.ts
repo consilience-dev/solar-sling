@@ -47,8 +47,12 @@ import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
   stageRadius: [530, 570] as const,
-  /** The lighter hole gives the biggest swing the rules allow: 0.35 of the whole system's 2 par. */
-  gain: { lighterHole: 0.7 },
+  /**
+   * The small bodies offer as much as those of any plain system: `chains` steps of par, whatever the map
+   * promises here. The holes come on top, as the risky prize. The lighter one gives the biggest swing
+   * the rules allow, in steps of par times the promised boost.
+   */
+  gain: { chains: 2, lighterHole: 0.7 },
   /** What survives this close to two black holes: rocks, wrecks and a few battered planets. */
   cast: { asteroid: 5, wreck: 2, comet: 2, planet: 2 } satisfies Cast,
   planets: ['lava', 'rocky', 'ice'] as const,
@@ -332,6 +336,7 @@ function build(rng: Rng, p: GenParams, s: Shape, clumps: number, bare = false): 
         classes: t.planets,
         outer: t.chains.outer,
         inner: t.chains.inner,
+        gain: t.gain.chains / Math.max(1, p.node.boostFactor),
       });
   if (!chains && !bare) return null;
   if (!chains) addBoulder(d, rng, pair.holes);
