@@ -102,6 +102,13 @@ function overlapProblems(spec: SystemSpec, opts: OverlapOptions): string[] {
 function pickupProblems(spec: SystemSpec): string[] {
   const bad: string[] = [];
   const { bodies } = spec;
+  const known = new Map<number, number>();
+  const approach = (a: number, b: number): number => {
+    const key = a * bodies.length + b;
+    const near = known.get(key) ?? closestApproach(spec, a, b);
+    known.set(key, near);
+    return near;
+  };
   for (const k of spec.pickups) {
     const around = k.body >= 0 ? radialExtent(bodies, k.body) : { lo: 0, hi: 0 };
     const lo = Math.max(0, around.lo - k.r, k.r - around.hi);
@@ -117,7 +124,7 @@ function pickupProblems(spec: SystemSpec): string[] {
         const e = radialExtent(bodies, b.id);
         near = Math.max(e.lo - hi, lo - e.hi);
         // The distances from the origin overlap: compare with the host body itself.
-        if (near < reach && k.body >= 0) near = closestApproach(spec, k.body, b.id) - k.r;
+        if (near < reach && k.body >= 0) near = approach(k.body, b.id) - k.r;
       }
       if (near < reach) bad.push(`pickup ${k.id} is inside ${b.name}`);
     }
@@ -219,7 +226,7 @@ function applyField(spec: SystemSpec, f: FieldSpec, s: Vec2, p: Vec2, t: number,
 }
 
 /** Distances from the hazard's body between which it can hit a ship. */
-function hazardBand(spec: SystemSpec, h: HazardSpec): { lo: number; hi: number } {
+function hazardBand(h: HazardSpec): { lo: number; hi: number } {
   const band = { lo: 0, hi: 0 };
   if (h.kind === 'belt') {
     band.lo = Math.min(...h.rocks.map((k) => k.r - k.radius));
@@ -235,8 +242,7 @@ function hazardBand(spec: SystemSpec, h: HazardSpec): { lo: number; hi: number }
   } else {
     band.hi = h.maxRadius + h.thickness;
   }
-  const body = radialExtent(spec.bodies, h.body);
-  return { lo: Math.max(0, body.lo - band.hi, band.lo - body.hi), hi: body.hi + band.hi };
+  return band;
 }
 
 /**
@@ -249,7 +255,7 @@ export function laneIsClear(spec: SystemSpec, lane: number, w: number): boolean 
   const s: Vec2 = { x: x0, y: TABLES.stage.entryInset - Math.sqrt(radius * radius - x0 * x0) };
   const p: Vec2 = { x: 0, y: sinh(w) };
   const extents = bodies.map((b) => radialExtent(bodies, b.id));
-  const bands = spec.hazards.map((h) => hazardBand(spec, h));
+  const bands = spec.hazards.map((h) => hazardBand(h));
   const at = still();
   let stride = TUNING.laneStep;
   let heat = 0;
@@ -289,9 +295,13 @@ export function laneIsClear(spec: SystemSpec, lane: number, w: number): boolean 
       room = Math.min(room, (free * beta) / (beta + TUNING.bodyBeta));
     }
     for (const [i, h] of spec.hazards.entries()) {
+      // Measured from the hazard's body, which may itself be on a wide orbit.
+      bodyState(spec, h.body, t, at);
+      const away = hypot(at.x - s.x, at.y - s.y);
       const outside =
-        Math.max(bands[i]!.lo - d, d - bands[i]!.hi) - SHIP_RADIUS_SU - TUNING.laneMargin;
-      room = Math.min(room, outside);
+        Math.max(bands[i]!.lo - away, away - bands[i]!.hi) - SHIP_RADIUS_SU - TUNING.laneMargin;
+      const moves = extents[h.body]!.hi > 0;
+      room = Math.min(room, moves ? (outside * beta) / (beta + TUNING.bodyBeta) : outside);
       if (outside > 0) continue;
       if (hazardHits(spec, h, s.x, s.y, t)) return false;
       heat += hazardHeat(spec, h, s.x, s.y, t) * dt;
