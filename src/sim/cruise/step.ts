@@ -22,10 +22,16 @@ const TUNING = {
   flybyEdgeShare: 0.4,
   /** Debris costs this fraction of the speed loss of a rogue body. */
   debrisWLossShare: 0.5,
-  /** A near miss is a pass this close to the surface of a rock without touching it, cu. */
-  grazeMargin: 14,
-  /** Speed gained by a near miss that all but scrapes the rock. The edge of the margin pays `flybyEdgeShare` of it. */
-  grazeDw: 0.03,
+  /**
+   * A near miss is a pass this close to the surface of a rock without touching it, cu. Wide enough that a
+   * pilot who aims for the middle of it and is off by a few cu is paid far more often than hurt.
+   */
+  grazeMargin: 18,
+  /**
+   * Speed gained by a near miss that all but scrapes the rock. The edge of the margin pays `flybyEdgeShare`
+   * of it. Below the smallest flyby ring, and enough that shaving pays for the crashes it risks.
+   */
+  grazeDw: 0.04,
   /** The most that near misses pay on one leg, so that they never outpay the flyby rings. */
   grazeLegCap: 0.12,
   /** Stick deflection a dodge needs, so that its direction is meant. */
