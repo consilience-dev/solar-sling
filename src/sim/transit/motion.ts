@@ -245,10 +245,11 @@ function exitAt(s: SimState, wRel: number): number {
 
 /**
  * What a swing that gained `gain` adds to the ship's speed. Every body pays its best swing once per stage, so
- * a better second try gets the difference and a spent body only turns the ship. A boost is always paid out.
+ * a better second try gets the difference and a spent body only turns the ship. A boost pays there too, as far
+ * as the release keeps it.
  */
 function payable(s: SimState, gain: number): number {
-  return Math.max(gain - s.bodyBest[s.tBody]!, Math.min(gain, s._kick));
+  return Math.max(gain - s.bodyBest[s.tBody]!, Math.min(gain, exit.keep * s._kick));
 }
 
 /**
@@ -451,7 +452,8 @@ export function fireBoost(s: SimState): void {
     s.tWRel = clampWRel(s, before + s.stats.boostDw * oberth);
     dw = s.tWRel - before;
     s._kick += dw;
-    const { boostReel } = s.balance.transit as { boostReel?: number };
+    s.windUp += dw; // kept only as well as the release is timed, like the wind-up from reeling
+    const { boostReel } = s.balance.transit;
     // After the kick, so that the depth where the button was pressed decides what the charge is worth.
     reelTo(s, s.tRadius * (1 - (boostReel ?? TUNING.boostReel)));
     moveToLine(s);

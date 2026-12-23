@@ -81,6 +81,6 @@ const stage = transitSim.result(s); // throws while the stage is still running
 12. **Forced releases:** only an overheated line loses its whole wind-up. Being knocked off by a beam or a collision pays by quality like any other release.
 13. **Pickup chains** count pickups that did not fit as well. The bonus applies to the amount before the capacity. The amount is rounded to whole units, at least one, before the capacity too.
 14. **Starving in `'hull'` mode** reports the damage as `debris`, because the contracts have no cause for hunger. When it takes the last pip, the ship is destroyed, as in the flight stage.
-15. **Boost on a tether:** the kick comes first, valued at the depth where the button was pressed. Then the line shortens and winds the ship up.
-16. **Boost and spent bodies:** a body pays its best swing once per stage. Speed from a boost on the tether is always paid out, or the charge would be lost around a spent body.
+15. **Boost on a tether:** the kick comes first, valued at the depth where the button was pressed. Then the line shortens and winds the ship up. The kick counts as wind-up: the release grade keeps all or part of it, and an overheated line loses it. Off the line a boost pays at once.
+16. **Boost and spent bodies:** a body pays its best swing once per stage. A boost on the tether pays there too, as far as the release keeps it.
 17. **Speed:** the true anomaly's sine and cosine come straight from the eccentric anomaly. It is the same angle as the spec's `atan2` form without the extra calls.
