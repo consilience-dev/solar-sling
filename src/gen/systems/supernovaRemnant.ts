@@ -14,7 +14,8 @@ import type { BodySpec, HazardSpec, SystemSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
 import { atan2, cosh, hypot, lerp, makeRng, PI, sinh, TAU } from '@/core';
 import { type Cast, castBody, chainPickups } from './cast';
-import { layChains } from './chains';
+import { layChains, passBeside } from './chains';
+import { turnUntilSurvivable } from './checks';
 import {
   addBody,
   aimBody,
@@ -349,13 +350,18 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   return finish(d);
 }
 
-function fallback(p: GenParams): SystemSpec {
+/** The knots start further round, until no lane destroys a ship that does nothing. */
+const fallback = (p: GenParams): SystemSpec => turnUntilSurvivable(p, (turn) => fixed(p, turn));
+
+function fixed(p: GenParams, turn: number): SystemSpec {
   const f = TUNING.fallback;
   const rng = makeRng(p.node.seed);
   const d = createDraft(rng, p, 'supernovaRemnant', { radius: f.radius, dir: 1 });
   const core = addCore(d, rng, false);
+  passBeside(d);
   addShells(d, core, f.shellStart, f.shellSpeeds, 0);
-  for (const k of f.knots) addKnot(d, rng, { ...k, argPeri: 0, radius: f.knotRadius });
+  for (const k of f.knots)
+    addKnot(d, rng, { ...k, at: k.at + turn, argPeri: 0, radius: f.knotRadius });
   const { planet } = f;
   addBody(
     d,
@@ -379,4 +385,9 @@ function fallback(p: GenParams): SystemSpec {
   return finish(d);
 }
 
-export const supernovaRemnant: ArchetypeDef = { id: 'supernovaRemnant', generate, fallback };
+export const supernovaRemnant: ArchetypeDef = {
+  id: 'supernovaRemnant',
+  checks: { idleShipLives: true },
+  generate,
+  fallback,
+};

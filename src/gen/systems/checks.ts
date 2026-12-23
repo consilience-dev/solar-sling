@@ -417,7 +417,7 @@ export function laneHasSwing(spec: SystemSpec, lane: number, w: number): boolean
   return false;
 }
 
-/** Crosses the stage in the Transit sim without touching anything. */
+/** Crosses the stage in the Transit sim without any input. False when a hit or a horizon ends the run. */
 export function idleShipLives(
   spec: SystemSpec,
   lane: number,
@@ -427,7 +427,7 @@ export function idleShipLives(
   const { ship, run } = balance;
   const s = transitSim.create(spec, { lane, w }, ship, { ...run.start }, balance);
   while (!s.outcome) transitSim.step(s, { anchor: false, steer: 0, boost: false });
-  return s.outcome !== 'destroyed';
+  return s.outcome !== 'destroyed' && s.outcome !== 'swallowed';
 }
 
 /** True when no lane destroys an untouched ship at par. Only lanes that touch something are flown. */

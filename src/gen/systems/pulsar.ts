@@ -13,7 +13,7 @@ import { C_SU, SHIP_RADIUS_SU, TICK_HZ } from '@/contracts/units';
 import { atan2, hypot, lerp, makeRng, PI, TAU, tanh, wrapPi } from '@/core';
 import { transitSim } from '@/sim/transit';
 import { type Cast, castChains, chainPickups } from './cast';
-import type { Chains } from './chains';
+import { type Chains, passBeside } from './chains';
 import {
   addBody,
   circular,
@@ -275,7 +275,9 @@ function layOut(rng: Rng, p: GenParams, magnetar: boolean): SystemSpec | null {
     classes: TUNING.planetClasses,
     gain: TUNING.gain,
   });
-  if (!chains) return null;
+  // Without a body in the beams there is nothing to dare.
+  const { length } = d.hazards.find((h): h is Beam => h.kind === 'beam')!;
+  if (!chains?.inner.some((b) => b.orbit!.a - b.anchor!.ringRadius < length)) return null;
   const { exotic, ...rest } = lootBudget(p);
   addPrize(d, rng, star, exotic ?? 0);
   // Everything else sits on the chains, the richest arcs and the healing pods on the deepest bodies.
@@ -303,6 +305,7 @@ function fallback(p: GenParams): SystemSpec {
   const rng = makeRng(p.node.seed);
   const d = createDraft(rng, p, 'pulsar', { radius: f.radius, dir: 1 });
   const star = addPulsar(d, rng, f.size, false);
+  passBeside(d);
   f.orbits.forEach((a, i) => {
     addBody(
       d,
@@ -320,4 +323,9 @@ function fallback(p: GenParams): SystemSpec {
   return spec;
 }
 
-export const pulsar: ArchetypeDef = { id: 'pulsar', generate, fallback };
+export const pulsar: ArchetypeDef = {
+  id: 'pulsar',
+  checks: { idleShipLives: true },
+  generate,
+  fallback,
+};
