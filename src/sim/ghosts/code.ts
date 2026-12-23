@@ -10,7 +10,17 @@ import type {
   Vec,
 } from './types';
 import { RUNGS } from './types';
-import { ALL_FLAGS, cleanName, isName, isUnit, LIMITS, STRIDE, samplesIn, UNITS } from './units';
+import {
+  ALL_FLAGS,
+  cleanName,
+  isId,
+  isName,
+  isUnit,
+  LIMITS,
+  STRIDE,
+  samplesIn,
+  UNITS,
+} from './units';
 
 /**
  * A run code: one line of text that holds a whole run, `SLING1.<body>.<check>`.
@@ -103,7 +113,8 @@ function writeHead(out: Writer, { pilot, course, rules, steps }: Readonly<GhostR
   out.count(RUNGS.indexOf(pilot.rung));
   out.word(pilot.when);
   out.ascii(course.kind);
-  out.word(course.seed);
+  out.ascii(course.id);
+  out.count(course.version);
   writeSettings(out, course.options);
   out.word(course.stamp);
   out.count(rules.version);
@@ -125,7 +136,8 @@ function readHead(from: Reader): Pick<GhostRun, 'pilot' | 'course' | 'rules' | '
   };
   const course: GhostCourse = {
     kind: from.name(),
-    seed: from.word(),
+    id: from.id(),
+    version: from.count(0, LIMITS.index),
     options: readSettings(from),
     stamp: from.word(),
   };
@@ -391,6 +403,12 @@ class Reader {
   name(): string {
     const text = this.ascii();
     if (!isName(text)) throw new Damaged();
+    return text;
+  }
+
+  id(): string {
+    const text = this.ascii();
+    if (!isId(text)) throw new Damaged();
     return text;
   }
 

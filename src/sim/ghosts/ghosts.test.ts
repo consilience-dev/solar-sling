@@ -22,7 +22,12 @@ import { cleanName, LIMITS, secondsOf } from './units';
 
 const DT = 1 / 120;
 const ENTRY_W = 0.8;
-const COURSE = { kind: 'ringMap', seed: 1, options: { density: 0.75, gentle: true } };
+const COURSE = {
+  kind: 'track',
+  id: 'Hairpin-2',
+  version: 3,
+  options: { density: 0.75, gentle: true },
+};
 const PLAYER = { name: 'PG', rung: 'player', when: 1_790_000_000 } as const;
 /** Quantising a position to 0.1 cu and an attitude to three decimals must stay well inside these. */
 const NEAR = { cu: 0.2, degrees: 1 };

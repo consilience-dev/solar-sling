@@ -17,13 +17,14 @@ Race ghosts: one flight written down, turned into a line of text, read back and 
 ## On a page
 
 ```ts
-const recorder = new FlightRecorder(flight, { kind, seed, options }, view); // before the first step
+const recorder = new FlightRecorder(flight, { kind, id, version, options }, view); // before the first step
 const input = roundInput(hands, flight.tuning); // the ship must fly on exactly what is recorded
 stepFlight(flight, input, DT);
 recorder.step(input, view); // view: { freeCam, lookX, lookY }
 const run = recorder.finish({ name, rung: 'player', when }); // null until the flight has ended
 ```
 
+- A course is a generator with its seed as the `id`, or a hand-built track with its name.
 - A run with `rules.changed` (a slider or the device changed in flight) is practice: no best, no ghost.
 - `readRunCode(text)` gives a run or a `problem`, and `CODE_WORDS[problem]` is what to tell the player.
 - `fitOf(run, flight)` says whether the course, the ship or the settings have changed since, and `FIT_WORDS` says

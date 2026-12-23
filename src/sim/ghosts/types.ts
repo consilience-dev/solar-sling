@@ -58,9 +58,12 @@ export interface GhostPilot {
 
 /** All that it takes to build the course again. */
 export interface GhostCourse {
-  /** What builds it. */
+  /** What builds it: a generator, or `track` for one that was built by hand. */
   kind: string;
-  seed: number;
+  /** Which one: the name of a track, or the seed of a generator written out. Letters, digits and dashes. */
+  id: string;
+  /** Of the track or the generator. */
+  version: number;
   options: Setting[];
   /** A stamp of what was built, so that a changed generator is noticed. */
   stamp: number;

@@ -5,7 +5,7 @@ import type { FlightEvent, FlightInput, FlightLeg, FlightTuning } from '../momen
 import { handsAt, handsOn } from './player';
 import { Recorder } from './recorder';
 import type { GhostPilot, GhostRun, GhostShip, HandNames, Held, Setting, Vec } from './types';
-import { FLAGS, roundStick, STRIDE, UNITS } from './units';
+import { FLAGS, isId, isName, roundStick, STRIDE, UNITS } from './units';
 
 /** Where ghosts meet the momentum flight. When its events, input or rules change, this file follows. */
 
@@ -59,10 +59,11 @@ export interface PilotView {
   lookY: number;
 }
 
-/** How the page built the course, all of it: the same `kind`, `seed` and `options` build it again. */
+/** How the page built the course, all of it: the same `kind`, `id`, `version` and `options` build it again. */
 export interface CourseChoice {
   kind: string;
-  seed: number;
+  id: string;
+  version: number;
   options: Readonly<Record<string, number | boolean>>;
 }
 
@@ -99,6 +100,7 @@ export class FlightRecorder {
     private readonly course: Readonly<CourseChoice>,
     view?: Readonly<PilotView>,
   ) {
+    if (!isName(course.kind) || !isId(course.id)) throw new Error('Not a name for a course.');
     if (flight.seconds > 0) throw new Error('A recording begins before the first step.');
     this.freeCam = view?.freeCam ?? false;
     this.recorder = new Recorder(this.ship(), NAMES);
@@ -119,10 +121,16 @@ export class FlightRecorder {
   finish(pilot: Readonly<GhostPilot>): GhostRun | null {
     if (this.flight.outcome === null) return null;
     const { settings, changed } = this;
-    const { kind, seed, options } = this.course;
+    const { kind, id, version, options } = this.course;
     return this.recorder.finish(this.ship(), {
       pilot,
-      course: { kind, seed, options: Object.entries(options), stamp: courseStamp(this.flight.leg) },
+      course: {
+        kind,
+        id,
+        version,
+        options: Object.entries(options),
+        stamp: courseStamp(this.flight.leg),
+      },
       rules: { version: RULES_VERSION, model: modelStamp(), settings, changed },
     });
   }
@@ -263,11 +271,7 @@ export function isProven(run: Readonly<GhostRun>, leg: FlightLeg): boolean {
   const flight = createFlight(leg, set.entryW, set.tuning);
   const hands = newHands();
   const held: Held = { axes: [], buttons: [] };
-  const recorder = new FlightRecorder(flight, {
-    kind: course.kind,
-    seed: course.seed,
-    options: {},
-  });
+  const recorder = new FlightRecorder(flight, { ...course, options: {} });
   for (let step = 0; step < run.steps && flight.outcome === null; step++) {
     const input = toInput(named(run, handsOn(run, step, held), hands));
     stepFlight(flight, input, DT);

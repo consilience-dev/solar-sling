@@ -25,7 +25,6 @@ export const LIMITS = {
   events: 4_000,
   index: 65_535,
   name: 24,
-  seed: 0xffffffff,
   settings: 100,
   axes: 16,
   buttons: 16,
@@ -53,6 +52,9 @@ export const roundStick = (value: number): number =>
 
 const NAME = /^[a-z][A-Za-z]{0,31}$/;
 export const isName = (text: string): boolean => NAME.test(text);
+
+const ID = /^[A-Za-z0-9-]{1,32}$/;
+export const isId = (text: string): boolean => ID.test(text);
 
 export const copySettings = (settings: readonly Setting[]): Setting[] =>
   settings.map(([name, value]) => [name, value]);
