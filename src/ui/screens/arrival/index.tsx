@@ -2,10 +2,10 @@ import './arrival.css';
 import { useSignal } from '@preact/signals';
 import { useMemo } from 'preact/hooks';
 import { ARCHETYPE_NAMES } from '@/content';
-import type { SystemSpec } from '@/contracts';
+import { DEFAULT_BALANCE, type SystemSpec } from '@/contracts';
 import { Screen } from '../../components/controls';
 import { useStore } from '../../context';
-import { CHART, layOut, nameTags } from './chart';
+import { CHART, defaultLane, layOut, nameTags } from './chart';
 import { Drawing } from './drawing';
 import { TEXT } from './text';
 
@@ -20,19 +20,22 @@ const down = (y: number) => `${((y - CHART.top) / CHART.height) * 100}%`;
 
 function Sheet({ system }: { system: SystemSpec }) {
   const { actions, data, mode } = useStore();
+  const { startW } = DEFAULT_BALANCE.run;
+  const w = data.value.run?.w ?? startW;
   const { chart, tags } = useMemo(() => {
-    const laidOut = layOut(system);
+    const laidOut = layOut(system, w);
     return { chart: laidOut, tags: nameTags(laidOut, system) };
-  }, [system]);
-  // The centre lane is the safe default.
-  const lit = useSignal(chart.lanes.find((l) => l.label === 'centre')?.index ?? 0);
+  }, [system, w]);
+  const first = defaultLane(chart);
+  const lit = useSignal(first);
+  const isRisky = chart.lanes.some((l) => l.index === lit.value && l.isRisky);
   // Named once, beside the rightmost arrow.
   const wayOut = chart.exits.reduce<(typeof chart.exits)[number] | null>(
     (best, e) => (best && best.x >= e.x ? best : e),
     null,
   );
   const isFirst = data.value.run?.layer === 0;
-  const note = mode.value === 'finale' ? TEXT.finale : isFirst ? TEXT.first : TEXT.other;
+  const job = mode.value === 'finale' ? TEXT.finale : isFirst ? TEXT.first : TEXT.other;
   return (
     <Screen label={`${TEXT.title} ${system.name}`} class="arrival" dim modal>
       <div class="arrival-sheet">
@@ -65,9 +68,9 @@ function Sheet({ system }: { system: SystemSpec }) {
             </span>
           ))}
         </div>
-        <p class="arrival-note">{note}</p>
+        <p class={`arrival-note ${isRisky ? 'is-risky' : ''}`}>{isRisky ? TEXT.risky : job}</p>
         <div class="arrival-stubs">
-          {chart.lanes.map(({ index, label }) => {
+          {chart.lanes.map(({ index, label, isRisky: isHot }) => {
             const light = () => {
               lit.value = index;
             };
@@ -76,12 +79,13 @@ function Sheet({ system }: { system: SystemSpec }) {
                 key={index}
                 type="button"
                 class={index === lit.value ? 'is-lit' : ''}
-                data-autofocus={label === 'centre' ? '' : undefined}
+                data-autofocus={index === first ? '' : undefined}
                 onFocus={light}
                 onPointerEnter={light}
                 onClick={() => actions.chooseLane(index)}
               >
                 {TEXT.lanes[label]}
+                {isHot && <small>{TEXT.hot}</small>}
               </button>
             );
           })}

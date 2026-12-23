@@ -25,6 +25,18 @@ describe('arrival screen', () => {
     expect(ui.store.actions.chooseLane).toHaveBeenCalledWith(2);
   });
 
+  it('warns of a lane into the star and offers another one first', async () => {
+    ui = await mount('arrival-risky');
+    expect(document.activeElement?.textContent).toBe('Left lane');
+    expect(ui.text('.arrival-note')).not.toBe(TEXT.risky);
+    const centre = ui.root.querySelectorAll<HTMLElement>('.arrival-stubs button')[1]!;
+    expect(centre.textContent).toBe(`Centre lane${TEXT.hot}`);
+    await act(() => centre.focus());
+    expect(ui.text('.arrival-note')).toBe(TEXT.risky);
+    await ui.click(centre);
+    expect(ui.store.actions.chooseLane).toHaveBeenCalledWith(1);
+  });
+
   it('lights the lane on the chart that has the focus', async () => {
     ui = await mount('arrival');
     await act(() => ui.button('Left lane').focus());
