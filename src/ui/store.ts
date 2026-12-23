@@ -1,6 +1,6 @@
-import type { Signal } from '@preact/signals';
+import type { ReadonlySignal, Signal } from '@preact/signals';
 import { h, render } from 'preact';
-import type { GameMode, HudModel, QualitySettings, UiActions, UiData } from '@/contracts';
+import type { GameMode, HudModel, QualitySettings, RunState, UiActions, UiData } from '@/contracts';
 import { App } from './app';
 import type { Overlay } from './context';
 import type { TutorialStore } from './tutorial/model';
@@ -31,6 +31,8 @@ export interface UiStore {
   actions: UiActions;
   /** Lessons, hints and Flight school. Without it none of them is drawn. */
   tutorial?: TutorialStore;
+  /** The run left open last time, if the app keeps one. */
+  saved?: { run: ReadonlySignal<{ run: RunState } | null>; resume(): void };
 }
 
 /** Draws the interface into `root` (the page's `#ui` element). Returns unmount. */

@@ -21,6 +21,7 @@ import type { ContentSource } from './content';
 import type { Crew } from './crew';
 import type { InputSource } from './input/source';
 import type { FixedLoop } from './loop';
+import type { Progress } from './meta';
 import type { RunTally } from './tally';
 import type { Coach } from './tutorial/coach';
 
@@ -64,6 +65,8 @@ export interface GameDeps {
   tally: RunTally;
   /** Lessons and hints. It only acts in runs that a player started. */
   coach: Coach;
+  /** Saves and unlocks. Tests may leave it out. */
+  progress?: Progress;
   bots: { transit(): TransitPolicy; cruise(): CruisePolicy };
   onError(error: unknown): void;
 }
@@ -74,6 +77,8 @@ export interface Session {
   map: GalaxyMap;
   /** System being flown or last flown. */
   spec: SystemSpec | null;
+  /** What is saved and booked for this run. Null for a practice run, which leaves no trace. */
+  progress: Progress | null;
 }
 
 /** What a mode may do to the game around it. */

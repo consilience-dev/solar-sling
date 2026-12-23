@@ -12,9 +12,12 @@ const empty = (): Tally => ({
 /** Counts what the run state does not keep, for the bill at the end. */
 export class RunTally {
   private counts = empty();
+  private isWhole = true;
 
-  startRun(): void {
+  /** `isWhole` is false for a run that was continued: what it did before the reload was not counted. */
+  startRun(isWhole = true): void {
     this.counts = empty();
+    this.isWhole = isWhole;
     tally.value = null;
   }
 
@@ -31,6 +34,6 @@ export class RunTally {
 
   /** Hands the counts to the ending screen. */
   publish(): void {
-    tally.value = { ...this.counts };
+    tally.value = this.isWhole ? { ...this.counts } : null;
   }
 }

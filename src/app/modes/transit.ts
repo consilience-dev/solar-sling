@@ -155,6 +155,7 @@ export class TransitMode implements Mode {
     // The very first stage opens on the title or on nothing, so there is no flight to arrive from.
     if (run.history.length > 0) deps.moves.arrive();
     deps.input.devices.reset();
+    session.progress?.takeOff();
     deps.coach.enterTransit(this.curr);
   }
 

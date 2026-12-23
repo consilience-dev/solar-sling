@@ -4,13 +4,16 @@ import type { UiStore } from '@/ui';
 import { EMPTY_HUD } from './hud';
 
 /** The live store behind the interface. `actions` is filled in once the game exists. */
-export function createStore(quality: QualitySettings): UiStore {
+export function createStore(
+  quality: QualitySettings,
+  volumes = { master: 0.8, music: 0.7, sfx: 0.9 },
+): UiStore {
   return {
     mode: signal('boot'),
     hud: signal(EMPTY_HUD),
     data: signal({ run: null, map: null, offer: null, nextSystem: null }),
     quality: signal(quality),
-    volumes: signal({ master: 0.8, music: 0.7, sfx: 0.9 }),
+    volumes: signal(volumes),
     paused: signal(false),
     toasts: signal([]),
     actions: {} as UiActions,

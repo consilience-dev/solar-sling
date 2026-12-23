@@ -72,6 +72,7 @@ export async function playRun(page, url) {
   assert.equal(end.run.stages, 4);
 
   await playByHand(page);
+  await continueAfterReload(page);
 }
 
 /** The same start again with a real mouse and keyboard and the real clock. */
@@ -109,10 +110,25 @@ async function playByHand(page) {
   assert.equal(await page.evaluate(() => window.__sling.state().transit.t), held, 'Escape pauses');
 }
 
+/** Reloads in mid-flight: the run must still be there, for the price of a tow. */
+async function continueAfterReload(page) {
+  const run = () => page.evaluate(() => window.__sling.state().run);
+  const before = await run();
+  await page.reload();
+  await page.waitForFunction(() => window.__sling?.ready === true);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.waitForFunction(() => window.__sling.mode() === 'transit');
+  const after = await run();
+  assert.deepEqual(after.config, before.config);
+  assert.equal(after.res.hull, before.res.hull - 1, 'leaving in mid-flight costs a tow');
+}
+
 /** The game is published inside a sandboxed frame that may not submit forms. */
 export async function startInSandbox(page, url) {
   await page.goto(url);
   await page.evaluate((src) => {
+    // Without what the earlier run saved, so this is a new player again.
+    localStorage.clear();
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
     frame.src = src;

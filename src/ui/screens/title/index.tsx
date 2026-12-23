@@ -1,6 +1,6 @@
 import './title.css';
 import { useSignal } from '@preact/signals';
-import { SCHOOL } from '@/content';
+import { SCHOOL, UI } from '@/content';
 import type { RunState } from '@/contracts';
 import { Button, Panel, Screen } from '../../components/controls';
 import { type Choice, ChoiceField } from '../../components/fields';
@@ -21,11 +21,12 @@ const LENGTHS: ReadonlyArray<Choice<Config['length']>> = [
 ];
 
 export function TitleScreen() {
-  const { actions, tutorial } = useStore();
+  const { actions, saved, tutorial } = useStore();
   const overlay = useOverlay();
   const difficulty = useSignal<Config['difficulty']>('main');
   const length = useSignal<Config['length']>('full');
   const seed = useSignal('');
+  const isOpen = saved?.run.value != null;
 
   const start = (daily: boolean) =>
     actions.startRun({
@@ -93,8 +94,23 @@ export function TitleScreen() {
             </label>
           </div>
           <div class="title-actions">
+            {isOpen && (
+              <Button
+                variant="primary"
+                autofocus
+                class="title-start"
+                onClick={() => saved?.resume()}
+              >
+                {UI.common.continue}
+              </Button>
+            )}
             {/* Not a submit button: a sandboxed page without form rights never gets the submit event. */}
-            <Button variant="primary" autofocus class="title-start" onClick={() => start(false)}>
+            <Button
+              variant={isOpen ? undefined : 'primary'}
+              autofocus={!isOpen}
+              class="title-start"
+              onClick={() => start(false)}
+            >
               New Run
             </Button>
             <Button onClick={() => start(true)}>Daily Run</Button>

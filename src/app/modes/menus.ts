@@ -1,6 +1,6 @@
 import { derive, makeRng } from '@/core';
 import { run as runLogic } from '@/sim';
-import { seat } from '@/ui/screens/ending/state';
+import { bests, seat } from '@/ui/screens/ending/state';
 import { EMPTY_HUD, menuHud } from '../hud';
 import type { GameContext, Mode } from '../types';
 
@@ -103,14 +103,17 @@ export function upgradeMode(game: GameContext): UpgradeMode {
   });
   return {
     enter() {
-      const { run, spec } = game.session;
+      const { run, map } = game.session;
+      // A run that was continued comes here without having flown the system.
+      game.session.spec ??= game.deps.content.system(map, run.nodeId);
+      const { spec } = game.session;
       autoplay.restart();
       // Each stage draws from its own stream, so a run that is continued later sees the same cards.
       const rng = makeRng(derive(run.config.seed, 'offers', run.history.length));
-      if (!run.offer) runLogic.makeOffer(run, spec!, rng, game.deps.balance);
+      if (!run.offer) runLogic.makeOffer(run, spec, rng, game.deps.balance);
       game.publish();
       game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.deps.balance);
-      if (spec!.archetype === 'outpost') game.deps.crew.say('outpost', spec);
+      if (spec.archetype === 'outpost') game.deps.crew.say('outpost', spec);
     },
     tick: autoplay.tick,
     frame: nothing,
@@ -122,8 +125,11 @@ export function upgradeMode(game: GameContext): UpgradeMode {
 
 export const endingMode = (game: GameContext): Mode => ({
   enter() {
+    const { run, map, progress } = game.session;
     game.deps.tally.publish();
-    const { run, map } = game.session;
+    // The records from before this run, so the ending can say that they fell.
+    bests.value = progress?.bestsFor(run.config) ?? { score: null, daily: null };
+    progress?.end(run, map);
     seat.value = run.status === 'won' ? runLogic.tableFor(run, map, game.deps.balance) : null;
     game.publish();
     game.deps.store.hud.value = menuHud(game.session, 'ending', game.deps.balance);
