@@ -27,8 +27,10 @@
 }
 /* What to do next, always in the same place, so nothing jumps when it changes. */
 .controls-say {
+  flex: none;
   min-height: 1.3em;
   color: var(--c-accent);
+  line-height: 1.3;
   font-size: var(--fs-16);
   font-weight: 600;
 }
@@ -141,8 +143,8 @@
 }
 .bind-remove {
   position: absolute;
-  top: calc(-7 * var(--u));
-  right: calc(-7 * var(--u));
+  top: calc(-11 * var(--u));
+  right: calc(-11 * var(--u));
   width: max(16px, calc(17 * var(--u)));
   height: max(16px, calc(17 * var(--u)));
   padding: 0;
@@ -156,10 +158,19 @@
   line-height: 1;
   opacity: 0;
   cursor: pointer;
+  /* Out of sight it must not take a tap that was meant for the key. */
+  pointer-events: none;
 }
 .binds-slot:hover .bind-remove,
 .bind-remove:focus {
   opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .bind-remove {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .controls-options {
   display: grid;
@@ -178,6 +189,10 @@
   font-size: var(--fs-14);
 }
 @media (max-width: 699px) {
+  /* Two lines, so that nothing jumps when a longer text comes. */
+  .controls-say {
+    min-height: 2.6em;
+  }
   .binds {
     columns: 1;
   }

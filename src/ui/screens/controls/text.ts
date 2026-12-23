@@ -10,7 +10,8 @@ export const TEXT = {
     common: 'Any time',
   } satisfies Record<Scope, string>,
   how: 'Choose a key, then press the new one. The cross takes it away, and so does Delete.',
-  howPad: 'Choose a button, then press the new one or push a stick. X takes one away.',
+  howPad: (remove: string) =>
+    `Choose a button, then press the new one or push a stick. ${remove} takes one away.`,
   press: {
     desk: 'Press a key or mouse button',
     pad: 'Press a button or push a stick',

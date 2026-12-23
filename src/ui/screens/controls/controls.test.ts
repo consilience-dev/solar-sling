@@ -67,6 +67,14 @@ describe('controls screen', () => {
     expect(said()).toBe('Hold on: Right mouse. Boost now has Shift, J.');
   });
 
+  it('names the button that takes a key away as it is printed on the controller', async () => {
+    plugIn();
+    await open();
+    await tab('pad');
+    await wait();
+    expect(said()).toContain('Square takes one away');
+  });
+
   it('takes keys that steer the menu, and Escape only gives up', async () => {
     await open();
     const before = ui.store.controls.bindings.value;

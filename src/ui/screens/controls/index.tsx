@@ -36,7 +36,7 @@ const TUNING = {
 };
 
 /** In this order the two columns come out even. */
-const SECTIONS: readonly Scope[] = ['transit', 'common', 'cruise'];
+const SECTIONS: readonly Scope[] = ['cruise', 'common', 'transit'];
 
 const DEVICES: ReadonlyArray<Choice<Device>> = [
   { value: 'desk', label: TEXT.devices.desk },
@@ -308,7 +308,9 @@ export function ControlsScreen({ onClose }: { onClose: () => void }) {
     message.value = text;
   };
   const shown = device.value;
-  const how = shown === 'pad' ? TEXT.howPad : TEXT.how;
+  const names: PadNames = useStore().controls.padNames.value;
+  const how =
+    shown === 'pad' ? TEXT.howPad(codeName(`Pad${TUNING.removeButton}`, names)) : TEXT.how;
   return (
     <Screen label={TEXT.title} onBack={onClose} dim modal>
       <Panel class="controls">
