@@ -36,6 +36,8 @@ const TUNING = {
   flash: { damage: 0.75, decay: 3.2, calm: 0.25 },
   swoosh: { seconds: 1.1, streaks: 18 },
   bow: 0.05,
+  /** Small, so that it does not hide the space the ship dodges into. */
+  dodgeRing: { gain: 1.4, grow: 4.5, seconds: 0.3 },
 };
 
 const GOLD = new Color(1, 0.42, 0.05);
@@ -132,7 +134,13 @@ export class CruiseEffects {
           this.spray(pose.position, pose, GAME_COLORS.boost, 14, 18, 0.5);
           break;
         case 'dodge':
-          this.ring(pose, BOW, 1.8, 11, 0.4);
+          this.ring(
+            pose,
+            BOW,
+            TUNING.dodgeRing.gain,
+            TUNING.dodgeRing.grow,
+            TUNING.dodgeRing.seconds,
+          );
           break;
         case 'dodgeReset':
           this.ring(pose, PALE, 1.5, 6, 0.3);
