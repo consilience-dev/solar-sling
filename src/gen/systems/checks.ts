@@ -2,7 +2,7 @@
 import type { Vec2 } from '@/contracts/math';
 import type { BodySpec, FieldSpec, HazardSpec, SystemSpec } from '@/contracts/system';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
-import { atan2, clamp, cos, hypot, lerp, sin, sinh, TAU, wrapPi } from '@/core';
+import { atan2, clamp, cos, hypot, lerp, sin, sinh, TAU, tanh, wrapPi } from '@/core';
 import { parEntryW } from './kit';
 import { lootBudget, lootTotals } from './pickups';
 import { bodyPos, radialExtent } from './rails';
@@ -19,6 +19,8 @@ const TUNING = {
   laneStep: 1,
   /** No body moves faster than this. */
   bodyBeta: 0.6,
+  /** Distance between two tests for something to swing around, su. */
+  swingStep: 4,
   /** Extra clearance that makes up for testing between steps. */
   laneMargin: 0.6,
   /** A drifting ship that has not left by then counts as stuck. */
@@ -279,15 +281,41 @@ export function passThroughLane(spec: SystemSpec, p: Pick<GenParams, 'balance' |
   return spec.entryLanes.findIndex((_, lane) => speeds.every((w) => laneIsClear(spec, lane, w)));
 }
 
+/** True when a ship that flies the lane without input at `w` passes through an anchor ring. */
+export function laneHasSwing(spec: SystemSpec, lane: number, w: number): boolean {
+  const x = spec.entryLanes[lane]!.offset;
+  const half = Math.sqrt(spec.radius * spec.radius - x * x);
+  const speed = C_SU * tanh(w);
+  const at = still();
+  for (let y = -half; y < half; y += TUNING.swingStep) {
+    const d = hypot(x, y);
+    for (const b of spec.bodies) {
+      if (!b.anchor) continue;
+      const { ringRadius } = b.anchor;
+      const e = radialExtent(spec.bodies, b.id);
+      if (d < e.lo - ringRadius || d > e.hi + ringRadius) continue;
+      bodyPos(spec.bodies, b.id, (y + half) / speed, at);
+      if (hypot(at.x - x, at.y - y) < ringRadius) return true;
+    }
+  }
+  return false;
+}
+
 export interface CheckOptions extends OverlapOptions {
   /** The finale has no way through: it ends at the diner. */
   noPassThrough?: boolean;
+  /** The home system is always entered through its scripted centre lane, not the default one. */
+  scriptedLane?: boolean;
 }
 
 export function checkSystem(spec: SystemSpec, p: GenParams, opts: CheckOptions = {}): string[] {
   const bad = [...overlapProblems(spec, opts), ...pickupProblems(spec), ...lootProblems(spec, p)];
-  if (bad.length === 0 && !opts.noPassThrough && passThroughLane(spec, p) < 0) {
-    bad.push('no entry lane is safe without input');
+  if (bad.length === 0 && !opts.noPassThrough) {
+    // The first safe lane is the default one: it must also offer something to do.
+    const lane = passThroughLane(spec, p);
+    if (lane < 0) bad.push('no entry lane is safe without input');
+    else if (!opts.scriptedLane && !laneHasSwing(spec, lane, parEntryW(p)))
+      bad.push('the default lane passes no body');
   }
   return bad;
 }

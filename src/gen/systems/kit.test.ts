@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BodySpec } from '@/contracts/system';
 import { atanh, hypot, makeRng } from '@/core';
+import { laneHasSwing } from './checks';
 import { ARCHETYPES } from './index';
 import {
   addBody,
@@ -15,7 +16,7 @@ import {
   makeCompact,
   makePlanet,
   makeStar,
-  parTime,
+  parEntryW,
   placeOrbits,
   sizeToPar,
   TABLES,
@@ -164,18 +165,7 @@ it('aimFirstSwings puts a planet in both outer lanes of a Sun-like system at par
     const p = sampleParams(node);
     const s = ARCHETYPES.sunlike.generate(makeRng(node.seed), p);
     for (const lane of [0, 2]) {
-      const x = s.entryLanes[lane]!.offset;
-      const half = Math.sqrt(s.radius * s.radius - x * x);
-      let caught = false;
-      for (let y = -half; y < half && !caught; y++) {
-        const t = parTime(p, y + half);
-        caught = s.bodies.some((b) => {
-          if (b.kind !== 'planet') return false;
-          const at = where(s.bodies, b.id, t);
-          return hypot(at.x - x, at.y - y) < b.anchor!.ringRadius;
-        });
-      }
-      expect(caught, `seed ${seed}, lane ${lane}`).toBe(true);
+      expect(laneHasSwing(s, lane, parEntryW(p)), `seed ${seed}, lane ${lane}`).toBe(true);
     }
   }
 });

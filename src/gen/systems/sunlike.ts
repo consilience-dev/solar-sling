@@ -22,6 +22,7 @@ import {
   finish,
   fitStage,
   gainTarget,
+  isGiant,
   keplerBeta,
   makePlanet,
   makeStar,
@@ -38,7 +39,7 @@ import type { ArchetypeDef, GenParams } from './types';
 const TUNING = {
   planets: [4, 7] as const,
   /** Largest stage radius at tier 0 and tier 1, each with some spread: high tiers are tighter. */
-  stageRadius: { calm: 560, tight: 500, spread: 50 },
+  stageRadius: { calm: 620, tight: 550, spread: 60 },
   /** Clear space between anchor rings at tier 0 and tier 1. */
   minGap: [9, 4] as const,
   /** Orbits use this share of the free space at tier 0 and tier 1. */
@@ -63,7 +64,7 @@ const TUNING = {
     starRadius: 20,
     tempK: 5700,
     /** Everything stays inside the outer lanes at 0.45 R = 270 su, so those are always safe. */
-    orbits: [78, 116, 154, 212] as const,
+    orbits: [74, 132, 190, 250] as const,
     classes: ['lava', 'terran', 'desert', 'gasGiant'] as const,
     radii: [2.6, 3.2, 3, 6] as const,
     angles: [2.6, -0.6, 3.6, 0.2] as const,
@@ -150,20 +151,22 @@ export function generateSunlike(rng: Rng, p: GenParams, look: Look = PLAIN): Sys
   );
 
   // Rocky worlds inside, giants outside.
-  const count = rng.int(...TUNING.planets);
+  const minGap = lerp(...TUNING.minGap, tier);
+  const outer = d.radius - TABLES.stage.rimMargin;
+  const widest = 2 * anchorFor('planet', TABLES.planet.giantRadius[1]).ringRadius + minGap;
+  const fits = Math.floor((outer - star.anchor!.ringRadius) / widest);
+  const count = Math.min(rng.int(...TUNING.planets), Math.max(fits, TUNING.planets[0]));
   const giants = count >= 6 ? 2 : rng.int(1, 2);
   const radii = Array.from({ length: count }, (_, i) =>
     rng.range(...(i < count - giants ? TABLES.planet.rockyRadius : TABLES.planet.giantRadius)),
   );
   const orbits = placeOrbits(rng, {
     inner: star.anchor!.ringRadius,
-    outer: d.radius - TABLES.stage.rimMargin,
+    outer,
     count,
-    minGap: lerp(...TUNING.minGap, tier),
+    minGap,
     spread: lerp(...TUNING.spread, tier),
-    rings: radii.map(
-      (r, i) => anchorFor(i < count - giants ? 'planet' : 'giantPlanet', r).ringRadius,
-    ),
+    rings: radii.map((r) => anchorFor('planet', r).ringRadius),
   });
   const planets = orbits.map((a, i) => {
     const orbit = circular(a, keplerBeta(TUNING.beta1, orbits[0]!, a), rng.range(0, TAU), d.dir);
@@ -180,9 +183,8 @@ export function generateSunlike(rng: Rng, p: GenParams, look: Look = PLAIN): Sys
     );
   });
 
-  const host = planets.findLast(
-    (b) => b.kind === 'planet' && b.anchor!.ringRadius > TABLES.anchor.planet.ringFloor * 1.5,
-  );
+  const host = planets.findLast((b) => b.visual.type === 'planet' && isGiant(b.visual.class));
+
   if (host) {
     const moons = rng.int(...TUNING.moons);
     const [near, far] = TABLES.planet.moonOrbit;
@@ -223,6 +225,7 @@ export function fallbackSunlike(p: GenParams, look: Look = PLAIN): SystemSpec {
     );
   });
   sizeToPar(d.bodies, gainTarget(p));
+  aimFirstSwings(d, rng);
   sprinklePickups(rng, d, lootBudget(p));
   return finish(d);
 }

@@ -107,7 +107,7 @@ describe('homeSystem', () => {
     });
     for (let seed = 0; seed < 20; seed++) {
       const node = sampleNode('sunlike', seed, 0);
-      expect(systemProblems(home(seed), sampleParams(node))).toEqual([]);
+      expect(systemProblems(home(seed), sampleParams(node), { scriptedLane: true })).toEqual([]);
       expect(layout(home(seed))).toEqual(layout(home(0)));
     }
     expect(home(1).backdrop.seed).not.toBe(home(0).backdrop.seed);
