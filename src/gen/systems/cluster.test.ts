@@ -100,7 +100,7 @@ function hasChain(spec: SystemSpec, from: BodySpec, t: number, w: number, links:
         const off = turn - asin(Math.min(1, ringOf(o) / far));
         // Links that lead toward the centre may turn further.
         const inward = hypot(q.x, q.y) < hypot(p.x, p.y) - ringOf(o);
-        if (off > (inward ? diveOff[0]! : maxOff) + TURN) return false;
+        if (off > (inward ? diveOff : maxOff) + TURN) return false;
         return walk(o, left + flight, [...seen, o.id]);
       });
     });

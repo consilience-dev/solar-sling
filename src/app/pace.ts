@@ -10,14 +10,20 @@ const TUNING = {
   hold: 1.6,
   holdMin: 0.85,
   spinFocus: 12,
+  /** Fastest clock in a system when the balance does not say. */
+  transitMax: 2.2,
 };
 
 /** Simulated seconds per real second for a ship of rapidity `w`: the faster the ship, the faster the game. */
 export function paceOf(mode: 'transit' | 'cruise', w: number, balance: BalanceConfig): number {
   const { paceTransit, paceGammaExp, paceCruise, paceCruiseGammaExp, paceMax } = balance.run;
-  const [base, exp] =
-    mode === 'cruise' ? [paceCruise, paceCruiseGammaExp] : [paceTransit, paceGammaExp];
-  return Math.min(paceMax, base * Math.cosh(w) ** exp);
+  const { paceTransitMax = TUNING.transitMax } = balance.run;
+  // A flight gets longer with speed, so it may run faster. A system does not, and would rush by.
+  const [base, exp, most] =
+    mode === 'cruise'
+      ? [paceCruise, paceCruiseGammaExp, paceMax]
+      : [paceTransit, paceGammaExp, Math.min(paceMax, paceTransitMax)];
+  return Math.min(most, base * Math.cosh(w) ** exp);
 }
 
 /**
