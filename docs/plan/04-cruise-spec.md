@@ -2,6 +2,23 @@
 
 Status: **settled** (v1.0). Types: `src/contracts/cruise.ts`. Numbers named `balance.*` come from `BalanceConfig.cruise` unless stated.
 
+> ## Playtest 1 amendments (v1.2, contracts v7, 23 Dec 06:40 UTC)
+> PG's first playtest: flight "feels janky" and "like going down a hallway instead of flying through a galaxy", and should be harder. These rules **replace** the older text where they differ. Summary: `items/FB1-playtest-1-rework.md` section D.
+>
+> **§3 steering (step 2).** `R = steerRate · stats.steerRateMul / (1 + steerMassK · w)`; `yawCmd = input.yaw · R`, `pitchCmd = input.pitch · R`; `state.yawRate += (yawCmd − state.yawRate) · (1 − exp(−DT / steerResponse))`, same for pitch; rotate the heading by the eased rates. **Steering costs no fuel** (`steerFuelPerSecond = 0`). Flow's steer magnitude is `hypot(yawRate, pitchRate) / R`. Values: `steerRate 0.9`, `steerMassK 0.3`, `steerResponse 0.12`.
+>
+> **§3 moving hazards.** `debris` and `rogue` may carry `vx, vy, vz` (cu/s): position at sim time t is `start + v · t`, used for collisions, demolitions and flybys.
+>
+> **§3 hunger.** `hunger.starveMode` as in 03 §12; default `'off'`.
+>
+> **§5 layout (replaces the corridor rules).** `lateralSpreadCu = 2600`. Each leg has **3 to 5 landmarks** (`LegSpec.landmarks`): a nebula to fly through, an asteroid field with drifting rocks, a rogue planet with moons and a flyby ring, a wreck or buoy with prizes behind moving debris, a core-region glimpse; spread over the whole width and height. Every destination's direct route passes through or beside one or two; the others are detours worth taking. The "level line is always clear" promise is **withdrawn** (`validateLeg` drops `cleanLine`). New promise: every hazard field has a gap at least `2.5 × dodgeDistance` wide (`landmark.gap`, also marked with wisps), and C1's autopilot, which steers for gaps and dodges, crosses every leg unharmed. Hazards 20 to 45 per leg, about a third moving from tier 0.3 up. Rings: `ringCount = 3` per destination, radius 50, the last one `LegSpec.lastRingRadius` (about 36). Blooms, snack pods and boost charges sit inside fields. Flyby gains 0.05 to 0.12 each; the per-leg limit is removed.
+>
+> **Clean rings.** `cleanRings` counts only the rings of the chosen destination (at most `ringCount`); the last ring uses `LegSpec.lastRingRadius` when present.
+>
+> **§6 invariants.** Add: eased steering converges to the commanded rate within 1% after `5 × steerResponse`; a moving hazard is tested at its moved position; the autopilot is unharmed on 200 generated legs.
+>
+> **§7 feel.** The clock runs at `run.paceCruise × γ^run.paceCruiseGammaExp`, capped at `run.paceMax` (app only). Chase camera with weight: 0.18 s positional lag, banking up to 35°, field of view 70° to 95° with speed and boost, a kick on dodge; near-field streaks and motes; landmarks readable from far away; R10 sky and R11 nebulae mounted.
+
 ## 1. The experience
 
 After leaving a system the camera swings from the top-down map to a chase view behind the saucer, and the sky becomes what the crew would really see at their speed: stars crowd toward the direction of travel, turn blue ahead and red behind (`05-relativity-spec.md`). A leg takes 35 to 60 seconds. The player:

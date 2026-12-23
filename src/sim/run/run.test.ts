@@ -10,6 +10,7 @@ import {
   B,
   config,
   cruiseResult,
+  FED,
   makeMap,
   makeSpec,
   nothing,
@@ -34,6 +35,7 @@ function scriptedRun(gainShare: number): { run: RunState; leg: number } {
       w,
       res: { ...run.res, snacks },
       rationsUsed: used,
+      properSeconds: STAGE_SECONDS / cosh(entry.w),
       systemSeconds: STAGE_SECONDS,
     };
     api.applyTransitResult(run, map, spec, transitResult(run, flown), 0, B);
@@ -195,7 +197,10 @@ describe('score', () => {
   });
 });
 
-describe('random runs', () => {
+describe.each([
+  { hunger: 'on', balance: B, endings: ['destroyed', 'starved', 'swallowed', 'won'] },
+  { hunger: 'off', balance: FED, endings: ['destroyed', 'swallowed', 'won'] },
+])('random runs with hunger $hunger', ({ hunger, balance, endings }) => {
   const PHASES = ['map', 'cruise', 'transit', 'upgrade', 'finale', 'ended'];
 
   function check(run: RunState, snacksLimit: number): void {
@@ -217,10 +222,13 @@ describe('random runs', () => {
     for (const key of ['score', 'shipYears', 'galaxyYears', 'distanceLy', 'exitBearing'] as const) {
       rule(Number.isFinite(run[key]), `${key} ${run[key]}`);
     }
-    rule(run.w >= B.run.minW && run.w <= B.run.maxW, `w ${run.w}`);
+    rule(run.w >= balance.run.minW && run.w <= balance.run.maxW, `w ${run.w}`);
     rule(PHASES.includes(run.phase), `phase ${run.phase}`);
     rule((run.phase === 'ended') === (run.status !== 'active'), `${run.phase} but ${run.status}`);
-    rule(run.status !== 'active' || (res.snacks > 0 && res.hull > 0), 'flying on empty');
+    rule(
+      run.status !== 'active' || (res.hull > 0 && (hunger === 'off' || res.snacks > 0)),
+      'flying on empty',
+    );
     rule(
       UPGRADE_IDS.every((id) => run.upgrades[id] >= 0 && run.upgrades[id] <= 3),
       'upgrade level',
@@ -233,8 +241,8 @@ describe('random runs', () => {
     const rng = makeRng(seed);
     const length = rng.pick(['snack', 'full'] as const);
     const difficulty = rng.pick(['appetizer', 'main', 'spicy'] as const);
-    const galaxy = makeMap(api.layerCount(length, B), 3);
-    const run = api.createRun(config({ seed, length, difficulty }), B);
+    const galaxy = makeMap(api.layerCount(length, balance), 3);
+    const run = api.createRun(config({ seed, length, difficulty }), balance);
     // Sims may hand back slightly out-of-range numbers on the last tick, so the ranges overshoot.
     const flown = () => {
       const collected = nothing();
@@ -260,7 +268,7 @@ describe('random runs', () => {
       const snacksBefore = run.res.snacks;
       if (run.phase === 'transit' || run.phase === 'finale') {
         const spec = makeSpec(run.nodeId, rng.chance(0.2) ? 'outpost' : 'sunlike');
-        api.beginTransit(run, spec, rng.int(0, 2), B);
+        api.beginTransit(run, spec, rng.int(0, 2), balance);
         const outcome = rng.pick<TransitOutcome>([
           ...Array<TransitOutcome>(12).fill('exited'),
           ...Array<TransitOutcome>(
@@ -280,16 +288,16 @@ describe('random runs', () => {
           perfects: rng.int(0, 3),
           pickupCount: rng.int(0, 9),
         };
-        api.applyTransitResult(run, galaxy, spec, result, 0, B);
+        api.applyTransitResult(run, galaxy, spec, result, 0, balance);
       } else if (run.phase === 'upgrade') {
         const spec = makeSpec(run.nodeId);
-        const { cards } = api.makeOffer(run, spec, rng, B);
+        const { cards } = api.makeOffer(run, spec, rng, balance);
         const leave = cards.length === 0 || rng.chance(0.2);
-        api.acceptCard(run, leave ? null : rng.int(0, cards.length - 1), B);
+        api.acceptCard(run, leave ? null : rng.int(0, cards.length - 1), balance);
       } else if (run.phase === 'map') {
         const routes = galaxy.nodes.filter((n) => api.canTravel(run, galaxy, n.id));
         api.chooseDestination(run, galaxy, rng.pick(routes).id);
-        api.beginCruise(run, galaxy, B);
+        api.beginCruise(run, galaxy, balance);
       } else {
         const outcome = rng.pick<CruiseOutcome>([
           ...Array<CruiseOutcome>(18).fill('arrived'),
@@ -298,7 +306,7 @@ describe('random runs', () => {
         ]);
         const years = { shipYears: rng.range(0, 3000), galaxyYears: rng.range(500, 7000) };
         const result = { ...flown(), ...years, outcome, entryQuality: rng.float() };
-        api.applyCruiseResult(run, galaxy, cruiseResult(run, result), B);
+        api.applyCruiseResult(run, galaxy, cruiseResult(run, result), balance);
       }
       // Only a kiosk's doggy bag may overfill the pantry. Everything else can just use the extra up.
       const bagged = run.phase === 'upgrade' && run.history.at(-1)!.archetype === 'outpost';
@@ -308,13 +316,13 @@ describe('random runs', () => {
   }
 
   it('2,000 of them stay legal, end, and reach every ending', () => {
-    const endings = new Set<string>();
+    const seen = new Set<string>();
     for (let seed = 0; seed < 2000; seed++) {
       const run = play(seed);
       expect(run.phase).toBe('ended');
-      endings.add(run.status);
+      seen.add(run.status);
     }
-    expect([...endings].sort()).toEqual(['destroyed', 'starved', 'swallowed', 'won']);
+    expect([...seen].sort()).toEqual(endings);
   });
 
   it('replay identically from the same seed', () => {
