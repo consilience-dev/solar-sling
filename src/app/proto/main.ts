@@ -30,7 +30,7 @@ import {
   spentOf,
   toModel,
 } from './adapter';
-import { Approach } from './approach';
+import { Ahead } from './approach';
 import { Coach, Drills } from './coach';
 import { type Command, commandsFor, SHAKES } from './commands';
 import { GhostRace } from './ghost-race';
@@ -70,6 +70,8 @@ const TUNING = {
   edgeToast: 4,
   /** Seconds a card ignores the controller, so that a last dodge does not skip the results. */
   cardGuard: 0.7,
+  /** Stick travel that counts as a press in the delay check. */
+  push: 0.3,
   /** Seconds the end of a flight is left on screen before the card comes up. */
   cardDelay: 0.6,
   /** Frames at the start of a flight that the frame-time figures leave out. */
@@ -190,7 +192,7 @@ class Page {
   private ticks = 0;
   /** The engine alone will not bring the ship through the next ring, and how long ago that was looked at. */
   private isTooLate = false;
-  private readonly approach = new Approach();
+  private readonly ahead = new Ahead();
   private readonly drills = new Drills();
   /** How the race stood at each ring. */
   private readonly splits: Split[] = [];
@@ -266,6 +268,9 @@ class Page {
     });
     window.addEventListener('keydown', resume);
     window.addEventListener('keydown', (e) => this.watchKey(e));
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && this.hud.delay.isOpen) this.hud.closeDelay();
+    });
     window.addEventListener('pointerdown', resume);
     this.hud.showStart(this.settings.engine);
   }
@@ -349,6 +354,7 @@ class Page {
     view.setRoofRules({ ring: settings.ringRoof, free: settings.freeRoof });
     view.setFreeLooks(settings.freeLooks);
     view.setEdgeRush(settings.edgeRush);
+    view.setWorldIsDown(settings.worldIsDown);
   }
 
   /** The camera button: the ring ahead, or free. */
@@ -483,6 +489,7 @@ class Page {
       this.view.setShips([]);
       this.view.setLock(watch.lock.index);
       this.view.setDriftWarning(false);
+      this.view.setAhead({ wisps: [], orbs: [], gates: [] });
       const [x, y] = view ? [view.lookX, view.lookY] : this.controls.look();
       this.view.look(x, y);
       this.view.update(prev, flight, frame, this.events, gaugesOf(flight, this.gauges));
@@ -541,11 +548,11 @@ class Page {
     const { leg } = this.flight;
     const { index } = this.lock;
     const ring = index === GATE ? leg.destination : leg.gates[index]!;
-    this.isTooLate = this.approach.update(
-      this.flight,
-      isFlying && !isFreeFlight(leg) ? ring : null,
-      dt,
-    );
+    const { ahead } = this;
+    const hasRing = !isFreeFlight(leg);
+    ahead.update(isFlying && !this.loading ? this.flight : null, hasRing ? ring : null, dt);
+    this.isTooLate = ahead.isTooLate;
+    this.view.setAhead(ahead.taken);
     this.view.setDriftWarning(this.isTooLate);
   }
 
@@ -619,7 +626,8 @@ class Page {
   frame(dt: number, now: number, draw = true): void {
     this.controls.read(this.held);
     this.followDevice(now);
-    this.command(now);
+    const isChecking = this.checkDelay(dt, now);
+    if (!isChecking) this.command(now);
     const s = this.flight;
     const { watching } = this;
     this.controls.leave(watching ? WATCH_KEYS : this.hud.isResultUp ? RESULT_KEYS : NO_KEYS);
@@ -629,9 +637,11 @@ class Page {
       this.frameWatch(watching, dt, now, draw);
       return;
     }
-    if (this.flying && !this.paused && !this.loading && s.outcome === null) {
+    if (this.flying && !isChecking && !this.paused && !this.loading && s.outcome === null) {
       this.carry += Math.min(dt, TUNING.longestFrame);
-      while (this.carry >= TUNING.step && s.outcome === null) {
+      // The steps go on until they reach past this moment, so that the ship is drawn where it is now. Stopping
+      // before it would draw the ship a step, 8 ms, behind the hands.
+      while (this.carry > 0 && s.outcome === null) {
         this.tick();
         this.carry -= TUNING.step;
       }
@@ -661,7 +671,7 @@ class Page {
     this.heard = this.events.length;
     this.undrawn += dt;
     if (draw && !this.loading) {
-      const alpha = s.outcome === null ? this.carry / TUNING.step : 1;
+      const alpha = s.outcome === null ? 1 + this.carry / TUNING.step : 1;
       const frame = { alpha, dt: this.undrawn, time: now };
       const from = this.prev.seconds;
       this.view.setShips(this.race.ships(from + (s.seconds - from) * alpha));
@@ -679,6 +689,17 @@ class Page {
     this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
     this.hud.showDrills(isFreeFlight(s.leg) && !this.hud.cardUp ? this.drills.done : null);
     this.hud.showKeys(this.controls.seen(), this.controls.stick());
+  }
+
+  /** While the delay check is open every press is a tap, and none flies the ship. */
+  private checkDelay(dt: number, now: number): boolean {
+    const { delay } = this.hud;
+    if (!delay.isOpen) return false;
+    this.controls.commands();
+    const isDown =
+      this.controls.seen().size > 0 || Math.hypot(...this.controls.stick()) > TUNING.push;
+    delay.update(isDown, dt, now, this.view.framesBehind());
+    return true;
   }
 
   private frameMean(): number {
