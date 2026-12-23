@@ -592,9 +592,9 @@ export class Hud {
         'p',
         'lead',
         `${speedText(report.entrySpeed)} to ${speedText(report.endSpeed)} of light speed in ` +
-          `${report.seconds.toFixed(1)} s${report.outcome === 'arrived' ? `, ${timeText(report.seconds, report.par, best)}` : '.'} Rings ${report.gates} of ${report.gatesOf}, ` +
+          `${report.seconds.toFixed(1)} s${report.outcome === 'arrived' ? `, ${timeText(report.seconds, report.par, report.isPractice ? undefined : best)}` : '.'} Rings ${report.gates} of ${report.gatesOf}, ` +
           `gone back for ${report.goneBackFor}, longest chain ${report.longestChain}. Hit ${report.hits} ${report.hits === 1 ? 'time' : 'times'}, ` +
-          `stalled ${report.stalls}.`,
+          `stalled ${report.stalls}.${report.isPractice ? ' Practice: the settings changed on the way, so the time does not count.' : ''}`,
       ),
       el('div', 'buttons', again, next, ...this.freeButton()),
       el('h2', '', 'Three questions, when you have flown enough'),

@@ -153,6 +153,8 @@ class Page {
   private ticks = 0;
   /** This flight has been past the edge, and the player was told what it does. */
   private edgeTold = false;
+  /** The rules changed in the middle of this flight. */
+  private isPractice = false;
   /** Seconds of the best arrival on each course since the page was opened. */
   private readonly best = new Map<number, number>();
   private showFrames = false;
@@ -245,6 +247,7 @@ class Page {
     this.carry = 0;
     this.endedFor = 0;
     this.edgeTold = false;
+    this.isPractice = false;
     this.paused = false;
     this.pointing = { rocket: 0, drive: 0 };
     this.ticks = 0;
@@ -283,9 +286,16 @@ class Page {
     this.hud.toast(lock.isFree ? 'Free camera' : `Camera on ${target}`, now);
   }
 
+  /** Works at once, also in the middle of a flight, but such a flight then counts as practice. */
+  private applyRules(): void {
+    const { outcome, seconds } = this.flight;
+    const isChanged = applySettings(this.settings, this.tuning, this.device);
+    if (isChanged && seconds > 0 && outcome === null) this.isPractice = true;
+  }
+
   private change(settings: Settings): void {
     this.settings = settings;
-    applySettings(settings, this.tuning, this.device);
+    this.applyRules();
     this.setControls();
     this.showCamera();
     this.view.setPicture(settings.picture);
@@ -379,7 +389,7 @@ class Page {
     const status = this.controls.padStatus();
     if (device !== this.device) {
       this.device = device;
-      applySettings(this.settings, this.tuning, device);
+      this.applyRules();
     }
     this.hud.showDevice(device, status);
     const news = this.controls.controllerNews();
@@ -503,6 +513,7 @@ class Page {
       pointing: { ...this.pointing },
       camera: this.settings.camera,
       misses: [...this.lock.misses],
+      isPractice: this.isPractice,
       picture: this.settings.picture,
       device: this.padTicks > this.ticks / 2 ? 'pad' : 'keys',
       turning: turningFor(this.settings, this.device),
@@ -517,7 +528,7 @@ class Page {
     this.controls.release();
     const s = this.flight;
     const before = this.best.get(this.seed);
-    if (s.outcome === 'arrived' && !s.towed) {
+    if (s.outcome === 'arrived' && !s.towed && !this.isPractice) {
       this.best.set(this.seed, Math.min(before ?? s.seconds, s.seconds));
     }
     this.hud.showResults(this.report(), momentum.flightStars(s), before);

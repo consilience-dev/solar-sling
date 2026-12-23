@@ -29,6 +29,7 @@ const report: FlightReport = {
   topSpeed: 0.853,
   pointing: { rocket: 34.26, drive: 0 },
   camera: 'ring',
+  isPractice: false,
   misses: [
     { ring: 1, camera: 'ring' },
     { ring: 3, camera: 'free' },
@@ -66,6 +67,10 @@ describe('results line', () => {
 
   it('shows the decimals of a speed close to light speed', () => {
     expect(reportLine({ ...report, topSpeed: 0.9991 })).toContain('top 99.91%');
+  });
+
+  it('says when the rules were changed in mid-flight', () => {
+    expect(reportLine({ ...report, isPractice: true })).toContain('course 3, practice: ');
   });
 
   it('compares a time with par and with the best one before it', () => {

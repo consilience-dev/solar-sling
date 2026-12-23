@@ -120,4 +120,14 @@ describe('settings', () => {
     expect(sliderValues(DEFAULTS)).not.toHaveProperty('swivelSpeed');
     expect(sliderValues({ ...DEFAULTS, swivelSpeed: 6 })).toMatchObject({ swivelSpeed: 6 });
   });
+
+  it('say whether they changed the rules of the flight, by a slider or by another device', () => {
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings(DEFAULTS, tuning, 'keys');
+    expect(applySettings(DEFAULTS, tuning, 'keys')).toBe(false);
+    expect(applySettings({ ...DEFAULTS, camera: 'free', fov: 90 }, tuning, 'keys')).toBe(false);
+    expect(applySettings({ ...DEFAULTS, thrust: 200 }, tuning, 'keys')).toBe(true);
+    applySettings(DEFAULTS, tuning, 'keys');
+    expect(applySettings(DEFAULTS, tuning, 'pad')).toBe(true);
+  });
 });
