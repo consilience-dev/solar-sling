@@ -238,7 +238,9 @@ describe('simple plans', () => {
       gains.push(s.w - ENTRY.w);
     }
     gains.sort((a, b) => a - b);
-    console.log(`simple: promised ${promise}, flown ${gains[0]} ${gains[10]} ${gains[100]}`);
+    // The promise is made from the corners of the timing error, so flights in between may differ a little.
+    expect(gains[0]).toBeGreaterThan(promise - 0.01);
+    expect(gains[gains.length / 2]).toBeGreaterThan(promise);
   });
 });
 
