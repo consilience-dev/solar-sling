@@ -12,6 +12,7 @@ import type {
 } from '@/contracts';
 import { ShipMode } from '@/contracts';
 import { clamp, sinh } from '@/core/dmath';
+import { mod } from '../mods';
 import { BODY_STRIDE, writeBodies } from './bodies';
 
 const TUNING = {
@@ -39,6 +40,11 @@ export interface SimState extends TransitState {
   _scoopGain: Float64Array;
   /** Rapidity of a release now, before the `maxW` clamp. Valid while tethered. */
   _wFree: number;
+  /** Perks: free bounces left, seconds of line pull left, and the ring being surfed with its deepest point. */
+  _ricochets: number;
+  _pullTimer: number;
+  _surfBody: number;
+  _surfDepth: number;
   /** sinh of the rapidity floor and cap. */
   _pMin: number;
   _pMax: number;
@@ -126,6 +132,10 @@ function blank(spec: SystemSpec, stats: ShipStats, balance: BalanceConfig): SimS
     _scoopTicks: new Float64Array(bodies),
     _scoopGain: new Float64Array(bodies),
     _wFree: 0,
+    _ricochets: 0,
+    _pullTimer: 0,
+    _surfBody: -1,
+    _surfDepth: 0,
     _pMin: 0,
     _pMax: 0,
   };
@@ -148,6 +158,7 @@ export function create(
   s.w = clamp(entry.w, balance.run.minW, balance.run.maxW);
   s.py = clamp(sinh(s.w), s._pMin, s._pMax);
   s.bumpersLeft = stats.bumpers;
+  s._ricochets = mod(stats, 'ricochet');
   s.res.fuel = clamp(res.fuel, 0, stats.maxFuel);
   // Not capped: a kiosk's doggy bag may hold more than the pantry, and it lasts until it is eaten.
   s.res.snacks = Math.max(0, res.snacks);
@@ -236,6 +247,10 @@ export function copyInto(target: TransitState, source: TransitState): void {
   dst._scoopTicks = copyArray(dst._scoopTicks, src._scoopTicks);
   dst._scoopGain = copyArray(dst._scoopGain, src._scoopGain);
   dst._wFree = src._wFree;
+  dst._ricochets = src._ricochets;
+  dst._pullTimer = src._pullTimer;
+  dst._surfBody = src._surfBody;
+  dst._surfDepth = src._surfDepth;
   dst._pMin = src._pMin;
   dst._pMax = src._pMax;
 }
@@ -308,5 +323,7 @@ export function hash(state: TransitState): number {
   h = mixAll(h, s._flareHit);
   h = mixAll(h, s._scoopTicks);
   h = mixAll(h, s._scoopGain);
+  // Only ships with perks have mods, so replays without them keep their hash.
+  if (s.stats.mods) h = mixAll(h, [s._ricochets, s._pullTimer, s._surfBody, s._surfDepth]);
   return h >>> 0;
 }

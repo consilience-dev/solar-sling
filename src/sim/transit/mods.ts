@@ -1,0 +1,95 @@
+/** What the perks that change how the ship plays do in Transit (07-economy §4). Every hook is a no-op without its perk. */
+import { DT, ShipMode } from '@/contracts';
+import { exp, hypot, log } from '@/core/dmath';
+import { mod } from '../mods';
+import { BODY_STRIDE, X, Y } from './bodies';
+import { clampWRel, findAnchor, reelTo, setRapidity } from './motion';
+import type { SimState } from './state';
+
+const TUNING = {
+  /** Afterburner: the line comes in over this many seconds, so that the ship glides past pickups instead of jumping. */
+  pullSeconds: 0.2,
+  /** Solar Sail: rapidity from being hit by a flare. */
+  flareKick: 0.08,
+  /** Solar Sail: rapidity per second at the surface of a hot body, falling to zero at the edge of its heat zone. */
+  heatPush: 0.08,
+  /** Gravity Surfer: share of the kick for grazing the ring. The rest is earned by passing closer. */
+  surfEdgeShare: 0.4,
+  /** Timers below this are rounding left over from counting down in steps of DT. */
+  timerSlack: 1e-9,
+};
+
+/** Speeds the ship up along its path, on a tether as faster swinging. */
+function push(s: SimState, dw: number): void {
+  if (s.mode === ShipMode.Tethered) {
+    s.tWRel = clampWRel(s, s.tWRel + dw);
+    return;
+  }
+  const before = s.w;
+  setRapidity(s, before + dw);
+  s.dwGained += s.w - before;
+}
+
+/** Whipcrack: rapidity that a perfect release adds on top of the sling. */
+export const whipGain = (s: SimState): number => mod(s.stats, 'whip') * s.windUp;
+
+/** Ricochet Plating: true when this bounce is free. Uses the charge up. */
+export function ricochets(s: SimState): boolean {
+  if (s._ricochets <= 0 || s.invuln > 0) return false;
+  s._ricochets -= 1;
+  return true;
+}
+
+/** Afterburner: a boost on the tether starts pulling the line in. */
+export function startPull(s: SimState): void {
+  if (mod(s.stats, 'after') > 0) s._pullTimer = TUNING.pullSeconds;
+}
+
+/** Afterburner: one tick of the pull, down to the promised share of the line after `pullSeconds`. */
+export function pullLine(s: SimState): void {
+  if (s._pullTimer <= 0) return;
+  const left = s._pullTimer - DT;
+  s._pullTimer = left > TUNING.timerSlack ? left : 0;
+  const share = 1 - mod(s.stats, 'after');
+  reelTo(s, s.tRadius * exp((log(share) * DT) / TUNING.pullSeconds));
+}
+
+/** Solar Sail: rides a flare instead of being burned by it. Returns false without the perk. */
+export function rideFlare(s: SimState): boolean {
+  const sail = mod(s.stats, 'sail');
+  if (sail <= 0) return false;
+  push(s, sail * TUNING.flareKick);
+  return true;
+}
+
+/** Solar Sail: starlight pushes harder the deeper the ship is in a heat zone (0 to 1). The heat still builds. */
+export function rideLight(s: SimState, depth: number): void {
+  const sail = mod(s.stats, 'sail');
+  if (sail > 0) push(s, sail * TUNING.heatPush * depth * DT);
+}
+
+/** Gravity Surfer: call on every free tick. Pays when the ship leaves a ring it crossed without grabbing. */
+export function surf(s: SimState): void {
+  const strength = mod(s.stats, 'surf');
+  if (strength <= 0) return;
+  if (s._surfBody < 0) {
+    const body = findAnchor(s);
+    // A ring the ship is still leaving after a swing does not count.
+    if (body < 0 || body === s.sweepBody) return;
+    s._surfBody = body;
+    s._surfDepth = 0;
+  }
+  const o = s._surfBody * BODY_STRIDE;
+  const ring = s.spec.bodies[s._surfBody]!.anchor!.ringRadius * s.stats.anchorRingMul;
+  const depth = 1 - hypot(s.x - s._bodies[o + X]!, s.y - s._bodies[o + Y]!) / ring;
+  if (depth >= 0) {
+    s._surfDepth = Math.max(s._surfDepth, depth);
+    return;
+  }
+  s._surfBody = -1;
+  const { surfEdgeShare } = TUNING;
+  const kick = strength * (surfEdgeShare + (1 - surfEdgeShare) * s._surfDepth);
+  push(s, kick);
+  // Passing close is flying skill like a sling, so it counts for the medal.
+  s.dwEarned += kick;
+}

@@ -2,9 +2,11 @@
 import type { TransitInput, TransitState } from '@/contracts';
 import { C_SU, DT, ShipMode } from '@/contracts';
 import { clamp, cos, sin } from '@/core/dmath';
+import { mod } from '../mods';
 import { writeBodies } from './bodies';
 import { collectPickups, dock, scoop } from './collect';
 import { applyHazards, collideBodies, die, updateHeat } from './damage';
+import { surf } from './mods';
 import {
   advanceTether,
   engage,
@@ -15,6 +17,7 @@ import {
   isUsedUp,
   refreshRelease,
   release,
+  sailFactor,
   settleSpeed,
   sumFields,
 } from './motion';
@@ -120,12 +123,14 @@ function tryEngage(s: SimState, anchor: boolean, pressed: boolean): boolean {
 }
 
 function flyFree(s: SimState, steerInput: number): void {
-  sumFields(s.spec, s._bodies, s.x, s.y, s.t);
+  sumFields(s.spec, s._bodies, s.x, s.y, s.t, mod(s.stats, 'sail'));
   const steer = clamp(steerInput, -1, 1);
   if (steer !== 0 && s.stun === 0 && s.res.fuel > 0) steerShip(s, steer);
-  s.px = (s.px + fieldSum.ax * DT) * fieldSum.keep;
-  s.py = (s.py + fieldSum.ay * DT) * fieldSum.keep;
+  const sailed = sailFactor(s.px, s.py);
+  s.px = (s.px * sailed + fieldSum.ax * DT) * fieldSum.keep;
+  s.py = (s.py * sailed + fieldSum.ay * DT) * fieldSum.keep;
   settleSpeed(s);
+  surf(s);
   const move = (C_SU * DT) / Math.sqrt(1 + s.px * s.px + s.py * s.py);
   s.x += s.px * move;
   s.y += s.py * move;

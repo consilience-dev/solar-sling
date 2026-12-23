@@ -255,6 +255,69 @@ const ICONS: Record<string, ComponentChildren> = {
       <circle class="wf" cx="32" cy="36" r="3" />
     </>
   ),
+  whipcrack: (
+    <>
+      <circle class="f s" cx="12" cy="46" r="7" />
+      <path class="s" d="M17 41C30 30 12 18 26 12c12-5 16 8 21 14" />
+      <path class="b" d="M53 34l-10-5 8-7z" />
+      <path class="w" d="M44 42l4 7M52 43l6 3M36 45l-1 8" />
+    </>
+  ),
+  winchMotor: (
+    <>
+      <rect class="f s" x="8" y="16" width="26" height="28" rx="5" />
+      <path class="s" d="M4 12v36M38 12v36" />
+      <path class="w" d="M15 17v26M21 17v26M27 17v26" />
+      <path class="s" d="M38 30h12" />
+      <path class="b" d="M42 30l9-7v14z" />
+    </>
+  ),
+  flywheel: (
+    <>
+      <circle class="f s" cx="30" cy="30" r="19" />
+      <circle class="b" cx="30" cy="30" r="5" />
+      <path class="w" d="M30 25V12M34.500 32.500l11 6.500M25.500 32.500l-11 6.500" />
+      <path class="s" d="M50 12a27 27 0 0 1 7 18M10 48a27 27 0 0 1-7-18" />
+      <path class="b" d="M44 6l10 3-7 7zM16 54L6 51l7-7z" />
+    </>
+  ),
+  afterburner: (
+    <>
+      <circle class="f s" cx="45" cy="14" r="8" />
+      <path class="s dash" d="M39 20L28 31" />
+      <path class="f s" d="M17 27h13v13L20 44l-7-7z" />
+      <path class="b" d="M14 38l5 5-13 12z" />
+      <path class="w" d="M34 39l8-8M42 38v-7h-7" />
+    </>
+  ),
+  ricochetPlating: (
+    <>
+      <path class="f" d="M4 44q26-12 52 0v12H4z" />
+      <path class="s" d="M4 44q26-12 52 0" />
+      <path class="s dash" d="M8 9l20 25" />
+      <path class="s" d="M32 34l14-18" />
+      <path class="b" d="M53 7l-2 14-10-8z" />
+      <path class="w thin" d="M22 28l-5 2M30 27v-6M38 32l5 1" />
+    </>
+  ),
+  solarSail: (
+    <>
+      <circle class="b" cx="8" cy="30" r="6" />
+      <path class="w" d="M18 20l6-3M19 30h7M18 40l6 3" />
+      <path class="f s" d="M31 7c17 8 17 38 0 46 6-15 6-31 0-46z" />
+      <path class="s thin" d="M36 30h18" />
+      <path class="b" d="M48 25l9 5-9 5z" />
+    </>
+  ),
+  gravitySurfer: (
+    <>
+      <circle class="f s" cx="27" cy="42" r="10" />
+      <circle class="s dash" cx="27" cy="42" r="17" />
+      <path class="s" d="M4 24c12 6 24 4 32-3l10-8" />
+      <path class="b" d="M55 6l-5 13-8-9z" />
+      <path class="w thin" d="M10 15h9M18 9h8" />
+    </>
+  ),
   longLine: (
     <>
       <circle class="f s" cx="13" cy="47" r="7" />

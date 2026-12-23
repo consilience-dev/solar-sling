@@ -342,6 +342,41 @@ export const PERKS: readonly PerkText[] = [
   { id: 'haggler', name: 'Haggler', description: 'Upgrades cost less.' },
   // Perks that change how the ship plays.
   {
+    id: 'whipcrack',
+    name: 'Whipcrack',
+    description: 'Let go at the perfect moment and the line cracks like a whip.',
+  },
+  {
+    id: 'winchMotor',
+    name: 'Winch Motor',
+    description: 'The line comes in fast. Good reflexes recommended.',
+  },
+  {
+    id: 'flywheel',
+    name: 'Flywheel',
+    description: 'Winding up gives you more speed, and the line overheats sooner.',
+  },
+  {
+    id: 'afterburner',
+    name: 'Afterburner',
+    description: 'Boost in the middle of a swing to yank yourself in close.',
+  },
+  {
+    id: 'ricochetPlating',
+    name: 'Ricochet Plating',
+    description: 'Bounce off a planet on purpose. The first one in each system is free.',
+  },
+  {
+    id: 'solarSail',
+    name: 'Solar Sail',
+    description: 'Flares and stellar wind carry you forward. Stars still run hot.',
+  },
+  {
+    id: 'gravitySurfer',
+    name: 'Gravity Surfer',
+    description: 'Skim past a planet without grabbing it. The closer, the better.',
+  },
+  {
     id: 'longLine',
     name: 'Long Line',
     description: 'Grab from farther out for wide, sweeping swings. The winch takes its time.',

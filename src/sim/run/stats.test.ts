@@ -38,12 +38,19 @@ const PERK_EFFECTS: Record<string, Partial<ShipNumbers>> = {
   coldFusion: { fuelUseMul: 0.8 },
   heatSink: { heatMul: 0.75 },
   oneMoreLine: { maxBoost: 4 },
+  winchMotor: { reelMul: 1.4 },
+  flywheel: { windMul: 1.3, maxTetherAngle: 0.85 * 3 * Math.PI },
   longLine: { anchorRingMul: 1.2, reelMul: 0.8 },
   coldLine: { maxTetherAngle: 5 * Math.PI },
 };
 
 /** Perks that the sims act on by name. */
 const PERK_MODS: Record<string, Mods> = {
+  whipcrack: { whip: 0.25 },
+  afterburner: { after: 0.25 },
+  ricochetPlating: { ricochet: 1 },
+  solarSail: { sail: 1 },
+  gravitySurfer: { surf: 0.04 },
   cometTail: { tail: 4 },
   doubleDodge: { dodge2: 1 },
   wreckingBall: { wreck: 0.03 },

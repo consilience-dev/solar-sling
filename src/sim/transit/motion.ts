@@ -4,6 +4,7 @@ import { C_SU, DT, ShipMode } from '@/contracts';
 import { asinh, atan2, atanh, clamp, cos, hypot, log, sin, sinh, TAU, tanh } from '@/core/dmath';
 import { addVel, betaOfP, pOfBeta, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, PULSE, VX, VY, X, Y } from './bodies';
+import { pullLine, startPull, whipGain } from './mods';
 import type { SimState } from './state';
 import { type ReelStats, reelTuning } from './v7';
 
@@ -70,12 +71,16 @@ export function loseRapidity(s: SimState, fraction: number): void {
   }
 }
 
-const clampWRel = (s: SimState, w: number): number => clamp(w, TUNING.minWRel, s.balance.run.maxW);
+export const clampWRel = (s: SimState, w: number): number =>
+  clamp(w, TUNING.minWRel, s.balance.run.maxW);
 
 /* ---------- force fields ---------- */
 
-/** Result of `sumFields`: acceleration of the proper velocity, and the factor left after drag. */
-export const fieldSum = { ax: 0, ay: 0, keep: 1 };
+/**
+ * Result of `sumFields`: acceleration of the proper velocity, the factor left after drag, and the
+ * acceleration along the ship's own path that a solar sail makes of the wind.
+ */
+export const fieldSum = { ax: 0, ay: 0, keep: 1, along: 0 };
 
 export function sumFields(
   spec: SystemSpec,
@@ -83,10 +88,12 @@ export function sumFields(
   x: number,
   y: number,
   t: number,
+  sail = 0,
 ): void {
   let ax = 0;
   let ay = 0;
   let keep = 1;
+  let along = 0;
   const fields = spec.fields;
   for (let i = 0; i < fields.length; i++) {
     const f = fields[i]!;
@@ -101,6 +108,10 @@ export function sumFields(
         break;
       case 'wind':
         if (d < f.radius) push = f.strength * (1 - d / f.radius);
+        if (sail > 0) {
+          along += sail * push;
+          push = 0;
+        }
         break;
       case 'drag':
         if (d >= f.inner && d <= f.outer) keep *= 1 - f.k * DT;
@@ -119,7 +130,12 @@ export function sumFields(
   fieldSum.ax = ax;
   fieldSum.ay = ay;
   fieldSum.keep = keep;
+  fieldSum.along = along;
 }
+
+/** What `fieldSum.along` multiplies the proper velocity by in one tick. Call after `sumFields`. */
+export const sailFactor = (px: number, py: number): number =>
+  fieldSum.along > 0 ? 1 + (fieldSum.along * DT) / hypot(px, py) : 1;
 
 /* ---------- tether ---------- */
 
@@ -185,6 +201,8 @@ export function engage(s: SimState, body: number): void {
   }
   s.windUp = 0;
   s.sweepBody = -1;
+  s._pullTimer = 0;
+  s._surfBody = -1;
   s.tWIn = s.w;
   s.tBody = body;
   s.mode = ShipMode.Tethered;
@@ -260,6 +278,7 @@ export function advanceTether(s: SimState, reelInput: number): void {
     s.tRadius -= decay.rate * depth * DT;
   }
   reel(s, reelInput);
+  pullLine(s);
   const turn = ((C_SU * tanh(s.tWRel)) / s.tRadius) * DT;
   s.tAngle += s.tDir * turn;
   s.tSweep += turn;
@@ -288,14 +307,16 @@ function gradeSling(s: SimState, dw: number): SlingQuality {
 
 /** Lets go. p, w and bearing already hold the release state. */
 export function release(s: SimState, forced: boolean): void {
+  const quality = gradeSling(s, s.w - s.tWIn);
+  const whip = quality === 'perfect' && !forced ? whipGain(s) : 0;
+  if (whip > 0) setRapidity(s, s.w + whip);
   const dw = s.w - s.tWIn;
   s.bestSling = Math.max(s.bestSling, dw);
   if (dw > 0) s.dwGained += dw;
-  s.dwEarned += Math.max(0, s._wFree - s.tWIn);
+  s.dwEarned += Math.max(0, s._wFree + whip - s.tWIn);
   s.cooldown = s.balance.transit.tetherCooldown;
   s.sweepBody = s.tBody;
   s.mode = ShipMode.Free;
-  const quality = gradeSling(s, dw);
   if (quality === 'perfect') s.perfects += 1;
   s.events.push({
     type: 'tetherRelease',
@@ -335,6 +356,7 @@ export function fireBoost(s: SimState): void {
     const before = s.tWRel;
     s.tWRel = clampWRel(s, before + s.stats.boostDw * oberth);
     dw = s.tWRel - before;
+    startPull(s);
   } else {
     const before = s.w;
     setRapidity(s, before + s.stats.boostDw);
