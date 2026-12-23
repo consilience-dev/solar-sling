@@ -46,7 +46,6 @@ const { values: options } = parseArgs({
     length: { type: 'string', default: 'snack' },
     seed0: { type: 'string', default: '1' },
     out: { type: 'string', default: 'out/balance' },
-    lead: { type: 'string', default: 'Infinity' },
     set: { type: 'string', multiple: true, default: [] },
   },
 });
@@ -56,9 +55,7 @@ if (isMainThread) await main();
 else {
   parentPort!.on('message', ({ config, profile }: Job) => {
     const content = fixtureContent(balance);
-    parentPort!.postMessage(
-      playRun(config, profiles[profile]!, content, balance, Number(options.lead)),
-    );
+    parentPort!.postMessage(playRun(config, profiles[profile]!, content, balance));
   });
 }
 
@@ -99,7 +96,7 @@ async function main(): Promise<void> {
   );
   await Promise.all(work);
 
-  const tried = [...options.set, ...(options.lead === 'Infinity' ? [] : [`lead ${options.lead}`])];
+  const tried = options.set;
   const changes = tried.map((t) => `, ${t}`).join('');
   const text = report(`Balance: ${options.length}, ${options.difficulty}${changes}`, traces);
   mkdirSync(options.out, { recursive: true });
