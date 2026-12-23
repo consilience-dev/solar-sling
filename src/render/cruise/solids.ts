@@ -248,7 +248,10 @@ export class CruiseSolids {
     this.fragments.length = kept;
   }
 
-  /** Rocks behind the ship keep clear of `eye`, if it is given. */
+  /**
+   * With `eye`, the place of the camera, the flight may go any way: nothing is left out behind the ship,
+   * and rocks between the camera and the ship make room.
+   */
   update(s: CruiseState, pose: CruisePose, time: number, dt: number, eye?: Vector3): void {
     for (const pool of this.pools) pool.count = 0;
     for (const o of this.solids) {
@@ -256,17 +259,20 @@ export class CruiseSolids {
       const gone = o.kind !== 3 && taken[o.source];
       const p = this.at.set(o.x, o.y, o.z);
       if (o.kind === 0) hazardAt(s.leg.hazards[o.source]!, pose.t, p).setZ(-p.z);
-      const ahead = pose.position.z - p.z;
-      if (gone || ahead > TUNING.ahead || ahead < -TUNING.behind) continue;
+      let ahead = pose.position.z - p.z;
+      if (gone || ahead > TUNING.ahead || (!eye && ahead < -TUNING.behind)) continue;
+      // How far past the ship, as the camera looks at it.
+      const past = eye ? this.pastShip(p, pose.position, eye) : 0;
+      if (eye) ahead = p.distanceTo(eye);
       const far = o.kind === 0 && o.size < ahead * TUNING.far.below;
       const pool = this.pools[far ? FAR_ROCKS : o.kind]!;
       const i = pool.next();
       if (i < 0) continue;
       let { size } = o;
-      if (eye && o.kind === 0 && ahead < 0) {
+      if (eye && o.kind === 0 && past < 0) {
         const { radii, over } = TUNING.passed;
         const room = Math.min(1, p.distanceTo(eye) / (radii * size));
-        size *= 1 - (1 - room) * Math.min(1, -ahead / over);
+        size *= 1 - (1 - room) * Math.min(1, -past / over);
       }
       pool.array(0).set([p.x, p.y, p.z, size], i * 4);
       const spin = o.kind === 3 ? TUNING.wreckSpin : 1;
@@ -275,6 +281,13 @@ export class CruiseSolids {
     }
     this.drawFragments(dt);
     for (const pool of this.pools) pool.upload();
+  }
+
+  private pastShip(p: Vector3, ship: Vector3, eye: Vector3): number {
+    const { x, y, z } = ship;
+    const [dx, dy, dz] = [x - eye.x, y - eye.y, z - eye.z];
+    const dot = (p.x - x) * dx + (p.y - y) * dy + (p.z - z) * dz;
+    return dot / Math.max(1e-6, Math.hypot(dx, dy, dz));
   }
 
   dispose(): void {

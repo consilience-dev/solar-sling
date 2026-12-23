@@ -21,10 +21,10 @@ const TUNING = {
   /** How fast it streams out of the engine, cu/s. With `life` this is the length. */
   speed: 34,
   /**
-   * The ribbon flies along with the ship, because the ship covers its own length forty times a second.
-   * It keeps this much of the drift, so a drifting ship leaves it slanting.
+   * The ribbon flies along with the ship, because the ship covers its own length many times a second.
+   * It keeps this much of the speed, so it bends a little toward where the ship came from.
    */
-  carry: 0.86,
+  carry: 0.95,
   tail: 2.4,
   /** Of the light, by what the engine does. */
   coast: { life: 0.22, gain: 0.55, width: 0.45 },
@@ -111,7 +111,6 @@ export class BoostTrail {
           ? TUNING.thrust
           : TUNING.coast;
       const v = pose.velocity.clone().multiplyScalar(TUNING.carry);
-      v.z = pose.velocity.z;
       v.addScaledVector(pose.push, -TUNING.speed);
       const p = pose.position.clone().addScaledVector(pose.push, -TUNING.tail);
       points.unshift({ p, v, color: kicked ? BOOST : FIRE, gain, width, life, age: 0 });

@@ -24,8 +24,16 @@ const TUNING = {
   /** The engine glows even when idle, so that front and back differ. */
   engine: { size: 1.7, idle: 0.35, full: 1.6 },
   orb: { look: 2200, size: 10 },
-  /** Air rushing past at speed, along the drift and not along the nose. */
-  wind: { count: 34, near: 6, far: 20, span: 90, back: 26, length: 0.045, gain: 0.7, width: 0.045 },
+  /** Things to collect fade out this close to the ship, cu. */
+  touch: 14,
+  /**
+   * The stream that carries ship, rocks and rings between the stars. It rushes by at the cruise speed,
+   * far from the ship, also when the ship stands still among the rocks. `speed` is in cu/s at light speed.
+   */
+  wind: {
+    ...{ count: 44, near: 55, far: 190, span: 620, back: 240 },
+    ...{ speed: 900, length: 0.05, gain: 0.8, width: 0.16 },
+  },
   hit: { sparks: 40, speed: 60, life: 0.8 },
   pop: { sparks: 12, speed: 20, life: 0.4 },
 };
@@ -33,6 +41,9 @@ const FIRE = new Color(0.45, 0.75, 1);
 const CORE = new Color(1, 0.95, 0.8);
 const EMBER = new Color(1, 0.45, 0.14);
 const AIR = new Color(0.62, 0.86, 1);
+
+/** Along the leg, in world axes. */
+const STREAM = new Vector3(0, 0, -1);
 
 interface Bit {
   kind: number;
@@ -122,7 +133,7 @@ export class FlightFx {
   draw(leg: FlightLeg, s: FlightState, pose: FlightPose, time: number, dt: number): void {
     const { plume, exhaust, engine, orb } = TUNING;
     const { sparks, side, lift, at } = this;
-    const { push: nose, position, velocity } = pose;
+    const { push: nose, position } = pose;
     side.crossVectors(nose, pose.up);
     if (side.lengthSq() < 0.01) side.crossVectors(nose, at.set(0, 0, 1));
     side.normalize();
@@ -169,35 +180,35 @@ export class FlightFx {
 
     leg.wisps.forEach((o, i) => {
       const { look, size, gain } = TUNING.wisp;
-      const ahead = o.z - s.z;
-      if (s.wispTaken[i] || ahead < -6 || ahead > look) return;
-      const fade = Math.min(1, (look - ahead) / 500, (ahead + 6) / 14);
+      const away = position.distanceTo(at.set(o.x, o.y, -o.z));
+      if (s.wispTaken[i] || away > look) return;
+      const fade = Math.min(1, (look - away) / 500, away / TUNING.touch);
       const seed = (i * 0.37) % 1;
       sparks.add(Spark.Wisp, o.x, o.y, -o.z, size, GAME_COLORS.fuel, gain * fade, 0, seed);
     });
 
     leg.orbs.forEach((o, i) => {
-      const ahead = o.z - s.z;
-      if (s.orbTaken[i] || ahead < -6 || ahead > orb.look) return;
+      const away = position.distanceTo(at.set(o.x, o.y, -o.z));
+      if (s.orbTaken[i] || away > orb.look) return;
       const { size } = orb;
-      const fade = Math.min(1, (orb.look - ahead) / 500, (ahead + 6) / 14);
+      const fade = Math.min(1, (orb.look - away) / 500, away / TUNING.touch);
       sparks.add(Spark.Glow, o.x, o.y, -o.z, size * 1.8, BOOST, 0.9 * fade);
       sparks.add(Spark.Bloom, o.x, o.y, -o.z, size, BOOST, 1.6 * fade, 0, 0.3);
     });
 
-    const speed = velocity.length();
+    const speed = TUNING.wind.speed * Math.tanh(pose.w);
     this.travelled += speed * dt;
     const { wind } = TUNING;
-    side.crossVectors(pose.course, at.set(0, 1, 0)).normalize();
-    lift.crossVectors(side, pose.course);
+    side.set(1, 0, 0);
+    lift.set(0, 1, 0);
     for (const { angle, radius, phase } of this.wind) {
       const k = (((phase - this.travelled / wind.span) % 1) + 1) % 1;
       at.copy(position)
         .addScaledVector(side, Math.cos(angle) * radius)
         .addScaledVector(lift, Math.sin(angle) * radius)
-        .addScaledVector(pose.course, k * wind.span - wind.back);
-      const gain = wind.gain * Math.sin(k * Math.PI) * Math.min(1, speed / 250);
-      this.streak(at, pose.course, wind.length * speed, wind.width, AIR, gain);
+        .addScaledVector(STREAM, k * wind.span - wind.back);
+      const gain = wind.gain * Math.sin(k * Math.PI) * Math.tanh(pose.w);
+      this.streak(at, STREAM, wind.length * speed, wind.width, AIR, gain);
     }
 
     this.bits = this.bits.filter((b) => {

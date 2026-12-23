@@ -43,9 +43,10 @@ export class StandIn {
     s.x = pose.position.x;
     s.y = pose.position.y;
     s.z = -pose.position.z;
-    s.nx = pose.course.x;
-    s.ny = pose.course.y;
-    s.nz = -pose.course.z;
+    // The stream between the stars runs along the leg, whichever way the ship moves in it.
+    s.nx = 0;
+    s.ny = 0;
+    s.nz = 1;
     s.w = pose.w;
     s.t = pose.t;
     s.hazardFlag.set(curr.rockHit);

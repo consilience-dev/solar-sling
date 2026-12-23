@@ -18,11 +18,12 @@ import { createPose, interpolatePose } from '../cruise/pose';
 import { CruiseSolids } from '../cruise/solids';
 import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
-import { type CameraMode, FlightCamera } from './camera';
+import { type CameraMode, type CameraSettings, FlightCamera } from './camera';
 import { FlightFx } from './fx';
 import { FlightHud } from './hud';
 import { Labels } from './labels';
 import { createFlightPose, interpolateFlight } from './pose';
+import { firstRing, ringAt } from './rings';
 import { TumblingShip } from './ship';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
@@ -31,7 +32,9 @@ type FlightEvent = momentum.FlightEvent;
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
 
-export type { CameraMode };
+export { CAMERA_SETTINGS } from './camera';
+export { DESTINATION } from './rings';
+export type { CameraMode, CameraSettings };
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -43,6 +46,15 @@ export interface FlightView extends SceneSource {
     events: readonly FlightEvent[],
   ): void;
   setCamera(mode: CameraMode): void;
+  /**
+   * The ring that the ring camera looks at and that is marked: its index in `leg.gates`, or -1 for the
+   * destination. Until the first call it is the first ring that is still to be taken.
+   */
+  setLock(ring: number): void;
+  /** The right stick, each -1 to 1, right and up positive. The view springs back at 0, 0. */
+  setLook(x: number, y: number): void;
+  /** Any of the values in `CAMERA_SETTINGS`. */
+  setCameraSettings(settings: Partial<CameraSettings>): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
   cameraAxes(): { right: momentum.Dir; up: momentum.Dir };
   /** A rock has the red ring: the present drift leads into it. */
@@ -68,6 +80,9 @@ export function createFlightView(host: ViewHost): FlightView {
   const old = createPose();
   const velocity = new Vector3();
   const target = new Vector3();
+  /** What the page asked for, and what the camera last looked at. */
+  let asked: number | null = null;
+  let lock: number | null = null;
   let parts: Awaited<ReturnType<typeof build>> | null = null;
 
   function build(leg: FlightLeg, maxHull: number) {
@@ -123,6 +138,7 @@ export function createFlightView(host: ViewHost): FlightView {
       unload();
       parts = build(leg, maxHull);
       chase.reset();
+      asked = lock = null;
     },
 
     update(prev, curr, frame, events) {
@@ -142,15 +158,18 @@ export function createFlightView(host: ViewHost): FlightView {
           chase.jolt(TUNING.jolt.boost);
         }
       }
-      const { destination: d } = leg;
-      target.set(d.x, d.y, -d.z);
+      const wanted = asked ?? firstRing(leg, curr);
+      if (lock !== null && lock !== wanted && chase.mode === 'ring') chase.swing();
+      lock = wanted;
+      const ring = ringAt(leg, lock);
+      target.set(ring.x, ring.y, -ring.z);
       chase.update(pose, target, curr.thrusting, dt, time, ctx.quality.shake);
 
-      // The sky bends along the course, not along the nose.
+      // The sky bends along the stream that carries everything, not along the ship's own way in it.
       const beta = Math.tanh(pose.w);
       setRelativity(
         ctx.shared,
-        velocity.copy(pose.course).multiplyScalar(beta),
+        velocity.set(0, 0, -beta),
         camera.position,
         ctx.quality.exactBeaming,
       );
@@ -162,6 +181,8 @@ export function createFlightView(host: ViewHost): FlightView {
       interpolatePose(state, state, 1, old);
       const { paletteFrom, paletteTo } = parts.spec.backdrop;
       post.lift.lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress);
+      // The dust stands still among the rocks, so it shows the ship's own way.
+      old.heading.copy(pose.course);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);
@@ -172,11 +193,18 @@ export function createFlightView(host: ViewHost): FlightView {
       trail.update(pose, curr.thrusting, camera.position, dt);
       ship.update(curr, pose, camera, time, dt);
       hud.handle(events, dt);
-      hud.draw(leg, curr, pose, camera, time);
+      hud.draw(leg, curr, pose, camera, time, lock);
     },
 
     setCamera(mode) {
       chase.mode = mode;
+    },
+    setLock(ring) {
+      asked = ring;
+    },
+    setLook: (x, y) => chase.setLook(x, y),
+    setCameraSettings(settings) {
+      Object.assign(chase.settings, settings);
     },
     cameraAxes: () => chase.axes(),
     rockAhead: () => parts?.hud.threatened ?? false,
