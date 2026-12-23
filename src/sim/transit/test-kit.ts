@@ -30,7 +30,7 @@ const PINNED = {
     steerFuelPerSecond: 12,
     reelAuto: 0.3,
     reelK: 0.5,
-    windK: 0.1,
+    windK: 0.6,
     windKeep: WIND_KEEP,
     ...COLLECT,
   },
