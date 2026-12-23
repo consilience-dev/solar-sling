@@ -75,9 +75,11 @@ describe('flying the generated legs', () => {
   }, () => {
     const least = balance.run.start.hull + balance.difficulty.spicy.hullBonus;
     // Maps whose first leg used to cost three hull points.
-    const worst = [84, 112, 129, 131, 159].flatMap((seed) =>
-      casesOf(mapOf(seed, seed % 2 ? 'snack' : 'full')),
-    );
+    const worst = [
+      ...[84, 112, 129, 131, 159].map((seed) => mapOf(seed, seed % 2 ? 'snack' : 'full')),
+      // A burning cloud between two rocks, a bounce off a body, and rocks that come later than on paper.
+      ...[28, 30, 84, 93, 120].map((seed) => mapOf(seed, 'snack')),
+    ].flatMap(casesOf);
     for (const c of [...cases, ...worst].filter(({ map, node }) => map.nodes[node]!.layer === 0)) {
       for (const { to, bearing } of c.edges) {
         for (const pilot of [idle, createBlindPilot()]) {
