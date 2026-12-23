@@ -10,9 +10,15 @@ import { cruise } from '../index';
 import { handling } from './handling';
 import { cruiseSim, fxCore, fxFork, fxHazards, fxStraight, HazardFlag, RingState } from './index';
 import type { CruiseSimState } from './state';
+import type { Hazard, Leg, Starving } from './v7';
 
 const { clone, copyInto, create, hash, result, step } = cruiseSim;
-const balance = DEFAULT_BALANCE;
+/** The default rules, but with hunger on. */
+const balance: BalanceConfig = {
+  ...DEFAULT_BALANCE,
+  hunger: { ...DEFAULT_BALANCE.hunger, starveMode: 'death', starveRefill: 0 } as Starving &
+    BalanceConfig['hunger'],
+};
 const COAST: CruiseInput = { yaw: 0, pitch: 0, boost: false };
 const MAX_TICKS = 120 * 200;
 const { steerRate, steerMassK, steerResponse } = handling(balance);
@@ -56,7 +62,7 @@ function fly(s: CruiseState, input: CruiseInput = COAST, ticks = MAX_TICKS): Gam
 const ofType = <T extends GameEventType>(events: GameEvent[], type: T) =>
   events.filter((e): e is Extract<GameEvent, { type: T }> => e.type === type);
 
-const withHazards = (...hazards: CruiseHazard[]): LegSpec => ({ ...fxStraight, hazards });
+const withHazards = (...hazards: Hazard[]): LegSpec => ({ ...fxStraight, hazards });
 
 /** Moves the ship so that the next tick, flown straight ahead, starts at (x, y, z). */
 function place(s: CruiseState, x: number, y: number, z: number): void {
@@ -318,6 +324,92 @@ describe('hazards (invariant 5)', () => {
   });
 });
 
+describe('drifting hazards', () => {
+  const rock: Hazard = { kind: 'debris', x: 0, y: 0, z: 1000, radius: 10, damage: 1 };
+  const secondsTo = (z: number) => z / (tickLength(1) / DT);
+
+  it('are hit where they are now, not where they started', () => {
+    // Starts 300 cu to the side and reaches the axis together with the ship.
+    const crossing = launch(withHazards({ ...rock, x: 300, vx: -300 / secondsTo(1000) }));
+    expect(ofType(fly(crossing), 'damage')).toHaveLength(1);
+    // Starts on the axis and is gone by then.
+    const leaving = launch(withHazards({ ...rock, vy: 100 / secondsTo(1000) }));
+    expect(ofType(fly(leaving), 'damage')).toHaveLength(0);
+    // Runs away from the ship at half its speed, so it is caught at twice the distance.
+    const fleeing = launch(withHazards({ ...rock, vz: 0.5 * (tickLength(1) / DT) }));
+    while (fleeing.damageTaken === 0 && fleeing.outcome === null) step(fleeing, COAST);
+    expect(fleeing.z).toBeGreaterThan(1970);
+    expect(fleeing.z).toBeLessThan(2000);
+  });
+
+  it('can be smashed', () => {
+    const s = launch(withHazards({ ...rock, x: 200, z: 38, vx: (70 - 200) / secondsTo(38) }));
+    fly(s, { yaw: 1, pitch: 0, boost: false, dodge: true }, 60);
+    expect(s.demolished).toBe(1);
+    expect(s.damageTaken).toBe(0);
+  });
+
+  it('give a flyby at the plane where the ship really passes them', () => {
+    const z = 1000;
+    const vz = -40;
+    const meeting = z / (tickLength(1) / DT - vz);
+    const moving: Hazard = { ...ROGUE, x: 200, z, vz, vx: (60 - 200) / meeting };
+    const s = launch(withHazards(moving));
+    const events = ofType(fly(s), 'flyby');
+    expect(events).toHaveLength(1);
+    const { flybyDw, radius, flybyRadius } = ROGUE;
+    const closeness = 1 - (60 - radius) / (flybyRadius - radius);
+    expect(events[0]!.dw).toBeCloseTo(flybyDw * (0.4 + 0.6 * closeness), 6);
+  });
+
+  it('push the ship aside once when a rogue body runs into it', () => {
+    const s = launch(withHazards({ ...ROGUE, z: 1500, vz: -60 } as Hazard));
+    expect(ofType(fly(s), 'damage')).toHaveLength(1);
+    expect(s.outcome).toBe('arrived');
+  });
+});
+
+describe('an empty pantry', () => {
+  const rules = (starveMode: Starving['starveMode']): BalanceConfig => {
+    const hunger = { ...balance.hunger, starveMode, starveRefill: 1 };
+    return { ...balance, hunger };
+  };
+  const hungry = (starveMode: Starving['starveMode'], hull = 4) => {
+    const s = launch(fxStraight, {
+      w: 0.12,
+      res: { snacks: 1, hull },
+      rules: rules(starveMode),
+    });
+    return { s, events: fly(s) };
+  };
+
+  it('does nothing when hunger is off, and food is not used at all', () => {
+    const { s, events } = hungry('off');
+    expect(s.outcome).toBe('arrived');
+    expect(s.res).toMatchObject({ snacks: 1, hull: 4 });
+    expect(s.rationsUsed).toBe(0);
+    expect(ofType(events, 'snacksLow')).toHaveLength(0);
+    // Not even a tow takes any, and an empty pantry is fine.
+    const missed = launch(fxStraight, { bearing: 1, res: { snacks: 0 }, rules: rules('off') });
+    fly(missed);
+    expect(missed).toMatchObject({ outcome: 'arrived', towed: true, rationsUsed: 0 });
+  });
+
+  it('costs hull and refills when set to hull', () => {
+    const { s } = hungry('hull', 9);
+    expect(s.outcome).toBe('arrived');
+    const lost = 9 - s.res.hull;
+    expect(lost).toBe(Math.floor(s.rationsUsed));
+    expect(s.damageTaken).toBe(lost);
+    expect(s.res.snacks).toBeGreaterThan(0);
+    expect(hungry('hull', 2).s.outcome).toBe('destroyed');
+  });
+
+  it('ends the run when set to death', () => {
+    expect(hungry('death').s.outcome).toBe('starved');
+  });
+});
+
 describe('plane crossings (invariant 6)', () => {
   /** Tilted so that lateral position changes visibly within the tick. */
   function crossing(ringOffset: number): CruiseState {
@@ -346,6 +438,38 @@ describe('plane crossings (invariant 6)', () => {
     // The end-of-tick position is outside, so using it would have said "missed".
     expect(passed.x - passed.leg.destinations[0]!.rings[0]!).toBeGreaterThan(fxStraight.ringRadius);
     expect(crossing(-0.01).ringState[0]).toBe(RingState.Missed);
+  });
+
+  it('counts clean rings of the chosen destination, then of the one reached', () => {
+    const at = (nodeId: number, x: number, rings: number[]) => ({
+      nodeId,
+      x,
+      y: 0,
+      captureRadius: 220,
+      rings,
+    });
+    const chosen = at(1, 800, [0, 0, 1000]);
+    const reached = at(2, 0, [0, 0, 2000, 0, 0, 3000]);
+    const s = launch({ ...fxStraight, destinations: [chosen, reached] }, { target: 1 });
+    while (s.z < 5000) step(s, COAST);
+    expect(s.cleanRings).toBe(1);
+    const copy = clone(s);
+    fly(s);
+    expect(s).toMatchObject({ arrivedNode: 2, cleanRings: 2 });
+    // The counts travel with copies of the state.
+    const restored = launch(fxFork);
+    copyInto(restored, copy);
+    fly(restored);
+    expect(restored.cleanRings).toBe(2);
+    expect(hash(restored)).toBe(hash(s));
+  });
+
+  it('uses the tighter radius for the last ring only', () => {
+    const rings = [40, 0, 4000, 40, 0, 5000];
+    const destinations = [{ ...fxStraight.destinations[0]!, rings }];
+    const s = launch({ ...fxStraight, destinations, lastRingRadius: 35 } as Leg);
+    fly(s);
+    expect([...s.ringState]).toEqual([RingState.Passed, RingState.Missed]);
   });
 
   it('measures the arrival miss on the far plane', () => {

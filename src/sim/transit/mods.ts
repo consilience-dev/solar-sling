@@ -4,7 +4,7 @@ import { exp, hypot, log } from '@/core/dmath';
 import { mod } from '../mods';
 import { BODY_STRIDE, X, Y } from './bodies';
 import { gain } from './collect';
-import { clampWRel, countEarned, findAnchor, reelTo, setRapidity } from './motion';
+import { clampWRel, countEarned, findAnchor, reelTo, refreshRelease, setRapidity } from './motion';
 import type { SimState } from './state';
 import { collectTuning } from './v7';
 
@@ -28,6 +28,7 @@ const TUNING = {
 function push(s: SimState, dw: number): void {
   if (s.mode === ShipMode.Tethered) {
     s.tWRel = clampWRel(s, s.tWRel + dw);
+    refreshRelease(s);
     return;
   }
   const before = s.w;

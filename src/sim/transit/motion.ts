@@ -370,8 +370,12 @@ export function release(s: SimState, forced: boolean, overheated = false): void 
 export function releasePreview(state: TransitState, out: ReleasePreview): boolean {
   const s = state as SimState;
   if (s.mode !== ShipMode.Tethered) return false;
-  out.w = s.w;
-  out.dw = s.w - s.tWIn;
+  const bonus = whipGain(s);
+  // Changes nothing in the state: it only works out the quality again.
+  if (bonus > 0) refreshRelease(s);
+  const whip = bonus > 0 && exit.quality === 'perfect' ? bonus : 0;
+  out.w = Math.min(s.balance.run.maxW, s.w + whip);
+  out.dw = out.w - s.tWIn;
   out.bearing = s.bearing;
   out.wBest = bestRelease(s, s.tWRel);
   // Around a body at rest every direction is as good as the current one.

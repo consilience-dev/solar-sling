@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type BodySpec, DT, type HazardSpec, SHIP_RADIUS_SU, ShipMode } from '@/contracts';
 import type { Mods } from '../mods';
 import { TRANSIT_FIXTURES } from './fixtures';
+import { releasePreview } from './motion';
 import { predict } from './predict';
 import { hash } from './state';
 import { arena, BALANCE, COAST, fly, HOLD, LOCKED, launch, masher, only, place } from './test-kit';
@@ -43,6 +44,18 @@ describe('Whipcrack', () => {
     expect(release).toMatchObject({ w: s.w, dw: s.w - s.tWIn });
     expect(s.dwEarned).toBeCloseTo(1.25 * windUp, 9);
     expect(swing().s.w).toBeCloseTo(held, 9);
+  });
+
+  it('is part of what releasePreview promises, without touching the state', () => {
+    const s = place(ring({ whip: 0.25 }), 35, 0, 0, 1);
+    fly(s, 60, HOLD);
+    const before = hash(s);
+    const seen = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
+    expect(releasePreview(s, seen)).toBe(true);
+    expect(hash(s)).toBe(before);
+    fly(s, 1);
+    expect(seen.w).toBeCloseTo(s.w, 12);
+    expect(seen.dw).toBeCloseTo(s.w - s.tWIn, 12);
   });
 
   it('gives nothing when the line overheats', () => {
@@ -174,6 +187,16 @@ describe('Solar Sail', () => {
     expect(plain.w).toBeCloseTo(1, 9);
     expect(s.w).toBeGreaterThan(1.01);
     expect(s.heat).toBeGreaterThan(0.02);
+  });
+
+  it('shows the speed it gives on a tether in the same tick', () => {
+    const hot = arena({ ...withRing, heat: { radius: 60, rate: 0.01 } });
+    const s = place(launch(hot, 1, { ...LOCKED, mods: { sail: 1 } }), 30, 0, 0, 1);
+    fly(s, 60, HOLD);
+    const held = s.w;
+    expect(held).toBeGreaterThan(1.01);
+    const [release] = only(fly(s, 1), 'tetherRelease');
+    expect(release!.event.w).toBeCloseTo(held, 12);
   });
 
   it('is what the path preview shows', () => {
