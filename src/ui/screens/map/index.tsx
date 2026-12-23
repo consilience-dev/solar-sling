@@ -169,7 +169,6 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
       </div>
       <Ship {...nodeProps} flight={flight} />
       <Header map={map} run={run} />
-      <Strip run={run} />
       {shownNode && (
         <SystemCard
           node={shownNode}
@@ -590,6 +589,7 @@ function Header({ map, run }: { map: GalaxyMap; run: RunState }) {
           <span>{PAR_TEXT[state]}</span>
         </p>
       </div>
+      <Strip run={run} />
     </header>
   );
 }
