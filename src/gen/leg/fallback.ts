@@ -1,70 +1,50 @@
 import type { BalanceConfig } from '@/contracts/balance';
-import type { CruiseHazard } from '@/contracts/cruise';
-import type { RegionId } from '@/contracts/galaxy';
-import { hazardRange } from './build';
-import type { Course } from './course';
-import { pointOn } from './lines';
+import type { LegDestination } from '@/contracts/cruise';
+import { TAU } from '@/core/dmath';
+import { gapRadius, HAZARD_COUNT, type LegPlan } from './build';
+import { Course } from './course';
+import { mix, offset } from './lines';
 
-/**
- * The hand-laid course for when no generated one passes. Lines never climb above `shelf`, so
- * everything sits on two shelves, one above and one below them, whatever the bearings are.
- */
+/** The hand-laid course for when no generated one passes: three rings of rocks around a direct route. */
 const TUNING = {
-  wispGap: 120,
-  /** First wisp of each true line, as a fraction of the leg. */
-  chainFrom: 0.5,
-  /** Total number of wisps, on the true lines and in one more chain. */
-  wisps: { perLine: 5, perLineCrowded: 4, crowdedFrom: 4, total: 18 },
-  bloomPlanes: [0.36, 0.6],
-  /** Blooms and rocks keep this height above or below the highest line at their plane, cu. */
-  shelf: 180,
-  linkPlane: 0.2,
-  linkHeight: 70,
-  rockRadius: 14,
-  /** Each bloom hides behind a rock this far in front of it, cu. */
-  guardGap: 45,
-  rockPlanes: [0.2, 0.66] as const,
-  rockShelf: 330,
+  planes: [0.26, 0.42, 0.58],
+  depth: 180,
+  radius: 300,
+  rockRadius: 24,
+  /** Rocks stand this far outside the gap, cu. */
+  rockGap: 40,
+  /** Consecutive rocks of a ring are staggered along the leg, cu. */
+  stagger: 60,
+  wisps: 5,
+  /** Blooms sit between the rocks, this far outside the gap, cu. */
+  bloomGap: 50,
 };
 
-export function fallbackCourse(course: Course, region: RegionId, balance: BalanceConfig): Course {
-  const { destinations, length, trueLines, levelRoom } = course;
-  const { padWispFuel, padBloomFuel } = balance.cruise;
-  const { wisps, wispGap } = TUNING;
-  const top = Math.max(...destinations.map((d) => Math.abs(d.y)));
-  const rock = (x: number, y: number, z: number): CruiseHazard => {
-    return { kind: 'debris', x, y, z, radius: TUNING.rockRadius, damage: 1 };
-  };
-
-  const crowded = trueLines.length >= wisps.crowdedFrom;
-  const perLine = crowded ? wisps.perLineCrowded : wisps.perLine;
-  for (const line of trueLines) {
-    for (let i = 0; i < perLine; i++) {
-      const p = pointOn(line, TUNING.chainFrom * length + i * wispGap, length);
-      const height = Math.max(Math.abs(p.y), levelRoom + 1);
-      course.addPickup('fuel', padWispFuel, { ...p, y: line.y < 0 ? -height : height });
+export function fallbackCourse(
+  destinations: readonly LegDestination[],
+  plan: LegPlan,
+  balance: BalanceConfig,
+): Course {
+  const course = new Course(balance, plan.parW);
+  const { legLengthCu: length, padWispFuel, padBloomFuel } = balance.cruise;
+  const d = destinations[destinations.length >> 1]!;
+  const at = (z: number) => ({ x: (d.x * z) / length, y: (d.y * z) / length, z });
+  const radius = gapRadius(plan.tier, balance);
+  const perRing = Math.ceil(HAZARD_COUNT[0] / TUNING.planes.length);
+  for (const f of TUNING.planes) {
+    const centre = at(f * length);
+    const gap = { a: at(centre.z - TUNING.depth), b: at(centre.z + TUNING.depth), radius };
+    const { radius: size, depth } = TUNING;
+    course.landmarks.push({ kind: 'asteroids', centre, radius: size, depth, gap, route: 0 });
+    for (let i = 0; i < TUNING.wisps; i++) {
+      course.tryPickup('fuel', padWispFuel, mix(gap.a, gap.b, i / (TUNING.wisps - 1)));
     }
-  }
-  const middle = trueLines[trueLines.length >> 1]!;
-  for (let i = trueLines.length * perLine; i < wisps.total; i++) {
-    const row = i - trueLines.length * perLine;
-    const p = pointOn(middle, TUNING.linkPlane * length + row * wispGap, length);
-    course.addPickup('fuel', padWispFuel, {
-      ...p,
-      y: p.y + Math.sign(middle.y || 1) * TUNING.linkHeight,
-    });
-  }
-  TUNING.bloomPlanes.forEach((f, i) => {
-    const p = pointOn(middle, f * length, length);
-    const y = (i % 2 === 0 ? 1 : -1) * (top * f + TUNING.shelf);
-    course.addPickup('fuel', padBloomFuel, { ...p, y });
-    course.hazards.push(rock(p.x, y, p.z - TUNING.guardGap));
-  });
-  const [first, last] = TUNING.rockPlanes;
-  const count = hazardRange(region)[0] - course.hazards.length;
-  for (let i = 0; i < count; i++) {
-    const p = pointOn(middle, length * (first + ((last - first) * i) / (count - 1)), length);
-    course.hazards.push(rock(p.x, i % 2 === 0 ? TUNING.rockShelf : -TUNING.rockShelf, p.z));
+    course.tryPickup('fuel', padBloomFuel, offset(centre, radius + TUNING.bloomGap, 0));
+    const reach = radius + TUNING.rockGap + TUNING.rockRadius;
+    for (let i = 0; i < perRing; i++) {
+      const p = offset(centre, reach, (TAU * (i + 0.5)) / perRing, ((i % 3) - 1) * TUNING.stagger);
+      course.tryHazard({ kind: 'debris', ...p, radius: TUNING.rockRadius, damage: 1 });
+    }
   }
   return course;
 }

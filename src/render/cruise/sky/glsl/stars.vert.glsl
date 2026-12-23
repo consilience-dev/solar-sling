@@ -32,8 +32,15 @@ void main() {
   gl_Position = vec4((float(gl_VertexID) + 0.5) / PROBE * 2.0 - 1.0, 0.0, 0.0, 1.0);
   gl_PointSize = 1.0;
 #else
-  vColor = flux * relBlackbodyPoint(aLight.x, relDoppler(rest));
+  float D = relDoppler(rest);
+  // Aberration packs the stars ahead D * D times closer. Beyond what the eye can separate, some
+  // are left out, so that the crowd stays a crowd of points and never becomes a white disc.
+  float keep = min(1.0, pow(CROWD_FROM / D, CROWD_POWER));
+  flux *= 1.0 - smoothstep(keep, 1.3 * keep, hash11(float(gl_VertexID) + 0.5));
+  vColor = flux * relBlackbodyPoint(aLight.x, D);
   float peak = max(vColor.r, max(vColor.g, vColor.b));
+  vColor /= 1.0 + peak / PEAK_CAP;
+  peak /= 1.0 + peak / PEAK_CAP;
   vSize = clamp(SIZE_MIN + SIZE_GAIN * sqrt(peak), SIZE_MIN, SIZE_MAX);
   gl_Position = projectionMatrix * viewMatrix * vec4(seen, 1.0);
   gl_PointSize = max(vSize * uPixelScale, SIZE_FLOOR);

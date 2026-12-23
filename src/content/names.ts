@@ -11,6 +11,8 @@ const TUNING = {
   surveyEpithetChance: 0.6,
   /** Relative weights of "Tycho's Wake", "Erebus Drift", "Lantern of Ix" and "The Cinder Twins". */
   patternWeights: [3, 4, 3, 1],
+  /** Draws per system before a run may use a word twice. */
+  freshTries: 40,
   /** Planet letters run b to z, as in real exoplanet names; `a` is the star. */
   lettersInUse: 25,
 };
@@ -187,6 +189,32 @@ export function systemName(rng: Rng, archetype: ArchetypeId): string {
     default:
       return `The ${rng.pick(titles)}`;
   }
+}
+
+/** The words of a name that a player would notice hearing twice: "Tycho’s Wake" has Tycho and Wake. */
+export const nameWords = (name: string): string[] =>
+  name
+    .replace(/’s?(?= )/g, '')
+    .split(' ')
+    .filter((word) => !/^(The|of|HD|HIP|NGC)$/.test(word));
+
+/**
+ * Names the systems of one run, so that no word comes up twice: after "Erebus Drift" there is neither
+ * another Erebus nor another Drift. Make a new one for each run, and call it once per system.
+ */
+export function runNamer(): (rng: Rng, archetype: ArchetypeId) => string {
+  const used = new Set<string>();
+  const repeats = (name: string) => nameWords(name).filter((word) => used.has(word)).length;
+  return (rng, archetype) => {
+    let best = systemName(rng, archetype);
+    if (archetype === 'sgrA') return best;
+    for (let i = 1; i < TUNING.freshTries && repeats(best) > 0; i++) {
+      const next = systemName(rng, archetype);
+      if (repeats(next) < repeats(best)) best = next;
+    }
+    for (const word of nameWords(best)) used.add(word);
+    return best;
+  };
 }
 
 /** The number alone, because astronomers do not repeat the epithet for each planet. */

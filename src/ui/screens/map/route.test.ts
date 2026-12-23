@@ -8,8 +8,8 @@ import {
   boostText,
   isCharted,
   medalAt,
-  parOf,
   pathTaken,
+  redlineOf,
   routesFrom,
   starsOf,
   steerText,
@@ -50,6 +50,8 @@ describe('routes', () => {
   it('gives the speed on offer as a multiple, and none at a kiosk', () => {
     const { nodes } = previewGalaxy();
     const text = (kind: string) => boostText(nodes.find((n) => n.archetype === kind)!);
+    const diner = nodes.find((n) => n.archetype === 'sgrA')!;
+    expect(boostText({ ...diner, boostFactor: 1 })).toBe('None');
     expect([text('binaryBlackHole'), text('brownDwarf'), text('outpost')]).toEqual([
       '×2.5',
       '×0.5',
@@ -68,10 +70,12 @@ describe('routes', () => {
     expect(layers(run)).toBe(1);
     expect(layers({ ...run, perks: ['scanner'] })).toBe(11);
   });
-  it('compares speed with par for the leg ahead', () => {
+  it('puts the redline at par for the leg ahead plus the allowed lead, and never past the top speed', () => {
     const { map, run } = scene('map');
-    const state = (w: number) => parOf(map, { ...run, w }).state;
-    expect([0.4, 0.55, 0.7].map(state)).toEqual(['behind', 'on', 'ahead']);
+    expect(redlineOf(map, run).limit).toBeCloseTo(map.parW[1]! + 0.6, 9);
+    const riding = (w: number) => redlineOf(map, { ...run, w }).riding;
+    expect([0.6, 1.1, 1.15].map(riding)).toEqual([false, false, true]);
+    expect(redlineOf(map, { ...run, layer: map.layers.length - 1 }).limit).toBe(3.6);
   });
   it('names sides the way the pilot sees them', () => {
     expect([0, 0.2, -0.2].map(bearingText)).toEqual([

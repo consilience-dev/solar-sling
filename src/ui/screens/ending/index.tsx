@@ -6,6 +6,7 @@ import { DIFFICULTIES, ENDINGS, fill, RUN_LENGTHS, UI } from '@/content';
 import { DEFAULT_BALANCE, type GalaxyMap, type RunState } from '@/contracts';
 import { cosh, tanh } from '@/core';
 import { Button, Panel, Screen } from '../../components/controls';
+import { MEDAL_NAMES, type Medal, MedalIcon, MedalStar } from '../../components/medal';
 import { useStore } from '../../context';
 import {
   formatBeta,
@@ -19,10 +20,10 @@ import { lessonOf } from './lesson';
 import { type Ending, paintEnding } from './scenes';
 import { scoreLines } from './score';
 import { shareText } from './share';
-import { bests, tally } from './state';
-import { ARRIVAL, TEXT } from './text';
+import { bests, type Seat, seat, type Table, tally } from './state';
+import { ARRIVAL, TABLES, TEXT } from './text';
 
-export { type Bests, bests, type Tally, tally } from './state';
+export { type Bests, bests, type Seat, seat, type Table, type Tally, tally } from './state';
 
 const TUNING = {
   /** Presses this soon after the screen appears were meant for the ship. */
@@ -64,11 +65,11 @@ function CountUp({ value }: { value: number }) {
   );
 }
 
-function Scene({ ending }: { ending: Ending }) {
+function Scene({ ending, table }: { ending: Ending; table: Table }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
-    if (ref.current) paintEnding(ref.current, ending);
-  }, [ending]);
+    if (ref.current) paintEnding(ref.current, ending, table);
+  }, [ending, table]);
   return (
     <span class="ending-scene" aria-hidden="true">
       <canvas ref={ref} width={TUNING.sceneWidth} height={TUNING.sceneHeight} />
@@ -95,6 +96,56 @@ function Row({
       </dt>
       <dd>{children}</dd>
     </div>
+  );
+}
+
+/** Which table the stars bought, and how far away the next one was. */
+function TableCard({ table, stars, onOffer }: Seat) {
+  const [, booth, chef] = DEFAULT_BALANCE.medals.tableFractions;
+  const goal = { counter: booth, booth: chef, chef: null }[table];
+  const missing = goal === null ? 0 : Math.ceil(goal * onOffer) - stars;
+  return (
+    <div class="ending-table" data-table={table}>
+      <h3>{TABLES[table].name}</h3>
+      <p class="ending-stars ui-num">
+        <MedalStar />
+        <b>{fill(TEXT.stars, { n: stars, total: onOffer })}</b>
+        {missing > 0 && (
+          <small>
+            {fill(table === 'counter' ? TEXT.nextBooth : TEXT.nextChef, { n: missing })}
+          </small>
+        )}
+      </p>
+      <div class="ending-meter" aria-hidden="true">
+        <i style={{ width: `${Math.min(100, (stars / onOffer) * 100)}%` }} />
+        {[booth, chef].map((at) => (
+          <s key={at} style={{ left: `${at * 100}%` }} />
+        ))}
+      </div>
+      <p>{TABLES[table].note}</p>
+    </div>
+  );
+}
+
+/** How many of each medal the run won, best first. */
+function Medals({ run }: { run: RunState }) {
+  // The stars for docking at the diner are not a medal.
+  const systems = run.history.filter((s) => s.archetype !== 'sgrA');
+  const won = ([3, 2, 1] as const)
+    .map((medal: Medal) => ({ medal, n: systems.filter((s) => s.medal === medal).length }))
+    .filter(({ n }) => n > 0);
+  if (won.length === 0) return null;
+  return (
+    <Row label={TEXT.medals}>
+      <span class="receipt-medals">
+        {won.map(({ medal, n }) => (
+          <span key={medal}>
+            <MedalIcon medal={medal} />
+            <span class="ui-sr">{MEDAL_NAMES[medal]}</span>×{n}
+          </span>
+        ))}
+      </span>
+    </Row>
   );
 }
 
@@ -130,7 +181,9 @@ function Receipt({ run, map }: { run: RunState; map: GalaxyMap | null }) {
           {formatBeta(tanh(run.maxW))} c
         </Row>
         <Row label={UI.ending.bestSling}>{formatDw(bestSling)}</Row>
-        <Row label={UI.ending.systems}>{run.history.length}</Row>
+        <Row label={UI.ending.systems}>{new Set(run.history.map((s) => s.nodeId)).size}</Row>
+        <Medals run={run} />
+        {run.stars !== undefined && <Row label={TEXT.starsEarned}>{formatInt(run.stars)}</Row>}
         {!isWon && run.status !== 'starved' && (
           <Row label={UI.ending.snacksLeft}>{formatRations(run.res.snacks)}</Row>
         )}
@@ -228,7 +281,7 @@ export function EndingScreen() {
     <Screen label={LABEL} dim class="ending">
       <div class="ending-page" data-ending={ending} data-interactive>
         <div class="ending-story">
-          <Scene ending={ending} />
+          <Scene ending={ending} table={seat.value?.table ?? 'booth'} />
           <div class="ending-words">
             <h2 class="ui-heading">{text.heading}</h2>
             {isWon ? (
@@ -240,7 +293,7 @@ export function EndingScreen() {
                     </li>
                   ))}
                 </ul>
-                <p>{summary}</p>
+                {seat.value ? <TableCard {...seat.value} /> : <p>{summary}</p>}
                 <p class="ending-time">
                   {fill(TEXT.dilation, {
                     ship: formatInt(run.shipYears),

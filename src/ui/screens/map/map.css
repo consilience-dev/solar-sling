@@ -223,6 +223,12 @@
   inset: 0;
   margin: 0;
 }
+/* At least 44 px to touch, however small the disc is. */
+.map-choice::after {
+  position: absolute;
+  inset: min(0px, calc((var(--disc) - 44px) / 2));
+  content: "";
+}
 .map-choice .map-label {
   top: calc(var(--disc) + 6 * var(--u));
   left: 50%;
@@ -361,6 +367,7 @@
   filter: drop-shadow(0 0 calc(10 * var(--u)) rgba(255, 150, 60, 0.9));
 }
 .map-goal-label {
+  white-space: nowrap;
   position: absolute;
   left: calc(30 * var(--u));
   transform: translateY(-50%);
@@ -487,51 +494,54 @@
   font-weight: 700;
   line-height: 1.2;
 }
-.map-speed {
-  --state: var(--c-text);
-}
-.map-speed--ahead {
-  --state: var(--c-gain);
-}
-.map-speed--behind {
-  --state: var(--c-hazard-text);
-}
 .map-speed p {
   display: flex;
+  justify-content: space-between;
   gap: var(--s-2);
-  color: var(--state);
   font-weight: 600;
+}
+.map-redline {
+  color: #ffc6cc;
 }
 .map-gauge {
   position: relative;
-  height: calc(7 * var(--u));
+  height: calc(8 * var(--u));
   margin-bottom: var(--s-1);
   border-radius: var(--r-pill);
   background: rgba(8, 6, 32, 0.8);
   box-shadow: 0 0 0 1px var(--c-line);
 }
+/* The colour runs over the whole gauge, so the fill only turns red near its end. */
 .map-gauge i {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--state);
-  transform-origin: left;
+  background: linear-gradient(90deg, #3f7bff, var(--c-anchor) 45%, #fff3d6 74%, #ff5a4a 92%);
 }
-.map-gauge b {
+/* The end of the gauge is the redline. */
+.map-gauge::after {
   position: absolute;
   top: calc(-4 * var(--u));
+  right: 0;
   bottom: calc(-4 * var(--u));
-  width: max(2px, calc(3 * var(--u)));
-  margin-left: calc(-1.5 * var(--u));
+  width: max(3px, calc(4 * var(--u)));
   border-radius: 2px;
-  background: var(--c-text);
-  box-shadow: 0 0 0 1px rgba(8, 6, 32, 0.9);
+  background: #ff5a4a;
+  box-shadow: 0 0 calc(8 * var(--u)) rgba(255, 90, 74, 0.8);
+  content: "";
+}
+.map-speed.is-riding .map-redline {
+  color: #ffd9c2;
+  text-shadow:
+    0 0 calc(10 * var(--u)) #ff5a4a,
+    var(--shadow-text);
+}
+.map-speed.is-riding .map-gauge {
+  box-shadow: 0 0 calc(16 * var(--u)) rgba(255, 90, 74, 0.75);
 }
 .map-strip {
-  position: absolute;
-  bottom: var(--edge-y);
-  left: var(--edge-x);
   display: grid;
+  justify-self: start;
   grid-template-columns: repeat(3, auto);
   gap: var(--s-1) var(--s-4);
   padding: var(--s-2) var(--s-4);

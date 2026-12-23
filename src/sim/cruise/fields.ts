@@ -4,7 +4,7 @@ import { cos, sin, TAU, tan } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { fxStraight } from './fixtures';
 import { distanceToLane } from './lane';
-import type { Gap, Hazard, Landmark, Leg } from './v7';
+import type { Gap, Hazard, Landmark, Leg } from './leg';
 
 /** Random obstacle courses for tests only: open space with 3 to 5 landmarks, about 40 hazards, a third drifting. */
 export interface FieldRules {
@@ -42,6 +42,8 @@ const TUNING = {
   shipSpeed: 260,
   shipSpeedSpread: 0.25,
   rogueRadius: [50, 120] as const,
+  prizeOffLane: [20, 120] as const,
+  prizeRoom: 25,
 };
 
 export function randomField(seed: number, rules: FieldRules = FIELD_RULES): Leg {
@@ -89,6 +91,29 @@ export function randomField(seed: number, rules: FieldRules = FIELD_RULES): Leg 
     landmarks,
     hazards: hazards.filter((h) => h.kind === 'dust' || isFree(h)),
   };
+}
+
+/** Puts one exotic matter pickup beside the gap of a landmark, among its rocks but not inside one. */
+export function withPrize(leg: Leg): Leg {
+  const rng = makeRng(leg.seed);
+  const { landmarks = [], hazards } = leg;
+  for (let tries = 0; tries < 200; tries++) {
+    const { gap } = rng.pick(landmarks);
+    const turn = rng.range(0, TAU);
+    const out = gap.radius + rng.range(...TUNING.prizeOffLane);
+    const x = (gap.ax + gap.bx) / 2 + out * cos(turn);
+    const y = (gap.ay + gap.by) / 2 + out * sin(turn);
+    const z = (gap.az + gap.bz) / 2;
+    const isClear = hazards.every((h) => {
+      const dx = h.x - x;
+      const dy = h.y - y;
+      const dz = h.z - z;
+      const room = h.radius + TUNING.prizeRoom;
+      return dx * dx + dy * dy + dz * dz > room * room;
+    });
+    if (isClear) return { ...leg, pickups: [{ id: 0, kind: 'exotic', amount: 1, x, y, z }] };
+  }
+  throw new Error(`no room for a prize in field ${leg.seed}`);
 }
 
 function randomGap(rng: Rng, x: number, y: number, z: number, radius: number): Gap {
