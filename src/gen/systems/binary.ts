@@ -3,7 +3,7 @@ import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { derive, lerp, makeRng, tanh } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
 import type { Chains } from './chains';
-import { idleShipLives } from './checks';
+import { type CheckOptions, chainFallback, idleShipLives } from './checks';
 import {
   addBody,
   addPair,
@@ -143,17 +143,25 @@ function addPlanets(d: Draft, rng: Rng, plan: Plan): void {
   aimFirstSwings(d, rng);
 }
 
+const CHECKS: CheckOptions = { idleShipLives: true };
+
 export const binary: ArchetypeDef = {
   id: 'binary',
   // The centre lane threads the needle between two suns. It may hurt, but not kill.
-  checks: { idleShipLives: true },
+  checks: CHECKS,
   generate: (rng, p) => build(rng, p),
-  fallback: (p) => {
-    // The suns start differently each time, until the centre lane is survivable.
-    let spec = build(makeRng(p.node.seed), p, FIXED);
-    for (let i = 1; i < TUNING.fallbackTries && !idleShipLives(spec, 1, parEntryW(p), p); i++) {
-      spec = build(makeRng(derive(p.node.seed, 'fallback', i)), p, FIXED);
-    }
-    return spec;
-  },
+  fallback: (p) =>
+    chainFallback(
+      p,
+      CHECKS,
+      (rng) => build(rng, p),
+      () => {
+        // The suns start differently each time, until the centre lane is survivable.
+        let spec = build(makeRng(p.node.seed), p, FIXED);
+        for (let i = 1; i < TUNING.fallbackTries && !idleShipLives(spec, 1, parEntryW(p), p); i++) {
+          spec = build(makeRng(derive(p.node.seed, 'fallback', i)), p, FIXED);
+        }
+        return spec;
+      },
+    ),
 };

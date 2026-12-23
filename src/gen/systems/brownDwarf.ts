@@ -3,6 +3,7 @@ import type { SystemSpec } from '@/contracts/system';
 import { lerp, makeRng } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
 import { passBeside } from './chains';
+import { type CheckOptions, chainFallback } from './checks';
 import {
   addBody,
   aimFirstSwings,
@@ -90,9 +91,17 @@ function build(rng: Rng, p: GenParams, plan?: Plan): SystemSpec {
   return finish(d);
 }
 
+const CHECKS: CheckOptions = { idleShipLives: true };
+
 export const brownDwarf: ArchetypeDef = {
   id: 'brownDwarf',
-  checks: { idleShipLives: true },
+  checks: CHECKS,
   generate: (rng, p) => build(rng, p),
-  fallback: (p) => build(makeRng(p.node.seed), p, FIXED),
+  fallback: (p) =>
+    chainFallback(
+      p,
+      CHECKS,
+      (rng) => build(rng, p),
+      () => build(makeRng(p.node.seed), p, FIXED),
+    ),
 };

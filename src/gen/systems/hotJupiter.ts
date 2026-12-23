@@ -3,7 +3,7 @@ import type { SystemSpec } from '@/contracts/system';
 import { lerp, makeRng, TAU, tanh } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
 import { passBeside } from './chains';
-import { turnUntilSurvivable } from './checks';
+import { type CheckOptions, chainFallback, turnUntilSurvivable } from './checks';
 import {
   addBody,
   aimFirstSwings,
@@ -122,13 +122,21 @@ function build(rng: Rng, p: GenParams, plan?: Plan): SystemSpec {
   return finish(d);
 }
 
+const CHECKS: CheckOptions = { allowRings: [[0, 1]], idleShipLives: true };
+
 export const hotJupiter: ArchetypeDef = {
   id: 'hotJupiter',
   // The giant (body 1) lives inside the ring of its star (body 0).
-  checks: { allowRings: [[0, 1]], idleShipLives: true },
+  checks: CHECKS,
   generate: (rng, p) => build(rng, p),
   fallback: (p) =>
-    turnUntilSurvivable(p, (turn) =>
-      build(makeRng(p.node.seed), p, { ...FIXED, angles: FIXED.angles.map((a) => a + turn) }),
+    chainFallback(
+      p,
+      CHECKS,
+      (rng) => build(rng, p),
+      () =>
+        turnUntilSurvivable(p, (turn) =>
+          build(makeRng(p.node.seed), p, { ...FIXED, angles: FIXED.angles.map((a) => a + turn) }),
+        ),
     ),
 };

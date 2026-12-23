@@ -65,6 +65,7 @@ export const TABLES = {
     inner: [3, 7] as Range,
     /** Everything with a ring, the star included. */
     mostBodies: 14,
+    fewestBodies: 9,
     /** Space between the rings of neighbouring shells. */
     shellGap: [1, 6] as Range,
     search: 4,

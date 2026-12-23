@@ -1,11 +1,26 @@
 /** Fairness checks on top of validateSpec: what makes a stage playable rather than merely well formed. */
 import { DEFAULT_BALANCE } from '@/contracts/balance';
+import type { Rng } from '@/contracts/core-api';
 import type { Vec2 } from '@/contracts/math';
 import type { BodySpec, FieldSpec, HazardSpec, SystemSpec } from '@/contracts/system';
 import type { BodyState } from '@/contracts/transit';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
-import { atan2, atanh, clamp, cos, hypot, lerp, sin, sinh, TAU, tanh, wrapPi } from '@/core';
-import { transitSim } from '@/sim/transit';
+import {
+  atan2,
+  atanh,
+  clamp,
+  cos,
+  derive,
+  hypot,
+  lerp,
+  makeRng,
+  sin,
+  sinh,
+  TAU,
+  tanh,
+  wrapPi,
+} from '@/core';
+import { transitSim, validateSpec } from '@/sim/transit';
 import { parEntryW } from './kit';
 import { lootBudget, lootTotals } from './pickups';
 import { closestApproach, maxRadius, radialExtent } from './rails';
@@ -34,6 +49,8 @@ const TUNING = {
   /** Turns of a fixed layout that are tried, and the step between them, rad. */
   turns: 12,
   turnStep: 0.5,
+  /** Chain layouts tried before the fixed one. */
+  fallbackSeeds: 24,
 };
 
 /** The topmost ancestor that moves, so that a planet and its moons count as one orbit. */
@@ -462,4 +479,23 @@ export function checkSystem(spec: SystemSpec, p: GenParams, opts: CheckOptions =
     bad.push('a ship that does nothing is destroyed on one of the lanes');
   }
   return bad;
+}
+
+/**
+ * The layout of last resort is a chain layout too: the first of a fixed row of seeds that keeps every
+ * rule. `last` is only for conditions no layout of the kit fits.
+ */
+export function chainFallback(
+  p: GenParams,
+  checks: CheckOptions | undefined,
+  generate: (rng: Rng, p: GenParams) => SystemSpec,
+  last: () => SystemSpec,
+): SystemSpec {
+  for (let i = 0; i < TUNING.fallbackSeeds; i++) {
+    const spec = generate(makeRng(derive(p.node.seed, 'fallback', i)), p);
+    const pegs = spec.bodies.filter((b) => b.anchor).length;
+    if (pegs < TABLES.chain.fewestBodies || validateSpec(spec).length > 0) continue;
+    if (checkSystem(spec, p, checks).length === 0) return spec;
+  }
+  return last();
 }
