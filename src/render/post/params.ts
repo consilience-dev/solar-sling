@@ -16,6 +16,8 @@ export interface PostParams {
   lift: Color;
   vignette: number;
   overlayGlow: number;
+  /** 0..1, opacity of everything on the overlay layer. */
+  overlay: number;
 }
 
 export function defaultPostParams(): PostParams {
@@ -27,6 +29,7 @@ export function defaultPostParams(): PostParams {
     lift: PALETTES.indigo[0]!.clone(),
     vignette: 0.25,
     overlayGlow: 1,
+    overlay: 1,
   };
 }
 

@@ -255,7 +255,7 @@ export class PostChain {
     u.tWorld.value = world.texture;
     u.tOverlay.value = this.overlay.texture;
     u.tOverlayGlow.value = this.glow.texture;
-    u.uOverlay.value = marks ? 1 : 0;
+    u.uOverlay.value = marks ? params.overlay : 0;
     u.uOverlayGlow.value = params.overlayGlow * this.glow.normalise;
     const [x, y] = TUNING.ditherStep;
     u.uDitherOffset.value.set(
