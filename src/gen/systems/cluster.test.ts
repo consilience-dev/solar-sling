@@ -247,20 +247,34 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
     }
   });
 
-  it('offers a gain worth the visit', () => {
+  describe('offers a gain worth the visit', () => {
     // What a player of modest skill should find: `simpleFactor` in the balance table, in units of par.
     // The pilot flies whole chains, so this holds whatever a single swing pays under the current rules.
     const wanted = 0.6;
-    const sure = { reels: [0], grid: 0.05, miss: 0, follow: 1, link: 1 };
-    const scores: number[] = [];
-    for (let seed = 0; seed < 4; seed++) {
-      const node = nodeFor(seed, 0.4 + 0.1 * seed);
-      const spec = generateSystem(node, SAMPLE_CONTEXT);
-      for (const lane of LANES) {
-        scores.push(playReport(spec, sampleParams(node), lane, { skill: sure }).score);
+    const sure = { reels: [0], grid: 0.05, miss: 0, follow: 0, link: 1 };
+    const seeds = [0, 1, 2, 3];
+    // These flights are slow. One test per system keeps each well inside the time limit on a busy machine.
+    const flown = new Map<number, number[]>();
+    const scoresOf = (seed: number): number[] => {
+      let scores = flown.get(seed);
+      if (!scores) {
+        const node = nodeFor(seed, 0.4 + 0.1 * seed);
+        const spec = generateSystem(node, SAMPLE_CONTEXT);
+        const p = sampleParams(node);
+        scores = LANES.map((lane) => playReport(spec, p, lane, { skill: sure }).score);
+        flown.set(seed, scores);
       }
-    }
-    expect(scores.reduce((sum, x) => sum + x, 0) / scores.length).toBeGreaterThan(wanted);
+      return scores;
+    };
+
+    it.each(seeds)('something on every lane of system %i', (seed) => {
+      expect(Math.min(...scoresOf(seed))).toBeGreaterThan(0);
+    });
+
+    it('enough on average', () => {
+      const scores = seeds.flatMap(scoresOf);
+      expect(scores.reduce((sum, x) => sum + x, 0) / scores.length).toBeGreaterThan(wanted);
+    });
   });
 
   it('has a fallback that is just as fair', () => {
