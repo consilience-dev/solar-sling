@@ -16,6 +16,8 @@ export interface TransitInput {
   steer: number;
   /** Fire a boost charge (edge-triggered by the sim). */
   boost: boolean;
+  /** While tethered: -1 lets line out, +1 reels in, on top of the automatic reel-in (03-transit-spec §6.3). Optional; absent = 0. */
+  reel?: number;
 }
 
 export interface TransitEntry {
@@ -67,6 +69,15 @@ export interface TransitState {
   tSweep: number;
   /** While Free: the body `tSweep` still belongs to, or -1. Set on release, cleared when the ship leaves that body's anchor ring. */
   sweepBody: number;
+  /** Smallest tether radius reached on this visit to the body; wind-up only accrues below it. Reset with the sweep count. */
+  visitMinR: number;
+  /** Rapidity added by reeling in during the current tether (for the HUD and effects). */
+  windUp: number;
+  /** Pickup combo: pickups collected in the current chain, and seconds left to extend it. */
+  combo: number;
+  comboTimer: number;
+  /** Sum of positive sling gains before any speed clamp (drives the stage medal). */
+  dwEarned: number;
 
   /* latches and timers */
   anchorWasDown: boolean;
@@ -137,6 +148,10 @@ export interface ReleasePreview {
 }
 
 export interface TransitResult {
+  /** Sum of positive sling gains before any speed clamp (drives the stage medal). Optional so older fixtures compile. */
+  dwEarned?: number;
+  /** Largest pickup combo reached. Optional. */
+  bestCombo?: number;
   outcome: TransitOutcome;
   w: number;
   exitBearing: number;
