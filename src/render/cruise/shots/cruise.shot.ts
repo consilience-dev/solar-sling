@@ -4,6 +4,7 @@ import {
   DEFAULT_BALANCE,
   type FrameInfo,
   type GameEvent,
+  type LegLandmark,
   type LegSpec,
   type ShipStats,
 } from '@/contracts';
@@ -13,7 +14,6 @@ import { createRenderer } from '../../core/renderer';
 import type { ShotContext, ShotDef } from '../../shots/types';
 import '..';
 import type { CruiseGameView } from '..';
-import type { Landmark } from '../landmarks';
 
 const FPS = 60;
 
@@ -87,13 +87,13 @@ const rogue = (x: number, y: number, z: number, radius: number) => ({
 const gate = (x: number, y: number, z: number, depth: number) => ({
   gap: { ax: x, ay: y, az: z - depth, bx: x, by: y, bz: z + depth, radius: 90 },
 });
-const LANDMARKS: Landmark[] = [
+const LANDMARKS: LegLandmark[] = [
   { kind: 'asteroids', x: 260, y: 60, z: 1250, radius: 280, ...gate(120, 20, 1250, 200) },
   { kind: 'wreck', x: -170, y: 60, z: 560, radius: 120, ...gate(-60, 20, 560, 100) },
   { kind: 'nebula', x: -1000, y: 420, z: 3000, radius: 420, ...gate(-900, 380, 3000, 300) },
   { kind: 'pulsar', x: 900, y: 380, z: 2600, radius: 120, ...gate(700, 300, 2600, 100) },
 ];
-const FIELD: Partial<LegSpec> & { landmarks: Landmark[] } = {
+const FIELD: Partial<LegSpec> = {
   landmarks: LANDMARKS,
   hazards: [
     ...rocks(260, 60, 1250, 260, 26),

@@ -8,7 +8,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { type CruiseState, DEFAULT_BALANCE, type ShipStats } from '@/contracts';
+import { type CruiseState, DEFAULT_BALANCE, type LegLandmark, type ShipStats } from '@/contracts';
 import { aberrate, doppler } from '@/core/lorentz';
 import { cruise as sim } from '@/sim';
 import { createRenderContext } from '../core/context';
@@ -17,7 +17,7 @@ import type { ViewHost } from '../core/views';
 import { defaultPostParams } from '../post/params';
 import { ChaseCamera } from './camera';
 import { gasColor } from './gas';
-import { findFields, type Landmark, ringRadiusOf, wreckPlace } from './landmarks';
+import { findFields, nextLandmarks, ringRadiusOf, wreckPlace } from './landmarks';
 import { registerCruiseLayer } from './layers';
 import { Glyph, type Marks } from './marks';
 import type { Mastery } from './mastery';
@@ -164,11 +164,26 @@ describe('landmarks', () => {
   });
   it('keeps a wreck out of the clear lane', () => {
     const gap = { ax: 0, ay: 0, az: 1000, bx: 0, by: 0, bz: 1600, radius: 175 };
-    const wreck: Landmark = { kind: 'wreck', x: 20, y: 0, z: 1300, radius: 300, gap };
+    const wreck: LegLandmark = { kind: 'wreck', x: 20, y: 0, z: 1300, radius: 300, gap };
     const place = wreckPlace(wreck);
     expect(Math.hypot(place.x, place.y)).toBeGreaterThan(200);
     expect(place.z).toBe(-1300);
     expect(wreckPlace({ ...wreck, x: 280 }).toArray()).toEqual([280, 0, -1300]);
+  });
+  it('shows the lanes of the nearest places ahead only', () => {
+    const place = (z: number): LegLandmark => ({
+      kind: 'rogue',
+      x: 0,
+      y: 0,
+      z,
+      radius: 200,
+      gap: { ax: 0, ay: 0, az: z - 100, bx: 0, by: 0, bz: z + 100, radius: 175 },
+    });
+    const leg = { ...sim.fxFork, landmarks: [3000, 500, 4000, 1500].map(place) };
+    expect(nextLandmarks(leg, 0, 2).map((l) => l.z)).toEqual([500, 1500]);
+    expect(nextLandmarks(leg, 550, 2).map((l) => l.z)).toEqual([500, 1500]);
+    expect(nextLandmarks(leg, 650, 2).map((l) => l.z)).toEqual([1500, 3000]);
+    expect(nextLandmarks(sim.fxFork, 0, 2)).toEqual([]);
   });
   it('makes only the last ring tighter', () => {
     const leg = { ...sim.fxFork, ringRadius: 50, lastRingRadius: 30 };

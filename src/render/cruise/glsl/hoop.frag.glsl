@@ -8,7 +8,7 @@ void main() {
   float d = abs(vBand.y) - vHalf;
   float line = 1.0 - smoothstep(-0.5, 0.5, d);
   // A dark edge keeps the ring readable against the white core of the galaxy.
-  float shade = 0.6 * (1.0 - smoothstep(0.3, 3.0, d)) * (1.0 - line);
+  float shade = 0.75 * (1.0 - smoothstep(0.5, 5.0, d)) * (1.0 - line);
   float dash = 1.0;
   if (vDash.x > 0.5) {
     float t = vBand.x * vDash.x;

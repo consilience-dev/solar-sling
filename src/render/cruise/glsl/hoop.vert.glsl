@@ -20,9 +20,9 @@ void main() {
   vec3 out_ = cos(a) * right + sin(a) * up;
   float dist = distance(iCenter + out_ * iShape.x, cameraPosition);
   // Room for the soft edge and the dark outline on both sides.
-  float halfWidth = (0.5 * iShape.y + 3.0) * uPxPerUnit * dist;
+  float halfWidth = (0.5 * iShape.y + 5.0) * uPxPerUnit * dist;
   vec3 world = iCenter + out_ * (iShape.x + position.y * halfWidth);
-  vBand = vec2(position.x, position.y * (0.5 * iShape.y + 3.0));
+  vBand = vec2(position.x, position.y * (0.5 * iShape.y + 5.0));
   vHalf = 0.5 * iShape.y;
   vColor = iColor;
   vDash = vec2(iShape.z, iShape.w);

@@ -55,6 +55,7 @@ export function interpolatePose(
 
 /** Where a hazard is after `t` seconds, in sim axes. Debris and rogue bodies may drift. */
 export function hazardAt(h: CruiseHazard, t: number, out: Vector3): Vector3 {
-  const { vx = 0, vy = 0, vz = 0 } = h as { vx?: number; vy?: number; vz?: number };
+  if (h.kind !== 'debris' && h.kind !== 'rogue') return out.set(h.x, h.y, h.z);
+  const { vx = 0, vy = 0, vz = 0 } = h;
   return out.set(h.x + vx * t, h.y + vy * t, h.z + vz * t);
 }

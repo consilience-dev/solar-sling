@@ -20,12 +20,16 @@ const TUNING = {
   far: 12000,
   /** Halo that makes a distant body stand out. It fades once the body itself is large on screen. */
   halo: { size: 2.6, minScreen: 0.022, gain: 0.9, fadeFrom: 0.03, fadeTo: 0.16 },
+  /** Dark haze behind a planet, so that its disc stands out from the white core of the galaxy. */
+  shade: { size: 2.3, cover: 0.85, fadeFrom: 0.2, fadeTo: 0.5 },
   haloColor: { brownDwarf: '#ff6a3a', neutronStar: '#bcd4ff' },
   /** Light from the galactic centre, ahead and above, and a cool fill from behind. */
   key: { offset: [-2600, 1500, -900] as const, color: [1, 0.82, 0.62] as const, intensity: 1.5 },
   fill: { offset: [1800, 300, 2200] as const, color: [0.45, 0.6, 1] as const, intensity: 0.5 },
   brownDwarfK: 1500,
 };
+
+const SHADE = new Color(0.01, 0.012, 0.03);
 
 /** Colours of sunless worlds: frozen, stormy or still warm inside. */
 const PLANETS = [
@@ -211,12 +215,20 @@ export class CruiseRogues {
   halos(sparks: Sparks, camera: PerspectiveCamera): void {
     const { halo } = TUNING;
     const half = Math.tan((camera.fov * Math.PI) / 360);
-    for (const { holder, glow, size, at } of this.items) {
+    for (const { hazard, holder, glow, size, at } of this.items) {
       if (!holder.visible) continue;
       const fade =
         1 - Math.min(1, Math.max(0, (size - halo.fadeFrom) / (halo.fadeTo - halo.fadeFrom)));
       const share = Math.max(halo.minScreen, size * halo.size);
-      const radius = share * half * at.distanceTo(camera.position);
+      const distance = at.distanceTo(camera.position);
+      const radius = share * half * distance;
+      if (hazard.body === 'planet') {
+        const { shade } = TUNING;
+        const near = Math.max(0, (size - shade.fadeFrom) / (shade.fadeTo - shade.fadeFrom));
+        const cover = shade.cover * (1 - Math.min(1, near));
+        const wide = Math.max(halo.minScreen, size * shade.size) * half * distance;
+        sparks.add(Spark.Glow, at.x, at.y, at.z, wide, SHADE, 1, 0, 0, 0, 0, 0, cover);
+      }
       sparks.add(Spark.Glow, at.x, at.y, at.z, radius, glow, halo.gain * fade);
     }
   }

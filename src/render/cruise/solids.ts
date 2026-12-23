@@ -19,7 +19,7 @@ import { GAME_COLORS } from '../core/palettes';
 import type { RenderContext } from '../core/types';
 import solidFrag from './glsl/solid.frag.glsl?raw';
 import solidVert from './glsl/solid.vert.glsl?raw';
-import { landmarksOf, wreckPlace, wreckSize } from './landmarks';
+import { wreckPlace, wreckSize } from './landmarks';
 import { Instances } from './marks';
 import { type CruisePose, hazardAt } from './pose';
 
@@ -151,7 +151,7 @@ export class CruiseSolids {
       const tint = GAME_COLORS[p.kind];
       add({ x: p.x, y: p.y, z: -p.z, size, tint, kind: pod ? 1 : 2, source });
     });
-    landmarksOf(leg).forEach((l, source) => {
+    leg.landmarks?.forEach((l, source) => {
       if (l.kind !== 'wreck') return;
       const { x, y, z } = wreckPlace(l);
       add({ x, y, z, size: wreckSize(l), tint: new Color(TUNING.wreckTint), kind: 3, source });

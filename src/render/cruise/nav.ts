@@ -1,7 +1,7 @@
 import { Color, type PerspectiveCamera, Vector3 } from 'three';
 import { type CruiseState, type GameEvent, type LegSpec, SHIP_RADIUS_CU } from '@/contracts';
 import { GAME_COLORS } from '../core/palettes';
-import { landmarksOf, ringRadiusOf } from './landmarks';
+import { nextLandmarks, ringRadiusOf } from './landmarks';
 import { Glyph, type Marks, RESOURCE_GLYPH } from './marks';
 import type { Mastery } from './mastery';
 import { type CruisePose, hazardAt } from './pose';
@@ -9,16 +9,18 @@ import { apparentSphere } from './rogues';
 
 const TUNING = {
   ring: {
-    widthPx: 3,
-    innerWidthPx: 1.4,
+    widthPx: 6,
+    innerWidthPx: 2,
+    /** Share of the full width for rings that are not the next one. */
+    laterWidth: 0.6,
     /** Radius of the thin inner line, relative to the ring. */
     inner: 0.93,
     dashes: 48,
     crawl: 0.12,
     /** Brightness and opacity: next ring to fly, later rings, rings of other destinations. */
-    next: [2.2, 1],
-    later: [1.2, 0.7],
-    other: [0.7, 0.2],
+    next: [2.6, 1],
+    later: [1.5, 0.85],
+    other: [0.8, 0.25],
     missedAlpha: 0.12,
     /** Rings further away than this fade out, cu. */
     far: 3400,
@@ -26,12 +28,12 @@ const TUNING = {
     pulseRate: 5,
     /** Later rings whose line passes this close to the reticle on screen fade to `crowdAlpha`. */
     crowdPx: 90,
-    crowdAlpha: 0.3,
+    crowdAlpha: 0.4,
   },
   magnetAhead: 48,
   flash: { seconds: 0.55, grow: 0.5, gain: 5, widthPx: 7 },
-  guide: { from: 26, to: 420, step: 30, size: 0.8, minPx: 1.5, maxPx: 6, alpha: 0.8, speed: 60 },
-  reticle: { px: 30, otherPx: 11, otherAlpha: 0.5, labelPx: 10, labelDrop: 56, edge: 0.88 },
+  guide: { from: 26, to: 420, step: 30, size: 0.8, minPx: 2.2, maxPx: 7, alpha: 0.9, speed: 60 },
+  reticle: { px: 44, otherPx: 13, otherAlpha: 0.6, labelPx: 13, labelDrop: 78, edge: 0.88 },
   hazard: {
     /** Seconds of flight in which a hazard gets its outline, and the last ones in which it blinks. */
     look: 5,
@@ -39,18 +41,20 @@ const TUNING = {
     /** Extra distance from the path within which a hazard is worth marking, cu. */
     corridor: 130,
     dashes: 36,
-    widthPx: 2.6,
+    widthPx: 3.4,
     blinkRate: 9,
     /** A warning sign this close to the distance label moves below it. */
-    labelClear: { x: 80, y: 42, drop: 46 },
+    labelClear: { x: 100, y: 50, drop: 54 },
     warningPx: 26,
   },
   /** Clear lane of a landmark: a gate at each end and dots between them. */
   lane: {
+    /** Only the nearest places show their lane, so that gates do not pile up around the target. */
+    shown: 2,
     far: 2200,
     full: 900,
-    alpha: 0.75,
-    widthPx: 2.4,
+    alpha: 0.8,
+    widthPx: 3,
     corners: 4,
     fill: 0.42,
     dots: 9,
@@ -207,7 +211,9 @@ export class Navigation {
         }
         const beat = chosen && i === next ? 1 + ring.pulse * Math.sin(time * ring.pulseRate) : 1;
         const color = GAME_COLORS.anchor;
-        marks.hoop(x, y, z, R, color, gain! * beat, a, { widthPx: ring.widthPx });
+        marks.hoop(x, y, z, R, color, gain! * beat, a, {
+          widthPx: ring.widthPx * (chosen && i === next ? 1 : ring.laterWidth),
+        });
         marks.hoop(x, y, z, R * ring.inner, color, gain!, a * 0.7, {
           widthPx: ring.innerWidthPx,
           dashes: ring.dashes,
@@ -333,7 +339,7 @@ export class Navigation {
   private lanes(s: CruiseState, pose: CruisePose, time: number): void {
     const { lane } = TUNING;
     const { marks } = this;
-    for (const { gap } of landmarksOf(s.leg)) {
+    for (const { gap } of nextLandmarks(s.leg, -pose.position.z, lane.shown)) {
       const a = this.a.set(gap.ax, gap.ay, -gap.az);
       const b = this.b.set(gap.bx, gap.by, -gap.bz);
       const style = { widthPx: lane.widthPx, dashes: lane.corners, fill: lane.fill, turn: 0.45 };
@@ -511,7 +517,7 @@ export class Navigation {
     const Y = (z: number) =>
       t.y - half + t.margin + clamp01(z / s.leg.length) * (t.height - 2 * t.margin);
     const scale = (t.height - 2 * t.margin) / s.leg.length;
-    for (const l of landmarksOf(s.leg))
+    for (const l of s.leg.landmarks ?? [])
       marks.screenGlyph(
         Glyph.Circle,
         X(l.x),

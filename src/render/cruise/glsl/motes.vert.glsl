@@ -22,7 +22,7 @@ void main() {
   // Keep the space around the ship clear.
   fade *= smoothstep(3.0, 9.0, length(cross(world - uShip, normalize(uVelocity))));
   float D = relDoppler(offset / max(dist, 1e-3));
-  vColor = relSurface(vec3(0.55, 0.62, 0.8), 6500.0, D) * aMote.w * fade * uGain;
+  vColor = relSurface(vec3(0.42, 0.66, 1.0), 9000.0, D) * aMote.w * fade * uGain;
   vUv = position.xy;
   if (a.w < 0.6 || b.w < 0.6 || fade < 0.01) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
