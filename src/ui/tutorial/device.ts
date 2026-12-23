@@ -15,8 +15,8 @@ export const CONTROL_KEYS: Record<Control, Record<Device, readonly string[]>> = 
   reel: { desk: ['W in', 'S out', 'Wheel'], pad: ['Right stick'], touch: ['Drag up or down'] },
   steer: { desk: ['A D', '← →'], pad: ['Left stick'], touch: [] },
   flightSteer: { desk: ['Mouse', 'WASD'], pad: ['Left stick'], touch: ['Drag'] },
-  boost: { desk: ['Shift', 'Right mouse'], pad: ['X'], touch: [] },
-  dodge: { desk: ['Shift', 'Right mouse'], pad: ['B'], touch: ['Double-tap'] },
+  boost: { desk: ['Shift', 'Right mouse'], pad: ['B', 'X', 'RT'], touch: [] },
+  dodge: { desk: ['Space', 'Left mouse'], pad: ['A'], touch: ['Double-tap'] },
 };
 
 export const SKIP_KEY = { code: 'KeyT', label: { desk: 'T', pad: 'View', touch: '' } } as const;

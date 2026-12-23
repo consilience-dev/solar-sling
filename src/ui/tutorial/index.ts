@@ -1,3 +1,4 @@
+export { KeyStrip } from './key-strip';
 export { TutorialLayer } from './layer';
 export {
   type Assists,

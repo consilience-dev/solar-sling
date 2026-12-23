@@ -87,7 +87,8 @@
   color: var(--c-text-2);
   font-size: var(--fs-14);
 }
-.tut-card kbd {
+.tut-card kbd,
+.key-strip kbd {
   display: inline-block;
   padding: 0 0.5em;
   border-radius: var(--r-sm);
@@ -171,6 +172,38 @@
 }
 
 /* Flight school */
+/* The keys of this mode, in the free middle of the bottom edge. */
+.key-strip {
+  position: absolute;
+  bottom: var(--edge-y);
+  left: 50%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-1) var(--s-4);
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--edge-x));
+  padding: var(--s-2) var(--s-4);
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  transform: translateX(-50%);
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--t-slow),
+    visibility var(--t-slow);
+  pointer-events: none;
+}
+.key-strip > span {
+  white-space: nowrap;
+}
+.key-strip.is-on {
+  visibility: visible;
+  opacity: 1;
+}
+
 .school {
   display: flex;
   flex-direction: column;
@@ -265,6 +298,10 @@
   font-size: var(--fs-28);
 }
 @media (max-width: 699px) {
+  /* Above the panels, which fill the bottom of a phone. */
+  .key-strip {
+    bottom: calc(var(--edge-y) + 200px);
+  }
   /* No room at the side: the card takes the place of the messages, which move below it. */
   .tut-layer:not([data-mode="map"], [data-mode="upgrade"]) {
     top: calc(var(--edge-y) + 132px);

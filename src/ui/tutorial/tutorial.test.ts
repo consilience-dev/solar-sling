@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act } from 'preact/test-utils';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HINT_LINES, LESSON_LINES } from '@/content';
+import type { GameMode } from '@/contracts';
 import { type Mounted, mountForTest } from '../test-utils';
 import { createMockTutorial } from './mock';
 import type { Prompt } from './model';
@@ -113,5 +114,63 @@ describe('Flight School', () => {
     expect(ui.root.querySelectorAll('.school-notes li:not(.is-locked)')).toHaveLength(1);
     expect(ui.text('.school-notes')).toContain(HINT_LINES.belt.text);
     expect(ui.text('.school-notes')).not.toContain(HINT_LINES.finale.text);
+  });
+});
+
+describe('key strip', () => {
+  const strip = () => ui.root.querySelector('.key-strip.is-on');
+  const code = (c: string) =>
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { code: c })));
+  const setMode = (mode: GameMode) =>
+    act(() => {
+      ui.store.mode.value = mode;
+    });
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('names the keys until each was used, once for systems and once for flights', async () => {
+    await mount();
+    expect(ui.text('.key-strip.is-on')).toBe('Hold Space to tetherShift to boostA D to steer');
+    await code('Space');
+    await code('ShiftLeft');
+    expect(strip()).not.toBeNull();
+    await code('KeyA');
+    expect(strip()).toBeNull();
+    await setMode('cruise');
+    expect(ui.text('.key-strip.is-on')).toBe('Mouse or WASD to steerSpace to dodgeShift to boost');
+    await setMode('transit');
+    expect(strip()).toBeNull();
+  });
+
+  it('comes back with the next run', async () => {
+    await mount();
+    await setMode('ending');
+    await setMode('transit');
+    expect(strip()).not.toBeNull();
+  });
+
+  it('leaves after eight seconds of flying, not of pausing', async () => {
+    await mount();
+    await act(() => {
+      ui.store.paused.value = true;
+    });
+    await wait(20_000);
+    await act(() => {
+      ui.store.paused.value = false;
+    });
+    await wait(7000);
+    expect(strip()).not.toBeNull();
+    await wait(1200);
+    expect(strip()).toBeNull();
+  });
+
+  it('gives way to the lesson card, which names the keys itself', async () => {
+    const tutorial = await mount();
+    await act(() => {
+      tutorial.prompt.value = PROMPT;
+    });
+    await wait(200);
+    expect(strip()).toBeNull();
   });
 });
