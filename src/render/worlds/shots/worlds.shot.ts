@@ -22,6 +22,7 @@ export default [
   world('3-near', -5.5),
   world('4-close', -3),
   world('5-lowest', 0),
+  world('low-over-ground', 0, { radius: 4000 }),
   world('6-leaving', 2.4),
   world('7-behind', 5),
   world('8-gone', 14),

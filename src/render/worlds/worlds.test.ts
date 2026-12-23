@@ -5,6 +5,7 @@ import { type FlybyPoint, makeFlyby } from './flyby';
 import { floorShare, GravityUp } from './gravity-up';
 import { orbitSeconds, shadowAngle } from './hole';
 import { NOISE_CELLS, noiseField } from './noise';
+import { TUNING } from './world';
 
 const REACH: Reach = { exact: 2650, double: 750, power: 2 };
 const R = 1500;
@@ -198,4 +199,10 @@ it('the noise repeats without a seam, and its slopes are its own', () => {
     worst = Math.max(worst, Math.abs(slope - at(i + 1, 9, 31, 1)));
   }
   expect(worst).toBeLessThan(0.25);
+});
+
+describe('the edge of a world', () => {
+  it('lies over its air, so that no dark sky shows through along the limb', () => {
+    expect(TUNING.order.air).toBeLessThan(TUNING.order.ground);
+  });
 });

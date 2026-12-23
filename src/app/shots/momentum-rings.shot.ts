@@ -1,10 +1,18 @@
 import '@/ui/fonts';
-import { makeCorner, makeFirstMap, makeGlideMap, makeRingMap, makeRow } from '@/gen/momentum';
+import {
+  makeCorner,
+  makeFirstMap,
+  makeFlankMap,
+  makeGlideMap,
+  makeRingMap,
+  makeRow,
+} from '@/gen/momentum';
 import { flight } from '@/render/momentum/shots/fly';
 import { momentum } from '@/sim';
 
 const map = makeRingMap(3);
 const corner = makeCorner();
+const flank = makeFlankMap();
 const misty = makeFirstMap(3);
 /** Mist that ends a little way ahead of the ship. */
 const patch = {
@@ -77,6 +85,30 @@ const landmark = (kind: 'moon' | 'station' | 'wreck', far: number) => ({
     Object.assign(s, { vx: 0, vy: 0, vz: 160, nose: [0, 0, 1], up: [0, 1, 0], right: [1, 0, 0] });
   },
 });
+/** On the flank between two rings, counted from the start: this share of the way, so far below the straight way. */
+const alongside = (ring: number, share: number, below: number) => ({
+  ...{ leg: flank, seconds: 0.8, lock: ring },
+  pose: (s: momentum.FlightState) => {
+    const [a, b] = [flank.gates[ring - 1]!, flank.gates[ring]!];
+    const { x, y } = flank.landmark;
+    const out = [-x / Math.hypot(x, y), -y / Math.hypot(x, y), 0];
+    const [from, to] = [a, b].map((p) => [p.x, p.y, p.z]) as [number[], number[]];
+    const at = from.map((v, i) => v + (to[i]! - v) * share - out[i]! * below);
+    const way = to.map((v, i) => v - at[i]!);
+    const nose = way.map((v) => v / Math.hypot(...way));
+    // The ground is under the belly.
+    const lean = out.reduce((sum, v, i) => sum + v * nose[i]!, 0);
+    const lift = out.map((v, i) => v - nose[i]! * lean);
+    const up = lift.map((v) => v / Math.hypot(...lift));
+    const right = [0, 1, 2].map((i) => {
+      const [j, k] = [(i + 1) % 3, (i + 2) % 3];
+      return up[j]! * nose[k]! - up[k]! * nose[j]!;
+    });
+    const [vx, vy, vz] = nose.map((v) => v * 250);
+    Object.assign(s, { x: at[0], y: at[1], z: at[2], vx, vy, vz, nose, up, right });
+    s.gateTaken.fill(1, 0, ring);
+  },
+});
 /** A huge body in the landmark's place: the ship this high over it and this far before the lowest point, in radii. */
 const heavy = (extra: object, radius: number, over: number, before: number) => {
   const { x, y, z, rock } = map.landmark;
@@ -126,6 +158,10 @@ export default [
   flight('landmark-far', landmark('station', 9)),
   flight('glide-map', { seconds: 2.5, leg: makeGlideMap(), pilot: momentum.carefulPilot() }),
   flight('glide-map-hull', { leg: makeGlideMap(), seconds: 8, hands: () => ({}) }),
+  flight('flank-start', { seconds: 1, leg: flank, pilot: momentum.carefulPilot() }),
+  flight('flank-dive', alongside(1, 0.2, 10)),
+  flight('flank-low', alongside(1, 0.7, 25)),
+  flight('flank-climb', alongside(2, 0.25, 25)),
   flight('again', { ...round([-440, -30, -700], [-370, 0, -100], 1), again: true }),
   flight('corner-start', { seconds: 1, leg: corner, pilot: momentum.carefulPilot() }),
   flight('corner-river', round([-440, -30, -700], [-370, 0, -100], 1)),

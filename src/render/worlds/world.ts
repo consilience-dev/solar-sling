@@ -38,8 +38,11 @@ export const TUNING = {
   airLight: 0.85,
   /** Room for the soft edge of the ground, in pixels. */
   margin: 2,
-  /** After the sky, the stars and the nebulae, before everything that floats in front. */
-  order: { ground: -700, air: -699 },
+  /**
+   * After the sky, the stars and the nebulae, before everything that floats in front. The air comes first, so that the
+   * soft edge of the ground lies over it and not over the dark sky.
+   */
+  order: { ground: -700, air: -701 },
   night: new Color(0.012, 0.011, 0.034),
   spread: 20,
 };
@@ -189,7 +192,7 @@ export class World {
     this.air.material.uniforms.uAngles!.value.set(
       Math.max(0, edge - margin),
       // Down in the air it is all round.
-      far <= top ? Math.PI * 0.75 : Math.asin(top / far) + margin,
+      far <= top ? Math.PI : Math.asin(top / far) + margin,
     );
 
     const angle = this.start + (2 * Math.PI * time) / look.day;

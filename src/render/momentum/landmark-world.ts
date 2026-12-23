@@ -33,6 +33,8 @@ export interface WorldLandmark extends Landmark {
   look?: WorldLookId;
   /** The body becomes the floor of the view when it is near. For bodies large enough to be one. */
   isDown?: boolean;
+  /** The way to a planet's sun, in the axes of the leg. It should light the side that the course runs along. */
+  sun?: readonly [number, number, number];
   /** Which way the gas of a hole turns about, in the axes of the leg. */
   axis?: readonly [number, number, number];
 }
@@ -51,7 +53,7 @@ export class LandmarkWorld {
   private readonly hole: HeavyHole | null = null;
   private readonly reach: Reach;
   private readonly place: Floor;
-  private readonly sun = new Vector3(...TUNING.sun.way).normalize();
+  private readonly sun: Vector3;
 
   constructor(
     ctx: RenderContext,
@@ -62,6 +64,10 @@ export class LandmarkWorld {
     const { radius } = at;
     const position = new Vector3(at.x, at.y, -at.z);
     this.place = { middle: position, radius, width: 0 };
+    const { sun } = at;
+    this.sun = (
+      sun ? new Vector3(sun[0], sun[1], -sun[2]) : new Vector3(...TUNING.sun.way)
+    ).normalize();
     if (at.kind === 'hole') {
       const [x, y, z] = at.axis ?? TUNING.axis;
       const axis = new Vector3(x, y, -z).normalize();
