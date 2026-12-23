@@ -1,6 +1,7 @@
 /** The bodies that fill a chain: planets, dwarf planets, big asteroids, comets and wrecks. */
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec } from '@/contracts/system';
+import { lerp } from '@/core';
 import { type ChainOptions, type ChainSlot, type Chains, layChains } from './chains';
 import {
   classForOrbit,
@@ -12,7 +13,7 @@ import {
   planetName,
 } from './kit';
 import { type Loot, sprinklePickups } from './pickups';
-import type { PlanetClass, Range } from './tables';
+import { type PlanetClass, type Range, TABLES } from './tables';
 
 export type CastKind = 'planet' | 'giant' | 'asteroid' | 'comet' | 'wreck';
 /** How often each kind turns up, relative to the others. */
@@ -28,7 +29,7 @@ const TUNING = {
   /** Chain stages are drawn far larger than the star: climate zones follow the stage instead. */
   climateScale: 0.05,
   /** Bodies with harvest arcs: the deepest ones of the inner chain, and some of the outer. */
-  hosts: { inner: 3, outer: 2, outerWorth: 0.6 },
+  hosts: { inner: 3, outer: 2, outerWorth: 0.6, starWorth: 1.3 },
 };
 
 function pickKind(rng: Rng, cast: Cast): CastKind {
@@ -91,11 +92,15 @@ export function chainPickups(
   extra: ReadonlyArray<{ body: BodySpec; worth: number }> = [],
 ): void {
   const { hosts: h } = TUNING;
+  // The star joins in more often as the tier rises, with its best arc at the edge of the heat.
+  const star = d.bodies.find((b) => b.heat && b.anchor && !b.orbit && b.parent < 0);
+  const brave = star && rng.chance(lerp(...TABLES.pickups.diveChance, d.tier));
   const deep = [...chains.inner].sort((a, b) => a.orbit!.a - b.orbit!.a).slice(0, h.inner);
   const wide = rng.shuffle([...chains.gates, ...chains.outer]).slice(0, h.outer);
   sprinklePickups(rng, d, budget, {
     hosts: [
       ...extra,
+      ...(brave ? [{ body: star, worth: h.starWorth }] : []),
       ...deep.map((body) => ({ body, worth: 1 })),
       ...wide.map((body) => ({ body, worth: h.outerWorth })),
     ],

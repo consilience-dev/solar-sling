@@ -1,5 +1,6 @@
 import type { Rng } from '@/contracts/core-api';
 import type { SystemSpec } from '@/contracts/system';
+import { SHIP_RADIUS_SU } from '@/contracts/units';
 import { atan2, hypot, lerp, makeRng } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
 import type { Chains } from './chains';
@@ -23,18 +24,22 @@ import {
   TABLES,
 } from './kit';
 import { addPickup, lootBudget, sprinklePickups, trailSpots } from './pickups';
+import { maxRadius, radialExtent } from './rails';
 import type { ArchetypeDef, GenParams } from './types';
 
 /**
  * A snack kiosk beside the port lane, which is the default one, so even a poor approach can dock. The chains of swings
  * start from the other two lanes and lead away to starboard, so flying straight down the kiosk's lane is
- * always safe and passes some fuel and then the dock.
+ * always safe and follows a line of fuel to the dock.
  */
 const TUNING = {
   stageRadius: [420, 460] as const,
   star: { radius: [10, 14] as const, tempK: [3400, 4600] as const, mass: [0.4, 0.75] as const },
   starGap: 4,
   cast: { planet: 3, asteroid: 3, comet: 1, wreck: 3 } satisfies Cast,
+  /** Bodies per chain besides the two gates. With the star and the kiosk that makes 14 at most. */
+  outer: [4, 5] as const,
+  inner: [3, 5] as const,
   kiosk: {
     name: 'A★ Snack Kiosk',
     beta: 0.025,
@@ -42,8 +47,12 @@ const TUNING = {
     outside: [8, 13] as const,
     height: [-20, 60] as const,
   },
-  /** Fuel on the lane, before the kiosk, and its share of all fuel here. */
-  welcome: { fromY: -190, step: 30, count: 4, share: 0.3 },
+  /**
+   * Fuel on the lane from just inside the rim to the kiosk, wherever no body ever sweeps, and its share of
+   * all fuel here. The first piece is there within a second or two, which on this lane stands in for a first swing:
+   * a ring would catch a ship that just holds the anchor and keep it from the dock.
+   */
+  welcome: { step: 18, share: 0.3 },
 };
 
 interface Plan {
@@ -102,18 +111,39 @@ function build(rng: Rng, p: GenParams, plan?: Plan): SystemSpec {
   let chains: Chains | null = null;
   if (!plan) {
     const least = star.anchor!.ringRadius + t.starGap;
-    chains = castChains(d, rng, { least, cast: t.cast, openLane: true });
+    chains = castChains(d, rng, {
+      least,
+      cast: t.cast,
+      outer: t.outer,
+      inner: t.inner,
+      openLane: true,
+    });
     if (!chains) return build(rng, p, FIXED);
   }
 
   const budget = lootBudget(p);
-  const { welcome } = t;
-  for (const spot of trailSpots(lane, welcome.fromY, welcome.step, welcome.count)) {
-    addPickup(d, 'fuel', (welcome.share * budget.fuel!) / welcome.count, spot);
-  }
+  const line = welcomeLine(d, lane, height);
+  for (const spot of line)
+    addPickup(d, 'fuel', (t.welcome.share * budget.fuel!) / line.length, spot);
   if (chains) chainPickups(rng, d, chains, budget);
   else sprinklePickups(rng, d, budget);
   return finish(d);
+}
+
+/** Evenly spaced spots down the lane as far as height `toY`, without those that some body sweeps over. */
+function welcomeLine(d: Draft, lane: number, toY: number): ReturnType<typeof trailSpots> {
+  const { step } = TUNING.welcome;
+  const { stage, pickups } = TABLES;
+  const outermost = d.radius - stage.rimMargin;
+  const fromY = -Math.sqrt(outermost * outermost - lane * lane);
+  const count = Math.floor((toY - fromY) / step) + 1;
+  return trailSpots(lane, fromY, step, count).filter(({ r }) =>
+    d.bodies.every((b) => {
+      const { lo, hi } = radialExtent(d.bodies, b.id);
+      const pad = maxRadius(b) + SHIP_RADIUS_SU + pickups.clearance;
+      return r < lo - pad || r > hi + pad;
+    }),
+  );
 }
 
 function addPlanets(d: Draft, rng: Rng, plan: Plan, starRadius: number): void {

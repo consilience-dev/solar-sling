@@ -87,7 +87,7 @@ const TUNING = {
     runnerJitter: 0.5,
   },
   /** Boost scoop on the hottest stars, in stellar radii. It lies inside the heat. */
-  scoop: { stars: 2, inner: 1.3, outer: 1.95, rate: 0.12 },
+  scoop: { stars: 2, inner: 1.3, outer: 1.75, rate: 0.12 },
   /** Whole layouts tried before the fixed one is used. */
   layouts: 6,
   /**

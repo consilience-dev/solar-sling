@@ -163,9 +163,7 @@ describe('pickups', () => {
   it('that heal wait only deep in the discs or in the rubble', () => {
     for (const { spec } of cases) {
       const holes = holesOf(spec);
-      const snacks = lootTotals(spec).snacks!;
-      expect(snacks).toBeGreaterThanOrEqual(1);
-      expect(snacks).toBeLessThanOrEqual(1.5);
+      expect([1, 2]).toContain(lootTotals(spec).snacks);
       for (const k of spec.pickups.filter((k) => k.kind === 'snacks')) {
         if (k.body < 0) {
           const rocks = spec.bodies.filter((b) => b.kind === 'asteroid' && !b.anchor);

@@ -199,9 +199,7 @@ describe('cluster layout', () => {
 
   it('hides healing and rare finds at the innermost radius', () => {
     for (const { seed, spec } of cases) {
-      const snacks = lootTotals(spec).snacks!;
-      expect(snacks, `seed ${seed}`).toBeGreaterThanOrEqual(1);
-      expect(snacks, `seed ${seed}`).toBeLessThanOrEqual(1.5);
+      expect([1, 2]).toContain(lootTotals(spec).snacks);
       for (const k of spec.pickups.filter((k) => k.kind !== 'fuel' && k.kind !== 'scrap')) {
         expect(k.r, `seed ${seed}`).toBe(arcsAround(spec, k.body)[0]![0]!.r);
       }
