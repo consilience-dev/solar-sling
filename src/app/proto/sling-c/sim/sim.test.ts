@@ -14,7 +14,7 @@ import {
   newRun,
   predict,
   starGains,
-  starsFor,
+  starsNow,
   step,
 } from '.';
 import { flySystem, type Pilot } from './pilots';
@@ -407,6 +407,28 @@ describe('in the real systems', () => {
     expect(tried).toBeGreaterThan(100);
   });
 
+  it('a green comes at MAX in every hold before the line snaps, whatever is used up', () => {
+    // Only the snap itself is left to a pilot that waits. Found by flying: seed, system, and what has paid.
+    for (let seed = 1; seed <= 6; seed++) {
+      for (const i of [1, 3]) {
+        const system = slingSystem(i, seed);
+        system.spec.hazards = [];
+        system.bodies.forEach((extra, body) => {
+          if (extra === null) return;
+          const s = enterSystem(system, { ...newRun(), system: i, w: 3 });
+          system.bodies.forEach((_, other) => {
+            s.used[other] = other % 3 === seed % 3 ? 0 : 1;
+          });
+          const { x, y } = bodyState(s.spec, body, 0, { x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
+          const ring = s.spec.bodies[body]!.anchor!.ringRadius;
+          Object.assign(s, { x: x + ring * 0.6, y: y - ring * 0.7, bearing: 0 });
+          play(s, HOLD, 8, (q) => !held(q) || q.hold.hadGreen);
+          expect(held(s), `seed ${seed}, system ${i}, body ${body}`).toBe(true);
+        });
+      }
+    }
+  });
+
   it('green never leads into anything, from its first moment on', () => {
     for (let seed = 1; seed <= 12; seed++) {
       let run = newRun();
@@ -571,12 +593,15 @@ describe('the rim and the gate', () => {
     }
   });
 
-  it('gives stars for shares of what the best way pays', () => {
+  it('gives stars for shares of what the best way pays, and three only for a clean flight', () => {
     const s = enterSystem({ ...empty, best: 1.2 }, newRun());
     const gains = starGains(s);
     const { starShares } = difficultyOf(0);
     expect(gains).toEqual(starShares.map((share) => share * 1.2));
-    expect([0, ...gains].map((d) => starsFor(1, 1 + d, gains))).toEqual([0, 1, 2, 3]);
+    const stars = (hits: number) =>
+      [0, ...gains].map((d) => starsNow({ ...s, hits, w: s.wEntry + d }));
+    expect(stars(0)).toEqual([0, 1, 2, 3]);
+    expect(stars(1)).toEqual([0, 1, 2, 2]);
     // Close to the cap on speed the best way has less to give.
     expect(starGains(enterSystem({ ...empty, best: 1.2 }, { ...newRun(), w: 4.8 }))[2]).toBeCloseTo(
       0.2 * starShares[2]!,

@@ -21,6 +21,8 @@ const NO_HOLD: HoldState = {
   kick: 0,
   startRadius: 0,
   leadsTo: null,
+  sinceGreen: 0,
+  hadGreen: false,
   greenFor: 0,
   spin: { from: 0, turns: 0, red: 0, climb: 1 },
 };
@@ -54,9 +56,11 @@ export function starGains(s: Pick<ProtoState, 'system' | 'run' | 'wEntry'>): num
   return difficultyOf(s.run.system).starShares.map((share) => share * best);
 }
 
-/** Stars for leaving with rapidity `w` after entering with `wEntry`. `gains` come from `starGains`. */
-export const starsFor = (wEntry: number, w: number, gains: number[]): number =>
-  gains.filter((gain) => w - wEntry >= gain - 1e-9).length;
+/** Stars for leaving through the gate right now. The third one also needs a flight without a hit. */
+export function starsNow(s: Pick<ProtoState, 'system' | 'run' | 'wEntry' | 'w' | 'hits'>): number {
+  const met = starGains(s).filter((gain) => s.w - s.wEntry >= gain - 1e-9).length;
+  return Math.min(met, s.hits > 0 ? 2 : 3);
+}
 
 export function enterSystem(system: ProtoSystem, run: RunState): ProtoState {
   const { speed, hull, fuel } = TUNING;
@@ -91,6 +95,7 @@ export function enterSystem(system: ProtoSystem, run: RunState): ProtoState {
     hold: { ...NO_HOLD, spin: { ...NO_HOLD.spin } },
     turns: 0,
     clock: 1,
+    hits: 0,
     wEntry: base.w,
     topW: run.topW,
     rungs: run.rungs,
@@ -121,7 +126,7 @@ export function leaveSystem(s: ProtoState): RunState {
     wrecks: s.run.wrecks,
     rungs: s.rungs,
     topW: s.topW,
-    stars: [...s.run.stars, starsFor(s.wEntry, s.w, starGains(s))],
+    stars: [...s.run.stars, starsNow(s)],
     seconds,
   };
 }
@@ -134,6 +139,7 @@ export function copyState(dst: ProtoState, src: ProtoState): void {
   Object.assign(dst.hold, src.hold, { spin: { ...src.hold.spin } });
   dst.turns = src.turns;
   dst.clock = src.clock;
+  dst.hits = src.hits;
   dst.wEntry = src.wEntry;
   dst.topW = src.topW;
   dst.rungs = src.rungs;

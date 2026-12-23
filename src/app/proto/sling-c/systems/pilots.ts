@@ -2,7 +2,7 @@
 import { ShipMode } from '@/contracts';
 import { atan2, cos, hypot, PI, sin, wrapPi } from '@/core';
 import { transit } from '@/sim';
-import { cloneState, enterSystem, newRun, starGains, starsFor, step } from '../sim';
+import { cloneState, enterSystem, newRun, starsNow, step } from '../sim';
 import { TUNING as RULES } from '../tuning';
 import type { ProtoInput, ProtoState, ProtoSystem } from '../types';
 
@@ -89,7 +89,7 @@ export function fly(system: ProtoSystem, pilot: Pilot, w = RULES.speed.startW): 
       if (e.type === 'hit') f.hits.push(e.cause);
       if (e.type === 'gate') {
         f.leads = 'gate';
-        f.stars = starsFor(s.wEntry, s.w, starGains(s));
+        f.stars = starsNow(s);
       }
     }
   }
