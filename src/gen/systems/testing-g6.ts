@@ -7,7 +7,7 @@ import { hypot } from '@/core';
 import { transitSim } from '@/sim/transit';
 
 const COAST = { anchor: false, steer: 0, boost: false };
-const HOLD = { anchor: true, steer: 0, boost: false };
+export const HOLD = { anchor: true, steer: 0, boost: false };
 const MAX_TICKS = 120 / DT;
 
 export function enter(spec: SystemSpec, lane: number, w: number): TransitState {
@@ -58,6 +58,8 @@ export interface SearchOptions {
   beam?: number;
   /** Only plans that go to a different body every time, turning the other way: figure-eights. */
   eights?: boolean;
+  /** Swing around these bodies only. The ship drifts past all others. */
+  only?: readonly number[];
   /** Stop at the first plan that gains this much. */
   enough?: number;
   /**
@@ -106,7 +108,8 @@ export function searchPlans(
         transitSim.step(probe, HOLD);
         const body = probe.tBody;
         const swaps = !o.eights || (body !== bodies.at(-1) && probe.tDir !== turn);
-        if (probe.tethers > s.tethers && swaps) {
+        const wanted = o.only?.includes(body) ?? true;
+        if (probe.tethers > s.tethers && swaps && wanted) {
           const { tDir } = probe;
           const held = transitSim.clone(probe);
           for (let k = 0; held.outcome === null; k++) {
