@@ -6,6 +6,9 @@ import { makeSpectrumLUT, SPECTRUM_LUT } from '../luts/spectrum';
 import { sampleLUT } from '../luts/texture';
 import { RGB_NM, shiftNormalisation } from './shiftMatrix';
 
+/** Same as REL_MAX_GAIN in relativity.glsl. */
+export const MAX_GAIN = 4096;
+
 /** Same as REL_SURFACE_FADE_NM and REL_MIN_CHROMA in relativity.glsl. */
 export const SURFACE = { fadeNm: 120, minChroma: 0.02 } as const;
 
@@ -74,13 +77,19 @@ export class RelativityReference {
     return [r, g, b];
   }
 
+  private blackbodyGain(seenLog: number, tempK: number): number {
+    return 10 ** (this.beam * (seenLog - this.blackbodyTexel(tempK).logV));
+  }
+
   relBlackbody(tempK: number, D: number): RGB {
     const seen = this.blackbodyTexel(D * tempK);
-    return scale(seen.rgb, 10 ** (this.beam * (seen.logV - this.blackbodyTexel(tempK).logV)));
+    return scale(seen.rgb, Math.min(this.blackbodyGain(seen.logV, tempK), MAX_GAIN));
   }
 
   relBlackbodyPoint(tempK: number, D: number): RGB {
-    return scale(this.relBlackbody(tempK, D), D ** (-2 * this.beam));
+    const seen = this.blackbodyTexel(D * tempK);
+    const gain = this.blackbodyGain(seen.logV, tempK) * D ** (-2 * this.beam);
+    return scale(seen.rgb, Math.min(gain, MAX_GAIN));
   }
 
   relLine(lambdaNm: number, D: number): RGB {
@@ -107,9 +116,10 @@ export class RelativityReference {
   relSurface(rgb: RGB, lightK: number, D: number): RGB {
     const light = this.relBlackbody(lightK, D);
     const atRest = this.blackbodyTexel(lightK).rgb;
-    return RGB_NM.map(
+    const c = RGB_NM.map(
       (nm, i) =>
         (this.relReflectance(rgb, nm * D) * light[i]!) / Math.max(atRest[i]!, SURFACE.minChroma),
     ) as RGB;
+    return scale(c, Math.min(1, MAX_GAIN / Math.max(...c, 1)));
   }
 }
