@@ -13,7 +13,7 @@ export interface CameraValues {
   height: number;
   /** Degrees. Below 0 the camera looks down. */
   angle: number;
-  /** 1 is a camera bolted to the ship. Less lets the ship run ahead a little on a hard push. */
+  /** 1 is a camera bolted to the ship. Less sits farther back at speed. */
   stiffness: number;
   /** How fast the right stick swings the view. */
   swivelSpeed: number;
@@ -49,11 +49,10 @@ const TUNING = {
   unit: 5.8 / 118,
   /** Seconds for a transition at speed 1. */
   transition: 0.6,
-  /** Wider while thrusting, degrees up and down, and never wider than this. */
-  wide: { thrust: 4, max: 95 },
-  /** Pull-back while thrusting, cu. */
-  surge: 0.8,
-  thrustRate: 7,
+  /** Wider with the ship's speed alone: from the first speed, all of it at the second, cu/s. Never over `max`. */
+  wide: { speed: 4, from: 300, to: 600, max: 95 },
+  /** At stiffness 0 the camera sits this share farther back at this speed, cu/s, and gets there slowly, 1/s. */
+  back: { most: 0.15, speed: 600, rate: 1.5 },
   free: {
     /** The view turns to a new course over about this long, s. */
     seconds: 0.2,
@@ -72,14 +71,8 @@ const TUNING = {
     /** How far pushing the stick forward tilts the view up, rad. */
     up: 0.75,
   },
-  /**
-   * After a change of speed the camera trails for this many seconds at stiffness 0, and by this many cu
-   * at most: sideways, up and down, and back or closer along the view. Little up and down or
-   * closer, because the ship already sits below the middle and both push it further down.
-   */
-  lag: { seconds: 0.24, maxX: 4, maxY: 0.8, back: 3.5, closer: 0.8, rate: 9 },
   shake: { size: 0.4, decay: 4, frequency: 29 },
-  kick: { decay: 5, back: 0.15 },
+  kick: { decay: 5 },
 };
 
 const TURN = 2 * Math.PI;
@@ -106,7 +99,8 @@ const headingOf = (d: Vector3, out: Heading): void => {
 export class FlightCamera {
   values: CameraValues = { ...CAMERA_VALUES };
   private view: CameraMode = 'ring';
-  private thrust = 0;
+  /** The ship's speed as the picture shows it: slow to follow, so that no push is seen in it. */
+  private pace = 0;
   private shake = 0;
   private kick = 0;
   private started = false;
@@ -119,7 +113,6 @@ export class FlightCamera {
   private readonly course: Heading = { yaw: 0, pitch: 0 };
   private readonly stick = { x: 0, y: 0 };
   private readonly look: Heading = { yaw: 0, pitch: 0 };
-  private readonly calm = new Vector3();
   private readonly right = new Vector3();
   private readonly up = new Vector3();
   private readonly ahead = new Vector3();
@@ -144,7 +137,7 @@ export class FlightCamera {
   reset(): void {
     this.started = false;
     this.turned = 1;
-    this.thrust = this.shake = this.kick = 0;
+    this.shake = this.kick = 0;
     this.look.yaw = this.look.pitch = 0;
   }
   /** The right stick, each -1 to 1: right and pulled back are positive. */
@@ -167,19 +160,13 @@ export class FlightCamera {
   }
 
   /** `target` is the middle of the locked ring in world axes. */
-  update(
-    pose: FlightPose,
-    target: Vector3,
-    thrusting: boolean,
-    dt: number,
-    time: number,
-    shakeSetting: number,
-  ): void {
+  update(pose: FlightPose, target: Vector3, dt: number, time: number, shakeSetting: number): void {
     const { camera, values, now, look, right, up, ahead, at } = this;
-    const { wide, unit } = TUNING;
+    const { wide, unit, back } = TUNING;
+    const speed = pose.velocity.length();
+    this.pace += (speed - this.pace) * (this.started ? approach(back.rate, dt) : 1);
     this.aim(pose, target, dt);
     this.swivel(dt);
-    this.thrust += ((thrusting ? 1 : 0) - this.thrust) * approach(TUNING.thrustRate, dt);
     this.kick *= 1 - approach(TUNING.kick.decay, dt);
     this.shake *= 1 - approach(TUNING.shake.decay, dt);
 
@@ -189,21 +176,12 @@ export class FlightCamera {
     ahead.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
     up.crossVectors(right, ahead);
 
-    // The camera flies with the speed of a moment ago, so a kick shows the ship moving off.
-    const { seconds, maxX, maxY, back: farther, closer, rate } = TUNING.lag;
-    this.calm.lerp(pose.velocity, approach(rate, dt));
-    at.copy(this.calm)
-      .sub(pose.velocity)
-      .multiplyScalar(seconds * (1 - values.stiffness));
-    const x = clamp(at.dot(right), maxX);
-    const y = clamp(at.dot(up), maxY);
-    const z = Math.min(closer, Math.max(-farther, at.dot(ahead)));
-    const back = values.distance * unit + TUNING.surge * this.thrust + TUNING.kick.back * this.kick;
+    // Bolted to the ship: neither thrust nor a change of speed moves the ship in the picture.
+    const farther = 1 + back.most * (1 - values.stiffness) * Math.min(1, this.pace / back.speed);
     camera.position
       .copy(pose.position)
-      .addScaledVector(right, x)
-      .addScaledVector(up, values.height * unit + y)
-      .addScaledVector(ahead, z - back);
+      .addScaledVector(up, values.height * unit)
+      .addScaledVector(ahead, -values.distance * unit * farther);
     const down = (-values.angle * Math.PI) / 180;
     at.copy(camera.position)
       .addScaledVector(ahead, Math.cos(down))
@@ -218,7 +196,8 @@ export class FlightCamera {
       camera.position.addScaledVector(up, wobble * Math.sin(a * 1.31 + 1.7));
     }
     const upright = (360 / Math.PI) * Math.atan(Math.tan((values.fov * Math.PI) / 360) / (16 / 9));
-    camera.fov = Math.min(wide.max, upright + wide.thrust * this.thrust + this.kick);
+    const fast = Math.min(1, Math.max(0, (this.pace - wide.from) / (wide.to - wide.from)));
+    camera.fov = Math.min(wide.max, upright + wide.speed * fast + this.kick);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
@@ -227,7 +206,6 @@ export class FlightCamera {
   private aim(pose: FlightPose, target: Vector3, dt: number): void {
     const { now, goal, from, course, at } = this;
     const { free, swing } = TUNING;
-    if (!this.started) this.calm.copy(pose.velocity);
     // A slow ship is about to turn round, so the view turns with its nose.
     const speed = pose.velocity.length();
     const share = Math.min(1, Math.max(0, (speed - free.nose) / (free.course - free.nose)));
