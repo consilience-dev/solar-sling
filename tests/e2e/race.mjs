@@ -81,3 +81,13 @@ export async function raceInSandbox(browser, url) {
   assert.deepEqual(errorsInFrame(errors), []);
   await page.close();
 }
+
+/** A file that does not arrive must not leave a black page. */
+export async function saysWhenItFails(browser, url) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(TIMEOUT);
+  await page.route('**/main-*.js', (route) => route.abort());
+  await page.goto(url);
+  await page.getByText('Reload the page').waitFor();
+  await page.close();
+}
