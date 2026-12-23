@@ -226,6 +226,15 @@ describe('HUD', () => {
 });
 
 describe('fixture content', () => {
+  it('gives every stop its own sky, in the main colour the flight there ends in', () => {
+    const content = fixtureContent(DEFAULT_BALANCE);
+    const map = content.map(CONFIG);
+    const skies = map.nodes.map((node) => content.system(map, node.id).backdrop);
+    expect(new Set(skies.map((sky) => sky.seed)).size).toBe(map.nodes.length);
+    for (const { from, to } of map.edges)
+      expect(content.leg(map, from).backdrop.paletteTo).toBe(skies[to]!.palette);
+  });
+
   it.each(['snack', 'full'] as const)('builds a connected %s map', (length) => {
     const content = fixtureContent(DEFAULT_BALANCE);
     const config = { ...CONFIG, length };
