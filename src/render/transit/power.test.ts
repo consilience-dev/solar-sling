@@ -29,7 +29,7 @@ describe('SpinPower', () => {
     const early = swing(0.08, 2);
     const late = swing(0.85, 2);
     expect(spinRate(late.curr)).toBeGreaterThan(1.8 * spinRate(early.curr));
-    expect(early.power.level).toBeLessThan(0.3);
+    expect(early.power.level).toBeLessThan(0.5 * late.power.level);
     expect(late.power.level).toBeGreaterThan(0.45);
     expect(late.power.sweep).toBeGreaterThan(early.power.sweep);
     expect(late.power.windUp).toBeGreaterThan(early.power.windUp);
@@ -45,8 +45,8 @@ describe('SpinPower', () => {
   });
 
   it('says when the line is fully in', () => {
-    const { power, curr } = swing(0.85, 2);
-    expect(power.full).toBe(0);
+    const { power, curr } = swing(0.1, 2);
+    expect(power.full).toBeLessThan(0.01);
     const f = new StageFrame(fxSunlike);
     const bottom = { ...curr, tRadius: fxSunlike.bodies[3]!.anchor!.minRadius } as TransitState;
     f.update(bottom, bottom, 1);

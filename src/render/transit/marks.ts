@@ -260,9 +260,9 @@ export class TransitMarks {
     if (heat < 0.02) return;
     for (let i = 0; i < W.count; i++) {
       const u = (i + 0.5) / W.count;
-      // Inner streaks turn faster, like water going down a drain.
+      // Every streak has its own pace. A pace that followed the radius would line them up into bands.
       const share = lerp(W.from, W.to, u);
-      const angle = i * SPREAD + p.turned * (1.35 - 0.7 * u);
+      const angle = i * SPREAD + p.turned * (0.7 + 0.65 * ((i * 0.7549) % 1));
       const r = Math.max(p.radius * share, at.radius * 1.15);
       const length = lerp(W.length[0]!, W.length[1]!, ((i * 0.618) % 1) * p.level);
       this.rings.trail(at.x, at.y, r, r, angle, -p.dir * length, {
