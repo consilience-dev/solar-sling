@@ -144,7 +144,7 @@ describe('swingWindow', () => {
     s.balance = { ...s.balance, run: { ...s.balance.run, maxW: 1.4 } };
     let perfect = 0;
     let wrong = 0;
-    for (let i = 0; i < 240; i++) {
+    for (let i = 0; i < 400; i++) {
       transitSim.step(s, HOLD);
       const p = previewOf(s);
       if (!p) break;
