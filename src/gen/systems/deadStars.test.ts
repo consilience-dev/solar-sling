@@ -53,6 +53,15 @@ describe.each(IDS)('%s', (id) => {
     TIMEOUT_MS,
   );
 
+  it('leaves a cool band inside the ring of every collapsed body', () => {
+    for (const { spec, seed } of all) {
+      for (const b of spec.bodies) {
+        if (!b.anchor || !b.heat || b.kind === 'star') continue;
+        expect(b.heat.radius / b.anchor.ringRadius, `seed ${seed}, ${b.name}`).toBeLessThan(0.75);
+      }
+    }
+  });
+
   it(
     'is fair: no input survives untouched, one plain swing survives at least 98 times in 100',
     () => {
