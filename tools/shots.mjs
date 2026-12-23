@@ -2,8 +2,8 @@
  * npm run shots -- [--filter <substr>] [--scale <0.25..1>] [--out <dir>]
  * Renders each named shot in headless Chrome, saves PNGs and report.json, exits 1 on any failure.
  */
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { PNG } from 'pngjs';
 import { buildAndServe, launch, watchErrors } from './browser.mjs';
@@ -25,23 +25,19 @@ if (!(scale >= 0.25 && scale <= 1)) {
   process.exit(2);
 }
 
-const src = join(import.meta.dirname, '..', 'src');
-const ids = ['render', 'app/shots']
-  .flatMap((dir) => {
-    try {
-      return readdirSync(join(src, dir), { recursive: true, encoding: 'utf8' });
-    } catch (e) {
-      if (e.code === 'ENOENT') return [];
-      throw e;
-    }
-  })
-  .filter((f) => /\.shot\.tsx?$/.test(f))
-  .map((f) => basename(f).replace(/\.shot\.tsx?$/, ''))
-  .filter((id) => id.includes(args.filter))
-  .sort();
-if (ids.length === 0) {
-  console.error(`no shot matches '${args.filter}'`);
-  process.exit(2);
+/** Asks the built page, because one *.shot.ts file may define several shots. */
+async function listShots(browser, url) {
+  const page = await browser.newPage();
+  const errors = watchErrors(page);
+  try {
+    await page.goto(`${url}?shot=`);
+    await page.waitForFunction(() => window.__shot?.ids, null, { timeout: TIMEOUT_MS });
+    return await page.evaluate(() => window.__shot.ids);
+  } catch (e) {
+    throw new Error(`could not list shots: ${[...errors, e.message].join('; ')}`);
+  } finally {
+    await page.close();
+  }
 }
 
 async function capture(browser, url, id) {
@@ -90,6 +86,8 @@ const server = await buildAndServe();
 const browser = await launch();
 const shots = [];
 try {
+  const ids = (await listShots(browser, server.url)).filter((id) => id.includes(args.filter));
+  if (ids.length === 0) throw new Error(`no shot matches '${args.filter}'`);
   for (const id of ids) {
     const r = await capture(browser, server.url, id);
     shots.push(r);

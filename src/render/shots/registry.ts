@@ -1,20 +1,28 @@
 import type { ShotDef } from './types';
 
 /**
- * Shots register themselves by file name, so adding one never touches this file.
- * Put `<id>.shot.ts` with a default-exported ShotDef anywhere under src/render/, or in
- * src/app/shots/ when it needs UI or simulation code that render may not import.
+ * Shots register themselves, so adding one never touches this file. Put a `*.shot.ts` that
+ * default-exports a ShotDef or an array of them anywhere under src/render/, or in src/app/shots/
+ * when it needs UI or simulation code that render may not import.
  */
-const modules = import.meta.glob<ShotDef>(
-  ['../**/*.shot.ts', '../../app/shots/**/*.shot.ts', '../../app/shots/**/*.shot.tsx'],
+const modules = import.meta.glob<ShotDef | ShotDef[]>(
+  ['/src/render/**/*.shot.ts', '/src/app/shots/**/*.shot.ts', '/src/app/shots/**/*.shot.tsx'],
   { eager: true, import: 'default' },
 );
 
-export const shots: ReadonlyMap<string, ShotDef> = new Map(
-  Object.entries(modules).map(([path, def]) => {
-    const name = path.replace(/^.*\/|\.shot\.tsx?$/g, '');
-    if (def?.id !== name)
-      throw new Error(`${path} must default-export a ShotDef with id '${name}'`);
-    return [name, def];
-  }),
-);
+export function collectShots(
+  found: Readonly<Record<string, ShotDef | ShotDef[] | undefined>>,
+): Map<string, ShotDef> {
+  const map = new Map<string, ShotDef>();
+  for (const [path, value] of Object.entries(found)) {
+    const defs = Array.isArray(value) ? value : [value];
+    for (const def of defs) {
+      if (!def?.id) throw new Error(`${path} must default-export a ShotDef or an array of them`);
+      if (map.has(def.id)) throw new Error(`${path}: shot id '${def.id}' is already taken`);
+      map.set(def.id, def);
+    }
+  }
+  return map;
+}
+
+export const shots: ReadonlyMap<string, ShotDef> = collectShots(modules);
