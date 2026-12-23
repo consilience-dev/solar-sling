@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { watchErrors } from '../../tools/browser.mjs';
+import { errorsInFrame, watchErrors } from '../../tools/browser.mjs';
 import { fontsLoaded } from './run.mjs';
 
 const OUT = 'out/e2e';
@@ -63,6 +63,6 @@ export async function raceInSandbox(browser, url) {
   const go = page.frameLocator('iframe').locator('button.go');
   await go.click();
   await go.waitFor({ state: 'hidden' });
-  assert.deepEqual(errors, []);
+  assert.deepEqual(errorsInFrame(errors), []);
   await page.close();
 }

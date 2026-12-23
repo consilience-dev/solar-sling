@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { flyRace, raceInSandbox } from '../tests/e2e/race.mjs';
 import { playRun, startInSandbox } from '../tests/e2e/run.mjs';
-import { buildAndServe, launch, watchErrors } from './browser.mjs';
+import { buildAndServe, errorsInFrame, launch, watchErrors } from './browser.mjs';
 
 const server = await buildAndServe();
 const browser = await launch();
@@ -32,9 +32,7 @@ try {
   await playRun(page, classic);
   assert.deepEqual(errors, []);
   await startInSandbox(page, classic);
-  // Chrome logs this when the title takes focus in a frame nobody has clicked yet. It changes nothing.
-  const inFrame = errors.filter((e) => !e.includes('focus-without-user-activation'));
-  assert.deepEqual(inFrame, []);
+  assert.deepEqual(errorsInFrame(errors), []);
   console.log('e2e: ok');
 } finally {
   await browser.close();
