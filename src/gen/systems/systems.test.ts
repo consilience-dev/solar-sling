@@ -97,11 +97,12 @@ describe.each(ARCHETYPE_IDS)('%s', (id) => {
 });
 
 describe('variety', () => {
+  // The finale is a fixed arena: its stage never changes size, only its S-stars, pods and colours do.
   it.each(ARCHETYPE_IDS)('%s changes from seed to seed', (id) => {
     const specs = Array.from({ length: 40 }, (_, seed) => make(id, seed, 0.5));
     const distinct = (of: (s: SystemSpec) => unknown) => new Set(specs.map(of)).size;
     expect(distinct((s) => s.bodies.length)).toBeGreaterThan(1);
-    expect(distinct((s) => Math.round(s.radius / 10))).toBeGreaterThan(4);
+    if (id !== 'sgrA') expect(distinct((s) => Math.round(s.radius / 10))).toBeGreaterThan(4);
     expect(distinct((s) => `${s.backdrop.palette}+${s.backdrop.accent}`)).toBeGreaterThan(1);
   });
 
@@ -115,7 +116,8 @@ describe('variety', () => {
 });
 
 describe('homeSystem', () => {
-  const home = (seed: number) => homeSystem(sampleNode('sunlike', seed, 0), SAMPLE_CONTEXT);
+  const homeNode = (seed: number) => ({ ...sampleNode('sunlike', seed, 0), layer: 0 });
+  const home = (seed: number) => homeSystem(homeNode(seed), SAMPLE_CONTEXT);
   const { startW, endParW, diskLayers, diskLayersSnack } = DEFAULT_BALANCE.run;
   /** Par gain per layer of a full trip and of a short one. */
   const PARS = [diskLayers, diskLayersSnack].map((n) => (endParW - startW) / (n + 2));
@@ -184,7 +186,8 @@ describe('checks', () => {
 
   it('notices rings that overlap', () => {
     const s = spec();
-    s.bodies[2]!.orbit!.a = s.bodies[1]!.orbit!.a + 10;
+    const { orbit } = s.bodies[1]!;
+    s.bodies[2]!.orbit = { ...orbit!, a: orbit!.a + 10 };
     expect(systemProblems(s, p).join()).toMatch(/overlap|collide/);
   });
 
@@ -310,10 +313,10 @@ describe('archetype character', () => {
   it('binary: the suns stay opposite each other and planets keep to stable orbits', () => {
     for (const s of all('binary')) {
       const [a, b, ...planets] = s.bodies.map((x) => x.orbit!);
-      expect(a!.period).toBe(b!.period);
+      expect(a!.period).toBeCloseTo(b!.period, 9);
       const separation = a!.a + b!.a;
-      expect(separation).toBeGreaterThanOrEqual(90);
-      expect(separation).toBeLessThanOrEqual(160);
+      expect(separation).toBeGreaterThanOrEqual(80);
+      expect(separation).toBeLessThanOrEqual(104);
       for (const o of planets) expect(o.a).toBeGreaterThanOrEqual(2.5 * separation - 1e-9);
     }
   });

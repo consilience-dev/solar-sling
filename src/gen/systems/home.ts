@@ -35,11 +35,10 @@ const TUNING = {
   star: { radius: 18, tempK: 5800 },
   /**
    * Found by flying some hundreds of seeds in the real sim, with the old and the new reel numbers. It
-   * scored among the widest for the window in which letting go of the first body leads to the second (0.54 s
-   * at least), and its inner chain is one of the deepest. Search again after changing anything above or
+   * scored among the widest for the window in which letting go of the first body leads to the second (0.6 s), and its inner chain is one of the deepest. Search again after changing anything above or
    * in TABLES.chain: the tests of this stage fail when the layout no longer teaches.
    */
-  layoutSeed: 132,
+  layoutSeed: 299,
   /** The gates, the shell of the wide ring with room on both sides, and everything below it. */
   bands: [
     [354, 464],

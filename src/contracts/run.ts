@@ -131,6 +131,8 @@ export interface UpgradeCard {
 }
 export interface UpgradeOffer {
   cards: UpgradeCard[];
+  /** Optional (v7, free draft): what dealing new cards costs (0 scrap for the free one after a gold medal). Absent or null = no reroll. */
+  reroll?: UpgradeCost | null;
 }
 
 export interface RunState {

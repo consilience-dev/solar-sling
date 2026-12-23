@@ -66,6 +66,21 @@ const TUNING = {
     arc: 3.2,
     arcColor: new Color(0.6, 0.16, 1),
   },
+  /**
+   * Multipliers in flight. There a rogue star is 30 to 42 cu across the radius instead of 2 su, with
+   * pickups and the flyby ring only about 2 radii from its centre, so its light has to stay close.
+   */
+  flight: {
+    halo: 0.6,
+    falloff: 2.6,
+    wide: 0.4,
+    wideReach: 0.4,
+    glint: 0.55,
+    glintReach: 0.42,
+    field: 0.6,
+    spread: 0.17,
+    fieldWidth: 0.55,
+  },
   arcWidth: 0.2,
   /** New arcs per second in each slot, and shape changes per second. */
   arcRate: { normal: 1.7, reduced: 0.4 },
@@ -76,10 +91,10 @@ const TUNING = {
     maxTan: 3,
     stub: 5,
     stubReach: 4,
-    long: 1.15,
+    long: 0.6,
     longReach: 48,
     knotSpeed: 1.6,
-    glare: 6,
+    glare: 2.2,
     /** The camera counts as inside a beam a little early, before the near plane cuts it. */
     insideMargin: 1.15,
   },
@@ -185,6 +200,28 @@ export function createNeutronStarView(
     });
 
   const pxRadius = { value: 10 };
+  const halo = { value: 0 };
+  const falloff = { value: 1 };
+  const wide = { value: 0 };
+  const wideReach = { value: 0 };
+  const glint = { value: 0 };
+  const glintReach = { value: 0 };
+  const field = { value: 0 };
+  const spread = { value: 1 };
+  const fieldWidth = { value: 0 };
+  /** Moves the light between the slingshot view and the compact look for flight. */
+  const applyBlend = () => {
+    const { flight } = TUNING;
+    halo.value = look.halo * lerp(1, flight.halo, blend);
+    falloff.value = lerp(1, flight.falloff, blend);
+    wide.value = look.wide * lerp(1, flight.wide, blend);
+    wideReach.value = TUNING.wideReach * lerp(1, flight.wideReach, blend);
+    glint.value = TUNING.glint * lerp(1, flight.glint, blend);
+    glintReach.value = TUNING.glintReach * lerp(1, flight.glintReach, blend);
+    field.value = look.fieldLight * lerp(1, flight.field, blend);
+    spread.value = lerp(1, flight.spread, blend);
+    fieldWidth.value = TUNING.fieldWidth * lerp(1, flight.fieldWidth, blend);
+  };
   const object = new Group();
   object.name = `neutronstar-${body.id}`;
   const meshes: Array<Mesh<PlaneGeometry | ReturnType<typeof createBeamGeometry>, ShaderMaterial>> =
@@ -203,11 +240,12 @@ export function createNeutronStarView(
       uExtent: { value: TUNING.extent },
       uPxRadius: pxRadius,
       uCore: { value: TUNING.core },
-      uHalo: { value: look.halo },
-      uWide: { value: look.wide },
-      uWideReach: { value: TUNING.wideReach },
-      uGlint: { value: TUNING.glint },
-      uGlintReach: { value: TUNING.glintReach },
+      uHalo: halo,
+      uFalloff: falloff,
+      uWide: wide,
+      uWideReach: wideReach,
+      uGlint: glint,
+      uGlintReach: glintReach,
       uGlintTurn: { value: rng.range(-0.12, 0.12) },
       uHotCaps: { value: TUNING.hotCaps },
     }),
@@ -218,13 +256,14 @@ export function createNeutronStarView(
     createFieldGeometry(visual.seed, magnetar),
     material('field', fieldVert, fieldFrag, {
       uTwist: { value: TUNING.twist },
-      uWidth: { value: TUNING.fieldWidth },
+      uSpread: spread,
+      uWidth: fieldWidth,
       uMinPx: { value: TUNING.fieldMinPx },
       uArcWidth: { value: TUNING.arcWidth },
       uPxRadius: pxRadius,
       uArcRate: arcRate,
       uCrackle: crackle,
-      uField: { value: look.fieldLight },
+      uField: field,
       uArc: { value: TUNING.magnetar.arc },
       uArcColor: { value: TUNING.magnetar.arcColor },
     }),
@@ -300,6 +339,7 @@ export function createNeutronStarView(
 
       clock.value = frame.time % TUNING.clockWrap;
       blend = Math.min(1, Math.max(0, frame.modeBlend));
+      applyBlend();
       if (!locked) spin = (phase + rate * frame.time) % (2 * Math.PI);
       orient();
 

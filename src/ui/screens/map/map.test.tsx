@@ -114,6 +114,16 @@ it('says nothing about rations, hunger or closed routes', async () => {
   expect(chosen).toHaveLength(1);
 });
 
+it('names the diner and never speaks of par', async () => {
+  await open('map-mid');
+  expect(ui.text('.map-goal')).toBe('A★ Diner');
+  expect(ui.text('.map-speed')).toMatch(/^0\.\d{4}c ?Redline 0\.\d{4}c$/);
+  expect(ui.text('.map')).not.toMatch(/\bpar\b/i);
+  ui.unmount();
+  await open('map-scanner');
+  expect(ui.text('.map-speed')).toContain('Riding the redline!');
+});
+
 it('shows what is on offer: speed, danger and the way there', async () => {
   await open('map');
   const facts = ui.text('.map-facts');

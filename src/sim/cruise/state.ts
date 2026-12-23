@@ -9,6 +9,7 @@ import type {
 import type { Vec3 } from '@/contracts/math';
 import type { ResourceKind, Resources, ShipStats } from '@/contracts/run';
 import { clamp, cos, sin } from '@/core/dmath';
+import { type HazardTable, hazardTable } from './leg';
 
 /** Values of `CruiseState.ringState`. */
 export const RingState = { Pending: 0, Passed: 1, Missed: 2 } as const;
@@ -56,9 +57,13 @@ export interface CruiseSimState extends CruiseState {
   _heavySteer: number;
   /** Clean rings per destination, in leg order. `cleanRings` shows only the chosen or reached one. */
   _cleanRings: Uint8Array;
-  /** Current turn rates about the ship's up and right axes, rad/s. Public from contracts v7. */
-  yawRate: number;
-  pitchRate: number;
+  _hazards: HazardTable;
+}
+
+/** Turn rate at full stick, rad/s. Fast ships turn more slowly. */
+export function fullTurnRate({ w, stats, balance }: CruiseState): number {
+  const { steerRate, steerMassK } = balance.cruise;
+  return (steerRate * stats.steerRateMul) / (1 + steerMassK * w);
 }
 
 /** Writes yaw * right + pitch * up, the ship's own sideways axes, with right = (0,1,0) x n and up = n x right. */
@@ -108,6 +113,7 @@ export function create(
     bestFlow: 0,
     _heavySteer: 0,
     _cleanRings: new Uint8Array(leg.destinations.length),
+    _hazards: hazardTable(leg),
     yawRate: 0,
     pitchRate: 0,
     cleanRings: 0,
@@ -237,8 +243,8 @@ export function hash(s: CruiseState): number {
     s.flowActive ? 1 : 0,
     s.bestFlow,
     (s as CruiseSimState)._heavySteer,
-    (s as CruiseSimState).yawRate,
-    (s as CruiseSimState).pitchRate,
+    s.yawRate,
+    s.pitchRate,
     s.cleanRings,
     s.demolished,
     s.pickupCount,

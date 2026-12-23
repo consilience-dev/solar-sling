@@ -134,8 +134,9 @@ function layGates(d: Draft, rng: Rng, shell: Shell, speed: number): Peg[] {
   const lane = TABLES.stage.laneOffset * d.radius;
   return [-lane, 0, lane].map((x) => {
     // The outer gates sit on the inside of their lanes, which brings the middle one within reach.
-    const side = x === 0 ? (rng.chance(0.5) ? 1 : -1) : -Math.sign(x);
-    const tx = x + side * rng.range(...TABLES.aim.offset) * shell.ring;
+    // The middle one leans toward the first, which has no chain of its own and needs a way on.
+    const side = x === 0 ? -1 : -Math.sign(x);
+    const tx = x + side * rng.range(...T.gateOffset) * shell.ring;
     const ty = -Math.sqrt(shell.a * shell.a - tx * tx);
     const start = -Math.sqrt(d.radius * d.radius - x * x);
     return { ...shell, role: 'gate', angle: atan2(ty, tx), t: (ty - start) / speed };
@@ -232,6 +233,7 @@ export function layChains(d: Draft, rng: Rng, o: ChainOptions): Chains | null {
   const speed = C_SU * tanh(parEntryW(d.p));
   const rim = d.radius - TABLES.stage.rimMargin;
   const bands = o.bands ?? [[o.least, rim] as Range];
+  const room = T.mostBodies - d.bodies.filter((b) => b.anchor).length;
   const offered = chainGain(d.bodies.filter((b) => b.anchor)) / gainUnit(d.p);
   const gain = o.gain ?? Math.max(T.leastGain, T.gain - offered);
   // Of a few layouts that work, the one that dives deepest wins.
@@ -245,6 +247,7 @@ export function layChains(d: Draft, rng: Rng, o: ChainOptions): Chains | null {
     const inBand = (list: readonly Range[]) =>
       shells.filter((s) => list.some(([lo, hi]) => s.a - s.ring >= lo && s.a + s.ring <= hi));
     const gates = layGates(d, rng, gate, speed);
+    if (!o.openLane && !isLink(gates[0]!, gates[1]!)) continue;
     const outerShells = inBand(bands).slice(0, T.outerShells);
     const outer = walkOuter(rng, gates[2]!, outerShells, gates, o.outer ?? T.outer, speed);
     if (!outer) continue;
@@ -255,7 +258,7 @@ export function layChains(d: Draft, rng: Rng, o: ChainOptions): Chains | null {
       : walkInner(rng, gates[1]!, innerShells, outer, gates, o.inner ?? T.inner, speed);
     if (!dive) continue;
     const pegs = [...gates.slice(o.openLane ? 1 : 0), ...outer, ...dive.chain];
-    if (pegs.length > T.mostBodies || crowded(pegs, speeds(d, pegs, gain))) continue;
+    if (pegs.length > room || crowded(pegs, speeds(d, pegs, gain))) continue;
     found++;
     const low = Math.min(...dive.chain.map((q) => q.a));
     if (!best || low < best.low) {

@@ -1,11 +1,12 @@
 import type { CruisePolicy } from '@/contracts/bots';
 import type { CruiseInput, CruiseState } from '@/contracts/cruise';
 import type { Vec3 } from '@/contracts/math';
+import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, sin, TAU } from '@/core/dmath';
 import { alongLane, distanceToLane } from './lane';
+import { type Hazard, type Landmark, type Leg, ringRadiusOf } from './leg';
 import { type Aim, hazardsAhead, isLaneTooHot, type Rollout, rollOut, speedOf } from './rollout';
 import { type CruiseSimState, RingState } from './state';
-import { type Hazard, type Landmark, type Leg, ringRadiusOf } from './v7';
 
 const TUNING = {
   /** Steering per radian of heading error, before clamping to full deflection. */
@@ -29,16 +30,26 @@ const TUNING = {
   laneLead: 1.6,
   /** Share of the lane's half width that counts as on course. */
   laneFit: 0.5,
+  /** Share of the pickup reach that counts as on course for a prize. */
+  prizeFit: 0.5,
+  /** Steepest way to or from a prize, as sideways distance per distance ahead. */
+  prizeSlope: 0.7,
 };
+
+export interface AutopilotOptions {
+  /** Also go for the exotic matter of the leg, where the way there and on to the next ring allows it. */
+  takesPrizes?: boolean;
+}
 
 /**
  * Reference pilot and fairness test for legs: a leg is fair if this pilot crosses it unharmed. It aims at the
  * next pending ring of the target destination, or at the destination once the rings are behind, and takes
- * the marked gap through any landmark on the way, unless the dust in it would cost hull. Several times a second it looks ahead. If its course would
- * hit something, it flies the best of a fan of other courses, and dodges when turning is too late.
+ * the marked gap through any landmark on the way, unless the dust in it would cost hull. Several times a second
+ * it looks ahead. If its course would hit something, it flies the best of a fan of other courses, and dodges
+ * when turning is too late. With `takesPrizes` it shows whether a prize can be had unharmed.
  * One instance flies one ship at a time, because it remembers what it is doing.
  */
-export function createAutopilot(): CruisePolicy {
+export function createAutopilot({ takesPrizes = false }: AutopilotOptions = {}): CruisePolicy {
   let correcting = false;
   let isAvoiding = false;
   let nextLook = 0;
@@ -65,16 +76,19 @@ export function createAutopilot(): CruisePolicy {
       landmark = null;
     }
     const { landmarks } = s.leg as Leg;
+    if (landmark && !leadsTo(landmark, goal)) landmark = null;
     if (landmark || !landmarks) return;
     for (const candidate of landmarks) {
       if (passed.has(candidate) || s.z >= candidate.gap.bz) continue;
       if (landmark && candidate.gap.az >= landmark.gap.az) continue;
+      if (!leadsTo(candidate, goal)) continue;
       if (runsThrough(s, goal, candidate) && !isLaneTooHot(s, candidate.gap)) landmark = candidate;
     }
   }
 
   function aimFor(s: CruiseState): Aim {
-    const goal = findGoal(s);
+    const ring = findGoal(s);
+    const goal = (takesPrizes && findPrize(s, ring)) || ring;
     chooseLandmark(s, goal);
     if (!landmark) return goal;
     const { gap } = landmark;
@@ -259,6 +273,33 @@ function needsDodge(s: CruiseState, outside: number, ahead: number): boolean {
 function runsThrough(s: CruiseState, goal: Aim, { x, y, z, radius }: Landmark): boolean {
   const way = { ax: s.x, ay: s.y, az: s.z, bx: goal.x, by: goal.y, bz: goal.z, radius };
   return distanceToLane(way, x, y, z) < radius;
+}
+
+/** Whether the way from `a` to `b` is steeper than the pilot tries, leaving `reach` to spare. */
+function isSteep(a: Vec3, b: Vec3, reach: number): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  return Math.sqrt(dx * dx + dy * dy) - reach > TUNING.prizeSlope * (b.z - a.z);
+}
+
+/** A prize lies beside a gap. A gap that ends too far from it is not for the pilot who wants the prize. */
+function leadsTo({ gap }: Landmark, goal: Aim): boolean {
+  if (!goal.isPrize) return true;
+  return !isSteep({ x: gap.bx, y: gap.by, z: gap.bz }, goal, goal.radius);
+}
+
+/** The first exotic matter that lies ahead of the next ring and is not too far off to come back from. */
+function findPrize(s: CruiseState, next: Aim): Aim | null {
+  const reach = s.stats.pickupRadius * s.balance.cruise.pickupRadiusScale + SHIP_RADIUS_CU;
+  let prize: Aim | null = null;
+  s.leg.pickups.forEach(({ kind, x, y, z }, i) => {
+    if (kind !== 'exotic' || s.pickupTaken[i] === 1 || z <= s.z || z >= next.z) return;
+    if (prize && z >= prize.z) return;
+    const at = { x, y, z };
+    if (isSteep(s, at, reach) || isSteep(at, next, reach)) return;
+    prize = { ...at, radius: reach * TUNING.prizeFit, isRing: false, isPrize: true };
+  });
+  return prize;
 }
 
 /** The next pending ring of the target destination, or the destination itself. */

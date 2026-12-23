@@ -23,7 +23,8 @@ export interface TierSpec {
 /** Art bible section 6. */
 export const TIERS: Record<QualityTier, TierSpec> = {
   low: {
-    resolution: { min: 0.5, max: 0.6 },
+    // No lower: the saucer is what the player watches, and it turns to mush below this.
+    resolution: { min: 0.6, max: 0.6 },
     maxWorldDpr: 1,
     maxCanvasDpr: 1,
     msaaSamples: 0,

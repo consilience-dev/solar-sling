@@ -6,7 +6,7 @@ import { clamp } from '@/core/dmath';
 import type { SongKey } from './compose';
 import { type FlightParams, Layers } from './layers';
 import { Music } from './music';
-import { type Medal, Sfx, type UiSound } from './sfx';
+import { heard, type Medal, Sfx, type UiSound } from './sfx';
 import { Bus, FLAT_Q, Synth } from './synth';
 
 const TUNING = {
@@ -72,7 +72,7 @@ export class AudioEngine {
   private readonly layers: Layers;
   private readonly master: Bus;
   private readonly musicBus: Bus;
-  private readonly duckBus: Bus;
+  readonly duckBus: Bus;
   private readonly sfxBus: Bus;
   private readonly tone: BiquadFilterNode;
   private mode: GameMode = 'boot';
@@ -139,7 +139,8 @@ export class AudioEngine {
 
   handleEvents(events: readonly GameEvent[]): void {
     const now = this.ctx.currentTime;
-    for (const e of events) {
+    for (const raw of events) {
+      const e = heard(raw);
       this.sfx.event(e, now);
       if (e.type === 'death') {
         this.music.setLost();
