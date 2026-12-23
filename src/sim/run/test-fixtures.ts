@@ -7,7 +7,27 @@ import type { SystemSpec } from '@/contracts/system';
 import type { TransitResult } from '@/contracts/transit';
 import { legTable, parW } from './legs';
 
-export const B: BalanceConfig = DEFAULT_BALANCE;
+/** Today's balance, where hunger is off and food repairs the hull. */
+export const FED: BalanceConfig = DEFAULT_BALANCE;
+
+/**
+ * The balance before the first playtest, with hunger on. The hunger rules stay in the code for other
+ * modes, and their tests need numbers that a new tuning cannot move.
+ */
+export const B: BalanceConfig = {
+  ...DEFAULT_BALANCE,
+  run: {
+    ...DEFAULT_BALANCE.run,
+    startW: 0.3,
+    start: { fuel: 60, snacks: 5, scrap: 0, exotic: 0, boost: 1, hull: 4 },
+  },
+  hunger: { ...DEFAULT_BALANCE.hunger, starveMode: 'death', snackHeal: 0 },
+  difficulty: {
+    appetizer: { hungerMul: 0.8, startSnacksBonus: 1.5, hullBonus: 1, starve: 'death' },
+    main: { hungerMul: 1, startSnacksBonus: 0, hullBonus: 0, starve: 'death' },
+    spicy: { hungerMul: 1.2, startSnacksBonus: -0.5, hullBonus: -1, starve: 'death' },
+  },
+};
 
 export const config = (over: Partial<RunConfig> = {}): RunConfig => ({
   seed: 7,
