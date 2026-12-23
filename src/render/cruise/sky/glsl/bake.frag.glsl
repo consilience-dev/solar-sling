@@ -1,6 +1,6 @@
 // The sky at rest as physical quantities, for one face of the cube maps.
 // outLight: old starlight and its temperature, young starlight and its temperature (10,000 K).
-// outGas: hydrogen, oxygen, dust optical depth, starlight scattered by dust.
+// outGas: hydrogen, oxygen, how much dust hides the far stars, starlight scattered by dust.
 #include <common>
 #include <noise>
 uniform vec3 uShip;       // thousands of light-years from the galactic centre
@@ -10,6 +10,10 @@ uniform vec2 uGain;       // brings the light of this place into display range, 
 uniform vec2 uClouds;     // strength of the painted hydrogen and oxygen clouds
 uniform vec4 uPieceAt[PIECES];   // direction, angular radius
 uniform vec4 uPieceLook[PIECES]; // kind, seed, tilt, strength
+uniform vec3 uMood;       // factors on the painted clouds, the glow of the galaxy, and its dust lanes
+uniform vec4 uHeroAt;     // the subject of this place: direction, angular radius
+uniform vec4 uHeroLook;   // its number, noise offset, tilt, flattening
+uniform vec2 uHeroStars;  // temperature of its stars in 10,000 K, a random number
 in vec3 vRay;
 layout(location = 0) out vec4 outLight;
 layout(location = 1) out vec4 outGas;
@@ -96,6 +100,8 @@ void addPiece(vec3 d, vec4 at, vec4 look, inout vec4 light, inout vec4 gas) {
   }
 }
 
+#include <skyhero>
+
 void main() {
   vec3 d = normalize(vRay);
   // Brush texture: bend the line of sight a little, in streaks along the band.
@@ -108,13 +114,13 @@ void main() {
   // A painter's contrast: the darkest parts of the glow sink a little, the bright ones stay.
   float level = uGain.x * (s.old + s.young);
   float gain = uGain.x * pow(level / (level + uGain.y), CONTRAST);
-  vec4 light = gain * vec4(s.old, s.oldHeat, s.young, s.youngHeat);
-  vec4 gas = vec4(uGain.x * s.gas, 0.0, s.tau, gain * s.haze);
+  vec4 light = uMood.y * gain * vec4(s.old, s.oldHeat, s.young, s.youngHeat);
+  vec4 gas = vec4(uMood.y * uGain.x * s.gas, 0.0, GALAXY_HIDE * s.tau, uMood.y * gain * s.haze);
 
   // Brushed dust lanes along the band, in front of the glow.
   vec3 along = vec3(d.x, d.y * LANE_STRETCH, d.z) * LANE_SCALE + 0.35 * bend + uSeed.yxz;
   float lanes = smoothstep(0.42, 0.78, ridgedFbm(along, 5)) * smoothstep(0.35, 0.6, fbm(along * 0.45 + 13.0, 3));
-  float dim = 1.0 - LANES * lanes * exp(-d.y * d.y * LANE_LATITUDE);
+  float dim = 1.0 - min(LANES * uMood.z, 0.97) * lanes * exp(-d.y * d.y * LANE_LATITUDE);
   light *= dim * vec4(1.0, mix(0.8, 1.0, dim), 1.0, mix(0.8, 1.0, dim));
 
   // Clouds near the ship, painted straight onto the sky. They flow along the galactic plane.
@@ -130,10 +136,11 @@ void main() {
   // Lit from inside: a few parts blaze, most stay dim.
   float lit = 0.25 + 2.2 * smoothstep(0.45, 0.8, fbm(p * 0.7 + 57.0, 3));
   // Thin gas is everywhere. It is what the rainbow ring of a fast flight is made of.
-  gas.x += THIN_GAS * (0.2 + 1.6 * smoothstep(0.32, 0.72, body));
+  gas.x += THIN_GAS * mix(0.2, 1.0, uMood.x) * (0.2 + 1.6 * smoothstep(0.32, 0.72, body));
+  cloud *= uMood.x;
   gas.x += uClouds.x * cloud * lit * (0.1 + 3.2 * vein) * (1.0 - 0.9 * hot);
   gas.y += uClouds.y * cloud * lit * (0.1 + 2.8 * vein) * hot;
-  gas.w += CLOUD_HAZE * smoothstep(0.35, 0.8, body) * (0.15 + 0.85 * cover) * (0.3 + 1.6 * vein);
+  gas.w += CLOUD_HAZE * mix(0.05, 1.0, uMood.x) * smoothstep(0.35, 0.8, body) * (0.15 + 0.85 * cover) * (0.3 + 1.6 * vein);
 
   vec4 farLight = vec4(0.0);
   vec4 farGas = vec4(0.0);
@@ -149,6 +156,7 @@ void main() {
     farLight += COMPANION * bar * vec4(0.7, 0.36, 1.0, 1.0);
     farGas.x += COMPANION * 0.7 * bar * smoothstep(0.6, 0.72, n);
   }
+  addHero(d, light, gas);
   float clear = exp(-s.tau);
   light += farLight * clear;
   gas.xyw += farGas.xyw * clear;

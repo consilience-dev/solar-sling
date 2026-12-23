@@ -22,6 +22,7 @@ import faceVert from './glsl/face.vert.glsl?raw';
 import screenVert from './glsl/screen.vert.glsl?raw';
 import shadeChunk from './glsl/shade.glsl?raw';
 import skyFrag from './glsl/sky.frag.glsl?raw';
+import { darkness, type SkyPlace } from './place';
 import { SkyStars } from './stars';
 
 const TUNING = {
@@ -79,6 +80,8 @@ export interface CruiseSky {
    * strip of the sky while any is missing. `progress` is 0..1 along the leg.
    */
   update(frame: Pick<BodyViewFrame, 'dt'>, progress: number): void;
+  /** The system the leg leads to, as soon as it is known. Its sky fades in along the leg. */
+  headFor(place: SkyPlace): void;
   /** The sky at rest as a finished picture, linear HDR, without the point stars. */
   readonly cubeMap: CubeTexture | null;
   /** Finish the bake now, all of it or only the start of the leg. For shots and loading screens. */
@@ -88,17 +91,20 @@ export interface CruiseSky {
   dispose(): void;
 }
 
-/** The Milky Way from inside and the star field, for one leg. */
-export function createCruiseSky(backdrop: CruiseBackdrop, ctx: RenderContext): CruiseSky {
+/** The Milky Way from inside and the star field, for one leg. `from` is the system it leaves. */
+export function createCruiseSky(
+  backdrop: CruiseBackdrop,
+  ctx: RenderContext,
+  from?: SkyPlace,
+): CruiseSky {
   if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
     installRelativityLUTs(ctx.shared);
   ctx.registerChunk('skyshade', shadeChunk);
 
-  const baker = new SkyBaker(ctx, backdrop);
-  const stars = new SkyStars(ctx, backdrop);
+  const baker = new SkyBaker(ctx, backdrop, from);
   const gasLines = makeGasLUT();
   const quad = new PlaneGeometry(2, 2);
-  const looks = [regionLook(backdrop.paletteFrom), regionLook(backdrop.paletteTo)] as const;
+  const looks = [regionLook(backdrop.paletteFrom, from), regionLook(backdrop.paletteTo)];
   const sky = {
     uLightA: { value: baker.preview.light.texture },
     uGasA: { value: baker.preview.gas.texture },
@@ -115,6 +121,7 @@ export function createCruiseSky(backdrop: CruiseBackdrop, ctx: RenderContext): C
     uTintBright: { value: new Color() },
     uGasLines: { value: gasLines },
   };
+  const stars = new SkyStars(ctx, backdrop, { uGasA: sky.uGasA, uGasB: sky.uGasB }, from);
   const common = {
     glslVersion: GLSL3,
     fragmentShader: ctx.glsl(skyFrag),
@@ -195,7 +202,7 @@ export function createCruiseSky(backdrop: CruiseBackdrop, ctx: RenderContext): C
       'uTintO',
       'uTintBright',
     ] as const)
-      sky[key].value.lerpColors(looks[0][key], looks[1][key], t);
+      sky[key].value.lerpColors(looks[0]![key], looks[1]![key], t);
     sky.uGlowCap.value = glowCap(starDensityAt(backdrop, t), 0);
     capAtSpeed.value = glowCap(starDensityAt(backdrop, t), ctx.shared.uRelBeta.value);
     stars.update(t);
@@ -214,6 +221,11 @@ export function createCruiseSky(backdrop: CruiseBackdrop, ctx: RenderContext): C
         pictureAt = t;
         drawPicture();
       }
+    },
+    headFor(place) {
+      looks[1] = regionLook(backdrop.paletteTo, place);
+      baker.headFor(place);
+      stars.headFor(place);
     },
     get cubeMap() {
       return picture?.texture ?? null;
@@ -249,7 +261,9 @@ function glowCap(density: number, beta: number): number {
 }
 
 /** Colours a region gives to its gas and dust. Starlight is never tinted. */
-function regionLook(id: PaletteId) {
+function regionLook(region: PaletteId, place?: SkyPlace) {
+  const id = place?.palette ?? region;
+  const second = place?.accent;
   const [deep, shadow, mid, bright, accent] = PALETTES[id] as [Color, Color, Color, Color, Color];
   const full = (c: Color) => c.clone().multiplyScalar(1 / Math.max(c.r, c.g, c.b));
   const vivid = (c: Color) => {
@@ -258,11 +272,11 @@ function regionLook(id: PaletteId) {
   };
   const indigo = new Color(TUNING.indigo.color);
   return {
-    uDeep: deep.clone().lerp(indigo, TUNING.indigo.deep),
+    uDeep: deep.clone().lerp(indigo, TUNING.indigo.deep).multiplyScalar(darkness(place)),
     uCloudDark: shadow.clone().lerp(indigo, TUNING.indigo.haze),
     uCloudLight: bright.clone().lerp(mid, 0.5),
     uTintH: full(mid),
-    uTintO: vivid(accent),
+    uTintO: second ? full(PALETTES[second][2] as Color) : vivid(accent),
     uTintBright: full(bright),
   };
 }

@@ -13,17 +13,27 @@ import {
   ShaderMaterial,
   Vector2,
   Vector3,
+  Vector4,
   WebGLCubeRenderTarget,
   WebGLRenderTarget,
 } from 'three';
 import type { CruiseBackdrop, QualityTier } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import type { RenderContext } from '../../core/types';
-import { galacticPosition, MAX_PIECES, pieceUniforms, skyGain, skyPieces } from './galaxy';
+import {
+  galacticPosition,
+  MAX_PIECES,
+  pieceUniforms,
+  type SkyPiece,
+  skyGain,
+  skyPieces,
+} from './galaxy';
 import bakeFrag from './glsl/bake.frag.glsl?raw';
 import copyFrag from './glsl/copy.frag.glsl?raw';
 import faceVert from './glsl/face.vert.glsl?raw';
 import galaxyChunk from './glsl/galaxy.glsl?raw';
+import heroChunk from './glsl/hero.glsl?raw';
+import { type PlaceLook, placeLook, type SkyPlace } from './place';
 
 /** `bands`: a face is baked in this many strips, one per frame, so that no frame does much work. */
 export const BAKE_TIERS = {
@@ -48,6 +58,9 @@ const TUNING = {
 
 /** Constants of the galaxy model, thousands of ly and kelvin. 06-galaxy-and-systems section 6. */
 const MODEL = {
+  /** Optical depth of the subject's dust for the point stars, and the share of the galaxy's own. */
+  HIDE: '3.0',
+  GALAXY_HIDE: '0.12',
   LANES: '0.85',
   LANE_SCALE: '1.6',
   LANE_STRETCH: '5.0',
@@ -138,6 +151,7 @@ interface Job {
   spec: { size: number; steps: number; octaves: number; bands: number };
   radiusLy: number;
   lateral: number;
+  look: PlaceLook;
   step: number;
   done: boolean;
 }
@@ -163,6 +177,7 @@ export class SkyBaker {
   readonly start: SkyMaps;
   readonly end: SkyMaps;
   private readonly jobs: Job[];
+  private readonly pieces: SkyPiece[];
   private readonly scratch: WebGLRenderTarget;
   private readonly bake: ShaderMaterial;
   private readonly copy: ShaderMaterial;
@@ -172,18 +187,28 @@ export class SkyBaker {
   constructor(
     private readonly ctx: RenderContext,
     backdrop: CruiseBackdrop,
+    from?: SkyPlace,
   ) {
     const spec = BAKE_TIERS[ctx.quality.tier];
     const maps = (size: number): SkyMaps => ({ light: makeCube(size), gas: makeCube(size) });
     this.preview = maps(PREVIEW.size);
     this.start = maps(spec.size);
     this.end = maps(spec.size);
-    const from = { radiusLy: backdrop.radiusLyFrom, lateral: backdrop.lateralFrom };
-    const to = { radiusLy: backdrop.radiusLyTo, lateral: backdrop.lateralTo };
+    this.pieces = skyPieces(backdrop.seed);
+    const start = {
+      radiusLy: backdrop.radiusLyFrom,
+      lateral: backdrop.lateralFrom,
+      look: placeLook(from, this.pieces),
+    };
+    const end = {
+      radiusLy: backdrop.radiusLyTo,
+      lateral: backdrop.lateralTo,
+      look: placeLook(undefined, this.pieces),
+    };
     this.jobs = [
-      { maps: this.preview, spec: PREVIEW, ...from, step: 0, done: false },
-      { maps: this.start, spec, ...from, step: 0, done: false },
-      { maps: this.end, spec, ...to, step: 0, done: false },
+      { maps: this.preview, spec: PREVIEW, ...start, step: 0, done: false },
+      { maps: this.start, spec, ...start, step: 0, done: false },
+      { maps: this.end, spec, ...end, step: 0, done: false },
     ];
     // WebGL can draw to two textures at once, but three.js cannot do that for cube faces.
     this.scratch = new WebGLRenderTarget(spec.size, spec.size, {
@@ -196,9 +221,10 @@ export class SkyBaker {
     });
 
     ctx.registerChunk('galaxy', galaxyChunk);
+    ctx.registerChunk('skyhero', heroChunk);
     const rng = makeRng(backdrop.seed).fork('sky');
     const spread = TUNING.seedSpread;
-    const pieces = pieceUniforms(skyPieces(backdrop.seed));
+    const slots = pieceUniforms([]);
     this.bake = new ShaderMaterial({
       glslVersion: GLSL3,
       vertexShader: faceVert,
@@ -213,8 +239,12 @@ export class SkyBaker {
         uArmTurn: { value: 0.55 },
         uGain: { value: new Vector2() },
         uClouds: { value: new Vector2() },
-        uPieceAt: { value: pieces.at },
-        uPieceLook: { value: pieces.look },
+        uPieceAt: { value: slots.at },
+        uPieceLook: { value: slots.look },
+        uMood: { value: new Vector3() },
+        uHeroAt: { value: new Vector4() },
+        uHeroLook: { value: new Vector4() },
+        uHeroStars: { value: new Vector2() },
       },
       defines: { ...MODEL, PIECES: MAX_PIECES, HALF_STEPS: 1, CLOUD_OCTAVES: 1 },
       depthTest: false,
@@ -256,6 +286,14 @@ export class SkyBaker {
     while (!this.jobs[0]!.done) this.advance();
   }
 
+  /** Sets the system that the leg leads to. Bakes the end of the leg again if it was begun. */
+  headFor(place: SkyPlace): void {
+    const job = this.jobs[2]!;
+    job.look = placeLook(place, this.pieces);
+    job.step = 0;
+    job.done = false;
+  }
+
   /** Start over, for a lost context. */
   restart(): void {
     for (const job of this.jobs) {
@@ -277,6 +315,13 @@ export class SkyBaker {
     galacticPosition(job.radiusLy, job.lateral, u.uShip!.value as Vector3);
     skyGain(job.radiusLy, u.uGain!.value as Vector2);
     cloudStrength(job.radiusLy, u.uClouds!.value as Vector2);
+    const slots = pieceUniforms(job.look.pieces);
+    u.uPieceAt!.value = slots.at;
+    u.uPieceLook!.value = slots.look;
+    u.uMood!.value = job.look.mood;
+    u.uHeroAt!.value = job.look.heroAt;
+    u.uHeroLook!.value = job.look.heroLook;
+    u.uHeroStars!.value = job.look.heroStars;
     if (bake.defines!.HALF_STEPS !== steps / 2 || bake.defines!.CLOUD_OCTAVES !== octaves) {
       bake.defines!.HALF_STEPS = steps / 2;
       bake.defines!.CLOUD_OCTAVES = octaves;
