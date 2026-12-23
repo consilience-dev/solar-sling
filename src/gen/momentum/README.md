@@ -29,3 +29,15 @@ The targets, checked over 100 seeds in `course.test.ts` with the pilots of `src/
 `rings.flight.test.ts` flies it. At density 1 the pilot who reacts late and never dodges is hit in about half the flights, the careful one takes every ring unhurt at every density, and a ship that nobody touches is safe for its first five seconds. `scattered`, `belt`, `swingers` and `wanderers` in `TUNING` are the dials. Wisps lie all along the line, because a pilot who corrects a lot runs dry with fewer.
 
 `makeFirstMap(seed)` is the map for somebody who has never flown: the gentle one, full of mist (`leg.mist`), with a par of its own because mist slows every ship. One or two rings with `isBonus` stand after the six in `gates`, each in a hole in the mist beside the line, clear of rocks. A pilot with stick and thrust alone, half a second late, has to arrive with half the rings in four of five flights, and the test holds it to nine of ten.
+
+## The corner
+
+`makeCorner()` is a track: fixed, without a seed, and the same every time, with an `id` and a `version` for ghosts. Raise `version` with any change to it. It is short, to test whether a map with weather is worth learning. Every number is in `TUNING` of `corner.ts`, seen from the star.
+
+- **The river** carries the ship to the star, slowly and with a hard grip, so that a pilot who only points and pushes stays below 200 cu/s.
+- **The whirlpool** turns it round the far side. Its gas creeps inward only as far as **the shelf**, about 300 cu out, where a ship that nobody touches goes round for ever. Inside the shelf the gas runs faster than an orbit, so a pilot has to push toward the star to stay there, and is quicker for it.
+- **The star** pulls, is solid, and throws a ship that touches it out to the shelf.
+- **The plume**, a slow stream, starts past ring 4 and leads to the gate.
+- One boost orb lies 60 cu above the star, and one stone just over the gas, to pass belly first.
+
+`corner.flight.test.ts` holds it to its measures: the first-timer arrives, also after drifting for any time from 8 to 43 seconds, a drifting ship ends on the shelf unhurt, the inner lane is more than 1.5 s faster than the shelf, and pilots of different skill are more than 10% apart.

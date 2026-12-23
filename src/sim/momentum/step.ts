@@ -13,12 +13,13 @@ import type {
   FlightState,
   FlightTuning,
 } from './types';
+import { addPull, dragToward, gasAt } from './world';
 
 /**
  * Raise it with every change to how a flight goes, or to the starting values, since runs recorded before then no
  * longer fly the same. The test of the stored run fails when it has to be raised.
  */
-export const RULES_VERSION = 1;
+export const RULES_VERSION = 2;
 
 /** Starting values, from the feel spec of the prototype. The turning is Rocket League's, but stops sooner. */
 export const FLIGHT_TUNING: Readonly<FlightTuning> = {
@@ -29,6 +30,7 @@ export const FLIGHT_TUNING: Readonly<FlightTuning> = {
   slipAssist: false,
   slipForce: 60,
   topSpeed: 600,
+  ceiling: 900,
   fuelBurn: 4,
   startFuel: 60,
   maxFuel: 100,
@@ -247,7 +249,8 @@ export function stepFlight(s: Flight, input: FlightInput, dt: number): void {
   hang(s, dt);
   if (!s.thrusting) stabilise(s, dt);
   pullIn(s, dt);
-  soak(s, dt);
+  drift(s, dt);
+  holdCeiling(s);
 
   const from: Dir = [s.x, s.y, s.z];
   s.x += s.vx * dt;
@@ -635,64 +638,41 @@ function current(past: number, outward: number, dt: number): number {
   return Math.max(0, Math.min(pull, outward + TUNING.wallReturn));
 }
 
-/** The mist slows the ship toward rest and feeds it. It never touches the speed of the stream. */
-function soak(s: Flight, dt: number): void {
-  const { mist } = s.leg;
-  if (!mist) return;
-  const wasIn = s.mist > 0;
-  s.mist = 0;
-  let inside: FlightMist | null = null;
-  for (const m of mist) {
-    const thick = thicknessAt(m, s);
-    if (thick <= s.mist) continue;
-    s.mist = thick;
-    inside = m;
+/** Gas and heavy things push the ship whatever it does, also while it hangs. The stream's speed is not theirs. */
+function drift(s: Flight, dt: number): void {
+  const { mist, pulls } = s.leg;
+  const v: Dir = [s.vx, s.vy, s.vz];
+  // While the ship hangs it sinks to `hangV`, so what the course does has to reach that too.
+  const moved = s.stall > 0 ? [v, s.hangV] : [v];
+  if (mist) soak(s, mist, moved, dt);
+  if (pulls) {
+    const force: Dir = [0, 0, 0];
+    for (const pull of pulls) addPull(pull, s, force);
+    for (const m of moved) for (let i = 0; i < 3; i++) m[i] = m[i]! + force[i]! * dt;
   }
+  [s.vx, s.vy, s.vz] = v;
+}
+
+/** The mist pulls velocities toward its own, and feeds the ship. */
+function soak(s: Flight, mist: readonly FlightMist[], moved: readonly Dir[], dt: number): void {
+  const wasIn = s.mist > 0;
+  const gas = gasAt(mist, s);
+  s.mist = gas?.thick ?? 0;
   if (wasIn !== s.mist > 0) {
     s.events.push({ type: wasIn ? 'mistOut' : 'mistIn', x: s.x, y: s.y, z: s.z });
   }
-  if (!inside) return;
+  if (!gas) return;
+  for (const v of moved) dragToward(v, gas, dt);
+  s.fuel = Math.min(s.tuning.maxFuel, s.fuel + gas.fuel * gas.thick * dt);
+}
+
+function holdCeiling(s: Flight): void {
   const speed = speedOf(s);
-  const lost = Math.min(1, inside.drag * dt, speed > 0 ? (inside.pull * dt) / speed : 0) * s.mist;
-  s.vx -= s.vx * lost;
-  s.vy -= s.vy * lost;
-  s.vz -= s.vz * lost;
-  s.fuel = Math.min(s.tuning.maxFuel, s.fuel + inside.fuel * s.mist * dt);
-}
-
-/** How thick a mist is at a place, 0 to 1. */
-export function thicknessAt({ edge, tube, holes }: FlightMist, at: Readonly<FlightPickup>): number {
-  // Depth inside the nearest skin.
-  let depth = edge;
-  if (tube) depth = Math.min(depth, tube.radius - distanceToLine(tube.line, at));
-  for (const hole of holes ?? []) {
-    depth = Math.min(depth, distanceToLine([hole], at) - hole.radius);
-  }
-  if (depth <= 0) return 0;
-  const f = depth / edge;
-  return f * f * (3 - 2 * f);
-}
-
-function distanceToLine(
-  line: readonly FlightPickup[],
-  { x, y, z }: Readonly<FlightPickup>,
-): number {
-  let nearest = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < line.length; i++) {
-    const a = line[i]!;
-    const b = line[i + 1] ?? a;
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const dz = b.z - a.z;
-    const long = dx * dx + dy * dy + dz * dz;
-    const along = (x - a.x) * dx + (y - a.y) * dy + (z - a.z) * dz;
-    const f = long > 0 ? clamp(along / long, 0, 1) : 0;
-    const ex = x - a.x - dx * f;
-    const ey = y - a.y - dy * f;
-    const ez = z - a.z - dz * f;
-    nearest = Math.min(nearest, ex * ex + ey * ey + ez * ez);
-  }
-  return Math.sqrt(nearest);
+  const { ceiling } = s.tuning;
+  if (speed <= ceiling) return;
+  s.vx *= ceiling / speed;
+  s.vy *= ceiling / speed;
+  s.vz *= ceiling / speed;
 }
 
 /** Where a rock is at a time. `out` is filled and returned. */
@@ -738,6 +718,8 @@ function touchRocks(s: Flight, [px, py, pz]: Dir, before: number): void {
     const y = ay + dy * f;
     const z = az + dz * f;
     const gap = Math.sqrt(x * x + y * y + z * z) - reach;
+    // A ship that a star has just thrown starts on its surface, on its way out.
+    if (gap <= 0 && rock.shove !== undefined && along <= 0) continue;
     if (gap <= 0) {
       hit(s, i, x, y, z);
     } else if (
@@ -804,18 +786,42 @@ function recharge(s: Flight, cause: 'gate' | 'skim', index: number): boolean {
 
 /** A rock costs hull and cruise speed, and shoves the ship off. (x, y, z) is the ship, seen from the rock. */
 function hit(s: Flight, index: number, x: number, y: number, z: number): void {
+  const { shove } = s.leg.rocks[index]!;
+  if (shove !== undefined) throwOff(s, index, shove, x, y, z);
   if (s.invuln > 0 || s.dodgeSafe > 0) return;
   const { invulnSeconds, hitW, hitShove } = s.tuning;
-  s.rockHit[index] = 1;
   s.hull -= 1;
   s.hits += 1;
   s.invuln = invulnSeconds;
   addRapidity(s, -hitW);
-  const off = Math.sqrt(x * x + y * y + z * z) || 1;
-  s.vx += (x / off) * hitShove;
-  s.vy += (y / off) * hitShove;
-  s.vz += (z / off) * hitShove;
+  if (shove === undefined) {
+    s.rockHit[index] = 1;
+    const off = Math.sqrt(x * x + y * y + z * z) || 1;
+    s.vx += (x / off) * hitShove;
+    s.vy += (y / off) * hitShove;
+    s.vz += (z / off) * hitShove;
+    holdCeiling(s);
+  }
   s.events.push({ type: 'hit', index, x: s.x, y: s.y, z: s.z });
+}
+
+/** Puts the ship back on the surface it ran into, and sends it straight out. */
+function throwOff(s: Flight, index: number, shove: number, x: number, y: number, z: number): void {
+  const rock = s.leg.rocks[index]!;
+  const off = Math.sqrt(x * x + y * y + z * z);
+  // From its very middle any way is out.
+  const way: Dir = off > 0 ? [x / off, y / off, z / off] : [0, 1, 0];
+  const [rx, ry, rz] = rockAt(rock, s.t, [0, 0, 0]);
+  const reach = rock.radius + SHIP_RADIUS_CU;
+  s.x = rx + way[0] * reach;
+  s.y = ry + way[1] * reach;
+  s.z = rz + way[2] * reach;
+  const more = Math.max(0, shove - (s.vx * way[0] + s.vy * way[1] + s.vz * way[2]));
+  s.vx += way[0] * more;
+  s.vy += way[1] * more;
+  s.vz += way[2] * more;
+  s.stall = 0;
+  holdCeiling(s);
 }
 
 function collect(s: Flight): void {

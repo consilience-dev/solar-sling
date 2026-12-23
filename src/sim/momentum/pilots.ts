@@ -2,6 +2,7 @@ import { DT, SHIP_RADIUS_CU } from '@/contracts/units';
 import { lerp, PI } from '@/core/dmath';
 import { dodged, type Flight, rockAt } from './step';
 import type { Dir, FlightGate, FlightInput } from './types';
+import { addPull } from './world';
 
 /** Test pilots. They measure whether a course is dangerous to a careless pilot and fair to a good one. */
 export type Pilot = (s: Flight) => FlightInput;
@@ -51,6 +52,13 @@ const TUNING = {
   aceSpeeds: [0, 0.3, 0.6, 0.8],
   /** Seconds lost to starting and stopping a turn. */
   aceTurn: 0.3,
+  /**
+   * Under a pull it makes good a change of velocity in so many seconds, thrusts for more than this share of its
+   * thrust, and stays out of where the pull is more than this many times its thrust.
+   */
+  aceSettle: 0.3,
+  aceEffort: 0.5,
+  aceWeight: 1,
   /** What it weighs: a hit against its nearness, the way to the ring, fuel spent, and wisps when it is low. */
   aceFear: 4000,
   aceHaste: 0.2,
@@ -111,6 +119,11 @@ const velocity = (s: Flight): Dir => [s.vx, s.vy, s.vz];
 /** The first ring of the course that is not taken yet, bonus rings aside, or the destination. */
 function nextRing(s: Flight): FlightGate {
   return s.leg.gates.find((g, i) => !g.isBonus && s.gateTaken[i] === 0) ?? s.leg.destination;
+}
+
+/** Never touches the controls: where the course itself takes a ship. */
+export function handsOffPilot(): Pilot {
+  return () => idle();
 }
 
 /** Holds thrust and never turns. */
@@ -197,8 +210,23 @@ export function carefulPilot({ dodges = true, cruise = TUNING.cruise } = {}): Pi
       if (next.stick) return { ...idle(), dodge: true, ...next.stick };
     }
     const change = minus(goal, velocity(s));
+    const pull = pullOn(s);
+    if (length(pull) > 0) return holdAgainst(s, change, pull);
     return length(change) > TUNING.aceSlack ? push(s, change) : idle();
   };
+}
+
+function pullOn(s: Flight): Dir {
+  const pull: Dir = [0, 0, 0];
+  for (const p of s.leg.pulls ?? []) addPull(p, s, pull);
+  return pull;
+}
+
+/** Pushes for a change of velocity and against a pull at once: it thrusts for so much of the time as it takes. */
+function holdAgainst(s: Flight, change: Dir, pull: Dir): FlightInput {
+  const need = minus(times(change, 1 / TUNING.aceSettle), pull);
+  const hands = push(s, need);
+  return length(need) > TUNING.aceEffort * s.tuning.thrust ? hands : { ...hands, thrust: false };
 }
 
 /** The way to a ring, and how fast: to its middle, or to a point in front of it when seen from the side. */
@@ -235,7 +263,10 @@ function plan(
   let stick: Stick | null = null;
   let least = Number.POSITIVE_INFINITY;
   const afford = (s.fuel / s.tuning.fuelBurn) * s.tuning.thrust;
-  const rocks = rocksNear(s, TUNING.aceSight, TUNING.aceRoom);
+  const rocks = [
+    ...rocksNear(s, TUNING.aceSight, TUNING.aceRoom),
+    ...heavyNear(s, TUNING.aceSight),
+  ];
   const consider = (v: Dir, bonus: number, by: Means = 'thrust', held: Stick | null = null) => {
     const change = length(minus(v, now));
     if (change > afford && by === 'thrust') return;
@@ -359,6 +390,15 @@ function rocksNear(s: Flight, sight: number, room: number): Mover[] {
     }
   });
   return near;
+}
+
+/** Where a pull is too much for the engine is as good as solid. */
+function heavyNear({ leg, tuning }: Flight, sight: number): Mover[] {
+  return (leg.pulls ?? []).flatMap((p) => {
+    const reach = p.near * Math.sqrt(p.pull / (TUNING.aceWeight * tuning.thrust));
+    if (reach < p.near) return [];
+    return [{ rock: leg.rocks.length, reach, p: at(p), v: [0, 0, 0], from: 0, to: sight }];
+  });
 }
 
 /** A straight stretch of the way ahead, flown from `from` to `to` seconds from now, starting at `p`. */
