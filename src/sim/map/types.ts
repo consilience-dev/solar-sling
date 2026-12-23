@@ -73,6 +73,8 @@ export interface Mist {
    * in between. The ship is pulled toward moving with the gas. Without a flow it is at rest.
    */
   flow?: number[];
+  /** What it is made of, for the picture and the words: the dust of a planet's ring. No rule goes by it. */
+  look?: 'dust';
 }
 
 /** It reaches from `inner` to `outer`, and `half` to either side of its plane. */

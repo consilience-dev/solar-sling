@@ -131,7 +131,7 @@ export function makeFlankMap(): FlankMap {
       isDown: true,
       rock: 0,
     },
-    mist: [{ ...momentum.MIST, tube: { line, radius: air.radius } }],
+    mist: [{ ...momentum.MIST, look: 'dust', tube: { line, radius: air.radius } }],
     wisps: [...row(-1).reverse(), ...row(1)],
     orbs: [],
   };

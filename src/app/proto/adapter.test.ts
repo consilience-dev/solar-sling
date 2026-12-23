@@ -10,7 +10,7 @@ import {
   FLANK_AT,
   FREE_FLIGHT,
   GLIDE_AT,
-  isInStream,
+  gasRound,
   isPastEdge,
   keepFresh,
   ringsOf,
@@ -56,16 +56,17 @@ describe('courses', () => {
     expect(ringsOf(s)).toEqual({ gates: 1, gatesOf: 2, bonus: 1 });
   });
 
-  it('tell a stream from mist', () => {
+  it('tell a stream and ring dust from mist', () => {
     const inGas = (number: number) => {
       const leg = courseFor(number, 1);
       const pilot = momentum.carefulPilot();
       const s = momentum.createFlight(leg, 0.8);
       while (s.outcome === null && s.mist === 0) momentum.stepFlight(s, pilot(s), 1 / 120);
-      return isInStream(s);
+      return gasRound(s);
     };
-    expect(inGas(1)).toBe(false);
-    expect(inGas(CORNER_AT)).toBe(true);
+    expect(inGas(1)).toBe('mist');
+    expect(inGas(FLANK_AT)).toBe('dust');
+    expect(inGas(CORNER_AT)).toBe('stream');
   });
 
   it('have edges, by their bounds or round their axis', () => {

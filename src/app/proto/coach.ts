@@ -55,7 +55,15 @@ class Prompt {
 export class Coach {
   private readonly dodge = new Prompt();
   private readonly stall = new Prompt();
-  private readonly told = { skim: 0, nearMiss: 0, mist: 0, stream: 0, glide: 0, bounce: 0 };
+  private readonly told = {
+    skim: 0,
+    nearMiss: 0,
+    mist: 0,
+    dust: 0,
+    stream: 0,
+    glide: 0,
+    bounce: 0,
+  };
   /** Hints of any kind given in this flight. */
   shown = 0;
 
