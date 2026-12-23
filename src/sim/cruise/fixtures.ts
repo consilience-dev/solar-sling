@@ -146,8 +146,8 @@ const forkDestinations = [
 ] as const;
 
 /**
- * The everyday leg: three destinations with a pad chain each and one linking them, two blooms off the lines, a chain of rocks to
- * smash, and one flyby to dare.
+ * The everyday leg: three destinations with a pad chain each and one linking them, two blooms off the
+ * lines, a chain of rocks to smash, and one flyby to dare.
  */
 export const fxFork: LegSpec = diskLeg({
   seed: 2,
