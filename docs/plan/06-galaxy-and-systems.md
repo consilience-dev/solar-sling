@@ -61,7 +61,7 @@ Map rules: three candidates per layer with distinct archetypes; in layers 1–4 
 | Stage radius | 420–700 | | | all rings must lie inside it |
 
 * **Orbit speeds follow Kepler**: `β(a) = β₁ · √(a₁ / a)`, so inner bodies are faster and worth more. Period = `2π a / (β · C_SU)`. All bodies in a system orbit the same way round (as real planets do) except where noted. Body speed never exceeds 0.6.
-* **Sizing gains to par**: choose `β₁` so that the sum of the rapidities of the four fastest anchorable bodies is about `1.8 × dwPar × boostFactor`. The certificate (`07` §5) then confirms the real numbers, and the generator retries with adjusted `β₁` if it fails.
+* **Sizing gains to par**: choose `β₁` so that the sum of the rapidities of the four fastest anchorable bodies is about `1.8 × dwPar × boostFactor` (the kit's `gainShare`; an archetype may raise its own share up to 2.4 when the certifier shows its ace line is too lean). The certificate (`07` §5) then confirms the real numbers, and the generator retries with adjusted `β₁` if it fails.
 * Orbits are spaced so anchor rings of neighbouring orbits never overlap; moons orbit inside their planet's ring at 0.5–0.8 of it.
 * **Pickups** are placed to teach good lines: arcs of 3–6 along good release tangents, a few inside tight orbits, one or two risky ones near hazards. Totals per system at par: about 25 fuel, 0.7 rations, 35 scrap; exotic only where the table below says.
 * Three entry lanes at offsets `−0.45R, 0, +0.45R`; at least one must be a pass-through lane.

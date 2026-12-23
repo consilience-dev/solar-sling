@@ -11,6 +11,8 @@ import {
   fieldSum,
   findAnchor,
   fireBoost,
+  forgetSweep,
+  isUsedUp,
   refreshRelease,
   release,
   settleSpeed,
@@ -50,6 +52,7 @@ export function step(state: TransitState, input: TransitInput): void {
       // Before the bodies move: the player gets exactly the release that the last frame showed.
       if (overheated) s.events.push({ type: 'tetherOverheat', body: s.tBody });
       release(s, input.anchor);
+      if (boost) fireBoost(s);
       writeBodies(s.spec, s.t, s._bodies);
     } else {
       writeBodies(s.spec, s.t, s._bodies);
@@ -59,10 +62,11 @@ export function step(state: TransitState, input: TransitInput): void {
     }
   } else {
     writeBodies(s.spec, s.t, s._bodies);
-    if (!tryEngage(s, input.anchor, pressed)) {
-      if (boost) fireBoost(s);
-      flyFree(s, input.steer);
-    }
+    forgetSweep(s);
+    const engaged = tryEngage(s, input.anchor, pressed);
+    if (boost) fireBoost(s);
+    if (engaged) refreshRelease(s);
+    else flyFree(s, input.steer);
   }
 
   collideBodies(s);
@@ -98,7 +102,7 @@ export function step(state: TransitState, input: TransitInput): void {
 function tryEngage(s: SimState, anchor: boolean, pressed: boolean): boolean {
   if (s.stun === 0 && s.cooldown === 0 && (pressed || (anchor && s.anchorArmed))) {
     const body = findAnchor(s);
-    if (body >= 0) {
+    if (body >= 0 && !isUsedUp(s, body)) {
       engage(s, body);
       return true;
     }

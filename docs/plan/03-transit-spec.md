@@ -82,7 +82,9 @@ With body state `(b, u)` at time `t`: `β_ship = p/√(1+|p|²)`, `β_rel = subV
 
 * `tDir = sign(r⃗ × β_rel)` (z component; `+1` if `|cross| < 1e-9 · d`).
 * `tWRel = clamp(atanh|β_rel|, 0.02, maxW)`. All relative speed becomes tangential, exactly as in One More Line.
-* `tRadius = d`, `tAngle = atan2(r⃗.y, r⃗.x)`, `tSweep = 0`, `tWIn = w`, `tBody = id`, `mode = Tethered`, `tethers += 1`, `anchorArmed = false`. Emit `tetherEngage`.
+* `tRadius = d`, `tAngle = atan2(r⃗.y, r⃗.x)`, `tSweep = (id = sweepBody) ? tSweep : 0`, `sweepBody = −1`, `tWIn = w`, `tBody = id`, `mode = Tethered`, `tethers += 1`, `anchorArmed = false`. Emit `tetherEngage`.
+
+**The sweep limit is per visit, not per grab.** After a release `tSweep` keeps its value and `sweepBody` remembers the body. Each Free tick, if `sweepBody ≥ 0` and the ship is farther from that body than its anchor ring (ring radius × `stats.anchorRingMul`), `sweepBody = −1`. Grabbing the same body again before leaving its ring continues the old sweep count, so letting go and grabbing again cannot extend a swing or farm a spin zone. An engage attempt on `sweepBody` with `tSweep ≥ stats.maxTetherAngle − 0.05` fails as if nothing were in range. (Found by the solver's builder.)
 
 ### 6.3 Advance
 
@@ -96,7 +98,7 @@ Position uses a plain circle around the moving body (Galilean), velocity bookkee
 
 ### 6.4 Release
 
-Set `p`, `w` (clamped to `maxW`), `bearing` from the virtual release state. `dw = w − tWIn`. `bestSling = max(bestSling, dw)`; if `dw > 0`, `dwGained += dw`. `cooldown = balance.transit.tetherCooldown`; `mode = Free`.
+Set `p`, `w` (clamped to `maxW`), `bearing` from the virtual release state. `dw = w − tWIn`. `bestSling = max(bestSling, dw)`; if `dw > 0`, `dwGained += dw`. `cooldown = balance.transit.tetherCooldown`; `sweepBody = tBody`; `mode = Free`.
 
 Quality: `wBest = tWRel + atanh|u|` (clamped). `f = (w − tWIn)/(wBest − tWIn)` when `wBest > tWIn + 1e-6`, otherwise 1 if `dw ≥ 0` else 0. `perfect` if `f ≥ qualityPerfect`, `good` if `≥ qualityGood`, `ok` if `≥ qualityOk`, else `bad`; any `dw < 0` is `bad`. Emit `tetherRelease {dw, w, bearing, forced, quality}`.
 

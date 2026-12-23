@@ -106,6 +106,10 @@ describe('invariants', () => {
       const w = [0.12, 0.3, 1, 2, 3.6][round % 5]!;
       const s = launch(spec, round % 3, {}, w);
       const act = masher(round);
+      // Every other pass over the fixtures starts near the centre, where the horizons, heat and beams are.
+      const rng = makeRng(round);
+      const central = Math.floor(round / fixtures.length) % 2 === 1;
+      if (central) place(s, rng.range(-90, 90), -90, rng.range(-0.8, 0.8), w);
       while (s.outcome === null && s.tick < 20000) {
         fly(s, 1, act);
         const beta = Math.hypot(s.px, s.py) / Math.sqrt(1 + s.px ** 2 + s.py ** 2);
@@ -171,7 +175,7 @@ describe('invariants', () => {
     const first = run();
     expect(run()).toBe(first);
     // Changing this value changes every seeded run. Only do so together with a deliberate rule change.
-    expect(first).toBe(3802287023);
+    expect(first).toBe(1925566608);
   });
 
   it('8: a clone is independent and copyInto restores exactly', () => {
