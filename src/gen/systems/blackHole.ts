@@ -33,6 +33,7 @@ import {
 } from './kit';
 import {
   between,
+  chainFallback,
   laneOffset,
   meetInLanes,
   pieces,
@@ -241,7 +242,10 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   return spec ?? fallback(p);
 }
 
-function fallback(p: GenParams): SystemSpec {
+const fallback = (p: GenParams): SystemSpec =>
+  chainFallback(p, (rng, q) => layOut(rng, q, false), plain);
+
+function plain(p: GenParams): SystemSpec {
   const f = TUNING.fallback;
   const rng = makeRng(p.node.seed);
   const d = createDraft(rng, p, 'blackHole', { radius: f.radius, dir: 1 });

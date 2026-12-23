@@ -53,6 +53,13 @@ describe.each(IDS)('%s', (id) => {
     TIMEOUT_MS,
   );
 
+  it('has chains in the fallback too', () => {
+    for (const { seed, p } of all.slice(0, 40)) {
+      const pegs = ARCHETYPES[id].fallback(p).bodies.filter((b) => b.anchor);
+      expect(pegs.length, `seed ${seed}`).toBeGreaterThanOrEqual(9);
+    }
+  });
+
   it('leaves a cool band inside the ring of every collapsed body', () => {
     for (const { spec, seed } of all) {
       for (const b of spec.bodies) {

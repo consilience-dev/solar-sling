@@ -31,6 +31,7 @@ import {
 } from './kit';
 import {
   between,
+  chainFallback,
   laneOffset,
   meetInLanes,
   pickDir,
@@ -299,8 +300,11 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   return fallback(p);
 }
 
+const fallback = (p: GenParams): SystemSpec =>
+  chainFallback(p, (rng, q) => layOut(rng, q, false), plain);
+
 /** Two planets on fixed orbits. The outer one meets the default lane. */
-function fallback(p: GenParams): SystemSpec {
+function plain(p: GenParams): SystemSpec {
   const f = TUNING.fallback;
   const rng = makeRng(p.node.seed);
   const d = createDraft(rng, p, 'pulsar', { radius: f.radius, dir: 1 });

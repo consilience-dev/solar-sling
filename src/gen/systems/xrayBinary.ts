@@ -38,6 +38,7 @@ import {
 import {
   between,
   capSpeed,
+  chainFallback,
   laneOffset,
   meetInLanes,
   parBeta,
@@ -297,7 +298,9 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   return fallback(p);
 }
 
-function fallback(p: GenParams): SystemSpec {
+const fallback = (p: GenParams): SystemSpec => chainFallback(p, layOut, plain);
+
+function plain(p: GenParams): SystemSpec {
   const f = TUNING.fallback;
   const rng = makeRng(p.node.seed);
   const d = createDraft(rng, p, 'xrayBinary', { radius: f.radius, dir: 1 });
