@@ -1,16 +1,15 @@
-import { WebGLRenderer } from 'three';
+import { bootGame } from './boot';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game');
-if (!canvas) throw new Error('missing #game canvas');
+const ui = document.querySelector<HTMLElement>('#ui');
+if (!canvas || !ui) throw new Error('index.html is missing #game or #ui');
 
-const renderer = new WebGLRenderer({ canvas, antialias: false });
-renderer.setClearColor(0x120a2a, 1);
-
-function draw(): void {
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight, false);
-  renderer.clear();
+const params = new URLSearchParams(window.location.search);
+const shot = params.get('shot');
+if (shot !== null) {
+  const scale = Math.min(1, Math.max(0.25, Number(params.get('scale')) || 1));
+  const { runShot } = await import('@/render/shots/harness');
+  await runShot(shot, scale, canvas, ui);
+} else {
+  bootGame(canvas);
 }
-
-window.addEventListener('resize', draw);
-draw();
