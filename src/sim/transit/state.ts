@@ -21,9 +21,6 @@ const TUNING = {
 
 /** TransitState plus the private fields. The README lists what each one is for. */
 export interface SimState extends TransitState {
-  /** Contracts v2 counters: releases graded 'perfect' and pickups collected. Declared here until v2 lands. */
-  perfects: number;
-  pickupCount: number;
   /** Body cache for time `t`, see bodies.ts for the layout. */
   _bodies: Float64Array;
   /** 1 once a flare event has hit. Events of all 'flare' hazards concatenated in hazard order. */
@@ -224,10 +221,7 @@ export function clone(s: TransitState): TransitState {
   return copy;
 }
 
-type SimResult = TransitResult & Pick<SimState, 'perfects' | 'pickupCount'>;
-
-export function result(state: TransitState): SimResult {
-  const s = state as SimState;
+export function result(s: TransitState): TransitResult {
   if (s.outcome === null) throw new Error('transit: result() called before the stage ended');
   return {
     outcome: s.outcome,

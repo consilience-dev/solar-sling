@@ -472,6 +472,23 @@ describe('dodge (invariant 10)', () => {
     expect(event!.x * nx + event!.y * ny + event!.z * nz).toBeCloseTo(0, 12);
   });
 
+  it('never moves the ship backward, even with the nose at its sideways limit', () => {
+    const s = launch(fxStraight, { bearing: 1.5 });
+    expect(s.nz).toBe(0.2);
+    const coasting = clone(s);
+    // To the right of a ship facing +x is back down the leg.
+    const [event] = ofType(fly(s, dodge(1, 0), ticks(dodgeSeconds)), 'dodge');
+    fly(coasting, COAST, ticks(dodgeSeconds));
+    expect(event!.z).toBe(0);
+    expect(s.z).toBeCloseTo(coasting.z, 9);
+    expect(s.x - coasting.x).toBeCloseTo(0.2 * dodgeDistance, 6);
+
+    // The other way is forward, and keeps its full length.
+    const forward = launch(fxStraight, { bearing: 1.5 });
+    fly(forward, dodge(-1, 0), ticks(dodgeSeconds));
+    expect(forward.z - coasting.z).toBeCloseTo(Math.sqrt(1 - 0.2 * 0.2) * dodgeDistance, 6);
+  });
+
   it('goes where the stick points, and works without fuel', () => {
     const s = launch(fxStraight, { res: { fuel: 0 } });
     fly(s, dodge(0, 1), ticks(dodgeSeconds) + 1);
