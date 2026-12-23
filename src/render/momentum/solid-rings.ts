@@ -16,7 +16,7 @@ import type { RenderContext } from '../core/types';
 import { Instances } from '../cruise/marks';
 import ringFrag from './glsl/ring.frag.glsl?raw';
 import ringVert from './glsl/ring.vert.glsl?raw';
-import { DESTINATION, isFree, placeOf } from './rings';
+import { colorOf, DESTINATION, isFree, placeOf } from './rings';
 
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
@@ -122,7 +122,7 @@ export class SolidRings {
       leg.gates.forEach((g, i) => {
         const locked = i === lock;
         const gain = s.gateTaken[i] ? light.taken : locked ? light.locked : light.later;
-        this.put(g, GAME_COLORS.gain, gain, locked ? chain : -1, i + 1);
+        this.put(g, colorOf(g), gain, locked ? chain : -1, g.isBonus ? 0 : i + 1);
       });
       const last = lock === DESTINATION;
       const gain = last ? light.locked : light.later;

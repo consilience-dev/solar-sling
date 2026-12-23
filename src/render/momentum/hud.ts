@@ -4,7 +4,7 @@ import { GAME_COLORS } from '../core/palettes';
 import { Glyph, type Marks, RESOURCE_GLYPH } from '../cruise/marks';
 import type { Labels } from './labels';
 import type { FlightPose } from './pose';
-import { crossing, DESTINATION, isFree, placeOf, ringAt } from './rings';
+import { colorOf, crossing, DESTINATION, isFree, placeOf, ringAt } from './rings';
 
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
@@ -376,7 +376,7 @@ export class FlightHud {
     const { marks, middle, normal } = this;
     const { edgePx, glow, far, outline } = TUNING.marker;
     const ring = ringAt(leg, lock);
-    const color = lock === DESTINATION ? GAME_COLORS.anchor : GATE;
+    const color = lock === DESTINATION ? GAME_COLORS.anchor : colorOf(ring);
     placeOf(ring, middle, normal);
     const at = onScreen(middle, camera, TUNING.edge, this.other);
     if (at.held) {
@@ -428,7 +428,7 @@ export class FlightHud {
   private course(leg: FlightLeg, camera: PerspectiveCamera): void {
     const { every, clear, look, size, minPx, maxPx, alpha } = TUNING.course;
     const { a, side, rise, marks } = this;
-    const stops = [...leg.gates, leg.destination];
+    const stops = [...leg.gates.filter((g) => !g.isBonus), leg.destination];
     for (let i = 0; i + 1 < stops.length; i++) {
       const from = stops[i]!;
       const to = stops[i + 1]!;

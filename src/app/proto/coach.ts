@@ -1,55 +1,115 @@
-/** Points out the dodge while the player does not know it yet, then keeps quiet. */
+/** Points out the moves of the ship while the player does not know them yet, then keeps quiet. */
+
+import type { momentum } from '@/sim';
 
 const TUNING = {
   /** How often each hint is given while the page is open. */
   times: 3,
-  /** Seconds without a ring after which the next ring counts as a new rock. The ring itself flickers. */
+  /** A move that the player has done so often needs no more prompts. */
+  known: 2,
+  /** Seconds without its reason after which a prompt may come again. The reason itself flickers. */
   gap: 0.6,
+  /** Drills: slower than this the ship has stopped, cu/s. */
+  stopped: 30,
+  /** A stall takes away only so much, so a fast ship has done it when it lost this, cu/s. */
+  braked: 150,
+  /** A dodge that took away so much was against the slide, cu/s. */
+  slide: 20,
 };
 
-export class Coach {
-  private rocks = 0;
-  private skims = 0;
-  private misses = 0;
+type Event = Pick<momentum.FlightEvent, 'type' | 'removed'>;
+
+/** One prompt that comes up at the moment of need, for as long as the need lasts. */
+class Prompt {
+  private given = 0;
+  private done = 0;
   private quietFor = Number.POSITIVE_INFINITY;
-  private prompting = false;
-  /** Hints of either kind given in this flight. */
+  isUp = false;
+
+  /** Returns true when it has just come up. */
+  update(isNeeded: boolean, isReady: boolean, dt: number): boolean {
+    let isNew = false;
+    if (!isReady) this.isUp = false;
+    else if (isNeeded && !this.isUp && this.quietFor > TUNING.gap) {
+      isNew = this.isUp = this.given < TUNING.times && this.done < TUNING.known;
+      if (isNew) this.given += 1;
+    }
+    this.quietFor = isNeeded ? 0 : this.quietFor + dt;
+    if (this.quietFor > TUNING.gap) this.isUp = false;
+    return isNew;
+  }
+
+  didIt(): void {
+    this.done += 1;
+  }
+
+  newFlight(): void {
+    this.isUp = false;
+    this.quietFor = Number.POSITIVE_INFINITY;
+  }
+}
+
+export class Coach {
+  private readonly dodge = new Prompt();
+  private readonly stall = new Prompt();
+  private readonly told = { skim: 0, nearMiss: 0, mist: 0 };
+  /** Hints of any kind given in this flight. */
   shown = 0;
 
   newFlight(): void {
     this.shown = 0;
-    this.prompting = false;
-    this.quietFor = Number.POSITIVE_INFINITY;
+    this.dodge.newFlight();
+    this.stall.newFlight();
   }
 
-  /** Whether to prompt for a dodge in this frame: a rock has the red ring and the dodge is ready. */
-  rock(isRinged: boolean, isReady: boolean, dt: number): boolean {
-    if (!isReady) this.prompting = false;
-    else if (isRinged && !this.prompting && this.quietFor > TUNING.gap) {
-      this.prompting = this.rocks < TUNING.times;
-      if (this.prompting) {
-        this.rocks += 1;
-        this.shown += 1;
-      }
+  /**
+   * Which move to prompt for in this frame. A rock has the red ring, or the engine alone can no longer bring the
+   * ship through the ring. The rock is the nearer danger.
+   */
+  prompt(
+    isRocked: boolean,
+    isTooLate: boolean,
+    isReady: boolean,
+    dt: number,
+  ): 'dodge' | 'stall' | null {
+    if (this.dodge.update(isRocked, isReady, dt)) this.shown += 1;
+    if (this.stall.update(isTooLate && !this.dodge.isUp, isReady, dt)) this.shown += 1;
+    return this.dodge.isUp ? 'dodge' : this.stall.isUp ? 'stall' : null;
+  }
+
+  /** The player has done one of the moves. */
+  saw({ type }: Readonly<Event>): void {
+    if (type === 'dodge') this.dodge.didIt();
+    if (type === 'stall') this.stall.didIt();
+  }
+
+  /** Whether to say what a skim did, that a close pass was not belly first, or what mist does. */
+  explain(what: 'skim' | 'nearMiss' | 'mist'): boolean {
+    if (this.told[what] >= TUNING.times) return false;
+    this.told[what] += 1;
+    this.shown += 1;
+    return true;
+  }
+}
+
+/** Three things to try in free flight. Each is ticked by doing it, in any order. */
+export class Drills {
+  /** Brake with a stall, cut a slide with a dodge, get the charge back with the belly. */
+  readonly done = { stop: false, slide: false, skim: false };
+  /** The speed as the last stall began. */
+  private before = 0;
+
+  /** After each step of the flight. Returns true when one was done just now. */
+  see(events: readonly Event[], speed: number, isHanging: boolean): boolean {
+    const { stop, slide, skim } = this.done;
+    for (const { type, removed = 0 } of events) {
+      if (type === 'stall') this.before = speed;
+      if (type === 'dodge' && removed >= TUNING.slide) this.done.slide = true;
+      if (type === 'skim') this.done.skim = true;
     }
-    this.quietFor = isRinged ? 0 : this.quietFor + dt;
-    if (this.quietFor > TUNING.gap) this.prompting = false;
-    return this.prompting;
-  }
-
-  /** Whether to say what this skim did. */
-  skim(): boolean {
-    if (this.skims >= TUNING.times) return false;
-    this.skims += 1;
-    this.shown += 1;
-    return true;
-  }
-
-  /** Whether to say that a close pass would have brought the dodge back, belly first. */
-  nearMiss(): boolean {
-    if (this.misses >= TUNING.times) return false;
-    this.misses += 1;
-    this.shown += 1;
-    return true;
+    if (isHanging && (speed < TUNING.stopped || this.before - speed >= TUNING.braked)) {
+      this.done.stop = true;
+    }
+    return stop !== this.done.stop || slide !== this.done.slide || skim !== this.done.skim;
   }
 }
