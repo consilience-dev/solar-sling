@@ -39,7 +39,6 @@ const stage = transitSim.result(s); // throws while the stage is still running
 | `motion.ts`   | speed bookkeeping, force fields, tether, boost                                                |
 | `damage.ts`   | collisions, heat, the five hazards                                                            |
 | `collect.ts`  | pickups, scoop bands, docking                                                                 |
-| `v7.ts`       | contracts v7 fields that are not in `src/contracts` yet                                       |
 | `predict.ts`  | free-flight prediction                                                                        |
 | `state.ts`    | create, clone, copyInto, result, hash                                                         |
 | `fixtures.ts` | hand-made systems, listed in `TRANSIT_FIXTURES` with the lanes that are safe to coast through |
@@ -74,5 +73,5 @@ const stage = transitSim.result(s); // throws while the stage is still running
 11. **State while tethered:** `px`, `py`, `w` and `bearing` show what a release gives right now, including the share of the wind-up that its quality keeps. They jump a little when the quality changes.
 12. **Forced releases:** only an overheated line loses its whole wind-up. Being knocked off by a beam or a collision pays by quality like any other release.
 13. **Pickup chains** count pickups that did not fit as well. The bonus applies to the amount before the capacity.
-14. **Starving in `'hull'` mode** reports the damage as `debris`, because the contracts have no cause for hunger. When it takes the last pip, the outcome is `starved`.
+14. **Starving in `'hull'` mode** reports the damage as `debris`, because the contracts have no cause for hunger. When it takes the last pip, the ship is destroyed, as in the flight stage.
 15. **Speed:** the true anomaly's sine and cosine come straight from the eccentric anomaly. It is the same angle as the spec's `atan2` form without the extra calls.

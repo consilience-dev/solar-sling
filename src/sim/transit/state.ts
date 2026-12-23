@@ -21,17 +21,8 @@ const TUNING = {
 
 /** TransitState plus the private fields. The README lists what each one is for. */
 export interface SimState extends TransitState {
-  /** Contracts v6: while Free, the body `tSweep` still counts for, or -1. Declared here until v6 lands. */
-  sweepBody: number;
-  /** Contracts v7: smallest radius reached on this visit, rapidity wound up on this tether, medal progress. */
-  visitMinR: number;
-  windUp: number;
-  dwEarned: number;
-  /** Contracts v7: per body, the best gain of one swing around it. `dwEarned` is the sum. */
+  /** Optional in the contracts, always there in this sim. */
   bodyBest: number[];
-  /** Contracts v7: pickups in the current chain and seconds left to extend it. */
-  combo: number;
-  comboTimer: number;
   /** Body cache for time `t`, see bodies.ts for the layout. */
   _bodies: Float64Array;
   /** 1 once a flare event has hit. Events of all 'flare' hazards concatenated in hazard order. */
@@ -255,9 +246,7 @@ export function clone(s: TransitState): TransitState {
   return copy;
 }
 
-export function result(
-  state: TransitState,
-): TransitResult & { dwEarned: number; bestCombo: number } {
+export function result(state: TransitState): TransitResult {
   const s = state as SimState;
   if (s.outcome === null) throw new Error('transit: result() called before the stage ended');
   return {
