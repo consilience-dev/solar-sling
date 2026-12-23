@@ -81,7 +81,9 @@ describe('certify', () => {
     // Looking for five swings at once runs out of effort in this system, which has a plan of two.
     const generous = { ...DEFAULT_BALANCE, par: { ...DEFAULT_BALANCE.par, simpleMaxSwings: 5 } };
     const spec = generateSystem(sampleNode('sunlike', 25, 0.3), SAMPLE_CONTEXT);
-    const c = certify(spec, 1.32, generous.ship, generous, QUICK);
+    // Strong boosts leave little to the swings, so what is tested is the search and not the layout.
+    const ship = { ...generous.ship, boostDw: 0.3 };
+    const c = certify(spec, 1.32, ship, generous, QUICK);
     expect(c.reasons).toEqual([]);
     expect(c.simple!.slings.length).toBeLessThanOrEqual(2);
   });
@@ -134,6 +136,8 @@ describe('certifyNode', () => {
     const r = certifyNode(node, { ...ctx, balance: shaky, maxAttempts: 3 }, source(1));
     expect(r).toMatchObject({ spec: sunlike, attempts: 3, usedFallback: false });
     expect(r.certificate).toMatchObject({ ok: false, failsBeginnersOnly: true });
+    // It does not go on looking for long.
+    expect(certifyNode(node, { ...ctx, balance: shaky }, source(1)).attempts).toBe(4);
     // A layout that is too poor for an ace is no such case.
     expect(certify(empty, 0.3, STATS, BALANCE, QUICK).failsBeginnersOnly).toBe(false);
   });

@@ -967,6 +967,7 @@ export class FlightModel {
     const shrinkPerTick = log(1 / (1 - rate));
     // Left alone the line stops short of the body's heat zone. Only the player's own reeling goes deeper.
     const stop = b.heat === null || reelInput > 0 ? 0 : b.heat.radius * TUNING.heatMargin;
+    const payOut = Math.max(this.reelAuto, -rate);
     const ringRadius = this.ring[body]!;
     let minR = minR0;
     let windUp = windUp0;
@@ -992,7 +993,11 @@ export class FlightModel {
         }
       }
       const freely = radius * (1 - rate);
-      const wanted = freely < stop ? Math.max(freely, Math.min(radius, stop)) : freely;
+      let wanted = Math.max(freely, stop);
+      if (radius < stop) {
+        // A line that starts inside the zone pays out by itself, except around a body that pulls the ship in.
+        wanted = decay === null ? Math.min(stop, radius * (1 + payOut)) : Math.max(freely, radius);
+      }
       const sinking = decay !== null && radius < minRadius;
       const next = clamp(wanted, sinking ? radius : minRadius, ringRadius);
       if (next < minR) {
@@ -1016,7 +1021,9 @@ export class FlightModel {
         const oberth = Math.min(this.stats.oberthCap, 1 + this.balance.transit.oberthK * depth);
         const before = wRel;
         wRel = this.clampWRel(wRel + this.stats.boostDw * oberth);
-        this.kick = wRel - before;
+        // The kick is wind-up too: the release decides how much of it is kept.
+        this.kick = this.kickBefore + wRel - before;
+        windUp += wRel - before;
         if (!canDock) {
           // The charge also pulls the line in, which winds the ship up like reeling does.
           const { boostReel } = this.balance.transit as { boostReel?: number };
@@ -1186,10 +1193,11 @@ export class FlightModel {
     out.tick = tick + 1;
     out.x = h[o]!;
     out.y = h[o + 1]!;
-    // The body pays what beats its best swing so far, and a boost in any case.
+    // The body pays what beats its best swing so far, and the kept part of a boost in any case.
     const gain = Math.max(0, free - wIn) + keep * cut;
     const kick = i === 0 ? this.kickBefore : this.kick;
-    const due = wIn + Math.max(gain - (this.holdBest[this.holdBody] ?? 0), Math.min(gain, kick));
+    const due =
+      wIn + Math.max(gain - (this.holdBest[this.holdBody] ?? 0), Math.min(gain, keep * kick));
     const scale = free > wIn ? sinh(Math.min(free, due)) / sinh(free) : 1;
     out.px = proper.x * scale;
     out.py = proper.y * scale;
