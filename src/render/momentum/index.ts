@@ -18,7 +18,7 @@ import { createPose, interpolatePose } from '../cruise/pose';
 import { CruiseSolids } from '../cruise/solids';
 import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
-import { type CameraMode, type CameraValues, FlightCamera } from './camera';
+import { type CameraMode, type CameraValues, FlightCamera, type RoofRule } from './camera';
 import { FlightFx } from './fx';
 import { FlightHud } from './hud';
 import { Labels } from './labels';
@@ -35,7 +35,7 @@ type FlightState = momentum.FlightState;
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
-export type { CameraMode, CameraValues };
+export type { CameraMode, CameraValues, RoofRule };
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -56,6 +56,8 @@ export interface FlightView extends SceneSource {
   look(x: number, y: number): void;
   /** Any of `CAMERA_VALUES`, within `CAMERA_RANGES`. */
   setCameraValues(values: Partial<CameraValues>): void;
+  /** How the view's up follows the ship's roof. */
+  setRoofRule(rule: RoofRule): void;
   /** The stream rushing by, far out at its edge. */
   setEdgeRush(on: boolean): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
@@ -171,7 +173,7 @@ export function createFlightView(host: ViewHost): FlightView {
       // Without rings there is nothing for the ring camera to look at.
       chase.mode = isFree(leg) ? 'free' : mode;
       const wanted = asked ?? firstRing(leg, curr);
-      if (lock !== null && lock !== wanted && chase.mode === 'ring') chase.swing();
+      if (lock !== null && lock !== wanted && chase.mode === 'ring') chase.swing('ring');
       lock = wanted;
       const ring = ringAt(leg, lock);
       target.set(ring.x, ring.y, -ring.z);
@@ -228,6 +230,9 @@ export function createFlightView(host: ViewHost): FlightView {
     look: (x, y) => chase.setLook(x, y),
     setCameraValues(values) {
       Object.assign(chase.values, values);
+    },
+    setRoofRule(rule) {
+      chase.roof = rule;
     },
     setEdgeRush(on) {
       edgeRush = on;

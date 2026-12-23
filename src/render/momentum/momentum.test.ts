@@ -139,6 +139,108 @@ describe('cameras', () => {
     }
   });
 
+  /** How fast the view turns at most while the ship flies past a ring from `ahead` cu before it, degrees/s. */
+  const fastest = (aside: number, ahead: number, beyond: number): number => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    const pose = flying(at(0, 0, -160));
+    pose.position.set(aside, 0, 700);
+    const ring = at(0, 0, 0);
+    let last: Vector3 | null = null;
+    let most = 0;
+    while (pose.position.z > -beyond) {
+      run(chase, pose, ring, 1 / 60);
+      const now = look(cam);
+      if (last && pose.position.z < ahead) most = Math.max(most, now.angleTo(last) * 60);
+      last = now;
+    }
+    return (most * 180) / Math.PI;
+  };
+
+  it('looks through a ring as the ship flies through it', () => {
+    expect(fastest(0, 100, 0)).toBeLessThan(10);
+    expect(fastest(5, 100, 0)).toBeLessThan(10);
+    expect(fastest(40, 700, 50)).toBeLessThan(60);
+  });
+
+  it('comes back to a ring that was missed, no faster than its limit', () => {
+    expect(fastest(120, 700, 900)).toBeLessThan(125);
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    const pose = flying(at(0, 0, -160));
+    pose.position.set(120, 0, 300);
+    run(chase, pose, at(0, 0, 0), 6);
+    expect(look(cam).z).toBeGreaterThan(0.9);
+  });
+
+  const top = (cam: PerspectiveCamera) => new Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+
+  it('climbs straight up like any other way, without a twist', () => {
+    for (const mode of ['free', 'ring'] as const) {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.mode = mode;
+      const pose = flying(at(0, 0, -200));
+      run(chase, pose, at(0, 0, -900), 0.5);
+      let last = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+      for (let i = 0; i < 180; i++) {
+        // The ship pitches up through the old vertical and on.
+        const a = (i / 180) * 2.4;
+        pose.nose.set(0, Math.sin(a), -Math.cos(a));
+        pose.up.set(0, Math.cos(a), Math.sin(a));
+        pose.velocity.copy(pose.nose).multiplyScalar(200);
+        run(chase, pose, pose.position.clone().addScaledVector(pose.nose, 900), 1 / 60);
+        const right = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+        expect(right.angleTo(last)).toBeLessThan(0.002);
+        last = right;
+      }
+      expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.3);
+    }
+  });
+
+  it('has the roof at the top of the screen once the ship is steady, whichever way it turned round', () => {
+    for (const turned of ['pitch', 'yaw', 'roll'] as const) {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.mode = 'free';
+      const pose = flying(at(0, 0, -200));
+      run(chase, pose, at(0, 0, -900), 0.5);
+      if (turned !== 'roll') {
+        pose.nose.set(0, 0, 1);
+        pose.velocity.set(0, 0, 200);
+      }
+      if (turned !== 'yaw') pose.up.set(0, -1, 0);
+      run(chase, pose, at(0, 0, -900), 4);
+      expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.1);
+      expect(top(cam).dot(pose.up)).toBeGreaterThan(0.95);
+    }
+  });
+
+  it('leaves the sky still while the ship rolls, unless it is bolted to the roof', () => {
+    const turnedSky = (rule: 'gently' | 'always' | 'never', after: number) => {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.mode = 'free';
+      chase.roof = rule;
+      const pose = flying(at(0, 0, -200));
+      run(chase, pose, at(0, 0, -900), 0.5);
+      const before = top(cam);
+      let a = 0;
+      for (let i = 0; i < 30; i++) {
+        // Rocket League's roll: full speed after about a quarter of a second.
+        a += Math.min(5.5, i * 0.4) / 60;
+        pose.up.set(Math.sin(a), Math.cos(a), 0);
+        run(chase, pose, at(0, 0, -900), 1 / 60);
+      }
+      if (after > 0) run(chase, pose, at(0, 0, -900), after);
+      return { sky: (top(cam).angleTo(before) * 180) / Math.PI, roof: top(cam).angleTo(pose.up) };
+    };
+    expect(turnedSky('gently', 0).sky).toBeLessThan(10);
+    expect(turnedSky('gently', 2).roof).toBeLessThan(0.1);
+    expect(turnedSky('always', 0).roof).toBeLessThan(0.12);
+    expect(turnedSky('never', 2).sky).toBeLessThan(0.1);
+  });
+
   it('turn to another ring in the time of a transition, without a jump', () => {
     const cam = camera();
     const chase = new FlightCamera(cam);

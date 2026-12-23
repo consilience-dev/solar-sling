@@ -289,6 +289,7 @@ class Page {
     this.lock.isFree = settings.camera === 'free';
     view.setCamera(isFreeFlight(this.flight.leg) ? 'free' : settings.camera);
     view.setCameraValues(cameraValues(settings));
+    view.setRoofRule(settings.roof);
     view.setEdgeRush(settings.edgeRush);
   }
 
