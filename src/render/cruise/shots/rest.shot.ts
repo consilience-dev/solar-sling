@@ -9,6 +9,7 @@ import { createCruiseView } from '../view';
 /** The shared stand-in, plus the uniforms that Cruise shaders read directly. */
 const STUB = `uniform highp vec3 uRelCamPos;
 uniform highp float uRelBeam;
+uniform highp float uRelBeta;
 ${restStub}`;
 
 /** Draws the whole Cruise scene at rest and returns the canvas bytes. */

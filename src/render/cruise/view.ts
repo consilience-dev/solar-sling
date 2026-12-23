@@ -8,7 +8,7 @@ import { CruiseClouds } from './clouds';
 import { CruiseEffects } from './effects';
 import { type CruiseBuiltin, type CruiseLayer, createCruiseLayers } from './layers';
 import { Marks } from './marks';
-import { type CruiseFxEvent, type Mastery, readMastery } from './mastery';
+import { type Mastery, readMastery } from './mastery';
 import { CruiseMotes } from './motes';
 import { Navigation } from './nav';
 import { createPose, interpolatePose } from './pose';
@@ -79,7 +79,7 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
     scene.clear();
   };
 
-  const react = (events: readonly CruiseFxEvent[], s: CruiseState) => {
+  const react = (events: readonly GameEvent[], s: CruiseState) => {
     if (!parts) return;
     parts.effects.handle(events, s, pose);
     parts.nav.handle(events);
@@ -148,7 +148,7 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       if (!parts) return;
       interpolatePose(prev, curr, frame.alpha, pose);
       readMastery(curr, mastery);
-      react(events as readonly CruiseFxEvent[], curr);
+      react(events, curr);
 
       // The camera follows a dodge late, so the saucer visibly jumps across the screen.
       if (mastery.dodging && frame.dt > 0) {

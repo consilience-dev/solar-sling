@@ -33,14 +33,14 @@ Camera and relativity uniforms are already set when `update` runs. Optional: `pr
 
 ## Files
 
-| File                                   | Holds                                                                    |
-| -------------------------------------- | ------------------------------------------------------------------------ |
-| `view.ts`                              | assembles everything, order of the frame                                 |
-| `camera.ts`, `pose.ts`, `rig.ts`       | chase and target camera, interpolation, saucer with dodge flip           |
-| `sky.ts`, `gas.ts`, `stars.ts`         | sky cube map baked at rest, emission colour table, point stars           |
-| `motes.ts`, `clouds.ts`, `rogues.ts`   | near dust streaks, dust and dark clouds, planets and dwarfs              |
-| `solids.ts`, `sparks.ts`, `effects.ts` | debris and cargo, all small lights, event effects                        |
-| `marks.ts`, `nav.ts`                   | drawing for the navigation layer, and what goes on it                    |
-| `mastery.ts`                           | dodge and flow fields, readable before and after the contracts have them |
+| File                                   | Holds                                                          |
+| -------------------------------------- | -------------------------------------------------------------- |
+| `view.ts`                              | assembles everything, order of the frame                       |
+| `camera.ts`, `pose.ts`, `rig.ts`       | chase and target camera, interpolation, saucer with dodge flip |
+| `sky.ts`, `gas.ts`, `stars.ts`         | sky cube map baked at rest, emission colour table, point stars |
+| `motes.ts`, `clouds.ts`, `rogues.ts`   | near dust streaks, dust and dark clouds, planets and dwarfs    |
+| `solids.ts`, `sparks.ts`, `effects.ts` | debris and cargo, all small lights, event effects              |
+| `marks.ts`, `nav.ts`                   | drawing for the navigation layer, and what goes on it          |
+| `mastery.ts`                           | dodge and flow state for the drawing code                      |
 
 Sizes in `marks.ts` and `nav.ts` are pixels on a 1080-line screen.

@@ -18,7 +18,9 @@ import { defaultPostParams } from '../post/params';
 import { ChaseCamera } from './camera';
 import { gasColor } from './gas';
 import { registerCruiseLayer } from './layers';
-import { nextRing } from './nav';
+import { Glyph, type Marks } from './marks';
+import type { Mastery } from './mastery';
+import { Navigation, nextRing } from './nav';
 import { createPose, interpolatePose } from './pose';
 import { apparentSphere } from './rogues';
 import { createCruiseView } from './view';
@@ -221,6 +223,47 @@ describe('createCruiseView', () => {
     await view.load(s.leg);
     expect(view.scene.getObjectByName('cruise-clouds')).toBeDefined();
     view.dispose();
+  });
+
+  it('moves a warning sign off the distance label', () => {
+    const s = makeState();
+    const warnings: string[] = [];
+    const note = (kind: string) => (id: number) => {
+      if (id === Glyph.Warning) warnings.push(kind);
+    };
+    const marks = {
+      begin() {},
+      end() {},
+      hoop() {},
+      screenText() {},
+      glyph: note('world'),
+      screenGlyph: note('screen'),
+    } as unknown as Marks;
+    const nav = new Navigation(marks);
+    const camera = new PerspectiveCamera(70, 16 / 9, 0.5, 20000);
+    const pose = createPose();
+    const mastery: Mastery = { dodgeReady: 1, dodging: false, flow: false };
+    const d = s.leg.destinations.find((x) => x.nodeId === s.targetNode)!;
+    const draw = (y: number) => {
+      // A cloud straight ahead or well above the label, with the destination dead centre.
+      s.leg = {
+        ...s.leg,
+        hazards: [{ kind: 'dust', x: d.x, y, z: 60, radius: 30 }] as typeof s.leg.hazards,
+      };
+      s.hazardFlag = new Uint8Array(1);
+      warnings.length = 0;
+      interpolatePose(s, s, 1, pose);
+      pose.position.set(d.x, d.y, 0);
+      pose.heading.set(0, 0, -1);
+      camera.position.copy(pose.position);
+      camera.lookAt(d.x, d.y, -s.leg.length);
+      camera.updateMatrixWorld();
+      nav.load(s.leg);
+      nav.draw(s, pose, mastery, camera, 300, 0, 1 / 60);
+      return [...warnings];
+    };
+    expect(draw(d.y - 4)).toEqual(['screen']);
+    expect(draw(d.y + 20)).toEqual(['world']);
   });
 
   it('plays every effect to its end and comes back to the plain view', async () => {

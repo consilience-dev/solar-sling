@@ -7,13 +7,13 @@ import {
   ShaderMaterial,
   Vector3,
 } from 'three';
-import type { CruiseState } from '@/contracts';
+import type { CruiseState, GameEvent } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import { toOverlay } from '../core/overlay';
 import { GAME_COLORS } from '../core/palettes';
 import { TIERS } from '../core/quality';
 import type { RenderContext } from '../core/types';
-import type { CruiseFxEvent, Mastery } from './mastery';
+import type { Mastery } from './mastery';
 import type { CruisePose } from './pose';
 import type { CruiseSolids } from './solids';
 import { Spark, type Sparks } from './sparks';
@@ -118,7 +118,7 @@ export class CruiseEffects {
     this.vignette.renderOrder = 5;
   }
 
-  handle(events: readonly CruiseFxEvent[], s: CruiseState, pose: CruisePose): void {
+  handle(events: readonly GameEvent[], s: CruiseState, pose: CruisePose): void {
     const { hazards } = s.leg;
     for (const e of events) {
       switch (e.type) {

@@ -158,7 +158,7 @@ export default [
     at: [20, 0, 1010],
     slide: { seconds: 0.14, velocity: [233, 0] },
     state: { dodgeTimer: 0.16, dodgeCooldown: 1.0 },
-    events: { before: 0.14, list: [{ type: 'dodge', x: 1, y: 0, z: 0 } as unknown as GameEvent] },
+    events: { before: 0.14, list: [{ type: 'dodge', x: 1, y: 0, z: 0 }] },
   }),
   cruise('flow', {
     beta: 0.92,
@@ -174,7 +174,7 @@ export default [
       dodgeCooldown: 0,
       hazardFlag: Uint8Array.of(0, 0, 0, 1, 0, 0, 0, 0, 0, 0),
     },
-    events: { before: 0.17, list: [{ type: 'demolish', hazard: 3 } as unknown as GameEvent] },
+    events: { before: 0.17, list: [{ type: 'demolish', hazard: 3 }] },
     settle: 1,
   }),
   cruise('clean-ring', {
@@ -182,10 +182,7 @@ export default [
     at: [0, -36, 4345],
     events: {
       before: 0.13,
-      list: [
-        { type: 'ringPass', destination: 1, index: 0, clean: true } as unknown as GameEvent,
-        { type: 'dodgeReset' } as unknown as GameEvent,
-      ],
+      list: [{ type: 'ringPass', destination: 1, index: 0, clean: true }, { type: 'dodgeReset' }],
     },
   }),
   cruise('targetcam', {
