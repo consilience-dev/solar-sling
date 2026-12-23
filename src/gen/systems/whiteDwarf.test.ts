@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { SystemSpec } from '@/contracts/system';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
-import { cos, hypot, sin, TAU, tanh } from '@/core';
+import { cos, hypot, PI, sin, TAU, tanh, wrapPi } from '@/core';
 import { generateSystem } from './index';
-import { parEntryW } from './kit';
+import { parEntryW, parTime } from './kit';
 import { orbitBeta } from './rails';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
 import { hazard, many } from './testing-g4';
@@ -80,5 +80,73 @@ describe('whiteDwarf', () => {
     const wild = generateSystem(node, SAMPLE_CONTEXT);
     const { orbit } = dwarf(wild);
     expect(orbitBeta(orbit!)).toBeLessThanOrEqual(0.45 + 1e-9);
+  });
+
+  /** Bodies on the orbit next to a resting dwarf: well inside the chains and quicker than all of them. */
+  const close = (s: SystemSpec) => {
+    const orbiters = s.bodies.filter((b) => b.orbit).sort((a, b) => a.orbit!.a - b.orbit!.a);
+    return orbiters.filter((b) => b.orbit!.a === orbiters[0]!.orbit!.a);
+  };
+  const lone = list.filter(({ spec }) => !dwarf(spec).orbit);
+
+  it('has a quick giant or two shards of a world close by when there is no companion', () => {
+    let giants = 0;
+    for (const { spec, seed } of lone) {
+      const near = close(spec);
+      const quickest = orbitBeta(near[0]!.orbit!);
+      if (near[0]!.kind === 'planet') {
+        giants++;
+        expect(near, `seed ${seed}`).toHaveLength(1);
+        expect(near[0]!.radius).toBeGreaterThan(dwarf(spec).radius);
+      } else {
+        expect(near.map((b) => b.kind)).toEqual(['asteroid', 'asteroid']);
+        const [a, b] = near.map((n) => n.orbit!.meanAnomaly0);
+        expect(Math.abs(wrapPi(a! - b!))).toBeCloseTo(PI, 6);
+      }
+      const rest = spec.bodies.filter((b) => b.orbit && !near.includes(b));
+      for (const b of rest) {
+        expect(orbitBeta(b.orbit!)).toBeLessThan(quickest);
+        expect(b.orbit!.a - near[0]!.orbit!.a).toBeGreaterThan(50);
+      }
+    }
+    expect(giants / lone.length).toBeGreaterThan(0.3);
+    expect(giants / lone.length).toBeLessThan(0.7);
+  });
+
+  it('brings what circles in the middle to the side where it climbs as a ship at par arrives', () => {
+    for (const { spec, tier, seed } of list) {
+      const body = dwarf(spec).orbit ? dwarf(spec) : close(spec)[0]!;
+      const { orbit } = body;
+      const crossing = parTime(sampleParams(sampleNode('whiteDwarf', seed, tier)), spec.radius);
+      const swing = 2;
+      const turned = orbit!.meanAnomaly0 + (TAU * (crossing + swing)) / orbit!.period;
+      // Zero is where the orbit runs straight coreward for one sense of rotation, and PI for the other.
+      const off = wrapPi(orbit!.dir * turned - (orbit!.dir > 0 ? 0 : PI));
+      expect(Math.abs(off), `seed ${seed}`).toBeLessThan(0.21);
+    }
+  });
+
+  it('is built from 11 to 14 swingable bodies with names of their own', () => {
+    for (const { spec } of list) {
+      const swings = spec.bodies.filter((b) => b.anchor);
+      expect(swings.length).toBeGreaterThanOrEqual(11);
+      expect(swings.length).toBeLessThanOrEqual(14);
+      expect(new Set(spec.bodies.map((b) => b.name)).size).toBe(spec.bodies.length);
+    }
+  });
+
+  it('is mostly made of a different kind of body from one system to the next', () => {
+    const common = new Set(
+      list.map(({ spec }) => {
+        const count = new Map<string, number>();
+        for (const { visual, orbit } of spec.bodies) {
+          if (!orbit) continue;
+          const kind = visual.type === 'planet' ? visual.class : visual.type;
+          count.set(kind, (count.get(kind) ?? 0) + 1);
+        }
+        return [...count].sort((a, b) => b[1] - a[1])[0]![0];
+      }),
+    );
+    for (const kind of ['asteroid', 'ice', 'station']) expect(common).toContain(kind);
   });
 });

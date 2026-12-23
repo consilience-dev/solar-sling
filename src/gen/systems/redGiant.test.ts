@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { PickupSpec, SystemSpec } from '@/contracts/system';
+import type { BodySpec, PickupSpec, SystemSpec } from '@/contracts/system';
+import { atan2, wrapPi } from '@/core';
+import { transitSim } from '@/sim/transit';
 import {
   circles,
   expectDare,
@@ -9,26 +11,84 @@ import {
   planets,
   type Sample,
   share,
+  still,
   worth,
 } from './testing-g4';
 
 describe('redGiant', () => {
   const list = many('redGiant');
   const star = (s: SystemSpec) => s.bodies[0]!;
+  const links = (s: SystemSpec) => s.bodies.filter((b) => b.orbit && b.anchor);
+  /** The body nearest to the star, where the inner chain ends its dive. */
+  const ember = (s: SystemSpec) =>
+    links(s).reduce((low, b) => (b.orbit!.a < low.orbit!.a ? b : low));
+  const classOf = (b: BodySpec) => (b.visual.type === 'planet' ? b.visual.class : null);
 
-  it('has a giant in the middle with planets well clear of it, even at its largest', () => {
+  it('has a giant in the middle with every ring outside its hot gas, even at its largest', () => {
     for (const { spec, seed } of list) {
-      const { radius, pulsation, anchor, visual } = star(spec);
+      const { radius, pulsation, anchor, heat, visual } = star(spec);
       expect(radius).toBeGreaterThanOrEqual(70);
       expect(radius).toBeLessThanOrEqual(180);
       expect(visual).toMatchObject({ lumClass: expect.stringMatching(/giant$/) });
       const swollen = radius * (1 + (pulsation?.amplitude ?? 0));
       expect(anchor!.ringRadius).toBeGreaterThan(swollen);
-      for (const b of planets(spec)) {
-        expect(b.orbit!.a, `seed ${seed}`).toBeGreaterThanOrEqual(2.2 * radius);
-        expect(b.orbit!.a - b.anchor!.ringRadius, `seed ${seed}`).toBeGreaterThan(swollen);
+      expect(heat!.radius).toBeGreaterThan(swollen);
+      for (const b of links(spec)) {
+        const nearest = b.orbit!.a * (1 - b.orbit!.e) - b.anchor!.ringRadius;
+        expect(nearest, `seed ${seed}, ${b.name}`).toBeGreaterThanOrEqual(1.65 * radius - 1e-9);
+        expect(nearest, `seed ${seed}, ${b.name}`).toBeGreaterThan(heat!.radius);
       }
     }
+  });
+
+  it('brings the end of the dive close to the gas, and turns the first arc to meet the ship', () => {
+    for (const { spec, seed } of list) {
+      const { radius, orbit } = ember(spec);
+      expect(radius).toBeLessThan(4);
+      // Never further out than halfway from the gas to the rim, so that the skim is one hop away.
+      const gas = star(spec).heat!.radius;
+      expect((orbit!.a - gas) / (spec.radius - gas), `seed ${seed}`).toBeLessThan(0.5);
+      const [, outer] = circles(spec, star(spec), 'fuel') as [PickupSpec[], PickupSpec[]];
+      const { x, y } = transitSim.bodyState(spec, ember(spec).id, 9, { ...still });
+      const ahead = orbit!.dir * wrapPi(outer[0]!.angle0 - atan2(y, x));
+      expect(ahead, `seed ${seed}`).toBeGreaterThan(0.3);
+      expect(ahead, `seed ${seed}`).toBeLessThan(1.6);
+    }
+  });
+
+  it('finds a different scene from seed to seed', () => {
+    const has = (kind: BodySpec['kind'], least: number) => (s: Sample) =>
+      links(s.spec).filter((b) => b.kind === kind).length >= least;
+    // A hot dwarf living off the wind, always as the ember.
+    expect(share(list, has('whiteDwarf', 1))).toBeGreaterThan(0.1);
+    expect(share(list, has('whiteDwarf', 1))).toBeLessThan(0.4);
+    for (const { spec } of list.filter(has('whiteDwarf', 1))) {
+      expect(ember(spec).kind).toBe('whiteDwarf');
+      expect(has('whiteDwarf', 2)({ spec, tier: 0, seed: 0 })).toBe(false);
+    }
+    const count = (s: Sample, ...classes: string[]) =>
+      planets(s.spec).filter((b) => classes.includes(classOf(b)!)).length;
+    const giants = share(list, (s) => count(s, 'gasGiant', 'iceGiant') >= 2);
+    const frozen = share(list, (s) => count(s, 'ice') >= 6);
+    for (const part of [giants, frozen]) {
+      expect(part).toBeGreaterThan(0.1);
+      expect(part).toBeLessThan(0.5);
+    }
+  });
+
+  it('has thawed worlds near the star and none that is still wet at the rim', () => {
+    const near = { wet: 0, ice: 0 };
+    for (const { spec } of list) {
+      const inner = 1.65 * star(spec).radius;
+      for (const b of planets(spec)) {
+        const far = (b.orbit!.a - inner) / (spec.radius - inner);
+        if (far > 0.62) expect(['ocean', 'desert', 'lava']).not.toContain(classOf(b));
+        // Comets are ice wherever they are. They are smaller than any planet.
+        if (far < 0.35 && b.radius > 2.2) near[classOf(b) === 'ice' ? 'ice' : 'wet']++;
+      }
+    }
+    expect(near.wet).toBeGreaterThan(50);
+    expect(near.ice).toBe(0);
   });
 
   it('pulses in about 4 of 10 systems, and always at high tier', () => {
