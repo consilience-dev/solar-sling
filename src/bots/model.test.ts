@@ -99,9 +99,9 @@ describe('the fast model flies like the sim', () => {
 });
 
 const RING: BodySpec['anchor'] = { minRadius: 10, ringRadius: 100 };
-const beside = (x: number): BodySpec => ({
+const beside = (a: number, meanAnomaly0 = 0): BodySpec => ({
   ...arena({ anchor: RING }).bodies[0]!,
-  orbit: { a: x, e: 0, argPeri: 0, meanAnomaly0: 0, period: 1e9, dir: 1 },
+  orbit: { a, e: 0, argPeri: 0, meanAnomaly0, period: 1e9, dir: 1 },
 });
 
 describe('the fast model follows the sim where rings overlap', () => {
@@ -150,7 +150,7 @@ describe('the fast model flies like the sim in odd corners', () => {
     'crowded rings, short sweep': {
       spec: arena({ anchor: { minRadius: 10, ringRadius: 220 } }, {}, [
         { ...beside(60), anchor: { minRadius: 10, ringRadius: 220 } },
-        { ...beside(-60), anchor: { minRadius: 10, ringRadius: 220 } },
+        { ...beside(60, Math.PI), anchor: { minRadius: 10, ringRadius: 220 } },
       ]),
       stats: { maxTetherAngle: 0.08 },
     },
@@ -159,14 +159,32 @@ describe('the fast model flies like the sim in odd corners', () => {
       spec: arena({
         anchor: { minRadius: 10, ringRadius: 150 },
         spin: { sense: 1, zoneRadius: 150, rate: 0.6 },
+        orbit: { a: 60, e: 0, argPeri: 0, meanAnomaly0: 0, period: 14, dir: 1 },
       }),
       stats: { windMul: 5 },
+    },
+    // The moon's speed in the system changes all the time. Seed 263 also grabs again below the visit's
+    // shortest line and lets it out, which costs speed in the sim.
+    'moon of an eccentric planet': {
+      spec: arena(
+        { orbit: { a: 60, e: 0.4, argPeri: 1, meanAnomaly0: 0, period: 12, dir: 1 } },
+        {},
+        [
+          {
+            ...beside(30),
+            parent: 0,
+            anchor: { minRadius: 10, ringRadius: 150 },
+            orbit: { a: 30, e: 0.2, argPeri: 0, meanAnomaly0: 2, period: 5, dir: 1 },
+          },
+        ],
+      ),
+      stats: { windMul: 3 },
     },
   };
   for (const [name, { spec, stats }] of Object.entries(cases)) {
     it(name, () => {
       const model = new FlightModel(spec, { ...BALANCE.ship, ...stats }, BALANCE);
-      for (let seed = 0; seed < 200; seed++) compare(name, seed, model);
+      for (let seed = 0; seed < 300; seed++) compare(name, seed, model);
     }, 60_000);
   }
 });

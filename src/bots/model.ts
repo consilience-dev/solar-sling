@@ -939,7 +939,8 @@ export class FlightModel {
     let quiet = 0;
     // Reeling. While nothing limits it, every tick shortens the line in the same ratio.
     const rate = canDock ? 0 : this.reelAuto + this.reelK * reelInput;
-    const wound = rate > 0 ? this.windK * log(1 / (1 - rate)) : 0;
+    // Negative when the line is let out: below the record of the visit that costs speed, like in the sim.
+    const wound = this.windK * log(1 / (1 - rate));
     const ringRadius = this.ring[body]!;
     let minR = minR0;
     let windUp = windUp0;
