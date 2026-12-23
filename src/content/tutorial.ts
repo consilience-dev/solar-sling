@@ -169,6 +169,20 @@ export const HINT_LINES = {
 export type HintId = keyof typeof HINT_LINES;
 export const HINT_IDS = Object.keys(HINT_LINES) as HintId[];
 
+/** The line of keys at the first system and the first flight of a run. The key names go in the middle. */
+export const KEY_STRIP = {
+  transit: [
+    { control: 'anchor', before: 'Hold', after: 'to tether' },
+    { control: 'boost', before: '', after: 'to boost' },
+    { control: 'steer', before: '', after: 'to steer' },
+  ],
+  cruise: [
+    { control: 'flightSteer', before: '', after: 'to steer' },
+    { control: 'dodge', before: '', after: 'to dodge' },
+    { control: 'boost', before: '', after: 'to boost' },
+  ],
+} as const;
+
 /** The Flight school screen and the assist options. */
 export const SCHOOL = {
   title: 'Flight School',

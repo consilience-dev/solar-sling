@@ -18,18 +18,18 @@ const CONTROLS = [
     rows: [
       ['Keyboard', 'Space', 'W S, ↑ ↓', 'A D, ← →', 'Shift'],
       ['Mouse', 'Hold left', 'Wheel', '–', 'Right button'],
-      ['Gamepad', 'A', 'Right stick', 'Left stick', 'X or RT'],
+      ['Gamepad', 'A', 'Right stick', 'Left stick', 'B, X or RT'],
       ['Touch', 'Hold', 'Drag up, down', '–', '–'],
     ],
   },
   {
     title: 'Cruise controls',
-    columns: ['Steer', 'Boost', 'Dodge', 'Target cam'],
+    columns: ['Steer', 'Dodge', 'Boost', 'Target cam'],
     rows: [
       ['Keyboard', 'WASD, arrows', 'Space', 'Shift', 'C'],
-      ['Mouse', 'Point', '–', 'Right button', '–'],
-      ['Gamepad', 'Left stick', 'A', 'B or RB', 'Y'],
-      ['Touch', 'Drag', '–', 'Double-tap', '–'],
+      ['Mouse', 'Point', 'Left button', 'Right button', '–'],
+      ['Gamepad', 'Left stick', 'A', 'B, X or RT', 'Y'],
+      ['Touch', 'Drag', 'Double-tap', '–', '–'],
     ],
   },
 ];
