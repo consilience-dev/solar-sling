@@ -580,7 +580,7 @@ export function dodged(
   // The jets may speed the ship up. What the gas adds to them only turns it, as a wing does, so the sideways part is
   // whole and the excess comes off the rest.
   const across: Dir = [x - along * way[0], y - along * way[1], z - along * way[2]];
-  const rest = Math.sqrt(across[0] ** 2 + across[1] ** 2 + across[2] ** 2);
+  const rest = hypot(hypot(across[0], across[1]), across[2]);
   const most = hypot(along + removed + dodgeKick, rest);
   const pushed = along + removed + kick;
   if (hypot(pushed, rest) <= most) {
