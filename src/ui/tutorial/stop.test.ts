@@ -35,6 +35,16 @@ describe('a stop', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('asks for a press where one press holds on and the next lets go', async () => {
+    await stopAt('letGo');
+    expect(ui.text('.stop-do')).toBe('Let go of Space or Left mouse');
+    await act(() => {
+      const { assists } = ui.store.tutorial!;
+      assists.value = { ...assists.peek(), toggleTether: true };
+    });
+    expect(ui.text('.stop-do')).toBe('Press Space or Left mouse');
+  });
+
   it('is skipped with one key, but not from behind the pause screen', async () => {
     await stopAt('anchor');
     await ui.press('KeyT');

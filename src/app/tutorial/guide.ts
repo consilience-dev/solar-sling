@@ -122,8 +122,8 @@ export interface GuideRecord {
  */
 export class Guide {
   private sinceLast = TUNING.gapSeconds;
-  /** The line snapped before letting go was taught, so holding on is offered once more. */
-  private isRetry = false;
+  /** The line was lost before letting go was taught, so holding on is offered once more, with these words. */
+  private retry: 'holdAgain' | 'keepHolding' | null = null;
   /** The first system as the ship came in, to go back to when it flies past the first world. */
   private entry: TransitState | null = null;
   /** The ship was taken back, so it flies straight to the world this time. */
@@ -177,13 +177,14 @@ export class Guide {
 
   private watchTransit(s: TransitState): void {
     if (s.outcome !== null) return;
-    if (this.wants('letGo') && s.events.some((e) => e.type === 'tetherRelease' && e.forced))
-      this.isRetry = true;
-    if ((this.wants('hold') || this.isRetry) && s.mode === ShipMode.Free) {
+    this.noteRelease(s.events);
+    if ((this.wants('hold') || this.retry) && s.mode === ShipMode.Free) {
+      // A press during the cooldown would do nothing, and nobody would learn why.
+      if (s.cooldown > 0 || s.stun > 0) return;
       const body = s.spec.bodies.find((b) => canGrab(this.sim, s, b.id));
       if (!body) return;
-      const id = this.isRetry ? 'holdAgain' : 'hold';
-      this.isRetry = false;
+      const id = this.retry ?? 'hold';
+      this.retry = null;
       this.give('hold', line(id, { kind: 'body', id: body.id }, 'anchor'));
       return;
     }
@@ -204,6 +205,22 @@ export class Guide {
       return;
     }
     this.offerPickup(TUNING.nearSu);
+  }
+
+  /** Somebody who taps never gets to the lesson about letting go, unless the crew asks to hold on again. */
+  private noteRelease(events: readonly GameEvent[]): void {
+    if (!this.wants('letGo')) return;
+    for (const e of events) {
+      if (e.type !== 'tetherRelease') continue;
+      if (!e.forced && e.dw >= TUNING.minGain) {
+        // Nobody has to be told what they have just done well.
+        this.taught.add('hold');
+        this.taught.add('letGo');
+        return;
+      }
+      if (e.forced) this.retry = 'holdAgain';
+      else if (!this.wants('hold')) this.retry = 'keepHolding';
+    }
   }
 
   afterCruise(s: CruiseState): void {

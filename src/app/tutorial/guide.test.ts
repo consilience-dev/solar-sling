@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GUIDE_LINES } from '@/content';
-import type { TransitInput } from '@/contracts';
-import type { Control } from '@/ui/tutorial/model';
+import { ShipMode } from '@/contracts';
+import { InputState } from '../input/state';
 import { Coach } from './coach';
 import { LESSON_IDS } from './guide';
 import { createSeenStore, parseSeen, type SeenBackend } from './seen';
@@ -10,11 +10,10 @@ import type { Candidate } from './tags';
 import { homeState, sim, TICK_SECONDS } from './test-kit';
 
 function setUp(backend?: SeenBackend) {
-  const used = new Set<Control>();
   const view = createTutorialStore();
   const seen = createSeenStore(backend);
-  const devices = { asks: (c: Control) => used.has(c), reset: () => used.clear() };
-  return { used, view, seen, coach: new Coach(sim, view, seen, devices) };
+  const devices = new InputState();
+  return { devices, view, seen, coach: new Coach(sim, view, seen, devices) };
 }
 
 /** Flies home and does what each stop asks. Returns the stops in order. */
@@ -25,9 +24,9 @@ function playHome(
   /** Steers this way all the time, as somebody trying out the keys. */
   steer = 0,
 ) {
-  const { coach, view, used } = kit;
+  const { coach, view, devices } = kit;
   const s = homeState();
-  const input: TransitInput = { anchor: false, steer: 0, boost: false, reel: 0 };
+  const input = { anchor: false, steer: 0, boost: false, reel: 0 };
   const texts: string[] = [];
   coach.startRun(true);
   coach.enterMode('transit');
@@ -37,10 +36,9 @@ function playHome(
     if (stop && texts.at(-1) !== stop.text) texts.push(stop.text);
     if (coach.isHalted) {
       if (stop?.until === 'next') coach.next();
-      else if (stop?.until === 'letGo') used.clear();
-      else if (stop) used.add(stop.until);
+      else devices.key('Space', stop?.until === 'anchor');
     } else {
-      input.anchor = used.has('anchor');
+      devices.readTransit(input);
       input.steer = steer;
       coach.readTransit(s, input);
       sim.step(s, input);
@@ -86,7 +84,7 @@ describe('the first run', () => {
 
   it('offers the line again when it snapped before anybody could learn to let go', () => {
     const kit = setUp();
-    const { coach, view, used } = kit;
+    const { coach, view, devices } = kit;
     const s = homeState();
     coach.startRun(true);
     coach.enterMode('transit');
@@ -96,7 +94,7 @@ describe('the first run', () => {
     for (let i = 0; i < 20_000 && seen.length < 2; i++) {
       const stop = view.stop.peek();
       if (stop && seen.at(-1) !== stop.text) seen.push(stop.text);
-      if (stop) used.add('anchor');
+      if (stop) devices.key('Space', true);
       if (!coach.isHalted) {
         if (seen.length === 1)
           s.events.push({
@@ -114,6 +112,152 @@ describe('the first run', () => {
       coach.frame(TICK_SECONDS);
     }
     expect(seen).toEqual([GUIDE_LINES.hold.text, GUIDE_LINES.holdAgain.text]);
+  });
+
+  /**
+   * Flies home and presses the key at each stop about the line. At first the key goes up again after `held`
+   * seconds of flight. After "Keep holding" it stays down until the crew says to let go.
+   */
+  function playTaps(kit: ReturnType<typeof setUp>, held: number) {
+    const { coach, view, devices } = kit;
+    const s = homeState();
+    const input = { anchor: false, steer: 0, boost: false, reel: 0 };
+    const texts: string[] = [];
+    const modes: ShipMode[] = [];
+    let age = 0;
+    coach.startRun(true);
+    coach.enterMode('transit');
+    coach.enterTransit(s);
+    for (let t = 0; t < 40 && s.outcome === null; t += TICK_SECONDS) {
+      const stop = view.stop.peek();
+      if (stop && texts.at(-1) !== stop.text) {
+        texts.push(stop.text);
+        modes.push(s.mode);
+        age = 0;
+      }
+      age += TICK_SECONDS;
+      if (stop?.until === 'next') coach.next();
+      else if (stop?.until === 'letGo') devices.key('Space', false);
+      else if (stop) {
+        // Up first, or the press would not be a new one.
+        if (age > 0.2) devices.key('Space', age > 0.5);
+        if (view.stop.peek() && age > 0.5) age = 0.4;
+      } else if (texts.at(-1) === GUIDE_LINES.hold.text && age > 0.4 + held)
+        devices.key('Space', false);
+      if (!coach.isHalted) {
+        devices.readTransit(input);
+        coach.readTransit(s, input);
+        sim.step(s, input);
+        coach.afterTransit(s);
+      }
+      coach.frame(TICK_SECONDS);
+    }
+    return { texts, modes };
+  }
+
+  it.each([0, 0.1, 0.5])('asks somebody who lets go after %f s to keep holding', (held) => {
+    const { texts, modes } = playTaps(setUp(), held);
+    expect(texts.slice(0, 4)).toEqual([
+      GUIDE_LINES.hold.text,
+      GUIDE_LINES.keepHolding.text,
+      GUIDE_LINES.letGo.text,
+      GUIDE_LINES.speed.text,
+    ]);
+    expect(modes[2]).toBe(ShipMode.Tethered);
+  });
+
+  it('asks nobody to keep holding who has just let go well', () => {
+    const { coach, view, seen } = setUp();
+    const s = homeState();
+    coach.startRun(true);
+    coach.enterMode('transit');
+    coach.enterTransit(s);
+    s.events.push({
+      type: 'tetherRelease',
+      body: 0,
+      dw: 0.2,
+      w: s.w,
+      bearing: 0,
+      forced: false,
+      quality: 'good',
+    });
+    coach.afterTransit(s);
+    expect(view.stop.peek()?.text).toBe(GUIDE_LINES.speed.text);
+    coach.next(true);
+    expect([...seen.get().guide].sort()).toEqual(['hold', 'letGo', 'speed']);
+  });
+
+  it('takes one press to hold on and one to let go from those who asked for it', () => {
+    const { coach, view, devices, seen } = setUp();
+    view.assists.value = { ...view.assists.peek(), toggleTether: true };
+    const s = homeState();
+    const input = { anchor: false, steer: 0, boost: false, reel: 0 };
+    coach.startRun(true);
+    coach.enterMode('transit');
+    coach.enterTransit(s);
+    const fly = (seconds: number) => {
+      for (let t = 0; t < seconds; t += TICK_SECONDS) {
+        if (!coach.isHalted) {
+          devices.readTransit(input);
+          coach.readTransit(s, input);
+          sim.step(s, input);
+          coach.afterTransit(s);
+        }
+        coach.frame(TICK_SECONDS);
+      }
+    };
+    const press = () => {
+      devices.key('Space', true);
+      fly(0.1);
+      devices.key('Space', false);
+      fly(0.1);
+    };
+    fly(6);
+    expect(view.stop.peek()?.text).toBe(GUIDE_LINES.hold.text);
+    press();
+    expect(s.mode, 'the key is up and the line holds').toBe(ShipMode.Tethered);
+    fly(10);
+    expect(view.stop.peek()?.text, 'and it waits').toBe(GUIDE_LINES.letGo.text);
+    press();
+    expect(s.mode).toBe(ShipMode.Free);
+    expect(seen.get().guide.has('letGo')).toBe(true);
+  });
+
+  it('sees a press at a stop as a new one, although the key came up unseen', () => {
+    const { coach, devices } = setUp();
+    const s = homeState();
+    s.anchorWasDown = true;
+    coach.startRun(true);
+    coach.enterMode('transit');
+    coach.enterTransit(s);
+    devices.key('Space', true);
+    coach.stop({ text: 'Hold', speaker: 'pilot', subject: null, until: 'anchor' });
+    coach.frame(0.1);
+    devices.key('Space', false);
+    coach.frame(0.5);
+    devices.key('Space', true);
+    coach.frame(0.1);
+    expect(coach.isHalted).toBe(false);
+    const input = { anchor: false, steer: 0, boost: false, reel: 0 };
+    devices.readTransit(input);
+    coach.readTransit(s, input);
+    expect({ now: input.anchor, before: s.anchorWasDown }).toEqual({ now: true, before: false });
+  });
+
+  it('gives a lesson again that was cut short, and counts it once it was read', () => {
+    const { coach, view, seen } = setUp();
+    const open = () => {
+      coach.startRun(true);
+      coach.enterMode('map');
+      coach.openMenu('route');
+      return view.stop.peek()?.text;
+    };
+    expect(open()).toBe(GUIDE_LINES.route.text);
+    expect(seen.get().guide.has('route'), 'still being read').toBe(false);
+    coach.endRun();
+    expect(open()).toBe(GUIDE_LINES.route.text);
+    coach.next(true);
+    expect(seen.get().guide.has('route')).toBe(true);
   });
 
   it('gives each lesson once, also after a reload', () => {

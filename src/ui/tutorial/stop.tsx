@@ -89,6 +89,8 @@ function StopCard({ stop, tutorial, device, onSkip }: CardProps) {
 
   const { until } = stop;
   const control = until === 'letGo' ? 'anchor' : until;
+  // With one press to hold on and one to let go, there is nothing to keep down.
+  const isPress = control === 'anchor' && tutorial.assists.value.toggleTether;
   const keys = control === 'next' ? [] : CONTROL_KEYS[control][device];
   // A device without the control gets a button, so that nobody is ever stuck.
   const hasButton = keys.length === 0;
@@ -119,7 +121,7 @@ function StopCard({ stop, tutorial, device, onSkip }: CardProps) {
         </button>
       ) : (
         <p class="stop-do">
-          {VERB[until] ?? 'Press'}{' '}
+          {(!isPress && VERB[until]) || 'Press'}{' '}
           {keys.map((key, i) => (
             <span key={key}>
               {i > 0 && ' or '}

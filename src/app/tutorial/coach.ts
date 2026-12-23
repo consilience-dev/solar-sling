@@ -11,8 +11,8 @@ import type {
   TutorialStore,
 } from '@/ui/tutorial/model';
 import { FlightLesson } from './flight-lesson';
-import { Guide, LESSON_IDS, shownPanels } from './guide';
-import { type Asked, Halt } from './halt';
+import { Guide, LESSON_IDS, type LessonId, shownPanels } from './guide';
+import { type Answer, type Asked, Halt } from './halt';
 import {
   HintQueue,
   offerEventHints,
@@ -65,6 +65,10 @@ export class Coach implements WorldReader {
   private readonly guide: Guide;
   /** Flight School flies the longer practice lessons. An ordinary run has the guide. */
   private isSchool = false;
+  /** Lessons on screen right now. They count as given once their last stop has ended. */
+  private readonly open = new Set<LessonId>();
+  /** The press that ended a stop. The simulation has not seen the key come up before it. */
+  private answer: Answer | null = null;
   /** Seconds since the last picture, for the words in it. */
   private sincePicture = 0;
 
@@ -72,7 +76,12 @@ export class Coach implements WorldReader {
     private readonly sim: TransitSimApi,
     private readonly view: TutorialStore,
     private readonly seen: SeenStore,
-    private readonly devices: Asked = { asks: () => false, reset: () => {} },
+    private readonly devices: Asked = {
+      asks: () => false,
+      beginStop: () => {},
+      dropTaps: () => {},
+      swallowTaps: () => {},
+    },
   ) {
     const { hints, assists } = seen.get();
     view.seenHints.value = hints;
@@ -84,9 +93,9 @@ export class Coach implements WorldReader {
     this.guide = new Guide(
       sim,
       {
-        has: (id) => seen.get().guide.has(id),
+        has: (id) => this.open.has(id) || seen.get().guide.has(id),
         add: (id) => {
-          seen.update({ guide: new Set([...seen.get().guide, id]) });
+          this.open.add(id);
           this.publishShown();
         },
       },
@@ -94,7 +103,11 @@ export class Coach implements WorldReader {
     );
     this.halt = new Halt((stop) => {
       view.stop.value = stop;
-      if (!stop) view.spot.value = null;
+      if (stop) return;
+      view.spot.value = null;
+      if (this.open.size === 0) return;
+      seen.update({ guide: new Set([...seen.get().guide, ...this.open]) });
+      this.open.clear();
     });
     this.tagger = new Tagger({
       get: (word) => seen.get().tags[word] ?? 0,
@@ -120,7 +133,7 @@ export class Coach implements WorldReader {
     this.transit = null;
     this.saysGoodbye = false;
     this.hints.close();
-    this.halt.clear();
+    this.dropStop();
     this.tagger.reset();
     this.view.tags.value = [];
     this.view.prompt.value = null;
@@ -153,8 +166,16 @@ export class Coach implements WorldReader {
   stop(...stops: readonly Stop[]): void {
     if (this.isActive) {
       const hasLine = this.mode === 'transit' || this.mode === 'finale';
-      this.halt.begin(stops, this.devices, hasLine);
+      const isToggle = this.view.assists.peek().toggleTether;
+      this.halt.begin(stops, this.devices, { hasLine, isToggle });
     }
+  }
+
+  /** The stage ended under a stop. Its lesson was cut short, so it comes again. */
+  private dropStop(): void {
+    this.open.clear();
+    this.answer = null;
+    this.halt.clear();
   }
 
   /** The player has read the stop that is up. */
@@ -232,7 +253,7 @@ export class Coach implements WorldReader {
     // A hint is about the stage it came up in, and on a menu it would lie over the choices.
     this.hints.close();
     this.view.hint.value = null;
-    this.halt.clear();
+    this.dropStop();
     this.tagger.reset();
     this.guide.enterStage();
     this.view.tags.value = [];
@@ -269,6 +290,9 @@ export class Coach implements WorldReader {
   /** Between reading the player's input and stepping the simulation. Changes `input` in place. */
   readTransit(s: TransitState, input: TransitInput): void {
     if (!this.isActive) return;
+    if (this.answer === 'anchor') s.anchorWasDown = false;
+    if (this.answer === 'boost') s.boostWasDown = false;
+    this.answer = null;
     if (this.view.assists.peek().toggleTether) input.anchor = this.toggled(s, input.anchor);
     this.swing?.input(s, input);
     if (this.isGuiding && !this.swing) this.guide.readTransit(input);
@@ -297,6 +321,13 @@ export class Coach implements WorldReader {
     return rewound;
   }
 
+  /** The same for the flight between stars. */
+  readCruise(s: CruiseState): void {
+    if (this.answer === 'dodge') s.dodgeWasDown = false;
+    if (this.answer === 'boost') s.boostWasDown = false;
+    this.answer = null;
+  }
+
   /** After each step of the flight between stars. */
   afterCruise(s: CruiseState): void {
     if (!this.isActive) return;
@@ -319,7 +350,13 @@ export class Coach implements WorldReader {
     if (!this.isActive) return;
     // Nothing else runs out while the game stands still.
     if (this.isHalted) {
-      this.halt.frame(seconds, this.devices);
+      const answer = this.halt.frame(seconds, this.devices);
+      if (!answer) return;
+      this.answer = answer;
+      if (answer === 'anchor' || answer === 'letGo') {
+        this.isHeld = answer === 'anchor';
+        this.wasDown = true;
+      }
       return;
     }
     this.sincePicture += seconds;
@@ -364,7 +401,7 @@ export class Coach implements WorldReader {
   private publishShown(): void {
     const { guide, hasFinished } = this.seen.get();
     const isGrowing = this.isActive && this.isGuiding && !hasFinished;
-    this.view.shown.value = isGrowing ? shownPanels(guide) : null;
+    this.view.shown.value = isGrowing ? shownPanels(new Set([...guide, ...this.open])) : null;
   }
 
   /** Lessons speak every tick. The interface only hears about changes. */

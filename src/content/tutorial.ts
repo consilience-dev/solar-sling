@@ -85,6 +85,10 @@ export const GUIDE_LINES = {
     text: 'Oops, we missed the first world. Let us try again!',
   },
   holdAgain: { speaker: 'pilot', text: 'The line snapped. Never mind: hold on again!' },
+  keepHolding: {
+    speaker: 'pilot',
+    text: 'Keep holding this time. We will tell you when to let go.',
+  },
   letGo: { speaker: 'pilot', text: 'Look at our speed climb! Let go now, before the line snaps.' },
   speed: {
     speaker: 'navigator',

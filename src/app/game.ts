@@ -231,7 +231,8 @@ export class Game implements GameContext {
   tick(): boolean {
     const visits = this.visited.length;
     this.modes[this.modeName]?.tick();
-    return this.visited.length === visits;
+    // A stop stands still from the tick it begins in, however many more this frame had to run.
+    return this.visited.length === visits && !this.deps.coach.isHalted;
   }
 
   frame(frame: FrameInfo): void {
