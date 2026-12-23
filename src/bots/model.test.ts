@@ -44,7 +44,9 @@ function compare(name: keyof typeof TRANSIT_FIXTURES, seed: number, model: Fligh
     expect(hurt(sim), `${name} seed ${seed} unexpected damage at ${sim.tick}`).toBe(false);
     agree('coast');
     if (end !== End.Engaged) {
-      expect(sim.outcome).toBe(end === End.Exited ? 'exited' : end === End.Docked ? 'docked' : null);
+      expect(sim.outcome).toBe(
+        end === End.Exited ? 'exited' : end === End.Docked ? 'docked' : null,
+      );
       return 'end';
     }
     const grabTick = ship.tick + 1;

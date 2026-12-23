@@ -114,7 +114,10 @@ export function certifyResources(stats: ShipStats, boost = false): Resources {
 
 /** Contracts v4 fields of `balance.par`, with their default values until every branch has them. */
 const PAR_LIMITS = { aceMaxSwings: 5, aceMaxSeconds: 40, simpleMaxSwings: 3, simpleMaxFuel: 10 };
-const parLimits = (balance: BalanceConfig): typeof PAR_LIMITS => ({ ...PAR_LIMITS, ...balance.par });
+const parLimits = (balance: BalanceConfig): typeof PAR_LIMITS => ({
+  ...PAR_LIMITS,
+  ...balance.par,
+});
 
 /** Everything known about one system for one ship. Reuse it: the body table is shared by all searches. */
 export class SystemSolver {
@@ -240,7 +243,8 @@ export class SystemSolver {
   survives(from: Ship, swing: Swing): boolean {
     const m = this.tester;
     const end = m.coast(from, swing.press, swing.release);
-    if (end === End.Hurt) return m.at.tick - from.tick > swing.release - from.tick + TUNING.calmTicks;
+    if (end === End.Hurt)
+      return m.at.tick - from.tick > swing.release - from.tick + TUNING.calmTicks;
     if (end !== End.Engaged) return true;
     const ship = copyShip(blankShip(), m.at);
     m.swing(ship, m.holdBody, ship.tick + 1, swing.boost);
@@ -378,8 +382,7 @@ export const findSimple = (
   balance: BalanceConfig,
   jitterMs: number,
   options: SimpleOptions = {},
-): SimplePlan | null =>
-  new SystemSolver(spec, stats, balance).simple(entry, jitterMs, options);
+): SimplePlan | null => new SystemSolver(spec, stats, balance).simple(entry, jitterMs, options);
 
 export const passThroughLanes = (
   spec: SystemSpec,

@@ -15,16 +15,16 @@ import {
   certifyNode,
   flyPolicy,
   planFollower,
-  type SystemSource,
   SystemSolver,
+  type SystemSource,
 } from '../src/bots';
 import {
   ARCHETYPE_IDS,
   type ArchetypeId,
+  DEFAULT_BALANCE as BALANCE,
   type BodyState,
   type MapNode,
   type SystemSpec,
-  DEFAULT_BALANCE as BALANCE,
 } from '../src/contracts';
 import { TRANSIT_FIXTURES, transitSim } from '../src/sim/transit';
 
@@ -110,7 +110,8 @@ function draw(row: Row): string {
     `<circle cx="${x.toFixed(1)}" cy="${(-y).toFixed(1)}" r="${r.toFixed(1)}" ${style}/>`;
   const parts = [circle(0, 0, spec.radius, 'fill="#0b1020" stroke="#445"')];
   for (const b of spec.bodies) {
-    if (b.parent < 0 && b.orbit) parts.push(circle(0, 0, b.orbit.a, 'fill="none" stroke="#333c60"'));
+    if (b.parent < 0 && b.orbit)
+      parts.push(circle(0, 0, b.orbit.a, 'fill="none" stroke="#333c60"'));
     transitSim.bodyState(spec, b.id, 0, at);
     parts.push(circle(at.x, at.y, at.radius, `fill="${b.collide === 'burn' ? '#fc6' : '#8cf'}"`));
     if (b.anchor) {
@@ -133,7 +134,9 @@ function draw(row: Row): string {
   }
   const R = spec.radius;
   const text = certificate.reasons
-    .map((r, i) => `<text x="${-R}" y="${-R + 20 * (i + 1)}" fill="#fff" font-size="16">${r}</text>`)
+    .map(
+      (r, i) => `<text x="${-R}" y="${-R + 20 * (i + 1)}" fill="#fff" font-size="16">${r}</text>`,
+    )
     .join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-R} ${-R} ${2 * R} ${2 * R}" width="900">${parts.join('')}${text}</svg>\n`;
 }
@@ -167,16 +170,29 @@ if (gen === null) {
       const node = sampleNode(archetype, first + i, tier);
       const dwPar = archetype === 'outpost' ? 0 : (endParW - startW) / (diskLayers + 2);
       const wIn = values.w === undefined ? startW + (endParW - startW) * tier : Number(values.w);
-      const ctx = { dwPar, exitBearings: [-0.12, 0.15], balance: BALANCE, stats: BALANCE.ship, wIn };
+      const ctx = {
+        dwPar,
+        exitBearings: [-0.12, 0.15],
+        balance: BALANCE,
+        stats: BALANCE.ship,
+        wIn,
+      };
       const t0 = performance.now();
       const result = certifyNode(node, ctx, source);
       const ms = performance.now() - t0;
-      const row = { ...result, id: `${archetype}-${first + i}`, target: dwPar * node.boostFactor, ms };
+      const row = {
+        ...result,
+        id: `${archetype}-${first + i}`,
+        target: dwPar * node.boostFactor,
+        ms,
+      };
       rows.push(row);
       if (!result.usedFallback) continue;
       mkdirSync(OUT, { recursive: true });
       writeFileSync(`${OUT}/${row.id}.svg`, draw(row));
-      console.log(`  ${row.id}: fallback, ${result.certificate.ok ? 'ok' : result.certificate.reasons.join('; ')}`);
+      console.log(
+        `  ${row.id}: fallback, ${result.certificate.ok ? 'ok' : result.certificate.reasons.join('; ')}`,
+      );
     }
     report(archetype, rows);
   }

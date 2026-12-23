@@ -635,7 +635,16 @@ export class FlightModel {
         case 'shell':
           ticks = Math.min(
             ticks,
-            frontTicks(t, h.t0, h.speed * (t - h.t0), h.maxRadius, d, h.thickness / 2, speed, h.speed),
+            frontTicks(
+              t,
+              h.t0,
+              h.speed * (t - h.t0),
+              h.maxRadius,
+              d,
+              h.thickness / 2,
+              speed,
+              h.speed,
+            ),
           );
           break;
         case 'jet': {
@@ -834,10 +843,7 @@ export class FlightModel {
         const ring = this.ring[body]!;
         const min = this.grabMin[body]! * this.table[o + PULSE]!;
         const depth = clamp((ring - radius) / (ring - min), 0, 1);
-        const oberth = Math.min(
-          this.stats.oberthCap,
-          1 + this.balance.transit.oberthK * depth,
-        );
+        const oberth = Math.min(this.stats.oberthCap, 1 + this.balance.transit.oberthK * depth);
         wRel = this.clampWRel(wRel + this.stats.boostDw * oberth);
         turn = ((C_SU * tanh(wRel)) / radius) * DT;
       }

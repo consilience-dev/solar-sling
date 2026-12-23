@@ -143,7 +143,8 @@ export function noisyPlayer(
     const next = idle();
     const chosen = choose(plans, (p) => holdRisk(sv, s, p));
     // Nothing good to let go for: hold on a little and look again before the tether overheats.
-    if (chosen === null) return { ...next, release: Infinity, lookAgain: s.tick + TUNING.retryTicks };
+    if (chosen === null)
+      return { ...next, release: Infinity, lookAgain: s.tick + TUNING.retryTicks };
     const release = chosen.swings[0]!.release + slip();
     return { ...next, release: Math.max(s.tick + TUNING.reactionTicks, release) };
   }
@@ -263,8 +264,7 @@ export function noisyPlayer(
 }
 
 /** A bounce or a stun changes the course, so the plan is worthless afterwards. */
-const isAccident = (e: GameEvent): boolean =>
-  e.type === 'collision' || e.type === 'damage';
+const isAccident = (e: GameEvent): boolean => e.type === 'collision' || e.type === 'damage';
 
 interface Root {
   ship: Ship;

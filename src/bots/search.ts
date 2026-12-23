@@ -385,7 +385,12 @@ export class PlanSearch {
     if (count === 0) return;
     if (model.holdDocked && this.goal.dockBody >= 0) {
       const tick = model.holdTick + count - 1;
-      const node2 = this.child(node, { ...swing, release: tick + TUNING.dockHoldOn }, blankShip(), 0);
+      const node2 = this.child(
+        node,
+        { ...swing, release: tick + TUNING.dockHoldOn },
+        blankShip(),
+        0,
+      );
       this.note(node2, dockValue(model, tick));
       if (this.goal.dockMaxRapidity === Infinity) return;
     }
