@@ -36,12 +36,13 @@ export const TUNING = {
   airTop: 9,
   airHaze: 0.05,
   airLight: 0.85,
-  /** The air lies this much nearer than the ground, or the soft edge of the ground would hide it along the limb. */
-  airNearer: 0.98,
   /** Room for the soft edge of the ground, in pixels. */
   margin: 2,
-  /** After the sky, the stars and the nebulae, before everything that floats in front. */
-  order: { ground: -700, air: -699 },
+  /**
+   * After the sky, the stars and the nebulae, before everything that floats in front. The air comes first, so that the
+   * soft edge of the ground lies over it and not over the dark sky.
+   */
+  order: { ground: -700, air: -701 },
   night: new Color(0.012, 0.011, 0.034),
   spread: 20,
 };
@@ -139,7 +140,6 @@ export class World {
             AIR_TOP: float(TUNING.airTop),
             AIR_HAZE: float(TUNING.airHaze),
             AIR_LIGHT: float(TUNING.airLight),
-            NEARER: float(name === 'air' ? TUNING.airNearer : 1),
             ...(look.hasClouds && { HAS_CLOUDS: '' }),
           },
           transparent: true,
