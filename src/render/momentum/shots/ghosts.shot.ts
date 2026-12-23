@@ -10,8 +10,8 @@ const DT = 1 / 120;
 const TICKS = 4;
 const SEED = 3;
 const COURSE = { kind: 'track', id: 'shot', version: 1, options: {} };
-/** 3 draw calls, and a sign for each of four ghosts. */
-const MAX_DRAW_CALLS = 7;
+/** 3 draw calls, and a sign and a small saucer for each of four ghosts. */
+const MAX_DRAW_CALLS = 11;
 
 type Hands = (seconds: number) => Partial<momentum.FlightInput>;
 interface Ghost {
