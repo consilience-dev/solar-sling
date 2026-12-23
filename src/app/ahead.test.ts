@@ -160,17 +160,26 @@ it('loads a place again only after it was shown or when loading failed', async (
   expect(broken).toHaveBeenCalledTimes(2);
 });
 
-it('makes every place once per map, and systems again after the map has helped', () => {
-  const source = fixtureContent(DEFAULT_BALANCE);
-  const helped = { ...source, beforeChoice() {} };
-  const content = rememberContent(helped);
+it('makes every place once per map, and again when the help before a choice has changed the map', () => {
+  let helps = false;
+  const content = rememberContent({
+    ...fixtureContent(DEFAULT_BALANCE),
+    beforeChoice(map) {
+      if (helps) map.nodes[1]!.archetype = 'outpost';
+    },
+  });
   const map = content.map(CONFIG);
-  const { system, leg } = { system: content.system(map, 0), leg: content.leg(map, 0) };
+  const run = runLogic.createRun(CONFIG, DEFAULT_BALANCE);
+  const system = content.system(map, 0);
+  const leg = content.leg(map, 0);
+  content.beforeChoice!(map, run);
   expect(content.system(map, 0)).toBe(system);
   expect(content.leg(map, 0)).toBe(leg);
-  content.beforeChoice!(map, runLogic.createRun(CONFIG, DEFAULT_BALANCE));
+  helps = true;
+  content.beforeChoice!(map, run);
   expect(content.system(map, 0)).not.toBe(system);
-  expect(content.leg(map, 0)).toBe(leg);
-  const again = content.map(CONFIG);
-  expect(content.leg(again, 0)).not.toBe(leg);
+  // The sky at the end of a flight depends on where it leads.
+  const other = content.leg(map, 0);
+  expect(other).not.toBe(leg);
+  expect(content.leg(content.map(CONFIG), 0)).not.toBe(other);
 });

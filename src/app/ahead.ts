@@ -46,9 +46,12 @@ export function rememberContent(source: ContentSource): ContentSource {
     leg: (of, id) => recall(of, legs, id, () => source.leg(of, id)),
     beforeChoice: source.beforeChoice
       ? (of, run) => {
+          const before = JSON.stringify(of);
           source.beforeChoice!(of, run);
-          // The help changes what the next systems offer. Courses do not depend on it.
+          // The help may change what the next systems are, and with them the sky at the end of the flight.
+          if (of !== map || JSON.stringify(of) === before) return;
           systems.clear();
+          legs.clear();
         }
       : undefined,
   };
