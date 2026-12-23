@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PickupSpec } from '@/contracts';
-import { atanh, hypot, makeRng } from '@/core';
+import { atanh, cos, hypot, makeRng, sin } from '@/core';
 import { transit } from '@/sim';
 import { TUNING as RULES } from '../tuning';
 import { dangerSling, homeSling, slingSystem } from '.';
@@ -148,6 +148,28 @@ describe('systems of the slingshot prototype', () => {
     expect(missed.filter((line) => !line.includes('hit'))).toEqual([]);
     expect(missed.length, missed.join('\n')).toBeLessThan(0.04 * count);
   }, 120_000);
+
+  it('keep rocks out of the circle of a wound line, where nobody can dodge', () => {
+    const p = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
+    systems.forEach(({ spec }, i) => {
+      for (const h of spec.hazards) {
+        if (h.kind !== 'belt') continue;
+        for (let t = 0; t <= 60; t++)
+          for (const b of held(i)) {
+            transitSim.bodyState(spec, b.id, t, p);
+            for (const k of h.rocks) {
+              const angle =
+                k.angle0 +
+                (h.dir * h.angVelRef * t * h.rRef * Math.sqrt(h.rRef)) / (k.r * Math.sqrt(k.r));
+              const gap = hypot(p.x - k.r * cos(angle), p.y - k.r * sin(angle)) - k.radius;
+              expect(gap / b.anchor!.ringRadius, `system ${i}: ${b.id} at ${t}`).toBeGreaterThan(
+                0.7,
+              );
+            }
+          }
+      }
+    });
+  });
 
   it('show home one good way through', () => {
     expect(systems[0]!.route).toEqual(ways(0).safe);
