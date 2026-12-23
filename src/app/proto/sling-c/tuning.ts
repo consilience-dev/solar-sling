@@ -122,7 +122,8 @@ export const TUNING = {
     /** A charge on the line moves the hold this many seconds along, toward MAX and toward the snap. */
     skip: 0.3,
   },
-  hull: { max: 4 },
+  /** After a wreck the system starts again with at least `retry` pips, or a ship that came in weak would loop. */
+  hull: { max: 4, retry: 2 },
   /** Fuel for steering. Drops give what the system says. */
   fuel: { max: 100 },
   hit: {
