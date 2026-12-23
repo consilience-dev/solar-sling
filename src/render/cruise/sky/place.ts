@@ -13,7 +13,11 @@ const TUNING = {
   spread: 1.1,
   /** Look of the band when the painting has no say: a noise offset of any size. */
   seedSpread: 50,
-};
+  /** Range of the width and height of the galaxy's glow, and of the strength of its dust lanes. */
+  centreWidth: [0.9, 1.6],
+  centreHeight: [0.6, 1.05],
+  centreDust: [0.55, 1.5],
+} as const;
 
 interface Mood {
   /** Number of the subject in bake.frag.glsl, 0 for none. */
@@ -137,6 +141,8 @@ const MOODS: Record<PlaceKind, Mood> = {
 export interface PlaceLook {
   /** Clouds, glow, lanes. */
   mood: Vector3;
+  /** Width and height of the glow of the galaxy, so that no two skies share the same centre. */
+  centre: Vector2;
   /** Direction and angular radius of the subject. */
   heroAt: Vector4;
   /** Its number, noise offset, tilt, flattening. */
@@ -189,6 +195,7 @@ export function placeLook(place: SkyPlace | undefined, legPieces: readonly SkyPi
   const kind = place?.kind ?? 'nebula';
   const mood = MOODS[kind];
   const rng = makeRng(place?.seed ?? 0).fork('sky-place');
+  const shape = rng.fork('centre');
   const subject = place ? skySubject(kind, place.seed) : null;
   const { x, y, radius, angle, squash } = subject ?? { x: 0, y: 0, radius: 0, angle: 0, squash: 1 };
   const at = directionOf(x, y, mood.clear);
@@ -199,7 +206,14 @@ export function placeLook(place: SkyPlace | undefined, legPieces: readonly SkyPi
   const tilt =
     kind === 'plane' ? Math.tan(angle) : kind === 'darkCloud' ? -Math.PI / 2 - angle : -angle;
   return {
-    mood: new Vector3(mood.clouds, mood.glow, mood.lanes),
+    mood: new Vector3(
+      mood.clouds,
+      mood.glow,
+      mood.lanes * (place ? shape.range(...TUNING.centreDust) : 1),
+    ),
+    centre: place
+      ? new Vector2(shape.range(...TUNING.centreWidth), shape.range(...TUNING.centreHeight))
+      : new Vector2(1, 1),
     heroAt: new Vector4(at.x, at.y, at.z, size),
     heroLook: new Vector4(
       mood.hero,

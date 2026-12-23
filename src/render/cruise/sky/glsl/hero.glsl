@@ -112,16 +112,20 @@ void heroBulge(vec2 g, float seed, vec3 d, inout vec4 light, inout vec4 gas) {
   float r = pow(pow(abs(g.x), 2.6) + pow(abs(g.y), 2.6), 1.0 / 2.6) + 0.7 * n;
   float glow = exp(-1.9 * max(r, 0.0)) * (1.0 - smoothstep(1.2, 2.4, r));
   vec2 heap = starClouds(q);
-  light.xy += glow * (0.03 + 1.0 * heap.x * heap.x) * vec2(1.0, 0.45);
+  // Marbled: strokes of light with deep brown between them.
+  float veins = ridgedFbm(domainWarp(q * vec3(1.0, 1.6, 1.0) * 0.8 + 17.0, 1.2, 3), 5);
+  float marble = smoothstep(0.25, 0.8, veins);
+  light.xy += glow * (0.012 + 0.95 * heap.x * marble * (0.3 + heap.y)) * vec2(1.0, 0.42);
   light.xy += 0.9 * exp(-14.0 * r * r) * (0.35 + heap.y) * vec2(1.0, 0.52);
-  gas.x += 0.25 * glow * heap.y;
+  gas.x += 0.07 * glow * heap.y;
   // Banks of dust in front, with torn, hard edges, thickest around the skirt.
   float torn = fbm(q * 2.3 + 9.0, 5) - 0.5;
   float bank = fbm(vec3(d.x, d.y * 1.8, d.z) * 2.6 + seed + 41.0, 4) - 0.5;
   float field = 2.6 * bank + 0.8 * torn - 0.04 - 0.4 * exp(-9.0 * r * r);
   float dust = smoothstep(-0.05, 0.30, field) * smoothstep(2.6, 1.4, r);
-  shadow(0.8 * dust, light, gas);
-  gas.w += 0.12 * dust * heap.y;
+  shadow(0.85 * dust, light, gas);
+  // The dust glows brown where light seeps through.
+  light.xy += 0.035 * dust * glow * veins * vec2(1.0, 0.30);
   float rim = smoothstep(-0.12, 0.0, field) * (1.0 - smoothstep(0.0, 0.14, field));
   light.xy += 0.18 * rim * smoothstep(1.8, 0.4, r) * heap.y * vec2(1.0, 0.36);
 }
@@ -136,8 +140,11 @@ void heroDark(vec2 g, float seed, vec3 d, inout vec4 light, inout vec4 gas) {
   // How far out the foot reaches is an angle on the sky, whatever the size of the head.
   float reach = length(g) * uHeroAt.w;
   if (reach > 3.2) return;
-  vec2 w = domainWarp(g * 0.9 + seed, 0.8, 5);
-  float torn = fbm(w, 6) - 0.5;
+  // Billows grow with the distance from the head: a few large ones, with fine detail in places.
+  vec2 u = g / (1.0 + 0.22 * length(g));
+  vec2 w = domainWarp(u * 0.8 + seed, 0.7, 3);
+  float billow = 2.0 * (fbm(w, 3) - 0.5);
+  float detail = (fbm(w * 5.0 + 5.0, 5) - 0.5) * smoothstep(0.42, 0.68, fbm(u * 1.1 + seed + 23.0, 3));
   // Head, neck and a broad foot that leaves the frame.
   float lean = 1.2 * (uHeroStars.y - 0.5);
   vec2 p = vec2(g.x - lean * min(g.y, 0.4) - 0.5 * (fbm(vec2(g.y * 0.7, seed), 3) - 0.5), g.y);
@@ -146,33 +153,40 @@ void heroDark(vec2 g, float seed, vec3 d, inout vec4 light, inout vec4 gas) {
   if (uHeroStars.x < 0.5) width = 0.75 * sqrt(max(1.0 - 0.8 * (p.y + 0.2) * (p.y + 0.2), 0.0));
   float body = width * smoothstep(1.05, 0.55, p.y) - abs(p.x);
   body -= 1.6 * max(p.y - 0.75, 0.0) + 4.0 * smoothstep(1.6, 3.2, reach);
-  float field = min(body, 0.9) + 0.95 * torn;
-  float side = smoothstep(-0.8, 0.8, g.x * (uHeroStars.y > 0.5 ? 1.0 : -1.0) + 0.6 * g.y);
+  // Depth into the cloud, in the size of the billows here.
+  float grown = 1.0 + 0.22 * length(g);
+  float field = (body + 0.55 * grown * billow) / grown + 0.35 * detail;
+  float side = smoothstep(-0.5, 0.5, p.x * (uHeroStars.y > 0.5 ? 1.0 : -1.0) / max(width, 0.3) + 0.5 * smoothstep(0.0, 0.9, p.y));
   // Crisp towards the light, thinning out like smoke on the other side.
-  float dark = smoothstep(0.0, mix(0.38, 0.13, side), field);
+  float dark = smoothstep(0.0, mix(0.45, 0.10, side), field);
   // The gas right behind it glows, brightest around the head, in shells of brushed strokes.
   vec2 h = g - vec2(0.45 * lean, 0.45);
   float halo = exp(-0.55 * dot(h, h));
   float shells = ridgedFbm(vec2(length(h) * 1.4, atan(h.y, h.x) * 0.5) + 1.3 * w, 5);
-  gas.x += halo * (0.02 + 0.17 * shells * shells * (0.5 + torn));
+  gas.x += halo * (0.02 + 0.17 * shells * shells * (0.5 + 0.5 * billow));
   gas.y += 0.12 * halo * shells * shells;
+  // Light spills off the lit side into the gas in front of the wall of stars.
+  float strokes2 = ridgedFbm(w * vec2(2.2, 1.3) + 0.8 * field + 15.0, 5);
+  gas.x += 0.16 * side * exp(-7.0 * max(-field, 0.0)) * strokes2 * strokes2;
   shadow(dark, light, gas);
-  // Folds of barely lit dust keep it from being a hole.
-  // They are as broad as the painting's, whatever the size of the head.
-  vec2 f = domainWarp(g * uHeroAt.w * 1.1 + seed + 11.0, 0.7, 3);
-  float folds = smoothstep(0.35, 0.75, fbm(f, 4)) * (0.5 + 0.5 * ridgedFbm(f * 1.3, 4));
-  gas.w += 0.13 * dark * folds;
-  gas.x += 0.022 * dark * folds * folds;
-  float lit = mix(1.0, smoothstep(-2.6, 0.6, g.y), uHeroStars.x) * side;
-  float rim = smoothstep(-0.05, 0.02, field) * (1.0 - smoothstep(0.03, 0.12, field));
-  gas.x += 1.1 * rim * lit;
+  // Brushed folds run along the edge and die away inwards, so it is a volume and not a hole.
+  float bands = 0.5 + 0.5 * sin(11.0 * field + 2.5 * billow + 2.0 * strokes2);
+  float folds = bands * bands * (0.25 + strokes2) * smoothstep(0.05, 0.25, field);
+  float fade = exp(-1.1 * max(field, 0.0));
+  gas.w += 0.22 * folds * (0.35 + 0.65 * fade);
+  gas.x += 0.06 * folds * fade * (0.2 + 0.8 * side);
+  // The bright rim follows the whole lit side, wide in some places and thin in others.
+  float broad = mix(0.025, 0.075, smoothstep(0.35, 0.65, fbm(u * 0.9 + seed + 47.0, 3)));
+  float rim = exp(-pow((field - 0.03) / broad, 2.0)) * (0.12 + 1.1 * strokes2 * strokes2);
+  gas.x += rim * side * mix(0.55, 1.1, halo);
+  gas.y += 0.25 * rim * side * halo;
 }
 
 // The shell of a supernova: a torn bright rim and a net of filaments inside.
 void heroShell(vec2 g, float seed, inout vec4 light, inout vec4 gas) {
   vec2 w = domainWarp(g * 2.0 + seed, 0.9, 4);
   float r = length(g) + 0.24 * (fbm(w, 4) - 0.5);
-  float x = (r - 0.84) / 0.13;
+  float x = (r - 0.82) / 0.17;
   float shell = exp(-x * x);
   float inside = smoothstep(0.98, 0.35, r);
   // Filaments: the zero lines of noise at three sizes.
@@ -191,7 +205,7 @@ void heroShell(vec2 g, float seed, inout vec4 light, inout vec4 gas) {
   inside *= 0.35 + 0.65 * whole;
   // Two hues, so that one of them always stands out from the sky.
   float inner = smoothstep(0.94, 0.78, r);
-  float rim = 1.2 * shell * net + 0.12 * shell;
+  float rim = 1.6 * shell * net + 0.16 * shell;
   gas.x += patchy * (0.8 * rim * inner + 0.03 * inside * net);
   gas.y += patchy * (1.9 * rim * (1.0 - 0.6 * inner) + 0.02 * inside * b);
 }

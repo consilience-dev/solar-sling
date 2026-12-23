@@ -35,7 +35,10 @@ vec3 paintStarlight(vec3 light, float hot, float D) {
   vec3 tint = mix(BAND_FAINT, BAND_MID, smoothstep(0.1, 0.6, level));
   tint = mix(tint, BAND_HEART, smoothstep(0.65, 0.97, level));
   float x = log(D) * BAND_RANGE;
-  return mix(light, tint * bright / luminance3(tint), uPaint * exp(-x * x) * (1.0 - hot));
+  float share = exp(-x * x);
+  // Halfway from gold to blue-white it would turn grey, so it passes through rose and lilac.
+  vec3 seen = mix(light, BAND_TURN * bright / luminance3(BAND_TURN), BAND_TURN_SHARE * 4.0 * share * (1.0 - share) * uPaint);
+  return mix(light, mix(seen, tint * bright / luminance3(tint), uPaint * share), 1.0 - hot);
 }
 
 vec3 shadeSky(vec3 rest, float D) {

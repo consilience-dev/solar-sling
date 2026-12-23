@@ -11,6 +11,7 @@ uniform vec2 uClouds;     // strength of the painted hydrogen and oxygen clouds
 uniform vec4 uPieceAt[PIECES];   // direction, angular radius
 uniform vec4 uPieceLook[PIECES]; // kind, seed, tilt, strength
 uniform vec3 uMood;       // factors on the painted clouds, the glow of the galaxy, and its dust lanes
+uniform vec2 uCentre;     // width and height of the galaxy's glow in this sky, 1 = as the model has it
 uniform vec4 uHeroAt;     // the subject of this place: direction, angular radius
 uniform vec4 uHeroLook;   // its number, noise offset, tilt, flattening
 uniform vec2 uHeroStars;  // temperature of its stars in 10,000 K, a random number
@@ -110,7 +111,7 @@ void main() {
   vec3 bend = vec3(snoise(stroke), snoise(stroke + 31.7), snoise(stroke + 67.1)) +
               0.5 * vec3(snoise(stroke * 2.3 + 11.0), snoise(stroke * 2.3 + 43.0), snoise(stroke * 2.3 + 83.0));
   Sum s;
-  march(normalize(d + STROKE * bend), s);
+  march(normalize(d / vec3(uCentre, 1.0) + STROKE * bend), s);
 
   // A painter's contrast: the darkest parts of the glow sink a little, the bright ones stay.
   float level = uGain.x * (s.old + s.young);

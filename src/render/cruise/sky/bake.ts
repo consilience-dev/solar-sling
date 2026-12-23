@@ -242,6 +242,7 @@ export class SkyBaker {
         uPieceAt: { value: slots.at },
         uPieceLook: { value: slots.look },
         uMood: { value: new Vector3() },
+        uCentre: { value: new Vector2(1, 1) },
         uHeroAt: { value: new Vector4() },
         uHeroLook: { value: new Vector4() },
         uHeroStars: { value: new Vector2() },
@@ -319,6 +320,7 @@ export class SkyBaker {
     u.uPieceAt!.value = slots.at;
     u.uPieceLook!.value = slots.look;
     u.uMood!.value = job.look.mood;
+    u.uCentre!.value = job.look.centre;
     u.uHeroAt!.value = job.look.heroAt;
     u.uHeroLook!.value = job.look.heroLook;
     u.uHeroStars!.value = job.look.heroStars;

@@ -56,6 +56,9 @@ const DEFINES = {
   BAND_FAINT: 'vec3(1.0, 0.36, 0.34)',
   BAND_MID: 'vec3(1.0, 0.44, 0.17)',
   BAND_HEART: 'vec3(1.0, 0.68, 0.30)',
+  /** Colour between the painted starlight and the shifted one, and how much of it shows. */
+  BAND_TURN: 'vec3(1.0, 0.42, 0.85)',
+  BAND_TURN_SHARE: '0.6',
   /** How soon a shift ends the painted starlight. */
   BAND_RANGE: '1.3',
   /** How far the limit goes by brightness to the eye instead of by the brightest channel. */
