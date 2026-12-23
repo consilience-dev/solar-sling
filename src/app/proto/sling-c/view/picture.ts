@@ -103,7 +103,7 @@ export type Cue =
   | { type: 'snap'; body: number }
   | {
       type: 'hit';
-      what: 'body' | 'hot' | 'rock';
+      what: 'body' | 'hot' | 'rock' | 'wall';
       from: number;
       to: number;
       x: number;

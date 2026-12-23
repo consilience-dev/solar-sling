@@ -1,7 +1,7 @@
 import { ShipMode, TICK_HZ } from '@/contracts';
 import { wrapPi } from '@/core/dmath';
 import { bodyState } from '@/sim/transit/bodies';
-import { cloneState, copyState, enterSystem, leaveSystem, starsFor, step } from '../sim';
+import { cloneState, copyState, enterSystem, leaveSystem, starGains, starsFor, step } from '../sim';
 import { TUNING as RULES } from '../tuning';
 import type { ProtoEvent, ProtoState, ProtoSystem, RunState } from '../types';
 import type { Cue, Gate, HoldPicture, Meter, Point, Rock } from '../view/picture';
@@ -90,10 +90,10 @@ export class Flight {
     return this.curr.wEntry;
   }
   get starMarks(): number[] {
-    return RULES.stars.map((gain) => this.entry + gain);
+    return starGains(this.curr).map((gain) => this.entry + gain);
   }
   get stars(): number {
-    return starsFor(this.entry, this.curr.w);
+    return starsFor(this.entry, this.curr.w, starGains(this.curr));
   }
   get w(): number {
     return this.curr.w;

@@ -3,8 +3,8 @@ import { DT, ShipMode } from '@/contracts';
 import { wrapPi } from '@/core/dmath';
 import { bodyState } from '@/sim/transit/bodies';
 import { slingSystem } from '../systems';
-import { TUNING } from '../tuning';
-import type { ProtoEvent, ProtoInput, ProtoState, ProtoSystem } from '../types';
+import { difficultyOf, TUNING } from '../tuning';
+import type { ProtoEvent, ProtoInput, ProtoState, ProtoSystem, RunState } from '../types';
 import {
   cloneState,
   copyState,
@@ -13,6 +13,7 @@ import {
   leaveSystem,
   newRun,
   predict,
+  starGains,
   starsFor,
   step,
 } from '.';
@@ -22,6 +23,15 @@ const IDLE: ProtoInput = { hold: false, boost: false, steer: 0 };
 const HOLD: ProtoInput = { ...IDLE, hold: true };
 /** Presses boost anew every other tick. */
 const mash = (base: ProtoInput) => (s: ProtoState) => ({ ...base, boost: s.tick % 2 === 0 });
+
+/** A run that has reached the systems with everything in them: rocks, fuel, steering and boost. */
+const later = (change: Partial<RunState> = {}): RunState => ({
+  ...newRun(),
+  system: 3,
+  fuel: 60,
+  boost: 3,
+  ...change,
+});
 
 type Kind = ProtoEvent['type'];
 type Of<K extends Kind> = Extract<ProtoEvent, { type: K }>;
@@ -46,8 +56,12 @@ const only = <K extends Kind>(events: ProtoEvent[], type: K): Of<K>[] =>
 const held = (s: ProtoState) => s.mode === ShipMode.Tethered;
 
 /** A ship that has just taken hold of the first planet. */
-function grabbed(w: number = TUNING.speed.startW, system = fixtureSystem(0)): ProtoState {
-  const s = enterSystem(system, { ...newRun(), w });
+function grabbed(
+  w: number = TUNING.speed.startW,
+  system = fixtureSystem(0),
+  run = newRun(),
+): ProtoState {
+  const s = enterSystem(system, { ...run, w });
   play(s, HOLD, 5, held);
   expect(held(s)).toBe(true);
   return s;
@@ -202,7 +216,7 @@ describe('the hold', () => {
   });
 
   it('takes a boost into the promise and jumps 0.3 s ahead, toward the snap too', () => {
-    const s = grabbed();
+    const s = grabbed(0.31, fixtureSystem(0), later());
     play(s, HOLD, 0.5);
     const t0 = s.tick - Math.round(s.hold.time / DT);
     const { promise, time } = s.hold;
@@ -229,7 +243,7 @@ describe('the hold', () => {
     const [out] = only(play(s, { ...IDLE, payInFull: true }, DT), 'release');
     expect(out).toMatchObject({ max: true, inWindow: true });
     expect(out!.to).toBeCloseTo(0.53, 9);
-    expect(Math.abs(wrapPi(s.bearing - tangent))).toBeLessThanOrEqual(TUNING.green.assist);
+    expect(Math.abs(wrapPi(s.bearing - tangent))).toBeLessThanOrEqual(difficultyOf(0).bend);
   });
 
   it('stays clear of the hot zone of the body it holds', () => {
@@ -244,37 +258,70 @@ describe('the hold', () => {
 });
 
 describe('boost and fuel', () => {
-  it('a boost off the line is a kick of 0.05, three to a system', () => {
-    const s = enterSystem(empty, newRun());
+  it('a boost off the line is a kick of 0.05', () => {
+    const s = enterSystem(empty, later());
     const log = play(s, mash(IDLE), 1);
     expect(only(log, 'boost').map((e) => e.left)).toEqual([2, 1, 0]);
     expect(s.w).toBeCloseTo(0.31 + 0.15, 9);
   });
 
-  it('steering burns fuel, and an empty tank still turns the ship, slowly and free', () => {
-    const s = enterSystem(empty, { ...newRun(), fuel: 1 });
-    const log = play(s, { ...IDLE, steer: 1 }, 1);
-    expect(only(log, 'fuelEmpty')).toHaveLength(1);
-    expect(s.bearing).toBeGreaterThan(empty.entry.bearing + 0.1);
-    const { bearing, clock } = s;
-    play(s, { ...IDLE, steer: 1 }, 1);
-    const { rate, mass, dry } = TUNING.steer;
-    expect(s.bearing - bearing).toBeCloseTo((dry * rate * clock) / (1 + mass * s.w), 1);
-    expect(s.res.fuel).toBe(0);
+  it('a sideways push turns a fast ship less, and burns fuel by the second', () => {
+    for (const [w, quarter] of [
+      [0.31, 1.2],
+      [1.47, 7.9],
+      [2.65, 27],
+    ] as const) {
+      const s = enterSystem(empty, later({ w }));
+      play(s, { ...IDLE, steer: 1 }, 0.5);
+      const seconds = (0.5 * Math.PI) / 2 / wrapPi(s.bearing - empty.entry.bearing);
+      expect(seconds / quarter).toBeCloseTo(1, 1);
+      expect(s.res.fuel).toBeCloseTo(58, 9);
+    }
+  });
+
+  it('an empty tank does not steer', () => {
+    const s = enterSystem(empty, later({ fuel: 1 }));
+    expect(only(play(s, { ...IDLE, steer: 1 }, 0.3), 'fuelEmpty')).toHaveLength(1);
+    const { bearing } = s;
+    expect(play(s, { ...IDLE, steer: 1 }, 1)).toEqual([]);
+    expect(s.bearing).toBe(bearing);
+  });
+
+  it('nobody steers with "Pure" on', () => {
+    TUNING.pure = true;
+    try {
+      const s = enterSystem(empty, later());
+      play(s, { ...IDLE, steer: 1 }, 1);
+      expect(s.bearing).toBe(empty.entry.bearing);
+      expect(s.res.fuel).toBe(60);
+    } finally {
+      TUNING.pure = false;
+    }
+  });
+
+  it('brings fuel and steering in the third system and boost in the fourth, from orbs only', () => {
+    const systems = [0, 1, 2, 3].map((system) =>
+      enterSystem(empty, { ...newRun(), system, boost: 2 }),
+    );
+    expect(systems.map((s) => s.res.fuel)).toEqual([0, 0, 60, 0]);
+    expect(systems.map((s) => s.res.boost)).toEqual([0, 0, 0, 2]);
+    expect(newRun().boost).toBe(0);
   });
 
   it('pickups give what the system says, up to what fits', () => {
     for (const [kind, amount, added] of [
       ['fuel', 12, 12],
       ['fuel', 60, 40],
+      ['boost', 1, 1],
     ] as const) {
       const system = alone(({ spec, bodies }) => {
         spec.bodies = [];
         bodies.length = 0;
         spec.pickups = [{ id: 0, kind, amount, body: -1, r: 200, angle0: -Math.PI / 2, angVel: 0 }];
       });
-      const s = enterSystem({ ...system, entry: { offset: 0, bearing: 0 } }, newRun());
-      expect(only(play(s, IDLE, 6), 'pickup')).toMatchObject([{ kind, added }]);
+      const s = enterSystem({ ...system, entry: { offset: 0, bearing: 0 } }, later({ boost: 1 }));
+      const total = (kind === 'fuel' ? 60 : 1) + added;
+      expect(only(play(s, IDLE, 6), 'pickup')).toMatchObject([{ kind, added, total }]);
     }
   });
 });
@@ -344,37 +391,37 @@ describe('in the real systems', () => {
     expect(tried).toBeGreaterThan(100);
   });
 
-  it('a casual player reaches the third system with fuel left', () => {
+  it('a player who follows green comes through the first systems unhurt', () => {
     for (const seed of [1, 2, 3, 4, 5]) {
-      let r = seed;
-      const random = () => {
-        r = (r * 48271) % 2147483647;
-        return r / 2147483647;
-      };
       let run = newRun();
-      for (let i = 0; i < 2; i++) run = flySystem(slingSystem(i, seed), run, 'casual', random).run;
-      expect(run.system).toBe(2);
-      expect(run.fuel).toBeGreaterThan(10);
+      for (let i = 0; i < 3; i++) {
+        const flight = flySystem(slingSystem(i, seed), run, 'green', () => 0.5);
+        expect(flight).toMatchObject({ outcome: 'exited', hits: [] });
+        run = flight.run;
+      }
     }
   });
 });
 
 describe('orbs and green', () => {
-  it('leaves a boost orb where it is while the charges are full', () => {
-    const system = alone(({ spec, bodies }) => {
-      spec.bodies = [];
-      bodies.length = 0;
-      spec.pickups = [
-        { id: 0, kind: 'boost', amount: 1, body: -1, r: 200, angle0: -Math.PI / 2, angVel: 0 },
-      ];
-    });
-    system.entry = { offset: 0, bearing: 0 };
-    const full = enterSystem(system, newRun());
-    expect(only(play(full, IDLE, 6), 'pickup')).toEqual([]);
-    expect(full.pickupTaken[0]).toBe(0);
-    const spent = enterSystem(system, newRun());
-    spent.res.boost = 1;
-    expect(only(play(spent, IDLE, 6), 'pickup')).toMatchObject([{ kind: 'boost', added: 1 }]);
+  it('leaves an orb where it is while there is no room for it, and says so once', () => {
+    for (const kind of ['boost', 'fuel'] as const) {
+      const system = alone(({ spec, bodies }) => {
+        spec.bodies = [];
+        bodies.length = 0;
+        spec.pickups = [
+          { id: 0, kind, amount: 1, body: -1, r: 200, angle0: -Math.PI / 2, angVel: 0 },
+        ];
+      });
+      system.entry = { offset: 0, bearing: 0 };
+      const full = enterSystem(system, later({ fuel: 100 }));
+      const log = play(full, IDLE, 6);
+      expect(only(log, 'pickup')).toEqual([]);
+      expect(only(log, 'full')).toMatchObject([{ kind, id: 0 }]);
+      expect(full.pickupTaken[0]).toBe(0);
+      const early = enterSystem(system, newRun());
+      expect(play(early, IDLE, 6)).toEqual([]);
+    }
   });
 
   it('means full pay and a free way to the next ring or the gate', () => {
@@ -438,17 +485,20 @@ describe('getting hit', () => {
     expect(hit).toMatchObject({ to: 0.2, hull: 4 });
   });
 
-  it('ends the run at the last pip', () => {
-    const s = enterSystem(wall(false), { ...newRun(), hull: 1 });
+  it('is a wreck at the last pip, and the same system can be flown again as it was entered', () => {
+    const s = enterSystem(wall(false), { ...newRun(), system: 1, w: 0.9, hull: 1 });
     expect(only(play(s, IDLE, 20), 'over')).toHaveLength(1);
     expect(s.outcome).toBe('destroyed');
-    expect(leaveSystem(s)).toMatchObject({ hull: 0, system: 0, stars: [] });
+    const again = leaveSystem(s);
+    expect(again).toMatchObject({ system: 1, w: 0.9, hull: 1, wrecks: 1, stars: [] });
+    expect(again.seconds).toBeCloseTo(s.tick * DT, 9);
   });
 });
 
 describe('the rim and the gate', () => {
   const away = (bearing: number): ProtoSystem => ({
     ...empty,
+    best: 1,
     entry: { offset: 0, bearing },
     gate: { bearing: 0, half: 0.35, name: 'Next' },
   });
@@ -458,49 +508,47 @@ describe('the rim and the gate', () => {
     const log = play(s, IDLE, 40);
     expect(s.outcome).toBe('exited');
     expect(only(log, 'gate')).toEqual([{ type: 'gate', stars: 0, from: 0.31, to: 0.31 }]);
-    expect(leaveSystem(s)).toMatchObject({ system: 1, stars: [0], w: 0.31, fuel: 60 });
+    expect(leaveSystem(s)).toMatchObject({ system: 1, stars: [0], w: 0.31, fuel: 0 });
   });
 
-  it('carries a drifting ship out within 15 s of reaching the rim, at every speed and at no cost', () => {
-    for (const w of [0.2, 1, 5]) {
+  it('is a wall everywhere else: a pip, 0.2, and back in', () => {
+    for (const w of [0.4, 1, 5]) {
       for (const bearing of [-1.4, 0.9, 1.5]) {
-        const s = enterSystem(away(bearing), { ...newRun(), w });
-        play(s, IDLE, 40, (q) => q.log.some((e) => e.type === 'rim'));
-        expect(s.inRim).toBe(true);
-        let farthest = 0;
-        play(s, IDLE, 15, (q) => {
-          farthest = Math.max(farthest, Math.hypot(q.x, q.y));
-          return false;
-        });
-        expect(s.outcome).toBe('exited');
-        expect(farthest).toBeLessThan(s.spec.radius + 3);
-        expect(s.w).toBe(w);
-        expect(s.res.hull).toBe(4);
+        const s = enterSystem(away(bearing), { ...newRun(), system: 1, w });
+        const [hit] = only(play({ ...s, system: { ...s.system, safe: false } }, IDLE, 40), 'hit');
+        expect(hit).toMatchObject({ cause: 'wall', body: -1, from: w, hull: 3 });
+        expect(hit!.to).toBeCloseTo(w - 0.2, 9);
+        expect(Math.hypot(hit!.x, hit!.y)).toBeCloseTo(s.spec.radius, 6);
       }
     }
   });
 
-  it('lets a ship out of the current when the player steers inward', () => {
-    const s = enterSystem(away(1.4), newRun());
-    play(s, IDLE, 40, (q) => q.inRim);
-    play(s, IDLE, 1);
-    const side = Math.sign(wrapPi(Math.atan2(-s.x, -s.y) - s.bearing));
-    // A little under half a turn: from along the rim to well inside it.
-    play(s, { ...IDLE, steer: side }, 0.6);
-    play(s, IDLE, 1);
-    expect(s.inRim).toBe(false);
-    expect(Math.hypot(s.x, s.y)).toBeLessThan(s.spec.radius - TUNING.rim.depth);
-  });
-
-  it('keeps a good player out of the hot zone at the speed cap', () => {
-    for (const index of [2, 3]) {
-      const run = { ...newRun(), w: TUNING.speed.maxW };
-      expect(flySystem(slingSystem(index, 1), run, 'sharp', () => 0.5).hits).not.toContain('hot');
+  it('throws the ship toward a ring that still pays, so that nobody is stuck', () => {
+    for (let k = 0; k < 24; k++) {
+      const bearing = (k / 24) * 2 * Math.PI;
+      const s = enterSystem(fixtureSystem(0), newRun());
+      s.x = 0.99 * s.spec.radius * Math.sin(bearing);
+      s.y = 0.99 * s.spec.radius * Math.cos(bearing);
+      s.bearing = bearing + 0.5;
+      const log = play(s, IDLE, 2, (q) => q.log.length > 0);
+      if (s.outcome === 'exited') continue;
+      expect(only(log, 'hit')).toMatchObject([{ cause: 'wall', hull: 4 }]);
+      const next = play(s, HOLD, 40, (q) => held(q) || q.log.some((e) => e.type === 'hit'));
+      expect(next.map((e) => e.type)).toEqual(['grab']);
     }
   });
 
-  it('gives stars for 0.25, 0.5 and 0.8', () => {
-    expect([0.2, 0.25, 0.5, 0.79, 0.8].map((d) => starsFor(1, 1 + d))).toEqual([0, 1, 2, 2, 3]);
+  it('gives stars for shares of what the best way pays', () => {
+    const s = enterSystem({ ...empty, best: 1.2 }, newRun());
+    const gains = starGains(s);
+    const { starShares } = difficultyOf(0);
+    expect(gains).toEqual(starShares.map((share) => share * 1.2));
+    expect([0, ...gains].map((d) => starsFor(1, 1 + d, gains))).toEqual([0, 1, 2, 3]);
+    // Close to the cap on speed the best way has less to give.
+    expect(starGains(enterSystem({ ...empty, best: 1.2 }, { ...newRun(), w: 4.8 }))[2]).toBeCloseTo(
+      0.2 * starShares[2]!,
+      9,
+    );
   });
 });
 
@@ -513,17 +561,16 @@ describe('simulated players', () => {
         return r / 2147483647;
       });
     };
-    const [straight, casual, sharp] = [fly('straight'), fly('casual'), fly('sharp')];
-    expect(straight).toMatchObject({ slings: 0, stars: 0 });
+    const [casual, sharp] = [fly('casual'), fly('sharp')];
     for (const f of [casual, sharp]) expect(f.outcome).toBe('exited');
-    expect(sharp.maxSlings).toBeGreaterThan(0);
-    expect(sharp.gain / sharp.slings).toBeGreaterThan(casual.gain / casual.slings);
+    expect(sharp.maxSlings).toBeGreaterThan(casual.maxSlings);
+    expect(sharp.gain).toBeGreaterThan(casual.gain);
   });
 });
 
 describe('the run', () => {
   it('counts each rung once', () => {
-    const s = enterSystem(empty, { ...newRun(), w: 1.45 });
+    const s = enterSystem(empty, later({ w: 1.45 }));
     const press = { ...IDLE, boost: true };
     expect(only(play(s, press, 0.1), 'rung')).toEqual([{ type: 'rung', rung: 1 }]);
     s.w = 1.45;
@@ -539,7 +586,7 @@ describe('the run', () => {
         return r / 2147483647;
       };
       let input = IDLE;
-      const s = enterSystem(fixtureSystem(seed % 3), { ...newRun(), w: rnd() * 4.8 });
+      const s = enterSystem(fixtureSystem(seed % 3), later({ w: rnd() * 4.8 }));
       let copy = cloneState(s);
       for (let i = 0; i < 60 * 120 && s.outcome === null; i++) {
         if (i % 40 === 0) {

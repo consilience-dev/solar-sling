@@ -55,11 +55,6 @@ export interface ProtoHooks {
   state(): ProtoSummary;
   tuning: typeof RULES;
 }
-declare global {
-  interface Window {
-    __proto?: ProtoHooks;
-  }
-}
 
 /** Pages draw in 60ths of a second. Longer steps are cut up, so the camera and the text move as in play. */
 const FRAME_TICKS = 2;
@@ -124,6 +119,7 @@ export function installHooks(app: App, loop: { isManual: boolean }): ProtoHooks 
     },
     tuning: RULES,
   };
-  window.__proto = hooks;
+  // The first prototype has the same hook with other events, so the name cannot have one type for both.
+  Object.assign(window, { __proto: hooks });
   return hooks;
 }
