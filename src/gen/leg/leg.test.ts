@@ -36,7 +36,7 @@ describe('generateLeg', () => {
     for (const { leg } of cases.slice(0, 40)) {
       for (const ch of JSON.stringify(leg)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
     }
-    expect(h >>> 0).toMatchInlineSnapshot(`2266924832`);
+    expect(h >>> 0).toMatchInlineSnapshot(`847451932`);
   });
 
   it('passes every rule', () => {

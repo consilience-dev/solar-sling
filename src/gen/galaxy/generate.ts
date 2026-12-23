@@ -26,6 +26,8 @@ const TUNING = {
   nameTries: 8,
   /** Far above what the tables need; reaching it means the weights cannot satisfy the rules. */
   drawTries: 1000,
+  /** Orders tried for one hand before another is drawn. */
+  shuffles: 24,
 };
 
 export interface GenerateOptions {
@@ -78,26 +80,72 @@ function spreadLaterals(rng: Rng, count: number): number[] {
   );
 }
 
-/** Targets per source node: the two or three nearest, with every target reached at least once. */
-function linkNearest(rng: Rng, from: readonly MapNode[], to: readonly MapNode[]): MapNode[][] {
-  const gap = (a: MapNode, b: MapNode): number => Math.abs(a.lateral - b.lateral);
-  const nearest = from.map((a) => [...to].sort((p, q) => gap(a, p) - gap(a, q) || p.id - q.id));
+type Stop = Pick<MapNode, 'id' | 'archetype' | 'lateral'>;
+
+const gap = (a: Stop, b: Stop): number => Math.abs(a.lateral - b.lateral);
+/** Nearest first. */
+const byGap = (a: Stop, to: readonly Stop[]): Stop[] =>
+  [...to].sort((p, q) => gap(a, p) - gap(a, q) || p.id - q.id);
+
+/** True when no route leads from a system to another of the same kind. */
+const alwaysChanges = (from: readonly Stop[], routes: readonly Stop[][]): boolean =>
+  routes.every((r, i) => r.every((b) => b.archetype !== from[i]!.archetype));
+
+/**
+ * Targets per source: the two or three nearest, with every target reached at least once. Null when the
+ * arrangement does not allow that, or would lead to the same kind of system twice in a row.
+ */
+function linkNearest(rng: Rng, from: readonly Stop[], to: readonly Stop[]): Stop[][] | null {
+  const nearest = from.map((a) => byGap(a, to));
   const counts = from.map(() => (rng.chance(TUNING.thirdRouteChance) ? 3 : 2));
   const routes = from.map((_, i) => nearest[i]!.slice(0, counts[i]));
   for (const target of to) {
     if (routes.some((r) => r.includes(target))) continue;
-    // Prefer a source whose third nearest is this target, so the "nearest" rule still holds.
-    const cost = (i: number): number =>
-      (routes[i]!.length === 2 && nearest[i]![2] === target ? 0 : 2) + gap(from[i]!, target);
-    const source = from.map((_, i) => i).reduce((a, b) => (cost(b) < cost(a) ? b : a));
-    routes[source]!.push(target);
+    const sources = from
+      .map((_, i) => i)
+      .filter((i) => routes[i]!.length === 2 && nearest[i]![2] === target);
+    if (sources.length === 0) return null;
+    const closest = sources.reduce((a, b) =>
+      gap(from[b]!, target) < gap(from[a]!, target) ? b : a,
+    );
+    routes[closest]!.push(target);
   }
-  return routes;
+  return alwaysChanges(from, routes) ? routes : null;
+}
+
+/**
+ * Near the core every system leads to all of the next layer, less one of its own kind. That one has to be
+ * the farthest, because a gap in the middle of the fan would leave no room for a flight course.
+ */
+function linkAll(from: readonly Stop[], to: readonly Stop[]): Stop[][] | null {
+  const routes = from.map((a) => {
+    const all = byGap(a, to);
+    return all.at(-1)!.archetype === a.archetype ? all.slice(0, -1) : all;
+  });
+  return alwaysChanges(from, routes) ? routes : null;
 }
 
 function bearingBetween(from: MapNode, to: MapNode): number {
   const angle = atan2((to.lateral - from.lateral) * TUNING.bearingPerLateral, 1);
   return clamp(angle, -TUNING.maxBearing, TUNING.maxBearing);
+}
+
+/** Shuffles `hand` into an order that can be linked to the layer before it. Null when there is none. */
+function arrange(
+  rng: Rng,
+  hand: ArchetypeId[],
+  laterals: readonly number[],
+  firstId: number,
+  from: readonly Stop[],
+  intoCore: boolean,
+): number[][] | null {
+  for (let i = 0; i < TUNING.shuffles; i++) {
+    rng.shuffle(hand);
+    const to = hand.map((archetype, k) => ({ id: firstId + k, archetype, lateral: laterals[k]! }));
+    const links = intoCore ? linkAll(from, to) : linkNearest(rng, from, to);
+    if (links !== null) return links.map((r) => r.map((b) => b.id));
+  }
+  return null;
 }
 
 export function generateMap(
@@ -119,6 +167,8 @@ export function generateMap(
 
   const nodes: MapNode[] = [];
   const layers: number[][] = [];
+  /** Per layer, per node: the nodes of the next layer it leads to. */
+  const links: number[][][] = [];
   const usedNames = new Set<string>([FINALE_NAME]);
 
   const nameOf = opts.nameOf ?? runNamer();
@@ -137,20 +187,26 @@ export function generateMap(
     const rng = stream('layer', layer);
     const radiusLy = table.radiusLy[layer]!;
     let region = regionOfRadius(radiusLy);
-    let hand: ArchetypeId[];
-    if (layer === 0) hand = ['sunlike'];
-    else if (layer === finale) hand = ['sgrA'];
-    else {
-      if (layer === cmz) region = 'cmz';
-      if (layer === cmz + 1) region = 'nuclearCluster';
-      const needsGentle = layer < cmz && layer <= TUNING.lastGentleLayer;
-      hand = drawCandidates(rng, region, balance.run.candidatesPerLayer, needsGentle, previous);
-      previous = [...hand];
-      if (outpostLayers.includes(layer)) hand.push('outpost');
-      rng.shuffle(hand);
-    }
+    if (layer === cmz) region = 'cmz';
+    if (layer === cmz + 1) region = 'nuclearCluster';
+    const needsGentle = layer < cmz && layer <= TUNING.lastGentleLayer;
 
-    const laterals = spreadLaterals(rng, hand.length);
+    let hand: ArchetypeId[] = [layer === 0 ? 'sunlike' : 'sgrA'];
+    let laterals = spreadLaterals(rng, hand.length);
+    let routes: number[][] | null = layer === 0 ? [] : null;
+    const from = (layers[layer - 1] ?? []).map((id) => nodes[id]!);
+    for (let i = 0; i < TUNING.drawTries && routes === null; i++) {
+      if (layer < finale) {
+        hand = drawCandidates(rng, region, balance.run.candidatesPerLayer, needsGentle, previous);
+        if (outpostLayers.includes(layer)) hand.push('outpost');
+        laterals = spreadLaterals(rng, hand.length);
+      }
+      routes = arrange(rng, hand, laterals, nodes.length, from, layer >= cmz);
+    }
+    if (routes === null) throw new Error(`layer ${layer} cannot be linked to the one before`);
+    if (layer > 0) links.push(routes);
+    previous = hand.filter((id) => id !== 'outpost');
+
     layers.push(
       hand.map((archetype, i) => {
         const id = nodes.length;
@@ -179,16 +235,12 @@ export function generateMap(
 
   const edges: MapEdge[] = [];
   for (let layer = 0; layer < finale; layer++) {
-    const from = layers[layer]!.map((id) => nodes[id]!);
-    const to = layers[layer + 1]!.map((id) => nodes[id]!);
-    const intoCore = layer + 1 >= cmz;
-    const routes = intoCore ? from.map(() => to) : linkNearest(stream('edges', layer), from, to);
-    from.forEach((a, i) => {
-      for (const b of [...routes[i]!].sort((p, q) => p.id - q.id)) {
+    layers[layer]!.forEach((id, i) => {
+      for (const to of links[layer]![i]!.sort((p, q) => p - q)) {
         edges.push({
-          from: a.id,
-          to: b.id,
-          bearing: bearingBetween(a, b),
+          from: id,
+          to,
+          bearing: bearingBetween(nodes[id]!, nodes[to]!),
           legLy: table.legLy[layer]!,
         });
       }
