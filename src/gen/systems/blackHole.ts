@@ -11,7 +11,7 @@ import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { makeRng, TAU } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
-import { chainGain } from './chains';
+import { chainGain, passBeside } from './chains';
 import {
   addBody,
   addPair,
@@ -83,6 +83,8 @@ const TUNING = {
   /** A par ship passing at `bendAt` turns by this angle, rad. */
   bendAt: 5,
   bend: [0.42, 0.57] as const,
+  /** How far beside the hole the centre lane runs: far enough that the bent path of an idle ship misses it. */
+  laneBeside: 5,
   /** The well ends here, or before it touches the outer lanes. It bends the last links of the inner chain only. */
   wellReach: 14,
   wellLaneGap: 12,
@@ -207,6 +209,7 @@ function layOut(rng: Rng, p: GenParams, paired: boolean): SystemSpec | null {
     cast: t.cast,
     classes: t.classes,
     gain: t.gain - chainGain(d.bodies) / gainUnit(p),
+    beside: t.laneBeside * hole!.radius,
   });
   if (!chains) return null;
   addWell(d, hole!, rng.range(...t.bend));
@@ -255,10 +258,16 @@ function fallback(p: GenParams): SystemSpec {
   sizeToPar(d.bodies, Math.max(TABLES.speed.leastTarget, gainTarget(p)));
   meetInLanes(d, makeRng(0), d.bodies.slice(-1));
   addWell(d, hole, TUNING.bend[0]);
+  passBeside(d, TUNING.laneBeside * hole.radius);
   addLoot(d, rng, hole);
   const hosts = d.bodies.slice(1).map((body) => ({ body, worth: 1 }));
   sprinklePickups(rng, d, lootBudget(p), { hosts });
   return finish(d);
 }
 
-export const blackHole: ArchetypeDef = { id: 'blackHole', generate, fallback };
+export const blackHole: ArchetypeDef = {
+  id: 'blackHole',
+  checks: { idleShipLives: true },
+  generate,
+  fallback,
+};

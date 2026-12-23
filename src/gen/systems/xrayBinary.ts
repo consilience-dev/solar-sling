@@ -330,4 +330,9 @@ function fallback(p: GenParams): SystemSpec {
   return finish(d);
 }
 
-export const xrayBinary: ArchetypeDef = { id: 'xrayBinary', generate, fallback };
+export const xrayBinary: ArchetypeDef = {
+  id: 'xrayBinary',
+  checks: { idleShipLives: true },
+  generate,
+  fallback,
+};
