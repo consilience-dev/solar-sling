@@ -11,6 +11,7 @@ export class Coach {
   private rocks = 0;
   private skims = 0;
   private misses = 0;
+  private mists = 0;
   private quietFor = Number.POSITIVE_INFINITY;
   private prompting = false;
   /** Hints of either kind given in this flight. */
@@ -35,6 +36,14 @@ export class Coach {
     this.quietFor = isRinged ? 0 : this.quietFor + dt;
     if (this.quietFor > TUNING.gap) this.prompting = false;
     return this.prompting;
+  }
+
+  /** Whether to say what mist does. */
+  mist(): boolean {
+    if (this.mists >= TUNING.times) return false;
+    this.mists += 1;
+    this.shown += 1;
+    return true;
   }
 
   /** Whether to say what this skim did. */

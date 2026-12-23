@@ -244,6 +244,8 @@ export interface Readout {
   ownSpeed: number;
   seconds: number;
   secondsLeft: number;
+  /** The tank is empty and the engine runs on its reserve. */
+  isDry: boolean;
   /** Rings in the chain, and the seconds it still lives. */
   chain: number;
   chainLeft: number;
@@ -450,7 +452,8 @@ export class Hud {
       this.pointing.textContent = this.bothEngines ? ENGINE_NAME[r.engine] : '';
     }
     this.root.classList.toggle('free', r.gatesOf === 0);
-    setText(this.own, `ship ${Math.round(r.ownSpeed / 5) * 5} cu/s`);
+    const reserve = r.isDry ? ' · reserve thrust' : '';
+    setText(this.own, `ship ${Math.round(r.ownSpeed / 5) * 5} cu/s${reserve}`);
     setText(this.clock, `${r.seconds.toFixed(0)} s`);
     setText(this.chain, r.chain > 0 ? `chain ×${r.chain} · ${Math.ceil(r.chainLeft)} s` : '');
     const isLate = r.secondsLeft < TUNING.countdown && r.secondsLeft > 0;

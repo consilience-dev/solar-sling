@@ -15,22 +15,26 @@ import {
 } from './adapter';
 
 describe('courses', () => {
-  it('come as a gentle ring map, a full one, the belts, and then new ring maps', () => {
-    const rings = [1, 2, 3, 4, 5].map((n) => courseFor(n, 1).gates.length);
-    expect(rings).toEqual([6, 6, 3, 6, 6]);
-    expect(courseFor(4, 1).gates[0]).not.toEqual(courseFor(5, 1).gates[0]);
+  it('come as a map full of mist, the same without, a full one, the belts, and then new ring maps', () => {
+    const courses = [1, 2, 3, 4, 5, 6].map((n) => courseFor(n, 1));
+    expect(courses.map((leg) => leg.gates.filter((g) => !g.isBonus).length)).toEqual([
+      6, 6, 6, 3, 6, 6,
+    ]);
+    expect(courses.map((leg) => (leg.mist?.length ?? 0) > 0)).toEqual([
+      true,
+      ...[false, false, false, false, false],
+    ]);
+    expect(courses[0]!.gates.slice(0, 6)).toEqual(courses[1]!.gates);
+    expect(courses[4]!.gates[0]).not.toEqual(courses[5]!.gates[0]);
   });
 
-  it('start with a map full of mist where that is offered, and move the others back', () => {
-    expect(courseFor(1, 1, true).mist?.length).toBeGreaterThan(0);
-    expect(courseFor(1, 1).mist).toBeUndefined();
-    expect(courseFor(2, 1, true).pulls?.length).toBeGreaterThan(0);
-    expect(courseFor(3, 1, true).gates).toEqual(courseFor(1, 1).gates);
-    expect(courseFor(5, 1, true).gates).toHaveLength(3);
+  it('start with the corner round a star where that is offered, and move the others back', () => {
+    expect(courseFor(1, 1, true).pulls?.length).toBeGreaterThan(0);
+    expect(courseFor(2, 1, true)).toEqual(courseFor(1, 1));
   });
 
   it('give about the same speed in all, however many rings they have', () => {
-    for (const number of [1, 3]) {
+    for (const number of [2, 4]) {
       const leg = courseFor(number, 1);
       const sum = ringWorth(leg) * leg.gates.length;
       expect(sum).toBeGreaterThanOrEqual(0.45 - 1e-9);
@@ -39,7 +43,7 @@ describe('courses', () => {
   });
 
   it('count extra rings apart from those they ask for', () => {
-    const leg = courseFor(3, 1);
+    const leg = courseFor(4, 1);
     leg.gates[1] = { ...leg.gates[1]!, isBonus: true };
     const s = momentum.createFlight(leg, 0.8);
     s.gateTaken[1] = 1;
@@ -48,7 +52,7 @@ describe('courses', () => {
   });
 
   it('have edges, by their bounds or round their axis', () => {
-    for (const number of [1, 3]) {
+    for (const number of [2, 4]) {
       const s = momentum.createFlight(courseFor(number, 1), 0.8);
       expect(isPastEdge(s)).toBe(false);
       s.x = 5000;
@@ -86,7 +90,7 @@ describe('free flight', () => {
 
 describe('a recorded flight', () => {
   it('can be flown again from its code alone, on the course that the code names', () => {
-    const choice = chooseCourse(1, 1.25);
+    const choice = chooseCourse(2, 1.25);
     const flight = momentum.createFlight(buildCourse(choice), 0.8);
     const recorder = new ghosts.FlightRecorder(flight, choice);
     const pilot = momentum.carefulPilot();
@@ -105,7 +109,7 @@ describe('a recorded flight', () => {
   it('is refused when it asks for a course that this page would not build', () => {
     const run = (over: object) =>
       ({
-        course: { ...chooseCourse(4, 1), options: [['density', 1]], stamp: 0, ...over },
+        course: { ...chooseCourse(5, 1), options: [['density', 1]], stamp: 0, ...over },
       }) as never;
     expect(courseOf(run({}))?.gates).toHaveLength(6);
     for (const over of [
