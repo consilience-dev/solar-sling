@@ -89,7 +89,6 @@ export class StreamBanks {
         uniforms: { uGain: this.gain },
         blending: AdditiveBlending,
         transparent: true,
-        depthTest: false,
         depthWrite: false,
         side: 2,
       }),

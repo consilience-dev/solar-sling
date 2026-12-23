@@ -26,10 +26,12 @@ import {
   type FreeLooks,
   type UpRule,
 } from './camera';
+import { BellyField } from './field';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
 import { type GhostShip, GhostShips } from './ghosts';
 import { FlightHud } from './hud';
+import { Hulls } from './hulls';
 import { Labels } from './labels';
 import { LandmarkStar, starOf } from './landmark';
 import { MistThreads } from './mist';
@@ -146,6 +148,8 @@ export function createFlightView(host: ViewHost): FlightView {
       mist: new MistThreads(ctx, leg),
       gas: new FlowingGas(ctx, leg, star),
       star,
+      hulls: new Hulls(ctx, leg),
+      field: new BellyField(ctx),
       banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
@@ -163,6 +167,8 @@ export function createFlightView(host: ViewHost): FlightView {
       made.banks.object,
       made.mist.object,
       made.gas.object,
+      made.hulls.object,
+      made.field.object,
       made.rings.object,
       made.trail.object,
       made.ghosts.object,
@@ -183,6 +189,8 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.ghosts.dispose();
     parts.mist.dispose();
     parts.gas.dispose();
+    parts.hulls.dispose();
+    parts.field.dispose();
     parts.star?.dispose();
     parts.banks.dispose();
     parts.ship.dispose();
@@ -219,6 +227,8 @@ export function createFlightView(host: ViewHost): FlightView {
         mist,
         gas,
         star,
+        hulls,
+        field,
         banks,
         solids,
         ship,
@@ -288,6 +298,8 @@ export function createFlightView(host: ViewHost): FlightView {
       mist.update(pose.position);
       gas.update(pose.position, dt);
       star?.update(camera, time, dt);
+      hulls.update(pose.position, curr.fieldPress);
+      field.update(pose, curr.fieldPress, dt);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);
