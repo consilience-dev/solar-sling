@@ -289,10 +289,16 @@ function thrust(s: Ship, { brake: isBraking }: ShipInput, dt: number, tell: Tell
   if (!s.thrusting) return;
   // What the fuel does not cover comes from the reserve.
   const fed = burn(s, fuelBurn * effort * dt, tell);
-  const share = fed + (1 - fed) * s.tuning.reserveThrust;
-  for (let i = 0; i < 3; i++) push[i] = push[i]! * share;
+  const reserve = (1 - fed) * s.tuning.reserveThrust;
   const kick = s.tuning.thrust * dt;
-  accelerate(s, push[0] * kick, push[1] * kick, push[2] * kick);
+  accelerate(s, push[0] * kick * fed, push[1] * kick * fed, push[2] * kick * fed);
+  if (reserve > 0) {
+    // It brings a ship home, but nobody gets fast on it.
+    const { entrySpeed } = s.tuning;
+    const slow = kick * reserve;
+    accelerate(s, push[0] * slow, push[1] * slow, push[2] * slow, entrySpeed);
+  }
+  for (let i = 0; i < 3; i++) push[i] = push[i]! * (fed + reserve);
 }
 
 /** Burns so much fuel, or what is left of it, and returns the share that there was. */
@@ -457,9 +463,9 @@ export function speedOf({ vx, vy, vz }: Ship): number {
   return Math.sqrt(vx * vx + vy * vy + vz * vz);
 }
 
-/** Adds to the velocity. At the top speed that can only turn it, not lengthen it. */
-function accelerate(s: Ship, dx: number, dy: number, dz: number): void {
-  const most = Math.max(s.tuning.topSpeed, speedOf(s));
+/** Adds to the velocity. From the speed `limit` on that can only turn it, not lengthen it. */
+function accelerate(s: Ship, dx: number, dy: number, dz: number, limit = s.tuning.topSpeed): void {
+  const most = Math.max(limit, speedOf(s));
   s.vx += dx;
   s.vy += dy;
   s.vz += dz;

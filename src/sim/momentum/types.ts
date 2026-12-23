@@ -10,7 +10,6 @@ export type {
   Bounds as FlightBounds,
   Disc as FlightDisc,
   Mist as FlightMist,
-  Plate as FlightPlate,
   Pull as FlightPull,
   Rock as FlightRock,
   Swing as FlightSwing,

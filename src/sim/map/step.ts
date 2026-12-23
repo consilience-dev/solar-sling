@@ -1,4 +1,4 @@
-import { clamp, cos, hypot, lerp, PI, sin, TAU } from '@/core/dmath';
+import { cos, hypot, lerp, PI, sin, TAU } from '@/core/dmath';
 import {
   addCharges,
   addFuel,
@@ -15,7 +15,6 @@ import {
   type Tell,
   throwShip,
 } from '../flight/index';
-import { fieldAt, spotOn } from './plates';
 import type { MapEvent, MapTuning, Mist, Rock, Target, Visitor, WorldMap } from './types';
 import { addPull, dragToward, gasAt } from './world';
 
@@ -30,11 +29,6 @@ export const MAP_TUNING: Readonly<MapTuning> = {
   orbReach: 20,
   softWall: 550,
   endWall: 300,
-  glideCone: 30,
-  glidePath: 10,
-  glidePathEnd: 25,
-  glideDamp: 4,
-  glideSeconds: 0.3,
 };
 
 const TUNING = {
@@ -53,15 +47,12 @@ export function createVisitor(leg: WorldMap, tuning: Visitor['tuning']): Visitor
     tuning,
     t: 0,
     bellyNear: false,
-    gliding: -1,
-    glideTime: 0,
     mist: 0,
     invuln: 0,
     wispTaken: new Uint8Array(leg.wisps.length),
     orbTaken: new Uint8Array(leg.orbs.length),
     gateTaken: new Uint8Array(leg.gates.length),
     rockHit: new Uint8Array(leg.rocks.length),
-    plateSkimmed: new Uint8Array(leg.plates?.length ?? 0),
     skimmed: new Uint8Array(leg.rocks.length),
     wisps: 0,
     orbs: 0,
@@ -86,7 +77,6 @@ export function flyMap(
   moveShip(s, tell, dt);
   s.t = s.seconds;
   touchRocks(s, from, s.t - dt, tell);
-  touchPlates(s, from, tell);
   s.bellyNear = isBellyNear(s);
   collect(s, tell);
   return from;
@@ -136,15 +126,13 @@ function current(past: number, outward: number, dt: number): number {
 
 /** Gas and heavy things push the ship whatever it does, also while it hangs. */
 function drift(s: Visitor, dt: number, tell: Tell<MapEvent>): void {
-  const { mist, pulls, plates } = s.leg;
-  const v: Dir = [s.vx, s.vy, s.vz];
+  const { mist, pulls } = s.leg;
   if (mist) soak(s, mist, dt, tell);
-  if (!pulls && !plates) return;
+  if (!pulls) return;
   const force: Dir = [0, 0, 0];
-  for (const pull of pulls ?? []) addPull(pull, s, force);
-  glide(s, v, force, dt, tell);
-  pushShip(s, (to) => {
-    for (let i = 0; i < 3; i++) to[i] = to[i]! + force[i]! * dt;
+  for (const pull of pulls) addPull(pull, s, force);
+  pushShip(s, (v) => {
+    for (let i = 0; i < 3; i++) v[i] = v[i]! + force[i]! * dt;
   });
 }
 
@@ -278,54 +266,6 @@ function strike(s: Visitor): boolean {
   if (s.invuln > 0 || s.dodgeSafe > 0) return false;
   s.invuln = s.tuning.invulnSeconds;
   return true;
-}
-
-/** A plate stops a ship from either side, swept over the step, and does not give way. */
-function touchPlates(s: Visitor, [x, y, z]: Dir, tell: Tell<MapEvent>): void {
-  const { radius, hitShove } = s.tuning;
-  s.leg.plates?.forEach((plate, i) => {
-    const before = spotOn(plate, { x, y, z });
-    const now = spotOn(plate, s);
-    const side = before.height < 0 ? -1 : 1;
-    const [high, low] = [before.height * side, now.height * side];
-    if (low >= radius || low >= high) return;
-    // Where on the step it reached the hull. One that comes in over the edge is there already.
-    const f = clamp((high - radius) / (high - low), 0, 1);
-    const met = { x: lerp(x, s.x, f), y: lerp(y, s.y, f), z: lerp(z, s.z, f) };
-    let spot = spotOn(plate, met);
-    if (!spot.isOver) {
-      if (!now.isOver || low <= -radius) return;
-      spot = now;
-      Object.assign(met, { x: s.x, y: s.y, z: s.z });
-    }
-    const n = spot.normal;
-    const way: Dir = [n[0] * side, n[1] * side, n[2] * side];
-    const out = radius - spot.height * side;
-    const place = {
-      x: met.x + way[0] * out,
-      y: met.y + way[1] * out,
-      z: met.z + way[2] * out,
-    };
-    throwShip(s, place, way, hitShove);
-    if (strike(s)) tell({ type: 'surface', plate: i, x: s.x, y: s.y, z: s.z });
-  });
-}
-
-/** Adds what the fields of the plates do, and keeps count of the glide. */
-function glide(s: Visitor, v: Readonly<Dir>, force: Dir, dt: number, tell: Tell<MapEvent>): void {
-  let gliding = -1;
-  s.leg.plates?.forEach((plate, i) => {
-    const held = fieldAt(plate, spotOn(plate, s), s.up, v, s.tuning);
-    if (!held) return;
-    for (let k = 0; k < 3; k++) force[k] = force[k]! + held.force[k]!;
-    if (held.isLine && gliding < 0) gliding = i;
-  });
-  s.glideTime = gliding >= 0 && gliding === s.gliding ? s.glideTime + dt : 0;
-  s.gliding = gliding;
-  if (gliding < 0 || s.plateSkimmed[gliding] === 1 || s.invuln > 0) return;
-  if (s.glideTime < s.tuning.glideSeconds) return;
-  s.plateSkimmed[gliding] = 1;
-  tell({ type: 'glide', plate: gliding, x: s.x, y: s.y, z: s.z });
 }
 
 function collect(s: Visitor, tell: Tell<MapEvent>): void {

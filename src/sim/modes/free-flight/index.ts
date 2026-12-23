@@ -35,7 +35,7 @@ export function stepFreeFlight(s: FreeFlight, input: ShipInput, dt = STEP_SECOND
   s.events.length = 0;
   const tell = (event: ShipEvent | MapEvent) => {
     s.events.push(event);
-    if (event.type === 'glide' || (event.type === 'pass' && event.isBelly)) giveDodge(s);
+    if (event.type === 'pass' && event.isBelly) giveDodge(s);
   };
   crossTargets(s, flyMap(s, input, tell, dt), tell);
 }

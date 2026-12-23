@@ -4,14 +4,11 @@
  */
 
 export {
-  fieldAt,
   flowAt,
   type Gas,
   gasAt,
   type PathPoint,
-  type PlateSpot,
   predictPath,
-  spotOn,
   thicknessAt,
 } from '../map/index';
 export { makeLeg } from './course';

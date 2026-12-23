@@ -98,32 +98,6 @@ export interface Pull extends Point {
   reach: number;
 }
 
-/**
- * A piece of hull that ships cannot pass from either side, with a live face. A field over that face holds a ship that
- * shows it its underside, and pushes it on along its own way as long as it flies along the plate.
- */
-export interface Plate extends Point {
-  /** The place is the middle of the live face. Unit vectors: out of that face there, and the way it is long. */
-  normal: Dir;
-  along: Dir;
-  /** Along `along`, measured on the face, and across it, cu. */
-  length: number;
-  width: number;
-  /** Radius of a curve along `along`. Above 0 the live face is its outside, below 0 its hollow. None: flat. */
-  bend?: number;
-  field: {
-    /** How far out it reaches, and the height that it holds a ship at, cu. */
-    reach: number;
-    height: number;
-    /** The most it pulls toward the plate. Below the engine's thrust, so that a ship can always leave. */
-    hold: number;
-    /** It pushes a ship off that comes lower than `height`, so hard at the face itself, cu/s². */
-    push: number;
-    /** How hard it pushes a ship on, cu/s². */
-    along: number;
-  };
-}
-
 export interface WorldMap {
   length: number;
   rocks: Rock[];
@@ -137,7 +111,6 @@ export interface WorldMap {
   /** Where several overlap it is as thick as the thickest, and the rest is their average by thickness. */
   mist?: Mist[];
   pulls?: Pull[];
-  plates?: Plate[];
 }
 
 /** A ship on a map, and what it has done to it. Several ships can fly one map, since the map itself never changes. */
@@ -148,9 +121,6 @@ export interface Visitor extends Ship {
   t: number;
   /** The underside faces a rock within twice `skimMargin` that has not been passed yet. */
   bellyNear: boolean;
-  /** The plate that a ship glides along, or -1, and for how many seconds it has. */
-  gliding: number;
-  glideTime: number;
   /** How thick the mist is that the ship is in, 0 (none) to 1. */
   mist: number;
   /** Seconds without harm that are left after a hit. */
@@ -160,8 +130,6 @@ export interface Visitor extends Ship {
   orbTaken: Uint8Array;
   gateTaken: Uint8Array;
   rockHit: Uint8Array;
-  /** 1 once a glide along the plate has paid. */
-  plateSkimmed: Uint8Array;
   /** Close passes that gave nothing back because the underside was turned away. */
   wisps: number;
   orbs: number;
@@ -170,17 +138,15 @@ export interface Visitor extends Ship {
 }
 
 /**
- * What the world did. `surface`: the ship ran into a rock or a plate. `glide`: it has glided along a plate for long
- * enough to count, once a plate. `pass`: it passed one close by, `isBelly` with its
+ * What the world did. `surface`: the ship ran into a rock. `pass`: it passed one close by, `isBelly` with its
  * underside turned to it. `target`: it flew through one for the first time. `mistIn`, `mistOut`: it entered or
  * left the mist.
  */
 export type MapEvent = Point &
   (
     | { type: 'wisp' | 'orb'; index: number }
+    | { type: 'surface'; index: number }
     | { type: 'target'; index: number }
-    | ({ type: 'surface' } & ({ index: number } | { plate: number }))
-    | { type: 'glide'; plate: number }
     | { type: 'pass'; index: number; isBelly: boolean }
     | { type: 'mistIn' | 'mistOut' }
   );
@@ -198,16 +164,6 @@ export interface MapTuning {
   skimMargin: number;
   skimCone: number;
   skimSpeed: number;
-  /**
-   * The field of a plate holds a ship whose underside faces it within `glideCone` degrees. It pushes the ship on in
-   * full up to `glidePath` degrees between its way and the plate, and not at all from `glidePathEnd`. It damps a
-   * ship that leaves, per second. A glide of `glideSeconds` counts as a skim, once a plate.
-   */
-  glideCone: number;
-  glidePath: number;
-  glidePathEnd: number;
-  glideDamp: number;
-  glideSeconds: number;
   /** How near the ship must come to pick them up, cu. */
   wispReach: number;
   orbReach: number;

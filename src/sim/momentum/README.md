@@ -25,7 +25,7 @@ parts work together:
   if `gateReset` is on. For gates and skims only: `dodgeDistance: 0, gateReset: true`. `skimBoosts` pays a
   belly skim that finds the charge still there with boosts.
 - `thrust` is how far the trigger is squeezed, 0 to 1, or `true` for all of it. On an empty tank (`isDry`) the engine
-  gives `reserveThrust` of its thrust for nothing.
+  gives `reserveThrust` of its thrust for nothing, which adds no speed above `entrySpeed`.
 - `brake` pushes against the velocity until the ship is at rest, and thrust does nothing meanwhile.
   `slipAssist` makes thrust also push against the slide across the nose, for fuel. A coasting ship never slows.
 - `leg.mist` is gas that is part of a course: it pulls every ship toward rest (`drag`, at most `pull`) and feeds it
@@ -35,13 +35,11 @@ parts work together:
   `leg.pulls` are heavy things. A rock with a `shove` is solid for good and throws the ship off. The stall and
   the dodge measure against the course, not the gas, and the course goes on pushing during a stall. Only
   `ceiling` limits what it does, not `topSpeed`.
-- `leg.plates` are solid hulls with a live face, flat or bent. Its field holds a ship that shows it its
-  underside near `height`, pushes it on along its way, and pays one skim a plate. `s.gliding` says on which.
 - `predictPath(s, seconds)` flies a copy ahead with hands off, for the marker. `handsOffPilot` does so for a course.
 - A ring with `isBonus` pays like any other, but the star of the rings and the pilots do without it.
 - `STEADY_FLIGHT` is an optional switch to lay over the tuning: slip assist, top speed and fuel rate together.
 - `RULES_VERSION` goes with every recorded run. Whoever changes how a flight goes raises it.
-- Every belly skim is worth `skimW`, once per rock, with or without the charge.
+- A belly skim gives the dodge back, once per rock. `skimW` would pay rapidity for it and is 0.
 - `course.ts`: a simple seeded leg for the tests and as a fallback.
 - `pilots.ts`: test pilots. `firstTimer` has never flown: it points at the next ring and holds thrust, half a
   second late, and may be given the stall or the brake. `casualPilot` holds its entry speed, reacts late and never dodges: a course should

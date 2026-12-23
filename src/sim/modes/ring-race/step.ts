@@ -22,13 +22,13 @@ import type { Race, RaceCourse, RaceEvent, RaceOutcome, RaceTuning } from './typ
  * Raise it with every change to how a flight goes, or to the starting values, since runs recorded before then no
  * longer fly the same. The test of the stored run fails when it has to be raised.
  */
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 
 export const RACE_TUNING: Readonly<RaceTuning> = {
   ...SHIP_TUNING,
   ...MAP_TUNING,
   gateReset: false,
-  skimW: 0.01,
+  skimW: 0,
   skimBoosts: 0,
   hitW: 0.1,
   gateW: 0.15,
@@ -108,7 +108,7 @@ export function stepRace(s: Race, input: ShipInput, dt = STEP_SECONDS): void {
 }
 
 /** What a skim was of, and where the ship was. */
-type Skimmed = Point & ({ index: number } | { plate: number });
+type Skimmed = Point & { index: number };
 
 type Of<Type> = Extract<MapEvent, { type: Type }>;
 
@@ -116,7 +116,6 @@ type Of<Type> = Extract<MapEvent, { type: Type }>;
 function judge(s: Race, event: ShipEvent | MapEvent): void {
   if (event.type === 'surface') hit(s, event);
   else if (event.type === 'pass') pass(s, event);
-  else if (event.type === 'glide') glide(s, event);
   else if (event.type === 'target') takeRing(s, event.index);
   else s.events.push(event);
 }
@@ -156,10 +155,6 @@ function pass(s: Race, { index, isBelly, x, y, z }: Of<'pass'>): void {
   s.events.push({ type: 'nearMiss', index, x, y, z });
 }
 
-function glide(s: Race, { plate, x, y, z }: Of<'glide'>): void {
-  paySkim(s, { plate, x, y, z });
-}
-
 function paySkim(s: Race, what: Skimmed): void {
   const { skimW, skimBoosts, maxCharges } = s.tuning;
   s.skims += 1;
@@ -173,11 +168,7 @@ function paySkim(s: Race, what: Skimmed): void {
 }
 
 /** Gives the charge of the dodge back, and says whether it was missing. */
-function recharge(
-  s: Race,
-  cause: 'gate' | 'skim',
-  what: { index: number } | { plate: number },
-): boolean {
+function recharge(s: Race, cause: 'gate' | 'skim', what: { index: number }): boolean {
   if (!giveDodge(s)) return false;
   s.events.push({ type: 'flipReset', cause, ...what, x: s.x, y: s.y, z: s.z });
   return true;

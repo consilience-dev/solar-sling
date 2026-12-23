@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, sin } from '@/core/dmath';
 import {
   carefulPilot,
@@ -12,9 +11,7 @@ import {
   type FlightEvent,
   type FlightInput,
   type FlightLeg,
-  type FlightPlate,
   type FlightTuning,
-  fieldAt,
   firstTimer,
   flightStars,
   flowAt,
@@ -27,7 +24,6 @@ import {
   RULES_VERSION,
   rockAt,
   STEADY_FLIGHT,
-  spotOn,
   stepFlight,
   straightPilot,
   thicknessAt,
@@ -156,11 +152,29 @@ describe('momentum', () => {
     }
   });
 
+  it('cannot be farmed for speed on an empty tank, but still turns and brakes', () => {
+    const slow = launch({ length: 1e6 }, { startFuel: 0 });
+    slow.vz = 100;
+    hold(slow, { thrust: true }, 20);
+    expect(slow.vz).toBeCloseTo(entrySpeed, 6);
+    const fast = Object.assign(launch({ length: 1e6 }, { startFuel: 0 }), { vz: 300 });
+    hold(fast, { thrust: true }, 5);
+    expect(speedOf(fast)).toBeCloseTo(300, 6);
+    point(fast, Math.PI / 2);
+    hold(fast, { thrust: true }, 1);
+    expect(fast.vx).toBeGreaterThan(25);
+    expect(speedOf(fast)).toBeLessThanOrEqual(300 + 1e-9);
+    point(fast, Math.PI);
+    hold(fast, { thrust: true }, 2);
+    expect(speedOf(fast)).toBeLessThan(260);
+  });
+
   it('shares its thrust between fuel and reserve when mist feeds an empty tank, and says so once', () => {
     const calm = { ...MIST, drag: 0 };
     const s = launch({ mist: [calm], length: 1e6 }, { startFuel: 0.5 });
     const events = hold(s, { thrust: true }, 3);
     expect(count(events, 'empty')).toBe(1);
+    s.vz = 20;
     const { vz } = s;
     hold(s, { thrust: true }, 1);
     const { thrust, fuelBurn, reserveThrust } = FLIGHT_TUNING;
@@ -181,6 +195,7 @@ describe('momentum', () => {
     expect(s.fuelBurned).toBeCloseTo(6, 9);
     expect(s.emptySeconds).toBeCloseTo(2 - 6 / FLIGHT_TUNING.fuelBurn, 1);
     // The engine still has its reserve, for nothing.
+    s.vz = 20;
     const { vz } = s;
     hold(s, { thrust: true }, 1);
     expect(s.vz - vz).toBeCloseTo(FLIGHT_TUNING.reserveThrust * FLIGHT_TUNING.thrust, 6);
@@ -1056,124 +1071,6 @@ describe('gas that moves, and heavy things', () => {
   });
 });
 
-describe('live plates', () => {
-  const field = { reach: 40, height: 15, hold: 100, push: 300, along: 40 };
-  const flat: FlightPlate = {
-    ...{ x: 0, y: 0, z: 1000, length: 2000, width: 200, field },
-    ...{ normal: [0, 1, 0], along: [0, 0, 1] },
-  };
-  const WIDE: FlightLeg['bounds'] = { x: [-5000, 5000], y: [-5000, 5000], z: [-5000, 5000] };
-  const over = (plate: FlightPlate, ship: Partial<Flight>) =>
-    Object.assign(launch({ plates: [plate], bounds: WIDE }), { z: 100, y: 15, ...ship });
-
-  it('holds a belly-first ship at its height and pushes it on', () => {
-    const s = over(flat, { y: 30, vy: -8 });
-    let [low, high] = [99, 0];
-    hold(s, {}, 2);
-    for (let i = 0; i < 240; i++) {
-      hold(s, {}, DT);
-      [low, high] = [Math.min(low, s.y), Math.max(high, s.y)];
-    }
-    expect(low).toBeGreaterThan(10);
-    expect(high).toBeLessThan(20);
-    expect(s.vz).toBeCloseTo(entrySpeed + 4 * field.along, -1);
-    expect([s.gliding, s.hits]).toEqual([0, 0]);
-  });
-
-  it('does nothing to a ship that turns its belly away, and lets thrust pull free', () => {
-    const rolled = over(flat, { up: [1, 0, 0], right: [0, -1, 0] });
-    hold(rolled, {}, 1);
-    expect([rolled.y, rolled.vy, rolled.vz, rolled.gliding]).toEqual([15, 0, entrySpeed, -1]);
-    const leaving = over(flat, { nose: [0, 1, 0], up: [0, 0, 1], right: [-1, 0, 0] });
-    hold(leaving, { thrust: true }, 1);
-    expect(leaving.y).toBeGreaterThan(field.reach);
-    // Nor does the pull ever beat the engine, with the belly still to the plate.
-    for (let y = 1; y < 40; y++) {
-      const spot = spotOn(flat, { x: 0, y, z: 1000 });
-      for (const vy of [-100, 0, 100]) {
-        const held = fieldAt(flat, spot, [0, 1, 0], [0, vy, 200], FLIGHT_TUNING)!;
-        expect(held.force[1]).toBeGreaterThanOrEqual(-field.hold);
-      }
-    }
-  });
-
-  it('turns back a ship that comes in at 60, and hits one at 75, from either side', () => {
-    const slow = over(flat, { y: 39, vy: -60 });
-    hold(slow, {}, 2);
-    expect(slow.hits).toBe(0);
-    const fast = over(flat, { y: 39, vy: -75 });
-    const [hit] = hold(fast, {}, 1).filter((e) => e.type === 'hit');
-    expect(hit).toMatchObject({ plate: 0 });
-    expect([fast.hits, fast.hull]).toEqual([1, 3]);
-    expect(fast.y).toBeGreaterThan(0);
-    const under = over(flat, { y: -30, vy: 900 });
-    hold(under, {}, 1);
-    expect(under.hits).toBe(1);
-    expect(under.y).toBeLessThan(-SHIP_RADIUS_CU);
-  });
-
-  it('stays solid while the ship is safe from harm, and ends at its edges', () => {
-    const safe = over(flat, { y: 20, vy: -300, invuln: 9 });
-    hold(safe, {}, 1);
-    expect(safe.hits).toBe(0);
-    expect(safe.y).toBeGreaterThan(0);
-    const beside = over(flat, { x: 101, y: 20, vy: -300 });
-    hold(beside, {}, 1);
-    expect([beside.hits, beside.vy]).toEqual([0, -300]);
-  });
-
-  it('pays one skim a plate, after a third of a second of glide', () => {
-    const s = over(flat, { dodgeReady: 0 });
-    expect(count(hold(s, {}, 0.28), 'skim')).toBe(0);
-    const events = hold(s, {}, 3);
-    expect(events.filter((e) => e.type === 'skim')).toMatchObject([
-      { plate: 0, gain: FLIGHT_TUNING.skimW },
-    ]);
-    expect(count(events, 'flipReset')).toBe(1);
-    expect([s.skims, s.w]).toEqual([1, 0.8 + FLIGHT_TUNING.skimW]);
-  });
-
-  it('pushes less the steeper the line, and not at all past the last angle', () => {
-    const spot = spotOn(flat, { x: 0, y: 15, z: 1000 });
-    const push = (degrees: number) => {
-      const angle = (degrees * Math.PI) / 180;
-      const v: Dir = [0, -160 * sin(angle), 160 * cos(angle)];
-      return fieldAt(flat, spot, [0, 1, 0], v, FLIGHT_TUNING)!;
-    };
-    expect(push(9).force[2]).toBeCloseTo(field.along, 9);
-    expect(push(18).force[2]).toBeGreaterThan(0);
-    expect(push(18).force[2]).toBeLessThan(field.along);
-    expect([push(26).force[2], push(26).isLine]).toEqual([0, false]);
-  });
-
-  it('sees a curved hull from outside and from within its hollow', () => {
-    const [c, n] = [cos(0.5), sin(0.5)];
-    const hull = { ...flat, z: 0, length: 1200, bend: 600 };
-    const place = { x: 0, y: 610 * c - 600, z: 610 * n };
-    const outside = spotOn(hull, place);
-    expect(outside.height).toBeCloseTo(10, 9);
-    expect(outside.isOver).toBe(true);
-    for (let i = 0; i < 3; i++) expect(outside.normal[i]).toBeCloseTo([0, c, n][i]!, 9);
-    expect(spotOn({ ...hull, length: 590 }, place).isOver).toBe(false);
-    const hollow = spotOn({ ...hull, bend: -600 }, { x: 0, y: 600 - 590 * c, z: 590 * n });
-    expect(hollow.height).toBeCloseTo(10, 9);
-    expect(hollow.isOver).toBe(true);
-    for (let i = 0; i < 3; i++) expect(hollow.normal[i]).toBeCloseTo([0, c, -n][i]!, 9);
-  });
-
-  it.each([600, -600])('carries a ship that turns with it round a hull of bend %d', (bend) => {
-    const s = over({ ...flat, z: 0, length: 1200, bend }, { z: 0, y: 15 });
-    for (let i = 0; i < 300; i++) {
-      const { normal } = spotOn(s.leg.plates![0]!, s);
-      Object.assign(s, { up: normal, right: [1, 0, 0], nose: [0, -normal[2], normal[1]] });
-      hold(s, {}, DT);
-      expect(s.gliding).toBe(0);
-    }
-    expect(s.hits).toBe(0);
-    expect(Math.abs(s.vy)).toBeGreaterThan(100);
-  });
-});
-
 describe('danger and fairness', () => {
   const LEGS = 40;
   /** Seconds to cross a leg at the speed that ships enter with. */
@@ -1364,7 +1261,7 @@ describe('danger and fairness', () => {
       s.hits,
     ];
     expect({ version: RULES_VERSION, end }).toEqual({
-      version: 3,
+      version: 4,
       end: [
         -65.17114824135679, 557.6857394263787, 6665.560033087603, 71.16660273137897,
         -52.02940529873999, -98.11660829865546, 0.8, 4.0000000000011795, 0.5058046859903179, 1, 1,

@@ -144,7 +144,10 @@ export interface ShipTuning {
   ceiling: number;
   /** Fuel per second of full push. */
   fuelBurn: number;
-  /** The share of its thrust that the engine gives for nothing on an empty tank, so that no flight is a dead end. */
+  /**
+   * The share of its thrust that the engine gives for nothing on an empty tank, so that no flight is a dead end. It
+   * adds no speed above `entrySpeed`.
+   */
   reserveThrust: number;
   startFuel: number;
   maxFuel: number;

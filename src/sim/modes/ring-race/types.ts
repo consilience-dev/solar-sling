@@ -105,8 +105,6 @@ export interface RaceEvent {
     | 'wreck';
   /** Which rock, wisp, orb or gate. */
   index?: number;
-  /** For a hit or a skim: which plate, when it was no rock. */
-  plate?: number;
   /** Where it happened. For a boost or a dodge: its direction. */
   x?: number;
   y?: number;
@@ -124,7 +122,7 @@ export interface RaceEvent {
 export interface RaceTuning extends ShipTuning, MapTuning {
   /** A ring gives the charge of the dodge back too. A belly skim always does. */
   gateReset: boolean;
-  /** Rapidity for a belly skim, once per rock. */
+  /** Rapidity for a belly skim, once per rock. None by default: a rock is no reason to go faster. */
   skimW: number;
   /** Boosts for a belly skim that finds the charge still there. */
   skimBoosts: number;
