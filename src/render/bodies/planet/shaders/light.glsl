@@ -25,7 +25,7 @@ float plDay(float ndl) {
 
 // Colour of the unlit hemisphere: the palette's dark tone pulled toward indigo, never black.
 vec3 plNightTint() {
-  return uPalette[0] * 0.045 + uPalette[1] * 0.006 + vec3(0.0020, 0.0025, 0.0090);
+  return uPalette[0] * 0.062 + uPalette[1] * 0.006 + vec3(0.0020, 0.0025, 0.0090);
 }
 
 // Atmosphere glow toward the limb. `facing` = dot(normal, view).

@@ -90,7 +90,7 @@ vec4 pcClouds(vec3 p, float freq, float amount) {
   vec4 n = pnFbm(s + 0.30 * pcBend(s, freq * 0.7) / freq + 0.2 * warp.x, freq, 6);
   float belts = 0.16 * cos(p.z * 9.0 + 1.0) - 0.05;
   float raw = n.x + belts + amount;
-  float cover = smoothstep(0.02, 0.42, raw);
+  float cover = smoothstep(0.06, 0.36, raw);
   return vec4(cover, n.yzw * cover * (1.0 - cover) * 4.0);
 }
 
@@ -178,20 +178,24 @@ Surface pcSurface(vec3 p) {
 #else
   vec3 sea = uPalette[0] * (1.0 + 0.7 * current) + 0.05 * uPalette[2] * smoothstep(0.0, 0.4, current);
   sea = mix(sea, mix(uPalette[0], uPalette[2], 0.42), 0.8 * shallow);
-  float dry = smoothstep(-0.15, 0.25, pnNoise(s * 2.1 + 8.0).x + 0.25 - 0.9 * abs(p.z) + 0.3 * h.x);
+  float dry = smoothstep(-0.05, 0.40, pnNoise(s * 2.1 + 8.0).x + 0.25 - 0.9 * abs(p.z) + 0.3 * h.x);
   vec3 ground = mix(uPalette[1] * 0.38, uPalette[1] * 0.88, smoothstep(-0.02, 0.20, up + 0.25 * warp.x));
   ground = mix(ground, mix(uPalette[1], uPalette[2], 0.55) * vec3(1.12, 0.92, 0.62), 0.75 * dry);
   ground = mix(ground, uPalette[2] * 0.9, smoothstep(0.24, 0.40, up));
 #endif
   vec3 snow = mix(uPalette[2], vec3(1.0), 0.55);
-  float cap = smoothstep(0.925, 0.955, abs(p.z) + 0.13 * h.x);
-  vec3 albedo = mix(mix(sea, ground, land), snow, cap);
+  // Ragged polar ice with drifts and blue shade in it, never a flat white sticker.
+  float cap = smoothstep(0.945, 0.965, abs(p.z) + 0.11 * h.x + 0.05 * warp.x);
+  float drift = clamp(0.62 + 1.1 * h.x + 0.7 * current, 0.0, 1.0);
+  vec3 ice = mix(mix(uPalette[0], uPalette[2], 0.62), snow, drift);
+  vec3 albedo = mix(mix(sea, ground, land), ice, cap);
 
-  vec4 cloud = pcClouds(p, 1.9, PLANET_CLASS == 3 ? 0.05 : -0.03);
+  vec4 cloud = pcClouds(p, 2.5, PLANET_CLASS == 3 ? 0.0 : -0.04);
   float cover = cloud.x * 0.94;
   Surface o;
-  o.albedo = mix(albedo, snow, cover);
-  o.slope = mix(h.yzw * 0.12 * land * (1.0 - cap), cloud.yzw * 0.11, cover);
+  // Thick cloud is bright, thin cloud keeps a little of the air's tint.
+  o.albedo = mix(albedo, snow * mix(0.72, 1.0, cloud.x), cover);
+  o.slope = mix(h.yzw * 0.13 * max(land, cap), cloud.yzw * 0.17, cover);
   o.gloss = (1.0 - land) * (1.0 - cap) * (1.0 - cover);
 
   vec3 cell = p * 58.0 + uSeed;
@@ -199,7 +203,7 @@ Surface pcSurface(vec3 p) {
   float town = smoothstep(0.42, 0.05, length(fract(cell) - 0.3 - 0.4 * dotAt)) * step(0.45, dotAt.x);
   float region = smoothstep(0.02, 0.35, pnFbm(s + 3.0, 3.2, 3).x + 0.10);
   float coast = exp(-abs(up - 0.03) * 9.0);
-  float city = land * (1.0 - cap) * region * mix(0.22, town, pnResolved(30.0)) * (0.35 + coast);
+  float city = land * (1.0 - cap) * region * mix(0.06, town, pnResolved(30.0)) * (0.35 + coast);
   o.emissive = uCityLights * (1.0 - 0.8 * cover) * city * vec3(3.4, 1.75, 0.62);
   return o;
 }

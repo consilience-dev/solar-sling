@@ -43,7 +43,7 @@ void main() {
 
     vec3 halfway = normalize(uLightDir[i] + view);
     float glint = clamp(dot(normalize(mix(n, bumped, 0.35)), halfway), 0.0, 1.0);
-    float spec = pow(glint, 160.0) * 1.7 + pow(glint, 22.0) * 0.20;
+    float spec = pow(glint, 260.0) * 1.5 + pow(glint, 30.0) * 0.16;
     color += sun * spec * s.gloss * lit * shadow;
     day = max(day, lit * min(max(sun.r, max(sun.g, sun.b)), 1.0));
   }

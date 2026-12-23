@@ -25,7 +25,7 @@ export interface BalanceConfig {
     candidatesPerLayer: number;
     cmzRadiusLy: number;
     nscRadiusLy: number;
-    /** Exit bearings beyond this (rad) need a tow before the next leg. */
+    /** Exit bearings beyond this (rad) need a tow before the next leg (the heading is then set to +-maxExitBearing). */
     maxExitBearing: number;
     start: Resources;
   };
@@ -140,7 +140,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     candidatesPerLayer: 3,
     cmzRadiusLy: 600,
     nscRadiusLy: 10,
-    maxExitBearing: 1.75,
+    maxExitBearing: 1.35,
     start: { fuel: 60, snacks: 5, scrap: 0, exotic: 0, boost: 1, hull: 4 },
   },
   ship: {

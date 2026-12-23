@@ -79,4 +79,52 @@ describe('prng', () => {
     expect(hashString('')).toBe(0x811c9dc5);
     expect(hashString('a')).toBe(0xe40c292c);
   });
+
+  // The integers were cross-checked against an independent Python implementation of
+  // splitmix32 + sfc32. Changing them changes every seed a player has ever shared.
+  it('reproduces the golden sequences', () => {
+    const rng = makeRng(42);
+    expect(Array.from({ length: 6 }, () => rng.u32())).toEqual([
+      3730666837, 1786513705, 1450338100, 2191736338, 3785014133, 2792630042,
+    ]);
+    expect([rng.normal(), rng.normal(), rng.normal()]).toEqual([
+      0.7316109248610051, -1.1089976090346387, 2.1341511378863953,
+    ]);
+    expect(derive(7, 'galaxy')).toBe(1883238874);
+    expect(derive(7, 'system', 3)).toBe(4270912420);
+    expect(makeRng(42).fork('x').u32()).toBe(974843856);
+    expect(makeRng(42).fork(1).u32()).toBe(1673901329);
+  });
+
+  /** Chi-square statistic of 100,000 draws of a cell index in [0, cells). */
+  function chiSquare(cells: number, draw: () => number): number {
+    const n = 100_000;
+    const counts = new Array<number>(cells).fill(0);
+    for (let i = 0; i < n; i++) counts[draw()]!++;
+    const want = n / cells;
+    return counts.reduce((sum, c) => sum + (c - want) ** 2 / want, 0);
+  }
+  // 99.9% quantile of chi-square with 99 degrees of freedom. Seeds are fixed, so this never flakes.
+  const CHI_99 = 148.2;
+
+  it('passes a chi-square uniformity test, for floats and for the first draw of nearby seeds', () => {
+    const rng = makeRng(2024);
+    expect(chiSquare(100, () => Math.floor(rng.float() * 100))).toBeLessThan(CHI_99);
+    expect(chiSquare(100, () => rng.int(0, 99))).toBeLessThan(CHI_99);
+    let seed = 0;
+    expect(chiSquare(100, () => makeRng(seed++).int(0, 99))).toBeLessThan(CHI_99);
+  });
+
+  it('gives forks that are uncorrelated with the parent and with each other', () => {
+    const parent = makeRng(77);
+    const pairs = [
+      [parent, parent.fork('a')],
+      [parent.fork('a'), parent.fork('b')],
+      [parent.fork(1), parent.fork(2)],
+    ] as const;
+    for (const [p, q] of pairs) {
+      // The joint cell of two independent streams is uniform on a 10 x 10 grid.
+      expect(chiSquare(100, () => p.int(0, 9) * 10 + q.int(0, 9))).toBeLessThan(CHI_99);
+    }
+  });
 });

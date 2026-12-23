@@ -34,7 +34,8 @@ void main() {
   // Dusty tones pick up the planet's own colours; dense ringlets are bright and icy.
   vec3 dust = mix(uRingTint, uPalette[1], 0.45) * vec3(0.42, 0.36, 0.40);
   float icy = 0.45 * grain + 0.35 * groove + 0.35 * min(depth * 0.6, 1.0);
-  vec3 tint = mix(dust, uRingTint, smoothstep(0.18, 0.80, icy));
+  vec3 tint = mix(dust, uRingTint, smoothstep(0.22, 0.78, icy));
+  tint *= mix(vec3(0.62, 0.50, 0.62), vec3(1.08), smoothstep(0.0, 0.45, u)) * (0.55 + 0.75 * icy);
 
   vec3 color = tint * 0.01 + plNightTint();
   for (int i = 0; i < 2; i++) {

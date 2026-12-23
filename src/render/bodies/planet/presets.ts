@@ -68,7 +68,7 @@ export const PLANET_PRESETS: Readonly<Record<PlanetClass, ClassPreset>> = {
   },
   terran: {
     palettes: [
-      ['#0c2f86', '#3fa65a', '#eaf7ff'],
+      ['#0c2f86', '#5a9a4a', '#eaf7ff'],
       ['#123a78', '#8fae3c', '#fff4dc'],
       ['#1a2478', '#c0567a', '#ffe8f0'],
       ['#0a4a70', '#e08a3c', '#fff0d8'],
