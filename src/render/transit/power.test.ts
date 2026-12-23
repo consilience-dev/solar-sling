@@ -54,6 +54,27 @@ describe('SpinPower', () => {
     expect(power.full).toBeGreaterThan(0.9);
   });
 
+  it('fills the medal bar by what a release now adds, also after an earlier swing', () => {
+    const { curr } = swing(0.2, 2);
+    const s = transit.transitSim.clone(curr);
+    s.bodyBest![s.tBody] = 0.05;
+    s.dwEarned = 0.05;
+    const p = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
+    let added = 0;
+    for (let i = 0; i < 400 && added < 0.05; i++) {
+      transit.transitSim.step(s, HOLD);
+      transit.transitSim.releasePreview(s, p);
+      const f = new StageFrame(fxSunlike);
+      const power = new SpinPower();
+      f.update(s, s, 1);
+      power.update(s, s, f, p, 0.1);
+      added = power.pending;
+    }
+    expect(added).toBeGreaterThanOrEqual(0.05);
+    transit.transitSim.step(s, { ...HOLD, anchor: false });
+    expect(s.dwEarned - 0.05).toBeCloseTo(added, 9);
+  });
+
   it('fades the trail after a release and drops the numbers at once', () => {
     const { power, curr } = swing(0.85, 2);
     const free = { ...curr, mode: 0 } as TransitState;
