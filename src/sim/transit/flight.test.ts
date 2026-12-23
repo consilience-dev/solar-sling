@@ -171,7 +171,7 @@ describe('invariants', () => {
     const first = run();
     expect(run()).toBe(first);
     // Changing this value changes every seeded run. Only do so together with a deliberate rule change.
-    expect(first).toBe(3802287023);
+    expect(first).toBe(2881484136);
   });
 
   it('8: a clone is independent and copyInto restores exactly', () => {

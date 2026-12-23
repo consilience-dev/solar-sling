@@ -14,7 +14,7 @@ Enforced by `npm run boundaries`.
 | `compose.ts` | pure composer: moods per region, arrangements per mode, seeded bars          |
 | `music.ts`   | plays composed bars, layer mix, bar-aligned cross-fades                      |
 | `sfx.ts`     | one recipe per event and interface sound, with level trims                   |
-| `layers.ts`  | tether hum, speed bed, heat sizzle, heartbeat, hungry stomach                |
+| `layers.ts`  | tether hum, speed bed, flow rush, heat sizzle, heartbeat, hungry stomach     |
 | `offline/`   | scenarios and loudness metrics for `tools/audio-render.mjs`, not in the game |
 | `testing.ts` | fake audio context for Node tests                                            |
 
