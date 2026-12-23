@@ -5,6 +5,7 @@ import {
   formatGamma,
   formatInt,
   formatLy,
+  formatPercent,
   formatPieces,
   formatRations,
   formatStock,
@@ -67,4 +68,17 @@ describe('format', () => {
       0, 1, 0, 0.25,
     ]);
   });
+});
+
+it('writes speed as a share of light speed, finer near the top and never all of it', () => {
+  expect([0, 0.5511, 0.9, 0.9632, 0.99, 0.9985, 0.99991, 1].map(formatPercent)).toEqual([
+    '0%',
+    '55%',
+    '90.0%',
+    '96.3%',
+    '99.00%',
+    '99.85%',
+    '99.991%',
+    '99.999%',
+  ]);
 });
