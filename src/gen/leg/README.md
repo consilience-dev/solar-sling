@@ -10,20 +10,19 @@ Enforced by `npm run boundaries`.
 import { generateLeg, legTier } from '@/gen/leg';
 
 const leg = generateLeg(map, fromNode, { balance }); // same map and node, same course
-validateLeg(leg, balance, legTier(map, fromNode)); // [] for every generated leg
 ```
 
 ## How a course is built
 
-1. `destinations.ts` places one destination per onward route, with its approach rings. This fixes the **lines**: per destination the straight **true line**, and the **level line** of a pilot who never steers.
-2. `course.ts` holds what has been placed so far and refuses anything that would crowd a line, another hazard or a pickup.
-3. `build.ts` fills the middle of the leg in order of importance:
-   - the dodge gate and the wisp chain on each true line;
-   - the good route: wisps that lead off one true line to a bloom half-way to another, from where that line's wisps are a gentle turn away;
-   - rogue bodies, often with a bloom inside their flyby ring, and a bloom behind a rock or in a dust cloud;
-   - one more chain that leads to a bloom or on from one, debris to smash, and goodies one dodge off a chain;
-   - last, the ordinary hazards of the region.
-4. `scenery.ts` hangs nebulae around it.
-5. `generate.ts` checks the result with `validateLeg` and `legChecks`, retries up to 8 times, and then falls back to the hand-laid course of `fallback.ts`.
+1. `destinations.ts` places one destination per onward route, with its three approach rings.
+2. `build.ts` lays out 3 to 5 **landmarks** (nebula, asteroid field, rogue planet, wreck, pulsar), spread over the width and height of the leg. One lies on each direct route, the others are detours.
+   - Each landmark has a **gap**: a lane at least 2.5 dodge distances wide, marked with wisps, that no hazard ever closes. The gap lies beside the direct route, and rocks lie on it, so flying straight at the target hurts.
+   - Blooms, snack pods, boost charges and scrap sit outside the gap among the rocks, each with a guard.
+   - From tier 0.3 up about a third of the hazards **drift** (`drift.ts`). A drifting rock is placed where a ship at par speed meets it, and its start is worked out backwards. Gaps stay clear for faster and slower ships too.
+3. `course.ts` holds what has been placed so far and refuses anything that would close a gap, hit another rock or cover a pickup.
+4. `scenery.ts` hangs nebulae around it, one of them around every nebula landmark.
+5. `generate.ts` checks the result (`problemsOf`), retries up to 8 times, and then falls back to the hand-laid course of `fallback.ts`.
 
-`npx tsx tools/leg-svg.ts` draws top and side views. `testing.ts` and `pilots.ts` are for tests only.
+`npx tsx tools/leg-svg.ts` draws top and side views. `testing.ts` and `pilots.ts` are for tests and tools only.
+
+`contract.ts`, the balance override in `testing.ts` and the `cleanLine` filter in `generate.ts` stand in for contracts v7 and go away with it.

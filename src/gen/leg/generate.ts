@@ -1,18 +1,19 @@
 import type { BalanceConfig } from '@/contracts/balance';
-import type { LegSpec } from '@/contracts/cruise';
 import type { GalaxyMap, MapNode } from '@/contracts/galaxy';
 import { derive, makeRng } from '@/core/prng';
 import { cruise } from '@/sim';
-import { buildCourse, hasGates } from './build';
+import { buildCourse, type LegPlan } from './build';
 import { legChecks } from './checks';
-import { Course } from './course';
-import { placeDestinations, type Route, strayLines } from './destinations';
+import type { CourseLeg } from './contract';
+import { placeDestinations, type Route } from './destinations';
 import { fallbackCourse } from './fallback';
 import { makeBackdrop } from './scenery';
 
 const TUNING = {
   version: 1,
   retries: 8,
+  /** The last ring of an approach is tighter than the others, as a share of their radius. */
+  lastRing: 0.72,
 };
 
 export interface LegContext {
@@ -37,12 +38,12 @@ export const legTier = (map: GalaxyMap, fromNode: number): number =>
 
 /**
  * The course flown from `fromNode` to any of its onward systems. Pure: the same map, node and
- * attempt give the same leg. It always passes `validateLeg` and `legChecks`.
+ * attempt give the same leg. It always passes `problemsOf`.
  * Only the place, tier and region of the systems matter, not what they are, so a lifeline that changes
  * a system leaves the leg as it was. Throws for a node without onward routes, and if even the
  * hand-laid course fails the checks.
  */
-export function generateLeg(map: GalaxyMap, fromNode: number, ctx: LegContext): LegSpec {
+export function generateLeg(map: GalaxyMap, fromNode: number, ctx: LegContext): CourseLeg {
   const first = ctx.attempt ?? 0;
   for (let i = 0; i <= TUNING.retries; i++) {
     const leg = layOut(map, fromNode, ctx.balance, first + i, false);
@@ -60,7 +61,7 @@ export function layOut(
   balance: BalanceConfig,
   attempt: number,
   fixed: boolean,
-): LegSpec | null {
+): CourseLeg | null {
   const { from, edges, targets } = onward(map, fromNode);
   const seed = derive(map.seed, 'leg', fromNode, attempt);
   const rng = makeRng(seed);
@@ -70,15 +71,14 @@ export function layOut(
   const { legLengthCu: length, ringRadius } = balance.cruise;
 
   const routes = edges.map((edge): Route => ({ nodeId: edge.to, bearing: edge.bearing }));
-  const gated = hasGates(tier);
-  const destinations = placeDestinations(rng.fork('destinations'), routes, tier, gated, balance);
-  const empty = new Course(destinations, balance, strayLines(routes, balance));
+  const destinations = placeDestinations(rng.fork('destinations'), routes, tier, balance);
+  const plan: LegPlan = { tier, region, parW };
   const course = fixed
-    ? fallbackCourse(empty, region, balance)
-    : buildCourse(rng.fork('course'), empty, { tier, region, parW }, balance);
+    ? fallbackCourse(destinations, plan, balance)
+    : buildCourse(rng.fork('course'), destinations, plan, balance);
   if (course === null) return null;
 
-  const leg: LegSpec = {
+  const leg: CourseLeg = {
     version: TUNING.version,
     seed,
     fromNode,
@@ -86,12 +86,37 @@ export function layOut(
     length,
     tauStarYears: map.tauStarYears,
     ringRadius,
+    lastRingRadius: ringRadius * TUNING.lastRing,
     destinations,
     hazards: course.hazards,
     pickups: course.pickups,
-    backdrop: makeBackdrop(rng.fork('backdrop'), from, targets, destinations, length),
+    landmarks: course.landmarks.map(({ kind, centre, radius, gap: { a, b, radius: width } }) => {
+      const gap = { ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, radius: width };
+      return { kind, ...centre, radius, gap };
+    }),
+    backdrop: makeBackdrop(
+      rng.fork('backdrop'),
+      from,
+      targets,
+      destinations,
+      course.landmarks,
+      length,
+    ),
   };
-  const isFine =
-    legChecks(leg, balance).length === 0 && cruise.validateLeg(leg, balance, tier).length === 0;
-  return isFine ? leg : null;
+  return problemsOf(leg, balance, tier, parW).length === 0 ? leg : null;
+}
+
+/** Everything wrong with a leg, by the general rules and by the generator's own. */
+export function problemsOf(
+  leg: CourseLeg,
+  balance: BalanceConfig,
+  tier: number,
+  parW: number,
+): string[] {
+  const general = cruise
+    .validateLeg(leg, balance, tier)
+    // Withdrawn after the first playtest: direct routes may cross hazard fields, gaps are the promise now.
+    .filter((problem) => (problem.code as string) !== 'cleanLine')
+    .map((problem) => problem.message);
+  return [...general, ...legChecks(leg, balance, parW)];
 }
