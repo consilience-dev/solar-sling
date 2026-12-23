@@ -5,7 +5,6 @@
 
 export {
   flowAt,
-  flyAhead,
   type Gas,
   gasAt,
   type PathPoint,

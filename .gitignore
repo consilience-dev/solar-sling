@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-proto/
+dist-worlds/
 out/
 *.log
 .DS_Store

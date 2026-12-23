@@ -1,4 +1,4 @@
-import type { Object3D, PerspectiveCamera } from 'three';
+import type { CubeTexture, Object3D, PerspectiveCamera } from 'three';
 import type { CruiseState, FrameInfo, GameEvent, LegSpec } from '@/contracts';
 import type { RenderContext } from '../core/types';
 
@@ -19,6 +19,8 @@ export interface CruiseLayer {
   ): void;
   /** Offscreen work, just before the main pass. */
   prepare?(frame: FrameInfo): void;
+  /** The sky at rest without its stars, for bodies that bend light. Null until it is baked. */
+  readonly restSky?: CubeTexture | null;
   /** Redraw baked textures after a lost context. */
   contextRestored?(): void;
   dispose(): void;

@@ -29,7 +29,7 @@ import {
   spentOf,
   toModel,
 } from './adapter';
-import { Approach } from './approach';
+import { Ahead } from './approach';
 import { Coach, Drills } from './coach';
 import { type Command, commandsFor, SHAKES } from './commands';
 import { GhostRace } from './ghost-race';
@@ -190,7 +190,7 @@ class Page {
   private ticks = 0;
   /** The engine alone will not bring the ship through the next ring, and how long ago that was looked at. */
   private isTooLate = false;
-  private readonly approach = new Approach();
+  private readonly ahead = new Ahead();
   private readonly drills = new Drills();
   /** How the race stood at each ring. */
   private readonly splits: Split[] = [];
@@ -351,6 +351,7 @@ class Page {
     view.setRoofRules({ ring: settings.ringRoof, free: settings.freeRoof });
     view.setFreeLooks(settings.freeLooks);
     view.setEdgeRush(settings.edgeRush);
+    view.setWorldIsDown(settings.worldIsDown);
   }
 
   /** The camera button: the ring ahead, or free. */
@@ -485,6 +486,7 @@ class Page {
       this.view.setShips([]);
       this.view.setLock(watch.lock.index);
       this.view.setDriftWarning(false);
+      this.view.setAhead({ wisps: [], orbs: [], gates: [] });
       const [x, y] = view ? [view.lookX, view.lookY] : this.controls.look();
       this.view.look(x, y);
       this.view.update(prev, flight, frame, this.events, gaugesOf(flight, this.gauges));
@@ -543,11 +545,11 @@ class Page {
     const { leg } = this.flight;
     const { index } = this.lock;
     const ring = index === GATE ? leg.destination : leg.gates[index]!;
-    this.isTooLate = this.approach.update(
-      this.flight,
-      isFlying && !isFreeFlight(leg) ? ring : null,
-      dt,
-    );
+    const { ahead } = this;
+    const hasRing = !isFreeFlight(leg);
+    ahead.update(isFlying && !this.loading ? this.flight : null, hasRing ? ring : null, dt);
+    this.isTooLate = ahead.isTooLate;
+    this.view.setAhead(ahead.taken);
     this.view.setDriftWarning(this.isTooLate);
   }
 
