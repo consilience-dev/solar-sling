@@ -18,11 +18,12 @@ import { createPose, interpolatePose } from '../cruise/pose';
 import { CruiseSolids } from '../cruise/solids';
 import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
-import { type CameraMode, FlightCamera } from './camera';
+import { type CameraMode, type CameraValues, FlightCamera } from './camera';
 import { FlightFx } from './fx';
 import { FlightHud } from './hud';
 import { Labels } from './labels';
 import { createFlightPose, interpolateFlight } from './pose';
+import { firstRing, ringAt } from './rings';
 import { TumblingShip } from './ship';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
@@ -31,7 +32,9 @@ type FlightEvent = momentum.FlightEvent;
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
 
-export type { CameraMode };
+export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
+export { DESTINATION } from './rings';
+export type { CameraMode, CameraValues };
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -43,6 +46,17 @@ export interface FlightView extends SceneSource {
     events: readonly FlightEvent[],
   ): void;
   setCamera(mode: CameraMode): void;
+  /**
+   * The ring that the ring camera looks at and that is marked: its index in `leg.gates`, or -1 for the
+   * destination. Until the first call it is the first ring that is still to be taken.
+   */
+  setLock(ring: number): void;
+  /** The right stick, each -1 to 1, right and pulled back positive. The view springs back at 0, 0. */
+  look(x: number, y: number): void;
+  /** Any of `CAMERA_VALUES`, within `CAMERA_RANGES`. */
+  setCameraValues(values: Partial<CameraValues>): void;
+  /** The stream rushing by, far out at its edge. */
+  setEdgeRush(on: boolean): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
   cameraAxes(): { right: momentum.Dir; up: momentum.Dir };
   /** A rock has the red ring: the present drift leads into it. */
@@ -51,6 +65,8 @@ export interface FlightView extends SceneSource {
 }
 
 const TUNING = {
+  /** How fast the sky follows a new speed, 1/s. */
+  skyRate: 3,
   near: 0.5,
   far: 60_000,
   bloom: { rest: 1, fast: 0.45, fullW: 2.5 },
@@ -68,6 +84,12 @@ export function createFlightView(host: ViewHost): FlightView {
   const old = createPose();
   const velocity = new Vector3();
   const target = new Vector3();
+  /** What the page asked for, and what the camera last looked at. */
+  let asked: number | null = null;
+  let lock: number | null = null;
+  let edgeRush = true;
+  /** Rapidity that the sky shows. It eases after a ring or a hit, so that the change is seen. */
+  let skyW: number | null = null;
   let parts: Awaited<ReturnType<typeof build>> | null = null;
 
   function build(leg: FlightLeg, maxHull: number) {
@@ -123,6 +145,7 @@ export function createFlightView(host: ViewHost): FlightView {
       unload();
       parts = build(leg, maxHull);
       chase.reset();
+      asked = lock = skyW = null;
     },
 
     update(prev, curr, frame, events) {
@@ -142,15 +165,20 @@ export function createFlightView(host: ViewHost): FlightView {
           chase.jolt(TUNING.jolt.boost);
         }
       }
-      const { destination: d } = leg;
-      target.set(d.x, d.y, -d.z);
+      const wanted = asked ?? firstRing(leg, curr);
+      if (lock !== null && lock !== wanted && chase.mode === 'ring') chase.swing();
+      lock = wanted;
+      const ring = ringAt(leg, lock);
+      target.set(ring.x, ring.y, -ring.z);
       chase.update(pose, target, curr.thrusting, dt, time, ctx.quality.shake);
 
-      // The sky bends along the course, not along the nose.
-      const beta = Math.tanh(pose.w);
+      // The sky bends along the stream that carries everything, not along the ship's own way in it.
+      skyW ??= pose.w;
+      skyW += (pose.w - skyW) * (1 - Math.exp(-TUNING.skyRate * dt));
+      const beta = Math.tanh(skyW);
       setRelativity(
         ctx.shared,
-        velocity.copy(pose.course).multiplyScalar(beta),
+        velocity.set(0, 0, -beta),
         camera.position,
         ctx.quality.exactBeaming,
       );
@@ -158,25 +186,37 @@ export function createFlightView(host: ViewHost): FlightView {
       const { rest, fast, fullW } = TUNING.bloom;
       post.bloom = rest + (fast - rest) * Math.min(1, pose.w / fullW);
 
-      const state = standIn.follow(pose, curr);
+      const state = standIn.follow(leg, pose, curr);
       interpolatePose(state, state, 1, old);
       const { paletteFrom, paletteTo } = parts.spec.backdrop;
       post.lift.lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress);
+      // The dust stands still among the rocks, so it shows the ship's own way.
+      old.heading.copy(pose.course);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);
       sparks.begin(pose.course);
       fx.handle(events, pose);
-      fx.draw(leg, curr, pose, time, dt);
+      fx.draw(leg, curr, pose, time, dt, edgeRush);
       sparks.end();
       trail.update(pose, curr.thrusting, camera.position, dt);
       ship.update(curr, pose, camera, time, dt);
-      hud.handle(events, dt);
-      hud.draw(leg, curr, pose, camera, time);
+      hud.handle(events, curr, dt);
+      hud.draw(leg, curr, pose, camera, time, lock);
     },
 
     setCamera(mode) {
       chase.mode = mode;
+    },
+    setLock(ring) {
+      asked = ring;
+    },
+    look: (x, y) => chase.setLook(x, y),
+    setCameraValues(values) {
+      Object.assign(chase.values, values);
+    },
+    setEdgeRush(on) {
+      edgeRush = on;
     },
     cameraAxes: () => chase.axes(),
     rockAhead: () => parts?.hud.threatened ?? false,

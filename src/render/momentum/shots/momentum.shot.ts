@@ -1,6 +1,17 @@
 import { momentum } from '@/sim';
 import { flight, tap } from './fly';
 
+const straight = momentum.makeLeg(3);
+const facings: momentum.Dir[] = [
+  [0.7, 0, 0.714],
+  [0, 0.8, 0.6],
+  [-0.6, -0.5, 0.624],
+];
+const turned = {
+  ...straight,
+  gates: straight.gates.map((g, i) => ({ ...g, normal: facings[i % 3]! })),
+};
+
 export default [
   flight('start', { seconds: 1 }),
   // Turns the nose up and to the side, then burns.
@@ -8,8 +19,8 @@ export default [
     seconds: 2.4,
     hands: (t) => ({ yaw: tap(t, 0.9, 1.1), pitch: tap(t, 0, 0.2), thrust: t > 1.2 }),
   }),
-  flight('ship-cam', {
-    ...{ seconds: 2, camera: 'ship' },
+  flight('free-cam', {
+    ...{ seconds: 2, camera: 'free' },
     hands: (t) => ({ roll: tap(t, 0, 0.25), yaw: tap(t, 0, 0.15), thrust: t > 1.2 }),
   }),
   // The nose points back at the camera while the ship coasts on, low on fuel.
@@ -36,6 +47,28 @@ export default [
   flight('covered', {
     seconds: 4,
     hands: (t) => ({ engine: 'drive', dirX: -tap(t, 0.8, 1.3), dirY: tap(t, 0.8, 1.7) }),
+  }),
+  // The locked ring was missed: the camera looks back at it, and the ship is seen from the front.
+  flight('look-back', { seconds: 9, lock: 0 }),
+  // Flies back to it. The rings face another way than along the leg.
+  flight('turned-ring', {
+    ...{ seconds: 6, lock: 0, leg: turned },
+    pose: (s) => {
+      Object.assign(s, { vx: 90, vy: -20, vz: 130, nose: [0.6, 0, 0.8], right: [0.8, 0, -0.6] });
+    },
+  }),
+  flight('stick-right', { seconds: 2, look: [1, 0] }),
+  flight('stick-back', { seconds: 2, look: [0, 1] }),
+  // A chain of rings that is running out.
+  flight('chain', {
+    after: { type: 'gate', seconds: 0.5 },
+    pilot: momentum.carefulPilot(),
+    pose: (s) => Object.assign(s, { chain: 2, chainLeft: 3 - 2 * (s.seconds % 1) }),
+  }),
+  // Half way through a stall: no direction is held.
+  flight('stall', {
+    after: { type: 'stall', seconds: 0.3 },
+    hands: (t) => ({ dodge: t > 1, yaw: tap(t, 0.2, 0.4) }),
   }),
   flight('coast', { seconds: 1.4, hands: (t) => ({ yaw: tap(t, 0, 0.3) }) }),
   flight('trail-boost', {

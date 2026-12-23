@@ -63,6 +63,8 @@ export interface HoopStyle {
   fill?: number;
   turn?: number;
   billboard?: boolean;
+  /** Unit vector that the circle faces. Without it, it lies across the leg. */
+  normal?: { x: number; y: number; z: number };
 }
 
 /** A growing list of instances with a fixed capacity. Extra instances are dropped. */
@@ -137,6 +139,7 @@ export class Marks {
       iShape: 4,
       iColor: 4,
       iStyle: 2,
+      iNormal: 3,
     });
     const quad = new PlaneGeometry(2, 2);
     const glyphGeometry = new InstancedBufferGeometry();
@@ -189,6 +192,8 @@ export class Marks {
     const s = this.hoops.array(3);
     s[i * 2] = style.billboard ? 1 : 0;
     s[i * 2 + 1] = style.turn ?? 0;
+    const { x: nx, y: ny, z: nz } = style.normal ?? { x: 0, y: 0, z: 0 };
+    put3(this.hoops.array(4), i, nx, ny, nz);
   }
 
   /** Icon at a world position. `size` is its half size in cu, kept between two pixel sizes. */
