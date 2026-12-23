@@ -4,7 +4,7 @@ import { C_SU, DT, ShipMode } from '@/contracts';
 import { betaOfP, slingGain, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, VX, VY, X, Y } from './bodies';
 import { fxBlackHole, fxEmpty, fxSunlike } from './fixtures';
-import { releasePreview } from './motion';
+import { refreshRelease, releasePreview } from './motion';
 import { clone, type SimState } from './state';
 import { arena, BALANCE, BOOST, COAST, fly, HOLD, LOCKED, launch, only, place } from './test-kit';
 import { type ReelInput, reelTuning } from './v7';
@@ -471,6 +471,16 @@ describe('reeling in', () => {
     expect(kept).toBeCloseTo(keep * held.windUp, 9);
     expect(out.dw).toBeCloseTo(after.w - held.tWIn, 9);
     expect([held.w, held.bearing]).toEqual([out.w, out.bearing]);
+  });
+
+  it('a ship braked to less than its wind-up leaves no faster than it spins', () => {
+    const s = place(launch(arena(HANDLE), 1, { ...FREE_LINE, windMul: 5 }), 48, 0, 0, 0.12);
+    fly(s, 300, HOLD);
+    s.tWRel = s.windUp / 2;
+    s.tWIn = 0;
+    refreshRelease(s);
+    fly(s, 1, COAST);
+    expect(Math.hypot(s.px, s.py)).toBeLessThanOrEqual(Math.sinh(s.tWRel) + 1e-12);
   });
 
   it('an overheated line keeps no wind-up', () => {
