@@ -32,6 +32,15 @@ describe('prompts', () => {
     expect(rock(coach, true, false)).toBe(null);
   });
 
+  it('go soon after the way is clear, and stay the same prompt while the reason flickers', () => {
+    const coach = new Coach();
+    expect(rock(coach, true)).toBe('dodge');
+    expect(rock(coach, false, true, 0.2)).toBe('dodge');
+    expect(rock(coach, false, true, 0.2)).toBe(null);
+    expect(rock(coach, true)).toBe('dodge');
+    expect(coach.shown).toBe(1);
+  });
+
   it('name the stall when the engine alone is too late, but a rock comes first', () => {
     const coach = new Coach();
     expect(comes(coach, false, true)).toBe('stall');

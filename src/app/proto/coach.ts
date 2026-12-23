@@ -7,7 +7,8 @@ const TUNING = {
   times: 3,
   /** A move that the player has done so often needs no more prompts. */
   known: 2,
-  /** Seconds without its reason after which a prompt may come again. The reason itself flickers. */
+  /** Seconds without its reason after which a prompt goes, and after which it may come again as a new one. */
+  gone: 0.3,
   gap: 0.6,
   /** Drills: slower than this the ship has stopped, cu/s. */
   stopped: 30,
@@ -37,18 +38,21 @@ class Prompt {
   private given = 0;
   private done = 0;
   private quietFor = Number.POSITIVE_INFINITY;
+  /** It has been given for the need that there is, which may flicker. */
+  private isOpen = false;
   isUp = false;
 
   /** Returns true when it has just come up. */
   update(isNeeded: boolean, isReady: boolean, dt: number): boolean {
     let isNew = false;
-    if (!isReady) this.isUp = false;
-    else if (isNeeded && !this.isUp && this.quietFor > TUNING.gap) {
-      isNew = this.isUp = this.given < TUNING.times && this.done < TUNING.known;
+    if (this.quietFor > TUNING.gap) this.isOpen = false;
+    if (isNeeded && isReady && !this.isOpen && this.quietFor > TUNING.gap) {
+      isNew = this.isOpen = this.given < TUNING.times && this.done < TUNING.known;
       if (isNew) this.given += 1;
     }
     this.quietFor = isNeeded ? 0 : this.quietFor + dt;
-    if (this.quietFor > TUNING.gap) this.isUp = false;
+    if (!isReady) this.isOpen = false;
+    this.isUp = this.isOpen && this.quietFor <= TUNING.gone;
     return isNew;
   }
 
@@ -57,7 +61,7 @@ class Prompt {
   }
 
   newFlight(): void {
-    this.isUp = false;
+    this.isUp = this.isOpen = false;
     this.quietFor = Number.POSITIVE_INFINITY;
   }
 }

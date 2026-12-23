@@ -86,9 +86,11 @@ type Keeled = Pick<momentum.FlightState, 'keelOpen'> & {
   tuning?: Pick<momentum.FlightTuning, 'keelBite'>;
 };
 
+/** Whether the ship has a keel at all, out or folded. */
+export const hasKeel = ({ tuning }: Readonly<Keeled>): boolean => tuning?.keelBite !== 0;
+
 /** How far the keel is out, 0 to 1. The model opens and folds it also on a ship that has none, where it does nothing. */
-export const keelOut = ({ keelOpen, tuning }: Readonly<Keeled>): number =>
-  tuning?.keelBite === 0 ? 0 : keelOpen;
+export const keelOut = (s: Readonly<Keeled>): number => (hasKeel(s) ? s.keelOpen : 0);
 
 export class Keel {
   readonly object = new Group();

@@ -35,7 +35,7 @@ import { type GhostShip, GhostShips } from './ghosts';
 import { Haze } from './haze';
 import { FlightHud } from './hud';
 import { Hulls } from './hulls';
-import { Keel, keelOut } from './keel';
+import { hasKeel, Keel, keelOut } from './keel';
 import { Labels, signFont } from './labels';
 import { LandmarkStar, landmarkOf } from './landmark';
 import { LandmarkBody } from './landmark-body';
@@ -321,6 +321,7 @@ export function createFlightView(host: ViewHost): FlightView {
       const ring = ringAt(leg, lock);
       target.set(ring.x, ring.y, -ring.z);
       chase.floor = (worldIsDown && parts.world?.floorAt(pose.position)) || null;
+      chase.isSwinging = curr.sling !== null && hasKeel(curr);
       chase.update(pose, target, dt, time, ctx.quality.shake);
 
       // The sky bends along the stream that carries everything, not along the ship's own way in it.

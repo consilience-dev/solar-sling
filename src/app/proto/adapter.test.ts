@@ -4,6 +4,7 @@ import { noHands } from '../controls/input';
 import {
   buildCourse,
   CORNER_AT,
+  canSling,
   chooseCourse,
   courseFor,
   courseOf,
@@ -100,6 +101,31 @@ describe('free flight', () => {
     expect(s.fuel).toBe(tuning.maxFuel);
     expect(s.w).toBe(0.8);
     expect(s.boostCharges).toBeGreaterThan(0);
+  });
+});
+
+describe('the offer of the sling', () => {
+  const at = (speed: number, fuel = 100, tuning: Partial<momentum.FlightTuning> = {}): boolean => {
+    const s = momentum.createFlight(courseFor(FREE_FLIGHT, 1), 0.8, {
+      ...momentum.FLIGHT_TUNING,
+      ...tuning,
+    });
+    [s.vx, s.vy, s.vz] = [s.gas[0], s.gas[1], s.gas[2] - speed];
+    s.fuel = fuel;
+    return canSling(s);
+  };
+
+  it('comes only at a speed at which the line holds', () => {
+    expect([20, 100, 340, 355, 450].map((speed) => at(speed))).toEqual([
+      false,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(at(340, 0)).toBe(false);
+    expect(at(340, 100, { slingPull: 500 })).toBe(false);
+    expect(at(100, 100, { slingPull: 0 })).toBe(false);
   });
 });
 

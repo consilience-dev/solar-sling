@@ -223,6 +223,9 @@ describe('ships with a keel and ships without', () => {
     expect(result).toMatchObject({ ok: true, isHere: false });
     expect(result.words).toBe('Zib is in the list. It is on course 2, in free flight, as before.');
     expect(made.rivals()).toHaveLength(3);
+    expect(made.paste(ghosts.writeRunCode(fly(140, undefined, COURSE, 'both'))!).words).toBe(
+      'Zib is in the list. It is on course 2, with the keel and the sling.',
+    );
     made.start(COURSE, without);
     expect(made.rivals().map(({ name }) => name)).toEqual(['Zib']);
   });

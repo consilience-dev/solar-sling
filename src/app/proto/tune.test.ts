@@ -72,6 +72,8 @@ describe('settings', () => {
     expect(tuning.slingPull).toBe(0);
     applySettings({ ...DEFAULTS, ship: 'sling' }, tuning);
     expect(tuning).toMatchObject({ keelBite: 0, slingPull: 1000 });
+    applySettings({ ...DEFAULTS, ship: 'both' }, tuning);
+    expect(tuning).toMatchObject({ keelBite: 300, slingPull: 1000 });
     expect(cleanSettings({ ship: 'sling' }).ship).toBe('sling');
     expect(cleanSettings({ keel: false, keelBite: 200 })).toMatchObject({
       ship: 'free',

@@ -94,7 +94,7 @@ const TUNING = {
   stall: { from: 9, to: 2.7, widthPx: 5, inner: 0.35 },
   /** Rocks that the present drift leads into, within this many seconds. */
   threat: {
-    seconds: 2,
+    seconds: 1.5,
     margin: 5,
     widthPx: 4.5,
     urgent: 0.9,

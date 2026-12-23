@@ -257,6 +257,32 @@ describe('cameras', () => {
     }
   });
 
+  it('keeps up with a nose that goes round on the sling, and calms down half a second after', () => {
+    const behind = (isSwinging: boolean, after = 0): number => {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.mode = 'free';
+      chase.isSwinging = isSwinging;
+      const pose = flying(at(0, 0, -305));
+      const goRound = (frames: number) => {
+        for (let i = 0; i < frames; i++) {
+          // 145 degrees a second, which is a swing at 305 cu/s.
+          pose.nose.applyAxisAngle(at(0, 1, 0), (145 * Math.PI) / 180 / 60);
+          pose.velocity.copy(pose.nose).multiplyScalar(305);
+          run(chase, pose, at(0, 0, -900), 1 / 60);
+        }
+      };
+      goRound(90);
+      chase.isSwinging = false;
+      goRound(after);
+      return (look(cam).angleTo(pose.nose) * 180) / Math.PI;
+    };
+    const usual = behind(false);
+    expect(behind(true)).toBeLessThan(0.6 * usual);
+    expect(behind(true, 20)).toBeLessThan(0.6 * usual);
+    expect(behind(true, 90)).toBeGreaterThan(0.9 * usual);
+  });
+
   it('has the roof at the top of the screen once the ship is steady, whichever way it turned round', () => {
     for (const turned of ['pitch', 'yaw', 'roll'] as const) {
       const cam = camera();

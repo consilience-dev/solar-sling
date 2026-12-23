@@ -18,7 +18,16 @@ import {
   padPreset,
 } from '../controls/bindings';
 import type { Device, Engine } from '../controls/input';
-import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor, isShip, type Ship } from './commands';
+import {
+  AGAIN_BUTTON,
+  COMMANDS,
+  canBeAgain,
+  commandsFor,
+  hasKeel,
+  hasSling,
+  isShip,
+  type Ship,
+} from './commands';
 
 /**
  * RocketSim's CAR_TORQUE_SCALE, which turns its CAR_AIR_CONTROL_TORQUE and CAR_AIR_CONTROL_DAMPING into
@@ -379,6 +388,7 @@ export const SLIDERS: readonly Slider[] = [
     max: 0.1,
     step: 0.01,
   },
+  cameraSlider('swingSeconds', 'Swing follow', 'seconds, the same while you swing on the sling'),
   cameraSlider('noseSeconds', 'Free camera follows the nose in', 'seconds, lower is closer'),
   cameraSlider('swivelSpeed', 'Swivel speed', 'how fast the right stick looks around'),
   cameraSlider('fov', 'Field of view', 'degrees from side to side'),
@@ -529,8 +539,8 @@ export function applySettings(
   const before = { ...tuning };
   tuning.thrust = settings.thrust;
   tuning.turnScale = settings.turn;
-  tuning.keelBite = settings.ship === 'keel' ? settings.keelBite : 0;
-  tuning.slingPull = settings.ship === 'sling' ? settings.slingPull : 0;
+  tuning.keelBite = hasKeel(settings.ship) ? settings.keelBite : 0;
+  tuning.slingPull = hasSling(settings.ship) ? settings.slingPull : 0;
   const { torque, damping, rollHeld } = TUNING.turning[turningFor(settings, device)];
   tuning.pitchTorque = torque[0]!;
   tuning.yawTorque = torque[1]!;

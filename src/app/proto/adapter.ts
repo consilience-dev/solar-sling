@@ -54,20 +54,14 @@ function openSpace(density: number): momentum.FlightLeg {
   return { ...map, gates: [], wisps: [], orbs: [], destination };
 }
 
-/** Whether a press now would throw the sling. */
-export const canSling = ({
-  tuning,
-  sling,
-  slingWait,
-  gas,
-  isDry,
-  ...s
-}: Readonly<Flight>): boolean =>
-  tuning.slingPull > 0 &&
-  sling === null &&
-  slingWait <= 0 &&
-  !isDry &&
-  Math.hypot(s.vx - gas[0], s.vy - gas[1], s.vz - gas[2]) >= tuning.slingLeast;
+/** Whether a press now would throw a sling whose line holds, which takes no speed. A faster ship makes it pay out. */
+export function canSling(s: Readonly<Flight>): boolean {
+  const { slingPull, slingDry, slingLeast, slingReach } = s.tuning;
+  if (slingPull <= 0 || s.sling || s.slingWait > 0) return false;
+  const speed = Math.hypot(s.vx - s.gas[0], s.vy - s.gas[1], s.vz - s.gas[2]);
+  const most = s.fuel > 0 ? slingPull : slingDry;
+  return speed >= slingLeast && (speed * speed) / slingReach <= most;
+}
 
 /** In free flight nothing runs out, so that a pilot can try things for as long as they like. */
 export function keepFresh(s: Flight): void {

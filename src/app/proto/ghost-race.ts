@@ -65,7 +65,7 @@ const shipOf = ({
   keelBite,
   slingPull,
 }: Pick<momentum.FlightTuning, 'keelBite' | 'slingPull'>): Ship =>
-  keelBite > 0 ? 'keel' : slingPull > 0 ? 'sling' : 'free';
+  keelBite > 0 ? (slingPull > 0 ? 'both' : 'keel') : slingPull > 0 ? 'sling' : 'free';
 
 function shipOfRun({ rules }: Readonly<ghosts.GhostRun>): Ship {
   const settings = new Map(rules.settings);
@@ -78,6 +78,7 @@ const SHIP_WORDS: Readonly<Record<Ship, string>> = {
   sling: ', in free flight with the sling',
   keel: ', with the keel',
   free: ', in free flight, as before',
+  both: ', with the keel and the sling',
 };
 
 /** What is known of one course, flown with one of the ships, for as long as the page is open. */

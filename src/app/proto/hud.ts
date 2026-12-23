@@ -22,7 +22,15 @@ import {
 } from '../controls/bindings';
 import type { Device, Engine, PadStatus } from '../controls/input';
 import type { Drills, Move } from './coach';
-import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor, SHIPS, type Ship } from './commands';
+import {
+  AGAIN_BUTTON,
+  COMMANDS,
+  canBeAgain,
+  commandsFor,
+  hasKeel,
+  SHIPS,
+  type Ship,
+} from './commands';
 import { DelayPanel } from './delay-panel';
 import { type Child, el } from './dom';
 import type { RivalLine } from './ghost-race';
@@ -60,9 +68,15 @@ const SHIP_NAMES: Readonly<Record<Ship, string>> = {
   sling: 'Free flight with the sling',
   keel: 'With the keel',
   free: 'Free flight, as before',
+  both: 'Keel and sling',
 };
 /** What the button to slide free or to swing does on each ship. The third has no use for it. */
-const HELD: Readonly<Record<Ship, string | null>> = { sling: SWING, keel: DRIFT, free: null };
+const HELD: Readonly<Record<Ship, string | null>> = {
+  sling: SWING,
+  keel: DRIFT,
+  free: null,
+  both: SWING,
+};
 
 function keyboardRows({ engine, keys, invertPitch, ship }: Readonly<Settings>): Row[] {
   const caps = (...actions: KeyAction[]): Cap[] => actions.flatMap((a) => capsOf(keys[a]));
@@ -354,6 +368,12 @@ export class Hud {
     return now < this.lineUntil ? [this.line] : null;
   }
 
+  /** The player chose another ship in the middle of a flight. */
+  nextShip(ship: Ship, now: number): void {
+    const button = this.startsOver().replace(' starts over', ' starts it');
+    this.toast(`Next flight: ${SHIP_NAMES[ship]}. ${button}`, now);
+  }
+
   /** How the player gives up a flight that has gone wrong, with the button of the device in use. */
   startsOver(): string {
     const { againButton } = this.settings;
@@ -397,6 +417,16 @@ export class Hud {
       line(done.drift, 'Hold ', this.capOf('drift'), ' to slide free, and turn the nose meanwhile'),
       stop,
     ];
+    const withBoth = [
+      withKeel[0]!,
+      line(
+        done.swing,
+        `Hold ${isPad ? 'the stick' : 'a turn key'} where you want to go, and hold `,
+        this.capOf('drift'),
+        ' to swing round an anchor. It turns sharper than the keel',
+      ),
+      stop,
+    ];
     const withSling = [
       line(
         done.swing,
@@ -426,14 +456,14 @@ export class Hud {
       el(
         'ul',
         '',
-        ...{ sling: withSling, keel: withKeel, free: without }[this.settings.ship],
+        ...{ sling: withSling, keel: withKeel, free: without, both: withBoth }[this.settings.ship],
         line(done.skim, 'Pass close by a rock, belly first, to get the dodge back'),
         line(done.row, 'Take a whole row of pickups that you meet from the side'),
       ),
       el(
         'p',
         'small',
-        `The dodge comes back as you fly, sooner the faster you are${this.settings.ship === 'keel' ? ', and when the keel brakes' : ''}.`,
+        `The dodge comes back as you fly, sooner the faster you are${hasKeel(this.settings.ship) ? ', and when the keel brakes' : ''}.`,
       ),
       this.small('Try the row', () => this.actions.row()),
     );
@@ -458,7 +488,7 @@ export class Hud {
       el(
         'p',
         '',
-        this.settings.ship === 'keel'
+        hasKeel(this.settings.ship)
           ? 'You drift across the row. Begin to turn well before the first pickup, and the ship comes round into the row. Or use a move:'
           : 'You drift across the row. Turning the nose along it is not enough.',
       ),
@@ -656,6 +686,7 @@ export class Hud {
       sling: `The ship keeps its drift. Hold ${this.nameOf('drift')} to swing round an anchor without losing speed, and let go to fly on.`,
       keel: `The ship goes where its nose points, and a turn keeps your speed. Hold ${isPad ? 'the stick over' : 'a turn key'} to fly a circle.`,
       free: 'The ship keeps its drift wherever the nose points. Only the engine, a dodge or a stall changes it.',
+      both: `The ship goes where its nose points. For a sharper turn hold ${isPad ? 'the stick' : 'a turn key'} that way and hold ${this.nameOf('drift')}: it swings round an anchor and keeps its speed.`,
     }[ship];
     return [
       el('div', 'choice', ...SHIPS.map(pick)),
