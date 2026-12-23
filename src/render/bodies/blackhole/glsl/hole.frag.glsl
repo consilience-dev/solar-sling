@@ -27,6 +27,8 @@ in vec3 vApparent;
 out vec4 outColor;
 
 const float FAR_PLANE = 1e4;
+const int CALM_TAPS = 8;
+const float CALM_REACH = 4.0; // pixels, wider than a small star
 #ifdef THICK
 const float RING_COVER = 0.85;
 #else
@@ -268,10 +270,28 @@ void main() {
   if (uKeepNow && behind > 0.0) {
     // Zones, ships and planets drawn since the sky do not bend. Split them into light they added
     // and light they blocked, and apply both to the bent sky.
-    vec2 here = gl_FragCoord.xy / vec2(textureSize(uScreen, 0));
-    vec3 plain = textureLod(uScreen, here, 0.0).rgb;
-    vec3 now = textureLod(uNow, here, 0.0).rgb;
+    ivec2 here = ivec2(gl_FragCoord.xy);
+    ivec2 last = textureSize(uScreen, 0) - 1;
+    vec3 plain = texelFetch(uScreen, here, 0).rgb;
+    vec3 now = texelFetch(uNow, here, 0).rgb;
+    // A star here has already been bent away, so its brightness says nothing about what covers this
+    // pixel. Read the cover from the darkest covered sky close by instead.
+    vec3 calm = plain;
+    vec3 calmNow = now;
+    for (int i = 0; i < CALM_TAPS && now != plain; i++) {
+      float turn = 6.2831853 * float(i) / float(CALM_TAPS);
+      ivec2 near = clamp(here + ivec2(round(CALM_REACH * vec2(cos(turn), sin(turn)))), ivec2(0), last);
+      vec3 tap = texelFetch(uScreen, near, 0).rgb;
+      vec3 tapNow = texelFetch(uNow, near, 0).rgb;
+      if (tapNow != tap && dot(tap, vec3(1.0)) < dot(calm, vec3(1.0))) {
+        calm = tap;
+        calmNow = tapNow;
+      }
+    }
     const float DIM = 1e-3;
+    float star = smoothstep(1.3, 2.0, (dot(plain, vec3(1.0)) + DIM) / (dot(calm, vec3(1.0)) + DIM));
+    plain = mix(plain, calm, star);
+    now = mix(now, calmNow, star);
     sky = sky * min((now + DIM) / (plain + DIM), 1.0) + max(now - plain, 0.0) * open;
   }
 

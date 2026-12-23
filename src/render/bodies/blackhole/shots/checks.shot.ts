@@ -234,12 +234,28 @@ const bystanders: ShotDef = {
       new MeshBasicMaterial({ ...flat, color: new Color(3, 0, 0), opacity: 0.5 }),
     );
     zone.position.z = -5;
+    const waveAt = { inner: 6.2, outer: 7.1, glow: 0.4 };
+    const wave = new Mesh(
+      new RingGeometry(waveAt.inner, waveAt.outer, 128),
+      new MeshBasicMaterial({ ...flat, color: new Color(0, 0, 1), opacity: waveAt.glow }),
+    );
+    wave.position.z = -5;
     const ship = new Mesh(
       new SphereGeometry(0.7, 24, 16),
       new MeshBasicMaterial({ color: new Color(0, 3, 0) }),
     );
     ship.position.set(5.4, 0, 10);
-    stage.scene.add(zone, ship);
+    stage.scene.add(zone, wave, ship);
+    // Bright stars behind the wave, part of the sky and so bent away from where they were drawn.
+    const starAt = { count: 24, radius: 6.65, size: 0.14, light: 4 };
+    const starLook = new MeshBasicMaterial({ color: new Color().setScalar(starAt.light) });
+    for (let i = 0; i < starAt.count; i++) {
+      const star = new Mesh(new SphereGeometry(starAt.size / 2, 8, 6), starLook);
+      const turn = (2 * Math.PI * i) / starAt.count;
+      star.position.set(starAt.radius * Math.cos(turn), starAt.radius * Math.sin(turn), -20);
+      star.renderOrder = -900;
+      stage.scene.add(star);
+    }
     stage.add({ ...STELLAR, disk: null, spin: 0 });
     stage.update(0, 0);
     const at = readHdr(shot, stage);
@@ -248,6 +264,7 @@ const bystanders: ShotDef = {
     let strayZone = 0;
     let strayShip = 0;
     let lostZone = 0;
+    let specks = 0;
     let broken = 0;
     for (let y = 0; y < shot.height; y++) {
       for (let x = 0; x < shot.width; x++) {
@@ -260,13 +277,16 @@ const bystanders: ShotDef = {
         const isRed = r > 0.7 && r > 3 * Math.max(g, b);
         if (isRed && (d < zoneAt.inner - slack || d > zoneAt.outer + slack)) strayZone++;
         if (!(r > 1.2) && d > zoneAt.inner + slack && d < zoneAt.outer - slack) lostZone++;
+        // The wave adds the same light everywhere. A bright sky hides part of it, a hole in it is a bug.
+        const inWave = d > waveAt.inner + slack && d < waveAt.outer - slack;
+        if (inWave && b < 0.6 * waveAt.glow) specks++;
         if (g > 0.7 && g > 3 * Math.max(r, b) && toShip > 0.7 + slack) strayShip++;
       }
     }
-    Object.assign(shot.ui.dataset, { strayZone, strayShip, lostZone, broken });
-    if (strayZone + strayShip + lostZone + broken > 0)
+    Object.assign(shot.ui.dataset, { strayZone, strayShip, lostZone, specks, broken });
+    if (strayZone + strayShip + lostZone + specks + broken > 0)
       throw new Error(
-        `pixels: ${strayZone} of bent zone, ${lostZone} of missing zone, ${strayShip} of ghost ship, ${broken} below zero`,
+        `pixels: ${strayZone} of bent zone, ${lostZone} of missing zone, ${strayShip} of ghost ship, ${specks} of dark specks, ${broken} below zero`,
       );
     shot.present(stage.scene, stage.camera);
   },
