@@ -35,7 +35,7 @@ describe('free flight', () => {
       told.push(...s.events.map((e) => e.type));
       if (told.length === 1) expect(s.dodgeReady).toBe(1);
     }
-    expect(told.slice(0, 3)).toEqual(['pass', 'target', 'surface']);
+    expect(told.slice(0, 3)).toEqual(['pass', 'target', 'crash']);
     expect(s.seconds).toBeCloseTo(200, 6);
   });
 });

@@ -40,6 +40,7 @@ export function predictPath(s: Readonly<Visitor>, seconds: number): PathPoint[] 
     gateTaken: s.gateTaken.slice(),
     rockHit: s.rockHit.slice(),
     skimmed: s.skimmed.slice(),
+    glided: s.glided.slice(),
   };
   const place = (steps: number): PathPoint => {
     return { x: ahead.x, y: ahead.y, z: ahead.z, seconds: steps * STEP_SECONDS };
@@ -50,7 +51,7 @@ export function predictPath(s: Readonly<Visitor>, seconds: number): PathPoint[] 
   let isOver = false;
   for (let i = 1; i <= steps && !isOver; i++) {
     const from = flyMap(ahead, hands, ({ type }) => {
-      if (type === 'surface') isOver = true;
+      if (type === 'crash') isOver = true;
     });
     if (isThrough(ahead, from, s.leg.destination)) isOver = true;
     if (isOver || i === steps || i % TUNING.every === 0) path.push(place(i));

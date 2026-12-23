@@ -41,10 +41,18 @@ export interface Ship {
   braking: boolean;
   /** The one charge that a dodge or a stall spends: 1 is ready, and less is how much of it has come back. */
   dodgeReady: number;
+  /** The surface that the ship glides on, or -1, and for how many seconds it has. */
+  gliding: number;
+  glideTime: number;
+  /** How far the field under the belly is pressed in, 0 to 1. */
+  fieldPress: number;
   /** Seconds left of a stall, 0 when there is none. The hang itself begins `stallDelay` after the press. */
   stall: number;
   /** Counts for the results. */
   dodges: number;
+  /** Landings on the field: absorbed, and thrown back unharmed. */
+  glides: number;
+  bounces: number;
   stalls: number;
   /** Speed that dodges and stalls have taken away, cu/s. */
   driftRemoved: number;
@@ -66,15 +74,21 @@ export interface Ship {
   /** Seconds left in which a dodge keeps the ship from harm. */
   dodgeSafe: number;
   boostWasDown: boolean;
+  /** What became of the landing that is going on, on which surface, and how fast the ship came in, cu/s. */
+  landing: 'none' | 'glide' | 'bounce' | 'through';
+  landed: number;
+  landedAt: number;
   /** The velocity that a stall leaves the ship with, set as its hang begins. */
   hangV: Dir;
 }
 
-/** What the ship itself does. `dodgeReady`: the charge came back by distance flown. `empty`: the fuel is gone. */
+/** What the ship itself does. `dodgeReady`: the charge came back by distance flown. `empty`: the fuel is gone.
+ * `glide`: it has glided for `glideSeconds`. `bounce`: its field threw it back. */
 export type ShipEvent =
   | { type: 'boost'; x: number; y: number; z: number }
   | { type: 'dodge'; x: number; y: number; z: number; removed: number }
   | { type: 'stall'; x: number; y: number; z: number }
+  | { type: 'glide' | 'bounce'; surface: number; x: number; y: number; z: number }
   | { type: 'dodgeEmpty' }
   | { type: 'dodgeReady' }
   | { type: 'empty' };
@@ -178,6 +192,23 @@ export interface ShipTuning {
   dodgeMinStick: number;
   /** The charge comes back after so many cu of path from where it was spent. 0: never. */
   dodgeDistance: number;
+  /**
+   * The field under the belly meets a surface so many cu from the middle of the ship, when the belly faces it within
+   * `fieldCone` degrees. It pushes away evenly harder up to `fieldForce`, cu/s², at the surface.
+   */
+  fieldReach: number;
+  fieldCone: number;
+  fieldForce: number;
+  /**
+   * A ship that comes in slower than `fieldSoft`, cu/s, glides. Up to `fieldHard` it bounces off, with `fieldBounce`
+   * of that speed. Faster than that it goes through the field.
+   */
+  fieldSoft: number;
+  fieldHard: number;
+  fieldBounce: number;
+  /** The share of its speed that a glide costs, per second, and how long one lasts before it counts, s. */
+  glideDrag: number;
+  glideSeconds: number;
   /** Seconds without harm at the start of a dodge. */
   dodgeSafeSeconds: number;
   /** A stall lasts so many seconds from the press, and only waits for the first `stallDelay` of them. */
