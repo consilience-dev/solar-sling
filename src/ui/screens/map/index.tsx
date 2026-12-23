@@ -15,6 +15,7 @@ import { Screen } from '../../components/controls';
 import { BurgerIcon, RESOURCE_ICON } from '../../components/icons';
 import { useStore } from '../../context';
 import { formatBeta, fraction } from '../../format';
+import { stopsText } from '../../journey';
 import { prepare, SystemMark } from './art';
 import { Loot, Pips, SystemCard } from './card';
 import { paintGalaxy, regionColour } from './galaxy-paint';
@@ -373,7 +374,9 @@ function Marker({
     return (
       <div class="map-node map-goal" style={style}>
         <BurgerIcon />
-        <span class="map-goal-label">{DINER}</span>
+        <span class="map-goal-label">
+          {DINER} <small>{stopsText(run.layer, map.layers.length - 1)}</small>
+        </span>
       </div>
     );
   }

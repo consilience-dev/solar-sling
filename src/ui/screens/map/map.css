@@ -474,6 +474,13 @@
   transition: opacity calc(var(--t-leave) * 0.45) ease-in calc(var(--t-leave) * 0.55);
 }
 
+.map-goal-label small {
+  margin-left: var(--s-1);
+  font-size: var(--fs-12);
+  font-style: normal;
+  font-weight: 650;
+}
+
 /* Header and stores */
 .map-header {
   position: absolute;

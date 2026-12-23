@@ -26,6 +26,7 @@ import {
   formatRations,
   fraction,
 } from '../format';
+import { RouteStrip } from '../journey';
 
 const TUNING = {
   /** Right end of the speed bar. */
@@ -119,6 +120,7 @@ function NamesBlock() {
           rings
         </p>
       )}
+      <RouteStrip />
     </section>
   );
 }
@@ -155,7 +157,7 @@ function JourneyBlock() {
         <p class="hud-distance">
           <span class="ui-num hud-large">{distance}</span> <span class="hud-unit">ly</span>
         </p>
-        <p class="hud-label">to Sgr A*</p>
+        <p class="hud-label">to the Diner</p>
         <dl class="hud-clocks">
           {cruising && (
             <>

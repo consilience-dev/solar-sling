@@ -6,6 +6,7 @@ import { derive } from '@/core';
 import { Button, Panel, Screen } from '../../components/controls';
 import { HexNutIcon, StarIcon } from '../../components/icons';
 import { useStore } from '../../context';
+import { RouteStrip } from '../../journey';
 import { Backdrop } from '../../paint/backdrop';
 import { canBuy, OfferCard } from './card';
 import { type Remark, remarkOn } from './remarks';
@@ -115,6 +116,16 @@ function Reroll({ run, offer }: Pick<OfferProps, 'run' | 'offer'>) {
   );
 }
 
+/** What the ship carries, and how far it still has to go. */
+function OfferSide({ run }: { run: RunState }) {
+  return (
+    <div class="offer-side">
+      <Purse run={run} />
+      <RouteStrip />
+    </div>
+  );
+}
+
 function PickOne({ run, offer, remark, choose }: OfferProps) {
   const stage = run.history.at(-1);
   const { map } = useStore().data.value;
@@ -136,7 +147,7 @@ function PickOne({ run, offer, remark, choose }: OfferProps) {
           </h2>
           <p>{subtitle}</p>
         </div>
-        <Purse run={run} />
+        <OfferSide run={run} />
       </header>
       {stage && (
         <section class="offer-report">
@@ -195,7 +206,7 @@ function Kiosk({ run, offer, remark, choose }: OfferProps) {
       <div class="kiosk-awning" aria-hidden="true" />
       <header class="offer-head">
         <h2 class="ui-heading">{UI.upgrade.kioskTitle}</h2>
-        <Purse run={run} />
+        <OfferSide run={run} />
       </header>
       <div class="kiosk-talk">
         {isGift && <DoggyBag snacks={doggyBag.value} />}

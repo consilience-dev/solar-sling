@@ -2,11 +2,12 @@ import './title.css';
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { SCHOOL, UI } from '@/content';
-import type { RunState } from '@/contracts';
+import type { RunState, UiActions } from '@/contracts';
 import { Button, Panel, Screen } from '../../components/controls';
 import { type Choice, ChoiceField } from '../../components/fields';
 import { Logo } from '../../components/logo';
 import { useOverlay, useStore } from '../../context';
+import { GoalCard } from '../../journey';
 import { parseSeed } from './seed';
 
 type Config = RunState['config'];
@@ -45,15 +46,25 @@ export function TitleScreen() {
   const difficulty = useSignal<Config['difficulty']>('main');
   const length = useSignal<Config['length']>('full');
   const seed = useSignal('');
+  /** The run that waits behind the goal card. */
+  const waiting = useSignal<Parameters<UiActions['startRun']>[0] | null>(null);
   const isOpen = saved?.run.value != null;
 
-  const start = (daily: boolean) =>
-    actions.startRun({
+  const start = (daily: boolean) => {
+    waiting.value = {
       seed: daily ? null : parseSeed(seed.value),
       difficulty: difficulty.value,
       length: length.value,
       daily,
-    });
+    };
+  };
+  const config = waiting.value;
+  if (config) {
+    const back = () => {
+      waiting.value = null;
+    };
+    return <GoalCard onGo={() => actions.startRun(config)} onBack={back} />;
+  }
 
   return (
     // Nothing lies behind the title, so backing out does nothing.

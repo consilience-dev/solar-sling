@@ -23,6 +23,7 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
     s.tutorial = createMockTutorial();
     return undefined;
   },
+  goal: () => undefined,
   settings: () => 'settings',
   ...ARRIVAL_PREVIEWS,
   ...CODEX_PREVIEWS,
@@ -216,6 +217,7 @@ window.addEventListener('resize', () => paintBackdrop(canvas));
 const store = createMockStore();
 const overlay = setup(store);
 mountUi(ui, store, { overlay });
+if (name === 'goal') document.querySelector<HTMLElement>('.title-start')?.click();
 await document.fonts.ready;
 // The galaxy map paints itself over several frames.
 while (document.querySelector('.map-galaxy:not([data-painted]), .map-art:not([data-painted])'))
