@@ -1,0 +1,122 @@
+import type { Lesson } from '@/ui/guide';
+
+/** What the page can be asked to point at. */
+export type Spot =
+  | 'world'
+  | 'number'
+  | 'ladder'
+  | 'star'
+  | 'drops'
+  | 'fuelArc'
+  | 'orb'
+  | 'boostArc'
+  | 'gate'
+  | 'circle';
+
+/** Names of the keys on the device last used. */
+export interface KeyNames {
+  hold: string;
+  boost: string;
+  steer: string;
+}
+
+export type LessonId =
+  'hold' | 'release' | 'ladder' | 'blocked' | 'fuel' | 'orb' | 'boost' | 'gate';
+
+/** The plan's first seven lessons, in its words. Boost takes two stops: at the orb, and on the next line. */
+export const makeLessons = (
+  keys: () => KeyNames,
+): (Lesson & { id: LessonId; pointAt: readonly Spot[] })[] => [
+  {
+    id: 'hold',
+    text: 'Hold to grab it.',
+    verb: 'Hold',
+    key: () => keys().hold,
+    until: { action: 'hold' },
+    pointAt: ['world'],
+  },
+  {
+    id: 'release',
+    text: 'Watch your speed climb. Let go before the line snaps.',
+    verb: 'Let go of',
+    key: () => keys().hold,
+    until: { action: 'release' },
+    pointAt: ['number', 'circle'],
+  },
+  {
+    id: 'ladder',
+    text: 'This bar is your goal: light speed.',
+    until: { key: true },
+    pointAt: ['ladder'],
+  },
+  {
+    id: 'blocked',
+    text: 'You cannot fly straight through. Sling around.',
+    until: { key: true },
+    pointAt: ['star'],
+  },
+  {
+    id: 'fuel',
+    text: () => `Blue drops are fuel. Fuel steers, with ${keys().steer}.`,
+    until: { key: true },
+    pointAt: ['drops', 'fuelArc'],
+  },
+  { id: 'orb', text: 'Yellow is boost.', until: { key: true }, pointAt: ['orb', 'boostArc'] },
+  {
+    id: 'boost',
+    text: 'Press it on the line to wind faster.',
+    key: () => keys().boost,
+    until: { action: 'boost' },
+    pointAt: ['boostArc'],
+  },
+  {
+    id: 'gate',
+    text: 'Leave through the gate. Faster out than in earns stars.',
+    until: { key: true },
+    pointAt: ['gate'],
+  },
+];
+
+/** What decides which lesson is due. */
+export interface Moment {
+  held: boolean;
+  /** A world can be grabbed right now. */
+  inReach: boolean;
+  /** Red, and flying toward the bright window. */
+  ripe: boolean;
+  /** Gold or later: the line has wound for a moment. */
+  winding: boolean;
+  /** Seconds in free flight since the last release that paid, or null before the first. */
+  sinceSling: number | null;
+  /** Seconds since the last lesson closed. */
+  quiet: number;
+  boostLeft: boolean;
+  sees: Record<'star' | 'drops' | 'orb' | 'gate', boolean>;
+}
+
+const TUNING = {
+  /** A sling is seen to its end before the next stop. */
+  afterSling: 1.1,
+  /** Least seconds of play between two stops. */
+  quiet: 1.6,
+};
+
+/** The lesson this moment is right for, or null. Each comes when its thing first matters and is on the screen. */
+export function lessonDue(m: Moment, given: ReadonlySet<LessonId>): LessonId | null {
+  const need = (id: LessonId) => !given.has(id);
+  if (need('hold')) return !m.held && m.inReach ? 'hold' : null;
+  if (need('release')) return m.held && m.ripe ? 'release' : null;
+  if (m.held) {
+    const due = need('boost') && !need('orb') && m.winding && m.boostLeft;
+    return due && m.quiet > TUNING.quiet / 4 ? 'boost' : null;
+  }
+  if (m.sinceSling === null || m.sinceSling < TUNING.afterSling) return null;
+  if (need('ladder')) return 'ladder';
+  // A world in reach is for grabbing, not for reading.
+  if (m.quiet < TUNING.quiet || m.inReach) return null;
+  if (need('blocked') && m.sees.star) return 'blocked';
+  if (need('fuel') && m.sees.drops) return 'fuel';
+  if (need('orb') && m.sees.orb) return 'orb';
+  if (need('gate') && m.sees.gate) return 'gate';
+  return null;
+}
