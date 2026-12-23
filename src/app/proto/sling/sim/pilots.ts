@@ -11,10 +11,11 @@ import { step } from './step';
  * - straight: never holds, never steers.
  * - blind: lets go at any moment in gold or red and never steers.
  * - casual: the same, but half the time waits for the window, and steers roughly.
+ * - green: lets go on green at MAX, never steers and never boosts.
  * - early: lets go on the first green after gold, and steers.
  * - sharp: lets go on green once at MAX, with boosts on the line, and steers.
  */
-export const PILOTS = ['straight', 'blind', 'casual', 'early', 'sharp'] as const;
+export const PILOTS = ['straight', 'blind', 'casual', 'green', 'early', 'sharp'] as const;
 export type Pilot = (typeof PILOTS)[number];
 
 const TUNING = {
@@ -128,10 +129,11 @@ export function flySystem(
       }
     } else if (pilot !== 'straight') {
       // Letting go of the key for a moment is what allows the next grab after a snap or a hit.
-      input.hold = !rest && (s.tethers < TUNING.enough || pilot === 'blind');
+      input.hold = !rest && (s.tethers < TUNING.enough || pilot === 'blind' || pilot === 'green');
       const off = wrapPi(target(s) - s.bearing);
       const slack = pilot === 'casual' ? casual.steerFrom : sharp.steerFrom;
-      if (pilot !== 'blind' && Math.abs(off) > slack) input.steer = clamp(off * 4, -1, 1);
+      if (pilot !== 'blind' && pilot !== 'green' && Math.abs(off) > slack)
+        input.steer = clamp(off * 4, -1, 1);
     }
     step(s, input);
     rest = false;

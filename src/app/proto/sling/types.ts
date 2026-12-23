@@ -121,7 +121,7 @@ export type ProtoEvent =
   | { type: 'fuelEmpty' }
   /** `rung` counts from 1 (90%) to 4 (99.99%). */
   | { type: 'rung'; rung: number }
-  /** The current at the rim has caught the ship and turns it back. */
+  /** The current at the rim has caught the ship and carries it to the gate. */
   | { type: 'rim' }
   | { type: 'gate'; stars: number; from: number; to: number }
   | { type: 'over' };
@@ -191,7 +191,7 @@ export interface ProtoState extends TransitState {
   rungs: number;
   /** 1 for every body that has paid. */
   used: Uint8Array;
-  /** True while the current at the rim turns the ship. */
+  /** True while the current at the rim carries the ship to the gate. Steering gets it out. */
   inRim: boolean;
   log: ProtoEvent[];
 }

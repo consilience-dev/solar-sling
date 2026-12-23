@@ -62,7 +62,7 @@ export function step(s: ProtoState, input: ProtoInput): void {
   if (s.outcome === null) {
     collect(s);
     countRungs(s);
-    if (s.mode === ShipMode.Free) meetRim(s);
+    if (s.mode === ShipMode.Free) meetRim(s, input.steer !== 0);
   }
   s.anchorWasDown = input.hold;
   s.boostWasDown = input.boost;
@@ -362,15 +362,16 @@ function fly(s: ProtoState, steer: number): void {
   s.y += cos(s.bearing) * move;
 }
 
-/** Through the gate, or turned back by the current. */
-function meetRim(s: ProtoState): void {
+/** Through the gate, or along the rim to it on the current. */
+function meetRim(s: ProtoState, steers: boolean): void {
   const { radius } = s.spec;
-  const { depth, turn } = TUNING.rim;
+  const { depth, turn, flow } = TUNING.rim;
   const { gate } = s.system;
   const d = hypot(s.x, s.y);
   const place = atan2(s.x, s.y);
   const outward = cos(s.bearing - place) > 0;
-  const inGate = Math.abs(wrapPi(place - gate.bearing)) <= gate.half;
+  const toGate = wrapPi(gate.bearing - place);
+  const inGate = Math.abs(toGate) <= gate.half;
   if (inGate && d >= radius && outward) {
     s.mode = ShipMode.Exited;
     s.outcome = 'exited';
@@ -379,17 +380,27 @@ function meetRim(s: ProtoState): void {
     s.events.push({ type: 'exit', bearing: s.bearing, w: s.w });
     return;
   }
-  const caught = !inGate && d > radius - depth && outward;
+  const near = d > radius - depth;
+  const caught = near && (s.inRim ? !steers || outward : outward && !inGate);
   if (caught && !s.inRim) s.log.push({ type: 'rim' });
   s.inRim = caught;
   if (caught) {
-    const off = wrapPi(s.bearing - place);
-    const push = Math.min(1, (d - radius + depth) / depth);
-    point(s, s.bearing + (off >= 0 ? 1 : -1) * turn * (0.5 + push) * DT);
+    // Along the middle of the current, and out as soon as the gate is there.
+    const side = toGate >= 0 ? 1 : -1;
+    const drift = clamp((d - radius + depth / 2) / depth, -0.5, 0.5);
+    const way = inGate ? place : place + side * (Math.PI / 2 + drift);
+    const off = wrapPi(way - s.bearing);
+    point(s, s.bearing + clamp(off, -turn * DT, turn * DT));
+    if (!inGate) {
+      const along = (side * flow * DT) / d;
+      s.x = d * sin(place + along);
+      s.y = d * cos(place + along);
+    }
   }
-  if (d > radius && !inGate) {
-    s.x *= radius / d;
-    s.y *= radius / d;
+  if (hypot(s.x, s.y) > radius && !inGate) {
+    const back = radius / hypot(s.x, s.y);
+    s.x *= back;
+    s.y *= back;
   }
 }
 

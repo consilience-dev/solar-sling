@@ -461,17 +461,35 @@ describe('the rim and the gate', () => {
     expect(leaveSystem(s)).toMatchObject({ system: 1, stars: [0], w: 0.31, fuel: 60 });
   });
 
-  it('turns the ship back everywhere else, at every speed and at no cost', () => {
+  it('carries a drifting ship out within 15 s of reaching the rim, at every speed and at no cost', () => {
     for (const w of [0.2, 1, 5]) {
-      const s = enterSystem(away(0.9), { ...newRun(), w });
-      const log = play(s, IDLE, 40, (q) => q.log.some((e) => e.type === 'rim'));
-      expect(only(log, 'rim')).toHaveLength(1);
-      play(s, IDLE, 1);
-      expect(s.outcome).toBeNull();
-      expect(Math.hypot(s.x, s.y)).toBeLessThan(s.spec.radius);
-      expect(s.w).toBe(w);
-      expect(s.res.hull).toBe(4);
+      for (const bearing of [-1.4, 0.9, 1.5]) {
+        const s = enterSystem(away(bearing), { ...newRun(), w });
+        play(s, IDLE, 40, (q) => q.log.some((e) => e.type === 'rim'));
+        expect(s.inRim).toBe(true);
+        let farthest = 0;
+        play(s, IDLE, 15, (q) => {
+          farthest = Math.max(farthest, Math.hypot(q.x, q.y));
+          return false;
+        });
+        expect(s.outcome).toBe('exited');
+        expect(farthest).toBeLessThan(s.spec.radius + 3);
+        expect(s.w).toBe(w);
+        expect(s.res.hull).toBe(4);
+      }
     }
+  });
+
+  it('lets a ship out of the current when the player steers inward', () => {
+    const s = enterSystem(away(1.4), newRun());
+    play(s, IDLE, 40, (q) => q.inRim);
+    play(s, IDLE, 1);
+    const side = Math.sign(wrapPi(Math.atan2(-s.x, -s.y) - s.bearing));
+    // A little under half a turn: from along the rim to well inside it.
+    play(s, { ...IDLE, steer: side }, 0.6);
+    play(s, IDLE, 1);
+    expect(s.inRim).toBe(false);
+    expect(Math.hypot(s.x, s.y)).toBeLessThan(s.spec.radius - TUNING.rim.depth);
   });
 
   it('gives stars for 0.25, 0.5 and 0.8', () => {
