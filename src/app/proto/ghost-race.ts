@@ -1,0 +1,341 @@
+import { GHOST_COLORS, type GhostShip } from '@/render/momentum/ghosts';
+import { ghosts, momentum } from '@/sim';
+import { chooseCourse, clockFor, courseOf, isFreeFlight, ringWorth } from './adapter';
+import { applySettings, DEFAULTS } from './tune';
+
+const TUNING = {
+  /** Steps that the simulated pilots fly in each frame: 1 to 5 ms of work. */
+  stepsAFrame: 60,
+  /** Seconds that a ghost stays at the gate after it has arrived. */
+  linger: 1.5,
+  /** Pasted runs kept for one course. The oldest makes room. */
+  pasted: 8,
+  /** Course numbers that are searched for the course of a pasted run. */
+  numbers: 60,
+};
+
+/** A run of the player's and one of somebody else's, apart from the simulated ones and from each other. */
+const COLORS = { best: GHOST_COLORS.player, last: '#c99a86', pasted: '#ff9ee8' };
+
+type Rival = ghosts.Rival;
+type Flight = momentum.Flight;
+
+/** A line of the list of ghosts on the start card and the results card. `name` may come from a stranger. */
+export interface RivalLine {
+  id: string;
+  name: string;
+  color: string;
+  seconds: number;
+  missed: number;
+  isOn: boolean;
+  /** Without it the ghost cannot be switched on, and `note` says why. */
+  canRace: boolean;
+  note: string;
+}
+
+export interface Gap {
+  name: string;
+  color: string;
+  /** Seconds behind the ghost, below 0 when ahead, and the same as text. */
+  seconds: number;
+  text: string;
+}
+
+export interface RaceResult {
+  /** The flight is the best on this course now. */
+  isBest: boolean;
+  /** The best before this flight. */
+  before: ghosts.RunResult | null;
+  /** One sentence for each ghost that flew along. */
+  lines: string[];
+}
+
+export type Pasted =
+  | { ok: false; words: string }
+  /** `isHere`: it belongs to the course that is being flown. If not, `words` says to which. */
+  | { ok: true; words: string; id: string; isHere: boolean };
+
+/** What is known of one course for as long as the page is open. */
+interface Course {
+  leg: momentum.FlightLeg;
+  maker: ghosts.GhostMaker;
+  best: Rival | null;
+  last: Rival | null;
+  pasted: Rival[];
+  /** What the player ticked. Until then the default. */
+  chosen: Set<string> | null;
+}
+
+interface Slot {
+  id: string;
+  rival: Rival;
+  ship: GhostShip;
+  pose: ghosts.GhostPose;
+}
+
+/** The setting that the simulated pilots fly with: the page as it is before anybody moves a slider. */
+export function defaultTuning(
+  leg: Readonly<momentum.FlightLeg>,
+  model: Partial<momentum.FlightTuning>,
+): momentum.FlightTuning {
+  const tuning = { ...momentum.FLIGHT_TUNING, ...model };
+  applySettings(DEFAULTS, tuning);
+  return Object.assign(tuning, { gateW: ringWorth(leg), clock: clockFor(leg) });
+}
+
+/** Ghosts on the page: which there are, which fly, where they are now, and how the player does against them. */
+export class GhostRace {
+  private readonly courses = new Map<number, Course>();
+  private here: Course | null = null;
+  private tuning: momentum.FlightTuning = momentum.FLIGHT_TUNING;
+  private readonly slots: (Slot | null)[] = Array.from({ length: ghosts.MOST_GHOSTS }, () => null);
+  private readonly list: (GhostShip | null)[] = this.slots.map(() => null);
+  private seconds = 0;
+  private pastes = 0;
+
+  constructor(
+    private readonly entryW: number,
+    /** What the page changes in the model's own tuning. */
+    private readonly model: Partial<momentum.FlightTuning> = {},
+  ) {}
+
+  /** Call it with every new flight, also on the same course. */
+  start(choice: ghosts.CourseChoice, { leg, tuning }: Pick<Flight, 'leg' | 'tuning'>): void {
+    this.seconds = 0;
+    this.slots.fill(null);
+    this.tuning = tuning;
+    this.here = isFreeFlight(leg) ? null : this.courseFor(choice, leg);
+  }
+
+  /** Once in every frame, whether the ship flies or not. */
+  work(): void {
+    this.here?.maker.work(TUNING.stepsAFrame);
+  }
+
+  /**
+   * The other ships at a moment of the flight, for the picture. Give the flight's clock with the part of a tick
+   * that is drawn, or a ghost trembles beside the ship. A ghost keeps its place in the list; null is an empty one.
+   */
+  ships(seconds: number): readonly (GhostShip | null)[] {
+    const { slots, list } = this;
+    // A clock that went back is a new flight, whose first events are still to come.
+    const from = seconds < this.seconds ? 0 : this.seconds;
+    this.seconds = seconds;
+    this.seat();
+    slots.forEach((slot, i) => {
+      list[i] = null;
+      if (!slot || seconds > slot.rival.result.seconds + TUNING.linger) return;
+      const { run } = slot.rival;
+      ghosts.poseAt(run, seconds, slot.pose);
+      slot.ship.events = ghosts.eventsBetween(run, from, seconds);
+      list[i] = slot.ship;
+    });
+    return list;
+  }
+
+  /** How far behind each ghost the player is at a ring just taken. A ghost that never took it is left out. */
+  gaps(ring: number, seconds: number): Gap[] {
+    const out: Gap[] = [];
+    for (const rival of this.racing()) {
+      const gap = ghosts.gapAt(rival.run, ring, seconds);
+      if (gap === null) continue;
+      const { name, color } = look(rival);
+      out.push({ name, color, seconds: gap, text: ghosts.gapText(gap) });
+    }
+    return out;
+  }
+
+  /**
+   * The flight has ended. `counts` is false for one that may not be a best, such as with the stabiliser on.
+   * Practice never counts, and is not kept.
+   */
+  finish(run: ghosts.GhostRun | null, counts = true): RaceResult {
+    const { here } = this;
+    if (!run || !here) return { isBest: false, before: null, lines: [] };
+    const before = here.best?.result ?? null;
+    const last = this.rival('last', 'last', run, here.leg);
+    const lines = this.racing().map((rival) =>
+      ghosts.versusText(last.result, rival.result, inWords(rival)),
+    );
+    if (run.rules.changed) return { isBest: false, before, lines };
+    here.last = last;
+    const isBest =
+      counts && ghosts.canRace(last) && (before === null || ghosts.isBetter(last.result, before));
+    if (isBest) here.best = { ...last, id: 'best', from: 'best' };
+    return { isBest, before, lines };
+  }
+
+  /** Every ghost of this course: the simulated ones from the slowest, the player's own, and pasted ones. */
+  rivals(): RivalLine[] {
+    const on = new Set(this.racing().map(({ id }) => id));
+    return this.all().map((rival) => {
+      const { id, from, fit, result, run } = rival;
+      const canRace = ghosts.canRace(rival);
+      let note = '';
+      // The player's own runs differ from the present settings whenever a slider moved, which they know.
+      if (fit !== 'same' && (from === 'pasted' || !canRace)) note = ghosts.FIT_WORDS[fit];
+      if (!result.arrived) note = 'Did not arrive.';
+      else if (run.rules.changed) note = 'Practice: its settings changed on the way.';
+      const { seconds, missed } = result;
+      return { id, ...look(rival), seconds, missed, isOn: on.has(id), canRace, note };
+    });
+  }
+
+  /** Switches a ghost on or off. False when it cannot be, or when as many are on as may be. */
+  toggle(id: string): boolean {
+    const { here } = this;
+    const rival = this.all().find((r) => r.id === id);
+    if (!here || !rival || !ghosts.canRace(rival)) return false;
+    const chosen = new Set(this.racing().map((r) => r.id));
+    if (!chosen.delete(id)) {
+      if (chosen.size >= ghosts.MOST_GHOSTS) return false;
+      chosen.add(id);
+    }
+    here.chosen = chosen;
+    return true;
+  }
+
+  /** The run behind a line of the list, for its run code or to watch it. */
+  runOf(id: string): ghosts.GhostRun | null {
+    return this.all().find((rival) => rival.id === id)?.run ?? null;
+  }
+
+  /**
+   * Takes a run code from anybody. A run by today's rules is flown again, which takes about a tenth of a second,
+   * and refused when it does not go as it says. A good one is switched on, on its own course.
+   */
+  paste(text: string): Pasted {
+    const read = ghosts.readRunCode(text);
+    if (!read.ok) return { ok: false, words: ghosts.CODE_WORDS[read.problem] };
+    const { run } = read;
+    const leg = courseOf(run);
+    if (!leg || isFreeFlight(leg)) return { ok: false, words: ghosts.FIT_WORDS.course };
+    const id = `pasted-${this.pastes++}`;
+    const rival = this.rival(id, 'pasted', run, leg);
+    if (rival.fit === 'course' || rival.fit === 'rules')
+      return { ok: false, words: ghosts.FIT_WORDS[rival.fit] };
+    if (run.rules.changed)
+      return { ok: false, words: 'This was a practice flight: its settings changed on the way.' };
+    if (!rival.result.arrived) return { ok: false, words: 'This flight did not arrive.' };
+    if (!ghosts.isProven(run, leg))
+      return { ok: false, words: 'This run code does not fly the way it says, so it was refused.' };
+
+    const { kind, id: courseId, version, options } = run.course;
+    const choice = { kind, id: courseId, version, options: Object.fromEntries(options) };
+    const course = this.courseFor(choice as ghosts.CourseChoice, leg);
+    const code = ghosts.writeRunCode(run);
+    const known = course.pasted.find((other) => ghosts.writeRunCode(other.run) === code);
+    if (!known) {
+      course.pasted.push(rival);
+      if (course.pasted.length > TUNING.pasted) course.pasted.shift();
+    }
+    const kept = known ?? rival;
+    this.switchOn(course, kept.id);
+    const isHere = course === this.here;
+    const { name } = look(kept);
+    const where = isHere ? '' : ` It is on ${courseName(run)}.`;
+    return { ok: true, words: `${name} is in the list.${where}`, id: kept.id, isHere };
+  }
+
+  /** The best on this course since the page was opened. */
+  get best(): ghosts.RunResult | null {
+    return this.here?.best?.result ?? null;
+  }
+
+  private courseFor(choice: ghosts.CourseChoice, leg: momentum.FlightLeg): Course {
+    const stamp = ghosts.courseStamp(leg);
+    let course = this.courses.get(stamp);
+    if (!course) {
+      const tuning = defaultTuning(leg, this.model);
+      const maker = new ghosts.GhostMaker(leg, choice, tuning, this.entryW);
+      course = { leg, maker, best: null, last: null, pasted: [], chosen: null };
+      this.courses.set(stamp, course);
+    }
+    return course;
+  }
+
+  private rival(
+    id: string,
+    from: Rival['from'],
+    run: ghosts.GhostRun,
+    leg: momentum.FlightLeg,
+  ): Rival {
+    const { entryW } = this;
+    const tuning = from === 'pasted' ? defaultTuning(leg, this.model) : this.tuning;
+    const fit = ghosts.fitOf(run, { leg, tuning, entryW });
+    return { id, from, run, result: ghosts.resultOf(run, leg), fit };
+  }
+
+  private all(course = this.here): Rival[] {
+    if (!course) return [];
+    const simulated = course.maker.runs
+      .map((run): Rival => {
+        const result = ghosts.resultOf(run, course.leg);
+        return { id: run.pilot.rung, from: 'simulated', run, result, fit: 'same' };
+      })
+      .sort((a, b) => b.result.seconds - a.result.seconds);
+    const own = [course.best, course.last].filter((rival) => rival !== null);
+    return [...simulated, ...own, ...course.pasted];
+  }
+
+  /** The ghosts that are on. */
+  private racing(course = this.here): Rival[] {
+    const all = this.all(course);
+    const on = course?.chosen ?? new Set(ghosts.defaultRivals(all));
+    return all.filter((rival) => on.has(rival.id) && ghosts.canRace(rival));
+  }
+
+  private switchOn(course: Course, id: string): void {
+    const chosen = new Set(this.racing(course).map((rival) => rival.id));
+    chosen.add(id);
+    // The one that was added first makes room.
+    for (const other of chosen) {
+      if (chosen.size <= ghosts.MOST_GHOSTS) break;
+      if (other !== id) chosen.delete(other);
+    }
+    course.chosen = chosen;
+  }
+
+  /** Gives every ghost that is on a place, and lets the others go. Those that stay keep theirs. */
+  private seat(): void {
+    const { slots } = this;
+    const racing = this.racing();
+    slots.forEach((slot, i) => {
+      if (slot && !racing.some(({ id, run }) => id === slot.id && run === slot.rival.run))
+        slots[i] = null;
+    });
+    for (const rival of racing) {
+      if (slots.some((slot) => slot?.id === rival.id)) continue;
+      const free = slots.indexOf(null);
+      if (free < 0) return;
+      const pose = ghosts.newPose();
+      const { name: label, color } = look(rival);
+      slots[free] = { id: rival.id, rival, pose, ship: { pose, events: [], color, label } };
+    }
+  }
+}
+
+function look({ from, run }: Readonly<Rival>): { name: string; color: string } {
+  if (from === 'best') return { name: 'Your best', color: COLORS.best };
+  if (from === 'last') return { name: 'Your last', color: COLORS.last };
+  if (from === 'pasted') return { name: run.pilot.name || 'A guest', color: COLORS.pasted };
+  return { name: run.pilot.name, color: GHOST_COLORS[run.pilot.rung] };
+}
+
+/** As it stands in a sentence. */
+function inWords(rival: Readonly<Rival>): string {
+  const { name } = look(rival);
+  if (rival.from === 'simulated') return `the ${name}`;
+  return rival.from === 'pasted' ? name : name.toLowerCase();
+}
+
+/** The number that the page has for the course of a run, and its rocks if they are not the usual ones. */
+export function courseName({ course }: Readonly<ghosts.GhostRun>): string {
+  const density = Number(new Map(course.options).get('density'));
+  const rocks = density === DEFAULTS.rocks ? '' : `, with the rocks slider at ${density}`;
+  for (let number = 1; number <= TUNING.numbers; number++) {
+    const { kind, id } = chooseCourse(number, density);
+    if (kind === course.kind && id === course.id) return `course ${number}${rocks}`;
+  }
+  return 'another course';
+}
