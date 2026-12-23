@@ -22,6 +22,7 @@ import { type CameraMode, type CameraValues, FlightCamera, type RoofRule } from 
 import { FlightFx } from './fx';
 import { FlightHud } from './hud';
 import { Labels } from './labels';
+import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { firstRing, isFree, ringAt } from './rings';
 import { TumblingShip } from './ship';
@@ -117,6 +118,7 @@ export function createFlightView(host: ViewHost): FlightView {
       motes: new CruiseMotes(ctx, leg.seed, true),
       solids: new CruiseSolids(ctx, spec, true),
       rings: new SolidRings(ctx, leg),
+      mist: new MistThreads(ctx, leg),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
       sparks,
@@ -128,7 +130,14 @@ export function createFlightView(host: ViewHost): FlightView {
     };
     for (const layer of made.layers) scene.add(layer.object);
     scene.add(made.solids.object, sparks.object, made.motes.object, made.ship.object);
-    scene.add(made.rings.object, made.trail.object, marks.object, own.object, labels.object);
+    scene.add(
+      made.mist.object,
+      made.rings.object,
+      made.trail.object,
+      marks.object,
+      own.object,
+      labels.object,
+    );
     return made;
   }
 
@@ -138,6 +147,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.motes.dispose();
     parts.solids.dispose();
     parts.rings.dispose();
+    parts.mist.dispose();
     parts.ship.dispose();
     parts.sparks.dispose();
     parts.trail.dispose();
@@ -161,7 +171,8 @@ export function createFlightView(host: ViewHost): FlightView {
 
     update(prev, curr, frame, events) {
       if (!parts) return;
-      const { leg, standIn, layers, rings, motes, solids, ship, sparks, trail, fx, hud } = parts;
+      const { leg, standIn, layers, rings, motes, mist, solids, ship, sparks, trail, fx, hud } =
+        parts;
       const { dt, time } = frame;
       interpolateFlight(prev, curr, frame.alpha, pose);
       for (const e of events) {
@@ -213,6 +224,7 @@ export function createFlightView(host: ViewHost): FlightView {
       );
       solids.setRings(rings.lamps);
       motes.setRing(rings.lamps[0]?.middle);
+      mist.update(pose.position);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);
