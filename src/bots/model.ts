@@ -230,10 +230,13 @@ export class FlightModel {
   private readonly hasFields: boolean;
   private readonly hasHazards: boolean;
   private readonly cool: number;
-  /** Share of the line reeled in per tick by itself and at full input, and rapidity per unit of ln(shrink). */
+  /** Share of the line reeled in per tick by itself and at full input. */
   private readonly reelAuto: number;
   private readonly reelK: number;
+  /** Wind-up per unit of ln(shrink), as a share of the body's own rapidity. */
   private readonly windK: number;
+  /** Per body, the most rapidity it can ever give per unit of ln(shrink). */
+  private readonly windTop: Float64Array;
   /** Share of the wind-up kept by release quality. */
   private readonly keep: [perfect: number, good: number, ok: number, bad: number];
   /** Time limit of docking in ticks. */
@@ -254,6 +257,8 @@ export class FlightModel {
     this.heatRadius = new Float64Array(n);
     this.heatRate = new Float64Array(n);
     this.pace = new Float64Array(n);
+    this.windTop = new Float64Array(n);
+    this.windK = balance.transit.windK * stats.windMul;
     for (let i = 0; i < n; i++) {
       const b = spec.bodies[i]!;
       this.ring[i] = b.anchor === null ? -1 : b.anchor.ringRadius * stats.anchorRingMul;
@@ -262,6 +267,7 @@ export class FlightModel {
       this.heatRadius[i] = b.heat === null ? -1 : b.heat.radius;
       this.heatRate[i] = b.heat === null ? 0 : b.heat.rate;
       this.pace[i] = this.bodyPace(i);
+      this.windTop[i] = this.windK * atanh(Math.min(TUNING.maxBodyBeta, this.topBeta(i)));
     }
     this.fieldReach = Float64Array.from(spec.fields, (f) =>
       f.kind === 'gravity' ? f.maxRadius : f.kind === 'drag' ? f.outer : f.radius,
@@ -274,17 +280,16 @@ export class FlightModel {
     this.cool = balance.transit.heatCoolPerSecond * DT;
     this.cooldownTicks = ticksToZero(balance.transit.tetherCooldown);
     const tune = balance.transit;
-    const { reelMul, windMul } = stats;
+    const { reelMul } = stats;
     this.reelAuto = tune.reelAuto * reelMul * DT;
     this.reelK = tune.reelK * reelMul * DT;
-    this.windK = tune.windK * windMul;
     const [perfect = 1, good = 1, ok = 1, bad = 1] = balance.transit.windKeep ?? TUNING.windKeep;
     this.keep = [perfect, good, ok, bad];
     this.dockHold = spec.dock === null ? 0 : Math.ceil(spec.dock.holdSeconds * TICK_HZ - 1e-6);
   }
 
-  private bodyPace(i: number): number {
-    const b = this.spec.bodies[i]!;
+  /** Upper bound of a body's speed in the system, parents included, before the sim's cap. */
+  private topBeta(i: number): number {
     let beta = 0;
     for (let j = i; j >= 0; j = this.spec.bodies[j]!.parent) {
       const o = this.spec.bodies[j]!.orbit;
@@ -292,8 +297,13 @@ export class FlightModel {
       const k = (TAU * o.a) / (o.period * Math.sqrt(1 - o.e * o.e) * C_SU);
       beta += k * (1 + o.e);
     }
+    return beta;
+  }
+
+  private bodyPace(i: number): number {
+    const b = this.spec.bodies[i]!;
     // The sim caps the reported velocity but not the position, so the cap must not be applied here.
-    let pace = beta * C_SU * DT;
+    let pace = this.topBeta(i) * C_SU * DT;
     const p = b.pulsation;
     if (p !== null) {
       const size = Math.max(b.radius, b.anchor?.minRadius ?? 0);
@@ -555,12 +565,12 @@ export class FlightModel {
     g.visit = visit;
     const previous = this.grabCount > 1 ? this.grabs[this.grabCount - 2]! : null;
     // Only the first moment of a visit needs it: it hardly changes while the ship crosses the ring.
-    g.wBest =
-      previous !== null && previous.visit === visit
-        ? previous.wBest
-        : this.relativeRapidity(s, body, tick) +
-          this.bodyRapidity(body, tick) +
-          this.windK * log(Math.max(1, this.ring[body]! / this.grabMin[body]!));
+    if (previous !== null && previous.visit === visit) {
+      g.wBest = previous.wBest;
+      return;
+    }
+    const wound = this.windK * log(Math.max(1, this.ring[body]! / this.grabMin[body]!));
+    g.wBest = this.relativeRapidity(s, body, tick) + this.bodyRapidity(body, tick) * (1 + wound);
   }
 
   relativeRapidity(s: Ship, body: number, tick: number): number {
@@ -940,7 +950,7 @@ export class FlightModel {
     // Reeling. While nothing limits it, every tick shortens the line in the same ratio.
     const rate = canDock ? 0 : this.reelAuto + this.reelK * reelInput;
     // Negative when the line is let out: below the record of the visit that costs speed, like in the sim.
-    const wound = this.windK * log(1 / (1 - rate));
+    const shrinkPerTick = log(1 / (1 - rate));
     const ringRadius = this.ring[body]!;
     let minR = minR0;
     let windUp = windUp0;
@@ -970,7 +980,9 @@ export class FlightModel {
       const next = clamp(wanted, sinking ? radius : minRadius, ringRadius);
       if (next < minR) {
         const free = next === wanted && radius <= minR;
-        const gain = free ? wound : this.windK * log(Math.min(radius, minR) / next);
+        const shrink = free ? shrinkPerTick : log(Math.min(radius, minR) / next);
+        // A moving body gives some of its own speed, measured in the system on this very tick.
+        const gain = this.windTop[body]! > 0 ? this.windK * this.bodyRapidity(body, k) * shrink : 0;
         windUp += gain;
         cut += Math.max(0, wRel + gain - this.balance.run.maxW);
         wRel = this.clampWRel(wRel + gain);
@@ -1020,7 +1032,7 @@ export class FlightModel {
   ): number {
     // The most that spinning zones and reeling in can still make of the speed.
     const least = this.grabMin[own]!;
-    const wound = rate > 0 && least > 0 ? this.windK * log(Math.max(1, radius / least)) : 0;
+    const wound = rate > 0 && least > 0 ? this.windTop[own]! * log(Math.max(1, radius / least)) : 0;
     const beta = this.spec.bodies[own]!.spin !== null || least <= 0 ? 1 : tanh(wRel + wound);
     const inward = Math.abs(rate) * (rate > 0 ? radius : this.ring[own]!);
     const ship = beta * C_SU * DT + inward + this.pace[own]!;
