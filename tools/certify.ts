@@ -15,7 +15,6 @@ import {
   certify,
   certifyNode,
   flyPolicy,
-  medalBars,
   planFollower,
   SystemSolver,
   type SystemSource,
@@ -78,7 +77,7 @@ const spread = (list: number[], show: (x: number) => string): string =>
 
 function steadySilver({ certificate, spec, target }: Row): boolean {
   const entry = { lane: certificate.ace?.lane ?? 1, w: certificate.wIn };
-  const need = medalBars(BALANCE).silver * target;
+  const need = BALANCE.medals.silver * target;
   const solver = new SystemSolver(spec, BALANCE.ship, BALANCE);
   return solver.simple(entry, BALANCE.par.simpleJitterMs, { need }) !== null;
 }
@@ -120,7 +119,7 @@ function report(name: string, rows: Row[]): void {
   // Certificates stop at bronze, so silver gets a proof of its own.
   const silver = share(rows.filter(steadySilver).length);
   const bronze = share(rows.filter((r) => r.certificate.simple !== null).length);
-  const gold = reach(medalBars(BALANCE).gold, (r) => r.certificate.ace?.earned ?? 0);
+  const gold = reach(BALANCE.medals.gold, (r) => r.certificate.ace?.earned ?? 0);
   console.log(
     `    medals: beginner bronze ${bronze}, beginner silver ${silver}, expert gold ${gold}`,
   );
@@ -143,7 +142,7 @@ function flyAll(rows: Row[], flights: number): void {
   const tally = { corners: 0, cornersShort: 0, any: 0, anyShort: 0 };
   for (const { certificate, spec, target } of rows) {
     if (!certificate.ok || certificate.simple === null || spec.dock !== null) continue;
-    const gain = Math.min(target * medalBars(BALANCE).bronze, certificate.simpleWorstDw) - 1e-6;
+    const gain = Math.min(target * BALANCE.medals.bronze, certificate.simpleWorstDw) - 1e-6;
     const entry = { lane: certificate.simple.lane, w: certificate.wIn };
     const fly = shakyPilot(new SystemSolver(spec, BALANCE.ship, BALANCE), entry, gain);
     const rng = makeRng(spec.seed);

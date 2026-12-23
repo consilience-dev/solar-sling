@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { MapEdge } from '@/contracts';
+import type { LegSpec, MapEdge } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import { generateMap } from '@/gen/galaxy';
 import { runConfig } from '@/gen/galaxy/fixtures';
@@ -50,6 +50,20 @@ describe('noisyPlayer', () => {
 });
 
 describe('cruisePlayer', () => {
+  function fly(leg: LegSpec, goal: number, w: number, cruiseSkill: number, seed: number) {
+    const targetNode = leg.destinations[goal]!.nodeId;
+    const res = { ...BALANCE.run.start, hull: 9 };
+    const s = cruise.create(leg, { bearing: 0, w, targetNode }, STATS, res, BALANCE);
+    const policy = cruisePlayer({ ...PROFILES.good, cruiseSkill }, makeRng(seed));
+    const input = { yaw: 0, pitch: 0, boost: false };
+    policy.reset(s);
+    while (s.outcome === null) {
+      policy.act(s, input);
+      cruise.step(s, input);
+    }
+    return s;
+  }
+
   /** Share of the target's rings that are flown through. */
   function rings(cruiseSkill: number): number {
     let passed = 0;
@@ -57,21 +71,7 @@ describe('cruisePlayer', () => {
     for (let seed = 0; seed < 24; seed++) {
       const leg = cruise.fxFork;
       const goal = seed % leg.destinations.length;
-      const targetNode = leg.destinations[goal]!.nodeId;
-      const s = cruise.create(
-        leg,
-        { bearing: 0, w: 0.6, targetNode },
-        STATS,
-        BALANCE.run.start,
-        BALANCE,
-      );
-      const policy = cruisePlayer({ ...PROFILES.good, cruiseSkill }, makeRng(seed));
-      const input = { yaw: 0, pitch: 0, boost: false };
-      policy.reset(s);
-      while (s.outcome === null) {
-        policy.act(s, input);
-        cruise.step(s, input);
-      }
+      const s = fly(leg, goal, 0.6, cruiseSkill, seed);
       const counts = leg.destinations.map((d) => d.rings.length / 3);
       const first = counts.slice(0, goal).reduce((a, b) => a + b, 0);
       const states = [...s.ringState.slice(first, first + counts[goal]!)];
@@ -86,6 +86,15 @@ describe('cruisePlayer', () => {
     expect(perfect).toBeGreaterThan(0.95);
     expect(fair).toBeLessThan(perfect!);
     expect(clumsy).toBeLessThan(fair!);
+  });
+
+  it('is hit more often the later it reacts, and never when it is flawless', () => {
+    const hits = (skill: number) =>
+      Array.from({ length: 24 }, (_, i) => fly(cruise.fxHazards, 0, 1.2, skill, i).damageTaken);
+    const [clumsy, fair, perfect] = [0, 0.7, 1].map((k) => hits(k).reduce((a, b) => a + b, 0));
+    expect(perfect).toBe(0);
+    expect(fair).toBeGreaterThan(0);
+    expect(clumsy).toBeGreaterThan(fair!);
   });
 });
 

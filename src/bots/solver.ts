@@ -34,8 +34,6 @@ const TUNING = {
   /** Course changes tried on entry, rad. Positive turns clockwise, as in TransitInput.steer. */
   nudges: [0.1, 0.2, 0.32, 0.48, 0.7],
   aceBudget: 8_000_000,
-  /** Medal bars in units of par x boostFactor, for a balance without them. */
-  medals: { bronze: 0.5, silver: 1, gold: 1.6 },
   /** Least time for an ace plan, in times it takes to coast through the middle. */
   crossings: 1.6,
   /** Sim ticks between two pauses, about 1 ms. */
@@ -92,16 +90,6 @@ interface Start {
   ship: Ship;
   turns: PlannedTurn[];
 }
-
-export interface MedalBars {
-  bronze: number;
-  silver: number;
-  gold: number;
-}
-
-/** Contracts v7 has the bars in the balance. Read them directly once it has landed. */
-export const medalBars = (balance: BalanceConfig): MedalBars =>
-  (balance as { medals?: MedalBars }).medals ?? TUNING.medals;
 
 export const NO_INPUT: Readonly<TransitInput> = { anchor: false, steer: 0, boost: false, reel: 0 };
 
@@ -205,7 +193,7 @@ export class SystemSolver {
     let fuel = options.maxFuel ?? limits.simpleMaxFuel;
     let ship: Ship | null = this.model.shipFrom(this.launch(entry), blankShip());
     let worst: number | null = null;
-    const need = options.need ?? medalBars(this.balance).bronze * this.spec.dwPar;
+    const need = options.need ?? this.balance.medals.bronze * this.spec.dwPar;
     const target = this.goal.dockBody >= 0 ? 0 : need;
     const slings: Swing[] = [];
     const turns: PlannedTurn[] = [];

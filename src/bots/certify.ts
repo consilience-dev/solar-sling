@@ -1,7 +1,7 @@
 /** The fairness certificate of a system: 07-economy-and-difficulty.md section 5. */
 import type { BalanceConfig, Certificate, MapNode, ShipStats, SystemSpec } from '@/contracts';
 import { drain, type Steps } from './search';
-import { medalBars, type SimplePlan, type SolvedPlan, SystemSolver } from './solver';
+import { type SimplePlan, type SolvedPlan, SystemSolver } from './solver';
 
 const TUNING = {
   version: 1,
@@ -56,7 +56,7 @@ export function* certifySteps(
   const solver = new SystemSolver(spec, stats, balance);
   const { par } = balance;
   const target = spec.dwPar * (options.boostFactor ?? 1);
-  const medals = medalBars(balance);
+  const medals = balance.medals;
   const docking = spec.dock !== null;
   // Where the stage is won by docking there is nothing to gain, so docking itself is the test.
   const aceNeed = docking ? -Infinity : medals.gold * target;

@@ -22,8 +22,6 @@ export {
   findAce,
   findSimple,
   flyPolicy,
-  type MedalBars,
-  medalBars,
   type PlannedTurn,
   passThroughLanes,
   planFollower,

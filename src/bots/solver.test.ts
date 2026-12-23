@@ -13,7 +13,6 @@ import {
   findSimple,
   flyPolicy,
   goalOf,
-  medalBars,
   NO_INPUT,
   passThroughLanes,
   planFollower,
@@ -235,7 +234,7 @@ describe('simple plans', () => {
 
   it('survive 200 flights with random timing errors, each swing aimed after seeing the last', () => {
     const { par, run } = BALANCE;
-    const gain = medalBars(BALANCE).bronze * spec('fxSunlike').dwPar;
+    const gain = BALANCE.medals.bronze * spec('fxSunlike').dwPar;
     const rng = makeRng(77);
     let flights = 0;
     let short = 0;
