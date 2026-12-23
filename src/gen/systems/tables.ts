@@ -37,8 +37,9 @@ export const TABLES = {
 
   /** ring = max(ringFloor, ringPerRadius * radius); min = max(radius * minPerRadius, radius + minGap). */
   anchor: {
-    planet: { ringFloor: 16, ringPerRadius: 4.5, minPerRadius: 0, minGap: 2.5 },
-    giantPlanet: { ringFloor: 0, ringPerRadius: 4.5, minPerRadius: 0, minGap: 2.5 },
+    /** Wide rings forgive late releases. Giants follow the same rule. */
+    planet: { ringFloor: 28, ringPerRadius: 4.5, minPerRadius: 0, minGap: 2.5 },
+    moon: { ringFloor: 16, ringPerRadius: 4.5, minPerRadius: 0, minGap: 2.5 },
     dwarfStar: { ringFloor: 0, ringPerRadius: 2.2, minPerRadius: 1.25, minGap: 0 },
     giantStar: { ringFloor: 0, ringPerRadius: 1.5, minPerRadius: 1.12, minGap: 0 },
     whiteDwarf: { ringFloor: 34, ringPerRadius: 0, minPerRadius: 0, minGap: 3 },

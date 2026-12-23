@@ -8,7 +8,7 @@ import { binaryBlackHole } from './binaryBlackHole';
 import { blackHole } from './blackHole';
 import { blueGiant } from './blueGiant';
 import { brownDwarf } from './brownDwarf';
-import { checkSystem } from './checks';
+import { type CheckOptions, checkSystem } from './checks';
 import { cluster } from './cluster';
 import { hotJupiter } from './hotJupiter';
 import { outpost } from './outpost';
@@ -52,9 +52,10 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
 const MAX_TRIES = 12;
 
 /** Every rule a finished stage breaks, or an empty list. */
-export function systemProblems(spec: SystemSpec, p: GenParams): string[] {
+export function systemProblems(spec: SystemSpec, p: GenParams, extra?: CheckOptions): string[] {
   const broken = validateSpec(spec);
-  return broken.length ? broken : checkSystem(spec, p, ARCHETYPES[spec.archetype].checks);
+  const opts = { ...ARCHETYPES[spec.archetype].checks, ...extra };
+  return broken.length ? broken : checkSystem(spec, p, opts);
 }
 
 /**

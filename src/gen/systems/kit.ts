@@ -192,7 +192,7 @@ export function makePlanet(rng: Rng, o: PlanetOpts): LooseBody {
     mass: giant ? t.giantMass : t.rockyMass,
     collide: 'bounce',
     damage: TABLES.damage.planet,
-    anchor: anchorFor(giant ? 'giantPlanet' : 'planet', radius),
+    anchor: anchorFor('planet', radius),
     scoop: scoopFor(o.class, radius, visual.rings !== null),
     visual,
   };
@@ -211,7 +211,12 @@ export function addMoon(d: Draft, rng: Rng, planet: BodySpec, index: number, a: 
     : TABLES.speed.moonShare[0];
   return addBody(
     d,
-    { ...moon, kind: 'moon', mass: t.rockyMass * moon.radius },
+    {
+      ...moon,
+      kind: 'moon',
+      mass: t.rockyMass * moon.radius,
+      anchor: anchorFor('moon', moon.radius),
+    },
     planet.id,
     circular(a, beta, rng.range(0, TAU), d.dir),
   );
@@ -526,7 +531,7 @@ export function aimFirstSwings(d: Draft, rng: Rng): void {
   const inReach = (b: BodySpec) =>
     b.orbit!.a > lane - TABLES.aim.offset[0] * b.anchor!.ringRadius ? 0 : 1;
   const [meet, leave] = d.bodies
-    .filter((b) => b.kind === 'planet' && b.orbit && b.anchor)
+    .filter((b) => (b.kind === 'planet' || b.kind === 'station') && b.orbit && b.anchor)
     .sort(
       (a, b) =>
         inReach(a) - inReach(b) || Math.abs(a.orbit!.a - lane) - Math.abs(b.orbit!.a - lane),

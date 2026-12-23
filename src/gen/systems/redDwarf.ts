@@ -24,7 +24,7 @@ import type { ArchetypeDef, GenParams } from './types';
 
 /** TRAPPIST-1 style: small worlds packed around a dim star that flares. */
 const TUNING = {
-  stageRadius: 490,
+  stageRadius: 540,
   planets: [5, 7] as const,
   planetRadius: [2, 3] as const,
   minGap: [6, 3] as const,
@@ -47,7 +47,10 @@ const TUNING = {
 };
 
 interface Plan {
+  radius: number;
   star: number;
+  /** Set only when the layout depends on it. */
+  dir?: 1 | -1;
   radii: number[];
   orbits: number[];
   angles: number[];
@@ -67,15 +70,23 @@ function drawPlan(rng: Rng, p: GenParams): Plan {
     spread: lerp(...t.spread, tier),
     rings: radii.map((r) => anchorFor('planet', r).ringRadius),
   });
-  return { star, radii, orbits, angles: orbits.map(() => rng.range(0, TAU)) };
+  return {
+    radius: t.stageRadius,
+    star,
+    radii,
+    orbits,
+    angles: orbits.map(() => rng.range(0, TAU)),
+  };
 }
 
 /** Every planet stays inside the outer lanes. */
 const FIXED: Plan = {
+  radius: 430,
   star: 0.5,
-  radii: [2.2, 2.8, 2.5, 2.4],
-  orbits: [52, 88, 124, 160],
-  angles: [0.4, 3.4, 5.6, 1.9],
+  dir: 1,
+  radii: [2.2, 2.8, 2.5],
+  orbits: [56, 114, 174],
+  angles: [0.4, 3.4, 5.6],
 };
 
 function flares(rng: Rng, tier: number, range: number): FlareEvent[] {
@@ -98,7 +109,7 @@ function flares(rng: Rng, tier: number, range: number): FlareEvent[] {
 
 function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
   const t = TABLES.star.redDwarf;
-  const d = createDraft(rng, p, 'redDwarf', { radius: TUNING.stageRadius });
+  const d = createDraft(rng, p, 'redDwarf', { radius: plan.radius, dir: plan.dir });
   const star = addBody(
     d,
     makeStar(rng, {
@@ -117,7 +128,8 @@ function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
     });
     addBody(d, planet, -1, circular(a, keplerBeta(0.2, 50, a), plan.angles[i]!, d.dir));
   });
-  fitStage(d, rng);
+  // The fixed layout relies on where its lanes are.
+  if (plan !== FIXED) fitStage(d, rng);
   sizeToPar(d.bodies, gainTarget(p));
   aimFirstSwings(d, rng);
   const range = TUNING.flare.reach * TABLES.stage.laneOffset * d.radius;

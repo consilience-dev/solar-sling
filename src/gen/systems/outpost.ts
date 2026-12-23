@@ -25,7 +25,7 @@ import { addPickup, lootBudget, sprinklePickups, trailSpots } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 /**
- * A snack kiosk beside one of the outer lanes. Everything else stays inside those lanes, so flying
+ * A snack kiosk beside the port lane, which is the default one, so even a poor approach can dock. Everything else stays inside those lanes, so flying
  * straight down the kiosk's lane is always safe and passes the snacks and then the dock.
  */
 const TUNING = {
@@ -50,7 +50,6 @@ const TUNING = {
 interface Plan {
   radius: number;
   star: number;
-  side: 1 | -1;
   outside: number;
   height: number;
   radii: number[];
@@ -73,7 +72,6 @@ function drawPlan(rng: Rng): Plan {
   return {
     radius,
     star,
-    side: rng.chance(0.5) ? 1 : -1,
     outside: rng.range(...t.kiosk.outside),
     height: rng.range(...t.kiosk.height),
     radii,
@@ -85,11 +83,10 @@ function drawPlan(rng: Rng): Plan {
 const FIXED: Plan = {
   radius: 440,
   star: 0.5,
-  side: 1,
   outside: 10,
   height: 20,
   radii: [2.4, 2.8],
-  orbits: [66, 120],
+  orbits: [62, 122],
   angles: [2.2, 4.6],
 };
 
@@ -115,8 +112,8 @@ function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
   });
   sizeToPar(d.bodies, gainTarget(p));
 
-  const lane = plan.side * TABLES.stage.laneOffset * d.radius;
-  const x = lane + plan.side * plan.outside;
+  const lane = -TABLES.stage.laneOffset * d.radius;
+  const x = lane - plan.outside;
   const kiosk = addBody(
     d,
     makeStation(rng, t.kiosk.name, 'kiosk'),

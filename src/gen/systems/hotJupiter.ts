@@ -41,6 +41,8 @@ const TUNING = {
 interface Plan {
   radius: number;
   star: number;
+  /** Set only when the layout depends on it. */
+  dir?: 1 | -1;
   giantRadius: number;
   /** In stellar radii. */
   giantOrbit: number;
@@ -79,16 +81,17 @@ function drawPlan(rng: Rng, p: GenParams): Plan {
 const FIXED: Plan = {
   radius: 460,
   star: 0.5,
+  dir: 1,
   giantRadius: 5.2,
   giantOrbit: 1.85,
   radii: [2.8, 3.2],
-  orbits: [128, 180],
+  orbits: [122, 180],
   angles: [4.4, 3.3, 5.9],
 };
 
 function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
   const t = TUNING.star;
-  const d = createDraft(rng, p, 'hotJupiter', { radius: plan.radius });
+  const d = createDraft(rng, p, 'hotJupiter', { radius: plan.radius, dir: plan.dir });
   const star = addBody(
     d,
     makeStar(rng, {

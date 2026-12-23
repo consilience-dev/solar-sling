@@ -112,7 +112,7 @@ describe('homeSystem', () => {
     });
     for (let seed = 0; seed < 20; seed++) {
       const node = sampleNode('sunlike', seed, 0);
-      expect(systemProblems(home(seed), sampleParams(node))).toEqual([]);
+      expect(systemProblems(home(seed), sampleParams(node), { scriptedLane: true })).toEqual([]);
       expect(layout(home(seed))).toEqual(layout(home(0)));
     }
     expect(home(1).backdrop.seed).not.toBe(home(0).backdrop.seed);
@@ -153,6 +153,13 @@ describe('checks', () => {
     // The star at the centre blocks only the centre lane.
     expect([0, 1, 2].map((lane) => laneIsClear(s, lane, w))).toEqual([true, false, true]);
     expect(passThroughLane(s, p)).toBe(0);
+    // A heat zone that reaches the outer lanes cooks a slow ship, not a fast one.
+    const cool = s.bodies[0]!.heat;
+    s.bodies[0]!.heat = { radius: 0.7 * s.radius, rate: 0.6 };
+    expect(laneIsClear(s, 0, 0.3)).toBe(false);
+    s.bodies[0]!.heat = { radius: 0.7 * s.radius, rate: 0.1 };
+    expect(laneIsClear(s, 0, 3)).toBe(true);
+    s.bodies[0]!.heat = cool;
     const r = 0.6 * s.radius;
     const rocks = Array.from({ length: 200 }, (_, i) => ({ r, angle0: i * 0.0315, radius: 6 }));
     s.hazards = [{ kind: 'belt', body: 0, rRef: r, angVelRef: 0.1, dir: 1, damage: 1, rocks }];

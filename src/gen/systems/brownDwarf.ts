@@ -34,6 +34,8 @@ const TUNING = {
 interface Plan {
   radius: number;
   star: number;
+  /** Set only when the layout depends on it. */
+  dir?: 1 | -1;
   radii: number[];
   orbits: number[];
   angles: number[];
@@ -60,14 +62,15 @@ function drawPlan(rng: Rng): Plan {
 const FIXED: Plan = {
   radius: 440,
   star: 0.5,
+  dir: 1,
   radii: [2.8, 3.4, 3],
-  orbits: [62, 112, 162],
+  orbits: [60, 120, 180],
   angles: [1.2, 3.5, 5.8],
 };
 
 function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
   const t = TABLES.star.brownDwarf;
-  const d = createDraft(rng, p, 'brownDwarf', { radius: plan.radius });
+  const d = createDraft(rng, p, 'brownDwarf', { radius: plan.radius, dir: plan.dir });
   addBody(
     d,
     makeStar(rng, {

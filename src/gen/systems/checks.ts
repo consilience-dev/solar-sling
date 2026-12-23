@@ -3,7 +3,7 @@ import type { Vec2 } from '@/contracts/math';
 import type { BodySpec, FieldSpec, HazardSpec, SystemSpec } from '@/contracts/system';
 import type { BodyState } from '@/contracts/transit';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
-import { atan2, clamp, cos, hypot, lerp, sin, sinh, TAU, wrapPi } from '@/core';
+import { atan2, clamp, cos, hypot, lerp, sin, sinh, TAU, tanh, wrapPi } from '@/core';
 import { transitSim } from '@/sim/transit';
 import { parEntryW } from './kit';
 import { lootBudget, lootTotals } from './pickups';
@@ -22,6 +22,8 @@ const TUNING = {
   laneStep: 1,
   /** No body moves faster than this. */
   bodyBeta: 0.6,
+  /** Distance between two tests for something to swing around, su. */
+  swingStep: 4,
   /** Extra clearance that makes up for testing between steps. */
   laneMargin: 0.6,
   /** A drifting ship that has not left by then counts as stuck. */
@@ -172,10 +174,26 @@ function hazardHits(spec: SystemSpec, h: HazardSpec, x: number, y: number, t: nu
         const ry = rock.r * sin(angle) - dy;
         return hypot(rx, ry) <= rock.radius + reach;
       });
-    // Shells and jets push and heat but do no damage by themselves.
+    // Shells and jets only push and heat: see hazardHeat.
     default:
       return false;
   }
+}
+
+/** Heat per second from jets and shells at a point. */
+function hazardHeat(spec: SystemSpec, h: HazardSpec, x: number, y: number, t: number): number {
+  if (h.kind !== 'jet' && h.kind !== 'shell') return 0;
+  const c = bodyState(spec, h.body, t, scratch);
+  const dx = x - c.x;
+  const dy = y - c.y;
+  const d = hypot(dx, dy);
+  if (h.kind === 'shell') {
+    const front = h.speed * (t - h.t0);
+    const inside = front > 0 && front < h.maxRadius && Math.abs(d - front) <= h.thickness / 2;
+    return inside ? h.heat : 0;
+  }
+  const off = Math.abs(wrapPi(atan2(dy, dx) - h.angle));
+  return d >= h.innerRadius && d <= h.length && off <= h.halfWidth ? h.heatRate : 0;
 }
 
 function applyField(spec: SystemSpec, f: FieldSpec, s: Vec2, p: Vec2, t: number, dt: number): void {
@@ -211,6 +229,11 @@ function hazardBand(spec: SystemSpec, h: HazardSpec): { lo: number; hi: number }
   } else if (h.kind === 'beam') {
     band.lo = h.innerRadius;
     band.hi = h.length;
+  } else if (h.kind === 'jet') {
+    band.lo = h.innerRadius;
+    band.hi = h.length;
+  } else {
+    band.hi = h.maxRadius + h.thickness;
   }
   const body = radialExtent(spec.bodies, h.body);
   return { lo: Math.max(0, body.lo - band.hi, band.lo - body.hi), hi: body.hi + band.hi };
@@ -218,7 +241,7 @@ function hazardBand(spec: SystemSpec, h: HazardSpec): { lo: number; hi: number }
 
 /**
  * Flies a lane with no input. True when the ship leaves the stage without touching a body, a beam, a
- * flare or a rock. A coarse stand-in for the Transit sim that is fast enough to run on every layout.
+ * flare or a rock, and without overheating. Cooling is ignored, so the answer errs on the safe side. A coarse stand-in for the Transit sim that is fast enough to run on every layout.
  */
 export function laneIsClear(spec: SystemSpec, lane: number, w: number): boolean {
   const { bodies, radius } = spec;
@@ -229,6 +252,7 @@ export function laneIsClear(spec: SystemSpec, lane: number, w: number): boolean 
   const bands = spec.hazards.map((h) => hazardBand(spec, h));
   const at = still();
   let stride = TUNING.laneStep;
+  let heat = 0;
   for (let t = 0; t < TUNING.maxLaneSeconds; ) {
     const slow = 1 / Math.sqrt(1 + p.x * p.x + p.y * p.y);
     const beta = slow * hypot(p.x, p.y);
@@ -246,21 +270,33 @@ export function laneIsClear(spec: SystemSpec, lane: number, w: number): boolean 
       const reach = maxRadius(b) + SHIP_RADIUS_SU + TUNING.laneMargin;
       const e = extents[b.id]!;
       const outside = Math.max(e.lo - reach - d, d - e.hi - reach);
-      if (outside > 0) {
-        room = Math.min(room, outside);
+      const heatGap = b.heat ? outside - (b.heat.radius - b.radius) : outside;
+      if (heatGap > 0) {
+        room = Math.min(room, heatGap);
         continue;
       }
       bodyState(spec, b.id, t, at);
-      const gap = hypot(at.x - s.x, at.y - s.y) - reach;
+      const away = hypot(at.x - s.x, at.y - s.y);
+      if (b.heat && away < b.heat.radius) {
+        const depth = (b.heat.radius - away) / (b.heat.radius - at.radius);
+        heat += b.heat.rate * Math.min(1, depth) * dt;
+        room = 0;
+      }
+      const gap = away - reach;
       if (gap <= 0) return false;
-      room = Math.min(room, (gap * beta) / (beta + TUNING.bodyBeta));
+      // Closing speed on whichever comes first, the heat zone or the surface.
+      const free = b.heat ? Math.max(0, away - b.heat.radius) : gap;
+      room = Math.min(room, (free * beta) / (beta + TUNING.bodyBeta));
     }
     for (const [i, h] of spec.hazards.entries()) {
       const outside =
         Math.max(bands[i]!.lo - d, d - bands[i]!.hi) - SHIP_RADIUS_SU - TUNING.laneMargin;
       room = Math.min(room, outside);
-      if (outside <= 0 && hazardHits(spec, h, s.x, s.y, t)) return false;
+      if (outside > 0) continue;
+      if (hazardHits(spec, h, s.x, s.y, t)) return false;
+      heat += hazardHeat(spec, h, s.x, s.y, t) * dt;
     }
+    if (heat >= 1) return false;
     stride = Math.max(TUNING.laneStep, room);
   }
   return false;
@@ -282,15 +318,41 @@ export function passThroughLane(spec: SystemSpec, p: Pick<GenParams, 'balance' |
   return spec.entryLanes.findIndex((_, lane) => speeds.every((w) => laneIsClear(spec, lane, w)));
 }
 
+/** True when a ship that flies the lane without input at `w` passes through an anchor ring. */
+export function laneHasSwing(spec: SystemSpec, lane: number, w: number): boolean {
+  const x = spec.entryLanes[lane]!.offset;
+  const half = Math.sqrt(spec.radius * spec.radius - x * x);
+  const speed = C_SU * tanh(w);
+  const at = still();
+  for (let y = -half; y < half; y += TUNING.swingStep) {
+    const d = hypot(x, y);
+    for (const b of spec.bodies) {
+      if (!b.anchor) continue;
+      const { ringRadius } = b.anchor;
+      const e = radialExtent(spec.bodies, b.id);
+      if (d < e.lo - ringRadius || d > e.hi + ringRadius) continue;
+      bodyState(spec, b.id, (y + half) / speed, at);
+      if (hypot(at.x - x, at.y - y) < ringRadius) return true;
+    }
+  }
+  return false;
+}
+
 export interface CheckOptions extends OverlapOptions {
   /** The finale has no way through: it ends at the diner. */
   noPassThrough?: boolean;
+  /** The home system is always entered through its scripted centre lane, not the default one. */
+  scriptedLane?: boolean;
 }
 
 export function checkSystem(spec: SystemSpec, p: GenParams, opts: CheckOptions = {}): string[] {
   const bad = [...overlapProblems(spec, opts), ...pickupProblems(spec), ...lootProblems(spec, p)];
-  if (bad.length === 0 && !opts.noPassThrough && passThroughLane(spec, p) < 0) {
-    bad.push('no entry lane is safe without input');
+  if (bad.length === 0 && !opts.noPassThrough) {
+    // The first safe lane is the default one: it must also offer something to do.
+    const lane = passThroughLane(spec, p);
+    if (lane < 0) bad.push('no entry lane is safe without input');
+    else if (!opts.scriptedLane && !laneHasSwing(spec, lane, parEntryW(p)))
+      bad.push('the default lane passes no body');
   }
   return bad;
 }

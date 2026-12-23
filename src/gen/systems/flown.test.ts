@@ -67,7 +67,7 @@ describe('homeSystem', () => {
   const { startW } = DEFAULT_BALANCE.run;
 
   it('reaches par with two swings from the centre lane, using nothing but the anchor', () => {
-    const s = fly(spec, 1, startW, (t) => t < 17.4 || (t > 17.9 && t < 27.8));
+    const s = fly(spec, 1, startW, (t) => t < 18.9 || (t > 19.4 && t < 27.4));
     expect([s.outcome, s.damageTaken, s.tethers]).toEqual(['exited', 0, 2]);
     expect(s.w - startW).toBeGreaterThanOrEqual(SAMPLE_CONTEXT.dwPar);
     expect(Math.abs(s.exitBearing)).toBeLessThan(0.3);

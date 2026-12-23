@@ -14,7 +14,6 @@ import {
   finish,
   fitStage,
   gainTarget,
-  isGiant,
   keplerBeta,
   makePlanet,
   makeStar,
@@ -48,6 +47,8 @@ const TUNING = {
 
 interface Plan {
   radius: number;
+  /** Set only when the layout depends on it. */
+  dir?: 1 | -1;
   separation: number;
   massRatio: number;
   primaryRadius: number;
@@ -68,9 +69,7 @@ function drawPlan(rng: Rng, p: GenParams): Plan {
     const size = giant ? TABLES.planet.giantRadius : TABLES.planet.rockyRadius;
     return { class: cls, radius: rng.range(...size) };
   });
-  const rings = worlds.map(
-    (w) => anchorFor(isGiant(w.class) ? 'giantPlanet' : 'planet', w.radius).ringRadius,
-  );
+  const rings = worlds.map((w) => anchorFor('planet', w.radius).ringRadius);
   const minGap = lerp(...t.minGap, tier);
   const orbits = placeOrbits(rng, {
     inner: t.stableFrom * separation - rings[0]! - minGap,
@@ -90,14 +89,15 @@ function drawPlan(rng: Rng, p: GenParams): Plan {
 }
 
 const FIXED: Plan = {
-  radius: 690,
+  radius: 700,
+  dir: 1,
   separation: 100,
   massRatio: 0.8,
   primaryRadius: 18,
-  // Inside the outer lanes at 0.45 R = 310 su.
+  // Inside the outer lanes at 0.45 R = 315 su.
   planets: [
-    { class: 'terran', radius: 3.2, a: 252, angle: 3.4 },
-    { class: 'desert', radius: 3, a: 290, angle: 5.9 },
+    { class: 'terran', radius: 3.2, a: 250, angle: 3.4 },
+    { class: 'desert', radius: 3, a: 308, angle: 5.9 },
   ],
 };
 
@@ -117,7 +117,7 @@ function addSuns(d: Draft, rng: Rng, plan: Plan): [BodySpec, BodySpec] {
 }
 
 function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
-  const d = createDraft(rng, p, 'binary', { radius: plan.radius });
+  const d = createDraft(rng, p, 'binary', { radius: plan.radius, dir: plan.dir });
   const suns = addSuns(d, rng, plan);
   plan.planets.forEach((w, i) => {
     addBody(

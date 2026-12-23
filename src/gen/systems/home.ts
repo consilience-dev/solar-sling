@@ -40,12 +40,12 @@ const TUNING = {
   innerBeta: 0.24,
   /**
    * `angle` at time `at` puts each planet where the lesson needs it, for a ship that enters the centre
-   * lane at the start speed: a swing to the right at 16 s, coreward at 25 s, past the giant at 34 s.
+   * lane at the start speed: a swing to the right from 15 s, coreward at about 25 s, past the giant at 34 s.
    */
   planets: [
     { class: 'lava', radius: 2.4, a: 80, angle: 2.5, at: 0 },
-    { class: 'terran', radius: 3.4, a: 150, angle: -1.49, at: 16 },
-    { class: 'desert', radius: 3.2, a: 225, angle: -0.16, at: 25.4, ring: 40 },
+    { class: 'terran', radius: 3.4, a: 150, angle: -1.41, at: 16 },
+    { class: 'desert', radius: 3.2, a: 225, angle: -0.3, at: 25.4, ring: 40 },
     { class: 'gasGiant', radius: 7, a: 330, angle: 0.79, at: 33.7 },
   ] satisfies HomePlanet[],
   /** Fuel leads from the second swing to the giant. */
