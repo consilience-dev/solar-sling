@@ -33,7 +33,9 @@ function withNames(map: GalaxyMap): GalaxyMap {
 }
 
 /** Maps, systems and flight courses from the generators, made on the spot and without a certificate. */
-export function generatedContent(balance: BalanceConfig): ContentSource {
+export function generatedContent(usual: BalanceConfig): ContentSource {
+  const rules = new WeakMap<GalaxyMap, BalanceConfig>();
+  const rulesOf = (map: GalaxyMap) => rules.get(map) ?? usual;
   /** What the generators need to know about a stage besides its node. */
   const context = (map: GalaxyMap, nodeId: number) => {
     const { layer } = map.nodes[nodeId]!;
@@ -41,20 +43,24 @@ export function generatedContent(balance: BalanceConfig): ContentSource {
     return {
       dwPar: (map.parW[layer + 1] ?? par) - par,
       exitBearings: map.edges.filter((e) => e.from === nodeId).map((e) => e.bearing),
-      balance,
+      balance: rulesOf(map),
     };
   };
   return {
-    map: (config) => withNames(withVariety(generateMap(config, balance), HIDDEN)),
+    map(config, balance = usual) {
+      const map = withNames(withVariety(generateMap(config, balance), HIDDEN));
+      rules.set(map, balance);
+      return map;
+    },
     system(map, nodeId) {
       const node = map.nodes[nodeId]!;
       const ctx = context(map, nodeId);
       return node.layer === 0 ? homeSystem(node, ctx) : generateSystem(node, ctx);
     },
-    leg: (map, fromNode) => generateLeg(map, fromNode, { balance }),
+    leg: (map, fromNode) => generateLeg(map, fromNode, { balance: rulesOf(map) }),
     // Certified gains arrive with the background worker; until then the rule estimates them.
     beforeChoice(map, run) {
-      applyLifeline(map, run, balance, () => null);
+      applyLifeline(map, run, rulesOf(map), () => null);
     },
   };
 }

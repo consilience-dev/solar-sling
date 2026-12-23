@@ -40,7 +40,7 @@ describe('generateLeg', () => {
     for (const { leg } of cases.slice(0, 40)) {
       for (const ch of courseOf(leg)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
     }
-    expect(h >>> 0).toMatchInlineSnapshot(`1114645151`);
+    expect(h >>> 0).toMatchInlineSnapshot(`3322489364`);
   });
 
   it('shows each system under the sky of its own stage, both ways', () => {

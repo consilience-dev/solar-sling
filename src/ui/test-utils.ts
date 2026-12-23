@@ -37,3 +37,12 @@ export async function mountForTest(setup: (store: UiStore) => void = () => {}) {
   };
 }
 export type Mounted = Awaited<ReturnType<typeof mountForTest>>;
+
+/** Presses on at the goal card, which ignores a press that comes too soon. */
+export async function pressGo(ui: Mounted): Promise<void> {
+  const { now } = performance;
+  const later = performance.now() + 1000;
+  performance.now = () => later;
+  await ui.click(ui.button('Go'));
+  performance.now = now;
+}

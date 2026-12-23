@@ -18,7 +18,13 @@ function setUp(backend?: SeenBackend) {
 }
 
 /** Flies home and does what each stop asks. Returns the stops in order. */
-function playHome(kit: ReturnType<typeof setUp>, seconds: number, things: Candidate[] = []) {
+function playHome(
+  kit: ReturnType<typeof setUp>,
+  seconds: number,
+  things: Candidate[] = [],
+  /** Steers this way all the time, as somebody trying out the keys. */
+  steer = 0,
+) {
   const { coach, view, used } = kit;
   const s = homeState();
   const input: TransitInput = { anchor: false, steer: 0, boost: false, reel: 0 };
@@ -35,6 +41,7 @@ function playHome(kit: ReturnType<typeof setUp>, seconds: number, things: Candid
       else if (stop) used.add(stop.until);
     } else {
       input.anchor = used.has('anchor');
+      input.steer = steer;
       coach.readTransit(s, input);
       sim.step(s, input);
       coach.afterTransit(s);
@@ -55,6 +62,26 @@ describe('the first run', () => {
       GUIDE_LINES.speed.text,
     ]);
     expect(state.w, 'the first sling pays').toBeGreaterThan(homeState().w);
+  });
+
+  it.each([-1, 1])('takes a ship back that was steered past the first world (%i)', (steer) => {
+    const { texts, state } = playHome(setUp(), 40, [], steer);
+    expect(texts.slice(0, 3)).toEqual([
+      GUIDE_LINES.missed.text,
+      GUIDE_LINES.hold.text,
+      GUIDE_LINES.letGo.text,
+    ]);
+    expect(state.w).toBeGreaterThan(homeState().w);
+    // Once, and only for that lesson.
+    expect(texts.filter((t) => t === GUIDE_LINES.missed.text)).toHaveLength(1);
+  });
+
+  it('takes nobody back who already knows how to hold on', () => {
+    const kit = setUp();
+    kit.seen.update({ guide: new Set(LESSON_IDS) });
+    const { texts, state } = playHome(kit, 40, [], 1);
+    expect(texts).toEqual([]);
+    expect(state.outcome).toBe('exited');
   });
 
   it('offers the line again when it snapped before anybody could learn to let go', () => {

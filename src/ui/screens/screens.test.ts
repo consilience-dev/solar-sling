@@ -4,7 +4,7 @@ import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hashString } from '@/core';
 import { createMockStore } from '../store';
-import { type Mounted, mountForTest } from '../test-utils';
+import { type Mounted, mountForTest, pressGo } from '../test-utils';
 import { parseSeed } from './title/seed';
 
 let ui: Mounted;
@@ -21,13 +21,7 @@ const type = (el: HTMLInputElement, value: string) =>
     el.value = value;
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
-/** Presses on at the goal card, which ignores a press that comes too soon. */
-const go = async () => {
-  const now = performance.now();
-  const clock = vi.spyOn(performance, 'now').mockReturnValue(now + 1000);
-  await ui.click(ui.button('Go'));
-  clock.mockRestore();
-};
+const go = () => pressGo(ui);
 const focused = () => {
   const el = document.activeElement;
   return el instanceof HTMLInputElement

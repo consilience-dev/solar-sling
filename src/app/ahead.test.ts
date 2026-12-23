@@ -55,7 +55,7 @@ function setUp() {
       step: () => busy > 0 && busy-- > 0,
       clear: () => void done.push('clear'),
     },
-    session: () => ({ run, map, spec: null, progress: null }),
+    session: () => ({ run, map, balance: DEFAULT_BALANCE, spec: null, progress: null }),
     onError: (error) => errors.push(error),
   });
   const stay = (mode: GameMode) => {

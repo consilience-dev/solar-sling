@@ -8,6 +8,7 @@ import type {
   RunConfig,
   RunState,
 } from '@/contracts';
+import type { TripLength } from '@/ui';
 import {
   decodeSaveCode,
   encodeSaveCode,
@@ -18,9 +19,10 @@ import {
   unwrap,
   wrap,
 } from '../persist';
+import { runRules } from '../rules';
 import { dailyConfig, shareText } from './daily';
 import { codexKeysAt, PAINTS, type PaintId } from './milestones';
-import { type Profile, profileSlot, withDailyStarted, withRunEnded } from './profile';
+import { type Profile, profileSlot, tripOf, withDailyStarted, withRunEnded } from './profile';
 import { REASON_RULES, type ReasonBonus, reasonBonus } from './reasons';
 import { canSave, fitsMap, REASON_IDS, resumed, rulesOf, runSlot, type SavedRun } from './run-save';
 import { qualityOf, type Settings, settingsSlot, withQuality } from './settings';
@@ -44,7 +46,7 @@ export interface RunSummary {
   score: number;
   bonus: ReasonBonus;
   practice: boolean;
-  /** Better than every earlier run of this difficulty and length. */
+  /** Better than every earlier run of this difficulty and length. A short run has its own records. */
   isBest: boolean;
   newPaints: PaintId[];
   shareText: string;
@@ -63,6 +65,8 @@ export class Progress {
   readonly savedRun: Signal<SavedRun | null>;
   readonly codexUnlocked: ReadonlySignal<string[]>;
   readonly reasons: ReadonlySignal<ReasonId[]>;
+  /** The length to offer first: the short one until the player has reached the Diner. */
+  readonly suggestedTrip: ReadonlySignal<TripLength>;
   /** False when progress will be lost on closing the page. */
   readonly isPersistent: Signal<boolean>;
 
@@ -89,6 +93,7 @@ export class Progress {
     this.savedRun = signal(load(this.store, this.slots.run));
     this.isPersistent = signal(this.store.isPersistent);
     this.codexUnlocked = computed(() => this.profile.value.codex);
+    this.suggestedTrip = computed(() => (this.profile.value.stats.wins > 0 ? 'snack' : 'short'));
     this.reasons = computed(() => {
       const hasWon = this.profile.value.stats.wins > 0;
       return REASON_IDS.filter((id) => hasWon || REASON_RULES[id].unlock === 'start');
@@ -117,7 +122,7 @@ export class Progress {
   }
 
   /** A new run has started. A saved one that is still open counts as given up. */
-  begin(run: RunState, map: GalaxyMap): void {
+  begin(run: RunState, map: GalaxyMap, short = false): void {
     const open = this.savedRun.peek();
     if (open) this.end({ ...open.run, status: 'abandoned', phase: 'ended', offer: null });
     let practice = false;
@@ -126,8 +131,8 @@ export class Progress {
       practice = started === null;
       if (started) this.keepProfile(started);
     }
-    const rules = rulesOf(this.balance);
-    this.keepRun({ run: structuredClone(run), inFlight: false, practice, rules });
+    const rules = rulesOf(runRules(this.balance, short));
+    this.keepRun({ run: structuredClone(run), inFlight: false, practice, short, rules });
     this.unlock(run, map);
   }
 
@@ -149,27 +154,32 @@ export class Progress {
    * The saved run at the start of its stage, or null when there is none or it no longer fits the map.
    * A run saved on the map with a destination was on its way there.
    */
-  resume(mapOf: (config: RunConfig) => GalaxyMap): { run: RunState; map: GalaxyMap } | null {
+  resume(
+    mapOf: (config: RunConfig, rules: BalanceConfig) => GalaxyMap,
+  ): { run: RunState; map: GalaxyMap; balance: BalanceConfig } | null {
     const open = this.savedRun.peek();
     if (!open) return null;
-    const map = mapOf(open.run.config);
+    const balance = runRules(this.balance, open.short);
+    const map = mapOf(open.run.config, balance);
     if (!fitsMap(open.run, map)) {
       this.keepRun(null);
       return null;
     }
-    const run = resumed(open, this.balance);
+    const run = resumed(open, balance);
     this.checkpoint(run, map);
-    return { run, map };
+    return { run, map, balance };
   }
 
-  /** The scores to beat with a run like this one, or null where there is none yet. */
-  bestsFor({ difficulty, length, daily }: RunConfig): {
+  /** The scores to beat with the run in progress, or null where there is none yet. */
+  bestsFor(run: RunState): {
     score: number | null;
     daily: number | null;
   } {
+    const { difficulty, daily } = run.config;
+    const trip = tripOf(run, this.savedRun.peek()?.short ?? false);
     const { best, daily: days } = this.profile.peek();
     return {
-      score: best[difficulty][length] || null,
+      score: best[difficulty][trip] || null,
       daily: (daily !== null && days[daily]?.best) || null,
     };
   }
@@ -185,19 +195,21 @@ export class Progress {
   end(run: RunState, map?: GalaxyMap): RunSummary | null {
     const open = this.savedRun.peek();
     if (!open) return null;
-    const { difficulty, length } = run.config;
+    const { difficulty } = run.config;
+    const trip = tripOf(run, open.short);
+    const balance = runRules(this.balance, open.short);
     const before = this.profile.peek();
-    const bonus = reasonBonus(run, this.balance);
+    const bonus = reasonBonus(run, balance);
     const score = run.score + bonus.points;
     this.keepRun(null);
-    this.keepProfile(withRunEnded(before, run, score, open.practice, this.balance));
+    this.keepProfile(withRunEnded(before, run, score, { practice: open.practice, trip }, balance));
     return {
       score,
       bonus,
       practice: open.practice,
-      isBest: score > before.best[difficulty][length],
+      isBest: score > before.best[difficulty][trip],
       newPaints: this.unlock(run, map),
-      shareText: shareText(run, score, open.practice, this.balance),
+      shareText: shareText(run, score, open.practice, balance),
     };
   }
 

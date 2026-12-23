@@ -112,6 +112,27 @@ describe('the ending screen', () => {
     expect(back).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['starved', 'Fly again', 'short', null],
+    ['starved', 'Same galaxy again', 'short', 42],
+    ['won', 'Same galaxy again', 'short', 42],
+    ['won', 'Fly again', 'snack', null],
+  ] as const)(
+    'after a short run that %s, %s starts a %s one',
+    async (status, label, length, seed) => {
+      await open(status, 3);
+      const { data } = ui.store;
+      const map = data.value.map!;
+      await act(() => {
+        data.value = { ...data.value, map: { ...map, layers: map.layers.slice(-4) } };
+      });
+      expect(ui.text('.receipt')).toContain('Quick Bite');
+      const start = vi.spyOn(ui.store.actions, 'startRun').mockImplementation(() => {});
+      await ui.click(ui.button(label));
+      expect(start.mock.calls[0]![0]).toMatchObject({ length, seed });
+    },
+  );
+
   it('goes back to the title once', async () => {
     await open('starved', 4);
     const back = vi.spyOn(ui.store.actions, 'backToTitle').mockImplementation(() => {});

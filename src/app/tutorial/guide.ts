@@ -4,6 +4,7 @@ import type {
   GameEvent,
   ReleasePreview,
   ResourceKind,
+  TransitInput,
   TransitSimApi,
   TransitState,
 } from '@/contracts';
@@ -43,6 +44,8 @@ const TUNING = {
   minGain: 0.05,
   /** A poor hold has no such moment. From this sweep on, rad, any gain will do. */
   patience: 9,
+  /** The first world comes after 2 seconds. A ship without it by now, seconds, has steered past it. */
+  missedSeconds: 6,
   /** Rocks are taught this many seconds before they arrive: late enough to matter, early enough to dodge. */
   rockSeconds: { from: 0.7, to: 1.6 },
   /** A pickup is explained when it is this large a share of the screen height, or nearer than this. */
@@ -121,6 +124,10 @@ export class Guide {
   private sinceLast = TUNING.gapSeconds;
   /** The line snapped before letting go was taught, so holding on is offered once more. */
   private isRetry = false;
+  /** The first system as the ship came in, to go back to when it flies past the first world. */
+  private entry: TransitState | null = null;
+  /** The ship was taken back, so it flies straight to the world this time. */
+  private isSteady = false;
   private preview: ReleasePreview = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
   private visible: readonly Candidate[] = [];
 
@@ -137,6 +144,8 @@ export class Guide {
 
   enterStage(): void {
     this.visible = [];
+    this.entry = null;
+    this.isSteady = false;
   }
 
   /** What is in the picture right now. */
@@ -144,7 +153,29 @@ export class Guide {
     this.visible = candidates;
   }
 
-  afterTransit(s: TransitState): void {
+  /** Before each step. The crew steers after a miss, or the player could miss again and again. */
+  readTransit(input: TransitInput): void {
+    if (this.isSteady && this.wants('hold')) input.steer = 0;
+  }
+
+  /** Returns true when the ship went back to the start of the first system. */
+  afterTransit(s: TransitState): boolean {
+    if (this.wants('hold') && s.spec.nodeId === 0) {
+      this.entry ??= this.sim.clone(s);
+      const isMissed = s.outcome !== null || s.t > TUNING.missedSeconds;
+      if (isMissed && !this.isSteady) {
+        this.sim.copyInto(s, this.entry);
+        s.events.length = 0;
+        this.isSteady = true;
+        this.stop([line('missed', null)]);
+        return true;
+      }
+    }
+    this.watchTransit(s);
+    return false;
+  }
+
+  private watchTransit(s: TransitState): void {
     if (s.outcome !== null) return;
     if (this.wants('letGo') && s.events.some((e) => e.type === 'tetherRelease' && e.forced))
       this.isRetry = true;
