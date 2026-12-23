@@ -17,7 +17,10 @@ import { type Rehearsal, Warmup } from './warmup';
 /** Counts programs the way three.js does: one per source, gone with its last material. */
 function fakeRenderer() {
   const programs = new Map<string, { users: number; ready: boolean; isReady(): boolean }>();
-  const records = new Map<object, { programs?: Map<string, object>; currentProgram?: object }>();
+  const records = new Map<
+    object,
+    { programs?: Map<string, object>; currentProgram?: object; uniforms?: object | null }
+  >();
   let made = 0;
   const drawn: Object3D[] = [];
   const use = (material: ShaderMaterial) => {
@@ -31,7 +34,11 @@ function fakeRenderer() {
     }
     const mine = program;
     mine.users++;
-    records.set(material, { programs: new Map([[key, mine]]), currentProgram: mine });
+    records.set(material, {
+      programs: new Map([[key, mine]]),
+      currentProgram: mine,
+      uniforms: material.uniforms,
+    });
     material.addEventListener('dispose', () => {
       records.delete(material);
       if (--mine.users === 0) programs.delete(key);
@@ -60,6 +67,7 @@ function fakeRenderer() {
     programs,
     drawn,
     made: () => made,
+    held: () => [...records.values()].filter((r) => r.uniforms).length,
   };
 }
 
@@ -70,7 +78,7 @@ let undo = () => {};
 afterEach(() => undo());
 
 it('keeps a program for the next scene that needs it', () => {
-  const { renderer, programs, made } = fakeRenderer();
+  const { renderer, programs, made, held } = fakeRenderer();
   undo = keepPrograms(renderer);
   for (let i = 0; i < 5; i++) {
     const meshes = [meshOf('a'), meshOf('a'), meshOf('b')];
@@ -80,6 +88,7 @@ it('keeps a program for the next scene that needs it', () => {
   expect(made()).toBe(2);
   // One material each is kept, without the tables of its scene.
   expect([...programs.values()].map((p) => p.users)).toEqual([1, 1]);
+  expect(held()).toBe(0);
   undo();
   expect(programs.size).toBe(0);
 });

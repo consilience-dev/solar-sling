@@ -46,13 +46,12 @@ export function rememberContent(source: ContentSource): ContentSource {
     leg: (of, id) => recall(of, legs, id, () => source.leg(of, id)),
     beforeChoice: source.beforeChoice
       ? (of, run) => {
-          const kinds = () => of.nodes.map((node) => node.archetype).join();
-          const before = kinds();
+          const before = JSON.stringify(of);
           source.beforeChoice!(of, run);
+          // The help may change what the next systems are, and with them the sky at the end of the flight.
+          if (of !== map || JSON.stringify(of) === before) return;
           systems.clear();
-          // Courses do not depend on the help, but a system of another kind has another sky, and the
-          // flight there shows it.
-          if (kinds() !== before) legs.clear();
+          legs.clear();
         }
       : undefined,
   };
@@ -218,6 +217,8 @@ export function createAhead(deps: AheadDeps): Ahead {
     if (!flight || flight.outcome || !session) return;
     const next = content.system(session.map, likelyArrival(flight));
     if (next !== arrival) {
+      // What still waits to be drawn may be of the system that this one replaces.
+      rehearsals.clear();
       arrival = next;
       const isThere = () => {
         if (arrival === next) rehearsals.loadedSystem();
