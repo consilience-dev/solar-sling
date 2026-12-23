@@ -1,15 +1,18 @@
 /** Helpers for the two systems whose massive bodies all move: the binary black hole and the star cluster. */
-import type { BodySpec, FieldSpec, OrbitSpec, SystemSpec } from '@/contracts/system';
+import type { Vec2 } from '@/contracts/math';
+import type { FieldSpec, OrbitSpec, SystemSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
-import { atan2, cos, hypot, sinh, TAU, tanh } from '@/core';
+import { atan2, cos, hypot, sin, sinh, TAU, tanh } from '@/core';
 import { parEntryW } from './kit';
-import { bodyPos, maxBeta } from './rails';
+import { orbitBeta, orbitPos } from './rails';
 import { TABLES } from './tables';
 import type { GenParams } from './types';
 
 const TUNING = {
   /** Steps of the straight flight used to measure how hard ripples push. */
   rippleSteps: 160,
+  pathPoints: 160,
+  pathError: 0.5,
 };
 
 /** Signed angular speed of an orbit, rad/s. */
@@ -45,60 +48,125 @@ export function rippleDeflection(
   return worst;
 }
 
-export interface Encounter {
-  /** Closest approach of the centres, su. */
-  nearest: number;
-  /** Share of the time the centres spend closer than `watch`. */
-  within: number;
+/** Something that moves on rails: its place at time t, and a speed in su/s it never exceeds. */
+export interface Mover {
+  speed: number;
+  at(t: number, out: Vec2): void;
 }
 
 /**
- * How close two bodies come during the first `seconds`. Skips ahead while they are too far apart to
- * matter, and samples every `step` seconds once they are near. Distances beyond `watch` are not exact.
+ * One orbit as a table of points, for placing many bodies without solving Kepler's equation each time.
+ * It follows changes of the orbit's phase, direction and orientation, but not of its size or shape.
+ * Between the points it is off by at most `pathError`.
  */
-export function encounter(
-  bodies: readonly BodySpec[],
-  a: number,
-  b: number,
-  watch: number,
-  seconds: number,
-  step: number,
-): Encounter {
-  const closing = Math.max((maxBeta(bodies, a) + maxBeta(bodies, b)) * C_SU, 1e-6);
+export function orbitPath(orbit: OrbitSpec): Mover {
+  const n = TUNING.pathPoints;
+  const upright = { ...orbit, argPeri: 0, meanAnomaly0: 0, dir: 1 as const };
+  const xy = new Float64Array(2 * (n + 1));
+  const p = { x: 0, y: 0 };
+  for (let i = 0; i <= n; i++) {
+    orbitPos(upright, (orbit.period * i) / n, p);
+    xy[2 * i] = p.x;
+    xy[2 * i + 1] = p.y;
+  }
+  let angle = Number.NaN;
+  let c = 1;
+  let s = 0;
+  return {
+    speed: C_SU * orbitBeta(orbit) * Math.sqrt((1 + orbit.e) / (1 - orbit.e)),
+    at(t, out) {
+      if (angle !== orbit.argPeri) {
+        angle = orbit.argPeri;
+        c = cos(angle);
+        s = sin(angle);
+      }
+      const laps = orbit.meanAnomaly0 / TAU + t / orbit.period;
+      const k = (laps - Math.floor(laps)) * n;
+      const i = 2 * Math.min(n - 1, Math.floor(k));
+      const part = k - i / 2;
+      const x = xy[i]! + part * (xy[i + 2]! - xy[i]!);
+      const y = orbit.dir * (xy[i + 1]! + part * (xy[i + 3]! - xy[i + 1]!));
+      out.x = c * x - s * y;
+      out.y = s * x + c * y;
+    },
+  };
+}
+
+/** `inner` riding along with `outer`, for the stars of a pair. */
+export function nested(outer: Mover, inner: Mover): Mover {
+  const p = { x: 0, y: 0 };
+  return {
+    speed: outer.speed + inner.speed,
+    at(t, out) {
+      outer.at(t, p);
+      inner.at(t, out);
+      out.x += p.x;
+      out.y += p.y;
+    },
+  };
+}
+
+/** The most `orbitPath` can be off on a stage-sized orbit, su. */
+export const pathError = TUNING.pathError;
+
+export interface Encounter {
+  /** Closest approach of the centres, su. */
+  nearest: number;
+  /** Seconds the centres spend closer than `watch`. */
+  within: number;
+}
+
+export interface Watch {
+  from: number;
+  to: number;
+  /** Time between samples once the bodies are near each other. */
+  step: number;
+  /** Distances beyond this do not matter and are not exact. */
+  watch: number;
+  /** Stop as soon as they come closer than this. */
+  floor?: number;
+}
+
+/** How close two bodies come. Skips ahead while they are too far apart to matter. */
+export function encounter(a: Mover, b: Mover, o: Watch): Encounter {
+  const closing = Math.max(a.speed + b.speed, 1e-6);
   const pa = { x: 0, y: 0 };
   const pb = { x: 0, y: 0 };
   let nearest = Number.POSITIVE_INFINITY;
   let near = 0;
-  for (let i = 0; i * step <= seconds; ) {
-    bodyPos(bodies, a, i * step, pa);
-    bodyPos(bodies, b, i * step, pb);
-    const gap = hypot(pa.x - pb.x, pa.y - pb.y);
+  const last = Math.ceil((o.to - o.from) / o.step);
+  for (let i = 0; i <= last; ) {
+    const t = o.from + i * o.step;
+    a.at(t, pa);
+    b.at(t, pb);
+    const gap = Math.sqrt((pa.x - pb.x) * (pa.x - pb.x) + (pa.y - pb.y) * (pa.y - pb.y));
     nearest = Math.min(nearest, gap);
-    if (gap < watch) near++;
-    i += Math.max(1, Math.floor((gap - watch) / closing / step));
+    if (nearest < (o.floor ?? 0)) break;
+    if (gap < o.watch) near++;
+    i += Math.max(1, Math.floor((gap - o.watch) / closing / o.step));
   }
-  return { nearest, within: (near * step) / seconds };
+  return { nearest, within: near * o.step };
 }
 
 /** True when a circle of `reach` around the fixed point (x, y) stays free of the body for `seconds`. */
 export function staysAway(
-  bodies: readonly BodySpec[],
-  id: number,
+  m: Mover,
   x: number,
   y: number,
   reach: number,
   seconds: number,
   step: number,
 ): boolean {
-  const speed = Math.max(maxBeta(bodies, id) * C_SU, 1e-6);
-  const at = { x: 0, y: 0 };
-  for (let t = 0; t <= seconds; ) {
-    bodyPos(bodies, id, t, at);
-    const gap = hypot(at.x - x, at.y - y) - reach;
-    if (gap < 0) return false;
-    t += Math.max(step, gap / speed);
-  }
-  return true;
+  const fixed: Mover = {
+    speed: 0,
+    at(_t, out) {
+      out.x = x;
+      out.y = y;
+    },
+  };
+  return (
+    encounter(m, fixed, { from: 0, to: seconds, step, watch: reach, floor: reach }).nearest >= reach
+  );
 }
 
 /** Splits a total into equal pieces of about `piece`, and says how many there are. */

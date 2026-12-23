@@ -8,7 +8,7 @@
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { SHIP_RADIUS_SU } from '@/contracts/units';
-import { clamp, cos, lerp, makeRng, PI, sin, TAU } from '@/core';
+import { atan2, clamp, cos, hypot, lerp, makeRng, PI, sin, TAU, wrapPi } from '@/core';
 import type { CheckOptions } from './checks';
 import {
   addBody,
@@ -16,46 +16,55 @@ import {
   circular,
   createDraft,
   type Draft,
+  entryLanes,
   finish,
   gainTarget,
   keplerBeta,
   type LooseBody,
+  laneTime,
   makeBarycentre,
   makeStar,
   sizeToPar,
   TABLES,
 } from './kit';
-import { encounter, portions, staysAway } from './kit-g6';
+import { encounter, type Mover, nested, orbitPath, pathError, portions, staysAway } from './kit-g6';
 import { addPickup, lootBudget } from './pickups';
-import { radialExtent } from './rails';
+import { orbitPos, radialExtent } from './rails';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
-  stageRadius: [600, 680] as const,
+  stageRadius: [500, 580] as const,
   stars: [6, 12] as const,
   /** Fewest stars at tier 1: high tiers are crowded. */
-  crowded: 9,
+  crowded: 10,
   pairs: [1, 3] as const,
   /** Orbit sizes lie between these, evenly spread with some jitter. */
   innermost: 45,
   /** Most eccentric orbit, for a lone star and for a pair, which needs more room. */
   eccentricity: [0.5, 0.12] as const,
   /** Any speed works here: sizeToPar rescales it. */
-  beta1: 0.12,
+  beta1: 0.1,
+  /**
+   * The sizing rule assumes that the four fastest bodies all lie on one good line. In a cluster they
+   * are scattered and only some can be used, so they offer this much more.
+   */
+  surplus: 1.8,
   /** Radius in su and temperature in K: red, orange and yellow, white, blue. */
   classes: [
-    { weight: 4, radius: [9, 12], tempK: [2700, 3700], mass: 0.4 },
-    { weight: 4, radius: [11, 15], tempK: [3900, 6200], mass: 1 },
-    { weight: 2, radius: [13, 17], tempK: [6500, 9800], mass: 2 },
-    { weight: 1.5, radius: [15, 20], tempK: [12000, 26000], mass: 6 },
+    { weight: 4, radius: [10, 14], tempK: [2700, 3700], mass: 0.4 },
+    { weight: 4, radius: [14, 19], tempK: [3900, 6200], mass: 1 },
+    { weight: 2, radius: [18, 22], tempK: [6500, 9800], mass: 2 },
+    { weight: 1.5, radius: [20, 26], tempK: [12000, 26000], mass: 6 },
   ] as const,
+  /** Pinball: bouncing off one star is easily followed by another, so each costs half the usual. */
+  damage: 1,
   pair: {
     /** Separation as a multiple of the two anchor rings side by side. */
     separation: [1.04, 1.2] as const,
     /** Speed of each star around its partner, relative to beta1. */
-    relBeta: 1.9,
+    relBeta: 4.4,
     /** Pairs are made of the smaller stars, or they would fill the stage. */
-    largest: 12.5,
+    largest: 14,
   },
   /** Boost scoop on the hottest stars, in stellar radii. It lies inside the heat. */
   scoop: { stars: 2, inner: 1.3, outer: 1.95, rate: 0.12 },
@@ -67,16 +76,22 @@ const TUNING = {
     /** Most of the time their anchor rings may overlap. The rule is 0.2. */
     rings: 0.18,
     /** Orbit phases tried per star before the layout is given up. */
-    tries: 24,
+    tries: 30,
+    /** Drifters lined up so that a ship at par finds one in its lane. They take turns over the lanes. */
+    aimed: 6,
+    /** How far beside the star the lane runs, as a share of its anchor ring. The star fills 0.45 of it. */
+    miss: [0.6, 0.85] as const,
+    /** Refinements of the moment the two meet. */
+    aimSteps: 6,
   },
   loot: {
     /** Pickups per group, spacing along the arc in su, and how often a new place is tried. */
     group: [3, 4] as const,
     spacing: 17,
-    tries: 60,
-    clearance: 3,
+    tries: 160,
+    clearance: 2,
     /** Groups lie between these shares of the stage radius. */
-    band: [0.12, 0.8] as const,
+    band: [0.06, 0.93] as const,
   },
   /** Whole layouts tried before the fixed one is used. */
   layouts: 12,
@@ -108,18 +123,33 @@ const checks: CheckOptions = {
 function drawStar(rng: Rng, name: string, cls: Class): LooseBody {
   // The bigger a dwarf star, the hotter.
   const size = rng.float();
-  return makeStar(rng, {
+  const star = makeStar(rng, {
     name,
     radius: lerp(cls.radius[0], cls.radius[1], size),
     tempK: lerp(cls.tempK[0], cls.tempK[1], size),
     mass: cls.mass,
   });
+  return { ...star, damage: TUNING.damage };
 }
 
 /** The stars that move together: one star, or a barycentre with its two. */
 interface Drifter {
   root: BodySpec;
   stars: BodySpec[];
+}
+
+/** A drifter whose orbit has its final size and speed. */
+interface Tracked extends Drifter {
+  path: Mover;
+  /** One per star. */
+  paths: Mover[];
+}
+
+function track(drifter: Drifter): Tracked {
+  const { root, stars } = drifter;
+  const path = orbitPath(root.orbit!);
+  const paths = stars.map((s) => (s === root ? path : nested(path, orbitPath(s.orbit!))));
+  return { ...drifter, path, paths };
 }
 
 function addDrifters(d: Draft, rng: Rng, count: number, pairs: number): Drifter[] {
@@ -164,26 +194,60 @@ function addDrifters(d: Draft, rng: Rng, count: number, pairs: number): Drifter[
   });
 }
 
-function keepsDistance(d: Draft, moved: Drifter, others: readonly Drifter[]): boolean {
-  const s = TUNING.spacing;
-  return others.every((o) =>
-    moved.stars.every((a) =>
-      o.stars.every((b) => {
-        const rings = a.anchor!.ringRadius + b.anchor!.ringRadius;
-        const met = encounter(d.bodies, a.id, b.id, rings, s.seconds, s.step);
-        if (met.nearest < s.heat * (a.heat!.radius + b.heat!.radius)) return false;
-        if (met.within > s.rings) return false;
+/** How far a drifter's anchor rings reach from its root. */
+const spanOf = ({ root, stars }: Drifter): number =>
+  Math.max(...stars.map((s) => (s === root ? 0 : s.orbit!.a) + s.anchor!.ringRadius));
+
+function keepsDistance(moved: Tracked, others: readonly Tracked[]): boolean {
+  const { seconds, step, heat, rings } = TUNING.spacing;
+  const span = spanOf(moved);
+  return others.every((o) => {
+    const lap = Math.max(o.root.orbit!.period, moved.root.orbit!.period, seconds);
+    const watch = span + spanOf(o) + pathError;
+    // Most never come near each other at all.
+    const roots = encounter(moved.path, o.path, { from: 0, to: lap, step, watch });
+    if (roots.nearest >= watch) return true;
+    return moved.stars.every((a, i) =>
+      o.stars.every((b, j) => {
+        const [pa, pb] = [moved.paths[i]!, o.paths[j]!];
+        const watch = a.anchor!.ringRadius + b.anchor!.ringRadius;
+        const floor = heat * (a.heat!.radius + b.heat!.radius) + pathError;
+        const stage = { from: 0, to: seconds, step, watch, floor };
+        const met = encounter(pa, pb, stage);
+        if (met.nearest < floor || met.within > rings * seconds) return false;
         // Later on they may pass closely, but they must never touch.
-        const touch = a.radius + b.radius;
-        const lap = Math.max(o.root.orbit!.period, moved.root.orbit!.period);
-        return encounter(d.bodies, a.id, b.id, touch, lap, s.step).nearest > touch;
+        const touch = a.radius + b.radius + pathError;
+        const later = { from: seconds, to: lap, step, watch: touch, floor: touch };
+        return encounter(pa, pb, later).nearest >= touch;
       }),
-    ),
-  );
+    );
+  });
+}
+
+/** Turns an orbit so that a ship at par in this lane flies through the star's anchor ring, off centre. */
+function meetLane(d: Draft, rng: Rng, { root, stars }: Drifter, lane: number): void {
+  const orbit = root.orbit!;
+  // A pair turns, so aim beside the circle its stars run on.
+  const inner = Math.max(...stars.map((s) => (s === root ? 0 : s.orbit!.a)));
+  const miss = inner + rng.range(...TUNING.spacing.miss) * stars[0]!.anchor!.ringRadius;
+  const side = rng.chance(0.5) ? 1 : -1;
+  const x = entryLanes(d.radius)[lane]!.offset;
+  const target = x + side * miss;
+  const half = rng.chance(0.5) ? 1 : -1;
+  const at = { x: 0, y: 0 };
+  let y = 0;
+  for (let i = 0; i < TUNING.spacing.aimSteps; i++) {
+    orbitPos(orbit, laneTime(d, x, y), at);
+    const r = hypot(at.x, at.y);
+    // Too close to the centre ever to reach an outer lane.
+    if (r < Math.abs(target)) return;
+    y = half * Math.sqrt(r * r - target * target);
+  }
+  orbit.argPeri = wrapPi(orbit.argPeri + atan2(y, target) - atan2(at.y, at.x));
 }
 
 /** Gives every drifter a phase, a direction and an orientation. False when one of them does not fit. */
-function placeDrifters(d: Draft, rng: Rng, drifters: readonly Drifter[]): boolean {
+function placeDrifters(d: Draft, rng: Rng, drifters: readonly Tracked[]): boolean {
   // The widest ones are the hardest to fit.
   const order = [...drifters].sort((a, b) => b.stars.length - a.stars.length);
   return order.every((drifter, i) => {
@@ -192,7 +256,8 @@ function placeDrifters(d: Draft, rng: Rng, drifters: readonly Drifter[]): boolea
       orbit.dir = rng.chance(0.5) ? 1 : -1;
       orbit.argPeri = rng.range(-PI, PI);
       orbit.meanAnomaly0 = rng.range(-PI, PI);
-      if (keepsDistance(d, drifter, order.slice(0, i))) return true;
+      if (i < TUNING.spacing.aimed) meetLane(d, rng, drifter, i % 3);
+      if (keepsDistance(drifter, order.slice(0, i))) return true;
     }
     return false;
   });
@@ -214,7 +279,7 @@ function addScoops(stars: readonly BodySpec[]): void {
 }
 
 /** Short arcs of pickups in the lanes between the stars, where no star comes by during the stage. */
-function addLoot(d: Draft, rng: Rng, stars: readonly BodySpec[]): void {
+function addLoot(d: Draft, rng: Rng, drifters: readonly Tracked[]): void {
   const t = TUNING.loot;
   const budget = lootBudget(d.p);
   const queue: Array<[kind: 'fuel' | 'scrap' | 'snacks' | 'boost' | 'hull', amount: number]> = [];
@@ -224,22 +289,34 @@ function addLoot(d: Draft, rng: Rng, stars: readonly BodySpec[]): void {
     for (let i = 0; i < n; i++) queue.push([kind, each]);
   }
   if (rng.chance(TABLES.loot.hullChance)) queue.push(['hull', TABLES.loot.hull]);
+  const { seconds, step } = TUNING.spacing;
+  const zones = drifters.flatMap(({ stars, paths }) =>
+    stars.map((b, i) => ({
+      path: paths[i]!,
+      lone: b.parent < 0,
+      a: b.orbit!.a,
+      reach: b.radius + SHIP_RADIUS_SU + t.clearance,
+      ...radialExtent(d.bodies, b.id),
+    })),
+  );
+  // The shared check compares distances from the centre: a lone star counts at its mean distance, a
+  // star of a pair with everything it can reach.
+  const isOpen = (r: number) =>
+    zones.every((z) => (z.lone ? Math.abs(r - z.a) : Math.max(z.lo - r, r - z.hi)) >= z.reach);
   const isFree = (r: number, angle: number) =>
-    stars.every((b) => {
-      const reach = b.radius + SHIP_RADIUS_SU + t.clearance;
-      // The shared check compares distances from the centre, so keep those apart as well.
-      const { lo, hi } =
-        b.parent < 0 ? { lo: b.orbit!.a, hi: b.orbit!.a } : radialExtent(d.bodies, b.id);
-      if (r > lo - reach && r < hi + reach) return false;
-      const { seconds, step } = TUNING.spacing;
-      return staysAway(d.bodies, b.id, r * cos(angle), r * sin(angle), reach, seconds, step);
-    });
+    zones.every(
+      ({ path, lo, hi, reach }) =>
+        r < lo - reach ||
+        r > hi + reach ||
+        staysAway(path, r * cos(angle), r * sin(angle), reach, seconds, step),
+    );
   while (queue.length) {
     const count = Math.min(queue.length, rng.int(...t.group));
     let spots: Array<{ r: number; angle: number }> = [];
     for (let i = 0; i < t.tries; i++) {
       const r = d.radius * Math.sqrt(rng.range(t.band[0] * t.band[0], t.band[1] * t.band[1]));
       const from = rng.range(-PI, PI);
+      if (!isOpen(r)) continue;
       const arc = Array.from({ length: count }, (_, k) => ({
         r,
         angle: from + (k * t.spacing) / r,
@@ -255,12 +332,9 @@ function addLoot(d: Draft, rng: Rng, stars: readonly BodySpec[]): void {
   }
 }
 
-const starsOf = (drifters: readonly Drifter[]): BodySpec[] => drifters.flatMap((o) => o.stars);
-
-function complete(d: Draft, rng: Rng, drifters: readonly Drifter[]): SystemSpec {
-  const stars = starsOf(drifters);
-  addScoops(stars);
-  addLoot(d, rng, stars);
+function complete(d: Draft, rng: Rng, drifters: readonly Tracked[]): SystemSpec {
+  addScoops(drifters.flatMap((o) => o.stars));
+  addLoot(d, rng, drifters);
   return finish(d);
 }
 
@@ -271,8 +345,9 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
     const count = rng.int(Math.round(lerp(t.stars[0], t.crowded, p.node.tier)), t.stars[1]);
     const pairs = Math.min(rng.int(...t.pairs), Math.floor(count / 3));
     const drifters = addDrifters(d, rng, count, pairs);
-    sizeToPar(d.bodies, gainTarget(p));
-    if (placeDrifters(d, rng, drifters)) return complete(d, rng, drifters);
+    sizeToPar(d.bodies, TUNING.surplus * gainTarget(p));
+    const tracked = drifters.map(track);
+    if (placeDrifters(d, rng, tracked)) return complete(d, rng, tracked);
   }
   return fallback(p);
 }
@@ -282,8 +357,10 @@ function fallback(p: GenParams): SystemSpec {
   const rng = makeRng(p.node.seed);
   const d = createDraft(rng, p, 'cluster', { radius: f.radius, dir: 1 });
   let named = 0;
-  const star = (tempK: number) =>
-    makeStar(rng, { name: nameOf(d, named++), radius: f.starRadius, tempK, mass: 1 });
+  const star = (tempK: number): LooseBody => ({
+    ...makeStar(rng, { name: nameOf(d, named++), radius: f.starRadius, tempK, mass: 1 }),
+    damage: TUNING.damage,
+  });
   const orbit = (a: number, angle: number, dir: 1 | -1) =>
     circular(a, keplerBeta(TUNING.beta1, f.pair.a, a), angle, dir);
   const drifters: Drifter[] = f.orbits.map((a, i) => {
@@ -304,8 +381,8 @@ function fallback(p: GenParams): SystemSpec {
     parent: root.id,
   });
   drifters.push({ root, stars });
-  sizeToPar(d.bodies, gainTarget(p));
-  return complete(d, rng, drifters);
+  sizeToPar(d.bodies, TUNING.surplus * gainTarget(p));
+  return complete(d, rng, drifters.map(track));
 }
 
 export const cluster: ArchetypeDef = { id: 'cluster', checks, generate, fallback };
