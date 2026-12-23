@@ -1,33 +1,27 @@
 import type { WebGLRenderer } from 'three';
+import type { ShotContext as CoreShotContext, ShotDef as CoreShotDef } from '../core/types';
 
-export interface ShotContext {
+/** What the harness really passes: the shared ShotContext plus raw access for app and UI shots. */
+export interface ShotContext extends CoreShotContext {
   canvas: HTMLCanvasElement;
-  /** Sized to the shot times the requested scale. Its drawing buffer is preserved. */
+  /** Same as `ctx.renderer`. Its drawing buffer is preserved. */
   renderer: WebGLRenderer;
   /** Overlay root for DOM content, laid out at the shot's full size. */
   ui: HTMLElement;
-  /** Drawing buffer size in pixels, after scaling. */
-  width: number;
-  height: number;
   scale: number;
 }
 
-export interface ShotDef {
-  /** Must equal the file name: `<id>.shot.ts`. */
-  id: string;
-  /** Defaults to 1280 x 720. */
-  width?: number;
-  height?: number;
-  /** Limits on the whole image, each 0..1. */
-  expect?: { minLuma?: number; maxLuma?: number; minCoverage?: number; maxClipped?: number };
+export interface ShotDef extends Omit<CoreShotDef, 'setup'> {
   /** Builds the scene and draws exactly one frame. Must be deterministic: no clock, no Math.random. */
-  setup(ctx: ShotContext): Promise<void> | void;
+  setup(shot: ShotContext): Promise<void> | void;
 }
 
 export interface ShotStatus {
   ready: boolean;
   id: string;
   error?: string;
+  /** Every known shot id, set by `?shot=` with an empty id. */
+  ids?: string[];
   meta?: { width: number; height: number; expect: NonNullable<ShotDef['expect']> };
 }
 

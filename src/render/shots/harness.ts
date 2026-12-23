@@ -1,9 +1,24 @@
 import { WebGLRenderer } from 'three';
+import type { QualitySettings } from '@/contracts';
+import { hashString } from '@/core/prng';
+import { createRenderContext } from '../core/context';
+import { createPresent } from './present';
 import { shots } from './registry';
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
-/** Renders one shot and reports through `window.__shot`. */
+const SHOT_QUALITY: QualitySettings = {
+  tier: 'high',
+  resolutionScale: 1,
+  painterly: false,
+  pixelMode: false,
+  bloom: 1,
+  reducedFlashing: false,
+  exactBeaming: false,
+  shake: 0,
+};
+
+/** Renders one shot (or, for an empty id, lists them all) and reports through `window.__shot`. */
 export async function runShot(
   id: string,
   scale: number,
@@ -11,6 +26,10 @@ export async function runShot(
   ui: HTMLElement,
 ): Promise<void> {
   window.__shot = { ready: false, id };
+  if (id === '') {
+    window.__shot = { ready: true, id, ids: [...shots.keys()].sort() };
+    return;
+  }
   try {
     const def = shots.get(id);
     if (!def) throw new Error(`unknown shot '${id}', have: ${[...shots.keys()].join(', ')}`);
@@ -25,7 +44,11 @@ export async function runShot(
     const h = Math.round(height * scale);
     renderer.setPixelRatio(1);
     renderer.setSize(w, h, false);
-    await def.setup({ canvas, renderer, ui, width: w, height: h, scale });
+    const ctx = createRenderContext(renderer, { ...SHOT_QUALITY });
+    ctx.shared.uResolution.value.set(w, h);
+    const present = createPresent(ctx, w, h);
+    const seed = hashString(id);
+    await def.setup({ ctx, present, seed, canvas, renderer, ui, width: w, height: h, scale });
     await document.fonts.ready;
     const glError = renderer.getContext().getError();
     if (glError !== 0) throw new Error(`WebGL error 0x${glError.toString(16)}`);
