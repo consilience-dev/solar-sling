@@ -56,6 +56,8 @@ export class SpinPower {
   dwEarned = 0;
   /** What a release right now would add to `dwEarned`. */
   pending = 0;
+  /** The most this swing could give, kept after the release for the effects. */
+  best = 0;
   goals: Medals | null = null;
 
   /** The spiral behind the ship, around `body`. `sweep` radians long, growing by e^(shrink * angle). */
@@ -96,6 +98,7 @@ export class SpinPower {
     this.comboLeft = clamp(s.comboTimer / s.balance.transit.comboWindow, 0, 1);
     this.dwEarned = s.dwEarned;
     this.pending = preview ? Math.max(0, preview.dw) : 0; // the sim already took off what the body paid
+    if (preview) this.best = preview.wBest - s.tWIn;
     this.goals = medalGoals(s);
 
     const swinging = f.tethered && !s.outcome;
