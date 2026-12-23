@@ -1,7 +1,7 @@
 /** The fairness certificate of a system: 07-economy-and-difficulty.md section 5. */
 import type { BalanceConfig, Certificate, MapNode, ShipStats, SystemSpec } from '@/contracts';
 import { drain, type Steps } from './search';
-import { type SimplePlan, type SolvedPlan, SystemSolver } from './solver';
+import { medalBars, type SimplePlan, type SolvedPlan, SystemSolver } from './solver';
 
 const TUNING = {
   version: 1,
@@ -13,15 +13,13 @@ const TUNING = {
   centreLane: 1,
   /** Rounding allowed when a gain is compared with what is required. */
   gainSlack: 1e-6,
-  /** Medal bars in units of par x boostFactor, for a balance without them. */
-  medals: { bronze: 0.5, silver: 1, gold: 1.6 },
 };
 
 /** Certificate with the extra inputs of a solved plan. */
 export interface SolvedCertificate extends Certificate {
   ace: SolvedPlan | null;
   simple: SolvedPlan | null;
-  /** Medal progress of `simple` under the worst timing errors tried. */
+  /** The lowest medal progress that the simple strategy is left with under any timing error tried. */
   simpleWorstDw: number;
 }
 
@@ -86,11 +84,12 @@ export function* certifySteps(
   // A layout that has failed already is not worth the slower search.
   let simple: SimplePlan | null = null;
   if (reasons.length === 0) {
-    simple = yield* solver.simpleSteps(entry, par.simpleJitterMs);
-    const within = `with timing off by up to ${par.simpleJitterMs} ms`;
-    if (simple === null) reasons.push(`no simple plan survives ${within}`);
-    else if (simple.worstDw < simpleNeed - TUNING.gainSlack) {
-      reasons.push(`simple gain ${show(simple.worstDw)} ${within} is below ${show(simpleNeed)}`);
+    simple = yield* solver.simpleSteps(entry, par.simpleJitterMs, {
+      need: docking ? 0 : simpleNeed - TUNING.gainSlack,
+    });
+    if (simple === null) {
+      const goal = docking ? 'docks' : `gains ${show(simpleNeed)}`;
+      reasons.push(`no simple plan ${goal} with timing off by up to ${par.simpleJitterMs} ms`);
     }
   }
 
@@ -107,16 +106,6 @@ export function* certifySteps(
     reasons,
   };
 }
-
-interface MedalBars {
-  bronze: number;
-  silver: number;
-  gold: number;
-}
-
-/** Contracts v7 has the bars in the balance. Read them directly once it has landed. */
-const medalBars = (balance: BalanceConfig): MedalBars =>
-  (balance as { medals?: MedalBars }).medals ?? TUNING.medals;
 
 const show = (dw: number): string => dw.toFixed(3);
 

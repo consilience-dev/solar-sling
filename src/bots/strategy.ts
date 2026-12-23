@@ -1,8 +1,9 @@
 /**
  * The simple strategy of 07-economy-and-difficulty.md section 5: what a careful beginner can count on.
  * A few swings, each chosen after seeing where the last one left the ship, a little steering in between,
- * and timing that may be off on every press and release. Each swing is scored by its worst timing, and
- * the next one is chosen from the worst state that this can lead to.
+ * and timing that may be off on every press and release. A swing only counts when every timing tried leads
+ * to a state from which the required gain can be reached, by coasting out or by further swings that pass
+ * the same test. So a move that `choose` returns can always be followed by another one.
  */
 import {
   bearingOf,
@@ -26,11 +27,11 @@ const TUNING = {
   leadTicks: 30,
   /** Swings that get the full timing test, and how many of those are followed up, by swings left. */
   tested: 60,
-  followed: [3, 4, 6],
-  /** Swings after which the ship can simply coast out: this many are always followed up. */
-  followedOut: 2,
+  followed: [6, 8, 10],
   /** Release errors tried, in units of the largest one. Presses are tried early, exact and late. */
   lateness: [-1, -0.5, 0, 0.5, 1],
+  /** Positions evaluated per call from outside before the strategy gives up. */
+  effort: 16_000_000,
   /** At most this many tested swings with the same body and turn. */
   perGroup: 5,
   /** How much of the next swing's possible gain counts when a state is judged at a glance. */
@@ -50,7 +51,7 @@ export interface Move {
   turn: Turn | null;
   /** null = coast out of the system. */
   swing: Swing | null;
-  /** Medal progress (`dwEarned`) that is reached even with the worst timings. */
+  /** The lowest medal progress (`dwEarned`) that any of the timings tried leads to. Never below what was asked for. */
   worst: number;
 }
 
@@ -67,12 +68,16 @@ interface Candidate {
   swing: Swing;
   start: Ship;
   glance: number;
-  worst: Ship | null;
-  /** The state after exact timing. */
-  exact: Ship | null;
   docks: boolean;
-  /** True when the ship can simply coast out afterwards, whatever the timing. */
-  leaves: boolean;
+  /** Medal progress on coasting out right after exact timing, or -Infinity. */
+  out: number;
+}
+
+/** Where one of the timings leaves the ship. */
+interface State {
+  ship: Ship;
+  glance: number;
+  out: number;
 }
 
 interface Root {
@@ -86,44 +91,59 @@ export class SimpleStrategy {
     private readonly limits: StrategyLimits,
   ) {}
 
-  /** The best next move from `ship`, or null when nothing is safe. */
-  *choose(ship: Ship, swings: number, fuel: number): Steps<Move | null> {
+  /** A next move from `ship` after which medal progress `need` stays within reach, or null. */
+  *choose(ship: Ship, swings: number, fuel: number, need: number): Steps<Move | null> {
+    this.stopAt = this.model.work + TUNING.effort;
+    return yield* this.search(ship, swings, fuel, need);
+  }
+
+  private stopAt = 0;
+
+  private *search(ship: Ship, swings: number, fuel: number, need: number): Steps<Move | null> {
     const roots = this.roots(ship, fuel);
     let best: Move | null = null;
     for (const root of roots) {
       const w = this.wayOut(root.ship);
-      if (w > (best?.worst ?? -Infinity)) best = { turn: root.turn, swing: null, worst: w };
+      if (w >= need && w > (best?.worst ?? -Infinity)) {
+        best = { turn: root.turn, swing: null, worst: w };
+      }
     }
-    if (swings === 0) return best;
+    if (best !== null || swings === 0) return best;
     const all: Candidate[] = [];
     for (const root of roots) {
       this.list(root, swings - 1, all);
       yield;
     }
-    const tested: Candidate[] = [];
-    for (const c of shortlist(all)) {
-      if (this.test(c, swings - 1)) tested.push(c);
+    const open: { c: Candidate; states: State[] }[] = [];
+    for (const c of shortlist(all, need)) {
+      const states = this.test(c, swings - 1);
       yield;
-    }
-    tested.sort((a, b) => b.glance - a.glance);
-    const follow = TUNING.followed[Math.min(swings, TUNING.followed.length) - 1]!;
-    // A swing that flies off backward at speed looks better at a glance than one that leads out.
-    const sure = tested.slice(follow).filter((c) => c.leaves);
-    for (const c of [...tested.slice(0, follow), ...sure.slice(0, TUNING.followedOut)]) {
-      let worst = TUNING.dockValue;
-      if (!c.docks) {
-        const left = fuel - (c.turn?.ticks ?? 0) * this.limits.fuelPerTick;
-        // The worst state is picked at a glance, so the exact one is followed up as well: it must not turn
-        // out to be the worse of the two.
-        for (const state of [c.worst!, c.exact!]) {
-          const next: Move | null = yield* this.choose(state, swings - 1, left);
-          worst = Math.min(worst, next?.worst ?? -Infinity);
-          if (worst <= (best?.worst ?? -Infinity)) break;
-        }
+      if (states === null) continue;
+      if (c.docks) return { turn: c.turn, swing: c.swing, worst: TUNING.dockValue };
+      const worst = Math.min(...states.map((q) => q.out));
+      if (worst >= need && worst > (best?.worst ?? -Infinity)) {
+        best = { turn: c.turn, swing: c.swing, worst };
       }
-      if (worst > (best?.worst ?? -Infinity)) best = { turn: c.turn, swing: c.swing, worst };
+      states.sort((a, b) => a.glance - b.glance);
+      open.push({ c, states });
     }
-    return best;
+    // One swing that is enough whatever the timing is the simplest plan of all.
+    if (best !== null || swings === 1) return best;
+    open.sort((a, b) => b.states[0]!.glance - a.states[0]!.glance);
+    const follow = TUNING.followed[Math.min(swings, TUNING.followed.length) - 1]!;
+    for (const { c, states } of open.slice(0, follow)) {
+      const left = fuel - (c.turn?.ticks ?? 0) * this.limits.fuelPerTick;
+      let worst = Infinity;
+      for (const { ship: state, out } of states) {
+        if (this.model.work > this.stopAt) return null;
+        const next: Move | null =
+          out >= need ? null : yield* this.search(state, swings - 1, left, need);
+        worst = Math.min(worst, next?.worst ?? out);
+        if (worst < need) break;
+      }
+      if (worst >= need) return { turn: c.turn, swing: c.swing, worst };
+    }
+    return null;
   }
 
   /** The ship after a move made with exact timing, or null when it has docked or was hurt. */
@@ -165,14 +185,14 @@ export class SimpleStrategy {
     return end === End.Exited && acceptable(goal, bearingOf(at)) ? at.earned : -Infinity;
   }
 
-  /** Whether the state last passed to `glance` can coast out. */
-  private leaves = false;
+  /** Medal progress on coasting out of the state last passed to `glance`, or -Infinity. */
+  private lastOut = -Infinity;
 
   /** Value of a state without searching: the way out, or the chance to get back on course. */
   private glance(ship: Ship, swings: number): number {
     const { goal } = this.limits;
     const out = this.wayOut(ship);
-    this.leaves = out > -Infinity;
+    this.lastOut = out;
     const w = rapidity(ship);
     let hope = -Infinity;
     if (swings > 0) {
@@ -219,12 +239,12 @@ export class SimpleStrategy {
       model.swing(p.ship, p.body, p.tick);
       const count = model.holdCount;
       if (count === 0) continue;
-      const base = { turn: root.turn, start: root.ship, worst: null, exact: null };
+      const base = { turn: root.turn, start: root.ship };
       const swing = { body: p.body, press: p.press, boost: false, reel: 0 as const };
       if (model.holdDocked && this.limits.goal.dockBody >= 0) {
         const release = p.tick + count + TUNING.dockHoldOn;
         const glance = TUNING.dockValue - p.tick / model.maxTick;
-        out.push({ ...base, swing: { ...swing, release }, glance, docks: true, leaves: true });
+        out.push({ ...base, swing: { ...swing, release }, glance, docks: true, out: Infinity });
         continue;
       }
       const total = model.sweepAt(count - 1);
@@ -243,34 +263,27 @@ export class SimpleStrategy {
           swing: { ...swing, release },
           glance,
           docks: false,
-          leaves: this.leaves,
+          out: this.lastOut,
         });
       }
     }
   }
 
-  /** Flies a candidate with every combination of timing errors. False when one of them hurts. */
-  private test(c: Candidate, swingsLeft: number): boolean {
+  /** Flies a candidate with every combination of timing errors. Null when one of them hurts. */
+  private test(c: Candidate, swingsLeft: number): State[] | null {
     const { jitter } = this.limits;
-    let low = Infinity;
-    let leaves = true;
+    const states: State[] = [];
     for (let a = -1; a <= 1; a++) {
       for (const b of TUNING.lateness) {
         const end = this.fly(c.start, c.swing, a * jitter, Math.round(b * jitter));
-        if (end === 'hurt' || (end === 'docked') !== c.docks) return false;
+        if (end === 'hurt' || (end === 'docked') !== c.docks) return null;
         if (end === 'docked') continue;
-        if (a === 0 && b === 0) c.exact = copyShip(blankShip(), this.out);
-        const value = this.glance(this.out, swingsLeft);
-        leaves &&= this.leaves;
-        if (value < low) {
-          low = value;
-          c.worst = copyShip(c.worst ?? blankShip(), this.out);
-        }
+        const ship = copyShip(blankShip(), this.out);
+        const glance = this.glance(ship, swingsLeft);
+        states.push({ ship, glance, out: this.lastOut });
       }
     }
-    if (!c.docks) c.glance = low;
-    c.leaves = leaves;
-    return true;
+    return states;
   }
 
   /** One swing with its press and release shifted. The free ship after it is left in `out`. */
@@ -297,14 +310,14 @@ export class SimpleStrategy {
   }
 }
 
-/** The best at a glance, with a limit on near-copies. */
-function shortlist(all: Candidate[]): Candidate[] {
+/** The best at a glance, with a limit on near-copies. Swings that are enough by themselves count apart. */
+function shortlist(all: Candidate[], need: number): Candidate[] {
   all.sort((a, b) => b.glance - a.glance);
   const seen = new Map<number, number>();
   const out: Candidate[] = [];
   for (const c of all) {
     const turn = c.turn === null ? 0 : c.turn.steer * c.turn.ticks;
-    const group = (c.swing.body * 1000 + turn + 200) * (c.leaves ? -1 : 1);
+    const group = (c.swing.body * 1000 + turn + 200) * (c.out >= need ? -1 : 1);
     const n = seen.get(group) ?? 0;
     if (n >= TUNING.perGroup) continue;
     seen.set(group, n + 1);
