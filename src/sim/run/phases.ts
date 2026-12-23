@@ -10,7 +10,6 @@ import type { CruiseResult, CruiseStart } from '@/contracts/cruise';
 import type { GalaxyMap, MapEdge, MapNode } from '@/contracts/galaxy';
 import {
   type ResourceKind,
-  type Resources,
   type RunConfig,
   type RunState,
   type RunStatus,
@@ -104,11 +103,17 @@ function eatForRepairs(run: RunState, balance: BalanceConfig): void {
   }
 }
 
-/** Charges a tow in rations. Returns true when the crew survives it. */
+/** A tow costs rations, and a hull pip unless it is the last one. Returns true when the crew survives it. */
 function chargeTow(run: RunState, balance: BalanceConfig): boolean {
   const cost = balance.hunger.towRations * run.stats.hungerMul;
   run.res.snacks = Math.max(0, run.res.snacks - cost);
+  dentHull(run);
   return survivesHunger(run, balance);
+}
+
+/** The hull damage of a tow. It never takes the last pip. */
+function dentHull(run: RunState): void {
+  if (run.res.hull > 1) run.res.hull -= 1;
 }
 
 export function createRun(config: RunConfig, balance: BalanceConfig): RunState {
@@ -218,6 +223,8 @@ export function applyCruiseResult(
   if (!arrived && !isHungerOff(run.stats)) run.res.snacks = 0;
   if (!survivesHunger(run, balance)) return;
   applyGourmet(run, result.collected);
+  // The sim has charged the rations of a missed approach. The hull is damaged here.
+  if (arrived && result.towed) dentHull(run);
   eatForRepairs(run, balance);
 
   if (arrived) run.stars = (run.stars ?? 0) + legStars(result);
@@ -288,9 +295,7 @@ export function applyTransitResult(
   const docked = result.outcome === 'docked';
   const wIn = entryRapidity(run, balance);
 
-  const before = run.res;
-  run.res = clampResources(result.res, run.stats, before.snacks);
-  if (isFinale && !docked) dropGains(run.res, before);
+  run.res = clampResources(result.res, run.stats, run.res.snacks);
   setRapidity(run, result.w, balance);
   // A docked ship is sent off straight coreward.
   run.exitBearing = result.outcome === 'exited' ? result.exitBearing : 0;
@@ -322,11 +327,17 @@ export function applyTransitResult(
   const survived = isFinale ? run.status === 'won' : run.status === 'active';
   const parOut = isFinale ? null : map.parW[run.layer + 1]!;
   if (survived && isFinale) {
-    stage.medal = finaleStars(wIn, map.parW[run.layer]!, result.systemSeconds);
+    stage.medal = finaleStars(
+      run.history.filter((h) => h.nodeId === run.nodeId),
+      map.parW[run.layer]!,
+      balance,
+    );
   } else if (survived && spec.archetype !== 'outpost') {
     const { boostFactor } = nodeOf(map, run.nodeId);
-    stage.medal = medalFor(earnedRapidity(result), stage.dwPar, boostFactor, balance);
-    payMedal(run, stage.medal, balance);
+    // A ship that needs a tow from here did not leave under its own power.
+    const towed = Math.abs(run.exitBearing) > balance.run.maxExitBearing;
+    stage.medal = towed ? 0 : medalFor(earnedRapidity(result), stage.dwPar, boostFactor, balance);
+    payMedal(run, stage.medal, boostFactor, balance);
   }
   run.stars = (run.stars ?? 0) + (stage.medal ?? 0);
   if (!isFinale || run.status !== 'active') {
@@ -334,15 +345,6 @@ export function applyTransitResult(
   }
   if (run.status === 'won') run.score += winScore(run.res.snacks, balance);
   return stage;
-}
-
-/**
- * Flying past the diner restarts its stage with every pickup back in place, so nothing collected there is
- * kept. Otherwise the crew could circle for repairs and loot for ever.
- */
-function dropGains(res: Resources, before: Resources): void {
-  for (const kind of Object.keys(res) as ResourceKind[])
-    res[kind] = Math.min(res[kind], before[kind]);
 }
 
 function advance(
@@ -367,7 +369,7 @@ function advance(
     endRun(run, 'won');
     return;
   }
-  if (!isFinale) applyGourmet(run, result.collected);
+  applyGourmet(run, result.collected);
   if (result.outcome === 'starved' && !isHungerOff(run.stats)) run.res.snacks = 0;
   if (docked && spec.archetype === 'outpost') {
     run.res.snacks = withDoggyBag(run, map, run.nodeId, run.res.snacks, run.w, balance);

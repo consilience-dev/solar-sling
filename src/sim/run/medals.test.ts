@@ -68,6 +68,29 @@ describe('medals in a run', () => {
     expect(api.applyTransitResult(run, rich, makeSpec(0), result, 0, FED).medal).toBe(1);
   });
 
+  it.each([
+    // medal ratio, boost factor, then scrap and exotic
+    [1.7, 1.5, 68, 1],
+    [1.7, 2, 90, 2],
+    [1.1, 2.5, 63, 1],
+    [0.6, 2.5, 25, 0],
+    [1.1, 0.5, 13, 0],
+  ])('%d times par at boost %d pays %d scrap and %d exotic', (ratio, boost, scrap, exotic) => {
+    const rich = structuredClone(map);
+    rich.nodes[0]!.boostFactor = boost;
+    const run = api.createRun(config(), FED);
+    const result = transitResult(run, { dwEarned: ratio * boost * DW_PAR });
+    api.applyTransitResult(run, rich, makeSpec(0), result, 0, FED);
+    expect(run.res).toMatchObject({ scrap, exotic });
+  });
+
+  it('is forfeited by leaving on a bearing that needs a tow', () => {
+    const run = api.createRun(config(), FED);
+    const stage = finish(run, { dwEarned: 9, exitBearing: FED.run.maxExitBearing + 0.01 });
+    expect(stage.medal).toBe(0);
+    expect(run).toMatchObject({ stars: 0, res: { scrap: 0, exotic: 0 } });
+  });
+
   it('uses the gain total when a sim does not report the unclamped one', () => {
     expect(finish(api.createRun(config(), FED), { dwGained: 1.1 * DW_PAR }).medal).toBe(2);
   });
@@ -96,6 +119,18 @@ describe('flight stars', () => {
   });
 });
 
+describe('a tow on arrival', () => {
+  it('costs a hull pip and the unharmed star, but never the last pip', () => {
+    const run = api.createRun(config(), FED);
+    finish(run);
+    flyOn(run, { towed: true, res: { ...run.res, snacks: 0 } });
+    expect(run).toMatchObject({ stars: 0, res: { hull: 3 } });
+    finish(run);
+    flyOn(run, { towed: true, res: { ...run.res, hull: 1 } });
+    expect(run).toMatchObject({ status: 'active', res: { hull: 1 } });
+  });
+});
+
 describe('the finale', () => {
   it.each([
     [3, 50, 3],
@@ -107,6 +142,16 @@ describe('the finale', () => {
     const stage = finish(run, { outcome: 'docked', systemSeconds, w: 0.2 }, 'sgrA');
     expect(stage.medal).toBe(stars);
     expect(run).toMatchObject({ stars, status: 'won' });
+  });
+
+  it('counts the time of every attempt and the speed of the first', () => {
+    const dockAfter = (missed: number) => {
+      const run = atFinale();
+      finish(run, { systemSeconds: missed, w: 1 }, 'sgrA');
+      return finish(run, { outcome: 'docked', systemSeconds: 25, w: 0.2 }, 'sgrA').medal;
+    };
+    expect(dockAfter(35)).toBe(3);
+    expect(dockAfter(36)).toBe(2);
   });
 
   it('gives no star for flying past', () => {
