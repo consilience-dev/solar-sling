@@ -2,6 +2,7 @@ import type { FrameInfo } from '@/contracts';
 import type { CameraMode, CameraValues, FreeLooks, UpRule } from '@/render/momentum/camera';
 import type { GhostShip } from '@/render/momentum/ghosts';
 import type { momentum } from '@/sim';
+import type { Taken } from './approach';
 import type { Picture } from './tune';
 
 /** What is drawn by the ship: how much is left of what it burns. */
@@ -56,5 +57,7 @@ export interface FlightView {
   jump(): void;
   /** Frames that the graphics card has not finished yet. */
   framesBehind(): number;
+  /** What the ship takes in the next seconds with hands off: it gets a bright rim. */
+  setAhead(taken: Readonly<Taken>): void;
   resize(): void;
 }

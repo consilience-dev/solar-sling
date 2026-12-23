@@ -65,6 +65,8 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
         clearFences();
         return fences.length;
       },
+      // Drawn in the view's next version.
+      setAhead() {},
       jump: () => view.jump(),
       rockAhead: () => view.rockAhead(),
       resize,

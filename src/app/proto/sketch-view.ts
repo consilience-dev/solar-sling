@@ -141,6 +141,7 @@ export class SketchView implements FlightView {
   /** The plain sketch keeps to the course's axis and has none of these. */
   setShips(): void {}
   jump(): void {}
+  setAhead(): void {}
   framesBehind(): number {
     return 0;
   }
