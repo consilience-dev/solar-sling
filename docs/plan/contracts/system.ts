@@ -136,6 +136,7 @@ export interface PlanetVisual {
   seed: number;
   /** 0..1 atmosphere rim strength. */
   atmosphere: number;
+  /** Ring inner and outer radii as multiples of the planet's radius (for example 1.35 and 2.3). */
   rings: { inner: number; outer: number; tint: string } | null;
   /** Radians the spin axis leans away from the orbital-plane normal toward the plane (kept large so bands read top-down). */
   axisTilt: number;
@@ -153,6 +154,7 @@ export interface BlackHoleVisual {
   type: 'blackHole';
   /** Event-horizon radius in su (equals the body's collision radius). */
   horizonRadius: number;
+  /** Accretion disk inner and outer radii in su (absolute, not multiples). */
   disk: { inner: number; outer: number; tempK: number } | null;
   /** 0..1 dimensionless spin, for the look of the disk and the spin-zone swirl. */
   spin: number;

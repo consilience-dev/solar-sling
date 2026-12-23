@@ -25,7 +25,7 @@ export interface TransitEntry {
   w: number;
 }
 
-export type TransitOutcome = 'exited' | 'docked' | 'destroyed' | 'swallowed';
+export type TransitOutcome = 'exited' | 'docked' | 'destroyed' | 'swallowed' | 'starved';
 
 /**
  * Mutable simulation state. Plain data: clone() must be a deep copy of everything except
@@ -84,6 +84,10 @@ export interface TransitState {
   res: Resources;
   /** 1 when a pickup is collected. Indexed by PickupSpec.id. */
   pickupTaken: Uint8Array;
+  /** 1 when a belt rock has been destroyed. Rocks of all 'belt' hazards concatenated in hazard order. */
+  rockGone: Uint8Array;
+  /** One flag per hazard (index = position in spec.hazards). shell: 1 once its kick has been applied. Others: unused (0). */
+  hazardFlag: Uint8Array;
 
   /* stage accounting */
   /** Ship proper time elapsed, seconds of system time divided by gamma. */
