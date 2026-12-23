@@ -1,6 +1,7 @@
 import { Scene, Vector3 } from 'three';
 import type { FrameInfo, GameEvent, ReleasePreview, SystemSpec, TransitState } from '@/contracts';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts';
+import { clamp } from '@/core/dmath';
 
 import { createPlanetView } from '../bodies/planet';
 import { createBodyView, registerBodyView } from '../bodies/registry';
@@ -14,6 +15,7 @@ import { type CameraFollow, TransitCamera } from './camera';
 import { TransitEffects } from './effects';
 import { createTransitLayers, LAYER_Z, type TransitLayer } from './layers';
 import { TransitMarks } from './marks';
+import { SpinPower } from './power';
 import { createShipShade } from './shipShade';
 import { StageFrame } from './stage';
 
@@ -33,6 +35,12 @@ const TUNING = {
   /** Slightly under neutral, so the painted sky stays behind the gameplay marks. */
   exposure: 0.8,
   shipWidthSu: 2 * SHIP_RADIUS_SU,
+  /** Longest step taken in one frame, s. */
+  maxDt: 0.1,
+  /** Sim seconds between two frames that count as a cut instead of motion. */
+  skipped: 0.6,
+  /** Effects run on the game clock, but never faster than this against the wall clock, so they can be seen. */
+  effectRate: 2,
 };
 
 registerBodyView('star', createStarView);
@@ -101,6 +109,8 @@ export function createTransitView(host: ViewHost): TransitSceneView {
   scene.add(marks.object, shade);
   host.post.exposure = TUNING.exposure;
   let stage: Stage | null = null;
+  const power = new SpinPower();
+  let lastT = Number.NaN;
   let heightPx = TUNING.defaultHeightPx;
   rig.resize(host.aspect);
 
@@ -119,7 +129,7 @@ export function createTransitView(host: ViewHost): TransitSceneView {
     hullFraction: 1,
     mode: 'transit',
   };
-  const held = { x: 0, y: 0, vx: 0, vy: 0, ring: 0, id: 0 };
+  const held = { x: 0, y: 0, vx: 0, vy: 0, ring: 0, id: 0, spin: 0 };
   const follow: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0, tether: null };
   const bodyFrame = {
     time: 0,
@@ -146,7 +156,7 @@ export function createTransitView(host: ViewHost): TransitSceneView {
     stage = null;
   };
 
-  const moveCamera = (f: StageFrame, curr: TransitState, info: FrameInfo) => {
+  const moveCamera = (f: StageFrame, curr: TransitState, info: FrameInfo, simDt: number) => {
     follow.x = f.ship.x;
     follow.y = f.ship.y;
     follow.vx = f.heading.x * f.beta;
@@ -161,9 +171,10 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       held.vy = at.vy;
       held.ring = f.ringRadius(body, curr);
       held.id = body.id;
+      held.spin = power.level;
       follow.tether = held;
     }
-    rig.update(follow, info.dt, info.time, ctx.quality.shake);
+    rig.update(follow, info.dt, info.time, ctx.quality.shake, simDt);
     f.setView(rig.viewHeight, heightPx);
     f.setCentre(rig.camera.position.x, rig.camera.position.y, rig.camera.right / rig.camera.top);
   };
@@ -229,6 +240,8 @@ export function createTransitView(host: ViewHost): TransitSceneView {
         effects: new TransitEffects(),
       };
       rig.reset();
+      power.reset();
+      lastT = Number.NaN;
     },
 
     update(
@@ -252,9 +265,17 @@ export function createTransitView(host: ViewHost): TransitSceneView {
         effects,
       } = stage;
       f.update(prev, curr, info.alpha);
-      effects.handle(events, f, info.dt);
+      // The game clock runs up to several times faster than the wall clock, and stops when paused.
+      const passed = Number.isNaN(lastT) ? info.dt : f.t - lastT;
+      const simDt = clamp(passed, 0, TUNING.maxDt);
+      // Nothing was drawn for a while (a hidden tab, a test that skips ahead): start on the ship.
+      if (passed > TUNING.skipped) rig.reset();
+      lastT = f.t;
+      power.update(prev, curr, f, preview, simDt);
+      effects.handle(events, f, power, Math.min(simDt, TUNING.effectRate * info.dt));
       rig.addShake(effects.shake);
-      moveCamera(f, curr, info);
+      rig.punch(effects.punch * ctx.quality.shake);
+      moveCamera(f, curr, info, simDt);
       backdrop.update(rig.camera.position, rig.viewHeight, info.time);
 
       lightBodies.forEach((id, i) => {
@@ -272,11 +293,12 @@ export function createTransitView(host: ViewHost): TransitSceneView {
         bodies[i]!.update(bodyFrame, at.radius);
       }
       bodyFrame.lights = lights;
+      bodyFrame.dt = simDt;
       drawShip(stage, curr);
       for (const layer of layers) layer.update(prev, curr, info, events);
 
       marks.begin(f);
-      marks.draw(f, curr, info.time, preview, path, pathCount);
+      marks.draw(f, curr, power, info.time, preview, path, pathCount);
       effects.draw(marks, f, ctx.quality.reducedFlashing);
       marks.end();
     },

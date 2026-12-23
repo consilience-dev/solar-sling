@@ -1,7 +1,7 @@
 // 13-tap downsample. PREFILTER also applies the soft-knee threshold. Alpha then holds log luminance,
 // or the input's own alpha with KEEP_ALPHA.
 uniform sampler2D tInput;
-uniform vec2 uTexel; // one input texel
+uniform vec2 uTexel; // half an output texel
 #ifdef PREFILTER
 uniform vec3 uCurve; // threshold, knee, maximum
 #endif

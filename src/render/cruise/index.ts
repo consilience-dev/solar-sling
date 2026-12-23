@@ -3,6 +3,7 @@ import '../bodies/planet';
 import '../bodies/star';
 import { registerCruiseView } from '../core/views';
 import { registerCruiseLayer } from './layers';
+import { createNebulaLayer } from './nebula';
 import { cruiseSkyLayer } from './sky/layer';
 import { createCruiseView } from './view';
 
@@ -16,3 +17,4 @@ export { type CruiseGameView, createCruiseView } from './view';
 
 registerCruiseView(createCruiseView);
 registerCruiseLayer(cruiseSkyLayer);
+registerCruiseLayer(createNebulaLayer);

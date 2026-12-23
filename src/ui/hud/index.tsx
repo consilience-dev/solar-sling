@@ -11,6 +11,8 @@ import {
   GainIcon,
   HexNutIcon,
   LossIcon,
+  MedalIcon,
+  MeritStarIcon,
   PauseIcon,
   PlusIcon,
   StarIcon,
@@ -19,7 +21,6 @@ import { useStore } from '../context';
 import type { FlightHud } from '../cruise-moves';
 import {
   formatBeta,
-  formatDw,
   formatGamma,
   formatInt,
   formatLy,
@@ -36,6 +37,9 @@ const TUNING = {
   lowFuel: 0.2,
   hot: 0.75,
 };
+
+/** Index is the medal in the model. */
+const MEDALS = ['No medal yet', 'Bronze', 'Silver', 'Gold'] as const;
 
 /**
  * One value derived from the HUD model. The app replaces the model every frame, but a component
@@ -88,7 +92,10 @@ function NamesBlock() {
         {cruising && <span class="hud-dim">to </span>}
         {system}
       </p>
-      <p class="hud-region">{region}</p>
+      <div class="hud-place">
+        <p class="hud-region">{region}</p>
+        <MedalBar />
+      </div>
       {total > 0 && (
         <p class="hud-rings">
           <span class="hud-ring-pips" aria-hidden="true">
@@ -103,6 +110,22 @@ function NamesBlock() {
         </p>
       )}
     </section>
+  );
+}
+
+/** The medal this system is worth right now. Each one is also a star. */
+function MedalBar() {
+  const medal = useHud((h) => (h.mode === 'transit' ? h.medalNow : undefined)).value;
+  if (medal === undefined) return null;
+  const name = MEDALS[medal] ?? MEDALS[0];
+  return (
+    <p class="hud-medals" role="img" aria-label={`Medal: ${name}`}>
+      {MEDALS.slice(1).map((m, i) => (
+        <span key={m} class={`hud-medal hud-medal--${m.toLowerCase()} ${i < medal ? 'is-on' : ''}`}>
+          <MedalIcon />
+        </span>
+      ))}
+    </p>
   );
 }
 
@@ -236,28 +259,14 @@ function ShipBlock() {
   );
 }
 
-function ReleasePreview() {
-  const shown = useHud((h) => h.tethered && h.dwPreview !== null).value;
-  const gain = useHud((h) => (h.dwPreview ?? 0) >= 0).value;
-  const text = useHud((h) => formatDw(h.dwPreview ?? 0));
-  if (!shown) return null;
-  return (
-    <p class={`hud-release ${gain ? 'is-gain' : 'is-loss'}`}>
-      {gain ? <GainIcon /> : <LossIcon />}
-      <BigNumber text={text.value} />
-      <small>if you release</small>
-    </p>
-  );
-}
-
-/** Cruise: clean flying has paid off. Sits where the release preview does in Transit. */
 function FlowBadge() {
   const active = useHud((h) => h.mode === 'cruise' && h.flow === true).value;
+  const hungry = useHud((h) => !h.hungerOff).value;
   if (!active) return null;
   return (
     <p class="hud-flow">
       <b>FLOW</b>
-      <small>snacks last longer</small>
+      <small>{hungry ? 'snacks last longer' : 'wider pickup reach'}</small>
     </p>
   );
 }
@@ -293,7 +302,8 @@ function DodgeGauge() {
   );
 }
 
-function SuppliesBlock() {
+/** The snack clock, for runs where the crew gets hungry. */
+function SnackRows() {
   const snacks = useHud((h) => formatRations(h.snacks));
   const low = useHud((h) => h.snacks <= TUNING.lowSnacks).value;
   const snackBar = useHud((h) => {
@@ -305,6 +315,28 @@ function SuppliesBlock() {
     h.legCostPreview === null ? null : `this leg: ${formatRations(h.legCostPreview)} rations`,
   ).value;
   const short = useHud((h) => h.legCostPreview !== null && h.legCostPreview > h.snacks).value;
+  return (
+    <>
+      <div class={`hud-supply hud-supply--snacks ${low ? 'is-low' : ''}`}>
+        <BurgerIcon />
+        <div class="hud-bar hud-bar--snacks" style={snackBar} />
+        <span class="ui-num hud-supply-value">{snacks}</span>
+        <span class="ui-sr">rations</span>
+      </div>
+      {(low || legCost) && (
+        <p class={`hud-note ${low || short ? 'is-low' : ''}`}>
+          {low && <b>Snacks low</b>}
+          {low && legCost && ' · '}
+          {legCost}
+          {short && ' (not enough)'}
+        </p>
+      )}
+    </>
+  );
+}
+
+function SuppliesBlock() {
+  const hungry = useHud((h) => !h.hungerOff).value;
   const fuel = useHud((h) => formatInt(h.fuel));
   const fuelBar = useHud((h) => `--fill: ${percent(fraction(h.fuel, h.maxFuel))}`);
   const lowFuel = useHud((h) => fraction(h.fuel, h.maxFuel) <= TUNING.lowFuel).value;
@@ -312,23 +344,9 @@ function SuppliesBlock() {
   const maxBoost = useHud((h) => h.maxBoost).value;
   return (
     <section class="hud-supplies" aria-label="Supplies">
-      <ReleasePreview />
       <FlowBadge />
       <div class="hud-block hud-supply-rows">
-        <div class={`hud-supply hud-supply--snacks ${low ? 'is-low' : ''}`}>
-          <BurgerIcon />
-          <div class="hud-bar hud-bar--snacks" style={snackBar} />
-          <span class="ui-num hud-supply-value">{snacks}</span>
-          <span class="ui-sr">rations</span>
-        </div>
-        {(low || legCost) && (
-          <p class={`hud-note ${low || short ? 'is-low' : ''}`}>
-            {low && <b>Snacks low</b>}
-            {low && legCost && ' · '}
-            {legCost}
-            {short && ' (not enough)'}
-          </p>
-        )}
+        {hungry && <SnackRows />}
         <div class={`hud-supply hud-supply--fuel ${lowFuel ? 'is-low' : ''}`}>
           <DropletIcon />
           <div class="hud-bar hud-bar--fuel" style={fuelBar} />
@@ -352,6 +370,7 @@ function SuppliesBlock() {
 function CargoBlock() {
   const scrap = useHud((h) => formatInt(h.scrap));
   const exotic = useHud((h) => formatInt(h.exotic));
+  const stars = useHud((h) => (h.stars === undefined ? null : formatInt(h.stars)));
   return (
     <section class="hud-block hud-cargo" aria-label="Cargo">
       <p class="hud-scrap">
@@ -364,6 +383,13 @@ function CargoBlock() {
         <span class="ui-num">{exotic}</span>
         <span class="hud-label">exotic</span>
       </p>
+      {stars.value !== null && (
+        <p class="hud-stars">
+          <MeritStarIcon />
+          <span class="ui-num">{stars}</span>
+          <span class="hud-label">stars</span>
+        </p>
+      )}
     </section>
   );
 }

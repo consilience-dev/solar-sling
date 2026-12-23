@@ -218,7 +218,6 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
     },
 
     contextRestored() {
-      installRelativityLUTs(ctx.shared);
       parts?.sky?.bake();
       for (const layer of parts?.layers ?? []) layer.contextRestored?.();
     },
