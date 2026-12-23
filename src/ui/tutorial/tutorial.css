@@ -1,0 +1,255 @@
+/* The ship flies up the middle and the messages come down it, so the crew talks from the side. */
+.tut-layer {
+  position: absolute;
+  top: calc(var(--edge-y) + 124 * var(--u));
+  left: var(--edge-x);
+  width: calc(270 * var(--u) + 24px);
+}
+.tut-card {
+  --tone: var(--c-anchor);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4) var(--s-3) var(--s-3);
+  border-radius: var(--r-lg);
+  background: var(--glass);
+  box-shadow:
+    inset 0 0 0 max(1px, calc(1.5 * var(--u))) color-mix(in srgb, var(--tone) 75%, transparent),
+    0 0 calc(18 * var(--u)) color-mix(in srgb, var(--tone) 28%, transparent);
+  font-size: var(--fs-16);
+  line-height: 1.35;
+  animation: tut-in var(--t-med) cubic-bezier(0.2, 1.3, 0.5, 1);
+}
+.tut-card--good {
+  --tone: var(--c-gain);
+}
+.tut-card--bad {
+  --tone: var(--c-hazard);
+}
+.tut-card--hint {
+  --tone: var(--c-snacks);
+}
+.tut-card.is-now {
+  box-shadow:
+    inset 0 0 0 max(2px, calc(3 * var(--u))) var(--c-gain),
+    0 0 calc(34 * var(--u)) rgba(125, 255, 176, 0.6);
+}
+@keyframes tut-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(12 * var(--u))) scale(0.96);
+  }
+}
+.tut-portrait,
+.tut-picture {
+  flex: none;
+  width: max(44px, calc(60 * var(--u)));
+  aspect-ratio: 1;
+}
+.tut-picture {
+  width: max(58px, calc(76 * var(--u)));
+  border-radius: var(--r-md);
+  background: radial-gradient(circle at 40% 30%, #2f2478, #0b0930 75%);
+  box-shadow: inset 0 0 0 1px var(--c-line);
+}
+.tut-body {
+  flex: 1;
+  min-width: 0;
+}
+.tut-text {
+  text-wrap: pretty;
+}
+.tut-text b {
+  margin-right: 0.25em;
+  color: var(--c-snacks);
+}
+.tut-note {
+  color: var(--c-anchor);
+  font-weight: 700;
+}
+.tut-card--good .tut-note {
+  color: var(--c-gain);
+}
+.tut-card--bad .tut-note {
+  color: var(--c-hazard-text);
+}
+.is-now .tut-note {
+  font-family: var(--font-display);
+  font-size: var(--fs-20);
+  line-height: 1.2;
+}
+.tut-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-4);
+  margin-top: var(--s-2);
+  color: var(--c-text-2);
+  font-size: var(--fs-14);
+}
+.tut-card kbd {
+  display: inline-block;
+  padding: 0 0.5em;
+  border-radius: var(--r-sm);
+  background: rgba(243, 246, 255, 0.14);
+  box-shadow:
+    inset 0 0 0 1px rgba(243, 246, 255, 0.5),
+    0 max(1px, calc(2 * var(--u))) 0 rgba(243, 246, 255, 0.35);
+  color: var(--c-text);
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tut-steps {
+  display: inline-flex;
+  gap: max(3px, calc(5 * var(--u)));
+}
+.tut-steps i {
+  width: max(6px, calc(8 * var(--u)));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--c-track);
+}
+.tut-steps i.is-on {
+  background: var(--c-anchor);
+}
+.tut-skip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: max(24px, calc(26 * var(--u)));
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.tut-skip:hover {
+  color: var(--c-text);
+}
+/* Fingers need a bigger target. */
+@media (pointer: coarse) {
+  .tut-skip {
+    min-height: 44px;
+    padding: 0 var(--s-2);
+  }
+}
+
+/* The shop and the map use the whole screen, so the card is a strip along the top. */
+.tut-layer:is([data-mode="map"], [data-mode="upgrade"]) {
+  top: calc(var(--edge-y) + 8 * var(--u));
+  left: 50%;
+  width: min(92vw, calc(470 * var(--u) + 60px));
+  transform: translateX(-50%);
+}
+
+/* Flight school */
+.school {
+  display: flex;
+  flex-direction: column;
+  width: calc(880 * var(--u) + 40px);
+  max-height: 92vh;
+}
+.school-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: var(--s-3);
+}
+.school-body {
+  display: grid;
+  gap: var(--s-4);
+  margin: 0 calc(-1 * var(--s-3));
+  padding: var(--s-1) var(--s-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line) transparent;
+}
+.school-intro {
+  color: var(--c-text-2);
+  font-size: var(--fs-16);
+}
+.school-body h3 {
+  color: var(--c-snacks);
+  font-family: var(--font-display);
+  font-size: var(--fs-16);
+  font-weight: 700;
+}
+.school-body h3 small {
+  color: var(--c-text-2);
+  font-family: var(--font-text);
+}
+.school-body > section {
+  display: grid;
+  gap: var(--s-2);
+}
+.school-lessons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-4);
+}
+.school-lesson {
+  display: grid;
+  gap: var(--s-1);
+  padding: var(--s-4) var(--s-5);
+  border: 0;
+  border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 max(1px, calc(1.5 * var(--u))) var(--c-line);
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow var(--t-fast);
+}
+.school-lesson--swing {
+  background: linear-gradient(120deg, rgba(20, 80, 120, 0.75), rgba(60, 30, 130, 0.75));
+}
+.school-lesson--flight {
+  background: linear-gradient(120deg, rgba(110, 30, 110, 0.75), rgba(40, 30, 130, 0.75));
+}
+.school-lesson:hover {
+  box-shadow:
+    inset 0 0 0 max(1px, calc(2 * var(--u))) var(--c-anchor),
+    var(--glow-anchor);
+}
+.school-lesson b {
+  font-family: var(--font-display);
+  font-size: var(--fs-20);
+}
+.school-notes ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-3) var(--s-6);
+}
+.school-notes li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+.school-notes b {
+  color: var(--c-snacks);
+}
+.school-notes .is-locked {
+  color: var(--c-text-2);
+}
+.is-locked .tut-picture {
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: var(--fs-28);
+}
+@media (max-width: 699px) {
+  /* No room at the side: the card takes the place of the messages, which move below it. */
+  .tut-layer:not([data-mode="map"], [data-mode="upgrade"]) {
+    top: calc(var(--edge-y) + 132px);
+    width: calc(100vw - 2 * var(--edge-x));
+  }
+  .ui-layer:has(> .tut-layer) .toasts {
+    top: calc(var(--edge-y) + 270px);
+  }
+  .school-lessons,
+  .school-notes ul {
+    grid-template-columns: 1fr;
+  }
+}

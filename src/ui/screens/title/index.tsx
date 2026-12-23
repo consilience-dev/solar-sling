@@ -1,5 +1,6 @@
 import './title.css';
 import { useSignal } from '@preact/signals';
+import { SCHOOL } from '@/content';
 import type { RunState } from '@/contracts';
 import { Button, Panel, Screen } from '../../components/controls';
 import { type Choice, ChoiceField } from '../../components/fields';
@@ -20,7 +21,7 @@ const LENGTHS: ReadonlyArray<Choice<Config['length']>> = [
 ];
 
 export function TitleScreen() {
-  const { actions } = useStore();
+  const { actions, tutorial } = useStore();
   const overlay = useOverlay();
   const difficulty = useSignal<Config['difficulty']>('main');
   const length = useSignal<Config['length']>('full');
@@ -97,6 +98,15 @@ export function TitleScreen() {
               New Run
             </Button>
             <Button onClick={() => start(true)}>Daily Run</Button>
+            {tutorial && (
+              <Button
+                onClick={() => {
+                  overlay.value = 'school';
+                }}
+              >
+                {SCHOOL.title}
+              </Button>
+            )}
             <Button
               onClick={() => {
                 overlay.value = 'codex';
