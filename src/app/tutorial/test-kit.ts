@@ -52,7 +52,7 @@ export function flyHome(
   const state = homeState();
   const input: TransitInput = { anchor: false, steer: 0, boost: false, reel: 0 };
   const trip: Trip = { state, seconds: 0, rewinds: 0, prompts: [] };
-  coach.startRun(true);
+  coach.startRun(true, true);
   coach.enterMode('transit');
   coach.enterTransit(state);
   while (state.outcome === null && trip.seconds < limitSeconds) {

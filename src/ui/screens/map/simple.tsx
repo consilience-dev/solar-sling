@@ -65,7 +65,7 @@ export function SimpleChoice({
 }) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset cannot be laid out as a row
-    <div class="map-picks" role="group" aria-label={UI.map.title}>
+    <div class="map-picks" data-point="choices" role="group" aria-label={UI.map.title}>
       {routes.map((route) => {
         const { node } = route;
         const [, shadow, mid] = regionPalette(node.region);

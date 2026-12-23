@@ -14,6 +14,7 @@ import type { GalaxyMap, MapNode, ResourceKind, RunState } from '@/contracts';
 import { Screen } from '../../components/controls';
 import { BurgerIcon, RESOURCE_ICON } from '../../components/icons';
 import { useStore } from '../../context';
+import { stopsText } from '../../journey';
 import { prepare, SystemMark } from './art';
 import { SystemCard } from './card';
 import { paintGalaxy, regionColour } from './galaxy-paint';
@@ -205,7 +206,7 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
               );
             })}
             {/* biome-ignore lint/a11y/useSemanticElements: a fieldset cannot be laid out over the chart */}
-            <div class="map-choices" role="group" aria-label={UI.map.title}>
+            <div class="map-choices" data-point="choices" role="group" aria-label={UI.map.title}>
               {routes.map((route) => (
                 <Choice
                   key={route.node.id}
@@ -367,7 +368,7 @@ function Choice({
 
 function Disc({ node }: { node: MapNode }) {
   return (
-    <span class="map-disc">
+    <span class="map-disc" data-point-part>
       <SystemMark id={node.archetype} />
       {node.lifeline && <LifeRing />}
     </span>
@@ -385,7 +386,7 @@ const Headline = ({ node }: { node: MapNode }) => (
 function Label({ node }: { node: MapNode }) {
   const last = node.archetype === 'sgrA';
   return (
-    <span class="map-label">
+    <span class="map-label" data-point-part>
       {last ? <span class="map-label-reason">{DINER}</span> : <Headline node={node} />}
       <span class="map-kind">{ARCHETYPE_NAMES[node.archetype]}</span>
       <span class="map-name">{node.name}</span>
@@ -421,7 +422,9 @@ function Marker({
     return (
       <div class="map-node map-goal" style={style}>
         <BurgerIcon />
-        <span class="map-goal-label">{DINER}</span>
+        <span class="map-goal-label">
+          {DINER} <small>{stopsText(run.layer, map.layers.length - 1)}</small>
+        </span>
       </div>
     );
   }

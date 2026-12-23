@@ -72,10 +72,14 @@ export function ToastLayer() {
   // The arrival chart lies over the flight. Messages keep until the ship flies.
   if (choosingLane?.value) return null;
   const hasCard = Boolean(tutorial?.prompt.value ?? tutorial?.hint.value);
+  // What was picked up is shown at the ship while there is one.
+  const queue = tutorial?.ship.value
+    ? toasts.value.filter((t) => t.kind !== 'pickup')
+    : toasts.value;
   const limit = hasCard ? TUNING.maxBesideCard : TUNING.maxVisible;
   return (
     <ul class="toasts" role="status" aria-live="polite">
-      {visibleToasts(toasts.value, limit).map((toast) => (
+      {visibleToasts(queue, limit).map((toast) => (
         <ToastItem key={toast.id} toast={toast} />
       ))}
     </ul>

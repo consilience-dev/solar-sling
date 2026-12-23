@@ -866,3 +866,25 @@
     width: 30px;
   }
 }
+
+/* The way to the Diner, on one line under the purse. */
+.offer-side {
+  display: grid;
+  gap: var(--s-1);
+}
+.offer-head .route {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--s-3);
+  padding: 0 var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--coat);
+}
+.offer-head .route p {
+  display: block;
+  margin: 0;
+  padding: 0;
+  background: none;
+  color: var(--c-text-2);
+  font-size: var(--fs-14);
+}

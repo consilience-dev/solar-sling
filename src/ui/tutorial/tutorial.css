@@ -391,7 +391,16 @@
 @media (max-width: 699px) {
   /* Above the panels, which fill the bottom of a phone. */
   .key-strip {
-    bottom: calc(var(--edge-y) + 200px);
+    bottom: calc(var(--edge-y) + 176px);
+  }
+  /* At first there is only the hull, and the strip fits beside it. */
+  .key-strip.is-beside {
+    right: var(--edge-x);
+    bottom: var(--edge-y);
+    left: auto;
+    flex-direction: column;
+    max-width: calc(100vw - 2 * var(--edge-x) - 116px);
+    transform: none;
   }
   /* No room at the side: the card takes the whole width. */
   .tut-layer:not([data-mode="map"], [data-mode="upgrade"]) {

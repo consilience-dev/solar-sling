@@ -4,7 +4,7 @@ import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hashString } from '@/core';
 import { createMockStore } from '../store';
-import { type Mounted, mountForTest } from '../test-utils';
+import { type Mounted, mountForTest, pressGo } from '../test-utils';
 import { parseSeed } from './title/seed';
 
 let ui: Mounted;
@@ -21,6 +21,7 @@ const type = (el: HTMLInputElement, value: string) =>
     el.value = value;
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
+const go = () => pressGo(ui);
 const focused = () => {
   const el = document.activeElement;
   return el instanceof HTMLInputElement
@@ -36,6 +37,8 @@ describe('title', () => {
     await ui.click(input('Snack Run'));
     await type(input('Seed'), '12345');
     await ui.click(ui.button('New Run'));
+    expect(start, 'the goal is shown first').not.toHaveBeenCalled();
+    await go();
     expect(start).toHaveBeenCalledWith({
       seed: 12345,
       difficulty: 'spicy',
@@ -51,9 +54,12 @@ describe('title', () => {
       capture: true,
     });
     await ui.click(ui.button('New Run'));
+    await go();
+    await ui.press('Escape');
     await type(input('Seed'), 'burger');
     input('Seed').focus();
     await ui.press('Enter');
+    await go();
     expect(start.mock.calls.map(([c]) => c.seed)).toEqual([null, parseSeed('burger')]);
   });
 
@@ -76,6 +82,7 @@ describe('title', () => {
     const start = vi.spyOn(ui.store.actions, 'startRun');
     await type(input('Seed'), '12345');
     await ui.click(ui.button('Daily Run'));
+    await go();
     expect(start).toHaveBeenCalledWith({
       seed: null,
       difficulty: 'main',

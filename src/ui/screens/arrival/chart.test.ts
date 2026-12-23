@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { C_SU, type OrbitSpec } from '@/contracts';
+import { C_SU, type HazardSpec, type OrbitSpec } from '@/contracts';
 import {
   CHART,
   type ChartBody,
   type ChartSystem,
   defaultLane,
+  type LaneLine,
   layOut,
   nameTags,
   orbitStart,
@@ -170,5 +171,56 @@ describe('the arrival chart', () => {
     // It starts on the right. The ship meets it on the left.
     const marked = layOut(spec, W).lanes.filter((l) => l.isRisky);
     expect(marked.map((l) => l.label)).toEqual(['port']);
+  });
+  it('offers a lane that no beam and no flare crosses, and says which one they do cross', () => {
+    const seconds = 400 / (C_SU * Math.tanh(W));
+    const beam = (length: number): HazardSpec => ({
+      kind: 'beam',
+      body: 0,
+      count: 1,
+      halfWidth: 0.05,
+      innerRadius: 0,
+      length,
+      // It points straight down while the ship comes up the middle.
+      angVel: 0,
+      phase0: -Math.PI / 2,
+      damage: 1,
+      stunSeconds: 1,
+    });
+    const flare: HazardSpec = {
+      kind: 'flare',
+      body: 0,
+      damage: 1,
+      events: [
+        {
+          t0: 0,
+          warn: 1,
+          angle: -Math.PI / 2,
+          halfWidth: 0.1,
+          speed: 200 / seconds,
+          range: 390,
+          thickness: 10,
+        },
+      ],
+    };
+    const look = (...hazards: HazardSpec[]) => {
+      const spec = { ...system([{ ...star, radius: 1 }]), hazards };
+      spec.entryLanes = [
+        { offset: -120, label: 'port' },
+        { offset: 0, label: 'centre' },
+      ];
+      const chart = layOut(spec, W);
+      return chart.lanes.filter((l) => l.isSwept).map((l) => l.label);
+    };
+    expect(look()).toEqual([]);
+    expect(look(beam(390))).toEqual(['centre']);
+    expect(look(flare)).toEqual(['centre']);
+    const lanes = [
+      { label: 'port', index: 0, isRisky: false, isSwept: false },
+      { label: 'centre', index: 1, isRisky: false, isSwept: true },
+    ] as LaneLine[];
+    expect(defaultLane({ lanes })).toBe(0);
+    lanes[0]!.isRisky = true;
+    expect(defaultLane({ lanes }), 'a beam costs less than a star').toBe(1);
   });
 });

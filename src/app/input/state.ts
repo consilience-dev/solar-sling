@@ -1,5 +1,6 @@
 import type { CruiseInput, TransitInput } from '@/contracts';
 import { DT } from '@/contracts';
+import type { Control } from '@/ui/tutorial/model';
 import { type Bindings, DEFAULT_BINDINGS, PAD } from './bindings';
 
 const TUNING = {
@@ -68,6 +69,8 @@ export class InputState {
   private dragY = 0;
   /** Null until the mouse moves in the current mode, so keyboard players are not steered by a parked mouse. */
   private mouse: { x: number; y: number } | null = null;
+  /** Where the mouse was when the game stopped, so that a parked mouse is not taken for steering. */
+  private mouseRest: { x: number; y: number } | null = null;
   private keyYaw = 0;
   private keyPitch = 0;
   /** The dodge was down on the last flight tick, so only a fresh press is given a direction. */
@@ -148,15 +151,18 @@ export class InputState {
   /** Mouse offset from the screen centre in units of half the screen height, y down. */
   mouseAt(x: number, y: number): void {
     this.mouse = { x, y };
+    this.mouseRest ??= this.mouse;
   }
 
   pad(axes: readonly number[], pressed: readonly boolean[]): void {
     this.padAxes = axes;
     pressed.forEach((isDown, button) => {
-      if (isDown && this.isFirstPadRead) this.padStale.add(button);
-      else if (isDown && !this.padDown.has(button)) {
-        this.padTapped.add(button);
-        if (button === PAD.y) this.targetCamTapped = true;
+      if (isDown && !this.padDown.has(button)) {
+        if (this.isFirstPadRead) this.padStale.add(button);
+        else {
+          this.padTapped.add(button);
+          if (button === PAD.y) this.targetCamTapped = true;
+        }
       }
       if (isDown) this.padDown.add(button);
       else {
@@ -176,6 +182,7 @@ export class InputState {
     this.touching = false;
     this.wheelLeft = 0;
     this.mouse = null;
+    this.mouseRest = null;
     this.keyYaw = 0;
     this.keyPitch = 0;
     this.dodgeHeld = false;
@@ -184,6 +191,61 @@ export class InputState {
     for (const button of this.padDown) this.padStale.add(button);
     this.isFirstPadRead = true;
     this.endTick();
+  }
+
+  /** The game stops here. From now on only a mouse that moves counts as steering. */
+  beginStop(): void {
+    this.mouseRest = this.mouse;
+  }
+
+  /** Forgets presses that nobody read. What is still held stays held. */
+  dropTaps(): void {
+    this.targetCamTapped = false;
+    this.wheelLeft = 0;
+    this.endTick();
+    if (!this.dodges()) this.dodgeHeld = false;
+  }
+
+  /** The same for presses meant for a button on the screen: on a gamepad they also do nothing until let go. */
+  swallowTaps(): void {
+    for (const button of this.padTapped) this.padStale.add(button);
+    // The interface may have seen the press before this class did.
+    this.isFirstPadRead = true;
+    this.dropTaps();
+  }
+
+  /** True while a control is in use or was tapped since the last tick. Uses nothing up. */
+  asks(control: Control): boolean {
+    const { transit, cruise } = this.bindings;
+    const { mouse, mouseRest } = this;
+    switch (control) {
+      case 'anchor':
+        return (
+          this.held(transit.anchor) || this.primary || this.primaryTapped || this.button(PAD.a)
+        );
+      case 'dodge':
+        return this.dodges();
+      case 'boost':
+        return this.boosts(transit.boost) || this.boosts(cruise.boost);
+      case 'steer':
+        return (this.axis(transit.left, transit.right) || this.stick(0)) !== 0;
+      case 'reel':
+        return (
+          (this.axis(transit.reelOut, transit.reelIn) || this.stick(3) || this.wheelLeft) !== 0 ||
+          (this.touching && Math.abs(this.dragY) > TUNING.touchFullPx / 2)
+        );
+      case 'flightSteer':
+        return (
+          (this.axis(cruise.left, cruise.right) ||
+            this.axis(cruise.down, cruise.up) ||
+            this.stick(0) ||
+            this.stick(1)) !== 0 ||
+          this.touching ||
+          (mouse !== null &&
+            Math.hypot(mouse.x - (mouseRest?.x ?? 0), mouse.y - (mouseRest?.y ?? 0)) >
+              TUNING.mouseDeadZone)
+        );
+    }
   }
 
   readTransit(out: SlingInput): void {
@@ -211,14 +273,7 @@ export class InputState {
 
   readCruise(out: FlightInput): void {
     const keys = this.bindings.cruise;
-    const dodge =
-      this.held(keys.dodge) ||
-      // A finger on the screen steers. It dodges with a double tap.
-      (this.primary && !this.touching) ||
-      this.clickTapped ||
-      this.sideTapped !== 0 ||
-      this.button(PAD.a) ||
-      this.button(PAD.rightShoulder);
+    const dodge = this.dodges();
     const keyX = this.axis(keys.left, keys.right);
     const keyY = this.axis(keys.down, keys.up);
     this.keyYaw = rampKey(this.keyYaw, keyX);
@@ -250,6 +305,18 @@ export class InputState {
     out.boost = this.boosts(keys.boost);
     out.dodge = dodge;
     this.endTick();
+  }
+
+  private dodges(): boolean {
+    return (
+      this.held(this.bindings.cruise.dodge) ||
+      // A finger on the screen steers. It dodges with a double tap.
+      (this.primary && !this.touching) ||
+      this.clickTapped ||
+      this.sideTapped !== 0 ||
+      this.button(PAD.a) ||
+      this.button(PAD.rightShoulder)
+    );
   }
 
   /** Boost is on the same buttons in both modes: the keys, the second finger, the right mouse button, B, X, RT. */

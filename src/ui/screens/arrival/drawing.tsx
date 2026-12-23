@@ -11,6 +11,10 @@ const TUNING = {
   /** Tilt of drawn planet rings, in degrees, and how flat they look. */
   ringTilt: -18,
   ringFlat: 0.32,
+  /** The disc round a black hole: how far its three tones and its inner edge reach, as shares of the radius. */
+  disc: [2.1, 1.8, 1.45, 1.12],
+  discFlat: 0.3,
+  halo: 1.18,
   /** Worlds smaller than this are plain dots. */
   dotBelow: 3,
 };
@@ -37,15 +41,40 @@ function RingHalf({ x, y, r, tint, isNear }: Placed & { tint: string; isNear: bo
   );
 }
 
+/** The far or the near half of the hot disc round a black hole: an inked band in three tones, brightest inside. */
+function DiscHalf({ r, isNear }: { r: number; isNear: boolean }) {
+  const half = (reach: number, sweep: number) => {
+    const rx = r * reach;
+    return `A${rx} ${rx * TUNING.discFlat} 0 0 ${sweep} ${sweep === (isNear ? 0 : 1) ? rx : -rx} 0`;
+  };
+  const there = isNear ? 0 : 1;
+  const inner = TUNING.disc.at(-1)!;
+  const band = (outer: number) =>
+    `M${-r * outer} 0${half(outer, there)}L${r * inner} 0${half(inner, 1 - there)}Z`;
+  const [edge, middle, hot] = TUNING.disc;
+  return (
+    <>
+      <path class="chart-disc-edge" d={band(edge!)} />
+      <path class="chart-disc-middle" d={band(middle!)} />
+      <path class="chart-disc-hot" d={band(hot!)} />
+      {/* Ink along the rims only: the two halves meet without a line. */}
+      <path class="chart-disc-ink" d={`M${-r * edge!} 0${half(edge!, there)}`} />
+    </>
+  );
+}
+
 function World(placed: Placed) {
   const { body, x, y, r, paint } = placed;
   if (r < TUNING.dotBelow) return <circle class="chart-dot" cx={x} cy={y} r={r} fill={paint[0]} />;
   if (body.kind === 'blackHole')
     return (
-      <>
-        <circle class="chart-hole-ring" cx={x} cy={y} r={r * 1.5} />
-        <circle class="chart-hole" cx={x} cy={y} r={r} />
-      </>
+      <g transform={`translate(${x} ${y}) rotate(${TUNING.ringTilt})`}>
+        <DiscHalf r={r} isNear={false} />
+        {/* Light from behind the hole, bent over the top of it. */}
+        <circle class="chart-halo" r={r * TUNING.halo} />
+        <circle class="chart-hole" r={r} />
+        <DiscHalf r={r} isNear />
+      </g>
     );
   if (body.kind === 'station')
     return (
@@ -75,7 +104,9 @@ function Lane({ lane, isLit }: { lane: LaneLine; isLit: boolean }) {
   const size = isLit ? 9 : 5.5;
   const head = `M${x} ${y1 - size}L${x + size * 0.8} ${y1 + size * 0.7}H${x - size * 0.8}Z`;
   return (
-    <g class={`chart-lane ${isLit ? 'is-lit' : ''} ${lane.isRisky ? 'is-risky' : ''}`}>
+    <g
+      class={`chart-lane ${isLit ? 'is-lit' : ''} ${lane.isRisky || lane.isSwept ? 'is-risky' : ''}`}
+    >
       {isLit && <path class="chart-lane-ink" d={`M${x} ${y0}V${y1}`} />}
       <path class="chart-lane-line" d={`M${x} ${y0}V${y1}`} />
       <path class="chart-lane-head" d={head} />

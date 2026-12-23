@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BalanceConfig, CruiseOutcome, GameEvent, TransitOutcome } from '@/contracts';
 import { DEFAULT_BALANCE, ShipMode } from '@/contracts';
-import { run as runLogic } from '@/sim';
+import { run as runLogic, transit } from '@/sim';
 import { pushToast } from '@/ui';
 import { seat } from '@/ui/screens/ending/state';
 import { fixtureContent } from './content';
@@ -9,6 +9,9 @@ import { runActions } from './game';
 import { cruiseHud, paceRapidity, ringProgress, transitHud } from './hud';
 import { holdPace, Pace, paceOf } from './pace';
 import { BALANCE, CONFIG, headlessGame, tickUntil } from './test-kit';
+import { Coach } from './tutorial/coach';
+import { createSeenStore } from './tutorial/seen';
+import { createTutorialStore } from './tutorial/store';
 
 /** Hunger is off in every difficulty, but its rules still have to work when a balance turns it on. */
 const HUNGRY: BalanceConfig = {
@@ -52,6 +55,24 @@ const toCruise = (balance = BALANCE) => {
   game.chooseDestination(1);
   return game;
 };
+
+describe('a stop', () => {
+  it('holds the ship from the very tick it begins in', () => {
+    const coach = new Coach(transit.transitSim, createTutorialStore(), createSeenStore());
+    const game = flying(headlessGame({ coach }));
+    coach.startRun(true);
+    const s = game.transitState!;
+    const isFlying = vi.spyOn(coach, 'afterTransit').mockImplementation(() => {
+      if (s.tick === 5) coach.stop({ text: '', speaker: 'pilot', subject: null, until: 'next' });
+      return false;
+    });
+    expect(tickUntil(game, () => !game.tick(), 100)).toBe(true);
+    expect(s.tick).toBe(5);
+    game.advance(0.2);
+    expect(s.tick).toBe(5);
+    isFlying.mockRestore();
+  });
+});
 
 /** Whole runs take seconds on a slow machine. */
 const WHOLE_RUN = { timeout: 60_000 };

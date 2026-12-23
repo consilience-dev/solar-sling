@@ -108,30 +108,64 @@ async function playByHand(page, url) {
     .last()
     .click();
   assert.equal(await mode(), 'title');
-  // From here on the real galaxy, whose home system is the one the lesson is made for.
-  await fontsLoaded(page);
-  await page.goto(url);
-  await page.waitForFunction(() => window.__sling?.ready === true);
-  await page.getByRole('button', { name: /new run/i }).click();
-  // A new player gets the lesson, which enters through the centre lane by itself.
-  await page.getByText(/skip/i).first().waitFor();
-  await page.keyboard.press('KeyT');
-  await page.waitForFunction(() => window.__sling.state().transit?.t > 0.1);
+  await startByHand(page, url);
   const before = await page.evaluate(() => window.__sling.state());
   await page.keyboard.down('KeyD');
   // Counted in game time: without a GPU a single frame can take longer than any fixed wait. The count
   // starts once the key is down, because on a slow machine the game flies on while the press is on its way.
   const pressed = await page.evaluate(() => window.__sling.state().transit.t);
-  await page.waitForFunction((from) => window.__sling.state().transit.t > from + 0.4, pressed);
+  await page.waitForFunction((from) => window.__sling.state().transit.t > from + 0.2, pressed);
   await page.keyboard.up('KeyD');
   const after = await page.evaluate(() => window.__sling.state());
   assert.ok(after.transit.x > before.transit.x, 'D steers to the right');
-  await page.setViewportSize({ width: 800, height: 450 });
+  // A slow machine holds D for so long that the ship misses the first world, so the guide gets its own start.
+  await page.evaluate(() => localStorage.clear());
+  await startByHand(page, url);
+  await followTheGuide(page);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(100);
   const held = await page.evaluate(() => window.__sling.state().transit.t);
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => window.__sling.state().transit.t), held, 'Escape pauses');
+}
+
+/** A new player's first start, as far as the first moment of play. */
+async function startByHand(page, url) {
+  // From here on the real galaxy, whose home system is the one the lesson is made for.
+  await fontsLoaded(page);
+  await page.goto(url);
+  await page.waitForFunction(() => window.__sling?.ready === true);
+  await page.getByRole('button', { name: /new run/i }).click();
+  // Small, so that software rendering keeps up with the clock.
+  await page.setViewportSize({ width: 800, height: 450 });
+  // The goal card ignores a press that comes too soon after it.
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Go', exact: true }).click();
+  // A new player enters through the centre lane without being asked.
+  await page.waitForFunction(() => window.__sling.state().transit?.t > 0.1);
+}
+
+/** The first three stops of the guide, answered as a new player would. */
+async function followTheGuide(page) {
+  const transit = () => page.evaluate(() => window.__sling.state().transit);
+  const stop = (text) => page.locator('.stop-card').getByText(text).waitFor({ timeout: 60_000 });
+  await stop('Hold to grab');
+  const { t } = await transit();
+  // Longer than the moment in which a press does not count yet.
+  await page.waitForTimeout(600);
+  assert.equal((await transit()).t, t, 'the game stands still while the guide points');
+  await page.keyboard.down('Space');
+  await page.waitForFunction(() => window.__sling.state().transit.mode === 1);
+  await stop('The arrow is green');
+  await page.waitForTimeout(600);
+  await page.keyboard.up('Space');
+  await stop('This is the goal');
+  const { t: read } = await transit();
+  // A press right after the text appears does not count, and on a slow machine that moment is long.
+  while ((await transit()).t === read) {
+    await page.waitForTimeout(600);
+    await page.keyboard.press('Enter');
+  }
 }
 
 /** Reloads in mid-flight: the run must still be there, for the price of a tow. */
@@ -163,5 +197,8 @@ export async function startInSandbox(page, url) {
   const frame = page.frameLocator('iframe');
   // Clicked by script, because the frame's size does not matter here.
   await frame.getByRole('button', { name: 'New Run' }).evaluate((button) => button.click());
+  // The goal card ignores a press that comes too soon after it.
+  await page.waitForTimeout(500);
+  await frame.getByRole('button', { name: 'Go', exact: true }).evaluate((b) => b.click());
   await frame.getByText(/skip/i).first().waitFor();
 }

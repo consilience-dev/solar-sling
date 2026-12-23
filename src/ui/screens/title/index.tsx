@@ -7,7 +7,8 @@ import { Button, Panel, Screen } from '../../components/controls';
 import { type Choice, ChoiceField } from '../../components/fields';
 import { Logo } from '../../components/logo';
 import { useOverlay, useStore } from '../../context';
-import type { TripLength } from '../../store';
+import { GoalCard } from '../../journey';
+import type { StoreActions, TripLength } from '../../store';
 import { parseSeed } from './seed';
 
 type Config = RunState['config'];
@@ -48,15 +49,25 @@ export function TitleScreen() {
   const chosen = useSignal<TripLength | null>(null);
   const length = chosen.value ?? suggestedTrip?.value ?? 'full';
   const seed = useSignal('');
+  /** The run that waits behind the goal card. */
+  const waiting = useSignal<Parameters<StoreActions['startRun']>[0] | null>(null);
   const isOpen = saved?.run.value != null;
 
-  const start = (daily: boolean) =>
-    actions.startRun({
+  const start = (daily: boolean) => {
+    waiting.value = {
       seed: daily ? null : parseSeed(seed.value),
       difficulty: difficulty.value,
       length,
       daily,
-    });
+    };
+  };
+  const config = waiting.value;
+  if (config) {
+    const back = () => {
+      waiting.value = null;
+    };
+    return <GoalCard onGo={() => actions.startRun(config)} onBack={back} />;
+  }
 
   return (
     // Nothing lies behind the title, so backing out does nothing.

@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { act } from 'preact/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { TripLength } from '../../store';
-import { type Mounted, mountForTest } from '../../test-utils';
+import { type Mounted, mountForTest, pressGo } from '../../test-utils';
 
 let ui: Mounted;
 afterEach(() => ui.unmount());
@@ -22,6 +22,7 @@ it('starts a new player on the short run', async () => {
   const start = await open('short');
   expect(option('short').checked).toBe(true);
   await ui.click(ui.button('New Run'));
+  await pressGo(ui);
   expect(start.mock.calls[0]![0].length).toBe('short');
 });
 
@@ -31,6 +32,7 @@ it.each(['snack', 'full'] as const)(
     const start = await open('short');
     await act(() => option(length).click());
     await ui.click(ui.button('New Run'));
+    await pressGo(ui);
     expect(start.mock.calls[0]![0].length).toBe(length);
   },
 );

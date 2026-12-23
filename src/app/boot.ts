@@ -5,6 +5,7 @@ import type { FrameInfo } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { makeRng } from '@/core';
 import { pickTier } from '@/render/core';
+import { registerCruiseLayer } from '@/render/cruise/layers';
 import { registerTransitLayer } from '@/render/transit/layers';
 import { transitions } from '@/render/transitions';
 import { cruise, transit } from '@/sim';
@@ -35,6 +36,7 @@ import { Coach } from './tutorial/coach';
 import { ghostLayer } from './tutorial/ghost-layer';
 import { createSeenStore } from './tutorial/seen';
 import { connectTutorial, createTutorialStore } from './tutorial/store';
+import { cruiseWorld, transitWorld } from './tutorial/world';
 
 const TUNING = {
   /** A longer gap than this between frames means the page was asleep. */
@@ -71,9 +73,12 @@ export async function bootGame(
   const store = createStore(progress.quality, settings.volumes);
   const tutorial = createTutorialStore();
   store.tutorial = tutorial;
-  const coach = new Coach(transit.transitSim, tutorial, createSeenStore(storage.at('seen')));
-  registerTransitLayer(ghostLayer(coach));
   const input = new InputSource();
+  const seen = createSeenStore(storage.at('seen'));
+  const coach = new Coach(transit.transitSim, tutorial, seen, input.devices);
+  registerTransitLayer(ghostLayer(coach));
+  registerTransitLayer(transitWorld(transit.transitSim, coach));
+  registerCruiseLayer(cruiseWorld(coach));
   input.devices.bindings = settings.bindings;
   input.devices.invertY = settings.invertY;
   transitions.reducedMotion = settings.reducedMotion;
@@ -171,7 +176,11 @@ export async function bootGame(
   store.saved = { run: progress.savedRun, resume: () => game.resumeRun() };
   mountUi(ui, store);
   const updateChoices = createFallbackChoices(ui, game, store);
-  const devices = connectDevices(canvas, input.devices, () => game.isFlying);
+  const devices = connectDevices(
+    canvas,
+    input.devices,
+    () => game.isFlying && coach.sharesControls,
+  );
 
   const resize = () =>
     screen.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio);

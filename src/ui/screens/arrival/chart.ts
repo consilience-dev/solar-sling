@@ -1,5 +1,5 @@
 /** The navigator's chart of a system: where everything stands at the moment the saucer crosses the rim. */
-import type { BodySpec, EntryLane, OrbitSpec, SystemSpec } from '@/contracts';
+import type { BodySpec, EntryLane, HazardSpec, OrbitSpec, SystemSpec } from '@/contracts';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts';
 
 /** The parts of a body the chart reads. A whole `BodySpec` fits. */
@@ -12,6 +12,8 @@ export type ChartBody = Pick<
 export interface ChartSystem
   extends Pick<SystemSpec, 'name' | 'radius' | 'entryLanes' | 'exitBearings' | 'dock'> {
   bodies: readonly ChartBody[];
+  /** Beams and flares are read. Without them the chart only knows the suns. */
+  hazards?: readonly HazardSpec[];
 }
 
 interface Point {
@@ -62,13 +64,15 @@ const TUNING = {
   names: 5,
   letter: 7.4,
   lineHeight: 15,
-  reach: { rays: 1.62, hole: 1.6, rings: 1.85 },
+  reach: { rays: 1.62, hole: 2.1, station: 1.6, rings: 1.85 },
   /** Gap between a world and its name. */
   nameGap: 4,
   /** Steps of Newton's method for an eccentric orbit. Six reach full precision below e = 0.95. */
   newtonSteps: 6,
   /** Distance between the points of a lane that are checked for suns, su. */
   lookStep: 4,
+  /** The same for beams and flares, which are thin and fast. */
+  rayStep: 1,
   /** How far a lane is drawn into the system, as a share of the rim radius. */
   laneReach: 0.5,
   /** Orbits narrower than this on paper are left out: they would be a blot round their parent. */
@@ -122,6 +126,8 @@ export interface LaneLine {
   y1: number;
   /** Straight on, this way in runs into the star or its heat. */
   isRisky: boolean;
+  /** Straight on, a beam or a flare meets the ship. */
+  isSwept: boolean;
 }
 
 export interface Chart {
@@ -212,11 +218,44 @@ function meetsSun({ bodies, radius }: ChartSystem, offset: number, w: number): b
   });
 }
 
-/** The lane to offer first: the centre, unless it is risky and another one is not. */
+/** True if a ship that flies straight on from this lane is hit by a beam or by the front of a flare. */
+function meetsRays(system: ChartSystem, offset: number, w: number): boolean {
+  const { bodies, radius, hazards = [] } = system;
+  const start = -Math.sqrt(Math.max(0, radius * radius - offset * offset));
+  const speed = C_SU * Math.tanh(w);
+  return hazards.some((h) => {
+    if (h.kind !== 'beam' && h.kind !== 'flare') return false;
+    const surface = bodies[h.body]?.radius ?? 0;
+    for (let y = start; y < -start; y += TUNING.rayStep) {
+      const t = (y - start) / speed;
+      const at = positionAt(bodies, h.body, t);
+      const d = Math.hypot(offset - at.x, y - at.y);
+      const angle = Math.atan2(y - at.y, offset - at.x);
+      if (h.kind === 'beam') {
+        if (d < h.innerRadius || d > h.length) continue;
+        const turn = (2 * Math.PI) / h.count;
+        const off = angle - h.phase0 - h.angVel * t;
+        if (Math.abs(off - turn * Math.round(off / turn)) <= h.halfWidth + SHIP_RADIUS_SU / d)
+          return true;
+        continue;
+      }
+      for (const e of h.events) {
+        const front = surface + e.speed * (t - e.t0);
+        if (t < e.t0 || front > e.range) continue;
+        if (Math.abs(d - front) > e.thickness / 2 + SHIP_RADIUS_SU) continue;
+        if (Math.abs(wrapPi(angle - e.angle)) <= e.halfWidth) return true;
+      }
+    }
+    return false;
+  });
+}
+
+/** The lane to offer first: the centre, unless something waits there and another one is clear. */
 export function defaultLane({ lanes }: Pick<Chart, 'lanes'>): number {
+  const danger = (l: LaneLine) => 2 * Number(l.isRisky) + Number(l.isSwept);
   const centre = lanes.find((l) => l.label === 'centre') ?? lanes[0];
-  const best = centre?.isRisky ? (lanes.find((l) => !l.isRisky) ?? centre) : centre;
-  return best?.index ?? 0;
+  if (!centre) return 0;
+  return lanes.reduce((best, l) => (danger(l) < danger(best) ? l : best), centre).index;
 }
 
 /** Lays a system out on the chart. Parents come before children in a spec, so one pass places them all.
@@ -254,7 +293,9 @@ export function layOut(system: ChartSystem, w: number): Chart {
       const x = lane.offset * scale;
       const y0 = Math.sqrt(Math.max(0, CHART.rim * CHART.rim - x * x));
       const y1 = y0 - CHART.rim * TUNING.laneReach;
-      return { index, label: lane.label, x, y0, y1, isRisky: meetsSun(system, lane.offset, w) };
+      const isRisky = meetsSun(system, lane.offset, w);
+      const isSwept = meetsRays(system, lane.offset, w);
+      return { index, label: lane.label, x, y0, y1, isRisky, isSwept };
     })
     .sort((a, b) => a.x - b.x);
   const exits = system.exitBearings.map((bearing) => {
@@ -268,7 +309,8 @@ export function layOut(system: ChartSystem, w: number): Chart {
 /** How far rays and rings reach beyond the disc, as a multiple of its radius. */
 function reachOf({ kind, visual }: ChartBody): number {
   if (kind === 'star') return TUNING.reach.rays;
-  if (kind === 'blackHole' || kind === 'station') return TUNING.reach.hole;
+  if (kind === 'blackHole') return TUNING.reach.hole;
+  if (kind === 'station') return TUNING.reach.station;
   return visual.type === 'planet' && visual.rings ? TUNING.reach.rings : 1;
 }
 

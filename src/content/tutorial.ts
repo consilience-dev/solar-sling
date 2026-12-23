@@ -47,7 +47,7 @@ export const LESSON_LINES = {
   },
   upgrade: {
     speaker: 'hungry',
-    text: 'Pick one, it is free! A better medal means more to choose from.',
+    text: 'Pick one, it is free! More stars deal more cards.',
   },
   map: {
     speaker: 'navigator',
@@ -73,6 +73,59 @@ export const LESSON_LINES = {
   arrived: { speaker: 'pilot', text: 'That is all I know. You fly, we eat.' },
 } as const satisfies Record<string, TutorialLine>;
 export type LessonLineId = keyof typeof LESSON_LINES;
+
+/**
+ * What the guide says while the game stands still, each at the moment it first matters. One sentence or two
+ * short ones. The names of the keys are added by the interface.
+ */
+export const GUIDE_LINES = {
+  hold: { speaker: 'pilot', text: 'Hold to grab this world.' },
+  missed: {
+    speaker: 'pilot',
+    text: 'Oops, we missed the first world. Let us try again!',
+  },
+  holdAgain: { speaker: 'pilot', text: 'The line snapped. Never mind: hold on again!' },
+  keepHolding: {
+    speaker: 'pilot',
+    text: 'Keep holding this time. We will tell you when to let go.',
+  },
+  letGo: { speaker: 'pilot', text: 'The arrow is green: let go now, before the line snaps!' },
+  speed: {
+    speaker: 'navigator',
+    text: 'This is the goal: light speed. The faster we arrive, the better the table.',
+  },
+  fuel: { speaker: 'navigator', text: 'Blue drops are fuel. Fly through them.' },
+  fuelGauge: { speaker: 'navigator', text: 'This is how much we have. Fuel steers.' },
+  boost: { speaker: 'pilot', text: 'That is a boost charge. Let us grab it.' },
+  boostGauge: { speaker: 'pilot', text: 'Boosts wait here. Each one is a kick of speed.' },
+  boostUse: { speaker: 'pilot', text: 'Boost now, on the line! It winds us up faster.' },
+  scrap: { speaker: 'navigator', text: 'That is scrap. It is money for parts.' },
+  scrapGauge: {
+    speaker: 'navigator',
+    text: 'We count it here, and spend it at the shops on the way.',
+  },
+  snacks: { speaker: 'hungry', text: 'Snacks! They mend the hull after a stage. And me.' },
+  exotic: {
+    speaker: 'navigator',
+    text: 'Exotic matter, the rare prize. It buys the strangest parts.',
+  },
+  hit: {
+    speaker: 'pilot',
+    text: 'Ouch. Every hit costs a piece of the hull. With none left, the trip is over.',
+  },
+  steer: { speaker: 'pilot', text: 'Our next stop is behind these rings. Steer through them.' },
+  rock: { speaker: 'pilot', text: 'Rock ahead! It costs hull. Dodge it now.' },
+  cards: {
+    speaker: 'hungry',
+    text: 'Pick one, it is free! More stars deal more cards. After that, scrap buys the rest.',
+  },
+  route: {
+    speaker: 'navigator',
+    text: 'Where to next? More speed means more danger. Your call.',
+  },
+  shop: { speaker: 'hungry', text: 'A shop! Scrap buys parts and repairs here.' },
+} as const satisfies Record<string, TutorialLine>;
+export type GuideLineId = keyof typeof GUIDE_LINES;
 
 /** Short verdicts shown above the prompt. */
 export const LESSON_NOTES = {

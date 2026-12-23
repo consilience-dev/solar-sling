@@ -166,6 +166,7 @@
   }
   .title-start {
     min-height: 48px;
+    margin-bottom: var(--s-3);
   }
 }
 @media (max-height: 420px) {

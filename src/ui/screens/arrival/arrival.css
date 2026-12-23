@@ -74,7 +74,8 @@
 /* The drawing */
 .arrival-chart {
   position: relative;
-  width: min(100%, calc(440 * var(--u)));
+  /* A phone held sideways is short: what the heading, the note and the lanes leave is for the drawing. */
+  width: min(100%, calc(440 * var(--u)), calc((100dvh - 172px) * 1.06));
   margin: 0 auto;
 }
 .chart-drawing {
@@ -84,7 +85,7 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.chart-drawing :is(.chart-ink, .chart-exit, .chart-orbit, .chart-rim, .chart-hole-ring) {
+.chart-drawing :is(.chart-ink, .chart-exit, .chart-orbit, .chart-rim, .chart-halo) {
   fill: none;
 }
 .chart-rim {
@@ -116,9 +117,33 @@
 .chart-hole {
   fill: var(--paper-ink);
 }
-.chart-hole-ring {
-  stroke: #e09a24;
-  stroke-width: 4;
+.chart-halo {
+  stroke: #ffcf6b;
+  stroke-width: 3.5;
+}
+/* A hair of the same paint round each half hides the seam between them. */
+.chart-disc-edge,
+.chart-disc-middle,
+.chart-disc-hot {
+  stroke-width: 0.6;
+}
+.chart-disc-edge {
+  fill: #e0693a;
+  stroke: #e0693a;
+}
+.chart-disc-ink {
+  fill: none;
+  stroke: var(--paper-ink);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.chart-disc-middle {
+  fill: #ffcf6b;
+  stroke: #ffcf6b;
+}
+.chart-disc-hot {
+  fill: #fff0b8;
+  stroke: #fff0b8;
 }
 .chart-ring,
 .chart-ring-ink {
@@ -195,6 +220,9 @@
   font-weight: 700;
   line-height: 1.1;
   white-space: nowrap;
+  /* Cut out of the lines below, as on a printed map. */
+  -webkit-text-stroke: calc(4 * var(--u) + 1px) var(--paper);
+  paint-order: stroke fill;
   transform: translateY(-50%);
 }
 .arrival-name--end {

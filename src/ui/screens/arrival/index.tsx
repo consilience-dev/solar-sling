@@ -28,7 +28,8 @@ function Sheet({ system }: { system: SystemSpec }) {
   }, [system, w]);
   const first = defaultLane(chart);
   const lit = useSignal(first);
-  const isRisky = chart.lanes.some((l) => l.index === lit.value && l.isRisky);
+  const lane = chart.lanes.find((l) => l.index === lit.value);
+  const danger = lane?.isRisky ? TEXT.risky : lane?.isSwept ? TEXT.rays : null;
   // Named once, beside the rightmost arrow.
   const wayOut = chart.exits.reduce<(typeof chart.exits)[number] | null>(
     (best, e) => (best && best.x >= e.x ? best : e),
@@ -68,9 +69,9 @@ function Sheet({ system }: { system: SystemSpec }) {
             </span>
           ))}
         </div>
-        <p class={`arrival-note ${isRisky ? 'is-risky' : ''}`}>{isRisky ? TEXT.risky : job}</p>
+        <p class={`arrival-note ${danger ? 'is-risky' : ''}`}>{danger ?? job}</p>
         <div class="arrival-stubs">
-          {chart.lanes.map(({ index, label, isRisky: isHot }) => {
+          {chart.lanes.map(({ index, label, isRisky, isSwept }) => {
             const light = () => {
               lit.value = index;
             };
@@ -85,7 +86,7 @@ function Sheet({ system }: { system: SystemSpec }) {
                 onClick={() => actions.chooseLane(index)}
               >
                 {TEXT.lanes[label]}
-                {isHot && <small>{TEXT.hot}</small>}
+                {(isRisky || isSwept) && <small>{isRisky ? TEXT.hot : TEXT.swept}</small>}
               </button>
             );
           })}

@@ -66,6 +66,7 @@ export class CruiseMode implements Mode {
     deps.cruise.copyInto(prev, curr);
     if (curr.outcome === null) {
       const input = deps.input.readCruise(curr, this.game.autoplay ? this.autopilot() : null);
+      deps.coach.readCruise(curr);
       deps.cruise.step(curr, input);
       this.stage.forward(curr.events, curr.t);
       deps.coach.afterCruise(curr);
