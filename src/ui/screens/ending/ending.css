@@ -149,10 +149,8 @@
 .receipt-medals {
   gap: var(--s-2);
 }
-.receipt-medals .medal {
-  width: 1.1em;
-  min-width: 0;
-  filter: none;
+.receipt-medals .stage-stars {
+  font-size: 0.75em;
 }
 .ending-time b {
   color: #ffc4a3;
