@@ -186,7 +186,7 @@ export function createFlightView(host: ViewHost): FlightView {
       const { rest, fast, fullW } = TUNING.bloom;
       post.bloom = rest + (fast - rest) * Math.min(1, pose.w / fullW);
 
-      const state = standIn.follow(pose, curr);
+      const state = standIn.follow(leg, pose, curr);
       interpolatePose(state, state, 1, old);
       const { paletteFrom, paletteTo } = parts.spec.backdrop;
       post.lift.lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress);

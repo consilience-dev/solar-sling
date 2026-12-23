@@ -1,24 +1,20 @@
 import { DT, SHIP_RADIUS_CU } from '@/contracts/units';
 import { lerp, PI } from '@/core/dmath';
-import { dodged, type Flight, pace } from './step';
-import type { FlightInput } from './types';
+import { dodged, type Flight, rockAt } from './step';
+import type { Dir, FlightGate, FlightInput } from './types';
 
-/** Test pilots. They measure whether a leg is dangerous to a careless pilot and fair to a good one. */
+/** Test pilots. They measure whether a course is dangerous to a careless pilot and fair to a good one. */
 export type Pilot = (s: Flight) => FlightInput;
 
-/** How to get to a new side velocity: turn and push, or at once. */
+/** How to get to a new velocity: turn and push, or at once. */
 type Means = 'thrust' | 'dodge' | 'boost';
 
 /** What is held for a dodge, in either frame. */
-type Stick = Pick<FlightInput, 'pitch' | 'yaw' | 'dirX' | 'dirY'>;
-
-/** A side velocity or a direction across the leg. */
-interface Side {
-  x: number;
-  y: number;
-}
+type Stick = Pick<FlightInput, 'pitch' | 'yaw' | 'dirX' | 'dirY' | 'dirZ'>;
 
 const TUNING = {
+  /** The speed the pilots fly at, cu/s: the one they enter with. */
+  cruise: 160,
   /** Stick per radian off the wanted direction, and per rad/s of turn. */
   aim: 5,
   damp: 0.9,
@@ -29,30 +25,32 @@ const TUNING = {
   aceRoom: 14,
   /** Less room than this counts as a hit when there is no time for more, cu. */
   aceClose: 6,
-  /** Longest piece of a bend that it takes as straight, s. */
+  /** Longest piece of a bend, and of the path of a swinging rock, that it takes as straight, s. */
   aceBend: 0.5,
   /** The casual pilot sees a rock this long before it would hit, s, and reacts this much later. */
-  casualSight: 1,
+  casualSight: 1.4,
   casualDelay: 0.4,
-  /** Side velocity that is good enough, cu/s. */
+  /** Speed off the wanted velocity that is good enough, cu/s. */
   casualSlack: 12,
-  /** It corrects its course as if the end were at least this far off, s. */
-  casualSoon: 3,
   aceSlack: 3,
   /** The careful pilot looks this far ahead, s, and plans this often, s. */
   aceSight: 6,
   acePlan: 0.1,
-  /** Changes of side velocity it weighs up, cu/s, each in this many directions. */
+  /** Changes of velocity it weighs up, cu/s, each in this many directions round the way to the ring. */
   aceChanges: [8, 16, 28, 45, 70, 100, 140],
   aceDirections: 16,
+  /** Speeds along the way to the ring that it weighs up, as shares of its cruise. */
+  aceSpeeds: [0, 0.3, 0.6, 0.8],
   /** Seconds lost to starting and stopping a turn. */
   aceTurn: 0.3,
-  /** What it weighs: a hit against its nearness, the way to the gate, fuel spent, and wisps when it is low. */
+  /** What it weighs: a hit against its nearness, the way to the ring, fuel spent, and wisps when it is low. */
   aceFear: 4000,
   aceHaste: 0.2,
   aceSoon: 0.3,
   aceGateSoon: 10,
   aceGateMost: 5,
+  /** Being too slow or too fast costs this much per cu/s. More than the fuel, or it would never speed up again. */
+  aceHurry: 1,
   aceThrift: 0.35,
   aceWorry: 1.5,
   aceLoyalty: 10,
@@ -60,6 +58,14 @@ const TUNING = {
   aceBoostPrice: 30,
   /** The one charge is worth keeping for when it matters. */
   aceDodgePrice: 20,
+  /**
+   * A ring seen more from its side than this (cosine) is flown to from in front: to a point as far out as this
+   * share of the distance, and no faster than the distance in so many seconds.
+   */
+  sideOn: 0.6,
+  inFront: 1,
+  sideSeconds: 1.2,
+  slowest: 40,
 };
 
 export const idle = (): FlightInput => ({
@@ -72,7 +78,32 @@ export const idle = (): FlightInput => ({
   dodge: false,
   dirX: 0,
   dirY: 0,
+  dirZ: 0,
 });
+
+const dot = (a: Readonly<Dir>, b: Readonly<Dir>): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const length = (a: Readonly<Dir>): number => Math.sqrt(dot(a, a));
+/** a + b * k */
+const plus = (a: Readonly<Dir>, b: Readonly<Dir>, k = 1): Dir => [
+  a[0] + b[0] * k,
+  a[1] + b[1] * k,
+  a[2] + b[2] * k,
+];
+const minus = (a: Readonly<Dir>, b: Readonly<Dir>): Dir => plus(a, b, -1);
+const times = (a: Readonly<Dir>, k: number): Dir => [a[0] * k, a[1] * k, a[2] * k];
+const unit = (a: Readonly<Dir>): Dir => times(a, 1 / (length(a) || 1));
+const cross = (a: Readonly<Dir>, b: Readonly<Dir>): Dir => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const at = (p: { x: number; y: number; z: number }): Dir => [p.x, p.y, p.z];
+const velocity = (s: Flight): Dir => [s.vx, s.vy, s.vz];
+
+/** The first ring of the course that is not taken yet, or the destination. */
+function nextRing(s: Flight): FlightGate {
+  return s.leg.gates.find((_, i) => s.gateTaken[i] === 0) ?? s.leg.destination;
+}
 
 /** Holds thrust and never turns. */
 export function straightPilot(): Pilot {
@@ -80,102 +111,95 @@ export function straightPilot(): Pilot {
 }
 
 /**
- * Aims for the destination and sees a rock only when it is close, and late. A person who does not know the
- * game yet, but dodges when it gets a fright.
+ * Holds its entry speed, aims for the next ring and sees a rock only when it is close, and late. A person who
+ * does not know the game yet, nor its dodge.
  */
 export function casualPilot(): Pilot {
   const delay = Math.round(TUNING.casualDelay / DT);
   const seen: number[] = [];
-  let away: { rock: number; x: number; y: number } | null = null;
+  let away: { rock: number; way: Dir } | null = null;
   return (s) => {
-    const { destination } = s.leg;
-    const left = Math.max(TUNING.casualSoon, (destination.z - s.z) / s.vz);
-    const sight = TUNING.casualSight;
-    const threat = nextHit(
-      s,
-      { x: s.x, y: s.y, vx: s.vx, vy: s.vy, from: 0, to: sight },
-      TUNING.casualRoom,
-    );
+    const { casualSight, casualRoom, casualSlack, cruise } = TUNING;
+    const v = velocity(s);
+    const among = rocksNear(s, casualSight, casualRoom);
+    const threat = nextHit({ p: at(s), v, from: 0, to: casualSight }, casualRoom, among);
     seen.push(threat.rock);
     const noticed = seen.length > delay ? seen.shift()! : -1;
     if (noticed < 0) away = null;
-    else if (away?.rock !== noticed) away = { rock: noticed, ...awayFrom(s, noticed) };
-    if (away) {
-      const hands = push(s, away.x, away.y);
-      return s.dodgeReady === 1 && !s.dodgeWasDown
-        ? { ...hands, dodge: true, ...stickTo(s, away) }
-        : hands;
-    }
-    const wantX = (destination.x - s.x) / left - s.vx;
-    const wantY = (destination.y - s.y) / left - s.vy;
-    const isNeeded = Math.sqrt(wantX * wantX + wantY * wantY) > TUNING.casualSlack;
-    return isNeeded ? push(s, wantX, wantY) : idle();
+    else if (away?.rock !== noticed) away = { rock: noticed, way: awayFrom(s, noticed) };
+    if (away) return push(s, away.way);
+    const want = minus(times(unit(minus(at(nextRing(s)), at(s))), cruise), v);
+    return length(want) > casualSlack ? push(s, want) : idle();
   };
 }
 
 /**
- * Sees everything, flies the gates, spends fuel sparingly, refills it on the way and is never hit. A course
- * is fair if it gets through without the dodge.
+ * Sees everything, takes every ring in turn, spends fuel sparingly, refills it on the way and is never hit. A
+ * course is fair if it gets through without the dodge. At a low `cruise` it is the timid pilot, who creeps
+ * past every rock.
  */
-export function carefulPilot({ dodges = true } = {}): Pilot {
+export function carefulPilot({ dodges = true, cruise = TUNING.cruise } = {}): Pilot {
   let wait = 0;
-  let goal: Side = { x: 0, y: 0 };
+  let goal: Dir | null = null;
   return (s) => {
     wait -= DT;
-    if (wait <= 0) {
+    if (goal === null || wait <= 0) {
       wait = TUNING.acePlan;
-      const next = plan(s, goal, dodges);
+      const next = plan(s, goal ?? velocity(s), dodges, cruise);
       goal = next.goal;
       if (next.means === 'boost') return { ...idle(), boost: true };
       if (next.stick) return { ...idle(), dodge: true, ...next.stick };
     }
-    const x = goal.x - s.vx;
-    const y = goal.y - s.vy;
-    return Math.sqrt(x * x + y * y) > TUNING.aceSlack ? push(s, x, y) : idle();
+    const change = minus(goal, velocity(s));
+    return length(change) > TUNING.aceSlack ? push(s, change) : idle();
   };
 }
 
-/** The stick that dodges as nearly along `way` as the ship can. */
-function stickTo({ up, right }: Flight, { x, y }: Side): Stick {
-  const inv = 1 / (distance({ x, y }, { x: 0, y: 0 }) || 1);
-  const above = (x * up[0] + y * up[1]) * inv;
-  const beside = (x * right[0] + y * right[1]) * inv;
-  const held = Math.sqrt(above * above + beside * beside) || 1;
-  return { pitch: above / held, yaw: beside / held, dirX: x * inv, dirY: y * inv };
+/** The way to a ring, and how fast: to its middle, or to a point in front of it when seen from the side. */
+function wayTo(s: Flight, ring: FlightGate, cruise: number): { way: Dir; speed: number } {
+  const way = minus(at(ring), at(s));
+  const far = length(way);
+  const facing = dot(way, ring.normal ?? [0, 0, 1]);
+  if (Math.abs(facing) >= TUNING.sideOn * far) return { way, speed: cruise };
+  const side = facing < 0 ? -1 : 1;
+  const speed = Math.min(cruise, Math.max(TUNING.slowest, far / TUNING.sideSeconds));
+  return { way: plus(way, ring.normal ?? [0, 0, 1], -side * TUNING.inFront * far), speed };
 }
 
-/** The side velocity that misses every rock ahead and leads to the next gate at the least cost. */
+/** The velocity that misses every rock ahead and leads to the next ring at the least cost. */
 function plan(
   s: Flight,
-  goal: Side,
+  goal: Dir,
   dodges: boolean,
-): { goal: Side; means: Means; stick: Stick | null } {
-  const next = s.leg.gates.find((g) => g.z > s.z + 1) ?? s.leg.destination;
-  const time = Math.max(TUNING.aceSoon, (next.z - s.z) / s.vz);
-  const to = { x: (next.x - s.x) / time, y: (next.y - s.y) / time };
-  const wisps = s.leg.wisps.filter((o, i) => {
-    const until = (o.z - s.z) / s.vz;
-    return (
-      s.wispTaken[i] === 0 && until > TUNING.aceTurn && until < TUNING.aceSight && o.z < next.z
-    );
-  });
+  cruise: number,
+): { goal: Dir; means: Means; stick: Stick | null } {
+  const now = velocity(s);
+  const here = at(s);
+  const { way, speed } = wayTo(s, nextRing(s), cruise);
+  const far = length(way);
+  const ahead = unit(way);
+  const to = times(ahead, speed);
+  const time = Math.max(TUNING.aceSoon, far / speed);
   const thirst = 1 - s.fuel / s.tuning.maxFuel;
   const thrift = TUNING.aceThrift * (1 + TUNING.aceWorry * thirst * thirst);
+  // Being off the way to the ring matters more the nearer it is.
+  const weight = Math.min(TUNING.aceGateMost, TUNING.aceGateSoon / time);
   let best = goal;
   let means: Means = 'thrust';
   let stick: Stick | null = null;
   let least = Number.POSITIVE_INFINITY;
-  const now = { x: s.vx, y: s.vy };
-  const afford = (s.fuel / s.tuning.fuelBurn) * s.tuning.thrustSide;
-  const ahead = rocksAhead(s, TUNING.aceSight, TUNING.aceRoom);
-  const consider = (v: Side, bonus: number, by: Means = 'thrust', held: Stick | null = null) => {
-    const change = distance(v, now);
+  const afford = (s.fuel / s.tuning.fuelBurn) * s.tuning.thrust;
+  const rocks = rocksNear(s, TUNING.aceSight, TUNING.aceRoom);
+  const consider = (v: Dir, bonus: number, by: Means = 'thrust', held: Stick | null = null) => {
+    const change = length(minus(v, now));
     if (change > afford && by === 'thrust') return;
-    // Being off the way to the gate matters more the nearer it is.
-    const miss = distance(v, to) * Math.min(TUNING.aceGateMost, TUNING.aceGateSoon / time);
+    const off = minus(v, to);
+    const along = dot(off, ahead);
+    const aside = Math.sqrt(Math.max(0, dot(off, off) - along * along));
+    const miss = aside * weight + Math.abs(along) * TUNING.aceHurry;
     const effort = miss + (by === 'dodge' ? 0 : thrift * change) - bonus;
     if (effort >= least) return;
-    const until = by === 'thrust' ? pushedHit(s, v, ahead) : straightHit(s, v, ahead);
+    const until = by === 'thrust' ? pushedHit(s, v, rocks) : straightHit(s, v, rocks);
     const danger = until < TUNING.aceSight ? TUNING.aceFear / (TUNING.aceHaste + until) : 0;
     const cost = effort + danger;
     if (cost < least) {
@@ -190,192 +214,208 @@ function plan(
   consider(now, 0);
   consider(to, 0);
   if (dodges && s.dodgeReady === 1 && !s.dodgeWasDown) {
-    const { up, right, tuning } = s;
-    for (const { x, y } of DIRECTIONS) {
-      // In the ship's frame (x, y) is the stick, in the screen's it is the way across the leg.
-      const isShip = tuning.dodgeFrame === 'ship';
-      const wayX = isShip ? x * right[0] + y * up[0] : x;
-      const wayY = isShip ? x * right[1] + y * up[1] : y;
-      const after = dodged(s.vx, s.vy, wayX, wayY, tuning);
-      consider(after, -TUNING.aceDodgePrice, 'dodge', { yaw: x, pitch: y, dirX: x, dirY: y });
+    for (const [x, y] of ROUND) {
+      const dir = plus(times(s.right, x), s.up, y);
+      const after = plus(now, dir, dodged(s, dir, s.tuning).change);
+      const held = { yaw: x, pitch: y, dirX: dir[0], dirY: dir[1], dirZ: dir[2] };
+      consider(after, -TUNING.aceDodgePrice, 'dodge', held);
     }
   }
   // A boost goes where the nose already points, and at once.
   if (s.boostCharges >= 1 && !s.boostWasDown) {
-    const { boostSide } = s.tuning;
-    const [x, y] = s.nose;
-    consider({ x: s.vx + boostSide * x, y: s.vy + boostSide * y }, -TUNING.aceBoostPrice, 'boost');
+    consider(plus(now, s.nose, s.tuning.boostKick), -TUNING.aceBoostPrice, 'boost');
   }
-  for (const wisp of wisps) {
-    const until = (wisp.z - s.z) / s.vz;
-    consider({ x: (wisp.x - s.x) / until, y: (wisp.y - s.y) / until }, thirst * TUNING.aceWisp);
-  }
-  for (const change of TUNING.aceChanges) {
-    for (const { x, y } of DIRECTIONS) {
-      consider({ x: s.vx + change * x, y: s.vy + change * y }, 0);
-      consider({ x: to.x + change * x, y: to.y + change * y }, 0);
+  s.leg.wisps.forEach((wisp, i) => {
+    if (s.wispTaken[i] === 1) return;
+    const there = minus(at(wisp), here);
+    const until = length(there) / cruise;
+    if (until < TUNING.aceTurn || until > TUNING.aceSight || until > time) return;
+    if (dot(there, ahead) <= 0) return;
+    consider(times(there, 1 / until), thirst * TUNING.aceWisp);
+  });
+  // Round the way to the ring.
+  const beside = unit(cross(Math.abs(ahead[1]) < TUNING.sideOn ? [0, 1, 0] : [1, 0, 0], ahead));
+  const above = cross(ahead, beside);
+  for (const [x, y] of ROUND) {
+    const dir = plus(times(beside, x), above, y);
+    for (const change of TUNING.aceChanges) {
+      consider(plus(now, dir, change), 0);
+      consider(plus(to, dir, change), 0);
     }
   }
+  for (const share of TUNING.aceSpeeds) consider(times(to, share), 0);
   return { goal: best, means, stick };
 }
 
-/** Roughly how long the ship takes to point its nose along the push that leads to `goal`. */
-function turnSeconds(s: Flight, goal: Side): number {
-  const x = goal.x - s.vx;
-  const y = goal.y - s.vy;
-  const ahead = (x * s.nose[0] + y * s.nose[1]) / (Math.sqrt(x * x + y * y) || 1);
+/** Roughly how long the ship takes to point its nose along a push. */
+function turnSeconds(s: Flight, change: Dir): number {
+  const ahead = dot(change, s.nose) / (length(change) || 1);
   if (ahead > TUNING.aligned) return 0;
   // A quarter turn for each unit that the cosine is short of one.
   return TUNING.aceTurn + ((1 - ahead) * (PI / 2)) / (s.tuning.turnRate * s.tuning.turnScale);
 }
 
-function distance(a: Side, b: Side): number {
-  const x = a.x - b.x;
-  const y = a.y - b.y;
-  return Math.sqrt(x * x + y * y);
-}
-
 /** Unit steps round a circle, built without trigonometry: each is the one before turned by the same angle. */
-const DIRECTIONS: Side[] = (() => {
+const ROUND: [x: number, y: number][] = (() => {
   // Cosine and sine of 1/16 of a turn.
   const c = Math.sqrt(2 + Math.SQRT2) / 2;
   const n = Math.sqrt(2 - Math.SQRT2) / 2;
-  const all: Side[] = [];
+  const all: [number, number][] = [];
   let x = 1;
   let y = 0;
   for (let i = 0; i < TUNING.aceDirections; i++) {
-    all.push({ x, y });
+    all.push([x, y]);
     [x, y] = [x * c - y * n, x * n + y * c];
   }
   return all;
 })();
 
-/** The rocks that the ship can meet within `sight` seconds, whatever its side velocity. */
-function rocksAhead(s: Flight, sight: number, room: number): number[] {
-  const near: number[] = [];
-  s.leg.rocks.forEach(({ z, radius }, i) => {
-    const reach = radius + SHIP_RADIUS_CU + room;
-    if (z > s.z - reach && z < s.z + s.vz * sight + reach && s.rockHit[i] === 0) near.push(i);
-  });
-  return near;
-}
-
-/** A straight stretch of the way ahead: flown from `from` to `to` seconds from now, starting at (x, y). */
-interface Stretch {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
+/** A rock on a straight piece of its path: at `p` + `v` * seconds from now, between `from` and `to`. */
+interface Mover {
+  rock: number;
+  reach: number;
+  p: Dir;
+  v: Dir;
   from: number;
   to: number;
 }
 
-/** When the ship meets a rock if it has the side velocity `v` at once. */
-function straightHit(s: Flight, v: Side, among: number[]): number {
-  const way = { x: s.x, y: s.y, vx: v.x, vy: v.y, from: 0, to: TUNING.aceSight };
-  return nextHit(s, way, TUNING.aceRoom, among).time;
+/** The rocks that the ship can meet within `sight` seconds, whichever way it turns. */
+function rocksNear(s: Flight, sight: number, room: number): Mover[] {
+  const near: Mover[] = [];
+  const here = at(s);
+  const far = Math.max(TUNING.cruise, length(velocity(s))) * sight;
+  s.leg.rocks.forEach((rock, i) => {
+    if (s.rockHit[i] === 1) return;
+    const { swing, vx, vy, vz } = rock;
+    const reach = rock.radius + SHIP_RADIUS_CU;
+    const p = rockAt(rock, s.t, [0, 0, 0]);
+    const v: Dir = [vx, vy, vz];
+    const stray = swing
+      ? 2 * (length([swing.ax, swing.ay, swing.az]) + length([swing.bx, swing.by, swing.bz]))
+      : 0;
+    const off = minus(p, here);
+    const most = far + reach + room + stray + length(v) * sight;
+    if (dot(off, off) > most * most) return;
+    if (!swing) {
+      near.push({ rock: i, reach, p, v, from: 0, to: sight });
+      return;
+    }
+    const pieces = Math.ceil(sight / TUNING.aceBend);
+    const long = sight / pieces;
+    let start = p;
+    for (let k = 0; k < pieces; k++) {
+      const end = rockAt(rock, s.t + (k + 1) * long, [0, 0, 0]);
+      const speed = times(minus(end, start), 1 / long);
+      const from = k * long;
+      near.push({ rock: i, reach, p: plus(start, speed, -from), v: speed, from, to: from + long });
+      start = end;
+    }
+  });
+  return near;
+}
+
+/** A straight stretch of the way ahead, flown from `from` to `to` seconds from now, starting at `p`. */
+interface Stretch {
+  p: Dir;
+  v: Dir;
+  from: number;
+  to: number;
+}
+
+/** When the ship meets a rock if it has the velocity `v` at once. */
+function straightHit(s: Flight, v: Dir, among: Mover[]): number {
+  return nextHit({ p: at(s), v, from: 0, to: TUNING.aceSight }, TUNING.aceRoom, among).time;
 }
 
 /**
- * When it meets one if it turns and pushes until it has the side velocity `v`: on as it goes now while it
- * turns, then a bend, taken as short straight stretches, then the new way.
+ * When it meets one if it turns and pushes until it has the velocity `v`: on as it goes now while it turns,
+ * then a bend, taken as short straight stretches, then the new way.
  */
-function pushedHit(s: Flight, v: Side, among: number[]): number {
-  const change = distance(v, { x: s.vx, y: s.vy });
-  if (change === 0) return straightHit(s, v, among);
-  const turned = turnSeconds(s, v);
-  const pushed = turned + change / s.tuning.thrustSide;
-  const way: Stretch = { x: s.x, y: s.y, vx: s.vx, vy: s.vy, from: 0, to: turned };
-  const goOn = (vx: number, vy: number, to: number) => {
-    way.x += way.vx * (way.to - way.from);
-    way.y += way.vy * (way.to - way.from);
-    way.vx = vx;
-    way.vy = vy;
+function pushedHit(s: Flight, v: Dir, among: Mover[]): number {
+  const now = velocity(s);
+  const change = minus(v, now);
+  if (length(change) === 0) return straightHit(s, v, among);
+  const turned = turnSeconds(s, change);
+  const pushed = turned + length(change) / s.tuning.thrust;
+  const way: Stretch = { p: at(s), v: now, from: 0, to: turned };
+  const goOn = (next: Dir, to: number) => {
+    way.p = plus(way.p, way.v, way.to - way.from);
+    way.v = next;
     way.from = way.to;
     way.to = to;
   };
   // There is no time to keep the full distance until the ship is on its new way.
-  let hit = nextHit(s, way, TUNING.aceClose, among);
+  let hit = nextHit(way, TUNING.aceClose, among);
   if (hit.rock >= 0) return hit.time;
   const pieces = Math.ceil((pushed - turned) / TUNING.aceBend);
   for (let i = 1; i <= pieces; i++) {
-    const share = (i - 0.5) / pieces;
-    const until = turned + ((pushed - turned) * i) / pieces;
-    goOn(lerp(s.vx, v.x, share), lerp(s.vy, v.y, share), until);
-    hit = nextHit(s, way, TUNING.aceClose, among);
+    goOn(plus(now, change, (i - 0.5) / pieces), lerp(turned, pushed, i / pieces));
+    hit = nextHit(way, TUNING.aceClose, among);
     if (hit.rock >= 0) return hit.time;
   }
-  goOn(v.x, v.y, Math.max(pushed, TUNING.aceSight));
-  return nextHit(s, way, TUNING.aceRoom, among).time;
+  goOn(v, Math.max(pushed, TUNING.aceSight));
+  return nextHit(way, TUNING.aceRoom, among).time;
 }
 
 /** The first rock the ship meets on a stretch, and when. */
 function nextHit(
-  s: Flight,
-  { x, y, vx, vy, from, to }: Stretch,
+  { p, v, from, to }: Stretch,
   room: number,
-  among = rocksAhead(s, to, room),
+  among: Mover[],
 ): { rock: number; time: number } {
-  const { rocks } = s.leg;
-  // Rocks drift by the course clock.
-  const hurry = pace(s.w);
-  const clock = s.t + hurry * from;
-  const z = s.z + s.vz * from;
   let rock = -1;
   let time = to;
-  for (const i of among) {
-    const r = rocks[i]!;
-    const reach = r.radius + SHIP_RADIUS_CU + room;
-    const az = z - r.z;
-    const ax = x - r.x - r.vx * clock;
-    const ay = y - r.y - r.vy * clock;
-    const dx = vx - r.vx * hurry;
-    const dy = vy - r.vy * hurry;
-    const a = dx * dx + dy * dy + s.vz * s.vz;
-    const b = ax * dx + ay * dy + az * s.vz;
-    const c = ax * ax + ay * ay + az * az - reach * reach;
-    const root = b * b - a * c;
+  for (const m of among) {
+    const start = Math.max(from, m.from);
+    if (start >= Math.min(time, m.to)) continue;
+    const reach = m.reach + room;
+    const dx = v[0] - m.v[0];
+    const dy = v[1] - m.v[1];
+    const dz = v[2] - m.v[2];
+    // Where the ship is at `start`, seen from the rock.
+    const ax = p[0] + v[0] * (start - from) - m.p[0] - m.v[0] * start;
+    const ay = p[1] + v[1] * (start - from) - m.p[1] - m.v[1] * start;
+    const az = p[2] + v[2] * (start - from) - m.p[2] - m.v[2] * start;
+    const a = dx * dx + dy * dy + dz * dz;
+    const b = ax * dx + ay * dy + az * dz;
+    const root = b * b - a * (ax * ax + ay * ay + az * az - reach * reach);
     // Moving away already, even from inside the room it likes to leave, is no worry.
     if (root <= 0 || b >= 0) continue;
-    const t = from + Math.max(0, (-b - Math.sqrt(root)) / a);
-    if (t < time) {
+    const t = start + Math.max(0, (-b - Math.sqrt(root)) / a);
+    if (t < time && t <= m.to) {
       time = t;
-      rock = i;
+      rock = m.rock;
     }
   }
   return { rock, time };
 }
 
-function awayFrom(s: Flight, rock: number): Side {
-  const r = s.leg.rocks[rock]!;
-  const t = Math.max(0, (r.z - s.z) / s.vz);
-  const meeting = s.t + t * pace(s.w);
-  const x = s.x + s.vx * t - r.x - r.vx * meeting;
-  const y = s.y + s.vy * t - r.y - r.vy * meeting;
-  return x === 0 && y === 0 ? { x: 1, y: 0 } : { x, y };
+/** From the middle of a rock to where the ship will pass it, square to its way. */
+function awayFrom(s: Flight, rock: number): Dir {
+  const off = minus(at(s), rockAt(s.leg.rocks[rock]!, s.t, [0, 0, 0]));
+  const v = unit(velocity(s));
+  const aside = plus(off, v, -dot(off, v));
+  return length(aside) > 0 ? aside : cross(v, s.right);
 }
 
-/** Turns the nose square to the leg along (x, y), and thrusts once it points there. */
-function push(s: Flight, x: number, y: number): FlightInput {
-  const inv = 1 / (Math.sqrt(x * x + y * y) || 1);
+/** Turns the nose along a push, and thrusts once it points there. */
+function push(s: Flight, way: Dir): FlightInput {
   const { nose, up, right } = s;
-  const ux = x * inv;
-  const uy = y * inv;
-  const ahead = ux * nose[0] + uy * nose[1];
-  const above = ux * up[0] + uy * up[1];
-  const beside = ux * right[0] + uy * right[1];
+  const u = unit(way);
+  const ahead = dot(u, nose);
+  const above = dot(u, up);
+  const beside = dot(u, right);
   // Straight behind there is no nearest way round, so take the pitch.
   const isBehind = ahead < 0 && above * above + beside * beside < 0.01;
   const reach = ahead < 0 ? 1 / Math.max(0.05, Math.sqrt(above * above + beside * beside)) : 1;
   return {
-    engine: 'rocket',
+    ...idle(),
     pitch: isBehind ? 1 : TUNING.aim * above * reach - TUNING.damp * s.pitchRate,
     yaw: isBehind ? 0 : TUNING.aim * beside * reach - TUNING.damp * s.yawRate,
-    roll: 0,
     thrust: ahead > TUNING.aligned,
-    boost: false,
-    dodge: false,
-    dirX: ux,
-    dirY: uy,
+    dirX: u[0],
+    dirY: u[1],
+    dirZ: u[2],
   };
 }

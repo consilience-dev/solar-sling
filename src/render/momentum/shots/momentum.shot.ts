@@ -37,7 +37,7 @@ export default [
   // The jet goes left, so the ship was thrown right.
   flight('dodge', {
     after: { type: 'dodge', seconds: 0.08 },
-    hands: (t) => ({ dodge: t > 1, yaw: t > 1 ? 1 : 0 }),
+    hands: (t) => ({ dodge: t > 1, yaw: tap(t, 1, 1.1), pitch: 0.3 * tap(t, 1, 1.1) }),
   }),
   // Turning while the engine burns bends the trail.
   flight('trail', { seconds: 1.7, hands: (t) => ({ yaw: 0.35 * tap(t, 0.8, 1.7), thrust: true }) }),
@@ -59,6 +59,12 @@ export default [
   }),
   flight('stick-right', { seconds: 2, look: [1, 0] }),
   flight('stick-back', { seconds: 2, look: [0, 1] }),
+  // A chain of rings that is running out.
+  flight('chain', {
+    after: { type: 'gate', seconds: 0.5 },
+    pilot: momentum.carefulPilot(),
+    pose: (s) => Object.assign(s, { chain: 2, chainLeft: 3 - 2 * (s.seconds % 1) }),
+  }),
   // Half way through a stall: no direction is held.
   flight('stall', {
     after: { type: 'stall', seconds: 0.3 },

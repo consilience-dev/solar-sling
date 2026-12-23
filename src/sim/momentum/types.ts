@@ -1,31 +1,31 @@
 /**
  * What the parts of the momentum flight prototype share. Axes as in today's sim: x right, y up, z forward
- * along the leg, in cu. Directions are unit vectors, never angles or quaternions, because the picture
+ * along the course, in cu. Directions are unit vectors, never angles or quaternions, because the picture
  * mirrors z.
  *
- * There is one clock, the player's: every rate is per real second. Only the rush along the leg and the
- * drift of the rocks quicken with the pace of the ship. The course clock `t` counts that quickened time.
+ * There are two speeds. The stream carries the ship, the rings and the rocks together at the cruise rapidity
+ * `w`, which only events change. The velocity of the ship is how it moves among them: a plain vector with no
+ * drag and no direction that is special. There is one clock, the player's.
  */
 
 export type Dir = [x: number, y: number, z: number];
 
-/** `missed`: it reached the far end outside the destination gate. */
-export type FlightOutcome = 'arrived' | 'missed' | 'wrecked';
+/** A ship that is towed to the gate has `arrived` too, see `towed`. */
+export type FlightOutcome = 'arrived' | 'wrecked';
 
 export interface FlightState {
-  /** Course clock: a rock is at its start + velocity * t. */
+  /** Seconds since the start. A rock is at its start + velocity * t. */
   t: number;
-  /** Real seconds since the start. */
+  /** The same, for the page. */
   seconds: number;
   x: number;
   y: number;
   z: number;
-  /** Side velocity, cu/s. It stays as it is until the ship pushes, dodges, is hit or meets the soft wall. */
+  /** Velocity, cu/s. It stays as it is until the ship pushes, dodges, stalls, is hit or meets an edge. */
   vx: number;
   vy: number;
-  /** Speed along the leg, cu per real second. It follows from `w`. */
   vz: number;
-  /** Cruising rapidity, now, at the start, and the most so far. */
+  /** Cruise rapidity of the stream, now, at the start, and the most so far. Rings raise it, hits lower it. */
   w: number;
   entryW: number;
   topW: number;
@@ -41,8 +41,6 @@ export interface FlightState {
   push: Dir;
   /** The ship is pushing. */
   thrusting: boolean;
-  /** Seconds left of the rush ahead that follows a boost. */
-  surge: number;
   /** The one charge that a dodge or a stall spends: 1 is ready, and less is how much of it has come back. */
   dodgeReady: number;
   /** Seconds left of a stall, 0 when there is none. The hang itself begins `stallDelay` after the press. */
@@ -61,7 +59,7 @@ export interface FlightState {
   hits: number;
   dodges: number;
   stalls: number;
-  /** Side velocity that dodges and stalls have taken away, cu/s. */
+  /** Speed that dodges and stalls have taken away, cu/s. */
   driftRemoved: number;
   /** How often the charge came back: from a rock passed belly first, from a speed gate, by distance flown. */
   flipResets: number;
@@ -76,12 +74,20 @@ export interface FlightState {
   fuelBurned: number;
   /** Seconds flown without fuel. */
   emptySeconds: number;
+  /** Rings taken one soon after another: how many in the chain that lives now, how long it still lives, s. */
+  chain: number;
+  chainLeft: number;
+  longestChain: number;
+  /** Seconds until the stream closes and the ship is towed to the gate. */
+  secondsLeft: number;
+  /** It was towed. That costs one hull pip, but never the last, and every star. */
+  towed: boolean;
   /** Null while flying. */
   outcome: FlightOutcome | null;
 }
 
 export interface FlightRock {
-  /** Where it is at t = 0. It drifts in a straight line from there. */
+  /** Where it is at t = 0, but for its swing. It drifts in a straight line from there. `rockAt` follows it. */
   x: number;
   y: number;
   z: number;
@@ -89,6 +95,25 @@ export interface FlightRock {
   vx: number;
   vy: number;
   vz: number;
+  /** A path that repeats, on top of the drift: a * sin(turn) + b * cos(turn), one turn in so many seconds. */
+  swing?: FlightSwing;
+}
+
+export interface FlightSwing {
+  ax: number;
+  ay: number;
+  az: number;
+  bx: number;
+  by: number;
+  bz: number;
+  seconds: number;
+}
+
+/** The space of a course, from and to on each axis. */
+export interface FlightBounds {
+  x: [from: number, to: number];
+  y: [from: number, to: number];
+  z: [from: number, to: number];
 }
 
 /** A fuel wisp, or a boost orb worth one charge. */
@@ -98,12 +123,14 @@ export interface FlightPickup {
   z: number;
 }
 
-/** A ring facing along the leg. */
+/** A ring, taken once by flying through it from either side. */
 export interface FlightGate {
   x: number;
   y: number;
   z: number;
   radius: number;
+  /** Unit vector square to its disc. Without one it faces along z. */
+  normal?: Dir;
 }
 
 export interface FlightLeg {
@@ -112,15 +139,21 @@ export interface FlightLeg {
   rocks: FlightRock[];
   wisps: FlightPickup[];
   orbs: FlightPickup[];
+  /** In the order of the course. They may be taken in any order. */
   gates: FlightGate[];
   destination: FlightGate & { name: string };
+  /** Seconds to beat for a star. Ring chains take their time from it, so a course without one has none. */
+  par?: number;
+  /** Outside it a current carries the ship back in. Without it `softWall` and `endWall` say where. */
+  bounds?: FlightBounds;
 }
 
 export interface FlightEvent {
   /**
-   * `empty`: the last of the fuel has just burned. `dodgeEmpty`: a press of the dodge without a charge.
+   * `miss`: the clock ran out and the ship is towed. `empty`: the last of the fuel has just burned. `dodgeEmpty`: a press of the dodge without a charge.
    * `dodgeReady`: the charge came back by distance flown. `flipReset`: a gate or a rock gave it back.
    * `skimBoost`: a belly skim gave a boost, because the charge was still there.
+   * `chainGrow`: a second ring or a later one of a chain, `chainBreak`: such a chain ran out of time.
    * `nearMiss`: a rock was passed close by and gave nothing back.
    */
   type:
@@ -128,6 +161,8 @@ export interface FlightEvent {
     | 'wisp'
     | 'orb'
     | 'gate'
+    | 'chainGrow'
+    | 'chainBreak'
     | 'boost'
     | 'dodge'
     | 'stall'
@@ -146,8 +181,12 @@ export interface FlightEvent {
   x?: number;
   y?: number;
   z?: number;
-  /** For a dodge: the side velocity against it that it took away, cu/s. */
+  /** For a dodge: the speed against it that it took away, cu/s. */
   removed?: number;
+  /** For a gate: the rapidity it gave. */
+  gain?: number;
+  /** For the events of a chain: its rings. */
+  chain?: number;
   /** For a flip reset: what gave the charge back. */
   cause?: 'gate' | 'skim';
   /** For a near miss: the underside did face the rock, but there was nothing to fill up. */
@@ -175,11 +214,12 @@ export interface FlightInput {
   yaw: number;
   roll: number;
   /**
-   * The held direction across the leg (x right, y up) as the player sees it with either camera, each -1 to 1.
+   * The held direction in the axes of the course as the player sees it with either camera, each -1 to 1.
    * The gravity drive follows it, and so does a dodge in the `screen` frame.
    */
   dirX: number;
   dirY: number;
+  dirZ?: number;
   /** Held: pushes and burns fuel. */
   thrust: boolean;
   /** Pressed: spends a charge on a shove along the push direction, or ahead when nothing is held. */
@@ -190,10 +230,12 @@ export interface FlightInput {
 
 /** Every number that shapes the feel. The sim reads them on every tick, so a slider may change them in flight. */
 export interface FlightTuning {
-  /** Sideways push when it points square to the leg, cu/s². */
-  thrustSide: number;
-  /** Rapidity per second when it points straight ahead. Backwards takes it away. */
-  thrustW: number;
+  /** Speed along z that the ship enters with, cu/s. */
+  entrySpeed: number;
+  /** Push along the nose, the same in every direction, cu/s². */
+  thrust: number;
+  /** At this speed thrust, boost and dodge can still turn the ship but no longer speed it up, cu/s. */
+  topSpeed: number;
   /** Fuel per second of full push. */
   fuelBurn: number;
   startFuel: number;
@@ -201,12 +243,8 @@ export interface FlightTuning {
   wispFuel: number;
   startCharges: number;
   maxCharges: number;
-  /** A boost: side velocity, cu/s, or rapidity, by where it points. */
-  boostSide: number;
-  boostW: number;
-  /** A boost straight ahead also rushes the ship by this share of its speed, fading out over so many seconds. */
-  surge: number;
-  surgeSeconds: number;
+  /** Speed that a boost adds along the nose at once, cu/s. */
+  boostKick: number;
   /** Fastest turn about any axis, rad/s. */
   turnRate: number;
   /** Turning force at full stick, rad/s², and damping with the stick let go, per second. */
@@ -220,15 +258,15 @@ export interface FlightTuning {
   rollDampingHeld: number;
   /** Scales top rate and torque together, for one slider. */
   turnScale: number;
-  /** 0 to 1: how firmly a coasting ship stops drifting sideways. 0 is true momentum. */
+  /** 0 to 1: how firmly a coasting ship stops drifting across its nose. 0 is true momentum. */
   stabiliser: number;
   dodgeFrame: DodgeFrame;
-  /** Side velocity that a dodge adds, and the most it first takes away of what opposes it, cu/s. */
+  /** Speed that a dodge adds, and the most it first takes away of what opposes it, cu/s. */
   dodgeKick: number;
   dodgeCut: number;
   /** A stick held less far than this, 0 to 1, has no direction: the press is a stall. */
   dodgeMinStick: number;
-  /** The charge comes back after so many cu along the leg from where it was spent. 0: never. */
+  /** The charge comes back after so many cu of path from where it was spent. 0: never. */
   dodgeDistance: number;
   /** A speed gate gives it back too. A belly skim always does. */
   gateReset: boolean;
@@ -239,23 +277,37 @@ export interface FlightTuning {
   /** A stall lasts so many seconds from the press, and only waits for the first `stallDelay` of them. */
   moveSeconds: number;
   stallDelay: number;
-  /** The share of the side velocity that a stall leaves after each 1/120 s. */
+  /** The most speed that a stall takes away, cu/s. `Infinity` stops the ship from any speed. */
+  stallCut: number;
+  /** The share of it, and of every push meanwhile, that is left after each 1/120 s of the hang. */
   stallFade: number;
+  /** The stall keeps the speed along the nose, and its cut goes only to the slide across it. */
+  stallKeepsNose: boolean;
   /** What a rock costs, in rapidity, its shove, cu/s, and seconds without harm after it. */
   hitW: number;
   hitShove: number;
   invulnSeconds: number;
   /**
    * Passing a rock this close, cu from its surface, with the underside within `skimCone` degrees of facing it,
-   * is a belly skim.
+   * is a belly skim. Creeping past it slower than `skimSpeed`, cu/s, is not.
    */
   skimMargin: number;
   skimCone: number;
-  /** Rapidity for flying through a speed gate. */
+  skimSpeed: number;
+  /** Rapidity for flying through a ring, without chains. */
   gateW: number;
+  /** Rings taken soon after each other form a chain: the first is worth `chainW`, each later one a step more. */
+  ringChain: boolean;
+  chainW: number;
+  chainStep: number;
+  /** A chain lives this share of par ÷ (rings + 1) after each ring. */
+  chainShare: number;
   /** How near the ship must come to pick them up, cu. */
   wispReach: number;
   orbReach: number;
-  /** Past this far from the axis a current carries the ship back in, cu. */
+  /** For a course without bounds: how far from the axis, and beyond either end, the current begins, cu. */
   softWall: number;
+  endWall: number;
+  /** Seconds from the start until the stream closes. */
+  clock: number;
 }

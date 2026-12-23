@@ -1,30 +1,30 @@
-import { C_CU, SHIP_RADIUS_CU } from '@/contracts/units';
-import { atan2, clamp, cos, cosh, exp, hypot, lerp, PI, pow, sin, tanh } from '@/core/dmath';
+import { SHIP_RADIUS_CU } from '@/contracts/units';
+import { atan2, clamp, cos, exp, hypot, lerp, PI, pow, sin, TAU } from '@/core/dmath';
 import type {
   Dir,
   FlightEvent,
+  FlightGate,
   FlightInput,
   FlightLeg,
   FlightOutcome,
   FlightPickup,
+  FlightRock,
   FlightState,
   FlightTuning,
 } from './types';
 
 /** Starting values, from the feel spec of the prototype. The turning is Rocket League's, but stops sooner. */
 export const FLIGHT_TUNING: Readonly<FlightTuning> = {
-  thrustSide: 120,
-  thrustW: 0.03,
+  entrySpeed: 160,
+  thrust: 120,
+  topSpeed: 600,
   fuelBurn: 4,
   startFuel: 60,
   maxFuel: 100,
   wispFuel: 6,
   startCharges: 3,
   maxCharges: 3,
-  boostSide: 150,
-  boostW: 0.05,
-  surge: 0.6,
-  surgeSeconds: 0.8,
+  boostKick: 150,
   turnRate: 5.5,
   pitchTorque: 12.15,
   yawTorque: 8.92,
@@ -45,29 +45,34 @@ export const FLIGHT_TUNING: Readonly<FlightTuning> = {
   dodgeSafeSeconds: 0,
   moveSeconds: 0.65,
   stallDelay: 0.15,
+  stallCut: 200,
   stallFade: 0.65,
-  hitW: 0.2,
+  stallKeepsNose: false,
+  hitW: 0.1,
   hitShove: 50,
   invulnSeconds: 1,
   skimMargin: 15,
   skimCone: 45,
-  gateW: 0.08,
+  skimSpeed: 60,
+  gateW: 0.15,
+  ringChain: true,
+  chainW: 0.06,
+  chainStep: 0.01,
+  chainShare: 0.7,
   wispReach: 14,
   orbReach: 20,
-  softWall: 700,
+  softWall: 550,
+  endWall: 300,
+  clock: 120,
 };
 
 const TUNING = {
   hull: 4,
   maxW: 5,
+  /** Par of a course that names none, against crossing it straight at the speed that ships enter with. */
+  parShare: 1.25,
   /** The ship never falls below this share of its entry rapidity. */
   floorShare: 0.5,
-  /** Speed along the leg = C_CU * (floor + (1 - floor) * beta) * pace. */
-  speedFloor: 0.55,
-  /** Pace = scale * gamma^power, up to a top: how much faster the galaxy goes by as the ship's clock slows. */
-  paceScale: 1.2,
-  pacePower: 0.3,
-  paceTop: 3.5,
   /** Pull back inside the soft wall, cu/s²: at the wall, and from `wallDepth` cu beyond it. */
   wallPull: [150, 300],
   wallDepth: 200,
@@ -101,8 +106,8 @@ export interface Flight extends FlightState {
   /** Seconds left in which a dodge keeps the ship from harm. */
   dodgeSafe: number;
   boostWasDown: boolean;
-  /** How far ahead the last boost pointed: the share of the surge it earned. */
-  surgeShare: number;
+  /** The velocity that a stall leaves the ship with, set as its hang begins. */
+  hangV: Dir;
   /** 1 once a rock has been passed close by, so that it counts only once. */
   skimmed: Uint8Array;
 }
@@ -124,7 +129,7 @@ export function createFlight(
     z: 0,
     vx: 0,
     vy: 0,
-    vz: forwardSpeed(entryW),
+    vz: tuning.entrySpeed,
     w: entryW,
     entryW,
     topW: entryW,
@@ -145,8 +150,7 @@ export function createFlight(
     dodgeWasDown: false,
     dodgeSafe: 0,
     boostWasDown: false,
-    surge: 0,
-    surgeShare: 0,
+    hangV: [0, 0, 0],
     hull: TUNING.hull,
     invuln: 0,
     wispTaken: new Uint8Array(leg.wisps.length),
@@ -168,13 +172,20 @@ export function createFlight(
     boosts: 0,
     fuelBurned: 0,
     emptySeconds: 0,
+    chain: 0,
+    chainLeft: 0,
+    longestChain: 0,
+    secondsLeft: tuning.clock,
+    towed: false,
     outcome: null,
   };
 }
 
-/** Arrived unhurt, through every speed gate, and faster than it left. */
-export function flightStars(s: Flight): [unhurt: boolean, gates: boolean, faster: boolean] {
-  return [s.hull === TUNING.hull, s.gates === s.leg.gates.length, s.w > s.entryW];
+/** Arrived unhurt, through every ring, and inside par. A towed ship earns none. */
+export function flightStars(s: Flight): [unhurt: boolean, gates: boolean, inPar: boolean] {
+  if (s.outcome !== 'arrived' || s.towed) return [false, false, false];
+  const par = s.leg.par ?? (TUNING.parShare * s.leg.length) / s.tuning.entrySpeed;
+  return [s.hits === 0, s.gates === s.leg.gates.length, s.seconds <= par];
 }
 
 /** Advances the flight by `dt` real seconds. Call it with a fixed, small step, such as 1/120. */
@@ -196,32 +207,32 @@ export function stepFlight(s: Flight, input: FlightInput, dt: number): void {
   if (!s.thrusting) stabilise(s, dt);
   pullIn(s, dt);
 
-  s.vz = forwardSpeed(s.w) * rush(s, dt);
-  const left = (s.leg.length - s.z) / s.vz;
-  const isLast = left <= dt;
-  const moved = isLast ? left : dt;
-  const px = s.x;
-  const py = s.y;
-  const pz = s.z;
-  const before = s.t;
-  s.seconds += moved;
-  s.t += moved * pace(s.w);
-  s.x += s.vx * moved;
-  s.y += s.vy * moved;
-  s.z = isLast ? s.leg.length : pz + s.vz * moved;
-  refill(s, s.z - pz);
+  const from: Dir = [s.x, s.y, s.z];
+  s.x += s.vx * dt;
+  s.y += s.vy * dt;
+  s.z += s.vz * dt;
+  s.seconds += dt;
+  s.t = s.seconds;
+  s.secondsLeft = Math.max(0, s.tuning.clock - s.seconds);
+  refill(s, speedOf(s) * dt);
 
-  touchRocks(s, px, py, pz, before);
+  touchRocks(s, from, s.t - dt);
   s.bellyNear = isBellyNear(s);
   collect(s);
-  crossGates(s, px, py, pz);
+  drainChain(s, dt);
+  s.leg.gates.forEach((gate, i) => {
+    if (s.gateTaken[i] === 0 && isThrough(s, from, gate)) takeGate(s, i);
+  });
   if (s.hull <= 0) finish(s, 'wrecked', 'wreck');
-  else if (isLast) {
-    const { x, y, radius } = s.leg.destination;
-    const isInside = (s.x - x) * (s.x - x) + (s.y - y) * (s.y - y) <= radius * radius;
-    if (isInside) finish(s, 'arrived', 'arrive');
-    else finish(s, 'missed', 'miss');
-  }
+  else if (isThrough(s, from, s.leg.destination)) finish(s, 'arrived', 'arrive');
+  else if (s.secondsLeft <= 0) tow(s);
+}
+
+/** The clock never ends a flight in a dead end: the ship is towed to the gate. */
+function tow(s: Flight): void {
+  s.towed = true;
+  s.hull = Math.max(1, s.hull - 1);
+  finish(s, 'arrived', 'miss');
 }
 
 function finish(s: Flight, outcome: FlightOutcome, type: FlightEvent['type']): void {
@@ -229,14 +240,21 @@ function finish(s: Flight, outcome: FlightOutcome, type: FlightEvent['type']): v
   s.events.push({ type, x: s.x, y: s.y, z: s.z });
 }
 
-/** How much faster the galaxy and its rocks go by than the player's clock. */
-export function pace(w: number): number {
-  return Math.min(TUNING.paceTop, TUNING.paceScale * pow(cosh(w), TUNING.pacePower));
+function speedOf({ vx, vy, vz }: FlightState): number {
+  return Math.sqrt(vx * vx + vy * vy + vz * vz);
 }
 
-/** Along the leg, in cu per real second. */
-export function forwardSpeed(w: number): number {
-  return C_CU * (TUNING.speedFloor + (1 - TUNING.speedFloor) * tanh(w)) * pace(w);
+/** Adds to the velocity. At the top speed that can only turn it, not lengthen it. */
+function accelerate(s: Flight, dx: number, dy: number, dz: number): void {
+  const most = Math.max(s.tuning.topSpeed, speedOf(s));
+  s.vx += dx;
+  s.vy += dy;
+  s.vz += dz;
+  const speed = speedOf(s);
+  if (speed <= most) return;
+  s.vx *= most / speed;
+  s.vy *= most / speed;
+  s.vz *= most / speed;
 }
 
 /**
@@ -310,16 +328,16 @@ function unit(a: Dir): void {
 }
 
 /** Sets the push that the hands ask for. Turning aside, this is all that the engines differ in. */
-function aim({ push, nose }: Flight, { engine, thrust, dirX, dirY }: FlightInput): void {
+function aim({ push, nose }: Flight, { engine, thrust, dirX, dirY, dirZ = 0 }: FlightInput): void {
   if (engine === 'rocket') {
     for (let i = 0; i < 3; i++) push[i] = thrust ? nose[i]! : 0;
     return;
   }
-  const isHeld = hypot(dirX, dirY) >= TUNING.minHeld;
+  const isHeld = hypot(hypot(dirX, dirY), dirZ) >= TUNING.minHeld;
   const x = isHeld ? dirX : 0;
   const y = isHeld ? dirY : 0;
-  const z = thrust ? 1 : 0;
-  const share = 1 / Math.max(1, Math.sqrt(x * x + y * y + z));
+  const z = (isHeld ? dirZ : 0) + (thrust ? 1 : 0);
+  const share = 1 / Math.max(1, Math.sqrt(x * x + y * y + z * z));
   push[0] = x * share;
   push[1] = y * share;
   push[2] = z * share;
@@ -337,20 +355,9 @@ function boost(s: Flight, input: FlightInput): void {
   const z = length > 0 ? pz / length : 1;
   s.boostCharges -= 1;
   s.boosts += 1;
-  s.vx += x * s.tuning.boostSide;
-  s.vy += y * s.tuning.boostSide;
-  addRapidity(s, z * s.tuning.boostW);
-  s.surge = s.tuning.surgeSeconds;
-  s.surgeShare = Math.max(0, z);
+  const { boostKick } = s.tuning;
+  accelerate(s, x * boostKick, y * boostKick, z * boostKick);
   s.events.push({ type: 'boost', x, y, z });
-}
-
-/** Speed factor of the rush after a boost, fading evenly to nothing. */
-function rush(s: Flight, dt: number): number {
-  if (s.surge <= 0) return 1;
-  const factor = 1 + (s.tuning.surge * s.surgeShare * s.surge) / s.tuning.surgeSeconds;
-  s.surge = Math.max(0, s.surge - dt);
-  return factor;
 }
 
 /** Banks the ship toward what is held, and rights it from any tumble it was in. Only for show. */
@@ -379,9 +386,9 @@ function bank(s: Flight, { dirX, dirY }: FlightInput, dt: number): void {
   square(s);
 }
 
-/** The part of the push across the leg goes into the side velocity, its part ahead into the rapidity. */
+/** Pushes the same in every direction, and burns fuel for it. */
 function thrust(s: Flight, dt: number): void {
-  const { fuelBurn, thrustSide, thrustW } = s.tuning;
+  const { fuelBurn } = s.tuning;
   const { push } = s;
   if (s.fuel <= 0) {
     push.fill(0);
@@ -393,9 +400,8 @@ function thrust(s: Flight, dt: number): void {
   const burned = Math.min(s.fuel, fuelBurn * effort * dt);
   s.fuel -= burned;
   s.fuelBurned += burned;
-  s.vx += push[0] * thrustSide * dt;
-  s.vy += push[1] * thrustSide * dt;
-  addRapidity(s, push[2] * thrustW * dt);
+  const kick = s.tuning.thrust * dt;
+  accelerate(s, push[0] * kick, push[1] * kick, push[2] * kick);
   if (s.fuel === 0) s.events.push({ type: 'empty' });
 }
 
@@ -433,15 +439,14 @@ function dodge(s: Flight, input: FlightInput): void {
     return;
   }
   const [x, y, z] = way;
-  const after = dodged(s.vx, s.vy, x, y, s.tuning);
-  s.vx = after.x;
-  s.vy = after.y;
+  const { change, removed } = dodged(s, way, s.tuning);
+  accelerate(s, x * change, y * change, z * change);
   // A dodge breaks off a stall, which would swallow it.
   s.stall = 0;
   s.dodgeSafe = dodgeSafeSeconds;
   s.dodges += 1;
-  s.driftRemoved += after.removed;
-  s.events.push({ type: 'dodge', x, y, z, removed: after.removed });
+  s.driftRemoved += removed;
+  s.events.push({ type: 'dodge', x, y, z, removed });
 }
 
 /**
@@ -450,104 +455,166 @@ function dodge(s: Flight, input: FlightInput): void {
  */
 function dodgeWay(s: Flight, input: FlightInput): Dir | null {
   const { dodgeFrame, dodgeMinStick } = s.tuning;
-  const { dirX, dirY } = input;
-  const seen = hypot(dirX, dirY);
-  const across: Dir | null = seen >= dodgeMinStick ? [dirX / seen, dirY / seen, 0] : null;
-  if (input.engine === 'drive') return across;
+  const { dirX, dirY, dirZ = 0 } = input;
+  const size = hypot(hypot(dirX, dirY), dirZ);
+  const seen: Dir | null = size >= dodgeMinStick ? [dirX / size, dirY / size, dirZ / size] : null;
+  if (input.engine === 'drive') return seen;
   const above = clamp(input.pitch, -1, 1);
   const beside = clamp(clamp(input.yaw, -1, 1) + clamp(input.roll, -1, 1), -1, 1);
   const held = hypot(above, beside);
   if (held < dodgeMinStick) return null;
-  if (dodgeFrame === 'screen') return across;
+  if (dodgeFrame === 'screen') return seen;
   const u = above / held;
   const r = beside / held;
   const { up, right } = s;
   return [u * up[0] + r * right[0], u * up[1] + r * right[1], u * up[2] + r * right[2]];
 }
 
-/**
- * The side velocity after a dodge: what opposes it goes first, up to the cut, then the kick is added. (x, y)
- * is the part across the leg of its unit direction. The shorter that is, the weaker are both.
- */
+/** What a dodge along the unit vector `way` does: first it cuts the speed against it, then it adds its kick. */
 export function dodged(
-  vx: number,
-  vy: number,
-  x: number,
-  y: number,
+  { vx, vy, vz }: Pick<FlightState, 'vx' | 'vy' | 'vz'>,
+  way: Readonly<Dir>,
   { dodgeKick, dodgeCut }: FlightTuning,
-): { x: number; y: number; removed: number } {
-  const share = hypot(x, y);
-  if (share === 0) return { x: vx, y: vy, removed: 0 };
-  const against = Math.max(0, -(vx * x + vy * y) / share);
-  const removed = Math.min(against, dodgeCut * share);
-  const change = dodgeKick + removed / share;
-  return { x: vx + x * change, y: vy + y * change, removed };
+): { change: number; removed: number } {
+  const against = -(vx * way[0] + vy * way[1] + vz * way[2]);
+  const removed = Math.min(dodgeCut, Math.max(0, against));
+  return { change: dodgeKick + removed, removed };
 }
 
-/** A stall waits for its delay, then lets no side velocity live until it ends, whatever pushes. */
+/**
+ * A stall waits for its delay. Then the ship sinks to the velocity it keeps, which is none unless it was
+ * faster than the cut, and every push meanwhile is swallowed.
+ */
 function hang(s: Flight, dt: number): void {
   if (s.stall <= 0) return;
-  const { moveSeconds, stallDelay, stallFade } = s.tuning;
+  const { moveSeconds, stallDelay, stallCut, stallFade, stallKeepsNose } = s.tuning;
   const begins = Math.max(0, moveSeconds - stallDelay);
   const before = Math.min(s.stall, begins);
   // The step may straddle the start or the end of the hang: only the seconds inside it count.
   const faded = before - Math.min(before, Math.max(0, s.stall - dt));
-  if (s.stall >= begins && faded > 0) s.driftRemoved += hypot(s.vx, s.vy);
+  const { hangV } = s;
+  if (s.stall >= begins && faded > 0) {
+    const { nose } = s;
+    const along = stallKeepsNose ? s.vx * nose[0] + s.vy * nose[1] + s.vz * nose[2] : 0;
+    const x = s.vx - along * nose[0];
+    const y = s.vy - along * nose[1];
+    const z = s.vz - along * nose[2];
+    const speed = Math.sqrt(x * x + y * y + z * z);
+    const cut = Math.min(speed, stallCut);
+    const kept = speed > 0 ? 1 - cut / speed : 0;
+    hangV[0] = along * nose[0] + x * kept;
+    hangV[1] = along * nose[1] + y * kept;
+    hangV[2] = along * nose[2] + z * kept;
+    s.driftRemoved += cut;
+  }
   s.stall = Math.max(0, s.stall - dt);
   if (faded <= 0) return;
-  const keep = pow(stallFade, faded * TUNING.fadeRate);
-  s.vx *= keep;
-  s.vy *= keep;
+  const left = pow(stallFade, faded * TUNING.fadeRate);
+  s.vx = lerp(hangV[0], s.vx, left);
+  s.vy = lerp(hangV[1], s.vy, left);
+  s.vz = lerp(hangV[2], s.vz, left);
 }
 
+/** Stops the drift of a coasting ship across its nose. */
 function stabilise(s: Flight, dt: number): void {
-  const speed = hypot(s.vx, s.vy);
+  const { nose } = s;
+  const along = s.vx * nose[0] + s.vy * nose[1] + s.vz * nose[2];
+  const x = s.vx - along * nose[0];
+  const y = s.vy - along * nose[1];
+  const z = s.vz - along * nose[2];
+  const speed = Math.sqrt(x * x + y * y + z * z);
   if (speed === 0) return;
-  const keep = Math.max(0, 1 - (s.tuning.stabiliser * TUNING.stabiliserForce * dt) / speed);
-  s.vx *= keep;
-  s.vy *= keep;
+  const lost = Math.min(1, (s.tuning.stabiliser * TUNING.stabiliserForce * dt) / speed);
+  s.vx -= x * lost;
+  s.vy -= y * lost;
+  s.vz -= z * lost;
 }
 
-/** Past the soft wall a current carries the ship back in, harmlessly. */
+/** Past the soft wall, or beyond either end, a current carries the ship back in, harmlessly. */
 function pullIn(s: Flight, dt: number): void {
+  const { bounds, length } = s.leg;
+  if (bounds) {
+    s.vx += backIn(s.x, s.vx, bounds.x, dt);
+    s.vy += backIn(s.y, s.vy, bounds.y, dt);
+    s.vz += backIn(s.z, s.vz, bounds.z, dt);
+    return;
+  }
+  const { softWall, endWall } = s.tuning;
   const out = hypot(s.x, s.y);
-  const past = out - s.tuning.softWall;
-  if (past <= 0) return;
-  const outward = (s.vx * s.x + s.vy * s.y) / out;
+  if (out > softWall) {
+    const x = s.x / out;
+    const y = s.y / out;
+    const change = current(out - softWall, s.vx * x + s.vy * y, dt);
+    s.vx -= x * change;
+    s.vy -= y * change;
+  }
+  s.vz += backIn(s.z, s.vz, [-endWall, length + endWall], dt);
+}
+
+function backIn(at: number, v: number, [from, to]: readonly [number, number], dt: number): number {
+  return current(from - at, -v, dt) - current(at - to, v, dt);
+}
+
+/** How much the current changes a velocity in a step, `past` cu beyond an edge and moving `outward`. */
+function current(past: number, outward: number, dt: number): number {
+  if (past <= 0) return 0;
   const [atWall, most] = TUNING.wallPull as [number, number];
   const pull = lerp(atWall, most, Math.min(1, past / TUNING.wallDepth)) * dt;
-  const change = Math.min(pull, outward + TUNING.wallReturn);
-  if (change <= 0) return;
-  s.vx -= (s.x / out) * change;
-  s.vy -= (s.y / out) * change;
+  return Math.max(0, Math.min(pull, outward + TUNING.wallReturn));
 }
 
+/** Where a rock is at a time. `out` is filled and returned. */
+export function rockAt({ x, y, z, vx, vy, vz, swing }: FlightRock, t: number, out: Dir): Dir {
+  out[0] = x + vx * t;
+  out[1] = y + vy * t;
+  out[2] = z + vz * t;
+  if (!swing) return out;
+  const turn = (TAU * t) / swing.seconds;
+  const a = sin(turn);
+  const b = cos(turn);
+  out[0] += swing.ax * a + swing.bx * b;
+  out[1] += swing.ay * a + swing.by * b;
+  out[2] += swing.az * a + swing.bz * b;
+  return out;
+}
+
+const was: Dir = [0, 0, 0];
+const is: Dir = [0, 0, 0];
+
 /** Swept over the step and relative to each rock, so nothing passes through anything. */
-function touchRocks(s: Flight, px: number, py: number, pz: number, before: number): void {
+function touchRocks(s: Flight, [px, py, pz]: Dir, before: number): void {
   const { rocks } = s.leg;
-  const { skimMargin } = s.tuning;
-  const passed = s.t - before;
+  const { skimMargin, skimSpeed } = s.tuning;
+  const slowest = skimSpeed * (s.t - before);
   for (let i = 0; i < rocks.length; i++) {
+    if (s.rockHit[i] === 1) continue;
     const rock = rocks[i]!;
     const reach = rock.radius + SHIP_RADIUS_CU;
-    const az = pz - rock.z - rock.vz * before;
-    if (az > 2 * (reach + skimMargin) || az < -2 * (reach + skimMargin)) continue;
-    if (s.rockHit[i] === 1) continue;
-    const ax = px - rock.x - rock.vx * before;
-    const ay = py - rock.y - rock.vy * before;
-    const dx = s.x - px - rock.vx * passed;
-    const dy = s.y - py - rock.vy * passed;
-    const dz = s.z - pz - rock.vz * passed;
-    const along = -(ax * dx + ay * dy + az * dz) / (dx * dx + dy * dy + dz * dz || 1);
+    rockAt(rock, before, was);
+    rockAt(rock, s.t, is);
+    const az = pz - was[2];
+    const dz = s.z - is[2] - az;
+    if (Math.abs(az) > reach + skimMargin + Math.abs(dz)) continue;
+    const ax = px - was[0];
+    const ay = py - was[1];
+    const dx = s.x - is[0] - ax;
+    const dy = s.y - is[1] - ay;
+    const moved = dx * dx + dy * dy + dz * dz;
+    const along = -(ax * dx + ay * dy + az * dz) / (moved || 1);
     const f = Math.min(1, Math.max(0, along));
     const x = ax + dx * f;
     const y = ay + dy * f;
     const z = az + dz * f;
     const gap = Math.sqrt(x * x + y * y + z * z) - reach;
     if (gap <= 0) {
-      hit(s, i, x, y);
-    } else if (gap <= skimMargin && along <= 1 && s.skimmed[i] === 0) {
-      // Past its closest point, so this can no longer turn into a hit.
+      hit(s, i, x, y, z);
+    } else if (
+      gap <= skimMargin &&
+      along <= 1 &&
+      s.skimmed[i] === 0 &&
+      moved >= slowest * slowest
+    ) {
+      // It is past its closest point.
       s.skimmed[i] = 1;
       if (s.invuln === 0) skim(s, i, x, y, z);
     }
@@ -582,10 +649,12 @@ function isBellyNear(s: Flight): boolean {
   for (let i = 0; i < rocks.length; i++) {
     const rock = rocks[i]!;
     const reach = rock.radius + SHIP_RADIUS_CU + 2 * s.tuning.skimMargin;
-    const z = s.z - rock.z - rock.vz * s.t;
-    if (z > reach || z < -reach || s.rockHit[i] === 1 || s.skimmed[i] === 1) continue;
-    const x = s.x - rock.x - rock.vx * s.t;
-    const y = s.y - rock.y - rock.vy * s.t;
+    if (s.rockHit[i] === 1 || s.skimmed[i] === 1) continue;
+    rockAt(rock, s.t, is);
+    const z = s.z - is[2];
+    if (z > reach || z < -reach) continue;
+    const x = s.x - is[0];
+    const y = s.y - is[1];
     if (x * x + y * y + z * z <= reach * reach && isBellyTo(s, x, y, z)) return true;
   }
   return false;
@@ -599,8 +668,8 @@ function recharge(s: Flight, cause: 'gate' | 'skim', index: number): boolean {
   return true;
 }
 
-/** A rock costs hull and speed, and shoves the ship off. (x, y) is where the ship is, seen from the rock. */
-function hit(s: Flight, index: number, x: number, y: number): void {
+/** A rock costs hull and cruise speed, and shoves the ship off. (x, y, z) is the ship, seen from the rock. */
+function hit(s: Flight, index: number, x: number, y: number, z: number): void {
   if (s.invuln > 0 || s.dodgeSafe > 0) return;
   const { invulnSeconds, hitW, hitShove } = s.tuning;
   s.rockHit[index] = 1;
@@ -608,9 +677,10 @@ function hit(s: Flight, index: number, x: number, y: number): void {
   s.hits += 1;
   s.invuln = invulnSeconds;
   addRapidity(s, -hitW);
-  const off = hypot(x, y);
-  s.vx += off > 0 ? (x / off) * hitShove : hitShove;
-  s.vy += off > 0 ? (y / off) * hitShove : 0;
+  const off = Math.sqrt(x * x + y * y + z * z) || 1;
+  s.vx += (x / off) * hitShove;
+  s.vy += (y / off) * hitShove;
+  s.vz += (z / off) * hitShove;
   s.events.push({ type: 'hit', index, x: s.x, y: s.y, z: s.z });
 }
 
@@ -647,17 +717,53 @@ function takeNear(
   return count;
 }
 
-function crossGates(s: Flight, px: number, py: number, pz: number): void {
-  s.leg.gates.forEach((gate, i) => {
-    if (pz >= gate.z || s.z < gate.z) return;
-    const f = (gate.z - pz) / (s.z - pz);
-    const x = px + (s.x - px) * f - gate.x;
-    const y = py + (s.y - py) * f - gate.y;
-    if (x * x + y * y > gate.radius * gate.radius) return;
-    s.gateTaken[i] = 1;
-    s.gates += 1;
-    addRapidity(s, s.tuning.gateW);
-    s.events.push({ type: 'gate', index: i, x: gate.x, y: gate.y, z: gate.z });
-    if (s.tuning.gateReset && recharge(s, 'gate', i)) s.gateResets += 1;
-  });
+const ALONG: Readonly<Dir> = [0, 0, 1];
+
+/** The last step went through the disc of a ring, from either side. */
+function isThrough(s: Flight, from: Readonly<Dir>, ring: FlightGate): boolean {
+  const [nx, ny, nz] = ring.normal ?? ALONG;
+  const ax = from[0] - ring.x;
+  const ay = from[1] - ring.y;
+  const az = from[2] - ring.z;
+  const bx = s.x - ring.x;
+  const by = s.y - ring.y;
+  const bz = s.z - ring.z;
+  const a = ax * nx + ay * ny + az * nz;
+  const b = bx * nx + by * ny + bz * nz;
+  if (a < 0 === b < 0) return false;
+  const f = a / (a - b);
+  const x = lerp(ax, bx, f);
+  const y = lerp(ay, by, f);
+  const z = lerp(az, bz, f);
+  return x * x + y * y + z * z <= ring.radius * ring.radius;
+}
+
+function drainChain(s: Flight, dt: number): void {
+  if (s.chain === 0) return;
+  s.chainLeft = Math.max(0, s.chainLeft - dt);
+  if (s.chainLeft > 0) return;
+  if (s.chain > 1) s.events.push({ type: 'chainBreak', chain: s.chain });
+  s.chain = 0;
+}
+
+/** Counts a ring into the chain, and returns the rapidity it is worth. */
+function growChain(s: Flight): number {
+  const { ringChain, chainW, chainStep, chainShare, gateW } = s.tuning;
+  const { par, gates } = s.leg;
+  if (!ringChain || par === undefined) return gateW;
+  s.chain += 1;
+  s.chainLeft = (chainShare * par) / (gates.length + 1);
+  s.longestChain = Math.max(s.longestChain, s.chain);
+  return chainW + chainStep * (s.chain - 1);
+}
+
+function takeGate(s: Flight, index: number): void {
+  const { x, y, z } = s.leg.gates[index]!;
+  s.gateTaken[index] = 1;
+  s.gates += 1;
+  const gain = growChain(s);
+  addRapidity(s, gain);
+  s.events.push({ type: 'gate', index, gain, x, y, z });
+  if (s.chain > 1) s.events.push({ type: 'chainGrow', chain: s.chain, x, y, z });
+  if (s.tuning.gateReset && recharge(s, 'gate', index)) s.gateResets += 1;
 }

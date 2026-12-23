@@ -1,6 +1,6 @@
 import type { CruiseHazard, CruiseState, LegSpec, ShipStats } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
-import { cruise, type momentum } from '@/sim';
+import { cruise, momentum } from '@/sim';
 import type { FlightPose } from './pose';
 
 type FlightLeg = momentum.FlightLeg;
@@ -26,6 +26,7 @@ export function legFor(leg: FlightLeg): LegSpec {
 /** A state of the old flight that follows the new one, for the layers that read it. */
 export class StandIn {
   readonly state: CruiseState;
+  private readonly at: momentum.Dir = [0, 0, 0];
 
   constructor(spec: LegSpec) {
     const { start } = DEFAULT_BALANCE.run;
@@ -38,7 +39,17 @@ export class StandIn {
     );
   }
 
-  follow(pose: FlightPose, curr: FlightState): CruiseState {
+  /** Rocks may swing on repeating paths, which today's format does not know: their start moves instead. */
+  private swing(leg: FlightLeg, t: number): void {
+    leg.rocks.forEach((rock, i) => {
+      if (!rock.swing) return;
+      const [x, y, z] = momentum.rockAt(rock, t, this.at);
+      const { vx, vy, vz } = rock;
+      Object.assign(this.state.leg.hazards[i]!, { x: x - vx * t, y: y - vy * t, z: z - vz * t });
+    });
+  }
+
+  follow(leg: FlightLeg, pose: FlightPose, curr: FlightState): CruiseState {
     const { state: s } = this;
     s.x = pose.position.x;
     s.y = pose.position.y;
@@ -50,6 +61,7 @@ export class StandIn {
     s.w = pose.w;
     s.t = pose.t;
     s.hazardFlag.set(curr.rockHit);
+    this.swing(leg, pose.t);
     return s;
   }
 }

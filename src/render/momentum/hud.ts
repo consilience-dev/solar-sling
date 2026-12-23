@@ -33,6 +33,8 @@ const TUNING = {
   push: { dots: 5, px: 6, reach: 150, runs: 1.6 },
   /** What a ring gives and a hit costs, in shares of light speed, written over the ship. */
   change: { seconds: 1.5, above: 3.6, rise: 2.2 },
+  /** While a chain of rings lives, dots round the locked ring go out one by one until its time is up. */
+  chain: { dots: 40, size: 3.2, minPx: 3, maxPx: 9, outside: 1.12 },
   /** Faint chevrons along the line of the course, from ring to ring. */
   course: { every: 70, clear: 60, look: 1500, size: 5, minPx: 4, maxPx: 13, alpha: 0.42 },
   gate: {
@@ -166,18 +168,25 @@ export function asideBy(x: number, y: number, halfWidth: number, free: number): 
   return Math.abs(x) >= room ? 0 : (x < 0 ? -room : room) - x;
 }
 
+/** A rock's speed is read over this long, because it may swing, s. */
+const MOMENT = 1 / 120;
+const rockNow: momentum.Dir = [0, 0, 0];
+const rockSoon: momentum.Dir = [0, 0, 0];
+
 /** Seconds until the present drift comes closest to a rock, and how far from its centre. */
 export function closestPass(
   rock: FlightLeg['rocks'][number],
   pose: FlightPose,
 ): { seconds: number; distance: number } {
   const { t, pace, position: p, velocity: v } = pose;
-  const dx = rock.x + rock.vx * t - p.x;
-  const dy = rock.y + rock.vy * t - p.y;
-  const dz = rock.z + rock.vz * t + p.z;
-  const ux = v.x - rock.vx * pace;
-  const uy = v.y - rock.vy * pace;
-  const uz = -v.z - rock.vz * pace;
+  const now = momentum.rockAt(rock, t, rockNow);
+  const soon = momentum.rockAt(rock, t + MOMENT, rockSoon);
+  const dx = now[0] - p.x;
+  const dy = now[1] - p.y;
+  const dz = now[2] + p.z;
+  const ux = v.x - ((soon[0] - now[0]) / MOMENT) * pace;
+  const uy = v.y - ((soon[1] - now[1]) / MOMENT) * pace;
+  const uz = -v.z - ((soon[2] - now[2]) / MOMENT) * pace;
   const speed2 = ux * ux + uy * uy + uz * uz;
   const seconds = speed2 > 0 ? Math.max(0, (dx * ux + dy * uy + dz * uz) / speed2) : 0;
   const distance = Math.hypot(dx - ux * seconds, dy - uy * seconds, dz - uz * seconds);
@@ -200,6 +209,9 @@ export class FlightHud {
   private wasReady = true;
   private pop = 0;
   private flash = 0;
+  private readonly rock: momentum.Dir = [0, 0, 0];
+  /** The whole time of the chain of rings that lives now, s. */
+  private chainFull = 0;
   /** How long the present stall lasts, s. */
   private hang = 1;
   private w: number | null = null;
@@ -223,13 +235,18 @@ export class FlightHud {
     this.change.left = Math.max(0, this.change.left - dt / TUNING.change.seconds);
     const text = share.toFixed(Math.abs(share) < 0.95 ? 1 : 0);
     if (Number(text) > 0 && events.some((e) => e.type === 'gate'))
-      this.change = { text: `+${text}%`, color: SIGN.gate, left: 1 };
+      this.change = {
+        text: s.chain > 1 ? `+${text}% · chain ${s.chain}` : `+${text}%`,
+        color: SIGN.gate,
+        left: 1,
+      };
     if (Number(text) < 0 && events.some((e) => e.type === 'hit'))
       this.change = { text: `−${text.slice(1)}%`, color: SIGN.loss, left: 1 };
     const { pop, flash } = TUNING.dodge;
     this.pop = Math.max(0, this.pop - dt / pop);
     this.flash = Math.max(0, this.flash - dt / flash);
     if (events.some((e) => e.type === 'flipReset' || e.type === 'dodgeReady')) this.flash = 1;
+    this.chainFull = s.chain > 0 ? Math.max(this.chainFull, s.chainLeft) : 0;
     if (events.some((e) => e.type === 'stall')) this.hang = Math.max(s.stall, 0.1);
   }
 
@@ -257,6 +274,7 @@ export class FlightHud {
     this.rocks(leg, s, pose, time);
     this.aim(ringAt(leg, lock), s, pose, camera, time);
     this.meters(s, pose, camera, time);
+    this.chain(ringAt(leg, lock), s);
     this.gain(pose, camera);
     this.stall(s, pose);
     this.labels.end();
@@ -379,6 +397,27 @@ export class FlightHud {
     }
   }
 
+  /** The time left to take the next ring of a chain. */
+  private chain(ring: FlightLeg['gates'][number], s: FlightState): void {
+    if (s.chain <= 0 || this.chainFull <= 0) return;
+    const { dots, size, minPx, maxPx, outside } = TUNING.chain;
+    const { marks, middle, normal, side, rise, a } = this;
+    placeOf(ring, middle, normal);
+    side.set(0, 1, 0).cross(normal);
+    // A ring that lies flat has no side of its own.
+    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+    side.normalize();
+    rise.crossVectors(normal, side);
+    const lit = Math.ceil((dots * s.chainLeft) / this.chainFull);
+    for (let i = 0; i < lit; i++) {
+      const turn = (2 * Math.PI * i) / dots;
+      a.copy(middle)
+        .addScaledVector(side, ring.radius * outside * Math.sin(turn))
+        .addScaledVector(rise, ring.radius * outside * Math.cos(turn));
+      marks.glyph(Glyph.Dot, a.x, a.y, a.z, size, minPx, maxPx, BOOST, 2, 1);
+    }
+  }
+
   private stall(s: FlightState, pose: FlightPose): void {
     if (s.stall <= 0) return;
     const { from, to, widthPx, inner } = TUNING.stall;
@@ -498,9 +537,7 @@ export class FlightHud {
     this.threatened = false;
     leg.rocks.forEach((r, i) => {
       if (s.rockHit[i]) return;
-      const x = r.x + r.vx * pose.t;
-      const y = r.y + r.vy * pose.t;
-      const z = r.z + r.vz * pose.t;
+      const [x, y, z] = momentum.rockAt(r, pose.t, this.rock);
       const away = this.away({ x, y, z });
       if (away > label.look * 2) return;
       const { seconds, distance } = closestPass(r, pose);

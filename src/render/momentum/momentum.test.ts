@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts';
 import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
+import { hazardAt } from '../cruise/pose';
 import { FlightCamera } from './camera';
 import { asideBy, closestPass, onScreen, type ScreenPoint } from './hud';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { crossing } from './rings';
+import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
 
 const IDLE: momentum.FlightInput = {
@@ -219,11 +221,11 @@ describe('markers', () => {
 
   it('foresees a hit on a drifting rock', () => {
     const s = start();
-    // The rock moves by the course clock, which runs faster than the player's.
     const prev = { ...s, t: s.t, seconds: s.seconds };
     momentum.stepFlight(s, IDLE, DT);
     const pose = interpolateFlight(prev, s, 1, createFlightPose());
-    expect(pose.pace).toBeGreaterThan(1);
+    // Rocks and ship share one clock since the flight is free in 3D.
+    expect(pose.pace).toBeCloseTo(1, 9);
     const meet = 1.5;
     const vx = 30;
     const rock = {
@@ -234,6 +236,36 @@ describe('markers', () => {
     const pass = closestPass(rock, pose);
     expect(pass.distance).toBeLessThan(0.5);
     expect(pass.seconds).toBeCloseTo(meet, 1);
+  });
+});
+
+describe('swinging rocks', () => {
+  const swing = { ...{ ax: 40, ay: 0, az: 0, bx: 0, by: 25, bz: 10 }, seconds: 3 };
+  const rock = { ...{ x: 5, y: -8, z: 400, radius: 12 }, ...{ vx: 6, vy: 0, vz: -4 }, swing };
+
+  it('are drawn where the model has them', () => {
+    const leg = { ...momentum.makeLeg(3), rocks: [rock] };
+    const s = momentum.createFlight(leg, 0.8);
+    const standIn = new StandIn(legFor(leg));
+    for (const t of [0.4, 1.7, 2.9]) {
+      const pose = Object.assign(createFlightPose(), { t });
+      const state = standIn.follow(leg, pose, s);
+      const drawn = hazardAt(state.leg.hazards[0]!, t, new Vector3());
+      const real = momentum.rockAt(rock, t, [0, 0, 0]);
+      expect(drawn.distanceTo(new Vector3(...real))).toBeLessThan(1e-9);
+    }
+  });
+
+  it('count as moving when the closest pass is foreseen', () => {
+    const pose = createFlightPose();
+    const [x, y, z] = momentum.rockAt(rock, 0, [0, 0, 0]);
+    // At t = 0 the swing moves it at 2 pi / 3 * 40 to the right, on top of its drift.
+    const vx = 6 + ((2 * Math.PI) / 3) * 40;
+    pose.velocity.set(vx + 10, 0, 4);
+    pose.position.set(x - 10, y, -z);
+    const pass = closestPass(rock, pose);
+    expect(pass.seconds).toBeCloseTo(1, 1);
+    expect(pass.distance).toBeLessThan(1);
   });
 });
 
