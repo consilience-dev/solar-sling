@@ -13,10 +13,9 @@
   position: relative;
   overflow: hidden;
   border-radius: var(--r-lg);
-  background: linear-gradient(rgba(34, 18, 88, 0.92), rgba(10, 6, 40, 0.96) 60%);
-  box-shadow:
-    inset 0 0 0 1px var(--c-line),
-    var(--shadow-panel);
+  border: max(2px, calc(3 * var(--u))) solid #1b0d26;
+  background: #150e3c;
+  box-shadow: 0 calc(7 * var(--u)) 0 rgba(27, 13, 38, 0.6);
 }
 .ending-scene {
   display: block;
@@ -26,22 +25,25 @@
   width: 100%;
   height: calc(330 * var(--u));
   object-fit: cover;
-  -webkit-mask: linear-gradient(#000 70%, transparent);
-  mask: linear-gradient(#000 70%, transparent);
+  border-bottom: max(2px, calc(3 * var(--u))) solid #1b0d26;
 }
 .ending-words {
   position: relative;
   display: grid;
   gap: var(--s-2);
-  margin-top: calc(-64 * var(--u));
+  margin-top: calc(-30 * var(--u));
   padding: 0 var(--s-8);
   font-size: var(--fs-16);
 }
 .ending-words h2 {
+  color: #fff4e0;
+  font-family: var(--font-text);
   font-size: var(--fs-44);
-  text-shadow:
-    0 0 calc(26 * var(--u)) rgba(255, 190, 120, 0.75),
-    var(--shadow-text);
+  font-style: italic;
+  font-weight: 850;
+  paint-order: stroke fill;
+  -webkit-text-stroke: calc(8 * var(--u)) #1b0d26;
+  text-shadow: 0 calc(4 * var(--u)) 0 #1b0d26;
 }
 .ending-order {
   display: flex;
@@ -78,11 +80,9 @@
   font-size: var(--fs-20);
   font-weight: 800;
   color: var(--name, inherit);
-  text-shadow: var(--name-glow, none);
 }
 .ending-table[data-table="chef"] {
   --name: #ffd87a;
-  --name-glow: 0 0 calc(18 * var(--u)) rgba(255, 200, 90, 0.8);
 }
 .ending-stars {
   display: flex;
@@ -210,7 +210,7 @@
   color: var(--ink);
   font-size: var(--fs-14);
   transform: rotate(1.4deg);
-  filter: drop-shadow(0 calc(14 * var(--u)) calc(22 * var(--u)) rgba(2, 0, 20, 0.6));
+  filter: drop-shadow(0 calc(6 * var(--u)) 0 rgba(27, 13, 38, 0.6));
   /* Torn along both ends. */
   -webkit-mask:
     linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--tooth)) no-repeat,
@@ -303,7 +303,7 @@
     height: 48vw;
   }
   .ending-words {
-    margin-top: -34px;
+    margin-top: -22px;
     padding: 0 18px;
   }
   .ending-actions {

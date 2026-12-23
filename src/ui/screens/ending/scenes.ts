@@ -1,5 +1,9 @@
 /** The picture for each way a run can end, painted with the codex brushes. */
 import type { PaletteId, RunStatus } from '@/contracts';
+import { makeRng } from '@/core';
+import { CREW_BUSTS } from '../../components/crew';
+import { BOX, lighten, oval, type Piece, paintObject } from '../../paint/object';
+import { paintClouds, SKY_W } from '../../paint/sky';
 import { Brush, H, W } from '../codex/brush';
 import { path, sign, station } from '../codex/plates';
 import type { Table } from './state';
@@ -8,14 +12,22 @@ export type Ending = Exclude<RunStatus, 'active'>;
 interface Scene {
   palette: PaletteId;
   seed: number;
-  stars?: number;
-  clouds?: number;
   paint(b: Brush, table: Table): void;
 }
 const CX = W / 2;
 const TAU = Math.PI * 2;
 
-/** Fills a shape with a top-lit gradient. */
+const TUNING = {
+  ink: '#1b0d26',
+  /** In scene units: the ink line, and how far light and shadow reach in from the edge. */
+  line: 1.1,
+  lit: 0.9,
+  shade: 2.6,
+  /** Side of a scene unit in the painted sky, which is three times as wide. */
+  sky: W / SKY_W,
+};
+
+/** Paints a shape as a solid thing: ink line, hard light at the upper left, hard shadow at the lower right. */
 function solid(
   b: Brush,
   top: number,
@@ -25,14 +37,88 @@ function solid(
   draw: () => void,
 ) {
   const { ctx } = b;
-  const g = ctx.createLinearGradient(0, top, 0, bottom);
-  g.addColorStop(0, light);
-  g.addColorStop(1, dark);
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  draw();
+  // Small parts get a thinner line and a narrower shadow.
+  const k = Math.min(1, Math.max(0.3, (bottom - top) / 16));
+  const trace = (by: number) => {
+    ctx.save();
+    ctx.translate(by, by);
+    ctx.beginPath();
+    draw();
+    ctx.restore();
+  };
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = TUNING.ink;
+  ctx.lineWidth = TUNING.line * 2 * Math.max(0.6, k);
+  trace(0);
+  ctx.stroke();
+  ctx.clip();
+  ctx.fillStyle = dark;
   ctx.fill();
+  trace(-TUNING.shade * k);
+  ctx.clip();
+  ctx.fillStyle = lighten(light);
+  ctx.fill();
+  trace(TUNING.lit * k);
+  ctx.fillStyle = light;
+  ctx.fill();
+  ctx.restore();
 }
+
+/** Paints a drawing from the 60 by 60 box with its centre at a point, `size` units wide. */
+function thing(b: Brush, pieces: readonly Piece[], x: number, y: number, size: number, turn = 0) {
+  const k = size / BOX;
+  b.at(
+    x,
+    y,
+    () => {
+      b.ctx.scale(k, k);
+      b.ctx.translate(-BOX / 2, -BOX / 2);
+      paintObject(b.ctx, pieces);
+    },
+    turn,
+  );
+}
+
+/** The crew, waiting for the food. Whatever stands in front hides their lower half. */
+function crew(b: Brush, x: number, y: number, size: number, gap: number) {
+  thing(b, CREW_BUSTS.navigator, x, y, size);
+  thing(b, CREW_BUSTS.pilot, x + gap, y, size);
+  thing(b, CREW_BUSTS.hungry, x + gap * 2, y, size);
+}
+
+/** The saucer, as solid as the food. `half` is the distance from its middle to its rim. */
+function saucer(b: Brush, x: number, y: number, half: number, turn = 0, isDark = false) {
+  thing(b, isDark ? SHIP_DARK : SHIP, x, y, half * 2.1, turn);
+}
+const ship = (lamp: string): readonly Piece[] => [
+  ['M14 28a16 18 0 0 1 32 0z', '#7fc4d8'],
+  [oval(22, 21, 4.4, 6), '#9a5fd0', { depth: 0.4 }],
+  [oval(38, 22, 5.4, 5), '#ef7a3c', { depth: 0.4 }],
+  [oval(30, 23, 5, 5.4), '#6fbf4a', { depth: 0.4 }],
+  [oval(22, 19, 2.4) + oval(28, 21, 1.8) + oval(32, 21, 1.8), '#fffaf0', { flat: true }],
+  [oval(36, 18, 1.8) + oval(40, 18, 1.8), '#fffaf0', { flat: true }],
+  [
+    oval(22.3, 19, 1.1) +
+      oval(28.2, 21, 0.9) +
+      oval(32.2, 21, 0.9) +
+      oval(36, 18, 0.9) +
+      oval(40, 18, 0.9),
+    TUNING.ink,
+    { flat: true },
+  ],
+  ['M18 24c1-6 4-9 8-11', '#ffffff', { flat: true, tube: 1.6 }],
+  ['M18 37h24l-5 7H23z', '#5a63b8'],
+  [oval(30, 32, 28, 8), '#b9bfe0'],
+  [oval(30, 28.5, 17, 3.4), '#e08b3e', { depth: 0.4 }],
+  [
+    oval(8, 33, 1.7) + oval(17, 36, 1.9) + oval(30, 37, 2) + oval(43, 36, 1.9) + oval(52, 33, 1.7),
+    lamp,
+    { depth: 0.3 },
+  ],
+];
+const SHIP = ship('#ffd35c');
+const SHIP_DARK = ship('#6b4a4a');
 
 function burger(b: Brush, x: number, y: number, s: number) {
   const { ctx } = b;
@@ -183,7 +269,11 @@ function tabletop(
   shadows: ReadonlyArray<readonly [x: number, rx: number]>,
 ) {
   const { ctx } = b;
-  solid(b, y, H, light, dark, () => ctx.rect(0, y, W, H - y));
+  solid(b, y, H, light, dark, () => ctx.rect(-9, y, W + 18, H));
+  // The front of the counter, with a painted stripe.
+  solid(b, y + 19, H, dark, dark, () => ctx.rect(-9, y + 19, W + 18, H));
+  ctx.fillStyle = light;
+  ctx.fillRect(0, y + 27, W, 4);
   ctx.fillStyle = 'rgba(255,255,255,0.75)';
   ctx.fillRect(0, y, W, 2);
   ctx.fillStyle = 'rgba(20,6,40,0.35)';
@@ -255,15 +345,17 @@ function cloche(b: Brush, x: number, y: number, s: number) {
 const TABLE_SCENES: Record<Table, (b: Brush) => void> = {
   counter(b) {
     b.hole(250, 34, 11, ['#fff4dc', '#ffa53c'], -0.12);
+    crew(b, 222, 100, 46, 34);
     tabletop(b, 118, '#c9d2f4', '#3a2a68', [
-      [126, 40],
-      [196, 26],
+      [112, 38],
+      [180, 22],
     ]);
-    burger(b, 126, 100, 33);
-    fries(b, 196, 102, 26);
+    burger(b, 112, 100, 32);
+    fries(b, 180, 104, 22);
   },
   booth(b) {
     b.hole(112, 40, 19, ['#fff4dc', '#ffa53c'], -0.12);
+    crew(b, 26, 124, 44, 33);
     // A chrome table, with the black hole through the window behind it.
     tabletop(b, 142, '#ffb0c4', '#5c1a58', [
       [142, 32],
@@ -276,6 +368,7 @@ const TABLE_SCENES: Record<Table, (b: Brush) => void> = {
   },
   chef(b) {
     b.hole(180, 66, 34, ['#fff8e8', '#ffb04c'], -0.1);
+    crew(b, 20, 130, 40, 27);
     tabletop(b, 146, '#fff2dc', '#8a4a6c', [
       [116, 30],
       [180, 34],
@@ -302,7 +395,6 @@ const SCENES: Record<Ending, Scene> = {
   won: {
     palette: 'rose',
     seed: 11,
-    stars: 2,
     paint: (b, table) => TABLE_SCENES[table](b),
   },
   starved: {
@@ -313,19 +405,8 @@ const SCENES: Record<Ending, Scene> = {
       b.glow(276, 40, 60, '#ffb35c', 0.35);
       station(b, 276, 48, 15);
       sign(b, 276, 34, 5.5);
-      b.saucer(132, 96, 54, 0.12);
-      // Its lights are nearly out, and the snack drawer has been checked twice.
-      ctx.fillStyle = 'rgba(8,6,40,0.45)';
-      b.at(
-        132,
-        96,
-        () => {
-          ctx.beginPath();
-          ctx.ellipse(0, 0, 55, 17, 0, 0, TAU);
-          ctx.fill();
-        },
-        0.12,
-      );
+      saucer(b, 132, 96, 54, 0.12, true);
+      // Its lights are out, and the snack drawer has been checked twice.
       b.at(
         212,
         122,
@@ -378,13 +459,12 @@ const SCENES: Record<Ending, Scene> = {
         '#6ff2ff',
         5,
       );
-      b.saucer(264, 60, 13, -0.4);
+      saucer(b, 264, 60, 13, -0.4);
     },
   },
   swallowed: {
     palette: 'violet',
     seed: 3,
-    stars: 1.6,
     paint(b) {
       const { ctx } = b;
       b.hole(178, 94, 46, ['#fff0dc', '#ff8a4c'], -0.18);
@@ -398,7 +478,7 @@ const SCENES: Record<Ending, Scene> = {
         ctx.filter = `sepia(${t.toFixed(2)}) hue-rotate(${Math.round(-t * 45)}deg) saturate(${(1 + t * 4).toFixed(1)})`;
         const x = 178 + Math.cos(a) * r;
         const y = 94 - Math.sin(a) * r * 0.5;
-        b.saucer(x, y, 15 - t * 9, 0.4 + t);
+        saucer(b, x, y, 15 - t * 9, 0.4 + t);
         ctx.restore();
         b.glow(x, y, 20 - t * 8, '#ff2a1c', t * 0.9);
       }
@@ -417,7 +497,7 @@ const SCENES: Record<Ending, Scene> = {
         '#6ff2ff',
         4,
       );
-      b.saucer(188, 76, 24, 0.24);
+      saucer(b, 188, 76, 24, 0.24);
       // Toast. It is fine toast.
       b.at(
         136,
@@ -452,6 +532,11 @@ export function paintEnding(canvas: HTMLCanvasElement, ending: Ending, table: Ta
     (canvas.height - H * scale) / 2,
   );
   const brush = new Brush(ctx, scene.seed);
-  brush.sky(scene.palette, { stars: scene.stars ?? 1, clouds: scene.clouds ?? 1.2 });
+  ctx.save();
+  ctx.scale(TUNING.sky, TUNING.sky);
+  paintClouds(ctx, scene.palette, makeRng(scene.seed));
+  ctx.restore();
   scene.paint(brush, table);
 }
+
+export const paletteOf = (ending: Ending): PaletteId => SCENES[ending].palette;
