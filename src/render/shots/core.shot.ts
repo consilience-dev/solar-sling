@@ -41,7 +41,7 @@ const placeholders: ShotDef = {
 };
 
 async function gameRenderer({ canvas, renderer, width, height }: ShotContext) {
-  const game = createRenderer({ renderer, dynamicResolution: false });
+  const game = createRenderer({ renderer, dynamicResolution: false, debugViews: true });
   await game.init(canvas, defaultQuality('high'));
   game.resize(width, height, 1);
   return game;

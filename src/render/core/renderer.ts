@@ -24,6 +24,8 @@ export interface RendererOptions {
   renderer?: WebGLRenderer;
   /** Off in shots, where frame times mean nothing. */
   dynamicResolution?: boolean;
+  /** Use the built-in debug views even when real ones are registered. */
+  debugViews?: boolean;
 }
 
 export function createRenderer(options: RendererOptions = {}): GameRenderer {
@@ -72,7 +74,9 @@ class SceneRenderer implements GameRenderer {
     canvas.addEventListener('webglcontextrestored', this.onRestored);
     this.useTier(quality);
     this.css = { width: canvas.clientWidth, height: canvas.clientHeight, dpr: 1 };
-    const { transit, cruise } = viewFactories();
+    const { transit, cruise } = this.options.debugViews
+      ? { transit: null, cruise: null }
+      : viewFactories();
     this.transitView = (transit ?? createDebugTransitView)(this.host(this.transitPost));
     this.cruiseView = (cruise ?? createDebugCruiseView)(this.host(this.cruisePost));
     this.applySize();

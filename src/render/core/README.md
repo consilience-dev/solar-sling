@@ -44,6 +44,7 @@ material.color.copy(GAME_COLORS.anchor).multiplyScalar(2); // above 1 = glow, th
 - Overlay objects draw after tonemapping at full canvas resolution. Their colours are exact, and bloom, exposure and the painterly filter never touch them.
 - They always cover the world: there is no depth test against it. Hide marks behind a planet yourself.
 - The world is darkened slightly around marks so they read on bright clouds. Glow is weaker over white.
+- Draw aim and path lines at least 2 px wide. One-pixel lines vanish on bright clouds.
 - Use normal blending. Additive marks also cover what is behind them.
 
 ## Add a view
