@@ -16,9 +16,35 @@ const bends = map.gates.slice(0, -1).map((ring, i) => {
 });
 const hairpin = bends.reduce((a, b) => (b.turn > a.turn ? b : a));
 const climb = bends.reduce((a, b) => (b.climb > a.climb ? b : a));
+/** On the way to a ring, this far from it and a little off its axis. */
+const near = (index: number, away: number) => ({
+  ...{ leg: map, seconds: 1.2, lock: index },
+  pose: (s: momentum.FlightState) => {
+    const { x, y, z, normal } = map.gates[index]!;
+    const at = [x, y, z].map((v, i) => v - normal[i]! * away + (i === 1 ? 6 + away * 0.06 : 0));
+    const [vx, vy, vz] = normal.map((v) => v * 160);
+    Object.assign(s, { x: at[0], y: at[1], z: at[2], vx, vy, vz, nose: [...normal] });
+    s.gateTaken.fill(1, 0, index);
+  },
+});
 const pilot = () => momentum.carefulPilot();
 
 export default [
+  flight('ring-600', near(2, 600)),
+  flight('ring-300', near(2, 300)),
+  flight('ring-100', near(2, 100)),
+  flight('ring-70', near(2, 70)),
+  // Seen from the side, a ring still has a body, and its buoys show which way it faces.
+  flight('ring-edge', {
+    ...near(2, 0),
+    pose: (s) => {
+      const { x, y, z, normal } = map.gates[2]!;
+      const long = Math.hypot(normal[0], normal[2]);
+      const [ax, az] = [normal[2] / long, -normal[0] / long];
+      Object.assign(s, { x: x - ax * 190, y, z: z - az * 190 });
+      Object.assign(s, { vx: ax * 160, vy: 0, vz: az * 160, nose: [ax, 0, az] });
+    },
+  }),
   flight('rings-start', { seconds: 1, leg: map, pilot: pilot() }),
   // Flying backwards out of the hairpin, with the next ring behind the ship's way.
   flight('rings-hairpin', {

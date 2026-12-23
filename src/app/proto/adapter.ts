@@ -1,4 +1,4 @@
-import { makeCourse, makeRingMap } from '@/gen/momentum';
+import { makeCourse, makeFirstMap, makeRingMap } from '@/gen/momentum';
 import { momentum } from '@/sim';
 import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
@@ -30,9 +30,6 @@ export const spentOf = (
   emptySeconds: s.emptySeconds,
 });
 
-/** The first belt course stands third, to compare; every later one is a ring map again. */
-const BELTS_AT = 3;
-
 /** The number of the open space without rings. */
 export const FREE_FLIGHT = 0;
 /** The model wants somewhere to arrive. In free flight that is far beyond where anybody can fly, cu. */
@@ -59,16 +56,20 @@ export function keepFresh(s: Flight): void {
 export const clockFor = (leg: Readonly<momentum.FlightLeg>): number =>
   isFreeFlight(leg) ? Number.POSITIVE_INFINITY : momentum.FLIGHT_TUNING.clock;
 
+/** Behind the two ring maps stands the belt course that came first, to compare. */
+const BELTS_AT = 3;
+
 /**
  * The course with a number, from 1: a gentle ring map, one with a hairpin and a climb, the three rings
- * between belts, and then new ring maps. `density` scales the rocks and leaves rings, wisps and orbs alone.
- * Without ring maps all are of the third kind.
+ * between belts, and then new ring maps. With `hasMist` a map filled with mist comes before them all.
+ * `density` scales the rocks and leaves rings, wisps and orbs alone.
  */
-export function courseFor(number: number, density: number, hasRingMaps = true): momentum.FlightLeg {
-  if (!hasRingMaps) return makeCourse(number, density);
+export function courseFor(number: number, density: number, hasMist = false): momentum.FlightLeg {
   if (number === FREE_FLIGHT) return openSpace(density);
-  if (number === BELTS_AT) return makeCourse(1, density);
-  return makeRingMap(number, { density, isGentle: number === 1 });
+  if (hasMist && number === 1) return makeFirstMap(1, density);
+  const n = hasMist ? number - 1 : number;
+  if (n === BELTS_AT) return makeCourse(1, density);
+  return makeRingMap(n, { density, isGentle: n === 1 });
 }
 
 /** Rapidity for a ring when rings do not chain: a flight's rings together are worth about as much as a system. */
