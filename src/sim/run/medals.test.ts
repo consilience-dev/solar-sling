@@ -32,9 +32,12 @@ const atFinale = (over: Partial<RunState> = {}): RunState =>
   );
 
 describe('medalFor', () => {
-  it('turns at half, one and 1.6 times par', () => {
+  it('turns at the lines of the balance, measured in shares of par', () => {
+    const { bronze, silver, gold } = FED.medals;
     const medal = (ratio: number) => api.medalFor(ratio * 0.5, 0.25, 2, FED);
-    expect([0, 0.49, 0.5, 0.99, 1, 1.59, 1.6, 9].map(medal)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
+    const around = [bronze, silver, gold].flatMap((line) => [line - 0.01, line + 0.01]);
+    expect([0, ...around, 9].map(medal)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
+    expect(api.medalFor(bronze, 1, 1, FED)).toBe(1);
   });
 
   it('gives nothing where there is no par to measure against', () => {
