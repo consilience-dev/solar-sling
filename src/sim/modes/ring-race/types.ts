@@ -1,0 +1,141 @@
+import type { ShipTuning } from '../../flight/index';
+import type { MapTuning, Target, Visitor, WorldMap } from '../../map/index';
+
+/**
+ * The ring race: rings in the order of a course, a clock and a par. There are two speeds. The stream carries the
+ * ship, the rings and the rocks together at the cruise rapidity `w`, which only rings, skims and hits change. The
+ * velocity of the ship is how it moves among them, and no rule here reads it.
+ */
+
+/** A ship that is towed to the gate has `arrived` too, see `towed`. */
+export type RaceOutcome = 'arrived' | 'wrecked';
+
+/** A ring. The race takes each once. */
+export interface Ring extends Target {
+  /** Off the course and worth its rapidity, but not needed for the star of the rings. */
+  isBonus?: boolean;
+}
+
+export interface RaceCourse extends WorldMap {
+  seed: number;
+  gates: Ring[];
+  destination: Target & { name: string };
+  /** Seconds to beat for a star. Ring chains take their time from it, so a course without one has none. */
+  par?: number;
+}
+
+/** What the page and the view read of a race. */
+export interface RaceState extends Omit<Visitor, 'leg' | 'tuning' | HandState> {
+  /** Cruise rapidity of the stream, now, at the start, and the most so far. Rings raise it, hits lower it. */
+  w: number;
+  entryW: number;
+  topW: number;
+  hull: number;
+  /** Counts for the results. */
+  hits: number;
+  /** How often the charge came back: from a skim, and from a ring. */
+  flipResets: number;
+  gateResets: number;
+  /** Rocks passed close by, belly first. */
+  skims: number;
+  /** Close passes that gave nothing back because the underside was turned away. */
+  nearMisses: number;
+  gates: number;
+  /** Rings taken one soon after another: how many in the chain that lives now, how long it still lives, s. */
+  chain: number;
+  chainLeft: number;
+  longestChain: number;
+  /** Seconds until the stream closes and the ship is towed to the gate. */
+  secondsLeft: number;
+  /** It was towed. That costs one hull pip, but never the last, and every star. */
+  towed: boolean;
+  /** Null while flying. */
+  outcome: RaceOutcome | null;
+}
+
+/** What only the rules need. */
+type HandState =
+  | 'pitchRate'
+  | 'yawRate'
+  | 'rollRate'
+  | 'dodgeWasDown'
+  | 'dodgeSafe'
+  | 'boostWasDown'
+  | 'hangV'
+  | 'skimmed';
+
+/** A race in progress. The page and the view need only the `RaceState` part and `events`. */
+export interface Race extends RaceState, Pick<Visitor, HandState> {
+  leg: RaceCourse;
+  tuning: RaceTuning;
+  /** What happened on the last step. */
+  events: RaceEvent[];
+}
+
+export interface RaceEvent {
+  /**
+   * `miss`: the clock ran out and the ship is towed. `empty`: the last of the fuel has just burned. `dodgeEmpty`: a press of the dodge without a charge.
+   * `dodgeReady`: the charge came back by distance flown. `flipReset`: a gate or a rock gave it back.
+   * `skim`: a rock was passed close by, belly first. `skimBoost`: that gave a boost, as the charge was there.
+   * `chainGrow`: a second ring or a later one of a chain, `chainBreak`: such a chain ran out of time.
+   * `nearMiss`: a rock was passed close by with the underside turned away.
+   * `mistIn`, `mistOut`: the ship entered or left the mist.
+   */
+  type:
+    | 'hit'
+    | 'wisp'
+    | 'orb'
+    | 'gate'
+    | 'chainGrow'
+    | 'chainBreak'
+    | 'boost'
+    | 'dodge'
+    | 'stall'
+    | 'dodgeEmpty'
+    | 'dodgeReady'
+    | 'flipReset'
+    | 'skim'
+    | 'skimBoost'
+    | 'nearMiss'
+    | 'mistIn'
+    | 'mistOut'
+    | 'empty'
+    | 'arrive'
+    | 'miss'
+    | 'wreck';
+  /** Which rock, wisp, orb or gate. */
+  index?: number;
+  /** Where it happened. For a boost or a dodge: its direction. */
+  x?: number;
+  y?: number;
+  z?: number;
+  /** For a dodge: the speed against it that it took away, cu/s. */
+  removed?: number;
+  /** For a gate or a skim: the rapidity it gave. */
+  gain?: number;
+  /** For the events of a chain: its rings. */
+  chain?: number;
+  /** For a flip reset: what gave the charge back. */
+  cause?: 'gate' | 'skim';
+}
+
+export interface RaceTuning extends ShipTuning, MapTuning {
+  /** A ring gives the charge of the dodge back too. A belly skim always does. */
+  gateReset: boolean;
+  /** Rapidity for a belly skim, once per rock. None by default: a rock is no reason to go faster. */
+  skimW: number;
+  /** Boosts for a belly skim that finds the charge still there. */
+  skimBoosts: number;
+  /** What a hit costs, in rapidity. */
+  hitW: number;
+  /** Rapidity for flying through a ring, without chains. */
+  gateW: number;
+  /** Rings taken soon after each other form a chain: the first is worth `chainW`, each later one a step more. */
+  ringChain: boolean;
+  chainW: number;
+  chainStep: number;
+  /** A chain lives this share of par ÷ (rings + 1) after each ring. */
+  chainShare: number;
+  /** Seconds from the start until the stream closes. */
+  clock: number;
+}

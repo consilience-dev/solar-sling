@@ -75,11 +75,12 @@ function point(s: Flight, yaw: number): void {
 }
 
 const speedOf = (s: Flight) => Math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz);
+const { entrySpeed } = FLIGHT_TUNING;
 const count = (events: FlightEvent[], type: FlightEvent['type']) =>
   events.filter((e) => e.type === type).length;
 
 describe('momentum', () => {
-  const { entrySpeed, thrust, boostKick, topSpeed } = FLIGHT_TUNING;
+  const { thrust, boostKick, topSpeed } = FLIGHT_TUNING;
 
   it('keeps its velocity whatever the nose does', () => {
     const s = launch();
@@ -151,11 +152,29 @@ describe('momentum', () => {
     }
   });
 
+  it('cannot be farmed for speed on an empty tank, but still turns and brakes', () => {
+    const slow = launch({ length: 1e6 }, { startFuel: 0 });
+    slow.vz = 100;
+    hold(slow, { thrust: true }, 20);
+    expect(slow.vz).toBeCloseTo(entrySpeed, 6);
+    const fast = Object.assign(launch({ length: 1e6 }, { startFuel: 0 }), { vz: 300 });
+    hold(fast, { thrust: true }, 5);
+    expect(speedOf(fast)).toBeCloseTo(300, 6);
+    point(fast, Math.PI / 2);
+    hold(fast, { thrust: true }, 1);
+    expect(fast.vx).toBeGreaterThan(25);
+    expect(speedOf(fast)).toBeLessThanOrEqual(300 + 1e-9);
+    point(fast, Math.PI);
+    hold(fast, { thrust: true }, 2);
+    expect(speedOf(fast)).toBeLessThan(260);
+  });
+
   it('shares its thrust between fuel and reserve when mist feeds an empty tank, and says so once', () => {
     const calm = { ...MIST, drag: 0 };
     const s = launch({ mist: [calm], length: 1e6 }, { startFuel: 0.5 });
     const events = hold(s, { thrust: true }, 3);
     expect(count(events, 'empty')).toBe(1);
+    s.vz = 20;
     const { vz } = s;
     hold(s, { thrust: true }, 1);
     const { thrust, fuelBurn, reserveThrust } = FLIGHT_TUNING;
@@ -176,6 +195,7 @@ describe('momentum', () => {
     expect(s.fuelBurned).toBeCloseTo(6, 9);
     expect(s.emptySeconds).toBeCloseTo(2 - 6 / FLIGHT_TUNING.fuelBurn, 1);
     // The engine still has its reserve, for nothing.
+    s.vz = 20;
     const { vz } = s;
     hold(s, { thrust: true }, 1);
     expect(s.vz - vz).toBeCloseTo(FLIGHT_TUNING.reserveThrust * FLIGHT_TUNING.thrust, 6);
@@ -1241,7 +1261,7 @@ describe('danger and fairness', () => {
       s.hits,
     ];
     expect({ version: RULES_VERSION, end }).toEqual({
-      version: 3,
+      version: 4,
       end: [
         -65.17114824135679, 557.6857394263787, 6665.560033087603, 71.16660273137897,
         -52.02940529873999, -98.11660829865546, 0.8, 4.0000000000011795, 0.5058046859903179, 1, 1,
