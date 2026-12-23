@@ -17,7 +17,8 @@ out vec4 outColor;
 void main() {
   vec3 q = (vRest - uCenter) / uRadius;
   float r = length(q);
-  pnDetail = uPixelRadius * max(abs(dot(plViewDir(vRest), uAxis)), 0.15);
+  // Pixels per planet radius measured across the ringlets: high at the sides, low where they foreshorten.
+  pnDetail = 1.5 / max(fwidth(r), 1e-5);
   float depth = prDepth(r);
   vec3 view = plViewDir(vRest);
   float tilt = abs(dot(view, uAxis));
@@ -30,10 +31,12 @@ void main() {
 
   float u = (r - uRing.x) / (uRing.y - uRing.x);
   float grain = prNoise(u * 13.0 + 5.0);
-  float groove = mix(0.5, prNoise(u * 47.0 + 60.0), pnResolved(47.0 / (uRing.y - uRing.x)));
+  float width = uRing.y - uRing.x;
+  float groove = 0.5 * mix(0.5, prNoise(u * 47.0 + 60.0), pnResolved(47.0 / width)) +
+                 0.5 * mix(0.5, prNoise(u * 150.0 + 30.0), pnResolved(150.0 / width));
   // Dusty tones pick up the planet's own colours; dense ringlets are bright and icy.
   vec3 dust = mix(uRingTint, uPalette[1], 0.45) * vec3(0.42, 0.36, 0.40);
-  float icy = 0.45 * grain + 0.35 * groove + 0.35 * min(depth * 0.6, 1.0);
+  float icy = 0.32 * grain + 0.62 * (groove - 0.12) + 0.35 * min(depth * 0.6, 1.0);
   vec3 tint = mix(dust, uRingTint, smoothstep(0.22, 0.78, icy));
   tint *= mix(vec3(0.62, 0.50, 0.62), vec3(1.08), smoothstep(0.0, 0.45, u)) * (0.55 + 0.75 * icy);
 
@@ -50,6 +53,6 @@ void main() {
     float forward = pow(clamp(-dot(view, uLightDir[i]), 0.0, 1.0), 6.0);
     color += tint * uLightColor[i] * shadow * (face + 0.9 * forward) * 0.72;
   }
-  color = uRelBeta > 0.0 ? relShiftRGB(color, vDoppler) : color;
+  color = uRelBeta > 0.0 ? relSurface(color, PL_LIGHT_K, vDoppler) : color;
   outColor = vec4(color * alpha, alpha);
 }

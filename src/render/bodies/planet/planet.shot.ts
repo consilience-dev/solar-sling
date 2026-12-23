@@ -86,6 +86,38 @@ const shots: ShotDef[] = [
       },
     ],
   })),
+  // Flying toward the planets. The pair at the bottom sits just under and just over the small-disc
+  // switch on screen, so both must look about the same size.
+  ...[0.3, 0.6, 0.9].map((beta) =>
+    planetShot(`planet-moving-0${beta * 10}`, (shot) => {
+      const doppler = Math.sqrt((1 + beta) / (1 - beta));
+      const camera = heroCamera(shot, [0, 0, 30], [0, 0, 0]);
+      const pxPerUnit = (camera.projectionMatrix.elements[5]! * shot.height) / 2 / 30;
+      return {
+        camera,
+        beta,
+        modeBlend: 1,
+        lights: [sunFrom(-1, 0.8, 0.95)],
+        planets: [
+          ...PLANET_CLASSES.map((name, i) => ({
+            class: name,
+            palette: pal(name, 0),
+            seed: 11 + i,
+            at: [-11.4 + 7.6 * (i % 4), i < 4 ? 5.2 : -2.4, 0] as const,
+            radius: 3.1,
+            look: name === 'gasGiant' ? { rings: { ...RINGS_GOLD, outer: 1.9 } } : {},
+          })),
+          ...[18, 22].map((px, i) => ({
+            class: 'desert' as const,
+            palette: pal('desert', 0),
+            seed: 91,
+            at: [-2 + 4 * i, -8, 0] as const,
+            radius: (px * doppler) / 2 / pxPerUnit,
+          })),
+        ],
+      };
+    }),
+  ),
   planetShot('planet-topdown', (shot) => ({
     // 60 su of visible height; the star sits just off screen to the left, in the orbital plane.
     camera: mapCamera(shot, 60),

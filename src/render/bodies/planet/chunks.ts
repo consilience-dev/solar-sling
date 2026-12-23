@@ -10,7 +10,7 @@ uniform vec3 uRelCamPos;
 uniform float uRelBeta;
 vec3 relWorldPosition(vec3 worldPos) { return worldPos; }
 float relDoppler(vec3 dRest) { return 1.0; }
-vec3 relShiftRGB(vec3 rgb, float D) { return rgb; }
+vec3 relSurface(vec3 rgb, float lightTempK, float D) { return rgb; }
 `;
 
 function hasRelativity(ctx: RenderContext): boolean {

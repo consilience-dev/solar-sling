@@ -12,6 +12,8 @@ uniform vec3 uLightDir[2];
 uniform vec3 uLightColor[2];
 
 const float PL_TERMINATOR = 0.15;
+// Scene lights carry no temperature, so Doppler shifts assume sunlight.
+const float PL_LIGHT_K = 5800.0;
 
 vec3 plViewDir(vec3 restPos) {
   return isOrthographic ? normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]))

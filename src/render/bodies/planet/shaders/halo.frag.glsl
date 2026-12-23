@@ -24,5 +24,5 @@ void main() {
     light += uLightColor[i] * smoothstep(-0.30, 0.70, dot(n, uLightDir[i]));
   }
   vec3 color = uAirColor * uAtmosphere * glow * fade * fade * light;
-  outColor = vec4(uRelBeta > 0.0 ? relShiftRGB(color, vDoppler) : color, 0.0);
+  outColor = vec4(uRelBeta > 0.0 ? relSurface(color, PL_LIGHT_K, vDoppler) : color, 0.0);
 }

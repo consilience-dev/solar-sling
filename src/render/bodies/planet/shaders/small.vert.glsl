@@ -12,6 +12,7 @@ void main() {
   vDoppler = uRelBeta > 0.0 ? relDoppler(normalize(uCenter - uRelCamPos)) : 1.0;
   vec3 seen = uRelBeta > 0.0 ? relWorldPosition(uCenter) : uCenter;
   vec4 viewPos = viewMatrix * vec4(seen, 1.0);
-  viewPos.xy += vDisc * uRadius;
+  // Aberration shrinks what lies ahead by D, as it does for the full sphere.
+  viewPos.xy += vDisc * uRadius / vDoppler;
   gl_Position = projectionMatrix * viewPos;
 }

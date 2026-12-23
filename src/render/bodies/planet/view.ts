@@ -23,7 +23,7 @@ import {
 } from 'three';
 import type { PlanetVisual } from '@/contracts';
 import { derive, makeRng } from '@/core/prng';
-import type { BodyView, BodyViewFactory, BodyViewFrame } from '../../core/types';
+import type { BodyView, BodyViewFactory, BodyViewFrame, SharedUniforms } from '../../core/types';
 import { planetGlsl } from './chunks';
 import { makePlanetLights, updatePlanetLights } from './lighting';
 import bodyVert from './shaders/body.vert.glsl?raw';
@@ -66,14 +66,27 @@ export function useSmallDisc(wasSmall: boolean, diameterPx: number): boolean {
   return diameterPx < (wasSmall ? TUNING.lodLeavePx : TUNING.lodEnterPx);
 }
 
-/** On-screen radius in pixels of a sphere at `center`. */
+/** Doppler factor of light arriving from `center`. Aberration also shrinks its apparent size by this. */
+export function dopplerAt(shared: SharedUniforms, center: Vector3): number {
+  const beta = shared.uRelBeta.value;
+  if (beta === 0) return 1;
+  const cam = shared.uRelCamPos.value;
+  const dir = shared.uRelBetaDir.value;
+  const distance = center.distanceTo(cam);
+  if (distance === 0) return 1;
+  const along = (center.dot(dir) - cam.dot(dir)) / distance;
+  return shared.uRelGamma.value * (1 + beta * along);
+}
+
+/** On-screen radius in pixels of a sphere at `center`, as seen by the moving observer. */
 export function pixelRadius(
   camera: BodyViewFrame['camera'],
   center: Vector3,
   radius: number,
   viewportHeight: number,
+  doppler = 1,
 ): number {
-  const scale = camera.projectionMatrix.elements[5]! * 0.5 * viewportHeight * radius;
+  const scale = camera.projectionMatrix.elements[5]! * 0.5 * viewportHeight * (radius / doppler);
   if ((camera as OrthographicCamera).isOrthographicCamera) return scale;
   const m = camera.matrixWorld.elements;
   const distance = Math.hypot(center.x - m[12]!, center.y - m[13]!, center.z - m[14]!);
@@ -219,7 +232,13 @@ export const createPlanetView: BodyViewFactory<PlanetVisual> = (body, visual, ct
       towardCamera.setFromMatrixColumn(frame.camera.matrixWorld, 2);
       updatePlanetLights(lights, frame.lights, center, towardCamera, frame.modeBlend);
 
-      const px = pixelRadius(frame.camera, center, radius, ctx.shared.uResolution.value.y);
+      const px = pixelRadius(
+        frame.camera,
+        center,
+        radius,
+        ctx.shared.uResolution.value.y,
+        dopplerAt(ctx.shared, center),
+      );
       uniforms.uPixelRadius.value = px;
       uniforms.uRadius.value = radius;
       uniforms.uCloudTime.value = frame.time;

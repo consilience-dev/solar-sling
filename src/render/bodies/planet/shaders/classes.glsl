@@ -147,7 +147,7 @@ Surface pcSurface(vec3 p) {
   float dunes = sin(38.0 * (q.z + 0.35 * q.x) + 14.0 * warp.x) * pnResolved(12.0) * smoothstep(0.05, -0.25, warp.x);
   float tone = 0.52 + 0.55 * strata + 0.34 * h.x - 0.42 * canyon + 0.05 * dunes + 0.4 * c.x;
   tone = mix(tone, pnStrokes(tone, 7.0, 0.30), 0.5);
-  float cap = 0.85 * smoothstep(0.955, 0.985, abs(p.z) + 0.07 * h.x);
+  float cap = 0.72 * smoothstep(0.93, 1.02, abs(p.z) + 0.20 * h.x);
   Surface o;
   o.albedo = mix(pcRamp(tone), mix(uPalette[2], vec3(1.0), 0.45), cap);
   o.slope = h.yzw * vec3(1.0, 1.0, 2.4) * 0.08 + c.yzw * 0.22;
@@ -186,7 +186,8 @@ Surface pcSurface(vec3 p) {
 #endif
   vec3 snow = mix(uPalette[2], vec3(1.0), 0.55);
   // Ragged polar ice with drifts and blue shade in it, never a flat white sticker.
-  float cap = smoothstep(0.945, 0.965, abs(p.z) + 0.11 * h.x + 0.05 * warp.x);
+  float cap = smoothstep(0.915, 0.985, abs(p.z) + 0.24 * h.x + 0.08 * warp.x);
+  cap *= mix(0.62, 1.0, smoothstep(-0.12, 0.10, h.x + 0.5 * (abs(p.z) - 0.93) * 4.0));
   float drift = clamp(0.62 + 1.1 * h.x + 0.7 * current, 0.0, 1.0);
   vec3 ice = mix(mix(uPalette[0], uPalette[2], 0.62), snow, drift);
   vec3 albedo = mix(mix(sea, ground, land), ice, cap);

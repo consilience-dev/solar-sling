@@ -11,8 +11,9 @@ import {
   Vector3,
 } from 'three';
 import type { BodySpec, PlanetVisual } from '@/contracts';
+import type { Vec3 } from '@/contracts/math';
 import { makeRng } from '@/core/prng';
-import type { LightInfo, ShotContext, ShotDef } from '../../core/types';
+import type { LightInfo, SharedUniforms, ShotContext, ShotDef } from '../../core/types';
 import { planetGlsl } from './chunks';
 import { randomPlanetVisual } from './presets';
 import backdropFrag from './shaders/shotBackdrop.frag.glsl?raw';
@@ -104,9 +105,31 @@ export interface PlanetScene {
   lights: readonly LightInfo[];
   camera: Camera;
   modeBlend: number;
+  /** Speed of the observer along -Z, as a fraction of light speed. */
+  beta?: number;
 }
 
+/**
+ * The relativity code is a separate item. Found by pattern, so these shots also run without it
+ * (a moving shot then shows the scene at rest).
+ */
+const relativity = Object.values(
+  import.meta.glob<{
+    installRelativityLUTs(shared: SharedUniforms): void;
+    setRelativity(shared: SharedUniforms, beta: Vec3, cam: Vec3, exact: boolean): void;
+  }>('../../relativity/uniforms.ts', { eager: true }),
+)[0];
+
 export function presentPlanets(shot: ShotContext, spec: PlanetScene): void {
+  if (relativity && spec.beta) {
+    relativity.installRelativityLUTs(shot.ctx.shared);
+    relativity.setRelativity(
+      shot.ctx.shared,
+      { x: 0, y: 0, z: -spec.beta },
+      spec.camera.position,
+      false,
+    );
+  }
   const scene = new Scene();
   const backdrop = new Mesh(
     new PlaneGeometry(2, 2),

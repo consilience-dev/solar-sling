@@ -16,7 +16,7 @@ import type { BodyViewFrame, LightInfo, RenderContext } from '../../core/types';
 import { planetGlsl } from './chunks';
 import { makePlanetLights, updatePlanetLights } from './lighting';
 import { PLANET_PRESETS, randomPlanetVisual } from './presets';
-import { createPlanetView, PLANET_CLASSES, pixelRadius, useSmallDisc } from './view';
+import { createPlanetView, dopplerAt, PLANET_CLASSES, pixelRadius, useSmallDisc } from './view';
 
 const makeCtx = (): RenderContext => {
   // Building views only creates descriptions; nothing touches the GPU until a render call.
@@ -124,6 +124,24 @@ describe('small-size switch', () => {
     camera.updateMatrixWorld();
     expect(pixelRadius(camera, new Vector3(), 1, 720)).toBeCloseTo(18, 6);
   });
+  it('switches by the size seen at speed, not the size at rest', () => {
+    const ctx = makeCtx();
+    const visual = visualFor('desert');
+    const view = createPlanetView(bodyFor(visual), visual, ctx);
+    const camera = new PerspectiveCamera(90, 1, 0.1, 2000);
+    camera.position.z = 100;
+    camera.updateMatrixWorld();
+    view.update(frame(camera), 4);
+    expect(visibleMeshes(view.object as Group)).toContain('surface'); // 28.8 px at rest
+    ctx.shared.uRelBeta.value = 0.6;
+    ctx.shared.uRelGamma.value = 1.25;
+    ctx.shared.uRelBetaDir.value.set(0, 0, -1);
+    ctx.shared.uRelCamPos.value.copy(camera.position);
+    expect(dopplerAt(ctx.shared, new Vector3())).toBeCloseTo(2, 6);
+    expect(dopplerAt(ctx.shared, new Vector3(0, 0, 200))).toBeCloseTo(0.5, 6);
+    view.update(frame(camera), 4);
+    expect(visibleMeshes(view.object as Group)).toEqual(['small']); // 14.4 px straight ahead
+  });
   it('switches under 20 px and has hysteresis', () => {
     expect(useSmallDisc(false, 19.9)).toBe(true);
     expect(useSmallDisc(false, 21)).toBe(false);
@@ -165,6 +183,15 @@ describe('updatePlanetLights', () => {
 });
 
 describe('relativity include', () => {
+  it('shifts lit colours as surfaces, because relShiftRGB turns them black above D = 1.6', () => {
+    const visual = visualFor('gasGiant', { rings: RINGS, atmosphere: 1 });
+    createPlanetView(bodyFor(visual), visual, makeCtx()).object.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      const main = (o.material as ShaderMaterial).fragmentShader.split('void main()')[1];
+      expect(main).toContain('relSurface(');
+      expect(main).not.toContain('relShiftRGB(');
+    });
+  });
   it('uses the shared chunk as soon as it exists', () => {
     const ctx = makeCtx();
     const source = '#include <relativity>';

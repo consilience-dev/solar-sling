@@ -54,5 +54,5 @@ void main() {
   color += plRim(n, eye.z);
   float glow = 0.5 * exp(-max(b - 1.0, 0.0) / 0.09) * uAtmosphere * (1.0 - smoothstep(1.2, 1.5, b));
   vec3 seen = color * cover + uAirColor * air * glow * (1.0 - cover);
-  outColor = vec4(uRelBeta > 0.0 ? relShiftRGB(seen, vDoppler) : seen, cover);
+  outColor = vec4(uRelBeta > 0.0 ? relSurface(seen, PL_LIGHT_K, vDoppler) : seen, cover);
 }

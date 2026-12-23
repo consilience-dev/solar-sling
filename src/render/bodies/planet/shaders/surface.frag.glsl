@@ -55,5 +55,5 @@ void main() {
   color += s.emissive * (1.0 - smoothstep(0.0, 0.35, day));
 #endif
   color += plRim(n, facing);
-  outColor = vec4(uRelBeta > 0.0 ? relShiftRGB(color, vDoppler) : color, 1.0);
+  outColor = vec4(uRelBeta > 0.0 ? relSurface(color, PL_LIGHT_K, vDoppler) : color, 1.0);
 }
