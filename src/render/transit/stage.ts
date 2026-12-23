@@ -6,7 +6,15 @@ import { type Point, shipPosition } from './interpolate';
 
 const { bodyState, pickupPos } = transit.transitSim;
 
-const TUNING = { referenceHeight: 1080, minUiScale: 0.62 };
+const TUNING = {
+  referenceHeight: 1080,
+  minUiScale: 0.62,
+  /**
+   * Choosing the next body: not beyond `reach` su, moving at least `minBeta`, and by detour. `coreward` weighs
+   * the way out against staying near, `nearer` the plain distance, and `keep` is how much better another must be.
+   */
+  next: { reach: 330, minBeta: 0.01, coreward: 0.5, nearer: 0.35, keep: 0.7 },
+};
 
 /** Everything the drawing code needs about this instant, interpolated once per frame. */
 export class StageFrame {
@@ -21,6 +29,8 @@ export class StageFrame {
   tethered = false;
   /** Body the button would grab right now, or -1. */
   eligible = -1;
+  /** Best guess of the body to swing around after this one: near, unused, and on the way. -1 = none. */
+  next = -1;
   /** System units per canvas pixel. */
   suPerPx = 0.1;
   uiScale = 1;
@@ -65,6 +75,7 @@ export class StageFrame {
     this.tethered = curr.mode === ShipMode.Tethered;
     this.steer = this.tethered ? 0 : steerFrom(prev, curr);
     this.eligible = this.tethered ? -1 : this.findEligible(curr);
+    this.next = this.findNext(curr);
   }
 
   readonly bodyAt = (id: number, t: number, out: Point): Point => {
@@ -92,6 +103,43 @@ export class StageFrame {
   distanceTo(id: number): number {
     const b = this.bodies[id]!;
     return Math.hypot(this.ship.x - b.x, this.ship.y - b.y);
+  }
+
+  /** How far out of the way a body is, or Infinity where swinging around it next makes no sense. */
+  private detour(body: BodySpec, s: TransitState): number {
+    const T = TUNING.next;
+    const from = this.tethered ? s.tBody : s.sweepBody;
+    const docks = this.spec.dock?.body === body.id;
+    const at = this.bodies[body.id]!;
+    if (!body.anchor || body.id === from) return Number.POSITIVE_INFINITY;
+    // Where the goal is to slow down at a dock, no other ring is worth pointing at.
+    const { dock } = this.spec;
+    if (dock && dock.maxRelBeta < 1 && !docks) return Number.POSITIVE_INFINITY;
+    if (!docks && ((s.bodyBest?.[body.id] ?? 0) > 0 || Math.hypot(at.vx, at.vy) < T.minBeta))
+      return Number.POSITIVE_INFINITY;
+    const origin = this.tethered ? this.bodies[s.tBody]! : this.ship;
+    const dx = at.x - origin.x;
+    const dy = at.y - origin.y;
+    const d = Math.hypot(dx, dy);
+    if (d > T.reach) return Number.POSITIVE_INFINITY;
+    // On the line any direction is open, and the way out is up. In flight it is the way the ship is going.
+    const along = this.tethered ? dy * T.coreward : dx * this.heading.x + dy * this.heading.y;
+    return d - along + T.nearer * d;
+  }
+
+  /** Keeps its choice until another body is clearly better, so the highlight does not flicker. */
+  private findNext(s: TransitState): number {
+    const kept = this.spec.bodies[this.next];
+    let best = kept ? this.detour(kept, s) : Number.POSITIVE_INFINITY;
+    let id = Number.isFinite(best) ? this.next : -1;
+    best *= TUNING.next.keep;
+    for (const body of this.spec.bodies) {
+      const cost = this.detour(body, s);
+      if (cost >= best) continue;
+      best = cost;
+      id = body.id;
+    }
+    return id;
   }
 
   /** Same choice as the sim, 03-transit-spec section 6.1. */

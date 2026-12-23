@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { C_SU } from '@/contracts';
-import { type CameraFollow, Spring, TransitCamera, targetViewHeight } from './camera';
+import { type CameraFollow, framePair, Spring, TransitCamera, targetViewHeight } from './camera';
 
 const ASPECT = 16 / 9;
 const DT = 1 / 60;
@@ -80,7 +80,7 @@ describe('TransitCamera', () => {
       }
     };
     watch(40);
-    const at = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, spin: 0, beta: 0.6 };
+    const at = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, spin: 0, beta: 0.6, next: null };
     f.tether = at;
     watch(500);
     f.tether = null;
@@ -102,7 +102,7 @@ describe('TransitCamera', () => {
     const y0 = rig.camera.position.y;
     step();
     const usual = rig.camera.position.y - y0;
-    f.tether = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, spin: 0, beta: 0.6 };
+    f.tether = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, spin: 0, beta: 0.6, next: null };
     const y1 = rig.camera.position.y;
     step();
     expect(Math.abs(rig.camera.position.y - y1 - usual)).toBeLessThan(0.5 * usual);
@@ -111,7 +111,7 @@ describe('TransitCamera', () => {
   it('leans in as the spin builds and is thrown back by a release', () => {
     const rig = new TransitCamera(C_SU);
     rig.resize(ASPECT);
-    const tether = { x: 0, y: 0, ...still, ring: 40, id: 0, spin: 0, beta: 0.5 };
+    const tether = { x: 0, y: 0, ...still, ring: 40, id: 0, spin: 0, beta: 0.5, next: null };
     const f: CameraFollow = { x: 20, y: 0, vx: 0, vy: 0.7, tether };
     rig.update(f, 0, 0, 0);
     const calm = rig.viewHeight;
@@ -128,7 +128,7 @@ describe('TransitCamera', () => {
   it('holds still while the ship circles a resting body', () => {
     const rig = new TransitCamera(C_SU);
     rig.resize(ASPECT);
-    const tether = { x: 0, y: 0, ...still, ring: 25, id: 0, spin: 0, beta: 0.7 };
+    const tether = { x: 0, y: 0, ...still, ring: 25, id: 0, spin: 0, beta: 0.7, next: null };
     const f: CameraFollow = { x: 20, y: 0, vx: 0, vy: 0.7, tether };
     rig.update(f, 0, 0, 0);
     let far = 0;
@@ -165,5 +165,28 @@ describe('TransitCamera', () => {
     fly(rig, f, 200);
     rig.update(f, DT, 0.4, 1);
     expect(rig.camera.position.x).toBeCloseTo(5, 6);
+  });
+
+  it('shows the held ring and the next one together, clear of the panels', () => {
+    const t = { x: 5, y: 9, vx: 0, vy: 0, ring: 25, id: 0, spin: 1, beta: 0.8, next: null };
+    for (const [x, y] of [
+      [60, 90],
+      [-110, 40],
+      [10, 130],
+    ] as const) {
+      const next = { x: 5 + x, y: 9 + y, ring: 24 };
+      const p = framePair(t, next, 16 / 9);
+      for (const c of [
+        { x: 0, y: 0, ring: 25 },
+        { x, y, ring: 24 },
+      ]) {
+        expect(Math.abs(c.x - p.x) + c.ring).toBeLessThan((p.height / 2) * (16 / 9));
+        expect(c.y - p.y + c.ring).toBeLessThan(0.33 * p.height);
+        expect(c.y - p.y - c.ring).toBeGreaterThan(-0.38 * p.height);
+      }
+    }
+    // Too far away to fit: the held ring still is.
+    const far = framePair(t, { x: 5, y: 700, ring: 24 }, 16 / 9);
+    expect(25 + far.y).toBeLessThan(far.height / 2);
   });
 });
