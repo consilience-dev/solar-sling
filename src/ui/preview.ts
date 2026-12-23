@@ -1,6 +1,7 @@
 /** Dev-only page that shows one interface state over a busy, bright stand-in for the game. */
 import type { Overlay } from './context';
 import { createMockStore, mountUi, type UiStore } from './store';
+import { pushPickup, pushToast } from './toasts/queue';
 
 declare global {
   interface Window {
@@ -15,7 +16,32 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
   map: (s) => mode(s, 'map'),
   upgrade: (s) => mode(s, 'upgrade'),
   ending: (s) => mode(s, 'ending'),
-  'hud-transit': (s) => mode(s, 'transit'),
+  'hud-transit': (s) => {
+    pushToast(s, { kind: 'sling', text: 'PERFECT', detail: '+0.082', tone: 'good' });
+    pushPickup(s, 'scrap', 15);
+    pushToast(s, {
+      kind: 'crew',
+      text: 'Tight orbit, big smile. Hold on to your fries.',
+      speaker: 'pilot',
+    });
+    return mode(s, 'transit');
+  },
+  'hud-danger': (s) => {
+    s.hud.value = {
+      ...s.hud.value,
+      hull: 1,
+      snacks: 1.2,
+      fuel: 12,
+      heat: 0.86,
+      tetherHeat: 0.92,
+      dwPreview: -0.14,
+      parW: 2.1,
+      boost: 0,
+    };
+    pushToast(s, { kind: 'warning', text: 'Flare building', tone: 'bad' });
+    pushToast(s, { kind: 'warning', text: 'Hit an asteroid', detail: 'Hull 1', tone: 'bad' });
+    return mode(s, 'transit');
+  },
   'hud-cruise': (s) => {
     s.hud.value = {
       ...s.hud.value,

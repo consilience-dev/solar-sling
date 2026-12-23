@@ -34,9 +34,20 @@
   position: absolute;
   inset: 0;
 }
+/* Small numbers: the text face, whose digits share one width and whose zero has no slash. */
 .ui-num {
-  font-family: var(--font-display);
   font-variant-numeric: tabular-nums;
+}
+/* Headline numbers. Orbitron has no equal-width digits, so each one gets a cell. */
+.ui-bignum {
+  font-family: var(--font-display);
+  white-space: nowrap;
+}
+.ui-bignum i {
+  display: inline-block;
+  width: 0.86em;
+  font-style: normal;
+  text-align: center;
 }
 .ui-sr {
   position: absolute;
@@ -65,12 +76,13 @@
   position: absolute;
   inset: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: var(--edge-y) var(--edge-x);
   animation: ui-fade var(--t-med) ease-out;
 }
 .ui-screen--dim {
-  background: radial-gradient(ellipse at center, rgba(5, 5, 26, 0.45), rgba(5, 5, 26, 0.8));
+  background: radial-gradient(ellipse at center, rgba(38, 12, 104, 0.62), rgba(12, 4, 48, 0.86));
 }
 @keyframes ui-fade {
   from {
@@ -85,7 +97,7 @@
   max-height: 100%;
   padding: var(--s-6);
   border-radius: var(--r-lg);
-  background: var(--glass-strong);
+  background: var(--glass);
   box-shadow:
     inset 0 0 0 1px var(--c-line),
     inset 0 0 calc(28 * var(--u)) rgba(111, 242, 255, 0.06),
@@ -93,8 +105,7 @@
 }
 @supports (backdrop-filter: blur(1px)) {
   .ui-panel {
-    background: rgba(8, 8, 28, 0.7);
-    backdrop-filter: blur(14px) saturate(1.2);
+    backdrop-filter: blur(14px) saturate(1.6);
   }
 }
 .ui-heading {
