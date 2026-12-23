@@ -45,10 +45,13 @@ const TUNING = {
   stepSeconds: 22,
   /** Turn, rad, for which the card lets the player feel the spin before it asks for the release. */
   feelSweep: 2 * Math.PI,
+  /** No more than this share of the line's limit goes to that, so that a short line leaves time to let go. */
+  feelShare: 0.4,
   /** Pieces of loot that make a sweep. A shorter arc counts when it is swept whole. */
   sweepCount: 5,
-  /** Share of the line's limit after which letting go matters more than loot. */
-  lootUntil: 0.4,
+  /** Letting go matters more than loot after this turn, rad, or this share of the line's limit. */
+  lootSweep: 2.8 * Math.PI,
+  lootShare: 0.65,
   /** Real seconds a verdict stays on the card. */
   noteSeconds: 2.6,
   /** Seconds after the player's last steering before the navigator holds the course again. */
@@ -225,7 +228,7 @@ export class SwingLesson {
     if (this.step === 'swing')
       return {
         body: first.id,
-        minSweep: TUNING.feelSweep,
+        minSweep: this.feelSweep(s),
         radius: null,
         leave: (at) => this.passBearing(at, second),
       };
@@ -457,15 +460,20 @@ export class SwingLesson {
     );
   }
 
+  private feelSweep(s: TransitState): number {
+    return Math.min(TUNING.feelSweep, s.stats.maxTetherAngle * TUNING.feelShare);
+  }
+
   private line(s: TransitState): LessonLineId {
     const isTethered = s.mode === ShipMode.Tethered;
     switch (this.step) {
       case 'swing':
         if (!isTethered) return 'grab';
-        return s.tSweep < TUNING.feelSweep ? 'spin' : 'release';
+        return s.tSweep < this.feelSweep(s) ? 'spin' : 'release';
       case 'sweep': {
         if (!isTethered) return this.loot > 0 ? 'grabLoot' : 'grab';
-        const hasTime = s.tSweep < s.stats.maxTetherAngle * TUNING.lootUntil;
+        const limit = Math.min(TUNING.lootSweep, s.stats.maxTetherAngle * TUNING.lootShare);
+        const hasTime = s.tSweep < limit;
         return hasTime && !this.hasSwept ? 'reel' : 'releaseCore';
       }
       default:

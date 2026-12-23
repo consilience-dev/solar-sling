@@ -1,4 +1,4 @@
-import type { BalanceConfig, TransitInput, TransitState } from '@/contracts';
+import type { TransitInput, TransitState } from '@/contracts';
 import { DEFAULT_BALANCE, DT } from '@/contracts';
 import { homeSystem } from '@/gen/systems';
 import { SAMPLE_CONTEXT, sampleNode } from '@/gen/systems/testing';
@@ -9,13 +9,6 @@ import { createSeenStore, type SeenBackend } from './seen';
 import { createTutorialStore } from './store';
 
 export const sim = transit.transitSim;
-
-/** The numbers of feel pass 1 (plan item FB2). Use DEFAULT_BALANCE again once contracts carry them. */
-const BALANCE: BalanceConfig = {
-  ...DEFAULT_BALANCE,
-  transit: { ...DEFAULT_BALANCE.transit, reelAuto: 0.6, reelK: 0.9, windK: 0.6 },
-  ship: { ...DEFAULT_BALANCE.ship, maxTetherAngle: 7 * Math.PI },
-};
 
 /** Real seconds one tick takes when the game clock runs as fast as the app usually lets it. */
 export const TICK_SECONDS = DT / 1.5;
@@ -32,10 +25,10 @@ export function homeState(): TransitState {
   const spec = homeSystem({ ...sampleNode('sunlike', 1, 0), id: 0 }, SAMPLE_CONTEXT);
   const run = runLogic.createRun(
     { seed: 1, difficulty: 'main', length: 'snack', reason: 'hungry', daily: null },
-    BALANCE,
+    DEFAULT_BALANCE,
   );
   const lane = spec.entryLanes.findIndex((l) => l.label === 'centre');
-  return sim.create(spec, { lane, w: run.w }, run.stats, { ...run.res }, BALANCE);
+  return sim.create(spec, { lane, w: run.w }, run.stats, { ...run.res }, DEFAULT_BALANCE);
 }
 
 /** Decides the keys for one tick from what is on screen. */
