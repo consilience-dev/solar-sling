@@ -6,7 +6,7 @@ import { derive } from '@/core';
 import { Button, Panel, Screen } from '../../components/controls';
 import { HexNutIcon, StarIcon } from '../../components/icons';
 import { useStore } from '../../context';
-import { Backdrop } from './backdrop';
+import { Backdrop } from '../../paint/backdrop';
 import { canBuy, OfferCard } from './card';
 import { type Remark, remarkOn } from './remarks';
 import { doggyBag } from './state';

@@ -14,6 +14,7 @@ import { makeRng } from '@/core/prng';
 import { PALETTES } from '../core/palettes';
 import { TIERS } from '../core/quality';
 import type { RenderContext } from '../core/types';
+import { bendShare, sharedBeta } from './approach';
 import puffFrag from './glsl/puff.frag.glsl?raw';
 import puffVert from './glsl/puff.vert.glsl?raw';
 import type { CruisePose } from './pose';
@@ -29,7 +30,7 @@ const TUNING = {
   spread: 0.78,
 };
 
-const LAYOUT = { iPuff: 4, iLook: 4, iCloud: 4 } as const;
+const LAYOUT = { iPuff: 4, iLook: 4, iCloud: 4, iBeta: 1 } as const;
 
 /** Dust and dark clouds: soft pieces sorted back to front, one draw call for the whole leg. */
 export class CruiseClouds {
@@ -40,12 +41,14 @@ export class CruiseClouds {
   private readonly order: number[];
   private readonly depth: Float32Array;
   private readonly ship = { value: new Vector3() };
+  private readonly clouds: readonly Cloud[];
   private readonly stops: ReadonlyArray<readonly [Color, Color, Color]>;
 
   constructor(ctx: RenderContext, leg: LegSpec) {
     const clouds = leg.hazards.filter(
       (h): h is Cloud => h.kind === 'dust' || h.kind === 'darkCloud',
     );
+    this.clouds = clouds;
     const each = Math.max(
       TUNING.minPuffs,
       Math.round(TUNING.puffsPerCloud * Math.min(1, TIERS[ctx.quality.tier].particles)),
@@ -55,6 +58,7 @@ export class CruiseClouds {
       iPuff: new Float32Array(this.count * 4),
       iLook: new Float32Array(this.count * 4),
       iCloud: new Float32Array(this.count * 4),
+      iBeta: new Float32Array(this.count),
     };
     const rng = makeRng(leg.seed).fork('cruise-clouds');
     clouds.forEach((h, c) => {
@@ -119,11 +123,16 @@ export class CruiseClouds {
     this.object.visible = this.count > 0;
   }
 
-  update(pose: CruisePose, camera: PerspectiveCamera): void {
+  update(pose: CruisePose, camera: PerspectiveCamera, speed: number): void {
     if (this.count === 0) return;
     this.ship.value.copy(pose.position);
     for (const [a, b, out] of this.stops) out.lerpColors(a, b, pose.progress);
-    const { iPuff } = this.source;
+    const { iPuff, iBeta } = this.source;
+    const each = this.count / this.clouds.length;
+    this.clouds.forEach((h, c) => {
+      const beta = sharedBeta(pose.beta, bendShare(pose, -h.z, speed));
+      iBeta.fill(beta, c * each, (c + 1) * each);
+    });
     const eye = camera.position;
     for (let i = 0; i < this.count; i++) {
       const dx = iPuff[i * 4]! - eye.x;
@@ -136,9 +145,10 @@ export class CruiseClouds {
       const attribute = this.object.geometry.getAttribute(name) as InstancedBufferAttribute;
       const out = attribute.array as Float32Array;
       const src = this.source[name];
+      const size = LAYOUT[name];
       for (let i = 0; i < this.count; i++) {
-        const from = this.order[i]! * 4;
-        for (let c = 0; c < 4; c++) out[i * 4 + c] = src[from + c]!;
+        const from = this.order[i]! * size;
+        for (let c = 0; c < size; c++) out[i * size + c] = src[from + c]!;
       }
       attribute.needsUpdate = true;
     }

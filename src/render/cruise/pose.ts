@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import type { CruiseHazard, CruiseState } from '@/contracts';
+import { C_CU, type CruiseHazard, type CruiseState } from '@/contracts';
 
 /** Ship state interpolated between two sim ticks, in world axes: sim (x, y, z) is world (x, y, -z). */
 export interface CruisePose {
@@ -51,6 +51,12 @@ export function interpolatePose(
   out.progress = Math.min(1, Math.max(0, z / curr.leg.length));
   out.t = lerp(prev.t, curr.t, alpha);
   return out;
+}
+
+/** Forward speed in cu per sim second. */
+export function simSpeedOf(s: CruiseState, beta: number): number {
+  const { speedFloor } = s.balance.cruise;
+  return C_CU * (speedFloor + (1 - speedFloor) * beta);
 }
 
 /** Where a hazard is after `t` seconds, in sim axes. Debris and rogue bodies may drift. */

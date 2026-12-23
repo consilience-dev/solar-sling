@@ -9,8 +9,9 @@ import { Button, Panel, Screen } from '../../components/controls';
 import { MEDAL_NAMES, type Medal, MedalIcon, MedalStar } from '../../components/medal';
 import { useStore } from '../../context';
 import { formatBeta, formatDw, formatGamma, formatInt, formatLy, formatStock } from '../../format';
+import { Backdrop } from '../../paint/backdrop';
 import { lessonOf } from './lesson';
-import { type Ending, paintEnding } from './scenes';
+import { type Ending, paintEnding, paletteOf } from './scenes';
 import { scoreLines } from './score';
 import { shareText } from './share';
 import { bests, type Seat, seat, type Table, tally } from './state';
@@ -271,7 +272,8 @@ export function EndingScreen() {
       }),
     );
   return (
-    <Screen label={LABEL} dim class="ending">
+    <Screen label={LABEL} class="ending">
+      <Backdrop palette={paletteOf(ending)} seed={seed} />
       <div class="ending-page" data-ending={ending} data-interactive>
         <div class="ending-story">
           <Scene ending={ending} table={seat.value?.table ?? 'booth'} />

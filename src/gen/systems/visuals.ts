@@ -1,6 +1,5 @@
 import type { Rng } from '@/contracts/core-api';
-import type { RegionId } from '@/contracts/galaxy';
-import type { BackdropSpec, PaletteId, PlanetVisual, StarVisual } from '@/contracts/system';
+import type { PlanetVisual, StarVisual } from '@/contracts/system';
 import { lerp } from '@/core';
 import { type PlanetClass, type Range, TABLES } from './tables';
 
@@ -55,28 +54,5 @@ export function planetVisual(rng: Rng, cls: PlanetClass): PlanetVisual {
       : null,
     axisTilt: rng.range(...planet.axisTilt),
     cityLights: cls === 'terran' && rng.chance(planet.cityLightsChance),
-  };
-}
-
-/** Backdrop in the region's colours. `main` overrides the primary palette. */
-export function backdropFor(region: RegionId, rng: Rng, main?: PaletteId): BackdropSpec {
-  const t = TABLES.backdrop;
-  const r = t.regions[region];
-  let palette = main ?? r.main;
-  let accent = rng.chance(t.altAccentChance) ? r.alt : r.accent;
-  if (!main && rng.chance(t.swapChance)) [palette, accent] = [accent, palette];
-  if (accent === palette) accent = r.main === palette ? r.alt : r.main;
-  const depth = TABLES.regionOrder.indexOf(region) / (TABLES.regionOrder.length - 1);
-  const features = [...r.features];
-  for (const extra of t.extras) {
-    if (rng.chance(t.extraChance) && !features.includes(extra)) features.push(extra);
-  }
-  return {
-    palette,
-    accent,
-    seed: rng.u32(),
-    nebulaDensity: rng.range(...t.nebulaDensity),
-    starDensity: lerp(...t.starDensity, depth),
-    features,
   };
 }

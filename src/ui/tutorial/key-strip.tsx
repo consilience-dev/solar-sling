@@ -43,7 +43,7 @@ const noSkip = () => {};
  * or after a few seconds. The title and the ending unmount it, so each run starts afresh.
  */
 export function KeyStrip() {
-  const { mode, paused, tutorial } = useStore();
+  const { mode, paused, tutorial, choosingLane } = useStore();
   const device = useDevice(noSkip);
   const shown = useRef(new Set<StripMode>());
   const active = useSignal<StripMode | null>(null);
@@ -98,7 +98,7 @@ export function KeyStrip() {
     return names.length > 0 ? [{ control, before, after, names }] : [];
   });
   return (
-    <p class={`key-strip ${active.value === current ? 'is-on' : ''}`}>
+    <p class={`key-strip ${active.value === current && !choosingLane?.value ? 'is-on' : ''}`}>
       {items.map(({ control, before, after, names }) => (
         <span key={control}>
           {before && `${before} `}

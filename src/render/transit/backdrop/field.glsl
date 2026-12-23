@@ -45,7 +45,7 @@ float darkMass(vec2 p, vec2 w1, vec2 w2) {
   across += lean * 1.6 * along * along / (0.3 + abs(along));
   float t = max(along, 0.0);
   bool floating = uSubject2.x < 0.5;
-  float girth = uSubject.z * (1.0 - (0.15 + 0.7 * abs(lean)) * exp(-pow((t - 1.9 * uSubject.z) / (0.8 * uSubject.z), 2.0)));
+  float girth = uSubject.z * (1.0 - (0.22 + 0.35 * abs(lean)) * exp(-pow((t - 1.9 * uSubject.z) / (0.8 * uSubject.z), 2.0)));
   float past = min(along, 0.0);
   if (floating) {
     // A free globule: a long body that thins to a frayed tail.

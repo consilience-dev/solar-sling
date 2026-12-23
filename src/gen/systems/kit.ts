@@ -21,9 +21,10 @@ import type {
 import { C_SU } from '@/contracts/units';
 import { atan2, atanh, clamp, lerp, PI, TAU, tanh, wrapPi } from '@/core';
 import { orbitBeta, radialExtent } from './rails';
+import { backdropFor } from './sky';
 import { type PlanetClass, TABLES } from './tables';
 import type { GenParams } from './types';
-import { backdropFor, planetVisual, starVisual } from './visuals';
+import { planetVisual, starVisual } from './visuals';
 
 export { backdropFor, planetVisual, starVisual, TABLES };
 
@@ -45,7 +46,12 @@ export function createDraft(
   rng: Rng,
   p: GenParams,
   archetype: ArchetypeId,
-  opts: { radius: number; palette?: PaletteId; dir?: 1 | -1 },
+  opts: {
+    radius: number;
+    /** @deprecated Has no effect: the sky depends on the node alone. Set `SKY.palettes` in sky.ts. */
+    palette?: PaletteId;
+    dir?: 1 | -1;
+  },
 ): Draft {
   return {
     p,
@@ -63,7 +69,7 @@ export function createDraft(
     hazards: [],
     pickups: [],
     dock: null,
-    backdrop: backdropFor(p.node.region, rng.fork('backdrop'), opts.palette),
+    backdrop: backdropFor(p.node),
     dwPar: p.dwPar,
   };
 }

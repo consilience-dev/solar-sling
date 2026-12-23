@@ -1,17 +1,17 @@
 /**
- * Two black holes whirling around each other. Everything that matters turns with the pair:
+ * Two black holes whirling around each other, and chains of rocks and wrecks that lead to them.
  *
- * - The safe line: from the centre lane, one swing around the hole that is running coreward.
- * - The expert line: a figure-eight, around one hole and then around the other the opposite way.
- * - The way out: both outer lanes pass far outside the holes' anchor rings. In the port lane a boulder
- *   with an anchor of its own waits, to turn back toward the holes for those who dare.
- *
- * When everything turns counter-clockwise the east side gains speed and the west side loses it.
+ * - The outer chain runs round the outside: slow, safe, small gains.
+ * - The inner chain dives to the edge of the holes' rings. From there the expert line is a
+ *   figure-eight, around one hole and then around the other the opposite way: the biggest swings of
+ *   the system, taken in the hot discs.
+ * - The centre lane passes between the holes for a ship at par that does nothing.
  */
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { SHIP_RADIUS_SU } from '@/contracts/units';
-import { atanh, clamp, lerp, makeRng, PI, TAU } from '@/core';
+import { clamp, lerp, makeRng, PI, TAU, tanh } from '@/core';
+import { type Cast, castChains, chainPickups } from './cast';
 import { laneIsClear } from './checks';
 import {
   addBody,
@@ -25,13 +25,12 @@ import {
   type Draft,
   entryLanes,
   finish,
-  gainTarget,
+  gainUnit,
   type LooseBody,
   makeBarycentre,
   makeCompact,
   parEntryW,
   parTime,
-  sizeToPar,
   starName,
   TABLES,
 } from './kit';
@@ -42,12 +41,26 @@ import {
   type HarvestArc,
   harvestArcs,
   lootBudget,
-  trailSpots,
+  sprinklePickups,
 } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
-  stageRadius: [520, 620] as const,
+  /** Small, so that the inner chain ends within reach of the holes. At 550 su a steady pilot never got there. */
+  stageRadius: [430, 480] as const,
+  /**
+   * The small bodies offer as much as those of any plain system: `chains` steps of par, whatever the map
+   * promises here. The holes come on top, as the risky prize. The lighter one gives the biggest swing
+   * the rules allow, in steps of par times the promised boost.
+   */
+  gain: { chains: 2, lighterHole: 0.7 },
+  /** What survives this close to two black holes: rocks, wrecks and a few battered planets. */
+  cast: { asteroid: 5, wreck: 2, comet: 2, planet: 2 } satisfies Cast,
+  planets: ['lava', 'rocky', 'ice'] as const,
+  /** Small bodies per chain besides the gates: with those and the two holes, 14 at most. */
+  chains: { outer: [4, 4], inner: [3, 5] } as const,
+  /** Clear space between the holes' rings, or the rubble, and the lowest chain body's ring. */
+  chainGap: 6,
   /** Distance between the holes at tier 0 and tier 1, and its spread. */
   separation: [98, 66] as const,
   separationSpread: 4,
@@ -58,7 +71,7 @@ const TUNING = {
   /** Anchor ring in horizon radii. A lone hole has 9; here each hole keeps its own half. */
   ring: 5,
   /** The hot disc and its heat end here, in horizon radii, well inside the ring. */
-  disk: 4,
+  disk: 3.2,
   massPerHorizon: 5,
   spin: [0.5, 0.9] as const,
   /** Top speed of the lighter hole at tier 0 and tier 1. */
@@ -77,40 +90,26 @@ const TUNING = {
   ripples: { wavelength: [90, 140] as const, deflectionDeg: [2.3, 3.7] as const },
   rubble: {
     most: 2,
-    /** Orbit, clear of the holes on the inside and of the outer lanes on the outside. */
-    fromRings: 30,
-    fromLane: 45,
+    /** Orbit: this far outside the holes' rings, between them and the chains. */
+    fromRings: 20,
     /** Kepler would send rubble round at half the speed of light, too fast to dodge. This stretches its period. */
     slowdown: 2.2,
     rocks: [3, 5] as const,
     rockRadius: [1.4, 2.6] as const,
     /** Rocks sit this far inside or outside the pickup they guard. */
     offset: [8, 14] as const,
+    /** How far a clump may stray from an even spread around the orbit, rad. */
+    scatter: 0.5,
     /** Length of a clump along its orbit, su. */
     length: 34,
     tint: ['#8d7f96', '#a08672', '#74808f'] as const,
   },
-  boulder: {
-    radius: [3.4, 4.6] as const,
-    /**
-     * Orbit as a multiple of the lane's distance from the centre. Just inside the lane, so the ring
-     * crosses it but the boulder never does: safe at any speed.
-     */
-    orbit: [0.94, 0.97] as const,
-  },
   loot: {
-    /** Closest arc to a hole, in horizon radii: outside the photon sphere at 1.5, deep in the hot disc. */
-    innermost: 2.2,
-    /** Worth of the boulder's arcs next to those of the holes. Safe swings pay less. */
-    boulderWeight: 0.5,
-    /** Share of the fuel on the line that leads out, and how far beside the hole it starts, in rings. */
-    lineShare: 0.3,
-    lineOffset: 0.62,
+    /** Closest arc to a hole, in horizon radii: inside the hot disc, where only the player's own reel goes. */
+    innermost: 2.7,
+    /** Share of the fuel and scrap on the arcs around the holes. The chains have the rest. */
+    holeShare: 0.45,
     clearance: 1.5,
-    /** Distance between the two prizes in a rubble clump, su. */
-    beside: 7,
-    trailStep: 19,
-    trailStart: 20,
   },
   fallback: {
     radius: 570,
@@ -120,7 +119,8 @@ const TUNING = {
     spin: 0.7,
     wavelength: 115,
     deflectionDeg: 3,
-    boulderOrbit: 0.97,
+    /** Just inside the port lane, so its ring crosses the lane and the boulder never does. */
+    boulder: { radius: 4, orbit: 0.97 },
   },
 };
 
@@ -136,8 +136,6 @@ interface Shape {
   aim: number;
   wavelength: number;
   deflectionDeg: number;
-  /** Boulder orbit as a multiple of the outer lane's distance from the centre. */
-  boulderOrbit: number;
 }
 
 function hole(rng: Rng, name: string, horizon: number, spin: number, sense: 1 | -1): LooseBody {
@@ -166,7 +164,8 @@ function addHoles(d: Draft, rng: Rng, s: Shape): { holes: Pair; order: Pair } {
   const buoy = addBody(d, makeBarycentre(rng, `${d.name} buoy`));
   const horizons = (s.separation * (1 - s.ringGap)) / TUNING.ring;
   const heavy = horizons / (1 + s.ratio);
-  const top = lerp(...TUNING.topBeta, d.tier);
+  const limit = tanh(TUNING.gain.lighterHole * gainUnit(p));
+  const top = Math.min(limit, lerp(...TUNING.topBeta, d.tier));
   const holes = addPair(
     d,
     hole(rng, starName(d.name, 0), heavy, s.spin, d.dir),
@@ -178,7 +177,6 @@ function addHoles(d: Draft, rng: Rng, s: Shape): { holes: Pair; order: Pair } {
       angle: 0,
     },
   );
-  sizeToPar(d.bodies, Math.min(gainTarget(p), atanh(top) + atanh(s.ratio * top)));
   // Written for a counter-clockwise pair. Mirrored otherwise, so that bodies run coreward in the west.
   const [first, second] = s.heavyFirst ? holes : [holes[1], holes[0]];
   aimBody(first, d.dir > 0 ? s.aim : PI - s.aim, parTime(p, d.radius));
@@ -231,30 +229,28 @@ function rubblePeriod([heavy, light]: Pair, a: number): number {
   return TUNING.rubble.slowdown * heavy.orbit!.period * ratio * Math.sqrt(ratio);
 }
 
-/** Something to swing around for a ship that takes the quiet lane, which is the default one. */
-function addBoulder(d: Draft, rng: Rng, holes: Pair, share: number): BodySpec {
-  const t = TUNING.boulder;
+/** How far the holes reach from the centre, rings included. */
+const reachOf = (holes: Pair): number =>
+  Math.max(...holes.map((h) => h.orbit!.a + h.anchor!.ringRadius));
+
+/** Something to swing around in the quiet lane, for the fixed layout. */
+function addBoulder(d: Draft, rng: Rng, holes: Pair): void {
+  const t = TUNING.fallback.boulder;
   const lane = entryLanes(d.radius)[0]!.offset;
-  const a = Math.abs(lane) * share;
-  const body = rock(d, rng, 'boulder', t.radius);
+  const a = Math.abs(lane) * t.orbit;
+  const body = rock(d, rng, 'boulder', [t.radius, t.radius]);
   body.anchor = anchorFor('planet', body.radius);
   const orbit = { ...circular(a, 1, 0, d.dir), period: rubblePeriod(holes, a) };
-  const boulder = addBody(d, body, -1, orbit);
-  aimAtLane(d, rng, boulder, lane, 1);
-  return boulder;
+  aimAtLane(d, rng, addBody(d, body, -1, orbit), lane, 1);
 }
 
 function addRubble(d: Draft, rng: Rng, holes: Pair, count: number): Clump[] {
   const t = TUNING.rubble;
-  const [, light] = holes;
-  const inner = light.orbit!.a + light.anchor!.ringRadius + t.fromRings;
-  const outer = TABLES.stage.laneOffset * d.radius - t.fromLane;
-  if (inner > outer) return [];
-  const a = rng.range(inner, outer);
+  const a = reachOf(holes) + t.fromRings;
   const period = rubblePeriod(holes, a);
   const first = rng.range(0, TAU);
   return Array.from({ length: count }, (_, c) => {
-    const angle = first + (TAU * c) / count + rng.range(-0.5, 0.5);
+    const angle = first + (TAU * c) / count + rng.range(-t.scatter, t.scatter);
     const rocks = rng.int(...t.rocks);
     for (let i = 0; i < rocks; i++) {
       const at = a + (i % 2 ? 1 : -1) * rng.range(...t.offset);
@@ -277,79 +273,78 @@ function mirrored(arc: HarvestArc): HarvestArc {
 
 /**
  * Harvest arcs draw the figure-eight: fuel around the first hole, scrap around the second one, where
- * the ship turns the other way. The boulder has a little scrap for those who stay out. Exotic matter
- * waits where the two rings meet and in the rubble, snack pods at the ends of the innermost arcs.
+ * the ship turns the other way. Exotic matter comes whole and waits where the two rings meet, snack pods
+ * at the ends of the holes' innermost arcs, scrap in the rubble. The rest goes along the chains.
  */
 function addLoot(
   d: Draft,
   rng: Rng,
   { holes, order }: { holes: Pair; order: Pair },
-  boulder: BodySpec,
   clumps: readonly Clump[],
 ): void {
   const t = TUNING.loot;
   const budget = lootBudget(d.p);
-  const [heavy, light] = holes;
+  const [heavy] = holes;
   const around = (h: BodySpec) => harvestArcs(d, rng, h, { least: t.innermost * h.radius });
   const first = around(order[0]);
   const second = around(order[1]).map(mirrored);
-  const quiet = harvestArcs(d, rng, boulder).map((arc) => ({
-    ...arc,
-    weight: arc.weight * t.boulderWeight,
-  }));
-  /** True when a body on a circle around the centre never sweeps over this distance from it. */
-  const clears = (b: BodySpec, r: number) =>
-    Math.abs(r - b.orbit!.a) > b.radius + SHIP_RADIUS_SU + t.clearance;
+  fillArcs(d, first, { fuel: budget.fuel! * t.holeShare }, () => ['fuel']);
+  fillArcs(d, second, { scrap: budget.scrap! * t.holeShare }, () => ['scrap']);
 
-  // A line running coreward from the outside of the first hole, where a good release leads.
-  const lineFuel = budget.fuel! * t.lineShare;
-  const wanted = rng.int(...TABLES.pickups.trailCount);
-  const reach = light.orbit!.a + light.anchor!.ringRadius * t.lineOffset;
-  const line = trailSpots(d.dir * reach, reach + t.trailStart, t.trailStep, 2 * wanted)
-    .filter(({ r }) => d.bodies.every((b) => !b.orbit || clears(b, r)))
-    .slice(0, wanted);
-  for (const spot of line) addPickup(d, 'fuel', lineFuel / line.length, spot);
-
-  fillArcs(d, first, { fuel: budget.fuel! - (line.length ? lineFuel : 0) }, () => ['fuel']);
-  fillArcs(d, [...second, ...quiet], { scrap: budget.scrap! }, () => ['scrap']);
-
-  const inRubble = (kind: 'exotic' | 'snacks', amount: number, { a, angle, angVel }: Clump) =>
-    addPickup(d, kind, amount, { body: -1, r: a, angle0: angle, angVel });
   // The rings meet where the figure-eight crosses itself: the most dangerous spot. It turns with the
   // pair. In the frame of the pair the heavy hole is on the +x side.
   if (budget.exotic) {
     const cross = heavy.orbit!.a - heavy.anchor!.ringRadius;
-    const share = clumps.length ? 0.5 : 1;
-    addPickup(d, 'exotic', budget.exotic * share, {
+    const clears = (b: BodySpec) =>
+      Math.abs(Math.abs(cross) - b.orbit!.a) > b.radius + SHIP_RADIUS_SU + t.clearance;
+    addPickup(d, 'exotic', budget.exotic, {
       body: -1,
-      r: holes.every((h) => clears(h, Math.abs(cross))) ? Math.abs(cross) : 0,
+      r: holes.every(clears) ? Math.abs(cross) : 0,
       angle0: heavy.orbit!.dir * heavy.orbit!.meanAnomaly0 + (cross < 0 ? PI : 0),
       angVel: angularSpeed(heavy.orbit!),
     });
-    for (const c of clumps) inRubble('exotic', (budget.exotic * (1 - share)) / clumps.length, c);
+  }
+  // One big piece of scrap in the middle of each clump.
+  for (const { a, angle, angVel } of clumps) {
+    addPickup(d, 'scrap', TABLES.loot.piece.scrap, { body: -1, r: a, angle0: angle, angVel });
   }
 
+  const ends = [second[0], first[0]].filter((arc) => arc !== undefined);
   const [snacks, snack] = portions(budget.snacks!, 'snacks');
-  const pods = Array.from({ length: snacks }, () => ['snacks', snack] as const);
-  // One in each clump of rubble, the rest close to the holes.
-  for (const c of clumps) {
-    if (pods.length > 1)
-      inRubble('snacks', pods.pop()![1], { ...c, angle: c.angle + t.beside / c.a });
-  }
-  addPrizes(d, [second[0]!, first[0]!], pods);
-
-  if (rng.chance(TABLES.loot.hullChance)) addPickup(d, 'hull', TABLES.loot.hull, quiet[0]!.beyond);
+  addPrizes(
+    d,
+    ends,
+    Array.from({ length: snacks }, () => ['snacks', snack] as const),
+  );
 }
 
-function build(rng: Rng, p: GenParams, s: Shape, clumps: number): SystemSpec {
+/** Null when the stage has no room for the chains. With `bare` it does without them. */
+function build(rng: Rng, p: GenParams, s: Shape, clumps: number, bare = false): SystemSpec | null {
+  const t = TUNING;
   const d = createDraft(rng, p, 'binaryBlackHole', {
     radius: s.radius,
     palette: 'abyss',
     dir: s.dir,
   });
   const pair = addHoles(d, rng, s);
-  const boulder = addBoulder(d, rng, pair.holes, s.boulderOrbit);
-  addLoot(d, rng, pair, boulder, addRubble(d, rng, pair.holes, clumps));
+  const rubble = addRubble(d, rng, pair.holes, clumps);
+  const edge = reachOf(pair.holes);
+  const least = rubble.length ? edge + t.rubble.fromRings + t.rubble.offset[1] : edge;
+  const chains = bare
+    ? null
+    : castChains(d, rng, {
+        least: least + t.chainGap,
+        cast: t.cast,
+        classes: t.planets,
+        outer: t.chains.outer,
+        inner: t.chains.inner,
+        gain: t.gain.chains / Math.max(1, p.node.boostFactor),
+      });
+  if (!chains && !bare) return null;
+  if (!chains) addBoulder(d, rng, pair.holes);
+  addLoot(d, rng, pair, rubble);
+  if (chains) chainPickups(rng, d, chains, lootBudget(p));
+  else sprinklePickups(rng, d, lootBudget(p));
   return finish(d);
 }
 
@@ -388,26 +383,29 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
     aim: 0,
     wavelength: rng.range(...t.ripples.wavelength),
     deflectionDeg: rng.range(...t.ripples.deflectionDeg),
-    boulderOrbit: rng.range(...t.boulder.orbit),
   };
   const clumps = rng.int(0, t.rubble.most);
-  let spec: SystemSpec;
-  let tries = 0;
-  do {
+  let last: SystemSpec | null = null;
+  for (let i = 0; i < t.aim.tries; i++) {
     shape.aim = aimAngle(p) + rng.range(-t.aim.jitter, t.aim.jitter);
-    spec = build(rng.fork(tries), p, shape, clumps);
-  } while (!middleIsOpen(spec, p) && ++tries < t.aim.tries);
-  return spec;
+    const spec = build(rng.fork(i), p, shape, clumps);
+    if (spec && middleIsOpen(spec, p)) return spec;
+    last = spec ?? last;
+  }
+  return last ?? fallback(p);
 }
+
+const fallback = (p: GenParams): SystemSpec =>
+  build(
+    makeRng(p.node.seed),
+    p,
+    { ...TUNING.fallback, dir: 1, heavyFirst: true, aim: aimAngle(p) },
+    0,
+    true,
+  )!;
 
 export const binaryBlackHole: ArchetypeDef = {
   id: 'binaryBlackHole',
   generate,
-  fallback: (p) =>
-    build(
-      makeRng(p.node.seed),
-      p,
-      { ...TUNING.fallback, dir: 1, heavyFirst: true, aim: aimAngle(p) },
-      0,
-    ),
+  fallback,
 };

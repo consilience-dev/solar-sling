@@ -2,7 +2,7 @@ import { DT } from '@/contracts';
 
 const TUNING = {
   /** Beyond this many ticks in one frame time is dropped, so a slow machine slows down instead of spiralling. */
-  maxTicksPerFrame: 8,
+  maxTicksPerFrame: 24,
   hitStopSeconds: 0.06,
   stretchScale: 0.8,
   stretchSeconds: 0.3,
@@ -15,6 +15,8 @@ const EPSILON = DT * 1e-6;
 export class FixedLoop {
   /** Assist setting, 0.7 to 1. */
   gameSpeed = 1;
+  /** Simulated seconds per second, set by the game before each frame. */
+  pace = 1;
   private accumulator = 0;
   private hitStopLeft = 0;
   private stretchLeft = 0;
@@ -63,6 +65,6 @@ export class FixedLoop {
     const running = dt - frozen;
     const slow = Math.min(running, this.stretchLeft);
     this.stretchLeft -= slow;
-    return (running - slow + slow * TUNING.stretchScale) * this.gameSpeed;
+    return (running - slow + slow * TUNING.stretchScale) * this.gameSpeed * this.pace;
   }
 }

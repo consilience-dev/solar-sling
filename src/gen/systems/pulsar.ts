@@ -14,6 +14,7 @@ import { atan2, hypot, lerp, makeRng, PI, TAU, tanh, wrapPi } from '@/core';
 import { transitSim } from '@/sim/transit';
 import { type Cast, castChains, chainPickups } from './cast';
 import { type Chains, passBeside } from './chains';
+import { type CheckOptions, chainFallback } from './checks';
 import {
   addBody,
   circular,
@@ -31,7 +32,6 @@ import {
 } from './kit';
 import {
   between,
-  chainFallback,
   laneOffset,
   meetInLanes,
   pickDir,
@@ -300,8 +300,15 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   return fallback(p);
 }
 
+const CHECKS: CheckOptions = { idleShipLives: true };
+
 const fallback = (p: GenParams): SystemSpec =>
-  chainFallback(p, (rng, q) => layOut(rng, q, false), plain);
+  chainFallback(
+    p,
+    CHECKS,
+    (rng, q) => layOut(rng, q, false) ?? plain(q),
+    () => plain(p),
+  );
 
 /** Two planets on fixed orbits. The outer one meets the default lane. */
 function plain(p: GenParams): SystemSpec {
@@ -329,7 +336,7 @@ function plain(p: GenParams): SystemSpec {
 
 export const pulsar: ArchetypeDef = {
   id: 'pulsar',
-  checks: { idleShipLives: true },
+  checks: CHECKS,
   generate,
   fallback,
 };

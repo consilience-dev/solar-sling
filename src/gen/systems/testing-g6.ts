@@ -7,7 +7,7 @@ import { hypot } from '@/core';
 import { transitSim } from '@/sim/transit';
 
 const COAST = { anchor: false, steer: 0, boost: false };
-const HOLD = { anchor: true, steer: 0, boost: false };
+export const HOLD = { anchor: true, steer: 0, boost: false };
 const MAX_TICKS = 120 / DT;
 
 export function enter(spec: SystemSpec, lane: number, w: number): TransitState {
@@ -58,6 +58,8 @@ export interface SearchOptions {
   beam?: number;
   /** Only plans that go to a different body every time, turning the other way: figure-eights. */
   eights?: boolean;
+  /** Swing around these bodies only. The ship drifts past all others. */
+  only?: readonly number[];
   /** Stop at the first plan that gains this much. */
   enough?: number;
   /**
@@ -70,12 +72,12 @@ export interface SearchOptions {
 const LOOK_AHEAD = { from: 0.2, to: 3, step: 0.1 };
 
 /** True when flying straight on takes the ship into some anchor ring soon. */
-function meetsBody(s: TransitState, except: number): boolean {
+function meetsBody(s: TransitState, except: number, only?: readonly number[]): boolean {
   const slow = C_SU / Math.sqrt(1 + s.px * s.px + s.py * s.py);
   const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
   for (let dt = LOOK_AHEAD.from; dt < LOOK_AHEAD.to; dt += LOOK_AHEAD.step) {
     for (const b of s.spec.bodies) {
-      if (!b.anchor || b.id === except) continue;
+      if (!b.anchor || b.id === except || !(only?.includes(b.id) ?? true)) continue;
       transitSim.bodyState(s.spec, b.id, s.t + dt, at);
       const gap = hypot(s.x + slow * s.px * dt - at.x, s.y + slow * s.py * dt - at.y);
       if (gap < b.anchor.ringRadius && gap > b.anchor.minRadius) return true;
@@ -106,7 +108,8 @@ export function searchPlans(
         transitSim.step(probe, HOLD);
         const body = probe.tBody;
         const swaps = !o.eights || (body !== bodies.at(-1) && probe.tDir !== turn);
-        if (probe.tethers > s.tethers && swaps) {
+        const wanted = o.only?.includes(body) ?? true;
+        if (probe.tethers > s.tethers && swaps && wanted) {
           const { tDir } = probe;
           const held = transitSim.clone(probe);
           for (let k = 0; held.outcome === null; k++) {
@@ -143,7 +146,7 @@ export function searchPlans(
     front = [];
     for (const n of next) {
       if (front.length >= (o.beam ?? 12)) break;
-      if (meetsBody(n.s, o.eights ? n.bodies.at(-1)! : -1)) front.push(n);
+      if (meetsBody(n.s, o.eights ? n.bodies.at(-1)! : -1, o.only)) front.push(n);
     }
   }
   return plans;

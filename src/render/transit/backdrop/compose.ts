@@ -3,7 +3,7 @@ import { derive, makeRng } from '@/core/prng';
 import type { SkySpec } from './place-types';
 import { describePlace, type Place, type StarSpot, starPlacer } from './places';
 
-export { type SkySubject, skySubject } from './places';
+export { isYoungCluster, type SkySubject, skySubject } from './places';
 
 /**
  * Backdrop units: 1 = the height of the view at the reference zoom, origin at the stage centre.

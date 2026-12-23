@@ -120,11 +120,6 @@ function dentHull(run: RunState): void {
   if (run.res.hull > 1) run.res.hull -= 1;
 }
 
-/** Raises the boost charges to at least `charges`, as far as the ship has room. It never takes any away. */
-function refillBoost(run: RunState, charges: number): void {
-  run.res.boost = Math.max(run.res.boost, Math.min(charges, run.stats.maxBoost));
-}
-
 export function createRun(config: RunConfig, balance: BalanceConfig): RunState {
   const upgrades = Object.fromEntries(UPGRADE_IDS.map((id) => [id, 0])) as Record<
     UpgradeId,
@@ -276,6 +271,11 @@ export function laneChoiceAllowed(run: RunState): boolean {
 export function entryRapidity(run: RunState, balance: BalanceConfig): number {
   const tailwind = run.perks.includes('tailwind') ? PERK_TUNING.tailwindDw : 0;
   return Math.min(balance.run.maxW, run.w + tailwind);
+}
+
+/** Every stage starts with some boosts in hand, so spending them in the last one is never a mistake. */
+function refillBoost(run: RunState, least: number): void {
+  run.res.boost = Math.max(run.res.boost, Math.min(least, run.stats.maxBoost));
 }
 
 /**

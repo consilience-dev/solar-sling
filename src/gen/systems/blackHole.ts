@@ -12,6 +12,7 @@ import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { makeRng, TAU } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
 import { chainGain, passBeside } from './chains';
+import { type CheckOptions, chainFallback } from './checks';
 import {
   addBody,
   addPair,
@@ -33,7 +34,6 @@ import {
 } from './kit';
 import {
   between,
-  chainFallback,
   laneOffset,
   meetInLanes,
   pieces,
@@ -246,8 +246,15 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   return spec ?? fallback(p);
 }
 
+const CHECKS: CheckOptions = { idleShipLives: true };
+
 const fallback = (p: GenParams): SystemSpec =>
-  chainFallback(p, (rng, q) => layOut(rng, q, false), plain);
+  chainFallback(
+    p,
+    CHECKS,
+    (rng, q) => layOut(rng, q, false) ?? plain(q),
+    () => plain(p),
+  );
 
 function plain(p: GenParams): SystemSpec {
   const f = TUNING.fallback;
@@ -275,7 +282,7 @@ function plain(p: GenParams): SystemSpec {
 
 export const blackHole: ArchetypeDef = {
   id: 'blackHole',
-  checks: { idleShipLives: true },
+  checks: CHECKS,
   generate,
   fallback,
 };

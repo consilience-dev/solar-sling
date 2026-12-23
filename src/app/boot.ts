@@ -1,22 +1,37 @@
+import { effect } from '@preact/signals';
 import { createAudio } from '@/audio';
+import { noisyPlayer, PROFILES } from '@/bots';
 import type { FrameInfo } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { makeRng } from '@/core';
-import { defaultQuality, pickTier } from '@/render/core';
+import { pickTier } from '@/render/core';
+import { registerTransitLayer } from '@/render/transit/layers';
 import { cruise, transit } from '@/sim';
-import { mountUi } from '@/ui';
-import { createLookaheadPilot } from './autoplay';
+import { mountUi, pushToast } from '@/ui';
+import { announceCodex, codexUnlocked } from '@/ui/screens/codex';
+import { createDemoPilot } from './autoplay';
 import { fixtureContent } from './content';
 import { Crew } from './crew';
 import { createFallbackChoices } from './debug/choices';
 import { reportError } from './debug/error-overlay';
+import { createFrameMeter } from './debug/frame-meter';
 import { Game, runActions } from './game';
+import { generatedContent } from './generated';
 import { connectDevices } from './input/devices';
 import { InputSource } from './input/source';
 import { FixedLoop } from './loop';
+import { connectHoverSounds, withSounds } from './menu-sounds';
+import { latest, Progress, paintToast, utcDate } from './meta';
+import { KeyStore } from './persist';
 import { createScreen } from './screen';
 import { createStore } from './store';
+import { RunTally } from './tally';
 import { installTestHooks } from './test-hooks';
+import { createTravelCard, withTravelCard } from './travel-card';
+import { Coach } from './tutorial/coach';
+import { ghostLayer } from './tutorial/ghost-layer';
+import { createSeenStore } from './tutorial/seen';
+import { connectTutorial, createTutorialStore } from './tutorial/store';
 
 const TUNING = {
   /** A longer gap than this between frames means the page was asleep. */
@@ -35,8 +50,29 @@ export async function bootGame(
   ui: HTMLElement,
   options: BootOptions,
 ): Promise<void> {
-  const store = createStore(defaultQuality(pickTier()));
+  const storage = new KeyStore();
+  // One place can unlock several pages at once. The last is the most special, and the book has the rest.
+  const announce = latest((key: string) => announceCodex(store, key));
+  const progress = new Progress({
+    balance: DEFAULT_BALANCE,
+    storage,
+    tier: pickTier(),
+    reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    onUnlock: ({ kind, key }) =>
+      kind === 'codex' ? announce(key) : pushToast(store, paintToast(key)),
+  });
+  effect(() => {
+    codexUnlocked.value = progress.codexUnlocked.value;
+  });
+  const settings = progress.settings.peek();
+  const store = createStore(progress.quality, settings.volumes);
+  const tutorial = createTutorialStore();
+  store.tutorial = tutorial;
+  const coach = new Coach(transit.transitSim, tutorial, createSeenStore(storage.at('seen')));
+  registerTransitLayer(ghostLayer(coach));
   const input = new InputSource();
+  input.devices.bindings = settings.bindings;
+  input.devices.invertY = settings.invertY;
   const loop = new FixedLoop();
   const audio = createAudio();
   const screen = await createScreen(
@@ -46,39 +82,84 @@ export async function bootGame(
     options.debug,
     reportError,
   );
+  const balance = DEFAULT_BALANCE;
   const game = new Game({
-    balance: DEFAULT_BALANCE,
+    balance,
     transit: transit.transitSim,
     cruise: cruise.cruiseSim,
-    content: fixtureContent(DEFAULT_BALANCE, options.layers),
+    // The browser test needs a map shorter than the generators make.
+    content: options.layers ? fixtureContent(balance, options.layers) : generatedContent(balance),
     views: screen.views,
+    moves: screen.moves,
     audio,
     input,
     loop,
     store,
+    tally: new RunTally(),
     crew: new Crew(store, makeRng(Date.now())),
+    coach,
+    progress,
     bots: {
-      transit: () => createLookaheadPilot(transit.transitSim),
+      // The expert chains swings and works the reel. It thinks longer than the hand-made map is worth.
+      transit: () =>
+        options.layers
+          ? createDemoPilot(transit.transitSim)
+          : createDemoPilot(
+              transit.transitSim,
+              noisyPlayer(PROFILES.expert, makeRng(game.session.run.config.seed)),
+            ),
       cruise: () => cruise.createAutopilot(),
     },
     onError: reportError,
   });
   audio.setVolumes(store.volumes.peek());
   Object.assign(store.actions, {
-    ...runActions(game, {
-      today: () => new Date().toISOString().slice(0, 10),
-      randomSeed: () => Math.floor(Math.random() * 2 ** 32),
-    }),
     setQuality: (q) => {
-      store.quality.value = { ...store.quality.peek(), ...q };
+      store.quality.value = progress.setQuality(q);
       screen.setQuality(store.quality.peek());
     },
     setVolumes: (v) => {
       store.volumes.value = v;
       audio.setVolumes(v);
+      progress.updateSettings({ volumes: v });
     },
+    ...runActions(game, {
+      today: () => utcDate(new Date()),
+      randomSeed: () => Math.floor(Math.random() * 2 ** 32),
+    }),
   } satisfies typeof store.actions);
+  Object.assign(
+    store.actions,
+    withSounds(store.actions, audio, (card) => {
+      const cost = game.session.run.offer?.cards[card]?.cost;
+      return !!cost && cost.scrap + cost.exotic > 0;
+    }),
+  );
+  connectHoverSounds(ui, audio);
+  const travelCard = createTravelCard(document.body);
+  Object.assign(
+    store.actions,
+    withTravelCard(
+      store.actions,
+      travelCard.show,
+      (id) => game.session.map.nodes[id]?.name ?? 'the next star',
+    ),
+  );
 
+  connectTutorial(tutorial, coach, (school) =>
+    game.startRun(
+      {
+        seed: Math.floor(Math.random() * 2 ** 32),
+        difficulty: 'main',
+        length: 'snack',
+        reason: 'hungry',
+        daily: null,
+      },
+      { taught: true, school },
+    ),
+  );
+
+  store.saved = { run: progress.savedRun, resume: () => game.resumeRun() };
   mountUi(ui, store);
   const updateChoices = createFallbackChoices(ui, game, store);
   const devices = connectDevices(canvas, input.devices, () => game.isFlying);
@@ -92,11 +173,17 @@ export async function bootGame(
   const wakeAudio = () => void audio.init().catch(reportError);
   window.addEventListener('pointerdown', wakeAudio, true);
   window.addEventListener('keydown', wakeAudio, true);
+  const pauseFlight = () => {
+    if (game.isFlying) game.pause(true);
+  };
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && game.isFlying) game.pause(true);
+    if (document.hidden) pauseFlight();
   });
+  // Another window in front leaves the page visible but takes the keys away.
+  window.addEventListener('blur', pauseFlight);
 
   const hooks = installTestHooks(game, input);
+  const meter = createFrameMeter(screen.stats);
   const frame: FrameInfo = { alpha: 0, dt: 0, time: 0 };
   let last = performance.now();
   const onFrame = (now: number) => {
@@ -113,6 +200,8 @@ export async function bootGame(
       game.frame(frame);
       updateChoices();
       screen.render(frame, game.mode);
+      travelCard.frame(game.isLoading);
+      meter.frame(dt, loop.pace);
     } catch (error) {
       reportError(error);
     }

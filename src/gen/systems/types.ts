@@ -25,6 +25,8 @@ export interface GenParams {
 
 export interface ArchetypeDef {
   id: ArchetypeId;
+  /** True until the real generator replaces a Sun-like stand-in. */
+  isPlaceholder?: boolean;
   /** Exceptions this archetype needs from the shared fairness checks. */
   checks?: CheckOptions;
   /** May return a layout that fails the checks: the registry then retries with a fresh stream. */
