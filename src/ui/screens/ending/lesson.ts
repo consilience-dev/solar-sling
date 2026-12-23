@@ -67,6 +67,8 @@ function swallowed(run: RunState): string | null {
 }
 
 function abandoned(run: RunState, map: GalaxyMap): string | null {
+  // Nobody goes hungry, so snacks say nothing about the next leg.
+  if (run.stats.hungerMul === 0) return null;
   const legs = map.edges.filter((e) => e.from === run.nodeId).map((e) => e.legLy);
   if (legs.length === 0) return null;
   const cost = legCost(run, map, Math.min(...legs), run.w);
