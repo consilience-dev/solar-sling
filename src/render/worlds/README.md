@@ -15,7 +15,7 @@ and fine mesh and so nothing to swap. Two draw calls, about 16,000 triangles.
 - **Detail** comes in one layer of noise at a time, each fading in when a pixel is small enough to show it.
 - **The stream's speed bends the sky, not solid things**: in a flight with a fast stream pass a context whose `uRelBeta`
   is 0, as `momentum/landmark.ts` does for its star.
-- **Order**: ground -700 with depth, air -699. After sky, stars and nebulae, before mist, dust, trail and sparks.
+- **Order**: air -701, then ground -700 with depth, so that the soft edge of the ground lies over the air. After sky, stars and nebulae, before mist, dust, trail and sparks.
 - **`gravity-up.ts`** is the flight lead's rule for up near a world (prototype-A2-true-3d.md, 30.3).
 - **`demo-view.ts`** and `src/app/worlds` are the demo page: `npm run worlds`, `npm run worlds:build`. The flight past the
   planet is a true hyperbola with its true speeds (`flyby.ts`).
@@ -45,7 +45,8 @@ before the lowest point of the demo's pass, and is finished 2 s before it. Small
 ## In the real flight
 
 `../momentum/landmark-world.ts` draws a landmark of kind `planet` or `hole`. The course gives `x, y, z, radius, rock` as
-for every landmark, and may add `look` (a planet: `ocean`, `giant`, `moon`), `axis` (what the gas of a hole turns about)
+for every landmark, and may add `look` (a planet: `ocean`, `giant`, `moon`), `sun` (the way to
+its sun, which should light the side the course runs along, or the ground is black), `axis` (what the gas of a hole turns about)
 and `isDown` (the view may turn its feet to it, for a radius of 1,500 cu or more). The rock with that index is what a ship
 hits, so it has to have the same place and radius. The rule for the view's up is in `../momentum/camera.ts` (`floor`) and
 `gravity-up.ts`. `setWorldIsDown` on the flight view is for the tick box "A big world becomes down".
