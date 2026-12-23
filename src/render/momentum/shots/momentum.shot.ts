@@ -80,6 +80,15 @@ export default [
     after: { type: 'stall', seconds: 0.3 },
     hands: (t) => ({ dodge: t > 1, yaw: tap(t, 0.2, 0.4) }),
   }),
+  // The bent light of both, at its strongest and later on.
+  flight('haze-stall', {
+    after: { type: 'stall', seconds: 0.12 },
+    hands: (t) => ({ dodge: t > 1, yaw: tap(t, 0.2, 0.4) }),
+  }),
+  flight('haze-dodge', {
+    after: { type: 'dodge', seconds: 0.07 },
+    hands: (t) => ({ dodge: t > 1, yaw: tap(t, 1, 1.1) }),
+  }),
   // Half way round: the roof is under the ship.
   flight('dodge-roll', {
     after: { type: 'dodge', seconds: 0.13 },
