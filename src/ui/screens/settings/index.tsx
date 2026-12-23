@@ -14,12 +14,12 @@ const TIERS: ReadonlyArray<Choice<QualityTier>> = [
 const CONTROLS = [
   {
     title: 'Slingshot controls',
-    columns: ['Anchor', 'Steer', 'Boost'],
+    columns: ['Anchor', 'Reel in, out', 'Steer', 'Boost'],
     rows: [
-      ['Keyboard', 'Space', 'A D, ← →', 'W, ↑, Shift'],
-      ['Mouse', 'Hold left', '–', '–'],
-      ['Gamepad', 'A', 'Left stick', 'X or RT'],
-      ['Touch', 'Hold', '–', '–'],
+      ['Keyboard', 'Space', 'W S, ↑ ↓', 'A D, ← →', 'Shift'],
+      ['Mouse', 'Hold left', 'Wheel', '–', 'Right button'],
+      ['Gamepad', 'A', 'Right stick', 'Left stick', 'X or RT'],
+      ['Touch', 'Hold', 'Drag up, down', '–', '–'],
     ],
   },
   {

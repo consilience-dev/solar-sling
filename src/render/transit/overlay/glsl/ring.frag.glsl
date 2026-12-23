@@ -1,5 +1,6 @@
 precision highp float;
 in vec2 vLocal;
+in vec2 vTrail;
 flat in vec4 vShape;
 flat in vec4 vStyle;
 flat in vec4 vColor;
@@ -15,6 +16,20 @@ float line(float distPx, float halfWidth) {
 }
 
 void main() {
+  if (vStyle.x > 5.5) {
+    // Hot and wide at the ship, thin and faint at the tail.
+    float left = 1.0 - vTrail.x;
+    float width = max(vStyle.y * left, 0.6);
+    float y = abs(vTrail.y);
+    float core = 1.0 - smoothstep(0.35 * width - 0.6, 0.35 * width + 0.6, y);
+    float soft = exp(-y * y / (width * width)) * smoothstep(2.0 * vStyle.y + 2.0, vStyle.y, y);
+    float fade = pow(left, 1.3) * smoothstep(0.0, 0.03, vTrail.x);
+    vec3 hot = mix(vColor.rgb, vec3(max(vColor.r, max(vColor.g, vColor.b))), 0.7 * core * left);
+    float light = fade * (0.55 * soft + 0.6 * core) * vColor.a;
+    light *= smoothstep(0.95, 1.5, distance(vShape.xy + vLocal, uShip.xy) / uShip.z);
+    outColor = vec4(hot * light, 0.35 * light);
+    return;
+  }
   int kind = int(vStyle.x + 0.5);
   float r = length(vLocal);
   float angle = atan(vLocal.y, vLocal.x);

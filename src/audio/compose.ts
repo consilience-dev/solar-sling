@@ -163,10 +163,10 @@ export const ARRANGEMENTS: Record<MusicMode, Arrangement> = {
     trim: 0.9,
   },
   cruise: {
-    bpm: 96,
+    bpm: 112,
     progression: 'drive',
     chordBars: 2,
-    floor: 0.32,
+    floor: 0.42,
     react: 1,
     bass: [
       [0, 3, 0],
@@ -182,10 +182,10 @@ export const ARRANGEMENTS: Record<MusicMode, Arrangement> = {
     trim: 0.72,
   },
   transit: {
-    bpm: 110,
+    bpm: 124,
     progression: 'drive',
     chordBars: 1,
-    floor: 0.36,
+    floor: 0.48,
     react: 1,
     bass: [
       [0, 3, 0],
@@ -218,10 +218,10 @@ export const ARRANGEMENTS: Record<MusicMode, Arrangement> = {
     trim: 0.8,
   },
   finale: {
-    bpm: 124,
+    bpm: 134,
     progression: 'drive',
     chordBars: 2,
-    floor: 0.6,
+    floor: 0.62,
     react: 0.8,
     bass: [
       [0, 2, 0],
@@ -275,6 +275,10 @@ const TUNING = {
   fullSpeedW: 2.8,
   speedWeight: 0.65,
   dangerWeight: 0.5,
+  paceWeight: 0.25,
+  /** Pace at which the music is as fast as it gets, and how much faster that is. */
+  fullPace: 3.5,
+  paceTempo: 0.22,
   padCentre: 60,
   bassFloor: 33,
   /** Moods rooted above this play their tunes an octave lower, so nothing gets shrill. */
@@ -283,11 +287,20 @@ const TUNING = {
   dinerSwing: 0.16,
 };
 
-export const intensity = (mode: MusicMode, w: number, danger: number): number => {
+const hurry = (pace: number): number => clamp((pace - 1) / (TUNING.fullPace - 1), 0, 1);
+
+/** Beats per minute; songs that react to flying speed up with the game clock. */
+export const tempo = (mode: MusicMode, pace: number): number => {
+  const a = ARRANGEMENTS[mode];
+  return a.bpm * (1 + TUNING.paceTempo * hurry(pace) * a.react);
+};
+
+export const intensity = (mode: MusicMode, w: number, danger: number, pace = 1): number => {
   const a = ARRANGEMENTS[mode];
   const drive =
     TUNING.speedWeight * clamp(w / TUNING.fullSpeedW, 0, 1) +
-    TUNING.dangerWeight * clamp(danger, 0, 1);
+    TUNING.dangerWeight * clamp(danger, 0, 1) +
+    TUNING.paceWeight * hurry(pace);
   return a.floor + (1 - a.floor) * a.react * clamp(drive, 0, 1);
 };
 

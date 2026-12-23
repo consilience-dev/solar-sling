@@ -6,7 +6,6 @@ import { makeRng } from '@/core/prng';
 import { TRANSIT_FIXTURES, transitSim } from '@/sim/transit';
 import type { SimState } from '@/sim/transit/state';
 import { BALANCE } from '@/sim/transit/test-kit';
-import { reelTuning } from '@/sim/transit/v7';
 import { bearingOf, blankShip, copyShip, End, FlightModel, rapidity } from './model';
 import { acceptable, PlanSearch } from './search';
 import {
@@ -91,7 +90,7 @@ describe('ace plans', () => {
     expect(plan.earned).toBe(0);
     // A star at rest has no motion to steal, so reeling in is all it can give.
     const { ringRadius, minRadius } = lone.bodies[0]!.anchor!;
-    const { windK } = reelTuning(BALANCE);
+    const { windK } = BALANCE.transit;
     const wound = findAce(lone, ENTRY, STATS, BALANCE)!.earned;
     expect(wound).toBeGreaterThan(0);
     expect(wound).toBeLessThanOrEqual(windK * log(ringRadius / minRadius) + 1e-9);

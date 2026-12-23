@@ -24,7 +24,6 @@ import { shakyPilot } from '../src/bots/testing';
 import {
   ARCHETYPE_IDS,
   type ArchetypeId,
-  type BalanceConfig,
   type BodyState,
   DEFAULT_BALANCE,
   type MapNode,
@@ -34,12 +33,7 @@ import { makeRng } from '../src/core/prng';
 import { TRANSIT_FIXTURES, transitSim } from '../src/sim/transit';
 import type { SimState } from '../src/sim/transit/state';
 
-/** The slingshot numbers of contracts v7, so that this tool can test the reel before they land. */
-const BALANCE: BalanceConfig = {
-  ...DEFAULT_BALANCE,
-  run: { ...DEFAULT_BALANCE.run, startW: 0.6 },
-  transit: { ...{ reelAuto: 0.3, reelK: 0.5, windK: 0.1 }, ...DEFAULT_BALANCE.transit },
-};
+const BALANCE = DEFAULT_BALANCE;
 const OUT = 'out/certify';
 const { values } = parseArgs({
   options: {

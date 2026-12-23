@@ -7,6 +7,7 @@ import type {
   ShipStats,
   SystemSpec,
   TransitEntry,
+  TransitInput,
   TransitPlan,
   TransitPolicy,
   TransitState,
@@ -15,7 +16,6 @@ import { C_SU, ShipMode, TICK_HZ } from '@/contracts';
 import { atanh, tanh } from '@/core/dmath';
 import { transitSim } from '@/sim/transit';
 import type { SimState } from '@/sim/transit/state';
-import type { ReelInput } from '@/sim/transit/v7';
 import { blankShip, copyShip, End, FlightModel, type Ship } from './model';
 import {
   acceptable,
@@ -103,7 +103,7 @@ export interface MedalBars {
 export const medalBars = (balance: BalanceConfig): MedalBars =>
   (balance as { medals?: MedalBars }).medals ?? TUNING.medals;
 
-export const NO_INPUT: Readonly<ReelInput> = { anchor: false, steer: 0, boost: false, reel: 0 };
+export const NO_INPUT: Readonly<TransitInput> = { anchor: false, steer: 0, boost: false, reel: 0 };
 
 export function goalOf(spec: SystemSpec): Goal {
   const dock = spec.dock;
@@ -387,7 +387,7 @@ export function planFollower(plan: SolvedPlan): TransitPolicy {
       const tick = s.tick + 1;
       const sling = plan.slings.find((p) => tick >= p.engageTick && tick < p.releaseTick);
       out.anchor = sling !== undefined;
-      (out as ReelInput).reel = sling?.reel ?? 0;
+      out.reel = sling?.reel ?? 0;
       out.steer = plan.lead !== undefined && tick <= plan.lead.ticks ? plan.lead.steer : 0;
       for (const t of plan.turns ?? []) {
         if (tick >= t.tick && tick < t.tick + t.ticks) out.steer = t.steer;

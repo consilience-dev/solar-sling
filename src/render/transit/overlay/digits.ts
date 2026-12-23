@@ -4,7 +4,7 @@ import { DataTexture, LinearFilter, RedFormat, UnsignedByteType } from 'three';
  * Digits for in-world numbers, drawn from strokes as a distance field. No font file is needed, the
  * result is the same everywhere, and it stays sharp at any zoom.
  */
-export const GLYPHS = '0123456789+-.';
+export const GLYPHS = '0123456789+-.×';
 
 /** Stroke points on a 4 wide by 6 tall grid, origin bottom left. */
 const STROKES: Record<string, number[][]> = {
@@ -30,6 +30,10 @@ const STROKES: Record<string, number[][]> = {
   ],
   '-': [[0.2, 3, 3.8, 3]],
   '.': [[2, 0, 2, 0.05]],
+  '×': [
+    [0.6, 0.8, 3.4, 3.8],
+    [0.6, 3.8, 3.4, 0.8],
+  ],
 };
 
 const TUNING = { cellW: 32, cellH: 44, scale: 5.4, spread: 8 };

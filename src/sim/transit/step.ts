@@ -90,7 +90,7 @@ export function step(state: TransitState, input: TransitInput): void {
   }
 
   if (s.mode !== ShipMode.Dead) runClocks(s);
-  if (s.outcome === null && s.res.snacks <= 0) die(s, 'starved');
+  if (s.outcome === null && s.res.snacks <= 0) starve(s);
   if (
     s.outcome === null &&
     s.mode === ShipMode.Free &&
@@ -145,10 +145,24 @@ function steerShip(s: SimState, steer: number): void {
   if (s.res.fuel === 0) s.events.push({ type: 'fuelEmpty' });
 }
 
+/** Settles an empty pantry by the stage's rule: nothing happens, it costs a hull pip, or the run ends. */
+function starve(s: SimState): void {
+  const { starveMode, starveRefill } = s.balance.hunger;
+  if (starveMode === 'off') return;
+  if (starveMode === 'death') {
+    die(s, 'starved');
+    return;
+  }
+  s.res.hull = Math.max(0, s.res.hull - 1);
+  s.res.snacks = starveRefill;
+  if (s.res.hull === 0) die(s, 'hull');
+}
+
 function runClocks(s: SimState): void {
   const shipSeconds = DT / Math.sqrt(1 + s.px * s.px + s.py * s.py);
   s.properSeconds += shipSeconds;
   const hunger = s.balance.hunger;
+  if (hunger.starveMode === 'off') return;
   const before = s.res.snacks;
   const eaten = Math.min(before, hunger.transitRationsPerSecond * s.stats.hungerMul * shipSeconds);
   s.res.snacks = before - eaten;
