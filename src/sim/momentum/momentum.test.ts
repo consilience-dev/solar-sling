@@ -134,6 +134,38 @@ describe('momentum', () => {
     expect(speedOf(s)).toBeCloseTo(topSpeed, 6);
   });
 
+  it('thrusts as far as the trigger is squeezed, for that share of the fuel', () => {
+    for (const [thrust, share] of [
+      [true, 1],
+      [1, 1],
+      [0.25, 0.25],
+      [0, 0],
+      [false, 0],
+      [7, 1],
+    ] as const) {
+      const s = launch();
+      hold(s, { thrust }, 1);
+      expect(s.vz - entrySpeed).toBeCloseTo(share * FLIGHT_TUNING.thrust, 6);
+      expect(s.fuelBurned).toBeCloseTo(share * FLIGHT_TUNING.fuelBurn, 6);
+      expect(s.thrusting).toBe(share > 0);
+    }
+  });
+
+  it('shares its thrust between fuel and reserve when mist feeds an empty tank, and says so once', () => {
+    const calm = { ...MIST, drag: 0 };
+    const s = launch({ mist: [calm], length: 1e6 }, { startFuel: 0.5 });
+    const events = hold(s, { thrust: true }, 3);
+    expect(count(events, 'empty')).toBe(1);
+    const { vz } = s;
+    hold(s, { thrust: true }, 1);
+    const { thrust, fuelBurn, reserveThrust } = FLIGHT_TUNING;
+    const fed = MIST.fuel / fuelBurn;
+    expect(s.vz - vz).toBeCloseTo(thrust * (fed + (1 - fed) * reserveThrust), 1);
+    hold(s, {}, 1);
+    hold(s, { thrust: true }, DT);
+    expect(s.isDry).toBe(false);
+  });
+
   it('burns fuel only while it pushes, and says once when it runs dry', () => {
     const s = launch({}, { startFuel: 6 });
     hold(s, {}, 1);
@@ -143,10 +175,11 @@ describe('momentum', () => {
     expect(s.fuel).toBe(0);
     expect(s.fuelBurned).toBeCloseTo(6, 9);
     expect(s.emptySeconds).toBeCloseTo(2 - 6 / FLIGHT_TUNING.fuelBurn, 1);
+    // The engine still has its reserve, for nothing.
     const { vz } = s;
     hold(s, { thrust: true }, 1);
-    expect(s.vz).toBe(vz);
-    expect(s.thrusting).toBe(false);
+    expect(s.vz - vz).toBeCloseTo(FLIGHT_TUNING.reserveThrust * FLIGHT_TUNING.thrust, 6);
+    expect([s.thrusting, s.isDry, s.fuel]).toEqual([true, true, 0]);
     // Boost and dodge need no fuel.
     expect(count(hold(s, { boost: true, dodge: true, pitch: 1 }, DT), 'boost')).toBe(1);
     expect(s.dodges).toBe(1);
@@ -1208,7 +1241,7 @@ describe('danger and fairness', () => {
       s.hits,
     ];
     expect({ version: RULES_VERSION, end }).toEqual({
-      version: 2,
+      version: 3,
       end: [
         -65.17114824135679, 557.6857394263787, 6665.560033087603, 71.16660273137897,
         -52.02940529873999, -98.11660829865546, 0.8, 4.0000000000011795, 0.5058046859903179, 1, 1,
