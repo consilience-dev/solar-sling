@@ -1,0 +1,46 @@
+// Turns the stored physics of one rest-frame direction into the light the crew sees.
+uniform samplerCube uLightA;
+uniform samplerCube uGasA;
+uniform samplerCube uLightB;
+uniform samplerCube uGasB;
+uniform float uMix;          // 0 = start of the leg, 1 = its end
+uniform vec3 uDeep;
+uniform vec3 uCloudDark;
+uniform vec3 uCloudLight;
+uniform vec3 uTintH;         // region colours of the two kinds of gas, brightest channel 1
+uniform vec3 uTintO;
+uniform vec3 uTintBright;     // where the gas is densest
+uniform sampler2D uGasLines; // rows: hydrogen, oxygen, dust; columns: ln D
+
+vec3 gasLines(float row, float D) {
+  float u = clamp((log(D) - GAS_MIN_LN) / (GAS_MAX_LN - GAS_MIN_LN), 0.0, 1.0);
+  return textureLod(uGasLines, vec2(u, (row + 0.5) / 3.0), 0.0).rgb;
+}
+
+// Painted region colour near rest. The real lines take over as the shift or the speed grows,
+// so a fast ship gets its rainbow ring in every region.
+vec3 gasColor(float row, vec3 tint, float D) {
+  vec3 lines = gasLines(row, D);
+  float x = log(D) * TINT_RANGE;
+  return mix(lines, tint * luminance3(lines) / luminance3(tint) * TINT_GAIN, TINT * exp(-x * x) * (1.0 - uRelBeta * uRelBeta * uRelBeta * uRelBeta));
+}
+
+vec3 shadeSky(vec3 rest, float D) {
+  vec4 light = texture(uLightA, rest);
+  vec4 gas = texture(uGasA, rest);
+  vec4 lightB = texture(uLightB, rest);
+  vec4 gasB = texture(uGasB, rest);
+  light = mix(light, lightB, uMix);
+  gas = mix(gas, gasB, uMix);
+
+  vec3 color = STARLIGHT * (light.x * relBlackbody(light.y * 1e4, D) + light.z * relBlackbody(light.w * 1e4, D));
+  // Leaves some shape and colour in the blaze ahead, and room for the marks drawn over it.
+  color /= 1.0 + max(color.r, max(color.g, color.b)) / GLOW_CAP;
+  vec3 cloud = mix(uCloudDark, uCloudLight, smoothstep(0.1, 0.9, gas.w));
+  color += HAZE * gas.w * relSurface(cloud, HAZE_K, D);
+  float dense = smoothstep(0.15, 1.3, gas.x + gas.y);
+  vec3 glow = gas.x * gasColor(0.0, mix(uTintH, uTintBright, dense), D) + gas.y * gasColor(1.0, mix(uTintO, uTintBright, 0.35 * dense), D) + LINE_HAZE * gas.w * gasLines(2.0, D);
+  color += GAS * glow * pow(D, 4.0 * uRelBeam - GAS_LUT_GAIN);
+  // The darkest value of the display, not light from the scene, so it does not shift.
+  return color + uDeep * FLOOR;
+}

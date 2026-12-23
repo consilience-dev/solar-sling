@@ -1,0 +1,43 @@
+#include <noise>
+#include <relativity>
+uniform float uPixelScale; // pixels per pixel of a 1080-line screen
+uniform float uDensity;
+in vec4 aStar;             // far star: direction, -1. Near star: its slot in the cell grid, random number
+in vec3 aLight;            // temperature K, brightness, density at which the star appears
+#ifdef PROBE
+out vec3 vSeen;
+#else
+out vec3 vColor;
+out float vSize;
+#endif
+
+void main() {
+  float flux = aLight.y * smoothstep(aLight.z, aLight.z + DENSITY_FADE, uDensity);
+  vec3 offset = aStar.xyz * FAR_DISTANCE;
+  if (aStar.w >= 0.0) {
+    // The grid of cells follows the ship. A cell left behind becomes a new one ahead, and the
+    // hash of its address puts the star somewhere else in it, so the field never repeats.
+    vec3 cell = aStar.xyz + CELLS * floor((uRelCamPos / CELL_SIZE - aStar.xyz) / CELLS + 0.5);
+    vec3 place = cell + hash33(cell + aStar.w * vec3(911.0, 577.0, 263.0));
+    offset = place * CELL_SIZE - uRelCamPos;
+    float dist = length(offset);
+    float reach = dist / (CELLS * CELL_SIZE);
+    float near = NEAR_REFERENCE / max(dist, 1.0);
+    flux *= min(near * near, NEAR_MAX_GAIN) * (1.0 - smoothstep(0.32, 0.42, reach)) * smoothstep(NEAR_HIDE.x, NEAR_HIDE.y, dist);
+  }
+  vec3 rest = normalize(offset);
+  vec3 seen = relWorldPosition(uRelCamPos + offset);
+#ifdef PROBE
+  vSeen = seen - uRelCamPos;
+  gl_Position = vec4((float(gl_VertexID) + 0.5) / PROBE * 2.0 - 1.0, 0.0, 0.0, 1.0);
+  gl_PointSize = 1.0;
+#else
+  vColor = flux * relBlackbodyPoint(aLight.x, relDoppler(rest));
+  float peak = max(vColor.r, max(vColor.g, vColor.b));
+  vSize = clamp(SIZE_MIN + SIZE_GAIN * sqrt(peak), SIZE_MIN, SIZE_MAX);
+  gl_Position = projectionMatrix * viewMatrix * vec4(seen, 1.0);
+  gl_PointSize = max(vSize * uPixelScale, SIZE_FLOOR);
+  // Too faint to see: skip the pixels.
+  if (peak < CUTOFF) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+#endif
+}
