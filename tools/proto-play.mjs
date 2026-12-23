@@ -1,5 +1,5 @@
 /**
- * npm run proto:play -- --pilot green|late|blind|stubborn --seed 100 --systems 2 --out <folder> [--start look|flying] [--pad] [--no-guide] [--no-build]
+ * npm run proto:play -- --pilot green|late|blind|stubborn --seed 100 --systems 2 --out <folder> [--page sling|sling-c] [--start look|flying] [--pad] [--no-guide] [--no-build]
  * Plays the slingshot prototype's page with a scripted player and saves what a player would see: a frame a second,
  * one for each thing that happens, and run.json with the list. The frames need no GPU: time is stepped by hand.
  *
@@ -46,6 +46,7 @@ const { values: args } = parseArgs({
     systems: { type: 'string', default: '2' },
     out: { type: 'string', default: 'out/proto-play' },
     start: { type: 'string', default: 'look' },
+    page: { type: 'string', default: 'sling' },
     pad: { type: 'boolean', default: false },
     'no-guide': { type: 'boolean', default: false },
     'no-build': { type: 'boolean', default: false },
@@ -69,7 +70,7 @@ function random(state) {
 }
 
 const configFile = fileURLToPath(
-  new URL('../src/app/proto/sling/page/vite.config.ts', import.meta.url),
+  new URL(`../src/app/proto/${args.page}/page/vite.config.ts`, import.meta.url),
 );
 if (!args['no-build']) await build({ configFile, logLevel: 'warn' });
 const server = await preview({

@@ -15,6 +15,7 @@
     "boundaries": "node tools/check-boundaries.mjs",
     "test": "vitest run",
     "proto:sling": "vite build --config src/app/proto/sling/page/vite.config.ts && node tools/check-dist.mjs dist-proto/sling",
+    "proto:sling-c": "vite build --config src/app/proto/sling-c/page/vite.config.ts && node tools/check-dist.mjs dist-proto/sling-c",
     "proto:play": "node tools/proto-play.mjs",
     "shots": "node tools/shots.mjs",
     "e2e": "node tools/e2e.mjs",
