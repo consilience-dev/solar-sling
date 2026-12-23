@@ -84,9 +84,9 @@ const VERSIONS: Readonly<Record<string, number>> = {
 const DENSITY = { min: 0.5, max: 2 };
 
 /**
- * Which course has a number, from 1: a gentle ring map filled with mist, the same without, one with a hairpin
- * and a climb, the three rings between belts, two new ring maps, a corner round a star, hulls to glide on, the side of a giant planet, and then new ring maps
- * without end. `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps
+ * Which course has a number, from 1: a gentle ring map filled with mist, the same without, one with a climb, the
+ * three rings between belts, two new ring maps with a hairpin, a corner round a star, hulls to glide on, the side of
+ * a giant planet, and then new ring maps without end. `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps
  * this choice.
  */
 export function chooseCourse(number: number, density: number): ghosts.CourseChoice {
@@ -103,6 +103,8 @@ export function chooseCourse(number: number, density: number): ghosts.CourseChoi
   if (number === CORNER_AT) return choice('corner', 1);
   if (number === GLIDE_AT) return choice('glide', 1);
   if (number === FLANK_AT) return choice('flank', 1);
+  // Nobody has to stop on the course where a new player learns to climb.
+  if (number === 3) return choice('rings', 2, { isGentle: false, hasHairpin: false });
   return choice('rings', number - 1, { isGentle: number === 2 });
 }
 
@@ -117,7 +119,13 @@ export function buildCourse({ kind, id, options }: ghosts.CourseChoice): momentu
   if (kind === 'glide') return makeGlideMap();
   if (kind === 'flank') return makeFlankMap();
   if (kind === 'belts') return makeCourse(seed, density);
-  if (kind === 'rings') return makeRingMap(seed, { density, isGentle: options.isGentle === true });
+  if (kind === 'rings') {
+    const isGentle = options.isGentle === true;
+    return makeRingMap(seed, {
+      ...{ density, isGentle },
+      hasHairpin: !isGentle && options.hasHairpin !== false,
+    });
+  }
   throw new Error(`No such course: ${kind}`);
 }
 

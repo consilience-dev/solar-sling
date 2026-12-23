@@ -53,7 +53,7 @@ describe('prompts', () => {
 const at = (speed: number, turned = 0) => {
   const angle = (turned * Math.PI) / 180;
   const nose: [number, number, number] = [Math.sin(angle), 0, Math.cos(angle)];
-  return { vx: 0, vy: 0, vz: speed, nose };
+  return { vx: 0, vy: 0, vz: speed, nose, seconds: 0, scrubbed: 0, driftSeconds: 0 };
 };
 
 describe('drills', () => {
@@ -74,6 +74,28 @@ describe('drills', () => {
     expect(drills.done.aside).toBe(true);
   });
 
+  it('count a throw against the keel, and not what it takes little by little', () => {
+    const drills = new Drills();
+    for (let t = 0; t < 10; t++)
+      drills.see([], { ...at(160), seconds: t, scrubbed: 60 * t }, false);
+    expect(drills.done.follow).toBe(false);
+    drills.see([], { ...at(160), seconds: 10, scrubbed: 540 }, false);
+    expect(drills.see([], { ...at(30), seconds: 10.8, scrubbed: 670 }, false)).toBe(true);
+    expect(drills.done.follow).toBe(true);
+  });
+
+  it('count a drift with the nose off to the side, and not one straight ahead', () => {
+    const drills = new Drills();
+    const slide = (degrees: number, from: number) => {
+      for (let t = 0; t <= 1; t += 0.1)
+        drills.see([], { ...at(160, degrees), seconds: from + t, driftSeconds: from + t }, false);
+    };
+    slide(0, 0);
+    expect(drills.done.drift).toBe(false);
+    slide(80, 1);
+    expect(drills.done.drift).toBe(true);
+  });
+
   it('are ticked by doing them, each once, in any order', () => {
     const drills = new Drills();
     expect(drills.see([{ type: 'stall' }], at(160), true)).toBe(false);
@@ -82,7 +104,10 @@ describe('drills', () => {
     expect(drills.see([{ type: 'skim' }], at(160), false)).toBe(true);
     expect(drills.see([], at(12), true)).toBe(true);
     expect(drills.see([{ type: 'dodge', removed: 60 }], at(160), false)).toBe(true);
-    expect(drills.done).toEqual({ stop: true, aside: false, slide: true, skim: true, row: false });
+    expect(drills.done).toEqual({
+      ...{ follow: false, drift: false, stop: true, aside: false },
+      ...{ slide: true, skim: true, row: false },
+    });
     expect(drills.see([{ type: 'skim' }], at(12), true)).toBe(false);
   });
 });

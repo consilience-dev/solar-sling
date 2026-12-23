@@ -63,6 +63,21 @@ describe('settings', () => {
     expect(tuning.rollDampingHeld).toBe(1);
   });
 
+  it('fold the keel away for free flight, and take the shorter way to a charge where it was never moved', () => {
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings(DEFAULTS, tuning);
+    expect(tuning.keelBite).toBe(300);
+    expect(applySettings({ ...DEFAULTS, keel: false }, tuning)).toBe(true);
+    expect(tuning.keelBite).toBe(0);
+    expect(cleanSettings({ keel: false, keelBite: 200 })).toMatchObject({
+      keel: false,
+      keelBite: 200,
+    });
+    expect(cleanSettings({ revision: 2, dodgeDistance: 2000 }).dodgeDistance).toBe(1000);
+    expect(cleanSettings({ revision: 2, dodgeDistance: 3000 }).dodgeDistance).toBe(3000);
+    expect(cleanSettings({ revision: 3, dodgeDistance: 2000 }).dodgeDistance).toBe(2000);
+  });
+
   it('turn as in Rocket League on a controller and stop quickly on keys, unless one is chosen', () => {
     expect(turningFor(DEFAULTS, 'pad')).toBe('steady');
     expect(turningFor(DEFAULTS, 'keys')).toBe('tidy');

@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
 import { courseFor } from './adapter';
-import { Ahead, isTooLate, takenOn, wayAhead } from './approach';
+import { Ahead, approachTo, takenOn, wayAhead } from './approach';
 
 const ring = { x: 0, y: 0, z: 0, radius: 60 };
 
+const isTooLate = (...of: Parameters<typeof approachTo>): boolean => approachTo(...of) === 'fast';
+
 /** A ship so far in front of the ring and aside of it, flying along z. */
 function ship(z: number, x: number, vz: number, vx = 0) {
-  const s = momentum.createFlight({ ...courseFor(2, 1), rocks: [] }, 0.8);
+  const tuning = { ...momentum.FLIGHT_TUNING, keelBite: 0 };
+  const s = momentum.createFlight({ ...courseFor(2, 1), rocks: [] }, 0.8, tuning);
   return Object.assign(s, { x, y: 0, z: -z, vx, vy: 0, vz });
 }
 
@@ -24,6 +27,20 @@ describe('too late for the engine', () => {
     // A quarter of the thrust is enough for less.
     expect(isTooLate(ship(300, 100, 160), ring)).toBe(false);
     expect(isTooLate(Object.assign(ship(300, 100, 160), { isDry: true }), ring)).toBe(true);
+  });
+
+  it('says whether the drift goes through, a turn still can, or neither', () => {
+    expect(approachTo(ship(400, 0, 200), ring)).toBe('line');
+    expect(approachTo(ship(400, 100, 160), ring)).toBe('steer');
+    expect(approachTo(ship(400, 100, 400), ring)).toBe('fast');
+    expect(approachTo(ship(-100, 100, 400), ring)).toBeNull();
+  });
+
+  it('knows that the keel turns the ship harder than its engine, also on an empty tank', () => {
+    const s = Object.assign(ship(400, 100, 400), { isDry: true });
+    s.tuning.keelBite = 300;
+    expect(approachTo(s, ring)).toBe('steer');
+    expect(approachTo(Object.assign(s, { vz: 600 }), ring)).toBe('fast');
   });
 
   it('is not said of a ring behind, one beside the way, or to a ship that hangs still', () => {
@@ -63,14 +80,14 @@ describe('too late for the engine', () => {
     const s = ship(400, 100, 400);
     const ahead = new Ahead();
     let frames = 0;
-    while (!ahead.isTooLate && frames < 20) {
+    while (ahead.approach === null && frames < 20) {
       ahead.update(s, ring, 1 / 60);
       frames += 1;
     }
-    expect(ahead.isTooLate).toBe(true);
+    expect(ahead.approach).toBe('fast');
     expect(frames).toBeGreaterThan(4);
     ahead.update(null, ring, 1 / 60);
-    expect(ahead.isTooLate).toBe(false);
+    expect(ahead.approach).toBeNull();
   });
 });
 

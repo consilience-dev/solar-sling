@@ -2,7 +2,7 @@ import type { FrameInfo } from '@/contracts';
 import type { CameraMode, CameraValues, FreeLooks, UpRule } from '@/render/momentum/camera';
 import type { GhostShip } from '@/render/momentum/ghosts';
 import type { momentum } from '@/sim';
-import type { Taken } from './approach';
+import type { Approach, Taken } from './approach';
 import type { Picture } from './tune';
 
 /** What is drawn by the ship: how much is left of what it burns. */
@@ -55,6 +55,8 @@ export interface FlightView {
   buoySide(): number;
   /** Which pair was passed last: 0 is the farthest from its ring. */
   buoyStep(): number;
+  /** How the ship comes to the ring that is marked: on the way through, still able to, or too fast. */
+  setApproach(state: Approach | null): void;
   /** The marker of the ship's drift warns, or not. */
   setDriftWarning(on: boolean): void;
   /** The next frame shows another moment: trails, sparks and the camera begin anew. */

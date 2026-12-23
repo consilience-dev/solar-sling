@@ -33,8 +33,11 @@ const TUNING = {
    * Defaults that were changed after pages had saved them: a page saved before that revision takes the new one
    * where it still has the old.
    */
-  revision: 2,
-  replaced: { deadzone: { before: 2, was: 0.15 } },
+  revision: 3,
+  replaced: {
+    deadzone: { before: 2, was: 0.15 },
+    dodgeDistance: { before: 3, was: 2000 },
+  },
   /**
    * Turning about pitch, yaw and roll: the force at full input, rad/s², and how fast a turn fades with the key
    * up, per second. `tidy` is for keys, which cannot feather as a stick can: it starts quicker and stops
@@ -66,6 +69,10 @@ export type Picture = 'high' | 'medium';
 export interface Settings extends CameraValues {
   thrust: number;
   turn: number;
+  /** The ship goes where its nose points. Without the keel it keeps its drift, as it did at first. */
+  keel: boolean;
+  keelBite: number;
+  keelGrip: number;
   /** The model's steady flight: while it thrusts the ship goes where its nose points. */
   stabiliser: boolean;
   rocks: number;
@@ -101,6 +108,8 @@ export interface Settings extends CameraValues {
   worldIsDown: boolean;
   /** The saucer shows the wheels that it turns against. */
   wheels: boolean;
+  /** The next ring says whether the ship comes too fast for it. */
+  approach: boolean;
   invertPitch: boolean;
   turning: Turning;
   /** The controller shakes on a hit, a boost and a gate. */
@@ -115,6 +124,7 @@ export interface Settings extends CameraValues {
 }
 
 const MODEL_KEYS = [
+  'keelGrip',
   'boostKick',
   'topSpeed',
   'dodgeKick',
@@ -137,6 +147,7 @@ export type SliderKey =
   | (typeof MODEL_KEYS)[number]
   | 'thrust'
   | 'turn'
+  | 'keelBite'
   | 'rocks'
   | 'deadzone'
   | 'sensitivity';
@@ -165,6 +176,22 @@ export const SLIDERS: readonly Slider[] = [
     min: 60,
     max: 360,
     step: 10,
+  },
+  {
+    key: 'keelBite',
+    label: 'Keel bite',
+    hint: 'how hard the ship can turn its path, cu/s². 0 is the ship without a keel',
+    min: 0,
+    max: 480,
+    step: 20,
+  },
+  {
+    key: 'keelGrip',
+    label: 'Keel grip',
+    hint: 'how soon the ship follows a small turn',
+    min: 1,
+    max: 8,
+    step: 0.5,
   },
   {
     key: 'boostKick',
@@ -312,6 +339,9 @@ const { FLIGHT_TUNING: MODEL } = momentum;
 export const DEFAULTS: Readonly<Settings> = {
   thrust: 120,
   turn: 1,
+  keel: true,
+  keelBite: MODEL.keelBite,
+  keelGrip: MODEL.keelGrip,
   stabiliser: false,
   rocks: 1,
   // Rocket League's own.
@@ -340,6 +370,7 @@ export const DEFAULTS: Readonly<Settings> = {
   edgeRush: true,
   worldIsDown: true,
   wheels: true,
+  approach: true,
   ...CAMERA_VALUES,
   invertPitch: false,
   turning: 'auto',
@@ -361,9 +392,10 @@ export function cleanSettings(saved: unknown): Settings {
     if (typeof v === 'number' && Number.isFinite(v)) out[key] = Math.max(min, Math.min(max, v));
   }
   const revision = typeof from.revision === 'number' ? from.revision : 1;
-  const { deadzone } = TUNING.replaced;
-  if (revision < deadzone.before && from.deadzone === deadzone.was)
-    out.deadzone = DEFAULTS.deadzone;
+  for (const key of ['deadzone', 'dodgeDistance'] as const) {
+    const { before, was } = TUNING.replaced[key];
+    if (revision < before && from[key] === was) out[key] = DEFAULTS[key];
+  }
   if (from.engine === 'rocket' || from.engine === 'drive') out.engine = from.engine;
   // 'ship' is the free camera as an earlier version of the page saved it.
   if (from.camera === 'free' || from.camera === 'ship') out.camera = 'free';
@@ -377,6 +409,8 @@ export function cleanSettings(saved: unknown): Settings {
   if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
   if (typeof from.worldIsDown === 'boolean') out.worldIsDown = from.worldIsDown;
   if (typeof from.wheels === 'boolean') out.wheels = from.wheels;
+  if (typeof from.keel === 'boolean') out.keel = from.keel;
+  if (typeof from.approach === 'boolean') out.approach = from.approach;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
   for (const turning of ['auto', 'tidy', 'steady', 'classic'] as const)
     if (from.turning === turning) out.turning = turning;
@@ -433,6 +467,7 @@ export function applySettings(
   const before = { ...tuning };
   tuning.thrust = settings.thrust;
   tuning.turnScale = settings.turn;
+  tuning.keelBite = settings.keel ? settings.keelBite : 0;
   const { torque, damping, rollHeld } = TUNING.turning[turningFor(settings, device)];
   tuning.pitchTorque = torque[0]!;
   tuning.yawTorque = torque[1]!;

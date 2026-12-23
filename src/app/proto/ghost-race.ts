@@ -59,9 +59,14 @@ export type Pasted =
   /** `isHere`: it belongs to the course that is being flown. If not, `words` says to which. */
   | { ok: true; words: string; id: string; isHere: boolean };
 
-/** What is known of one course for as long as the page is open. */
+/** A ship with a keel and one without are not raced against each other. */
+const hasKeel = ({ rules }: Readonly<ghosts.GhostRun>): boolean =>
+  rules.settings.some(([name, value]) => name === 'keelBite' && Number(value) > 0);
+
+/** What is known of one course, flown with the keel or without, for as long as the page is open. */
 interface Course {
   leg: momentum.FlightLeg;
+  keel: boolean;
   maker: ghosts.GhostMaker;
   best: Rival | null;
   last: Rival | null;
@@ -81,15 +86,16 @@ interface Slot {
 export function defaultTuning(
   leg: Readonly<momentum.FlightLeg>,
   model: Partial<momentum.FlightTuning>,
+  keel = true,
 ): momentum.FlightTuning {
   const tuning = { ...momentum.FLIGHT_TUNING, ...model };
-  applySettings(DEFAULTS, tuning);
+  applySettings({ ...DEFAULTS, keel }, tuning);
   return Object.assign(tuning, { gateW: ringWorth(leg) });
 }
 
 /** Ghosts on the page: which there are, which fly, where they are now, and how the player does against them. */
 export class GhostRace {
-  private readonly courses = new Map<number, Course>();
+  private readonly courses = new Map<string, Course>();
   private here: Course | null = null;
   private tuning: momentum.FlightTuning = momentum.FLIGHT_TUNING;
   private readonly slots: (Slot | null)[] = Array.from({ length: ghosts.MOST_GHOSTS }, () => null);
@@ -111,7 +117,7 @@ export class GhostRace {
     this.slots.fill(null);
     this.taken.clear();
     this.tuning = tuning;
-    this.here = isFreeFlight(leg) ? null : this.courseFor(choice, leg);
+    this.here = isFreeFlight(leg) ? null : this.courseFor(choice, leg, tuning.keelBite > 0);
   }
 
   /** Once in every frame. While the player flies it does only a little, because the frame has better uses. */
@@ -253,7 +259,8 @@ export class GhostRace {
 
     const { kind, id: courseId, version, options } = run.course;
     const choice = { kind, id: courseId, version, options: Object.fromEntries(options) };
-    const course = this.courseFor(choice as ghosts.CourseChoice, leg);
+    const keel = hasKeel(run);
+    const course = this.courseFor(choice as ghosts.CourseChoice, leg, keel);
     const code = ghosts.writeRunCode(run);
     const known = course.pasted.find((other) => ghosts.writeRunCode(other.run) === code);
     if (!known) {
@@ -264,7 +271,9 @@ export class GhostRace {
     this.switchOn(course, kept.id);
     const isHere = course === this.here;
     const { name } = look(kept);
-    const where = isHere ? '' : ` It is on ${courseName(run)}.`;
+    const ship = keel ? ', with the keel' : ', in free flight, as before';
+    const way = keel === this.tuning.keelBite > 0 ? '' : ship;
+    const where = isHere ? '' : ` It is on ${courseName(run)}${way}.`;
     return { ok: true, words: `${name} is in the list.${where}`, id: kept.id, isHere };
   }
 
@@ -276,13 +285,13 @@ export class GhostRace {
     return ghosts.fitOf(run, { leg: here.leg, tuning, entryW }) === 'same' ? result : null;
   }
 
-  private courseFor(choice: ghosts.CourseChoice, leg: momentum.FlightLeg): Course {
-    const stamp = ghosts.courseStamp(leg);
+  private courseFor(choice: ghosts.CourseChoice, leg: momentum.FlightLeg, keel: boolean): Course {
+    const stamp = `${ghosts.courseStamp(leg)} ${keel}`;
     let course = this.courses.get(stamp);
     if (!course) {
-      const tuning = defaultTuning(leg, this.model);
+      const tuning = defaultTuning(leg, this.model, keel);
       const maker = new ghosts.GhostMaker(leg, choice, tuning, this.entryW);
-      course = { leg, maker, best: null, last: null, pasted: [], chosen: null };
+      course = { leg, keel, maker, best: null, last: null, pasted: [], chosen: null };
       this.courses.set(stamp, course);
     }
     return course;
@@ -295,7 +304,7 @@ export class GhostRace {
     leg: momentum.FlightLeg,
   ): Rival {
     const { entryW } = this;
-    const tuning = from === 'pasted' ? defaultTuning(leg, this.model) : this.tuning;
+    const tuning = from === 'pasted' ? defaultTuning(leg, this.model, hasKeel(run)) : this.tuning;
     const fit = ghosts.fitOf(run, { leg, tuning, entryW });
     return { id, from, run, result: ghosts.resultOf(run, leg), fit };
   }

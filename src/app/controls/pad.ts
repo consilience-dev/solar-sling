@@ -72,6 +72,7 @@ export function addPad(
   for (const b of bound.thrust) out.thrust = Math.max(out.thrust, pulls.get(b) ?? 0);
   out.boost ||= held(bound.boost);
   out.dodge ||= held(bound.dodge);
+  out.drift ||= held(bound.drift);
   return out;
 }
 

@@ -5,6 +5,8 @@ import {
   type Commands,
   canBind,
   capsOf,
+  cleanKeys,
+  cleanPad,
   DEFAULT_KEYS,
   keyName,
   PAD_PRESETS,
@@ -60,6 +62,38 @@ describe('changing controller buttons', () => {
       expect(presetOf(padPreset(name))).toBe(name);
     }
     expect(presetOf(bindPad(pad, 'boost', 0, 10, commands))).toBe(null);
+  });
+});
+
+describe('what was saved before there was a drift', () => {
+  const old = {
+    thrust: [7, 1],
+    boost: [6],
+    dodge: [0],
+    rollLeft: [4],
+    rollRight: [5],
+    rollStick: [2],
+  };
+
+  it('gets the preset as it is now where nothing was changed', () => {
+    expect(cleanPad(old, commands)).toEqual(padPreset('bumpers'));
+    expect(cleanPad({ ...old, rollLeft: [2], rollStick: [4] }, commands)).toEqual(
+      padPreset('free'),
+    );
+  });
+
+  it('keeps every button and key that the player chose, and puts the drift on a free one', () => {
+    const own = { ...old, boost: [10], rollStick: [6] };
+    expect(cleanPad(own, commands)).toEqual({ ...own, drift: [2] });
+    const taken = { ...old, boost: [10] };
+    expect(cleanPad(taken, commands)).toEqual({ ...taken, drift: [11] });
+    const { drift: _, ...keys } = { ...DEFAULT_KEYS, dodge: ['KeyV', 'KeyJ'] };
+    expect(cleanKeys(keys, commands)).toEqual({ ...keys, drift: ['KeyK', 'KeyL'] });
+  });
+
+  it('leaves alone what was saved since', () => {
+    const own = { ...padPreset('bumpers'), drift: [10], rollStick: [2] };
+    expect(cleanPad(own, commands)).toEqual(own);
   });
 });
 

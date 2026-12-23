@@ -120,6 +120,22 @@ describe('a recorded flight', () => {
     expect(ghosts.isProven(read.run, again)).toBe(true);
   });
 
+  it('turns by less than a right angle on course 3, and by more on course 5', () => {
+    const sharpest = (number: number): number => {
+      const stops = [{ x: 0, y: 0, z: 0 }, ...buildCourse(chooseCourse(number, 1)).gates];
+      const ways = stops.slice(1).map((to, i) => {
+        const way = [to.x - stops[i]!.x, to.y - stops[i]!.y, to.z - stops[i]!.z];
+        const length = Math.hypot(...way);
+        return way.map((v) => v / length);
+      });
+      return Math.min(
+        ...ways.slice(1).map((way, i) => way.reduce((d, v, k) => d + v * ways[i]![k]!, 0)),
+      );
+    };
+    expect(sharpest(3)).toBeGreaterThan(0);
+    expect(sharpest(5)).toBeLessThan(0);
+  });
+
   it('is refused when it asks for a course that this page would not build', () => {
     const run = (over: object) =>
       ({
