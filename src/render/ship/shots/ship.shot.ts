@@ -199,4 +199,33 @@ const crew: ShotDef = {
   },
 };
 
-export default [hero, small, chase, states, crew];
+const playZoom: ShotDef = {
+  id: 'ship-play-zoom',
+  expect: { minLuma: 0.03, maxLuma: 0.5, minCoverage: 0.9, maxClipped: 0.02 },
+  setup(shot) {
+    // The size Transit really shows: 150 units of height. Trails must stay smooth lines here.
+    const scene = new Scene();
+    scene.add(paintedBackdrop(shot, { palette: 'violet', seed: 8, gain: 0.6 }));
+    const camera = topCamera(shot, 150);
+    const lights = [star(0, 0, 5, '#ffe2c4')];
+    [14, 26, 40, 56].forEach((radius, i) => {
+      const beta = 0.4 + 0.18 * i;
+      const ship = createShip(shot.ctx);
+      scene.add(ship.object);
+      settle(ship, camera, lights, 0, 1.2, (t) => {
+        const a = 0.6 + i * 1.4 + ((t - 1.2) * beta * 60) / radius;
+        return {
+          beta,
+          w: Math.atanh(beta),
+          // Transit enlarges the ship to stay readable; the innermost one shows the true size.
+          scale: i === 0 ? 1 : 1 + i * 0.7,
+          heading: new Vector3(-Math.sin(a), Math.cos(a), 0),
+          position: new Vector3(Math.cos(a) * radius, Math.sin(a) * radius, 0),
+        };
+      });
+    });
+    shot.present(scene, camera);
+  },
+};
+
+export default [hero, playZoom, small, chase, states, crew];
