@@ -12,11 +12,12 @@ const TUNING = {
   slowSlew: 0.15,
   maxTickGap: 0.2,
   hum: {
-    /** Pitch = base * omega^power: about 1.8 octaves from 1 to 6 rad/s. */
+    /** Pitch = base * omega^power: about three octaves from 1 rad/s to the fastest possible spin. */
     baseHz: 98,
     power: 0.7,
     minOmega: 0.2,
-    maxOmega: 14,
+    /** Above what the tightest anchor (4 su) allows, about 15 rad/s, so pitch never stops climbing. */
+    maxOmega: 20,
     level: 0.055,
     swellLevel: 0.13,
     dullHz: 320,
@@ -42,6 +43,8 @@ const TUNING = {
   },
   /** Winch clicks: this many per turn, counted in real time, so they race as the spin winds up. */
   ratchet: { perTurn: 4, minGap: 0.07 },
+  /** Overheat warning: ticks that quicken and climb with heat alone. They take over from the winch. */
+  warning: { from: 0.6, slowGap: 0.3, fastGap: 0.065 },
   bed: { level: 0.34, lowHz: 180, highHz: 1500, airLevel: 0.05, airHz: 5200 },
   /** A soft, high rush that comes up while in flow. */
   flow: { level: 0.4, hz: 1900, q: 1.1, slew: 0.35 },
@@ -105,6 +108,7 @@ export class Layers {
   private clicks = 0;
   private lastTick = 0;
   private lastClick = 0;
+  private nextWarning = 0;
   private nextBeat = 0;
 
   constructor(
@@ -219,6 +223,7 @@ export class Layers {
       this.humGain.to(0, now);
       this.spin = 0;
       this.clicks = 0;
+      this.nextWarning = 0;
     }
 
     const b = TUNING.bed;
@@ -240,14 +245,22 @@ export class Layers {
   }
 
   tick(now: number): void {
-    const { heart, ratchet } = TUNING;
+    const { heart, ratchet, warning } = TUNING;
     const dt = clamp(now - this.lastTick, 0, TUNING.maxTickGap);
     this.lastTick = now;
     this.clicks += this.spin * ratchet.perTurn * dt;
-    if (this.clicks >= 1 && now - this.lastClick >= ratchet.minGap) {
+    const alarm = clamp((this.tension - warning.from) / (1 - warning.from), 0, 1);
+    if (this.spin > 0 && alarm > 0) {
+      this.clicks = 0;
+      // Placed at exact times inside the coming scheduler step, so the quickening is even.
+      const gap = warning.slowGap + (warning.fastGap - warning.slowGap) * alarm;
+      this.nextWarning = Math.max(this.nextWarning, now);
+      for (; this.nextWarning < now + dt; this.nextWarning += gap)
+        this.sfx.overheatTick(this.nextWarning, alarm);
+    } else if (this.clicks >= 1 && now - this.lastClick >= ratchet.minGap) {
       this.clicks %= 1;
       this.lastClick = now;
-      this.sfx.ratchet(now, this.tension);
+      this.sfx.ratchet(now);
     }
     if (this.danger > heart.from && now >= this.nextBeat) {
       const k = smoothstep(heart.from, 1, this.danger);
