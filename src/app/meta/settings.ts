@@ -29,6 +29,8 @@ export interface Settings {
   bindings: Bindings;
   /** Hold the key to stay tethered, or press once to grab and once more to let go. */
   tetherMode: 'hold' | 'toggle';
+  /** Up and down swapped in the 3D flight. */
+  invertY: boolean;
   /** Calmer camera and transitions. Turns shake off unless the player set it. */
   reducedMotion: boolean;
   /** Danger and reward colours that stay apart for colour-blind players. */
@@ -43,6 +45,7 @@ export function defaultSettings(reducedMotion = false): Settings {
     volumes: { master: 0.8, music: 0.7, sfx: 0.9 },
     bindings: structuredClone(DEFAULT_BINDINGS),
     tetherMode: 'hold',
+    invertY: false,
     reducedMotion,
     colorSafe: false,
   };
@@ -80,6 +83,7 @@ function parseSettings(data: Record<string, unknown>, base: Settings): Settings 
     volumes: { master: volume('master'), music: volume('music'), sfx: volume('sfx') },
     bindings: parseBindings(recordOf(data.bindings)),
     tetherMode: oneOf(data.tetherMode, ['hold', 'toggle'], base.tetherMode),
+    invertY: boolOr(data.invertY, base.invertY),
     reducedMotion: boolOr(data.reducedMotion, base.reducedMotion),
     colorSafe: boolOr(data.colorSafe, base.colorSafe),
   };
