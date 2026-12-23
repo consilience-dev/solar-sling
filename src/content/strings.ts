@@ -359,7 +359,7 @@ export const PERKS: readonly PerkText[] = [
   {
     id: 'flywheel',
     name: 'Flywheel',
-    description: 'Winding up gives you more speed, and the line overheats sooner.',
+    description: 'Winding up gives you more speed, but the line overheats twice as fast.',
   },
   {
     id: 'afterburner',
@@ -394,7 +394,7 @@ export const PERKS: readonly PerkText[] = [
   {
     id: 'coldLine',
     name: 'Cold Line',
-    description: 'Hold on for one more lap before the line overheats.',
+    description: 'Hold on for one more lap. Even a short line keeps winding you up.',
   },
   {
     id: 'cometTail',

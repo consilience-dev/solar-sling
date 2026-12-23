@@ -39,7 +39,7 @@ const PERK_EFFECTS: Record<string, Partial<ShipNumbers>> = {
   heatSink: { heatMul: 0.75 },
   oneMoreLine: { maxBoost: 4 },
   winchMotor: { reelMul: 1.4 },
-  flywheel: { windMul: 1.3, maxTetherAngle: 0.85 * base.maxTetherAngle },
+  flywheel: { windMul: 1.3, maxTetherAngle: 0.5 * base.maxTetherAngle },
   longLine: { anchorRingMul: 1.2, reelMul: 0.8 },
   coldLine: { maxTetherAngle: base.maxTetherAngle + 2 * Math.PI },
 };
@@ -48,6 +48,7 @@ const PERK_EFFECTS: Record<string, Partial<ShipNumbers>> = {
 const PERK_MODS: Record<string, Mods> = {
   whipcrack: { whip: 0.25 },
   afterburner: { after: 0.25 },
+  coldLine: { cold: 0.1 },
   chainLightning: { chain: 1 },
   ricochetPlating: { ricochet: 1 },
   solarSail: { sail: 1 },

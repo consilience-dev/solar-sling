@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { type BodySpec, DT, type HazardSpec, SHIP_RADIUS_SU, ShipMode } from '@/contracts';
+import { type BodySpec, C_SU, DT, type HazardSpec, SHIP_RADIUS_SU, ShipMode } from '@/contracts';
+import { TAU } from '@/core/dmath';
 import type { Mods } from '../mods';
 import { TRANSIT_FIXTURES } from './fixtures';
 import { releasePreview } from './motion';
 import { predict } from './predict';
-import { hash } from './state';
+import { clone, hash } from './state';
 import { arena, BALANCE, COAST, fly, HOLD, LOCKED, launch, masher, only, place } from './test-kit';
 
 const ANCHOR = { ringRadius: 40, minRadius: 8 };
@@ -26,29 +27,56 @@ describe('without play-changing perks', () => {
   });
 });
 
-describe('Whipcrack', () => {
-  /** A free turn around a body at rest is always a perfect release. */
-  function swing(mods?: Mods, stats = {}) {
-    const s = place(ring(mods, stats), 35, 0, 0, 1);
-    fly(s, 60, HOLD);
-    const { windUp, w } = s;
-    const log = fly(s, 1);
-    return { s, windUp, held: w, release: only(log, 'tetherRelease')[0]!.event };
+/** A body moving at 0.1 c toward +y, so that a release has to be timed. */
+const PLANET: Partial<BodySpec> = {
+  ...withRing,
+  orbit: { a: 100, e: 0, argPeri: 0, meanAnomaly0: 0, period: (TAU * 100) / (0.1 * C_SU), dir: 1 },
+};
+/** Starts against the planet's motion, so that turning around gains speed. */
+const onPlanet = (mods?: Mods) =>
+  place(launch(arena(PLANET), 1, { mods, maxTetherAngle: 1e9 }), 135, 0, Math.PI, 1);
+
+/** Holds for at least half a second and on, up to the first tick on which letting go is perfect. */
+function holdTillPerfect(s: ReturnType<typeof onPlanet>): void {
+  fly(s, 60, HOLD);
+  for (let i = 0; i < 2000; i++) {
+    const [release] = only(fly(clone(s), 1), 'tetherRelease');
+    if (release?.event.quality === 'perfect') return;
+    fly(s, 1, HOLD);
   }
+  throw new Error('no perfect release found');
+}
+
+describe('Whipcrack', () => {
+  const swing = (mods?: Mods) => {
+    const s = onPlanet(mods);
+    holdTillPerfect(s);
+    const { windUp } = s;
+    return { s, windUp, release: only(fly(s, 1), 'tetherRelease')[0]!.event };
+  };
 
   it('adds a quarter of the wind-up to a perfect release', () => {
-    const { s, windUp, held, release } = swing({ whip: 0.25 });
-    expect(release.quality).toBe('perfect');
+    const { s, windUp, release } = swing({ whip: 0.25 });
+    const plain = swing().s;
     expect(windUp).toBeGreaterThan(0.01);
-    expect(s.w).toBeCloseTo(held + windUp / 4, 9);
-    expect(release).toMatchObject({ w: s.w, dw: s.w - s.tWIn });
-    expect(s.dwEarned).toBeCloseTo(1.25 * windUp, 9);
-    expect(swing().s.w).toBeCloseTo(held, 9);
+    expect(s.w).toBeCloseTo(plain.w + windUp / 4, 9);
+    expect(release).toMatchObject({ quality: 'perfect', w: s.w, dw: s.w - s.tWIn });
+    expect(s.dwEarned).toBeCloseTo(plain.dwEarned + windUp / 4, 9);
+  });
+
+  it('does nothing around a body at rest, where no release can be mistimed', () => {
+    const release = (mods?: Mods) => {
+      const s = place(ring(mods), 35, 0, 0, 1);
+      fly(s, 60, HOLD);
+      fly(s, 1);
+      return s.w;
+    };
+    expect(release({ whip: 0.25 })).toBe(release());
   });
 
   it('is part of what releasePreview promises, without touching the state', () => {
-    const s = place(ring({ whip: 0.25 }), 35, 0, 0, 1);
-    fly(s, 60, HOLD);
+    const s = onPlanet({ whip: 0.25 });
+    holdTillPerfect(s);
     const before = hash(s);
     const seen = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
     expect(releasePreview(s, seen)).toBe(true);
@@ -102,6 +130,44 @@ describe('Afterburner', () => {
     const radius = s.tRadius;
     fly(s, 24, HOLD);
     expect(s.tRadius).toBeCloseTo(radius, 9);
+  });
+});
+
+describe('Cold Line', () => {
+  const COLD = { cold: 0.1 };
+  const FREE_LINE = { maxTetherAngle: 1e9 };
+  /** Seconds are counted from the moment the line is at its shortest. */
+  function wound(mods: Mods | undefined, seconds: number) {
+    const s = place(ring(mods, FREE_LINE), 35, 0, 0, 0.5);
+    while (s.tRadius > ANCHOR.minRadius || s.mode !== ShipMode.Tethered) fly(s, 1, HOLD);
+    const before = s.windUp;
+    fly(s, Math.round(seconds / DT), HOLD);
+    return s.windUp - before;
+  }
+
+  it('keeps winding up at the shortest length, slowly and only with the perk', () => {
+    expect(wound(undefined, 2)).toBe(0);
+    expect(wound(COLD, 2)).toBeCloseTo(2 * 0.1 * BALANCE.transit.windK, 9);
+  });
+
+  it('adds nothing while the line is still coming in', () => {
+    const after = (mods?: Mods) => {
+      const s = place(ring(mods, FREE_LINE), 35, 0, 0, 0.5);
+      fly(s, 60, HOLD);
+      return s.windUp;
+    };
+    expect(after(COLD)).toBe(after());
+  });
+
+  it('never winds up on the line to a dock', () => {
+    const spec = {
+      ...arena(withRing),
+      dock: { body: 0, radius: 1, maxRelBeta: 0.01, holdSeconds: 1e9 },
+    };
+    const s = place(launch(spec, 1, { ...FREE_LINE, mods: COLD }), ANCHOR.minRadius, 0, 0, 0.5);
+    fly(s, 200, HOLD);
+    expect(s.mode).toBe(ShipMode.Tethered);
+    expect(s.windUp).toBe(0);
   });
 });
 
@@ -241,6 +307,29 @@ describe('Gravity Surfer', () => {
     expect(only(log, 'tetherRelease')).toHaveLength(1);
     expect(Math.hypot(s.x, s.y)).toBeGreaterThan(ANCHOR.ringRadius + SHIP_RADIUS_SU);
     expect(s.w).toBeCloseTo(1, 9);
+  });
+});
+
+describe('the perk event', () => {
+  const fired = (log: ReturnType<typeof fly>) =>
+    log
+      .map(({ event }) => event as unknown as { type: string; id?: string })
+      .filter((e) => e.type === 'perk')
+      .map((e) => e.id);
+
+  it('comes with a perfect Whipcrack release and with the Afterburner, once each', () => {
+    const s = onPlanet({ whip: 0.25, after: 0.25 });
+    s.res.boost = 1;
+    fly(s, 60, HOLD);
+    expect(fired(fly(s, 30, { ...HOLD, boost: true }))).toEqual(['afterburner']);
+    holdTillPerfect(s);
+    expect(fired(fly(s, 30))).toEqual(['whipcrack']);
+  });
+
+  it('never comes without a perk', () => {
+    const s = place(ring(), 35, 0, 0, 1);
+    s.res.boost = 1;
+    expect(fired([...fly(s, 90, { ...HOLD, boost: true }), ...fly(s, 30)])).toEqual([]);
   });
 });
 
