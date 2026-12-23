@@ -91,7 +91,7 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
   const { stage, canvas, layout } = useChart(map, run);
   const [simple, setSimple] = useState(() => views.get(map.seed) ?? isShortRun(map));
 
-  /** How the current press began, and which system a finger has already picked. */
+  /** How the current press began, and which system a finger or the mouse has already picked. */
   const pointer = useRef('');
   const armed = useRef<number | null>(null);
 
@@ -103,11 +103,12 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
     setLeaving(id);
   };
   const press = (id: number) => {
-    const touch = pointer.current === 'touch';
+    // The first press shows the card, the second goes. Enter and the pad's A go at once.
+    const pointed = pointer.current !== '';
     pointer.current = '';
     setPeek(null);
     setSelected(id);
-    if (touch && armed.current !== id) {
+    if (pointed && armed.current !== id) {
       armed.current = id;
       return;
     }

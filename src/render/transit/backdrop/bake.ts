@@ -35,7 +35,6 @@ import paintFrag from './paint.glsl?raw';
 import paletteChunk from './palette5.glsl?raw';
 import { linearStops } from './palettes';
 import placeChunk from './place.glsl?raw';
-import type { SkySpec } from './place-types';
 import quadVert from './quad.vert.glsl?raw';
 import subjectsChunk from './subjects.glsl?raw';
 import veilFrag from './veil.glsl?raw';
@@ -89,7 +88,7 @@ export function registerBackdropChunks(ctx: RenderContext): void {
   ctx.registerChunk('backdropSubjects', subjectsChunk);
 }
 
-function specUniforms(spec: SkySpec): Record<string, IUniform> {
+function specUniforms(spec: BackdropSpec): Record<string, IUniform> {
   const c = composeBackdrop(spec);
   const o = c.offsets;
   const { place } = c;
@@ -219,7 +218,7 @@ function releaseTextures(material: RawShaderMaterial): void {
   }
 }
 
-export function createBake(spec: SkySpec, ctx: RenderContext): BackdropBake {
+export function createBake(spec: BackdropSpec, ctx: RenderContext): BackdropBake {
   registerBackdropChunks(ctx);
   const { renderer } = ctx;
   const { w, h } = bakeSize(ctx.quality.tier, renderer.capabilities.maxTextureSize);

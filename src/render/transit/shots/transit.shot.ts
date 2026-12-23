@@ -1,11 +1,10 @@
 import { Vector3 } from 'three';
-import type { GameEvent, ReleasePreview, SystemSpec, TransitState } from '@/contracts';
+import type { GameEvent, PlaceKind, ReleasePreview, SystemSpec, TransitState } from '@/contracts';
 import { atanh } from '@/core/dmath';
 import { transit } from '@/sim';
 import { defaultPostParams } from '../../post/params';
 import type { ShotContext, ShotDef } from '../../shots/types';
 import { LAYERS, skySubject, viewWindow } from '../backdrop/compose';
-import type { PlaceKind } from '../backdrop/place-types';
 import { createTransitView } from '../index';
 import {
   bodyAt,

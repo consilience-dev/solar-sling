@@ -1,9 +1,13 @@
 import {
+  BufferGeometry,
   Color,
   Group,
+  Mesh,
   OrthographicCamera,
   PerspectiveCamera,
   Scene,
+  ShaderMaterial,
+  Vector3,
   type WebGLRenderer,
 } from 'three';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,9 +51,17 @@ function setup() {
   backdrop.name = 'backdrop';
   const glow = new Group();
   glow.position.z = -60;
-  const hazards = new Group().add(new Group().add(glow));
+  const zone = new Mesh(new BufferGeometry(), new ShaderMaterial());
+  zone.name = 'hazard-zone-world';
+  const hazards = new Group().add(new Group().add(glow), zone);
+  const station = new Group();
+  station.name = 'station-diner';
+  const mat = new Group();
+  mat.name = 'landing-mat';
+  mat.position.set(5, 1, 9);
+  station.add(mat);
   hazards.name = 'transit-hazards';
-  const stageScene = new Scene().add(drawnShip, backdrop, hazards);
+  const stageScene = new Scene().add(drawnShip, backdrop, hazards, station);
   const rig = new Group();
   rig.name = 'ship-rig';
   const inner = {
@@ -112,6 +124,8 @@ function setup() {
   };
   return {
     glow,
+    zone,
+    station,
     blends,
     transitions,
     stage,
@@ -188,6 +202,36 @@ describe('Transitions', () => {
       expect(quaternion.x).toBeLessThan(0);
       expect(t.rig.visible).toBe(true);
     }
+  });
+
+  it('stands the station upright for the docking shot, and puts it back', () => {
+    t.drawStage();
+    t.transitions.cinematic('dock');
+    for (let i = 0; i < 60; i++) t.drawStage(0.1);
+    // The map looks down from +Z, so up is towards it.
+    const up = new Vector3(0, 1, 0).applyQuaternion(t.station.quaternion);
+    expect(up.z).toBeCloseTo(1, 5);
+    // The saucer rests on the mat, not beside the building.
+    const mat = t.station.children[0]!.getWorldPosition(new Vector3());
+    const seat = vi.mocked(t.inner.stage.setViewer).mock.lastCall![0]!.ship.position;
+    expect(Math.hypot(seat.x - mat.x, seat.y - mat.y)).toBeLessThan(0.01);
+    expect(seat.z).toBeGreaterThan(mat.z);
+    t.transitions.stop();
+    expect(t.station.quaternion.toArray()).toEqual([0, 0, 0, 1]);
+  });
+
+  it('leaves the warning zones out of the docking shot, but not out of other endings', () => {
+    t.drawStage();
+    t.transitions.cinematic('dock');
+    for (let i = 0; i < 60; i++) t.drawStage(0.1);
+    expect(t.zone.visible).toBe(false);
+    t.transitions.stop();
+    expect(t.zone.visible).toBe(true);
+    expect(t.zone.material.blendSrc).toBe(new ShaderMaterial().blendSrc);
+    t.transitions.cinematic('starved');
+    for (let i = 0; i < 60; i++) t.drawStage(0.1);
+    expect(t.zone.visible).toBe(true);
+    t.transitions.stop();
   });
 
   it('keeps the glow around a star centred on it while the view is tilted', () => {

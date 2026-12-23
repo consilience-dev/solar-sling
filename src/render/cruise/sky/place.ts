@@ -61,7 +61,7 @@ const MOODS: Record<PlaceKind, Mood> = {
     lanes: 1,
     crowd: 0.55,
     pieceSize: 0.32,
-    deep: 0.22,
+    deep: 0.45,
     scale: 0,
     clear: 0,
     pieces: [spiral],

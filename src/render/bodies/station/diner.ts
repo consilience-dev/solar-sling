@@ -561,6 +561,11 @@ export function buildDiner(rng: Rng): StationModel {
   return {
     parts,
     glows,
+    mat: [
+      Math.sin(TUNING.armAngle) * TUNING.armReach,
+      TUNING.armHeight + 0.03,
+      Math.cos(TUNING.armAngle) * TUNING.armReach,
+    ],
     lift: [0.64, 0.2],
     shift: -0.24,
     signAt: [0, 0.35, 0],

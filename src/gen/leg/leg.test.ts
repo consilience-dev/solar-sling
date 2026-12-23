@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BalanceConfig } from '@/contracts/balance';
 import type { CruisePickup, LegSpec } from '@/contracts/cruise';
+import { skyPlaceFor } from '../systems/sky';
 import { CROSSING, FIELD } from './build';
 import { isDrifting, meetTime, pacedSpeedAt, positionAt, speedAt } from './drift';
 import { layOut, problemsOf } from './generate';
@@ -10,6 +11,10 @@ import { balance, cases, mapOf, nameOf, quantiles } from './testing';
 
 const spreadOf = (values: number[]): number => Math.max(...values) - Math.min(...values);
 const median = (values: number[]): number => [...values].sort((a, b) => a - b)[values.length >> 1]!;
+
+/** A leg without its skies: systems/sky.test.ts watches those, and they never move a course. */
+const courseOf = (leg: LegSpec): string =>
+  JSON.stringify(leg, (key, value) => (key === 'place' || key === 'placeFrom' ? undefined : value));
 
 describe('generateLeg', () => {
   it('covers at least 300 legs, every region and all tiers', () => {
@@ -33,9 +38,16 @@ describe('generateLeg', () => {
   it('gives the same courses on every machine', () => {
     let h = 0;
     for (const { leg } of cases.slice(0, 40)) {
-      for (const ch of JSON.stringify(leg)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
+      for (const ch of courseOf(leg)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
     }
     expect(h >>> 0).toMatchInlineSnapshot(`1114645151`);
+  });
+
+  it('shows each system under the sky of its own stage, both ways', () => {
+    for (const { leg, map, node } of cases) {
+      expect(leg.backdrop.placeFrom).toEqual(skyPlaceFor(map.nodes[node]!));
+      for (const d of leg.destinations) expect(d.place).toEqual(skyPlaceFor(map.nodes[d.nodeId]!));
+    }
   });
 
   it('passes every rule', () => {
@@ -240,7 +252,7 @@ describe('generateLeg', () => {
     }
   });
 
-  it('keeps a leg when a lifeline changes the systems it leads to', () => {
+  it('keeps a course when a lifeline changes the systems it leads to', () => {
     // Legs are generated ahead of time in the background, before the lifeline rule has its say.
     for (const { map, node, leg } of cases.slice(0, 60)) {
       const changed = structuredClone(map);
@@ -249,7 +261,7 @@ describe('generateLeg', () => {
         Object.assign(system, { archetype: 'outpost', boostFactor: 2.9, lifeline: true });
         system.preview = { boost: 5, risk: 1, loot: ['snacks'] };
       }
-      expect(generateLeg(changed, node, { balance })).toEqual(leg);
+      expect(courseOf(generateLeg(changed, node, { balance }))).toBe(courseOf(leg));
     }
   });
 

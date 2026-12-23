@@ -64,6 +64,8 @@ const DEFINES = {
   /** How far the limit goes by brightness to the eye instead of by the brightest channel. */
   EYE: '0.7',
   HAZE: '0.32',
+  /** Most dust that can shine in one direction. */
+  HAZE_MOST: '0.5',
   HAZE_K: '7500.0',
   GAS: '0.6',
   LINE_HAZE: '0.3',

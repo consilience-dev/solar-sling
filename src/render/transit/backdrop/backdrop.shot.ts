@@ -7,12 +7,11 @@ import {
   Scene,
   Vector3,
 } from 'three';
-import type { BackdropSpec, PaletteId } from '@/contracts';
+import type { BackdropSpec, PaletteId, PlaceKind } from '@/contracts';
 import type { ShotContext, ShotDef } from '../../shots/types';
 import { createBackdrop } from './backdrop';
 import { createBake } from './bake';
 import { skySubject } from './compose';
-import type { PlaceKind, SkySpec } from './place-types';
 
 const VIEW_HEIGHT = 600;
 const EXPECT = { minLuma: 0.03, maxLuma: 0.45, minCoverage: 0.97, maxClipped: 0.02 };
@@ -37,7 +36,7 @@ const SGRA = {
 
 function show(
   shot: ShotContext,
-  spec: SkySpec,
+  spec: BackdropSpec,
   view: { x?: number; y?: number; height?: number } = {},
   decorate?: (scene: Scene) => void,
 ): void {
@@ -92,7 +91,12 @@ const KINDS: Array<[Exclude<PlaceKind, 'nebula'>, PaletteId, PaletteId, number]>
   ['bulge', 'violet', 'indigo', 1285],
 ];
 
-const place = (kind: PlaceKind, palette: PaletteId, accent: PaletteId, seed: number): SkySpec => ({
+const place = (
+  kind: PlaceKind,
+  palette: PaletteId,
+  accent: PaletteId,
+  seed: number,
+): BackdropSpec => ({
   kind,
   palette,
   accent,
@@ -134,7 +138,7 @@ const underShip = (
     }),
 });
 
-const single = (id: string, spec: SkySpec): ShotDef => ({
+const single = (id: string, spec: BackdropSpec): ShotDef => ({
   id,
   expect: EXPECT,
   setup: (shot) => show(shot, spec),

@@ -1009,6 +1009,22 @@
   }
 }
 
+/* Small windows with a little height to spare: the picture gets its own row, as high as what is left. */
+@media (min-aspect-ratio: 1 / 1) and (min-height: 430px) and (max-height: 500px) {
+  .map-card > .map-picture {
+    position: relative;
+    top: auto;
+    left: auto;
+    align-self: center;
+    width: auto;
+    height: calc(100% - 236px);
+  }
+  .map-card > .map-why {
+    min-height: 0;
+    padding-left: 0;
+  }
+}
+
 /* The card has the name. */
 @media (max-aspect-ratio: 1 / 1), (max-height: 500px) {
   .map-label .map-name {

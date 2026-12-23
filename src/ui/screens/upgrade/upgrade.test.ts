@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PERKS, SUPPLIES, UI, UPGRADES } from '@/content';
+import { PERKS, SUPPLIES, UPGRADES } from '@/content';
 import {
   DEFAULT_BALANCE,
   MAX_UPGRADE_LEVEL,
@@ -61,7 +61,7 @@ const open = async (
   return vi.spyOn(ui.store.actions, 'chooseUpgrade');
 };
 
-describe('one of three', () => {
+describe('the cards', () => {
   it.each([
     ['a click', () => ui.click(cards()[1]!)],
     ['its number key', () => ui.press('2')],
@@ -77,8 +77,8 @@ describe('one of three', () => {
   it('skips once, with no card', async () => {
     const choose = await open(THREE);
     choose.mockImplementation(() => {});
-    await ui.click(ui.button('No, thank you'));
-    await ui.click(ui.button('No, thank you'));
+    await ui.click(ui.button('Fly on'));
+    await ui.click(ui.button('Fly on'));
     await ui.click(cards()[0]!);
     expect(choose.mock.calls).toEqual([[null]]);
   });
@@ -128,10 +128,10 @@ describe('one of three', () => {
 
 describe('the medal', () => {
   it.each([
-    [3, 'Gold medal', ['Scrap+45', 'Exotic matter+1']],
-    [2, 'Silver medal', ['Scrap+25']],
-    [1, 'Bronze medal', ['Scrap+10']],
-    [0, 'No medal', []],
+    [3, 'Three stars', ['Scrap+45', 'Exotic matter+1']],
+    [2, 'Two stars', ['Scrap+25']],
+    [1, 'One star', ['Scrap+10']],
+    [0, 'No stars', []],
   ] as const)('%i shows its name, its prize and the stars so far', async (medal, name, prizes) => {
     await open(THREE, {}, { medal });
     const award = ui.text('.award');
@@ -164,28 +164,61 @@ describe('the free draft', () => {
   it('says what the medal was worth', async () => {
     await open([card('supply', 'repair', 0)], {}, { medal: 0 });
     expect(ui.text('.offer-head h2')).toBe('For the road');
-    expect(ui.text('.offer-head p')).toContain('A medal gets you a choice.');
+    expect(ui.text('.offer-head p')).toContain('Each star deals one more card.');
   });
 
-  it('does not promise a free choice while the cards still cost something', async () => {
-    await open(THREE, {}, { medal: 2 });
-    expect(ui.text('.offer-head p')).toBe(UI.upgrade.subtitle);
-  });
-
-  it('stops promising a free deal once gold has used it', async () => {
-    await open([card('supply', 'repair', 0)], {}, { medal: 3 });
-    const line = () => ui.text('.offer-head p');
-    const price = async (scrap: number) => {
+  const free = (c: UpgradeCard): UpgradeCard => ({ ...c, cost: { scrap: 0, exotic: 0 } });
+  const priced = card('upgrade', 'plating', 40, 0, 1);
+  /** Answers like the run logic after a pick: these cards are left, now with a price. */
+  const answer = (left: UpgradeCard[]) =>
+    act(() => {
       const data = ui.store.data.value;
-      await act(() => {
-        const offer = { ...data.offer!, reroll: { scrap, exotic: 0 } };
-        ui.store.data.value = { ...data, offer };
-      });
-    };
-    await price(0);
-    expect(line()).toContain('on the house');
-    await price(10);
-    expect(line()).not.toContain('on the house');
+      ui.store.data.value = { ...data, offer: { cards: left, reroll: null } };
+    });
+
+  it('sells the other cards once the free one is picked, each under its own number', async () => {
+    const four = [...THREE, priced];
+    const choose = await open(four.map(free), { scrap: 60, exotic: 1 }, { medal: 3 });
+    choose.mockImplementation(() => {});
+    expect(cards()).toHaveLength(4);
+    expect(ui.text('.offer-head p')).toContain('Pick one for free.');
+    expect(ui.text('.offer-leave')).toBe('No, thank you');
+
+    await ui.press('2');
+    await answer([four[0]!, four[2]!, four[3]!]);
+    expect(ui.text('.offer-head p')).toBe('Your free card is picked. Buy more, or fly on.');
+    expect(ui.text('.offer-leave')).toBe('Fly on');
+    expect(cards()[1]!.textContent).toContain('Yours now');
+    expect(cards()[3]!.textContent).toContain('40');
+    expect(cards().some((c) => c.textContent!.includes('Free'))).toBe(false);
+
+    await ui.press('2');
+    await ui.press('4');
+    await answer([four[0]!, four[2]!]);
+    await ui.press('3');
+    // Cards 4 and 3 have moved up in the offer, but still answer to their own numbers.
+    expect(choose.mock.calls).toEqual([[1], [2], [1]]);
+  });
+
+  it('shows only the new cards after another deal', async () => {
+    const choose = await open(THREE.map(free), {}, { medal: 2 });
+    choose.mockImplementation(() => {});
+    await ui.press('1');
+    await answer(THREE.slice(1));
+    expect(cards()).toHaveLength(3);
+    // The next level of the card just picked is a new card, not the sold one.
+    await answer([card('upgrade', 'coolant', 80, 0, 3), THREE[2]!]);
+    expect(cards()).toHaveLength(2);
+    expect(ui.root.querySelector('[data-sold]')).toBeNull();
+  });
+
+  it('takes a tip nobody wanted off the table instead of calling it sold', async () => {
+    const tip = card('supply', 'tip', 0);
+    const choose = await open([free(priced), free(THREE[0]!), tip], {}, { medal: 2 });
+    choose.mockImplementation(() => {});
+    await ui.press('1');
+    await answer([THREE[0]!]);
+    expect(cards().map((c) => c.dataset.id)).toEqual(['plating', 'coolant']);
   });
 
   it('deals again once per offer', async () => {

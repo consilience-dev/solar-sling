@@ -23,7 +23,7 @@ import { atan2, clamp } from '@/core/dmath';
 import { requirePhase, requireSpec } from './guards';
 import { layerCount, legTable, stageMaxW } from './legs';
 import { withDoggyBag } from './margin';
-import { earnedRapidity, finaleStars, legStars, medalFor, payMedal } from './medals';
+import { earnedRapidity, finaleStars, legStars, medalFor, payMedal, wasTowedIn } from './medals';
 import { openShop } from './offers';
 import { PERK_TUNING } from './perks';
 import { legScore, stageScore, winScore } from './score';
@@ -36,6 +36,8 @@ const TUNING = {
   boostRefillFlight: 1,
   /** Entry quality from which the player picks the lane (04-cruise §4). */
   laneChoiceQuality: 0.6,
+  /** Missed passes of the diner after which its tow truck brings the ship in. */
+  finalePasses: 5,
 };
 
 /** Id of the home system in every galaxy map. */
@@ -302,7 +304,8 @@ export function beginTransit(
  * Books a finished stage and moves on. The next phase is
  * - `upgrade` after an ordinary system or a docked outpost,
  * - `map` after flying past an outpost without docking, because nothing was for sale,
- * - `finale` again after leaving Sgr A* without docking: a tow brings the ship back for another try,
+ * - `finale` again after leaving Sgr A* without docking: a tow brings the ship back for another try. After
+ *   the last one the diner's tow truck brings it in, which is a win without stars,
  * - `ended` after a win or a loss.
  */
 export function applyTransitResult(
@@ -348,7 +351,7 @@ export function applyTransitResult(
   advance(run, map, spec, result, isFinale, docked, balance);
 
   // Flying past the diner is not a finished stage, so retries earn neither points nor stars.
-  const survived = isFinale ? run.status === 'won' : run.status === 'active';
+  const survived = isFinale ? run.status === 'won' && docked : run.status === 'active';
   const parOut = isFinale ? null : map.parW[run.layer + 1]!;
   if (survived && isFinale) {
     stage.medal = finaleStars(
@@ -364,7 +367,8 @@ export function applyTransitResult(
     payMedal(run, stage.medal, boostFactor, balance);
   }
   run.stars = (run.stars ?? 0) + (stage.medal ?? 0);
-  if (!isFinale || run.status !== 'active') {
+  const towedIn = wasTowedIn(run, map);
+  if (!towedIn && (!isFinale || run.status !== 'active')) {
     run.score += stageScore(stage, result, survived, parOut, balance);
   }
   if (run.status === 'won') run.score += winScore(run.res.snacks, balance);
@@ -400,7 +404,14 @@ function advance(
   }
   if (!survivesHunger(run, balance)) return;
   if (isFinale) {
-    chargeTow(run, balance);
+    const passes = run.history.filter((h) => h.nodeId === run.nodeId);
+    if (passes.length < TUNING.finalePasses) {
+      chargeTow(run, balance);
+      return;
+    }
+    // A stage with a medal of 0 at the diner is what tells this arrival from a docking.
+    passes.at(-1)!.medal = 0;
+    endRun(run, 'won');
     return;
   }
   eatForRepairs(run, balance);
