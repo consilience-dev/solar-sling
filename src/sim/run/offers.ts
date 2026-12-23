@@ -132,7 +132,8 @@ function giftSupply(run: RunState, rng: Rng): UpgradeCard {
 /**
  * Draws `count` different free cards: a perk that changes how the ship plays, while one is left, and
  * then upgrades and ordinary perks. A single card is always a supply. Cards in `shown` come back only when
- * nothing else of their kind is left.
+ * nothing new is left, except for the last
+ * play-changing perk.
  */
 function drawCards(
   run: RunState,
@@ -142,8 +143,8 @@ function drawCards(
   balance: BalanceConfig,
 ): UpgradeCard[] {
   if (count === 1) return [giftSupply(run, rng)];
+  const isOld = (c: UpgradeCard) => shown.some((o) => o.id === c.id);
   const newFirst = (pool: UpgradeCard[]): UpgradeCard[] => {
-    const isOld = (c: UpgradeCard) => shown.some((o) => o.id === c.id);
     return [...pool.filter((c) => !isOld(c)), ...pool.filter(isOld)];
   };
   const playstyle = newFirst(openPerks(run, rng, PLAYSTYLE_PERKS));
@@ -154,7 +155,8 @@ function drawCards(
     const pools = rng.chance(TUNING.perkChance)
       ? [ordinary, upgrades, playstyle]
       : [upgrades, ordinary, playstyle];
-    const next = pools.find((pool) => pool.length > 0)?.shift();
+    const hasNew = pools.find((pool) => pool[0] && !isOld(pool[0]));
+    const next = (hasNew ?? pools.find((pool) => pool.length > 0))?.shift();
     // A ship that owns nearly everything gets a supply for the empty place.
     if (!next) return [...drawn.map((c) => asGift(run, c)), giftSupply(run, rng)];
     drawn.push(next);
