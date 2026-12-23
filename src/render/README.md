@@ -32,6 +32,7 @@ picture has to fit it.
 | Moon, station and wreck as landmarks | `landmark-body.ts`                    | `momentum-landmark-` |
 | Planet, large black hole             | `landmark-world.ts`, `../worlds/`     | `momentum-landmark-` |
 | Gas at rest                          | `mist.ts`                             | `momentum-mist`      |
+| Dust of a planet's ring              | `ring-dust.ts`                        | `momentum-flank-`    |
 | Gas that flows                       | `flowing.ts`                          | `momentum-corner-`   |
 | Dust                                 | `../cruise/motes.ts`                  | `momentum-speed-`    |
 | Folds behind the ship, galaxy's band | `banks.ts`                            | `momentum-horizon-`  |

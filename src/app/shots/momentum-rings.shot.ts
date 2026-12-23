@@ -161,6 +161,7 @@ export default [
   flight('flank-start', { seconds: 1, leg: flank, pilot: momentum.carefulPilot() }),
   flight('flank-dive', alongside(1, 0.2, 10)),
   flight('flank-low', alongside(1, 0.7, 25)),
+  flight('flank-in', alongside(1, 0.3, -120)),
   flight('flank-climb', alongside(2, 0.25, 25)),
   flight('again', { ...round([-440, -30, -700], [-370, 0, -100], 1), again: true }),
   flight('corner-start', { seconds: 1, leg: corner, pilot: momentum.carefulPilot() }),

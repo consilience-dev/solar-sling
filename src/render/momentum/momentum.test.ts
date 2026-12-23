@@ -29,6 +29,7 @@ import { LandmarkBody } from './landmark-body';
 import { isFlowing, MistThreads, mistThere } from './mist';
 import { pointOn, SHIP_POINTS, type ShipPoint } from './points';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
+import { RingDust } from './ring-dust';
 import { crossing, DESTINATION, firstRing } from './rings';
 import { GasScoop } from './scoop';
 import { barrelRoll, rollSide } from './ship';
@@ -945,6 +946,42 @@ describe('the scoop', () => {
     expect(scoop.object.visible).toBe(true);
     run(0, 0.6);
     expect(scoop.object.visible).toBe(false);
+  });
+});
+
+describe('the dust of a ring', () => {
+  const line = [
+    { x: 0, y: 0, z: 0 },
+    { x: 60, y: 90, z: 1000 },
+    { x: 0, y: 0, z: 2000 },
+  ];
+  const dust: momentum.FlightMist = { ...momentum.MIST, tube: { line, radius: 200 }, look: 'dust' };
+  const ctx = {
+    glsl: (x: string) => x,
+    shared: { uTime: { value: 0 } },
+  } as unknown as RenderContext;
+  const course = (mist: momentum.FlightMist) => ({ ...leg, mist: [mist] });
+
+  it('lies where a ship feels it, and nowhere else', () => {
+    const { geometry } = new RingDust(ctx, course(dust)).object;
+    const at = geometry.getAttribute('iPlace');
+    const count = geometry.instanceCount;
+    expect(count).toBeGreaterThan(1000);
+    let felt = 0;
+    for (let i = 0; i < count; i++)
+      if (mistThere([dust], at.getX(i), at.getY(i), -at.getZ(i)) > 0) felt++;
+    expect(felt / count).toBeGreaterThan(0.99);
+  });
+
+  it('is drawn in place of the threads of mist', () => {
+    const threads = (mist: momentum.FlightMist) => {
+      const it = new MistThreads(ctx, course(mist));
+      it.update(new Vector3(0, 0, -500));
+      return it.object.geometry.instanceCount;
+    };
+    expect(threads(dust)).toBe(0);
+    expect(threads({ ...dust, look: undefined })).toBeGreaterThan(20);
+    expect(new RingDust(ctx, course({ ...dust, look: undefined })).object.visible).toBe(false);
   });
 });
 
