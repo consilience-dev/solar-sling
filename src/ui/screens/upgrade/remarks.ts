@@ -18,17 +18,17 @@ const REMARKS: Record<Mood, Remark[]> = {
   great: [
     { speaker: 'pilot', text: 'Did everyone see that? I would like everyone to have seen that.' },
     { speaker: 'navigator', text: 'That was well above the plan. I have framed the numbers.' },
-    { speaker: 'hungry', text: 'We went so fast that lunch is now closer to breakfast.' },
+    { speaker: 'hungry', text: 'So fast that my lunch is still in the last system. Worth it.' },
   ],
   ahead: [
     { speaker: 'navigator', text: 'Ahead of schedule. I will pretend this was my route.' },
     { speaker: 'pilot', text: 'Smooth. The planet barely noticed we robbed it.' },
-    { speaker: 'hungry', text: 'Fewer years on the road means more snacks per me.' },
+    { speaker: 'hungry', text: 'Good flying. I only spilled the small things.' },
   ],
   behind: [
-    { speaker: 'navigator', text: 'Slower than planned. The next leg will cost more snacks.' },
+    { speaker: 'navigator', text: 'Slower than planned. The planet had more to give.' },
     { speaker: 'pilot', text: 'That planet was pointing the wrong way. You all saw it.' },
-    { speaker: 'hungry', text: 'At this speed I will have to learn about portions.' },
+    { speaker: 'hungry', text: 'At this speed the diner will be serving breakfast again.' },
   ],
   damaged: [
     { speaker: 'navigator', text: 'We have a new window. It was not on the drawings.' },
@@ -46,8 +46,16 @@ const REMARKS: Record<Mood, Remark[]> = {
   ],
 };
 
+const MEDAL_MOOD: Record<NonNullable<StageResult['medal']>, Mood> = {
+  0: 'behind',
+  1: 'behind',
+  2: 'ahead',
+  3: 'great',
+};
+
 function moodOf(stage: StageResult): Mood {
   if (stage.damageTaken > 0) return 'damaged';
+  if (stage.medal !== undefined) return MEDAL_MOOD[stage.medal];
   const gain = stage.wOut - stage.wIn;
   if (gain < stage.dwPar) return 'behind';
   return gain >= stage.dwPar * TUNING.greatRatio ? 'great' : 'ahead';
