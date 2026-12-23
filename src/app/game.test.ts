@@ -292,13 +292,13 @@ describe('HUD', () => {
 });
 
 describe('flight moves', () => {
-  it('dodges on Shift, and shows the wait and the flow', () => {
+  it('dodges on Space, and shows the wait and the flow', () => {
     const game = toCruise();
     const s = game.cruiseState!;
     const hud = () => cruiseHud(game.session, s, BALANCE);
     expect(hud()).toMatchObject({ dodgeReady: 1, flow: false });
     game.deps.input.devices.key('KeyD', true);
-    game.deps.input.devices.key('ShiftLeft', true);
+    game.deps.input.devices.key('Space', true);
     game.tick();
     expect(s.dodgeTimer).toBeGreaterThan(0);
     expect(hud().dodgeReady).toBeLessThan(0.1);

@@ -40,9 +40,9 @@ const atFinale = (over: Partial<RunState> = {}): RunState =>
   );
 
 describe('medalFor', () => {
-  it('turns at half, one and 1.6 times par', () => {
+  it('turns at half, one and 1.4 times par', () => {
     const medal = (ratio: number) => api.medalFor(ratio * 0.5, 0.25, 2, FED);
-    expect([0, 0.49, 0.5, 0.99, 1, 1.59, 1.6, 9].map(medal)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
+    expect([0, 0.49, 0.5, 0.99, 1, 1.39, 1.4, 9].map(medal)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
   });
 
   it('gives nothing where there is no par to measure against', () => {

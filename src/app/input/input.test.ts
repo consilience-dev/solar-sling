@@ -142,15 +142,18 @@ describe('Cruise controls', () => {
     const s = new InputState();
     s.pointer(true, true);
     s.drag(45, 0);
-    expect(cruise(s).yaw).toBeCloseTo(0.5, 9);
+    const input = cruise(s);
+    expect(input.yaw).toBeCloseTo(0.5, 9);
+    // Landing a finger to steer must not throw the ship aside.
+    expect(input.dodge).toBe(false);
   });
 
   it('dodges at full deflection in the direction just pressed', () => {
-    expect(cruise(press('KeyA', 'ShiftLeft'))).toMatchObject({ yaw: -1, dodge: true });
-    expect(cruise(pad(PAD.b)).dodge).toBe(true);
+    expect(cruise(press('KeyA', 'Space'))).toMatchObject({ yaw: -1, dodge: true });
+    expect(cruise(pad(PAD.a)).dodge).toBe(true);
     expect(cruise(pad(PAD.rightShoulder)).dodge).toBe(true);
     const mouse = new InputState();
-    mouse.secondaryButton(true);
+    mouse.pointer(true, false);
     expect(cruise(mouse).dodge).toBe(true);
     const touch = new InputState();
     touch.doubleTap(1);
@@ -159,31 +162,51 @@ describe('Cruise controls', () => {
   });
 
   it('always answers a dodge: no direction hops up, and a faint one counts in full', () => {
-    const s = press('ShiftLeft');
+    const s = press('Space');
     expect(cruise(s)).toMatchObject({ yaw: 0, pitch: 1, dodge: true });
     // Still held on the next tick: the nose does not climb.
     const held = cruise(s);
     expect(Math.hypot(held.yaw, held.pitch)).toBe(0);
     expect(held.dodge).toBe(true);
-    const inverted = press('ShiftLeft');
+    const inverted = press('Space');
     inverted.invertY = true;
     expect(cruise(inverted).pitch).toBe(1);
     // A mouse just outside its dead zone asks for less than the 0.3 a dodge needs.
     const mouse = new InputState();
     mouse.mouseAt(0.2, 0);
     expect(cruise(mouse).yaw).toBeLessThan(0.3);
-    mouse.secondaryButton(true);
+    mouse.pointer(true, false);
     const dodge = cruise(mouse);
     expect(dodge).toMatchObject({ yaw: 1, dodge: true });
     expect(dodge.pitch).toBeCloseTo(0, 12);
     expect(cruise(mouse).yaw).toBeLessThan(0.3);
   });
 
-  it('boosts with Space and reports the target cam key once', () => {
-    const s = press('Space', 'KeyC');
-    expect(cruise(s).boost).toBe(true);
+  it('reports the target cam key once', () => {
+    const s = press('KeyC');
     expect(s.takeTargetCam()).toBe(true);
     expect(s.takeTargetCam()).toBe(false);
+  });
+});
+
+describe('boost', () => {
+  it('is on the same buttons in both modes', () => {
+    for (const code of ['ShiftLeft', 'ShiftRight']) {
+      expect(transit(press(code)).boost).toBe(true);
+      expect(cruise(press(code))).toMatchObject({ boost: true, dodge: false });
+    }
+    for (const button of [PAD.b, PAD.x, PAD.rightTrigger]) {
+      expect(transit(pad(button))).toMatchObject({ boost: true, anchor: false });
+      expect(cruise(pad(button))).toMatchObject({ boost: true, dodge: false });
+    }
+    const mouse = new InputState();
+    mouse.secondaryButton(true);
+    expect(transit(mouse)).toMatchObject({ boost: true, anchor: false });
+    expect(cruise(mouse)).toMatchObject({ boost: true, dodge: false });
+  });
+
+  it('is never on the keys that reel or steer', () => {
+    for (const code of ['KeyW', 'ArrowUp']) expect(transit(press(code)).boost).toBe(false);
   });
 });
 
@@ -216,12 +239,12 @@ describe('A gamepad button that closed a menu', () => {
     const s = new InputState();
     s.pad([], held);
     s.reset();
-    expect(cruise(s).boost).toBe(false);
+    expect(cruise(s).dodge).toBe(false);
     s.pad([], held);
-    expect(cruise(s).boost).toBe(false);
+    expect(cruise(s).dodge).toBe(false);
     s.pad([], none);
     s.pad([], held);
-    expect(cruise(s).boost).toBe(true);
+    expect(cruise(s).dodge).toBe(true);
   });
 
   it('does nothing either when the menu saw it before the game did', () => {
