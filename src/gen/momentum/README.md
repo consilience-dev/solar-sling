@@ -12,3 +12,18 @@ From start to end: a line of fuel wisps ahead, speed gate 1 a little to one side
 - `density` (0.5 to 2) scales the number of rocks. Gates, wisps and orbs do not move.
 
 The targets, checked over 100 seeds in `course.test.ts` with the pilots of `src/sim/momentum`: at density 1 the casual pilot is hit on about half of the flights and the straight one on at least four of five. The careful pilot is never hit, at any density.
+
+## The ring map
+
+`makeRingMap(seed, { density, isGentle })` is the course for flight in true 3D, where a ship can stop, turn and go back. Six rings, 70 down to 45 cu, on a winding line, and the gate at the end. It follows section 4 of `FB3-playtest-2-rework.md`.
+
+- **It runs every way.** The line has a hairpin of more than 120° and a climb or dive steeper than 45°, and along no axis does every ring lie further than the one before. A gentle map, for the first flight of a run, turns by 60° at most.
+- **The landmark** is one big thing in the middle to find the way by. It is solid, so it is also the rock at `landmark.rock`.
+- `par` is in seconds and `lineLength` in cu. `bounds` are the edges of the space, 550 cu outside the rings.
+- **The line** is flown by an unhurried pilot while the map is made. Wisps lie on it, standing rocks keep off it, more so just after a ring, and layouts it cannot fly are thrown away. Each ring faces halfway between its way in and its way out.
+- **Belts** of big rocks stand across every stretch after the first, open only where the line goes through.
+- **Rocks that move do it on repeating paths**, so that their timing can be read: swingers cross the line to and fro, moons circle a ring just outside its opening, and big wanderers pass through the line on wide circles.
+- **Scattered** rocks fill the rest of the volume. They show the pilot how it moves, whichever way that is.
+- No rock ever covers a ring, and the way to the first one is always free.
+
+`rings.flight.test.ts` flies it. At density 1 the pilot who reacts late and never dodges is hit in about half the flights, the careful one takes every ring unhurt at every density, and a ship that nobody touches is safe for its first five seconds. `scattered`, `belt`, `swingers` and `wanderers` in `TUNING` are the dials. Wisps lie all along the line, because a pilot who corrects a lot runs dry with fewer.
