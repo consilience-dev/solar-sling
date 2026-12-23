@@ -18,6 +18,7 @@ function fly(
   lane: number,
   w: number,
   hold: (t: number) => boolean,
+  until: (s: TransitState) => boolean = () => false,
 ): TransitState {
   const { ship, run } = DEFAULT_BALANCE;
   const s = transitSim.create(spec, { lane, w }, ship, { ...run.start }, DEFAULT_BALANCE);
