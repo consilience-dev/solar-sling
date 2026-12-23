@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts';
 import { makeRng } from '@/core/prng';
@@ -319,7 +319,56 @@ describe('cameras', () => {
       last = top(cam);
     }
     run(chase, pose, at(0, 0, -90000), 3);
-    expect(top(cam).y).toBeGreaterThan(0.99);
+    // Level again, on the disc's other face.
+    expect(top(cam).y).toBeLessThan(-0.99);
+  });
+
+  it('goes over the top in a loop without a roll of its own, in both cameras', () => {
+    for (const mode of ['free', 'ring'] as const) {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.mode = mode;
+      const pose = flying(at(0, 0, -200));
+      const turn = new Quaternion();
+      let rolledBy = 0;
+      let last = { sight: look(cam), up: top(cam) };
+      const step = (a: number, counts: boolean) => {
+        pose.nose.set(0, Math.sin(a), -Math.cos(a));
+        pose.up.set(0, Math.cos(a), Math.sin(a));
+        pose.velocity.copy(pose.nose).multiplyScalar(200);
+        run(chase, pose, pose.position.clone().addScaledVector(pose.nose, 900), 1 / 60);
+        const now = { sight: look(cam), up: top(cam) };
+        // What is left of the change of the up when the turn of the sight is taken out.
+        last.up.applyQuaternion(turn.setFromUnitVectors(last.sight, now.sight));
+        if (counts) rolledBy += (last.up.angleTo(now.up) * 180) / Math.PI;
+        last = now;
+      };
+      for (let i = 0; i < 30; i++) step(0, false);
+      // A whole loop in 3 s, stopped just past the top, where the view used to roll half round, and at its end.
+      const past = Math.PI * 0.6;
+      for (let i = 0; i <= 60; i++) step((past * i) / 60, true);
+      for (let i = 0; i < 180; i++) step(past, true);
+      expect(top(cam).dot(pose.up)).toBeGreaterThan(0.9);
+      for (let i = 0; i <= 120; i++) step(past + ((2 * Math.PI - past) * i) / 120, true);
+      for (let i = 0; i < 180; i++) step(0, true);
+      expect(top(cam).y).toBeGreaterThan(0.99);
+      expect(rolledBy).toBeLessThan(5);
+    }
+  });
+
+  it('rolls a quarter turn at most to come level, when the pole is left by another way', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    const pose = flying(at(0, 0, -200));
+    const nose = (x: number, y: number, z: number, seconds: number) => {
+      pose.nose.set(x, y, z).normalize();
+      run(chase, pose, at(0, 0, -90000), seconds);
+    };
+    nose(0, 0, -1, 0.5);
+    nose(0, 1, -0.01, 2);
+    nose(1, 0, 0, 3);
+    expect(Math.abs(top(cam).y)).toBeGreaterThan(0.99);
   });
 
   it('twists to the roof on a change of camera without a jump, where only the new camera follows it', () => {
