@@ -9,6 +9,10 @@ export function createTutorialStore(): TutorialStore {
     hint: signal(null),
     seenHints: signal(new Set()),
     assists: signal(NO_ASSISTS),
+    stop: signal(null),
+    spot: signal(null),
+    tags: signal([]),
+    shown: signal(null),
     actions: {} as TutorialStore['actions'],
   };
 }
@@ -21,6 +25,7 @@ export function connectTutorial(
 ): void {
   Object.assign(store.actions, {
     skip: () => coach.skip(),
+    next: (isSkipped) => coach.next(isSkipped),
     setAssists: (change) => coach.setAssists(change),
     startSchool,
   } satisfies TutorialStore['actions']);

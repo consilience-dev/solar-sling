@@ -1,5 +1,6 @@
 import type { CruiseInput, TransitInput } from '@/contracts';
 import { DT } from '@/contracts';
+import type { Control } from '@/ui/tutorial/model';
 import { type Bindings, DEFAULT_BINDINGS, PAD } from './bindings';
 
 const TUNING = {
@@ -183,6 +184,38 @@ export class InputState {
     this.endTick();
   }
 
+  /** True while a control is in use or was tapped since the last tick. Uses nothing up. */
+  asks(control: Control): boolean {
+    const { transit, cruise } = this.bindings;
+    const mouse = this.mouse;
+    switch (control) {
+      case 'anchor':
+        return (
+          this.held(transit.anchor) || this.primary || this.primaryTapped || this.button(PAD.a)
+        );
+      case 'dodge':
+        return this.dodges();
+      case 'boost':
+        return this.boosts(transit.boost) || this.boosts(cruise.boost);
+      case 'steer':
+        return (this.axis(transit.left, transit.right) || this.stick(0)) !== 0;
+      case 'reel':
+        return (
+          (this.axis(transit.reelOut, transit.reelIn) || this.stick(3) || this.wheelLeft) !== 0 ||
+          (this.touching && Math.abs(this.dragY) > TUNING.touchFullPx / 2)
+        );
+      case 'flightSteer':
+        return (
+          (this.axis(cruise.left, cruise.right) ||
+            this.axis(cruise.down, cruise.up) ||
+            this.stick(0) ||
+            this.stick(1)) !== 0 ||
+          this.touching ||
+          (mouse !== null && Math.hypot(mouse.x, mouse.y) > TUNING.mouseDeadZone)
+        );
+    }
+  }
+
   readTransit(out: SlingInput): void {
     const keys = this.bindings.transit;
     out.anchor = this.held(keys.anchor) || this.primary || this.primaryTapped || this.button(PAD.a);
@@ -208,14 +241,7 @@ export class InputState {
 
   readCruise(out: FlightInput): void {
     const keys = this.bindings.cruise;
-    const dodge =
-      this.held(keys.dodge) ||
-      // A finger on the screen steers. It dodges with a double tap.
-      (this.primary && !this.touching) ||
-      this.clickTapped ||
-      this.sideTapped !== 0 ||
-      this.button(PAD.a) ||
-      this.button(PAD.rightShoulder);
+    const dodge = this.dodges();
     const keyX = this.axis(keys.left, keys.right);
     const keyY = this.axis(keys.down, keys.up);
     this.keyYaw = rampKey(this.keyYaw, keyX);
@@ -247,6 +273,18 @@ export class InputState {
     out.boost = this.boosts(keys.boost);
     out.dodge = dodge;
     this.endTick();
+  }
+
+  private dodges(): boolean {
+    return (
+      this.held(this.bindings.cruise.dodge) ||
+      // A finger on the screen steers. It dodges with a double tap.
+      (this.primary && !this.touching) ||
+      this.clickTapped ||
+      this.sideTapped !== 0 ||
+      this.button(PAD.a) ||
+      this.button(PAD.rightShoulder)
+    );
   }
 
   /** Boost is on the same buttons in both modes: the keys, the second finger, the right mouse button, B, X, RT. */

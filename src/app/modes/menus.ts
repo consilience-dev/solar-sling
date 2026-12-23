@@ -61,6 +61,7 @@ export function mapMode(game: GameContext): MapMode {
       game.deps.content.beforeChoice?.(map, run);
       game.publish();
       game.deps.store.hud.value = menuHud(game.session, 'map', game.deps.balance);
+      game.deps.coach.openMenu('route');
     },
     tick: autoplay.tick,
     frame: nothing,
@@ -114,6 +115,8 @@ export function upgradeMode(game: GameContext): UpgradeMode {
       game.publish();
       game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.deps.balance);
       if (spec.archetype === 'outpost') game.deps.crew.say('outpost', spec);
+      const isShop = run.offer?.cards.some(({ cost }) => cost.scrap + cost.exotic > 0);
+      game.deps.coach.openMenu(isShop ? 'shop' : 'cards');
     },
     tick: autoplay.tick,
     frame: nothing,

@@ -1,5 +1,5 @@
 import type { Signal } from '@preact/signals';
-import type { HintId, LessonLineId, LessonNoteId } from '@/content';
+import type { HintId, LessonLineId, LessonNoteId, TutorialLine } from '@/content';
 
 /** A control the player is asked to use. The card shows it for the device in use. */
 export type Control = 'anchor' | 'reel' | 'steer' | 'flightSteer' | 'boost' | 'dodge';
@@ -25,6 +25,58 @@ export interface Assists {
   slowFirstSling: boolean;
 }
 
+/** Parts of the screen a lesson can point at. Each is marked with `data-point` where it is drawn. */
+export type PanelName =
+  | 'speed'
+  | 'place'
+  | 'route'
+  | 'journey'
+  | 'heat'
+  | 'hull'
+  | 'fuel'
+  | 'boost'
+  | 'dodge'
+  | 'cargo'
+  | 'purse'
+  | 'offers'
+  | 'systemCard'
+  | 'choices';
+
+/** What a lesson points at: a part of the screen, or something in the world. */
+export type Subject =
+  | { kind: 'panel'; name: PanelName }
+  | { kind: 'ship' }
+  /** Slingshot stage: a body with its ring, by id. */
+  | { kind: 'body'; id: number }
+  | { kind: 'pickup'; id: number }
+  /** Flight: index in `leg.hazards`. */
+  | { kind: 'hazard'; index: number }
+  /** Flight: the next ring of the destination. */
+  | { kind: 'gate' };
+
+/**
+ * One moment at which the game stands still. The crew says one thing and points at it, and the game goes on
+ * when the player has pressed on, used the control named here, or let go of the line.
+ */
+export interface Stop extends TutorialLine {
+  subject: Subject | null;
+  until: 'next' | Control | 'letGo';
+}
+
+/** A round place on the screen. `x` and `y` are shares of its width and height, `r` is a share of its height. */
+export interface Spot {
+  x: number;
+  y: number;
+  r: number;
+}
+
+/** One word beside a thing in the world that the player has not met often. */
+export interface Tag extends Spot {
+  id: string;
+  word: string;
+  tone: 'good' | 'bad' | 'neutral';
+}
+
 export type SchoolLesson = 'swing' | 'flight';
 
 /** Everything the tutorial shows and calls. The app owns the signals; assign new objects to update them. */
@@ -35,7 +87,16 @@ export interface TutorialStore {
   /** Hints the player has already been given. */
   seenHints: Signal<ReadonlySet<HintId>>;
   assists: Signal<Assists>;
+  /** The game stands still for this. It covers the prompt and the hint while it is up. */
+  stop: Signal<Stop | null>;
+  /** Where the world thing that the stop points at is now. Null when it is out of the picture. */
+  spot: Signal<Spot | null>;
+  tags: Signal<readonly Tag[]>;
+  /** Counters that a first run has explained so far. Null shows everything. */
+  shown: Signal<ReadonlySet<PanelName> | null>;
   actions: {
+    /** The player has read the stop, or skips it without doing what it asks. */
+    next(isSkipped?: boolean): void;
     skip(): void;
     startSchool(lesson: SchoolLesson): void;
     setAssists(assists: Partial<Assists>): void;

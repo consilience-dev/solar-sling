@@ -30,6 +30,7 @@ export class Game implements GameContext {
   private current: Session | null = null;
   private readonly pace = new Pace();
   private modeName: GameMode = 'boot';
+  private lastAlpha = 0;
   private readonly transit: TransitMode;
   private readonly finale: TransitMode;
   private readonly cruise: CruiseMode;
@@ -84,9 +85,12 @@ export class Game implements GameContext {
       return 0;
     }
     if (this.isLoading) return 0;
+    // A lesson is pointing at something. The picture stays exactly where it is.
+    if (coach.isHalted) return this.lastAlpha;
     loop.pace = FLYING.has(this.modeName) ? this.flightPace(dt) : 1;
     loop.pace *= coach.pace();
-    return loop.advance(dt, () => this.tick());
+    this.lastAlpha = loop.advance(dt, () => this.tick());
+    return this.lastAlpha;
   }
 
   private flightPace(dt: number): number {
@@ -135,7 +139,7 @@ export class Game implements GameContext {
     const run = runLogic.createRun(fair, deps.balance);
     const map = deps.content.map(fair);
     if (school) deps.coach.forget(school);
-    this.prepareRun({ run, map, spec: null, progress }, taught);
+    this.prepareRun({ run, map, spec: null, progress }, taught, school !== undefined);
     deps.tally.startRun();
     deps.crew.say('runStart');
     progress?.begin(run, map);
@@ -157,14 +161,14 @@ export class Game implements GameContext {
     else this.followRun();
   }
 
-  private prepareRun(session: Session, taught: boolean): void {
+  private prepareRun(session: Session, taught: boolean, isSchool = false): void {
     const { deps } = this;
     this.visited.length = 0;
     this.current = session;
     deps.moves.reset();
     deps.input.startRecording();
     deps.store.toasts.value = [];
-    deps.coach.startRun(taught && !this.autoplay);
+    deps.coach.startRun(taught && !this.autoplay, isSchool);
     deps.crew.startRun();
     deps.audio.setSeed?.(session.run.config.seed);
   }
@@ -219,10 +223,10 @@ export class Game implements GameContext {
   frame(frame: FrameInfo): void {
     const { store, crew, coach } = this.deps;
     if (!store.paused.peek()) {
-      crew.advance(frame.dt);
+      if (!coach.isHalted) crew.advance(frame.dt);
       coach.frame(frame.dt);
     }
-    this.modes[this.modeName]?.frame(frame);
+    this.modes[this.modeName]?.frame(coach.isHalted ? { ...frame, dt: 0 } : frame);
   }
 
   chooseDestination(nodeId: number): void {

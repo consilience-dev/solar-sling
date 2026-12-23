@@ -9,3 +9,4 @@ export {
   type TutorialStore,
 } from './model';
 export { SchoolScreen } from './school';
+export { StopLayer, TagLayer } from './stop';

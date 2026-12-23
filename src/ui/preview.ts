@@ -1,5 +1,5 @@
 /** Dev-only page that shows one interface state over a busy, bright stand-in for the game. */
-import { HINT_IDS, type LessonLineId } from '@/content';
+import { GUIDE_LINES, type GuideLineId, HINT_IDS, type LessonLineId } from '@/content';
 import type { Overlay } from './context';
 import type { FlightHud } from './cruise-moves';
 import { ARRIVAL_PREVIEWS } from './screens/arrival/mock';
@@ -10,7 +10,7 @@ import { UPGRADE_PREVIEWS } from './screens/upgrade/mock';
 import { createMockStore, mountUi, type UiStore } from './store';
 import { pushEvents, pushPickup, pushToast } from './toasts/queue';
 import { createMockTutorial } from './tutorial/mock';
-import type { Prompt } from './tutorial/model';
+import type { Prompt, Spot, Stop } from './tutorial/model';
 
 declare global {
   interface Window {
@@ -154,6 +154,43 @@ for (const id of HINT_IDS) {
     return PREVIEWS['hud-medal']!(s);
   };
 }
+/** The game stands still and points: at something in the world, at a counter, at a choice. */
+const STOPS: Record<string, [string, Omit<Stop, 'speaker' | 'text'>, Spot | null]> = {
+  hold: [
+    'hud-medal',
+    { subject: { kind: 'body', id: 1 }, until: 'anchor' },
+    { x: 0.62, y: 0.42, r: 0.17 },
+  ],
+  letGo: ['hud-medal', { subject: { kind: 'ship' }, until: 'letGo' }, { x: 0.45, y: 0.5, r: 0.04 }],
+  speed: ['hud-medal', { subject: { kind: 'panel', name: 'speed' }, until: 'next' }, null],
+  fuelGauge: ['hud-medal', { subject: { kind: 'panel', name: 'fuel' }, until: 'next' }, null],
+  rock: [
+    'hud-cruise',
+    { subject: { kind: 'hazard', index: 0 }, until: 'dodge' },
+    { x: 0.55, y: 0.45, r: 0.08 },
+  ],
+  cards: ['upgrade', { subject: { kind: 'panel', name: 'offers' }, until: 'next' }, null],
+  route: ['map', { subject: { kind: 'panel', name: 'choices' }, until: 'next' }, null],
+};
+for (const [id, [behind, stop, spot]] of Object.entries(STOPS)) {
+  PREVIEWS[`stop-${id}`] = (s) => {
+    s.tutorial = createMockTutorial();
+    s.tutorial.stop.value = { ...GUIDE_LINES[id as GuideLineId], ...stop };
+    s.tutorial.spot.value = spot;
+    return PREVIEWS[behind]!(s);
+  };
+}
+/** A first run after its first lessons: two counters, and names on what is new. */
+PREVIEWS['first-run'] = (s) => {
+  s.tutorial = createMockTutorial();
+  s.tutorial.shown.value = new Set(['speed', 'hull', 'place', 'route', 'fuel']);
+  s.tutorial.tags.value = [
+    { id: 'a', word: 'FUEL', tone: 'good', x: 0.4, y: 0.4, r: 0.02 },
+    { id: 'b', word: 'ROCK', tone: 'bad', x: 0.6, y: 0.5, r: 0.03 },
+    { id: 'c', word: 'HOLD', tone: 'neutral', x: 0.52, y: 0.7, r: 0.05 },
+  ];
+  return PREVIEWS['hud-medal']!(s);
+};
 PREVIEWS.school = (s) => {
   s.tutorial = createMockTutorial();
   s.tutorial.seenHints.value = new Set(HINT_IDS);

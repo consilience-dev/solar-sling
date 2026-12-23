@@ -35,7 +35,7 @@ export function RouteStrip() {
   if (!map || !run) return null;
   const steps = Math.max(1, map.layers.length - 1);
   return (
-    <section class="route" aria-label="The way to the Diner">
+    <section class="route" aria-label="The way to the Diner" data-point="route">
       <RouteLine steps={steps} at={at} />
       <p class="route-left">{wayText(at, steps)}</p>
     </section>

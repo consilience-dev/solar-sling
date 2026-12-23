@@ -23,7 +23,7 @@ const capacityOf = ({ stats }: RunState): Partial<Record<ResourceKind, number>> 
 export function Purse({ run }: { run: RunState }) {
   const capacity = capacityOf(run);
   return (
-    <ul class="purse" aria-label={TEXT.carrying}>
+    <ul class="purse" aria-label={TEXT.carrying} data-point="purse">
       {PURSE.map((kind) => {
         const Icon = RESOURCE_ICON[kind];
         const max = capacity[kind];

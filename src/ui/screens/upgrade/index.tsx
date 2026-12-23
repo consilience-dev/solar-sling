@@ -155,7 +155,7 @@ function PickOne({ run, offer, remark, choose }: OfferProps) {
           {remark && <CrewRemark remark={remark} />}
         </section>
       )}
-      <div class="offer-cards" data-count={offer.cards.length}>
+      <div data-point="offers" class="offer-cards" data-count={offer.cards.length}>
         {offer.cards.map((card, i) => (
           <OfferCard
             key={i}

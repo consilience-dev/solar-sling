@@ -156,7 +156,7 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
           );
         })}
         {/* biome-ignore lint/a11y/useSemanticElements: a fieldset cannot be laid out over the chart */}
-        <div class="map-choices" role="group" aria-label={UI.map.title}>
+        <div class="map-choices" data-point="choices" role="group" aria-label={UI.map.title}>
           {routes.map((route) => (
             <Choice
               key={route.node.id}

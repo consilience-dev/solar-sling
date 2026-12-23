@@ -27,6 +27,7 @@ import {
   fraction,
 } from '../format';
 import { RouteStrip } from '../journey';
+import { Counter } from '../tutorial/shown';
 
 const TUNING = {
   /** Right end of the speed bar. */
@@ -62,6 +63,7 @@ function SpeedBlock() {
     <section
       class={`hud-block hud-speed ${isMaxed && !isBraking ? 'is-redline' : ''}`}
       aria-label="Speed"
+      data-point="speed"
     >
       <div class="hud-speed-value">
         <BigNumber class="hud-huge" text={beta.value} />
@@ -98,7 +100,7 @@ function NamesBlock() {
   const total = useHud((h) => (h.mode === 'cruise' ? h.ringsTotal : 0)).value;
   const cruising = useHud((h) => h.mode === 'cruise').value;
   return (
-    <section class="hud-block hud-names" aria-label="Location">
+    <section class="hud-block hud-names" aria-label="Location" data-point="place">
       <p class="hud-system">
         {cruising && <span class="hud-dim">to </span>}
         {system}
@@ -153,32 +155,34 @@ function JourneyBlock() {
   const cruising = useHud((h) => h.mode === 'cruise').value;
   return (
     <div class="hud-journey">
-      <section class="hud-block" aria-label="Journey">
-        <p class="hud-distance">
-          <span class="ui-num hud-large">{distance}</span> <span class="hud-unit">ly</span>
-        </p>
-        <p class="hud-label">to the Diner</p>
-        <dl class="hud-clocks">
-          {cruising && (
-            <>
-              <dt>Ship time</dt>
-              <dd>
-                <span class="ui-num">{ship}</span> yr
-              </dd>
-              <dt>Galaxy time</dt>
-              <dd>
-                <span class="ui-num">{galaxy}</span> yr
-              </dd>
-            </>
-          )}
-          {hasScore && (
-            <>
-              <dt>Score</dt>
-              <dd class="ui-num">{score}</dd>
-            </>
-          )}
-        </dl>
-      </section>
+      <Counter name="journey">
+        <section class="hud-block" aria-label="Journey" data-point="journey">
+          <p class="hud-distance">
+            <span class="ui-num hud-large">{distance}</span> <span class="hud-unit">ly</span>
+          </p>
+          <p class="hud-label">to the Diner</p>
+          <dl class="hud-clocks">
+            {cruising && (
+              <>
+                <dt>Ship time</dt>
+                <dd>
+                  <span class="ui-num">{ship}</span> yr
+                </dd>
+                <dt>Galaxy time</dt>
+                <dd>
+                  <span class="ui-num">{galaxy}</span> yr
+                </dd>
+              </>
+            )}
+            {hasScore && (
+              <>
+                <dt>Score</dt>
+                <dd class="ui-num">{score}</dd>
+              </>
+            )}
+          </dl>
+        </section>
+      </Counter>
       <button
         type="button"
         class="hud-pause"
@@ -269,10 +273,14 @@ function Pips({
 function ShipBlock() {
   const hull = useHud((h) => h.hull).value;
   const maxHull = useHud((h) => h.maxHull).value;
+  // Nobody has to be told to look at a dial that has just turned red.
+  const isHot = useHud((h) => h.heat >= TUNING.hot || h.tetherHeat >= TUNING.hot).value;
   return (
     <section class="hud-block hud-ship" aria-label="Ship condition">
-      <HeatDial />
-      <div>
+      <Counter name="heat" isUrgent={isHot}>
+        <HeatDial />
+      </Counter>
+      <div data-point="hull">
         <p class="hud-label">{hull <= 1 ? 'Hull critical' : 'Hull'}</p>
         <Pips
           label="Hull"
@@ -306,6 +314,7 @@ function DodgeGauge() {
   if (!cruising) return null;
   return (
     <div
+      data-point="dodge"
       class={`hud-dodge ${ready ? 'is-ready' : ''}`}
       role="img"
       aria-label={ready ? 'Dodge ready' : 'Dodge recharging'}
@@ -364,6 +373,8 @@ function SnackRows() {
 }
 
 function SuppliesBlock() {
+  const { tutorial } = useStore();
+  const shown = tutorial?.shown.value;
   const hungry = useHud((h) => !h.hungerOff).value;
   const fuel = useHud((h) => formatInt(h.fuel));
   const fuelBar = useHud((h) => `--fill: ${percent(fraction(h.fuel, h.maxFuel))}`);
@@ -373,24 +384,34 @@ function SuppliesBlock() {
   return (
     <section class="hud-supplies" aria-label="Supplies">
       <FlowBadge />
-      <div class="hud-block hud-supply-rows">
-        {hungry && <SnackRows />}
-        <div class={`hud-supply hud-supply--fuel ${lowFuel ? 'is-low' : ''}`}>
-          <DropletIcon />
-          <div class="hud-bar hud-bar--fuel" style={fuelBar} />
-          <span class="ui-num hud-supply-value">{fuel}</span>
-          <span class="ui-sr">fuel</span>
-        </div>
-        <div class="hud-moves">
-          <div class="hud-boost">
-            <span class="hud-label">Boost</span>
-            <Pips label="Boost charges" count={boost} max={maxBoost} class="hud-boost-pips">
-              <ChevronIcon />
-            </Pips>
+      {(!shown ||
+        lowFuel ||
+        (['fuel', 'boost', 'dodge'] as const).some((name) => shown.has(name))) && (
+        <div class="hud-block hud-supply-rows">
+          {hungry && <SnackRows />}
+          <Counter name="fuel" isUrgent={lowFuel}>
+            <div class={`hud-supply hud-supply--fuel ${lowFuel ? 'is-low' : ''}`} data-point="fuel">
+              <DropletIcon />
+              <div class="hud-bar hud-bar--fuel" style={fuelBar} />
+              <span class="ui-num hud-supply-value">{fuel}</span>
+              <span class="ui-sr">fuel</span>
+            </div>
+          </Counter>
+          <div class="hud-moves">
+            <Counter name="boost">
+              <div class="hud-boost" data-point="boost">
+                <span class="hud-label">Boost</span>
+                <Pips label="Boost charges" count={boost} max={maxBoost} class="hud-boost-pips">
+                  <ChevronIcon />
+                </Pips>
+              </div>
+            </Counter>
+            <Counter name="dodge">
+              <DodgeGauge />
+            </Counter>
           </div>
-          <DodgeGauge />
         </div>
-      </div>
+      )}
     </section>
   );
 }
@@ -400,7 +421,7 @@ function CargoBlock() {
   const exotic = useHud((h) => formatInt(h.exotic));
   const stars = useHud((h) => (h.stars === undefined ? null : formatInt(h.stars)));
   return (
-    <section class="hud-block hud-cargo" aria-label="Cargo">
+    <section class="hud-block hud-cargo" aria-label="Cargo" data-point="cargo">
       <p class="hud-scrap">
         <HexNutIcon />
         <span class="ui-num">{scrap}</span>
@@ -431,7 +452,9 @@ export function Hud() {
       <JourneyBlock />
       <ShipBlock />
       <SuppliesBlock />
-      <CargoBlock />
+      <Counter name="cargo">
+        <CargoBlock />
+      </Counter>
     </div>
   );
 }
