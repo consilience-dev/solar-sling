@@ -1,0 +1,236 @@
+import type { Difficulty, Resources, ShipStats, UpgradeId } from './run';
+
+/**
+ * Every tunable gameplay number. Semantics: 03-transit-spec, 04-cruise-spec, 07-economy-and-difficulty.
+ * The defaults below are the planner's initial values; item B2 (balance) tunes them with Monte Carlo evidence.
+ * Sims must read numbers from the BalanceConfig passed in, never from DEFAULT_BALANCE directly.
+ */
+export interface BalanceConfig {
+  version: number;
+
+  run: {
+    /** Rapidity at the start of the run. */
+    startW: number;
+    /** Par rapidity on arrival at the finale (last layer). Par is linear in the layer index: parW(k) = startW + (endParW - startW) * k / (layers - 1). */
+    endParW: number;
+    /** Hard cap on rapidity. */
+    maxW: number;
+    /** Floor on rapidity (crashes and drag cannot go below). */
+    minW: number;
+    /** Number of disk and bulge systems in a full run, including the home system. Total layers = diskLayers + 3 (CMZ, nuclear cluster, Sgr A*). */
+    diskLayers: number;
+    /** Same for a snack run. */
+    diskLayersSnack: number;
+    /** Candidate systems per layer on the map. */
+    candidatesPerLayer: number;
+    cmzRadiusLy: number;
+    nscRadiusLy: number;
+    /** Exit bearings beyond this (rad) need a tow before the next leg. */
+    maxExitBearing: number;
+    start: Resources;
+  };
+
+  /** Base ship before upgrades. */
+  ship: ShipStats;
+
+  upgrades: Record<UpgradeId, {
+    /** Effect per level; meaning depends on the upgrade (07-economy §4). */
+    perLevel: number;
+    costScrap: [number, number, number];
+    costExotic: [number, number, number];
+  }>;
+
+  hunger: {
+    /** Rations per second of system time in Transit, divided by gamma. */
+    transitRationsPerSecond: number;
+    /** Rations charged for a tow (bad exit bearing or zero-fuel drift). */
+    towRations: number;
+    /** Rations charged per capture radius of miss distance on arrival (capped at towRations). */
+    missRationsPerRadius: number;
+    /** Snacks at or below this emit snacksLow. */
+    lowThreshold: number;
+  };
+
+  transit: {
+    /** Steering angular rate at w = 0, rad/s. Actual rate = steerRate * stats.steerRateMul / (1 + steerMassK * w). */
+    steerRate: number;
+    steerMassK: number;
+    /** Fuel per second at full steer (times stats.fuelUseMul). */
+    steerFuelPerSecond: number;
+    /** Seconds after a release before the tether can engage again. */
+    tetherCooldown: number;
+    /** Fraction of rapidity lost in a bounce or burn. */
+    crashWLoss: number;
+    invulnSeconds: number;
+    /** Heat lost per second outside heat zones. */
+    heatCoolPerSecond: number;
+    /** Extra Oberth multiplier at the anchor minRadius: M = 1 + oberthK * closeness, capped at stats.oberthCap. */
+    oberthK: number;
+    /** Sling quality thresholds as a fraction of the best gain available at release time. */
+    qualityPerfect: number;
+    qualityGood: number;
+    qualityOk: number;
+  };
+
+  cruise: {
+    /** Forward extent of every leg in cruise units. */
+    legLengthCu: number;
+    /** Forward speed = C_CU * (speedFloor + (1 - speedFloor) * beta). */
+    speedFloor: number;
+    /** Heading angular rate at w = 0, rad/s. Actual = steerRate * stats.steerRateMul / (1 + steerMassK * w). */
+    steerRate: number;
+    steerMassK: number;
+    steerFuelPerSecond: number;
+    /** Cruise pickup radius = stats.pickupRadius * pickupRadiusScale (cu). */
+    pickupRadiusScale: number;
+    /** Approach rings per destination and their radius (cu). */
+    ringCount: number;
+    ringRadius: number;
+    /** Destination capture radius (cu). */
+    captureRadius: number;
+    /** Largest lateral offset of a destination from the leg axis (cu). */
+    lateralSpreadCu: number;
+    heatCoolPerSecond: number;
+    crashWLoss: number;
+    invulnSeconds: number;
+  };
+
+  par: {
+    /** Certified best gain must be at least aceFactor * dwPar * boostFactor. */
+    aceFactor: number;
+    /** A plan robust to +-simpleJitterMs timing error must reach at least simpleFactor * dwPar * boostFactor. */
+    simpleFactor: number;
+    simpleJitterMs: number;
+    /** Lifeline rule: minimum ace-feasibility margin in rations (07-economy §6). */
+    lifelineMargin: number;
+    /** Expected par income per system, used by the feasibility estimate. */
+    parSnackIncome: number;
+    parFuelIncome: number;
+  };
+
+  difficulty: Record<Difficulty, {
+    /** Multiplier on all ration consumption. */
+    hungerMul: number;
+    /** Added to run.start.snacks. */
+    startSnacksBonus: number;
+    /** Added to run.start.hull and ship.maxHull. */
+    hullBonus: number;
+  }>;
+
+  score: {
+    perDw: number;
+    perPickup: number;
+    perfectSling: number;
+    flawlessStage: number;
+    beatPar: number;
+    winBonus: number;
+    perRationLeft: number;
+  };
+}
+
+export const DEFAULT_BALANCE: BalanceConfig = {
+  version: 1,
+  run: {
+    startW: 0.3,
+    endParW: 3.0,
+    maxW: 3.6,
+    minW: 0.12,
+    diskLayers: 9,
+    diskLayersSnack: 5,
+    candidatesPerLayer: 3,
+    cmzRadiusLy: 600,
+    nscRadiusLy: 10,
+    maxExitBearing: 1.75,
+    start: { fuel: 60, snacks: 5, scrap: 0, exotic: 0, boost: 1, hull: 4 },
+  },
+  ship: {
+    anchorRingMul: 1,
+    maxTetherAngle: 3 * Math.PI,
+    steerRateMul: 1,
+    fuelUseMul: 1,
+    maxFuel: 100,
+    maxHull: 4,
+    heatMul: 1,
+    pickupRadius: 3,
+    scoopRateMul: 1,
+    maxSnacks: 8,
+    hungerMul: 1,
+    predictorSeconds: 1.5,
+    boostDw: 0.12,
+    oberthCap: 2,
+    maxBoost: 3,
+    dustMul: 1,
+    bumpers: 0,
+  },
+  upgrades: {
+    anchor: { perLevel: 0.15, costScrap: [30, 60, 100], costExotic: [0, 0, 1] },
+    coolant: { perLevel: Math.PI / 2, costScrap: [20, 45, 80], costExotic: [0, 0, 0] },
+    thrusters: { perLevel: 0.2, costScrap: [25, 50, 90], costExotic: [0, 0, 1] },
+    efficiency: { perLevel: 0.15, costScrap: [25, 50, 90], costExotic: [0, 0, 0] },
+    tank: { perLevel: 25, costScrap: [20, 40, 70], costExotic: [0, 0, 0] },
+    plating: { perLevel: 1, costScrap: [40, 80, 130], costExotic: [0, 1, 2] },
+    heatShield: { perLevel: 0.2, costScrap: [25, 50, 90], costExotic: [0, 0, 1] },
+    scoop: { perLevel: 0.35, costScrap: [20, 45, 80], costExotic: [0, 0, 0] },
+    pantry: { perLevel: 1.5, costScrap: [25, 50, 90], costExotic: [0, 0, 0] },
+    hydroponics: { perLevel: 0.08, costScrap: [35, 70, 110], costExotic: [0, 1, 1] },
+    predictor: { perLevel: 0.75, costScrap: [15, 35, 60], costExotic: [0, 0, 0] },
+    injector: { perLevel: 0.04, costScrap: [30, 60, 100], costExotic: [0, 1, 2] },
+    deflector: { perLevel: 0.2, costScrap: [20, 45, 80], costExotic: [0, 0, 0] },
+  },
+  hunger: {
+    transitRationsPerSecond: 0.002,
+    towRations: 0.75,
+    missRationsPerRadius: 0.25,
+    lowThreshold: 1.5,
+  },
+  transit: {
+    steerRate: 1.6,
+    steerMassK: 0.6,
+    steerFuelPerSecond: 12,
+    tetherCooldown: 0.1,
+    crashWLoss: 0.12,
+    invulnSeconds: 1.2,
+    heatCoolPerSecond: 0.25,
+    oberthK: 1,
+    qualityPerfect: 0.9,
+    qualityGood: 0.65,
+    qualityOk: 0.25,
+  },
+  cruise: {
+    legLengthCu: 6000,
+    speedFloor: 0.55,
+    steerRate: 0.5,
+    steerMassK: 0.6,
+    steerFuelPerSecond: 6,
+    pickupRadiusScale: 6,
+    ringCount: 5,
+    ringRadius: 60,
+    captureRadius: 220,
+    lateralSpreadCu: 1500,
+    heatCoolPerSecond: 0.2,
+    crashWLoss: 0.1,
+    invulnSeconds: 1.5,
+  },
+  par: {
+    aceFactor: 1.6,
+    simpleFactor: 0.6,
+    simpleJitterMs: 80,
+    lifelineMargin: 0.5,
+    parSnackIncome: 0.7,
+    parFuelIncome: 25,
+  },
+  difficulty: {
+    appetizer: { hungerMul: 0.8, startSnacksBonus: 1.5, hullBonus: 1 },
+    main: { hungerMul: 1, startSnacksBonus: 0, hullBonus: 0 },
+    spicy: { hungerMul: 1.2, startSnacksBonus: -0.5, hullBonus: -1 },
+  },
+  score: {
+    perDw: 1000,
+    perPickup: 10,
+    perfectSling: 150,
+    flawlessStage: 300,
+    beatPar: 250,
+    winBonus: 5000,
+    perRationLeft: 400,
+  },
+};
