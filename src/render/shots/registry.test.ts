@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectShots, problems, shots } from './registry';
+import { collectShots, loadShots } from './registry';
 
 const def = (id: string) => ({ id, setup: () => {} });
 
@@ -24,7 +24,16 @@ describe('shot discovery', () => {
     expect(found.problems.map((p) => p.file)).toEqual(Object.keys(bad));
     expect([...found.shots.keys()]).toEqual(['f']);
   });
-  it('finds the shots in the source tree without problems', () => {
+  it('names a file that throws while loading and keeps the others', async () => {
+    const { shots, problems } = await loadShots({
+      'a.shot.ts': () => Promise.reject(new Error('boom')),
+      'b.shot.ts': async () => def('b'),
+    });
+    expect([...shots.keys()]).toEqual(['b']);
+    expect(problems).toEqual([{ file: 'a.shot.ts', message: 'threw while loading: Error: boom' }]);
+  });
+  it('finds the shots in the source tree without problems', async () => {
+    const { shots, problems } = await loadShots();
     expect(shots.has('smoke-gradient')).toBe(true);
     expect(problems).toEqual([]);
   });

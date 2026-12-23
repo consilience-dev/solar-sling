@@ -12,11 +12,14 @@ try {
   const hooks = await page.evaluate(() => {
     window.__sling.step(1);
     window.__sling.getState();
-    return ['step', 'setInput', 'getState', 'loadShot'].filter(
+    return ['step', 'setInput', 'getState', 'loadShot', 'dmathHashes'].filter(
       (k) => typeof window.__sling[k] !== 'function',
     );
   });
   assert.deepEqual(hooks, [], 'missing test hooks');
+  const { got, want } = await page.evaluate(() => window.__sling.dmathHashes());
+  assert.ok(Object.keys(want).length > 0, 'no dmath hashes to compare');
+  assert.deepEqual(got, want, 'core/dmath gives different bits in this browser');
   assert.deepEqual(errors, []);
   console.log('e2e: ok');
 } finally {
