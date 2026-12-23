@@ -92,7 +92,9 @@ async function playByHand(page) {
   await page.waitForFunction(() => window.__sling.state().transit?.t > 0.1);
   const before = await page.evaluate(() => window.__sling.state());
   await page.keyboard.down('KeyD');
-  await page.waitForTimeout(400);
+  // Waits for game time, not for the clock on the wall: a slow machine may draw no frame in 400 ms.
+  const until = before.transit.t + 0.3;
+  await page.waitForFunction((t) => window.__sling.state().transit.t > t, until);
   await page.keyboard.up('KeyD');
   const after = await page.evaluate(() => window.__sling.state());
   assert.ok(after.transit.x > before.transit.x, 'D steers to the right');
