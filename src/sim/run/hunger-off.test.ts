@@ -169,18 +169,24 @@ describe('the hull rule for an empty pantry', () => {
 });
 
 describe('flying past the diner', () => {
-  it('cannot be repeated for repairs, loot or points', () => {
+  it('costs one pip but never the last, keeps the pickups, and brings no repairs, tips or points', () => {
     const run = Object.assign(start(), { phase: 'finale', nodeId: map.layers[11]![0]!, layer: 11 });
-    run.perks.push('tipJar', 'gourmet');
-    run.res.hull = 2;
-    const before = structuredClone(run);
-    for (let i = 0; i < 3; i++) {
-      const res = { fuel: 40, snacks: 6, scrap: 50, exotic: 2, boost: 3, hull: 2 };
-      const loot = { collected: { ...nothing(), snacks: 4 }, pickupCount: 9, perfects: 5 };
-      finish(run, { res, ...loot });
+    run.perks.push('tipJar');
+    for (const hull of [3, 2, 1, 1]) {
+      finish(run, { res: { ...run.res, snacks: 6, fuel: 40 }, pickupCount: 9, perfects: 5 });
+      expect(run).toMatchObject({ phase: 'finale', status: 'active', score: 0 });
+      expect(run.res).toMatchObject({ hull, snacks: 6, fuel: 40, scrap: 0 });
     }
-    expect(run).toMatchObject({ phase: 'finale', status: 'active', score: 0 });
-    // Fuel was spent, the rest is back to what the ship brought.
-    expect(run.res).toEqual({ ...before.res, fuel: 40 });
+  });
+});
+
+describe('a tow from a bad exit bearing', () => {
+  it('costs a hull pip when the leg starts', () => {
+    expect(inCruise({}, 3).res.hull).toBe(3);
+    expect(inCruise({}, 1).res.hull).toBe(4);
+    expect(inCruise({ hull: 1, snacks: 0 }, 3)).toMatchObject({
+      status: 'active',
+      res: { hull: 1 },
+    });
   });
 });
