@@ -21,7 +21,6 @@ import {
   sumFields,
 } from './motion';
 import type { SimState } from './state';
-import type { HungerTuning, ReelInput } from './v7';
 
 const TUNING = {
   /** Timers below this are rounding left over from counting down in steps of DT. */
@@ -67,7 +66,7 @@ export function step(state: TransitState, input: TransitInput): void {
       writeBodies(s.spec, s.t, s._bodies);
     } else {
       writeBodies(s.spec, s.t, s._bodies);
-      advanceTether(s, (input as ReelInput).reel ?? 0);
+      advanceTether(s, input.reel ?? 0);
       if (boost) fireBoost(s);
       refreshRelease(s);
     }
@@ -154,7 +153,7 @@ function steerShip(s: SimState, steer: number): void {
 function runClocks(s: SimState): void {
   const shipSeconds = DT / Math.sqrt(1 + s.px * s.px + s.py * s.py);
   s.properSeconds += shipSeconds;
-  const hunger: typeof s.balance.hunger & HungerTuning = s.balance.hunger;
+  const hunger = s.balance.hunger;
   if (hunger.starveMode === 'off') return;
   const before = s.res.snacks;
   const eaten = Math.min(before, hunger.transitRationsPerSecond * s.stats.hungerMul * shipSeconds);
