@@ -9,6 +9,7 @@ import { BALANCE } from '@/sim/transit/test-kit';
 import { bearingOf, blankShip, copyShip, End, FlightModel, rapidity } from './model';
 import { acceptable, PlanSearch } from './search';
 import {
+  beginnerNeed,
   findAce,
   findSimple,
   flyPolicy,
@@ -197,6 +198,14 @@ describe('simple plans', () => {
     }
   });
 
+  it('leave part of bronze to the boosts, but never all of it', () => {
+    const need = (boostDw: number) => beginnerNeed(BALANCE, { ...STATS, maxBoost: 3, boostDw }, 1);
+    const { bronze } = BALANCE.medals;
+    expect(need(0)).toBe(bronze);
+    expect(need(0.05)).toBeCloseTo(bronze - 0.15, 9);
+    expect(need(1)).toBeGreaterThan(0.05);
+  });
+
   it('do not exist where there is nothing to gain, unless nothing is asked', () => {
     const { simpleJitterMs } = BALANCE.par;
     const empty = spec('fxEmpty');
@@ -236,7 +245,10 @@ describe('simple plans', () => {
     let short = 0;
     for (const name of ['fxSunlike', 'fxBinary', 'fxFlare', 'fxEccentric'] as const) {
       const solver = new SystemSolver(spec(name), STATS, BALANCE);
-      expect(solver.simple(ENTRY, par.simpleJitterMs)!.worstDw, name).toBeGreaterThanOrEqual(gain);
+      expect(
+        solver.simple(ENTRY, par.simpleJitterMs, { need: gain })!.worstDw,
+        name,
+      ).toBeGreaterThanOrEqual(gain);
       const fly = shakyPilot(solver, ENTRY, gain);
       for (let trial = 0; trial < 50; trial++) {
         // Half of the flights use the largest errors or none, for which the promise is exact.
