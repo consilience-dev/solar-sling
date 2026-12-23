@@ -92,10 +92,9 @@ async function playByHand(page) {
   await page.waitForFunction(() => window.__sling.state().transit?.t > 0.1);
   const before = await page.evaluate(() => window.__sling.state());
   await page.keyboard.down('KeyD');
-  await page.waitForTimeout(400);
+  // D steers to the right. It is held until the ship moves, because a slow machine may draw no frame for a while.
+  await page.waitForFunction((x) => window.__sling.state().transit.x > x, before.transit.x);
   await page.keyboard.up('KeyD');
-  const after = await page.evaluate(() => window.__sling.state());
-  assert.ok(after.transit.x > before.transit.x, 'D steers to the right');
   await page.setViewportSize({ width: 800, height: 450 });
   await page.keyboard.press('Escape');
   await page.waitForTimeout(100);

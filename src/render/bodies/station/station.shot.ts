@@ -179,12 +179,17 @@ const arrival = (id: string, beta: number): ShotDef => ({
   },
 });
 
-/** Builds, draws and frees each station twice. The GPU must end up holding what it held before. */
+/**
+ * Builds, draws and frees each station twice. The second round must leave the GPU holding what it held after
+ * the first, which also uploads the lookup textures that all bodies share.
+ */
 function assertNoLeaks(shot: ShotContext): void {
   const { renderer } = shot.ctx;
   const camera = topCamera(shot, 4);
-  const { geometries, textures } = renderer.info.memory;
-  for (const style of ['diner', 'kiosk', 'beacon', 'diner', 'kiosk', 'beacon'] as const) {
+  let held = { geometries: 0, textures: 0 };
+  const styles = ['diner', 'kiosk', 'beacon'] as const;
+  [...styles, ...styles].forEach((style, i) => {
+    if (i === styles.length) held = { ...renderer.info.memory };
     const visual: StationVisual = { type: 'station', style, seed: 1 };
     const view = createStation(sampleBody(0, visual), visual, shot.ctx);
     const scene = new Scene();
@@ -194,9 +199,9 @@ function assertNoLeaks(shot: ShotContext): void {
     renderer.render(scene, camera);
     if (renderer.info.render.calls > 4) throw new Error(`${style} took more than 4 draw calls`);
     view.dispose();
-  }
+  });
   const after = renderer.info.memory;
-  if (after.geometries !== geometries || after.textures !== textures) {
+  if (after.geometries !== held.geometries || after.textures !== held.textures) {
     throw new Error('stations left GPU resources behind');
   }
 }
