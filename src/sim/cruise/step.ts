@@ -4,6 +4,7 @@ import type { Vec3 } from '@/contracts/math';
 import type { ResourceKind, ShipStats } from '@/contracts/run';
 import { C_CU, DT, SHIP_RADIUS_CU } from '@/contracts/units';
 import { cosh, exp, lerp, sinh, tanh } from '@/core/dmath';
+import { mod } from '../mods';
 import { fullTurnRate, handling } from './handling';
 import { type CruiseSimState, HazardFlag, RingState, setHeading, sideways } from './state';
 
@@ -16,6 +17,8 @@ const TUNING = {
   dodgeMinStick: 0.3,
   /** Turn rates closer than this to their goal snap to it, rad/s. */
   settledRate: 1e-5,
+  /** Wrecking Ball: every so many smashed rocks give a boost charge. */
+  wrecksPerCharge: 3,
   heatDamage: 1,
   heatAfterDamage: 0.5,
   /** Rising through these heat levels warns the player (same levels as Transit). */
@@ -45,7 +48,7 @@ export function step(s: CruiseState, input: CruiseInput): void {
   s.invuln = Math.max(0, s.invuln - DT);
 
   // 2. Steering. During a dash the stick belongs to the dash: a turn under way glides out, and flow is safe.
-  updateDodge(s, input);
+  updateDodge(s as CruiseSimState, input);
   const isDashing = s.dodgeTimer > 0;
   steer(s as CruiseSimState, input, isDashing ? 0 : stickMagnitude(input));
 
@@ -113,9 +116,11 @@ function stickMagnitude({ yaw, pitch }: CruiseInput): number {
 }
 
 /** Counts the dodge timers down and starts a dash in the stick direction on a fresh press. */
-function updateDodge(s: CruiseState, input: CruiseInput): void {
+function updateDodge(s: CruiseSimState, input: CruiseInput): void {
   const { dodgeSeconds, dodgeCooldown, dodgeRamSeconds } = s.balance.cruise;
   s.dodgeCooldown = Math.max(0, s.dodgeCooldown - DT);
+  s._spareTimer = Math.max(0, s._spareTimer - DT);
+  if (s._spareTimer === 0) s._spareDodges = mod(s.stats, 'dodge2');
   s.dodgeTimer = Math.max(0, s.dodgeTimer - DT);
   s.ramTimer = Math.max(0, s.ramTimer - DT);
   const isDown = input.dodge === true;
@@ -131,7 +136,12 @@ function updateDodge(s: CruiseState, input: CruiseInput): void {
   // A dash never moves the ship back along the leg. It is not rescaled, so it gets shorter instead.
   s.dodgeZ = Math.max(0, z * inv);
   s.dodgeTimer = dodgeSeconds;
-  s.dodgeCooldown = dodgeCooldown;
+  if (s._spareDodges > 0) {
+    s._spareDodges -= 1;
+    s._spareTimer = dodgeCooldown;
+  } else {
+    s.dodgeCooldown = dodgeCooldown;
+  }
   s.ramTimer = dodgeRamSeconds;
   s.events.push({ type: 'dodge', x: s.dodgeX, y: s.dodgeY, z: s.dodgeZ });
 }
@@ -139,6 +149,8 @@ function updateDodge(s: CruiseState, input: CruiseInput): void {
 /** The reward for a ring, a flyby or a smashed rock. */
 function resetDodge(s: CruiseState): void {
   s.dodgeCooldown = 0;
+  (s as CruiseSimState)._spareTimer = 0;
+  (s as CruiseSimState)._spareDodges = mod(s.stats, 'dodge2');
   s.events.push({ type: 'dodgeReset' });
 }
 
@@ -286,6 +298,11 @@ function touchHazards(s: CruiseState): void {
 function demolish(s: CruiseState, hazard: number): void {
   s.collected.scrap += gain(s, 'scrap', s.balance.cruise.demolishScrap);
   s.demolished += 1;
+  const wreck = mod(s.stats, 'wreck');
+  if (wreck > 0) {
+    s.w = Math.min(s.balance.run.maxW, s.w + wreck);
+    if (s.demolished % TUNING.wrecksPerCharge === 0) s.collected.boost += gain(s, 'boost', 1);
+  }
   s.events.push({ type: 'demolish', hazard });
   resetDodge(s);
 }
@@ -407,7 +424,7 @@ function gain(s: CruiseState, kind: ResourceKind, amount: number): number {
 function collectPickups(s: CruiseState): void {
   const { pickups } = s.leg;
   const { pickupRadiusScale, flowPickupMul } = s.balance.cruise;
-  const magnet = s.flowActive ? flowPickupMul : 1;
+  const magnet = s.flowActive ? Math.max(flowPickupMul, mod(s.stats, 'tail')) : 1;
   const reach = s.stats.pickupRadius * pickupRadiusScale * magnet + SHIP_RADIUS_CU;
   for (let i = 0; i < pickups.length; i++) {
     const pickup = pickups[i]!;

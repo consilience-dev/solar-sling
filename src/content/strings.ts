@@ -340,6 +340,37 @@ export const PERKS: readonly PerkText[] = [
     description: 'Gain a touch of speed every time you enter a system.',
   },
   { id: 'haggler', name: 'Haggler', description: 'Upgrades cost less.' },
+  // Perks that change how the ship plays.
+  {
+    id: 'longLine',
+    name: 'Long Line',
+    description: 'Grab from farther out for wide, sweeping swings. The winch takes its time.',
+  },
+  {
+    id: 'coldLine',
+    name: 'Cold Line',
+    description: 'Hold on for one more lap before the line overheats.',
+  },
+  {
+    id: 'cometTail',
+    name: 'Comet Tail',
+    description: 'Fly clean to stay in flow, and pickups from far around come along.',
+  },
+  {
+    id: 'doubleDodge',
+    name: 'Double Dodge',
+    description: 'Dodge, then dodge again. Change your mind halfway through.',
+  },
+  {
+    id: 'wreckingBall',
+    name: 'Wrecking Ball',
+    description: 'Dodge into debris on purpose. Every rock you smash makes you faster.',
+  },
+  {
+    id: 'secondHelping',
+    name: 'Second Helping',
+    description: 'Every snack repairs twice as much hull.',
+  },
 ];
 
 /** Supply cards (`UpgradeCard.kind === 'supply'`). */

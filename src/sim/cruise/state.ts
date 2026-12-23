@@ -9,6 +9,7 @@ import type {
 import type { Vec3 } from '@/contracts/math';
 import type { ResourceKind, Resources, ShipStats } from '@/contracts/run';
 import { clamp, cos, sin } from '@/core/dmath';
+import { mod } from '../mods';
 
 /** Values of `CruiseState.ringState`. */
 export const RingState = { Pending: 0, Passed: 1, Missed: 2 } as const;
@@ -54,6 +55,9 @@ export function setHeading(s: CruiseState, x: number, y: number, z: number): voi
 export interface CruiseSimState extends CruiseState {
   /** Seconds of unbroken heavy steering, toward `flowBreakGrace`. */
   _heavySteer: number;
+  /** Double Dodge: dodges in hand that do not start the cooldown, and seconds until they are back. */
+  _spareDodges: number;
+  _spareTimer: number;
   /** Current turn rates about the ship's up and right axes, rad/s. Public from contracts v7. */
   yawRate: number;
   pitchRate: number;
@@ -105,6 +109,8 @@ export function create(
     flowActive: false,
     bestFlow: 0,
     _heavySteer: 0,
+    _spareDodges: mod(stats, 'dodge2'),
+    _spareTimer: 0,
     yawRate: 0,
     pitchRate: 0,
     cleanRings: 0,
@@ -249,6 +255,10 @@ export function hash(s: CruiseState): number {
     s.entryQuality,
     s.towed ? 1 : 0,
   ];
+  // Only ships with the perk have any, so replays without it keep their hash.
+  if (mod(s.stats, 'dodge2') > 0) {
+    numbers.push((s as CruiseSimState)._spareDodges, (s as CruiseSimState)._spareTimer);
+  }
   let h = FNV_OFFSET;
   for (const value of numbers) h = hashNumber(h, value);
   for (const kind of RESOURCE_KINDS) {

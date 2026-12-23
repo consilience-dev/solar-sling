@@ -234,16 +234,22 @@ describe('strings', () => {
     expect(PERKS.map((p) => p.id).sort()).toEqual([
       'bumperCar',
       'coldFusion',
+      'coldLine',
+      'cometTail',
+      'doubleDodge',
       'gourmet',
       'haggler',
       'heatSink',
       'leftovers',
+      'longLine',
       'magnetBoots',
       'oneMoreLine',
       'scanner',
       'secondBreakfast',
+      'secondHelping',
       'tailwind',
       'tipJar',
+      'wreckingBall',
     ]);
     expect(LOADING_FACTS).toHaveLength(20);
     for (const ending of Object.values(ENDINGS))

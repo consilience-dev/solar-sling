@@ -255,6 +255,62 @@ const ICONS: Record<string, ComponentChildren> = {
       <circle class="wf" cx="32" cy="36" r="3" />
     </>
   ),
+  longLine: (
+    <>
+      <circle class="f s" cx="13" cy="47" r="7" />
+      <path class="s dash" d="M13 9a38 38 0 0 1 38 38" />
+      <path class="w" d="M18 42L43 17" />
+      <path class="b" d="M51 9l-4 13-9-9z" />
+      <path class="s thin" d="M13 28a19 19 0 0 1 19 19" />
+    </>
+  ),
+  coldLine: (
+    <>
+      <circle class="f s" cx="30" cy="30" r="7" />
+      <path class="s" d="M30 12a18 18 0 1 1-18 18" />
+      <path class="s dash" d="M12 30A24 24 0 0 1 36 5" />
+      <path class="b" d="M34 0l11 5-10 7z" />
+      <path class="w thin" d="M49 42v14M43 45.500l12 7M55 45.500l-12 7" />
+    </>
+  ),
+  cometTail: (
+    <>
+      <path class="f" d="M40 20L5 38l8 5-5 9 34-18z" />
+      <circle class="f s" cx="42" cy="22" r="11" />
+      <path class="s" d="M31 26L6 39M46 33L17 51" />
+      <circle class="wf" cx="16" cy="25" r="3" />
+      <circle class="wf" cx="27" cy="38" r="3" />
+      <circle class="wf" cx="38" cy="49" r="3" />
+      <circle class="b" cx="42" cy="22" r="4" />
+    </>
+  ),
+  doubleDodge: (
+    <>
+      <path class="s" d="M8 50V36h20" />
+      <path class="b" d="M26 29l11 7-11 7z" />
+      <path class="s" d="M37 36V18h8" />
+      <path class="b" d="M43 11l11 7-11 7z" />
+      <circle class="f s" cx="20" cy="17" r="8" />
+      <path class="w thin" d="M15 15l4-2M21 21l4-2" />
+    </>
+  ),
+  wreckingBall: (
+    <>
+      <path class="s" d="M8 7l14 14" />
+      <circle class="f s" cx="31" cy="30" r="13" />
+      <path class="w" d="M24 28a8 8 0 0 1 6-6" />
+      <path class="b" d="M46 38l9 2-4 8-8-3zM35 47l7 3-2 6-7-2zM49 24l6-1 1 6-6 1z" />
+      <path class="s thin" d="M44 34l3 2M36 43l1 3" />
+    </>
+  ),
+  secondHelping: (
+    <>
+      <path class="f s" d="M8 34h44c0 11-9 19-22 19S8 45 8 34z" />
+      <path class="s" d="M4 34h52" />
+      <path class="b" d="M20 11h6v6h6v6h-6v6h-6v-6h-6v-6h6z" />
+      <path class="w" d="M42 12v14M35 19h14" />
+    </>
+  ),
   // Supplies
   repair: (
     <>

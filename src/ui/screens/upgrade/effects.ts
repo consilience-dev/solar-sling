@@ -129,6 +129,12 @@ export const PERK_GAINS: Record<string, string> = {
   gourmet: 'Snack pickups +25%',
   tailwind: '+0.02 speed on every entry',
   haggler: 'Upgrades −20%',
+  longLine: 'Anchor reach +20%, reel −20%',
+  coldLine: 'Swings last 360° longer',
+  cometTail: 'Pickup reach ×4 in flow',
+  doubleDodge: '2 dodges before the cooldown',
+  wreckingBall: '+0.03 speed per rock, boost every 3rd',
+  secondHelping: '+1 hull from every snack',
 };
 
 const { supplies } = TUNING;
