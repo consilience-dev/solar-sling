@@ -47,6 +47,7 @@ export class CruiseMode implements Mode {
     this.curr = deps.cruise.create(leg, start, run.stats, run.res, balance);
     this.prev = deps.cruise.clone(this.curr);
     this.stage.load(deps.views.cruise.load(leg));
+    deps.moves.depart();
     deps.input.devices.reset();
     this.game.publish();
     deps.crew.say(towed ? 'towed' : 'cruiseStart');
@@ -61,7 +62,7 @@ export class CruiseMode implements Mode {
       const input = deps.input.readCruise(curr, this.game.autoplay ? this.autopilot() : null);
       deps.cruise.step(curr, input);
       this.stage.forward(curr.events);
-    } else if (this.stage.outro(curr.outcome !== 'arrived')) {
+    } else if (this.stage.outro('cruise', curr.outcome)) {
       runLogic.applyCruiseResult(session.run, session.map, deps.cruise.result(curr), deps.balance);
       this.game.followRun();
     }

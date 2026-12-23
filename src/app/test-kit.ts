@@ -4,6 +4,7 @@ import { makeRng } from '@/core';
 import { defaultQuality } from '@/render/core/quality';
 import { cruise, transit } from '@/sim';
 import { createLookaheadPilot } from './autoplay';
+import { NO_MOVES } from './camera-moves';
 import { fixtureContent } from './content';
 import { Crew } from './crew';
 import { Game } from './game';
@@ -43,6 +44,7 @@ export function headlessGame(over: Partial<GameDeps> = {}): Game {
       suspend: nothing,
       resume: nothing,
     },
+    moves: NO_MOVES,
     input: new InputSource(),
     loop: new FixedLoop(),
     store,

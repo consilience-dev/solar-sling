@@ -55,6 +55,7 @@ export async function bootGame(
     // The browser test needs a map shorter than the generators make.
     content: options.layers ? fixtureContent(balance, options.layers) : generatedContent(balance),
     views: screen.views,
+    moves: screen.moves,
     audio,
     input,
     loop,

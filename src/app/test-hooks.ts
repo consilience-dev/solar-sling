@@ -103,6 +103,7 @@ export function installTestHooks(game: Game, input: InputSource): SlingHooks {
     getState: () => summarize(game),
     step(n) {
       manual = true;
+      game.deps.moves.skip(true);
       for (let i = 0; i < n; i++) game.tick();
     },
     resume() {

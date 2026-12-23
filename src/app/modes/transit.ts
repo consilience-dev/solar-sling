@@ -89,7 +89,7 @@ export class TransitMode implements Mode {
       const input = deps.input.readTransit(curr, this.game.autoplay ? this.autopilot() : null);
       deps.transit.step(curr, input);
       this.stage.forward(curr.events);
-    } else if (this.stage.outro(curr.outcome !== 'exited' && curr.outcome !== 'docked')) {
+    } else if (this.stage.outro(this.mode, curr.outcome)) {
       const { run, map, spec } = session;
       const { medal } = runLogic.applyTransitResult(
         run,
@@ -149,6 +149,8 @@ export class TransitMode implements Mode {
     const entry = runLogic.beginTransit(run, spec!, lane, balance);
     this.curr = deps.transit.create(spec!, entry, run.stats, run.res, balance);
     this.prev = deps.transit.clone(this.curr);
+    // The very first stage opens on the title or on nothing, so there is no flight to arrive from.
+    if (run.history.length > 0) deps.moves.arrive();
     deps.input.devices.reset();
   }
 

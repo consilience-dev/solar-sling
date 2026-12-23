@@ -111,6 +111,15 @@ export class InputState {
     this.sideTapped = side;
   }
 
+  /** True when a key, button or finger was pressed since the last call. The press is used up. */
+  takeSkip(): boolean {
+    const pressed = this.tapped.size > 0 || this.primaryTapped || this.padTapped.size > 0;
+    this.tapped.clear();
+    this.primaryTapped = false;
+    this.padTapped.clear();
+    return pressed;
+  }
+
   /** True once per press of the target cam toggle. */
   takeTargetCam(): boolean {
     const pressed = this.targetCamTapped;

@@ -74,8 +74,12 @@ export class Game implements GameContext {
 
   /** Runs what `dt` real seconds are worth and returns the interpolation factor. Waits for the view first. */
   advance(dt: number): number {
+    const { loop, moves, input } = this.deps;
+    if (moves.active) {
+      if (input.devices.takeSkip()) moves.skip();
+      return 0;
+    }
     if (this.isLoading) return 0;
-    const { loop } = this.deps;
     const ship = this.modeName === 'cruise' ? this.cruiseState : this.transitState;
     const kind = this.modeName === 'cruise' ? 'cruise' : 'transit';
     loop.pace =
@@ -111,6 +115,7 @@ export class Game implements GameContext {
       map: deps.content.map(config),
       spec: null,
     };
+    deps.moves.reset();
     deps.input.startRecording();
     deps.store.toasts.value = [];
     deps.crew.startRun();

@@ -13,6 +13,7 @@ const nothing = () => {};
 export const titleMode = (game: GameContext): Mode => ({
   enter() {
     game.deps.store.hud.value = { ...EMPTY_HUD, mode: 'title' };
+    game.deps.moves.over('title');
   },
   tick: nothing,
   frame: nothing,

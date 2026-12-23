@@ -7,6 +7,8 @@ import type {
 } from '@/contracts';
 import { createRenderer } from '@/render/core';
 import { viewFactories } from '@/render/core/views';
+import { transitions } from '@/render/transitions';
+import { type CameraMoves, cameraMoves } from './camera-moves';
 import { COLORS, createDebugCanvas } from './debug/canvas';
 import { createDebugCruiseView } from './debug/cruise-view';
 import { createDebugTransitView } from './debug/transit-view';
@@ -14,13 +16,17 @@ import { cruiseWithSpare, transitWithSpare } from './spare-view';
 import type { GameDeps } from './types';
 
 // Bodies and views register themselves when their module loads. A folder that does not exist yet is skipped.
-import.meta.glob(['../render/bodies/*/index.ts', '../render/{transit,cruise}/index.ts'], {
-  eager: true,
-});
+import.meta.glob(
+  ['../render/bodies/*/index.ts', '../render/{transit,cruise,transitions}/index.ts'],
+  {
+    eager: true,
+  },
+);
 
 /** Everything on screen below the interface. */
 export interface Screen {
   readonly views: GameDeps['views'];
+  readonly moves: CameraMoves;
   resize(width: number, height: number, devicePixelRatio: number): void;
   setQuality(quality: QualitySettings): void;
   render(frame: FrameInfo, mode: GameMode): void;
@@ -75,6 +81,7 @@ export async function createScreen(
 
   return {
     views,
+    moves: cameraMoves(transitions, () => renderer !== null && real.transit && real.cruise),
     resize(width, height, devicePixelRatio) {
       flat.resize(width, height, devicePixelRatio);
       flat.begin(COLORS.space);
@@ -82,10 +89,11 @@ export async function createScreen(
     },
     setQuality: (q) => renderer?.setQuality(q),
     render(frame, mode) {
-      const isFlight = mode === 'transit' || mode === 'finale' || mode === 'cruise';
-      if (isFlight) {
+      const isFilmed =
+        mode === 'transit' || mode === 'finale' || mode === 'cruise' || mode === 'title';
+      if (isFilmed) {
         flat.element.style.display = usesRenderer(mode) ? 'none' : 'block';
-        renderer?.setMode(mode);
+        renderer?.setMode(mode === 'title' ? 'transit' : mode);
       }
       if (renderer && flat.element.style.display === 'none') renderer.render(frame);
     },

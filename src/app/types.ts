@@ -16,6 +16,7 @@ import type {
   TransitView,
 } from '@/contracts';
 import type { UiStore } from '@/ui';
+import type { CameraMoves } from './camera-moves';
 import type { ContentSource } from './content';
 import type { Crew } from './crew';
 import type { InputSource } from './input/source';
@@ -52,6 +53,8 @@ export interface GameDeps {
   content: ContentSource;
   views: { transit: TransitView; cruise: FlightView };
   audio: MusicalAudio;
+  /** Camera moves between the stages. */
+  moves: CameraMoves;
   input: InputSource;
   loop: FixedLoop;
   store: UiStore;
