@@ -7,7 +7,6 @@ import {
   formatLy,
   formatRations,
   fraction,
-  parState,
 } from './format';
 
 describe('format', () => {
@@ -47,11 +46,6 @@ describe('format', () => {
     ]);
   });
   it('rations never go negative', () => expect(formatRations(-0.2)).toBe('0.0'));
-  it('par state', () => {
-    expect(parState(1.7, 1.5)).toBe('ahead');
-    expect(parState(1.2, 1.5)).toBe('behind');
-    expect(parState(1.505, 1.5)).toBe('level');
-  });
   it('fractions are safe with no capacity', () => {
     expect([fraction(5, 0), fraction(9, 8), fraction(-1, 8), fraction(2, 8)]).toEqual([
       0, 1, 0, 0.25,

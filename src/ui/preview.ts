@@ -47,7 +47,7 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
     return mode(s, 'cruise');
   },
   'hud-medal': (s) => {
-    const hud: FlightHud = { ...s.hud.value, hungerOff: true, medalNow: 2, stars: 11 };
+    const hud: FlightHud = { ...s.hud.value, hungerOff: true, medalNow: 2, stars: 11, limitW: 2.1 };
     s.hud.value = hud;
     return mode(s, 'transit');
   },
@@ -80,6 +80,7 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
       legCostPreview: 1.3,
       hungerOff: true,
       stars: 12,
+      limitW: 3.0,
       flow: true,
       dodgeReady: 0.6,
       ringsPassed: 3,

@@ -8,9 +8,7 @@ import {
   ChevronIcon,
   DodgeIcon,
   DropletIcon,
-  GainIcon,
   HexNutIcon,
-  LossIcon,
   MedalIcon,
   MeritStarIcon,
   PauseIcon,
@@ -19,16 +17,7 @@ import {
 } from '../components/icons';
 import { useStore } from '../context';
 import type { FlightHud } from '../cruise-moves';
-import {
-  formatBeta,
-  formatGamma,
-  formatInt,
-  formatLy,
-  formatRations,
-  fraction,
-  PAR_LABEL,
-  parState,
-} from '../format';
+import { formatBeta, formatGamma, formatInt, formatLy, formatRations, fraction } from '../format';
 
 const TUNING = {
   /** Right end of the speed bar. */
@@ -36,6 +25,8 @@ const TUNING = {
   lowSnacks: DEFAULT_BALANCE.hunger.lowThreshold,
   lowFuel: 0.2,
   hot: 0.75,
+  /** The ship counts as on the redline this close to it, in rapidity. */
+  redlineSlack: 0.02,
 };
 
 /** Index is the medal in the model. */
@@ -54,23 +45,33 @@ const percent = (v: number) => `${(v * 100).toFixed(1)}%`;
 function SpeedBlock() {
   const beta = useHud((h) => formatBeta(h.beta));
   const gamma = useHud((h) => formatGamma(h.gamma));
-  const fill = useHud((h) => `--fill: ${percent(fraction(h.w, TUNING.maxW))}`);
-  const par = useHud((h) => `left: ${percent(fraction(h.parW, TUNING.maxW))}`);
-  const state = useHud((h) => parState(h.w, h.parW)).value;
+  const fill = useHud((h) => `--fill: ${percent(fraction(h.w, h.limitW ?? TUNING.maxW))}`);
+  const limit = useHud((h) => formatBeta(Math.tanh(h.limitW ?? TUNING.maxW)));
+  const isMaxed = useHud((h) => h.w >= (h.limitW ?? TUNING.maxW) - TUNING.redlineSlack).value;
+  const isBraking = useHud((h) => h.mode === 'finale').value;
   return (
-    <section class="hud-block hud-speed" aria-label="Speed">
+    <section
+      class={`hud-block hud-speed ${isMaxed && !isBraking ? 'is-redline' : ''}`}
+      aria-label="Speed"
+    >
       <div class="hud-speed-value">
         <BigNumber class="hud-huge" text={beta.value} />
         <span class="hud-unit">c</span>
       </div>
       <div class="hud-rapidity">
         <div class="hud-bar hud-bar--speed" style={fill} />
-        <span class="hud-par-tick" style={par} />
       </div>
       <div class="hud-speed-notes">
-        <p class={`hud-par hud-par--${state}`}>
-          {state !== 'level' && (state === 'ahead' ? <GainIcon /> : <LossIcon />)}
-          {PAR_LABEL[state]}
+        <p class="hud-limit">
+          {isBraking ? (
+            'brake to dock'
+          ) : isMaxed ? (
+            <b>REDLINE!</b>
+          ) : (
+            <>
+              redline <span class="ui-num">{limit}</span>
+            </>
+          )}
         </p>
         <p class="hud-gamma">
           <i>γ</i> <span class="ui-num">{gamma}</span>
