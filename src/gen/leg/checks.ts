@@ -1,17 +1,25 @@
 import type { BalanceConfig } from '@/contracts/balance';
+import type { LegSpec } from '@/contracts/cruise';
 import { hypot } from '@/core/dmath';
-import { HAZARD_COUNT } from './build';
-import type { CourseLeg } from './contract';
+import { CROSSING, STAGES } from './build';
 import { clearanceTo, isSolid } from './course';
-import { isDrifting, meetTime, positionAt } from './drift';
+import { isDrifting, meetTime, pacedSpeedAt, positionAt } from './drift';
 import { distance, distanceToSegment } from './lines';
+import { longestQuiet, MAX_QUIET } from './rhythm';
 
 type Span = readonly [number, number];
 
 const TUNING = {
   /** Fuel on offer, in fuel at the nominal pad amounts, so tuning the amounts does not break legs. */
-  fuel: { range: [45, 125] as Span, wisp: 2, bloom: 15 },
-  places: [3, 5] as Span,
+  fuel: { range: [45, 170] as Span, wisp: 2, bloom: 15 },
+  places: [2, 7] as Span,
+  /** Hazards per 1,000 cu. */
+  density: [4.5, 12] as Span,
+  /** Length of the direct routes at par speed, s on the player's clock. */
+  seconds: [22, 28] as Span,
+  flybys: 2,
+  /** Drifting rocks this near to the exotic matter guard it, cu. At least so many. */
+  guard: { reach: 140, least: 2 },
   /** Narrowest gap, in dodge distances. */
   gapDodges: 2.5,
   /** Pickups are never closer to a rock than this when a par ship gets there, cu. */
@@ -25,22 +33,80 @@ const within = (value: number, [lo, hi]: Span): boolean =>
   value >= lo - TUNING.epsilon && value <= hi + TUNING.epsilon;
 
 /**
- * Rules for generated legs that `validateLeg` does not know. `parW` is the par rapidity of the leg, which
- * tells when ships and drifting rocks meet. Returns the problems, empty when the leg is fine.
+ * What every generated leg promises, beyond the rules of `validateLeg`: gaps that stay open and marked,
+ * pickups off the rocks, free rings and arrivals. `parW` is the par rapidity of the leg, which tells when
+ * ships and drifting rocks meet. Returns the problems, empty when the leg is fine.
  */
-export function legChecks(leg: CourseLeg, balance: BalanceConfig, parW: number): string[] {
+export function fairChecks(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
   return [
-    ...checkPlaces(leg, balance, parW),
+    ...checkGaps(leg, balance, parW),
     ...checkPickups(leg, balance, parW),
-    ...checkHazards(leg),
     ...checkApproach(leg, balance, parW),
   ];
 }
 
-function checkPlaces(leg: CourseLeg, balance: BalanceConfig, parW: number): string[] {
+/** Whether there is enough to do, to win and to fear. */
+export function richChecks(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
+  return [
+    ...checkRoutes(leg, balance, parW),
+    ...checkOffer(leg, balance),
+    ...checkHazards(leg),
+    ...checkExotic(leg, balance, parW),
+  ];
+}
+
+export const legChecks = (leg: LegSpec, balance: BalanceConfig, parW: number): string[] => [
+  ...fairChecks(leg, balance, parW),
+  ...richChecks(leg, balance, parW),
+];
+
+/** Every direct route is as long as it should be, crosses two places and is never dull. */
+function checkRoutes(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
+  const problems: string[] = [];
+  const { landmarks = [], length } = leg;
+  if (!within(landmarks.length, TUNING.places)) problems.push(`${landmarks.length} landmarks`);
+  for (const d of leg.destinations) {
+    const { nodeId, x, y } = d;
+    const seconds = Math.sqrt(x * x + y * y + length * length) / pacedSpeedAt(parW, balance);
+    if (!within(seconds, TUNING.seconds)) {
+      problems.push(`the flight to node ${nodeId} takes ${seconds.toFixed(1)} s`);
+    }
+    const crossed = landmarks.filter((l) => {
+      const f = l.z / length;
+      return hypot(l.x - x * f, l.y - y * f) < l.radius * CROSSING;
+    });
+    if (crossed.length < STAGES.length) {
+      problems.push(`the route to node ${nodeId} crosses ${crossed.length} places`);
+    }
+    const quiet = longestQuiet(d, leg, parW, length, balance);
+    if (quiet.seconds > MAX_QUIET) {
+      const where = `z ${quiet.from.toFixed(0)} to ${quiet.to.toFixed(0)}`;
+      problems.push(`the route to node ${nodeId} is quiet from ${where}`);
+    }
+  }
+  return problems;
+}
+
+/** One piece of exotic matter, outside the gaps and behind drifting rocks. */
+function checkExotic(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
+  const found = leg.pickups.filter((p) => p.kind === 'exotic');
+  const [prize] = found;
+  if (found.length !== 1 || !prize) return [`${found.length} exotic pickups`];
+  const isSafe = (leg.landmarks ?? []).some(({ gap }) => {
+    const a = { x: gap.ax, y: gap.ay, z: gap.az };
+    return distanceToSegment(a, { x: gap.bx, y: gap.by, z: gap.bz }, prize) < gap.radius;
+  });
+  const t = meetTime(prize.z, parW, balance);
+  const guards = leg.hazards.filter(
+    (h) => isDrifting(h) && distance(positionAt(h, t), prize) - h.radius < TUNING.guard.reach,
+  );
+  if (isSafe) return ['the exotic matter lies in a gap'];
+  return guards.length < TUNING.guard.least ? ['the exotic matter is not guarded'] : [];
+}
+
+function checkGaps(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
   const problems: string[] = [];
   const places = leg.landmarks ?? [];
-  if (!within(places.length, TUNING.places)) problems.push(`${places.length} landmarks`);
   const narrowest = (TUNING.gapDodges * balance.cruise.dodgeDistance) / 2;
   const wisps = leg.pickups.filter((p) => p.amount === balance.cruise.padWispFuel);
   for (const [i, { gap }] of places.entries()) {
@@ -55,14 +121,14 @@ function checkPlaces(leg: CourseLeg, balance: BalanceConfig, parW: number): stri
       }
     }
   }
-  if (!within(leg.backdrop.nebulae.length, TUNING.nebulae)) {
-    problems.push(`${leg.backdrop.nebulae.length} nebulae`);
-  }
   return problems;
 }
 
-function checkPickups(leg: CourseLeg, balance: BalanceConfig, parW: number): string[] {
+function checkOffer(leg: LegSpec, balance: BalanceConfig): string[] {
   const problems: string[] = [];
+  if (!within(leg.backdrop.nebulae.length, TUNING.nebulae)) {
+    problems.push(`${leg.backdrop.nebulae.length} nebulae`);
+  }
   const { padWispFuel, padBloomFuel } = balance.cruise;
   const { range, wisp, bloom } = TUNING.fuel;
   let total = 0;
@@ -73,6 +139,11 @@ function checkPickups(leg: CourseLeg, balance: BalanceConfig, parW: number): str
     else problems.push('fuel that is no wisp or bloom');
   }
   if (!within(total, range)) problems.push(`${total} fuel on offer`);
+  return problems;
+}
+
+function checkPickups(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
+  const problems: string[] = [];
   const rocks = leg.hazards.filter(isSolid);
   for (const pickup of leg.pickups) {
     const t = meetTime(pickup.z, parW, balance);
@@ -85,9 +156,13 @@ function checkPickups(leg: CourseLeg, balance: BalanceConfig, parW: number): str
   return problems;
 }
 
-function checkHazards({ hazards }: CourseLeg): string[] {
+function checkHazards({ hazards, length }: LegSpec): string[] {
   const problems: string[] = [];
-  if (!within(hazards.length, HAZARD_COUNT)) problems.push(`${hazards.length} hazards`);
+  if (!within((hazards.length * 1000) / length, TUNING.density)) {
+    problems.push(`${hazards.length} hazards`);
+  }
+  const flybys = hazards.filter((h) => h.kind === 'rogue').length;
+  if (flybys < TUNING.flybys) problems.push(`${flybys} flybys`);
   for (const h of hazards) {
     if (h.kind === 'rogue' && !within(h.flybyDw, TUNING.flybyDw)) {
       problems.push(`flyby gain ${h.flybyDw}`);
@@ -97,7 +172,7 @@ function checkHazards({ hazards }: CourseLeg): string[] {
 }
 
 /** Nothing but pickups inside a ring while ships pass, and nothing at all in the way of the arrival. */
-function checkApproach(leg: CourseLeg, balance: BalanceConfig, parW: number): string[] {
+function checkApproach(leg: LegSpec, balance: BalanceConfig, parW: number): string[] {
   const problems: string[] = [];
   for (const { nodeId, x, y, captureRadius, rings } of leg.destinations) {
     const end = { x, y, z: leg.length };

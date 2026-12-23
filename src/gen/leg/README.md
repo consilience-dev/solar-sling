@@ -14,15 +14,16 @@ const leg = generateLeg(map, fromNode, { balance }); // same map and node, same 
 
 ## How a course is built
 
-1. `destinations.ts` places one destination per onward route, with its three approach rings.
-2. `build.ts` lays out 3 to 5 **landmarks** (nebula, asteroid field, rogue planet, wreck, pulsar), spread over the width and height of the leg. One lies on each direct route, the others are detours.
-   - Each landmark has a **gap**: a lane at least 2.5 dodge distances wide, marked with wisps, that no hazard ever closes. The gap lies beside the direct route, and rocks lie on it, so flying straight at the target hurts.
-   - Blooms, snack pods, boost charges and scrap sit outside the gap among the rocks, each with a guard.
-   - From tier 0.3 up about a third of the hazards **drift** (`drift.ts`). A drifting rock is placed where a ship at par speed meets it, and its start is worked out backwards. Gaps stay clear for faster and slower ships too.
-3. `course.ts` holds what has been placed so far and refuses anything that would close a gap, hit another rock or cover a pickup.
-4. `scenery.ts` hangs nebulae around it, one of them around every nebula landmark.
-5. `generate.ts` checks the result (`problemsOf`), retries up to 8 times, and then falls back to the hand-laid course of `fallback.ts`.
+1. `generate.ts` sets the length: 24 s on the player's clock at par speed, so legs near the core are about twice as long in cu.
+2. `destinations.ts` places one destination per onward route, with its three approach rings.
+3. `build.ts` lays out up to 7 **landmarks** (nebula, asteroid field, rogue planet, wreck, pulsar). Every direct route crosses two of them, and the rest are detours.
+   - Each landmark has a **gap**: a lane 3 (tier 0) to 2.5 (tier 1) dodge distances wide, marked with wisps, that no hazard ever closes. The gap lies beside the direct route, and rocks lie on it, so flying straight at the target hurts.
+   - Lone planets with a flyby ring stand beside the routes, at least two per leg.
+   - One piece of exotic matter lies outside a gap, among more drifting rocks than anything else. Blooms, snack pods, boost charges and scrap lie outside the gaps too, often guarded.
+   - `rhythm.ts` finds stretches of a route with nothing to do for more than 1.9 s, and pads or crossing rocks fill them.
+   - Density, the share of **drifting** rocks and their speed rise with the tier (`drift.ts`). A drifting rock is placed where a ship at par speed meets it, and its start is worked out backwards. Gaps stay clear for faster and slower ships too.
+4. `course.ts` holds what has been placed so far and refuses anything that would close a gap, hit another rock or cover a pickup.
+5. `scenery.ts` hangs nebulae around it, one of them around every nebula landmark.
+6. `generate.ts` checks the result (`problemsOf`) and retries up to 24 times. Should that ever fail, it settles for a sparser course that passes the fairness checks alone.
 
 `npx tsx tools/leg-svg.ts` draws top and side views. `testing.ts` and `pilots.ts` are for tests and tools only.
-
-`contract.ts`, the balance override in `testing.ts` and the `cleanLine` filter in `generate.ts` stand in for contracts v7 and go away with it.

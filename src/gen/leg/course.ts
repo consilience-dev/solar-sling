@@ -1,21 +1,21 @@
 import type { BalanceConfig } from '@/contracts/balance';
-import type { CruiseHazard, CruisePickup } from '@/contracts/cruise';
+import type { CruiseHazard, CruisePickup, LegLandmark } from '@/contracts/cruise';
 import type { Vec3 } from '@/contracts/math';
-import { type DriftingHazard, isDrifting, meetTime, meetWindow, positionAt } from './drift';
-import { distance, distanceToSegment } from './lines';
+import { isDrifting, meetTime, meetWindow, positionAt } from './drift';
+import { distance, distanceToSegment, segmentDistance } from './lines';
 
 const TUNING = {
   /** Free space between a solid hazard and a pickup, so that a miss by a hair is still a grab. */
   pickupRoom: 18,
+  /** How far beyond the outermost destinations a drifting rock may start, cu. */
+  margin: 450,
   /** Pickups closer together than this look like one, cu. */
   pickupSpacing: 45,
   /** Free space between two solid hazards when the ship gets there, cu. */
   rockRoom: 12,
-  /** Positions checked along the way a drifting hazard covers while ships pass. */
-  sweepSteps: 6,
 };
 
-export type LandmarkKind = 'nebula' | 'asteroids' | 'rogue' | 'wreck' | 'pulsar';
+export type LandmarkKind = LegLandmark['kind'];
 
 /** A clear lane through or past a landmark, from `a` to `b`. */
 export interface Gap {
@@ -32,8 +32,8 @@ export interface Landmark {
   /** Half length along the course, cu. */
   depth: number;
   gap: Gap;
-  /** Index of the destination whose direct route leads here, or -1 for a detour. */
-  route: number;
+  /** Indices of the destinations whose direct routes lead through here. None for a detour. */
+  routes: number[];
 }
 
 export const isSolid = (hazard: CruiseHazard): boolean =>
@@ -47,20 +47,16 @@ export function clearanceTo(
   balance: BalanceConfig,
 ): number {
   const meeting = positionAt(hazard, meetTime(hazard.z, parW, balance));
-  const steps = isDrifting(hazard) ? TUNING.sweepSteps : 0;
+  if (!isDrifting(hazard)) return distanceToSegment(gap.a, gap.b, hazard) - hazard.radius;
   const [from, to] = meetWindow(meeting.z, parW, balance);
-  let clearance = Infinity;
-  for (let i = 0; i <= steps; i++) {
-    const p = steps === 0 ? hazard : positionAt(hazard, from + ((to - from) * i) / steps);
-    clearance = Math.min(clearance, distanceToSegment(gap.a, gap.b, p) - hazard.radius);
-  }
-  return clearance;
+  const path = [positionAt(hazard, from), positionAt(hazard, to)] as const;
+  return segmentDistance(gap.a, gap.b, ...path) - hazard.radius;
 }
 
 /** A leg under construction. Everything placed goes through here, so the gaps stay clear. */
 export class Course {
   readonly landmarks: Landmark[] = [];
-  readonly hazards: DriftingHazard[] = [];
+  readonly hazards: CruiseHazard[] = [];
   /** Where each hazard is when a par ship gets there. */
   private readonly meetings: Vec3[] = [];
   readonly pickups: CruisePickup[] = [];
@@ -77,7 +73,7 @@ export class Course {
   tryHazard(hazard: CruiseHazard, drift?: Vec3): boolean {
     const { parW, balance } = this;
     const meeting = { x: hazard.x, y: hazard.y, z: hazard.z };
-    const placed: DriftingHazard = { ...hazard };
+    const placed: CruiseHazard = { ...hazard };
     if (drift) {
       const t = meetTime(hazard.z, parW, balance);
       placed.x -= drift.x * t;
@@ -85,6 +81,8 @@ export class Course {
       placed.z -= drift.z * t;
       Object.assign(placed, { vx: drift.x, vy: drift.y, vz: drift.z });
     }
+    const reach = balance.cruise.lateralSpreadCu + TUNING.margin;
+    if (placed.z <= 0 || Math.abs(placed.x) > reach || Math.abs(placed.y) > reach) return false;
     const solid = isSolid(hazard);
     for (const { gap } of this.landmarks) {
       if (clearanceTo(gap, placed, parW, balance) < gap.radius) return false;
@@ -108,6 +106,10 @@ export class Course {
   dropAfter(count: number): void {
     this.hazards.length = count;
     this.meetings.length = count;
+  }
+
+  dropLastPickup(): void {
+    this.pickups.pop();
   }
 
   tryPickup(kind: CruisePickup['kind'], amount: number, { x, y, z }: Vec3): boolean {

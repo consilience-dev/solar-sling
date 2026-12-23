@@ -1,13 +1,12 @@
 /** Test pilots that fly generated legs. Only tests and evidence scripts import this file. */
 import type { CruisePolicy } from '@/contracts/bots';
-import type { CruiseInput, CruiseState } from '@/contracts/cruise';
+import type { CruiseHazard, CruiseInput, CruiseState, LegSpec } from '@/contracts/cruise';
 import type { Vec3 } from '@/contracts/math';
-import { DT, SHIP_RADIUS_CU } from '@/contracts/units';
+import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, sin, TAU } from '@/core/dmath';
 import { cruise } from '@/sim';
-import type { CourseLeg } from './contract';
-import { type DriftingHazard, positionAt, speedAt } from './drift';
-import { distance } from './lines';
+import { positionAt, speedAt } from './drift';
+import { distance, dot, minus } from './lines';
 
 const TUNING = {
   /** The pilot makes up its mind this often, in ticks. */
@@ -20,6 +19,8 @@ const TUNING = {
   spokes: 10,
   /** Free space it wants around hazards, cu. */
   room: 14,
+  /** The same when it goes for a prize, cu. */
+  boldRoom: 5,
   /** Share of a dust cloud's radius that it avoids. */
   dustCore: 0.9,
   /** A contact closer than this, s, that turning cannot avoid calls for a dodge. */
@@ -27,7 +28,7 @@ const TUNING = {
   /** Full stick from this heading error on, rad. */
   fullStick: 0.12,
   /** Sharpest turn toward a prize and from there back to the first ring, rad. */
-  maxTurn: 0.55,
+  maxTurn: 0.75,
   /** Runway to line up the first ring after a prize, cu. */
   runway: 700,
 };
@@ -36,8 +37,6 @@ const unit = (v: Vec3): Vec3 => {
   const k = 1 / Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
   return { x: v.x * k, y: v.y * k, z: v.z * k };
 };
-const minus = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-const dot = (a: Vec3, b: Vec3): number => a.x * b.x + a.y * b.y + a.z * b.z;
 
 /** The ship's right and up for a heading `n`. */
 function axesOf(n: Vec3): [Vec3, Vec3] {
@@ -70,9 +69,9 @@ interface Look {
 }
 
 /**
- * `blind` only looks at the rings, `careful` also at what is in the way, and `greedy` goes for prizes too.
+ * `blind` only looks at the rings. `bold` looks where it is going, and goes for the exotic matter.
  */
-export type PilotStyle = 'blind' | 'careful' | 'greedy';
+export type PilotStyle = 'blind' | 'bold';
 
 /** Steers for its goal, around everything that will be in the way, and dodges when turning is too late. */
 export function createPilot(style: PilotStyle): CruisePolicy {
@@ -81,7 +80,7 @@ export function createPilot(style: PilotStyle): CruisePolicy {
   let prize = -1;
 
   /** Flies on in thought: turns toward `to`, optionally dashing along `dash` first. */
-  function look(s: CruiseState, to: Vec3, near: readonly DriftingHazard[], dash?: Vec3): Look {
+  function look(s: CruiseState, to: Vec3, near: readonly CruiseHazard[], dash?: Vec3): Look {
     const { steerRate, steerMassK, dodgeDistance, dodgeSeconds } = s.balance.cruise;
     const rate = (steerRate * s.stats.steerRateMul) / (1 + steerMassK * s.w);
     const speed = speedAt(s.w, s.balance);
@@ -102,35 +101,23 @@ export function createPilot(style: PilotStyle): CruisePolicy {
       p.z += n.z * run + (dash?.z ?? 0) * slide;
       for (const h of near) {
         const core = h.kind === 'dust' ? h.radius * TUNING.dustCore : h.radius + SHIP_RADIUS_CU;
-        const room = h.kind === 'dust' ? 0 : TUNING.room;
+        const room = h.kind === 'dust' ? 0 : prize >= 0 ? TUNING.boldRoom : TUNING.room;
         if (distance(positionAt(h, s.t + t), p) < core + room) return { contact: t };
       }
     }
     return { contact: TUNING.horizon };
   }
 
+  /** Whether to go for the exotic matter now, or still. */
   function choosePrize(s: CruiseState, firstRing: Vec3): void {
-    if (prize >= 0 && (s.pickupTaken[prize] === 1 || s.leg.pickups[prize]!.z <= s.z)) prize = -1;
-    if (prize >= 0 || style !== 'greedy') return;
-    let nearest = Infinity;
-    const { padWispFuel } = s.balance.cruise;
-    const ahead = { x: s.nx, y: s.ny, z: s.nz };
-    for (const p of s.leg.pickups) {
-      if (
-        s.pickupTaken[p.id] === 1 ||
-        p.amount === padWispFuel ||
-        p.z > firstRing.z - TUNING.runway
-      )
-        continue;
-      const way = minus(p, s);
-      if (way.z <= 0 || way.z >= nearest) continue;
-      const there = unit(way);
-      const back = unit(minus(firstRing, p));
-      const least = cos(TUNING.maxTurn);
-      if (dot(there, ahead) < least || dot(there, back) < least) continue;
-      nearest = way.z;
-      prize = p.id;
-    }
+    prize = -1;
+    const p = s.leg.pickups.find((o) => o.kind === 'exotic');
+    if (style !== 'bold' || !p || s.pickupTaken[p.id] === 1 || p.z <= s.z) return;
+    if (p.z > firstRing.z - TUNING.runway) return;
+    const least = cos(TUNING.maxTurn);
+    const there = unit(minus(p, s));
+    const isInReach = dot(there, { x: s.nx, y: s.ny, z: s.nz }) >= least;
+    if (isInReach && dot(there, unit(minus(firstRing, p))) >= least) prize = p.id;
   }
 
   return {
@@ -150,7 +137,7 @@ export function createPilot(style: PilotStyle): CruisePolicy {
         else prize = -1;
         const direct = unit(minus(prize >= 0 ? s.leg.pickups[prize]! : goal.at, s));
         const reach = speedAt(s.w, s.balance) * TUNING.horizon;
-        const near = (s.leg.hazards as DriftingHazard[]).filter(
+        const near = s.leg.hazards.filter(
           (h) =>
             style !== 'blind' &&
             h.kind !== 'darkCloud' &&
@@ -215,28 +202,19 @@ function goalOf(s: CruiseState): { at: Vec3; isRing: boolean; index: number } {
 
 /** Flies a leg to its end. Without a policy the pilot never touches the stick. */
 export function fly(
-  leg: CourseLeg,
+  leg: LegSpec,
   targetNode: number,
   bearing: number,
   w: number,
   balance: CruiseState['balance'],
   policy?: CruisePolicy,
 ): CruiseState {
-  // The simulation does not move hazards yet, so this moves a copy of them for it. The copy itself does not
-  // drift, so the flights stay right once the simulation learns to.
-  const still = { vx: 0, vy: 0, vz: 0 };
-  const moving: CourseLeg = { ...leg, hazards: leg.hazards.map((h) => ({ ...h, ...still })) };
   const res = { ...balance.run.start };
-  const s = cruise.create(moving, { bearing, w, targetNode }, balance.ship, res, balance);
+  const s = cruise.create(leg, { bearing, w, targetNode }, balance.ship, res, balance);
   const input: CruiseInput = { yaw: 0, pitch: 0, boost: false, dodge: false };
-  // The pilot looks at the leg as it was written, with starting places and drifts.
-  const view: CruiseState = Object.create(s, { leg: { value: leg } });
-  policy?.reset(view);
+  policy?.reset(s);
   while (s.outcome === null) {
-    policy?.act(view, input);
-    for (const [i, h] of leg.hazards.entries()) {
-      Object.assign(moving.hazards[i]!, positionAt(h, s.t + DT));
-    }
+    policy?.act(s, input);
     cruise.step(s, input);
   }
   return s;

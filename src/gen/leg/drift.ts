@@ -2,15 +2,7 @@ import type { BalanceConfig } from '@/contracts/balance';
 import type { CruiseHazard } from '@/contracts/cruise';
 import type { Vec3 } from '@/contracts/math';
 import { C_CU } from '@/contracts/units';
-import { tanh } from '@/core/dmath';
-
-/** Drift of a hazard, cu/s: its position at time t of the leg is start + v * t. */
-export interface Drift {
-  vx?: number;
-  vy?: number;
-  vz?: number;
-}
-export type DriftingHazard = CruiseHazard & Drift;
+import { cosh, exp, log, tanh } from '@/core/dmath';
 
 const TUNING = {
   /** Slowest ship that the gaps are kept clear for, as a rapidity below par. */
@@ -24,14 +16,26 @@ export const speedAt = (w: number, balance: BalanceConfig): number => {
   return C_CU * (speedFloor + (1 - speedFloor) * tanh(w));
 };
 
-export function positionAt(h: DriftingHazard, t: number): Vec3 {
-  const { vx = 0, vy = 0, vz = 0 } = h;
-  return { x: h.x + vx * t, y: h.y + vy * t, z: h.z + vz * t };
+/** How far a ship gets per second on the player's clock, cu. The app runs the flight faster as the ship does. */
+export const pacedSpeedAt = (w: number, balance: BalanceConfig): number => {
+  const { paceCruise, paceCruiseGammaExp, paceMax } = balance.run;
+  const pace = paceCruise * exp(paceCruiseGammaExp * log(cosh(w)));
+  return speedAt(w, balance) * Math.min(paceMax, pace);
+};
+
+const driftOf = (h: CruiseHazard): Vec3 => {
+  if (h.kind !== 'debris' && h.kind !== 'rogue') return { x: 0, y: 0, z: 0 };
+  return { x: h.vx ?? 0, y: h.vy ?? 0, z: h.vz ?? 0 };
+};
+
+export function positionAt(h: CruiseHazard, t: number): Vec3 {
+  const v = driftOf(h);
+  return { x: h.x + v.x * t, y: h.y + v.y * t, z: h.z + v.z * t };
 }
 
-export function isDrifting(h: DriftingHazard): boolean {
-  const { vx = 0, vy = 0, vz = 0 } = h;
-  return vx !== 0 || vy !== 0 || vz !== 0;
+export function isDrifting(h: CruiseHazard): boolean {
+  const v = driftOf(h);
+  return v.x !== 0 || v.y !== 0 || v.z !== 0;
 }
 
 /** When a par ship reaches the plane at `z`, s. */
