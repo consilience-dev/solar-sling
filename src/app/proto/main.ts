@@ -35,6 +35,7 @@ import { type Command, commandsFor, SHAKES } from './commands';
 import { GhostRace } from './ghost-race';
 import { Hud } from './hud';
 import { GATE, RingLock } from './lock';
+import { resultData, type Split } from './race-result';
 import { openRealView } from './real-view';
 import { type FlightReport, uncounted } from './results';
 import { SketchView } from './sketch-view';
@@ -93,10 +94,17 @@ const SKIM_TOAST = 'Belly skim. Dodge is back';
 const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
 const GLIDE_TOAST = 'Glide. The field carries you while the belly faces the hull';
 const BOUNCE_TOAST = 'Bounce. Come down on the hull more softly to glide';
-const MIST_TOAST = 'Mist. It slows and steadies the ship, and fills the tank';
+const MIST_TOAST = 'Mist slows and steadies you, and fills the tank';
 const STREAM_TOAST = 'Stream. It carries you along';
 const EMPTY_TOAST = 'Tank empty. The reactor alone gives a quarter thrust, up to 160';
 const EDGE_TOAST = 'Edge of the course. The current carries you back in';
+
+/** While the result is up these choose and press its buttons. */
+const RESULT_KEYS: ReadonlySet<string> = new Set([
+  ...['Enter', 'NumpadEnter', 'Space'],
+  ...['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'],
+]);
+const NO_KEYS: ReadonlySet<string> = new Set();
 
 const share = (w: number): number => Math.tanh(w);
 
@@ -169,6 +177,9 @@ class Page {
   private isTooLate = false;
   private sinceLook = 0;
   private readonly drills = new Drills();
+  /** How the race stood at each ring. */
+  private readonly splits: Split[] = [];
+  private missed = 0;
   /** This flight has been past the edge, and the player was told what it does. */
   private edgeTold = false;
   /** The rules changed in the middle of this flight. */
@@ -205,6 +216,7 @@ class Page {
         toggleGhost: (id) => this.race.toggle(id),
         pasteRun: (text) => this.race.paste(text).words,
         runCode: () => this.runCode(),
+        watch: () => {},
       },
       this.bothEngines,
     );
@@ -292,7 +304,7 @@ class Page {
     this.frames = 0;
     this.frameSum = 0;
     this.frameWorst = 0;
-    this.hud.resetLadder();
+    this.splits.length = 0;
     this.coach.newFlight();
     this.sound.reset();
     this.lastRun = null;
@@ -318,13 +330,13 @@ class Page {
   }
 
   /** The camera button: the ring ahead, or free. */
-  private pressCamera(now: number): void {
+  private pressCamera(): void {
     const { lock } = this;
     lock.press(this.flight);
     this.change({ ...this.settings, camera: lock.isFree ? 'free' : 'ring' });
     this.hud.setSettings(this.settings);
     const target = lock.index === GATE ? 'the big gate' : `ring ${lock.index + 1}`;
-    this.hud.toast(lock.isFree ? 'Free camera' : `Camera on ${target}`, now);
+    this.hud.notice({ kind: 'camera', name: lock.isFree ? 'Free camera' : `Camera on ${target}` });
   }
 
   /** Works at once, also in the middle of a flight, but such a flight then counts as practice. */
@@ -351,7 +363,15 @@ class Page {
       else if (command === 'frames') this.showFrames = !this.showFrames;
       else if (this.hud.cardUp) {
         // With a card up, R, Enter, A and Menu start or restart; N and View take the next course.
-        if (this.controls.device === 'pad' && now - this.cardSince < TUNING.cardGuard) continue;
+        const isPad = this.controls.device === 'pad';
+        if (isPad && now - this.cardSince < TUNING.cardGuard) continue;
+        if (isPad && this.hud.isResultUp && command !== 'again') {
+          // The result has buttons of its own to choose from.
+          if (command === 'go') this.hud.press();
+          else if (command === 'next') this.hud.move(1);
+          else if (command === 'back') this.hud.move(-1);
+          continue;
+        }
         if (command === 'again' || command === 'go') {
           if (this.flight.seconds > 0) this.restart(this.seed);
           else this.begin();
@@ -361,7 +381,7 @@ class Page {
       else if (command === 'next') this.restart(this.seed + 1);
       else if (command === 'camera') {
         if (isFreeFlight(this.flight.leg)) continue;
-        this.pressCamera(now);
+        this.pressCamera();
       } else if (command === 'engine' && this.bothEngines) {
         this.change({
           ...this.settings,
@@ -395,6 +415,8 @@ class Page {
     this.recorder?.step(input, this.pilotView());
     if (isFreeFlight(s.leg)) keepFresh(s);
     this.lock.follow(s);
+    if (this.lock.misses.length > this.missed) this.hud.notice({ kind: 'missed' });
+    this.missed = this.lock.misses.length;
     if (isFreeFlight(s.leg)) {
       this.drills.see(s.events, Math.hypot(s.vx, s.vy, s.vz), s.stall > 0);
     }
@@ -434,11 +456,13 @@ class Page {
     this.hud.prompt(this.coach.prompt(isRinged, this.isTooLate, s.dodgeReady >= 1, dt));
     for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {
       const { type, cause } = event;
-      if (type === 'flipReset' || type === 'dodgeReady') this.hud.flashDodge(now);
+      if (type === 'flipReset' || type === 'dodgeReady') this.hud.notice({ kind: 'charge' });
+      if (type === 'hit') this.hud.notice({ kind: 'hit' });
       if (type === 'gate' && event.index !== undefined) {
         // The first ghost of the list is the one to beat.
         const [gap] = this.race.gaps(event.index, s.seconds);
-        if (gap) this.hud.gap(`${gap.text} to ${gap.name}`, gap.seconds < 0, now);
+        this.hud.ring(gap);
+        if (gap) this.splits.push({ ring: event.index, name: gap.name, seconds: gap.seconds });
       }
       if (type === 'chainBreak') this.hud.toast(`Chain of ${event.chain} ended`, now);
       if (type === 'mistIn' && this.coach.explain(isInStream(s) ? 'stream' : 'mist')) {
@@ -450,7 +474,10 @@ class Page {
       if (type === 'bounce' && this.coach.explain('bounce')) {
         this.hud.toast(BOUNCE_TOAST, now, TUNING.edgeToast);
       }
-      if (type === 'empty') this.hud.toast(EMPTY_TOAST, now, TUNING.edgeToast);
+      if (type === 'empty') {
+        this.hud.notice({ kind: 'empty' });
+        this.hud.toast(EMPTY_TOAST, now, TUNING.edgeToast);
+      }
       if (type === 'dodgeEmpty') this.hud.toast('Dodge is not back yet', now);
       else if (type === 'flipReset' && cause === 'skim' && this.coach.explain('skim')) {
         this.hud.toast(SKIM_TOAST, now, TUNING.edgeToast);
@@ -492,6 +519,7 @@ class Page {
     this.followDevice(now);
     this.command(now);
     const s = this.flight;
+    this.controls.leave(this.hud.isResultUp ? RESULT_KEYS : NO_KEYS);
     this.hud.showPause(this.paused);
     if (this.flying && !this.paused && !this.loading && s.outcome === null) {
       this.carry += Math.min(dt, TUNING.longestFrame);
@@ -544,15 +572,11 @@ class Page {
         hull: s.hull,
         hullOf: HULL,
         ...ringsOf(s),
-        engine: this.settings.engine,
         ownSpeed: Math.hypot(s.vx, s.vy, s.vz),
         seconds: s.seconds,
         secondsLeft: s.secondsLeft,
-        chain: s.chain,
-        chainLeft: s.chainLeft,
         isDry: s.isDry,
-        dodgeReady: s.dodgeReady,
-        dodgeRefills: s.tuning.dodgeDistance > 0,
+        fuel: s.fuel / s.tuning.maxFuel,
       },
       now,
     );
@@ -621,8 +645,12 @@ class Page {
         when: Math.floor(Date.now() / 1000),
       }) ?? null;
     const report = this.report();
+    const rivals = this.race.rivals();
     const race = this.race.finish(this.lastRun, !s.towed && !uncounted(report));
-    this.hud.showResults(report, momentum.flightStars(s), race);
+    const { splits } = this;
+    this.hud.showResult(
+      resultData({ report, flight: s, rivals, race, splits, canWatch: () => false }),
+    );
   }
 
   /** Hands the ship to a test pilot, or back to the keys. */
