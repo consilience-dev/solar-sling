@@ -19,8 +19,10 @@ void shadow(float dark, inout vec4 light, inout vec4 gas) {
 // The band of the galaxy: star clouds along a leaning line, split by a rift of dust.
 void heroPlane(vec3 d, float seed, inout vec4 light, inout vec4 gas) {
   // The lean is a great circle, so the band goes all the way round the sky.
-  float lean = uHeroLook.z * BAND_TILT;
-  float y = (d.y - lean * d.x + 0.13 * (fbm(d * 1.7 + seed, 3) - 0.5)) / uHeroAt.w;
+  float lean = uHeroLook.z;
+  // The painting's band passes above or below the middle of the picture.
+  float lift = uHeroAt.y * max(-d.z, 0.0);
+  float y = (d.y - lift - lean * d.x + 0.13 * (fbm(d * 1.7 + seed, 3) - 0.5)) / uHeroAt.w;
   if (abs(y) > 6.0) return;
   vec3 q = domainWarp(vec3(d.x, d.y - lean * d.x, d.z) * vec3(3.4, 5.0, 3.4) + seed, 0.9, 4);
   float heaps = fbm(q, 5);
@@ -52,8 +54,8 @@ void heroPlane(vec3 d, float seed, inout vec4 light, inout vec4 gas) {
 vec3 heroSpace(vec3 d) {
   float c = dot(d, uHeroAt.xyz);
   if (c < 0.15) return vec3(0.0);
-  vec3 e1 = normalize(cross(vec3(0.0, 1.0, 0.0), uHeroAt.xyz));
-  vec3 e2 = cross(uHeroAt.xyz, e1);
+  vec3 e1 = normalize(cross(uHeroAt.xyz, vec3(0.0, 1.0, 0.0)));
+  vec3 e2 = cross(e1, uHeroAt.xyz);
   vec2 q = rotate2(uHeroLook.z) * vec2(dot(d, e1), dot(d, e2)) / (c * uHeroAt.w);
   return vec3(q.x, q.y * uHeroLook.w, 1.0);
 }
@@ -126,15 +128,19 @@ void heroDark(vec2 g, float seed, vec3 d, inout vec4 light, inout vec4 gas) {
   float wall = exp(-4.0 * (1.0 - dot(d, uHeroAt.xyz)));
   gas.x += wall * (0.004 + 0.027 * strokes * strokes);
   light.xy += wall * 0.035 * starClouds(q).x * vec2(1.0, 0.48);
-  if (dot(g, g) > 60.0) return;
+  // How far out the foot reaches is an angle on the sky, whatever the size of the head.
+  float reach = length(g) * uHeroAt.w;
+  if (reach > 3.2) return;
   vec2 w = domainWarp(g * 0.9 + seed, 0.8, 5);
   float torn = fbm(w, 6) - 0.5;
   // Head, neck and a broad foot that leaves the frame.
-  float lean = uHeroLook.z;
+  float lean = 1.2 * (uHeroStars.y - 0.5);
   vec2 p = vec2(g.x - lean * min(g.y, 0.4) - 0.5 * (fbm(vec2(g.y * 0.7, seed), 3) - 0.5), g.y);
-  float width = mix(0.42, 0.95, smoothstep(0.3, -1.6, p.y)) + 0.6 * smoothstep(-1.2, -3.6, p.y);
+  float width = mix(0.42, 0.95, smoothstep(0.3, -1.6, p.y)) + 0.6 * smoothstep(-1.2, -3.6, p.y) + 0.5 * max(-2.4 - p.y, 0.0);
+  // Without a root it is a globule that floats free.
+  if (uHeroStars.x < 0.5) width = 0.75 * sqrt(max(1.0 - 0.8 * (p.y + 0.2) * (p.y + 0.2), 0.0));
   float body = width * smoothstep(1.05, 0.55, p.y) - abs(p.x);
-  body -= 1.6 * max(p.y - 0.75, 0.0) + smoothstep(4.0, 6.5, length(g));
+  body -= 1.6 * max(p.y - 0.75, 0.0) + 4.0 * smoothstep(1.6, 3.2, reach);
   float field = min(body, 0.5) + 0.95 * torn;
   float dark = smoothstep(0.0, 0.11, field);
   // The gas right behind it glows, brightest around the head, in shells of brushed strokes.
@@ -146,7 +152,7 @@ void heroDark(vec2 g, float seed, vec3 d, inout vec4 light, inout vec4 gas) {
   shadow(dark, light, gas);
   // Folds of barely lit dust keep it from being a hole.
   gas.w += 0.10 * dark * smoothstep(0.35, 0.75, ridgedFbm(w * 1.6 + 11.0, 5));
-  float lit = smoothstep(-2.6, 0.6, g.y) * smoothstep(-0.8, 0.8, g.x * (uHeroStars.y > 0.5 ? 1.0 : -1.0) + 0.6 * g.y);
+  float lit = mix(1.0, smoothstep(-2.6, 0.6, g.y), uHeroStars.x) * smoothstep(-0.8, 0.8, g.x * (uHeroStars.y > 0.5 ? 1.0 : -1.0) + 0.6 * g.y);
   float rim = smoothstep(-0.05, 0.02, field) * (1.0 - smoothstep(0.03, 0.12, field));
   gas.x += 1.1 * rim * lit;
 }

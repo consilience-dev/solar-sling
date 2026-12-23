@@ -1,6 +1,5 @@
-import type { PaletteId } from '@/contracts';
+import type { PaletteId, PlaceKind } from '@/contracts';
 import type { ShotDef } from '../../../shots/types';
-import type { PlaceKind } from '../place';
 import { createCruiseSky } from '../sky';
 import { backdrop, drawPanels } from './scene';
 

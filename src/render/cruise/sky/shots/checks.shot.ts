@@ -12,12 +12,11 @@ import {
   type WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
-import type { CruiseBackdrop } from '@/contracts';
+import type { CruiseBackdrop, PlaceKind } from '@/contracts';
 import { aberrate } from '@/core/lorentz';
 import { setRelativity } from '../../../relativity/uniforms';
 import type { ShotContext, ShotDef } from '../../../shots/types';
 import { FACES, SkyBaker } from '../bake';
-import type { PlaceKind } from '../place';
 import { type CruiseSky, createCruiseSky } from '../sky';
 import { SkyStars } from '../stars';
 import { brightestBlock, drawPanels, LEGS, makeSky } from './scene';

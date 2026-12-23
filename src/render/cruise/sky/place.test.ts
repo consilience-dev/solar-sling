@@ -1,7 +1,9 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import type { PlaceKind, SkyPlace } from '@/contracts';
+import { skySubject } from '../../transit/backdrop/compose';
 import { skyPieces } from './galaxy';
-import { type PlaceKind, placeLook, type SkyPlace } from './place';
+import { placeLook } from './place';
 import { makeStarField, placeHeroStars } from './stars';
 
 const KINDS: PlaceKind[] = [
@@ -47,9 +49,20 @@ describe('kinds of place in the flight sky', () => {
         const { heroAt, pieces } = placeLook(place(kind, seed), skyPieces(seed));
         const at = new Vector3(heroAt.x, heroAt.y, heroAt.z);
         expect(at.length()).toBeCloseTo(1, 6);
-        expect(at.angleTo(AHEAD)).toBeGreaterThan(0.23);
-        expect(at.angleTo(AHEAD)).toBeLessThan(0.65);
+        expect(at.angleTo(AHEAD)).toBeGreaterThan(0.29);
+        expect(at.angleTo(AHEAD)).toBeLessThan(0.75);
         for (const p of pieces) expect(p.direction.angleTo(at)).toBeGreaterThan(heroAt.w + p.size);
+      }
+    }
+  });
+
+  it('puts the subject on the same side as in the painting', () => {
+    for (const kind of ['cluster', 'halo', 'bulge', 'darkCloud', 'remnant'] as const) {
+      for (let seed = 0; seed < 100; seed++) {
+        const { heroAt } = placeLook(place(kind, seed), []);
+        const { x, y } = skySubject(kind, seed)!;
+        expect(Math.sign(heroAt.x)).toBe(Math.sign(x));
+        expect(Math.sign(heroAt.y)).toBe(Math.sign(y));
       }
     }
   });

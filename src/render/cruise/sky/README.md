@@ -19,20 +19,20 @@ Elsewhere, call `createCruiseSky(backdrop, ctx)`. Then `update(frame, progress)`
 
 ## Kinds of place
 
-A leg starts and ends at a system, and each system has a kind of place (`SkyPlace`). `place.ts` turns kind and seed into the mood of the sky and the position of its subject, `glsl/hero.glsl` paints the subject, and `stars.ts` adds its point stars. The start is given to `createCruiseSky`, the end to `headFor` once the target is known. Without a place the sky is the plain one of the region.
+A leg starts and ends at a system, and each system has a kind of place (`SkyPlace`). `place.ts` turns kind and seed into the mood of the sky and its subject. Side, height, size, tilt and age of the subject come from the 2D painting of the same system (`skySubject`), pushed off the nose where it would hide the target. `glsl/hero.glsl` paints the subject, and `stars.ts` adds its point stars. The start is given to `createCruiseSky`, the end to `headFor` once the target is known. Without a place the sky is the plain one of the region.
 
 ## Tuning
 
-| To change                                 | Edit                                                |
-| ----------------------------------------- | --------------------------------------------------- |
-| Shape of the galaxy                       | `MODEL` in `bake.ts`                                |
-| Brightness at a distance from the centre  | `TUNING.gain` in `galaxy.ts`                        |
-| Gas, haze, region tint                    | `DEFINES` in `sky.ts`, `TUNING.clouds` in `bake.ts` |
-| Warm band, indigo darks                   | `BAND_*` and `TUNING.indigo` in `sky.ts`            |
-| Mood, size and position per kind of place | `MOODS` in `place.ts`                               |
-| Dust lanes along the band                 | `LANE*` in `MODEL` in `bake.ts`                     |
-| How bright the glow may get               | `TUNING.glowCap` in `sky.ts`                        |
-| Star counts, colours, brightness          | `STAR_COUNTS` and `TUNING` in `stars.ts`            |
+| To change                                | Edit                                                |
+| ---------------------------------------- | --------------------------------------------------- |
+| Shape of the galaxy                      | `MODEL` in `bake.ts`                                |
+| Brightness at a distance from the centre | `TUNING.gain` in `galaxy.ts`                        |
+| Gas, haze, region tint                   | `DEFINES` in `sky.ts`, `TUNING.clouds` in `bake.ts` |
+| Warm band, indigo darks                  | `BAND_*` and `TUNING.indigo` in `sky.ts`            |
+| Mood and scale per kind of place         | `MOODS` in `place.ts`                               |
+| Dust lanes along the band                | `LANE*` in `MODEL` in `bake.ts`                     |
+| How bright the glow may get              | `TUNING.glowCap` in `sky.ts`                        |
+| Star counts, colours, brightness         | `STAR_COUNTS` and `TUNING` in `stars.ts`            |
 
 ## Checks
 

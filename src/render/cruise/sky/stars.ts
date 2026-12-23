@@ -11,13 +11,13 @@ import {
   ShaderMaterial,
   Vector3,
 } from 'three';
-import type { CruiseBackdrop, QualityTier, Rng } from '@/contracts';
+import type { CruiseBackdrop, QualityTier, Rng, SkyPlace } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import type { RenderContext } from '../../core/types';
 import { PIECE_KIND, type SkyPiece, skyPieces, starDensityAt } from './galaxy';
 import frag from './glsl/stars.frag.glsl?raw';
 import vert from './glsl/stars.vert.glsl?raw';
-import { crowdOf, type PlaceLook, placeLook, type SkyPlace } from './place';
+import { crowdOf, type PlaceLook, placeLook } from './place';
 
 /** Stars in the buffer. How many are lit depends on the local density. */
 export const STAR_COUNTS: Record<QualityTier, number> = {
@@ -47,11 +47,10 @@ const TUNING = {
   heroBrightest: 3.5,
   heroFaintest: 0.09,
   heroCore: 0.2,
-  /** Stars behind a dark cloud or in the bulge: how far they reach, in radii of the subject. */
-  wallSpread: 3.4,
+  /** Stars behind a dark cloud or in the bulge thin out over this angle, rad. */
+  wallSpread: 0.48,
   wallFaintest: 0.045,
-  /** Stars along the band of the galaxy: how far it leans, and its width in radii of the subject. */
-  bandTilt: 0.8,
+  /** Width of the crowd along the band of the galaxy, in radii of the subject. */
   bandWidth: 1.5,
   /** Share of the slots a young cluster uses, and its brilliant stars. */
   youngShare: 0.3,
@@ -199,13 +198,14 @@ export function placeHeroStars(
   for (let i = first; i < first + own; i++) {
     if (hero.shape === 'band') {
       const angle = rng.range(-Math.PI, Math.PI);
-      const y = hero.tilt * t.bandTilt * Math.sin(angle) + rng.normal(0, hero.size * t.bandWidth);
+      const lift = hero.direction.y * Math.max(Math.cos(angle), 0);
+      const y = lift + hero.tilt * Math.sin(angle) + rng.normal(0, hero.size * t.bandWidth);
       at.set(Math.sin(angle), y, -Math.cos(angle)).normalize();
     } else {
       // A Plummer sphere seen from outside, cut off where the sky takes over.
       const u = rng.float() * 0.96;
       const spread = wide
-        ? hero.size * t.wallSpread * Math.sqrt(rng.float())
+        ? t.wallSpread * Math.hypot(rng.normal(), rng.normal())
         : hero.size * t.heroCore * (hero.young ? 1.3 : 1) * Math.sqrt(u / (1 - u));
       at.set(rng.normal(), rng.normal(), rng.normal()).projectOnPlane(hero.direction).normalize();
       at.multiplyScalar(spread).add(hero.direction).normalize();

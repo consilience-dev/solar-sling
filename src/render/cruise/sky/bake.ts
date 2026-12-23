@@ -17,7 +17,7 @@ import {
   WebGLCubeRenderTarget,
   WebGLRenderTarget,
 } from 'three';
-import type { CruiseBackdrop, QualityTier } from '@/contracts';
+import type { CruiseBackdrop, QualityTier, SkyPlace } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import type { RenderContext } from '../../core/types';
 import {
@@ -33,7 +33,7 @@ import copyFrag from './glsl/copy.frag.glsl?raw';
 import faceVert from './glsl/face.vert.glsl?raw';
 import galaxyChunk from './glsl/galaxy.glsl?raw';
 import heroChunk from './glsl/hero.glsl?raw';
-import { type PlaceLook, placeLook, type SkyPlace } from './place';
+import { type PlaceLook, placeLook } from './place';
 
 /** `bands`: a face is baked in this many strips, one per frame, so that no frame does much work. */
 export const BAKE_TIERS = {
@@ -61,8 +61,6 @@ const MODEL = {
   /** Optical depth of the subject's dust for the point stars, and the share of the galaxy's own. */
   HIDE: '3.0',
   GALAXY_HIDE: '0.12',
-  /** How far the band of a galaxy sky leans. The same as bandTilt in stars.ts. */
-  BAND_TILT: '0.8',
   LANES: '0.85',
   LANE_SCALE: '1.6',
   LANE_STRETCH: '5.0',

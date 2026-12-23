@@ -11,7 +11,7 @@ import {
   ShaderMaterial,
   type WebGLCubeRenderTarget,
 } from 'three';
-import type { CruiseBackdrop, PaletteId } from '@/contracts';
+import type { CruiseBackdrop, PaletteId, SkyPlace } from '@/contracts';
 import { PALETTES } from '../../core/palettes';
 import type { BodyViewFrame, RenderContext } from '../../core/types';
 import { installRelativityLUTs } from '../../relativity/uniforms';
@@ -22,7 +22,7 @@ import faceVert from './glsl/face.vert.glsl?raw';
 import screenVert from './glsl/screen.vert.glsl?raw';
 import shadeChunk from './glsl/shade.glsl?raw';
 import skyFrag from './glsl/sky.frag.glsl?raw';
-import { darkness, type SkyPlace } from './place';
+import { darkness } from './place';
 import { SkyStars } from './stars';
 
 const TUNING = {
