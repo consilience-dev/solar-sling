@@ -1,0 +1,526 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_BALANCE } from '@/contracts/balance';
+import type { CruiseHazard, CruiseInput, CruiseState, LegSpec } from '@/contracts/cruise';
+import type { GameEvent, GameEventType } from '@/contracts/events';
+import type { Resources, ShipStats } from '@/contracts/run';
+import { C_CU, DT, SHIP_RADIUS_CU } from '@/contracts/units';
+import { cosh, sinh, tanh } from '@/core/dmath';
+import { makeRng } from '@/core/prng';
+import { cruise } from '../index';
+import { cruiseSim, fxCore, fxFork, fxHazards, fxStraight, HazardFlag, RingState } from './index';
+
+const { clone, copyInto, create, hash, result, step } = cruiseSim;
+const balance = DEFAULT_BALANCE;
+const COAST: CruiseInput = { yaw: 0, pitch: 0, boost: false };
+const MAX_TICKS = 120 * 200;
+
+interface Setup {
+  bearing?: number;
+  w?: number;
+  target?: number;
+  res?: Partial<Resources>;
+  stats?: Partial<ShipStats>;
+}
+
+function launch(leg: LegSpec, setup: Setup = {}): CruiseState {
+  const { bearing = 0, w = 1, target = leg.destinations[0]!.nodeId } = setup;
+  return create(
+    leg,
+    { bearing, w, targetNode: target },
+    { ...balance.ship, ...setup.stats },
+    { ...balance.run.start, ...setup.res },
+    balance,
+  );
+}
+
+/** Steps until the leg ends (or `ticks` pass) and returns every event on the way. */
+function fly(s: CruiseState, input: CruiseInput = COAST, ticks = MAX_TICKS): GameEvent[] {
+  const events: GameEvent[] = [];
+  for (let i = 0; i < ticks && s.outcome === null; i++) {
+    step(s, input);
+    events.push(...s.events);
+  }
+  return events;
+}
+
+const ofType = <T extends GameEventType>(events: GameEvent[], type: T) =>
+  events.filter((e): e is Extract<GameEvent, { type: T }> => e.type === type);
+
+const withHazards = (...hazards: CruiseHazard[]): LegSpec => ({ ...fxStraight, hazards });
+
+/** Moves the ship so that the next tick, flown straight ahead, starts at (x, y, z). */
+function place(s: CruiseState, x: number, y: number, z: number): void {
+  s.x = x;
+  s.y = y;
+  s.z = z;
+}
+
+const tickLength = (w: number): number =>
+  C_CU * (balance.cruise.speedFloor + (1 - balance.cruise.speedFloor) * tanh(w)) * DT;
+
+const ROGUE = {
+  kind: 'rogue',
+  body: 'planet',
+  x: 0,
+  y: 0,
+  z: 1000,
+  radius: 40,
+  damage: 1,
+  flybyRadius: 120,
+  flybyDw: 0.1,
+} as const;
+
+it('is exported from the sim barrel', () => {
+  expect(cruise.cruiseSim).toBe(cruiseSim);
+});
+
+describe('heading (invariant 1)', () => {
+  it('stays a unit vector inside the forward cone under any steering', () => {
+    const rng = makeRng(7);
+    for (const bearing of [-3, -1.35, 0, 1.35, 1.6]) {
+      const s = launch(fxStraight, { bearing, res: { fuel: 1e6 }, stats: { steerRateMul: 4 } });
+      const input = { yaw: 0, pitch: 0, boost: false };
+      for (let i = 0; i < 4000 && s.outcome === null; i++) {
+        if (i % 60 === 0) {
+          input.yaw = rng.range(-2, 2);
+          input.pitch = rng.range(-2, 2);
+        }
+        step(s, input);
+        expect(Math.abs(s.nx * s.nx + s.ny * s.ny + s.nz * s.nz - 1)).toBeLessThan(1e-12);
+        expect(s.nz).toBeGreaterThanOrEqual(0.2);
+      }
+    }
+  });
+
+  it('turns toward +x with yaw and +y with pitch, at the specified rate', () => {
+    const w = 1;
+    const omega = balance.cruise.steerRate / (1 + balance.cruise.steerMassK * w);
+    const right = launch(fxStraight, { w });
+    step(right, { yaw: 1, pitch: 0, boost: false });
+    expect(right.nx).toBeCloseTo(omega * DT, 7);
+    expect(right.ny).toBe(0);
+    const up = launch(fxStraight, { w });
+    step(up, { yaw: 0, pitch: 1, boost: false });
+    expect(up.ny).toBeCloseTo(omega * DT, 7);
+    expect(up.nx).toBeCloseTo(0, 12);
+  });
+
+  it('limits diagonal input to full deflection', () => {
+    const s = launch(fxStraight);
+    const { fuel } = s.res;
+    step(s, { yaw: 1, pitch: 1, boost: false });
+    expect(fuel - s.res.fuel).toBeCloseTo(balance.cruise.steerFuelPerSecond * DT, 12);
+  });
+});
+
+describe('coasting on a matching bearing (invariant 2)', () => {
+  const level = (leg: LegSpec): LegSpec => ({
+    ...leg,
+    destinations: leg.destinations.map((d) => ({ ...d, y: 0 })),
+  });
+  const cases = [
+    { name: 'fxStraight', leg: fxStraight, bearings: [0] },
+    { name: 'fxFork', leg: level(fxFork), bearings: [-0.2, 0, 0.2] },
+    { name: 'fxCore', leg: level(fxCore), bearings: [-0.08, 0.08] },
+  ];
+  for (const { name, leg, bearings } of cases) {
+    it.each(bearings)(`${name} at bearing %f`, (bearing) => {
+      const s = launch(leg, { bearing });
+      fly(s);
+      expect(s.outcome).toBe('arrived');
+      expect(s.arrivedNode).toBe(leg.destinations[bearings.indexOf(bearing)]!.nodeId);
+      expect(s.missDistance).toBeLessThan(1);
+      expect(s.towed).toBe(false);
+      expect(s.damageTaken).toBe(0);
+    });
+  }
+});
+
+describe('clocks (invariants 3 and 4)', () => {
+  it.each([0.12, 0.5, 1, 3, 3.6])('match the closed form at w = %f', (w) => {
+    const s = launch(fxStraight, { w, res: { snacks: 100 } });
+    fly(s);
+    const { legLy, tauStarYears } = fxStraight;
+    const years = legLy / sinh(w);
+    expect(Math.abs(s.shipYears / years - 1)).toBeLessThan(1e-6);
+    expect(Math.abs(s.galaxyYears / (legLy / tanh(w)) - 1)).toBeLessThan(1e-6);
+    expect(Math.abs(s.rationsUsed / (years / tauStarYears) - 1)).toBeLessThan(1e-6);
+    expect(s.res.snacks).toBeCloseTo(100 - s.rationsUsed, 9);
+  });
+
+  it('applies the hunger multiplier', () => {
+    const s = launch(fxStraight, { stats: { hungerMul: 0.5 } });
+    fly(s);
+    expect(s.rationsUsed).toBeCloseTo((0.5 * s.shipYears) / fxStraight.tauStarYears, 12);
+  });
+
+  it('warns once when snacks run low and ends the run when they run out', () => {
+    const s = launch(fxStraight, { w: 0.12, res: { snacks: 2 } });
+    const events = fly(s);
+    expect(ofType(events, 'snacksLow')).toHaveLength(1);
+    expect(ofType(events, 'death')).toEqual([{ type: 'death', cause: 'starved' }]);
+    expect(s.outcome).toBe('starved');
+    expect(result(s).outcome).toBe('starved');
+    expect(s.res.snacks).toBe(0);
+  });
+});
+
+describe('hazards (invariant 5)', () => {
+  /** The same hazard on the axis, and moved until its edge misses the hull by one ship radius. */
+  const twins = (hazard: CruiseHazard) => {
+    const hit = launch(withHazards(hazard));
+    const x = hazard.radius + 2 * SHIP_RADIUS_CU;
+    const near = launch(withHazards({ ...hazard, x }));
+    return { hit, near, hitEvents: fly(hit), nearEvents: fly(near) };
+  };
+
+  it('debris: one hit, half the speed loss, consumed', () => {
+    const { hit, near, hitEvents, nearEvents } = twins({
+      kind: 'debris',
+      x: 0,
+      y: 0,
+      z: 1000,
+      radius: 10,
+      damage: 2,
+    });
+    expect(ofType(hitEvents, 'damage')).toEqual([
+      { type: 'damage', amount: 2, cause: 'debris', hull: balance.run.start.hull - 2 },
+    ]);
+    expect(hit.w).toBeCloseTo(1 - balance.cruise.crashWLoss / 2, 12);
+    expect(hit.hazardFlag[0]).toBe(HazardFlag.Spent);
+    expect(ofType(nearEvents, 'damage')).toHaveLength(0);
+    expect(near.w).toBe(1);
+  });
+
+  it('rogue body: one hit even dead centre, and the ship gets past', () => {
+    const { hit, near, hitEvents, nearEvents } = twins(ROGUE);
+    expect(ofType(hitEvents, 'damage')).toEqual([
+      { type: 'damage', amount: 1, cause: 'rogue', hull: balance.run.start.hull - 1 },
+    ]);
+    expect(hit.w).toBeCloseTo(1 - balance.cruise.crashWLoss, 12);
+    expect(hit.outcome).toBe('arrived');
+    expect(ofType(nearEvents, 'damage')).toHaveLength(0);
+    expect(near.w).toBeGreaterThan(1);
+  });
+
+  it('dust: heats to one hull pip, scaled by speed and the deflector', () => {
+    const w = 1;
+    const radius = 100;
+    const seconds = (2 * radius) / (tickLength(w) / DT);
+    const heatRate = 1.2 / (seconds * Math.sqrt(cosh(w)));
+    const dust: CruiseHazard = { kind: 'dust', x: 0, y: 0, z: 1000, radius, heatRate };
+    const { hit, hitEvents, near, nearEvents } = twins(dust);
+    expect(ofType(hitEvents, 'heatWarning').map((e) => e.level)).toEqual([0.5, 0.8]);
+    expect(ofType(hitEvents, 'damage').map((e) => e.cause)).toEqual(['dust']);
+    expect(hit.heat).toBe(0);
+    expect(near.damageTaken).toBe(0);
+    expect(ofType(nearEvents, 'heatWarning')).toHaveLength(0);
+
+    const deflected = launch(withHazards(dust), { stats: { dustMul: 0.5 } });
+    fly(deflected);
+    expect(deflected.damageTaken).toBe(0);
+  });
+
+  it('dark cloud: drags while inside, never below the floor', () => {
+    const cloud: CruiseHazard = { kind: 'darkCloud', x: 0, y: 0, z: 1000, radius: 100, dragK: 0.1 };
+    const { hit, near } = twins(cloud);
+    const seconds = 200 / (tickLength(0.92) / DT);
+    expect(hit.w).toBeCloseTo(1 - 0.1 * seconds, 2);
+    expect(near.w).toBe(1);
+
+    const stuck = launch(withHazards({ ...cloud, dragK: 50 }), { res: { snacks: 100 } });
+    fly(stuck);
+    expect(stuck.w).toBe(balance.run.minW);
+  });
+
+  it('spends a bumper instead of hull', () => {
+    const s = launch(withHazards(ROGUE), { stats: { bumpers: 1 } });
+    const events = fly(s);
+    expect(ofType(events, 'bumper')).toEqual([{ type: 'bumper', cause: 'rogue' }]);
+    expect(s.damageTaken).toBe(0);
+    expect(s.bumpersLeft).toBe(0);
+  });
+
+  it('does not hurt twice while invulnerable', () => {
+    const rock = { kind: 'debris', x: 0, y: 0, radius: 10, damage: 1 } as const;
+    const s = launch(withHazards({ ...rock, z: 1000 }, { ...rock, z: 1040 }, { ...rock, z: 2000 }));
+    expect(ofType(fly(s), 'damage')).toHaveLength(2);
+  });
+
+  it('ends the run when the hull is gone', () => {
+    const s = launch(withHazards({ ...ROGUE, damage: 3 }), { res: { hull: 2 } });
+    const events = fly(s);
+    expect(s.outcome).toBe('destroyed');
+    expect(s.res.hull).toBe(0);
+    expect(events.at(-1)).toEqual({ type: 'death', cause: 'hull' });
+  });
+
+  it('fxHazards touches the ship with every kind', () => {
+    const s = launch(fxHazards);
+    const events = fly(s);
+    expect(new Set(ofType(events, 'damage').map((e) => e.cause))).toEqual(
+      new Set(['dust', 'debris', 'rogue']),
+    );
+    expect(ofType(events, 'heatWarning').length).toBeGreaterThan(0);
+    expect(s.damageTaken).toBe(3);
+    expect(s.outcome).toBe('arrived');
+  });
+});
+
+describe('plane crossings (invariant 6)', () => {
+  /** Tilted so that lateral position changes visibly within the tick. */
+  function crossing(ringOffset: number): CruiseState {
+    const bearing = 1.2;
+    const start = 1000;
+    const slope = Math.tan(bearing);
+    // The plane sits 10% into the tick, so the end-of-tick position is about 1 cu further out.
+    const planeZ = start + 0.1 * tickLength(1) * Math.cos(bearing);
+    const atPlane = (planeZ - start) * slope;
+    const { ringRadius } = fxStraight;
+    const leg: LegSpec = {
+      ...fxStraight,
+      destinations: [
+        { ...fxStraight.destinations[0]!, rings: [atPlane - ringRadius + ringOffset, 0, planeZ] },
+      ],
+    };
+    const s = launch(leg, { bearing });
+    place(s, 0, 0, start);
+    step(s, COAST);
+    return s;
+  }
+
+  it('judges a ring where the path meets its plane', () => {
+    const passed = crossing(0.01);
+    expect(passed.ringState[0]).toBe(RingState.Passed);
+    // The end-of-tick position is outside, so using it would have said "missed".
+    expect(passed.x - passed.leg.destinations[0]!.rings[0]!).toBeGreaterThan(fxStraight.ringRadius);
+    expect(crossing(-0.01).ringState[0]).toBe(RingState.Missed);
+  });
+
+  it('measures the arrival miss on the far plane', () => {
+    const s = launch(fxStraight, { bearing: 0.03 });
+    fly(s);
+    expect(s.z).toBe(fxStraight.length);
+    expect(s.missDistance).toBeCloseTo(fxStraight.length * Math.tan(0.03), 6);
+  });
+});
+
+describe('flyby (invariant 7)', () => {
+  const pass = (rho: number, setup?: Setup) => {
+    const s = launch(withHazards({ ...ROGUE, x: rho }), setup);
+    return { s, events: fly(s) };
+  };
+
+  it('pays once, and more for passing closer', () => {
+    const near = ofType(pass(45).events, 'flyby');
+    const far = ofType(pass(115).events, 'flyby');
+    expect(near).toHaveLength(1);
+    expect(far).toHaveLength(1);
+    expect(near[0]!.dw).toBeCloseTo(0.1 * (0.4 + 0.6 * (1 - 5 / 80)), 12);
+    expect(far[0]!.dw).toBeCloseTo(0.1 * (0.4 + 0.6 * (1 - 75 / 80)), 12);
+  });
+
+  it('pays nothing outside the ring', () => {
+    const { s, events } = pass(121);
+    expect(ofType(events, 'flyby')).toHaveLength(0);
+    expect(s.w).toBe(1);
+  });
+
+  it('pays nothing after touching the body, although the ship slides past inside the ring', () => {
+    for (const rho of [0, 0.5, 20, 41, 41.99]) {
+      const { s, events } = pass(rho);
+      expect(ofType(events, 'damage')).toHaveLength(1);
+      expect(ofType(events, 'flyby')).toHaveLength(0);
+      expect(s.hazardFlag[0]).toBe(HazardFlag.Touched);
+    }
+  });
+
+  it('respects the rapidity cap', () => {
+    expect(pass(45, { w: balance.run.maxW }).s.w).toBe(balance.run.maxW);
+  });
+});
+
+describe('fuel (invariant 8)', () => {
+  it('stops at zero, says so once, and leaves the heading locked', () => {
+    const s = launch(fxStraight, { res: { fuel: 1 } });
+    const input = { yaw: 1, pitch: 0.3, boost: false };
+    const events = fly(s, input, 60);
+    expect(s.res.fuel).toBe(0);
+    expect(ofType(events, 'fuelEmpty')).toHaveLength(1);
+    const { nx, ny, nz } = s;
+    fly(s, input);
+    expect([s.nx, s.ny, s.nz]).toEqual([nx, ny, nz]);
+    expect(s.res.fuel).toBe(0);
+  });
+});
+
+describe('boost, pickups and rings', () => {
+  it('fires one charge per press and never above the cap', () => {
+    const s = launch(fxStraight, { res: { boost: 2 } });
+    const press = { yaw: 0, pitch: 0, boost: true };
+    fly(s, press, 10);
+    expect(s.res.boost).toBe(1);
+    expect(s.w).toBeCloseTo(1 + balance.ship.boostDw, 12);
+    fly(s, COAST, 1);
+    s.w = balance.run.maxW;
+    fly(s, press, 1);
+    expect(s.res.boost).toBe(0);
+    expect(s.w).toBe(balance.run.maxW);
+    fly(s, COAST, 1);
+    expect(ofType(fly(s, press, 1), 'boost')).toHaveLength(0);
+  });
+
+  it('collects within reach, once, up to capacity', () => {
+    const reach = balance.ship.pickupRadius * balance.cruise.pickupRadiusScale + SHIP_RADIUS_CU;
+    const leg: LegSpec = {
+      ...fxStraight,
+      pickups: [
+        { id: 0, kind: 'fuel', amount: 50, x: 0, y: 0, z: 1000 },
+        { id: 1, kind: 'scrap', amount: 5, x: reach + 0.1, y: 0, z: 1500 },
+        { id: 2, kind: 'scrap', amount: 7, x: 0, y: reach - 0.1, z: 2000 },
+      ],
+    };
+    const s = launch(leg, { res: { fuel: 80 } });
+    const events = ofType(fly(s), 'pickup');
+    expect(events.map((e) => [e.id, e.amount])).toEqual([
+      [0, 20],
+      [2, 7],
+    ]);
+    expect(s.res.fuel).toBe(balance.ship.maxFuel);
+    expect(s.collected).toMatchObject({ fuel: 20, scrap: 7 });
+    expect([...s.pickupTaken]).toEqual([1, 0, 1]);
+  });
+
+  it('pays fuel for rings and reports quality for the destination reached', () => {
+    const rings = [0, 0, 4000, 500, 0, 4500, 0, 0, 5000, 0, 0, 5500];
+    const leg: LegSpec = {
+      ...fxStraight,
+      destinations: [
+        { nodeId: 8, x: 900, y: 0, captureRadius: 220, rings: [500, 0, 4200] },
+        { ...fxStraight.destinations[0]!, rings },
+      ],
+    };
+    const s = launch(leg);
+    const events = fly(s);
+    expect(ofType(events, 'ringPass').map((e) => [e.destination, e.index])).toEqual([
+      [1, 0],
+      [1, 2],
+      [1, 3],
+    ]);
+    expect(ofType(events, 'ringMiss').map((e) => [e.destination, e.index])).toEqual([
+      [0, 0],
+      [1, 1],
+    ]);
+    expect(s.res.fuel).toBe(balance.run.start.fuel + 3);
+    expect(events.at(-1)).toEqual({
+      type: 'arrive',
+      nodeId: fxStraight.destinations[0]!.nodeId,
+      entryQuality: 0.75,
+      missDistance: 0,
+      towed: false,
+    });
+  });
+});
+
+describe('missing every destination', () => {
+  it('tows to the nearest one and charges by distance', () => {
+    const bearing = Math.atan(330 / fxStraight.length);
+    const s = launch(fxStraight, { bearing });
+    fly(s);
+    const flown = s.shipYears / fxStraight.tauStarYears;
+    expect(s.towed).toBe(true);
+    expect(s.entryQuality).toBe(0);
+    expect(s.missDistance).toBeCloseTo(330, 6);
+    expect(s.rationsUsed - flown).toBeCloseTo(balance.hunger.missRationsPerRadius * 0.5, 9);
+  });
+
+  it('caps the charge', () => {
+    const s = launch(fxStraight, { bearing: 1 });
+    fly(s);
+    expect(s.rationsUsed - s.shipYears / fxStraight.tauStarYears).toBeCloseTo(
+      balance.hunger.towRations,
+      9,
+    );
+  });
+
+  it('never ends the run', () => {
+    const s = launch(fxStraight, { bearing: 1, w: 3, res: { snacks: 0.3 } });
+    fly(s);
+    expect(s.outcome).toBe('arrived');
+    expect(s.res.snacks).toBeGreaterThan(0);
+    expect(s.res.snacks + s.rationsUsed).toBeCloseTo(0.3, 12);
+  });
+});
+
+describe('state handling (invariant 9)', () => {
+  const script = (tick: number): CruiseInput => ({
+    yaw: tick % 400 < 80 ? 0.7 : tick % 400 < 160 ? -0.7 : 0,
+    pitch: tick % 300 < 40 ? 0.4 : 0,
+    boost: tick === 500,
+  });
+  const run = (s: CruiseState, ticks: number) => {
+    for (let i = 0; i < ticks; i++) step(s, script(s.tick));
+  };
+
+  it('repeats exactly, and the hash notices a change', () => {
+    const a = launch(fxFork);
+    const b = launch(fxFork);
+    run(a, 3000);
+    run(b, 3000);
+    expect(hash(a)).toBe(hash(b));
+    expect(a).toEqual(b);
+    b.ringState[14] = 1;
+    expect(hash(a)).not.toBe(hash(b));
+  });
+
+  it('clones deeply and shares only the immutable parts', () => {
+    const s = launch(fxFork);
+    run(s, 1500);
+    const before = hash(s);
+    const copy = clone(s);
+    expect(copy).toEqual(s);
+    expect(copy.leg).toBe(s.leg);
+    run(copy, 3000);
+    copy.events.push({ type: 'fuelEmpty' });
+    expect(hash(s)).toBe(before);
+    run(s, 3000);
+    expect(hash(s)).toBe(hash(copy));
+  });
+
+  it('copies into an existing state without replacing its arrays', () => {
+    const s = launch(fxFork);
+    run(s, 1500);
+    const dst = launch(fxFork);
+    run(dst, 4000);
+    const { ringState, res, events } = dst;
+    copyInto(dst, s);
+    expect(dst).toEqual(s);
+    expect(dst.ringState).toBe(ringState);
+    expect(dst.res).toBe(res);
+    expect(dst.events).toBe(events);
+    run(dst, 500);
+    expect(hash(dst)).not.toBe(hash(s));
+    run(s, 500);
+    expect(hash(dst)).toBe(hash(s));
+  });
+
+  it('copies between different legs', () => {
+    const dst = launch(fxStraight);
+    const src = launch(fxFork);
+    copyInto(dst, src);
+    expect(dst).toEqual(src);
+    dst.ringState[0] = 1;
+    expect(src.ringState[0]).toBe(0);
+  });
+
+  it('does nothing once the leg is over', () => {
+    const s = launch(fxStraight);
+    expect(() => result(s)).toThrow();
+    fly(s);
+    const end = hash(s);
+    step(s, { yaw: 1, pitch: 1, boost: true });
+    expect(hash(s)).toBe(end);
+    expect(s.events.at(-1)!.type).toBe('arrive');
+    expect(result(s)).toMatchObject({ outcome: 'arrived', nodeId: s.arrivedNode, w: s.w });
+  });
+});
