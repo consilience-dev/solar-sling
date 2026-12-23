@@ -552,16 +552,6 @@ describe('boost, pickups and rings', () => {
     expect(ofType(fly(s, press, 1), 'boost')).toHaveLength(0);
   });
 
-  it('pays whole units, at least one', () => {
-    const amounts = [0.2, 2.4, 2.5, 7];
-    const pickups = amounts.map((amount, id) => {
-      return { id, kind: 'scrap' as const, amount, x: 0, y: 0, z: 1000 + 200 * id };
-    });
-    const s = launch({ ...fxStraight, pickups });
-    expect(ofType(fly(s), 'pickup').map((e) => e.amount)).toEqual([1, 2, 3, 7]);
-    expect(s.collected.scrap).toBe(13);
-  });
-
   it('collects within reach, once, up to capacity', () => {
     const reach = balance.ship.pickupRadius * balance.cruise.pickupRadiusScale + SHIP_RADIUS_CU;
     const leg: LegSpec = {

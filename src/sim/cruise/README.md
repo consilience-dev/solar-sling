@@ -62,7 +62,7 @@ A leg is fair when the autopilot crosses it unharmed. It flies with the same sti
 
 * `hazardFlag`: 0 fresh, 1 flyby granted or debris consumed, 2 rogue body touched, so no flyby any more. Views can treat any non-zero value as used up.
 * `ringPass.destination` and `ringMiss.destination` are indices into `leg.destinations`. `arrive.nodeId` is a node id.
-* A pickup pays whole units: its amount rounded, at least 1. `pickup.amount` is what fitted in the tank, which can be 0. The pickup is gone either way, as in Transit.
+* `pickup.amount` is what fitted in the tank, which can be 0. The pickup is gone either way, as in Transit.
 
 - `flowEnd.seconds` and `bestFlow` count from the moment flow starts, so the build-up is not included. Steering in the holding range pauses the count. A leg that ends in flow sends no `flowEnd`; read `bestFlow`.
 - The dash direction loses any part that points back down the leg, without rescaling, so `dodgeX/Y/Z` can be shorter than 1.

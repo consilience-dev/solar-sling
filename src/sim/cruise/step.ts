@@ -451,8 +451,7 @@ function collectPickups(s: CruiseState): void {
     s.pickupTaken[i] = 1;
     s.pickupCount += 1;
     const { id, kind, x, y, z } = pickup;
-    // Pickups pay whole units, as in Transit. Only a nearly full tank takes less.
-    const amount = gain(s, kind, Math.max(1, Math.round(pickup.amount)));
+    const amount = gain(s, kind, pickup.amount);
     s.collected[kind] += amount;
     s.events.push({ type: 'pickup', kind, amount, id, x, y, z });
   }
