@@ -10,6 +10,7 @@ import type { CruiseResult, CruiseStart } from '@/contracts/cruise';
 import type { GalaxyMap, MapEdge, MapNode } from '@/contracts/galaxy';
 import {
   type ResourceKind,
+  type Resources,
   type RunConfig,
   type RunState,
   type RunStatus,
@@ -287,7 +288,9 @@ export function applyTransitResult(
   const docked = result.outcome === 'docked';
   const wIn = entryRapidity(run, balance);
 
-  run.res = clampResources(result.res, run.stats, run.res.snacks);
+  const before = run.res;
+  run.res = clampResources(result.res, run.stats, before.snacks);
+  if (isFinale && !docked) dropGains(run.res, before);
   setRapidity(run, result.w, balance);
   // A docked ship is sent off straight coreward.
   run.exitBearing = result.outcome === 'exited' ? result.exitBearing : 0;
@@ -315,7 +318,7 @@ export function applyTransitResult(
   run.history.push(stage);
   advance(run, map, spec, result, isFinale, docked, balance);
 
-  // Flying past the diner is not a finished stage, so retries cannot collect its bonuses.
+  // Flying past the diner is not a finished stage, so retries earn neither points nor stars.
   const survived = isFinale ? run.status === 'won' : run.status === 'active';
   const parOut = isFinale ? null : map.parW[run.layer + 1]!;
   if (survived && isFinale) {
@@ -326,9 +329,20 @@ export function applyTransitResult(
     payMedal(run, stage.medal, balance);
   }
   run.stars = (run.stars ?? 0) + (stage.medal ?? 0);
-  run.score += stageScore(stage, result, survived, parOut, balance);
+  if (!isFinale || run.status !== 'active') {
+    run.score += stageScore(stage, result, survived, parOut, balance);
+  }
   if (run.status === 'won') run.score += winScore(run.res.snacks, balance);
   return stage;
+}
+
+/**
+ * Flying past the diner restarts its stage with every pickup back in place, so nothing collected there is
+ * kept. Otherwise the crew could circle for repairs and loot for ever.
+ */
+function dropGains(res: Resources, before: Resources): void {
+  for (const kind of Object.keys(res) as ResourceKind[])
+    res[kind] = Math.min(res[kind], before[kind]);
 }
 
 function advance(
@@ -348,24 +362,27 @@ function advance(
     endRun(run, 'destroyed');
     return;
   }
-  applyGourmet(run, result.collected);
   if (isFinale && docked) {
+    applyGourmet(run, result.collected);
     endRun(run, 'won');
     return;
   }
+  if (!isFinale) applyGourmet(run, result.collected);
   if (result.outcome === 'starved' && !isHungerOff(run.stats)) run.res.snacks = 0;
   if (docked && spec.archetype === 'outpost') {
     run.res.snacks = withDoggyBag(run, map, run.nodeId, run.res.snacks, run.w, balance);
   }
   if (!survivesHunger(run, balance)) return;
+  if (isFinale) {
+    chargeTow(run, balance);
+    return;
+  }
   eatForRepairs(run, balance);
   if (result.damageTaken === 0 && run.perks.includes('tipJar')) {
     run.res.scrap += PERK_TUNING.tipJarScrap;
   }
 
-  if (isFinale) {
-    chargeTow(run, balance);
-  } else if (spec.archetype !== 'outpost') {
+  if (spec.archetype !== 'outpost') {
     run.phase = 'upgrade';
   } else if (docked) {
     run.phase = 'upgrade';
