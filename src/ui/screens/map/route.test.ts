@@ -1,80 +1,60 @@
 import { describe, expect, it } from 'vitest';
 import type { GalaxyMap, RunState } from '@/contracts';
-import { asinh } from '@/core';
 import { createMockStore } from '../../mock';
 import { layoutChart } from './layout';
 import { MAP_PREVIEWS, previewGalaxy } from './previews';
 import {
   bearingText,
+  boostText,
   isCharted,
-  legRations,
-  marginOf,
+  medalAt,
+  parOf,
   pathTaken,
   routesFrom,
-  scheduleOf,
+  starsOf,
   steerText,
   suggestedRoute,
 } from './route';
 
-function scene(id: string): { map: GalaxyMap; run: RunState; closed: number[] } {
+function scene(id: string): { map: GalaxyMap; run: RunState } {
   const store = createMockStore();
   MAP_PREVIEWS[id]!(store);
-  const { map, run, closedNodes } = store.data.value;
-  return { map: map!, run: run!, closed: closedNodes ?? [] };
+  const { map, run } = store.data.value;
+  return { map: map!, run: run! };
 }
 
-describe('cost preview (07-economy §2)', () => {
-  // A leg flown at par is made to cost one ration. The plan rounds these to 1.35, 2.0, 2.7 and 0.74: legLy = tau* · sinh(par).
-  const tau = 1090;
-  const par = 3;
-  const leg = tau * Math.sinh(par);
-
-  it.each([
-    [0, 1],
-    [-0.3, 1.35],
-    [-0.7, 2.03],
-    [-1, 2.76],
-    [0.3, 0.74],
-  ])('at par %f costs %f rations', (diff, rations) => {
-    expect(legRations(leg, par + diff, tau, 1)).toBeCloseTo(rations, 2);
-  });
-  it('matches a hand-worked leg', () => {
-    // sinh w = 2 means 2 light-years for every ship-year: 4,360 ly take 2,180 years, two rations.
-    expect(legRations(4360, asinh(2), 1090, 1)).toBeCloseTo(2, 9);
-    expect(legRations(4360, asinh(2), 1090, 1.25)).toBeCloseTo(2.5, 9);
-  });
-  it('charges a tow only for an exit that points too far off', () => {
-    const { map, run } = scene('map-mid');
-    const [plain] = routesFrom(map, { ...run, exitBearing: 1.3 });
-    const [towed] = routesFrom(map, { ...run, exitBearing: -1.4 });
-    expect(plain!.tow).toBe(0);
-    expect(towed!.cost - plain!.cost).toBeCloseTo(0.75 * run.stats.hungerMul, 9);
-    expect(towed!.left).toBeCloseTo(run.res.snacks - towed!.cost, 9);
-  });
-  it('grades what is left', () => {
-    expect([2, 1, 0.3, 0, -1].map(marginOf)).toEqual(['good', 'tight', 'thin', 'starve', 'starve']);
-  });
-});
-
 describe('routes', () => {
-  it('lists every way on from here, west to east, closed ones included', () => {
-    const { map, run, closed } = scene('map-mid');
-    const routes = routesFrom(map, run, closed);
+  it('lists every way on from here, west to east', () => {
+    const { map, run } = scene('map-mid');
+    const routes = routesFrom(map, run);
     const ends = map.edges.filter((e) => e.from === run.nodeId).map((e) => e.to);
     expect(new Set(routes.map((r) => r.node.id))).toEqual(new Set(ends));
-    expect(routes.filter((r) => r.closed).map((r) => r.node.id)).toEqual(closed);
     const sides = routes.map((r) => r.node.lateral);
     expect(sides).toEqual([...sides].sort((a, b) => a - b));
   });
-  it('starts on the lifeline, else on the open route nearest the heading', () => {
-    const { map, run, closed } = scene('map-mid');
-    expect(suggestedRoute(routesFrom(map, run, closed), 0)!.node.lifeline).toBe(true);
+  it('starts on the lifeline, else on the route nearest the heading', () => {
+    const { map, run } = scene('map-mid');
+    expect(suggestedRoute(routesFrom(map, run), 0)!.node.lifeline).toBe(true);
     const home = scene('map');
     const routes = routesFrom(home.map, home.run);
     expect(suggestedRoute(routes, -1)).toBe(routes[0]);
     expect(suggestedRoute(routes, 1)).toBe(routes.at(-1));
-    const shut = routesFrom(home.map, home.run, [routes[0]!.node.id]);
-    expect(suggestedRoute(shut, -1)).toBe(shut[1]);
+  });
+  it('reads medals and stars, and copes with runs that have none', () => {
+    const { map, run } = scene('map-mid');
+    expect(pathTaken(map, run).map((id) => medalAt(run, id))).toEqual([1, 3, 1, 3, 1, 3]);
+    expect(medalAt(run, 9999)).toBe(0);
+    expect(starsOf(run)).toBe(12);
+    expect(starsOf(createMockStore().data.value.run!)).toBe(0);
+  });
+  it('gives the speed on offer as a multiple, and none at a kiosk', () => {
+    const { nodes } = previewGalaxy();
+    const text = (kind: string) => boostText(nodes.find((n) => n.archetype === kind)!);
+    expect([text('binaryBlackHole'), text('brownDwarf'), text('outpost')]).toEqual([
+      '×2.5',
+      '×0.5',
+      'None',
+    ]);
   });
   it('keeps the path in order and once each', () => {
     const { map, run } = scene('map-mid');
@@ -90,7 +70,7 @@ describe('routes', () => {
   });
   it('compares speed with par for the leg ahead', () => {
     const { map, run } = scene('map');
-    const state = (w: number) => scheduleOf(map, { ...run, w }).state;
+    const state = (w: number) => parOf(map, { ...run, w }).state;
     expect([0.4, 0.55, 0.7].map(state)).toEqual(['behind', 'on', 'ahead']);
   });
   it('names sides the way the pilot sees them', () => {
