@@ -1,0 +1,975 @@
+/**
+ * A fast twin of the Transit sim for searching. It follows the arithmetic of `sim/transit/step.ts`, but
+ *  - body positions are computed once per tick and shared by the whole search,
+ *  - in free flight it jumps over every stretch in which nothing can happen (no ring, body, heat zone,
+ *    field or hazard can be reached before the end of the jump),
+ *  - damage of any kind ends the flight, because no plan may take any.
+ * `model.test.ts` checks it against the real sim. Every plan the solver returns is replayed in the real
+ * sim as well, so an error in here can cost quality but can never certify an unfair system.
+ */
+import type { BalanceConfig, HazardSpec, ShipStats, SystemSpec, TransitState } from '@/contracts';
+import { C_SU, DT, SHIP_RADIUS_SU, TICK_HZ } from '@/contracts';
+import { asinh, atan2, atanh, clamp, cos, hypot, sin, sinh, TAU, tanh, wrapPi } from '@/core/dmath';
+import { addVel, betaOfP, pOfBeta, subVel } from '@/core/lorentz';
+import { BODY_STRIDE, PULSE, RADIUS, VX, VY, writeBodies, X, Y } from '@/sim/transit/bodies';
+
+const TUNING = {
+  /** Longest flight looked at, seconds of system time. */
+  maxSeconds: 240,
+  /** Rows added to the body table at a time. */
+  tableChunk: 1024,
+  /** Inside a ring the ship is sampled at least this often, ticks. */
+  ringStride: 4,
+  /** Longest tether looked at, ticks. */
+  maxHoldTicks: 2400,
+  /** Same constants as the sim (sim/transit/motion.ts, bodies.ts). */
+  minWRel: 0.02,
+  radialEps: 1e-9,
+  maxBodyBeta: 0.9,
+  timerSlack: 1e-9,
+};
+
+export const End = { Exited: 0, Docked: 1, Hurt: 2, TimedOut: 3, Engaged: 4 } as const;
+export type End = (typeof End)[keyof typeof End];
+
+/** A free-flying ship after `tick`. */
+export interface Ship {
+  tick: number;
+  x: number;
+  y: number;
+  px: number;
+  py: number;
+  heat: number;
+  /** Whole boost charges left. */
+  boost: number;
+  /** Bit i: hazard i (a shell) has already given its kick. */
+  kicked: number;
+  /** First tick on which a tether can engage. */
+  ready: number;
+  dockTicks: number;
+}
+
+export const blankShip = (): Ship => ({
+  tick: 0,
+  x: 0,
+  y: 0,
+  px: 0,
+  py: 0,
+  heat: 0,
+  boost: 0,
+  kicked: 0,
+  ready: 0,
+  dockTicks: 0,
+});
+
+export function copyShip(dst: Ship, src: Ship): Ship {
+  dst.tick = src.tick;
+  dst.x = src.x;
+  dst.y = src.y;
+  dst.px = src.px;
+  dst.py = src.py;
+  dst.heat = src.heat;
+  dst.boost = src.boost;
+  dst.kicked = src.kicked;
+  dst.ready = src.ready;
+  dst.dockTicks = src.dockTicks;
+  return dst;
+}
+
+/** A moment at which pressing the button would grab `body`. `ship` is the state just before that tick. */
+export interface Grab {
+  body: number;
+  tick: number;
+  ship: Ship;
+  /** Earliest press that gives the same grab: nothing else is in range between the two. */
+  earliest: number;
+  distance: number;
+  /** Best rapidity a swing from here can reach: relative rapidity plus the body's own. */
+  wBest: number;
+  /** Counts up with every new stay inside a ring. 0 = the ring the flight started in. */
+  visit: number;
+}
+
+const vel = { x: 0, y: 0 };
+const bodyVel = { x: 0, y: 0 };
+const relVel = { x: 0, y: 0 };
+const proper = { x: 0, y: 0 };
+
+/** Numbers per tick in the tether record. */
+const HOLD_STRIDE = 7;
+
+export class FlightModel {
+  /** Positions evaluated so far, the measure of search effort. Ticks jumped over are free. */
+  work = 0;
+
+  /* ---- result of the last coast ---- */
+  end: End = End.TimedOut;
+  readonly grabs: Grab[] = [];
+  grabCount = 0;
+  /** The ship at the end of the last coast. */
+  readonly at: Ship = blankShip();
+
+  /* ---- result of the last hold ---- */
+  /** Number of recorded hold ticks. Entry i is the state after tick `holdTick + i`. */
+  holdCount = 0;
+  holdTick = 0;
+  holdBody = -1;
+  /** True when the hold ended by docking. */
+  holdDocked = false;
+  private readonly hold = new Float64Array((TUNING.maxHoldTicks + 2) * HOLD_STRIDE);
+  private holdDir = 1;
+  private holdBoost = 0;
+
+  readonly maxTick = TUNING.maxSeconds * TICK_HZ;
+  readonly cooldownTicks: number;
+  private readonly bodies: number;
+  private readonly rowSize: number;
+  private rows = 0;
+  private table = new Float64Array(0);
+  private time = new Float64Array(0);
+  private readonly row: Float64Array;
+
+  private readonly ring: Float64Array;
+  private readonly grabMin: Float64Array;
+  /** Added to the current radius for contact, or -Infinity for bodies that cannot be touched. */
+  private readonly touch: Float64Array;
+  private readonly heatRadius: Float64Array;
+  private readonly heatRate: Float64Array;
+  /** Upper bound of how fast the body, its surface included, can move, su per tick. */
+  private readonly pace: Float64Array;
+  private readonly fieldReach: Float64Array;
+  private readonly pMin: number;
+  private readonly pMax: number;
+  private readonly rim: number;
+  private readonly hasFields: boolean;
+  private readonly hasHazards: boolean;
+  private readonly cool: number;
+  /** Time limit of docking in ticks. */
+  private readonly dockHold: number;
+
+  constructor(
+    readonly spec: SystemSpec,
+    readonly stats: ShipStats,
+    readonly balance: BalanceConfig,
+  ) {
+    const n = spec.bodies.length;
+    this.bodies = n;
+    this.rowSize = n * BODY_STRIDE;
+    this.row = new Float64Array(this.rowSize);
+    this.ring = new Float64Array(n);
+    this.grabMin = new Float64Array(n);
+    this.touch = new Float64Array(n);
+    this.heatRadius = new Float64Array(n);
+    this.heatRate = new Float64Array(n);
+    this.pace = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const b = spec.bodies[i]!;
+      this.ring[i] = b.anchor === null ? -1 : b.anchor.ringRadius * stats.anchorRingMul;
+      this.grabMin[i] = b.anchor === null ? 0 : b.anchor.minRadius;
+      this.touch[i] = b.collide === 'none' ? -Infinity : SHIP_RADIUS_SU;
+      this.heatRadius[i] = b.heat === null ? -1 : b.heat.radius;
+      this.heatRate[i] = b.heat === null ? 0 : b.heat.rate;
+      this.pace[i] = this.bodyPace(i);
+    }
+    this.fieldReach = Float64Array.from(spec.fields, (f) =>
+      f.kind === 'gravity' ? f.maxRadius : f.kind === 'drag' ? f.outer : f.radius,
+    );
+    this.pMin = sinh(balance.run.minW);
+    this.pMax = sinh(balance.run.maxW);
+    this.rim = spec.radius;
+    this.hasFields = spec.fields.length > 0;
+    this.hasHazards = spec.hazards.length > 0;
+    this.cool = balance.transit.heatCoolPerSecond * DT;
+    this.cooldownTicks = ticksToZero(balance.transit.tetherCooldown);
+    this.dockHold = spec.dock === null ? 0 : Math.ceil(spec.dock.holdSeconds * TICK_HZ - 1e-6);
+  }
+
+  private bodyPace(i: number): number {
+    const b = this.spec.bodies[i]!;
+    let beta = 0;
+    for (let j = i; j >= 0; j = this.spec.bodies[j]!.parent) {
+      const o = this.spec.bodies[j]!.orbit;
+      if (o === null) continue;
+      const k = (TAU * o.a) / (o.period * Math.sqrt(1 - o.e * o.e) * C_SU);
+      beta += k * (1 + o.e);
+    }
+    // The sim caps the reported velocity but not the position, so the cap must not be applied here.
+    let pace = beta * C_SU * DT;
+    const p = b.pulsation;
+    if (p !== null) {
+      const size = Math.max(b.radius, b.anchor?.minRadius ?? 0);
+      pace += ((size * Math.abs(p.amplitude) * TAU) / p.period) * DT;
+    }
+    return pace;
+  }
+
+  /** Makes sure that body positions are known up to and including `tick`. */
+  private ensure(tick: number): void {
+    if (tick < this.rows) return;
+    const rows = Math.max(tick + 1, this.rows + TUNING.tableChunk);
+    if (rows * this.rowSize > this.table.length) {
+      const room = Math.max(rows, this.rows * 2);
+      const table = new Float64Array(room * this.rowSize);
+      table.set(this.table.subarray(0, this.rows * this.rowSize));
+      const time = new Float64Array(room);
+      time.set(this.time.subarray(0, this.rows));
+      this.table = table;
+      this.time = time;
+    }
+    for (let k = this.rows; k < rows; k++) {
+      // Summed like the sim's clock, so that both see the same times.
+      const t = k === 0 ? 0 : this.time[k - 1]! + DT;
+      this.time[k] = t;
+      writeBodies(this.spec, t, this.row);
+      this.table.set(this.row, k * this.rowSize);
+    }
+    this.rows = rows;
+  }
+
+  timeAt(tick: number): number {
+    this.ensure(tick);
+    return this.time[tick]!;
+  }
+
+  /** The free ship in a sim state. */
+  shipFrom(s: TransitState, out: Ship): Ship {
+    out.tick = s.tick;
+    out.x = s.x;
+    out.y = s.y;
+    out.px = s.px;
+    out.py = s.py;
+    out.heat = s.heat;
+    out.boost = Math.floor(s.res.boost);
+    out.kicked = 0;
+    for (let i = 0; i < s.hazardFlag.length; i++) {
+      if (s.hazardFlag[i] === 1) out.kicked |= 1 << i;
+    }
+    out.ready = s.tick + Math.max(1, ticksToZero(Math.max(s.cooldown, s.stun)));
+    out.dockTicks = Math.round(s.dockTimer * TICK_HZ);
+    return out;
+  }
+
+  /* ---------- free flight ---------- */
+
+  /**
+   * Flies without input. With `press` = -1 it flies to the end and records every chance to grab a body in
+   * `grabs`. Otherwise the button goes down on tick `press` and up again on tick `lift`: the flight stops
+   * at the grab (`end` = Engaged, `at` = the state just before it), or goes on if there is none.
+   */
+  coast(from: Ship, press = -1, lift = Infinity): End {
+    const n = this.bodies;
+    const { ring, grabMin, touch, heatRadius, pace, rowSize } = this;
+    const record = press < 0;
+    const s = copyShip(this.at, from);
+    let x = s.x;
+    let y = s.y;
+    let k = s.tick;
+    let visit = 0;
+    let inRing = record;
+    let ringBody = -1;
+    let clearFrom = k + 1;
+    this.grabCount = 0;
+    let move = (C_SU * DT) / Math.sqrt(1 + s.px * s.px + s.py * s.py);
+    let ship = hypot(s.px, s.py) * move;
+    let end: End = End.TimedOut;
+    const dockBody = this.spec.dock === null ? -1 : this.spec.dock.body;
+    const dockRadius = this.spec.dock === null ? 0 : this.spec.dock.radius;
+    while (k < this.maxTick) {
+      this.work++;
+      const next = k + 1;
+      if (next >= this.rows) this.ensure(next);
+      const row = next * rowSize;
+      const table = this.table;
+      const armed = !record && next >= press && next < lift;
+      let free = (this.rim - Math.sqrt(x * x + y * y)) / ship;
+      if (!record && next < press) free = Math.min(free, press - next);
+      let body = -1;
+      let share = Infinity;
+      let bodyDistance = 0;
+      let busy = false;
+      for (let i = 0; i < n; i++) {
+        const o = row + i * BODY_STRIDE;
+        const dx = x - table[o + X]!;
+        const dy = y - table[o + Y]!;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        const speed = ship + pace[i]!;
+        const contact = d - table[o + RADIUS]! - touch[i]!;
+        if (contact < free * speed) free = contact / speed;
+        const zone = d - heatRadius[i]!;
+        if (zone <= 0) busy = true;
+        else if (heatRadius[i]! > 0 && zone < free * speed) free = zone / speed;
+        const r = ring[i]!;
+        if (r > 0 && (record || armed)) {
+          if (d > r) {
+            if (d - r < free * speed) free = (d - r) / speed;
+          } else {
+            if (free > TUNING.ringStride) free = TUNING.ringStride;
+            if (d >= grabMin[i]! * table[o + PULSE]!) {
+              if (d / r < share) {
+                share = d / r;
+                body = i;
+                bodyDistance = d;
+              }
+            } else if (armed) free = 0;
+          }
+        }
+        if (i === dockBody) {
+          if (d - dockRadius <= speed) busy = true;
+          else if (d - dockRadius < free * speed) free = (d - dockRadius) / speed;
+        }
+      }
+      if (body >= 0) {
+        if (armed) {
+          if (next >= s.ready) {
+            end = End.Engaged;
+            this.holdBody = body;
+            break;
+          }
+          free = Math.min(free, s.ready - next);
+        } else if (record) {
+          if (!inRing || body !== ringBody) {
+            if (inRing && ringBody >= 0) clearFrom = next;
+            visit += ringBody < 0 && k === from.tick ? 0 : 1;
+          }
+          inRing = true;
+          ringBody = body;
+          if (next >= s.ready) {
+            s.tick = k;
+            s.x = x;
+            s.y = y;
+            this.noteGrab(s, body, next, bodyDistance, clearFrom, visit);
+          }
+        }
+      } else if (record) {
+        if (inRing) clearFrom = next;
+        inRing = false;
+        ringBody = -1;
+      }
+      if (this.hasFields && !busy) {
+        const f = this.fieldTicks(row, x, y, ship);
+        if (f < 1) busy = true;
+        else if (f < free) free = f;
+      }
+      if (this.hasHazards && !busy) {
+        const h = this.hazardTicks(row, next, x, y, ship);
+        if (h < 1) busy = true;
+        else if (h < free) free = h;
+      }
+
+      if (!busy && free >= 1) {
+        const jump = Math.min(Math.floor(free), this.maxTick - k);
+        x += s.px * move * jump;
+        y += s.py * move * jump;
+        s.heat = Math.max(0, s.heat - this.cool * jump);
+        s.dockTicks = 0;
+        k += jump;
+        continue;
+      }
+
+      // One exact tick.
+      if (this.hasFields) this.applyFields(row, this.time[next]!, x, y, s);
+      if (busy) move = (C_SU * DT) / Math.sqrt(1 + s.px * s.px + s.py * s.py);
+      x += s.px * move;
+      y += s.py * move;
+      k = next;
+      if (this.settle(row, k, x, y, s, true)) {
+        end = End.Hurt;
+        break;
+      }
+      if (busy) {
+        move = (C_SU * DT) / Math.sqrt(1 + s.px * s.px + s.py * s.py);
+        ship = hypot(s.px, s.py) * move;
+      }
+      if (dockBody >= 0 && this.dockTick(row, x, y, s)) {
+        end = End.Docked;
+        break;
+      }
+      if (x * x + y * y >= this.rim * this.rim) {
+        end = End.Exited;
+        break;
+      }
+    }
+    s.tick = k;
+    s.x = x;
+    s.y = y;
+    this.end = end;
+    return end;
+  }
+
+  private noteGrab(
+    s: Ship,
+    body: number,
+    tick: number,
+    distance: number,
+    earliest: number,
+    visit: number,
+  ): void {
+    let g = this.grabs[this.grabCount];
+    if (g === undefined) {
+      g = { body, tick, ship: blankShip(), earliest, distance, wBest: 0, visit };
+      this.grabs.push(g);
+    }
+    this.grabCount++;
+    g.body = body;
+    g.tick = tick;
+    copyShip(g.ship, s);
+    g.earliest = earliest;
+    g.distance = distance;
+    g.visit = visit;
+    const previous = this.grabCount > 1 ? this.grabs[this.grabCount - 2]! : null;
+    // Only the first moment of a visit needs it: it hardly changes while the ship crosses the ring.
+    g.wBest =
+      previous !== null && previous.visit === visit
+        ? previous.wBest
+        : this.relativeRapidity(s, body, tick) + this.bodyRapidity(body, tick);
+  }
+
+  relativeRapidity(s: Ship, body: number, tick: number): number {
+    this.ensure(tick);
+    const o = tick * this.rowSize + body * BODY_STRIDE;
+    bodyVel.x = this.table[o + VX]!;
+    bodyVel.y = this.table[o + VY]!;
+    proper.x = s.px;
+    proper.y = s.py;
+    subVel(bodyVel, betaOfP(proper, vel), relVel);
+    return atanh(hypot(relVel.x, relVel.y));
+  }
+
+  bodyRapidity(body: number, tick: number): number {
+    const o = tick * this.rowSize + body * BODY_STRIDE;
+    return atanh(hypot(this.table[o + VX]!, this.table[o + VY]!));
+  }
+
+  /** Contacts, hazards and heat of one tick. Returns true when the ship is hurt. */
+  private settle(
+    row: number,
+    tick: number,
+    x: number,
+    y: number,
+    s: Ship,
+    isFree: boolean,
+  ): boolean {
+    const table = this.table;
+    let heat = 0;
+    for (let i = 0; i < this.bodies; i++) {
+      const o = row + i * BODY_STRIDE;
+      const dx = x - table[o + X]!;
+      const dy = y - table[o + Y]!;
+      const sq = dx * dx + dy * dy;
+      const reach = table[o + RADIUS]! + this.touch[i]!;
+      if (reach > 0 && sq <= reach * reach) return true;
+      const zone = this.heatRadius[i]!;
+      if (zone > 0 && sq < zone * zone) {
+        const depth = (zone - Math.sqrt(sq)) / (zone - table[o + RADIUS]!);
+        heat += this.heatRate[i]! * clamp(depth, 0, 1);
+      }
+    }
+    if (this.hasHazards) {
+      const h = this.applyHazards(row, tick, x, y, s, isFree);
+      if (h < 0) return true;
+      heat += h;
+    }
+    if (heat > 0) {
+      s.heat += heat * this.stats.heatMul * DT;
+      return s.heat >= 1;
+    }
+    s.heat = Math.max(0, s.heat - this.cool);
+    return false;
+  }
+
+  private dockTick(row: number, x: number, y: number, s: Ship): boolean {
+    const goal = this.spec.dock!;
+    const o = row + goal.body * BODY_STRIDE;
+    if (hypot(x - this.table[o + X]!, y - this.table[o + Y]!) > goal.radius) {
+      s.dockTicks = 0;
+      return false;
+    }
+    bodyVel.x = this.table[o + VX]!;
+    bodyVel.y = this.table[o + VY]!;
+    proper.x = s.px;
+    proper.y = s.py;
+    subVel(bodyVel, betaOfP(proper, vel), relVel);
+    s.dockTicks = hypot(relVel.x, relVel.y) <= goal.maxRelBeta ? s.dockTicks + 1 : 0;
+    return s.dockTicks >= this.dockHold;
+  }
+
+  private limitSpeed(s: Ship): void {
+    const m = hypot(s.px, s.py);
+    if (m > 0 && (m > this.pMax || m < this.pMin)) {
+      const f = (m > this.pMax ? this.pMax : this.pMin) / m;
+      s.px *= f;
+      s.py *= f;
+    }
+  }
+
+  /* ---------- fields ---------- */
+
+  /** Ticks for which no field can touch the ship. */
+  private fieldTicks(row: number, x: number, y: number, ship: number): number {
+    const fields = this.spec.fields;
+    let ticks = Infinity;
+    for (let i = 0; i < fields.length; i++) {
+      const b = fields[i]!.body;
+      const o = row + b * BODY_STRIDE;
+      const dx = x - this.table[o + X]!;
+      const dy = y - this.table[o + Y]!;
+      const gap = Math.sqrt(dx * dx + dy * dy) - this.fieldReach[i]!;
+      if (gap <= 0) return 0;
+      ticks = Math.min(ticks, gap / (ship + this.pace[b]!));
+    }
+    return ticks;
+  }
+
+  private applyFields(row: number, t: number, x: number, y: number, s: Ship): void {
+    const fields = this.spec.fields;
+    let ax = 0;
+    let ay = 0;
+    let keep = 1;
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i]!;
+      const o = row + f.body * BODY_STRIDE;
+      const dx = x - this.table[o + X]!;
+      const dy = y - this.table[o + Y]!;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d > this.fieldReach[i]! || d === 0) continue;
+      let push = 0;
+      switch (f.kind) {
+        case 'gravity':
+          push = -f.mu / (d * d + f.soft * f.soft);
+          break;
+        case 'wind':
+          push = f.strength * (1 - d / f.radius);
+          break;
+        case 'drag':
+          if (d >= f.inner) keep *= 1 - f.k * DT;
+          break;
+        case 'gwave':
+          push = f.amplitude * cos(2 * (atan2(dy, dx) - f.omega * t) + (TAU * d) / f.wavelength);
+          break;
+      }
+      ax += (push * dx) / d;
+      ay += (push * dy) / d;
+    }
+    s.px = (s.px + ax * DT) * keep;
+    s.py = (s.py + ay * DT) * keep;
+    this.limitSpeed(s);
+  }
+
+  /* ---------- hazards ---------- */
+
+  /** Ticks for which no hazard can touch a ship moving at most `ship` su per tick. */
+  private hazardTicks(row: number, tick: number, x: number, y: number, ship: number): number {
+    const hazards = this.spec.hazards;
+    const t = this.time[tick]!;
+    let ticks = Infinity;
+    for (let i = 0; i < hazards.length && ticks >= 1; i++) {
+      const h = hazards[i]!;
+      const o = row + h.body * BODY_STRIDE;
+      const dx = x - this.table[o + X]!;
+      const dy = y - this.table[o + Y]!;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      const speed = ship + this.pace[h.body]!;
+      switch (h.kind) {
+        case 'beam':
+          if (d > h.length) ticks = Math.min(ticks, (d - h.length) / speed);
+          else if (d < h.innerRadius) ticks = Math.min(ticks, (h.innerRadius - d) / speed);
+          else return 0;
+          break;
+        case 'flare':
+          ticks = Math.min(ticks, flareTicks(h, t, d, this.table[o + RADIUS]!, speed));
+          break;
+        case 'belt':
+          ticks = Math.min(ticks, beltTicks(h, t, dx, dy, d, speed));
+          break;
+        case 'shell':
+          ticks = Math.min(
+            ticks,
+            frontTicks(t, h.t0, h.speed * (t - h.t0), h.maxRadius, d, h.thickness / 2, speed, h.speed),
+          );
+          break;
+        case 'jet': {
+          if (d > h.length) {
+            ticks = Math.min(ticks, (d - h.length) / speed);
+            break;
+          }
+          const off = Math.abs(wrapPi(atan2(dy, dx) - h.angle)) - h.halfWidth;
+          if (off <= 0) return 0;
+          ticks = Math.min(ticks, (d * sin(Math.min(off, TAU / 4))) / speed);
+          break;
+        }
+      }
+    }
+    return ticks;
+  }
+
+  /** Heat per second from the hazards, or -1 when one of them hits. May push a free ship. */
+  private applyHazards(
+    row: number,
+    tick: number,
+    x: number,
+    y: number,
+    s: Ship,
+    isFree: boolean,
+  ): number {
+    const hazards = this.spec.hazards;
+    const t = this.time[tick]!;
+    let heat = 0;
+    for (let i = 0; i < hazards.length; i++) {
+      const h = hazards[i]!;
+      const o = row + h.body * BODY_STRIDE;
+      const dx = x - this.table[o + X]!;
+      const dy = y - this.table[o + Y]!;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      switch (h.kind) {
+        case 'beam': {
+          if (d < h.innerRadius || d > h.length || d === 0) break;
+          const angle = atan2(dy, dx) - h.phase0 - h.angVel * t;
+          const reach = h.halfWidth + SHIP_RADIUS_SU / d;
+          for (let j = 0; j < h.count; j++) {
+            if (Math.abs(wrapPi(angle - (j * TAU) / h.count)) <= reach) return -1;
+          }
+          break;
+        }
+        case 'flare': {
+          const surface = this.table[o + RADIUS]!;
+          for (let j = 0; j < h.events.length; j++) {
+            const e = h.events[j]!;
+            if (t < e.t0) continue;
+            const front = surface + e.speed * (t - e.t0);
+            if (front > e.range || Math.abs(d - front) > e.thickness / 2 + SHIP_RADIUS_SU) continue;
+            if (Math.abs(wrapPi(atan2(dy, dx) - e.angle)) <= e.halfWidth) return -1;
+          }
+          break;
+        }
+        case 'belt':
+          if (beltTicks(h, t, dx, dy, d, 1) <= 0) return -1;
+          break;
+        case 'shell': {
+          const front = h.speed * (t - h.t0);
+          if (front <= 0 || front >= h.maxRadius || Math.abs(d - front) > h.thickness / 2) break;
+          heat += h.heat;
+          if ((s.kicked & (1 << i)) !== 0) break;
+          s.kicked |= 1 << i;
+          if (isFree && d > 0) {
+            s.px += (h.kick * dx) / d;
+            s.py += (h.kick * dy) / d;
+            this.limitSpeed(s);
+          }
+          break;
+        }
+        case 'jet': {
+          if (!isFree || d < h.innerRadius || d > h.length) break;
+          if (Math.abs(wrapPi(atan2(dy, dx) - h.angle)) > h.halfWidth) break;
+          const push = h.dwPerSecond * Math.sqrt(1 + s.px * s.px + s.py * s.py) * DT;
+          s.px += push * cos(h.angle);
+          s.py += push * sin(h.angle);
+          this.limitSpeed(s);
+          heat += h.heatRate;
+          break;
+        }
+      }
+    }
+    return heat;
+  }
+
+  /* ---------- tether ---------- */
+
+  /**
+   * Grabs `body` on tick `tick` from the free state `from` and holds for as long as that is possible.
+   * Fills the hold record. With `boost` a charge is fired on the first tick of the swing.
+   */
+  swing(from: Ship, body: number, tick: number, boost = false): void {
+    this.ensure(tick + 1);
+    const o = tick * this.rowSize + body * BODY_STRIDE;
+    const dx = from.x - this.table[o + X]!;
+    const dy = from.y - this.table[o + Y]!;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    bodyVel.x = this.table[o + VX]!;
+    bodyVel.y = this.table[o + VY]!;
+    proper.x = from.px;
+    proper.y = from.py;
+    subVel(bodyVel, betaOfP(proper, vel), relVel);
+    const cross = dx * relVel.y - dy * relVel.x;
+    const dir = Math.abs(cross) < TUNING.radialEps * d || cross > 0 ? 1 : -1;
+    const wRel = this.clampWRel(atanh(hypot(relVel.x, relVel.y)));
+    const s = copyShip(this.at, from);
+    this.holdCount = 0;
+    this.holdDocked = false;
+    // The sim does not move the ship on the tick of the grab, but everything else still happens.
+    if (this.settle(tick * this.rowSize, tick, from.x, from.y, s, false)) return;
+    this.record(from.x, from.y, atan2(dy, dx), d, wRel, s.heat, s.kicked);
+    const dock = this.spec.dock;
+    const docking = dock !== null && dock.body === body && tanh(wRel) <= dock.maxRelBeta;
+    const docked = docking ? from.dockTicks + 1 : 0;
+    this.runHold(s, body, tick, dir, wRel, d, atan2(dy, dx), 0, boost, docked);
+  }
+
+  /** Continues a tether that already exists in a sim state. */
+  swingFrom(state: TransitState): void {
+    const s = this.shipFrom(state, this.at);
+    this.ensure(state.tick + 1);
+    this.holdCount = 0;
+    this.holdDocked = false;
+    this.record(state.x, state.y, state.tAngle, state.tRadius, state.tWRel, s.heat, s.kicked);
+    this.runHold(
+      s,
+      state.tBody,
+      state.tick,
+      state.tDir,
+      state.tWRel,
+      state.tRadius,
+      state.tAngle,
+      state.tSweep,
+      false,
+      s.dockTicks,
+    );
+  }
+
+  private runHold(
+    s: Ship,
+    body: number,
+    tick: number,
+    dir: number,
+    wRel0: number,
+    radius0: number,
+    angle0: number,
+    sweep0: number,
+    boost: boolean,
+    dockTicks0: number,
+  ): void {
+    const b = this.spec.bodies[body]!;
+    const { spin, decay } = b;
+    this.holdTick = tick;
+    this.holdBody = body;
+    this.holdDir = dir;
+    this.holdBoost = s.boost - (boost ? 1 : 0);
+    let wRel = wRel0;
+    let radius = radius0;
+    let angle = angle0;
+    let sweep = sweep0;
+    let sine = sin(angle);
+    let cosine = cos(angle);
+    const dock = this.spec.dock;
+    const canDock = dock !== null && dock.body === body;
+    let dockTicks = dockTicks0;
+    let quiet = 0;
+    let turn = ((C_SU * tanh(wRel)) / radius) * DT;
+    const alwaysExact = decay !== null || b.pulsation !== null;
+    for (let k = tick + 1; this.holdCount <= TUNING.maxHoldTicks; k++) {
+      if (sweep >= this.stats.maxTetherAngle || k >= this.maxTick) return;
+      this.work++;
+      if (k >= this.rows) this.ensure(k);
+      const row = k * this.rowSize;
+      const o = row + body * BODY_STRIDE;
+      if (spin !== null || decay !== null || (boost && k === tick + 1)) {
+        const minRadius = this.grabMin[body]! * this.table[o + PULSE]!;
+        if (spin !== null && radius < spin.zoneRadius) {
+          const depth = clamp((spin.zoneRadius - radius) / (spin.zoneRadius - minRadius), 0, 1);
+          wRel = this.clampWRel(wRel + spin.sense * dir * spin.rate * depth * DT);
+        }
+        if (decay !== null && radius < decay.iscoRadius) {
+          const depth = clamp((decay.iscoRadius - radius) / (decay.iscoRadius - minRadius), 0, 1);
+          radius -= decay.rate * depth * DT;
+        }
+        turn = ((C_SU * tanh(wRel)) / radius) * DT;
+      }
+      angle += dir * turn;
+      sweep += turn;
+      sine = sin(angle);
+      cosine = cos(angle);
+      const x = this.table[o + X]! + radius * cosine;
+      const y = this.table[o + Y]! + radius * sine;
+      if (boost && k === tick + 1) {
+        const ring = this.ring[body]!;
+        const min = this.grabMin[body]! * this.table[o + PULSE]!;
+        const depth = clamp((ring - radius) / (ring - min), 0, 1);
+        const oberth = Math.min(
+          this.stats.oberthCap,
+          1 + this.balance.transit.oberthK * depth,
+        );
+        wRel = this.clampWRel(wRel + this.stats.boostDw * oberth);
+        turn = ((C_SU * tanh(wRel)) / radius) * DT;
+      }
+      if (quiet > 0 && !alwaysExact) {
+        quiet--;
+        s.heat = Math.max(0, s.heat - this.cool);
+      } else {
+        if (this.settle(row, k, x, y, s, false)) return;
+        quiet = this.quietTicks(row, k, x, y, body, wRel);
+      }
+      this.record(x, y, angle, radius, wRel, s.heat, s.kicked);
+      if (canDock) {
+        dockTicks = tanh(wRel) <= dock.maxRelBeta ? dockTicks + 1 : 0;
+        if (dockTicks >= this.dockHold) {
+          this.holdDocked = true;
+          return;
+        }
+      }
+    }
+  }
+
+  /** Ticks after this one in which a tethered ship cannot meet anything, its own body's heat included. */
+  private quietTicks(
+    row: number,
+    tick: number,
+    x: number,
+    y: number,
+    own: number,
+    wRel: number,
+  ): number {
+    const ship = tanh(wRel) * C_SU * DT + this.pace[own]!;
+    let ticks = Infinity;
+    for (let i = 0; i < this.bodies; i++) {
+      const o = row + i * BODY_STRIDE;
+      const dx = x - this.table[o + X]!;
+      const dy = y - this.table[o + Y]!;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      const reach = Math.max(this.table[o + RADIUS]! + this.touch[i]!, this.heatRadius[i]!);
+      if (d <= reach) return 0;
+      if (i !== own) ticks = Math.min(ticks, (d - reach) / (ship + this.pace[i]!));
+    }
+    if (this.hasHazards) ticks = Math.min(ticks, this.hazardTicks(row, tick, x, y, ship));
+    // The gap is measured after this tick's move, so one tick less than for a coasting ship is safe.
+    return Math.max(0, Math.floor(Math.min(ticks, TUNING.maxHoldTicks)) - 1);
+  }
+
+  private record(
+    x: number,
+    y: number,
+    angle: number,
+    radius: number,
+    wRel: number,
+    heat: number,
+    kicked: number,
+  ): void {
+    const o = this.holdCount * HOLD_STRIDE;
+    const h = this.hold;
+    h[o] = x;
+    h[o + 1] = y;
+    h[o + 2] = angle;
+    h[o + 3] = radius;
+    h[o + 4] = wRel;
+    h[o + 5] = heat;
+    h[o + 6] = kicked;
+    this.holdCount++;
+  }
+
+  private clampWRel(w: number): number {
+    return clamp(w, TUNING.minWRel, this.balance.run.maxW);
+  }
+
+  /** Radians swept by hold entry i. */
+  sweepAt(i: number): number {
+    return Math.abs(this.hold[i * HOLD_STRIDE + 2]! - this.hold[2]!);
+  }
+
+  /**
+   * Lets go on tick `holdTick + i + 1` and writes the free ship after that tick. Returns its rapidity, or
+   * -1 when the release tick itself hurts.
+   */
+  letGo(i: number, out: Ship): number {
+    const o = i * HOLD_STRIDE;
+    const h = this.hold;
+    const tick = this.holdTick + i;
+    this.ensure(tick + 1);
+    const u = tick * this.rowSize + this.holdBody * BODY_STRIDE;
+    bodyVel.x = this.table[u + VX]!;
+    bodyVel.y = this.table[u + VY]!;
+    const speed = this.holdDir * tanh(h[o + 4]!);
+    relVel.x = -sin(h[o + 2]!) * speed;
+    relVel.y = cos(h[o + 2]!) * speed;
+    pOfBeta(addVel(bodyVel, relVel, vel), proper);
+    out.tick = tick + 1;
+    out.x = h[o]!;
+    out.y = h[o + 1]!;
+    out.px = proper.x;
+    out.py = proper.y;
+    this.limitSpeed(out);
+    out.heat = h[o + 5]!;
+    out.kicked = h[o + 6]!;
+    out.boost = this.holdBoost;
+    out.ready = out.tick + this.cooldownTicks;
+    out.dockTicks = 0;
+    if (this.settle(out.tick * this.rowSize, out.tick, out.x, out.y, out, true)) return -1;
+    return rapidity(out);
+  }
+}
+
+export const rapidity = (s: Ship): number => asinh(hypot(s.px, s.py));
+export const bearingOf = (s: Ship): number => atan2(s.px, s.py);
+
+/** Ticks until a countdown of `seconds` reads zero, counted the way the sim counts. */
+function ticksToZero(seconds: number): number {
+  let left = seconds;
+  let ticks = 0;
+  while (left > TUNING.timerSlack) {
+    left -= DT;
+    ticks++;
+  }
+  return ticks;
+}
+
+/** Ticks until a circular front of half-thickness `half` can reach distance `d`. */
+function frontTicks(
+  t: number,
+  t0: number,
+  front: number,
+  maxRadius: number,
+  d: number,
+  half: number,
+  speed: number,
+  frontSpeed: number,
+): number {
+  if (t < t0) return Math.max(1, (t0 - t) * TICK_HZ);
+  if (front > maxRadius + frontSpeed * DT) return Infinity;
+  return Math.max(0, Math.abs(d - front) - half) / (speed + frontSpeed * DT);
+}
+
+type Hazard<K extends HazardSpec['kind']> = Extract<HazardSpec, { kind: K }>;
+
+function flareTicks(
+  h: Hazard<'flare'>,
+  t: number,
+  d: number,
+  surface: number,
+  speed: number,
+): number {
+  let ticks = Infinity;
+  for (let i = 0; i < h.events.length; i++) {
+    const e = h.events[i]!;
+    const front = surface + e.speed * (t - e.t0);
+    const half = e.thickness / 2 + SHIP_RADIUS_SU;
+    ticks = Math.min(ticks, frontTicks(t, e.t0, front, e.range, d, half, speed, e.speed));
+  }
+  return ticks;
+}
+
+/** Ticks until any rock can be reached. 0 or less means contact now. */
+function beltTicks(
+  h: Hazard<'belt'>,
+  t: number,
+  dx: number,
+  dy: number,
+  d: number,
+  speed: number,
+): number {
+  let ticks = Infinity;
+  for (let i = 0; i < h.rocks.length; i++) {
+    const rock = h.rocks[i]!;
+    const reach = rock.radius + SHIP_RADIUS_SU;
+    const ratio = h.rRef / rock.r;
+    const angVel = h.angVelRef * ratio * Math.sqrt(ratio);
+    const closing = speed + Math.abs(angVel) * rock.r * DT;
+    const radial = Math.abs(d - rock.r) - reach;
+    if (radial >= ticks * closing) continue;
+    if (radial > closing * 8) {
+      ticks = radial / closing;
+      continue;
+    }
+    const angle = rock.angle0 + h.dir * angVel * t;
+    const rx = dx - rock.r * cos(angle);
+    const ry = dy - rock.r * sin(angle);
+    ticks = Math.min(ticks, (Math.sqrt(rx * rx + ry * ry) - reach) / closing);
+  }
+  return ticks;
+}
