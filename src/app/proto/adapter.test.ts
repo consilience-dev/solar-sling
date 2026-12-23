@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
 import { noHands } from '../controls/input';
-import { clockFor, courseFor, FREE_FLIGHT, isPastEdge, keepFresh, ringWorth } from './adapter';
+import {
+  clockFor,
+  courseFor,
+  FREE_FLIGHT,
+  isPastEdge,
+  keepFresh,
+  ringsOf,
+  ringWorth,
+} from './adapter';
 
 describe('courses', () => {
   it('come as a gentle ring map, a full one, the belts, and then new ring maps', () => {
@@ -18,6 +26,15 @@ describe('courses', () => {
       expect(sum).toBeGreaterThanOrEqual(0.45 - 1e-9);
       expect(sum).toBeLessThan(0.5);
     }
+  });
+
+  it('count extra rings apart from those they ask for', () => {
+    const leg = courseFor(3, 1);
+    leg.gates[1] = { ...leg.gates[1]!, isBonus: true };
+    const s = momentum.createFlight(leg, 0.8);
+    s.gateTaken[1] = 1;
+    s.gateTaken[2] = 1;
+    expect(ringsOf(s)).toEqual({ gates: 1, gatesOf: 2, bonus: 1 });
   });
 
   it('have edges, by their bounds or round their axis', () => {

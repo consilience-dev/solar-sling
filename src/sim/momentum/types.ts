@@ -103,6 +103,11 @@ export interface FlightRock {
   vz: number;
   /** A path that repeats, on top of the drift: a * sin(turn) + b * cos(turn), one turn in so many seconds. */
   swing?: FlightSwing;
+  /**
+   * For a star: it never gives way, and whatever touches it leaves straight out at this speed at least, cu/s.
+   * Any other rock shoves with `hitShove`, and lets the ship pass from then on.
+   */
+  shove?: number;
 }
 
 export interface FlightSwing {
@@ -143,7 +148,7 @@ export interface FlightGate {
 
 /**
  * Gas that pulls every ship toward rest and feeds it fuel, so that in it a ship goes where it points and stops
- * when let go. It is plain data and knows nothing of the ship. Without a `tube` it fills the whole course.
+ * when let go. It is plain data and knows nothing of the ship. Without a `tube` or a `disc` it fills the whole course.
  */
 export interface FlightMist {
   /** The pull is `drag` times the speed, 1/s, but never more than `pull`, cu/s². */
@@ -157,6 +162,36 @@ export interface FlightMist {
   tube?: { line: FlightPickup[]; radius: number };
   /** Balls without any mist, for a ring that stands in the open. */
   holes?: (FlightPickup & { radius: number })[];
+  /** A flat ring round a point instead of a tube. The gas in it goes round, and may creep in or out. */
+  disc?: FlightDisc;
+  /**
+   * How fast the gas of a tube moves along its line, first point to last: one speed for each point, cu/s, eased
+   * in between. The ship is pulled toward moving with the gas. Without a flow it is at rest.
+   */
+  flow?: number[];
+}
+
+/** It reaches from `inner` to `outer`, and `half` to either side of its plane. */
+export interface FlightDisc extends FlightPickup {
+  /** Unit vector square to its plane. */
+  normal: Dir;
+  inner: number;
+  outer: number;
+  half: number;
+  /**
+   * From near to far: at a distance from the middle, how fast the gas goes round, by the right hand about the
+   * normal, and how fast it creeps inward, cu/s. Even in between, and outside them the nearest one holds.
+   */
+  rounds: { at: number; round: number; inward: number }[];
+}
+
+/** A heavy thing: it pulls every ship, falling with the square of distance. What is there to hit is a rock. */
+export interface FlightPull extends FlightPickup {
+  /** The pull out to `near`, cu/s². From `fade` to `reach` it goes to nothing. */
+  pull: number;
+  near: number;
+  fade: number;
+  reach: number;
 }
 
 export interface FlightLeg {
@@ -172,8 +207,9 @@ export interface FlightLeg {
   par?: number;
   /** Outside it a current carries the ship back in. Without it `softWall` and `endWall` say where. */
   bounds?: FlightBounds;
-  /** Where several overlap, the thickest counts. */
+  /** Where several overlap it is as thick as the thickest, and the rest is their average by thickness. */
   mist?: FlightMist[];
+  pulls?: FlightPull[];
 }
 
 export interface FlightEvent {
@@ -277,6 +313,8 @@ export interface FlightTuning {
   slipForce: number;
   /** At this speed thrust, boost and dodge can still turn the ship but no longer speed it up, cu/s. */
   topSpeed: number;
+  /** Nothing makes the ship faster than this, the course included, cu/s. */
+  ceiling: number;
   /** Fuel per second of full push. */
   fuelBurn: number;
   startFuel: number;

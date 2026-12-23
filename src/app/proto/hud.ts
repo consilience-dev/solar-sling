@@ -20,7 +20,7 @@ import {
 } from '../controls/bindings';
 import type { Device, Engine, PadStatus } from '../controls/input';
 import { COMMANDS } from './commands';
-import { type FlightReport, reportLine, timeText } from './results';
+import { type FlightReport, reportLine, timeText, uncounted } from './results';
 import { type Picture, type Settings, SLIDERS, type Turning } from './tune';
 
 const TUNING = {
@@ -250,6 +250,8 @@ export interface Readout {
   hullOf: number;
   gates: number;
   gatesOf: number;
+  /** Rings taken that nobody needs. */
+  bonus: number;
   engine: Engine;
   /** 1 is ready, less is how much of it has come back. */
   dodgeReady: number;
@@ -435,7 +437,7 @@ export class Hud {
 
   update(r: Readonly<Readout>, now: number): void {
     const { next, share } = ladder(r.speed);
-    const text = `${speedText(r.speed)}|${share.toFixed(3)}|${r.hull}|${r.gates}|${r.engine}`;
+    const text = `${speedText(r.speed)}|${share.toFixed(3)}|${r.hull}|${r.gates}|${r.bonus}|${r.engine}`;
     if (text !== this.last) {
       this.last = text;
       this.speed.textContent = speedText(r.speed);
@@ -444,7 +446,7 @@ export class Hud {
       this.hull.replaceChildren(
         ...Array.from({ length: r.hullOf }, (_, i) => el('span', i < r.hull ? 'pip on' : 'pip')),
       );
-      this.gates.textContent = `rings ${r.gates}/${r.gatesOf}`;
+      this.gates.textContent = `rings ${r.gates}/${r.gatesOf}${r.bonus ? ` +${r.bonus}` : ''}`;
       this.pointing.textContent = this.bothEngines ? ENGINE_NAME[r.engine] : '';
     }
     this.root.classList.toggle('free', r.gatesOf === 0);
@@ -592,9 +594,9 @@ export class Hud {
         'p',
         'lead',
         `${speedText(report.entrySpeed)} to ${speedText(report.endSpeed)} of light speed in ` +
-          `${report.seconds.toFixed(1)} s${report.outcome === 'arrived' ? `, ${timeText(report.seconds, report.par, report.isPractice ? undefined : best)}` : '.'} Rings ${report.gates} of ${report.gatesOf}, ` +
+          `${report.seconds.toFixed(1)} s${report.outcome === 'arrived' ? `, ${timeText(report.seconds, report.par, uncounted(report) ? undefined : best)}` : '.'} Rings ${report.gates} of ${report.gatesOf}${report.bonus ? ` and ${report.bonus} extra` : ''}, ` +
           `gone back for ${report.goneBackFor}, longest chain ${report.longestChain}. Hit ${report.hits} ${report.hits === 1 ? 'time' : 'times'}, ` +
-          `stalled ${report.stalls}.${report.isPractice ? ' Practice: the settings changed on the way, so the time does not count.' : ''}`,
+          `stalled ${report.stalls}. ${uncounted(report)}`,
       ),
       el('div', 'buttons', again, next, ...this.freeButton()),
       el('h2', '', 'Three questions, when you have flown enough'),
@@ -687,6 +689,11 @@ export class Hud {
         'Rings taken in quick succession are worth more',
         this.settings.ringChain,
         (ringChain) => this.change({ ringChain }),
+      ),
+      this.tick(
+        'Stabiliser: while you thrust, the ship goes where it points. Slower, and cheaper on fuel',
+        this.settings.stabiliser,
+        (stabiliser) => this.change({ stabiliser }),
       ),
       this.tick('Invert pitch (forward lifts the nose)', this.settings.invertPitch, (invertPitch) =>
         this.change({ invertPitch }),

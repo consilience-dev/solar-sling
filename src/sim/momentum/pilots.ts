@@ -113,6 +113,11 @@ function nextRing(s: Flight): FlightGate {
   return s.leg.gates.find((g, i) => !g.isBonus && s.gateTaken[i] === 0) ?? s.leg.destination;
 }
 
+/** Never touches the controls: where the course itself takes a ship. */
+export function handsOffPilot(): Pilot {
+  return () => idle();
+}
+
 /** Holds thrust and never turns. */
 export function straightPilot(): Pilot {
   return () => ({ ...idle(), thrust: true });
