@@ -19,10 +19,13 @@ import {
   sumFields,
 } from './motion';
 import type { SimState } from './state';
+import type { ReelInput } from './v7';
 
 const TUNING = {
   /** Timers below this are rounding left over from counting down in steps of DT. */
   timerSlack: 1e-9,
+  /** Loss of control when a tether overheats. */
+  overheatStunSeconds: 0.3,
 };
 
 function countDown(seconds: number): number {
@@ -52,11 +55,15 @@ export function step(state: TransitState, input: TransitInput): void {
       // Before the bodies move: the player gets exactly the release that the last frame showed.
       if (overheated) s.events.push({ type: 'tetherOverheat', body: s.tBody });
       release(s, input.anchor);
+      if (overheated) {
+        s.stun = Math.max(s.stun, TUNING.overheatStunSeconds);
+        s.events.push({ type: 'stun', seconds: TUNING.overheatStunSeconds });
+      }
       if (boost) fireBoost(s);
       writeBodies(s.spec, s.t, s._bodies);
     } else {
       writeBodies(s.spec, s.t, s._bodies);
-      advanceTether(s);
+      advanceTether(s, (input as ReelInput).reel ?? 0);
       if (boost) fireBoost(s);
       refreshRelease(s);
     }

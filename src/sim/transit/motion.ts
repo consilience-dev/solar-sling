@@ -1,10 +1,11 @@
 /** Ship kinematics: speed bookkeeping, force fields, the tether. Spec sections 5 and 6. */
 import type { ReleasePreview, SlingQuality, SystemSpec, TransitState } from '@/contracts';
 import { C_SU, DT, ShipMode } from '@/contracts';
-import { asinh, atan2, atanh, clamp, cos, hypot, sin, sinh, TAU, tanh } from '@/core/dmath';
+import { asinh, atan2, atanh, clamp, cos, hypot, log, sin, sinh, TAU, tanh } from '@/core/dmath';
 import { addVel, betaOfP, pOfBeta, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, PULSE, VX, VY, X, Y } from './bodies';
 import type { SimState } from './state';
+import { type ReelStats, reelTuning } from './v7';
 
 const TUNING = {
   /** Slowest body-frame rapidity on a tether, so a ship that matched the body's speed still swings. */
@@ -178,7 +179,11 @@ export function engage(s: SimState, body: number): void {
   s.tWRel = clampWRel(s, atanh(hypot(relVel.x, relVel.y)));
   s.tRadius = d;
   s.tAngle = atan2(dy, dx);
-  if (body !== s.sweepBody) s.tSweep = 0;
+  if (body !== s.sweepBody) {
+    s.tSweep = 0;
+    s.visitMinR = d;
+  }
+  s.windUp = 0;
   s.sweepBody = -1;
   s.tWIn = s.w;
   s.tBody = body;
@@ -200,15 +205,50 @@ export function refreshRelease(s: SimState): void {
   pOfBeta(addVel(bodyVel, relVel, vel), proper);
   s.px = proper.x;
   s.py = proper.y;
+  s._wFree = asinh(hypot(proper.x, proper.y));
   settleSpeed(s);
 }
 
+/**
+ * Sets the length of the line, between the anchor minimum and the ring. Every new smallest radius of the
+ * visit winds the ship up; the visit's record is kept over a re-grab, so the same stretch never pays twice.
+ * The caller refreshes the release state afterwards.
+ */
+export function reelTo(s: SimState, radius: number): void {
+  const spec = s.spec.bodies[s.tBody]!;
+  const minRadius = spec.anchor!.minRadius * s._bodies[s.tBody * BODY_STRIDE + PULSE]!;
+  const ring = spec.anchor!.ringRadius * s.stats.anchorRingMul;
+  // A ship that decay has dragged below minRadius is not lifted out again: it is on its way in.
+  const sinking = spec.decay !== null && s.tRadius < minRadius;
+  const next = clamp(radius, sinking ? s.tRadius : minRadius, ring);
+  if (next < s.visitMinR) {
+    const shrink = Math.min(s.tRadius, s.visitMinR) / next;
+    const windMul = (s.stats as ReelStats).windMul ?? 1;
+    const gain = reelTuning(s.balance).windK * windMul * log(shrink);
+    const before = s.tWRel;
+    s.tWRel = clampWRel(s, before + gain);
+    s.windUp += gain;
+    // What the speed limit cuts off still counts as earned. The rest is counted on release.
+    s.dwEarned += Math.max(0, before + gain - s.balance.run.maxW);
+    s.visitMinR = next;
+  }
+  s.tRadius = next;
+}
+
+/** Reels in by itself, faster or outward with the reel input (-1 to 1). */
+function reel(s: SimState, reelInput: number): void {
+  const tune = reelTuning(s.balance);
+  const reelMul = (s.stats as ReelStats).reelMul ?? 1;
+  const rate = (tune.reelAuto + tune.reelK * clamp(reelInput, -1, 1)) * reelMul;
+  reelTo(s, s.tRadius * (1 - rate * DT));
+}
+
 /** Moves the ship one tick around the body. The caller refreshes the release state afterwards. */
-export function advanceTether(s: SimState): void {
+export function advanceTether(s: SimState, reelInput: number): void {
   const spec = s.spec.bodies[s.tBody]!;
   const o = s.tBody * BODY_STRIDE;
   const b = s._bodies;
-  const minRadius = (spec.anchor?.minRadius ?? 0) * b[o + PULSE]!;
+  const minRadius = spec.anchor!.minRadius * b[o + PULSE]!;
   const spin = spec.spin;
   if (spin !== null && s.tRadius < spin.zoneRadius) {
     const depth = clamp((spin.zoneRadius - s.tRadius) / (spin.zoneRadius - minRadius), 0, 1);
@@ -219,6 +259,7 @@ export function advanceTether(s: SimState): void {
     const depth = clamp((decay.iscoRadius - s.tRadius) / (decay.iscoRadius - minRadius), 0, 1);
     s.tRadius -= decay.rate * depth * DT;
   }
+  reel(s, reelInput);
   const turn = ((C_SU * tanh(s.tWRel)) / s.tRadius) * DT;
   s.tAngle += s.tDir * turn;
   s.tSweep += turn;
@@ -250,6 +291,7 @@ export function release(s: SimState, forced: boolean): void {
   const dw = s.w - s.tWIn;
   s.bestSling = Math.max(s.bestSling, dw);
   if (dw > 0) s.dwGained += dw;
+  s.dwEarned += Math.max(0, s._wFree - s.tWIn);
   s.cooldown = s.balance.transit.tetherCooldown;
   s.sweepBody = s.tBody;
   s.mode = ShipMode.Free;

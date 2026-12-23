@@ -14,7 +14,7 @@ import {
 } from './fixtures';
 import { predict } from './predict';
 import { clone, copyInto, create, hash, result, type SimState } from './state';
-import { arena, BALANCE, COAST, fly, HOLD, launch, masher, only, place } from './test-kit';
+import { arena, BALANCE, COAST, fly, HOLD, LOCKED, launch, masher, only, place } from './test-kit';
 
 const fixtures = Object.entries(TRANSIT_FIXTURES);
 const RIGHT = { ...COAST, steer: 1 };
@@ -43,7 +43,8 @@ describe('free flight', () => {
     const s = place(launch(arena()), 0, 0, 0, 0.3);
     s.res.fuel = 0.55;
     const log = fly(s, 30, RIGHT);
-    expect(only(log, 'fuelEmpty').map((l) => l.tick)).toEqual([6]);
+    const perTick = BALANCE.transit.steerFuelPerSecond * DT;
+    expect(only(log, 'fuelEmpty').map((l) => l.tick)).toEqual([Math.ceil(0.55 / perTick)]);
     expect(s.res.fuel).toBe(0);
     const { bearing } = s;
     fly(s, 10, RIGHT);
@@ -146,13 +147,12 @@ describe('invariants', () => {
 
   it.each(fixtures)('6: %s: coasting through the safe lanes does no damage', (_, fixture) => {
     for (const lane of fixture.safeLanes) {
-      const s = launch(fixture.spec, lane);
-      fly(s, 30_000);
-      expect([lane, s.outcome, s.damageTaken]).toEqual([
-        lane,
-        expect.stringMatching('exited|docked'),
-        0,
-      ]);
+      for (const w of [0.3, 0.6]) {
+        const s = launch(fixture.spec, lane, {}, w);
+        fly(s, 30_000);
+        const ending = expect.stringMatching('exited|docked');
+        expect([lane, w, s.outcome, s.damageTaken]).toEqual([lane, w, ending, 0]);
+      }
     }
   });
 
@@ -175,12 +175,12 @@ describe('invariants', () => {
     const first = run();
     expect(run()).toBe(first);
     // Changing this value changes every seeded run. Only do so together with a deliberate rule change.
-    expect(first).toBe(1925566608);
+    expect(first).toBe(1584652516);
   });
 
   it('8: a clone is independent and copyInto restores exactly', () => {
     const s = launch(fxSunlike, 0);
-    fly(s, 3000, masher(5));
+    fly(s, 1200, masher(5));
     expect(s.outcome).toBeNull();
     const saved = clone(s);
     const before = hash(s);
@@ -392,7 +392,7 @@ describe('leaving', () => {
       anchor: { ringRadius: 40, minRadius: 3 },
       orbit: { a: 290, e: 0, argPeri: 0, meanAnomaly0: 0, period: 1e9, dir: 1 },
     });
-    const s = place(launch(edge), 270, 0, 0, 0.5);
+    const s = place(launch(edge, 1, LOCKED), 270, 0, 0, 0.5);
     let farthest = 0;
     fly(s, 400, (q) => {
       farthest = Math.max(farthest, Math.hypot(q.x, q.y));
