@@ -40,6 +40,7 @@ export const Glyph = {
   Circle: 13,
   Panel: 14,
   Glow: 15,
+  Plate: 16,
 } as const;
 
 export const RESOURCE_GLYPH: Record<ResourceKind, number> = {
@@ -64,7 +65,7 @@ export interface HoopStyle {
 }
 
 /** A growing list of instances with a fixed capacity. Extra instances are dropped. */
-class Instances {
+export class Instances {
   private readonly attributes: InstancedBufferAttribute[] = [];
   count = 0;
 
@@ -230,6 +231,16 @@ export class Marks {
     alpha: number,
   ): void {
     const step = px * 1.5;
+    this.screenGlyph(
+      Glyph.Plate,
+      x,
+      y,
+      px * 2.1,
+      color,
+      1,
+      0.6 * alpha,
+      (text.length * 0.78 + 0.6) / 1.3,
+    );
     for (let i = 0; i < text.length; i++) {
       const at = x + (i - (text.length - 1) / 2) * step;
       this.screenGlyph(Glyph.Segments, at, y, px, color, gain, alpha, charBits(text[i]!));

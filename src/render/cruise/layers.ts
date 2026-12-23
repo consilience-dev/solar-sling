@@ -1,9 +1,9 @@
-import type { Object3D } from 'three';
+import type { Object3D, PerspectiveCamera } from 'three';
 import type { CruiseState, FrameInfo, GameEvent, LegSpec } from '@/contracts';
 import type { RenderContext } from '../core/types';
 
 /** Built-in scenery that a layer can take over. */
-export type CruiseBuiltin = 'sky' | 'stars' | 'nebulae';
+export type CruiseBuiltin = 'sky' | 'stars' | 'nebulae' | 'clouds';
 
 /** Extra scenery for the 3D flight. Every world material in it must include `<relativity>`. */
 export interface CruiseLayer {
@@ -23,7 +23,12 @@ export interface CruiseLayer {
   contextRestored?(): void;
   dispose(): void;
 }
-export type CruiseLayerFactory = (leg: LegSpec, ctx: RenderContext) => CruiseLayer;
+/** `camera` is the view's own camera. It is already in place when `update` and `prepare` run. */
+export type CruiseLayerFactory = (
+  leg: LegSpec,
+  ctx: RenderContext,
+  camera: PerspectiveCamera,
+) => CruiseLayer;
 
 const factories: CruiseLayerFactory[] = [];
 
@@ -36,5 +41,8 @@ export function registerCruiseLayer(factory: CruiseLayerFactory): () => void {
   };
 }
 
-export const createCruiseLayers = (leg: LegSpec, ctx: RenderContext): CruiseLayer[] =>
-  factories.map((factory) => factory(leg, ctx));
+export const createCruiseLayers = (
+  leg: LegSpec,
+  ctx: RenderContext,
+  camera: PerspectiveCamera,
+): CruiseLayer[] => factories.map((factory) => factory(leg, ctx, camera));

@@ -34,7 +34,7 @@ void main() {
   float toCentre = acos(clamp(-d.z, -1.0, 1.0));
   float bulge = exp(-pow(length(vec2(toCentre, 1.6 * d.y)) / uBulge, 1.3) * 1.4);
   float lane = smoothstep(0.42, 0.68, ribbon + 0.25 * (body - 0.5)) * exp(-lat * lat * 130.0);
-  float stars = (band * (0.55 + 0.9 * body) + 2.6 * bulge) * (1.0 - 0.82 * lane) * (0.6 + uStarDensity);
+  float stars = (0.42 * band * (0.4 + 1.2 * body) + 3.4 * bulge * bulge + 0.7 * bulge) * (1.0 - 0.82 * lane) * (0.6 + uStarDensity);
   float shade = 1.0 - 0.55 * lane;
   outColor = vec4(hydrogen * shade, oxygen * shade, stars, haze);
 }

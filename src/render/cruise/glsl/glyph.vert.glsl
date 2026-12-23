@@ -12,6 +12,8 @@ flat out float vPx; // half size, px
 
 void main() {
   vP = position.xy * 1.15;
+  // Panels and plates are wider or narrower than high.
+  if (iGlyph.x > 13.5 && iGlyph.x != 15.0) vP.x *= max(iGlyph.y, 0.01);
   vColor = iColor;
   vGlyph = iGlyph;
   float s = sin(iSize.w);

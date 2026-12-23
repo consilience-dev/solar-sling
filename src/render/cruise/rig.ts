@@ -1,4 +1,12 @@
-import { Color, Group, Matrix4, type PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import {
+  Color,
+  Group,
+  Matrix4,
+  type Object3D,
+  type PerspectiveCamera,
+  Quaternion,
+  Vector3,
+} from 'three';
 import type { CruiseState } from '@/contracts';
 import type { LightInfo, RenderContext } from '../core/types';
 import { createShip, type ShipView, type ShipVisualState } from '../ship';
@@ -20,6 +28,7 @@ const RIGHT = new Vector3(1, 0, 0);
 export class ShipRig {
   readonly object = new Group();
   private readonly ship: ShipView;
+  private readonly trail: Object3D | undefined;
   private flip = 0;
   private boost = 0;
   private steer = 0;
@@ -52,6 +61,7 @@ export class ShipRig {
     this.object.name = 'ship-rig';
     this.object.matrixAutoUpdate = false;
     this.object.add(this.ship.object);
+    this.trail = this.ship.object.getObjectByName('trail');
   }
 
   /** `dash` is the unit dodge direction, world axes. The saucer tips over toward it, once around. */
@@ -69,6 +79,11 @@ export class ShipRig {
   }
   startBoost(): void {
     this.boost = TUNING.boostSeconds;
+  }
+
+  /** In flow the blue exhaust gives way to the gold trail of `CruiseEffects`. */
+  showTrail(on: boolean): void {
+    if (this.trail) this.trail.visible = on;
   }
 
   update(
