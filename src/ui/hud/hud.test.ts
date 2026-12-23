@@ -20,6 +20,7 @@ const set = (patch: Partial<FlightHud>) =>
 describe('flight display', () => {
   it('formats speed, gamma, clocks and distance', async () => {
     await set({
+      mode: 'cruise',
       beta: 0.995,
       gamma: 10,
       shipYears: 1234,
@@ -42,12 +43,20 @@ describe('flight display', () => {
     expect(ui.text('.hud-limit')).toBe('REDLINE!');
   });
 
-  it('says which layout it needs, because in flight the middle belongs to the ship', async () => {
-    const layout = () => ui.root.querySelector('.hud')?.getAttribute('data-mode');
-    await set({ mode: 'cruise' });
-    expect(layout()).toBe('cruise');
-    await set({ mode: 'transit' });
-    expect(layout()).toBe('transit');
+  it('shows the clocks in flight only, the score once there is one, and no name twice', async () => {
+    await set({ mode: 'transit', score: 0, systemName: 'Sgr A*', regionName: 'Sgr A*' });
+    expect(ui.text('.hud-clocks')).toBe('');
+    expect(ui.text('.hud-region')).toBe('');
+    await set({ mode: 'cruise', score: 300 });
+    expect(ui.text('.hud-clocks')).toContain('Ship time');
+    expect(ui.text('.hud-clocks')).toContain('300');
+  });
+
+  it('says to let go before the line overheats', async () => {
+    await set({ tethered: true, tetherHeat: 0.2 });
+    expect(ui.text('.hud-dial-tether')).toBe('tether');
+    await set({ tetherHeat: 0.95 });
+    expect(ui.text('.hud-dial-tether')).toBe('LET GO!');
   });
 
   it('asks for braking in the finale and never mentions par', async () => {

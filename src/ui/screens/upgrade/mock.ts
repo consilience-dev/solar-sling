@@ -100,15 +100,6 @@ const KIOSK: Partial<StageResult> = {
   pickups: {},
 };
 
-/** Perks that change how the ship plays, three at a time as in an offer. */
-const PLAYSTYLE = [
-  ['whipcrack', 'winchMotor', 'flywheel'],
-  ['afterburner', 'ricochetPlating', 'solarSail'],
-  ['gravitySurfer', 'longLine', 'coldLine'],
-  ['cometTail', 'doubleDodge', 'wreckingBall'],
-  ['secondHelping', 'chainLightning'],
-];
-
 const free = (card: UpgradeCard): UpgradeCard => ({ ...card, cost: { scrap: 0, exotic: 0 } });
 
 /** The free draft after a system, with a reroll at this price in scrap. */

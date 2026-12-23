@@ -137,7 +137,6 @@
   }
 }
 
-/* The shop and the map use the whole screen, so the card is a strip along the top. */
 /* Over a menu: one line at the bottom edge, which both the map and the shop leave free. */
 .tut-layer:is([data-mode="map"], [data-mode="upgrade"]) {
   top: auto;

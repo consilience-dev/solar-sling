@@ -17,6 +17,14 @@ const SLING: Record<SlingQuality, { text: string; tone: Toast['tone'] }> = {
   ok: { text: 'Sling', tone: 'neutral' },
   bad: { text: 'Bad release', tone: 'bad' },
 };
+/** What a pickup says when there is no room for it. */
+const FULL: Partial<Record<ResourceKind, string>> = {
+  fuel: 'Tank full',
+  boost: 'Boosters full',
+  hull: 'Hull is whole',
+};
+/** Less than this shows as nothing. */
+const VISIBLE_AMOUNT = 0.05;
 const BRAKING = { text: 'Braking', tone: 'good' } as const;
 const TOO_FAST = { text: 'Speeding up', tone: 'bad' } as const;
 const DAMAGE: Record<Extract<GameEvent, { type: 'damage' }>['cause'], string> = {
@@ -59,6 +67,12 @@ export function pushPickup(store: UiStore, kind: ResourceKind, amount: number): 
   const queue = store.toasts.peek();
   const existing = queue.find((t) => pickups.get(t)?.kind === kind);
   const total = amount + (existing ? (pickups.get(existing)?.amount ?? 0) : 0);
+  if (total < VISIBLE_AMOUNT) {
+    const text = FULL[kind];
+    const isShown = queue.some((t) => t.text === text);
+    if (text && !isShown) pushToast(store, { kind: 'info', text, tone: 'neutral' });
+    return;
+  }
   const toast: Toast = {
     id: existing?.id ?? nextId++,
     kind: 'pickup',
