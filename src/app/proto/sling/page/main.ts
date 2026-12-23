@@ -4,7 +4,7 @@ import './style.css';
 import { defaultQuality } from '@/render/core/quality';
 import { createRenderer } from '@/render/core/renderer';
 import { registerTransitView } from '@/render/core/views';
-import { fixtureSystem } from '../sim';
+import { slingSystem } from '../systems';
 import { SlingScene } from '../view/scene';
 import { App } from './app';
 import { installHooks } from './hooks';
@@ -34,7 +34,7 @@ async function boot(): Promise<void> {
     ui,
     canvas,
     sound: new Sound(),
-    makeSystem: (index) => fixtureSystem(index),
+    makeSystem: slingSystem,
   });
   await app.load();
   const loop = { isManual: false };

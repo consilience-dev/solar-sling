@@ -11,7 +11,14 @@ import { RingBatch, RingKind } from '@/render/transit/overlay/rings';
 import type { SpinPower } from '@/render/transit/power';
 import type { StageFrame } from '@/render/transit/stage';
 import { GATE_COLOR, INK, PICKUP_COLOR, RIM_COLOR, STAGE_COLOR, USED_COLOR } from './colors';
-import { type Gate, type HoldPicture, type Meter, type Picture, STAGES } from './picture';
+import {
+  type CoursePicture,
+  type Gate,
+  type HoldPicture,
+  type Meter,
+  type Picture,
+  STAGES,
+} from './picture';
 
 const TAU = 2 * Math.PI;
 /** Golden angle: spreads any number of streaks evenly without a pattern. */
@@ -38,13 +45,13 @@ const TUNING = {
   beam: { white: 20, gold: 28, red: 38 },
   /** How far the red line shakes, in pixels, and how fast. */
   tremble: { px: 5, rates: [83, 131] as const },
-  /** The time the line still holds: a thick ring around the held world, burning away from the top. */
-  timer: { gap: 17, width: 13, back: 21, cut: 0.05, beat: 13 },
-  aim: { length: 150, half: 17, from: 1.6 },
-  window: { ring: 9, flown: 6, gap: 10, idle: 0.6 },
+  /** The time the line still holds: a thick ring around the held world that fills from the top. */
+  timer: { gap: 17, width: 13, back: 21, cut: 0.05, beat: 40, ahead: 0.3 },
+  aim: { length: 150, half: 17, from: 1.6, small: 0.6 },
+  window: { ring: 5, gap: 9, idle: 0.55 },
   trail: { width: 26, gain: 2, alpha: 1 },
   swirl: { count: 26, from: 0.6, to: 3.4, length: [0.35, 1.4] as const, width: 5, alpha: 0.9 },
-  course: { dots: 15, spacing: 26, near: 5, far: 2.4, from: 2 },
+  course: { spacing: 21, dot: 3.6, good: 5.5, from: 1.9, alpha: 0.85, fade: 0.7 },
   /** Half the angle of each arc beside the ship, and the gap between two charges. */
   meter: { radius: 2.3, width: 8, half: 0.85, gap: 0.09, track: 0.45 },
   /** `far`: size on the picture of the whole system. */
@@ -111,7 +118,7 @@ export class SlingMarks {
     this.drawRings(f, s, p, time);
     this.drawPickups(f, s, time, p.isOverview ? TUNING.pickup.far : 1);
     this.drawSpin(f, p.hold, power);
-    if (!p.isOverview) this.drawCourse(f, p.hold);
+    if (!p.isOverview) this.drawCourse(f, p.hold, p.course);
     if (p.hold) this.drawHold(f, s, p.hold, time);
     this.drawPointer(f, s, p, time);
     if (!s.outcome) {
@@ -313,22 +320,35 @@ export class SlingMarks {
     }
   }
 
-  /** Where the ship goes, or would go if the line were let go now. */
-  private drawCourse(f: StageFrame, hold: HoldPicture | null): void {
+  /**
+   * Where the ship goes, or would go if the line were let go now. On the line it is an arrow that turns green
+   * while it reaches the next ring or the gate.
+   */
+  private drawCourse(f: StageFrame, hold: HoldPicture | null, c: CoursePicture): void {
     const T = TUNING.course;
-    const color = hold
-      ? hold.inWindow
-        ? GAME_COLORS.gain
-        : STAGE_COLOR[hold.stage]
-      : GAME_COLORS.tetherCore;
-    for (let i = 0; i < T.dots; i++) {
-      const u = i / T.dots;
-      const half = f.px(lerp(T.near, T.far, u));
-      const d = T.from * f.shipRadius + f.px(T.spacing * (i + 1));
-      const x = f.ship.x + f.heading.x * d;
-      const y = f.ship.y + f.heading.y * d;
-      this.glyphs.glyph(Glyph.Dot, x, y, half, half, 0, color, (1 - u) ** 1.2, 0, 0.3);
+    const clear = T.from * f.shipRadius;
+    const strong = hold !== null && c.isGood;
+    const color = strong ? GAME_COLORS.gain : GAME_COLORS.tetherCore;
+    const half = f.px(strong ? T.good : T.dot);
+    const gap = f.px(T.spacing);
+    let x = f.ship.x;
+    let y = f.ship.y;
+    let since = 0;
+    let along = 0;
+    for (let i = 0; i < c.count; i++) {
+      const nx = c.points[2 * i]!;
+      const ny = c.points[2 * i + 1]!;
+      const step = Math.hypot(nx - x, ny - y);
+      since += step;
+      along += step;
+      x = nx;
+      y = ny;
+      if (since < gap || along < clear) continue;
+      since = 0;
+      const alpha = strong ? 1 : T.alpha * (1 - T.fade * (i / c.count));
+      this.glyphs.glyph(Glyph.Dot, x, y, half, half, 0, color, alpha, 0, strong ? 0.8 : 0.2);
     }
+    if (hold) this.drawAim(f, color, strong);
   }
 
   private drawHold(f: StageFrame, s: TransitState, h: HoldPicture, time: number): void {
@@ -363,45 +383,39 @@ export class SlingMarks {
       alpha: 0.4,
       width: this.width(TUNING.line * 0.8, f),
     });
-    // The bright window: on the ring, where it is big enough to aim by, and on the circle being flown.
+    // Where a release pays in full, quietly: the arrow is what the player goes by.
     const W = TUNING.window;
     const ring = f.ringRadius(f.spec.bodies[s.tBody]!, s);
-    const near = smoothstep(0.75, 0.95, d / ring);
-    for (const [radius, width, shown] of [
-      [ring + f.px(W.gap), W.ring, 1],
-      [d, W.flown, 1 - near],
-    ] as const) {
-      this.rings.ring(RingKind.Line, at.x, at.y, radius, radius, {
-        color: GAME_COLORS.gain,
-        alpha: shown * (h.inWindow ? 1 : W.idle),
-        gain: h.inWindow ? 2.2 : 1.1,
-        width: this.width(width * (h.inWindow ? 1.4 : 1), f),
-        start: h.windowAt - h.windowHalf,
-        sweep: 2 * h.windowHalf,
-        glow: h.inWindow ? 1 : 0.3,
-      });
-    }
-    if (h.inWindow) this.drawAim(f);
+    const radius = ring + f.px(W.gap);
+    this.rings.ring(RingKind.Line, at.x, at.y, radius, radius, {
+      color: GATE_COLOR,
+      alpha: h.inWindow ? 0.9 : W.idle,
+      width: this.width(W.ring, f),
+      start: h.windowAt - h.windowHalf,
+      sweep: 2 * h.windowHalf,
+      glow: h.inWindow ? 0.5 : 0.1,
+    });
     this.drawTimer(f, at, h, time);
   }
 
-  /** Inside the window: this way, now. */
-  private drawAim(f: StageFrame): void {
+  /** This way. Large when it is a good way. */
+  private drawAim(f: StageFrame, color: Color, strong: boolean): void {
     const T = TUNING.aim;
-    const half = f.px(T.length) / 2;
+    const size = strong ? 1 : T.small;
+    const half = (size * f.px(T.length)) / 2;
     const d = f.shipRadius * T.from + half;
     this.glyphs.glyph(
       Glyph.Arrow,
       f.ship.x + f.heading.x * d,
       f.ship.y + f.heading.y * d,
       half,
-      f.px(T.half),
+      size * f.px(T.half),
       Math.atan2(f.heading.y, f.heading.x),
-      GAME_COLORS.gain,
+      color,
       1,
       0,
-      0.9,
-      1.7,
+      strong ? 0.9 : 0.2,
+      strong ? 1.7 : 1,
     );
   }
 
@@ -419,21 +433,26 @@ export class SlingMarks {
       width: this.width(T.back, f),
     });
     const ends = [0, ...h.ends, 1];
-    STAGES.forEach((stage, i) => {
-      const from = Math.max(ends[i]!, h.tension);
-      const sweep = TAU * (ends[i + 1]! - from) - T.cut;
+    const beat = h.isLast ? 0.5 + 0.5 * Math.sin(time * T.beat) : 0;
+    const arc = (color: Color, from: number, to: number, isFilled: boolean) => {
+      const sweep = TAU * (to - from) - T.cut;
       if (sweep <= 0) return;
-      const now = stage === h.stage;
-      const beat = now && stage === 'red' ? 0.5 + 0.5 * Math.sin(time * T.beat) : 0;
       this.rings.ring(RingKind.Line, at.x, at.y, r, r, {
-        color: STAGE_COLOR[stage],
-        alpha: 1,
-        gain: now ? 1.5 + beat : 0.9,
+        color,
+        alpha: isFilled ? 1 : T.ahead,
+        gain: isFilled ? 1.4 + 2 * beat : 0.8,
         width: this.width(T.width * (1 + 0.35 * beat), f),
-        start: Math.PI / 2 - TAU * ends[i + 1]! + T.cut,
+        start: Math.PI / 2 - TAU * to + T.cut,
         sweep,
-        glow: now ? 0.7 : 0.1,
+        glow: isFilled ? 0.6 : 0,
       });
+    };
+    STAGES.forEach((stage, i) => {
+      const from = ends[i]!;
+      const to = ends[i + 1]!;
+      const now = clamp(h.tension, from, to);
+      arc(STAGE_COLOR[stage], from, now, true);
+      arc(STAGE_COLOR[stage], now, to, false);
     });
     // The burning end.
     const angle = Math.PI / 2 - TAU * h.tension;

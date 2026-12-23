@@ -13,10 +13,21 @@ export interface HoldPicture {
   ends: readonly [number, number];
   /** The gain is at its most: holding on wins nothing more. */
   max: boolean;
+  /** Less than a moment is left. */
+  isLast: boolean;
   inWindow: boolean;
   /** The arc to let go in: angle around the body, rad from +x, and its half width. */
   windowAt: number;
   windowHalf: number;
+}
+
+/** The path ahead, in flight or for a release right now. */
+export interface CoursePicture {
+  /** (x, y) pairs. */
+  points: Float32Array;
+  count: number;
+  /** It reaches a ring that still pays, or the gate. */
+  isGood: boolean;
 }
 
 export interface Gate {
@@ -43,6 +54,7 @@ export interface Rock {
 
 export interface Picture {
   hold: HoldPicture | null;
+  course: CoursePicture;
   /** The two arcs beside the ship. null = not taught yet, so not drawn. */
   fuel: Meter | null;
   boost: Meter | null;

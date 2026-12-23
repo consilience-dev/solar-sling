@@ -4,11 +4,15 @@ import { cloneState, copyState, enterSystem, leaveSystem, starsFor, step } from 
 import { TUNING as RULES } from '../tuning';
 import type { ProtoEvent, ProtoState, ProtoSystem, RunState } from '../types';
 import type { Cue, Gate, HoldPicture, Meter, Rock } from '../view/picture';
+import { Course } from './course';
 import type { Controls } from './input';
 import { pickNext } from './next';
 
 /** The rules' ticks per real second. */
 export const TICK = 1 / TICK_HZ;
+
+/** The fuse flashes for this long before the line snaps, s. */
+const LAST_SECONDS = 0.4;
 
 const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
 
@@ -63,6 +67,8 @@ export class Flight {
   /** World to go for, or -1 when the gate is next. */
   next = -1;
   private paysInFull = false;
+  private readonly way = new Course();
+  private wayTick = -1;
 
   constructor(
     readonly system: ProtoSystem,
@@ -106,10 +112,18 @@ export class Flight {
       tension: Math.min(1, hold.time / RULES.hold.red),
       ends: [RULES.hold.white / RULES.hold.red, RULES.hold.gold / RULES.hold.red],
       max: hold.full,
+      isLast: hold.left < LAST_SECONDS,
       inWindow: hold.inWindow,
       windowAt: hold.windowAngle,
       windowHalf: RULES.window.half,
     };
+  }
+  /** Where the ship goes, or would go if the line were let go now. Worked out once a tick at most. */
+  get course(): Course {
+    const { curr } = this;
+    if (this.wayTick !== curr.tick) this.way.update(curr);
+    this.wayTick = curr.tick;
+    return this.way;
   }
   get hull(): number {
     return this.curr.res.hull;

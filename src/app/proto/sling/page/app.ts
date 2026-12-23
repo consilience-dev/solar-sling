@@ -225,7 +225,8 @@ export class App {
       {
         held: f.hold !== null,
         inReach: this.inReach(),
-        ripe: f.hold?.stage === 'red' && f.hold.inWindow,
+        // The last call: this lesson has to come before the line snaps, green or not.
+        ripe: f.hold?.stage === 'red' && (f.hold.isLast || (f.hold.inWindow && f.course.isGood)),
         winding: f.hold !== null && f.hold.stage !== 'white',
         sinceSling: this.sinceSling,
         quiet: this.quiet,
@@ -385,6 +386,7 @@ export class App {
     const boost: Meter = { ...f.boost, pulse: pulse.boost };
     return {
       hold: f.hold,
+      course: f.course,
       fuel: this.shows('fuel') ? fuel : null,
       boost: this.shows('orb') ? boost : null,
       boosting: pulse.boost > 0.5,
