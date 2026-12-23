@@ -109,8 +109,6 @@ const TUNING = {
     innermost: 2.7,
     /** Share of the fuel and scrap on the arcs around the holes. The chains have the rest. */
     holeShare: 0.45,
-    /** Share of the exotic matter where the rings meet, when there is rubble to hold the rest. */
-    crossShare: 0.5,
     clearance: 1.5,
   },
   fallback: {
@@ -275,8 +273,8 @@ function mirrored(arc: HarvestArc): HarvestArc {
 
 /**
  * Harvest arcs draw the figure-eight: fuel around the first hole, scrap around the second one, where
- * the ship turns the other way. Exotic matter waits where the two rings meet and in the rubble, snack
- * pods at the ends of the holes' innermost arcs. The rest goes along the chains.
+ * the ship turns the other way. Exotic matter comes whole and waits where the two rings meet, snack pods
+ * at the ends of the holes' innermost arcs, scrap in the rubble. The rest goes along the chains.
  */
 function addLoot(
   d: Draft,
@@ -297,19 +295,18 @@ function addLoot(
   // pair. In the frame of the pair the heavy hole is on the +x side.
   if (budget.exotic) {
     const cross = heavy.orbit!.a - heavy.anchor!.ringRadius;
-    const share = clumps.length ? t.crossShare : 1;
     const clears = (b: BodySpec) =>
       Math.abs(Math.abs(cross) - b.orbit!.a) > b.radius + SHIP_RADIUS_SU + t.clearance;
-    addPickup(d, 'exotic', budget.exotic * share, {
+    addPickup(d, 'exotic', budget.exotic, {
       body: -1,
       r: holes.every(clears) ? Math.abs(cross) : 0,
       angle0: heavy.orbit!.dir * heavy.orbit!.meanAnomaly0 + (cross < 0 ? PI : 0),
       angVel: angularSpeed(heavy.orbit!),
     });
-    for (const { a, angle, angVel } of clumps) {
-      const amount = (budget.exotic * (1 - share)) / clumps.length;
-      addPickup(d, 'exotic', amount, { body: -1, r: a, angle0: angle, angVel });
-    }
+  }
+  // One big piece of scrap in the middle of each clump.
+  for (const { a, angle, angVel } of clumps) {
+    addPickup(d, 'scrap', TABLES.loot.piece.scrap, { body: -1, r: a, angle0: angle, angVel });
   }
 
   const ends = [second[0], first[0]].filter((arc) => arc !== undefined);
