@@ -40,10 +40,10 @@ const TUNING = {
    * The way from gate to gate is clear this far before and behind each gate, by so much on every side. Right
    * behind a gate there is nothing at all for a moment: every ship needs it to turn.
    */
-  approach: { length: 400, room: 45, behind: 300 },
-  /** Distance of each speed gate along the leg and off the axis. They get tighter: the first is for learning. */
+  approach: { length: 520, room: 45, behind: 300 },
+  /** Distance of each speed gate along the leg and off the axis. They get tighter: a ship that only coasts still passes through the first one, off its centre. */
   gates: [
-    { z: 900, out: [110, 170] as Span, radius: 70 },
+    { z: 900, out: [40, 50] as Span, radius: 70 },
     { z: 2700, out: [130, 200] as Span, radius: 55 },
     { z: 4700, out: [130, 200] as Span, radius: 45 },
   ],

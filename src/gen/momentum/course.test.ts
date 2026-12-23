@@ -107,6 +107,15 @@ describe('makeCourse', () => {
     expect(longest[50]).toBeLessThan(6);
   });
 
+  it('gives the first gate to a ship that only coasts, off centre', () => {
+    for (const seed of SEEDS) {
+      const gate = makeCourse(seed).gates[0]!;
+      const off = Math.hypot(gate.x, gate.y);
+      expect(off).toBeGreaterThan(35);
+      expect(off).toBeLessThan(gate.radius - 15);
+    }
+  });
+
   it.each([0.5, 1, 2])(
     'is fair at density %f: the careful pilot gets through all gates unhurt',
     {
