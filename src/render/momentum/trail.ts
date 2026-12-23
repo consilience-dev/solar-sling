@@ -15,39 +15,30 @@ import { BOOST } from './hud';
 import type { FlightPose } from './pose';
 
 const TUNING = {
-  capacity: 72,
-  /** Seconds between two points of the ribbon, at most one per frame. */
-  every: 1 / 60,
-  /** How fast it streams out of the engine, cu/s. With `life` this is the length. */
-  speed: 34,
-  /**
-   * The ribbon flies along with the ship, because the ship covers its own length many times a second.
-   * It keeps this much of the speed, so it bends a little toward where the ship came from.
-   */
-  carry: 0.95,
-  tail: 2.4,
-  /** Of the light, by what the engine does. */
-  coast: { life: 0.22, gain: 0.55, width: 0.45 },
-  thrust: { life: 0.8, gain: 1.5, width: 0.85 },
-  boost: { life: 0.95, gain: 2.6, width: 1.9, seconds: 0.3 },
-  /** Half width at the engine, as a share of the full one. It opens over the first part of its life. */
-  open: 0.45,
+  capacity: 130,
+  /** Seconds between two points of the ribbon, and how long each stays. */
+  every: 1 / 45,
+  life: 2.5,
+  /** Always there, bright while the engine pushes, thick and yellow for a moment after a boost. */
+  coast: { gain: 0.42, width: 0.32 },
+  thrust: { gain: 1.35, width: 0.62 },
+  boost: { gain: 2.4, width: 0.85, seconds: 0.3 },
+  /** Shorter steps than this are left out, so that a hanging ship does not knot its ribbon, cu. */
+  step: 0.4,
   /** It fades this close to the camera, cu, so that it never washes over the picture. */
-  near: { from: 5, to: 16 },
+  near: { from: 5, to: 13 },
 };
 const FIRE = new Color(0.16, 0.55, 1);
 
 interface Point {
   p: Vector3;
-  v: Vector3;
   color: Color;
   gain: number;
   width: number;
-  life: number;
   age: number;
 }
 
-/** The ribbon of light behind the engine. It starts opposite the nose and bends with every turn. */
+/** A ribbon of light along the way that the ship has flown. It lies still among the rocks and rings. */
 export class BoostTrail {
   readonly object: Mesh<BufferGeometry, ShaderMaterial>;
   readonly points: Point[] = [];
@@ -95,25 +86,18 @@ export class BoostTrail {
 
   update(pose: FlightPose, thrusting: boolean, eye: Vector3, dt: number): void {
     const { points } = this;
-    for (const q of points) {
-      q.age += dt / q.life;
-      q.p.addScaledVector(q.v, dt);
-    }
+    for (const q of points) q.age += dt / TUNING.life;
     while (points.length > 0 && points[points.length - 1]!.age >= 1) points.pop();
 
     this.since += dt;
-    if (this.since >= TUNING.every * 0.99 || points.length === 0) {
+    const last = points[0];
+    const moved = !last || last.p.distanceTo(pose.position) > TUNING.step;
+    if (moved && (!last || this.since >= TUNING.every * 0.99)) {
       this.since = 0;
       const kicked = this.kick > 0;
-      const { life, gain, width } = kicked
-        ? TUNING.boost
-        : thrusting
-          ? TUNING.thrust
-          : TUNING.coast;
-      const v = pose.velocity.clone().multiplyScalar(TUNING.carry);
-      v.addScaledVector(pose.push, -TUNING.speed);
-      const p = pose.position.clone().addScaledVector(pose.push, -TUNING.tail);
-      points.unshift({ p, v, color: kicked ? BOOST : FIRE, gain, width, life, age: 0 });
+      const { gain, width } = kicked ? TUNING.boost : thrusting ? TUNING.thrust : TUNING.coast;
+      const color = kicked ? BOOST : FIRE;
+      points.unshift({ p: pose.position.clone(), color, gain, width, age: 0 });
       if (points.length > TUNING.capacity) points.pop();
     }
     this.kick = Math.max(0, this.kick - dt);
@@ -122,10 +106,11 @@ export class BoostTrail {
 
   private build(pose: FlightPose, eye: Vector3): void {
     const { points, a, side, position, color } = this;
-    const { open, near, tail } = TUNING;
-    const head = points[0]!;
-    // One more point at the engine itself, so that the ribbon never comes off the ship.
-    const engine = a.copy(pose.position).addScaledVector(pose.push, -tail).clone();
+    const { near } = TUNING;
+    const head = points[0];
+    if (!head) return;
+    // One more point at the ship itself, so that the ribbon never comes off it.
+    const engine = pose.position;
     const n = points.length + 1;
     for (let i = 0; i < n; i++) {
       const q = i === 0 ? head : points[i - 1]!;
@@ -139,7 +124,7 @@ export class BoostTrail {
       side.cross(a);
       if (side.lengthSq() < 1e-9) side.set(1, 0, 0);
       const age = Math.min(1, i === 0 ? 0 : q.age);
-      side.normalize().multiplyScalar(q.width * (open + (1 - open) * Math.min(1, age * 3)));
+      side.normalize().multiplyScalar(q.width);
       const clear = Math.min(1, Math.max(0, (distance - near.from) / (near.to - near.from)));
       const light = i === n - 1 ? 0 : q.gain * (1 - age) ** 1.5 * clear;
       for (const k of [-1, 1]) {

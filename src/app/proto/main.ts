@@ -61,7 +61,8 @@ const ENGINE_TOAST: Record<Engine, string> = {
   drive: 'Gravity drive: hold a way to push there, thrust pushes ahead',
 };
 
-const SKIM_TOAST = 'Skim. Dodge is back';
+const SKIM_TOAST = 'Belly skim. Dodge is back';
+const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
 const EDGE_TOAST = 'Edge of the lane. The current carries you back in';
 
 const share = (w: number): number => Math.tanh(w);
@@ -314,9 +315,14 @@ class Page {
     const isRinged = isFlying && !this.loading && this.view.rockAhead();
     this.hud.promptDodge(this.coach.rock(isRinged, s.dodgeReady >= 1, dt));
     for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {
-      if (event.type !== 'flipReset') continue;
-      this.hud.flashDodge(now);
-      if (this.coach.skim()) this.hud.toast(SKIM_TOAST, now, TUNING.edgeToast);
+      const { type, cause } = event;
+      if (type === 'flipReset' || type === 'dodgeReady') this.hud.flashDodge(now);
+      if (type === 'dodgeEmpty') this.hud.toast('Dodge is not back yet', now);
+      else if (type === 'flipReset' && cause === 'skim' && this.coach.skim()) {
+        this.hud.toast(SKIM_TOAST, now, TUNING.edgeToast);
+      } else if (type === 'nearMiss' && s.dodgeReady < 1 && this.coach.nearMiss()) {
+        this.hud.toast(NEAR_TOAST, now, TUNING.edgeToast);
+      }
     }
   }
 
@@ -397,7 +403,8 @@ class Page {
         gates: s.gates,
         gatesOf: s.leg.gates.length,
         engine: this.settings.engine,
-        dodgeReady: s.dodgeReady >= 1,
+        dodgeReady: s.dodgeReady,
+        dodgeRefills: s.tuning.dodgeDistance > 0,
       },
       now,
     );
@@ -423,7 +430,12 @@ class Page {
       gatesOf: s.leg.gates.length,
       ...spentOf(s),
       dodges: s.dodges,
+      stalls: s.stalls,
+      driftRemoved: s.driftRemoved,
       flipResets: s.flipResets,
+      gateResets: s.gateResets,
+      distanceResets: s.distanceResets,
+      nearMisses: s.nearMisses,
       hints: this.coach.shown,
       entrySpeed: share(s.entryW),
       endSpeed: share(s.w),

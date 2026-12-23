@@ -15,7 +15,14 @@ export interface FlightReport {
   /** Seconds flown without fuel. */
   emptySeconds: number;
   dodges: number;
+  stalls: number;
+  /** Drift that dodges and stalls took away, cu/s. */
+  driftRemoved: number;
+  /** What brought the dodge back: belly skims, gates, distance. And close passes that did not. */
   flipResets: number;
+  gateResets: number;
+  distanceResets: number;
+  nearMisses: number;
   /** How often the page pointed out the dodge. */
   hints: number;
   /** Speeds as shares of light speed. */
@@ -61,7 +68,9 @@ export function reportLine(r: Readonly<FlightReport>): string {
     `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, gates ${r.gates}/${r.gatesOf}`,
     `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
-    `dodges ${r.dodges}, flip resets ${r.flipResets}, dodge hints ${r.hints}`,
+    `dodges ${r.dodges}, stalls ${r.stalls}, drift removed ${r.driftRemoved.toFixed(0)}`,
+    `dodge back by belly skim ${r.flipResets}, gate ${r.gateResets}, distance ${r.distanceResets}, ` +
+      `near misses ${r.nearMisses}, hints ${r.hints}`,
     `${pointingText(r.pointing)}, ${r.camera} camera`,
     `${r.device === 'pad' ? 'controller' : 'keys'}, ${r.turning === 'classic' ? 'Rocket League' : 'quick'} turning`,
     `frames ${one(r.frameMean)} ms mean, ${r.frameWorst.toFixed(0)} ms worst, ${r.picture} picture`,

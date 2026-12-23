@@ -37,7 +37,7 @@ export default [
   // The jet goes left, so the ship was thrown right.
   flight('dodge', {
     after: { type: 'dodge', seconds: 0.08 },
-    hands: (t) => ({ dodge: t > 1, dirX: 1, dirY: 0.3 }),
+    hands: (t) => ({ dodge: t > 1, yaw: t > 1 ? 1 : 0 }),
   }),
   // Turning while the engine burns bends the trail.
   flight('trail', { seconds: 1.7, hands: (t) => ({ yaw: 0.35 * tap(t, 0.8, 1.7), thrust: true }) }),
@@ -58,7 +58,12 @@ export default [
     },
   }),
   flight('stick-right', { seconds: 2, look: [1, 0] }),
-  flight('stick-back', { seconds: 2, look: [0, -1] }),
+  flight('stick-back', { seconds: 2, look: [0, 1] }),
+  // Half way through a stall: no direction is held.
+  flight('stall', {
+    after: { type: 'stall', seconds: 0.3 },
+    hands: (t) => ({ dodge: t > 1, yaw: tap(t, 0.2, 0.4) }),
+  }),
   flight('coast', { seconds: 1.4, hands: (t) => ({ yaw: tap(t, 0, 0.3) }) }),
   flight('trail-boost', {
     after: { type: 'boost', seconds: 0.4 },

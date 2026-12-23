@@ -33,6 +33,7 @@ const TUNING = {
     ready: 2.2,
     flash: 5,
     fade: 4,
+    beat: 22,
   },
   beak: { radius: 0.17, length: 0.62, at: 1.12, height: 0.02 },
 };
@@ -113,7 +114,10 @@ export class TumblingShip {
     ship.object.position.copy(p);
     const { dark, part, ready, flash, fade } = TUNING.ring;
     this.flash *= Math.exp(-fade * dt);
-    const glow = s.dodgeReady >= 1 ? ready : dark + part * s.dodgeReady;
+    // It beats while the belly faces a rock that could give the dodge back.
+    const beat = s.bellyNear ? 1 + 0.6 * Math.sin(time * TUNING.ring.beat) : 1;
+    const glow =
+      beat * (s.dodgeReady >= 1 ? ready : dark + part * s.dodgeReady + (s.bellyNear ? part : 0));
     this.ring.material.color.copy(DODGE).multiplyScalar(glow + flash * this.flash);
     this.ring.position.copy(p).add(this.ringOffset);
     this.beak.visible = !pose.gravity;

@@ -19,12 +19,25 @@ const TUNING = {
    */
   drift: { dotPx: 8, ringPx: 21, arrowPx: 34, digitPx: 11, beside: 52, slowest: 5, seconds: 30 },
   /** A ring this far out along the nose, cu, tied to the ship by a line of dots. */
-  nose: { reach: 14, from: 4.5, px: 17, dots: 6, dotPx: 2.6 },
+  nose: {
+    reach: 9.5,
+    from: 4,
+    px: 17,
+    dots: 6,
+    dotPx: 2.6,
+    roof: { dots: 4, from: 19, to: 36, px: 3.4 },
+  },
   /** The path of a ship that coasts on: a faint dotted line with a tick every half second. */
   path: { seconds: 2, ticks: 4, between: 5, tickPx: 7, dotPx: 2.4, alpha: 0.55 },
   /** Dots that run out of the drift dot while thrusting: the way the push moves it. */
   push: { dots: 5, px: 6, reach: 150, runs: 1.6 },
+  /** What a ring gives and a hit costs, in shares of light speed, written over the ship. */
+  change: { seconds: 1.5, above: 3.6, rise: 2.2 },
+  /** Faint chevrons along the line of the course, from ring to ring. */
+  course: { every: 70, clear: 60, look: 1500, size: 5, minPx: 4, maxPx: 13, alpha: 0.42 },
   gate: {
+    /** A ring that has been flown through stays as a thin shadow. */
+    taken: { alpha: 0.16, widthPx: 2, look: 900 },
     ...{ look: 2600, widthPx: 4, nextWidthPx: 7, later: 0.35 },
     /**
      * The next gate stands out from any distance and through rocks: a glow, brackets that never get
@@ -52,10 +65,14 @@ const TUNING = {
    * markers fade to `left` and names move to its side, `gap` px away.
    */
   clear: { radius: 4.4, left: 0.06, gap: 14, labelPx: 40 },
+  /** While the ship hangs in a stall, a ring closes on it. It arrives when the engine works again. */
+  stall: { from: 9, to: 2.7, widthPx: 5, inner: 0.35 },
   /** Rocks that the present drift leads into, within this many seconds. */
   threat: { seconds: 2, margin: 5, widthPx: 4.5, urgent: 0.9, blink: 14, warnPx: 30, lift: 1.7 },
   orb: { look: 1500, size: 3.4, minPx: 6, maxPx: 26 },
   wisp: { look: 900, size: 2.6, minPx: 6, maxPx: 20 },
+  /** The meters grow and shrink with the ship: they are drawn for a ship this large, px per cu. */
+  meters: { perCu: 28, least: 0.7, most: 1.55 },
   /** `low` is a share of the tank. */
   fuel: { px: 112, drop: 8, low: 0.2, blink: 10 },
   /** A row of pips under the fuel arc, one for each boost the ship can hold. */
@@ -70,7 +87,8 @@ const TUNING = {
     away: 128,
     pop: 0.35,
     flash: 0.6,
-    teach: 3,
+    /** None while the prototype page writes its own prompt, which names the button. */
+    teach: 0,
     within: 1.4,
     below: 7,
   },
@@ -87,6 +105,7 @@ const SIGN = {
   boost: '#ffe96b',
   gate: '#a6ffca',
   goal: '#ffffff',
+  loss: '#ff8a98',
 };
 /** Boost is yellow and fuel is blue, both out in space and on the meters by the ship. */
 export const BOOST = new Color('#ffde2e');
@@ -181,6 +200,10 @@ export class FlightHud {
   private wasReady = true;
   private pop = 0;
   private flash = 0;
+  /** How long the present stall lasts, s. */
+  private hang = 1;
+  private w: number | null = null;
+  private change = { text: '', color: '', left: 0 };
   private camera!: PerspectiveCamera;
   private readonly ship: ScreenPoint = { x: 0, y: 0, held: false };
   private free = 0;
@@ -194,11 +217,20 @@ export class FlightHud {
     private readonly labels: Labels,
   ) {}
 
-  handle(events: readonly momentum.FlightEvent[], dt: number): void {
+  handle(events: readonly momentum.FlightEvent[], s: FlightState, dt: number): void {
+    const share = 100 * (Math.tanh(s.w) - Math.tanh(this.w ?? s.w));
+    this.w = s.w;
+    this.change.left = Math.max(0, this.change.left - dt / TUNING.change.seconds);
+    const text = share.toFixed(Math.abs(share) < 0.95 ? 1 : 0);
+    if (Number(text) > 0 && events.some((e) => e.type === 'gate'))
+      this.change = { text: `+${text}%`, color: SIGN.gate, left: 1 };
+    if (Number(text) < 0 && events.some((e) => e.type === 'hit'))
+      this.change = { text: `−${text.slice(1)}%`, color: SIGN.loss, left: 1 };
     const { pop, flash } = TUNING.dodge;
     this.pop = Math.max(0, this.pop - dt / pop);
     this.flash = Math.max(0, this.flash - dt / flash);
-    if (events.some((e) => e.type === 'flipReset')) this.flash = 1;
+    if (events.some((e) => e.type === 'flipReset' || e.type === 'dodgeReady')) this.flash = 1;
+    if (events.some((e) => e.type === 'stall')) this.hang = Math.max(s.stall, 0.1);
   }
 
   draw(
@@ -225,6 +257,8 @@ export class FlightHud {
     this.rocks(leg, s, pose, time);
     this.aim(ringAt(leg, lock), s, pose, camera, time);
     this.meters(s, pose, camera, time);
+    this.gain(pose, camera);
+    this.stall(s, pose);
     this.labels.end();
     this.marks.end();
     this.own.end();
@@ -263,7 +297,9 @@ export class FlightHud {
     lock: number,
   ): void {
     const { gate, goal } = TUNING;
+    this.course(leg, camera);
     leg.gates.forEach((g, i) => {
+      if (s.gateTaken[i]) this.shadow(g);
       if (s.gateTaken[i] || (this.away(g) > gate.look && i !== lock)) return;
       this.ring(g, i === lock, GATE, camera, time);
       if (i === lock) this.sign('SPEED GATE', SIGN.gate, g.x, g.y - g.radius, -g.z);
@@ -286,6 +322,18 @@ export class FlightHud {
     this.sign(d.name.toUpperCase(), SIGN.goal, d.x, d.y - d.radius, -d.z);
   }
 
+  private shadow(g: FlightLeg['gates'][number]): void {
+    const { alpha, widthPx, look } = TUNING.gate.taken;
+    const near = 1 - this.away(g) / look;
+    if (near <= 0) return;
+    placeOf(g, this.middle, this.normal);
+    const { x, y, z } = this.middle;
+    this.marks.hoop(x, y, z, g.radius, WHITE, 1, alpha * Math.min(1, 2 * near), {
+      widthPx,
+      normal: this.normal,
+    });
+  }
+
   private ring(
     g: FlightLeg['gates'][number],
     locked: boolean,
@@ -304,6 +352,52 @@ export class FlightHud {
       marks.hoop(x, y, z, g.radius, color, 1.6, alpha, { widthPx: widthPx * 0.7, normal });
     }
     this.chevrons(g.radius, color, camera, alpha, time);
+  }
+
+  /** Small chevrons that lead from one ring to the next, and to the destination. */
+  private course(leg: FlightLeg, camera: PerspectiveCamera): void {
+    const { every, clear, look, size, minPx, maxPx, alpha } = TUNING.course;
+    const { a, side, rise, marks } = this;
+    const stops = [...leg.gates, leg.destination];
+    for (let i = 0; i + 1 < stops.length; i++) {
+      const from = stops[i]!;
+      const to = stops[i + 1]!;
+      side.set(to.x - from.x, to.y - from.y, from.z - to.z);
+      const length = side.length();
+      side.divideScalar(length);
+      rise.copy(side).transformDirection(camera.matrixWorldInverse);
+      const turn = Math.atan2(-rise.x, rise.y);
+      for (let k = clear + every / 2; k < length - clear; k += every) {
+        a.set(from.x, from.y, -from.z).addScaledVector(side, k);
+        const near = 1 - a.distanceTo(this.here) / look;
+        const { x, y, z } = a;
+        if (near > 0) {
+          const icon = Glyph.Arrow;
+          marks.glyph(icon, x, y, z, size, minPx, maxPx, GATE, 1.1, alpha * near, 0, turn);
+        }
+      }
+    }
+  }
+
+  private stall(s: FlightState, pose: FlightPose): void {
+    if (s.stall <= 0) return;
+    const { from, to, widthPx, inner } = TUNING.stall;
+    const { x, y, z } = pose.position;
+    const left = Math.min(1, s.stall / this.hang);
+    const radius = to + (from - to) * left;
+    this.own.hoop(x, y, z, radius, WHITE, 2.4, 1 - 0.5 * left, { widthPx, billboard: true });
+    // Where it is going to arrive.
+    this.own.hoop(x, y, z, to, WHITE, 1.2, inner, { widthPx: 2, billboard: true });
+  }
+
+  private gain(pose: FlightPose, camera: PerspectiveCamera): void {
+    const { text, color, left } = this.change;
+    if (left <= 0) return;
+    const { above, rise } = TUNING.change;
+    const p = this.a.setFromMatrixColumn(camera.matrixWorld, 1);
+    p.multiplyScalar(above + rise * (1 - left)).add(pose.position);
+    const spread = Math.tan((camera.fov * Math.PI) / 360);
+    this.labels.add(text, color, p.x, p.y, p.z, spread, Math.min(1, 3 * left), 1.7);
   }
 
   /** Around `middle`. */
@@ -437,7 +531,7 @@ export class FlightHud {
     camera: PerspectiveCamera,
     time: number,
   ): void {
-    const { marks, own, a, drift } = this;
+    const { marks, own, a, drift, rise, other } = this;
     const { path, push, nose } = TUNING;
     const { position: p, velocity: v, push: n } = pose;
     const { dotPx, ringPx, arrowPx, digitPx, beside, slowest, seconds } = TUNING.drift;
@@ -483,12 +577,29 @@ export class FlightHud {
       own.glyph(Glyph.Circle, ax, ay, az, 0, nose.px, nose.px, NOSE, gain, 1);
       own.glyph(Glyph.Dot, ax, ay, az, 0, 4, 4, NOSE, gain, 1);
     }
+    // A tick on the roof's side of the pointer, so that roll can be read without seeing the dome.
+    const { roof } = nose;
+    const { x: hx, y: hy } = a;
+    onScreen(rise.set(ax, ay, az), camera, 2, other);
+    rise.copy(pose.up).transformDirection(camera.matrixWorldInverse);
+    for (let i = 0; i < roof.dots; i++) {
+      const px = roof.from + ((roof.to - roof.from) * i) / (roof.dots - 1);
+      own.screenGlyph(
+        Glyph.Dot,
+        other.x + rise.x * px,
+        other.y + rise.y * px,
+        roof.px,
+        NOSE,
+        gain,
+        1,
+      );
+    }
     if (!s.thrusting) return;
 
     for (let i = 0; i < push.dots; i++) {
       const k = (i / push.dots + time * push.runs) % 1;
-      const x = drift.x + a.x * k * push.reach;
-      const y = drift.y + a.y * k * push.reach;
+      const x = drift.x + hx * k * push.reach;
+      const y = drift.y + hy * k * push.reach;
       marks.screenGlyph(Glyph.Dot, x, y, push.px, NOSE, 1.8, 1 - k);
     }
   }
@@ -501,37 +612,40 @@ export class FlightHud {
     const { own: marks } = this;
     const at = onScreen(pose.position, camera, edge, this.other);
     if (at.held) return;
+    const { perCu, least, most } = TUNING.meters;
+    const grown = pxPerCu(pose.position, camera) / perCu;
+    const k = Math.min(most, Math.max(least, grown));
     const color = left < fuel.low ? GAME_COLORS.loss : GAME_COLORS.fuel;
-    const y = at.y - fuel.drop;
+    const y = at.y - fuel.drop * k;
     const gain = s.thrusting ? 2.4 : 1.6;
     // An empty arc would be easy to miss, so it blinks.
     const shown = left > 0 ? 1 : 0.6 + 0.4 * Math.sin(time * fuel.blink);
-    marks.screenGlyph(Glyph.Arc, at.x, y, fuel.px, color, gain, shown, left);
-    this.dodge(s, pose, at.x, at.y);
+    marks.screenGlyph(Glyph.Arc, at.x, y, fuel.px * k, color, gain, shown, left);
+    this.dodge(s, pose, at.x, at.y, k);
     for (let i = 0; i < maxCharges; i++) {
-      const x = at.x + (i - (maxCharges - 1) / 2) * pips.gap;
-      marks.screenGlyph(Glyph.Circle, x, at.y - pips.drop, pips.ringPx, BOOST, 1.2, 0.6);
+      const x = at.x + (i - (maxCharges - 1) / 2) * pips.gap * k;
+      marks.screenGlyph(Glyph.Circle, x, at.y - pips.drop * k, pips.ringPx, BOOST, 1.2, 0.6);
       if (i < s.boostCharges)
-        marks.screenGlyph(Glyph.Dot, x, at.y - pips.drop, pips.px, BOOST, 2, 1);
+        marks.screenGlyph(Glyph.Dot, x, at.y - pips.drop * k, pips.px, BOOST, 2, 1);
     }
   }
 
-  private dodge(s: FlightState, pose: FlightPose, x: number, y: number): void {
+  private dodge(s: FlightState, pose: FlightPose, x: number, y: number, k: number): void {
     const { dodge, fuel } = TUNING;
     const { own: marks, flash } = this;
     const ready = s.dodgeReady >= 1;
     if (ready && !this.wasReady) this.pop = 1;
     this.wasReady = ready;
-    const arcY = y - fuel.drop;
-    const px = dodge.px * (1 + 0.12 * flash);
+    const arcY = y - fuel.drop * k;
+    const px = k * dodge.px * (1 + 0.12 * flash);
     const gain = 1.2 + 3 * flash;
     marks.screenGlyph(Glyph.Arc, x, arcY, px, WHITE, gain, ready ? 0.95 : 0.45, s.dodgeReady);
     if (!ready || (this.danger > dodge.within && flash <= 0)) return;
     const lit = Math.max(this.pop, flash);
     const size = dodge.arrowPx * (1 + 0.6 * lit);
-    for (const k of [-1, 1]) {
-      const at = x + k * (dodge.away + 26 * lit);
-      const turn = (-k * Math.PI) / 2;
+    for (const side of [-1, 1]) {
+      const at = x + side * k * (dodge.away + 26 * lit);
+      const turn = (-side * Math.PI) / 2;
       marks.screenGlyph(Glyph.Arrow, at, y, size, WHITE, 1.3 + 2 * lit, 0.8, 0, turn);
     }
     if (s.dodges >= dodge.teach) return;

@@ -91,7 +91,7 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
   const { leg, frames } = fly(take);
   await view.load(leg);
   if (take.lock !== undefined) view.setLock(take.lock);
-  view.setLook(...(take.look ?? [0, 0]));
+  view.look(...(take.look ?? [0, 0]));
   view.setCamera(take.camera ?? 'ring');
   let frame: FrameInfo = { alpha: 1, dt: 0, time: 0 };
   frames.forEach(({ prev, curr, events }, i) => {

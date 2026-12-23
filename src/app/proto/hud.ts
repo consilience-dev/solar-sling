@@ -47,7 +47,7 @@ const THRUST = 'thrust along the nose, burns fuel';
 const DRIVE_THRUST = 'push straight ahead';
 const BOOST = 'boost: one hard kick';
 /** The legend shows after this whether it is ready. */
-const DODGE = 'dodge';
+const DODGE = 'dodge a held way, or stall';
 
 function keyboardRows({ engine, keys, invertPitch }: Readonly<Settings>): Row[] {
   const caps = (...actions: KeyAction[]): Cap[] => actions.flatMap((a) => capsOf(keys[a]));
@@ -229,7 +229,10 @@ export interface Readout {
   gates: number;
   gatesOf: number;
   engine: Engine;
-  dodgeReady: boolean;
+  /** 1 is ready, less is how much of it has come back. */
+  dodgeReady: number;
+  /** It comes back by itself on the way. */
+  dodgeRefills: boolean;
 }
 
 /** Everything on the page that is not the picture: readouts, the two cards and the sliders. */
@@ -357,7 +360,11 @@ export class Hud {
       const { keys, buttons } = this.settings;
       const cap =
         this.device === 'pad' ? padName(buttons.dodge[0]!, this.names()) : keyName(keys.dodge[0]!);
-      this.prompt.replaceChildren('Rock ahead. ', el('span', 'cap on', cap), 'dodges');
+      this.prompt.replaceChildren(
+        this.device === 'pad' ? 'Rock ahead. Stick aside and ' : 'Rock ahead. Hold a side and ',
+        el('span', 'cap on', cap),
+        'to dodge',
+      );
     }
     this.prompt.classList.toggle('up', up);
   }
@@ -366,10 +373,13 @@ export class Hud {
     this.flashUntil = now + TUNING.flashSeconds;
   }
 
-  private showDodge(isReady: boolean, now: number): void {
+  private showDodge({ dodgeReady, dodgeRefills }: Readonly<Readout>, now: number): void {
     const line = this.lights.dodge;
     if (!line) return;
-    const text = `${DODGE}: ${isReady ? 'ready' : 'used'}`;
+    const isReady = dodgeReady >= 1;
+    // In tenths, so that the number does not flicker.
+    const part = dodgeRefills ? `${Math.floor(dodgeReady * 10) * 10}%` : 'used';
+    const text = `${DODGE}: ${isReady ? 'ready' : part}`;
     if (line.textContent !== text) line.textContent = text;
     line.classList.toggle('ready', isReady);
     line.classList.toggle('flash', now < this.flashUntil);
@@ -408,7 +418,7 @@ export class Hud {
       'up',
       now < this.toastUntil && !this.prompt.classList.contains('up'),
     );
-    this.showDodge(r.dodgeReady, now);
+    this.showDodge(r, now);
   }
 
   private buildLegend(): void {
@@ -563,6 +573,8 @@ export class Hud {
   private buildPanel(): void {
     const rows: HTMLElement[] = [];
     const forController: HTMLElement[] = [];
+    const forDodge: HTMLElement[] = [];
+    const places = { controller: forController, dodge: forDodge };
     for (const s of SLIDERS) {
       const value = el('span', 'value', String(this.settings[s.key]));
       const input = el('input');
@@ -580,7 +592,7 @@ export class Hud {
       input.addEventListener('change', () => input.blur());
       const label = el('label', '', s.label, value);
       label.htmlFor = input.id;
-      (s.controller ? forController : rows).push(
+      (s.fold ? places[s.fold] : rows).push(
         el('div', 'row', label, input, el('small', '', s.hint)),
       );
     }
@@ -653,6 +665,22 @@ export class Hud {
     );
     this.panel.replaceChildren(
       ...rows,
+      this.fold(
+        'Dodge and stall',
+        ...forDodge,
+        this.tick('Speed gates give it back too', this.settings.gateReset, (gateReset) =>
+          this.change({ gateReset }),
+        ),
+        this.choice<Settings['dodgeFrame']>(
+          'Dodge goes along',
+          this.settings.dodgeFrame,
+          [
+            ['ship', 'the ship'],
+            ['screen', 'the screen'],
+          ],
+          (dodgeFrame) => this.change({ dodgeFrame }),
+        ),
+      ),
       this.fold(
         'Keys',
         el('small', 'note', this.bindingNote || 'Click a key, then press the new one.'),

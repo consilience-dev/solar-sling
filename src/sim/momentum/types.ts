@@ -43,8 +43,12 @@ export interface FlightState {
   thrusting: boolean;
   /** Seconds left of the rush ahead that follows a boost. */
   surge: number;
-  /** 0 to 1, where 1 is ready. */
+  /** The one charge that a dodge or a stall spends: 1 is ready, and less is how much of it has come back. */
   dodgeReady: number;
+  /** Seconds left of a stall, 0 when there is none. The hang itself begins `stallDelay` after the press. */
+  stall: number;
+  /** The underside faces a rock within twice `skimMargin` that has not been passed yet. */
+  bellyNear: boolean;
   hull: number;
   /** Seconds without harm that are left after a hit. */
   invuln: number;
@@ -56,7 +60,15 @@ export interface FlightState {
   /** Counts for the results. */
   hits: number;
   dodges: number;
+  stalls: number;
+  /** Side velocity that dodges and stalls have taken away, cu/s. */
+  driftRemoved: number;
+  /** How often the charge came back: from a rock passed belly first, from a speed gate, by distance flown. */
   flipResets: number;
+  gateResets: number;
+  distanceResets: number;
+  /** Close passes that gave nothing back because the underside was turned away. */
+  nearMisses: number;
   gates: number;
   wisps: number;
   orbs: number;
@@ -105,7 +117,12 @@ export interface FlightLeg {
 }
 
 export interface FlightEvent {
-  /** `empty`: the last of the fuel has just burned. */
+  /**
+   * `empty`: the last of the fuel has just burned. `dodgeEmpty`: a press of the dodge without a charge.
+   * `dodgeReady`: the charge came back by distance flown. `flipReset`: a gate or a rock gave it back.
+   * `skimBoost`: a belly skim gave a boost, because the charge was still there.
+   * `nearMiss`: a rock was passed close by and gave nothing back.
+   */
   type:
     | 'hit'
     | 'wisp'
@@ -113,7 +130,12 @@ export interface FlightEvent {
     | 'gate'
     | 'boost'
     | 'dodge'
+    | 'stall'
+    | 'dodgeEmpty'
+    | 'dodgeReady'
     | 'flipReset'
+    | 'skimBoost'
+    | 'nearMiss'
     | 'empty'
     | 'arrive'
     | 'miss'
@@ -124,6 +146,12 @@ export interface FlightEvent {
   x?: number;
   y?: number;
   z?: number;
+  /** For a dodge: the side velocity against it that it took away, cu/s. */
+  removed?: number;
+  /** For a flip reset: what gave the charge back. */
+  cause?: 'gate' | 'skim';
+  /** For a near miss: the underside did face the rock, but there was nothing to fill up. */
+  belly?: boolean;
 }
 
 /**
@@ -132,6 +160,12 @@ export interface FlightEvent {
  * the ship only banks. It may change at any moment.
  */
 export type FlightEngine = 'rocket' | 'drive';
+
+/**
+ * How the held stick becomes the direction of a dodge. `ship`: along the ship's own roof and wings, so that
+ * roll matters. `screen`: along `dirX` and `dirY`. The gravity drive always uses `screen`.
+ */
+export type DodgeFrame = 'ship' | 'screen';
 
 /** What the pilot holds down. The sim finds fresh presses of boost and dodge by itself. */
 export interface FlightInput {
@@ -142,7 +176,7 @@ export interface FlightInput {
   roll: number;
   /**
    * The held direction across the leg (x right, y up) as the player sees it with either camera, each -1 to 1.
-   * The dodge and the gravity drive follow it. With nothing held a dodge goes up.
+   * The gravity drive follows it, and so does a dodge in the `screen` frame.
    */
   dirX: number;
   dirY: number;
@@ -150,6 +184,7 @@ export interface FlightInput {
   thrust: boolean;
   /** Pressed: spends a charge on a shove along the push direction, or ahead when nothing is held. */
   boost: boolean;
+  /** Pressed: spends the charge on a dodge the held way, or on a stall with no way held. */
   dodge: boolean;
 }
 
@@ -181,21 +216,41 @@ export interface FlightTuning {
   pitchDamping: number;
   yawDamping: number;
   rollDamping: number;
+  /** The share of the roll's damping that stays with the stick held right over. 1 is Rocket League's. */
+  rollDampingHeld: number;
   /** Scales top rate and torque together, for one slider. */
   turnScale: number;
   /** 0 to 1: how firmly a coasting ship stops drifting sideways. 0 is true momentum. */
   stabiliser: number;
-  /** Side velocity a dodge adds, cu/s, and seconds until the next one. */
-  dodgeSpeed: number;
-  dodgeSeconds: number;
+  dodgeFrame: DodgeFrame;
+  /** Side velocity that a dodge adds, and the most it first takes away of what opposes it, cu/s. */
+  dodgeKick: number;
+  dodgeCut: number;
+  /** A stick held less far than this, 0 to 1, has no direction: the press is a stall. */
+  dodgeMinStick: number;
+  /** The charge comes back after so many cu along the leg from where it was spent. 0: never. */
+  dodgeDistance: number;
+  /** A speed gate gives it back too. A belly skim always does. */
+  gateReset: boolean;
+  /** Boosts for a belly skim that finds the charge still there. */
+  skimBoosts: number;
   /** Seconds without harm at the start of a dodge. */
   dodgeSafeSeconds: number;
+  /** A stall lasts so many seconds from the press, and only waits for the first `stallDelay` of them. */
+  moveSeconds: number;
+  stallDelay: number;
+  /** The share of the side velocity that a stall leaves after each 1/120 s. */
+  stallFade: number;
   /** What a rock costs, in rapidity, its shove, cu/s, and seconds without harm after it. */
   hitW: number;
   hitShove: number;
   invulnSeconds: number;
-  /** Passing a rock this close, cu from its surface, readies the dodge. */
+  /**
+   * Passing a rock this close, cu from its surface, with the underside within `skimCone` degrees of facing it,
+   * is a belly skim.
+   */
   skimMargin: number;
+  skimCone: number;
   /** Rapidity for flying through a speed gate. */
   gateW: number;
   /** How near the ship must come to pick them up, cu. */

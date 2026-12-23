@@ -13,13 +13,13 @@ type FlightState = momentum.FlightState;
 const TUNING = {
   capacity: 220,
   /** Fire from the engines, opposite the nose. */
-  plume: { length: 7, width: 0.32, gain: 2.2, rate: 12, tail: 2.6, side: 1.1 },
+  plume: { length: 5.5, width: 0.2, gain: 2.2, rate: 12, tail: 2.6, side: 1.1 },
   /** Exhaust stays in space, so it shows how the push bends the path. */
   exhaust: { perSecond: 24, speed: 70, spread: 7, life: 0.6, size: 0.3, grow: 0.7 },
   /** A boost is one hard shove: a short, long and bright flame in the colour of its orbs. */
-  shove: { seconds: 0.35, length: 11, width: 0.55, gain: 4, sparks: 34, speed: 34, life: 0.45 },
+  shove: { seconds: 0.35, length: 8, width: 0.4, gain: 4, sparks: 34, speed: 34, life: 0.45 },
   /** A dodge throws a broad white jet out of the side that the ship leaves. */
-  dodge: { length: 9, width: 1.3, sparks: 30, speed: 80, cone: 0.45, life: 0.4 },
+  dodge: { length: 5.5, width: 0.55, sparks: 30, speed: 80, cone: 0.45, life: 0.4 },
   wisp: { look: 1800, size: 9, gain: 1.5 },
   /** The engine glows even when idle, so that front and back differ. */
   engine: { size: 1.7, idle: 0.35, full: 1.6 },
@@ -27,12 +27,12 @@ const TUNING = {
   /** Things to collect fade out this close to the ship, cu. */
   touch: 14,
   /**
-   * The stream that carries ship, rocks and rings between the stars. It rushes by at the cruise speed,
-   * far from the ship, also when the ship stands still among the rocks. `speed` is in cu/s at light speed.
+   * The stream that carries ship, rocks and rings between the stars rushes by like the banks of a river:
+   * faint and far out, so that nobody takes it for the ship's own motion. `speed`: cu/s at light speed.
    */
   wind: {
-    ...{ count: 44, near: 55, far: 190, span: 620, back: 240 },
-    ...{ speed: 900, length: 0.05, gain: 0.8, width: 0.16 },
+    ...{ count: 60, near: 300, far: 620, span: 1800, back: 700 },
+    ...{ speed: 1500, length: 0.05, gain: 0.45, width: 0.5 },
   },
   hit: { sparks: 40, speed: 60, life: 0.8 },
   pop: { sparks: 12, speed: 20, life: 0.4 },
@@ -115,7 +115,7 @@ export class FlightFx {
           break;
         case 'dodge':
           this.jet = 1;
-          this.jetAlong.set(e.x ?? 0, e.y ?? 1, 0).normalize();
+          this.jetAlong.set(e.x ?? 0, e.y ?? 1, -(e.z ?? 0)).normalize();
           this.thrown(pose);
           this.ring(pose, CORE, 7, 0.25);
           break;
@@ -130,7 +130,14 @@ export class FlightFx {
     }
   }
 
-  draw(leg: FlightLeg, s: FlightState, pose: FlightPose, time: number, dt: number): void {
+  draw(
+    leg: FlightLeg,
+    s: FlightState,
+    pose: FlightPose,
+    time: number,
+    dt: number,
+    rush: boolean,
+  ): void {
     const { plume, exhaust, engine, orb } = TUNING;
     const { sparks, side, lift, at } = this;
     const { push: nose, position } = pose;
@@ -201,7 +208,7 @@ export class FlightFx {
     const { wind } = TUNING;
     side.set(1, 0, 0);
     lift.set(0, 1, 0);
-    for (const { angle, radius, phase } of this.wind) {
+    for (const { angle, radius, phase } of rush ? this.wind : []) {
       const k = (((phase - this.travelled / wind.span) % 1) + 1) % 1;
       at.copy(position)
         .addScaledVector(side, Math.cos(angle) * radius)
