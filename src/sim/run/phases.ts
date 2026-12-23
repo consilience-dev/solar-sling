@@ -195,6 +195,8 @@ export function beginCruise(
   }
   const towed = Math.abs(run.exitBearing) > balance.run.maxExitBearing;
   run.phase = 'cruise';
+  const { boostRefillFlight = 1 } = balance.run;
+  refillBoost(run, boostRefillFlight);
   if (towed) {
     // Left pointing sideways, the ship would miss its destination and be towed twice.
     const goal = leg?.destinations.find((d) => d.nodeId === run.targetNodeId);
@@ -268,6 +270,11 @@ export function entryRapidity(run: RunState, balance: BalanceConfig): number {
   return Math.min(balance.run.maxW, run.w + tailwind);
 }
 
+/** Every stage starts with some boosts in hand, so spending them in the last one is never a mistake. */
+function refillBoost(run: RunState, least: number): void {
+  run.res.boost = Math.max(run.res.boost, Math.min(least, run.stats.maxBoost));
+}
+
 /**
  * Entry for the Transit sim. A ship without the right to choose gets the system's default lane, which is
  * `certificate.passThroughLanes[0]` (04-cruise §4), or the centre lane while there is no certificate.
@@ -283,6 +290,8 @@ export function beginTransit(
   requireSpec(run, spec, 'beginTransit');
   const taken = laneChoiceAllowed(run) ? lane : defaultLane;
   if (!spec.entryLanes[taken]) throw new Error(`run.beginTransit: no entry lane ${taken}`);
+  const { boostRefillSystem = 1 } = balance.run;
+  refillBoost(run, Math.ceil(boostRefillSystem * run.stats.maxBoost));
   return { lane: taken, w: entryRapidity(run, balance) };
 }
 

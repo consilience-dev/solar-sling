@@ -139,6 +139,25 @@ describe('map and Cruise', () => {
   });
 });
 
+describe('boosts', () => {
+  it('are full at every system and at least one in every flight, never more than fit', () => {
+    const map = makeMap();
+    const run = api.createRun(config(), B);
+    run.res.boost = 0;
+    api.beginTransit(run, makeSpec(0), 1, B);
+    expect(run.res.boost).toBe(run.stats.maxBoost);
+    for (const [left, expected] of [
+      [0, 1],
+      [2, 2],
+    ] as const) {
+      const flying = { ...run, phase: 'map' as const, res: { ...run.res, boost: left } };
+      api.chooseDestination(flying, map, 1);
+      api.beginCruise(flying, map, B);
+      expect(flying.res.boost).toBe(expected);
+    }
+  });
+});
+
 describe('Transit', () => {
   it('needs a good approach or the scanner to choose the lane', () => {
     const run = api.createRun(config(), B);
