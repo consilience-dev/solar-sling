@@ -1,9 +1,9 @@
 /** Helpers shared by the transit tests. Not part of the public API. */
 import type {
+  BalanceConfig,
   BodySpec,
   GameEvent,
   GameEventType,
-  ShipStats,
   SystemSpec,
   TransitInput,
   TransitState,
@@ -15,8 +15,25 @@ import { writeBodies } from './bodies';
 import { fxEmpty } from './fixtures';
 import { create, type SimState } from './state';
 import { step } from './step';
+import type { ReelStats } from './v7';
 
-export const BALANCE = DEFAULT_BALANCE;
+/**
+ * The default balance with the numbers pinned that the recorded flights depend on, so that the golden
+ * values change with the rules but not when someone tunes the game.
+ */
+const PINNED = {
+  start: { fuel: 60, snacks: 5, scrap: 0, exotic: 0, boost: 1, hull: 4 },
+  hunger: { transitRationsPerSecond: 0.002, starveMode: 'death' as const },
+  transit: { steerFuelPerSecond: 12, reelAuto: 0.3, reelK: 0.5, windK: 0.1 },
+};
+export const BALANCE: BalanceConfig = {
+  ...DEFAULT_BALANCE,
+  run: { ...DEFAULT_BALANCE.run, startW: 0.6, start: PINNED.start },
+  hunger: { ...DEFAULT_BALANCE.hunger, ...PINNED.hunger },
+  transit: { ...DEFAULT_BALANCE.transit, ...PINNED.transit },
+};
+/** Ship stats for tests that need a plain circle: the line neither reels in nor pays out. */
+export const LOCKED = { reelMul: 0 };
 export const COAST: TransitInput = { anchor: false, steer: 0, boost: false };
 export const HOLD: TransitInput = { anchor: true, steer: 0, boost: false };
 export const BOOST: TransitInput = { anchor: false, steer: 0, boost: true };
@@ -24,7 +41,7 @@ export const BOOST: TransitInput = { anchor: false, steer: 0, boost: true };
 export function launch(
   spec: SystemSpec,
   lane = 1,
-  stats: Partial<ShipStats> = {},
+  stats: Partial<ReelStats> = {},
   w = BALANCE.run.startW,
 ): SimState {
   const ship = { ...BALANCE.ship, ...stats };
