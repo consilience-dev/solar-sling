@@ -26,6 +26,8 @@ const TUNING = {
   /** Seconds the stars are shown between two systems. */
   between: 2,
   mostLight: 0.46,
+  /** A smaller loss of rapidity than this is not worth a number. */
+  felt: 0.02,
   /** How far above the held world's edge its gain is written, as a share of the height. */
   gainLift: 0.045,
   /** Out of the gate past the last rung, before the card that says so. */
@@ -37,12 +39,19 @@ const TUNING = {
   /** The boost flame burns this long after a press, s. */
   flame: 0.25,
   /** The names of the arcs and the prompt, in ship radii from the ship. */
-  arcName: 2.1,
+  arcName: 2.6,
   prompt: 3.4,
+  /** Where the tour shows the wall, rad from the gate. */
+  wallAt: 1.7,
   /** Lights of the tour, as shares of the picture's height. */
   light: { gate: 0.11, wall: 0.13, ship: 0.09 },
-  /** Room between a mark at the edge and its word, as a share of the height. */
-  markName: 0.035,
+  /** From the ship to "YOU" beside it, in shares of the width and of the height. */
+  you: [0.038, 0.014] as const,
+  /** From the gate's mark at the edge to its word, as a share of the height. */
+  gateName: 0.035,
+  hotName: 0.24,
+  /** The word WALL stands this far along the wall from where the ship is, as a share of the height. */
+  wallName: 0.2,
   /** Worlds marked at the edge at a time. */
   marks: 2,
   /** After the look around, time comes up to speed over this long. */
@@ -406,7 +415,9 @@ export class App {
         sound.hit();
         this.input.rumble(1, 1, 320);
         hud.hit();
-        hud.popBeside('loss', formatChange(c.from, c.to), at);
+        // At the slowest there is no speed left to lose.
+        if (c.from - c.to > TUNING.felt) hud.popBeside('loss', formatChange(c.from, c.to), at);
+        else if (c.hull) hud.popBeside('loss', 'HULL -1', at);
         this.hitStop = TUNING.hitStop;
         break;
       case 'pickup':
@@ -532,8 +543,8 @@ export class App {
           ask = { text: 'BOOST', key: names.boost };
       } else if (this.inReach()) {
         if (isHome) ask = { text: 'HOLD', key: names.hold };
-      } else if (this.has('fuel') && !this.hasSteered && !f.course.isGood) {
-        ask = { text: 'STEER', key: names.steer };
+      } else if (f.curr.stun <= 0 && f.fuel.level > 0 && !this.hasSteered && !f.course.isGood) {
+        if (this.has('fuel')) ask = { text: 'STEER', key: names.steer };
       }
     }
     const at = this.shipAt();
@@ -544,10 +555,12 @@ export class App {
   private marked(): number[] {
     const { frame } = this.o.scene;
     if (!frame || !this.cards.options.hasMarkers) return [];
-    const { x, y } = this.flight.curr;
+    const { flight } = this;
+    const worlds = flight.worlds();
+    // In a hold from the held world, so that the marks stand as still as the picture.
+    const { x, y } = flight.isHeld ? worlds[flight.curr.tBody]! : flight.curr;
     const away = (w: { x: number; y: number }) => Math.hypot(w.x - x, w.y - y);
-    return this.flight
-      .worlds()
+    return worlds
       .filter((w) => !w.isSpent && edgePlace(frame, w.x, w.y))
       .sort((a, b) => away(a) - away(b))
       .slice(0, TUNING.marks)
@@ -613,8 +626,9 @@ export class App {
       case 'ship':
         return { ...this.shipAt(), r: TUNING.light.ship };
       case 'wall': {
-        // A stretch of it far from the gate.
-        const angle = flight.gate.bearing + 2;
+        // A stretch of it far from the gate, on the side where the ship is not.
+        const side = Math.sin(Math.atan2(curr.x, curr.y) - flight.gate.bearing) > 0 ? -1 : 1;
+        const angle = flight.gate.bearing + side * TUNING.wallAt;
         const r = spec.radius;
         return placed(
           r * Math.sin(angle),
@@ -689,7 +703,12 @@ export class App {
       const at = this.circle(spot);
       if (at) out.push({ id: `all-${kind}`, label, kind, x: at.x, y: at.y - at.r * lift });
     };
-    add('you', 'YOU', 'ship', 0.6);
+    const stop = this.guide.active;
+    if (stop !== 'fuelArc' && stop !== 'boostArc') {
+      const { x, y } = this.shipAt();
+      const [dx, dy] = TUNING.you;
+      out.push({ id: 'all-you', label: 'YOU', kind: 'you', x: x + dx, y: y + dy });
+    }
     add('world', 'WORLD', 'world');
     add('hot', 'HOT', 'star');
     add('gate', `GATE to ${flight.gate.name}`, 'gate', -0.85);
@@ -710,14 +729,17 @@ export class App {
       if (at) out.push({ id: kind, label, kind, x: at.x, y: at.y - lift });
     };
     const star = this.circle('star');
-    add('hot', 'HOT', star, (star?.r ?? 0) * 0.8);
+    // Its word stays on it while its top is out of the picture.
+    if (star && star.y + star.r > TUNING.hotName)
+      add('hot', 'HOT', { x: star.x, y: Math.max(TUNING.hotName, star.y - star.r * 0.8) });
     if (this.has('rocks')) add('rock', 'ROCKS', this.rockSpot(), 0.03);
     const { x, y } = f.gateAt;
     const edge = edgePlace(frame, x, y);
     const gate = this.circle('gate');
     if (edge && this.cards.options.hasMarkers) {
       const at = o.scene.project(edge.x, edge.y);
-      add('gate', 'GATE', at, edge.angle < 0 ? TUNING.markName : -2 * TUNING.markName);
+      // Under the mark, or over it at the bottom of the picture.
+      add('gate', 'GATE', at, edge.angle < 0 ? TUNING.gateName : -2 * TUNING.gateName);
     } else add('gate', 'GATE', gate, gate?.r);
     if (this.has('wall')) add('wall', 'WALL', this.wallSpot(), -0.03);
     if (!f.hold && this.has('fuel')) add('drop', 'FUEL', this.circle('drops'), 0.04);
@@ -733,7 +755,11 @@ export class App {
   /** The wall where it is nearest to the ship, unless that is the gate. */
   private wallSpot(): { x: number; y: number } | null {
     const { curr, gate, spec } = this.flight;
-    const bearing = Math.atan2(curr.x, curr.y);
+    const { frame } = this.o.scene;
+    // Beside the ship's own place, so that a hit does not cover the word.
+    const along = (TUNING.wallName * (frame?.viewHeight ?? 0)) / spec.radius;
+    const ship = Math.atan2(curr.x, curr.y);
+    const bearing = ship + (Math.sin(ship - gate.bearing) > 0 ? along : -along);
     if (Math.cos(bearing - gate.bearing) > Math.cos(gate.half * 1.5)) return null;
     return this.o.scene.project(spec.radius * Math.sin(bearing), spec.radius * Math.cos(bearing));
   }

@@ -671,8 +671,8 @@ kbd {
   transform: translateY(-50%);
 }
 .aside .card {
-  width: calc(330 * var(--u));
-  padding: calc(22 * var(--u));
+  width: calc(290 * var(--u));
+  padding: calc(20 * var(--u));
 }
 .choices {
   display: flex;

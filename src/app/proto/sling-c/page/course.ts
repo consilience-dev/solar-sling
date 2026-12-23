@@ -7,7 +7,7 @@ const TUNING = {
   /** World seconds looked ahead, and ticks between two points. */
   seconds: 9,
   stride: 5,
-  /** The line ends this deep inside the ring it leads to, as a share of its radius. */
+  /** The line ends this deep inside the ring it leads to, as a share of its radius, or where it is nearest to its middle. */
   depth: 0.55,
 };
 
@@ -30,11 +30,15 @@ export class Course {
     this.goal = s.mode === ShipMode.Tethered ? s.hold.leadsTo : leadsTo(s, s.w, s.bearing);
     this.count = predict(s, TUNING.seconds, TUNING.stride, this.points);
     if (typeof this.goal !== 'number') return;
-    const reach = TUNING.depth * (spec.bodies[this.goal]!.anchor?.ringRadius ?? 0);
+    const ring = spec.bodies[this.goal]!.anchor?.ringRadius ?? 0;
+    let nearest = ring;
     for (let k = 0; k < this.count; k++) {
       bodyState(spec, this.goal, s.t + (k + 1) * TUNING.stride * DT, at);
       const d = Math.hypot(this.points[2 * k]! - at.x, this.points[2 * k + 1]! - at.y);
-      if (d <= reach) this.count = k + 1;
+      // Past its nearest point it would leave the ring on the other side.
+      if (d > nearest && nearest < ring) this.count = k;
+      else if (d <= TUNING.depth * ring) this.count = k + 1;
+      nearest = Math.min(nearest, d);
     }
   }
 }
