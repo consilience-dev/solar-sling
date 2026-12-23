@@ -4,6 +4,7 @@ import { momentum } from '@/sim';
 import { courseFor, type Flight, gaugesOf, HULL, spentOf, toModel } from './adapter';
 import { Hud } from './hud';
 import { aim, Controls, type Engine, type Held, noHands, nothingHeld } from './input';
+import { openRealView } from './real-view';
 import type { FlightReport } from './results';
 import { SketchView } from './sketch-view';
 import { Sound } from './sound';
@@ -33,6 +34,8 @@ const TUNING = {
    * (10:27 UTC). It is offered only when the page's address ends in one of these.
    */
   bothEngines: ['#engines', '#manual'],
+  /** With this ending to its address the page draws the plain sketch, as it does where WebGL is missing. */
+  sketch: '#sketch',
 };
 
 const ENGINE_TOAST: Record<Engine, string> = {
@@ -42,10 +45,25 @@ const ENGINE_TOAST: Record<Engine, string> = {
 
 const share = (w: number): number => Math.tanh(w);
 
+/** A list of what is taken that belongs to the copy, so that the picture can tell what a tick changed. */
+function ownList<T extends { length: number; set(from: T): void; slice(): T }>(
+  mine: T,
+  theirs: T,
+): T {
+  if (mine === theirs || mine.length !== theirs.length) return theirs.slice();
+  mine.set(theirs);
+  return mine;
+}
+
 /** A copy of the state that the model will not touch, for drawing between two ticks. */
 function copyState(into: Flight, from: Readonly<Flight>): void {
   const { nose, up, right, push } = into;
+  const taken = [into.wispTaken, into.orbTaken, into.gateTaken, into.rockHit] as const;
   Object.assign(into, from);
+  into.wispTaken = ownList(taken[0], from.wispTaken);
+  into.orbTaken = ownList(taken[1], from.orbTaken);
+  into.gateTaken = ownList(taken[2], from.gateTaken);
+  into.rockHit = ownList(taken[3], from.rockHit);
   for (let i = 0; i < 3; i++) {
     nose[i] = from.nose[i]!;
     up[i] = from.up[i]!;
@@ -61,7 +79,12 @@ function copyState(into: Flight, from: Readonly<Flight>): void {
 class Page {
   private readonly controls: Controls;
   private readonly hud: Hud;
-  private readonly view: FlightView;
+  /** A course is being built: nothing flies until its picture is there. */
+  private loading = false;
+  /** Seconds since the last frame that was drawn. */
+  private undrawn = 0;
+  /** How many of the waiting events the sound has had. */
+  private heard = 0;
   private readonly sound = new Sound();
   private readonly bothEngines = TUNING.bothEngines.includes(window.location.hash);
   private settings: Settings = loadSettings();
@@ -86,10 +109,12 @@ class Page {
   private frameSum = 0;
   private frameWorst = 0;
 
-  constructor(viewHost: HTMLElement, hudRoot: HTMLElement) {
+  constructor(
+    private readonly view: FlightView,
+    hudRoot: HTMLElement,
+  ) {
     if (!this.bothEngines) this.settings.engine = 'rocket';
     this.controls = new Controls();
-    this.view = new SketchView(viewHost);
     this.hud = new Hud(
       hudRoot,
       this.settings,
@@ -133,9 +158,16 @@ class Page {
     this.hud.showStart(this.settings.engine);
   }
 
+  /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
     const leg = courseFor(this.seed, this.settings.rocks);
-    this.view.load(leg);
+    this.loading = true;
+    this.view
+      .load(leg)
+      .catch((error) => console.error('The course could not be drawn.', error))
+      .finally(() => {
+        this.loading = false;
+      });
     return momentum.createFlight(leg, TUNING.entryW, this.tuning);
   }
 
@@ -224,14 +256,17 @@ class Page {
     this.pointing[this.settings.engine] += TUNING.step;
   }
 
-  /** Advances by `dt` real seconds and draws. `now` is the page's clock in seconds. */
-  frame(dt: number, now: number): void {
+  /**
+   * Advances by `dt` real seconds and draws. `now` is the page's clock in seconds. A check that only wants
+   * the last frame of many passes `draw` as false for the others.
+   */
+  frame(dt: number, now: number, draw = true): void {
     this.command(now);
     if (!this.flying) this.controls.read(this.held);
     if (this.controls.controllerJoined()) this.hud.toast('Controller connected', now);
     const s = this.flight;
     this.hud.showPause(this.paused);
-    if (this.flying && !this.paused && s.outcome === null) {
+    if (this.flying && !this.paused && !this.loading && s.outcome === null) {
       this.carry += Math.min(dt, TUNING.longestFrame);
       while (this.carry >= TUNING.step && s.outcome === null) {
         this.tick();
@@ -245,10 +280,20 @@ class Page {
       this.endedFor += dt;
       if (this.endedFor >= TUNING.cardDelay) this.finish();
     }
-    const between = s.outcome === null ? this.carry / TUNING.step : 1;
-    this.view.update(this.prev, s, between, this.events, gaugesOf(s, this.gauges));
-    this.sound.frame(s, this.events, 0);
-    this.events.length = 0;
+    // Events wait for the next frame that is drawn, but each is heard once.
+    this.sound.frame(s, this.heard > 0 ? this.events.slice(this.heard) : this.events, 0);
+    this.heard = this.events.length;
+    this.undrawn += dt;
+    if (draw && !this.loading) {
+      const alpha = s.outcome === null ? this.carry / TUNING.step : 1;
+      const frame = { alpha, dt: this.undrawn, time: now };
+      this.view.update(this.prev, s, frame, this.events, gaugesOf(s, this.gauges));
+      this.undrawn = 0;
+    }
+    if (draw) {
+      this.events.length = 0;
+      this.heard = 0;
+    }
     this.hud.update(
       {
         speed: share(s.w),
@@ -333,17 +378,32 @@ class Page {
 const viewHost = document.querySelector<HTMLElement>('#view');
 const hudRoot = document.querySelector<HTMLElement>('#hud');
 if (!viewHost || !hudRoot) throw new Error('The page is missing #view or #hud');
-const page = new Page(viewHost, hudRoot);
+
+/** The game's own renderer, or the plain sketch where there is no WebGL or the address asks for it. */
+async function openView(host: HTMLElement): Promise<FlightView> {
+  if (window.location.hash !== TUNING.sketch) {
+    try {
+      return await openRealView(host);
+    } catch (error) {
+      console.warn('The full picture could not start, so the sketch is drawn instead.', error);
+    }
+  }
+  return new SketchView(host);
+}
+
+const page = new Page(await openView(viewHost), hudRoot);
 
 if (window.location.hash === '#manual') {
   // No loop of its own: a check steps the clock and looks at single frames.
   let now = 0;
   Object.assign(window, {
     __proto: {
-      advance(seconds: number, frameSeconds = 1 / 60): void {
+      /** Flies on for `seconds` and draws only every `every`th frame and the last one. */
+      advance(seconds: number, frameSeconds = 1 / 60, every = 1): void {
+        let n = 0;
         for (let left = seconds; left > 1e-9; left -= frameSeconds) {
           now += frameSeconds;
-          page.frame(frameSeconds, now);
+          page.frame(frameSeconds, now, left - frameSeconds <= 1e-9 || ++n % every === 0);
         }
       },
       brief: () => page.brief(),

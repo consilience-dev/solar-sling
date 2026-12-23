@@ -1,3 +1,4 @@
+import type { FrameInfo } from '@/contracts';
 import type { momentum } from '@/sim';
 import type { CameraMode } from './tune';
 
@@ -11,12 +12,16 @@ export interface Gauges {
 
 /** What the page asks of a picture of the flight. The real view and the sketch both answer to it. */
 export interface FlightView {
-  load(leg: momentum.FlightLeg): void;
-  /** Draws one frame between two ticks of the model; `frame` is the share of the way from `prev` to `curr`. */
+  /** Builds the picture of a course. Also for a restart. */
+  load(leg: momentum.FlightLeg): Promise<void>;
+  /**
+   * Draws one frame between two ticks of the model; `frame.alpha` is the share of the way from `prev` to
+   * `curr`. `events` holds those of every tick since the frame before.
+   */
   update(
     prev: Readonly<momentum.FlightState>,
     curr: Readonly<momentum.FlightState>,
-    frame: number,
+    frame: Readonly<FrameInfo>,
     events: readonly momentum.FlightEvent[],
     gauges: Readonly<Gauges>,
   ): void;

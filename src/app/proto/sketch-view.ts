@@ -1,3 +1,4 @@
+import type { FrameInfo } from '@/contracts';
 import { SHIP_RADIUS_CU } from '@/contracts/units';
 import type { momentum } from '@/sim';
 import type { CameraMode } from './tune';
@@ -118,10 +119,11 @@ export class SketchView implements FlightView {
     this.resize();
   }
 
-  load(leg: momentum.FlightLeg): void {
+  load(leg: momentum.FlightLeg): Promise<void> {
     this.leg = leg;
     this.side = [0, 0];
     this.lastTime = 0;
+    return Promise.resolve();
   }
 
   setCamera(mode: CameraMode): void {
@@ -148,7 +150,7 @@ export class SketchView implements FlightView {
   update(
     prev: State,
     curr: State,
-    frame: number,
+    { alpha: frame }: Readonly<FrameInfo>,
     _events: readonly momentum.FlightEvent[],
     gauges: Readonly<Gauges>,
   ): void {
