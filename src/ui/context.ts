@@ -9,11 +9,13 @@ export type Overlay = 'settings' | 'codex';
 export interface UiContextValue {
   store: UiStore;
   overlay: Signal<Overlay | null>;
+  /** Moves focus into the top screen. Screens call it when they appear. */
+  syncFocus(): void;
 }
 
 export const UiContext = createContext<UiContextValue | null>(null);
 
-function useUi(): UiContextValue {
+export function useUi(): UiContextValue {
   const ui = useContext(UiContext);
   if (!ui) throw new Error('UI components must be rendered inside <App>');
   return ui;

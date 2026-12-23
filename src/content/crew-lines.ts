@@ -13,7 +13,7 @@ const SPEAKER: Record<Line[0], Speaker> = { Z: 'pilot', M: 'navigator', B: 'hung
 export const COMMON_LINES: Record<BarkTrigger, readonly Line[]> = {
   runStart: [
     ['Z', 'Seatbelts on. Next stop, the middle of everything.'],
-    ['M', 'About twenty-six thousand light-years to go. I packed a book.'],
+    ['M', 'Nearly twenty-seven thousand light-years to go. I packed a book.'],
     ['B', 'I had breakfast twice, to be safe. I am no longer safe.'],
     ['Z', 'The Doggy Bag is fuelled, polished and almost entirely legal.'],
     ['M', 'Course set for the A-star Diner. Please do not improve it.'],

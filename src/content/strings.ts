@@ -146,6 +146,9 @@ export const UI = {
   },
   upgrade: {
     title: 'Pick one',
+    /** Heading at a snack kiosk, where several purchases are allowed. */
+    kioskTitle: 'Buy what you like',
+    kioskLeave: 'Back on the road',
     subtitle: 'All parts previously owned. Some previously orbited.',
     level: 'Level {n}',
     maxed: 'Fully upgraded',
@@ -299,7 +302,7 @@ export interface PerkText extends NamedText {
 export const PERKS: readonly PerkText[] = [
   {
     id: 'secondBreakfast',
-    name: 'Second Breakfast',
+    name: 'Breakfast Again',
     description: 'Two rations now, and a little more room for snacks.',
   },
   {
