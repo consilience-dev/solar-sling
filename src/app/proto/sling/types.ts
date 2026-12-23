@@ -140,6 +140,9 @@ export interface HoldState {
   used: boolean;
   /** True from MAX on. */
   full: boolean;
+  /** Real seconds until the line snaps, and from grab to snap. A boost shortens both. */
+  left: number;
+  length: number;
   /** Rapidity that boosts have added to the promise. */
   kick: number;
   /** Length of the line and turns per second at the grab. */

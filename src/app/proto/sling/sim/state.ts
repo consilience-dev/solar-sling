@@ -15,6 +15,8 @@ const NO_HOLD: HoldState = {
   windowAngle: 0,
   used: false,
   full: false,
+  left: 0,
+  length: 0,
   kick: 0,
   startRadius: 0,
   startTurns: 0,
