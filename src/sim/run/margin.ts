@@ -100,6 +100,8 @@ export function withDoggyBag(
 }
 
 /**
+ * Run the lifeline rule (`applyLifeline`) before this, so that the map already holds its lifeline.
+ *
  * Next-layer nodes that even perfect flying cannot leave alive: the leg there, an ace Transit, then the
  * cheapest leg onward. Lifelines, kiosks and the finale are always open. The lifeline rule leaves one of
  * them in every doomed layer. Should it be missing, nothing is closed, because a map without a choice
