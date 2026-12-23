@@ -38,7 +38,7 @@ function planet(
 }
 
 /** A small system by hand, with one of everything the chart can draw. */
-function mockSystem(isFinale: boolean): SystemSpec {
+function mockSystem(isFinale: boolean, centre: number): SystemSpec {
   const star: Partial<BodySpec> = {
     kind: 'star',
     name: 'Halcyon',
@@ -65,7 +65,7 @@ function mockSystem(isFinale: boolean): SystemSpec {
     bodies: isFinale ? bodies : bodies.slice(0, 5),
     entryLanes: [
       { offset: -150, label: 'port' },
-      { offset: 0, label: 'centre' },
+      { offset: centre, label: 'centre' },
       { offset: 150, label: 'starboard' },
     ],
     exitBearings: isFinale ? [] : [-0.5, 0.1, 0.7],
@@ -73,16 +73,17 @@ function mockSystem(isFinale: boolean): SystemSpec {
   } as unknown as SystemSpec;
 }
 
-const preview = (isFinale: boolean, layer: number) => (store: UiStore) => {
+const preview = (isFinale: boolean, layer: number, centre: number) => (store: UiStore) => {
   const { data, mode, choosingLane } = store;
   const run = data.value.run && { ...data.value.run, layer };
-  data.value = { ...data.value, run, nextSystem: mockSystem(isFinale) };
+  data.value = { ...data.value, run, nextSystem: mockSystem(isFinale, centre) };
   mode.value = isFinale ? 'finale' : 'transit';
   if (choosingLane) choosingLane.value = true;
   return undefined;
 };
 
 export const ARRIVAL_PREVIEWS = {
-  arrival: preview(false, 0),
-  'arrival-finale': preview(true, 9),
+  arrival: preview(false, 0, 50),
+  'arrival-risky': preview(false, 3, 0),
+  'arrival-finale': preview(true, 9, 60),
 };

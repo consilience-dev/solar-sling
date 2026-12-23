@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { OrbitSpec } from '@/contracts';
-import { CHART, type ChartBody, type ChartSystem, layOut, nameTags, orbitStart } from './chart';
+import { C_SU, type OrbitSpec } from '@/contracts';
+import {
+  CHART,
+  type ChartBody,
+  type ChartSystem,
+  defaultLane,
+  layOut,
+  nameTags,
+  orbitStart,
+} from './chart';
 
 const orbit = (extras: Partial<OrbitSpec> = {}): OrbitSpec => ({
   a: 100,
@@ -11,6 +19,8 @@ const orbit = (extras: Partial<OrbitSpec> = {}): OrbitSpec => ({
   dir: 1,
   ...extras,
 });
+/** Rapidity of the ship on arrival. */
+const W = 0.6;
 const star: ChartBody = {
   kind: 'star',
   name: 'Sol',
@@ -76,6 +86,7 @@ describe('the arrival chart', () => {
         planet('b', 0, orbit({ a: 200, meanAnomaly0: Math.PI / 2 })),
         planet('b I', 1, orbit({ a: 40 })),
       ]),
+      W,
     );
     const scale = CHART.rim / 400;
     const [sun, b, moon] = chart.bodies;
@@ -87,7 +98,7 @@ describe('the arrival chart', () => {
   });
 
   it('lists the lanes left to right and keeps the index the game asks for', () => {
-    const { lanes } = layOut(system([star]));
+    const { lanes } = layOut(system([star]), W);
     expect(lanes.map((l) => l.label)).toEqual(['port', 'centre', 'starboard']);
     expect(lanes.map((l) => l.index)).toEqual([2, 0, 1]);
     // Each starts on the rim at the bottom and runs upward.
@@ -99,7 +110,7 @@ describe('the arrival chart', () => {
   });
 
   it('puts a way out dead ahead at the top of the rim', () => {
-    const { exits } = layOut(system([star]));
+    const { exits } = layOut(system([star]), W);
     expect(exits[0]!.x).toBeCloseTo(0, 9);
     expect(exits[0]!.y).toBeCloseTo(-CHART.rim, 9);
     expect(exits[1]!.x).toBeCloseTo(CHART.rim, 9);
@@ -108,6 +119,7 @@ describe('the arrival chart', () => {
   it('keeps small worlds visible and leaves out orbits too tight to draw', () => {
     const chart = layOut(
       system([star, planet('b', 0, orbit({ a: 200 })), planet('m', 1, orbit({ a: 10 }))]),
+      W,
     );
     expect(chart.bodies[1]!.r).toBeGreaterThanOrEqual(6);
     expect(chart.orbits).toHaveLength(1);
@@ -122,7 +134,7 @@ describe('the arrival chart', () => {
       name: 'Halcyon',
       dock: { body: 9, radius: 10, maxRelBeta: 0.1, holdSeconds: 2 },
     };
-    const chart = layOut(spec);
+    const chart = layOut(spec, W);
     const tags = nameTags(chart, spec);
     expect(tags[0]!.text).toBe('8');
     expect(tags.length).toBeGreaterThan(2);
@@ -130,5 +142,33 @@ describe('the arrival chart', () => {
     for (const { x, y } of tags) {
       for (const b of chart.bodies) expect(Math.hypot(b.x - x, b.y - y)).toBeGreaterThan(b.r);
     }
+  });
+
+  it('marks a lane through the star or its heat, and offers a clear one first', () => {
+    const hot: ChartBody = { ...star, heat: { radius: 60, rate: 1 } };
+    const lanes = (centre: number, port: number, sun = hot) => {
+      const spec = system([sun]);
+      spec.entryLanes = [
+        { offset: port, label: 'port' },
+        { offset: centre, label: 'centre' },
+      ];
+      const chart = layOut(spec, W);
+      return [chart.lanes.filter((l) => l.isRisky).map((l) => l.label), defaultLane(chart)];
+    };
+    expect(lanes(70, -120)).toEqual([[], 1]);
+    expect(lanes(40, -120)).toEqual([['centre'], 0]);
+    expect(lanes(40, -120, star)).toEqual([[], 1]);
+    // Nothing better to offer.
+    expect(lanes(0, -30)).toEqual([['port', 'centre'], 1]);
+  });
+
+  it('follows a sun that moves, and marks the lane where the ship would meet it', () => {
+    // The ship is level with the centre after `radius / speed` seconds, when the sun has turned half a circle.
+    const seconds = 400 / (C_SU * Math.tanh(W));
+    const sun: ChartBody = { ...star, orbit: orbit({ a: 120, period: 2 * seconds }) };
+    const spec = system([sun]);
+    // It starts on the right. The ship meets it on the left.
+    const marked = layOut(spec, W).lanes.filter((l) => l.isRisky);
+    expect(marked.map((l) => l.label)).toEqual(['port']);
   });
 });

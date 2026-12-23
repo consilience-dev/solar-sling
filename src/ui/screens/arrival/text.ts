@@ -4,5 +4,7 @@ export const TEXT = {
   lanes: { port: 'Left lane', centre: 'Centre lane', starboard: 'Right lane' },
   first: 'Hold Space or the mouse button near a world to swing round it. Let go to fly off.',
   finale: 'Slow down and hold on to the diner until the ring fills. That is where the food is.',
+  hot: 'Into the star',
+  risky: 'This way leads straight into the star. Swing or steer aside before you get there.',
   other: 'Everything on this chart keeps moving once we cross the rim.',
 } as const;

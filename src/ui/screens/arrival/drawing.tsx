@@ -75,7 +75,7 @@ function Lane({ lane, isLit }: { lane: LaneLine; isLit: boolean }) {
   const size = isLit ? 9 : 5.5;
   const head = `M${x} ${y1 - size}L${x + size * 0.8} ${y1 + size * 0.7}H${x - size * 0.8}Z`;
   return (
-    <g class={`chart-lane ${isLit ? 'is-lit' : ''}`}>
+    <g class={`chart-lane ${isLit ? 'is-lit' : ''} ${lane.isRisky ? 'is-risky' : ''}`}>
       {isLit && <path class="chart-lane-ink" d={`M${x} ${y0}V${y1}`} />}
       <path class="chart-lane-line" d={`M${x} ${y0}V${y1}`} />
       <path class="chart-lane-head" d={head} />
