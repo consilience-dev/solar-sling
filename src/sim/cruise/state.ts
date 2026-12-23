@@ -56,6 +56,10 @@ export interface CruiseSimState extends CruiseState {
   _heavySteer: number;
   /** Clean rings per destination, in leg order. `cleanRings` shows only the chosen or reached one. */
   _cleanRings: Uint8Array;
+  /** One flag per hazard: this rock has paid its near miss. */
+  _grazed: Uint8Array;
+  /** Speed gained by near misses on this leg so far. */
+  _grazePaid: number;
   /** Current turn rates about the ship's up and right axes, rad/s. Public from contracts v7. */
   yawRate: number;
   pitchRate: number;
@@ -108,6 +112,8 @@ export function create(
     bestFlow: 0,
     _heavySteer: 0,
     _cleanRings: new Uint8Array(leg.destinations.length),
+    _grazed: new Uint8Array(leg.hazards.length),
+    _grazePaid: 0,
     yawRate: 0,
     pitchRate: 0,
     cleanRings: 0,
@@ -141,6 +147,7 @@ export function clone(s: CruiseState): CruiseState {
   const copy: CruiseSimState = {
     ...(s as CruiseSimState),
     _cleanRings: (s as CruiseSimState)._cleanRings.slice(),
+    _grazed: (s as CruiseSimState)._grazed.slice(),
     res: { ...s.res },
     collected: { ...s.collected },
     ringState: s.ringState.slice(),
@@ -162,10 +169,12 @@ export function copyInto(dst: CruiseState, src: CruiseState): void {
   if (dst === src) return;
   const { res, collected, ringState, pickupTaken, hazardFlag, events } = dst;
   const cleanRings = (dst as CruiseSimState)._cleanRings;
+  const grazed = (dst as CruiseSimState)._grazed;
   Object.assign(dst, src);
   dst.res = Object.assign(res, src.res);
   dst.collected = Object.assign(collected, src.collected);
   (dst as CruiseSimState)._cleanRings = copyBytes(cleanRings, (src as CruiseSimState)._cleanRings);
+  (dst as CruiseSimState)._grazed = copyBytes(grazed, (src as CruiseSimState)._grazed);
   dst.ringState = copyBytes(ringState, src.ringState);
   dst.pickupTaken = copyBytes(pickupTaken, src.pickupTaken);
   dst.hazardFlag = copyBytes(hazardFlag, src.hazardFlag);
@@ -237,6 +246,7 @@ export function hash(s: CruiseState): number {
     s.flowActive ? 1 : 0,
     s.bestFlow,
     (s as CruiseSimState)._heavySteer,
+    (s as CruiseSimState)._grazePaid,
     (s as CruiseSimState).yawRate,
     (s as CruiseSimState).pitchRate,
     s.cleanRings,
@@ -263,6 +273,7 @@ export function hash(s: CruiseState): number {
     h = hashNumber(h, s.collected[kind]);
   }
   h = hashBytes(h, (s as CruiseSimState)._cleanRings);
+  h = hashBytes(h, (s as CruiseSimState)._grazed);
   h = hashBytes(h, s.ringState);
   h = hashBytes(h, s.pickupTaken);
   h = hashBytes(h, s.hazardFlag);
