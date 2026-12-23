@@ -45,6 +45,7 @@ import { createFlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
 import { firstRing, isFree, ringAt } from './rings';
 import { TumblingShip } from './ship';
+import { Sling, type SlingState } from './sling';
 import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
@@ -52,8 +53,15 @@ import { BoostTrail } from './trail';
 type FlightEvent = momentum.FlightEvent;
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
-/** The keel as the model tells of it: its push in this step, cu/s², and how far it is open. Older rules have none. */
-type WithKeel = FlightState & { keel?: Readonly<momentum.Dir>; keelOpen?: number };
+/**
+ * What newer rules add: the keel's push in this step, cu/s², and how far it is open, and the anchor of the sling while
+ * its line holds.
+ */
+type Newer = FlightState & {
+  keel?: Readonly<momentum.Dir>;
+  keelOpen?: number;
+  sling?: Readonly<SlingState> | null;
+};
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
@@ -187,6 +195,7 @@ export function createFlightView(host: ViewHost): FlightView {
       field: new BellyField(ctx),
       dish: new StallDish(ctx),
       keel: new Keel(ctx),
+      sling: new Sling(ctx),
       banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
@@ -207,6 +216,7 @@ export function createFlightView(host: ViewHost): FlightView {
       made.field.object,
       made.dish.object,
       made.keel.object,
+      made.sling.object,
       made.rings.object,
       made.trail.object,
       ghosts.object,
@@ -233,6 +243,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.field.dispose();
     parts.dish.dispose();
     parts.keel.dispose();
+    parts.sling.dispose();
     parts.star?.dispose();
     parts.body?.dispose();
     parts.world?.dispose();
@@ -362,8 +373,9 @@ export function createFlightView(host: ViewHost): FlightView {
       hulls.update(pose.position, curr.fieldPress);
       field.update(pose, curr.fieldPress, dt);
       dish.update(pose, curr.stall, curr.gas);
-      const { keel = NO_PUSH, keelOpen = 0 } = curr as WithKeel;
+      const { keel = NO_PUSH, keelOpen = 0, sling = null } = curr as Newer;
       parts.keel.update(pose, keel, keelOpen, curr.gas, dt);
+      parts.sling.update(pose, sling, curr.gas, camera, dt);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);
@@ -389,6 +401,7 @@ export function createFlightView(host: ViewHost): FlightView {
       ahead.clear();
       approach.clear();
       parts?.keel.settle();
+      parts?.sling.clear();
       parts?.ship.settle();
       lock = skyW = null;
     },
