@@ -5,7 +5,7 @@ import { ARCHETYPE_IDS } from '@/contracts/galaxy';
 import type { SystemSpec } from '@/contracts/system';
 import type { TransitState } from '@/contracts/transit';
 import { transitSim } from '@/sim/transit';
-import { entryRapidities, passThroughLane } from './checks';
+import { entryRapidities, laneIsClear, passThroughLane } from './checks';
 import { ARCHETYPES, generateSystem, homeSystem } from './index';
 import { parEntryW } from './kit';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';

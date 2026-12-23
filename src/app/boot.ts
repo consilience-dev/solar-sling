@@ -11,6 +11,7 @@ import { Crew } from './crew';
 import { createFallbackChoices } from './debug/choices';
 import { reportError } from './debug/error-overlay';
 import { Game, runActions } from './game';
+import { generatedContent } from './generated';
 import { connectDevices } from './input/devices';
 import { InputSource } from './input/source';
 import { FixedLoop } from './loop';
@@ -52,7 +53,10 @@ export async function bootGame(
     balance,
     transit: transit.transitSim,
     cruise: cruise.cruiseSim,
-    content: fixtureContent(balance, options.layers),
+    // The browser test needs a map shorter than the generators make.
+    content: options.layers
+      ? fixtureContent(balance, options.layers)
+      : generatedContent(balance),
     views: screen.views,
     audio,
     input,
