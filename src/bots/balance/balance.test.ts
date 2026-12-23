@@ -73,6 +73,9 @@ describe('playRun', () => {
   it('ends a run that starves, repeats exactly, and differs for another profile', () => {
     const hungry = structuredClone(B);
     hungry.run.start.snacks = 0.4;
+    // Hunger is off by default, so this test turns it on, and starts slowly to make the flight long.
+    hungry.run.startW = 0.3;
+    hungry.difficulty.appetizer.starve = 'death';
     hungry.difficulty.appetizer.hungerMul = 6;
     hungry.difficulty.appetizer.startSnacksBonus = 0;
     const lost = playRun(config, PROFILES.good, content, hungry);
