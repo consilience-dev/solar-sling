@@ -1,0 +1,302 @@
+import '@/ui/fonts';
+import './proto.css';
+import { momentum } from '@/sim';
+import {
+  blankInput,
+  courseFor,
+  type Flight,
+  gaugesOf,
+  HULL,
+  isEmpty,
+  spentOf,
+  toModel,
+} from './adapter';
+import { Hud } from './hud';
+import { aim, Controls, type Engine, type Held, noHands, nothingHeld } from './input';
+import type { FlightReport } from './results';
+import { SketchView } from './sketch-view';
+import { applySettings, loadSettings, type Settings, saveSettings, sliderValues } from './tune';
+import type { FlightView, Gauges } from './view';
+
+const TUNING = {
+  /** The model's tick, real seconds. */
+  step: 1 / 120,
+  /** A frame longer than this is not caught up on, so a stall cannot fling the ship ahead, s. */
+  longestFrame: 0.1,
+  /** Rapidity at the start: 66% of light speed. */
+  entryW: 0.8,
+  firstSeed: 1,
+  /** Seconds the end of a flight is left on screen before the card comes up. */
+  cardDelay: 0.6,
+  /** Frames at the start of a flight that the frame-time figures leave out. */
+  warmFrames: 30,
+};
+
+const ENGINE_TOAST: Record<Engine, string> = {
+  rocket: 'Rocket League pointing: turn the nose, Space pushes along it',
+  drive: 'Gravity drive: W A S D push that way, Space pushes ahead',
+};
+
+const share = (w: number): number => Math.tanh(w);
+
+/** A copy of the state that the model will not touch, for drawing between two ticks. */
+function copyState(into: Flight, from: Readonly<Flight>): void {
+  const { nose, up, right } = into;
+  Object.assign(into, from);
+  for (let i = 0; i < 3; i++) {
+    nose[i] = from.nose[i]!;
+    up[i] = from.up[i]!;
+    right[i] = from.right[i]!;
+  }
+  into.nose = nose;
+  into.up = up;
+  into.right = right;
+}
+
+class Page {
+  private readonly controls: Controls;
+  private readonly hud: Hud;
+  private readonly view: FlightView;
+  private settings: Settings = loadSettings();
+  private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING };
+  private seed = TUNING.firstSeed;
+  private flight: Flight;
+  private readonly prev: Flight;
+  private readonly held: Held = nothingHeld();
+  private readonly hands = noHands();
+  private readonly input = blankInput();
+  private readonly gauges: Gauges = { fuel: 1, boosts: 0 };
+  private readonly events: momentum.FlightEvent[] = [];
+  private carry = 0;
+  private flying = false;
+  private endedFor = 0;
+  private showFrames = false;
+  private emptySeconds = 0;
+  private pointing: Record<Engine, number> = { rocket: 0, drive: 0 };
+  private frames = 0;
+  private frameSum = 0;
+  private frameWorst = 0;
+
+  constructor(viewHost: HTMLElement, hudRoot: HTMLElement) {
+    this.controls = new Controls(viewHost);
+    this.view = new SketchView(viewHost);
+    this.hud = new Hud(hudRoot, this.settings, {
+      start: () => this.begin(),
+      again: () => this.restart(this.seed),
+      next: () => this.restart(this.seed + 1),
+      change: (settings) => this.change(settings),
+    });
+    applySettings(this.settings, this.tuning);
+    this.flight = this.newFlight();
+    this.prev = { ...this.flight, nose: [0, 0, 1], up: [0, 1, 0], right: [1, 0, 0] };
+    copyState(this.prev, this.flight);
+    this.view.setCamera(this.settings.camera);
+    window.addEventListener('resize', () => this.view.resize());
+    this.hud.showStart(this.settings.engine);
+  }
+
+  private newFlight(): Flight {
+    const leg = courseFor(this.seed, this.settings.rocks);
+    this.view.load(leg);
+    return momentum.createFlight(leg, TUNING.entryW, this.tuning);
+  }
+
+  private begin(): void {
+    this.hud.hideCard();
+    this.controls.release();
+    this.flying = true;
+  }
+
+  private restart(seed: number): void {
+    this.seed = seed;
+    this.flight = this.newFlight();
+    copyState(this.prev, this.flight);
+    this.carry = 0;
+    this.endedFor = 0;
+    this.emptySeconds = 0;
+    this.pointing = { rocket: 0, drive: 0 };
+    this.frames = 0;
+    this.frameSum = 0;
+    this.frameWorst = 0;
+    this.hud.resetLadder();
+    this.begin();
+  }
+
+  private change(settings: Settings): void {
+    this.settings = settings;
+    applySettings(settings, this.tuning);
+    this.view.setCamera(settings.camera);
+    saveSettings(settings);
+  }
+
+  private command(now: number): void {
+    for (const command of this.controls.commands()) {
+      if (command === 'tune') this.hud.togglePanel();
+      else if (command === 'frames') this.showFrames = !this.showFrames;
+      else if (this.hud.cardUp) {
+        // With a card up, R and Enter start or restart, N takes the next course.
+        if (command === 'again') this.flight.seconds > 0 ? this.restart(this.seed) : this.begin();
+        else if (command === 'next') this.restart(this.seed + 1);
+      } else if (command === 'again') this.restart(this.seed);
+      else if (command === 'next') this.restart(this.seed + 1);
+      else if (command === 'camera') {
+        this.change({ ...this.settings, camera: this.settings.camera === 'target' ? 'ship' : 'target' });
+        this.hud.setSettings(this.settings);
+        this.hud.toast(this.settings.camera === 'target' ? 'Camera on the gate' : 'Camera behind the ship', now);
+      } else if (command === 'engine') {
+        this.change({ ...this.settings, engine: this.settings.engine === 'rocket' ? 'drive' : 'rocket' });
+        this.hud.setSettings(this.settings);
+        this.hud.toast(ENGINE_TOAST[this.settings.engine], now);
+      }
+    }
+  }
+
+  /** One tick of the model with whatever is held right now. */
+  private tick(): void {
+    const s = this.flight;
+    copyState(this.prev, s);
+    this.controls.read(this.held);
+    aim(
+      this.held,
+      {
+        engine: this.settings.engine,
+        invertPitch: this.settings.invertPitch,
+        cameraRight: this.view.cameraRight(),
+        cameraUp: this.view.cameraUp(),
+      },
+      this.hands,
+    );
+    momentum.stepFlight(s, toModel(this.hands, this.input), TUNING.step);
+    for (const event of s.events) this.events.push(event);
+    if (isEmpty(s, this.hands)) this.emptySeconds += TUNING.step;
+    this.pointing[this.settings.engine] += TUNING.step;
+  }
+
+  /** Advances by `dt` real seconds and draws. `now` is the page's clock in seconds. */
+  frame(dt: number, now: number): void {
+    this.command(now);
+    const s = this.flight;
+    if (this.flying && s.outcome === null) {
+      this.carry += Math.min(dt, TUNING.longestFrame);
+      while (this.carry >= TUNING.step && s.outcome === null) {
+        this.tick();
+        this.carry -= TUNING.step;
+      }
+      if (++this.frames > TUNING.warmFrames) {
+        this.frameSum += dt * 1000;
+        this.frameWorst = Math.max(this.frameWorst, dt * 1000);
+      }
+    } else if (s.outcome !== null && !this.hud.cardUp) {
+      this.endedFor += dt;
+      if (this.endedFor >= TUNING.cardDelay) this.finish();
+    }
+    const between = s.outcome === null ? this.carry / TUNING.step : 1;
+    this.view.update(this.prev, s, between, this.events, gaugesOf(s, this.gauges));
+    this.events.length = 0;
+    this.hud.update(
+      {
+        speed: share(s.w),
+        hull: s.hull,
+        hullOf: HULL,
+        gates: s.gates,
+        gatesOf: s.leg.gates.length,
+        engine: this.settings.engine,
+      },
+      now,
+    );
+    this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
+  }
+
+  private frameMean(): number {
+    const counted = this.frames - TUNING.warmFrames;
+    return counted > 0 ? this.frameSum / counted : 0;
+  }
+
+  report(): FlightReport {
+    const s = this.flight;
+    return {
+      seed: this.seed,
+      outcome: s.outcome ?? 'missed',
+      seconds: s.seconds,
+      hits: s.hits,
+      hull: s.hull,
+      hullOf: HULL,
+      gates: s.gates,
+      gatesOf: s.leg.gates.length,
+      ...spentOf(s),
+      emptySeconds: this.emptySeconds,
+      dodges: s.dodges,
+      flipResets: s.flipResets,
+      entrySpeed: share(s.entryW),
+      endSpeed: share(s.w),
+      topSpeed: share(s.topW),
+      pointing: { ...this.pointing },
+      camera: this.settings.camera,
+      frameMean: this.frameMean(),
+      frameWorst: this.frameWorst,
+      sliders: sliderValues(this.settings),
+    };
+  }
+
+  private finish(): void {
+    this.flying = false;
+    this.controls.release();
+    this.hud.showResults(this.report(), momentum.flightStars(this.flight));
+  }
+
+  /** For checks without a person: the state in brief. */
+  brief(): Record<string, unknown> {
+    const s = this.flight;
+    return {
+      seconds: s.seconds,
+      x: s.x,
+      y: s.y,
+      z: s.z,
+      vx: s.vx,
+      vy: s.vy,
+      vz: s.vz,
+      w: s.w,
+      nose: [...s.nose],
+      up: [...s.up],
+      hull: s.hull,
+      hits: s.hits,
+      gates: s.gates,
+      dodgeReady: s.dodgeReady,
+      outcome: s.outcome,
+      cardUp: this.hud.cardUp,
+      ...gaugesOf(s, { fuel: 0, boosts: 0 }),
+    };
+  }
+}
+
+const viewHost = document.querySelector<HTMLElement>('#view');
+const hudRoot = document.querySelector<HTMLElement>('#hud');
+if (!viewHost || !hudRoot) throw new Error('The page is missing #view or #hud');
+const page = new Page(viewHost, hudRoot);
+
+if (window.location.hash === '#manual') {
+  // No loop of its own: a check steps the clock and looks at single frames.
+  let now = 0;
+  Object.assign(window, {
+    __proto: {
+      advance(seconds: number, frameSeconds = 1 / 60): void {
+        for (let left = seconds; left > 1e-9; left -= frameSeconds) {
+          now += frameSeconds;
+          page.frame(frameSeconds, now);
+        }
+      },
+      brief: () => page.brief(),
+      report: () => page.report(),
+    },
+  });
+  page.frame(0, now);
+} else {
+  let last = 0;
+  const loop = (ms: number): void => {
+    const now = ms / 1000;
+    page.frame(last > 0 ? now - last : 0, now);
+    last = now;
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}

@@ -1,0 +1,330 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05030d;
+  color: #e9ecff;
+  font-family: "Exo 2 Variable", system-ui, sans-serif;
+  font-size: 15px;
+}
+
+#view,
+#hud {
+  position: fixed;
+  inset: 0;
+}
+
+#view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hud {
+  pointer-events: none;
+}
+
+#hud button,
+#hud input,
+#hud textarea,
+#hud .card,
+#hud .panel {
+  pointer-events: auto;
+}
+
+.speed {
+  position: absolute;
+  top: 18px;
+  left: 22px;
+  width: 210px;
+}
+
+.speed-number {
+  font-family: "Orbitron Variable", sans-serif;
+  font-size: 46px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.speed-caption,
+.speed-rung {
+  font-size: 12px;
+  opacity: 0.7;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.speed-bar {
+  height: 6px;
+  margin: 8px 0 4px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 15%);
+  overflow: hidden;
+}
+
+.speed-fill {
+  height: 100%;
+  background: #7dffb0;
+}
+
+.status {
+  position: absolute;
+  top: 20px;
+  right: 22px;
+  text-align: right;
+  line-height: 1.7;
+}
+
+.pip {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-left: 5px;
+  border-radius: 4px;
+  border: 2px solid #ff8bd0;
+  box-sizing: border-box;
+}
+
+.pip.on {
+  background: #ff8bd0;
+}
+
+.gates {
+  font-family: "Orbitron Variable", sans-serif;
+  color: #7dffb0;
+}
+
+.pointing {
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.legend {
+  position: absolute;
+  left: 22px;
+  bottom: 18px;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 12px;
+  margin: 0;
+}
+
+.keys dt {
+  font-family: "Orbitron Variable", sans-serif;
+  color: #ffd24a;
+  white-space: nowrap;
+}
+
+.keys dd {
+  margin: 0;
+}
+
+.banner,
+.toast {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 0.25s;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.banner {
+  top: 16%;
+  font-family: "Orbitron Variable", sans-serif;
+  font-size: 34px;
+  font-weight: 700;
+  color: #7dffb0;
+  text-transform: uppercase;
+}
+
+.toast {
+  bottom: 16%;
+  padding: 6px 14px;
+  border-radius: 6px;
+  background: rgb(5 3 13 / 70%);
+}
+
+.banner.up,
+.toast.up {
+  opacity: 1;
+}
+
+.frames {
+  position: absolute;
+  top: 110px;
+  left: 22px;
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  padding: 7px 14px;
+  border-radius: 6px;
+  border: 1px solid rgb(255 255 255 / 35%);
+  background: rgb(255 255 255 / 8%);
+  cursor: pointer;
+}
+
+button:hover {
+  background: rgb(255 255 255 / 16%);
+}
+
+button.go,
+button.on {
+  border-color: #7dffb0;
+  background: rgb(125 255 176 / 18%);
+}
+
+.tune-button {
+  position: absolute;
+  right: 22px;
+  bottom: 18px;
+}
+
+.panel {
+  position: absolute;
+  right: 22px;
+  bottom: 62px;
+  width: 290px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: rgb(12 9 26 / 92%);
+  border: 1px solid rgb(255 255 255 / 15%);
+}
+
+.panel .row {
+  display: block;
+  margin-bottom: 12px;
+}
+
+.panel label,
+.panel .label {
+  display: flex;
+  justify-content: space-between;
+}
+
+.panel input[type="range"] {
+  width: 100%;
+}
+
+.panel small {
+  opacity: 0.6;
+}
+
+.panel .choice {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.panel .tick {
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 24px 28px;
+  border-radius: 14px;
+  background: rgb(12 9 26 / 94%);
+  border: 1px solid rgb(255 255 255 / 18%);
+}
+
+.card[hidden],
+.panel[hidden],
+.frames[hidden] {
+  display: none;
+}
+
+.card h1 {
+  margin: 0 0 8px;
+  font-family: "Orbitron Variable", sans-serif;
+  font-size: 28px;
+}
+
+.card h2 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.card .lead {
+  margin: 0 0 6px;
+  line-height: 1.45;
+}
+
+.card .keys {
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.card .go {
+  margin-top: 12px;
+  font-size: 17px;
+  padding: 10px 22px;
+}
+
+.card .buttons {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.card .line {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  background: rgb(255 255 255 / 6%);
+  border: 1px solid rgb(255 255 255 / 15%);
+  border-radius: 6px;
+  padding: 8px;
+  resize: none;
+}
+
+.stars {
+  display: flex;
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+
+.star {
+  padding: 3px 10px;
+  border-radius: 12px;
+  border: 1px solid rgb(255 255 255 / 25%);
+  opacity: 0.45;
+  font-size: 13px;
+}
+
+.star.on {
+  opacity: 1;
+  border-color: #ffd24a;
+  color: #ffd24a;
+}
+
+.questions {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.5;
+}
