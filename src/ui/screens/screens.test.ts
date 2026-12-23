@@ -42,6 +42,19 @@ describe('title', () => {
     });
   });
 
+  it('starts without form submission, which sandboxed frames block', async () => {
+    ui = await mountForTest();
+    const start = vi.spyOn(ui.store.actions, 'startRun').mockImplementation(() => {});
+    ui.root.querySelector('form')!.addEventListener('submit', (e) => e.stopImmediatePropagation(), {
+      capture: true,
+    });
+    await ui.click(ui.button('New Run'));
+    await type(input('Seed'), 'burger');
+    input('Seed').focus();
+    await ui.press('Enter');
+    expect(start.mock.calls.map(([c]) => c.seed)).toEqual([null, parseSeed('burger')]);
+  });
+
   it('ignores the seed for a daily run', async () => {
     ui = await mountForTest();
     const start = vi.spyOn(ui.store.actions, 'startRun');
@@ -145,6 +158,18 @@ describe('settings', () => {
       'Reduce flashing',
       'Screen shake',
     ]);
+  });
+
+  it('down on the last control scrolls to the text below it', async () => {
+    ui = await mountForTest();
+    await ui.click(ui.button('Settings'));
+    const body = ui.root.querySelector('[data-nav-scroll]')!;
+    const scrollBy = vi.fn();
+    body.scrollBy = scrollBy;
+    input('Screen shake').focus();
+    await ui.press('ArrowDown');
+    expect(focused()).toBe('range');
+    expect(scrollBy).toHaveBeenCalledWith({ top: 90 });
   });
 
   it('arrow keys move a slider', async () => {

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { HudModel } from '@/contracts';
+import type { FlightHud } from '../cruise-moves';
 import { type Mounted, mountForTest } from '../test-utils';
 
 let ui: Mounted;
@@ -12,7 +12,7 @@ beforeEach(async () => {
 });
 afterEach(() => ui.unmount());
 
-const set = (patch: Partial<HudModel>) =>
+const set = (patch: Partial<FlightHud>) =>
   act(() => {
     ui.store.hud.value = { ...ui.store.hud.value, ...patch };
   });
@@ -70,6 +70,25 @@ describe('flight display', () => {
     expect(ui.text('.hud-rings')).toBe('3/5 rings');
     await set({ mode: 'transit' });
     expect(ui.root.querySelector('.hud-rings')).toBeNull();
+  });
+
+  it('shows dodge readiness in cruise, ready when the app says nothing', async () => {
+    expect(ui.root.querySelector('.hud-dodge')).toBeNull();
+    await set({ mode: 'cruise' });
+    const label = () => ui.root.querySelector('.hud-dodge')?.getAttribute('aria-label');
+    expect(label()).toBe('Dodge ready');
+    await set({ dodgeReady: 0.4 });
+    expect(label()).toBe('Dodge recharging');
+    expect(ui.root.querySelector('.hud-arc--dodge')?.getAttribute('style')).toContain('0.4');
+  });
+
+  it('shows flow only in cruise and only while it lasts', async () => {
+    await set({ mode: 'cruise', flow: true });
+    expect(ui.text('.hud-flow b')).toBe('FLOW');
+    await set({ flow: false });
+    expect(ui.root.querySelector('.hud-flow')).toBeNull();
+    await set({ mode: 'transit', flow: true });
+    expect(ui.root.querySelector('.hud-flow')).toBeNull();
   });
 
   it('survives an empty ship', async () => {

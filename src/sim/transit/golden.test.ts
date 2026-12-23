@@ -37,7 +37,7 @@ it('golden path: three swings through fxSunlike, leaving coreward and faster', (
       .sort(),
   ).toEqual([0, 1, 2]);
   expect(s.w).toBeCloseTo(1.024788541, 8);
-  expect(hash(s)).toBe(1390340783);
+  expect(hash(s)).toBe(497146071);
   console.log(
     `golden path: w ${wIn} to ${s.w.toFixed(4)}, bearing ${s.exitBearing.toFixed(4)}, ` +
       `${s.t.toFixed(1)} s, swings ${swings.map((e) => `+${e.dw.toFixed(3)} ${e.quality}`).join(', ')}`,

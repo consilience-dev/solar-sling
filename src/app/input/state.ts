@@ -1,0 +1,227 @@
+import type { CruiseInput, TransitInput } from '@/contracts';
+import { DT } from '@/contracts';
+import { type Bindings, DEFAULT_BINDINGS, PAD } from './bindings';
+
+const TUNING = {
+  stickDeadZone: 0.18,
+  /** Mouse offsets below this fraction of the half-height do not steer. */
+  mouseDeadZone: 0.12,
+  /** Mouse offset, as a fraction of the half-height, that gives full deflection. */
+  mouseFull: 0.75,
+  /** Touch drag in CSS pixels that gives full deflection. */
+  touchFullPx: 90,
+  /** Seconds a key takes to reach full deflection in the flight mode, and to let go of it. */
+  keyRise: 0.15,
+  keyFall: 0.1,
+};
+
+/** Moves `value` one tick toward `target`: a tap is a nudge, a held key is full deflection. */
+export function rampKey(value: number, target: number): number {
+  const isRising = Math.abs(target) > Math.abs(value) && target * value >= 0;
+  const step = DT / (isRising ? TUNING.keyRise : TUNING.keyFall);
+  return value < target ? Math.min(target, value + step) : Math.max(target, value - step);
+}
+
+/** CruiseInput with the dodge always filled in. */
+export type FlightInput = CruiseInput & { dodge: boolean };
+
+/** Rescales so that output starts at 0 on the edge of the dead zone. */
+export function applyDeadZone(value: number, dead: number, full = 1): number {
+  const size = Math.abs(value);
+  if (size <= dead) return 0;
+  return Math.sign(value) * Math.min(1, (size - dead) / (full - dead));
+}
+
+/**
+ * Raw device state and its mapping to simulation input. No DOM in here: `devices.ts` feeds it.
+ * A press shorter than a tick still counts for one tick.
+ */
+export class InputState {
+  bindings: Bindings = DEFAULT_BINDINGS;
+  invertY = false;
+
+  private readonly down = new Set<string>();
+  private readonly tapped = new Set<string>();
+  private primary = false;
+  private primaryTapped = false;
+  private secondTapped = false;
+  private secondary = false;
+  private secondaryTapped = false;
+  /** Side of a double tap, -1 or 1. It gives the dodge its direction for one tick. */
+  private sideTapped = 0;
+  private targetCamTapped = false;
+  private touching = false;
+  private dragX = 0;
+  private dragY = 0;
+  /** Null until the mouse moves in the current mode, so keyboard players are not steered by a parked mouse. */
+  private mouse: { x: number; y: number } | null = null;
+  private keyYaw = 0;
+  private keyPitch = 0;
+  private padAxes: readonly number[] = [];
+  private readonly padDown = new Set<number>();
+  private readonly padTapped = new Set<number>();
+  /** Buttons held since before the last reset. They do nothing until they are let go. */
+  private readonly padStale = new Set<number>();
+  private isFirstPadRead = false;
+
+  key(code: string, isDown: boolean): void {
+    if (!isDown) {
+      this.down.delete(code);
+      return;
+    }
+    this.down.add(code);
+    this.tapped.add(code);
+    if (this.bindings.cruise.targetCam.includes(code)) this.targetCamTapped = true;
+  }
+
+  /** Mouse button or first finger. */
+  pointer(isDown: boolean, touch: boolean): void {
+    this.primary = isDown;
+    if (isDown) this.primaryTapped = true;
+    this.touching = isDown && touch;
+    this.dragX = 0;
+    this.dragY = 0;
+  }
+
+  secondFinger(): void {
+    this.secondTapped = true;
+  }
+
+  /** Right mouse button. */
+  secondaryButton(isDown: boolean): void {
+    this.secondary = isDown;
+    if (isDown) this.secondaryTapped = true;
+  }
+
+  doubleTap(side: -1 | 1): void {
+    this.sideTapped = side;
+  }
+
+  /** True once per press of the target cam toggle. */
+  takeTargetCam(): boolean {
+    const pressed = this.targetCamTapped;
+    this.targetCamTapped = false;
+    return pressed;
+  }
+
+  /** Finger travel since it landed, CSS pixels. */
+  drag(dx: number, dy: number): void {
+    this.dragX = dx;
+    this.dragY = dy;
+  }
+
+  /** Mouse offset from the screen centre in units of half the screen height, y down. */
+  mouseAt(x: number, y: number): void {
+    this.mouse = { x, y };
+  }
+
+  pad(axes: readonly number[], pressed: readonly boolean[]): void {
+    this.padAxes = axes;
+    pressed.forEach((isDown, button) => {
+      if (isDown && this.isFirstPadRead) this.padStale.add(button);
+      else if (isDown && !this.padDown.has(button)) {
+        this.padTapped.add(button);
+        if (button === PAD.y) this.targetCamTapped = true;
+      }
+      if (isDown) this.padDown.add(button);
+      else {
+        this.padDown.delete(button);
+        this.padStale.delete(button);
+      }
+    });
+    this.isFirstPadRead = false;
+  }
+
+  /** Forgets everything held. Called on mode changes and when the window loses focus. */
+  reset(): void {
+    this.down.clear();
+    this.primary = false;
+    this.secondary = false;
+    this.targetCamTapped = false;
+    this.touching = false;
+    this.mouse = null;
+    this.keyYaw = 0;
+    this.keyPitch = 0;
+    this.padAxes = [];
+    // The press that closed a menu is still held, and may not have been read yet.
+    for (const button of this.padDown) this.padStale.add(button);
+    this.isFirstPadRead = true;
+    this.endTick();
+  }
+
+  readTransit(out: TransitInput): void {
+    const keys = this.bindings.transit;
+    out.anchor = this.held(keys.anchor) || this.primary || this.primaryTapped || this.button(PAD.a);
+    out.steer = this.axis(keys.left, keys.right) || this.stick(0);
+    out.boost =
+      this.held(keys.boost) ||
+      this.secondTapped ||
+      this.button(PAD.x) ||
+      this.button(PAD.rightTrigger);
+    this.endTick();
+  }
+
+  readCruise(out: FlightInput): void {
+    const keys = this.bindings.cruise;
+    const dodge =
+      this.held(keys.dodge) ||
+      this.secondary ||
+      this.secondaryTapped ||
+      this.sideTapped !== 0 ||
+      this.button(PAD.b) ||
+      this.button(PAD.rightShoulder);
+    const keyX = this.axis(keys.left, keys.right);
+    const keyY = this.axis(keys.down, keys.up);
+    this.keyYaw = rampKey(this.keyYaw, keyX);
+    this.keyPitch = rampKey(this.keyPitch, keyY);
+    // A dodge goes where the keys point, even when they were pressed this very moment.
+    let yaw = (dodge ? keyX : this.keyYaw) || this.stick(0);
+    let pitch = (dodge ? keyY : this.keyPitch) || -this.stick(1);
+    if (yaw === 0 && pitch === 0) {
+      if (this.touching) {
+        yaw = this.dragX / TUNING.touchFullPx;
+        pitch = -this.dragY / TUNING.touchFullPx;
+      } else if (this.mouse) {
+        yaw = applyDeadZone(this.mouse.x, TUNING.mouseDeadZone, TUNING.mouseFull);
+        pitch = -applyDeadZone(this.mouse.y, TUNING.mouseDeadZone, TUNING.mouseFull);
+      }
+    }
+    if (this.sideTapped !== 0) {
+      yaw = this.sideTapped;
+      pitch = 0;
+    }
+    const size = Math.hypot(yaw, pitch);
+    const scale = size > 1 ? 1 / size : 1;
+    out.yaw = yaw * scale;
+    out.pitch = pitch * scale * (this.invertY ? -1 : 1);
+    out.boost = this.held(keys.boost) || this.secondTapped || this.button(PAD.a);
+    out.dodge = dodge;
+    this.endTick();
+  }
+
+  private endTick(): void {
+    this.tapped.clear();
+    this.padTapped.clear();
+    this.primaryTapped = false;
+    this.secondTapped = false;
+    this.secondaryTapped = false;
+    this.sideTapped = 0;
+  }
+
+  private held(codes: readonly string[]): boolean {
+    return codes.some((code) => this.down.has(code) || this.tapped.has(code));
+  }
+
+  private button(index: number): boolean {
+    if (this.padStale.has(index)) return false;
+    return this.padDown.has(index) || this.padTapped.has(index);
+  }
+
+  private axis(negative: readonly string[], positive: readonly string[]): number {
+    return Number(this.held(positive)) - Number(this.held(negative));
+  }
+
+  private stick(index: number): number {
+    return applyDeadZone(this.padAxes[index] ?? 0, TUNING.stickDeadZone);
+  }
+}
