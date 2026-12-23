@@ -42,6 +42,8 @@ export interface Backdrop {
   object: Object3D;
   /** `viewHeight` is the visible height of the gameplay plane in world units. */
   update(cameraPos: Vector3, viewHeight: number, time: number): void;
+  /** Dims the painting (not the stars) for scenes with small bright things in front. 1 = as painted. */
+  setBrightness(gain: number): void;
   dispose(): void;
 }
 
@@ -88,6 +90,8 @@ export function createBackdrop(spec: BackdropSpec, ctx: RenderContext): Backdrop
     uTime: { value: 0 },
   });
 
+  const gain = { value: 1 };
+
   // `transparent` stays false on every layer: three.js draws transparent objects after all opaque
   // ones, which would put stars in front of the planets.
   const painted = (texture: Texture, drift: number, opaque: boolean) =>
@@ -97,7 +101,12 @@ export function createBackdrop(spec: BackdropSpec, ctx: RenderContext): Backdrop
         glslVersion: GLSL3,
         vertexShader: layerVert,
         fragmentShader: layerFrag,
-        uniforms: { ...viewUniforms(), uDrift: { value: drift }, tLayer: { value: texture } },
+        uniforms: {
+          ...viewUniforms(),
+          uDrift: { value: drift },
+          uGain: gain,
+          tLayer: { value: texture },
+        },
         depthTest: false,
         depthWrite: false,
         ...(opaque
@@ -154,6 +163,9 @@ export function createBackdrop(spec: BackdropSpec, ctx: RenderContext): Backdrop
         layer.span.set(v.spanX, v.spanY);
         layer.time.value = time;
       }
+    },
+    setBrightness(value) {
+      gain.value = value;
     },
     dispose() {
       canvas.removeEventListener('webglcontextrestored', repaint);

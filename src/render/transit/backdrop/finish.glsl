@@ -35,6 +35,22 @@ vec3 dust(vec2 p, float cells, float angle, float chance, float texel, float war
   return step(b.x, chance) * light * (0.10 + 1.5 * pow(b.y, 6.0)) * starTint(clamp(fract(b.x * 91.7) - warmth, 0.0, 1.0));
 }
 
+// Gameplay happens over the middle of the painting, so broad bright areas are exposed down there, the
+// way a painter keys a background. The gain follows the neighbourhood, not the pixel, so ribbons keep
+// their contrast and dark skies are left alone.
+const float CALM_LUMA = 0.050;
+const float CALM_CENTRE = 0.75;
+const float CALM_EDGE = 0.08;
+// Dimmed paint loses richness, so some saturation is given back.
+const float CALM_SATURATION = 0.3;
+
+float calmGain(vec2 p) {
+  vec3 around = 0.5 * (textureLod(tPaint, vUv, 7.0).rgb + textureLod(tPaint, vUv, 8.0).rgb);
+  float luma = dot(around, vec3(0.2126, 0.7152, 0.0722));
+  float edge = smoothstep(0.22, 0.50, length(p * vec2(0.62, 1.0)));
+  return pow(CALM_LUMA / max(luma, CALM_LUMA), mix(CALM_CENTRE, CALM_EDGE, edge));
+}
+
 void main() {
   vec2 p = (vUv - 0.5) * uExtent;
   vec2 size = vec2(textureSize(tPaint, 0));
@@ -61,6 +77,10 @@ void main() {
   // Light bleeds softly out of the bright paint.
   color += 0.20 * textureLod(tPaint, vUv, 5.0).rgb * textureLod(tPaint, vUv, 5.0).rgb;
   color += 0.10 * textureLod(tPaint, vUv, 7.0).rgb;
+
+  float gain = calmGain(p);
+  float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  color = gain * max(mix(vec3(grey), color, 1.0 + CALM_SATURATION * (1.0 - gain)), 0.0);
 
   // Faint stars hide behind thick cloud.
   float clear = 1.0 - 0.8 * smoothstep(0.05, 0.7, texture(tHeight, vUv).x);
@@ -89,5 +109,9 @@ void main() {
   stars += dust(p, 230.0, 2.6, 0.8 * max(crowd - 0.7, 0.0) + cluster, texel, warmth) * (0.6 + 2.5 * cluster);
   // A coarser bake has fatter texels: dim them so the sky keeps the same amount of starlight.
   stars *= clamp(pow(unit, 1.4), 0.3, 1.0);
-  outColor = vec4(color + stars * max(clear, cluster), 1.0);
+  color += stars * max(clear, cluster);
+  // The packed target has 5 to 6 mantissa bits: dither by one step so smooth gradients cannot band.
+  vec2 noise = hash22(gl_FragCoord.xy + 977.0) - 0.5;
+  color *= 1.0 + vec3(noise.x / 64.0, noise.y / 64.0, noise.x / 32.0);
+  outColor = vec4(color, 1.0);
 }
