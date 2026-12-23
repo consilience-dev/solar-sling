@@ -76,6 +76,30 @@ describe('the ghosts of a course', () => {
     expect(onOf(made)).toEqual(['pilot']);
   });
 
+  it('take only what a frame can spare while the player flies', () => {
+    const readyAfter = (millisecondsALook: number): number => {
+      const made = new GhostRace(ENTRY_W, MODEL);
+      begin(made);
+      let now = 0;
+      const clock = (): number => {
+        now += millisecondsALook;
+        return now;
+      };
+      let frames = 0;
+      while (made.rivals().length === 0 && frames < 3000) {
+        made.work(true, clock);
+        frames += 1;
+      }
+      return frames;
+    };
+    // On a fast computer they are ready as soon as on a card, on a slow one the flight comes first.
+    const quick = readyAfter(0);
+    expect(quick).toBeLessThan(100);
+    expect(readyAfter(0.4)).toBeGreaterThan(4 * quick);
+    expect(readyAfter(5)).toBeGreaterThan(readyAfter(0.4));
+    expect(readyAfter(5)).toBeLessThan(3000);
+  });
+
   it('fly beside the player on the same clock, with each of their moves once', () => {
     const made = race();
     const pilot = made.runOf('pilot')!;

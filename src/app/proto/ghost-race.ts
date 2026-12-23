@@ -4,8 +4,10 @@ import { chooseCourse, courseOf, isFreeFlight, ringWorth } from './adapter';
 import { applySettings, DEFAULTS } from './tune';
 
 const TUNING = {
-  /** Steps that the simulated pilots fly in each frame: 1 to 5 ms of work. */
+  /** Steps that the simulated pilots fly in each frame while nobody flies: 1 to 5 ms of work, seldom more. */
   stepsAFrame: 60,
+  /** While the player flies they get so many at a time, until this much of the frame is used, ms. */
+  inFlight: { steps: 4, most: 1 },
   /** Seconds that a ghost stays at the gate after it has arrived. */
   linger: 1.5,
   /** Pasted runs kept for one course. The oldest makes room. */
@@ -112,9 +114,20 @@ export class GhostRace {
     this.here = isFreeFlight(leg) ? null : this.courseFor(choice, leg);
   }
 
-  /** Once in every frame, whether the ship flies or not. */
-  work(): void {
-    this.here?.maker.work(TUNING.stepsAFrame);
+  /** Once in every frame. While the player flies it does only a little, because the frame has better uses. */
+  work(isFlying = false, clock: () => number = () => performance.now()): void {
+    const maker = this.here?.maker;
+    if (!maker || maker.isDone) return;
+    if (!isFlying) {
+      maker.work(TUNING.stepsAFrame);
+      return;
+    }
+    const { steps, most } = TUNING.inFlight;
+    const from = clock();
+    for (let left = TUNING.stepsAFrame; left > 0 && !maker.isDone; left -= steps) {
+      maker.work(steps);
+      if (clock() - from >= most) return;
+    }
   }
 
   /**
