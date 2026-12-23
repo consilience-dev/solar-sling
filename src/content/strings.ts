@@ -362,6 +362,11 @@ export const PERKS: readonly PerkText[] = [
     description: 'Boost in the middle of a swing to yank yourself in close.',
   },
   {
+    id: 'chainLightning',
+    name: 'Chain Lightning',
+    description: 'Jump from ring to ring without a pause and your combo stays alive.',
+  },
+  {
     id: 'ricochetPlating',
     name: 'Ricochet Plating',
     description: 'Bounce off a planet on purpose. The first one in each system is free.',

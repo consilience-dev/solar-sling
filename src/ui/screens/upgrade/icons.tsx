@@ -290,6 +290,15 @@ const ICONS: Record<string, ComponentChildren> = {
       <path class="w" d="M34 39l8-8M42 38v-7h-7" />
     </>
   ),
+  chainLightning: (
+    <>
+      <circle class="f s" cx="12" cy="46" r="7" />
+      <circle class="f s" cx="30" cy="13" r="7" />
+      <circle class="f s" cx="49" cy="44" r="7" />
+      <path class="w" d="M15 38l8-5-3-3 7-9M34 21l3 7 4-2 5 10" />
+      <path class="b" d="M33 35l-9 10h6l-3 9 10-12h-6z" />
+    </>
+  ),
   ricochetPlating: (
     <>
       <path class="f" d="M4 44q26-12 52 0v12H4z" />

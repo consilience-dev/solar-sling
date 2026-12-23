@@ -3,8 +3,10 @@ import { DT, ShipMode } from '@/contracts';
 import { exp, hypot, log } from '@/core/dmath';
 import { mod } from '../mods';
 import { BODY_STRIDE, X, Y } from './bodies';
+import { gain } from './collect';
 import { clampWRel, countEarned, findAnchor, reelTo, setRapidity } from './motion';
 import type { SimState } from './state';
+import { collectTuning } from './v7';
 
 const TUNING = {
   /** Afterburner: the line comes in over this many seconds, so that the ship glides past pickups instead of jumping. */
@@ -15,6 +17,9 @@ const TUNING = {
   heatPush: 0.08,
   /** Gravity Surfer: share of the kick for grazing the ring. The rest is earned by passing closer. */
   surfEdgeShare: 0.4,
+  /** Chain Lightning: seconds to catch the next ring, and catches in a row that give a boost charge. */
+  linkSeconds: 1.5,
+  linksPerCharge: 3,
   /** Timers below this are rounding left over from counting down in steps of DT. */
   timerSlack: 1e-9,
 };
@@ -93,4 +98,27 @@ export function surf(s: SimState): void {
   const kick = strength * (surfEdgeShare + (1 - surfEdgeShare) * s._surfDepth);
   push(s, kick);
   countEarned(s, body, kick);
+}
+
+/** Chain Lightning: letting go keeps the pickup combo alive for as long as the next catch may take. */
+export function chainRelease(s: SimState, forced: boolean): void {
+  if (mod(s.stats, 'chain') <= 0) return;
+  // An overheated or knocked-off line is not a jump into the next ring.
+  s._linkUntil = forced ? 0 : s.t + TUNING.linkSeconds;
+  s._linkBody = s.tBody;
+  if (!forced && s.combo > 0) s.comboTimer = Math.max(s.comboTimer, TUNING.linkSeconds);
+}
+
+/** Chain Lightning: call right after a grab. A quick catch by another ring is a link; a late one starts over. */
+export function chainCatch(s: SimState): void {
+  if (mod(s.stats, 'chain') <= 0) return;
+  if (s.t > s._linkUntil + TUNING.timerSlack) {
+    s._links = 0;
+    return;
+  }
+  // Grabbing the same body again neither adds a link nor breaks the chain.
+  if (s.tBody === s._linkBody) return;
+  s._links += 1;
+  if (s.combo > 0) s.comboTimer = Math.max(s.comboTimer, collectTuning(s.balance).comboWindow);
+  if (s._links % TUNING.linksPerCharge === 0) gain(s, 'boost', 1);
 }

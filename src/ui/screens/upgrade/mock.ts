@@ -94,7 +94,7 @@ const PLAYSTYLE = [
   ['afterburner', 'ricochetPlating', 'solarSail'],
   ['gravitySurfer', 'longLine', 'coldLine'],
   ['cometTail', 'doubleDodge', 'wreckingBall'],
-  ['secondHelping'],
+  ['secondHelping', 'chainLightning'],
 ];
 
 export const UPGRADE_PREVIEWS: Record<string, (s: UiStore) => undefined> = {

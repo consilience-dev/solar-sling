@@ -7,6 +7,7 @@ import { BODY_STRIDE, RADIUS, surfaceBeta, VX, VY, X, Y } from './bodies';
 import { ricochets, rideFlare, rideLight } from './mods';
 import { loseRapidity, release, settleSpeed } from './motion';
 import type { SimState } from './state';
+import type { HungerTuning } from './v7';
 
 const TUNING = {
   /** Gap left between the ship and a body it bounced off, su. */
@@ -48,6 +49,18 @@ function loseHull(s: SimState, amount: number, cause: DamageCause): void {
   s.res.hull = Math.max(0, s.res.hull - amount);
   s.damageTaken += amount;
   s.events.push({ type: 'damage', amount, cause, hull: s.res.hull });
+}
+
+/** The pantry is empty. Depending on the mode that means nothing, a hull pip for a small refill, or the end. */
+export function starve(s: SimState): void {
+  const { starveMode = 'death', starveRefill = 0 } = s.balance.hunger as HungerTuning;
+  if (starveMode === 'off') return;
+  if (starveMode === 'hull') {
+    loseHull(s, 1, 'debris'); // the contracts have no cause for hunger
+    s.res.snacks = starveRefill;
+    if (s.res.hull > 0) return;
+  }
+  die(s, 'starved');
 }
 
 /** Damage from touching something solid. Bumpers absorb it. Only call this while not invulnerable. */

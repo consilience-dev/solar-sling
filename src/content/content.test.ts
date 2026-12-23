@@ -234,6 +234,7 @@ describe('strings', () => {
     expect(PERKS.map((p) => p.id).sort()).toEqual([
       'afterburner',
       'bumperCar',
+      'chainLightning',
       'coldFusion',
       'coldLine',
       'cometTail',

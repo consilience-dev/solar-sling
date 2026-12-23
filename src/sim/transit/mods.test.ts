@@ -220,3 +220,61 @@ describe('Gravity Surfer', () => {
     expect(s.w).toBeCloseTo(1, 9);
   });
 });
+
+describe('Chain Lightning', () => {
+  const far: BodySpec = { ...arena(withRing).bodies[0]!, name: 'Far' };
+  /** Two bodies on the same spot are two rings that a test can hop between. */
+  const spec = arena(withRing, {}, [far]);
+  const chain = { chain: 1 };
+
+  /** Grabs, lets go for `gap` seconds and grabs the other body, `hops` times. */
+  function hop(mods: Mods | undefined, hops: number, gap: number, sameBody = false) {
+    const s = place(launch(spec, 1, { ...LOCKED, mods }), 30, 0, 0, 1);
+    s.res.boost = 0;
+    s.combo = 2;
+    s.comboTimer = 1;
+    fly(s, 10, HOLD);
+    for (let i = 0; i < hops; i++) {
+      const held = s.tBody;
+      fly(s, 1);
+      fly(s, Math.round(gap / DT) - 2);
+      place(s, 30, 0, 0, 1);
+      // Points the anchor search at the wanted body by using up the other one.
+      s.sweepBody = sameBody ? 1 - held : held;
+      s.tSweep = s.stats.maxTetherAngle;
+      fly(s, 2, HOLD);
+      expect(s.mode).toBe(ShipMode.Tethered);
+      expect(s.tBody === held).toBe(sameBody);
+      s.tSweep = 0;
+    }
+    return s;
+  }
+
+  it('gives a boost charge for the third quick catch, and only then', () => {
+    expect(hop(chain, 2, 1).res.boost).toBe(0);
+    expect(hop(chain, 3, 1).res.boost).toBe(1);
+    expect(hop(chain, 5, 1).res.boost).toBe(1);
+    expect(hop(undefined, 3, 1).res.boost).toBe(0);
+  });
+
+  it('starts over after a slow catch, and the same body is no link', () => {
+    expect(hop(chain, 3, 1.7).res.boost).toBe(0);
+    expect(hop(chain, 3, 1, true).res.boost).toBe(0);
+  });
+
+  it('keeps the combo alive from ring to ring', () => {
+    const kept = hop(chain, 1, 1.4);
+    expect(kept.combo).toBe(2);
+    expect(kept.comboTimer).toBeCloseTo(BALANCE.transit.comboWindow, 1);
+    expect(hop(undefined, 1, 1.4).combo).toBe(0);
+  });
+
+  it('is not started by an overheated line', () => {
+    const s = place(launch(spec, 1, { ...LOCKED, mods: chain, maxTetherAngle: 0.5 }), 30, 0, 0, 1);
+    s.combo = 2;
+    s.comboTimer = 0.9;
+    while (s.tethers === 0 || s.mode === ShipMode.Tethered) fly(s, 1, HOLD);
+    expect(s.comboTimer).toBeLessThan(0.9);
+    expect(s._linkUntil).toBe(0);
+  });
+});

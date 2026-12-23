@@ -4,7 +4,7 @@ import { C_SU, DT, ShipMode } from '@/contracts';
 import { asinh, atan2, atanh, clamp, cos, hypot, log, sin, sinh, TAU, tanh } from '@/core/dmath';
 import { addVel, betaOfP, pOfBeta, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, PULSE, VX, VY, X, Y } from './bodies';
-import { pullLine, startPull, whipGain } from './mods';
+import { chainCatch, chainRelease, pullLine, startPull, whipGain } from './mods';
 import type { SimState } from './state';
 import { type ReelStats, reelTuning, windKeep } from './v7';
 
@@ -144,7 +144,10 @@ export const sailFactor = (px: number, py: number): number =>
 
 /* ---------- tether ---------- */
 
-/** The body whose ring the ship is deepest in, relative to the ring size, or -1. */
+/**
+ * The body whose ring the ship is deepest in, relative to the ring size, or -1. A body whose sweep is
+ * used up does not count, so it never blocks the grab of another one.
+ */
 export function findAnchor(s: SimState): number {
   const specs = s.spec.bodies;
   const b = s._bodies;
@@ -152,7 +155,7 @@ export function findAnchor(s: SimState): number {
   let bestShare = Infinity;
   for (let i = 0; i < specs.length; i++) {
     const anchor = specs[i]!.anchor;
-    if (anchor === null) continue;
+    if (anchor === null || isUsedUp(s, i)) continue;
     const o = i * BODY_STRIDE;
     const dx = s.x - b[o + X]!;
     const dy = s.y - b[o + Y]!;
@@ -181,7 +184,7 @@ export function forgetSweep(s: SimState): void {
 }
 
 /** True when this visit to the body has used up the tether's sweep. */
-export const isUsedUp = (s: SimState, body: number): boolean =>
+const isUsedUp = (s: SimState, body: number): boolean =>
   body === s.sweepBody && s.tSweep >= s.stats.maxTetherAngle - TUNING.minSweepLeft;
 
 export function engage(s: SimState, body: number): void {
@@ -213,6 +216,7 @@ export function engage(s: SimState, body: number): void {
   s.tBody = body;
   s.mode = ShipMode.Tethered;
   s.tethers += 1;
+  chainCatch(s);
   s.anchorArmed = false;
   refreshRelease(s);
   s.events.push({ type: 'tetherEngage', body, radius: d, wRel: s.tWRel });
@@ -283,6 +287,9 @@ function reel(s: SimState, reelInput: number): void {
   reelTo(s, s.tRadius * (1 - rate * DT));
 }
 
+/** Angular speed around the anchor, rad/s. */
+export const tetherSpin = (s: SimState): number => (C_SU * tanh(s.tWRel)) / s.tRadius;
+
 /** Moves the ship one tick around the body. The caller refreshes the release state afterwards. */
 export function advanceTether(s: SimState, reelInput: number): void {
   const spec = s.spec.bodies[s.tBody]!;
@@ -301,7 +308,7 @@ export function advanceTether(s: SimState, reelInput: number): void {
   }
   reel(s, reelInput);
   pullLine(s);
-  const turn = ((C_SU * tanh(s.tWRel)) / s.tRadius) * DT;
+  const turn = tetherSpin(s) * DT;
   s.tAngle += s.tDir * turn;
   s.tSweep += turn;
   s.x = b[o + X]! + s.tRadius * cos(s.tAngle);
@@ -346,6 +353,7 @@ export function release(s: SimState, forced: boolean, overheated = false): void 
   countEarned(s, s.tBody, Math.max(0, exit.w + whip - s.tWIn) + keep * s._windCut);
   s.cooldown = s.balance.transit.tetherCooldown;
   s.sweepBody = s.tBody;
+  chainRelease(s, forced);
   s.mode = ShipMode.Free;
   if (quality === 'perfect') s.perfects += 1;
   s.events.push({
