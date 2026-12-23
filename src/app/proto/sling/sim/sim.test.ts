@@ -14,6 +14,7 @@ import {
   starsFor,
   step,
 } from '.';
+import { flySystem, type Pilot } from './pilots';
 
 const IDLE: ProtoInput = { hold: false, boost: false, steer: 0 };
 const HOLD: ProtoInput = { ...IDLE, hold: true };
@@ -176,6 +177,23 @@ describe('the hold', () => {
     expect(s.w).toBe(s.tWIn);
   });
 
+  it('lets the ship leave the ring before it can hold the same world again', () => {
+    const s = grabbed();
+    const body = s.tBody;
+    const { ringRadius } = s.spec.bodies[body]!.anchor!;
+    const [x, y] = [s.x - s.tRadius * Math.cos(s.tAngle), s.y - s.tRadius * Math.sin(s.tAngle)];
+    play(s, HOLD, 1);
+    play(s, IDLE, DT);
+    // The button is down again at once: nothing happens while the ship is still inside the ring.
+    let inside = 0;
+    while (Math.hypot(s.x - x, s.y - y) < ringRadius - 1) {
+      step(s, HOLD);
+      expect(held(s) && s.tBody === body).toBe(false);
+      inside++;
+    }
+    expect(inside * DT).toBeGreaterThan(TUNING.hold.cooldown);
+  });
+
   it('takes a boost into the promise and jumps 0.3 s ahead, toward the snap too', () => {
     const s = grabbed();
     play(s, HOLD, 0.5);
@@ -317,6 +335,23 @@ describe('the rim and the gate', () => {
 
   it('gives stars for 0.25, 0.5 and 0.8', () => {
     expect([0.2, 0.25, 0.5, 0.79, 0.8].map((d) => starsFor(1, 1 + d))).toEqual([0, 1, 2, 2, 3]);
+  });
+});
+
+describe('simulated players', () => {
+  it('tell a good player from a casual one, and get through', () => {
+    const fly = (pilot: Pilot) => {
+      let r = 7;
+      return flySystem(fixtureSystem(0), newRun(), pilot, () => {
+        r = (r * 48271) % 2147483647;
+        return r / 2147483647;
+      });
+    };
+    const [straight, casual, sharp] = [fly('straight'), fly('casual'), fly('sharp')];
+    expect(straight).toMatchObject({ slings: 0, stars: 0 });
+    for (const f of [casual, sharp]) expect(f.outcome).toBe('exited');
+    expect(sharp.maxSlings).toBeGreaterThan(0);
+    expect(sharp.gain / sharp.slings).toBeGreaterThan(casual.gain / casual.slings);
   });
 });
 
