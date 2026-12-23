@@ -176,11 +176,11 @@ describe('markers', () => {
 
   it('foresees a hit on a drifting rock', () => {
     const s = start();
-    // The rock moves by the course clock, which runs faster than the player's.
     const prev = { ...s, t: s.t, seconds: s.seconds };
     momentum.stepFlight(s, IDLE, DT);
     const pose = interpolateFlight(prev, s, 1, createFlightPose());
-    expect(pose.pace).toBeGreaterThan(1);
+    // Rocks and ship share one clock since the flight is free in 3D.
+    expect(pose.pace).toBeCloseTo(1, 9);
     const meet = 1.5;
     const vx = 30;
     const rock = {

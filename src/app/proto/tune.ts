@@ -306,7 +306,7 @@ export function applySettings(
   tuning: momentum.FlightTuning,
   device: Device = 'keys',
 ): void {
-  tuning.thrustSide = settings.thrust;
+  tuning.thrust = settings.thrust;
   tuning.turnScale = settings.turn;
   tuning.stabiliser = settings.stabiliser;
   const { torque, damping, rollHeld } = TUNING.turning[turningFor(settings, device)];

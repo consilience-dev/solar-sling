@@ -4,6 +4,7 @@ import {
   carefulPilot,
   casualPilot,
   createFlight,
+  type Dir,
   FLIGHT_TUNING,
   type Flight,
   type FlightEvent,
@@ -13,6 +14,7 @@ import {
   flightStars,
   makeLeg,
   type Pilot,
+  rockAt,
   stepFlight,
   straightPilot,
 } from './index';
@@ -62,44 +64,64 @@ function point(s: Flight, yaw: number): void {
   s.right = [cos(yaw), 0, -sin(yaw)];
 }
 
+const speedOf = (s: Flight) => Math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz);
 const count = (events: FlightEvent[], type: FlightEvent['type']) =>
   events.filter((e) => e.type === type).length;
 
 describe('momentum', () => {
+  const { entrySpeed, thrust, boostKick, topSpeed } = FLIGHT_TUNING;
+
   it('keeps its velocity whatever the nose does', () => {
     const s = launch();
     s.vx = 40;
     s.vy = -15;
     hold(s, { pitch: 1, yaw: -0.6, roll: 0.3 }, 3);
-    expect([s.vx, s.vy]).toEqual([40, -15]);
-    expect(s.x).toBeCloseTo(120, 6);
-    expect(s.y).toBeCloseTo(-45, 6);
+    expect([s.vx, s.vy, s.vz]).toEqual([40, -15, entrySpeed]);
+    expect([s.x, s.y, s.z].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([120, -45, 480]);
     expect(s.w).toBe(0.8);
   });
 
-  it('adds thrust along the nose to the velocity it has', () => {
-    const s = launch();
-    s.vy = 50;
-    point(s, Math.PI / 2);
-    hold(s, { thrust: true }, 0.5);
-    expect(s.vx).toBeCloseTo(0.5 * FLIGHT_TUNING.thrustSide, 6);
-    expect(s.vy).toBeCloseTo(50, 6);
-    point(s, -Math.PI / 2);
-    hold(s, { thrust: true }, 0.25);
-    expect(s.vx).toBeCloseTo(0.25 * FLIGHT_TUNING.thrustSide, 6);
+  it('pushes the same in every direction', () => {
+    for (const nose of [
+      [0, 0, 1],
+      [0, 0, -1],
+      [1, 0, 0],
+      [0, -1, 0],
+      [0.6, 0, -0.8],
+    ] as Dir[]) {
+      const s = launch();
+      s.nose = [...nose];
+      s.up = nose[1] === 0 ? [0, 1, 0] : [0, 0, 1];
+      hold(s, { thrust: true }, 0.5);
+      expect(s.vx).toBeCloseTo(0.5 * thrust * nose[0], 6);
+      expect(s.vy).toBeCloseTo(0.5 * thrust * nose[1], 6);
+      expect(s.vz - entrySpeed).toBeCloseTo(0.5 * thrust * nose[2], 6);
+      expect(s.w).toBe(0.8);
+    }
   });
 
-  it('gains rapidity ahead, loses it backwards, and never falls below half', () => {
+  it('can stop, and go back the way it came', () => {
     const s = launch();
-    hold(s, { thrust: true }, 1);
-    expect(s.w).toBeCloseTo(0.8 + FLIGHT_TUNING.thrustW, 6);
     point(s, Math.PI);
+    hold(s, { thrust: true }, entrySpeed / thrust);
+    expect(speedOf(s)).toBeCloseTo(0, 0);
+    const { z } = s;
+    hold(s, {}, 1);
+    expect(s.z).toBeCloseTo(z, 0);
     hold(s, { thrust: true }, 1);
-    expect(s.w).toBeCloseTo(0.8, 6);
-    s.tuning.thrustW = 5;
-    hold(s, { thrust: true }, 0.5);
-    expect(s.w).toBe(0.4);
-    expect(s.vz).toBeGreaterThan(0);
+    expect(s.vz).toBeCloseTo(-thrust, 0);
+  });
+
+  it('gains nothing at the top speed, but still turns', () => {
+    const s = launch({ length: 1e6 }, { startFuel: 1e6 });
+    hold(s, { thrust: true }, 6);
+    expect(s.vz).toBeCloseTo(topSpeed, 6);
+    hold(s, { boost: true }, DT);
+    expect(speedOf(s)).toBeCloseTo(topSpeed, 6);
+    point(s, Math.PI / 2);
+    hold(s, { thrust: true }, 1);
+    expect(s.vx).toBeGreaterThan(80);
+    expect(speedOf(s)).toBeCloseTo(topSpeed, 6);
   });
 
   it('burns fuel only while it pushes, and says once when it runs dry', () => {
@@ -111,45 +133,37 @@ describe('momentum', () => {
     expect(s.fuel).toBe(0);
     expect(s.fuelBurned).toBeCloseTo(6, 9);
     expect(s.emptySeconds).toBeCloseTo(2 - 6 / FLIGHT_TUNING.fuelBurn, 1);
-    const { w } = s;
+    const { vz } = s;
     hold(s, { thrust: true }, 1);
-    expect(s.w).toBe(w);
+    expect(s.vz).toBe(vz);
     expect(s.thrusting).toBe(false);
+    // Boost and dodge need no fuel.
+    expect(count(hold(s, { boost: true, dodge: true, pitch: 1 }, DT), 'boost')).toBe(1);
+    expect(s.dodges).toBe(1);
   });
 
   it('spends one charge per press on a shove along the nose', () => {
     const s = launch();
-    point(s, Math.PI / 2);
+    point(s, Math.PI);
     const events = hold(s, { boost: true }, 0.5);
     expect(count(events, 'boost')).toBe(1);
     expect(s.boostCharges).toBe(FLIGHT_TUNING.startCharges - 1);
-    expect(s.vx).toBeCloseTo(FLIGHT_TUNING.boostSide, 9);
+    expect(s.vz).toBeCloseTo(entrySpeed - boostKick, 9);
     expect(s.fuel).toBe(FLIGHT_TUNING.startFuel);
+    expect(s.w).toBe(0.8);
     s.boostCharges = 0;
     hold(s, {}, DT);
     expect(count(hold(s, { boost: true }, DT), 'boost')).toBe(0);
   });
 
-  it('rushes ahead for a moment after a boost straight ahead, and not after one to the side', () => {
-    const gained = (yaw: number) => {
-      const s = launch({}, { boostW: 0 });
-      point(s, yaw);
-      hold(s, { boost: true }, 2);
-      return s.z - 2 * launch().vz;
-    };
-    // A fade from `surge` to nothing covers half of it on average.
-    const { surge, surgeSeconds } = FLIGHT_TUNING;
-    expect(gained(0) / (0.5 * surge * surgeSeconds * launch().vz)).toBeCloseTo(1, 1);
-    expect(gained(Math.PI / 2)).toBeCloseTo(0, 6);
-  });
-
-  it('sheds side velocity only with the stabiliser on', () => {
+  it('sheds drift across its nose only with the stabiliser on', () => {
     const s = launch({}, { stabiliser: 1 });
     s.vx = 100;
     hold(s, {}, 1);
     expect(s.vx).toBeCloseTo(20, 6);
     hold(s, {}, 1);
-    expect(s.vx).toBe(0);
+    expect(s.vx).toBeCloseTo(0, 9);
+    expect(s.vz).toBeCloseTo(entrySpeed, 9);
   });
 });
 
@@ -205,18 +219,19 @@ describe('turning', () => {
 });
 
 describe('gravity drive', () => {
+  const { entrySpeed, thrust, boostKick } = FLIGHT_TUNING;
+
   it('pushes the held way, ahead with thrust, and both at once for the same fuel', () => {
     const side = launch();
     hold(side, { engine: 'drive', dirX: -1 }, 0.5);
-    expect(side.vx).toBeCloseTo(-0.5 * FLIGHT_TUNING.thrustSide, 6);
-    expect(side.w).toBe(0.8);
+    expect(side.vx).toBeCloseTo(-0.5 * thrust, 6);
     const ahead = launch();
     hold(ahead, { engine: 'drive', thrust: true }, 0.5);
     expect(ahead.vx).toBe(0);
-    expect(ahead.w).toBeCloseTo(0.8 + 0.5 * FLIGHT_TUNING.thrustW, 6);
+    expect(ahead.vz - entrySpeed).toBeCloseTo(0.5 * thrust, 6);
     const both = launch();
     hold(both, { engine: 'drive', thrust: true, dirY: 1 }, 0.5);
-    expect(both.vy).toBeCloseTo((0.5 * FLIGHT_TUNING.thrustSide) / Math.sqrt(2), 6);
+    expect(both.vy).toBeCloseTo((0.5 * thrust) / Math.sqrt(2), 6);
     for (const s of [side, ahead, both]) {
       expect(s.fuelBurned).toBeCloseTo(0.5 * FLIGHT_TUNING.fuelBurn, 6);
     }
@@ -225,12 +240,12 @@ describe('gravity drive', () => {
   it('boosts the held way, or ahead with nothing held', () => {
     const s = launch();
     hold(s, { engine: 'drive', boost: true, dirX: 0.4 }, DT);
-    expect(s.vx).toBeCloseTo(FLIGHT_TUNING.boostSide, 0);
+    expect(s.vx).toBeCloseTo(boostKick, 0);
     hold(s, { engine: 'drive' }, DT);
     const { vx } = s;
     hold(s, { engine: 'drive', boost: true }, DT);
     expect(s.vx).toBe(vx);
-    expect(s.w).toBeCloseTo(0.8 + FLIGHT_TUNING.boostW, 9);
+    expect(s.vz).toBeCloseTo(entrySpeed + boostKick, 9);
   });
 
   it('banks the ship toward the push and rights it from any tumble', () => {
@@ -250,8 +265,9 @@ describe('gravity drive', () => {
 
 describe('dodge', () => {
   const { dodgeKick: KICK, dodgeCut: CUT, dodgeDistance: DISTANCE } = FLIGHT_TUNING;
+  const FREE = { softWall: 1e9, endWall: 1e9, clock: 1e9 };
   const drifting = (vx: number, vy = 0, tuning: Partial<FlightTuning> = {}) =>
-    Object.assign(launch({ length: 1e6 }, { softWall: 1e6, ...tuning }), { vx, vy });
+    Object.assign(launch({}, { ...FREE, ...tuning }), { vx, vy, vz: 0 });
   const spent = (leg: Partial<FlightLeg> = {}, tuning: Partial<FlightTuning> = {}) =>
     Object.assign(launch(leg, tuning), { dodgeReady: 0 });
 
@@ -270,19 +286,12 @@ describe('dodge', () => {
     }
   });
 
-  it('leaves drift across its line and the rapidity alone', () => {
-    const straight = drifting(-100, 33, { dodgeFrame: 'screen' });
-    hold(straight, { dodge: true, yaw: 1, dirX: 1 }, DT);
-    expect([straight.vx, straight.vy]).toEqual([KICK, 33]);
-    const s = drifting(-100, 33);
-    for (let i = 0; i < 6; i++) {
-      hold(s, { dodge: true, ...(i % 2 ? {} : { roll: 1 }) }, 0.4);
-      hold(s, {}, 0.6);
-      s.dodgeReady = 1;
-      expect(s.topW).toBe(0.8);
-    }
+  it('leaves drift across its line and the cruise speed alone', () => {
+    const s = drifting(-100, 33, { dodgeFrame: 'screen' });
+    s.vz = -20;
+    hold(s, { dodge: true, yaw: 1, dirX: 1 }, DT);
+    expect([s.vx, s.vy, s.vz]).toEqual([KICK, 33, -20]);
     expect(s.w).toBe(0.8);
-    expect([s.dodges, s.stalls]).toEqual([3, 3]);
   });
 
   it('follows the roof and the wings, so roll decides where right is', () => {
@@ -295,13 +304,14 @@ describe('dodge', () => {
     expect(s.vy).toBeCloseTo(-KICK, 0);
   });
 
-  it('is weaker with the nose off the leg, because its part along the leg is lost', () => {
-    const s = drifting(-300);
-    point(s, Math.PI / 3);
-    const [event] = hold(s, { dodge: true, yaw: 0.5 }, 1e-9 + DT);
-    // Half of the wing lies across the leg, less a hair for the turn that the stick also starts.
-    expect(event!.x).toBeCloseTo(0.5, 1);
-    expect(s.vx).toBeCloseTo(-300 + (CUT + KICK) / 2, 0);
+  it('works the same wherever the nose points', () => {
+    // The nose points right, so the right wing points back along the course.
+    const s = drifting(0);
+    s.vz = 100;
+    point(s, Math.PI / 2);
+    hold(s, { dodge: true, roll: 1 }, DT);
+    expect(s.vz).toBeCloseTo(-KICK, 1);
+    expect(speedOf(s)).toBeCloseTo(KICK, 1);
   });
 
   it('follows the screen in the screen frame and with the gravity drive', () => {
@@ -311,10 +321,10 @@ describe('dodge', () => {
     hold(screen, { dodge: true, yaw: 1, dirX: 0.6 }, DT);
     expect([screen.vx, screen.vy]).toEqual([KICK, 0]);
     const drive = drifting(0);
-    hold(drive, { engine: 'drive', dodge: true, dirX: 3, dirY: 4 }, DT);
-    const [x, y] = [3 * drive.vy, 4 * drive.vx];
-    expect(x).toBeCloseTo(y, 9);
-    expect(drive.vx / 0.6 - KICK).toBeCloseTo(DT * FLIGHT_TUNING.thrustSide, 6);
+    hold(drive, { engine: 'drive', dodge: true, dirX: 3, dirZ: -4 }, DT);
+    const kick = KICK + DT * FLIGHT_TUNING.thrust;
+    expect(drive.vx).toBeCloseTo(0.6 * kick, 6);
+    expect(drive.vz).toBeCloseTo(-0.8 * kick, 6);
     expect(drive.dodges).toBe(1);
   });
 
@@ -333,24 +343,34 @@ describe('dodge', () => {
     expect(events.map((e) => e.type)).toEqual(['dodge', 'hit']);
   });
 
-  it('comes back with the distance flown, at any speed, and tells how far it is', () => {
-    const seconds = [0.4, 2].map((w) => {
+  it('comes back with the path flown, in any direction and at any speed, and tells how far it is', () => {
+    for (const v of [
+      [0, 0, 100],
+      [0, 0, -400],
+      [180, -240, 0],
+    ] as Dir[]) {
       const s = drifting(0);
-      s.w = w;
-      hold(s, { dodge: true }, DT);
-      while (s.z < DISTANCE / 2) hold(s, {}, DT);
+      hold(s, { dodge: true }, 0.7);
+      [s.vx, s.vy, s.vz] = v;
+      s.dodgeReady = 0;
+      const seconds = DISTANCE / speedOf(s);
+      hold(s, {}, seconds / 2);
       expect(s.dodgeReady).toBeCloseTo(0.5, 2);
-      while (s.z < DISTANCE - 4) hold(s, {}, DT);
+      hold(s, {}, seconds / 2 - 0.05);
       expect(s.dodgeReady).toBeLessThan(1);
-      expect(count(hold(s, {}, 8 / s.vz), 'dodgeReady')).toBe(1);
+      expect(count(hold(s, {}, 0.1), 'dodgeReady')).toBe(1);
       expect([s.dodgeReady, s.distanceResets]).toEqual([1, 1]);
-      return s.seconds;
-    });
-    expect(seconds[1]).toBeLessThan(0.6 * seconds[0]!);
+    }
+  });
+
+  it('does not come back to a ship that stands still', () => {
+    const s = drifting(0);
+    hold(s, { dodge: true }, 30);
+    expect(s.dodgeReady).toBe(0);
   });
 
   it('never comes back by distance when that is off', () => {
-    const s = drifting(0, 0, { dodgeDistance: 0 });
+    const s = drifting(0, 300, { dodgeDistance: 0 });
     hold(s, { dodge: true }, DT);
     hold(s, {}, 60);
     expect(s.dodgeReady).toBe(0);
@@ -375,7 +395,7 @@ describe('dodge', () => {
     s.dodgeReady = ready;
     s.up = [x, y, 0];
     s.right = [y, -x, 0];
-    return { s, events: hold(s, {}, 4) };
+    return { s, events: hold(s, {}, 8) };
   };
 
   it('comes back at once for a belly skim, and not for any other side', () => {
@@ -404,6 +424,11 @@ describe('dodge', () => {
     expect(paid.s.boostCharges).toBe(2);
   });
 
+  it('gives nothing for creeping past a rock', () => {
+    expect(pass(-1, 0, { entrySpeed: 80 }).s.flipResets).toBe(1);
+    expect(pass(-1, 0, { entrySpeed: 50, skimSpeed: 60 }).events).toEqual([]);
+  });
+
   it('gives nothing for a rock that was hit, nor for one passed in the harmless second after', () => {
     const hit = spent({ rocks: [rock(10, 300), rock(60, 330)] }, { hitShove: 0 });
     hit.up = [-1, 0, 0];
@@ -429,8 +454,9 @@ describe('dodge', () => {
 });
 
 describe('stall', () => {
-  const { stallDelay, moveSeconds } = FLIGHT_TUNING;
+  const { stallDelay, moveSeconds, stallCut } = FLIGHT_TUNING;
   const drift = () => Object.assign(launch({ length: 1e6 }), { vx: 100, vy: -40 });
+  const SPEED = Math.sqrt(100 * 100 + 40 * 40 + 160 * 160);
 
   it('is a press with nothing held, or with roll held against the stick, in either frame', () => {
     for (const dodgeFrame of ['ship', 'screen'] as const) {
@@ -444,7 +470,7 @@ describe('stall', () => {
     }
   });
 
-  it('waits, then stops all drift within a tenth of a second, whatever the step', () => {
+  it('waits, then stops the ship within a tenth of a second, whatever the step', () => {
     const left = [1 / 60, 1 / 120].map((dt) => {
       const s = drift();
       const fly = (seconds: number) => {
@@ -455,25 +481,35 @@ describe('stall', () => {
       fly(stallDelay);
       expect(s.vx).toBeCloseTo(100, 9);
       fly(0.1);
-      expect(s.vx).toBeLessThan(1);
-      expect(s.driftRemoved).toBeCloseTo(Math.sqrt(100 * 100 + 40 * 40), 6);
-      return s.vx;
+      expect(speedOf(s)).toBeLessThan(0.01 * SPEED);
+      expect(s.driftRemoved).toBeCloseTo(SPEED, 6);
+      return s.vz;
     });
     expect(left[0]).toBeCloseTo(left[1]!, 9);
   });
 
-  it('swallows side thrust and boost until it ends, but not thrust ahead', () => {
+  it('takes no more than its cut from a fast ship, and keeps its direction', () => {
     const s = drift();
-    point(s, Math.PI / 2);
+    [s.vx, s.vy, s.vz] = [240, 0, 320];
+    hold(s, { dodge: true }, moveSeconds);
+    expect(s.vx).toBeCloseTo(0.6 * (400 - stallCut), 3);
+    expect(s.vz).toBeCloseTo(0.8 * (400 - stallCut), 3);
+    const all = drift();
+    all.tuning.stallCut = Number.POSITIVE_INFINITY;
+    all.vz = 500;
+    hold(all, { dodge: true }, moveSeconds);
+    expect(speedOf(all)).toBeCloseTo(0, 3);
+  });
+
+  it('swallows every push until it ends', () => {
+    const s = drift();
+    s.vz = 50;
     hold(s, { dodge: true, thrust: true }, 0.4);
     hold(s, { dodge: true, thrust: true, boost: true }, moveSeconds - 0.4);
     expect(s.stall).toBeCloseTo(0, 9);
-    expect(Math.abs(s.vx)).toBeLessThan(3);
+    expect(speedOf(s)).toBeLessThan(3);
     hold(s, { thrust: true }, 0.5);
-    expect(s.vx).toBeGreaterThan(0.45 * FLIGHT_TUNING.thrustSide);
-    const ahead = drift();
-    hold(ahead, { dodge: true, thrust: true }, moveSeconds);
-    expect(ahead.w).toBeCloseTo(0.8 + moveSeconds * FLIGHT_TUNING.thrustW, 6);
+    expect(s.vz).toBeGreaterThan(0.45 * FLIGHT_TUNING.thrust);
   });
 
   it('leaves the turning to the pilot, and ends when a dodge breaks it off', () => {
@@ -497,25 +533,25 @@ describe('the course', () => {
     expect(s.hits).toBe(1);
     expect(s.hull).toBe(3);
     expect(s.w).toBeCloseTo(0.8 - FLIGHT_TUNING.hitW, 9);
-    expect(s.vx).toBe(0);
-    expect(s.vy).toBeCloseTo(1 + FLIGHT_TUNING.hitShove, 9);
+    // It hit the rock head on.
+    expect(s.vz).toBeCloseTo(160 - FLIGHT_TUNING.hitShove, 0);
   });
 
-  it('meets a drifting rock where it is by then', () => {
-    const t = 500 / launch().vz;
-    const s = launch({ rocks: [{ ...rock(-30, 500), vx: 0 }] });
-    expect(count(hold(s, {}, t + 1), 'hit')).toBe(0);
-    const pace = (() => {
-      const probe = launch();
-      hold(probe, {}, 1);
-      return probe.t / probe.seconds;
-    })();
-    const drifting = launch({ rocks: [{ ...rock(-30, 500), vx: 30 / (t * pace) }] });
+  it('meets drifting and swinging rocks where they are by then', () => {
+    const t = 500 / 160;
+    const still = launch({ rocks: [rock(-60, 500)] });
+    expect(count(hold(still, {}, t + 1), 'hit')).toBe(0);
+    const drifting = launch({ rocks: [{ ...rock(-60, 500), vx: 60 / t }] });
     expect(count(hold(drifting, {}, t + 1), 'hit')).toBe(1);
+    // A quarter of its turn later it has swung from its middle to `a`.
+    const swing = { ax: 60, ay: 0, az: 0, bx: 0, by: 0, bz: 0, seconds: 4 * t };
+    const swinging = { ...rock(-60, 500), swing };
+    expect(rockAt(swinging, t, [0, 0, 0])[0]).toBeCloseTo(0, 9);
+    expect(count(hold(launch({ rocks: [swinging] }), {}, t + 1), 'hit')).toBe(1);
   });
 
   it('cannot tunnel through a rock, however fast it goes sideways', () => {
-    const s = launch({ rocks: [rock(500, 9, 8)] });
+    const s = launch({ rocks: [rock(500, 9, 8)] }, { entrySpeed: 170 });
     s.vx = 6000;
     expect(count(hold(s, {}, 0.1), 'hit')).toBe(1);
   });
@@ -538,33 +574,90 @@ describe('the course', () => {
     expect(s.w).toBeCloseTo(0.8 + FLIGHT_TUNING.gateW, 9);
   });
 
-  it('carries a runaway ship back in gently, however fast it left', () => {
+  it('gives a ring once, from either side, whichever way it faces', () => {
+    const ring = { x: 0, y: 0, z: 100, radius: 40, normal: [1, 0, 0] as Dir };
+    const s = launch({ gates: [ring] });
+    hold(s, {}, 1);
+    // Along its disc is not through it.
+    expect(s.gates).toBe(0);
+    for (const from of [-50, 50]) {
+      const back = launch({ gates: [ring] });
+      Object.assign(back, { x: from, y: 30, z: 100, vx: -2 * from, vz: 0 });
+      expect(count(hold(back, {}, 1), 'gate')).toBe(1);
+      back.vx = 2 * from;
+      expect(count(hold(back, {}, 1), 'gate')).toBe(0);
+      expect(back.gates).toBe(1);
+    }
+    const beside = launch({ gates: [ring] });
+    Object.assign(beside, { x: -50, y: 41, z: 100, vx: 100, vz: 0 });
+    expect(count(hold(beside, {}, 1), 'gate')).toBe(0);
+  });
+
+  it('lets a missed ring be taken on the way back', () => {
+    const s = launch({ gates: [{ x: 0, y: 0, z: 300, radius: 40 }] });
+    s.x = 60;
+    hold(s, {}, 2.5);
+    expect(s.gates).toBe(0);
+    s.x = 0;
+    s.vz = -160;
+    hold(s, {}, 1);
+    expect(s.gates).toBe(1);
+  });
+
+  it('carries a runaway ship back in gently past every edge, however fast it left', () => {
+    const { softWall, endWall } = FLIGHT_TUNING;
+    const bounds = { x: [-200, 700], y: [-300, 100], z: [-100, 900] } as FlightLeg['bounds'];
     for (const speed of [60, 200, 500]) {
-      const s = launch();
-      s.vx = speed;
-      let far = 0;
-      let back = 0;
-      while (s.outcome === null) {
-        stepFlight(s, COAST, DT);
-        far = Math.max(far, s.x);
-        back = Math.min(back, s.vx);
+      for (const [axis, sign, edge, leg] of [
+        ['x', 1, softWall, {}],
+        ['z', 1, 6000 + endWall, {}],
+        ['z', -1, endWall, {}],
+        ['x', 1, 700, { bounds }],
+        ['x', -1, 200, { bounds }],
+        ['y', 1, 100, { bounds }],
+        ['z', -1, 100, { bounds }],
+      ] as const) {
+        const s = launch({ ...leg, destination: { ...EMPTY.destination, x: 5000 } });
+        const v = `v${axis}` as const;
+        Object.assign(s, { vx: 0, vy: 0, vz: 0, [axis]: sign * edge, [v]: sign * speed });
+        let far = 0;
+        let back = 0;
+        for (let i = 0; i < 8 / DT; i++) {
+          stepFlight(s, COAST, DT);
+          far = Math.max(far, sign * s[axis]);
+          back = Math.min(back, sign * s[v]);
+        }
+        expect(far).toBeLessThan(edge + speed);
+        expect(back).toBeLessThan(-59);
+        expect(back).toBeGreaterThanOrEqual(-61);
       }
-      expect(far).toBeLessThan(FLIGHT_TUNING.softWall + speed);
-      expect(back).toBeGreaterThanOrEqual(-61);
-      expect(s.hits).toBe(0);
     }
   });
 
-  it('ends at the gate, beside it, or without a hull', () => {
-    const home = launch({ length: 500 });
+  it('ends at the destination, in a tow when the clock runs out, or without a hull', () => {
+    const near = { ...EMPTY.destination, z: 500 };
+    const home = launch({ length: 500, destination: near });
     expect(count(hold(home, {}, 10), 'arrive')).toBe(1);
     expect(home.outcome).toBe('arrived');
-    expect(home.z).toBe(500);
+    expect(home.z).toBeCloseTo(500, -1);
+    expect(flightStars(home)).toEqual([true, true, true]);
+    home.leg.par = 3;
     expect(flightStars(home)).toEqual([true, true, false]);
-    const beside = launch({ length: 500, destination: { ...EMPTY.destination, x: 5000 } });
-    beside.tuning.softWall = 1e6;
-    hold(beside, {}, 10);
-    expect(beside.outcome).toBe('missed');
+    // Flying past it is no end: there is time to come back.
+    const beside = launch({ length: 500, destination: { ...near, x: 200 } });
+    hold(beside, {}, 119);
+    expect(beside.outcome).toBeNull();
+    expect(count(hold(beside, {}, 2), 'miss')).toBe(1);
+    expect([beside.outcome, beside.towed, beside.hull]).toEqual(['arrived', true, 3]);
+    expect(beside.seconds).toBeCloseTo(FLIGHT_TUNING.clock, 1);
+    expect(flightStars(beside)).toEqual([false, false, false]);
+    // The tow never takes the last pip.
+    const last = launch({ length: 500, destination: { ...near, x: 200 } }, { clock: 1 });
+    last.hull = 1;
+    hold(last, {}, 0.5);
+    expect(last.secondsLeft).toBeCloseTo(0.5, 9);
+    hold(last, {}, 1);
+    expect([last.outcome, last.hull]).toEqual(['arrived', 1]);
     const wreck = launch({ rocks: [1, 2, 3, 4].map((i) => rock(0, 700 * i)) }, { hitShove: 0 });
     expect(count(hold(wreck, {}, 40), 'wreck')).toBe(1);
     expect(wreck.outcome).toBe('wrecked');
@@ -573,6 +666,8 @@ describe('the course', () => {
 
 describe('danger and fairness', () => {
   const LEGS = 40;
+  /** Seconds to cross a leg at the speed that ships enter with. */
+  const PAR = 6000 / FLIGHT_TUNING.entrySpeed;
   const fly = (makePilot: () => Pilot) =>
     Array.from({ length: LEGS }, (_, i) => {
       const s = createFlight(makeLeg(i + 1), 0.8);
@@ -589,30 +684,66 @@ describe('danger and fairness', () => {
     expect(casual).toBeLessThanOrEqual(0.65);
   });
 
-  it.each([true, false])('lets a careful pilot through unhurt, dodges %s', (dodges) => {
+  it('leaves a ship that nobody touches alone for its first five seconds', () => {
+    for (let seed = 1; seed <= LEGS; seed++) {
+      const s = createFlight(makeLeg(seed), 0.8);
+      hold(s, {}, 5);
+      expect(s.hits).toBe(0);
+    }
+  });
+
+  it.each([true, false])('lets a careful pilot take every ring unhurt, dodges %s', (dodges) => {
     const flights = fly(() => carefulPilot({ dodges }));
     expect(flights.filter((s) => s.hits > 0).map((s) => s.leg.seed)).toEqual([]);
-    expect(flights.every((s) => s.outcome === 'arrived')).toBe(true);
+    expect(flights.every((s) => !s.towed && s.outcome === 'arrived' && s.gates === 3)).toBe(true);
+    expect(Math.max(...flights.map((s) => s.seconds))).toBeLessThan(1.3 * PAR);
     expect(flights.some((s) => s.dodges > 0)).toBe(dodges);
   });
 
-  it('lets the same pilot take more of a tight row of gates with the dodge than without', () => {
-    const ROWS = [60, 70, 80, 90, 100, 110, 120, 130, 140].flatMap((aside) => [aside, -aside]);
-    const gates = (aside: number) =>
-      Array.from({ length: 10 }, (_, i) => {
-        return { x: i % 2 ? aside : -aside, y: 0, z: 900 + 700 * i, radius: 40 };
-      });
-    const taken = (dodges: boolean) =>
-      ROWS.reduce((sum, aside) => {
-        const leg = { gates: gates(aside), length: 7900 };
-        const end = { ...EMPTY.destination, z: 7900 };
-        const s = launch({ ...leg, destination: end }, { startFuel: 100 });
+  it('lets a pilot who creeps along get through unhurt too, in twice the time', () => {
+    const flights = fly(() => carefulPilot({ dodges: false, cruise: 75 }));
+    expect(flights.filter((s) => s.hits > 0 || s.towed)).toEqual([]);
+    expect(Math.min(...flights.map((s) => s.seconds))).toBeGreaterThan(2 * PAR);
+  });
+
+  it('gets the same pilot through a tight row of rings sooner with the dodge than without', () => {
+    const LENGTH = 900 + 500 * 10;
+    const seconds = (dodges: boolean) => {
+      let sum = 0;
+      for (const aside of [60, 80, 100, 120, 140]) {
+        const gates = Array.from({ length: 10 }, (_, i) => {
+          return { x: i % 2 ? aside : -aside, y: 0, z: 900 + 500 * i, radius: 40 };
+        });
+        const destination = { ...EMPTY.destination, z: LENGTH };
+        const s = launch({ gates, length: LENGTH, destination }, { startFuel: 100 });
         const pilot = carefulPilot({ dodges });
         while (s.outcome === null) stepFlight(s, pilot(s), DT);
-        return sum + s.gates;
-      }, 0);
-    // Of 180 gates.
-    expect(taken(true)).toBeGreaterThan(taken(false) + 8);
+        sum += s.seconds;
+      }
+      return sum;
+    };
+    expect(seconds(true)).toBeLessThan(0.95 * seconds(false));
+  });
+
+  it('takes rings that turn away, with rocks that swing across the way', () => {
+    const gates: FlightLeg['gates'] = [];
+    const rocks: FlightLeg['rocks'] = [];
+    let [x, z] = [0, 700];
+    for (let i = 0; i < 7; i++) {
+      const heading = i % 2 ? 1.2 : 0;
+      gates.push({ x, y: 40 * i, z, radius: 60, normal: [sin(heading), 0, cos(heading)] });
+      const swing = { ax: 90, ay: 0, az: 0, bx: 0, by: 60, bz: 0, seconds: 5 + i };
+      const [dx, dz] = [650 * sin(heading), 650 * cos(heading)];
+      if (i < 6) rocks.push({ ...rock(x + dx / 2, z + dz / 2, 35), y: 40 * i, swing });
+      x += dx;
+      z += dz;
+    }
+    const destination = { ...gates.pop()!, name: 'Test' };
+    const bounds = { x: [-500, 2500], y: [-900, 900], z: [-500, 5500] } as FlightLeg['bounds'];
+    const s = launch({ gates, rocks, destination, bounds }, { startFuel: 100 });
+    const pilot = carefulPilot();
+    while (s.outcome === null) stepFlight(s, pilot(s), DT);
+    expect([s.towed, s.gates, s.hits]).toEqual([false, 6, 0]);
   });
 
   it('does not bend its path into a rock that it is just clearing', () => {
