@@ -27,8 +27,6 @@ export interface FlightData {
   hullOf: number;
   /** Share of light speed, 0 to 1. */
   lightShare: number;
-  /** Seconds until the race is given up, once that is close. Null before. */
-  secondsLeft: number | null;
 }
 
 /** A gap in seconds to somebody else's flight. Below zero the pilot is ahead. */
@@ -78,7 +76,7 @@ export interface Rival {
 }
 
 export interface ResultData {
-  outcome: 'arrived' | 'towed' | 'wrecked';
+  outcome: 'arrived' | 'wrecked';
   seconds: number;
   rings: { taken: number; of: number };
   hits: number;

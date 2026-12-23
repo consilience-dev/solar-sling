@@ -400,7 +400,6 @@ export class Hud {
       hull: r.hull,
       hullOf: r.hullOf,
       lightShare: r.speed,
-      secondsLeft: null,
     });
     if (this.keysUp && this.isTouched && r.seconds > TUNING.keysStay) {
       this.keysUp = false;
