@@ -23,6 +23,7 @@ import { clamp } from '@/core/dmath';
 import { requirePhase, requireSpec } from './guards';
 import { layerCount, legTable } from './legs';
 import { withDoggyBag } from './margin';
+import { earnedRapidity, finaleStars, legStars, medalFor, payMedal } from './medals';
 import { openShop } from './offers';
 import { PERK_TUNING } from './perks';
 import { legScore, stageScore, winScore } from './score';
@@ -134,6 +135,7 @@ export function createRun(config: RunConfig, balance: BalanceConfig): RunState {
     upgrades,
     perks: [],
     usedPerks: [],
+    stars: 0,
     stats,
     shipYears: 0,
     galaxyYears: 0,
@@ -216,6 +218,8 @@ export function applyCruiseResult(
   if (!survivesHunger(run, balance)) return;
   applyGourmet(run, result.collected);
   eatForRepairs(run, balance);
+
+  if (arrived) run.stars = (run.stars ?? 0) + legStars(result);
 
   // Leftovers found mid-leg carry the ship to where it was heading, without the approach bonus.
   const node = nodeOf(map, arrived ? result.nodeId : run.targetNodeId);
@@ -314,6 +318,14 @@ export function applyTransitResult(
   // Flying past the diner is not a finished stage, so retries cannot collect its bonuses.
   const survived = isFinale ? run.status === 'won' : run.status === 'active';
   const parOut = isFinale ? null : map.parW[run.layer + 1]!;
+  if (survived && isFinale) {
+    stage.medal = finaleStars(wIn, map.parW[run.layer]!, result.systemSeconds);
+  } else if (survived && spec.archetype !== 'outpost') {
+    const { boostFactor } = nodeOf(map, run.nodeId);
+    stage.medal = medalFor(earnedRapidity(result), stage.dwPar, boostFactor, balance);
+    payMedal(run, stage.medal, balance);
+  }
+  run.stars = (run.stars ?? 0) + (stage.medal ?? 0);
   run.score += stageScore(stage, result, survived, parOut, balance);
   if (run.status === 'won') run.score += winScore(run.res.snacks, balance);
   return stage;
