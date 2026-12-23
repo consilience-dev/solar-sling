@@ -3,7 +3,7 @@ import type { BalanceConfig } from '@/contracts';
 import { DEFAULT_BALANCE, DT, ShipMode } from '@/contracts';
 import { cos, sin, sinh } from '@/core/dmath';
 import { clone, copyInto, create } from '@/sim/transit/state';
-import { TUNING } from '../tuning';
+import { difficultyOf, TUNING } from '../tuning';
 import type { HoldState, ProtoState, ProtoSystem, RunState } from '../types';
 
 const NO_HOLD: HoldState = {
@@ -28,24 +28,45 @@ export const newRun = (): RunState => ({
   system: 0,
   w: TUNING.speed.startW,
   hull: TUNING.hull.max,
-  fuel: TUNING.fuel.start,
+  // The system that brings steering fills the tank.
+  fuel: 0,
+  boost: 0,
+  wrecks: 0,
   rungs: 0,
   topW: TUNING.speed.startW,
   stars: [],
   seconds: 0,
 });
 
-/** Stars for leaving with rapidity `w` after entering with `wEntry`. */
-export const starsFor = (wEntry: number, w: number): number =>
-  TUNING.stars.filter((gain) => w - wEntry >= gain - 1e-9).length;
+/** Rapidity that MAX at every world of the best way adds, as far as the cap on speed lets it. */
+function bestGain(system: ProtoSystem, wEntry: number): number {
+  const { route, bodies, best } = system;
+  const ids = route ?? bodies.keys();
+  let sum = best ?? 0;
+  if (best === undefined) for (const id of ids) sum += bodies[id]?.value ?? 0;
+  return Math.min(sum, TUNING.speed.maxW - wEntry);
+}
+
+/** Rapidity to gain in this system for one, two and three stars. */
+export function starGains(s: Pick<ProtoState, 'system' | 'run' | 'wEntry'>): number[] {
+  const best = bestGain(s.system, s.wEntry);
+  return difficultyOf(s.run.system).starShares.map((share) => share * best);
+}
+
+/** Stars for leaving with rapidity `w` after entering with `wEntry`. `gains` come from `starGains`. */
+export const starsFor = (wEntry: number, w: number, gains: number[]): number =>
+  gains.filter((gain) => w - wEntry >= gain - 1e-9).length;
 
 export function enterSystem(system: ProtoSystem, run: RunState): ProtoState {
-  const { speed, hull, boost, fuel } = TUNING;
+  const { speed, hull, fuel } = TUNING;
   const balance: BalanceConfig = {
     ...DEFAULT_BALANCE,
     run: { ...DEFAULT_BALANCE.run, minW: speed.minW, maxW: speed.maxW },
   };
   const { spec, entry } = system;
+  const { fuelStart, boostMax } = difficultyOf(run.system);
+  const tank = Math.max(run.fuel, fuelStart);
+  const charges = Math.min(run.boost, boostMax);
   const base = create(
     { ...spec, entryLanes: [{ offset: entry.offset, label: 'centre' }] },
     { lane: 0, w: run.w },
@@ -53,10 +74,10 @@ export function enterSystem(system: ProtoSystem, run: RunState): ProtoState {
       ...balance.ship,
       maxHull: hull.max,
       maxFuel: fuel.max,
-      maxBoost: boost.charges,
+      maxBoost: boostMax,
       anchorRingMul: 1,
     },
-    { fuel: run.fuel, snacks: 0, scrap: 0, exotic: 0, boost: boost.charges, hull: run.hull },
+    { fuel: tank, snacks: 0, scrap: 0, exotic: 0, boost: charges, hull: run.hull },
     balance,
   );
   base.spec = spec;
@@ -73,24 +94,34 @@ export function enterSystem(system: ProtoSystem, run: RunState): ProtoState {
     topW: run.topW,
     rungs: run.rungs,
     used: new Uint8Array(spec.bodies.length),
-    inRim: false,
+    passing: -1,
     log: [],
   });
 }
 
-/** The run after this system, to enter the next one with. Call once `outcome` is set. */
+/**
+ * The run after this system, to enter the next one with. Call once `outcome` is set.
+ * A wreck gives the run as it entered this system, to fly it again, with the clock running on.
+ */
 export function leaveSystem(s: ProtoState): RunState {
   if (s.outcome === null) throw new Error('proto: the system is not over yet');
   const through = s.mode === ShipMode.Exited;
+  const seconds = s.run.seconds + s.tick * DT;
+  if (!through) {
+    const { run } = s;
+    return { ...run, stars: [...run.stars], topW: s.topW, wrecks: run.wrecks + 1, seconds };
+  }
   return {
-    system: s.run.system + (through ? 1 : 0),
+    system: s.run.system + 1,
     w: s.w,
     hull: s.res.hull,
     fuel: s.res.fuel,
+    boost: s.res.boost,
+    wrecks: s.run.wrecks,
     rungs: s.rungs,
     topW: s.topW,
-    stars: through ? [...s.run.stars, starsFor(s.wEntry, s.w)] : [...s.run.stars],
-    seconds: s.run.seconds + s.tick * DT,
+    stars: [...s.run.stars, starsFor(s.wEntry, s.w, starGains(s))],
+    seconds,
   };
 }
 
@@ -107,7 +138,7 @@ export function copyState(dst: ProtoState, src: ProtoState): void {
   dst.rungs = src.rungs;
   if (dst.used.length === src.used.length) dst.used.set(src.used);
   else dst.used = src.used.slice();
-  dst.inRim = src.inRim;
+  dst.passing = src.passing;
   dst.log = [...src.log];
 }
 

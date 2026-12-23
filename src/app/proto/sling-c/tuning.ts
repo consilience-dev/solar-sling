@@ -1,8 +1,48 @@
+/** What makes one system easy or hard. One row for each system, to be shown and changed by the page. */
+export interface Difficulty {
+  /** Sideways push of the engine: the ship turns push / sinh(rapidity) radians per real second. 0 = no steering yet. */
+  push: number;
+  /** Fuel for a real second of push. */
+  burn: number;
+  /** The tank holds at least this much on entering. 0 = only what the ship brings along. */
+  fuelStart: number;
+  /** Most boost charges the ship can carry. 0 = no boost yet. */
+  boostMax: number;
+  /** Rapidity lost by a hit. */
+  hitLoss: number;
+  /** A release this far off a good way (rad) is bent onto it. */
+  bend: number;
+  /** Shares of what the best way through pays at MAX, for one, two and three stars. */
+  starShares: number[];
+}
+
+const LATER: Difficulty = {
+  push: 0.41,
+  burn: 4,
+  fuelStart: 0,
+  boostMax: 3,
+  hitLoss: 0.2,
+  bend: 0.15,
+  starShares: [0.3, 0.6, 0.9],
+};
 /**
  * Every number of the slingshot prototype's rules. Read at the moment of use and changed freely from the page
  * (`window.__proto.tuning`), so never copy a value out of here at load time. Seconds are real seconds.
  */
 export const TUNING = {
+  /** One row for each system, and the last one for all that follow. */
+  difficulty: [
+    // Home: the speed, the worlds, the star and the gate.
+    { ...LATER, push: 0, boostMax: 0, bend: 0.3 },
+    // Hull, the wall and rocks.
+    { ...LATER, push: 0, boostMax: 0 },
+    // Fuel and steering.
+    { ...LATER, fuelStart: 60, boostMax: 0 },
+    // Boost, and from here on everything.
+    { ...LATER },
+  ] as Difficulty[],
+  /** No steering at all, as in One More Line. */
+  pure: false,
   speed: {
     startW: 0.31,
     minW: 0.2,
@@ -57,8 +97,6 @@ export const TUNING = {
     step: 0.05,
     /** The way has to lead this deep into a ring, as a share of its radius. */
     depth: 0.9,
-    /** A release this far off a good way (rad) is bent onto it, which keeps green on for long enough to react. */
-    assist: 0.3,
     /** While it is not green, look only on every this many ticks. A release always looks. */
     every: 3,
     /** Directions tried on each side. */
@@ -67,8 +105,6 @@ export const TUNING = {
   /** Value of a body when the system does not say. */
   defaultValue: 0.22,
   boost: {
-    /** Charges on entering every system, and the most the ship carries. */
-    charges: 3,
     /** Rapidity of one charge, times up to `depth` on a short line. */
     kick: 0.05,
     depth: 1.5,
@@ -77,9 +113,8 @@ export const TUNING = {
   },
   hull: { max: 4 },
   /** Fuel for steering. Drops give what the system says. */
-  fuel: { start: 60, max: 100 },
+  fuel: { max: 100 },
   hit: {
-    loss: 0.2,
     /** Seconds in which nothing can hit again. */
     safe: 1.5,
     /** Gap left between the ship and what it bounced off, su. */
@@ -89,22 +124,13 @@ export const TUNING = {
   heatGap: 1.5,
   /** Distance at which the ship takes a pickup, su. */
   pickupReach: 5,
-  /** Rapidity gained between entry and gate for one, two and three stars. */
-  stars: [0.25, 0.5, 0.8],
-  /**
-   * The current inside the rim flows to the gate and takes a drifting ship along: how deep it is, su, how hard
-   * it turns the ship, radians per second, and how much it adds to its way, su per second. Steering or
-   * grabbing a ring gets the ship out of it.
-   */
-  rim: { depth: 16, turn: 7, flow: 60 },
-  steer: {
-    /** Radians per world second at rest, and how much rapidity weakens it. */
-    rate: 1.6,
-    mass: 0.3,
-    /** Fuel for a turn of one radian. The same at every speed, or the fast would pay twice for a slow turn. */
-    fuel: 3,
-    /** With an empty tank the ship still turns, free, at this share of the rate. */
-    dry: 0.4,
+  /** Outside the gate the rim is a wall. Touching it is a hit and throws the ship back in. */
+  wall: {
+    /** The way back in leads at least this far off the rim, rad. */
+    least: 0.45,
+    /** It is bent toward a ring: how far ahead that is looked for, world seconds, and in what steps, rad. */
+    seconds: 30,
+    step: 0.05,
   },
   /** What the systems are laid out from. Read whenever one is built. */
   board: {
@@ -126,3 +152,9 @@ export const TUNING = {
 };
 
 export type ProtoTuning = typeof TUNING;
+
+/** The row of system number `index`. */
+export function difficultyOf(index: number): Difficulty {
+  const { difficulty } = TUNING;
+  return difficulty[Math.min(index, difficulty.length - 1)]!;
+}
