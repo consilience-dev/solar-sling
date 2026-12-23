@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cruise } from '@/sim';
 import { createPilot, fly, type PilotStyle } from './pilots';
 import { balance, cases, nameOf, quantiles } from './testing';
 
@@ -10,15 +11,23 @@ const routes = cases
   .filter((_, i) => i % 5 === 0)
   .flatMap((c) => c.edges.map((edge) => ({ ...c, edge })));
 
-const flyAll = (style: PilotStyle) =>
+const flyAll = (style: PilotStyle | 'fair') =>
   routes.map((c) => ({
     c,
-    end: fly(c.leg, c.edge.to, c.edge.bearing, c.w, balance, createPilot(style)),
+    end: fly(
+      c.leg,
+      c.edge.to,
+      c.edge.bearing,
+      c.w,
+      balance,
+      // The sim's own autopilot is the fairness test for legs.
+      style === 'fair' ? cruise.createAutopilot() : createPilot(style),
+    ),
   }));
 
 describe('flying the generated legs', () => {
   it('lets a pilot who looks ahead cross every leg unharmed', { timeout: SLOW }, () => {
-    for (const { c, end } of flyAll('careful')) {
+    for (const { c, end } of flyAll('fair')) {
       expect(end.outcome, nameOf(c)).toBe('arrived');
       expect(end.arrivedNode, nameOf(c)).toBe(c.edge.to);
       expect(end.towed, nameOf(c)).toBe(false);
