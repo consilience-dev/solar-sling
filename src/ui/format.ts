@@ -14,9 +14,17 @@ export function formatGamma(gamma: number): string {
 }
 
 /** Whole number with thousands separators: 26700 becomes 26,700. */
+/** 3 snacks that were added up as 2.9999999 are still 3. */
+const STOCK_SLACK = 1e-6;
+
 export function formatInt(value: number): string {
   const n = Math.round(value);
   return `${n < 0 ? MINUS : ''}${group(String(Math.abs(n)))}`;
+}
+
+/** Stock on board, in whole units. Rounded down, so the ship never seems to hold more than it can spend. */
+export function formatStock(value: number): string {
+  return formatInt(Math.floor(value + STOCK_SLACK));
 }
 
 /** Light-years: whole numbers far out, one decimal in the last ten. */
