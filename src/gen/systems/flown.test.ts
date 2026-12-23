@@ -5,7 +5,7 @@ import { ARCHETYPE_IDS } from '@/contracts/galaxy';
 import type { SystemSpec } from '@/contracts/system';
 import type { TransitState } from '@/contracts/transit';
 import { transitSim } from '@/sim/transit';
-import { entryRapidities, laneIsClear, passThroughLane } from './checks';
+import { entryRapidities, passThroughLane } from './checks';
 import { ARCHETYPES, generateSystem, homeSystem } from './index';
 import { parEntryW } from './kit';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
@@ -51,7 +51,7 @@ describe('the lane that checks.ts calls safe', () => {
 });
 
 describe('outpost', () => {
-  it('docks a ship that just holds the anchor, after passing the snacks', () => {
+  it('docks a ship that just holds the anchor, after flying down the welcome trail', () => {
     for (let seed = 0; seed < 30; seed++) {
       const node = sampleNode('outpost', seed, (seed % 4) / 3);
       const spec = generateSystem(node, SAMPLE_CONTEXT);
@@ -63,7 +63,11 @@ describe('outpost', () => {
       const docked = lanes.filter((s) => s.outcome === 'docked');
       expect(docked, `seed ${seed} (${kiosk.name})`).toHaveLength(1);
       expect(docked[0]!.damageTaken).toBe(0);
-      expect(docked[0]!.collected.snacks).toBeGreaterThan(0.5);
+      // The trail is fuel now that nobody goes hungry. The ship must pass right through it.
+      const trail = spec.pickups.filter((p) => p.kind === 'fuel' && p.body === -1).slice(0, 4);
+      const taken = spec.pickups.filter((_, i) => docked[0]!.pickupTaken[i] === 1);
+      expect(taken).toEqual(expect.arrayContaining(trail));
+      expect(docked[0]!.collected.fuel).toBeGreaterThan(5);
     }
   });
 });
@@ -73,7 +77,12 @@ describe('homeSystem', () => {
   const { startW } = DEFAULT_BALANCE.run;
 
   /** Lets go at `first`, holds again as soon as the ship has left that ring, lets go at `second`. */
-  const lesson = (first: number, second = Number.POSITIVE_INFINITY, untilCaught = false) => {
+  const lesson = (
+    first: number,
+    second = Number.POSITIVE_INFINITY,
+    untilCaught = false,
+    each: (s: TransitState) => void = () => {},
+  ) => {
     const { ship, run } = DEFAULT_BALANCE;
     const s = transitSim.create(
       spec,
@@ -87,12 +96,13 @@ describe('homeSystem', () => {
       // `sweepBody` is set only while the ship is free and still inside the ring it left.
       const between = s.t >= first && (s.t < first + 0.1 || s.sweepBody >= 0);
       transitSim.step(s, { anchor: !between && s.t < second, steer: 0, boost: false });
+      each(s);
     }
     return s;
   };
 
   it('reaches par with two swings from the centre lane, using nothing but the anchor', () => {
-    const s = lesson(10.3, 16.1);
+    const s = lesson(11, 17);
     expect([s.outcome, s.damageTaken, s.tethers]).toEqual(['exited', 0, 2]);
     expect(s.w - startW).toBeGreaterThanOrEqual(SAMPLE_CONTEXT.dwPar);
     expect(Math.abs(s.exitBearing)).toBeLessThan(0.35);
@@ -108,6 +118,11 @@ describe('homeSystem', () => {
     for (let first = 8.2; first < 12; first += step) if (caught(first)) seconds += step;
     expect(seconds).toBeGreaterThan(0.4);
     // The line has overheated and let go by itself; the player presses again.
-    expect(caught(12.5)).toBe(true);
+    let overheated = 0;
+    lesson(Number.POSITIVE_INFINITY, undefined, false, (s) => {
+      if (s.events.some((e) => e.type === 'tetherRelease' && e.forced)) overheated ||= s.t;
+    });
+    expect(overheated).toBeGreaterThan(0);
+    expect(caught(overheated + 0.5)).toBe(true);
   });
 });

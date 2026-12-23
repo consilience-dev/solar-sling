@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { TransitState } from '@/contracts';
+import { DEFAULT_BALANCE, type TransitState } from '@/contracts';
 import { transit } from '@/sim';
 import { medalGoals, SpinPower, spinRate } from './power';
 import { flyUntil, HOLD, launch, near } from './shots/flights';
 import { StageFrame } from './stage';
 
 const { fxDock, fxSunlike } = transit;
+const { reelAuto } = DEFAULT_BALANCE.transit;
 
 /** One frame of a swing around planet 3, `ticks` sim ticks long, sampled after `seconds` of holding. */
 function swing(seconds: number, ticks: number): { power: SpinPower; curr: TransitState } {
@@ -26,7 +27,8 @@ function swing(seconds: number, ticks: number): { power: SpinPower; curr: Transi
 
 describe('SpinPower', () => {
   it('grows as the line reels in and the ship whirls faster', () => {
-    const early = swing(0.5, 2);
+    // Early means before the line has wound in much, so it comes sooner the faster the line reels by itself.
+    const early = swing(0.15 / reelAuto, 2);
     const late = swing(3, 2);
     expect(spinRate(late.curr)).toBeGreaterThan(1.8 * spinRate(early.curr));
     expect(early.power.level).toBeLessThan(0.3);

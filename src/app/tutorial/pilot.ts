@@ -46,6 +46,12 @@ export function distanceTo(sim: TransitSimApi, s: TransitState, id: number): num
   return Math.hypot(b.x - s.x, b.y - s.y);
 }
 
+/** True inside the ring of a body, where an anchor can catch it. */
+export function isInReach(sim: TransitSimApi, s: TransitState, id: number): boolean {
+  const { anchor } = s.spec.bodies[id]!;
+  return anchor !== null && distanceTo(sim, s, id) <= anchor.ringRadius * s.stats.anchorRingMul;
+}
+
 /** Bearing of the straight course that passes a moving body as asked. */
 export function interceptBearing(sim: TransitSimApi, s: TransitState, pass: Pass): number {
   const speed = C_SU * Math.tanh(s.w);
@@ -126,6 +132,7 @@ export function solveSwing(sim: TransitSimApi, from: TransitState, goal: SwingGo
   track();
   for (let ticks = 0; s.mode !== ShipMode.Tethered; ticks++) {
     if (ticks > TUNING.maxCoast || s.outcome !== null) return null;
+    input.anchor = isInReach(sim, s, goal.body);
     sim.step(s, input);
     track();
   }
@@ -180,14 +187,10 @@ export function lootAround(s: TransitState, id: number): readonly PickupSpec[] {
   return s.spec.pickups.filter((p, i) => p.body === id && s.pickupTaken[i] === 0);
 }
 
-/** Distance from the body at which most of its loot lies; the outer one if two are equal. */
+/**
+ * Distance from the body at which its innermost arc of loot lies. That is the one to teach: reeling in to it
+ * also winds up the fastest spin, while an outer arc has to be held against the line.
+ */
 export function lootRadius(loot: readonly PickupSpec[]): number | null {
-  const counts = new Map<number, number>();
-  for (const { r } of loot) counts.set(r, (counts.get(r) ?? 0) + 1);
-  let best: number | null = null;
-  for (const [r, n] of counts) {
-    const most = best === null ? 0 : counts.get(best)!;
-    if (n > most || (n === most && r > best!)) best = r;
-  }
-  return best;
+  return loot.length === 0 ? null : Math.min(...loot.map(({ r }) => r));
 }

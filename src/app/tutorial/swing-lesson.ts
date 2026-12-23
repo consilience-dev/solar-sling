@@ -14,6 +14,7 @@ import { promptBuilder, type Show } from './lesson';
 import {
   distanceTo,
   interceptBearing,
+  isInReach,
   lootAround,
   lootRadius,
   type Pass,
@@ -108,6 +109,8 @@ export class SwingLesson {
   private demo: Swing | null = null;
   /** Loot around the target when the try began, and whether the player has been sent back for it. */
   private loot = 0;
+  /** Distance of the arc of loot that the card points at, as it was when the try began. */
+  private arc: number | null = null;
   private hasMissedLoot = false;
   private note: LessonNoteId | null = null;
   private noteTone: 'good' | 'bad' | 'neutral' = 'neutral';
@@ -152,6 +155,9 @@ export class SwingLesson {
       out.reel = s.mode === ShipMode.Tethered && radius !== null ? reelToward(s, radius) : 0;
       return;
     }
+    // The lesson is about one planet. A line thrown before its ring is reached could catch another one.
+    if (this.isSwing && s.mode === ShipMode.Free && !isInReach(this.sim, s, this.target.id))
+      out.anchor = false;
     if (this.isLocked) {
       out.anchor = false;
       out.steer = 0;
@@ -240,6 +246,12 @@ export class SwingLesson {
     return b.anchor!.ringRadius * s.stats.anchorRingMul;
   }
 
+  /** Still in reach of the first planet: an anchor thrown for the second one would catch the first again. */
+  private isHeldBack(s: TransitState): boolean {
+    const { first } = this.bodies;
+    return this.step === 'steer' && isInReach(this.sim, s, first.id);
+  }
+
   private advance(s: TransitState): boolean {
     const { events } = s;
     if (events.some((e) => e.type === 'collision')) return this.retry(s, 'bump');
@@ -260,7 +272,7 @@ export class SwingLesson {
     switch (this.step) {
       case 'coast':
       case 'steer':
-        if (s.mode === ShipMode.Free && isClose && !receding)
+        if (s.mode === ShipMode.Free && isClose && !receding && !this.isHeldBack(s))
           this.begin(this.step === 'coast' ? 'swing' : 'sweep', s);
         return false;
       case 'swing':
@@ -320,7 +332,9 @@ export class SwingLesson {
     this.ghost = null;
     this.demo = null;
     this.isLocked = false;
-    this.loot = lootAround(s, this.target.id).length;
+    const loot = lootAround(s, this.target.id);
+    this.loot = loot.length;
+    this.arc = lootRadius(loot);
     this.startTry();
     this.sim.copyInto(this.checkpoint, s);
   }
@@ -396,7 +410,9 @@ export class SwingLesson {
       case 'sweep': {
         if (!isTethered) return this.loot > 0 ? 'grabLoot' : 'grab';
         const hasTime = s.tSweep < s.stats.maxTetherAngle * TUNING.lootUntil;
-        return hasTime && !this.hasSwept(s) ? 'reel' : 'releaseCore';
+        // A full arc is the point of the lesson, even though a part of it is enough to pass.
+        const arc = lootAround(s, this.target.id).filter((p) => p.r === this.arc);
+        return hasTime && arc.length > 0 ? 'reel' : 'releaseCore';
       }
       default:
         return this.step;

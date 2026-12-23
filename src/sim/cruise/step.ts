@@ -417,9 +417,13 @@ function crossingDistance(
 function passFlybys(s: CruiseState, px: number, py: number, pz: number): void {
   const { hazards } = s.leg as Leg;
   const before = s.t - DT;
-  for (const i of (s as CruiseSimState)._hazards.rogues) {
+  const { bounds, payers } = (s as CruiseSimState)._hazards;
+  for (const i of payers) {
+    // Most rocks are nowhere near: only those whose plane the ship crosses in this tick can pay.
+    const planeZ = bounds[3 * i]!;
+    const drift = bounds[3 * i + 1]!;
+    if (pz >= planeZ + drift * before || s.z < planeZ + drift * s.t) continue;
     const hazard = hazards[i]!;
-    if (hazard.kind !== 'rogue' && hazard.kind !== 'debris') continue;
     if (s.hazardFlag[i] !== HazardFlag.Fresh) continue;
     const { x, y, z, vx = 0, vy = 0, vz = 0 } = hazard;
     const rho = crossingDistance(
@@ -435,7 +439,7 @@ function passFlybys(s: CruiseState, px: number, py: number, pz: number): void {
       nearMiss(s as CruiseSimState, i, rho - hazard.radius - SHIP_RADIUS_CU);
       continue;
     }
-    if (rho > hazard.flybyRadius) continue;
+    if (hazard.kind !== 'rogue' || rho > hazard.flybyRadius) continue;
     const closeness = 1 - (rho - hazard.radius) / (hazard.flybyRadius - hazard.radius);
     const { flybyEdgeShare } = TUNING;
     const dw = hazard.flybyDw * (flybyEdgeShare + (1 - flybyEdgeShare) * closeness);

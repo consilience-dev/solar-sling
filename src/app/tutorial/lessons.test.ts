@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { DT, type LegLandmark, ShipMode, type TransitState } from '@/contracts';
 import { cruise } from '@/sim';
-import { lootAround } from './pilot';
+import { lootAround, lootRadius } from './pilot';
 import { lessonBodies } from './swing-lesson';
 import { flyHome, homeState, type Player, setUp, sim, TICK_SECONDS } from './test-kit';
+
+/** The loot that the card points at: the innermost arc around the second planet. */
+function lessonLoot(s: TransitState) {
+  const loot = lootAround(homeState(), lessonBodies(s.spec)!.second.id);
+  const radius = lootRadius(loot)!;
+  return { radius, left: lootAround(s, loot[0]!.body).filter((p) => p.r === radius) };
+}
 
 /** Does what the card says, when it says it. */
 const perfect: Player = (input, prompt, s) => {
@@ -11,7 +18,9 @@ const perfect: Player = (input, prompt, s) => {
   else if (prompt?.line === 'grabLoot') input.anchor = true;
   else if (s.mode === ShipMode.Tethered) input.anchor = !prompt?.now;
   // Two keys: in, out, or nothing.
-  if (prompt?.line === 'reel') input.reel = s.tRadius > 11.5 ? 1 : s.tRadius < 10.5 ? -1 : 0;
+  if (prompt?.line !== 'reel') return;
+  const off = s.tRadius - lessonLoot(s).radius;
+  input.reel = off > 0.5 ? 1 : off < -0.5 ? -1 : 0;
 };
 const idle: Player = () => {};
 
@@ -116,19 +125,29 @@ describe('the first system', () => {
   it('teaches the reel: a sweep around the second planet picks up its loot', () => {
     const kit = setUp();
     const trip = flyHome(kit, perfect);
-    const { second } = lessonBodies(trip.state.spec)!;
-    expect(lootAround(homeState(), second.id).length).toBeGreaterThan(0);
-    expect(lootAround(trip.state, second.id)).toHaveLength(0);
+    expect(lessonLoot(homeState()).left.length).toBeGreaterThan(2);
+    expect(lessonLoot(trip.state).left).toHaveLength(0);
     expect(trip.prompts.some((p) => p.control === 'reel')).toBe(true);
     expect(trip.prompts.some((p) => p.note === 'sweptLoot')).toBe(true);
   });
 
-  it('sends a player who never reels back for the loot once, and no more', () => {
+  it('lets the line do the reeling for a player who never touches it', () => {
+    // `reelAuto` alone brings the ship down to the inner arc.
     const lazy: Player = (input, prompt, s) => {
       perfect(input, prompt, s);
       input.reel = 0;
     };
     const trip = flyHome(setUp(), lazy);
+    expect(trip.rewinds).toBe(0);
+    expect(trip.prompts.some((p) => p.note === 'sweptLoot')).toBe(true);
+  });
+
+  it('sends a player who holds the line out back for the loot once, and no more', () => {
+    const stiff: Player = (input, prompt, s) => {
+      perfect(input, prompt, s);
+      input.reel = -1;
+    };
+    const trip = flyHome(setUp(), stiff);
     expect(trip.rewinds).toBe(1);
     expect(trip.prompts.some((p) => p.note === 'missedLoot')).toBe(true);
     expect(trip.state.outcome).toBe('exited');
