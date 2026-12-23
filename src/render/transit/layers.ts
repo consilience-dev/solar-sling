@@ -23,9 +23,10 @@ export type TransitLayerFactory = (spec: SystemSpec, ctx: RenderContext) => Tran
 export const LAYER_Z = {
   backdrop: -400,
   fields: -60,
+  /** The dark pool under the ship. It dims the sky and the fields, never a planet or a hazard. */
+  shade: -30,
   bodies: 0,
   hazards: 60,
-  shade: 90,
   ship: 100,
 } as const;
 
