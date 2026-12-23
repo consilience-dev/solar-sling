@@ -1,6 +1,6 @@
 import '@/ui/fonts';
 import './proto.css';
-import { momentum } from '@/sim';
+import { ghosts, momentum } from '@/sim';
 import {
   aim,
   Controls,
@@ -11,8 +11,9 @@ import {
   nothingHeld,
 } from '../controls/input';
 import {
+  buildCourse,
+  chooseCourse,
   clockFor,
-  courseFor,
   type Flight,
   FREE_FLIGHT,
   gaugesOf,
@@ -72,8 +73,8 @@ const TUNING = {
   bothEngines: ['#engines', '#manual'],
   /** With this ending to its address the page draws the plain sketch, as it does where WebGL is missing. */
   sketch: '#sketch',
-  /** With ?rings in its address the page has the ring maps and free flight, until the rings are drawn as solid things. */
-  ringMaps: 'rings',
+  /** With ?mist in its address the first course is filled with mist, until the mist can be seen. */
+  mist: 'mist',
 };
 
 const ENGINE_TOAST: Record<Engine, string> = {
@@ -130,7 +131,7 @@ class Page {
   private readonly sound = new Sound();
   private readonly coach = new Coach();
   private readonly bothEngines = TUNING.bothEngines.includes(window.location.hash);
-  private readonly hasRingMaps = new URLSearchParams(window.location.search).has(TUNING.ringMaps);
+  private readonly hasMist = new URLSearchParams(window.location.search).has(TUNING.mist);
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
   /** A test pilot that flies in place of the hands, for checks and pictures. */
   private pilot: momentum.Pilot | null = null;
@@ -158,6 +159,9 @@ class Page {
   private isPractice = false;
   /** Seconds of the best arrival on each course since the page was opened. */
   private readonly best = new Map<number, number>();
+  private recorder: ghosts.FlightRecorder | null = null;
+  /** The flight that ended last, written down. */
+  private lastRun: ghosts.GhostRun | null = null;
   private showFrames = false;
   private pointing: Record<Engine, number> = { rocket: 0, drive: 0 };
   private frames = 0;
@@ -183,7 +187,6 @@ class Page {
         listen: (listener) => this.controls.listen(listener),
       },
       this.bothEngines,
-      this.hasRingMaps,
     );
     applySettings(this.settings, this.tuning);
     this.setControls();
@@ -217,7 +220,8 @@ class Page {
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
-    const leg = courseFor(this.seed, this.settings.rocks, this.hasRingMaps);
+    const course = chooseCourse(this.seed, this.settings.rocks, this.hasMist);
+    const leg = buildCourse(course);
     this.tuning.gateW = ringWorth(leg);
     this.tuning.clock = clockFor(leg);
     // Without rings there is nothing for the camera to look at but where the nose points.
@@ -229,7 +233,18 @@ class Page {
       .finally(() => {
         this.loading = false;
       });
-    return momentum.createFlight(leg, TUNING.entryW, this.tuning);
+    const flight = momentum.createFlight(leg, TUNING.entryW, this.tuning);
+    // Free flight never ends, so there is no run to keep.
+    this.recorder = isFreeFlight(leg)
+      ? null
+      : new ghosts.FlightRecorder(flight, course, this.pilotView());
+    return flight;
+  }
+
+  /** What the pilot sees by, for somebody who watches the run later. */
+  private pilotView(): ghosts.PilotView {
+    const [lookX, lookY] = this.controls.look();
+    return { freeCam: this.settings.camera === 'free', lookX, lookY };
   }
 
   private begin(): void {
@@ -349,7 +364,10 @@ class Page {
       },
       this.hands,
     );
-    momentum.stepFlight(s, this.pilot ? this.pilot(s) : toModel(this.hands), TUNING.step);
+    // The ship flies on exactly the hands that are recorded, to 1/128 of the stick.
+    const input = ghosts.roundInput(this.pilot ? this.pilot(s) : toModel(this.hands), this.tuning);
+    momentum.stepFlight(s, input, TUNING.step);
+    this.recorder?.step(input, this.pilotView());
     if (isFreeFlight(s.leg)) keepFresh(s);
     this.lock.follow(s);
     for (const event of s.events) {
@@ -528,6 +546,12 @@ class Page {
     this.flying = false;
     this.controls.release();
     const s = this.flight;
+    this.lastRun =
+      this.recorder?.finish({
+        name: 'Pilot',
+        rung: 'player',
+        when: Math.floor(Date.now() / 1000),
+      }) ?? null;
     const report = this.report();
     const before = this.best.get(this.seed);
     if (s.outcome === 'arrived' && !s.towed && !uncounted(report)) {
@@ -539,6 +563,11 @@ class Page {
   /** Hands the ship to a test pilot, or back to the keys. */
   fly(pilot: momentum.Pilot | null): void {
     this.pilot = pilot;
+  }
+
+  /** The last run as a line of text, or null. */
+  runCode(): string | null {
+    return this.lastRun && ghosts.writeRunCode(this.lastRun);
   }
 
   /** For checks without a person: the state in brief. */
@@ -609,6 +638,7 @@ if (window.location.hash === '#manual') {
         page.fly(name ? pilots[name]() : null);
       },
       report: () => page.report(),
+      runCode: () => page.runCode(),
     },
   });
   page.frame(0, now);

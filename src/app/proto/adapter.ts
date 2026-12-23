@@ -1,5 +1,5 @@
-import { makeCourse, makeRingMap } from '@/gen/momentum';
-import { momentum } from '@/sim';
+import { makeCourse, makeFirstMap, makeRingMap } from '@/gen/momentum';
+import { type ghosts, momentum } from '@/sim';
 import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
 
@@ -30,9 +30,6 @@ export const spentOf = (
   emptySeconds: s.emptySeconds,
 });
 
-/** The first belt course stands third, to compare; every later one is a ring map again. */
-const BELTS_AT = 3;
-
 /** The number of the open space without rings. */
 export const FREE_FLIGHT = 0;
 /** The model wants somewhere to arrive. In free flight that is far beyond where anybody can fly, cu. */
@@ -59,17 +56,48 @@ export function keepFresh(s: Flight): void {
 export const clockFor = (leg: Readonly<momentum.FlightLeg>): number =>
   isFreeFlight(leg) ? Number.POSITIVE_INFINITY : momentum.FLIGHT_TUNING.clock;
 
+/** Behind the two ring maps stands the belt course that came first, to compare. */
+const BELTS_AT = 3;
+
+/** Raise it when a generator or `buildCourse` changes, so that a run flown before is known to be older. */
+const COURSE_VERSION = 1;
+
 /**
- * The course with a number, from 1: a gentle ring map, one with a hairpin and a climb, the three rings
- * between belts, and then new ring maps. `density` scales the rocks and leaves rings, wisps and orbs alone.
- * Without ring maps all are of the third kind.
+ * Which course has a number, from 1: a gentle ring map, one with a hairpin and a climb, the three rings
+ * between belts, and then new ring maps. With `hasMist` a map filled with mist comes before them all.
+ * `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps this choice.
  */
-export function courseFor(number: number, density: number, hasRingMaps = true): momentum.FlightLeg {
-  if (!hasRingMaps) return makeCourse(number, density);
-  if (number === FREE_FLIGHT) return openSpace(density);
-  if (number === BELTS_AT) return makeCourse(1, density);
-  return makeRingMap(number, { density, isGentle: number === 1 });
+export function chooseCourse(
+  number: number,
+  density: number,
+  hasMist = false,
+): ghosts.CourseChoice {
+  const choice = (kind: string, seed: number, more = {}): ghosts.CourseChoice => ({
+    kind,
+    id: String(seed),
+    version: COURSE_VERSION,
+    options: { density, ...more },
+  });
+  if (number === FREE_FLIGHT) return choice('open', 1);
+  if (hasMist && number === 1) return choice('mist', 1);
+  const n = hasMist ? number - 1 : number;
+  if (n === BELTS_AT) return choice('belts', 1);
+  return choice('rings', n, { isGentle: n === 1 });
 }
+
+/** The same choice always builds the same course. */
+export function buildCourse({ kind, id, options }: ghosts.CourseChoice): momentum.FlightLeg {
+  const seed = Number(id);
+  const density = Number(options.density);
+  if (kind === 'open') return openSpace(density);
+  if (kind === 'mist') return makeFirstMap(seed, density);
+  if (kind === 'belts') return makeCourse(seed, density);
+  if (kind === 'rings') return makeRingMap(seed, { density, isGentle: options.isGentle === true });
+  throw new Error(`No such course: ${kind}`);
+}
+
+export const courseFor = (number: number, density: number, hasMist = false): momentum.FlightLeg =>
+  buildCourse(chooseCourse(number, density, hasMist));
 
 /** Rapidity for a ring when rings do not chain: a flight's rings together are worth about as much as a system. */
 export const ringWorth = (leg: Readonly<momentum.FlightLeg>): number =>

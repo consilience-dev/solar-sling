@@ -61,6 +61,18 @@ describe('ring lock', () => {
     expect(lock.misses).toEqual([]);
   });
 
+  it('never moves on to an extra ring by itself, nor counts it as missed, but Y can lock it', () => {
+    const extra = { ...course, gates: [ring(0, 500), { ...ring(0, 700), isBonus: true }] };
+    const lock = new RingLock(extra);
+    lock.follow(ship(510, 160, { taken: [0] }));
+    expect(lock.index).toBe(GATE);
+    lock.follow(ship(900, 160, { taken: [0] }));
+    expect(lock.misses).toEqual([]);
+    lock.isFree = true;
+    lock.press(ship(510, 160, { taken: [0] }));
+    expect(lock.index).toBe(1);
+  });
+
   it('counts the gate as a ring, and takes the nearest of all when nothing is ahead', () => {
     const lock = new RingLock(course);
     lock.isFree = true;

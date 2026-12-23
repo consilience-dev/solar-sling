@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { momentum } from '@/sim';
+import { ghosts, momentum } from '@/sim';
 import { noHands } from '../controls/input';
 import {
+  buildCourse,
+  chooseCourse,
   clockFor,
   courseFor,
   FREE_FLIGHT,
@@ -15,8 +17,14 @@ describe('courses', () => {
   it('come as a gentle ring map, a full one, the belts, and then new ring maps', () => {
     const rings = [1, 2, 3, 4, 5].map((n) => courseFor(n, 1).gates.length);
     expect(rings).toEqual([6, 6, 3, 6, 6]);
-    expect([1, 2, 3].map((n) => courseFor(n, 1, false).gates.length)).toEqual([3, 3, 3]);
     expect(courseFor(4, 1).gates[0]).not.toEqual(courseFor(5, 1).gates[0]);
+  });
+
+  it('start with a map full of mist where that is offered, and move the others back', () => {
+    expect(courseFor(1, 1, true).mist?.length).toBeGreaterThan(0);
+    expect(courseFor(1, 1).mist).toBeUndefined();
+    expect(courseFor(2, 1, true).gates).toEqual(courseFor(1, 1).gates);
+    expect(courseFor(4, 1, true).gates).toHaveLength(3);
   });
 
   it('give about the same speed in all, however many rings they have', () => {
@@ -71,5 +79,25 @@ describe('free flight', () => {
 
   it('leaves the clock of a course alone', () => {
     expect(clockFor(courseFor(1, 1))).toBe(momentum.FLIGHT_TUNING.clock);
+  });
+});
+
+describe('a recorded flight', () => {
+  it('can be flown again from its code alone, on the course that the code names', () => {
+    const choice = chooseCourse(1, 1.25);
+    const flight = momentum.createFlight(buildCourse(choice), 0.8);
+    const recorder = new ghosts.FlightRecorder(flight, choice);
+    const pilot = momentum.carefulPilot();
+    while (flight.outcome === null) {
+      const input = ghosts.roundInput(pilot(flight), flight.tuning);
+      momentum.stepFlight(flight, input, 1 / 120);
+      recorder.step(input);
+    }
+    const run = recorder.finish({ name: 'Test', rung: 'player', when: 0 });
+    const read = ghosts.readRunCode(ghosts.writeRunCode(run!)!);
+    if (!read.ok) throw new Error('The code could not be read.');
+    const { course } = read.run;
+    const again = buildCourse({ ...course, options: Object.fromEntries(course.options) as never });
+    expect(ghosts.isProven(read.run, again)).toBe(true);
   });
 });

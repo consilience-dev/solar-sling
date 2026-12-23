@@ -313,7 +313,6 @@ export class Hud {
     private readonly actions: HudActions,
     /** Offer the gravity drive beside Rocket League pointing. */
     private readonly bothEngines: boolean,
-    private readonly hasFreeFlight: boolean,
   ) {
     const speedBox = el(
       'div',
@@ -474,12 +473,11 @@ export class Hud {
   }
 
   /** The way into free flight, on both cards. */
-  private freeButton(): HTMLButtonElement[] {
-    if (!this.hasFreeFlight) return [];
+  private freeButton(): HTMLButtonElement {
     const free = el('button', '', 'Free flight: no rings, no clock');
     free.type = 'button';
     free.addEventListener('click', () => this.actions.free());
-    return [free];
+    return free;
   }
 
   private buildLegend(): void {
@@ -531,7 +529,7 @@ export class Hud {
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
-      el('div', 'buttons', go, ...this.freeButton()),
+      el('div', 'buttons', go, this.freeButton()),
     );
     this.fillCard = () => {
       const isPad = this.device === 'pad';
@@ -598,7 +596,7 @@ export class Hud {
           `gone back for ${report.goneBackFor}, longest chain ${report.longestChain}. Hit ${report.hits} ${report.hits === 1 ? 'time' : 'times'}, ` +
           `stalled ${report.stalls}. ${uncounted(report)}`,
       ),
-      el('div', 'buttons', again, next, ...this.freeButton()),
+      el('div', 'buttons', again, next, this.freeButton()),
       el('h2', '', 'Three questions, when you have flown enough'),
       asked,
       el('h2', '', 'This flight in numbers, to paste into the thread'),
