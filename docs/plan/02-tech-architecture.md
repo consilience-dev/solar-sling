@@ -85,8 +85,8 @@ solar-sling/
 | `contracts` | nothing |
 | `core` | `contracts` |
 | `sim` | `contracts`, `core` |
-| `gen` | `contracts`, `core`, `sim` |
-| `bots` | `contracts`, `core`, `sim`, `gen` |
+| `gen` | `contracts`, `core`, `sim`, `content` |
+| `bots` | `contracts`, `core`, `sim`, `gen`, `content` |
 | `content` | `contracts` |
 | `render` | `contracts`, `core`, `three`, and `sim/index.ts` (pure helpers only, e.g. body positions) |
 | `audio` | `contracts`, `core` |

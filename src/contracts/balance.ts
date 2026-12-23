@@ -93,6 +93,26 @@ export interface BalanceConfig {
     heatCoolPerSecond: number;
     crashWLoss: number;
     invulnSeconds: number;
+    /** Dodge: sideways distance (cu) covered in dodgeSeconds, free of fuel. */
+    dodgeDistance: number;
+    dodgeSeconds: number;
+    dodgeCooldown: number;
+    /** Seconds after a dodge starts during which debris is smashed instead of hurting. */
+    dodgeRamSeconds: number;
+    /** Scrap for smashing a piece of debris. */
+    demolishScrap: number;
+    /** Flow: seconds of clean flying needed, the steer magnitude allowed while building, and the magnitude that breaks it. */
+    flowDelay: number;
+    flowSteerLimit: number;
+    flowBreakSteer: number;
+    /** While in flow: multiplier on ration use and on pickup radius. */
+    flowHungerMul: number;
+    flowPickupMul: number;
+    /** A ring passed within this fraction of its radius is "clean". */
+    cleanRingFraction: number;
+    /** Fuel returned by an ordinary and a clean ring pass. */
+    ringFuel: number;
+    cleanRingFuel: number;
   };
 
   par: {
@@ -125,6 +145,9 @@ export interface BalanceConfig {
     beatPar: number;
     winBonus: number;
     perRationLeft: number;
+    cleanRing: number;
+    demolish: number;
+    perFlowSecond: number;
   };
 }
 
@@ -210,6 +233,19 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     heatCoolPerSecond: 0.2,
     crashWLoss: 0.1,
     invulnSeconds: 1.5,
+    dodgeDistance: 70,
+    dodgeSeconds: 0.3,
+    dodgeCooldown: 1.5,
+    dodgeRamSeconds: 0.35,
+    demolishScrap: 5,
+    flowDelay: 1.5,
+    flowSteerLimit: 0.15,
+    flowBreakSteer: 0.6,
+    flowHungerMul: 0.9,
+    flowPickupMul: 1.5,
+    cleanRingFraction: 0.35,
+    ringFuel: 1,
+    cleanRingFuel: 3,
   },
   par: {
     aceFactor: 1.6,
@@ -232,5 +268,8 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     beatPar: 250,
     winBonus: 5000,
     perRationLeft: 400,
+    cleanRing: 40,
+    demolish: 60,
+    perFlowSecond: 10,
   },
 };

@@ -99,6 +99,8 @@ export interface AudioParams {
   hunger: number;
   /** Rapidity gain if released now, or 0. */
   dwPreview: number;
+  /** Cruise: 1 while in flow, else 0. Optional (absent = 0). */
+  flow?: number;
 }
 
 /** What the HUD shows. The app owns one HudModel and updates it; src/ui renders it (item U1). */
@@ -135,6 +137,10 @@ export interface HudModel {
   ringsPassed: number;
   ringsTotal: number;
   score: number;
+  /** Cruise: true while in flow. Optional (absent = false). */
+  flow?: boolean;
+  /** Cruise: 0..1 dodge readiness (1 = ready). Optional (absent = 1). */
+  dodgeReady?: number;
 }
 
 /** Actions the UI can ask the app to perform. */
