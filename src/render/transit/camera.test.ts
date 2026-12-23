@@ -80,7 +80,7 @@ describe('TransitCamera', () => {
       }
     };
     watch(40);
-    const at = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, spin: 0 };
+    const at = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, spin: 0, beta: 0.6 };
     f.tether = at;
     watch(500);
     f.tether = null;
@@ -102,7 +102,7 @@ describe('TransitCamera', () => {
     const y0 = rig.camera.position.y;
     step();
     const usual = rig.camera.position.y - y0;
-    f.tether = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, spin: 0 };
+    f.tether = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, spin: 0, beta: 0.6 };
     const y1 = rig.camera.position.y;
     step();
     expect(Math.abs(rig.camera.position.y - y1 - usual)).toBeLessThan(0.5 * usual);
@@ -111,7 +111,7 @@ describe('TransitCamera', () => {
   it('leans in as the spin builds and is thrown back by a release', () => {
     const rig = new TransitCamera(C_SU);
     rig.resize(ASPECT);
-    const tether = { x: 0, y: 0, ...still, ring: 40, id: 0, spin: 0 };
+    const tether = { x: 0, y: 0, ...still, ring: 40, id: 0, spin: 0, beta: 0.5 };
     const f: CameraFollow = { x: 20, y: 0, vx: 0, vy: 0.7, tether };
     rig.update(f, 0, 0, 0);
     const calm = rig.viewHeight;
@@ -128,7 +128,7 @@ describe('TransitCamera', () => {
   it('holds still while the ship circles a resting body', () => {
     const rig = new TransitCamera(C_SU);
     rig.resize(ASPECT);
-    const tether = { x: 0, y: 0, ...still, ring: 25, id: 0, spin: 0 };
+    const tether = { x: 0, y: 0, ...still, ring: 25, id: 0, spin: 0, beta: 0.7 };
     const f: CameraFollow = { x: 20, y: 0, vx: 0, vy: 0.7, tether };
     rig.update(f, 0, 0, 0);
     let far = 0;

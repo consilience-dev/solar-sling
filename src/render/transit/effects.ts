@@ -23,7 +23,8 @@ const TUNING = {
   kick: 0.32,
   /** A lost wind-up of at least `least` breaks into its digits and `shards` splinters. */
   shatter: { least: 0.02, life: 1.1, reach: 150, shards: 22, fall: 0.6, spin: 5 },
-  count: { life: 0.9, rise: 62, size: 30, grow: 5, most: 8 },
+  /** `clear`: how far above the pickup it starts, in ship radii, so it never covers the ship. */
+  count: { life: 0.9, clear: 3, rise: 44, size: 30, grow: 5, most: 8 },
   sling: {
     perfect: { life: 0.75, reach: 120, streaks: 22, power: 1.8 },
     good: { life: 0.6, reach: 85, streaks: 14, power: 1.3 },
@@ -144,18 +145,26 @@ export class TransitEffects {
     const { x, y } = f.ship;
     const heading = Math.atan2(f.heading.y, f.heading.x);
     const S = TUNING.shake;
+    let overheated = false;
     for (const e of events) {
       switch (e.type) {
         case 'tetherEngage':
           this.spawn(EffectKind.Latch, x, y, GAME_COLORS.anchor, 0.3, 40, { follow: true });
           break;
         case 'tetherRelease': {
-          const s = TUNING.sling[e.quality];
-          const slowed = braking(f) && e.dw < 0;
-          const poor = !slowed && (e.quality === 'bad' || e.forced);
-          const color = poor ? GAME_COLORS.loss : GAME_COLORS.gain;
+          // `gain` is what the player wants here: speed, or the loss of it when braking.
+          const slowing = braking(f);
+          const gain = slowing ? -e.dw : e.dw;
+          const quality = slowing ? (gain > 0 ? 'good' : 'bad') : e.quality;
+          const s = TUNING.sling[quality];
+          const color = quality === 'bad' ? GAME_COLORS.loss : GAME_COLORS.gain;
           const lost = this.wound;
-          if (poor && lost.value >= TUNING.shatter.least) {
+          // A stun or a bump also forces a release, but only a bad one or an overheated line loses the wind-up.
+          if (
+            (e.quality === 'bad' || overheated) &&
+            lost.value >= TUNING.shatter.least &&
+            !slowing
+          ) {
             const { life, reach } = TUNING.shatter;
             this.spawn(EffectKind.Shatter, lost.x, lost.y, COUNT, life, reach, {
               power: lost.value,
@@ -163,7 +172,7 @@ export class TransitEffects {
             });
           }
           const angle = Math.PI / 2 - e.bearing;
-          const strength = clamp(e.dw / TUNING.fullGain, TUNING.least, TUNING.most);
+          const strength = clamp(gain / TUNING.fullGain, TUNING.least, TUNING.most);
           this.spawn(EffectKind.Sling, x, y, color, s.life, s.reach * strength, {
             angle,
             count: Math.round(s.streaks * strength),
@@ -176,8 +185,8 @@ export class TransitEffects {
             });
           }
           this.shake += TUNING.kick * (strength - TUNING.least);
-          this.punch = Math.max(0, e.dw > 0 ? strength / TUNING.most : 0);
-          if (e.quality === 'perfect') this.shake += S.perfect;
+          this.punch = gain > 0 ? strength / TUNING.most : 0;
+          if (quality === 'perfect') this.shake += S.perfect;
           break;
         }
         case 'pickup':
@@ -185,6 +194,8 @@ export class TransitEffects {
           {
             const combo = e.combo ?? power.combo;
             const { life, rise } = TUNING.count;
+            // Only the newest count stays, or a fast sweep buries the ship in them.
+            for (const old of this.pool) if (old.kind === EffectKind.Count) old.age = old.life;
             if (combo > 1)
               this.spawn(EffectKind.Count, e.x, e.y, COUNT, life, rise, { count: combo });
           }
@@ -214,6 +225,7 @@ export class TransitEffects {
           this.spawn(EffectKind.Sparks, x, y, GAME_COLORS.anchor, 0.5, 60, { count: 10 });
           break;
         case 'tetherOverheat':
+          overheated = true;
           this.spawn(EffectKind.Halo, x, y, GAME_COLORS.hazard, 0.5, 70, { follow: true });
           break;
         case 'docked':
@@ -317,7 +329,14 @@ export class TransitEffects {
       case EffectKind.Count: {
         const { size, grow, most } = TUNING.count;
         const height = f.px(size + grow * Math.min(e.count, most)) * (1 + 0.5 * (1 - out));
-        glyphs.text(`×${e.count}`, x, y + reach * (0.35 + 0.65 * out), height, color, 1 - u ** 3);
+        glyphs.text(
+          `×${e.count}`,
+          x,
+          y + f.shipRadius * TUNING.count.clear + reach * out,
+          height,
+          color,
+          1 - u ** 3,
+        );
         break;
       }
       case EffectKind.Shatter: {
@@ -337,7 +356,7 @@ export class TransitEffects {
             height * (1.25 - 0.4 * u),
             a * T.spin * u,
             hue,
-            1 - u ** 2,
+            Math.max(calm, 0.8) * (1 - u ** 2),
           );
         });
         glyphs.glyph(Glyph.Glow, x, y, reach, reach, 0, GAME_COLORS.loss, 0.6 * fade);
@@ -353,7 +372,7 @@ export class TransitEffects {
             f.px(8) * (1 - u),
             angle,
             i % 3 ? GAME_COLORS.loss : color,
-            1 - u * u,
+            calm * (1 - u * u),
             0,
             0.6,
             1.5,

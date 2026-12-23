@@ -49,6 +49,10 @@ const TUNING = {
     crawl: 0.22,
     gap: 5,
     pulseRate: 7,
+    /** How far a used-up body fades, and the shares of twice its own speed between which it does. */
+    spent: 0.4,
+    spentFrom: 0.45,
+    spentTo: 0.9,
   },
   core: { idle: 0.16, near: 0.5 },
   scoop: { idle: 0.5, active: 1 },
@@ -58,14 +62,17 @@ const TUNING = {
   /** At this spin the numbers leave the whirling ship and hold still beside the circle. */
   /** The wind-up number grows from `windUp` to `windUpFull` of the main one as it reaches `windFull`. */
   readout: {
-    from: 0.04,
-    to: 0.16,
     side: 150,
+    /** Half size of the oval around the ship that the numbers stay out of. */
+    clearX: 125,
+    clearY: 95,
     windUp: 0.68,
     windUpFull: 1.15,
     windFull: 0.2,
     drop: 0.55,
     dial: 7,
+    /** Room the dial and digits need on either side, in digit heights. */
+    span: 2.3,
     /** Fully wound, the number turns white-gold and beats. */
     beat: 0.1,
     beatRate: 11,
@@ -138,8 +145,8 @@ export function formatGain(dw: number): string {
   return `${dw < 0 ? '-' : '+'}${size}`;
 }
 
-/** On a stage with a dock the goal is to slow down, so losing speed is the good news. */
-export const braking = (f: StageFrame) => f.spec.dock !== null;
+/** Where the dock has a speed limit the goal is to slow down, so losing speed is the good news. Outposts have none. */
+export const braking = (f: StageFrame) => f.spec.dock !== null && f.spec.dock.maxRelBeta < 1;
 
 /** The gameplay language of the slingshot stage: three draw calls, rebuilt every frame. */
 export class TransitMarks {
@@ -360,9 +367,20 @@ export class TransitMarks {
   private readout(f: StageFrame, p: SpinPower, x: number, y: number, out: Point) {
     const T = TUNING.readout;
     const at = f.tethered ? f.bodies[p.body] : undefined;
-    const still = at ? smoothstep(T.from, T.to, p.level) : 0;
+    const still = at ? smoothstep(0, 1, p.aside) : 0;
     out.x = at ? lerp(x, at.x + (p.radius + f.px(T.side)), still) : x;
     out.y = at ? lerp(y, at.y, still) : y;
+    const wide = f.px(T.clearX);
+    const high = f.px(T.clearY);
+    const dx = (out.x - f.ship.x) / wide;
+    const dy = (out.y - f.ship.y) / high;
+    const d = Math.hypot(dx, dy);
+    if (d > 0 && d < 1) {
+      // Not while they change places: a push that flips sides midway would make them jump.
+      const push = (1 / d - 1) * Math.abs(2 * still - 1);
+      out.x += dx * push * wide;
+      out.y += dy * push * high;
+    }
     // Kept inside the picture: on a phone the arrow can point off the edge.
     const roomX = f.view.halfWidth - f.px(TUNING.arrow.number * 1.6);
     const roomY = f.view.halfHeight - f.px(TUNING.arrow.number * 2);
@@ -477,7 +495,11 @@ export class TransitMarks {
       const inRange = d <= ring;
       const near = 1 - smoothstep(1, T.approach, d / ring);
       const pulse = 0.5 + 0.5 * Math.sin(time * T.pulseRate);
-      const others = f.tethered && !held ? 0.5 : 1;
+      // A body pays only its best swing, so one that has given about all it can fades back.
+      const most = 2 * Math.atanh(Math.min(Math.hypot(at.vx, at.vy), 0.99));
+      const paid = s.bodyBest?.[body.id] ?? 0;
+      const spent = most > 0 ? smoothstep(T.spentFrom, T.spentTo, paid / most) : 0;
+      const others = (f.tethered && !held ? 0.5 : 1) * lerp(1, T.spent, spent);
       const alpha = (inRange ? T.inRange : lerp(T.idle, T.near, near)) * others;
       const dashes = Math.max(12, Math.round((TAU * ring) / T.dashSpacing));
       const swell = target ? f.px(3) * pulse : 0;
@@ -718,7 +740,7 @@ export class TransitMarks {
   }
 
   /** The speed wound up by reeling in, under the release gain. A turning dial tells the two apart. */
-  private drawWindUp(f: StageFrame, p: SpinPower, x: number, yTop: number): void {
+  private drawWindUp(f: StageFrame, p: SpinPower, near: number, yTop: number): void {
     const text = formatGain(p.windUp);
     this.wound.value = Number(text);
     if (this.wound.value === 0) return;
@@ -730,7 +752,10 @@ export class TransitMarks {
     const y = yTop - f.px(number * T.drop) - 0.5 * height;
     const dial = f.px(T.dial) * (grown / T.windUp);
     const color = this.color.copy(MEDALS.gold).lerp(WHITE, 0.6 * p.full);
-    this.rings.ring(RingKind.Line, x - 1.75 * height, y, dial, dial, {
+    // The dial and the digits stay inside the picture together.
+    const room = f.view.halfWidth - T.span * height;
+    const x = clamp(near + f.px(T.dial), f.view.x - room, f.view.x + room);
+    this.rings.ring(RingKind.Line, x - 1.85 * height, y, dial, dial, {
       color,
       alpha: 1,
       width: this.width(2.4, f),
@@ -738,8 +763,8 @@ export class TransitMarks {
       sweep: 0.75 * TAU,
       glow: 0.3,
     });
-    Object.assign(this.wound, { x: x + f.px(T.dial), y, height });
-    this.glyphs.text(text, this.wound.x, y, height, color, 1);
+    Object.assign(this.wound, { x, y, height });
+    this.glyphs.text(text, x, y, height, color, 1);
   }
 
   dispose(): void {
