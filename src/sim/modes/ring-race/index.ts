@@ -8,6 +8,7 @@ export {
   type Pilot,
   straightPilot,
 } from './pilots';
+export { type RowMove, rowPilot } from './row-pilot';
 export {
   createRace,
   parOf,
