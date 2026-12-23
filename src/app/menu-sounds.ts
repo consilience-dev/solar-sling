@@ -13,22 +13,20 @@ export function withSounds(
   // A copy, because the caller may write the result over the very object it passed in.
   const actions = { ...silent };
   const play: NonNullable<MusicalAudio['playUi']> = (name) => audio.playUi?.(name);
-  // A copy, because the caller may put the result back into the same object.
-  const silent = { ...actions };
-  const { rerollUpgrades } = silent;
+  const { rerollUpgrades } = actions;
   return {
-    ...silent,
+    ...actions,
     startRun(config) {
       play('uiSelect');
-      silent.startRun(config);
+      actions.startRun(config);
     },
     chooseDestination(nodeId) {
       play('uiSelect');
-      silent.chooseDestination(nodeId);
+      actions.chooseDestination(nodeId);
     },
     chooseUpgrade(card) {
       play(card !== null && isPaid(card) ? 'uiPurchase' : 'uiSelect');
-      silent.chooseUpgrade(card);
+      actions.chooseUpgrade(card);
     },
     ...(rerollUpgrades && {
       rerollUpgrades() {
@@ -38,19 +36,19 @@ export function withSounds(
     }),
     chooseLane(lane) {
       play('uiSelect');
-      silent.chooseLane(lane);
+      actions.chooseLane(lane);
     },
     pause(paused) {
       play(paused ? 'uiBack' : 'uiSelect');
-      silent.pause(paused);
+      actions.pause(paused);
     },
     abandonRun() {
       play('uiBack');
-      silent.abandonRun();
+      actions.abandonRun();
     },
     backToTitle() {
       play('uiBack');
-      silent.backToTitle();
+      actions.backToTitle();
     },
   };
 }
