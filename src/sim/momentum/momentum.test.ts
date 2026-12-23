@@ -11,6 +11,7 @@ import {
   type FlightEvent,
   type FlightInput,
   type FlightLeg,
+  type FlightSurface,
   type FlightTuning,
   firstTimer,
   flightStars,
@@ -24,6 +25,7 @@ import {
   RULES_VERSION,
   rockAt,
   STEADY_FLIGHT,
+  spotOn,
   stepFlight,
   straightPilot,
   thicknessAt,
@@ -1071,6 +1073,150 @@ describe('gas that moves, and heavy things', () => {
   });
 });
 
+describe('the field under the belly', () => {
+  const slab: FlightSurface = {
+    ...{ x: 0, y: 0, z: 1000, length: 1800, width: 200 },
+    ...{ normal: [0, 1, 0], along: [0, 0, 1] },
+  };
+  const WIDE: FlightLeg['bounds'] = { x: [-5000, 5000], y: [-5000, 5000], z: [-5000, 5000] };
+  const over = (surface: FlightSurface, ship: Partial<Flight>) =>
+    Object.assign(launch({ surfaces: [surface], bounds: WIDE }), { z: 150, y: 35, ...ship });
+  const rolled: Partial<Flight> = { up: [0, -1, 0], right: [-1, 0, 0] };
+
+  it('absorbs a soft landing into a glide, which costs a little speed and gives the dodge back', () => {
+    const s = over(slab, { vy: -30, dodgeReady: 0 });
+    const before = speedOf(s);
+    const events: FlightEvent[] = [];
+    while (s.z < 1890) {
+      events.push(...hold(s, {}, DT));
+      expect(s.vy).toBeLessThanOrEqual(1e-9);
+    }
+    expect([s.gliding, s.glides, s.bounces, s.hits]).toEqual([0, 1, 0, 0]);
+    expect(events).toMatchObject([
+      { type: 'glide', surface: 0 },
+      { type: 'flipReset', cause: 'glide', surface: 0 },
+    ]);
+    const { glideDrag } = FLIGHT_TUNING;
+    // So much per second is as much for each cu flown, whatever the speed.
+    expect(s.vz).toBeCloseTo(entrySpeed - glideDrag * (1890 - 175), -1);
+    expect(speedOf(s)).toBeLessThan(before);
+    hold(s, {}, 0.5);
+    expect([s.gliding, s.fieldPress]).toEqual([-1, 0]);
+  });
+
+  it('gives the dodge back once a surface, however often the ship lands', () => {
+    const s = over(slab, { y: 25 });
+    hold(s, {}, 0.5);
+    Object.assign(s, { y: 60, dodgeReady: 0 });
+    hold(s, {}, DT);
+    s.y = 25;
+    hold(s, {}, 0.5);
+    expect([s.glides, s.flipResets]).toEqual([2, 0]);
+    expect(s.dodgeReady).toBeLessThan(1);
+  });
+
+  it('bounces a ship that comes in faster, unharmed and no faster than before', () => {
+    for (const closing of [41, 60, 89]) {
+      const s = over(slab, { vy: -closing });
+      const before = speedOf(s);
+      const events = hold(s, {}, 1.5);
+      expect(events).toMatchObject([{ type: 'bounce', surface: 0 }]);
+      expect(s.vy).toBeGreaterThan(0.6 * closing);
+      expect(s.vy).toBeLessThanOrEqual(FLIGHT_TUNING.fieldBounce * closing + 1e-9);
+      expect(speedOf(s)).toBeLessThanOrEqual(before);
+      expect([s.hits, s.vz]).toEqual([0, entrySpeed]);
+    }
+  });
+
+  it('is no help to a ship that comes in too hard, or roof first', () => {
+    for (const ship of [{ vy: -100 }, { vy: -30, ...rolled }]) {
+      const s = over(slab, ship);
+      const events = hold(s, {}, 2);
+      expect(events[0]).toMatchObject({ type: 'hit', surface: 0 });
+      expect([s.hits, s.hull, s.y > 0]).toEqual([1, 3, true]);
+    }
+  });
+
+  it('never pulls: a ship near it flies on as it was, and one under thrust leaves', () => {
+    const past = over(slab, { y: 20 });
+    const { vz } = past;
+    hold(past, {}, 1);
+    expect([past.y, past.vy]).toEqual([20, 0]);
+    expect(past.vz).toBeLessThan(vz);
+    const roof = over(slab, { y: 20, ...rolled });
+    hold(roof, {}, 1);
+    expect([roof.y, roof.vz, roof.gliding]).toEqual([20, entrySpeed, -1]);
+    const leaving = over(slab, { y: 20, vy: 20 });
+    hold(leaving, {}, 1);
+    expect([leaving.vy, leaving.vz, leaving.glides]).toEqual([20, entrySpeed, 0]);
+  });
+
+  it('works from the other side, and the hull is solid there too, but not past its edges', () => {
+    const under = over(slab, { y: -35, vy: 30, ...rolled });
+    hold(under, {}, 2);
+    expect([under.gliding, under.hits]).toEqual([0, 0]);
+    const fast = over(slab, { y: -35, vy: 890 });
+    hold(fast, {}, 1);
+    expect([fast.hits, fast.y < 0]).toEqual([1, true]);
+    const safe = over(slab, { vy: -300, invuln: 9 });
+    hold(safe, {}, 1);
+    expect([safe.hits, safe.y > 0]).toEqual([0, true]);
+    const beside = over(slab, { x: 101, vy: -300 });
+    hold(beside, {}, 1);
+    expect([beside.hits, beside.vy]).toEqual([0, -300]);
+  });
+
+  /** Goes round a hollow with the belly held to it. */
+  const carve = (speed: number, bend = -300) => {
+    const hollow = { ...slab, z: 0, length: 471, bend };
+    const s = over(hollow, { z: -400, y: 12, vz: speed });
+    // It comes in along the start of the curve.
+    const start = spotOn(hollow, { x: 0, y: 300 - 280 * cos(0.77), z: -280 * sin(0.77) });
+    const [, c, n] = start.normal;
+    Object.assign(s, {
+      y: 300 - 280 * cos(0.77),
+      z: -280 * sin(0.77),
+      vy: -speed * n,
+      vz: speed * c,
+    });
+    let glided = 0;
+    for (let i = 0; i < 360; i++) {
+      const { normal, isOver } = spotOn(hollow, s);
+      if (isOver)
+        Object.assign(s, { up: normal, right: [1, 0, 0], nose: [0, -normal[2], normal[1]] });
+      hold(s, {}, DT);
+      if (s.gliding === 0) glided += 1;
+    }
+    return { s, glided };
+  };
+
+  it('carries a ship round a hollow at 250, no faster than it came, but not at 400', () => {
+    const { s, glided } = carve(250);
+    expect(s.hits).toBe(0);
+    expect(glided).toBeGreaterThan(100);
+    // In at 44 degrees down, out at about as much up.
+    expect(s.vy / speedOf(s)).toBeGreaterThan(0.6);
+    expect(speedOf(s)).toBeLessThan(250);
+    expect(speedOf(s)).toBeGreaterThan(200);
+    expect(carve(400).s.hits).toBe(1);
+  });
+
+  it('knows the place of a ship over a curve, from outside and in its hollow', () => {
+    const [c, n] = [cos(0.5), sin(0.5)];
+    const hull = { ...slab, z: 0, length: 1200, bend: 600 };
+    const place = { x: 0, y: 610 * c - 600, z: 610 * n };
+    const outside = spotOn(hull, place);
+    expect(outside.height).toBeCloseTo(10, 9);
+    expect(outside.isOver).toBe(true);
+    for (let i = 0; i < 3; i++) expect(outside.normal[i]).toBeCloseTo([0, c, n][i]!, 9);
+    expect(spotOn({ ...hull, length: 590 }, place).isOver).toBe(false);
+    const hollow = spotOn({ ...hull, bend: -600 }, { x: 0, y: 600 - 590 * c, z: 590 * n });
+    expect(hollow.height).toBeCloseTo(10, 9);
+    expect(hollow.isOver).toBe(true);
+    for (let i = 0; i < 3; i++) expect(hollow.normal[i]).toBeCloseTo([0, c, -n][i]!, 9);
+  });
+});
+
 describe('danger and fairness', () => {
   const LEGS = 40;
   /** Seconds to cross a leg at the speed that ships enter with. */
@@ -1261,7 +1407,7 @@ describe('danger and fairness', () => {
       s.hits,
     ];
     expect({ version: RULES_VERSION, end }).toEqual({
-      version: 4,
+      version: 6,
       end: [
         -65.17114824135679, 557.6857394263787, 6665.560033087603, 71.16660273137897,
         -52.02940529873999, -98.11660829865546, 0.8, 4.0000000000011795, 0.5058046859903179, 1, 1,

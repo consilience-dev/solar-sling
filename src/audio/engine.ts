@@ -132,8 +132,11 @@ export class AudioEngine {
   setSeed(seed: number): void {
     this.music.setSeed(seed);
   }
-  playUi(name: UiSound, side = 0): void {
-    this.sfx.ui(name, this.ctx.currentTime, side);
+  playUi(name: UiSound): void {
+    this.sfx.ui(name, this.ctx.currentTime);
+  }
+  playLamp(step: number, side: number): void {
+    this.sfx.lamp(this.ctx.currentTime, step, side);
   }
   get humLevel(): number {
     return this.layers.humLevel;

@@ -147,6 +147,11 @@ export class SolidRings {
       .dot(this.a);
   }
 
+  /** Which buoy of its ring was passed last: 0 is the farthest out. */
+  get last(): number {
+    return this.step ? Math.max(0, TUNING.buoys.count - this.step.left) : 0;
+  }
+
   /** Counts the buoys of the nearest open ring as the ship comes level with them, while it closes in. */
   private count(leg: FlightLeg, s: FlightState, ship: Vector3): void {
     const { every, count } = TUNING.buoys;

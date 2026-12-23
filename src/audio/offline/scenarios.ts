@@ -461,6 +461,16 @@ const mix: Scenario[] = [
 export const SCENARIOS: Scenario[] = [
   ...SAMPLE_EVENTS.filter((e) => EVENT_SOUNDS[e.type]).map(solo),
   ...UI_IDS.map(ui),
+  ...[0, 5].map(
+    (step): Scenario => ({
+      name: `sfx-lamp-${step}`,
+      kind: 'sfx',
+      seconds: 1.5,
+      drive: (e, t, dt) => {
+        if (hits(START, t, dt)) e.playLamp(step, 0);
+      },
+    }),
+  ),
   ...layers,
   ...music,
   ...mix,

@@ -22,7 +22,7 @@ import type { Race, RaceCourse, RaceEvent, RaceOutcome, RaceTuning } from './typ
  * Raise it with every change to how a flight goes, or to the starting values, since runs recorded before then no
  * longer fly the same. The test of the stored run fails when it has to be raised.
  */
-export const RULES_VERSION = 4;
+export const RULES_VERSION = 6;
 
 export const RACE_TUNING: Readonly<RaceTuning> = {
   ...SHIP_TUNING,
@@ -114,10 +114,11 @@ type Of<Type> = Extract<MapEvent, { type: Type }>;
 
 /** What an event of the ship or the map means in a race. */
 function judge(s: Race, event: ShipEvent | MapEvent): void {
-  if (event.type === 'surface') hit(s, event);
+  if (event.type === 'crash') hit(s, event);
   else if (event.type === 'pass') pass(s, event);
   else if (event.type === 'target') takeRing(s, event.index);
   else s.events.push(event);
+  if (event.type === 'glide') land(s, event.surface);
 }
 
 /** The clock never ends a flight in a dead end: the ship is towed to the gate. */
@@ -138,7 +139,7 @@ function addRapidity(s: Race, dw: number): void {
 }
 
 /** Running into something costs hull and cruise speed. */
-function hit(s: Race, event: Of<'surface'>): void {
+function hit(s: Race, event: Of<'crash'>): void {
   s.hull -= 1;
   s.hits += 1;
   addRapidity(s, -s.tuning.hitW);
@@ -155,6 +156,13 @@ function pass(s: Race, { index, isBelly, x, y, z }: Of<'pass'>): void {
   s.events.push({ type: 'nearMiss', index, x, y, z });
 }
 
+/** A glide gives the dodge back, once a surface. */
+function land(s: Race, surface: number): void {
+  if (s.glided[surface] === 1) return;
+  s.glided[surface] = 1;
+  if (recharge(s, 'glide', { surface })) s.flipResets += 1;
+}
+
 function paySkim(s: Race, what: Skimmed): void {
   const { skimW, skimBoosts, maxCharges } = s.tuning;
   s.skims += 1;
@@ -168,7 +176,11 @@ function paySkim(s: Race, what: Skimmed): void {
 }
 
 /** Gives the charge of the dodge back, and says whether it was missing. */
-function recharge(s: Race, cause: 'gate' | 'skim', what: { index: number }): boolean {
+function recharge(
+  s: Race,
+  cause: 'gate' | 'skim' | 'glide',
+  what: { index: number } | { surface: number },
+): boolean {
   if (!giveDodge(s)) return false;
   s.events.push({ type: 'flipReset', cause, ...what, x: s.x, y: s.y, z: s.z });
   return true;

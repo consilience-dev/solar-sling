@@ -11,6 +11,8 @@ const TUNING = {
   boostW: 0.05,
   /** The hum is full at this speed of the ship, cu/s, and rises quickly at first: 160 cu/s gives two thirds. */
   hum: { full: 400, power: 0.45 },
+  /** The field under the belly sounds like the tether of the slingshot at this many turns when fully pressed, rad/s. */
+  field: 3,
 };
 
 /**
@@ -103,11 +105,11 @@ export class Sound {
   }
 
   /**
-   * A soft tick for each pair of buoys, so that their pace is heard as the speed toward the ring,
+   * A click for each pair of buoys, higher with each `step`, so that their pace is heard as the speed toward the ring,
    * from the side of the picture that the ring is on, -1 left to 1 right.
    */
-  ticks(passed: number, side: number): void {
-    if (this.started && passed > this.buoys) this.audio.playUi('uiHover', side);
+  ticks(passed: number, step: number, side: number): void {
+    if (this.started && passed > this.buoys) this.audio.playLamp(step, side);
     this.buoys = passed;
   }
 
@@ -124,8 +126,10 @@ export class Sound {
     this.audio.setParams({
       beta: humOf(Math.hypot(s.vx, s.vy, s.vz)),
       w: s.w,
-      tetherOmega: 0,
+      tetherOmega: TUNING.field * s.fieldPress,
       tetherHeat: 0,
+      // Without the clicks of the winch.
+      pace: 0,
       heat: 0,
       danger,
       hunger: 0,

@@ -33,7 +33,7 @@ export interface RaceState extends Omit<Visitor, 'leg' | 'tuning' | HandState> {
   hull: number;
   /** Counts for the results. */
   hits: number;
-  /** How often the charge came back: from a skim, and from a ring. */
+  /** How often the charge came back: from a skim or a glide, and from a ring. */
   flipResets: number;
   gateResets: number;
   /** Rocks passed close by, belly first. */
@@ -62,6 +62,9 @@ type HandState =
   | 'dodgeSafe'
   | 'boostWasDown'
   | 'hangV'
+  | 'landing'
+  | 'landed'
+  | 'landedAt'
   | 'skimmed';
 
 /** A race in progress. The page and the view need only the `RaceState` part and `events`. */
@@ -79,6 +82,7 @@ export interface RaceEvent {
    * `skim`: a rock was passed close by, belly first. `skimBoost`: that gave a boost, as the charge was there.
    * `chainGrow`: a second ring or a later one of a chain, `chainBreak`: such a chain ran out of time.
    * `nearMiss`: a rock was passed close by with the underside turned away.
+   * `glide`: the ship has landed on its field and glides on a surface. `bounce`: the field threw it back.
    * `mistIn`, `mistOut`: the ship entered or left the mist.
    */
   type:
@@ -91,6 +95,8 @@ export interface RaceEvent {
     | 'boost'
     | 'dodge'
     | 'stall'
+    | 'glide'
+    | 'bounce'
     | 'dodgeEmpty'
     | 'dodgeReady'
     | 'flipReset'
@@ -105,6 +111,8 @@ export interface RaceEvent {
     | 'wreck';
   /** Which rock, wisp, orb or gate. */
   index?: number;
+  /** For a glide, a bounce, and a hit that was not on a rock: which surface. */
+  surface?: number;
   /** Where it happened. For a boost or a dodge: its direction. */
   x?: number;
   y?: number;
@@ -116,7 +124,7 @@ export interface RaceEvent {
   /** For the events of a chain: its rings. */
   chain?: number;
   /** For a flip reset: what gave the charge back. */
-  cause?: 'gate' | 'skim';
+  cause?: 'gate' | 'skim' | 'glide';
 }
 
 export interface RaceTuning extends ShipTuning, MapTuning {
