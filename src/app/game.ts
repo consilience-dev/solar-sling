@@ -3,6 +3,7 @@ import { C_SU, ShipMode } from '@/contracts';
 import { hashString } from '@/core';
 import { run as runLogic } from '@/sim';
 import type { SchoolLesson } from '@/ui/tutorial';
+import { endingCamera } from './camera-moves';
 import { paceRapidity } from './hud';
 import { CruiseMode } from './modes/cruise';
 import { endingMode, mapMode, titleMode, upgradeMode } from './modes/menus';
@@ -96,6 +97,9 @@ export class Game implements GameContext {
   private flightPace(dt: number): number {
     const { balance } = this.deps;
     const { cruiseState: flight, transitState: sling } = this;
+    // The last picture of a lost ship stays up for real seconds, however fast it was.
+    const outcome = this.modeName === 'cruise' ? flight?.outcome : sling?.outcome;
+    if (outcome && endingCamera(this.modeName, outcome)) return 1;
     if (this.modeName === 'cruise')
       return flight ? this.pace.follow(paceOf('cruise', flight.w, balance), dt) : 1;
     if (!sling) return 1;

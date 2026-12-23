@@ -24,6 +24,7 @@ import {
 } from 'three';
 import type { BackdropSpec, QualityTier } from '@/contracts';
 import type { RenderContext } from '../../core/types';
+import type { Parts } from '../../core/views';
 import { composeBackdrop, EXTENT } from './compose';
 import fieldFrag from './field.glsl?raw';
 import finishFrag from './finish.glsl?raw';
@@ -48,6 +49,8 @@ const TUNING = {
   fieldSize: 512,
   /** Veil resolution relative to the sky. */
   veilScale: 0.5,
+  /** Strips in which each pass is painted when the work is spread over frames. */
+  strips: { field: 1, height: 2, paint: 6, finish: 3, veil: 2 },
 } as const;
 
 const FEATURES: ReadonlyArray<BackdropSpec['features'][number]> = [
@@ -63,6 +66,8 @@ export interface BackdropBake {
   readonly veil: Texture;
   /** Paints both textures. Call again after the WebGL context was lost and restored. */
   paint(): void;
+  /** The same in small steps, for one frame each. Until it has finished the textures are incomplete. */
+  painting(): Parts;
   /** RGBA half-float sample of the sky, `size`² texels, for tests. */
   sample(size: number): Uint16Array;
   dispose(): void;
@@ -224,38 +229,57 @@ export function createBake(spec: SkySpec, ctx: RenderContext): BackdropBake {
   });
   const camera = new OrthographicCamera();
 
+  function* painting(): Parts {
+    const fieldH = Math.round((TUNING.fieldSize * EXTENT.y) / EXTENT.x);
+    const field = createTarget(TUNING.fieldSize, fieldH, { count: 2 });
+    const height = createTarget(w, h);
+    const paint = createTarget(w, h, { final: true, packed: true });
+    const uniforms = {
+      ...specUniforms(spec),
+      tWarp: { value: field.textures[0]! },
+      tMask: { value: field.textures[1]! },
+      tHeight: { value: height.texture },
+      tPaint: { value: paint.texture },
+    };
+    const quad = new Mesh(new PlaneGeometry(2, 2));
+    quad.frustumCulled = false;
+    const steps: Array<[Exclude<PassName, 'copy'>, WebGLRenderTarget]> = [
+      ['field', field],
+      ['height', height],
+      ['paint', paint],
+      ['finish', sky],
+      ['veil', veil],
+    ];
+    try {
+      for (const [name, target] of steps) {
+        const strips = TUNING.strips[name];
+        const hasMipmaps = target.texture.generateMipmaps;
+        for (let i = 0; i < strips; i++) {
+          const from = Math.round((target.height * i) / strips);
+          const to = Math.round((target.height * (i + 1)) / strips);
+          target.scissorTest = strips > 1;
+          target.scissor.set(0, from, target.width, to - from);
+          // The smaller levels are made once, after the last strip.
+          target.texture.generateMipmaps = hasMipmaps && i === strips - 1;
+          const material = passMaterial(ctx, name, uniforms);
+          drawPass(renderer, quad, camera, material, target);
+          releaseTextures(material);
+          yield 'frame';
+        }
+      }
+    } finally {
+      quad.geometry.dispose();
+      for (const target of [field, height, paint]) target.dispose();
+    }
+  }
+
   return {
     sky: sky.texture,
     veil: veil.texture,
     paint() {
-      const fieldH = Math.round((TUNING.fieldSize * EXTENT.y) / EXTENT.x);
-      const field = createTarget(TUNING.fieldSize, fieldH, { count: 2 });
-      const height = createTarget(w, h);
-      const paint = createTarget(w, h, { final: true, packed: true });
-      const uniforms = {
-        ...specUniforms(spec),
-        tWarp: { value: field.textures[0]! },
-        tMask: { value: field.textures[1]! },
-        tHeight: { value: height.texture },
-        tPaint: { value: paint.texture },
-      };
-      const quad = new Mesh(new PlaneGeometry(2, 2));
-      quad.frustumCulled = false;
-      const steps: Array<[PassName, WebGLRenderTarget]> = [
-        ['field', field],
-        ['height', height],
-        ['paint', paint],
-        ['finish', sky],
-        ['veil', veil],
-      ];
-      for (const [name, target] of steps) {
-        const material = passMaterial(ctx, name, uniforms);
-        drawPass(renderer, quad, camera, material, target);
-        releaseTextures(material);
-      }
-      quad.geometry.dispose();
-      for (const target of [field, height, paint]) target.dispose();
+      for (const _ of painting());
     },
+    painting,
     sample(size) {
       const small = new WebGLRenderTarget(size, size, {
         type: HalfFloatType,

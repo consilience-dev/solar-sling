@@ -7,15 +7,18 @@ import { makeRng } from '@/core';
 import { pickTier } from '@/render/core';
 import { registerCruiseLayer } from '@/render/cruise/layers';
 import { registerTransitLayer } from '@/render/transit/layers';
+import { transitions } from '@/render/transitions';
 import { cruise, transit } from '@/sim';
 import { mountUi, pushToast } from '@/ui';
 import { announceCodex, codexUnlocked } from '@/ui/screens/codex';
+import { createAhead, rememberContent } from './ahead';
 import { createDemoPilot } from './autoplay';
 import { fixtureContent } from './content';
 import { Crew } from './crew';
 import { createFallbackChoices } from './debug/choices';
 import { reportError } from './debug/error-overlay';
 import { createFrameMeter } from './debug/frame-meter';
+import { createSwitchLog } from './debug/switch-log';
 import { Game, runActions } from './game';
 import { generatedContent } from './generated';
 import { connectDevices } from './input/devices';
@@ -78,6 +81,7 @@ export async function bootGame(
   registerCruiseLayer(cruiseWorld(coach));
   input.devices.bindings = settings.bindings;
   input.devices.invertY = settings.invertY;
+  transitions.reducedMotion = settings.reducedMotion;
   const loop = new FixedLoop();
   const audio = createAudio();
   const screen = await createScreen(
@@ -88,12 +92,15 @@ export async function bootGame(
     reportError,
   );
   const balance = DEFAULT_BALANCE;
+  const content = rememberContent(
+    // The browser test needs a map shorter than the generators make.
+    options.layers ? fixtureContent(balance, options.layers) : generatedContent(balance),
+  );
   const game = new Game({
     balance,
     transit: transit.transitSim,
     cruise: cruise.cruiseSim,
-    // The browser test needs a map shorter than the generators make.
-    content: options.layers ? fixtureContent(balance, options.layers) : generatedContent(balance),
+    content,
     views: screen.views,
     moves: screen.moves,
     audio,
@@ -148,6 +155,7 @@ export async function bootGame(
       store.actions,
       travelCard.show,
       (id) => game.session.map.nodes[id]?.name ?? 'the next star',
+      () => ahead.isFlightReady(),
     ),
   );
 
@@ -191,13 +199,25 @@ export async function bootGame(
   // Another window in front leaves the page visible but takes the keys away.
   window.addEventListener('blur', pauseFlight);
 
+  const ahead = createAhead({
+    content,
+    flight: screen.views.cruise,
+    system: screen.views.transit,
+    underway: () => (screen.moves.active || game.isLoading ? null : game.cruiseState),
+    rehearsals: screen.rehearsals,
+    session: () => (game.hasRun ? game.session : null),
+    onError: reportError,
+  });
   const hooks = installTestHooks(game, input);
   const meter = createFrameMeter(screen.stats);
+  // Players read these lines out to us, so they go to the console of the finished game too.
+  const switches = createSwitchLog((line) => console.info(line));
   const frame: FrameInfo = { alpha: 0, dt: 0, time: 0 };
   let last = performance.now();
   const onFrame = (now: number) => {
     requestAnimationFrame(onFrame);
-    const dt = Math.min(TUNING.maxFrameSeconds, Math.max(0, (now - last) / 1000));
+    const passed = Math.max(0, (now - last) / 1000);
+    const dt = Math.min(TUNING.maxFrameSeconds, passed);
     last = now;
     try {
       devices.poll();
@@ -209,8 +229,10 @@ export async function bootGame(
       game.frame(frame);
       updateChoices();
       screen.render(frame, game.mode);
+      ahead.step(game.mode);
       travelCard.frame(game.isLoading);
-      meter.frame(dt, loop.pace);
+      const isMoving = game.isLoading || screen.moves.active;
+      meter.frame(passed, loop.pace, switches(passed * 1000, game.mode, isMoving));
     } catch (error) {
       reportError(error);
     }
