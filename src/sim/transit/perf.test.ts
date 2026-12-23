@@ -1,16 +1,21 @@
+import { execFileSync } from 'node:child_process';
 import { expect, it } from 'vitest';
 import { fxBusy } from './fixtures';
-import { clone, copyInto } from './state';
-import { step } from './step';
-import { launch, masher } from './test-kit';
 
 /** Target on the build container. The assertion allows 5x slower so that a busy CI machine passes. */
 const TARGET = 300_000;
 const SLACK = 5;
-const TICKS = 60_000;
 
-it('invariant 12: ticks per second with 12 bodies and a belt of 60 rocks', () => {
-  expect(fxBusy.bodies).toHaveLength(12);
+/**
+ * Runs in plain Node through tsx, as the bots' command-line tools do. Vitest wraps every imported
+ * function in a getter, which makes this code about three times slower than it is in the game.
+ */
+const BENCHMARK = `
+  import { fxBusy } from './src/sim/transit/fixtures.ts';
+  import { clone, copyInto } from './src/sim/transit/state.ts';
+  import { step } from './src/sim/transit/step.ts';
+  import { launch, masher } from './src/sim/transit/test-kit.ts';
+  const TICKS = 200_000;
   const s = launch(fxBusy, 0);
   const start = clone(s);
   let best = Infinity;
@@ -23,7 +28,14 @@ it('invariant 12: ticks per second with 12 bodies and a belt of 60 rocks', () =>
     }
     best = Math.min(best, performance.now() - t0);
   }
-  const rate = TICKS / (best / 1000);
-  console.log(`transit: ${Math.round(rate)} ticks/s, target ${TARGET}`);
+  console.log(Math.round(TICKS / (best / 1000)));
+`;
+
+it('invariant 12: ticks per second with 12 bodies and a belt of 60 rocks', () => {
+  expect(fxBusy.bodies).toHaveLength(12);
+  expect(fxBusy.hazards.map((h) => h.kind === 'belt' && h.rocks.length)).toEqual([60]);
+  const args = ['--import', 'tsx', '--input-type=module', '--eval', BENCHMARK];
+  const rate = Number(execFileSync(process.execPath, args, { encoding: 'utf8' }));
+  console.log(`transit: ${rate} ticks/s, target ${TARGET}`);
   expect(rate).toBeGreaterThan(TARGET / SLACK);
-});
+}, 60_000);

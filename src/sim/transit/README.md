@@ -28,27 +28,27 @@ const stage = transitSim.result(s); // throws while the stage is still running
 
 ## Files
 
-| File | Holds |
-| --- | --- |
-| `step.ts` | the tick, in the order of spec section 4 |
-| `bodies.ts` | Kepler orbits and the per-tick body cache |
-| `motion.ts` | speed bookkeeping, force fields, tether, boost |
-| `damage.ts` | collisions, heat, the five hazards |
-| `collect.ts` | pickups, scoop bands, docking |
-| `predict.ts` | free-flight prediction |
-| `state.ts` | create, clone, copyInto, result, hash |
+| File          | Holds                                                                                         |
+| ------------- | --------------------------------------------------------------------------------------------- |
+| `step.ts`     | the tick, in the order of spec section 4                                                      |
+| `bodies.ts`   | Kepler orbits and the per-tick body cache                                                     |
+| `motion.ts`   | speed bookkeeping, force fields, tether, boost                                                |
+| `damage.ts`   | collisions, heat, the five hazards                                                            |
+| `collect.ts`  | pickups, scoop bands, docking                                                                 |
+| `predict.ts`  | free-flight prediction                                                                        |
+| `state.ts`    | create, clone, copyInto, result, hash                                                         |
 | `fixtures.ts` | hand-made systems, listed in `TRANSIT_FIXTURES` with the lanes that are safe to coast through |
-| `validate.ts` | `validateSpec(spec)` returns a list of problems, empty when the spec is fine |
-| `test-kit.ts` | test helpers, not exported |
+| `validate.ts` | `validateSpec(spec)` returns a list of problems, empty when the spec is fine                  |
+| `test-kit.ts` | test helpers, not exported                                                                    |
 
 ## Private state
 
-| Field | Meaning |
-| --- | --- |
-| `_bodies` | body cache for time `t`: x, y, vx, vy, radius, pulse per body |
-| `_flareHit` | 1 once a flare event has hit; events of all flare hazards in a row |
+| Field                       | Meaning                                                               |
+| --------------------------- | --------------------------------------------------------------------- |
+| `_bodies`                   | body cache for time `t`: x, y, vx, vy, radius, pulse per body         |
+| `_flareHit`                 | 1 once a flare event has hit; events of all flare hazards in a row    |
 | `_scoopTicks`, `_scoopGain` | per body: length of the open scoop window and the amount gained in it |
-| `_pMin`, `_pMax` | sinh of the rapidity floor and cap |
+| `_pMin`, `_pMax`            | sinh of the rapidity floor and cap                                    |
 
 `copyInto` and `hash` list the fields by hand. A test fails if `copyInto` misses one.
 
