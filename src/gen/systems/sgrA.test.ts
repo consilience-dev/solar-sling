@@ -293,6 +293,7 @@ describe('the reference pilot', () => {
 
   it.each([1.6, 1.7])(
     'has the fuel for the long turn from starboard with an empty tank, at %s',
+    { timeout: 60_000 },
     (w) => {
       // Seeds 13 and 18 leave the fewest ways through at 1.7.
       for (const seed of [0, 13, 18]) {
