@@ -9,6 +9,7 @@ import { clamp } from '@/core/dmath';
 import { degreeToMidi, type Mood } from './compose';
 import { type Bus, midiToHz, type Synth, type VoiceSpec } from './synth';
 
+export type Medal = 0 | 1 | 2 | 3;
 export type UiSound = 'uiHover' | 'uiSelect' | 'uiBack' | 'uiPurchase';
 
 const TUNING = {
@@ -16,8 +17,13 @@ const TUNING = {
   /** Pickups closer together than this climb the scale. */
   streakSeconds: 1.3,
   streakSteps: 12,
+  /** From this many in a chain, pickups gain a sparkle; the bonus tops out at `fullCombo`. */
+  sparkleCombo: 3,
+  fullCombo: 9,
   /** Rapidity gain that counts as a huge sling. */
-  bigSling: 0.4,
+  bigSling: 0.6,
+  /** A perfect release has to gain at least this much rapidity to earn its fanfare. */
+  fanfareGain: 0.01,
   /** Lowest seconds between two plays of the same sound; the sims can emit these every tick. */
   minGap: {
     scoop: 0.075,
@@ -39,8 +45,8 @@ const TUNING = {
 /** Set from `node tools/audio-render.mjs`: brings each solo peak to between -12 and -3 dBFS. */
 const TRIM: Record<string, number> = {
   tetherEngage: 0.42,
-  'tetherRelease-perfect': 0.39,
-  'tetherRelease-good': 0.41,
+  'tetherRelease-perfect': 0.31,
+  'tetherRelease-good': 0.3,
   'tetherRelease-ok': 0.64,
   'tetherRelease-bad': 0.45,
   tetherOverheat: 0.65,
@@ -92,7 +98,11 @@ const TRIM: Record<string, number> = {
   flowStart: 0.25,
   flowEnd: 0.54,
   heartbeat: 0.45,
-  hungry: 0.35,
+  ratchet: 0.12,
+  overheatTick: 0.2,
+  'medal-1': 0.2,
+  'medal-2': 0.22,
+  'medal-3': 0.24,
 };
 
 type Tone = Partial<Omit<VoiceSpec, 'src' | 'env' | 'filter'>> & {
@@ -177,6 +187,38 @@ class Kit {
     });
   }
 }
+
+/** Line crack on release: a fast rip of air ending in a snap, bigger with the gain. */
+const whip = (k: Kit, size: number): void => {
+  k.whoosh(500, 3000 + 2500 * size, 0.14, { attack: 0.03, level: 0.5 + 0.9 * size });
+  k.air({
+    at: 0.1,
+    level: 0.25 + 0.75 * size,
+    dur: 0.008,
+    release: 0.05 + 0.1 * size,
+    filter: { type: 'bandpass', from: 2600 - 900 * size, q: 0.8 },
+    verb: 0.3 + 0.4 * size,
+  });
+  k.thump(150 + 60 * size, 38, 0.3 + 0.4 * size, { at: 0.1, level: 0.35 + 0.75 * size });
+};
+
+/** Toy brass section. */
+const brass = (k: Kit, degrees: number[], at: number, dur: number): void => {
+  k.osc(
+    'sawtooth',
+    degrees.map((d) => k.note(d)),
+    {
+      at,
+      spread: 12,
+      attack: 0.02,
+      dur,
+      release: 0.25,
+      filter: { type: 'lowpass', from: 700, to: 2600, time: 0.09 },
+      verb: 0.35,
+      level: 0.9,
+    },
+  );
+};
 
 type Recipe<E> = (k: Kit, e: E, context: { streak: number }) => void;
 type EventOf<T extends GameEventType> = Extract<GameEvent, { type: T }>;
@@ -417,8 +459,8 @@ export const EVENT_SOUNDS: { [T in GameEventType]: Recipe<EventOf<T>> | null } =
     const size = clamp(e.dw / TUNING.bigSling, 0, 1);
     switch (e.quality) {
       case 'perfect':
-        k.thump(170, 50, 0.4, { level: 0.9 });
-        k.whoosh(350, 2400 + 1600 * size, 0.6, { level: 0.9 });
+        whip(k, size);
+        k.whoosh(350, 2400 + 1600 * size, 0.6 + 0.5 * size, { level: 0.5 + 0.7 * size });
         for (let i = 0; i < 5; i++)
           k.bell(k.note([0, 2, 4, 7, 9][i]!) * 2, {
             at: 0.02 + i * 0.055,
@@ -429,12 +471,12 @@ export const EVENT_SOUNDS: { [T in GameEventType]: Recipe<EventOf<T>> | null } =
           });
         break;
       case 'good':
-        k.whoosh(320, 1900 + 900 * size, 0.45, { level: 0.9 });
-        k.bell(k.note(0) * 2, { level: 0.7 });
-        k.bell(k.note(4) * 2, { at: 0.08, level: 0.7 });
+        whip(k, size);
+        k.bell(k.note(0) * 2, { level: 0.35 + 0.4 * size });
+        k.bell(k.note(4) * 2, { at: 0.08, level: 0.35 + 0.4 * size });
         break;
       case 'ok':
-        k.whoosh(300, 1000, 0.35, { level: 0.8 });
+        k.whoosh(300, 1000 + 1200 * size, 0.35, { level: 0.6 + 0.6 * size });
         k.bell(k.note(0), { level: 0.7, release: 0.4 });
         break;
       case 'bad':
@@ -618,7 +660,13 @@ export const EVENT_SOUNDS: { [T in GameEventType]: Recipe<EventOf<T>> | null } =
     for (let i = 0; i < notes; i++)
       k.bell(k.note([0, 4, 7, 9, 11][i]!), { at: i * 0.1, level: 0.6, release: 1, echo: 0.3 });
   },
-  pickup: (k, e, { streak }) => pickupVoices[e.kind](k, k.pent(streak)),
+  pickup: (k, e, { streak }) => {
+    pickupVoices[e.kind](k, k.pent(streak));
+    const chain = streak + 1;
+    if (chain < TUNING.sparkleCombo) return;
+    const glow = clamp(chain / TUNING.fullCombo, 0, 1);
+    k.bell(k.pent(streak + 2) * 2, { at: 0.05, level: 0.3 * glow, release: 0.5, echo: 0.35 });
+  },
   scoop: (k, e, { streak }) =>
     k.osc('sine', k.pent(5 + ((streak * 2) % 5)) * (e.kind === 'fuel' ? 1 : 1.5), {
       glide: [{ at: 0.04, ratio: 1.25 }],
@@ -732,6 +780,48 @@ const UI_SOUNDS: Record<UiSound, (k: Kit) => void> = {
   },
 };
 
+/** Stage-end stings. Each medal is the one below it plus more band. */
+const MEDALS: Record<Exclude<Medal, 0>, (k: Kit) => void> = {
+  1: (k) => {
+    k.osc('triangle', [k.note(0) / 2, k.note(4) / 2], {
+      at: 0.14,
+      dur: 0.3,
+      release: 0.6,
+      verb: 0.4,
+    });
+    k.bell(k.note(4), { ratio: 2, release: 0.4 });
+    k.bell(k.note(7), { at: 0.14, ratio: 2, release: 0.9 });
+  },
+  2: (k) => {
+    brass(k, [0, 2, 4], 0.28, 0.4);
+    for (const [i, d] of [4, 7, 9].entries())
+      k.bell(k.note(d), {
+        at: i * 0.14,
+        ratio: 2,
+        level: 0.9,
+        release: i === 2 ? 1.2 : 0.4,
+        echo: 0.25,
+      });
+  },
+  // The opening of the title tune at a gallop, landing on a big chord.
+  3: (k) => {
+    for (const [i, d] of [4, 6, 7, 9].entries()) {
+      brass(k, [d], i * 0.12, 0.08);
+      k.bell(k.note(d) * 2, { at: i * 0.12, level: 0.5, release: 0.4 });
+    }
+    k.thump(140, 45, 0.6, { at: 0.5 });
+    brass(k, [0, 4, 7, 9, 11], 0.5, 0.75);
+    for (const [i, d] of [7, 9, 11, 14].entries())
+      k.bell(k.note(d) * 2, {
+        at: 0.56 + i * 0.07,
+        level: 0.4,
+        release: 1.5,
+        echo: 0.4,
+        pan: (i - 1.5) * 0.4,
+      });
+  },
+};
+
 /** Name used for trims, rate limits and render scenarios. */
 export function soundId(e: GameEvent): string {
   switch (e.type) {
@@ -749,6 +839,12 @@ export function soundId(e: GameEvent): string {
     default:
       return e.type;
   }
+}
+
+/** The event as the player should hear it: a perfect release that gained next to nothing sounds like an ok one. */
+export function heard(e: GameEvent): GameEvent {
+  const hollow = e.type === 'tetherRelease' && e.quality === 'perfect' && e.dw < TUNING.fanfareGain;
+  return hollow ? { ...e, quality: 'ok' } : e;
 }
 
 export class Sfx {
@@ -769,8 +865,11 @@ export class Sfx {
     if (!recipe || !this.ready(e.type, now)) return false;
     let streak = 0;
     if (e.type === 'pickup') {
+      // The sim's own chain count wins: its window runs in sim time, which is not real time.
+      const { combo } = e as { combo?: number };
       const quick = now - this.lastPickup < TUNING.streakSeconds;
-      this.streak = quick ? Math.min(this.streak + 1, TUNING.streakSteps) : 0;
+      const next = combo ? combo - 1 : quick ? this.streak + 1 : 0;
+      this.streak = Math.min(next, TUNING.streakSteps);
       this.lastPickup = now;
       streak = this.streak;
     } else if (e.type === 'scoop') streak = this.scoops++;
@@ -788,8 +887,32 @@ export class Sfx {
     k.thump(82, 44, 0.22, { level: strength });
     k.thump(70, 38, 0.26, { at: 0.17, level: strength * 0.7 });
   }
-  hungry(now: number): void {
-    rumble(this.kit('hungry', now, TUNING.priority.normal));
+  /** One click of the winch. */
+  ratchet(now: number): void {
+    const k = this.kit('ratchet', now, TUNING.priority.quiet);
+    k.bell(900, {
+      ratio: 1.41,
+      index: 0.9,
+      level: 0.6,
+      dur: 0.008,
+      release: 0.045,
+      tuned: false,
+      verb: 0.1,
+    });
+  }
+  /** "Let go soon": sits above the hum's strong overtones, climbs over an octave and grows as `alarm` goes from 0 to 1. */
+  overheatTick(now: number, alarm: number): void {
+    const k = this.kit('overheatTick', now, TUNING.priority.loud);
+    k.osc('triangle', 1650 * 2 ** (1.3 * alarm), {
+      level: 0.45 + 0.55 * alarm,
+      dur: 0.018,
+      release: 0.05,
+      filter: { type: 'lowpass', from: 6000 },
+      verb: 0.12,
+    });
+  }
+  medal(medal: Exclude<Medal, 0>, now: number): void {
+    MEDALS[medal](this.kit(`medal-${medal}`, now, TUNING.priority.critical));
   }
 
   private kit(id: string, now: number, priority: number): Kit {

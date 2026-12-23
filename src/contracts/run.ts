@@ -70,6 +70,12 @@ export interface ShipStats {
   dustMul: number;
   /** Free collisions negated per system (perk). */
   bumpers: number;
+  /** Multiplier on tether reel speed (manual and automatic). */
+  reelMul: number;
+  /** Multiplier on rapidity gained by reeling in. */
+  windMul: number;
+  /** Named modifiers set by perks and read by the sims (keys listed in 07-economy §4). Optional; absent = none. */
+  mods?: Record<string, number>;
 }
 
 export type Difficulty = 'appetizer' | 'main' | 'spicy';
@@ -90,6 +96,8 @@ export type RunStatus = 'active' | 'won' | 'starved' | 'destroyed' | 'swallowed'
 export type RunPhase = 'map' | 'cruise' | 'transit' | 'upgrade' | 'finale' | 'ended';
 
 export interface StageResult {
+  /** Medal earned in a system: 0 none, 1 bronze, 2 silver, 3 gold (07-economy §2). Optional. */
+  medal?: 0 | 1 | 2 | 3;
   nodeId: number;
   archetype: ArchetypeId;
   wIn: number;
@@ -123,9 +131,13 @@ export interface UpgradeCard {
 }
 export interface UpgradeOffer {
   cards: UpgradeCard[];
+  /** Optional (v7, free draft): what dealing new cards costs (0 scrap for the free one after a gold medal). Absent or null = no reroll. */
+  reroll?: UpgradeCost | null;
 }
 
 export interface RunState {
+  /** Stars earned so far (sum of medals plus flight stars). Optional; absent = 0. */
+  stars?: number;
   config: RunConfig;
   status: RunStatus;
   phase: RunPhase;

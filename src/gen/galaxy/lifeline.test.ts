@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_BALANCE as B } from '@/contracts/balance';
 import type { ArchetypeId, GalaxyMap, RegionId } from '@/contracts/galaxy';
 import { cosh, sinh } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
+import { BEFORE_PLAYTEST as B } from '@/sim/before-playtest';
 import { handMap, runAt, runConfig } from './fixtures';
 import { applyLifeline, generateMap, outEdges } from './index';
 import { type AceGainOf, aceMargin, estimatedAceGain, flyStage, legRations } from './run-math';
@@ -273,4 +273,10 @@ describe('applyLifeline', () => {
     const run = runAt(map, map.layers[10]![0]!, { w: 0.3, snacks: 0.1, flown: true });
     expect(applyLifeline(map, run, B, unknown).nodeId).toBeNull();
   });
+});
+
+it('never helps while hunger is off, even with an empty pantry', () => {
+  const map = quietMap();
+  const run = runAt(map, 0, { w: 0.3, snacks: 0, hungerMul: 0, flown: true });
+  expect(applyLifeline(map, run, B, unknown)).toMatchObject({ changed: false });
 });

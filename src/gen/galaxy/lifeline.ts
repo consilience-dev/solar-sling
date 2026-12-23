@@ -30,8 +30,6 @@ const NONE: LifelineResult = { changed: false, nodeId: null, kind: null, rations
  * Keeps the run winnable (07-economy §6). Call it whenever the player is about to choose a destination,
  * so that it sees how the last system really went. Only nodes of the next layer can change.
  *
- * With hunger switched off nobody can starve, so nothing changes.
- *
  * `aceGainOf` values cached for a node are stale once that node has changed.
  */
 export function applyLifeline(
@@ -40,6 +38,7 @@ export function applyLifeline(
   balance: BalanceConfig,
   aceGainOf: AceGainOf,
 ): LifelineResult {
+  // Nobody can starve while hunger is off.
   if (run.stats.hungerMul === 0) return NONE;
   const here = map.nodes[run.nodeId]!;
   const routes = outEdges(map, here.id);

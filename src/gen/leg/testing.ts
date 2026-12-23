@@ -1,13 +1,10 @@
 /** Shared by the tests of this folder. */
 import { DEFAULT_BALANCE } from '@/contracts/balance';
-import type { CruiseHazard, LegSpec } from '@/contracts/cruise';
 import type { GalaxyMap, MapEdge, RegionId } from '@/contracts/galaxy';
 import type { RunLength } from '@/contracts/run';
-import { SHIP_RADIUS_CU } from '@/contracts/units';
-import { hypot } from '@/core/dmath';
 import { generateMap, outEdges } from '../galaxy';
+import type { CourseLeg } from './contract';
 import { generateLeg, legTier } from './index';
-import { distanceToLine, linesOf } from './lines';
 
 export const balance = DEFAULT_BALANCE;
 
@@ -17,7 +14,7 @@ export const mapOf = (seed: number, length: RunLength = 'full'): GalaxyMap =>
 export interface Case {
   map: GalaxyMap;
   node: number;
-  leg: LegSpec;
+  leg: CourseLeg;
   tier: number;
   region: RegionId;
   edges: MapEdge[];
@@ -43,38 +40,9 @@ export const cases = [
 ];
 export const nameOf = (c: Case): string => `seed ${c.map.seed} node ${c.node}`;
 
-/** Debris in a row, one dodge apart sideways. */
-export function clustersOf(leg: LegSpec): CruiseHazard[][] {
-  const groups: CruiseHazard[][] = [];
-  let group: CruiseHazard[] = [];
-  for (const h of leg.hazards) {
-    const last = group.at(-1);
-    const step = last ? hypot(h.x - last.x, h.y - last.y) : 0;
-    const follows = h.kind === 'debris' && Math.abs(step - balance.cruise.dodgeDistance) < 1e-6;
-    if (!follows) {
-      groups.push(group);
-      group = [];
-    }
-    if (h.kind === 'debris') group.push(h);
-  }
-  return [...groups, group].filter((g) => g.length >= 3);
-}
-
-/** Rocks a pilot on the true line of `destination` flies into. */
-export function gatesOn(leg: LegSpec, destination: number): CruiseHazard[] {
-  const line = linesOf(leg.destinations).find(
-    (l) => l.kind === 'true' && l.destination === destination,
-  )!;
-  return leg.hazards.filter(
-    (h) => h.kind === 'debris' && distanceToLine(line, h, leg.length) < h.radius + SHIP_RADIUS_CU,
-  );
-}
-
 export const quantiles = (values: number[]): string => {
   const sorted = [...values].sort((a, b) => a - b);
   const at = (p: number) => sorted[Math.round(p * (sorted.length - 1))]!.toFixed(1);
   const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
   return `min ${at(0)}  p10 ${at(0.1)}  median ${at(0.5)}  p90 ${at(0.9)}  max ${at(1)}  mean ${mean.toFixed(1)}`;
 };
-export const median = (values: number[]): number =>
-  [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;

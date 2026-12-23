@@ -3,6 +3,7 @@ uniform float uExtent;
 uniform float uPxRadius;   // drawn radius in pixels
 uniform float uCore;
 uniform float uHalo;
+uniform float uFalloff;    // above 1 pulls the halo in
 uniform float uWide;
 uniform float uWideReach;  // where the wide glow ends
 uniform float uGlint;
@@ -48,7 +49,7 @@ void main() {
   float r = length(vQ);
   float edge = saturate1(1.0 - r / uExtent);
   float window = edge * edge * (3.0 - 2.0 * edge);
-  float beyond = max(r - 1.0, 0.0);
+  float beyond = max(r - 1.0, 0.0) * uFalloff;
 
   // Tight halo: nearly white at the limb, saturated a little further out.
   float skin = exp(-beyond * 3.2);

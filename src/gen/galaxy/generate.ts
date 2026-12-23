@@ -4,7 +4,7 @@ import type { ArchetypeId, GalaxyMap, MapEdge, MapNode, RegionId } from '@/contr
 import type { RunConfig } from '@/contracts/run';
 import { atan2, clamp } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
-import { defaultName, FINALE_NAME, HOME_NAME } from './names';
+import { FINALE_NAME, HOME_NAME, runNamer } from './names';
 import { layerCount, legTable, parW } from './run-math';
 import { ARCHETYPE_TABLE, previewOf, REGION_WEIGHTS, regionOfRadius } from './tables';
 
@@ -121,11 +121,12 @@ export function generateMap(
   const layers: number[][] = [];
   const usedNames = new Set<string>([FINALE_NAME]);
 
+  const nameOf = opts.nameOf ?? runNamer();
+
   const nameNode = (id: number, layer: number, archetype: ArchetypeId): string => {
     if (layer === finale) return FINALE_NAME;
     if (layer === 0 && !opts.nameOf) return HOME_NAME;
     const rng = stream('name', id);
-    const nameOf = opts.nameOf ?? defaultName;
     let name = nameOf(rng, archetype);
     for (let i = 1; i < TUNING.nameTries && usedNames.has(name); i++) name = nameOf(rng, archetype);
     return name;

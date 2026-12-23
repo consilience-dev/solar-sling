@@ -1,10 +1,18 @@
-import type { CruiseHazard, CruiseInput, CruiseState } from '@/contracts/cruise';
+import type { CruiseInput, CruiseState } from '@/contracts/cruise';
 import type { DamageCause } from '@/contracts/events';
 import type { Vec3 } from '@/contracts/math';
 import type { ResourceKind, ShipStats } from '@/contracts/run';
 import { C_CU, DT, SHIP_RADIUS_CU } from '@/contracts/units';
-import { cosh, lerp, sinh, tanh } from '@/core/dmath';
-import { type CruiseSimState, HazardFlag, RingState, setHeading, sideways } from './state';
+import { cosh, exp, lerp, sinh, tanh } from '@/core/dmath';
+import { type Leg, ringRadiusOf } from './leg';
+import {
+  type CruiseSimState,
+  fullTurnRate,
+  HazardFlag,
+  RingState,
+  setHeading,
+  sideways,
+} from './state';
 
 const TUNING = {
   /** Flyby gain at the outer edge of the ring; the rest is earned by passing closer. */
@@ -13,7 +21,10 @@ const TUNING = {
   debrisWLossShare: 0.5,
   /** Stick deflection a dodge needs, so that its direction is meant. */
   dodgeMinStick: 0.3,
+  /** Turn rates closer than this to their goal snap to it, rad/s. */
+  settledRate: 1e-5,
   heatDamage: 1,
+  starveDamage: 1,
   heatAfterDamage: 0.5,
   /** Rising through these heat levels warns the player (same levels as Transit). */
   heatWarnings: [0.5, 0.8],
@@ -28,8 +39,6 @@ const TUNING = {
 
 const scratch: Vec3 = { x: 0, y: 0, z: 0 };
 
-type Rogue = Extract<CruiseHazard, { kind: 'rogue' }>;
-
 /** Advances exactly one tick. The numbered comments are the steps of 04-cruise-spec §3. */
 export function step(s: CruiseState, input: CruiseInput): void {
   if (s.outcome !== null) return;
@@ -41,11 +50,10 @@ export function step(s: CruiseState, input: CruiseInput): void {
   s.t += DT;
   s.invuln = Math.max(0, s.invuln - DT);
 
-  // 2. Steering. During a dash the stick belongs to the dash, so it neither turns the ship nor breaks flow.
+  // 2. Steering. During a dash the stick belongs to the dash: a turn under way glides out, and flow is safe.
   updateDodge(s, input);
   const isDashing = s.dodgeTimer > 0;
-  const deflection = isDashing ? 0 : stickMagnitude(input);
-  if (deflection > 0) steer(s, input, deflection);
+  steer(s as CruiseSimState, input, isDashing ? 0 : stickMagnitude(input));
 
   // 3. Boost
   if (input.boost && !s.boostWasDown && s.res.boost >= 1) {
@@ -56,14 +64,15 @@ export function step(s: CruiseState, input: CruiseInput): void {
   s.boostWasDown = input.boost;
 
   // 3a. Flow (the dodge half of this step is above)
-  updateFlow(s as CruiseSimState, deflection);
+  updateFlow(s as CruiseSimState, isDashing ? 0 : turnEffort(s as CruiseSimState));
 
   // 4. Move. The last tick is cut short at the far plane, so a leg is exactly `length` long.
   const { speedFloor, dodgeDistance, dodgeSeconds } = balance.cruise;
   const px = s.x;
   const py = s.y;
   const pz = s.z;
-  let distance = C_CU * (speedFloor + (1 - speedFloor) * tanh(s.w)) * DT;
+  const beta = tanh(s.w);
+  let distance = C_CU * (speedFloor + (1 - speedFloor) * beta) * DT;
   // Using up what is left of the timer makes every dash exactly dodgeDistance long.
   let dash = isDashing ? (dodgeDistance / dodgeSeconds) * Math.min(DT, s.dodgeTimer) : 0;
   const dz = s.nz * distance + s.dodgeZ * dash;
@@ -81,15 +90,11 @@ export function step(s: CruiseState, input: CruiseInput): void {
   const dLy = (distance * leg.legLy) / leg.length;
   const dShipYears = dLy / sinh(s.w);
   s.shipYears += dShipYears;
-  s.galaxyYears += dLy / tanh(s.w);
+  s.galaxyYears += dLy / beta;
   const flowHungerMul = s.flowActive ? balance.cruise.flowHungerMul : 1;
   eat(s, (dShipYears / leg.tauStarYears) * stats.hungerMul * flowHungerMul);
-  if (s.res.snacks <= 0) {
-    s.res.snacks = 0;
-    s.outcome = 'starved';
-    s.events.push({ type: 'death', cause: 'starved' });
-    return;
-  }
+  if (s.res.snacks <= 0) goHungry(s);
+  if (s.outcome !== null) return;
 
   // 6 to 8
   touchHazards(s);
@@ -140,11 +145,11 @@ function resetDodge(s: CruiseState): void {
   s.events.push({ type: 'dodgeReset' });
 }
 
-function updateFlow(s: CruiseSimState, deflection: number): void {
+function updateFlow(s: CruiseSimState, effort: number): void {
   const { flowSteerLimit, flowBreakSteer, flowBreakGrace } = s.balance.cruise;
-  s._heavySteer = deflection >= flowBreakSteer ? s._heavySteer + DT : 0;
+  s._heavySteer = effort >= flowBreakSteer ? s._heavySteer + DT : 0;
   if (s._heavySteer > flowBreakGrace) breakFlow(s);
-  else if (deflection <= flowSteerLimit) buildFlow(s, s.flowTimer + DT);
+  else if (effort <= flowSteerLimit) buildFlow(s, s.flowTimer + DT);
 }
 
 function buildFlow(s: CruiseState, timer: number): void {
@@ -166,14 +171,26 @@ function breakFlow(s: CruiseState): void {
   s.flowTimer = 0;
 }
 
-function steer(s: CruiseState, input: CruiseInput, deflection: number): void {
-  if (s.res.fuel <= 0) return;
-  const { steerRate, steerMassK, steerFuelPerSecond } = s.balance.cruise;
-  const { yaw, pitch } = input;
-  const angle = ((steerRate * s.stats.steerRateMul) / (1 + steerMassK * s.w)) * DT;
-  const scale = (angle * deflection) / Math.sqrt(yaw * yaw + pitch * pitch);
-  const turn = sideways(s, yaw * scale, pitch * scale, scratch);
-  setHeading(s, s.nx + turn.x, s.ny + turn.y, s.nz + turn.z);
+/** Eases the turn rates toward what the stick asks for, then turns the heading by them. */
+function steer(s: CruiseSimState, input: CruiseInput, deflection: number): void {
+  const { steerFuelPerSecond, steerResponse } = s.balance.cruise;
+  const canSteer = deflection > 0 && (steerFuelPerSecond === 0 || s.res.fuel > 0);
+  let yawGoal = 0;
+  let pitchGoal = 0;
+  if (canSteer) {
+    const { yaw, pitch } = input;
+    const scale = (fullTurnRate(s) * deflection) / Math.sqrt(yaw * yaw + pitch * pitch);
+    yawGoal = yaw * scale;
+    pitchGoal = pitch * scale;
+  }
+  const blend = 1 - exp(-DT / steerResponse);
+  s.yawRate = settle(s.yawRate + (yawGoal - s.yawRate) * blend, yawGoal);
+  s.pitchRate = settle(s.pitchRate + (pitchGoal - s.pitchRate) * blend, pitchGoal);
+  if (s.yawRate !== 0 || s.pitchRate !== 0) {
+    const turn = sideways(s, s.yawRate * DT, s.pitchRate * DT, scratch);
+    setHeading(s, s.nx + turn.x, s.ny + turn.y, s.nz + turn.z);
+  }
+  if (!canSteer || steerFuelPerSecond === 0) return;
   s.res.fuel -= deflection * steerFuelPerSecond * s.stats.fuelUseMul * DT;
   if (s.res.fuel <= 0) {
     s.res.fuel = 0;
@@ -181,7 +198,19 @@ function steer(s: CruiseState, input: CruiseInput, deflection: number): void {
   }
 }
 
+/** Ends the endless tail of an exponential, so that a ship left alone flies exactly straight again. */
+function settle(rate: number, goal: number): number {
+  return Math.abs(rate - goal) < TUNING.settledRate ? goal : rate;
+}
+
+/** How hard the ship is turning, as a share of its full turn rate. */
+function turnEffort(s: CruiseSimState): number {
+  const full = fullTurnRate(s);
+  return full > 0 ? Math.sqrt(s.yawRate * s.yawRate + s.pitchRate * s.pitchRate) / full : 0;
+}
+
 function eat(s: CruiseState, rations: number): void {
+  if (s.balance.hunger.starveMode === 'off') return;
   const { lowThreshold } = s.balance.hunger;
   const before = s.res.snacks;
   s.res.snacks -= rations;
@@ -189,6 +218,22 @@ function eat(s: CruiseState, rations: number): void {
   if (before > lowThreshold && s.res.snacks <= lowThreshold) {
     s.events.push({ type: 'snacksLow', rations: Math.max(0, s.res.snacks) });
   }
+}
+
+/** The pantry is empty: depending on the rules, nothing happens, it costs hull, or the run ends. */
+function goHungry(s: CruiseState): void {
+  const { starveMode, starveRefill } = s.balance.hunger;
+  if (starveMode === 'off') return;
+  s.res.snacks = 0;
+  if (starveMode === 'hull') {
+    s.res.snacks = starveRefill;
+    s.res.hull = Math.max(0, s.res.hull - TUNING.starveDamage);
+    s.damageTaken += TUNING.starveDamage;
+    breakFlow(s);
+    return;
+  }
+  s.outcome = 'starved';
+  s.events.push({ type: 'death', cause: 'starved' });
 }
 
 function damageHull(s: CruiseState, amount: number, cause: DamageCause): void {
@@ -213,16 +258,20 @@ function crash(s: CruiseState, damage: number, wLoss: number, cause: DamageCause
 }
 
 function touchHazards(s: CruiseState): void {
-  const { hazards } = s.leg;
+  const { hazards } = s.leg as Leg;
+  const { bounds } = (s as CruiseSimState)._hazards;
   const { crashWLoss, invulnSeconds } = s.balance.cruise;
   let heatInput = 0;
   for (let i = 0; i < hazards.length; i++) {
-    const hazard = hazards[i]!;
-    const reach = hazard.radius + SHIP_RADIUS_CU;
-    const dz = s.z - hazard.z;
+    const reach = bounds[3 * i + 2]!;
+    const hz = bounds[3 * i]! + bounds[3 * i + 1]! * s.t;
+    const dz = s.z - hz;
     if (dz > reach || dz < -reach) continue;
-    const dx = s.x - hazard.x;
-    const dy = s.y - hazard.y;
+    const hazard = hazards[i]!;
+    const hx = hazard.x + (hazard.vx ?? 0) * s.t;
+    const hy = hazard.y + (hazard.vy ?? 0) * s.t;
+    const dx = s.x - hx;
+    const dy = s.y - hy;
     const d2 = dx * dx + dy * dy + dz * dz;
     switch (hazard.kind) {
       case 'dust':
@@ -242,7 +291,7 @@ function touchHazards(s: CruiseState): void {
             crash(s, hazard.damage, crashWLoss, 'rogue');
           }
           s.hazardFlag[i] = HazardFlag.Touched;
-          pushOut(s, hazard, reach);
+          pushOut(s, hx, hy, hz, reach);
         }
         break;
       case 'debris':
@@ -254,7 +303,7 @@ function touchHazards(s: CruiseState): void {
         break;
     }
   }
-  updateHeat(s, heatInput * Math.sqrt(cosh(s.w)) * s.stats.dustMul);
+  updateHeat(s, heatInput > 0 ? heatInput * Math.sqrt(cosh(s.w)) * s.stats.dustMul : 0);
 }
 
 /** Dodging into debris smashes it for scrap. */
@@ -265,11 +314,11 @@ function demolish(s: CruiseState, hazard: number): void {
   resetDodge(s);
 }
 
-/** Moves the ship to the surface of a rogue body, along the contact normal. */
-function pushOut(s: CruiseState, rogue: Rogue, reach: number): void {
-  let cx = s.x - rogue.x;
-  let cy = s.y - rogue.y;
-  let cz = s.z - rogue.z;
+/** Moves the ship to the surface of the rogue body at (hx, hy, hz), along the contact normal. */
+function pushOut(s: CruiseState, hx: number, hy: number, hz: number, reach: number): void {
+  let cx = s.x - hx;
+  let cy = s.y - hy;
+  let cz = s.z - hz;
   const inv = 1 / (Math.sqrt(cx * cx + cy * cy + cz * cz) || 1);
   cx *= inv;
   cy *= inv;
@@ -298,9 +347,9 @@ function pushOut(s: CruiseState, rogue: Rogue, reach: number): void {
     cy = back * s.ny + side * sy;
     cz = back * s.nz + side * sz;
   }
-  s.x = rogue.x + cx * reach;
-  s.y = rogue.y + cy * reach;
-  s.z = rogue.z + cz * reach;
+  s.x = hx + cx * reach;
+  s.y = hy + cy * reach;
+  s.z = hz + cz * reach;
 }
 
 function updateHeat(s: CruiseState, input: number): void {
@@ -320,32 +369,40 @@ function updateHeat(s: CruiseState, input: number): void {
 }
 
 /**
- * Lateral distance from (x, y) at the moment the segment from (px, py, pz) to the ship crosses the plane
- * at `z`, or -1 if it does not cross it going forward.
+ * Lateral distance at which a segment crosses the plane z = 0 going forward, or -1 if it does not. The ends
+ * are given relative to the thing being passed, so that it may move too.
  */
 function crossingDistance(
-  s: CruiseState,
-  px: number,
-  py: number,
-  pz: number,
-  x: number,
-  y: number,
-  z: number,
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
 ): number {
-  if (pz >= z || s.z < z) return -1;
-  const f = (z - pz) / (s.z - pz);
-  const dx = lerp(px, s.x, f) - x;
-  const dy = lerp(py, s.y, f) - y;
-  return Math.sqrt(dx * dx + dy * dy);
+  if (az >= 0 || bz < 0) return -1;
+  const f = az / (az - bz);
+  const x = lerp(ax, bx, f);
+  const y = lerp(ay, by, f);
+  return Math.sqrt(x * x + y * y);
 }
 
 /** Runs after all contacts, because a contact can push the ship across a plane or void the flyby. */
 function passFlybys(s: CruiseState, px: number, py: number, pz: number): void {
-  const { hazards } = s.leg;
-  for (let i = 0; i < hazards.length; i++) {
+  const { hazards } = s.leg as Leg;
+  const before = s.t - DT;
+  for (const i of (s as CruiseSimState)._hazards.rogues) {
     const hazard = hazards[i]!;
     if (hazard.kind !== 'rogue' || s.hazardFlag[i] !== HazardFlag.Fresh) continue;
-    const rho = crossingDistance(s, px, py, pz, hazard.x, hazard.y, hazard.z);
+    const { x, y, z, vx = 0, vy = 0, vz = 0 } = hazard;
+    const rho = crossingDistance(
+      px - x - vx * before,
+      py - y - vy * before,
+      pz - z - vz * before,
+      s.x - x - vx * s.t,
+      s.y - y - vy * s.t,
+      s.z - z - vz * s.t,
+    );
     if (rho <= hazard.radius + SHIP_RADIUS_CU || rho > hazard.flybyRadius) continue;
     const closeness = 1 - (rho - hazard.radius) / (hazard.flybyRadius - hazard.radius);
     const { flybyEdgeShare } = TUNING;
@@ -401,14 +458,19 @@ function collectPickups(s: CruiseState): void {
 }
 
 function crossRings(s: CruiseState, px: number, py: number, pz: number): void {
-  const { destinations, ringRadius } = s.leg;
+  const leg = s.leg as Leg;
+  const { destinations } = leg;
   let ring = 0;
   for (let d = 0; d < destinations.length; d++) {
     const { rings } = destinations[d]!;
     for (let k = 0; k < rings.length; k += 3, ring++) {
       if (s.ringState[ring] !== RingState.Pending) continue;
-      const miss = crossingDistance(s, px, py, pz, rings[k]!, rings[k + 1]!, rings[k + 2]!);
+      const x = rings[k]!;
+      const y = rings[k + 1]!;
+      const z = rings[k + 2]!;
+      const miss = crossingDistance(px - x, py - y, pz - z, s.x - x, s.y - y, s.z - z);
       if (miss < 0) continue;
+      const ringRadius = ringRadiusOf(leg, k / 3, rings.length / 3);
       if (miss <= ringRadius) {
         s.ringState[ring] = RingState.Passed;
         passRing(s, d, k / 3, miss <= ringRadius * s.balance.cruise.cleanRingFraction);
@@ -425,9 +487,11 @@ function passRing(s: CruiseState, destination: number, index: number, clean: boo
   gain(s, 'fuel', clean ? cleanRingFuel : ringFuel);
   s.events.push({ type: 'ringPass', destination, index, clean });
   if (clean) {
-    s.cleanRings += 1;
+    const sim = s as CruiseSimState;
+    sim._cleanRings[destination]! += 1;
+    if (s.leg.destinations[destination]!.nodeId === s.targetNode) s.cleanRings += 1;
     // Flow won in a hard turn gets the full grace time, or it would end on the next tick.
-    (s as CruiseSimState)._heavySteer = 0;
+    sim._heavySteer = 0;
     buildFlow(s, Math.max(s.flowTimer, flowDelay));
   }
   resetDodge(s);
@@ -456,6 +520,7 @@ function arrive(s: CruiseState): void {
 
   const destination = destinations[best]!;
   s.arrivedNode = destination.nodeId;
+  s.cleanRings = (s as CruiseSimState)._cleanRings[best]!;
   s.towed = bestRatio > 1;
   if (s.towed) {
     const { towRations, missRationsPerRadius } = s.balance.hunger;

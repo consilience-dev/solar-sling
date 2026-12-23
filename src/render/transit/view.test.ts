@@ -1,14 +1,15 @@
 import type { WebGLRenderer } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { transit } from '@/sim';
+import { registerBodyView } from '../bodies/registry';
 import { createRenderContext } from '../core/context';
 import { defaultQuality } from '../core/quality';
 import { defaultPostParams } from '../post/params';
-import { registerTransitLayer } from './layers';
+import { LAYER_Z, registerTransitLayer } from './layers';
 import { launch, transitSim } from './shots/flights';
 import { createTransitView } from './view';
 
-const { fxBinary, fxBusy, fxSunlike } = transit;
+const { fxBinary, fxBusy, fxPulsar, fxSunlike } = transit;
 
 // The bake needs a GPU. Its own tests cover it.
 vi.mock('./backdrop', async () => {
@@ -94,5 +95,37 @@ describe('TransitView', () => {
     expect(meshes).toBeLessThan(100);
     // Three batches for all gameplay marks, whatever the stage holds.
     expect(view.scene.getObjectByName('transit-marks')!.children).toHaveLength(3);
+  });
+
+  it('puts the dark pool over the sky and fields but under planets and hazards', async () => {
+    const view = makeView();
+    await view.load(fxSunlike);
+    const s = launch(fxSunlike, { x: 0, y: -200, w: 0.5, bearing: 0 });
+    view.update(s, s, frame, [], null, path, 0);
+    const { z } = view.scene.getObjectByName('ship-shade')!.position;
+    expect(z).toBeGreaterThan(LAYER_Z.fields);
+    expect(z).toBeLessThan(LAYER_Z.bodies);
+    expect(z).toBeLessThan(LAYER_Z.hazards);
+  });
+
+  it('turns a pulsar with its beam hazard at the interpolated time', async () => {
+    const { Group } = await import('three');
+    const setSpin = vi.fn();
+    const beam = fxPulsar.hazards.find((h) => h.kind === 'beam')!;
+    const { type } = fxPulsar.bodies[beam.body]!.visual;
+    registerBodyView(type, () => ({
+      object: new Group(),
+      setSpin,
+      update() {},
+      dispose() {},
+    }));
+    const view = makeView();
+    await view.load(fxPulsar);
+    const prev = launch(fxPulsar, { x: 0, y: -200, w: 0.5, bearing: 0 });
+    const curr = transitSim.clone(prev);
+    curr.t = prev.t + 0.2;
+    view.update(prev, curr, frame, [], null, path, 0);
+    expect(setSpin).toHaveBeenCalledTimes(1);
+    expect(setSpin.mock.calls[0]![0]).toBeCloseTo(beam.phase0 + beam.angVel * (prev.t + 0.1), 9);
   });
 });

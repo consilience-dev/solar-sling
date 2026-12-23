@@ -1,0 +1,234 @@
+import {
+  Color,
+  type CubeTexture,
+  GLSL3,
+  Group,
+  Matrix3,
+  Mesh,
+  NoBlending,
+  OrthographicCamera,
+  PlaneGeometry,
+  ShaderMaterial,
+  type WebGLCubeRenderTarget,
+} from 'three';
+import type { CruiseBackdrop, PaletteId } from '@/contracts';
+import { PALETTES } from '../../core/palettes';
+import type { BodyViewFrame, RenderContext } from '../../core/types';
+import { installRelativityLUTs } from '../../relativity/uniforms';
+import { GAS_LUT_DEFINES, makeGasLUT } from '../gas';
+import { FACES, makeCube, SkyBaker, type SkyMaps } from './bake';
+import faceVert from './glsl/face.vert.glsl?raw';
+import screenVert from './glsl/screen.vert.glsl?raw';
+import shadeChunk from './glsl/shade.glsl?raw';
+import skyFrag from './glsl/sky.frag.glsl?raw';
+import { SkyStars } from './stars';
+
+const TUNING = {
+  /** Size of the finished picture for lensing and reflections, pixels per face. */
+  cubeMapSize: 256,
+  /** Redraw that picture after this much progress along the leg. */
+  cubeMapStep: 0.2,
+  /** Exponent that deepens the pale accent colours for use in gas. */
+  vivid: 1.8,
+  /** Share of the region's painted colour in the gas at rest. It fades as beta^4. */
+  paint: 0.65,
+};
+
+const DEFINES = {
+  STARLIGHT: '1.0',
+  GLOW_CAP: '12.0',
+  HAZE: '0.32',
+  HAZE_K: '7500.0',
+  GAS: '0.6',
+  LINE_HAZE: '0.3',
+  FLOOR: '0.55',
+  /** Brightness of the region's painted colour in the gas, and how soon a shift ends it. */
+  TINT_GAIN: '1.2',
+  TINT_RANGE: '1.8',
+  /** The compressed brightness exponent that the gas table already contains (../gas.ts). */
+  GAS_LUT_GAIN: '2.4',
+};
+
+export interface CruiseSky {
+  /** Add to the Cruise scene. Draws behind everything. */
+  object: Group;
+  /**
+   * Call every frame before the main pass, after the relativity uniforms are set. Bakes one more
+   * strip of the sky while any is missing. `progress` is 0..1 along the leg.
+   */
+  update(frame: Pick<BodyViewFrame, 'dt'>, progress: number): void;
+  /** The sky at rest as a finished picture, linear HDR, without the point stars. */
+  readonly cubeMap: CubeTexture | null;
+  /** Finish the bake now, all of it or only the start of the leg. For shots and loading screens. */
+  bakeNow(part: 'start' | 'all'): void;
+  /** Redraw everything after a lost context. */
+  contextRestored(): void;
+  dispose(): void;
+}
+
+/** The Milky Way from inside and the star field, for one leg. */
+export function createCruiseSky(backdrop: CruiseBackdrop, ctx: RenderContext): CruiseSky {
+  if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
+    installRelativityLUTs(ctx.shared);
+  ctx.registerChunk('skyshade', shadeChunk);
+
+  const baker = new SkyBaker(ctx, backdrop);
+  const stars = new SkyStars(ctx, backdrop);
+  const gasLines = makeGasLUT();
+  const quad = new PlaneGeometry(2, 2);
+  const looks = [regionLook(backdrop.paletteFrom), regionLook(backdrop.paletteTo)] as const;
+  const sky = {
+    uLightA: { value: baker.preview.light.texture },
+    uGasA: { value: baker.preview.gas.texture },
+    uLightB: { value: baker.preview.light.texture },
+    uGasB: { value: baker.preview.gas.texture },
+    uMix: { value: 0 },
+    uPaint: { value: TUNING.paint },
+    uDeep: { value: new Color() },
+    uCloudDark: { value: new Color() },
+    uCloudLight: { value: new Color() },
+    uTintH: { value: new Color() },
+    uTintO: { value: new Color() },
+    uTintBright: { value: new Color() },
+    uGasLines: { value: gasLines },
+  };
+  const common = {
+    glslVersion: GLSL3,
+    fragmentShader: ctx.glsl(skyFrag),
+    depthTest: false,
+    depthWrite: false,
+    blending: NoBlending,
+  };
+  const defines = { ...DEFINES, ...GAS_LUT_DEFINES };
+  const material = new ShaderMaterial({
+    ...common,
+    vertexShader: screenVert,
+    uniforms: { ...ctx.shared, ...sky },
+    defines,
+  });
+  const face = { value: new Matrix3() };
+  const restMaterial = new ShaderMaterial({
+    ...common,
+    vertexShader: faceVert,
+    uniforms: {
+      ...ctx.shared,
+      ...sky,
+      uRelBeta: { value: 0 },
+      uRelGamma: { value: 1 },
+      uPaint: { value: TUNING.paint },
+      uFace: face,
+    },
+    defines: { ...defines, AT_REST: '' },
+  });
+
+  const mesh = new Mesh(quad, material);
+  mesh.name = 'milky-way';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -1000;
+  const object = new Group();
+  object.name = 'cruise-sky';
+  object.add(mesh, stars.object);
+
+  let picture: WebGLCubeRenderTarget | null = null;
+  /** Progress at which the picture was drawn. */
+  let pictureAt = Number.NEGATIVE_INFINITY;
+  const camera = new OrthographicCamera();
+  const restMesh = new Mesh(quad, restMaterial);
+  restMesh.frustumCulled = false;
+
+  const drawPicture = () => {
+    const { renderer } = ctx;
+    picture ??= makeCube(TUNING.cubeMapSize);
+    const before = renderer.getRenderTarget();
+    FACES.forEach((columns, i) => {
+      face.value.fromArray([...columns]);
+      picture!.texture.generateMipmaps = i === FACES.length - 1;
+      renderer.setRenderTarget(picture, i);
+      renderer.render(restMesh, camera);
+    });
+    renderer.setRenderTarget(before);
+  };
+
+  const show = (a: SkyMaps, b: SkyMaps) => {
+    sky.uLightA.value = a.light.texture;
+    sky.uGasA.value = a.gas.texture;
+    sky.uLightB.value = b.light.texture;
+    sky.uGasB.value = b.gas.texture;
+  };
+
+  const refresh = (progress: number) => {
+    const t = Math.min(1, Math.max(0, progress));
+    const start = baker.startReady ? baker.start : baker.preview;
+    show(start, baker.endReady ? baker.end : start);
+    sky.uMix.value = t;
+    sky.uPaint.value = TUNING.paint * (1 - ctx.shared.uRelBeta.value ** 4);
+    for (const key of [
+      'uDeep',
+      'uCloudDark',
+      'uCloudLight',
+      'uTintH',
+      'uTintO',
+      'uTintBright',
+    ] as const)
+      sky[key].value.lerpColors(looks[0][key], looks[1][key], t);
+    stars.update(t);
+    return t;
+  };
+
+  baker.finishPreview();
+  refresh(0);
+
+  return {
+    object,
+    update(_frame, progress) {
+      const baked = baker.advance();
+      const t = refresh(progress);
+      if (!baked && Math.abs(t - pictureAt) > TUNING.cubeMapStep) {
+        pictureAt = t;
+        drawPicture();
+      }
+    },
+    get cubeMap() {
+      return picture?.texture ?? null;
+    },
+    bakeNow(part) {
+      while (!(part === 'start' && baker.startReady) && baker.advance());
+      refresh(sky.uMix.value);
+    },
+    contextRestored() {
+      gasLines.needsUpdate = true;
+      baker.restart();
+      baker.finishPreview();
+      pictureAt = Number.NEGATIVE_INFINITY;
+      refresh(sky.uMix.value);
+    },
+    dispose() {
+      object.removeFromParent();
+      baker.dispose();
+      stars.dispose();
+      gasLines.dispose();
+      picture?.dispose();
+      quad.dispose();
+      material.dispose();
+      restMaterial.dispose();
+    },
+  };
+}
+
+/** Colours a region gives to its gas and dust. Starlight is never tinted. */
+function regionLook(id: PaletteId) {
+  const [deep, shadow, mid, bright, accent] = PALETTES[id] as [Color, Color, Color, Color, Color];
+  const full = (c: Color) => c.clone().multiplyScalar(1 / Math.max(c.r, c.g, c.b));
+  const vivid = (c: Color) => {
+    const f = full(c);
+    return f.setRGB(f.r ** TUNING.vivid, f.g ** TUNING.vivid, f.b ** TUNING.vivid);
+  };
+  return {
+    uDeep: deep,
+    uCloudDark: shadow,
+    uCloudLight: bright.clone().lerp(mid, 0.5),
+    uTintH: full(mid),
+    uTintO: vivid(accent),
+    uTintBright: full(bright),
+  };
+}
