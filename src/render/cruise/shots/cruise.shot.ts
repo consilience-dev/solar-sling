@@ -208,6 +208,8 @@ export default [
   cruise('field', { beta: 0.8, at: [0, 0, 300], edit: FIELD }),
   cruise('landmarks', { beta: 0.55, at: [-60, 40, 380], heading: [-0.08, 0.05, 1], edit: FIELD }),
   cruise('flyby', { beta: 0.7, at: [52, 10, 2330], heading: [0, 0, 1] }),
+  // Near light speed the planet, its ring and its outline have to be in one place.
+  cruise('flyby-fast', { beta: 0.97, at: [-230, -20, 500], heading: [0, 0, 1], edit: FIELD }),
   cruise('dust', { beta: 0.6, at: [-150, 20, 1440], heading: [0, 0, 1], state: { heat: 0.6 } }),
   cruise('dark', { beta: 0.5, at: [230, -40, 1880], heading: [0, 0, 1] }),
   cruise('debris', { beta: 0.5, at: [-52, 22, 1826], heading: [0, 0, 1] }),

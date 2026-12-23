@@ -5,7 +5,6 @@ import { nextLandmarks, ringRadiusOf } from './landmarks';
 import { Glyph, type Marks, RESOURCE_GLYPH } from './marks';
 import type { Mastery } from './mastery';
 import { type CruisePose, hazardAt } from './pose';
-import { apparentSphere } from './rogues';
 
 const TUNING = {
   ring: {
@@ -65,7 +64,6 @@ const TUNING = {
   },
   flyby: {
     look: 7,
-    leaders: 7,
     dashes: 24,
     widthPx: 2.2,
     /** Arrows on the ring that point inward: pass through here. */
@@ -419,16 +417,6 @@ export class Navigation {
             0,
             Math.atan2(cos, -sin),
           );
-        }
-      }
-      if (h.kind === 'rogue' && dz > h.radius) {
-        // The body appears nearer to the path than it is. Dots lead from the picture to the place.
-        const rest = this.a.set(at.x, at.y, -at.z);
-        apparentSphere(rest, camera.position, n, pose.beta, this.b);
-        const alpha = 0.8 * (1 - clamp01(seconds / flyby.look));
-        for (let j = 1; j <= flyby.leaders; j++) {
-          const q = this.c.lerpVectors(this.b, rest, j / flyby.leaders);
-          this.marks.glyph(Glyph.Dot, q.x, q.y, q.z, 0, 2.4, 2.4, GAME_COLORS.hazard, 1.6, alpha);
         }
       }
       if (seconds > hazard.look || miss > h.radius + hazard.corridor) return;

@@ -10,7 +10,8 @@ import type { BodySpec, BodyVisual, CruiseHazard, LegSpec, Rng } from '@/contrac
 import { makeRng } from '@/core/prng';
 import { createBodyView } from '../bodies/registry';
 import type { BodyView, LightInfo, RenderContext } from '../core/types';
-import { hazardAt } from './pose';
+import { bendShare, sharedBeta } from './approach';
+import { type CruisePose, hazardAt } from './pose';
 import { Spark, type Sparks } from './sparks';
 
 type Rogue = Extract<CruiseHazard, { kind: 'rogue' }>;
@@ -126,19 +127,29 @@ export function apparentSphere(
   return 1 / doppler;
 }
 
+/** Where a body is drawn. */
+interface Place {
+  /** Centre of the picture, world axes. */
+  at: Vector3;
+  /** Speed that the body's shaders bend by. It falls to 0 as the ship gets close. */
+  beta: { value: number };
+}
+
 /** Sunless planets, brown dwarfs and neutron stars, drawn by the shared body views. */
 export class CruiseRogues {
   readonly object = new Object3D();
-  private readonly items: Array<{
-    hazard: Rogue;
-    view: BodyView;
-    holder: Object3D;
-    bends: boolean;
-    glow: Color;
-    /** Share of the screen height that the body covers. */
-    size: number;
-    at: Vector3;
-  }>;
+  private readonly items: Array<
+    Place & {
+      hazard: Rogue;
+      view: BodyView;
+      holder: Object3D;
+      bends: boolean;
+      gamma: { value: number };
+      glow: Color;
+      /** Share of the screen height that the body covers. */
+      size: number;
+    }
+  >;
   private readonly lights: LightInfo[] = [TUNING.key, TUNING.fill].map((l) => ({
     position: new Vector3(),
     color: new Color(...l.color),
@@ -154,7 +165,10 @@ export class CruiseRogues {
     const rogues = leg.hazards.filter((h): h is Rogue => h.kind === 'rogue');
     this.items = rogues.map((hazard, i) => {
       const body = bodyFor(hazard, i, rng);
-      const view = createBodyView(body, ctx);
+      const beta = { value: 0 };
+      const gamma = { value: 1 };
+      const shared = { ...ctx.shared, uRelBeta: beta, uRelGamma: gamma };
+      const view = createBodyView(body, { ...ctx, shared });
       const glow = new Color(
         body.visual.type === 'planet'
           ? body.visual.palette[2]
@@ -171,6 +185,8 @@ export class CruiseRogues {
         view,
         holder,
         bends: bendsItself(view.object),
+        beta,
+        gamma,
         glow,
         size: 0,
         at: new Vector3(),
@@ -178,11 +194,15 @@ export class CruiseRogues {
     });
   }
 
+  get places(): readonly Place[] {
+    return this.items;
+  }
+
   update(
     camera: PerspectiveCamera,
-    heading: Vector3,
+    pose: CruisePose,
     beta: number,
-    t: number,
+    speed: number,
     time: number,
     dt: number,
   ): void {
@@ -190,9 +210,12 @@ export class CruiseRogues {
     const half = Math.tan((camera.fov * Math.PI) / 360);
     for (const item of this.items) {
       const { hazard: h, view, holder, bends } = item;
-      hazardAt(h, t, rest);
+      hazardAt(h, pose.t, rest);
       rest.z *= -1;
-      const scale = apparentSphere(rest, camera.position, heading, beta, this.seen);
+      const bent = sharedBeta(beta, bendShare(pose, rest.z, speed));
+      item.beta.value = bent;
+      item.gamma.value = 1 / Math.sqrt(1 - bent * bent);
+      const scale = apparentSphere(rest, camera.position, pose.heading, bent, this.seen);
       item.size = (h.radius * scale) / (half * Math.max(1, this.seen.distanceTo(camera.position)));
       item.at.copy(this.seen);
       const ahead = camera.position.z - rest.z;

@@ -190,13 +190,13 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       parts.stars?.update();
       parts.motes.update(pose, speed, camera);
       const { time, dt } = frame;
-      parts.clouds?.update(pose, camera);
-      parts.rogues.update(camera, pose.heading, ctx.shared.uRelBeta.value, pose.t, time, dt);
+      parts.clouds?.update(pose, camera, speed);
+      parts.rogues.update(camera, pose, ctx.shared.uRelBeta.value, speed, time, dt);
       parts.solids.update(curr, pose, time, dt);
       parts.sparks.begin(pose.heading);
       parts.rogues.halos(parts.sparks, camera);
       parts.effects.update(curr, pose, mastery, camera, speed, dt);
-      parts.landmarks.draw(parts.sparks, pose, camera, time);
+      parts.landmarks.draw(parts.sparks, pose, camera, speed, time);
       parts.sparks.end();
       parts.ship.showTrail(parts.effects.flow < 0.5);
       for (const layer of parts.layers) layer.update(prev, curr, frame, events);

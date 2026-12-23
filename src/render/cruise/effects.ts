@@ -49,7 +49,7 @@ const TUNING = {
   swoosh: { seconds: 1.1, streaks: 18 },
   bow: 0.05,
   /** Small, so that it does not hide the space the ship dodges into. */
-  dodgeRing: { gain: 1.4, grow: 4.5, seconds: 0.3 },
+  dodgeRing: { gain: 1, grow: 4.5, seconds: 0.22 },
 };
 
 const GOLD = new Color(1, 0.42, 0.05);

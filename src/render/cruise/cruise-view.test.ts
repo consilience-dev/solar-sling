@@ -15,6 +15,7 @@ import { createRenderContext } from '../core/context';
 import { defaultQuality } from '../core/quality';
 import type { ViewHost } from '../core/views';
 import { defaultPostParams } from '../post/params';
+import { bendShare } from './approach';
 import { ChaseCamera } from './camera';
 import { gasColor } from './gas';
 import { findFields, nextLandmarks, ringRadiusOf, wreckPlace } from './landmarks';
@@ -23,7 +24,7 @@ import { Glyph, type Marks } from './marks';
 import type { Mastery } from './mastery';
 import { Navigation, nextRing } from './nav';
 import { createPose, hazardAt, interpolatePose } from './pose';
-import { apparentSphere } from './rogues';
+import { apparentSphere, CruiseRogues } from './rogues';
 import { createCruiseView } from './view';
 
 const FRAME = { alpha: 0.5, dt: 1 / 60, time: 1 };
@@ -259,6 +260,58 @@ describe('apparentSphere', () => {
     const out = new Vector3();
     expect(apparentSphere(rest, new Vector3(), new Vector3(0, 0, -1), 0, out)).toBe(1);
     expect(out.equals(rest)).toBe(true);
+  });
+});
+
+describe('bending near a hazard', () => {
+  const flying = (w: number) => {
+    const pose = createPose();
+    pose.w = w;
+    pose.beta = Math.tanh(w);
+    return pose;
+  };
+
+  it('draws planets at their true place by the time their rings show, at any speed', () => {
+    const { ctx } = makeHost();
+    const s = makeState();
+    const hazard = { kind: 'rogue', body: 'planet', x: 90, y: 30, radius: 60, damage: 1 } as const;
+    const camera = new PerspectiveCamera(70, 16 / 9, 0.5, 20000);
+    for (const w of [0.5, 1.5, 3]) {
+      const pose = flying(w);
+      const speed = 150 * (1 + w);
+      const placeAt = (seconds: number) => {
+        const z = seconds * speed;
+        const leg = {
+          ...s.leg,
+          hazards: [{ ...hazard, z, flybyRadius: 130, flybyDw: 0.1 }],
+        } as typeof s.leg;
+        const rogues = new CruiseRogues(ctx, leg);
+        rogues.update(camera, pose, pose.beta, speed, 0, 0);
+        const { at, beta } = rogues.places[0]!;
+        const shift = at.distanceTo(new Vector3(90, 30, -z));
+        rogues.dispose();
+        return { shift, beta: beta.value };
+      };
+      for (const seconds of [6, 3, 1, 0.2]) {
+        expect(placeAt(seconds).shift).toBeLessThan(1e-6);
+        expect(placeAt(seconds).beta).toBe(0);
+      }
+      expect(placeAt(12).beta).toBeCloseTo(pose.beta, 6);
+      expect(placeAt(12).shift).toBeGreaterThan(20);
+    }
+  });
+
+  it('moves over smoothly', () => {
+    const pose = flying(2);
+    let last = bendShare(pose, -300 * 11, 300);
+    expect(last).toBe(1);
+    for (let seconds = 11; seconds >= 0; seconds -= 1 / 60) {
+      const share = bendShare(pose, -300 * seconds, 300);
+      expect(share).toBeLessThanOrEqual(last);
+      expect(last - share).toBeLessThan(0.01);
+      last = share;
+    }
+    expect(last).toBe(0);
   });
 });
 
