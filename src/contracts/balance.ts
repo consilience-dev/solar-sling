@@ -89,6 +89,8 @@ export interface BalanceConfig {
     reelK: number;
     /** Wind-up: body-frame rapidity gained per unit of ln(radius shrink), times stats.windMul. */
     windK: number;
+    /** Optional (v7): share of a hold's wind-up kept at release, by release quality [perfect, good, ok, bad]; a forced (overheat) release keeps none. Absent = [1, 0.6, 0.3, 0]. */
+    windKeep?: [number, number, number, number];
     /** Pickup combo: seconds to extend a chain, bonus per link, and the largest multiplier. */
     comboWindow: number;
     comboStep: number;
@@ -196,6 +198,8 @@ export interface BalanceConfig {
     exotic: [number, number, number];
     /** Stars needed for the three endings (counter seat, booth, chef's table) as fractions of the stars on offer. */
     tableFractions: [number, number, number];
+    /** Optional (v7): the finale's second star needs a docking within this many seconds. Absent = 60. */
+    finaleParSeconds?: number;
   };
 
   score: {
@@ -223,7 +227,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     diskLayersSnack: 5,
     paceTransit: 1.25,
     paceCruise: 1.2,
-    paceGammaExp: 0.5,
+    paceGammaExp: 0.35,
     paceCruiseGammaExp: 0.3,
     paceMax: 3.5,
     candidatesPerLayer: 3,
@@ -292,6 +296,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     reelAuto: 0.3,
     reelK: 0.5,
     windK: 0.1,
+    windKeep: [1, 0.6, 0.3, 0],
     comboWindow: 1.2,
     comboStep: 0.25,
     comboMax: 3,
@@ -336,7 +341,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     aceFactor: 1.6,
     simpleFactor: 0.6,
     simpleJitterMs: 80,
-    leadCap: 9,
+    leadCap: 0.6,
     aceMaxSwings: 5,
     aceMaxSeconds: 40,
     simpleMaxSwings: 3,
@@ -357,6 +362,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     scrap: [10, 25, 45],
     exotic: [0, 0, 1],
     tableFractions: [0, 0.45, 0.8],
+    finaleParSeconds: 60,
   },
   score: {
     perDw: 1000,

@@ -76,8 +76,10 @@ export interface TransitState {
   /** Pickup combo: pickups collected in the current chain, and seconds left to extend it. */
   combo: number;
   comboTimer: number;
-  /** Sum of positive sling gains before any speed clamp (drives the stage medal). */
+  /** Medal measure: the sum over bodies of the best single swing gain on that body this stage, before any speed clamp. Never decreases. */
   dwEarned: number;
+  /** Optional (v7): best single swing gain per body index this stage (dwEarned is its sum). The sim always fills and hashes it; optional so older fixtures compile. */
+  bodyBest?: number[];
 
   /* latches and timers */
   anchorWasDown: boolean;
