@@ -28,6 +28,7 @@ void main() {
   // Bright clouds reach further out than the dark between them, so the edge is a shoreline and not a line.
   float cloud = dot(min(textureLod(tPainting, uv + 0.5, 3.0).rgb, 1.0), vec3(0.3, 0.5, 0.2));
   float rim = 2.0 * max(abs(uv.x), abs(uv.y)) + uTorn * (0.12 - sqrt(cloud) * 0.6);
+  far *= 1.0 + uTorn * (0.45 - sqrt(cloud) * 1.3);
   float keep = (1.0 - smoothstep(uFade.x, uFade.y, far)) * (1.0 - smoothstep(uRim.x, uRim.y, rim));
   outColor = vec4(c, uOpacity * keep);
 }

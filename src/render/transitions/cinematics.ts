@@ -1,5 +1,6 @@
 import {
   Color,
+  type Object3D,
   type OrthographicCamera,
   PerspectiveCamera,
   Quaternion,
@@ -44,8 +45,10 @@ const TUNING = {
     halfOrbit: Math.PI / 2,
     sway: 0.16,
     swayRate: 0.13,
-    /** Where the ship ends, in station radii from its centre and above its plane. */
-    mat: 1.35,
+    /** Height of the resting saucer's middle above a landing mat, in ship radii. */
+    hover: 0.3,
+    /** Without a mat: where the ship ends, in station radii from its centre and above its plane. */
+    mat: 1.75,
     matLift: 0.12,
     /** The station sits this far below the middle, in picture heights, to leave the sky for the hole and the text. */
     low: 0.14,
@@ -81,6 +84,8 @@ export interface CinematicContext {
 }
 
 const { fxSunlike, transitSim } = transitLogic;
+const FLAT = new Quaternion();
+const UP = new Vector3(0, 0, 1);
 const QUARTER = new Quaternion(Math.SQRT1_2, 0, 0, Math.SQRT1_2);
 
 /** A camera that takes over after an outcome, or behind the title. Runs until it is ended. */
@@ -103,6 +108,10 @@ export class Cinematic implements Take {
   private readonly subject = new Vector3();
   private readonly place = new Vector3();
   private readonly key = new Vector3();
+  /** The docked station, and how it stands on the map's plane with its front to the camera. */
+  private station: Object3D | null = null;
+  private readonly upright = new Quaternion();
+  private readonly seat = new Vector3();
   private scale = 1;
   private beta = 0;
   private wreck: Wreck | null = null;
@@ -141,6 +150,7 @@ export class Cinematic implements Take {
   }
 
   end(): void {
+    this.station?.quaternion.identity();
     this.wreck?.dispose();
     this.hole?.quad.dispose();
     const rig = this.rig();
@@ -211,6 +221,7 @@ export class Cinematic implements Take {
       view.setViewer(this.viewer);
       craft.stopCulling();
     }
+    if (this.kind === 'dock') this.station = findStation(craft.stage!.view.scene);
     if (this.kind === 'destroyed') {
       this.wreck = new Wreck(craft.ctx);
       if (this.inFlight) this.wreck.object.scale.setScalar(UNITS_PER_SU);
@@ -288,7 +299,8 @@ export class Cinematic implements Take {
     }
     mixPose(start, goal, share, pose);
     viewer.ship.level = share;
-    viewer.modeBlend = 0;
+    // Bodies that stand differently in the flight, such as the diner, turn to that stance with the camera.
+    viewer.modeBlend = this.kind === 'dock' ? share : 0;
     viewer.shade = this.kind === 'swallowed' ? 1 - share : 0;
   }
 
@@ -317,16 +329,19 @@ export class Cinematic implements Take {
     setPose(goal, facing - orbit + sway, T.pitch, T.height * body.radius, T.lens);
     goal.y = T.low;
     goal.yaw = nearest(goal.yaw, 0);
+    this.upright.setFromAxisAngle(UP, -facing).multiply(QUARTER);
     subject.lerpVectors(ship, place, share);
 
     // The mat is on the camera's side at the end, a little to the right, so the saucer is never hidden.
-    const side = facing + 2.45;
+    const side = facing + 2.55;
     const slide = calm ? 1 : ease(0, T.slide, t);
     const reach = T.mat * body.radius;
     const saucer = viewer.ship;
     saucer.position
       .set(Math.sin(side) * reach, Math.cos(side) * reach, T.matLift * body.radius)
       .add(place);
+    const mat = this.station?.getObjectByName('landing-mat');
+    if (mat) saucer.position.copy(mat.getWorldPosition(this.seat)).z += T.hover;
     saucer.position.lerpVectors(ship, saucer.position, slide);
     saucer.heading
       .set(-Math.sin(side), -Math.cos(side), 0)
@@ -345,6 +360,9 @@ export class Cinematic implements Take {
     aim(pose, subject, stage.host.aspect, camera);
     const tilt = clamp01(pose.pitch / (Math.PI / 2));
     craft.flatten(clamp01(viewer.ship.level));
+    if (this.kind === 'title' || this.kind === 'dock') craft.hideZones(clamp01(viewer.ship.level));
+    if (this.station)
+      this.station.quaternion.slerpQuaternions(FLAT, this.upright, viewer.ship.level);
     const pan = this.kind === 'title' ? TUNING.title.pan : TUNING.paintingPan;
     viewer.backdrop.x = this.ship.x + 260 * Math.sin(pose.yaw);
     viewer.backdrop.y = this.ship.y + pan * tilt;
@@ -441,6 +459,14 @@ const swallowUniforms = () => ({
   uWarp: { value: 1 },
   uAspect: { value: 1 },
 });
+
+function findStation(scene: Scene): Object3D | null {
+  let found: Object3D | null = null;
+  scene.traverse((o) => {
+    if (o.name.startsWith('station-')) found = o;
+  });
+  return found;
+}
 
 function setPose(p: CameraPose, yaw: number, pitch: number, height: number, lens: number): void {
   p.x = 0;

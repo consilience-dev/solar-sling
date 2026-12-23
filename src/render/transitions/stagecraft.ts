@@ -1,6 +1,9 @@
 import {
   type Camera,
+  ConstantAlphaFactor,
   HalfFloatType,
+  type Material,
+  type Mesh,
   type Object3D,
   type PerspectiveCamera,
   type Scene,
@@ -92,6 +95,7 @@ export class Stagecraft {
   private readonly velocity = new Vector3();
   private readonly unculled: Object3D[] = [];
   private readonly slots = new Map<Object3D, number>();
+  private zone: { mesh: Mesh; material: Material; blendSrc: Material['blendSrc'] } | null = null;
   private readonly under = this.quad('flight-sky', BEHIND);
   private readonly over = this.quad('flight-over', IN_FRONT);
 
@@ -212,6 +216,11 @@ export class Stagecraft {
     this.unculled.length = 0;
     for (const [mesh, z] of this.slots) mesh.position.z = z;
     this.slots.clear();
+    if (this.zone) {
+      this.zone.mesh.visible = true;
+      this.zone.material.blendSrc = this.zone.blendSrc;
+      this.zone = null;
+    }
     this.events.length = 0;
     this.marks = marksIn ? 0 : 1;
     take.end();
@@ -250,6 +259,18 @@ export class Stagecraft {
       this.slots.set(o, slot);
       o.position.z = slot * (1 - amount);
     });
+  }
+
+  /** Fades the warning zones around bodies, which are gameplay marks and look like planet rings in a film. */
+  hideZones(amount: number): void {
+    const hazards = this.stage?.view.scene.getObjectByName('transit-hazards');
+    const mesh = hazards?.getObjectByName('hazard-zone-world') as Mesh | undefined;
+    if (!mesh) return;
+    const material = mesh.material as Material;
+    if (!this.zone) this.zone = { mesh, material, blendSrc: material.blendSrc };
+    mesh.visible = amount < 1;
+    material.blendSrc = ConstantAlphaFactor;
+    material.blendAlpha = 1 - amount;
   }
 
   /** three.js culls by where things are, not by where aberration shows them. */
