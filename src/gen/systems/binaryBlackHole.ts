@@ -65,7 +65,15 @@ const TUNING = {
   topBeta: [0.4, 0.45] as const,
   /** Where the coreward-running hole is when a par ship reaches the middle, rad past due east.
    *  An eighth of a turn early leaves the middle open and gives the largest gain that is still safe. */
-  aim: { angle: -PI / 4, jitter: 0.25, tries: 6 },
+  aim: {
+    angle: -PI / 4,
+    /** At the slowest entry speed the gap closes on the ship as it leaves, so the holes run further ahead. */
+    lead: PI / 6,
+    /** Tier from which on no lead is needed. */
+    leadUntil: 0.12,
+    jitter: 0.25,
+    tries: 12,
+  },
   ripples: { wavelength: [90, 140] as const, deflectionDeg: [2.3, 3.7] as const },
   rubble: {
     most: 2,
@@ -349,6 +357,12 @@ function build(rng: Rng, p: GenParams, s: Shape, clumps: number): SystemSpec {
 const middleIsOpen = (spec: SystemSpec, p: GenParams): boolean =>
   laneIsClear(spec, 1, parEntryW(p));
 
+/** Best place for the coreward-running hole when the ship reaches the middle. */
+function aimAngle(p: GenParams): number {
+  const { angle, lead, leadUntil } = TUNING.aim;
+  return angle + lead * Math.max(0, 1 - p.node.tier / leadUntil);
+}
+
 function generate(rng: Rng, p: GenParams): SystemSpec {
   const t = TUNING;
   const separation =
@@ -380,7 +394,7 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   let spec: SystemSpec;
   let tries = 0;
   do {
-    shape.aim = t.aim.angle + rng.range(-t.aim.jitter, t.aim.jitter);
+    shape.aim = aimAngle(p) + rng.range(-t.aim.jitter, t.aim.jitter);
     spec = build(rng.fork(tries), p, shape, clumps);
   } while (!middleIsOpen(spec, p) && ++tries < t.aim.tries);
   return spec;
@@ -393,7 +407,7 @@ export const binaryBlackHole: ArchetypeDef = {
     build(
       makeRng(p.node.seed),
       p,
-      { ...TUNING.fallback, dir: 1, heavyFirst: true, aim: TUNING.aim.angle },
+      { ...TUNING.fallback, dir: 1, heavyFirst: true, aim: aimAngle(p) },
       0,
     ),
 };
