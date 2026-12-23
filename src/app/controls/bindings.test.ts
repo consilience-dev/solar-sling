@@ -2,26 +2,32 @@ import { describe, expect, it } from 'vitest';
 import {
   bindKey,
   bindPad,
+  type Commands,
   canBind,
   capsOf,
   DEFAULT_KEYS,
   keyName,
-  PAD_COMMANDS,
   PAD_PRESETS,
   padName,
   padPreset,
   presetOf,
 } from './bindings';
 
+const commands: Commands = {
+  keys: { KeyR: 'again', Enter: 'again' },
+  pad: { 3: 'camera', 9: 'again' },
+  shared: { 0: 'go' },
+};
+
 describe('changing keys', () => {
   it('replaces one key and leaves the other of the same action', () => {
-    const keys = bindKey(DEFAULT_KEYS, 'dodge', 0, 'KeyK');
+    const keys = bindKey(DEFAULT_KEYS, 'dodge', 0, 'KeyK', commands);
     expect(keys.dodge).toEqual(['KeyK', 'KeyJ']);
     expect(DEFAULT_KEYS.dodge).toEqual(['KeyF', 'KeyJ']);
   });
 
   it('swaps with the action that had the key, so that none is left without one', () => {
-    const keys = bindKey(DEFAULT_KEYS, 'thrust', 0, 'KeyW');
+    const keys = bindKey(DEFAULT_KEYS, 'thrust', 0, 'KeyW', commands);
     expect(keys.thrust).toEqual(['KeyW']);
     expect(keys.up).toEqual(['Space', 'ArrowUp']);
     const all = Object.values(keys).flat();
@@ -30,10 +36,10 @@ describe('changing keys', () => {
 
   it('refuses the keys of the page and those that the browser keeps', () => {
     for (const code of ['KeyR', 'Enter', 'ControlLeft', 'MetaRight', 'AltLeft', 'Escape', 'F5']) {
-      expect(canBind(code), code).toBe(false);
-      expect(bindKey(DEFAULT_KEYS, 'thrust', 0, code)).toEqual(DEFAULT_KEYS);
+      expect(canBind(code, commands), code).toBe(false);
+      expect(bindKey(DEFAULT_KEYS, 'thrust', 0, code, commands)).toEqual(DEFAULT_KEYS);
     }
-    expect(canBind('KeyF')).toBe(true);
+    expect(canBind('KeyF', commands)).toBe(true);
   });
 });
 
@@ -41,9 +47,9 @@ describe('changing controller buttons', () => {
   const pad = padPreset('bumpers');
 
   it('swaps, and leaves the buttons of the page alone', () => {
-    expect(bindPad(pad, 'boost', 0, 1)).toMatchObject({ boost: [1], thrust: [7, 6] });
-    for (const button of Object.keys(PAD_COMMANDS)) {
-      expect(bindPad(pad, 'boost', 0, Number(button))).toEqual(pad);
+    expect(bindPad(pad, 'boost', 0, 1, commands)).toMatchObject({ boost: [1], thrust: [7, 6] });
+    for (const button of Object.keys(commands.pad)) {
+      expect(bindPad(pad, 'boost', 0, Number(button), commands)).toEqual(pad);
     }
   });
 
@@ -53,7 +59,7 @@ describe('changing controller buttons', () => {
       expect(new Set(all).size).toBe(all.length);
       expect(presetOf(padPreset(name))).toBe(name);
     }
-    expect(presetOf(bindPad(pad, 'boost', 0, 10))).toBe(null);
+    expect(presetOf(bindPad(pad, 'boost', 0, 10, commands))).toBe(null);
   });
 });
 

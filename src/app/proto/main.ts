@@ -2,25 +2,39 @@ import '@/ui/fonts';
 import './proto.css';
 import { momentum } from '@/sim';
 import {
+  aim,
+  Controls,
+  type Device,
+  type Engine,
+  type Held,
+  noHands,
+  nothingHeld,
+} from '../controls/input';
+import {
+  clockFor,
   courseFor,
   type Flight,
+  FREE_FLIGHT,
   gaugesOf,
   HULL,
+  isFreeFlight,
   isPastEdge,
+  keepFresh,
   ringWorth,
   spentOf,
   toModel,
 } from './adapter';
 import { Coach } from './coach';
+import { COMMANDS, type Command, SHAKES } from './commands';
 import { Hud } from './hud';
-import { aim, Controls, type Device, type Engine, type Held, noHands, nothingHeld } from './input';
-import { RingLock } from './lock';
+import { GATE, RingLock } from './lock';
 import { openRealView } from './real-view';
 import type { FlightReport } from './results';
 import { SketchView } from './sketch-view';
 import { Sound } from './sound';
 import {
   applySettings,
+  cameraValues,
   loadSettings,
   type Settings,
   saveSettings,
@@ -102,7 +116,7 @@ function copyState(into: Flight, from: Readonly<Flight>): void {
 }
 
 class Page {
-  private readonly controls: Controls;
+  private readonly controls: Controls<Command>;
   private readonly hud: Hud;
   /** A course is being built: nothing flies until its picture is there. */
   private loading = false;
@@ -150,7 +164,7 @@ class Page {
     private settings: Settings,
   ) {
     if (!this.bothEngines) this.settings.engine = 'rocket';
-    this.controls = new Controls();
+    this.controls = new Controls(COMMANDS);
     this.hud = new Hud(
       hudRoot,
       this.settings,
@@ -158,6 +172,7 @@ class Page {
         start: () => this.begin(),
         again: () => this.restart(this.seed),
         next: () => this.restart(this.seed + 1),
+        free: () => this.restart(FREE_FLIGHT),
         change: (settings) => this.change(settings),
         listen: (listener) => this.controls.listen(listener),
       },
@@ -175,7 +190,7 @@ class Page {
       push: [0, 0, 0],
     };
     copyState(this.prev, this.flight);
-    this.view.setCamera(this.settings.camera);
+    this.showCamera();
     window.addEventListener('resize', () => this.view.resize());
     // Inside a frame the keyboard goes elsewhere with one click outside it. A ship must not fly on unsteered.
     const pause = (): void => {
@@ -197,6 +212,9 @@ class Page {
   private newFlight(): Flight {
     const leg = courseFor(this.seed, this.settings.rocks);
     this.tuning.gateW = ringWorth(leg);
+    this.tuning.clock = clockFor(leg);
+    // Without rings there is nothing for the camera to look at but where the nose points.
+    this.view.setCamera(isFreeFlight(leg) ? 'free' : this.settings.camera);
     this.loading = true;
     this.view
       .load(leg)
@@ -243,11 +261,29 @@ class Page {
     this.controls.buttons = buttons;
   }
 
+  private showCamera(): void {
+    const { settings, view } = this;
+    this.lock.isFree = settings.camera === 'free';
+    view.setCamera(isFreeFlight(this.flight.leg) ? 'free' : settings.camera);
+    view.setCameraValues(cameraValues(settings));
+    view.setEdgeRush(settings.edgeRush);
+  }
+
+  /** The camera button: the ring ahead, or free. */
+  private pressCamera(now: number): void {
+    const { lock } = this;
+    lock.press(this.flight, this.settings.plainCamera);
+    this.change({ ...this.settings, camera: lock.isFree ? 'free' : 'ring' });
+    this.hud.setSettings(this.settings);
+    const target = lock.index === GATE ? 'the big gate' : `ring ${lock.index + 1}`;
+    this.hud.toast(lock.isFree ? 'Free camera' : `Camera on ${target}`, now);
+  }
+
   private change(settings: Settings): void {
     this.settings = settings;
     applySettings(settings, this.tuning, this.device);
     this.setControls();
-    this.view.setCamera(settings.camera);
+    this.showCamera();
     this.view.setPicture(settings.picture);
     saveSettings(settings);
   }
@@ -269,15 +305,8 @@ class Page {
       else if (command === 'again') this.restart(this.seed);
       else if (command === 'next') this.restart(this.seed + 1);
       else if (command === 'camera') {
-        this.change({
-          ...this.settings,
-          camera: this.settings.camera === 'target' ? 'ship' : 'target',
-        });
-        this.hud.setSettings(this.settings);
-        this.hud.toast(
-          this.settings.camera === 'target' ? 'Camera on the gate' : 'Camera behind the ship',
-          now,
-        );
+        if (isFreeFlight(this.flight.leg)) continue;
+        this.pressCamera(now);
       } else if (command === 'engine' && this.bothEngines) {
         this.change({
           ...this.settings,
@@ -306,12 +335,14 @@ class Page {
       this.hands,
     );
     momentum.stepFlight(s, this.pilot ? this.pilot(s) : toModel(this.hands), TUNING.step);
+    if (isFreeFlight(s.leg)) keepFresh(s);
     this.lock.follow(s);
     for (const event of s.events) {
       this.events.push(event);
       const { type } = event;
       if (this.settings.rumble && this.device === 'pad') {
-        if (type === 'hit' || type === 'boost' || type === 'gate') this.controls.shake(type);
+        const shake = SHAKES[type];
+        if (shake) this.controls.shake(shake);
       }
     }
     this.ticks += 1;
@@ -403,6 +434,8 @@ class Page {
     if (draw && !this.loading) {
       const alpha = s.outcome === null ? this.carry / TUNING.step : 1;
       const frame = { alpha, dt: this.undrawn, time: now };
+      this.view.setLock(this.lock.index);
+      this.view.look(...this.controls.look());
       this.view.update(this.prev, s, frame, this.events, gaugesOf(s, this.gauges));
       this.undrawn = 0;
     }
@@ -465,6 +498,7 @@ class Page {
       topSpeed: share(s.topW),
       pointing: { ...this.pointing },
       camera: this.settings.camera,
+      plainCamera: this.settings.plainCamera,
       picture: this.settings.picture,
       device: this.padTicks > this.ticks / 2 ? 'pad' : 'keys',
       turning: turningFor(this.settings, this.device),

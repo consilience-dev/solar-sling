@@ -464,6 +464,7 @@ button.on {
 
 .card .buttons {
   display: flex;
+  align-items: center;
   gap: 10px;
   margin-top: 10px;
 }
@@ -552,4 +553,9 @@ button.on {
   .card {
     padding: 16px 18px;
   }
+}
+
+/* Free flight has no score: only the ship's own speed stays. */
+.free :is(.speed-number, .speed-caption, .speed-bar, .speed-rung, .hull, .gates, .clock) {
+  display: none;
 }

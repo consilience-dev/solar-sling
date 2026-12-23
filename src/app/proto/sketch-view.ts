@@ -1,7 +1,7 @@
 import type { FrameInfo } from '@/contracts';
 import { SHIP_RADIUS_CU } from '@/contracts/units';
+import type { CameraMode } from '@/render/momentum/camera';
 import type { momentum } from '@/sim';
-import type { CameraMode } from './tune';
 import type { FlightView, Gauges } from './view';
 
 type Dir = momentum.Dir;
@@ -89,7 +89,7 @@ export class SketchView implements FlightView {
   private readonly canvas = document.createElement('canvas');
   private readonly g: CanvasRenderingContext2D;
   private leg: momentum.FlightLeg | null = null;
-  private mode: CameraMode = 'target';
+  private mode: CameraMode = 'ring';
   private readonly stars: Dir[] = [];
   private eye: Dir = [0, TUNING.above, -TUNING.behind];
   private forward: Dir = [0, 0, 1];
@@ -137,6 +137,12 @@ export class SketchView implements FlightView {
   setCamera(mode: CameraMode): void {
     this.mode = mode;
   }
+
+  /** The plain sketch keeps to the course's axis and has none of these. */
+  setLock(): void {}
+  look(): void {}
+  setCameraValues(): void {}
+  setEdgeRush(): void {}
 
   cameraRight(): Readonly<Dir> {
     return this.right;
@@ -212,7 +218,7 @@ export class SketchView implements FlightView {
   private aimCamera(ship: Dir, nose: Dir, up: Dir, leg: momentum.FlightLeg, seconds: number): void {
     const dt = this.lastTime > 0 ? Math.max(0, seconds - this.lastTime) : 0;
     this.lastTime = seconds;
-    if (this.mode === 'ship') {
+    if (this.mode === 'free') {
       this.forward = nose;
       this.up = up;
       this.right = unit(cross(up, nose));

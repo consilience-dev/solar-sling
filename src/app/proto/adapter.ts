@@ -1,6 +1,6 @@
 import { makeCourse, makeRingMap } from '@/gen/momentum';
-import type { momentum } from '@/sim';
-import type { Hands } from './input';
+import { momentum } from '@/sim';
+import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
 
 /**
@@ -33,11 +33,38 @@ export const spentOf = (
 /** The first belt course stands third, to compare; every later one is a ring map again. */
 const BELTS_AT = 3;
 
+/** The number of the open space without rings. */
+export const FREE_FLIGHT = 0;
+/** The model wants somewhere to arrive. In free flight that is far beyond where anybody can fly, cu. */
+const NOWHERE = 1e6;
+
+/** Nothing to collect and nowhere to arrive: the ship, the rocks and the landmark. */
+export const isFreeFlight = (leg: Readonly<momentum.FlightLeg>): boolean => leg.gates.length === 0;
+
+function openSpace(density: number): momentum.FlightLeg {
+  const map = makeRingMap(1, { density, isGentle: true });
+  const destination = { ...map.destination, x: 0, y: 0, z: NOWHERE };
+  return { ...map, gates: [], wisps: [], orbs: [], destination };
+}
+
+/** In free flight nothing runs out, so that a pilot can try things for as long as they like. */
+export function keepFresh(s: Flight): void {
+  s.fuel = s.tuning.maxFuel;
+  s.boostCharges = Math.max(s.boostCharges, 1);
+  s.hull = HULL;
+  s.w = s.entryW;
+}
+
+/** Seconds until the tow. */
+export const clockFor = (leg: Readonly<momentum.FlightLeg>): number =>
+  isFreeFlight(leg) ? Number.POSITIVE_INFINITY : momentum.FLIGHT_TUNING.clock;
+
 /**
  * The course with a number, from 1: a gentle ring map, one with a hairpin and a climb, the three rings
  * between belts, and then new ring maps. `density` scales the rocks and leaves rings, wisps and orbs alone.
  */
 export function courseFor(number: number, density: number): momentum.FlightLeg {
+  if (number === FREE_FLIGHT) return openSpace(density);
   if (number === BELTS_AT) return makeCourse(1, density);
   return makeRingMap(number, { density, isGentle: number === 1 });
 }
