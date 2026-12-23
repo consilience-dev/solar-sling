@@ -20,6 +20,8 @@ const TUNING = {
   room: { fuel: 0.08, boost: 0.1, loss: 0.17 },
   bannerMs: 2600,
   wreckMs: 1100,
+  /** A charge lights up when this much of it has flown in. */
+  charged: 0.5,
 };
 
 export interface HudState {
@@ -35,6 +37,8 @@ export interface HudState {
   stars: number;
   showStars: boolean;
   showHull: boolean;
+  /** Charges on show, growing while one flies in, and the most there can be. Null before boost arrives. */
+  boost: { charges: number; most: number } | null;
   /** Where the ship is, in shares of the screen. */
   ship: { x: number; y: number };
   nextStop: string;
@@ -70,6 +74,7 @@ export class Hud {
   readonly speed: HTMLElement;
   readonly ladder: HTMLElement;
   readonly hullBox: HTMLElement;
+  readonly boostBox: HTMLElement;
   readonly stop: HTMLElement;
   readonly starBox: HTMLElement;
   readonly number: HTMLElement;
@@ -80,6 +85,7 @@ export class Hud {
   private readonly low: HTMLElement;
   private readonly high: HTMLElement;
   private readonly pips: HTMLElement[] = [];
+  private readonly charges: HTMLElement[] = [];
   private readonly starIcons: HTMLElement[];
   private readonly stopName: HTMLElement;
   private readonly pops: HTMLElement;
@@ -124,6 +130,8 @@ export class Hud {
     this.high = make(this.ladder, 'span', 'rung high');
     this.hullBox = make(this.root, 'div', 'hull');
     make(this.hullBox, 'span', 'name', 'Hull');
+    this.boostBox = make(this.root, 'div', 'hull boosts');
+    make(this.boostBox, 'span', 'name', 'Boost');
     this.stop = make(this.root, 'div', 'goal');
     make(this.stop, 'span', 'name', 'Next stop');
     this.stopName = make(this.stop, 'strong', '');
@@ -171,6 +179,7 @@ export class Hud {
     this.drawBar(s, dt);
     this.drawHull(s);
     this.hullBox.hidden = !s.showHull;
+    this.drawBoost(s);
     this.text(this.stopName, s.nextStop);
     this.time.hidden = s.time === null;
     this.text(this.time, s.time ?? '');
@@ -191,8 +200,9 @@ export class Hud {
   }
 
   private drawBar(s: HudState, dt: number): void {
-    const bar = barAt(s.w);
-    const rung = rungsCrossed(s.w);
+    // The bar is on the stretch of the number above it, which runs ahead in a hold and after a hit.
+    const bar = barAt(this.shown);
+    const rung = rungsCrossed(this.shown);
     if (rung !== this.rung) {
       this.rung = rung;
       // A new stretch of the ladder starts empty. The piece just won flies in.
@@ -243,6 +253,16 @@ export class Hud {
       const lost = i >= hull;
       if (lost && !pip.classList.contains('lost')) pip.className = 'pip lost';
       else if (!lost && pip.classList.contains('lost')) pip.className = 'pip';
+    });
+  }
+
+  private drawBoost({ boost }: HudState): void {
+    this.boostBox.hidden = boost === null;
+    if (!boost) return;
+    while (this.charges.length < boost.most)
+      this.charges.push(make(this.boostBox, 'i', 'pip charge'));
+    this.charges.forEach((pip, i) => {
+      pip.classList.toggle('on', boost.charges >= i + TUNING.charged);
     });
   }
 

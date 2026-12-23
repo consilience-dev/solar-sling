@@ -82,9 +82,10 @@ export interface Picture {
   ways: readonly number[];
   /** Outside the gate the rim is a wall that hurts. */
   isWalled: boolean;
-  /** Worlds to mark at the edge while they are out of the picture. The gate has its own mark. */
+  /** Worlds to mark at the edge while they are out of the picture. */
   marked: readonly number[];
-  marksGate: boolean;
+  /** The middle of the gate, to be marked the same way, or null without marks. */
+  gateMark: Point | null;
   /** Show the whole system instead of the ship. */
   isOverview: boolean;
   gate: Gate;

@@ -11,7 +11,7 @@ import { RingBatch, RingKind } from '@/render/transit/overlay/rings';
 import type { SpinPower } from '@/render/transit/power';
 import type { StageFrame } from '@/render/transit/stage';
 import { GATE_COLOR, INK, PICKUP_COLOR, RIM_COLOR, STAGE_COLOR, USED_COLOR } from './colors';
-import { edgePlace } from './edge';
+import { edgeMarks, GATE } from './edge';
 import type { CoursePicture, Gate, HoldPicture, Meter, Picture, Point, Rock } from './picture';
 
 const TAU = 2 * Math.PI;
@@ -58,7 +58,7 @@ const TUNING = {
     clear: [0.9, 1.7] as const,
   },
   /** An arrow at the edge of the picture for a next ring that is out of sight. */
-  marker: { apart: 3, ring: 24, inner: 7, chevron: 15, out: 40 },
+  marker: { ring: 24, inner: 7, chevron: 15, out: 40 },
   way: { width: 13 },
   /** Thickness of the wall and its studs, px, and the room between two studs, su. */
   wall: { width: 15, back: 25, glow: 0.35, stud: 13, spacing: 17 },
@@ -569,17 +569,11 @@ export class SlingMarks {
   /** At the edge, toward a world or the gate that is out of the picture. */
   private drawMarkers(f: StageFrame, p: Picture): void {
     const T = TUNING.marker;
-    const { bearing } = p.gate;
-    const { radius } = f.spec;
-    const taken: { x: number; y: number }[] = [];
-    const mark = (x: number, y: number, color: Color) => {
-      const at = edgePlace(f, x, y);
-      if (!at) return;
+    for (const { id, x, y, angle } of edgeMarks(f, p)) {
+      const color =
+        id === GATE ? GATE_COLOR : id === p.next ? STAGE_COLOR.gold : GAME_COLORS.anchor;
       const r = f.px(T.ring);
-      // Two things the same way need one mark, or neither can be read.
-      if (taken.some((t) => Math.hypot(t.x - at.x, t.y - at.y) < T.apart * r)) return;
-      taken.push(at);
-      this.rings.ring(RingKind.Line, at.x, at.y, r, r, {
+      this.rings.ring(RingKind.Line, x, y, r, r, {
         color,
         alpha: 1,
         gain: 1.3,
@@ -587,16 +581,11 @@ export class SlingMarks {
         glow: 0.4,
       });
       const inner = f.px(T.inner);
-      this.glyphs.glyph(Glyph.Dot, at.x, at.y, inner, inner, 0, color, 1, 0, 0.3);
-      const x2 = at.x + Math.cos(at.angle) * f.px(T.out);
-      const y2 = at.y + Math.sin(at.angle) * f.px(T.out);
+      this.glyphs.glyph(Glyph.Dot, x, y, inner, inner, 0, color, 1, 0, 0.3);
+      const x2 = x + Math.cos(angle) * f.px(T.out);
+      const y2 = y + Math.sin(angle) * f.px(T.out);
       const size = f.px(T.chevron);
-      this.glyphs.glyph(Glyph.Chevron, x2, y2, size, size, at.angle, color, 1, 0, 0.4, 1.3);
-    };
-    if (p.marksGate) mark(radius * Math.sin(bearing), radius * Math.cos(bearing), GATE_COLOR);
-    for (const id of p.marked) {
-      const at = f.bodies[id];
-      if (at) mark(at.x, at.y, id === p.next ? STAGE_COLOR.gold : GAME_COLORS.anchor);
+      this.glyphs.glyph(Glyph.Chevron, x2, y2, size, size, angle, color, 1, 0, 0.4, 1.3);
     }
   }
 

@@ -215,6 +215,26 @@ body {
   box-shadow: inset 0 0 0 2px rgba(255, 107, 138, 0.5);
   animation: broken 0.9s ease-out;
 }
+.boosts {
+  top: calc(76 * var(--u));
+}
+.pip.charge {
+  background: rgba(16, 11, 52, 0.8);
+  box-shadow: inset 0 0 0 2px rgba(255, 238, 77, 0.5);
+}
+.pip.charge.on {
+  background: var(--boost);
+  box-shadow:
+    0 0 calc(10 * var(--u)) rgba(255, 238, 77, 0.6),
+    0 0 0 2px rgba(11, 8, 40, 0.8);
+  animation: charged 0.6s ease-out;
+}
+@keyframes charged {
+  0% {
+    background: #fff;
+    transform: scale(2.2);
+  }
+}
 @keyframes broken {
   0% {
     background: #fff;
@@ -377,6 +397,9 @@ body {
 }
 .label.orb {
   color: var(--boost);
+}
+.label.mark {
+  color: #7df0ff;
 }
 .label.gate {
   color: #ffe9b8;
@@ -724,6 +747,7 @@ kbd {
   }
   .fresh,
   .pip.lost,
+  .pip.charge.on,
   .speed.hit .number {
     animation-duration: 0.01s;
   }
@@ -733,5 +757,8 @@ kbd {
   .hull,
   .goal {
     top: calc(140 * var(--u));
+  }
+  .boosts {
+    top: calc(196 * var(--u));
   }
 }

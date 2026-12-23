@@ -1,5 +1,6 @@
 import { SHIP_RADIUS_SU } from '@/contracts';
 import type { StageFrame } from '@/render/transit/stage';
+import type { Picture } from './picture';
 
 const TUNING = {
   /** Pixels at 1080 lines from the sides and the bottom, and from the top, where the readout is. */
@@ -8,7 +9,35 @@ const TUNING = {
   top: 250,
   /** A thing counts as seen from this far inside the picture, in shares of its half size. */
   seen: 0.95,
+  /** Two marks closer than this, in pixels at 1080 lines, are one. Their words need the room. */
+  apart: 110,
 };
+
+export const GATE = -1;
+
+export interface EdgeMark {
+  /** The world, or `GATE`. */
+  id: number;
+  x: number;
+  y: number;
+  angle: number;
+}
+
+/** The marks to draw. The gate comes first, and two the same way need one, or neither can be read. */
+export function edgeMarks(
+  f: Pick<StageFrame, 'view' | 'px' | 'bodies'>,
+  p: Pick<Picture, 'marked' | 'gateMark'>,
+): EdgeMark[] {
+  const marks: EdgeMark[] = [];
+  for (const id of [GATE, ...p.marked]) {
+    const goal = id === GATE ? p.gateMark : f.bodies[id];
+    const at = goal && edgePlace(f, goal.x, goal.y);
+    if (!at) continue;
+    if (marks.some((m) => Math.hypot(m.x - at.x, m.y - at.y) < f.px(TUNING.apart))) continue;
+    marks.push({ id, ...at });
+  }
+  return marks;
+}
 
 /** Where to mark, at the edge of the picture, a thing that is out of it. Null while it can be seen. */
 export function edgePlace(

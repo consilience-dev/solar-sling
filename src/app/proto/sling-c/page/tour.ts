@@ -13,7 +13,7 @@ export type Spot =
   | 'drops'
   | 'fuelArc'
   | 'orb'
-  | 'boostArc';
+  | 'boosts';
 
 /** Names of the keys on the device last used. */
 export interface KeyNames {
@@ -46,7 +46,7 @@ const STOPS: readonly Stop[] = [
   { id: 'rocks', with: 'rocks', text: 'Rocks hurt too.' },
   { id: 'drops', with: 'drops', text: 'Blue drops are fuel.' },
   { id: 'orb', with: 'boost', text: 'Yellow orbs are boost.' },
-  { id: 'boostArc', with: 'boost', text: (k) => `Your boost. ${k.boost} while you swing.` },
+  { id: 'boosts', with: 'boost', text: (k) => `Your boost. ${k.boost} while you swing.` },
 ];
 
 export const makeTour = (keys: () => KeyNames): Lesson[] =>

@@ -15,7 +15,7 @@ it('names four things at home and only what is new after it', () => {
   expect(stops).toEqual([
     ['ship', 'world', 'gate', 'number'],
     ['hull', 'wall', 'rocks'],
-    ['orb', 'boostArc'],
+    ['orb', 'boosts'],
     [],
   ]);
 });
@@ -23,7 +23,7 @@ it('names four things at home and only what is new after it', () => {
 it('brings fuel at home and boost later for a player with the engine', () => {
   const stops = [0, 1, 2, 3].map((system) => stopsOf(system, true));
   expect(stops[0]).toEqual(['ship', 'world', 'gate', 'number', 'fuelArc']);
-  expect(stops.slice(2)).toEqual([['drops'], ['orb', 'boostArc']]);
+  expect(stops.slice(2)).toEqual([['drops'], ['orb', 'boosts']]);
 });
 
 it('says each in a few words', () => {

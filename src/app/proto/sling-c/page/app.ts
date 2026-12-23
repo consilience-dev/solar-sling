@@ -2,7 +2,7 @@ import { DT, type GameRenderer } from '@/contracts';
 import { createGuide, type GuideHandle, type Target } from '@/ui/guide';
 import { newRun } from '../sim';
 import type { ProtoSystem, RunState } from '../types';
-import { edgePlace } from '../view/edge';
+import { edgeMarks, edgePlace, GATE } from '../view/edge';
 import { slingStrength } from '../view/effects';
 import { formatChange, RUNGS, rungsCrossed } from '../view/ladder';
 import type { Cue, Picture } from '../view/picture';
@@ -50,7 +50,7 @@ const TUNING = {
   /** From the ship to "YOU" beside it, in shares of the width and of the height. */
   you: [0.038, 0.014] as const,
   /** From the gate's mark at the edge to its word, as a share of the height. */
-  gateName: 0.035,
+  markName: 0.035,
   hotName: 0.24,
   /** The word WALL stands this far along the wall from where the ship is, as a share of the height. */
   wallName: 0.2,
@@ -105,6 +105,8 @@ export class App {
   private hasEngine = false;
   private hasSteered = false;
   private hasBoosted = false;
+  /** What is drawn now. */
+  private shownPicture: Picture | null = null;
   private flame = 0;
   private accumulator = 0;
   private hitStop = 0;
@@ -477,7 +479,8 @@ export class App {
       dt: moving,
       time: this.time,
     };
-    o.scene.show(f.prev, f.curr, this.picture(), this.cues, info, dt);
+    this.shownPicture = this.picture();
+    o.scene.show(f.prev, f.curr, this.shownPicture, this.cues, info, dt);
     this.cues = [];
     this.drawGain();
     this.drawPrompt();
@@ -497,6 +500,9 @@ export class App {
         stars: f.stars,
         showStars: this.run.system > 0,
         showHull: this.has('hull'),
+        boost: this.has('boost')
+          ? { charges: this.arcs.boost.level * f.boost.parts, most: f.boost.parts }
+          : null,
         ship: this.shipAt(),
         nextStop: f.gate.name,
         time: this.runs + this.run.wrecks > 0 ? formatTime(this.run.seconds + f.seconds) : null,
@@ -602,7 +608,7 @@ export class App {
       ways: f.ways,
       isWalled: this.has('wall'),
       marked: this.marked(),
-      marksGate: this.cards.options.hasMarkers,
+      gateMark: this.cards.options.hasMarkers ? f.gateAt : null,
       gate: f.gate,
       route: this.phase === 'look' ? f.route() : null,
       rocks: f.rocks(),
@@ -694,14 +700,13 @@ export class App {
     };
     if (spot === 'number') return box(this.hud.number);
     if (spot === 'hull') return box(this.hud.hullBox);
-    if (spot === 'fuelArc' || spot === 'boostArc') {
+    if (spot === 'boosts') return box(this.hud.boostBox);
+    if (spot === 'fuelArc') {
       const frame = scene.frame;
       if (!frame) return null;
       const at = scene.project(frame.ship.x, frame.ship.y);
       const r = (2.6 * frame.shipRadius * height) / frame.viewHeight;
-      const left = spot === 'fuelArc';
-      const x = at.x * width + (left ? -r : 0.5 * r);
-      return { x, y: at.y * height - 0.8 * r, w: 0.5 * r, h: 1.6 * r };
+      return { x: at.x * width - r, y: at.y * height - 0.8 * r, w: 0.5 * r, h: 1.6 * r };
     }
     const at = this.circle(spot);
     if (!at) return null;
@@ -718,7 +723,7 @@ export class App {
       if (at) out.push({ id: `all-${kind}`, label, kind, x: at.x, y: at.y - at.r * lift });
     };
     const stop = this.guide.active;
-    if (stop !== 'fuelArc' && stop !== 'boostArc') {
+    if (stop !== 'fuelArc') {
       const { x, y } = this.shipAt();
       const [dx, dy] = TUNING.you;
       out.push({ id: 'all-you', label: 'YOU', kind: 'you', x: x + dx, y: y + dy });
@@ -747,14 +752,18 @@ export class App {
     if (star && star.y + star.r > TUNING.hotName)
       add('hot', 'HOT', { x: star.x, y: Math.max(TUNING.hotName, star.y - star.r * 0.8) });
     if (this.has('rocks')) add('rock', 'ROCKS', this.rockSpot(), 0.03);
-    const { x, y } = f.gateAt;
-    const edge = edgePlace(frame, x, y);
-    const gate = this.circle('gate');
-    if (edge && this.cards.options.hasMarkers) {
-      const at = o.scene.project(edge.x, edge.y);
+    const marks = this.shownPicture ? edgeMarks(frame, this.shownPicture) : [];
+    for (const { id, x, y, angle } of marks) {
+      const at = o.scene.project(x, y);
       // Under the mark, or over it at the bottom of the picture.
-      add('gate', 'GATE', at, edge.angle < 0 ? TUNING.gateName : -2 * TUNING.gateName);
-    } else add('gate', 'GATE', gate, gate?.r);
+      const lift = angle < 0 ? TUNING.markName : -2 * TUNING.markName;
+      const [kind, label] = id === GATE ? ['gate', 'GATE'] : ['mark', 'WORLD'];
+      out.push({ id: `mark ${id}`, kind, label, x: at.x, y: at.y - lift });
+    }
+    if (!marks.some((m) => m.id === GATE)) {
+      const gate = this.circle('gate');
+      add('gate', 'GATE', gate, gate?.r);
+    }
     if (this.has('wall')) add('wall', 'WALL', this.wallSpot(), -0.03);
     if (!f.hold && this.has('drops')) add('drop', 'FUEL', this.circle('drops'), 0.04);
     if (!f.hold && this.has('boost')) add('orb', 'BOOST', this.circle('orb'), 0.045);
