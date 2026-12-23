@@ -245,7 +245,8 @@ export function refreshRelease(s: SimState, overheated = false): void {
   const w = clamp(exitAt(s, plain), minW, maxW);
   exit.quality = gradeSling(s, w - s.tWIn, bestRelease(s, plain) - s.tWIn);
   exit.keep = overheated ? 0 : windKeep(s.balance)[QUALITIES.indexOf(exit.quality)]!;
-  exit.w = exitAt(s, clampWRel(s, plain + exit.keep * wound));
+  // At most the spin itself: something may have braked the ship to less than what it wound up.
+  exit.w = exitAt(s, Math.min(s.tWRel, plain + exit.keep * wound));
   s.px = proper.x;
   s.py = proper.y;
   settleSpeed(s);
