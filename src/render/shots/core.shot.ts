@@ -5,6 +5,8 @@ import { pickTier } from '../core/gpuInfo';
 import { defaultQuality } from '../core/quality';
 import { createRenderer } from '../core/renderer';
 import { FullscreenPass } from '../post/fullscreen';
+import '../transit';
+import { launch } from '../transit/shots/flights';
 import { SAMPLE_SYSTEM, SAMPLE_VISUALS, sampleBody } from './debugSpecs';
 import { backgroundPlate } from './plate';
 import type { ShotContext, ShotDef } from './types';
@@ -41,8 +43,8 @@ const placeholders: ShotDef = {
   },
 };
 
-async function gameRenderer({ canvas, renderer, width, height }: ShotContext) {
-  const game = createRenderer({ renderer, dynamicResolution: false, debugViews: true });
+async function gameRenderer({ canvas, renderer, width, height }: ShotContext, debugViews = true) {
+  const game = createRenderer({ renderer, dynamicResolution: false, debugViews });
   await game.init(canvas, defaultQuality('high'));
   game.resize(width, height, 1);
   return game;
@@ -50,6 +52,20 @@ async function gameRenderer({ canvas, renderer, width, height }: ShotContext) {
 
 const once = (target: EventTarget, type: string) =>
   new Promise<void>((resolve) => target.addEventListener(type, () => resolve(), { once: true }));
+
+/** Draws once while the GPU context is lost and once after it came back. */
+async function loseAndRestore(shot: ShotContext, draw: () => void): Promise<void> {
+  const lost = once(shot.canvas, 'webglcontextlost');
+  shot.renderer.forceContextLoss();
+  await lost;
+  // The browser allows a restore only after the lost event has finished dispatching.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  draw();
+  const restored = once(shot.canvas, 'webglcontextrestored');
+  shot.renderer.forceContextRestore();
+  await restored;
+  draw();
+}
 
 /** One texel of the blackbody lookup texture, read through the GPU. */
 function sampleBlackbody({ ctx, renderer }: ShotContext): number {
@@ -84,19 +100,28 @@ const debugTransit: ShotDef = {
     const readLut = () => sampleBlackbody(shot);
     const before = readLut();
     if (before === 0) throw new Error('the blackbody texture is empty');
-    const lost = once(shot.canvas, 'webglcontextlost');
-    shot.renderer.forceContextLoss();
-    await lost;
-    // The browser allows a restore only after the lost event has finished dispatching.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    draw();
-    const restored = once(shot.canvas, 'webglcontextrestored');
-    shot.renderer.forceContextRestore();
-    await restored;
-    draw();
+    await loseAndRestore(shot, draw);
     const { drawCalls } = game.stats();
     if (drawCalls === 0) throw new Error('nothing was drawn after the context was restored');
     if (readLut() !== before) throw new Error('lookup textures were not uploaded again');
+  },
+};
+
+/** The same with the real slingshot view: the painted sky lives in textures that have to be painted again. */
+const restoredTransit: ShotDef = {
+  id: 'core-restored-transit',
+  expect: { minLuma: 0.03, maxLuma: 0.5, minCoverage: 0.9, maxClipped: 0.1 },
+  async setup(shot) {
+    const game = await gameRenderer(shot, false);
+    game.setMode('transit');
+    await game.transit.load(SAMPLE_SYSTEM);
+    const state = launch(SAMPLE_SYSTEM, { x: -34, y: -48, w: 0.5, bearing: 0, t: 3 });
+    const draw = () => {
+      game.transit.update(state, state, FRAME, [], null, new Float32Array(0), 0);
+      game.render(FRAME);
+    };
+    draw();
+    await loseAndRestore(shot, draw);
   },
 };
 
@@ -158,4 +183,4 @@ const fineDisplay: ShotDef = {
   },
 };
 
-export default [placeholders, debugTransit, debugCruise, lowTier, fineDisplay];
+export default [placeholders, debugTransit, restoredTransit, debugCruise, lowTier, fineDisplay];
