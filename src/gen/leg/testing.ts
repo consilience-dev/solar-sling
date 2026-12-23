@@ -1,25 +1,12 @@
 /** Shared by the tests of this folder. */
-import { type BalanceConfig, DEFAULT_BALANCE } from '@/contracts/balance';
+import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type { GalaxyMap, MapEdge, RegionId } from '@/contracts/galaxy';
 import type { RunLength } from '@/contracts/run';
 import { generateMap, outEdges } from '../galaxy';
 import type { CourseLeg } from './contract';
 import { generateLeg, legTier } from './index';
 
-/** Flight numbers of contracts v7. Goes away when v7 is on main. */
-export const balance: BalanceConfig = {
-  ...DEFAULT_BALANCE,
-  run: { ...DEFAULT_BALANCE.run, startW: 0.6 },
-  cruise: {
-    ...DEFAULT_BALANCE.cruise,
-    steerRate: 0.9,
-    steerMassK: 0.3,
-    steerFuelPerSecond: 0,
-    ringCount: 3,
-    ringRadius: 50,
-    lateralSpreadCu: 2600,
-  },
-};
+export const balance = DEFAULT_BALANCE;
 
 export const mapOf = (seed: number, length: RunLength = 'full'): GalaxyMap =>
   generateMap({ seed, difficulty: 'main', length, reason: 'hungry', daily: null }, balance);
