@@ -40,6 +40,7 @@ import { LandmarkBody } from './landmark-body';
 import { LandmarkWorld } from './landmark-world';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
+import { RingDust } from './ring-dust';
 import { firstRing, isFree, ringAt } from './rings';
 import { TumblingShip } from './ship';
 import { SolidRings } from './solid-rings';
@@ -166,6 +167,7 @@ export function createFlightView(host: ViewHost): FlightView {
       rings: new SolidRings(ctx, leg),
       mist: new MistThreads(ctx, leg),
       gas: new FlowingGas(ctx, leg, star),
+      ringDust: new RingDust(ctx, leg),
       star,
       body,
       world,
@@ -187,6 +189,7 @@ export function createFlightView(host: ViewHost): FlightView {
       made.banks.object,
       made.mist.object,
       made.gas.object,
+      made.ringDust.object,
       made.hulls.object,
       made.field.object,
       made.dish.object,
@@ -211,6 +214,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.rings.dispose();
     parts.mist.dispose();
     parts.gas.dispose();
+    parts.ringDust.dispose();
     parts.hulls.dispose();
     parts.field.dispose();
     parts.dish.dispose();
