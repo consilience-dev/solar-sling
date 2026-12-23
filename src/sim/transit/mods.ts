@@ -2,7 +2,7 @@
 import { DT, ShipMode } from '@/contracts';
 import { exp, hypot, log } from '@/core/dmath';
 import { mod, perkFired } from '../mods';
-import { BODY_STRIDE, X, Y } from './bodies';
+import { BODY_STRIDE, VX, VY, X, Y } from './bodies';
 import { gain } from './collect';
 import {
   clampWRel,
@@ -49,8 +49,12 @@ export function keepWinding(s: SimState, minRadius: number): void {
   if (cold > 0 && s.tRadius <= minRadius && s.spec.dock?.body !== s.tBody) wind(s, cold * DT);
 }
 
-/** Whipcrack: rapidity that a perfect release adds on top of the sling. */
-export const whipGain = (s: SimState): number => mod(s.stats, 'whip') * s.windUp;
+/** Whipcrack: rapidity that a perfect release adds on top of the sling. Around a body at rest there is nothing to time. */
+export function whipGain(s: SimState): number {
+  const o = s.tBody * BODY_STRIDE;
+  if (s._bodies[o + VX] === 0 && s._bodies[o + VY] === 0) return 0;
+  return mod(s.stats, 'whip') * s.windUp;
+}
 
 /** Ricochet Plating: true when this bounce is free. Uses the charge up. */
 export function ricochets(s: SimState): boolean {
