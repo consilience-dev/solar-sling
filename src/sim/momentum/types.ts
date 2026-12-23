@@ -41,6 +41,8 @@ export interface FlightState {
   push: Dir;
   /** The ship is pushing. */
   thrusting: boolean;
+  /** The brake is pushing against its velocity. */
+  braking: boolean;
   /** The one charge that a dodge or a stall spends: 1 is ready, and less is how much of it has come back. */
   dodgeReady: number;
   /** Seconds left of a stall, 0 when there is none. The hang itself begins `stallDelay` after the press. */
@@ -65,6 +67,8 @@ export interface FlightState {
   flipResets: number;
   gateResets: number;
   distanceResets: number;
+  /** Rocks passed close by, belly first. */
+  skims: number;
   /** Close passes that gave nothing back because the underside was turned away. */
   nearMisses: number;
   gates: number;
@@ -152,9 +156,9 @@ export interface FlightEvent {
   /**
    * `miss`: the clock ran out and the ship is towed. `empty`: the last of the fuel has just burned. `dodgeEmpty`: a press of the dodge without a charge.
    * `dodgeReady`: the charge came back by distance flown. `flipReset`: a gate or a rock gave it back.
-   * `skimBoost`: a belly skim gave a boost, because the charge was still there.
+   * `skim`: a rock was passed close by, belly first. `skimBoost`: that gave a boost, as the charge was there.
    * `chainGrow`: a second ring or a later one of a chain, `chainBreak`: such a chain ran out of time.
-   * `nearMiss`: a rock was passed close by and gave nothing back.
+   * `nearMiss`: a rock was passed close by with the underside turned away.
    */
   type:
     | 'hit'
@@ -169,6 +173,7 @@ export interface FlightEvent {
     | 'dodgeEmpty'
     | 'dodgeReady'
     | 'flipReset'
+    | 'skim'
     | 'skimBoost'
     | 'nearMiss'
     | 'empty'
@@ -183,14 +188,12 @@ export interface FlightEvent {
   z?: number;
   /** For a dodge: the speed against it that it took away, cu/s. */
   removed?: number;
-  /** For a gate: the rapidity it gave. */
+  /** For a gate or a skim: the rapidity it gave. */
   gain?: number;
   /** For the events of a chain: its rings. */
   chain?: number;
   /** For a flip reset: what gave the charge back. */
   cause?: 'gate' | 'skim';
-  /** For a near miss: the underside did face the rock, but there was nothing to fill up. */
-  belly?: boolean;
 }
 
 /**
@@ -222,6 +225,11 @@ export interface FlightInput {
   dirZ?: number;
   /** Held: pushes and burns fuel. */
   thrust: boolean;
+  /**
+   * Held: pushes against the velocity, wherever the nose points, until the ship is at rest. Burns fuel, and
+   * thrust does nothing meanwhile.
+   */
+  brake?: boolean;
   /** Pressed: spends a charge on a shove along the push direction, or ahead when nothing is held. */
   boost: boolean;
   /** Pressed: spends the charge on a dodge the held way, or on a stall with no way held. */
@@ -234,6 +242,12 @@ export interface FlightTuning {
   entrySpeed: number;
   /** Push along the nose, the same in every direction, cu/s². */
   thrust: number;
+  /** Push of the brake, cu/s², and its fuel per second. To turn and burn is meant to be quicker and cheaper. */
+  brake: number;
+  brakeFuel: number;
+  /** While the nose engine thrusts it also pushes against the slide across the nose, up to `slipForce`, cu/s², for fuel. */
+  slipAssist: boolean;
+  slipForce: number;
   /** At this speed thrust, boost and dodge can still turn the ship but no longer speed it up, cu/s. */
   topSpeed: number;
   /** Fuel per second of full push. */
@@ -270,6 +284,8 @@ export interface FlightTuning {
   dodgeDistance: number;
   /** A speed gate gives it back too. A belly skim always does. */
   gateReset: boolean;
+  /** Rapidity for a belly skim, once per rock. */
+  skimW: number;
   /** Boosts for a belly skim that finds the charge still there. */
   skimBoosts: number;
   /** Seconds without harm at the start of a dodge. */

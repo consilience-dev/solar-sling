@@ -5,12 +5,14 @@ import {
   casualPilot,
   createFlight,
   type Dir,
+  type FirstTool,
   FLIGHT_TUNING,
   type Flight,
   type FlightEvent,
   type FlightInput,
   type FlightLeg,
   type FlightTuning,
+  firstTimer,
   flightStars,
   makeLeg,
   type Pilot,
@@ -164,6 +166,55 @@ describe('momentum', () => {
     hold(s, {}, 1);
     expect(s.vx).toBeCloseTo(0, 9);
     expect(s.vz).toBeCloseTo(entrySpeed, 9);
+  });
+});
+
+describe('brake', () => {
+  const { brake, brakeFuel, slipForce, thrust, fuelBurn } = FLIGHT_TUNING;
+
+  it('slows the ship wherever it points, burns fuel, and ends at rest', () => {
+    const s = launch();
+    [s.vx, s.vy, s.vz] = [96, 0, 128];
+    hold(s, { brake: true, yaw: 1 }, 1);
+    expect(speedOf(s)).toBeCloseTo(160 - brake, 6);
+    expect(s.vx / s.vz).toBeCloseTo(0.75, 9);
+    expect(s.braking).toBe(true);
+    hold(s, { brake: true }, 2);
+    expect(speedOf(s)).toBeCloseTo(0, 9);
+    expect(s.braking).toBe(false);
+    // At rest it burns nothing.
+    expect(s.fuelBurned).toBeCloseTo((160 / brake) * brakeFuel, 6);
+    const dry = launch({}, { startFuel: 0 });
+    hold(dry, { brake: true }, 1);
+    expect(dry.vz).toBe(160);
+  });
+
+  it('wins over thrust', () => {
+    const [s, alone] = [launch(), launch()];
+    point(s, Math.PI);
+    hold(s, { brake: true, thrust: true }, 1);
+    hold(alone, { brake: true }, 1);
+    expect(s.vz).toBeCloseTo(alone.vz, 9);
+    expect(s.fuelBurned).toBeCloseTo(alone.fuelBurned, 9);
+    expect(s.thrusting).toBe(false);
+  });
+
+  it('takes the slide away while it thrusts, for fuel, only with slip assist on', () => {
+    const slide = (slipAssist: boolean, input: Partial<FlightInput>) => {
+      const s = Object.assign(launch({}, { slipAssist }), { vx: 100 });
+      hold(s, input, 1);
+      return s;
+    };
+    const s = slide(true, { thrust: true });
+    expect(s.vx).toBeCloseTo(100 - slipForce, 6);
+    expect(s.vz).toBeCloseTo(160 + thrust, 6);
+    expect(s.fuelBurned).toBeCloseTo(fuelBurn * (1 + slipForce / thrust), 6);
+    // It is thrust and not drag: a coasting ship keeps its motion.
+    expect(slide(true, {}).vx).toBe(100);
+    expect(slide(false, { thrust: true }).vx).toBe(100);
+    const free = Object.assign(launch({}, { slipAssist: true, fuelBurn: 0 }), { vx: 100 });
+    hold(free, { thrust: true }, 1);
+    expect(free.vx).toBeCloseTo(100 - slipForce, 6);
   });
 });
 
@@ -400,7 +451,11 @@ describe('dodge', () => {
 
   it('comes back at once for a belly skim, and not for any other side', () => {
     const belly = pass(-1, 0);
-    expect(belly.events).toMatchObject([{ type: 'flipReset', cause: 'skim', index: 0 }]);
+    expect(belly.events).toMatchObject([
+      { type: 'skim', index: 0, gain: FLIGHT_TUNING.skimW },
+      { type: 'flipReset', cause: 'skim', index: 0 },
+    ]);
+    expect(belly.s.w).toBeCloseTo(0.8 + FLIGHT_TUNING.skimW, 9);
     expect([belly.s.dodgeReady, belly.s.flipResets, belly.s.nearMisses]).toEqual([1, 1, 0]);
     // Just inside the cone and just outside it.
     expect(pass(-0.8, 0.6).s.flipResets).toBe(1);
@@ -410,17 +465,19 @@ describe('dodge', () => {
       [1, 0],
     ] as const) {
       const { s, events } = pass(x, y);
-      expect(events).toMatchObject([{ type: 'nearMiss', belly: false }]);
+      expect(events).toMatchObject([{ type: 'nearMiss' }]);
+      expect(s.w).toBe(0.8);
       expect([s.dodgeReady, s.flipResets, s.nearMisses]).toEqual([0, 0, 1]);
     }
   });
 
-  it('gives nothing for a skim that finds it charged, or a boost with that switch on', () => {
+  it('still pays rapidity for a skim that finds it charged, and a boost with that switch on', () => {
     const plain = pass(-1, 0, {}, 1);
-    expect(plain.events).toMatchObject([{ type: 'nearMiss', belly: true }]);
-    expect([plain.s.flipResets, plain.s.nearMisses]).toEqual([0, 0]);
+    expect(plain.events).toMatchObject([{ type: 'skim' }]);
+    expect([plain.s.skims, plain.s.flipResets, plain.s.nearMisses]).toEqual([1, 0, 0]);
+    expect(plain.s.w).toBeCloseTo(0.8 + FLIGHT_TUNING.skimW, 9);
     const paid = pass(-1, 0, { skimBoosts: 1, startCharges: 1 }, 1);
-    expect(paid.events).toMatchObject([{ type: 'skimBoost' }]);
+    expect(paid.events).toMatchObject([{ type: 'skim' }, { type: 'skimBoost' }]);
     expect(paid.s.boostCharges).toBe(2);
   });
 
@@ -773,6 +830,25 @@ describe('danger and fairness', () => {
       return sum;
     };
     expect(seconds(true)).toBeLessThan(0.95 * seconds(false));
+  });
+
+  it('brings a first-timer through a winding row of rings only with a steadier ship', () => {
+    const gates = [0, 300, 200, 700, 300, 600].map((x, i) => {
+      return { x, y: 0, z: 700 * (i + 1), radius: 60 };
+    });
+    const leg = { gates, length: 4900, destination: { ...EMPTY.destination, z: 4900 } };
+    const flown = (tuning: Partial<FlightTuning>, tool?: FirstTool) => {
+      const s = launch(leg, { startFuel: 100, softWall: 1200, ...tuning });
+      const pilot = firstTimer(tool);
+      while (s.outcome === null) stepFlight(s, pilot(s), DT);
+      return s;
+    };
+    const steady = { slipAssist: true, slipForce: 120, topSpeed: 200, fuelBurn: 2 };
+    expect(flown({}).towed).toBe(true);
+    for (const tool of ['none', 'stall', 'brake'] as const) {
+      const s = flown(steady, tool);
+      expect([s.towed, s.gates]).toEqual([false, 6]);
+    }
   });
 
   it('takes rings that turn away, with rocks that swing across the way', () => {

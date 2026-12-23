@@ -36,6 +36,14 @@ const TUNING = {
   /** The careful pilot looks this far ahead, s, and plans this often, s. */
   aceSight: 6,
   acePlan: 0.1,
+  /** The first-timer acts on what was there this long ago, s. */
+  firstDelay: 0.5,
+  /**
+   * With a stall or a brake it uses it when it will pass the ring outside its disc within so many seconds, when
+   * it flies away from the ring faster than `firstStray`, cu/s, or when a rock is so near.
+   */
+  firstSight: 1.5,
+  firstStray: 60,
   /** Changes of velocity it weighs up, cu/s, each in this many directions round the way to the ring. */
   aceChanges: [8, 16, 28, 45, 70, 100, 140],
   aceDirections: 16,
@@ -131,6 +139,44 @@ export function casualPilot(): Pilot {
     const want = minus(times(unit(minus(at(nextRing(s)), at(s))), cruise), v);
     return length(want) > casualSlack ? push(s, want) : idle();
   };
+}
+
+/** What a first-timer has learned beyond stick and thrust. */
+export type FirstTool = 'none' | 'stall' | 'brake';
+
+/**
+ * Somebody who has never flown: points the nose at the next ring and pushes, half a second late, and never
+ * thinks of the drift. With a tool it also slows down when it sees that it will overshoot or meet a rock.
+ */
+export function firstTimer(tool: FirstTool = 'none'): Pilot {
+  const delay = Math.round(TUNING.firstDelay / DT);
+  const seen: { way: Dir; alarm: boolean }[] = [];
+  return (s) => {
+    const alarm = tool !== 'none' && isInTrouble(s);
+    seen.push({ way: minus(at(nextRing(s)), at(s)), alarm });
+    const { way, alarm: noticed } = seen.length > delay ? seen.shift()! : seen[0]!;
+    const hands = push(s, way);
+    if (!noticed) return hands;
+    if (tool === 'brake') return { ...hands, thrust: false, brake: true };
+    // The stick has to be let go for the press that stalls.
+    if (s.dodgeReady === 1 && !s.dodgeWasDown) return { ...idle(), dodge: true };
+    return s.stall > 0 ? { ...hands, thrust: false } : hands;
+  };
+}
+
+/** The ship is about to miss the ring, is flying away from it, or is about to meet a rock. */
+function isInTrouble(s: Flight): boolean {
+  const { firstSight, firstStray, casualRoom } = TUNING;
+  const v = velocity(s);
+  const speed = length(v);
+  if (speed < firstStray) return false;
+  const ring = nextRing(s);
+  const way = minus(at(ring), at(s));
+  const until = dot(way, v) / (speed * speed);
+  if (until < 0) return true;
+  if (until < firstSight && length(plus(way, v, -until)) > ring.radius) return true;
+  const among = rocksNear(s, firstSight, casualRoom);
+  return nextHit({ p: at(s), v, from: 0, to: firstSight }, casualRoom, among).rock >= 0;
 }
 
 /**
