@@ -12,9 +12,11 @@ import { type CruiseState, DEFAULT_BALANCE, type LegLandmark, type ShipStats } f
 import { aberrate, doppler } from '@/core/lorentz';
 import { cruise as sim } from '@/sim';
 import { createRenderContext } from '../core/context';
+import { GAME_COLORS } from '../core/palettes';
 import { defaultQuality } from '../core/quality';
 import type { ViewHost } from '../core/views';
 import { defaultPostParams } from '../post/params';
+import { bendShare } from './approach';
 import { ChaseCamera } from './camera';
 import { gasColor } from './gas';
 import { findFields, nextLandmarks, ringRadiusOf, wreckPlace } from './landmarks';
@@ -22,8 +24,8 @@ import { registerCruiseLayer } from './layers';
 import { Glyph, type Marks } from './marks';
 import type { Mastery } from './mastery';
 import { Navigation, nextRing } from './nav';
-import { createPose, hazardAt, interpolatePose } from './pose';
-import { apparentSphere } from './rogues';
+import { createPose, hazardAt, interpolatePose, simSpeedOf } from './pose';
+import { apparentSphere, CruiseRogues } from './rogues';
 import { createCruiseView } from './view';
 
 const FRAME = { alpha: 0.5, dt: 1 / 60, time: 1 };
@@ -262,6 +264,58 @@ describe('apparentSphere', () => {
   });
 });
 
+describe('bending near a hazard', () => {
+  const flying = (w: number) => {
+    const pose = createPose();
+    pose.w = w;
+    pose.beta = Math.tanh(w);
+    return pose;
+  };
+
+  it('draws planets at their true place by the time their rings show, at any speed', () => {
+    const { ctx } = makeHost();
+    const s = makeState();
+    const hazard = { kind: 'rogue', body: 'planet', x: 90, y: 30, radius: 60, damage: 1 } as const;
+    const camera = new PerspectiveCamera(70, 16 / 9, 0.5, 20000);
+    for (const w of [0.5, 1.5, 3]) {
+      const pose = flying(w);
+      const speed = 150 * (1 + w);
+      const placeAt = (seconds: number) => {
+        const z = seconds * speed;
+        const leg = {
+          ...s.leg,
+          hazards: [{ ...hazard, z, flybyRadius: 130, flybyDw: 0.1 }],
+        } as typeof s.leg;
+        const rogues = new CruiseRogues(ctx, leg);
+        rogues.update(camera, pose, pose.beta, speed, 0, 0);
+        const { at, beta } = rogues.places[0]!;
+        const shift = at.distanceTo(new Vector3(90, 30, -z));
+        rogues.dispose();
+        return { shift, beta: beta.value };
+      };
+      for (const seconds of [6, 3, 1, 0.2]) {
+        expect(placeAt(seconds).shift).toBeLessThan(1e-6);
+        expect(placeAt(seconds).beta).toBe(0);
+      }
+      expect(placeAt(12).beta).toBeCloseTo(pose.beta, 6);
+      expect(placeAt(12).shift).toBeGreaterThan(20);
+    }
+  });
+
+  it('moves over smoothly', () => {
+    const pose = flying(2);
+    let last = bendShare(pose, -300 * 11, 300);
+    expect(last).toBe(1);
+    for (let seconds = 11; seconds >= 0; seconds -= 1 / 60) {
+      const share = bendShare(pose, -300 * seconds, 300);
+      expect(share).toBeLessThanOrEqual(last);
+      expect(last - share).toBeLessThan(0.01);
+      last = share;
+    }
+    expect(last).toBe(0);
+  });
+});
+
 describe('nextRing', () => {
   it('skips passed and missed rings of the right destination', () => {
     const s = makeState();
@@ -443,6 +497,48 @@ describe('createCruiseView', () => {
       }
     }
     expect(covered).toBeGreaterThan(0);
+  });
+
+  it('warns of a rock that will drift into the way, not of one that will have left it', () => {
+    const s = makeState();
+    const pose = createPose();
+    interpolatePose(s, s, 1, pose);
+    pose.position.set(0, 0, 0);
+    pose.heading.set(0, 0, -1);
+    const speed = simSpeedOf(s, pose.beta);
+    const nav = (hazards: object[]) => {
+      s.leg = { ...s.leg, hazards: hazards as typeof s.leg.hazards, landmarks: [] };
+      s.hazardFlag = new Uint8Array(hazards.length);
+      let gain = 0;
+      let dots = 0;
+      const marks = {
+        begin() {},
+        end() {},
+        screenText() {},
+        screenGlyph() {},
+        hoop: (...a: Parameters<Marks['hoop']>) => {
+          if (a[4] === GAME_COLORS.hazard) gain = a[5];
+        },
+        glyph: (...a: Parameters<Marks['glyph']>) => {
+          if (a[0] === Glyph.Dot && a[7] === GAME_COLORS.hazard) dots++;
+        },
+      } as unknown as Marks;
+      const n = new Navigation(marks);
+      n.load(s.leg);
+      const camera = new PerspectiveCamera(70, 16 / 9, 0.5, 20000);
+      const mastery: Mastery = { dodgeReady: 1, dodging: false, flow: false };
+      n.draw(s, pose, mastery, camera, speed, 0, 1 / 60);
+      return { gain, dots };
+    };
+    const t = pose.t;
+    const rock = { kind: 'debris', y: 0, z: 3 * speed, radius: 14, damage: 1 };
+    const crossing = nav([{ ...rock, x: -90 - 30 * t, vx: 30 }]);
+    const leaving = nav([{ ...rock, x: -30 * t, vx: 30 }]);
+    const still = nav([{ ...rock, x: 0 }]);
+    expect(crossing.gain).toBe(still.gain);
+    expect(leaving.gain).toBeLessThan(still.gain);
+    expect(crossing.dots).toBeGreaterThan(3);
+    expect(still.dots).toBe(0);
   });
 
   it('keeps the course map on screen and off the centre, also on an upright phone', () => {
