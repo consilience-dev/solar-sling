@@ -17,6 +17,12 @@ export const PERK_TUNING = {
   hagglerDiscount: 0.2,
   /** `tailwind`: rapidity added on every system entry. */
   tailwindDw: 0.02,
+  /** `leftovers`: rations found when the pantry runs empty, once per run. */
+  leftoversRations: 1,
+  /** `tipJar`: scrap after a stage without damage. */
+  tipJarScrap: 15,
+  /** `gourmet`: extra share of every snack pickup. */
+  gourmetBonus: 0.25,
 };
 
 const ONE_EXOTIC: UpgradeCost = { scrap: 0, exotic: 1 };
