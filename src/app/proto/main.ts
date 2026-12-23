@@ -284,6 +284,7 @@ class Page {
   private tick(): void {
     const s = this.flight;
     copyState(this.prev, s);
+    this.controls.step();
     this.controls.read(this.held);
     aim(
       this.held,
@@ -373,11 +374,14 @@ class Page {
         this.frameSum += dt * 1000;
         this.frameWorst = Math.max(this.frameWorst, dt * 1000);
       }
-    } else if (s.outcome !== null && !this.hud.cardUp) {
-      this.endedFor += dt;
-      if (this.endedFor >= TUNING.cardDelay) {
-        this.finish();
-        this.cardSince = now;
+    } else {
+      this.controls.settle();
+      if (s.outcome !== null && !this.hud.cardUp) {
+        this.endedFor += dt;
+        if (this.endedFor >= TUNING.cardDelay) {
+          this.finish();
+          this.cardSince = now;
+        }
       }
     }
     this.hintDodge(dt, now);
