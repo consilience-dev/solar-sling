@@ -120,6 +120,28 @@ describe('engine', () => {
     expect(engine.synth.pool.peak).toBe(ONE_SHOT_VOICES);
   });
 
+  it.each(['ending', 'title', 'map', 'upgrade'] as const)(
+    'stops the hum, the spin ticks and the heartbeat when a flight ends in %s',
+    (menu) => {
+      /** Voices started in ten seconds of the menu, after a flight that sounded like `last`. */
+      const after = (last: Parameters<typeof params>[0]) => {
+        const { ctx, engine, run } = setup();
+        engine.setMode('transit');
+        run(1, () => engine.setParams(params(last)));
+        engine.setMode(menu);
+        expect(engine.humLevel).toBe(0);
+        run(8);
+        const before = ctx.sources.length;
+        run(10);
+        return ctx.sources.length - before;
+      };
+      const calm = after({ w: 1 });
+      expect(after({ w: 1, tetherOmega: 6, tetherHeat: 0.95, danger: 1, dwPreview: 0.4 })).toBe(
+        calm,
+      );
+    },
+  );
+
   it('creates no nodes for continuous layers', () => {
     const { ctx, engine } = setup();
     engine.setMode('transit');

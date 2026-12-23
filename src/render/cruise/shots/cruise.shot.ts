@@ -203,6 +203,8 @@ export default [
     at: [30, 10, 1000],
     events: { before: 0.12, list: [{ type: 'boost', dw: 0.15, oberth: 1 }] },
   }),
+  // The target is below the heading, right where the ship is drawn.
+  cruise('over', { beta: 0.6, at: [0, 0, 600], heading: [0, 0.27, 1] }),
   cruise('field', { beta: 0.8, at: [0, 0, 300], edit: FIELD }),
   cruise('landmarks', { beta: 0.55, at: [-60, 40, 380], heading: [-0.08, 0.05, 1], edit: FIELD }),
   cruise('flyby', { beta: 0.7, at: [52, 10, 2330], heading: [0, 0, 1] }),

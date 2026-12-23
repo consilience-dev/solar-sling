@@ -1,3 +1,44 @@
+/* Form controls are painted enamel on ink: solid shapes, one even dark outline, a light edge on top and a
+   darker one below. What is chosen is mustard. Nothing glows. */
+:where(.ui-root) {
+  /** The outline every painted control shares. */
+  --field-outline: #07051c;
+  --field-outline-w: max(1.5px, calc(2 * var(--u)));
+  --field-rule-w: max(1px, calc(1.5 * var(--u)));
+  /** Unchosen: the same coat of ink as a plain button. */
+  --field-ink: rgba(28, 20, 78, 0.9);
+  /** A hollow to type in. */
+  --field-well: rgba(8, 5, 32, 0.88);
+  /** Off and empty: dull indigo, with its shadow side. */
+  --field-off: #3d3480;
+  --field-off-edge: #2b2463;
+  /** The shadow side of mustard enamel. */
+  --field-on-edge: #d99a2b;
+  /** A knob: cream, with its light and shadow sides. */
+  --field-knob: #fff4e0;
+  --field-knob-light: #ffffff;
+  --field-knob-edge: #cdb88a;
+  --field-knob-w: max(14px, calc(18 * var(--u)));
+  --field-knob-h: max(22px, calc(28 * var(--u)));
+}
+
+/* A switch or a slider with its name. */
+.field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  min-height: max(30px, calc(36 * var(--u)));
+  font-size: var(--fs-16);
+  cursor: pointer;
+}
+.field-row small {
+  display: block;
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+  line-height: 1.25;
+}
+
 .field-choice legend {
   margin-bottom: var(--s-1);
   padding: 0;
@@ -22,6 +63,7 @@
   opacity: 0;
   cursor: pointer;
 }
+/* One option: ink with a cream rule. */
 .field-option {
   flex: 1;
   display: grid;
@@ -29,8 +71,8 @@
   min-height: max(34px, calc(40 * var(--u)));
   padding: var(--s-1) var(--s-3);
   border-radius: var(--r-md);
-  background: rgba(20, 22, 58, 0.72);
-  box-shadow: inset 0 0 0 1px var(--c-line-soft);
+  background: var(--field-ink);
+  box-shadow: inset 0 0 0 var(--field-rule-w) var(--c-line);
   text-align: center;
   line-height: 1.25;
   transition:
@@ -38,113 +80,174 @@
     box-shadow var(--t-fast);
 }
 .field-option b {
-  font-weight: 650;
+  font-weight: 700;
 }
 .field-option small {
   color: var(--c-text-2);
   font-size: var(--fs-12);
 }
 .field-options label:hover .field-option {
-  background: rgba(38, 48, 104, 0.85);
+  box-shadow: inset 0 0 0 var(--field-outline-w) var(--c-accent);
 }
+/* The chosen one: a flat mustard tag lettered in ink, like the button you press. */
 .field-options input:checked + .field-option {
-  background: rgba(30, 92, 118, 0.75);
-  box-shadow:
-    inset 0 0 0 max(1.5px, calc(2 * var(--u))) var(--c-anchor),
-    var(--glow-anchor);
+  padding-bottom: calc(var(--s-1) + 2 * var(--u));
+  background: var(--c-accent);
+  box-shadow: inset 0 calc(-3 * var(--u)) 0 var(--field-on-edge);
+  color: var(--paper-ink);
+}
+.field-options input:checked + .field-option b {
+  font-style: italic;
+  font-weight: 800;
+}
+.field-options input:checked + .field-option small {
+  color: var(--paper-ink);
+  font-weight: 600;
 }
 .field-options input:focus-visible + .field-option {
-  outline: max(2px, calc(2.5 * var(--u))) solid var(--c-text);
+  outline: max(2px, calc(2.5 * var(--u))) solid var(--c-accent);
   outline-offset: calc(3 * var(--u));
 }
 .ui-root[data-input="keys"] .field-options input:focus + .field-option {
-  outline: max(2px, calc(2.5 * var(--u))) solid var(--c-text);
+  outline: max(2px, calc(2.5 * var(--u))) solid var(--c-accent);
   outline-offset: calc(3 * var(--u));
 }
 
-.field-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-4);
-  min-height: max(30px, calc(36 * var(--u)));
-  font-size: var(--fs-16);
-  cursor: pointer;
-}
-.field-row small {
-  display: block;
-  color: var(--c-text-2);
-  font-size: var(--fs-12);
-  line-height: 1.25;
-}
+/* Switch: a painted slot and a cap that stands proud of it. Mustard when on, dull indigo when off. */
 .field-switch {
+  --slot-w: max(40px, calc(50 * var(--u)));
+  --slot-h: max(15px, calc(20 * var(--u)));
   appearance: none;
   position: relative;
   flex: none;
-  width: max(38px, calc(46 * var(--u)));
-  height: max(21px, calc(26 * var(--u)));
-  margin: 0;
-  border-radius: var(--r-pill);
-  background: var(--c-track);
-  box-shadow: inset 0 0 0 1px var(--c-line);
+  width: var(--slot-w);
+  height: var(--slot-h);
+  margin: 0 calc(2 * var(--u));
+  border-radius: var(--r-sm);
+  background: var(--field-off);
+  box-shadow:
+    inset 0 0 0 var(--field-outline-w) var(--field-outline),
+    inset 0 calc(-1 * var(--field-outline-w) - 2 * var(--u)) 0 var(--field-off-edge);
   cursor: pointer;
   transition: background var(--t-fast);
 }
 .field-switch::before {
   content: "";
   position: absolute;
-  top: 14%;
-  left: 8%;
-  height: 72%;
-  aspect-ratio: 1;
-  border-radius: 50%;
+  top: calc((var(--slot-h) - var(--field-knob-h)) / 2);
+  left: calc(-2 * var(--u));
+  width: var(--field-knob-w);
+  height: var(--field-knob-h);
+  border: var(--field-outline-w) solid var(--field-outline);
+  border-radius: calc(5 * var(--u));
   background: var(--c-text-2);
+  box-shadow:
+    inset 0 calc(2 * var(--u)) 0 var(--field-knob),
+    inset 0 calc(-3 * var(--u)) 0 #9d90c6;
   transition:
-    left var(--t-fast),
+    transform var(--t-fast),
     background var(--t-fast);
 }
 .field-switch:checked {
-  background: rgba(44, 150, 180, 0.85);
+  background: var(--c-accent);
+  box-shadow:
+    inset 0 0 0 var(--field-outline-w) var(--field-outline),
+    inset 0 calc(-1 * var(--field-outline-w) - 2 * var(--u)) 0 var(--field-on-edge);
 }
 .field-switch:checked::before {
-  left: calc(92% - max(15px, 18.7 * var(--u)));
-  background: #ffffff;
+  background: var(--field-knob);
+  box-shadow:
+    inset 0 calc(2 * var(--u)) 0 var(--field-knob-light),
+    inset 0 calc(-3 * var(--u)) 0 var(--field-knob-edge);
+  transform: translateX(calc(var(--slot-w) - var(--field-knob-w) + 4 * var(--u)));
 }
 
+/* Slider: the same slot, filled with mustard up to the same cap. The value is read off in instrument digits. */
 .field-slider {
+  --slot-h: max(9px, calc(12 * var(--u)));
   display: flex;
   align-items: center;
   gap: var(--s-2);
 }
 .field-slider output {
-  width: 2.6em;
+  min-width: 2.9em;
   text-align: right;
+  font-family: var(--font-digits);
   font-size: var(--fs-14);
-  font-weight: 650;
+  font-weight: 700;
 }
 .field-slider input {
   appearance: none;
   width: calc(150 * var(--u) + 20px);
-  height: max(20px, calc(24 * var(--u)));
+  height: var(--field-knob-h);
   margin: 0;
-  border-radius: var(--r-pill);
-  background:
-    linear-gradient(90deg, var(--c-anchor) var(--fill), var(--c-track) var(--fill)) center / 100%
-    max(5px, calc(6 * var(--u))) no-repeat;
+  background: none;
   cursor: pointer;
+}
+.field-slider input::-webkit-slider-runnable-track {
+  height: var(--slot-h);
+  border-radius: var(--r-sm);
+  background: linear-gradient(90deg, var(--c-accent) var(--fill), var(--field-off) var(--fill));
+  box-shadow:
+    inset 0 0 0 var(--field-outline-w) var(--field-outline),
+    inset 0 calc(-1 * var(--field-outline-w) - 2 * var(--u)) 0 rgba(20, 8, 60, 0.28);
 }
 .field-slider input::-webkit-slider-thumb {
   appearance: none;
-  width: max(15px, calc(18 * var(--u)));
-  height: max(15px, calc(18 * var(--u)));
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 0 0 max(2px, calc(3 * var(--u))) rgba(8, 8, 28, 0.7);
+  box-sizing: border-box;
+  width: var(--field-knob-w);
+  height: var(--field-knob-h);
+  margin-top: calc((var(--slot-h) - var(--field-knob-h)) / 2);
+  border: var(--field-outline-w) solid var(--field-outline);
+  border-radius: calc(5 * var(--u));
+  background: var(--field-knob);
+  box-shadow:
+    inset 0 calc(2 * var(--u)) 0 var(--field-knob-light),
+    inset 0 calc(-3 * var(--u)) 0 var(--field-knob-edge);
+}
+.field-slider input::-moz-range-track {
+  height: var(--slot-h);
+  border-radius: var(--r-sm);
+  background: var(--field-off);
+  box-shadow: inset 0 0 0 var(--field-outline-w) var(--field-outline);
+}
+.field-slider input::-moz-range-progress {
+  height: var(--slot-h);
+  border: var(--field-outline-w) solid var(--field-outline);
+  border-radius: var(--r-sm);
+  background: var(--c-accent);
 }
 .field-slider input::-moz-range-thumb {
-  width: max(15px, calc(18 * var(--u)));
-  height: max(15px, calc(18 * var(--u)));
+  box-sizing: border-box;
+  width: var(--field-knob-w);
+  height: var(--field-knob-h);
+  border: var(--field-outline-w) solid var(--field-outline);
+  border-radius: calc(5 * var(--u));
+  background: var(--field-knob);
+  box-shadow:
+    inset 0 calc(2 * var(--u)) 0 var(--field-knob-light),
+    inset 0 calc(-3 * var(--u)) 0 var(--field-knob-edge);
+}
+
+/* Typing (the seed on the title): an ink well with a cream rule, mustard while you write in it. */
+.ui-root input[type="text"] {
   border: 0;
-  border-radius: 50%;
-  background: #ffffff;
+  border-radius: var(--r-md);
+  background: var(--field-well);
+  box-shadow:
+    inset 0 0 0 var(--field-rule-w) var(--c-line),
+    inset 0 calc(var(--field-rule-w) + 2 * var(--u)) 0 rgba(3, 2, 16, 0.5);
+  color: var(--c-text);
+  caret-color: var(--c-accent);
+  transition: box-shadow var(--t-fast);
+}
+.ui-root input[type="text"]::placeholder {
+  color: var(--c-text-2);
+  font-style: italic;
+  opacity: 1;
+}
+.ui-root input[type="text"]:is(:hover, :focus) {
+  box-shadow:
+    inset 0 0 0 var(--field-outline-w) var(--c-accent),
+    inset 0 calc(var(--field-outline-w) + 2 * var(--u)) 0 rgba(3, 2, 16, 0.5);
 }

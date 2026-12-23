@@ -5,7 +5,7 @@ import type { TransitInput, TransitState } from '@/contracts/transit';
 import { C_SU, DT } from '@/contracts/units';
 import { atan2, atanh, cos, hypot, PI, sin, sinh } from '@/core';
 import { applyTransitResult, beginTransit, createRun } from '@/sim/run';
-import { config, makeMap } from '@/sim/run/test-fixtures';
+import { config, FED, B as HUNGRY, makeMap } from '@/sim/run/test-fixtures';
 import { transitSim } from '@/sim/transit';
 import { generateSystem } from './index';
 import { maxBeta, radialExtent } from './rails';
@@ -17,6 +17,8 @@ const LANES = [0, 1, 2];
 const LANE_NAMES = ['port', 'centre', 'starboard'];
 /** Arrival rapidities the item brief asks for. */
 const ARRIVALS = [1.2, 2, 2.6, 3, 3.3];
+/** Those, a very slow ship and the fastest one the game allows. */
+const DOCKS_FROM = [0.6, ...ARRIVALS, B.run.maxW];
 const STAGE_SECONDS = 75;
 /** Longest swing the finale asks for, a turn and a half. Ships may hold on for longer. */
 const BRAKE_SWEEP = 3 * PI;
@@ -230,7 +232,7 @@ describe('the reference pilot', () => {
    * The proof in two halves, because 200 seeds on every lane at every speed are 3,600 flights and take
    * minutes. `npx tsx tools/finale-report.ts` flies them all.
    */
-  describe.each([0.6, ...ARRIVALS])('arriving at %s', (w) => {
+  describe.each(DOCKS_FROM)('arriving at %s', (w) => {
     it.each(
       LANES.flatMap((lane) => [
         [lane, B.run.start.fuel],
@@ -303,8 +305,14 @@ describe('the reference pilot', () => {
     },
   );
 
-  it('knows every arrival speed of the brief', () => {
-    expect(REFERENCE_PLANS.map((r) => r.w)).toEqual(expect.arrayContaining([0.6, ...ARRIVALS]));
+  it('leaves a way through at the speed limit even in the tightest layout', () => {
+    // Without a reference plan for this speed, seed 55 had none from port.
+    const { s } = dock(finales[55]!, 0, B.run.maxW);
+    expect([s.outcome, s.damageTaken]).toEqual(['docked', 0]);
+  });
+
+  it('has a reference plan for every arrival speed that has to work', () => {
+    expect(REFERENCE_PLANS.map((r) => r.w)).toEqual(DOCKS_FROM);
   });
 
   it('lets line out as fast as the tether reels it in', () => {
@@ -323,11 +331,14 @@ describe('the reference pilot', () => {
 });
 
 describe('flying past the diner', () => {
-  it('costs one tow, if hunger is on, and starts the stage again', () => {
+  it.each([
+    ['off', FED],
+    ['on', HUNGRY],
+  ])('costs a tow and starts the stage again, with hunger %s', (hunger, balance) => {
     const map = makeMap();
     const last = map.layers.length - 1;
     const nodeId = map.layers[last]![0]!;
-    const run = Object.assign(createRun(config(), B), {
+    const run = Object.assign(createRun(config(), balance), {
       phase: 'finale',
       nodeId,
       layer: last,
@@ -335,13 +346,15 @@ describe('flying past the diner', () => {
       w: 3,
     });
     const spec = { ...finales[0]!, nodeId };
-    const s = enter(spec, beginTransit(run, spec, 1, B).lane, 3);
+    const s = enter(spec, beginTransit(run, spec, 1, balance).lane, 3);
     fly(s, 60);
     expect(s.outcome).toBe('exited');
-    const before = s.res.snacks;
-    applyTransitResult(run, map, spec, transitSim.result(s), 0, B);
+    const { snacks, hull } = s.res;
+    applyTransitResult(run, map, spec, transitSim.result(s), 0, balance);
     expect(run).toMatchObject({ status: 'active', phase: 'finale' });
-    expect(run.res.snacks).toBeCloseTo(before - B.hunger.towRations * run.stats.hungerMul, 9);
+    expect(run.res.hull).toBe(hull - 1);
+    const rations = hunger === 'on' ? balance.hunger.towRations : 0;
+    expect(run.res.snacks).toBeCloseTo(snacks - rations, 9);
     expect(run.w).toBeCloseTo(s.w, 9);
   });
 });

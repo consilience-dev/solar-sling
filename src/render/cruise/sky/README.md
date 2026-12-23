@@ -24,6 +24,8 @@ Elsewhere, call `createCruiseSky(backdrop, ctx)`. Then `update(frame, progress)`
 | Shape of the galaxy                      | `MODEL` in `bake.ts`                                |
 | Brightness at a distance from the centre | `TUNING.gain` in `galaxy.ts`                        |
 | Gas, haze, region tint                   | `DEFINES` in `sky.ts`, `TUNING.clouds` in `bake.ts` |
+| Warm band, indigo darks                  | `BAND_*` and `TUNING.indigo` in `sky.ts`            |
+| Dust lanes along the band                | `LANE*` in `MODEL` in `bake.ts`                     |
 | How bright the glow may get              | `TUNING.glowCap` in `sky.ts`                        |
 | Star counts, colours, brightness         | `STAR_COUNTS` and `TUNING` in `stars.ts`            |
 

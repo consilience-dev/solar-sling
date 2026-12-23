@@ -1,5 +1,7 @@
-/** The twelve perks (07-economy §4) as data. Names and descriptions live in src/content. */
+/** The perks (07-economy §4) as data. Names and descriptions live in src/content. */
 import type { PerkId, Resources, ShipStats, UpgradeCost } from '@/contracts/run';
+import type { Mods } from '../mods';
+import { PLAYSTYLE_PERKS } from './playstyle';
 
 /** The plain numbers of the ship, without the named modifiers. */
 export type ShipNumbers = Omit<ShipStats, 'mods'>;
@@ -10,6 +12,8 @@ export interface PerkDef {
   /** Ship numbers multiplied by, then increased by, these amounts while the perk is owned. */
   mul?: Partial<ShipNumbers>;
   add?: Partial<ShipNumbers>;
+  /** Added to `ShipStats.mods`, for the sims to act on. */
+  mods?: Mods;
   /** Handed over once, on purchase. */
   grant?: Partial<Resources>;
 }
@@ -30,7 +34,7 @@ export const PERK_TUNING = {
 
 const ONE_EXOTIC: UpgradeCost = { scrap: 0, exotic: 1 };
 
-const DEFS: readonly PerkDef[] = [
+const PLAIN_PERKS: readonly PerkDef[] = [
   { id: 'secondBreakfast', cost: ONE_EXOTIC, add: { maxSnacks: 1 }, grant: { snacks: 2 } },
   { id: 'bumperCar', cost: ONE_EXOTIC, add: { bumpers: 1 } },
   { id: 'magnetBoots', cost: ONE_EXOTIC, mul: { pickupRadius: 1.5 } },
@@ -45,4 +49,6 @@ const DEFS: readonly PerkDef[] = [
   { id: 'haggler', cost: ONE_EXOTIC },
 ];
 
-export const PERKS: Record<string, PerkDef> = Object.fromEntries(DEFS.map((d) => [d.id, d]));
+export const PERKS: Record<string, PerkDef> = Object.fromEntries(
+  [...PLAIN_PERKS, ...PLAYSTYLE_PERKS].map((d) => [d.id, d]),
+);
