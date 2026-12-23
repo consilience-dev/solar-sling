@@ -6,6 +6,9 @@ const OUT = 'out/e2e';
 const TICKS_PER_CALL = 600;
 const MAX_CALLS = 120;
 
+/** Leaving a page cancels the fonts it is still loading, and the browser reports those as failed requests. */
+export const fontsLoaded = (page) => page.evaluate(() => document.fonts.ready.then(() => {}));
+
 /** The whole sign and every control of the title must show on a small window. */
 async function titleFits(page, size) {
   const before = page.viewportSize();
@@ -44,6 +47,7 @@ export async function playRun(page, url) {
       () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
     );
 
+  await fontsLoaded(page);
   await page.goto(`${url}?layers=4`);
   await page.waitForFunction(() => window.__sling?.ready === true, null, { timeout: 30_000 });
   await page.waitForTimeout(300);
@@ -105,6 +109,7 @@ async function playByHand(page, url) {
     .click();
   assert.equal(await mode(), 'title');
   // From here on the real galaxy, whose home system is the one the lesson is made for.
+  await fontsLoaded(page);
   await page.goto(url);
   await page.waitForFunction(() => window.__sling?.ready === true);
   await page.getByRole('button', { name: /new run/i }).click();
@@ -133,6 +138,7 @@ async function playByHand(page, url) {
 async function continueAfterReload(page) {
   const run = () => page.evaluate(() => window.__sling.state().run);
   const before = await run();
+  await fontsLoaded(page);
   await page.reload();
   await page.waitForFunction(() => window.__sling?.ready === true);
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -144,6 +150,7 @@ async function continueAfterReload(page) {
 
 /** The game is published inside a sandboxed frame that may not submit forms. */
 export async function startInSandbox(page, url) {
+  await fontsLoaded(page);
   await page.goto(url);
   await page.evaluate((src) => {
     // Without what the earlier run saved, so this is a new player again.
