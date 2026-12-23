@@ -104,15 +104,17 @@ void main() {
   }
   if (uPlace == PLANE) {
     float d = acrossBand(p) / uSubject.z;
-    crowd += 0.9 * exp(-d * d / 1.6);
+    crowd += 0.45 * exp(-d * d / 1.6);
   }
   if (uPlace == CLUSTER) {
     vec2 g = (p - uSubject.xy) / uSubject.z;
     bool young = uSubject2.y > YOUNG_CLUSTER;
     cluster = (young ? 0.35 : 0.6) * pow(1.0 + dot(g, g) / (young ? 6.0 : 1.0), -1.5);
+    // The heart is carried by the glow, so that a ship in front of it stands out.
+    cluster *= mix(0.25, 1.0, smoothstep(0.3, 1.6, length(g)));
   }
-  if (uPlace == BULGE) crowd += 0.9 * exp(-1.4 * length(toSubject(p)));
-  if (uPlace == DARK_CLOUD) crowd += 0.4;
+  if (uPlace == BULGE) crowd += 0.45 * exp(-1.4 * length(toSubject(p)));
+  if (uPlace == DARK_CLOUD) crowd += 0.15;
   float texel = 0.95 * uExtent.y / size.y;
   float warmth = 0.45 * uStars;
   vec3 stars = dust(p, 41.0, 0.3, 0.30 + 0.7 * crowd, texel * 1.35, warmth) * 1.4;

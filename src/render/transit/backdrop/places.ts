@@ -60,8 +60,8 @@ const RECIPES: Record<PlaceKind, Recipe> = {
     heat: 0,
     bank: 0,
     nebula: [0.2, 0.4],
-    stars: [0.55, 0.8],
-    bright: 0.012,
+    stars: [0.3, 0.45],
+    bright: 0.007,
     farGalaxies: 0,
   },
   cluster: {
@@ -70,7 +70,7 @@ const RECIPES: Record<PlaceKind, Recipe> = {
     bias: -0.2,
     dark: 0,
     heat: 0,
-    bank: 0.4,
+    bank: 0,
     nebula: [0.1, 0.3],
     stars: [0.2, 0.4],
     bright: null,
@@ -96,8 +96,8 @@ const RECIPES: Record<PlaceKind, Recipe> = {
     heat: 0,
     bank: 0,
     nebula: [0.3, 0.45],
-    stars: [0.85, 1],
-    bright: 0.01,
+    stars: [0.45, 0.6],
+    bright: 0.008,
     farGalaxies: 0,
   },
   darkCloud: {
@@ -108,8 +108,8 @@ const RECIPES: Record<PlaceKind, Recipe> = {
     heat: 0,
     bank: 0,
     nebula: [0.2, 0.35],
-    stars: [0.5, 0.75],
-    bright: 0.014,
+    stars: [0.25, 0.4],
+    bright: 0.006,
     farGalaxies: 0,
   },
   remnant: {
@@ -118,7 +118,7 @@ const RECIPES: Record<PlaceKind, Recipe> = {
     bias: -0.2,
     dark: 0,
     heat: 0,
-    bank: 0.5,
+    bank: 0,
     nebula: [0.15, 0.3],
     stars: [0.25, 0.45],
     bright: null,
@@ -136,9 +136,17 @@ export interface SkySubject {
   radius: number;
   /** Tilt of a disc, slant of a band, or the direction a dark cloud grows from. */
   angle: number;
-  /** How much a round thing is flattened across `angle`, 1 = round. */
+  /** How much a round thing is flattened across `angle`, 1 = round. 0 for a dark cloud that floats free. */
   squash: number;
 }
+
+/** Dark clouds: how many float free, how far a rooted one reaches past the middle, and head sizes. */
+const DARK = {
+  floating: 0.3,
+  past: [0, 0.16] as Range,
+  head: [0.09, 0.18] as Range,
+  globule: [0.12, 0.17] as Range,
+};
 
 /** The subject of a sky, or null for kinds without a single one. Also used by the flight sky. */
 export function skySubject(kind: PlaceKind, seed: number): SkySubject | null {
@@ -168,27 +176,32 @@ export function skySubject(kind: PlaceKind, seed: number): SkySubject | null {
       return {
         x: side * rng.range(0.05, 0.35),
         y: rng.range(-0.12, 0.14),
-        radius: rng.range(0.5, 0.85),
+        radius: rng.range(0.46, 0.66),
         angle: rng.range(-0.7, 0.7),
-        squash: rng.range(1.4, 3.6),
+        squash: rng.range(1.5, 3.4),
       };
     case 'bulge':
       return {
-        x: side * rng.range(0.2, 0.55),
-        y: rng.range(0.05, 0.27) * (rng.chance(0.7) ? 1 : -1),
-        radius: rng.range(0.7, 0.95),
+        x: side * rng.range(0.05, 0.7),
+        y: rng.range(-0.32, 0.32),
+        radius: rng.range(0.55, 1.05),
         angle: rng.range(-0.6, 0.6),
         squash: rng.range(1.3, 1.8),
       };
-    case 'darkCloud':
-      // The head of the cloud; it grows in from the nearest side or from below.
+    case 'darkCloud': {
+      // It grows in from any edge and its head reaches past the middle, or it floats free.
+      const floating = rng.chance(DARK.floating);
+      const angle = rng.range(0, TAU);
+      const past = floating ? 0 : rng.range(...DARK.past);
       return {
-        x: side * rng.range(0.05, 0.4),
-        y: rng.range(-0.02, 0.2),
-        radius: rng.range(0.1, 0.17),
-        angle: -TAU / 4 + side * rng.range(0.1, 1.25),
-        squash: 1,
+        x: side * rng.range(0.02, 0.28) - past * cos(angle),
+        y: rng.range(-0.12, 0.12) - past * sin(angle),
+        radius: rng.range(...(floating ? DARK.globule : DARK.head)),
+        angle,
+        // Not flattening here: 0 marks a cloud that floats free.
+        squash: floating ? 0 : 1,
       };
+    }
     case 'remnant':
       return {
         x: side * rng.range(0.05, 0.5),
@@ -219,8 +232,8 @@ export interface Place {
   farGalaxies: [FarGalaxy, FarGalaxy, FarGalaxy];
 }
 
-/** Edge-on, face-on and tilted, so three smudges never look stamped. */
-const FAR_SQUASH = [2.4, 4.5, 1.5] as const;
+/** One near face-on, one edge-on, one tilted, dealt out by seed, so the smudges never look stamped. */
+const FAR_SQUASH = [1.15, 4.5, 2.2] as const;
 const FAR_RADIUS = [0.085, 0.045, 0.022] as const;
 /** Each keeps to its own third of the width, so they never pile up. */
 const FAR_COLUMN = 0.5;
@@ -231,13 +244,14 @@ export function describePlace(spec: SkySpec): Place {
   const rng = makeRng(derive(spec.seed, 'backdrop', 'place', kind));
   const subject = skySubject(kind, spec.seed);
   const column = rng.int(0, 2);
+  const tilt = rng.int(0, 2);
   const galaxy = (i: 0 | 1 | 2): FarGalaxy => {
     const g = {
       x: FAR_COLUMN * (((i + column) % 3) - 1) + rng.range(-0.2, 0.2),
       y: rng.range(-0.4, 0.4),
       radius: FAR_RADIUS[i] * rng.range(0.7, 1.3),
       angle: rng.range(-1.5, 1.5),
-      squash: FAR_SQUASH[i] * rng.range(0.85, 1.2),
+      squash: FAR_SQUASH[(i + tilt) % 3]! * rng.range(0.87, 1.2),
     };
     const clear =
       !subject || (g.x - subject.x) ** 2 + (g.y - subject.y) ** 2 > (subject.radius + 0.2) ** 2;
@@ -257,8 +271,20 @@ export function describePlace(spec: SkySpec): Place {
 }
 
 const STARS = {
+  /** Share of its light a star keeps in the very heart of a cluster. */
+  heart: 0.16,
   /** Extra stars that belong to the subject. */
-  cluster: { far: 2600, near: 420, youngSpread: 1.9, reach: 0.9, scale: 0.8 },
+  cluster: { far: 2600, near: 420, reach: 0.9, scale: 0.8 },
+  /** A young cluster is a handful of brilliant stars in a loose crowd of small ones. */
+  young: {
+    far: 520,
+    near: 0,
+    spread: 1.7,
+    brilliant: 9,
+    brilliantReach: 0.17,
+    brilliantScale: 1.75,
+    scale: 0.75,
+  },
   /** Small globular clusters around a far spiral. */
   globulars: { count: 3, stars: 240, radius: [0.006, 0.012] as Range, reach: 0.06 },
   plane: { share: 0.75, spread: 0.17 },
@@ -273,6 +299,8 @@ export interface StarSpot {
   y: number;
   /** True for a star that belongs to the subject, not to the field. */
   member: boolean;
+  /** Scales its light, 1 when absent. */
+  light?: number;
 }
 
 export interface StarPlacer {
@@ -282,10 +310,10 @@ export interface StarPlacer {
   place(spot: StarSpot, member: number | null): StarSpot;
   /** Mean of the star tint, 0 orange to 1 blue, or null for the default. */
   tint(member: boolean): number | null;
-  /** Rank 0..1 of a member star: low ranks are the bright ones. */
-  memberRank(): number;
-  /** Scales size and light of member stars. */
-  memberScale: number;
+  /** Rank 0..1 of member star `i`: low ranks are the bright ones. */
+  memberRank(i: number): number;
+  /** Scales size and light of member star `i`. */
+  memberScale(i: number): number;
 }
 
 /** Where stars gather in this kind of place. Returns null when they are spread evenly. */
@@ -304,19 +332,38 @@ export function starPlacer(
     const u = Math.max(rng.float(), 1e-4);
     const r = Math.min(core / Math.sqrt(u ** (-2 / 3) - 1 + 1e-6), reach);
     const a = rng.float() * TAU;
-    return { x: x + r * cos(a), y: y + r * sin(a), member: true };
+    // Dimmer toward the heart, or a ship in front of it drowns.
+    const light = STARS.heart + (1 - STARS.heart) * Math.min(1, (r / (1.5 * core)) ** 2);
+    return { x: x + r * cos(a), y: y + r * sin(a), member: true, light };
   };
 
   if (kind === 'cluster') {
-    const young = place.variant > YOUNG_CLUSTER;
-    const core = subject.radius * (young ? STARS.cluster.youngSpread : 1);
+    if (place.variant > YOUNG_CLUSTER) {
+      const y = STARS.young;
+      const lead = layer === 'far' ? y.brilliant : 0;
+      return {
+        extra: y[layer],
+        place: (spot, member) => {
+          if (member === null) return spot;
+          if (member >= lead)
+            return plummer(subject.x, subject.y, subject.radius * y.spread, STARS.cluster.reach);
+          // Golden-angle steps keep the brilliant ones apart without a pattern.
+          const a = place.variant * 40 + member * 2.4 + rng.range(-0.5, 0.5);
+          const r = y.brilliantReach * Math.sqrt((member + rng.float()) / lead);
+          return { x: subject.x + r * cos(a), y: subject.y + 0.8 * r * sin(a), member: true };
+        },
+        tint: (member) => (member ? 0.92 : null),
+        memberRank: (i) => (i < lead ? 0 : 0.03 + rng.float()),
+        memberScale: (i) => (i < lead ? y.brilliantScale * rng.range(0.6, 1.2) : y.scale),
+      };
+    }
     return {
       extra: STARS.cluster[layer],
       place: (spot, member) =>
-        member === null ? spot : plummer(subject.x, subject.y, core, STARS.cluster.reach),
-      tint: (member) => (member ? (young ? 0.86 : 0.24) : null),
-      memberRank: () => 0.004 + rng.float() * (young ? 0.9 : 1.6),
-      memberScale: STARS.cluster.scale,
+        member === null ? spot : plummer(subject.x, subject.y, subject.radius, STARS.cluster.reach),
+      tint: (member) => (member ? 0.24 : null),
+      memberRank: () => 0.004 + rng.float() * 1.6,
+      memberScale: () => STARS.cluster.scale,
     };
   }
   if (kind === 'halo') {
@@ -335,7 +382,7 @@ export function starPlacer(
       },
       tint: (member) => (member ? 0.24 : null),
       memberRank: () => 0.004 + rng.float() * 4,
-      memberScale: 0.55,
+      memberScale: () => 0.55,
     };
   }
   const c = cos(subject.angle);
@@ -361,6 +408,6 @@ export function starPlacer(
     },
     tint: () => (kind === 'bulge' ? 0.22 : null),
     memberRank: () => 1,
-    memberScale: 1,
+    memberScale: () => 1,
   };
 }

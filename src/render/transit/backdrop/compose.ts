@@ -1,7 +1,7 @@
 import { cos, sin, TAU } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
 import type { SkySpec } from './place-types';
-import { describePlace, type Place, starPlacer } from './places';
+import { describePlace, type Place, type StarSpot, starPlacer } from './places';
 
 export { type SkySubject, skySubject } from './places';
 
@@ -152,9 +152,14 @@ export function scatterStars(spec: SkySpec, layer: 'far' | 'near'): StarField {
       y: (rng.float() - 0.5) * EXTENT.y,
       member: false,
     };
-    const { x, y, member } = placer?.place(even, i < field ? null : i - field) ?? even;
-    const rank = member && placer ? placer.memberRank() : (i + 0.5) / field;
-    const memberScale = member && placer ? placer.memberScale : 1;
+    const {
+      x,
+      y,
+      member,
+      light: fade = 1,
+    }: StarSpot = placer?.place(even, i < field ? null : i - field) ?? even;
+    const rank = member && placer ? placer.memberRank(i - field) : (i + 0.5) / field;
+    const memberScale = member && placer ? placer.memberScale(i - field) : 1;
     const kind =
       rank < brightShare ? 'bright' : rank < brightShare + TUNING.mediumShare ? 'medium' : 'dim';
     // Bright stars differ most, so the glints do not look stamped.
@@ -166,7 +171,7 @@ export function scatterStars(spec: SkySpec, layer: 'far' | 'near'): StarField {
     const mean = placer?.tint(member) ?? 0.62 - 0.32 * density;
     const t = Math.min(1, Math.max(0, rng.normal(mean, member ? 0.16 : 0.3)));
     const tint = starTint(t);
-    const power = TUNING.light[kind] * vary * memberScale;
+    const power = TUNING.light[kind] * vary * memberScale * fade;
     light.set([tint[0] * power, tint[1] * power, tint[2] * power, rng.float()], i * 4);
   }
   return { count, star, light };

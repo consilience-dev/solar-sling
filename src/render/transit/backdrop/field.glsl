@@ -24,6 +24,8 @@ float riftMask(vec2 p, vec2 w1, vec2 w2) {
   float d = acrossBand(p + 0.25 * w1 + 0.11 * w2);
   float swell = smoothstep(-0.70, 0.55, fbm(p * 1.7 + uOffsets[0].zy, 3));
   float lane = exp(-d * d / (0.0015 + 0.017 * swell * swell)) * smoothstep(0.02, 0.35, swell);
+  // Gaps where the stars show through, so it is a row of clouds and not a river on a map.
+  lane *= mix(0.42, 1.0, smoothstep(-0.25, 0.12, fbm(p * 2.7 + 0.8 * w2 + uOffsets[1].wy, 4)));
   // A thinner lane runs beside it for part of the way.
   float side = d + 0.13 + 0.10 * w1.x;
   float second = exp(-side * side / 0.0011) * smoothstep(0.05, 0.40, fbm(p * 1.9 + uOffsets[1].zw, 3));
@@ -38,10 +40,22 @@ float darkMass(vec2 p, vec2 w1, vec2 w2) {
   vec2 root = vec2(cos(uSubject.w), sin(uSubject.w));
   float along = dot(q, root);
   float across = dot(q, vec2(-root.y, root.x));
-  // Narrow neck behind the head, then wide shoulders.
+  // Each cloud leans its own way, has its own neck, and one side heavier than the other.
+  float lean = uSubject2.y - 0.5;
+  across += lean * 1.6 * along * along / (0.3 + abs(along));
   float t = max(along, 0.0);
-  float girth = uSubject.z * (1.0 - 0.45 * exp(-pow((t - 1.9 * uSubject.z) / (0.8 * uSubject.z), 2.0))) + 0.75 * t * t;
-  float d = (length(vec2(min(along, 0.0), across)) - girth) / uSubject.z;
+  bool floating = uSubject2.x < 0.5;
+  float girth = uSubject.z * (1.0 - (0.15 + 0.7 * abs(lean)) * exp(-pow((t - 1.9 * uSubject.z) / (0.8 * uSubject.z), 2.0)));
+  float past = min(along, 0.0);
+  if (floating) {
+    // A free globule: a long body that thins to a frayed tail.
+    float body = 3.2 * uSubject.z;
+    past += max(along - body, 0.0);
+    girth *= 1.0 - 0.5 * smoothstep(0.0, body, t);
+  } else {
+    girth += 0.75 * t * t * (1.0 + 1.4 * lean * sign(across));
+  }
+  float d = (length(vec2(past, across)) - girth) / uSubject.z;
   float mass = smoothstep(0.55, -0.35, d);
   float crumbs = smoothstep(0.30, 0.62, fbm(p * 4.6 + w1 + uOffsets[1].zx, 4)) * smoothstep(2.6, 0.4, d);
   return max(mass, 0.72 * crumbs);
@@ -51,10 +65,14 @@ float darkMass(vec2 p, vec2 w1, vec2 w2) {
 float bulgeDust(vec2 p, vec2 w1, vec2 w2) {
   vec2 g = toSubject(p + 0.16 * w1 + 0.08 * w2);
   float lane = exp(-pow((g.y + 0.22) / 0.13, 2.0)) * smoothstep(-0.55, 0.25, fbm(p * 2.3 + uOffsets[0].zy, 3));
-  float net = 1.0 - abs(fbm(p * 2.9 + 1.4 * w1 + uOffsets[1].yx, 4));
   float reach = smoothstep(1.6, 0.4, length(g));
-  float threads = smoothstep(0.78, 0.98, net) * reach;
-  return max(lane * reach, 0.85 * threads);
+  // A few great lanes, and small threads only here and there.
+  float fray = 0.10 * fbm(p * 9.0 + 2.0 * w2, 4);
+  float great = smoothstep(0.86, 1.0, 1.0 - abs(fbm(p * 1.5 + 0.9 * w1 + 0.35 * w2 + uOffsets[1].yx, 5)) + fray);
+  great *= smoothstep(-0.30, 0.15, fbm(p * 2.1 + uOffsets[0].wx, 3));
+  float some = smoothstep(0.05, 0.40, fbm(p * 1.8 + uOffsets[1].wz, 3));
+  float small = smoothstep(0.84, 0.98, 1.0 - abs(fbm(p * 4.3 + 1.5 * w1 + uOffsets[0].yx, 4))) * some;
+  return reach * max(max(lane, great), 0.75 * small);
 }
 
 void main() {
