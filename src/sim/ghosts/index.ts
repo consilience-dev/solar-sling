@@ -38,4 +38,4 @@ export {
 } from './race';
 export { Recorder } from './recorder';
 export * from './types';
-export { cleanName, secondsOf } from './units';
+export { cleanName, LIMITS, secondsOf, UNITS } from './units';

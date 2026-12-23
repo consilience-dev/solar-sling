@@ -1,6 +1,6 @@
 import { GHOST_COLORS, type GhostShip } from '@/render/momentum/ghosts';
 import { ghosts, momentum } from '@/sim';
-import { chooseCourse, clockFor, courseOf, isFreeFlight, ringWorth } from './adapter';
+import { chooseCourse, courseOf, isFreeFlight, ringWorth } from './adapter';
 import { applySettings, DEFAULTS } from './tune';
 
 const TUNING = {
@@ -82,7 +82,7 @@ export function defaultTuning(
 ): momentum.FlightTuning {
   const tuning = { ...momentum.FLIGHT_TUNING, ...model };
   applySettings(DEFAULTS, tuning);
-  return Object.assign(tuning, { gateW: ringWorth(leg), clock: clockFor(leg) });
+  return Object.assign(tuning, { gateW: ringWorth(leg) });
 }
 
 /** Ghosts on the page: which there are, which fly, where they are now, and how the player does against them. */

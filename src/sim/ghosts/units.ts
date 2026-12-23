@@ -15,8 +15,8 @@ export const UNITS = {
 };
 
 export const LIMITS = {
-  /** 3 minutes. A flight's clock runs for 2. */
-  steps: 180 * UNITS.stepsPerSecond,
+  /** 5 minutes. Nothing ends a flight but its pilot, so a longer one is flown but not kept. */
+  steps: 300 * UNITS.stepsPerSecond,
   /** Characters of a run code. A minute of flight takes under 60,000. */
   text: 300_000,
   /** cu, and cu/s. */

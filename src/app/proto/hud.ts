@@ -27,14 +27,13 @@ import { DelayPanel } from './delay-panel';
 import { type Child, el } from './dom';
 import type { RivalLine } from './ghost-race';
 import type { GhostWatch } from './ghost-watch';
+import type { RowMove } from './row';
 import { type Picture, type Settings, SLIDERS, type Turning } from './tune';
 import { type WatchActions, WatchBar } from './watch-bar';
 
 const TUNING = {
   /** Stick travel that says that the hands do something. */
   stick: 0.3,
-  /** The last seconds before the tow are counted down in large. */
-  countdown: 20,
   /** The list of keys stays at least this long, s, so that the press that starts a flight does not fold it. */
   keysStay: 1,
 };
@@ -171,6 +170,9 @@ export interface HudActions {
   pasteRun(text: string): string;
   /** To watch another flight, by its id among the ghosts. */
   watch(id: string): void;
+  /** The row of pickups: to try it, or to watch a pilot take it. */
+  row(): void;
+  watchRow(move: RowMove): void;
   /** The last flight as a run code, or null. */
   runCode(): string | null;
   /** Asks for the next key or controller button, or stops asking. */
@@ -185,7 +187,6 @@ export interface Readout {
   /** The ship's own speed inside the stream, cu/s. */
   ownSpeed: number;
   seconds: number;
-  secondsLeft: number;
   /** The tank is empty and the engine runs on its reserve. */
   isDry: boolean;
   hull: number;
@@ -327,14 +328,21 @@ export class Hud {
     return now < this.lineUntil ? [this.line] : null;
   }
 
-  /** The moves to try in free flight, or nothing. */
-  showDrills(done: Readonly<Drills['done']> | null): void {
+  /** The moves to try in free flight, or nothing. `row` counts the pickups taken where the row is flown. */
+  showDrills(
+    done: Readonly<Drills['done']> | null,
+    row: Readonly<{ taken: number; of: number }> | null = null,
+  ): void {
     this.drills.hidden = done === null;
     if (!done) return;
     const isPad = this.device === 'pad';
-    const now = `${Object.values(done).join()}|${isPad}|${this.names()}|${this.settings.keys.dodge[0]}|${this.settings.buttons.dodge[0]}`;
+    const now = `${Object.values(done).join()}|${isPad}|${this.names()}|${this.settings.keys.dodge[0]}|${this.settings.buttons.dodge[0]}|${row?.taken}`;
     if (now === this.lastDrills) return;
     this.lastDrills = now;
+    if (row) {
+      this.drills.replaceChildren(...this.rowLines(done.row, row, isPad));
+      return;
+    }
     const line = (isDone: boolean, ...text: Child[]): HTMLElement =>
       el('li', isDone ? 'done' : '', ...text);
     const hold = isPad ? 'hold the stick' : 'hold the keys';
@@ -362,8 +370,57 @@ export class Hud {
           'to cut the slide',
         ),
         line(done.skim, 'Pass close by a rock, belly first, to get the dodge back'),
+        line(done.row, 'Take a whole row of pickups that you meet from the side'),
       ),
+      this.small('Try the row', () => this.actions.row()),
     );
+  }
+
+  /** What to do on the row, and how many pickups this try has taken. */
+  private rowLines(
+    isDone: boolean,
+    { taken, of }: Readonly<{ taken: number; of: number }>,
+    isPad: boolean,
+  ): HTMLElement[] {
+    const way = (move: RowMove, ...text: Child[]): HTMLElement =>
+      el(
+        'p',
+        '',
+        ...text,
+        this.small('Watch', () => this.actions.watchRow(move)),
+      );
+    const again = isPad ? padName(this.settings.againButton, this.names()) : 'R';
+    return [
+      el('h2', isDone ? 'done' : '', `The row: ${taken} of ${of} pickups`),
+      el('p', '', 'You drift across the row. Turning the nose along it is not enough.'),
+      way(
+        'stall',
+        el('b', '', 'With a stall. '),
+        'Drift to the first pickup. Just before it press ',
+        this.dodgeCap(),
+        ` with ${isPad ? 'the stick let go' : 'no way held'}. Point along the row and thrust. `,
+      ),
+      way(
+        'dodge',
+        el('b', '', 'With a dodge, faster and harder. '),
+        `At the first pickup ${isPad ? 'push the stick' : 'hold the keys'} against your drift, a little along the row, and press `,
+        this.dodgeCap(),
+        ' Then thrust along the row. ',
+      ),
+      el('p', '', el('span', 'cap', again), ' starts over'),
+      this.small('Back to free flight', () => this.actions.free()),
+    ];
+  }
+
+  private small(text: string, does: () => void): HTMLButtonElement {
+    const button = el('button', 'small', text);
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      // Space flies the ship, and must not press the button again.
+      button.blur();
+      does();
+    });
+    return button;
   }
 
   /** The card at the end is up. It has keys of its own. */
@@ -381,7 +438,11 @@ export class Hud {
   }
 
   /** Another flight takes the place of the player's, without a card. */
-  watch(watch: GhostWatch, { name, canRace }: Readonly<RivalLine>, actions: WatchActions): void {
+  watch(
+    watch: GhostWatch,
+    { name, canRace }: Pick<RivalLine, 'name' | 'canRace'>,
+    actions: WatchActions,
+  ): void {
     this.hideCard();
     this.keysUp = false;
     this.race.keys(null);
@@ -403,7 +464,6 @@ export class Hud {
       hull: r.hull,
       hullOf: r.hullOf,
       lightShare: r.speed,
-      secondsLeft: r.secondsLeft > 0 && r.secondsLeft < TUNING.countdown ? r.secondsLeft : null,
     });
     if (this.keysUp && this.isTouched && r.seconds > TUNING.keysStay) {
       this.keysUp = false;
@@ -772,6 +832,9 @@ export class Hud {
         this.roofChoice('Ring camera: up follows', 'ringRoof'),
         this.roofChoice('Free camera: up follows', 'freeRoof'),
         ...forCamera,
+        this.tick('A big world becomes down', this.settings.worldIsDown, (worldIsDown) =>
+          this.change({ worldIsDown }),
+        ),
         this.tick('The stream rushes by at the edge', this.settings.edgeRush, (edgeRush) =>
           this.change({ edgeRush }),
         ),

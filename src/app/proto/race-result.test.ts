@@ -34,7 +34,7 @@ describe('the result of a flight', () => {
   });
 
   it('gives none for a ring missed, for practice, or for a flight that did not arrive', () => {
-    for (const change of [{ gates: 5 }, { isPractice: true }, { outcome: 'towed' as const }])
+    for (const change of [{ gates: 5 }, { isPractice: true }, { outcome: 'wrecked' as const }])
       expect(resultData({ ...ended, report: { ...report, ...change } }).medal).toBeNull();
   });
 

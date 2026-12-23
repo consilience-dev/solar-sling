@@ -9,7 +9,6 @@ const FLIGHT: FlightData = {
   hull: 3,
   hullOf: 4,
   lightShare: 0.78,
-  secondsLeft: null,
 };
 
 const rival = (name: string, color: string, seconds: number, missed = 0): Rival => ({
@@ -81,7 +80,6 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
       isReserve: true,
       seconds: 83.21,
       lightShare: 0.9953,
-      secondsLeft: 11.2,
     },
     (d) => {
       d.notice({ kind: 'hit' });
@@ -100,15 +98,15 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
     rivals: RESULT.rivals.map((r) => ({ ...r, gap: r.gap - 3.7, isBeaten: false })),
     tip: 'A stall before ring 4 leaves you time to turn for ring 5.',
   }),
-  'race-result-towed': land({
-    outcome: 'towed',
-    seconds: 120,
+  'race-result-wrecked': land({
+    outcome: 'wrecked',
+    seconds: 61.4,
     rings: { taken: 2, of: 6 },
     medal: null,
     isBest: false,
     best: null,
     rivals: [],
-    tip: 'Use the kick first and keep the fuel for turning.',
+    tip: 'A stall stops you before a rock. Four hits end the flight.',
   }),
 };
 

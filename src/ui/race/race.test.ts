@@ -22,7 +22,6 @@ const FLIGHT: FlightData = {
   hull: 3,
   hullOf: 4,
   lightShare: 0.78,
-  secondsLeft: null,
 };
 const PILOT = {
   id: 'pilot',
@@ -105,8 +104,8 @@ describe('the words of a race', () => {
     expect(against({ gap: 2, missed: 1 })).toBe('You beat the Pilot: it missed 1 ring.');
     expect(against({ name: 'Your best' })).toBe('You beat your best by 1.3 s.');
     expect(headline({ ...RESULT, against: null })).toBe('Every ring, a full time.');
-    expect(headline({ ...RESULT, outcome: 'towed', rings: { taken: 1, of: 6 } })).toBe(
-      'The tow picked you up after 1 of 6 rings.',
+    expect(headline({ ...RESULT, outcome: 'wrecked', rings: { taken: 1, of: 6 } })).toBe(
+      'The hull gave out after 1 of 6 rings.',
     );
   });
 
@@ -159,10 +158,8 @@ describe('the display of a race', () => {
     expect(text('.race-count')).toBe('3/6');
     expect(text('.race-light')).toBe('78% of light speed');
     expect(mount.querySelectorAll('.race-pips--hull .is-on')).toHaveLength(3);
-    expect(text('.race-tow')).toBe('');
-    await update({ isReserve: true, fuel: 0, secondsLeft: 11.2 });
+    await update({ isReserve: true, fuel: 0 });
     expect(text('.race-fuel')).toBe('reserve');
-    expect(text('.race-tow')).toBe('Tow in 12');
   });
 
   it('counts nothing in free flight', async () => {

@@ -32,7 +32,6 @@ export type Move =
   | 'chain'
   | 'chainLost'
   | 'arrive'
-  | 'tow'
   | 'wreck';
 
 /** The hands of this flight. Old runs may lack what was added since, which then reads as let go. */
@@ -161,7 +160,6 @@ export class FlightRecorder {
     else if (type === 'chainGrow') say('chain', chain);
     else if (type === 'chainBreak') say('chainLost', chain);
     else if (type === 'arrive') say('arrive');
-    else if (type === 'miss') say('tow');
     else if (type === 'wreck') say('wreck');
   }
 }

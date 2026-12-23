@@ -136,7 +136,7 @@ function fly(pilot: momentum.Pilot, aside: [number, number] = [0, 0], seconds = 
     if (s.gliding >= 0) glided.add(s.gliding);
     if (s.fieldPress > 0 || s.bounces > 0) isNear = true;
   }
-  return { s, glided, isNear, isThere: s.outcome === 'arrived' && !s.towed };
+  return { s, glided, isNear, isThere: s.outcome === 'arrived' };
 }
 
 /** A ship already on its way over a surface, with nobody at the engine and the roof held toward `up`. */

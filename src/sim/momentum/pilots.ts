@@ -6,5 +6,7 @@ export {
   handsOffPilot,
   idle,
   type Pilot,
+  type RowMove,
+  rowPilot,
   straightPilot,
 } from '../modes/ring-race/index';

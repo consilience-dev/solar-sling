@@ -1,5 +1,12 @@
-import { makeCorner, makeCourse, makeFirstMap, makeGlideMap, makeRingMap } from '@/gen/momentum';
-import { type ghosts, map, momentum } from '@/sim';
+import {
+  makeCorner,
+  makeCourse,
+  makeFirstMap,
+  makeGlideMap,
+  makeRingMap,
+  makeRow,
+} from '@/gen/momentum';
+import { type ghosts, map, type momentum } from '@/sim';
 import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
 
@@ -32,10 +39,12 @@ export const spentOf = (
 
 /** The number of the open space without rings. */
 export const FREE_FLIGHT = 0;
+/** And of the row of pickups to be met from the side, which is a move to learn and no race either. */
+export const ROW = -1;
 /** The model wants somewhere to arrive. In free flight that is far beyond where anybody can fly, cu. */
 const NOWHERE = 1e6;
 
-/** Nothing to collect and nowhere to arrive: the ship, the rocks and the landmark. */
+/** No rings, so no clock and no race: open space, or the row. */
 export const isFreeFlight = (leg: Readonly<momentum.FlightLeg>): boolean => leg.gates.length === 0;
 
 function openSpace(density: number): momentum.FlightLeg {
@@ -52,10 +61,6 @@ export function keepFresh(s: Flight): void {
   s.w = s.entryW;
 }
 
-/** Seconds until the tow. */
-export const clockFor = (leg: Readonly<momentum.FlightLeg>): number =>
-  isFreeFlight(leg) ? Number.POSITIVE_INFINITY : momentum.FLIGHT_TUNING.clock;
-
 /** The belt course that came first stands here among the ring maps, to compare. */
 const BELTS_AT = 4;
 /** A corner round a star, and hulls to glide on. New ring maps go on after them. */
@@ -65,6 +70,7 @@ export const GLIDE_AT = 8;
 /** By kind. Raise one when what it builds changes, so that a run flown before is known to be older. */
 const VERSIONS: Readonly<Record<string, number>> = {
   open: 1,
+  row: 1,
   mist: 1,
   corner: 2,
   glide: 1,
@@ -88,6 +94,7 @@ export function chooseCourse(number: number, density: number): ghosts.CourseChoi
     options: { density, ...more },
   });
   if (number === FREE_FLIGHT) return choice('open', 1);
+  if (number === ROW) return choice('row', 1);
   if (number === 1) return choice('mist', 1);
   if (number === BELTS_AT) return choice('belts', 1);
   if (number === CORNER_AT) return choice('corner', 1);
@@ -100,6 +107,7 @@ export function buildCourse({ kind, id, options }: ghosts.CourseChoice): momentu
   const seed = Number(id);
   const density = Number(options.density);
   if (kind === 'open') return openSpace(density);
+  if (kind === 'row') return makeRow();
   if (kind === 'mist') return makeFirstMap(seed, density);
   if (kind === 'corner') return makeCorner();
   if (kind === 'glide') return makeGlideMap();

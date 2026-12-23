@@ -245,14 +245,6 @@
     transform: translateY(calc(-8 * var(--u)));
   }
 }
-.race-tow {
-  padding: var(--s-1) var(--s-4);
-  color: var(--c-accent);
-  font-size: var(--fs-28);
-  font-style: italic;
-  font-weight: 800;
-  line-height: 1.15;
-}
 .race-prompt {
   position: absolute;
   /* Under the boost dots, which the view draws below the ship. */
