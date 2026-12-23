@@ -40,6 +40,7 @@ describe('makeCourse', () => {
     for (const seed of SEEDS) {
       const { gates, rocks, wisps, orbs } = makeCourse(seed, 2);
       expect(gates.map((g) => g.z)).toEqual([900, 2700, 4700]);
+      expect(gates.map((g) => g.radius)).toEqual([70, 55, 45]);
       expect(gates[0]!.x * gates[1]!.x).toBeLessThan(0);
       expect(gates[0]!.x * gates[2]!.x).toBeGreaterThan(0);
       expect(gates[1]!.y).toBeLessThan(gates[2]!.y);
