@@ -377,6 +377,33 @@ describe('leaving', () => {
     expect(s.outcome).toBeNull();
   });
 
+  it('losing the last hull pip wins over leaving, docking and collecting on the same tick', () => {
+    // The ship starts one tick from overheating, on its last pip.
+    const oven = { heat: { radius: 295, rate: 1 } };
+    const doomed = (rest: Partial<SystemSpec>, x: number) => {
+      const s = place(launch(arena(oven, rest)), x, 0, Math.PI / 2, 1);
+      s.res.hull = 1;
+      s.heat = 1 - 1e-6;
+      return s;
+    };
+    const leaving = doomed({ radius: 200 }, 199.9);
+    const docking = doomed({ dock: { body: 0, radius: 50, maxRelBeta: 1, holdSeconds: DT } }, 10);
+    const pickup = {
+      id: 0,
+      kind: 'hull',
+      amount: 1,
+      body: -1,
+      r: 10,
+      angle0: 0,
+      angVel: 0,
+    } as const;
+    const collecting = doomed({ pickups: [pickup] }, 10);
+    for (const s of [leaving, docking, collecting]) {
+      expect(fly(s, 1).map((l) => l.event.type)).toEqual(['damage', 'death']);
+      expect([s.outcome, s.mode, s.res.hull]).toEqual(['destroyed', ShipMode.Dead, 0]);
+    }
+  });
+
   it('has no result before the stage ends', () => {
     expect(() => result(launch(arena()))).toThrow('before the stage ended');
   });
