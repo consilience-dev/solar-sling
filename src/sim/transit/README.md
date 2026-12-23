@@ -39,6 +39,7 @@ const stage = transitSim.result(s); // throws while the stage is still running
 | `motion.ts`   | speed bookkeeping, force fields, tether, boost                                                |
 | `damage.ts`   | collisions, heat, the five hazards                                                            |
 | `collect.ts`  | pickups, scoop bands, docking                                                                 |
+| `mods.ts`     | what perks change: Whipcrack, Ricochet Plating, Afterburner, Solar Sail, Gravity Surfer       |
 | `v7.ts`       | contracts v7 fields that are not in `src/contracts` yet                                       |
 | `predict.ts`  | free-flight prediction                                                                        |
 | `state.ts`    | create, clone, copyInto, result, hash                                                         |
@@ -54,6 +55,9 @@ const stage = transitSim.result(s); // throws while the stage is still running
 | `_flareHit`                 | 1 once a flare event has hit; events of all flare hazards in a row    |
 | `_scoopTicks`, `_scoopGain` | per body: length of the open scoop window and the amount gained in it |
 | `_windCut`                  | part of `windUp` that the `maxW` limit cut off                        |
+| `_ricochets`                | free bounces left (Ricochet Plating)                                  |
+| `_pullTimer`                | seconds the line is still being pulled in (Afterburner)               |
+| `_surfBody`, `_surfDepth`   | ring being crossed without a grab, and how deep (Gravity Surfer)      |
 | `_pMin`, `_pMax`            | sinh of the rapidity floor and cap                                    |
 
 `copyInto` and `hash` list the fields by hand. A test fails if `copyInto` misses one.

@@ -249,18 +249,31 @@ describe('strings', () => {
   it('has enough perks, facts, endings and tutorial prompts', () => {
     // The perks listed in 07-economy-and-difficulty §4.
     expect(PERKS.map((p) => p.id).sort()).toEqual([
+      'afterburner',
       'bumperCar',
       'coldFusion',
+      'coldLine',
+      'cometTail',
+      'doubleDodge',
+      'flywheel',
       'gourmet',
+      'gravitySurfer',
       'haggler',
       'heatSink',
       'leftovers',
+      'longLine',
       'magnetBoots',
       'oneMoreLine',
+      'ricochetPlating',
       'scanner',
       'secondBreakfast',
+      'secondHelping',
+      'solarSail',
       'tailwind',
       'tipJar',
+      'whipcrack',
+      'winchMotor',
+      'wreckingBall',
     ]);
     expect(LOADING_FACTS).toHaveLength(20);
     for (const ending of Object.values(ENDINGS))

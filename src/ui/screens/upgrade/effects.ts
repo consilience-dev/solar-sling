@@ -129,6 +129,19 @@ export const PERK_GAINS: Record<string, string> = {
   gourmet: 'Snack pickups +25%',
   tailwind: '+0.02 speed on every entry',
   haggler: 'Upgrades −20%',
+  whipcrack: 'Perfect release: +25% of the wind-up',
+  winchMotor: 'Reel in 40% faster',
+  flywheel: 'Wind-up +30%, swings 15% shorter',
+  afterburner: 'Swing boosts pull the line in 25%',
+  ricochetPlating: '1 free bounce per system',
+  solarSail: 'Flares give +0.08 speed, not damage',
+  gravitySurfer: 'Up to +0.04 speed per close pass',
+  longLine: 'Anchor reach +20%, reel −20%',
+  coldLine: 'Swings last 360° longer',
+  cometTail: 'Pickup reach ×4 in flow',
+  doubleDodge: '2 dodges before the cooldown',
+  wreckingBall: '+0.03 speed per rock, boost every 3rd',
+  secondHelping: '+1 hull from every snack',
 };
 
 const { supplies } = TUNING;
