@@ -143,4 +143,19 @@ const lowTier: ShotDef = {
   },
 };
 
-export default [placeholders, debugTransit, debugCruise, lowTier];
+/** A Retina display: twice the canvas pixels, the world at the same size, lines sharper, glow equally wide. */
+const fineDisplay: ShotDef = {
+  id: 'core-fine-display',
+  expect: { minLuma: 0.01, maxLuma: 0.4, minCoverage: 0.9, maxClipped: 0.1 },
+  async setup(shot) {
+    const game = await gameRenderer(shot);
+    game.resize(shot.width / 2, shot.height / 2, 2);
+    game.setMode('transit');
+    await game.transit.load(SAMPLE_SYSTEM);
+    const state = { t: 3, x: -34, y: -48 } as TransitState;
+    game.transit.update(state, state, FRAME, [], null, new Float32Array(0), 0);
+    game.render(FRAME);
+  },
+};
+
+export default [placeholders, debugTransit, debugCruise, lowTier, fineDisplay];

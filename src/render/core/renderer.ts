@@ -3,9 +3,9 @@ import type { FrameInfo, GameMode, GameRenderer, QualitySettings, RenderStats } 
 import '../bodies/all';
 import { PostChain } from '../post/chain';
 import { defaultPostParams, type PostParams } from '../post/params';
+import { AutoQuality } from './autoQuality';
 import { createRenderContext } from './context';
 import { createDebugCruiseView, createDebugTransitView } from './debugViews';
-import { DynamicResolution } from './dynamicResolution';
 import { GpuTimer } from './gpuTimer';
 import { TIERS } from './quality';
 import type { RenderContext } from './types';
@@ -40,7 +40,9 @@ class SceneRenderer implements GameRenderer {
   private cruiseView: CruiseSceneView | null = null;
   private readonly transitPost = defaultPostParams();
   private readonly cruisePost = defaultPostParams();
-  private readonly resolution = new DynamicResolution(1, 1);
+  private readonly auto = new AutoQuality();
+  /** What the player asked for. The context holds what is drawn, which can be lower. */
+  private chosen: QualitySettings | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private css = { width: 1, height: 1, dpr: 1 };
   private modeBlend = 0;
@@ -71,7 +73,7 @@ class SceneRenderer implements GameRenderer {
     this.timer = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
     canvas.addEventListener('webglcontextlost', this.onLost);
     canvas.addEventListener('webglcontextrestored', this.onRestored);
-    this.useTier(quality);
+    this.choose(quality);
     this.css = { width: canvas.clientWidth, height: canvas.clientHeight, dpr: 1 };
     const { transit, cruise } = this.options.debugViews
       ? { transit: null, cruise: null }
@@ -91,13 +93,12 @@ class SceneRenderer implements GameRenderer {
   }
 
   setQuality(quality: QualitySettings): void {
-    const { context } = this;
-    if (!context) return;
-    const previous = { ...context.quality };
-    // Views hold on to this object, so it is updated in place.
-    Object.assign(context.quality, quality);
-    if (previous.tier !== quality.tier || previous.resolutionScale !== quality.resolutionScale)
-      this.useTier(quality);
+    if (!this.context) return;
+    const { chosen } = this;
+    if (chosen?.tier !== quality.tier || chosen.resolutionScale !== quality.resolutionScale)
+      this.choose(quality);
+    this.chosen = { ...quality };
+    this.applyQuality();
     // Filters may have been switched, and a final filter can choose the world size.
     this.applySize();
   }
@@ -120,10 +121,13 @@ class SceneRenderer implements GameRenderer {
   }
 
   render(frame: FrameInfo): void {
-    const { context, chain } = this;
-    if (!context || !chain || this.lost) return;
+    const { context } = this;
+    if (!context || this.lost) return;
     const start = performance.now();
+    // This can replace the chain.
     this.trackTime(frame.dt * 1000);
+    const { chain } = this;
+    if (!chain) return;
     const view: SceneSource = this.showsCruise ? this.cruise : this.transit;
     context.shared.uTime.value = frame.time;
     context.renderer.info.reset();
@@ -147,7 +151,7 @@ class SceneRenderer implements GameRenderer {
       gpuMs: this.timer?.ms ?? null,
       drawCalls: info?.calls ?? 0,
       triangles: info?.triangles ?? 0,
-      resolutionScale: this.resolution.scale,
+      resolutionScale: this.auto.scale,
     };
   }
 
@@ -189,9 +193,22 @@ class SceneRenderer implements GameRenderer {
     };
   }
 
-  private useTier(quality: QualitySettings): void {
-    const { min, max } = TIERS[quality.tier].resolution;
-    this.resolution.setRange(min, max, quality.resolutionScale);
+  private choose(quality: QualitySettings): void {
+    this.chosen = { ...quality };
+    this.auto.choose(quality.tier, quality.resolutionScale);
+    this.applyQuality();
+    this.rebuildChain();
+  }
+
+  /** Views hold on to the context's quality object, so it is updated in place. */
+  private applyQuality(): void {
+    const { tier, isLowered } = this.auto;
+    const chosen = this.chosen!;
+    const painterly = chosen.painterly && !(isLowered && tier === 'low');
+    Object.assign(this.context!.quality, chosen, { tier, painterly });
+  }
+
+  private rebuildChain(): void {
     if (this.lost) return;
     this.chain?.dispose();
     this.chain = new PostChain(this.context!);
@@ -202,14 +219,14 @@ class SceneRenderer implements GameRenderer {
     if (!context || !chain) return;
     const tier = TIERS[context.quality.tier];
     const canvasDpr = Math.min(css.dpr, tier.maxCanvasDpr);
-    const worldDpr = Math.min(css.dpr, tier.maxWorldDpr) * this.resolution.scale;
+    const worldDpr = Math.min(css.dpr, tier.maxWorldDpr) * this.auto.scale;
     const width = Math.max(1, Math.round(css.width * canvasDpr));
     const height = Math.max(1, Math.round(css.height * canvasDpr));
     // Assigning a canvas size clears it, so skip that when only the internal scale moved.
     const { domElement } = context.renderer;
     if (domElement.width !== width || domElement.height !== height)
       context.renderer.setSize(width, height, false);
-    chain.setSize(css.width * worldDpr, css.height * worldDpr, width, height);
+    chain.setSize(css.width * worldDpr, css.height * worldDpr, width, height, canvasDpr);
     const aspect = css.width / Math.max(1, css.height);
     this.transitView?.resize?.(aspect, height);
     this.cruiseView?.resize?.(aspect, height);
@@ -219,7 +236,13 @@ class SceneRenderer implements GameRenderer {
     if (ms <= 0) return;
     this.frameMs = this.frameMs === 0 ? ms : this.frameMs + TUNING.statsBlend * (ms - this.frameMs);
     if (this.options.dynamicResolution === false || document.hidden) return;
-    if (this.resolution.update(ms, this.timer?.ms ?? null)) this.applySize();
+    const change = this.auto.update(ms, this.timer?.ms ?? null);
+    if (change === 'none') return;
+    if (change === 'tier') {
+      this.applyQuality();
+      this.rebuildChain();
+    }
+    this.applySize();
   }
 
   private readonly onLost = () => {
