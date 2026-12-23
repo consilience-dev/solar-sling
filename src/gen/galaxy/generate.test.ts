@@ -6,8 +6,15 @@ import { atan2 } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
 import { BEFORE_PLAYTEST } from '@/sim/before-playtest';
 import { runConfig } from './fixtures';
-import { ARCHETYPE_TABLE, generateMap, mapToAscii, outEdges, REGION_WEIGHTS } from './index';
-import { regionOfRadius } from './tables';
+import {
+  ARCHETYPE_TABLE,
+  firstRunBalance,
+  generateMap,
+  mapToAscii,
+  outEdges,
+  REGION_WEIGHTS,
+} from './index';
+import { HEADLINE, regionOfRadius } from './tables';
 
 const SEEDS = Array.from({ length: 500 }, (_, i) => derive(2026, 'galaxy-test', i));
 const FULL = SEEDS.map((seed) => generateMap(runConfig(seed), DEFAULT_BALANCE));
@@ -23,6 +30,41 @@ const handOf = (row: MapNode[]): string =>
     .map((n) => n.archetype)
     .sort()
     .join();
+
+describe('a first run', () => {
+  const FIRST = SEEDS.map((seed) =>
+    generateMap(runConfig(seed, 'snack'), firstRunBalance(DEFAULT_BALANCE)),
+  );
+
+  it('is home, one stop with a signature, one fast stop against one safe one, and the Diner', () => {
+    for (const map of FIRST) {
+      const [home, second, third, last] = rowsOf(map);
+      expect(map.layers).toHaveLength(4);
+      expect(home!.map((n) => n.archetype)).toEqual(['sunlike']);
+      expect(second).toHaveLength(1);
+      expect(['binary', 'hotJupiter']).toContain(second![0]!.archetype);
+      expect(third!.map((n) => HEADLINE[n.archetype]).sort()).toEqual(['fast', 'safe']);
+      expect(last!.map((n) => n.archetype)).toEqual(['sgrA']);
+      expect(outEdges(map, second![0]!.id)).toHaveLength(2);
+    }
+  });
+
+  it('draws every option, and puts the fast stop on either side', () => {
+    const seen = new Set(FIRST.flatMap((map) => map.nodes.map((n) => n.archetype)));
+    expect([...seen].sort()).toEqual([
+      'binary',
+      'hotJupiter',
+      'outpost',
+      'pulsar',
+      'redGiant',
+      'sgrA',
+      'sunlike',
+    ]);
+    const west = FIRST.filter((map) => rowsOf(map)[2]![0]!.archetype === 'pulsar').length;
+    expect(west / FIRST.length).toBeGreaterThan(0.4);
+    expect(west / FIRST.length).toBeLessThan(0.6);
+  });
+});
 
 describe('layers', () => {
   it('has 9 or 5 disk layers, then CMZ, nuclear cluster and one Sgr A*', () => {
@@ -132,38 +174,47 @@ describe('candidates', () => {
   });
 
   it('follows the region weights within sampling error', () => {
-    // Chance that three draws without replacement include `target`.
+    // Chance that three draws without replacement include `target`, among the hands that offer a choice:
+    // a hand with a single headline can never be linked, so it is always drawn again.
     const inclusion = (region: RegionId, target: ArchetypeId): number => {
       const entries = Object.entries(REGION_WEIGHTS[region]) as Array<[ArchetypeId, number]>;
-      const walk = (left: typeof entries, draws: number): number => {
+      let kept = 0;
+      let withTarget = 0;
+      const walk = (left: typeof entries, hand: ArchetypeId[], p: number): void => {
+        if (hand.length === 3) {
+          if (new Set(hand.map((id) => HEADLINE[id])).size < 2) return;
+          kept += p;
+          if (hand.includes(target)) withTarget += p;
+          return;
+        }
         const total = left.reduce((sum, [, w]) => sum + w, 0);
-        return left.reduce((sum, [id, w]) => {
-          if (id === target) return sum + w / total;
-          if (draws === 1) return sum;
-          return (
-            sum +
-            (w / total) *
-              walk(
-                left.filter(([other]) => other !== id),
-                draws - 1,
-              )
+        for (const [id, w] of left) {
+          walk(
+            left.filter(([other]) => other !== id),
+            [...hand, id],
+            (p * w) / total,
           );
-        }, 0);
+        }
       };
-      return walk(entries, 3);
+      walk(entries, [], 1);
+      return withTarget / kept;
     };
-    // Layers past the gentle rule, one per region. The no-repeat rule shifts these by well under 1%.
-    for (const [layer, region] of [
-      [5, 'scutumArm'],
-      [7, 'normaArm'],
-      [8, 'bulge'],
-      [9, 'cmz'],
+    // Layers past the gentle rule, one per region. In the disk the link rules shift these by under 4%.
+    // Every system before the CMZ links to all of it, so there a hand also has to suit all of them. Over
+    // 6,000 maps that moves clusters from 73% to 65% and blue giants from 80% to 85%, hence the 0.1.
+    for (const [layer, region, shift] of [
+      [5, 'scutumArm', 0],
+      [7, 'normaArm', 0],
+      [8, 'bulge', 0],
+      [9, 'cmz', 0.1],
     ] as const) {
       for (const id of Object.keys(REGION_WEIGHTS[region]) as ArchetypeId[]) {
         const hits = FULL.filter((map) => rowsOf(map)[layer]!.some((n) => n.archetype === id));
         const p = inclusion(region, id);
         const sigma = Math.sqrt((p * (1 - p)) / FULL.length);
-        expect(Math.abs(hits.length / FULL.length - p), `${region} ${id}`).toBeLessThan(4 * sigma);
+        expect(Math.abs(hits.length / FULL.length - p), `${region} ${id}`).toBeLessThan(
+          shift + 4 * sigma,
+        );
       }
     }
   });
@@ -198,6 +249,16 @@ describe('edges', () => {
     for (const map of ALL) {
       for (const e of map.edges) {
         expect(map.nodes[e.to]!.archetype).not.toBe(map.nodes[e.from]!.archetype);
+      }
+    }
+  });
+
+  it('gives every fork at least two reasons to choose, fast, safe or rich', () => {
+    for (const map of ALL) {
+      for (const node of map.nodes) {
+        const reasons = outEdges(map, node.id).map((e) => HEADLINE[map.nodes[e.to]!.archetype]);
+        if (reasons.length > 1)
+          expect(new Set(reasons).size, map.seed + node.name).toBeGreaterThan(1);
       }
     }
   });

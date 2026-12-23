@@ -6,9 +6,18 @@ import { atan2, clamp } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
 import { FINALE_NAME, HOME_NAME, runNamer } from './names';
 import { layerCount, legTable, parW } from './run-math';
-import { ARCHETYPE_TABLE, previewOf, REGION_WEIGHTS, regionOfRadius } from './tables';
+import {
+  ARCHETYPE_TABLE,
+  FIRST_RUN,
+  HEADLINE,
+  previewOf,
+  REGION_WEIGHTS,
+  regionOfRadius,
+} from './tables';
 
 const TUNING = {
+  /** Home. The three core layers follow it, as in every run. */
+  firstRunDiskLayers: 1,
   /** Layers 1 to this one always offer a system of at most `gentleRisk`. */
   lastGentleLayer: 4,
   gentleRisk: 2,
@@ -35,6 +44,15 @@ const TUNING = {
 export interface GenerateOptions {
   nameOf?: (rng: Rng, archetype: ArchetypeId) => string;
 }
+
+/**
+ * The balance of a first run: a snack run cut down to three systems and the Diner. Pass it to everything
+ * that takes a balance, so that map, par curve and leg lengths agree.
+ */
+export const firstRunBalance = (balance: BalanceConfig): BalanceConfig => ({
+  ...balance,
+  run: { ...balance.run, diskLayersSnack: TUNING.firstRunDiskLayers },
+});
 
 export const outEdges = (map: GalaxyMap, nodeId: number): MapEdge[] =>
   map.edges.filter((edge) => edge.from === nodeId);
@@ -95,9 +113,17 @@ const byGap = (a: Stop, to: readonly Stop[]): Stop[] =>
 const alwaysChanges = (from: readonly Stop[], routes: readonly Stop[][]): boolean =>
   routes.every((r, i) => r.every((b) => b.archetype !== from[i]!.archetype));
 
+/** True when every fork offers at least two reasons to choose: fast, safe or rich. */
+const alwaysDiffers = (routes: readonly Stop[][]): boolean =>
+  routes.every((r) => r.length < 2 || new Set(r.map((b) => HEADLINE[b.archetype])).size > 1);
+
+const isGood = (from: readonly Stop[], routes: readonly Stop[][]): boolean =>
+  alwaysChanges(from, routes) && alwaysDiffers(routes);
+
 /**
  * Targets per source: the two or three nearest, with every target reached at least once. Null when the
- * arrangement does not allow that, or would lead to the same kind of system twice in a row.
+ * arrangement does not allow that, leads to the same kind of system twice in a row, or has a fork
+ * without a real choice.
  */
 function linkNearest(rng: Rng, from: readonly Stop[], to: readonly Stop[]): Stop[][] | null {
   const nearest = from.map((a) => byGap(a, to));
@@ -114,7 +140,7 @@ function linkNearest(rng: Rng, from: readonly Stop[], to: readonly Stop[]): Stop
     );
     routes[closest]!.push(target);
   }
-  return alwaysChanges(from, routes) ? routes : null;
+  return isGood(from, routes) ? routes : null;
 }
 
 /**
@@ -126,7 +152,7 @@ function linkAll(from: readonly Stop[], to: readonly Stop[]): Stop[][] | null {
     const all = byGap(a, to);
     return all.at(-1)!.archetype === a.archetype ? all.slice(0, -1) : all;
   });
-  return alwaysChanges(from, routes) ? routes : null;
+  return isGood(from, routes) ? routes : null;
 }
 
 function bearingBetween(from: MapNode, to: MapNode): number {
@@ -162,6 +188,7 @@ export function generateMap(
   const table = legTable(layerTotal, balance);
   const finale = layerTotal - 1;
   const cmz = finale - 2;
+  const isFirstRun = layerTotal === FIRST_RUN.length;
   const stream = (...labels: Array<string | number>): Rng =>
     makeRng(derive(seed, 'galaxy', ...labels));
 
@@ -200,7 +227,10 @@ export function generateMap(
     let routes: number[][] | null = layer === 0 ? [] : null;
     const from = (layers[layer - 1] ?? []).map((id) => nodes[id]!);
     for (let i = 0; i < TUNING.drawTries && routes === null; i++) {
-      if (layer < finale) {
+      if (isFirstRun) {
+        hand = rng.shuffle(FIRST_RUN[layer]!.map((options) => rng.pick(options)));
+        laterals = spreadLaterals(rng, hand.length);
+      } else if (layer < finale) {
         const barred = layer === 1 ? TUNING.notFirst : [];
         const count = balance.run.candidatesPerLayer;
         hand = drawCandidates(rng, region, count, needsGentle, previous, barred);
