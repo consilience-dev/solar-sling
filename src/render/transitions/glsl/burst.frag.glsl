@@ -22,10 +22,13 @@ void main() {
   float front = 0.92 * (1.0 - exp(-2.2 * uAge));
   vec2 dir = vP / max(r, 1e-3);
   float torn = noise(dir * 3.0 + 7.0) * 0.6 + noise(dir * 9.0 + 2.0) * 0.4;
-  float d = (r - front * (0.95 + 0.04 * torn)) / (0.012 + 0.035 * front);
+  // Brushed along the front: strokes that wander in and out of it and break off.
+  float wander = noise(vP * 7.0 + 31.0) * 0.6 + noise(vP * 17.0) * 0.4;
+  float stroke = noise(vec2(noise(dir * 5.0) * 4.0 + noise(dir * 2.0 + 5.0) * 6.0, (r + 0.05 * wander) * 55.0));
+  float d = (r - front * (0.82 + 0.06 * torn + 0.12 * wander)) / (0.012 + 0.045 * front);
   // Sharp outside, trailing off inside.
   d *= d > 0.0 ? 2.5 : 0.7;
-  float ring = exp(-d * d) * (0.35 + 0.9 * torn) * exp(-2.6 * uAge);
+  float ring = exp(-d * d) * smoothstep(0.2, 0.75, torn * 0.6 + wander * 0.4) * (0.3 + 1.4 * smoothstep(0.3, 0.7, stroke)) * exp(-2.6 * uAge);
   float smoke = noise(vP * 5.0 / (0.3 + front) + 11.0) * 0.6 + noise(vP * 12.0 / (0.3 + front)) * 0.4;
   float ball = smoothstep(front * 0.75, 0.0, r) * smoothstep(0.25, 0.8, smoke) * exp(-1.6 * uAge);
   float core = exp(-r * r * 90.0) * exp(-5.0 * uAge);

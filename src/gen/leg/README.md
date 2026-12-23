@@ -18,7 +18,7 @@ const leg = generateLeg(map, fromNode, { balance }); // same map and node, same 
 2. `destinations.ts` places one destination per onward route, with its three approach rings.
 3. `build.ts` lays out up to 7 **landmarks** (nebula, asteroid field, rogue planet, wreck, pulsar). Every direct route crosses two of them, and the rest are detours.
    - Each landmark has a **gap**: a lane 3 (tier 0) to 2.5 (tier 1) dodge distances wide, marked with wisps, that no hazard ever closes. At least two drifting rocks **cross** it while a par ship is inside, each small enough for one dodge, so the lane has to be flown too. The two gaps of a route are 2 to 4 dodge distances out of line. The gap lies beside the direct route, and rocks lie on it, so flying straight at the target hurts.
-   - A ship that never steers hits a rock on nearly every leg, but no straight way meets more than three (two on the first leg of a run).
+   - A ship that never steers hits a rock on nearly every leg, but no straight way meets more than three. On the first leg of a run it is two at most, burning clouds included, and no big body, so no Spicy run ends there.
    - Lone planets with a flyby ring stand beside the routes, at least two per leg.
    - One piece of exotic matter lies in a field, off its gap and among drifting rocks. Half of the legs have one snack pod, guarded the same way. A bloom, boost charges and scrap lie off the gaps too, often guarded.
    - `rhythm.ts` finds stretches of a route with nothing to do for more than 1.9 s, and crossing rocks or pads fill them.

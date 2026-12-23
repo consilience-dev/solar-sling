@@ -108,6 +108,29 @@ async function playByHand(page, url) {
     .last()
     .click();
   assert.equal(await mode(), 'title');
+  await startByHand(page, url);
+  const before = await page.evaluate(() => window.__sling.state());
+  await page.keyboard.down('KeyD');
+  // Counted in game time: without a GPU a single frame can take longer than any fixed wait. The count
+  // starts once the key is down, because on a slow machine the game flies on while the press is on its way.
+  const pressed = await page.evaluate(() => window.__sling.state().transit.t);
+  await page.waitForFunction((from) => window.__sling.state().transit.t > from + 0.2, pressed);
+  await page.keyboard.up('KeyD');
+  const after = await page.evaluate(() => window.__sling.state());
+  assert.ok(after.transit.x > before.transit.x, 'D steers to the right');
+  // A slow machine holds D for so long that the ship misses the first world, so the guide gets its own start.
+  await page.evaluate(() => localStorage.clear());
+  await startByHand(page, url);
+  await followTheGuide(page);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+  const held = await page.evaluate(() => window.__sling.state().transit.t);
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => window.__sling.state().transit.t), held, 'Escape pauses');
+}
+
+/** A new player's first start, as far as the first moment of play. */
+async function startByHand(page, url) {
   // From here on the real galaxy, whose home system is the one the lesson is made for.
   await fontsLoaded(page);
   await page.goto(url);
@@ -120,22 +143,6 @@ async function playByHand(page, url) {
   await page.getByRole('button', { name: 'Go', exact: true }).click();
   // A new player enters through the centre lane without being asked.
   await page.waitForFunction(() => window.__sling.state().transit?.t > 0.1);
-  const before = await page.evaluate(() => window.__sling.state());
-  await page.keyboard.down('KeyD');
-  // Counted in game time: without a GPU a single frame can take longer than any fixed wait. The count
-  // starts once the key is down, because on a slow machine the game flies on while the press is on its way.
-  const pressed = await page.evaluate(() => window.__sling.state().transit.t);
-  // A short press, or the ship would miss the first world.
-  await page.waitForFunction((from) => window.__sling.state().transit.t > from + 0.2, pressed);
-  await page.keyboard.up('KeyD');
-  const after = await page.evaluate(() => window.__sling.state());
-  assert.ok(after.transit.x > before.transit.x, 'D steers to the right');
-  await followTheGuide(page);
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(100);
-  const held = await page.evaluate(() => window.__sling.state().transit.t);
-  await page.waitForTimeout(200);
-  assert.equal(await page.evaluate(() => window.__sling.state().transit.t), held, 'Escape pauses');
 }
 
 /** The first three stops of the guide, answered as a new player would. */
@@ -153,10 +160,12 @@ async function followTheGuide(page) {
   await page.waitForTimeout(600);
   await page.keyboard.up('Space');
   await stop('This is the goal');
-  await page.waitForTimeout(600);
   const { t: read } = await transit();
-  await page.keyboard.press('Enter');
-  await page.waitForFunction((from) => window.__sling.state().transit.t > from, read);
+  // A press right after the text appears does not count, and on a slow machine that moment is long.
+  while ((await transit()).t === read) {
+    await page.waitForTimeout(600);
+    await page.keyboard.press('Enter');
+  }
 }
 
 /** Reloads in mid-flight: the run must still be there, for the price of a tow. */

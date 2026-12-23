@@ -144,8 +144,8 @@
   gap: var(--s-3);
   font-weight: 750;
 }
-.award .medal {
-  filter: none;
+.award .stage-stars {
+  font-size: var(--fs-20);
 }
 /* On paper, icons keep their hue but darken enough to be seen. */
 :is(.stage-report, .stage, .offer-card) .ui-icon {
@@ -354,8 +354,13 @@
 .offer-card[aria-disabled] {
   cursor: default;
 }
+/* Taken: tucked in under the row, with all its colours. */
+.offer-page .offer-card[data-sold] {
+  --lean: -2.4deg;
+  transform: translateY(calc(10 * var(--u))) scale(0.95) rotate(var(--lean));
+}
 /* Out of reach: the paper lies in the shade, the picture keeps its colours. */
-.offer-card[aria-disabled]::before {
+.offer-card[aria-disabled]:not([data-sold])::before {
   filter: brightness(0.84) saturate(0.75);
 }
 .offer-card[aria-disabled] .offer-note,
@@ -696,7 +701,7 @@
     display: grid;
     grid-template-columns: repeat(3, auto);
     justify-content: space-between;
-    padding: 5px 20px 7px;
+    padding: 2px 20px 4px;
   }
   /* Short, so that a third ticket shows without scrolling. */
   .stage > :nth-child(2),
@@ -706,14 +711,16 @@
   .stage-report {
     display: block;
   }
+  .stage dd {
+    font-size: 14px;
+  }
+  .award .stage-stars {
+    font-size: 16px;
+  }
   .award {
-    padding: 4px 20px;
+    padding: 2px 20px;
     border-right: 0;
     border-bottom: 2px dashed rgba(29, 22, 66, 0.35);
-  }
-  .award .medal {
-    width: 30px;
-    min-width: 0;
   }
   .award p {
     display: flex;

@@ -35,8 +35,8 @@ import { Wreck } from './wreck';
 /** Heights are the picture height at the subject in ship radii or, for places, in their own radii. */
 const TUNING = {
   dock: {
-    lens: 0.4,
-    pitch: 1.24,
+    lens: 0.58,
+    pitch: 1.4,
     height: 7.5,
     /** Seconds to leave the map view, for the ship to reach the mat, and of the orbit slowing down. */
     leave: 3.2,
@@ -51,7 +51,7 @@ const TUNING = {
     mat: 1.75,
     matLift: 0.12,
     /** The station sits this far below the middle, in picture heights, to leave the sky for the hole and the text. */
-    low: 0.14,
+    low: 0.19,
   },
   swallowed: { seconds: 3.4, height: 0.4, pitch: 0.95, lens: 0.5 },
   destroyed: { lens: 0.42, pitch: 1.12, near: 6, far: 19, reach: 1.7, leave: 0.45, turn: 0.1 },

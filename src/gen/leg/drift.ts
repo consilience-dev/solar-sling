@@ -78,3 +78,10 @@ export function hitTime(h: CruiseHazard, way: Vec3, speed: number, margin = 0): 
   // A near miss counts as a touch at the closest point.
   return along - Math.sqrt(Math.max(0, reach * reach - apart2) / dot(u, u));
 }
+
+/** When a ship that flies straight along `way` is in the middle of a cloud, s. Null when it misses it. */
+export function crossTime(cloud: CruiseHazard, way: Vec3, speed: number): number | null {
+  const along = dot(cloud, way);
+  const isMissed = along <= 0 || dot(cloud, cloud) - along * along >= cloud.radius * cloud.radius;
+  return isMissed ? null : along / speed;
+}

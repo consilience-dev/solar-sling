@@ -6,7 +6,7 @@ import { CREW, DIFFICULTIES, ENDINGS, fill, RUN_LENGTHS, UI } from '@/content';
 import { DEFAULT_BALANCE, type GalaxyMap, type RunState } from '@/contracts';
 import { cosh, tanh } from '@/core';
 import { Button, Panel, Screen } from '../../components/controls';
-import { MEDAL_NAMES, type Medal, MedalIcon, MedalStar } from '../../components/medal';
+import { MEDAL_NAMES, type Medal, MedalStar, StageStars } from '../../components/medal';
 import { useStore } from '../../context';
 import { formatBeta, formatDw, formatGamma, formatInt, formatLy, formatStock } from '../../format';
 import { Backdrop } from '../../paint/backdrop';
@@ -140,7 +140,7 @@ function Medals({ run }: { run: RunState }) {
       <span class="receipt-medals">
         {won.map(({ medal, n }) => (
           <span key={medal}>
-            <MedalIcon medal={medal} />
+            <StageStars medal={medal} />
             <span class="ui-sr">{MEDAL_NAMES[medal]}</span>×{n}
           </span>
         ))}
