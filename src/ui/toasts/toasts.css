@@ -1,0 +1,110 @@
+.toasts {
+  position: absolute;
+  top: calc(var(--edge-y) + 92 * var(--u) + 8px);
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+  width: max-content;
+  max-width: min(92vw, calc(460 * var(--u) + 60px));
+  transform: translateX(-50%);
+}
+.toast {
+  --tone: var(--c-anchor);
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: 100%;
+  padding: var(--s-1) var(--s-4);
+  min-height: calc(34 * var(--u));
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--tone) 65%, transparent),
+    0 0 calc(16 * var(--u)) color-mix(in srgb, var(--tone) 22%, transparent);
+  font-size: var(--fs-16);
+  font-weight: 600;
+  animation: toast-in var(--t-med) cubic-bezier(0.2, 1.3, 0.5, 1);
+}
+.toast--good {
+  --tone: var(--c-gain);
+}
+.toast--bad {
+  --tone: var(--c-loss);
+}
+.toast--warning {
+  --tone: var(--c-hazard);
+}
+.toast .ui-icon {
+  display: block;
+  width: calc(var(--fs-16) * 1.15);
+  height: calc(var(--fs-16) * 1.15);
+  flex: none;
+  color: inherit;
+}
+.toast--sling .ui-icon,
+.toast--warning .ui-icon {
+  color: var(--tone);
+}
+.toast-detail {
+  font-weight: 700;
+}
+.toast--good .toast-detail {
+  color: var(--c-gain);
+}
+.toast--bad .toast-detail {
+  color: var(--c-loss-text);
+}
+.toast--warning .toast-detail {
+  color: var(--c-hazard-text);
+}
+.toast--sling {
+  font-size: var(--fs-20);
+}
+.toast--sling .toast-text {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+.toast--crew {
+  --tone: var(--c-text-2);
+  border-radius: var(--r-lg);
+  padding: var(--s-2) var(--s-4) var(--s-2) var(--s-2);
+  font-weight: 500;
+}
+.toast-speaker {
+  margin-right: 0.5em;
+}
+.toast-portrait {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: max(26px, calc(34 * var(--u)));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: #14102c;
+  font-family: var(--font-display);
+  font-weight: 800;
+}
+.toast-portrait--pilot {
+  background: #8ff0b8;
+}
+.toast-portrait--navigator {
+  background: #c9a8ff;
+}
+.toast-portrait--hungry {
+  background: #ffb27a;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-10 * var(--u))) scale(0.94);
+  }
+}
+
+/* Below the speed and name panels, which stack on narrow screens. */
+@media (max-width: 699px) {
+  .toasts {
+    top: calc(var(--edge-y) + 132px);
+  }
+}
