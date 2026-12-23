@@ -1,10 +1,11 @@
 import './tutorial.css';
 import { useCallback } from 'preact/hooks';
 import { HINT_LINES, type HintId, LESSON_LINES, LESSON_NOTES, type TutorialLine } from '@/content';
+import { CrewFace } from '../components/crew';
 import { useStore } from '../context';
 import { CONTROL_KEYS, type Device, SKIP_KEY, useDevice } from './device';
 import type { Prompt, TutorialStore } from './model';
-import { HintPicture, Portrait, speakerName } from './pictures';
+import { HintPicture, speakerName } from './pictures';
 
 function Words({ line }: { line: TutorialLine }) {
   return (
@@ -38,7 +39,7 @@ function PromptCard({ prompt, tutorial }: { prompt: Prompt; tutorial: TutorialSt
   const line = LESSON_LINES[prompt.line];
   return (
     <section class={`tut-card tut-card--${prompt.tone} ${prompt.now ? 'is-now' : ''}`}>
-      <Portrait speaker={line.speaker} />
+      <CrewFace who={line.speaker} class="tut-portrait" />
       <div class="tut-body">
         {prompt.note && <p class="tut-note">{LESSON_NOTES[prompt.note]}</p>}
         <Words line={line} />

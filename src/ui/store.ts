@@ -28,6 +28,8 @@ export interface UiStore {
   volumes: Signal<{ master: number; music: number; sfx: number }>;
   paused: Signal<boolean>;
   toasts: Signal<Toast[]>;
+  /** True while the game waits for a lane into `data.nextSystem`. */
+  choosingLane?: Signal<boolean>;
   actions: UiActions;
   /** Lessons, hints and Flight school. Without it none of them is drawn. */
   tutorial?: TutorialStore;

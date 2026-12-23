@@ -7,6 +7,7 @@ import type { GameMode } from '@/contracts';
 import { type Overlay, UiContext } from './context';
 import { Hud } from './hud';
 import { createNav, type Nav } from './nav';
+import { ArrivalScreen } from './screens/arrival';
 import { CodexScreen } from './screens/codex';
 import { EndingScreen } from './screens/ending';
 import { MapScreen } from './screens/map';
@@ -40,7 +41,12 @@ function ModeScreen({ mode }: { mode: GameMode }) {
     case 'cruise':
     case 'transit':
     case 'finale':
-      return <Hud />;
+      return (
+        <>
+          <Hud />
+          <ArrivalScreen />
+        </>
+      );
     case 'boot':
       return null;
   }
@@ -101,8 +107,12 @@ export function App({
       >
         <div class="ui-layer" inert={paused || open !== null}>
           <ModeScreen mode={mode} />
-          {PAUSABLE.has(mode) && <ToastLayer />}
-          {PAUSABLE.has(mode) && <TutorialLayer />}
+          {PAUSABLE.has(mode) && (
+            <div class="side-lane" data-mode={mode}>
+              <TutorialLayer />
+              <ToastLayer />
+            </div>
+          )}
           {PAUSABLE.has(mode) && <KeyStrip />}
         </div>
         {paused && (
