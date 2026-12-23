@@ -22,7 +22,7 @@ import type { ArchetypeDef, GenParams } from './types';
 
 /** 51 Pegasi style: one huge, fast, hot prize close to the star and little else. */
 const TUNING = {
-  stageRadius: { calm: 490, tight: 450, spread: 15 },
+  stageRadius: { calm: 485, tight: 455, spread: 22 },
   star: { radius: [20, 26] as const, tempK: [5400, 6900] as const, mass: [1, 1.5] as const },
   giant: {
     radius: [4.6, 5.8] as const,

@@ -24,7 +24,7 @@ import type { ArchetypeDef, GenParams } from './types';
 
 /** TRAPPIST-1 style: small worlds packed around a dim star that flares. */
 const TUNING = {
-  stageRadius: { calm: 480, tight: 440, spread: 15 },
+  stageRadius: { calm: 480, tight: 455, spread: 22 },
   starGap: 4,
   /** Small rocky worlds, a few of them icy. */
   cast: { planet: 7, asteroid: 2, comet: 1 } satisfies Cast,

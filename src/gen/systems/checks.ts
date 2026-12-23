@@ -111,6 +111,9 @@ function lootProblems(spec: SystemSpec, p: GenParams, opts: CheckOptions): strin
   const budget = lootBudget(p);
   const totals = lootTotals(spec);
   const bad: string[] = [];
+  for (const k of spec.pickups) {
+    if (k.kind === 'snacks' && k.amount !== 1) bad.push(`snack pod ${k.id} is not worth exactly 1`);
+  }
   for (const kind of ['fuel', 'snacks', 'scrap', 'exotic', 'boost'] as const) {
     const want = budget[kind] ?? 0;
     const have = totals[kind] ?? 0;

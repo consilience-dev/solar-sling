@@ -32,7 +32,7 @@ import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
   /** At tier 0 and tier 1, each with some spread: high tiers are tighter. */
-  stageRadius: { calm: 510, tight: 460, spread: 20 },
+  stageRadius: { calm: 485, tight: 455, spread: 22 },
   /** Clear space between the star's ring and the lowest chain body's. */
   starGap: 4,
   cast: { planet: 5, giant: 2, asteroid: 3, comet: 2, wreck: 1 } satisfies Cast,
