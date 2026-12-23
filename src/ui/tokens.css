@@ -27,8 +27,10 @@
   --c-line: rgba(255, 236, 200, 0.42);
   --c-line-soft: rgba(255, 236, 200, 0.16);
   --c-track: rgba(214, 200, 255, 0.2);
-  /** Panels that hold text: a coat of indigo paint. Keeps 4.5:1 contrast for every text colour, even over white. */
+  /** Plates of the flight display: a coat of indigo paint over the sky. Keeps 4.5:1 contrast for every text colour, even over white. */
   --glass: rgba(16, 11, 52, 0.9);
+  /** Panels of a screen: the same paint, solid, so a screen underneath never shows through the text. */
+  --ink-panel: #100b34;
   /** Things the crew holds in their hands: tickets, menu cards, the bill. */
   --paper: #f6ecd6;
   --paper-2: #eadbb9;
