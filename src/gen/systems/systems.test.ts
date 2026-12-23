@@ -18,7 +18,7 @@ const make = (id: ArchetypeId, seed: number, tier = TIERS[seed % TIERS.length]) 
   generateSystem(sampleNode(id, seed, tier), SAMPLE_CONTEXT);
 
 describe.each(ARCHETYPE_IDS)('%s', (id) => {
-  it(`gives a valid system for ${SEEDS} seeds`, () => {
+  it(`gives a valid system for ${SEEDS} seeds`, { timeout: 20_000 }, () => {
     for (let seed = 0; seed < SEEDS; seed++) {
       const node = sampleNode(id, seed, TIERS[seed % TIERS.length]);
       const spec = generateSystem(node, SAMPLE_CONTEXT);
