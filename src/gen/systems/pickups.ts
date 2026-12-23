@@ -68,6 +68,10 @@ function staysClear(d: Draft, r: number): boolean {
   });
 }
 
+/** True when a planet's whole ring stays out of a body that sits at the centre. */
+const clearOf = (planet: BodySpec, centre: BodySpec): boolean =>
+  planet.orbit!.a - planet.anchor!.ringRadius > centre.radius;
+
 const orbiters = (d: Draft): BodySpec[] =>
   d.bodies.filter((b) => b.anchor && b.orbit && b.kind === 'planet');
 
@@ -98,7 +102,9 @@ function dive(d: Draft, rng: Rng, count: number): Spot[] {
   const t = TABLES.pickups;
   const centre = d.bodies.find((b) => !b.orbit && b.parent < 0 && b.anchor) ?? d.bodies[0]!;
   const least = Math.max(centre.radius + SHIP_RADIUS_SU + t.clearance, centre.anchor!.minRadius);
-  const r = Math.max(least, rng.range(...t.diveRadius) * centre.radius);
+  let r = Math.max(least, rng.range(...t.diveRadius) * centre.radius);
+  // A planet may skim the star at that height: go around outside its path.
+  if (!centre.orbit) while (!staysClear(d, r) && r < d.radius) r += t.clearance;
   return pickupArc(
     centre.id,
     r,
@@ -117,9 +123,15 @@ export function sprinklePickups(rng: Rng, d: Draft, budget: Loot): void {
   const { loot, pickups: t } = TABLES;
   const placed = lootTotals(d);
   const planets = rng.shuffle(orbiters(d));
-  const near = planets.filter((b) => b.orbit!.a < t.trailReach * d.radius);
+  // Moving stars are worth leaving too.
+  const movers = d.bodies.filter(
+    (b) => b.orbit && b.anchor && b.parent < 0 && b.kind !== 'station',
+  );
+  const near = rng.shuffle(movers.filter((b) => b.orbit!.a < t.trailReach * d.radius));
   const trailHosts = near.length ? near : planets;
-  const moonless = planets.filter((b) => !d.bodies.some((m) => m.parent === b.id));
+  const isRoomy = (b: BodySpec): boolean =>
+    d.bodies.every((o) => o.parent !== b.id && (o.orbit || clearOf(b, o)));
+  const moonless = planets.filter(isRoomy);
   let nextTrail = 0;
   let nextSwing = 0;
 
@@ -137,7 +149,7 @@ export function sprinklePickups(rng: Rng, d: Draft, budget: Loot): void {
   const put = (kind: ResourceKind, places: Array<(n: number) => Spot[]>, groups: number): void => {
     const wanted = budget[kind] ?? 0;
     const missing = wanted * (1 + rng.range(-loot.jitter, loot.jitter)) - (placed[kind] ?? 0);
-    if (missing <= 0) return;
+    if (missing <= loot.jitter * wanted) return;
     const count = Math.max(1, Math.round(missing / loot.piece[kind] / groups));
     const spots: Spot[] = [];
     for (let g = 0; g < groups; g++) {
