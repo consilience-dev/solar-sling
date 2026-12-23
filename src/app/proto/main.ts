@@ -72,8 +72,8 @@ const TUNING = {
   bothEngines: ['#engines', '#manual'],
   /** With this ending to its address the page draws the plain sketch, as it does where WebGL is missing. */
   sketch: '#sketch',
-  /** With ?rings in its address the page has the ring maps and free flight, until the rings are drawn as solid things. */
-  ringMaps: 'rings',
+  /** With ?mist in its address the first course is filled with mist, until the mist can be seen. */
+  mist: 'mist',
 };
 
 const ENGINE_TOAST: Record<Engine, string> = {
@@ -130,7 +130,7 @@ class Page {
   private readonly sound = new Sound();
   private readonly coach = new Coach();
   private readonly bothEngines = TUNING.bothEngines.includes(window.location.hash);
-  private readonly hasRingMaps = new URLSearchParams(window.location.search).has(TUNING.ringMaps);
+  private readonly hasMist = new URLSearchParams(window.location.search).has(TUNING.mist);
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
   /** A test pilot that flies in place of the hands, for checks and pictures. */
   private pilot: momentum.Pilot | null = null;
@@ -183,7 +183,6 @@ class Page {
         listen: (listener) => this.controls.listen(listener),
       },
       this.bothEngines,
-      this.hasRingMaps,
     );
     applySettings(this.settings, this.tuning);
     this.setControls();
@@ -217,7 +216,7 @@ class Page {
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
-    const leg = courseFor(this.seed, this.settings.rocks, this.hasRingMaps);
+    const leg = courseFor(this.seed, this.settings.rocks, this.hasMist);
     this.tuning.gateW = ringWorth(leg);
     this.tuning.clock = clockFor(leg);
     // Without rings there is nothing for the camera to look at but where the nose points.

@@ -53,7 +53,8 @@ export class RingLock {
 
   /** After each tick: moves on from a ring that was taken, and stays on one that was missed. */
   follow(s: Readonly<Flight>): void {
-    this.course.gates.forEach((_, i) => {
+    this.course.gates.forEach(({ isBonus }, i) => {
+      if (isBonus) return;
       if (s.gateTaken[i]) {
         if (this.missed.delete(i)) this.goneBackFor += 1;
         return;
@@ -64,7 +65,9 @@ export class RingLock {
       this.misses.push({ ring: i + 1, camera: this.isFree ? 'free' : 'ring' });
     });
     if (this.index === GATE || !s.gateTaken[this.index]) return;
-    const next = this.course.gates.findIndex((_, i) => i > this.index && !s.gateTaken[i]);
+    const next = this.course.gates.findIndex(
+      ({ isBonus }, i) => i > this.index && !isBonus && !s.gateTaken[i],
+    );
     this.index = next < 0 ? GATE : next;
   }
 

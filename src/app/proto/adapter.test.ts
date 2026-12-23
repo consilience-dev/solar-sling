@@ -15,8 +15,14 @@ describe('courses', () => {
   it('come as a gentle ring map, a full one, the belts, and then new ring maps', () => {
     const rings = [1, 2, 3, 4, 5].map((n) => courseFor(n, 1).gates.length);
     expect(rings).toEqual([6, 6, 3, 6, 6]);
-    expect([1, 2, 3].map((n) => courseFor(n, 1, false).gates.length)).toEqual([3, 3, 3]);
     expect(courseFor(4, 1).gates[0]).not.toEqual(courseFor(5, 1).gates[0]);
+  });
+
+  it('start with a map full of mist where that is offered, and move the others back', () => {
+    expect(courseFor(1, 1, true).mist?.length).toBeGreaterThan(0);
+    expect(courseFor(1, 1).mist).toBeUndefined();
+    expect(courseFor(2, 1, true).gates).toEqual(courseFor(1, 1).gates);
+    expect(courseFor(4, 1, true).gates).toHaveLength(3);
   });
 
   it('give about the same speed in all, however many rings they have', () => {
