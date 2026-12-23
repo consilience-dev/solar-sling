@@ -51,7 +51,7 @@ export interface Move {
   turn: Turn | null;
   /** null = coast out of the system. */
   swing: Swing | null;
-  /** The lowest exit rapidity that any of the timings tried leads to. Never below what was asked for. */
+  /** The lowest medal progress (`dwEarned`) that any of the timings tried leads to. Never below what was asked for. */
   worst: number;
 }
 
@@ -69,7 +69,7 @@ interface Candidate {
   start: Ship;
   glance: number;
   docks: boolean;
-  /** Exit rapidity from coasting out right after exact timing, or -Infinity. */
+  /** Medal progress on coasting out right after exact timing, or -Infinity. */
   out: number;
 }
 
@@ -91,7 +91,7 @@ export class SimpleStrategy {
     private readonly limits: StrategyLimits,
   ) {}
 
-  /** A next move from `ship` after which exit rapidity `need` stays within reach, or null. */
+  /** A next move from `ship` after which medal progress `need` stays within reach, or null. */
   *choose(ship: Ship, swings: number, fuel: number, need: number): Steps<Move | null> {
     this.stopAt = this.model.work + TUNING.effort;
     return yield* this.search(ship, swings, fuel, need);
@@ -182,10 +182,10 @@ export class SimpleStrategy {
     const end = this.model.coast(ship);
     if (goal.dockBody >= 0) return end === End.Docked ? TUNING.dockValue : -Infinity;
     const at = this.model.at;
-    return end === End.Exited && acceptable(goal, bearingOf(at)) ? rapidity(at) : -Infinity;
+    return end === End.Exited && acceptable(goal, bearingOf(at)) ? at.earned : -Infinity;
   }
 
-  /** Exit rapidity from coasting out of the state last passed to `glance`, or -Infinity. */
+  /** Medal progress on coasting out of the state last passed to `glance`, or -Infinity. */
   private lastOut = -Infinity;
 
   /** Value of a state without searching: the way out, or the chance to get back on course. */
@@ -205,7 +205,7 @@ export class SimpleStrategy {
     }
     if (out > -Infinity) return out + Math.max(0, hope);
     // A course that leaves in the wrong direction or hits something late can still be steered.
-    return (goal.dockBody >= 0 ? 0 : w) + Math.max(0, hope) - TUNING.strandedCost;
+    return (goal.dockBody >= 0 ? 0 : ship.earned) + Math.max(0, hope) - TUNING.strandedCost;
   }
 
   /** Adds every swing from a root, flown with exact timing. */
@@ -240,7 +240,7 @@ export class SimpleStrategy {
       const count = model.holdCount;
       if (count === 0) continue;
       const base = { turn: root.turn, start: root.ship };
-      const swing = { body: p.body, press: p.press, boost: false };
+      const swing = { body: p.body, press: p.press, boost: false, reel: 0 as const };
       if (model.holdDocked && this.limits.goal.dockBody >= 0) {
         const release = p.tick + count + TUNING.dockHoldOn;
         const glance = TUNING.dockValue - p.tick / model.maxTick;

@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BalanceConfig, CruiseOutcome, GameEvent, TransitOutcome } from '@/contracts';
-import { DEFAULT_BALANCE } from '@/contracts';
+import { DEFAULT_BALANCE, ShipMode } from '@/contracts';
 import { run as runLogic } from '@/sim';
 import { pushToast } from '@/ui';
 import { fixtureContent } from './content';
 import { runActions } from './game';
 import { cruiseHud, ringProgress, transitHud } from './hud';
-import { paceOf } from './pace';
+import { Pace, paceOf } from './pace';
 import { BALANCE, CONFIG, headlessGame, tickUntil } from './test-kit';
 
 /** Hunger is off in every difficulty, but its rules still have to work when a balance turns it on. */
@@ -341,6 +341,31 @@ describe('pace', () => {
     expect(paceOf('transit', 9, BALANCE)).toBe(3.5);
     expect(paceOf('cruise', 9, BALANCE)).toBe(3.5);
   });
+
+  it('slows a fast ship down while it is held, and shows the speed of the grab until release', async () => {
+    const game = flying();
+    await Promise.resolve();
+    const s = game.transitState!;
+    const frames = (n: number) => {
+      for (let i = 0; i < n; i++) {
+        s.w = 3;
+        game.advance(1 / 60);
+      }
+      return game.deps.loop.pace;
+    };
+    const free = frames(5);
+    expect(free).toBeGreaterThan(2);
+    Object.assign(s, { mode: ShipMode.Tethered, tWIn: 3 });
+    s.w = 0.4;
+    expect(transitHud(game.session, 'transit', s, null, BALANCE).w).toBe(3);
+    const pace = new Pace();
+    expect(pace.focused(free, true, 0.15, BALANCE.run.paceHold)).toBe(1.6);
+    expect(pace.focused(free, false, 0.15)).toBeGreaterThan(1.6);
+    expect(pace.focused(free, false, 0.15)).toBe(free);
+    expect(pace.focused(1.3, true, 1)).toBe(1.3);
+    s.mode = ShipMode.Free;
+    expect(transitHud(game.session, 'transit', s, null, BALANCE).w).toBe(0.4);
+  });
 });
 
 describe('food', () => {
@@ -366,6 +391,24 @@ describe('food', () => {
 });
 
 describe('upgrade offers', () => {
+  it('deal new cards for scrap, and tell the screen', () => {
+    const game = flying();
+    endTransit(game, 'exited');
+    const { run } = game.session;
+    // Three cards, as after a good medal, so that there is something else to deal.
+    const cards = Array.from({ length: 3 }, () => run.offer!.cards[0]!);
+    run.offer!.cards = [...cards];
+    run.offer!.reroll = { scrap: 10, exotic: 0 };
+    run.res.scrap = 5;
+    game.rerollUpgrades();
+    expect(run.offer!.cards).toEqual(cards);
+    run.res.scrap = 25;
+    game.rerollUpgrades();
+    expect(run.res.scrap).toBe(15);
+    expect(run.offer!.cards).not.toEqual(cards);
+    expect(game.deps.store.data.value.offer).toEqual(run.offer);
+  });
+
   it('depend on the seed and the stage only, and an open offer stays', () => {
     const atUpgrade = () => {
       const game = flying();

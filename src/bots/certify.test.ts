@@ -1,16 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MapNode, SystemSpec } from '@/contracts';
-import { DEFAULT_BALANCE as BALANCE } from '@/contracts';
 import { generateMap } from '@/gen/galaxy';
 import { runConfig } from '@/gen/galaxy/fixtures';
 import { TRANSIT_FIXTURES } from '@/sim/transit';
+import { BALANCE } from '@/sim/transit/test-kit';
 import { certify, certifyNode, certifyNodeSteps, type SystemSource } from './certify';
+import { medalBars } from './solver';
 
 /** Searches take seconds, more on a busy machine. */
 vi.setConfig({ testTimeout: 60_000 });
 
 const STATS = BALANCE.ship;
-const { par } = BALANCE;
+const medals = medalBars(BALANCE);
 const sunlike = TRANSIT_FIXTURES.fxSunlike.spec;
 const empty = TRANSIT_FIXTURES.fxEmpty.spec;
 const QUICK = { budget: 1_000_000 };
@@ -20,8 +21,8 @@ describe('certify', () => {
     const c = certify(sunlike, 0.3, STATS, BALANCE, QUICK);
     expect(c.reasons).toEqual([]);
     expect(c.ok).toBe(true);
-    expect(c.ace!.dw).toBeGreaterThanOrEqual(par.aceFactor * sunlike.dwPar);
-    expect(c.simpleWorstDw).toBeGreaterThanOrEqual(par.simpleFactor * sunlike.dwPar);
+    expect(c.ace!.earned).toBeGreaterThanOrEqual(medals.gold * sunlike.dwPar);
+    expect(c.simpleWorstDw).toBeGreaterThanOrEqual(medals.bronze * sunlike.dwPar);
     expect(c.passThroughLanes).toContain(c.ace!.lane);
     expect(c.ticksSearched).toBeGreaterThan(0);
   });
@@ -29,7 +30,7 @@ describe('certify', () => {
   it('accepts an empty system only where no gain is expected', () => {
     const wanting = certify(empty, 0.3, STATS, BALANCE, QUICK);
     expect(wanting.ok).toBe(false);
-    expect(wanting.ace!.dw).toBeCloseTo(0, 9);
+    expect(wanting.ace!.earned).toBeLessThan(0.1);
     expect(wanting.reasons.join()).toContain('an ace must be offered');
     expect(certify({ ...empty, dwPar: 0 }, 0.3, STATS, BALANCE, QUICK).ok).toBe(true);
   });
@@ -39,14 +40,11 @@ describe('certify', () => {
     expect(ok).toBe(false);
   });
 
-  it('never asks for more than the speed limit leaves room for', () => {
-    // 1.6 times par is 0.48 here, but there is only 0.2 left up to maxW.
-    const wIn = BALANCE.run.maxW - 0.2;
-    const c = certify(sunlike, wIn, STATS, BALANCE, QUICK);
-    expect(c.ace!.dw).toBeLessThanOrEqual(0.2 + 1e-9);
-    expect(c.reasons.filter((r) => r.includes('an ace must be offered'))).toEqual([]);
-    const atLimit = certify(empty, BALANCE.run.maxW, STATS, BALANCE, QUICK);
-    expect(atLimit.reasons).toEqual([]);
+  it('counts what a swing earns, also when the speed limit cuts it off', () => {
+    const c = certify(sunlike, BALANCE.run.maxW, STATS, BALANCE, QUICK);
+    expect(c.reasons).toEqual([]);
+    expect(c.ace!.dw).toBeLessThanOrEqual(0);
+    expect(c.ace!.earned).toBeGreaterThan(medals.gold * sunlike.dwPar);
   });
 
   it('only asks for a way to dock where the stage is won by docking', () => {

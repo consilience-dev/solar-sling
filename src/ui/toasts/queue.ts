@@ -17,6 +17,8 @@ const SLING: Record<SlingQuality, { text: string; tone: Toast['tone'] }> = {
   ok: { text: 'Sling', tone: 'neutral' },
   bad: { text: 'Bad release', tone: 'bad' },
 };
+const BRAKING = { text: 'Braking', tone: 'good' } as const;
+const TOO_FAST = { text: 'Speeding up', tone: 'bad' } as const;
 const DAMAGE: Record<Extract<GameEvent, { type: 'damage' }>['cause'], string> = {
   planet: 'Hit a planet',
   star: 'Burned by a star',
@@ -88,9 +90,12 @@ const warn = (text: string, detail?: string): Omit<Toast, 'id'> => ({
   tone: 'bad',
 });
 
-function describe(e: FlightEvent): Omit<Toast, 'id'> | null {
+function describe(e: FlightEvent, isFinale: boolean): Omit<Toast, 'id'> | null {
   switch (e.type) {
     case 'tetherRelease':
+      // At the diner the crew wants to slow down.
+      if (isFinale)
+        return { kind: 'sling', ...(e.dw < 0 ? BRAKING : TOO_FAST), detail: formatDw(e.dw) };
       return { kind: 'sling', ...SLING[e.quality], detail: formatDw(e.dw) };
     case 'flyby':
       return { kind: 'sling', text: 'Close flyby', tone: 'good', detail: formatDw(e.dw) };
@@ -122,7 +127,7 @@ export function pushEvents(store: UiStore, events: readonly FlightEvent[]): void
   for (const e of events) {
     if (e.type === 'pickup') pushPickup(store, e.kind, e.amount);
     else {
-      const toast = describe(e);
+      const toast = describe(e, store.mode.peek() === 'finale');
       if (toast) pushToast(store, toast);
     }
   }

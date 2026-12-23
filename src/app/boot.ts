@@ -1,4 +1,5 @@
 import { createAudio } from '@/audio';
+import { noisyPlayer, PROFILES } from '@/bots';
 import type { BalanceConfig, FrameInfo } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { makeRng } from '@/core';
@@ -83,7 +84,14 @@ export async function bootGame(
     crew: new Crew(store, makeRng(Date.now())),
     coach,
     bots: {
-      transit: () => createDemoPilot(transit.transitSim),
+      // The expert chains swings and works the reel. It thinks longer than the hand-made map is worth.
+      transit: () =>
+        options.layers
+          ? createDemoPilot(transit.transitSim)
+          : createDemoPilot(
+              transit.transitSim,
+              noisyPlayer(PROFILES.expert, makeRng(game.session.run.config.seed)),
+            ),
       cruise: () => cruise.createAutopilot(),
     },
     onError: reportError,

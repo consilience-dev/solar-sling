@@ -6,6 +6,7 @@ import type { Resources, ShipStats } from '@/contracts/run';
 import { C_CU, DT, SHIP_RADIUS_CU } from '@/contracts/units';
 import { cosh, sinh, tanh } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
+import { BEFORE_PLAYTEST } from '../before-playtest';
 import { cruise } from '../index';
 import { handling } from './handling';
 import { cruiseSim, fxCore, fxFork, fxHazards, fxStraight, HazardFlag, RingState } from './index';
@@ -13,12 +14,8 @@ import type { CruiseSimState } from './state';
 import type { Hazard, Leg, Starving } from './v7';
 
 const { clone, copyInto, create, hash, result, step } = cruiseSim;
-/** The default rules, but with hunger on. */
-const balance: BalanceConfig = {
-  ...DEFAULT_BALANCE,
-  hunger: { ...DEFAULT_BALANCE.hunger, starveMode: 'death', starveRefill: 0 } as Starving &
-    BalanceConfig['hunger'],
-};
+/** Today's flight numbers, with hunger on so that its clocks can be checked. */
+const balance: BalanceConfig = { ...DEFAULT_BALANCE, hunger: BEFORE_PLAYTEST.hunger };
 const COAST: CruiseInput = { yaw: 0, pitch: 0, boost: false };
 const MAX_TICKS = 120 * 200;
 const { steerRate, steerMassK, steerResponse } = handling(balance);

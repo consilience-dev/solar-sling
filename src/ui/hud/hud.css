@@ -27,10 +27,6 @@
   height: 1.3em;
   flex: none;
 }
-.hud .hud-par .ui-icon {
-  width: 0.9em;
-  height: 0.9em;
-}
 .hud-label,
 .hud-dim {
   color: var(--c-text-2);
@@ -101,29 +97,24 @@
 }
 .hud-bar--speed {
   --bar: linear-gradient(90deg, #4a7dff, var(--c-anchor) 60%, #ffffff);
+
+  /* The last stretch of the track is the redline. */
+  background-image: linear-gradient(90deg, transparent 90%, rgba(255, 77, 109, 0.75) 90%);
 }
-.hud-par-tick {
-  position: absolute;
-  top: calc(-4 * var(--u));
-  bottom: calc(-4 * var(--u));
-  width: max(2px, calc(3 * var(--u)));
-  margin-left: calc(-1.5 * var(--u));
-  border-radius: 2px;
-  background: var(--c-text);
-  box-shadow: 0 0 0 max(1px, calc(1.5 * var(--u))) rgba(8, 8, 28, 0.85);
-}
-.hud-par {
-  display: flex;
-  align-items: center;
-  gap: var(--s-1);
+.hud-limit {
   font-size: var(--fs-14);
-  font-weight: 650;
+  font-weight: 600;
+  color: var(--c-text-2);
 }
-.hud-par--ahead {
-  color: var(--c-gain);
+/* On the redline: a reward, so it glows hot instead of warning. */
+.is-redline .hud-limit {
+  color: #ff9a5c;
+  letter-spacing: 0.06em;
+  animation: hud-snap var(--t-med) ease-out;
 }
-.hud-par--behind {
-  color: var(--c-loss-text);
+.is-redline .hud-bar--speed {
+  --bar: linear-gradient(90deg, #ff4d6d, #ff9a5c 60%, #fff1c9);
+  box-shadow: 0 0 calc(12 * var(--u)) rgba(255, 122, 80, 0.7);
 }
 
 /* Names */

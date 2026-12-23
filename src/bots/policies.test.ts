@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MapEdge } from '@/contracts';
-import { DEFAULT_BALANCE as BALANCE } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import { generateMap } from '@/gen/galaxy';
 import { runConfig } from '@/gen/galaxy/fixtures';
 import * as cruise from '@/sim/cruise';
 import { TRANSIT_FIXTURES, transitSim } from '@/sim/transit';
+import { BALANCE } from '@/sim/transit/test-kit';
 import { chooseTarget, cruisePlayer, noisyPlayer, type PlayerProfile, PROFILES } from './policies';
 import { flyPolicy, SystemSolver } from './solver';
 

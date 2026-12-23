@@ -94,8 +94,11 @@ export function createLookaheadPilot(sim: TransitSimApi): TransitPolicy {
   };
 }
 
-/** Flies the finale with its own braking pilot, and every other system by looking ahead. */
-export function createDemoPilot(sim: TransitSimApi): TransitPolicy {
+/** Flies the finale with its own braking pilot, and every other system with `skilled` or by looking ahead. */
+export function createDemoPilot(
+  sim: TransitSimApi,
+  skilled = createLookaheadPilot(sim),
+): TransitPolicy {
   let pilot: TransitPolicy | null = null;
   return {
     reset(s) {
@@ -106,7 +109,7 @@ export function createDemoPilot(sim: TransitSimApi): TransitPolicy {
         // It knows the real finale only, not the hand-made one of the browser test.
         if (braking.plan) return;
       }
-      pilot = createLookaheadPilot(sim);
+      pilot = skilled;
       pilot.reset(s);
     },
     act: (s, out) => pilot!.act(s, out),

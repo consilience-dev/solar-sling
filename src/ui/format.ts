@@ -35,18 +35,6 @@ export function formatRations(rations: number): string {
   return Math.max(0, rations).toFixed(1);
 }
 
-export type ParState = 'ahead' | 'behind' | 'level';
-export function parState(w: number, parW: number): ParState {
-  const diff = w - parW;
-  if (Math.abs(diff) < 0.01) return 'level';
-  return diff > 0 ? 'ahead' : 'behind';
-}
-export const PAR_LABEL: Record<ParState, string> = {
-  ahead: 'ahead of par',
-  behind: 'behind par',
-  level: 'on par',
-};
-
 /** Share of a bar that is filled, 0..1, safe for empty or missing maxima. */
 export function fraction(value: number, max: number): number {
   return max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;

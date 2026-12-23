@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SystemSpec, TransitEntry } from '@/contracts';
-import { DEFAULT_BALANCE as BALANCE, C_SU, TICK_HZ } from '@/contracts';
-import { TAU } from '@/core/dmath';
+import { C_SU, TICK_HZ } from '@/contracts';
+import { log, TAU } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { TRANSIT_FIXTURES, transitSim } from '@/sim/transit';
+import type { SimState } from '@/sim/transit/state';
+import { BALANCE } from '@/sim/transit/test-kit';
+import { reelTuning } from '@/sim/transit/v7';
 import { bearingOf, blankShip, copyShip, End, FlightModel, rapidity } from './model';
 import { acceptable, PlanSearch } from './search';
 import {
@@ -11,6 +14,7 @@ import {
   findSimple,
   flyPolicy,
   goalOf,
+  medalBars,
   NO_INPUT,
   passThroughLanes,
   planFollower,
@@ -44,10 +48,10 @@ describe('ace plans', () => {
 
   /** The best known gains come from dozens of searches with four times the budget and other seeds. */
   it('come within 10% of the best known gains on average', () => {
-    const known = { fxSunlike: 1.59, fxBinary: 1.788, fxFlare: 1.203, fxEccentric: 1.181 };
+    const known = { fxSunlike: 1.981, fxBinary: 1.587, fxFlare: 1.51, fxEccentric: 1.554 };
     const shares = Object.entries(known).map(([name, best]) => {
       const plan = findAce(spec(name as keyof typeof known), ENTRY, STATS, BALANCE)!;
-      return plan.dw / best;
+      return plan.earned / best;
     });
     expect(shares.reduce((a, b) => a + b) / shares.length).toBeGreaterThan(0.9);
     expect(Math.min(...shares)).toBeGreaterThan(0.8);
@@ -80,9 +84,17 @@ describe('ace plans', () => {
   });
 
   it('gain nothing where there is nothing to grab', () => {
-    const plan = findAce(spec('fxEmpty'), ENTRY, STATS, BALANCE)!;
+    const lone = spec('fxEmpty');
+    const bare = { ...lone, bodies: lone.bodies.map((b) => ({ ...b, anchor: null })) };
+    const plan = findAce(bare, ENTRY, STATS, BALANCE)!;
     expect(plan.slings).toEqual([]);
-    expect(plan.dw).toBeCloseTo(0, 9);
+    expect(plan.earned).toBe(0);
+    // A star at rest has no motion to steal, so reeling in is all it can give.
+    const { ringRadius, minRadius } = lone.bodies[0]!.anchor!;
+    const { windK } = reelTuning(BALANCE);
+    const wound = findAce(lone, ENTRY, STATS, BALANCE)!.earned;
+    expect(wound).toBeGreaterThan(0);
+    expect(wound).toBeLessThanOrEqual(windK * log(ringRadius / minRadius) + 1e-9);
   });
 
   it('dock at the outpost', () => {
@@ -120,7 +132,9 @@ it('all the best plans of a search hold up in the real sim', () => {
         const input = { ...NO_INPUT };
         while (s.outcome === null && s.damageTaken === 0) {
           const tick = s.tick + 1;
-          input.anchor = presses.some((p) => tick >= p.press && tick < p.release);
+          const held = presses.find((p) => tick >= p.press && tick < p.release);
+          input.anchor = held !== undefined;
+          input.reel = held?.reel ?? 0;
           transitSim.step(s, input);
         }
         const label = `${name} lane ${lane} w ${w} ${JSON.stringify(plan.swings)}`;
@@ -181,10 +195,10 @@ describe('against brute force on a star and one planet', () => {
 
 describe('simple plans', () => {
   it('keep to a few swings and a little fuel, and never promise more than exact timing gives', () => {
-    for (const name of ['fxSunlike', 'fxBinary', 'fxFlare'] as const) {
+    for (const name of ['fxSunlike', 'fxBinary', 'fxBelt'] as const) {
       const found = findSimple(spec(name), ENTRY, STATS, BALANCE, BALANCE.par.simpleJitterMs)!;
       expect(found.plan.slings.length).toBeLessThanOrEqual(BALANCE.par.simpleMaxSwings);
-      expect(found.worstDw).toBeLessThanOrEqual(found.plan.dw + 1e-9);
+      expect(found.worstDw).toBeLessThanOrEqual(found.plan.earned + 1e-9);
       expect(replay(spec(name), ENTRY.w, found.plan).w).toBe(found.plan.wOut);
     }
   });
@@ -222,11 +236,11 @@ describe('simple plans', () => {
 
   it('survive 200 flights with random timing errors, each swing aimed after seeing the last', () => {
     const { par, run } = BALANCE;
-    const gain = par.simpleFactor * spec('fxSunlike').dwPar;
+    const gain = medalBars(BALANCE).bronze * spec('fxSunlike').dwPar;
     const rng = makeRng(77);
     let flights = 0;
     let short = 0;
-    for (const name of ['fxSunlike', 'fxBinary', 'fxFlare', 'fxEccentric'] as const) {
+    for (const name of ['fxSunlike', 'fxBinary', 'fxBelt', 'fxEccentric'] as const) {
       const solver = new SystemSolver(spec(name), STATS, BALANCE);
       expect(solver.simple(ENTRY, par.simpleJitterMs)!.worstDw, name).toBeGreaterThanOrEqual(gain);
       const fly = shakyPilot(solver, ENTRY, gain);
@@ -236,7 +250,7 @@ describe('simple plans', () => {
         const { state, stuck } = fly(rng, corners);
         const label = `${name} trial ${trial}`;
         flights++;
-        const ok = !stuck && state.w - ENTRY.w >= gain - 1e-9;
+        const ok = !stuck && (state as SimState).dwEarned >= gain - 1e-9;
         if (!ok) short++;
         if (corners) expect(ok, label).toBe(true);
         expect(state.damageTaken, label).toBe(0);

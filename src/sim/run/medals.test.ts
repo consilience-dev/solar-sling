@@ -4,7 +4,15 @@ import type { RunState } from '@/contracts/run';
 import type { TransitResult } from '@/contracts/transit';
 import * as api from './index';
 import { starsOnOffer } from './medals';
-import { config, cruiseResult, FED, makeMap, makeSpec, transitResult } from './test-fixtures';
+import {
+  config,
+  cruiseResult,
+  FED,
+  makeMap,
+  makeSpec,
+  nothing,
+  transitResult,
+} from './test-fixtures';
 
 const map = makeMap(12, 1, FED);
 const DW_PAR = map.parW[1]! - map.parW[0]!;
@@ -107,20 +115,20 @@ describe('medals in a run', () => {
 
 describe('flight stars', () => {
   it.each([
-    [3, 0, 2],
-    [5, 1, 1],
-    [2, 0, 1],
-    [2, 1, 0],
-  ])('%d clean rings and %d damage give %d', (cleanRings, damageTaken, stars) => {
+    [3, 1, 2],
+    [5, 0, 1],
+    [2, 1, 1],
+    [2, 0, 0],
+  ])('%d clean rings and %d exotic matter give %d', (cleanRings, exotic, stars) => {
     const run = api.createRun(config(), FED);
     finish(run);
-    flyOn(run, { cleanRings, damageTaken });
+    flyOn(run, { cleanRings, collected: { ...nothing(), exotic } });
     expect(run.stars).toBe(stars);
   });
 });
 
 describe('a tow on arrival', () => {
-  it('costs a hull pip and the unharmed star, but never the last pip', () => {
+  it('costs a hull pip, but never the last one', () => {
     const run = api.createRun(config(), FED);
     finish(run);
     flyOn(run, { towed: true, res: { ...run.res, snacks: 0 } });
@@ -188,7 +196,7 @@ describe('the table at the diner', () => {
     while (run.phase !== 'finale') {
       const gain = 1.7 * (map.parW[run.layer + 1]! - map.parW[run.layer]!);
       finish(run, { dwEarned: gain, w: map.parW[run.layer + 1]! });
-      flyOn(run, { cleanRings: 3 });
+      flyOn(run, { cleanRings: 3, collected: { ...nothing(), exotic: 1 } });
     }
     finish(run, { outcome: 'docked', systemSeconds: 40 }, 'sgrA');
     expect(api.tableFor(run, map, FED)).toEqual({ table: 'chef', stars: 58, onOffer: 58 });
