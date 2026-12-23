@@ -28,7 +28,7 @@ it.each([
   const launch = { bearing: 0, w: 1, targetNode: 2 };
   const start = create(leg, launch, ship, run.start, DEFAULT_BALANCE);
   const s = create(leg, launch, ship, run.start, DEFAULT_BALANCE);
-  const input = { yaw: 0, pitch: 0, boost: false };
+  const input = { yaw: 0, pitch: 0, boost: false, dodge: false };
   // Best of a few rounds, so that JIT warm-up and scheduling noise do not count.
   let best = Infinity;
   for (let round = 0; round < ROUNDS; round++) {
@@ -36,6 +36,7 @@ it.each([
     for (let i = 0; i < TICKS; i++) {
       if (s.outcome !== null) copyInto(s, start);
       input.yaw = (i & 255) < 128 ? 0.3 : -0.3;
+      input.dodge = (i & 255) === 0;
       step(s, input);
     }
     best = Math.min(best, performance.now() - from);
