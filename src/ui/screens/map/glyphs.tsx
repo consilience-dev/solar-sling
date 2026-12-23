@@ -83,8 +83,3 @@ export const Chilli = () => (
     <path class="map-stalk" d="M8 5.500C8 3 9 1.500 11.500 1" />
   </svg>
 );
-export const Boost = () => (
-  <svg viewBox="0 0 16 20" aria-hidden="true" focusable="false">
-    <path d="M8 1l7 8.500h-4V19H5V9.500H1z" />
-  </svg>
-);

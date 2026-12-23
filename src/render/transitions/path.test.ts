@@ -21,7 +21,7 @@ const SHIP = new Vector3(150, 480, 100);
 function mapCamera(): OrthographicCamera {
   const rig = new TransitCamera(60);
   rig.resize(ASPECT);
-  rig.update({ x: SHIP.x, y: SHIP.y, vx: 0.2, vy: 0.7, tether: null }, 0, 0, 0);
+  rig.update({ x: SHIP.x, y: SHIP.y, vx: 0.2, vy: 0.7, next: null, tether: null }, 0, 0, 0);
   return rig.camera;
 }
 

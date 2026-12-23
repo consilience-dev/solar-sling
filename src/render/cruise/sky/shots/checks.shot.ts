@@ -12,11 +12,12 @@ import {
   type WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
+import type { CruiseBackdrop, PlaceKind } from '@/contracts';
 import { aberrate } from '@/core/lorentz';
 import { setRelativity } from '../../../relativity/uniforms';
 import type { ShotContext, ShotDef } from '../../../shots/types';
 import { FACES, SkyBaker } from '../bake';
-import { createCruiseSky } from '../sky';
+import { type CruiseSky, createCruiseSky } from '../sky';
 import { SkyStars } from '../stars';
 import { brightestBlock, drawPanels, LEGS, makeSky } from './scene';
 
@@ -30,6 +31,7 @@ const TUNING = {
   seamTolerance: 1.35,
   /** Speeds at which the brightness of the sky is measured, and the size of the measured squares, pixels. */
   glowBetas: [0, 0.6, 0.9, 0.99, 0.995],
+  placeBetas: [0.1, 0.6, 0.95],
   glowBlock: 20,
   /** Limits agreed with the flight view: diffuse glow alone, and glow with the crowd of stars. */
   maxGlow: 0.7,
@@ -62,7 +64,10 @@ function render(
 
 /** Largest distance between where the shader puts a star and where core/lorentz puts it. */
 function worstStar({ ctx, renderer }: ShotContext): number {
-  const stars = new SkyStars(ctx, LEGS.localArm);
+  const stars = new SkyStars(ctx, LEGS.localArm, {
+    uGasA: { value: null },
+    uGasB: { value: null },
+  });
   stars.update(0);
   const probe = stars.probe(TUNING.stars);
   const target = floatTarget(TUNING.stars, 1);
@@ -225,6 +230,34 @@ function seamStep(maps: readonly Float32Array[], size: number): number {
   return across / inside;
 }
 
+/** Measures the brightest patch of glow and of crowd at each speed. Throws above the limits. */
+function judgeBrightness(
+  shot: ShotContext,
+  name: string,
+  sky: CruiseSky,
+  leg: CruiseBackdrop,
+  stages: readonly number[],
+  betas: readonly number[],
+): void {
+  const notes: string[] = [];
+  const over: string[] = [];
+  const stars = sky.object.getObjectByName('sky-stars')!;
+  for (const progress of stages) {
+    for (const beta of betas) {
+      const [glow, crowd] = [false, true].map((visible) => {
+        stars.visible = visible;
+        drawPanels(shot, [{ sky, leg, beta, progress }]);
+        return brightestBlock(shot, TUNING.glowBlock);
+      }) as [number, number];
+      const note = `${name} ${progress} ${beta}c: ${glow.toFixed(2)} ${crowd.toFixed(2)}`;
+      notes.push(note);
+      if (glow > TUNING.maxGlow || crowd > TUNING.maxCrowd) over.push(note);
+    }
+  }
+  shot.ui.dataset.note = notes.join('; ');
+  if (over.length > 0) throw new Error(`too bright: ${over.join('; ')}`);
+}
+
 /**
  * The sky must never wash out what is in front of it. Measured on the final picture, after bloom,
  * exposure and tone mapping, for every kind of place and speed.
@@ -236,26 +269,28 @@ const brightness = Object.entries(LEGS).map(
     height: 360,
     expect: {},
     setup(shot) {
-      const notes: string[] = [];
-      const over: string[] = [];
-      const sky = makeSky(shot, leg, 'all');
-      const stars = sky.object.getObjectByName('sky-stars')!;
-      for (const progress of [0, 1]) {
-        for (const beta of TUNING.glowBetas) {
-          const [glow, crowd] = [false, true].map((visible) => {
-            stars.visible = visible;
-            drawPanels(shot, [{ sky, leg, beta, progress }]);
-            return brightestBlock(shot, TUNING.glowBlock);
-          }) as [number, number];
-          const note = `${name} ${progress} ${beta}c: ${glow.toFixed(2)} ${crowd.toFixed(2)}`;
-          notes.push(note);
-          if (glow > TUNING.maxGlow || crowd > TUNING.maxCrowd) over.push(note);
-        }
-      }
-      shot.ui.dataset.note = notes.join('; ');
-      if (over.length > 0) throw new Error(`too bright: ${over.join('; ')}`);
+      judgeBrightness(shot, name, makeSky(shot, leg, 'all'), leg, [0, 1], TUNING.glowBetas);
     },
   }),
 );
 
-export default [checks, faces, ...brightness] satisfies ShotDef[];
+const KINDS: PlaceKind[] = ['open', 'plane', 'cluster', 'halo', 'bulge', 'darkCloud', 'remnant'];
+
+/** The same limits for every kind of place, at low, middle and high speed. */
+const placeBrightness = KINDS.map(
+  (kind): ShotDef => ({
+    id: `sky-brightness-place-${kind.toLowerCase()}`,
+    width: 640,
+    height: 360,
+    expect: {},
+    setup(shot) {
+      const leg = LEGS.localArm;
+      const { paletteFrom: palette } = leg;
+      const sky = createCruiseSky(leg, shot.ctx, { kind, seed: 4131, palette, accent: 'amber' });
+      sky.bakeNow('start');
+      judgeBrightness(shot, kind, sky, leg, [0], TUNING.placeBetas);
+    },
+  }),
+);
+
+export default [checks, faces, ...brightness, ...placeBrightness] satisfies ShotDef[];

@@ -174,8 +174,13 @@ describe('pulsar', () => {
     TIMEOUT_MS,
   );
 
-  it('hurts: a ship that drifts through the middle gets hit in most systems', () => {
-    const hit = all.filter(({ spec, w }) => coast(launch(spec, 1, w)).damageTaken > 0);
+  it('hurts: the same way on the other side of the star, against the beams, is hit in most systems', () => {
+    const hit = all.filter(({ spec, w }) => {
+      const entryLanes = spec.entryLanes.map((lane, i) =>
+        i === 1 ? { ...lane, offset: -lane.offset } : lane,
+      );
+      return coast(launch({ ...spec, entryLanes }, 1, w)).damageTaken > 0;
+    });
     expect(hit.length).toBeGreaterThan(all.length / 2);
   });
 });

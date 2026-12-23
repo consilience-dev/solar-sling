@@ -1,5 +1,5 @@
 import { Color, PerspectiveCamera, Scene, Vector3 } from 'three';
-import { C_CU, type CruiseState, type FrameInfo, type GameEvent, type LegSpec } from '@/contracts';
+import type { CruiseState, FrameInfo, GameEvent, LegSpec } from '@/contracts';
 import { PALETTES } from '../core/palettes';
 import type { CruiseSceneView, ViewHost } from '../core/views';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
@@ -12,7 +12,7 @@ import { Marks } from './marks';
 import { type Mastery, readMastery } from './mastery';
 import { CruiseMotes } from './motes';
 import { Navigation } from './nav';
-import { createPose, interpolatePose } from './pose';
+import { createPose, interpolatePose, simSpeedOf } from './pose';
 import { ShipRig } from './rig';
 import { CruiseRogues } from './rogues';
 import { CruiseSky } from './sky';
@@ -161,8 +161,8 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       readMastery(curr, mastery);
       react(events, curr);
 
-      const { speedFloor, steerRate, steerMassK } = curr.balance.cruise;
-      const simSpeed = C_CU * (speedFloor + (1 - speedFloor) * pose.beta);
+      const { steerRate, steerMassK } = curr.balance.cruise;
+      const simSpeed = simSpeedOf(curr, pose.beta);
       if (frame.dt > 0) {
         const seen = step.subVectors(pose.position, lastPosition).dot(pose.heading) / frame.dt;
         const want = Math.min(TUNING.maxPace, Math.max(1, seen / simSpeed));
@@ -190,13 +190,13 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       parts.stars?.update();
       parts.motes.update(pose, speed, camera);
       const { time, dt } = frame;
-      parts.clouds?.update(pose, camera);
-      parts.rogues.update(camera, pose.heading, ctx.shared.uRelBeta.value, pose.t, time, dt);
+      parts.clouds?.update(pose, camera, speed);
+      parts.rogues.update(camera, pose, ctx.shared.uRelBeta.value, speed, time, dt);
       parts.solids.update(curr, pose, time, dt);
       parts.sparks.begin(pose.heading);
       parts.rogues.halos(parts.sparks, camera);
       parts.effects.update(curr, pose, mastery, camera, speed, dt);
-      parts.landmarks.draw(parts.sparks, pose, camera, time);
+      parts.landmarks.draw(parts.sparks, pose, camera, speed, time);
       parts.sparks.end();
       parts.ship.showTrail(parts.effects.flow < 0.5);
       for (const layer of parts.layers) layer.update(prev, curr, frame, events);

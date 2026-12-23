@@ -1,38 +1,39 @@
 import './map.css';
-import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   ARCHETYPE_NAMES,
   HOME_SYSTEM_NAME,
   MODE_NAMES,
+  REASON_NAMES,
   REGION_NAMES,
   RESOURCES,
+  reasonOf,
   UI,
 } from '@/content';
 import type { GalaxyMap, MapNode, ResourceKind, RunState } from '@/contracts';
-import { tanh } from '@/core';
 import { Screen } from '../../components/controls';
 import { BurgerIcon, RESOURCE_ICON } from '../../components/icons';
 import { useStore } from '../../context';
-import { formatBeta, fraction } from '../../format';
 import { stopsText } from '../../journey';
 import { prepare, SystemMark } from './art';
-import { Loot, Pips, SystemCard } from './card';
+import { SystemCard } from './card';
 import { paintGalaxy, regionColour } from './galaxy-paint';
 import { ARCHETYPE_TINT, LifeRing, SaucerMark, Star } from './glyphs';
 import { type ChartLayout, layoutChart, pointOn, routeCurve } from './layout';
+import { Sign } from './reason';
 import {
   hasScanner,
   isCharted,
+  isShortRun,
   medalAt,
-  offersSpeed,
   pathTaken,
   type Route,
-  redlineOf,
   routesFrom,
   starsOf,
   suggestedRoute,
 } from './route';
+import { Dots, SimpleChoice } from './simple';
+import { lightSpeed, rungOf } from './stake';
 
 const TUNING = {
   /** From choosing to leaving the map. Matches `--t-leave` in map.css. */
@@ -77,6 +78,9 @@ export function MapScreen() {
   return <Chart key={`${map.seed}:${run.nodeId}`} map={map} run={run} />;
 }
 
+/** The view picked by hand, kept for the rest of a run. */
+const views = new Map<number, boolean>();
+
 function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
   const store = useStore();
   const routes = useMemo(() => routesFrom(map, run), [map, run]);
@@ -86,6 +90,7 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
   const [peek, setPeek] = useState<number | null>(null);
   const [leaving, setLeaving] = useState<number | null>(null);
   const { stage, canvas, layout } = useChart(map, run);
+  const [simple, setSimple] = useState(() => views.get(map.seed) ?? isShortRun(map));
 
   /** How the current press began, and which system a finger has already picked. */
   const pointer = useRef('');
@@ -114,7 +119,32 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
     for (const { node } of routes) prepare(node.archetype, node.region);
   }, [routes]);
 
+  const toggle = () => {
+    if (leaving !== null) return;
+    setPeek(null);
+    setSimple(!simple);
+    views.set(map.seed, !simple);
+  };
+  // The buttons are not the same ones in the other view: hand the focus over, or the keys go dead.
+  const shown = useRef(simple);
+  useLayoutEffect(() => {
+    if (shown.current === simple) return;
+    shown.current = simple;
+    document.querySelector<HTMLElement>('.map-choice.is-selected')?.focus({ preventScroll: true });
+  }, [simple]);
+  const onKey = useRef(toggle);
+  onKey.current = toggle;
   const paused = store.paused.value;
+  useEffect(() => {
+    if (paused) return;
+    const press = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      onKey.current();
+    };
+    window.addEventListener('keydown', press);
+    return () => window.removeEventListener('keydown', press);
+  }, [paused]);
+
   useEffect(() => {
     if (leaving === null || paused) return;
     const wait = reducedMotion() ? TUNING.leaveReducedMs : TUNING.leaveMs;
@@ -133,53 +163,77 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
           to: layout.nodes[leaving],
         };
   return (
-    <Screen label={MODE_NAMES.map} class={`map ${leaving === null ? '' : 'map--leaving'}`}>
+    <Screen
+      label={MODE_NAMES.map}
+      class={`map ${simple ? 'map--simple' : ''} ${leaving === null ? '' : 'map--leaving'}`}
+    >
       <canvas class="map-galaxy" ref={canvas} />
-      <Placemat map={map} run={run} layout={layout} />
-      <Edges {...nodeProps} routes={routes} selected={selected} path={path} />
       <div class="map-stage" ref={stage} />
-      <div
-        class="map-systems"
-        style={{ '--label-max': `${labelRoom(map, run, layout).toFixed(0)}px` }}
-      >
-        {map.nodes.map((node) => {
-          const route = routes.find((r) => r.node.id === node.id);
-          if (route) return null;
-          return (
-            <Marker
-              key={node.id}
-              {...nodeProps}
-              node={node}
-              visited={path.includes(node.id)}
-              onPeek={setPeek}
-            />
-          );
-        })}
-        {/* biome-ignore lint/a11y/useSemanticElements: a fieldset cannot be laid out over the chart */}
-        <div class="map-choices" data-point="choices" role="group" aria-label={UI.map.title}>
-          {routes.map((route) => (
-            <Choice
-              key={route.node.id}
-              route={route}
-              layout={layout}
-              first={route === first}
-              selected={route.node.id === selected}
-              onSelect={(id) => {
-                if (leaving !== null) return;
-                setPeek(null);
-                setSelected(id);
-              }}
-              onDown={(type) => {
-                pointer.current = type;
-              }}
-              onPress={press}
-            />
-          ))}
-        </div>
-      </div>
-      <Ship {...nodeProps} flight={flight} />
-      <Header map={map} run={run} />
-      {shownNode && (
+      {simple ? (
+        <>
+          <Dots map={map} run={run} leaving={leaving !== null} />
+          <SimpleChoice
+            map={map}
+            run={run}
+            routes={routes}
+            first={first}
+            selected={selected}
+            leaving={leaving}
+            onSelect={(id) => leaving === null && setSelected(id)}
+            onChoose={choose}
+          />
+        </>
+      ) : (
+        <>
+          <Placemat map={map} run={run} layout={layout} />
+          <Edges {...nodeProps} routes={routes} selected={selected} path={path} />
+          <div
+            class="map-systems"
+            style={{ '--label-max': `${labelRoom(map, run, layout).toFixed(0)}px` }}
+          >
+            {map.nodes.map((node) => {
+              const route = routes.find((r) => r.node.id === node.id);
+              if (route) return null;
+              return (
+                <Marker
+                  key={node.id}
+                  {...nodeProps}
+                  node={node}
+                  visited={path.includes(node.id)}
+                  onPeek={setPeek}
+                />
+              );
+            })}
+            {/* biome-ignore lint/a11y/useSemanticElements: a fieldset cannot be laid out over the chart */}
+            <div class="map-choices" data-point="choices" role="group" aria-label={UI.map.title}>
+              {routes.map((route) => (
+                <Choice
+                  key={route.node.id}
+                  route={route}
+                  layout={layout}
+                  first={route === first}
+                  selected={route.node.id === selected}
+                  onSelect={(id) => {
+                    if (leaving !== null) return;
+                    setPeek(null);
+                    setSelected(id);
+                  }}
+                  onDown={(type) => {
+                    pointer.current = type;
+                  }}
+                  onPress={press}
+                />
+              ))}
+            </div>
+          </div>
+          <Ship {...nodeProps} flight={flight} />
+        </>
+      )}
+      <Header run={run} title={routes.length > 1 ? UI.map.title : 'Next stop'} simple={simple} />
+      <button type="button" class="ui-btn map-view" onClick={toggle}>
+        {simple ? 'Whole map' : 'Next stops only'} <kbd>M</kbd>
+      </button>
+      {!simple && shownNode && (
         <SystemCard
           node={shownNode}
           route={routes.find((r) => r.node.id === shownNode.id)}
@@ -306,9 +360,7 @@ function Choice({
       onClick={() => onPress(node.id)}
     >
       <Disc node={node} />
-      <Label node={node}>
-        <Ratings node={node} />
-      </Label>
+      <Label node={node} />
     </button>
   );
 }
@@ -322,26 +374,21 @@ function Disc({ node }: { node: MapNode }) {
   );
 }
 
-/** Speed on offer (where there is any), danger and loot, at a glance. */
-function Ratings({ node, brief }: { node: MapNode; brief?: boolean }) {
-  const { boost, risk, loot } = node.preview;
-  return (
-    <span class="map-label-pips">
-      {offersSpeed(node) && <Pips value={boost} kind="boost" label={UI.map.boost} brief={brief} />}
-      <Pips value={risk} kind="risk" label={UI.map.risk} brief={brief} />
-      {!brief && <Loot kinds={loot} />}
-    </span>
-  );
-}
+/** The headline of a stop, at a glance. */
+const Headline = ({ node }: { node: MapNode }) => (
+  <span class="map-label-reason">
+    <Sign reason={reasonOf(node.archetype)} />
+    {REASON_NAMES[reasonOf(node.archetype)]}
+  </span>
+);
 
-function Label({ node, children }: { node: MapNode; children?: ComponentChildren }) {
+function Label({ node }: { node: MapNode }) {
+  const last = node.archetype === 'sgrA';
   return (
     <span class="map-label" data-point-part>
-      <span class="map-kind">
-        {node.archetype === 'sgrA' ? DINER : ARCHETYPE_NAMES[node.archetype]}
-      </span>
+      {last ? <span class="map-label-reason">{DINER}</span> : <Headline node={node} />}
+      <span class="map-kind">{ARCHETYPE_NAMES[node.archetype]}</span>
       <span class="map-name">{node.name}</span>
-      {children}
     </span>
   );
 }
@@ -362,11 +409,11 @@ function Marker({
   visited: boolean;
   onPeek: (id: number | null) => void;
 }) {
-  if (node.id === run.nodeId) return null;
+  // What lies behind and was not visited is of no use any more.
+  if (node.id === run.nodeId || (node.layer <= run.layer && !visited)) return null;
   const goal = node.layer === map.layers.length - 1;
   const next = node.layer === run.layer + 1;
-  const past = node.layer <= run.layer;
-  const charted = !past && !goal && isCharted(node, run);
+  const charted = !visited && !goal && isCharted(node, run);
   const known = charted || visited;
   const medal = medalAt(run, node.id);
   const style = { ...at(layout.nodes[node.id]), '--tint': ARCHETYPE_TINT[node.archetype] };
@@ -380,7 +427,7 @@ function Marker({
       </div>
     );
   }
-  const state = visited ? 'is-visited' : past ? 'is-past' : next ? 'is-near' : 'is-far';
+  const state = visited ? 'is-visited' : next ? 'is-near' : 'is-far';
   return (
     <div
       class={`map-node ${state} ${visited ? `map-medal--${medal}` : ''}`}
@@ -397,14 +444,10 @@ function Marker({
       ) : (
         <Disc node={node} />
       )}
-      {charted && next && (
-        <Label node={node}>
-          <Ratings node={node} />
-        </Label>
-      )}
+      {charted && next && <Label node={node} />}
       {charted && !next && (
         <span class="map-label map-label--small">
-          <Ratings node={node} brief />
+          <Sign reason={reasonOf(node.archetype)} />
         </span>
       )}
     </div>
@@ -599,29 +642,29 @@ function Border({ width, height }: { width: number; height: number }) {
   );
 }
 
-function Header({ map, run }: { map: GalaxyMap; run: RunState }) {
-  const { limit, riding } = redlineOf(map, run);
+function Header({ run, title, simple }: { run: RunState; title: string; simple: boolean }) {
+  const { next, done } = rungOf(run.w);
   return (
     <header class="map-header">
       <div class="map-title">
-        <h1>{UI.map.title}</h1>
+        <h1>{title}</h1>
         <p class="map-stars" role="img" aria-label={`Stars: ${starsOf(run)}`}>
           <Star />
           <b class="ui-num">{starsOf(run)}</b>
         </p>
       </div>
-      <div class={`map-speed ${riding ? 'is-riding' : ''}`}>
+      <div class="map-speed">
         <div class="map-gauge" aria-hidden="true">
-          <i style={{ clipPath: `inset(0 ${(1 - fraction(run.w, limit)) * 100}% 0 0)` }} />
+          <i style={{ clipPath: `inset(0 ${((1 - done) * 100).toFixed(1)}% 0 0)` }} />
         </div>
         <p>
-          <span class="ui-num">{formatBeta(tanh(run.w))}c</span>
-          <span class="map-redline">
-            {riding ? 'Riding the redline!' : `Redline ${formatBeta(tanh(limit))}c`}
+          <span>
+            <b class="ui-num">{lightSpeed(run.w)}</b> light speed
           </span>
+          {next && <span class="map-rung">Next: {next}</span>}
         </p>
       </div>
-      <Strip run={run} />
+      {!simple && <Strip run={run} />}
     </header>
   );
 }

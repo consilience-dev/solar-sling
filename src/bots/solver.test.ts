@@ -201,9 +201,10 @@ describe('simple plans', () => {
   it('leave part of bronze to the boosts, but never all of it', () => {
     const need = (boostDw: number) => beginnerNeed(BALANCE, { ...STATS, maxBoost: 3, boostDw }, 1);
     const { bronze } = BALANCE.medals;
+    const [, , kept] = BALANCE.transit.windKeep!;
     expect(need(0)).toBe(bronze);
-    expect(need(0.05)).toBeCloseTo(bronze - 0.15, 9);
-    expect(need(1)).toBeGreaterThan(0.05);
+    expect(need(0.05)).toBeCloseTo(bronze - kept * 0.15, 9);
+    expect(need(10)).toBeGreaterThan(0.05);
   });
 
   it('do not exist where there is nothing to gain, unless nothing is asked', () => {

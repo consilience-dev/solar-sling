@@ -53,7 +53,7 @@ describe('TransitCamera', () => {
   it('looks ahead by 0.30 of the view height and does not lag in steady flight', () => {
     const rig = new TransitCamera(C_SU);
     rig.resize(ASPECT);
-    const f: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0.9, tether: null };
+    const f: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0.9, next: null, tether: null };
     rig.update(f, 0, 0, 0);
     fly(rig, f, 240);
     expect(rig.viewHeight).toBeCloseTo(182, 3);
@@ -64,7 +64,7 @@ describe('TransitCamera', () => {
   it('keeps position and speed continuous when a tether starts and ends', () => {
     const rig = new TransitCamera(C_SU);
     rig.resize(ASPECT);
-    const f: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0.8, tether: null };
+    const f: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0.8, next: null, tether: null };
     rig.update(f, 0, 0, 0);
     fly(rig, f, 120);
     const dt = 1 / 1000; // a jump in speed stays the same at tiny steps, smooth acceleration vanishes
@@ -80,7 +80,7 @@ describe('TransitCamera', () => {
       }
     };
     watch(40);
-    const at = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, beta: 0.6, next: null };
+    const at = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, beta: 0.6 };
     f.tether = at;
     watch(500);
     f.tether = null;
@@ -91,7 +91,7 @@ describe('TransitCamera', () => {
     const rig = new TransitCamera(C_SU);
     rig.resize(ASPECT);
     const pace = 3;
-    const f: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0.6, tether: null };
+    const f: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0.6, next: null, tether: null };
     const step = () => {
       f.y += f.vy * C_SU * DT * pace;
       if (f.tether) f.tether.y += f.tether.vy * C_SU * DT * pace;
@@ -102,7 +102,7 @@ describe('TransitCamera', () => {
     const y0 = rig.camera.position.y;
     step();
     const usual = rig.camera.position.y - y0;
-    f.tether = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, beta: 0.6, next: null };
+    f.tether = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, beta: 0.6 };
     const y1 = rig.camera.position.y;
     step();
     expect(Math.abs(rig.camera.position.y - y1 - usual)).toBeLessThan(0.5 * usual);
@@ -113,9 +113,9 @@ describe('TransitCamera', () => {
     rig.resize(ASPECT);
     const tether = { x: 0, y: 0, ...still, ring: 25, id: 0, beta: 0.5 };
     const next = { x: 60, y: 130, ring: 24 };
-    const f: CameraFollow = { x: 20, y: 0, vx: 0, vy: 0.7, tether: { ...tether, next: null } };
+    const f: CameraFollow = { x: 20, y: 0, vx: 0, vy: 0.7, next: null, tether };
     rig.update(f, 0, 0, 0);
-    f.tether = { ...tether, next };
+    f.next = next;
     fly(rig, f, 200);
     const { x, y } = rig.camera.position;
     for (const c of [tether, next]) {
@@ -128,11 +128,37 @@ describe('TransitCamera', () => {
     expect(rig.viewHeight).toBeGreaterThan(1.02 * tight);
   });
 
+  it('keeps the ship and the ring it flies to in the picture after a release', () => {
+    for (const [x, y] of [
+      [40, 150],
+      [-120, 90],
+      [170, 20],
+    ] as const) {
+      const rig = new TransitCamera(C_SU);
+      rig.resize(ASPECT);
+      const f: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0, next: { x, y, ring: 24 }, tether: null };
+      const d = Math.hypot(x, y);
+      f.vx = (0.8 * x) / d;
+      f.vy = (0.8 * y) / d;
+      rig.update(f, 0, 0, 0);
+      // All the way there.
+      for (let left = d; left > 24; left -= 0.8 * C_SU * DT) {
+        const at = rig.camera.position;
+        const half = rig.viewHeight / 2;
+        for (const c of [{ x: f.x, y: f.y, ring: 5 }, f.next!]) {
+          expect(Math.abs(c.x - at.x) + c.ring).toBeLessThan(half * ASPECT);
+          expect(Math.abs(c.y - at.y) + c.ring).toBeLessThan(half);
+        }
+        fly(rig, f, 1);
+      }
+    }
+  });
+
   it('holds still while the ship circles a resting body', () => {
     const rig = new TransitCamera(C_SU);
     rig.resize(ASPECT);
-    const tether = { x: 0, y: 0, ...still, ring: 25, id: 0, beta: 0.7, next: null };
-    const f: CameraFollow = { x: 20, y: 0, vx: 0, vy: 0.7, tether };
+    const tether = { x: 0, y: 0, ...still, ring: 25, id: 0, beta: 0.7 };
+    const f: CameraFollow = { x: 20, y: 0, vx: 0, vy: 0.7, next: null, tether };
     rig.update(f, 0, 0, 0);
     let far = 0;
     for (let i = 0; i < 400; i++) {
@@ -150,7 +176,7 @@ describe('TransitCamera', () => {
   it('keeps the ship in view on a tall screen', () => {
     const rig = new TransitCamera(C_SU);
     rig.resize(0.46);
-    const f: CameraFollow = { x: 0, y: 0, vx: 0.9, vy: 0, tether: null };
+    const f: CameraFollow = { x: 0, y: 0, vx: 0.9, vy: 0, next: null, tether: null };
     rig.update(f, 0, 0, 0);
     fly(rig, f, 200);
     expect(rig.camera.position.x - f.x).toBeLessThan(0.45 * 0.46 * rig.viewHeight);
@@ -158,7 +184,7 @@ describe('TransitCamera', () => {
 
   it('shakes only when asked to', () => {
     const rig = new TransitCamera(C_SU);
-    const f: CameraFollow = { x: 5, y: 5, ...still, tether: null };
+    const f: CameraFollow = { x: 5, y: 5, ...still, next: null, tether: null };
     rig.update(f, 0, 0, 0);
     rig.addShake(1);
     rig.update(f, DT, 0.3, 0);
@@ -171,7 +197,7 @@ describe('TransitCamera', () => {
   });
 
   it('shows the held ring and the next one together, clear of the panels', () => {
-    const t = { x: 5, y: 9, vx: 0, vy: 0, ring: 25, id: 0, beta: 0.8, next: null };
+    const t = { x: 5, y: 9, vx: 0, vy: 0, ring: 25, id: 0, beta: 0.8 };
     for (const [x, y] of [
       [60, 90],
       [-110, 40],

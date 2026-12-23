@@ -16,6 +16,8 @@ const TUNING = {
   probe: 500_000,
   /** Most swings of the simple plan in the first layouts of a node: another layout is cheaper than a deep search. */
   quickSwings: 2,
+  /** Layouts tried at most once there is one that fails only the beginner test, which is advice for now. */
+  playableAttempts: 4,
   /** Most swings of the simple plan in any layout. */
   simpleSwings: 3,
   /** Layouts of a node that are only tried with `quickSwings`. */
@@ -201,7 +203,9 @@ export function* certifyNodeSteps(
   const maxAttempts = ctx.maxAttempts ?? TUNING.maxAttempts;
   const rejected: string[] = [];
   let playable: { spec: SystemSpec; certificate: SolvedCertificate } | null = null;
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+  let attempt = 0;
+  for (; attempt < maxAttempts; attempt++) {
+    if (playable !== null && attempt >= TUNING.playableAttempts) break;
     const spec = source.generate(node, { ...ctx, attempt });
     yield;
     const certificate = yield* certifySteps(spec, ctx.wIn, ctx.stats, ctx.balance, {
@@ -219,7 +223,7 @@ export function* certifyNodeSteps(
     rejected.push(certificate.reasons.join('; '));
   }
   if (playable !== null) {
-    return { ...playable, attempts: maxAttempts, usedFallback: false, rejected };
+    return { ...playable, attempts: attempt, usedFallback: false, rejected };
   }
   const spec = source.fallback(node, { ...ctx, attempt: maxAttempts });
   yield;

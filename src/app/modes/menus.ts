@@ -61,7 +61,9 @@ export function mapMode(game: GameContext): MapMode {
       game.deps.content.beforeChoice?.(map, run);
       game.publish();
       game.deps.store.hud.value = menuHud(game.session, 'map', game.deps.balance);
-      game.deps.coach.openMenu('route');
+      // With one way on there is nothing to choose, and nothing to explain.
+      if (map.edges.filter((e) => e.from === run.nodeId).length > 1)
+        game.deps.coach.openMenu('route');
     },
     tick: autoplay.tick,
     frame: nothing,

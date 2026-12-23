@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { ArchetypeId, RegionId } from '@/contracts';
+import type { ArchetypeId, GalaxyMap, MapNode, RegionId, RunState } from '@/contracts';
 import { inSlices } from './slices';
+import { isNewKind } from './stake';
+import { Swing } from './swing';
 import { markSketch, paperSketch, type Sketch, sceneSketch } from './system-paint';
 
 const TUNING = {
@@ -109,10 +111,24 @@ export const SystemMark = ({ id }: { id: ArchetypeId }) => (
   <Painted id={id} make={() => markSketch(id, TUNING.mark)} class="map-mark" />
 );
 
-/** The large painting at the top of the menu. */
-export function SystemPicture({ id, region }: { id: ArchetypeId; region: RegionId }) {
-  const [key, make] = scene(id, region);
-  return <Painted id={key} make={make} class="map-picture" urgent />;
+/** The large painting at the top of a card, with the way through the system and a mark on kinds not met yet. */
+export function SystemPicture({
+  node,
+  map,
+  run,
+}: {
+  node: MapNode;
+  map: GalaxyMap;
+  run: RunState;
+}) {
+  const [key, make] = scene(node.archetype, node.region);
+  return (
+    <span class="map-picture">
+      <Painted id={key} make={make} class="map-scene" urgent />
+      <Swing id={node.archetype} />
+      {node.archetype !== 'sgrA' && isNewKind(node, map, run) && <b class="map-new">New</b>}
+    </span>
+  );
 }
 
 /** The sheet that the menu is printed on. */
