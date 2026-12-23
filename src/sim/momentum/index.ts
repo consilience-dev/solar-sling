@@ -14,7 +14,9 @@ export {
   type Flight,
   flightStars,
   parOf,
+  RULES_VERSION,
   rockAt,
+  STEADY_FLIGHT,
   stepFlight,
 } from './step';
 export * from './types';

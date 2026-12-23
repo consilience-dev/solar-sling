@@ -16,7 +16,9 @@ import {
   flightStars,
   makeLeg,
   type Pilot,
+  RULES_VERSION,
   rockAt,
+  STEADY_FLIGHT,
   stepFlight,
   straightPilot,
 } from './index';
@@ -843,10 +845,9 @@ describe('danger and fairness', () => {
       while (s.outcome === null) stepFlight(s, pilot(s), DT);
       return s;
     };
-    const steady = { slipAssist: true, slipForce: 120, topSpeed: 200, fuelBurn: 2 };
     expect(flown({}).towed).toBe(true);
     for (const tool of ['none', 'stall', 'brake'] as const) {
-      const s = flown(steady, tool);
+      const s = flown(STEADY_FLIGHT, tool);
       expect([s.towed, s.gates]).toEqual([false, 6]);
     }
   });
@@ -917,5 +918,23 @@ describe('danger and fairness', () => {
       return [s.x, s.y, s.w, s.seconds, s.fuel];
     };
     expect(once()).toEqual(once());
+  });
+
+  it('flies a stored run to the same end, or its rules have a new version', () => {
+    // Pilots may change freely, so the hands are written down: [seconds, what is held].
+    const run: [number, Partial<FlightInput>][] = [
+      [0.8, { thrust: true, yaw: 0.6 }],
+      [0.1, { dodge: true, pitch: 1, roll: 0.4 }],
+      [1.2, { thrust: true, pitch: -0.5, roll: -1 }],
+      [0.1, { boost: true }],
+      [1.5, { brake: true, yaw: -1 }],
+      [9, { thrust: true, pitch: 0.05 }],
+      [0.7, { dodge: true }],
+      [3, { thrust: true, yaw: 0.3, pitch: 0.2 }],
+    ];
+    const s = createFlight(makeLeg(7), 0.8, { ...FLIGHT_TUNING });
+    for (const [seconds, hands] of run) hold(s, hands, seconds);
+    const end = [s.x, s.y, s.z, s.vx, s.vy, s.vz, s.w, s.fuel, s.dodgeReady, s.dodges, s.stalls, s.hits];
+    expect({ version: RULES_VERSION, end }).toEqual({ version: 1, end: [] });
   });
 });

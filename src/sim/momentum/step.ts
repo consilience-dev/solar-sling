@@ -13,6 +13,12 @@ import type {
   FlightTuning,
 } from './types';
 
+/**
+ * Raise it with every change to how a flight goes, or to the starting values, since runs recorded before then no
+ * longer fly the same. The test of the stored run fails when it has to be raised.
+ */
+export const RULES_VERSION = 1;
+
 /** Starting values, from the feel spec of the prototype. The turning is Rocket League's, but stops sooner. */
 export const FLIGHT_TUNING: Readonly<FlightTuning> = {
   entrySpeed: 160,
@@ -70,6 +76,14 @@ export const FLIGHT_TUNING: Readonly<FlightTuning> = {
   endWall: 300,
   clock: 120,
 };
+
+/**
+ * Steady flight, an optional switch: laid over the tuning, it sends the ship where its nose points while it
+ * thrusts. It flies no faster than the ship enters, so that a careful pilot loses nothing by flying free.
+ */
+export const STEADY_FLIGHT: Readonly<
+  Pick<FlightTuning, 'slipAssist' | 'slipForce' | 'topSpeed' | 'fuelBurn'>
+> = { slipAssist: true, slipForce: 120, topSpeed: 160, fuelBurn: 3 };
 
 const TUNING = {
   hull: 4,
