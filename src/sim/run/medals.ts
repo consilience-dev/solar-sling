@@ -85,7 +85,13 @@ export function starsOnOffer(run: Pick<RunState, 'history'>, map: GalaxyMap): nu
   return (layers - outposts) * STARS_PER_STAGE + (layers - 1) * STARS_PER_LEG;
 }
 
-/** The table a crew with these stars gets. Everyone who arrives is seated. */
+/** True for a crew that the diner's tow truck brought in. Docking always earns a star there. */
+export function wasTowedIn(run: Pick<RunState, 'history'>, map: GalaxyMap): boolean {
+  const last = run.history.at(-1);
+  return last?.medal === 0 && map.layers.at(-1)!.includes(last.nodeId);
+}
+
+/** The table a crew with these stars gets. Everyone who arrives is seated, a towed crew at the counter. */
 export function tableFor(
   run: Pick<RunState, 'history' | 'stars'>,
   map: GalaxyMap,
@@ -94,6 +100,7 @@ export function tableFor(
   const stars = run.stars ?? 0;
   const onOffer = starsOnOffer(run, map);
   const share = onOffer > 0 ? stars / onOffer : 0;
+  if (wasTowedIn(run, map)) return { table: 'counter', stars, onOffer };
   const seated = balance.medals.tableFractions.filter((f) => share >= f).length;
   return { table: TABLES[Math.max(0, seated - 1)]!, stars, onOffer };
 }
