@@ -33,10 +33,15 @@ vec3 spiral(vec2 p, vec4 place, float squash, float detail, vec4 w, vec4 h, out 
   float minor = 0.5 + 0.5 * cos(5.0 * turn + 2.0 * h.z * wobble + 1.0 + ragged);
   vec2 along = r * vec2(cos(turn), sin(turn));
   float strands = 0.5 + 1.3 * fbm(along * mix(9.0, 13.0, detail) + 3.0, 4) + 0.45 * h.y * wobble
-    + detail * 0.8 * fbm(along * 31.0 + 5.0, 3);
+    // Clumps that do not follow the arm keep the strands from reading as rope.
+    + detail * (0.6 * fbm(along * 31.0 + 5.0, 3) + 0.9 * fbm(g * 17.0 + 2.0 * w.zw, 4));
   float disc = exp(-1.9 * r * r) * smoothstep(1.3, 0.6, r);
   float lane = smoothstep(0.25, 0.0, abs(arm - 0.42)) * smoothstep(0.12, 0.35, r);
-  vec3 armColor = mix(mixRoot(uAcc[3], uPal[3], smoothstep(0.25, 0.8, r)), oldLight(0.95), exp(-5.0 * r));
+  // Gold at the heart, the palette in the middle, young blue-white light outside: never one hue.
+  vec3 middle = mixRoot(uAcc[3], uPal[3], smoothstep(0.20, 0.5, r));
+  vec3 outside = mixRoot(uAcc[3], vec3(0.36, 0.52, 1.0), 0.65);
+  vec3 armColor = mix(middle, outside, detail * smoothstep(0.38, 0.85, r + 0.12 * h.y));
+  armColor = mix(armColor, oldLight(0.95), exp(-5.0 * r));
   armColor *= mix(armColor, vec3(1.0), 0.35);
   float light = 0.05 + 0.95 * pow(arm, 1.7) + 0.28 * minor * smoothstep(0.15, 0.5, r);
   vec3 color = armColor * disc * light * clamp(0.35 + strands, 0.12, 1.8) * (1.0 - 0.8 * lane);
@@ -66,10 +71,24 @@ vec3 spiral(vec2 p, vec4 place, float squash, float detail, vec4 w, vec4 h, out 
   return color;
 }
 
+/** A broad ribbon of deep colour laid with a dry brush: a loaded edge, bristle streaks, a torn end. */
+float ribbon(vec2 p, vec2 dir, float offset, float width, vec4 w, vec4 h) {
+  vec2 q = p + 0.34 * w.xy + 0.07 * w.zw;
+  float along = dot(q, dir);
+  float d = (dot(q, vec2(-dir.y, dir.x)) - offset - 0.22 * sin(2.1 * along + 6.0 * offset)) / width;
+  float body = exp(-d * d) * (0.65 + 0.35 * smoothstep(0.9, -0.4, d));
+  float bristles = 0.5 + 0.5 * sin(d * 11.0 + h.y * 9.0 + 3.0 * w.z);
+  float dry = fbm(vec2(along * 1.8, d * 5.0) + 17.0 + offset, 4);
+  float torn = smoothstep(-0.55, 0.25, fbm(vec2(along * 1.5, d * 0.6) + 40.0 * offset, 3));
+  return body * torn * clamp(0.30 + 0.55 * bristles + 0.75 * dry + 0.3 * h.y, 0.0, 1.4);
+}
+
 vec3 paintOpen(vec2 p, vec4 w, vec4 h) {
-  // Thin cirrus: open space is never flat.
-  float cirrus = smoothstep(0.1, 0.8, h.z + 0.5 * w.x) * (0.45 + 0.55 * sin(h.y * 9.0 + 4.0 * w.z));
-  return mixRoot(uPal[1], uPal[2], 0.5) * 0.13 * max(cirrus, 0.0);
+  // Open space is deep, not empty: two broad strokes cross it, the second thinner and cooler.
+  float first = ribbon(p, uBand.xy, uBand.z, 0.20, w, h);
+  float second = ribbon(p, normalize(uBand.xy + vec2(0.35, -0.55)), -0.8 * uBand.z - 0.12, 0.10, w, h);
+  vec3 deep = mixRoot(uPal[1], uPal[2], 0.35 + 0.65 * first);
+  return deep * 0.40 * first + mixRoot(uPal[2], uAcc[2], 0.6) * 0.20 * second;
 }
 
 vec3 paintPlane(vec2 p, vec4 w, vec4 h) {
@@ -106,9 +125,12 @@ vec3 paintCluster(vec2 p, vec4 w, vec4 h) {
     return oldLight(0.9) * 0.42 * king + mix(OLD_STARS, vec3(1.0), 0.4) * 0.15 * pow(king, 4.0);
   }
   // A young cluster lights the thin dust around it blue.
-  float king = pow(1.0 + dot(g, g) / 9.0, -1.5);
+  float king = pow(1.0 + dot(g, g) / 5.0, -1.5);
   vec3 blue = mixRoot(uPal[3], vec3(0.45, 0.70, 1.0), 0.6);
-  return blue * blue * 1.5 * king * (0.35 + smoothstep(-0.35, 0.45, h.y + 0.5 * w.z));
+  // Fine streaks combed through it, with dark sky between them.
+  float comb = 0.5 + 0.5 * sin(h.y * 26.0 + 9.0 * w.w + 6.0 * w.x);
+  float streak = smoothstep(-0.15, 0.75, h.y + 0.5 * w.z + 0.30 * h.z) * (0.25 + 0.75 * comb * comb);
+  return blue * blue * king * (1.9 * streak + 0.5 * pow(king, 2.0));
 }
 
 vec3 paintBulge(vec2 p, vec4 w, vec4 h) {
@@ -132,12 +154,15 @@ vec3 paintDarkCloudSky(vec2 p, vec4 w, vec4 h) {
   // What the cloud stands in front of: a curtain of lit gas around its head, and faint starlight.
   vec2 q = p - uSubject.xy;
   float r = length(q * vec2(0.8, 1.0) + 0.16 * w.xy);
-  float curtain = exp(-r * r / 0.16);
-  float folds = smoothstep(-0.45, 0.65, h.y + 0.5 * h.z) * (0.75 + 0.25 * sin(h.y * 20.0 + 5.0 * w.x));
+  float curtain = exp(-r * r / 0.13);
+  // Contour bands with sky between them, and grain inside them: lit gas, not a glow.
+  float bands = 0.5 + 0.5 * sin(h.y * 17.0 + 7.0 * w.x + 5.0 * h.z);
+  float folds = smoothstep(-0.30, 0.70, h.y + 0.5 * h.z) * (0.25 + 0.75 * bands)
+    * (0.45 + 0.75 * starClouds(p * 1.6 + 9.0, w, h));
   vec3 gas = mixRoot(uPal[2], uAcc[3], 0.30 + 0.35 * w.w);
   vec3 color = gas * (0.02 + 0.07 * starClouds(p, w, h));
-  color += mixRoot(uPal[2], uPal[3], folds) * 0.62 * curtain * (0.12 + folds);
-  color += fire(0.35 + 0.5 * folds) * 0.55 * exp(-r * r / 0.045) * (0.25 + folds);
+  color += mixRoot(uPal[2], uPal[3], folds) * 0.95 * curtain * (0.02 + folds);
+  color += fire(0.35 + 0.5 * folds) * 0.75 * exp(-r * r / 0.045) * (0.05 + folds);
   return color;
 }
 
@@ -159,10 +184,14 @@ vec3 paintShell(vec3 behind, vec2 p, vec4 w, vec4 h) {
     + 0.32 * exp(-abs(gnoise(f * 4.9 + 80.0)) * 11.0);
   vec3 cool = mixRoot(uPal[3], uPal[2], 0.4);
   vec3 hot = mixRoot(uAcc[3], uAcc[2], 0.35);
+  // Which gas glows at the edge differs from shell to shell.
+  float gas = 3.0 * uSubject2.y;
+  vec3 fringe = mix(vec3(1.0, 0.13, 0.10), mix(OLD_STARS, uAcc[3], step(2.0, gas)), step(1.0, gas));
+  hot = mix(hot, mixRoot(fringe, vec3(1.0), 0.15), 0.6 * step(1.0, gas));
   vec3 color = behind * mix(1.0, 0.80, inside);
   color += mix(cool, hot, smoothstep(0.62, 0.98, r)) * net * (0.2 + patchy) * (1.5 * shell * strength + 0.30 * inside * smoothstep(0.1, 0.8, patchy) * (0.3 + strength));
   // The shock runs ahead of the threads as a thin red line.
-  color += vec3(1.0, 0.13, 0.10) * outer * net * strength * 0.45;
+  color += fringe * outer * net * strength * 0.45;
   color += hot * shell * 0.09 * patchy * strength + cool * inside * 0.010;
   return color;
 }
