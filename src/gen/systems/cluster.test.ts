@@ -69,11 +69,13 @@ const HOLDS = [1, 2, 3];
 const DRIFT = 10;
 /** Their direction of motion turns a little in that time too, rad. */
 const TURN = 0.05;
+/** A pilot can turn this far onto a link toward the centre, rad: the kit's limit for the first one. */
+const INWARD = 0.8;
 
 /** True when `links` more swings in a row are possible from this star, by the kit's rules for a link. */
 function hasChain(spec: SystemSpec, from: BodySpec, t: number, w: number, links: number): boolean {
   const speed = C_SU * tanh(w);
-  const { gap: allowed, maxOff, diveOff } = TABLES.chain;
+  const { gap: allowed, maxOff } = TABLES.chain;
   const ringOf = (b: BodySpec) => b.anchor!.ringRadius;
   const walk = (b: BodySpec, now: number, seen: readonly number[]): boolean => {
     if (seen.length > links) return true;
@@ -93,7 +95,7 @@ function hasChain(spec: SystemSpec, from: BodySpec, t: number, w: number, links:
         const off = turn - asin(Math.min(1, ringOf(o) / far));
         // Links that lead toward the centre may turn further.
         const inward = hypot(q.x, q.y) < hypot(p.x, p.y) - ringOf(o);
-        if (off > (inward ? diveOff[0]! : maxOff) + TURN) return false;
+        if (off > (inward ? INWARD : maxOff) + TURN) return false;
         return walk(o, left + flight, [...seen, o.id]);
       });
     });
