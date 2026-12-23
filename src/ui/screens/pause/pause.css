@@ -1,0 +1,14 @@
+.pause {
+  display: grid;
+  gap: var(--s-3);
+  width: calc(340 * var(--u) + 40px);
+  padding: var(--s-8);
+  text-align: center;
+}
+.pause .ui-heading {
+  margin-bottom: var(--s-2);
+}
+.pause p {
+  margin-bottom: var(--s-2);
+  font-size: var(--fs-16);
+}
