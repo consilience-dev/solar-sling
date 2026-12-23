@@ -39,7 +39,8 @@ const TUNING = {
    * Turning about pitch, yaw and roll: the force at full input, rad/s², and how fast a turn fades with the key
    * up, per second. `tidy` is for keys, which cannot feather as a stick can: it starts quicker and stops
    * within about 20 degrees from full rate. `classic` is Rocket League's own, which coasts on for a quarter turn. Its roll is
-   * damped even while the stick is held (`rollHeld`), as pitch and yaw are not.
+   * damped even while the stick is held (`rollHeld`), as pitch and yaw are not. `steady` starts a turn as `classic`
+   * does, but the nose settles soon after the stick is let go, so that nobody has to steer against it.
    */
   turning: {
     tidy: { torque: [20, 14.7, 59.5], damping: [16, 16, 20], rollHeld: 0 },
@@ -48,11 +49,16 @@ const TUNING = {
       damping: [30 * ROCKET_LEAGUE, 20 * ROCKET_LEAGUE, 50 * ROCKET_LEAGUE],
       rollHeld: 1,
     },
+    steady: {
+      torque: [130 * ROCKET_LEAGUE, 95 * ROCKET_LEAGUE, 400 * ROCKET_LEAGUE],
+      damping: [8, 8, 50 * ROCKET_LEAGUE],
+      rollHeld: 1,
+    },
   },
 };
 
-/** `auto`: quick to stop on keys, Rocket League's own on a controller. */
-export type Turning = 'auto' | 'tidy' | 'classic';
+/** `auto`: quick to stop on keys, steady on a controller. */
+export type Turning = 'auto' | 'tidy' | 'steady' | 'classic';
 /** `medium` draws fewer pixels and a plainer sky, for a computer that runs slow. */
 export type Picture = 'high' | 'medium';
 
@@ -364,9 +370,8 @@ export function cleanSettings(saved: unknown): Settings {
   if (from.freeLooks === 'travel') out.freeLooks = from.freeLooks;
   if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
-  if (from.turning === 'auto' || from.turning === 'tidy' || from.turning === 'classic') {
-    out.turning = from.turning;
-  }
+  for (const turning of ['auto', 'tidy', 'steady', 'classic'] as const)
+    if (from.turning === turning) out.turning = turning;
   for (const key of SWITCHES) if (typeof from[key] === 'boolean') out[key] = from[key];
   if (from.dodgeFrame === 'ship' || from.dodgeFrame === 'screen') out.dodgeFrame = from.dodgeFrame;
   if (typeof from.rumble === 'boolean') out.rumble = from.rumble;
@@ -402,13 +407,13 @@ export function saveSettings(settings: Readonly<Settings>): void {
   }
 }
 
-/** How the ship turns right now. A stick can feather and players know its feel; a key can only stop. */
+/** How the ship turns right now. A stick can feather; a key can only stop. */
 export const turningFor = (
   settings: Readonly<Settings>,
   device: Device,
 ): Exclude<Turning, 'auto'> => {
   if (settings.turning !== 'auto') return settings.turning;
-  return device === 'pad' ? 'classic' : 'tidy';
+  return device === 'pad' ? 'steady' : 'tidy';
 };
 
 /** Writes the sliders into the model's tuning, which it reads on every tick. True if that changed any rule. */

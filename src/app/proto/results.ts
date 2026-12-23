@@ -1,5 +1,6 @@
 import type { Engine } from '../controls/input';
 import type { Miss } from './lock';
+import type { Turning } from './tune';
 
 /** What one flight of the prototype leaves behind, for the card at the end and for pasting into the thread. */
 export interface FlightReport {
@@ -50,7 +51,7 @@ export interface FlightReport {
   picture: 'high' | 'medium';
   /** What flew most of it, and how the turning faded at the end. */
   device: 'keys' | 'pad';
-  turning: 'tidy' | 'classic';
+  turning: Exclude<Turning, 'auto'>;
   frameMean: number;
   frameWorst: number;
   /** The sliders as the flight ended. */
@@ -64,6 +65,8 @@ const OUTCOME = {
   flying: 'still flying',
 } as const;
 const ENGINE: Record<Engine, string> = { rocket: 'Rocket League pointing', drive: 'gravity drive' };
+
+const TURNING = { tidy: 'quick', steady: 'steady', classic: 'Rocket League' } as const;
 
 const percent = (share: number): string => {
   const p = share * 100;
@@ -105,7 +108,7 @@ export function reportLine(r: Readonly<FlightReport>): string {
     `dodge back by belly skim ${r.flipResets}, gate ${r.gateResets}, distance ${r.distanceResets}, ` +
       `skims ${r.skims}, near misses ${r.nearMisses}, glides ${r.glides}, bounces ${r.bounces}, hints ${r.hints}`,
     `${pointingText(r.pointing)}, ${r.camera} camera, ${missText(r.misses)}`,
-    `${r.device === 'pad' ? 'controller' : 'keys'}, ${r.turning === 'classic' ? 'Rocket League' : 'quick'} turning, stabiliser ${r.stabiliser ? 'on' : 'off'}`,
+    `${r.device === 'pad' ? 'controller' : 'keys'}, ${TURNING[r.turning]} turning, stabiliser ${r.stabiliser ? 'on' : 'off'}`,
     `frames ${one(r.frameMean)} ms mean, ${r.frameWorst.toFixed(0)} ms worst, ${r.picture} picture`,
     sliders,
   ].join(' · ');

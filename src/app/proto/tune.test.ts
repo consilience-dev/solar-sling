@@ -64,12 +64,15 @@ describe('settings', () => {
   });
 
   it('turn as in Rocket League on a controller and stop quickly on keys, unless one is chosen', () => {
-    expect(turningFor(DEFAULTS, 'pad')).toBe('classic');
+    expect(turningFor(DEFAULTS, 'pad')).toBe('steady');
     expect(turningFor(DEFAULTS, 'keys')).toBe('tidy');
     expect(turningFor({ ...DEFAULTS, turning: 'tidy' }, 'pad')).toBe('tidy');
+    // Somebody who chose Rocket League's own keeps it.
+    expect(turningFor(cleanSettings({ turning: 'classic' }), 'pad')).toBe('classic');
+    expect(cleanSettings({ turning: 'steady' }).turning).toBe('steady');
     const tuning = { ...momentum.FLIGHT_TUNING };
     applySettings(DEFAULTS, tuning, 'pad');
-    expect(tuning.pitchDamping).toBeCloseTo(2.876, 3);
+    expect(tuning.pitchDamping).toBe(8);
   });
 
   it("reach a full roll in Rocket League's 0.243 s on a controller", () => {
