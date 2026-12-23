@@ -1019,19 +1019,25 @@ describe('hulls', () => {
     const ctx = { shared: { uTime: { value: 0 } } } as unknown as RenderContext;
     const dish = new StallDish(ctx);
     const pose = createFlightPose();
-    dish.update(pose, 0);
+    dish.update(pose, 0, [0, 0, 0]);
     expect(dish.object.visible).toBe(false);
     pose.velocity.set(200, 0, 0);
     pose.course.set(1, 0, 0);
-    dish.update(pose, 0.65);
+    dish.update(pose, 0.65, [0, 0, 0]);
     // Stopped, and pushed a little the other way.
     pose.velocity.set(-3, 0, 0);
     pose.course.set(-1, 0, 0);
-    dish.update(pose, 0.3);
+    dish.update(pose, 0.3, [0, 0, 0]);
     expect(dish.object.visible).toBe(true);
     expect(dish.object.position.x).toBeGreaterThan(0);
     const bottom = new Vector3(0, -1, 0).applyQuaternion(dish.object.quaternion);
     expect(bottom.x).toBeCloseTo(1, 5);
+    // Carried along by gas that is faster than the ship, it stands on the side that the gas comes from.
+    dish.update(pose, 0, [0, 0, 0]);
+    pose.velocity.set(20, 0, 0);
+    dish.update(pose, 0.65, [110, 0, 0]);
+    dish.update(pose, 0.3, [110, 0, 0]);
+    expect(dish.object.position.x).toBeLessThan(0);
   });
 
   it('show the field under the belly only while something presses it', () => {

@@ -330,7 +330,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts.world?.update(camera, time, dt);
       hulls.update(pose.position, curr.fieldPress);
       field.update(pose, curr.fieldPress, dt);
-      dish.update(pose, curr.stall);
+      dish.update(pose, curr.stall, curr.gas);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);

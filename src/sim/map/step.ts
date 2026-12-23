@@ -12,6 +12,7 @@ import {
   type ShipEvent,
   type ShipInput,
   STEP_SECONDS,
+  setGas,
   shoveShip,
   steerShip,
   type Tell,
@@ -151,7 +152,13 @@ function soak(s: Visitor, mist: readonly Mist[], dt: number, tell: Tell<MapEvent
   if (wasIn !== s.mist > 0) {
     tell({ type: wasIn ? 'mistOut' : 'mistIn', x: s.x, y: s.y, z: s.z });
   }
-  if (!gas) return;
+  if (!gas) {
+    setGas(s, [0, 0, 0]);
+    return;
+  }
+  // Where it thins out the ship is ever more in the gas of the stream, which rests.
+  const { flow, thick } = gas;
+  setGas(s, [flow[0] * thick, flow[1] * thick, flow[2] * thick]);
   pushShip(s, (v) => dragToward(v, gas, dt));
   addFuel(s, gas.fuel * gas.thick * dt);
 }

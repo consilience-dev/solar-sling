@@ -694,6 +694,7 @@ export class Hud {
         [
           ['auto', 'by device'],
           ['tidy', 'stops quickly'],
+          ['steady', 'steady'],
           ['classic', 'Rocket League'],
         ],
         (turning) => this.change({ turning }),
