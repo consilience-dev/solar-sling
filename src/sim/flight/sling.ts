@@ -1,4 +1,4 @@
-import { clamp, PI, sin } from '@/core/dmath';
+import { clamp, hypot, PI, sin } from '@/core/dmath';
 import type { Dir, Point, Ship, ShipEvent, ShipInput, Tell } from './types';
 
 /**
@@ -9,11 +9,28 @@ import type { Dir, Point, Ship, ShipEvent, ShipInput, Tell } from './types';
 type SlingEnd = Extract<ShipEvent, { type: 'slingEnd' }>['cause'];
 
 /** Throws the anchor on a fresh press, and draws it in when the button is let go. */
-export function holdSling(s: Ship, { sling = false }: ShipInput, tell: Tell<ShipEvent>): void {
+export function holdSling(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
+  const { sling = false } = input;
   const isPressed = sling && !s.slingWasDown;
   s.slingWasDown = sling;
   if (s.sling && !sling) endSling(s, 'release', tell);
-  if (isPressed && !s.sling && s.tuning.slingPull > 0) throwAnchor(s, tell);
+  if (isPressed && !s.sling && s.tuning.slingPull > 0) throwAnchor(s, input, tell);
+}
+
+/**
+ * What the line does for a ship at this speed through its gas, cu/s: it holds the circle and the speed, or pays out and
+ * takes speed until it holds, or parts. The engine of the ship is left out.
+ */
+export function slingAt(
+  speed: number,
+  { slingPull, slingReach, slingParts, slingLeast }: Ship['tuning'],
+): 'holds' | 'pays' | 'parts' | 'none' {
+  if (slingPull <= 0 || speed < slingLeast) return 'none';
+  const force = speed * speed;
+  if (force <= slingPull * slingReach) return 'holds';
+  // From tangent to tangent it swings out to where the work of the line is the speed that the ship has lost.
+  const most = (2 * slingPull * slingReach * slingParts * slingParts) / (slingParts + 1);
+  return force < most ? 'pays' : 'parts';
 }
 
 /** Draws the anchor in, for whatever reason, and leaves the velocity as it is. */
@@ -84,7 +101,7 @@ function pay(s: Ship, wanted: number, tell: Tell<ShipEvent>): boolean {
   return burned === wanted;
 }
 
-function throwAnchor(s: Ship, tell: Tell<ShipEvent>): void {
+function throwAnchor(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
   const { slingLeast, slingReach, slingDry } = s.tuning;
   const u: Dir = [s.vx - s.gas[0], s.vy - s.gas[1], s.vz - s.gas[2]];
   const speed = length(u);
@@ -101,7 +118,7 @@ function throwAnchor(s: Ship, tell: Tell<ShipEvent>): void {
     return;
   }
   const way: Dir = [u[0] / speed, u[1] / speed, u[2] / speed];
-  const side = sideOf(s, way);
+  const side = sideOf(s, way, input);
   const at: Point = {
     x: s.x + side[0] * slingReach,
     y: s.y + side[1] * slingReach,
@@ -112,12 +129,25 @@ function throwAnchor(s: Ship, tell: Tell<ShipEvent>): void {
   tell({ type: 'sling', ...at });
 }
 
-/** At right angles to the way: where the nose leans, else toward the goal, else over the roof. */
-function sideOf(s: Ship, way: Dir): Dir {
+/**
+ * At right angles to the way: where the nose leans, else toward the goal, else over the roof. With a keel the nose leans
+ * only for as long as the stick is held, so there the stick itself says where, also when both are pressed at once.
+ */
+function sideOf(s: Ship, way: Dir, { engine, pitch, yaw }: ShipInput): Dir {
   const least = sin((clamp(s.tuning.slingLean, 0, 90) * PI) / 180);
-  const { goal } = s;
+  const { goal, up, right } = s;
+  const { keelBite, leadMost, dodgeMinStick } = s.tuning;
+  const isSteadied = keelBite > 0 && leadMost > 0 && s.finOpen > 0 && engine === 'rocket';
+  const stick: Dir | null =
+    isSteadied && hypot(pitch, yaw) >= dodgeMinStick
+      ? unit([
+          pitch * up[0] + yaw * right[0],
+          pitch * up[1] + yaw * right[1],
+          pitch * up[2] + yaw * right[2],
+        ])
+      : null;
   const toGoal = goal ? unit([goal.x - s.x, goal.y - s.y, goal.z - s.z]) : null;
-  for (const lean of [s.nose, toGoal, s.up, s.right]) {
+  for (const lean of [stick, s.nose, toGoal, s.up, s.right]) {
     if (!lean) continue;
     const along = dot(lean, way);
     const across: Dir = [

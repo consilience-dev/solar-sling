@@ -136,6 +136,7 @@ export function createShip(tuning: ShipTuning = { ...SHIP_TUNING }): Ship {
     dodgeReady: 1,
     keel: [0, 0, 0],
     keelOpen: 1,
+    finOpen: 1,
     drifting: false,
     leadWait: 0,
     travel: [0, 0, 0],
@@ -262,8 +263,8 @@ function steady(
   const fast = clamp((speed - leadSlow) / (leadFast - leadSlow), 0, 1);
   const isHeld = hypot(input.pitch, input.yaw) >= TUNING.minHeld;
   s.leadWait = Math.max(0, s.leadWait - dt);
-  const isFree = isFolded(s, input) || (s.leadWait > 0 && !isHeld);
-  const hold = isFree ? 0 : fast * s.keelOpen;
+  const isFree = isFinIn(s, input) || (s.leadWait > 0 && !isHeld);
+  const hold = isFree ? 0 : fast * s.finOpen;
   if (hold === 0 || keelBite <= 0 || leadMost <= 0) {
     was.fill(0);
     return null;
@@ -635,9 +636,10 @@ function bite(s: Ship, input: ShipInput, dt: number, tell: Tell<ShipEvent>): voi
   s.keel.fill(0);
   s.drifting = drift;
   if (drift) s.driftSeconds += dt;
-  const isIn = isFolded(s, input);
+  const isIn = isFinIn(s, input);
   s.keelWait = Math.max(0, s.keelWait - dt);
-  s.keelOpen = isIn ? 0 : Math.min(1, s.keelOpen + dt / keelOpens);
+  s.finOpen = isIn ? 0 : Math.min(1, s.finOpen + dt / keelOpens);
+  s.keelOpen = isIn || s.sling !== null ? 0 : Math.min(1, s.keelOpen + dt / keelOpens);
   if (s.keelOpen === 0 || keelBite <= 0) return;
   const [gx, gy, gz] = s.gas;
   const through = { vx: s.vx - gx, vy: s.vy - gy, vz: s.vz - gz, nose: s.nose };
@@ -660,8 +662,9 @@ function bite(s: Ship, input: ShipInput, dt: number, tell: Tell<ShipEvent>): voi
   refill(s, scrubCharge * lost, tell);
 }
 
-function isFolded(s: Ship, { drift = false, engine }: ShipInput): boolean {
-  const isHeld = s.landing === 'glide' || s.landing === 'bounce' || s.stall > 0 || s.sling !== null;
+/** The field lies elsewhere, or the pilot holds it in. The sling needs the keel too, but not the fin. */
+function isFinIn(s: Ship, { drift = false, engine }: ShipInput): boolean {
+  const isHeld = s.landing === 'glide' || s.landing === 'bounce' || s.stall > 0;
   return drift || isHeld || s.keelWait > 0 || engine === 'drive';
 }
 

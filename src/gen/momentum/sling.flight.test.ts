@@ -4,10 +4,11 @@ import { makeRingMap } from './index';
 
 const DT = 1 / 120;
 const LONG = 120;
-const FREE = { ...momentum.FLIGHT_TUNING, startFuel: 100, keelBite: 0 };
+const KEEL = { ...momentum.FLIGHT_TUNING, startFuel: 100 };
+const FREE = { ...KEEL, keelBite: 0 };
 
-function fly(seed: number, pilot: momentum.Pilot): momentum.Flight {
-  const s = momentum.createFlight(makeRingMap(seed, { hasHairpin: false }), 0.8, { ...FREE });
+function fly(seed: number, pilot: momentum.Pilot, tuning = FREE): momentum.Flight {
+  const s = momentum.createFlight(makeRingMap(seed, { hasHairpin: false }), 0.8, { ...tuning });
   while (s.outcome === null && s.seconds < LONG) momentum.stepFlight(s, pilot(s), DT);
   return s;
 }
@@ -31,5 +32,22 @@ describe('the sling on ring maps without mist', () => {
     expect(slinger.home).toBeGreaterThanOrEqual(11);
     expect(slinger.flights.every((s) => s.slings > 0)).toBe(true);
     expect(slinger.seconds).toBeLessThan(0.85 * careful.seconds);
+  });
+
+  it('is sooner through on the ship that has a keel as well, and is hardly ever hit', () => {
+    const seeds = Array.from({ length: 12 }, (_, i) => i + 1);
+    const all = (pilot: () => momentum.Pilot) => {
+      const flights = seeds.map((seed) => fly(seed, pilot(), KEEL));
+      expect(flights.filter((s) => s.outcome === 'arrived').length).toBeGreaterThanOrEqual(11);
+      const seconds = flights.map((s) => s.seconds).sort((a, b) => a - b);
+      return { flights, middle: seconds[seconds.length >> 1]! };
+    };
+    const slinger = all(momentum.slingerPilot);
+    const engine = all(momentum.enginePilot);
+    console.log(
+      `keel and sling ${slinger.middle.toFixed(1)} s, keel ${engine.middle.toFixed(1)} s`,
+    );
+    expect(slinger.middle).toBeLessThan(engine.middle);
+    expect(slinger.flights.reduce((sum, s) => sum + s.hits, 0)).toBeLessThanOrEqual(3);
   });
 });
