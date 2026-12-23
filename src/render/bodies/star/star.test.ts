@@ -10,6 +10,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BodySpec, QualitySettings, StarVisual } from '@/contracts';
 import { createRenderContext } from '../../core/context';
+import { resolveIncludes } from '../../core/glsl';
 import type { BodyView, RenderContext } from '../../core/types';
 import { blackbodyLinearRGB, createStarView, starTint } from './index';
 import { projectRadius } from './starView';
@@ -102,8 +103,15 @@ describe('createStarView', () => {
   });
 
   it('uses the shared relativity chunk when it exists', () => {
-    const ctx = context();
-    ctx.registerChunk('relativity', '// shared relativity');
+    // Its own chunk table, so this holds whether or not the real chunk is built in.
+    const chunks: Record<string, string> = { relativity: '// shared relativity' };
+    const ctx: RenderContext = {
+      ...context(),
+      glsl: (source) => resolveIncludes(source, chunks),
+      registerChunk: (name, source) => {
+        chunks[name] = source;
+      },
+    };
     const material = meshes(track(make('dwarf', ctx)))[0]!.material as ShaderMaterial;
     expect(material.vertexShader).toContain('// shared relativity');
     expect(material.vertexShader).not.toContain('vec3 relWorldPosition');
