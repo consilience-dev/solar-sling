@@ -27,6 +27,8 @@ export interface TransitPlan {
   lane: number;
   /** Optional opening steering correction before the first sling: hold `steer` (-1..1) for `ticks` ticks from entry. */
   lead?: { steer: number; ticks: number };
+  /** Optional steering segments between slings: from `tick`, hold `steer` (-1..1) for `ticks` ticks. */
+  turns?: Array<{ tick: number; steer: number; ticks: number }>;
   slings: PlannedSling[];
   /** Predicted results when executed exactly. */
   wOut: number;

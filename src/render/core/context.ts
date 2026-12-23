@@ -1,5 +1,7 @@
 import { Vector2, Vector3, type WebGLRenderer } from 'three';
 import type { QualitySettings } from '@/contracts';
+import { installRelativityLUTs } from '../relativity/uniforms';
+import { makeBlueNoiseTexture } from './blueNoise';
 import { resolveIncludes } from './glsl';
 import type { RenderContext, SharedUniforms } from './types';
 
@@ -31,15 +33,22 @@ export function createSharedUniforms(): SharedUniforms {
   };
 }
 
+/**
+ * Complete context with every lookup texture filled in. The textures keep their data on the CPU,
+ * so three.js uploads them again by itself after a lost GPU context.
+ */
 export function createRenderContext(
   renderer: WebGLRenderer,
   quality: QualitySettings,
 ): RenderContext {
   const chunks = builtinChunks();
+  const shared = createSharedUniforms();
+  shared.uBlueNoise.value = makeBlueNoiseTexture();
+  installRelativityLUTs(shared);
   return {
     renderer,
     quality,
-    shared: createSharedUniforms(),
+    shared,
     glsl: (source) => resolveIncludes(source, chunks),
     registerChunk(name, source) {
       const known = chunks[name];

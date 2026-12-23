@@ -1,5 +1,6 @@
 /** npm run e2e: boots the built game headless and checks the test hooks and the console. */
 import assert from 'node:assert/strict';
+import { playRun, startInSandbox } from '../tests/e2e/run.mjs';
 import { buildAndServe, launch, watchErrors } from './browser.mjs';
 
 const server = await buildAndServe();
@@ -12,6 +13,7 @@ try {
   const hooks = await page.evaluate(() => {
     window.__sling.step(1);
     window.__sling.getState();
+    window.__sling.resume();
     return ['step', 'setInput', 'getState', 'loadShot', 'dmathHashes'].filter(
       (k) => typeof window.__sling[k] !== 'function',
     );
@@ -20,7 +22,12 @@ try {
   const { got, want } = await page.evaluate(() => window.__sling.dmathHashes());
   assert.ok(Object.keys(want).length > 0, 'no dmath hashes to compare');
   assert.deepEqual(got, want, 'core/dmath gives different bits in this browser');
+  await playRun(page, server.url);
   assert.deepEqual(errors, []);
+  await startInSandbox(page, server.url);
+  // Chrome logs this when the title takes focus in a frame nobody has clicked yet. It changes nothing.
+  const inFrame = errors.filter((e) => !e.includes('focus-without-user-activation'));
+  assert.deepEqual(inFrame, []);
   console.log('e2e: ok');
 } finally {
   await browser.close();

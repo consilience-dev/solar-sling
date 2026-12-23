@@ -35,16 +35,17 @@
 .settings-body h3:not(:first-child) {
   margin-top: var(--s-3);
 }
-.settings-body > section:last-child {
+.settings-note {
   grid-column: 1 / -1;
 }
 .settings-controls {
   width: 100%;
+  font-size: var(--fs-14);
   border-collapse: collapse;
   text-align: left;
 }
 .settings-controls :is(th, td) {
-  padding: var(--s-1) var(--s-3) var(--s-1) 0;
+  padding: var(--s-1) var(--s-2) var(--s-1) 0;
   border-bottom: 1px solid var(--c-line-soft);
   font-weight: 500;
 }
