@@ -3,7 +3,7 @@ import { DEFAULT_BALANCE as balance } from '@/contracts/balance';
 import type { CruiseHazard, LegSpec } from '@/contracts/cruise';
 import { fxCore, fxFork, fxHazards, fxStraight, validateLeg } from './index';
 
-const codes = (leg: LegSpec, tier = 0) => validateLeg(leg, balance, tier).map((p) => p.code);
+const codes = (leg: LegSpec, tier = 0.5) => validateLeg(leg, balance, tier).map((p) => p.code);
 const edited = (leg: LegSpec, edit: (copy: LegSpec) => void): LegSpec => {
   const copy = structuredClone(leg);
   edit(copy);
@@ -21,17 +21,27 @@ const withHazards = (...hazards: CruiseHazard[]): LegSpec => ({ ...fxStraight, h
 
 describe('fixtures', () => {
   it.each([
-    ['fxStraight', fxStraight],
-    ['fxFork', fxFork],
-    ['fxCore', fxCore],
-  ])('%s is valid', (_, leg) => {
-    expect(validateLeg(leg, balance)).toEqual([]);
+    ['fxStraight', 0, fxStraight],
+    ['fxFork', 0.5, fxFork],
+    ['fxCore', 1, fxCore],
+  ])('%s is valid at tier %f', (_, tier, leg) => {
+    expect(validateLeg(leg, balance, tier)).toEqual([]);
   });
 
   it('have the promised contents', () => {
     expect(fxFork.destinations).toHaveLength(3);
     expect(fxFork.hazards).toHaveLength(10);
-    expect(fxFork.pickups).toHaveLength(12);
+    const { padWispFuel, padBloomFuel } = balance.cruise;
+    for (const leg of [fxFork, fxCore]) {
+      const fuel = leg.pickups.filter((p) => p.kind === 'fuel');
+      expect(fuel.filter((p) => p.amount === padBloomFuel).length).toBeGreaterThanOrEqual(2);
+      expect(fuel.filter((p) => p.amount === padWispFuel)).toHaveLength(
+        5 * (leg.destinations.length + 1),
+      );
+      const offered = fuel.reduce((sum, p) => sum + p.amount, 0);
+      expect(offered).toBeGreaterThanOrEqual(60);
+      expect(offered).toBeLessThanOrEqual(80);
+    }
     expect(fxFork.hazards.filter((h) => h.kind === 'rogue')).toHaveLength(1);
     expect(fxHazards.hazards.map((h) => h.kind).sort()).toEqual([
       'darkCloud',
@@ -80,10 +90,48 @@ describe('validateLeg finds', () => {
     expect(codes(withHazards(rock(49, 3000)))).toEqual(['cleanLine']);
   });
 
+  it('hazards on the level course of a ship that never steers', () => {
+    const leg = edited(withHazards(rock(0, 4000)), (l) => (l.destinations[0]!.y = 100));
+    expect(codes(leg)).toEqual(['cleanLine']);
+  });
+
   it('more than one dodge on hard legs', () => {
-    expect(codes(withHazards(rock(0, 3000)), 0.8)).toEqual([]);
-    expect(codes(withHazards(rock(0, 1500), rock(0, 3000)), 0.8)).toEqual(['cleanLine']);
-    expect(codes(withHazards(rock(0, 3000, 80)), 0.8)).toEqual(['cleanLine']);
+    // The destination is 160 cu up, so rocks on the true line leave the level line free.
+    const climb = (...rocks: CruiseHazard[]) =>
+      edited(
+        withHazards(...rocks.map((h) => ({ ...h, y: (160 * h.z) / fxStraight.length }))),
+        (l) => {
+          l.destinations[0]!.y = 160;
+        },
+      );
+    expect(codes(climb(rock(0, 4000)), 0.8)).toEqual([]);
+    expect(codes(climb(rock(0, 2500), rock(0, 4000)), 0.8)).toEqual(['cleanLine']);
+    expect(codes(climb(rock(0, 4000, 64)), 0.8)).toEqual(['cleanLine']);
+    // The level line allows no dodge at any tier.
+    expect(codes(withHazards(rock(0, 3000)), 0.8)).toEqual(['cleanLine']);
+  });
+
+  it('destinations too high for the tier', () => {
+    const leg = edited(fxStraight, (l) => (l.destinations[0]!.y = 100));
+    expect(codes(leg, 0.5)).toEqual([]);
+    expect(codes(leg, 0)).toEqual(['layout']);
+  });
+
+  it('rogue bodies that are too large or too deadly', () => {
+    const rogue = (radius: number, damage: number): CruiseHazard => ({
+      kind: 'rogue',
+      body: 'planet',
+      x: 600,
+      y: 0,
+      z: 3000,
+      radius,
+      damage,
+      flybyRadius: radius + 60,
+      flybyDw: 0.1,
+    });
+    expect(codes(withHazards(rogue(120, 2)))).toEqual([]);
+    expect(codes(withHazards(rogue(121, 2)))).toEqual(['layout']);
+    expect(codes(withHazards(rogue(120, 3)))).toEqual(['layout']);
   });
 
   it('dust that costs hull, but not a light haze', () => {
