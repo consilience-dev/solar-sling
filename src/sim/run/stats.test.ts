@@ -26,7 +26,7 @@ const UPGRADES: Record<UpgradeId, Partial<Record<keyof ShipNumbers, number[]>>> 
   pantry: { maxSnacks: [9.5, 11, 12.5] },
   hydroponics: { hungerMul: [0.92, 0.84, 0.76] },
   predictor: { predictorSeconds: [2.25, 3, 3.75] },
-  injector: { boostDw: [0.16, 0.2, 0.24], oberthCap: [2.25, 2.5, 2.75] },
+  injector: { boostDw: [0.07, 0.09, 0.11], oberthCap: [1.75, 2, 2.25] },
   deflector: { dustMul: [0.8, 0.6, 0.4] },
 };
 
