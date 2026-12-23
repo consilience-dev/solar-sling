@@ -92,6 +92,14 @@ const TUNING = {
   chasePerW: 0.8,
   outlinePx: 1.9,
   minOutlinePx: 1.1,
+  /** Ships narrower than this many pixels get a contour up to `smallOutline` times wider. */
+  smallShipPx: 60,
+  smallOutline: 1.6,
+  /** Moving faster than this (units/s, about three times light speed in Cruise) plus some slack is a relocation. */
+  jumpSpeed: 450,
+  jumpSlack: 4,
+  /** Share of the bank removed when flying sideways in Transit, where it would tip the disc edge-on. */
+  sidewaysBankCut: 0.55,
   referenceHeight: 1080,
   trailPoints: 64,
   trailStart: 0.8,
@@ -163,6 +171,7 @@ export function createShip(ctx: RenderContext): ShipView {
     uThrust: { value: T.thrustIdle },
     uHot: { value: 0 },
     uDamage: { value: 0 },
+    uFlicker: { value: 1 },
     uTether: { value: new Vector3() },
     uSkin: { value: SKINS },
     uAlienPose: { value: pose },
@@ -334,12 +343,12 @@ export function createShip(ctx: RenderContext): ShipView {
     a.applyQuaternion(twist.copy(body.quaternion).invert());
     const toCamera = Math.atan2(-a.x, -a.z);
     const t = frame.time;
-    const yaw = [-s.steer * 0.5 + 0.12 * Math.sin(t * 0.7), toCamera, toCamera];
+    const pilotYaw = -s.steer * 0.5 + 0.12 * Math.sin(t * 0.7);
     for (let i = 0; i < 3; i++) {
       const wobble = i === 1 ? 0.05 : 0.025;
       const blink = (t + i * 1.3 + 0.5) % (T.blinkPeriod + i * 0.6);
       pose[i]!.set(
-        yaw[i]!,
+        i === 0 ? pilotYaw : toCamera,
         wobble * Math.sin(t * (i === 1 ? 7 : 3) + i * 2) - 0.08 * boost,
         -bank * 0.35,
         blink < T.blinkLength ? Math.sin((blink / T.blinkLength) * Math.PI) : 0,
@@ -412,12 +421,18 @@ export function createShip(ctx: RenderContext): ShipView {
       }
       moved.subVectors(root.position, lastPos);
       lastPos.copy(root.position);
+      if (moved.length() > T.jumpSpeed * Math.max(frame.dt, 0) + T.jumpSlack) {
+        moved.set(0, 0, 0);
+        history.reset(s.heading);
+        sprites.clear();
+      }
 
       boost = approach(boost, s.boosting ? 1 : 0, T.boostRate, dt);
       a.set(0, 0, 0);
       if (s.tethered && s.tetherDir) a.copy(s.tetherDir);
       const lean = s.tethered ? Math.sign(a.dot(right)) * T.tetherBank : 0;
-      bank = approach(bank, s.steer * T.bankAngle + lean, T.bankRate, dt);
+      const room = 1 - T.sidewaysBankCut * (1 - m) * Math.abs(s.heading.x);
+      bank = approach(bank, (s.steer * T.bankAngle + lean) * room, T.bankRate, dt);
       orient(s, frame);
 
       // Tether glow follows the anchor around the rim, in ship-local axes.
@@ -453,7 +468,15 @@ export function createShip(ctx: RenderContext): ShipView {
           (s.hullFraction < T.damageStart ? 0.45 : 0),
       );
       const height = ctx.shared.uResolution.value.y;
-      u.uOutlinePx.value = Math.max(T.minOutlinePx, (T.outlinePx * height) / T.referenceHeight);
+      const cam = frame.camera as { isOrthographicCamera?: boolean };
+      const far = cam.isOrthographicCamera
+        ? 1
+        : Math.max(a.setFromMatrixPosition(frame.camera.matrixWorld).distanceTo(root.position), 1);
+      const widthPx = (frame.camera.projectionMatrix.elements[5]! * height) / far;
+      const boldness = 1 + (T.smallOutline - 1) * clamp01(2 - (2 * widthPx) / T.smallShipPx);
+      u.uOutlinePx.value =
+        boldness * Math.max(T.minOutlinePx, (T.outlinePx * height) / T.referenceHeight);
+      u.uFlicker.value = calm ? 0 : 1;
 
       history.advance(moved, s.heading, T.idleStream * speed * dt);
       const reach = T.trailMin + (T.trailMax - T.trailMin) * speed ** T.trailPower;

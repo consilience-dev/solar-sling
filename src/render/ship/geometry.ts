@@ -20,8 +20,8 @@ type P3 = readonly [number, number, number];
 const TUNING = {
   hullSegments: 60,
   outlineSegments: 44,
-  domeSegments: 44,
-  domeRings: 9,
+  domeSegments: 60,
+  domeRings: 10,
   domeRadius: 0.5,
   domeHeight: 0.52,
   domeBase: 0.25,
