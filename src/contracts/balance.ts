@@ -300,7 +300,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     qualityOk: 0.25,
     reelAuto: 0.6,
     reelK: 0.9,
-    windK: 0.6,
+    windK: 0.1,
     boostReel: 0.2,
     windKeep: [1, 0.6, 0.3, 0],
     comboWindow: 1.2,

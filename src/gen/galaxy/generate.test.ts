@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { HOME_SYSTEM_NAME, nameWords, runNamer } from '@/content/names';
 import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type { ArchetypeId, GalaxyMap, MapNode, RegionId } from '@/contracts/galaxy';
 import { atan2 } from '@/core/dmath';
+import { derive, makeRng } from '@/core/prng';
 import { derive } from '@/core/prng';
 import { BEFORE_PLAYTEST } from '@/sim/before-playtest';
 import { runConfig } from './fixtures';
@@ -236,6 +238,26 @@ describe('node fields', () => {
     expect(stars.get('cluster')).toBe(3);
     expect(stars.get('binary')).toBe(4);
     expect(stars.get('xrayBinary')).toBe(5);
+  });
+
+  it('names systems from the content tables, starting at the home the planets belong to', () => {
+    for (const map of ALL) expect(map.nodes[0]!.name).toBe(HOME_SYSTEM_NAME);
+    const node = FULL[0]!.nodes[1]!;
+    const rng = makeRng(derive(FULL[0]!.seed, 'galaxy', 'name', node.id));
+    expect(node.name).toBe(runNamer()(rng, node.archetype));
+  });
+
+  it('never uses a word of a name twice in a run', () => {
+    let bare = 0;
+    let total = 0;
+    for (const map of ALL) {
+      const words = map.nodes.flatMap((n) => nameWords(n.name));
+      expect(words.filter((word, i) => words.indexOf(word) !== i)).toEqual([]);
+      bare += map.nodes.filter((n) => /^[A-Z]+ \d+$/.test(n.name)).length;
+      total += map.nodes.length;
+    }
+    // Avoiding repeats must not fill the map with plain numbers.
+    expect(bare / total).toBeLessThan(0.2);
   });
 
   it('takes names from nameOf, home included', () => {
