@@ -1,0 +1,150 @@
+/** Flies generated stages in the real Transit sim, for the fairness tests of G6. Test support only. */
+import { DEFAULT_BALANCE } from '@/contracts/balance';
+import type { SystemSpec } from '@/contracts/system';
+import type { TransitState } from '@/contracts/transit';
+import { C_SU, DT } from '@/contracts/units';
+import { hypot } from '@/core';
+import { transitSim } from '@/sim/transit';
+
+const COAST = { anchor: false, steer: 0, boost: false };
+const HOLD = { anchor: true, steer: 0, boost: false };
+const MAX_TICKS = 120 / DT;
+
+export function enter(spec: SystemSpec, lane: number, w: number): TransitState {
+  const { ship, run } = DEFAULT_BALANCE;
+  return transitSim.create(spec, { lane, w }, ship, { ...run.start }, DEFAULT_BALANCE);
+}
+
+export const survived = (s: TransitState): boolean => s.outcome === 'exited';
+
+/** Coasts to the end of the stage. */
+export function coast(s: TransitState): TransitState {
+  for (let i = 0; i < MAX_TICKS && s.outcome === null; i++) transitSim.step(s, COAST);
+  return s;
+}
+
+/** Holds the anchor from the start, swings `sweep` rad around the first body reached, lets go, coasts out. */
+export function oneSwing(s: TransitState, sweep = Math.PI / 2): TransitState {
+  for (let i = 0; i < MAX_TICKS && s.outcome === null; i++) {
+    transitSim.step(s, HOLD);
+    if (s.tethers > 0 && s.tSweep >= sweep) break;
+  }
+  return coast(s);
+}
+
+export interface Plan {
+  /** Rapidity on leaving minus rapidity on entry. */
+  gain: number;
+  swings: number;
+  /** Bodies swung around, in order. */
+  bodies: number[];
+  exitBearing: number;
+  damage: number;
+}
+
+interface Leg {
+  s: TransitState;
+  bodies: number[];
+  /** Sense of the last swing. */
+  turn: number;
+}
+
+export interface SearchOptions {
+  /** Most swings in a row. */
+  swings?: number;
+  /** Seconds between tested press times, and between tested release times. */
+  grid?: number;
+  /** States kept after each swing. */
+  beam?: number;
+  /** Only plans that go to a different body every time, turning the other way: figure-eights. */
+  eights?: boolean;
+  /** Stop at the first plan that gains this much. */
+  enough?: number;
+  /**
+   * Only fly on when it could beat the best plan so far. Gives the same best gain, much sooner, in
+   * stages without fields, where a coasting ship never speeds up.
+   */
+  bestOnly?: boolean;
+}
+
+const LOOK_AHEAD = { from: 0.2, to: 3, step: 0.1 };
+
+/** True when flying straight on takes the ship into some anchor ring soon. */
+function meetsBody(s: TransitState, except: number): boolean {
+  const slow = C_SU / Math.sqrt(1 + s.px * s.px + s.py * s.py);
+  const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
+  for (let dt = LOOK_AHEAD.from; dt < LOOK_AHEAD.to; dt += LOOK_AHEAD.step) {
+    for (const b of s.spec.bodies) {
+      if (!b.anchor || b.id === except) continue;
+      transitSim.bodyState(s.spec, b.id, s.t + dt, at);
+      const gap = hypot(s.x + slow * s.px * dt - at.x, s.y + slow * s.py * dt - at.y);
+      if (gap < b.anchor.ringRadius && gap > b.anchor.minRadius) return true;
+    }
+  }
+  return false;
+}
+
+/** A small beam search over press and release times. Returns every surviving plan it finished. */
+export function searchPlans(
+  spec: SystemSpec,
+  lane: number,
+  w: number,
+  o: SearchOptions = {},
+): Plan[] {
+  const every = Math.round((o.grid ?? 0.1) / DT);
+  const most = o.swings ?? 2;
+  const plans: Plan[] = [];
+  let best = Number.NEGATIVE_INFINITY;
+  let front: Leg[] = [{ s: enter(spec, lane, w), bodies: [], turn: 0 }];
+  const probe = transitSim.clone(front[0]!.s);
+  for (let swing = 1; swing <= most; swing++) {
+    const next: Leg[] = [];
+    for (const { s, bodies, turn } of front) {
+      while (s.outcome === null && s.t < 60) {
+        // Tap the anchor from here.
+        transitSim.copyInto(probe, s);
+        transitSim.step(probe, HOLD);
+        const body = probe.tBody;
+        const swaps = !o.eights || (body !== bodies.at(-1) && probe.tDir !== turn);
+        if (probe.tethers > s.tethers && swaps) {
+          const { tDir } = probe;
+          const held = transitSim.clone(probe);
+          for (let k = 0; held.outcome === null; k++) {
+            if (k % every === 0) {
+              transitSim.copyInto(probe, held);
+              transitSim.step(probe, COAST);
+              if (swing < most)
+                next.push({ s: transitSim.clone(probe), bodies: [...bodies, body], turn: tDir });
+              // An eight that stops halfway is not worth flying to the end.
+              const promising = !o.bestOnly || probe.w - w > best;
+              if (promising && (!o.eights || swing === most)) coast(probe);
+              if (survived(probe)) {
+                best = Math.max(best, probe.w - w);
+                plans.push({
+                  gain: probe.w - w,
+                  swings: swing,
+                  bodies: [...bodies, body],
+                  exitBearing: probe.exitBearing,
+                  damage: probe.damageTaken,
+                });
+                if (probe.w - w >= (o.enough ?? Number.POSITIVE_INFINITY)) return plans;
+              }
+            }
+            const count = held.tethers;
+            transitSim.step(held, HOLD);
+            if (held.tethers !== count || held.tSweep >= 3 * Math.PI - 0.1) break;
+          }
+        }
+        for (let k = 0; k < every && s.outcome === null; k++) transitSim.step(s, COAST);
+      }
+    }
+    // Another swing needs another body on the way.
+    next.sort((a, b) => b.s.w - a.s.w);
+    front = [];
+    for (const n of next) {
+      if (front.length >= (o.beam ?? 12)) break;
+      if (meetsBody(n.s, o.eights ? n.bodies.at(-1)! : -1)) front.push(n);
+    }
+  }
+  return plans;
+}
