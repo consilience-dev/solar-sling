@@ -70,8 +70,10 @@ export const TABLES = {
     /** A normal hold, for the timing. */
     holdSeconds: 2,
     /** All rapidities add up to `gain` times par, and no body has more than `most` of it. */
-    gain: 2.4,
-    most: 0.45,
+    gain: 2,
+    /** Chains move at least this much when the centre offers a lot by itself. */
+    leastGain: 0.8,
+    most: 0.35,
     speedSteps: 30,
     /** Spacing of the points along a link, su. */
     pathStep: 9,

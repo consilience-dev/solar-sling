@@ -1,10 +1,10 @@
 import type { Rng } from '@/contracts/core-api';
 import type { SystemSpec } from '@/contracts/system';
-import { lerp, makeRng, TAU } from '@/core';
+import { lerp, makeRng } from '@/core';
+import { type Cast, castChains, chainPickups } from './cast';
 import {
   addBody,
   aimFirstSwings,
-  anchorFor,
   circular,
   createDraft,
   finish,
@@ -13,7 +13,6 @@ import {
   keplerBeta,
   makePlanet,
   makeStar,
-  placeOrbits,
   planetName,
   sizeToPar,
   TABLES,
@@ -23,40 +22,20 @@ import type { ArchetypeDef, GenParams } from './types';
 
 /** A rest stop: a failed star, a few icy worlds to scoop snacks from, and nothing that bites. */
 const TUNING = {
-  stageRadius: [440, 540] as const,
-  worlds: [2, 4] as const,
-  worldRadius: [2.6, 3.6] as const,
-  minGap: 12,
-  spread: 0.75,
+  stageRadius: [440, 500] as const,
+  starGap: 4,
+  /** Everything here is ice, and all of it has snacks. */
+  cast: { planet: 3, comet: 2 } satisfies Cast,
   activity: 0.1,
 };
 
 interface Plan {
   radius: number;
   star: number;
-  /** Set only when the layout depends on it. */
-  dir?: 1 | -1;
+  dir: 1 | -1;
   radii: number[];
   orbits: number[];
   angles: number[];
-}
-
-function drawPlan(rng: Rng): Plan {
-  const star = rng.float();
-  const radius = rng.range(...TUNING.stageRadius);
-  const radii = Array.from({ length: rng.int(...TUNING.worlds) }, () =>
-    rng.range(...TUNING.worldRadius),
-  );
-  const starRadius = lerp(...TABLES.star.brownDwarf.radius, star);
-  const orbits = placeOrbits(rng, {
-    inner: anchorFor('dwarfStar', starRadius).ringRadius,
-    outer: radius - TABLES.stage.rimMargin,
-    count: radii.length,
-    minGap: TUNING.minGap,
-    spread: TUNING.spread,
-    rings: radii.map((r) => anchorFor('planet', r).ringRadius),
-  });
-  return { radius, star, radii, orbits, angles: orbits.map(() => rng.range(0, TAU)) };
 }
 
 const FIXED: Plan = {
@@ -68,20 +47,32 @@ const FIXED: Plan = {
   angles: [1.2, 3.5, 5.8],
 };
 
-function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
+/** With a plan it builds that layout, without one it draws chains of swings. */
+function build(rng: Rng, p: GenParams, plan?: Plan): SystemSpec {
   const t = TABLES.star.brownDwarf;
-  const d = createDraft(rng, p, 'brownDwarf', { radius: plan.radius, dir: plan.dir });
-  addBody(
+  const size = plan?.star ?? rng.float();
+  const d = createDraft(rng, p, 'brownDwarf', {
+    radius: plan?.radius ?? rng.range(...TUNING.stageRadius),
+    dir: plan?.dir,
+  });
+  const star = addBody(
     d,
     makeStar(rng, {
       name: d.name,
-      radius: lerp(...t.radius, plan.star),
-      tempK: lerp(...t.tempK, plan.star),
-      mass: lerp(...t.mass, plan.star),
+      radius: lerp(...t.radius, size),
+      tempK: lerp(...t.tempK, size),
+      mass: lerp(...t.mass, size),
       lumClass: 'brownDwarf',
       activity: TUNING.activity,
     }),
   );
+  if (!plan) {
+    const least = star.anchor!.ringRadius + TUNING.starGap;
+    const chains = castChains(d, rng, { least, cast: TUNING.cast, classes: ['ice'] });
+    if (!chains) return build(rng, p, FIXED);
+    chainPickups(rng, d, chains, lootBudget(p));
+    return finish(d);
+  }
   plan.orbits.forEach((a, i) => {
     addBody(
       d,
@@ -99,6 +90,6 @@ function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
 
 export const brownDwarf: ArchetypeDef = {
   id: 'brownDwarf',
-  generate: (rng, p) => build(rng, p, drawPlan(rng)),
+  generate: (rng, p) => build(rng, p),
   fallback: (p) => build(makeRng(p.node.seed), p, FIXED),
 };
