@@ -215,6 +215,11 @@ export class Controls {
     return [this.reader.x, this.reader.y];
   }
 
+  /** The right stick, for looking around the ship. */
+  look(): readonly [x: number, y: number] {
+    return [this.reader.lookX, this.reader.lookY];
+  }
+
   padStatus(): PadStatus {
     const { name, names, standard } = this.reader;
     return { state: name ? 'seen' : this.blocked ? 'blocked' : 'none', name, names, standard };
