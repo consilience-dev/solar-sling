@@ -13,7 +13,12 @@ import type { CruiseSimState } from './state';
 import type { Hazard, Leg, Starving } from './v7';
 
 const { clone, copyInto, create, hash, result, step } = cruiseSim;
-const balance = DEFAULT_BALANCE;
+/** The default rules, but with hunger on. */
+const balance: BalanceConfig = {
+  ...DEFAULT_BALANCE,
+  hunger: { ...DEFAULT_BALANCE.hunger, starveMode: 'death', starveRefill: 0 } as Starving &
+    BalanceConfig['hunger'],
+};
 const COAST: CruiseInput = { yaw: 0, pitch: 0, boost: false };
 const MAX_TICKS = 120 * 200;
 const { steerRate, steerMassK, steerResponse } = handling(balance);
@@ -433,6 +438,30 @@ describe('plane crossings (invariant 6)', () => {
     // The end-of-tick position is outside, so using it would have said "missed".
     expect(passed.x - passed.leg.destinations[0]!.rings[0]!).toBeGreaterThan(fxStraight.ringRadius);
     expect(crossing(-0.01).ringState[0]).toBe(RingState.Missed);
+  });
+
+  it('counts clean rings of the chosen destination, then of the one reached', () => {
+    const at = (nodeId: number, x: number, rings: number[]) => ({
+      nodeId,
+      x,
+      y: 0,
+      captureRadius: 220,
+      rings,
+    });
+    const chosen = at(1, 800, [0, 0, 1000]);
+    const reached = at(2, 0, [0, 0, 2000, 0, 0, 3000]);
+    const s = launch({ ...fxStraight, destinations: [chosen, reached] }, { target: 1 });
+    while (s.z < 5000) step(s, COAST);
+    expect(s.cleanRings).toBe(1);
+    const copy = clone(s);
+    fly(s);
+    expect(s).toMatchObject({ arrivedNode: 2, cleanRings: 2 });
+    // The counts travel with copies of the state.
+    const restored = launch(fxFork);
+    copyInto(restored, copy);
+    fly(restored);
+    expect(restored.cleanRings).toBe(2);
+    expect(hash(restored)).toBe(hash(s));
   });
 
   it('uses the tighter radius for the last ring only', () => {

@@ -479,9 +479,11 @@ function passRing(s: CruiseState, destination: number, index: number, clean: boo
   gain(s, 'fuel', clean ? cleanRingFuel : ringFuel);
   s.events.push({ type: 'ringPass', destination, index, clean });
   if (clean) {
-    s.cleanRings += 1;
+    const sim = s as CruiseSimState;
+    sim._cleanRings[destination]! += 1;
+    if (s.leg.destinations[destination]!.nodeId === s.targetNode) s.cleanRings += 1;
     // Flow won in a hard turn gets the full grace time, or it would end on the next tick.
-    (s as CruiseSimState)._heavySteer = 0;
+    sim._heavySteer = 0;
     buildFlow(s, Math.max(s.flowTimer, flowDelay));
   }
   resetDodge(s);
@@ -510,6 +512,7 @@ function arrive(s: CruiseState): void {
 
   const destination = destinations[best]!;
   s.arrivedNode = destination.nodeId;
+  s.cleanRings = (s as CruiseSimState)._cleanRings[best]!;
   s.towed = bestRatio > 1;
   if (s.towed) {
     const { towRations, missRationsPerRadius } = s.balance.hunger;

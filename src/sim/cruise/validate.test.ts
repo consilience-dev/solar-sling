@@ -4,6 +4,7 @@ import type { CruiseHazard, LegSpec } from '@/contracts/cruise';
 import { fxCore, fxFork, fxHazards, fxStraight, validateLeg } from './index';
 import type { Gap, Hazard, Leg } from './v7';
 
+const side = balance.cruise.lateralSpreadCu;
 const codes = (leg: LegSpec, tier = 0.5) => validateLeg(leg, balance, tier).map((p) => p.code);
 const edited = (leg: LegSpec, edit: (copy: LegSpec) => void): LegSpec => {
   const copy = structuredClone(leg);
@@ -70,7 +71,9 @@ describe('validateLeg finds', () => {
     expect(codes({ ...fxStraight, destinations: [] })).toEqual(['layout']);
     expect(codes(edited(fxFork, (l) => (l.pickups[3]!.id = 7)))).toEqual(['layout']);
     expect(codes(edited(fxFork, (l) => (l.destinations[0]!.nodeId = 2)))).toEqual(['layout']);
-    expect(codes(edited(fxStraight, (l) => (l.destinations[0]!.x = 1600)))).toEqual(['layout']);
+    expect(codes(edited(fxStraight, (l) => (l.destinations[0]!.x = side + 100)))).toEqual([
+      'layout',
+    ]);
   });
 
   it('rings out of order or off the line', () => {
@@ -83,7 +86,10 @@ describe('validateLeg finds', () => {
   });
 
   it('things outside the leg', () => {
-    expect(codes(withHazards(rock(2100, 3000), rock(300, 6100)))).toEqual(['volume', 'volume']);
+    expect(codes(withHazards(rock(side + 600, 3000), rock(300, 6100)))).toEqual([
+      'volume',
+      'volume',
+    ]);
   });
 
   it('destinations too high for the tier', () => {

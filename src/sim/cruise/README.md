@@ -41,6 +41,7 @@ The stick sets a goal for `yawRate` and `pitchRate` (rad/s), and the rates ease 
 
 - **Drift.** `vx`, `vy` and `vz` are cu per leg second. A hazard is at `start + velocity * s.t`, for contacts, demolitions and flybys. Views must use the same formula.
 - **Last ring.** `lastRingRadius` replaces `ringRadius` for the last ring of each destination.
+- **Clean rings.** `cleanRings` counts only the rings of the chosen destination while flying. On arrival it becomes the count of the one reached.
 - **Hunger.** `off` uses no food at all, on the way or in a tow. `hull` costs 1 hull and refills `starveRefill` rations each time the pantry is empty. `death` ends the run.
 
 ## The pilot as the fairness test
