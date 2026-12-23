@@ -1,4 +1,4 @@
-import type { Commands } from '../controls/bindings';
+import { type Commands, canBindPad, type PadBindings } from '../controls/bindings';
 import type { Shake } from '../controls/input';
 
 /** What this page does besides flying. `go` starts a flight from a card and means nothing during one. */
@@ -16,9 +16,22 @@ export const COMMANDS: Readonly<Commands<Command>> = {
     KeyT: 'tune',
     KeyM: 'mute',
   },
-  pad: { 3: 'camera', 8: 'next', 9: 'again' },
+  pad: { 3: 'camera', 15: 'next', 9: 'tune' },
   shared: { 0: 'go' },
 };
+
+/** View on Xbox, Create on PlayStation: a new flight at once, without a menu. */
+export const AGAIN_BUTTON = 8;
+
+/** The page's commands with the player's own button to fly again. */
+export const commandsFor = (againButton: number): Commands<Command> => ({
+  ...COMMANDS,
+  pad: { ...COMMANDS.pad, [againButton]: 'again' },
+});
+
+/** Whether a button is free to mean "fly again": it is none of the page's others, nor one that flies the ship. */
+export const canBeAgain = (button: number, bound: Readonly<PadBindings>): boolean =>
+  canBindPad(button, COMMANDS) && !Object.values(bound).some((buttons) => buttons.includes(button));
 
 /** What shakes the controller, by the kind of event in the flight. */
 export const SHAKES: Readonly<Record<string, Shake>> = {

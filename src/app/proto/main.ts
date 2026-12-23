@@ -27,7 +27,7 @@ import {
   toModel,
 } from './adapter';
 import { Coach } from './coach';
-import { COMMANDS, type Command, SHAKES } from './commands';
+import { type Command, commandsFor, SHAKES } from './commands';
 import { Hud } from './hud';
 import { GATE, RingLock } from './lock';
 import { openRealView } from './real-view';
@@ -174,7 +174,7 @@ class Page {
     private settings: Settings,
   ) {
     if (!this.bothEngines) this.settings.engine = 'rocket';
-    this.controls = new Controls(COMMANDS);
+    this.controls = new Controls(commandsFor(settings.againButton));
     this.hud = new Hud(
       hudRoot,
       this.settings,
@@ -282,6 +282,7 @@ class Page {
     this.controls.feel = { deadzone, sensitivity };
     this.controls.keys = keys;
     this.controls.buttons = buttons;
+    this.controls.setCommands(commandsFor(this.settings.againButton));
   }
 
   private showCamera(): void {
@@ -463,6 +464,7 @@ class Page {
     this.hintDodge(dt, now);
     // Events wait for the next frame that is drawn, but each is heard once.
     this.sound.frame(s, this.heard > 0 ? this.events.slice(this.heard) : this.events, 0);
+    this.sound.ticks(this.view.buoysPassed());
     this.heard = this.events.length;
     this.undrawn += dt;
     if (draw && !this.loading) {

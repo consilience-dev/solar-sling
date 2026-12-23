@@ -10,7 +10,7 @@ const TOO_FAST = 600;
 
 type Vec = [x: number, y: number, z: number];
 
-const { carefulPilot, firstTimer, idle } = momentum;
+const { carefulPilot, casualPilot, firstTimer, idle } = momentum;
 const handsOff = (): momentum.Pilot => () => idle();
 const leg = makeCorner();
 const { landmark: star } = leg;
@@ -78,7 +78,9 @@ function steer(s: momentum.Flight, way: Vec): momentum.FlightInput {
   };
 }
 
-const INNER: Lane = { out: 140, speed: 300, leave: 1, inside: 55 };
+const INNER: Lane = { out: 140, speed: 270, leave: 1, inside: 55 };
+/** The kicks go into ring 1, down the river's end and out through ring 4. */
+const BOOSTED: Lane = { ...INNER, speed: 340, boosts: [1, 7, 10.6] };
 const SHELF: Lane = { out: 320, speed: 230, leave: 1, inside: 0 };
 
 /** Flies the corner and keeps what the track is measured by. `aside` moves the start, cu. */
@@ -131,6 +133,29 @@ describe('flying the corner', () => {
     }
   });
 
+  it('carries somebody who coasts and corrects late to the gate', { timeout: SLOW }, () => {
+    const all = flights(() => casualPilot());
+    const good = all.filter(({ s, isThere }) => isThere && s.gates >= 3).length;
+    console.log(`late pilot: ${good} of 25 arrive, ${time(all).toFixed(1)} s`);
+    expect(good).toBeGreaterThanOrEqual(20);
+  });
+
+  it('carries a ship from near the star back to the shelf', () => {
+    for (const out of [120, 150, 180, 210, 240]) {
+      for (let i = 0; i < 8; i++) {
+        const x = Math.cos((i * Math.PI) / 4);
+        const z = Math.sin((i * Math.PI) / 4);
+        const s = momentum.createFlight(leg, ENTRY_W, momentum.FLIGHT_TUNING);
+        Object.assign(s, { x: star.x + out * x, y: star.y, z: star.z + out * z });
+        // At the speed of the gas there, which is at least this.
+        Object.assign(s, { vx: 190 * z, vy: 0, vz: -190 * x });
+        while (s.seconds < 8 && size(fromStar(s)) < 265) momentum.stepFlight(s, idle(), DT);
+        expect(s.seconds, `from ${out} cu, ${i} eighths round`).toBeLessThan(8);
+        expect(s.hits).toBe(0);
+      }
+    }
+  });
+
   it('has no trap: whoever lets go and then points and pushes still gets out', {
     timeout: SLOW,
   }, () => {
@@ -161,7 +186,7 @@ describe('flying the corner', () => {
     const careful = flights(() => carefulPilot({ dodges: false }));
     const stall = flights(() => firstTimer('stall'));
     const inner = fly(lanePilot(INNER));
-    const boosted = fly(lanePilot({ ...INNER, boosts: [1, 4, 10] }));
+    const boosted = fly(lanePilot(BOOSTED));
     const times = [boosted.s.seconds, inner.s.seconds, time(stall), time(careful)];
     console.log(`boosted, inner, stall, careful: ${times.map((t) => t.toFixed(1)).join(', ')} s`);
     for (const { s, isThere, top } of [inner, boosted, ...stall, ...careful]) {

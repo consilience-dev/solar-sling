@@ -1,4 +1,4 @@
-import { makeCourse, makeFirstMap, makeRingMap } from '@/gen/momentum';
+import { makeCorner, makeCourse, makeFirstMap, makeRingMap } from '@/gen/momentum';
 import { type ghosts, momentum } from '@/sim';
 import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
@@ -59,12 +59,21 @@ export const clockFor = (leg: Readonly<momentum.FlightLeg>): number =>
 /** Behind the two ring maps stands the belt course that came first, to compare. */
 const BELTS_AT = 3;
 
-/** Raise it when a generator or `buildCourse` changes, so that a run flown before is known to be older. */
-const COURSE_VERSION = 1;
+/** By kind. Raise one when what it builds changes, so that a run flown before is known to be older. */
+const VERSIONS: Readonly<Record<string, number>> = {
+  open: 1,
+  mist: 1,
+  corner: 2,
+  belts: 1,
+  rings: 1,
+};
+/** As far as the page's slider goes. A pasted run asking for more rocks could keep the page busy for minutes. */
+const DENSITY = { min: 0.5, max: 2 };
 
 /**
  * Which course has a number, from 1: a gentle ring map, one with a hairpin and a climb, the three rings
- * between belts, and then new ring maps. With `hasMist` a map filled with mist comes before them all.
+ * between belts, and then new ring maps. With `hasMist` two come before them all: a map
+ * filled with mist, and a corner round a star with gas that flows.
  * `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps this choice.
  */
 export function chooseCourse(
@@ -75,12 +84,13 @@ export function chooseCourse(
   const choice = (kind: string, seed: number, more = {}): ghosts.CourseChoice => ({
     kind,
     id: String(seed),
-    version: COURSE_VERSION,
+    version: VERSIONS[kind]!,
     options: { density, ...more },
   });
   if (number === FREE_FLIGHT) return choice('open', 1);
   if (hasMist && number === 1) return choice('mist', 1);
-  const n = hasMist ? number - 1 : number;
+  if (hasMist && number === 2) return choice('corner', 1);
+  const n = hasMist ? number - 2 : number;
   if (n === BELTS_AT) return choice('belts', 1);
   return choice('rings', n, { isGentle: n === 1 });
 }
@@ -91,9 +101,22 @@ export function buildCourse({ kind, id, options }: ghosts.CourseChoice): momentu
   const density = Number(options.density);
   if (kind === 'open') return openSpace(density);
   if (kind === 'mist') return makeFirstMap(seed, density);
+  if (kind === 'corner') return makeCorner();
   if (kind === 'belts') return makeCourse(seed, density);
   if (kind === 'rings') return makeRingMap(seed, { density, isGentle: options.isGentle === true });
   throw new Error(`No such course: ${kind}`);
+}
+
+/** The course of a run that may come from anybody, or null if this page has no such course. */
+export function courseOf({ course }: Readonly<ghosts.GhostRun>): momentum.FlightLeg | null {
+  const { kind, id, version } = course;
+  const options = Object.fromEntries(course.options) as ghosts.CourseChoice['options'];
+  const { density } = options;
+  if (!Object.hasOwn(VERSIONS, kind) || VERSIONS[kind] !== version) return null;
+  if (!/^[1-9]\d{0,8}$/.test(id)) return null;
+  if (typeof density !== 'number' || !(density >= DENSITY.min && density <= DENSITY.max))
+    return null;
+  return buildCourse({ kind, id, version, options });
 }
 
 export const courseFor = (number: number, density: number, hasMist = false): momentum.FlightLeg =>

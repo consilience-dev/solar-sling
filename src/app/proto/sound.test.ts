@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toGameEvents } from './sound';
+import { humOf, toGameEvents } from './sound';
 
 describe("the prototype's events as the game's sounds", () => {
   it('plays a hit as damage from debris with the hull that is left', () => {
@@ -56,4 +56,11 @@ describe("the prototype's events as the game's sounds", () => {
     });
     expect(toGameEvents([{ type: 'wreck' }], 0, 0)[0]).toEqual({ type: 'death', cause: 'hull' });
   });
+});
+
+it('hums louder the faster the ship flies, and is silent when it hangs still', () => {
+  expect(humOf(0)).toBe(0);
+  expect(humOf(160)).toBeGreaterThan(humOf(60) + 0.1);
+  expect(humOf(400)).toBeGreaterThan(humOf(160) + 0.2);
+  expect(humOf(900)).toBe(1);
 });

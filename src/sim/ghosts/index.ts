@@ -22,6 +22,19 @@ export {
   newPose,
   poseAt,
 } from './player';
+export {
+  canRace,
+  defaultRivals,
+  GhostMaker,
+  gapAt,
+  gapText,
+  isBetter,
+  MOST_GHOSTS,
+  type Rival,
+  type RunResult,
+  resultOf,
+  versusText,
+} from './race';
 export { Recorder } from './recorder';
 export * from './types';
 export { cleanName, secondsOf } from './units';

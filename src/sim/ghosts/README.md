@@ -13,6 +13,9 @@ Race ghosts: one flight written down, turned into a line of text, read back and 
   its size is checked first, and every number has limits. Raise `VERSION` when the layout or `UNITS` change.
   The check finds a bad copy, not a forger. `isProven` finds a forger.
 - `momentum.ts`: the one file that knows the momentum flight. It follows when that model's events or input change.
+- `race.ts`: racing on a course of rings, part of the ring race and not of the flight. `GhostMaker` flies the Cadet,
+  the Pilot and the Ace a few steps a frame, the Pilot first. `defaultRivals`, `gapAt` and `versusText` choose the
+  ghosts, give the split at a ring and say who won. The Ace is the fastest clean flight of four.
 
 ## On a page
 
@@ -29,4 +32,5 @@ const run = recorder.finish({ name, rung: 'player', when }); // null until the f
 - `readRunCode(text)` gives a run or a `problem`, and `CODE_WORDS[problem]` is what to tell the player.
 - `fitOf(run, flight)` says whether the course, the ship or the settings have changed since, and `FIT_WORDS` says
   it in words. The run carries every setting it was flown with, so `isProven` needs only the course. The model is stamped by flying a short fixed flight, so there is no number to remember.
+- The course of a pasted run comes from a stranger too: check its options before building from them.
 - A name is cleaned of markup and control characters, but still show it with `textContent`, never as HTML.

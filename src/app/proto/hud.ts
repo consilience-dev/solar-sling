@@ -19,7 +19,7 @@ import {
   presetOf,
 } from '../controls/bindings';
 import type { Device, Engine, PadStatus } from '../controls/input';
-import { COMMANDS } from './commands';
+import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
 import { type FlightReport, reportLine, timeText, uncounted } from './results';
 import { type Picture, type Settings, SLIDERS, type Turning } from './tune';
 
@@ -126,11 +126,12 @@ const statusText = ({ state, name, standard }: Readonly<PadStatus>): string => {
 
 const CAMERA_DOES = 'camera: free, or on the ring ahead';
 
-const otherButtons = (names: PadNames): Array<readonly [string, string]> => [
+const otherButtons = (names: PadNames, again: number): Array<readonly [string, string]> => [
   [padName(3, names), CAMERA_DOES],
   ['right stick', 'look around'],
-  [padName(9, names), 'fly again'],
-  [padName(8, names), 'next course'],
+  [padName(again, names), 'fly again, at any time'],
+  [padName(15, names), 'next course'],
+  [padName(9, names), 'sliders'],
 ];
 
 const OTHER_KEYS: ReadonlyArray<readonly [string, string]> = [
@@ -533,7 +534,7 @@ export class Hud {
     );
     this.fillCard = () => {
       const isPad = this.device === 'pad';
-      const others = isPad ? otherButtons(this.names()) : OTHER_KEYS;
+      const others = isPad ? otherButtons(this.names(), this.settings.againButton) : OTHER_KEYS;
       controls.replaceChildren(
         capRows(this.rows()),
         keyRows(this.bothEngines && !isPad ? [ENGINE_KEY, ...others] : others),
@@ -575,7 +576,7 @@ export class Hud {
     this.fillCard = () => {
       const isPad = this.device === 'pad';
       again.textContent = `Fly again (${isPad ? padName(0, this.names()) : 'R'})`;
-      next.textContent = `Next course (${isPad ? padName(8, this.names()) : 'N'})`;
+      next.textContent = `Next course (${isPad ? padName(15, this.names()) : 'N'})`;
     };
     this.fillCard();
     const starNames = ['unhurt', 'every ring', `inside ${report.par.toFixed(0)} s`];
@@ -792,7 +793,15 @@ export class Hud {
             ['bumpers', 'a bumper each way'],
             ['free', `hold ${padName(4, this.names())}, roll with stick`],
           ],
-          (preset) => preset !== 'own' && this.change({ buttons: padPreset(preset) }),
+          (preset) => {
+            if (preset === 'own') return;
+            const next = padPreset(preset);
+            const { againButton } = this.settings;
+            this.change({
+              buttons: next,
+              againButton: canBeAgain(againButton, next) ? againButton : AGAIN_BUTTON,
+            });
+          },
         ),
         this.choice<Settings['padNames']>(
           'Button names',
@@ -808,7 +817,14 @@ export class Hud {
         ...forController,
         el('small', 'note', this.bindingNote || 'Click a button here, then press the new one.'),
         ...buttonList,
-        this.reset(() => this.change({ buttons: padPreset('bumpers') })),
+        this.bindRow('Fly again', [
+          [
+            'pad again',
+            padName(this.settings.againButton, this.names()),
+            () => this.waitForAgain(),
+          ],
+        ]),
+        this.reset(() => this.change({ buttons: padPreset('bumpers'), againButton: AGAIN_BUTTON })),
       ),
     );
   }
@@ -857,11 +873,23 @@ export class Hud {
   }
 
   private waitForButton(action: PadAction, slot: number): void {
+    const commands = commandsFor(this.settings.againButton);
     this.actions.listen({
       button: (button) => {
-        if (canBindPad(button, COMMANDS)) {
-          this.change({ buttons: bindPad(this.settings.buttons, action, slot, button, COMMANDS) });
+        if (canBindPad(button, commands)) {
+          this.change({ buttons: bindPad(this.settings.buttons, action, slot, button, commands) });
         } else this.bindingNote = `${padName(button, this.names())} cannot be used for flying.`;
+        this.endBinding();
+      },
+    });
+  }
+
+  private waitForAgain(): void {
+    this.actions.listen({
+      button: (againButton) => {
+        if (canBeAgain(againButton, this.settings.buttons)) this.change({ againButton });
+        else
+          this.bindingNote = `${padName(againButton, this.names())} already does something else.`;
         this.endBinding();
       },
     });
