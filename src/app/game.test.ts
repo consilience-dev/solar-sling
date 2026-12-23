@@ -43,7 +43,10 @@ const toCruise = () => {
   return game;
 };
 
-describe('a whole run', () => {
+/** Whole runs take seconds on a slow machine. */
+const WHOLE_RUN = { timeout: 60_000 };
+
+describe('a whole run', WHOLE_RUN, () => {
   it('goes from the title to the diner on autoplay', () => {
     const game = headlessGame();
     game.startRun(CONFIG);
@@ -297,6 +300,19 @@ describe('messages', () => {
     endTransit(game, 'exited');
     expect(game.mode).toBe('upgrade');
     expect(game.deps.store.toasts.value).toEqual([]);
+  });
+});
+
+describe('the crew', () => {
+  it('still comments on an upgrade once the map is open', () => {
+    const game = flying();
+    game.session.run.res.scrap = 999;
+    endTransit(game, 'exited');
+    game.deps.crew.advance(10); // nobody has spoken for a while
+    const card = game.session.run.offer!.cards.findIndex((c) => c.affordable);
+    game.chooseUpgrade(card);
+    expect(game.mode).toBe('map');
+    expect(game.deps.store.toasts.value).toHaveLength(1);
   });
 });
 

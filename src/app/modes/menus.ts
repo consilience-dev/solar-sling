@@ -76,10 +76,11 @@ export function upgradeMode(game: GameContext): UpgradeMode {
     const { run } = game.session;
     if (card !== null && !run.offer?.cards[card]) return;
     const accepted = runLogic.acceptCard(run, card, game.deps.balance);
-    if (accepted && card !== null) game.deps.crew.say('upgrade');
     game.deps.store.hud.value = menuHud(game.session, 'upgrade');
     if (run.phase === 'upgrade') game.publish();
     else game.followRun();
+    // Last, because opening the map clears older messages.
+    if (accepted && card !== null) game.deps.crew.say('upgrade');
   };
   const autoplay = patient(game, () => {
     const card = game.session.run.offer?.cards.findIndex((c) => c.affordable) ?? -1;
