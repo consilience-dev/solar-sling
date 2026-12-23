@@ -1,0 +1,95 @@
+/** Dev-only page that shows one interface state over a busy, bright stand-in for the game. */
+import type { Overlay } from './context';
+import { createMockStore, mountUi, type UiStore } from './store';
+
+declare global {
+  interface Window {
+    __ui?: { ready: boolean; store: UiStore };
+  }
+}
+
+const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
+  title: () => undefined,
+  settings: () => 'settings',
+  codex: () => 'codex',
+  map: (s) => mode(s, 'map'),
+  upgrade: (s) => mode(s, 'upgrade'),
+  ending: (s) => mode(s, 'ending'),
+  'hud-transit': (s) => mode(s, 'transit'),
+  'hud-cruise': (s) => {
+    s.hud.value = {
+      ...s.hud.value,
+      mode: 'cruise',
+      beta: 0.99505,
+      gamma: 10.07,
+      w: 3.0,
+      parW: 3.15,
+      tethered: false,
+      dwPreview: null,
+      legCostPreview: 1.3,
+      ringsPassed: 3,
+      ringsTotal: 5,
+      systemName: 'Old Ember',
+      regionName: 'Galactic Bulge',
+    };
+    return mode(s, 'cruise');
+  },
+  pause: (s) => {
+    s.paused.value = true;
+    return mode(s, 'transit');
+  },
+};
+
+function mode(s: UiStore, m: UiStore['mode']['value']): undefined {
+  s.mode.value = m;
+}
+
+/** Overlapping bright clouds and stars: the worst case for reading text on top. */
+function paintBackdrop(canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  canvas.width = w;
+  canvas.height = h;
+  let s = 7;
+  const rnd = () => {
+    s = (s * 48271) % 2147483647;
+    return s / 2147483647;
+  };
+  ctx.fillStyle = '#2a1466';
+  ctx.fillRect(0, 0, w, h);
+  const colours = ['#ff6a5c', '#ffd08a', '#6fe3f2', '#d98cff', '#ffffff', '#ff9ccb', '#1596b8'];
+  ctx.globalCompositeOperation = 'screen';
+  for (let i = 0; i < 90; i++) {
+    const x = rnd() * w;
+    const y = rnd() * h;
+    const r = (0.05 + rnd() * 0.16) * w;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `${colours[i % colours.length]}aa`);
+    g.addColorStop(1, `${colours[i % colours.length]}00`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.globalCompositeOperation = 'screen';
+  for (let i = 0; i < 900; i++) {
+    const r = rnd() ** 6 * 3 + 0.4;
+    ctx.fillRect(rnd() * w, rnd() * h, r, r);
+  }
+}
+
+const canvas = document.querySelector<HTMLCanvasElement>('#game');
+const ui = document.querySelector<HTMLElement>('#ui');
+if (!canvas || !ui) throw new Error('preview.html is missing #game or #ui');
+const name = new URLSearchParams(window.location.search).get('ui') ?? 'title';
+const setup = PREVIEWS[name];
+if (!setup) throw new Error(`unknown preview '${name}', try: ${Object.keys(PREVIEWS).join(', ')}`);
+
+paintBackdrop(canvas);
+window.addEventListener('resize', () => paintBackdrop(canvas));
+const store = createMockStore();
+const overlay = setup(store);
+mountUi(ui, store, { overlay });
+await document.fonts.ready;
+window.__ui = { ready: true, store };
