@@ -109,5 +109,9 @@ export const ENDING_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
     }),
   'ending-destroyed': (s) => endRun(s, 'destroyed', 5, {}, { score: 9000 }),
   'ending-swallowed': (s) => endRun(s, 'swallowed', 5, {}, { score: 9000 }),
-  'ending-abandoned': (s) => endRun(s, 'abandoned', 3, { score: 2660 }, { score: 9000 }),
+  'ending-abandoned': (s) => {
+    // Hunger is off in every difficulty today.
+    const stats = { ...s.data.peek().run!.stats, hungerMul: 0 };
+    return endRun(s, 'abandoned', 3, { score: 2660, stats }, { score: 9000 });
+  },
 };
