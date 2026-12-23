@@ -2,6 +2,7 @@
 import type { PaletteId, RunStatus } from '@/contracts';
 import { Brush, H, W } from '../codex/brush';
 import { path, sign, station } from '../codex/plates';
+import type { Table } from './state';
 
 export type Ending = Exclude<RunStatus, 'active'>;
 interface Scene {
@@ -9,7 +10,7 @@ interface Scene {
   seed: number;
   stars?: number;
   clouds?: number;
-  paint(b: Brush): void;
+  paint(b: Brush, table: Table): void;
 }
 const CX = W / 2;
 const TAU = Math.PI * 2;
@@ -173,32 +174,136 @@ function shard(b: Brush, x: number, y: number, r: number, turn: number, from: nu
   );
 }
 
+/** A flat top with a bright front edge, and the shadows of what stands on it. */
+function tabletop(
+  b: Brush,
+  y: number,
+  light: string,
+  dark: string,
+  shadows: ReadonlyArray<readonly [x: number, rx: number]>,
+) {
+  const { ctx } = b;
+  solid(b, y, H, light, dark, () => ctx.rect(0, y, W, H - y));
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.fillRect(0, y, W, 2);
+  ctx.fillStyle = 'rgba(20,6,40,0.35)';
+  for (const [x, rx] of shadows) {
+    ctx.beginPath();
+    ctx.ellipse(x, y + 10, rx, 5, 0, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function candle(b: Brush, x: number, y: number, s: number) {
+  const { ctx } = b;
+  b.glow(x, y - s * 1.5, s * 3, '#ffc070', 0.7);
+  solid(b, y - s, y, '#fff6e0', '#e0b890', () => ctx.rect(x - s * 0.16, y - s, s * 0.32, s));
+  solid(b, y - s * 1.6, y - s, '#ffffff', '#ff9a3c', () => {
+    ctx.moveTo(x, y - s * 1.65);
+    ctx.quadraticCurveTo(x + s * 0.26, y - s * 1.15, x, y - s * 1.02);
+    ctx.quadraticCurveTo(x - s * 0.26, y - s * 1.15, x, y - s * 1.65);
+  });
+}
+
+/** A burger several storeys high, with a flag on top. */
+function tower(b: Brush, x: number, y: number, s: number) {
+  const { ctx } = b;
+  b.glow(x, y - s, s * 4, '#ffb35c', 0.6);
+  ctx.strokeStyle = '#fff1d0';
+  ctx.lineWidth = s * 0.07;
+  ctx.beginPath();
+  ctx.moveTo(x, y - s * 2.6);
+  ctx.lineTo(x, y - s * 4);
+  ctx.stroke();
+  solid(b, y - s * 4, y - s * 3.4, '#ff8ab0', '#d0306c', () => {
+    ctx.moveTo(x, y - s * 4);
+    ctx.quadraticCurveTo(x + s * 0.5, y - s * 3.95, x + s * 0.95, y - s * 3.72);
+    ctx.lineTo(x, y - s * 3.45);
+  });
+  burger(b, x, y, s);
+  burger(b, x - s * 0.05, y - s * 0.98, s * 0.92);
+  burger(b, x + s * 0.03, y - s * 1.86, s * 0.84);
+}
+
+/** A silver dome, lifted just enough to let the light out. */
+function cloche(b: Brush, x: number, y: number, s: number) {
+  const { ctx } = b;
+  b.glow(x, y - s * 0.2, s * 1.6, '#ffe08a', 0.9);
+  solid(b, y - s * 0.06, y + s * 0.14, '#ffffff', '#8f8cc0', () =>
+    ctx.ellipse(x, y, s * 1.2, s * 0.13, 0, 0, TAU),
+  );
+  b.at(
+    x,
+    y - s * 0.22,
+    () => {
+      solid(b, -s, 0, '#ffffff', '#7a78b0', () => {
+        ctx.arc(0, 0, s, Math.PI, 0);
+        ctx.closePath();
+      });
+      solid(b, -s * 1.2, -s, '#ffffff', '#9a98c8', () => ctx.arc(0, -s * 1.08, s * 0.12, 0, TAU));
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = s * 0.07;
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.8, Math.PI * 1.12, Math.PI * 1.42);
+      ctx.stroke();
+    },
+    -0.2,
+  );
+}
+
+/** What stands in front of the crew. The better the table, the closer the window and the taller the food. */
+const TABLE_SCENES: Record<Table, (b: Brush) => void> = {
+  counter(b) {
+    b.hole(250, 34, 11, ['#fff4dc', '#ffa53c'], -0.12);
+    tabletop(b, 118, '#c9d2f4', '#3a2a68', [
+      [126, 40],
+      [196, 26],
+    ]);
+    burger(b, 126, 100, 33);
+    fries(b, 196, 102, 26);
+  },
+  booth(b) {
+    b.hole(112, 40, 19, ['#fff4dc', '#ffa53c'], -0.12);
+    // A chrome table, with the black hole through the window behind it.
+    tabletop(b, 142, '#ffb0c4', '#5c1a58', [
+      [142, 32],
+      [212, 48],
+      [280, 26],
+    ]);
+    fries(b, 142, 124, 32);
+    burger(b, 212, 122, 40);
+    shake(b, 280, 126, 32);
+  },
+  chef(b) {
+    b.hole(180, 66, 34, ['#fff8e8', '#ffb04c'], -0.1);
+    tabletop(b, 146, '#fff2dc', '#8a4a6c', [
+      [116, 30],
+      [180, 34],
+      [240, 20],
+      [286, 22],
+    ]);
+    candle(b, 148, 149, 14);
+    candle(b, 212, 149, 14);
+    cloche(b, 112, 146, 24);
+    tower(b, 180, 130, 24);
+    fries(b, 242, 132, 21);
+    shake(b, 286, 131, 25);
+    for (const [x, y, r] of [
+      [92, 62, 7],
+      [232, 40, 6],
+      [250, 74, 8],
+      [36, 92, 5],
+    ] as const)
+      b.glint(x, y, r, '#fff1d0');
+  },
+};
+
 const SCENES: Record<Ending, Scene> = {
   won: {
     palette: 'rose',
     seed: 11,
     stars: 2,
-    paint(b) {
-      const { ctx } = b;
-      b.hole(112, 40, 19, ['#fff4dc', '#ffa53c'], -0.12);
-      // A chrome counter, with the black hole through the window behind it.
-      solid(b, 140, H, '#ffb0c4', '#5c1a58', () => ctx.rect(0, 142, W, H));
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      ctx.fillRect(0, 142, W, 2);
-      ctx.fillStyle = 'rgba(20,6,40,0.35)';
-      for (const [x, rx] of [
-        [142, 32],
-        [212, 48],
-        [280, 26],
-      ] as const) {
-        ctx.beginPath();
-        ctx.ellipse(x, 152, rx, 5, 0, 0, TAU);
-        ctx.fill();
-      }
-      fries(b, 142, 124, 32);
-      burger(b, 212, 122, 40);
-      shake(b, 280, 126, 32);
-    },
+    paint: (b, table) => TABLE_SCENES[table](b),
   },
   starved: {
     palette: 'indigo',
@@ -333,7 +438,7 @@ const SCENES: Record<Ending, Scene> = {
 };
 
 /** Paints an ending. Without a 2D context (in tests) it does nothing. */
-export function paintEnding(canvas: HTMLCanvasElement, ending: Ending): void {
+export function paintEnding(canvas: HTMLCanvasElement, ending: Ending, table: Table): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const scene = SCENES[ending];
@@ -348,5 +453,5 @@ export function paintEnding(canvas: HTMLCanvasElement, ending: Ending): void {
   );
   const brush = new Brush(ctx, scene.seed);
   brush.sky(scene.palette, { stars: scene.stars ?? 1, clouds: scene.clouds ?? 1.2 });
-  scene.paint(brush);
+  scene.paint(brush, table);
 }
