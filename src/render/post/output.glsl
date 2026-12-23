@@ -14,9 +14,9 @@ out vec4 outColor;
 
 void main() {
   vec3 c = srgbToLinear(textureLod(tWorld, vUv, 0.0).rgb);
-  if (uOverlay > 0.5) {
-    vec4 mark = textureLod(tOverlay, vUv, 0.0); // premultiplied
-    vec4 halo = textureLod(tOverlayGlow, vUv, 0.0);
+  if (uOverlay > 0.0) {
+    vec4 mark = uOverlay * textureLod(tOverlay, vUv, 0.0); // premultiplied
+    vec4 halo = uOverlay * textureLod(tOverlayGlow, vUv, 0.0);
     c *= 1.0 - min(uOverlayShade.x * halo.a, uOverlayShade.y);
     float peak = max(mark.r, max(mark.g, mark.b));
     c = c * (1.0 - clamp(mark.a, 0.0, 1.0)) + mark.rgb / max(1.0, peak);

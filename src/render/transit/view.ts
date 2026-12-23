@@ -1,4 +1,4 @@
-import { Scene, Vector3 } from 'three';
+import { type Camera, Scene, Vector3 } from 'three';
 import type { FrameInfo, GameEvent, ReleasePreview, SystemSpec, TransitState } from '@/contracts';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts';
 
@@ -42,6 +42,37 @@ registerBodyView('planet', createPlanetView);
 type SpinningView = BodyView & { setSpin(angle: number): void };
 const canSpin = (view: BodyView | undefined): view is SpinningView =>
   view !== undefined && 'setSpin' in view;
+
+/**
+ * Takes the picture over from the map camera, for transitions and cinematic cameras.
+ * The view keeps flying its own camera underneath, so handing back is seamless.
+ */
+export interface StageViewer {
+  /** Bodies and the ship are drawn for this camera instead of the map camera. */
+  camera: Camera;
+  /** 0 = lit like the map, 1 = lit like the flight. */
+  modeBlend: number;
+  /** Opacity of the dark pool under the ship, 0..1. */
+  shade: number;
+  /** What the painted sky takes for the map camera, which moves it on screen. */
+  backdrop: { x: number; y: number; viewHeight: number };
+  ship: {
+    visible: boolean;
+    position: Vector3;
+    heading: Vector3;
+    scale: number;
+    /** 0 = tilted toward the map camera, 1 = level with the map plane. */
+    level: number;
+    beta: number;
+    /** A light that belongs to no body, and its share of the light on the ship, 0..1. */
+    light: LightInfo | null;
+    lightShare: number;
+  };
+}
+export type StageView = TransitSceneView & {
+  /** null returns the picture to the map camera. */
+  setViewer(viewer: StageViewer | null): void;
+};
 
 interface Stage {
   spec: SystemSpec;
@@ -90,7 +121,17 @@ function collectLights(spec: SystemSpec): Pick<Stage, 'lights' | 'lightBodies'> 
   };
 }
 
-export function createTransitView(host: ViewHost): TransitSceneView {
+/** The ship shader takes three lights, so the extra one replaces the third body. */
+function shipLights(
+  lights: readonly LightInfo[],
+  { light, lightShare }: StageViewer['ship'],
+): readonly LightInfo[] {
+  if (!light || lightShare <= 0) return lights;
+  const own = lights.slice(0, 2).map((l) => ({ ...l, intensity: l.intensity * (1 - lightShare) }));
+  return [...own, { ...light, intensity: light.intensity * lightShare }];
+}
+
+export function createTransitView(host: ViewHost): StageView {
   const { ctx } = host;
   const scene = new Scene();
   const rig = new TransitCamera(C_SU);
@@ -103,9 +144,11 @@ export function createTransitView(host: ViewHost): TransitSceneView {
   let stage: Stage | null = null;
   let heightPx = TUNING.defaultHeightPx;
   rig.resize(host.aspect);
+  let viewer: StageViewer | null = null;
 
   const heading = new Vector3();
   const tetherDir = new Vector3();
+  const paintingAt = new Vector3();
   const shipState: ShipVisualState = {
     beta: 0,
     w: 0,
@@ -121,13 +164,13 @@ export function createTransitView(host: ViewHost): TransitSceneView {
   };
   const held = { x: 0, y: 0, vx: 0, vy: 0, ring: 0, id: 0 };
   const follow: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0, tether: null };
-  const bodyFrame = {
+  const bodyFrame: BodyViewFrame = {
     time: 0,
     dt: 0,
-    lights: [] as readonly LightInfo[],
+    lights: [],
     camera: rig.camera,
     modeBlend: 0,
-  } satisfies BodyViewFrame;
+  };
 
   const unload = () => {
     if (!stage) return;
@@ -189,7 +232,26 @@ export function createTransitView(host: ViewHost): TransitSceneView {
     shipState.heat = curr.heat;
     shipState.invuln = curr.invuln > 0;
     shipState.hullFraction = curr.res.hull / Math.max(curr.stats.maxHull, 1);
-    ship.update(shipState, bodyFrame);
+    shipState.level = undefined;
+    shade.material.uniforms.uStrength!.value = 1;
+    if (!viewer) {
+      ship.update(shipState, bodyFrame);
+      return;
+    }
+    const { ship: pose } = viewer;
+    ship.object.visible = pose.visible;
+    ship.object.position.copy(pose.position);
+    heading.copy(pose.heading);
+    shipState.scale = pose.scale;
+    shipState.level = pose.level;
+    shipState.beta = pose.beta;
+    shipState.w = Math.atanh(pose.beta);
+    const under = pose.position.z - LAYER_Z.ship + LAYER_Z.shade;
+    shade.position.set(pose.position.x, pose.position.y, under);
+    shade.visible = pose.visible && viewer.shade > 0;
+    shade.scale.setScalar(pose.scale * TUNING.shipWidthSu * TUNING.shadeSize);
+    shade.material.uniforms.uStrength!.value = viewer.shade;
+    ship.update(shipState, { ...bodyFrame, lights: shipLights(bodyFrame.lights, pose) });
   };
 
   return {
@@ -255,7 +317,10 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       effects.handle(events, f, info.dt);
       rig.addShake(effects.shake);
       moveCamera(f, curr, info);
-      backdrop.update(rig.camera.position, rig.viewHeight, info.time);
+      if (viewer) {
+        const { x, y, viewHeight } = viewer.backdrop;
+        backdrop.update(paintingAt.set(x, y, 0), viewHeight, info.time);
+      } else backdrop.update(rig.camera.position, rig.viewHeight, info.time);
 
       lightBodies.forEach((id, i) => {
         const at = f.bodies[id];
@@ -264,8 +329,9 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       bodyFrame.time = info.time;
       bodyFrame.dt = info.dt;
       bodyFrame.lights = bodyLights;
-      bodyFrame.modeBlend = host.modeBlend;
+      bodyFrame.modeBlend = viewer?.modeBlend ?? host.modeBlend;
       for (const { view, phase0, angVel } of stage.spinners) view.setSpin(phase0 + angVel * f.t);
+      bodyFrame.camera = viewer?.camera ?? rig.camera;
       for (let i = 0; i < bodies.length; i++) {
         const at = f.bodies[i]!;
         bodies[i]!.object.position.set(at.x, at.y, LAYER_Z.bodies);
@@ -279,6 +345,10 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       marks.draw(f, curr, info.time, preview, path, pathCount);
       effects.draw(marks, f, ctx.quality.reducedFlashing);
       marks.end();
+    },
+
+    setViewer(next: StageViewer | null) {
+      viewer = next;
     },
 
     resize(aspect: number, height: number) {
