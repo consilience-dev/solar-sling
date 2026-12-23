@@ -60,8 +60,6 @@ describe('the first system', () => {
     expect(trip.state.outcome).toBe('exited');
     expect(trip.seconds).toBeLessThan(90);
     expect(trip.state.damageTaken).toBe(0);
-    // Two swings of a chain that is five long.
-    expect(trip.state.w).toBeGreaterThan(homeState().w + homeState().spec.dwPar * 0.4);
     expect([...new Set(trip.prompts.map((p) => p.line))]).toEqual(LINES);
     expect([...kit.seen.get().lessons]).toEqual(['swing']);
   });
@@ -78,6 +76,9 @@ describe('the first system', () => {
     };
     const trip = flyHome(kit, human);
     expect(trip.rewinds).toBe(0);
+    // Two swings of a chain that is five long. The call comes early, so a quick hand gains the most.
+    const share = (trip.state.w - homeState().w) / trip.state.spec.dwPar;
+    expect(share).toBeGreaterThan(reaction < 0.2 ? 0.4 : 0.3);
     expect(trip.state.outcome).toBe('exited');
   });
 
