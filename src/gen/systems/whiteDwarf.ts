@@ -36,7 +36,7 @@ import {
   parLoot,
   rockRing,
   spreadLoot,
-} from './kit-g4';
+} from './kit-giants';
 import { addPickup, fillArcs, type Loot, lootBudget } from './pickups';
 import type { Range } from './tables';
 import type { ArchetypeDef, GenParams } from './types';

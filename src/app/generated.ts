@@ -9,10 +9,11 @@ import { withVariety } from './variety';
 
 /**
  * Kinds the map does not offer: placeholders, and those where a good player finds too little to do, which
- * means fewer than 4 swings and 5 pickups on more than one seed in five.
+ * means fewer than 4 swings and 5 pickups on more than one seed in five. A star like ours is home, and only home.
  */
 const HIDDEN: ReadonlySet<ArchetypeId> = new Set<ArchetypeId>([
   'binaryBlackHole',
+  'sunlike',
   'blueGiant',
   'triple',
   'protoDisk',

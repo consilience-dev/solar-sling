@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { SystemSpec } from '@/contracts/system';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
 import { cos, hypot, PI, sin, TAU, tanh, wrapPi } from '@/core';
+import { transitSim } from '@/sim/transit';
+import { chainGain } from './chains';
 import { generateSystem } from './index';
 import { parEntryW, parTime } from './kit';
+import { parGain } from './kit-giants';
 import { orbitBeta } from './rails';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
-import { hazard, many } from './testing-g4';
+import { hazard, many, still } from './testing-giants';
 
 describe('whiteDwarf', () => {
   const list = many('whiteDwarf');
@@ -54,7 +57,8 @@ describe('whiteDwarf', () => {
         expect(r + radius).toBeLessThan(23.5);
       }
       const inLanes = spec.pickups.filter(
-        (k) => k.kind === 'scrap' && k.body === dwarf(spec).id && k.r < 22,
+        // The lane loot drifts along with the rubble. A sweep that stands still is filler from the stage.
+        (k) => k.kind === 'scrap' && k.body === dwarf(spec).id && k.r < 22 && k.angVel !== 0,
       );
       expect(inLanes).toHaveLength(12);
       for (const { r } of inLanes) {
@@ -148,5 +152,40 @@ describe('whiteDwarf', () => {
       }),
     );
     for (const kind of ['asteroid', 'ice', 'station']) expect(common).toContain(kind);
+  });
+
+  it('is two chains that together give 2.4 times par', () => {
+    for (const { spec, tier, seed } of list.slice(0, 40)) {
+      const par = parGain(sampleParams(sampleNode('whiteDwarf', seed, tier)));
+      const links = spec.bodies.filter((b) => b.anchor);
+      expect(chainGain(links) / par, `seed ${seed}`).toBeGreaterThan(2.35);
+    }
+  });
+
+  it('has a ring within 100 su of the start of every lane', () => {
+    for (const { spec, tier, seed } of list.slice(0, 40)) {
+      const speed = C_SU * tanh(parEntryW(sampleParams(sampleNode('whiteDwarf', seed, tier))));
+      for (const { offset } of spec.entryLanes) {
+        const y0 = -Math.sqrt(spec.radius ** 2 - offset ** 2);
+        let first = 0;
+        const reached = () =>
+          spec.bodies.some((b) => {
+            const at = transitSim.bodyState(spec, b.id, first / speed, { ...still });
+            return b.anchor && hypot(at.x - offset, at.y - y0 - first) < b.anchor.ringRadius;
+          });
+        while (first <= 100 && !reached()) first++;
+        expect(first, `seed ${seed}, lane at ${offset}`).toBeLessThanOrEqual(100);
+      }
+    }
+  });
+
+  it('gets more rocks with the tier', () => {
+    const rocks = (tier: number) =>
+      Array.from({ length: 16 }, (_, seed) =>
+        hazard(generateSystem(sampleNode('whiteDwarf', seed, tier), SAMPLE_CONTEXT), 'belt'),
+      )
+        .flat()
+        .reduce((n, h) => n + h.rocks.length, 0);
+    expect(rocks(1)).toBeGreaterThan(1.4 * rocks(0));
   });
 });

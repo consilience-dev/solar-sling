@@ -33,15 +33,14 @@ export function circles(s: SystemSpec, body: BodySpec, kind: ResourceKind) {
   return [...found.values()].sort((a, b) => a[0]!.r - b[0]!.r);
 }
 export const worth = (list: PickupSpec[]) => list.reduce((sum, k) => sum + k.amount, 0);
-/** The risky arc at a star: whether its snack pod lies on the same circle, and the heat it costs, 1 = a full bar. */
-export function dareAt(s: SystemSpec, star: BodySpec, arc: PickupSpec[], tier: number) {
+/** Heat that a ship at par picks up when it sweeps a whole arc and the snack pod at its end. 1 burns the hull. */
+export function sweepHeat(s: SystemSpec, star: BodySpec, arc: PickupSpec[], tier: number): number {
   const { r, angle0 } = arc[0]!;
-  const pod = s.pickups.find((k) => k.kind === 'snacks' && k.body === star.id)!;
+  const pod = s.pickups.find((k) => k.kind === 'snacks' && k.body === star.id && k.r === r)!;
   const speed = C_SU * tanh(parEntryW(sampleParams(sampleNode('redGiant', 0, tier))));
   const { radius, rate } = star.heat!;
   const perSecond = (rate * (radius - r)) / (radius - star.radius);
-  const cooked = (perSecond * r * Math.abs(pod.angle0 - angle0)) / speed;
-  return { onCircle: pod.r === r, cooked };
+  return (perSecond * r * Math.abs(pod.angle0 - angle0)) / speed;
 }
 export const planets = (s: SystemSpec) => s.bodies.filter((b) => b.kind === 'planet');
 export const share = (list: Sample[], of: (s: Sample) => boolean) =>

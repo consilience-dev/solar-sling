@@ -27,6 +27,7 @@ describe('generated runs', () => {
     const { nodes } = content.map({ ...CONFIG, length: 'full' });
     for (const { archetype } of nodes) expect(ARCHETYPES[archetype].isPlaceholder).toBeFalsy();
     expect(nodes.some((n) => n.archetype === 'binaryBlackHole')).toBe(false);
+    expect(nodes.filter((n) => n.archetype === 'sunlike').map((n) => n.layer)).toEqual([0]);
     expect(new Set(nodes.map((n) => n.name)).size).toBe(nodes.length);
     expect(nodes[0]!.name).toBe(HOME_SYSTEM_NAME);
   });
@@ -60,7 +61,8 @@ describe('generated runs', () => {
   });
 
   it('hardly ever brings a kind back after three stops on a short run', () => {
-    // A strict rule cannot hold: a stop can have more kinds behind it than there are kinds.
+    // A strict rule cannot hold: a stop can have more kinds behind it than there are kinds. The limit was 2%
+    // before stars like ours were kept for home, which leaves one kind less to choose from.
     let met = 0;
     let again = 0;
     for (let seed = 1; seed <= 100; seed++) {
@@ -73,7 +75,7 @@ describe('generated runs', () => {
         }
       }
     }
-    expect(again / met).toBeLessThan(0.02);
+    expect(again / met).toBeLessThan(0.03);
   });
 
   it('can be flown to an end on autoplay', { timeout: 60_000 }, () => {
