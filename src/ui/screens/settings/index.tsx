@@ -13,45 +13,61 @@ const TIERS: ReadonlyArray<Choice<QualityTier>> = [
 
 const CONTROLS = [
   {
-    device: 'Keyboard',
-    anchor: 'Space',
-    steer: 'A D or arrows',
-    boost: 'W, Up or Shift',
-    pause: 'Esc or P',
+    title: 'Slingshot controls',
+    columns: ['Anchor', 'Steer', 'Boost'],
+    rows: [
+      ['Keyboard', 'Space', 'A D, ← →', 'W, ↑, Shift'],
+      ['Mouse', 'Hold left', '–', '–'],
+      ['Gamepad', 'A', 'Left stick', 'X or RT'],
+      ['Touch', 'Hold', '–', '–'],
+    ],
   },
-  { device: 'Mouse', anchor: 'Hold left', steer: 'Point (cruise)', boost: '–', pause: 'Button' },
-  { device: 'Gamepad', anchor: 'A', steer: 'Left stick', boost: 'X or RT', pause: 'Start' },
-  { device: 'Touch', anchor: 'Hold', steer: 'Drag (cruise)', boost: '–', pause: 'Button' },
+  {
+    title: 'Cruise controls',
+    columns: ['Steer', 'Boost', 'Dodge', 'Target cam'],
+    rows: [
+      ['Keyboard', 'WASD, arrows', 'Space', 'Shift', 'C'],
+      ['Mouse', 'Point', '–', 'Right button', '–'],
+      ['Gamepad', 'Left stick', 'A', 'B or RB', 'Y'],
+      ['Touch', 'Drag', '–', 'Double-tap', '–'],
+    ],
+  },
 ];
 
 function ControlHints() {
   return (
-    <section>
-      <h3>Controls</h3>
-      <table class="settings-controls">
-        <thead>
-          <tr>
-            <td />
-            <th scope="col">Anchor</th>
-            <th scope="col">Steer</th>
-            <th scope="col">Boost</th>
-            <th scope="col">Pause</th>
-          </tr>
-        </thead>
-        <tbody>
-          {CONTROLS.map((c) => (
-            <tr key={c.device}>
-              <th scope="row">{c.device}</th>
-              <td>{c.anchor}</td>
-              <td>{c.steer}</td>
-              <td>{c.boost}</td>
-              <td>{c.pause}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p class="settings-note">In cruise, Space or gamepad A boosts, and W and S pitch.</p>
-    </section>
+    <>
+      {CONTROLS.map(({ title, columns, rows }) => (
+        <section key={title}>
+          <h3>{title}</h3>
+          <table class="settings-controls">
+            <thead>
+              <tr>
+                <td />
+                {columns.map((c) => (
+                  <th key={c} scope="col">
+                    {c}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([device, ...keys]) => (
+                <tr key={device}>
+                  <th scope="row">{device}</th>
+                  {keys.map((k, i) => (
+                    <td key={columns[i]}>{k}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
+      <p class="settings-note">
+        Pause with Esc, P, gamepad Start or the pause button. Dodge goes the way you are steering.
+      </p>
+    </>
   );
 }
 
@@ -68,7 +84,7 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
             Done
           </Button>
         </header>
-        <div class="settings-body" data-interactive="">
+        <div class="settings-body" data-interactive="" data-nav-scroll="">
           <section>
             <h3>Picture</h3>
             <ChoiceField
