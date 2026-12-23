@@ -5,3 +5,36 @@ Everything drawn in WebGL.
 **May import:** `contracts`, `core`, `three`, and `sim/index.ts` (pure helpers only)
 
 Enforced by `npm run boundaries`.
+
+## Which file draws what in the 3D flight
+
+Each thing has one file in `momentum/`, with one small face: make it, `update` it from the state, `dispose` of it.
+To change how something looks, change its file and look at its shots. Nothing else reaches inside it.
+What a ship collides with is never taken from a picture. It is in the course's data and in the flight's tuning, and the
+picture has to fit it.
+
+| Thing                                | File                                  | Shots (`--filter`)   |
+| ------------------------------------ | ------------------------------------- | -------------------- |
+| Ship                                 | `ship.ts`, its new parts in `trim.ts` | `saucer-sheet`       |
+| Named places on the ship             | `points.ts`                           |                      |
+| Scoop that opens in gas              | `scoop.ts`                            | `saucer-scoop`       |
+| Elastic field under the belly        | `field.ts`                            | `momentum-hull-`     |
+| Trail                                | `trail.ts`                            | `momentum-`          |
+| Engine fire, dodge jets, sparks      | `fx.ts`                               | `momentum-`          |
+| Bent light of a dodge and a stall    | `haze.ts`                             | `momentum-haze-`     |
+| Other ships                          | `ghosts.ts`                           | `ghosts-`            |
+| Rings and their buoys                | `solid-rings.ts`                      | `momentum-ring-`     |
+| Rocks                                | `../cruise/solids.ts`                 | `momentum-rings-`    |
+| Hulls to land on                     | `hulls.ts`                            | `momentum-hull-`     |
+| Star with its hoops                  | `landmark.ts`, `../bodies/star/`      | `momentum-corner-`   |
+| Moon, station and wreck as landmarks | `landmark-body.ts`                    | `momentum-landmark-` |
+| Gas at rest                          | `mist.ts`                             | `momentum-mist`      |
+| Gas that flows                       | `flowing.ts`                          | `momentum-corner-`   |
+| Dust                                 | `../cruise/motes.ts`                  | `momentum-speed-`    |
+| Folds behind the ship, galaxy's band | `banks.ts`                            | `momentum-horizon-`  |
+| Sky, stars, clouds                   | `../cruise/sky/`, `../cruise/nebula/` | `momentum-horizon-`  |
+| Markers and arrows, dodge arc        | `hud.ts`                              | `momentum-`          |
+| Name signs                           | `labels.ts`                           | `momentum-`          |
+
+A new ship keeps the names in `points.ts` and passes the test of the present one: in `saucer-sheet`, at 48 px and with a
+blur of 3 px, roof, belly, nose and tail can be told apart.

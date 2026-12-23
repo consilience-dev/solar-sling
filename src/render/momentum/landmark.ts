@@ -48,10 +48,12 @@ export interface Landmark {
   rock: number;
 }
 
-/** The star of a course, if it has one. Other landmarks are still drawn as the rocks that they are. */
-export function starOf(leg: momentum.FlightLeg): Landmark | null {
+const KINDS = ['star', 'moon', 'station', 'wreck'];
+
+/** The landmark of a course, if it has one that has a picture of its own. Any other is drawn as the rock it is. */
+export function landmarkOf(leg: momentum.FlightLeg): Landmark | null {
   const { landmark } = leg as { landmark?: Landmark };
-  return landmark?.kind === 'star' ? landmark : null;
+  return landmark && KINDS.includes(landmark.kind) ? landmark : null;
 }
 
 /** Distances from a star at which its pull is a whole engine, half an engine, and nothing. */

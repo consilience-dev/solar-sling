@@ -3,7 +3,7 @@ import { momentum } from '@/sim';
 import { GAME_COLORS } from '../core/palettes';
 import { Glyph, type Marks, RESOURCE_GLYPH } from '../cruise/marks';
 import type { Labels } from './labels';
-import { starOf } from './landmark';
+import { landmarkOf } from './landmark';
 import type { FlightPose } from './pose';
 import { colorOf, crossing, DESTINATION, isFree, placeOf, ringAt } from './rings';
 
@@ -538,8 +538,9 @@ export class FlightHud {
       }
       if (named || i >= label.count || away > label.look) return;
       named = true;
+      const big = landmarkOf(leg);
       this.sign(
-        r === leg.rocks[starOf(leg)?.rock ?? -1] ? 'STAR' : 'ROCK',
+        r === leg.rocks[big?.rock ?? -1] ? big!.kind.toUpperCase() : 'ROCK',
         SIGN.rock,
         x,
         y - r.radius,

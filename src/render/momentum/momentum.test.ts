@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { Box3, type BufferAttribute, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts';
 import { makeRng } from '@/core/prng';
@@ -10,6 +10,7 @@ import { bankLight, StreamBanks } from './banks';
 import { FlightCamera } from './camera';
 import { BellyField, StallDish } from './field';
 import { FlowingGas, placeIn } from './flowing';
+import { Haze, hazeIsOn } from './haze';
 import {
   asideBy,
   closestPass,
@@ -21,10 +22,13 @@ import {
 } from './hud';
 import { Hulls, placeOn } from './hulls';
 import type { Labels } from './labels';
-import { hoopsOf, starOf } from './landmark';
+import { hoopsOf, landmarkOf } from './landmark';
+import { LandmarkBody } from './landmark-body';
 import { isFlowing, MistThreads, mistThere } from './mist';
+import { pointOn, SHIP_POINTS, type ShipPoint } from './points';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { crossing, DESTINATION, firstRing } from './rings';
+import { GasScoop } from './scoop';
 import { barrelRoll, rollSide } from './ship';
 import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
@@ -784,7 +788,95 @@ describe('flowing gas', () => {
   it('leaves still mist to the threads, and a star is not drawn as a rock', () => {
     expect([river, pool, still].map(isFlowing)).toEqual([true, true, false]);
     expect(legFor(leg).hazards.map((h) => h.radius)).toEqual([0, 25]);
-    expect(starOf(momentum.makeLeg(3))).toBeNull();
+    expect(landmarkOf(momentum.makeLeg(3))).toBeNull();
+  });
+});
+
+describe('named places on the ship', () => {
+  it('turn with it, and stand on the saucer as it is drawn', () => {
+    const s = start();
+    Object.assign(s, { x: 5, y: 6, z: 7, nose: [1, 0, 0], up: [0, 0, 1], right: [0, 1, 0] });
+    const pose = poseOf(s);
+    const at = (name: ShipPoint) => pointOn(pose, name, new Vector3()).sub(pose.position);
+    expect(at('nose').x).toBeCloseTo(SHIP_POINTS.nose[2], 9);
+    expect(at('belly').z).toBeCloseTo(-SHIP_POINTS.belly[1], 9);
+    for (const name of ['left', 'right', 'nose', 'engine', 'belly'] as const) {
+      const local = new Vector3(...SHIP_POINTS[name]);
+      local.z *= -1;
+      expect(at(name).distanceTo(local.applyQuaternion(pose.attitude))).toBeCloseTo(0, 6);
+    }
+    const box = new Box3().setFromBufferAttribute(
+      trimGeometry().getAttribute('position') as BufferAttribute,
+    );
+    const { nose, tail, belly } = SHIP_POINTS;
+    expect(Math.abs(-box.min.z * 2.9 - nose[2])).toBeLessThan(0.5);
+    expect(Math.abs(-box.max.z * 2.9 - tail[2])).toBeLessThan(0.5);
+    expect(Math.abs(box.min.y * 2.9 - belly[1])).toBeLessThan(0.5);
+  });
+});
+
+describe('the haze', () => {
+  it('bends the picture only for a moment after a dodge or a stall, and not at all without shake', () => {
+    const view = camera();
+    view.position.set(0, 4, 20);
+    view.updateMatrixWorld();
+    const pose = createFlightPose();
+    const haze = new Haze();
+    const after = (seconds: number, strength = 1) => {
+      for (let t = 0; t < seconds; t += 1 / 60) haze.update(pose, view, t, 1 / 60, strength);
+      return hazeIsOn();
+    };
+    expect(after(0.1)).toBe(false);
+    haze.dodge(new Vector3(100, 0, 0));
+    expect(after(0.1)).toBe(true);
+    expect(after(0.5)).toBe(false);
+    haze.stall();
+    expect(after(0.1)).toBe(true);
+    haze.clear();
+    expect(hazeIsOn()).toBe(false);
+    haze.stall();
+    expect(after(0.1, 0)).toBe(false);
+  });
+});
+
+describe('a landmark', () => {
+  it('that has a picture takes the place of its rock, at the size that a ship hits', () => {
+    const ctx = {
+      shared: { uTime: { value: 0 } },
+      glsl: (x: string) => x,
+    } as unknown as RenderContext;
+    const base = momentum.makeLeg(3);
+    const { x, y, z, radius } = base.rocks[2]!;
+    for (const kind of ['station', 'wreck', 'moon', 'riddle']) {
+      const landmark = { x, y, z, radius, kind, rock: 2 };
+      const drawn = kind !== 'riddle';
+      const course = { ...base, landmark };
+      expect(legFor(course).hazards[2]!.radius).toBe(drawn ? 0 : radius);
+      expect(landmarkOf(course)).toBe(drawn ? landmark : null);
+      if (kind !== 'station' && kind !== 'wreck') continue;
+      const { object } = new LandmarkBody(ctx, landmark, 3);
+      const box = new Box3().setFromObject(object);
+      expect(box.getCenter(new Vector3()).distanceTo(new Vector3(x, y, -z))).toBeLessThan(0.01);
+      expect(box.getSize(new Vector3()).x / 2 / radius).toBeCloseTo(1, 1);
+    }
+  });
+});
+
+describe('the scoop', () => {
+  it('opens in gas and draws back in outside it', () => {
+    const ctx = { glsl: (x: string) => x } as unknown as RenderContext;
+    const scoop = new GasScoop(ctx);
+    const run = (gas: number, seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) scoop.update(gas, t, 1 / 60);
+    };
+    run(0, 0.5);
+    expect(scoop.object.visible).toBe(false);
+    run(0.3, 0.5);
+    expect(scoop.open).toBe(1);
+    run(0, 0.2);
+    expect(scoop.object.visible).toBe(true);
+    run(0, 0.6);
+    expect(scoop.object.visible).toBe(false);
   });
 });
 

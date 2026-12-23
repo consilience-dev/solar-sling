@@ -64,9 +64,26 @@ const round = (from: number[], to: number[], lock: number) => ({
     s.gateTaken.fill(1, 0, lock);
   },
 });
+/** The landmark of a ring map, whichever kind it is given. */
+const landmark = (kind: 'moon' | 'station' | 'wreck', far: number) => ({
+  ...{
+    leg: { ...map, landmark: { ...map.landmark, kind } },
+    seconds: 1.2,
+    camera: 'free' as const,
+  },
+  pose: (s: momentum.FlightState) => {
+    const { x, y, z, radius } = map.landmark;
+    Object.assign(s, { x: x + radius * 0.5, y: y + radius * 0.3, z: z - radius * far });
+    Object.assign(s, { vx: 0, vy: 0, vz: 160, nose: [0, 0, 1], up: [0, 1, 0], right: [1, 0, 0] });
+  },
+});
 const pilot = () => momentum.carefulPilot();
 
 export default [
+  flight('landmark-moon', landmark('moon', 3)),
+  flight('landmark-station', landmark('station', 3)),
+  flight('landmark-wreck', landmark('wreck', 3)),
+  flight('landmark-far', landmark('station', 9)),
   flight('glide-map', { seconds: 2.5, leg: makeGlideMap(), pilot: momentum.carefulPilot() }),
   flight('glide-map-hull', { leg: makeGlideMap(), seconds: 8, hands: () => ({}) }),
   flight('again', { ...round([-440, -30, -700], [-370, 0, -100], 1), again: true }),
