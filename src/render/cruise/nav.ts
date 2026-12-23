@@ -1,8 +1,8 @@
 import { Color, type PerspectiveCamera, Vector3 } from 'three';
-import { type CruiseState, type LegSpec, SHIP_RADIUS_CU } from '@/contracts';
+import { type CruiseState, type GameEvent, type LegSpec, SHIP_RADIUS_CU } from '@/contracts';
 import { GAME_COLORS } from '../core/palettes';
 import { Glyph, type Marks, RESOURCE_GLYPH } from './marks';
-import type { CruiseFxEvent, Mastery } from './mastery';
+import type { Mastery } from './mastery';
 import type { CruisePose } from './pose';
 import { apparentSphere } from './rogues';
 
@@ -23,10 +23,10 @@ const TUNING = {
     far: 3400,
     pulse: 0.25,
     pulseRate: 5,
+    /** Later rings whose line passes this close to the reticle on screen fade to `crowdAlpha`. */
+    crowdPx: 90,
+    crowdAlpha: 0.3,
   },
-  /** Used until the balance config carries cleanRingFraction. */
-  cleanFraction: 0.35,
-  flowPickupMul: 1.5,
   magnetAhead: 48,
   flash: { seconds: 0.55, grow: 0.5, gain: 5, widthPx: 7 },
   guide: { from: 26, to: 420, step: 30, size: 0.8, minPx: 1.5, maxPx: 6, alpha: 0.8, speed: 60 },
@@ -40,6 +40,9 @@ const TUNING = {
     dashes: 36,
     widthPx: 2.6,
     blinkRate: 9,
+    /** A warning sign this close to the distance label moves below it. */
+    labelClear: { x: 80, y: 42, drop: 46 },
+    warningPx: 26,
   },
   flyby: { look: 7, leaders: 7, dashes: 24, widthPx: 2.2 },
   pickup: { look: 5.5, hideNear: 70, size: 3.2, minPx: 9, maxPx: 26 },
@@ -72,6 +75,9 @@ export class Navigation {
   private flash = new Float32Array(0);
   private flashClean = new Uint8Array(0);
   private snap = 0;
+  private labelShown = false;
+  private labelX = 0;
+  private labelY = 0;
   private readonly a = new Vector3();
   private readonly b = new Vector3();
   private readonly c = new Vector3();
@@ -86,7 +92,7 @@ export class Navigation {
     this.snap = 0;
   }
 
-  handle(events: readonly CruiseFxEvent[]): void {
+  handle(events: readonly GameEvent[]): void {
     const { leg } = this;
     if (!leg) return;
     for (const e of events) {
@@ -116,7 +122,7 @@ export class Navigation {
   ): void {
     if (!this.leg) return;
     this.marks.begin(camera);
-    this.rings(s, pose, time, dt);
+    this.rings(s, pose, camera, time, dt);
     this.guide(s, pose, time);
     this.reticles(s, pose, camera, time);
     this.hazards(s, pose, camera, speed, time);
@@ -127,12 +133,18 @@ export class Navigation {
     this.marks.end();
   }
 
-  private rings(s: CruiseState, pose: CruisePose, time: number, dt: number): void {
+  private rings(
+    s: CruiseState,
+    pose: CruisePose,
+    camera: PerspectiveCamera,
+    time: number,
+    dt: number,
+  ): void {
     const { ring, flash } = TUNING;
     const { marks } = this;
-    const { cleanRingFraction = TUNING.cleanFraction } = s.balance.cruise as {
-      cleanRingFraction?: number;
-    };
+    const { cleanRingFraction } = s.balance.cruise;
+    const eye = camera.position;
+    const focal = 540 / Math.tan((camera.fov * Math.PI) / 360);
     let k = 0;
     s.leg.destinations.forEach((d, di) => {
       const chosen = d.nodeId === s.targetNode;
@@ -163,6 +175,18 @@ export class Navigation {
         const [gain, alpha] = !chosen ? ring.other : i === next ? ring.next : ring.later;
         let a = alpha! * (1 - clamp01((ahead / ring.far) * 1.6 - 0.6));
         if (state === 2) a = Math.min(a, ring.missedAlpha);
+        if (chosen && i !== next) {
+          const near = eye.z - z;
+          const far = eye.z + s.leg.length;
+          if (near > 0 && far > 0) {
+            const offset = Math.hypot(
+              (x - eye.x) / near - (d.x - eye.x) / far,
+              (y - eye.y) / near - (d.y - eye.y) / far,
+            );
+            const gap = Math.abs(offset - s.leg.ringRadius / near) * focal;
+            a *= ring.crowdAlpha + (1 - ring.crowdAlpha) * clamp01(gap / ring.crowdPx);
+          }
+        }
         const beat = chosen && i === next ? 1 + ring.pulse * Math.sin(time * ring.pulseRate) : 1;
         const color = GAME_COLORS.anchor;
         const R = s.leg.ringRadius;
@@ -235,6 +259,7 @@ export class Navigation {
     const { reticle } = TUNING;
     const { marks } = this;
     const halfWidth = 540 * camera.aspect;
+    this.labelShown = false;
     for (const d of s.leg.destinations) {
       const chosen = d.nodeId === s.targetNode;
       const p = this.a.set(d.x, d.y, -s.leg.length);
@@ -272,6 +297,9 @@ export class Navigation {
       marks.screenGlyph(Glyph.Reticle, sx, sy, reticle.px, GAME_COLORS.anchor, 2.4, 1, breathe);
       const ly = (distance / s.leg.length) * s.leg.legLy;
       const label = `${Math.round(ly)} LY`;
+      this.labelShown = true;
+      this.labelX = sx;
+      this.labelY = sy - reticle.labelDrop;
       marks.screenText(
         label,
         sx,
@@ -344,8 +372,18 @@ export class Navigation {
           billboard: h.kind !== 'rogue',
         },
       );
-      if (urgent && h.kind !== 'debris')
-        marks.glyph(Glyph.Warning, h.x, h.y, -h.z, 8, 16, 34, GAME_COLORS.hazard, 2, alpha);
+      if (urgent && h.kind !== 'debris') {
+        const { labelClear, warningPx } = hazard;
+        const q = this.c.set(h.x, h.y, -h.z).project(camera);
+        const covers =
+          this.labelShown &&
+          Math.abs(q.x * 540 * camera.aspect - this.labelX) < labelClear.x &&
+          Math.abs(q.y * 540 - this.labelY) < labelClear.y;
+        if (covers) {
+          const y = this.labelY - labelClear.drop;
+          marks.screenGlyph(Glyph.Warning, this.labelX, y, warningPx, GAME_COLORS.hazard, 2, alpha);
+        } else marks.glyph(Glyph.Warning, h.x, h.y, -h.z, 8, 16, 34, GAME_COLORS.hazard, 2, alpha);
+      }
     });
   }
 
@@ -376,10 +414,7 @@ export class Navigation {
 
   /** Reach of the pickup magnet, shown while flow widens it. */
   private magnet(s: CruiseState, pose: CruisePose, time: number): void {
-    const { pickupRadiusScale, flowPickupMul = TUNING.flowPickupMul } = s.balance.cruise as {
-      pickupRadiusScale: number;
-      flowPickupMul?: number;
-    };
+    const { pickupRadiusScale, flowPickupMul } = s.balance.cruise;
     const reach = s.stats.pickupRadius * pickupRadiusScale * flowPickupMul + SHIP_RADIUS_CU;
     // At the ship itself the circle would be wider than the screen, so it flies a little ahead.
     const { x, y, z } = this.a
