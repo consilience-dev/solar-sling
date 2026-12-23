@@ -72,10 +72,16 @@ describe('gravity drive', () => {
 });
 
 describe('controller', () => {
-  const button = (pressed: boolean, value = pressed ? 1 : 0) => ({ pressed, value, touched: pressed });
+  const button = (pressed: boolean, value = pressed ? 1 : 0) => ({
+    pressed,
+    value,
+    touched: pressed,
+  });
   const pad = (axes: number[], down: number[] = [], trigger = 0) => ({
     axes,
-    buttons: Array.from({ length: 10 }, (_, i) => (i === 7 ? button(false, trigger) : button(down.includes(i)))),
+    buttons: Array.from({ length: 10 }, (_, i) =>
+      i === 7 ? button(false, trigger) : button(down.includes(i)),
+    ),
   });
 
   it('ignores a resting stick and still reaches full travel', () => {

@@ -1,16 +1,7 @@
 import '@/ui/fonts';
 import './proto.css';
 import { momentum } from '@/sim';
-import {
-  blankInput,
-  courseFor,
-  type Flight,
-  gaugesOf,
-  HULL,
-  isEmpty,
-  spentOf,
-  toModel,
-} from './adapter';
+import { courseFor, type Flight, gaugesOf, HULL, spentOf, toModel } from './adapter';
 import { Hud } from './hud';
 import { aim, Controls, type Engine, type Held, noHands, nothingHeld } from './input';
 import type { FlightReport } from './results';
@@ -30,6 +21,11 @@ const TUNING = {
   cardDelay: 0.6,
   /** Frames at the start of a flight that the frame-time figures leave out. */
   warmFrames: 30,
+  /**
+   * The gravity drive is built and stays swappable, but PG asked to try Rocket League pointing first
+   * (10:27 UTC). It is offered only when the page's address ends in one of these.
+   */
+  bothEngines: ['#engines', '#manual'],
 };
 
 const ENGINE_TOAST: Record<Engine, string> = {
@@ -41,22 +37,25 @@ const share = (w: number): number => Math.tanh(w);
 
 /** A copy of the state that the model will not touch, for drawing between two ticks. */
 function copyState(into: Flight, from: Readonly<Flight>): void {
-  const { nose, up, right } = into;
+  const { nose, up, right, push } = into;
   Object.assign(into, from);
   for (let i = 0; i < 3; i++) {
     nose[i] = from.nose[i]!;
     up[i] = from.up[i]!;
     right[i] = from.right[i]!;
+    push[i] = from.push[i]!;
   }
   into.nose = nose;
   into.up = up;
   into.right = right;
+  into.push = push;
 }
 
 class Page {
   private readonly controls: Controls;
   private readonly hud: Hud;
   private readonly view: FlightView;
+  private readonly bothEngines = TUNING.bothEngines.includes(window.location.hash);
   private settings: Settings = loadSettings();
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING };
   private seed = TUNING.firstSeed;
@@ -64,31 +63,41 @@ class Page {
   private readonly prev: Flight;
   private readonly held: Held = nothingHeld();
   private readonly hands = noHands();
-  private readonly input = blankInput();
   private readonly gauges: Gauges = { fuel: 1, boosts: 0 };
   private readonly events: momentum.FlightEvent[] = [];
   private carry = 0;
   private flying = false;
   private endedFor = 0;
   private showFrames = false;
-  private emptySeconds = 0;
   private pointing: Record<Engine, number> = { rocket: 0, drive: 0 };
   private frames = 0;
   private frameSum = 0;
   private frameWorst = 0;
 
   constructor(viewHost: HTMLElement, hudRoot: HTMLElement) {
+    if (!this.bothEngines) this.settings.engine = 'rocket';
     this.controls = new Controls(viewHost);
     this.view = new SketchView(viewHost);
-    this.hud = new Hud(hudRoot, this.settings, {
-      start: () => this.begin(),
-      again: () => this.restart(this.seed),
-      next: () => this.restart(this.seed + 1),
-      change: (settings) => this.change(settings),
-    });
+    this.hud = new Hud(
+      hudRoot,
+      this.settings,
+      {
+        start: () => this.begin(),
+        again: () => this.restart(this.seed),
+        next: () => this.restart(this.seed + 1),
+        change: (settings) => this.change(settings),
+      },
+      this.bothEngines,
+    );
     applySettings(this.settings, this.tuning);
     this.flight = this.newFlight();
-    this.prev = { ...this.flight, nose: [0, 0, 1], up: [0, 1, 0], right: [1, 0, 0] };
+    this.prev = {
+      ...this.flight,
+      nose: [0, 0, 1],
+      up: [0, 1, 0],
+      right: [1, 0, 0],
+      push: [0, 0, 0],
+    };
     copyState(this.prev, this.flight);
     this.view.setCamera(this.settings.camera);
     window.addEventListener('resize', () => this.view.resize());
@@ -113,7 +122,6 @@ class Page {
     copyState(this.prev, this.flight);
     this.carry = 0;
     this.endedFor = 0;
-    this.emptySeconds = 0;
     this.pointing = { rocket: 0, drive: 0 };
     this.frames = 0;
     this.frameSum = 0;
@@ -140,11 +148,20 @@ class Page {
       } else if (command === 'again') this.restart(this.seed);
       else if (command === 'next') this.restart(this.seed + 1);
       else if (command === 'camera') {
-        this.change({ ...this.settings, camera: this.settings.camera === 'target' ? 'ship' : 'target' });
+        this.change({
+          ...this.settings,
+          camera: this.settings.camera === 'target' ? 'ship' : 'target',
+        });
         this.hud.setSettings(this.settings);
-        this.hud.toast(this.settings.camera === 'target' ? 'Camera on the gate' : 'Camera behind the ship', now);
-      } else if (command === 'engine') {
-        this.change({ ...this.settings, engine: this.settings.engine === 'rocket' ? 'drive' : 'rocket' });
+        this.hud.toast(
+          this.settings.camera === 'target' ? 'Camera on the gate' : 'Camera behind the ship',
+          now,
+        );
+      } else if (command === 'engine' && this.bothEngines) {
+        this.change({
+          ...this.settings,
+          engine: this.settings.engine === 'rocket' ? 'drive' : 'rocket',
+        });
         this.hud.setSettings(this.settings);
         this.hud.toast(ENGINE_TOAST[this.settings.engine], now);
       }
@@ -166,9 +183,8 @@ class Page {
       },
       this.hands,
     );
-    momentum.stepFlight(s, toModel(this.hands, this.input), TUNING.step);
+    momentum.stepFlight(s, toModel(this.hands), TUNING.step);
     for (const event of s.events) this.events.push(event);
-    if (isEmpty(s, this.hands)) this.emptySeconds += TUNING.step;
     this.pointing[this.settings.engine] += TUNING.step;
   }
 
@@ -224,7 +240,6 @@ class Page {
       gates: s.gates,
       gatesOf: s.leg.gates.length,
       ...spentOf(s),
-      emptySeconds: this.emptySeconds,
       dodges: s.dodges,
       flipResets: s.flipResets,
       entrySpeed: share(s.entryW),

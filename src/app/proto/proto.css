@@ -25,14 +25,6 @@ body {
   pointer-events: none;
 }
 
-#hud button,
-#hud input,
-#hud textarea,
-#hud .card,
-#hud .panel {
-  pointer-events: auto;
-}
-
 .speed {
   position: absolute;
   top: 18px;
@@ -327,4 +319,13 @@ button.on {
   margin: 0;
   padding-left: 20px;
   line-height: 1.5;
+}
+
+/* The readouts let clicks through to the picture; what can be pressed takes them back. */
+#hud button,
+#hud input,
+#hud textarea,
+#hud .card,
+#hud .panel {
+  pointer-events: auto;
 }

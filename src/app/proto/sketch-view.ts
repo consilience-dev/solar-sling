@@ -28,6 +28,9 @@ const TUNING = {
   /** The ring that shows where the ship will push, cu out along the nose. */
   pointer: 14,
   stars: 220,
+  /** Radii of a fuel wisp and a boost orb as drawn, cu. */
+  wisp: 3,
+  orb: 5,
   /** Half sizes of the ship as drawn, cu. */
   ship: { nose: 3.4, tail: 2.2, wing: 2.4, fin: 1.7, saucer: 2.8 },
   pixelRatio: 1.5,
@@ -151,7 +154,11 @@ export class SketchView implements FlightView {
   ): void {
     const leg = this.leg;
     if (!leg) return;
-    const ship: Dir = [mix(prev.x, curr.x, frame), mix(prev.y, curr.y, frame), mix(prev.z, curr.z, frame)];
+    const ship: Dir = [
+      mix(prev.x, curr.x, frame),
+      mix(prev.y, curr.y, frame),
+      mix(prev.z, curr.z, frame),
+    ];
     const nose = mixDir(prev.nose, curr.nose, frame);
     const up = mixDir(prev.up, curr.up, frame);
     const wing = unit(cross(up, nose));
@@ -168,11 +175,19 @@ export class SketchView implements FlightView {
     this.ring([d.x, d.y, d.z], d.radius, TUNING.colour.destination, 3);
     leg.gates.forEach((gate, i) => {
       const done = curr.gateTaken[i] === 1;
-      this.ring([gate.x, gate.y, gate.z], gate.radius, done ? TUNING.colour.gateDone : TUNING.colour.gate, 2);
+      this.ring(
+        [gate.x, gate.y, gate.z],
+        gate.radius,
+        done ? TUNING.colour.gateDone : TUNING.colour.gate,
+        2,
+      );
+    });
+    leg.wisps.forEach((wisp, i) => {
+      if (curr.wispTaken[i] !== 1)
+        this.blob([wisp.x, wisp.y, wisp.z], TUNING.wisp, TUNING.colour.wisp);
     });
     leg.orbs.forEach((orb, i) => {
-      if (curr.orbTaken[i] === 1) return;
-      this.blob([orb.x, orb.y, orb.z], orb.big ? 5 : 3, orb.big ? TUNING.colour.orb : TUNING.colour.wisp);
+      if (curr.orbTaken[i] !== 1) this.blob([orb.x, orb.y, orb.z], TUNING.orb, TUNING.colour.orb);
     });
     // How fast the course clock runs against the player's, which is how fast the rocks drift on screen.
     const ticked = curr.seconds - prev.seconds;
@@ -263,7 +278,13 @@ export class SketchView implements FlightView {
     g.fill();
   }
 
-  private drawRocks(leg: momentum.FlightLeg, curr: State, ship: Dir, t: number, pace: number): void {
+  private drawRocks(
+    leg: momentum.FlightLeg,
+    curr: State,
+    ship: Dir,
+    t: number,
+    pace: number,
+  ): void {
     const g = this.g;
     const seen: Array<{ s: Seen; radius: number; threat: boolean; hit: boolean }> = [];
     leg.rocks.forEach((rock, i) => {
@@ -273,11 +294,20 @@ export class SketchView implements FlightView {
       if (!s) return;
       // Closest approach of rock and ship over the next seconds, each on its straight path.
       const rel: Dir = [p[0] - ship[0], p[1] - ship[1], p[2] - ship[2]];
-      const vel: Dir = [rock.vx * pace - curr.vx, rock.vy * pace - curr.vy, rock.vz * pace - curr.vz];
+      const vel: Dir = [
+        rock.vx * pace - curr.vx,
+        rock.vy * pace - curr.vy,
+        rock.vz * pace - curr.vz,
+      ];
       const speed2 = dot(vel, vel) || 1;
       const when = Math.max(0, Math.min(TUNING.threatSeconds, -dot(rel, vel) / speed2));
-      const miss = Math.hypot(rel[0] + vel[0] * when, rel[1] + vel[1] * when, rel[2] + vel[2] * when);
-      const threat = when < TUNING.threatSeconds && miss < rock.radius + SHIP_RADIUS_CU + TUNING.threatRoom;
+      const miss = Math.hypot(
+        rel[0] + vel[0] * when,
+        rel[1] + vel[1] * when,
+        rel[2] + vel[2] * when,
+      );
+      const threat =
+        when < TUNING.threatSeconds && miss < rock.radius + SHIP_RADIUS_CU + TUNING.threatRoom;
       seen.push({ s, radius: rock.radius, threat, hit: curr.rockHit[i] === 1 });
     });
     seen.sort((a, b) => b.s.depth - a.s.depth);
@@ -340,7 +370,8 @@ export class SketchView implements FlightView {
     const fin = at(-size.tail, 0, size.fin);
     if (!tip || !left || !rightTip || !tail || !fin) return;
     // The belly shows when the ship is seen from below.
-    const fromAbove = dot(up, [this.eye[0] - ship[0], this.eye[1] - ship[1], this.eye[2] - ship[2]]) > 0;
+    const fromAbove =
+      dot(up, [this.eye[0] - ship[0], this.eye[1] - ship[1], this.eye[2] - ship[2]]) > 0;
     g.fillStyle = fromAbove ? TUNING.colour.hull : TUNING.colour.belly;
     g.globalAlpha = curr.invuln > 0 ? 0.5 : 1;
     g.beginPath();
@@ -366,6 +397,28 @@ export class SketchView implements FlightView {
         g.lineTo(flame.x, flame.y);
         g.stroke();
       }
+    }
+    if (curr.engine === 'drive') {
+      // No nose to show: an arrow along the push while there is one.
+      const [px, py, pz] = curr.push;
+      const head = this.see([
+        ship[0] + px * TUNING.pointer,
+        ship[1] + py * TUNING.pointer,
+        ship[2] + pz * TUNING.pointer,
+      ]);
+      const centre = this.see(ship);
+      if (head && centre && Math.hypot(px, py, pz) > 0.01) {
+        g.strokeStyle = TUNING.colour.pointer;
+        g.lineWidth = 3;
+        g.beginPath();
+        g.moveTo(centre.x, centre.y);
+        g.lineTo(head.x, head.y);
+        g.stroke();
+        g.beginPath();
+        g.arc(head.x, head.y, 5, 0, Math.PI * 2);
+        g.stroke();
+      }
+      return;
     }
     const pointer = at(TUNING.pointer, 0, 0);
     if (pointer) {
@@ -411,7 +464,13 @@ export class SketchView implements FlightView {
     g.globalAlpha = dodgeReady >= 1 ? 0.9 : 0.3;
     g.lineWidth = 3;
     g.beginPath();
-    g.arc(s.x, s.y, radius + 7, -Math.PI * 0.6, -Math.PI * 0.6 + Math.PI * 0.2 * Math.min(1, dodgeReady));
+    g.arc(
+      s.x,
+      s.y,
+      radius + 7,
+      -Math.PI * 0.6,
+      -Math.PI * 0.6 + Math.PI * 0.2 * Math.min(1, dodgeReady),
+    );
     g.stroke();
     g.globalAlpha = 1;
   }

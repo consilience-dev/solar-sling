@@ -4,10 +4,15 @@ import type { Engine } from './input';
 const TUNING = {
   /** Where one browser keeps the sliders between visits. */
   storageKey: 'solar-sling-proto-a-2',
-  /** Share of the side velocity shed per second with the stabiliser slider at full. */
-  stabiliserFull: 1.5,
-  /** Fading of a turn with the key up, per second: tidy for a keyboard, and Rocket League's own. */
-  damping: { tidy: [8, 8, 12], classic: [2.8, 1.89, 4.47] },
+  /**
+   * Turning about pitch, yaw and roll: the force at full input, rad/s², and how fast a turn fades with the key
+   * up, per second. `tidy` is for keys, which cannot feather as a stick can: it starts quicker and stops
+   * within about 20 degrees from full rate. `classic` is Rocket League's own, which coasts on for a quarter turn.
+   */
+  turning: {
+    tidy: { torque: [20, 14.7, 59.5], damping: [16, 16, 20] },
+    classic: { torque: [12.15, 8.92, 36.08], damping: [2.8, 1.89, 4.47] },
+  },
 };
 
 export type CameraMode = 'target' | 'ship';
@@ -37,8 +42,22 @@ export interface Slider {
 }
 
 export const SLIDERS: readonly Slider[] = [
-  { key: 'thrust', label: 'Thrust', hint: 'how hard the engine pushes', min: 60, max: 360, step: 10 },
-  { key: 'turn', label: 'Turn rate', hint: 'how fast the nose swings', min: 0.5, max: 1.5, step: 0.05 },
+  {
+    key: 'thrust',
+    label: 'Thrust',
+    hint: 'how hard the engine pushes',
+    min: 60,
+    max: 360,
+    step: 10,
+  },
+  {
+    key: 'turn',
+    label: 'Turn rate',
+    hint: 'how fast the nose swings',
+    min: 0.5,
+    max: 1.5,
+    step: 0.05,
+  },
   {
     key: 'stabiliser',
     label: 'Stabiliser',
@@ -47,7 +66,14 @@ export const SLIDERS: readonly Slider[] = [
     max: 1,
     step: 0.05,
   },
-  { key: 'rocks', label: 'Rocks', hint: 'more or fewer, from the next flight', min: 0.5, max: 2, step: 0.25 },
+  {
+    key: 'rocks',
+    label: 'Rocks',
+    hint: 'more or fewer, from the next flight',
+    min: 0.5,
+    max: 2,
+    step: 0.25,
+  },
 ];
 
 export const DEFAULTS: Readonly<Settings> = {
@@ -98,11 +124,16 @@ export function saveSettings(settings: Readonly<Settings>): void {
 export function applySettings(settings: Readonly<Settings>, tuning: momentum.FlightTuning): void {
   tuning.thrustSide = settings.thrust;
   tuning.turnScale = settings.turn;
-  tuning.stabiliser = settings.stabiliser * TUNING.stabiliserFull;
-  const [pitch, yaw, roll] = settings.classicTurning ? TUNING.damping.classic : TUNING.damping.tidy;
-  tuning.pitchDamping = pitch!;
-  tuning.yawDamping = yaw!;
-  tuning.rollDamping = roll!;
+  tuning.stabiliser = settings.stabiliser;
+  const { torque, damping } = settings.classicTurning
+    ? TUNING.turning.classic
+    : TUNING.turning.tidy;
+  tuning.pitchTorque = torque[0]!;
+  tuning.yawTorque = torque[1]!;
+  tuning.rollTorque = torque[2]!;
+  tuning.pitchDamping = damping[0]!;
+  tuning.yawDamping = damping[1]!;
+  tuning.rollDamping = damping[2]!;
 }
 
 /** The slider values alone, for the results line. */

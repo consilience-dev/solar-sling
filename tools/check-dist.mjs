@@ -6,7 +6,7 @@ import { findExternalUrls } from './dist-rules.mjs';
 const MIB = 1024 * 1024;
 const LIMITS = { files: 256, fileBytes: 32 * MIB, totalBytes: 64 * MIB };
 
-const dist = join(import.meta.dirname, '..', 'dist');
+const dist = join(import.meta.dirname, "..", process.argv[2] ?? "dist");
 if (!existsSync(dist)) throw new Error('dist/ is missing, run npm run build');
 const files = readdirSync(dist, { recursive: true, withFileTypes: true })
   .filter((e) => e.isFile())

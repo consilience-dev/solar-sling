@@ -33,17 +33,21 @@ const KEYS: Record<Engine, ReadonlyArray<readonly [keys: string, does: string]>>
   ],
 };
 
+const ENGINE_KEY = ['G', 'switch the way of pointing'] as const;
+
 const OTHER_KEYS: ReadonlyArray<readonly [string, string]> = [
-  ['G', 'switch the way of pointing'],
   ['C', 'camera'],
   ['R', 'fly again'],
   ['N', 'next course'],
   ['T', 'sliders'],
 ];
 
-const QUESTIONS = [
+/** The second question depends on whether both ways of pointing are on offer. */
+const questions = (bothEngines: boolean): string[] => [
   'Does the ship carry its speed the way you meant?',
-  'Which way of pointing is the game: Rocket League or the gravity drive?',
+  bothEngines
+    ? 'Which way of pointing is the game: Rocket League or the gravity drive?'
+    : 'Is aiming by pitch, yaw and roll right, or too much?',
   'Is there enough in the way?',
 ];
 
@@ -125,6 +129,8 @@ export class Hud {
     root: HTMLElement,
     private settings: Settings,
     private readonly actions: HudActions,
+    /** Offer the gravity drive beside Rocket League pointing. */
+    private readonly bothEngines: boolean,
   ) {
     const speedBox = el(
       'div',
@@ -170,7 +176,7 @@ export class Hud {
         ...Array.from({ length: r.hullOf }, (_, i) => el('span', i < r.hull ? 'pip on' : 'pip')),
       );
       this.gates.textContent = `gates ${r.gates}/${r.gatesOf}`;
-      this.pointing.textContent = ENGINE_NAME[r.engine];
+      this.pointing.textContent = this.bothEngines ? ENGINE_NAME[r.engine] : '';
     }
     if (r.engine !== this.shownEngine) {
       this.shownEngine = r.engine;
@@ -199,7 +205,8 @@ export class Hud {
 
   showFrames(visible: boolean, mean = 0, worst = 0): void {
     this.frames.hidden = !visible;
-    if (visible) this.frames.textContent = `${mean.toFixed(1)} ms mean · ${worst.toFixed(0)} ms worst`;
+    if (visible)
+      this.frames.textContent = `${mean.toFixed(1)} ms mean · ${worst.toFixed(0)} ms worst`;
   }
 
   showStart(engine: Engine): void {
@@ -214,9 +221,9 @@ export class Hud {
         'Your ship keeps its speed and its drift until you push against them. ' +
           'Fly through the three speed gates, reach the far gate, and do not hit the rocks.',
       ),
-      el('h2', '', ENGINE_NAME[engine]),
+      el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Keys'),
       keyRows(KEYS[engine]),
-      keyRows(OTHER_KEYS),
+      keyRows(this.bothEngines ? [ENGINE_KEY, ...OTHER_KEYS] : OTHER_KEYS),
       go,
     );
     this.card.hidden = false;
@@ -249,8 +256,8 @@ export class Hud {
     next.type = 'button';
     next.addEventListener('click', () => this.actions.next());
     const starNames = ['unhurt', 'all three gates', 'faster than you left'];
-    const questions = el('ol', 'questions');
-    for (const q of QUESTIONS) questions.append(el('li', '', q));
+    const asked = el('ol', 'questions');
+    for (const q of questions(this.bothEngines)) asked.append(el('li', '', q));
     this.card.replaceChildren(
       el('h1', '', HEADLINE[report.outcome]),
       el(
@@ -266,7 +273,7 @@ export class Hud {
       ),
       el('div', 'buttons', again, next),
       el('h2', '', 'Three questions, when you have flown enough'),
-      questions,
+      asked,
       el('h2', '', 'This flight in numbers, to paste into the thread'),
       text,
       el('div', 'buttons', copy),
@@ -316,20 +323,36 @@ export class Hud {
       label.htmlFor = input.id;
       rows.push(el('div', 'row', label, input, el('small', '', s.hint)));
     }
+    if (this.bothEngines) {
+      rows.push(
+        this.choice<Engine>(
+          'Pointing',
+          this.settings.engine,
+          [
+            ['rocket', 'Rocket League'],
+            ['drive', 'Gravity drive'],
+          ],
+          (engine) => this.change({ engine }),
+        ),
+      );
+    }
     rows.push(
-      this.choice<Engine>('Pointing', this.settings.engine, [
-        ['rocket', 'Rocket League'],
-        ['drive', 'Gravity drive'],
-      ], (engine) => this.change({ engine })),
-      this.choice<CameraMode>('Camera', this.settings.camera, [
-        ['target', 'on the gate'],
-        ['ship', 'behind the ship'],
-      ], (camera) => this.change({ camera })),
+      this.choice<CameraMode>(
+        'Camera',
+        this.settings.camera,
+        [
+          ['target', 'on the gate'],
+          ['ship', 'behind the ship'],
+        ],
+        (camera) => this.change({ camera }),
+      ),
       this.tick('Invert pitch (W lifts the nose)', this.settings.invertPitch, (invertPitch) =>
         this.change({ invertPitch }),
       ),
-      this.tick("Turning fades as in Rocket League (slower to stop)", this.settings.classicTurning, (classicTurning) =>
-        this.change({ classicTurning }),
+      this.tick(
+        'Turning fades as in Rocket League (slower to stop)',
+        this.settings.classicTurning,
+        (classicTurning) => this.change({ classicTurning }),
       ),
     );
     this.panel.replaceChildren(...rows);

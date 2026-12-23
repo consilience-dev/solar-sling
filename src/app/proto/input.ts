@@ -151,14 +151,12 @@ export function stick(value: number): number {
 }
 
 /** A controller's share, added to what the keyboard holds. Left stick, X or the left bumper to roll with it. */
-export function addPad(
-  pad: Pick<Gamepad, 'axes' | 'buttons'>,
-  out: Held,
-): Held {
+export function addPad(pad: Pick<Gamepad, 'axes' | 'buttons'>, out: Held): Held {
   const pressed = (i: number): boolean => pad.buttons[i]?.pressed === true;
   const x = stick(pad.axes[0] ?? 0);
   const y = -stick(pad.axes[1] ?? 0);
-  if (pressed(TUNING.pad.roll) || pressed(TUNING.pad.rollBumper)) out.roll = clampUnit(out.roll + x);
+  if (pressed(TUNING.pad.roll) || pressed(TUNING.pad.rollBumper))
+    out.roll = clampUnit(out.roll + x);
   else out.x = clampUnit(out.x + x);
   out.y = clampUnit(out.y + y);
   out.thrust ||= (pad.buttons[TUNING.pad.thrust]?.value ?? 0) > TUNING.trigger;

@@ -12,7 +12,7 @@ export interface FlightReport {
   gatesOf: number;
   fuelBurned: number;
   boostsUsed: number;
-  /** Seconds in which thrust was held with nothing left to burn. */
+  /** Seconds flown without fuel. */
   emptySeconds: number;
   dodges: number;
   flipResets: number;
