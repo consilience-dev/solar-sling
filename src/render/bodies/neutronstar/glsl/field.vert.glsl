@@ -3,6 +3,7 @@
 in vec4 aLine;   // reach in radii, azimuth, random 0..1, 1 for a magnetar arc
 uniform vec2 uResolution;
 uniform float uTwist;
+uniform float uSpread;   // scales how far the lines reach out from the surface
 uniform float uWidth;
 uniform float uMinPx;
 uniform float uArcWidth;
@@ -45,7 +46,7 @@ vec2 crackle(float s, float seed, float tick) {
 
 void main() {
   float s = position.x;
-  float reach = aLine.x;
+  float reach = 1.0 + (aLine.x - 1.0) * uSpread;
   float azimuth = aLine.y;
   float width = uWidth;
   vec3 offset = vec3(0.0);

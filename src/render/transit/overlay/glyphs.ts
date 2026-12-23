@@ -21,6 +21,8 @@ export const Glyph = {
   Diamond: 12,
   Digit: 13,
   Glow: 14,
+  Gauge: 15,
+  Hoop: 16,
 } as const;
 export type Glyph = (typeof Glyph)[keyof typeof Glyph];
 

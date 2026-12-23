@@ -4,10 +4,18 @@ import frag from './glsl/ring.frag.glsl?raw';
 import vert from './glsl/ring.vert.glsl?raw';
 
 /** Values match the switch in ring.frag.glsl. */
-export const RingKind = { Line: 0, Double: 1, Band: 2, Disc: 3, Rim: 4, Glow: 5 } as const;
+export const RingKind = {
+  Line: 0,
+  Double: 1,
+  Band: 2,
+  Disc: 3,
+  Rim: 4,
+  Glow: 5,
+  Trail: 6,
+} as const;
 export type RingKind = (typeof RingKind)[keyof typeof RingKind];
 
-const TUNING = { segments: 256, capacity: 160 };
+const TUNING = { segments: 256, capacity: 220 };
 const FULL = 2 * Math.PI;
 
 export interface RingStyle {
@@ -69,6 +77,26 @@ export class RingBatch extends MarkBatch {
     this.write4(at + 4, kind, s.width ?? 2, s.dashes ?? 0, s.phase ?? 0);
     this.writeColor(at + 8, s.color, s.alpha, s.gain);
     this.write4(at + 12, s.start ?? 0, Math.min(s.sweep ?? FULL, FULL), s.glow ?? 0, s.gap ?? 0);
+  }
+
+  /** A comet tail bent around a centre: `head` wide at `angle`, `length` radians long, `tail` its end radius. */
+  trail(
+    x: number,
+    y: number,
+    head: number,
+    tail: number,
+    angle: number,
+    /** Signed, rad: which way the tail runs from the head. */
+    length: number,
+    s: Pick<RingStyle, 'color' | 'alpha' | 'gain' | 'width'>,
+  ): void {
+    if (s.alpha <= 0 || length === 0) return;
+    const at = this.slot();
+    if (at < 0) return;
+    this.write4(at, x, y, head, tail);
+    this.write4(at + 4, RingKind.Trail, s.width ?? 2, 0, 0);
+    this.writeColor(at + 8, s.color, s.alpha, s.gain);
+    this.write4(at + 12, angle, length, 0, 0);
   }
 }
 export { stripGeometry };

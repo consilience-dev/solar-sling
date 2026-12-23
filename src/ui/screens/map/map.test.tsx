@@ -95,23 +95,50 @@ it('sets course from the button on the card', async () => {
   expect(chosen).toEqual([wanted]);
 });
 
-it('never flies a closed route, by mouse, key or touch, but explains it', async () => {
-  await open('map-mid');
-  const closed = ui.root.querySelector<HTMLElement>('.map-choice.is-closed')!;
-  await point(closed, 'pointerenter', 'mouse');
-  expect(ui.text('.map-note--closed')).toContain('Even a perfect sling there leaves us starving.');
-  await point(closed, 'pointerdown', 'mouse');
-  await ui.click(closed);
-  await act(() => closed.focus());
-  await ui.press('Enter');
-  await ui.click(closed);
-  await tap(closed);
-  await tap(closed);
-  await tap(closed);
-  await ui.click(ui.button('Route closed'));
+it('says nothing about rations, hunger or closed routes', async () => {
+  await open('map');
+  for (const preview of Object.keys(MAP_PREVIEWS)) {
+    ui.unmount();
+    await open(preview);
+    const closed = [id(choices()[0]!)];
+    await act(() => {
+      ui.store.data.value = { ...ui.store.data.value, closedNodes: closed };
+    });
+    for (const choice of choices()) {
+      await act(() => choice.focus());
+      expect(ui.text('.map-card').toLowerCase()).not.toMatch(/ration|starv|hung|closed|leaves/);
+    }
+  }
+  await ui.click(choices()[0]!);
   await wait();
-  expect(chosen).toEqual([]);
-  expect(closed.getAttribute('aria-disabled')).toBe('true');
+  expect(chosen).toHaveLength(1);
+});
+
+it('names the diner and never speaks of par', async () => {
+  await open('map-mid');
+  expect(ui.text('.map-goal')).toBe('A★ Diner');
+  expect(ui.text('.map-speed')).toMatch(/^0\.\d{4}c ?Redline 0\.\d{4}c$/);
+  expect(ui.text('.map')).not.toMatch(/\bpar\b/i);
+  ui.unmount();
+  await open('map-scanner');
+  expect(ui.text('.map-speed')).toContain('Riding the redline!');
+});
+
+it('shows what is on offer: speed, danger and the way there', async () => {
+  await open('map');
+  const facts = ui.text('.map-facts');
+  expect(facts).toMatch(/Speed on offer ?×\d\.\d/);
+  expect(facts).toMatch(/Risk ?(Calm|Mild|Tricky|Dangerous|Deadly)/);
+  expect(ui.text('.map-trip')).toContain('light-years away');
+});
+
+it('marks flown systems with their medal and shows the stars of the run', async () => {
+  await open('map-mid');
+  const golds = ui.root.querySelectorAll<HTMLElement>('.is-visited.map-medal--3');
+  expect(golds).toHaveLength(2);
+  expect(ui.text('.map-stars')).toBe('12');
+  await point(golds[0]!, 'pointerenter', 'mouse');
+  expect(ui.text('.map-note')).toContain('You flew here. Gold medal');
 });
 
 it('marks the lifeline and says who suggests it', async () => {

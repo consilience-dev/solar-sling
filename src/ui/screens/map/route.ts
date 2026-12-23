@@ -5,95 +5,54 @@ import {
   type MapNode,
   type RunState,
 } from '@/contracts';
-import { sinh } from '@/core';
 
 /** What the map screen works out from the run and the galaxy. Pure, so it can be tested without a page. */
 
 const TUNING = {
-  /** Rations left after the leg at which the choice stops looking comfortable, then risky. */
-  comfortable: 1.5,
-  tight: 0.6,
-  /** Rapidity difference that still counts as on schedule. */
-  onSchedule: 0.06,
+  /** Closer to the redline than this counts as riding it. */
+  atRedline: 0.03,
   /** Below this the heading needs no correction, radians. */
   straight: 0.02,
   scannerPerk: 'scanner',
 };
 
-/** Rations eaten on a leg flown at constant rapidity `w` (07-economy §2). */
-export function legRations(
-  legLy: number,
-  w: number,
-  tauStarYears: number,
-  hungerMul: number,
-): number {
-  return (legLy / (tauStarYears * sinh(w))) * hungerMul;
-}
-
-export type Margin = 'good' | 'tight' | 'thin' | 'starve';
-export function marginOf(rationsLeft: number): Margin {
-  if (rationsLeft >= TUNING.comfortable) return 'good';
-  if (rationsLeft >= TUNING.tight) return 'tight';
-  return rationsLeft > 0 ? 'thin' : 'starve';
-}
-export const MARGIN_TEXT: Record<Margin, string> = {
-  good: 'Plenty left over',
-  tight: 'Cutting it close',
-  thin: 'Crumbs left. Fly well.',
-  starve: 'Not enough at this speed',
-};
-
 export interface Route {
   node: MapNode;
   edge: MapEdge;
-  closed: boolean;
-  /** Rations for the leg at the current speed, with the tow when one is owed. */
-  cost: number;
-  /** Rations of `cost` that pay for a tow. */
-  tow: number;
-  left: number;
-  margin: Margin;
 }
 
 /** The choices open from where the ship is, west to east. */
-export function routesFrom(
-  map: GalaxyMap,
-  run: RunState,
-  closedNodes: readonly number[] = [],
-): Route[] {
-  const { hunger, run: rules } = DEFAULT_BALANCE;
-  const tow =
-    Math.abs(run.exitBearing) > rules.maxExitBearing ? hunger.towRations * run.stats.hungerMul : 0;
+export function routesFrom(map: GalaxyMap, run: RunState): Route[] {
   return map.edges
     .filter((e) => e.from === run.nodeId)
     .flatMap((edge) => {
       const node = map.nodes[edge.to];
-      if (!node) return [];
-      const cost = legRations(edge.legLy, run.w, map.tauStarYears, run.stats.hungerMul) + tow;
-      const left = run.res.snacks - cost;
-      return [
-        {
-          node,
-          edge,
-          closed: closedNodes.includes(node.id),
-          cost,
-          tow,
-          left,
-          margin: marginOf(left),
-        },
-      ];
+      return node ? [{ node, edge }] : [];
     })
     .sort((a, b) => a.node.lateral - b.node.lateral);
 }
 
-/** Where the cursor starts: the lifeline if there is one, else the open route with the least steering. */
+/** Where the cursor starts: the lifeline if there is one, else the route with the least steering. */
 export function suggestedRoute(routes: readonly Route[], exitBearing: number): Route | undefined {
   const turn = (r: Route) => Math.abs(r.edge.bearing - exitBearing);
-  const open = routes.filter((r) => !r.closed);
-  return (
-    open.find((r) => r.node.lifeline) ?? [...open].sort((a, b) => turn(a) - turn(b))[0] ?? routes[0]
-  );
+  return routes.find((r) => r.node.lifeline) ?? [...routes].sort((a, b) => turn(a) - turn(b))[0];
 }
+
+/** 0 none, 1 bronze, 2 silver, 3 gold. */
+export type Medal = NonNullable<RunState['history'][number]['medal']>;
+export const MEDAL_TEXT = ['No medal', 'Bronze medal', 'Silver medal', 'Gold medal'] as const;
+export function medalAt(run: RunState, nodeId: number): Medal {
+  return run.history.filter((h) => h.nodeId === nodeId).at(-1)?.medal ?? 0;
+}
+export const starsOf = (run: RunState): number => run.stars ?? 0;
+
+/** Kiosks sell, and at the diner the job is to brake. */
+export const offersSpeed = (node: MapNode): boolean =>
+  node.boostFactor > 0 && node.archetype !== 'sgrA' && node.archetype !== 'outpost';
+/** Speed on offer as a multiple of an ordinary system, "×1.6". Kiosks have none. */
+export const boostText = (node: MapNode): string =>
+  offersSpeed(node) ? `×${node.boostFactor.toFixed(1)}` : 'None';
+export const RISK_TEXT = ['', 'Calm', 'Mild', 'Tricky', 'Dangerous', 'Deadly'] as const;
 
 /** Nodes the ship has been to, in order, ending with the current one. */
 export function pathTaken(map: GalaxyMap, run: RunState): number[] {
@@ -101,25 +60,19 @@ export function pathTaken(map: GalaxyMap, run: RunState): number[] {
   return [...new Set([...seen, run.nodeId])];
 }
 
+export const hasScanner = (run: RunState) => run.perks.includes(TUNING.scannerPerk);
+
 /** Whether name and pips are known: the next layer always, everything with the scanner. */
 export function isCharted(node: MapNode, run: RunState): boolean {
-  return node.layer <= run.layer + 1 || run.perks.includes(TUNING.scannerPerk);
+  return node.layer <= run.layer + 1 || hasScanner(run);
 }
 
-export type Schedule = 'ahead' | 'on' | 'behind';
-export const SCHEDULE_TEXT: Record<Schedule, string> = {
-  ahead: 'Ahead of schedule',
-  on: 'On schedule',
-  behind: 'Falling behind',
-};
-export const BEHIND_NOTE = 'The next legs will cost more snacks';
-
-/** Par for the leg ahead is par on arrival at the next layer; the flight display compares with the same number. */
-export function scheduleOf(map: GalaxyMap, run: RunState): { par: number; state: Schedule } {
-  const par = map.parW[Math.min(run.layer + 1, map.parW.length - 1)] ?? run.w;
-  const diff = run.w - par;
-  const state = Math.abs(diff) <= TUNING.onSchedule ? 'on' : diff > 0 ? 'ahead' : 'behind';
-  return { par, state };
+/** The most speed the ship can carry on the leg ahead (07-economy, point 9a), and whether it is there. */
+export function redlineOf(map: GalaxyMap, run: RunState): { limit: number; riding: boolean } {
+  const { par, run: rules } = DEFAULT_BALANCE;
+  const next = map.parW[run.layer + 1];
+  const limit = next === undefined ? rules.maxW : Math.min(rules.maxW, next + par.leadCap);
+  return { limit, riding: run.w >= limit - TUNING.atRedline };
 }
 
 /** "8° to starboard": positive bearings lie toward +x, the pilot's right. */

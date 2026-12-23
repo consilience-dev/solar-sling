@@ -106,7 +106,8 @@ export class BloomChain {
       const pass = i === 0 ? this.prefilter : this.downsample;
       const target = this.targets[i]!;
       pass.uniforms.tInput.value = source.texture;
-      pass.uniforms.uTexel.value.set(1 / source.width, 1 / source.height);
+      // Half an output texel, which is one input texel except when the first step shrinks by more than two.
+      pass.uniforms.uTexel.value.set(0.5 / target.width, 0.5 / target.height);
       pass.render(renderer, target);
       source = target;
     }

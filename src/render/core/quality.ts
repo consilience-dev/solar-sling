@@ -8,6 +8,8 @@ export interface TierSpec {
   /** Device pixel ratio used by the canvas, and so by the overlay lines. */
   maxCanvasDpr: number;
   msaaSamples: 0 | 4;
+  /** For the overlay. Its lines and rings smooth their own edges, so this only helps plain shapes. */
+  overlaySamples: 0 | 2 | 4;
   bloomMips: number;
   backdropSize: number;
   /** null = billboards instead of raymarching. `scale` is relative to the world resolution. */
@@ -21,10 +23,12 @@ export interface TierSpec {
 /** Art bible section 6. */
 export const TIERS: Record<QualityTier, TierSpec> = {
   low: {
-    resolution: { min: 0.5, max: 0.6 },
+    // No lower: the saucer is what the player watches, and it turns to mush below this.
+    resolution: { min: 0.6, max: 0.6 },
     maxWorldDpr: 1,
     maxCanvasDpr: 1,
     msaaSamples: 0,
+    overlaySamples: 0,
     bloomMips: 4,
     backdropSize: 1024,
     nebula: null,
@@ -37,6 +41,7 @@ export const TIERS: Record<QualityTier, TierSpec> = {
     maxWorldDpr: 1,
     maxCanvasDpr: 1.5,
     msaaSamples: 0,
+    overlaySamples: 2,
     bloomMips: 5,
     backdropSize: 2048,
     nebula: { scale: 0.25, steps: 24 },
@@ -49,6 +54,7 @@ export const TIERS: Record<QualityTier, TierSpec> = {
     maxWorldDpr: 1,
     maxCanvasDpr: 2,
     msaaSamples: 4,
+    overlaySamples: 4,
     bloomMips: 6,
     backdropSize: 2048,
     nebula: { scale: 0.5, steps: 40 },
@@ -61,6 +67,7 @@ export const TIERS: Record<QualityTier, TierSpec> = {
     maxWorldDpr: 2,
     maxCanvasDpr: 2,
     msaaSamples: 4,
+    overlaySamples: 4,
     bloomMips: 6,
     backdropSize: 4096,
     nebula: { scale: 0.5, steps: 64 },

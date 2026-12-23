@@ -14,8 +14,8 @@ import {
   fill,
   HOME_SYSTEM_NAME,
   LOADING_FACTS,
-  NAME_ROOTS,
   NO_REPEAT_WINDOW,
+  nameWords,
   PERKS,
   pickLine,
   planetName,
@@ -42,6 +42,13 @@ function testRng(seed: number): Rng {
     pick: <T>(items: readonly T[]): T => {
       if (items.length === 0) throw new Error('pick from an empty array');
       return items[int(0, items.length - 1)] as T;
+    },
+    weighted: (weights: readonly number[]) => {
+      let left = float() * weights.reduce((sum, w) => sum + w, 0);
+      return weights.findIndex((w) => {
+        left -= w;
+        return left < 0;
+      });
     },
   } as unknown as Rng;
 }
@@ -186,35 +193,54 @@ describe('names', () => {
     }
   });
 
-  it('mixes catalogue names and nicknames with plenty of variety', () => {
-    for (const id of ARCHETYPE_IDS.filter((a) => a !== 'sgrA' && a !== 'outpost')) {
-      const names = sample(id, 9, 300);
-      expect(
-        names.some((n) => /^[A-Z][a-z]+ \d+$/.test(n)),
-        id,
-      ).toBe(true);
-      expect(
-        names.some((n) => !/\d/.test(n)),
-        id,
-      ).toBe(true);
-      expect(new Set(names).size, id).toBeGreaterThan(150);
+  it('gives every kind of system at least 400 different names', () => {
+    for (const id of ARCHETYPE_IDS.filter((a) => a !== 'sgrA')) {
+      const names = new Set(sample(id, 9, 4000));
+      expect(names.size, id).toBeGreaterThan(400);
+      // Survey numbers alone would make that easy, so the proper names have to reach it too.
+      const proper = [...names].filter((n) => !/\d/.test(n));
+      expect(proper.length, id).toBeGreaterThan(400);
     }
   });
 
-  it('avoids real star names and catalogue prefixes', () => {
+  it('uses both survey numbers and proper names, but never a number for an outpost', () => {
+    const isSurvey = (n: string) => /^(HD|HIP|NGC) \d+( [A-Z][a-z]+)?$/.test(n);
+    for (const id of ARCHETYPE_IDS.filter((a) => a !== 'sgrA' && a !== 'outpost')) {
+      const share = sample(id, 9, 1000).filter(isSurvey).length / 1000;
+      expect(share, id).toBeGreaterThan(0.15);
+      expect(share, id).toBeLessThan(0.35);
+    }
+    expect(sample('outpost', 9, 500).some((n) => /\d/.test(n))).toBe(false);
+  });
+
+  it('never takes the name or number of a real star', () => {
     const real =
-      /\b(Sol|Sirius|Vega|Rigel|Mira|Altair|Deneb|Polaris|Antares|Arcturus|Spica|Castor|Pollux|Capella|Aldebaran|Betelgeuse|Procyon|Regulus|Bellatrix|Algol|Mizar|Proxima|Barnard|Wolf|Ross|Luyten|Kepler|Gliese|Kapteyn|Lalande|Lacaille|Groombridge|Struve|Teegarden|TRAPPIST|WASP|TOI|HD|HIP|HR|GJ|PSR)\b/i;
-    for (const root of NAME_ROOTS) expect(root).not.toMatch(real);
+      /\b(Sol|Sirius|Vega|Rigel|Mira|Altair|Deneb|Polaris|Antares|Arcturus|Spica|Castor|Pollux|Capella|Aldebaran|Betelgeuse|Procyon|Regulus|Bellatrix|Algol|Mizar|Proxima|Barnard|Wolf|Ross|Luyten|Kepler|Gliese|Kapteyn|Lalande|Lacaille|Groombridge|Struve|Teegarden|TRAPPIST|WASP|TOI|HR|GJ|PSR)\b/i;
+    // The last entry of each real catalogue.
+    const lastReal: Record<string, number> = { HD: 359083, HIP: 120416, NGC: 7840 };
     for (const id of ARCHETYPE_IDS)
-      for (const name of sample(id, 2, 200)) expect(name).not.toMatch(real);
+      for (const name of sample(id, 2, 1000)) {
+        expect(name).not.toMatch(real);
+        const survey = /^([A-Z]+) (\d+)/.exec(name);
+        if (survey) expect(Number(survey[2]), name).toBeGreaterThan(lastReal[survey[1]!]!);
+      }
+  });
+
+  it('splits a name into the words that must not repeat', () => {
+    expect(nameWords('Eurydice’s Dark Twins')).toEqual(['Eurydice', 'Dark', 'Twins']);
+    expect(nameWords('Lantern of Erebus')).toEqual(['Lantern', 'Erebus']);
+    expect(nameWords('The Cinder Twins')).toEqual(['Cinder', 'Twins']);
+    expect(nameWords('Erebus’ Shroud')).toEqual(['Erebus', 'Shroud']);
+    expect(nameWords('HD 441790 Ashfall')).toEqual(['441790', 'Ashfall']);
   });
 
   it('names planets', () => {
-    expect(planetName('Vesh 4471', 0)).toBe('Vesh 4471 b');
-    expect(planetName('Old Ember', 2)).toBe('Old Ember d');
-    expect(planetName(HOME_SYSTEM_NAME, 0)).toBe('Nibble');
-    expect(planetName(HOME_SYSTEM_NAME, 3)).toBe('Ladle');
-    const many = Array.from({ length: 40 }, (_, i) => planetName('Vesh 1', i));
+    expect(planetName('HD 441790', 0)).toBe('HD 441790 b');
+    expect(planetName('HD 441790 Ashfall', 1)).toBe('HD 441790 c');
+    expect(planetName('Erebus Drift', 2)).toBe('Erebus Drift d');
+    expect(planetName(HOME_SYSTEM_NAME, 0)).toBe('Aster');
+    expect(planetName(HOME_SYSTEM_NAME, 3)).toBe('Meridian');
+    const many = Array.from({ length: 40 }, (_, i) => planetName('Vela Reach', i));
     expect(new Set(many).size).toBe(many.length);
   });
 });

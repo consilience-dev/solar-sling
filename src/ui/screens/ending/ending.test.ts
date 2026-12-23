@@ -7,12 +7,12 @@ import { cosh, sinh, tanh } from '@/core';
 import { formatBeta, formatGamma, formatInt, formatLy } from '../../format';
 import { createMockStore } from '../../mock';
 import { type Mounted, mountForTest } from '../../test-utils';
-import { bests, tally } from './index';
+import { bests, seat, tally } from './index';
 import { lessonOf } from './lesson';
 import { endRun } from './mock';
 import { scoreLines } from './score';
 import { shareText } from './share';
-import { ARRIVAL } from './text';
+import { ARRIVAL, TABLES } from './text';
 
 const STATUSES: ReadonlyArray<Exclude<RunStatus, 'active'>> = [
   'won',
@@ -66,6 +66,30 @@ describe('the ending screen', () => {
     expect(ui.text('.ending-time')).toBe(
       'The crew aged 11 years. Back home, 26,412 years went by. The reservation was held.',
     );
+  });
+
+  it.each([
+    ['counter', 9, '7 more for the booth by the window'],
+    ['booth', 17, '11 more for the chef’s table'],
+    ['chef', 30, null],
+  ] as const)('seats the crew: %s', async (table, stars, next) => {
+    await open('won', 6, { stars }, {}, null, { table, stars, onOffer: 34 });
+    const card = ui.text('.ending-table');
+    expect(card).toContain(TABLES[table].name);
+    expect(card).toContain(`${stars} of 34 stars`);
+    if (next) expect(card).toContain(next);
+    else expect(card).not.toContain('more for');
+    expect(shareText(ui.store.data.value.run!)).toContain(`${stars} of 34 stars`);
+  });
+
+  it('counts the medals and stars on the bill, and has no table for a lost ship', async () => {
+    await open('destroyed', 5);
+    const bill = ui.text('.receipt');
+    expect(bill).toContain('Gold medal×2');
+    expect(bill).toContain('Silver medal×2');
+    expect(bill).toContain('Bronze medal×1');
+    expect(bill).toContain('Stars earned11');
+    expect(ui.root.querySelector('.ending-table')).toBeNull();
   });
 
   it('has a welcome for every reason to travel', () => {
@@ -147,6 +171,14 @@ describe('the score', () => {
     }
   });
 
+  it('does not name the counted things twice', () => {
+    const { run, map } = finished('won', 6, { score: 30_000 });
+    const last = (counts: typeof full | null) =>
+      scoreLines(run, map, counts, DEFAULT_BALANCE).at(-1)?.label;
+    expect(last(null)).toBe('Perfect slings, pickups and stunts');
+    expect(last(full)).toBe('Other');
+  });
+
   it('works out what the history can prove', () => {
     const { run, map } = finished('won', 6, { score: 20_000 });
     const find = (label: string) =>
@@ -189,6 +221,11 @@ describe('what would have helped', () => {
     expect(lessonOf(finished('destroyed', 3).run, map)).toContain('between systems');
   });
 
+  it('says nothing about snacks when nobody goes hungry', () => {
+    const { run, map } = finished('abandoned', 3);
+    expect(lessonOf({ ...run, stats: { ...run.stats, hungerMul: 0 } }, map)).toBeNull();
+  });
+
   it('tells a crew that turned back whether it would have made the next leg', () => {
     const { run, map } = finished('abandoned', 3);
     expect(lessonOf(run, map)).toContain('You could have made it.');
@@ -201,6 +238,7 @@ describe('sharing', () => {
   it('tells the result without anything about the player', () => {
     const { run } = finished('swallowed', 5, { score: 4321 });
     tally.value = null;
+    seat.value = null;
     expect(shareText(run)).toBe(
       [
         'Solar Sling, Snack Run (Main Course)',

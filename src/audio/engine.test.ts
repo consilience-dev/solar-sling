@@ -69,6 +69,24 @@ describe('events', () => {
     }
   });
 
+  it('keeps the perfect fanfare for releases that really gained speed', () => {
+    type Release = Extract<GameEvent, { type: 'tetherRelease' }>;
+    const play = (quality: Release['quality'], dw: number) => {
+      const { ctx, engine } = setup();
+      const before = ctx.sources.length;
+      const dip = vi.spyOn(engine.duckBus, 'dip');
+      const rest = { body: 0, w: 1, bearing: 0, forced: false };
+      engine.handleEvents([{ type: 'tetherRelease', quality, dw, ...rest }]);
+      return { voices: ctx.sources.length - before, dips: dip.mock.calls.length };
+    };
+    const quiet = play('ok', 0);
+    expect(quiet.dips).toBe(0);
+    for (const dw of [-0.2, 0, 0.0099]) expect(play('perfect', dw), `${dw}`).toEqual(quiet);
+    const fanfare = play('perfect', 0.01);
+    expect(fanfare.dips).toBe(1);
+    expect(fanfare.voices).toBeGreaterThan(quiet.voices);
+  });
+
   it('plays every interface sound', () => {
     for (const id of UI_IDS) {
       const { ctx, engine } = setup();
@@ -224,6 +242,36 @@ describe('faster play', () => {
     expect(slow).toBeGreaterThan(0);
     expect(clicks(6, 1)).toBeGreaterThan(slow * 3);
     expect(clicks(3, 3)).toBeGreaterThan(clicks(3, 1));
+  });
+
+  it('warning ticks start near overheat, quicken with heat, and ignore spin', () => {
+    const ticks = (tetherHeat: number, tetherOmega: number) => {
+      const { ctx, engine, run } = setup();
+      let count = 0;
+      const play = engine.synth.play.bind(engine.synth);
+      engine.synth.play = (spec, ...rest) => {
+        if (spec.src.kind === 'osc' && spec.src.type === 'triangle') count++;
+        return play(spec, ...rest);
+      };
+      engine.setMode('transit');
+      engine.setVolumes({ master: 1, music: 0, sfx: 1 });
+      engine.setParams(params({ tetherOmega, tetherHeat }));
+      engine.setMode('boot');
+      run(3);
+      expect(ctx.currentTime).toBeGreaterThan(2.9);
+      return count;
+    };
+    expect(ticks(0.5, 6)).toBe(0);
+    const early = ticks(0.7, 6);
+    expect(early).toBeGreaterThan(5);
+    expect(ticks(0.98, 6)).toBeGreaterThan(early * 2);
+    expect(ticks(0.7, 1)).toBe(early);
+    expect(ticks(0.98, 0)).toBe(0);
+  });
+
+  it('hum pitch keeps climbing to the fastest spin the tightest anchor allows', () => {
+    for (let omega = 1; omega < 15; omega++) expect(humHz(omega + 1)).toBeGreaterThan(humHz(omega));
+    expect(humHz(15) / humHz(1)).toBeGreaterThan(6);
   });
 
   it('the hum gets louder toward overheat even away from the best angle', () => {

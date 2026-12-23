@@ -1,9 +1,11 @@
 import { Color } from 'three';
 import type { GameEvent, ResourceKind, SlingQuality } from '@/contracts';
+import { clamp } from '@/core/dmath';
 import { GAME_COLORS } from '../core/palettes';
 import { ICON, type TransitMarks } from './marks';
 import { Glyph } from './overlay/glyphs';
 import { RingKind } from './overlay/rings';
+import type { SpinPower } from './power';
 import type { StageFrame } from './stage';
 
 const TUNING = {
@@ -12,6 +14,14 @@ const TUNING = {
   calm: 0.45,
   shake: { damage: 0.75, collision: 0.55, boost: 0.18, perfect: 0.12 },
   boostSeconds: 0.4,
+  /** A release of this much rapidity plays at full strength. Bigger ones grow on up to `most`. */
+  fullGain: 0.3,
+  least: 0.55,
+  most: 2,
+  flash: { from: 0.75, life: 0.35, reach: 150 },
+  /** Camera shake per unit of strength beyond the least, and a chain's counter. */
+  kick: 0.32,
+  count: { life: 0.9, rise: 62, size: 30, grow: 5, most: 8 },
   sling: {
     perfect: { life: 0.75, reach: 120, streaks: 22, power: 1.8 },
     good: { life: 0.6, reach: 85, streaks: 14, power: 1.3 },
@@ -20,7 +30,16 @@ const TUNING = {
   } satisfies Record<SlingQuality, { life: number; reach: number; streaks: number; power: number }>,
 };
 
-const EffectKind = { Sling: 0, Pop: 1, Sparks: 2, Boost: 3, Flash: 4, Latch: 5, Halo: 6 } as const;
+const EffectKind = {
+  Sling: 0,
+  Pop: 1,
+  Sparks: 2,
+  Boost: 3,
+  Flash: 4,
+  Latch: 5,
+  Halo: 6,
+  Count: 7,
+} as const;
 type EffectKind = (typeof EffectKind)[keyof typeof EffectKind];
 
 interface Effect {
@@ -42,6 +61,7 @@ interface Effect {
   follow: boolean;
 }
 
+const COUNT = new Color('#ffd447');
 const hash = (n: number) => {
   const s = Math.sin(n * 127.1 + 11.7) * 43758.5453;
   return s - Math.floor(s);
@@ -70,6 +90,8 @@ export class TransitEffects {
   private boost = 0;
   /** Camera shake requested by the events of this frame. */
   shake = 0;
+  /** How hard this frame's release throws the camera back, 0..1. */
+  punch = 0;
 
   get boosting(): boolean {
     return this.boost > 0;
@@ -106,8 +128,9 @@ export class TransitEffects {
   }
 
   /** Ages running effects, then starts new ones, so an event is seen from its first instant. */
-  handle(events: readonly GameEvent[], f: StageFrame, dt: number): void {
+  handle(events: readonly GameEvent[], f: StageFrame, power: SpinPower, dt: number): void {
     this.shake = 0;
+    this.punch = 0;
     this.boost = Math.max(0, this.boost - dt);
     for (const e of this.pool) e.age += dt;
     const { x, y } = f.ship;
@@ -122,13 +145,31 @@ export class TransitEffects {
           const s = TUNING.sling[e.quality];
           const color = e.quality === 'bad' ? GAME_COLORS.loss : GAME_COLORS.gain;
           const angle = Math.PI / 2 - e.bearing;
-          const { streaks: count, power } = s;
-          this.spawn(EffectKind.Sling, x, y, color, s.life, s.reach, { angle, count, power });
+          const strength = clamp(e.dw / TUNING.fullGain, TUNING.least, TUNING.most);
+          this.spawn(EffectKind.Sling, x, y, color, s.life, s.reach * strength, {
+            angle,
+            count: Math.round(s.streaks * strength),
+            power: s.power * strength,
+          });
+          const F = TUNING.flash;
+          if (strength > F.from) {
+            this.spawn(EffectKind.Flash, x, y, color, F.life, F.reach * strength, {
+              power: strength,
+            });
+          }
+          this.shake += TUNING.kick * (strength - TUNING.least);
+          this.punch = Math.max(0, e.dw > 0 ? strength / TUNING.most : 0);
           if (e.quality === 'perfect') this.shake += S.perfect;
           break;
         }
         case 'pickup':
           this.pop(e.kind, e.x, e.y);
+          {
+            const combo = (e as { combo?: number }).combo ?? power.combo;
+            const { life, rise } = TUNING.count;
+            if (combo > 1)
+              this.spawn(EffectKind.Count, e.x, e.y, COUNT, life, rise, { count: combo });
+          }
           break;
         case 'boost':
           this.boost = TUNING.boostSeconds;
@@ -255,6 +296,12 @@ export class TransitEffects {
         glyphs.glyph(Glyph.Glow, x, y, reach, reach, 0, color, 0.75 * fade);
         ring(reach * 0.35 * (0.3 + 0.7 * out), fade, 7);
         break;
+      case EffectKind.Count: {
+        const { size, grow, most } = TUNING.count;
+        const height = f.px(size + grow * Math.min(e.count, most)) * (1 + 0.5 * (1 - out));
+        glyphs.text(`×${e.count}`, x, y + reach * (0.35 + 0.65 * out), height, color, 1 - u ** 3);
+        break;
+      }
       case EffectKind.Latch:
         ring(reach * (1 - 0.75 * out), fade, 4);
         break;

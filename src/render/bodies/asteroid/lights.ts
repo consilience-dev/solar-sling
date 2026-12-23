@@ -35,7 +35,10 @@ export class LightRig {
       const { x, y, z } = light.position;
       pos.set(x, y, z, ((1 - TUNING.keyShare) * Math.max(light.intensity, 0)) / total);
       const { r, g, b } = light.color;
-      (this.uniforms.uLightColor.value[i] as Vector3).set(r, g, b);
+      // Some scenes brighten their light colours for planets. Paint and stripes wash out unless the peak stays at 1.
+      (this.uniforms.uLightColor.value[i] as Vector3)
+        .set(r, g, b)
+        .divideScalar(Math.max(r, g, b, 1));
     }
     this.key.fromArray(TUNING.keyDirection).transformDirection(camera.matrixWorld);
     const { x, y, z } = this.key;
