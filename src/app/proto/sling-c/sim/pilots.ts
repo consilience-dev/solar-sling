@@ -194,7 +194,8 @@ export function flySystem(
         found.firstGrab = Math.min(found.firstGrab, now);
         found.longestWait = Math.max(found.longestWait, now - since);
         const [from, to] = hands!.from;
-        wants = from + random() * (to - from);
+        // A used world pays nothing for waiting: on with the first green.
+        wants = e.used && hands!.miss !== null ? 0 : from + random() * (to - from);
         letGoAt = null;
       }
       if (e.type === 'release' && e.max) found.maxSlings += 1;

@@ -12,7 +12,7 @@ export interface Difficulty {
   hitLoss: number;
   /** A release this far off a good way (rad) is bent onto it. */
   bend: number;
-  /** Shares of what the best way through pays at MAX, for one, two and three stars. */
+  /** Shares of what the best way through pays at MAX, for one, two and three stars. Three also need a clean flight. */
   starShares: number[];
 }
 
@@ -23,7 +23,7 @@ const LATER: Difficulty = {
   boostMax: 3,
   hitLoss: 0.2,
   bend: 0.3,
-  starShares: [0.3, 0.6, 0.9],
+  starShares: [0.3, 0.55, 0.95],
 };
 /**
  * Every number of the slingshot prototype's rules. Read at the moment of use and changed freely from the page
@@ -108,6 +108,10 @@ export const TUNING = {
     least: 0.12,
     fine: 0.02,
     near: 0.3,
+    /** A line without a green at MAX so far holds this much longer: more than a turn, for any way at all to come by. */
+    wait: 1.2,
+    /** Until then the time left is never shown as less than this, seconds. */
+    room: 0.3,
     /** Directions that are tried are this far apart, rad. */
     apart: 0.075,
   },

@@ -166,7 +166,7 @@ export interface HoldState {
   full: boolean;
   /** Second on this scale at which the line snaps: just after the last pass through the window. */
   snapAt: number;
-  /** Real seconds until the line snaps, and from grab to snap. A boost changes both. */
+  /** Real seconds until the line snaps, which stand still where it waits for a green, and from grab to snap. A boost changes both. */
   left: number;
   length: number;
   /** Rapidity that boosts have added to the promise. */
@@ -174,9 +174,14 @@ export interface HoldState {
   /**
    * Green: letting go right now pays the whole promise, inside the window or not, and carries the ship to this body, whose ring has not paid yet,
    * or through the gate, with nothing in the way. null = not green.
+   * After a whole turn without any of that it leads to a used ring too (`used` tells): a way out of a dead end.
    * `bearing` then points down that way, up to `bend` of the difficulty off the tangent, and more where green would be too short.
    */
   leadsTo: number | 'gate' | null;
+  /** Radians turned since the last green, or since the grab. */
+  sinceGreen: number;
+  /** True once green has come at MAX. The line does not snap before, for at most TUNING.green.wait seconds. */
+  hadGreen: boolean;
   /** Real seconds for which it has been green without a break. */
   greenFor: number;
   /** Length of the line at the grab. */
@@ -202,6 +207,8 @@ export interface ProtoState extends TransitState {
   turns: number;
   /** World seconds per real second right now. */
   clock: number;
+  /** Hits taken in this system. Three stars need none. */
+  hits: number;
   /** Rapidity at the entry. */
   wEntry: number;
   topW: number;

@@ -23,7 +23,7 @@ import type { HitCause, HoldStage, ProtoInput, ProtoState } from '../types';
 import { leadsTo } from './predict';
 import { rockAt } from './rocks';
 import { aimOf, lastPass, planSpin, spinAt } from './spin';
-import { starGains, starsFor } from './state';
+import { starsNow } from './state';
 
 /** Rounding left over from counting in steps of DT. */
 const SLACK = 1e-9;
@@ -188,6 +188,8 @@ function tryGrab(s: ProtoState, hold: boolean): void {
     full: false,
     kick: 0,
     length: 0,
+    sinceGreen: 0,
+    hadGreen: false,
     greenFor: 0,
     startRadius: d,
     spin: planSpin(s, s.turns, 0, startScale),
@@ -217,8 +219,11 @@ function swing(s: ProtoState): void {
   const h = TUNING.hold;
   const hold = s.hold;
   hold.time += DT;
-  // A green that has just come up may be met before the line snaps.
-  const waits = hold.greenFor > 0 && hold.greenFor < TUNING.green.least - SLACK;
+  // The line gives every hold a green at MAX, and time enough to meet it.
+  const { least, wait } = TUNING.green;
+  const waits = hold.hadGreen
+    ? hold.greenFor > 0 && hold.greenFor < least - SLACK
+    : hold.time < hold.snapAt + wait;
   if (hold.time >= hold.snapAt - SLACK && !waits) {
     snap(s);
     return;
@@ -231,6 +236,7 @@ function swing(s: ProtoState): void {
   const turn = s.turns * TAU * DT;
   s.tAngle = wrapPi(s.tAngle + s.tDir * turn);
   s.tSweep += turn;
+  hold.sinceGreen += turn;
   s.x = b[o + X]! + s.tRadius * cos(s.tAngle);
   s.y = b[o + Y]! + s.tRadius * sin(s.tAngle);
   const stage = stageAt(hold.time);
@@ -264,35 +270,46 @@ function promise(s: ProtoState): void {
   // Looking all around is the slow part. Green is checked on every tick, for the start of green every third will do.
   const look = hold.leadsTo !== null || s.tick % TUNING.green.every === 0;
   hold.leadsTo = null;
-  const { least, fine, near } = TUNING.green;
+  const { green } = TUNING;
   if (look) findWay(s);
   // Too short to meet: the way that was there a moment ago stays open a little longer.
-  if (hold.leadsTo === null && hold.greenFor > 0 && hold.greenFor < least - SLACK)
-    findWay(s, shown, near, fine);
+  if (hold.leadsTo === null && hold.greenFor > 0 && hold.greenFor < green.least - SLACK)
+    findWay(s, shown, green.near, green.fine);
   hold.greenFor = hold.leadsTo === null ? 0 : hold.greenFor + DT;
-  hold.left = Math.max(0, hold.snapAt - hold.time);
+  hold.hadGreen ||= hold.full && hold.leadsTo !== null;
+  const least = hold.hadGreen ? (hold.greenFor > 0 ? green.least - hold.greenFor : 0) : green.room;
+  hold.left = Math.max(0, least, hold.snapAt - hold.time);
   s.windUp = gain;
   // What the painter reads the spin from.
   const beta = (s.turns * TAU * s.tRadius) / (C_SU * s.clock);
   s.tWRel = atanh(Math.min(MAX_BETA, beta));
 }
 
-/** Looks for a good way out up to `bend` beside a bearing, nearest first, and turns the ship onto it. */
+/**
+ * Looks for a good way out up to `bend` beside a bearing, nearest first, and turns the ship onto it. When a whole
+ * turn had none, or the line is about to snap, a way to a used ring will do.
+ */
 function findWay(
   s: ProtoState,
   middle: number = s.bearing,
   bend: number = difficultyOf(s.run.system).bend,
   apart: number = TUNING.green.apart,
 ): void {
-  for (let i = 0; Math.ceil(i / 2) * apart <= bend + SLACK; i++) {
-    const side = i % 2 === 0 ? 1 : -1;
-    const bearing = middle + side * Math.ceil(i / 2) * apart;
-    const way = leadsTo(s, s.hold.promise, bearing);
-    if (way === null) continue;
-    s.hold.leadsTo = way;
-    s.hold.pays = s.hold.promise;
-    point(s, bearing);
-    return;
+  const { hold } = s;
+  const { seconds } = TUNING.green;
+  const isDeadEnd = hold.sinceGreen >= TAU || hold.time >= hold.snapAt;
+  for (const any of isDeadEnd ? [false, true] : [false]) {
+    for (let i = 0; Math.ceil(i / 2) * apart <= bend + SLACK; i++) {
+      const side = i % 2 === 0 ? 1 : -1;
+      const bearing = middle + side * Math.ceil(i / 2) * apart;
+      const way = leadsTo(s, hold.promise, bearing, seconds, any);
+      if (way === null) continue;
+      if (!any) hold.sinceGreen = 0;
+      hold.leadsTo = way;
+      hold.pays = hold.promise;
+      point(s, bearing);
+      return;
+    }
   }
 }
 
@@ -393,7 +410,7 @@ function meetRim(s: ProtoState): void {
   s.exitBearing = s.bearing;
   s.log.push({
     type: 'gate',
-    stars: starsFor(s.wEntry, s.w, starGains(s)),
+    stars: starsNow(s),
     from: s.wEntry,
     to: s.w,
   });
@@ -525,6 +542,7 @@ function pay(
 ): void {
   if (s.invuln > 0) return;
   s.invuln = TUNING.hit.safe;
+  s.hits += 1;
   if (!s.system.safe) s.res.hull -= 1;
   s.damageTaken += s.system.safe ? 0 : 1;
   s.log.push({ type: 'hit', cause, body, from, to: s.w, hull: s.res.hull, x, y });

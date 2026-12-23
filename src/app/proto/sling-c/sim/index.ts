@@ -7,6 +7,6 @@ export {
   leaveSystem,
   newRun,
   starGains,
-  starsFor,
+  starsNow,
 } from './state';
 export { step } from './step';
