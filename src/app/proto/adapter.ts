@@ -62,8 +62,10 @@ export const clockFor = (leg: Readonly<momentum.FlightLeg>): number =>
 /**
  * The course with a number, from 1: a gentle ring map, one with a hairpin and a climb, the three rings
  * between belts, and then new ring maps. `density` scales the rocks and leaves rings, wisps and orbs alone.
+ * Without ring maps all are of the third kind.
  */
-export function courseFor(number: number, density: number): momentum.FlightLeg {
+export function courseFor(number: number, density: number, hasRingMaps = true): momentum.FlightLeg {
+  if (!hasRingMaps) return makeCourse(number, density);
   if (number === FREE_FLIGHT) return openSpace(density);
   if (number === BELTS_AT) return makeCourse(1, density);
   return makeRingMap(number, { density, isGentle: number === 1 });

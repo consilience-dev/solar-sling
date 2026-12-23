@@ -1,4 +1,5 @@
 import type { Engine } from '../controls/input';
+import type { Miss } from './lock';
 
 /** What one flight of the prototype leaves behind, for the card at the end and for pasting into the thread. */
 export interface FlightReport {
@@ -37,8 +38,7 @@ export interface FlightReport {
   /** Seconds flown with each way of pointing. */
   pointing: Record<Engine, number>;
   camera: 'ring' | 'free';
-  /** The plain rule for the camera button, or the one press that picks the ring ahead. */
-  plainCamera: boolean;
+  misses: readonly Miss[];
   picture: 'high' | 'medium';
   /** What flew most of it, and how the turning faded at the end. */
   device: 'keys' | 'pad';
@@ -79,6 +79,12 @@ export function timeText(seconds: number, par: number, best?: number): string {
   return `${against}. Your best here is ${one(best)} s.`;
 }
 
+/** Which rings were flown past, and with which camera. */
+const missText = (misses: readonly Miss[]): string =>
+  misses.length === 0
+    ? 'no ring flown past'
+    : `flew past ${misses.map(({ ring, camera }) => `ring ${ring} (${camera} camera)`).join(', ')}`;
+
 /** One line a player can copy and paste. Everything in it is a count or a time, nothing about the person. */
 export function reportLine(r: Readonly<FlightReport>): string {
   const sliders = Object.entries(r.sliders)
@@ -92,7 +98,7 @@ export function reportLine(r: Readonly<FlightReport>): string {
     `dodges ${r.dodges}, stalls ${r.stalls}, drift removed ${r.driftRemoved.toFixed(0)}`,
     `dodge back by belly skim ${r.flipResets}, gate ${r.gateResets}, distance ${r.distanceResets}, ` +
       `near misses ${r.nearMisses}, hints ${r.hints}`,
-    `${pointingText(r.pointing)}, ${r.camera} camera, ${r.plainCamera ? 'plain toggle' : 'one press'}`,
+    `${pointingText(r.pointing)}, ${r.camera} camera, ${missText(r.misses)}`,
     `${r.device === 'pad' ? 'controller' : 'keys'}, ${r.turning === 'classic' ? 'Rocket League' : 'quick'} turning`,
     `frames ${one(r.frameMean)} ms mean, ${r.frameWorst.toFixed(0)} ms worst, ${r.picture} picture`,
     sliders,

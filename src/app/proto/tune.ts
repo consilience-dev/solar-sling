@@ -75,8 +75,6 @@ export interface Settings extends CameraValues {
   dodgeFrame: momentum.DodgeFrame;
   engine: Engine;
   camera: CameraMode;
-  /** Every press of the camera button changes the camera, also with the locked ring behind. */
-  plainCamera: boolean;
   /** The stream is seen rushing by, far out at its edge. */
   edgeRush: boolean;
   invertPitch: boolean;
@@ -306,7 +304,6 @@ export const DEFAULTS: Readonly<Settings> = {
   dodgeFrame: MODEL.dodgeFrame,
   engine: 'rocket',
   camera: 'ring',
-  plainCamera: false,
   edgeRush: true,
   ...CAMERA_VALUES,
   invertPitch: false,
@@ -330,7 +327,6 @@ export function cleanSettings(saved: unknown): Settings {
   if (from.engine === 'rocket' || from.engine === 'drive') out.engine = from.engine;
   // 'ship' is the free camera as an earlier version of the page saved it.
   if (from.camera === 'free' || from.camera === 'ship') out.camera = 'free';
-  if (typeof from.plainCamera === 'boolean') out.plainCamera = from.plainCamera;
   if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
   if (from.turning === 'auto' || from.turning === 'tidy' || from.turning === 'classic') {

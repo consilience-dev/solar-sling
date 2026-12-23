@@ -71,6 +71,8 @@ const TUNING = {
   bothEngines: ['#engines', '#manual'],
   /** With this ending to its address the page draws the plain sketch, as it does where WebGL is missing. */
   sketch: '#sketch',
+  /** With ?rings in its address the page has the ring maps and free flight, until the rings are drawn as solid things. */
+  ringMaps: 'rings',
 };
 
 const ENGINE_TOAST: Record<Engine, string> = {
@@ -127,6 +129,7 @@ class Page {
   private readonly sound = new Sound();
   private readonly coach = new Coach();
   private readonly bothEngines = TUNING.bothEngines.includes(window.location.hash);
+  private readonly hasRingMaps = new URLSearchParams(window.location.search).has(TUNING.ringMaps);
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
   /** A test pilot that flies in place of the hands, for checks and pictures. */
   private pilot: momentum.Pilot | null = null;
@@ -177,6 +180,7 @@ class Page {
         listen: (listener) => this.controls.listen(listener),
       },
       this.bothEngines,
+      this.hasRingMaps,
     );
     applySettings(this.settings, this.tuning);
     this.setControls();
@@ -210,7 +214,7 @@ class Page {
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
-    const leg = courseFor(this.seed, this.settings.rocks);
+    const leg = courseFor(this.seed, this.settings.rocks, this.hasRingMaps);
     this.tuning.gateW = ringWorth(leg);
     this.tuning.clock = clockFor(leg);
     // Without rings there is nothing for the camera to look at but where the nose points.
@@ -272,7 +276,7 @@ class Page {
   /** The camera button: the ring ahead, or free. */
   private pressCamera(now: number): void {
     const { lock } = this;
-    lock.press(this.flight, this.settings.plainCamera);
+    lock.press(this.flight);
     this.change({ ...this.settings, camera: lock.isFree ? 'free' : 'ring' });
     this.hud.setSettings(this.settings);
     const target = lock.index === GATE ? 'the big gate' : `ring ${lock.index + 1}`;
@@ -498,7 +502,7 @@ class Page {
       topSpeed: share(s.topW),
       pointing: { ...this.pointing },
       camera: this.settings.camera,
-      plainCamera: this.settings.plainCamera,
+      misses: [...this.lock.misses],
       picture: this.settings.picture,
       device: this.padTicks > this.ticks / 2 ? 'pad' : 'keys',
       turning: turningFor(this.settings, this.device),

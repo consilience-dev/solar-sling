@@ -7,6 +7,7 @@ describe('courses', () => {
   it('come as a gentle ring map, a full one, the belts, and then new ring maps', () => {
     const rings = [1, 2, 3, 4, 5].map((n) => courseFor(n, 1).gates.length);
     expect(rings).toEqual([6, 6, 3, 6, 6]);
+    expect([1, 2, 3].map((n) => courseFor(n, 1, false).gates.length)).toEqual([3, 3, 3]);
     expect(courseFor(4, 1).gates[0]).not.toEqual(courseFor(5, 1).gates[0]);
   });
 

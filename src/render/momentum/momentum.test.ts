@@ -107,7 +107,8 @@ describe('cameras', () => {
     chase.swing();
     const behind = at(100, 50, 900);
     let last = look(cam);
-    for (let i = 0; i < 24; i++) {
+    // 0.6 s: PG found quicker swings disorienting.
+    for (let i = 0; i < 36; i++) {
       run(chase, pose, behind, 1 / 60);
       const now = look(cam);
       expect(now.angleTo(last)).toBeLessThan(0.3);
@@ -162,6 +163,18 @@ describe('cameras', () => {
     expect(after(0, 1).z).toBeGreaterThan(0.98);
     expect(after(0, -1).y).toBeGreaterThan(0.4);
     expect(after(0, 0).z).toBeLessThan(-0.99);
+  });
+
+  it('looks a quarter turn round in about 0.9 s at the swivel speed it starts with', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    const pose = flying(at(0, 0, 0));
+    run(chase, pose, at(0, 0, -900), 0.1);
+    chase.setLook(1, 0);
+    run(chase, pose, at(0, 0, -900), 0.7);
+    expect(look(cam).x).toBeLessThan(0.97);
+    run(chase, pose, at(0, 0, -900), 0.35);
+    expect(look(cam).x).toBeGreaterThan(0.99);
   });
 
   it('a higher swivel speed turns the view faster', () => {

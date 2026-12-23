@@ -48,7 +48,7 @@ const TUNING = {
   /** cu for one of Rocket League's units: the ship is drawn 5.8 cu long. */
   unit: 5.8 / 118,
   /** Seconds for a transition at speed 1. */
-  transition: 0.4,
+  transition: 0.6,
   /** Wider while thrusting, degrees up and down, and never wider than this. */
   wide: { thrust: 4, max: 95 },
   /** Pull-back while thrusting, cu. */
@@ -64,10 +64,10 @@ const TUNING = {
   /** Never straight up or down, where left and right lose their meaning, rad. */
   steepest: 1.1,
   /** The view swings no faster than this, so that a ring passing overhead does not spin it, rad/s. */
-  swing: 4.5,
+  swing: 2.1,
   look: {
     /** Radians per second for each point of swivel speed, and how it slows down at the end, 1/s. */
-    perPoint: 1.9,
+    perPoint: 0.7,
     settle: 14,
     /** How far pushing the stick forward tilts the view up, rad. */
     up: 0.75,

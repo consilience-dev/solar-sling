@@ -23,32 +23,42 @@ describe('ring lock', () => {
     expect(lock.index).toBe(GATE);
   });
 
-  it('stays on a ring that was missed, and one press then locks the ring ahead', () => {
+  it('stays on a ring that was missed until the camera was freed and locked again', () => {
     const lock = new RingLock(course);
     lock.follow(ship(700));
+    lock.follow(ship(1210, 160, { taken: [1] }));
     expect(lock.index).toBe(0);
-    lock.press(ship(700));
-    expect(lock).toMatchObject({ index: 1, isFree: false });
-  });
-
-  it('locks the missed ring again once the ship has turned back', () => {
-    const lock = new RingLock(course);
-    lock.press(ship(700));
-    lock.press(ship(700, -50));
-    expect(lock).toMatchObject({ index: 0, isFree: false });
-    // Hanging in a stall, the nose says which way is ahead.
-    lock.press(ship(700, 5, { nose: 1 }));
-    expect(lock).toMatchObject({ index: 1, isFree: false });
-    lock.press(ship(700, 5, { nose: -1 }));
-    expect(lock).toMatchObject({ index: 0, isFree: false });
-  });
-
-  it('frees the camera while the locked ring is ahead, and picks the ring ahead on the way back', () => {
-    const lock = new RingLock(course);
-    lock.press(ship(0));
+    lock.press(ship(1210, 160, { taken: [1] }));
     expect(lock).toMatchObject({ index: 0, isFree: true });
-    lock.press(ship(1300, 160, { taken: [0] }));
+    lock.press(ship(1210, 160, { taken: [1] }));
     expect(lock).toMatchObject({ index: 2, isFree: false });
+  });
+
+  it('locks the missed ring when the ship has turned back, or when a hanging ship points at it', () => {
+    const locked = (s: ReturnType<typeof ship>) => {
+      const lock = new RingLock(course);
+      lock.isFree = true;
+      lock.press(s);
+      return lock.index;
+    };
+    expect(locked(ship(700))).toBe(1);
+    expect(locked(ship(700, -50))).toBe(0);
+    expect(locked(ship(700, 5, { nose: 1 }))).toBe(1);
+    expect(locked(ship(700, 5, { nose: -1 }))).toBe(0);
+  });
+
+  it('notes each missed ring once, with the camera in use', () => {
+    const lock = new RingLock(course);
+    lock.follow(ship(700));
+    lock.isFree = true;
+    lock.follow(ship(710));
+    lock.follow(ship(1450));
+    expect(lock.misses).toEqual([
+      { ring: 1, camera: 'ring' },
+      { ring: 2, camera: 'free' },
+    ]);
+    lock.reset(course);
+    expect(lock.misses).toEqual([]);
   });
 
   it('counts the gate as a ring, and takes the nearest of all when nothing is ahead', () => {
@@ -62,14 +72,6 @@ describe('ring lock', () => {
     lock.isFree = true;
     lock.press(ship(-100, -160));
     expect(lock.index).toBe(0);
-  });
-
-  it('changes the camera at every press under the plain rule', () => {
-    const lock = new RingLock(course);
-    lock.press(ship(700), true);
-    expect(lock).toMatchObject({ index: 0, isFree: true });
-    lock.press(ship(700), true);
-    expect(lock).toMatchObject({ index: 1, isFree: false });
   });
 
   it('counts a ring that was gone back for, and not one that was taken on the way', () => {
