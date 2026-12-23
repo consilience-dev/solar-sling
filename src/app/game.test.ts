@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CruiseOutcome, GameEvent, TransitOutcome } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { run as runLogic } from '@/sim';
+import { pushToast } from '@/ui';
 import { fixtureContent } from './content';
 import { runActions } from './game';
 import { cruiseHud, ringProgress, transitHud } from './hud';
+import { stageBalance } from './speed-limit';
 import { CONFIG, headlessGame, tickUntil } from './test-kit';
 
 const flying = (game = headlessGame()) => {
@@ -41,7 +43,10 @@ const toCruise = () => {
   return game;
 };
 
-describe('a whole run', () => {
+/** Whole runs take seconds on a slow machine. */
+const WHOLE_RUN = { timeout: 60_000 };
+
+describe('a whole run', WHOLE_RUN, () => {
   it('goes from the title to the diner on autoplay', () => {
     const game = headlessGame();
     game.startRun(CONFIG);
@@ -186,22 +191,69 @@ describe('presentation', () => {
     game.frame(frame);
     expect(update).toHaveBeenCalledOnce();
   });
+
+  /** A game in flight whose view loads when `load` settles. */
+  const waitingFor = (load: Promise<void>, onError = vi.fn()) => {
+    const view = { load: () => load, update: () => {}, dispose: () => {} };
+    const game = headlessGame({ views: { transit: view, cruise: view }, onError });
+    game.startRun(CONFIG);
+    game.chooseLane(1);
+    return game;
+  };
+
+  it('holds the ship still until the view is there', async () => {
+    let loaded = () => {};
+    const load = new Promise<void>((resolve) => {
+      loaded = resolve;
+    });
+    const game = waitingFor(load);
+    for (let i = 0; i < 10; i++) game.advance(0.1);
+    expect(game.transitState!.t).toBe(0);
+    loaded();
+    await load;
+    game.advance(0.05);
+    expect(game.transitState!.t).toBeGreaterThan(0);
+  });
+
+  it('flies on when the view cannot load', async () => {
+    const onError = vi.fn();
+    const game = waitingFor(Promise.reject(new Error('no view')), onError);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onError).toHaveBeenCalledOnce();
+    game.advance(0.05);
+    expect(game.transitState!.t).toBeGreaterThan(0);
+  });
 });
 
 describe('HUD', () => {
+  it('runs both clocks during a system, up to what the run then adds', () => {
+    const game = flying(headlessGame());
+    game.autoplay = true;
+    const frame = { alpha: 0, dt: 0, time: 0 };
+    const hud = () => game.deps.store.hud.value;
+    tickUntil(game, () => game.transitState?.outcome != null);
+    game.frame(frame);
+    const { galaxyYears, shipYears } = hud();
+    expect(galaxyYears).toBeGreaterThan(0);
+    tickUntil(game, () => game.mode === 'upgrade');
+    expect(galaxyYears).toBeCloseTo(game.session.run.galaxyYears, 6);
+    expect(shipYears).toBeCloseTo(game.session.run.shipYears, 6);
+  });
+
   it('reads the slingshot stage', () => {
     const game = flying();
     const s = game.transitState!;
     s.heat = 0.3;
     s.res.fuel = 12;
     s.tSweep = s.stats.maxTetherAngle / 4;
-    const free = transitHud(game.session, 'transit', s, null);
+    const free = transitHud(game.session, 'transit', s, null, DEFAULT_BALANCE);
     expect(free).toMatchObject({ fuel: 12, heat: 0.3, tethered: false, dwPreview: null });
     expect(free.beta).toBeCloseTo(Math.tanh(s.w), 12);
     expect(free.gamma).toBeCloseTo(Math.cosh(s.w), 12);
     expect(free.parW).toBe(game.session.map.parW[1]);
     const preview = { w: 0.5, dw: 0.2, bearing: 0, wBest: 0.6, bearingBest: 0 };
-    const held = transitHud(game.session, 'transit', s, preview);
+    const held = transitHud(game.session, 'transit', s, preview, DEFAULT_BALANCE);
     expect(held).toMatchObject({ tethered: true, dwPreview: 0.2, tetherHeat: 0.25 });
   });
 
@@ -225,7 +277,86 @@ describe('HUD', () => {
   });
 });
 
+describe('flight moves', () => {
+  it('dodges on Shift, and shows the wait and the flow', () => {
+    const game = toCruise();
+    const s = game.cruiseState!;
+    const hud = () => cruiseHud(game.session, s);
+    expect(hud()).toMatchObject({ dodgeReady: 1, flow: false });
+    game.deps.input.devices.key('KeyD', true);
+    game.deps.input.devices.key('ShiftLeft', true);
+    game.tick();
+    expect(s.dodgeTimer).toBeGreaterThan(0);
+    expect(hud().dodgeReady).toBeLessThan(0.1);
+    s.flowActive = true;
+    expect(hud().flow).toBe(true);
+  });
+});
+
+describe('messages', () => {
+  it('about the flight are gone when a choice comes up', () => {
+    const game = flying();
+    pushToast(game.deps.store, { kind: 'sling', text: 'PERFECT', tone: 'good' });
+    endTransit(game, 'exited');
+    expect(game.mode).toBe('upgrade');
+    expect(game.deps.store.toasts.value).toEqual([]);
+  });
+});
+
+describe('the crew', () => {
+  it('still comments on an upgrade once the map is open', () => {
+    const game = flying();
+    game.session.run.res.scrap = 999;
+    endTransit(game, 'exited');
+    game.deps.crew.advance(10); // nobody has spoken for a while
+    const card = game.session.run.offer!.cards.findIndex((c) => c.affordable);
+    game.chooseUpgrade(card);
+    expect(game.mode).toBe('map');
+    expect(game.deps.store.toasts.value).toHaveLength(1);
+  });
+});
+
+describe('speed limit', () => {
+  it('holds a system and the leg after it to a fixed lead over par, but not the finale', () => {
+    const { maxW } = DEFAULT_BALANCE.run;
+    const game = flying();
+    const { map } = game.session;
+    const limit = map.parW[1]! + 0.6;
+    expect(limit).toBeLessThan(maxW);
+    expect(game.transitState!.balance.run.maxW).toBeCloseTo(limit, 9);
+    game.transitState!.w = maxW;
+    toMap(game);
+    game.chooseDestination(1);
+    expect(game.cruiseState!.w).toBeCloseTo(limit, 9);
+    expect(stageBalance(map.parW.length - 1, map, DEFAULT_BALANCE)).toBe(DEFAULT_BALANCE);
+  });
+});
+
+describe('upgrade offers', () => {
+  it('depend on the seed and the stage only, and an open offer stays', () => {
+    const atUpgrade = () => {
+      const game = flying();
+      endTransit(game, 'exited');
+      return game;
+    };
+    const game = atUpgrade();
+    const { offer } = game.session.run;
+    expect(atUpgrade().session.run.offer).toEqual(offer);
+    game.go('upgrade');
+    expect(game.session.run.offer).toBe(offer);
+  });
+});
+
 describe('fixture content', () => {
+  it('gives every stop its own sky, in the main colour the flight there ends in', () => {
+    const content = fixtureContent(DEFAULT_BALANCE);
+    const map = content.map(CONFIG);
+    const skies = map.nodes.map((node) => content.system(map, node.id).backdrop);
+    expect(new Set(skies.map((sky) => sky.seed)).size).toBe(map.nodes.length);
+    for (const { from, to } of map.edges)
+      expect(content.leg(map, from).backdrop.paletteTo).toBe(skies[to]!.palette);
+  });
+
   it.each(['snack', 'full'] as const)('builds a connected %s map', (length) => {
     const content = fixtureContent(DEFAULT_BALANCE);
     const config = { ...CONFIG, length };

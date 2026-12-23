@@ -9,6 +9,7 @@ import type {
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts';
 import { run as runLogic } from '@/sim';
 import { menuHud, transitHud } from '../hud';
+import { stageBalance } from '../speed-limit';
 import type { GameContext, Mode } from '../types';
 import { Stage } from './stage';
 
@@ -41,6 +42,11 @@ export class TransitMode implements Mode {
 
   get state(): TransitState | null {
     return this.curr;
+  }
+
+  /** True while the picture of this stage is not there yet. */
+  get isLoading(): boolean {
+    return this.curr !== null && this.stage.isLoading;
   }
 
   /** True while the player is choosing an entry lane. */
@@ -106,7 +112,7 @@ export class TransitMode implements Mode {
     this.stage.draw((events) =>
       deps.views.transit.update(prev, curr, frame, events, preview, this.path, count),
     );
-    const hud = transitHud(session, this.mode, curr, preview);
+    const hud = transitHud(session, this.mode, curr, preview, deps.balance);
     deps.store.hud.value = hud;
     deps.crew.speed(hud.beta);
     deps.audio.setParams({
@@ -130,9 +136,10 @@ export class TransitMode implements Mode {
 
   private launch(lane: number): void {
     const { deps, session } = this.game;
-    const { run, spec } = session;
-    const entry = runLogic.beginTransit(run, spec!, lane, deps.balance);
-    this.curr = deps.transit.create(spec!, entry, run.stats, run.res, deps.balance);
+    const { run, map, spec } = session;
+    const balance = stageBalance(run.layer, map, deps.balance);
+    const entry = runLogic.beginTransit(run, spec!, lane, balance);
+    this.curr = deps.transit.create(spec!, entry, run.stats, run.res, balance);
     this.prev = deps.transit.clone(this.curr);
     deps.input.devices.reset();
   }

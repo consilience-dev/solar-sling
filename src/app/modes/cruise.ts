@@ -2,6 +2,7 @@ import type { CruisePolicy, CruiseState, FrameInfo } from '@/contracts';
 import { SHIP_RADIUS_CU } from '@/contracts';
 import { run as runLogic } from '@/sim';
 import { cruiseHud } from '../hud';
+import { stageBalance } from '../speed-limit';
 import type { GameContext, Mode } from '../types';
 import { Stage } from './stage';
 
@@ -26,11 +27,17 @@ export class CruiseMode implements Mode {
     return this.curr;
   }
 
+  /** True while the picture of this stage is not there yet. */
+  get isLoading(): boolean {
+    return this.curr !== null && this.stage.isLoading;
+  }
+
   enter(): void {
     const { deps, session } = this.game;
     const { run, map } = session;
     const leg = deps.content.leg(map, run.nodeId);
-    const { start, towed } = runLogic.beginCruise(run, map, deps.balance);
+    const balance = stageBalance(run.layer, map, deps.balance);
+    const { start, towed } = runLogic.beginCruise(run, map, balance);
     this.stage.reset();
     if (run.status !== 'active') {
       // The tow ate the last of the snacks.
@@ -38,7 +45,7 @@ export class CruiseMode implements Mode {
       return;
     }
     session.spec = null;
-    this.curr = deps.cruise.create(leg, start, run.stats, run.res, deps.balance);
+    this.curr = deps.cruise.create(leg, start, run.stats, run.res, balance);
     this.prev = deps.cruise.clone(this.curr);
     this.stage.load(deps.views.cruise.load(leg));
     deps.input.devices.reset();
@@ -82,6 +89,7 @@ export class CruiseMode implements Mode {
       danger: danger(curr),
       hunger: Math.max(0, 1 - curr.res.snacks / curr.stats.maxSnacks),
       dwPreview: 0,
+      flow: Number(curr.flowActive),
     });
   }
 

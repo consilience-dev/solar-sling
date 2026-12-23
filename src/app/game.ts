@@ -1,5 +1,5 @@
 import type { FrameInfo, GameMode, RunConfig, RunPhase, UiActions } from '@/contracts';
-import { derive, hashString, makeRng } from '@/core';
+import { hashString } from '@/core';
 import { run as runLogic } from '@/sim';
 import { CruiseMode } from './modes/cruise';
 import { endingMode, mapMode, titleMode, upgradeMode } from './modes/menus';
@@ -70,6 +70,18 @@ export class Game implements GameContext {
     return this.cruise.state;
   }
 
+  /** Runs what `dt` real seconds are worth and returns the interpolation factor. Waits for the view first. */
+  advance(dt: number): number {
+    const { loop } = this.deps;
+    return this.isLoading ? 0 : loop.advance(dt, () => this.tick());
+  }
+
+  private get isLoading(): boolean {
+    if (this.modeName === 'cruise') return this.cruise.isLoading;
+    if (this.modeName === 'finale') return this.finale.isLoading;
+    return this.modeName === 'transit' && this.transit.isLoading;
+  }
+
   /** True while the player steers the ship, so the devices belong to the game. */
   get isFlying(): boolean {
     if (!FLYING.has(this.modeName) || this.deps.store.paused.peek()) return false;
@@ -89,7 +101,6 @@ export class Game implements GameContext {
       run: runLogic.createRun(config, deps.balance),
       map: deps.content.map(config),
       spec: null,
-      offers: makeRng(derive(config.seed, 'offers')),
     };
     deps.input.startRecording();
     deps.store.toasts.value = [];
@@ -109,6 +120,8 @@ export class Game implements GameContext {
     this.modeName = next;
     this.visited.push(next);
     deps.loop.reset();
+    // Messages about the flight would lie over the choices of the next screen.
+    if (!FLYING.has(next)) deps.store.toasts.value = [];
     deps.audio.setMode(next);
     if (this.current) deps.audio.setRegion?.(this.regionOfRun(this.current));
     // The mode prepares its data first, so the interface never draws a new screen from old data.

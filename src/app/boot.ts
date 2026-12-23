@@ -2,7 +2,7 @@ import { createAudio } from '@/audio';
 import type { FrameInfo } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { makeRng } from '@/core';
-import { defaultQuality } from '@/render/core';
+import { defaultQuality, pickTier } from '@/render/core';
 import { cruise, transit } from '@/sim';
 import { mountUi } from '@/ui';
 import { createLookaheadPilot } from './autoplay';
@@ -35,7 +35,7 @@ export async function bootGame(
   ui: HTMLElement,
   options: BootOptions,
 ): Promise<void> {
-  const store = createStore(defaultQuality('high'));
+  const store = createStore(defaultQuality(pickTier()));
   const input = new InputSource();
   const loop = new FixedLoop();
   const audio = createAudio();
@@ -106,7 +106,7 @@ export async function bootGame(
     try {
       devices.poll();
       const isRunning = !store.paused.peek() && !hooks.isManual();
-      if (isRunning) frame.alpha = loop.advance(dt, () => game.tick());
+      if (isRunning) frame.alpha = game.advance(dt);
       else if (hooks.isManual()) frame.alpha = 1;
       frame.dt = store.paused.peek() ? 0 : dt;
       frame.time += frame.dt;

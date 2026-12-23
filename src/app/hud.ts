@@ -1,5 +1,6 @@
 import { REGION_NAMES } from '@/content';
 import type {
+  BalanceConfig,
   CruiseState,
   GameMode,
   HudModel,
@@ -81,6 +82,7 @@ export function transitHud(
   mode: GameMode,
   s: TransitState,
   preview: ReleasePreview | null,
+  balance: BalanceConfig,
 ): HudModel {
   const { run, map } = session;
   return {
@@ -90,6 +92,8 @@ export function transitHud(
     tetherHeat: preview ? Math.min(1, s.tSweep / s.stats.maxTetherAngle) : 0,
     dwPreview: preview ? preview.dw : null,
     shipYears: run.shipYears + (s.rationsUsed * map.tauStarYears) / s.stats.hungerMul,
+    // The same sum as the run adds when the stage ends, so the clock does not jump there.
+    galaxyYears: run.galaxyYears + s.t * balance.hunger.transitRationsPerSecond * map.tauStarYears,
   };
 }
 
@@ -116,6 +120,8 @@ export function cruiseHud(session: Session, s: CruiseState): HudModel {
     systemName: target?.name ?? '',
     regionName: REGION_NAMES[(along < 0.5 ? from : (target ?? from)).region],
     ringsPassed: rings.passed,
+    flow: s.flowActive,
+    dodgeReady: 1 - Math.min(1, s.dodgeCooldown / s.balance.cruise.dodgeCooldown),
     ringsTotal: rings.total,
   };
 }
