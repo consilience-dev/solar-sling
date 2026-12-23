@@ -53,7 +53,7 @@ function setUp() {
       system: ({ nodeId }) => work(`system ${nodeId}`),
       loadedSystem: () => void done.push('compile system'),
       step: () => busy > 0 && busy-- > 0,
-      clear() {},
+      clear: () => void done.push('clear'),
     },
     session: () => ({ run, map, spec: null, progress: null }),
     onError: (error) => errors.push(error),
@@ -112,12 +112,12 @@ it('builds the next system during the flight, and another one when the ship has 
   fly({ ...flight, z: 0 });
   stay('cruise');
   await Promise.resolve();
-  expect(done).toEqual(['load system', 'compile system']);
+  expect(done).toEqual(['clear', 'load system', 'compile system']);
   expect(system.load).toHaveBeenLastCalledWith(content.system(map, a!.nodeId));
   fly({ ...flight, z: leg.length * 0.9 });
   stay('cruise');
   await Promise.resolve();
-  expect(done).toHaveLength(4);
+  expect(done.slice(3)).toEqual(['clear', 'load system', 'compile system']);
   expect(system.load).toHaveBeenLastCalledWith(content.system(map, b!.nodeId));
 });
 
@@ -160,19 +160,28 @@ it('loads a place again only after it was shown or when loading failed', async (
   expect(broken).toHaveBeenCalledTimes(2);
 });
 
-it('makes every place once per map, and systems again after the map has helped', () => {
-  const source = fixtureContent(DEFAULT_BALANCE);
-  const helped = { ...source, beforeChoice() {} };
-  const content = rememberContent(helped);
+it('makes every place once per map, and again when the help before a choice has changed the map', () => {
+  let helps = false;
+  const content = rememberContent({
+    ...fixtureContent(DEFAULT_BALANCE),
+    beforeChoice(map) {
+      if (helps) map.nodes[1]!.archetype = 'outpost';
+    },
+  });
   const map = content.map(CONFIG);
-  const { system, leg } = { system: content.system(map, 0), leg: content.leg(map, 0) };
+  const run = runLogic.createRun(CONFIG, DEFAULT_BALANCE);
+  const system = content.system(map, 0);
+  const leg = content.leg(map, 0);
+  content.beforeChoice!(map, run);
   expect(content.system(map, 0)).toBe(system);
   expect(content.leg(map, 0)).toBe(leg);
-  content.beforeChoice!(map, runLogic.createRun(CONFIG, DEFAULT_BALANCE));
+  helps = true;
+  content.beforeChoice!(map, run);
   expect(content.system(map, 0)).not.toBe(system);
-  expect(content.leg(map, 0)).toBe(leg);
-  const again = content.map(CONFIG);
-  expect(content.leg(again, 0)).not.toBe(leg);
+  // The sky at the end of a flight depends on where it leads.
+  const other = content.leg(map, 0);
+  expect(other).not.toBe(leg);
+  expect(content.leg(content.map(CONFIG), 0)).not.toBe(other);
 });
 
 it('makes a flight again when the help changes the kind of a system, whose sky it shows', () => {
