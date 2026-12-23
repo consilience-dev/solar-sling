@@ -19,5 +19,10 @@ export function reelTuning(balance: BalanceConfig): ReelTuning {
   return t.windK === undefined ? OFF : (t as ReelTuning);
 }
 
+/** Share of the wind-up a release keeps, by quality: perfect, good, ok, bad. */
+const WIND_KEEP: readonly number[] = [1, 0.6, 0.3, 0];
+export const windKeep = (balance: BalanceConfig): readonly number[] =>
+  (balance.transit as { windKeep?: readonly number[] }).windKeep ?? WIND_KEEP;
+
 export type ReelStats = ShipStats & { reelMul?: number; windMul?: number };
 export type ReelInput = TransitInput & { reel?: number };

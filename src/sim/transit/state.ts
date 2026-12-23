@@ -28,6 +28,8 @@ export interface SimState extends TransitState {
   visitMinR: number;
   windUp: number;
   dwEarned: number;
+  /** Contracts v7: per body, the best gain of one swing around it. `dwEarned` is the sum. */
+  bodyBest: number[];
   /** Contracts v7: pickup chain. Always 0 until the combo rules are built. */
   combo: number;
   comboTimer: number;
@@ -38,8 +40,8 @@ export interface SimState extends TransitState {
   /** Per body: ticks spent in the open scoop window and the amount gained in it. */
   _scoopTicks: Float64Array;
   _scoopGain: Float64Array;
-  /** Rapidity of a release now, before the `maxW` clamp. Valid while tethered. */
-  _wFree: number;
+  /** The part of `windUp` that the `maxW` limit cut off. */
+  _windCut: number;
   /** Perks: free bounces left, seconds of line pull left, and the ring being surfed with its deepest point. */
   _ricochets: number;
   _pullTimer: number;
@@ -100,6 +102,7 @@ function blank(spec: SystemSpec, stats: ShipStats, balance: BalanceConfig): SimS
     visitMinR: 0,
     windUp: 0,
     dwEarned: 0,
+    bodyBest: new Array<number>(bodies).fill(0),
     combo: 0,
     comboTimer: 0,
     anchorWasDown: false,
@@ -131,7 +134,7 @@ function blank(spec: SystemSpec, stats: ShipStats, balance: BalanceConfig): SimS
     _flareHit: new Uint8Array(flares),
     _scoopTicks: new Float64Array(bodies),
     _scoopGain: new Float64Array(bodies),
-    _wFree: 0,
+    _windCut: 0,
     _ricochets: 0,
     _pullTimer: 0,
     _surfBody: -1,
@@ -213,6 +216,8 @@ export function copyInto(target: TransitState, source: TransitState): void {
   dst.visitMinR = src.visitMinR;
   dst.windUp = src.windUp;
   dst.dwEarned = src.dwEarned;
+  dst.bodyBest.length = src.bodyBest.length;
+  for (let i = 0; i < src.bodyBest.length; i++) dst.bodyBest[i] = src.bodyBest[i]!;
   dst.combo = src.combo;
   dst.comboTimer = src.comboTimer;
   dst.anchorWasDown = src.anchorWasDown;
@@ -246,7 +251,7 @@ export function copyInto(target: TransitState, source: TransitState): void {
   dst._flareHit = copyArray(dst._flareHit, src._flareHit);
   dst._scoopTicks = copyArray(dst._scoopTicks, src._scoopTicks);
   dst._scoopGain = copyArray(dst._scoopGain, src._scoopGain);
-  dst._wFree = src._wFree;
+  dst._windCut = src._windCut;
   dst._ricochets = src._ricochets;
   dst._pullTimer = src._pullTimer;
   dst._surfBody = src._surfBody;
@@ -308,7 +313,7 @@ export function hash(state: TransitState): number {
   let h = mixAll(FNV_BASIS, [
     ...[s.tick, s.t, s.x, s.y, s.px, s.py, s.w, s.bearing, s.mode],
     ...[s.tBody, s.tRadius, s.tAngle, s.tDir, s.tWRel, s.tWIn, s.tSweep, s.sweepBody],
-    ...[s.visitMinR, s.windUp, s.dwEarned, s._wFree, s.combo, s.comboTimer],
+    ...[s.visitMinR, s.windUp, s.dwEarned, s._windCut, s.combo, s.comboTimer],
     ...[Number(s.anchorWasDown), Number(s.anchorArmed), Number(s.boostWasDown)],
     ...[s.cooldown, s.invuln, s.stun, s.heat, s.bumpersLeft, s.dockTimer],
     ...[s.properSeconds, s.rationsUsed, s.damageTaken, s.tethers, s.bestSling, s.dwGained],
@@ -317,6 +322,7 @@ export function hash(state: TransitState): number {
   ]);
   h = mixResources(h, s.res);
   h = mixResources(h, s.collected);
+  h = mixAll(h, s.bodyBest);
   h = mixAll(h, s.pickupTaken);
   h = mixAll(h, s.rockGone);
   h = mixAll(h, s.hazardFlag);

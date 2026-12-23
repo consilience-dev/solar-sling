@@ -50,7 +50,9 @@ describe('Whipcrack', () => {
     while (s.mode === ShipMode.Tethered || s.tethers === 0) {
       fly(s, 1, HOLD);
     }
-    expect(s.dwEarned).toBeCloseTo(s.windUp, 9);
+    expect(s.windUp).toBeGreaterThan(0.01);
+    expect(s.w).toBeCloseTo(1, 9);
+    expect(s.dwEarned).toBeCloseTo(0, 9);
   });
 });
 

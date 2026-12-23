@@ -54,7 +54,7 @@ const stage = transitSim.result(s); // throws while the stage is still running
 | `_bodies`                   | body cache for time `t`: x, y, vx, vy, radius, pulse per body         |
 | `_flareHit`                 | 1 once a flare event has hit; events of all flare hazards in a row    |
 | `_scoopTicks`, `_scoopGain` | per body: length of the open scoop window and the amount gained in it |
-| `_wFree`                    | rapidity of a release now, before the `maxW` limit                    |
+| `_windCut`                  | part of `windUp` that the `maxW` limit cut off                        |
 | `_ricochets`                | free bounces left (Ricochet Plating)                                  |
 | `_pullTimer`                | seconds the line is still being pulled in (Afterburner)               |
 | `_surfBody`, `_surfDepth`   | ring being crossed without a grab, and how deep (Gravity Surfer)      |
@@ -74,4 +74,6 @@ const stage = transitSim.result(s); // throws while the stage is still running
 8. **A burn's heat** is only added when the hit counts, that is, outside the grace period.
 9. **Leaving a scoop band** reports the unfinished quarter second straight away, so the events add up to `collected`.
 10. **Reeling at a black hole:** a ship that decay has dragged below the anchor's `minRadius` stays on its way in. Elsewhere the line never gets shorter than `minRadius`, so a swelling star pushes the ship outward.
-11. **Speed:** the true anomaly's sine and cosine come straight from the eccentric anomaly. It is the same angle as the spec's `atan2` form without the extra calls.
+11. **State while tethered:** `px`, `py`, `w` and `bearing` show what a release gives right now, including the share of the wind-up that its quality keeps. They jump a little when the quality changes.
+12. **Forced releases:** only an overheated line loses its whole wind-up. Being knocked off by a beam or a collision pays by quality like any other release.
+13. **Speed:** the true anomaly's sine and cosine come straight from the eccentric anomaly. It is the same angle as the spec's `atan2` form without the extra calls.

@@ -3,7 +3,7 @@ import { DT, ShipMode } from '@/contracts';
 import { exp, hypot, log } from '@/core/dmath';
 import { mod } from '../mods';
 import { BODY_STRIDE, X, Y } from './bodies';
-import { clampWRel, findAnchor, reelTo, setRapidity } from './motion';
+import { clampWRel, countEarned, findAnchor, reelTo, setRapidity } from './motion';
 import type { SimState } from './state';
 
 const TUNING = {
@@ -86,10 +86,11 @@ export function surf(s: SimState): void {
     s._surfDepth = Math.max(s._surfDepth, depth);
     return;
   }
+  const body = s._surfBody;
   s._surfBody = -1;
   const { surfEdgeShare } = TUNING;
+  // A close pass is flying skill like a sling, so it counts for the medal, once per body.
   const kick = strength * (surfEdgeShare + (1 - surfEdgeShare) * s._surfDepth);
   push(s, kick);
-  // Passing close is flying skill like a sling, so it counts for the medal.
-  s.dwEarned += kick;
+  countEarned(s, body, kick);
 }
