@@ -3,9 +3,7 @@ import { cos, lerp, sin, TAU } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
 import type { momentum } from '@/sim';
 
-type FlightLeg = ReturnType<typeof momentum.makeLeg>;
-type FlightGate = FlightLeg['gates'][number];
-type FlightRock = FlightLeg['rocks'][number];
+type FlightRock = momentum.FlightRock;
 type Rng = ReturnType<typeof makeRng>;
 type Span = readonly [number, number];
 
@@ -50,8 +48,8 @@ const TUNING = {
    * then pushes until it flies straight at the next one.
    */
   line: { speed: 160, thrust: 100, delay: 0.35, step: 1 / 30, off: 0.6, seconds: 60 },
-  /** Par, as a share of the time the line takes. */
-  par: 1,
+  /** Par, as a share of the time the line takes. A careful pilot takes a hundredth more than the line. */
+  par: 1.26,
   /**
    * Free of standing rocks: this many radii of the next ring round the line and round the straight way there, and
    * so many cu just after a ring, where everybody turns.
@@ -60,10 +58,10 @@ const TUNING = {
 
   /** A belt of big rocks across every stretch but the first, square to the line, with the lane through it. */
   belt: {
-    at: [0.5, 0.72] as Span,
-    depth: 200,
+    at: [0.45, 0.65] as Span,
+    depth: 420,
     reach: 330,
-    count: 13,
+    count: 20,
     radius: [34, 74] as Span,
     room: 14,
     spread: 5,
@@ -71,7 +69,7 @@ const TUNING = {
   /** Rocks that swing to and fro across the line, slowly enough to be read. */
   swingers: {
     /** On each stretch after the first. */
-    count: [1, 1, 1, 1, 1, 1],
+    count: 1,
     at: [0.34, 0.8] as Span,
     radius: [20, 32] as Span,
     out: [95, 150] as Span,
@@ -81,16 +79,16 @@ const TUNING = {
   moons: { count: 2, radius: [13, 20] as Span, gap: 14, seconds: [6, 9] as Span },
   /** Big slow rocks on wide circles through the open space, so that no place is safe for ever. */
   wanderers: {
-    count: 6,
+    count: 3,
     radius: [38, 62] as Span,
     out: [130, 260] as Span,
     seconds: [14, 24] as Span,
   },
   /** Rocks all over the volume. They show the pilot how it moves, whichever way it goes. */
-  scattered: { count: 120, radius: [16, 70] as Span, reach: 740, beyond: 250, room: 40, spread: 4 },
+  scattered: { count: 120, radius: [16, 70] as Span, room: 40, spread: 4 },
 
   /** Wisps along the line, one every so many cu, in the middle part of each stretch. */
-  wisps: { count: 3, at: [0.3, 0.75] as Span },
+  wisps: { count: 6, at: [0.08, 0.9] as Span },
   /** Stretches with a boost orb in the gap of their belt. */
   orbs: [2, 4],
   /** Nothing that moves comes this near the way to the first ring: the first seconds are calm. */
@@ -109,29 +107,18 @@ const TUNING = {
 
 const NAMES = ['Vega Vista', 'Port Cinder', 'Halfway Halo', 'Tin Lantern', 'Old Meridian'];
 
-/** To and fro, or round and round: `a` sin + `b` cos of the time over `seconds`. */
-export interface Swing {
-  ax: number;
-  ay: number;
-  az: number;
-  bx: number;
-  by: number;
-  bz: number;
-  seconds: number;
-}
-export type RingRock = FlightRock & { swing?: Swing };
-export type Ring = FlightGate & { normal: [x: number, y: number, z: number] };
-export interface RingMap extends Omit<FlightLeg, 'rocks' | 'gates' | 'destination'> {
-  rocks: RingRock[];
+/** All that a flight needs, and what only a ring map has. */
+export interface RingMap extends momentum.FlightLeg {
   gates: Ring[];
   destination: Ring & { name: string };
-  bounds: { x: Span; y: Span; z: Span };
+  bounds: momentum.FlightBounds;
   landmark: Landmark;
-  /** Seconds that a good flight takes. */
+  /** Seconds that a careful flight takes, and a quarter more. */
   par: number;
   /** Length of the line through all rings, cu. */
   lineLength: number;
 }
+export type Ring = momentum.FlightGate & Required<Pick<momentum.FlightGate, 'normal'>>;
 
 /** It is solid, so it is one of the rocks too: `rocks[rock]`. */
 export interface Landmark extends Vec {
@@ -169,7 +156,7 @@ class Builder {
   private gates: Ring[] = [];
   private destination!: Ring;
   private line: Step[] = [];
-  private readonly rocks: RingRock[] = [];
+  private readonly rocks: FlightRock[] = [];
   private readonly wisps: Vec[] = [];
   private readonly orbs: Vec[] = [];
 
@@ -324,7 +311,7 @@ class Builder {
   }
 
   private get bounds(): RingMap['bounds'] {
-    const [x, y, z] = AXIS_NAMES.map((k): Span => {
+    const [x, y, z] = AXIS_NAMES.map((k): [number, number] => {
       const all = [0, ...this.stops.map((p) => p[k])];
       return [Math.min(...all) - TUNING.edge, Math.max(...all) + TUNING.edge];
     });
@@ -378,7 +365,7 @@ class Builder {
   private placeSwingers(rng: Rng): void {
     const { count, at, radius: size, out, seconds } = TUNING.swingers;
     for (let i = 1; i < this.stops.length; i++) {
-      const wanted = this.scaled(rng, count[i - 1]!);
+      const wanted = this.scaled(rng, count);
       for (let k = 0; k < wanted; k++) {
         this.attempt(() => {
           const { p, way } = this.onLine(i, lerp(...at, (k + rng.float()) / wanted));

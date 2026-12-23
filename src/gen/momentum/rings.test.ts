@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, sin, TAU } from '@/core/dmath';
-import { makeRingMap, type Ring, type RingMap, type RingRock } from './rings';
+import { momentum } from '@/sim';
+import { makeRingMap, type Ring, type RingMap } from './rings';
 
 const SEEDS = Array.from({ length: 60 }, (_, i) => i + 1);
 type Vec = { x: number; y: number; z: number };
@@ -12,11 +13,9 @@ const distance = (a: Vec, b: Vec) => Math.sqrt(dot(minus(a, b), minus(a, b)));
 const degrees = (a: Vec, b: Vec) =>
   (Math.acos(Math.min(1, dot(a, b) / Math.sqrt(dot(a, a) * dot(b, b)))) * 360) / TAU;
 
-const at = ({ x, y, z, swing }: RingRock, t: number): Vec => {
-  if (!swing) return { x, y, z };
-  const { ax, ay, az, bx, by, bz, seconds } = swing;
-  const [s, c] = [sin((t * TAU) / seconds), cos((t * TAU) / seconds)];
-  return { x: x + ax * s + bx * c, y: y + ay * s + by * c, z: z + az * s + bz * c };
+const at = (rock: momentum.FlightRock, t: number): Vec => {
+  const [x, y, z] = momentum.rockAt(rock, t, [0, 0, 0]);
+  return { x, y, z };
 };
 const stopsOf = ({ gates, destination }: RingMap): Vec[] => [
   { x: 0, y: 0, z: 0 },

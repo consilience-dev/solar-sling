@@ -25,3 +25,5 @@ The targets, checked over 100 seeds in `course.test.ts` with the pilots of `src/
 - **Rocks that move do it on repeating paths**, so that their timing can be read: swingers cross the line to and fro, moons circle a ring just outside its opening, and big wanderers pass through the line on wide circles.
 - **Scattered** rocks fill the rest of the volume. They show the pilot how it moves, whichever way that is.
 - No rock ever covers a ring, and the way to the first one is always free.
+
+`rings.flight.test.ts` flies it. At density 1 the pilot who reacts late and never dodges is hit in about half the flights, the careful one takes every ring unhurt at every density, and a ship that nobody touches is safe for its first five seconds. `scattered`, `belt`, `swingers` and `wanderers` in `TUNING` are the dials. Wisps lie all along the line, because a pilot who corrects a lot runs dry with fewer.

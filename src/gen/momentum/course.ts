@@ -3,7 +3,7 @@ import { cos, lerp, sin, TAU } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
 import type { momentum } from '@/sim';
 
-type FlightLeg = ReturnType<typeof momentum.makeLeg>;
+type FlightLeg = momentum.FlightLeg;
 type FlightRock = FlightLeg['rocks'][number];
 type FlightGate = FlightLeg['gates'][number];
 type Rng = ReturnType<typeof makeRng>;
