@@ -178,7 +178,7 @@ describe('turning', () => {
     expect(s.yawRate).toBeLessThan(-0.5);
   });
 
-  it("reaches full roll in Rocket League's time when its damping stays on", () => {
+  it('takes longer to reach full roll when its damping stays on', () => {
     const seconds = (rollDampingHeld: number): number => {
       const tuning = { rollTorque: 36.08, rollDamping: 4.47, rollDampingHeld };
       const s = launch({}, tuning);

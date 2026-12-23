@@ -11,6 +11,12 @@ import {
 } from './bindings';
 import type { Device, Engine } from './input';
 
+/**
+ * RocketSim's CAR_TORQUE_SCALE, which turns its CAR_AIR_CONTROL_TORQUE and CAR_AIR_CONTROL_DAMPING into
+ * rad/s² and 1/s (src/RLConst.h in github.com/ZealanL/RocketSim).
+ */
+const ROCKET_LEAGUE = ((2 * Math.PI) / 65536) * 1000;
+
 const TUNING = {
   /** Where one browser keeps the sliders between visits. */
   storageKey: 'solar-sling-proto-a-2',
@@ -22,7 +28,11 @@ const TUNING = {
    */
   turning: {
     tidy: { torque: [20, 14.7, 59.5], damping: [16, 16, 20], rollHeld: 0 },
-    classic: { torque: [12.15, 8.92, 36.08], damping: [2.8, 1.89, 4.47], rollHeld: 1 },
+    classic: {
+      torque: [130 * ROCKET_LEAGUE, 95 * ROCKET_LEAGUE, 400 * ROCKET_LEAGUE],
+      damping: [30 * ROCKET_LEAGUE, 20 * ROCKET_LEAGUE, 50 * ROCKET_LEAGUE],
+      rollHeld: 1,
+    },
   },
 };
 
