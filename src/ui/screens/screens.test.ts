@@ -1,0 +1,186 @@
+// @vitest-environment happy-dom
+import { act } from 'preact/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { hashString } from '@/core';
+import { type Mounted, mountForTest } from '../test-utils';
+import { parseSeed } from './title/seed';
+
+let ui: Mounted;
+afterEach(() => ui.unmount());
+
+const input = (label: string) => {
+  const row = [...ui.root.querySelectorAll('label')].find((l) => l.textContent?.startsWith(label));
+  const found = row?.querySelector('input');
+  if (!found) throw new Error(`no input '${label}'`);
+  return found;
+};
+const type = (el: HTMLInputElement, value: string) =>
+  act(() => {
+    el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+const focused = () => {
+  const el = document.activeElement;
+  return el instanceof HTMLInputElement
+    ? (el.closest('label')?.querySelector('b')?.textContent ?? el.type)
+    : el?.textContent?.trim();
+};
+
+describe('title', () => {
+  it('starts a run with the chosen options', async () => {
+    ui = await mountForTest();
+    const start = vi.spyOn(ui.store.actions, 'startRun');
+    await ui.click(input('Extra Spicy'));
+    await ui.click(input('Snack Run'));
+    await type(input('Seed'), '12345');
+    await ui.click(ui.button('New Run'));
+    expect(start).toHaveBeenCalledWith({
+      seed: 12345,
+      difficulty: 'spicy',
+      length: 'snack',
+      daily: false,
+    });
+  });
+
+  it('ignores the seed for a daily run', async () => {
+    ui = await mountForTest();
+    const start = vi.spyOn(ui.store.actions, 'startRun');
+    await type(input('Seed'), '12345');
+    await ui.click(ui.button('Daily Run'));
+    expect(start).toHaveBeenCalledWith({
+      seed: null,
+      difficulty: 'main',
+      length: 'full',
+      daily: true,
+    });
+  });
+
+  it('moves through controls in order; left and right change a choice', async () => {
+    ui = await mountForTest();
+    expect(focused()).toBe('New Run');
+    await ui.press('ArrowDown');
+    expect(focused()).toBe('Daily Run');
+    for (let i = 0; i < 4; i++) await ui.press('ArrowUp');
+    expect(focused()).toBe('Main Course');
+    await ui.press('ArrowRight');
+    expect(focused()).toBe('Extra Spicy');
+    expect(input('Extra Spicy').checked).toBe(true);
+    await ui.press('ArrowDown');
+    expect(focused()).toBe('Full Course');
+  });
+
+  it('treats a choice group as one stop as wide as the group', async () => {
+    ui = await mountForTest();
+    const place = (el: Element, x: number, y: number, width: number) => {
+      el.getBoundingClientRect = () => new DOMRect(x, y, width, 40);
+    };
+    const [difficulty, length] = ui.root.querySelectorAll('fieldset');
+    place(difficulty!, 0, 0, 600);
+    place(length!, 0, 60, 600);
+    place(input('Seed'), 0, 120, 600);
+    await ui.click(input('Appetizer'));
+    input('Appetizer').focus();
+    await ui.press('ArrowDown');
+    expect(focused()).toBe('Full Course');
+  });
+
+  it('typing p in the seed field stays in the field', async () => {
+    ui = await mountForTest();
+    input('Seed').focus();
+    const e = new KeyboardEvent('keydown', { key: 'p', bubbles: true, cancelable: true });
+    input('Seed').dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it('reads seeds as numbers or words', async () => {
+    ui = await mountForTest();
+    expect(parseSeed('  ')).toBeNull();
+    expect(parseSeed('0')).toBe(0);
+    expect(parseSeed('4294967296')).toBe(hashString('4294967296'));
+    expect(parseSeed(' Burger ')).toBe(parseSeed('burger'));
+  });
+});
+
+describe('settings', () => {
+  it('sends each change to the app', async () => {
+    ui = await mountForTest();
+    const setQuality = vi.spyOn(ui.store.actions, 'setQuality');
+    const setVolumes = vi.spyOn(ui.store.actions, 'setVolumes');
+    await ui.click(ui.button('Settings'));
+    await ui.click(input('Low'));
+    await ui.click(input('Pixel mode'));
+    await ui.click(input('Reduce flashing'));
+    await type(input('Glow'), '25');
+    await type(input('Music'), '10');
+    expect(setQuality.mock.calls.map(([q]) => q)).toEqual([
+      { tier: 'low' },
+      { pixelMode: true },
+      { reducedFlashing: true },
+      { bloom: 0.25 },
+    ]);
+    expect(setVolumes).toHaveBeenCalledWith({ master: 0.8, music: 0.1, sfx: 0.9 });
+    expect(ui.root.querySelector('[data-calm]')).not.toBeNull();
+  });
+
+  it('down visits every control in order, whatever the columns', async () => {
+    ui = await mountForTest();
+    await ui.click(ui.button('Settings'));
+    for (const el of ui.root.querySelectorAll('input')) {
+      el.getBoundingClientRect = () => new DOMRect(0, 0, 100, 40);
+    }
+    const seen: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      await ui.press('ArrowDown');
+      seen.push(document.activeElement?.closest('.field-row')?.textContent ?? focused() ?? '');
+    }
+    expect(seen.map((s) => s.replace(/\d+$/, ''))).toEqual([
+      'High',
+      'Glow',
+      'Painterly brush strokes',
+      'Pixel mode',
+      'Exact physics brightnessTrue to relativity: blinding ahead, black behind',
+      'Master',
+      'Music',
+      'Effects',
+      'Reduce flashing',
+      'Screen shake',
+    ]);
+  });
+
+  it('arrow keys move a slider', async () => {
+    ui = await mountForTest();
+    await ui.click(ui.button('Settings'));
+    input('Master').focus();
+    await ui.press('ArrowLeft');
+    expect(ui.store.volumes.value.master).toBe(0.75);
+  });
+});
+
+describe('pause', () => {
+  it('asks before abandoning, and Escape backs out of the question', async () => {
+    ui = await mountForTest((s) => {
+      s.mode.value = 'transit';
+      s.paused.value = true;
+    });
+    const abandon = vi.spyOn(ui.store.actions, 'abandonRun');
+    await ui.click(ui.button('Abandon run'));
+    expect(abandon).not.toHaveBeenCalled();
+    expect(focused()).toBe('Keep flying');
+    await ui.press('Escape');
+    expect(focused()).toBe('Resume');
+    expect(ui.store.paused.value).toBe(true);
+    await ui.click(ui.button('Abandon run'));
+    await ui.click(ui.button('Abandon run'));
+    expect(abandon).toHaveBeenCalledOnce();
+  });
+
+  it('P closes the pause it opened, on the map too', async () => {
+    ui = await mountForTest((s) => {
+      s.mode.value = 'map';
+    });
+    await ui.press('p');
+    expect(ui.store.paused.value).toBe(true);
+    await ui.press('p');
+    expect(ui.store.paused.value).toBe(false);
+  });
+});
