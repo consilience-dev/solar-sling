@@ -4,10 +4,12 @@ export {
   casualPilot,
   type FirstTool,
   firstTimer,
+  handsOffPilot,
   idle,
   type Pilot,
   straightPilot,
 } from './pilots';
+export { type PathPoint, predictPath } from './predict';
 export {
   createFlight,
   FLIGHT_TUNING,
@@ -19,6 +21,6 @@ export {
   rockAt,
   STEADY_FLIGHT,
   stepFlight,
-  thicknessAt,
 } from './step';
 export * from './types';
+export { flowAt, type Gas, gasAt, thicknessAt } from './world';

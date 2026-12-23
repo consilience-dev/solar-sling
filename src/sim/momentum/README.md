@@ -22,11 +22,18 @@ The model of the momentum flight prototype (`docs`: FB3 section 4). It has priva
 - The charge comes back after `dodgeDistance` cu of path, at once for a belly skim, and at a speed gate
   if `gateReset` is on. For gates and skims only: `dodgeDistance: 0, gateReset: true`. `skimBoosts` pays a
   belly skim that finds the charge still there with boosts.
+- `thrust` is how far the trigger is squeezed, 0 to 1, or `true` for all of it. On an empty tank (`isDry`) the engine
+  gives `reserveThrust` of its thrust for nothing.
 - `brake` pushes against the velocity until the ship is at rest, and thrust does nothing meanwhile.
   `slipAssist` makes thrust also push against the slide across the nose, for fuel. A coasting ship never slows.
 - `leg.mist` is gas that is part of a course: it pulls every ship toward rest (`drag`, at most `pull`) and feeds it
   `fuel`. It fills the course, or a `tube` round a line, with `holes`. `s.mist` says how thick it is round the ship,
   and `thicknessAt(mist, point)` anywhere. `MIST` holds the measured values: 100 of 100 first-timers arrive in it.
+- Gas may move: with a `flow` along the line of its tube, or round the middle of a `disc`. The ship is pulled toward moving with it.
+  `leg.pulls` are heavy things. A rock with a `shove` is solid for good and throws the ship off. The stall and
+  the dodge measure against the course, not the gas, and the course goes on pushing during a stall. Only
+  `ceiling` limits what it does, not `topSpeed`. `world.ts` holds all this without knowing the ship.
+- `predictPath(s, seconds)` flies a copy ahead with hands off, for the marker. `handsOffPilot` does so for a course.
 - A ring with `isBonus` pays like any other, but the star of the rings and the pilots do without it.
 - `STEADY_FLIGHT` is an optional switch to lay over the tuning: slip assist, top speed and fuel rate together.
 - `RULES_VERSION` goes with every recorded run. Whoever changes how a flight goes raises it.
@@ -35,4 +42,5 @@ The model of the momentum flight prototype (`docs`: FB3 section 4). It has priva
 - `pilots.ts`: test pilots. `firstTimer` has never flown: it points at the next ring and holds thrust, half a
   second late, and may be given the stall or the brake. `casualPilot` holds its entry speed, reacts late and never dodges: a course should
   hit it in one flight of two. `carefulPilot` takes every ring unhurt, also with `dodges: false`. With a low
-  `cruise` it creeps past everything and takes twice as long.
+  `cruise` it creeps past everything and takes twice as long. It allows for the pull of `leg.pulls`,
+  but not for the flow of gas. `firstTimer` and `casualPilot` allow for neither.

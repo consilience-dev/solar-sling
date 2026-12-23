@@ -96,7 +96,7 @@ export class PadReader {
   /** The controller was used since the last read. */
   active = false;
 
-  constructor(private readonly commands: Readonly<Commands>) {}
+  constructor(public commands: Readonly<Commands>) {}
 
   /** Adds the controller to `out` and returns the buttons that have just gone down. */
   read(

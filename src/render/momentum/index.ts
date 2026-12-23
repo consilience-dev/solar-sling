@@ -19,7 +19,7 @@ import { CruiseSolids } from '../cruise/solids';
 import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { StreamBanks } from './banks';
-import { type CameraMode, type CameraValues, FlightCamera } from './camera';
+import { type CameraMode, type CameraValues, FlightCamera, type RoofRule } from './camera';
 import { FlightFx } from './fx';
 import { FlightHud } from './hud';
 import { Labels } from './labels';
@@ -37,7 +37,7 @@ type FlightState = momentum.FlightState;
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
-export type { CameraMode, CameraValues };
+export type { CameraMode, CameraValues, RoofRule };
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -51,6 +51,8 @@ export interface FlightView extends SceneSource {
   setCamera(mode: CameraMode): void;
   /** Buoys flown past on the way in to a ring since `load`: six for a whole approach. For a tick at each. */
   buoysPassed(): number;
+  /** Which side of the picture their ring is on, from -1, left, to 1, right. 0 where none is counted. */
+  buoySide(): number;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
   setDriftWarning(on: boolean): void;
   /**
@@ -62,6 +64,8 @@ export interface FlightView extends SceneSource {
   look(x: number, y: number): void;
   /** Any of `CAMERA_VALUES`, within `CAMERA_RANGES`. */
   setCameraValues(values: Partial<CameraValues>): void;
+  /** How the view's up follows the ship's roof. */
+  setRoofRule(rule: RoofRule): void;
   /** The stream rushing by, far out at its edge. */
   setEdgeRush(on: boolean): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
@@ -161,6 +165,8 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.own.dispose();
     parts.labels.dispose();
     scene.clear();
+    // The sky is shared with the other views, which look at it with a plain eye.
+    ctx.shared.uRelEye.value = eye = 1;
     parts = null;
   }
 
@@ -208,7 +214,7 @@ export function createFlightView(host: ViewHost): FlightView {
       // Without rings there is nothing for the ring camera to look at.
       chase.mode = isFree(leg) ? 'free' : mode;
       const wanted = asked ?? firstRing(leg, curr);
-      if (lock !== null && lock !== wanted && chase.mode === 'ring') chase.swing();
+      if (lock !== null && lock !== wanted && chase.mode === 'ring') chase.swing('ring');
       lock = wanted;
       const ring = ringAt(leg, lock);
       target.set(ring.x, ring.y, -ring.z);
@@ -266,6 +272,7 @@ export function createFlightView(host: ViewHost): FlightView {
     },
 
     buoysPassed: () => parts?.rings.passed ?? 0,
+    buoySide: () => parts?.rings.side(camera) ?? 0,
     setDriftWarning(on) {
       late = on;
     },
@@ -278,6 +285,9 @@ export function createFlightView(host: ViewHost): FlightView {
     look: (x, y) => chase.setLook(x, y),
     setCameraValues(values) {
       Object.assign(chase.values, values);
+    },
+    setRoofRule(rule) {
+      chase.roof = rule;
     },
     setEdgeRush(on) {
       edgeRush = on;

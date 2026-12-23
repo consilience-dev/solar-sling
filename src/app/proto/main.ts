@@ -27,7 +27,7 @@ import {
   toModel,
 } from './adapter';
 import { Coach } from './coach';
-import { COMMANDS, type Command, SHAKES } from './commands';
+import { type Command, commandsFor, SHAKES } from './commands';
 import { Hud } from './hud';
 import { GATE, RingLock } from './lock';
 import { openRealView } from './real-view';
@@ -73,8 +73,8 @@ const TUNING = {
   bothEngines: ['#engines', '#manual'],
   /** With this ending to its address the page draws the plain sketch, as it does where WebGL is missing. */
   sketch: '#sketch',
-  /** With ?mist in its address the first course is filled with mist, until the mist can be seen. */
-  mist: 'mist',
+  /** With ?corner in its address the page starts with the corner round a star, until all of it is drawn. */
+  corner: 'corner',
 };
 
 const ENGINE_TOAST: Record<Engine, string> = {
@@ -84,6 +84,8 @@ const ENGINE_TOAST: Record<Engine, string> = {
 
 const SKIM_TOAST = 'Belly skim. Dodge is back';
 const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
+const MIST_TOAST = 'Mist. It slows and steadies the ship, and fills the tank';
+const EMPTY_TOAST = 'Tank empty, reserve thrust. There is fuel in mist and in the blue wisps';
 const EDGE_TOAST = 'Edge of the course. The current carries you back in';
 
 const share = (w: number): number => Math.tanh(w);
@@ -131,7 +133,7 @@ class Page {
   private readonly sound = new Sound();
   private readonly coach = new Coach();
   private readonly bothEngines = TUNING.bothEngines.includes(window.location.hash);
-  private readonly hasMist = new URLSearchParams(window.location.search).has(TUNING.mist);
+  private readonly hasCorner = new URLSearchParams(window.location.search).has(TUNING.corner);
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
   /** A test pilot that flies in place of the hands, for checks and pictures. */
   private pilot: momentum.Pilot | null = null;
@@ -174,7 +176,7 @@ class Page {
     private settings: Settings,
   ) {
     if (!this.bothEngines) this.settings.engine = 'rocket';
-    this.controls = new Controls(COMMANDS);
+    this.controls = new Controls(commandsFor(settings.againButton));
     this.hud = new Hud(
       hudRoot,
       this.settings,
@@ -220,7 +222,7 @@ class Page {
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
-    const course = chooseCourse(this.seed, this.settings.rocks, this.hasMist);
+    const course = chooseCourse(this.seed, this.settings.rocks, this.hasCorner);
     const leg = buildCourse(course);
     this.tuning.gateW = ringWorth(leg);
     this.tuning.clock = clockFor(leg);
@@ -282,6 +284,7 @@ class Page {
     this.controls.feel = { deadzone, sensitivity };
     this.controls.keys = keys;
     this.controls.buttons = buttons;
+    this.controls.setCommands(commandsFor(this.settings.againButton));
   }
 
   private showCamera(): void {
@@ -289,6 +292,7 @@ class Page {
     this.lock.isFree = settings.camera === 'free';
     view.setCamera(isFreeFlight(this.flight.leg) ? 'free' : settings.camera);
     view.setCameraValues(cameraValues(settings));
+    view.setRoofRule(settings.roof);
     view.setEdgeRush(settings.edgeRush);
   }
 
@@ -393,6 +397,10 @@ class Page {
       const { type, cause } = event;
       if (type === 'flipReset' || type === 'dodgeReady') this.hud.flashDodge(now);
       if (type === 'chainBreak') this.hud.toast(`Chain of ${event.chain} ended`, now);
+      if (type === 'mistIn' && this.coach.mist()) {
+        this.hud.toast(MIST_TOAST, now, TUNING.edgeToast);
+      }
+      if (type === 'empty') this.hud.toast(EMPTY_TOAST, now, TUNING.edgeToast);
       if (type === 'dodgeEmpty') this.hud.toast('Dodge is not back yet', now);
       else if (type === 'flipReset' && cause === 'skim' && this.coach.skim()) {
         this.hud.toast(SKIM_TOAST, now, TUNING.edgeToast);
@@ -462,6 +470,7 @@ class Page {
     this.hintDodge(dt, now);
     // Events wait for the next frame that is drawn, but each is heard once.
     this.sound.frame(s, this.heard > 0 ? this.events.slice(this.heard) : this.events, 0);
+    this.sound.ticks(this.view.buoysPassed());
     this.heard = this.events.length;
     this.undrawn += dt;
     if (draw && !this.loading) {
@@ -488,6 +497,7 @@ class Page {
         secondsLeft: s.secondsLeft,
         chain: s.chain,
         chainLeft: s.chainLeft,
+        isDry: s.isDry,
         dodgeReady: s.dodgeReady,
         dodgeRefills: s.tuning.dodgeDistance > 0,
       },

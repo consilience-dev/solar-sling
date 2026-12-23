@@ -3,6 +3,7 @@ import {
   CAMERA_VALUES,
   type CameraMode,
   type CameraValues,
+  type RoofRule,
 } from '@/render/momentum/camera';
 import { momentum } from '@/sim';
 import {
@@ -16,7 +17,7 @@ import {
   padPreset,
 } from '../controls/bindings';
 import type { Device, Engine } from '../controls/input';
-import { COMMANDS } from './commands';
+import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
 
 /**
  * RocketSim's CAR_TORQUE_SCALE, which turns its CAR_AIR_CONTROL_TORQUE and CAR_AIR_CONTROL_DAMPING into
@@ -76,6 +77,8 @@ export interface Settings extends CameraValues {
   dodgeFrame: momentum.DodgeFrame;
   engine: Engine;
   camera: CameraMode;
+  /** How the view's up follows the ship's roof. */
+  roof: RoofRule;
   /** The stream is seen rushing by, far out at its edge. */
   edgeRush: boolean;
   invertPitch: boolean;
@@ -85,6 +88,8 @@ export interface Settings extends CameraValues {
   picture: Picture;
   keys: KeyBindings;
   buttons: PadBindings;
+  /** The controller's button for a new flight. */
+  againButton: number;
   /** `auto` goes by the controller in use. */
   padNames: 'auto' | PadNames;
 }
@@ -296,6 +301,7 @@ export const DEFAULTS: Readonly<Settings> = {
   dodgeFrame: MODEL.dodgeFrame,
   engine: 'rocket',
   camera: 'ring',
+  roof: 'gently',
   edgeRush: true,
   ...CAMERA_VALUES,
   invertPitch: false,
@@ -304,6 +310,7 @@ export const DEFAULTS: Readonly<Settings> = {
   picture: 'high',
   keys: copyKeys(DEFAULT_KEYS),
   buttons: padPreset('bumpers'),
+  againButton: AGAIN_BUTTON,
   padNames: 'auto',
 };
 
@@ -321,6 +328,7 @@ export function cleanSettings(saved: unknown): Settings {
   if (from.camera === 'free' || from.camera === 'ship') out.camera = 'free';
   // An earlier version saved a number here, from a slider that is gone.
   if (typeof from.stabiliser === 'boolean') out.stabiliser = from.stabiliser;
+  if (from.roof === 'always' || from.roof === 'never') out.roof = from.roof;
   if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
   if (from.turning === 'auto' || from.turning === 'tidy' || from.turning === 'classic') {
@@ -332,7 +340,12 @@ export function cleanSettings(saved: unknown): Settings {
   if (from.picture === 'high' || from.picture === 'medium') out.picture = from.picture;
   if (from.padNames === 'xbox' || from.padNames === 'playstation') out.padNames = from.padNames;
   out.keys = cleanKeys(from.keys, COMMANDS);
-  out.buttons = cleanPad(from.buttons, COMMANDS);
+  const { againButton } = from;
+  if (typeof againButton === 'number') {
+    const buttons = cleanPad(from.buttons, commandsFor(againButton));
+    if (canBeAgain(againButton, buttons)) out.againButton = againButton;
+  }
+  out.buttons = cleanPad(from.buttons, commandsFor(out.againButton));
   return out;
 }
 
