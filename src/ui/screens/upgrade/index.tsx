@@ -1,17 +1,190 @@
+import './upgrade.css';
+import { useLayoutEffect, useRef } from 'preact/hooks';
+import { UI } from '@/content';
+import type { RunState, UpgradeCard, UpgradeOffer } from '@/contracts';
 import { Button, Panel, Screen } from '../../components/controls';
 import { useStore } from '../../context';
+import { canBuy, OfferCard } from './card';
+import { type Remark, remarkOn } from './remarks';
+import { doggyBag } from './state';
+import { CrewRemark, DoggyBag, Purse, StageSummary } from './summary';
+import { TEXT } from './text';
 
-/** Placeholder. */
-export function UpgradeScreen() {
-  const store = useStore();
+export { doggyBag } from './state';
+
+const TUNING = {
+  /** Presses this soon after the screen appears were meant for the ship, not for the shop. */
+  armMs: 300,
+  /** Room for rounding before a pantry counts as filled past its brim. */
+  brimSlack: 0.05,
+};
+
+/** The accessible name the interface shell announces. */
+const LABEL = 'Upgrades';
+
+const slotKey = (card: UpgradeCard): string => `${card.kind}:${card.id}`;
+
+/**
+ * Sends each choice once. An answer locks the offer until the app shows a new one, so a double click
+ * cannot buy twice. Leaving is only locked by leaving.
+ */
+function useChoice(offer: UpgradeOffer | null) {
+  const { actions } = useStore();
+  const openedAt = useRef(performance.now());
+  const answered = useRef<UpgradeOffer | null>(null);
+  const hasLeft = useRef(false);
+  return (index: number | null) => {
+    if (hasLeft.current || performance.now() - openedAt.current < TUNING.armMs) return;
+    if (index === null) hasLeft.current = true;
+    else if (answered.current === offer) return;
+    answered.current = offer;
+    actions.chooseUpgrade(index);
+  };
+}
+
+/** Number keys press the card with that number, while this screen is on top. */
+function useNumberKeys() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !/^[1-9]$/.test(e.key)) return;
+      const root = ref.current;
+      if (!root || root.closest('[inert]')) return;
+      const card = root.querySelectorAll<HTMLElement>('.offer-card')[Number(e.key) - 1];
+      if (!card) return;
+      e.preventDefault();
+      card.focus({ preventScroll: true });
+      card.click();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  return ref;
+}
+
+interface OfferProps {
+  run: RunState;
+  offer: UpgradeOffer;
+  remark: Remark | null;
+  choose(index: number | null): void;
+}
+
+function PickOne({ run, offer, remark, choose }: OfferProps) {
+  const stage = run.history.at(-1);
+  const first = offer.cards.findIndex((card) => canBuy(card, run));
   return (
-    <Screen label="Upgrades" dim>
-      <Panel>
-        <h2 class="ui-heading">Upgrades</h2>
-        <Button autofocus onClick={() => store.actions.chooseUpgrade(null)}>
-          Skip
+    <>
+      <header class="offer-head">
+        <div>
+          <h2 class="ui-heading">{UI.upgrade.title}</h2>
+          <p>{UI.upgrade.subtitle}</p>
+        </div>
+        <Purse run={run} />
+      </header>
+      {stage && (
+        <section class="offer-report">
+          <StageSummary stage={stage} />
+          {remark && <CrewRemark remark={remark} />}
+        </section>
+      )}
+      <div class="offer-cards">
+        {offer.cards.map((card, i) => (
+          <OfferCard
+            key={i}
+            card={card}
+            run={run}
+            hotkey={i + 1}
+            autofocus={i === first}
+            onPick={() => choose(i)}
+          />
+        ))}
+      </div>
+      <Button class="offer-leave" autofocus={first < 0} onClick={() => choose(null)}>
+        {UI.upgrade.skip}
+      </Button>
+    </>
+  );
+}
+
+function Kiosk({ run, offer, remark, choose }: OfferProps) {
+  // The stock as it was on arrival: a bought card leaves a "sold" sign, so nothing moves and the
+  // number keys keep their meaning.
+  const stock = useRef<UpgradeCard[]>(offer.cards);
+  const slots = stock.current.map((card, i) => {
+    const index = offer.cards.findIndex((c) => slotKey(c) === slotKey(card));
+    return { card: offer.cards[index] ?? card, index, hotkey: i + 1 };
+  });
+  const first = slots.find(({ card, index }) => index >= 0 && canBuy(card, run));
+  const shelf = (wanted: (card: UpgradeCard) => boolean) =>
+    slots
+      .filter(({ card }) => wanted(card))
+      .map(({ card, index, hotkey }) => (
+        <OfferCard
+          key={slotKey(card)}
+          card={card}
+          run={run}
+          hotkey={hotkey}
+          sold={index < 0}
+          autofocus={hotkey === first?.hotkey}
+          onPick={() => choose(index)}
+        />
+      ));
+  const isGift = doggyBag.value > 0 || run.res.snacks > run.stats.maxSnacks + TUNING.brimSlack;
+  return (
+    <div class="kiosk">
+      <div class="kiosk-awning" aria-hidden="true" />
+      <header class="offer-head">
+        <h2 class="ui-heading">{UI.upgrade.kioskTitle}</h2>
+        <Purse run={run} />
+      </header>
+      <div class="kiosk-talk">
+        {isGift && <DoggyBag snacks={doggyBag.value} />}
+        {remark && <CrewRemark remark={remark} />}
+      </div>
+      <div class="kiosk-shelf">{shelf((card) => card.kind !== 'supply')}</div>
+      <div class="kiosk-counter">
+        <h3 class="ui-sr">{TEXT.supplies}</h3>
+        {shelf((card) => card.kind === 'supply')}
+        <Button
+          variant="primary"
+          class="offer-leave"
+          autofocus={!first}
+          onClick={() => choose(null)}
+        >
+          {UI.upgrade.kioskLeave}
         </Button>
-      </Panel>
+      </div>
+    </div>
+  );
+}
+
+/** What the player buys between stages: one of three cards, or anything at a snack kiosk. */
+export function UpgradeScreen() {
+  const { run, offer } = useStore().data.value;
+  const choose = useChoice(offer);
+  const ref = useNumberKeys();
+  if (!run || !offer) {
+    return (
+      <Screen label={LABEL} dim>
+        <Panel>
+          <Button autofocus onClick={() => choose(null)}>
+            {UI.common.continue}
+          </Button>
+        </Panel>
+      </Screen>
+    );
+  }
+  const stage = run.history.at(-1);
+  // Only a docked outpost sells, so the last stage tells the two kinds of offer apart.
+  const isKiosk = stage?.archetype === 'outpost';
+  const isGift = isKiosk && doggyBag.value > 0;
+  const remark = stage ? remarkOn(stage, run.config.seed, { isKiosk, isGift }) : null;
+  const Offer = isKiosk ? Kiosk : PickOne;
+  return (
+    <Screen label={LABEL} dim class="offer">
+      <div class="offer-page" ref={ref} data-interactive>
+        <Offer run={run} offer={offer} remark={remark} choose={choose} />
+      </div>
     </Screen>
   );
 }

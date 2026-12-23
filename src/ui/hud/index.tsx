@@ -1,11 +1,12 @@
 import './hud.css';
 import { type ReadonlySignal, useComputed } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { DEFAULT_BALANCE, type HudModel } from '@/contracts';
+import { DEFAULT_BALANCE } from '@/contracts';
 import { BigNumber } from '../components/big-number';
 import {
   BurgerIcon,
   ChevronIcon,
+  DodgeIcon,
   DropletIcon,
   GainIcon,
   HexNutIcon,
@@ -15,6 +16,7 @@ import {
   StarIcon,
 } from '../components/icons';
 import { useStore } from '../context';
+import type { FlightHud } from '../cruise-moves';
 import {
   formatBeta,
   formatDw,
@@ -39,7 +41,7 @@ const TUNING = {
  * One value derived from the HUD model. The app replaces the model every frame, but a component
  * re-renders only when its own derived value changes, and text and styles update without rendering.
  */
-function useHud<T>(select: (h: HudModel) => T): ReadonlySignal<T> {
+function useHud<T>(select: (h: FlightHud) => T): ReadonlySignal<T> {
   const { hud } = useStore();
   return useComputed(() => select(hud.value));
 }
@@ -248,6 +250,49 @@ function ReleasePreview() {
   );
 }
 
+/** Cruise: clean flying has paid off. Sits where the release preview does in Transit. */
+function FlowBadge() {
+  const active = useHud((h) => h.mode === 'cruise' && h.flow === true).value;
+  if (!active) return null;
+  return (
+    <p class="hud-flow">
+      <b>FLOW</b>
+      <small>snacks last longer</small>
+    </p>
+  );
+}
+
+function DodgeGauge() {
+  const cruising = useHud((h) => h.mode === 'cruise').value;
+  const ready = useHud((h) => (h.dodgeReady ?? 1) >= 1).value;
+  const arc = useHud((h) => `stroke-dasharray: ${fraction(h.dodgeReady ?? 1, 1).toFixed(3)} 2`);
+  if (!cruising) return null;
+  return (
+    <div
+      class={`hud-dodge ${ready ? 'is-ready' : ''}`}
+      role="img"
+      aria-label={ready ? 'Dodge ready' : 'Dodge recharging'}
+    >
+      <span class="hud-label">Dodge</span>
+      <span class="hud-dodge-dial">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle class="hud-arc-track" cx="50" cy="50" r="43" />
+          <circle
+            class="hud-arc hud-arc--dodge"
+            cx="50"
+            cy="50"
+            r="43"
+            pathLength={1}
+            transform="rotate(-90 50 50)"
+            style={arc}
+          />
+        </svg>
+        <DodgeIcon />
+      </span>
+    </div>
+  );
+}
+
 function SuppliesBlock() {
   const snacks = useHud((h) => formatRations(h.snacks));
   const low = useHud((h) => h.snacks <= TUNING.lowSnacks).value;
@@ -268,6 +313,7 @@ function SuppliesBlock() {
   return (
     <section class="hud-supplies" aria-label="Supplies">
       <ReleasePreview />
+      <FlowBadge />
       <div class="hud-block hud-supply-rows">
         <div class={`hud-supply hud-supply--snacks ${low ? 'is-low' : ''}`}>
           <BurgerIcon />
@@ -289,11 +335,14 @@ function SuppliesBlock() {
           <span class="ui-num hud-supply-value">{fuel}</span>
           <span class="ui-sr">fuel</span>
         </div>
-        <div class="hud-boost">
-          <span class="hud-label">Boost</span>
-          <Pips label="Boost charges" count={boost} max={maxBoost} class="hud-boost-pips">
-            <ChevronIcon />
-          </Pips>
+        <div class="hud-moves">
+          <div class="hud-boost">
+            <span class="hud-label">Boost</span>
+            <Pips label="Boost charges" count={boost} max={maxBoost} class="hud-boost-pips">
+              <ChevronIcon />
+            </Pips>
+          </div>
+          <DodgeGauge />
         </div>
       </div>
     </section>

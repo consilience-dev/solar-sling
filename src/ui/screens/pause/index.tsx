@@ -43,6 +43,13 @@ export function PauseScreen() {
           Settings
         </Button>
         <Button
+          onClick={() => {
+            overlay.value = 'codex';
+          }}
+        >
+          Codex
+        </Button>
+        <Button
           variant="danger"
           onClick={() => {
             confirming.value = true;

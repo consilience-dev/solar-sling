@@ -1,4 +1,4 @@
-#include <star/relativity>
+#include <relativity>
 
 uniform float uTempK;
 uniform vec3 uCool;

@@ -82,6 +82,12 @@ export function TitleScreen() {
                 onInput={(e) => {
                   seed.value = e.currentTarget.value;
                 }}
+                // Not left to the form: sandboxed frames block form submission.
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.repeat) return;
+                  e.preventDefault();
+                  start(false);
+                }}
               />
             </label>
           </div>
