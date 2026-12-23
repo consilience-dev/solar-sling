@@ -9,7 +9,7 @@ import { makeRng } from '@/core/prng';
 import { cruise } from '../index';
 import { cruiseSim, fxCore, fxFork, fxHazards, fxStraight, HazardFlag, RingState } from './index';
 import type { Hazard, Leg } from './leg';
-import type { CruiseSimState } from './state';
+import { type CruiseSimState, Graze } from './state';
 
 const { clone, copyInto, create, hash, result, step } = cruiseSim;
 /** The default rules, but with hunger on. */
@@ -561,6 +561,35 @@ describe('near miss', () => {
     const { events } = pass({ ...ROCK, x: 13 - vx * seconds, vx });
     expect(ofType(events, 'flyby')).toHaveLength(1);
     expect(ofType(events, 'flyby')[0]!.dw).toBeCloseTo(pay(1), 3);
+  });
+
+  it('pays nothing for a pass that is still closing and ends in a hit', () => {
+    // Flying at 45 degrees, the ship is 13 cu from the rock's centre as it crosses the rock's plane, which
+    // is 1 cu clear, but its line runs 13 / sqrt(2) = 9.2 cu from the centre, so it hits a moment later.
+    const s = launch(withHazards({ ...ROCK, x: 1013 }), { bearing: Math.PI / 4 });
+    const events = fly(s);
+    expect(ofType(events, 'damage')).toHaveLength(1);
+    expect(ofType(events, 'flyby')).toHaveLength(0);
+    expect(ofType(events, 'dodgeReset')).toHaveLength(0);
+  });
+
+  it('judges a slanted pass when the two start to part, by the closest the ship came', () => {
+    // 24 cu apart in the plane, but the line runs 24 / sqrt(2) = 17 cu from the centre: 5 cu of clearance,
+    // reached 12 cu beyond the plane.
+    const s = launch(withHazards({ ...ROCK, x: 1024 }), { bearing: Math.PI / 4 });
+    const crossing = fly(s, COAST, Math.ceil(ROCK.z / (tickLength(1) * Math.SQRT1_2)) + 1);
+    expect(s.z).toBeGreaterThan(ROCK.z);
+    expect(s.z).toBeLessThan(ROCK.z + 6);
+    expect(ofType(crossing, 'flyby')).toHaveLength(0);
+    expect((s as CruiseSimState)._grazed[0]).toBe(Graze.Closing);
+    const twin = clone(s);
+    const parting = fly(s);
+    expect(ofType(parting, 'damage')).toHaveLength(0);
+    expect(ofType(parting, 'flyby')).toHaveLength(1);
+    expect(ofType(parting, 'flyby')[0]!.dw).toBeCloseTo(pay(24 * Math.SQRT1_2 - 12), 9);
+    expect((s as CruiseSimState)._grazed[0]).toBe(Graze.Settled);
+    fly(twin);
+    expect(hash(twin)).toBe(hash(s));
   });
 });
 

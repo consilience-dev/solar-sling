@@ -10,6 +10,7 @@ import {
   type CruiseSimState,
   dashStep,
   fullTurnRate,
+  Graze,
   HazardFlag,
   RingState,
   setHeading,
@@ -433,34 +434,36 @@ function crossingDistance(
 
 /**
  * Runs after all contacts, because a contact can push the ship across a plane or void the flyby.
- * A rogue body pays inside its ring. A rock pays for a near miss, see `nearMiss`.
+ * A rogue body pays inside its ring. A rock pays for a near miss, see `passRock`.
  */
 function passFlybys(s: CruiseState, px: number, py: number, pz: number): void {
   const { hazards } = s.leg as Leg;
   const before = s.t - DT;
-  const { bounds, payers } = (s as CruiseSimState)._hazards;
+  const { _hazards, _grazed } = s as CruiseSimState;
+  const { bounds, payers } = _hazards;
   for (const i of payers) {
-    // Most rocks are nowhere near: only those whose plane the ship crosses in this tick can pay.
+    // Most rocks are nowhere near: only one whose plane the ship crosses in this tick, or whose pass is
+    // already being watched, can pay.
     const planeZ = bounds[3 * i]!;
     const drift = bounds[3 * i + 1]!;
-    if (pz >= planeZ + drift * before || s.z < planeZ + drift * s.t) continue;
+    const crosses = pz < planeZ + drift * before && s.z >= planeZ + drift * s.t;
+    if (!crosses && _grazed[i] !== Graze.Closing) continue;
     const hazard = hazards[i]!;
     if (s.hazardFlag[i] !== HazardFlag.Fresh) continue;
     const { x, y, z, vx = 0, vy = 0, vz = 0 } = hazard;
-    const rho = crossingDistance(
-      px - x - vx * before,
-      py - y - vy * before,
-      pz - z - vz * before,
-      s.x - x - vx * s.t,
-      s.y - y - vy * s.t,
-      s.z - z - vz * s.t,
-    );
-    if (rho <= hazard.radius + SHIP_RADIUS_CU) continue;
+    const ax = px - x - vx * before;
+    const ay = py - y - vy * before;
+    const az = pz - z - vz * before;
+    const bx = s.x - x - vx * s.t;
+    const by = s.y - y - vy * s.t;
+    const bz = s.z - z - vz * s.t;
     if (hazard.kind === 'debris') {
-      nearMiss(s as CruiseSimState, i, rho - hazard.radius - SHIP_RADIUS_CU);
+      passRock(s as CruiseSimState, i, hazard.radius + SHIP_RADIUS_CU, ax, ay, az, bx, by, bz);
       continue;
     }
-    if (hazard.kind !== 'rogue' || rho > hazard.flybyRadius) continue;
+    const rho = crossingDistance(ax, ay, az, bx, by, bz);
+    if (rho <= hazard.radius + SHIP_RADIUS_CU) continue;
+    if (rho > hazard.flybyRadius) continue;
     const closeness = 1 - (rho - hazard.radius) / (hazard.flybyRadius - hazard.radius);
     const { flybyEdgeShare } = TUNING;
     const dw = hazard.flybyDw * (flybyEdgeShare + (1 - flybyEdgeShare) * closeness);
@@ -472,15 +475,60 @@ function passFlybys(s: CruiseState, px: number, py: number, pz: number): void {
 }
 
 /**
- * Passing a rock with `gap` cu between hull and surface. Inside the margin it pays speed, more the closer,
- * and readies the dodge. No reward without the risk: nothing while the ship is shielded after a crash or
- * dashing, when touching the rock would have smashed it. Each rock pays once and stays fresh, and a leg
- * pays `grazeLegCap` at most. After that a near miss still readies the dodge.
+ * Follows the ship past a rock, one tick's movement (a to b, relative to the rock) at a time. The watch
+ * starts on the tick the ship crosses the rock's plane and ends on the first tick that leaves the two
+ * parting. Only then is the near miss judged, by the closest the ship came since the crossing, because
+ * a pass that is still closing can end in a hit a few ticks later and a hit must not have paid first.
+ * `reach` is the distance between centres at contact.
+ *
+ * No reward without the risk: no watch starts while the ship is shielded after a crash or dashing, when
+ * touching the rock would have smashed it. A rock that is hit or smashed while watched is no longer
+ * fresh, so `passFlybys` never comes back here for it.
+ */
+function passRock(
+  s: CruiseSimState,
+  hazard: number,
+  reach: number,
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+): void {
+  const stage = s._grazed[hazard];
+  if (stage === Graze.Settled) return;
+  let from = 0;
+  if (stage === Graze.None) {
+    if (az >= 0 || bz < 0 || s.invuln > 0 || s.ramTimer > 0) return;
+    s._grazed[hazard] = Graze.Closing;
+    from = az / (az - bz);
+  }
+  const dx = bx - ax;
+  const dy = by - ay;
+  const dz = bz - az;
+  if (bx * dx + by * dy + bz * dz < 0) return;
+  // The closest point of this tick's movement, counted from the crossing on the tick of the crossing.
+  const sx = ax + dx * from;
+  const sy = ay + dy * from;
+  const sz = az + dz * from;
+  const dd = dx * dx + dy * dy + dz * dz;
+  const along = dd > 0 ? Math.min(1 - from, Math.max(0, -(sx * dx + sy * dy + sz * dz) / dd)) : 0;
+  const cx = sx + dx * along;
+  const cy = sy + dy * along;
+  const cz = sz + dz * along;
+  s._grazed[hazard] = Graze.Settled;
+  nearMiss(s, hazard, Math.sqrt(cx * cx + cy * cy + cz * cz) - reach);
+}
+
+/**
+ * A rock passed with `gap` cu between hull and surface at the closest. Inside the margin it pays speed,
+ * more the closer, and readies the dodge. Each rock is judged once and stays fresh, and a leg pays
+ * `grazeLegCap` at most. After that a near miss still readies the dodge.
  */
 function nearMiss(s: CruiseSimState, hazard: number, gap: number): void {
   const { flybyEdgeShare, grazeMargin, grazeDw, grazeLegCap } = TUNING;
-  if (gap > grazeMargin || s._grazed[hazard] !== 0 || s.invuln > 0 || s.ramTimer > 0) return;
-  s._grazed[hazard] = 1;
+  if (gap <= 0 || gap > grazeMargin) return;
   const closeness = 1 - gap / grazeMargin;
   const earned = grazeDw * (flybyEdgeShare + (1 - flybyEdgeShare) * closeness);
   const dw = Math.min(earned, grazeLegCap - s._grazePaid);
