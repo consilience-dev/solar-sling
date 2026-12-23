@@ -118,6 +118,7 @@ function mockRun(): RunState {
     res: { fuel: 62, snacks: 4.6, scrap: 145, exotic: 2, boost: 2, hull: 3 },
     upgrades: { ...upgrades, anchor: 1, tank: 2 },
     perks: [],
+    usedPerks: [],
     stats: DEFAULT_BALANCE.ship,
     shipYears: MOCK_HUD.shipYears,
     galaxyYears: MOCK_HUD.galaxyYears,

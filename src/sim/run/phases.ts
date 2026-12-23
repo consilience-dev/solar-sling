@@ -93,6 +93,7 @@ export function createRun(config: RunConfig, balance: BalanceConfig): RunState {
     res,
     upgrades,
     perks: [],
+    usedPerks: [],
     stats,
     shipYears: 0,
     galaxyYears: 0,

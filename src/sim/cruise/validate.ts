@@ -4,7 +4,7 @@ import { C_CU, SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, cosh, hypot, sin, TAU, tanh } from '@/core/dmath';
 
 const TUNING = {
-  /** Up to this tier the straight line must be completely clear; above it, one dodge is allowed. */
+  /** Up to this tier the true line must be completely clear; above it, one dodge is allowed. */
   calmTier: 0.5,
   /** Free space between the straight line and any damaging hazard on calm legs, cu. */
   clearance: 40,
@@ -13,8 +13,8 @@ const TUNING = {
   dodgeSpan: 600,
   dodgeOffsets: [15, 30, 45, 60],
   dodgeDirections: 16,
-  /** Destination height limit, cu (04-cruise-spec §2). */
-  maxHeight: 200,
+  /** Hull a rogue body may cost, 04-cruise-spec §5. */
+  maxRogueDamage: 2,
   /** Room around the largest destination offset in which things may still be placed, cu. */
   volumeMargin: 500,
   /** Largest ring offset from the straight line, as a fraction of the ring radius. */
@@ -42,12 +42,17 @@ export function validateLeg(leg: LegSpec, balance: BalanceConfig, tier = 0): Leg
   // Geometry on NaN or infinite numbers would only add noise.
   if (problems.length > 0) return problems;
 
-  checkLayout(leg, balance, report);
+  checkLayout(leg, balance, tier, report);
   checkVolume(leg, balance, report);
   if (!(leg.length > 0)) return problems;
   for (const destination of leg.destinations) {
     checkRings(leg, destination, report);
-    checkCleanLine(leg, destination, balance, tier, report);
+    // Every leg starts level, so this is the path of a pilot who never steers. It allows no dodge at any tier.
+    checkCleanLine(leg, { ...destination, y: 0 }, 'level line', balance, false, report);
+    const mayDodge = tier > TUNING.calmTier;
+    if (destination.y !== 0) {
+      checkCleanLine(leg, destination, 'true line', balance, mayDodge, report);
+    }
   }
   return problems;
 }
@@ -62,19 +67,21 @@ function checkFinite(value: unknown, path: string, report: Report): void {
   }
 }
 
-function checkLayout(leg: LegSpec, balance: BalanceConfig, report: Report): void {
+function checkLayout(leg: LegSpec, balance: BalanceConfig, tier: number, report: Report): void {
   for (const key of ['legLy', 'length', 'tauStarYears', 'ringRadius'] as const) {
     if (!(leg[key] > 0)) report('layout', `${key} must be positive`);
   }
   if (leg.destinations.length === 0) report('layout', 'no destinations');
   const nodeIds = leg.destinations.map((d) => d.nodeId);
   if (new Set(nodeIds).size !== nodeIds.length) report('layout', 'duplicate destination nodes');
+  const { destYBase, destYTier, rogueMaxRadius } = balance.cruise;
+  const maxHeight = destYBase + destYTier * tier;
   for (const { nodeId, x, y, captureRadius } of leg.destinations) {
     // The far plane is implied by the type, so only the position on it can be wrong.
     if (Math.abs(x) > balance.cruise.lateralSpreadCu + TUNING.epsilon) {
       report('layout', `destination ${nodeId} is too far sideways`);
     }
-    if (Math.abs(y) > TUNING.maxHeight)
+    if (Math.abs(y) > maxHeight + TUNING.epsilon)
       report('layout', `destination ${nodeId} is too high or low`);
     if (!(captureRadius > 0)) report('layout', `destination ${nodeId} has no capture radius`);
   }
@@ -84,7 +91,10 @@ function checkLayout(leg: LegSpec, balance: BalanceConfig, report: Report): void
   });
   leg.hazards.forEach((hazard, i) => {
     if (!(hazard.radius > 0)) report('layout', `hazard ${i} has no radius`);
-    if (hazard.kind === 'rogue' && hazard.flybyRadius <= hazard.radius + SHIP_RADIUS_CU) {
+    if (hazard.kind !== 'rogue') return;
+    if (hazard.radius > rogueMaxRadius) report('layout', `hazard ${i} is too large`);
+    if (hazard.damage > TUNING.maxRogueDamage) report('layout', `hazard ${i} costs too much hull`);
+    if (hazard.flybyRadius <= hazard.radius + SHIP_RADIUS_CU) {
       report('layout', `hazard ${i} has no room for its flyby`);
     }
   });
@@ -140,25 +150,25 @@ function gapToLine(
   return hypot(lateral, dz) - hazard.radius;
 }
 
-/** A pilot who leaves on the right bearing and never touches the controls must arrive unharmed. */
+/** Reports damaging hazards on the line from the origin to `destination`, unless one dodge gets past them. */
 function checkCleanLine(
   leg: LegSpec,
   destination: LegDestination,
+  course: string,
   balance: BalanceConfig,
-  tier: number,
+  mayDodge: boolean,
   report: Report,
 ): void {
-  const isCalm = tier <= TUNING.calmTier;
-  const name = `destination ${destination.nodeId}`;
+  const name = `destination ${destination.nodeId}: ${course}`;
   const solid = leg.hazards.filter((h) => h.kind === 'rogue' || h.kind === 'debris');
-  const required = isCalm ? TUNING.clearance : SHIP_RADIUS_CU;
+  const required = mayDodge ? SHIP_RADIUS_CU : TUNING.clearance;
   const blockers = solid.filter((h) => gapToLine(leg, destination, h) < required);
-  if (blockers.length > 0 && (isCalm || !canDodge(leg, destination, solid, blockers))) {
+  if (blockers.length > 0 && (!mayDodge || !canDodge(leg, destination, solid, blockers))) {
     const list = blockers.map((h) => `${h.kind} at z ${h.z.toFixed(0)}`).join(', ');
-    report('cleanLine', `${name}: straight line blocked by ${list}`);
+    report('cleanLine', `${name} blocked by ${list}`);
   }
-  if (overheats(leg, destination, balance, isCalm ? TUNING.clearance : 0)) {
-    report('cleanLine', `${name}: dust on the straight line costs hull`);
+  if (overheats(leg, destination, balance, mayDodge ? 0 : TUNING.clearance)) {
+    report('cleanLine', `${name} has dust that costs hull`);
   }
 }
 

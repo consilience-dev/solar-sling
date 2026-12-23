@@ -2,7 +2,18 @@ import { describe, expect, it } from 'vitest';
 import type { BodyState } from '@/contracts';
 import { C_SU } from '@/contracts';
 import { TAU } from '@/core/dmath';
-import { BODY_STRIDE, bodyState, pickupPos, RADIUS, VX, VY, writeBodies, X, Y } from './bodies';
+import {
+  BODY_STRIDE,
+  bodyState,
+  pickupPos,
+  RADIUS,
+  surfaceBeta,
+  VX,
+  VY,
+  writeBodies,
+  X,
+  Y,
+} from './bodies';
 import { fxEccentric, fxGiant, fxSunlike, TRANSIT_FIXTURES } from './fixtures';
 import { arena } from './test-kit';
 
@@ -84,6 +95,15 @@ describe('bodies on rails', () => {
       r * (1 - amplitude),
       9,
     );
+  });
+
+  it('surfaceBeta is the derivative of the radius', () => {
+    const h = 1e-4;
+    for (const t of [0, 1.3, 5.75]) {
+      const [before, after] = [t - h, t + h].map((at) => bodyState(fxGiant, 0, at, fresh()).radius);
+      expect(surfaceBeta(fxGiant, 0, t) * C_SU).toBeCloseTo((after! - before!) / (2 * h), 4);
+    }
+    expect(surfaceBeta(fxSunlike, 0, 3)).toBe(0);
   });
 
   it('pickups circle their body', () => {
