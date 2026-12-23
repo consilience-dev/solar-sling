@@ -87,6 +87,17 @@ describe('the place of a system', () => {
     expect(glowing).toBeLessThan(0.7);
   });
 
+  it('keeps the small far spiral rare in every region', () => {
+    for (const region of REGION_IDS) {
+      const with_ = Array.from(
+        { length: 400 },
+        (_, seed) => backdropFor({ seed, region, archetype: 'sunlike', layer: 5 }).features,
+      ).filter((f) => f.includes('distantCluster')).length;
+      expect(with_ / 400, region).toBeGreaterThan(0.04);
+      expect(with_ / 400, region).toBeLessThan(0.17);
+    }
+  });
+
   it('opens a run on a nebula', () => {
     for (let seed = 0; seed < 50; seed++) {
       const node: SkyNode = { seed, region: 'localArm', archetype: 'sunlike', layer: 0 };

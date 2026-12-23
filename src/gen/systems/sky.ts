@@ -29,6 +29,8 @@ type Shares = Partial<Record<PlaceKind, number>>;
 const SKY = {
   /** Chance that a nebula shows each of its region's own extras, such as the core's glow. */
   regionExtraChance: 0.55,
+  /** The small far spiral is rare in a nebula, so that a sky with a whole spiral stays an event. */
+  farSpiralChance: 0.1,
   /**
    * How often each kind shows, by region. Shares, not percentages. Clusters and remnants also come from
    * systems of that type (below), so their shares here are small.
@@ -109,12 +111,14 @@ export function backdropFor(node: SkyNode): BackdropSpec & { kind: PlaceKind } {
   // Always the same extra would make the nebulae of a region look alike. None of them is a shell:
   // a ring in the sky means that a star blew up here.
   const features = t.regions[node.region].features.filter(() => rng.chance(SKY.regionExtraChance));
+  const farSpiral = rng.chance(SKY.farSpiralChance);
   for (const extra of t.extras)
     if (rng.chance(t.extraChance) && !features.includes(extra)) features.push(extra);
+  const plain = features.filter((f) => f !== 'distantCluster');
   return {
     ...place,
     nebulaDensity: rng.range(...(t.nebulaDensity as Range)),
     starDensity: lerp(...(t.starDensity as Range), depth),
-    features,
+    features: farSpiral ? [...plain, 'distantCluster'] : plain,
   };
 }
