@@ -1,15 +1,13 @@
 import type { GameEvent, HudModel } from '@/contracts';
 
 /**
- * Bridge to newer contracts: v3 adds dodge and flow, v7 adds medals, stars, the combo and a run
- * without hunger. These types accept data from every version, so the interface can merge in any
+ * Bridge to newer contracts: v3 adds dodge and flow, v7 adds medals, stars and a run without
+ * hunger. These types accept data from every version, so the interface can merge in any
  * order. Once v7 is on main, use HudModel and GameEvent directly.
  */
 export type FlightHud = HudModel & {
   flow?: boolean;
   dodgeReady?: number;
-  /** Pickups collected in the current chain, 0 when there is none. */
-  combo?: number;
   /** Stars earned in this run. */
   stars?: number;
   /** Medal earned so far in this system: 0 none, 1 bronze, 2 silver, 3 gold. */
