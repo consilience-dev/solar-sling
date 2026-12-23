@@ -28,6 +28,15 @@ export interface BalanceConfig {
     paceTransit: number;
     paceCruise: number;
     paceGammaExp: number;
+    /** Optional (v7, feel pass 1): while tethered the app eases the clock multiplier down to at most this (a moment of focus on every grab), over 0.15 s in and 0.3 s out. Absent = 1.6. */
+    paceHold?: number;
+    /** Optional (v7, slingshot feel thread): the hold focus deepens with spin. While tethered the clock multiplier is min(pace(w), paceHold, max(paceHoldMin, spinFocus / omega)), omega = the ship's angular speed about its anchor in rad per sim second. So the spin shown on screen never exceeds about spinFocus rad per real second and the perfect window never falls under about 75 real ms. Absent = 12 and 0.85. */
+    spinFocus?: number;
+    paceHoldMin?: number;
+    /** Optional (v7, B2's medal measurement): on entering any Transit stage, boost charges are raised to at least ceil(boostRefillSystem * stats.maxBoost). Absent = 1 (full). */
+    boostRefillSystem?: number;
+    /** Optional (v7): on entering a flight, boost charges are raised to at least this many (never above stats.maxBoost). Absent = 1. */
+    boostRefillFlight?: number;
     paceCruiseGammaExp: number;
     paceMax: number;
     /** Candidate systems per layer on the map. */
@@ -87,8 +96,10 @@ export interface BalanceConfig {
     /** Reel-in: while tethered the radius shrinks by the fraction (reelAuto + reelK * input.reel) * stats.reelMul per second, between the anchor minimum and the ring. */
     reelAuto: number;
     reelK: number;
-    /** Wind-up: body-frame rapidity gained per unit of ln(radius shrink), times stats.windMul. */
+    /** Wind-up (feel pass 1): reeling below the visit's smallest radius adds windK * (the body's own rapidity, atanh(|v_body| / C_SU)) * ln(rOld / rNew) to the body-frame rapidity. Proportional to the body's speed, so a system's wind-up budget scales with its swing budget. */
     windK: number;
+    /** Optional (v7, feel pass 1): a boost fired while tethered also pulls the line in by this fraction of the current radius, winding as it goes. Absent = 0.2. */
+    boostReel?: number;
     /** Optional (v7): share of a hold's wind-up kept at release, by release quality [perfect, good, ok, bad]; a forced (overheat) release keeps none. Absent = [1, 0.6, 0.3, 0]. */
     windKeep?: [number, number, number, number];
     /** Pickup combo: seconds to extend a chain, bonus per link, and the largest multiplier. */
@@ -102,6 +113,9 @@ export interface BalanceConfig {
   cruise: {
     /** Time constant (s) of the steering response: the turn rate eases toward the commanded rate. */
     steerResponse: number;
+    /** Optional (v7, CCR FEEL-2): a boost in flight gives a real surge: for boostSurgeSeconds of sim time the distance covered each tick is multiplied by 1 + boostSurge * remaining / boostSurgeSeconds. A second boost restarts it. Absent = 0.6 and 0.8. */
+    boostSurge?: number;
+    boostSurgeSeconds?: number;
     /** Forward extent of every leg in cruise units. */
     legLengthCu: number;
     /** Forward speed = C_CU * (speedFloor + (1 - speedFloor) * beta). */
@@ -228,6 +242,11 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     paceTransit: 1.25,
     paceCruise: 1.2,
     paceGammaExp: 0.35,
+    paceHold: 1.6,
+    spinFocus: 12,
+    paceHoldMin: 0.85,
+    boostRefillSystem: 1,
+    boostRefillFlight: 1,
     paceCruiseGammaExp: 0.3,
     paceMax: 3.5,
     candidatesPerLayer: 3,
@@ -238,7 +257,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
   },
   ship: {
     anchorRingMul: 1,
-    maxTetherAngle: 3 * Math.PI,
+    maxTetherAngle: 7 * Math.PI,
     steerRateMul: 1,
     fuelUseMul: 1,
     maxFuel: 100,
@@ -293,9 +312,10 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     qualityPerfect: 0.9,
     qualityGood: 0.65,
     qualityOk: 0.25,
-    reelAuto: 0.3,
-    reelK: 0.5,
-    windK: 0.1,
+    reelAuto: 0.6,
+    reelK: 0.9,
+    windK: 0.6,
+    boostReel: 0.2,
     windKeep: [1, 0.6, 0.3, 0],
     comboWindow: 1.2,
     comboStep: 0.25,
@@ -303,7 +323,9 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     scoopSpinRef: 3,
   },
   cruise: {
-    steerResponse: 0.12,
+    steerResponse: 0.08,
+    boostSurge: 0.6,
+    boostSurgeSeconds: 0.8,
     legLengthCu: 6000,
     speedFloor: 0.55,
     steerRate: 0.9,
@@ -342,9 +364,9 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     simpleFactor: 0.6,
     simpleJitterMs: 80,
     leadCap: 0.6,
-    aceMaxSwings: 5,
-    aceMaxSeconds: 40,
-    simpleMaxSwings: 3,
+    aceMaxSwings: 10,
+    aceMaxSeconds: 60,
+    simpleMaxSwings: 5,
     simpleMaxFuel: 10,
     lifelineMargin: 0.5,
     parSnackIncome: 0.7,
@@ -358,7 +380,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
   medals: {
     bronze: 0.5,
     silver: 1.0,
-    gold: 1.6,
+    gold: 1.4,
     scrap: [10, 25, 45],
     exotic: [0, 0, 1],
     tableFractions: [0, 0.45, 0.8],

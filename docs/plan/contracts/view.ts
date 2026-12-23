@@ -159,6 +159,8 @@ export interface UiActions {
   startRun(config: { seed: number | null; difficulty: RunState['config']['difficulty']; length: RunState['config']['length']; daily: boolean }): void;
   chooseDestination(nodeId: number): void;
   chooseUpgrade(cardIndex: number | null): void;
+  /** Optional (v7, free draft): pays `offer.reroll` and publishes a new offer. Absent = the button is hidden. */
+  rerollUpgrades?(): void;
   chooseLane(lane: number): void;
   pause(paused: boolean): void;
   abandonRun(): void;

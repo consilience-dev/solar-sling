@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TransitState } from '@/contracts';
+import { DEFAULT_BALANCE, type TransitState } from '@/contracts';
 import { transit } from '@/sim';
 import { medalGoals, SpinPower, spinRate } from './power';
 import { flyUntil, HOLD, launch, near } from './shots/flights';
@@ -94,7 +94,7 @@ describe('medalGoals', () => {
   it('scales with the par and the boost factor of the system', () => {
     const plain = medalGoals(launch(fxSunlike, start))!;
     expect(plain.bronze).toBeCloseTo(0.5 * fxSunlike.dwPar, 9);
-    expect(plain.gold).toBeCloseTo(1.6 * fxSunlike.dwPar, 9);
+    expect(plain.gold).toBeCloseTo(DEFAULT_BALANCE.medals.gold * fxSunlike.dwPar, 9);
     const rich = medalGoals(launch(Object.assign({ ...fxSunlike }, { boostFactor: 2 }), start))!;
     expect(rich.silver).toBeCloseTo(2 * plain.silver, 9);
   });
