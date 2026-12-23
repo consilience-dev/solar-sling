@@ -1,0 +1,311 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_BALANCE as B } from '@/contracts/balance';
+import type { SystemSpec } from '@/contracts/system';
+import type { TransitInput, TransitState } from '@/contracts/transit';
+import { C_SU, DT } from '@/contracts/units';
+import { atan2, atanh, cos, hypot, PI, sin, sinh } from '@/core';
+import { applyTransitResult, beginTransit, createRun } from '@/sim/run';
+import { config, makeMap } from '@/sim/run/test-fixtures';
+import { transitSim } from '@/sim/transit';
+import { generateSystem } from './index';
+import { maxBeta, radialExtent } from './rails';
+import { createBrakePolicy, DINER, HOLE, REFERENCE_PLANS, referenceTracks } from './sgrA-brake';
+import { SAMPLE_CONTEXT, sampleNode } from './testing';
+
+const SEEDS = 200;
+const LANES = [0, 1, 2];
+const LANE_NAMES = ['port', 'centre', 'starboard'];
+/** Arrival rapidities the item brief asks for. */
+const ARRIVALS = [1.2, 2, 2.6, 3, 3.3];
+const STAGE_SECONDS = 75;
+
+const finale = (seed: number): SystemSpec =>
+  generateSystem(sampleNode('sgrA', seed, 1), SAMPLE_CONTEXT);
+const finales = Array.from({ length: SEEDS }, (_, seed) => finale(seed));
+
+const enter = (spec: SystemSpec, lane: number, w: number, fuel = B.run.start.fuel): TransitState =>
+  transitSim.create(spec, { lane, w }, B.ship, { ...B.run.start, fuel }, B);
+
+/** Runs the sim and reports the closest approach to the hole and the peak heat. */
+function fly(
+  s: TransitState,
+  seconds: number,
+  act: (s: TransitState, out: TransitInput) => void = () => {},
+) {
+  const input: TransitInput = { anchor: false, steer: 0, boost: false };
+  const seen = { nearest: Infinity, farthest: 0, heat: 0 };
+  for (let left = seconds / DT; left > 0 && s.outcome === null; left--) {
+    act(s, input);
+    transitSim.step(s, input);
+    const d = hypot(s.x, s.y);
+    seen.nearest = Math.min(seen.nearest, d);
+    seen.farthest = Math.max(seen.farthest, d);
+    seen.heat = Math.max(seen.heat, s.heat);
+  }
+  return seen;
+}
+
+/** Only the hole and the diner, for measuring what the hole does. */
+const starless = (): SystemSpec => ({
+  ...finales[0]!,
+  bodies: finales[0]!.bodies.slice(0, DINER + 1),
+  pickups: [],
+});
+
+/** Puts a free ship at a polar position around the hole, flying at `heading` (rad from +x). */
+function placed(r: number, angle: number, heading: number, w: number): TransitState {
+  const s = enter(starless(), 1, w);
+  s.x = r * cos(angle);
+  s.y = r * sin(angle);
+  s.px = sinh(w) * cos(heading);
+  s.py = sinh(w) * sin(heading);
+  s.bearing = atan2(s.px, s.py);
+  return s;
+}
+
+describe('layout', () => {
+  it('keeps the hole, the flow, the diner, the lanes and the goal the same in every run', () => {
+    const fixed = (s: SystemSpec) => {
+      const [hole, diner] = [s.bodies[HOLE]!, s.bodies[DINER]!];
+      return {
+        hole: [hole.radius, hole.anchor, hole.spin, hole.decay, hole.heat, hole.orbit],
+        diner: [diner.orbit, diner.anchor, diner.visual.type === 'station' && diner.visual.style],
+        fields: s.fields,
+        lanes: s.entryLanes,
+        dock: s.dock,
+        radius: s.radius,
+        exits: s.exitBearings,
+      };
+    };
+    for (const spec of finales) expect(fixed(spec)).toEqual(fixed(finales[0]!));
+    expect(finales[0]!.exitBearings).toEqual([]);
+    expect(finales[0]!.dock).toEqual({
+      body: DINER,
+      radius: 30,
+      maxRelBeta: 0.25,
+      holdSeconds: 1.5,
+    });
+  });
+
+  it('sends 4 to 6 fast blue stars past the hole, both ways round, on different orbits each run', () => {
+    for (const spec of finales) {
+      const stars = spec.bodies.slice(DINER + 1);
+      expect(stars.length).toBeGreaterThanOrEqual(4);
+      expect(stars.length).toBeLessThanOrEqual(6);
+      expect(new Set(stars.map((b) => b.orbit!.dir))).toEqual(new Set([1, -1]));
+      for (const star of stars) {
+        const { lo } = radialExtent(spec.bodies, star.id);
+        expect(lo).toBeGreaterThanOrEqual(200);
+        expect(lo).toBeLessThanOrEqual(300);
+        expect(maxBeta(spec.bodies, star.id)).toBeGreaterThan(0.35);
+        expect(maxBeta(spec.bodies, star.id)).toBeLessThanOrEqual(0.5);
+      }
+    }
+    const orbits = finales.map((s) =>
+      JSON.stringify(s.bodies.slice(DINER + 1).map((b) => b.orbit)),
+    );
+    expect(new Set(orbits).size).toBe(SEEDS);
+  });
+
+  it('repeats exactly after one diner orbit, so checking one orbit covers all of them', () => {
+    const { bodies } = finales[0]!;
+    const repeat = bodies[DINER]!.orbit!.period;
+    for (const b of bodies.slice(DINER + 1)) expect(repeat / b.orbit!.period).toBeCloseTo(2, 12);
+  });
+});
+
+describe('what the hole does', () => {
+  it('sheds about 0.8 of rapidity in half a turn at 150 su against the spin, and gives it back with it', () => {
+    const turned = (heading: number) => {
+      const s = placed(150, 0, heading, 2.5);
+      const start = 2.5;
+      fly(s, 60, (now, out) => {
+        out.anchor = true;
+        if (now.tSweep >= PI) now.outcome = 'exited';
+      });
+      return s.tWRel - start;
+    };
+    expect(turned(-PI / 2)).toBeLessThan(-0.7);
+    expect(turned(-PI / 2)).toBeGreaterThan(-0.95);
+    expect(turned(PI / 2)).toBeGreaterThan(0.7);
+  });
+
+  it('takes 0.5 of rapidity and 60% heat for the deepest safe pass through the flow', () => {
+    const s = placed(640, -PI / 2 - 0.157, PI / 2, 3);
+    const seen = fly(s, 25);
+    expect(s.outcome).toBe('exited');
+    expect(seen.nearest).toBeGreaterThan(96);
+    expect(seen.nearest).toBeLessThan(103);
+    expect(3 - s.w).toBeGreaterThan(0.42);
+    expect(3 - s.w).toBeLessThan(0.58);
+    expect(seen.heat).toBeGreaterThan(0.5);
+    expect(seen.heat).toBeLessThan(0.7);
+  });
+
+  it('keeps a slow ship and lets a fast one go', () => {
+    const slow = placed(265, 0, -PI / 2, atanh(0.2));
+    expect(fly(slow, 60).farthest).toBeLessThan(420);
+    const fast = placed(265, 0, -PI / 2, atanh(0.5));
+    fly(fast, 60);
+    expect(fast.outcome).toBe('exited');
+  });
+});
+
+describe('doing nothing', () => {
+  it('passes the hole at least 40 su outside its anchor minimum and leaves unharmed, on every lane', {
+    timeout: 30_000,
+  }, () => {
+    const min = finales[0]!.bodies[HOLE]!.anchor!.minRadius;
+    for (const spec of finales.slice(0, 8)) {
+      for (const w of ARRIVALS) {
+        for (const lane of LANES) {
+          const s = enter(spec, lane, w);
+          expect(Math.abs(spec.entryLanes[lane]!.offset)).toBeGreaterThanOrEqual(min + 40);
+          expect(fly(s, 60).nearest).toBeGreaterThanOrEqual(min + 40);
+          expect([s.outcome, s.damageTaken]).toEqual(['exited', 0]);
+        }
+      }
+    }
+  });
+
+  it('is safe even for a very slow ship on the port lane', () => {
+    for (const spec of finales.slice(0, 20)) {
+      const s = enter(spec, 0, 0.6);
+      fly(s, 90);
+      expect([s.outcome, s.damageTaken]).toEqual(['exited', 0]);
+    }
+  });
+});
+
+describe('braking budget', () => {
+  /**
+   * By hand: fly straight to the braking circle at 170 su at light speed, then stay on it for the rest
+   * of the time. The flow on the way in and the S-stars would come on top.
+   */
+  it.each(ARRIVALS)('covers 1.3 times what a ship arriving at %s has to shed', (w) => {
+    const spec = finales[0]!;
+    const { spin, anchor } = spec.bodies[HOLE]!;
+    const circle = 170;
+    const rate =
+      (spin!.rate * (spin!.zoneRadius - circle)) / (spin!.zoneRadius - anchor!.minRadius);
+    const needed = w - atanh(spec.dock!.maxRelBeta);
+    for (const lane of LANES) {
+      const x = spec.entryLanes[lane]!.offset;
+      const y = Math.sqrt(spec.radius * spec.radius - x * x);
+      // Generous: straight across to the west side of the hole.
+      const approach = hypot(x + circle, y) / (C_SU * Math.tanh(w));
+      expect(rate * (STAGE_SECONDS - approach)).toBeGreaterThanOrEqual(1.3 * needed);
+    }
+  });
+});
+
+describe('the reference pilot', () => {
+  const policy = createBrakePolicy();
+  const dock = (spec: SystemSpec, lane: number, w: number, fuel?: number) => {
+    const s = enter(spec, lane, w, fuel);
+    policy.reset(s);
+    const seen = fly(s, 2 * STAGE_SECONDS, policy.act);
+    return { s, ...seen };
+  };
+
+  /**
+   * The proof in two halves, because 200 seeds on every lane at every speed are 3,600 flights and take
+   * minutes. `npx tsx tools/finale-report.ts` flies them all.
+   */
+  describe.each([0.6, ...ARRIVALS])('arriving at %s', (w) => {
+    it.each(LANES)('docks unharmed in time when no star is near, lane %s', (lane) => {
+      const { s } = dock(starless(), lane, w);
+      expect([s.outcome, s.damageTaken]).toEqual(['docked', 0]);
+      expect(s.t).toBeLessThan(w === 0.6 ? 40 : STAGE_SECONDS);
+      // A slow ship needs a single swing around the hole. The other hold, if any, is the diner.
+      if (w === 0.6) expect(s.tethers).toBeLessThanOrEqual(2);
+    });
+  });
+
+  it('never has a star within reach of those lines, in 200 seeds', () => {
+    const stride = 4;
+    const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
+    const tracks = referenceTracks(starless(), B, stride);
+    expect(tracks.length).toBe(3 * REFERENCE_PLANS.length);
+    for (const spec of finales) {
+      for (const star of spec.bodies.slice(DINER + 1)) {
+        const reach = Math.max(star.radius + 1, star.heat!.radius, star.anchor!.ringRadius);
+        for (const track of tracks) {
+          for (let i = 0; i < track.length; ) {
+            const p = track[i]!;
+            transitSim.bodyState(spec, star.id, p.t, at);
+            const spare = hypot(at.x - p.x, at.y - p.y) - reach;
+            if (spare <= 0) expect.fail(`seed ${spec.nodeId}: ${star.name} at ${p.t} s`);
+            // Ship and star close in at less than 1.5 times light speed.
+            i += Math.max(1, Math.floor(spare / (1.5 * C_SU * stride * DT)));
+          }
+        }
+      }
+    }
+  });
+
+  it('docks among the stars, each seed on another lane and speed', { timeout: 60_000 }, () => {
+    const cases = ARRIVALS.flatMap((w) => LANES.map((lane) => [w, lane] as const));
+    for (const [i, spec] of finales.slice(0, 60).entries()) {
+      const [w, lane] = cases[i % cases.length]!;
+      const { s } = dock(spec, lane, w);
+      expect([s.outcome, s.damageTaken], `seed ${i}, ${w}, lane ${lane}`).toEqual(['docked', 0]);
+      expect(s.t).toBeLessThan(STAGE_SECONDS);
+    }
+  });
+
+  it('finds its own way at speeds without a reference plan', { timeout: 60_000 }, () => {
+    const cases = [
+      [0.9, 1],
+      [2.3, 2],
+      [2.8, 0],
+    ] as const;
+    for (const [w, lane] of cases) {
+      const { s } = dock(finales[5]!, lane, w);
+      expect([s.outcome, s.damageTaken], `${LANE_NAMES[lane]} at ${w}`).toEqual(['docked', 0]);
+    }
+  });
+
+  it('knows every arrival speed of the brief', () => {
+    expect(REFERENCE_PLANS.map((r) => r.w)).toEqual(expect.arrayContaining([0.6, ...ARRIVALS]));
+  });
+
+  it('gives the same flight twice', () => {
+    const flight = () => transitSim.hash(dock(finales[3]!, 2, 3).s);
+    expect(flight()).toBe(flight());
+  });
+});
+
+describe('flying past the diner', () => {
+  it('costs one tow and starts the stage again', () => {
+    const map = makeMap();
+    const last = map.layers.length - 1;
+    const nodeId = map.layers[last]![0]!;
+    const run = Object.assign(createRun(config(), B), {
+      phase: 'finale',
+      nodeId,
+      layer: last,
+      targetNodeId: -1,
+      w: 3,
+    });
+    const spec = { ...finales[0]!, nodeId };
+    const s = enter(spec, beginTransit(run, spec, 1, B).lane, 3);
+    fly(s, 60);
+    expect(s.outcome).toBe('exited');
+    const before = s.res.snacks;
+    applyTransitResult(run, map, spec, transitSim.result(s), 0, B);
+    expect(run).toMatchObject({ status: 'active', phase: 'finale' });
+    expect(run.res.snacks).toBeCloseTo(before - B.hunger.towRations, 9);
+    expect(run.w).toBeCloseTo(s.w, 9);
+  });
+});
+
+it('puts fuel on both lanes that need a turn', () => {
+  const near = (lane: number) => {
+    const s = enter(finales[0]!, lane, 3, 0);
+    fly(s, 1);
+    return s.collected.fuel;
+  };
+  expect(near(0)).toBeGreaterThan(4);
+  expect(near(2)).toBeGreaterThan(8);
+});

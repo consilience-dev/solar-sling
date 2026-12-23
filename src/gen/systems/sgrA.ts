@@ -8,10 +8,11 @@
  */
 import type { BalanceConfig } from '@/contracts/balance';
 import type { Rng } from '@/contracts/core-api';
-import type { Vec2 } from '@/contracts/math';
 import type { EntryLane, OrbitSpec, SystemSpec } from '@/contracts/system';
+import type { BodyState } from '@/contracts/transit';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
 import { hypot, makeRng, PI, sinh, TAU } from '@/core';
+import { transitSim } from '@/sim/transit';
 import {
   addBody,
   circular,
@@ -23,7 +24,6 @@ import {
   makeStation,
 } from './kit';
 import { addPickup, type Loot, lootBudget, pickupArc, trailSpots } from './pickups';
-import { orbitPos } from './rails';
 import { DINER, HOLE, referenceTracks, type Track } from './sgrA-brake';
 import { type Range, TABLES } from './tables';
 import type { ArchetypeDef, GenParams } from './types';
@@ -72,16 +72,18 @@ const TUNING = {
     mass: 12,
     /** Each star dives past the hole within this many seconds, while the player is there to use it. */
     periapsisAt: [8, 55] as Range,
-    triesPerStar: 1000,
+    triesPerStar: 400,
+    /** Start over when the first stars leave no room for the rest. */
+    setTries: 8,
     /** Clear space, su. */
-    gap: { star: 6, dinerRing: 6, ship: 6 },
+    gap: { star: 6, dinerRing: 6, ship: 1 },
     names: ['S2', 'S14', 'S29', 'S38', 'S55', 'S62', 'S4711', 'S4714'],
   },
   /** Ships drifting in at these rapidities without touching a button never meet a star. */
   drifters: [1, 1.2, 1.6, 2, 2.6, 3, 3.3],
   /** Port is the gentle lane: it is safe even for a very slow ship. */
   portDrifters: [0.6, 0.8],
-  drift: { step: 1 / 30, strideTicks: 4, maxSeconds: 60 },
+  drift: { step: 1 / 30, strideTicks: 4, coarse: 8, maxSeconds: 60 },
 
   pickups: {
     /**
@@ -104,7 +106,7 @@ const TUNING = {
 };
 
 /** Fixed random stream behind the fallback layout. */
-const FALLBACK_SEED = 4154;
+const FALLBACK_SEED = 114;
 
 const LANES: EntryLane[] = [
   { offset: TUNING.lanes.port, label: 'port' },
@@ -169,35 +171,62 @@ function clearTracks(d: Draft): Track[] {
   return tracks;
 }
 
-const pa: Vec2 = { x: 0, y: 0 };
-const pb: Vec2 = { x: 0, y: 0 };
+const pa: BodyState = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
+const pb: BodyState = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
 
-/** Fastest the stars and the diner can close in on each other, su per second. */
-const TOP_CLOSING_SPEED = 0.95 * C_SU;
+/** Faster than any S-star or the diner ever moves, su per second. */
+const TOP_BODY_SPEED = 0.45 * C_SU;
 
-/** True when two orbits around the hole stay at least `need` apart for `seconds`. */
-function staysApart(a: OrbitSpec, b: OrbitSpec, need: number, seconds: number): boolean {
+/** True when two bodies stay at least `need` apart for `seconds`. */
+function staysApart(
+  spec: SystemSpec,
+  a: number,
+  b: number,
+  need: number,
+  seconds: number,
+): boolean {
   for (let t = 0; t < seconds; ) {
-    orbitPos(a, t, pa);
-    orbitPos(b, t, pb);
+    transitSim.bodyState(spec, a, t, pa);
+    transitSim.bodyState(spec, b, t, pb);
     const spare = hypot(pa.x - pb.x, pa.y - pb.y) - need;
     if (spare < 0) return false;
     // Nothing can happen before the gap has had time to close.
-    t += Math.max(spare / TOP_CLOSING_SPEED, TUNING.drift.step);
+    t += Math.max(spare / (2 * TOP_BODY_SPEED), TUNING.drift.step);
   }
   return true;
 }
 
-function missesShips(tracks: Track[], orbit: OrbitSpec, radius: number): boolean {
-  const need = radius + SHIP_RADIUS_SU + TUNING.stars.gap.ship;
-  const closing = C_SU + TOP_CLOSING_SPEED;
-  for (const track of tracks) {
+/**
+ * True when every line stays outside everything the star does: its surface, its heat and its anchor
+ * ring. A ship on such a line flies exactly as if the star were not there.
+ */
+function missesShips(spec: SystemSpec, star: number, tracks: Track[]): boolean {
+  const { radius, heat, anchor } = spec.bodies[star]!;
+  const reach = Math.max(radius + SHIP_RADIUS_SU, heat!.radius, anchor!.ringRadius);
+  const need = reach + TUNING.stars.gap.ship;
+  const { step, coarse } = TUNING.drift;
+  const perStep = (C_SU + TOP_BODY_SPEED) * step;
+  // Star positions by step, worked out when first needed: all lines share the same clock.
+  const seen: Array<{ x: number; y: number } | undefined> = [];
+  for (const [n, track] of tracks.entries()) {
     for (let i = 0; i < track.length; ) {
-      const at = track[i]!;
-      orbitPos(orbit, at.t, pa);
-      const spare = hypot(pa.x - at.x, pa.y - at.y) - need;
-      if (spare < 0) return false;
-      i += Math.max(1, Math.floor(spare / closing / TUNING.drift.step));
+      const ship = track[i]!;
+      let at = seen[i];
+      if (!at) {
+        transitSim.bodyState(spec, star, ship.t, pa);
+        at = { x: pa.x, y: pa.y };
+        seen[i] = at;
+      }
+      const spare = hypot(at.x - ship.x, at.y - ship.y) - need;
+      if (spare < 0) {
+        // The line that is hardest to miss goes first next time. The order does not change the answer.
+        tracks.splice(n, 1);
+        tracks.unshift(track);
+        return false;
+      }
+      // Nothing can happen before the gap has had time to close. Landing on round steps saves work.
+      const next = i + Math.max(1, Math.floor(spare / perStep));
+      i = next - i > coarse ? next - (next % coarse) : next;
     }
   }
   return true;
@@ -205,17 +234,37 @@ function missesShips(tracks: Track[], orbit: OrbitSpec, radius: number): boolean
 
 function addStars(d: Draft, rng: Rng): void {
   const s = TUNING.stars;
-  const diner = d.bodies[DINER]!;
   const tracks = clearTracks(d);
   const names = rng.shuffle([...s.names]);
   const count = rng.int(...s.count);
-  const dinerPeriod = diner.orbit!.period;
+  const dinerPeriod = d.bodies[DINER]!.orbit!.period;
   const period = dinerPeriod / s.orbitsPerDinerOrbit;
   const firstDir = rng.chance(0.5) ? 1 : -1;
-  for (let i = 0; i < count; i++) {
-    const radius = rng.range(...s.radius);
+  // Shares its list of bodies with the draft, so it always shows the stars placed so far.
+  const stage = toSpec(d);
+
+  const isClear = (id: number): boolean => {
+    const { radius } = d.bodies[id]!;
+    if (!missesShips(stage, id, tracks)) return false;
+    if (!staysApart(stage, id, DINER, radius + TUNING.diner.ring + s.gap.dinerRing, dinerPeriod)) {
+      return false;
+    }
+    for (let other = DINER + 1; other < id; other++) {
+      const need = radius + d.bodies[other]!.radius + s.gap.star;
+      if (!staysApart(stage, id, other, need, period)) return false;
+    }
+    return true;
+  };
+
+  const place = (i: number): boolean => {
+    const star = makeStar(rng, {
+      name: names[i]!,
+      radius: rng.range(...s.radius),
+      tempK: rng.range(...s.tempK),
+      mass: s.mass,
+    });
     for (let tries = 0; tries < s.triesPerStar; tries++) {
-      const orbit: OrbitSpec = {
+      const { id } = addBody(d, star, -1, {
         a: s.a,
         e: rng.range(...s.e),
         argPeri: rng.range(-PI, PI),
@@ -223,24 +272,18 @@ function addStars(d: Draft, rng: Rng): void {
         period,
         // Alternating, so that there is always one to brake against and one to correct with.
         dir: i % 2 === 0 ? firstDir : firstDir === 1 ? -1 : 1,
-      };
-      const clear =
-        staysApart(
-          orbit,
-          diner.orbit!,
-          radius + TUNING.diner.ring + s.gap.dinerRing,
-          dinerPeriod,
-        ) &&
-        d.bodies
-          .slice(DINER + 1)
-          .every((b) => staysApart(orbit, b.orbit!, radius + b.radius + s.gap.star, period)) &&
-        missesShips(tracks, orbit, radius);
-      if (!clear) continue;
-      const tempK = rng.range(...s.tempK);
-      const star = makeStar(rng, { name: names[i]!, radius, tempK, mass: s.mass });
-      addBody(d, star, -1, orbit);
-      break;
+      });
+      if (isClear(id)) return true;
+      d.bodies.pop();
     }
+    return false;
+  };
+
+  for (let set = 0; set < s.setTries; set++) {
+    let placed = 0;
+    while (placed < count && place(placed)) placed++;
+    if (placed === count) return;
+    d.bodies.length = DINER + 1;
   }
 }
 
