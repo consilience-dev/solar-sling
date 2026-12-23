@@ -34,19 +34,19 @@ const TUNING = {
   /** Least clear space between the disc, or the last planet, and the rim. */
   margin: 60,
   /** The outer entry lanes run this far from the star, as a share of the last planet's orbit. */
-  laneReach: [0.88, 1.04] as const,
+  laneReach: [0.95, 1.04] as const,
   starRadius: [14, 20] as const,
   tempK: [4000, 5000] as const,
   mass: [0.6, 1.2] as const,
   activity: 0.95,
   annuli: [2, 3] as const,
   /** Annulus width in a disc of two, and in a disc of three. */
-  width: { two: [62, 92] as const, three: [44, 72] as const },
+  width: { two: [50, 78] as const, three: [40, 60] as const },
   /** A gap is as wide as the anchor ring inside it plus this, at tier 0 and tier 1. */
   gapMargin: [18, 6] as const,
   /** Width of the hollow around the star when no planet lives there. */
   hollow: [16, 26] as const,
-  extraPlanetChance: 0.7,
+  hollowPlanetChance: 0.7,
   drag: {
     /** Rapidity lost over half an orbit inside, at tier 0 and tier 1. */
     halfOrbit: [0.26, 0.36] as const,
@@ -54,7 +54,7 @@ const TUNING = {
     crossing: [0.04, 0.08] as const,
   },
   /** Extra planet speed per unit of rapidity that crossing the whole disc costs. */
-  tollShare: 1.6,
+  tollShare: 2.4,
   scoopRate: 5,
   fuelPieces: [3, 5] as const,
   /** Rocks per annulus at tier 0 and tier 1. */
@@ -101,10 +101,7 @@ function roll(rng: Rng, p: GenParams): Layout {
   const { tier } = p.node;
   const starRadius = rng.range(...t.starRadius);
   const count = rng.int(...t.annuli);
-  const extra = rng.chance(t.extraPlanetChance);
-  // Two annuli leave one gap, so the hollow always has a planet. Three leave two.
-  const hollowHost = count === 2 || extra;
-  const outsideHost = count === 2 && extra;
+  const hollowHost = count === 2 && rng.chance(t.hollowPlanetChance);
 
   const annuli: Annulus[] = [];
   const planets: PlanetPlan[] = [];
@@ -124,7 +121,8 @@ function roll(rng: Rng, p: GenParams): Layout {
     edge = outer;
     if (i < count - 1) gap(i === 0 ? ['rocky', 'lava'] : ['gasGiant', 'iceGiant', 'rocky']);
   }
-  if (outsideHost) gap(['ice', 'iceGiant', 'gasGiant']);
+  // A line through the gas is slow. The outer entry lanes meet this planet just outside it instead.
+  gap(['ice', 'iceGiant', 'gasGiant']);
   const lane = planets.at(-1)!.a * rng.range(...t.laneReach);
   const wanted = Math.max(edge + t.margin, lane / TABLES.stage.laneOffset);
   return {
