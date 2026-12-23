@@ -293,7 +293,6 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
   swingLoot(d, planets, 'scrap', scrap * (1 - share));
   // Fuel for the long transfer waits on the outermost planet of the pair.
   swingLoot(d, pairPlanets.slice(-1), 'fuel', parLoot(budget, 'fuel'), 0.85);
-  swingLoot(d, thirdPlanets.slice(0, 1), 'snacks', parLoot(budget, 'snacks'), 0.85);
   sprinklePickups(rng, d, budget);
   return finish(d);
 }

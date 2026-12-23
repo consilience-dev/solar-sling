@@ -1,8 +1,11 @@
+import { Vector3 } from 'three';
 import type { GameEvent, ReleasePreview, SystemSpec, TransitState } from '@/contracts';
 import { atanh } from '@/core/dmath';
 import { transit } from '@/sim';
 import { defaultPostParams } from '../../post/params';
 import type { ShotContext, ShotDef } from '../../shots/types';
+import { LAYERS, skySubject, viewWindow } from '../backdrop/compose';
+import type { PlaceKind } from '../backdrop/place-types';
 import { createTransitView } from '../index';
 import {
   COAST,
@@ -54,7 +57,13 @@ async function render(
   spec: SystemSpec,
   flight: Flight,
   /** Events and how many frames before the picture they happen. */
-  extra: { events?: (s: TransitState) => GameEvent[]; ago?: number; state?: Extras } = {},
+  extra: {
+    events?: (s: TransitState) => GameEvent[];
+    ago?: number;
+    state?: Extras;
+    /** Slides the play layer over the sky, so the ship lies at this spot of the painting. */
+    over?: { x: number; y: number };
+  } = {},
 ): Promise<void> {
   const { ctx, width, height } = shot;
   const post = defaultPostParams();
@@ -72,6 +81,23 @@ async function render(
     const events = left === extra.ago ? (extra.events?.(curr) ?? []) : [];
     view.update(prev, curr, { alpha: 1, dt: FRAME, time }, events, previewOf(curr), path, count);
   });
+  if (extra.over) {
+    const { camera } = view;
+    camera.updateMatrixWorld();
+    const { x, y } = flight.at(-1)![1];
+    const ship = new Vector3(x, y, 0);
+    const depth = ship.clone().project(camera).z;
+    const at = (ndcX: number, ndcY: number) => new Vector3(ndcX, ndcY, depth).unproject(camera);
+    const { x: camX, y: camY } = camera.position;
+    const viewHeight = at(0, 1).distanceTo(at(0, -1));
+    const sky = viewWindow(LAYERS.sky, camX, camY, viewHeight, width / height);
+    const spot = at(
+      (2 * (extra.over.x - sky.shiftX)) / sky.spanX,
+      (2 * (extra.over.y - sky.shiftY)) / sky.spanY,
+    );
+    camera.position.add(ship.sub(spot));
+    camera.updateMatrixWorld();
+  }
   shot.present(view.scene, view.camera, { exposure: post.exposure });
   view.dispose();
 }
@@ -96,7 +122,21 @@ const release = (s: TransitState, dw: number, lost = false): GameEvent => ({
   quality: lost ? 'bad' : 'perfect',
 });
 
+/** Worst case for reading the play layer: a swing right on the brightest part of a kind of sky. */
+const overSubject = (kind: PlaceKind, seed: number, name: string = kind): ShotDef =>
+  shot(`over-${name}`, (s) => {
+    const backdrop = { ...fxSunlike.backdrop, kind, seed };
+    const spec: SystemSpec = { ...fxSunlike, backdrop };
+    const start = near(spec, 2, 24, -1.9, 0.6, 1.2);
+    const flight = film(spec, start, true, (_, p) => p !== null && p.dw > 0.12);
+    return render(s, spec, flight, { over: skySubject(kind, seed)! });
+  });
+
 const shots: ShotDef[] = [
+  overSubject('cluster', 977, 'young-cluster'),
+  overSubject('cluster', 55862, 'old-cluster'),
+  overSubject('bulge', 977),
+  overSubject('halo', 977),
   shot('sunlike-wide', (s) =>
     render(s, fxSunlike, film(fxSunlike, { x: 46, y: -96, w: 1.0, bearing: 0.25 }, false)),
   ),
@@ -186,7 +226,12 @@ const shots: ShotDef[] = [
     render(
       s,
       fxSunlike,
-      film(fxSunlike, near(fxSunlike, 3, 12, -1.9, 0.9, 1.2), true, (now) => now.tRadius < 7.51),
+      film(
+        fxSunlike,
+        near(fxSunlike, 3, 12, -1.9, 0.9, 1.2),
+        true,
+        (now) => now.tRadius < 7.51 && now.tSweep > 0.97 * now.stats.maxTetherAngle,
+      ),
       { state: { dwEarned: 0.2 } },
     ),
   ),

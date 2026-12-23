@@ -1,133 +1,293 @@
+/* The codex is the crew's field guide, kept in the diner's menu holder: an ink cover with two sheets of paper
+   in it. On the left the index, torn off a roll like the bill. On the right the page, with its plate taped in. */
 .codex-book {
+  /** The cover. Solid, so that bites out of the paper can be painted in it. */
+  --cover: #100b34;
+  /** The brighter stock of a print or a pasted label. */
+  --sheet: #fffdf6;
+  /** A page nobody has filled in yet. */
+  --paper-dull: #dcd5c6;
+  /** Diner red, darkened until it prints at 4.5 to 1 on every paper here. */
+  --stamp-ink: #a81b38;
+  --ink-rule: max(1px, calc(1.5 * var(--u)));
+  --tooth: calc(6 * var(--u) + 1px);
+  --pad: calc(9 * var(--u));
+  --index-w: calc(250 * var(--u) + 40px);
   display: grid;
-  grid-template-columns: calc(250 * var(--u) + 40px) minmax(0, 1fr);
+  grid-template-columns: var(--index-w) minmax(0, 1fr);
+  gap: var(--s-2);
   width: min(100%, calc(1140 * var(--u)));
   height: min(100%, calc(660 * var(--u)));
-  padding: 0;
+  padding: var(--pad);
   overflow: hidden;
-  background: linear-gradient(115deg, rgba(34, 18, 88, 0.95), rgba(10, 6, 40, 0.97) 55%);
+  background: var(--cover);
+}
+/* The torn end of the index: teeth of cover painted over the foot of the paper. */
+.codex-book::after {
+  content: "";
+  position: absolute;
+  bottom: var(--pad);
+  left: var(--pad);
+  width: var(--index-w);
+  height: var(--tooth);
+  background:
+    conic-gradient(from 135deg at top, var(--cover) 0 90deg, transparent 0) left top /
+    calc(2 * var(--tooth)) 100% repeat-x;
+  pointer-events: none;
 }
 .codex-list,
 .codex-page {
   overflow-y: auto;
   overscroll-behavior: contain;
+  color: var(--paper-ink);
   scrollbar-width: thin;
-  scrollbar-color: var(--c-line) transparent;
+  scrollbar-color: rgba(29, 22, 66, 0.4) transparent;
 }
+/* On paper the focus ring is drawn in ink: mustard would not show. */
+.ui-root[data-input="keys"] .codex-book :focus,
+.ui-root .codex-book :focus-visible {
+  outline-color: var(--paper-ink);
+}
+
+/* The index */
 .codex-list {
+  counter-reset: codex-page;
   scroll-padding: var(--s-12) var(--s-6);
-  padding: var(--s-5) var(--s-3) var(--s-5) var(--s-5);
-  box-shadow: inset calc(-1 * var(--s-3)) 0 var(--s-5) calc(-1 * var(--s-3)) rgba(0, 0, 0, 0.7);
+  padding: var(--s-4) var(--s-3) calc(var(--tooth) + var(--s-4)) var(--s-4);
+  background: var(--paper);
 }
 .codex-list header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  color: var(--c-text-2);
+  padding-bottom: calc(8 * var(--u));
+  background:
+    linear-gradient(var(--paper-ink) 0 0) left calc(100% - 3 * var(--u)) / 100%
+    max(2px, calc(2.5 * var(--u))) no-repeat,
+    linear-gradient(var(--paper-ink) 0 0) left 100% / 100% max(1px, var(--u)) no-repeat;
+  color: var(--paper-ink-2);
+  font-weight: 600;
 }
 .codex-picture {
   display: contents;
 }
 .codex-list h2 {
-  color: var(--c-text);
+  color: var(--paper-ink);
 }
+/* A chapter: a ribbon of ink lettered in mustard. */
 .codex-list h3 {
   margin: var(--s-4) 0 var(--s-1);
-  color: #ffb38a;
-  font-size: var(--fs-12);
-  font-weight: 700;
+  padding: calc(2 * var(--u)) var(--s-4) calc(3 * var(--u)) var(--s-2);
+  background: var(--paper-ink);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 7 * var(--u)) 50%, 100% 100%, 0 100%);
+  color: var(--c-accent);
+  font-family: var(--font-display);
+  font-size: var(--fs-14);
+  font-style: italic;
+  font-weight: 800;
+  line-height: 1.2;
 }
+/* One line of the index: picture, name, dotted leader, page number. */
 .codex-item {
+  counter-increment: codex-page;
   display: flex;
   align-items: center;
-  gap: var(--s-3);
+  gap: var(--s-2);
   width: 100%;
   min-height: max(36px, calc(42 * var(--u)));
-  margin: 2px 0;
-  padding: var(--s-1);
+  margin: 1px 0;
+  padding: calc(3 * var(--u)) var(--s-2) calc(3 * var(--u)) var(--s-1);
   border: 0;
-  border-radius: var(--r-md);
+  border-radius: var(--r-sm);
   background: none;
+  color: var(--paper-ink);
   font-size: var(--fs-14);
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.2;
   text-align: left;
   cursor: pointer;
 }
-.codex-item:hover {
-  background: rgba(140, 120, 255, 0.16);
+.codex-item > span:not(.codex-picture) {
+  order: 1;
+  min-width: 0;
 }
+.codex-item::before {
+  content: "";
+  order: 2;
+  flex: 1 1 var(--s-2);
+  min-width: var(--s-2);
+  height: 0;
+  border-bottom: max(2px, calc(2 * var(--u))) dotted rgba(29, 22, 66, 0.45);
+  transform: translateY(0.3em);
+}
+.codex-item::after {
+  content: counter(codex-page);
+  order: 3;
+  min-width: 1.5em;
+  color: var(--paper-ink-2);
+  font-family: var(--font-digits);
+  font-size: var(--fs-12);
+  font-style: normal;
+  font-weight: 700;
+  text-align: right;
+}
+/* Not read out: the number is decoration, the name is the name. */
+@supports (content: "a" / "b") {
+  .codex-item::after {
+    content: counter(codex-page) / "";
+  }
+}
+.codex-item:hover {
+  background: rgba(255, 207, 107, 0.4);
+  box-shadow: inset 0 0 0 max(1.5px, calc(2 * var(--u))) var(--c-accent);
+}
+/* The open page is marked the way a choice is marked everywhere: a mustard tag. */
 .codex-item[aria-current] {
-  background: rgba(140, 120, 255, 0.3);
-  box-shadow: inset 0 0 0 1px rgba(200, 180, 255, 0.6);
+  background: var(--c-accent);
+  box-shadow: inset 0 calc(-3 * var(--u)) 0 #d99a2b;
+}
+.codex-item[aria-current]::before {
+  border-color: rgba(29, 22, 66, 0.6);
+}
+.codex-item[aria-current]::after {
+  color: var(--paper-ink);
 }
 .ui-root[data-input="keys"] .codex-item:focus {
   outline-offset: -2px;
 }
+/* Each picture is a small print with an ink keyline. */
 .codex-item canvas {
   flex: none;
   width: calc(52 * var(--u) + 8px);
   height: auto;
-  border-radius: var(--r-sm);
+  border-radius: calc(2 * var(--u));
+  box-shadow: 0 0 0 var(--ink-rule) var(--paper-ink);
 }
 .codex-item[data-locked] {
-  color: var(--c-text-2);
-  font-weight: 500;
+  color: var(--paper-ink-2);
+  font-style: italic;
+  font-weight: 600;
 }
 
 /* The open page */
 .codex-page {
+  --page: var(--paper);
+  --plate-top: calc(14 * var(--u));
   display: flex;
   flex-direction: column;
   scroll-padding: var(--s-6);
+  /* Perforated down the binding edge, where it was torn from the pad. */
+  background:
+    radial-gradient(
+      circle at 0 50%,
+      var(--cover) calc(3 * var(--u)),
+      transparent calc(3 * var(--u) + 0.7px)
+    )
+    left top / calc(8 * var(--u)) calc(13 * var(--u)) repeat-y,
+    var(--page);
 }
 .codex-plate {
   position: relative;
   flex: none;
+  padding: var(--plate-top) var(--s-6) 0 var(--s-8);
 }
+/* The plate is a print, tipped in: the painting, an ink keyline, a white margin, and a strip of tape. */
 .codex-plate canvas {
   display: block;
   width: 100%;
-  height: calc(286 * var(--u));
+  height: calc(244 * var(--u));
+  padding: calc(6.5 * var(--u));
   object-fit: cover;
+  background: var(--paper-ink);
+  box-shadow:
+    inset 0 0 0 calc(5 * var(--u)) var(--sheet),
+    0 0 0 max(1px, var(--u)) rgba(29, 22, 66, 0.4),
+    calc(3 * var(--u)) calc(4 * var(--u)) 0 rgba(29, 22, 66, 0.14);
   animation: ui-fade var(--t-slow) ease-out;
-  -webkit-mask: linear-gradient(#000 72%, transparent);
-  mask: linear-gradient(#000 72%, transparent);
 }
+.codex-plate::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--plate-top) - 9 * var(--u));
+  left: calc(50% - 44 * var(--u));
+  width: calc(88 * var(--u));
+  height: calc(19 * var(--u));
+  background: rgba(255, 207, 107, 0.9);
+  /* Torn off the roll at both ends. */
+  clip-path: polygon(
+    0 0,
+    3% 17%,
+    0 33%,
+    3% 50%,
+    0 67%,
+    3% 83%,
+    0 100%,
+    100% 100%,
+    97% 83%,
+    100% 67%,
+    97% 50%,
+    100% 33%,
+    97% 17%,
+    100% 0
+  );
+  transform: rotate(-2deg);
+}
+/* Its name is on a label pasted over the lower corner. */
 .codex-caption {
   position: absolute;
-  right: var(--s-6);
-  bottom: 0;
-  left: var(--s-6);
-  text-shadow:
-    var(--shadow-text),
-    0 0 calc(18 * var(--u)) rgba(8, 4, 34, 0.95);
+  bottom: calc(-1 * var(--s-3));
+  left: calc(var(--s-8) + var(--s-4));
+  max-width: 74%;
+  padding: var(--s-1) var(--s-4) var(--s-2);
+  background: var(--sheet);
+  box-shadow:
+    0 0 0 var(--ink-rule) var(--paper-ink),
+    calc(3 * var(--u)) calc(4 * var(--u)) 0 rgba(29, 22, 66, 0.22);
+  transform: rotate(-1deg);
+  transform-origin: left bottom;
 }
 .codex-caption h3 {
   font-family: var(--font-display);
   font-size: var(--fs-28);
+  font-style: italic;
   font-weight: 800;
+  letter-spacing: -0.01em;
   line-height: 1.15;
 }
 .codex-caption p {
-  color: #ffd9c0;
+  color: var(--paper-ink-2);
   font-size: var(--fs-16);
   font-style: italic;
+  font-weight: 600;
 }
 .codex-text {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: var(--s-4) var(--s-6);
-  padding: var(--s-3) var(--s-6) 0;
+  gap: var(--s-3) var(--s-6);
+  padding: var(--s-5) var(--s-6) 0 var(--s-8);
 }
 .codex-body {
   font-size: var(--fs-14);
-  line-height: 1.5;
+  line-height: 1.46;
+}
+/* Printed in two colours, like the menu: ink, and a red initial. */
+.codex-body::first-letter {
+  float: left;
+  margin: 0.05em 0.02em 0 0;
+  color: var(--stamp-ink);
+  font-family: var(--font-display);
+  font-size: 3em;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 0.86;
 }
 .codex-page h4 {
   margin: 0 0 2px;
-  font-size: var(--fs-12);
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-size: var(--fs-14);
+  font-style: italic;
+  font-weight: 800;
 }
 .codex-page section p,
 .codex-real dd {
@@ -135,31 +295,35 @@
   line-height: 1.38;
 }
 .codex-side {
+  --box-pad: calc(6 * var(--u));
   display: grid;
   align-content: start;
   gap: var(--s-2);
 }
 .codex-side section {
-  padding: var(--s-2) var(--s-3);
-  border-radius: var(--r-md);
+  padding: var(--box-pad) var(--s-3);
 }
+/* How it plays: a ruled box under a ribbon, like the chapters of the index. */
 .codex-plays {
-  background: rgba(111, 242, 255, 0.1);
+  box-shadow: inset 0 0 0 var(--ink-rule) var(--paper-ink);
 }
 .codex-plays h4 {
-  color: #9ff6ff;
+  margin: calc(-1 * var(--box-pad)) calc(-1 * var(--s-3)) calc(5 * var(--u));
+  padding: calc(1 * var(--u)) var(--s-3) calc(2 * var(--u));
+  background: var(--paper-ink);
+  color: var(--c-accent);
 }
+/* Where we cheated: a confession in red pencil. */
 .codex-licence {
-  background: rgba(255, 179, 138, 0.1);
+  border: max(1.5px, calc(2 * var(--u))) dashed var(--stamp-ink);
 }
 .codex-licence h4 {
-  color: #ffc4a3;
+  color: var(--stamp-ink);
 }
 .codex-real {
   grid-column: 1 / -1;
-}
-.codex-real h4 {
-  color: #ffe08a;
+  padding-top: var(--s-2);
+  border-top: max(1.5px, calc(2 * var(--u))) dashed rgba(29, 22, 66, 0.4);
 }
 .codex-real dl {
   display: grid;
@@ -169,64 +333,133 @@
 }
 .codex-real dt {
   font-size: var(--fs-14);
-  font-weight: 700;
+  font-weight: 800;
 }
 .codex-real dd {
-  color: var(--c-text-2);
+  color: var(--paper-ink-2);
   font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+/* A page not yet visited: dull paper, a ghost of the print, a red stamp, and the sauce stain. */
+.codex-page:has(> .codex-locked) {
+  --page: var(--paper-dull);
+}
+.codex-item[data-locked] canvas {
+  opacity: 0.42;
+}
+.codex-page:has(> .codex-locked) .codex-plate canvas {
+  opacity: 0.4;
+}
+.codex-page:has(> .codex-locked) .codex-plate::before {
+  background: rgba(200, 190, 168, 0.92);
+}
+.codex-page:has(> .codex-locked) .codex-caption {
+  padding: var(--s-2) var(--s-4);
+  background: var(--paper);
+}
+.codex-page:has(> .codex-locked) .codex-caption h3 {
+  display: inline-block;
+  margin: var(--s-1) 0 var(--s-2);
+  padding: 0 var(--s-3) calc(2 * var(--u));
+  border: max(3px, calc(4.5 * var(--u))) double var(--stamp-ink);
+  border-radius: var(--r-sm);
+  color: var(--stamp-ink);
+  transform: rotate(-2.5deg);
 }
 .codex-locked {
-  padding: var(--s-6);
-  color: var(--c-text-2);
+  position: relative;
+  padding: var(--s-8) var(--s-6) var(--s-6) var(--s-8);
+  color: var(--paper-ink-2);
   font-size: var(--fs-16);
+  font-weight: 600;
 }
+.codex-locked::after {
+  content: "";
+  position: absolute;
+  top: calc(34 * var(--u));
+  left: 58%;
+  width: calc(128 * var(--u));
+  height: calc(96 * var(--u));
+  border-radius: 58% 42% 55% 45% / 48% 60% 40% 52%;
+  background: rgba(217, 154, 43, 0.4);
+  box-shadow:
+    inset 0 0 0 calc(2.5 * var(--u)) rgba(168, 106, 20, 0.32),
+    calc(92 * var(--u)) calc(-22 * var(--u)) 0 calc(-38 * var(--u)) rgba(217, 154, 43, 0.5),
+    calc(104 * var(--u)) calc(14 * var(--u)) 0 calc(-43 * var(--u)) rgba(217, 154, 43, 0.5),
+    calc(-78 * var(--u)) calc(40 * var(--u)) 0 calc(-41 * var(--u)) rgba(217, 154, 43, 0.5);
+  transform: rotate(-14deg);
+}
+
+/* The page turners stay in reach when a long page scrolls. They stand clear of the perforation. */
 .codex-page footer {
+  position: sticky;
+  bottom: 0;
   display: flex;
   justify-content: flex-end;
   gap: var(--s-3);
-  margin-top: auto;
-  padding: var(--s-3) var(--s-6) var(--s-4);
+  margin: auto 0 0 calc(5 * var(--u));
+  padding: var(--s-2) var(--s-6) var(--s-3);
+  background: var(--page);
 }
+/* Printed in solid ink, so they read on paper. */
 .codex-page footer .ui-btn {
   min-height: max(34px, calc(36 * var(--u)));
+  background: var(--paper-ink);
+  box-shadow: none;
+  color: var(--c-text);
   font-size: var(--fs-14);
+}
+.codex-page footer .ui-btn:hover {
+  background: #2f2468;
+  box-shadow: inset 0 0 0 max(1.5px, calc(2 * var(--u))) var(--c-accent);
 }
 .codex-page .codex-contents {
   display: none;
 }
+/* Close: an ink sticker on the corner of the page, with a fat cross. */
 .codex-close {
   position: absolute;
-  top: var(--s-3);
-  right: var(--s-4);
+  top: calc(var(--pad) + var(--s-2));
+  right: calc(var(--pad) + var(--s-2));
   display: grid;
   place-items: center;
   width: max(40px, calc(40 * var(--u)));
   aspect-ratio: 1;
   border: 0;
-  border-radius: 50%;
-  background: rgba(8, 4, 34, 0.75);
-  box-shadow: inset 0 0 0 1px var(--c-line);
+  border-radius: var(--r-md);
+  background: var(--paper-ink);
+  box-shadow: 0 0 0 calc(2.5 * var(--u)) var(--sheet);
   cursor: pointer;
+  transform: rotate(3deg);
 }
 .codex-close:hover {
-  background: rgba(60, 40, 130, 0.9);
+  background: var(--c-accent);
+  color: var(--paper-ink);
 }
 .codex-close svg {
-  width: 55%;
+  width: 76%;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2.4;
+  stroke-width: 3.8;
   stroke-linecap: round;
 }
 
 @media (max-width: 699px) {
   .codex-book {
+    --pad: 8px;
     grid-template-columns: minmax(0, 1fr);
     height: 100%;
   }
+  .codex-book::after {
+    right: var(--pad);
+    width: auto;
+  }
+  .codex-book[data-reading]::after {
+    display: none;
+  }
   .codex-list {
-    padding: 16px 14px;
-    box-shadow: none;
+    padding: 16px 14px calc(var(--tooth) + 16px);
   }
   .codex-list header {
     justify-content: start;
@@ -242,27 +475,31 @@
   .codex-book[data-reading] .codex-page {
     display: flex;
   }
+  .codex-plate {
+    padding: 16px 14px 0 20px;
+  }
   .codex-plate canvas {
-    height: 56vw;
+    height: 52vw;
   }
   .codex-caption {
-    right: 16px;
-    left: 16px;
+    left: 28px;
+    max-width: calc(100% - 44px);
   }
   .codex-text {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
-    padding: 12px 16px 0;
+    padding: 24px 14px 0 20px;
   }
   .codex-real dl {
     grid-auto-flow: row;
     gap: 10px;
   }
+  .codex-locked {
+    padding: 28px 14px 20px 20px;
+  }
   .codex-page footer {
-    position: sticky;
-    bottom: 0;
-    padding: 12px 16px;
-    background: linear-gradient(transparent, rgba(10, 6, 40, 0.96) 30%);
+    padding: 12px 14px 12px 15px;
+    border-top: 2px dashed rgba(29, 22, 66, 0.4);
   }
   .codex-page footer .ui-btn {
     flex: 1;

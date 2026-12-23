@@ -1,6 +1,6 @@
 import { Color } from 'three';
 import type { GameEvent, ResourceKind, SlingQuality } from '@/contracts';
-import { clamp } from '@/core/dmath';
+import { clamp, smoothstep } from '@/core/dmath';
 import { GAME_COLORS } from '../core/palettes';
 import { braking, formatGain, ICON, type TransitMarks } from './marks';
 import { Glyph } from './overlay/glyphs';
@@ -16,6 +16,9 @@ const TUNING = {
   boostSeconds: 0.4,
   /** A release of this much rapidity plays at full strength. Bigger ones grow on up to `most`. */
   fullGain: 0.3,
+  /** The best release a slow body offers plays like this gain or more, once it gives at least `worth`. */
+  bestGain: 0.27,
+  worth: 0.08,
   least: 0.55,
   most: 2,
   flash: { from: 0.75, life: 0.35, reach: 150 },
@@ -172,7 +175,9 @@ export class TransitEffects {
             });
           }
           const angle = Math.PI / 2 - e.bearing;
-          const strength = clamp(gain / TUNING.fullGain, TUNING.least, TUNING.most);
+          const share = power.best > 0 ? clamp(gain / power.best, 0, 1) : 0;
+          const felt = Math.max(gain, share * TUNING.bestGain * smoothstep(0, TUNING.worth, gain));
+          const strength = clamp(felt / TUNING.fullGain, TUNING.least, TUNING.most);
           this.spawn(EffectKind.Sling, x, y, color, s.life, s.reach * strength, {
             angle,
             count: Math.round(s.streaks * strength),

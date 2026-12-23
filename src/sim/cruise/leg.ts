@@ -11,7 +11,10 @@ export type Gap = LegLandmark['gap'];
 /** A leg whose hazards can all be asked for their drift. */
 export type Leg = LegSpec & { hazards: Hazard[] };
 
-/** What every tick asks of every hazard, packed for speed. Never changes, so copies of a state share it. */
+/**
+ * What every tick asks of every hazard, packed for speed. `create` builds it once and copies of a state share
+ * it, so a leg must not be edited, nor `s.leg` swapped for one with other hazards, after `create`.
+ */
 export interface HazardTable {
   /** Per hazard: start z, drift along z, and contact distance from its centre. */
   bounds: Float64Array;

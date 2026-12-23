@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TransitState } from '@/contracts';
 import { transit } from '@/sim';
+import { GAME_COLORS } from '../core/palettes';
 import { TransitMarks } from './marks';
 import { SpinPower } from './power';
-import { flyUntil, HOLD, launch, near, previewOf } from './shots/flights';
+import { flyUntil, HOLD, launch, near, previewOf, transitSim } from './shots/flights';
 import { StageFrame } from './stage';
 
-const { fxSunlike } = transit;
+const { fxDock, fxSunlike } = transit;
 const FRAME = 1 / 60;
 
 describe('TransitMarks', () => {
@@ -67,5 +68,41 @@ describe('TransitMarks', () => {
     const fresh = alpha();
     s.bodyBest![3] = 2 * Math.atanh(Math.hypot(at.vx, at.vy));
     expect(alpha()).toBeLessThan(0.6 * fresh);
+  });
+
+  it('points out an unused body to go to next, and never the one it holds', () => {
+    const s = launch(fxSunlike, near(fxSunlike, 2, 24, -1.9, 0.6, 1.2));
+    const f = new StageFrame(fxSunlike);
+    transitSim.step(s, HOLD);
+    f.update(s, s, 1);
+    const first = f.next;
+    expect(first).toBeGreaterThan(0);
+    expect(first).not.toBe(s.tBody);
+    s.bodyBest![first] = 0.2;
+    f.update(s, s, 1);
+    expect(f.next).not.toBe(first);
+  });
+
+  it('labels a dock and turns its speed limit green once the ship is slow enough', () => {
+    const spec = { ...fxDock, dock: { ...fxDock.dock!, maxRelBeta: 0.25 } };
+    const marks = new TransitMarks({ value: 0 });
+    const text = vi.spyOn(marks.glyphs, 'text');
+    const limit = (w: number, x: number) => {
+      const s = launch(spec, { x, y: 0, w, bearing: 0 });
+      const f = new StageFrame(spec);
+      f.update(s, s, 1);
+      Object.assign(f.view, { x, y: 0 });
+      text.mockClear();
+      marks.begin(f);
+      marks.draw(f, s, new SpinPower(), 0, null, new Float32Array(0), 0);
+      expect(text.mock.calls.map(([t]) => t)).toContain('DINER');
+      const [, tx, , , color] = text.mock.calls.find(([t]) => t === '<0.25')!;
+      expect(Math.abs(tx - x)).toBeLessThan(f.view.halfWidth);
+      return color;
+    };
+    expect(limit(1.2, 0)).toBe(GAME_COLORS.loss);
+    expect(limit(0.02, 0)).toBe(GAME_COLORS.gain);
+    // Out of sight: still inside the picture.
+    limit(1.2, 900);
   });
 });

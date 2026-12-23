@@ -200,6 +200,22 @@ export function makePlanet(rng: Rng, o: PlanetOpts): LooseBody {
   };
 }
 
+/** A dwarf planet or big asteroid. */
+export function makeAsteroid(rng: Rng, name: string, radius: number): LooseBody {
+  const t = TABLES.planet;
+  return {
+    ...NO_EXTRAS,
+    kind: 'asteroid',
+    name,
+    radius,
+    mass: t.rockyMass * radius,
+    collide: 'bounce',
+    damage: TABLES.damage.planet,
+    anchor: anchorFor('planet', radius),
+    visual: { type: 'asteroid', seed: rng.int(0, 0x7fffffff), tint: rng.pick(t.asteroidTints) },
+  };
+}
+
 /** Adds a moon inside the planet's anchor ring. Call it before sizeToPar, which also scales moons. */
 export function addMoon(d: Draft, rng: Rng, planet: BodySpec, index: number, a: number): BodySpec {
   const t = TABLES.planet;
@@ -435,6 +451,9 @@ export function placeOrbits(rng: Rng, o: OrbitSlots): number[] {
 /** Sum of rapidities the fastest bodies should offer for this stage. */
 export const gainTarget = (p: GenParams): number =>
   Math.max(TABLES.speed.leastTarget, TABLES.speed.gainShare * p.dwPar * p.node.boostFactor);
+/** The gain a player at par makes here. Chains are measured in it. */
+export const gainUnit = (p: GenParams): number =>
+  Math.max(TABLES.speed.leastTarget, p.dwPar * p.node.boostFactor);
 
 /**
  * Scales every orbital speed by one factor, so Kepler ratios survive, until the four fastest
