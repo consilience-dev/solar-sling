@@ -12,6 +12,7 @@ import {
 } from '../controls/input';
 import {
   buildCourse,
+  CORNER_AT,
   chooseCourse,
   clockFor,
   type Flight,
@@ -76,8 +77,8 @@ const TUNING = {
   sketch: '#sketch',
   /** Seconds between two looks at the way ahead. In mist one takes some milliseconds. */
   lookEvery: 0.15,
-  /** With ?corner in its address the page starts with the corner round a star, until all of it is drawn. */
-  corner: 'corner',
+  /** With one of these endings to its address the page starts with that course. */
+  courses: { '#corner': CORNER_AT } as Readonly<Record<string, number>>,
 };
 
 const ENGINE_TOAST: Record<Engine, string> = {
@@ -88,7 +89,7 @@ const ENGINE_TOAST: Record<Engine, string> = {
 const SKIM_TOAST = 'Belly skim. Dodge is back';
 const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
 const MIST_TOAST = 'Mist. It slows and steadies the ship, and fills the tank';
-const EMPTY_TOAST = 'Tank empty, reserve thrust. There is fuel in mist and in the blue wisps';
+const EMPTY_TOAST = 'Tank empty. The reactor alone gives a quarter thrust, up to 160';
 const EDGE_TOAST = 'Edge of the course. The current carries you back in';
 
 const share = (w: number): number => Math.tanh(w);
@@ -136,11 +137,10 @@ class Page {
   private readonly sound = new Sound();
   private readonly coach = new Coach();
   private readonly bothEngines = TUNING.bothEngines.includes(window.location.hash);
-  private readonly hasCorner = new URLSearchParams(window.location.search).has(TUNING.corner);
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
   /** A test pilot that flies in place of the hands, for checks and pictures. */
   private pilot: momentum.Pilot | null = null;
-  private seed = TUNING.firstSeed;
+  private seed = TUNING.courses[window.location.hash] ?? TUNING.firstSeed;
   private flight: Flight;
   private readonly prev: Flight;
   private readonly lock: RingLock;
@@ -229,7 +229,7 @@ class Page {
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
-    const course = chooseCourse(this.seed, this.settings.rocks, this.hasCorner);
+    const course = chooseCourse(this.seed, this.settings.rocks);
     const leg = buildCourse(course);
     this.tuning.gateW = ringWorth(leg);
     this.tuning.clock = clockFor(leg);
