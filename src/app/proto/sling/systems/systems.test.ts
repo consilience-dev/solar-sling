@@ -55,7 +55,7 @@ describe('systems of the slingshot prototype', () => {
     for (const b of systems.flatMap((s) => s.bodies)) {
       if (!b) continue;
       expect(b.value).toBeGreaterThanOrEqual(b.role === 'inner' ? 0.3 : 0.2);
-      expect(b.value).toBeLessThanOrEqual(b.role === 'inner' ? 0.35 : 0.25);
+      expect(b.value).toBeLessThanOrEqual({ inner: 0.35, start: 0.28 }[b.role as string] ?? 0.25);
     }
   });
 

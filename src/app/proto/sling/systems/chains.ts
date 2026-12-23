@@ -14,7 +14,6 @@ const TUNING = {
   outer: { angles: [-43, 3, 50], leans: [21, 21, 0], values: [0.2, 0.2, 0.25] },
   inner: { angles: [-34, 27], leans: [21, 0], values: [0.3, 0.35], closer: 18 },
   back: { angle: 192, lean: 21, closer: 20 },
-  startValue: 0.24,
   backValue: 0.2,
   ring: { outer: 48, inner: 43 },
   /** Seconds of system time at which a ship at an ordinary pace is there. */
@@ -27,6 +26,8 @@ export interface ChainPlan {
   /** Distances of the two chains from the star, su. */
   outer: number;
   inner: number;
+  /** What the first body pays. */
+  first: number;
   /** What the seven bodies are: start, outer chain, inner chain, the one on the empty side. */
   looks: ReadonlyArray<Place['look']>;
   /** Shifts a body along its circle, rad. */
@@ -45,7 +46,14 @@ const ARCS: Array<Place['arc']> = [
   undefined,
 ];
 
-export function twoChains({ radius, outer, inner, looks, nudge = () => 0 }: ChainPlan): Place[] {
+export function twoChains({
+  radius,
+  first,
+  outer,
+  inner,
+  looks,
+  nudge = () => 0,
+}: ChainPlan): Place[] {
   const t = TUNING;
   const wide = { r: outer, ring: t.ring.outer };
   const near = { ring: t.ring.inner };
@@ -54,7 +62,7 @@ export function twoChains({ radius, outer, inner, looks, nudge = () => 0 }: Chai
       ...wide,
       role: 'start',
       r: radius - t.start.fromRim,
-      value: t.startValue,
+      value: first,
       at: t.at.start,
       angle: t.start.angle * DEG,
       lean: t.start.lean * DEG,
