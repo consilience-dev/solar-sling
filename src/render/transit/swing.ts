@@ -29,10 +29,9 @@ export function swingWindow(
   const phi = atanh(hypot(body.vx, body.vy));
   const wound = (s as { windUp?: number }).windUp ?? 0;
   const a = s.tWRel - wound;
-  const gain = Math.min(a + phi, s.balance.run.maxW) - a;
   const swing = sinh(a) * sinh(phi);
-  if (gain > TUNING.minGain && swing > 1e-6) {
-    const w = a + gain * quality;
+  if (phi > TUNING.minGain && swing > 1e-6) {
+    const w = a + phi * quality;
     out.half = acos(clamp((cosh(w) - cosh(a) * cosh(phi)) / swing, -1, 1));
   }
   return out;

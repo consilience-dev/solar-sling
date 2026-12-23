@@ -241,12 +241,12 @@ describe('releasing', () => {
     expect(grade(0.7, 0)).toBe('good');
   });
 
-  it('grades a free turn around a body at rest as perfect, never bad', () => {
+  it('grades a free turn around a body at rest as ok, neither a feat nor bad', () => {
     for (let hold = 1; hold < 60; hold++) {
       const s = place(launch(arena(HANDLE)), 30, -10, 0.3, 0.77);
       fly(s, hold, HOLD);
-      expect(only(fly(s, 1, COAST), 'tetherRelease')[0]!.event.quality).toBe('perfect');
-      expect(s.perfects).toBe(1);
+      expect(only(fly(s, 1, COAST), 'tetherRelease')[0]!.event.quality).toBe('ok');
+      expect(s.perfects).toBe(0);
     }
   });
 
@@ -519,6 +519,55 @@ describe('reeling in', () => {
     expect(rapidityAround(held, s)).toBeCloseTo(held.tWRel, 9);
   });
 
+  it('a spent body still turns the ship for free, takes losses in full and always pays a boost', () => {
+    const swing = (best: number, input: TransitInput, quality: SlingQuality) => {
+      const { s } = grab(30, {}, Math.PI);
+      s.bodyBest[0] = best;
+      fly(s, 60, HOLD);
+      fly(s, 1, input);
+      for (let i = 0; i < 3000; i++) {
+        const trial = clone(s) as SimState;
+        const [out] = only(fly(trial, 1, COAST), 'tetherRelease');
+        if (out!.event.quality === quality) return { out: out!.event, s: trial };
+        fly(s, 1, HOLD);
+      }
+      throw new Error(`no ${quality} release`);
+    };
+    const fresh = swing(0, HOLD, 'perfect');
+    const { dw } = fresh.out;
+    expect(dw).toBeGreaterThan(0.3);
+    expect(fresh.s.perfects).toBe(1);
+    const spent = swing(9, HOLD, 'perfect');
+    expect(spent.out.dw).toBeCloseTo(0, 9);
+    expect(spent.out.bearing).toBeCloseTo(fresh.out.bearing, 9);
+    expect(spent.s.perfects).toBe(0);
+    // A better second try gets the difference.
+    expect(swing(0.1, HOLD, 'perfect').out.dw).toBeCloseTo(dw - 0.1, 9);
+    const boosted = swing(9, { ...HOLD, boost: true }, 'perfect');
+    expect(boosted.out.dw).toBeGreaterThanOrEqual(0.12);
+    const lost = grab(30, {}, 0).s;
+    lost.bodyBest[0] = 9;
+    fly(lost, 300, (q) => (q.w < q.tWIn - 0.1 ? COAST : HOLD));
+    expect(lost.w).toBeLessThan(0.7);
+  });
+
+  it('just holding on stops short of the heat, and reeling in by hand goes deeper', () => {
+    const hot = arena({ ...moving(0.3), heat: { radius: 20, rate: 0.4 } });
+    const hold = (input: TransitInput) => {
+      const s = place(launch(hot, 1, { ...FREE_LINE, heatMul: 0 }), 140, 0, 0, 0.8);
+      fly(s, 2000, input);
+      return s.tRadius;
+    };
+    expect(hold(HOLD)).toBeCloseTo(21, 9);
+    expect(hold(reelBy(0.5))).toBeCloseTo(5, 9);
+    // Grabbed inside the zone, the line keeps its length.
+    const inside = place(launch(hot, 1, { ...FREE_LINE, heatMul: 0 }), 112, 0, 0, 0.8);
+    fly(inside, 1, HOLD);
+    const { tRadius } = inside;
+    fly(inside, 200, HOLD);
+    expect(inside.tRadius).toBeCloseTo(tRadius, 12);
+  });
+
   it('an overheated line keeps no wind-up', () => {
     const { s, w0 } = grab(40, { maxTetherAngle: 9 });
     let held = clone(s) as SimState;
@@ -535,13 +584,12 @@ describe('reeling in', () => {
     expect(rapidityAround(held, after)).toBeCloseTo(w0, 9);
   });
 
-  it('dwEarned is the best swing of each body, however often they are swung around', () => {
+  it('every body pays its best swing once, however often it is swung around', () => {
     const one = arena(moving(0.3)).bodies[0]!;
     const other: BodySpec = { ...one, orbit: { ...one.orbit!, meanAnomaly0: Math.PI } };
     const s = launch(arena(moving(0.3), {}, [other]), 1, FREE_LINE);
-    const best = [0, 0];
     let last = 0;
-    let sum = 0;
+    let paid = 0;
     for (let i = 0; i < 200; i++) {
       const body = i % 2;
       // 30 out from the body, on the side away from the centre, flying against its motion.
@@ -554,14 +602,14 @@ describe('reeling in', () => {
       fly(s, 100 + ((i * 7) % 40), HOLD);
       expect(s.tBody).toBe(body);
       const [out] = only(fly(s, 1, COAST), 'tetherRelease');
-      best[body] = Math.max(best[body]!, out!.event.dw);
-      sum += Math.max(0, out!.event.dw);
+      paid += Math.max(0, out!.event.dw);
       expect(s.dwEarned).toBeGreaterThanOrEqual(last);
-      expect(s.dwEarned).toBeCloseTo(best[0]! + best[1]!, 12);
+      // All the speed gained so far is each body's best swing, and nothing on top.
+      expect(paid).toBeCloseTo(s.dwEarned, 9);
       expect(s.dwEarned).toBe(s.bodyBest[0]! + s.bodyBest[1]!);
       last = s.dwEarned;
     }
-    expect(sum).toBeGreaterThan(20 * s.dwEarned);
+    expect(s.dwEarned).toBeGreaterThan(0.3);
   });
 
   it('dwEarned counts gains that the speed limit cuts off, but never losses', () => {
@@ -569,7 +617,11 @@ describe('reeling in', () => {
     const flight = (windMul: number) => {
       const { s } = grab(48, { windMul }, Math.PI, 3.55);
       expect(s.tWRel).toBe(BALANCE.run.maxW);
-      fly(s, 400, HOLD);
+      const seen = preview();
+      while (s.tick < 400 || Math.abs(s.bearing - seen.bearingBest) > 0.2) {
+        fly(s, 1, HOLD);
+        releasePreview(s, seen);
+      }
       const { windUp } = s;
       const [out] = only(fly(s, 1, COAST), 'tetherRelease');
       expect(out!.event.quality).toBe('perfect');
