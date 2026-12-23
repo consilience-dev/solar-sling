@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CruisePolicy } from '@/contracts/bots';
 import { cruise } from '@/sim';
-import { createBlindPilot, fly } from './pilots';
+import { createBlindPilot, createLatePilot, fly } from './pilots';
 import { balance, cases, nameOf } from './testing';
 
 /** Hundreds of simulated flights take longer than the default limit on a busy machine. */
@@ -51,5 +51,21 @@ describe('flying the generated legs', () => {
     const hurt = flights.filter(({ end }) => end.damageTaken > 0).length / flights.length;
     console.log(`flying blind gets hurt on ${(hurt * 100).toFixed(0)}% of the routes`);
     expect(hurt).toBeGreaterThan(0.9);
+  });
+
+  it('costs an ordinary player some hull, more toward the core', { timeout: SLOW }, () => {
+    const flights = flyAll(() => createLatePilot(1, 0.3));
+    const lost = (isLate: boolean) => {
+      const group = flights.filter(({ c }) => c.tier >= 0.7 === isLate);
+      return group.reduce((sum, { end }) => sum + end.damageTaken, 0) / group.length;
+    };
+    const [early, late] = [lost(false), lost(true)];
+    console.log(
+      `an ordinary player loses ${early.toFixed(2)} and ${late.toFixed(2)} hull a flight`,
+    );
+    expect(early).toBeGreaterThan(0.1);
+    expect(early).toBeLessThan(0.7);
+    expect(late).toBeGreaterThan(0.3);
+    expect(late).toBeLessThan(1);
   });
 });

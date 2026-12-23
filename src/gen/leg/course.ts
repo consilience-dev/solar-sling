@@ -78,9 +78,10 @@ export class Course {
 
   /**
    * Places a hazard that is at `hazard`'s position when a par ship arrives, drifting with `drift`.
-   * Refuses when it would close a gap, hit another rock or sit on a pickup.
+   * Refuses when it would close a gap, hit another rock or sit on a pickup. Only a rock meant to fly
+   * through a gap names it as `crossing`.
    */
-  tryHazard(hazard: CruiseHazard, drift?: Vec3): boolean {
+  tryHazard(hazard: CruiseHazard, drift?: Vec3, crossing?: Gap): boolean {
     const { parW, balance } = this;
     const meeting = { x: hazard.x, y: hazard.y, z: hazard.z };
     const placed: CruiseHazard = { ...hazard };
@@ -95,7 +96,7 @@ export class Course {
     if (placed.z <= 0 || Math.abs(placed.x) > reach || Math.abs(placed.y) > reach) return false;
     const solid = isSolid(hazard);
     for (const { gap } of this.landmarks) {
-      if (clearanceTo(gap, placed, parW, balance) < gap.radius) return false;
+      if (gap !== crossing && clearanceTo(gap, placed, parW, balance) < gap.radius) return false;
     }
     if (solid) {
       for (const [i, other] of this.hazards.entries()) {

@@ -3,6 +3,7 @@ import type { CruiseHazard } from '@/contracts/cruise';
 import type { Vec3 } from '@/contracts/math';
 import { C_CU } from '@/contracts/units';
 import { cosh, exp, log, tanh } from '@/core/dmath';
+import { distance } from './lines';
 
 const TUNING = {
   /** Slowest ship that the gaps are kept clear for, as a share of the par rapidity. */
@@ -41,6 +42,10 @@ export function isDrifting(h: CruiseHazard): boolean {
 /** When a par ship reaches the plane at `z`, s. */
 export const meetTime = (z: number, parW: number, balance: BalanceConfig): number =>
   z / speedAt(parW, balance);
+
+/** When a par ship that flies to the start of a gap and then along it gets to `p` in it, s. */
+export const laneTime = (gap: { a: Vec3 }, p: Vec3, parW: number, balance: BalanceConfig): number =>
+  (distance({ x: 0, y: 0, z: 0 }, gap.a) + distance(gap.a, p)) / speedAt(parW, balance);
 
 /** When a par ship meets a hazard, s. `slope` is the length of its path per cu ahead. */
 export const meetTimeOf = (h: CruiseHazard, parW: number, balance: BalanceConfig, slope = 1) =>

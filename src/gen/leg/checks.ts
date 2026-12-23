@@ -1,10 +1,11 @@
 import type { BalanceConfig } from '@/contracts/balance';
 import type { CruiseHazard, LegSpec } from '@/contracts/cruise';
+import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { hypot } from '@/core/dmath';
 import { CROSSING, STAGES } from './build';
-import { clearanceTo, isSolid } from './course';
-import { isDrifting, meetTime, pacedSpeedAt, positionAt } from './drift';
-import { distance, distanceToSegment } from './lines';
+import { clearanceTo, type Gap, isSolid } from './course';
+import { isDrifting, laneTime, meetTime, pacedSpeedAt, positionAt, speedAt } from './drift';
+import { distance, distanceToSegment, mix } from './lines';
 import { longestQuiet, MAX_QUIET } from './rhythm';
 
 type Span = readonly [number, number];
@@ -14,7 +15,7 @@ const TUNING = {
   fuel: { range: [35, 115] as Span, wisp: 2, bloom: 15 },
   places: [2, 7] as Span,
   /** Hazards per 1,000 cu. */
-  density: [4.5, 15] as Span,
+  density: [4.5, 17] as Span,
   /** Length of the direct routes at par speed, s on the player's clock. */
   seconds: [22, 28] as Span,
   flybys: 2,
@@ -24,6 +25,8 @@ const TUNING = {
   guard: { reach: 140, least: 2 },
   /** Narrowest gap, in dodge distances. */
   gapDodges: 2.5,
+  /** Rocks that cross each gap: how many at least, longest time that one is in the way, s on the player's clock, and their largest reach as a share of a dodge. */
+  crossers: { least: 2, shut: 1.5, dodgeShare: 0.6 },
   /** Pickups are never closer to a rock than this when a par ship gets there, cu. */
   pickupRoom: 15,
   flybyDw: [0.05, 0.12] as Span,
@@ -122,13 +125,32 @@ function checkGaps(leg: LegSpec, balance: BalanceConfig, parW: number): string[]
     if (radius < narrowest - TUNING.epsilon) problems.push(`gap ${i} is too narrow`);
     const marks = wisps.filter((p) => distanceToSegment(lane.a, lane.b, p) < 1);
     if (marks.length < 2) problems.push(`gap ${i} is not marked`);
+    let crossers = 0;
     for (const [k, hazard] of leg.hazards.entries()) {
-      if (clearanceTo(lane, hazard, parW, balance) < radius - TUNING.epsilon) {
-        problems.push(`hazard ${k} closes gap ${i}`);
-      }
+      if (clearanceTo(lane, hazard, parW, balance) >= radius - TUNING.epsilon) continue;
+      if (!isFairCrosser(hazard, parW, balance)) problems.push(`hazard ${k} closes gap ${i}`);
+      else if (meetsPar(hazard, lane, parW, balance)) crossers += 1;
     }
+    if (crossers < TUNING.crossers.least) problems.push(`${crossers} rocks cross gap ${i}`);
   }
   return problems;
+}
+
+/** A rock may drift through a gap if one dodge clears it and it is soon gone. */
+function isFairCrosser(h: CruiseHazard, parW: number, balance: BalanceConfig): boolean {
+  if (h.kind !== 'debris' || !isDrifting(h)) return false;
+  const across = hypot(h.vx ?? 0, h.vy ?? 0);
+  const pace = pacedSpeedAt(parW, balance) / speedAt(parW, balance);
+  const { shut, dodgeShare } = TUNING.crossers;
+  const reach = h.radius + SHIP_RADIUS_CU;
+  return (2 * reach) / across / pace <= shut && reach <= balance.cruise.dodgeDistance * dodgeShare;
+}
+
+/** Whether a rock is in a gap just when a par ship flying down its middle gets there. */
+function meetsPar(h: CruiseHazard, lane: Gap, parW: number, balance: BalanceConfig): boolean {
+  const middle = mix(lane.a, lane.b, (h.z - lane.a.z) / (lane.b.z - lane.a.z));
+  const p = positionAt(h, laneTime(lane, middle, parW, balance));
+  return distance(p, middle) < lane.radius;
 }
 
 function checkOffer(leg: LegSpec, balance: BalanceConfig): string[] {

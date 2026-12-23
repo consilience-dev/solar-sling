@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { BalanceConfig } from '@/contracts/balance';
 import type { CruisePickup, LegSpec } from '@/contracts/cruise';
-import { FIELD } from './build';
-import { isDrifting, meetTime, positionAt, speedAt } from './drift';
+import { CROSSING, FIELD } from './build';
+import { isDrifting, meetTime, pacedSpeedAt, positionAt, speedAt } from './drift';
 import { layOut, problemsOf } from './generate';
 import { generateLeg, legChecks } from './index';
-import { distance, distanceToSegment, mix } from './lines';
+import { distance, distanceToSegment, mix, offset } from './lines';
 import { balance, cases, mapOf, nameOf, quantiles } from './testing';
 
 const spreadOf = (values: number[]): number => Math.max(...values) - Math.min(...values);
@@ -35,7 +35,7 @@ describe('generateLeg', () => {
     for (const { leg } of cases.slice(0, 40)) {
       for (const ch of JSON.stringify(leg)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
     }
-    expect(h >>> 0).toMatchInlineSnapshot(`756919467`);
+    expect(h >>> 0).toMatchInlineSnapshot(`1647853009`);
   });
 
   it('passes every rule', () => {
@@ -133,26 +133,67 @@ describe('generateLeg', () => {
     expect(share).toBeLessThan(0.6);
   });
 
-  it('keeps gaps open for ships from half to one and a half times par', () => {
+  it('has two rocks cross every gap while a par ship is in it, and never shuts one', () => {
     // Worked out here step by step, apart from the closed form that the generator uses.
+    const { dodgeDistance } = balance.cruise;
     for (const { leg, w, ...c } of cases.filter((_, i) => i % 4 === 0)) {
+      const name = `seed ${c.map.seed} node ${c.node}`;
       for (const { gap } of leg.landmarks!) {
         const a = { x: gap.ax, y: gap.ay, z: gap.az };
         const b = { x: gap.bx, y: gap.by, z: gap.bz };
         const start = distance({ x: 0, y: 0, z: 0 }, a);
+        const across = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => (k * Math.PI) / 4);
         for (const pace of [0.5, 0.75, 1, 1.25, 1.5]) {
           const speed = speedAt(w * pace, balance);
+          const crossers = new Set<number>();
           for (let f = 0; f <= 1; f += 0.02) {
             const t = (start + f * distance(a, b)) / speed;
             const ship = mix(a, b, f);
-            for (const h of leg.hazards) {
+            const near = leg.hazards.flatMap((h, i) => {
               const p = positionAt(h, t);
-              if (Math.abs(p.z - ship.z) > h.radius) continue;
+              if (Math.abs(p.z - ship.z) > h.radius) return [];
               const room = distanceToSegment(a, b, p) - h.radius;
-              expect(room, `seed ${c.map.seed} node ${c.node}`).toBeGreaterThan(gap.radius - 1e-6);
-            }
+              if (room >= gap.radius - 1e-6) return [];
+              // Only drifting rocks small enough for one dodge may be in here.
+              expect(h.kind === 'debris' && isDrifting(h), name).toBe(true);
+              expect(h.radius, name).toBeLessThan(dodgeDistance / 2 + 2);
+              crossers.add(i);
+              return [{ ...p, radius: h.radius }];
+            });
+            // There is always room beside them, wide enough for the ship many times over.
+            const ways = across.map((angle) => offset(ship, gap.radius * 0.7, angle));
+            const room = (p: typeof ship) =>
+              Math.min(...near.map((h) => distance(h, p) - h.radius));
+            expect(Math.max(...[ship, ...ways].map(room)), name).toBeGreaterThan(15);
           }
+          if (pace === 1) expect(crossers.size, name).toBeGreaterThanOrEqual(2);
         }
+      }
+    }
+  });
+
+  it('never puts the second gap of a route in line with the first', () => {
+    const { dodgeDistance } = balance.cruise;
+    for (const { leg, w, ...c } of cases) {
+      for (const d of leg.destinations) {
+        const crossed = leg
+          .landmarks!.filter((l) => {
+            const f = l.z / leg.length;
+            return Math.hypot(l.x - d.x * f, l.y - d.y * f) < l.radius * CROSSING;
+          })
+          .sort((p, q) => p.z - q.z);
+        const gaps = crossed.map(({ gap: g }) => {
+          const f = (g.az + g.bz) / 2 / leg.length;
+          return { x: (g.ax + g.bx) / 2 - d.x * f, y: (g.ay + g.by) / 2 - d.y * f, ...g };
+        });
+        const isTurn = gaps.some((p, i) =>
+          gaps.slice(i + 1).some((q) => {
+            const steps = Math.hypot(q.x - p.x, q.y - p.y) / dodgeDistance;
+            const seconds = (q.az - p.bz) / pacedSpeedAt(w, balance);
+            return steps >= 2 && steps <= 4 && seconds >= 2.5 && seconds <= 4;
+          }),
+        );
+        expect(isTurn, `seed ${c.map.seed} node ${c.node} to ${d.nodeId}`).toBe(true);
       }
     }
   });
@@ -290,14 +331,28 @@ describe('legChecks', () => {
       },
     ],
     [
-      'a rock that drifts into a gap',
+      'a rock too big to dodge that drifts into a gap',
       /closes gap 0/,
       (c) => {
         const { ax, ay, az, bx, by, bz, radius } = c.landmarks![0]!.gap;
         const [x, z] = [(ax + bx) / 2, (az + bz) / 2];
         // Starts well above the gap and falls into it about when ships come by.
         const t = z / 150;
-        c.hazards.push({ ...rock, x, y: (ay + by) / 2 + radius + 400, z, vy: -(radius + 400) / t });
+        c.hazards.push({
+          ...rock,
+          radius: 60,
+          x,
+          y: (ay + by) / 2 + radius + 400,
+          z,
+          vy: -(radius + 400) / t,
+        });
+      },
+    ],
+    [
+      'a gap that nothing crosses',
+      /0 rocks cross gap 0/,
+      (c) => {
+        c.hazards = c.hazards.filter((h) => !isDrifting(h));
       },
     ],
     [
