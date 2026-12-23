@@ -1,9 +1,10 @@
 /**
  * Certifies systems in bulk and reports how many are fair.
  *
- *   npm run certify -- [--archetype sunlike] [--count 20] [--tier 0.5] [--w 1.2] [--first 0]
+ *   npm run certify -- [--archetype sunlike] [--count 20] [--tier 0.5] [--w 1.2] [--first 0] [--fly 20]
  *
  * Without --tier the systems are spread over all tiers. Without --w each is entered at par rapidity.
+ * With --fly every passing system is flown that often by a careful beginner with shaky timing.
  * Uses the generators once they exist and the hand-made fixtures otherwise (or with --fixtures).
  * Systems that needed their fallback are drawn to out/certify/<archetype>-<seed>.svg.
  */
@@ -18,6 +19,7 @@ import {
   SystemSolver,
   type SystemSource,
 } from '../src/bots';
+import { shakyPilot } from '../src/bots/testing';
 import {
   ARCHETYPE_IDS,
   type ArchetypeId,
@@ -26,6 +28,7 @@ import {
   type MapNode,
   type SystemSpec,
 } from '../src/contracts';
+import { makeRng } from '../src/core/prng';
 import { TRANSIT_FIXTURES, transitSim } from '../src/sim/transit';
 
 const OUT = 'out/certify';
@@ -36,6 +39,7 @@ const { values } = parseArgs({
     first: { type: 'string', default: '0' },
     tier: { type: 'string' },
     w: { type: 'string' },
+    fly: { type: 'string', default: '0' },
     fixtures: { type: 'boolean', default: false },
   },
 });
@@ -113,6 +117,28 @@ function report(name: string, rows: Row[]): void {
     const some = [...new Set(ids)].slice(0, 4).join(', ');
     console.log(`    ${ids.length} rejected: ${cause} (${some})`);
   }
+}
+
+/** Share of flights that keep the promise of the certificate, at the timings it covers and in between. */
+function flyAll(rows: Row[], flights: number): void {
+  const tally = { corners: 0, cornersShort: 0, any: 0, anyShort: 0 };
+  for (const { certificate, spec, target } of rows) {
+    if (!certificate.ok || certificate.simple === null || spec.dock !== null) continue;
+    const gain = Math.min(target * BALANCE.par.simpleFactor, certificate.simpleWorstDw) - 1e-6;
+    const entry = { lane: certificate.simple.lane, w: certificate.wIn };
+    const fly = shakyPilot(new SystemSolver(spec, BALANCE.ship, BALANCE), entry, gain);
+    const rng = makeRng(spec.seed);
+    for (let i = 0; i < flights; i++) {
+      const corners = i % 2 === 0;
+      const { state, stuck } = fly(rng, corners);
+      const short = stuck || state.damageTaken > 0 || state.w - entry.w < gain;
+      tally[corners ? 'corners' : 'any']++;
+      if (short) tally[corners ? 'cornersShort' : 'anyShort']++;
+    }
+  }
+  const { corners, cornersShort, any, anyShort } = tally;
+  console.log(`    flown: ${cornersShort} of ${corners} short at -80, 0, +80 ms`);
+  console.log(`    flown: ${anyShort} of ${any} short at any timing in between`);
 }
 
 /** The system at t = 0 with the ace line, for a look at what went wrong. */
@@ -208,5 +234,6 @@ if (gen === null) {
       );
     }
     report(archetype, rows);
+    if (Number(values.fly) > 0) flyAll(rows, Number(values.fly));
   }
 }

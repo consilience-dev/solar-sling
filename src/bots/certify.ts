@@ -19,7 +19,7 @@ const TUNING = {
 export interface SolvedCertificate extends Certificate {
   ace: SolvedPlan | null;
   simple: SolvedPlan | null;
-  /** Gain of `simple` under the worst timing errors tried. */
+  /** The lowest gain that the simple strategy is left with under any timing error tried. */
   simpleWorstDw: number;
 }
 
@@ -83,11 +83,12 @@ export function* certifySteps(
   // A layout that has failed already is not worth the slower search.
   let simple: SimplePlan | null = null;
   if (reasons.length === 0) {
-    simple = yield* solver.simpleSteps(entry, par.simpleJitterMs);
-    const within = `with timing off by up to ${par.simpleJitterMs} ms`;
-    if (simple === null) reasons.push(`no simple plan survives ${within}`);
-    else if (simple.worstDw < simpleNeed - TUNING.gainSlack) {
-      reasons.push(`simple gain ${show(simple.worstDw)} ${within} is below ${show(simpleNeed)}`);
+    simple = yield* solver.simpleSteps(entry, par.simpleJitterMs, {
+      need: docking ? 0 : simpleNeed - TUNING.gainSlack,
+    });
+    if (simple === null) {
+      const goal = docking ? 'docks' : `gains ${show(simpleNeed)}`;
+      reasons.push(`no simple plan ${goal} with timing off by up to ${par.simpleJitterMs} ms`);
     }
   }
 

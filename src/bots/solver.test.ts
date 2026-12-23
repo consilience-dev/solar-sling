@@ -5,7 +5,7 @@ import { TAU } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { TRANSIT_FIXTURES, transitSim } from '@/sim/transit';
 import { bearingOf, blankShip, copyShip, End, FlightModel, rapidity } from './model';
-import { acceptable, drain, PlanSearch } from './search';
+import { acceptable, PlanSearch } from './search';
 import {
   findAce,
   findSimple,
@@ -17,7 +17,7 @@ import {
   type SolvedPlan,
   SystemSolver,
 } from './solver';
-import { SimpleStrategy } from './strategy';
+import { shakyPilot } from './testing';
 
 /** Searches take seconds, more on a busy machine. */
 vi.setConfig({ testTimeout: 60_000 });
@@ -181,12 +181,20 @@ describe('against brute force on a star and one planet', () => {
 
 describe('simple plans', () => {
   it('keep to a few swings and a little fuel, and never promise more than exact timing gives', () => {
-    for (const name of ['fxSunlike', 'fxBinary', 'fxEmpty'] as const) {
+    for (const name of ['fxSunlike', 'fxBinary', 'fxFlare'] as const) {
       const found = findSimple(spec(name), ENTRY, STATS, BALANCE, BALANCE.par.simpleJitterMs)!;
       expect(found.plan.slings.length).toBeLessThanOrEqual(BALANCE.par.simpleMaxSwings);
       expect(found.worstDw).toBeLessThanOrEqual(found.plan.dw + 1e-9);
       expect(replay(spec(name), ENTRY.w, found.plan).w).toBe(found.plan.wOut);
     }
+  });
+
+  it('do not exist where there is nothing to gain, unless nothing is asked', () => {
+    const { simpleJitterMs } = BALANCE.par;
+    const empty = spec('fxEmpty');
+    expect(findSimple(empty, ENTRY, STATS, BALANCE, simpleJitterMs)).toBeNull();
+    const coast = findSimple(empty, ENTRY, STATS, BALANCE, simpleJitterMs, { need: -1e-9 })!;
+    expect(coast.plan.slings).toEqual([]);
   });
 
   it('find the safe swing around a fast planet, although most releases fly off backward', () => {
@@ -213,58 +221,31 @@ describe('simple plans', () => {
   });
 
   it('survive 200 flights with random timing errors, each swing aimed after seeing the last', () => {
-    const { par, transit, run } = BALANCE;
-    const system = spec('fxSunlike');
-    const solver = new SystemSolver(system, STATS, BALANCE);
-    const promise = solver.simple(ENTRY, par.simpleJitterMs)!.worstDw;
-    const jitter = Math.ceil((par.simpleJitterMs / 1000) * TICK_HZ);
-    const fuelPerTick = (transit.steerFuelPerSecond * STATS.fuelUseMul) / TICK_HZ;
-    const goal = { ...solver.goal, exitBearings: [0], exitWindow: run.maxExitBearing };
-    const strategy = new SimpleStrategy(solver.model, { goal, jitter, fuelPerTick });
-    const first = drain(
-      strategy.choose(
-        solver.model.shipFrom(solver.launch(ENTRY), blankShip()),
-        par.simpleMaxSwings,
-        par.simpleMaxFuel,
-      ),
-    )!;
+    const { par, run } = BALANCE;
+    const gain = par.simpleFactor * spec('fxSunlike').dwPar;
     const rng = makeRng(77);
-    const input = { ...NO_INPUT };
-    const gains: number[] = [];
-    for (let trial = 0; trial < 200; trial++) {
-      const s = solver.launch(ENTRY);
-      let fuel = par.simpleMaxFuel;
-      let swings = par.simpleMaxSwings;
-      let move = first;
-      for (;;) {
-        const turnEnd = s.tick + (move.turn?.ticks ?? 0);
-        fuel -= (move.turn?.ticks ?? 0) * fuelPerTick;
-        const press = (move.swing?.press ?? Infinity) + rng.int(-jitter, jitter);
-        const release = (move.swing?.release ?? Infinity) + rng.int(-jitter, jitter);
-        while (s.outcome === null && s.tick + 1 < release) {
-          const tick = s.tick + 1;
-          input.steer = tick <= turnEnd ? move.turn!.steer : 0;
-          input.anchor = tick >= press;
-          transitSim.step(s, input);
-        }
-        input.anchor = false;
-        if (s.outcome === null) transitSim.step(s, input);
-        if (s.outcome !== null || move.swing === null) break;
-        swings--;
-        move = drain(
-          strategy.choose(solver.model.shipFrom(s, blankShip()), Math.max(0, swings), fuel),
-        )!;
-        expect(move, `trial ${trial} is stuck`).not.toBeNull();
+    let flights = 0;
+    let short = 0;
+    for (const name of ['fxSunlike', 'fxBinary', 'fxFlare', 'fxEccentric'] as const) {
+      const solver = new SystemSolver(spec(name), STATS, BALANCE);
+      expect(solver.simple(ENTRY, par.simpleJitterMs)!.worstDw, name).toBeGreaterThanOrEqual(gain);
+      const fly = shakyPilot(solver, ENTRY, gain);
+      for (let trial = 0; trial < 50; trial++) {
+        // Half of the flights use the largest errors or none, for which the promise is exact.
+        const corners = trial % 2 === 0;
+        const { state, stuck } = fly(rng, corners);
+        const label = `${name} trial ${trial}`;
+        flights++;
+        const ok = !stuck && state.w - ENTRY.w >= gain - 1e-9;
+        if (!ok) short++;
+        if (corners) expect(ok, label).toBe(true);
+        expect(state.damageTaken, label).toBe(0);
+        if (!stuck) expect(Math.abs(state.exitBearing), label).toBeLessThan(run.maxExitBearing);
       }
-      expect(s.outcome, `trial ${trial}`).toBe('exited');
-      expect(s.damageTaken, `trial ${trial}`).toBe(0);
-      expect(Math.abs(s.exitBearing), `trial ${trial}`).toBeLessThanOrEqual(run.maxExitBearing);
-      gains.push(s.w - ENTRY.w);
     }
-    gains.sort((a, b) => a - b);
-    // The promise is made from the corners of the timing error, so flights in between may differ a little.
-    expect(gains[0]).toBeGreaterThan(promise - 0.01);
-    expect(gains[gains.length / 2]).toBeGreaterThan(promise);
+    expect(flights).toBe(200);
+    // In between the promise is only nearly exact.
+    expect(short).toBeLessThanOrEqual(2);
   });
 });
 
