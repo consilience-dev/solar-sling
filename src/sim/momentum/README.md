@@ -1,10 +1,12 @@
 # sim/momentum
 
-The model of the momentum flight prototype (`docs`: FB3 section 4). It has private types and stands beside
-`sim/cruise`, which it may replace once the prototype is approved.
+A front with the names of the prototype, for the page, the view, the generators and the ghosts. What is behind it
+lives in `sim/flight` (the ship), `sim/map` (the world) and `sim/modes/ring-race` (the rules and the test pilots).
+Nothing new goes in here, and it goes once they have moved over. The tests of the whole are still here. How the
+parts work together:
 
-- `types.ts`: state, course, input, events and tuning. Axes are x right, y up, z along the course, in cu.
-- `step.ts`: `createFlight(leg, entryW, tuning)` and `stepFlight(s, input, dt)`. There are two speeds. The
+- Axes are x right, y up, z along the course, in cu.
+- `createFlight(leg, entryW, tuning)` and `stepFlight(s, input, dt)`. There are two speeds. The
   velocity (`vx`, `vy`, `vz`) is how the ship moves among rings and rocks: a free vector with no drag, so it can
   stop, turn round and go back. The cruise rapidity `w` belongs to the stream that carries them all; only rings
   and hits change it, and nothing in the movement reads it.
@@ -14,7 +16,7 @@ The model of the momentum flight prototype (`docs`: FB3 section 4). It has priva
 - A course may bring its own `bounds` and `par`. With a par, rings taken soon after each other form a chain and
   are worth more (`ringChain`); without one every ring is worth `gateW`.
 - The two engines (`rocket`, `drive`) only turn the ship and set `s.push`. Everything after that is shared.
-- The dodge (`step.ts`, stage 1 of the design, without the flip): one press spends the one charge. With a
+- The dodge (stage 1 of the design, without the flip): one press spends the one charge. With a
   direction held, pitch and yaw plus roll in the ship's own axes, it is a dodge: it takes the
   speed against it away up to `dodgeCut`, then adds `dodgeKick`. With none held, or roll held against the stick,
   it is a stall: after `stallDelay` it takes away up to `stallCut` of the speed in every direction, and swallows
@@ -32,8 +34,8 @@ The model of the momentum flight prototype (`docs`: FB3 section 4). It has priva
 - Gas may move: with a `flow` along the line of its tube, or round the middle of a `disc`. The ship is pulled toward moving with it.
   `leg.pulls` are heavy things. A rock with a `shove` is solid for good and throws the ship off. The stall and
   the dodge measure against the course, not the gas, and the course goes on pushing during a stall. Only
-  `ceiling` limits what it does, not `topSpeed`. `world.ts` holds all this without knowing the ship.
-- `leg.plates` are solid hulls with a live face, flat or bent (`plates.ts`). Its field holds a ship that shows it its
+  `ceiling` limits what it does, not `topSpeed`.
+- `leg.plates` are solid hulls with a live face, flat or bent. Its field holds a ship that shows it its
   underside near `height`, pushes it on along its way, and pays one skim a plate. `s.gliding` says on which.
 - `predictPath(s, seconds)` flies a copy ahead with hands off, for the marker. `handsOffPilot` does so for a course.
 - A ring with `isBonus` pays like any other, but the star of the rings and the pilots do without it.

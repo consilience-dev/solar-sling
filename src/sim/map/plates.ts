@@ -1,5 +1,6 @@
 import { atan2, clamp, cos, PI, sin } from '@/core/dmath';
-import type { Dir, FlightPickup, FlightPlate } from './types';
+import type { Dir, Point } from '../flight/index';
+import type { Plate } from './types';
 
 /** Plates and their field, as functions of their data, a place and a velocity. Nothing here knows of a flight. */
 
@@ -20,7 +21,7 @@ export interface PlateSpot {
   isOver: boolean;
 }
 
-export function spotOn(plate: FlightPlate, at: Readonly<FlightPickup>): PlateSpot {
+export function spotOn(plate: Plate, at: Readonly<Point>): PlateSpot {
   const { normal: n, along: a, length, width, bend } = plate;
   const d: Dir = [at.x - plate.x, at.y - plate.y, at.z - plate.z];
   const out = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
@@ -58,7 +59,7 @@ export interface FieldTuning {
  * its underside to the plate. `isLine`: the ship flies along the plate, and is pushed on for it.
  */
 export function fieldAt(
-  { field }: FlightPlate,
+  { field }: Plate,
   { height, normal: n, isOver }: PlateSpot,
   up: Readonly<Dir>,
   v: Readonly<Dir>,

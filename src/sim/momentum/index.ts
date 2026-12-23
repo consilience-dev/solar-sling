@@ -1,27 +1,20 @@
+/**
+ * A front for the page, the view, the generators and the ghosts, with the names of the prototype. What is behind it
+ * lives in `sim/flight`, `sim/map` and `sim/modes/ring-race`. Nothing new goes in here.
+ */
+
+export {
+  fieldAt,
+  flowAt,
+  type Gas,
+  gasAt,
+  type PathPoint,
+  type PlateSpot,
+  predictPath,
+  spotOn,
+  thicknessAt,
+} from '../map/index';
 export { makeLeg } from './course';
-export {
-  carefulPilot,
-  casualPilot,
-  type FirstTool,
-  firstTimer,
-  handsOffPilot,
-  idle,
-  type Pilot,
-  straightPilot,
-} from './pilots';
-export { type PlateSpot, spotOn } from './plates';
-export { type PathPoint, predictPath } from './predict';
-export {
-  createFlight,
-  FLIGHT_TUNING,
-  type Flight,
-  flightStars,
-  MIST,
-  parOf,
-  RULES_VERSION,
-  rockAt,
-  STEADY_FLIGHT,
-  stepFlight,
-} from './step';
+export * from './pilots';
+export * from './step';
 export * from './types';
-export { flowAt, type Gas, gasAt, thicknessAt } from './world';

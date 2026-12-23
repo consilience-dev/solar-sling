@@ -14,6 +14,7 @@ import {
   type FlightLeg,
   type FlightPlate,
   type FlightTuning,
+  fieldAt,
   firstTimer,
   flightStars,
   flowAt,
@@ -31,7 +32,6 @@ import {
   straightPilot,
   thicknessAt,
 } from './index';
-import { fieldAt } from './plates';
 
 const DT = 1 / 120;
 const COAST: FlightInput = {

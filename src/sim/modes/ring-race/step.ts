@@ -1,0 +1,213 @@
+import {
+  addCharges,
+  type Dir,
+  giveDodge,
+  type Point,
+  SHIP_TUNING,
+  type ShipEvent,
+  type ShipInput,
+  STEP_SECONDS,
+} from '../../flight/index';
+import {
+  createVisitor,
+  crossTargets,
+  flyMap,
+  isThrough,
+  MAP_TUNING,
+  type MapEvent,
+} from '../../map/index';
+import type { Race, RaceCourse, RaceEvent, RaceOutcome, RaceTuning } from './types';
+
+/**
+ * Raise it with every change to how a flight goes, or to the starting values, since runs recorded before then no
+ * longer fly the same. The test of the stored run fails when it has to be raised.
+ */
+export const RULES_VERSION = 3;
+
+export const RACE_TUNING: Readonly<RaceTuning> = {
+  ...SHIP_TUNING,
+  ...MAP_TUNING,
+  gateReset: false,
+  skimW: 0.01,
+  skimBoosts: 0,
+  hitW: 0.1,
+  gateW: 0.15,
+  ringChain: true,
+  chainW: 0.06,
+  chainStep: 0.01,
+  chainShare: 0.7,
+  clock: 120,
+};
+
+const TUNING = {
+  hull: 4,
+  maxW: 5,
+  /** Par of a course that names none, against crossing it straight at the speed that ships enter with. */
+  parShare: 1.25,
+  /** The ship never falls below this share of its entry rapidity. */
+  floorShare: 0.5,
+};
+
+/** `tuning` is kept, not copied, so whoever owns it can change it while the ship flies. */
+export function createRace(
+  leg: RaceCourse,
+  entryW: number,
+  tuning: RaceTuning = { ...RACE_TUNING },
+): Race {
+  return {
+    ...createVisitor(leg, tuning),
+    leg,
+    tuning,
+    events: [],
+    w: entryW,
+    entryW,
+    topW: entryW,
+    hull: TUNING.hull,
+    hits: 0,
+    flipResets: 0,
+    gateResets: 0,
+    skims: 0,
+    nearMisses: 0,
+    gates: 0,
+    chain: 0,
+    chainLeft: 0,
+    longestChain: 0,
+    secondsLeft: tuning.clock,
+    towed: false,
+    outcome: null,
+  };
+}
+
+/** Seconds to beat for a star. */
+export function parOf({ leg, tuning }: Race): number {
+  return leg.par ?? (TUNING.parShare * leg.length) / tuning.entrySpeed;
+}
+
+/** Arrived unhurt, through every ring, and inside par. A towed ship earns none. */
+export function raceStars(s: Race): [unhurt: boolean, gates: boolean, inPar: boolean] {
+  if (s.outcome !== 'arrived' || s.towed) return [false, false, false];
+  return [
+    s.hits === 0,
+    s.leg.gates.every((g, i) => g.isBonus || s.gateTaken[i] === 1),
+    s.seconds <= parOf(s),
+  ];
+}
+
+/** Advances the race by `dt` real seconds. Call it with a fixed, small step, such as 1/120. */
+export function stepRace(s: Race, input: ShipInput, dt = STEP_SECONDS): void {
+  s.events.length = 0;
+  if (s.outcome !== null) return;
+  const tell = (event: ShipEvent | MapEvent) => judge(s, event);
+  const from: Dir = flyMap(s, input, tell, dt);
+  s.secondsLeft = Math.max(0, s.tuning.clock - s.seconds);
+  drainChain(s, dt);
+  crossTargets(s, from, tell);
+  if (s.hull <= 0) finish(s, 'wrecked', 'wreck');
+  else if (isThrough(s, from, s.leg.destination)) finish(s, 'arrived', 'arrive');
+  else if (s.secondsLeft <= 0) tow(s);
+}
+
+/** What a skim was of, and where the ship was. */
+type Skimmed = Point & ({ index: number } | { plate: number });
+
+type Of<Type> = Extract<MapEvent, { type: Type }>;
+
+/** What an event of the ship or the map means in a race. */
+function judge(s: Race, event: ShipEvent | MapEvent): void {
+  if (event.type === 'surface') hit(s, event);
+  else if (event.type === 'pass') pass(s, event);
+  else if (event.type === 'glide') glide(s, event);
+  else if (event.type === 'target') takeRing(s, event.index);
+  else s.events.push(event);
+}
+
+/** The clock never ends a flight in a dead end: the ship is towed to the gate. */
+function tow(s: Race): void {
+  s.towed = true;
+  s.hull = Math.max(1, s.hull - 1);
+  finish(s, 'arrived', 'miss');
+}
+
+function finish(s: Race, outcome: RaceOutcome, type: RaceEvent['type']): void {
+  s.outcome = outcome;
+  s.events.push({ type, x: s.x, y: s.y, z: s.z });
+}
+
+function addRapidity(s: Race, dw: number): void {
+  s.w = Math.min(TUNING.maxW, Math.max(s.entryW * TUNING.floorShare, s.w + dw));
+  s.topW = Math.max(s.topW, s.w);
+}
+
+/** Running into something costs hull and cruise speed. */
+function hit(s: Race, event: Of<'surface'>): void {
+  s.hull -= 1;
+  s.hits += 1;
+  addRapidity(s, -s.tuning.hitW);
+  s.events.push({ ...event, type: 'hit' });
+}
+
+/** A close pass pays, but only with the underside to the rock. */
+function pass(s: Race, { index, isBelly, x, y, z }: Of<'pass'>): void {
+  if (isBelly) {
+    paySkim(s, { index, x, y, z });
+    return;
+  }
+  s.nearMisses += 1;
+  s.events.push({ type: 'nearMiss', index, x, y, z });
+}
+
+function glide(s: Race, { plate, x, y, z }: Of<'glide'>): void {
+  paySkim(s, { plate, x, y, z });
+}
+
+function paySkim(s: Race, what: Skimmed): void {
+  const { skimW, skimBoosts, maxCharges } = s.tuning;
+  s.skims += 1;
+  addRapidity(s, skimW);
+  s.events.push({ type: 'skim', gain: skimW, ...what });
+  if (recharge(s, 'skim', what)) s.flipResets += 1;
+  else if (skimBoosts > 0 && s.boostCharges < maxCharges) {
+    addCharges(s, skimBoosts);
+    s.events.push({ type: 'skimBoost', ...what });
+  }
+}
+
+/** Gives the charge of the dodge back, and says whether it was missing. */
+function recharge(
+  s: Race,
+  cause: 'gate' | 'skim',
+  what: { index: number } | { plate: number },
+): boolean {
+  if (!giveDodge(s)) return false;
+  s.events.push({ type: 'flipReset', cause, ...what, x: s.x, y: s.y, z: s.z });
+  return true;
+}
+
+function drainChain(s: Race, dt: number): void {
+  if (s.chain === 0) return;
+  s.chainLeft = Math.max(0, s.chainLeft - dt);
+  if (s.chainLeft > 0) return;
+  if (s.chain > 1) s.events.push({ type: 'chainBreak', chain: s.chain });
+  s.chain = 0;
+}
+
+/** Counts a ring into the chain, and returns the rapidity it is worth. */
+function growChain(s: Race): number {
+  const { ringChain, chainW, chainStep, chainShare, gateW } = s.tuning;
+  const { par, gates } = s.leg;
+  if (!ringChain || par === undefined) return gateW;
+  s.chain += 1;
+  s.chainLeft = (chainShare * par) / (gates.filter((g) => !g.isBonus).length + 1);
+  s.longestChain = Math.max(s.longestChain, s.chain);
+  return chainW + chainStep * (s.chain - 1);
+}
+
+function takeRing(s: Race, index: number): void {
+  const { x, y, z } = s.leg.gates[index]!;
+  s.gates += 1;
+  const gain = growChain(s);
+  addRapidity(s, gain);
+  s.events.push({ type: 'gate', index, gain, x, y, z });
+  if (s.chain > 1) s.events.push({ type: 'chainGrow', chain: s.chain, x, y, z });
+  if (s.tuning.gateReset && recharge(s, 'gate', { index })) s.gateResets += 1;
+}
