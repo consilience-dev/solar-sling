@@ -53,8 +53,8 @@ void main() {
   outColor.rgb += live * band * (1.0 - a) * mix(vec3(0.75, 0.16, 0.02), vec3(1.0, 0.62, 0.20), smoothstep(-1.0, 1.0, x)) * 0.75;
 #else
   vec2 dir = vLocal / max(r, 1e-3);
-  float tongues = ridgedFbm(vec2(off * 7.0 + vArc.w, r * 0.05 - uSimTime * 0.5), 3);
-  float plasma = fbm(domainWarp(vLocal * 0.13 - dir * uSimTime * 1.5 + vArc.w, 0.6, 2), 3);
+  float tongues = ridgedFbm(vec2(off * 7.0 + vArc.w, r * 0.05 - uSimTime * 0.5), OCTAVES(3));
+  float plasma = fbm(domainWarp(vLocal * 0.13 - dir * uSimTime * 1.5 + vArc.w, 0.6, 2), OCTAVES(3));
   // Hot front, then a ragged wake that cools as it falls behind.
   float behind = max(-d, 0.0);
   float wake = exp(-behind / 26.0) * step(d, halfThick) * inside(vMore.x - r, px);

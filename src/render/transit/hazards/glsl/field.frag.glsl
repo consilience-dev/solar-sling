@@ -30,7 +30,7 @@ float windStreaks(float r, float angle) {
 
 void main() {
   float px = fwidth(vLocal.x);
-  float r = length(vLocal);
+  float r = max(length(vLocal), 1e-3);
   float angle = atan(vLocal.y, vLocal.x);
   float outer = vFrame.w;
   float area = inside(r - outer, px) * inside(vFrame.z - r, px);
@@ -52,7 +52,7 @@ void main() {
 #else
   if (vArc.z < 0.5) {
     float push = 1.0 - r / outer;
-    float gusts = 0.05 * fbm(vec3(vLocal / r * 5.0, r * 0.03 - uSimTime * 0.9), 3);
+    float gusts = 0.05 * fbm(vec3(vLocal / r * 5.0, r * 0.03 - uSimTime * 0.9), OCTAVES(3));
     outColor = vec4(WIND * area * (windStreaks(r, angle) * (0.12 + 0.95 * push) + gusts * push), 0.0);
   } else if (vArc.z < 1.5) {
     float width = outer - vFrame.z;
@@ -62,8 +62,8 @@ void main() {
     vec2 dir = rotate2(vParams.y * (1.1 * log(max(r, 1.0)) - uSimTime * 0.05)) * vLocal / max(r, 1e-3);
     vec3 q = vec3(dir * (2.5 + 0.012 * outer), r * 0.055) + vArc.w;
     vec3 warped = domainWarp(q, 0.45, 2);
-    float cloud = fbm(warped * 1.5, 4);
-    float ribbons = ridgedFbm(warped * 1.1 + 7.0, 3);
+    float cloud = fbm(warped * 1.5, OCTAVES(4));
+    float ribbons = ridgedFbm(warped * 1.1 + 7.0, OCTAVES(3));
     float dust = area * soft * vParams.x * smoothstep(0.28, 0.72, cloud + 0.2 * (ribbons - 0.4));
     vec3 color = mix(uDust, uDustLight * 0.55, ribbons * ribbons * cloud);
     float cover = clamp(0.85 * dust, 0.0, 0.85);
@@ -78,7 +78,7 @@ void main() {
     outColor = vec4(WELL * ring * fade * (0.03 + 0.6 * sqrt(pull)), 0.0);
   } else {
     float wave = 2.0 * angle + TAU * r / vParams.y + vParams.x;
-    float grain = fbm(vec3(vLocal * 0.03, uSimTime * 0.1), 3);
+    float grain = fbm(vec3(vLocal * 0.03, uSimTime * 0.1), OCTAVES(3));
     float height = 0.5 + 0.5 * cos(wave);
     // A sharp front with finer echoes beside it.
     float crest = pow(height, 14.0) + 0.45 * pow(height, 3.0) * pow(0.5 + 0.5 * cos(wave * 7.0), 3.0);

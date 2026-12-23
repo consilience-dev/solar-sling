@@ -8,7 +8,7 @@ const vec3 SPIN = vec3(0.50, 0.38, 1.0);
 
 void main() {
   float px = fwidth(vLocal.x);
-  float r = length(vLocal);
+  float r = max(length(vLocal), 1e-3);
   float angle = atan(vLocal.y, vLocal.x);
   float outer = vFrame.w;
   float area = inside(r - outer, px) * inside(vFrame.z - r, px);
@@ -19,6 +19,7 @@ void main() {
     float shimmer = snoise(vec3(vLocal / r * 7.0, uSimTime * 0.9 - r * 0.05));
 #ifdef OVERLAY
     float rim = stroke(r - outer, 2.2 + 1.4 * near, px) * (0.72 + 0.28 * shimmer);
+    rim *= mix(0.3, 1.0, smoothstep(2.5, 5.0, shipDistance())); // lets the saucer show
     float teeth = floor(TAU * outer / 4.0 + 0.5);
     float depth = (outer - r) / 3.2;
     float ticks = area * step(depth, 1.0) * dashes(angle / TAU * teeth, 0.34) * (1.0 - depth);
@@ -27,7 +28,7 @@ void main() {
 #else
     // Hot air: wavering tongues, thicker toward the surface.
     vec2 q = vLocal / r * (2.2 + r * 0.09);
-    float haze = fbm(domainWarp(vec3(q, r * 0.06 - uSimTime * 0.55), 0.5, 2), 3);
+    float haze = fbm(domainWarp(vec3(q, r * 0.06 - uSimTime * 0.55), 0.5, 2), OCTAVES(3));
     float glow = area * (0.10 + 0.75 * share * share) * (0.35 + 1.3 * haze * haze * 2.0);
     glow += 0.35 * area * exp(-(outer - r) / 2.0);
     glow *= 1.0 + 0.9 * near;

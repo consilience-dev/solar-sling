@@ -25,7 +25,7 @@ void main() {
   float run = r * 0.03 - uSimTime * 1.5;
   float s = off / vArc.y;
   float knots = smoothstep(0.45, 0.95, 0.5 + 0.5 * snoise(vec2(run, vArc.w)));
-  float strands = ridgedFbm(vec2(run * 1.4, s * 1.5 + vArc.w + 0.35 * sin(run * 2.0)), 4);
+  float strands = ridgedFbm(vec2(run * 1.4, s * 1.5 + vArc.w + 0.35 * sin(run * 2.0)), OCTAVES(4));
   float spine = exp(-s * s * 7.0);
   float light = area * (0.16 + 0.95 * strands * strands * (1.0 - 0.6 * across) + spine * (0.5 + mix(1.3, 0.6, uCalm) * knots));
   light *= mix(1.6, 0.5, sqrt(along));

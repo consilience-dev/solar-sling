@@ -2,6 +2,8 @@
 // Output is premultiplied: alpha 0 adds light, alpha 1 covers.
 #include <common>
 #include <noise>
+/** Noise detail. Lower quality tiers drop the finest octaves. */
+#define OCTAVES(n) max(n - DROPPED_OCTAVES, 2)
 in vec2 vLocal;
 flat in vec4 vFrame;
 flat in vec4 vArc;

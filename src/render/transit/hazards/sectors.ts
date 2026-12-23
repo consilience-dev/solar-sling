@@ -22,6 +22,7 @@ import vert from './glsl/sector.vert.glsl?raw';
 const TUNING = {
   /** Under every other gameplay mark. */
   overlayOrder: 5,
+  droppedOctaves: { low: 2, medium: 1, high: 0, ultra: 0 },
 };
 const ATTRIBUTES = ['iFrame', 'iArc', 'iParams', 'iMore'] as const;
 const FLOATS = 4;
@@ -70,6 +71,7 @@ export class SectorBatch {
       );
     });
     geometry.instanceCount = 0;
+    const DROPPED_OCTAVES = TUNING.droppedOctaves[ctx.quality.tier];
     ctx.registerChunk('transit-hazard', common);
     for (const pass of options.passes) {
       const overlay = pass === 'overlay';
@@ -78,7 +80,7 @@ export class SectorBatch {
         glslVersion: GLSL3,
         vertexShader: vert,
         fragmentShader: ctx.glsl(options.frag),
-        defines: overlay ? { OVERLAY: '' } : {},
+        defines: overlay ? { DROPPED_OCTAVES, OVERLAY: '' } : { DROPPED_OCTAVES },
         uniforms: {
           ...options.uniforms,
           uPad: { value: options.pad },

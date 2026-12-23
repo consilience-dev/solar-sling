@@ -37,7 +37,7 @@ void main() {
   // Bright clumps race outward past long fine threads of light.
   float run = r * 0.04 - uSimTime * 2.6;
   float knots = smoothstep(0.3, 0.95, snoise(vec2(run, vArc.w)) * 0.5 + 0.5);
-  float threads = ridgedFbm(vec2(run * 0.5, s * 2.6 + vArc.w), 3);
+  float threads = ridgedFbm(vec2(run * 0.5, s * 2.6 + vArc.w), OCTAVES(3));
   float spine = exp(-s * s * 9.0);
   float body = 0.22 + 0.55 * threads * threads * (1.0 - 0.5 * across);
   body += spine * (0.8 + mix(1.7, 0.7, uCalm) * knots);

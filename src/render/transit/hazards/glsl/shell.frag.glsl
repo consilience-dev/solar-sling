@@ -23,8 +23,8 @@ void main() {
 #else
   // Filaments drift with the shell: sample along the ring direction, not in fixed space.
   vec2 q = dir * (6.0 + 0.02 * vParams.x) + vArc.w;
-  float strands = ridgedFbm(domainWarp(vec3(q, d * 0.11), 0.35, 2), 4);
-  float mist = fbm(vec3(q * 1.7, d * 0.07 + uSimTime * 0.05), 3);
+  float strands = ridgedFbm(domainWarp(vec3(q, d * 0.11), 0.35, 2), OCTAVES(4));
+  float mist = fbm(vec3(q * 1.7, d * 0.07 + uSimTime * 0.05), OCTAVES(3));
   float x = d / halfThick;
   float behind = exp(-max(-d - halfThick, 0.0) / 14.0) * step(d, halfThick);
   float glow = band * (0.35 + 1.9 * strands * strands) * (0.6 + 0.8 * smoothstep(-1.0, 0.9, x));

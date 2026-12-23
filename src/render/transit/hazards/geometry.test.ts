@@ -138,6 +138,26 @@ describe('drawn hazards and the sim agree', () => {
     });
   });
 
+  it('jets', () => {
+    const spec = transit.fxJet;
+    const jets = spec.hazards.filter((h) => h.kind === 'jet');
+    const rng = makeRng(6);
+    agree(400, () => {
+      const h = rng.pick(jets);
+      const [t, d, angle] = [rng.range(0, 60), rng.range(12, 350), h.angle + rng.range(-0.3, 0.3)];
+      const calm = tick({ ...spec, hazards: [] }, h.body, t, d, angle);
+      const s = tick(spec, h.body, t, d, angle);
+      const at = polar(s, h.body);
+      const drawn = jets.some(
+        (j) =>
+          at.d >= j.innerRadius &&
+          at.d <= j.length &&
+          Math.abs(wrapPi(at.psi - j.angle)) <= j.halfWidth,
+      );
+      return { hit: s.px !== calm.px || s.py !== calm.py, drawn };
+    });
+  });
+
   it('gravitational waves push outward on the drawn crests', () => {
     const spec = transit.fxRipples;
     const f = spec.fields.find((k) => k.kind === 'gwave') as Extract<FieldSpec, { kind: 'gwave' }>;
