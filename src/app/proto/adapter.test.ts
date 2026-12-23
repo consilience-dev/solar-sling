@@ -3,6 +3,7 @@ import { ghosts, momentum } from '@/sim';
 import { noHands } from '../controls/input';
 import {
   buildCourse,
+  CORNER_AT,
   chooseCourse,
   clockFor,
   courseFor,
@@ -28,9 +29,9 @@ describe('courses', () => {
     expect(courses[4]!.gates[0]).not.toEqual(courses[5]!.gates[0]);
   });
 
-  it('start with the corner round a star where that is offered, and move the others back', () => {
-    expect(courseFor(1, 1, true).pulls?.length).toBeGreaterThan(0);
-    expect(courseFor(2, 1, true)).toEqual(courseFor(1, 1));
+  it('have the corner round a star among them, and go on after it', () => {
+    expect(courseFor(CORNER_AT, 1).pulls?.length).toBeGreaterThan(0);
+    expect(courseFor(CORNER_AT + 1, 1).gates[0]).not.toEqual(courseFor(CORNER_AT - 1, 1).gates[0]);
   });
 
   it('give about the same speed in all, however many rings they have', () => {

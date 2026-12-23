@@ -19,7 +19,7 @@ import { CruiseSolids } from '../cruise/solids';
 import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { StreamBanks } from './banks';
-import { type CameraMode, type CameraValues, FlightCamera, type RoofRule } from './camera';
+import { type CameraMode, type CameraValues, FlightCamera, type UpRule } from './camera';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
 import { FlightHud } from './hud';
@@ -39,7 +39,7 @@ type FlightState = momentum.FlightState;
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
-export type { CameraMode, CameraValues, RoofRule };
+export type { CameraMode, CameraValues, UpRule };
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -66,8 +66,8 @@ export interface FlightView extends SceneSource {
   look(x: number, y: number): void;
   /** Any of `CAMERA_VALUES`, within `CAMERA_RANGES`. */
   setCameraValues(values: Partial<CameraValues>): void;
-  /** How the view's up follows the ship's roof, for each camera. */
-  setRoofRules(rules: Readonly<Record<CameraMode, RoofRule>>): void;
+  /** What the view's up follows, for each camera. */
+  setRoofRules(rules: Readonly<Record<CameraMode, UpRule>>): void;
   /** The stream rushing by, far out at its edge. */
   setEdgeRush(on: boolean): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */

@@ -37,7 +37,8 @@ export interface Held {
   x: number;
   y: number;
   roll: number;
-  thrust: boolean;
+  /** How hard, 0 to 1: a trigger gives its travel, a key or a button all of it. */
+  thrust: number;
   boost: boolean;
   dodge: boolean;
 }
@@ -60,7 +61,8 @@ export interface Hands {
   dirX: number;
   dirY: number;
   dirZ: number;
-  thrust: boolean;
+  /** How hard, 0 to 1: a trigger gives its travel, a key or a button all of it. */
+  thrust: number;
   boost: boolean;
   dodge: boolean;
   engine: Engine;
@@ -73,7 +75,7 @@ export const noHands = (): Hands => ({
   dirX: 0,
   dirY: 0,
   dirZ: 0,
-  thrust: false,
+  thrust: 0,
   boost: false,
   dodge: false,
   engine: 'rocket',
@@ -83,7 +85,7 @@ export const nothingHeld = (): Held => ({
   x: 0,
   y: 0,
   roll: 0,
-  thrust: false,
+  thrust: 0,
   boost: false,
   dodge: false,
 });
@@ -134,7 +136,7 @@ export function heldFromKeys(
   out.x = (any(down, keys.right) ? 1 : 0) - (any(down, keys.left) ? 1 : 0);
   out.y = (any(down, keys.up) ? 1 : 0) - (any(down, keys.down) ? 1 : 0);
   out.roll = (any(down, keys.rollRight) ? 1 : 0) - (any(down, keys.rollLeft) ? 1 : 0);
-  out.thrust = any(down, keys.thrust);
+  out.thrust = any(down, keys.thrust) ? 1 : 0;
   out.boost = any(down, keys.boost);
   out.dodge = any(down, keys.dodge);
   return out;

@@ -247,6 +247,40 @@ describe('cameras', () => {
     expect(turnedSky('never', 2).sky).toBeLessThan(0.1);
   });
 
+  it('looks along the course of a ship that flies exactly tail first', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    const pose = flying(at(0, 141, -141));
+    run(chase, pose, at(0, 0, -90000), 1);
+    pose.velocity.set(0, 0, 200);
+    run(chase, pose, at(0, 0, -90000), 3);
+    expect(look(cam).z).toBeGreaterThan(0.99);
+  });
+
+  it('keeps the band of the galaxy level through a roll, and past straight up without a jump', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    chase.roof.free = 'galaxy';
+    const pose = flying(at(0, 0, -200));
+    pose.up.set(1, 0, 0);
+    run(chase, pose, at(0, 0, -90000), 1);
+    expect(top(cam).y).toBeGreaterThan(0.99);
+    let last = top(cam);
+    const seconds = 3;
+    // Half a loop, at whose end the ship flies back the way it came.
+    for (let i = 1; i <= seconds * 60; i++) {
+      const a = (Math.PI * i) / (seconds * 60);
+      pose.velocity.set(0, 200 * Math.sin(a), -200 * Math.cos(a));
+      run(chase, pose, at(0, 0, -90000), 1 / 60);
+      expect(top(cam).angleTo(last)).toBeLessThan(0.1);
+      last = top(cam);
+    }
+    run(chase, pose, at(0, 0, -90000), 3);
+    expect(top(cam).y).toBeGreaterThan(0.99);
+  });
+
   it('twists to the roof on a change of camera without a jump, where only the new camera follows it', () => {
     const cam = camera();
     const chase = new FlightCamera(cam);

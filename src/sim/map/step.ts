@@ -1,0 +1,324 @@
+import { cos, hypot, lerp, PI, sin, TAU } from '@/core/dmath';
+import {
+  addCharges,
+  addFuel,
+  createShip,
+  type Dir,
+  moveShip,
+  type Point,
+  pushShip,
+  type ShipEvent,
+  type ShipInput,
+  STEP_SECONDS,
+  shoveShip,
+  steerShip,
+  type Tell,
+  throwShip,
+} from '../flight/index';
+import type { MapEvent, MapTuning, Mist, Rock, Target, Visitor, WorldMap } from './types';
+import { addPull, dragToward, gasAt } from './world';
+
+export const MAP_TUNING: Readonly<MapTuning> = {
+  wispFuel: 6,
+  hitShove: 50,
+  invulnSeconds: 1,
+  skimMargin: 15,
+  skimCone: 45,
+  skimSpeed: 60,
+  wispReach: 14,
+  orbReach: 20,
+  softWall: 550,
+  endWall: 300,
+};
+
+const TUNING = {
+  /** Pull back inside the soft wall, cu/s²: at the wall, and from `wallDepth` cu beyond it. */
+  wallPull: [150, 300],
+  wallDepth: 200,
+  /** It lets go of a ship that comes back in at this speed, cu/s, so that nobody is thrown across the leg. */
+  wallReturn: 60,
+};
+
+/** What a ship is on a map before it has touched anything. */
+export function createVisitor(leg: WorldMap, tuning: Visitor['tuning']): Visitor {
+  return {
+    ...createShip(tuning),
+    leg,
+    tuning,
+    t: 0,
+    bellyNear: false,
+    mist: 0,
+    invuln: 0,
+    wispTaken: new Uint8Array(leg.wisps.length),
+    orbTaken: new Uint8Array(leg.orbs.length),
+    gateTaken: new Uint8Array(leg.gates.length),
+    rockHit: new Uint8Array(leg.rocks.length),
+    skimmed: new Uint8Array(leg.rocks.length),
+    wisps: 0,
+    orbs: 0,
+  };
+}
+
+/**
+ * One step of a ship on its map: the pilot, the pushes of the world, the way, and what the ship meets on it.
+ * Returns where the step began. The targets are left to `crossTargets`, so that a mode can act before them.
+ */
+export function flyMap(
+  s: Visitor,
+  input: ShipInput,
+  tell: Tell<ShipEvent | MapEvent>,
+  dt = STEP_SECONDS,
+): Dir {
+  s.invuln = Math.max(0, s.invuln - dt);
+  steerShip(s, input, tell, dt);
+  pullIn(s, dt);
+  drift(s, dt, tell);
+  const from: Dir = [s.x, s.y, s.z];
+  moveShip(s, tell, dt);
+  s.t = s.seconds;
+  touchRocks(s, from, s.t - dt, tell);
+  s.bellyNear = isBellyNear(s);
+  collect(s, tell);
+  return from;
+}
+
+/** Takes every target that the last step, which began at `from`, went through. */
+export function crossTargets(s: Visitor, from: Readonly<Dir>, tell: Tell<MapEvent>): void {
+  s.leg.gates.forEach((gate, index) => {
+    if (s.gateTaken[index] === 1 || !isThrough(s, from, gate)) return;
+    s.gateTaken[index] = 1;
+    tell({ type: 'target', index, x: gate.x, y: gate.y, z: gate.z });
+  });
+}
+
+/** Past the soft wall, or beyond either end, a current carries the ship back in, harmlessly. */
+function pullIn(s: Visitor, dt: number): void {
+  const { bounds, length } = s.leg;
+  if (bounds) {
+    s.vx += backIn(s.x, s.vx, bounds.x, dt);
+    s.vy += backIn(s.y, s.vy, bounds.y, dt);
+    s.vz += backIn(s.z, s.vz, bounds.z, dt);
+    return;
+  }
+  const { softWall, endWall } = s.tuning;
+  const out = hypot(s.x, s.y);
+  if (out > softWall) {
+    const x = s.x / out;
+    const y = s.y / out;
+    const change = current(out - softWall, s.vx * x + s.vy * y, dt);
+    s.vx -= x * change;
+    s.vy -= y * change;
+  }
+  s.vz += backIn(s.z, s.vz, [-endWall, length + endWall], dt);
+}
+
+function backIn(at: number, v: number, [from, to]: readonly [number, number], dt: number): number {
+  return current(from - at, -v, dt) - current(at - to, v, dt);
+}
+
+/** How much the current changes a velocity in a step, `past` cu beyond an edge and moving `outward`. */
+function current(past: number, outward: number, dt: number): number {
+  if (past <= 0) return 0;
+  const [atWall, most] = TUNING.wallPull as [number, number];
+  const pull = lerp(atWall, most, Math.min(1, past / TUNING.wallDepth)) * dt;
+  return Math.max(0, Math.min(pull, outward + TUNING.wallReturn));
+}
+
+/** Gas and heavy things push the ship whatever it does, also while it hangs. */
+function drift(s: Visitor, dt: number, tell: Tell<MapEvent>): void {
+  const { mist, pulls } = s.leg;
+  if (mist) soak(s, mist, dt, tell);
+  if (!pulls) return;
+  const force: Dir = [0, 0, 0];
+  for (const pull of pulls) addPull(pull, s, force);
+  pushShip(s, (v) => {
+    for (let i = 0; i < 3; i++) v[i] = v[i]! + force[i]! * dt;
+  });
+}
+
+/** The mist pulls the ship toward its own velocity, and feeds it. */
+function soak(s: Visitor, mist: readonly Mist[], dt: number, tell: Tell<MapEvent>): void {
+  const wasIn = s.mist > 0;
+  const gas = gasAt(mist, s);
+  s.mist = gas?.thick ?? 0;
+  if (wasIn !== s.mist > 0) {
+    tell({ type: wasIn ? 'mistOut' : 'mistIn', x: s.x, y: s.y, z: s.z });
+  }
+  if (!gas) return;
+  pushShip(s, (v) => dragToward(v, gas, dt));
+  addFuel(s, gas.fuel * gas.thick * dt);
+}
+
+/** Where a rock is at a time. `out` is filled and returned. */
+export function rockAt({ x, y, z, vx, vy, vz, swing }: Rock, t: number, out: Dir): Dir {
+  out[0] = x + vx * t;
+  out[1] = y + vy * t;
+  out[2] = z + vz * t;
+  if (!swing) return out;
+  const turn = (TAU * t) / swing.seconds;
+  const a = sin(turn);
+  const b = cos(turn);
+  out[0] += swing.ax * a + swing.bx * b;
+  out[1] += swing.ay * a + swing.by * b;
+  out[2] += swing.az * a + swing.bz * b;
+  return out;
+}
+
+const was: Dir = [0, 0, 0];
+const is: Dir = [0, 0, 0];
+
+/** Swept over the step and relative to each rock, so nothing passes through anything. */
+function touchRocks(s: Visitor, [px, py, pz]: Dir, before: number, tell: Tell<MapEvent>): void {
+  const { rocks } = s.leg;
+  const { skimMargin, skimSpeed } = s.tuning;
+  const slowest = skimSpeed * (s.t - before);
+  for (let i = 0; i < rocks.length; i++) {
+    if (s.rockHit[i] === 1) continue;
+    const rock = rocks[i]!;
+    const reach = rock.radius + s.tuning.radius;
+    rockAt(rock, before, was);
+    rockAt(rock, s.t, is);
+    const az = pz - was[2];
+    const dz = s.z - is[2] - az;
+    if (Math.abs(az) > reach + skimMargin + Math.abs(dz)) continue;
+    const ax = px - was[0];
+    const ay = py - was[1];
+    const dx = s.x - is[0] - ax;
+    const dy = s.y - is[1] - ay;
+    const moved = dx * dx + dy * dy + dz * dz;
+    const along = -(ax * dx + ay * dy + az * dz) / (moved || 1);
+    const f = Math.min(1, Math.max(0, along));
+    const x = ax + dx * f;
+    const y = ay + dy * f;
+    const z = az + dz * f;
+    const gap = Math.sqrt(x * x + y * y + z * z) - reach;
+    // A ship that a star has just thrown starts on its surface, on its way out.
+    if (gap <= 0 && rock.shove !== undefined && along <= 0) continue;
+    if (gap <= 0) {
+      touch(s, i, x, y, z, tell);
+    } else if (
+      gap <= skimMargin &&
+      along <= 1 &&
+      s.skimmed[i] === 0 &&
+      moved >= slowest * slowest
+    ) {
+      // It is past its closest point.
+      s.skimmed[i] = 1;
+      if (s.invuln > 0) continue;
+      const isBelly = isBellyTo(s, x, y, z);
+      tell({ type: 'pass', index: i, isBelly, x: s.x, y: s.y, z: s.z });
+    }
+  }
+}
+
+/** The underside of the ship faces a rock that it sees the ship at (x, y, z) from. */
+function isBellyTo({ up, tuning }: Visitor, x: number, y: number, z: number): boolean {
+  const above = x * up[0] + y * up[1] + z * up[2];
+  return above >= cos((tuning.skimCone * PI) / 180) * Math.sqrt(x * x + y * y + z * z);
+}
+
+function isBellyNear(s: Visitor): boolean {
+  const { rocks } = s.leg;
+  for (let i = 0; i < rocks.length; i++) {
+    const rock = rocks[i]!;
+    const reach = rock.radius + s.tuning.radius + 2 * s.tuning.skimMargin;
+    if (s.rockHit[i] === 1 || s.skimmed[i] === 1) continue;
+    rockAt(rock, s.t, is);
+    const z = s.z - is[2];
+    if (z > reach || z < -reach) continue;
+    const x = s.x - is[0];
+    const y = s.y - is[1];
+    if (x * x + y * y + z * z <= reach * reach && isBellyTo(s, x, y, z)) return true;
+  }
+  return false;
+}
+
+/** A rock shoves the ship off and gives way, a star throws it clear. (x, y, z) is the ship, seen from the rock. */
+function touch(
+  s: Visitor,
+  index: number,
+  x: number,
+  y: number,
+  z: number,
+  tell: Tell<MapEvent>,
+): void {
+  const rock = s.leg.rocks[index]!;
+  const off = Math.sqrt(x * x + y * y + z * z);
+  // From its very middle any way is out.
+  const way: Dir = off > 0 ? [x / off, y / off, z / off] : [0, 1, 0];
+  if (rock.shove !== undefined) {
+    const [rx, ry, rz] = rockAt(rock, s.t, [0, 0, 0]);
+    const reach = rock.radius + s.tuning.radius;
+    const surface = { x: rx + way[0] * reach, y: ry + way[1] * reach, z: rz + way[2] * reach };
+    throwShip(s, surface, way, rock.shove);
+  }
+  if (!strike(s)) return;
+  if (rock.shove === undefined) {
+    s.rockHit[index] = 1;
+    const { hitShove } = s.tuning;
+    shoveShip(s, [way[0] * hitShove, way[1] * hitShove, way[2] * hitShove]);
+  }
+  tell({ type: 'surface', index, x: s.x, y: s.y, z: s.z });
+}
+
+/** False while the ship is safe from harm. Afterwards it is so for a while. */
+function strike(s: Visitor): boolean {
+  if (s.invuln > 0 || s.dodgeSafe > 0) return false;
+  s.invuln = s.tuning.invulnSeconds;
+  return true;
+}
+
+function collect(s: Visitor, tell: Tell<MapEvent>): void {
+  const { wispFuel, wispReach, orbReach } = s.tuning;
+  const wisps = takeNear(s, 'wisp', s.leg.wisps, s.wispTaken, wispReach, tell);
+  s.wisps += wisps;
+  addFuel(s, wisps * wispFuel);
+  const orbs = takeNear(s, 'orb', s.leg.orbs, s.orbTaken, orbReach, tell);
+  s.orbs += orbs;
+  addCharges(s, orbs);
+}
+
+/** Takes every pickup within reach and returns how many. */
+function takeNear(
+  s: Visitor,
+  type: 'wisp' | 'orb',
+  pickups: Point[],
+  taken: Uint8Array,
+  reach: number,
+  tell: Tell<MapEvent>,
+): number {
+  let count = 0;
+  for (let i = 0; i < pickups.length; i++) {
+    const { x, y, z } = pickups[i]!;
+    const dz = s.z - z;
+    if (dz > reach || dz < -reach || taken[i] === 1) continue;
+    const dx = s.x - x;
+    const dy = s.y - y;
+    if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+    taken[i] = 1;
+    count += 1;
+    tell({ type, index: i, x, y, z });
+  }
+  return count;
+}
+
+const ALONG: Readonly<Dir> = [0, 0, 1];
+
+/** The last step went through the disc of a ring, from either side. */
+export function isThrough(s: Readonly<Point>, from: Readonly<Dir>, ring: Target): boolean {
+  const [nx, ny, nz] = ring.normal ?? ALONG;
+  const ax = from[0] - ring.x;
+  const ay = from[1] - ring.y;
+  const az = from[2] - ring.z;
+  const bx = s.x - ring.x;
+  const by = s.y - ring.y;
+  const bz = s.z - ring.z;
+  const a = ax * nx + ay * ny + az * nz;
+  const b = bx * nx + by * ny + bz * nz;
+  if (a < 0 === b < 0) return false;
+  const f = a / (a - b);
+  const x = lerp(ax, bx, f);
+  const y = lerp(ay, by, f);
+  const z = lerp(az, bz, f);
+  return x * x + y * y + z * z <= ring.radius * ring.radius;
+}

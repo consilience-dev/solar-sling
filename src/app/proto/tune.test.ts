@@ -152,8 +152,8 @@ describe('settings', () => {
   });
 
   it('keep a rule for the up of each camera, and take over the one that was for both', () => {
-    expect(cleanSettings({ ringRoof: 'never', freeRoof: 'always' })).toMatchObject({
-      ringRoof: 'never',
+    expect(cleanSettings({ ringRoof: 'galaxy', freeRoof: 'always' })).toMatchObject({
+      ringRoof: 'galaxy',
       freeRoof: 'always',
     });
     expect(cleanSettings({ roof: 'never' })).toMatchObject({

@@ -1,15 +1,24 @@
 import { clamp, lerp } from '@/core/dmath';
-import type { Dir, FlightDisc, FlightMist, FlightPickup, FlightPull } from './types';
+import type { Dir, Point } from '../flight/index';
+import type { Disc, Mist, Pull } from './types';
 
 /**
  * What a course does to anything in it, as functions of its data and a place alone. Nothing here knows of a ship,
  * its engine or the score, so it can move into a map layer as it is.
  */
 
-type Place = Readonly<FlightPickup>;
+type Place = Readonly<Point>;
+
+/** Mist that carries a pilot who has never flown: with thrust held the ship settles near 140 cu/s. */
+export const MIST: Readonly<Omit<Mist, 'tube' | 'holes'>> = {
+  drag: 0.85,
+  pull: 140,
+  fuel: 2,
+  edge: 60,
+};
 
 /** How thick a mist is at a place, 0 to 1. */
-export function thicknessAt({ edge, tube, disc, holes }: FlightMist, at: Place): number {
+export function thicknessAt({ edge, tube, disc, holes }: Mist, at: Place): number {
   // Depth inside the nearest skin.
   let depth = edge;
   if (tube) depth = Math.min(depth, tube.radius - nearestOn(tube.line, at).distance);
@@ -26,7 +35,7 @@ export function thicknessAt({ edge, tube, disc, holes }: FlightMist, at: Place):
 }
 
 /** How the gas of a mist moves at a place, cu/s. `out` is filled and returned. */
-export function flowAt({ tube, disc, flow }: FlightMist, at: Place, out: Dir): Dir {
+export function flowAt({ tube, disc, flow }: Mist, at: Place, out: Dir): Dir {
   out.fill(0);
   if (disc) {
     const { off, distance } = inDisc(disc, at);
@@ -57,7 +66,7 @@ export interface Gas {
 }
 
 /** Null where there is none. */
-export function gasAt(mist: readonly FlightMist[], at: Place): Gas | null {
+export function gasAt(mist: readonly Mist[], at: Place): Gas | null {
   let gas: Gas | null = null;
   let sum = 0;
   for (const m of mist) {
@@ -81,11 +90,7 @@ export function gasAt(mist: readonly FlightMist[], at: Place): Gas | null {
 }
 
 /** Adds the pull of a heavy thing at a place to `out`, cu/s². */
-export function addPull(
-  { x, y, z, pull, near, fade, reach }: FlightPull,
-  at: Place,
-  out: Dir,
-): void {
+export function addPull({ x, y, z, pull, near, fade, reach }: Pull, at: Place, out: Dir): void {
   const dx = x - at.x;
   const dy = y - at.y;
   const dz = z - at.z;
@@ -117,7 +122,7 @@ function smooth(f: number): number {
 
 /** A place seen from a disc: how high over its plane, and how far and which way from its axis. */
 function inDisc(
-  { x, y, z, normal: n }: FlightDisc,
+  { x, y, z, normal: n }: Disc,
   at: Place,
 ): { high: number; off: Dir; distance: number } {
   const dx = at.x - x;
@@ -128,10 +133,7 @@ function inDisc(
   return { high, off, distance: Math.sqrt(off[0] * off[0] + off[1] * off[1] + off[2] * off[2]) };
 }
 
-function roundAt(
-  rounds: FlightDisc['rounds'],
-  distance: number,
-): { round: number; inward: number } {
+function roundAt(rounds: Disc['rounds'], distance: number): { round: number; inward: number } {
   const next = rounds.findIndex((r) => r.at > distance);
   if (next === 0) return rounds[0]!;
   if (next < 0) return rounds.at(-1) ?? { round: 0, inward: 0 };
@@ -142,7 +144,7 @@ function roundAt(
 }
 
 /** The way a line goes at one of its points: halfway between its two sides, so that a flow has no kinks. */
-function headingAt(line: readonly FlightPickup[], index: number): Dir {
+function headingAt(line: readonly Point[], index: number): Dir {
   const at = line[Math.min(index, line.length - 1)]!;
   const before = line[index - 1];
   const after = line[index + 1];
@@ -152,7 +154,7 @@ function headingAt(line: readonly FlightPickup[], index: number): Dir {
   return scale(way, 1);
 }
 
-function addUnit(way: Dir, from: FlightPickup, to: FlightPickup): void {
+function addUnit(way: Dir, from: Point, to: Point): void {
   const step = scale([to.x - from.x, to.y - from.y, to.z - from.z], 1);
   for (let i = 0; i < 3; i++) way[i] = way[i]! + step[i]!;
 }
@@ -169,7 +171,7 @@ function scale(a: Dir, length: number): Dir {
 
 /** The nearest place on a line of points: how far, on which stretch, and at what share of it. */
 function nearestOn(
-  line: readonly FlightPickup[],
+  line: readonly Point[],
   { x, y, z }: Place,
 ): { distance: number; index: number; share: number } {
   let nearest = Number.POSITIVE_INFINITY;

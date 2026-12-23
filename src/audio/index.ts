@@ -17,7 +17,8 @@ export interface GameAudio extends AudioApi {
    * (sim seconds per real second), so spin clicks and music keep up with the game clock.
    */
   setParams(p: FlightParams): void;
-  playUi(name: UiSound): void;
+  /** `side` is where it is heard, -1 left to 1 right. Only `uiHover` listens to it. */
+  playUi(name: UiSound, side?: number): void;
   /** Stage-end sting: 1 bronze, 2 silver, 3 gold. 0 is silent. */
   playMedal(medal: Medal): void;
   /** Region the ship is in; picks the key and mood of the music from the next bar. */
@@ -83,8 +84,8 @@ export function createAudio(): GameAudio {
       seed = s;
       engine?.setSeed(s);
     },
-    playUi(name) {
-      if (ctx?.state === 'running') engine?.playUi(name);
+    playUi(name, side) {
+      if (ctx?.state === 'running') engine?.playUi(name, side);
     },
     playMedal(medal) {
       if (ctx?.state === 'running') engine?.playMedal(medal);

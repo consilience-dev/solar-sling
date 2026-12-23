@@ -1,4 +1,4 @@
-import type { CameraMode, RoofRule } from '@/render/momentum/camera';
+import type { CameraMode, UpRule } from '@/render/momentum/camera';
 import {
   bindKey,
   bindPad,
@@ -508,7 +508,7 @@ export class Hud {
       this.pointing.textContent = this.bothEngines ? ENGINE_NAME[r.engine] : '';
     }
     this.root.classList.toggle('free', r.gatesOf === 0);
-    const reserve = r.isDry ? ' · reserve thrust' : '';
+    const reserve = r.isDry ? ' · reactor alone' : '';
     setText(this.own, `ship ${Math.round(r.ownSpeed / 5) * 5} cu/s${reserve}`);
     setText(this.clock, `${r.seconds.toFixed(0)} s`);
     setText(this.chain, r.chain > 0 ? `chain ×${r.chain} · ${Math.ceil(r.chainLeft)} s` : '');
@@ -801,8 +801,8 @@ export class Hud {
           ],
           (camera) => this.change({ camera }),
         ),
-        this.roofChoice('Ring camera: up follows the roof', 'ringRoof'),
-        this.roofChoice('Free camera: up follows the roof', 'freeRoof'),
+        this.roofChoice('Ring camera: up follows', 'ringRoof'),
+        this.roofChoice('Free camera: up follows', 'freeRoof'),
         ...forCamera,
         this.tick('The stream rushes by at the edge', this.settings.edgeRush, (edgeRush) =>
           this.change({ edgeRush }),
@@ -881,13 +881,14 @@ export class Hud {
   }
 
   private roofChoice(label: string, key: 'ringRoof' | 'freeRoof'): HTMLElement {
-    return this.choice<RoofRule>(
+    return this.choice<UpRule>(
       label,
       this.settings[key],
       [
-        ['gently', 'gently'],
-        ['always', 'always'],
-        ['never', 'never'],
+        ['galaxy', 'the galaxy'],
+        ['gently', 'the roof, gently'],
+        ['always', 'the roof, always'],
+        ['never', 'nothing'],
       ],
       (rule) => this.change({ [key]: rule }),
     );

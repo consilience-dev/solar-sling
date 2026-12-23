@@ -3,7 +3,7 @@ import {
   CAMERA_VALUES,
   type CameraMode,
   type CameraValues,
-  type RoofRule,
+  type UpRule,
 } from '@/render/momentum/camera';
 import { momentum } from '@/sim';
 import {
@@ -77,9 +77,9 @@ export interface Settings extends CameraValues {
   dodgeFrame: momentum.DodgeFrame;
   engine: Engine;
   camera: CameraMode;
-  /** How the view's up follows the ship's roof, in each camera. */
-  ringRoof: RoofRule;
-  freeRoof: RoofRule;
+  /** What the view's up follows, in each camera. */
+  ringRoof: UpRule;
+  freeRoof: UpRule;
   /** The stream is seen rushing by, far out at its edge. */
   edgeRush: boolean;
   invertPitch: boolean;
@@ -333,7 +333,7 @@ export function cleanSettings(saved: unknown): Settings {
   for (const key of ['ringRoof', 'freeRoof'] as const) {
     // An earlier version saved one rule for both.
     const rule = from[key] ?? from.roof;
-    if (rule === 'always' || rule === 'never') out[key] = rule;
+    if (rule === 'galaxy' || rule === 'always' || rule === 'never') out[key] = rule;
   }
   if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;

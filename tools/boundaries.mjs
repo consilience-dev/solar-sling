@@ -21,6 +21,39 @@ const RULES = {
 
 const DMATH = 'core/dmath.ts';
 
+/**
+ * The three layers of the flight, inside any folder: a ship, a map and what it does to a ship, and the modes that
+ * give a flight its goal. Each knows only those before it, by their `index`, and none leans on this game.
+ */
+const LAYERS = ['flight', 'map', 'modes'];
+const LAYER_BANS = ['contracts', 'gen', 'content'];
+/** Files of core that import nothing themselves, all that `sim/flight` may take from there. */
+const CORE_LEAVES = ['core/dmath', 'core/lorentz'];
+
+function layerProblem(file, target) {
+  const [folder, name] = file.split('/');
+  const layer = LAYERS.indexOf(name);
+  if (layer < 0 || target === undefined) return null;
+  const [toFolder, toName] = target.split('/');
+  if (LAYER_BANS.includes(toFolder)) return `${folder}/${name} may not lean on ${toFolder}`;
+  if (
+    folder === 'sim' &&
+    name === 'flight' &&
+    toFolder === 'core' &&
+    !CORE_LEAVES.includes(target)
+  ) {
+    return `sim/flight may only import ${CORE_LEAVES.join(' and ')} from core`;
+  }
+  const toLayer = LAYERS.indexOf(toName);
+  if (toFolder === folder && folder === 'sim' && toLayer < 0) {
+    return `sim/${name} may only import the layers before it`;
+  }
+  if (toLayer > layer) return `${name} may not import ${toName}`;
+  const isDoor = target === `${toFolder}/${toName}` || target === `${toFolder}/${toName}/index`;
+  if (toLayer >= 0 && toLayer < layer && !isDoor) return `use the index of ${toFolder}/${toName}`;
+  return null;
+}
+
 /** Host, clock and entropy globals. Any use counts, including aliasing and destructuring. */
 const BANNED_GLOBALS = [
   'window',
@@ -197,7 +230,9 @@ export function checkSource(file, src) {
           to === folder ||
           (to !== undefined && rule.folders.includes(to)) ||
           (target !== undefined && rule.files?.includes(target));
+        const layered = ok ? layerProblem(file, target) : null;
         if (!ok) add(line, `${folder} may not import '${raw}'`);
+        else if (layered) add(line, `${layered} ('${raw}')`);
       } else {
         const ok =
           rule.packages?.some((p) => spec === p || spec.startsWith(`${p}/`)) ||
