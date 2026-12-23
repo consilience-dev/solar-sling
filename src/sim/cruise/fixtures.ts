@@ -1,3 +1,4 @@
+import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type {
   CruiseHazard,
   CruisePickup,
@@ -5,12 +6,12 @@ import type {
   LegSpec,
   NebulaSpec,
 } from '@/contracts/cruise';
-import { sin, TAU, tan } from '@/core/dmath';
+import { hypot, lerp, sin, TAU, tan } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 
 /**
  * Hand-made legs for tests, bots and the app until the leg generator exists. They are shared and read-only.
- * All but `fxHazards` pass `validateLeg` at tier 0; that one blocks its own axis on purpose.
+ * They pass `validateLeg` at tier 0.5 (`fxCore` at tier 1), except `fxHazards`, which blocks its own axis.
  */
 const TUNING = {
   length: 6000,
@@ -20,10 +21,18 @@ const TUNING = {
   ringPlanes: [0.72, 0.79, 0.86, 0.92, 0.97],
   /** Sideways swing of the ring S-curve, as a fraction of the ring radius. */
   ringSwing: 0.4,
+  /** Fuel pads (04-cruise-spec §5): chains of small wisps on the lines, big blooms off them. */
+  padGap: 120,
+  /** Sideways weave of a pad chain around its line, cu. */
+  padWeave: 12,
+  podRations: 0.15,
+  scrap: 5,
   diskLegLy: 2900,
   coreLegLy: 590,
   tauStarYears: 5000,
 };
+
+const DEBRIS_CHAIN = { stepZ: 45, radius: 12 };
 
 const { length, ringRadius, captureRadius } = TUNING;
 
@@ -45,6 +54,47 @@ type PickupRow = [kind: CruisePickup['kind'], amount: number, x: number, y: numb
 
 const pickupList = (rows: PickupRow[]): CruisePickup[] =>
   rows.map(([kind, amount, x, y, z], id) => ({ id, kind, amount, x, y, z }));
+
+const { podRations, scrap } = TUNING;
+const { padWispFuel, padBloomFuel } = DEFAULT_BALANCE.cruise;
+
+/** Fuel wisps that weave gently around the straight line to a destination. */
+function padChain({ x, y }: LegDestination, fromZ: number, count: number): PickupRow[] {
+  return Array.from({ length: count }, (_, i) => {
+    const z = fromZ + i * TUNING.padGap;
+    const weave = TUNING.padWeave * sin((TAU * i) / count);
+    return ['fuel', padWispFuel, (x * z) / length + weave, (y * z) / length, z];
+  });
+}
+
+type Point = readonly [x: number, y: number, z: number];
+
+/** Fuel wisps on a straight course from one line across to another. */
+function padLink(from: Point, to: Point, count: number): PickupRow[] {
+  return Array.from({ length: count }, (_, i) => {
+    const f = i / (count - 1);
+    return [
+      'fuel',
+      padWispFuel,
+      lerp(from[0], to[0], f),
+      lerp(from[1], to[1], f),
+      lerp(from[2], to[2], f),
+    ];
+  });
+}
+
+/** Three rocks, each one dodge to the right of and a little behind the one before. */
+function debrisChain(x: number, y: number, z: number): CruiseHazard[] {
+  const { dodgeDistance } = DEFAULT_BALANCE.cruise;
+  return [0, 1, 2].map((i) => ({
+    kind: 'debris',
+    x: x + i * dodgeDistance,
+    y,
+    z: z + i * DEBRIS_CHAIN.stepZ,
+    radius: DEBRIS_CHAIN.radius,
+    damage: 1,
+  }));
+}
 
 interface LegParts {
   seed: number;
@@ -89,15 +139,23 @@ export const fxStraight: LegSpec = diskLeg({
   destinations: [destination(1, 0, 0, false)],
 });
 
-/** The everyday leg: three destinations, something to dodge, something to grab, one flyby to dare. */
+const forkDestinations = [
+  destination(1, -0.2, 100),
+  destination(2, 0, -50),
+  destination(3, 0.2, 120),
+] as const;
+
+/**
+ * The everyday leg: three destinations with a pad chain each and one linking them, two blooms off the
+ * lines, a chain of rocks to smash, and one flyby to dare.
+ */
 export const fxFork: LegSpec = diskLeg({
   seed: 2,
-  destinations: [destination(1, -0.2, 100), destination(2, 0, -50), destination(3, 0.2, 120)],
+  destinations: [...forkDestinations],
   hazards: [
     { kind: 'debris', x: 60, y: -30, z: 1200, radius: 8, damage: 1 },
     { kind: 'dust', x: -150, y: 20, z: 1500, radius: 90, heatRate: 0.5 },
     { kind: 'debris', x: 410, y: 60, z: 1700, radius: 9, damage: 1 },
-    { kind: 'debris', x: -70, y: 25, z: 1900, radius: 10, damage: 1 },
     { kind: 'darkCloud', x: 260, y: -40, z: 2200, radius: 130, dragK: 0.15 },
     {
       kind: 'rogue',
@@ -111,22 +169,21 @@ export const fxFork: LegSpec = diskLeg({
       flybyDw: 0.08,
     },
     { kind: 'dust', x: -300, y: 60, z: 3000, radius: 140, heatRate: 0.4 },
-    { kind: 'debris', x: 720, y: -40, z: 3100, radius: 10, damage: 1 },
     { kind: 'darkCloud', x: -920, y: -80, z: 3700, radius: 120, dragK: 0.2 },
-    { kind: 'debris', x: 90, y: 70, z: 3800, radius: 12, damage: 1 },
+    ...debrisChain(75, -30, 3500),
   ],
   pickups: pickupList([
-    ['fuel', 6, 10, 5, 1000],
-    ['fuel', 6, -230, 25, 1100],
-    ['fuel', 6, 290, 40, 1350],
-    ['snacks', 0.3, 30, -40, 1750],
-    ['fuel', 6, -420, 20, 2050],
-    ['scrap', 5, 130, 105, 2600],
-    ['fuel', 6, 540, 45, 2700],
-    ['fuel', 6, -20, -30, 2900],
-    ['snacks', 0.3, -640, 70, 3200],
-    ['fuel', 6, 690, 80, 3450],
-    ['scrap', 5, 40, -60, 3600],
+    ...padChain(forkDestinations[0], 2400, 5),
+    ...padChain(forkDestinations[1], 1000, 5),
+    ...padChain(forkDestinations[2], 2400, 5),
+    ...padLink([30, 0, 900], [230, 25, 1380], 5),
+    // Behind the first dust cloud, and beside the flyby.
+    ['fuel', padBloomFuel, -200, 20, 2250],
+    ['fuel', padBloomFuel, 250, 60, 2600],
+    ['snacks', podRations, -70, -12, 1400],
+    ['snacks', podRations, 590, 50, 2560],
+    ['scrap', scrap, -470, 45, 2700],
+    ['scrap', scrap, 130, 105, 2600],
     ['boost', 1, -800, 40, 4000],
   ]),
   nebulae: [
@@ -159,7 +216,7 @@ export const fxHazards: LegSpec = diskLeg({
 });
 
 /** Debris on a jittered grid, with a clear lane around the straight line to every destination. */
-function debrisField(seed: number, destinations: LegDestination[]): CruiseHazard[] {
+function debrisField(seed: number, destinations: readonly LegDestination[]): CruiseHazard[] {
   const field = { from: 1000, to: 4200, gap: 160, across: 5, spacing: 120, jitter: 45, lane: 60 };
   const rng = makeRng(seed);
   const hazards: CruiseHazard[] = [];
@@ -171,7 +228,8 @@ function debrisField(seed: number, destinations: LegDestination[]): CruiseHazard
       const isClear = destinations.every((d) => {
         const dx = x - (d.x * z) / length;
         const dy = y - (d.y * z) / length;
-        return Math.sqrt(dx * dx + dy * dy) > radius + field.lane;
+        // Both the straight line and the level course of a ship that never steers.
+        return Math.min(hypot(dx, dy), hypot(dx, y)) > radius + field.lane;
       });
       if (isClear && rng.chance(0.35)) {
         hazards.push({ kind: 'debris', x, y, z, radius, damage: 1 });
@@ -181,22 +239,23 @@ function debrisField(seed: number, destinations: LegDestination[]): CruiseHazard
   return hazards;
 }
 
-const coreDestinations = [destination(1, -0.08, 40), destination(2, 0.08, -40)];
+const coreDestinations = [destination(1, -0.08, 150), destination(2, 0.08, -180)] as const;
 
 /** Galactic-centre leg: thick debris, few light-years. */
 export const fxCore: LegSpec = {
   ...diskLeg({
     seed: 4,
-    destinations: coreDestinations,
-    hazards: debrisField(4, coreDestinations),
+    destinations: [...coreDestinations],
+    hazards: [...debrisField(4, coreDestinations), ...debrisChain(-70, 0, 3800)],
     pickups: pickupList([
-      ['fuel', 6, -90, 10, 1200],
-      ['fuel', 6, 110, 0, 1500],
-      ['fuel', 6, 0, 0, 2200],
+      ...padChain(coreDestinations[0], 1600, 5),
+      ...padChain(coreDestinations[1], 1600, 5),
+      ...padLink([-90, 0, 2300], [110, 0, 2780], 5),
+      ['fuel', padBloomFuel, 0, 0, 3000],
+      ['fuel', padBloomFuel, -460, 0, 3500],
+      ['fuel', padBloomFuel, 480, 0, 3700],
       ['exotic', 1, 20, 60, 2700],
-      ['fuel', 6, -240, 30, 3100],
-      ['snacks', 0.3, 280, -20, 3500],
-      ['fuel', 6, -310, 20, 3900],
+      ['snacks', podRations, 200, -10, 1600],
       ['boost', 1, 0, -20, 4100],
     ]),
   }),
