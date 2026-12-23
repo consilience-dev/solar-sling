@@ -80,8 +80,8 @@ function lowFlier(top: number, isBoosting: boolean): momentum.Pilot {
   };
 }
 
-const launch = () =>
-  momentum.createFlight(leg, ENTRY_W, { ...momentum.FLIGHT_TUNING, startFuel: 100 });
+const launch = (on: momentum.FlightLeg = leg) =>
+  momentum.createFlight(on, ENTRY_W, { ...momentum.FLIGHT_TUNING, startFuel: 100 });
 
 /** The same pilot from 25 places round the start. */
 function flyAll(name: string, make: () => momentum.Pilot) {
@@ -159,7 +159,8 @@ describe('flying the flank', () => {
   });
 
   it('has ground that the look ahead sees', () => {
-    const s = launch();
+    // Without the air, which would stop the ship before it gets there.
+    const s = launch({ ...leg, mist: [] });
     const [x, y] = out.map((v) => 150 * v);
     Object.assign(s, { x, y, z: planet.z, vx: -160 * out[0], vy: -160 * out[1], vz: 0 });
     const last = momentum.predictPath(s, 5).at(-1)!;
