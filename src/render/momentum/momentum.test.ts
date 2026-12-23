@@ -782,7 +782,7 @@ describe('hulls', () => {
         const spot = momentum.spotOn(hull, at);
         expect(spot.height).toBeCloseTo(high, 6);
         expect(spot.isOver).toBe(true);
-        out.forEach((v, i) => expect(spot.normal[i]).toBeCloseTo(v, 6));
+        for (const i of [0, 1, 2] as const) expect(spot.normal[i]).toBeCloseTo(out[i], 6);
       }
   });
 
