@@ -289,7 +289,7 @@ export const UPGRADES: Record<UpgradeId, NamedText> = {
   plating: { name: 'Hull Plating', description: 'Survive one more hit.' },
   heatShield: { name: 'Oven Glove', description: 'Heat builds up more slowly.' },
   scoop: { name: 'Wide Scoop', description: 'Collect from farther away and scoop gas faster.' },
-  pantry: { name: 'Walk-in Pantry', description: 'Carry more snacks, and so more repairs.' },
+  pantry: { name: 'Walk-in Pantry', description: 'Every snack in it is a hull repair for later.' },
   hydroponics: { name: 'Lettuce Garden', description: 'The crew gets through snacks more slowly.' },
   predictor: { name: 'Crystal Bowl', description: 'See farther along your flight path.' },
   injector: {
@@ -308,7 +308,7 @@ export const PERKS: readonly PerkText[] = [
   {
     id: 'secondBreakfast',
     name: 'Breakfast Again',
-    description: 'Two rations now, and a little more room for snacks.',
+    description: 'Two snacks, and each one mends the hull after a system.',
   },
   {
     id: 'bumperCar',
@@ -353,7 +353,7 @@ export const SUPPLIES: Record<'repair' | 'refuel' | 'rations' | 'tip', NamedText
   refuel: { name: 'Fill Her Up', description: 'Tops up the fuel tank.' },
   rations: {
     name: 'Takeaway Box',
-    description: 'Snacks repair the hull after each stage. Do not ask how.',
+    description: 'Eaten after a system, when there is damage. Do not ask how.',
   },
   tip: { name: 'Pity Tip', description: 'A little free scrap, because you looked sad.' },
 };

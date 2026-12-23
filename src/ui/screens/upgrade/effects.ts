@@ -92,7 +92,12 @@ const UPGRADE_RULES: Record<UpgradeId, UpgradeRule> = {
     );
   },
   pantry: (s, d) =>
-    row(`Room for ${trim(d)} more snacks`, 'Snack room', trim(s.maxSnacks), trim(s.maxSnacks + d)),
+    row(
+      `Store ${trim(d)} more repairs`,
+      'Room for repairs',
+      trim(s.maxSnacks),
+      trim(s.maxSnacks + d),
+    ),
   hydroponics: (s, d, _level, hunger) =>
     row(
       `The crew eats ${percent(d)} less`,
@@ -122,7 +127,7 @@ const UPGRADE_RULES: Record<UpgradeId, UpgradeRule> = {
 
 /** The number behind each perk. The words come from the content. Mirrors `sim/run/perks.ts`. */
 export const PERK_GAINS: Record<string, string> = {
-  secondBreakfast: '+2 snacks now, room for 1 more',
+  secondBreakfast: '2 hull repairs, and room for 1 more',
   bumperCar: '1 free crash per system',
   magnetBoots: 'Pickup reach +50%',
   coldFusion: 'Fuel use −20%',
@@ -140,7 +145,11 @@ const { supplies } = TUNING;
 const SUPPLY_RULES: Record<string, { gain: string; label: string; kind: keyof Resources }> = {
   repair: { gain: `Repairs ${supplies.hull} hull`, label: 'Hull', kind: 'hull' },
   refuel: { gain: `Adds ${supplies.fuel} fuel`, label: 'Fuel', kind: 'fuel' },
-  rations: { gain: `Adds ${supplies.snacks} snack`, label: 'Snacks', kind: 'snacks' },
+  rations: {
+    gain: `${supplies.snacks} hull repair for later`,
+    label: 'Repairs stored',
+    kind: 'snacks',
+  },
   tip: { gain: `${supplies.tipScrap} scrap, no strings`, label: 'Scrap', kind: 'scrap' },
 };
 const SUPPLY_AMOUNT: Partial<Record<keyof Resources, number>> = {

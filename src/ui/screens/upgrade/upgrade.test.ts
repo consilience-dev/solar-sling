@@ -12,9 +12,9 @@ import {
 import { createMockStore } from '../../mock';
 import { type Mounted, mountForTest } from '../../test-utils';
 import { describeCard, PERK_GAINS } from './effects';
-import { hasIcon } from './icons';
 import { doggyBag } from './index';
 import { sellFor, showOffer } from './mock';
+import { objectFor } from './objects';
 import { remarkOn } from './remarks';
 
 const card = (
@@ -258,7 +258,7 @@ describe('card texts', () => {
   });
 
   it.each(UPGRADE_IDS.map((id) => [id]))('describes every level of %s', (id) => {
-    expect(hasIcon(id)).toBe(true);
+    expect(objectFor(id)).toBeDefined();
     for (let level = 1; level <= MAX_UPGRADE_LEVEL; level++) {
       const effect = describeCard(card('upgrade', id, 1, 0, level), run);
       expect(effect.name).toBe(UPGRADES[id].name);
@@ -286,17 +286,32 @@ describe('card texts', () => {
     expect(Object.keys(PERK_GAINS).sort()).toEqual(PERKS.map((p) => p.id).sort());
     for (const { id, name } of PERKS) {
       expect(describeCard(card('perk', id, 0, 1), run)).toMatchObject({ name });
-      expect(hasIcon(id), id).toBe(true);
+      expect(objectFor(id), id).toBeDefined();
     }
     for (const id of Object.keys(SUPPLIES)) {
       expect(describeCard(card('supply', id, 1), run).gain, id).toMatch(/\d/);
-      expect(hasIcon(id), id).toBe(true);
+      expect(objectFor(id), id).toBeDefined();
     }
   });
 
   it('never takes gift snacks away when topping up', () => {
     const stuffed = { ...run, res: { ...run.res, snacks: 9.5 } };
     expect(describeCard(card('supply', 'rations', 25), stuffed).change?.to).toBe('9.5');
+  });
+});
+
+describe('the look of the shop', () => {
+  it('shows the crew as painted aliens, not as initials', async () => {
+    await open(THREE);
+    const face = ui.root.querySelector('.remark-face');
+    expect(face?.querySelector('canvas')).not.toBeNull();
+    expect(face?.textContent).toBe('');
+  });
+
+  it('paints every thing on sale on its own ticket', async () => {
+    await open(THREE);
+    expect(cards()).toHaveLength(3);
+    for (const card of cards()) expect(card.querySelectorAll('.offer-picture')).toHaveLength(1);
   });
 });
 
