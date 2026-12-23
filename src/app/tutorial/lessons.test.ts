@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DT, type LegLandmark, ShipMode, type TransitState } from '@/contracts';
 import { cruise } from '@/sim';
-import { lootAround, lootRadius } from './pilot';
+import { canGrab, lootAround } from './pilot';
 import { lessonBodies } from './swing-lesson';
 import { flyHome, homeState, type Player, setUp, sim, TICK_SECONDS } from './test-kit';
 
@@ -12,7 +12,10 @@ const perfect: Player = (input, prompt, s) => {
   else if (s.mode === ShipMode.Tethered) input.anchor = !prompt?.now;
   // Two keys: in, out, or nothing.
   if (prompt?.line !== 'reel') return;
-  const wanted = lootRadius(lootAround(s, s.tBody))!;
+  // The arc nearest to the ship.
+  const wanted = lootAround(s, s.tBody)
+    .map((p) => p.r)
+    .reduce((a, b) => (Math.abs(b - s.tRadius) < Math.abs(a - s.tRadius) ? b : a));
   input.reel = s.tRadius > wanted + 0.5 ? 1 : s.tRadius < wanted - 0.5 ? -1 : 0;
 };
 const idle: Player = () => {};
@@ -31,6 +34,19 @@ const LINES = [
 ];
 
 describe('the first system', () => {
+  it('teaches on the planets whose rings an untouched ship crosses, in that order', () => {
+    const { first, second } = lessonBodies(sim, homeState())!;
+    const s = homeState();
+    const crossed: number[] = [];
+    const input = { anchor: false, steer: 0, boost: false };
+    while (crossed.length < 2 && s.outcome === null) {
+      sim.step(s, input);
+      for (const { id, kind } of s.spec.bodies)
+        if (kind === 'planet' && !crossed.includes(id) && canGrab(sim, s, id)) crossed.push(id);
+    }
+    expect([first.id, second.id]).toEqual(crossed);
+  });
+
   it('takes a player who follows the card less than 90 seconds, without a single retry', () => {
     const kit = setUp();
     const trip = flyHome(kit, perfect);
@@ -38,7 +54,8 @@ describe('the first system', () => {
     expect(trip.state.outcome).toBe('exited');
     expect(trip.seconds).toBeLessThan(90);
     expect(trip.state.damageTaken).toBe(0);
-    expect(trip.state.w).toBeGreaterThan(homeState().w + homeState().spec.dwPar * 0.8);
+    // Two swings of a chain that is five long.
+    expect(trip.state.w).toBeGreaterThan(homeState().w + homeState().spec.dwPar * 0.4);
     expect([...new Set(trip.prompts.map((p) => p.line))]).toEqual(LINES);
     expect([...kit.seen.get().lessons]).toEqual(['swing']);
   });
@@ -84,7 +101,7 @@ describe('the first system', () => {
       hasMissed ||= prompt?.note === 'tooEarly';
       if (prompt?.line === 'grabLoot' || prompt?.line === 'reel') input.anchor = true;
       if (!hasMissed && s.mode === ShipMode.Tethered && prompt?.line === 'reel')
-        input.anchor = s.tSweep < 0.3;
+        input.anchor = s.tSweep < 3;
     };
     const trip = flyHome(setUp(), holder);
     expect(trip.rewinds).toBe(1);
@@ -94,7 +111,7 @@ describe('the first system', () => {
 
   it('goes on with the next step when no swing around a planet can be shown', () => {
     const kit = setUp();
-    const { second } = lessonBodies(homeState().spec)!;
+    const { second } = lessonBodies(sim, homeState())!;
     // The planet slips out of reach once its step has begun.
     const trip = flyHome(kit, perfect, (s) => {
       if (kit.view.prompt.peek()?.line !== 'grabLoot') return;
@@ -119,7 +136,8 @@ describe('the first system', () => {
       if (s.mode !== ShipMode.Tethered) return;
       if (isFirst) grabbedAt = s.t;
       isFirst = false;
-      input.anchor = s.t < grabbedAt + 0.2;
+      // Half a turn: the ship is flying back the way it came.
+      input.anchor = s.tSweep < 3;
     };
     const trip = flyHome(kit, hasty, (s) => {
       if (missed || !kit.coach.ghost) return;
@@ -149,7 +167,7 @@ describe('the first system', () => {
   it('teaches the reel: a sweep around the second planet picks up its loot', () => {
     const kit = setUp();
     const trip = flyHome(kit, perfect);
-    const { second } = lessonBodies(trip.state.spec)!;
+    const { second } = lessonBodies(sim, homeState())!;
     const before = lootAround(homeState(), second.id).length;
     const swept = before - lootAround(trip.state, second.id).length;
     expect(swept).toBeGreaterThan(1);

@@ -141,7 +141,7 @@ export class Coach {
     this.wasDown = false;
     this.slowUsed = 0;
     if (!this.isActive) return;
-    const bodies = this.needs('swing') && s.spec.nodeId === 0 ? lessonBodies(s.spec) : null;
+    const bodies = this.needs('swing') && s.spec.nodeId === 0 ? lessonBodies(this.sim, s) : null;
     if (bodies) this.swing = new SwingLesson(this.sim, bodies, s, this.show);
     else offerStageHints(this.sim, s, this.offer);
     if (!this.saysGoodbye) return;
