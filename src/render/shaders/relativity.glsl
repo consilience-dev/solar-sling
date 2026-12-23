@@ -35,6 +35,10 @@ const highp float REL_SURFACE_FADE_NM = 120.0;
 // Keeps very cool lights, which have no blue at all, from dividing by zero.
 const highp float REL_MIN_CHROMA = 0.02;
 
+// Brightest result, relative to rest. Exact beaming can otherwise pass the half-float limit of
+// 65504, and one infinite pixel spreads through bloom. Leaves room for sources of intensity 15.
+const highp float REL_MAX_GAIN = 4096.0;
+
 const highp float REL_LOG2_10 = 3.321928094887362;
 
 highp vec3 relBoostDir(highp vec3 d, highp float beta) {
@@ -86,17 +90,23 @@ highp vec3 relSpectrum(highp float nm) {
   return textureLod(uSpectrumLUT, vec2(u, 0.5), 0.0).rgb;
 }
 
+// Brightness of an extended blackbody source at D * T relative to T, before the cap.
+highp float relBlackbodyGain(highp float seenLog, highp float tempK) {
+  return exp2(REL_LOG2_10 * uRelBeam * (seenLog - relBlackbodyTexel(tempK).a));
+}
+
 // Extended blackbody source (star disc, galaxy glow, accretion disk) seen with Doppler factor D.
 // Colour at D * T times the brightness relative to rest. Multiply by the source's rest brightness.
 highp vec3 relBlackbody(highp float tempK, highp float D) {
   highp vec4 seen = relBlackbodyTexel(D * tempK);
-  highp float logGain = seen.a - relBlackbodyTexel(tempK).a;
-  return seen.rgb * exp2(REL_LOG2_10 * uRelBeam * logGain);
+  return seen.rgb * min(relBlackbodyGain(seen.a, tempK), REL_MAX_GAIN);
 }
 
 // Unresolved blackbody source (point star): as above, and its solid angle shrinks by D * D.
 highp vec3 relBlackbodyPoint(highp float tempK, highp float D) {
-  return relBlackbody(tempK, D) * pow(D, -2.0 * uRelBeam);
+  highp vec4 seen = relBlackbodyTexel(D * tempK);
+  highp float gain = relBlackbodyGain(seen.a, tempK) * pow(D, -2.0 * uRelBeam);
+  return seen.rgb * min(gain, REL_MAX_GAIN);
 }
 
 // Emission line of rest wavelength lambdaNm. Multiply by the line's painted weight.
@@ -130,5 +140,6 @@ highp vec3 relSurface(highp vec3 rgb, highp float lightK, highp float D) {
   highp vec3 seen = vec3(relReflectance(rgb, REL_RGB_NM.r * D), relReflectance(rgb, REL_RGB_NM.g * D),
                          relReflectance(rgb, REL_RGB_NM.b * D));
   highp vec3 atRest = max(relBlackbodyTexel(lightK).rgb, REL_MIN_CHROMA);
-  return seen * relBlackbody(lightK, D) / atRest;
+  highp vec3 c = seen * relBlackbody(lightK, D) / atRest;
+  return c * min(1.0, REL_MAX_GAIN / max(max(c.r, c.g), max(c.b, 1.0)));
 }

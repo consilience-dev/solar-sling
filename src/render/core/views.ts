@@ -18,8 +18,8 @@ export interface ViewHost {
 export interface SceneSource {
   readonly scene: Scene;
   readonly camera: Camera;
-  /** The canvas or the internal resolution changed. Update the camera here. */
-  resize?(aspect: number): void;
+  /** The canvas or the internal resolution changed. `heightPx` is the canvas height, as the overlay sees it. */
+  resize?(aspect: number, heightPx: number): void;
   /** Runs before the main pass, for half-resolution volumes and other offscreen work. */
   prepare?(frame: FrameInfo): void;
   /** The GPU lost everything. three.js re-uploads its own objects; redraw baked textures here. */

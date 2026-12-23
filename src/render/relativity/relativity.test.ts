@@ -6,7 +6,7 @@ import { BLACKBODY_LUT, blackbodyLinearRGB, visibleRadiance } from '../luts/blac
 import type { RGB } from '../luts/cmf';
 import { makeSpectrumLUT, SPECTRUM_LUT } from '../luts/spectrum';
 import glsl from '../shaders/relativity.glsl?raw';
-import { RelativityReference, SURFACE } from './reference';
+import { MAX_GAIN, RelativityReference, SURFACE } from './reference';
 import { RGB_NM, shiftNormalisation } from './shiftMatrix';
 import { installRelativityLUTs, setRelativity } from './uniforms';
 
@@ -79,6 +79,21 @@ describe('colour', () => {
     const max = (c: RGB) => Math.max(...c);
     expect(max(soft.relBlackbody(4000, 3))).toBeCloseTo(Math.sqrt(max(r.relBlackbody(4000, 3))), 6);
   });
+  it('stays inside a half-float target at top speed with exact beaming', () => {
+    const fastest = exact(0.9995);
+    const D = fastest.relDoppler(FORWARD);
+    const brightestSource = 15;
+    for (const tempK of [500, 1500, 2400, 3200, 5800, 30000]) {
+      for (const c of [
+        fastest.relBlackbody(tempK, D),
+        fastest.relBlackbodyPoint(tempK, D),
+        fastest.relSurface([1, 1, 1], tempK, D),
+      ])
+        expect(Math.max(...c) * brightestSource).toBeLessThan(65504);
+    }
+    // The cap applies to the result: a point star's own 1/D^2 comes first.
+    expect(Math.max(...fastest.relBlackbodyPoint(3200, D))).toBeLessThan(MAX_GAIN);
+  });
   it('moves lines: H-alpha turns green at D = 1.25, infrared and ultraviolet lines appear', () => {
     const [red, green, blue] = r.relLine(656.3, 1.25);
     expect(green).toBeGreaterThan(Math.max(red, blue));
@@ -134,6 +149,7 @@ describe('relativity.glsl constants', () => {
   it('match the reference', () => {
     expect(numbers('REL_RGB_NM')).toEqual([...RGB_NM]);
     expect(numbers('REL_SURFACE_FADE_NM')).toEqual([SURFACE.fadeNm]);
+    expect(numbers('REL_MAX_GAIN')).toEqual([MAX_GAIN]);
     expect(numbers('REL_MIN_CHROMA')).toEqual([SURFACE.minChroma]);
     const norm = shiftNormalisation(makeSpectrumLUT()).elements;
     const inShader = numbers('REL_SHIFT_NORM');

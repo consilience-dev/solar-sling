@@ -19,7 +19,7 @@ void main() {
   } else if (kind == 1) {
     float across = max(1.0 - vP.y * vP.y, 0.0);
     light = across * across * pow(max(1.0 - abs(vP.x), 0.0), 0.7);
-    white = 0.5 * light;
+    white = 0.7 * light * pow(across, 10.0);
   } else if (kind == 2) {
     // Fuel wisp: three glowing filaments curling around a bright seed.
     for (int i = 0; i < 3; i++) {
@@ -43,7 +43,7 @@ void main() {
     white = exp(-r * r * 26.0) * 2.4;
   } else {
     // Ring of light. It thins out as it grows.
-    float w = mix(0.09, 0.022, age);
+    float w = mix(0.07, 0.016, age);
     float d = (r - (0.94 - w)) / w;
     light = exp(-d * d) + 0.12 * smoothstep(0.55, 0.9, r) * smoothstep(1.0, 0.9, r);
     white = 0.5 * exp(-d * d * 6.0);

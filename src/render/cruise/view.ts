@@ -117,6 +117,7 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       const nav = new Navigation(marks);
       nav.load(leg);
       const sparks = new Sparks(ctx);
+      const solids = new CruiseSolids(ctx, leg);
       parts = {
         layers,
         sky: taken.has('sky') ? null : new CruiseSky(ctx, leg.backdrop),
@@ -124,9 +125,9 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
         motes: new CruiseMotes(ctx, leg.seed),
         clouds: new CruiseClouds(ctx, leg),
         rogues: new CruiseRogues(ctx, leg),
-        solids: new CruiseSolids(ctx, leg),
+        solids,
         sparks,
-        effects: new CruiseEffects(ctx, sparks, leg.seed),
+        effects: new CruiseEffects(ctx, sparks, solids, leg.seed),
         ship: new ShipRig(ctx),
         marks,
         nav,
@@ -173,8 +174,9 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       const { time, dt } = frame;
       parts.clouds.update(pose, camera);
       parts.rogues.update(camera, pose.heading, ctx.shared.uRelBeta.value, time, dt);
-      parts.solids.update(curr, pose.position.z, time);
+      parts.solids.update(curr, pose.position.z, time, dt);
       parts.effects.update(curr, pose, mastery, camera, speed, time, dt);
+      parts.ship.showTrail(parts.effects.flow < 0.5);
       for (const layer of parts.layers) layer.update(prev, curr, frame, events);
       parts.ship.update(curr, pose, camera, time, dt);
       parts.nav.draw(curr, pose, mastery, camera, speed, time, dt);

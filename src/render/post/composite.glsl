@@ -16,11 +16,10 @@ out vec4 outColor;
 
 #include <common>
 #include <agx>
+#include <safe-sample>
 
 vec3 light(vec2 uv) {
-  vec3 c = textureLod(tHdr, uv, 0.0).rgb;
-  if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
-  return max(c, 0.0) + uBloom * textureLod(tBloom, uv, 0.0).rgb;
+  return sampleHdr(tHdr, uv).rgb + uBloom * textureLod(tBloom, uv, 0.0).rgb;
 }
 
 void main() {

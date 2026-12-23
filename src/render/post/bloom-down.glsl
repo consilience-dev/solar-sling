@@ -9,15 +9,17 @@ in vec2 vUv;
 out vec4 outColor;
 
 #include <common>
+#include <safe-sample>
 
 vec4 tap(float x, float y) {
-  vec4 c = textureLod(tInput, vUv + vec2(x, y) * uTexel, 0.0);
+  vec2 uv = vUv + vec2(x, y) * uTexel;
 #ifdef PREFILTER
-  // A NaN or infinity would spread through every mip.
-  if (any(isnan(c)) || any(isinf(c))) return vec4(0.0);
-  c.rgb = clamp(c.rgb, 0.0, uCurve.z);
+  // A NaN or infinity would spread through every mip. Infinite light counts as the maximum.
+  vec4 c = sampleHdr(tInput, uv);
+  return vec4(min(c.rgb, uCurve.z), min(c.a, 1.0));
+#else
+  return textureLod(tInput, uv, 0.0);
 #endif
-  return c;
 }
 
 void main() {

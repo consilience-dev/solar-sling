@@ -12,7 +12,7 @@ import {
   ShaderMaterial,
   Vector3,
 } from 'three';
-import type { CruiseState, LegSpec } from '@/contracts';
+import type { CruiseState, LegSpec, Rng } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import { GAME_COLORS } from '../core/palettes';
 import type { RenderContext } from '../core/types';
@@ -28,6 +28,7 @@ const TUNING = {
   podSize: 4.2,
   scrapSize: 3.4,
   spinRate: [0.15, 0.7] as const,
+  fragments: { capacity: 48, rocks: 15, scrap: 5, speed: 30, life: 1 },
   rockTints: ['#6b5a78', '#7d6a5c', '#4f5f7a'] as const,
 };
 
@@ -42,6 +43,18 @@ interface Solid {
   kind: 0 | 1 | 2;
   /** Index into hazards (rocks) or pickups. */
   source: number;
+}
+
+/** A piece of smashed debris. */
+interface Fragment {
+  p: Vector3;
+  v: Vector3;
+  axis: Vector3;
+  rate: number;
+  size: number;
+  tint: Color;
+  age: number;
+  life: number;
 }
 
 /** A nut: hexagonal ring. */
@@ -87,6 +100,8 @@ function podGeometry(): BufferGeometry {
 export class CruiseSolids {
   readonly object = new Group();
   private readonly solids: Solid[] = [];
+  private readonly fragments: Fragment[] = [];
+  private readonly rng: Rng;
   private readonly pools: Instances[] = [];
   private readonly material: ShaderMaterial;
 
@@ -110,6 +125,7 @@ export class CruiseSolids {
       const tint = GAME_COLORS[p.kind];
       add({ x: p.x, y: p.y, z: -p.z, size, tint, kind: pod ? 1 : 2, source });
     });
+    this.rng = rng.fork('fragments');
     this.material = new ShaderMaterial({
       glslVersion: GLSL3,
       vertexShader: solidVert,
@@ -128,7 +144,13 @@ export class CruiseSolids {
     [rockGeometry, podGeometry(), nutGeometry()].forEach((geometry, kind) => {
       const count = this.solids.filter((s) => s.kind === kind).length;
       const g = geometry as InstancedBufferGeometry;
-      this.pools.push(new Instances(g, Math.max(1, count), { iPlace: 4, iSpin: 4, iTint: 4 }));
+      this.pools.push(
+        new Instances(g, count + (kind === 1 ? 1 : TUNING.fragments.capacity), {
+          iPlace: 4,
+          iSpin: 4,
+          iTint: 4,
+        }),
+      );
       const mesh = new Mesh(g, this.material);
       mesh.name = `cruise-solids-${kind}`;
       mesh.frustumCulled = false;
@@ -136,7 +158,46 @@ export class CruiseSolids {
     });
   }
 
-  update(s: CruiseState, shipZ: number, time: number): void {
+  /** Breaks a rock at `at` into pieces and scrap that tumble away from the ship's own motion. */
+  shatter(at: Vector3, carried: Vector3, radius: number): void {
+    const { rng, fragments } = this;
+    const { capacity, rocks, scrap, speed, life } = TUNING.fragments;
+    for (let i = 0; i < rocks + scrap && fragments.length < capacity; i++) {
+      const out = new Vector3(rng.normal(), rng.normal(), rng.normal() - 0.6).normalize();
+      const isScrap = i >= rocks;
+      fragments.push({
+        p: at.clone().addScaledVector(out, radius * rng.range(0.2, 0.7)),
+        v: carried.clone().addScaledVector(out, speed * rng.range(0.4, 1.1)),
+        axis: new Vector3(rng.normal(), rng.normal(), rng.normal() + 0.01).normalize(),
+        rate: rng.range(3, 11),
+        size: isScrap ? 1 : radius * rng.range(0.07, 0.26),
+        tint: isScrap ? GAME_COLORS.scrap : new Color(rng.pick(TUNING.rockTints)),
+        age: 0,
+        life: life * rng.range(0.6, 1.1),
+      });
+    }
+  }
+
+  private drawFragments(dt: number): void {
+    let kept = 0;
+    for (const f of this.fragments) {
+      f.age += dt;
+      if (f.age >= f.life) continue;
+      this.fragments[kept++] = f;
+      f.p.addScaledVector(f.v, dt);
+      const kind = f.tint === GAME_COLORS.scrap ? 2 : 0;
+      const pool = this.pools[kind]!;
+      const i = pool.next();
+      if (i < 0) continue;
+      const size = f.size * Math.min(1, 3 * (1 - f.age / f.life));
+      pool.array(0).set([f.p.x, f.p.y, f.p.z, size], i * 4);
+      pool.array(1).set([f.axis.x, f.axis.y, f.axis.z, f.age * f.rate], i * 4);
+      pool.array(2).set([f.tint.r, f.tint.g, f.tint.b, kind], i * 4);
+    }
+    this.fragments.length = kept;
+  }
+
+  update(s: CruiseState, shipZ: number, time: number, dt: number): void {
     for (const pool of this.pools) pool.count = 0;
     for (const o of this.solids) {
       const gone = o.kind === 0 ? s.hazardFlag[o.source] : s.pickupTaken[o.source];
@@ -149,6 +210,7 @@ export class CruiseSolids {
       pool.array(1).set([o.axis.x, o.axis.y, o.axis.z, time * o.rate], i * 4);
       pool.array(2).set([o.tint.r, o.tint.g, o.tint.b, o.kind], i * 4);
     }
+    this.drawFragments(dt);
     for (const pool of this.pools) pool.upload();
   }
 

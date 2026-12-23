@@ -22,6 +22,8 @@ const TUNING = {
   /** Unit vector away from every axis, so a swapped or dropped component shows up. */
   dir: { x: 2 / 7, y: 3 / 7, z: -6 / 7 },
   chartBeta: 0.9,
+  /** Errors are relative to the value, or to this for darker ones. */
+  dimmest: 0.01,
 };
 
 type Row = (r: RelativityReference, D: number, d: { x: number; y: number; z: number }) => RGB;
@@ -94,7 +96,7 @@ export function checkChunkMaths(ctx: RenderContext, beta: number, exact: boolean
       const s = Math.sin(2 * Math.PI * t);
       const d = { x: 0.6 * s, y: 0.8 * s, z: Math.cos(2 * Math.PI * t) };
       const want = row(reference, 2 ** (lo + (hi - lo) * t), d);
-      const size = Math.max(1, ...want.map(Math.abs));
+      const size = Math.max(TUNING.dimmest, ...want.map(Math.abs));
       want.forEach((v, c) => {
         const error = Math.abs(data[(y * width + x) * 4 + c]! - v) / size;
         // NaN must count as a failure.

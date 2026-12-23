@@ -15,6 +15,7 @@ import { TIERS } from '../core/quality';
 import type { RenderContext } from '../core/types';
 import type { CruiseFxEvent, Mastery } from './mastery';
 import type { CruisePose } from './pose';
+import type { CruiseSolids } from './solids';
 import { Spark, type Sparks } from './sparks';
 
 const TUNING = {
@@ -29,15 +30,15 @@ const TUNING = {
   halo: 5,
   flowRate: 3,
   wind: { count: 46, radius: [5, 17] as const, length: 7, span: 74, back: 22, speed: 1.25 },
-  trail: { length: 30, width: 0.6, gain: 1.1 },
-  burst: { rocks: 34, sparks: 46, speed: 34, life: 0.95, carry: 0.93 },
+  trail: { length: 34, width: 0.62, gain: 1.5, cover: 0.25 },
+  burst: { sparks: 46, speed: 54, life: 0.76, carry: 0.93 },
   pop: { sparks: 12, speed: 15, life: 0.45 },
   flash: { damage: 0.75, decay: 3.2, calm: 0.25 },
   swoosh: { seconds: 1.1, streaks: 18 },
   bow: 0.05,
 };
 
-const GOLD = new Color(1, 0.55, 0.12);
+const GOLD = new Color(1, 0.42, 0.05);
 const PALE = new Color(1, 0.8, 0.45);
 const EMBER = new Color(1, 0.42, 0.12);
 const BOW = new Color(0.4, 0.75, 1);
@@ -67,7 +68,8 @@ export class CruiseEffects {
   private readonly rng;
   private readonly amount: number;
   private readonly wind: Float32Array;
-  private flow = 0;
+  /** 0..1, eased. */
+  flow = 0;
   private hurt = 0;
   private swoosh = 0;
   private readonly side = new Vector3();
@@ -79,6 +81,7 @@ export class CruiseEffects {
   constructor(
     private readonly ctx: RenderContext,
     private readonly sparks: Sparks,
+    private readonly solids: CruiseSolids,
     seed: number,
   ) {
     this.rng = makeRng(seed).fork('cruise-effects');
@@ -120,21 +123,21 @@ export class CruiseEffects {
     for (const e of events) {
       switch (e.type) {
         case 'boost':
-          this.ring(pose, GAME_COLORS.boost, 4, 13, 0.55);
+          this.ring(pose, GAME_COLORS.boost, 2, 13, 0.55);
           this.spray(pose.position, pose, GAME_COLORS.boost, 14, 18, 0.5);
           break;
         case 'dodge':
-          this.ring(pose, BOW, 5, 11, 0.4);
+          this.ring(pose, BOW, 1.8, 11, 0.4);
           break;
         case 'dodgeReset':
-          this.ring(pose, PALE, 3, 6, 0.3);
+          this.ring(pose, PALE, 1.5, 6, 0.3);
           break;
         case 'pickup':
           this.pop(e.x, e.y, -e.z, pose, GAME_COLORS[e.kind], e.amount >= TUNING.bloomAmount);
           break;
         case 'flyby':
           this.swoosh = TUNING.swoosh.seconds;
-          this.ring(pose, GAME_COLORS.gain, 5, 16, 0.6);
+          this.ring(pose, GAME_COLORS.gain, 2, 16, 0.6);
           break;
         case 'demolish': {
           const h = hazards[e.hazard];
@@ -142,7 +145,7 @@ export class CruiseEffects {
           break;
         }
         case 'flowStart':
-          this.ring(pose, GOLD, 5, 12, 0.6);
+          this.ring(pose, GOLD, 2, 12, 0.6);
           break;
         case 'damage':
           this.hurt = 1;
@@ -217,7 +220,7 @@ export class CruiseEffects {
     if (f < 0.01) return;
     const { wind, trail } = TUNING;
     const n = pose.heading;
-    for (const offset of [-0.66, 0, 0.66]) {
+    for (const offset of [-0.73, 0, 0.73]) {
       const c = this.v
         .copy(pose.position)
         .addScaledVector(this.side, offset)
@@ -238,6 +241,7 @@ export class CruiseEffects {
         n.x * h,
         n.y * h,
         n.z * h,
+        trail.cover * f,
       );
     }
     // Air rushing past on a tunnel around the ship, never in front of the view ahead.
@@ -377,7 +381,7 @@ export class CruiseEffects {
       TUNING.pop.speed,
       TUNING.pop.life,
     );
-    if (big) this.ring(pose, color, 4, 15, 0.5);
+    if (big) this.ring(pose, color, 1.8, 15, 0.5);
   }
 
   private demolish(x: number, y: number, z: number, radius: number, pose: CruisePose): void {
@@ -388,32 +392,16 @@ export class CruiseEffects {
       p: at.clone(),
       v: this.shipVelocity(pose, 1),
       color: EMBER,
-      gain: 9,
+      gain: 3.5,
       size: radius,
       grow: 22,
       stretch: 0,
       life: 0.35,
       cover: 0,
     });
-    this.ring(pose, GOLD, 5, 24, 0.55);
-    this.spray(at, pose, EMBER, burst.sparks, burst.speed * 1.6, burst.life * 0.8);
-    for (let i = 0; i < burst.rocks * this.amount; i++) {
-      const v = this.shipVelocity(pose, burst.carry);
-      const dir = new Vector3(this.rng.normal(), this.rng.normal(), this.rng.normal()).normalize();
-      v.addScaledVector(dir, burst.speed * this.rng.range(0.4, 1.2));
-      this.emit({
-        kind: Spark.Glow,
-        p: at.clone().addScaledVector(dir, radius * this.rng.range(0.2, 0.8)),
-        v,
-        color: i % 4 === 0 ? GAME_COLORS.scrap : EMBER,
-        gain: i % 4 === 0 ? 2.4 : 1.4,
-        size: radius * this.rng.range(0.08, 0.24),
-        grow: 0,
-        stretch: 0,
-        life: burst.life * this.rng.range(0.6, 1.1),
-        cover: 0.8,
-      });
-    }
+    this.ring(pose, GOLD, 1.6, 24, 0.55);
+    this.spray(at, pose, EMBER, burst.sparks, burst.speed, burst.life);
+    this.solids.shatter(at, this.shipVelocity(pose, burst.carry), radius);
   }
 
   private fly(pose: CruisePose, dt: number): void {
