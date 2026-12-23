@@ -265,7 +265,7 @@ export const CONTROLS: Record<
 
 export const RESOURCES: Record<ResourceKind, NamedText> = {
   fuel: { name: 'Fuel', description: 'Burned whenever you steer. Slinging is free.' },
-  snacks: { name: 'Snacks', description: 'Eaten on ship time. If they run out, so do you.' },
+  snacks: { name: 'Snacks', description: 'Each whole one repairs a hull pip after a stage.' },
   scrap: { name: 'Scrap', description: 'Buys most upgrades.' },
   exotic: {
     name: 'Exotic matter',
