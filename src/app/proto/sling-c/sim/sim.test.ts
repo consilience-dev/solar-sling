@@ -361,7 +361,23 @@ describe('in the real systems', () => {
       });
       if (only(log, 'hit').length > 0) continue; // another body came in the way
       expect(both).toBeGreaterThan(0.2 - DT);
-      expect(after).toBeLessThan(0.15);
+      // A green that has just come up holds the snap back.
+      expect(after).toBeLessThan(0.15 + TUNING.green.least);
+    }
+  });
+
+  it('a green lasts long enough to be met', () => {
+    for (const state of holds) {
+      const s = cloneState(state);
+      let lasted = 0;
+      while (held(s)) {
+        step(s, HOLD);
+        if (held(s) && s.hold.leadsTo !== null) lasted += DT;
+        else {
+          if (lasted > 0) expect(lasted).toBeGreaterThan(TUNING.green.least - DT / 2);
+          lasted = 0;
+        }
+      }
     }
   });
 
@@ -389,6 +405,23 @@ describe('in the real systems', () => {
       }
     }
     expect(tried).toBeGreaterThan(100);
+  });
+
+  it('green never leads into anything, from its first moment on', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      let run = newRun();
+      for (let i = 0; i < 4; i++) {
+        const s = enterSystem(slingSystem(i, seed), run);
+        const log = play(
+          s,
+          (q) => ({ ...IDLE, hold: !(held(q) && q.hold.full && q.hold.leadsTo !== null) }),
+          90,
+        );
+        expect(only(log, 'hit'), `system ${i}, seed ${seed}`).toEqual([]);
+        expect(s.outcome).toBe('exited');
+        run = leaveSystem(s);
+      }
+    }
   });
 
   it('a player who follows green comes through the first systems unhurt', () => {
