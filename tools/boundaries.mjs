@@ -48,6 +48,7 @@ const RACE_MAY_IMPORT = [
     'render/relativity/',
     'render/ship/',
     'render/shots/types',
+    'render/worlds/',
   ],
 ];
 const within = (path, places) =>

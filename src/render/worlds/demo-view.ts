@@ -10,7 +10,7 @@ import {
 } from '../core/views';
 // Brings in the sky and nebula layers.
 import '../cruise';
-import { createCruiseLayers } from '../cruise/layers';
+import { cruiseLayerMakers } from '../cruise/layers';
 import { CruiseMotes } from '../cruise/motes';
 import { createPose } from '../cruise/pose';
 import { attitudeOf, createFlightPose } from '../momentum/pose';
@@ -120,7 +120,7 @@ export function createDemoView({ ctx, post, aspect }: ViewHost): DemoView {
   const state = momentum.createFlight(leg, 0);
   const spec = legFor(leg);
   const standIn = new StandIn(spec);
-  const layers = createCruiseLayers(spec, ctx, camera);
+  const layers = cruiseLayerMakers(spec, ctx, camera).map((make) => make());
   const motes = new CruiseMotes(ctx, TUNING.seed);
   const ship = new TumblingShip(ctx, state.hull);
   for (const layer of layers) scene.add(layer.object);
