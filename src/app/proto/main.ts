@@ -21,6 +21,7 @@ import {
   GLIDE_AT,
   gasRound,
   gaugesOf,
+  HAIRPIN_AT,
   HULL,
   isFreeFlight,
   isPastEdge,
@@ -92,9 +93,12 @@ const TUNING = {
   /** With this ending to its address the page draws the plain sketch, as it does where WebGL is missing. */
   sketch: '#sketch',
   /** With one of these endings to its address the page starts with that course. */
-  courses: { '#corner': CORNER_AT, '#glide': GLIDE_AT, '#flank': FLANK_AT } as Readonly<
-    Record<string, number>
-  >,
+  courses: {
+    '#corner': CORNER_AT,
+    '#glide': GLIDE_AT,
+    '#flank': FLANK_AT,
+    '#hairpin': HAIRPIN_AT,
+  } as Readonly<Record<string, number>>,
 };
 
 const ENGINE_TOAST: Record<Engine, string> = {
@@ -217,7 +221,6 @@ class Page {
   /** The other ships, and the best on each course since the page was opened. */
   private readonly race = new GhostRace(TUNING.entryW, TUNING.model);
   /** The course of this flight. */
-  private course: ghosts.CourseChoice = chooseCourse(TUNING.firstSeed, 1);
   private recorder: ghosts.FlightRecorder | null = null;
   /** The flight that ended last, written down. */
   private lastRun: ghosts.GhostRun | null = null;
@@ -296,7 +299,7 @@ class Page {
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
-    const course = chooseCourse(this.seed, this.settings.rocks);
+    const course = chooseCourse(this.seed, this.settings.rocks, this.settings.keel);
     const leg = buildCourse(course);
     this.tuning.gateW = ringWorth(leg);
     // Without rings there is nothing for the camera to look at but where the nose points.
@@ -309,7 +312,6 @@ class Page {
         this.loading = false;
       });
     const flight = momentum.createFlight(leg, TUNING.entryW, this.tuning);
-    this.course = course;
     this.race.start(course, flight);
     // Free flight never ends, so there is no run to keep.
     this.recorder = isFreeFlight(leg)
@@ -400,13 +402,27 @@ class Page {
     const isOther = settings.keel !== this.settings.keel;
     this.settings = settings;
     this.applyRules();
-    // Between flights the ghosts change with the ship. In the middle of one they wait for the next.
-    const { outcome, seconds } = this.flight;
-    if (isOther && (seconds === 0 || outcome !== null)) this.race.start(this.course, this.flight);
+    if (isOther) this.changeShip();
     this.setControls();
     this.showCamera();
     this.view.setPicture(settings.picture);
     saveSettings(settings);
+  }
+
+  /**
+   * A ship with a keel has courses, ghosts and a best of its own. Between flights they change with the ship. In the
+   * middle of one they wait for the next.
+   */
+  private changeShip(): void {
+    const { outcome, seconds } = this.flight;
+    if (seconds === 0) {
+      this.flight = this.newFlight();
+      this.lock.reset(this.flight.leg);
+      copyState(this.prev, this.flight);
+    } else if (outcome !== null) {
+      const course = chooseCourse(this.seed, this.settings.rocks, this.settings.keel);
+      this.race.start(course, { leg: buildCourse(course), tuning: this.tuning });
+    }
   }
 
   private command(now: number): void {
@@ -431,7 +447,9 @@ class Page {
           if (this.flight.seconds > 0) this.restart(this.seed);
           else this.begin();
         } else if (command === 'next') this.restart(this.seed + 1);
-        else if (command === 'back') this.hud.switchKeel();
+        else if (command === 'back') this.hud.setKeel(!this.settings.keel);
+        else if (command === 'withKeel') this.hud.setKeel(true);
+        else if (command === 'without') this.hud.setKeel(false);
       } else if (command === 'go') continue;
       else if (command === 'again') this.restart(this.seed);
       else if (command === 'next') this.restart(this.seed + 1);

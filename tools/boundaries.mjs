@@ -52,6 +52,15 @@ const RACE_MAY_IMPORT = [
     'render/worlds/',
   ],
 ];
+/** Parts of `sim` that belong to the earlier game. The race may not take them from the index either. */
+const EARLIER_SIM = ['cruise', 'run', 'transit'];
+/** The one race file that may: it hands the shared sky of `render/cruise` the flight state that sky reads. */
+const SKY_STAND_IN = 'render/momentum/stand-in.ts';
+/** The controls stand alone, so that another game can take the folder as it is. */
+const CONTROLS = ['app/controls/'];
+/** Ways to load a file that this check cannot follow. */
+const HIDDEN_LOADS =
+  /\bimport\.meta\.glob\b|\bnew\s+(?:Shared)?Worker\b|\bimport\s*\((?!\s*['"`])/g;
 const within = (path, places) =>
   places.some((p) => (p.endsWith('/') ? `${path}/`.startsWith(p) : path === p));
 
@@ -225,6 +234,20 @@ export function strip(src, { strings }) {
   return out;
 }
 
+/** The parts of the earlier simulation that an import of `sim` takes, or `*` for all of it. */
+function earlierSim(file, statement) {
+  const names = statement.match(/\{([^}]*)\}/)?.[1];
+  if (names === undefined) return ['*'];
+  const taken = names.split(',').map(
+    (n) =>
+      n
+        .trim()
+        .replace(/^type\s+/, '')
+        .split(/\s/)[0],
+  );
+  return taken.filter((n) => EARLIER_SIM.includes(n) && !(file === SKY_STAND_IN && n === 'cruise'));
+}
+
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 
 function resolve(file, spec) {
@@ -252,8 +275,14 @@ export function checkSource(file, src) {
   const isTest = /\.test\.tsx?$/.test(file);
 
   const inRace = within(file, RACE) && !isTest;
-  if (!rule.any || inRace) {
+  const inControls = within(file, CONTROLS) && !isTest;
+  if (!rule.any || inRace || inControls) {
     const text = strip(src, { strings: false });
+    if (inRace || inControls) {
+      for (const m of strip(src, { strings: true }).matchAll(HIDDEN_LOADS)) {
+        add(lineOf(text, m.index), `load files by a plain import here, not by '${m[0]}'`);
+      }
+    }
     const imports =
       /\bimport\s*\(\s*(['"`])([^'"`]+)\1|(?:^|[;}\n])\s*(?:import|export)\b[^'"`;=]*?\bfrom\s*(['"])([^'"]+)\3|(?:^|[;}\n])\s*import\s*(['"])([^'"]+)\5/g;
     for (const m of text.matchAll(imports)) {
@@ -273,6 +302,12 @@ export function checkSource(file, src) {
         else if (layered) add(line, `${layered} ('${raw}')`);
         else if (inRace && target !== undefined && !within(target, RACE_MAY_IMPORT))
           add(line, `the race may not import '${raw}'`);
+        else if (inControls && !within(target ?? '', CONTROLS))
+          add(line, `the controls stand alone and may not import '${raw}'`);
+        else if (inRace && (target === 'sim' || target === 'sim/index')) {
+          for (const name of earlierSim(file, m[0]))
+            add(line, `the race may not import '${name}' from '${raw}'`);
+        }
       } else {
         const ok =
           rule.any ||

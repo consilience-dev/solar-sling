@@ -61,3 +61,12 @@ The targets, checked over 100 seeds in `course.test.ts` with the pilots of `src/
 - **Close over the ground** between the rings the air is clear and the wisps lie there. Whoever dives under the thin air is faster, and flies nearest to the thing that hurts.
 
 `flank.flight.test.ts` holds it to that: first-timers arrive within twice par in at least four of five flights, a careful pilot takes every ring unhurt, and one who flies low needs less than two thirds of the careful pilot's time.
+
+## Courses for a ship with a keel
+
+A keel makes the ship's path follow its nose, so the engine pays. Every map maker but `makeCourse` takes `hasKeel` (`TrackOptions`), and the map is then made for that ship:
+
+- **Par** is the time of the pilot who uses the engine (`momentum.enginePilot`) and a quarter more.
+- **The mist of the first map** and **the river of the corner** are thinner. Thick gas holds every ship to one speed. Without a keel, thin mist loses a pilot who has never flown, so leave the option off for that ship.
+
+Rings, rocks and pickups are the same either way. `keel.flight.test.ts` holds the maps to it: the engine pilot beats the one who never speeds up by at least 15%. The flank is the exception. Its gas holds the ship too, and the fast way there is below it.

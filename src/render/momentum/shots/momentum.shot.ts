@@ -29,6 +29,15 @@ const keeled =
     Object.assign(s, { vx, vy, vz, keel, keelOpen: open });
   };
 
+/** A line to an anchor on the right and a little above, held for so long. A stand-in until the model has the sling. */
+const slung = (until: number) => (s: momentum.FlightState) => {
+  const { x, y, z, nose, right, up } = s;
+  const at = [x, y, z].map((v, i) => v + 104 * right[i]! + 40 * up[i]! + 45 * nose[i]!);
+  // Once it is let go the ship flies on, and the knot stays.
+  const sling = s.seconds < until ? { x: at[0], y: at[1], z: at[2], pull: 750 } : null;
+  Object.assign(s, { sling });
+};
+
 export default [
   flight('start', { seconds: 1 }),
   // Turns the nose up and to the side, then burns.
@@ -56,6 +65,23 @@ export default [
     after: { type: 'dodge', seconds: 0.08 },
     hands: (t) => ({ dodge: t > 1, yaw: tap(t, 1, 1.1), pitch: 0.3 * tap(t, 1, 1.1) }),
   }),
+  // The line that the step leaves, when the jets are out.
+  flight('dodge-step', {
+    after: { type: 'dodge', seconds: 0.27 },
+    hands: (t) => ({ dodge: t > 1, yaw: tap(t, 1, 1.1) }),
+  }),
+  // The reverse thruster, from behind and from ahead of the ship.
+  ...(
+    [
+      [0, 0],
+      [0.6, 0.8],
+    ] as [number, number][]
+  ).map((look, i) =>
+    flight(`reverse-${i}`, {
+      ...{ leg: empty, seconds: 1.4, look },
+      pose: (s) => Object.assign(s, { reverse: 1 }),
+    }),
+  ),
   // Turning while the engine burns bends the trail.
   flight('trail', { seconds: 1.7, hands: (t) => ({ yaw: 0.35 * tap(t, 0.8, 1.7), thrust: true }) }),
   // Rolled over: the belly shows its ring.
@@ -133,6 +159,10 @@ export default [
     ...{ leg: empty, seconds: 1.4, pose: keeled(0) },
     hands: (t) => ({ yaw: 0.6 * tap(t, 1, 2), roll: 0.5 * tap(t, 0.8, 1) }),
   }),
+  // The sling: its knot in the gas, the line and the quarter turn ahead, and the knot that is left behind.
+  flight('sling', { leg: empty, seconds: 1.4, pose: slung(9) }),
+  flight('sling-aside', { leg: empty, seconds: 1.4, pose: slung(9), look: [0.6, 0] }),
+  flight('sling-let-go', { leg: empty, seconds: 1.4, pose: slung(1.2), look: [0.6, 0] }),
   // Half way round: the roof is under the ship.
   flight('dodge-roll', {
     after: { type: 'dodge', seconds: 0.13 },

@@ -73,6 +73,8 @@ export interface Settings extends CameraValues {
   keel: boolean;
   keelBite: number;
   keelGrip: number;
+  /** How far a full stick holds the nose ahead of the travel with the keel out, degrees. */
+  leadMost: number;
   /** The model's steady flight: while it thrusts the ship goes where its nose points. */
   stabiliser: boolean;
   rocks: number;
@@ -125,6 +127,7 @@ export interface Settings extends CameraValues {
 
 const MODEL_KEYS = [
   'keelGrip',
+  'leadMost',
   'boostKick',
   'topSpeed',
   'dodgeKick',
@@ -192,6 +195,14 @@ export const SLIDERS: readonly Slider[] = [
     min: 1,
     max: 8,
     step: 0.5,
+  },
+  {
+    key: 'leadMost',
+    label: 'Keel lead',
+    hint: 'how far a full stick holds the nose ahead of the travel, degrees',
+    min: 10,
+    max: 40,
+    step: 5,
   },
   {
     key: 'boostKick',
@@ -342,6 +353,7 @@ export const DEFAULTS: Readonly<Settings> = {
   keel: true,
   keelBite: MODEL.keelBite,
   keelGrip: MODEL.keelGrip,
+  leadMost: MODEL.leadMost,
   stabiliser: false,
   rocks: 1,
   // Rocket League's own.

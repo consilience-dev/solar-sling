@@ -134,21 +134,23 @@ export class SolidRings {
     // What the flight says of the locked ring goes before the plain white of what the drift takes.
     const said = (white: number) => {
       if (!approach?.level) return [white, white, white, 0];
-      const { color, level, dashes } = approach;
+      const { color, dashes } = approach;
+      const level = approach.level * approach.beat;
       return [color.r * level, color.g * level, color.b * level, dashes];
     };
+    const lockedGain = light.locked * (approach?.beat ?? 1);
     const tinted = (own: Color) => approach?.tint(own, new Color()) ?? own;
     if (!isFree(leg)) {
       leg.gates.forEach((g, i) => {
         const locked = i === lock;
-        const gain = s.gateTaken[i] ? light.taken : locked ? light.locked : light.later;
+        const gain = s.gateTaken[i] ? light.taken : locked ? lockedGain : light.later;
         const white = ahead?.of('gates', i) ?? 0;
         const rim = s.gateTaken[i] ? DARK : locked ? said(white) : [white, white, white, 0];
         const color = locked ? tinted(colorOf(g)) : colorOf(g);
         this.put(g, color, gain, locked ? chain : -1, g.isBonus ? 0 : i + 1, rim);
       });
       const last = lock === DESTINATION;
-      const gain = last ? light.locked : light.later;
+      const gain = last ? lockedGain : light.later;
       const color = last ? tinted(GAME_COLORS.anchor) : GAME_COLORS.anchor;
       this.put(leg.destination, color, gain, last ? chain : -1, 0, said(0));
     }
@@ -224,7 +226,7 @@ export class SolidRings {
       ...{ color, gain },
     });
     const { every, count, size, later } = TUNING.buoys;
-    const bright = gain >= light.locked ? 1 : later;
+    const bright = gain > light.later ? 1 : later;
     for (let i = 1; i <= count; i++)
       for (const side of [-1, 1]) {
         a.copy(middle).addScaledVector(normal, side * i * every);

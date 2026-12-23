@@ -22,6 +22,7 @@ picture has to fit it.
 | White rims of what the drift takes   | `ahead.ts`, drawn by `hud.ts`         | `momentum-ahead-`    |
 | Elastic field under the belly        | `field.ts`                            | `momentum-hull-`     |
 | Keel and its wake                    | `keel.ts`                             | `momentum-keel-`     |
+| Sling: knot, line and arc            | `sling.ts`                            | `momentum-sling`     |
 | Will the ship make the next ring     | `approach.ts`, on `solid-rings.ts`    | `momentum-approach-` |
 | Trail                                | `trail.ts`                            | `momentum-`          |
 | Engine fire, dodge jets, sparks      | `fx.ts`                               | `momentum-`          |

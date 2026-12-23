@@ -4,12 +4,14 @@ import type { momentum } from '@/sim';
 import { GAME_COLORS } from '../core/palettes';
 import { Spark, type Sparks } from '../cruise/sparks';
 import { BOOST, GATE } from './hud';
-import { SHIP_POINTS } from './points';
+import { pointOn, SHIP_POINTS } from './points';
 import type { FlightPose } from './pose';
 
 type FlightEvent = momentum.FlightEvent;
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
+/** How hard the reverse thruster pushes, 0 to 1. Older rules have none. */
+type WithReverse = FlightState & { reverse?: number };
 
 /** Where the engine's fire leaves the ship, cu ahead of its middle. */
 const MOUTH = SHIP_POINTS.engine[2];
@@ -22,8 +24,18 @@ const TUNING = {
   exhaust: { perSecond: 24, speed: 70, spread: 7, life: 0.6, size: 0.3, grow: 0.7 },
   /** A boost is one hard shove: a short, long and bright flame in the colour of its orbs. */
   shove: { seconds: 0.35, length: 8, width: 0.4, gain: 4, sparks: 34, speed: 34, life: 0.45 },
-  /** A dodge throws a broad white jet out of the side that the ship leaves. */
-  dodge: { length: 5.5, width: 0.55, sparks: 30, speed: 80, cone: 0.45, life: 0.4 },
+  /**
+   * A dodge fires all the jets of the side that the ship leaves in one bright burst: `fan` of them, spread so far, and
+   * a flash at their root. A pale line stays for `mark` seconds between the ship and where it would be without it.
+   */
+  dodge: {
+    ...{ seconds: 0.2, length: 10, width: 0.2, gain: 3.4 },
+    ...{ fan: 5, spread: 0.7, apart: 1.6, flash: 2.6 },
+    ...{ sparks: 36, speed: 95, cone: 0.35, life: 0.35, size: 0.3 },
+    mark: { seconds: 0.5, width: 0.5, gain: 1.6 },
+  },
+  /** The reverse thruster: two flames forward from the nose, turned out so far that the pilot sees them past the hull. */
+  reverse: { length: 5.5, width: 0.2, gain: 2.6, out: 0.9, rate: 14, glow: 0.9 },
   wisp: { look: 1800, size: 9, gain: 1.5 },
   /** The engine glows even when idle, so that front and back differ. */
   engine: { size: 1.7, idle: 0.35, full: 1.6 },
@@ -68,6 +80,13 @@ export class FlightFx {
   private readonly shoveAlong = new Vector3();
   private jet = 0;
   private readonly jetAlong = new Vector3();
+  /** Where the ship would be if it had not dodged, and how it flew before. */
+  private mark = 0;
+  private readonly unmoved = new Vector3();
+  private readonly before = new Vector3();
+  private readonly lastWay = new Vector3();
+  private back = 0;
+  private readonly way = new Vector3();
   private owed = 0;
   private travelled = 0;
   private readonly rng;
@@ -93,7 +112,7 @@ export class FlightFx {
   /** Puts out everything that still flies or burns. */
   clear(): void {
     this.bits.length = 0;
-    this.burn = this.shove = this.jet = this.owed = 0;
+    this.burn = this.shove = this.jet = this.owed = this.mark = this.back = 0;
   }
 
   handle(events: readonly FlightEvent[], pose: FlightPose): void {
@@ -124,7 +143,9 @@ export class FlightFx {
           this.burst(pose.position, pose, BOOST, TUNING.shove);
           break;
         case 'dodge':
-          this.jet = 1;
+          this.jet = this.mark = 1;
+          this.unmoved.copy(pose.position);
+          this.before.copy(this.lastWay);
           this.jetAlong.set(e.x ?? 0, e.y ?? 1, -(e.z ?? 0)).normalize();
           this.thrown(pose);
           this.ring(pose, CORE, 7, 0.25);
@@ -162,15 +183,10 @@ export class FlightFx {
       this.streak(at, this.shoveAlong, half, width, CORE, gain * this.shove);
       this.shove = Math.max(0, this.shove - dt / seconds);
     }
-    if (this.jet > 0) {
-      const { length, width } = TUNING.dodge;
-      const { gain, seconds } = TUNING.shove;
-      const half = (length * (0.4 + 0.6 * this.jet)) / 2;
-      at.copy(position).addScaledVector(this.jetAlong, -plume.tail - half);
-      this.streak(at, this.jetAlong, half, width * 1.8, AIR, gain * 0.5 * this.jet);
-      this.streak(at, this.jetAlong, half, width, CORE, gain * 0.7 * this.jet);
-      this.jet = Math.max(0, this.jet - dt / seconds);
-    }
+    if (this.jet > 0) this.jets(pose, dt);
+    if (this.mark > 0) this.stepAside(position, dt);
+    this.lastWay.copy(pose.velocity);
+    this.reverse(pose, (s as WithReverse).reverse ?? 0, time, dt);
     this.burn += ((s.thrusting ? 1 : 0) - this.burn) * (1 - Math.exp(-plume.rate * dt));
     if (this.burn > 0.02) {
       const flicker = 1 + 0.12 * Math.sin(time * 71) + 0.08 * Math.sin(time * 113);
@@ -240,6 +256,71 @@ export class FlightFx {
     }
   }
 
+  /** The burst of the side's jets, at its brightest in the first frame. */
+  private jets(pose: FlightPose, dt: number): void {
+    const { length, width, gain, fan, spread, apart, flash, seconds } = TUNING.dodge;
+    const { jet, jetAlong, at, way, lift } = this;
+    const half = (length * (0.45 + 0.55 * jet)) / 2;
+    // They stand in a row along the hull.
+    lift.copy(pose.nose).addScaledVector(jetAlong, -pose.nose.dot(jetAlong));
+    if (lift.lengthSq() < 0.01) lift.copy(pose.up);
+    lift.normalize();
+    for (let i = 0; i < fan; i++) {
+      const k = (2 * i) / (fan - 1) - 1;
+      const share = 1 - 0.45 * Math.abs(k);
+      way
+        .copy(jetAlong)
+        .addScaledVector(lift, -k * spread)
+        .normalize();
+      at.copy(pose.position)
+        .addScaledVector(lift, k * apart)
+        .addScaledVector(way, -TUNING.plume.tail - half * share);
+      this.streak(at, way, half * share, width * 2.2, AIR, gain * 0.3 * jet);
+      this.streak(at, way, half * share, width * 0.8, CORE, gain * jet);
+    }
+    at.copy(pose.position).addScaledVector(jetAlong, -TUNING.plume.tail);
+    this.sparks.add(Spark.Glow, at.x, at.y, at.z, flash, AIR, gain * 0.5 * jet);
+    this.jet = Math.max(0, jet - dt / seconds);
+  }
+
+  /** A pale line from where the ship would be to where it is: the step that the dodge made. */
+  private stepAside(ship: Vector3, dt: number): void {
+    const { seconds, width, gain } = TUNING.dodge.mark;
+    const { at, way, unmoved } = this;
+    unmoved.addScaledVector(this.before, dt);
+    way.copy(ship).sub(unmoved);
+    const half = way.length() / 2;
+    if (half > 0.5) {
+      way.divideScalar(2 * half);
+      at.copy(ship).addScaledVector(way, -half);
+      this.streak(at, way, half, width * 2.4, AIR, gain * 0.35 * this.mark);
+      this.streak(at, way, half, width * 0.7, CORE, gain * this.mark);
+    }
+    this.mark = Math.max(0, this.mark - dt / seconds);
+  }
+
+  private reverse(pose: FlightPose, wanted: number, time: number, dt: number): void {
+    const { length, width, gain, out, rate, glow } = TUNING.reverse;
+    this.back += (wanted - this.back) * (1 - Math.exp(-rate * dt));
+    if (this.back < 0.02) return;
+    const { at, way, side } = this;
+    side.crossVectors(pose.nose, pose.up).normalize();
+    const flicker = 1 + 0.12 * Math.sin(time * 83) + 0.08 * Math.sin(time * 127);
+    const half = (length * (0.35 + 0.65 * this.back) * flicker) / 2;
+    for (const k of [-1, 1]) {
+      way
+        .copy(pose.nose)
+        .addScaledVector(side, k * out)
+        .normalize();
+      pointOn(pose, 'jet', at);
+      if (k < 0) at.addScaledVector(side, -2 * SHIP_POINTS.jet[0]);
+      this.sparks.add(Spark.Glow, at.x, at.y, at.z, glow, FIRE, gain * 0.5 * this.back);
+      at.addScaledVector(way, half);
+      this.streak(at, way, half, width * 2, FIRE, gain * 0.5 * this.back);
+      this.streak(at, way, half, width, CORE, gain * this.back);
+    }
+  }
+
   private streak(p: Vector3, along: Vector3, half: number, width: number, c: Color, gain: number) {
     const { x, y, z } = along;
     this.sparks.add(
@@ -285,7 +366,7 @@ export class FlightFx {
 
   /** Sparks out of the side opposite to a dodge. */
   private thrown(pose: FlightPose): void {
-    const { sparks, speed, cone, life } = TUNING.dodge;
+    const { sparks, speed, cone, life, size } = TUNING.dodge;
     for (let i = 0; i < sparks; i++) {
       const out = this.scatter(cone).sub(this.jetAlong).normalize();
       this.emit({
@@ -293,8 +374,8 @@ export class FlightFx {
         p: pose.position.clone().addScaledVector(this.jetAlong, -TUNING.plume.tail),
         v: pose.velocity.clone().addScaledVector(out, speed * this.rng.range(0.4, 1)),
         color: i % 3 === 0 ? CORE : AIR,
-        gain: 3,
-        size: 0.55,
+        gain: 4,
+        size,
         grow: 0,
         life: life * this.rng.range(0.5, 1),
       });

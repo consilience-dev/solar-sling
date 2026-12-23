@@ -53,7 +53,7 @@ describe('prompts', () => {
 const at = (speed: number, turned = 0) => {
   const angle = (turned * Math.PI) / 180;
   const nose: [number, number, number] = [Math.sin(angle), 0, Math.cos(angle)];
-  return { vx: 0, vy: 0, vz: speed, nose, seconds: 0, scrubbed: 0, driftSeconds: 0 };
+  return { vx: 0, vy: 0, vz: speed, nose, seconds: 0, driftSeconds: 0 };
 };
 
 describe('drills', () => {
@@ -74,14 +74,20 @@ describe('drills', () => {
     expect(drills.done.aside).toBe(true);
   });
 
-  it('count a throw against the keel, and not what it takes little by little', () => {
-    const drills = new Drills();
-    for (let t = 0; t < 10; t++)
-      drills.see([], { ...at(160), seconds: t, scrubbed: 35 * t }, false);
-    expect(drills.done.follow).toBe(false);
-    drills.see([], { ...at(160), seconds: 10, scrubbed: 315 }, false);
-    expect(drills.see([], { ...at(30), seconds: 10.5, scrubbed: 385 }, false)).toBe(true);
-    expect(drills.done.follow).toBe(true);
+  it('count a circle, whichever way round, and not a weave', () => {
+    const fly = (way: (t: number) => number): boolean => {
+      const drills = new Drills();
+      for (let t = 0; t < 8; t += 1 / 120) {
+        const a = way(t);
+        const [vx, vz] = [300 * Math.sin(a), 300 * Math.cos(a)];
+        drills.see([], { ...at(300), vx, vz, seconds: t }, false);
+      }
+      return drills.done.follow;
+    };
+    expect(fly((t) => t)).toBe(true);
+    expect(fly((t) => -t)).toBe(true);
+    expect(fly((t) => Math.sin(2 * t))).toBe(false);
+    expect(fly((t) => 0.2 * t)).toBe(false);
   });
 
   it('count a drift with the nose off to the side, and not one straight ahead', () => {

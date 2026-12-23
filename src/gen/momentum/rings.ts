@@ -2,6 +2,7 @@ import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, lerp, sin, TAU } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
 import { momentum } from '@/sim';
+import type { TrackOptions } from './options';
 
 type FlightRock = momentum.FlightRock;
 type Rng = ReturnType<typeof makeRng>;
@@ -52,6 +53,12 @@ const TUNING = {
   par: 1.26,
   /** The same where mist fills the map: it slows a careful pilot too. */
   parInMist: 1.64,
+  /**
+   * For a ship with a keel. Mist holds a ship to a speed, and this thin it leaves the engine something to win. A
+   * first-timer without a keel would be lost in it. Par is the engine pilot's time and a quarter more, again as a
+   * share of the line's time.
+   */
+  keel: { drag: 0.45, par: 0.87, parGentle: 0.81, parInMist: 1.03 },
   /**
    * Rings in the open on a map with mist, each in the middle of a clear hole in it. They stand beside the line and
    * face along it, so far off that the hole does not touch the line: leaving the mist is a choice.
@@ -147,7 +154,7 @@ export interface Landmark extends Vec {
   rock: number;
 }
 
-export interface RingMapOptions {
+export interface RingMapOptions extends TrackOptions {
   /** Scales the rocks, 0.5 to 2. Rings, wisps and orbs stay where they are. */
   density?: number;
   /** For the first flight of a run: turns up to 60 degrees and no hairpin. */
@@ -176,8 +183,8 @@ export function makeRingMap(seed: number, options: RingMapOptions = {}): RingMap
 }
 
 /** The map for somebody who has never flown: gentle, and full of mist. */
-export const makeFirstMap = (seed: number, density = 1): RingMap =>
-  makeRingMap(seed, { density, isGentle: true, hasMist: true });
+export const makeFirstMap = (seed: number, density = 1, { hasKeel }: TrackOptions = {}): RingMap =>
+  makeRingMap(seed, { density, isGentle: true, hasMist: true, hasKeel });
 
 class Builder {
   private stops: Vec[] = [];
@@ -194,15 +201,23 @@ class Builder {
   private readonly isGentle: boolean;
   private readonly hasMist: boolean;
   private readonly hasHairpin: boolean;
+  private readonly hasKeel: boolean;
 
   constructor(
     private readonly rng: Rng,
-    { density = 1, isGentle = false, hasMist = false, hasHairpin = !isGentle }: RingMapOptions,
+    {
+      density = 1,
+      isGentle = false,
+      hasMist = false,
+      hasHairpin = !isGentle,
+      hasKeel = false,
+    }: RingMapOptions,
   ) {
     this.density = density;
     this.isGentle = isGentle;
     this.hasMist = hasMist;
     this.hasHairpin = hasHairpin;
+    this.hasKeel = hasKeel;
   }
 
   build(seed: number): RingMap {
@@ -219,7 +234,7 @@ class Builder {
     const lineLength = this.line
       .slice(1)
       .reduce((sum, p, i) => sum + distance(p, this.line[i]!), 0);
-    const { rocks, wisps, orbs, landmark, bonus, hasMist } = this;
+    const { rocks, wisps, orbs, landmark, bonus, hasMist, hasKeel } = this;
     const holes = bonus.map(({ x, y, z }) => ({ x, y, z, radius: TUNING.bonus.hole }));
     const destination = { ...this.destination, name: this.rng.fork('name').pick(NAMES) };
     return {
@@ -231,12 +246,21 @@ class Builder {
       // The six come first: they are the course.
       gates: [...this.gates, ...bonus],
       destination,
-      ...(hasMist && { mist: [{ ...momentum.MIST, holes }] }),
+      ...(hasMist && {
+        mist: [{ ...momentum.MIST, ...(hasKeel && { drag: TUNING.keel.drag }), holes }],
+      }),
       bounds: this.bounds,
       landmark,
-      par: this.line.at(-1)!.t * (hasMist ? TUNING.parInMist : TUNING.par),
+      par: this.line.at(-1)!.t * this.parShare,
       lineLength,
     };
+  }
+
+  private get parShare(): number {
+    const { par, parInMist, keel } = TUNING;
+    if (!this.hasKeel) return this.hasMist ? parInMist : par;
+    if (this.hasMist) return keel.parInMist;
+    return this.isGentle ? keel.parGentle : keel.par;
   }
 
   /** Rings and the line through them, tried until an unhurried pilot can fly it. */
