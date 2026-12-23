@@ -34,6 +34,8 @@ const TUNING = {
   /** Course changes tried on entry, rad. Positive turns clockwise, as in TransitInput.steer. */
   nudges: [0.1, 0.2, 0.32, 0.48, 0.7],
   aceBudget: 8_000_000,
+  /** Share of par that a beginner's swings must bring, however strong the boosts are. */
+  leastFromSwings: 0.1,
   /** Least time for an ace plan, in times it takes to coast through the middle. */
   crossings: 1.6,
   /** Sim ticks between two pauses, about 1 ms. */
@@ -89,6 +91,15 @@ export interface SolveOptions {
 interface Start {
   ship: Ship;
   turns: PlannedTurn[];
+}
+
+/**
+ * What a careful beginner must earn from swings alone for bronze. The boosts, which are full on entering a
+ * system, bring the rest. `target` is par times the node's boost factor.
+ */
+export function beginnerNeed(balance: BalanceConfig, stats: ShipStats, target: number): number {
+  const boosts = stats.maxBoost * stats.boostDw;
+  return Math.max(balance.medals.bronze * target - boosts, TUNING.leastFromSwings * target);
 }
 
 export const NO_INPUT: Readonly<TransitInput> = { anchor: false, steer: 0, boost: false, reel: 0 };
@@ -193,7 +204,7 @@ export class SystemSolver {
     let fuel = options.maxFuel ?? limits.simpleMaxFuel;
     let ship: Ship | null = this.model.shipFrom(this.launch(entry), blankShip());
     let worst: number | null = null;
-    const need = options.need ?? this.balance.medals.bronze * this.spec.dwPar;
+    const need = options.need ?? beginnerNeed(this.balance, this.stats, this.spec.dwPar);
     const target = this.goal.dockBody >= 0 ? 0 : need;
     const slings: Swing[] = [];
     const turns: PlannedTurn[] = [];

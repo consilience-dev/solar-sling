@@ -12,6 +12,7 @@ import type {
 } from '@/contracts';
 import { ShipMode } from '@/contracts';
 import { clamp, sinh } from '@/core/dmath';
+import { mod } from '../mods';
 import { BODY_STRIDE, writeBodies } from './bodies';
 
 const TUNING = {
@@ -32,6 +33,15 @@ export interface SimState extends TransitState {
   _scoopGain: Float64Array;
   /** The part of `windUp` that the `maxW` limit cut off. */
   _windCut: number;
+  /** Perks: free bounces left, seconds of line pull left, and the ring being surfed with its deepest point. */
+  _ricochets: number;
+  _pullTimer: number;
+  _surfBody: number;
+  _surfDepth: number;
+  /** Chain Lightning: catches in a row, and until when and from which body the next one counts. */
+  _links: number;
+  _linkUntil: number;
+  _linkBody: number;
   /** Rapidity added by boosts during this hold. */
   _kick: number;
   /** Longest pickup chain so far. */
@@ -124,6 +134,13 @@ function blank(spec: SystemSpec, stats: ShipStats, balance: BalanceConfig): SimS
     _scoopTicks: new Float64Array(bodies),
     _scoopGain: new Float64Array(bodies),
     _windCut: 0,
+    _ricochets: 0,
+    _pullTimer: 0,
+    _surfBody: -1,
+    _surfDepth: 0,
+    _links: 0,
+    _linkUntil: 0,
+    _linkBody: -1,
     _kick: 0,
     _bestCombo: 0,
     _pMin: 0,
@@ -148,6 +165,7 @@ export function create(
   s.w = clamp(entry.w, balance.run.minW, balance.run.maxW);
   s.py = clamp(sinh(s.w), s._pMin, s._pMax);
   s.bumpersLeft = stats.bumpers;
+  s._ricochets = mod(stats, 'ricochet');
   s.res.fuel = clamp(res.fuel, 0, stats.maxFuel);
   // Not capped: a kiosk's doggy bag may hold more than the pantry, and it lasts until it is eaten.
   s.res.snacks = Math.max(0, res.snacks);
@@ -238,6 +256,13 @@ export function copyInto(target: TransitState, source: TransitState): void {
   dst._scoopTicks = copyArray(dst._scoopTicks, src._scoopTicks);
   dst._scoopGain = copyArray(dst._scoopGain, src._scoopGain);
   dst._windCut = src._windCut;
+  dst._ricochets = src._ricochets;
+  dst._pullTimer = src._pullTimer;
+  dst._surfBody = src._surfBody;
+  dst._surfDepth = src._surfDepth;
+  dst._links = src._links;
+  dst._linkUntil = src._linkUntil;
+  dst._linkBody = src._linkBody;
   dst._kick = src._kick;
   dst._bestCombo = src._bestCombo;
   dst._pMin = src._pMin;
@@ -323,5 +348,10 @@ export function hash(state: TransitState): number {
   h = mixAll(h, s._flareHit);
   h = mixAll(h, s._scoopTicks);
   h = mixAll(h, s._scoopGain);
+  // Only ships with perks have mods, so replays without them keep their hash.
+  if (s.stats.mods) {
+    h = mixAll(h, [s._ricochets, s._pullTimer, s._surfBody, s._surfDepth]);
+    h = mixAll(h, [s._links, s._linkUntil, s._linkBody]);
+  }
   return h >>> 0;
 }

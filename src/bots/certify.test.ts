@@ -7,6 +7,7 @@ import { SAMPLE_CONTEXT, sampleNode } from '@/gen/systems/testing';
 import { TRANSIT_FIXTURES } from '@/sim/transit';
 import { BALANCE } from '@/sim/transit/test-kit';
 import { certify, certifyNode, certifyNodeSteps, type SystemSource } from './certify';
+import { beginnerNeed } from './solver';
 
 /** Searches take seconds, more on a busy machine. */
 vi.setConfig({ testTimeout: 60_000 });
@@ -23,7 +24,7 @@ describe('certify', () => {
     expect(c.reasons).toEqual([]);
     expect(c.ok).toBe(true);
     expect(c.ace!.earned).toBeGreaterThanOrEqual(medals.gold * sunlike.dwPar);
-    expect(c.simpleWorstDw).toBeGreaterThanOrEqual(medals.bronze * sunlike.dwPar);
+    expect(c.simpleWorstDw).toBeGreaterThanOrEqual(beginnerNeed(BALANCE, STATS, sunlike.dwPar));
     expect(c.passThroughLanes).toContain(c.ace!.lane);
     expect(c.ticksSearched).toBeGreaterThan(0);
   });
@@ -37,8 +38,10 @@ describe('certify', () => {
   });
 
   it('asks more of a node with a higher boost factor', () => {
-    const { ok } = certify(sunlike, 0.3, STATS, BALANCE, { ...QUICK, boostFactor: 5 });
-    expect(ok).toBe(false);
+    const { ace } = certify(sunlike, 0.3, STATS, BALANCE, QUICK);
+    // Just more than the best plan can fill.
+    const boostFactor = (1.01 * ace!.earned) / (medals.gold * sunlike.dwPar);
+    expect(certify(sunlike, 0.3, STATS, BALANCE, { ...QUICK, boostFactor }).ok).toBe(false);
   });
 
   it('counts what a swing earns, also when the speed limit cuts it off', () => {
@@ -123,6 +126,16 @@ describe('certifyNode', () => {
     expect(r.spec.name).toBe('fixed');
     expect(r.rejected).toHaveLength(4);
     expect(r.certificate.ace!.dw).toBeGreaterThan(0);
+  });
+
+  it('takes a layout that only beginners cannot be promised anything in, before a fixed one', () => {
+    // No timing is good enough when it may be off by two seconds.
+    const shaky = { ...BALANCE, par: { ...BALANCE.par, simpleJitterMs: 2000 } };
+    const r = certifyNode(node, { ...ctx, balance: shaky, maxAttempts: 3 }, source(1));
+    expect(r).toMatchObject({ spec: sunlike, attempts: 3, usedFallback: false });
+    expect(r.certificate).toMatchObject({ ok: false, failsBeginnersOnly: true });
+    // A layout that is too poor for an ace is no such case.
+    expect(certify(empty, 0.3, STATS, BALANCE, QUICK).failsBeginnersOnly).toBe(false);
   });
 
   it('starts the home system in the centre lane', () => {

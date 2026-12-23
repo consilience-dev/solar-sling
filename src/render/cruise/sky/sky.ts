@@ -31,6 +31,8 @@ const TUNING = {
   cubeMapStep: 0.2,
   /** Exponent that deepens the pale accent colours for use in gas. */
   vivid: 1.8,
+  /** Deep blue mixed into the darks of every region, sRGB, and how much of it. */
+  indigo: { color: 0x18144f, deep: 0.6, haze: 0.45 },
   /** Share of the region's painted colour in the gas at rest. It fades as beta^4. */
   paint: 0.8,
   /**
@@ -45,13 +47,23 @@ const DEFINES = {
   STARLIGHT: '1.0',
   /** How much the colour of the glow deepens where it is held back. */
   GLOW_DEEPEN: '0.5',
+  /** How sharply the glow meets its limit. Lower keeps more shape in the bright parts. */
+  GLOW_KNEE: '1.4',
+  /** Painted starlight near rest: the faint band, the bulge, and its heart. */
+  BAND_FAINT: 'vec3(1.0, 0.36, 0.34)',
+  BAND_MID: 'vec3(1.0, 0.44, 0.17)',
+  BAND_HEART: 'vec3(1.0, 0.68, 0.30)',
+  /** How soon a shift ends the painted starlight. */
+  BAND_RANGE: '1.3',
   /** How far the limit goes by brightness to the eye instead of by the brightest channel. */
   EYE: '0.7',
   HAZE: '0.32',
   HAZE_K: '7500.0',
   GAS: '0.6',
   LINE_HAZE: '0.3',
-  FLOOR: '0.55',
+  /** Brightness of the darks near light speed, and what the painted look near rest adds. */
+  FLOOR_FAST: '0.15',
+  FLOOR_PAINT: '0.5',
   /** Brightness of the region's painted colour in the gas, and how soon a shift ends it. */
   TINT_GAIN: '1.8',
   TINT_RANGE: '1.8',
@@ -244,9 +256,10 @@ function regionLook(id: PaletteId) {
     const f = full(c);
     return f.setRGB(f.r ** TUNING.vivid, f.g ** TUNING.vivid, f.b ** TUNING.vivid);
   };
+  const indigo = new Color(TUNING.indigo.color);
   return {
-    uDeep: deep,
-    uCloudDark: shadow,
+    uDeep: deep.clone().lerp(indigo, TUNING.indigo.deep),
+    uCloudDark: shadow.clone().lerp(indigo, TUNING.indigo.haze),
     uCloudLight: bright.clone().lerp(mid, 0.5),
     uTintH: full(mid),
     uTintO: vivid(accent),

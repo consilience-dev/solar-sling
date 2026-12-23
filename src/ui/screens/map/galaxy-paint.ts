@@ -1,6 +1,8 @@
 import type { GalaxyMap, RegionId } from '@/contracts';
 import { makeRng } from '@/core';
 import type { ChartLayout } from './layout';
+import { makeNoise, smooth } from './noise';
+import { inSlices } from './slices';
 
 /** Paints the Milky Way from above on a 2D canvas, stretched to fit the chart so each region sits at its layers. */
 
@@ -8,8 +10,6 @@ const TUNING = {
   /** The clouds are painted this many times smaller and scaled up. */
   cloudScale: 2.6,
   maxCloudPixels: 170_000,
-  /** Painting pauses after this long to keep the page responsive. */
-  sliceMs: 7,
   arms: 4,
   /** Lower winds the arms tighter. */
   pitch: 0.36,
@@ -34,45 +34,13 @@ const PALETTE: Record<RegionId, readonly string[]> = {
   sgrA: ['#0c0518', '#3b1466', '#d9861b', '#ffc65c', '#fff3d6'],
 };
 export const regionColour = (id: RegionId): string => PALETTE[id][3]!;
+export const regionPalette = (id: RegionId): readonly string[] => PALETTE[id];
 
 const linear = (hex: string): Rgb => {
   const n = Number.parseInt(hex.slice(1), 16);
   const c = (v: number) => ((v & 255) / 255) ** 2.2;
   return [c(n >> 16), c(n >> 8), c(n)];
 };
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
-  return t * t * (3 - 2 * t);
-};
-
-/** Tiling value noise from a seeded table: fast enough to paint a screen on the CPU. */
-function makeNoise(seed: number) {
-  const size = 256;
-  const table = new Float32Array(size * size);
-  const rng = makeRng(seed);
-  for (let i = 0; i < table.length; i++) table[i] = rng.float();
-  const noise = (x: number, y: number): number => {
-    const xi = Math.floor(x);
-    const yi = Math.floor(y);
-    let u = x - xi;
-    let v = y - yi;
-    u = u * u * (3 - 2 * u);
-    v = v * v * (3 - 2 * v);
-    const x0 = xi & 255;
-    const x1 = (xi + 1) & 255;
-    const y0 = (yi & 255) << 8;
-    const y1 = ((yi + 1) & 255) << 8;
-    const top = table[y0 | x0]! + (table[y0 | x1]! - table[y0 | x0]!) * u;
-    const low = table[y1 | x0]! + (table[y1 | x1]! - table[y1 | x0]!) * u;
-    return top + (low - top) * v;
-  };
-  const fbm = (x: number, y: number): number =>
-    noise(x, y) * 0.52 +
-    noise(x * 2.1 + 17, y * 2.1 + 5) * 0.27 +
-    noise(x * 4.3 + 41, y * 4.3 + 23) * 0.14 +
-    noise(x * 8.7 + 7, y * 8.7 + 61) * 0.07;
-  return { noise, fbm };
-}
 
 /** Region colours by distance from the centre in chart units, blended across borders. */
 function regionRamp(map: GalaxyMap, layout: ChartLayout) {
@@ -182,8 +150,6 @@ export function paintGalaxy(
   const disc = Math.max(layout.frame.shipY - layout.frame.coreY, 1);
 
   let row = 0;
-  let frame = 0;
-  let cancelled = false;
 
   function paintRow(j: number) {
     const py = ((j + 0.5) / h) * height;
@@ -223,21 +189,13 @@ export function paintGalaxy(
     done();
   }
 
-  function slice() {
-    const until = performance.now() + T.sliceMs;
-    do {
-      paintRow(row++);
-    } while (row < h && performance.now() < until);
-    if (cancelled) return;
-    if (row < h) frame = requestAnimationFrame(slice);
-    else finish();
-  }
-  frame = requestAnimationFrame(slice);
   return {
-    cancel() {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-    },
+    cancel: inSlices(() => {
+      paintRow(row++);
+      if (row < h) return true;
+      finish();
+      return false;
+    }),
   };
 }
 

@@ -8,14 +8,7 @@ import { cosh, tanh } from '@/core';
 import { Button, Panel, Screen } from '../../components/controls';
 import { MEDAL_NAMES, type Medal, MedalIcon, MedalStar } from '../../components/medal';
 import { useStore } from '../../context';
-import {
-  formatBeta,
-  formatDw,
-  formatGamma,
-  formatInt,
-  formatLy,
-  formatRations,
-} from '../../format';
+import { formatBeta, formatDw, formatGamma, formatInt, formatLy, formatStock } from '../../format';
 import { lessonOf } from './lesson';
 import { type Ending, paintEnding } from './scenes';
 import { scoreLines } from './score';
@@ -185,7 +178,7 @@ function Receipt({ run, map }: { run: RunState; map: GalaxyMap | null }) {
         <Medals run={run} />
         {run.stars !== undefined && <Row label={TEXT.starsEarned}>{formatInt(run.stars)}</Row>}
         {!isWon && run.status !== 'starved' && (
-          <Row label={UI.ending.snacksLeft}>{formatRations(run.res.snacks)}</Row>
+          <Row label={UI.ending.snacksLeft}>{formatStock(run.res.snacks)}</Row>
         )}
       </dl>
       <dl class="receipt-score">

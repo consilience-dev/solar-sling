@@ -46,7 +46,10 @@ describe('noisyPlayer', () => {
   });
 
   it('gains more the better the player is', () => {
-    const [ace, good, novice] = [PROFILES.ace, PROFILES.good, PROFILES.novice].map(meanGain);
+    // The ace makes no errors, so every seed gives the same flight.
+    const ace = play(PROFILES.ace, 0).w - 0.3;
+    expect(transitSim.hash(play(PROFILES.ace, 1))).toBe(transitSim.hash(play(PROFILES.ace, 0)));
+    const [good, novice] = [PROFILES.good, PROFILES.novice].map(meanGain);
     expect(ace).toBeGreaterThan(good!);
     expect(good).toBeGreaterThan(novice!);
     expect(ace).toBeGreaterThan(1);
@@ -97,30 +100,39 @@ describe('noisyPlayer in the finale', () => {
 });
 
 describe('the slope between the profiles', () => {
-  it('puts average well apart from both good and novice', () => {
-    const nodes = (['sunlike', 'redDwarf', 'hotJupiter', 'binary'] as const).flatMap((a) =>
-      [1, 2, 3].map((seed) => sampleNode(a, seed)),
-    );
-    const systems = nodes.map((node) => ({
-      par: SAMPLE_CONTEXT.dwPar * node.boostFactor,
-      solver: new SystemSolver(generateSystem(node, SAMPLE_CONTEXT), STATS, BALANCE),
-    }));
-    const [good, average, novice] = [PROFILES.good, PROFILES.average, PROFILES.novice].map(
-      (profile) => {
-        let sum = 0;
-        let flights = 0;
-        for (const { par, solver } of systems) {
-          for (const [lane, w] of [0.6, 1.5].entries()) {
-            const entry = { lane, w };
-            const s = transitSim.create(solver.spec, entry, STATS, BALANCE.run.start, BALANCE);
-            flyPolicy(s, noisyPlayer(profile, makeRng(flights), { solver }));
-            sum += (s as SimState).dwEarned / par;
-            flights++;
-          }
+  // One test per kind of system, because all flights together take minutes on a slow machine.
+  const kinds = ['sunlike', 'redDwarf', 'hotJupiter', 'binary'] as const;
+  const profiles = ['good', 'average', 'novice'] as const;
+  const earned = { good: [] as number[], average: [] as number[], novice: [] as number[] };
+
+  it.each(kinds)('every player earns something on %s', (kind) => {
+    const systems = [1, 2, 3].map((seed) => {
+      const node = sampleNode(kind, seed);
+      const solver = new SystemSolver(generateSystem(node, SAMPLE_CONTEXT), STATS, BALANCE);
+      return { par: SAMPLE_CONTEXT.dwPar * node.boostFactor, solver };
+    });
+    for (const name of profiles) {
+      let sum = 0;
+      for (const [i, { par, solver }] of systems.entries()) {
+        for (const [lane, w] of [0.6, 1.5].entries()) {
+          const rng = makeRng(6 * kinds.indexOf(kind) + 2 * i + lane);
+          const entry = { lane, w };
+          const s = transitSim.create(solver.spec, entry, STATS, BALANCE.run.start, BALANCE);
+          flyPolicy(s, noisyPlayer(PROFILES[name], rng, { solver }));
+          const share = (s as SimState).dwEarned / par;
+          earned[name].push(share);
+          sum += share;
         }
-        return sum / flights;
-      },
-    );
+      }
+      expect(sum, name).toBeGreaterThan(0);
+    }
+  });
+
+  it('puts average well apart from both good and novice', () => {
+    const [good, average, novice] = profiles.map((name) => {
+      expect(earned[name], name).toHaveLength(24);
+      return earned[name].reduce((a, b) => a + b, 0) / earned[name].length;
+    });
     // Without foresight average sits within a tenth of the way from novice to good.
     expect(average! - novice!).toBeGreaterThan(0.25 * (good! - novice!));
     expect(good! - average!).toBeGreaterThan(0.1 * (good! - novice!));

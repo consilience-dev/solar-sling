@@ -18,12 +18,12 @@ import {
   Vector2,
   type Vector3,
 } from 'three';
-import type { BackdropSpec } from '@/contracts';
 import type { RenderContext } from '../../core/types';
 import { createBake } from './bake';
 import { EXTENT, LAYERS, type ParallaxLayer, scatterStars, viewWindow } from './compose';
 import layerFrag from './layer.frag.glsl?raw';
 import layerVert from './layer.vert.glsl?raw';
+import type { SkySpec } from './place-types';
 import starsFrag from './stars.frag.glsl?raw';
 import starsVert from './stars.vert.glsl?raw';
 
@@ -56,7 +56,7 @@ interface LayerMesh {
 }
 
 /** Paints a backdrop for the spec (once, now) and returns the layers that show it. */
-export function createBackdrop(spec: BackdropSpec, ctx: RenderContext): Backdrop {
+export function createBackdrop(spec: SkySpec, ctx: RenderContext): Backdrop {
   const bake = createBake(spec, ctx);
   bake.paint();
   const canvas = ctx.renderer.domElement;

@@ -1,18 +1,18 @@
 import { CREW, fill, RESOURCES } from '@/content';
 import type { ResourceKind, RunState, StageResult } from '@/contracts';
+import { CrewFace } from '../../components/crew';
 import { BurgerIcon, GainIcon, LossIcon, RESOURCE_ICON } from '../../components/icons';
 import { MEDAL_NAMES, type Medal, MedalIcon } from '../../components/medal';
-import { formatDw, formatInt, formatRations } from '../../format';
+import { formatDw, formatInt, formatStock } from '../../format';
+import { Painting } from '../../paint/painting';
 import { prizeOf } from './effects';
+import { objectFor } from './objects';
 import type { Remark } from './remarks';
 import { TEXT } from './text';
 
 const PURSE: readonly ResourceKind[] = ['scrap', 'exotic', 'snacks', 'fuel', 'hull'];
 const LOOT: readonly ResourceKind[] = ['scrap', 'exotic', 'snacks', 'fuel', 'boost', 'hull'];
 
-function amount(kind: ResourceKind, value: number): string {
-  return kind === 'snacks' ? formatRations(value) : formatInt(value);
-}
 const capacityOf = ({ stats }: RunState): Partial<Record<ResourceKind, number>> => ({
   snacks: stats.maxSnacks,
   fuel: stats.maxFuel,
@@ -33,7 +33,7 @@ export function Purse({ run }: { run: RunState }) {
               <Icon />
             </span>
             <span class="ui-sr">{RESOURCES[kind].name}</span>
-            <b class="ui-num">{amount(kind, run.res[kind])}</b>
+            <b class="ui-num">{formatStock(run.res[kind])}</b>
             {max !== undefined && <small class="ui-num">/{Number(max.toFixed(1))}</small>}
           </li>
         );
@@ -43,13 +43,11 @@ export function Purse({ run }: { run: RunState }) {
 }
 
 export function CrewRemark({ remark }: { remark: Remark }) {
-  const { name, initials } = CREW[remark.speaker];
+  const { name } = CREW[remark.speaker];
   return (
     <p class={`remark remark--${remark.speaker}`}>
-      <span class="remark-face" aria-hidden="true">
-        {initials}
-      </span>
-      <span>
+      <CrewFace who={remark.speaker} class="remark-face" />
+      <span class="remark-text">
         <b>{name}</b> {remark.text}
       </span>
     </p>
@@ -78,8 +76,10 @@ function MedalAward({ medal, boostFactor, stars }: AwardProps) {
             {prize.map(({ kind, n }) => {
               const Icon = RESOURCE_ICON[kind];
               return (
-                <span key={kind} style={{ color: `var(--c-${kind})` }}>
-                  <Icon />
+                <span key={kind}>
+                  <span style={{ color: `var(--c-${kind})` }}>
+                    <Icon />
+                  </span>
                   <span class="ui-sr">{RESOURCES[kind].name}</span>+{n}
                 </span>
               );
@@ -106,7 +106,7 @@ interface SummaryProps {
 export function StageSummary({ stage, boostFactor, stars }: SummaryProps) {
   const gained = stage.wOut - stage.wIn;
   const isFaster = gained >= 0;
-  const loot = LOOT.filter((kind) => (stage.pickups[kind] ?? 0) > 0);
+  const loot = LOOT.filter((kind) => formatStock(stage.pickups[kind] ?? 0) !== '0');
   const facts = (
     <dl class="stage">
       <div data-tone={isFaster ? 'good' : undefined}>
@@ -140,7 +140,7 @@ export function StageSummary({ stage, boostFactor, stars }: SummaryProps) {
                   <Icon />
                 </span>
                 <span class="ui-sr">{RESOURCES[kind].name}</span>
-                <b>{amount(kind, stage.pickups[kind] ?? 0)}</b>
+                <b>{formatStock(stage.pickups[kind] ?? 0)}</b>
               </span>
             );
           })}
@@ -162,17 +162,12 @@ export function StageSummary({ stage, boostFactor, stars }: SummaryProps) {
 export function DoggyBag({ snacks }: { snacks: number }) {
   return (
     <p class="doggy-bag">
-      <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-        <path class="bag" d="M14 22h36l-3 38H17z" />
-        <path class="fold" d="M14 22l5-9 5 6 5-7 6 7 5-6 5 6 5-5v8z" />
-        <path class="ink" d="M24 36v-5l5 4h6l5-4v11a8 8 0 0 1-16 0z" />
-        <path class="eyes" d="M28.500 40v.1M35.500 40v.1M30.500 45h3" />
-      </svg>
+      <Painting pieces={objectFor('leftovers')} class="doggy-bag-art" pixels={180} />
       <span>
         <b>{TEXT.gift}</b>
         <span class="ui-num">
           <BurgerIcon />
-          {snacks > 0 ? fill(TEXT.giftAmount, { n: formatRations(snacks) }) : TEXT.giftPlain}
+          {snacks >= 1 ? fill(TEXT.giftAmount, { n: formatStock(snacks) }) : TEXT.giftPlain}
         </span>
       </span>
     </p>

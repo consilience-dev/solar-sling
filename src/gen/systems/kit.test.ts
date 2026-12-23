@@ -155,7 +155,8 @@ it('offers more of what the map advertises', () => {
   const rich = lootBudget(
     sampleParams({ ...node, preview: { ...node.preview, loot: ['fuel', 'exotic'] } }),
   );
-  expect(plain).toEqual({ fuel: 25, snacks: 1.15, scrap: 35 });
+  expect(plain).toMatchObject({ fuel: 25, scrap: 35 });
+  expect([1, 2]).toContain(plain.snacks);
   expect(rich.fuel).toBeGreaterThan(plain.fuel!);
   expect(rich.exotic).toBeGreaterThan(0);
   expect(lootTotals({ pickups: [] })).toEqual({});

@@ -9,6 +9,7 @@ import {
   type UpgradeId,
 } from '@/contracts/run';
 import { clamp } from '@/core/dmath';
+import type { ModKey, Mods } from '../mods';
 import { PERKS, type ShipNumbers } from './perks';
 
 const TUNING = {
@@ -45,12 +46,18 @@ export function shipStats(
   s.oberthCap += level('injector') * TUNING.injectorOberthPerLevel;
   s.dustMul -= bonus('deflector');
 
+  const mods: Mods = {};
   // Perks come in a set, so owning one twice or in another order changes nothing.
   for (const def of Object.values(PERKS)) {
     if (!perks.includes(def.id)) continue;
     for (const key of Object.keys(def.mul ?? {}) as (keyof ShipNumbers)[]) s[key] *= def.mul![key]!;
     for (const key of Object.keys(def.add ?? {}) as (keyof ShipNumbers)[]) s[key] += def.add![key]!;
+    for (const key of Object.keys(def.mods ?? {}) as ModKey[]) {
+      mods[key] = (mods[key] ?? 0) + def.mods![key]!;
+    }
   }
+
+  if (Object.keys(mods).length > 0) s.mods = mods;
 
   for (const key of ['fuelUseMul', 'heatMul', 'hungerMul', 'dustMul'] as const) {
     s[key] = Math.max(TUNING.minMul, s[key]);

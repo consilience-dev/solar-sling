@@ -10,6 +10,7 @@ import {
   type UpgradeId,
 } from '@/contracts';
 import type { Medal } from '../../components/medal';
+import { formatStock } from '../../format';
 
 const TUNING = {
   /** Mirrors the supplies in `sim/run/offers.ts`, which the interface may not import. */
@@ -92,7 +93,12 @@ const UPGRADE_RULES: Record<UpgradeId, UpgradeRule> = {
     );
   },
   pantry: (s, d) =>
-    row(`Room for ${trim(d)} more snacks`, 'Snack room', trim(s.maxSnacks), trim(s.maxSnacks + d)),
+    row(
+      `Store ${trim(d)} more repairs`,
+      'Room for repairs',
+      trim(s.maxSnacks),
+      trim(s.maxSnacks + d),
+    ),
   hydroponics: (s, d, _level, hunger) =>
     row(
       `The crew eats ${percent(d)} less`,
@@ -122,7 +128,7 @@ const UPGRADE_RULES: Record<UpgradeId, UpgradeRule> = {
 
 /** The number behind each perk. The words come from the content. Mirrors `sim/run/perks.ts`. */
 export const PERK_GAINS: Record<string, string> = {
-  secondBreakfast: '+2 snacks now, room for 1 more',
+  secondBreakfast: '2 hull repairs, and room for 1 more',
   bumperCar: '1 free crash per system',
   magnetBoots: 'Pickup reach +50%',
   coldFusion: 'Fuel use −20%',
@@ -134,13 +140,31 @@ export const PERK_GAINS: Record<string, string> = {
   gourmet: 'Snack pickups +25%',
   tailwind: '+0.02 speed on every entry',
   haggler: 'Upgrades −20%',
+  whipcrack: 'Perfect release: +25% of the wind-up',
+  winchMotor: 'Reel in 40% faster',
+  flywheel: 'Wind-up +30%, half the hold',
+  afterburner: 'Swing boosts pull the line in 25%',
+  chainLightning: '1 boost for every 3 quick catches',
+  ricochetPlating: '1 free bounce per system',
+  solarSail: 'Flares give +0.08 speed, not damage',
+  gravitySurfer: 'Up to +0.04 speed per close pass',
+  longLine: 'Anchor reach +20%, reel −20%',
+  coldLine: 'One more lap, and it keeps winding up',
+  cometTail: 'Pickup reach ×4 in flow',
+  doubleDodge: '2 dodges before the cooldown',
+  wreckingBall: '+0.03 speed per rock, boost every 3rd',
+  secondHelping: '+1 hull from every snack',
 };
 
 const { supplies } = TUNING;
 const SUPPLY_RULES: Record<string, { gain: string; label: string; kind: keyof Resources }> = {
   repair: { gain: `Repairs ${supplies.hull} hull`, label: 'Hull', kind: 'hull' },
   refuel: { gain: `Adds ${supplies.fuel} fuel`, label: 'Fuel', kind: 'fuel' },
-  rations: { gain: `Adds ${supplies.snacks} snack`, label: 'Snacks', kind: 'snacks' },
+  rations: {
+    gain: `${supplies.snacks} hull repair for later`,
+    label: 'Repairs stored',
+    kind: 'snacks',
+  },
   tip: { gain: `${supplies.tipScrap} scrap, no strings`, label: 'Scrap', kind: 'scrap' },
 };
 const SUPPLY_AMOUNT: Partial<Record<keyof Resources, number>> = {
@@ -175,7 +199,7 @@ function supplyEffect(id: string, run: RunState): Effect {
     name: text.name,
     gain: rule.gain,
     note: text.description,
-    change: { label: rule.label, from: trim(now), to: trim(after) },
+    change: { label: rule.label, from: formatStock(now), to: formatStock(after) },
   };
 }
 
