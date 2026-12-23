@@ -11,8 +11,8 @@ import {
 const TUNING = {
   /** Closer to the redline than this counts as riding it. */
   atRedline: 0.03,
-  /** Below this the heading needs no correction, radians. */
-  straight: 0.02,
+  /** Rows of a short run, home and the Diner included. */
+  shortRun: 5,
   scannerPerk: 'scanner',
 };
 
@@ -46,12 +46,6 @@ export function medalAt(run: RunState, nodeId: number): Medal {
 }
 export const starsOf = (run: RunState): number => run.stars ?? 0;
 
-/** Kiosks sell, and at the diner the job is to brake. */
-export const offersSpeed = (node: MapNode): boolean =>
-  node.boostFactor > 0 && node.archetype !== 'sgrA' && node.archetype !== 'outpost';
-/** Speed on offer as a multiple of an ordinary system, "×1.6". Kiosks have none. */
-export const boostText = (node: MapNode): string =>
-  offersSpeed(node) ? `×${node.boostFactor.toFixed(1)}` : 'None';
 export const RISK_TEXT = ['', 'Calm', 'Mild', 'Tricky', 'Dangerous', 'Deadly'] as const;
 
 /** Nodes the ship has been to, in order, ending with the current one. */
@@ -75,17 +69,5 @@ export function redlineOf(map: GalaxyMap, run: RunState): { limit: number; ridin
   return { limit, riding: run.w >= limit - TUNING.atRedline };
 }
 
-/** "8° to starboard": positive bearings lie toward +x, the pilot's right. */
-export function bearingText(bearing: number): string {
-  if (Math.abs(bearing) < TUNING.straight) return 'dead ahead';
-  const degrees = Math.max(1, Math.round((Math.abs(bearing) * 180) / Math.PI));
-  return `${degrees}° to ${bearing > 0 ? 'starboard' : 'port'}`;
-}
-
-/** What the pilot has to do about it, given the heading the ship leaves with. */
-export function steerText(bearing: number, heading: number): string {
-  const turn = bearing - heading;
-  if (Math.abs(turn) < TUNING.straight) return 'We are already pointing at it';
-  const degrees = Math.max(1, Math.round((Math.abs(turn) * 180) / Math.PI));
-  return `Steer ${degrees}° ${turn > 0 ? 'right' : 'left'} from our exit`;
-}
+/** A first run has three stops (FB3, section 10). Its map opens on the next choice alone. */
+export const isShortRun = (map: GalaxyMap): boolean => map.layers.length <= TUNING.shortRun;
