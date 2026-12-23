@@ -1,7 +1,7 @@
 /** Simulated players for the prototype, to measure systems and numbers with. Deterministic. */
-import { DT, ShipMode } from '@/contracts';
-import { asin, atan2, clamp, cos, hypot, sin, wrapPi } from '@/core/dmath';
-import { BODY_STRIDE, X, Y } from '@/sim/transit/bodies';
+import { C_SU, DT, ShipMode } from '@/contracts';
+import { asin, atan2, clamp, cos, hypot, sin, tanh, wrapPi } from '@/core/dmath';
+import { BODY_STRIDE, bodyState, X, Y } from '@/sim/transit/bodies';
 import type { SimState } from '@/sim/transit/state';
 import type { ProtoInput, ProtoState, ProtoSystem, RunState } from '../types';
 import { leadsTo } from './predict';
@@ -13,7 +13,8 @@ import { step } from './step';
  * - blind: lets go at any moment in gold or red, whatever the arrow says, and never steers.
  * - greedy: lets go at the end of gold, whatever the arrow says, and steers for the nearest world that still pays.
  * - casual: at some moment decides to go for the next green and meets it roughly. Steers when that went wrong.
- * - steady: the same with a better hand.
+ * - saver: the casual hand, but after a miss it steers for the world it was aiming at.
+ * - steady: the casual one with a better hand.
  * - first: meets the first green from gold on, exactly, and never steers.
  * - green: meets the first green at MAX, exactly, and never steers.
  * - sharp: meets the first green at MAX closely, with boosts on the line. Steers when that went wrong.
@@ -23,6 +24,7 @@ export const PILOTS = [
   'blind',
   'greedy',
   'casual',
+  'saver',
   'steady',
   'first',
   'green',
@@ -36,6 +38,8 @@ interface Hands {
   /** Meets the middle of green this closely, seconds. null = does not look at the arrow. */
   miss: number | null;
   steers: boolean;
+  /** Steers for what the green it went for led to, not for the nearest world. */
+  saves?: boolean;
   boosts: boolean;
 }
 
@@ -44,6 +48,7 @@ const HANDS: Record<Pilot, Hands | null> = {
   blind: { from: [0.7, 2.2], miss: null, steers: false, boosts: false },
   greedy: { from: [1.4, 1.4], miss: null, steers: true, boosts: false },
   casual: { from: [0.5, 2], miss: 0.1, steers: true, boosts: false },
+  saver: { from: [0.5, 2], miss: 0.1, steers: true, saves: true, boosts: false },
   steady: { from: [0.5, 2], miss: 0.05, steers: true, boosts: false },
   first: { from: [0.7, 0.7], miss: 0, steers: false, boosts: false },
   green: { from: [1.8, 1.8], miss: 0, steers: false, boosts: false },
@@ -78,6 +83,10 @@ export interface Flight {
   /** Seconds with nothing left to steer with, and the fuel on leaving. */
   dry: number;
   fuel: number;
+  /** Seconds that each hold lasted. */
+  holds: number[];
+  /** Seconds spent steering. */
+  steered: number;
   /** Seconds until the first grab. */
   firstGrab: number;
   /** Longest time between two holds, or from the last one to the gate. */
@@ -112,6 +121,21 @@ function target(s: ProtoState): number {
   return around(s, best);
 }
 
+/** Bearing to where the ship meets this world, or to the gate. */
+function toward(s: ProtoState, aim: number | 'gate'): number {
+  if (aim === 'gate') {
+    const { bearing } = s.system.gate;
+    return atan2(s.spec.radius * sin(bearing) - s.x, s.spec.radius * cos(bearing) - s.y);
+  }
+  const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
+  let seconds = 0;
+  for (let k = 0; k < 3; k++) {
+    bodyState(s.spec, aim, s.t + seconds, at);
+    seconds = hypot(at.x - s.x, at.y - s.y) / (C_SU * tanh(s.w));
+  }
+  return atan2(at.x - s.x, at.y - s.y);
+}
+
 /** `bearing`, or the way past the edge of a hot zone that lies across it. */
 function around(s: ProtoState, bearing: number): number {
   const b = (s as unknown as SimState)._bodies;
@@ -127,15 +151,18 @@ function around(s: ProtoState, bearing: number): number {
   return bearing;
 }
 
-/** Seconds from now to the middle of the next green of this hold, or null when none comes before the snap. */
-function nextGreen(s: ProtoState): number | null {
+/** Seconds from now to the middle of the next green of this hold and where it leads, or null without one. */
+function nextGreen(s: ProtoState): { wait: number; to: number | 'gate' } | null {
   const ahead = cloneState(s);
   let start: number | null = null;
+  let to: number | 'gate' = 'gate';
   for (let i = 1; ; i++) {
     step(ahead, { hold: true, boost: false, steer: 0 });
     const isGreen = ahead.mode === ShipMode.Tethered && ahead.hold.leadsTo !== null;
-    if (isGreen) start ??= i;
-    else if (start !== null) return ((start + i - 1) / 2) * DT;
+    if (isGreen) {
+      start ??= i;
+      to = ahead.hold.leadsTo!;
+    } else if (start !== null) return { wait: ((start + i - 1) / 2) * DT, to };
     if (ahead.mode !== ShipMode.Tethered) return null;
   }
 }
@@ -158,11 +185,15 @@ export function flySystem(
   };
   const pickups = { fuel: 0, boost: 0 };
   const hits: string[] = [];
+  const holds: number[] = [];
+  let steered = 0;
+  let grabbedAt = 0;
   let rungAt: number | null = null;
   let since = 0;
   /** Second of the hold from which the pilot wants to go, and the tick in which it lets go. */
   let wants = 0;
   let letGoAt: number | null = null;
+  let aim: number | 'gate' | null = null;
   let rest = false;
   let isLost = false;
   for (let i = 0; i < TUNING.patience / DT && s.outcome === null; i++) {
@@ -171,9 +202,11 @@ export function flySystem(
     if (hands && s.mode === ShipMode.Tethered) {
       const { time, left, used } = s.hold;
       if (letGoAt === null && time >= wants) {
-        const wait = hands.miss === null ? 0 : nextGreen(s);
-        if (wait === null) letGoAt = Number.POSITIVE_INFINITY;
-        else letGoAt = i + Math.round((wait + (random() * 2 - 1) * (hands.miss ?? 0)) / DT);
+        const green = hands.miss === null ? null : nextGreen(s);
+        aim = green?.to ?? null;
+        if (hands.miss === null) letGoAt = i;
+        else if (green === null) letGoAt = Number.POSITIVE_INFINITY;
+        else letGoAt = i + Math.round((green.wait + (random() * 2 - 1) * hands.miss) / DT);
       }
       input.hold = (letGoAt === null || i < letGoAt) && left > TUNING.giveUp;
       input.boost = hands.boosts && !used && time < 1 && s.res.boost >= 1 && i % 60 === 0;
@@ -183,14 +216,18 @@ export function flySystem(
       if (hands.steers) {
         if (i % TUNING.look === 0)
           isLost = hands.miss === null || leadsTo(s, s.w, s.bearing) === null;
-        const off = wrapPi(target(s) - s.bearing);
+        const way = hands.saves && aim !== null ? toward(s, aim) : target(s);
+        const off = wrapPi(way - s.bearing);
         if (isLost && Math.abs(off) > TUNING.slack) input.steer = clamp(off * 4, -1, 1);
       }
     }
+    if (input.steer !== 0 && s.res.fuel > 0) steered += DT;
     step(s, input);
     rest = false;
     for (const e of s.log) {
+      if (e.type === 'release' || e.type === 'snap') holds.push(now - grabbedAt);
       if (e.type === 'grab') {
+        grabbedAt = now;
         found.firstGrab = Math.min(found.firstGrab, now);
         found.longestWait = Math.max(found.longestWait, now - since);
         const [from, to] = hands!.from;
@@ -221,6 +258,8 @@ export function flySystem(
     slings: s.tethers,
     fuel: s.res.fuel,
     hits,
+    holds,
+    steered,
     pickups,
     rungAt,
     rungs: s.rungs,
