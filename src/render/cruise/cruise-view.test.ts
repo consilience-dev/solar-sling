@@ -12,6 +12,7 @@ import { type CruiseState, DEFAULT_BALANCE, type LegLandmark, type ShipStats } f
 import { aberrate, doppler } from '@/core/lorentz';
 import { cruise as sim } from '@/sim';
 import { createRenderContext } from '../core/context';
+import { GAME_COLORS } from '../core/palettes';
 import { defaultQuality } from '../core/quality';
 import type { ViewHost } from '../core/views';
 import { defaultPostParams } from '../post/params';
@@ -23,7 +24,7 @@ import { registerCruiseLayer } from './layers';
 import { Glyph, type Marks } from './marks';
 import type { Mastery } from './mastery';
 import { Navigation, nextRing } from './nav';
-import { createPose, hazardAt, interpolatePose } from './pose';
+import { createPose, hazardAt, interpolatePose, simSpeedOf } from './pose';
 import { apparentSphere, CruiseRogues } from './rogues';
 import { createCruiseView } from './view';
 
@@ -496,6 +497,48 @@ describe('createCruiseView', () => {
       }
     }
     expect(covered).toBeGreaterThan(0);
+  });
+
+  it('warns of a rock that will drift into the way, not of one that will have left it', () => {
+    const s = makeState();
+    const pose = createPose();
+    interpolatePose(s, s, 1, pose);
+    pose.position.set(0, 0, 0);
+    pose.heading.set(0, 0, -1);
+    const speed = simSpeedOf(s, pose.beta);
+    const nav = (hazards: object[]) => {
+      s.leg = { ...s.leg, hazards: hazards as typeof s.leg.hazards, landmarks: [] };
+      s.hazardFlag = new Uint8Array(hazards.length);
+      let gain = 0;
+      let dots = 0;
+      const marks = {
+        begin() {},
+        end() {},
+        screenText() {},
+        screenGlyph() {},
+        hoop: (...a: Parameters<Marks['hoop']>) => {
+          if (a[4] === GAME_COLORS.hazard) gain = a[5];
+        },
+        glyph: (...a: Parameters<Marks['glyph']>) => {
+          if (a[0] === Glyph.Dot && a[7] === GAME_COLORS.hazard) dots++;
+        },
+      } as unknown as Marks;
+      const n = new Navigation(marks);
+      n.load(s.leg);
+      const camera = new PerspectiveCamera(70, 16 / 9, 0.5, 20000);
+      const mastery: Mastery = { dodgeReady: 1, dodging: false, flow: false };
+      n.draw(s, pose, mastery, camera, speed, 0, 1 / 60);
+      return { gain, dots };
+    };
+    const t = pose.t;
+    const rock = { kind: 'debris', y: 0, z: 3 * speed, radius: 14, damage: 1 };
+    const crossing = nav([{ ...rock, x: -90 - 30 * t, vx: 30 }]);
+    const leaving = nav([{ ...rock, x: -30 * t, vx: 30 }]);
+    const still = nav([{ ...rock, x: 0 }]);
+    expect(crossing.gain).toBe(still.gain);
+    expect(leaving.gain).toBeLessThan(still.gain);
+    expect(crossing.dots).toBeGreaterThan(3);
+    expect(still.dots).toBe(0);
   });
 
   it('keeps the course map on screen and off the centre, also on an upright phone', () => {

@@ -208,6 +208,20 @@ export default [
   cruise('field', { beta: 0.8, at: [0, 0, 300], edit: FIELD }),
   cruise('landmarks', { beta: 0.55, at: [-60, 40, 380], heading: [-0.08, 0.05, 1], edit: FIELD }),
   cruise('flyby', { beta: 0.7, at: [52, 10, 2330], heading: [0, 0, 1] }),
+  // Rocks drifting across the way: two that will be on the path, one that will have left it.
+  cruise('drift', {
+    beta: 0.7,
+    at: [0, 0, 600],
+    heading: [0, 0, 1],
+    edit: {
+      landmarks: [],
+      hazards: [
+        { kind: 'debris', x: -80, y: 20, z: 960, radius: 16, damage: 1, vx: 26 },
+        { kind: 'debris', x: 95, y: -30, z: 1080, radius: 18, damage: 1, vx: -24, vy: 6 },
+        { kind: 'debris', x: 10, y: 0, z: 1200, radius: 15, damage: 1, vx: 20, vy: 12 },
+      ],
+    },
+  }),
   // Near light speed the planet, its ring and its outline have to be in one place.
   cruise('flyby-fast', { beta: 0.97, at: [-230, -20, 500], heading: [0, 0, 1], edit: FIELD }),
   cruise('dust', { beta: 0.6, at: [-150, 20, 1440], heading: [0, 0, 1], state: { heat: 0.6 } }),

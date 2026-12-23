@@ -1,5 +1,5 @@
 import { Color, PerspectiveCamera, Scene, Vector3 } from 'three';
-import { C_CU, type CruiseState, type FrameInfo, type GameEvent, type LegSpec } from '@/contracts';
+import type { CruiseState, FrameInfo, GameEvent, LegSpec } from '@/contracts';
 import { PALETTES } from '../core/palettes';
 import type { CruiseSceneView, ViewHost } from '../core/views';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
@@ -12,7 +12,7 @@ import { Marks } from './marks';
 import { type Mastery, readMastery } from './mastery';
 import { CruiseMotes } from './motes';
 import { Navigation } from './nav';
-import { createPose, interpolatePose } from './pose';
+import { createPose, interpolatePose, simSpeedOf } from './pose';
 import { ShipRig } from './rig';
 import { CruiseRogues } from './rogues';
 import { CruiseSky } from './sky';
@@ -161,8 +161,8 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       readMastery(curr, mastery);
       react(events, curr);
 
-      const { speedFloor, steerRate, steerMassK } = curr.balance.cruise;
-      const simSpeed = C_CU * (speedFloor + (1 - speedFloor) * pose.beta);
+      const { steerRate, steerMassK } = curr.balance.cruise;
+      const simSpeed = simSpeedOf(curr, pose.beta);
       if (frame.dt > 0) {
         const seen = step.subVectors(pose.position, lastPosition).dot(pose.heading) / frame.dt;
         const want = Math.min(TUNING.maxPace, Math.max(1, seen / simSpeed));
