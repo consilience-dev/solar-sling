@@ -46,7 +46,7 @@ export function gain(s: SimState, kind: ResourceKind, amount: number): number {
   return added;
 }
 
-/** Extends the pickup chain by one and returns what this pickup is multiplied by. */
+/** Extends the pickup chain by one and returns what fuel or scrap is multiplied by. */
 function extendCombo(s: SimState): number {
   const tune = s.balance.transit;
   s.combo += 1;
@@ -77,7 +77,9 @@ export function collectPickups(s: SimState): void {
     if ((dx - px) * (dx - px) + (dy - py) * (dy - py) > reach * reach) continue;
     s.pickupTaken[i] = 1;
     s.pickupCount += 1;
-    const amount = gain(s, p.kind, p.amount * extendCombo(s));
+    const bonus = extendCombo(s);
+    const pays = p.kind === 'fuel' || p.kind === 'scrap';
+    const amount = gain(s, p.kind, pays ? p.amount * bonus : p.amount);
     s.events.push({
       type: 'pickup',
       kind: p.kind,

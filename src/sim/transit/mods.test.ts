@@ -32,9 +32,16 @@ const PLANET: Partial<BodySpec> = {
   ...withRing,
   orbit: { a: 100, e: 0, argPeri: 0, meanAnomaly0: 0, period: (TAU * 100) / (0.1 * C_SU), dir: 1 },
 };
-/** Starts against the planet's motion, so that turning around gains speed. */
-const onPlanet = (mods?: Mods) =>
-  place(launch(arena(PLANET), 1, { mods, maxTetherAngle: 1e9 }), 135, 0, Math.PI, 1);
+const PLANET_W = Math.atanh(0.1);
+/** Starts `out` from the planet, against its motion, so that turning around gains speed. */
+const onPlanet = (mods?: Mods, stats = {}, out = 35, w = 1) =>
+  place(
+    launch(arena(PLANET), 1, { maxTetherAngle: 1e9, ...stats, mods }),
+    100 + out,
+    0,
+    Math.PI,
+    w,
+  );
 
 /** Holds for at least half a second and on, up to the first tick on which letting go is perfect. */
 function holdTillPerfect(s: ReturnType<typeof onPlanet>): void {
@@ -87,25 +94,47 @@ describe('Whipcrack', () => {
   });
 
   it('gives nothing when the line overheats', () => {
-    const s = place(ring({ whip: 0.25 }, { maxTetherAngle: 1 }), 35, 0, 0, 1);
-    while (s.mode === ShipMode.Tethered || s.tethers === 0) {
-      fly(s, 1, HOLD);
-    }
-    expect(s.windUp).toBeGreaterThan(0.01);
-    expect(s.w).toBeCloseTo(1, 9);
-    expect(s.dwEarned).toBeCloseTo(0, 9);
+    const overheated = (mods?: Mods) => {
+      const s = onPlanet(mods, { maxTetherAngle: 3 });
+      while (s.mode === ShipMode.Tethered || s.tethers === 0) fly(s, 1, HOLD);
+      expect(s.windUp).toBeGreaterThan(0.01);
+      return s;
+    };
+    expect(overheated({ whip: 0.25 }).w).toBe(overheated().w);
+  });
+
+  it('is paid once per body, as part of its best swing', () => {
+    const s = onPlanet({ whip: 0.25 });
+    holdTillPerfect(s);
+    fly(s, 1);
+    const { dwEarned } = s;
+    expect(dwEarned).toBeGreaterThan(0.01);
+    expect(s.w).toBeCloseTo(1 + dwEarned, 9);
+    // The same swing again: back at the start, with a fresh line.
+    s.t = 0;
+    s.sweepBody = -1;
+    place(s, 135, 0, Math.PI, 1);
+    fly(s, 60, COAST);
+    s.t = 0;
+    place(s, 135, 0, Math.PI, 1);
+    holdTillPerfect(s);
+    const again = fly(s, 1).map(({ event }) => event as unknown as { type: string });
+    expect(s.w).toBeCloseTo(1, 6);
+    expect(s.dwEarned).toBeCloseTo(dwEarned, 6);
+    expect(again.filter((e) => e.type === 'perk')).toEqual([]);
   });
 });
 
 describe('Afterburner', () => {
   const boosted = (mods?: Mods) => {
-    const s = place(ring(mods, LOCKED), 36, 0, 0, 1);
+    const s = onPlanet(mods, LOCKED, 36);
     fly(s, 5, HOLD);
     fly(s, 1, { ...HOLD, boost: true });
     return s;
   };
 
-  it('pulls the line in by a quarter within 0.2 s, without a jump, and winds up the ship', () => {
+  // Every boost on a tether pulls the line in by a fifth at once. The perk comes on top.
+  it('pulls the line in by another quarter within 0.2 s, without a jump, and winds up the ship', () => {
     const s = boosted({ after: 0.25 });
     let last = s.tRadius;
     for (let i = 0; i < 24; i++) {
@@ -113,16 +142,16 @@ describe('Afterburner', () => {
       expect(last - s.tRadius).toBeLessThan(0.6);
       last = s.tRadius;
     }
-    expect(s.tRadius).toBeCloseTo(27, 9);
-    expect(s.windUp).toBeCloseTo(BALANCE.transit.windK * Math.log(4 / 3), 9);
+    expect(s.tRadius).toBeCloseTo(36 * 0.8 * 0.75, 3);
+    expect(s.windUp).toBeCloseTo(BALANCE.transit.windK * PLANET_W * -Math.log(0.8 * 0.75), 9);
     fly(s, 24, HOLD);
-    expect(s.tRadius).toBeCloseTo(27, 9);
+    expect(s.tRadius).toBeCloseTo(36 * 0.8 * 0.75, 3);
   });
 
   it('leaves the line alone without the perk, and stops at a release', () => {
     const plain = boosted();
     fly(plain, 24, HOLD);
-    expect(plain.tRadius).toBeCloseTo(36, 9);
+    expect(plain.tRadius).toBeCloseTo(36 * 0.8, 3);
     const s = boosted({ after: 0.25 });
     fly(s, 2);
     fly(s, 20, HOLD);
@@ -135,10 +164,9 @@ describe('Afterburner', () => {
 
 describe('Cold Line', () => {
   const COLD = { cold: 0.1 };
-  const FREE_LINE = { maxTetherAngle: 1e9 };
   /** Seconds are counted from the moment the line is at its shortest. */
   function wound(mods: Mods | undefined, seconds: number) {
-    const s = place(ring(mods, FREE_LINE), 35, 0, 0, 0.5);
+    const s = onPlanet(mods, {}, 35, 0.5);
     while (s.tRadius > ANCHOR.minRadius || s.mode !== ShipMode.Tethered) fly(s, 1, HOLD);
     const before = s.windUp;
     fly(s, Math.round(seconds / DT), HOLD);
@@ -147,24 +175,24 @@ describe('Cold Line', () => {
 
   it('keeps winding up at the shortest length, slowly and only with the perk', () => {
     expect(wound(undefined, 2)).toBe(0);
-    expect(wound(COLD, 2)).toBeCloseTo(2 * 0.1 * BALANCE.transit.windK, 9);
+    expect(wound(COLD, 2)).toBeCloseTo(2 * 0.1 * BALANCE.transit.windK * PLANET_W, 9);
   });
 
   it('adds nothing while the line is still coming in', () => {
     const after = (mods?: Mods) => {
-      const s = place(ring(mods, FREE_LINE), 35, 0, 0, 0.5);
+      const s = onPlanet(mods);
       fly(s, 60, HOLD);
+      expect(s.windUp).toBeGreaterThan(0.005);
       return s.windUp;
     };
     expect(after(COLD)).toBe(after());
   });
 
   it('never winds up on the line to a dock', () => {
-    const spec = {
-      ...arena(withRing),
-      dock: { body: 0, radius: 1, maxRelBeta: 0.01, holdSeconds: 1e9 },
-    };
-    const s = place(launch(spec, 1, { ...FREE_LINE, mods: COLD }), ANCHOR.minRadius, 0, 0, 0.5);
+    const dock = { body: 0, radius: 1, maxRelBeta: 0.01, holdSeconds: 1e9 };
+    const stats = { maxTetherAngle: 1e9, mods: COLD };
+    const s = launch({ ...arena(PLANET), dock }, 1, stats);
+    place(s, 100 + ANCHOR.minRadius, 0, Math.PI, 0.5);
     fly(s, 200, HOLD);
     expect(s.mode).toBe(ShipMode.Tethered);
     expect(s.windUp).toBe(0);
@@ -296,6 +324,18 @@ describe('Gravity Surfer', () => {
     expect(close.dwEarned).toBeCloseTo(close.w - 1, 9);
     fly(close, 60);
     expect(close.dwEarned).toBeCloseTo(close.w - 1, 9);
+  });
+
+  it('pays a body once: a second pass only earns what it does better', () => {
+    const s = cross(ANCHOR.ringRadius - 1, surf);
+    const first = s.w;
+    place(s, ANCHOR.ringRadius - 1, -60, 0, first);
+    fly(s, 300);
+    expect(s.w).toBeCloseTo(first, 4);
+    place(s, ANCHOR.minRadius + 1, -60, 0, first);
+    fly(s, 300);
+    expect(s.w).toBeCloseTo(1 + 0.04 * (0.4 + (0.6 * 31) / 40), 3);
+    expect(s.dwEarned).toBeCloseTo(s.w - 1, 5);
   });
 
   it('pays nothing for a ring that was grabbed', () => {

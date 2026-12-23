@@ -175,7 +175,7 @@ describe('invariants', () => {
     const first = run();
     expect(run()).toBe(first);
     // Changing this value changes every seeded run. Only do so together with a deliberate rule change.
-    expect(first).toBe(2659675141);
+    expect(first).toBe(3982685388);
   });
 
   it('8: a clone is independent and copyInto restores exactly', () => {
@@ -329,6 +329,14 @@ describe('collecting', () => {
       expect(seen.map((c) => c[1])).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 12]);
       expect(s.res.scrap).toBe(96);
       expect(s.collected.scrap).toBe(96);
+    });
+
+    it('raises only fuel and scrap, never snacks, exotic matter or boost charges', () => {
+      const kinds = ['scrap', 'fuel', 'snacks', 'exotic', 'boost', 'scrap'] as const;
+      const spec = row(...kinds.map((_, i) => 10 + 5 * i));
+      spec.pickups = spec.pickups.map((p, i) => ({ ...p, kind: kinds[i]!, amount: 1 }));
+      const s = place(launch(spec), 0, 0, 0, 0.5);
+      expect(combos(s, 400).map((c) => c[1])).toEqual([1, 1.25, 1, 1, 1, 2.25]);
     });
 
     it('ends when the window runs out, and the longest chain is kept', () => {
