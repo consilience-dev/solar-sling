@@ -5,13 +5,20 @@ const TUNING = {
   blend: 0.08,
   /** Longer gaps are tab switches or loading, not slow rendering. */
   ignoreAboveMs: 250,
+  /** A frame counts for at most this much, so a single hitch never looks like a slow machine. */
+  sampleCapMs: 40,
   slowBy: 1.12,
+  /** The average has to stay slow for this long before anything changes. */
+  slowForMs: 400,
+  /** Far over budget, take double steps. */
+  hurryBy: 1.5,
   /** With GPU timing, step up only when this much of the budget is unused. */
   gpuHeadroom: 0.75,
   /** Without GPU timing, a display faster than 60 Hz shows headroom directly. */
   frameHeadroom: 0.8,
-  /** Frames to wait after a change, so the average reflects the new size. */
-  settleFrames: 45,
+  /** After a change, wait for the average to reflect the new size: this long, but at least some frames. */
+  settleMs: 750,
+  settleFrames: 5,
   /** Without GPU timing, vsync hides headroom: after this long at full speed, try one step up. */
   probeMs: 4000,
   maxProbeMs: 64000,
@@ -20,8 +27,12 @@ const TUNING = {
 /** Moves the resolution scale in small steps to hold 60 frames per second. */
 export class DynamicResolution {
   scale: number;
+  /** True for the one update that found frames still slow at the smallest scale. */
+  isStarved = false;
   private average = TUNING.targetMs;
-  private settle = TUNING.settleFrames;
+  private frames = 0;
+  private sinceChangeMs = 0;
+  private slowMs = 0;
   private steadyMs = 0;
   private probeMs = TUNING.probeMs;
   private probing = false;
@@ -41,21 +52,29 @@ export class DynamicResolution {
     this.restart();
   }
 
+  get isAtMax(): boolean {
+    return this.scale === this.max;
+  }
+
   /** Feed one frame. Returns true when `scale` changed. */
   update(frameMs: number, gpuMs: number | null): boolean {
+    this.isStarved = false;
     const ms = gpuMs ?? frameMs;
     if (!(ms > 0) || frameMs > TUNING.ignoreAboveMs) return false;
-    this.average += TUNING.blend * (ms - this.average);
-    if (this.settle > 0) {
-      this.settle--;
-      return false;
-    }
+    this.average += TUNING.blend * (Math.min(ms, TUNING.sampleCapMs) - this.average);
+    this.frames++;
+    this.sinceChangeMs += frameMs;
+    if (this.frames < TUNING.settleFrames || this.sinceChangeMs < TUNING.settleMs) return false;
     const { targetMs, slowBy } = TUNING;
     if (this.average > targetMs * slowBy) {
+      this.slowMs += frameMs;
+      if (this.slowMs < TUNING.slowForMs) return false;
       if (this.probing) this.probeMs = Math.min(TUNING.maxProbeMs, this.probeMs * 2);
       this.probing = false;
-      return this.move(-TUNING.step);
+      this.isStarved = this.scale === this.min;
+      return this.move(-TUNING.step * (this.average > targetMs * TUNING.hurryBy ? 2 : 1));
     }
+    this.slowMs = 0;
     const headroom = gpuMs === null ? TUNING.frameHeadroom : TUNING.gpuHeadroom;
     if (this.average < targetMs * headroom) return this.move(TUNING.step);
     if (gpuMs !== null) return false;
@@ -77,7 +96,9 @@ export class DynamicResolution {
 
   private restart(): void {
     this.average = TUNING.targetMs;
-    this.settle = TUNING.settleFrames;
+    this.frames = 0;
+    this.sinceChangeMs = 0;
+    this.slowMs = 0;
     this.steadyMs = 0;
   }
 }

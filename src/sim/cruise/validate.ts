@@ -1,37 +1,31 @@
 import type { BalanceConfig } from '@/contracts/balance';
-import type { CruiseHazard, LegDestination, LegSpec } from '@/contracts/cruise';
-import { C_CU, SHIP_RADIUS_CU } from '@/contracts/units';
-import { cos, cosh, hypot, sin, TAU, tanh } from '@/core/dmath';
+import type { LegDestination, LegSpec } from '@/contracts/cruise';
+import { SHIP_RADIUS_CU } from '@/contracts/units';
+import { hypot } from '@/core/dmath';
+import { distanceToLane } from './lane';
+import type { Leg } from './leg';
 
 const TUNING = {
-  /** Up to this tier the true line must be completely clear; above it, one dodge is allowed. */
-  calmTier: 0.5,
-  /** Free space between the straight line and any damaging hazard on calm legs, cu. */
-  clearance: 40,
-  maxDodge: 60,
-  /** Obstacles spread over more than this along z take more than one dodge, cu. */
-  dodgeSpan: 600,
-  dodgeOffsets: [15, 30, 45, 60],
-  dodgeDirections: 16,
+  /** Narrowest gap through a landmark, in dodge distances. */
+  gapDodges: 2.5,
   /** Hull a rogue body may cost, 04-cruise-spec §5. */
   maxRogueDamage: 2,
   /** Room around the largest destination offset in which things may still be placed, cu. */
   volumeMargin: 500,
   /** Largest ring offset from the straight line, as a fraction of the ring radius. */
   maxRingSwing: 0.8,
-  /** Step for adding up dust heat along the straight line, cu. */
-  heatStride: 5,
   epsilon: 1e-6,
 };
 
-export type LegProblemCode = 'finite' | 'layout' | 'rings' | 'volume' | 'cleanLine';
+export type LegProblemCode = 'finite' | 'layout' | 'rings' | 'volume' | 'gap';
 export interface LegProblem {
   code: LegProblemCode;
   message: string;
 }
 
 /**
- * Checks a leg against the layout rules of 04-cruise-spec §5. An empty list means the leg is fine.
+ * Checks a leg against the layout rules of 04-cruise-spec §5. An empty list means the layout is fine. Whether
+ * the leg can be flown unharmed is a separate question: let `createAutopilot` fly it.
  * `tier` is the difficulty of the node the leg leads to, which LegSpec does not carry.
  */
 export function validateLeg(leg: LegSpec, balance: BalanceConfig, tier = 0): LegProblem[] {
@@ -45,15 +39,8 @@ export function validateLeg(leg: LegSpec, balance: BalanceConfig, tier = 0): Leg
   checkLayout(leg, balance, tier, report);
   checkVolume(leg, balance, report);
   if (!(leg.length > 0)) return problems;
-  for (const destination of leg.destinations) {
-    checkRings(leg, destination, report);
-    // Every leg starts level, so this is the path of a pilot who never steers. It allows no dodge at any tier.
-    checkCleanLine(leg, { ...destination, y: 0 }, 'level line', balance, false, report);
-    const mayDodge = tier > TUNING.calmTier;
-    if (destination.y !== 0) {
-      checkCleanLine(leg, destination, 'true line', balance, mayDodge, report);
-    }
-  }
+  for (const destination of leg.destinations) checkRings(leg, destination, report);
+  checkGaps(leg, balance, report);
   return problems;
 }
 
@@ -112,7 +99,7 @@ function checkVolume(leg: LegSpec, balance: BalanceConfig, report: Report): void
   });
 }
 
-function checkRings(leg: LegSpec, destination: LegDestination, report: Report): void {
+function checkRings(leg: Leg, destination: LegDestination, report: Report): void {
   const { rings, nodeId } = destination;
   if (rings.length % 3 !== 0) {
     report('rings', `destination ${nodeId}: ring array is not x, y, z triples`);
@@ -132,99 +119,25 @@ function checkRings(leg: LegSpec, destination: LegDestination, report: Report): 
   }
 }
 
-/** Distance from a hazard's surface to the origin-destination line displaced by (ox, oy). */
-function gapToLine(
-  leg: LegSpec,
-  destination: LegDestination,
-  hazard: CruiseHazard,
-  ox = 0,
-  oy = 0,
-): number {
-  const { x, y } = destination;
-  const z = leg.length;
-  const hx = hazard.x - ox;
-  const hy = hazard.y - oy;
-  const f = (hx * x + hy * y + hazard.z * z) / (x * x + y * y + z * z);
-  const dz = hazard.z - f * z;
-  const lateral = hypot(hx - f * x, hy - f * y);
-  return hypot(lateral, dz) - hazard.radius;
-}
-
-/** Reports damaging hazards on the line from the origin to `destination`, unless one dodge gets past them. */
-function checkCleanLine(
-  leg: LegSpec,
-  destination: LegDestination,
-  course: string,
-  balance: BalanceConfig,
-  mayDodge: boolean,
-  report: Report,
-): void {
-  const name = `destination ${destination.nodeId}: ${course}`;
-  const solid = leg.hazards.filter((h) => h.kind === 'rogue' || h.kind === 'debris');
-  const required = mayDodge ? SHIP_RADIUS_CU : TUNING.clearance;
-  const blockers = solid.filter((h) => gapToLine(leg, destination, h) < required);
-  if (blockers.length > 0 && (!mayDodge || !canDodge(leg, destination, solid, blockers))) {
-    const list = blockers.map((h) => `${h.kind} at z ${h.z.toFixed(0)}`).join(', ');
-    report('cleanLine', `${name} blocked by ${list}`);
-  }
-  if (overheats(leg, destination, balance, mayDodge ? 0 : TUNING.clearance)) {
-    report('cleanLine', `${name} has dust that costs hull`);
-  }
-}
-
-/** Whether one sideways shift of the line gets past all blockers without meeting something else. */
-function canDodge(
-  leg: LegSpec,
-  destination: LegDestination,
-  solid: CruiseHazard[],
-  blockers: CruiseHazard[],
-): boolean {
-  const from = Math.min(...blockers.map((h) => h.z - h.radius));
-  const to = Math.max(...blockers.map((h) => h.z + h.radius));
-  if (to - from > TUNING.dodgeSpan) return false;
-  const nearby = solid.filter((h) => h.z + h.radius >= from && h.z - h.radius <= to);
-  for (const offset of TUNING.dodgeOffsets) {
-    for (let i = 0; i < TUNING.dodgeDirections; i++) {
-      const angle = (TAU * i) / TUNING.dodgeDirections;
-      const ox = offset * cos(angle);
-      const oy = offset * sin(angle);
-      if (nearby.every((h) => gapToLine(leg, destination, h, ox, oy) > SHIP_RADIUS_CU)) return true;
+/** Every landmark has a wide lane leading forward, free of anything that stands still in it. */
+function checkGaps(leg: Leg, balance: BalanceConfig, report: Report): void {
+  const { landmarks = [], hazards } = leg;
+  const minWidth = TUNING.gapDodges * balance.cruise.dodgeDistance;
+  landmarks.forEach(({ kind, gap }, i) => {
+    const name = `gap of landmark ${i} (${kind})`;
+    if (gap.radius * 2 < minWidth - TUNING.epsilon) report('gap', `${name} is too narrow`);
+    if (!(gap.az > 0 && gap.bz > gap.az && gap.bz < leg.length)) {
+      report('gap', `${name} does not lead forward along the leg`);
+      return;
     }
-  }
-  return false;
-}
-
-/**
- * Adds up dust heat along the straight line with the clouds grown by `margin`. Heat per distance,
- * sqrt(cosh w) / speed(w), has no maximum between the rapidity limits, so checking both limits is enough.
- */
-function overheats(
-  leg: LegSpec,
-  destination: LegDestination,
-  balance: BalanceConfig,
-  margin: number,
-): boolean {
-  const dust = leg.hazards.filter((h) => h.kind === 'dust');
-  if (dust.length === 0) return false;
-  const { speedFloor, heatCoolPerSecond } = balance.cruise;
-  const slope = hypot(hypot(destination.x, destination.y), leg.length) / leg.length;
-  return [balance.run.minW, balance.run.maxW].some((w) => {
-    const speed = C_CU * (speedFloor + (1 - speedFloor) * tanh(w));
-    const seconds = (TUNING.heatStride * slope) / speed;
-    const intensity = Math.sqrt(cosh(w)) * balance.ship.dustMul;
-    let heat = 0;
-    for (let z = 0; z <= leg.length; z += TUNING.heatStride) {
-      const x = (destination.x * z) / leg.length;
-      const y = (destination.y * z) / leg.length;
-      let rate = 0;
-      for (const cloud of dust) {
-        const lateral = hypot(cloud.x - x, cloud.y - y);
-        if (hypot(lateral, cloud.z - z) < cloud.radius + margin) rate += cloud.heatRate;
+    for (const hazard of hazards) {
+      const isSolid = hazard.kind === 'debris' || hazard.kind === 'rogue';
+      const { x, y, z, radius, vx = 0, vy = 0, vz = 0 } = hazard;
+      // Drifting rocks may cross the lane. Dodging them is part of the leg.
+      if (!isSolid || vx !== 0 || vy !== 0 || vz !== 0) continue;
+      if (distanceToLane(gap, x, y, z) < gap.radius + radius - TUNING.epsilon) {
+        report('gap', `${name} is blocked by ${hazard.kind} at z ${z.toFixed(0)}`);
       }
-      heat = rate > 0 ? heat + rate * intensity * seconds : heat - heatCoolPerSecond * seconds;
-      if (heat >= 1) return true;
-      heat = Math.max(0, heat);
     }
-    return false;
   });
 }

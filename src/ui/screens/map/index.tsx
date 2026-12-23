@@ -14,19 +14,21 @@ import { tanh } from '@/core';
 import { Screen } from '../../components/controls';
 import { BurgerIcon, RESOURCE_ICON } from '../../components/icons';
 import { useStore } from '../../context';
-import { formatBeta, formatRations, fraction } from '../../format';
+import { formatBeta, fraction } from '../../format';
 import { Loot, Pips, SystemCard } from './card';
 import { paintGalaxy, regionColour } from './galaxy-paint';
-import { ARCHETYPE_TINT, Glyph, LifeRing, SaucerMark } from './glyphs';
+import { ARCHETYPE_TINT, Glyph, LifeRing, SaucerMark, Shape, Star } from './glyphs';
 import { type ChartLayout, layoutChart, pointOn, routeCurve } from './layout';
 import {
-  BEHIND_NOTE,
+  hasScanner,
   isCharted,
+  medalAt,
+  offersSpeed,
   pathTaken,
   type Route,
+  redlineOf,
   routesFrom,
-  SCHEDULE_TEXT,
-  scheduleOf,
+  starsOf,
   suggestedRoute,
 } from './route';
 
@@ -37,8 +39,6 @@ const TUNING = {
   /** Repaint only after the window has kept its size for this long. */
   resizeMs: 180,
   maxPixelRatio: 2,
-  /** Room at the end of the speed gauge past the highest par. */
-  gaugeHeadroom: 1.08,
   /** A region's name is left out when its rows of systems are closer than this, in pixels. */
   ringRoom: 26,
   /** Where a region's name sits on its ring, in half chart widths left of the middle. */
@@ -46,7 +46,7 @@ const TUNING = {
   /** Rings narrower than this many half chart widths stay unnamed. */
   regionRoom: 1.1,
   /** Widest label, and the gap kept between two, in pixels. */
-  labelMax: 420,
+  labelMax: 320,
   labelGap: 4,
   /** On the last leg the centre moves down this share of the chart, clear of the heading. */
   finalDrop: 0.15,
@@ -55,6 +55,9 @@ const TUNING = {
   /** Used when the page has no layout, as in tests. */
   fallback: { width: 1280, height: 720 },
 };
+
+/** Where every route ends. */
+const DINER = 'A★ Diner';
 
 const STRIP: readonly ResourceKind[] = ['snacks', 'hull', 'fuel', 'boost', 'scrap', 'exotic'];
 
@@ -71,8 +74,7 @@ export function MapScreen() {
 
 function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
   const store = useStore();
-  const closed = store.data.value.closedNodes;
-  const routes = useMemo(() => routesFrom(map, run, closed), [map, run, closed]);
+  const routes = useMemo(() => routesFrom(map, run), [map, run]);
   const first = useMemo(() => suggestedRoute(routes, run.exitBearing), [routes, run.exitBearing]);
   const [selected, setSelected] = useState(first?.node.id ?? -1);
   /** A system without a route that the pointer is resting on. */
@@ -86,7 +88,7 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
 
   const choose = (id: number) => {
     const route = routes.find((r) => r.node.id === id);
-    if (!route || route.closed || leaving !== null) return;
+    if (!route || leaving !== null) return;
     setPeek(null);
     setSelected(id);
     setLeaving(id);
@@ -124,7 +126,7 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
   return (
     <Screen label={MODE_NAMES.map} class={`map ${leaving === null ? '' : 'map--leaving'}`}>
       <canvas class="map-galaxy" ref={canvas} />
-      <Placemat map={map} layer={run.layer} layout={layout} />
+      <Placemat map={map} run={run} layout={layout} />
       <Edges {...nodeProps} routes={routes} selected={selected} path={path} />
       <div class="map-stage" ref={stage} />
       <div
@@ -168,7 +170,6 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
       </div>
       <Ship {...nodeProps} flight={flight} />
       <Header map={map} run={run} />
-      <Strip run={run} />
       {shownNode && (
         <SystemCard
           node={shownNode}
@@ -278,18 +279,16 @@ function Choice({
   onDown: (pointerType: string) => void;
   onPress: (id: number) => void;
 }) {
-  const { node, closed } = route;
-  const { boost, risk, loot } = node.preview;
+  const { node } = route;
   const kind = ARCHETYPE_NAMES[node.archetype];
   return (
     <button
       type="button"
-      class={`map-node map-choice ${selected ? 'is-selected' : ''} ${closed ? 'is-closed' : ''}`}
+      class={`map-node map-choice ${selected ? 'is-selected' : ''}`}
       style={{ ...at(layout.nodes[node.id]), '--tint': ARCHETYPE_TINT[node.archetype] }}
       data-node={node.id}
       data-autofocus={first ? '' : undefined}
-      aria-disabled={closed || undefined}
-      aria-label={`${node.name}, ${kind}${closed ? ', route closed' : ''}${node.lifeline ? ', suggested' : ''}`}
+      aria-label={`${node.name}, ${kind}${node.lifeline ? ', suggested' : ''}`}
       onFocus={() => onSelect(node.id)}
       onPointerEnter={(e) => {
         if (e.pointerType === 'mouse') e.currentTarget.focus({ preventScroll: true });
@@ -297,28 +296,32 @@ function Choice({
       onPointerDown={(e) => onDown(e.pointerType)}
       onClick={() => onPress(node.id)}
     >
-      <Disc node={node} crossed={closed} />
+      <Disc node={node} />
       <Label node={node}>
-        <span class="map-label-pips">
-          <Pips value={boost} kind="boost" label={UI.map.boost} />
-          <Pips value={risk} kind="risk" label={UI.map.risk} />
-          <Loot kinds={loot} />
-        </span>
+        <Ratings node={node} />
       </Label>
     </button>
   );
 }
 
-function Disc({ node, crossed = false }: { node: MapNode; crossed?: boolean }) {
+function Disc({ node }: { node: MapNode }) {
   return (
     <span class="map-disc">
+      <Shape id={node.archetype} />
       <Glyph id={node.archetype} />
-      {crossed && (
-        <svg class="map-cross" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-          <path d="M6 7c7 6 13 12 20 19M26 6C19 13 13 19 6 26" />
-        </svg>
-      )}
       {node.lifeline && <LifeRing />}
+    </span>
+  );
+}
+
+/** Speed on offer (where there is any), danger and loot, at a glance. */
+function Ratings({ node }: { node: MapNode }) {
+  const { boost, risk, loot } = node.preview;
+  return (
+    <span class="map-label-pips">
+      {offersSpeed(node) && <Pips value={boost} kind="boost" label={UI.map.boost} />}
+      <Pips value={risk} kind="risk" label={UI.map.risk} />
+      <Loot kinds={loot} />
     </span>
   );
 }
@@ -326,8 +329,10 @@ function Disc({ node, crossed = false }: { node: MapNode; crossed?: boolean }) {
 function Label({ node, children }: { node: MapNode; children?: ComponentChildren }) {
   return (
     <span class="map-label">
+      <span class="map-kind">
+        {node.archetype === 'sgrA' ? DINER : ARCHETYPE_NAMES[node.archetype]}
+      </span>
       <span class="map-name">{node.name}</span>
-      <span class="map-kind">{ARCHETYPE_NAMES[node.archetype]}</span>
       {children}
     </span>
   );
@@ -354,40 +359,42 @@ function Marker({
   const next = node.layer === run.layer + 1;
   const past = node.layer <= run.layer;
   const charted = !past && !goal && isCharted(node, run);
+  const known = charted || visited;
+  const medal = medalAt(run, node.id);
   const style = { ...at(layout.nodes[node.id]), '--tint': ARCHETYPE_TINT[node.archetype] };
   if (goal) {
     return (
       <div class="map-node map-goal" style={style}>
         <BurgerIcon />
-        <span class="map-goal-label">Dinner</span>
+        <span class="map-goal-label">{DINER}</span>
       </div>
     );
   }
   const state = visited ? 'is-visited' : past ? 'is-past' : next ? 'is-near' : 'is-far';
-  const { boost, risk, loot } = node.preview;
   return (
     <div
-      class={`map-node ${state} ${charted ? 'is-charted' : ''}`}
+      class={`map-node ${state} ${visited ? `map-medal--${medal}` : ''}`}
       style={style}
-      data-interactive={charted ? '' : undefined}
-      onPointerEnter={charted ? () => onPeek(node.id) : undefined}
-      onPointerLeave={charted ? (e) => e.pointerType === 'mouse' && onPeek(null) : undefined}
-      onPointerDown={charted ? () => onPeek(node.id) : undefined}
+      data-interactive={known ? '' : undefined}
+      onPointerEnter={known ? () => onPeek(node.id) : undefined}
+      onPointerLeave={known ? (e) => e.pointerType === 'mouse' && onPeek(null) : undefined}
+      onPointerDown={known ? () => onPeek(node.id) : undefined}
     >
-      <Disc node={node} />
+      {visited ? (
+        <span class="map-disc map-visit">
+          <Star />
+        </span>
+      ) : (
+        <Disc node={node} />
+      )}
       {charted && next && (
         <Label node={node}>
-          <span class="map-label-pips">
-            <Pips value={boost} kind="boost" label={UI.map.boost} />
-            <Pips value={risk} kind="risk" label={UI.map.risk} />
-            <Loot kinds={loot} />
-          </span>
+          <Ratings node={node} />
         </Label>
       )}
       {charted && !next && (
         <span class="map-label map-label--small">
-          <Pips value={boost} kind="boost" label={UI.map.boost} />
-          <Pips value={risk} kind="risk" label={UI.map.risk} />
+          <Ratings node={node} />
         </span>
       )}
     </div>
@@ -432,15 +439,16 @@ function Edges({
           .map((to, i) => curve(path[i] ?? to, to))
           .join('')}
       />
-      {routes.map(({ node, closed, margin }) => (
+      {routes.map(({ node }) => (
         <path
           key={node.id}
-          class={`map-edge map-edge--route map-margin--${margin} ${closed ? 'is-closed' : ''}`}
+          class="map-edge map-edge--route"
+          style={{ '--tint': ARCHETYPE_TINT[node.archetype] }}
           d={curve(run.nodeId, node.id)}
         />
       ))}
-      {chosen && !chosen.closed && (
-        <g class={`map-margin--${chosen.margin}`}>
+      {chosen && (
+        <g style={{ '--tint': ARCHETYPE_TINT[chosen.node.archetype] }}>
           <path class="map-edge map-edge--glow" d={curve(run.nodeId, selected)} />
           <path class="map-edge map-edge--chosen" d={curve(run.nodeId, selected)} />
         </g>
@@ -488,14 +496,14 @@ function Ship({
 }
 
 /** The printed part of the chart: border, distance rings and region names. */
-function Placemat({ map, layer, layout }: { map: GalaxyMap; layer: number; layout: ChartLayout }) {
+function Placemat({ map, run, layout }: { map: GalaxyMap; run: RunState; layout: ChartLayout }) {
   const { frame, aspect, reach } = layout;
   const { width, height, coreX, coreY } = frame;
   const rings = map.layers.flatMap((ids, k) => {
     const region = map.nodes[ids[0] ?? -1]?.region;
     const before = map.nodes[map.layers[k - 1]?.[0] ?? -1]?.region;
     const outer = reach[k - 1];
-    if (!region || region === before || outer === undefined || k <= layer + 1) return [];
+    if (!region || region === before || outer === undefined || k <= run.layer + 1) return [];
     // The border runs between two rows of systems, clear of both.
     const d = ((reach[k] ?? 0) + outer) / 2;
     return outer - (reach[k] ?? 0) > TUNING.ringRoom ? [{ region, d, k }] : [];
@@ -503,6 +511,7 @@ function Placemat({ map, layer, layout }: { map: GalaxyMap; layer: number; layou
   return (
     <svg
       class="map-placemat"
+      data-scanned={hasScanner(run) ? '' : undefined}
       viewBox={`0 0 ${width} ${height}`}
       aria-hidden="true"
       focusable="false"
@@ -562,22 +571,28 @@ function Border({ width, height }: { width: number; height: number }) {
 }
 
 function Header({ map, run }: { map: GalaxyMap; run: RunState }) {
-  const { par, state } = scheduleOf(map, run);
-  const top = Math.max(...map.parW, run.w) * TUNING.gaugeHeadroom;
+  const { limit, riding } = redlineOf(map, run);
   return (
     <header class="map-header">
-      <h1>{UI.map.title}</h1>
-      <div class={`map-schedule map-schedule--${state}`}>
+      <div class="map-title">
+        <h1>{UI.map.title}</h1>
+        <p class="map-stars" role="img" aria-label={`Stars: ${starsOf(run)}`}>
+          <Star />
+          <b class="ui-num">{starsOf(run)}</b>
+        </p>
+      </div>
+      <div class={`map-speed ${riding ? 'is-riding' : ''}`}>
         <div class="map-gauge" aria-hidden="true">
-          <i style={{ transform: `scaleX(${fraction(run.w, top)})` }} />
-          <b style={{ left: `${fraction(par, top) * 100}%` }} />
+          <i style={{ clipPath: `inset(0 ${(1 - fraction(run.w, limit)) * 100}% 0 0)` }} />
         </div>
         <p>
           <span class="ui-num">{formatBeta(tanh(run.w))}c</span>
-          <span>{SCHEDULE_TEXT[state]}</span>
+          <span class="map-redline">
+            {riding ? 'Riding the redline!' : `Redline ${formatBeta(tanh(limit))}c`}
+          </span>
         </p>
-        {state === 'behind' && <p class="map-schedule-note">{BEHIND_NOTE}</p>}
       </div>
+      <Strip run={run} />
     </header>
   );
 }
@@ -592,7 +607,7 @@ function Strip({ run }: { run: RunState }) {
           <li key={kind} style={{ color: `var(--c-${kind})` }}>
             <Icon />
             <span class="ui-sr">{RESOURCES[kind].name}</span>
-            <b class="ui-num">{kind === 'snacks' ? formatRations(value) : Math.round(value)}</b>
+            <b class="ui-num">{Math.round(value * 10) / 10}</b>
           </li>
         );
       })}

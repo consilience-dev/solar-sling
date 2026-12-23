@@ -28,7 +28,19 @@ describe('quality tiers', () => {
     expect(row((t) => t.particles)).toEqual([0.25, 0.5, 1, 1.5]);
   });
   it('are picked from fast to slow', () => {
-    expect([0.1, 2, 5, 50].map(tierForFrameTime)).toEqual(['ultra', 'high', 'medium', 'low']);
+    expect([0.1, 2, 5, 50].map((ms) => tierForFrameTime(ms))).toEqual([
+      'ultra',
+      'high',
+      'medium',
+      'low',
+    ]);
+  });
+  it('stay below ultra on graphics that share the main memory', () => {
+    const metal = (chip: string) =>
+      `ANGLE (Apple, ANGLE Metal Renderer: Apple ${chip}, Unspecified)`;
+    expect(tierForFrameTime(0.1, metal('M3'))).toBe('high');
+    expect(tierForFrameTime(0.1, metal('M3 Max'))).toBe('ultra');
+    expect(tierForFrameTime(0.1, 'NVIDIA GeForce RTX 4070')).toBe('ultra');
   });
 });
 
@@ -39,7 +51,8 @@ describe('DynamicResolution', () => {
   };
   it('steps down under load, stays in range, and recovers', () => {
     const d = new DynamicResolution(0.7, 1);
-    expect(run(d, 60, 30, 28)).toBeCloseTo(0.95);
+    expect(run(d, 45, 20, 20)).toBe(1);
+    expect(run(d, 60, 20, 20)).toBeCloseTo(0.95);
     expect(run(d, 2000, 30, 28)).toBe(0.7);
     expect(run(d, 3000, 16.7, 6)).toBe(1);
   });
@@ -53,6 +66,13 @@ describe('DynamicResolution', () => {
     for (let i = 0; i < 3000; i++) if (d.update(16.7, cost())) changes++;
     expect(changes).toBe(0);
     expect(d.scale).toBe(settled);
+  });
+  it('reacts within two seconds at five frames per second, and never to a single hitch', () => {
+    expect(run(new DynamicResolution(0.5, 1), 10, 220, null)).toBeLessThan(1);
+    const d = new DynamicResolution(0.5, 1);
+    run(d, 100, 16.6, null);
+    expect(run(d, 1, 250, null)).toBe(1);
+    expect(run(d, 60, 16.6, null)).toBe(1);
   });
   it('ignores a slow CPU when the GPU is fast, and long gaps', () => {
     const d = new DynamicResolution(0.5, 1);

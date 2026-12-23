@@ -11,6 +11,9 @@ const TUNING = {
   zoomTime: 0.4,
   /** Space kept around a tethered ring, as a multiple of its radius. */
   ringMargin: 1.12,
+  /** How much closer the camera comes at full spin, and how far a full-strength release throws it back. */
+  pushIn: 0.17,
+  punch: 1.3,
   /** Share of the half view the ship must stay inside of, so it never slides under the HUD. */
   safeArea: 0.8,
   height: 600,
@@ -48,7 +51,16 @@ export interface CameraFollow {
   vx: number;
   vy: number;
   /** The body being swung around with its velocity in beta units, or null in free flight. */
-  tether: { x: number; y: number; vx: number; vy: number; ring: number; id: number } | null;
+  /** `spin` is 0..1: how close the camera leans in. */
+  tether: {
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    ring: number;
+    id: number;
+    spin: number;
+  } | null;
 }
 
 /** View height that shows everything the ship needs, before smoothing. */
@@ -94,15 +106,26 @@ export class TransitCamera {
     this.aspect = aspect;
     this.project();
   }
+  /** A jolt outward as the ship is let go, 0..1. */
+  punch(strength: number): void {
+    this.zoom.velocity += TUNING.punch * strength;
+  }
   addShake(amount: number): void {
     this.trauma = Math.min(1, this.trauma + amount);
   }
 
-  update(f: CameraFollow, dtRaw: number, time: number, shake: number): void {
+  /**
+   * `dtRaw` is wall time. `simDt` is how far the sim moved in it: the game clock can run several times
+   * faster, and whatever is tied to the motion of the ship and the bodies has to keep up with that.
+   */
+  update(f: CameraFollow, dtRaw: number, time: number, shake: number, simDt = dtRaw): void {
     const dt = Math.min(dtRaw, TUNING.maxDt);
+    const flown = Math.min(simDt, TUNING.maxDt);
     const { tether } = f;
     const beta = Math.hypot(f.vx, f.vy);
-    const height = targetViewHeight(beta, tether?.ring ?? 0, this.aspect);
+    const height =
+      targetViewHeight(beta, tether?.ring ?? 0, this.aspect) *
+      (1 - TUNING.pushIn * (tether?.spin ?? 0));
     const id = tether?.id ?? -1;
     const src = tether ?? f;
 
@@ -123,21 +146,23 @@ export class TransitCamera {
       this.offY.snap(0);
       this.fresh = false;
     } else if (id !== this.anchorId) {
-      // Both anchors as of the previous frame; the springs below then move on by dt.
+      // Both anchors as of the previous frame; the springs below then move on by the same time.
       const k = this.suPerBeta;
-      this.offX.value += this.anchorX - (src.x - src.vx * k * dt);
-      this.offY.value += this.anchorY - (src.y - src.vy * k * dt);
+      this.offX.value += this.anchorX - (src.x - src.vx * k * flown);
+      this.offY.value += this.anchorY - (src.y - src.vy * k * flown);
       this.offX.velocity += this.anchorVx - src.vx * k;
       this.offY.velocity += this.anchorVy - src.vy * k;
     }
+    // A stopped game clock must not leave the camera halfway to the ship.
+    const settle = Math.max(flown, dt);
     this.anchorId = id;
     this.anchorX = src.x;
     this.anchorY = src.y;
     this.anchorVx = src.vx * this.suPerBeta;
     this.anchorVy = src.vy * this.suPerBeta;
 
-    let x = src.x + this.offX.step(0, dt) + this.aheadX.step(ax, dt);
-    let y = src.y + this.offY.step(0, dt) + this.aheadY.step(ay, dt);
+    let x = src.x + this.offX.step(0, settle) + this.aheadX.step(ax, dt);
+    let y = src.y + this.offY.step(0, settle) + this.aheadY.step(ay, dt);
 
     this.trauma = Math.max(0, this.trauma - TUNING.shakeDecay * dt * Math.max(this.trauma, 0.2));
     const kick = this.trauma * this.trauma * shake * TUNING.shakeSu;
