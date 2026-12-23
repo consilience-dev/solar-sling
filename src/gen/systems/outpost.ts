@@ -113,7 +113,8 @@ function build(rng: Rng, p: GenParams, plan: Plan): SystemSpec {
     });
     addBody(d, planet, -1, circular(a, keplerBeta(0.1, 60, a), plan.angles[i]!, d.dir));
   });
-  if (rng.chance(t.moonChance)) {
+  // The fixed layout has no room for a moon's ring.
+  if (plan !== FIXED && rng.chance(t.moonChance)) {
     const host = d.bodies.at(-1)!;
     addMoon(d, rng, host, 0, rng.range(...TABLES.planet.moonOrbit) * host.anchor!.ringRadius);
   }
