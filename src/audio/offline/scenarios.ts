@@ -73,7 +73,13 @@ export const SAMPLE_EVENTS: GameEvent[] = [
   { type: 'exit', bearing: 0, w: 1.5 },
   { type: 'dockProgress', fraction: 0.5 },
   { type: 'docked', body: 0 },
-  { type: 'ringPass', destination: 0, index: 1 },
+  { type: 'ringPass', destination: 0, index: 1, clean: false },
+  { type: 'ringPass', destination: 0, index: 1, clean: true },
+  { type: 'dodge', x: 1, y: 0, z: 0 },
+  { type: 'dodgeReset' },
+  { type: 'demolish', hazard: 0 },
+  { type: 'flowStart' },
+  { type: 'flowEnd', seconds: 6 },
   { type: 'ringMiss', destination: 0, index: 1 },
   { type: 'flyby', hazard: 0, dw: 0.1 },
   { type: 'arrive', nodeId: 1, entryQuality: 0.9, missDistance: 0, towed: false },
@@ -112,6 +118,17 @@ const ui = (name: UiSound): Scenario => ({
 });
 
 const layers: Scenario[] = [
+  {
+    // Flow comes and goes twice at a steady speed; only the rush should change.
+    name: 'flow-rush',
+    kind: 'layer',
+    seconds: 8,
+    drive: (e, t) => {
+      e.setMode('cruise');
+      e.setVolumes({ master: 1, music: 0, sfx: 1 });
+      e.setParams(params({ w: 1, flow: Math.floor(t / 2) % 2 }));
+    },
+  },
   {
     // One turn each on a small, medium and big sling. The swell must top out mid-turn: 1.5, 4.5, 7.5 s.
     name: 'tether-first-turn',
@@ -300,7 +317,39 @@ const flight: Scenario = {
   },
 };
 
+/** Showing off in the 3D flight: chained dodges, smashed debris, a fuel trail, flow, clean rings. */
+const cruise: Scenario = {
+  name: 'mix-cruise',
+  kind: 'mix',
+  seconds: 26,
+  drive: (e, t, dt) => {
+    e.setRegion('sagittariusArm');
+    e.setMode('cruise');
+    const events: GameEvent[] = [];
+    const cue = (time: number, ...list: GameEvent[]) => {
+      if (hits(time, t, dt)) events.push(...list);
+    };
+    const dodge: GameEvent = { type: 'dodge', x: 1, y: 0, z: 0 };
+    const reset: GameEvent = { type: 'dodgeReset' };
+    for (const at of [4, 5, 6]) {
+      cue(at, dodge);
+      cue(at + 0.25, { type: 'demolish', hazard: at }, reset);
+    }
+    for (let i = 0; i < 7; i++)
+      cue(8 + i * 0.32, { type: 'pickup', kind: 'fuel', amount: 3, id: i, ...at });
+    cue(11, { type: 'flowStart' });
+    for (let i = 0; i < 5; i++)
+      cue(14 + i * 1.3, { type: 'ringPass', destination: 0, index: i, clean: i > 1 }, reset);
+    cue(18.6, dodge);
+    cue(21.5, { type: 'flowEnd', seconds: 10.5 });
+    cue(23, { type: 'arrive', nodeId: 1, entryQuality: 1, missDistance: 0, towed: false });
+    e.setParams(params({ w: 1.1, danger: 0.15, flow: t >= 11 && t < 21.5 ? 1 : 0 }));
+    e.handleEvents(events);
+  },
+};
+
 const mix: Scenario[] = [
+  cruise,
   flight,
   {
     name: 'mix-busy',
