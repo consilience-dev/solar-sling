@@ -7,7 +7,9 @@ import { buildAndServe, errorsInFrame, launch, watchErrors } from './browser.mjs
 const server = await buildAndServe();
 const browser = await launch();
 try {
-  await flyRace(browser, server.url);
+  await flyRace(browser, server.url, { width: 1280, height: 720 });
+  await flyRace(browser, server.url, { width: 1280, height: 600 });
+  await flyRace(browser, server.url, { width: 800, height: 450 });
   await raceInSandbox(browser, server.url);
   await saysWhenItFails(browser, server.url);
   // The earlier game is kept, so it stays tested.

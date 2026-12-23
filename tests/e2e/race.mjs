@@ -11,10 +11,22 @@ const BITE = 5;
 
 const TIMEOUT = 90_000;
 
+/** A card opens at its headline with its main button in sight, however small the window is. */
+async function cardFits(page) {
+  const cut = await page.evaluate(() =>
+    ['.card h1', '.card button.go'].filter((name) => {
+      const { top, bottom } = document.querySelector(name).getBoundingClientRect();
+      const card = document.querySelector('.card').getBoundingClientRect();
+      return top < Math.max(0, card.top) || bottom > Math.min(innerHeight, card.bottom);
+    }),
+  );
+  assert.deepEqual(cut, [], 'cut off on the card');
+}
+
 /** The front door: the race opens, a pilot flies the first course to its end, and the result shows. */
-export async function flyRace(browser, url) {
+export async function flyRace(browser, url, viewport) {
   mkdirSync(OUT, { recursive: true });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(TIMEOUT);
   const errors = watchErrors(page);
   await page.goto(`${url}#manual`);
@@ -22,7 +34,9 @@ export async function flyRace(browser, url) {
   assert.equal(await page.locator('#view canvas').count(), 1, 'the race draws nothing');
   assert.equal(await page.locator('a').count(), 0, 'the race links nowhere');
   await page.locator('button.go').waitFor();
-  await page.screenshot({ path: join(OUT, 'race-1-start.png') });
+  await fontsLoaded(page);
+  await cardFits(page);
+  await page.screenshot({ path: join(OUT, `race-${viewport.height}-start.png`) });
   await page.locator('button.go').click();
   const outcome = await page.evaluate(
     ([limit, bite]) => {
@@ -38,7 +52,8 @@ export async function flyRace(browser, url) {
   );
   assert.equal(outcome, 'arrived');
   assert.equal(await page.evaluate(() => window.__proto.brief().cardUp), true, 'no result card');
-  await page.screenshot({ path: join(OUT, 'race-2-result.png') });
+  await page.screenshot({ path: join(OUT, `race-${viewport.height}-result.png`) });
+  await cardFits(page);
   await fontsLoaded(page);
   assert.deepEqual(errors, []);
   await page.close();
@@ -71,13 +86,7 @@ export async function raceInSandbox(browser, url) {
 export async function saysWhenItFails(browser, url) {
   const page = await browser.newPage();
   page.setDefaultTimeout(TIMEOUT);
-  let first = true;
-  await page.route('**/*.js', (route) => {
-    // The page's own first script arrives, nothing after it does.
-    const arrives = first;
-    first = false;
-    return arrives ? route.continue() : route.abort();
-  });
+  await page.route('**/main-*.js', (route) => route.abort());
   await page.goto(url);
   await page.getByText('Reload the page').waitFor();
   await page.close();
