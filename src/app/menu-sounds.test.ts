@@ -6,15 +6,6 @@ import type { MusicalAudio } from './types';
 describe('withSounds', () => {
   const heard: string[] = [];
   const audio = { playUi: (name: string) => heard.push(name) } as unknown as MusicalAudio;
-  const actions = new Proxy({} as UiActions, {
-    ownKeys: () => ['rerollUpgrades', 'setQuality'],
-    getOwnPropertyDescriptor: (_, key) => ({
-      configurable: true,
-      enumerable: true,
-      value: spy[key],
-    }),
-    get: (_, key) => spy[key],
-  });
   const spy: Record<string | symbol, () => void> = {};
   for (const name of [
     'startRun',
@@ -28,6 +19,7 @@ describe('withSounds', () => {
     'setQuality',
   ])
     spy[name] = vi.fn();
+  const actions = spy as unknown as UiActions;
 
   it('plays a sound for every choice and still carries it out', () => {
     const sounding = withSounds(actions, audio, (card) => card === 1);
@@ -58,5 +50,16 @@ describe('withSounds', () => {
     for (const name of ['startRun', 'rerollUpgrades', 'chooseLane', 'backToTitle'])
       expect(spy[name]).toHaveBeenCalledOnce();
     expect(spy.chooseUpgrade).toHaveBeenCalledTimes(3);
+  });
+
+  it('can be written over the actions it wraps', () => {
+    const startRun = vi.fn();
+    const own = { startRun } as unknown as UiActions;
+    Object.assign(
+      own,
+      withSounds(own, audio, () => false),
+    );
+    own.startRun({ seed: 1, difficulty: 'main', length: 'snack', daily: false });
+    expect(startRun).toHaveBeenCalledOnce();
   });
 });

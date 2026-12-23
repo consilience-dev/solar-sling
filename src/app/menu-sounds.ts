@@ -6,10 +6,12 @@ const CONTROLS = 'button, a[href], input, select, [role="button"], [tabindex]:no
 
 /** The same actions, each with its sound. A new deal and a card with a price sound like a purchase. */
 export function withSounds(
-  actions: UiActions,
+  silent: UiActions,
   audio: MusicalAudio,
   isPaid: (card: number) => boolean,
 ): UiActions {
+  // A copy, because the caller may write the result over the very object it passed in.
+  const actions = { ...silent };
   const play: NonNullable<MusicalAudio['playUi']> = (name) => audio.playUi?.(name);
   const { rerollUpgrades } = actions;
   return {
