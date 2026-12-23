@@ -1,0 +1,210 @@
+import { describe, expect, it } from 'vitest';
+import { ARCHETYPE_IDS, type ArchetypeId } from '@/contracts/galaxy';
+import type { SystemSpec } from '@/contracts/system';
+import { hypot } from '@/core';
+import { closestApproach, entryRapidities, laneIsClear, passThroughLane } from './checks';
+import { ARCHETYPES, generateSystem, homeSystem, systemProblems } from './index';
+import { bodyPos, maxBeta, radialExtent } from './rails';
+import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
+
+const SEEDS = 300;
+const TIERS = [0, 0.35, 0.7, 1];
+const make = (id: ArchetypeId, seed: number, tier = TIERS[seed % TIERS.length]) =>
+  generateSystem(sampleNode(id, seed, tier), SAMPLE_CONTEXT);
+
+describe.each(ARCHETYPE_IDS)('%s', (id) => {
+  it(`gives a valid system for ${SEEDS} seeds`, () => {
+    for (let seed = 0; seed < SEEDS; seed++) {
+      const node = sampleNode(id, seed, TIERS[seed % TIERS.length]);
+      const spec = generateSystem(node, SAMPLE_CONTEXT);
+      expect(systemProblems(spec, sampleParams(node)), `seed ${seed}`).toEqual([]);
+      expect(spec.archetype).toBe(id);
+      expect(spec.nodeId).toBe(node.id);
+    }
+  });
+
+  it('has a valid fallback at every tier and for extreme par gains', () => {
+    for (const tier of [0, 0.25, 0.5, 0.75, 1]) {
+      for (const boostFactor of [0, 1, 3]) {
+        for (let seed = 0; seed < 5; seed++) {
+          const node = { ...sampleNode(id, seed, tier), boostFactor };
+          const p = sampleParams(node);
+          expect(systemProblems(ARCHETYPES[id].fallback(p), p), `tier ${tier}`).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it('is deterministic, and a new attempt gives a new layout', () => {
+    const node = sampleNode(id, 7);
+    const again = () => generateSystem(node, SAMPLE_CONTEXT);
+    expect(again()).toEqual(again());
+    expect(generateSystem(node, { ...SAMPLE_CONTEXT, attempt: 1 })).not.toEqual(again());
+  });
+
+  it('survives JSON, so it can cross to the worker and into fixtures', () => {
+    const spec = make(id, 3);
+    expect(JSON.parse(JSON.stringify(spec))).toEqual(spec);
+  });
+
+  // Slow and independent of the shortcuts in checks.ts.
+  it('keeps bodies apart and pickups free when watched over time', () => {
+    for (let seed = 0; seed < 6; seed++) {
+      const spec = make(id, seed);
+      const at = { x: 0, y: 0 };
+      const touching = new Set<string>();
+      for (let t = 0; t < 120; t += 0.5) {
+        const pos = spec.bodies.map((b) => ({ ...bodyPos(spec.bodies, b.id, t, at) }));
+        for (const a of spec.bodies) {
+          if (a.collide === 'none') continue;
+          const pa = pos[a.id]!;
+          for (const b of spec.bodies) {
+            if (b.id <= a.id || b.collide === 'none') continue;
+            const pb = pos[b.id]!;
+            const apart = hypot(pa.x - pb.x, pa.y - pb.y) - a.radius - b.radius;
+            if (apart <= 0) touching.add(`${a.name} and ${b.name}`);
+          }
+          for (const k of spec.pickups) {
+            const host = k.body < 0 ? { x: 0, y: 0 } : pos[k.body]!;
+            const angle = k.angle0 + k.angVel * t;
+            const x = host.x + k.r * Math.cos(angle);
+            const y = host.y + k.r * Math.sin(angle);
+            if (hypot(x - pa.x, y - pa.y) <= a.radius) touching.add(`${a.name}, pickup ${k.id}`);
+          }
+        }
+      }
+      expect([...touching], `seed ${seed}`).toEqual([]);
+    }
+  });
+});
+
+describe('variety', () => {
+  it.each(ARCHETYPE_IDS)('%s changes from seed to seed', (id) => {
+    const specs = Array.from({ length: 40 }, (_, seed) => make(id, seed, 0.5));
+    const distinct = (of: (s: SystemSpec) => unknown) => new Set(specs.map(of)).size;
+    expect(distinct((s) => s.bodies.length)).toBeGreaterThan(1);
+    expect(distinct((s) => Math.round(s.radius / 10))).toBeGreaterThan(4);
+    expect(distinct((s) => `${s.backdrop.palette}+${s.backdrop.accent}`)).toBeGreaterThan(1);
+  });
+
+  it('turns both ways', () => {
+    const dirs = Array.from(
+      { length: 40 },
+      (_, seed) => make('sunlike', seed).bodies.find((b) => b.orbit)!.orbit!.dir,
+    );
+    expect(new Set(dirs)).toEqual(new Set([1, -1]));
+  });
+});
+
+describe('homeSystem', () => {
+  const home = (seed: number) => homeSystem(sampleNode('sunlike', seed, 0), SAMPLE_CONTEXT);
+
+  it('is valid and has the same layout for every seed', () => {
+    const layout = (s: SystemSpec) => ({
+      bodies: s.bodies.map((b) => [b.kind, b.radius, b.orbit]),
+      pickups: s.pickups,
+      radius: s.radius,
+    });
+    for (let seed = 0; seed < 20; seed++) {
+      const node = sampleNode('sunlike', seed, 0);
+      expect(systemProblems(home(seed), sampleParams(node))).toEqual([]);
+      expect(layout(home(seed))).toEqual(layout(home(0)));
+    }
+    expect(home(1).backdrop.seed).not.toBe(home(0).backdrop.seed);
+    expect(home(0).hazards).toEqual([]);
+  });
+});
+
+describe('checks', () => {
+  const node = sampleNode('sunlike', 1);
+  const p = sampleParams(node);
+  const spec = () => structuredClone(generateSystem(node, SAMPLE_CONTEXT));
+
+  it('notices rings that overlap', () => {
+    const s = spec();
+    s.bodies[2]!.orbit!.a = s.bodies[1]!.orbit!.a + 10;
+    expect(systemProblems(s, p).join()).toMatch(/overlap|collide/);
+  });
+
+  it('notices a pickup inside a body', () => {
+    const s = spec();
+    Object.assign(s.pickups[0]!, { body: 0, r: 5 });
+    expect(systemProblems(s, p).join()).toMatch(/inside/);
+  });
+
+  it('notices missing loot', () => {
+    const s = spec();
+    s.pickups = s.pickups.filter((k) => k.kind !== 'fuel');
+    expect(systemProblems({ ...s, pickups: s.pickups.map((k, id) => ({ ...k, id })) }, p)).toEqual([
+      expect.stringMatching(/^fuel on offer/),
+    ]);
+  });
+
+  it('notices blocked lanes, for bodies and for every damaging hazard', () => {
+    const s = spec();
+    s.bodies = [s.bodies[0]!];
+    s.pickups = [];
+    const w = entryRapidities(p)[2]!;
+    // The star at the centre blocks only the centre lane.
+    expect([0, 1, 2].map((lane) => laneIsClear(s, lane, w))).toEqual([true, false, true]);
+    expect(passThroughLane(s, p)).toBe(0);
+    const r = 0.6 * s.radius;
+    const rocks = Array.from({ length: 200 }, (_, i) => ({ r, angle0: i * 0.0315, radius: 6 }));
+    s.hazards = [{ kind: 'belt', body: 0, rRef: r, angVelRef: 0.1, dir: 1, damage: 1, rocks }];
+    expect(passThroughLane(s, p)).toBe(-1);
+    s.hazards = [
+      {
+        kind: 'beam',
+        body: 0,
+        count: 2,
+        halfWidth: 1.6,
+        innerRadius: 0,
+        length: 600,
+        angVel: 0,
+        phase0: 0,
+        damage: 1,
+        stunSeconds: 1,
+      },
+    ];
+    expect(passThroughLane(s, p)).toBe(-1);
+    const events = Array.from({ length: 60 }, (_, i) => ({
+      t0: i,
+      warn: 1,
+      angle: 0,
+      halfWidth: 3.2,
+      speed: 60,
+      range: 600,
+      thickness: 6,
+    }));
+    s.hazards = [{ kind: 'flare', body: 0, damage: 1, events }];
+    expect(passThroughLane(s, p)).toBe(-1);
+  });
+});
+
+describe('rails', () => {
+  it('keeps an eccentric orbit inside its radial extent and under its top speed', () => {
+    const s = generateSystem(sampleNode('sunlike', 2), SAMPLE_CONTEXT);
+    const bodies = structuredClone(s.bodies);
+    bodies[1]!.orbit!.e = 0.6;
+    const { lo, hi } = radialExtent(bodies, 1);
+    const period = bodies[1]!.orbit!.period;
+    const at = { x: 0, y: 0 };
+    let near = Infinity;
+    let far = 0;
+    let fastest = 0;
+    let last = { ...bodyPos(bodies, 1, 0, at) };
+    const n = 4000;
+    for (let i = 1; i <= n; i++) {
+      bodyPos(bodies, 1, (i * period) / n, at);
+      const d = hypot(at.x, at.y);
+      near = Math.min(near, d);
+      far = Math.max(far, d);
+      fastest = Math.max(fastest, (hypot(at.x - last.x, at.y - last.y) * n) / period / 60);
+      last = { ...at };
+    }
+    expect(near).toBeCloseTo(lo, 1);
+    expect(far).toBeCloseTo(hi, 1);
+    expect(fastest).toBeCloseTo(maxBeta(bodies, 1), 3);
+    expect(closestApproach(bodies, 0, 1)).toBeCloseTo(lo, 1);
+  });
+});
