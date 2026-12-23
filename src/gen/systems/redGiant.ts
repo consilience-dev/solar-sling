@@ -1,43 +1,29 @@
 import type { Rng } from '@/contracts/core-api';
 import type { Pulsation, SystemSpec } from '@/contracts/system';
 import { lerp, makeRng, TAU } from '@/core';
+import { type Cast, castChains } from './cast';
+import { addBody, createDraft, finish, makeStar } from './kit';
 import {
-  addBody,
-  createDraft,
-  finish,
-  fitStage,
-  gainTarget,
-  keplerBeta,
-  makeStar,
-  placeOrbits,
-  planetName,
-  sizeToPar,
-  TABLES,
-} from './kit';
-import {
-  addPlanet,
-  aimLanes,
+  firstWithRoom,
+  fixedPlanets,
   type LitArcs,
   litArcs,
-  NO_ARCS,
   type PlanetPlan,
   parLoot,
-  planetRing,
-  rollPlanetRadius,
+  spreadLoot,
   windStrength,
 } from './kit-g4';
-import { addPickup, fillArcs, lootBudget, sprinklePickups } from './pickups';
+import { addPickup, fillArcs, lootBudget } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 /** Distances marked "radii" are in stellar radii. */
 const TUNING = {
-  stage: [600, 700] as const,
-  /** However few planets there are, the stage never shrinks below this. */
-  smallest: [600, 660] as const,
+  /** The stage reaches this far beyond the hot gas. */
+  room: [355, 385] as const,
   /** Star size: a random draw that leans larger as the tier rises. */
-  starRadius: [70, 180] as const,
+  starRadius: [70, 115] as const,
   tierLean: 0.35,
-  supergiantFrom: 130,
+  supergiantFrom: 98,
   tempK: [3200, 4500] as const,
   mass: [1, 8] as const,
   activity: 0.6,
@@ -64,10 +50,11 @@ const TUNING = {
   } satisfies LitArcs,
   /** Share of the stage's fuel and snacks that waits in the gas. */
   skimShare: { fuel: 0.65, snacks: 0.6 },
-  planets: [2, 3] as const,
-  /** Radii: planets keep out of here, whatever the star does. */
-  nearestOrbit: 2.2,
-  minGap: [14, 6] as const,
+  /** Radii: the chains keep out of here, whatever the star does. The inner one just skims the light. */
+  nearest: 1.65,
+  /** Frozen worlds and comets that thaw as the star swells. */
+  cast: { planet: 4, comet: 4, giant: 2, asteroid: 2 } satisfies Cast,
+  classes: ['ice', 'rocky', 'desert', 'ocean'] as const,
   beta1: 0.1,
 };
 
@@ -77,7 +64,8 @@ interface Layout {
   tempK: number;
   windCost: number;
   pulse: Pulsation | null;
-  planets: PlanetPlan[];
+  /** Only the fallback names its planets. Everything else gets chains. */
+  planets?: PlanetPlan[];
   dir?: 1 | -1;
 }
 
@@ -98,24 +86,11 @@ const FALLBACK: Layout = {
 function roll(rng: Rng, p: GenParams): Layout {
   const t = TUNING;
   const { tier } = p.node;
-  const stage = rng.range(...t.stage);
   const size = lerp(rng.float(), 1, t.tierLean * tier);
   const starRadius = lerp(...t.starRadius, size);
   const pulses = rng.chance(t.pulse.chance) || tier > t.pulse.alwaysAbove;
-  const bodies = Array.from({ length: rng.int(...t.planets) }, (_, i) => {
-    const cls = i === 0 ? 'ice' : rng.pick(['gasGiant', 'iceGiant', 'ice', 'rocky'] as const);
-    return { class: cls, radius: rollPlanetRadius(rng, cls) };
-  });
-  const rings = bodies.map((b) => planetRing(b.radius));
-  const orbits = placeOrbits(rng, {
-    inner: t.nearestOrbit * starRadius - rings[0]!,
-    outer: stage - TABLES.stage.rimMargin,
-    count: bodies.length,
-    minGap: lerp(...t.minGap, tier),
-    rings,
-  });
   return {
-    stage,
+    stage: t.nearest * starRadius + rng.range(...t.room),
     starRadius,
     tempK: lerp(...t.tempK, 1 - size) + rng.range(-1, 1),
     windCost: lerp(...t.wind.cost, rng.float()),
@@ -126,11 +101,10 @@ function roll(rng: Rng, p: GenParams): Layout {
           phase0: rng.range(0, TAU),
         }
       : null,
-    planets: orbits.map((a, i) => ({ ...bodies[i]!, a, angle: rng.range(0, TAU) })),
   };
 }
 
-function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
+function build(rng: Rng, p: GenParams, l: Layout): SystemSpec | null {
   const t = TUNING;
   const r = l.starRadius;
   const d = createDraft(rng, p, 'redGiant', { radius: l.stage, dir: l.dir });
@@ -159,30 +133,27 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
     strength: windStrength(p, l.windCost, r, windEnd),
     radius: windEnd,
   });
-  l.planets.forEach((plan, i) => {
-    const beta = keplerBeta(t.beta1, l.planets[0]!.a, plan.a);
-    addPlanet(d, rng, plan, planetName(d.name, i), beta);
-  });
-  if (l !== FALLBACK) {
-    fitStage(d, rng);
-    d.radius = Math.max(d.radius, Math.min(l.stage, rng.range(...t.smallest)));
-  }
-  sizeToPar(d.bodies, gainTarget(p));
-  aimLanes(d, rng);
+  const chains = l.planets
+    ? null
+    : castChains(d, rng, { least: t.nearest * r, cast: t.cast, classes: t.classes });
+  if (l.planets) fixedPlanets(d, rng, l.planets, t.beta1);
+  else if (!chains) return null;
   const budget = lootBudget(p);
   const { inner, outer } = litArcs(d, rng, p, star, t.skim);
   fillArcs(d, [inner, outer], { fuel: t.skimShare.fuel * parLoot(budget, 'fuel') }, () => ['fuel']);
   addPickup(d, 'snacks', t.skimShare.snacks * parLoot(budget, 'snacks'), inner.beyond);
-  sprinklePickups(rng, d, budget, { least: { [star.id]: NO_ARCS } });
+  spreadLoot(rng, d, chains, budget, [star]);
   return finish(d);
 }
 
+const fallback = (p: GenParams): SystemSpec => build(makeRng(p.node.seed), p, FALLBACK)!;
+
 /**
  * A star that fills the middle of the stage. It gives no speed, only a long warm skim through its
- * outer gas that fills the tank. The speed is out on the slow planets.
+ * outer gas that fills the tank. The chains bend around it, over frozen worlds.
  */
 export const redGiant: ArchetypeDef = {
   id: 'redGiant',
-  generate: (rng, p) => build(rng, p, roll(rng, p)),
-  fallback: (p) => build(makeRng(p.node.seed), p, FALLBACK),
+  generate: (rng, p) => firstWithRoom(() => build(rng, p, roll(rng, p))) ?? fallback(p),
+  fallback,
 };

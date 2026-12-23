@@ -1,33 +1,40 @@
 /** Building blocks shared by the giant, dwarf, disc and triple systems: pairs of stars, winds, drag and rubble. */
 import type { Rng } from '@/contracts/core-api';
 import type { ResourceKind } from '@/contracts/run';
-import type { BeltRock, BodySpec, HazardSpec } from '@/contracts/system';
+import type { BeltRock, BodySpec, HazardSpec, SystemSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
 import { sinh, TAU, tanh } from '@/core';
+import { chainPickups } from './cast';
+import { type ChainOptions, type Chains, chainGain } from './chains';
 import { entryRapidities, laneIsClear } from './checks';
 import {
   addBody,
   aimAtLane,
   aimFirstSwings,
-  anchorFor,
   circular,
   type Draft,
   finish,
-  isGiant,
+  gainTarget,
+  keplerBeta,
   makePlanet,
   parEntryW,
   periodFor,
+  planetName,
+  sizeToPar,
 } from './kit';
-import { type HarvestArc, type Loot, pickupArc } from './pickups';
+import { type HarvestArc, type Loot, pickupArc, sprinklePickups } from './pickups';
 import { orbitBeta } from './rails';
 import { type PlanetClass, type Range, TABLES } from './tables';
 import type { GenParams } from './types';
 
 /** Phases tried until the port lane is safe at every entry speed. */
-export const AIM_TRIES = 10;
+const AIM_TRIES = 10;
 
 const TUNING = {
-  safeOffset: { clearance: 3, reach: 0.65 },
+  /** A fallback planet whose ring reaches the outer lanes with this share of itself gets timed to one. */
+  laneReach: 0.65,
+  /** Rounds of drawing a new layout when the chains find no room. */
+  layouts: 8,
 };
 
 /** One planet of a layout. Distances in su, angles in rad from +x at t = 0. */
@@ -38,63 +45,79 @@ export interface PlanetPlan {
   angle: number;
 }
 
-export const planetRing = (radius: number): number => anchorFor('planet', radius).ringRadius;
-
-export const rollPlanetRadius = (rng: Rng, cls: PlanetClass): number =>
-  rng.range(...(isGiant(cls) ? TABLES.planet.giantRadius : TABLES.planet.rockyRadius));
-
-export function addPlanet(
-  d: Draft,
-  rng: Rng,
-  plan: PlanetPlan,
-  name: string,
-  beta: number,
-  parent = -1,
-): BodySpec {
+function addPlanet(d: Draft, rng: Rng, plan: PlanetPlan, name: string, beta: number): BodySpec {
   return addBody(
     d,
     makePlanet(rng, { name, class: plan.class, radius: plan.radius }),
-    parent,
+    -1,
     circular(plan.a, beta, plan.angle, d.dir),
   );
 }
 
-/** Slows a pair, both alike, until neither star moves faster than `maxBeta`. Call it after sizeToPar. */
-export function limitPair(pair: readonly BodySpec[], maxBeta: number): void {
-  const orbits = pair.map((b) => b.orbit!);
-  const period = Math.max(...orbits.map((o) => Math.max(o.period, periodFor(o.a, maxBeta))));
-  for (const o of orbits) o.period = period;
-}
-
 /** True when bodies alone never block the port lane. Leaving fields and hazards out makes it quick. */
-export function portIsClear(d: Draft): boolean {
+function portIsClear(d: Draft): boolean {
   const bare = { ...finish(d), fields: [], hazards: [] };
   return entryRapidities(d.p).every((w) => laneIsClear(bare, 0, w, d.p.balance.run.minW));
 }
-
-/**
- * How far outside a planet's orbit a lane may run so that ships in it always clear the planet, at any
- * speed, and still pass through its anchor ring.
- */
-export const safeOffset = (rng: Rng, radius: number): number =>
-  rng.range(radius + TUNING.safeOffset.clearance, TUNING.safeOffset.reach * planetRing(radius));
 
 /**
  * Lines up first swings, and makes sure that ships faster or slower than par miss the planet in the
  * port lane, the one a ship without a choice is sent down. When only one planet reaches the outer
  * lanes, it goes there.
  */
-export function aimLanes(d: Draft, rng: Rng): void {
+function aimLanes(d: Draft, rng: Rng): void {
   const lane = TABLES.stage.laneOffset * d.radius;
   const inReach = d.bodies.filter(
-    (b) =>
-      b.kind === 'planet' && b.orbit!.a > lane - TUNING.safeOffset.reach * b.anchor!.ringRadius,
+    (b) => b.kind === 'planet' && b.orbit!.a > lane - TUNING.laneReach * b.anchor!.ringRadius,
   );
   for (let i = 0; i < AIM_TRIES; i++) {
     aimFirstSwings(d, rng);
     if (inReach.length === 1) aimAtLane(d, rng, inReach[0]!, -lane, i % 2 === 0 ? 1 : -1);
     if (portIsClear(d)) return;
   }
+}
+
+/* ---------- chains ---------- */
+
+/** The rapidity a stage is expected to give, the unit in which chains count their gain. */
+export const parGain = (p: GenParams): number =>
+  Math.max(TABLES.speed.leastTarget, p.dwPar * p.node.boostFactor);
+
+/** Fixed planets for a fallback, sized and timed as one set. */
+export function fixedPlanets(
+  d: Draft,
+  rng: Rng,
+  plans: readonly PlanetPlan[],
+  beta1: number,
+  extraGain = 0,
+): void {
+  plans.forEach((plan, i) => {
+    addPlanet(d, rng, plan, planetName(d.name, i), keplerBeta(beta1, plans[0]!.a, plan.a));
+  });
+  sizeToPar(d.bodies, gainTarget(d.p) + extraGain);
+  aimLanes(d, rng);
+}
+
+/** Speed between two stars at which the quicker one carries `share` of par, up to `maxBeta`. */
+export function pairSpeed(p: GenParams, share: number, massRatio: number, maxBeta: number): number {
+  const larger = Math.max(massRatio, 1) / (1 + massRatio);
+  return Math.min(maxBeta, tanh(share * parGain(p))) / larger;
+}
+
+/** What is left for the chains when the stars in the middle give speed too, in units of par. */
+export const gainBeside = (p: GenParams, stars: readonly BodySpec[]): number =>
+  TABLES.chain.gain - chainGain(stars) / parGain(p);
+
+/** Chain lengths beside a pair of stars, which are links themselves. Fourteen bodies are the most. */
+export const BESIDE_PAIR = { outer: [4, 4], inner: [3, 5] } satisfies Partial<ChainOptions>;
+
+/** Draws layouts until one has room for its chains. */
+export function firstWithRoom(draw: () => SystemSpec | null): SystemSpec | null {
+  for (let i = 0; i < TUNING.layouts; i++) {
+    const spec = draw();
+    if (spec) return spec;
+  }
+  return null;
 }
 
 /* ---------- fields ---------- */
@@ -213,8 +236,23 @@ export function litArcs(
   return { inner: arc(0, first + d.dir * (span + o.turn)), outer: arc(1, first) };
 }
 
-/** For `sprinklePickups`: no arcs around this body, because the archetype has filled it already. */
-export const NO_ARCS = Number.POSITIVE_INFINITY;
+/**
+ * Fills the stage up to `budget`: along the chains, or around the fixed planets of a fallback. The
+ * bodies in `done` get nothing, because the archetype has filled them already.
+ */
+export function spreadLoot(
+  rng: Rng,
+  d: Draft,
+  chains: Chains | null,
+  budget: Loot,
+  done: readonly BodySpec[],
+): void {
+  if (chains) chainPickups(rng, d, chains, budget);
+  else {
+    const least = Object.fromEntries(done.map((b) => [b.id, Number.POSITIVE_INFINITY]));
+    sprinklePickups(rng, d, budget, { least });
+  }
+}
 
 /** Amount of `kind` par asks for, 0 when the map does not offer it. */
 export const parLoot = (budget: Loot, kind: ResourceKind): number => budget[kind] ?? 0;
