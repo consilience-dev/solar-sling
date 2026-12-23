@@ -3,7 +3,7 @@ import type { QualitySettings } from '@/contracts';
 import { hashString } from '@/core/prng';
 import { createRenderContext } from '../core/context';
 import { createPresent } from './present';
-import { problems, shots } from './registry';
+import { loadShots } from './registry';
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
@@ -26,6 +26,7 @@ export async function runShot(
   ui: HTMLElement,
 ): Promise<void> {
   window.__shot = { ready: false, id };
+  const { shots, problems } = await loadShots();
   if (id === '') {
     window.__shot = { ready: true, id, ids: [...shots.keys()].sort(), problems };
     return;

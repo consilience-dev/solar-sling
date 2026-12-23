@@ -5,3 +5,6 @@ out/
 .DS_Store
 .vite/
 *.tsbuildinfo
+
+# Inspiration images are private references and never enter this public repo.
+docs/plan/reference/
