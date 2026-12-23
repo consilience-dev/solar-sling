@@ -1,0 +1,36 @@
+# src/render/cruise/sky
+
+The view out of the windscreen: the Milky Way from wherever the ship is, and the stars that stream past.
+
+**May import:** the same as `src/render/cruise`.
+
+## Use
+
+```ts
+import { registerCruiseLayer } from './layers';
+import { cruiseSkyLayer } from './sky/layer'; // './sky' is the built-in sky.ts
+
+registerCruiseLayer(cruiseSkyLayer); // replaces the built-in 'sky' and 'stars'
+```
+
+Elsewhere, call `createCruiseSky(backdrop, ctx)`. Then `update(frame, progress)` every frame, before the main pass and after `setRelativity`. `cubeMap` is the finished picture at rest, for lensing and reflections. It is `null` until the bake is done, and it has no point stars.
+
+## How it works
+
+1. `bake.ts` marches through the galaxy model (`glsl/galaxy.glsl`) and stores **physics, not colour**, in two cube maps: old and young starlight with their temperatures, then hydrogen, oxygen, dust depth and scattered light.
+2. A 64-pixel preview is ready at once. The start of the leg, then its end, follow in strips, one strip per frame. `progress` blends the two.
+3. `glsl/shade.glsl` turns the physics into light for each pixel at its Doppler factor. At speed nothing is hand-animated.
+4. `stars.ts` is one draw call. Far stars follow the shape of the galaxy. Near stars live in a grid of cells that moves with the ship, and a recycled cell gets new places for its stars.
+
+## Tuning
+
+| To change                                | Edit                                                |
+| ---------------------------------------- | --------------------------------------------------- |
+| Shape of the galaxy                      | `MODEL` in `bake.ts`                                |
+| Brightness at a distance from the centre | `TUNING.gain` in `galaxy.ts`                        |
+| Gas, haze, region tint                   | `DEFINES` in `sky.ts`, `TUNING.clouds` in `bake.ts` |
+| Star counts, colours, brightness         | `STAR_COUNTS` and `TUNING` in `stars.ts`            |
+
+## Checks
+
+`npm run shots -- --filter sky-` draws the pictures. `sky-checks` fails if a star is more than 1e-4 from `core/lorentz.aberrate` or if the sky at rest differs from its bake. `sky-bake-faces` fails on visible cube seams.
