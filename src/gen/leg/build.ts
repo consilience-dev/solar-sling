@@ -5,7 +5,7 @@ import type { RegionId } from '@/contracts/galaxy';
 import type { Vec3 } from '@/contracts/math';
 import { cos, cosh, hypot, lerp, sin, TAU } from '@/core/dmath';
 import { Course, type Gap, isInside, type Landmark, type LandmarkKind } from './course';
-import { hitTime, isDrifting, laneTime, meetTime, pacedSpeedAt, speedAt } from './drift';
+import { crossTime, hitTime, isDrifting, laneTime, meetTime, pacedSpeedAt, speedAt } from './drift';
 import { distance, distanceToSegment, minus, mix, offset, unit } from './lines';
 import { longestQuiet, MAX_QUIET } from './rhythm';
 import { REGION_COURSE, type RogueBody } from './tables';
@@ -62,6 +62,8 @@ const TUNING = {
     paces: [0.7, 0.85, 1, 1.15, 1.3],
     /** Rocks count as this much bigger in that check, because no way is quite straight, cu. */
     margin: 25,
+    /** A hit slows the ship, so the next rock comes later than on paper: this share of the safe time counts. */
+    safeShare: 0.75,
     /** Where a rock stands in a way that would else be free, as a share of the leg. */
     at: [0.12, 0.7] as Span,
     /** How far off the line it is at most, as a share of its radius. */
@@ -308,6 +310,8 @@ class Builder {
   private readonly wantedHazards: number;
   private movers: number;
   private blooms = 0;
+  /** From here on nothing may be added that makes the first leg too hard again. */
+  private isEased = false;
   /** Finds that clouds keep away from. */
   private readonly treasures: Array<{ p: Vec3; room: number }> = [];
   private readonly kinds: LandmarkKind[] = [];
@@ -335,7 +339,7 @@ class Builder {
   }
 
   build(): Course | null {
-    const { course, relaxed } = this;
+    const { course, plan, relaxed } = this;
     if (!this.choosePlaces()) return null;
     // All gaps are known before the first rock is placed, so no place can close the gap of another.
     for (const place of course.landmarks) this.markGap(place);
@@ -350,10 +354,11 @@ class Builder {
     for (const place of course.landmarks) this.placePrizes(place);
     for (const place of course.landmarks) if (place.kind === 'asteroids') this.seedField(place);
     this.placeChain();
+    if (plan.isFirst && !this.easeStart()) return null;
     this.fillQuiet();
     this.fillPlaces();
     this.blockNoses();
-    return this.isGentleStart() || relaxed ? course : null;
+    return course;
   }
 
   private attempt(place: () => boolean): boolean {
@@ -588,43 +593,76 @@ class Builder {
     const { course } = this;
     if (!course.tryHazard(rock, drift, crossing)) return false;
     const placed = course.hazards.at(-1)!;
-    const isTooMuch = [...this.noses, ...this.straights].some(
-      (way) => hitTime(placed, way, this.speed) !== null && this.hitsOn(way) > this.mostHits,
-    );
+    const isTooMuch =
+      (this.isEased && this.excess() !== null) ||
+      [...this.noses, ...this.straights].some(
+        (way) => hitTime(placed, way, this.speed) !== null && this.hitsOn(way) > this.mostHits,
+      );
     if (isTooMuch) course.dropAfter(course.hazards.length - 1);
     return !isTooMuch;
   }
 
   /** How often a ship is hit that flies straight along `way`. For a moment after each hit nothing can hurt it. */
-  private hitsOn(way: Vec3, speed = this.speed, margin = 0): number {
-    const times = this.course.hazards
-      .map((h) => hitTime(h, way, speed, margin))
-      .filter((t) => t !== null)
-      .sort((a, b) => a - b);
+  private hitsOn(way: Vec3): number {
+    const times = this.course.hazards.map((h) => hitTime(h, way, this.speed));
+    return this.countHits(times, this.balance.cruise.invulnSeconds);
+  }
+
+  private countHits(times: ReadonlyArray<number | null>, safeSeconds: number): number {
     let hits = 0;
     let safeUntil = 0;
-    for (const t of times) {
+    for (const t of times.filter((t) => t !== null).sort((a, b) => a - b)) {
       if (t < safeUntil) continue;
       hits += 1;
-      safeUntil = t + this.balance.cruise.invulnSeconds;
+      safeUntil = t + safeSeconds;
     }
     return hits;
   }
 
+  /** Takes away rocks and clouds until the first leg is not too hard. False if a body is what makes it so. */
+  private easeStart(): boolean {
+    const { hazards } = this.course;
+    for (let i = this.excess(); i !== null; i = this.excess()) {
+      // The place of a body needs it. Only a relaxed leg gives it up.
+      if (hazards[i]!.kind === 'rogue' && !this.relaxed) return false;
+      this.course.drop(i);
+    }
+    this.isEased = true;
+    return true;
+  }
+
   /**
-   * On the first leg of a run no ship that flies straight on, slow or fast, meets more than it can take, bodies
-   * included.
+   * On the first leg of a run no ship that flies straight on, slow or fast, may meet more than it can take. This is
+   * a hazard too many, or null. A body in such a way always is: the bounce would send the ship who knows where.
    */
-  private isGentleStart(): boolean {
+  private excess(): number | null {
+    const { hazards } = this.course;
+    const safe = this.balance.cruise.invulnSeconds * TUNING.straight.safeShare;
+    const ways = this.firstWays();
+    const body = hazards.findIndex((h, i) => h.kind === 'rogue' && ways.some((w) => w[i] !== null));
+    if (body >= 0) return body;
+    const isCloud = (i: number) => hazards[i]!.kind === 'dust';
+    const tooHard = ways.find((times) => {
+      // Being safe after a hit does not stop heat, so every cloud counts.
+      const clouds = times.filter((t, i) => t !== null && isCloud(i)).length;
+      const rocks = times.filter((_, i) => !isCloud(i));
+      return clouds + this.countHits(rocks, safe) > this.mostHits;
+    });
+    return tooHard ? tooHard.findLastIndex((t) => t !== null) : null;
+  }
+
+  /** For every straight way through the leg at every pace: when the ship meets each hazard, or null. */
+  private firstWays(): Array<Array<number | null>> {
     const { paces, margin } = TUNING.straight;
-    const { parW, isFirst } = this.plan;
-    if (!isFirst) return true;
     // A pilot who ignores the rocks heads for the first ring, which is not quite the way to the destination.
     const toRings = this.destinations.map(({ rings: [x, y, z] }) => unit({ x: x!, y: y!, z: z! }));
-    return [...this.noses, ...this.straights, ...toRings].every((way) =>
-      paces.every(
-        (pace) => this.hitsOn(way, speedAt(parW * pace, this.balance), margin) <= this.mostHits,
-      ),
+    return [...this.noses, ...this.straights, ...toRings].flatMap((way) =>
+      paces.map((pace) => {
+        const speed = speedAt(this.plan.parW * pace, this.balance);
+        return this.course.hazards.map((h) =>
+          h.kind === 'dust' ? crossTime(h, way, speed) : hitTime(h, way, speed, margin),
+        );
+      }),
     );
   }
 
@@ -667,7 +705,10 @@ class Builder {
   private tryCloud(p: Vec3): boolean {
     const cloud = this.cloud(p);
     const isFree = this.treasures.every((t) => distance(t.p, p) > cloud.radius + t.room);
-    return isFree && this.course.tryHazard(cloud);
+    if (!isFree || !this.course.tryHazard(cloud)) return false;
+    if (!this.isEased || this.excess() === null) return true;
+    this.course.drop(this.course.hazards.length - 1);
+    return false;
   }
 
   private cloud(p: Vec3): CruiseHazard {
