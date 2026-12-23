@@ -45,6 +45,7 @@ parts work together:
 - `RULES_VERSION` goes with every recorded run. Whoever changes how a flight goes raises it.
 - A belly skim gives the dodge back, once per rock. `skimW` would pay rapidity for it and is 0.
 - `course.ts`: a simple seeded leg for the tests and as a fallback.
+- `rowPilot(move, late)` meets a straight row of wisps from the side and turns onto it by a dodge, a stall or thrust.
 - `pilots.ts`: test pilots. `firstTimer` has never flown: it points at the next ring and holds thrust, half a
   second late, and may be given the stall or the brake. `casualPilot` holds its entry speed, reacts late and never dodges: a course should
   hit it in one flight of two. `carefulPilot` takes every ring unhurt, also with `dodges: false`. With a low
