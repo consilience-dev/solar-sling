@@ -93,7 +93,7 @@ async function film(shot: ShotContext, kind: SwoopKind, at: number): Promise<voi
   transitions.stop();
 }
 
-async function cine(
+export async function cine(
   shot: ShotContext,
   kind: CinematicKind,
   seconds: number,
@@ -119,10 +119,10 @@ const strip = (kind: SwoopKind): ShotDef[] =>
     setup: (shot) => film(shot, kind, at),
   }));
 
-const beside = (spec: SystemSpec, id: number, distance: number, angle: number): Start =>
+export const beside = (spec: SystemSpec, id: number, distance: number, angle: number): Start =>
   near(spec, id, distance, angle, 0.5, 0.4);
 
-const stageOnly = (spec: SystemSpec, start: Start): Scene => ({
+export const stageOnly = (spec: SystemSpec, start: Start): Scene => ({
   stage: launch(spec, start),
   flight: flying(0, 0),
   shows: 'transit',

@@ -22,6 +22,8 @@ export interface StationModel {
   lift: readonly [number, number];
   /** Moves the model so that it fills its collision circle, in Transit screen units. */
   shift: number;
+  /** Where a docking ship sets down, station-local. Not every station has a place for it. */
+  mat?: P3;
   signAt: P3;
   rotorAt: readonly [number, number];
   /** Turns per second. */
