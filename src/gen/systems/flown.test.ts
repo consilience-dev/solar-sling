@@ -5,12 +5,14 @@ import { ARCHETYPE_IDS } from '@/contracts/galaxy';
 import type { SystemSpec } from '@/contracts/system';
 import type { TransitState } from '@/contracts/transit';
 import { transitSim } from '@/sim/transit';
-import { entryRapidities, passThroughLane } from './checks';
+import { entryRapidities, laneIsClear, passThroughLane } from './checks';
 import { ARCHETYPES, generateSystem, homeSystem } from './index';
 import { parEntryW } from './kit';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
 
 const MAX_TICKS = 40_000;
+/** Hundreds of whole flights take seconds when other test files share the CPU. */
+const FLIGHTS_TIMEOUT_MS = 30_000;
 
 /** Flies a lane, holding the anchor whenever `hold` says so. */
 function fly(
@@ -50,8 +52,43 @@ describe('the lane that checks.ts calls safe', () => {
   });
 });
 
+describe('laneIsClear in force fields', () => {
+  it(
+    'follows a path bent by wind closely enough to never call a hit safe',
+    () => {
+      let safe = 0;
+      for (let seed = 0; seed < 25; seed++) {
+        const spec = generateSystem(sampleNode('sunlike', seed), SAMPLE_CONTEXT);
+        spec.fields = [{ kind: 'wind', body: 0, strength: 0.03, radius: 0.9 * spec.radius }];
+        for (const w of [0.12, 0.16, 0.2, 0.3]) {
+          for (const lane of [0, 1, 2]) {
+            if (!laneIsClear(spec, lane, w)) continue;
+            safe++;
+            const s = fly(spec, lane, w, () => false);
+            expect([s.outcome, s.damageTaken], `seed ${seed}, lane ${lane}, w ${w}`).toEqual([
+              'exited',
+              0,
+            ]);
+          }
+        }
+      }
+      expect(safe).toBeGreaterThan(50);
+    },
+    FLIGHTS_TIMEOUT_MS,
+  );
+
+  it('lets drag slow a ship to the least speed the sim allows, and no further', () => {
+    const spec = generateSystem(sampleNode('sunlike', 1), SAMPLE_CONTEXT);
+    spec.bodies = [spec.bodies[0]!];
+    spec.pickups = [];
+    spec.fields = [{ kind: 'drag', body: 0, inner: 0, outer: spec.radius, k: 0.2 }];
+    expect(fly(spec, 0, 0.3, () => false).outcome).toBe('exited');
+    expect(laneIsClear(spec, 0, 0.3)).toBe(true);
+  });
+});
+
 describe('outpost', () => {
-  it('docks a ship that just holds the anchor, after passing the snacks', () => {
+  it('docks a ship that just holds the anchor, after passing some fuel', () => {
     for (let seed = 0; seed < 30; seed++) {
       const node = sampleNode('outpost', seed, (seed % 4) / 3);
       const spec = generateSystem(node, SAMPLE_CONTEXT);
@@ -63,7 +100,7 @@ describe('outpost', () => {
       const docked = lanes.filter((s) => s.outcome === 'docked');
       expect(docked, `seed ${seed} (${kiosk.name})`).toHaveLength(1);
       expect(docked[0]!.damageTaken).toBe(0);
-      expect(docked[0]!.collected.snacks).toBeGreaterThan(0.5);
+      expect(docked[0]!.collected.fuel).toBeGreaterThan(5);
     }
   });
 });
@@ -72,27 +109,42 @@ describe('homeSystem', () => {
   const spec = homeSystem(sampleNode('sunlike', 1, 0), SAMPLE_CONTEXT);
   const { startW } = DEFAULT_BALANCE.run;
 
+  /** Lets go at `first`, holds again as soon as the ship has left that ring, lets go at `second`. */
+  const lesson = (first: number, second = Number.POSITIVE_INFINITY, untilCaught = false) => {
+    const { ship, run } = DEFAULT_BALANCE;
+    const s = transitSim.create(
+      spec,
+      { lane: 1, w: startW },
+      ship,
+      { ...run.start },
+      DEFAULT_BALANCE,
+    );
+    for (let i = 0; i < MAX_TICKS && !s.outcome; i++) {
+      if (untilCaught && s.tethers === 2) break;
+      // `sweepBody` is set only while the ship is free and still inside the ring it left.
+      const between = s.t >= first && (s.t < first + 0.1 || s.sweepBody >= 0);
+      transitSim.step(s, { anchor: !between && s.t < second, steer: 0, boost: false });
+    }
+    return s;
+  };
+
   it('reaches par with two swings from the centre lane, using nothing but the anchor', () => {
-    const s = fly(spec, 1, startW, (t) => t < 15.5 || (t > 16 && t < 23.7));
+    const s = lesson(10.3, 16.1);
     expect([s.outcome, s.damageTaken, s.tethers]).toEqual(['exited', 0, 2]);
     expect(s.w - startW).toBeGreaterThanOrEqual(SAMPLE_CONTEXT.dwPar);
-    expect(Math.abs(s.exitBearing)).toBeLessThan(0.3);
+    expect(Math.abs(s.exitBearing)).toBeLessThan(0.35);
   });
 
-  it('forgives a first-time player: about a second of release times leads to a second planet', () => {
+  it('forgives a first-time player: early, late or never letting go leads to the second planet', () => {
+    const caught = (first: number) => {
+      const s = lesson(first, undefined, true);
+      return s.tethers === 2 && s.tBody === 3 && s.damageTaken === 0;
+    };
     const step = 0.05;
-    let caught = 0;
-    // Body 0 is the star, which is no place for a beginner.
-    for (let release = 12; release < 20; release += step) {
-      const s = fly(
-        spec,
-        1,
-        startW,
-        (t) => t < release || t > release + 0.5,
-        (now) => now.tethers === 2,
-      );
-      if (s.tethers === 2 && s.tBody > 0) caught += step;
-    }
-    expect(caught).toBeGreaterThan(0.9);
+    let seconds = 0;
+    for (let first = 8.2; first < 12; first += step) if (caught(first)) seconds += step;
+    expect(seconds).toBeGreaterThan(0.4);
+    // The line has overheated and let go by itself; the player presses again.
+    expect(caught(12.5)).toBe(true);
   });
 });

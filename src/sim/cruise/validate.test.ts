@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_BALANCE as balance } from '@/contracts/balance';
 import type { CruiseHazard, LegSpec } from '@/contracts/cruise';
 import { fxCore, fxFork, fxHazards, fxStraight, validateLeg } from './index';
+import type { Gap, Hazard, Leg } from './v7';
 
-const { lateralSpreadCu } = balance.cruise;
+const side = balance.cruise.lateralSpreadCu;
 const codes = (leg: LegSpec, tier = 0.5) => validateLeg(leg, balance, tier).map((p) => p.code);
 const edited = (leg: LegSpec, edit: (copy: LegSpec) => void): LegSpec => {
   const copy = structuredClone(leg);
@@ -53,8 +54,8 @@ describe('fixtures', () => {
     expect(fxCore.hazards.length).toBeGreaterThan(40);
   });
 
-  it('fxHazards breaks only the clean-line rule', () => {
-    expect(new Set(codes(fxHazards))).toEqual(new Set(['cleanLine']));
+  it('fxHazards is valid too: hazards may stand in the way', () => {
+    expect(codes(fxHazards)).toEqual([]);
   });
 });
 
@@ -70,9 +71,9 @@ describe('validateLeg finds', () => {
     expect(codes({ ...fxStraight, destinations: [] })).toEqual(['layout']);
     expect(codes(edited(fxFork, (l) => (l.pickups[3]!.id = 7)))).toEqual(['layout']);
     expect(codes(edited(fxFork, (l) => (l.destinations[0]!.nodeId = 2)))).toEqual(['layout']);
-    expect(
-      codes(edited(fxStraight, (l) => (l.destinations[0]!.x = lateralSpreadCu + 100))),
-    ).toEqual(['layout']);
+    expect(codes(edited(fxStraight, (l) => (l.destinations[0]!.x = side + 100)))).toEqual([
+      'layout',
+    ]);
   });
 
   it('rings out of order or off the line', () => {
@@ -85,36 +86,10 @@ describe('validateLeg finds', () => {
   });
 
   it('things outside the leg', () => {
-    expect(codes(withHazards(rock(lateralSpreadCu + 600, 3000), rock(300, 6100)))).toEqual([
+    expect(codes(withHazards(rock(side + 600, 3000), rock(300, 6100)))).toEqual([
       'volume',
       'volume',
     ]);
-  });
-
-  it('hazards within 40 cu of the straight line on calm legs', () => {
-    expect(codes(withHazards(rock(51, 3000)))).toEqual([]);
-    expect(codes(withHazards(rock(49, 3000)))).toEqual(['cleanLine']);
-  });
-
-  it('hazards on the level course of a ship that never steers', () => {
-    const leg = edited(withHazards(rock(0, 4000)), (l) => (l.destinations[0]!.y = 100));
-    expect(codes(leg)).toEqual(['cleanLine']);
-  });
-
-  it('more than one dodge on hard legs', () => {
-    // The destination is 160 cu up, so rocks on the true line leave the level line free.
-    const climb = (...rocks: CruiseHazard[]) =>
-      edited(
-        withHazards(...rocks.map((h) => ({ ...h, y: (160 * h.z) / fxStraight.length }))),
-        (l) => {
-          l.destinations[0]!.y = 160;
-        },
-      );
-    expect(codes(climb(rock(0, 4000)), 0.8)).toEqual([]);
-    expect(codes(climb(rock(0, 2500), rock(0, 4000)), 0.8)).toEqual(['cleanLine']);
-    expect(codes(climb(rock(0, 4000, 64)), 0.8)).toEqual(['cleanLine']);
-    // The level line allows no dodge at any tier.
-    expect(codes(withHazards(rock(0, 3000)), 0.8)).toEqual(['cleanLine']);
   });
 
   it('destinations too high for the tier', () => {
@@ -140,17 +115,22 @@ describe('validateLeg finds', () => {
     expect(codes(withHazards(rogue(120, 3)))).toEqual(['layout']);
   });
 
-  it('dust that costs hull, but not a light haze', () => {
-    const dust = (heatRate: number): CruiseHazard => ({
-      kind: 'dust',
-      x: 0,
-      y: 0,
-      z: 2000,
-      radius: 100,
-      heatRate,
+  it('gaps that are narrow, blocked or lead nowhere', () => {
+    const gap: Gap = { ax: 0, ay: 0, az: 2500, bx: 50, by: 0, bz: 3500, radius: 90 };
+    const place = { kind: 'asteroids', x: 0, y: 0, z: 3000, radius: 500 } as const;
+    const withGap = (change: Partial<Gap>, ...hazards: Hazard[]): Leg => ({
+      ...fxStraight,
+      hazards,
+      landmarks: [{ ...place, gap: { ...gap, ...change } }],
     });
-    expect(codes(withHazards(dust(0.1)))).toEqual([]);
-    expect(codes(withHazards(dust(1)))).toEqual(['cleanLine']);
-    expect(codes(withHazards(dust(1)), 0.8)).toEqual(['cleanLine']);
+    expect(codes(withGap({}))).toEqual([]);
+    expect(codes(withGap({ radius: 80 }))).toEqual(['gap']);
+    expect(codes(withGap({ bz: 2400 }))).toEqual(['gap']);
+    expect(codes(withGap({ bz: 6100 }))).toEqual(['gap']);
+    // At z 3000 the centre line is at x = 25.
+    expect(codes(withGap({}, rock(126, 3000)))).toEqual([]);
+    expect(codes(withGap({}, rock(124, 3000)))).toEqual(['gap']);
+    // A drifting rock may cross the gap.
+    expect(codes(withGap({}, { ...rock(25, 3000), vx: 10 }))).toEqual([]);
   });
 });

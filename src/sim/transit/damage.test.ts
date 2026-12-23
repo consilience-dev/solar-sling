@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BodySpec, HazardSpec } from '@/contracts';
 import { C_SU, DT, ShipMode } from '@/contracts';
 import { fxGiant } from './fixtures';
-import { arena, BALANCE, COAST, fly, HOLD, launch, only, place } from './test-kit';
+import { arena, BALANCE, COAST, fly, HOLD, LOCKED, launch, only, place } from './test-kit';
 
 const LOSS = BALANCE.transit.crashWLoss;
 const BALL: Partial<BodySpec> = { kind: 'planet', radius: 10, collide: 'bounce', damage: 1 };
@@ -108,7 +108,7 @@ describe('collisions', () => {
         orbit: { a: 40, e: 0, argPeri: Math.PI / 2, meanAnomaly0: 0, period: 1e9, dir: 1 },
       },
     ]);
-    const s = place(launch(spec), 40, 0, 0, W);
+    const s = place(launch(spec, 1, LOCKED), 40, 0, 0, W);
     const log = fly(s, 400, HOLD);
     const kinds = log.map((l) => l.event.type);
     expect(kinds.slice(0, 4)).toEqual(['tetherEngage', 'tetherRelease', 'collision', 'damage']);

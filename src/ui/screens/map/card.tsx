@@ -2,7 +2,6 @@ import type { ComponentChildren } from 'preact';
 import {
   ARCHETYPE_NAMES,
   archetypeCodexKey,
-  CREW,
   codexEntry,
   fill,
   REGION_NAMES,
@@ -11,18 +10,26 @@ import {
 } from '@/content';
 import type { GalaxyMap, MapNode, ResourceKind, RunState } from '@/contracts';
 import { Button } from '../../components/controls';
-import { ChevronIcon, RESOURCE_ICON, WarningIcon } from '../../components/icons';
-import { formatInt, formatRations, fraction } from '../../format';
-import { ARCHETYPE_TINT, Glyph, LifeRing } from './glyphs';
-import { bearingText, MARGIN_TEXT, type Route, steerText } from './route';
+import { GainIcon, RESOURCE_ICON, WarningIcon } from '../../components/icons';
+import { formatInt } from '../../format';
+import { ARCHETYPE_TINT, Glyph, LifeRing, Shape, Star } from './glyphs';
+import {
+  bearingText,
+  boostText,
+  MEDAL_TEXT,
+  type Medal,
+  medalAt,
+  pathTaken,
+  RISK_TEXT,
+  type Route,
+  steerText,
+} from './route';
 
 const TUNING = {
   pips: 5,
   /** The compass exaggerates small angles so that a few degrees can be seen. */
   compassGain: 1.6,
   compassMax: 82,
-  /** Smaller costs would round to nothing. */
-  crumb: 0.05,
 };
 
 export function Pips({
@@ -36,7 +43,7 @@ export function Pips({
 }) {
   return (
     <span class={`map-pips map-pips--${kind}`} role="img" aria-label={`${label}: ${value} of 5`}>
-      {kind === 'boost' ? <ChevronIcon /> : <WarningIcon />}
+      {kind === 'boost' ? <GainIcon /> : <WarningIcon />}
       {Array.from({ length: TUNING.pips }, (_, i) => (
         <i key={i} class={i < value ? 'is-on' : ''} />
       ))}
@@ -81,41 +88,29 @@ function Compass({ bearing, heading }: { bearing: number; heading: number }) {
   );
 }
 
-function Trip({ route, map, run }: { route: Route; map: GalaxyMap; run: RunState }) {
-  const { cost, left, margin, tow, edge } = route;
-  const max = Math.max(run.stats.maxSnacks, run.res.snacks);
-  const Snack = RESOURCE_ICON.snacks;
-  const last = route.node.layer === map.layers.length - 1;
+function Trip({ route, run }: { route: Route; run: RunState }) {
+  const { bearing, legLy } = route.edge;
   return (
-    <section class={`map-trip map-margin--${margin}`} aria-label="The trip">
-      <p class="map-trip-cost">
-        <Snack />
-        <span>
-          <b class="ui-num">{cost < TUNING.crumb ? 'Under 0.1' : formatRations(cost)}</b> rations,
-          leaves <b class="ui-num map-left">{formatRations(left)}</b>
-        </span>
+    <section class="map-trip" aria-label="The trip">
+      <Compass bearing={bearing} heading={run.exitBearing} />
+      <p>
+        <span class="ui-num">{fill(UI.map.legLength, { n: formatInt(legLy) })}</span>,{' '}
+        {bearingText(bearing)}
+        <br />
+        <span class="map-dim">{steerText(bearing, run.exitBearing)}</span>
       </p>
-      <div class="map-pantry" aria-hidden="true">
-        <i
-          class="map-pantry-eaten"
-          style={{ transform: `scaleX(${fraction(run.res.snacks, max)})` }}
-        />
-        <i class="map-pantry-left" style={{ transform: `scaleX(${fraction(left, max)})` }} />
-      </div>
-      <p class="map-trip-margin">{last && left > 0 ? 'Dinner is next' : MARGIN_TEXT[margin]}</p>
-      {tow > 0 && (
-        <p class="map-trip-tow">Includes {formatRations(tow)} for a tow: we left the wrong way.</p>
-      )}
-      <div class="map-heading-row">
-        <Compass bearing={edge.bearing} heading={run.exitBearing} />
-        <p>
-          <span class="ui-num">{fill(UI.map.legLength, { n: formatInt(edge.legLy) })}</span>,{' '}
-          {bearingText(edge.bearing)}
-          <br />
-          <span class="map-dim">{steerText(edge.bearing, run.exitBearing)}</span>
-        </p>
-      </div>
     </section>
+  );
+}
+
+/** Stars earned in a system, as the medal that pays them. */
+export function MedalMark({ medal }: { medal: Medal }) {
+  return (
+    <span class={`map-medal map-medal--${medal}`} role="img" aria-label={MEDAL_TEXT[medal]}>
+      {Array.from({ length: medal }, (_, i) => (
+        <Star key={i} />
+      ))}
+    </span>
   );
 }
 
@@ -137,11 +132,12 @@ export interface CardProps {
   onChoose: () => void;
 }
 
-/** Everything known about one system, and what getting there costs. */
+/** Everything known about one system, and the way there. */
 export function SystemCard({ node, route, map, run, onChoose }: CardProps) {
   const entry = codexEntry(archetypeCodexKey(node.archetype));
   const example = entry?.realExamples[0];
-  const open = route !== undefined && !route.closed;
+  const { boost, risk, loot } = node.preview;
+  const visited = pathTaken(map, run).includes(node.id);
   return (
     <aside
       class="map-card ui-panel"
@@ -149,42 +145,50 @@ export function SystemCard({ node, route, map, run, onChoose }: CardProps) {
       aria-live="polite"
     >
       <header class="map-card-head">
-        <Glyph id={node.archetype} />
+        <span class="map-card-mark">
+          <Shape id={node.archetype} />
+          <Glyph id={node.archetype} />
+        </span>
         <div>
           <h2>{node.name}</h2>
           <p class="map-card-kind">{ARCHETYPE_NAMES[node.archetype]}</p>
           <p class="map-dim map-card-region">{REGION_NAMES[node.region]}</p>
         </div>
       </header>
-      {route?.closed && (
-        <Note kind="closed">
-          “Even a perfect sling there leaves us starving.” <b>{CREW.navigator.name}</b>
+      {visited && (
+        <Note kind="far">
+          You flew here. {MEDAL_TEXT[medalAt(run, node.id)]}{' '}
+          <MedalMark medal={medalAt(run, node.id)} />
         </Note>
       )}
-      {!route && <Note kind="far">No direct route from here.</Note>}
-      {open && node.lifeline && <Note kind="lifeline">{UI.map.lifeline}</Note>}
+      {!route && !visited && <Note kind="far">No direct route from here.</Note>}
+      {route && node.lifeline && <Note kind="lifeline">{UI.map.lifeline}</Note>}
       <p class="map-card-tagline">{entry?.tagline}</p>
       <dl class="map-facts">
         <div>
           <dt>{UI.map.boost}</dt>
           <dd>
-            <Pips value={node.preview.boost} kind="boost" label={UI.map.boost} />
+            <b class="ui-num map-fact map-fact--boost">{boostText(node)}</b>
+            {node.boostFactor > 0 && <Pips value={boost} kind="boost" label={UI.map.boost} />}
           </dd>
         </div>
         <div>
           <dt>{UI.map.risk}</dt>
           <dd>
-            <Pips value={node.preview.risk} kind="risk" label={UI.map.risk} />
+            <b class="map-fact map-fact--risk">{RISK_TEXT[risk]}</b>
+            <Pips value={risk} kind="risk" label={UI.map.risk} />
           </dd>
         </div>
-        <div>
-          <dt>{UI.map.loot}</dt>
-          <dd>
-            <Loot kinds={node.preview.loot} />
-          </dd>
-        </div>
+        {loot.length > 0 && (
+          <div>
+            <dt>{UI.map.loot}</dt>
+            <dd>
+              <Loot kinds={loot} />
+            </dd>
+          </div>
+        )}
       </dl>
-      {route && <Trip route={route} map={map} run={run} />}
+      {route && <Trip route={route} run={run} />}
       {/* Paragraphs that do not fit are left out whole. */}
       <div class="map-card-more">
         <p class="map-card-how">{entry?.howItPlays}</p>
@@ -195,13 +199,8 @@ export function SystemCard({ node, route, map, run, onChoose }: CardProps) {
         )}
       </div>
       {route && (
-        <Button
-          variant={open ? 'primary' : 'plain'}
-          class="map-go"
-          disabled={!open}
-          onClick={onChoose}
-        >
-          {open ? UI.map.choose : 'Route closed'}
+        <Button variant="primary" class="map-go" onClick={onChoose}>
+          {UI.map.choose}
         </Button>
       )}
     </aside>
