@@ -9,12 +9,13 @@ import { blankShip, End, FlightModel } from './model';
 const COAST = { anchor: false, steer: 0, boost: false, reel: 0 };
 
 /** Presses and lifts the button at random, in the sim and in the model, until something ends the flight. */
-function compare(name: string, seed: number, model: FlightModel) {
+function compare(name: string, seed: number, model: FlightModel, boosts = 0) {
   const rng = makeRng(seed);
   const { spec, stats } = model;
   const w = rng.pick([0.12, 0.3, 0.8, 1.6, 3.4]);
   const lane = rng.int(0, 2);
-  const sim = transitSim.create(spec, { lane, w }, stats, BALANCE.run.start, BALANCE);
+  const res = { ...BALANCE.run.start, boost: boosts };
+  const sim = transitSim.create(spec, { lane, w }, stats, res, BALANCE);
   const ship = model.shipFrom(sim, blankShip());
   const input = { ...COAST };
   const hurt = (s: TransitState) => s.damageTaken > 0 || s.outcome === 'swallowed';
@@ -55,15 +56,18 @@ function compare(name: string, seed: number, model: FlightModel) {
       return 'end';
     }
     const grabTick = ship.tick + 1;
-    model.swing(ship, model.holdBody, grabTick, false, input.reel);
+    const boost = ship.boost >= 1 && lift > grabTick + 1;
+    model.swing(ship, model.holdBody, grabTick, boost, input.reel);
     const last = model.holdCount - 1;
     const lets = Math.max(0, Math.min(last, lift - grabTick - 1));
     const died = last < lift - grabTick - 1 || last < 0;
     const wOut = died ? -1 : model.letGo(lets, ship);
     while (sim.outcome === null && !hurt(sim) && sim.stun === 0 && sim.tick < lift) {
       input.anchor = sim.tick + 1 < lift;
+      input.boost = boost && sim.tick === grabTick;
       transitSim.step(sim, input);
     }
+    input.boost = false;
     if (model.holdDocked && last <= lets) {
       expect(sim.outcome).toBe('docked');
       return 'end';
@@ -95,6 +99,19 @@ describe('the fast model flies like the sim', () => {
       hurt += seen.hurt;
     }, 60_000);
   }
+  it('with a boost on every one of the first swings', () => {
+    for (const name of ['fxSunlike', 'fxBinary', 'fxEccentric', 'fxBlackHole'] as const) {
+      const model = new FlightModel(TRANSIT_FIXTURES[name].spec, BALANCE.ship, BALANCE);
+      for (let seed = 0; seed < 60; seed++) compare(name, seed, model, 6);
+    }
+  }, 60_000);
+  it('on a line that lasts for seven half turns', () => {
+    const stats = { ...BALANCE.ship, maxTetherAngle: 7 * Math.PI };
+    for (const name of ['fxSunlike', 'fxBinary', 'fxGiant'] as const) {
+      const model = new FlightModel(TRANSIT_FIXTURES[name].spec, stats, BALANCE);
+      for (let seed = 0; seed < 60; seed++) compare(name, seed, model);
+    }
+  }, 60_000);
   it('and saw plenty of accidents on the way', () => expect(hurt).toBeGreaterThan(50));
 });
 

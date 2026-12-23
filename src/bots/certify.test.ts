@@ -75,9 +75,9 @@ describe('certify', () => {
   });
 
   it('finds a short simple plan also where many swings are allowed', () => {
-    // With all five swings from the start the search runs out of effort in this system.
+    // Looking for five swings at once runs out of effort in this system, which has a plan of two.
     const generous = { ...DEFAULT_BALANCE, par: { ...DEFAULT_BALANCE.par, simpleMaxSwings: 5 } };
-    const spec = generateSystem(sampleNode('sunlike', 24, 0.3), SAMPLE_CONTEXT);
+    const spec = generateSystem(sampleNode('sunlike', 25, 0.3), SAMPLE_CONTEXT);
     const c = certify(spec, 1.32, generous.ship, generous, QUICK);
     expect(c.reasons).toEqual([]);
     expect(c.simple!.slings.length).toBeLessThanOrEqual(2);

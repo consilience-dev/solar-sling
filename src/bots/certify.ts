@@ -14,13 +14,9 @@ const TUNING = {
    * nearly always clears the gold line this soon, and beginners are what a layout fails on.
    */
   probe: 500_000,
-  /**
-   * The simple plan is looked for with at most this many swings first, then with more. The search goes deep
-   * before it goes wide, so where many bodies are in reach it runs out of effort at the full depth while a
-   * plan of two swings is easy to find.
-   */
-  simpleDepths: [2, 3],
-  /** Layouts of a node that are only tried at the first of these depths: another layout is cheaper. */
+  /** Most swings of the simple plan in the first layouts of a node: another layout is cheaper than a deep search. */
+  quickSwings: 2,
+  /** Layouts of a node that are only tried with `quickSwings`. */
   quickAttempts: 4,
   /** The home system is played from here, and so is any system without a safe lane. */
   centreLane: 1,
@@ -114,10 +110,7 @@ export function* certifySteps(
   if (reasons.length === 0) {
     const most = Math.min(par.simpleMaxSwings, options.simpleSwings ?? par.simpleMaxSwings);
     const need = docking ? 0 : simpleNeed - TUNING.gainSlack;
-    for (const maxSwings of [...TUNING.simpleDepths.filter((n) => n < most), most]) {
-      simple = yield* solver.simpleSteps(entry, par.simpleJitterMs, { need, maxSwings });
-      if (simple !== null) break;
-    }
+    simple = yield* solver.simpleSteps(entry, par.simpleJitterMs, { need, maxSwings: most });
     if (simple === null) {
       const goal = docking ? 'docks' : `gains ${show(simpleNeed)}`;
       reasons.push(`no simple plan ${goal} with timing off by up to ${par.simpleJitterMs} ms`);
@@ -207,7 +200,7 @@ export function* certifyNodeSteps(
     const certificate = yield* certifySteps(spec, ctx.wIn, ctx.stats, ctx.balance, {
       ...options,
       failFast: true,
-      simpleSwings: attempt < TUNING.quickAttempts ? TUNING.simpleDepths[0] : undefined,
+      simpleSwings: attempt < TUNING.quickAttempts ? TUNING.quickSwings : undefined,
     });
     if (certificate.ok) {
       return { spec, certificate, attempts: attempt + 1, usedFallback: false, rejected };
