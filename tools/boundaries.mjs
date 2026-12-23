@@ -19,18 +19,67 @@ const RULES = {
   app: { any: true },
 };
 
-const BANNED = [
-  [/(?<![\w$.])window\b(?!\s*\??:)/, 'window'],
-  [/(?<![\w$.])document\b(?!\s*\??:)/, 'document'],
-  [/\bMath\s*\.\s*random\b/, 'Math.random'],
-  [/\bDate\s*\.\s*now\b/, 'Date.now'],
-  [/\bnew\s+Date\b/, 'new Date'],
-  [/(?<![\w$.])performance\s*\./, 'performance'],
-  [/\*\*/, '** (native pow, use core/dmath)'],
-];
 const DMATH = 'core/dmath.ts';
-const NATIVE_MATH =
-  /\bMath\s*\.\s*(sin|cos|tan|atan2|exp|log|sinh|cosh|tanh|asinh|atanh|pow|hypot)\b/;
+
+/** Host, clock and entropy globals. Any use counts, including aliasing and destructuring. */
+const BANNED_GLOBALS = [
+  'window',
+  'document',
+  'globalThis',
+  'global',
+  'self',
+  'navigator',
+  'process',
+  'performance',
+  'Date',
+  'Intl',
+  'crypto',
+  'fetch',
+  'localStorage',
+  'sessionStorage',
+  'setTimeout',
+  'setInterval',
+  'requestAnimationFrame',
+];
+/** Members of Math that give the same bits in every engine. */
+const EXACT_MATH = [
+  ...['sqrt', 'abs', 'floor', 'ceil', 'round', 'trunc', 'min', 'max', 'sign'],
+  ...['imul', 'fround', 'clz32'],
+  ...['PI', 'E', 'LN2', 'LN10', 'LOG2E', 'LOG10E', 'SQRT2', 'SQRT1_2'],
+];
+
+const GLOBAL_USE = new RegExp(`(?<![\\w$.])(?:${BANNED_GLOBALS.join('|')})(?![\\w$])`, 'g');
+const MATH_USE = /(?<![\w$.])Math(?![\w$])(?:\s*\.\s*(\w+))?/g;
+
+/** True for `name:` or `name?:` as a property key or parameter, false inside a ternary. */
+function isKey(text, start, end) {
+  return (
+    /^\s*\??:/.test(text.slice(end)) && /(?:^|[{},;(]|\breadonly)\s*$/.test(text.slice(0, start))
+  );
+}
+
+function impurities(file, text) {
+  const found = [];
+  for (const m of text.matchAll(GLOBAL_USE)) {
+    if (isKey(text, m.index, m.index + m[0].length)) continue;
+    found.push([m.index, `global '${m[0]}' is banned in pure folders`]);
+  }
+  for (const m of text.matchAll(MATH_USE)) {
+    const member = m[1];
+    if (member === 'random') {
+      found.push([m.index, "'Math.random' is banned in pure folders, use core/prng"]);
+    } else if (file !== DMATH && !EXACT_MATH.includes(member)) {
+      const what = member ? `Math.${member}` : 'Math as a value';
+      found.push([m.index, `${what} is not exact across engines, use core/dmath`]);
+    }
+  }
+  if (file !== DMATH) {
+    for (const m of text.matchAll(/\*\*/g)) {
+      found.push([m.index, "'**' is native pow, use core/dmath"]);
+    }
+  }
+  return found.sort((a, b) => a[0] - b[0]);
+}
 
 /**
  * Blanks comments, and optionally string contents, keeping line numbers intact.
@@ -158,15 +207,8 @@ export function checkSource(file, src) {
 
   // Tests may time themselves and compare against native maths.
   if (PURE.has(folder) && !isTest) {
-    const lines = strip(src, { strings: true }).split('\n');
-    lines.forEach((l, n) => {
-      for (const [re, name] of BANNED) {
-        if (re.test(l) && !(file === DMATH && name.startsWith('**')))
-          add(n + 1, `'${name}' is banned in pure folder ${folder}`);
-      }
-      const m = file === DMATH ? null : NATIVE_MATH.exec(l);
-      if (m) add(n + 1, `use core/dmath instead of native Math.${m[1]}`);
-    });
+    const text = strip(src, { strings: true });
+    for (const [index, message] of impurities(file, text)) add(lineOf(text, index), message);
   }
   return problems;
 }

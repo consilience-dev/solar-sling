@@ -10,11 +10,7 @@ const modules = import.meta.glob<ShotDef>(
   { eager: true, import: 'default' },
 );
 
+/** Keyed by file name. `runShot` checks that a shot's id matches, so one bad file fails alone. */
 export const shots: ReadonlyMap<string, ShotDef> = new Map(
-  Object.entries(modules).map(([path, def]) => {
-    const name = path.replace(/^.*\/|\.shot\.tsx?$/g, '');
-    if (def?.id !== name)
-      throw new Error(`${path} must default-export a ShotDef with id '${name}'`);
-    return [name, def];
-  }),
+  Object.entries(modules).map(([path, def]) => [path.replace(/^.*\/|\.shot\.tsx?$/g, ''), def]),
 );
