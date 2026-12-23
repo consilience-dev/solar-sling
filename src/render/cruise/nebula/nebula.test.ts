@@ -181,6 +181,15 @@ describe('nebula field', () => {
     expect(Math.max(...cloud.stretch.toArray())).toBeLessThanOrEqual(1.08);
   });
 
+  it('squeezes scenery unevenly, so that it does not look like a ball from afar', () => {
+    for (const kind of ['emission', 'reflection', 'dark'] as const) {
+      for (let seed = 1; seed <= 20; seed++) {
+        const axes = resolveCloud(spec(kind, { seed })).stretch.toArray();
+        expect(Math.max(...axes) / Math.min(...axes)).toBeGreaterThan(2.5);
+      }
+    }
+  });
+
   it('honours the step count of each tier, and lowers it on request', () => {
     const want = { low: 12, medium: 24, high: 40, ultra: 64 } as const;
     for (const tier of Object.keys(want) as QualityTier[]) {

@@ -39,9 +39,10 @@ float shapeAt(vec3 p, float lod, out vec4 broad, out float depth, out vec3 warpe
   float finger = noiseAt(toward * 0.4 + uSeed.zxy, lod).r;
   float wall = 0.04 + 0.8 * finger * (0.4 + broad.b);
   depth = r - wall;
-  float edge = length(p * uStretch) + 1.1 * (broad.g - 0.5) + 0.5 * (w.a - 0.5);
-  float hull = 1.0 - smoothstep(0.38, 1.05, edge);
-  hull *= 1.0 - smoothstep(0.78, 1.0, length(p));
+  float edge = length(p * uStretch) + 1.6 * (broad.g - 0.5) + 0.9 * (w.a - 0.5);
+  float hull = 1.0 - smoothstep(0.3, 1.25, edge);
+  // The bounding sphere must not show, so the fade towards it bites in at uneven depths.
+  hull *= 1.0 - smoothstep(0.66, 1.0, length(p) * (1.0 + 1.6 * max(w.b - 0.44, 0.0)));
   return hull * smoothstep(-0.03, 0.09, depth) * smoothstep(0.3, 0.62, broad.r + 0.24 * hull);
 }
 float coarse(vec3 p, float lod) {
@@ -70,7 +71,7 @@ Medium mediumAt(vec3 p, float lod, float shade) {
   float ink = marble(flow.a + 0.07 * fine.b, 5.0, 6.0);
   float eat = 0.72 * (1.0 - fine.r) + 0.12 * (1.0 - grain.g) + 0.2 * (1.0 - ink);
   // Toward the outside the cloud thins to translucent wisps instead of ending in a wall.
-  float thin = smoothstep(0.3, 0.85, length(p));
+  float thin = smoothstep(0.3, 1.0, length(p * uStretch));
   float d = saturate1((body - eat * (1.0 - 0.55 * body)) * mix(2.2, 1.3, thin));
   // A thin veil fills the gaps, so the cloud has soft air around its hard forms.
   float veil = body * (0.015 + 0.07 * fine.b * fine.b);
@@ -94,8 +95,8 @@ float shapeAt(vec3 p, float lod, out vec4 broad, out vec3 warped) {
   vec4 w = noiseAt(p * 0.3 + uSeed, lod);
   warped = p + 0.7 * (w.xyz - 0.5);
   broad = noiseAt(TURN_B * warped * 0.5 + uSeed.zxy, lod);
-  float edge = length(p * uStretch) + 0.9 * (broad.g - 0.5);
-  float hull = (1.0 - smoothstep(0.35, 0.92, edge)) * (1.0 - smoothstep(0.78, 1.0, length(p)));
+  float edge = length(p * uStretch) + 1.7 * (broad.g - 0.5) + 0.8 * (w.a - 0.5);
+  float hull = (1.0 - smoothstep(0.15, 1.15, edge)) * (1.0 - smoothstep(0.55, 1.0, length(p)));
   return hull * smoothstep(0.3, 0.72, broad.r + 0.25 * hull);
 }
 float coarse(vec3 p, float lod) {
@@ -139,7 +140,7 @@ float shapeAt(vec3 p, float lod, out vec4 broad, out vec3 warped) {
   broad = noiseAt(TURN_A * warped * 0.62 + uSeed.yzx, lod);
   float edge = length(p * uStretch) + RAGGED * (broad.g - 0.5) + 0.4 * RAGGED * (w.a - 0.5);
   float hull = 1.0 - smoothstep(HULL_FROM, HULL_TO, edge);
-  hull *= 1.0 - smoothstep(0.86, 1.0, length(p));
+  hull *= 1.0 - smoothstep(FADE_FROM, 1.0, length(p));
   float core = CORE * (1.0 - smoothstep(0.2, 0.75, length(p)));
   return hull * smoothstep(0.26, 0.6, broad.r + 0.26 * hull + core);
 }
@@ -164,7 +165,9 @@ Medium mediumAt(vec3 p, float lod, float shade) {
   if (d <= 0.0) return m;
   float lit = exp(-shade);
   float rim = (1.0 - smoothstep(0.05, 0.5, d)) * smoothstep(0.0, 0.05, d);
-  m.sigma = SIGMA * d * (0.35 + d);
+  // Scenery wears thin at the edge. A hazard stays solid out to the radius that counts.
+  float solid = 1.0 - THINNING * smoothstep(0.3, 1.0, length(p * uStretch));
+  m.sigma = SIGMA * d * (0.35 + d) * solid;
 #ifdef KIND_DUST
   float vein = ridge(noiseAt(TURN_B * q * 0.95 + uSeed, lod + 0.9).b, 9.0);
   float deep = 1.0 - smoothstep(0.1, 0.85, length(p));
@@ -190,16 +193,16 @@ Medium mediumAt(vec3 p, float lod, float shade) {
 float coarse(vec3 p, float lod) { return 0.0; }
 Medium mediumAt(vec3 p, float lod, float shade) {
   Medium m = Medium(0.0, vec4(0.0), 1.0);
-  float r = length(p);
-  vec3 dir = p / max(r, 1e-3);
+  float r = length(p * uStretch);
+  vec3 dir = p / max(length(p), 1e-3);
   vec4 w = noiseAt(dir * 0.3 + uSeed, lod);
   vec4 dents = noiseAt(TURN_A * dir * 0.55 + uSeed.yzx, lod);
   float outer = r + 0.34 * (w.a - 0.5) + 0.16 * (dents.g - 0.5);
   float off = outer - 0.7;
   // Short steps through the shell, long ones across the hollow.
   m.stride = clamp(abs(off) * 12.0, 0.32, 2.5);
-  float rim = 1.0 - smoothstep(0.88, 1.0, r);
-  m.glow.z = 0.10 * (1.0 - smoothstep(0.3, 0.75, outer));
+  float rim = 1.0 - smoothstep(0.85, 1.0, length(p));
+  m.glow.z = 0.06 * (1.0 - smoothstep(0.3, 0.75, outer));
   float shell = exp(-off * off * 1300.0) * rim;
   if (shell < 0.004) return m;
   vec3 q = p + 0.5 * (w.xyz - 0.5);
@@ -209,13 +212,14 @@ Medium mediumAt(vec3 p, float lod, float shade) {
   float hue = smoothstep(0.4, 0.6, dents.b + 0.3 * (a.a - 0.5));
   float red = ridge(a.r + 0.05 * (c.r - 0.5), 30.0) + 0.8 * ridge(b.g + 0.1 * (c.g - 0.5), 22.0);
   float blue = ridge(a.g + 0.05 * (c.b - 0.5), 30.0) + 0.8 * ridge(b.r + 0.1 * (c.g - 0.5), 22.0);
-  float patchy = 0.06 + smoothstep(0.38, 0.62, dents.r);
+  // Whole arcs of an old shell have faded away, so its outline is broken.
+  float patchy = (0.02 + smoothstep(0.38, 0.62, dents.r)) * smoothstep(0.36, 0.6, 0.65 * w.g + 0.35 * dents.a);
   float knots = 0.35 + 2.2 * c.a * c.a * c.a;
   float both = red + blue;
   m.sigma = shell * patchy * (0.5 + 3.0 * both);
   m.glow.x = shell * patchy * knots * 34.0 * (red * hue + 0.25 * blue * hue);
   m.glow.y = shell * patchy * knots * 34.0 * (blue + 0.25 * red) * (1.0 - hue);
-  m.glow.z = shell * (0.25 + patchy * (4.0 * b.a * b.a * b.a + 7.0 * both));
+  m.glow.z = shell * (0.1 + patchy * (4.0 * b.a * b.a * b.a + 7.0 * both));
   return m;
 }
 
@@ -237,9 +241,9 @@ Medium mediumAt(vec3 p, float lod, float shade) {
   float inner = 0.4 + 0.1 * (ray.r - 0.5) + 0.07 * (w.g - 0.5);
   float outer = 0.72 + 0.16 * (ray.g - 0.5) + 0.12 * (w.r - 0.5);
   m.stride = clamp(min(abs(r - inner) * 14.0, abs(r - outer) * 9.0 + 0.3), 0.32, 2.0);
-  float ring = exp(-pow((r - inner) / 0.028, 2.0));
+  float ring = exp(-pow((r - inner) / 0.034, 2.0));
   float skirt = exp(-pow((r - inner - 0.05) / 0.05, 2.0));
-  float shell = exp(-pow((r - outer) / 0.045, 2.0));
+  float shell = exp(-pow((r - outer) / 0.032, 2.0));
   vec4 flow = calm(TURN_A * (p + 0.3 * (w.xyz - 0.5)) * 1.0 + uSeed.zyx, lod);
   float ink = marble(flow.a, 4.0, 5.0);
   float comb = ridge(calm(dir * 0.8 + uSeed + 0.08 * r, lod).b, 5.0);
@@ -247,11 +251,11 @@ Medium mediumAt(vec3 p, float lod, float shade) {
   float fade = 1.0 - smoothstep(0.88, 1.0, r);
   float hollow = 1.0 - smoothstep(inner - 0.1, inner, r);
   float knots = 0.2 + 1.8 * fine.g * fine.g;
-  float belt = 0.04 + waist * waist * waist;
-  m.sigma = fade * (3.0 * ring * belt + 1.2 * shell * (0.3 + comb) + 0.2 * between);
-  m.glow.x = fade * (0.55 * hollow * hollow + 13.0 * ring * belt * (0.1 + ink) * knots);
-  m.glow.y = fade * (14.0 * skirt * belt * belt * (0.1 + ink) * knots + 0.8 * between * comb * fine.b);
-  m.glow.z = fade * (shell * (0.35 + 6.0 * comb * knots + 4.0 * ink) + 0.35 * between * (0.3 + comb) + 0.25 * hollow);
+  float belt = 0.02 + waist * waist * waist * waist;
+  m.sigma = fade * (3.0 * ring * belt + 1.2 * shell * (0.3 + comb) + 0.05 * between);
+  m.glow.x = fade * (0.02 * hollow + 13.0 * ring * belt * (0.1 + ink) * knots);
+  m.glow.y = fade * (14.0 * skirt * belt * belt * (0.1 + ink) * knots + 0.3 * between * comb * fine.b);
+  m.glow.z = fade * (shell * (0.3 + 5.0 * comb * knots + 3.0 * ink) + 0.05 * between * (0.1 + comb) + 0.01 * hollow);
   return m;
 }
 

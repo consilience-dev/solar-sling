@@ -27,8 +27,27 @@ interface Look {
     flux: number;
     company: number;
   };
+  /** Range of the squeeze along each axis of the cloud. Uneven numbers break up the round outline. */
+  stretch: readonly (readonly [number, number])[];
   defines: Record<string, string>;
 }
+
+const TORN = [
+  [0.6, 0.72],
+  [1.1, 1.7],
+  [1.9, 2.8],
+] as const;
+/** Hazards stay round, because the simulation treats them as spheres. */
+const ROUND = [
+  [1, 1.08],
+  [1, 1.08],
+  [1, 1.08],
+] as const;
+const LOPSIDED = [
+  [0.86, 0.95],
+  [1.05, 1.3],
+  [1.1, 1.5],
+] as const;
 
 const COMMON = { SHADE_REACH: '0.13', MIN_STEP: '0.5', RIM: '1.6', CLEARING: '0.15' };
 
@@ -44,6 +63,7 @@ const TUNING = {
       gain: 1.6,
       lightK: 9000,
       star: { off: [0.1, 0.3], reach: 1, tempK: 26_000, flux: 9, company: 9 },
+      stretch: TORN,
       defines: { KIND_EMISSION: '', LINES: '', SHADED: '', SHADE: '2.6' },
     },
     reflection: {
@@ -54,6 +74,7 @@ const TUNING = {
       gain: 0.9,
       lightK: 15_000,
       star: { off: [0.05, 0.22], reach: 1, tempK: 15_000, flux: 14, company: 5 },
+      stretch: TORN,
       defines: { KIND_REFLECTION: '', SHADED: '', SHADE: '1.6' },
     },
     dark: {
@@ -64,15 +85,18 @@ const TUNING = {
       gain: 0.8,
       lightK: 6000,
       star: { off: [0, 0], reach: 0, tempK: 0, flux: 0, company: 0 },
+      stretch: TORN,
       defines: {
         KIND_DARK: '',
         SHADED: '',
         SHADE: '2.4',
         SIGMA: '34.0',
         CORE: '0.0',
-        RAGGED: '1.0',
-        HULL_FROM: '0.4',
-        HULL_TO: '0.92',
+        RAGGED: '1.7',
+        HULL_FROM: '0.25',
+        HULL_TO: '1.1',
+        FADE_FROM: '0.6',
+        THINNING: '0.75',
       },
     },
     dust: {
@@ -83,6 +107,7 @@ const TUNING = {
       gain: 1,
       lightK: 4800,
       star: { off: [0, 0], reach: 0, tempK: 0, flux: 0, company: 0 },
+      stretch: ROUND,
       defines: {
         KIND_DUST: '',
         SHADED: '',
@@ -92,6 +117,8 @@ const TUNING = {
         RAGGED: '0.42',
         HULL_FROM: '0.66',
         HULL_TO: '1.0',
+        FADE_FROM: '0.86',
+        THINNING: '0.0',
       },
     },
     remnant: {
@@ -102,6 +129,7 @@ const TUNING = {
       gain: 1,
       lightK: 9000,
       star: { off: [0, 0], reach: 0, tempK: 0, flux: 0, company: 0 },
+      stretch: LOPSIDED,
       defines: { KIND_REMNANT: '', LINES: '', SHADE: '0.0' },
     },
     planetary: {
@@ -112,12 +140,19 @@ const TUNING = {
       gain: 1.1,
       lightK: 9000,
       star: { off: [0, 0], reach: 1, tempK: 60_000, flux: 16, company: 0 },
+      stretch: ROUND,
       defines: { KIND_PLANETARY: '', LINES: '', SHADE: '0.0' },
     },
   } satisfies Record<CloudKind, Look> as Record<CloudKind, Look>,
-  /** Range of the squeeze along each axis. Hazards stay round, because the simulation treats them as spheres. */
-  stretch: { scenery: [0.72, 1.65], hazard: [1, 1.08] } as const,
-  darkHazard: { CORE: '0.32', RAGGED: '0.45', HULL_FROM: '0.62', HULL_TO: '1.0', SIGMA: '60.0' },
+  darkHazard: {
+    CORE: '0.32',
+    RAGGED: '0.45',
+    HULL_FROM: '0.62',
+    HULL_TO: '1.0',
+    SIGMA: '60.0',
+    FADE_FROM: '0.86',
+    THINNING: '0.0',
+  },
   hazardPalette: { dust: 'amber', darkCloud: 'violet' } satisfies Record<
     CloudHazard['kind'],
     PaletteId
@@ -210,7 +245,7 @@ export function resolveCloud(item: NebulaItem): Cloud {
     addStar(at, rng.range(...TUNING.companyK), rng.range(...TUNING.companyFlux));
   }
 
-  const [lo, hi] = isHazard ? TUNING.stretch.hazard : TUNING.stretch.scenery;
+  const [sx, sy, sz] = (isHazard ? ROUND : look.stretch).map((range) => rng.range(...range));
   const spread = TUNING.seedSpread;
   return {
     kind,
@@ -218,7 +253,7 @@ export function resolveCloud(item: NebulaItem): Cloud {
     center,
     radius: place.radius,
     seed: new Vector3(rng.range(0, spread), rng.range(0, spread), rng.range(0, spread)),
-    stretch: new Vector3(rng.range(lo, hi), rng.range(lo, hi), rng.range(lo, hi)),
+    stretch: new Vector3(sx, sy, sz),
     toLocal,
     starLocal,
     starReach: look.star.reach,
