@@ -3,7 +3,8 @@ import type { DamageCause } from '@/contracts/events';
 import type { Vec3 } from '@/contracts/math';
 import type { ResourceKind, ShipStats } from '@/contracts/run';
 import { C_CU, DT, SHIP_RADIUS_CU } from '@/contracts/units';
-import { cosh, lerp, sinh, tanh } from '@/core/dmath';
+import { cosh, exp, lerp, sinh, tanh } from '@/core/dmath';
+import { fullTurnRate, handling } from './handling';
 import { type CruiseSimState, HazardFlag, RingState, setHeading, sideways } from './state';
 
 const TUNING = {
@@ -13,6 +14,8 @@ const TUNING = {
   debrisWLossShare: 0.5,
   /** Stick deflection a dodge needs, so that its direction is meant. */
   dodgeMinStick: 0.3,
+  /** Turn rates closer than this to their goal snap to it, rad/s. */
+  settledRate: 1e-5,
   heatDamage: 1,
   heatAfterDamage: 0.5,
   /** Rising through these heat levels warns the player (same levels as Transit). */
@@ -41,11 +44,10 @@ export function step(s: CruiseState, input: CruiseInput): void {
   s.t += DT;
   s.invuln = Math.max(0, s.invuln - DT);
 
-  // 2. Steering. During a dash the stick belongs to the dash, so it neither turns the ship nor breaks flow.
+  // 2. Steering. During a dash the stick belongs to the dash: a turn under way glides out, and flow is safe.
   updateDodge(s, input);
   const isDashing = s.dodgeTimer > 0;
-  const deflection = isDashing ? 0 : stickMagnitude(input);
-  if (deflection > 0) steer(s, input, deflection);
+  steer(s as CruiseSimState, input, isDashing ? 0 : stickMagnitude(input));
 
   // 3. Boost
   if (input.boost && !s.boostWasDown && s.res.boost >= 1) {
@@ -56,7 +58,7 @@ export function step(s: CruiseState, input: CruiseInput): void {
   s.boostWasDown = input.boost;
 
   // 3a. Flow (the dodge half of this step is above)
-  updateFlow(s as CruiseSimState, deflection);
+  updateFlow(s as CruiseSimState, isDashing ? 0 : turnEffort(s as CruiseSimState));
 
   // 4. Move. The last tick is cut short at the far plane, so a leg is exactly `length` long.
   const { speedFloor, dodgeDistance, dodgeSeconds } = balance.cruise;
@@ -140,11 +142,11 @@ function resetDodge(s: CruiseState): void {
   s.events.push({ type: 'dodgeReset' });
 }
 
-function updateFlow(s: CruiseSimState, deflection: number): void {
+function updateFlow(s: CruiseSimState, effort: number): void {
   const { flowSteerLimit, flowBreakSteer, flowBreakGrace } = s.balance.cruise;
-  s._heavySteer = deflection >= flowBreakSteer ? s._heavySteer + DT : 0;
+  s._heavySteer = effort >= flowBreakSteer ? s._heavySteer + DT : 0;
   if (s._heavySteer > flowBreakGrace) breakFlow(s);
-  else if (deflection <= flowSteerLimit) buildFlow(s, s.flowTimer + DT);
+  else if (effort <= flowSteerLimit) buildFlow(s, s.flowTimer + DT);
 }
 
 function buildFlow(s: CruiseState, timer: number): void {
@@ -166,19 +168,42 @@ function breakFlow(s: CruiseState): void {
   s.flowTimer = 0;
 }
 
-function steer(s: CruiseState, input: CruiseInput, deflection: number): void {
-  if (s.res.fuel <= 0) return;
-  const { steerRate, steerMassK, steerFuelPerSecond } = s.balance.cruise;
-  const { yaw, pitch } = input;
-  const angle = ((steerRate * s.stats.steerRateMul) / (1 + steerMassK * s.w)) * DT;
-  const scale = (angle * deflection) / Math.sqrt(yaw * yaw + pitch * pitch);
-  const turn = sideways(s, yaw * scale, pitch * scale, scratch);
-  setHeading(s, s.nx + turn.x, s.ny + turn.y, s.nz + turn.z);
+/** Eases the turn rates toward what the stick asks for, then turns the heading by them. */
+function steer(s: CruiseSimState, input: CruiseInput, deflection: number): void {
+  const { steerFuelPerSecond, steerResponse } = handling(s.balance);
+  const canSteer = deflection > 0 && (steerFuelPerSecond === 0 || s.res.fuel > 0);
+  let yawGoal = 0;
+  let pitchGoal = 0;
+  if (canSteer) {
+    const { yaw, pitch } = input;
+    const scale = (fullTurnRate(s) * deflection) / Math.sqrt(yaw * yaw + pitch * pitch);
+    yawGoal = yaw * scale;
+    pitchGoal = pitch * scale;
+  }
+  const blend = 1 - exp(-DT / steerResponse);
+  s.yawRate = settle(s.yawRate + (yawGoal - s.yawRate) * blend, yawGoal);
+  s.pitchRate = settle(s.pitchRate + (pitchGoal - s.pitchRate) * blend, pitchGoal);
+  if (s.yawRate !== 0 || s.pitchRate !== 0) {
+    const turn = sideways(s, s.yawRate * DT, s.pitchRate * DT, scratch);
+    setHeading(s, s.nx + turn.x, s.ny + turn.y, s.nz + turn.z);
+  }
+  if (!canSteer || steerFuelPerSecond === 0) return;
   s.res.fuel -= deflection * steerFuelPerSecond * s.stats.fuelUseMul * DT;
   if (s.res.fuel <= 0) {
     s.res.fuel = 0;
     s.events.push({ type: 'fuelEmpty' });
   }
+}
+
+/** Ends the endless tail of an exponential, so that a ship left alone flies exactly straight again. */
+function settle(rate: number, goal: number): number {
+  return Math.abs(rate - goal) < TUNING.settledRate ? goal : rate;
+}
+
+/** How hard the ship is turning, as a share of its full turn rate. */
+function turnEffort(s: CruiseSimState): number {
+  const full = fullTurnRate(s);
+  return full > 0 ? Math.sqrt(s.yawRate * s.yawRate + s.pitchRate * s.pitchRate) / full : 0;
 }
 
 function eat(s: CruiseState, rations: number): void {
