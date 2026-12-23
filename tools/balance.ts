@@ -10,10 +10,10 @@ import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { fixtureContent } from '../src/app/content';
-import { PROFILES } from '../src/bots/balance/profiles';
 import { report } from '../src/bots/balance/report';
 import { playRun } from '../src/bots/balance/run-player';
 import type { RunTrace } from '../src/bots/balance/types';
+import { type PlayerProfile, PROFILES } from '../src/bots/policies';
 import { type BalanceConfig, DEFAULT_BALANCE, type RunConfig } from '../src/contracts';
 
 interface Job {
@@ -36,6 +36,8 @@ function withValues(changes: readonly string[]): BalanceConfig {
   return balance;
 }
 
+const profiles: Record<string, PlayerProfile> = PROFILES;
+
 const { values: options } = parseArgs({
   options: {
     runs: { type: 'string', default: '40' },
@@ -44,6 +46,7 @@ const { values: options } = parseArgs({
     length: { type: 'string', default: 'snack' },
     seed0: { type: 'string', default: '1' },
     out: { type: 'string', default: 'out/balance' },
+    lead: { type: 'string', default: 'Infinity' },
     set: { type: 'string', multiple: true, default: [] },
   },
 });
@@ -53,14 +56,16 @@ if (isMainThread) await main();
 else {
   parentPort!.on('message', ({ config, profile }: Job) => {
     const content = fixtureContent(balance);
-    parentPort!.postMessage(playRun(config, PROFILES[profile]!, content, balance));
+    parentPort!.postMessage(
+      playRun(config, profiles[profile]!, content, balance, Number(options.lead)),
+    );
   });
 }
 
 async function main(): Promise<void> {
   const jobs: Job[] = [];
   for (const profile of options.profile.split(',')) {
-    if (!PROFILES[profile]) throw new Error(`unknown profile ${profile}`);
+    if (!profiles[profile]) throw new Error(`unknown profile ${profile}`);
     for (let i = 0; i < Number(options.runs); i++) {
       jobs.push({
         profile,
@@ -94,7 +99,8 @@ async function main(): Promise<void> {
   );
   await Promise.all(work);
 
-  const changes = options.set.length ? `, ${options.set.join(', ')}` : '';
+  const tried = [...options.set, ...(options.lead === 'Infinity' ? [] : [`lead ${options.lead}`])];
+  const changes = tried.map((t) => `, ${t}`).join('');
   const text = report(`Balance: ${options.length}, ${options.difficulty}${changes}`, traces);
   mkdirSync(options.out, { recursive: true });
   writeFileSync(`${options.out}/report.md`, text);

@@ -1,4 +1,3 @@
-import type { SkillProfile } from '@/contracts/bots';
 import type { LegSpec } from '@/contracts/cruise';
 import type { ArchetypeId, GalaxyMap } from '@/contracts/galaxy';
 import type { Resources, RunConfig, RunStatus } from '@/contracts/run';
@@ -55,5 +54,3 @@ export interface RunTrace {
   final: Resources;
   seconds: number;
 }
-
-export type Profiles = Record<string, SkillProfile>;

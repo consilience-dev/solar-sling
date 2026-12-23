@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { CruiseState, GalaxyMap, RunConfig } from '@/contracts';
+import type { GalaxyMap, RunConfig } from '@/contracts';
 import { DEFAULT_BALANCE as B } from '@/contracts';
-import { makeRng } from '@/core/prng';
-import { cruiseSim, fxFork } from '@/sim/cruise';
+import { fxFork } from '@/sim/cruise';
 import * as rules from '@/sim/run';
 import { fxDock, fxSunlike } from '@/sim/transit';
-import { createCruisePlayer } from './cruise-player';
-import { PROFILES } from './profiles';
+import { PROFILES } from '../policies';
 import { interval, report } from './report';
 import { playRun } from './run-player';
 import type { RunContent } from './types';
@@ -62,7 +60,7 @@ const content: RunContent = {
   }),
 };
 
-const trace = playRun(config, PROFILES.good!, content, B);
+const trace = playRun(config, PROFILES.good, content, B);
 
 describe('playRun', () => {
   it('plays from home to the diner', () => {
@@ -77,34 +75,10 @@ describe('playRun', () => {
     hungry.run.start.snacks = 0.4;
     hungry.difficulty.appetizer.hungerMul = 6;
     hungry.difficulty.appetizer.startSnacksBonus = 0;
-    const lost = playRun(config, PROFILES.good!, content, hungry);
+    const lost = playRun(config, PROFILES.good, content, hungry);
     expect([lost.status, lost.layer]).toEqual(['starved', 0]);
-    expect(playRun(config, PROFILES.good!, content, hungry)).toEqual(lost);
-    expect(playRun(config, PROFILES.beginner!, content, hungry).stages).not.toEqual(lost.stages);
-  });
-});
-
-describe('createCruisePlayer', () => {
-  it('misses more rings with less skill', () => {
-    const missed = (cruiseSkill: number): number => {
-      let count = 0;
-      for (let seed = 0; seed < 6; seed++) {
-        const stats = rules.createRun(config, B).stats;
-        const start = { bearing: 0, w: 1, targetNode: 3 };
-        const s: CruiseState = cruiseSim.create(fxFork, start, stats, B.run.start, B);
-        const player = createCruisePlayer({ ...PROFILES.good!, cruiseSkill }, makeRng(seed));
-        player.reset(s);
-        const input = { yaw: 0, pitch: 0, boost: false };
-        while (s.outcome === null) {
-          player.act(s, input);
-          cruiseSim.step(s, input);
-        }
-        expect(s.arrivedNode).toBe(3);
-        count += s.ringState.slice(10).filter((state) => state === 2).length;
-      }
-      return count;
-    };
-    expect(missed(0.2)).toBeGreaterThan(missed(1));
+    expect(playRun(config, PROFILES.good, content, hungry)).toEqual(lost);
+    expect(playRun(config, PROFILES.novice, content, hungry).stages).not.toEqual(lost.stages);
   });
 });
 
