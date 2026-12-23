@@ -69,8 +69,9 @@ function bounce(s: SimState, body: number, dx: number, dy: number, d: number): v
   if (s.mode === ShipMode.Tethered) release(s, true);
   const nx = d > 0 ? dx / d : -sin(s.bearing);
   const ny = d > 0 ? dy / d : -cos(s.bearing);
-  // The ship meets the surface, which on a pulsating star moves in or out on top of the orbit.
-  const swell = surfaceBeta(s.spec, body, s.t);
+  // A swelling star's surface pushes outward on top of the orbit. A shrinking one counts as still, or a
+  // slow ship would bounce relative to a surface that draws back and keep flying inward.
+  const swell = Math.max(0, surfaceBeta(s.spec, body, s.t));
   bodyVel.x = b[o + VX]! + swell * nx;
   bodyVel.y = b[o + VY]! + swell * ny;
   proper.x = s.px;

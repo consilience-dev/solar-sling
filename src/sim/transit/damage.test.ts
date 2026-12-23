@@ -93,6 +93,14 @@ describe('collisions', () => {
     expect(only(fly(s, 480), 'collision')).toHaveLength(1);
   });
 
+  it('a shrinking star hits a slow ship once', () => {
+    // The surface of fxGiant draws back faster than this ship flies in.
+    const s = place(launch(fxGiant), 0, 200, 0, W);
+    s.t = 3;
+    place(s, 0, -50.2, 0, 0.12);
+    expect(only(fly(s, 480), 'collision')).toHaveLength(1);
+  });
+
   it('hitting something while tethered forces a release first', () => {
     const spec = arena({ anchor: { ringRadius: 60, minRadius: 5 } }, {}, [
       {
