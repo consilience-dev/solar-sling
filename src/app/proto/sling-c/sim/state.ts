@@ -106,7 +106,7 @@ export function enterSystem(system: ProtoSystem, run: RunState): ProtoState {
 
 /**
  * The run after this system, to enter the next one with. Call once `outcome` is set.
- * A wreck gives the run as it entered this system, to fly it again, with the clock running on.
+ * A wreck gives the run as it entered this system, with some hull at least, to fly it again, with the clock running on.
  */
 export function leaveSystem(s: ProtoState): RunState {
   if (s.outcome === null) throw new Error('proto: the system is not over yet');
@@ -114,7 +114,8 @@ export function leaveSystem(s: ProtoState): RunState {
   const seconds = s.run.seconds + s.tick * DT;
   if (!through) {
     const { run } = s;
-    return { ...run, stars: [...run.stars], topW: s.topW, wrecks: run.wrecks + 1, seconds };
+    const hull = Math.max(run.hull, TUNING.hull.retry);
+    return { ...run, hull, stars: [...run.stars], topW: s.topW, wrecks: run.wrecks + 1, seconds };
   }
   return {
     system: s.run.system + 1,
