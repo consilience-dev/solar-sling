@@ -1,2 +1,2 @@
 export { makeCourse } from './course';
-export { makeRingMap, type RingMap } from './rings';
+export { makeFirstMap, makeRingMap, type RingMap } from './rings';
