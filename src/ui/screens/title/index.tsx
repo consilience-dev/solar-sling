@@ -13,7 +13,7 @@ type Config = RunState['config'];
 const DIFFICULTIES: ReadonlyArray<Choice<Config['difficulty']>> = [
   { value: 'appetizer', label: 'Appetizer', note: 'A tougher hull' },
   { value: 'main', label: 'Main Course', note: 'As the chef intended' },
-  { value: 'spicy', label: 'Extra Spicy', note: 'Thin hull, more hazards' },
+  { value: 'spicy', label: 'Extra Spicy', note: 'A thinner hull' },
 ];
 const LENGTHS: ReadonlyArray<Choice<Config['length']>> = [
   { value: 'snack', label: 'Snack Run', note: 'Fewer star systems' },
