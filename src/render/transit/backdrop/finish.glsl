@@ -16,6 +16,7 @@ in vec2 vUv;
 out vec4 outColor;
 
 #include <backdropNoise>
+#include <backdropPlace>
 
 vec3 starTint(float t) {
   return t < 0.5 ? mix(vec3(1.0, 0.62, 0.38), vec3(1.0, 0.92, 0.82), t * 2.0)
@@ -83,7 +84,7 @@ void main() {
   color = gain * max(mix(vec3(grey), color, 1.0 + CALM_SATURATION * (1.0 - gain)), 0.0);
 
   // Faint stars hide behind thick cloud.
-  float clear = 1.0 - 0.8 * smoothstep(0.05, 0.7, texture(tHeight, vUv).x);
+  float clear = 1.0 - mix(0.8, 0.985, uCloud.w) * smoothstep(0.05, mix(0.7, 0.4, uCloud.w), texture(tHeight, vUv).x);
   float crowd = uStars;
   if (uFeatures[1] > 0.0) {
     float d = dot(p, vec2(-uBand.y, uBand.x)) - uBand.z;
@@ -101,6 +102,17 @@ void main() {
     float d = length((p - uGalaxy.xy) / uGalaxy.z);
     crowd += 0.55 * exp(-2.5 * d * d);
   }
+  if (uPlace == PLANE) {
+    float d = acrossBand(p) / uSubject.z;
+    crowd += 0.9 * exp(-d * d / 1.6);
+  }
+  if (uPlace == CLUSTER) {
+    vec2 g = (p - uSubject.xy) / uSubject.z;
+    bool young = uSubject2.y > YOUNG_CLUSTER;
+    cluster = (young ? 0.35 : 0.6) * pow(1.0 + dot(g, g) / (young ? 6.0 : 1.0), -1.5);
+  }
+  if (uPlace == BULGE) crowd += 0.9 * exp(-1.4 * length(toSubject(p)));
+  if (uPlace == DARK_CLOUD) crowd += 0.4;
   float texel = 0.95 * uExtent.y / size.y;
   float warmth = 0.45 * uStars;
   vec3 stars = dust(p, 41.0, 0.3, 0.30 + 0.7 * crowd, texel * 1.35, warmth) * 1.4;
