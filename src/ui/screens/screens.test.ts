@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
+import { signal } from '@preact/signals';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hashString } from '@/core';
+import { createMockStore } from '../store';
 import { type Mounted, mountForTest } from '../test-utils';
 import { parseSeed } from './title/seed';
 
@@ -53,6 +55,20 @@ describe('title', () => {
     input('Seed').focus();
     await ui.press('Enter');
     expect(start.mock.calls.map(([c]) => c.seed)).toEqual([null, parseSeed('burger')]);
+  });
+
+  it('offers to continue only while a run is open', async () => {
+    ui = await mountForTest();
+    expect(() => ui.button('Continue')).toThrow();
+    ui.unmount();
+    const resume = vi.fn();
+    const run = signal({ run: createMockStore().data.peek().run! });
+    ui = await mountForTest((store) => {
+      store.saved = { run, resume };
+    });
+    expect(focused()).toBe('Continue');
+    await ui.click(ui.button('Continue'));
+    expect(resume).toHaveBeenCalledOnce();
   });
 
   it('ignores the seed for a daily run', async () => {

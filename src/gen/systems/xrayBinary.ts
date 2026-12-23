@@ -13,6 +13,7 @@ import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
 import { lerp, makeRng, PI, sin, TAU, tanh } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
+import { type CheckOptions, chainFallback } from './checks';
 import {
   addBody,
   addPair,
@@ -38,7 +39,6 @@ import {
 import {
   between,
   capSpeed,
-  chainFallback,
   laneOffset,
   meetInLanes,
   parBeta,
@@ -298,7 +298,15 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   return fallback(p);
 }
 
-const fallback = (p: GenParams): SystemSpec => chainFallback(p, layOut, plain);
+const CHECKS: CheckOptions = { idleShipLives: true };
+
+const fallback = (p: GenParams): SystemSpec =>
+  chainFallback(
+    p,
+    CHECKS,
+    (rng, q) => layOut(rng, q) ?? plain(q),
+    () => plain(p),
+  );
 
 function plain(p: GenParams): SystemSpec {
   const f = TUNING.fallback;
@@ -335,7 +343,7 @@ function plain(p: GenParams): SystemSpec {
 
 export const xrayBinary: ArchetypeDef = {
   id: 'xrayBinary',
-  checks: { idleShipLives: true },
+  checks: CHECKS,
   generate,
   fallback,
 };

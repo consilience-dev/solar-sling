@@ -25,7 +25,7 @@ export const ARCHETYPE_TABLE: Record<ArchetypeId, ArchetypeInfo> = {
   pulsar: { boostFactor: 1.6, risk: 4, loot: ['exotic'] },
   blackHole: { boostFactor: 1.6, risk: 5, loot: ['exotic'] },
   xrayBinary: { boostFactor: 1.8, risk: 5, loot: ['exotic', 'fuel'] },
-  binaryBlackHole: { boostFactor: 2.5, risk: 5, loot: ['exotic'] },
+  binaryBlackHole: { boostFactor: 1.5, risk: 5, loot: ['exotic'] },
   cluster: { boostFactor: 1.3, risk: 3, loot: ['scrap', 'snacks', 'boost'] },
   outpost: { boostFactor: 0, risk: 1, loot: [] },
   sgrA: { boostFactor: 0, risk: 5, loot: [] },

@@ -9,7 +9,6 @@ import type {
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts';
 import { run as runLogic } from '@/sim';
 import { menuHud, transitHud } from '../hud';
-import { stageBalance } from '../speed-limit';
 import type { GameContext, Mode } from '../types';
 import { Stage } from './stage';
 
@@ -64,8 +63,8 @@ export class TransitMode implements Mode {
     this.curr = null;
     this.waited = 0;
     this.stage.load(deps.views.transit.load(spec));
-    deps.store.hud.value = menuHud(session, this.mode);
-    if (!runLogic.laneChoiceAllowed(run)) this.launch(this.centreLane());
+    deps.store.hud.value = menuHud(session, this.mode, deps.balance);
+    if (deps.coach.picksLane || !runLogic.laneChoiceAllowed(run)) this.launch(this.centreLane());
     this.game.publish();
     deps.crew.say(this.mode === 'finale' ? 'finaleStart' : 'systemEnter', spec);
   }
@@ -88,11 +87,22 @@ export class TransitMode implements Mode {
     deps.transit.copyInto(prev, curr);
     if (curr.outcome === null) {
       const input = deps.input.readTransit(curr, this.game.autoplay ? this.autopilot() : null);
+      deps.coach.readTransit(curr, input);
       deps.transit.step(curr, input);
       this.stage.forward(curr.events);
-    } else if (this.stage.outro(curr.outcome !== 'exited' && curr.outcome !== 'docked')) {
+      // Back in time: nothing lies between the two states to draw.
+      if (deps.coach.afterTransit(curr)) deps.transit.copyInto(prev, curr);
+    } else if (this.stage.outro(this.mode, curr.outcome)) {
       const { run, map, spec } = session;
-      runLogic.applyTransitResult(run, map, spec!, deps.transit.result(curr), 0, deps.balance);
+      const { medal } = runLogic.applyTransitResult(
+        run,
+        map,
+        spec!,
+        deps.transit.result(curr),
+        0,
+        deps.balance,
+      );
+      if (medal) deps.audio.playMedal?.(medal);
       this.game.followRun();
     }
   }
@@ -105,7 +115,7 @@ export class TransitMode implements Mode {
     const preview = tethered ? this.preview : null;
     const count = deps.transit.predict(
       curr,
-      curr.stats.predictorSeconds,
+      deps.coach.previewSeconds(curr.stats.predictorSeconds),
       TUNING.pathStride,
       this.path,
     );
@@ -124,6 +134,7 @@ export class TransitMode implements Mode {
       danger: this.danger(curr),
       hunger: Math.max(0, 1 - curr.res.snacks / curr.stats.maxSnacks),
       dwPreview: preview?.dw ?? 0,
+      pace: deps.loop.pace,
       dwBest: preview ? preview.wBest - curr.tWIn : 0,
     });
   }
@@ -137,11 +148,15 @@ export class TransitMode implements Mode {
   private launch(lane: number): void {
     const { deps, session } = this.game;
     const { run, map, spec } = session;
-    const balance = stageBalance(run.layer, map, deps.balance);
+    const balance = runLogic.stageBalance(run, map, deps.balance);
     const entry = runLogic.beginTransit(run, spec!, lane, balance);
     this.curr = deps.transit.create(spec!, entry, run.stats, run.res, balance);
     this.prev = deps.transit.clone(this.curr);
+    // The very first stage opens on the title or on nothing, so there is no flight to arrive from.
+    if (run.history.length > 0) deps.moves.arrive();
     deps.input.devices.reset();
+    session.progress?.takeOff();
+    deps.coach.enterTransit(this.curr);
   }
 
   private centreLane(): number {

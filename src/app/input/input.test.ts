@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { TransitInput } from '@/contracts';
 import { PAD } from './bindings';
-import { type FlightInput, InputState } from './state';
+import { type FlightInput, InputState, type SlingInput } from './state';
 import { TapePlayer, TapeRecorder } from './tape';
 
-const transit = (s: InputState): TransitInput => {
-  const out = { anchor: false, steer: 0, boost: false };
+const transit = (s: InputState): SlingInput => {
+  const out = { anchor: false, steer: 0, boost: false, reel: 0 };
   s.readTransit(out);
   return out;
 };
@@ -34,11 +33,19 @@ describe('Transit controls', () => {
     ['ArrowLeft', { steer: -1 }],
     ['KeyD', { steer: 1 }],
     ['ArrowRight', { steer: 1 }],
-    ['KeyW', { boost: true }],
-    ['ArrowUp', { boost: true }],
+    ['KeyW', { reel: 1, boost: false }],
+    ['ArrowUp', { reel: 1 }],
+    ['KeyS', { reel: -1 }],
+    ['ArrowDown', { reel: -1 }],
     ['ShiftLeft', { boost: true }],
   ])('%s', (code, expected) => {
-    expect(transit(press(code))).toEqual({ anchor: false, steer: 0, boost: false, ...expected });
+    expect(transit(press(code))).toEqual({
+      anchor: false,
+      steer: 0,
+      boost: false,
+      reel: 0,
+      ...expected,
+    });
   });
 
   it('cancels opposite keys', () => {
@@ -79,7 +86,7 @@ describe('Transit controls', () => {
   it('forgets held keys on reset', () => {
     const s = press('Space', 'KeyA');
     s.reset();
-    expect(transit(s)).toEqual({ anchor: false, steer: 0, boost: false });
+    expect(transit(s)).toEqual({ anchor: false, steer: 0, boost: false, reel: 0 });
   });
 });
 
@@ -93,14 +100,14 @@ describe('Cruise controls', () => {
     expect(cruise(press(code), 30)[axis]).toBe(value);
   });
 
-  it('ramps keys: a tap nudges, 0.15 s is full deflection, and 0.1 s lets go', () => {
+  it('ramps keys: a tap nudges, 0.05 s is full deflection, and 0.025 s lets go', () => {
     const s = press('KeyD');
-    expect(cruise(s).yaw).toBeCloseTo(1 / 18, 9);
-    expect(cruise(s, 8).yaw).toBeCloseTo(0.5, 9);
-    expect(cruise(s, 9).yaw).toBeCloseTo(1, 9);
+    expect(cruise(s).yaw).toBeCloseTo(1 / 6, 9);
+    expect(cruise(s, 2).yaw).toBeCloseTo(0.5, 9);
+    expect(cruise(s, 3).yaw).toBeCloseTo(1, 9);
     s.key('KeyD', false);
-    expect(cruise(s, 6).yaw).toBeCloseTo(0.5, 9);
-    expect(cruise(s, 6).yaw).toBeCloseTo(0, 9);
+    expect(cruise(s, 1).yaw).toBeCloseTo(2 / 3, 9);
+    expect(cruise(s, 2).yaw).toBeCloseTo(0, 9);
   });
 
   it('passes gamepad sticks through at once, with up as nose up', () => {
@@ -135,15 +142,18 @@ describe('Cruise controls', () => {
     const s = new InputState();
     s.pointer(true, true);
     s.drag(45, 0);
-    expect(cruise(s).yaw).toBeCloseTo(0.5, 9);
+    const input = cruise(s);
+    expect(input.yaw).toBeCloseTo(0.5, 9);
+    // Landing a finger to steer must not throw the ship aside.
+    expect(input.dodge).toBe(false);
   });
 
   it('dodges at full deflection in the direction just pressed', () => {
-    expect(cruise(press('KeyA', 'ShiftLeft'))).toMatchObject({ yaw: -1, dodge: true });
-    expect(cruise(pad(PAD.b)).dodge).toBe(true);
+    expect(cruise(press('KeyA', 'Space'))).toMatchObject({ yaw: -1, dodge: true });
+    expect(cruise(pad(PAD.a)).dodge).toBe(true);
     expect(cruise(pad(PAD.rightShoulder)).dodge).toBe(true);
     const mouse = new InputState();
-    mouse.secondaryButton(true);
+    mouse.pointer(true, false);
     expect(cruise(mouse).dodge).toBe(true);
     const touch = new InputState();
     touch.doubleTap(1);
@@ -151,22 +161,68 @@ describe('Cruise controls', () => {
     expect(cruise(touch).dodge).toBe(false);
   });
 
-  it('boosts with Space and reports the target cam key once', () => {
-    const s = press('Space', 'KeyC');
-    expect(cruise(s).boost).toBe(true);
+  it('always answers a dodge: no direction hops up, and a faint one counts in full', () => {
+    const s = press('Space');
+    expect(cruise(s)).toMatchObject({ yaw: 0, pitch: 1, dodge: true });
+    // Still held on the next tick: the nose does not climb.
+    const held = cruise(s);
+    expect(Math.hypot(held.yaw, held.pitch)).toBe(0);
+    expect(held.dodge).toBe(true);
+    const inverted = press('Space');
+    inverted.invertY = true;
+    expect(cruise(inverted).pitch).toBe(1);
+    // A mouse just outside its dead zone asks for less than the 0.3 a dodge needs.
+    const mouse = new InputState();
+    mouse.mouseAt(0.2, 0);
+    expect(cruise(mouse).yaw).toBeLessThan(0.3);
+    mouse.pointer(true, false);
+    const dodge = cruise(mouse);
+    expect(dodge).toMatchObject({ yaw: 1, dodge: true });
+    expect(dodge.pitch).toBeCloseTo(0, 12);
+    expect(cruise(mouse).yaw).toBeLessThan(0.3);
+  });
+
+  it('reports the target cam key once', () => {
+    const s = press('KeyC');
     expect(s.takeTargetCam()).toBe(true);
     expect(s.takeTargetCam()).toBe(false);
   });
 });
 
+describe('boost', () => {
+  it('is on the same buttons in both modes', () => {
+    for (const code of ['ShiftLeft', 'ShiftRight']) {
+      expect(transit(press(code)).boost).toBe(true);
+      expect(cruise(press(code))).toMatchObject({ boost: true, dodge: false });
+    }
+    for (const button of [PAD.b, PAD.x, PAD.rightTrigger]) {
+      expect(transit(pad(button))).toMatchObject({ boost: true, anchor: false });
+      expect(cruise(pad(button))).toMatchObject({ boost: true, dodge: false });
+    }
+    const mouse = new InputState();
+    mouse.secondaryButton(true);
+    expect(transit(mouse)).toMatchObject({ boost: true, anchor: false });
+    expect(cruise(mouse)).toMatchObject({ boost: true, dodge: false });
+  });
+
+  it('is never on the keys that reel or steer', () => {
+    for (const code of ['KeyW', 'ArrowUp']) expect(transit(press(code)).boost).toBe(false);
+  });
+});
+
 describe('tapes', () => {
   it('play back exactly what was recorded, and are run-length encoded', () => {
-    const inputs = [0, 0, 1, 1, 1, 0].map((n) => ({ anchor: n === 1, steer: n / 2, boost: false }));
-    const recorder = new TapeRecorder<TransitInput>();
+    const inputs = [0, 0, 1, 1, 1, 0].map((n) => ({
+      anchor: n === 1,
+      steer: n / 2,
+      boost: false,
+      reel: -n,
+    }));
+    const recorder = new TapeRecorder<SlingInput>();
     for (const input of inputs) recorder.push({ ...input });
     expect(recorder.tape.map((r) => r.ticks)).toEqual([2, 3, 1]);
     const player = new TapePlayer(recorder.tape);
-    const out = { anchor: false, steer: 0, boost: false };
+    const out = { anchor: false, steer: 0, boost: false, reel: 0 };
     for (const input of inputs) {
       expect(player.read(out)).toBe(true);
       expect(out).toEqual(input);
@@ -183,12 +239,12 @@ describe('A gamepad button that closed a menu', () => {
     const s = new InputState();
     s.pad([], held);
     s.reset();
-    expect(cruise(s).boost).toBe(false);
+    expect(cruise(s).dodge).toBe(false);
     s.pad([], held);
-    expect(cruise(s).boost).toBe(false);
+    expect(cruise(s).dodge).toBe(false);
     s.pad([], none);
     s.pad([], held);
-    expect(cruise(s).boost).toBe(true);
+    expect(cruise(s).dodge).toBe(true);
   });
 
   it('does nothing either when the menu saw it before the game did', () => {
@@ -197,5 +253,27 @@ describe('A gamepad button that closed a menu', () => {
     s.reset();
     s.pad([], held);
     expect(transit(s).anchor).toBe(false);
+  });
+});
+
+describe('The reel', () => {
+  it('follows the right stick and a vertical drag', () => {
+    const stick = new InputState();
+    stick.pad([0, 0, 0, -1], []);
+    expect(transit(stick).reel).toBe(1);
+    const touch = new InputState();
+    touch.pointer(true, true);
+    touch.drag(0, 45);
+    expect(transit(touch)).toMatchObject({ anchor: true, reel: -0.5 });
+  });
+
+  it('runs for a moment per notch of the wheel', () => {
+    const s = new InputState();
+    s.wheel(1);
+    expect(transit(s).reel).toBe(1);
+    for (let i = 0; i < 30; i++) transit(s);
+    expect(transit(s).reel).toBe(0);
+    s.wheel(-1);
+    expect(transit(s).reel).toBe(-1);
   });
 });

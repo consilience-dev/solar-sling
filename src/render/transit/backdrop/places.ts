@@ -144,8 +144,8 @@ export interface SkySubject {
 const DARK = {
   floating: 0.3,
   past: [0, 0.16] as Range,
-  head: [0.09, 0.18] as Range,
-  globule: [0.12, 0.17] as Range,
+  head: [0.12, 0.19] as Range,
+  globule: [0.155, 0.2] as Range,
 };
 
 /** The subject of a sky, or null for kinds without a single one. Also used by the flight sky. */
@@ -168,7 +168,8 @@ export function skySubject(kind: PlaceKind, seed: number): SkySubject | null {
       return {
         x: side * rng.range(0.3, 0.6),
         y: rng.range(-0.2, 0.25),
-        radius: rng.range(0.045, 0.075),
+        // Mostly far and small, now and then one that fills a third of the height.
+        radius: 0.024 + 0.081 * rng.float() ** 1.7,
         angle: 0,
         squash: 1,
       };
@@ -277,6 +278,9 @@ const STARS = {
   cluster: { far: 2600, near: 420, reach: 0.9, scale: 0.8 },
   /** A young cluster is a handful of brilliant stars in a loose crowd of small ones. */
   young: {
+    /** The first two outshine the rest. */
+    dominant: 2,
+    dominantScale: 1.6,
     far: 520,
     near: 0,
     spread: 1.7,
@@ -348,22 +352,26 @@ export function starPlacer(
           if (member >= lead)
             return plummer(subject.x, subject.y, subject.radius * y.spread, STARS.cluster.reach);
           // Golden-angle steps keep the brilliant ones apart without a pattern.
-          const a = place.variant * 40 + member * 2.4 + rng.range(-0.5, 0.5);
+          const a = place.variant * 40 + member * 2.4 + rng.range(-1.1, 1.1);
           const r = y.brilliantReach * Math.sqrt((member + rng.float()) / lead);
           return { x: subject.x + r * cos(a), y: subject.y + 0.8 * r * sin(a), member: true };
         },
         tint: (member) => (member ? 0.92 : null),
         memberRank: (i) => (i < lead ? 0 : 0.03 + rng.float()),
-        memberScale: (i) => (i < lead ? y.brilliantScale * rng.range(0.6, 1.2) : y.scale),
+        memberScale: (i) => {
+          if (i >= lead) return y.scale;
+          return i < y.dominant ? y.dominantScale : y.brilliantScale * rng.range(0.35, 0.7);
+        },
       };
     }
     return {
       extra: STARS.cluster[layer],
       place: (spot, member) =>
         member === null ? spot : plummer(subject.x, subject.y, subject.radius, STARS.cluster.reach),
-      tint: (member) => (member ? 0.24 : null),
+      // From amber to pale gold.
+      tint: (member) => (member ? 0.14 + 0.5 * place.variant : null),
       memberRank: () => 0.004 + rng.float() * 1.6,
-      memberScale: () => STARS.cluster.scale,
+      memberScale: () => STARS.cluster.scale * Math.min(1.15, 0.45 + 9 * subject.radius),
     };
   }
   if (kind === 'halo') {
@@ -411,3 +419,15 @@ export function starPlacer(
     memberScale: () => 1,
   };
 }
+
+/** Whether the star cluster of this sky is young and blue, or old and golden. Also for the flight sky. */
+export const isYoungCluster = (seed: number): boolean =>
+  describePlace({
+    kind: 'cluster',
+    seed,
+    palette: 'indigo',
+    accent: null,
+    nebulaDensity: 0,
+    starDensity: 0,
+    features: [],
+  }).variant > YOUNG_CLUSTER;

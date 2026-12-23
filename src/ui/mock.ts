@@ -191,6 +191,7 @@ export function createMockStore(): UiStore {
     volumes: signal({ master: 0.8, music: 0.7, sfx: 0.9 }),
     paused: signal(false),
     toasts: signal([]),
+    choosingLane: signal(false),
     actions: {
       startRun: () => {
         store.mode.value = 'map';

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { composeBackdrop, EXTENT, scatterStars } from './compose';
 import placeChunk from './place.glsl?raw';
 import type { PlaceKind, SkySpec } from './place-types';
-import { describePlace, PLACE_KINDS, skySubject, YOUNG_CLUSTER } from './places';
+import { describePlace, isYoungCluster, PLACE_KINDS, skySubject, YOUNG_CLUSTER } from './places';
 
 const NEBULA: SkySpec = {
   palette: 'indigo',
@@ -81,6 +81,16 @@ describe('kinds of place', () => {
       return n;
     };
     expect(near(spec)).toBeGreaterThan(5 * near(NEBULA));
+  });
+
+  it('tells old clusters from young ones, whatever the densities', () => {
+    const young = SEEDS.filter(isYoungCluster);
+    expect(young.length / SEEDS.length).toBeGreaterThan(0.35);
+    expect(young.length / SEEDS.length).toBeLessThan(0.55);
+    for (const seed of SEEDS.slice(0, 40)) {
+      const { variant } = describePlace({ ...NEBULA, kind: 'cluster', seed });
+      expect(isYoungCluster(seed)).toBe(variant > YOUNG_CLUSTER);
+    }
   });
 
   it('keeps far galaxies apart and inside the painting', () => {
