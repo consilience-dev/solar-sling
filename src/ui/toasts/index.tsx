@@ -1,11 +1,16 @@
 import './toasts.css';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { GainIcon, LossIcon, RESOURCE_ICON, WarningIcon } from '../components/icons';
 import { useStore } from '../context';
 import type { Toast } from '../store';
-import { dismissToast, pickupKind } from './queue';
+import { dismissToast, pickupKind, visibleToasts } from './queue';
 
-const TUNING = { maxVisible: 3, visibleMs: 2500 };
+const TUNING = {
+  maxVisible: 3,
+  visibleMs: 2500,
+  /** A pickup count that keeps growing still leaves after this long. */
+  pickupMaxMs: 5000,
+};
 
 const SPEAKER = {
   pilot: { name: 'Zib', initial: 'Z' },
@@ -39,10 +44,16 @@ function ToastIcon({ toast }: { toast: Toast }) {
 function ToastItem({ toast }: { toast: Toast }) {
   const store = useStore();
   const paused = store.paused.value;
+  const firstShown = useRef(performance.now());
   // A merged pickup is a new object with the same id, which restarts its time on screen.
   useEffect(() => {
     if (paused) return;
-    const timer = setTimeout(() => dismissToast(store, toast.id), TUNING.visibleMs);
+    const age = performance.now() - firstShown.current;
+    const left =
+      toast.kind === 'pickup'
+        ? Math.max(0, Math.min(TUNING.visibleMs, TUNING.pickupMaxMs - age))
+        : TUNING.visibleMs;
+    const timer = setTimeout(() => dismissToast(store, toast.id), left);
     return () => clearTimeout(timer);
   }, [toast, paused, store]);
   return (
@@ -63,7 +74,7 @@ export function ToastLayer() {
   const { toasts } = useStore();
   return (
     <ul class="toasts" role="status" aria-live="polite">
-      {toasts.value.slice(0, TUNING.maxVisible).map((toast) => (
+      {visibleToasts(toasts.value, TUNING.maxVisible).map((toast) => (
         <ToastItem key={toast.id} toast={toast} />
       ))}
     </ul>

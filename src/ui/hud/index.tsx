@@ -243,7 +243,7 @@ function ReleasePreview() {
     <p class={`hud-release ${gain ? 'is-gain' : 'is-loss'}`}>
       {gain ? <GainIcon /> : <LossIcon />}
       <BigNumber text={text.value} />
-      <small>release now</small>
+      <small>if you release</small>
     </p>
   );
 }
