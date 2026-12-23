@@ -7,7 +7,7 @@ import {
   makeRingMap,
   makeRow,
 } from '@/gen/momentum';
-import { type ghosts, map, type momentum } from '@/sim';
+import { type ghosts, map, momentum } from '@/sim';
 import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
 
@@ -56,11 +56,11 @@ function openSpace(density: number): momentum.FlightLeg {
 
 /** Whether a press now would throw a sling whose line holds, which takes no speed. A faster ship makes it pay out. */
 export function canSling(s: Readonly<Flight>): boolean {
-  const { slingPull, slingDry, slingLeast, slingReach } = s.tuning;
-  if (slingPull <= 0 || s.sling || s.slingWait > 0) return false;
-  const speed = Math.hypot(s.vx - s.gas[0], s.vy - s.gas[1], s.vz - s.gas[2]);
-  const most = s.fuel > 0 ? slingPull : slingDry;
-  return speed >= slingLeast && (speed * speed) / slingReach <= most;
+  const { tuning, sling, slingWait, gas, fuel } = s;
+  if (sling || slingWait > 0) return false;
+  const speed = Math.hypot(s.vx - gas[0], s.vy - gas[1], s.vz - gas[2]);
+  const slingPull = fuel > 0 ? tuning.slingPull : Math.min(tuning.slingPull, tuning.slingDry);
+  return momentum.slingAt(speed, { ...tuning, slingPull }) === 'holds';
 }
 
 /** In free flight nothing runs out, so that a pilot can try things for as long as they like. */
