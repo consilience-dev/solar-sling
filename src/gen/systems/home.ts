@@ -46,6 +46,8 @@ const TUNING = {
     [284, 334],
     [44, 258],
   ] satisfies Range[],
+  /** The second body is far away but its ring is wide, which makes up for a steeper way in. */
+  firstOff: 0.8,
   /** Anchor ring of the second body of the lesson, su. */
   wideRing: 46,
   /** What the bodies are, innermost first. */
@@ -90,6 +92,7 @@ export function homeSystem(node: MapNode, ctx: GenContext): SystemSpec {
     make: (slot) => makePart(d, fixed, slot),
     least: Math.min(...bands.map(([lo]) => lo)),
     bands,
+    firstOff: TUNING.firstOff,
   });
   // Only for a balance this layout was never flown with.
   if (!chains) return fallbackSunlike(p);

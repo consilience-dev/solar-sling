@@ -31,6 +31,9 @@ const TUNING = {
   laneMargin: 0.6,
   /** A drifting ship that has not left by then counts as stuck. */
   maxLaneSeconds: 240,
+  /** Turns of a fixed layout that are tried, and the step between them, rad. */
+  turns: 12,
+  turnStep: 0.5,
 };
 
 /** The topmost ancestor that moves, so that a planet and its moons count as one orbit. */
@@ -414,6 +417,23 @@ export function idleShipLives(
   return s.outcome !== 'destroyed';
 }
 
+/** True when no lane destroys an untouched ship at par. Only lanes that touch something are flown. */
+export function everyLaneSurvivable(spec: SystemSpec, p: GenParams): boolean {
+  const w = parEntryW(p);
+  return spec.entryLanes.every(
+    (_, lane) => laneIsClear(spec, lane, w, p.balance.run.minW) || idleShipLives(spec, lane, w, p),
+  );
+}
+
+/** A fixed layout, turned by some angle until every lane is survivable. `make` gets that angle. */
+export function turnUntilSurvivable(p: GenParams, make: (turn: number) => SystemSpec): SystemSpec {
+  let spec = make(0);
+  for (let i = 1; i < TUNING.turns && !everyLaneSurvivable(spec, p); i++) {
+    spec = make(i * TUNING.turnStep);
+  }
+  return spec;
+}
+
 export interface CheckOptions extends OverlapOptions {
   /** The finale has no way through: it ends at the diner. */
   noPassThrough?: boolean;
@@ -438,13 +458,8 @@ export function checkSystem(spec: SystemSpec, p: GenParams, opts: CheckOptions =
     else if (!opts.scriptedLane && !laneHasSwing(spec, lane, parEntryW(p)))
       bad.push('the default lane passes no body');
   }
-  if (bad.length === 0 && opts.idleShipLives) {
-    const w = parEntryW(p);
-    const deadly = spec.entryLanes.some(
-      (_, lane) =>
-        !laneIsClear(spec, lane, w, p.balance.run.minW) && !idleShipLives(spec, lane, w, p),
-    );
-    if (deadly) bad.push('a ship that does nothing is destroyed on one of the lanes');
+  if (bad.length === 0 && opts.idleShipLives && !everyLaneSurvivable(spec, p)) {
+    bad.push('a ship that does nothing is destroyed on one of the lanes');
   }
   return bad;
 }

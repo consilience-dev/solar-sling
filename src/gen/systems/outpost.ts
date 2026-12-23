@@ -4,6 +4,7 @@ import { SHIP_RADIUS_SU } from '@/contracts/units';
 import { atan2, hypot, lerp, makeRng } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
 import type { Chains } from './chains';
+import { passBeside } from './chains';
 import {
   addBody,
   aimBody,
@@ -155,11 +156,13 @@ function addPlanets(d: Draft, rng: Rng, plan: Plan, starRadius: number): void {
     });
     addBody(d, planet, -1, circular(a, keplerBeta(0.1, 60, a), plan.angles[i]!, d.dir));
   });
+  passBeside(d);
   sizeToPar(d.bodies, gainTarget(d.p));
 }
 
 export const outpost: ArchetypeDef = {
   id: 'outpost',
+  checks: { idleShipLives: true },
   generate: (rng, p) => build(rng, p),
   fallback: (p) => build(makeRng(p.node.seed), p, FIXED),
 };
