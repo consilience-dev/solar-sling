@@ -26,7 +26,7 @@ import {
   riskyPod,
   spreadLoot,
   windStrength,
-} from './kit-g4';
+} from './kit-giants';
 import { fillArcs, type HarvestArc, lootBudget } from './pickups';
 import type { PlanetClass, Range } from './tables';
 import type { GenParams } from './types';

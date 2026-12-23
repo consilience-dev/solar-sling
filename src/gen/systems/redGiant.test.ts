@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type { BodySpec, PickupSpec, SystemSpec } from '@/contracts/system';
-import { atan2, wrapPi } from '@/core';
+import { C_SU } from '@/contracts/units';
+import { atan2, hypot, tanh, wrapPi } from '@/core';
 import { transitSim } from '@/sim/transit';
+import { parEntryW } from './kit';
+import { sampleNode, sampleParams } from './testing';
 import {
   circles,
-  expectDare,
   field,
   flightCost,
   many,
@@ -12,8 +15,9 @@ import {
   type Sample,
   share,
   still,
+  sweepHeat,
   worth,
-} from './testing-g4';
+} from './testing-giants';
 
 describe('redGiant', () => {
   const list = many('redGiant');
@@ -91,6 +95,48 @@ describe('redGiant', () => {
     expect(near.ice).toBe(0);
   });
 
+  // PG's testers lost whole hulls to this: a new player who does nothing, or who only holds on.
+  it.each([
+    ['does nothing', false],
+    ['only holds on', true],
+  ])('lets a ship that %s live, on every lane', (_, anchor) => {
+    const { ship, run } = DEFAULT_BALANCE;
+    for (const { spec, tier, seed } of list.slice(0, 24)) {
+      const w = parEntryW(sampleParams(sampleNode('redGiant', seed, tier)));
+      for (const lane of spec.entryLanes.keys()) {
+        const s = transitSim.create(spec, { lane, w }, ship, { ...run.start }, DEFAULT_BALANCE);
+        while (!s.outcome) transitSim.step(s, { anchor, steer: 0, boost: false });
+        expect(s.outcome, `seed ${seed}, lane ${lane}`).toBe('exited');
+      }
+    }
+  });
+
+  it('is two chains of 9 to 14 bodies, with a ring close to the start of every lane', () => {
+    for (const { spec, tier, seed } of list) {
+      const pegs = spec.bodies.filter((b) => b.anchor);
+      expect(pegs.length, `seed ${seed}`).toBeGreaterThanOrEqual(9);
+      expect(pegs.length, `seed ${seed}`).toBeLessThanOrEqual(14);
+      const speed = C_SU * tanh(parEntryW(sampleParams(sampleNode('redGiant', seed, tier))));
+      for (const { offset } of spec.entryLanes) {
+        const y0 = -Math.sqrt(spec.radius ** 2 - offset ** 2);
+        const inRing = (flown: number) =>
+          pegs.some((b) => {
+            const at = transitSim.bodyState(spec, b.id, flown / speed, { ...still });
+            return hypot(at.x - offset, at.y - y0 - flown) < b.anchor!.ringRadius;
+          });
+        const met = Array.from({ length: 101 }, (_, flown) => flown).some(inRing);
+        expect(met, `seed ${seed}, lane at ${offset}`).toBe(true);
+      }
+    }
+  });
+
+  it('has a cool band in the ring of the star, to hold on in', () => {
+    for (const { spec } of list) {
+      const { heat, anchor } = star(spec);
+      expect(heat!.radius).toBeLessThanOrEqual(0.75 * anchor!.ringRadius);
+    }
+  });
+
   it('pulses in about 4 of 10 systems, and always at high tier', () => {
     const pulses = ({ spec }: Sample) => star(spec).pulsation !== null;
     expect(
@@ -127,7 +173,9 @@ describe('redGiant', () => {
       expect(outer[0]!.r).toBeLessThan(anchor!.ringRadius);
       expect(outer[0]!.r - inner[0]!.r).toBeGreaterThanOrEqual(5);
       expect(worth(inner)).toBeGreaterThan(worth(outer));
-      expectDare(spec, giant, inner, tier, `seed ${seed}`);
+      const cooked = sweepHeat(spec, giant, inner, tier);
+      expect(cooked, `seed ${seed}`).toBeGreaterThan(0.1);
+      expect(cooked, `seed ${seed}`).toBeLessThan(0.9);
     }
   });
 
