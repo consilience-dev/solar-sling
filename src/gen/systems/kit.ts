@@ -19,7 +19,7 @@ import type {
   SystemSpec,
 } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
-import { atanh, clamp, lerp, TAU, tanh, wrapPi } from '@/core';
+import { atan2, atanh, clamp, lerp, PI, TAU, tanh, wrapPi } from '@/core';
 import { orbitBeta, radialExtent } from './rails';
 import { type PlanetClass, TABLES } from './tables';
 import type { GenParams } from './types';
@@ -78,12 +78,12 @@ export function addBody(
 }
 
 /** Pulls the rim in to just outside the outermost ring, so no stage has a wide empty border. */
-export function fitStage(d: Draft): void {
-  const { radius, rimMargin } = TABLES.stage;
+export function fitStage(d: Draft, rng: Rng): void {
+  const { rimMargin, smallest } = TABLES.stage;
   const reach = Math.max(
     ...d.bodies.map((b) => radialExtent(d.bodies, b.id).hi + (b.anchor?.ringRadius ?? b.radius)),
   );
-  d.radius = clamp(reach + rimMargin, radius[0], d.radius);
+  d.radius = Math.min(Math.max(reach + rimMargin, rng.range(...smallest)), d.radius);
 }
 
 export function finish(d: Draft): SystemSpec {
@@ -192,7 +192,7 @@ export function makePlanet(rng: Rng, o: PlanetOpts): LooseBody {
     mass: giant ? t.giantMass : t.rockyMass,
     collide: 'bounce',
     damage: TABLES.damage.planet,
-    anchor: anchorFor(giant ? 'giantPlanet' : 'planet', radius),
+    anchor: anchorFor('planet', radius),
     scoop: scoopFor(o.class, radius, visual.rings !== null),
     visual,
   };
@@ -211,7 +211,12 @@ export function addMoon(d: Draft, rng: Rng, planet: BodySpec, index: number, a: 
     : TABLES.speed.moonShare[0];
   return addBody(
     d,
-    { ...moon, kind: 'moon', mass: t.rockyMass * moon.radius },
+    {
+      ...moon,
+      kind: 'moon',
+      mass: t.rockyMass * moon.radius,
+      anchor: anchorFor('moon', moon.radius),
+    },
     planet.id,
     circular(a, beta, rng.range(0, TAU), d.dir),
   );
@@ -315,6 +320,47 @@ export function makeStation(rng: Rng, name: string, style: StationVisual['style'
     anchor: anchorFor('station', radius),
     visual: { type: 'station', style, seed: rng.u32() },
   };
+}
+
+export interface PairOpts {
+  separation: number;
+  /** Mass of the second body over the first. */
+  massRatio: number;
+  /** Relative speed of the two. sizeToPar rescales it. */
+  relBeta: number;
+  /** Direction of the first body from the barycentre at t = 0. */
+  angle: number;
+  /** Body the pair circles, see makeBarycentre. The origin when omitted. */
+  parent?: number;
+}
+
+/**
+ * Two bodies opposite each other on circles around their barycentre, the heavier one closer in.
+ * sizeToPar keeps them in step. To aim one afterwards, use aimPair.
+ */
+export function addPair(
+  d: Draft,
+  first: LooseBody,
+  second: LooseBody,
+  o: PairOpts,
+): [BodySpec, BodySpec] {
+  const share = o.massRatio / (1 + o.massRatio);
+  const place = (body: LooseBody, part: number, angle: number) =>
+    addBody(d, body, o.parent ?? -1, circular(part * o.separation, part * o.relBeta, angle, d.dir));
+  return [place(first, share, o.angle), place(second, 1 - share, o.angle + PI)];
+}
+
+/** Shifts the phase of `follower` so that it is opposite `leader` again. */
+export function aimPair(leader: BodySpec, follower: BodySpec): void {
+  follower.orbit!.meanAnomaly0 = wrapPi(leader.orbit!.meanAnomaly0 + PI);
+}
+
+/**
+ * An inert marker for a point that has no body of its own: the centre of a pair that orbits something
+ * else, or of a field. It cannot be hit or anchored to. The renderer shows a small beacon.
+ */
+export function makeBarycentre(rng: Rng, name: string): LooseBody {
+  return { ...makeStation(rng, name, 'beacon'), radius: TABLES.barycentreRadius, anchor: null };
 }
 
 /** Docking goal around a station. Outposts match speeds by themselves, so any speed will do. */
@@ -427,8 +473,19 @@ export function sizeToPar(bodies: BodySpec[], target: number): number {
     else hi = mid;
   }
   const reached = apply(hi);
+  const before = bodies.map((b) => b.orbit?.period ?? 0);
   for (const b of bodies) {
     if (b.orbit) b.orbit.period = periodFor(b.orbit.a, speeds[b.id]!);
+  }
+  // Partners on a shared orbit must stay opposite each other, even when only one hits the cap.
+  for (const b of bodies) {
+    if (!b.orbit) continue;
+    for (const c of bodies) {
+      const paired = c.orbit && c.parent === b.parent && c.id !== b.id;
+      if (paired && Math.abs(before[c.id]! / before[b.id]! - 1) < 1e-9) {
+        b.orbit.period = Math.max(b.orbit.period, c.orbit!.period);
+      }
+    }
   }
   return reached;
 }
@@ -447,6 +504,43 @@ export const parEntryW = (p: Pick<GenParams, 'balance' | 'node'>): number =>
 /** Seconds until a ship entering at par has flown `distance` su. */
 export const parTime = (p: GenParams, distance: number): number =>
   distance / (C_SU * tanh(parEntryW(p)));
+
+/** Seconds until a ship at par that flies the lane at `x` reaches height `y`. */
+export const laneTime = (d: Draft, x: number, y: number): number =>
+  parTime(d.p, Math.sqrt(d.radius * d.radius - x * x) + y);
+
+/**
+ * Times a body so that a ship at par in the lane at `x` runs into its anchor ring, a little off centre.
+ * `side` picks whether the body passes to the right (+1) or left (-1) of the ship.
+ */
+export function aimAtLane(d: Draft, rng: Rng, body: BodySpec, x: number, side: 1 | -1): void {
+  const ring = body.anchor!.ringRadius;
+  const a = body.orbit!.a;
+  const target = clamp(x + side * rng.range(...TABLES.aim.offset) * ring, -a, a);
+  const y = -Math.sqrt(a * a - target * target);
+  aimBody(body, atan2(y, target), laneTime(d, x, y));
+}
+
+/**
+ * Lines up a swing in both outer lanes for a ship at par: one planet on the side where bodies come
+ * toward the ship and one on the side where they run coreward. That is the basic gain: meet one
+ * head-on, leave with the other.
+ */
+export function aimFirstSwings(d: Draft, rng: Rng): void {
+  const lane = TABLES.stage.laneOffset * d.radius;
+  const inReach = (b: BodySpec) =>
+    b.orbit!.a > lane - TABLES.aim.offset[0] * b.anchor!.ringRadius ? 0 : 1;
+  const [meet, leave] = d.bodies
+    .filter((b) => (b.kind === 'planet' || b.kind === 'station') && b.orbit && b.anchor)
+    .sort(
+      (a, b) =>
+        inReach(a) - inReach(b) || Math.abs(a.orbit!.a - lane) - Math.abs(b.orbit!.a - lane),
+    );
+  const side = () => (rng.chance(0.5) ? 1 : -1);
+  // West is where bodies fall rimward when everything turns counter-clockwise.
+  if (meet) aimAtLane(d, rng, meet, -d.dir * lane, side());
+  if (leave) aimAtLane(d, rng, leave, d.dir * lane, side());
+}
 
 /** Climate-appropriate planet class for an orbit, by distance in stellar radii. */
 export function classForOrbit(rng: Rng, a: number, starRadius: number): PlanetClass {

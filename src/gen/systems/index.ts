@@ -2,12 +2,13 @@
 import type { ArchetypeId, MapNode } from '@/contracts/galaxy';
 import type { SystemSpec } from '@/contracts/system';
 import { derive, makeRng } from '@/core';
+import { validateSpec } from '@/sim/transit';
 import { binary } from './binary';
 import { binaryBlackHole } from './binaryBlackHole';
 import { blackHole } from './blackHole';
 import { blueGiant } from './blueGiant';
 import { brownDwarf } from './brownDwarf';
-import { checkSystem } from './checks';
+import { type CheckOptions, checkSystem } from './checks';
 import { cluster } from './cluster';
 import { hotJupiter } from './hotJupiter';
 import { outpost } from './outpost';
@@ -20,7 +21,6 @@ import { sunlike } from './sunlike';
 import { supernovaRemnant } from './supernovaRemnant';
 import { triple } from './triple';
 import type { ArchetypeDef, GenContext, GenParams } from './types';
-import { validateSpec } from './validate';
 import { whiteDwarf } from './whiteDwarf';
 import { xrayBinary } from './xrayBinary';
 
@@ -52,9 +52,10 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
 const MAX_TRIES = 12;
 
 /** Every rule a finished stage breaks, or an empty list. */
-export function systemProblems(spec: SystemSpec, p: GenParams): string[] {
+export function systemProblems(spec: SystemSpec, p: GenParams, extra?: CheckOptions): string[] {
   const broken = validateSpec(spec);
-  return broken.length ? broken : checkSystem(spec, p, ARCHETYPES[spec.archetype].checks);
+  const opts = { ...ARCHETYPES[spec.archetype].checks, ...extra };
+  return broken.length ? broken : checkSystem(spec, p, opts);
 }
 
 /**

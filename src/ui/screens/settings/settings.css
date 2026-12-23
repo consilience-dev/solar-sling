@@ -1,0 +1,68 @@
+.settings {
+  display: flex;
+  flex-direction: column;
+  width: calc(880 * var(--u) + 40px);
+  max-height: 92vh;
+}
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: var(--s-3);
+}
+.settings-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-4) var(--s-12);
+  margin: 0 calc(-1 * var(--s-3));
+  padding: var(--s-1) var(--s-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line) transparent;
+}
+.settings-body > section {
+  display: grid;
+  align-content: start;
+  gap: var(--s-1);
+}
+.settings-body h3 {
+  color: var(--c-snacks);
+  font-family: var(--font-display);
+  font-size: var(--fs-16);
+  font-weight: 700;
+}
+.settings-body h3:not(:first-child) {
+  margin-top: var(--s-3);
+}
+.settings-body > section:last-child {
+  grid-column: 1 / -1;
+}
+.settings-controls {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.settings-controls :is(th, td) {
+  padding: var(--s-1) var(--s-3) var(--s-1) 0;
+  border-bottom: 1px solid var(--c-line-soft);
+  font-weight: 500;
+}
+.settings-controls th {
+  color: var(--c-text-2);
+  font-weight: 600;
+}
+.settings-note {
+  color: var(--c-text-2);
+}
+@media (max-width: 699px) {
+  .settings-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-controls {
+    font-size: 12px;
+  }
+  .settings-controls :is(th, td) {
+    padding-right: 6px;
+  }
+}
