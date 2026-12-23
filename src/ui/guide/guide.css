@@ -1,0 +1,146 @@
+/* The game stands still and one thing stays lit. The card is a slip of the same paper as the crew's notes. */
+.stop,
+.stop-dim {
+  position: absolute;
+  inset: 0;
+}
+.stop {
+  animation: stop-in var(--t-med) ease-out;
+}
+@keyframes stop-in {
+  from {
+    opacity: 0;
+  }
+}
+.stop-dim {
+  width: 100%;
+  height: 100%;
+}
+.stop-shade {
+  fill: rgba(6, 4, 24, 0.7);
+}
+.stop-rim {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-width: 3;
+}
+.stop-arrow {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.stop-arrow--under {
+  stroke: #100b34;
+  stroke-width: 11;
+}
+.stop-card {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-4);
+  box-sizing: border-box;
+  width: min(calc(100vw - 32px), calc(390 * var(--u) + 40px));
+  padding: var(--s-5) var(--s-5) var(--s-4) var(--s-4);
+  border-radius: calc(3 * var(--u));
+  background: var(--paper);
+  box-shadow:
+    0 0 0 max(1.5px, calc(2 * var(--u))) var(--paper-ink),
+    calc(4 * var(--u)) calc(5 * var(--u)) 0 rgba(5, 4, 20, 0.6);
+  color: var(--paper-ink);
+}
+.stop-face {
+  flex: none;
+  width: max(52px, calc(72 * var(--u)));
+  aspect-ratio: 1;
+}
+.stop-body {
+  flex: 1;
+  min-width: 0;
+}
+.stop-text {
+  font-size: var(--fs-20);
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: pretty;
+}
+.stop-text b {
+  margin-right: 0.2em;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 850;
+}
+.stop-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
+  margin-top: var(--s-3);
+}
+/* What the game is waiting for: the loudest thing on the card. */
+.stop-do {
+  padding: var(--s-1) var(--s-3);
+  border-radius: var(--r-sm);
+  background: var(--c-accent);
+  font-size: var(--fs-16);
+  font-weight: 800;
+}
+.stop-card kbd {
+  display: inline-block;
+  min-width: 1.55em;
+  padding: 0 0.4em calc(1.5 * var(--u));
+  border: max(1px, calc(1.5 * var(--u))) solid var(--paper-ink);
+  border-radius: var(--r-sm);
+  background: #fffdf6;
+  box-shadow: inset 0 calc(-2.5 * var(--u)) 0 #d8c9a0;
+  font: inherit;
+  font-weight: 800;
+  line-height: 1.35;
+  text-align: center;
+  white-space: nowrap;
+}
+.stop-next {
+  padding: var(--s-1) var(--s-5);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--c-accent);
+  color: var(--paper-ink);
+  font: inherit;
+  font-size: var(--fs-16);
+  font-weight: 800;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.stop-next:focus-visible,
+.stop-next:focus {
+  outline: max(2px, calc(2.5 * var(--u))) solid var(--paper-ink);
+  outline-offset: calc(2 * var(--u));
+}
+.stop-skip {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--paper-ink-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* For a page of its own, outside the game's interface. */
+.guide-host {
+  position: absolute;
+  z-index: 10;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: var(--font-text);
+}
+.guide-host p {
+  margin: 0;
+}
