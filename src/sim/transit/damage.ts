@@ -4,6 +4,7 @@ import { DT, SHIP_RADIUS_SU, ShipMode } from '@/contracts';
 import { atan2, atanh, clamp, cos, hypot, sin, sinh, TAU, wrapPi } from '@/core/dmath';
 import { addVel, betaOfP, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, RADIUS, surfaceBeta, VX, VY, X, Y } from './bodies';
+import { ricochets, rideFlare, rideLight } from './mods';
 import { loseRapidity, release, settleSpeed } from './motion';
 import type { SimState } from './state';
 
@@ -100,7 +101,9 @@ function bounce(s: SimState, body: number, dx: number, dy: number, d: number): v
   const dirX = speed > 0 ? vel.x / speed : nx;
   const dirY = speed > 0 ? vel.y / speed : ny;
   const reflected = atanh(speed);
-  const slowed = Math.max(s.balance.run.minW, reflected * (1 - s.balance.transit.crashWLoss));
+  const isFree = ricochets(s);
+  const loss = isFree ? 0 : s.balance.transit.crashWLoss;
+  const slowed = Math.max(s.balance.run.minW, reflected * (1 - loss));
   proper.x = dirX * sinh(slowed);
   proper.y = dirY * sinh(slowed);
   subVel(bodyVel, betaOfP(proper, vel), relVel);
@@ -121,7 +124,10 @@ function bounce(s: SimState, body: number, dx: number, dy: number, d: number): v
     x: b[o + X]! + nx * radius,
     y: b[o + Y]! + ny * radius,
   });
-  if (s.invuln === 0) {
+  if (isFree) {
+    s.events.push({ type: 'bumper', cause: DAMAGE_CAUSE[spec.kind] });
+    s.invuln = s.balance.transit.invulnSeconds;
+  } else if (s.invuln === 0) {
     crashDamage(s, spec.damage, DAMAGE_CAUSE[spec.kind]);
     if (spec.collide === 'burn') s.heat = Math.max(s.heat, TUNING.burnHeat);
   }
@@ -224,6 +230,7 @@ function flare(
     if (Math.abs(d - front) > e.thickness / 2 + SHIP_RADIUS_SU) continue;
     if (Math.abs(wrapPi(atan2(dy, dx) - e.angle)) > e.halfWidth) continue;
     s._flareHit[flagBase + i] = 1;
+    if (rideFlare(s)) continue;
     loseHull(s, h.damage, 'flare');
     s.invuln = s.balance.transit.invulnSeconds;
   }
@@ -302,8 +309,9 @@ export function updateHeat(s: SimState, hazardHeat: number, heatBefore: number):
     const dy = s.y - b[o + Y]!;
     const sq = dx * dx + dy * dy;
     if (sq >= zone.radius * zone.radius) continue;
-    input +=
-      zone.rate * clamp((zone.radius - Math.sqrt(sq)) / (zone.radius - b[o + RADIUS]!), 0, 1);
+    const depth = clamp((zone.radius - Math.sqrt(sq)) / (zone.radius - b[o + RADIUS]!), 0, 1);
+    input += zone.rate * depth;
+    rideLight(s, depth);
   }
   if (input > 0) s.heat += input * s.stats.heatMul * DT;
   else s.heat = Math.max(0, s.heat - s.balance.transit.heatCoolPerSecond * DT);

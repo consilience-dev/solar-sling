@@ -29,13 +29,27 @@ const TUNING = {
   fuelAhead: 4200,
   halo: 5,
   flowRate: 3,
-  wind: { count: 46, radius: [5, 17] as const, length: 7, span: 74, back: 22, speed: 1.25 },
+  /** `length` is half a streak in cu at `pace` cu per real second on screen. It grows with speed. */
+  wind: {
+    count: 46,
+    radius: [5, 17] as const,
+    length: 7,
+    pace: 150,
+    span: 74,
+    back: 22,
+    speed: 1.25,
+    gain: 1.3,
+    /** Outside flow a part of it still shows near light speed, where aberration hides the dust. */
+    cruise: { fromW: 0.9, fullW: 2.2, share: 0.28 },
+  },
   trail: { length: 34, width: 0.42, gain: 4.2, cover: 0 },
   burst: { sparks: 46, speed: 54, life: 0.76, carry: 0.93 },
   pop: { sparks: 12, speed: 15, life: 0.45 },
   flash: { damage: 0.75, decay: 3.2, calm: 0.25 },
   swoosh: { seconds: 1.1, streaks: 18 },
   bow: 0.05,
+  /** Small, so that it does not hide the space the ship dodges into. */
+  dodgeRing: { gain: 1.4, grow: 4.5, seconds: 0.3 },
 };
 
 const GOLD = new Color(1, 0.42, 0.05);
@@ -132,7 +146,13 @@ export class CruiseEffects {
           this.spray(pose.position, pose, GAME_COLORS.boost, 14, 18, 0.5);
           break;
         case 'dodge':
-          this.ring(pose, BOW, 1.8, 11, 0.4);
+          this.ring(
+            pose,
+            BOW,
+            TUNING.dodgeRing.gain,
+            TUNING.dodgeRing.grow,
+            TUNING.dodgeRing.seconds,
+          );
           break;
         case 'dodgeReset':
           this.ring(pose, PALE, 1.5, 6, 0.3);
@@ -178,6 +198,7 @@ export class CruiseEffects {
     this.fuel(s, pose, camera);
     this.bow(pose);
     this.flowTrail(pose);
+    this.airflow(pose);
     this.flybyTrail(pose, dt);
     this.fly(pose, dt);
     const calm = this.ctx.quality.reducedFlashing;
@@ -223,7 +244,7 @@ export class CruiseEffects {
   private flowTrail(pose: CruisePose): void {
     const f = this.flow;
     if (f < 0.01) return;
-    const { wind, trail } = TUNING;
+    const { trail } = TUNING;
     const n = pose.heading;
     for (const offset of [-0.73, 0, 0.73]) {
       const c = this.v
@@ -249,11 +270,21 @@ export class CruiseEffects {
         trail.cover * f,
       );
     }
-    // Air rushing past on a tunnel around the ship, never in front of the view ahead.
+  }
+
+  /** Air rushing past on a tunnel around the ship, never in front of the view ahead. */
+  private airflow(pose: CruisePose): void {
+    const { wind } = TUNING;
+    const { fromW, fullW, share } = wind.cruise;
+    const fast = Math.min(1, Math.max(0, (pose.w - fromW) / (fullW - fromW)));
+    const strength = Math.max(this.flow, share * fast);
+    if (strength < 0.01 || this.speed <= 0) return;
+    const n = pose.heading;
     for (let i = 0; i < wind.count * this.amount; i++) {
       const a = this.wind[i * 4]!;
       const r = this.wind[i * 4 + 1]!;
-      const phase = (((this.wind[i * 4 + 2]! - (this.travelled * wind.speed) / 150) % 1) + 1) % 1;
+      const phase =
+        (((this.wind[i * 4 + 2]! - (this.travelled * wind.speed) / wind.pace) % 1) + 1) % 1;
       const along = phase * wind.span - wind.back;
       const fade = Math.sin(phase * Math.PI);
       const p = this.v
@@ -261,7 +292,7 @@ export class CruiseEffects {
         .addScaledVector(this.side, Math.cos(a) * r)
         .addScaledVector(this.lift, Math.sin(a) * r)
         .addScaledVector(n, along);
-      const h = wind.length;
+      const h = (wind.length * this.speed) / wind.pace;
       this.sparks.add(
         Spark.Streak,
         p.x,
@@ -269,7 +300,7 @@ export class CruiseEffects {
         p.z,
         0.045,
         WIND,
-        1.3 * f * fade,
+        wind.gain * strength * fade,
         0,
         0,
         n.x * h,

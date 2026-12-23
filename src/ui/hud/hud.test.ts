@@ -20,6 +20,7 @@ const set = (patch: Partial<FlightHud>) =>
 describe('flight display', () => {
   it('formats speed, gamma, clocks and distance', async () => {
     await set({
+      mode: 'cruise',
       beta: 0.995,
       gamma: 10,
       shipYears: 1234,
@@ -33,11 +34,35 @@ describe('flight display', () => {
     expect(ui.text('.hud-distance')).toBe('26,700 ly');
   });
 
-  it('says ahead or behind par in words', async () => {
-    await set({ w: 2, parW: 1.5 });
-    expect(ui.text('.hud-par')).toBe('ahead of par');
-    await set({ w: 1 });
-    expect(ui.text('.hud-par')).toBe('behind par');
+  it('measures speed against the redline of the layer', async () => {
+    const bar = () => ui.root.querySelector('.hud-bar--speed')?.getAttribute('style');
+    await set({ w: 1, limitW: 2 });
+    expect(bar()).toContain('--fill: 50.0%');
+    expect(ui.text('.hud-limit')).toBe('redline 0.9640');
+    await set({ w: 2 });
+    expect(ui.text('.hud-limit')).toBe('REDLINE!');
+  });
+
+  it('shows the clocks in flight only, the score once there is one, and no name twice', async () => {
+    await set({ mode: 'transit', score: 0, systemName: 'Sgr A*', regionName: 'Sgr A*' });
+    expect(ui.text('.hud-clocks')).toBe('');
+    expect(ui.text('.hud-region')).toBe('');
+    await set({ mode: 'cruise', score: 300 });
+    expect(ui.text('.hud-clocks')).toContain('Ship time');
+    expect(ui.text('.hud-clocks')).toContain('300');
+  });
+
+  it('says to let go before the line overheats', async () => {
+    await set({ tethered: true, tetherHeat: 0.2 });
+    expect(ui.text('.hud-dial-tether')).toBe('tether');
+    await set({ tetherHeat: 0.95 });
+    expect(ui.text('.hud-dial-tether')).toBe('LET GO!');
+  });
+
+  it('asks for braking in the finale and never mentions par', async () => {
+    await set({ mode: 'finale', w: 1, parW: 3 });
+    expect(ui.text('.hud-limit')).toBe('brake to dock');
+    expect(ui.root.textContent).not.toContain('par');
   });
 
   it('warns when snacks are low, and only then', async () => {

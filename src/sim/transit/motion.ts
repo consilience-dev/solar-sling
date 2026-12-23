@@ -3,7 +3,9 @@ import type { ReleasePreview, SlingQuality, SystemSpec, TransitState } from '@/c
 import { C_SU, DT, ShipMode } from '@/contracts';
 import { asinh, atan2, atanh, clamp, cos, hypot, log, sin, sinh, TAU, tanh } from '@/core/dmath';
 import { addVel, betaOfP, pOfBeta, subVel } from '@/core/lorentz';
+import { perkFired } from '../mods';
 import { BODY_STRIDE, PULSE, VX, VY, X, Y } from './bodies';
+import { chainCatch, chainRelease, keepWinding, pullLine, startPull, whipGain } from './mods';
 import type { SimState } from './state';
 
 const TUNING = {
@@ -33,7 +35,7 @@ const vel = { x: 0, y: 0 };
 const relVel = { x: 0, y: 0 };
 const proper = { x: 0, y: 0 };
 /** Filled by refreshRelease: the grade, the share of wind-up kept, and the gain before any limit. */
-const exit = { quality: 'ok' as SlingQuality, keep: 0, gain: 0 };
+const exit = { quality: 'ok' as SlingQuality, keep: 0, gain: 0, whip: 0 };
 
 /** In the order of `balance.transit.windKeep`. */
 const QUALITIES: readonly SlingQuality[] = ['perfect', 'good', 'ok', 'bad'];
@@ -82,12 +84,16 @@ export function loseRapidity(s: SimState, fraction: number): void {
   }
 }
 
-const clampWRel = (s: SimState, w: number): number => clamp(w, TUNING.minWRel, s.balance.run.maxW);
+export const clampWRel = (s: SimState, w: number): number =>
+  clamp(w, TUNING.minWRel, s.balance.run.maxW);
 
 /* ---------- force fields ---------- */
 
-/** Result of `sumFields`: acceleration of the proper velocity, and the factor left after drag. */
-export const fieldSum = { ax: 0, ay: 0, keep: 1 };
+/**
+ * Result of `sumFields`: acceleration of the proper velocity, the factor left after drag, and the
+ * acceleration along the ship's own path that a solar sail makes of the wind.
+ */
+export const fieldSum = { ax: 0, ay: 0, keep: 1, along: 0 };
 
 export function sumFields(
   spec: SystemSpec,
@@ -95,10 +101,12 @@ export function sumFields(
   x: number,
   y: number,
   t: number,
+  sail = 0,
 ): void {
   let ax = 0;
   let ay = 0;
   let keep = 1;
+  let along = 0;
   const fields = spec.fields;
   for (let i = 0; i < fields.length; i++) {
     const f = fields[i]!;
@@ -113,6 +121,10 @@ export function sumFields(
         break;
       case 'wind':
         if (d < f.radius) push = f.strength * (1 - d / f.radius);
+        if (sail > 0) {
+          along += sail * push;
+          push = 0;
+        }
         break;
       case 'drag':
         if (d >= f.inner && d <= f.outer) keep *= 1 - f.k * DT;
@@ -131,7 +143,12 @@ export function sumFields(
   fieldSum.ax = ax;
   fieldSum.ay = ay;
   fieldSum.keep = keep;
+  fieldSum.along = along;
 }
+
+/** What `fieldSum.along` multiplies the proper velocity by in one tick. Call after `sumFields`. */
+export const sailFactor = (px: number, py: number): number =>
+  fieldSum.along > 0 ? 1 + (fieldSum.along * DT) / hypot(px, py) : 1;
 
 /* ---------- tether ---------- */
 
@@ -202,10 +219,13 @@ export function engage(s: SimState, body: number): void {
   s._windCut = 0;
   s._kick = 0;
   s.sweepBody = -1;
+  s._pullTimer = 0;
+  s._surfBody = -1;
   s.tWIn = s.w;
   s.tBody = body;
   s.mode = ShipMode.Tethered;
   s.tethers += 1;
+  chainCatch(s);
   s.anchorArmed = false;
   refreshRelease(s);
   s.events.push({ type: 'tetherEngage', body, radius: d, wRel: s.tWRel });
@@ -234,8 +254,9 @@ function payable(s: SimState, gain: number): number {
 /**
  * While tethered, p, w and bearing are those of letting go now. The swing is graded without the wound-up
  * speed, and the grade decides how much of that speed is kept. An overheated line keeps none.
+ * `forced`: the line is not let go by the player, so Whipcrack stays out of it.
  */
-export function refreshRelease(s: SimState, overheated = false): void {
+export function refreshRelease(s: SimState, forced = false, overheated = false): void {
   const wound = s.windUp - s._windCut;
   const plain = clampWRel(s, s.tWRel - wound);
   // The share of the body's own speed taken along, so neither the way in nor the speed limit matters.
@@ -245,13 +266,27 @@ export function refreshRelease(s: SimState, overheated = false): void {
     ? 0
     : (s.balance.transit.windKeep ?? TUNING.windKeep)[QUALITIES.indexOf(exit.quality)]!;
   // At most the spin itself: something may have braked the ship to less than what it wound up.
-  const free = exitAt(s, Math.min(s.tWRel, plain + exit.keep * wound));
+  const sling = exitAt(s, Math.min(s.tWRel, plain + exit.keep * wound));
+  exit.whip = exit.quality === 'perfect' && !forced ? whipGain(s) : 0;
+  const free = sling + exit.whip;
   exit.gain = Math.max(0, free - s.tWIn) + exit.keep * s._windCut;
   const paid = Math.min(free, s.tWIn + payable(s, exit.gain));
-  const scale = free > s.tWIn ? sinh(paid) / sinh(free) : 1;
+  const scale = free > s.tWIn ? sinh(paid) / sinh(sling) : 1;
   s.px = proper.x * scale;
   s.py = proper.y * scale;
   settleSpeed(s);
+}
+
+/** Winds the ship up as much as shortening the line by a factor of e^`logShrink` does: more around a faster body. */
+export function wind(s: SimState, logShrink: number): void {
+  const o = s.tBody * BODY_STRIDE;
+  const bodyW = atanh(hypot(s._bodies[o + VX]!, s._bodies[o + VY]!));
+  const gain = s.balance.transit.windK * s.stats.windMul * bodyW * logShrink;
+  const before = s.tWRel;
+  s.tWRel = clampWRel(s, before + gain);
+  s.windUp += gain;
+  // Still counts for the medal if the release is a good one.
+  s._windCut += Math.max(0, before + gain - s.balance.run.maxW);
 }
 
 /**
@@ -271,13 +306,7 @@ export function reelTo(s: SimState, radius: number): void {
   const next = clamp(radius, sinking ? s.tRadius : minRadius, ring);
   if (next < s.visitMinR) {
     const shrink = Math.min(s.tRadius, s.visitMinR) / next;
-    const bodyW = atanh(hypot(s._bodies[o + VX]!, s._bodies[o + VY]!));
-    const gain = s.balance.transit.windK * s.stats.windMul * bodyW * log(shrink);
-    const before = s.tWRel;
-    s.tWRel = clampWRel(s, before + gain);
-    s.windUp += gain;
-    // Still counts for the medal if the release is a good one.
-    s._windCut += Math.max(0, before + gain - s.balance.run.maxW);
+    wind(s, log(shrink));
     s.visitMinR = next;
   }
   s.tRadius = next;
@@ -316,6 +345,8 @@ export function advanceTether(s: SimState, reelInput: number): void {
     s.tRadius -= decay.rate * depth * DT;
   }
   reel(s, reelInput);
+  pullLine(s);
+  keepWinding(s, minRadius);
   const turn = tetherSpin(s) * DT;
   s.tAngle += s.tDir * turn;
   s.tSweep += turn;
@@ -350,23 +381,25 @@ function gradeSling(s: SimState, taken: number, possible: number): SlingQuality 
 }
 
 /** The medal counts every body once, by the best swing around it, so going back and forth earns nothing. */
-function countEarned(s: SimState, gain: number): void {
-  if (gain <= s.bodyBest[s.tBody]!) return;
-  s.bodyBest[s.tBody] = gain;
+export function countEarned(s: SimState, body: number, gain: number): void {
+  if (gain <= s.bodyBest[body]!) return;
+  s.bodyBest[body] = gain;
   s.dwEarned = 0;
   for (const best of s.bodyBest) s.dwEarned += best;
 }
 
 /** Lets go. `forced`: not by the player's choice. `overheated`: because the sweep ran out. */
 export function release(s: SimState, forced: boolean, overheated = false): void {
-  refreshRelease(s, overheated);
-  const { quality, gain } = exit;
+  refreshRelease(s, forced, overheated);
+  const { quality, gain, whip } = exit;
   const dw = s.w - s.tWIn;
   s.bestSling = Math.max(s.bestSling, dw);
   if (dw > 0) s.dwGained += dw;
-  countEarned(s, gain);
+  countEarned(s, s.tBody, gain);
+  if (whip > 0 && dw >= TUNING.minPerfectGain) perkFired(s, 'whipcrack');
   s.cooldown = s.balance.transit.tetherCooldown;
   s.sweepBody = s.tBody;
+  chainRelease(s, forced);
   s.mode = ShipMode.Free;
   if (quality === 'perfect' && dw >= TUNING.minPerfectGain) s.perfects += 1;
   s.events.push({
@@ -386,7 +419,7 @@ export function releasePreview(state: TransitState, out: ReleasePreview): boolea
   out.w = s.w;
   out.dw = s.w - s.tWIn;
   out.bearing = s.bearing;
-  const best = bestRelease(s, s.tWRel);
+  const best = Math.min(s.balance.run.maxW, bestRelease(s, s.tWRel) + whipGain(s));
   out.wBest = best > s.tWIn ? s.tWIn + payable(s, best - s.tWIn) : best;
   // Around a body at rest every direction is as good as the current one.
   const atRest = bodyVel.x === 0 && bodyVel.y === 0;
@@ -413,6 +446,7 @@ export function fireBoost(s: SimState): void {
     // After the kick, so that the depth where the button was pressed decides what the charge is worth.
     reelTo(s, s.tRadius * (1 - (boostReel ?? TUNING.boostReel)));
     moveToLine(s);
+    startPull(s);
   } else {
     const before = s.w;
     setRapidity(s, before + s.stats.boostDw);

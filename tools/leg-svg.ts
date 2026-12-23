@@ -8,11 +8,11 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { CruisePickup } from '../src/contracts/cruise';
+import type { CruiseHazard, CruisePickup, LegSpec } from '../src/contracts/cruise';
 import type { GalaxyMap } from '../src/contracts/galaxy';
 import { generateMap } from '../src/gen/galaxy';
-import { type CourseLeg, generateLeg, legTier } from '../src/gen/leg';
-import { type DriftingHazard, meetTime, positionAt } from '../src/gen/leg/drift';
+import { generateLeg, legTier } from '../src/gen/leg';
+import { meetTime, positionAt } from '../src/gen/leg/drift';
 import { balance } from '../src/gen/leg/testing';
 
 const VIEW = {
@@ -40,6 +40,8 @@ const COLOURS = {
   fuel: '#5cd6ff',
   snacks: '#ffd35c',
   scrap: '#c9d3e0',
+  boost: '#ff6fd8',
+  exotic: '#ffffff',
 };
 
 type Project = (p: { x: number; y: number; z: number }) => [number, number];
@@ -51,7 +53,7 @@ const line = (a: [number, number], b: [number, number], style: string): string =
   `<line x1="${n(a[0])}" y1="${n(a[1])}" x2="${n(b[0])}" y2="${n(b[1])}" ${style}/>`;
 
 /** A hazard where a par ship meets it, and which way it drifts. */
-function drawHazard(start: DriftingHazard, at: Project, parW: number): string {
+function drawHazard(start: CruiseHazard, at: Project, parW: number): string {
   const t = meetTime(start.z, parW, balance);
   const h = { ...start, ...positionAt(start, t) };
   const r = h.radius * VIEW.scale;
@@ -67,7 +69,7 @@ function drawHazard(start: DriftingHazard, at: Project, parW: number): string {
 }
 
 /** Outline and name of each place, and its gap as a wide band. */
-function drawPlaces({ landmarks = [] }: CourseLeg, at: Project): string {
+function drawPlaces({ landmarks = [] }: LegSpec, at: Project): string {
   return landmarks
     .map((place) => {
       const [x, y] = at(place);
@@ -86,13 +88,15 @@ function drawPlaces({ landmarks = [] }: CourseLeg, at: Project): string {
 }
 
 function drawPickup(p: CruisePickup, at: Project): string {
-  const colour = COLOURS[p.kind as 'fuel' | 'snacks' | 'scrap'];
+  const colour = COLOURS[p.kind as 'fuel' | 'snacks' | 'scrap' | 'boost' | 'exotic'];
+  if (p.kind === 'exotic')
+    return circle(at(p), 7, `fill="#ff4fd8" stroke="#ffffff" stroke-width="2"`);
   const isBloom = p.kind === 'fuel' && p.amount > balance.cruise.padWispFuel;
   if (isBloom) return circle(at(p), 6, `fill="${colour}" stroke="#ffffff"`);
   return circle(at(p), 2.4, `fill="${colour}"`);
 }
 
-function drawView(leg: CourseLeg, at: Project, level: boolean, parW: number): string {
+function drawView(leg: LegSpec, at: Project, level: boolean, parW: number): string {
   const parts: string[] = [];
   const start = at({ x: 0, y: 0, z: 0 });
   for (const f of [0.15, 0.7]) {
@@ -124,7 +128,7 @@ function drawView(leg: CourseLeg, at: Project, level: boolean, parW: number): st
   return parts.join('\n');
 }
 
-function legToSvg(leg: CourseLeg, title: string, parW: number): string {
+function legToSvg(leg: LegSpec, title: string, parW: number): string {
   const { scale, margin, header, topReach, sideReach } = VIEW;
   const width = leg.length * scale + 2 * margin + balance.cruise.captureRadius * scale;
   const topMiddle = header + topReach * scale;
