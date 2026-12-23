@@ -60,6 +60,11 @@ export interface SearchOptions {
   eights?: boolean;
   /** Stop at the first plan that gains this much. */
   enough?: number;
+  /**
+   * Only fly on when it could beat the best plan so far. Gives the same best gain, much sooner, in
+   * stages without fields, where a coasting ship never speeds up.
+   */
+  bestOnly?: boolean;
 }
 
 const LOOK_AHEAD = { from: 0.2, to: 3, step: 0.1 };
@@ -89,6 +94,7 @@ export function searchPlans(
   const every = Math.round((o.grid ?? 0.1) / DT);
   const most = o.swings ?? 2;
   const plans: Plan[] = [];
+  let best = Number.NEGATIVE_INFINITY;
   let front: Leg[] = [{ s: enter(spec, lane, w), bodies: [], turn: 0 }];
   const probe = transitSim.clone(front[0]!.s);
   for (let swing = 1; swing <= most; swing++) {
@@ -110,8 +116,10 @@ export function searchPlans(
               if (swing < most)
                 next.push({ s: transitSim.clone(probe), bodies: [...bodies, body], turn: tDir });
               // An eight that stops halfway is not worth flying to the end.
-              if (!o.eights || swing === most) coast(probe);
+              const promising = !o.bestOnly || probe.w - w > best;
+              if (promising && (!o.eights || swing === most)) coast(probe);
               if (survived(probe)) {
+                best = Math.max(best, probe.w - w);
                 plans.push({
                   gain: probe.w - w,
                   swings: swing,

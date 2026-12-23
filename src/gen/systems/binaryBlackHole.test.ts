@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BodySpec, FieldSpec, SystemSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
-import { hypot, lerp } from '@/core';
+import { hypot, lerp, makeRng } from '@/core';
 import { transitSim, validateSpec } from '@/sim/transit';
 import { passThroughLane } from './checks';
 import { ARCHETYPES, generateSystem } from './index';
@@ -85,7 +85,11 @@ describe('binary black hole layout', () => {
   it('gets tighter and faster with the tier', () => {
     const mean = (tier: number, of: (s: SystemSpec) => number) => {
       let sum = 0;
-      for (let s = 0; s < 40; s++) sum += of(generateSystem(nodeFor(s, tier), SAMPLE_CONTEXT));
+      for (let s = 0; s < 40; s++) {
+        // Straight from the generator: the shape does not depend on the slow lane checks.
+        const node = nodeFor(s, tier);
+        sum += of(ARCHETYPES.binaryBlackHole.generate(makeRng(node.seed), sampleParams(node)));
+      }
       return sum / 40;
     };
     const separation = (s: SystemSpec) => holesOf(s)[0].orbit!.a + holesOf(s)[1].orbit!.a;

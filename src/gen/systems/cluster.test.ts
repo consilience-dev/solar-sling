@@ -133,7 +133,13 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
       let best = 0;
       for (const lane of LANES) {
         if (best >= enough) break;
-        for (const plan of searchPlans(spec, lane, w, { grid: 0.25, beam: 3, swings: 3, enough })) {
+        for (const plan of searchPlans(spec, lane, w, {
+          grid: 0.25,
+          beam: 3,
+          swings: 3,
+          enough,
+          bestOnly: true,
+        })) {
           best = Math.max(best, plan.gain);
         }
       }
