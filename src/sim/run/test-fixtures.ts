@@ -21,6 +21,7 @@ export const B: BalanceConfig = {
     startW: 0.3,
     start: { fuel: 60, snacks: 5, scrap: 0, exotic: 0, boost: 1, hull: 4 },
   },
+  par: { ...DEFAULT_BALANCE.par, aceMaxSeconds: 40 },
   hunger: { ...DEFAULT_BALANCE.hunger, starveMode: 'death', snackHeal: 0 },
   difficulty: {
     appetizer: { hungerMul: 0.8, startSnacksBonus: 1.5, hullBonus: 1, starve: 'death' },
