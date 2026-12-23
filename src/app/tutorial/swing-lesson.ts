@@ -40,11 +40,11 @@ const TUNING = {
   /** A try without any key pressed counts this much: whoever is not playing sees the demo sooner. */
   idleWeight: 2,
   /** Share of the best gain at which the card says to let go. A little above what is accepted. */
-  nowShare: 0.8,
+  nowShare: 0.7,
   /** Seconds a step may take before the crew helps out. */
   stepSeconds: 22,
   /** Turn, rad, for which the card lets the player feel the spin before it asks for the release. */
-  feelSweep: 2 * Math.PI,
+  feelSweep: 1.2 * Math.PI,
   /** No more than this share of the line's limit goes to that, so that a short line leaves time to let go. */
   feelShare: 0.4,
   /** Pieces of loot that make a sweep. A shorter arc counts when it is swept whole. */
@@ -133,6 +133,8 @@ export class SwingLesson {
   private touched = false;
   /** True once the current try has offered a good release. */
   private wasGood = false;
+  /** The card is calling for the release at this moment. */
+  private isNow = false;
   private demo: Swing | null = null;
   /** Loot that this step asks for, what this try collected, and whether the player was sent back for it. */
   private loot = 0;
@@ -158,14 +160,14 @@ export class SwingLesson {
   }
 
   /**
-   * Time runs at half pace until the anchor holds and while there is something to learn on the line. The release
-   * comes at full speed. The simulation itself is untouched.
+   * Time runs at half pace until the anchor holds, while there is something to learn on the line, and as long
+   * as the card calls for the release: a beginner needs a moment to react. The simulation itself is untouched.
    */
   pace(s: TransitState): number {
     if (!this.isSwing) return 1;
     if (s.mode !== ShipMode.Free) {
       const line = this.line(s);
-      return line === 'spin' || line === 'reel' ? TUNING.slowPace : 1;
+      return line === 'spin' || line === 'reel' || this.isNow ? TUNING.slowPace : 1;
     }
     return s.t - this.checkpoint.t < TUNING.slowAfter ? 1 : TUNING.slowPace;
   }
@@ -188,6 +190,10 @@ export class SwingLesson {
     // A press that comes early, or with two rings in reach, takes hold of the planet the card talks about.
     const isWaiting = this.isSwing && s.mode === ShipMode.Free;
     if (isWaiting && !canGrab(this.sim, s, this.target.id)) out.anchor = false;
+    // Between swings a press must not catch the planet that was just used: it has no more speed to give.
+    const { first, second } = this.bodies;
+    const isUsed = [first, second].some((b) => canGrab(this.sim, s, b.id));
+    if (!this.isSwing && s.mode === ShipMode.Free && isUsed) out.anchor = false;
     this.steerQuiet = out.steer === 0 ? this.steerQuiet + DT : 0;
     if (out.steer !== 0 || s.mode !== ShipMode.Free) return;
     if (s.res.fuel < TUNING.fuelReserve && !this.isLocked) return;
@@ -442,11 +448,13 @@ export class SwingLesson {
     let now = false;
     if (
       (line === 'release' || line === 'releaseCore') &&
+      s.tSweep >= this.feelSweep(s) &&
       this.sim.releasePreview(s, this.preview)
     ) {
       now = releaseShare(s, this.preview) >= TUNING.nowShare;
       this.wasGood ||= now;
     }
+    this.isNow = now;
     const isShown = this.demo !== null || this.isLocked;
     const note = isShown ? 'watch' : now ? 'now' : this.note;
     this.show(
