@@ -11,7 +11,7 @@ const system = (nodeId: number, bucket = 1): Job => ({
   key: systemKey(map.nodes[nodeId]!, bucket),
   request: systemRequest(map, nodeId, bucket, DEFAULT_BALANCE),
 });
-const leg = (fromNode: number): Job => ({ kind: 'leg', key: legKey(fromNode), fromNode });
+const leg = (fromNode: number): Job => ({ kind: 'leg', key: legKey(map, fromNode), fromNode });
 
 /** An engine whose clock moves one millisecond each time it is read. */
 function setup(steps = 10) {
@@ -40,7 +40,7 @@ describe('GenEngine', () => {
     const { prepare, drain, finished, replies } = setup();
     prepare(system(2), leg(0), system(1));
     drain();
-    expect(finished()).toEqual([system(2).key, 'leg:0', system(1).key]);
+    expect(finished()).toEqual([system(2).key, leg(0).key, system(1).key]);
     expect(replies.at(-1)).toEqual({ type: 'progress', left: 0 });
   });
 
@@ -94,7 +94,7 @@ describe('GenEngine', () => {
     drain();
     prepare(system(1), leg(0));
     drain();
-    expect(finished()).toEqual([system(1).key, 'leg:0']);
+    expect(finished()).toEqual([system(1).key, leg(0).key]);
   });
 
   it('starts from nothing on a new run', () => {
@@ -114,7 +114,11 @@ describe('GenEngine', () => {
     };
     prepare(leg(0), system(1));
     drain();
-    expect(replies[0]).toMatchObject({ type: 'error', key: 'leg:0', message: 'Error: no course' });
+    expect(replies[0]).toMatchObject({
+      type: 'error',
+      key: leg(0).key,
+      message: 'Error: no course',
+    });
     expect(replies.some((r) => r.type === 'system')).toBe(true);
   });
 });
