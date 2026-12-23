@@ -75,6 +75,11 @@ const DEFINES = {
   CORE_PX: '1.2',
   HALO: '0.06',
   GLINT: 'vec2(2.6, 7.0)',
+  /** Doppler factor from which stars ahead are thinned out, and how fast. */
+  CROWD_FROM: '1.4',
+  CROWD_POWER: '1.5',
+  /** Brightest a star can get, however fast the ship. */
+  PEAK_CAP: '14.0',
   CUTOFF: '0.006',
 };
 
