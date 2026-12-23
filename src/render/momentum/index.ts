@@ -1,0 +1,201 @@
+import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import type { FrameInfo, QualitySettings } from '@/contracts';
+import { PALETTES } from '../core/palettes';
+import { createRenderer } from '../core/renderer';
+import {
+  type CruiseSceneView,
+  registerCruiseView,
+  type SceneSource,
+  type ViewHost,
+} from '../core/views';
+// Brings in the sky and nebula layers. This file then puts its own view in place of today's.
+import '../cruise';
+import type { momentum } from '@/sim';
+import { createCruiseLayers } from '../cruise/layers';
+import { Marks } from '../cruise/marks';
+import { CruiseMotes } from '../cruise/motes';
+import { createPose, interpolatePose } from '../cruise/pose';
+import { CruiseSolids } from '../cruise/solids';
+import { Sparks } from '../cruise/sparks';
+import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
+import { type CameraMode, FlightCamera } from './camera';
+import { FlightFx } from './fx';
+import { FlightHud } from './hud';
+import { Labels } from './labels';
+import { createFlightPose, interpolateFlight } from './pose';
+import { TumblingShip } from './ship';
+import { legFor, StandIn } from './stand-in';
+
+type FlightEvent = momentum.FlightEvent;
+type FlightLeg = momentum.FlightLeg;
+type FlightState = momentum.FlightState;
+
+export type { CameraMode };
+
+export interface FlightView extends SceneSource {
+  load(leg: FlightLeg, maxHull?: number): Promise<void>;
+  /** `prev` and `curr` are the last two ticks, `frame.alpha` the share between them. */
+  update(
+    prev: FlightState,
+    curr: FlightState,
+    frame: FrameInfo,
+    events: readonly FlightEvent[],
+  ): void;
+  setCamera(mode: CameraMode): void;
+  /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
+  cameraAxes(): { right: momentum.Dir; up: momentum.Dir };
+  dispose(): void;
+}
+
+const TUNING = {
+  near: 0.5,
+  far: 60_000,
+  bloom: { rest: 1, fast: 0.45, fullW: 2.5 },
+  jolt: { hit: 1, boost: 0.25 },
+  punch: { gate: 8, dodge: 5, boost: 9 },
+};
+
+/** The momentum flight as a scene for the game's own renderer: sky, bloom and overlay included. */
+export function createFlightView(host: ViewHost): FlightView {
+  const { ctx, post } = host;
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(70, host.aspect, TUNING.near, TUNING.far);
+  const chase = new FlightCamera(camera);
+  const pose = createFlightPose();
+  const old = createPose();
+  const velocity = new Vector3();
+  const target = new Vector3();
+  let parts: Awaited<ReturnType<typeof build>> | null = null;
+
+  function build(leg: FlightLeg, maxHull: number) {
+    if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
+      installRelativityLUTs(ctx.shared);
+    const spec = legFor(leg);
+    const sparks = new Sparks(ctx);
+    const marks = new Marks(ctx);
+    const labels = new Labels();
+    const made = {
+      leg,
+      spec,
+      standIn: new StandIn(spec),
+      layers: createCruiseLayers(spec, ctx, camera),
+      motes: new CruiseMotes(ctx, leg.seed),
+      solids: new CruiseSolids(ctx, spec),
+      ship: new TumblingShip(ctx, maxHull),
+      sparks,
+      fx: new FlightFx(sparks, leg.seed),
+      marks,
+      labels,
+      hud: new FlightHud(marks, labels),
+    };
+    for (const layer of made.layers) scene.add(layer.object);
+    scene.add(made.solids.object, sparks.object, made.motes.object, made.ship.object);
+    scene.add(marks.object, labels.object);
+    return made;
+  }
+
+  function unload(): void {
+    if (!parts) return;
+    for (const layer of parts.layers) layer.dispose();
+    parts.motes.dispose();
+    parts.solids.dispose();
+    parts.ship.dispose();
+    parts.sparks.dispose();
+    parts.marks.dispose();
+    parts.labels.dispose();
+    scene.clear();
+    parts = null;
+  }
+
+  return {
+    scene,
+    camera,
+
+    async load(leg, maxHull = 4) {
+      unload();
+      parts = build(leg, maxHull);
+      chase.reset();
+    },
+
+    update(prev, curr, frame, events) {
+      if (!parts) return;
+      const { leg, standIn, layers, motes, solids, ship, sparks, fx, hud } = parts;
+      const { dt, time } = frame;
+      interpolateFlight(prev, curr, frame.alpha, pose);
+      for (const e of events) {
+        if (e.type === 'hit') {
+          chase.jolt(TUNING.jolt.hit);
+        } else if (e.type === 'gate') chase.punch(TUNING.punch.gate);
+        else if (e.type === 'dodge') chase.punch(TUNING.punch.dodge);
+        else if (e.type === 'boost') {
+          chase.punch(TUNING.punch.boost);
+          chase.jolt(TUNING.jolt.boost);
+        }
+      }
+      const { destination: d } = leg;
+      target.set(d.x, d.y, -d.z);
+      chase.update(pose, target, curr.thrusting, dt, time, ctx.quality.shake);
+
+      // The sky bends along the course, not along the nose.
+      const beta = Math.tanh(pose.w);
+      setRelativity(
+        ctx.shared,
+        velocity.copy(pose.course).multiplyScalar(beta),
+        camera.position,
+        ctx.quality.exactBeaming,
+      );
+      post.aberration = beta;
+      const { rest, fast, fullW } = TUNING.bloom;
+      post.bloom = rest + (fast - rest) * Math.min(1, pose.w / fullW);
+
+      const state = standIn.follow(pose, curr);
+      interpolatePose(state, state, 1, old);
+      const { paletteFrom, paletteTo } = parts.spec.backdrop;
+      post.lift.lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress);
+      motes.update(old, pose.velocity.length(), camera);
+      solids.update(state, old, time, dt);
+      for (const layer of layers) layer.update(state, state, frame, []);
+      sparks.begin(pose.course);
+      fx.handle(events, pose);
+      fx.draw(leg, curr, pose, time, dt);
+      sparks.end();
+      ship.update(curr, pose, camera, time, dt);
+      hud.draw(leg, curr, pose, camera, time);
+    },
+
+    setCamera(mode) {
+      chase.mode = mode;
+    },
+    cameraAxes: () => chase.axes(),
+    prepare(frame) {
+      for (const layer of parts?.layers ?? []) layer.prepare?.(frame);
+    },
+    resize(aspect) {
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+    },
+    contextRestored() {
+      for (const layer of parts?.layers ?? []) layer.contextRestored?.();
+    },
+    dispose: unload,
+  };
+}
+
+/** The game's renderer with the momentum flight in place of today's. Call `game.render(frame)`. */
+export async function openFlight(
+  canvas: HTMLCanvasElement,
+  quality: QualitySettings,
+  renderer?: WebGLRenderer,
+) {
+  // The renderer only ever calls the scene part. The page calls the rest, with its own types.
+  registerCruiseView((host) => createFlightView(host) as unknown as CruiseSceneView);
+  const game = createRenderer(renderer ? { renderer, dynamicResolution: false } : {});
+  await game.init(canvas, quality);
+  game.setMode('cruise');
+  return {
+    game,
+    view: game.cruise as unknown as FlightView,
+    /** Smoothed time between frames, ms. */
+    frameMs: () => 1000 / Math.max(1, game.stats().fps),
+  };
+}

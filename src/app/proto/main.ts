@@ -1,0 +1,431 @@
+import '@/ui/fonts';
+import './proto.css';
+import { momentum } from '@/sim';
+import { courseFor, type Flight, gaugesOf, HULL, spentOf, toModel } from './adapter';
+import { Hud } from './hud';
+import { aim, Controls, type Engine, type Held, noHands, nothingHeld } from './input';
+import { openRealView } from './real-view';
+import type { FlightReport } from './results';
+import { SketchView } from './sketch-view';
+import { Sound } from './sound';
+import { applySettings, loadSettings, type Settings, saveSettings, sliderValues } from './tune';
+import type { FlightView, Gauges } from './view';
+
+const TUNING = {
+  /** The model's tick, real seconds. */
+  step: 1 / 120,
+  /** A frame longer than this is not caught up on, so a stall cannot fling the ship ahead, s. */
+  longestFrame: 0.1,
+  /** Rapidity at the start: 66% of light speed. */
+  entryW: 0.8,
+  /**
+   * The model's numbers that this page starts from differently. A full tank: somebody who leans on thrust
+   * for the whole flight and takes the wisps on the way should still have control at the last gate. And a
+   * nearer wall: nobody should be able to fly around the outside of a rock belt.
+   */
+  model: { startFuel: 100, softWall: 550 } satisfies Partial<momentum.FlightTuning>,
+  firstSeed: 1,
+  /** Seconds the end of a flight is left on screen before the card comes up. */
+  cardDelay: 0.6,
+  /** Frames at the start of a flight that the frame-time figures leave out. */
+  warmFrames: 30,
+  /**
+   * The gravity drive is built and stays swappable, but PG asked to try Rocket League pointing first
+   * (10:27 UTC). It is offered only when the page's address ends in one of these.
+   */
+  bothEngines: ['#engines', '#manual'],
+  /** With this ending to its address the page draws the plain sketch, as it does where WebGL is missing. */
+  sketch: '#sketch',
+};
+
+const ENGINE_TOAST: Record<Engine, string> = {
+  rocket: 'Rocket League pointing: turn the nose, Space pushes along it',
+  drive: 'Gravity drive: W A S D push that way, Space pushes ahead',
+};
+
+const share = (w: number): number => Math.tanh(w);
+
+/** A list of what is taken that belongs to the copy, so that the picture can tell what a tick changed. */
+function ownList<T extends { length: number; set(from: T): void; slice(): T }>(
+  mine: T,
+  theirs: T,
+): T {
+  if (mine === theirs || mine.length !== theirs.length) return theirs.slice();
+  mine.set(theirs);
+  return mine;
+}
+
+/** A copy of the state that the model will not touch, for drawing between two ticks. */
+function copyState(into: Flight, from: Readonly<Flight>): void {
+  const { nose, up, right, push } = into;
+  const taken = [into.wispTaken, into.orbTaken, into.gateTaken, into.rockHit] as const;
+  Object.assign(into, from);
+  into.wispTaken = ownList(taken[0], from.wispTaken);
+  into.orbTaken = ownList(taken[1], from.orbTaken);
+  into.gateTaken = ownList(taken[2], from.gateTaken);
+  into.rockHit = ownList(taken[3], from.rockHit);
+  for (let i = 0; i < 3; i++) {
+    nose[i] = from.nose[i]!;
+    up[i] = from.up[i]!;
+    right[i] = from.right[i]!;
+    push[i] = from.push[i]!;
+  }
+  into.nose = nose;
+  into.up = up;
+  into.right = right;
+  into.push = push;
+}
+
+class Page {
+  private readonly controls: Controls;
+  private readonly hud: Hud;
+  /** A course is being built: nothing flies until its picture is there. */
+  private loading = false;
+  /** Seconds since the last frame that was drawn. */
+  private undrawn = 0;
+  /** How many of the waiting events the sound has had. */
+  private heard = 0;
+  private readonly sound = new Sound();
+  private readonly bothEngines = TUNING.bothEngines.includes(window.location.hash);
+  private settings: Settings = loadSettings();
+  private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
+  /** A test pilot that flies in place of the hands, for checks and pictures. */
+  private pilot: momentum.Pilot | null = null;
+  private seed = TUNING.firstSeed;
+  private flight: Flight;
+  private readonly prev: Flight;
+  private readonly held: Held = nothingHeld();
+  private readonly hands = noHands();
+  private readonly gauges: Gauges = { fuel: 1, boosts: 0 };
+  private readonly events: momentum.FlightEvent[] = [];
+  private carry = 0;
+  private flying = false;
+  /** The page lost the keyboard in mid-flight; the flight waits for a key or a click. */
+  private paused = false;
+  private endedFor = 0;
+  private showFrames = false;
+  private pointing: Record<Engine, number> = { rocket: 0, drive: 0 };
+  private frames = 0;
+  private frameSum = 0;
+  private frameWorst = 0;
+
+  constructor(
+    private readonly view: FlightView,
+    hudRoot: HTMLElement,
+  ) {
+    if (!this.bothEngines) this.settings.engine = 'rocket';
+    this.controls = new Controls();
+    this.hud = new Hud(
+      hudRoot,
+      this.settings,
+      {
+        start: () => this.begin(),
+        again: () => this.restart(this.seed),
+        next: () => this.restart(this.seed + 1),
+        change: (settings) => this.change(settings),
+      },
+      this.bothEngines,
+    );
+    applySettings(this.settings, this.tuning);
+    this.controls.feel = {
+      deadzone: this.settings.deadzone,
+      sensitivity: this.settings.sensitivity,
+    };
+    this.flight = this.newFlight();
+    this.prev = {
+      ...this.flight,
+      nose: [0, 0, 1],
+      up: [0, 1, 0],
+      right: [1, 0, 0],
+      push: [0, 0, 0],
+    };
+    copyState(this.prev, this.flight);
+    this.view.setCamera(this.settings.camera);
+    window.addEventListener('resize', () => this.view.resize());
+    // Inside a frame the keyboard goes elsewhere with one click outside it. A ship must not fly on unsteered.
+    const pause = (): void => {
+      if (this.flying && this.flight.outcome === null) this.paused = true;
+    };
+    const resume = (): void => {
+      this.paused = false;
+    };
+    window.addEventListener('blur', pause);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) pause();
+    });
+    window.addEventListener('keydown', resume);
+    window.addEventListener('pointerdown', resume);
+    this.hud.showStart(this.settings.engine);
+  }
+
+  /** A new flight, and its picture ordered. Until that is built the flight waits. */
+  private newFlight(): Flight {
+    const leg = courseFor(this.seed, this.settings.rocks);
+    this.loading = true;
+    this.view
+      .load(leg)
+      .catch((error) => console.error('The course could not be drawn.', error))
+      .finally(() => {
+        this.loading = false;
+      });
+    return momentum.createFlight(leg, TUNING.entryW, this.tuning);
+  }
+
+  private begin(): void {
+    // Called from a click or a key, which is when a browser lets a page start its sound.
+    this.sound.start(this.seed);
+    this.hud.hideCard();
+    this.controls.release();
+    this.flying = true;
+  }
+
+  private restart(seed: number): void {
+    this.seed = seed;
+    this.flight = this.newFlight();
+    copyState(this.prev, this.flight);
+    this.carry = 0;
+    this.endedFor = 0;
+    this.paused = false;
+    this.pointing = { rocket: 0, drive: 0 };
+    this.frames = 0;
+    this.frameSum = 0;
+    this.frameWorst = 0;
+    this.hud.resetLadder();
+    this.sound.reset();
+    this.begin();
+  }
+
+  private change(settings: Settings): void {
+    this.settings = settings;
+    applySettings(settings, this.tuning);
+    this.controls.feel = { deadzone: settings.deadzone, sensitivity: settings.sensitivity };
+    this.view.setCamera(settings.camera);
+    saveSettings(settings);
+  }
+
+  private command(now: number): void {
+    for (const command of this.controls.commands()) {
+      if (command === 'tune') this.hud.togglePanel();
+      else if (command === 'mute')
+        this.hud.toast(this.sound.toggle() ? 'Sound off' : 'Sound on', now);
+      else if (command === 'frames') this.showFrames = !this.showFrames;
+      else if (this.hud.cardUp) {
+        // With a card up, R and Enter start or restart, N takes the next course.
+        if (command === 'again') this.flight.seconds > 0 ? this.restart(this.seed) : this.begin();
+        else if (command === 'next') this.restart(this.seed + 1);
+      } else if (command === 'again') this.restart(this.seed);
+      else if (command === 'next') this.restart(this.seed + 1);
+      else if (command === 'camera') {
+        this.change({
+          ...this.settings,
+          camera: this.settings.camera === 'target' ? 'ship' : 'target',
+        });
+        this.hud.setSettings(this.settings);
+        this.hud.toast(
+          this.settings.camera === 'target' ? 'Camera on the gate' : 'Camera behind the ship',
+          now,
+        );
+      } else if (command === 'engine' && this.bothEngines) {
+        this.change({
+          ...this.settings,
+          engine: this.settings.engine === 'rocket' ? 'drive' : 'rocket',
+        });
+        this.hud.setSettings(this.settings);
+        this.hud.toast(ENGINE_TOAST[this.settings.engine], now);
+      }
+    }
+  }
+
+  /** One tick of the model with whatever is held right now. */
+  private tick(): void {
+    const s = this.flight;
+    copyState(this.prev, s);
+    this.controls.read(this.held);
+    aim(
+      this.held,
+      {
+        engine: this.settings.engine,
+        invertPitch: this.settings.invertPitch,
+        cameraRight: this.view.cameraRight(),
+        cameraUp: this.view.cameraUp(),
+      },
+      this.hands,
+    );
+    momentum.stepFlight(s, this.pilot ? this.pilot(s) : toModel(this.hands), TUNING.step);
+    for (const event of s.events) this.events.push(event);
+    this.pointing[this.settings.engine] += TUNING.step;
+  }
+
+  /**
+   * Advances by `dt` real seconds and draws. `now` is the page's clock in seconds. A check that only wants
+   * the last frame of many passes `draw` as false for the others.
+   */
+  frame(dt: number, now: number, draw = true): void {
+    this.command(now);
+    if (!this.flying) this.controls.read(this.held);
+    if (this.controls.controllerJoined()) this.hud.toast('Controller connected', now);
+    const s = this.flight;
+    this.hud.showPause(this.paused);
+    if (this.flying && !this.paused && !this.loading && s.outcome === null) {
+      this.carry += Math.min(dt, TUNING.longestFrame);
+      while (this.carry >= TUNING.step && s.outcome === null) {
+        this.tick();
+        this.carry -= TUNING.step;
+      }
+      if (++this.frames > TUNING.warmFrames) {
+        this.frameSum += dt * 1000;
+        this.frameWorst = Math.max(this.frameWorst, dt * 1000);
+      }
+    } else if (s.outcome !== null && !this.hud.cardUp) {
+      this.endedFor += dt;
+      if (this.endedFor >= TUNING.cardDelay) this.finish();
+    }
+    // Events wait for the next frame that is drawn, but each is heard once.
+    this.sound.frame(s, this.heard > 0 ? this.events.slice(this.heard) : this.events, 0);
+    this.heard = this.events.length;
+    this.undrawn += dt;
+    if (draw && !this.loading) {
+      const alpha = s.outcome === null ? this.carry / TUNING.step : 1;
+      const frame = { alpha, dt: this.undrawn, time: now };
+      this.view.update(this.prev, s, frame, this.events, gaugesOf(s, this.gauges));
+      this.undrawn = 0;
+    }
+    if (draw) {
+      this.events.length = 0;
+      this.heard = 0;
+    }
+    this.hud.update(
+      {
+        speed: share(s.w),
+        hull: s.hull,
+        hullOf: HULL,
+        gates: s.gates,
+        gatesOf: s.leg.gates.length,
+        engine: this.settings.engine,
+      },
+      now,
+    );
+    this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
+    this.hud.showKeys(this.controls.seen());
+  }
+
+  private frameMean(): number {
+    const counted = this.frames - TUNING.warmFrames;
+    return counted > 0 ? this.frameSum / counted : 0;
+  }
+
+  report(): FlightReport {
+    const s = this.flight;
+    return {
+      seed: this.seed,
+      outcome: s.outcome ?? 'missed',
+      seconds: s.seconds,
+      hits: s.hits,
+      hull: s.hull,
+      hullOf: HULL,
+      gates: s.gates,
+      gatesOf: s.leg.gates.length,
+      ...spentOf(s),
+      dodges: s.dodges,
+      flipResets: s.flipResets,
+      entrySpeed: share(s.entryW),
+      endSpeed: share(s.w),
+      topSpeed: share(s.topW),
+      pointing: { ...this.pointing },
+      camera: this.settings.camera,
+      frameMean: this.frameMean(),
+      frameWorst: this.frameWorst,
+      sliders: sliderValues(this.settings),
+    };
+  }
+
+  private finish(): void {
+    this.flying = false;
+    this.controls.release();
+    this.hud.showResults(this.report(), momentum.flightStars(this.flight));
+  }
+
+  /** Hands the ship to a test pilot, or back to the keys. */
+  fly(pilot: momentum.Pilot | null): void {
+    this.pilot = pilot;
+  }
+
+  /** For checks without a person: the state in brief. */
+  brief(): Record<string, unknown> {
+    const s = this.flight;
+    return {
+      seconds: s.seconds,
+      x: s.x,
+      y: s.y,
+      z: s.z,
+      vx: s.vx,
+      vy: s.vy,
+      vz: s.vz,
+      w: s.w,
+      nose: [...s.nose],
+      up: [...s.up],
+      hull: s.hull,
+      hits: s.hits,
+      gates: s.gates,
+      dodgeReady: s.dodgeReady,
+      outcome: s.outcome,
+      cardUp: this.hud.cardUp,
+      ...gaugesOf(s, { fuel: 0, boosts: 0 }),
+    };
+  }
+}
+
+const viewHost = document.querySelector<HTMLElement>('#view');
+const hudRoot = document.querySelector<HTMLElement>('#hud');
+if (!viewHost || !hudRoot) throw new Error('The page is missing #view or #hud');
+
+/** The game's own renderer, or the plain sketch where there is no WebGL or the address asks for it. */
+async function openView(host: HTMLElement): Promise<FlightView> {
+  if (window.location.hash !== TUNING.sketch) {
+    try {
+      return await openRealView(host);
+    } catch (error) {
+      console.warn('The full picture could not start, so the sketch is drawn instead.', error);
+    }
+  }
+  return new SketchView(host);
+}
+
+const page = new Page(await openView(viewHost), hudRoot);
+
+if (window.location.hash === '#manual') {
+  // No loop of its own: a check steps the clock and looks at single frames.
+  let now = 0;
+  Object.assign(window, {
+    __proto: {
+      /** Flies on for `seconds` and draws only every `every`th frame and the last one. */
+      advance(seconds: number, frameSeconds = 1 / 60, every = 1): void {
+        let n = 0;
+        for (let left = seconds; left > 1e-9; left -= frameSeconds) {
+          now += frameSeconds;
+          page.frame(frameSeconds, now, left - frameSeconds <= 1e-9 || ++n % every === 0);
+        }
+      },
+      brief: () => page.brief(),
+      pilot(name: 'straight' | 'casual' | 'careful' | null): void {
+        const pilots = {
+          straight: momentum.straightPilot,
+          casual: momentum.casualPilot,
+          careful: momentum.carefulPilot,
+        };
+        page.fly(name ? pilots[name]() : null);
+      },
+      report: () => page.report(),
+    },
+  });
+  page.frame(0, now);
+} else {
+  let last = 0;
+  const loop = (ms: number): void => {
+    const now = ms / 1000;
+    page.frame(last > 0 ? now - last : 0, now);
+    last = now;
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}

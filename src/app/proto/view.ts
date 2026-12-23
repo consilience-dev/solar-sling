@@ -1,0 +1,33 @@
+import type { FrameInfo } from '@/contracts';
+import type { momentum } from '@/sim';
+import type { CameraMode } from './tune';
+
+/** What is drawn by the ship: how much is left of what it burns. */
+export interface Gauges {
+  /** Fuel, 0 to 1. */
+  fuel: number;
+  /** Boost charges left. */
+  boosts: number;
+}
+
+/** What the page asks of a picture of the flight. The real view and the sketch both answer to it. */
+export interface FlightView {
+  /** Builds the picture of a course. Also for a restart. */
+  load(leg: momentum.FlightLeg): Promise<void>;
+  /**
+   * Draws one frame between two ticks of the model; `frame.alpha` is the share of the way from `prev` to
+   * `curr`. `events` holds those of every tick since the frame before.
+   */
+  update(
+    prev: Readonly<momentum.FlightState>,
+    curr: Readonly<momentum.FlightState>,
+    frame: Readonly<FrameInfo>,
+    events: readonly momentum.FlightEvent[],
+    gauges: Readonly<Gauges>,
+  ): void;
+  setCamera(mode: CameraMode): void;
+  /** The camera's right and up in leg axes, so that the held direction can follow what is seen. */
+  cameraRight(): Readonly<momentum.Dir>;
+  cameraUp(): Readonly<momentum.Dir>;
+  resize(): void;
+}

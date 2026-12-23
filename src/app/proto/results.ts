@@ -1,0 +1,63 @@
+import type { Engine } from './input';
+
+/** What one flight of the prototype leaves behind, for the card at the end and for pasting into the thread. */
+export interface FlightReport {
+  seed: number;
+  outcome: 'arrived' | 'missed' | 'wrecked';
+  seconds: number;
+  hits: number;
+  hull: number;
+  hullOf: number;
+  gates: number;
+  gatesOf: number;
+  fuelBurned: number;
+  boostsUsed: number;
+  /** Seconds flown without fuel. */
+  emptySeconds: number;
+  dodges: number;
+  flipResets: number;
+  /** Speeds as shares of light speed. */
+  entrySpeed: number;
+  endSpeed: number;
+  topSpeed: number;
+  /** Seconds flown with each way of pointing. */
+  pointing: Record<Engine, number>;
+  camera: 'target' | 'ship';
+  frameMean: number;
+  frameWorst: number;
+  /** The sliders as the flight ended. */
+  sliders: Record<string, number>;
+}
+
+const OUTCOME = { arrived: 'arrived', missed: 'missed the gate', wrecked: 'wrecked' } as const;
+const ENGINE: Record<Engine, string> = { rocket: 'Rocket League pointing', drive: 'gravity drive' };
+
+const percent = (share: number): string => {
+  const p = share * 100;
+  return `${p >= 99 ? p.toFixed(2) : p.toFixed(0)}%`;
+};
+const one = (v: number): string => v.toFixed(1);
+
+/** The way of pointing that was used, with the seconds of each when both were. */
+export function pointingText(pointing: Record<Engine, number>): string {
+  const used = (['rocket', 'drive'] as const).filter((e) => pointing[e] >= 0.5);
+  if (used.length === 2) return used.map((e) => `${ENGINE[e]} ${one(pointing[e])} s`).join(', ');
+  return ENGINE[used[0] ?? 'rocket'];
+}
+
+/** One line a player can copy and paste. Everything in it is a count or a time, nothing about the person. */
+export function reportLine(r: Readonly<FlightReport>): string {
+  const sliders = Object.entries(r.sliders)
+    .map(([name, value]) => `${name} ${Number(value.toFixed(2))}`)
+    .join(', ');
+  return [
+    `Momentum prototype, course ${r.seed}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s`,
+    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, gates ${r.gates}/${r.gatesOf}`,
+    `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
+    `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
+    `dodges ${r.dodges}, flip resets ${r.flipResets}`,
+    `${pointingText(r.pointing)}, ${r.camera} camera`,
+    `frames ${one(r.frameMean)} ms mean, ${r.frameWorst.toFixed(0)} ms worst`,
+    sliders,
+  ].join(' · ');
+}

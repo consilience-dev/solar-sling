@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { type FlightReport, pointingText, reportLine } from './results';
+
+const report: FlightReport = {
+  seed: 3,
+  outcome: 'arrived',
+  seconds: 34.26,
+  hits: 1,
+  hull: 3,
+  hullOf: 4,
+  gates: 2,
+  gatesOf: 3,
+  fuelBurned: 61.4,
+  boostsUsed: 2,
+  emptySeconds: 0,
+  dodges: 3,
+  flipResets: 1,
+  entrySpeed: 0.664,
+  endSpeed: 0.801,
+  topSpeed: 0.853,
+  pointing: { rocket: 34.26, drive: 0 },
+  camera: 'target',
+  frameMean: 16.93,
+  frameWorst: 41.2,
+  sliders: { thrust: 120, turn: 1, stabiliser: 0, rocks: 1.25 },
+};
+
+describe('results line', () => {
+  it('says everything on one line that can be pasted', () => {
+    expect(reportLine(report)).toBe(
+      'Momentum prototype, course 3: arrived in 34.3 s · hits 1, hull 3/4, gates 2/3 · ' +
+        'speed 66% to 80% (top 85%) · fuel burned 61, boosts 2, empty tank 0.0 s · ' +
+        'dodges 3, flip resets 1 · Rocket League pointing, target camera · ' +
+        'frames 16.9 ms mean, 41 ms worst · thrust 120, turn 1, stabiliser 0, rocks 1.25',
+    );
+  });
+
+  it('names the other endings', () => {
+    expect(reportLine({ ...report, outcome: 'missed' })).toContain('missed the gate in');
+    expect(reportLine({ ...report, outcome: 'wrecked' })).toContain('wrecked in');
+  });
+
+  it('gives the seconds of each way of pointing when both were flown', () => {
+    expect(pointingText({ rocket: 20.04, drive: 14.2 })).toBe(
+      'Rocket League pointing 20.0 s, gravity drive 14.2 s',
+    );
+    expect(pointingText({ rocket: 0.2, drive: 30 })).toBe('gravity drive');
+  });
+
+  it('shows the decimals of a speed close to light speed', () => {
+    expect(reportLine({ ...report, topSpeed: 0.9991 })).toContain('top 99.91%');
+  });
+});
