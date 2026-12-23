@@ -30,6 +30,10 @@ export interface BalanceConfig {
     paceGammaExp: number;
     /** Optional (v7, feel pass 1): while tethered the app eases the clock multiplier down to at most this (a moment of focus on every grab), over 0.15 s in and 0.3 s out. Absent = 1.6. */
     paceHold?: number;
+    /** Optional (v7, B2's medal measurement): on entering any Transit stage, boost charges are raised to at least ceil(boostRefillSystem * stats.maxBoost). Absent = 1 (full). */
+    boostRefillSystem?: number;
+    /** Optional (v7): on entering a flight, boost charges are raised to at least this many (never above stats.maxBoost). Absent = 1. */
+    boostRefillFlight?: number;
     paceCruiseGammaExp: number;
     paceMax: number;
     /** Candidate systems per layer on the map. */
@@ -106,6 +110,9 @@ export interface BalanceConfig {
   cruise: {
     /** Time constant (s) of the steering response: the turn rate eases toward the commanded rate. */
     steerResponse: number;
+    /** Optional (v7, CCR FEEL-2): a boost in flight gives a real surge: for boostSurgeSeconds of sim time the distance covered each tick is multiplied by 1 + boostSurge * remaining / boostSurgeSeconds. A second boost restarts it. Absent = 0.6 and 0.8. */
+    boostSurge?: number;
+    boostSurgeSeconds?: number;
     /** Forward extent of every leg in cruise units. */
     legLengthCu: number;
     /** Forward speed = C_CU * (speedFloor + (1 - speedFloor) * beta). */
@@ -233,6 +240,8 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     paceCruise: 1.2,
     paceGammaExp: 0.35,
     paceHold: 1.6,
+    boostRefillSystem: 1,
+    boostRefillFlight: 1,
     paceCruiseGammaExp: 0.3,
     paceMax: 3.5,
     candidatesPerLayer: 3,
@@ -309,7 +318,9 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     scoopSpinRef: 3,
   },
   cruise: {
-    steerResponse: 0.12,
+    steerResponse: 0.08,
+    boostSurge: 0.6,
+    boostSurgeSeconds: 0.8,
     legLengthCu: 6000,
     speedFloor: 0.55,
     steerRate: 0.9,
@@ -364,7 +375,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
   medals: {
     bronze: 0.5,
     silver: 1.0,
-    gold: 1.6,
+    gold: 1.4,
     scrap: [10, 25, 45],
     exotic: [0, 0, 1],
     tableFractions: [0, 0.45, 0.8],
