@@ -40,6 +40,7 @@ describe('makeCourse', () => {
     for (const seed of SEEDS) {
       const { gates, rocks, wisps, orbs } = makeCourse(seed, 2);
       expect(gates.map((g) => g.z)).toEqual([900, 2700, 4700]);
+      expect(gates.map((g) => g.radius)).toEqual([70, 55, 45]);
       expect(gates[0]!.x * gates[1]!.x).toBeLessThan(0);
       expect(gates[0]!.x * gates[2]!.x).toBeGreaterThan(0);
       expect(gates[1]!.y).toBeLessThan(gates[2]!.y);
@@ -104,6 +105,15 @@ describe('makeCourse', () => {
     }).sort((a, b) => a - b);
     console.log(`longest empty stretch: median ${longest[50]!.toFixed(1)} s`);
     expect(longest[50]).toBeLessThan(6);
+  });
+
+  it('gives the first gate to a ship that only coasts, off centre', () => {
+    for (const seed of SEEDS) {
+      const gate = makeCourse(seed).gates[0]!;
+      const off = Math.hypot(gate.x, gate.y);
+      expect(off).toBeGreaterThan(35);
+      expect(off).toBeLessThan(gate.radius - 15);
+    }
   });
 
   it.each([0.5, 1, 2])(

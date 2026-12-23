@@ -36,17 +36,16 @@ const TUNING = {
   /** A line of fuel wisps straight ahead, to try the thrust on. */
   opening: [150, 270, 390, 510],
 
-  gateRadius: 40,
   /**
    * The way from gate to gate is clear this far before and behind each gate, by so much on every side. Right
    * behind a gate there is nothing at all for a moment: every ship needs it to turn.
    */
-  approach: { length: 400, room: 45, behind: 300 },
-  /** Distance of each speed gate along the leg and off the axis. */
+  approach: { length: 520, room: 45, behind: 300 },
+  /** Distance of each speed gate along the leg and off the axis. They get tighter: a ship that only coasts still passes through the first one, off its centre. */
   gates: [
-    { z: 900, out: [110, 170] as Span },
-    { z: 2700, out: [130, 200] as Span },
-    { z: 4700, out: [130, 200] as Span },
+    { z: 900, out: [40, 50] as Span, radius: 70 },
+    { z: 2700, out: [130, 200] as Span, radius: 55 },
+    { z: 4700, out: [130, 200] as Span, radius: 45 },
   ],
   /** How far a gate strays round the axis from where it should be, rad. */
   stray: 0.5,
@@ -168,10 +167,10 @@ class Builder {
     const lower = left === 0 ? -eighth : eighth;
     const upper = right === 0 ? eighth : -eighth;
     const angles = [right, left + lower, right + upper];
-    TUNING.gates.forEach(({ z, out }, i) => {
+    TUNING.gates.forEach(({ z, out, radius }, i) => {
       const turn = rng.range(-TUNING.stray, TUNING.stray);
       const p = beside({ x: 0, y: 0, z }, rng.range(...out), angles[i]! + turn);
-      this.gates.push({ ...p, radius: TUNING.gateRadius });
+      this.gates.push({ ...p, radius });
     });
   }
 
