@@ -3,7 +3,7 @@ import type { Rng } from '@/contracts';
 import { ShipMode } from '@/contracts';
 import { atan2, cos, hypot, PI, sin, wrapPi } from '@/core';
 import { transit } from '@/sim';
-import { cloneState, enterSystem, newRun, starsFor, step } from '../sim';
+import { cloneState, enterSystem, newRun, starGains, starsFor, step } from '../sim';
 import { TUNING as RULES } from '../tuning';
 import type { ProtoInput, ProtoState, ProtoSystem } from '../types';
 
@@ -25,7 +25,7 @@ const TUNING = {
 const HOLD: ProtoInput = { hold: true, boost: false, steer: 0 };
 const FREE: ProtoInput = { hold: false, boost: false, steer: 0 };
 
-export type Leads = number | 'gate' | 'rim' | 'hit' | 'nowhere';
+export type Leads = number | 'gate' | 'hit' | 'nowhere';
 
 export interface Flight {
   state: ProtoState;
@@ -55,7 +55,6 @@ export function coast(s: ProtoState): Leads {
     for (const e of s.log) {
       if (e.type === 'grab') return e.body;
       if (e.type === 'hit' || e.type === 'over') return 'hit';
-      if (e.type === 'rim') return 'rim';
       if (e.type === 'gate') return 'gate';
     }
     step(s, pressAgain(s, left));
@@ -91,7 +90,7 @@ export function fly(system: ProtoSystem, pilot: Pilot, w = RULES.speed.startW): 
       if (e.type === 'hit') f.hits.push(e.cause);
       if (e.type === 'gate') {
         f.leads = 'gate';
-        f.stars = starsFor(s.wEntry, s.w);
+        f.stars = starsFor(s.wEntry, s.w, starGains(s));
       }
     }
   }

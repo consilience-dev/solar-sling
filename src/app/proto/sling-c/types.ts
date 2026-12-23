@@ -47,6 +47,8 @@ export interface ProtoSystem {
   bodies: (BodyExtra | null)[];
   /** Body indices of one good way through, in order, for the look before the start. */
   route?: number[];
+  /** Rapidity gained on the way that pays most, letting go at MAX at every world, without boosts. */
+  best?: number;
   /** True for the home system: a hit costs speed, never hull. */
   safe: boolean;
 }
@@ -59,8 +61,12 @@ export interface RunState {
   system: number;
   w: number;
   hull: number;
-  /** 0 to 100. Boost charges are not carried: every system starts with all of them. */
+  /** 0 to 100. */
   fuel: number;
+  /** Boost charges. Orbs are the only source. */
+  boost: number;
+  /** Systems that had to be flown again. */
+  wrecks: number;
   /** Rungs crossed so far, 0 to 4. A rung stays crossed when the ship slows down again. */
   rungs: number;
   topW: number;
@@ -84,7 +90,7 @@ export interface ProtoInput {
 }
 
 export type HoldStage = 'white' | 'gold' | 'red';
-export type HitCause = 'body' | 'hot' | 'rock';
+export type HitCause = 'body' | 'hot' | 'rock' | 'wall';
 
 /** What happened in the last tick. The page and the sound live off these. */
 export type ProtoEvent =
@@ -104,6 +110,7 @@ export type ProtoEvent =
       max: boolean;
     }
   | { type: 'snap'; body: number; lost: number }
+  /** `body` is -1 for the wall. */
   | {
       type: 'hit';
       cause: HitCause;
@@ -114,15 +121,23 @@ export type ProtoEvent =
       x: number;
       y: number;
     }
-  /** `added` is what fitted. */
-  | { type: 'pickup'; kind: 'fuel' | 'boost'; id: number; added: number; x: number; y: number }
+  /** `added` is what fitted, `total` what the ship has now. */
+  | {
+      type: 'pickup';
+      kind: 'fuel' | 'boost';
+      id: number;
+      added: number;
+      total: number;
+      x: number;
+      y: number;
+    }
+  /** A pickup met with nothing free to put it in. It stays where it is. Told once for each pass. */
+  | { type: 'full'; kind: 'fuel' | 'boost'; id: number; x: number; y: number }
   /** A charge was fired: `dw` went straight into the speed, or on the line into the promise. */
   | { type: 'boost'; dw: number; onLine: boolean; left: number }
   | { type: 'fuelEmpty' }
   /** `rung` counts from 1 (90%) to 4 (99.99%). */
   | { type: 'rung'; rung: number }
-  /** The current at the rim has caught the ship and carries it to the gate. */
-  | { type: 'rim' }
   | { type: 'gate'; stars: number; from: number; to: number }
   | { type: 'over' };
 
@@ -191,7 +206,7 @@ export interface ProtoState extends TransitState {
   rungs: number;
   /** 1 for every body that has paid. */
   used: Uint8Array;
-  /** True while the current at the rim carries the ship to the gate. Steering gets it out. */
-  inRim: boolean;
+  /** The pickup the ship is passing with a full tank, or -1. */
+  passing: number;
   log: ProtoEvent[];
 }

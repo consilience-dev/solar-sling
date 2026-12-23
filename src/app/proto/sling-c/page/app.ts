@@ -197,7 +197,13 @@ export class App {
   }
 
   private build(): Flight {
-    return new Flight(this.o.makeSystem(this.run.system, this.seed), this.run);
+    const system = this.o.makeSystem(this.run.system, this.seed);
+    if (this.cards.options.isPure) {
+      // Fuel is of no use there.
+      const orbs = system.spec.pickups.filter((p) => p.kind !== 'fuel');
+      system.spec.pickups = orbs.map((p, id) => ({ ...p, id }));
+    }
+    return new Flight(system, this.run);
   }
 
   private begin(): void {
@@ -230,7 +236,7 @@ export class App {
     this.settle();
     this.hud.root.classList.remove('off');
     this.phase = 'look';
-    this.stops = this.isTourOver ? [] : stopsOf(this.run.system);
+    this.stops = this.isTourOver ? [] : stopsOf(this.run.system).filter((s) => this.can(s));
     if (this.cards.options.isFlyingStart) this.go();
     else if (this.stops.length === 0) this.cards.look();
     else this.cards.hide();
@@ -259,7 +265,14 @@ export class App {
     this.phase = 'fly';
   }
 
+  /** A stop needs its thing on this board. */
+  private can(spot: Spot): boolean {
+    if (spot === 'fuelArc') return this.has('fuel');
+    return this.target(spot) !== null;
+  }
+
   private has(thing: Parameters<typeof hasArrived>[0]): boolean {
+    if (thing === 'fuel' && this.cards.options.isPure) return false;
     return hasArrived(thing, this.run.system);
   }
 
@@ -299,7 +312,7 @@ export class App {
     if (this.phase !== 'fly') return;
     const input = this.input.read();
     // No steering before the system that brings fuel, and none at all in Pure.
-    if (!this.has('fuel') || this.cards.options.isPure) input.steer = 0;
+    if (!this.has('fuel')) input.steer = 0;
     if (input.steer !== 0) this.hasSteered = true;
     const cues = flight.step(input);
     for (const c of cues) this.react(c);
@@ -399,6 +412,9 @@ export class App {
       case 'pickup':
         this.arcs[c.kind].expect();
         hud.popPickup(c.kind, Math.max(1, Math.round(c.amount)), at);
+        break;
+      case 'full':
+        hud.popBeside(c.kind, `${c.kind.toUpperCase()} FULL`, at);
         break;
       case 'boost':
         sound.boost();
@@ -517,7 +533,7 @@ export class App {
       } else if (this.inReach()) {
         if (isHome) ask = { text: 'HOLD', key: names.hold };
       } else if (this.has('fuel') && !this.hasSteered && !f.course.isGood) {
-        if (!this.cards.options.isPure) ask = { text: 'STEER', key: names.steer };
+        ask = { text: 'STEER', key: names.steer };
       }
     }
     const at = this.shipAt();

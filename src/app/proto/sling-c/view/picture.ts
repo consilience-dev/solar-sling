@@ -120,6 +120,8 @@ export type Cue =
       hull: boolean;
     }
   | { type: 'pickup'; kind: 'fuel' | 'boost'; amount: number; x: number; y: number }
+  /** A pickup met with a full tank. */
+  | { type: 'full'; kind: 'fuel' | 'boost' }
   | { type: 'boost'; onLine: boolean; from: number; to: number }
   | { type: 'rung'; index: number }
   | { type: 'gate' }

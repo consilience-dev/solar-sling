@@ -18,12 +18,12 @@ import {
 } from '@/core/dmath';
 import { BODY_STRIDE, pickupPos, RADIUS, VX, VY, writeBodies, X, Y } from '@/sim/transit/bodies';
 import type { SimState } from '@/sim/transit/state';
-import { TUNING } from '../tuning';
+import { difficultyOf, TUNING } from '../tuning';
 import type { HitCause, HoldStage, ProtoInput, ProtoState } from '../types';
 import { leadsTo } from './predict';
 import { rockAt } from './rocks';
 import { aimOf, lastPass, planSpin, spinAt } from './spin';
-import { starsFor } from './state';
+import { starGains, starsFor } from './state';
 
 /** Rounding left over from counting in steps of DT. */
 const SLACK = 1e-9;
@@ -62,7 +62,7 @@ export function step(s: ProtoState, input: ProtoInput): void {
   if (s.outcome === null) {
     collect(s);
     countRungs(s);
-    if (s.mode === ShipMode.Free) meetRim(s, input.steer !== 0);
+    if (s.mode === ShipMode.Free) meetRim(s);
   }
   s.anchorWasDown = input.hold;
   s.boostWasDown = input.boost;
@@ -270,11 +270,12 @@ function promise(s: ProtoState): void {
 
 /** Looks for a good way out close to the tangent, nearest first, and turns the ship onto it. */
 function findWay(s: ProtoState): void {
-  const { assist, tries } = TUNING.green;
+  const { tries } = TUNING.green;
+  const { bend } = difficultyOf(s.run.system);
   const tangent = s.bearing;
   for (let i = 0; i <= 2 * tries; i++) {
     const side = i % 2 === 0 ? 1 : -1;
-    const bearing = tangent + (side * Math.ceil(i / 2) * assist) / tries;
+    const bearing = tangent + (side * Math.ceil(i / 2) * bend) / tries;
     const way = leadsTo(s, s.hold.promise, bearing);
     if (way === null) continue;
     s.hold.leadsTo = way;
@@ -344,15 +345,19 @@ function snap(s: ProtoState): void {
 
 /* ---------- free flight ---------- */
 
+/** How far the engine turns the ship in this tick, rad: a sideways push bends a faster path less. */
+function engineTurn(s: ProtoState): number {
+  const { push } = difficultyOf(s.run.system);
+  return TUNING.pure || s.res.fuel <= 0 ? 0 : (push / sinh(s.w)) * DT;
+}
+
 function fly(s: ProtoState, steer: number): void {
-  const { rate, mass, fuel, dry } = TUNING.steer;
   const wanted = clamp(steer, -1, 1);
-  if (wanted !== 0 && s.stun === 0) {
-    const hasFuel = s.res.fuel > 0;
-    const turn = ((wanted * rate) / (1 + mass * s.w)) * (hasFuel ? 1 : dry) * DT * s.clock;
+  const turn = wanted * engineTurn(s);
+  if (turn !== 0 && s.stun === 0) {
     point(s, s.bearing + turn);
-    s.res.fuel = Math.max(0, s.res.fuel - Math.abs(turn) * fuel);
-    if (hasFuel && s.res.fuel === 0) {
+    s.res.fuel = Math.max(0, s.res.fuel - Math.abs(wanted) * difficultyOf(s.run.system).burn * DT);
+    if (s.res.fuel === 0) {
       s.log.push({ type: 'fuelEmpty' });
       s.events.push({ type: 'fuelEmpty' });
     }
@@ -362,46 +367,52 @@ function fly(s: ProtoState, steer: number): void {
   s.y += cos(s.bearing) * move;
 }
 
-/** Through the gate, or along the rim to it on the current. */
-function meetRim(s: ProtoState, steers: boolean): void {
-  const { radius } = s.spec;
-  const { depth, turn, flow } = TUNING.rim;
+/** Through the gate, or against the wall. */
+function meetRim(s: ProtoState): void {
   const { gate } = s.system;
-  const d = hypot(s.x, s.y);
   const place = atan2(s.x, s.y);
-  const outward = cos(s.bearing - place) > 0;
-  const toGate = wrapPi(gate.bearing - place);
-  const inGate = Math.abs(toGate) <= gate.half;
-  if (inGate && d >= radius && outward) {
-    s.mode = ShipMode.Exited;
-    s.outcome = 'exited';
-    s.exitBearing = s.bearing;
-    s.log.push({ type: 'gate', stars: starsFor(s.wEntry, s.w), from: s.wEntry, to: s.w });
-    s.events.push({ type: 'exit', bearing: s.bearing, w: s.w });
+  const isOutward = cos(s.bearing - place) > 0;
+  if (!isOutward || hypot(s.x, s.y) < s.spec.radius) return;
+  if (Math.abs(wrapPi(gate.bearing - place)) > gate.half) {
+    hitWall(s, place);
     return;
   }
-  const near = d > radius - depth;
-  const caught = near && (s.inRim ? !steers || outward : outward && !inGate);
-  if (caught && !s.inRim) s.log.push({ type: 'rim' });
-  s.inRim = caught;
-  if (caught) {
-    // Along the middle of the current, and out as soon as the gate is there.
-    const side = toGate >= 0 ? 1 : -1;
-    const drift = clamp((d - radius + depth / 2) / depth, -0.5, 0.5);
-    const way = inGate ? place : place + side * (Math.PI / 2 + drift);
-    const off = wrapPi(way - s.bearing);
-    point(s, s.bearing + clamp(off, -turn * DT, turn * DT));
-    if (!inGate) {
-      const along = (side * flow * DT) / d;
-      s.x = d * sin(place + along);
-      s.y = d * cos(place + along);
+  s.mode = ShipMode.Exited;
+  s.outcome = 'exited';
+  s.exitBearing = s.bearing;
+  s.log.push({
+    type: 'gate',
+    stars: starsFor(s.wEntry, s.w, starGains(s)),
+    from: s.wEntry,
+    to: s.w,
+  });
+  s.events.push({ type: 'exit', bearing: s.bearing, w: s.w });
+}
+
+/** Takes the speed and throws the ship back in, close to how it would bounce but toward a ring where there is one. */
+function hitWall(s: ProtoState, place: number): void {
+  const { least, seconds, step } = TUNING.wall;
+  const { radius } = s.spec;
+  const from = s.w;
+  const inside = radius - TUNING.hit.gap;
+  s.x = inside * sin(place);
+  s.y = inside * cos(place);
+  s.w = afterHit(s);
+  const most = Math.PI / 2 - least;
+  const inward = place + Math.PI;
+  const bounced = clamp(-wrapPi(s.bearing - place), -most, most);
+  let off: number | null = null;
+  for (const any of [false, true]) {
+    for (let k = 0; off === null && k * step <= 2 * most; k++) {
+      for (const side of [-1, 1]) {
+        const tried = bounced + side * k * step;
+        if (off !== null || Math.abs(tried) > most) continue;
+        if (typeof leadsTo(s, s.w, inward + tried, seconds, any) === 'number') off = tried;
+      }
     }
   }
-  if (hypot(s.x, s.y) > radius && !inGate) {
-    const back = radius / hypot(s.x, s.y);
-    s.x *= back;
-    s.y *= back;
-  }
+  point(s, inward + (off ?? bounced));
+  pay(s, 'wall', -1, from, radius * sin(place), radius * cos(place));
 }
 
 /* ---------- contacts ---------- */
@@ -463,8 +474,7 @@ function bounce(
   s.x += nx * out - dx;
   s.y += ny * out - dy;
   const from = s.w;
-  const pays = s.invuln === 0;
-  const to = pays ? Math.max(TUNING.speed.minW, from - TUNING.hit.loss) : from;
+  const to = afterHit(s);
   const speed = tanh(to);
   let ux = sin(s.bearing) * speed - vx;
   let uy = cos(s.bearing) * speed - vy;
@@ -483,13 +493,30 @@ function bounce(
   }
   s.w = to;
   point(s, atan2(ux, uy));
-  if (!pays) return;
+  const skin = SHIP_RADIUS_SU + TUNING.hit.gap;
+  pay(s, cause, body, from, s.x - nx * skin, s.y - ny * skin);
+}
+
+/** Rapidity after a hit right now. Shortly after another one it costs nothing. */
+function afterHit(s: ProtoState): number {
+  if (s.invuln > 0) return s.w;
+  return Math.max(TUNING.speed.minW, s.w - difficultyOf(s.run.system).hitLoss);
+}
+
+/** Takes the pip for a hit at (x, y) and tells about it. The speed is already what is left of `from`. */
+function pay(
+  s: ProtoState,
+  cause: HitCause,
+  body: number,
+  from: number,
+  x: number,
+  y: number,
+): void {
+  if (s.invuln > 0) return;
   s.invuln = TUNING.hit.safe;
   if (!s.system.safe) s.res.hull -= 1;
   s.damageTaken += s.system.safe ? 0 : 1;
-  const x = s.x - nx * (SHIP_RADIUS_SU + TUNING.hit.gap);
-  const y = s.y - ny * (SHIP_RADIUS_SU + TUNING.hit.gap);
-  s.log.push({ type: 'hit', cause, body, from, to, hull: s.res.hull, x, y });
+  s.log.push({ type: 'hit', cause, body, from, to: s.w, hull: s.res.hull, x, y });
   s.events.push(
     { type: 'collision', body, x, y },
     {
@@ -510,23 +537,34 @@ function bounce(
 /* ---------- pickups and rungs ---------- */
 
 function collect(s: ProtoState): void {
-  const { boost, fuel, pickupReach } = TUNING;
+  const { fuel, pickupReach } = TUNING;
+  const row = difficultyOf(s.run.system);
+  let passing = -1;
   for (const { id, kind, amount } of s.spec.pickups) {
     if (s.pickupTaken[id] === 1 || (kind !== 'fuel' && kind !== 'boost')) continue;
+    if ((kind === 'fuel' ? row.push : row.boostMax) === 0) continue; // nothing to use it for yet
     pickupPos(s.spec, id, s.t, at);
     const x = at[0]!;
     const y = at[1]!;
     if (hypot(s.x - x, s.y - y) > pickupReach) continue;
     const before = s.res[kind];
-    if (kind === 'boost' && before >= boost.charges) continue; // it stays for when it is needed
-    s.res[kind] = Math.min(kind === 'fuel' ? fuel.max : boost.charges, before + amount);
-    const added = s.res[kind] - before;
+    const most = kind === 'fuel' ? fuel.max : row.boostMax;
+    // With no room it stays for when it is needed.
+    if (before >= most) {
+      passing = id;
+      if (s.passing !== id) s.log.push({ type: 'full', kind, id, x, y });
+      continue;
+    }
+    const total = Math.min(most, before + amount);
+    const added = total - before;
+    s.res[kind] = total;
     s.pickupTaken[id] = 1;
     s.pickupCount += 1;
     s.collected[kind] += added;
-    s.log.push({ type: 'pickup', kind, id, added, x, y });
+    s.log.push({ type: 'pickup', kind, id, added, total, x, y });
     s.events.push({ type: 'pickup', kind, amount: added, id, x, y, z: 0 });
   }
+  s.passing = passing;
 }
 
 function countRungs(s: ProtoState): void {

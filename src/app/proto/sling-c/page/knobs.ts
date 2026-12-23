@@ -1,49 +1,80 @@
 import { TUNING as RULES } from '../tuning';
 
-/** One row of the difficulty table per system; a slider scales the whole column. */
-type Row = Record<string, unknown>;
+/** Anything that holds numbers: a row of a table, or a list. */
+type Holder = Record<string | number, unknown>;
+/** Where the systems keep what lies on a board, when they keep it apart from the difficulty. */
+interface Board {
+  gate?: { home: number; after: number[] };
+  systems?: object[];
+}
+export interface Tables {
+  difficulty: object[];
+  board?: Board;
+}
 
 export interface Knob {
   key: string;
   label: string;
 }
-const KNOBS: readonly Knob[] = [
-  { key: 'gate', label: 'Gate width' },
-  { key: 'push', label: 'Steering push' },
-  { key: 'burn', label: 'Fuel burned by steering' },
-  { key: 'fuelStart', label: 'Fuel at the start' },
-  { key: 'fuelOnBoard', label: 'Fuel to pick up' },
-  { key: 'hitLoss', label: 'Speed lost in a hit' },
-  { key: 'bend', label: 'Help at the release' },
+interface Column extends Knob {
+  /** The things whose `field` it scales. */
+  from(t: Tables): object[];
+  field: string;
+}
+
+const row = (field: string, label: string): Column => ({
+  key: field,
+  label,
+  field,
+  from: (t) => t.difficulty,
+});
+const COLUMNS: readonly Column[] = [
+  { key: 'gate', label: 'Gate width', field: 'gate', from: ({ board }) => (board ? [board] : []) },
+  row('push', 'Steering push'),
+  row('burn', 'Fuel burned by steering'),
+  row('fuelStart', 'Fuel at the start'),
+  {
+    key: 'fuelOnBoard',
+    label: 'Fuel to pick up',
+    field: 'fuel',
+    from: ({ board }) => board?.systems ?? [],
+  },
+  row('hitLoss', 'Speed lost in a hit'),
+  row('bend', 'Help at the release'),
+  row('starShares', 'Star lines'),
 ];
 
-/** The difficulty as it was, and by how much each column is scaled now. */
+type Place = { holder: Holder; key: string | number; base: number };
+
+/** Every number in `holder[key]`, however deep. */
+function numbersIn(holder: Holder, key: string | number): Place[] {
+  const value = holder[key];
+  if (typeof value === 'number') return [{ holder, key, base: value }];
+  if (typeof value !== 'object' || value === null) return [];
+  return Object.keys(value).flatMap((k) => numbersIn(value as Holder, k));
+}
+
+/** The difficulty as it was, and by how much each column of it is scaled now. */
 export class Knobs {
   readonly list: readonly Knob[];
-  private readonly rows: Row[];
-  private readonly base: Row[];
+  private readonly places = new Map<string, Place[]>();
   private readonly scales = new Map<string, number>();
 
-  constructor(rows: readonly object[] = RULES.difficulty ?? []) {
-    this.rows = rows as Row[];
-    this.base = this.rows.map((r) => ({ ...r }));
-    this.list = KNOBS.filter(({ key }) => this.rows.some((r) => typeof r[key] === 'number'));
+  constructor(tables: Tables = RULES) {
+    for (const { key, field, from } of COLUMNS) {
+      const places = from(tables).flatMap((h) => numbersIn(h as Holder, field));
+      if (places.some((p) => p.base !== 0)) this.places.set(key, places);
+    }
+    this.list = COLUMNS.filter(({ key }) => this.places.has(key));
   }
 
   scale(key: string): number {
     return this.scales.get(key) ?? 1;
   }
 
-  /** Counts from the next system that is entered. */
+  /** Rules follow at once, a board from the next system that is built. */
   set(key: string, scale: number): void {
     this.scales.set(key, scale);
-    this.rows.forEach((row, i) => {
-      const value = this.base[i]![key];
-      if (typeof value === 'number') row[key] = value * scale;
-    });
-  }
-
-  reset(): void {
-    for (const { key } of this.list) this.set(key, 1);
+    for (const { holder, key: k, base } of this.places.get(key) ?? []) holder[k] = base * scale;
   }
 }

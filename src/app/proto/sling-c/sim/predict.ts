@@ -46,9 +46,10 @@ const ahead = { spec: null as SystemSpec | null, t: 0, steps: 0, bodies: new Flo
 
 /** Offset in `ahead.bodies` of the bodies k steps from now. */
 function bodiesAt(s: ProtoState, k: number): number {
-  const { seconds, step } = TUNING.green;
+  const { step } = TUNING.green;
   const size = s.spec.bodies.length * BODY_STRIDE;
   if (ahead.spec !== s.spec || ahead.t !== s.t) {
+    const seconds = Math.max(TUNING.green.seconds, TUNING.wall.seconds);
     const room = (Math.ceil(seconds / step) + 1) * size;
     if (ahead.bodies.length < room) ahead.bodies = new Float64Array(room);
     if (scratch.length < size) scratch = new Float64Array(size);
@@ -63,12 +64,18 @@ function bodiesAt(s: ProtoState, k: number): number {
 }
 
 /**
- * Where the ship gets to when it leaves the line now with rapidity `w`: the first ring that has not paid yet,
- * the gate, or null when something solid or the rim comes first.
+ * Where the ship gets to when it flies from here with rapidity `w`: the first ring that has not paid yet,
+ * the gate, or null when something solid or the rim comes first. `any`: a ring that has paid will do too.
  */
-export function leadsTo(s: ProtoState, w: number, bearing: number): number | 'gate' | null {
+export function leadsTo(
+  s: ProtoState,
+  w: number,
+  bearing: number,
+  seconds: number = TUNING.green.seconds,
+  any = false,
+): number | 'gate' | null {
   const { spec, system } = s;
-  const { seconds, step, depth } = TUNING.green;
+  const { step, depth } = TUNING.green;
   const reach = C_SU * tanh(w) * step;
   const dx = sin(bearing) * reach;
   const dy = cos(bearing) * reach;
@@ -87,8 +94,16 @@ export function leadsTo(s: ProtoState, w: number, bearing: number): number | 'ga
       const { collide, heat, anchor } = spec.bodies[i]!;
       const o = base + i * BODY_STRIDE;
       const d = hypot(x - b[o + X]!, y - b[o + Y]!);
-      const pays = i !== s.tBody && s.used[i] === 0 && (system.bodies[i]?.value ?? 0) > 0;
-      if (pays && anchor !== null && d < anchor.ringRadius * depth) return i;
+      const extra = system.bodies[i];
+      const pays = s.used[i] === 0 && (extra?.value ?? 0) > 0;
+      if (
+        i !== s.tBody &&
+        extra &&
+        (pays || any) &&
+        anchor !== null &&
+        d < anchor.ringRadius * depth
+      )
+        return i;
       const solid = Math.max(b[o + RADIUS]!, heat?.radius ?? 0) + SHIP_RADIUS_SU;
       if (collide !== 'none' && d < solid) return null;
     }
