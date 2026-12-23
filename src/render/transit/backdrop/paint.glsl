@@ -16,6 +16,8 @@ uniform vec4 uRemnant;   // position.xy, radius, unused
 uniform vec4 uBand;      // direction.xy, offset, unused
 uniform vec4 uLane;      // direction.xy, offset, unused
 uniform float uFeatures[5]; // dustLane, galaxyBand, distantCluster, remnantWisps, coreGlow
+uniform vec4 uFar[3];    // small far galaxies: position.xy, radius, angle
+uniform vec3 uFarSquash;
 uniform sampler2D tWarp;
 uniform sampler2D tMask;
 uniform sampler2D tHeight;
@@ -25,6 +27,7 @@ out vec4 outColor;
 
 #include <backdropNoise>
 #include <backdropPalette>
+#include <backdropPlace>
 
 // Fire tones: as the accent darkens it turns redder, because dimmed yellow alone reads as olive.
 vec3 fire(float v) {
@@ -37,6 +40,8 @@ vec3 fire(float v) {
 const vec3 INDIGO = vec3(0.0052, 0.0048, 0.030);
 // Glow levels between which the core glow's skirt fades in: below the first there is none of it.
 const vec2 CORE_GLOW_SKIRT = vec2(0.03, 0.5);
+
+#include <backdropSubjects>
 
 float bodyAt(vec2 uv) { return texture(tHeight, uv).x; }
 
@@ -74,7 +79,7 @@ void main() {
 
   // 2. Far haze around the river.
   vec3 hazeColor = mixRoot(ramp(uPal, 0.55), ramp(uAcc, 0.6), 0.55 * hue);
-  color = mix(color, hazeColor * 0.42, 0.75 * veil * (0.5 + 0.5 * smoothstep(-0.4, 0.5, h.y)));
+  color = mix(color, hazeColor * 0.42, 0.75 * veil * (1.0 - uCloud.w) * (0.5 + 0.5 * smoothstep(-0.4, 0.5, h.y)));
 
   // Features that sit behind the main cloud.
   if (uFeatures[1] > 0.0) {
@@ -105,6 +110,8 @@ void main() {
     color += mix(uPal[4], vec3(1.0), 0.3) * 1.7 * exp(-60.0 * r * r) + fire(0.7) * 0.6 * exp(-9.0 * r * r);
   }
 
+  if (uPlace != NEBULA) color = paintSubject(color, p, w, h);
+
   // 3. The main cloud: value from light, hue from the layout, ribbons from height contours.
   float ribbon = 0.5 + 0.5 * sin(h.x * 30.0 + 3.0 * h.y + 2.0 * w.x);
   float fine = 0.5 + 0.5 * sin(h.x * 88.0 + 5.0 * h.y);
@@ -113,6 +120,15 @@ void main() {
   value *= mix(0.70, 1.0, creases);
   value *= mix(0.72, 1.0, smoothstep(-0.5, 0.45, h.z + 0.5 * w.x));
   vec3 cloud = mixRoot(ramp(uPal, value), ramp(uAcc, value), hue) * (0.55 + 0.75 * value);
+
+  // The dark kinds paint the cloud as dust in front of the light, not as glowing gas.
+  if (uCloud.w > 0.0) {
+    vec3 dust = mix(mixRoot(uPal[0], uPal[1], 0.25 + 0.6 * value), INDIGO * 1.6, 0.30) * (0.28 + 1.0 * value);
+    // Starlight soaks into the thin side that faces it, and reddens.
+    float thin = smoothstep(0.0, 0.25, density) * (1.0 - smoothstep(0.25, 0.8, density));
+    dust += fire(0.40) * 0.42 * thin * smoothstep(0.0, 0.6, facing);
+    cloud = mix(cloud, dust, uCloud.w);
+  }
 
   // Hot cores glow from inside: the accent deepened to a fire tone, going white only at the peak.
   vec3 warm = fire(0.75);
@@ -124,8 +140,10 @@ void main() {
 
   // Ionised rims: thin bright lines where the cloud meets open sky on the lit side.
   float rim = smoothstep(0.02, 0.10, h.x) * smoothstep(0.24, 0.10, h.x) * smoothstep(0.15, 0.7, facing);
+  // Threads of dust are too thin for a rim: it would draw them as worms.
+  float rimLight = uPlace == PLANE || uPlace == BULGE ? 0.14 : 1.0;
   vec3 rimColor = mixRoot(uPal[3], uAcc[3], hue);
-  color += mix(rimColor * rimColor, warm, 0.6 * heat) * rim * smoothstep(-0.2, 0.4, h.y + 0.6 * w.w) * 0.85;
+  color += mix(rimColor * rimColor, warm, 0.6 * heat) * rim * smoothstep(-0.2, 0.4, h.y + 0.6 * w.w) * 0.85 * rimLight;
 
   // Dark lanes of silk cut through the body.
   float lanes = smoothstep(0.09, 0.0, abs(h.y + 0.12)) * density;

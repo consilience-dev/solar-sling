@@ -13,6 +13,7 @@ in vec2 vUv;
 out vec4 outHeight;
 
 #include <backdropNoise>
+#include <backdropPlace>
 
 void main() {
   vec2 p = (vUv - 0.5) * uExtent;
@@ -29,6 +30,6 @@ void main() {
 
   float haze = fbm(p * 1.4 + 1.1 * warp + uOffsets[0].yz, 6);
 
-  float body = m.x * (0.75 + 0.55 * uNebula) - 0.58 + 0.85 * puffs + 0.26 * silk + 0.14 * uNebula;
+  float body = m.x * (0.75 + 0.55 * uNebula) - 0.58 + 0.85 * puffs + 0.26 * silk + 0.14 * uNebula + uCloud.z;
   outHeight = vec4(body, silk, haze, puffs);
 }
