@@ -13,7 +13,6 @@ import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
 import { lerp, makeRng, PI, sin, TAU } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
-import { chainGain } from './chains';
 import {
   addBody,
   addPair,
@@ -24,6 +23,7 @@ import {
   type Draft,
   finish,
   gainTarget,
+  gainUnit,
   keplerBeta,
   type LooseBody,
   makeCompact,
@@ -259,8 +259,7 @@ function layOut(rng: Rng, p: GenParams): SystemSpec | null {
     relBeta: t.relBeta,
     angle: 0,
   });
-  const par = Math.max(TABLES.speed.leastTarget, p.dwPar * p.node.boostFactor);
-  sizeToPar(d.bodies, t.pairGain * par);
+  sizeToPar(d.bodies, t.pairGain * gainUnit(p));
   capSpeed(d, compact, t.compactMaxBeta);
   meetCompact(d, compact, donor, t.meet.angle + rng.range(-t.meet.spread, t.meet.spread));
 
@@ -269,7 +268,6 @@ function layOut(rng: Rng, p: GenParams): SystemSpec | null {
     least: reach + t.chain.gap,
     cast: t.chain.cast,
     classes: t.chain.classes,
-    gain: TABLES.chain.gain - chainGain([compact, donor]) / par,
   });
   if (!chains) return null;
   addJets(d, compact, {

@@ -3,6 +3,7 @@ import { cos, sin, sinh } from '@/core';
 import { transitSim } from '@/sim/transit';
 import { chainGain } from './chains';
 import { orbitBeta } from './rails';
+import { TABLES } from './tables';
 import { coast, HOLD, hazardsOf, launch, samples } from './testing-g5';
 
 const all = samples('xrayBinary', 60);
@@ -106,9 +107,12 @@ describe('xrayBinary', () => {
     }
   });
 
-  it('offers 2.4 par gains in all, the pair included', () => {
+  it('offers the full gain of a chain system in all, the pair included', () => {
     for (const { spec, p } of all) {
-      expect(chainGain(spec.bodies) / (spec.dwPar * p.node.boostFactor)).toBeCloseTo(2.4, 1);
+      expect(chainGain(spec.bodies) / (spec.dwPar * p.node.boostFactor)).toBeCloseTo(
+        TABLES.chain.gain,
+        1,
+      );
     }
   });
 

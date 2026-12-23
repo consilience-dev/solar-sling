@@ -44,6 +44,8 @@ import { lootBudget } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
+  /** Rapidities of all moving bodies, in units of par times boost: more than elsewhere, because hazards rule out many lines. */
+  gain: 3,
   /** Small: the inner chain dives well into the beams, and the star itself is in reach from its lowest body. */
   radius: [400, 440] as const,
   mass: [1.2, 2] as const,
@@ -271,6 +273,7 @@ function layOut(rng: Rng, p: GenParams, magnetar: boolean): SystemSpec | null {
     least: star.anchor!.ringRadius + TUNING.starGap,
     cast: TUNING.cast,
     classes: TUNING.planetClasses,
+    gain: TUNING.gain,
   });
   if (!chains) return null;
   const { exotic, ...rest } = lootBudget(p);

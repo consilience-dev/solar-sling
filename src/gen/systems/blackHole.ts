@@ -9,8 +9,9 @@
  */
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, SystemSpec } from '@/contracts/system';
-import { atanh, makeRng, TAU } from '@/core';
+import { makeRng, TAU } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
+import { chainGain } from './chains';
 import {
   addBody,
   addPair,
@@ -19,6 +20,7 @@ import {
   type Draft,
   finish,
   gainTarget,
+  gainUnit,
   keplerBeta,
   makeCompact,
   makePlanet,
@@ -40,10 +42,12 @@ import {
   wellStrength,
 } from './kit-g5';
 import { fillArcs, harvestArcs, lootBudget, sprinklePickups } from './pickups';
-import { orbitBeta, radialExtent } from './rails';
+import { radialExtent } from './rails';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
+  /** Rapidities of all moving bodies, in units of par times boost: more than elsewhere, because hazards rule out many lines. */
+  gain: 3,
   /** Stage radius at tier 0 and tier 1 for a lone hole. A companion star needs a wider one. */
   radius: { lone: [460, 440] as const, pair: [485, 470] as const, spread: 8 },
   /** A small hole gets a smaller stage and a big one a wider one, by up to this much, su. */
@@ -66,10 +70,8 @@ const TUNING = {
     /** Space between the hole's ring and the star's. */
     room: [6, 14] as const,
     /** Orbital speed of the two around each other, as a share of the par gain. */
-    speed: 0.22,
+    speed: 0.2,
   },
-  /** Rapidities of all moving bodies together, in units of par times boost. */
-  gain: 2.4,
   /** Everything below in horizon radii. */
   diskOuter: [7, 9] as const,
   /** Half a turn at this distance, in the spin sense, gives `spinGain` times the par gain. */
@@ -142,9 +144,6 @@ function addWell(d: Draft, hole: BodySpec, bend: number): void {
   });
 }
 
-const kitTarget = (p: GenParams): number =>
-  Math.max(TABLES.speed.leastTarget, p.dwPar * p.node.boostFactor);
-
 /** Puts a hole and a star in the middle, close enough for the chains to run round both. */
 function addCompanion(d: Draft, rng: Rng, looseHole: ReturnType<typeof makeHole>) {
   const t = TUNING.star;
@@ -198,16 +197,15 @@ function layOut(rng: Rng, p: GenParams, paired: boolean): SystemSpec | null {
     radius: radius + between([-t.roomForHole, t.roomForHole], size) + rng.range(-spread, spread),
   });
   const loose = makeHole(d, rng, between(paired ? t.horizon.pair : t.horizon.lone, size), size);
-  const [hole, star] = paired ? addCompanion(d, rng, loose) : [addBody(d, loose)];
+  const [hole] = paired ? addCompanion(d, rng, loose) : [addBody(d, loose)];
 
-  const own = star ? atanh(orbitBeta(star.orbit!)) + atanh(orbitBeta(hole!.orbit!)) : 0;
   const chains = castChains(d, rng, {
     least:
       t.gap +
       Math.max(...d.bodies.map((b) => radialExtent(d.bodies, b.id).hi + b.anchor!.ringRadius)),
     cast: t.cast,
     classes: t.classes,
-    gain: t.gain - own / kitTarget(p),
+    gain: t.gain - chainGain(d.bodies) / gainUnit(p),
   });
   if (!chains) return null;
   addWell(d, hole!, rng.range(...t.bend));

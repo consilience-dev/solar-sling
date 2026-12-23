@@ -52,6 +52,8 @@ import { orbitBeta } from './rails';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
+  /** Rapidities of all moving bodies, in units of par times boost: more than elsewhere, because hazards rule out many lines. */
+  gain: 3,
   /** At tier 0 and tier 1, each with some spread: high tiers are tighter. */
   radius: { calm: 510, tight: 470, spread: 25 },
   /** Clear space between the core's ring and the lowest chain ring. */
@@ -320,6 +322,7 @@ function layOut(rng: Rng, p: GenParams): SystemSpec {
   const places = rng.shuffle(Array.from({ length: t.sureSlots }, (_, i) => i));
   const planets = places.slice(0, rng.int(...t.planets));
   const chains = layChains(d, rng, {
+    gain: TUNING.gain,
     least: core.anchor!.ringRadius + t.coreGap,
     make: (slot) => {
       const isPlanet = planets.includes(slot.index);

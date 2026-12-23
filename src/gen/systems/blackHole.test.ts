@@ -4,6 +4,7 @@ import { transitSim } from '@/sim/transit';
 import { chainGain } from './chains';
 import { closestApproach } from './checks';
 import { radialExtent } from './rails';
+import { TABLES } from './tables';
 import { coast, HOLD, launch, samples } from './testing-g5';
 
 const all = samples('blackHole', 60);
@@ -76,7 +77,7 @@ describe('blackHole', () => {
     }
   });
 
-  it('is a chain of 9 to 14 bodies that offers 2.4 times what the stage is worth', () => {
+  it('is a chain of 9 to 14 bodies that offers more gain than an ordinary system', () => {
     for (const { spec, p, seed } of all) {
       const chain = spec.bodies.filter((b) => b.kind !== 'star' && b.kind !== 'blackHole');
       expect(
@@ -87,8 +88,9 @@ describe('blackHole', () => {
       expect(chain.length, `seed ${seed}`).toBeLessThanOrEqual(14);
       const worth = p.dwPar * p.node.boostFactor;
       const moving = spec.bodies.filter((b) => b.orbit);
-      expect(chainGain(moving) / worth, `seed ${seed}`).toBeCloseTo(2.4, 1);
-      for (const b of moving) expect(chainGain([b])).toBeLessThanOrEqual(0.45 * worth + 1e-9);
+      expect(chainGain(moving) / worth, `seed ${seed}`).toBeCloseTo(3, 1);
+      for (const b of moving)
+        expect(chainGain([b])).toBeLessThanOrEqual(TABLES.chain.most * worth + 1e-9);
     }
   });
 

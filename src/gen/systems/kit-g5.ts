@@ -9,7 +9,7 @@ import type {
   SystemSpec,
 } from '@/contracts/system';
 import type { TransitState } from '@/contracts/transit';
-import { C_SU, SHIP_RADIUS_SU, TICK_HZ } from '@/contracts/units';
+import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
 import { atan2, clamp, lerp, PI, sinh, tan, tanh } from '@/core';
 import { transitSim } from '@/sim/transit';
 import { aimBody, type Draft, laneTime, parEntryW, TABLES } from './kit';
@@ -30,11 +30,8 @@ const TUNING = {
   /** And without a host: this share of the outer lane's offset. */
   bareLine: 0.9,
   ccwChance: 0.65,
-  portTries: 5,
   /** Longest flight simulated here, in ticks. */
   maxTicks: 40_000,
-  /** Rounding allowance when matching an orbit to a lane, su. */
-  passSlack: 0.5,
   /** Softening length of a gravity well in horizon radii: too short to notice outside the horizon. */
   softShare: 0.1,
 };
@@ -143,59 +140,8 @@ export function beginnerGain(p: GenParams): number {
   const room = (run.maxW - parEntryW(p)) / par.aceFactor;
   return par.simpleFactor * Math.min(p.dwPar * p.node.boostFactor, room);
 }
-/** Timing error of a careful beginner, in ticks. */
-export const beginnerJitter = (p: GenParams): number =>
-  Math.ceil((p.balance.par.simpleJitterMs / 1000) * TICK_HZ);
-
-/**
- * Whether the port lane forgives a beginner's swing at par, and leaves a ship unharmed without input, shells
- * and their shove included. The lane check for all entry speeds follows in checkSystem.
- */
-export const openPort = (spec: SystemSpec, p: GenParams): boolean =>
-  plainRun(spec, p, 0, true).outcome === 'exited' && plainRun(spec, p, 0, false).damageTaken === 0;
-
-/**
- * Draws a system again, a few times at most, until its port lane is the safe one and a beginner's swing
- * from there does not end in a crash. That lane is the default: systems that turn counter-clockwise send
- * their planets head-on at the ships in it.
- */
-export function withOpenPort(rng: Rng, p: GenParams, draw: (rng: Rng) => SystemSpec): SystemSpec {
-  let spec = draw(rng.fork(0));
-  for (let i = 1; i < TUNING.portTries && !openPort(spec, p); i++) {
-    spec = draw(rng.fork(i));
-  }
-  return spec;
-}
-
 /** Sense of the orbits. Most systems turn so that the port lane, the default one, meets bodies head-on. */
 export const pickDir = (rng: Rng): 1 | -1 => (rng.chance(TUNING.ccwChance) ? 1 : -1);
-
-/**
- * Moves the orbit nearest to the outer lanes until ships in them can catch its planet, as far as the
- * neighbouring rings allow. `orbits` and `rings` run inside out.
- */
-export function shiftToLane(d: Draft, orbits: number[], rings: readonly number[], o: ShiftOpts) {
-  const lane = laneOffset(d);
-  let best = { i: -1, a: 0, move: Number.POSITIVE_INFINITY };
-  orbits.forEach((a, i) => {
-    const ring = rings[i]!;
-    const lo = (i > 0 ? orbits[i - 1]! + rings[i - 1]! : o.inner) + o.minGap + ring;
-    const hi =
-      i + 1 < orbits.length ? orbits[i + 1]! - rings[i + 1]! - o.minGap - ring : o.outer - ring;
-    const wanted = clamp(a, lane + o.reach[0] * ring, lane + o.reach[1] * ring);
-    const reached = clamp(wanted, lo, hi);
-    if (Math.abs(reached - wanted) > TUNING.passSlack) return;
-    if (Math.abs(reached - a) < best.move) best = { i, a: reached, move: Math.abs(reached - a) };
-  });
-  if (best.i >= 0) orbits[best.i] = best.a;
-}
-interface ShiftOpts {
-  /** Where the orbit should end up: distance outside the lane, in anchor rings. */
-  reach: Range;
-  inner: number;
-  outer: number;
-  minGap: number;
-}
 
 /** Side of the stage (+1 east, -1 west) where bodies run coreward. */
 export const risingSide = (d: Draft): 1 | -1 => d.dir;
