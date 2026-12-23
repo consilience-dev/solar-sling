@@ -1,0 +1,35 @@
+precision highp float;
+
+uniform vec3 uToMiddle;
+uniform float uPixel;
+
+#include <relativity>
+#include <world_air>
+
+in vec3 vRay;
+in float vDoppler;
+out vec4 outColor;
+
+// The air beyond the edge of the ground, seen against the sky.
+void main() {
+  vec3 ray = normalize(vRay);
+  float middle = dot(uToMiddle, ray);
+  vec3 off = ray * middle - uToMiddle;
+  float b = length(off);
+  float pixel = middle * uPixel;
+  float cover = clamp((1.0 - b) / pixel + 0.5, 0.0, 1.0);
+  float height = max(b - 1.0, 0.0);
+  // From far away the air is thinner than a pixel. It then spreads over one and keeps its light.
+  float thick = sqrt(uAir.y * uAir.y + 0.5 * pixel * pixel);
+  float edge = AIR_TOP * thick;
+  float air = uAir.x * sqrt(6.2832 / uAir.y) * exp(-height / thick) * uAir.y / thick;
+  float haze = AIR_HAZE * exp(-height / (AIR_TOP * 0.28 * thick));
+  float fade = 1.0 - smoothstep(0.5 * edge, edge, height);
+  vec3 n = off / b;
+  float high = dot(n, uSunDir);
+  float small = min(1.0, 3.1416 / (pixel * pixel));
+  vec3 color = waGlow(-ray, high) * uAirColor * (1.0 - exp(-air) + haze) * AIR_LIGHT * fade * small;
+  if (uRelBeta > 0.0) color = relSurface(color, 5800.0, vDoppler);
+  float veil = (1.0 - exp(-air)) * 0.7 * fade * small;
+  outColor = vec4(color, veil) * (1.0 - cover);
+}

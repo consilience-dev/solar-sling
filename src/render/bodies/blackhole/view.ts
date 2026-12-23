@@ -1,8 +1,11 @@
 import {
   AddEquation,
+  type BufferGeometry,
   type Camera,
   Color,
+  type CubeTexture,
   CustomBlending,
+  DoubleSide,
   GLSL3,
   Group,
   type IUniform,
@@ -54,10 +57,23 @@ export interface BlackHoleView extends BodyView {
   setLensDepth(depth: number | null): void;
 }
 
+/** For a hole that is flown past closely, in perspective: one version at every distance, drawn all round the observer. */
+export interface NearHole {
+  /** Rays to draw it on: x from the middle (0) to the edge (1), y the angle round it. */
+  cap: BufferGeometry;
+  /** What lies behind everything, as this frame shows it, and the sky at rest for light from outside the frame. */
+  frame(): Texture;
+  sky(): CubeTexture | null;
+  /** Seconds for one turn of the gas at the horizon radius. */
+  orbitSeconds: number;
+}
+
 /** Lengths are in horizon radii unless noted. */
 const TUNING = {
   /** Light-path steps, and gas samples per step in the thick flow. */
   steps: { low: 10, medium: 16, high: 24, ultra: 32 } satisfies Record<QualityTier, number>,
+  /** From near by a kink between two steps is as wide as the ship. */
+  nearSteps: { low: 20, medium: 28, high: 40, ultra: 48 } satisfies Record<QualityTier, number>,
   thickSamples: { low: 2, medium: 2, high: 2, ultra: 3 } satisfies Record<QualityTier, number>,
   /** Half size of the picture, and the least room it leaves around the disc. */
   extent: 14,
@@ -66,6 +82,8 @@ const TUNING = {
   lod: { fromPx: 48, toPx: 56 },
   /** Fine enough that aberration can curve the picture's outline. */
   segments: 24,
+  /** Light from behind the observer starts to bend between these distances, in half sizes of the picture. */
+  surround: [0.6, 1] as const,
   /** The stage backdrop is only a painting, so its depth is chosen to give a good Einstein ring. */
   mapDepth: 16,
   farDepth: 1e5,
@@ -114,6 +132,8 @@ const TUNING = {
   maxOthers: 3,
   /** Skies draw at -1000 to -900 in the opaque queue, bodies and ships at 0. */
   skyDoneOrder: -500,
+  /** A hole that is flown past comes after the sky, and before all that floats in front of it. */
+  nearOrder: -600,
 };
 
 interface Shared {
@@ -246,6 +266,7 @@ export const createBlackHoleView = (
   body: BodySpec,
   visual: BlackHoleVisual,
   ctx: RenderContext,
+  near?: NearHole,
 ): BlackHoleView => {
   // Transit never sets these up, and without them the gas would be black.
   if (!ctx.shared.uBlackbodyLUT.value) installRelativityLUTs(ctx.shared);
@@ -259,6 +280,7 @@ export const createBlackHoleView = (
   const extent = Math.max(TUNING.extent, outer * TUNING.extentPerDisc);
   const rng = makeRng(derive(visual.seed, 'blackhole'));
   const { ring, swirl, jet } = TUNING;
+  const orbitSeconds = near?.orbitSeconds ?? TUNING.orbitSeconds;
 
   const center = new Vector3();
   const scale = { value: body.radius };
@@ -278,8 +300,8 @@ export const createBlackHoleView = (
     uSwirl: { value: swirl.gain * spin },
     uSwirlColor: { value: swirl.color },
     uClock: { value: 0 },
-    uTurnover: { value: TUNING.turnoverSeconds },
-    uOrbitRate: { value: (2 * Math.PI) / TUNING.orbitSeconds },
+    uTurnover: { value: (TUNING.turnoverSeconds * orbitSeconds) / TUNING.orbitSeconds },
+    uOrbitRate: { value: (2 * Math.PI) / orbitSeconds },
     uSeedShift: { value: new Vector2(rng.float(), rng.float()) },
     uFootprint: { value: 0.01 },
     uGas: { value: shared.gas },
@@ -304,13 +326,16 @@ export const createBlackHoleView = (
     uCube: { value: null },
     uDepth: { value: TUNING.farDepth },
     uOthers: { value: Array.from({ length: TUNING.maxOthers }, () => new Vector4()) },
+    uAcross: { value: 1 },
+    uSurround: { value: new Vector2() },
     uFieldSeed: { value: rng.range(0, TUNING.fieldSeedRange) },
   };
 
   let tier: QualityTier = ctx.quality.tier;
   const defines = (): Record<string, number> => ({
-    STEPS: TUNING.steps[tier],
+    STEPS: near ? TUNING.nearSteps[tier] : TUNING.steps[tier],
     OTHERS: TUNING.maxOthers,
+    ...(near && { NEAR: 1 }),
     ...(puff > 0 ? { THICK: 1, SUBSTEPS: TUNING.thickSamples[tier] } : {}),
   });
   const blending = {
@@ -329,13 +354,19 @@ export const createBlackHoleView = (
     vertexShader: ctx.glsl(holeVert),
     fragmentShader: ctx.glsl(holeFrag),
   });
-  const hole = new Mesh(shared.quad, material);
+  const hole = new Mesh<BufferGeometry, ShaderMaterial>(near?.cap ?? shared.quad, material);
+  if (near) {
+    material.side = DoubleSide;
+    material.depthWrite = true;
+    hole.renderOrder = TUNING.nearOrder;
+  }
   hole.frustumCulled = false;
 
   const object = new Group();
   object.name = 'black-hole';
   const probe = skyProbe(shared);
-  object.add(hole, probe);
+  object.add(hole);
+  if (!near) object.add(probe);
 
   let jets: Mesh<PlaneGeometry, ShaderMaterial> | null = null;
   const axis = new Vector3(0, 0, 1);
@@ -386,6 +417,12 @@ export const createBlackHoleView = (
     // Shadows and other passes may use a different camera than update() saw.
     toScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     findOthers(scene);
+    if (near) {
+      set('uSource', 1);
+      set('uScreen', near.frame());
+      set('uCube', near.sky());
+      return;
+    }
     if (source.tex) {
       set('uKeepNow', false);
       set('uSource', source.kind === 'cube' ? 2 : 1);
@@ -441,7 +478,19 @@ export const createBlackHoleView = (
       const px = pixelsPerHorizon(camera, center, scale.value, height);
       const { fromPx, toPx } = TUNING.lod;
       set('uFootprint', 1 / Math.max(px, 1e-3));
-      set('uDetail', smoothstep(fromPx, toPx, 2 * SHADOW_RADIUS * px));
+      set('uDetail', near ? 1 : smoothstep(fromPx, toPx, 2 * SHADOW_RADIUS * px));
+      if (near) {
+        const e = camera.matrixWorld.elements;
+        const far =
+          Math.hypot(e[12]! - center.x, e[13]! - center.y, e[14]! - center.z) /
+          (extent * scale.value);
+        set('uAcross', far > 1 ? Math.asin(1 / far) : Math.PI);
+        const { fov } = camera as PerspectiveCamera;
+        (uniforms.uSurround!.value as Vector2).set(
+          1 - smoothstep(...TUNING.surround, far),
+          (2 * Math.tan((fov * Math.PI) / 360)) / height,
+        );
+      }
       gasUniforms.uClock!.value = frame.time;
       if (jets) {
         jets.visible = frame.modeBlend > 0.01;

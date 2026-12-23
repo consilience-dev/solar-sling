@@ -1,4 +1,6 @@
 import { type PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { floorShare, GravityUp } from '../worlds/gravity-up';
+import type { Floor } from './landmark-world';
 import type { FlightPose } from './pose';
 
 /** `ring` looks at the locked ring, like Rocket League's ball cam. `free` looks along the ship. */
@@ -89,6 +91,11 @@ const TUNING = {
   },
   /** The axis of the galaxy's disc in the world, and how fast its band comes level, 1/s. */
   galaxy: { axis: new Vector3(0, 1, 0), settle: 8 },
+  /**
+   * Near a world that is down the view looks this much further down at it, rad, and the camera keeps this far off its
+   * ground, cu. After the world, the galaxy takes over again once the view is level with it to this angle, rad.
+   */
+  floor: { down: (8 * Math.PI) / 180, clear: 2, level: 0.02 },
   look: {
     /** Radians per second for each point of swivel speed, and how it slows down at the end, 1/s. */
     perPoint: 0.7,
@@ -112,6 +119,7 @@ const smooth = (x: number) => x * x * (3 - 2 * x);
 const axis = new Vector3();
 const flat = new Vector3();
 const face = new Vector3();
+const away = new Vector3();
 
 /** Turns unit vector `v` toward `goal` by a share of the angle between them. Straight back goes round `up`. */
 function toward(v: Vector3, goal: Vector3, share: number, up: Vector3): Vector3 {
@@ -135,6 +143,11 @@ export class FlightCamera {
   /** The rule of each camera. */
   readonly roof: Record<CameraMode, UpRule> = { ring: 'galaxy', free: 'galaxy' };
   freeLooks: FreeLooks = 'nose';
+  /** A world that may become down, as the ship sees it now. It only counts where the up follows the galaxy. */
+  floor: Floor | null = null;
+  private readonly gravity = new GravityUp();
+  /** The up is the world's, or on its way back from it. */
+  private isGrounded = false;
   private view: CameraMode = 'ring';
   /** The ship's speed as the picture shows it: slow to follow, so that no push is seen in it. */
   private pace = 0;
@@ -185,6 +198,8 @@ export class FlightCamera {
   }
   reset(): void {
     this.started = false;
+    this.isGrounded = false;
+    this.gravity.reset();
     this.turned = 1;
     this.rate = 0;
     this.steady = 1;
@@ -234,7 +249,8 @@ export class FlightCamera {
       .copy(pose.position)
       .addScaledVector(up, values.height * unit)
       .addScaledVector(ahead, -values.distance * unit * farther);
-    const down = (-values.angle * Math.PI) / 180;
+    if (this.floor) this.keepOff(this.floor, pose.position);
+    const down = (-values.angle * Math.PI) / 180 + this.floorDown(pose.position);
     at.copy(camera.position)
       .addScaledVector(ahead, Math.cos(down))
       .addScaledVector(up, -Math.sin(down));
@@ -329,6 +345,7 @@ export class FlightCamera {
       ((isBusy ? 0 : 1) - this.steady) * approach(isBusy ? roof.busyRate : roof.steadyRate, dt);
     const rule = this.roof[this.view];
     if (rule === 'never') return;
+    if (rule === 'galaxy' && this.settleOnFloor(pose, dt)) return;
     const follows = this.upOf(pose, top);
     flat.copy(follows).addScaledVector(sight, -follows.dot(sight));
     if (flat.length() < roof.least) return;
@@ -346,6 +363,45 @@ export class FlightCamera {
       most = Math.PI;
     }
     top.applyAxisAngle(sight, clamp(angle * share, most)).normalize();
+  }
+
+  /** Turns the up toward "away from the world", and later back to the galaxy. False where there is no such world. */
+  private settleOnFloor(pose: FlightPose, dt: number): boolean {
+    const { floor, gravity, top, sight } = this;
+    const share = floor ? floorShare(floor.width) : 0;
+    if (share > 0) this.isGrounded = true;
+    if (!this.isGrounded) return false;
+    if (floor) away.copy(pose.position).sub(floor.middle).normalize();
+    gravity.up.copy(top);
+    const left = gravity.update(sight, away, floor?.width ?? 0, dt);
+    top.copy(gravity.up);
+    if (share === 0 && left < TUNING.floor.level) {
+      this.isGrounded = false;
+      gravity.reset();
+    }
+    return true;
+  }
+
+  /** How much further down the camera looks at the world below it, rad: none while the world is not below. */
+  private floorDown(ship: Vector3): number {
+    if (!this.floor || !this.isGrounded) return 0;
+    away.copy(ship).sub(this.floor.middle).normalize();
+    return TUNING.floor.down * floorShare(this.floor.width) * Math.max(0, away.dot(this.up));
+  }
+
+  /** Shortens the camera's arm where it would end inside the world. The ship itself is always outside. */
+  private keepOff({ middle, radius }: Floor, ship: Vector3): void {
+    const { position } = this.camera;
+    const least = radius + TUNING.floor.clear;
+    if (position.distanceTo(middle) >= least) return;
+    // |out + k arm| = least, for k from 0 at the ship to 1 at the end of the arm.
+    away.copy(ship).sub(middle);
+    axis.copy(position).sub(ship);
+    const a = axis.lengthSq();
+    const b = away.dot(axis);
+    const c = away.lengthSq() - least * least;
+    const k = c <= 0 ? 0 : (-b - Math.sqrt(Math.max(0, b * b - a * c))) / a;
+    position.copy(ship).addScaledVector(axis, Math.min(1, Math.max(0, k)));
   }
 
   /** The right stick: sideways looks left and right, back looks behind, forward tilts the view up. */

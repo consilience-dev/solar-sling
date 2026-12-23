@@ -19,6 +19,8 @@
     "e2e": "node tools/e2e.mjs",
     "proto": "vite --config vite.proto.config.ts",
     "proto:build": "vite build --config vite.proto.config.ts && node tools/check-dist.mjs dist-proto",
+    "worlds": "vite --config vite.worlds.config.ts",
+    "worlds:build": "vite build --config vite.worlds.config.ts && node tools/check-dist.mjs dist-worlds",
     "balance": "tsx tools/balance.ts",
     "certify": "tsx tools/certify.ts",
     "doctor": "bash tools/doctor.sh",

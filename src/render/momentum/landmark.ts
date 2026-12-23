@@ -48,7 +48,7 @@ export interface Landmark {
   rock: number;
 }
 
-const KINDS = ['star', 'moon', 'station', 'wreck'];
+const KINDS = ['star', 'moon', 'station', 'wreck', 'planet', 'hole'];
 
 /** The landmark of a course, if it has one that has a picture of its own. Any other is drawn as the rock it is. */
 export function landmarkOf(leg: momentum.FlightLeg): Landmark | null {
