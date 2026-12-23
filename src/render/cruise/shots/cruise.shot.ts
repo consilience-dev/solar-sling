@@ -192,6 +192,7 @@ export default [
   cruise('start-b030', { beta: 0.3 }),
   cruise('b090', { beta: 0.9, at: [0, 0, 600] }),
   cruise('b099', { beta: 0.99, at: [0, 0, 600] }),
+  cruise('b097', { beta: 0.97, at: [0, 0, 600] }),
   cruise('b0995', { beta: 0.995, at: [0, 0, 600] }),
   cruise('exact', { beta: 0.9, at: [0, 0, 600], exact: true }),
   cruise('rings', { beta: 0.75, at: [10, -28, 4170] }),

@@ -26,6 +26,8 @@ const TUNING = {
   punch: { boost: 11, dodge: 7 },
   /** The app runs the sim faster as the ship speeds up. Limits and easing of the measured rate. */
   maxPace: 4,
+  /** Bloom at rest and near light speed, where the crowd of stars ahead would melt into white. */
+  bloom: { rest: 1, fast: 0.45, fullW: 2.5 },
   paceRate: 5,
   jolt: { damage: 1, bumper: 0.6 },
 };
@@ -180,6 +182,8 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
         ctx.quality.exactBeaming,
       );
       post.aberration = pose.beta;
+      const { rest, fast, fullW } = TUNING.bloom;
+      post.bloom = rest + (fast - rest) * Math.min(1, pose.w / fullW);
       post.lift.lerpColors(lift[0], lift[1], pose.progress);
 
       parts.sky?.update(pose.progress);

@@ -299,6 +299,22 @@ describe('createCruiseView', () => {
     expect(disposed).toBe(1);
   });
 
+  it('turns bloom down toward light speed', async () => {
+    const host = makeHost();
+    const view = createCruiseView(host);
+    const bloomAt = (w: number) => {
+      const s = makeState(w);
+      s.w = w;
+      view.update(s, s, FRAME, []);
+      return host.post.bloom;
+    };
+    await view.load(makeState().leg);
+    expect(bloomAt(0)).toBe(1);
+    expect(bloomAt(2)).toBeLessThan(0.6);
+    expect(bloomAt(3)).toBeCloseTo(0.45);
+    view.dispose();
+  });
+
   it('gives layers its own camera and lets one replace the clouds', async () => {
     let seen: PerspectiveCamera | null = null;
     const remove = registerCruiseLayer((_leg, _ctx, camera) => {
