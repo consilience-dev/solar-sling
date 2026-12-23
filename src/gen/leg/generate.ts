@@ -46,7 +46,7 @@ export const legTier = (map: GalaxyMap, fromNode: number): number =>
  * that is just as fair. Throws for a node without onward routes.
  */
 export function generateLeg(map: GalaxyMap, fromNode: number, ctx: LegContext): LegSpec {
-  const first = ctx.attempt ?? 0;
+  const first = (ctx.attempt ?? 0) * (TUNING.retries + 1);
   for (let i = 0; i <= TUNING.retries; i++) {
     const leg = layOut(map, fromNode, ctx.balance, first + i, false);
     if (leg !== null) return leg;

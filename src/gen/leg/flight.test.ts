@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CruisePolicy } from '@/contracts/bots';
 import { cruise } from '@/sim';
-import { createPilot, fly } from './pilots';
+import { createBlindPilot, fly } from './pilots';
 import { balance, cases, nameOf } from './testing';
 
 /** Hundreds of simulated flights take longer than the default limit on a busy machine. */
@@ -34,9 +34,11 @@ describe('flying the generated legs', () => {
     },
   );
 
-  it('lets a bold pilot win the exotic matter of nearly every leg', { timeout: SLOW }, () => {
+  it('lets a pilot who takes risks win the exotic matter of nearly every leg', {
+    timeout: SLOW,
+  }, () => {
     const won = new Map<string, boolean>();
-    for (const { c, end } of flyAll(() => createPilot('bold'))) {
+    for (const { c, end } of flyAll(() => cruise.createAutopilot({ takesPrizes: true }))) {
       won.set(nameOf(c), won.get(nameOf(c)) || end.collected.exotic > 0);
     }
     const share = [...won.values()].filter(Boolean).length / won.size;
@@ -45,7 +47,7 @@ describe('flying the generated legs', () => {
   });
 
   it('hurts a pilot who only looks at the rings', { timeout: SLOW }, () => {
-    const flights = flyAll(() => createPilot('blind'));
+    const flights = flyAll(createBlindPilot);
     const hurt = flights.filter(({ end }) => end.damageTaken > 0).length / flights.length;
     console.log(`flying blind gets hurt on ${(hurt * 100).toFixed(0)}% of the routes`);
     expect(hurt).toBeGreaterThan(0.9);

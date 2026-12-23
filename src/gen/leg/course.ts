@@ -36,6 +36,17 @@ export interface Landmark {
   routes: number[];
 }
 
+/** Whether a point lies in the ellipsoid that a place fills. */
+export function isInside(
+  { centre, radius, depth }: Omit<Landmark, 'kind' | 'gap' | 'routes'>,
+  p: Vec3,
+) {
+  const x = (p.x - centre.x) / radius;
+  const y = (p.y - centre.y) / radius;
+  const z = (p.z - centre.z) / depth;
+  return x * x + y * y + z * z <= 1;
+}
+
 export const isSolid = (hazard: CruiseHazard): boolean =>
   hazard.kind === 'rogue' || hazard.kind === 'debris';
 
@@ -46,9 +57,8 @@ export function clearanceTo(
   parW: number,
   balance: BalanceConfig,
 ): number {
-  const meeting = positionAt(hazard, meetTime(hazard.z, parW, balance));
   if (!isDrifting(hazard)) return distanceToSegment(gap.a, gap.b, hazard) - hazard.radius;
-  const [from, to] = meetWindow(meeting.z, parW, balance);
+  const [from, to] = meetWindow(hazard, parW, balance);
   const path = [positionAt(hazard, from), positionAt(hazard, to)] as const;
   return segmentDistance(gap.a, gap.b, ...path) - hazard.radius;
 }
@@ -102,6 +112,12 @@ export class Course {
     return true;
   }
 
+  /** Rocks that are inside a place when a par ship gets there. */
+  rocksIn(place: Landmark): number {
+    return this.hazards.filter((h, i) => h.kind === 'debris' && isInside(place, this.meetings[i]!))
+      .length;
+  }
+
   /** Takes back every hazard after the first `count`. */
   dropAfter(count: number): void {
     this.hazards.length = count;
@@ -119,6 +135,12 @@ export class Course {
       (h, i) => isSolid(h) && distance(p, this.meetings[i]!) < h.radius + TUNING.pickupRoom,
     );
     if (isInRock) return false;
+    // Prizes cost a detour, so none may lie in a gap, its own or that of another place.
+    const isPrize = !(kind === 'fuel' && amount === this.balance.cruise.padWispFuel);
+    const isInGap = this.landmarks.some(
+      ({ gap }) => distanceToSegment(gap.a, gap.b, p) < gap.radius,
+    );
+    if (isPrize && isInGap) return false;
     this.pickups.push({ id: this.pickups.length, kind, amount, x, y, z });
     return true;
   }

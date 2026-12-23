@@ -1,7 +1,7 @@
 import type { BalanceConfig } from '@/contracts/balance';
 import type { CruiseHazard, CruisePickup, LegDestination } from '@/contracts/cruise';
 import { hypot } from '@/core/dmath';
-import { meetTime, pacedSpeedAt, positionAt } from './drift';
+import { meetTimeOf, pacedSpeedAt, positionAt } from './drift';
 
 const TUNING = {
   /** A pad, rock or flyby ring at most this far from a direct route is something to do on it, cu. */
@@ -28,19 +28,19 @@ export function longestQuiet(
 ): Quiet {
   const { x, y, rings } = destination;
   const { reach } = TUNING;
+  // Routes run a little sideways too, so they take longer than their length ahead.
+  const slope = Math.sqrt(1 + (x * x + y * y) / (length * length));
   const offRoute = (p: { x: number; y: number; z: number }) =>
     hypot(p.x - (x * p.z) / length, p.y - (y * p.z) / length);
   const beats = [length];
   for (let k = 2; k < rings.length; k += 3) beats.push(rings[k]!);
   for (const p of course.pickups) if (offRoute(p) < reach.pickup) beats.push(p.z);
   for (const h of course.hazards) {
-    const p = positionAt(h, meetTime(h.z, parW, balance));
+    const p = positionAt(h, meetTimeOf(h, parW, balance, slope));
     const edge = h.kind === 'rogue' ? h.flybyRadius : h.radius;
     if (offRoute(p) - edge < reach.hazard) beats.push(p.z);
   }
   beats.sort((a, b) => a - b);
-  // Routes run a little sideways too, so they take longer than their length ahead.
-  const slope = Math.sqrt(1 + (x * x + y * y) / (length * length));
   const speed = pacedSpeedAt(parW, balance) / slope;
   const longest: Quiet = { seconds: 0, from: 0, to: 0 };
   let from = 0;

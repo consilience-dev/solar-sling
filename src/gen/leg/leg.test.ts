@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { BalanceConfig } from '@/contracts/balance';
 import type { CruisePickup, LegSpec } from '@/contracts/cruise';
 import { FIELD } from './build';
-import { isDrifting, positionAt } from './drift';
+import { isDrifting, meetTime, positionAt, speedAt } from './drift';
 import { layOut, problemsOf } from './generate';
 import { generateLeg, legChecks } from './index';
-import { distance, distanceToSegment } from './lines';
+import { distance, distanceToSegment, mix } from './lines';
 import { balance, cases, mapOf, nameOf, quantiles } from './testing';
 
 const spreadOf = (values: number[]): number => Math.max(...values) - Math.min(...values);
@@ -35,7 +35,7 @@ describe('generateLeg', () => {
     for (const { leg } of cases.slice(0, 40)) {
       for (const ch of JSON.stringify(leg)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
     }
-    expect(h >>> 0).toMatchInlineSnapshot(`864161122`);
+    expect(h >>> 0).toMatchInlineSnapshot(`756919467`);
   });
 
   it('passes every rule', () => {
@@ -108,6 +108,55 @@ describe('generateLeg', () => {
     expect(wild.length / calm.length).toBeGreaterThan(1.3);
   });
 
+  it('fills every asteroid field with rocks, on calm legs too', () => {
+    const counts = cases.flatMap(({ leg, w }) =>
+      leg
+        .landmarks!.filter((l) => l.kind === 'asteroids')
+        .map((l) => {
+          const rocks = leg.hazards.filter((h) => h.kind === 'debris');
+          return rocks.filter((h) => {
+            const p = positionAt(h, meetTime(h.z, w, balance));
+            const isBeside = Math.hypot(p.x - l.x, p.y - l.y) < l.radius;
+            return isBeside && p.z > l.gap.az && p.z < l.gap.bz;
+          }).length;
+        }),
+    );
+    expect(Math.min(...counts)).toBeGreaterThanOrEqual(5);
+  });
+
+  it('has one whole snack pod on about half of the legs', () => {
+    const pods = cases.map(({ leg }) => leg.pickups.filter((p) => p.kind === 'snacks'));
+    expect(new Set(pods.flat().map((p) => p.amount))).toEqual(new Set([1]));
+    expect(Math.max(...pods.map((found) => found.length))).toBe(1);
+    const share = pods.flat().length / cases.length;
+    expect(share).toBeGreaterThan(0.4);
+    expect(share).toBeLessThan(0.6);
+  });
+
+  it('keeps gaps open for ships from half to one and a half times par', () => {
+    // Worked out here step by step, apart from the closed form that the generator uses.
+    for (const { leg, w, ...c } of cases.filter((_, i) => i % 4 === 0)) {
+      for (const { gap } of leg.landmarks!) {
+        const a = { x: gap.ax, y: gap.ay, z: gap.az };
+        const b = { x: gap.bx, y: gap.by, z: gap.bz };
+        const start = distance({ x: 0, y: 0, z: 0 }, a);
+        for (const pace of [0.5, 0.75, 1, 1.25, 1.5]) {
+          const speed = speedAt(w * pace, balance);
+          for (let f = 0; f <= 1; f += 0.02) {
+            const t = (start + f * distance(a, b)) / speed;
+            const ship = mix(a, b, f);
+            for (const h of leg.hazards) {
+              const p = positionAt(h, t);
+              if (Math.abs(p.z - ship.z) > h.radius) continue;
+              const room = distanceToSegment(a, b, p) - h.radius;
+              expect(room, `seed ${c.map.seed} node ${c.node}`).toBeGreaterThan(gap.radius - 1e-6);
+            }
+          }
+        }
+      }
+    }
+  });
+
   it('keeps every prize inside a place and out of its safe lane', () => {
     for (const { leg, ...c } of cases) {
       const prizes = leg.pickups.filter((p) => p.amount !== balance.cruise.padWispFuel);
@@ -119,7 +168,8 @@ describe('generateLeg', () => {
           const a = { x: g.ax, y: g.ay, z: g.az };
           return distanceToSegment(a, { x: g.bx, y: g.by, z: g.bz }, p) - g.radius;
         });
-        const nearest = Math.min(...lanes.map(Math.abs));
+        expect(Math.min(...lanes), `seed ${c.map.seed} node ${c.node}`).toBeGreaterThan(0);
+        const nearest = Math.min(...lanes);
         expect(nearest, `seed ${c.map.seed} node ${c.node}`).toBeLessThan(131);
       }
     }

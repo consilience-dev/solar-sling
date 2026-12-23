@@ -5,10 +5,10 @@ import { C_CU } from '@/contracts/units';
 import { cosh, exp, log, tanh } from '@/core/dmath';
 
 const TUNING = {
-  /** Slowest ship that the gaps are kept clear for, as a rapidity below par. */
+  /** Slowest ship that the gaps are kept clear for, as a share of the par rapidity. */
   slowShare: 0.5,
   /** Paths through a leg are at most this much longer than straight ahead. */
-  detour: 1.15,
+  detour: 1.25,
 };
 
 export const speedAt = (w: number, balance: BalanceConfig): number => {
@@ -42,8 +42,17 @@ export function isDrifting(h: CruiseHazard): boolean {
 export const meetTime = (z: number, parW: number, balance: BalanceConfig): number =>
   z / speedAt(parW, balance);
 
-/** First and last time at which ships of all likely speeds reach the plane at `z`, s. */
-export function meetWindow(z: number, parW: number, balance: BalanceConfig): [number, number] {
+/** When a par ship meets a hazard, s. `slope` is the length of its path per cu ahead. */
+export const meetTimeOf = (h: CruiseHazard, parW: number, balance: BalanceConfig, slope = 1) =>
+  h.z / (speedAt(parW, balance) / slope - driftOf(h).z);
+
+/** First and last time at which ships of all likely speeds meet a hazard, s. */
+export function meetWindow(
+  h: CruiseHazard,
+  parW: number,
+  balance: BalanceConfig,
+): [number, number] {
   const slow = speedAt(parW * TUNING.slowShare, balance);
-  return [z / C_CU, (z * TUNING.detour) / slow];
+  const vz = driftOf(h).z;
+  return [(h.z - h.radius) / (C_CU - vz), (h.z + h.radius) / (slow / TUNING.detour - vz)];
 }

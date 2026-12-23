@@ -1,5 +1,5 @@
 import type { BalanceConfig } from '@/contracts/balance';
-import type { LegSpec } from '@/contracts/cruise';
+import type { CruiseHazard, LegSpec } from '@/contracts/cruise';
 import { hypot } from '@/core/dmath';
 import { CROSSING, STAGES } from './build';
 import { clearanceTo, isSolid } from './course';
@@ -11,13 +11,15 @@ type Span = readonly [number, number];
 
 const TUNING = {
   /** Fuel on offer, in fuel at the nominal pad amounts, so tuning the amounts does not break legs. */
-  fuel: { range: [45, 170] as Span, wisp: 2, bloom: 15 },
+  fuel: { range: [35, 115] as Span, wisp: 2, bloom: 15 },
   places: [2, 7] as Span,
   /** Hazards per 1,000 cu. */
-  density: [4.5, 12] as Span,
+  density: [4.5, 15] as Span,
   /** Length of the direct routes at par speed, s on the player's clock. */
   seconds: [22, 28] as Span,
   flybys: 2,
+  /** Greatest distance from a direct route to a flyby ring that counts for it, cu. */
+  flybyReach: 120,
   /** Drifting rocks this near to the exotic matter guard it, cu. At least so many. */
   guard: { reach: 140, least: 2 },
   /** Narrowest gap, in dodge distances. */
@@ -101,6 +103,11 @@ function checkExotic(leg: LegSpec, balance: BalanceConfig, parW: number): string
     (h) => isDrifting(h) && distance(positionAt(h, t), prize) - h.radius < TUNING.guard.reach,
   );
   if (isSafe) return ['the exotic matter lies in a gap'];
+  const isInField = (leg.landmarks ?? []).some(
+    (l) =>
+      hypot(prize.x - l.x, prize.y - l.y) < l.radius && prize.z > l.gap.az && prize.z < l.gap.bz,
+  );
+  if (!isInField) return ['the exotic matter lies outside every place'];
   return guards.length < TUNING.guard.least ? ['the exotic matter is not guarded'] : [];
 }
 
@@ -131,6 +138,8 @@ function checkOffer(leg: LegSpec, balance: BalanceConfig): string[] {
   }
   const { padWispFuel, padBloomFuel } = balance.cruise;
   const { range, wisp, bloom } = TUNING.fuel;
+  const pods = leg.pickups.filter((p) => p.kind === 'snacks');
+  if (pods.length > 1 || pods.some((p) => p.amount !== 1)) problems.push('more than one snack pod');
   let total = 0;
   for (const { kind, amount } of leg.pickups) {
     if (kind !== 'fuel') continue;
@@ -156,12 +165,21 @@ function checkPickups(leg: LegSpec, balance: BalanceConfig, parW: number): strin
   return problems;
 }
 
-function checkHazards({ hazards, length }: LegSpec): string[] {
+/** Whether a direct route runs close enough to a body to swing by. */
+function isBesideRoute(h: Extract<CruiseHazard, { kind: 'rogue' }>, leg: LegSpec): boolean {
+  const f = h.z / leg.length;
+  return leg.destinations.some(
+    (d) => hypot(h.x - d.x * f, h.y - d.y * f) - h.flybyRadius < TUNING.flybyReach,
+  );
+}
+
+function checkHazards(leg: LegSpec): string[] {
+  const { hazards, length } = leg;
   const problems: string[] = [];
   if (!within((hazards.length * 1000) / length, TUNING.density)) {
     problems.push(`${hazards.length} hazards`);
   }
-  const flybys = hazards.filter((h) => h.kind === 'rogue').length;
+  const flybys = hazards.filter((h) => h.kind === 'rogue' && isBesideRoute(h, leg)).length;
   if (flybys < TUNING.flybys) problems.push(`${flybys} flybys`);
   for (const h of hazards) {
     if (h.kind === 'rogue' && !within(h.flybyDw, TUNING.flybyDw)) {

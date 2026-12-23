@@ -4,7 +4,7 @@ import type { CruiseHazard, CruisePickup, LegDestination } from '@/contracts/cru
 import type { RegionId } from '@/contracts/galaxy';
 import type { Vec3 } from '@/contracts/math';
 import { cos, cosh, lerp, sin, TAU } from '@/core/dmath';
-import { Course, type Landmark, type LandmarkKind } from './course';
+import { Course, isInside, type Landmark, type LandmarkKind } from './course';
 import { speedAt } from './drift';
 import { distance, distanceToSegment, mix, offset } from './lines';
 import { longestQuiet, MAX_QUIET } from './rhythm';
@@ -45,10 +45,10 @@ const TUNING = {
   between: 0.6,
   /** Rocks or clouds right on a direct route in each of its places, at tier 0 and tier 1. */
   blockers: {
-    count: [1, 3] as Span,
+    count: [1, 5] as Span,
     /** How far they lie off the route at most, cu. */
-    off: 30,
-    radius: [22, 46] as Span,
+    off: 20,
+    radius: [26, 54] as Span,
   },
   detour: {
     at: [0.2, 0.6] as Span,
@@ -73,29 +73,31 @@ const TUNING = {
     tilt: 0.16,
     /** Gap beyond the place at both ends, cu. */
     lead: 60,
-    wisps: [4, 5] as Span,
+    wisps: [4, 4] as Span,
     /** Part of the gap that is marked. */
     marked: 0.85,
   },
 
   hazards: {
     /** Hazards per 1,000 cu at tier 0 and tier 1. */
-    density: [5.5, 9.9] as Span,
+    density: [5.5, 12.5] as Span,
     jitter: 2,
     /** Share of rocks scattered between the places. */
-    loose: 0.1,
-    looseReach: 900,
+    loose: 0.25,
+    looseReach: 350,
     /** How many hazards each kind of place asks for, relative to the others. */
     share: { nebula: 1.6, asteroids: 4, rogue: 2, wreck: 2, pulsar: 2 } as Record<
       LandmarkKind,
       number
     >,
+    /** Rocks an asteroid field has at the very least at tier 0 and tier 1, or it would not look like one. */
+    fieldRocks: [6, 10] as Span,
   },
   drift: {
     /** Share of all hazards that move, at tier 0 and tier 1. */
     share: [0.2, 0.5] as Span,
     /** cu/s at tier 0. Tier 1 doubles it. */
-    speed: [8, 30] as Span,
+    speed: [14, 40] as Span,
     tierBoost: 1,
     /** Motion along the leg, as a share of the motion across it. */
     along: 0.2,
@@ -103,13 +105,13 @@ const TUNING = {
 
   rock: {
     radius: {
-      nebula: [12, 26],
-      asteroids: [14, 46],
-      rogue: [16, 34],
-      wreck: [14, 40],
-      pulsar: [12, 28],
+      nebula: [16, 32],
+      asteroids: [18, 58],
+      rogue: [20, 42],
+      wreck: [18, 48],
+      pulsar: [16, 34],
     } as Record<LandmarkKind, Span>,
-    looseRadius: [12, 34] as Span,
+    looseRadius: [24, 52] as Span,
     damage: 1,
   },
   cloud: {
@@ -153,25 +155,34 @@ const TUNING = {
   },
   /** Lights that lead from the start into the first gap. */
   opening: { at: [0.028, 0.055, 0.082] },
-  /** What fills the quiet stretches of a route, pads and crossing rocks in turn. */
+  /** What fills the quiet stretches of a route: mostly crossing rocks, now and then pads. */
   filler: {
     off: [30, 130] as Span,
     pads: 2,
+    /** One filler in this many is a pair of pads. */
+    padEvery: 4,
     padStep: 60,
     rockOff: [40, 110] as Span,
     rockRadius: [18, 36] as Span,
     rounds: 24,
   },
-  /** The one piece of exotic matter of a leg, off the gap of a place that a direct route crosses. */
-  exotic: {
+  /** Half of all legs have one snack pod, guarded like the exotic matter. It repairs a hull pip. */
+  snackOdds: 0.5,
+  /**
+   * The two great finds of a leg: its one piece of exotic matter and, on some legs, a snack pod. They lie off
+   * the gap of a place that a direct route crosses.
+   */
+  treasure: {
     amount: 1,
     outsideGap: [50, 130] as Span,
     /** Drifting rocks around it at tier 0 and tier 1, and how far off they are, surface to pickup, cu. */
-    guards: [2, 4] as Span,
+    guards: [2, 5] as Span,
     guardGap: [36, 90] as Span,
-    /** Greatest distance from a direct route that crosses the place, cu. */
-    reach: 400,
-    guardRadius: [18, 32] as Span,
+    /** Steepest way there, and from there back to the rings, sideways per cu ahead. */
+    maxSlope: [0.55, 0.45] as Span,
+    /** Free space to the nearest dust cloud, cu. */
+    cloudRoom: 60,
+    guardRadius: [20, 38] as Span,
     tries: 40,
   },
   /** Rocks in a row, each one dodge from the last: smashing one sets up the next. */
@@ -184,8 +195,7 @@ const TUNING = {
   },
 
   prizes: {
-    maxBlooms: 3,
-    snacks: 1,
+    maxBlooms: 1,
     boost: 1,
     scrap: 5,
     /** How far prizes lie beyond the edge of the gap, cu: out of the lane, in among the rocks, and back. */
@@ -223,8 +233,8 @@ const PRIZES: Record<LandmarkKind, Array<CruisePickup['kind']>> = {
   nebula: ['fuel', 'scrap'],
   asteroids: ['fuel', 'scrap', 'scrap'],
   rogue: ['fuel', 'scrap'],
-  wreck: ['snacks', 'boost', 'scrap'],
-  pulsar: ['fuel', 'snacks'],
+  wreck: ['boost', 'scrap', 'scrap'],
+  pulsar: ['fuel', 'scrap'],
 };
 
 /**
@@ -247,6 +257,8 @@ class Builder {
   private readonly wantedHazards: number;
   private movers: number;
   private blooms = 0;
+  /** Finds that clouds keep away from. */
+  private readonly treasures: Array<{ p: Vec3; room: number }> = [];
   private readonly kinds: LandmarkKind[] = [];
 
   constructor(
@@ -272,9 +284,12 @@ class Builder {
     this.placeOpenings();
     for (const place of course.landmarks) if (!this.placeCore(place) && !relaxed) return null;
     if (!this.placeFlybys() && !relaxed) return null;
-    if (!this.placeExotic() && !relaxed) return null;
+    if (!this.placeTreasure('exotic') && !relaxed) return null;
+    // A leg where the pod does not fit goes without, like the half that never gets one.
+    if (this.rng.chance(TUNING.snackOdds)) this.placeTreasure('snacks');
     for (const place of course.landmarks) this.blockRoutes(place);
     for (const place of course.landmarks) this.placePrizes(place);
+    for (const place of course.landmarks) if (place.kind === 'asteroids') this.seedField(place);
     this.placeChain();
     this.fillQuiet();
     this.fillPlaces();
@@ -497,6 +512,12 @@ class Builder {
     return true;
   }
 
+  private tryCloud(p: Vec3): boolean {
+    const cloud = this.cloud(p);
+    const isFree = this.treasures.every((t) => distance(t.p, p) > cloud.radius + t.room);
+    return isFree && this.course.tryHazard(cloud);
+  }
+
   private cloud(p: Vec3): CruiseHazard {
     const { radius: size, heat, dragDw } = TUNING.cloud;
     const { parW, region } = this.plan;
@@ -533,7 +554,7 @@ class Builder {
 
   /** Whoever flies straight at the target instead of looking for the gap meets these. */
   private blockRoutes(place: Landmark): void {
-    const { rng, course, destinations, length, plan } = this;
+    const { rng, destinations, length, plan } = this;
     const { count, off, radius } = TUNING.blockers;
     for (const route of place.routes) {
       for (let i = Math.round(lerp(...count, plan.tier)); i > 0; i--) {
@@ -541,12 +562,21 @@ class Builder {
           const z = place.centre.z + place.depth * rng.range(-0.9, 0.9);
           const line = this.onRoute(destinations[route]!, z / length);
           const p = offset(line, rng.range(0, off), rng.range(0, TAU));
-          if (place.kind === 'nebula' && rng.chance(TUNING.cloud.share)) {
-            return course.tryHazard(this.cloud(p));
+          // One cloud alone does no harm, so the first is always a rock.
+          if (i > 1 && place.kind === 'nebula' && rng.chance(TUNING.cloud.share)) {
+            return this.tryCloud(p);
           }
           return this.tryRock(p, this.span(radius));
         });
       }
+    }
+  }
+
+  /** Crossing rocks would use up what a calm leg has left, so its rock fields are brought up to the least first. */
+  private seedField(place: Landmark): void {
+    const least = Math.round(lerp(...TUNING.hazards.fieldRocks, this.plan.tier));
+    for (let i = least - this.course.rocksIn(place); i > 0; i--) {
+      this.attempt(() => this.tryRock(this.inside(place), this.span(TUNING.rock.radius.asteroids)));
     }
   }
 
@@ -590,21 +620,32 @@ class Builder {
     return true;
   }
 
-  /** The best find of the leg, among more drifting rocks than anything else. */
-  private placeExotic(): boolean {
+  /** Whether a ship on one of `routes` can turn toward `p` and still make its rings. */
+  private isWithinReach(p: Vec3, routes: readonly number[]): boolean {
+    const [there, back] = TUNING.treasure.maxSlope;
+    if (distance(p, { x: 0, y: 0, z: p.z }) > p.z * there) return false;
+    return routes.some((i) => {
+      const [x, y, z] = this.destinations[i]!.rings as [number, number, number];
+      return distance(p, { x, y, z: p.z }) < (z - p.z) * back;
+    });
+  }
+
+  /** Puts a great find into a field, off its gap and among drifting rocks. */
+  private placeTreasure(kind: 'exotic' | 'snacks'): boolean {
     const { rng, course } = this;
-    const { amount, outsideGap, guards, guardGap, guardRadius, reach: most, tries } = TUNING.exotic;
+    const { amount, outsideGap, guards, guardGap, guardRadius, cloudRoom, tries } = TUNING.treasure;
     const wanted = Math.round(lerp(...guards, this.plan.tier));
     const onRoutes = course.landmarks.filter((l) => l.routes.length > 0);
+    if (onRoutes.length === 0) return false;
     for (let i = 0; i < tries; i++) {
-      const { gap, routes } = rng.pick(onRoutes);
+      const place = rng.pick(onRoutes);
+      const { gap, routes } = place;
       const middle = mix(gap.a, gap.b, this.span(TUNING.prizes.along));
       const p = offset(middle, gap.radius + this.span(outsideGap), rng.range(0, TAU));
-      const isInReach = routes.some(
-        (r) => distance(this.onRoute(this.destinations[r]!, p.z / this.length), p) < most,
-      );
-      if (!isInReach || !course.tryPickup('exotic', amount, p)) continue;
+      if (!isInside(place, p) || !this.isWithinReach(p, routes)) continue;
+      if (!course.tryPickup(kind, amount, p)) continue;
       const before = course.hazards.length;
+      const { movers } = this;
       let placed = 0;
       for (let k = 0; k < wanted; k++) {
         const isPlaced = this.attempt(() => {
@@ -616,9 +657,13 @@ class Builder {
         });
         if (isPlaced) placed += 1;
       }
-      if (placed === wanted) return true;
+      if (placed === wanted) {
+        this.treasures.push({ p, room: cloudRoom });
+        return true;
+      }
       course.dropAfter(before);
       course.dropLastPickup();
+      this.movers = movers;
     }
     return false;
   }
@@ -626,8 +671,8 @@ class Builder {
   /** Puts something to do into every stretch of a direct route that has nothing for too long. */
   private fillQuiet(): void {
     const { rng, course, destinations, plan, balance, length } = this;
-    const { off, pads, padStep, rockOff, rockRadius, rounds } = TUNING.filler;
-    let wantsRock = false;
+    const { off, pads, padStep, rockOff, rockRadius, rounds, padEvery } = TUNING.filler;
+    let turn = 0;
     for (const d of destinations) {
       for (let i = 0; i < rounds; i++) {
         const quiet = longestQuiet(d, course, plan.parW, length, balance);
@@ -636,7 +681,8 @@ class Builder {
         const z = lerp(quiet.from, quiet.to, rng.range(0.35, 0.65));
         const line = this.onRoute(d, z / length);
         const angle = rng.range(0, TAU);
-        if (wantsRock) {
+        turn += 1;
+        if (turn % padEvery !== 0) {
           const radius = this.span(rockRadius);
           this.tryRock(offset(line, radius + this.span(rockOff), angle), radius);
         } else {
@@ -646,7 +692,6 @@ class Builder {
             course.tryPickup('fuel', balance.cruise.padWispFuel, p);
           }
         }
-        wantsRock = !wantsRock;
       }
     }
   }
@@ -661,9 +706,7 @@ class Builder {
     for (const [i, kind] of kinds.entries()) {
       if (kind === 'fuel' && ++this.blooms > TUNING.prizes.maxBlooms) continue;
       const amount =
-        kind === 'fuel'
-          ? balance.cruise.padBloomFuel
-          : TUNING.prizes[kind as 'snacks' | 'boost' | 'scrap'];
+        kind === 'fuel' ? balance.cruise.padBloomFuel : TUNING.prizes[kind as 'boost' | 'scrap'];
       let at: Vec3 | null = null;
       const placed = this.attempt(() => {
         const f = lerp(first, last, (i + rng.range(0, 1)) / kinds.length);
@@ -678,7 +721,7 @@ class Builder {
       const prize: Vec3 = at;
       this.attempt(() => {
         if (place.kind === 'nebula')
-          return course.tryHazard(this.cloud(offset(prize, rng.range(0, 40), rng.range(0, TAU))));
+          return this.tryCloud(offset(prize, rng.range(0, 40), rng.range(0, TAU)));
         const radius = this.span(guardRadius);
         const reach = radius + this.span(guardGap);
         // Beside the prize or in front of it, never behind it where nobody would notice.
@@ -716,7 +759,7 @@ class Builder {
     const { share, loose } = TUNING.hazards;
     const weights = course.landmarks.map((l) => share[l.kind]);
     const sum = weights.reduce((a, b) => a + b, 0);
-    const odds = [...weights, (loose * sum) / (1 - loose)];
+    const odds = [...weights, sum > 0 ? (loose * sum) / (1 - loose) : 1];
     // Bounded, because a small place can be full before the count is reached.
     for (let i = 0; i < wantedHazards * 4 && course.hazards.length < wantedHazards; i++) {
       const place = course.landmarks[rng.weighted(odds)];
@@ -728,7 +771,7 @@ class Builder {
         }
         const p = this.inside(place);
         if (place.kind === 'nebula' && rng.chance(TUNING.cloud.share)) {
-          return course.tryHazard(this.cloud(p));
+          return this.tryCloud(p);
         }
         return this.tryRock(p, this.span(TUNING.rock.radius[place.kind]));
       });
