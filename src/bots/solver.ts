@@ -36,6 +36,8 @@ const TUNING = {
   aceBudget: 8_000_000,
   /** Share of par that a beginner's swings must bring, however strong the boosts are. */
   leastFromSwings: 0.1,
+  /** `transit.windKeep` when the balance names none. */
+  windKeep: [1, 0.6, 0.3, 0] as const,
   /** Least time for an ace plan, in times it takes to coast through the middle. */
   crossings: 1.6,
   /** Sim ticks between two pauses, about 1 ms. */
@@ -95,10 +97,11 @@ interface Start {
 
 /**
  * What a careful beginner must earn from swings alone for bronze. The boosts, which are full on entering a
- * system, bring the rest. `target` is par times the node's boost factor.
+ * system, bring the rest: as much of them as an ok release keeps. `target` is par times the node's boost factor.
  */
 export function beginnerNeed(balance: BalanceConfig, stats: ShipStats, target: number): number {
-  const boosts = stats.maxBoost * stats.boostDw;
+  const [, , kept] = balance.transit.windKeep ?? TUNING.windKeep;
+  const boosts = kept * stats.maxBoost * stats.boostDw;
   return Math.max(balance.medals.bronze * target - boosts, TUNING.leastFromSwings * target);
 }
 
