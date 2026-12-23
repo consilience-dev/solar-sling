@@ -303,7 +303,8 @@ describe('unlocks', () => {
 
   it('gives a paint for each milestone', () => {
     const { run } = midRun();
-    const earned = (r: RunState) => PAINTS.filter((p) => p.isEarned(r)).map((p) => p.id);
+    const earned = (r: RunState, trip: 'short' | 'snack' = 'snack') =>
+      PAINTS.filter((p) => p.isEarned(r, trip)).map((p) => p.id);
     expect(earned(run)).toEqual(['classic']);
     for (const [difficulty, paint] of [
       ['appetizer', 'mint'],
@@ -315,6 +316,9 @@ describe('unlocks', () => {
         'mustard',
         paint,
       ]);
+    const spicy = ended({ ...run, config: { ...CONFIG, difficulty: 'spicy' } });
+    expect(earned(spicy, 'short')).toEqual(['classic', 'mustard']);
+    expect(earned(ended(run), 'short')).toContain('pickle');
     expect(earned({ ...run, history: [stage({ wOut: 0.61 })] })).toContain('chrome');
     expect(earned({ ...run, history: [stage({ wOut: 0.61, damageTaken: 1 })] })).toEqual([
       'classic',

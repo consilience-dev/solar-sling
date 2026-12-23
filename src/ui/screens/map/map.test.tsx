@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { type Mounted, mountForTest } from '../../test-utils';
@@ -272,4 +273,23 @@ it('writes the names of regions clear of the systems', async () => {
   ui.unmount();
   await open('map-final');
   expect(ui.text('.map-headline')).toBe('The Diner');
+});
+
+it('lets messages pass in front of the cards, at a place of their own', async () => {
+  const css = readFileSync('src/ui/screens/map/map.css', 'utf8');
+  const layer = (selector: string) => {
+    const rule = css.slice(css.indexOf(`\n${selector} {`)).split('}')[0]!;
+    return Number(rule.match(/z-index: (\d+)/)?.[1] ?? 0);
+  };
+  const lane = '.side-lane[data-mode="map"] .toasts';
+  expect(layer(lane)).toBeGreaterThan(layer('.map-choice.is-selected'));
+  await open('map-choice');
+  expect(ui.root.querySelector(lane)).not.toBeNull();
+  // The style sheet finds the messages of the simple view by this path.
+  const place = '.map--simple ~ .side-lane .toasts';
+  expect(css).toContain(`${place} {`);
+  expect(ui.root.querySelector(place)).not.toBeNull();
+  await ui.press('KeyM');
+  expect(ui.root.querySelector(place)).toBeNull();
+  await ui.press('KeyM');
 });

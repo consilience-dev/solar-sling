@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { run as runLogic } from '@/sim';
-import { bests } from '@/ui/screens/ending/state';
+import { bests, missesSpicyPaint } from '@/ui/screens/ending/state';
 import { runActions } from './game';
 import { generatedContent } from './generated';
 import { Progress } from './meta';
@@ -85,4 +85,21 @@ it('suggests the short run until the Diner is reached', () => {
   expect(game.session.run.status).toBe('won');
   expect(progress.suggestedTrip.peek()).toBe('snack');
   expect(tab(web).progress.suggestedTrip.peek()).toBe('snack');
+});
+
+it('keeps the paint of Extra Spicy for a longer run, and says so once it was missed', () => {
+  const end = (options: Parameters<ReturnType<typeof tab>['startRun']>[0]) => {
+    const { game, progress, startRun } = tab();
+    startRun(options);
+    Object.assign(game.session.run, { status: 'won', phase: 'ended' });
+    game.followRun();
+    return { paints: progress.profile.peek().paints, isMissed: missesSpicyPaint.value };
+  };
+  const short = end({ ...SHORT, difficulty: 'spicy' });
+  expect(short.paints).not.toContain('chili');
+  expect(short.isMissed).toBe(true);
+  const snack = end({ ...SHORT, difficulty: 'spicy', length: 'snack' });
+  expect(snack.paints).toContain('chili');
+  expect(snack.isMissed).toBe(false);
+  expect(end(SHORT)).toMatchObject({ isMissed: false });
 });

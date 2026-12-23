@@ -12,7 +12,7 @@ import { lessonOf } from './lesson';
 import { ENDING_PREVIEWS, endRun } from './mock';
 import { scoreLines } from './score';
 import { shareText } from './share';
-import { isTowed } from './state';
+import { isTowed, missesSpicyPaint } from './state';
 import { ARRIVAL, TABLES, TOWED } from './text';
 
 const STATUSES: ReadonlyArray<Exclude<RunStatus, 'active'>> = [
@@ -132,6 +132,16 @@ describe('the ending screen', () => {
       expect(start.mock.calls[0]![0]).toMatchObject({ length, seed });
     },
   );
+
+  it('says what the paint of Extra Spicy takes, when a short run has missed it', async () => {
+    await open('won', 6);
+    expect(ui.root.textContent).not.toContain('Extra Spicy paint');
+    await act(() => {
+      missesSpicyPaint.value = true;
+    });
+    expect(ui.root.textContent).toContain('Extra Spicy paint: finish a Snack Run');
+    missesSpicyPaint.value = false;
+  });
 
   it('goes back to the title once', async () => {
     await open('starved', 4);

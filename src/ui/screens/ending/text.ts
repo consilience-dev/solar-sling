@@ -81,6 +81,7 @@ export const TEXT = {
     win: 'Made it to the diner',
     snacks: 'Snacks left over',
   },
+  spicyPaint: 'Extra Spicy paint: finish a Snack Run.',
   best: 'Best so far',
   newBest: 'New best!',
   daily: 'Daily run, {date}',

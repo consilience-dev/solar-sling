@@ -1,6 +1,6 @@
 import { derive, makeRng } from '@/core';
 import { run as runLogic } from '@/sim';
-import { bests, seat } from '@/ui/screens/ending/state';
+import { bests, missesSpicyPaint, seat } from '@/ui/screens/ending/state';
 import { EMPTY_HUD, menuHud } from '../hud';
 import type { GameContext, Mode } from '../types';
 
@@ -134,6 +134,7 @@ export const endingMode = (game: GameContext): Mode => ({
     game.deps.tally.publish();
     // The records from before this run, so the ending can say that they fell.
     bests.value = progress?.bestsFor(run) ?? { score: null, daily: null };
+    missesSpicyPaint.value = progress?.missesSpicyPaint(run) ?? false;
     progress?.end(run, map);
     seat.value = run.status === 'won' ? runLogic.tableFor(run, map, game.session.balance) : null;
     game.publish();
