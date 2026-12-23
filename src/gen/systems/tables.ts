@@ -110,8 +110,10 @@ export const TABLES = {
     station: { ringFloor: 24, ringPerRadius: 0, minPerRadius: 0, minGap: 2 },
   },
 
-  /** Heat zone outer edge in body radii, and heat per second at the surface. */
-  /** Heat zones of dwarf stars end inside their rings, so a ship can hold on without burning. */
+  /**
+   * Heat zone outer edge in body radii, and heat per second at the surface. The zones of dwarf stars end
+   * inside their rings, so a ship can hold on without burning.
+   */
   heat: {
     redDwarf: { extent: 1.8, rate: 0.7 },
     dwarf: { extent: 1.95, rate: 0.85 },
