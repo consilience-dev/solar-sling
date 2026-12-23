@@ -19,6 +19,7 @@ export interface Bindings {
   };
 }
 
+/** One layout for both modes: Space is the main action (anchor, dodge) and Shift boosts. */
 export const DEFAULT_BINDINGS: Bindings = {
   transit: {
     anchor: ['Space'],
@@ -33,8 +34,8 @@ export const DEFAULT_BINDINGS: Bindings = {
     right: ['KeyD', 'ArrowRight'],
     up: ['KeyW', 'ArrowUp'],
     down: ['KeyS', 'ArrowDown'],
-    boost: ['Space'],
-    dodge: ['ShiftLeft', 'ShiftRight'],
+    boost: ['ShiftLeft', 'ShiftRight'],
+    dodge: ['Space'],
     targetCam: ['KeyC'],
   },
 };

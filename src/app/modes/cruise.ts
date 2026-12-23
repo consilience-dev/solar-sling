@@ -36,7 +36,7 @@ export class CruiseMode implements Mode {
     const { run, map } = session;
     const leg = deps.content.leg(map, run.nodeId);
     const balance = runLogic.stageBalance(run, map, deps.balance);
-    const { start, towed } = runLogic.beginCruise(run, map, balance);
+    const { start, towed } = runLogic.beginCruise(run, map, balance, leg);
     this.stage.reset();
     if (run.status !== 'active') {
       // The tow ate the last of the snacks.

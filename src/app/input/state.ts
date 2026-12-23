@@ -53,6 +53,8 @@ export class InputState {
   private readonly tapped = new Set<string>();
   private primary = false;
   private primaryTapped = false;
+  /** Like `primaryTapped`, but only for the mouse. */
+  private clickTapped = false;
   private secondTapped = false;
   private secondary = false;
   private secondaryTapped = false;
@@ -91,6 +93,7 @@ export class InputState {
   pointer(isDown: boolean, touch: boolean): void {
     this.primary = isDown;
     if (isDown) this.primaryTapped = true;
+    if (isDown && !touch) this.clickTapped = true;
     this.touching = isDown && touch;
     this.dragX = 0;
     this.dragY = 0;
@@ -121,6 +124,7 @@ export class InputState {
     const pressed = this.tapped.size > 0 || this.primaryTapped || this.padTapped.size > 0;
     this.tapped.clear();
     this.primaryTapped = false;
+    this.clickTapped = false;
     this.padTapped.clear();
     return pressed;
   }
@@ -183,13 +187,7 @@ export class InputState {
     const keys = this.bindings.transit;
     out.anchor = this.held(keys.anchor) || this.primary || this.primaryTapped || this.button(PAD.a);
     out.steer = this.axis(keys.left, keys.right) || this.stick(0);
-    out.boost =
-      this.held(keys.boost) ||
-      this.secondTapped ||
-      this.secondary ||
-      this.secondaryTapped ||
-      this.button(PAD.x) ||
-      this.button(PAD.rightTrigger);
+    out.boost = this.boosts(keys.boost);
     out.reel = this.reel();
     this.endTick();
   }
@@ -212,10 +210,11 @@ export class InputState {
     const keys = this.bindings.cruise;
     const dodge =
       this.held(keys.dodge) ||
-      this.secondary ||
-      this.secondaryTapped ||
+      // A finger on the screen steers. It dodges with a double tap.
+      (this.primary && !this.touching) ||
+      this.clickTapped ||
       this.sideTapped !== 0 ||
-      this.button(PAD.b) ||
+      this.button(PAD.a) ||
       this.button(PAD.rightShoulder);
     const keyX = this.axis(keys.left, keys.right);
     const keyY = this.axis(keys.down, keys.up);
@@ -245,15 +244,29 @@ export class InputState {
     out.yaw = yaw * scale;
     out.pitch = pitch * scale * (this.invertY ? -1 : 1);
     if (isFreshDodge && size === 0) out.pitch = 1;
-    out.boost = this.held(keys.boost) || this.secondTapped || this.button(PAD.a);
+    out.boost = this.boosts(keys.boost);
     out.dodge = dodge;
     this.endTick();
+  }
+
+  /** Boost is on the same buttons in both modes: the keys, the second finger, the right mouse button, B, X, RT. */
+  private boosts(keys: readonly string[]): boolean {
+    return (
+      this.held(keys) ||
+      this.secondTapped ||
+      this.secondary ||
+      this.secondaryTapped ||
+      this.button(PAD.b) ||
+      this.button(PAD.x) ||
+      this.button(PAD.rightTrigger)
+    );
   }
 
   private endTick(): void {
     this.tapped.clear();
     this.padTapped.clear();
     this.primaryTapped = false;
+    this.clickTapped = false;
     this.secondTapped = false;
     this.secondaryTapped = false;
     this.sideTapped = 0;
