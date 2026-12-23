@@ -3,7 +3,8 @@ import type { BalanceConfig } from '@/contracts/balance';
 import type { GalaxyMap, MapNode } from '@/contracts/galaxy';
 import type { RunState } from '@/contracts/run';
 import { cosh } from '@/core/dmath';
-import { legRations } from './legs';
+import { legRations, stageMaxW } from './legs';
+import { isHungerOff } from './stats';
 
 const TUNING = {
   /** Most partial routes kept per node. Dropping one can only lower the margin, which errs toward helping. */
@@ -95,11 +96,14 @@ export function withDoggyBag(
   w: number,
   balance: BalanceConfig,
 ): number {
+  if (isHungerOff(run.stats)) return snacks;
   const leg = cheapestLeg(run, map, nodeId, w);
   return Number.isFinite(leg) ? Math.max(snacks, leg + balance.par.lifelineMargin) : snacks;
 }
 
 /**
+ * Run the lifeline rule (`applyLifeline`) before this, so that the map already holds its lifeline.
+ *
  * Next-layer nodes that even perfect flying cannot leave alive: the leg there, an ace Transit, then the
  * cheapest leg onward. Lifelines, kiosks and the finale are always open. The lifeline rule leaves one of
  * them in every doomed layer. Should it be missing, nothing is closed, because a map without a choice
@@ -111,6 +115,7 @@ export function closedNodes(
   aceGainOf: AceGainOf,
   balance: BalanceConfig,
 ): number[] {
+  if (isHungerOff(run.stats)) return [];
   const held = afterOwedTow(run, balance);
   const routes = map.edges.filter((e) => e.from === run.nodeId);
   const closed = routes.filter((e) => {
@@ -119,7 +124,8 @@ export function closedNodes(
     if (node.layer === map.layers.length - 1) return false;
     const arriving = held - legRations(e.legLy, run.w, map.tauStarYears, run.stats.hungerMul);
     if (arriving <= 0) return true;
-    const w = Math.min(balance.run.maxW, run.w + aceGain(map, node, aceGainOf, balance));
+    const limit = stageMaxW(node.layer, map, balance);
+    const w = Math.min(limit, run.w + aceGain(map, node, aceGainOf, balance));
     return afterStage(run, arriving, run.w, balance) - cheapestLeg(run, map, node.id, w) <= 0;
   });
   return closed.length === routes.length ? [] : closed.map((e) => e.to);
@@ -129,6 +135,8 @@ export function closedNodes(
  * The lowest snack level on the rest of the trip when the ship, about to enter `fromNode`, gains the ace
  * amount everywhere on the best route to the finale. The level now is not counted, because no choice can
  * change it. It is the answer only at the finale, where no legs are left. A dead end gives -Infinity.
+ *
+ * With hunger off nobody can starve, so the margin of every finished route is Infinity.
  *
  * A tow still owed for a bad exit bearing is taken off first. `beginCruise` settles it, so it is never
  * counted twice.
@@ -149,19 +157,25 @@ export function aceMargin(
   const lastLayer = map.layers.length - 1;
   const from = nodes.get(fromNode);
   if (!from) throw new Error(`run.aceMargin: the map has no node ${fromNode}`);
-  if (from.layer === lastLayer) return { margin: snacks, bestRoute: [fromNode] };
+  if (from.layer === lastLayer) {
+    return {
+      margin: isHungerOff(run.stats) ? Number.POSITIVE_INFINITY : snacks,
+      bestRoute: [fromNode],
+    };
+  }
 
   const partials = new Map<number, PartialRoute[]>([
     [fromNode, [{ w: run.w, snacks, low: Infinity, node: fromNode, prev: null }]],
   ]);
   for (let layer = from.layer; layer < lastLayer; layer++) {
+    const limit = stageMaxW(layer, map, balance);
     for (const id of map.layers[layer]!) {
       const here = partials.get(id);
       if (!here) continue;
       const gain = aceGain(map, nodes.get(id)!, aceGainOf, balance);
       const edges = map.edges.filter((e) => e.from === id);
       for (const p of here) {
-        const w = Math.min(balance.run.maxW, p.w + gain);
+        const w = Math.min(limit, p.w + gain);
         const fed = afterStage(run, p.snacks, p.w, balance);
         for (const edge of edges) {
           const snacks = fed - legRations(edge.legLy, w, map.tauStarYears, hungerMul);
@@ -178,7 +192,10 @@ export function aceMargin(
     for (const p of partials.get(id) ?? []) if (!best || p.low > best.low) best = p;
   }
   return best
-    ? { margin: best.low, bestRoute: routeOf(best) }
+    ? {
+        margin: isHungerOff(run.stats) ? Number.POSITIVE_INFINITY : best.low,
+        bestRoute: routeOf(best),
+      }
     : { margin: Number.NEGATIVE_INFINITY, bestRoute: [] };
 }
 

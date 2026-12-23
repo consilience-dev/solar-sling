@@ -119,6 +119,61 @@ const ui = (name: UiSound): Scenario => ({
 
 const layers: Scenario[] = [
   {
+    // One long hold: the line reels in, spin climbs from 1 to 7 rad/s and heat runs to overheat.
+    name: 'tether-windup',
+    kind: 'layer',
+    seconds: 7,
+    drive: (e, t, dt) => {
+      e.setMode('transit');
+      e.setVolumes({ master: 1, music: 0, sfx: 1 });
+      const pace = 1.4;
+      const k = clamp((t - 0.5) / 4, 0, 1);
+      const on = t >= 0.5 && t < 4.5;
+      const angle = pace * 4 * (k + 3 * k * k);
+      const dwBest = 0.2 + 0.35 * k;
+      const dwPreview = dwBest * (0.5 - 0.5 * Math.cos(angle));
+      e.setParams(
+        params(
+          on
+            ? { w: 0.6, tetherOmega: 1 + 6 * k, dwPreview, dwBest, tetherHeat: k, pace }
+            : { w: 0.6 },
+        ),
+      );
+      if (hits(4.5, t, dt)) e.handleEvents([{ type: 'tetherOverheat', body: 0 }]);
+    },
+  },
+  ...[0.05, 0.3, 0.6].map(
+    (dw): Scenario => ({
+      name: `release-whip-${dw}`,
+      kind: 'sfx',
+      seconds: 2.5,
+      drive: (e, t, dt) => {
+        if (hits(START, t, dt))
+          e.handleEvents([
+            {
+              type: 'tetherRelease',
+              body: 0,
+              dw,
+              w: 1,
+              bearing: 0,
+              forced: false,
+              quality: 'good',
+            },
+          ]);
+      },
+    }),
+  ),
+  ...([1, 2, 3] as const).map(
+    (medal): Scenario => ({
+      name: `medal-${medal}`,
+      kind: 'sfx',
+      seconds: 3,
+      drive: (e, t, dt) => {
+        if (hits(START, t, dt)) e.playMedal(medal);
+      },
+    }),
+  ),
+  {
     // Flow comes and goes twice at a steady speed; only the rush should change.
     name: 'flow-rush',
     kind: 'layer',
@@ -177,7 +232,7 @@ const layers: Scenario[] = [
     },
   },
   {
-    name: 'heat-danger-hunger',
+    name: 'heat-danger',
     kind: 'layer',
     seconds: 12,
     drive: (e, t) => {
@@ -251,6 +306,18 @@ const music: Scenario[] = [
       e.setMode('cruise');
       const k = clamp((t - 8) / 24, 0, 1);
       e.setParams(params({ w: 0.15 + 3.2 * k, danger: k }));
+    },
+  },
+  {
+    // The clock speeds up from 1.25 to 3.5 times; the beat follows, bar by bar.
+    name: 'music-pace',
+    kind: 'music',
+    seconds: 40,
+    drive: (e, t) => {
+      e.setVolumes({ master: 1, music: 1, sfx: 0 });
+      e.setMode('transit');
+      const k = clamp((t - 5) / 25, 0, 1);
+      e.setParams(params({ w: 0.6 + 2.4 * k, danger: 0.3, pace: 1.25 + 2.25 * k }));
     },
   },
   {
@@ -367,7 +434,7 @@ const mix: Scenario[] = [
           tetherHeat: 0.9,
           heat: 0.9,
           danger: 1,
-          hunger: 1,
+          pace: 3.5,
         }),
       );
       const loud: GameEvent[] = SAMPLE_EVENTS.filter((x) =>
