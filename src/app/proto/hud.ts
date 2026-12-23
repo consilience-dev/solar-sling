@@ -47,7 +47,7 @@ const THRUST = 'thrust along the nose, burns fuel';
 const DRIVE_THRUST = 'push straight ahead';
 const BOOST = 'boost: one hard kick';
 /** The legend shows after this whether it is ready. */
-const DODGE = 'dodge a held way, or stall';
+const DODGE = 'dodge a held way, or stall:';
 
 function keyboardRows({ engine, keys, invertPitch }: Readonly<Settings>): Row[] {
   const caps = (...actions: KeyAction[]): Cap[] => actions.flatMap((a) => capsOf(keys[a]));
@@ -252,6 +252,10 @@ export class Hud {
   private printed: PadNames = 'xbox';
   private readonly prompt = el('div', 'toast prompt');
   private flashUntil = 0;
+  private readonly dodgeText = el('span');
+  /** How much of the dodge has come back. */
+  private readonly dodgeFill = el('i');
+  private readonly dodgeBar = el('span', 'refill', this.dodgeFill);
   /** Writes the parts of the open card that name keys or buttons. */
   private fillCard: () => void = () => {};
   private readonly card = el('div', 'card');
@@ -377,10 +381,12 @@ export class Hud {
     const line = this.lights.dodge;
     if (!line) return;
     const isReady = dodgeReady >= 1;
-    // In tenths, so that the number does not flicker.
-    const part = dodgeRefills ? `${Math.floor(dodgeReady * 10) * 10}%` : 'used';
-    const text = `${DODGE}: ${isReady ? 'ready' : part}`;
-    if (line.textContent !== text) line.textContent = text;
+    const state = isReady ? 'ready' : dodgeRefills ? '' : 'used';
+    if (this.dodgeText.textContent !== state) this.dodgeText.textContent = state;
+    if (!this.dodgeText.isConnected)
+      line.replaceChildren(`${DODGE} `, this.dodgeText, this.dodgeBar);
+    this.dodgeBar.hidden = isReady || !dodgeRefills;
+    this.dodgeFill.style.width = `${(dodgeReady * 100).toFixed(1)}%`;
     line.classList.toggle('ready', isReady);
     line.classList.toggle('flash', now < this.flashUntil);
   }

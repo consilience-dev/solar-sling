@@ -247,6 +247,26 @@ body {
   font-size: 14px;
 }
 
+.refill {
+  display: inline-block;
+  width: 44px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 22%);
+  vertical-align: middle;
+}
+
+.refill[hidden] {
+  display: none;
+}
+
+.refill i {
+  display: block;
+  height: 100%;
+  background: #7dffb0;
+}
+
 .legend .ready {
   color: #7dffb0;
 }

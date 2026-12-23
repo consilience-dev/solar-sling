@@ -87,6 +87,9 @@ export class PadReader {
   /** The stick as it stands, right and down positive. */
   x = 0;
   y = 0;
+  /** The right stick with its dead zone taken out, which looks around the ship: right and back positive. */
+  lookX = 0;
+  lookY = 0;
   /** Empty while there is no controller. */
   name = '';
   names: PadNames = 'xbox';
@@ -108,7 +111,7 @@ export class PadReader {
     if (!pad) {
       this.index = -1;
       this.name = '';
-      this.x = this.y = 0;
+      this.x = this.y = this.lookX = this.lookY = 0;
       this.down.clear();
       this.spent.clear();
       return [];
@@ -130,6 +133,9 @@ export class PadReader {
     this.down = now;
     this.x = pad.axes[0] ?? 0;
     this.y = pad.axes[1] ?? 0;
+    const look = { deadzone: feel.deadzone, sensitivity: 1 };
+    this.lookX = stick(pad.axes[2] ?? 0, look);
+    this.lookY = stick(pad.axes[3] ?? 0, look);
     this.active ||= fresh.length > 0 || Math.hypot(this.x, this.y) > TUNING.takeUp;
     const counted = new Set<number>();
     for (const b of now) {

@@ -120,6 +120,18 @@ describe('controller', () => {
     expect(reader.active).toBe(true);
   });
 
+  it('looks around with the right stick, whose keenness is not that of the steering', () => {
+    const reader = new PadReader();
+    const keen = { deadzone: 0.15, sensitivity: 2 };
+    const out = nothingHeld();
+    reader.read([pad({ axes: [0, 0, 0.575, -1] })], keen, bound, out);
+    expect(reader.lookX).toBeCloseTo(0.5);
+    expect(reader.lookY).toBeCloseTo(-1);
+    expect(out).toEqual(nothingHeld());
+    read(reader, null);
+    expect([reader.lookX, reader.lookY]).toEqual([0, 0]);
+  });
+
   it('changes to another controller when that one is pressed, and lets go when it is pulled out', () => {
     const reader = new PadReader();
     read(reader, pad({}), pad({ index: 1 }));
