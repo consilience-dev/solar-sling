@@ -180,7 +180,9 @@ describe('card texts', () => {
       const effect = describeCard(card('upgrade', id, 1, 0, level), run);
       expect(effect.name).toBe(UPGRADES[id].name);
       expect(effect.gain).toMatch(/\d/);
-      expect(effect.change?.to).not.toBe(effect.change?.from);
+      // Without hunger there is nothing for hydroponics to slow, and the shop does not sell it.
+      const isIdle = id === 'hydroponics' && DEFAULT_BALANCE.difficulty.main.hungerMul === 0;
+      if (!isIdle) expect(effect.change?.to).not.toBe(effect.change?.from);
     }
   });
 

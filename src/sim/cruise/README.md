@@ -31,6 +31,10 @@ const outcome = cruise.result(s); // throws while the leg is still running
 - `fixtures.ts` has ready-made legs: `fxStraight`, `fxFork`, `fxHazards`, `fxCore`.
 - `validateLeg(leg, balance, tier)` returns a list of problems, empty when the leg is fair.
 
+## Handling
+
+The stick sets a goal for `yawRate` and `pitchRate` (rad/s), and the rates ease toward it with the time constant `steerResponse`. Views can bank the ship by `yawRate`. Until contracts v7 lands, both rates are on `CruiseSimState` (`state.ts`) and `handling.ts` supplies the new numbers for a balance without `steerResponse`.
+
 ## State values
 
 - `_heavySteer` is private: seconds of unbroken heavy steering. `create` adds it, so always start from a state made by `create` or `clone`.
@@ -56,7 +60,9 @@ const outcome = cruise.result(s); // throws while the leg is still running
 9. **A destination without rings gives entry quality 0.**
 10. **`validateLeg` takes the tier as an argument**, because `LegSpec` does not carry it. Dust counts as damaging when its heat would cost hull on the straight line.
 11. **`validateLeg` checks two courses per destination**: the true line, and the level line of a ship that never steers. With a level destination they are the same, and no dodge is allowed at any tier.
-12. **During a dash the stick belongs to the dash.** It neither turns the ship nor burns fuel, and full deflection does not break flow. Steering resumes when the dash ends, with a fresh `flowBreakGrace`.
+12. **During a dash the stick belongs to the dash.** It starts no turn, and flow is safe. A turn already under way glides out instead of stopping dead, so a dodge never jerks the nose. Steering resumes when the dash ends, with a fresh `flowBreakGrace`.
 13. **Damage breaks flow on the same tick**, not the next one. That needs no hidden state, and the feedback is immediate. A hit taken by a bumper or while invulnerable is not damage.
 14. **A clean ring starts flow on the same tick** and restarts the grace time. Otherwise flow won in a hard turn would end at once.
 15. **Smashed debris gives no invulnerability**, and its scrap counts in `collected`.
+16. **Turn rates snap to their goal** once they are within 1e-5 rad/s of it, so a ship left alone soon flies exactly straight.
+17. **Running out of fuel only stops steering if the balance charges for it.** With `steerFuelPerSecond` at 0 an empty tank changes nothing.

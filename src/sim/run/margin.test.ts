@@ -29,7 +29,7 @@ function bruteForce(run: RunState, map: GalaxyMap, gains: number[]): number {
   const last = map.layers.length - 1;
   const visit = (id: number, layer: number, w: number, s: number, low: number): number => {
     if (layer === last) return low;
-    const w2 = Math.min(B.run.maxW, w + gains[id]!);
+    const w2 = Math.min(map.parW[layer + 1]! + 0.6, B.run.maxW, w + gains[id]!);
     const fed = Math.min(8, s + B.par.parSnackIncome) - transit(w);
     let best = Number.NEGATIVE_INFINITY;
     for (const e of map.edges.filter((edge) => edge.from === id)) {
@@ -56,9 +56,11 @@ describe('aceMargin', () => {
 
   it('falls back to the ace factor, par gain and boost factor of a node', () => {
     const map = threeLayers();
+    // Without a posted limit, so that the gains themselves decide.
+    const free = { ...B, par: { ...B.par, leadCap: 9 } };
     map.nodes[2]!.boostFactor = 2;
-    const estimated = api.aceMargin(ship(0.3, 2), map, 0, none, B);
-    const known = api.aceMargin(ship(0.3, 2), map, 0, (id) => [0.8, 0.8, 1.6][id]!, B);
+    const estimated = api.aceMargin(ship(0.3, 2), map, 0, none, free);
+    const known = api.aceMargin(ship(0.3, 2), map, 0, (id) => [0.8, 0.8, 1.6][id]!, free);
     expect(estimated.margin).toBeCloseTo(known.margin, 12);
     expect(estimated.bestRoute).toEqual([0, 2, 3]);
   });
@@ -73,9 +75,16 @@ describe('aceMargin', () => {
     expect(run).toEqual(before);
   });
 
-  it('caps income at the pantry size and rapidity at the maximum', () => {
+  it('caps income at the pantry size and rapidity at the posted limit', () => {
+    // Node 1 is in layer 1, so the limit is par at layer 2 (1.3) plus 0.6.
     const { margin } = api.aceMargin(ship(0.3, 8), threeLayers(), 1, () => 99, B);
-    expect(margin).toBeCloseTo(8 - transit(0.3) - 1 / sinh(B.run.maxW), 12);
+    expect(margin).toBeCloseTo(8 - transit(0.3) - 1 / sinh(1.9), 12);
+    // The limit binds in every system: home allows 0.8 + 0.6.
+    const both = api.aceMargin(ship(0.3, 2), threeLayers(), 0, () => 99, B).margin;
+    const afterHome = 2.7 - transit(0.3) - 0.5 / sinh(1.4);
+    const afterNode = afterHome + 0.7 - transit(1.4) - 1 / sinh(1.9);
+    expect(both).toBeCloseTo(Math.min(afterHome, afterNode), 12);
+    expect(both).toBeLessThan(2.7 - transit(0.3) - 0.5 / sinh(B.run.maxW));
   });
 
   it('answers with the current snacks at the finale and -Infinity on a dead end', () => {
@@ -148,6 +157,18 @@ describe('closedNodes', () => {
     expect(api.closedNodes(run, threeRoutes(), gains, B)).toEqual([]);
     run.exitBearing = 2;
     expect(api.closedNodes(run, threeRoutes(), gains, B)).toEqual([2]);
+  });
+
+  it('does not count on speed above the posted limit', () => {
+    // Leaving node 2 is affordable at w 1.9, but par at layer 2 is 0.6, so the limit is 1.2.
+    const map = threeRoutes();
+    map.parW = [0.3, 0.45, 0.6, 0.75];
+    for (const e of map.edges) if (e.from === 1 || e.from === 3) e.legLy = 100;
+    const left = 0.94 - 1 / sinh(1) + 0.7 - transit(1);
+    expect(left - 1.25 / sinh(1.2)).toBeLessThan(0);
+    expect(left - 1.25 / sinh(1.9)).toBeGreaterThan(0);
+    for (const e of map.edges) if (e.from === 2) e.legLy = 1250;
+    expect(api.closedNodes(ship(1, 0.94), map, () => 0.9, B)).toEqual([2]);
   });
 
   it('looks at the cheapest leg onward', () => {
