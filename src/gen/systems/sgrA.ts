@@ -42,8 +42,11 @@ const TUNING = {
     mass: 4.3e6,
     spinLook: 0.9,
     anchor: { ringRadius: 300, minRadius: 96 },
-    /** Half a turn at 150 su against the spin sheds about 0.8 of rapidity. */
-    spin: { zoneRadius: 270, rate: 0.15, sense: 1 as const },
+    /**
+     * Half a turn at 150 su against the spin sheds about 1.1 of rapidity. A ship gets one full sweep
+     * of its anchor (a turn and a half) per visit, and that has to be enough to stop from 3.3.
+     */
+    spin: { zoneRadius: 270, rate: 0.21, sense: 1 as const },
     decay: { iscoRadius: 180, rate: 3 },
     /** Only the inner flow burns, so that the braking circle just outside it can be held for a long time. */
     heat: { radius: 160, rate: 0.35 },
@@ -54,7 +57,7 @@ const TUNING = {
     disk: { inner: 90, outer: 260 },
   },
 
-  diner: { a: 420, beta: 0.12, angle: 3.4, ring: 30, minRadius: 5 },
+  diner: { a: 420, beta: 0.12, angle: 2.6, ring: 30, minRadius: 5 },
   dock: { maxRelBeta: 0.25, holdSeconds: 1.5 },
 
   stars: {
@@ -106,7 +109,7 @@ const TUNING = {
 };
 
 /** Fixed random stream behind the fallback layout. */
-const FALLBACK_SEED = 114;
+const FALLBACK_SEED = 79;
 
 const LANES: EntryLane[] = [
   { offset: TUNING.lanes.port, label: 'port' },

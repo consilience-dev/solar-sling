@@ -34,8 +34,8 @@ const TUNING = {
    */
   aimInside: [8, 30, 55],
   aimTolerance: 6,
-  /** Let go and grab again before the anchor overheats, rad. */
-  regrabMargin: 0.1,
+  /** Let go this much before the anchor overheats, rad. The hole allows one full sweep per visit. */
+  sweepMargin: 0.05,
   /** Assumed speed on the way to the diner, for leading the target. */
   cruiseBeta: 0.25,
   leadSteps: 4,
@@ -72,10 +72,10 @@ const early = (swingRadius: number, letGoW: number): BrakePlan => ({
   aimInside: TUNING.aimInside[0]!,
   late: false,
 });
-const late = (swingRadius: number, letGoW: number): BrakePlan => ({
+const late = (swingRadius: number, letGoW: number, aimInside: number): BrakePlan => ({
   swingRadius,
   letGoW,
-  aimInside: TUNING.aimInside[1]!,
+  aimInside,
   late: true,
 });
 
@@ -85,13 +85,12 @@ const late = (swingRadius: number, letGoW: number): BrakePlan => ({
  * whoever changes the hole, the flow, the diner or the lanes has to find new ones.
  */
 export const REFERENCE_PLANS: ReadonlyArray<{ w: number; lanes: readonly BrakePlan[] }> = [
-  { w: 0.6, lanes: [early(189, 0.525), early(165, 0.525), early(181, 0.455)] },
-  { w: 1.2, lanes: [early(233, 0.525), early(185, 0.77), early(185, 0.7)] },
-  { w: 1.4, lanes: [early(233, 0.35), early(233, 0.315), early(233, 0.315)] },
-  { w: 2, lanes: [late(185, 0.42), late(185, 0.42), late(161, 0.63)] },
-  { w: 2.6, lanes: [early(161, 0.63), early(161, 0.595), early(161, 0.525)] },
-  { w: 3, lanes: [early(203, 0.385), early(203, 0.385), early(209, 0.35)] },
-  { w: 3.3, lanes: [late(179, 0.525), late(185, 0.455), late(197, 0.385)] },
+  { w: 0.6, lanes: [early(189, 0.42), early(205, 0.385), early(221, 0.35)] },
+  { w: 1.2, lanes: [early(149, 0.595), early(155, 0.56), early(167, 0.49)] },
+  { w: 2, lanes: [early(227, 0.35), late(209, 0.735, 55), late(233, 0.315, 55)] },
+  { w: 2.6, lanes: [late(185, 0.42, 30), late(185, 0.42, 55), late(203, 0.385, 30)] },
+  { w: 3, lanes: [early(173, 0.455), early(173, 0.455), late(173, 0.455, 30)] },
+  { w: 3.3, lanes: [early(161, 0.525), early(167, 0.525), early(173, 0.455)] },
 ];
 
 const LAST_RESORT: BrakePlan = { swingRadius: 165, letGoW: 0.5, aimInside: 8, late: false };
@@ -128,10 +127,8 @@ function approach(s: TransitState, plan: BrakePlan, out: TransitInput): void {
 
 /** Around the hole. Returns false when it is time to go. */
 function brake(s: TransitState, plan: BrakePlan, out: TransitInput): boolean {
-  if (s.tWRel <= plan.letGoW) return false;
-  // One tick without the button starts a fresh hold with a cool anchor.
-  out.anchor = s.tSweep < s.stats.maxTetherAngle - TUNING.regrabMargin;
-  return true;
+  out.anchor = s.tWRel > plan.letGoW && s.tSweep < s.stats.maxTetherAngle - TUNING.sweepMargin;
+  return out.anchor;
 }
 
 /** On the way out: head for where the diner will be, and grab it if the speed is right. */

@@ -115,7 +115,7 @@ describe('layout', () => {
 });
 
 describe('what the hole does', () => {
-  it('sheds about 0.8 of rapidity in half a turn at 150 su against the spin, and gives it back with it', () => {
+  it('sheds about 1.1 of rapidity in half a turn at 150 su against the spin, and gives it back with it', () => {
     const turned = (heading: number) => {
       const s = placed(150, 0, heading, 2.5);
       const start = 2.5;
@@ -125,9 +125,9 @@ describe('what the hole does', () => {
       });
       return s.tWRel - start;
     };
-    expect(turned(-PI / 2)).toBeLessThan(-0.7);
-    expect(turned(-PI / 2)).toBeGreaterThan(-0.95);
-    expect(turned(PI / 2)).toBeGreaterThan(0.7);
+    expect(turned(-PI / 2)).toBeLessThan(-1);
+    expect(turned(-PI / 2)).toBeGreaterThan(-1.3);
+    expect(turned(PI / 2)).toBeGreaterThan(1);
   });
 
   it('takes 0.5 of rapidity and 60% heat for the deepest safe pass through the flow', () => {
@@ -179,23 +179,33 @@ describe('doing nothing', () => {
 
 describe('braking budget', () => {
   /**
-   * By hand: fly straight to the braking circle at 170 su at light speed, then stay on it for the rest
-   * of the time. The flow on the way in and the S-stars would come on top.
+   * By hand, as rapidity shed at light speed: one full sweep on a circle at 150 su, the stretch of flow
+   * crossed on the way to it, and one sling against the motion of the fastest S-star.
    */
   it.each(ARRIVALS)('covers 1.3 times what a ship arriving at %s has to shed', (w) => {
     const spec = finales[0]!;
     const { spin, anchor } = spec.bodies[HOLE]!;
-    const circle = 170;
-    const rate =
-      (spin!.rate * (spin!.zoneRadius - circle)) / (spin!.zoneRadius - anchor!.minRadius);
+    const circle = 150;
+    const depth = (spin!.zoneRadius - circle) / (spin!.zoneRadius - anchor!.minRadius);
+    const sweepSeconds = (B.ship.maxTetherAngle * circle) / C_SU;
+    const swing = spin!.rate * depth * sweepSeconds;
+
+    const flow = spec.fields.find((f) => f.kind === 'drag')!;
+    const aim = circle - 8;
+    const chord = (r: number) => Math.sqrt(r * r - aim * aim);
+    const flowSeconds = (chord(flow.outer) - chord(circle)) / C_SU;
+    const pass = flow.k * flowSeconds;
+
+    const sling = Math.max(
+      ...spec.bodies.slice(DINER + 1).map((b) => atanh(maxBeta(spec.bodies, b.id))),
+    );
     const needed = w - atanh(spec.dock!.maxRelBeta);
-    for (const lane of LANES) {
-      const x = spec.entryLanes[lane]!.offset;
-      const y = Math.sqrt(spec.radius * spec.radius - x * x);
-      // Generous: straight across to the west side of the hole.
-      const approach = hypot(x + circle, y) / (C_SU * Math.tanh(w));
-      expect(rate * (STAGE_SECONDS - approach)).toBeGreaterThanOrEqual(1.3 * needed);
-    }
+    expect(swing + pass + sling).toBeGreaterThanOrEqual(1.3 * needed);
+
+    // And there is time for it: in from the rim, once round and a half, out to the diner at 0.25 c.
+    const approach = (2 * spec.radius) / (C_SU * Math.tanh(w));
+    const out = (420 - circle) / (0.25 * C_SU);
+    expect(approach + sweepSeconds + out).toBeLessThan(STAGE_SECONDS);
   });
 });
 
