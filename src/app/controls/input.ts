@@ -41,6 +41,8 @@ export interface Held {
   thrust: number;
   boost: boolean;
   dodge: boolean;
+  /** Held to slide free, with the keel folded. */
+  drift: boolean;
 }
 
 /** How the hands are read: which engine, and which way the player is looking. */
@@ -65,6 +67,8 @@ export interface Hands {
   thrust: number;
   boost: boolean;
   dodge: boolean;
+  /** Held to slide free, with the keel folded. */
+  drift: boolean;
   engine: Engine;
 }
 
@@ -78,6 +82,7 @@ export const noHands = (): Hands => ({
   thrust: 0,
   boost: false,
   dodge: false,
+  drift: false,
   engine: 'rocket',
 });
 
@@ -88,6 +93,7 @@ export const nothingHeld = (): Held => ({
   thrust: 0,
   boost: false,
   dodge: false,
+  drift: false,
 });
 
 const clampUnit = (v: number): number => Math.max(-1, Math.min(1, v));
@@ -120,6 +126,7 @@ export function aim(held: Readonly<Held>, pointing: Readonly<Pointing>, out: Han
   out.thrust = held.thrust;
   out.boost = held.boost;
   out.dodge = held.dodge;
+  out.drift = held.drift;
   out.engine = pointing.engine;
   return out;
 }
@@ -139,6 +146,7 @@ export function heldFromKeys(
   out.thrust = any(down, keys.thrust) ? 1 : 0;
   out.boost = any(down, keys.boost);
   out.dodge = any(down, keys.dodge);
+  out.drift = any(down, keys.drift);
   return out;
 }
 

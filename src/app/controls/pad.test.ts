@@ -64,16 +64,26 @@ describe('stick', () => {
 });
 
 describe('buttons', () => {
-  it('roll each way on the bumpers while the stick still aims, and with the stick while X is held', () => {
+  it('roll each way on the bumpers while the stick still aims, and with the stick while it is pressed in', () => {
     expect(held({ axes: [1, 0], down: [4] })).toMatchObject({ x: 1, roll: -1 });
     expect(held({ axes: [1, 0], down: [5] })).toMatchObject({ x: 1, roll: 1 });
-    expect(held({ axes: [1, 0], down: [2] })).toMatchObject({ x: 0, roll: 1 });
+    expect(held({ axes: [1, 0], down: [10] })).toMatchObject({ x: 0, roll: 1 });
   });
 
   it('roll with the stick while LB is held in the other preset', () => {
     expect(held({ axes: [-1, 0], down: [4] }, 'free')).toMatchObject({ x: 0, roll: -1 });
     expect(held({ down: [5] }, 'free')).toMatchObject({ roll: 1 });
-    expect(held({ down: [2] }, 'free')).toMatchObject({ roll: -1 });
+    expect(held({ down: [10] }, 'free')).toMatchObject({ roll: -1 });
+  });
+
+  it('slide free while X is held, in both presets', () => {
+    for (const preset of ['bumpers', 'free'] as const)
+      expect(held({ axes: [1, 0], down: [2] }, preset)).toMatchObject({
+        x: 1,
+        roll: 0,
+        drift: true,
+      });
+    expect(held({ down: [0] }).drift).toBe(false);
   });
 
   it('thrusts as far as the trigger is pulled, but for a little slack at the start', () => {

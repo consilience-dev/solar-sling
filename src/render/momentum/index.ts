@@ -19,6 +19,7 @@ import { CruiseSolids } from '../cruise/solids';
 import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { AheadRims, type Taken } from './ahead';
+import { type Approach, ApproachRim } from './approach';
 import { StreamBanks } from './banks';
 import {
   type CameraMode,
@@ -34,6 +35,7 @@ import { type GhostShip, GhostShips } from './ghosts';
 import { Haze } from './haze';
 import { FlightHud } from './hud';
 import { Hulls } from './hulls';
+import { Keel } from './keel';
 import { Labels, signFont } from './labels';
 import { LandmarkStar, landmarkOf } from './landmark';
 import { LandmarkBody } from './landmark-body';
@@ -50,10 +52,12 @@ import { BoostTrail } from './trail';
 type FlightEvent = momentum.FlightEvent;
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
+/** The keel as the model tells of it: its push in this step, cu/s², and how far it is open. Older rules have none. */
+type WithKeel = FlightState & { keel?: Readonly<momentum.Dir>; keelOpen?: number };
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
-export type { CameraMode, CameraValues, FreeLooks, Taken, UpRule };
+export type { Approach, CameraMode, CameraValues, FreeLooks, Taken, UpRule };
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -79,6 +83,8 @@ export interface FlightView extends SceneSource {
   jump(): void;
   /** What the ship takes in the next seconds with hands off. It gets a white rim. Call it whenever that changes. */
   setAhead(taken: Taken): void;
+  /** Whether the ship will make the locked ring. It shows on the ring's rim and in the colour of its number. */
+  setApproach(state: Approach): void;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
   setDriftWarning(on: boolean): void;
   /**
@@ -117,6 +123,8 @@ const TUNING = {
   punch: { gate: 8, dodge: 5, boost: 9 },
 };
 
+const NO_PUSH: momentum.Dir = [0, 0, 0];
+
 /** The momentum flight as a scene for the game's own renderer: sky, bloom and overlay included. */
 export function createFlightView(host: ViewHost): FlightView {
   const { ctx, post } = host;
@@ -141,6 +149,7 @@ export function createFlightView(host: ViewHost): FlightView {
   const ghosts = new GhostShips(ctx);
   const haze = new Haze();
   const ahead = new AheadRims();
+  const approach = new ApproachRim();
   let eye = 1;
   const look = new Vector3();
   const kick = new Vector3();
@@ -177,6 +186,7 @@ export function createFlightView(host: ViewHost): FlightView {
       hulls: new Hulls(ctx, leg),
       field: new BellyField(ctx),
       dish: new StallDish(ctx),
+      keel: new Keel(ctx),
       banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
@@ -196,6 +206,7 @@ export function createFlightView(host: ViewHost): FlightView {
       made.hulls.object,
       made.field.object,
       made.dish.object,
+      made.keel.object,
       made.rings.object,
       made.trail.object,
       ghosts.object,
@@ -221,6 +232,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.hulls.dispose();
     parts.field.dispose();
     parts.dish.dispose();
+    parts.keel.dispose();
     parts.star?.dispose();
     parts.body?.dispose();
     parts.world?.dispose();
@@ -245,6 +257,7 @@ export function createFlightView(host: ViewHost): FlightView {
       ghosts.reset();
       haze.reset();
       ahead.clear();
+      approach.clear();
       parts = build(leg, maxHull);
       parts.ship.setWheels(hasWheels);
       chase.reset();
@@ -328,6 +341,7 @@ export function createFlightView(host: ViewHost): FlightView {
       // The dust stands still among the rocks, so it shows the ship's own way.
       old.heading.copy(pose.course);
       ahead.update(dt);
+      approach.update(lock, dt);
       rings.update(
         leg,
         curr,
@@ -335,6 +349,7 @@ export function createFlightView(host: ViewHost): FlightView {
         lock,
         hud.chainShare(curr),
         ahead,
+        approach,
       );
       solids.setRings(rings.lamps);
       motes.setRing(rings.lamps[0]?.middle);
@@ -347,6 +362,8 @@ export function createFlightView(host: ViewHost): FlightView {
       hulls.update(pose.position, curr.fieldPress);
       field.update(pose, curr.fieldPress, dt);
       dish.update(pose, curr.stall, curr.gas);
+      const { keel = NO_PUSH, keelOpen = 0 } = curr as WithKeel;
+      parts.keel.update(pose, keel, keelOpen, curr.gas, dt);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);
@@ -360,7 +377,7 @@ export function createFlightView(host: ViewHost): FlightView {
       haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;
       hud.handle(events, curr, dt);
-      hud.draw(leg, curr, pose, camera, time, lock, ahead);
+      hud.draw(leg, curr, pose, camera, time, lock, ahead, approach);
     },
 
     jump() {
@@ -370,6 +387,8 @@ export function createFlightView(host: ViewHost): FlightView {
       ghosts.reset();
       haze.clear();
       ahead.clear();
+      approach.clear();
+      parts?.keel.settle();
       parts?.ship.settle();
       lock = skyW = null;
     },
@@ -381,6 +400,7 @@ export function createFlightView(host: ViewHost): FlightView {
       late = on;
     },
     setAhead: (taken) => ahead.set(taken),
+    setApproach: (state) => approach.set(state),
     setShips(ships) {
       others = ships;
     },

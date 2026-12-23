@@ -19,6 +19,7 @@ export const report: FlightReport = {
   dodges: 3,
   stalls: 1,
   driftRemoved: 212.4,
+  keel: { bite: 300, grip: 4, scrubbed: 512.4, drifted: 1.25 },
   flipResets: 1,
   gateResets: 0,
   distanceResets: 2,
