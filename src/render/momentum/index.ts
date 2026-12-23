@@ -198,7 +198,13 @@ export function createFlightView(host: ViewHost): FlightView {
       post.lift.lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress);
       // The dust stands still among the rocks, so it shows the ship's own way.
       old.heading.copy(pose.course);
-      rings.update(leg, curr, pose.position, lock, hud.chainShare(curr));
+      rings.update(
+        leg,
+        curr,
+        { ship: pose.position, eye: camera.position },
+        lock,
+        hud.chainShare(curr),
+      );
       solids.setRings(rings.lamps);
       motes.setRing(rings.lamps[0]?.middle);
       motes.update(old, pose.velocity.length(), camera);

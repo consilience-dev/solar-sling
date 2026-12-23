@@ -53,7 +53,16 @@ const TUNING = {
   /** While the ship hangs in a stall, a ring closes on it. It arrives when the engine works again. */
   stall: { from: 9, to: 2.7, widthPx: 5, inner: 0.35 },
   /** Rocks that the present drift leads into, within this many seconds. */
-  threat: { seconds: 2, margin: 5, widthPx: 4.5, urgent: 0.9, blink: 14, warnPx: 30, lift: 1.7 },
+  threat: {
+    seconds: 2,
+    margin: 5,
+    widthPx: 4.5,
+    urgent: 0.9,
+    blink: 14,
+    warnPx: 30,
+    lift: 1.7,
+    edgePx: 46,
+  },
   orb: { look: 1500, size: 3.4, minPx: 6, maxPx: 26 },
   wisp: { look: 900, size: 2.6, minPx: 6, maxPx: 20 },
   /** The meters grow and shrink with the ship: they are drawn for a ship this large, px per cu. */
@@ -512,6 +521,15 @@ export class FlightHud {
           widthPx: threat.widthPx,
           billboard: true,
         });
+        // Out of view it needs a sign most: the ring camera may look the other way.
+        const at = onScreen(a.set(x, y, -z), this.camera, TUNING.edge, this.other);
+        if (at.held) {
+          const turn = Math.atan2(-at.x, at.y);
+          const { edgePx } = threat;
+          marks.screenGlyph(Glyph.Glow, at.x, at.y, edgePx * 2, GAME_COLORS.loss, 1.2, 0.6 * blink);
+          marks.screenGlyph(Glyph.Arrow, at.x, at.y, edgePx, GAME_COLORS.loss, 3, blink, 0, turn);
+          return;
+        }
         a.set(x, y + r.radius * threat.lift, -z);
         marks.glyph(Glyph.Warning, a.x, a.y, a.z, 5, 18, threat.warnPx, GAME_COLORS.loss, 2, blink);
       }

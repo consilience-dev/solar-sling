@@ -316,11 +316,11 @@ describe('the outline of a hidden ring', () => {
 });
 
 describe('a free flight', () => {
-  const drawn = (gates: momentum.FlightGate[]) => {
+  const drawn = (gates: momentum.FlightGate[], rocks: momentum.FlightRock[] = [], look = -900) => {
     const calls: string[] = [];
     const recorder = (name: string) =>
       new Proxy({}, { get: (_, key) => () => (calls.push(`${name}.${String(key)}`) > 0 ? 50 : 0) });
-    const leg = { ...momentum.makeLeg(3), gates, rocks: [], wisps: [], orbs: [] };
+    const leg = { ...momentum.makeLeg(3), gates, rocks, wisps: [], orbs: [] };
     const s = momentum.createFlight(leg, 0.8);
     const hud = new FlightHud(
       recorder('marks') as unknown as Marks,
@@ -329,7 +329,7 @@ describe('a free flight', () => {
     );
     const pose = interpolateFlight(s, s, 1, createFlightPose());
     const cam = camera();
-    new FlightCamera(cam).update(pose, new Vector3(0, 0, -900), false, DT, 0, 0);
+    new FlightCamera(cam).update(pose, new Vector3(0, 0, look), false, DT, 0, 0);
     hud.draw(leg, s, pose, cam, 0, firstRing(leg, s));
     return calls;
   };
@@ -339,6 +339,15 @@ describe('a free flight', () => {
     expect(calls).not.toContain('labels.add');
     expect(calls).not.toContain('marks.hoop');
     expect(drawn([{ x: 0, y: 0, z: 700, radius: 60 }])).toContain('marks.hoop');
+  });
+
+  it('warns at the edge of the screen of a rock in the way that is out of view', () => {
+    const rock = { ...{ x: 0, y: 0, z: 200, radius: 40 }, ...{ vx: 0, vy: 0, vz: 0 } };
+    const arrows = (calls: string[]) => calls.filter((c) => c === 'marks.screenGlyph').length;
+    const plain = arrows(drawn([], [], 900));
+    expect(arrows(drawn([], [rock], 900))).toBe(plain + 2);
+    // In view it has the red ring and the sign above it instead.
+    expect(arrows(drawn([], [rock], -900))).toBe(arrows(drawn([], [], -900)));
   });
 });
 

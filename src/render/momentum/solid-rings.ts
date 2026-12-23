@@ -38,9 +38,15 @@ const TUNING = {
   light: { locked: 1.5, later: 0.5, taken: 0.03 },
   /** Buoys on the axis at both sides: the distance between them tells how far away the ring is. */
   buoys: { every: 50, count: 6, size: 2.6, later: 0.35 },
-  /** A buoy in the way of the ship shrinks, cu. */
-  room: { from: 14, gone: 5 },
+  /** A buoy shrinks when it comes near the ship or the camera, cu. */
+  room: { from: 26, gone: 8 },
 };
+
+/** Where the ship and the camera are. */
+interface Eyes {
+  ship: Vector3;
+  eye: Vector3;
+}
 
 /** One ring's light on the rocks. */
 export interface RingLamp {
@@ -65,6 +71,7 @@ export class SolidRings {
   private readonly middle = new Vector3();
   private readonly normal = new Vector3();
   private readonly a = new Vector3();
+  private eyes: Eyes = { ship: new Vector3(), eye: new Vector3() };
 
   constructor(ctx: RenderContext, leg: FlightLeg) {
     const { tube, segments, around, acrossTube, lamp, runs, close, wash, buoys } = TUNING;
@@ -100,7 +107,8 @@ export class SolidRings {
   }
 
   /** `chain` is the share of a ring chain's time that is left, or -1 without one. */
-  update(leg: FlightLeg, s: FlightState, ship: Vector3, lock: number, chain: number): void {
+  update(leg: FlightLeg, s: FlightState, { ship, eye }: Eyes, lock: number, chain: number): void {
+    this.eyes = { ship, eye };
     const { light } = TUNING;
     const { rings, buoys, lamps } = this;
     rings.count = buoys.count = lamps.length = 0;
@@ -108,11 +116,11 @@ export class SolidRings {
       leg.gates.forEach((g, i) => {
         const locked = i === lock;
         const gain = s.gateTaken[i] ? light.taken : locked ? light.locked : light.later;
-        this.put(g, GAME_COLORS.gain, gain, locked ? chain : -1, i + 1, ship);
+        this.put(g, GAME_COLORS.gain, gain, locked ? chain : -1, i + 1);
       });
       const last = lock === DESTINATION;
       const gain = last ? light.locked : light.later;
-      this.put(leg.destination, GAME_COLORS.anchor, gain, last ? chain : -1, 0, ship);
+      this.put(leg.destination, GAME_COLORS.anchor, gain, last ? chain : -1, 0);
     }
     rings.upload();
     buoys.upload();
@@ -126,10 +134,10 @@ export class SolidRings {
     gain: number,
     chain: number,
     number: number,
-    ship: Vector3,
   ): void {
     const { middle, normal, a, rings, buoys, lamps } = this;
     const { light, room } = TUNING;
+    const { ship, eye } = this.eyes;
     placeOf(ring, middle, normal);
     this.write(rings, middle, ring.radius, color, [gain, chain, number, 0]);
     if (gain <= light.taken) return;
@@ -142,7 +150,8 @@ export class SolidRings {
     for (let i = 1; i <= count; i++)
       for (const side of [-1, 1]) {
         a.copy(middle).addScaledVector(normal, side * i * every);
-        const free = (a.distanceTo(ship) - room.gone) / (room.from - room.gone);
+        const free =
+          (Math.min(a.distanceTo(ship), a.distanceTo(eye)) - room.gone) / (room.from - room.gone);
         if (free <= 0) continue;
         this.write(buoys, a, size * Math.min(1, free), color, [bright, -1, 0, i / count]);
       }

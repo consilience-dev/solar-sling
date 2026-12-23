@@ -65,6 +65,8 @@ void main() {
 
   // A lit strip all round the opening, broken at the joints.
   c += vColor * light * 1.7 * smoothstep(0.62, 0.8, inner) * joint;
+  // A thin line on the outside, for ships that see the ring from its edge.
+  c += vColor * light * 1.1 * smoothstep(0.95, 0.98, -inner) * joint;
   c += vColor * light * 0.28 * rim;
   // From afar the strip is thinner than a pixel, and its light seems to come from the whole tube.
   c += vColor * light * 0.75 * smoothstep(WASH.x, WASH.y, away);
