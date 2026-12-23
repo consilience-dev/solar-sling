@@ -11,11 +11,13 @@ import type {
   ShipStats,
   SkillProfile,
   SystemSpec,
+  TransitInput,
   TransitPolicy,
   TransitState,
 } from '@/contracts';
 import { ShipMode, TICK_HZ } from '@/contracts';
 import { wrapPi } from '@/core/dmath';
+import { createBrakePolicy } from '@/gen/systems/sgrA-brake';
 import { createAutopilot } from '@/sim/cruise';
 import { transitSim } from '@/sim/transit';
 import { blankShip, copyShip, type Ship } from './model';
@@ -159,6 +161,22 @@ export function noisyPlayer(
     intent = s.mode === ShipMode.Tethered ? aimRelease(solver, s) : planAhead(solver, s);
   }
 
+  /** The finale is not about swings but about braking, which has a pilot of its own. */
+  const braking = createBrakePolicy();
+  let brakes = false;
+  const button = { down: false, wanted: false, since: 0 };
+
+  /** Flies the finale like its reference pilot, with a hand on the button that is late by the player's error. */
+  function brake(s: TransitState, out: TransitInput): void {
+    braking.act(s, out);
+    if (out.anchor !== button.wanted) {
+      button.wanted = out.anchor;
+      button.since = s.tick + Math.abs(slip());
+    }
+    if (s.tick >= button.since) button.down = button.wanted;
+    out.anchor = button.down;
+  }
+
   const docking = (sv: SystemSolver) => sv.goal.dockBody >= 0;
 
   function search(
@@ -293,8 +311,15 @@ export function noisyPlayer(
       mode = -1;
       decisions = 0;
       if (solver !== null && solver.spec !== s.spec) solver = null;
+      brakes = s.spec.archetype === 'sgrA' && s.tick === 0;
+      if (brakes) braking.reset(s);
+      button.down = button.wanted = false;
     },
     act(s, out) {
+      if (brakes) {
+        brake(s, out);
+        return;
+      }
       const tick = s.tick + 1;
       if (s.mode !== mode || s.tick >= intent.lookAgain || s.events.some(isAccident)) {
         const grabbed = s.mode === ShipMode.Tethered && mode !== ShipMode.Tethered;
