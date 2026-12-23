@@ -135,7 +135,7 @@ function visit(s: UiStore, { layer, w, snacks, heading, perks = [] }: MapState) 
   }
   const [step] = run.history;
   // `medal` and `stars` are part of contracts v7.
-  const flown = (nodeId: number, k: number) => ({ ...step!, nodeId, medal: (k * 2 + 1) % 4 });
+  const flown = (nodeId: number, k: number) => ({ ...step!, nodeId, medal: ((k * 2 + 1) % 4) as 0 | 1 | 2 | 3 });
   const next: RunState = {
     ...run,
     phase: 'map',
