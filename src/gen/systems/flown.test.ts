@@ -158,6 +158,44 @@ describe('outpost', () => {
   });
 });
 
+describe('the centre lane', () => {
+  const idle = (spec: SystemSpec, w: number) => fly(spec, 1, w, () => false);
+
+  it.each(['sunlike', 'redDwarf', 'hotJupiter', 'brownDwarf', 'outpost'] as const)(
+    '%s: passes beside the star and its heat',
+    (id) => {
+      let hurt = 0;
+      const count = 40;
+      for (let seed = 0; seed < count; seed++) {
+        const node = sampleNode(id, seed, (seed % 5) / 4);
+        const spec = generateSystem(node, SAMPLE_CONTEXT);
+        const star = spec.bodies[0]!;
+        const heat = star.heat?.radius ?? star.radius;
+        expect(Math.abs(spec.entryLanes[1]!.offset)).toBeGreaterThan(heat);
+        if (idle(spec, parEntryW(sampleParams(node))).damageTaken > 0) hurt++;
+      }
+      // Planets and flares may still come by.
+      expect(hurt / count).toBeLessThan(0.25);
+    },
+  );
+
+  it('binary: never destroys a ship that does nothing', () => {
+    for (let seed = 0; seed < 40; seed++) {
+      const node = sampleNode('binary', seed, (seed % 5) / 4);
+      const spec = generateSystem(node, SAMPLE_CONTEXT);
+      expect(idle(spec, parEntryW(sampleParams(node))).outcome, `seed ${seed}`).toBe('exited');
+    }
+  });
+
+  it('home: is safe at the start speed and around it', () => {
+    const spec = homeSystem({ ...sampleNode('sunlike', 1, 0), layer: 0 }, SAMPLE_CONTEXT);
+    for (const off of [-0.05, 0, 0.05]) {
+      const s = idle(spec, DEFAULT_BALANCE.run.startW + off);
+      expect([s.outcome, s.damageTaken]).toEqual(['exited', 0]);
+    }
+  });
+});
+
 describe('homeSystem', () => {
   const spec = homeSystem({ ...sampleNode('sunlike', 1, 0), layer: 0 }, SAMPLE_CONTEXT);
   const { startW } = DEFAULT_BALANCE.run;

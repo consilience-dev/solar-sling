@@ -3,6 +3,7 @@ import type { FlareEvent, SystemSpec } from '@/contracts/system';
 import { lerp, makeRng, TAU } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
 import type { Chains } from './chains';
+import { passBeside } from './chains';
 import {
   addBody,
   aimFirstSwings,
@@ -129,12 +130,14 @@ function addPlanets(d: Draft, rng: Rng, plan: Plan, starRadius: number): void {
     });
     addBody(d, planet, -1, circular(a, keplerBeta(0.2, 50, a), plan.angles[i]!, d.dir));
   });
+  passBeside(d);
   sizeToPar(d.bodies, gainTarget(d.p));
   aimFirstSwings(d, rng);
 }
 
 export const redDwarf: ArchetypeDef = {
   id: 'redDwarf',
+  checks: { idleShipLives: true },
   generate: (rng, p) => build(rng, p),
   fallback: (p) => build(makeRng(p.node.seed), p, FIXED),
 };

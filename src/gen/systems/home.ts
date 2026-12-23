@@ -35,16 +35,19 @@ const TUNING = {
   star: { radius: 18, tempK: 5800 },
   /**
    * Found by flying some hundreds of seeds in the real sim, with the old and the new reel numbers. It
-   * scored among the widest for the window in which letting go of the first body leads to the second (0.6 s), and its inner chain is one of the deepest. Search again after changing anything above or
+   * scored among the widest for the window in which letting go of the first body leads to the second (0.6 s), its inner chain is one of the
+   * deepest, and a ship that does nothing on the centre lane crosses unharmed. Search again after changing anything above or
    * in TABLES.chain: the tests of this stage fail when the layout no longer teaches.
    */
-  layoutSeed: 299,
+  layoutSeed: 298,
   /** The gates, the shell of the wide ring with room on both sides, and everything below it. */
   bands: [
     [354, 464],
     [284, 334],
     [44, 258],
   ] satisfies Range[],
+  /** The second body is far away but its ring is wide, which makes up for a steeper way in. */
+  firstOff: 0.8,
   /** Anchor ring of the second body of the lesson, su. */
   wideRing: 46,
   /** What the bodies are, innermost first. */
@@ -89,6 +92,7 @@ export function homeSystem(node: MapNode, ctx: GenContext): SystemSpec {
     make: (slot) => makePart(d, fixed, slot),
     least: Math.min(...bands.map(([lo]) => lo)),
     bands,
+    firstOff: TUNING.firstOff,
   });
   // Only for a balance this layout was never flown with.
   if (!chains) return fallbackSunlike(p);

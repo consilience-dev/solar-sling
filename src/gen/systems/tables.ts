@@ -40,12 +40,20 @@ export const TABLES = {
     /** Free flight between two rings, su, and the turn away from the body's own motion, rad. */
     gap: [60, 140] as Range,
     maxOff: 0.436,
-    /** Links that lead toward the centre may turn further: the first one, and the rest. */
-    diveOff: [0.8, 0.6],
+    /** Links further toward the centre may turn more. */
+    diveOff: 0.6,
+    /** Links into small bodies that circle a moving hub, see hubs.ts. */
+    hubOff: 0.8,
+    /** Share of the tries that insist on a link from the first gate to the middle one. */
+    linkedShare: 0.5,
     dives: [2, 4] as Range,
     /** How far inside the rim the gates orbit. That puts a ring within 100 su of every lane's start. */
     gateDepth: [76, 96] as Range,
     gateRing: 28,
+    /** How far from the star's heat the centre lane passes, su. */
+    laneClear: 2,
+    /** Largest offset of the centre lane as a share of the stage radius. */
+    widestCentre: 0.15,
     /** How far beside its lane a gate waits, as a share of its ring. */
     gateOffset: [0.6, 0.8] as Range,
     ring: [22, 28] as Range,
@@ -71,6 +79,10 @@ export const TABLES = {
     maxTurn: 1.6,
     /** A normal hold, for the timing. */
     holdSeconds: 2,
+    /** How much longer a player holds who winds all the way up. */
+    windSeconds: 2.5,
+    /** Largest turn of the first link inward after such a hold, rad. */
+    lateOff: 0.5,
     /** All rapidities add up to `gain` times par, and no body has more than `most` of it. */
     gain: 2,
     /** Chains move at least this much when the centre offers a lot by itself. */
