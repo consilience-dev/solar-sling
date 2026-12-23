@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { momentum } from '@/sim';
+import { makeRingMap } from './index';
+
+const DT = 1 / 120;
+const LONG = 120;
+const FREE = { ...momentum.FLIGHT_TUNING, startFuel: 100, keelBite: 0 };
+
+function fly(seed: number, pilot: momentum.Pilot): momentum.Flight {
+  const s = momentum.createFlight(makeRingMap(seed, { hasHairpin: false }), 0.8, { ...FREE });
+  while (s.outcome === null && s.seconds < LONG) momentum.stepFlight(s, pilot(s), DT);
+  return s;
+}
+
+describe('the sling on ring maps without mist', () => {
+  it('takes a pilot who never slows down through every ring, sooner than one who does', () => {
+    const seeds = Array.from({ length: 12 }, (_, i) => i + 1);
+    const middle = (pilot: () => momentum.Pilot) => {
+      const flights = seeds.map((seed) => fly(seed, pilot()));
+      const home = flights.filter((s) => s.outcome === 'arrived');
+      const seconds = flights.map((s) => (s.outcome === 'arrived' ? s.seconds : LONG));
+      seconds.sort((a, b) => a - b);
+      return { home: home.length, seconds: seconds[seconds.length >> 1]!, flights };
+    };
+    const slinger = middle(momentum.slingerPilot);
+    const careful = middle(momentum.carefulPilot);
+    console.log(
+      `sling ${slinger.home}/12 in ${slinger.seconds.toFixed(1)} s, careful ${careful.home}/12 in ${careful.seconds.toFixed(1)} s`,
+    );
+    expect(slinger.home).toBeGreaterThanOrEqual(11);
+    expect(slinger.flights.every((s) => s.slings > 0)).toBe(true);
+    expect(slinger.seconds).toBeLessThan(0.85 * careful.seconds);
+  });
+});

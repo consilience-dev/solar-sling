@@ -1,4 +1,4 @@
-import { lerp, PI } from '@/core/dmath';
+import { atan2, lerp, PI } from '@/core/dmath';
 import { type Dir, dodged, type ShipInput, STEP_SECONDS } from '../../flight/index';
 import { addPull, rockAt } from '../../map/index';
 import { nextRing } from './step';
@@ -98,6 +98,21 @@ const TUNING = {
   /** The engine pilot flies at this share of the speed that the keel can carry through the next corner, cu/s at least. */
   engineShare: 0.6,
   engineLeast: 160,
+  /**
+   * The slinger throws where the way to the next ring turns by more than this (cosine of 30 degrees), once the anchor
+   * will lie to the side of the ring (cosine), and lets go when it will pass within this share of the ring's radius. It
+   * flies at this speed, cu/s, which the line holds, and gives up after so many seconds or beside a rock.
+   */
+  slingTurn: 0.866,
+  slingSide: 0.998,
+  slingAim: 0.5,
+  /** Or, as the circle may lie a little askew, at its nearest, within so many of its radii. */
+  slingWide: 2,
+  /** Nearer than so many lengths of the line no way off the circle may lead to the ring. */
+  slingFar: 2.2,
+  slingCruise: 260,
+  slingLongest: 3,
+  slingRoom: 1.2,
   inFront: 1,
   sideSeconds: 1.2,
   slowest: 40,
@@ -258,6 +273,65 @@ export function enginePilot(share = TUNING.engineShare): Pilot {
 export function neverLiftsPilot(): Pilot {
   const steerer = keptBy((s) => Math.max(TUNING.cruise, length(velocity(s))), false);
   return (s) => ({ ...steerer(s), thrust: true });
+}
+
+/**
+ * Flies without a keel, faster than the thrust alone could take the corners, and turns at the rings with the sling: out to
+ * the side of the next one, and off again once its way leads there.
+ */
+export function slingerPilot(speed = TUNING.slingCruise): Pilot {
+  const between = keptBy(() => speed, false);
+  let began = 0;
+  let last = Number.POSITIVE_INFINITY;
+  return (s) => {
+    const v = velocity(s);
+    const ring = nextRing(s);
+    const way = minus(at(ring), at(s));
+    const ahead = unit(v);
+    const along = dot(way, ahead);
+    const miss = length(plus(way, ahead, -along));
+    const isOnLine = along > 0 && miss < TUNING.slingAim * ring.radius;
+    const hands = between(s);
+    if (s.isSlung) {
+      const isLost = s.slingSeconds - began > TUNING.slingLongest;
+      const isNearest = along > 0 && miss > last && last < TUNING.slingWide * ring.radius;
+      last = along > 0 ? miss : Number.POSITIVE_INFINITY;
+      return { ...push(s, way), thrust: false, sling: !isOnLine && !isNearest && !isLost };
+    }
+    began = s.slingSeconds;
+    last = Number.POSITIVE_INFINITY;
+    const { slingReach, slingDry } = s.tuning;
+    const isNear = length(way) < TUNING.slingFar * slingReach;
+    const isDry = s.fuel <= 0 && dot(v, v) / slingReach > slingDry;
+    const turns = !isNear && !isDry && dot(ahead, unit(way)) < TUNING.slingTurn;
+    if (!turns || isOnLine || s.slingWait > 0 || !isClear(s, unit(plus(way, ahead, -along))))
+      return hands;
+    // The nose chooses the side.
+    const lean = plus(s.nose, ahead, -dot(s.nose, ahead));
+    const isReady = dot(unit(lean), unit(plus(way, ahead, -along))) > TUNING.slingSide;
+    return { ...push(s, way), sling: isReady && !s.slingWasDown };
+  };
+}
+
+/** No rock lies on the first half of the circle that the sling would take. */
+function isClear(s: Race, side: Dir): boolean {
+  const { slingReach } = s.tuning;
+  const v = velocity(s);
+  const ahead = unit(v);
+  const long = slingReach / length(v);
+  for (const [x, y] of ROUND) {
+    // From behind the anchor forward: x is how far round it has come, seen from the anchor.
+    if (y < 0) continue;
+    const p = plus(plus(at(s), side, slingReach * (1 - x)), ahead, slingReach * y);
+    const after = s.t + long * atan2(y, x);
+    for (let i = 0; i < s.leg.rocks.length; i++) {
+      const rock = s.leg.rocks[i]!;
+      const off = minus(rockAt(rock, after, [0, 0, 0]), p);
+      const reach = rock.radius * TUNING.slingRoom + s.tuning.radius;
+      if (s.rockHit[i] !== 1 && dot(off, off) < reach * reach) return false;
+    }
+  }
+  return true;
 }
 
 /** A careful pilot whose cruise changes as it flies. */
