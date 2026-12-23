@@ -6,6 +6,9 @@ import type { FlightInput } from './types';
 /** Test pilots. They measure whether a leg is dangerous to a careless pilot and fair to a good one. */
 export type Pilot = (s: Flight) => FlightInput;
 
+/** How to get to a new side velocity: turn and push, or at once. */
+type Means = 'thrust' | 'dodge' | 'boost';
+
 /** A side velocity or a direction across the leg. */
 interface Side {
   x: number;
@@ -36,31 +39,35 @@ const TUNING = {
   aceChanges: [8, 16, 28, 45, 70, 100, 140],
   aceDirections: 16,
   /** Seconds lost to starting and stopping a turn. */
-  aceTurn: 0.2,
-  /** What it weighs: a hit against its nearness, the way to the gate, boost spent, and orbs when it is low. */
-  aceFear: 4000,
+  aceTurn: 0.3,
+  /** What it weighs: a hit against its nearness, the way to the gate, fuel spent, and wisps when it is low. */
+  aceFear: 12000,
   aceHaste: 0.2,
   aceSoon: 0.3,
-  aceGateSoon: 6,
+  aceGateSoon: 10,
+  aceGateMost: 5,
   aceThrift: 0.35,
-  aceLoyalty: 4,
-  aceSmallOrb: 25,
-  aceBigOrb: 60,
+  aceWorry: 1.5,
+  aceLoyalty: 10,
+  aceWisp: 25,
+  aceBoostPrice: 60,
 };
 
 export const idle = (): FlightInput => ({
+  engine: 'rocket',
   pitch: 0,
   yaw: 0,
   roll: 0,
+  thrust: false,
   boost: false,
   dodge: false,
-  dodgeX: 0,
-  dodgeY: 0,
+  dirX: 0,
+  dirY: 0,
 });
 
-/** Holds boost and never turns. */
+/** Holds thrust and never turns. */
 export function straightPilot(): Pilot {
-  return () => ({ ...idle(), boost: true });
+  return () => ({ ...idle(), thrust: true });
 }
 
 /**
@@ -88,7 +95,7 @@ export function casualPilot(): Pilot {
   };
 }
 
-/** Sees everything, flies the gates, spends boost sparingly, refills it on the way and is never hit. */
+/** Sees everything, flies the gates, spends fuel sparingly, refills it on the way and is never hit. */
 export function carefulPilot(): Pilot {
   let wait = 0;
   let goal: Side = { x: 0, y: 0 };
@@ -98,8 +105,9 @@ export function carefulPilot(): Pilot {
       wait = TUNING.acePlan;
       const next = plan(s, goal);
       goal = next.goal;
-      if (next.byDodge) {
-        return { ...idle(), dodge: true, dodgeX: goal.x - s.vx, dodgeY: goal.y - s.vy };
+      if (next.means === 'boost') return { ...idle(), boost: true };
+      if (next.means === 'dodge') {
+        return { ...idle(), dodge: true, dirX: goal.x - s.vx, dirY: goal.y - s.vy };
       }
     }
     const x = goal.x - s.vx;
@@ -109,33 +117,38 @@ export function carefulPilot(): Pilot {
 }
 
 /** The side velocity that misses every rock ahead and leads to the next gate at the least cost. */
-function plan(s: Flight, goal: Side): { goal: Side; byDodge: boolean } {
+function plan(s: Flight, goal: Side): { goal: Side; means: Means } {
   const next = s.leg.gates.find((g) => g.z > s.z + 1) ?? s.leg.destination;
   const time = Math.max(TUNING.aceSoon, (next.z - s.z) / s.vz);
   const to = { x: (next.x - s.x) / time, y: (next.y - s.y) / time };
-  const orbs = s.leg.orbs.filter((o, i) => {
-    const ahead = (o.z - s.z) / s.vz;
-    return s.orbTaken[i] === 0 && ahead > TUNING.aceTurn && ahead < TUNING.aceSight && o.z < next.z;
+  const wisps = s.leg.wisps.filter((o, i) => {
+    const until = (o.z - s.z) / s.vz;
+    return (
+      s.wispTaken[i] === 0 && until > TUNING.aceTurn && until < TUNING.aceSight && o.z < next.z
+    );
   });
-  const thirst = 1 - s.boost / 100;
+  const thirst = 1 - s.fuel / s.tuning.maxFuel;
+  const thrift = TUNING.aceThrift * (1 + TUNING.aceWorry * thirst * thirst);
   let best = goal;
-  let byDodge = false;
+  let means: Means = 'thrust';
   let least = Number.POSITIVE_INFINITY;
   const now = { x: s.vx, y: s.vy };
-  const afford = (s.boost / s.tuning.burnRate) * s.tuning.thrustSide;
-  const consider = (v: Side, bonus: number, isDodge = false) => {
-    const change = isDodge ? 0 : distance(v, now);
-    if (change > afford) return;
-    const lag = change > 0 ? turnSeconds(s, v) + change / s.tuning.thrustSide / 2 : 0;
-    const { time: until } = nextHit(s, v.x, v.y, TUNING.aceSight, TUNING.aceRoom, lag);
+  const afford = (s.fuel / s.tuning.fuelBurn) * s.tuning.thrustSide;
+  const ahead = rocksAhead(s, TUNING.aceSight, TUNING.aceRoom);
+  const consider = (v: Side, bonus: number, by: Means = 'thrust') => {
+    const change = distance(v, now);
+    if (change > afford && by === 'thrust') return;
+    const lag =
+      change > 0 && by === 'thrust' ? turnSeconds(s, v) + change / s.tuning.thrustSide / 2 : 0;
+    const { time: until } = nextHit(s, v.x, v.y, TUNING.aceSight, TUNING.aceRoom, lag, ahead);
     const danger = until < TUNING.aceSight ? TUNING.aceFear / (TUNING.aceHaste + until) : 0;
     // Being off the way to the gate matters more the nearer it is.
-    const miss = distance(v, to) * Math.min(1, TUNING.aceGateSoon / time);
-    const cost = danger + miss + TUNING.aceThrift * change - bonus;
+    const miss = distance(v, to) * Math.min(TUNING.aceGateMost, TUNING.aceGateSoon / time);
+    const cost = danger + miss + (by === 'dodge' ? 0 : thrift * change) - bonus;
     if (cost < least) {
       least = cost;
       best = v;
-      byDodge = isDodge;
+      means = by;
     }
   };
   // It sticks to its plan unless another is clearly better.
@@ -145,13 +158,18 @@ function plan(s: Flight, goal: Side): { goal: Side; byDodge: boolean } {
   if (s.dodgeReady === 1 && !s.dodgeWasDown) {
     const { dodgeSpeed } = s.tuning;
     for (const { x, y } of DIRECTIONS) {
-      consider({ x: s.vx + dodgeSpeed * x, y: s.vy + dodgeSpeed * y }, 0, true);
+      consider({ x: s.vx + dodgeSpeed * x, y: s.vy + dodgeSpeed * y }, 0, 'dodge');
     }
   }
-  for (const orb of orbs) {
-    const ahead = (orb.z - s.z) / s.vz;
-    const worth = thirst * (orb.big ? TUNING.aceBigOrb : TUNING.aceSmallOrb);
-    consider({ x: (orb.x - s.x) / ahead, y: (orb.y - s.y) / ahead }, worth);
+  // A boost goes where the nose already points, and at once.
+  if (s.boostCharges >= 1 && !s.boostWasDown) {
+    const { boostSide } = s.tuning;
+    const [x, y] = s.nose;
+    consider({ x: s.vx + boostSide * x, y: s.vy + boostSide * y }, -TUNING.aceBoostPrice, 'boost');
+  }
+  for (const wisp of wisps) {
+    const until = (wisp.z - s.z) / s.vz;
+    consider({ x: (wisp.x - s.x) / until, y: (wisp.y - s.y) / until }, thirst * TUNING.aceWisp);
   }
   for (const change of TUNING.aceChanges) {
     for (const { x, y } of DIRECTIONS) {
@@ -159,7 +177,7 @@ function plan(s: Flight, goal: Side): { goal: Side; byDodge: boolean } {
       consider({ x: to.x + change * x, y: to.y + change * y }, 0);
     }
   }
-  return { goal: best, byDodge };
+  return { goal: best, means };
 }
 
 /** Roughly how long the ship takes to point its nose along the push that leads to `goal`. */
@@ -193,6 +211,16 @@ const DIRECTIONS: Side[] = (() => {
   return all;
 })();
 
+/** The rocks that the ship can meet within `sight` seconds, whatever its side velocity. */
+function rocksAhead(s: Flight, sight: number, room: number): number[] {
+  const near: number[] = [];
+  s.leg.rocks.forEach(({ z, radius }, i) => {
+    const reach = radius + SHIP_RADIUS_CU + room;
+    if (z > s.z - reach && z < s.z + s.vz * sight + reach && s.rockHit[i] === 0) near.push(i);
+  });
+  return near;
+}
+
 /**
  * The first rock the ship meets within `sight` seconds if it took up the side velocity (vx, vy). Until
  * `lag` seconds from now it moves on as it does already.
@@ -204,6 +232,7 @@ function nextHit(
   sight: number,
   room: number,
   lag = 0,
+  among = rocksAhead(s, sight, room),
 ): { rock: number; time: number } {
   const { rocks } = s.leg;
   // Rocks drift by the course clock.
@@ -212,11 +241,10 @@ function nextHit(
   const sy = s.y + (s.vy - vy) * lag;
   let rock = -1;
   let time = sight;
-  for (let i = 0; i < rocks.length; i++) {
+  for (const i of among) {
     const r = rocks[i]!;
     const reach = r.radius + SHIP_RADIUS_CU + room;
     const az = s.z - r.z;
-    if (az > reach || az < -s.vz * sight - reach || s.rockHit[i] === 1) continue;
     const ax = sx - r.x - r.vx * s.t;
     const ay = sy - r.y - r.vy * s.t;
     const dx = vx - r.vx * hurry;
@@ -248,7 +276,7 @@ function awayFrom(s: Flight, rock: number): Side {
   return x === 0 && y === 0 ? { x: 1, y: 0 } : { x, y };
 }
 
-/** Turns the nose square to the leg along (x, y), and burns once it points there. */
+/** Turns the nose square to the leg along (x, y), and thrusts once it points there. */
 function push(s: Flight, x: number, y: number, withDodge: boolean): FlightInput {
   const inv = 1 / (Math.sqrt(x * x + y * y) || 1);
   const { nose, up, right } = s;
@@ -261,12 +289,14 @@ function push(s: Flight, x: number, y: number, withDodge: boolean): FlightInput 
   const isBehind = ahead < 0 && above * above + beside * beside < 0.01;
   const reach = ahead < 0 ? 1 / Math.max(0.05, Math.sqrt(above * above + beside * beside)) : 1;
   return {
+    engine: 'rocket',
     pitch: isBehind ? 1 : TUNING.aim * above * reach - TUNING.damp * s.pitchRate,
     yaw: isBehind ? 0 : TUNING.aim * beside * reach - TUNING.damp * s.yawRate,
     roll: 0,
-    boost: ahead > TUNING.aligned,
+    thrust: ahead > TUNING.aligned,
+    boost: false,
     dodge: withDodge && !s.dodgeWasDown,
-    dodgeX: ux,
-    dodgeY: uy,
+    dirX: ux,
+    dirY: uy,
   };
 }
