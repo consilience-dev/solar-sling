@@ -14,7 +14,7 @@ const TUNING = {
   outer: { angles: [-43, 3, 50], leans: [21, 21, 0], values: [0.2, 0.2, 0.25] },
   inner: { angles: [-34, 27], leans: [21, 0], values: [0.3, 0.35], closer: 18 },
   back: { angle: 192, lean: 21, closer: 20 },
-  startValue: 0.22,
+  startValue: 0.24,
   backValue: 0.2,
   ring: { outer: 48, inner: 43 },
   /** Seconds of system time at which a ship at an ordinary pace is there. */
