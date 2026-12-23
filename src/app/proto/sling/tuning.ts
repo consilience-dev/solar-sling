@@ -100,7 +100,7 @@ export const TUNING = {
   steer: {
     /** Radians per world second at rest, and how much rapidity weakens it. */
     rate: 1.6,
-    mass: 0.6,
+    mass: 0.3,
     /** Fuel for a turn of one radian. The same at every speed, or the fast would pay twice for a slow turn. */
     fuel: 3,
     /** With an empty tank the ship still turns, free, at this share of the rate. */
