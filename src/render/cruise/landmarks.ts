@@ -1,5 +1,5 @@
 import { Color, type PerspectiveCamera, Vector3 } from 'three';
-import type { LegSpec } from '@/contracts';
+import type { LegLandmark, LegSpec } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import { PALETTES } from '../core/palettes';
 import type { CruisePose } from './pose';
@@ -28,35 +28,25 @@ const TUNING = {
   wreck: { share: 0.27, min: 26, max: 95 },
 };
 
-/**
- * Landmarks of contracts v7 (`LegSpec.landmarks`, `lastRingRadius`), described here until that version
- * is on main. Then these types go and the reads below become plain field reads.
- */
-export interface Landmark {
-  kind: 'nebula' | 'asteroids' | 'rogue' | 'wreck' | 'pulsar';
-  x: number;
-  y: number;
-  z: number;
-  radius: number;
-  gap: { ax: number; ay: number; az: number; bx: number; by: number; bz: number; radius: number };
-}
-export const landmarksOf = (leg: LegSpec): readonly Landmark[] =>
-  (leg as { landmarks?: Landmark[] }).landmarks ?? [];
+/** The next `count` landmarks whose clear lane still lies ahead of sim depth `z`, nearest first. */
+export const nextLandmarks = (leg: LegSpec, z: number, count: number): LegLandmark[] =>
+  (leg.landmarks ?? [])
+    .filter((l) => Math.max(l.gap.az, l.gap.bz) > z)
+    .sort((a, b) => Math.max(a.gap.az, a.gap.bz) - Math.max(b.gap.az, b.gap.bz))
+    .slice(0, count);
 
 /** Radius of approach ring `i` of `count`. The last one may be tighter. */
 export const ringRadiusOf = (leg: LegSpec, i: number, count: number): number =>
-  i === count - 1
-    ? ((leg as { lastRingRadius?: number }).lastRingRadius ?? leg.ringRadius)
-    : leg.ringRadius;
+  i === count - 1 ? (leg.lastRingRadius ?? leg.ringRadius) : leg.ringRadius;
 
 /** Half size of a wreck's hulk, cu. */
-export function wreckSize(l: Landmark): number {
+export function wreckSize(l: LegLandmark): number {
   const { share, min, max } = TUNING.wreck;
   return Math.min(max, Math.max(min, share * l.radius));
 }
 
 /** Where the hulk of a wreck floats: at its landmark, but never inside the clear lane. World axes. */
-export function wreckPlace(l: Landmark): Vector3 {
+export function wreckPlace(l: LegLandmark): Vector3 {
   const { ax, ay, az, bx, by, bz, radius } = l.gap;
   const at = new Vector3(l.x, l.y, -l.z);
   const a = new Vector3(ax, ay, -az);
@@ -131,7 +121,7 @@ export class LandmarkLights {
         this.puffs.push({ field, offset, size: rng.range(...TUNING.puff), tint, gain, bent });
       }
     };
-    const landmarks = landmarksOf(leg);
+    const landmarks = leg.landmarks ?? [];
     const fields = landmarks.length > 0 ? [] : findFields(leg);
     for (const l of landmarks) {
       const place = { center: new Vector3(l.x, l.y, -l.z), radius: l.radius };

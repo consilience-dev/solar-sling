@@ -30,7 +30,7 @@ const TUNING = {
   halo: 5,
   flowRate: 3,
   wind: { count: 46, radius: [5, 17] as const, length: 7, span: 74, back: 22, speed: 1.25 },
-  trail: { length: 34, width: 0.62, gain: 1.5, cover: 0.25 },
+  trail: { length: 34, width: 0.42, gain: 4.2, cover: 0 },
   burst: { sparks: 46, speed: 54, life: 0.76, carry: 0.93 },
   pop: { sparks: 12, speed: 15, life: 0.45 },
   flash: { damage: 0.75, decay: 3.2, calm: 0.25 },
@@ -40,6 +40,8 @@ const TUNING = {
 
 const GOLD = new Color(1, 0.42, 0.05);
 const PALE = new Color(1, 0.8, 0.45);
+/** Wind and dust are cool white. Warm streaks look like dirt against the dark sky. */
+const WIND = new Color(0.62, 0.86, 1);
 const EMBER = new Color(1, 0.42, 0.12);
 const BOW = new Color(0.4, 0.75, 1);
 const HULL = new Color(1, 0.12, 0.16);
@@ -230,7 +232,7 @@ export class CruiseEffects {
         .addScaledVector(n, -trail.length / 2 - 1.5);
       const h = trail.length / 2;
       const wide = offset === 0 ? 1 : 0.45;
-      const color = offset === 0 ? GOLD : PALE;
+      const color = GOLD;
       this.sparks.add(
         Spark.Streak,
         c.x,
@@ -265,9 +267,9 @@ export class CruiseEffects {
         p.x,
         p.y,
         p.z,
-        0.07,
-        PALE,
-        1.5 * f * fade,
+        0.045,
+        WIND,
+        1.3 * f * fade,
         0,
         0,
         n.x * h,

@@ -8,7 +8,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { type CruiseState, DEFAULT_BALANCE, type ShipStats } from '@/contracts';
+import { type CruiseState, DEFAULT_BALANCE, type LegLandmark, type ShipStats } from '@/contracts';
 import { aberrate, doppler } from '@/core/lorentz';
 import { cruise as sim } from '@/sim';
 import { createRenderContext } from '../core/context';
@@ -17,7 +17,7 @@ import type { ViewHost } from '../core/views';
 import { defaultPostParams } from '../post/params';
 import { ChaseCamera } from './camera';
 import { gasColor } from './gas';
-import { findFields, type Landmark, ringRadiusOf, wreckPlace } from './landmarks';
+import { findFields, nextLandmarks, ringRadiusOf, wreckPlace } from './landmarks';
 import { registerCruiseLayer } from './layers';
 import { Glyph, type Marks } from './marks';
 import type { Mastery } from './mastery';
@@ -164,11 +164,26 @@ describe('landmarks', () => {
   });
   it('keeps a wreck out of the clear lane', () => {
     const gap = { ax: 0, ay: 0, az: 1000, bx: 0, by: 0, bz: 1600, radius: 175 };
-    const wreck: Landmark = { kind: 'wreck', x: 20, y: 0, z: 1300, radius: 300, gap };
+    const wreck: LegLandmark = { kind: 'wreck', x: 20, y: 0, z: 1300, radius: 300, gap };
     const place = wreckPlace(wreck);
     expect(Math.hypot(place.x, place.y)).toBeGreaterThan(200);
     expect(place.z).toBe(-1300);
     expect(wreckPlace({ ...wreck, x: 280 }).toArray()).toEqual([280, 0, -1300]);
+  });
+  it('shows the lanes of the nearest places ahead only', () => {
+    const place = (z: number): LegLandmark => ({
+      kind: 'rogue',
+      x: 0,
+      y: 0,
+      z,
+      radius: 200,
+      gap: { ax: 0, ay: 0, az: z - 100, bx: 0, by: 0, bz: z + 100, radius: 175 },
+    });
+    const leg = { ...sim.fxFork, landmarks: [3000, 500, 4000, 1500].map(place) };
+    expect(nextLandmarks(leg, 0, 2).map((l) => l.z)).toEqual([500, 1500]);
+    expect(nextLandmarks(leg, 550, 2).map((l) => l.z)).toEqual([500, 1500]);
+    expect(nextLandmarks(leg, 650, 2).map((l) => l.z)).toEqual([1500, 3000]);
+    expect(nextLandmarks(sim.fxFork, 0, 2)).toEqual([]);
   });
   it('makes only the last ring tighter', () => {
     const leg = { ...sim.fxFork, ringRadius: 50, lastRingRadius: 30 };
@@ -284,6 +299,22 @@ describe('createCruiseView', () => {
     expect(disposed).toBe(1);
   });
 
+  it('turns bloom down toward light speed', async () => {
+    const host = makeHost();
+    const view = createCruiseView(host);
+    const bloomAt = (w: number) => {
+      const s = makeState(w);
+      s.w = w;
+      view.update(s, s, FRAME, []);
+      return host.post.bloom;
+    };
+    await view.load(makeState().leg);
+    expect(bloomAt(0)).toBe(1);
+    expect(bloomAt(2)).toBeLessThan(0.6);
+    expect(bloomAt(3)).toBeCloseTo(0.45);
+    view.dispose();
+  });
+
   it('gives layers its own camera and lets one replace the clouds', async () => {
     let seen: PerspectiveCamera | null = null;
     const remove = registerCruiseLayer((_leg, _ctx, camera) => {
@@ -347,6 +378,38 @@ describe('createCruiseView', () => {
     };
     expect(draw(d.y - 4)).toEqual(['screen']);
     expect(draw(d.y + 20)).toEqual(['world']);
+  });
+
+  it('keeps the course map on screen and off the centre, also on an upright phone', () => {
+    const s = makeState();
+    let panel = { x: 0, y: 0, halfWidth: 0, halfHeight: 0 };
+    const marks = {
+      begin() {},
+      end() {},
+      hoop() {},
+      screenText() {},
+      glyph() {},
+      screenGlyph(...a: Parameters<Marks['screenGlyph']>) {
+        const [id, x, y, px, , , , ratio] = a;
+        if (id !== Glyph.Panel) return;
+        const halfHeight = px * 0.94;
+        panel = { x, y, halfHeight, halfWidth: halfHeight * (ratio ?? 1) };
+      },
+    } as unknown as Marks;
+    const nav = new Navigation(marks);
+    nav.load(s.leg);
+    const pose = createPose();
+    interpolatePose(s, s, 1, pose);
+    const mastery: Mastery = { dodgeReady: 1, dodging: false, flow: false };
+    for (const aspect of [16 / 9, 390 / 667, 390 / 844, 360 / 800]) {
+      const camera = new PerspectiveCamera(70, aspect, 0.5, 20000);
+      nav.draw(s, pose, mastery, camera, 300, 0, 1 / 60);
+      // Clear of the target bracket and its distance label, which are about 90 units to each side.
+      expect(panel.x - panel.halfWidth).toBeGreaterThan(90);
+      expect(panel.x + panel.halfWidth).toBeLessThan(540 * aspect);
+      // On a phone the HUD's top rows end about 275 of the 540 units above the centre.
+      if (aspect < 0.8) expect(panel.y + panel.halfHeight).toBeLessThan(265);
+    }
   });
 
   it('plays every effect to its end and comes back to the plain view', async () => {
