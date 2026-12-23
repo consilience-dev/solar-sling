@@ -22,8 +22,8 @@
   --c-line: rgba(190, 240, 255, 0.34);
   --c-line-soft: rgba(190, 240, 255, 0.16);
   --c-track: rgba(196, 214, 255, 0.18);
-  --glass: rgba(8, 8, 28, 0.55);
-  --glass-strong: rgba(8, 8, 28, 0.8);
+  /** Panels that hold text. Keeps 4.5:1 contrast for every text colour, even over white. */
+  --glass: rgba(12, 8, 44, 0.82);
 
   /* One design pixel: 1 at 1280x720, grows to 3 at 4K, never below 0.7. */
   --u: clamp(0.7px, min(calc(100vw / 1280), calc(100vh / 720)), 3px);

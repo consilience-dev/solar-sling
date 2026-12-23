@@ -175,6 +175,70 @@ describe('ship', () => {
     expect(shield.visible).toBe(false);
   });
 
+  it('holds damaged rim lights steady with reduced flashing', () => {
+    for (const reducedFlashing of [true, false]) {
+      const ship = createShip(context({ reducedFlashing }));
+      ship.update(state({ hullFraction: 0.1 }), frame(0));
+      expect(uniform(ship, 'uFlicker')).toBe(reducedFlashing ? 0 : 1);
+    }
+  });
+
+  it('starts a fresh trail when the ship is moved to a new place, but not in fast flight', () => {
+    const bend = (step: number) => {
+      const ship = createShip(context());
+      ship.update(state(), frame(0));
+      ship.object.position.x += step;
+      ship.update(state(), frame(1 / 60));
+      const trail = uniform(ship, 'uTrail') as Float32Array;
+      return Math.max(...trail.filter((_, i) => i % 3 === 0).map(Math.abs));
+    };
+    expect(bend(300)).toBeLessThan(0.01);
+    expect(bend(2.5)).toBeGreaterThan(1);
+  });
+
+  it('keeps the disc open when steering hard while flying sideways in Transit', () => {
+    for (const x of [-1, 1]) {
+      for (const steer of [-1, 1]) {
+        const ship = createShip(context());
+        for (let i = 0; i < 60; i++) {
+          ship.update(state({ steer, heading: new Vector3(x, 0, 0) }), frame(i / 60));
+        }
+        const up = new Vector3(0, 1, 0).applyQuaternion(ship.object.children[0]!.quaternion);
+        expect(up.z).toBeGreaterThan(0.35);
+      }
+    }
+  });
+
+  it('scales the ship and its effects together, but not the trail length', () => {
+    const measure = (scale?: number) => {
+      const ship = createShip(context());
+      for (let i = 0; i < 40; i++) {
+        ship.update(state({ scale, steer: 1, boosting: i > 20, hullFraction: 0.1 }), frame(i / 60));
+      }
+      const sprites = meshesOf(ship).find((m) => m.name === 'sprites')!.geometry;
+      return {
+        body: ship.object.children[0]!.scale.x,
+        shield: uniform(ship, 'uRadius') as number,
+        ribbon: uniform(ship, 'uScale') as number,
+        trailStart: new Vector3().fromArray(uniform(ship, 'uTrail') as Float32Array).length(),
+        trailLength: uniform(ship, 'uLength') as number,
+        positions: Array.from(sprites.getAttribute('iPos').array),
+        sizes: Array.from(sprites.getAttribute('iData').array).filter((_, i) => i % 4 === 0),
+      };
+    };
+    const one = measure();
+    const three = measure(3);
+    expect(three.trailLength).toBeCloseTo(one.trailLength, 5);
+    for (const key of ['body', 'shield', 'ribbon', 'trailStart'] as const) {
+      expect(three[key] / one[key]).toBeCloseTo(3, 4);
+    }
+    for (const key of ['positions', 'sizes'] as const) {
+      three[key].forEach((v, i) => {
+        expect(v).toBeCloseTo(one[key][i]! * 3, 4);
+      });
+    }
+  });
+
   it('is deterministic', () => {
     const run = () => {
       const ship = createShip(context());

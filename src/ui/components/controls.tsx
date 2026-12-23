@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useUi } from '../context';
 import { BACK_EVENT } from '../nav';
 
 export interface ScreenProps {
@@ -11,6 +12,8 @@ export interface ScreenProps {
   dim?: boolean;
   /** Set for screens that sit on top of another one. */
   modal?: boolean;
+  /** Up and down visit every control in reading order. For long forms in columns. */
+  list?: boolean;
   class?: string;
   children: ComponentChildren;
 }
@@ -21,13 +24,16 @@ export function Screen({
   onBack,
   dim = false,
   modal = false,
+  list = false,
   class: extra = '',
   children,
 }: ScreenProps) {
   const ref = useRef<HTMLDivElement>(null);
   const back = useRef(onBack);
   back.current = onBack;
-  useEffect(() => {
+  const { syncFocus } = useUi();
+  useLayoutEffect(syncFocus, [syncFocus]);
+  useLayoutEffect(() => {
     const el = ref.current;
     const handle = (e: Event) => {
       if (!back.current) return;
@@ -44,7 +50,7 @@ export function Screen({
       role={modal ? 'dialog' : 'region'}
       aria-modal={modal || undefined}
       aria-label={label}
-      data-nav-scope=""
+      data-nav-scope={list ? 'list' : ''}
       class={`ui-screen ${dim ? 'ui-screen--dim' : ''} ${extra}`}
     >
       {children}
