@@ -6,9 +6,8 @@
  * 2. In between, large-neighbourhood search: cut a good plan at a random swing, jitter the cut and
  *    search the rest again with a narrow beam and a fine grid. This finds the exact ticks.
  */
-import type { Rng } from '@/contracts';
-import { TICK_HZ } from '@/contracts';
-import { clamp, wrapPi } from '@/core/dmath';
+import type { Rng, TransitState } from '@/contracts';
+import { wrapPi } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import {
   bearingOf,
@@ -32,7 +31,7 @@ const TUNING = {
   /** How much of the next swing's best possible gain counts toward a node's score. */
   hope: 0.55,
   /** Nodes in one beam with the same body, next body and time slot. */
-  perSlot: 2,
+  perSlot: 1,
   slotTicks: 90,
   /** The button goes down up to this long before a ring is reached, so that an early press is harmless. */
   leadTicks: 30,
@@ -50,7 +49,10 @@ const TUNING = {
   maxLoss: 0.6,
   /** Dock goals: value lost over the longest flight. */
   dockTimeCost: 0.5,
-  fineSteps: [16, 8, 4, 2, 1],
+  /** A docking swing is held this many ticks beyond the moment the ship docks. */
+  dockHoldOn: 30,
+  /** Positions evaluated between two pauses of a sliced search, about 0.5 ms. */
+  sliceWork: 4000,
 };
 
 export interface Goal {
@@ -74,9 +76,6 @@ export interface Found {
   swings: Swing[];
   /** What the search maximises: exit rapidity, or for docking a number that falls with time. */
   value: number;
-  w: number;
-  bearing: number;
-  ticks: number;
 }
 
 interface Node {
@@ -94,12 +93,24 @@ export interface SearchLimits {
   /** Most positions to evaluate. */
   budget: number;
   maxSlings?: number;
+  /** Last tick on which a plan may end. */
+  maxTick?: number;
   /** Consider firing one boost charge per swing. */
   useBoost?: boolean;
   seed?: number;
+  /** Stop as soon as a plan is worth this much. */
+  enough?: number;
   keep?: number;
-  /** Called for every acceptable plan, for searches with an extra test. */
-  onFound?: (plan: Found) => void;
+}
+
+/** Work in slices: every `yield` is a good moment to do something else or to give up. */
+export type Steps<T> = Generator<void, T, void>;
+
+export function drain<T>(steps: Steps<T>): T {
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
 }
 
 export class PlanSearch {
@@ -112,6 +123,7 @@ export class PlanSearch {
   private readonly options: Grab[] = [];
   private readonly optionFirst: boolean[] = [];
   private readonly started: number;
+  private nextPause = 0;
 
   constructor(
     private readonly model: FlightModel,
@@ -120,7 +132,7 @@ export class PlanSearch {
   ) {
     this.rng = makeRng(limits.seed ?? 1);
     this.started = model.work;
-    this.stopAt = model.work + limits.budget;
+    this.stopAt = this.started + limits.budget;
     this.maxSlings = Math.min(TUNING.maxSlings, limits.maxSlings ?? TUNING.maxSlings);
   }
 
@@ -129,21 +141,61 @@ export class PlanSearch {
   }
 
   private get done(): boolean {
+    const best = this.found[0];
+    if (best !== undefined && best.value >= (this.limits.enough ?? Infinity)) return true;
     return this.model.work >= this.stopAt;
   }
 
   /** `roots` are free ships. A root with index r shows up as `root: r` in the plans found. */
   run(roots: readonly Ship[]): Found[] {
+    return drain(this.steps(roots));
+  }
+
+  /** Plans for a ship that is on a tether now: the first swing of each is the current one. */
+  runTethered(state: TransitState): Found[] {
+    return drain(this.tetheredSteps(state));
+  }
+
+  /** Same as `run`, in slices: gives way every `sliceWork` positions or so. */
+  *steps(roots: readonly Ship[]): Steps<Found[]> {
     const nodes = roots.map((ship, root) => this.rootNode(ship, root));
     for (const node of nodes) this.judge(node);
-    for (let round = 0; !this.done; round++) {
-      const width = pick(TUNING.widths, round);
-      this.beam(nodes, width, pick(TUNING.grabs, round), pick(TUNING.releases, round));
-      const tries = TUNING.improvements * (1 + Math.min(round, TUNING.widths.length));
-      for (let i = 0; i < tries && !this.done && this.found.length > 0; i++) this.improve(nodes);
-      if (this.found.every((f) => f.swings.length === 0) && round >= TUNING.widths.length) break;
-    }
+    yield* this.rounds(nodes, null);
     return this.found;
+  }
+
+  private *tetheredSteps(state: TransitState): Steps<Found[]> {
+    const node = this.rootNode(this.model.shipFrom(state, blankShip()), 0);
+    yield* this.rounds([node], state);
+    return this.found;
+  }
+
+  private *rounds(nodes: readonly Node[], tethered: TransitState | null): Steps<void> {
+    for (let round = 0; !this.done; round++) {
+      const before = this.model.work;
+      const releases = pick(TUNING.releases, round);
+      let first = nodes.slice();
+      if (tethered !== null) {
+        this.model.swingFrom(tethered);
+        const swing = { body: tethered.tBody, press: tethered.tick, boost: false };
+        first = [];
+        this.releaseAll(nodes[0]!, swing, releases * 2, first);
+      }
+      yield* this.beam(first, pick(TUNING.widths, round), pick(TUNING.grabs, round), releases);
+      // A tethered start cannot be cut and flown again from the root.
+      const canImprove = tethered === null && this.found.length > 0;
+      const tries = TUNING.improvements * (1 + Math.min(round, TUNING.widths.length));
+      for (let i = 0; i < tries && !this.done && canImprove; i++) yield* this.improve(nodes);
+      const idle = this.found.every((f) => f.swings.length === 0);
+      if (this.model.work === before) break;
+      if (idle && round >= TUNING.widths.length) break;
+    }
+  }
+
+  private get sliceDone(): boolean {
+    if (this.model.work < this.nextPause) return false;
+    this.nextPause = this.model.work + TUNING.sliceWork;
+    return true;
   }
 
   private rootNode(ship: Ship, root: number): Node {
@@ -162,22 +214,10 @@ export class PlanSearch {
   /** Coasts a node to the end: notes it as a plan if that end is acceptable, and scores it. */
   private judge(node: Node): void {
     const end = this.model.coast(node.ship);
-    const at = this.model.at;
-    const goal = this.goal;
-    if (goal.dockBody >= 0) {
-      if (end === End.Docked) this.note(node, this.dockValue(at.tick), rapidity(at), bearingOf(at), at.tick);
-    } else if (end === End.Exited) {
-      const bearing = bearingOf(at);
-      if (acceptable(goal, bearing)) {
-        const w = rapidity(at);
-        this.note(node, w, w, bearing, at.tick);
-      }
-    }
+    const late = this.model.at.tick > (this.limits.maxTick ?? Infinity);
+    const value = late ? -Infinity : endValue(this.model, end, this.goal);
+    if (value > -Infinity) this.note(node, value);
     this.score(node);
-  }
-
-  private dockValue(tick: number): number {
-    return 1 - (TUNING.dockTimeCost * tick) / this.model.maxTick;
   }
 
   /** Uses the grabs left by the coast in `judge`. */
@@ -191,6 +231,7 @@ export class PlanSearch {
     for (let i = 0; i < grabCount; i++) {
       const g = grabs[i]!;
       if (g.visit === visit) continue;
+      if (g.tick > (this.limits.maxTick ?? Infinity)) break;
       visit = g.visit;
       if (this.isOwnRing(node, g)) continue;
       let gain = g.wBest - node.w;
@@ -221,46 +262,48 @@ export class PlanSearch {
     return g.visit === 0 && node.swing !== null && g.body === node.swing.body;
   }
 
-  private note(node: Node, value: number, w: number, bearing: number, tick: number): void {
+  private note(node: Node, value: number): void {
     const keep = this.limits.keep ?? TUNING.keep;
     const found = this.found;
-    const report = this.limits.onFound;
-    const worst = found.length < keep ? -Infinity : found[found.length - 1]!.value;
-    if (report === undefined && value <= worst) return;
+    const floor = found.length < keep ? -Infinity : found[found.length - 1]!.value;
+    if (value <= floor) return;
     const swings: Swing[] = [];
     for (let n: Node | null = node; n !== null; n = n.parent) {
       if (n.swing !== null) swings.push(n.swing);
     }
     swings.reverse();
-    const plan = { root: node.root, swings, value, w, bearing, ticks: tick };
-    report?.(plan);
-    if (value <= worst) return;
+    const plan = { root: node.root, swings, value };
     const twin = found.findIndex((f) => alike(f, plan));
     if (twin >= 0) {
-      if (found[twin]!.value >= value) return;
+      if (found[twin]!.value >= plan.value) return;
       found.splice(twin, 1);
     }
     let at = found.length;
-    while (at > 0 && found[at - 1]!.value < value) at--;
+    while (at > 0 && found[at - 1]!.value < plan.value) at--;
     found.splice(at, 0, plan);
     if (found.length > keep) found.pop();
   }
 
   /* ---------- beam ---------- */
 
-  private beam(roots: readonly Node[], width: number, grabs: number, releases: number): void {
+  private *beam(
+    roots: readonly Node[],
+    width: number,
+    grabs: number,
+    releases: number,
+  ): Steps<void> {
     let layer: Node[] = roots.slice();
     while (layer.length > 0 && !this.done) {
       const next: Node[] = [];
       for (const node of layer) {
         if (this.done) break;
-        if (node.depth < this.maxSlings) this.expand(node, grabs, releases, next);
+        if (node.depth < this.maxSlings) yield* this.expand(node, grabs, releases, next);
       }
       layer = choose(next, width);
     }
   }
 
-  private expand(node: Node, grabs: number, releases: number, out: Node[]): void {
+  private *expand(node: Node, grabs: number, releases: number, out: Node[]): Steps<void> {
     this.model.coast(node.ship);
     const count = this.pickGrabs(node, grabs);
     for (let i = 0; i < count && !this.done; i++) {
@@ -270,6 +313,7 @@ export class PlanSearch {
       if (this.limits.useBoost && node.ship.boost >= 1) {
         this.swings(node, g, press, true, releases, out);
       }
+      if (this.sliceDone) yield;
     }
   }
 
@@ -341,8 +385,8 @@ export class PlanSearch {
     if (count === 0) return;
     if (model.holdDocked && this.goal.dockBody >= 0) {
       const tick = model.holdTick + count - 1;
-      const node2 = this.child(node, { ...swing, release: tick + 2 }, blankShip(), 0);
-      this.note(node2, this.dockValue(tick), 0, 0, tick);
+      const node2 = this.child(node, { ...swing, release: tick + TUNING.dockHoldOn }, blankShip(), 0);
+      this.note(node2, dockValue(model, tick));
       if (this.goal.dockMaxRapidity === Infinity) return;
     }
     const total = model.sweepAt(count - 1);
@@ -384,7 +428,7 @@ export class PlanSearch {
 
   /* ---------- improvement ---------- */
 
-  private improve(roots: readonly Node[]): void {
+  private *improve(roots: readonly Node[]): Steps<void> {
     const rng = this.rng;
     const top = Math.min(this.found.length, 6);
     const plan = this.found[Math.min(top - 1, Math.floor(rng.float() * rng.float() * top))]!;
@@ -415,7 +459,7 @@ export class PlanSearch {
     while (layer.length > 0 && !this.done) {
       const after: Node[] = [];
       for (const n of layer) {
-        if (n.depth < this.maxSlings) this.expand(n, 3, TUNING.improveReleases, after);
+        if (n.depth < this.maxSlings) yield* this.expand(n, 3, TUNING.improveReleases, after);
       }
       layer = choose(after, TUNING.improveWidth);
     }
@@ -472,4 +516,14 @@ function choose(nodes: Node[], width: number): Node[] {
   }
   return out;
 }
-export const _unused = [clamp, TICK_HZ];
+
+/** Docking counts more the sooner it happens. */
+const dockValue = (model: FlightModel, tick: number): number =>
+  1 - (TUNING.dockTimeCost * tick) / model.maxTick;
+
+/** Value of the coast the model has just finished. */
+function endValue(model: FlightModel, end: End, goal: Goal): number {
+  const at = model.at;
+  if (goal.dockBody >= 0) return end === End.Docked ? dockValue(model, at.tick) : -Infinity;
+  return end === End.Exited && acceptable(goal, bearingOf(at)) ? rapidity(at) : -Infinity;
+}

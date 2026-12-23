@@ -22,6 +22,8 @@ const TUNING = {
   ringStride: 4,
   /** Longest tether looked at, ticks. */
   maxHoldTicks: 2400,
+  /** Rocks farther than this in distance from the star are not located exactly, ticks. */
+  rockNearTicks: 8,
   /** Same constants as the sim (sim/transit/motion.ts, bodies.ts). */
   minWRel: 0.02,
   radialEps: 1e-9,
@@ -98,6 +100,40 @@ const proper = { x: 0, y: 0 };
 /** Numbers per tick in the tether record. */
 const HOLD_STRIDE = 7;
 
+/** Position, velocity and size of every body on every tick. Grows on demand. */
+class BodyTable {
+  rows = 0;
+  table = new Float64Array(0);
+  time = new Float64Array(0);
+  private readonly row: Float64Array;
+
+  constructor(private readonly spec: SystemSpec) {
+    this.row = new Float64Array(spec.bodies.length * BODY_STRIDE);
+  }
+
+  grow(tick: number): void {
+    const size = this.row.length;
+    const rows = Math.max(tick + 1, this.rows + TUNING.tableChunk);
+    if (rows > this.time.length) {
+      const room = Math.max(rows, this.rows * 2);
+      const table = new Float64Array(room * size);
+      table.set(this.table.subarray(0, this.rows * size));
+      const time = new Float64Array(room);
+      time.set(this.time.subarray(0, this.rows));
+      this.table = table;
+      this.time = time;
+    }
+    for (let k = this.rows; k < rows; k++) {
+      // Summed like the sim's clock, so that both see the same times.
+      const t = k === 0 ? 0 : this.time[k - 1]! + DT;
+      this.time[k] = t;
+      writeBodies(this.spec, t, this.row);
+      this.table.set(this.row, k * size);
+    }
+    this.rows = rows;
+  }
+}
+
 export class FlightModel {
   /** Positions evaluated so far, the measure of search effort. Ticks jumped over are free. */
   work = 0;
@@ -122,12 +158,11 @@ export class FlightModel {
 
   readonly maxTick = TUNING.maxSeconds * TICK_HZ;
   readonly cooldownTicks: number;
-  private readonly bodies: number;
+  private readonly count: number;
   private readonly rowSize: number;
   private rows = 0;
   private table = new Float64Array(0);
   private time = new Float64Array(0);
-  private readonly row: Float64Array;
 
   private readonly ring: Float64Array;
   private readonly grabMin: Float64Array;
@@ -151,11 +186,11 @@ export class FlightModel {
     readonly spec: SystemSpec,
     readonly stats: ShipStats,
     readonly balance: BalanceConfig,
+    private readonly bodies = new BodyTable(spec),
   ) {
     const n = spec.bodies.length;
-    this.bodies = n;
+    this.count = n;
     this.rowSize = n * BODY_STRIDE;
-    this.row = new Float64Array(this.rowSize);
     this.ring = new Float64Array(n);
     this.grabMin = new Float64Array(n);
     this.touch = new Float64Array(n);
@@ -205,30 +240,16 @@ export class FlightModel {
 
   /** Makes sure that body positions are known up to and including `tick`. */
   private ensure(tick: number): void {
-    if (tick < this.rows) return;
-    const rows = Math.max(tick + 1, this.rows + TUNING.tableChunk);
-    if (rows * this.rowSize > this.table.length) {
-      const room = Math.max(rows, this.rows * 2);
-      const table = new Float64Array(room * this.rowSize);
-      table.set(this.table.subarray(0, this.rows * this.rowSize));
-      const time = new Float64Array(room);
-      time.set(this.time.subarray(0, this.rows));
-      this.table = table;
-      this.time = time;
-    }
-    for (let k = this.rows; k < rows; k++) {
-      // Summed like the sim's clock, so that both see the same times.
-      const t = k === 0 ? 0 : this.time[k - 1]! + DT;
-      this.time[k] = t;
-      writeBodies(this.spec, t, this.row);
-      this.table.set(this.row, k * this.rowSize);
-    }
-    this.rows = rows;
+    const { bodies } = this;
+    if (tick >= bodies.rows) bodies.grow(tick);
+    this.rows = bodies.rows;
+    this.table = bodies.table;
+    this.time = bodies.time;
   }
 
-  timeAt(tick: number): number {
-    this.ensure(tick);
-    return this.time[tick]!;
+  /** A second model of the same system. It shares the body table but has its own scratch state. */
+  twin(): FlightModel {
+    return new FlightModel(this.spec, this.stats, this.balance, this.bodies);
   }
 
   /** The free ship in a sim state. */
@@ -255,9 +276,10 @@ export class FlightModel {
    * Flies without input. With `press` = -1 it flies to the end and records every chance to grab a body in
    * `grabs`. Otherwise the button goes down on tick `press` and up again on tick `lift`: the flight stops
    * at the grab (`end` = Engaged, `at` = the state just before it), or goes on if there is none.
+   * It is cut short (`end` = TimedOut) after tick `until`.
    */
-  coast(from: Ship, press = -1, lift = Infinity): End {
-    const n = this.bodies;
+  coast(from: Ship, press = -1, lift = Infinity, until = this.maxTick): End {
+    const n = this.count;
     const { ring, grabMin, touch, heatRadius, pace, rowSize } = this;
     const record = press < 0;
     const s = copyShip(this.at, from);
@@ -274,7 +296,7 @@ export class FlightModel {
     let end: End = End.TimedOut;
     const dockBody = this.spec.dock === null ? -1 : this.spec.dock.body;
     const dockRadius = this.spec.dock === null ? 0 : this.spec.dock.radius;
-    while (k < this.maxTick) {
+    while (k < until) {
       this.work++;
       const next = k + 1;
       if (next >= this.rows) this.ensure(next);
@@ -310,7 +332,7 @@ export class FlightModel {
                 body = i;
                 bodyDistance = d;
               }
-            } else if (armed) free = 0;
+            } else free = 0;
           }
         }
         if (i === dockBody) {
@@ -319,13 +341,14 @@ export class FlightModel {
         }
       }
       if (body >= 0) {
+        // The first moment at which a grab works must not be jumped over.
+        if (next < s.ready) free = Math.min(free, s.ready - next);
         if (armed) {
           if (next >= s.ready) {
             end = End.Engaged;
             this.holdBody = body;
             break;
           }
-          free = Math.min(free, s.ready - next);
         } else if (record) {
           if (!inRing || body !== ringBody) {
             if (inRing && ringBody >= 0) clearFrom = next;
@@ -357,7 +380,7 @@ export class FlightModel {
       }
 
       if (!busy && free >= 1) {
-        const jump = Math.min(Math.floor(free), this.maxTick - k);
+        const jump = Math.min(Math.floor(free), until - k);
         x += s.px * move * jump;
         y += s.py * move * jump;
         s.heat = Math.max(0, s.heat - this.cool * jump);
@@ -394,6 +417,34 @@ export class FlightModel {
     s.y = y;
     this.end = end;
     return end;
+  }
+
+  /** Steers at full deflection for `ticks` ticks. Returns false when the ship is hurt or leaves. */
+  turn(ship: Ship, steer: number, ticks: number): boolean {
+    const tune = this.balance.transit;
+    for (let i = 0; i < ticks; i++) {
+      this.work++;
+      const next = ship.tick + 1;
+      if (next >= this.rows) this.ensure(next);
+      const row = next * this.rowSize;
+      const rate =
+        (tune.steerRate * this.stats.steerRateMul) / (1 + tune.steerMassK * rapidity(ship));
+      const angle = -steer * rate * DT;
+      const c = cos(angle);
+      const n = sin(angle);
+      const px = ship.px;
+      ship.px = px * c - ship.py * n;
+      ship.py = px * n + ship.py * c;
+      if (this.hasFields) this.applyFields(row, this.time[next]!, ship.x, ship.y, ship);
+      const move = (C_SU * DT) / Math.sqrt(1 + ship.px * ship.px + ship.py * ship.py);
+      ship.x += ship.px * move;
+      ship.y += ship.py * move;
+      ship.tick = next;
+      ship.dockTicks = 0;
+      if (this.settle(row, next, ship.x, ship.y, ship, true)) return false;
+      if (ship.x * ship.x + ship.y * ship.y >= this.rim * this.rim) return false;
+    }
+    return true;
   }
 
   private noteGrab(
@@ -451,7 +502,7 @@ export class FlightModel {
   ): boolean {
     const table = this.table;
     let heat = 0;
-    for (let i = 0; i < this.bodies; i++) {
+    for (let i = 0; i < this.count; i++) {
       const o = row + i * BODY_STRIDE;
       const dx = x - table[o + X]!;
       const dy = y - table[o + Y]!;
@@ -819,7 +870,7 @@ export class FlightModel {
   ): number {
     const ship = tanh(wRel) * C_SU * DT + this.pace[own]!;
     let ticks = Infinity;
-    for (let i = 0; i < this.bodies; i++) {
+    for (let i = 0; i < this.count; i++) {
       const o = row + i * BODY_STRIDE;
       const dx = x - this.table[o + X]!;
       const dy = y - this.table[o + Y]!;
@@ -944,6 +995,34 @@ function flareTicks(
   return ticks;
 }
 
+interface Belt {
+  angVel: Float64Array;
+  /** Distances between which a ship can touch a rock, and the fastest rock in su per tick. */
+  inner: number;
+  outer: number;
+  pace: number;
+}
+/** Nearer than this many ticks the rocks are looked at one by one. */
+const BELT_NEAR = 2;
+const belts = new WeakMap<Hazard<'belt'>, Belt>();
+
+function beltOf(h: Hazard<'belt'>): Belt {
+  let belt = belts.get(h);
+  if (belt !== undefined) return belt;
+  belt = { angVel: new Float64Array(h.rocks.length), inner: Infinity, outer: 0, pace: 0 };
+  h.rocks.forEach((rock, i) => {
+    const ratio = h.rRef / rock.r;
+    const angVel = h.angVelRef * ratio * Math.sqrt(ratio);
+    const reach = rock.radius + SHIP_RADIUS_SU;
+    belt.angVel[i] = angVel;
+    belt.inner = Math.min(belt.inner, rock.r - reach);
+    belt.outer = Math.max(belt.outer, rock.r + reach);
+    belt.pace = Math.max(belt.pace, Math.abs(angVel) * rock.r * DT);
+  });
+  belts.set(h, belt);
+  return belt;
+}
+
 /** Ticks until any rock can be reached. 0 or less means contact now. */
 function beltTicks(
   h: Hazard<'belt'>,
@@ -954,15 +1033,17 @@ function beltTicks(
   speed: number,
 ): number {
   let ticks = Infinity;
+  const belt = beltOf(h);
+  const outside = Math.max(belt.inner - d, d - belt.outer) / (speed + belt.pace);
+  if (outside > BELT_NEAR) return outside;
   for (let i = 0; i < h.rocks.length; i++) {
     const rock = h.rocks[i]!;
     const reach = rock.radius + SHIP_RADIUS_SU;
-    const ratio = h.rRef / rock.r;
-    const angVel = h.angVelRef * ratio * Math.sqrt(ratio);
+    const angVel = belt.angVel[i]!;
     const closing = speed + Math.abs(angVel) * rock.r * DT;
     const radial = Math.abs(d - rock.r) - reach;
     if (radial >= ticks * closing) continue;
-    if (radial > closing * 8) {
+    if (radial > closing * TUNING.rockNearTicks) {
       ticks = radial / closing;
       continue;
     }

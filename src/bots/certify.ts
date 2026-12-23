@@ -1,0 +1,158 @@
+/** The fairness certificate of a system: 07-economy-and-difficulty.md section 5. */
+import type { BalanceConfig, Certificate, MapNode, ShipStats, SystemSpec } from '@/contracts';
+import { drain, type Steps } from './search';
+import { type SimplePlan, type SolvedPlan, SystemSolver } from './solver';
+
+const TUNING = {
+  version: 1,
+  /** Layouts tried before the archetype's fixed one is used. */
+  maxAttempts: 20,
+  /** Positions evaluated for the ace plan. The simple strategy has a fixed cost of the same order. */
+  budget: 8_000_000,
+  /** Lane to report on when no lane is safe. */
+  anyLane: 1,
+  /** Rounding allowed when a gain is compared with what is required. */
+  gainSlack: 1e-6,
+};
+
+/** Certificate with the extra inputs of a solved plan. */
+export interface SolvedCertificate extends Certificate {
+  ace: SolvedPlan | null;
+  simple: SolvedPlan | null;
+  /** Gain of `simple` under the worst timing errors tried. */
+  simpleWorstDw: number;
+}
+
+export interface CertifyOptions {
+  /** Positions evaluated at most for the ace plan. */
+  budget?: number;
+  /** MapNode.boostFactor: how much more than par this system is meant to offer. */
+  boostFactor?: number;
+  seed?: number;
+}
+
+export function certify(
+  spec: SystemSpec,
+  wIn: number,
+  stats: ShipStats,
+  balance: BalanceConfig,
+  options: CertifyOptions = {},
+): SolvedCertificate {
+  return drain(certifySteps(spec, wIn, stats, balance, options));
+}
+
+/** `certify` in slices of about half a millisecond, for callers that must stay responsive. */
+export function* certifySteps(
+  spec: SystemSpec,
+  wIn: number,
+  stats: ShipStats,
+  balance: BalanceConfig,
+  options: CertifyOptions = {},
+): Steps<SolvedCertificate> {
+  const solver = new SystemSolver(spec, stats, balance);
+  const { par } = balance;
+  const target = spec.dwPar * (options.boostFactor ?? 1);
+  const docking = spec.dock !== null;
+  // Where the stage is won by docking there is nothing to gain, so docking itself is the test.
+  const aceNeed = docking ? -Infinity : par.aceFactor * target;
+  const simpleNeed = docking ? -Infinity : par.simpleFactor * target;
+  const budget = options.budget ?? TUNING.budget;
+  const reasons: string[] = [];
+
+  const passThroughLanes = yield* solver.passThroughSteps(wIn);
+  if (passThroughLanes.length === 0) reasons.push('no lane can be coasted through unharmed');
+  // The default lane, which a ship with a poor approach is given (04-cruise section 4).
+  const entry = { lane: passThroughLanes[0] ?? TUNING.anyLane, w: wIn };
+
+  const ace = yield* solver.aceSteps(entry, {
+    budget,
+    seed: options.seed,
+  });
+  if (ace === null) reasons.push(docking ? 'no way to dock unharmed' : 'no unharmed way out');
+  else if (ace.dw < aceNeed - TUNING.gainSlack) {
+    reasons.push(`best gain ${show(ace.dw)} is below the ${show(aceNeed)} an ace must be offered`);
+  }
+
+  // A layout that has failed already is not worth the slower search.
+  let simple: SimplePlan | null = null;
+  if (reasons.length === 0) {
+    simple = yield* solver.simpleSteps(entry, par.simpleJitterMs);
+    const within = `with timing off by up to ${par.simpleJitterMs} ms`;
+    if (simple === null) reasons.push(`no simple plan survives ${within}`);
+    else if (simple.worstDw < simpleNeed - TUNING.gainSlack) {
+      reasons.push(`simple gain ${show(simple.worstDw)} ${within} is below ${show(simpleNeed)}`);
+    }
+  }
+
+  return {
+    version: TUNING.version,
+    wIn,
+    ace,
+    simple: simple?.plan ?? null,
+    simpleWorstDw: simple?.worstDw ?? 0,
+    simpleJitterMs: par.simpleJitterMs,
+    passThroughLanes,
+    ticksSearched: solver.ticksSearched,
+    ok: reasons.length === 0,
+    reasons,
+  };
+}
+
+const show = (dw: number): string => dw.toFixed(3);
+
+/* ---------- map nodes ---------- */
+
+export interface CertifyContext {
+  /** Par gain of the stage, without the node's boostFactor. */
+  dwPar: number;
+  exitBearings: number[];
+  balance: BalanceConfig;
+  /** The ship the guarantee is given for: no upgrades, so `balance.ship` plus the difficulty. */
+  stats: ShipStats;
+  /** Rapidity on entry. */
+  wIn: number;
+  /** Positions evaluated per attempt. */
+  budget?: number;
+  maxAttempts?: number;
+}
+
+/** Where systems come from. `src/gen/systems` provides both functions. */
+export interface SystemSource {
+  generate(node: MapNode, ctx: CertifyContext & { attempt: number }): SystemSpec;
+  /** The archetype's fixed, hand-checked layout. */
+  fallback(node: MapNode, ctx: CertifyContext & { attempt: number }): SystemSpec;
+}
+
+export interface CertifiedSystem {
+  spec: SystemSpec;
+  certificate: SolvedCertificate;
+  /** Generated layouts tried, the accepted one included. */
+  attempts: number;
+  /** True when none of them passed and `spec` is the fixed layout. Its certificate may have ok = false. */
+  usedFallback: boolean;
+}
+
+export const certifyNode = (
+  node: MapNode,
+  ctx: CertifyContext,
+  source: SystemSource,
+): CertifiedSystem => drain(certifyNodeSteps(node, ctx, source));
+
+export function* certifyNodeSteps(
+  node: MapNode,
+  ctx: CertifyContext,
+  source: SystemSource,
+): Steps<CertifiedSystem> {
+  const options = { budget: ctx.budget, boostFactor: node.boostFactor };
+  const maxAttempts = ctx.maxAttempts ?? TUNING.maxAttempts;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const spec = source.generate(node, { ...ctx, attempt });
+    yield;
+    const certificate = yield* certifySteps(spec, ctx.wIn, ctx.stats, ctx.balance, options);
+    if (certificate.ok) return { spec, certificate, attempts: attempt + 1, usedFallback: false };
+  }
+  const spec = source.fallback(node, { ...ctx, attempt: maxAttempts });
+  yield;
+  const certificate = yield* certifySteps(spec, ctx.wIn, ctx.stats, ctx.balance, options);
+  return { spec, certificate, attempts: maxAttempts, usedFallback: true };
+}
