@@ -11,20 +11,22 @@ export function withSounds(
   isPaid: (card: number) => boolean,
 ): UiActions {
   const play: NonNullable<MusicalAudio['playUi']> = (name) => audio.playUi?.(name);
-  const { rerollUpgrades } = actions;
+  // A copy, because the caller may put the result back into the same object.
+  const silent = { ...actions };
+  const { rerollUpgrades } = silent;
   return {
-    ...actions,
+    ...silent,
     startRun(config) {
       play('uiSelect');
-      actions.startRun(config);
+      silent.startRun(config);
     },
     chooseDestination(nodeId) {
       play('uiSelect');
-      actions.chooseDestination(nodeId);
+      silent.chooseDestination(nodeId);
     },
     chooseUpgrade(card) {
       play(card !== null && isPaid(card) ? 'uiPurchase' : 'uiSelect');
-      actions.chooseUpgrade(card);
+      silent.chooseUpgrade(card);
     },
     ...(rerollUpgrades && {
       rerollUpgrades() {
@@ -34,19 +36,19 @@ export function withSounds(
     }),
     chooseLane(lane) {
       play('uiSelect');
-      actions.chooseLane(lane);
+      silent.chooseLane(lane);
     },
     pause(paused) {
       play(paused ? 'uiBack' : 'uiSelect');
-      actions.pause(paused);
+      silent.pause(paused);
     },
     abandonRun() {
       play('uiBack');
-      actions.abandonRun();
+      silent.abandonRun();
     },
     backToTitle() {
       play('uiBack');
-      actions.backToTitle();
+      silent.backToTitle();
     },
   };
 }

@@ -59,4 +59,15 @@ describe('withSounds', () => {
       expect(spy[name]).toHaveBeenCalledOnce();
     expect(spy.chooseUpgrade).toHaveBeenCalledTimes(3);
   });
+
+  it('can be put back into the object it was made from', () => {
+    const own: UiActions = { ...actions };
+    Object.assign(
+      own,
+      withSounds(own, audio, () => false),
+    );
+    const calls = vi.mocked(spy.backToTitle!).mock.calls.length;
+    own.backToTitle();
+    expect(spy.backToTitle).toHaveBeenCalledTimes(calls + 1);
+  });
 });
