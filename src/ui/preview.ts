@@ -1,6 +1,9 @@
 /** Dev-only page that shows one interface state over a busy, bright stand-in for the game. */
 import type { Overlay } from './context';
 import type { FlightHud } from './cruise-moves';
+import { CODEX_PREVIEWS } from './screens/codex/mock';
+import { ENDING_PREVIEWS } from './screens/ending/mock';
+import { UPGRADE_PREVIEWS } from './screens/upgrade/mock';
 import { createMockStore, mountUi, type UiStore } from './store';
 import { pushEvents, pushPickup, pushToast } from './toasts/queue';
 
@@ -13,10 +16,10 @@ declare global {
 const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
   title: () => undefined,
   settings: () => 'settings',
-  codex: () => 'codex',
+  ...CODEX_PREVIEWS,
   map: (s) => mode(s, 'map'),
-  upgrade: (s) => mode(s, 'upgrade'),
-  ending: (s) => mode(s, 'ending'),
+  ...UPGRADE_PREVIEWS,
+  ...ENDING_PREVIEWS,
   'hud-transit': (s) => {
     pushToast(s, { kind: 'sling', text: 'PERFECT', detail: '+0.082', tone: 'good' });
     pushPickup(s, 'scrap', 15);
