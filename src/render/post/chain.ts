@@ -1,0 +1,280 @@
+import {
+  type Camera,
+  Color,
+  HalfFloatType,
+  type Scene,
+  type Texture,
+  Vector2,
+  WebGLRenderTarget,
+} from 'three';
+import { OVERLAY_LAYER } from '../core/overlay';
+import { TIERS, type TierSpec } from '../core/quality';
+import type { RenderContext } from '../core/types';
+import agx from './agx.glsl?raw';
+import { BloomChain } from './bloom';
+import composite from './composite.glsl?raw';
+import exposure from './exposure.glsl?raw';
+import { FullscreenPass } from './fullscreen';
+import fxaa from './fxaa.glsl?raw';
+import output from './output.glsl?raw';
+import type { PostFilter, PostFilterFactory, PostParams } from './params';
+import safeSample from './safe-sample.glsl?raw';
+
+const TUNING = {
+  bloom: { threshold: 1, knee: 0.5, maximum: 64, scatter: 0.82 },
+  bloomIntensity: 0.9,
+  overlayGlow: { mips: 4, threshold: 1, knee: 0, maximum: 8, scatter: 0.75, keepAlpha: true },
+  overlaySamples: 4,
+  /** Darkening of the world around overlay marks, so they read on bright backgrounds: gain and limit. */
+  overlayShade: [3, 0.45] as const,
+  saturation: 1.3,
+  contrast: 1.12,
+  /** Largest colour split, as a share of the distance to the centre. */
+  maxAberration: 0.004,
+  /** Scene brightness that auto-exposure aims for. Space is dark, so this sits below mid-grey. */
+  exposureKey: 0.06,
+  exposureRange: [0.4, 2.5] as const,
+  adaptSeconds: 0.8,
+  /** Reduced flashing: largest change of the bloom strength per second. */
+  calmBloomPerSecond: 0.1,
+  /** Frame offset of the dither pattern (R2 sequence), so it never sits still long enough to be seen. */
+  ditherStep: [0.7548776662, 0.569840291] as const,
+};
+
+const filterFactories: PostFilterFactory[] = [];
+/** Adds a filter between the grade and FXAA. Call it at module load, before a renderer is created. */
+export function registerPostFilter(factory: PostFilterFactory): void {
+  filterFactories.push(factory);
+}
+
+const texture = (): { value: Texture | null } => ({ value: null });
+const hdrTarget = (samples = 0, depthBuffer = false) =>
+  new WebGLRenderTarget(2, 2, { type: HalfFloatType, samples, depthBuffer });
+
+/** Scene to canvas: HDR, bloom, exposure, tonemap, grade, filters, FXAA, overlay, dither. */
+export class PostChain {
+  readonly filters: readonly PostFilter[];
+  private readonly tier: TierSpec;
+  private readonly hdr: WebGLRenderTarget;
+  private readonly graded = hdrTarget();
+  /** Second display-referred target. Stays tiny until a filter or FXAA needs it. */
+  private readonly spare = hdrTarget();
+  private readonly overlay = hdrTarget(TUNING.overlaySamples, true);
+  private exposureNow = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
+  private exposureLast = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
+  private readonly bloom: BloomChain;
+  private readonly glow: BloomChain;
+  private readonly expose;
+  private readonly composite;
+  private readonly fxaa;
+  private readonly output;
+  private readonly savedClear = new Color();
+  private adapted = false;
+  private bloomLevel: number | null = null;
+  private frame = 0;
+
+  constructor(private readonly ctx: RenderContext) {
+    const { glsl, shared, quality } = ctx;
+    ctx.registerChunk('agx', agx);
+    ctx.registerChunk('safe-sample', safeSample);
+    this.tier = TIERS[quality.tier];
+    this.hdr = hdrTarget(this.tier.msaaSamples, true);
+    this.bloom = new BloomChain(glsl, { ...TUNING.bloom, mips: this.tier.bloomMips });
+    this.glow = new BloomChain(glsl, TUNING.overlayGlow);
+    this.filters = filterFactories.map((create) => create(ctx));
+    this.expose = new FullscreenPass(glsl(exposure), {
+      tSmallest: texture(),
+      tPrevious: texture(),
+      uBlend: { value: 1 },
+      uKey: { value: TUNING.exposureKey },
+      uRange: { value: new Vector2(...TUNING.exposureRange) },
+    });
+    this.composite = new FullscreenPass(glsl(composite), {
+      tHdr: texture(),
+      tBloom: texture(),
+      tExposure: texture(),
+      uBloom: { value: 0 },
+      uExposure: { value: 1 },
+      uAutoExposure: { value: 0 },
+      uAberration: { value: 0 },
+      uVignette: { value: 0 },
+      uSaturation: { value: TUNING.saturation },
+      uContrast: { value: TUNING.contrast },
+      uLift: { value: new Color() },
+      uAspect: { value: 1 },
+    });
+    this.fxaa = new FullscreenPass(glsl(fxaa), {
+      tWorld: texture(),
+      uWorldTexel: { value: new Vector2() },
+    });
+    this.output = new FullscreenPass(glsl(output), {
+      tWorld: texture(),
+      tOverlay: texture(),
+      tOverlayGlow: texture(),
+      uBlueNoise: shared.uBlueNoise,
+      uOverlay: { value: 0 },
+      uOverlayGlow: { value: 1 },
+      uOverlayShade: {
+        value: new Vector2(TUNING.overlayShade[0] * this.glow.normalise, TUNING.overlayShade[1]),
+      },
+      uDitherOffset: { value: new Vector2() },
+    });
+  }
+
+  /** World size is what the scene renders at, canvas size is what the player sees. Both in pixels. */
+  setSize(
+    worldWidth: number,
+    worldHeight: number,
+    canvasWidth: number,
+    canvasHeight: number,
+  ): void {
+    const w = Math.max(2, Math.round(worldWidth));
+    const h = Math.max(2, Math.round(worldHeight));
+    this.hdr.setSize(w, h);
+    this.graded.setSize(w, h);
+    if (this.spare.width > 2) this.spare.setSize(w, h);
+    this.bloom.setSize(w, h);
+    this.overlay.setSize(Math.max(2, canvasWidth), Math.max(2, canvasHeight));
+    this.glow.setSize(this.overlay.width, this.overlay.height);
+    for (const f of this.filters) f.setSize(w, h);
+    this.composite.uniforms.uAspect.value = w / h;
+    this.fxaa.uniforms.uWorldTexel.value.set(1 / w, 1 / h);
+    this.ctx.shared.uResolution.value.set(w, h);
+  }
+
+  /** The next frame uses its ideal exposure and bloom at once. Call it on a cut. */
+  resetAdaptation(): void {
+    this.adapted = false;
+    this.bloomLevel = null;
+  }
+
+  render(scene: Scene, camera: Camera, params: PostParams, dt: number): void {
+    const { renderer } = this.ctx;
+    renderer.getClearColor(this.savedClear);
+    const savedAlpha = renderer.getClearAlpha();
+    renderer.setClearColor(0x000000, 0);
+
+    const marks = this.drawLayers(scene, camera);
+    this.bloom.render(renderer, this.hdr);
+    if (params.autoExposure > 0) this.adapt(dt);
+    this.grade(params, dt);
+    const world = this.applyFilters(params);
+    if (marks) this.glow.render(renderer, this.overlay);
+    this.present(world, params, marks);
+
+    renderer.setClearColor(this.savedClear, savedAlpha);
+    this.frame++;
+  }
+
+  /** Draws the world and the overlay. Returns whether the overlay holds anything. */
+  private drawLayers(scene: Scene, camera: Camera): boolean {
+    const { renderer } = this.ctx;
+    const mask = camera.layers.mask;
+    camera.layers.disable(OVERLAY_LAYER);
+    renderer.setRenderTarget(this.hdr);
+    renderer.clear();
+    renderer.render(scene, camera);
+
+    const { background, matrixWorldAutoUpdate } = scene;
+    scene.background = null;
+    scene.matrixWorldAutoUpdate = false;
+    camera.layers.set(OVERLAY_LAYER);
+    renderer.setRenderTarget(this.overlay);
+    renderer.clear();
+    const calls = renderer.info.render.calls;
+    const autoReset = renderer.info.autoReset;
+    renderer.info.autoReset = false;
+    renderer.render(scene, camera);
+    renderer.info.autoReset = autoReset;
+    scene.background = background;
+    scene.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
+    camera.layers.mask = mask;
+    return renderer.info.render.calls > calls;
+  }
+
+  private adapt(dt: number): void {
+    const previous = this.exposureNow;
+    this.exposureNow = this.exposureLast;
+    this.exposureLast = previous;
+    const u = this.expose.uniforms;
+    u.tSmallest.value = this.bloom.smallest;
+    u.tPrevious.value = previous.texture;
+    u.uBlend.value = this.adapted ? 1 - Math.exp(-dt / TUNING.adaptSeconds) : 1;
+    this.expose.render(this.ctx.renderer, this.exposureNow);
+    this.adapted = true;
+  }
+
+  private grade(params: PostParams, dt: number): void {
+    const { quality } = this.ctx;
+    const wanted = params.bloom * quality.bloom;
+    const limit = quality.reducedFlashing
+      ? TUNING.calmBloomPerSecond * dt
+      : Number.POSITIVE_INFINITY;
+    const last = this.bloomLevel ?? wanted;
+    this.bloomLevel = last + Math.min(limit, Math.max(-limit, wanted - last));
+
+    const u = this.composite.uniforms;
+    u.tHdr.value = this.hdr.texture;
+    u.tBloom.value = this.bloom.texture;
+    u.tExposure.value = this.exposureNow.texture;
+    u.uBloom.value = this.bloomLevel * TUNING.bloomIntensity * this.bloom.normalise;
+    u.uExposure.value = params.exposure;
+    u.uAutoExposure.value = params.autoExposure;
+    u.uAberration.value = params.aberration * TUNING.maxAberration;
+    u.uVignette.value = params.vignette;
+    u.uLift.value.copy(params.lift);
+    this.composite.render(this.ctx.renderer, this.graded);
+  }
+
+  private applyFilters(params: PostParams): WebGLRenderTarget {
+    const { renderer, quality } = this.ctx;
+    let source = this.graded;
+    let target = this.spare;
+    for (const filter of this.filters) {
+      if (!filter.enabled(quality)) continue;
+      this.growSpare();
+      const { width, height } = this.graded;
+      filter.render({ renderer, source: source.texture, target, width, height, params, quality });
+      [source, target] = [target, source];
+    }
+    if (this.tier.msaaSamples > 0) return source;
+    this.growSpare();
+    this.fxaa.uniforms.tWorld.value = source.texture;
+    this.fxaa.render(renderer, target);
+    return target;
+  }
+
+  private growSpare(): void {
+    const { width, height } = this.graded;
+    if (this.spare.width !== width || this.spare.height !== height)
+      this.spare.setSize(width, height);
+  }
+
+  private present(world: WebGLRenderTarget, params: PostParams, marks: boolean): void {
+    const u = this.output.uniforms;
+    u.tWorld.value = world.texture;
+    u.tOverlay.value = this.overlay.texture;
+    u.tOverlayGlow.value = this.glow.texture;
+    u.uOverlay.value = marks ? 1 : 0;
+    u.uOverlayGlow.value = params.overlayGlow * this.glow.normalise;
+    const [x, y] = TUNING.ditherStep;
+    u.uDitherOffset.value.set(
+      Math.floor(((this.frame * x) % 1) * 64),
+      Math.floor(((this.frame * y) % 1) * 64),
+    );
+    this.output.render(this.ctx.renderer, null);
+  }
+
+  dispose(): void {
+    for (const t of [this.hdr, this.graded, this.spare, this.overlay]) t.dispose();
+    this.exposureNow.dispose();
+    this.exposureLast.dispose();
+    this.bloom.dispose();
+    this.glow.dispose();
+    for (const f of this.filters) f.dispose();
+    this.expose.dispose();
+    this.composite.dispose();
+    this.fxaa.dispose();
+    this.output.dispose();
+  }
+}
