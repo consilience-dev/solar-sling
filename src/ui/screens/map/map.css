@@ -979,3 +979,10 @@
     animation: none;
   }
 }
+
+/* The narrowest phones: no room for the names of resources beside their icons. */
+@media (max-width: 380px) {
+  .map-facts .map-loot b {
+    display: none;
+  }
+}
