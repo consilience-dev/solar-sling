@@ -56,6 +56,9 @@ const TUNING = {
    */
   lane: { radii: 1.5, afterRing: 110, seconds: 1.4 },
 
+  /** Lights stand along the axis of every ring this far out on both sides. No standing rock hides them. */
+  approach: { length: 300, room: 12 },
+
   /** A belt of big rocks across every stretch but the first, square to the line, with the lane through it. */
   belt: {
     at: [0.45, 0.65] as Span,
@@ -461,18 +464,22 @@ class Builder {
 
   /** Room for a standing rock: off the line, off the rings and pickups. */
   private isFree(p: Vec, radius: number): boolean {
-    const { lane, room } = TUNING;
+    const { approach, lane, room } = TUNING;
     const reach = radius + SHIP_RADIUS_CU;
     const stops = [...this.gates, this.destination];
     const wide = stops.map((g) => reach + Math.min(g.radius * lane.radii, lane.afterRing));
     const isOffWay = stops.every(
       (g, i) => toSegment(p, i > 0 ? stops[i - 1]! : ORIGIN, g) > wide[i]!,
     );
+    const isOffLights = stops.every((g) => {
+      const axis = scale(facing(g), approach.length);
+      return toSegment(p, minus(g, axis), add(g, axis)) > reach + approach.room;
+    });
     const isOffLine = this.line.every((s) => {
       const isTurning = s.stretch > 0 && s.since < lane.seconds;
       return distance(s, p) > (isTurning ? reach + lane.afterRing : wide[s.stretch]!);
     });
-    return isOffWay && isOffLine && this.isOffThings(p, reach + room);
+    return isOffWay && isOffLights && isOffLine && this.isOffThings(p, reach + room);
   }
 
   private isOffThings(p: Vec, reach: number): boolean {

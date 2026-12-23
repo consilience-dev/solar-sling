@@ -58,7 +58,7 @@ describe('flying the ring map', () => {
     for (const seed of seeds(6)) {
       const s = fly(seed, carefulPilot({ dodges: false, cruise: 75 }));
       expect(s.hits, `seed ${seed}`).toBe(0);
-      expect(s.seconds).toBeGreaterThan(s.leg.par! * 1.2);
+      expect(s.seconds).toBeGreaterThan(s.leg.par! * 1.3);
     }
   });
 
