@@ -131,6 +131,11 @@ export interface BalanceConfig {
     /** A plan robust to +-simpleJitterMs timing error must reach at least simpleFactor * dwPar * boostFactor. */
     simpleFactor: number;
     simpleJitterMs: number;
+    /**
+     * Posted speed limit (07-economy §7): in the system at layer k and on the leg after it, rapidity is capped at
+     * min(run.maxW, parW[k + 1] + leadCap). Applied by handing each stage a BalanceConfig copy with that run.maxW.
+     */
+    leadCap: number;
     /** Limits on certified plans: the ace line may use at most this many swings and seconds of stage time. */
     aceMaxSwings: number;
     aceMaxSeconds: number;
@@ -273,6 +278,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     aceFactor: 1.6,
     simpleFactor: 0.6,
     simpleJitterMs: 80,
+    leadCap: 0.6,
     aceMaxSwings: 5,
     aceMaxSeconds: 40,
     simpleMaxSwings: 3,

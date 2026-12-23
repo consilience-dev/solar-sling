@@ -1,0 +1,313 @@
+import {
+  type BufferGeometry,
+  type Material,
+  type Mesh,
+  Object3D,
+  PerspectiveCamera,
+  Vector3,
+  type WebGLRenderer,
+} from 'three';
+import { describe, expect, it } from 'vitest';
+import { type CruiseState, DEFAULT_BALANCE, type ShipStats } from '@/contracts';
+import { aberrate, doppler } from '@/core/lorentz';
+import { cruise as sim } from '@/sim';
+import { createRenderContext } from '../core/context';
+import { defaultQuality } from '../core/quality';
+import type { ViewHost } from '../core/views';
+import { defaultPostParams } from '../post/params';
+import { ChaseCamera } from './camera';
+import { gasColor } from './gas';
+import { registerCruiseLayer } from './layers';
+import { Glyph, type Marks } from './marks';
+import type { Mastery } from './mastery';
+import { Navigation, nextRing } from './nav';
+import { createPose, interpolatePose } from './pose';
+import { apparentSphere } from './rogues';
+import { createCruiseView } from './view';
+
+const FRAME = { alpha: 0.5, dt: 1 / 60, time: 1 };
+const stats = {
+  maxHull: 3,
+  maxFuel: 100,
+  maxBoost: 3,
+  maxSnacks: 3,
+  steerRateMul: 1,
+  pickupRadius: 3,
+  hungerMul: 1,
+  fuelUseMul: 1,
+  dustMul: 1,
+  boostDw: 0.15,
+} as ShipStats;
+
+function makeState(w = 1): CruiseState {
+  const start = { bearing: 0, w, targetNode: 2 };
+  return sim.create(sim.fxFork, start, stats, { ...DEFAULT_BALANCE.run.start }, DEFAULT_BALANCE);
+}
+
+function makeHost(): ViewHost {
+  const renderer = {
+    getRenderTarget: () => null,
+    setRenderTarget: () => {},
+    render: () => {},
+  } as unknown as WebGLRenderer;
+  const ctx = createRenderContext(renderer, defaultQuality('low'));
+  return { ctx, post: defaultPostParams(), modeBlend: 1, aspect: 16 / 9 };
+}
+
+describe('interpolatePose', () => {
+  it('maps sim z to world -z and blends between ticks', () => {
+    const [a, b] = [makeState(1), makeState(1)];
+    Object.assign(a, { x: 0, y: 0, z: 100, nx: 0, ny: 0, nz: 1 });
+    Object.assign(b, { x: 2, y: 4, z: 110, nx: 0.6, ny: 0, nz: 0.8 });
+    const pose = interpolatePose(a, b, 0.5, createPose());
+    expect(pose.position.toArray()).toEqual([1, 2, -105]);
+    expect(pose.heading.length()).toBeCloseTo(1, 12);
+    expect(pose.heading.x).toBeGreaterThan(0);
+    expect(pose.heading.z).toBeLessThan(0);
+    expect(pose.beta).toBeCloseTo(Math.tanh(1), 12);
+  });
+});
+
+describe('ChaseCamera', () => {
+  const settle = (beta: number, target: Vector3 | null, heading = new Vector3(0, 0, -1)) => {
+    const camera = new PerspectiveCamera(70, 16 / 9, 0.5, 1e5);
+    const chase = new ChaseCamera(camera);
+    const pose = { ...createPose(), beta, heading };
+    for (let i = 0; i < 240; i++) chase.update(pose, target, 1 / 60, i / 60, 1);
+    return { camera, chase, pose };
+  };
+  it('sits 14 behind and 5 above, with a wider view at speed', () => {
+    const slow = settle(0, null).camera;
+    expect(slow.position.toArray().map((v) => Math.round(v * 1e6) / 1e6)).toEqual([0, 5, 14]);
+    expect(slow.fov).toBeCloseTo(70, 5);
+    expect(settle(0.995, null).camera.fov).toBeGreaterThan(81);
+  });
+  it('puts the target on the vertical centre line with target cam', () => {
+    const heading = new Vector3(0.2, 0, -1).normalize();
+    const target = new Vector3(0, 0, -6000);
+    const off = target.clone().project(settle(0.5, null, heading).camera);
+    const on = target.clone().project(settle(0.5, target, heading).camera);
+    expect(Math.abs(off.x)).toBeGreaterThan(0.1);
+    expect(Math.abs(on.x)).toBeLessThan(0.02);
+  });
+  it('recovers from a punch and a jolt', () => {
+    const { camera, chase, pose } = settle(0, null);
+    chase.punch(9);
+    chase.jolt(1);
+    chase.update(pose, null, 1 / 60, 5, 1);
+    expect(camera.fov).toBeGreaterThan(77);
+    for (let i = 0; i < 300; i++) chase.update(pose, null, 1 / 60, 5 + i / 60, 1);
+    expect(camera.fov).toBeCloseTo(70, 3);
+    expect(camera.position.x).toBeCloseTo(0, 3);
+  });
+});
+
+describe('gasColor', () => {
+  it('shows oxygen green and hydrogen red at rest', () => {
+    const [r, g, b] = gasColor(1, 1);
+    expect(g).toBeGreaterThan(r);
+    expect(g).toBeGreaterThan(b);
+    const h = gasColor(0, 1);
+    expect(h[0]).toBeGreaterThan(h[1]);
+  });
+  it('keeps some colour in view from D = 0.3 to D = 20', () => {
+    for (let D = 0.3; D <= 20; D *= 1.05) {
+      const total = ([0, 1] as const).map((s) => Math.max(...gasColor(s, D)) * D ** 2.4);
+      expect(Math.max(...total), `D = ${D}`).toBeGreaterThan(0.03);
+    }
+  });
+});
+
+describe('apparentSphere', () => {
+  it('agrees with core/lorentz on direction and keeps the distance', () => {
+    const eye = new Vector3(3, -2, 5);
+    const rest = new Vector3(90, 40, -200);
+    const heading = new Vector3(0.1, 0, -1).normalize();
+    const out = new Vector3();
+    const scale = apparentSphere(rest, eye, heading, 0.9, out);
+    const dir = rest.clone().sub(eye).normalize();
+    const v = heading.clone().multiplyScalar(0.9);
+    const want = aberrate(dir, v, { x: 0, y: 0, z: 0 });
+    const got = out.clone().sub(eye);
+    expect(got.length()).toBeCloseTo(rest.distanceTo(eye), 6);
+    got.normalize();
+    expect(got.distanceTo(new Vector3(want.x, want.y, want.z))).toBeLessThan(1e-9);
+    expect(scale).toBeCloseTo(1 / doppler(dir, v), 9);
+  });
+  it('changes nothing at rest', () => {
+    const rest = new Vector3(9, 4, -20);
+    const out = new Vector3();
+    expect(apparentSphere(rest, new Vector3(), new Vector3(0, 0, -1), 0, out)).toBe(1);
+    expect(out.equals(rest)).toBe(true);
+  });
+});
+
+describe('nextRing', () => {
+  it('skips passed and missed rings of the right destination', () => {
+    const s = makeState();
+    expect(nextRing(s.leg, s.ringState, 1)).toBe(0);
+    s.ringState[5] = 1;
+    s.ringState[6] = 2;
+    expect(nextRing(s.leg, s.ringState, 1)).toBe(2);
+    expect(nextRing(s.leg, s.ringState, 0)).toBe(0);
+    s.ringState.fill(1);
+    expect(nextRing(s.leg, s.ringState, 2)).toBe(-1);
+  });
+});
+
+describe('createCruiseView', () => {
+  it('frees every geometry and material over 20 load and dispose cycles', async () => {
+    const view = createCruiseView(makeHost());
+    const live = new Set<BufferGeometry | Material>();
+    for (let i = 0; i < 20; i++) {
+      const s = makeState();
+      await view.load(s.leg);
+      view.update(s, s, FRAME, []);
+      view.scene.traverse((o) => {
+        const { geometry, material } = o as Partial<Mesh>;
+        for (const r of [geometry, material as Material | undefined]) {
+          if (!r || live.has(r)) continue;
+          live.add(r);
+          (r as Material).addEventListener('dispose', () => live.delete(r));
+        }
+      });
+      expect(live.size).toBeGreaterThan(5);
+      // A second load must free the first one too.
+      if (i % 2) view.dispose();
+    }
+    expect(live.size).toBe(0);
+    expect(view.scene.children).toHaveLength(0);
+  });
+
+  it('lets a layer replace the built-in sky and stars', async () => {
+    let disposed = 0;
+    const remove = registerCruiseLayer(() => ({
+      object: new Object3D(),
+      replaces: ['sky', 'stars'],
+      update: () => {},
+      dispose: () => {
+        disposed++;
+      },
+    }));
+    const view = createCruiseView(makeHost());
+    await view.load(sim.fxFork);
+    remove();
+    const names: string[] = [];
+    view.scene.traverse((o) => names.push(o.name));
+    expect(names).not.toContain('cruise-sky');
+    expect(names).not.toContain('cruise-stars');
+    expect(names).toContain('ship-rig');
+    view.dispose();
+    expect(disposed).toBe(1);
+  });
+
+  it('gives layers its own camera and lets one replace the clouds', async () => {
+    let seen: PerspectiveCamera | null = null;
+    const remove = registerCruiseLayer((_leg, _ctx, camera) => {
+      seen = camera;
+      return {
+        object: new Object3D(),
+        replaces: ['clouds'],
+        update: () => {},
+        dispose: () => {},
+      };
+    });
+    const s = makeState();
+    expect(s.leg.hazards.some((h) => h.kind === 'dust' || h.kind === 'darkCloud')).toBe(true);
+    const view = createCruiseView(makeHost());
+    await view.load(s.leg);
+    remove();
+    expect(seen).toBe(view.camera);
+    expect(view.scene.getObjectByName('cruise-clouds')).toBeUndefined();
+    view.update(s, s, FRAME, []);
+    await view.load(s.leg);
+    expect(view.scene.getObjectByName('cruise-clouds')).toBeDefined();
+    view.dispose();
+  });
+
+  it('moves a warning sign off the distance label', () => {
+    const s = makeState();
+    const warnings: string[] = [];
+    const note = (kind: string) => (id: number) => {
+      if (id === Glyph.Warning) warnings.push(kind);
+    };
+    const marks = {
+      begin() {},
+      end() {},
+      hoop() {},
+      screenText() {},
+      glyph: note('world'),
+      screenGlyph: note('screen'),
+    } as unknown as Marks;
+    const nav = new Navigation(marks);
+    const camera = new PerspectiveCamera(70, 16 / 9, 0.5, 20000);
+    const pose = createPose();
+    const mastery: Mastery = { dodgeReady: 1, dodging: false, flow: false };
+    const d = s.leg.destinations.find((x) => x.nodeId === s.targetNode)!;
+    const draw = (y: number) => {
+      // A cloud straight ahead or well above the label, with the destination dead centre.
+      s.leg = {
+        ...s.leg,
+        hazards: [{ kind: 'dust', x: d.x, y, z: 60, radius: 30 }] as typeof s.leg.hazards,
+      };
+      s.hazardFlag = new Uint8Array(1);
+      warnings.length = 0;
+      interpolatePose(s, s, 1, pose);
+      pose.position.set(d.x, d.y, 0);
+      pose.heading.set(0, 0, -1);
+      camera.position.copy(pose.position);
+      camera.lookAt(d.x, d.y, -s.leg.length);
+      camera.updateMatrixWorld();
+      nav.load(s.leg);
+      nav.draw(s, pose, mastery, camera, 300, 0, 1 / 60);
+      return [...warnings];
+    };
+    expect(draw(d.y - 4)).toEqual(['screen']);
+    expect(draw(d.y + 20)).toEqual(['world']);
+  });
+
+  it('plays every effect to its end and comes back to the plain view', async () => {
+    const view = createCruiseView(makeHost());
+    const s = makeState();
+    s.z = 1890;
+    await view.load(s.leg);
+    const step = (events: unknown[] = []) =>
+      view.update(s, s, FRAME, events as Parameters<typeof view.update>[3]);
+    step();
+    const camera = view.camera as PerspectiveCamera;
+    const fov = camera.fov;
+    const vignette = view.scene.getObjectByName('cruise-vignette')!;
+    step([
+      { type: 'dodge', x: 0, y: 1, z: 0 },
+      { type: 'dodgeReset' },
+      { type: 'demolish', hazard: 3 },
+      { type: 'flowStart' },
+      { type: 'flyby', hazard: 5, dw: 0.1 },
+      { type: 'boost', dw: 0.1, oberth: 1 },
+      { type: 'ringPass', destination: 1, index: 0, clean: true },
+      { type: 'pickup', kind: 'fuel', amount: 25, id: 0, x: 0, y: 0, z: 1890 },
+      { type: 'damage', amount: 1, cause: 'debris', hull: 2 },
+    ]);
+    expect(camera.fov).toBeGreaterThan(fov + 3);
+    expect(vignette.visible).toBe(true);
+    for (let i = 0; i < 240; i++) step();
+    expect(camera.fov).toBeCloseTo(fov, 3);
+    expect(vignette.visible).toBe(false);
+    view.dispose();
+  });
+
+  it('survives extreme speeds, empty tanks and missing rings', async () => {
+    const view = createCruiseView(makeHost());
+    for (const w of [0.05, 3.5]) {
+      const s = makeState(w);
+      s.leg = { ...sim.fxStraight, hazards: [], pickups: [] };
+      s.targetNode = 99;
+      s.res.fuel = 0;
+      s.res.hull = 0;
+      await view.load(s.leg);
+      view.update(s, s, FRAME, [{ type: 'damage', amount: 1, cause: 'debris', hull: 0 }]);
+      expect(view.camera.matrixWorld.elements.every(Number.isFinite)).toBe(true);
+    }
+    view.dispose();
+  });
+});

@@ -3,7 +3,13 @@ import { ARCHETYPE_IDS, type ArchetypeId } from '@/contracts/galaxy';
 import type { SystemSpec } from '@/contracts/system';
 import { hypot } from '@/core';
 import { transitSim } from '@/sim/transit';
-import { closestApproach, entryRapidities, laneIsClear, passThroughLane } from './checks';
+import {
+  closestApproach,
+  entryRapidities,
+  laneIsClear,
+  laneMisses,
+  passThroughLane,
+} from './checks';
 import { ARCHETYPES, generateSystem, homeSystem, systemProblems } from './index';
 import { maxBeta, radialExtent } from './rails';
 
@@ -13,20 +19,26 @@ const still = () => ({ x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
 
 const SEEDS = 300;
+/** Clusters have up to 15 bodies, which takes seconds when other test files share the CPU. */
+const SEEDS_TIMEOUT_MS = 30_000;
 const TIERS = [0, 0.35, 0.7, 1];
 const make = (id: ArchetypeId, seed: number, tier = TIERS[seed % TIERS.length]) =>
   generateSystem(sampleNode(id, seed, tier), SAMPLE_CONTEXT);
 
 describe.each(ARCHETYPE_IDS)('%s', (id) => {
-  it(`gives a valid system for ${SEEDS} seeds`, { timeout: 20_000 }, () => {
-    for (let seed = 0; seed < SEEDS; seed++) {
-      const node = sampleNode(id, seed, TIERS[seed % TIERS.length]);
-      const spec = generateSystem(node, SAMPLE_CONTEXT);
-      expect(systemProblems(spec, sampleParams(node)), `seed ${seed}`).toEqual([]);
-      expect(spec.archetype).toBe(id);
-      expect(spec.nodeId).toBe(node.id);
-    }
-  });
+  it(
+    `gives a valid system for ${SEEDS} seeds`,
+    () => {
+      for (let seed = 0; seed < SEEDS; seed++) {
+        const node = sampleNode(id, seed, TIERS[seed % TIERS.length]);
+        const spec = generateSystem(node, SAMPLE_CONTEXT);
+        expect(systemProblems(spec, sampleParams(node)), `seed ${seed}`).toEqual([]);
+        expect(spec.archetype).toBe(id);
+        expect(spec.nodeId).toBe(node.id);
+      }
+    },
+    SEEDS_TIMEOUT_MS,
+  );
 
   it('has a valid fallback at every tier and for extreme par gains', () => {
     for (const tier of [0, 0.25, 0.5, 0.75, 1]) {
@@ -193,6 +205,20 @@ describe('checks', () => {
     expect(passThroughLane(s, p)).toBe(-1);
   });
 });
+
+// Slow ships are where a hit can hide between the speeds a lane is tested at.
+it.each(['hotJupiter', 'brownDwarf'] as const)(
+  '%s: prefers layouts whose default lane is safe between the tested speeds too',
+  (id) => {
+    let flawed = 0;
+    for (let seed = 0; seed < 60; seed++) {
+      const node = sampleNode(id, seed, 0);
+      if (laneMisses(generateSystem(node, SAMPLE_CONTEXT), sampleParams(node), 1) > 0) flawed++;
+    }
+    // Taking the first valid layout leaves 37 for hotJupiter and 16 for brownDwarf.
+    expect(flawed).toBeLessThanOrEqual(8);
+  },
+);
 
 describe('rails', () => {
   it('keeps an eccentric orbit inside its radial extent and under its top speed', () => {
