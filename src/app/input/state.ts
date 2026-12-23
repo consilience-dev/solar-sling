@@ -10,9 +10,12 @@ const TUNING = {
   mouseFull: 0.75,
   /** Touch drag in CSS pixels that gives full deflection. */
   touchFullPx: 90,
-  /** Seconds a key takes to reach full deflection in the flight mode, and to let go of it. */
-  keyRise: 0.15,
-  keyFall: 0.1,
+  /**
+   * Seconds a key takes to reach full deflection in the flight mode, and to let go of it. Short, because
+   * the simulation eases the turn itself (`cruise.steerResponse`): a longer ramp here smooths twice.
+   */
+  keyRise: 0.05,
+  keyFall: 0.025,
   /** Seconds that one notch of the mouse wheel reels, and the most that can be stored up. */
   wheelNotch: 0.12,
   wheelMax: 0.5,
@@ -65,6 +68,8 @@ export class InputState {
   private mouse: { x: number; y: number } | null = null;
   private keyYaw = 0;
   private keyPitch = 0;
+  /** The dodge was down on the last flight tick, so only a fresh press is given a direction. */
+  private dodgeHeld = false;
   private padAxes: readonly number[] = [];
   private readonly padDown = new Set<number>();
   private readonly padTapped = new Set<number>();
@@ -166,6 +171,7 @@ export class InputState {
     this.mouse = null;
     this.keyYaw = 0;
     this.keyPitch = 0;
+    this.dodgeHeld = false;
     this.padAxes = [];
     // The press that closed a menu is still held, and may not have been read yet.
     for (const button of this.padDown) this.padStale.add(button);
@@ -232,9 +238,13 @@ export class InputState {
       pitch = 0;
     }
     const size = Math.hypot(yaw, pitch);
-    const scale = size > 1 ? 1 / size : 1;
+    // A fresh dodge always answers: a faint direction counts in full, and none at all hops up.
+    const isFreshDodge = dodge && !this.dodgeHeld;
+    this.dodgeHeld = dodge;
+    const scale = size > 1 || (isFreshDodge && size > 0) ? 1 / size : 1;
     out.yaw = yaw * scale;
     out.pitch = pitch * scale * (this.invertY ? -1 : 1);
+    if (isFreshDodge && size === 0) out.pitch = 1;
     out.boost = this.held(keys.boost) || this.secondTapped || this.button(PAD.a);
     out.dodge = dodge;
     this.endTick();

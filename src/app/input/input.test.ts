@@ -100,14 +100,14 @@ describe('Cruise controls', () => {
     expect(cruise(press(code), 30)[axis]).toBe(value);
   });
 
-  it('ramps keys: a tap nudges, 0.15 s is full deflection, and 0.1 s lets go', () => {
+  it('ramps keys: a tap nudges, 0.05 s is full deflection, and 0.025 s lets go', () => {
     const s = press('KeyD');
-    expect(cruise(s).yaw).toBeCloseTo(1 / 18, 9);
-    expect(cruise(s, 8).yaw).toBeCloseTo(0.5, 9);
-    expect(cruise(s, 9).yaw).toBeCloseTo(1, 9);
+    expect(cruise(s).yaw).toBeCloseTo(1 / 6, 9);
+    expect(cruise(s, 2).yaw).toBeCloseTo(0.5, 9);
+    expect(cruise(s, 3).yaw).toBeCloseTo(1, 9);
     s.key('KeyD', false);
-    expect(cruise(s, 6).yaw).toBeCloseTo(0.5, 9);
-    expect(cruise(s, 6).yaw).toBeCloseTo(0, 9);
+    expect(cruise(s, 1).yaw).toBeCloseTo(2 / 3, 9);
+    expect(cruise(s, 2).yaw).toBeCloseTo(0, 9);
   });
 
   it('passes gamepad sticks through at once, with up as nose up', () => {
@@ -156,6 +156,27 @@ describe('Cruise controls', () => {
     touch.doubleTap(1);
     expect(cruise(touch)).toMatchObject({ yaw: 1, dodge: true });
     expect(cruise(touch).dodge).toBe(false);
+  });
+
+  it('always answers a dodge: no direction hops up, and a faint one counts in full', () => {
+    const s = press('ShiftLeft');
+    expect(cruise(s)).toMatchObject({ yaw: 0, pitch: 1, dodge: true });
+    // Still held on the next tick: the nose does not climb.
+    const held = cruise(s);
+    expect(Math.hypot(held.yaw, held.pitch)).toBe(0);
+    expect(held.dodge).toBe(true);
+    const inverted = press('ShiftLeft');
+    inverted.invertY = true;
+    expect(cruise(inverted).pitch).toBe(1);
+    // A mouse just outside its dead zone asks for less than the 0.3 a dodge needs.
+    const mouse = new InputState();
+    mouse.mouseAt(0.2, 0);
+    expect(cruise(mouse).yaw).toBeLessThan(0.3);
+    mouse.secondaryButton(true);
+    const dodge = cruise(mouse);
+    expect(dodge).toMatchObject({ yaw: 1, dodge: true });
+    expect(dodge.pitch).toBeCloseTo(0, 12);
+    expect(cruise(mouse).yaw).toBeLessThan(0.3);
   });
 
   it('boosts with Space and reports the target cam key once', () => {
