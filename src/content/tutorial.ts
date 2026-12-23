@@ -47,11 +47,11 @@ export const LESSON_LINES = {
   },
   upgrade: {
     speaker: 'hungry',
-    text: 'Shopping! Pick one upgrade. Everything we found out there is money.',
+    text: 'Pick one, it is free! A better medal means more to choose from.',
   },
   map: {
     speaker: 'navigator',
-    text: 'Pick the next stop. Check how much speed it offers, and how much trouble.',
+    text: 'Pick the next stop. More speed on offer usually means more trouble.',
   },
   flightSteer: {
     speaker: 'pilot',
