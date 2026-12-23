@@ -34,7 +34,7 @@
 
 ## Adding a shot
 
-Create `<id>.shot.ts` with a default-exported `ShotDef` (see `src/render/shots/types.ts`) anywhere under `src/render/`. Shots that need UI or simulation code go in `src/app/shots/`. They register themselves by file name, so there is no list to edit. `setup` draws exactly one deterministic frame.
+Create a `*.shot.ts` file anywhere under `src/render/`. Its default export is one `ShotDef` or an array of them (see `src/render/shots/types.ts`). Shots that need UI or simulation code go in `src/app/shots/`. They register themselves, so there is no list to edit. Each `id` must be unique across all shots, but it does not have to match the file name, and `--filter` matches on it. `setup` draws exactly one deterministic frame.
 
 ## Folder map
 
