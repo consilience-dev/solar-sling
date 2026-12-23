@@ -88,16 +88,20 @@ describe('hunger off', () => {
     }
   });
 
-  it('hands the sims the hunger rule of the difficulty', () => {
+  it('hands the sims the hunger rule of the difficulty and the redline of the layer', () => {
     const mixed = structuredClone(FED);
     mixed.difficulty.spicy.starve = 'hull';
+    const before = structuredClone(mixed);
     const run = api.createRun(config({ difficulty: 'spicy' }), mixed);
-    expect(api.stageBalance(run, mixed)).toEqual({
+    const stage = (layer: number) => api.stageBalance(Object.assign(run, { layer }), map, mixed);
+    expect(stage(3)).toEqual({
       ...mixed,
       hunger: { ...mixed.hunger, starveMode: 'hull' },
+      run: { ...mixed.run, maxW: map.parW[4]! + mixed.par.leadCap },
     });
-    expect(api.stageBalance(start(), mixed).hunger.starveMode).toBe('off');
-    expect(mixed.hunger.starveMode).toBe('off');
+    expect(stage(11).run.maxW).toBe(mixed.run.maxW);
+    expect(api.stageBalance(start(), map, mixed).hunger.starveMode).toBe('off');
+    expect(mixed).toEqual(before);
   });
 });
 
