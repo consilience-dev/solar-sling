@@ -1,0 +1,139 @@
+import { clamp, PI, sin } from '@/core/dmath';
+import type { Dir, Point, Ship, ShipEvent, ShipInput, Tell } from './types';
+
+/**
+ * The sling: the ship throws its field out to a point where it grips the gas, and swings round it on a line. The line
+ * only ever pulls toward that anchor, so it turns the ship and never speeds it up.
+ */
+
+type SlingEnd = Extract<ShipEvent, { type: 'slingEnd' }>['cause'];
+
+/** Throws the anchor on a fresh press, and draws it in when the button is let go. */
+export function holdSling(s: Ship, { sling = false }: ShipInput, tell: Tell<ShipEvent>): void {
+  const isPressed = sling && !s.slingWasDown;
+  s.slingWasDown = sling;
+  if (s.sling && !sling) endSling(s, 'release', tell);
+  if (isPressed && !s.sling && s.tuning.slingPull > 0) throwAnchor(s, tell);
+}
+
+/** Draws the anchor in, for whatever reason, and leaves the velocity as it is. */
+export function endSling(s: Ship, cause: SlingEnd, tell: Tell<ShipEvent>): void {
+  if (!s.sling) return;
+  s.sling = null;
+  s.slingWait = s.tuning.slingWait;
+  tell({ type: 'slingEnd', cause });
+}
+
+/**
+ * What the line does to the velocity in this step, last of all, so that it holds against every other push. It is no
+ * spring: it pulls just so hard that the ship comes no farther out than the line is long. At its limit it pays out.
+ */
+export function swing(s: Ship, tell: Tell<ShipEvent>, dt: number): void {
+  s.slingWait = Math.max(0, s.slingWait - dt);
+  const { sling } = s;
+  if (!sling) return;
+  sling.pull = 0;
+  const { slingPull, slingBurn, slingDry, slingReach, slingParts } = s.tuning;
+  const { gas } = sling;
+  const r: Dir = [s.x - sling.x, s.y - sling.y, s.z - sling.z];
+  const u: Dir = [s.vx - gas[0], s.vy - gas[1], s.vz - gas[2]];
+  sling.x += gas[0] * dt;
+  sling.y += gas[1] * dt;
+  sling.z += gas[2] * dt;
+  const far = length(r);
+  const out: Dir = [r[0] / far, r[1] / far, r[2] / far];
+  const outward = dot(u, out);
+  const speed = length(u);
+  const round = Math.max(0, speed * speed - outward * outward) * dt * dt;
+  // Along the line, how fast it may move for its step to end no farther out than the line is long.
+  const most = (Math.sqrt(Math.max(0, sling.length * sling.length - round)) - far) / dt;
+  const needed = Math.max(0, outward - most) / dt;
+  const force = Math.min(needed, slingPull);
+  const isPaid = pay(s, (force / slingBurn) * dt, tell);
+  if (!isPaid && needed > slingDry) {
+    endSling(s, 'dry', tell);
+    return;
+  }
+  sling.pull = force;
+  s.slingSeconds += dt;
+  const v: Dir = [u[0], u[1], u[2]];
+  for (let i = 0; i < 3; i++) v[i] = v[i]! - out[i]! * force * dt;
+  // A step is a straight piece of the circle, which would make the very first one a hair faster.
+  const after = length(v);
+  const kept = after > speed ? speed / after : 1;
+  s.vx = gas[0] + v[0] * kept;
+  s.vy = gas[1] + v[1] * kept;
+  s.vz = gas[2] + v[2] * kept;
+  if (needed <= slingPull) return;
+  const next = length([r[0] + v[0] * dt, r[1] + v[1] * dt, r[2] + v[2] * dt]);
+  sling.length = Math.max(sling.length, next);
+  if (sling.length >= slingParts * slingReach) endSling(s, 'parted', tell);
+}
+
+/** Burns the fuel for the pull, and says whether there was enough. A line that asks for little holds on an empty tank. */
+function pay(s: Ship, wanted: number, tell: Tell<ShipEvent>): boolean {
+  if (wanted <= 0) return true;
+  const burned = Math.min(s.fuel, wanted);
+  s.fuel -= burned;
+  s.fuelBurned += burned;
+  s.slingFuel += burned;
+  if (s.fuel === 0 && burned > 0 && !s.isDry) {
+    s.isDry = true;
+    tell({ type: 'empty' });
+  }
+  return burned === wanted;
+}
+
+function throwAnchor(s: Ship, tell: Tell<ShipEvent>): void {
+  const { slingLeast, slingReach, slingDry } = s.tuning;
+  const u: Dir = [s.vx - s.gas[0], s.vy - s.gas[1], s.vz - s.gas[2]];
+  const speed = length(u);
+  const why =
+    s.slingWait > 0
+      ? 'wait'
+      : speed < slingLeast
+        ? 'slow'
+        : s.fuel <= 0 && (speed * speed) / slingReach > slingDry
+          ? 'dry'
+          : null;
+  if (why) {
+    tell({ type: 'slingNo', why });
+    return;
+  }
+  const way: Dir = [u[0] / speed, u[1] / speed, u[2] / speed];
+  const side = sideOf(s, way);
+  const at: Point = {
+    x: s.x + side[0] * slingReach,
+    y: s.y + side[1] * slingReach,
+    z: s.z + side[2] * slingReach,
+  };
+  s.sling = { ...at, length: slingReach, pull: 0, gas: [...s.gas] };
+  s.slings += 1;
+  tell({ type: 'sling', ...at });
+}
+
+/** At right angles to the way: where the nose leans, else toward the goal, else over the roof. */
+function sideOf(s: Ship, way: Dir): Dir {
+  const least = sin((clamp(s.tuning.slingLean, 0, 90) * PI) / 180);
+  const { goal } = s;
+  const toGoal = goal ? unit([goal.x - s.x, goal.y - s.y, goal.z - s.z]) : null;
+  for (const lean of [s.nose, toGoal, s.up, s.right]) {
+    if (!lean) continue;
+    const along = dot(lean, way);
+    const across: Dir = [
+      lean[0] - way[0] * along,
+      lean[1] - way[1] * along,
+      lean[2] - way[2] * along,
+    ];
+    if (length(across) > (lean === toGoal ? 1e-6 : least)) return unit(across);
+  }
+  return [...s.up];
+}
+
+const dot = (a: Readonly<Dir>, b: Readonly<Dir>): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const length = (a: Readonly<Dir>): number => Math.sqrt(dot(a, a));
+
+function unit(a: Readonly<Dir>): Dir {
+  const far = length(a) || 1;
+  return [a[0] / far, a[1] / far, a[2] / far];
+}

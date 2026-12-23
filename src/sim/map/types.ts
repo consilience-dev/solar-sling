@@ -143,7 +143,7 @@ export interface Visitor extends Ship {
   mist: number;
   /** Seconds without harm that are left after a hit. */
   invuln: number;
-  /** 1 once collected, flown through or hit. The index is the one in the leg. */
+  /** 1 once collected, flown through, hit or broken. The index is the one in the leg. */
   wispTaken: Uint8Array;
   orbTaken: Uint8Array;
   gateTaken: Uint8Array;
@@ -158,7 +158,7 @@ export interface Visitor extends Ship {
 }
 
 /**
- * What the world did. `crash`: the ship ran into a rock or a surface. `pass`: it passed one close by, `isBelly` with its
+ * What the world did. `crash`: the ship ran into a rock or a surface. `break`: a rock burst on its field. `pass`: it passed one close by, `isBelly` with its
  * underside turned to it. `target`: it flew through one for the first time. `mistIn`, `mistOut`: it entered or
  * left the mist.
  */
@@ -166,6 +166,7 @@ export type MapEvent = Point &
   (
     | { type: 'wisp' | 'orb'; index: number }
     | { type: 'crash'; index: number }
+    | { type: 'break'; index: number }
     | { type: 'crash'; surface: number }
     | { type: 'target'; index: number }
     | { type: 'pass'; index: number; isBelly: boolean }
@@ -178,6 +179,9 @@ export interface MapTuning {
   /** The shove of a rock, cu/s, and for how many seconds after it no rock does anything. */
   hitShove: number;
   invulnSeconds: number;
+  /** A rock of this radius or less, cu, bursts on the field of a ship that has just dodged, and gives so much fuel. */
+  breakRadius: number;
+  breakFuel: number;
   /**
    * Passing a rock this close, cu from its surface, with the underside within `skimCone` degrees of facing it,
    * is a belly skim. Creeping past it slower than `skimSpeed`, cu/s, is not.

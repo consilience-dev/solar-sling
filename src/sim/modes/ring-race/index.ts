@@ -8,6 +8,7 @@ export {
   idle,
   neverLiftsPilot,
   type Pilot,
+  slingerPilot,
   straightPilot,
 } from './pilots';
 export { type RowMove, rowPilot } from './row-pilot';

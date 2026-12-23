@@ -7,6 +7,7 @@ import {
   type ShipEvent,
   type ShipInput,
   STEP_SECONDS,
+  setGoal,
 } from '../../flight/index';
 import {
   createVisitor,
@@ -16,13 +17,13 @@ import {
   MAP_TUNING,
   type MapEvent,
 } from '../../map/index';
-import type { Race, RaceCourse, RaceEvent, RaceOutcome, RaceTuning } from './types';
+import type { Race, RaceCourse, RaceEvent, RaceOutcome, RaceTuning, Ring } from './types';
 
 /**
  * Raise it with every change to how a flight goes, or to the starting values, since runs recorded before then no
  * longer fly the same. The test of the stored run fails when it has to be raised.
  */
-export const RULES_VERSION = 10;
+export const RULES_VERSION = 12;
 
 export const RACE_TUNING: Readonly<RaceTuning> = {
   ...SHIP_TUNING,
@@ -63,6 +64,7 @@ export function createRace(
     topW: entryW,
     hull: TUNING.hull,
     hits: 0,
+    rocksBroken: 0,
     flipResets: 0,
     gateResets: 0,
     skims: 0,
@@ -99,11 +101,17 @@ export function stepRace(s: Race, input: ShipInput, dt = STEP_SECONDS): void {
   s.events.length = 0;
   if (s.outcome !== null) return;
   const tell = (event: ShipEvent | MapEvent) => judge(s, event);
+  setGoal(s, nextRing(s));
   const from: Dir = flyMap(s, input, tell, dt);
   drainChain(s, dt);
   crossTargets(s, from, tell);
   if (s.hull <= 0) finish(s, 'wrecked', 'wreck');
   else if (isThrough(s, from, s.leg.destination)) finish(s, 'arrived', 'arrive');
+}
+
+/** The first ring of the course that is not taken yet, bonus rings aside, or the destination. */
+export function nextRing(s: Race): Ring {
+  return s.leg.gates.find((g, i) => !g.isBonus && s.gateTaken[i] === 0) ?? s.leg.destination;
 }
 
 /** What a skim was of, and where the ship was. */
@@ -114,6 +122,7 @@ type Of<Type> = Extract<MapEvent, { type: Type }>;
 /** What an event of the ship or the map means in a race. */
 function judge(s: Race, event: ShipEvent | MapEvent): void {
   if (event.type === 'crash') hit(s, event);
+  else if (event.type === 'break') breakRock(s, event);
   else if (event.type === 'pass') pass(s, event);
   else if (event.type === 'target') takeRing(s, event.index);
   else s.events.push(event);
@@ -136,6 +145,13 @@ function hit(s: Race, event: Of<'crash'>): void {
   s.hits += 1;
   addRapidity(s, -s.tuning.hitW);
   s.events.push({ ...event, type: 'hit' });
+}
+
+/** A rock that burst gives the dodge back that it burst on. */
+function breakRock(s: Race, event: Of<'break'>): void {
+  s.rocksBroken += 1;
+  s.events.push(event);
+  if (recharge(s, 'break', { index: event.index })) s.flipResets += 1;
 }
 
 /** A close pass pays, but only with the underside to the rock. */
@@ -170,7 +186,7 @@ function paySkim(s: Race, what: Skimmed): void {
 /** Gives the charge of the dodge back, and says whether it was missing. */
 function recharge(
   s: Race,
-  cause: 'gate' | 'skim' | 'glide',
+  cause: 'gate' | 'skim' | 'glide' | 'break',
   what: { index: number } | { surface: number },
 ): boolean {
   if (!giveDodge(s)) return false;
