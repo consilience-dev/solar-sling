@@ -73,6 +73,16 @@ describe('SpinPower', () => {
     expect(added).toBeGreaterThanOrEqual(0.05);
     transit.transitSim.step(s, { ...HOLD, anchor: false });
     expect(s.dwEarned - 0.05).toBeCloseTo(added, 9);
+    // A boost around a spent body pays speed, but no medal progress.
+    const spent = transit.transitSim.clone(curr);
+    spent.bodyBest![spent.tBody] = 9;
+    transit.transitSim.step(spent, { ...HOLD, boost: true });
+    const f = new StageFrame(fxSunlike);
+    const power = new SpinPower();
+    f.update(spent, spent, 1);
+    transit.transitSim.releasePreview(spent, p);
+    power.update(spent, spent, f, p, 0.1);
+    expect(power.pending).toBe(0);
   });
 
   it('fades the trail after a release and drops the numbers at once', () => {

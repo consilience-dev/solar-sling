@@ -5,7 +5,7 @@ import { ARCHETYPE_IDS } from '@/contracts/galaxy';
 import type { SystemSpec } from '@/contracts/system';
 import { ShipMode, type TransitState } from '@/contracts/transit';
 import { DT } from '@/contracts/units';
-import { atanh, makeRng } from '@/core';
+import { atanh, hypot, makeRng } from '@/core';
 import { transitSim } from '@/sim/transit';
 import { entryRapidities, laneIsClear, passThroughLane } from './checks';
 import { ARCHETYPES, generateSystem, homeSystem, systemProblems } from './index';
@@ -53,6 +53,24 @@ describe('the lane that checks.ts calls safe', () => {
       }
     }
   });
+});
+
+describe('laneIsClear with shells', () => {
+  it(
+    'knows that a front shoves the ship off its line',
+    () => {
+      for (let seed = 0; seed < 40; seed++) {
+        const node = sampleNode('supernovaRemnant', seed, (seed % 4) / 3);
+        const spec = { ...generateSystem(node, SAMPLE_CONTEXT), pickups: [] };
+        const p = sampleParams(node);
+        const lane = passThroughLane(spec, p);
+        for (const w of entryRapidities(p)) {
+          expect(fly(spec, lane, w, () => false).damageTaken, `seed ${seed}, w ${w}`).toBe(0);
+        }
+      }
+    },
+    FLIGHTS_TIMEOUT_MS,
+  );
 });
 
 describe('laneIsClear in force fields', () => {
@@ -136,6 +154,65 @@ describe('outpost', () => {
       );
       expect(s.collected.fuel, `seed ${seed}`).toBeGreaterThan(0);
       expect(s.t, `seed ${seed}`).toBeLessThan(3);
+    }
+  });
+});
+
+describe('the centre lane', () => {
+  const idle = (spec: SystemSpec, w: number) => fly(spec, 1, w, () => false);
+
+  it.each(['sunlike', 'redDwarf', 'hotJupiter', 'brownDwarf', 'outpost'] as const)(
+    '%s: passes beside the star and its heat',
+    (id) => {
+      let hurt = 0;
+      const count = 40;
+      for (let seed = 0; seed < count; seed++) {
+        const node = sampleNode(id, seed, (seed % 5) / 4);
+        const spec = generateSystem(node, SAMPLE_CONTEXT);
+        const star = spec.bodies[0]!;
+        const heat = star.heat?.radius ?? star.radius;
+        expect(Math.abs(spec.entryLanes[1]!.offset)).toBeGreaterThan(heat);
+        if (idle(spec, parEntryW(sampleParams(node))).damageTaken > 0) hurt++;
+      }
+      // Planets and flares may still come by.
+      expect(hurt / count).toBeLessThan(0.25);
+    },
+  );
+
+  it('binary: never destroys a ship that does nothing', () => {
+    for (let seed = 0; seed < 40; seed++) {
+      const node = sampleNode('binary', seed, (seed % 5) / 4);
+      const spec = generateSystem(node, SAMPLE_CONTEXT);
+      expect(idle(spec, parEntryW(sampleParams(node))).outcome, `seed ${seed}`).toBe('exited');
+    }
+  });
+
+  it('home: leads an idle ship through the rings of the two bodies of the lesson, in order', () => {
+    const spec = homeSystem({ ...sampleNode('sunlike', 1, 0), layer: 0 }, SAMPLE_CONTEXT);
+    const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
+    const crossed: number[] = [];
+    fly(
+      spec,
+      1,
+      DEFAULT_BALANCE.run.startW,
+      () => false,
+      (s) => {
+        for (const b of spec.bodies) {
+          if (!b.anchor || crossed.includes(b.id)) continue;
+          transitSim.bodyState(spec, b.id, s.t, at);
+          if (hypot(at.x - s.x, at.y - s.y) < b.anchor.ringRadius) crossed.push(b.id);
+        }
+        return false;
+      },
+    );
+    expect(crossed.slice(0, 2)).toEqual([6, 3]);
+  });
+
+  it('home: is safe at the start speed and around it', () => {
+    const spec = homeSystem({ ...sampleNode('sunlike', 1, 0), layer: 0 }, SAMPLE_CONTEXT);
+    for (const off of [-0.05, 0, 0.05]) {
+      const s = idle(spec, DEFAULT_BALANCE.run.startW + off);
+      expect([s.outcome, s.damageTaken]).toEqual(['exited', 0]);
     }
   });
 });

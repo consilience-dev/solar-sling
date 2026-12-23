@@ -79,7 +79,9 @@ export function collectPickups(s: SimState): void {
     s.pickupCount += 1;
     const bonus = extendCombo(s);
     const pays = p.kind === 'fuel' || p.kind === 'scrap';
-    const amount = gain(s, p.kind, pays ? p.amount * bonus : p.amount);
+    // Whole units, so that the number on the display is what the player can spend.
+    const worth = Math.max(1, Math.round(pays ? p.amount * bonus : p.amount));
+    const amount = gain(s, p.kind, worth);
     s.events.push({
       type: 'pickup',
       kind: p.kind,
