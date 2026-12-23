@@ -100,7 +100,17 @@ const TUNING = {
    * Reeled in, the saucer covers its own small circle. The same marks then show on the anchor ring, from
    * `from` down to `to` of its radius, and the small ones fade by `fade`.
    */
-  outer: { from: 0.8, to: 0.55, gap: 9, width: 7, dot: 11, heatGap: 9, heatWidth: 5, fade: 0.65 },
+  outer: {
+    from: 0.8,
+    to: 0.55,
+    gap: 9,
+    width: 7,
+    dot: 11,
+    heatGap: 9,
+    heatWidth: 5,
+    fade: 0.65,
+    flashLeast: 0.35,
+  },
   path: { near: 5.2, far: 2.6, fade: 1, clear: 1.9 },
   pickup: {
     halfSu: 1.5,
@@ -808,6 +818,17 @@ export class TransitMarks {
       start: Math.PI / 2 - TAU * heat,
       sweep: TAU * heat,
     });
+    if (power.full > 0) {
+      // Fully wound: the whole ring flashes. There is nothing more to win by holding on.
+      const flash = 0.5 + 0.5 * Math.sin(this.uniforms.uTime.value * TUNING.readout.beatRate);
+      this.rings.ring(RingKind.Line, at.x, at.y, ring, ring, {
+        color: MEDALS.gold,
+        alpha: power.full * lerp(O.flashLeast, 1, flash),
+        gain: 1.4,
+        width: this.width(O.width, f),
+        glow: 0.6,
+      });
+    }
     if (outer > 0) {
       const near = ring - f.px(O.heatGap);
       this.rings.ring(RingKind.Line, at.x, at.y, near, near, {

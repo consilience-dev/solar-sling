@@ -25,10 +25,10 @@ registerTransitLayer((spec, ctx) => ({
 ## How the stage is drawn
 
 - `view.ts` owns the scene. Importing `index.ts` registers it as the Transit view.
-- `stage.ts` interpolates one frame. `camera.ts` follows the ship, or the anchor body during a swing.
+- `stage.ts` interpolates one frame. `camera.ts` follows the ship. During a swing it frames the anchor body and the ring to go for next (`StageFrame.next`).
 - `marks.ts` rebuilds all gameplay marks every frame into three instanced batches in `overlay/`. `effects.ts` answers events.
 - The saucer is drawn larger than its collision size when the view is zoomed out. `shipShade.ts` and the white brackets keep it easy to find.
-- `power.ts` measures how hard the ship is being swung. The trail, streaks, beam, camera push-in and the wind-up, combo and medal readouts all read it.
+- `power.ts` measures how hard the ship is being swung. The trail, streaks, beam and the wind-up, combo and medal readouts all read it.
 
 ## Two clocks
 

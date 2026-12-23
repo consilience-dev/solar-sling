@@ -13,7 +13,7 @@ const TUNING = {
    * Choosing the next body: not beyond `reach` su, moving at least `minBeta`, and by detour. `coreward` weighs
    * the way out against staying near, `nearer` the plain distance, and `keep` is how much better another must be.
    */
-  next: { reach: 200, minBeta: 0.01, coreward: 0.5, nearer: 0.35, keep: 0.7 },
+  next: { reach: 330, minBeta: 0.01, coreward: 0.5, nearer: 0.35, keep: 0.7 },
 };
 
 /** Everything the drawing code needs about this instant, interpolated once per frame. */

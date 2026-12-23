@@ -186,7 +186,12 @@ const shots: ShotDef[] = [
     render(
       s,
       fxSunlike,
-      film(fxSunlike, near(fxSunlike, 3, 12, -1.9, 0.9, 1.2), true, (now) => now.tRadius < 7.51),
+      film(
+        fxSunlike,
+        near(fxSunlike, 3, 12, -1.9, 0.9, 1.2),
+        true,
+        (now) => now.tRadius < 7.51 && now.tSweep > 0.97 * now.stats.maxTetherAngle,
+      ),
       { state: { dwEarned: 0.2 } },
     ),
   ),
