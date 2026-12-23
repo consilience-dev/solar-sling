@@ -20,6 +20,12 @@ const perfect: Player = (input, prompt, s) => {
 };
 const idle: Player = () => {};
 
+/** Letting go now would throw speed away, wherever the planets lie. */
+const isBadMoment = (s: TransitState) => {
+  const preview = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
+  return sim.releasePreview(s, preview) && preview.dw < 0;
+};
+
 const LINES = [
   'coast',
   'grab',
@@ -98,10 +104,11 @@ describe('the first system', () => {
     let hasMissed = false;
     const holder: Player = (input, prompt, s) => {
       perfect(input, prompt, s);
-      hasMissed ||= prompt?.note === 'tooEarly';
+      const line = prompt?.line;
+      hasMissed ||= prompt?.tone === 'bad';
       if (prompt?.line === 'grabLoot' || prompt?.line === 'reel') input.anchor = true;
-      if (!hasMissed && s.mode === ShipMode.Tethered && prompt?.line === 'reel')
-        input.anchor = s.tSweep < 3;
+      if (!hasMissed && s.mode === ShipMode.Tethered && (line === 'reel' || line === 'releaseCore'))
+        input.anchor = !isBadMoment(s);
     };
     const trip = flyHome(setUp(), holder);
     expect(trip.rewinds).toBe(1);
@@ -136,8 +143,7 @@ describe('the first system', () => {
       if (s.mode !== ShipMode.Tethered) return;
       if (isFirst) grabbedAt = s.t;
       isFirst = false;
-      // Half a turn: the ship is flying back the way it came.
-      input.anchor = s.tSweep < 3;
+      input.anchor = !isBadMoment(s);
     };
     const trip = flyHome(kit, hasty, (s) => {
       if (missed || !kit.coach.ghost) return;
