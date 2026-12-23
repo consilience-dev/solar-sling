@@ -1,9 +1,8 @@
 import { wrapPi } from '@/core/dmath';
 
 const TUNING = {
-  /** On the line only worlds within this angle of the window's middle count, in flight within this one of the course. */
+  /** On the line only worlds within this angle of the window's middle count. In flight all do: the ship can turn. */
   aimed: 1.2,
-  ahead: 1.25,
   /** How much a detour of one radian costs, in su. */
   turn: 110,
   /** Another world must be this much better before the choice moves, so the highlight does not flicker. */
@@ -36,7 +35,7 @@ export function pickNext(
     const dx = w.x - from.x;
     const dy = w.y - from.y;
     const off = Math.abs(wrapPi(Math.atan2(dx, dy) - aim));
-    if (off > (isHeld ? TUNING.aimed : TUNING.ahead)) continue;
+    if (isHeld && off > TUNING.aimed) continue;
     const cost = (Math.hypot(dx, dy) + TUNING.turn * off) * (w.id === before ? TUNING.keep : 1);
     if (cost >= least) continue;
     least = cost;

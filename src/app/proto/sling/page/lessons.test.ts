@@ -24,6 +24,9 @@ describe('the lesson that is due', () => {
     expect(lessonDue({ ...calm, held: true }, given)).toBeNull();
     expect(lessonDue({ ...calm, held: true, ripe: true }, given)).toBe('release');
   });
+  it('goes on for a player who holds the key before the first world is in reach', () => {
+    expect(lessonDue({ ...calm, held: true, ripe: true }, after())).toBe('release');
+  });
   it('waits for the thing to be on the screen', () => {
     const given = after('hold', 'release', 'ladder');
     expect(lessonDue(calm, given)).toBeNull();

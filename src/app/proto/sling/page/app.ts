@@ -25,7 +25,9 @@ const TUNING = {
   /** How far inside the picture a thing must be to count as seen, as a share of it. */
   seen: 0.12,
   /** After the look around, time comes up to speed over this long. */
-  easeIn: 0.5,
+  easeIn: 0.3,
+  /** While the world stands still, its rocks show this many world seconds of their way, again and again. */
+  ghost: 3,
 };
 
 export type Phase = 'start' | 'loading' | 'look' | 'fly' | 'between' | 'wreck' | 'end';
@@ -60,6 +62,8 @@ export class App {
   private taught = false;
   private accumulator = 0;
   private hitStop = 0;
+  /** Real seconds in the look around. */
+  private lookTime = 0;
   /** Real seconds since the look around ended. */
   private sinceGo = 0;
   private wait = 0;
@@ -93,7 +97,11 @@ export class App {
     });
     this.cards = new Cards(o.ui, () => this.begin());
     this.input.onPress = (what, isPad) => this.pressed(what, isPad);
-    this.input.onSkip = () => this.guide.skip();
+    this.input.onSkip = () => {
+      if (this.guide.active) this.guide.skip();
+      else if (this.phase !== 'fly') this.cards.toggleFlyingStart();
+    };
+    this.input.onFlyingStart = () => this.cards.toggleFlyingStart();
     this.flight = this.build();
     this.hud.root.classList.add('off');
     this.cards.start();
@@ -169,8 +177,9 @@ export class App {
     this.cues = [];
     this.hud.reset(this.flight.w);
     this.hud.root.classList.remove('off');
-    this.cards.look(this.flight.system.name, this.input.names.hold);
     this.phase = 'look';
+    if (this.cards.isFlyingStart) this.go();
+    else this.cards.look(this.input.names.hold);
   }
 
   /** Everything is on the screen from the second system on, and after Again. */
@@ -195,6 +204,7 @@ export class App {
     }
     this.time += dt;
     this.quiet += dt;
+    this.lookTime = this.phase === 'look' ? this.lookTime + dt : 0;
     if (this.phase === 'between' || this.phase === 'wreck') {
       this.wait -= dt;
       if (this.wait <= 0) this.next();
@@ -227,6 +237,7 @@ export class App {
 
   private teach(): void {
     const { flight: f } = this;
+    if (f.hold) this.given.add('hold');
     const due = lessonDue(
       {
         held: f.hold !== null,
@@ -396,7 +407,8 @@ export class App {
       fuel: this.shows('fuel') ? fuel : null,
       boost: this.shows('orb') ? boost : null,
       boosting: pulse.boost > 0.5,
-      isOverview: this.phase === 'look',
+      // From the first picture of a system on, so that the camera starts there instead of travelling.
+      isOverview: this.phase === 'look' || (this.phase === 'loading' && !this.cards.isFlyingStart),
       stun: f.curr.stun,
       invuln: f.curr.invuln,
       hull: f.hull / Math.max(1, f.maxHull),
@@ -404,6 +416,7 @@ export class App {
       gate: f.gate,
       route: this.phase === 'look' && f.system.safe ? f.route() : null,
       rocks: f.rocks(),
+      ghosts: this.phase === 'look' ? f.rocks(this.lookTime % TUNING.ghost) : null,
       used: f.used,
     };
   }
@@ -522,7 +535,7 @@ export class App {
     return out;
   }
 
-  /** The look around names everything that matters, every time. */
+  /** The look around names what the player cannot know by its shape, every time. */
   private sights(): Named[] {
     const { flight, o } = this;
     const { frame } = o.scene;
@@ -531,10 +544,6 @@ export class App {
     const add = (label: string, kind: string, at: { x: number; y: number } | null, lift = 0) => {
       if (at) out.push({ id: `look-${kind}`, label, kind, x: at.x, y: at.y - lift });
     };
-    const you = o.scene.project(frame.ship.x, frame.ship.y);
-    add('YOU', 'you', { x: you.x - 0.06, y: you.y }, -0.01);
-    const first = this.circle('world');
-    add('WORLD TO GRAB', 'world', first, first?.r);
     const star = this.circle('star');
     add('HOT', 'hot', star, star?.r);
     add('ROCKS', 'rock', this.rockSpot(), 0.03);

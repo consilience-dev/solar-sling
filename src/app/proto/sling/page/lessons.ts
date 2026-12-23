@@ -104,7 +104,8 @@ const TUNING = {
 /** The lesson this moment is right for, or null. Each comes when its thing first matters and is on the screen. */
 export function lessonDue(m: Moment, given: ReadonlySet<LessonId>): LessonId | null {
   const need = (id: LessonId) => !given.has(id);
-  if (need('hold')) return !m.held && m.inReach ? 'hold' : null;
+  // Whoever holds the key already has learned it.
+  if (need('hold') && !m.held) return m.inReach ? 'hold' : null;
   if (need('release')) return m.held && m.ripe ? 'release' : null;
   if (m.held) {
     const due = need('boost') && !need('orb') && m.winding && m.boostLeft;

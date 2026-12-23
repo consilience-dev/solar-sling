@@ -1,4 +1,5 @@
 import { ShipMode, TICK_HZ } from '@/contracts';
+import { wrapPi } from '@/core/dmath';
 import { bodyState } from '@/sim/transit/bodies';
 import { cloneState, copyState, enterSystem, leaveSystem, starsFor, step } from '../sim';
 import { TUNING as RULES } from '../tuning';
@@ -107,10 +108,12 @@ export class Flight {
   get hold(): HoldPicture | null {
     const { hold } = this.curr;
     if (!this.isHeld) return null;
+    // Every hold has its own length.
+    const whole = Math.max(hold.time + hold.left, 0.01);
     return {
       stage: hold.stage,
-      tension: Math.min(1, hold.time / RULES.hold.red),
-      ends: [RULES.hold.white / RULES.hold.red, RULES.hold.gold / RULES.hold.red],
+      tension: Math.min(1, hold.time / whole),
+      ends: [RULES.hold.white / whole, RULES.hold.gold / whole],
       max: hold.full,
       isLast: hold.left < LAST_SECONDS,
       inWindow: hold.inWindow,
@@ -172,15 +175,15 @@ export class Flight {
     const gate = { x: spec.radius * Math.sin(bearing), y: spec.radius * Math.cos(bearing) };
     return [{ x: curr.x, y: curr.y }, ...worlds, gate];
   }
-  /** Every belt rock where it is now. */
-  rocks(): Rock[] {
-    const { curr } = this;
+  /** Every belt rock where it is now, or will be `ahead` world seconds from now. */
+  rocks(ahead = 0): Rock[] {
+    const t = this.curr.t + ahead;
     const out: Rock[] = [];
     for (const h of this.spec.hazards) {
       if (h.kind !== 'belt') continue;
-      bodyState(this.spec, h.body, curr.t, at);
+      bodyState(this.spec, h.body, t, at);
       for (const rock of h.rocks) {
-        const angle = rock.angle0 + h.dir * h.angVelRef * (h.rRef / rock.r) ** 1.5 * curr.t;
+        const angle = rock.angle0 + h.dir * h.angVelRef * (h.rRef / rock.r) ** 1.5 * t;
         const x = at.x + rock.r * Math.cos(angle);
         const y = at.y + rock.r * Math.sin(angle);
         out.push({ x, y, radius: rock.radius });
@@ -189,8 +192,24 @@ export class Flight {
     return out;
   }
 
+  /** Bearing from the ship to the thing to go for, less its own: rad, positive is a turn to the right. */
+  get turnToNext(): number {
+    const { curr, gate, spec, next } = this;
+    const goal =
+      next >= 0
+        ? bodyState(spec, next, curr.t, at)
+        : { x: spec.radius * Math.sin(gate.bearing), y: spec.radius * Math.cos(gate.bearing) };
+    return wrapPi(Math.atan2(goal.x - curr.x, goal.y - curr.y) - curr.bearing);
+  }
+
   private chooseNext(): void {
     const { curr } = this;
+    // The mark and the arrow agree wherever the way leads somewhere.
+    const { goal } = this.course;
+    if (goal !== null) {
+      this.next = goal === 'gate' ? -1 : goal;
+      return;
+    }
     const held = this.isHeld;
     const worlds = this.spec.bodies.map(({ id, anchor }) => {
       const { x, y } = bodyState(this.spec, id, curr.t, at);

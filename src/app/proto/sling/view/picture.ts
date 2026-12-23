@@ -79,6 +79,8 @@ export interface Picture {
   gate: Gate;
   /** Everything in a belt that hits, where it is now. */
   rocks: readonly Rock[];
+  /** On the overview: where the rocks are going, or null. */
+  ghosts: readonly Rock[] | null;
   /** One flag per body: it has paid already. */
   used: readonly boolean[];
 }

@@ -6,6 +6,8 @@ const STAR = '★';
 /** The start card, the stars between two systems, and the end card. */
 export class Cards {
   private readonly root = document.createElement('div');
+  /** Skips the look around: the ship is already flying when the system comes up. */
+  isFlyingStart = false;
 
   constructor(
     mount: HTMLElement,
@@ -18,6 +20,29 @@ export class Cards {
   /** Presses the button of the card on show, for a controller. */
   press(): void {
     this.root.querySelector('button')?.click();
+  }
+
+  /** Ticks or unticks the box, on whichever card shows it. */
+  toggleFlyingStart(): void {
+    this.isFlyingStart = !this.isFlyingStart;
+    const box = this.root.querySelector<HTMLInputElement>('input');
+    if (box) box.checked = this.isFlyingStart;
+  }
+
+  /** The box can be reached between systems too, so that both ways can be flown one after the other. */
+  private flyingStart(): HTMLElement {
+    const label = document.createElement('label');
+    label.className = 'choice';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = this.isFlyingStart;
+    box.addEventListener('change', () => {
+      this.isFlyingStart = box.checked;
+    });
+    const key = document.createElement('kbd');
+    key.textContent = 'F';
+    label.append(box, 'Flying start', key);
+    return label;
   }
 
   private card(title: string, lines: readonly string[], button: string, extra?: HTMLElement): void {
@@ -41,7 +66,7 @@ export class Cards {
       go.disabled = true;
       this.onStart();
     });
-    card.append(go);
+    card.append(go, this.flyingStart());
     veil.append(card);
     this.root.replaceChildren(veil);
   }
@@ -91,22 +116,18 @@ export class Cards {
     strong.textContent = `In at ${formatPercent(from)}, out at ${formatPercent(to)}`;
     const next = document.createElement('span');
     next.textContent = `On to ${stop}`;
-    box.append(won, strong, next);
+    box.append(won, strong, next, this.flyingStart());
     veil.append(box);
     this.root.replaceChildren(veil);
   }
 
-  /** Under the whole system before a start. */
-  look(name: string, key: string): void {
+  /** The one line under the whole system before a start. */
+  look(key: string): void {
     const box = document.createElement('div');
     box.className = 'look';
-    const strong = document.createElement('strong');
-    strong.textContent = name;
-    const line = document.createElement('span');
     const cap = document.createElement('kbd');
     cap.textContent = key;
-    line.append('Take a look around. ', cap, ' to go');
-    box.append(strong, line);
+    box.append(cap, ' to go');
     this.root.replaceChildren(box);
   }
 

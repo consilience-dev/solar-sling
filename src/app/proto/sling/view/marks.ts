@@ -18,6 +18,7 @@ import {
   type Meter,
   type Picture,
   type Point,
+  type Rock,
   STAGES,
 } from './picture';
 
@@ -40,7 +41,7 @@ const TUNING = {
     next: { alpha: 1, gain: 1.2, pulse: 0.8, glow: 0.6, width: 1.7 },
   },
   hot: { alpha: 0.85, dashSpacing: 7 },
-  rock: { size: 1.15, leastPx: 7, alpha: 0.95 },
+  rock: { size: 1.15, leastPx: 7, alpha: 0.95, ghost: 0.4 },
   rim: { depth: 26, alpha: 0.35, chevrons: 44, chevron: 11, inset: 9, drift: 0.8 },
   gate: { width: 9, posts: 17, rows: 4, columns: 5, spacing: 9, size: 17, beckon: 0.7 },
   beam: { white: 20, gold: 28, red: 38 },
@@ -68,6 +69,7 @@ const TUNING = {
   },
   /** An arrow at the edge of the picture for a next ring that is out of sight. */
   pointer: { edge: 70, top: 200, size: 26 },
+  turn: { from: 2.9, length: 150, count: 4, size: 19, rate: 2.2 },
   shield: { radius: 1.75, width: 3, rate: 14 },
 };
 
@@ -121,7 +123,8 @@ export class SlingMarks {
     this.drawRim(f, p.gate, time);
     this.drawOrbits(f);
     this.drawHot(f, time);
-    this.drawRocks(f, p);
+    this.drawRocks(f, p.rocks, TUNING.rock.alpha);
+    if (p.ghosts) this.drawRocks(f, p.ghosts, TUNING.rock.ghost);
     this.drawRings(f, s, p, time);
     this.drawPickups(f, s, time, p.isOverview ? TUNING.pickup.far : 1);
     this.drawSpin(f, p.hold, power);
@@ -129,6 +132,7 @@ export class SlingMarks {
     if (!p.isOverview) this.drawCourse(f, p.hold, p.course);
     if (p.hold) this.drawHold(f, s, p.hold, time);
     this.drawPointer(f, s, p, time);
+    if (!p.isOverview && !p.hold && !p.course.isGood && p.stun <= 0) this.drawTurn(f, p, time);
     if (!s.outcome) {
       if (p.fuel) this.drawMeter(f, p.fuel, PICKUP_COLOR.fuel, true, false);
       if (p.boost) this.drawMeter(f, p.boost, PICKUP_COLOR.boost, false, p.boosting);
@@ -235,13 +239,13 @@ export class SlingMarks {
   }
 
   /** Rocks are as dark as the sky behind them, so each carries the colour of danger. */
-  private drawRocks(f: StageFrame, p: Picture): void {
+  private drawRocks(f: StageFrame, rocks: readonly Rock[], alpha: number): void {
     const T = TUNING.rock;
-    for (const { x, y, radius } of p.rocks) {
+    for (const { x, y, radius } of rocks) {
       const r = Math.max(radius * T.size, f.px(T.leastPx));
       this.rings.ring(RingKind.Line, x, y, r, r, {
         color: GAME_COLORS.hazard,
-        alpha: T.alpha,
+        alpha,
         gain: 1.2,
         width: this.width(TUNING.line * 1.2, f),
         glow: 0.7,
@@ -492,6 +496,39 @@ export class SlingMarks {
     const y = at.y + r * Math.sin(angle);
     const spark = f.px(34);
     this.glyphs.glyph(Glyph.Glow, x, y, spark, spark, 0, STAGE_COLOR[h.stage], 1, 0, 0, 1.6);
+  }
+
+  /** The way leads nowhere: chevrons run from the ship toward the thing to steer for. */
+  private drawTurn(f: StageFrame, p: Picture, time: number): void {
+    const T = TUNING.turn;
+    const { radius } = f.spec;
+    const { bearing } = p.gate;
+    const goal = f.bodies[p.next] ?? {
+      x: radius * Math.sin(bearing),
+      y: radius * Math.cos(bearing),
+    };
+    const angle = Math.atan2(goal.y - f.ship.y, goal.x - f.ship.x);
+    const size = f.px(T.size);
+    for (let i = 0; i < T.count; i++) {
+      const u = (i + ((time * T.rate) % 1)) / T.count;
+      const d = T.from * f.shipRadius + u * f.px(T.length);
+      const x = f.ship.x + Math.cos(angle) * d;
+      const y = f.ship.y + Math.sin(angle) * d;
+      const alpha = Math.sin(Math.PI * u);
+      this.glyphs.glyph(
+        Glyph.Chevron,
+        x,
+        y,
+        size,
+        size,
+        angle,
+        STAGE_COLOR.gold,
+        alpha,
+        0,
+        0.6,
+        1.5,
+      );
+    }
   }
 
   private drawPointer(f: StageFrame, s: TransitState, p: Picture, time: number): void {

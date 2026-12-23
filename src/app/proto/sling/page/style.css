@@ -368,33 +368,49 @@ body {
 .look {
   position: absolute;
   left: 50%;
-  bottom: calc(26 * var(--u));
+  bottom: calc(22 * var(--u));
   transform: translateX(-50%);
-  padding: calc(12 * var(--u)) calc(26 * var(--u)) calc(14 * var(--u));
-  border-radius: calc(6 * var(--u));
-  background: rgba(11, 8, 40, 0.88);
-  text-align: center;
+  font-size: calc(20 * var(--u));
+  font-weight: 750;
   white-space: nowrap;
+  text-shadow: var(--shadow);
 }
-.look strong {
-  display: block;
-  font-size: calc(26 * var(--u));
-  font-weight: 800;
-}
-.look span {
-  display: block;
-  margin-top: calc(6 * var(--u));
-  font-size: calc(18 * var(--u));
-  font-weight: 650;
-  color: var(--soft);
-}
-.look kbd {
+.look kbd,
+.choice kbd {
   padding: 0.05em 0.5em 0.1em;
   border-radius: calc(4 * var(--u));
   background: var(--cream);
   color: var(--ink);
   font: inherit;
   font-weight: 800;
+  text-shadow: none;
+}
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  margin-top: calc(18 * var(--u));
+  font-size: calc(17 * var(--u));
+  font-weight: 650;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.choice input {
+  width: 1.2em;
+  height: 1.2em;
+  margin: 0;
+  accent-color: #c9303f;
+}
+.between .choice {
+  display: flex;
+  justify-content: center;
+}
+.card .choice {
+  margin-left: calc(24 * var(--u));
+}
+.card .choice kbd {
+  background: #1d1642;
+  color: #f6ecd6;
 }
 
 /* Start, between two systems, and the end. */

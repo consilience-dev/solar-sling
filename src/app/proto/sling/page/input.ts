@@ -43,14 +43,18 @@ export class Input {
   names: KeyNames = KEY_NAMES;
   /** Y on a controller. The guide listens to its own key on the keyboard. */
   onSkip: () => void = () => {};
+  /** F, or Y on a controller while no lesson is open. */
+  onFlyingStart: () => void = () => {};
   /** Runs on every new press. Returning true keeps it from the game. */
   onPress: (what: 'hold' | 'boost' | 'steer', isPad: boolean) => boolean = () => false;
 
   constructor(surface: HTMLElement) {
     addEventListener('keydown', (e) => {
       const key = KEYS[e.code];
-      if (!key || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.target instanceof HTMLButtonElement) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === 'KeyF' && !e.repeat) this.onFlyingStart();
+      if (!key || e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement)
+        return;
       e.preventDefault();
       if (e.repeat || this.down.has(e.code)) return;
       this.down.add(e.code);

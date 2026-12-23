@@ -19,6 +19,10 @@ export interface ProtoSummary {
   /** Letting go now, or flying on, reaches a ring that still pays or the gate. */
   isGood: boolean;
   isMax: boolean;
+  /** Seconds until the line snaps, 0 off it. */
+  left: number;
+  /** Turn from the course to the thing to go for, rad, positive to the right. */
+  turn: number;
   boost: number;
   fuel: number;
   hull: number;
@@ -42,7 +46,9 @@ export interface ProtoHooks {
   /** Starts a run without the start card. `guide: false` leaves the lessons out, `look: false` the look around. */
   start(o?: { seed?: number; system?: number; guide?: boolean; look?: boolean }): Promise<void>;
   /** Stops the draw loop, flies `n` ticks of 1/120 s and draws one picture. */
-  step(n: number): void;
+  step(n: number, isShown?: boolean): void;
+  /** Draws this instant again, after steps that were not shown. */
+  draw(): void;
   resume(): void;
   /** Merged into what was set before. null gives control back to the player. */
   setInput(controls: Partial<Controls> | null): void;
@@ -66,12 +72,12 @@ export function installHooks(app: App, loop: { isManual: boolean }): ProtoHooks 
       await app.start(seed, system);
       if (!look) app.go(false);
     },
-    step(n) {
+    step(n, isShown = true) {
       loop.isManual = true;
       for (let left = n; left > 0; left -= FRAME_TICKS) {
         const dt = Math.min(left, FRAME_TICKS) * TICK;
         app.advance(dt);
-        app.draw(dt, left <= FRAME_TICKS);
+        app.draw(dt, isShown && left <= FRAME_TICKS);
         // Text effects are CSS animations: without this they would run on the wall clock.
         for (const a of document.getAnimations()) {
           a.pause();
@@ -79,6 +85,7 @@ export function installHooks(app: App, loop: { isManual: boolean }): ProtoHooks 
         }
       }
     },
+    draw: () => app.draw(0),
     resume() {
       loop.isManual = false;
       for (const a of document.getAnimations()) a.play();
@@ -99,6 +106,8 @@ export function installHooks(app: App, loop: { isManual: boolean }): ProtoHooks 
         inWindow: f.hold?.inWindow ?? false,
         isGood: f.course.isGood,
         isMax: f.hold?.max ?? false,
+        left: f.isHeld ? curr.hold.left : 0,
+        turn: f.turnToNext,
         boost: curr.res.boost,
         fuel: curr.res.fuel,
         hull: f.hull,
