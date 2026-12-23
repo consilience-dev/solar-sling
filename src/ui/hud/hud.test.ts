@@ -33,11 +33,19 @@ describe('flight display', () => {
     expect(ui.text('.hud-distance')).toBe('26,700 ly');
   });
 
-  it('says ahead or behind par in words', async () => {
-    await set({ w: 2, parW: 1.5 });
-    expect(ui.text('.hud-par')).toBe('ahead of par');
-    await set({ w: 1 });
-    expect(ui.text('.hud-par')).toBe('behind par');
+  it('measures speed against the redline of the layer', async () => {
+    const bar = () => ui.root.querySelector('.hud-bar--speed')?.getAttribute('style');
+    await set({ w: 1, limitW: 2 });
+    expect(bar()).toContain('--fill: 50.0%');
+    expect(ui.text('.hud-limit')).toBe('redline 0.9640');
+    await set({ w: 2 });
+    expect(ui.text('.hud-limit')).toBe('REDLINE!');
+  });
+
+  it('asks for braking in the finale and never mentions par', async () => {
+    await set({ mode: 'finale', w: 1, parW: 3 });
+    expect(ui.text('.hud-limit')).toBe('brake to dock');
+    expect(ui.root.textContent).not.toContain('par');
   });
 
   it('warns when snacks are low, and only then', async () => {
