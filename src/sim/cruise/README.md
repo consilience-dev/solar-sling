@@ -40,6 +40,7 @@ const outcome = cruise.result(s); // throws while the leg is still running
 * `pickup.amount` is what fitted in the tank, which can be 0. The pickup is gone either way, as in Transit.
 
 - `flowEnd.seconds` and `bestFlow` count from the moment flow starts, so the build-up is not included. Steering in the holding range pauses the count. A leg that ends in flow sends no `flowEnd`; read `bestFlow`.
+- The dash direction loses any part that points back down the leg, without rescaling, so `dodgeX/Y/Z` can be shorter than 1.
 - `dodgeReset` is sent on every ring pass, flyby and demolition, even if the dodge was ready already.
 
 ## Where the spec left room
