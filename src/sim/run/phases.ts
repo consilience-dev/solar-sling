@@ -1,0 +1,286 @@
+/**
+ * The run's state machine.
+ *
+ *   transit (home) → upgrade → map → cruise → transit → upgrade → map → … → cruise → finale → ended
+ *
+ * Every function checks the phase first and throws when the app calls it out of turn.
+ */
+import type { BalanceConfig } from '@/contracts/balance';
+import type { CruiseResult, CruiseStart } from '@/contracts/cruise';
+import type { GalaxyMap, MapEdge, MapNode } from '@/contracts/galaxy';
+import {
+  type RunConfig,
+  type RunState,
+  type RunStatus,
+  type StageResult,
+  UPGRADE_IDS,
+  type UpgradeId,
+} from '@/contracts/run';
+import type { SystemSpec } from '@/contracts/system';
+import type { TransitEntry, TransitResult } from '@/contracts/transit';
+import { clamp } from '@/core/dmath';
+import { requirePhase, requireSpec } from './guards';
+import { layerCount, legTable } from './legs';
+import { openShop } from './offers';
+import { PERK_TUNING } from './perks';
+import { clampResources, shipStats } from './stats';
+
+const TUNING = {
+  /** Entry quality from which the player picks the lane (04-cruise §4). */
+  laneChoiceQuality: 0.6,
+};
+
+/** Id of the home system in every galaxy map. */
+const HOME_NODE = 0;
+
+function nodeOf(map: GalaxyMap, id: number): MapNode {
+  const node = map.nodes.find((n) => n.id === id);
+  if (!node) throw new Error(`run: the map has no node ${id}`);
+  return node;
+}
+
+function edgeTo(run: RunState, map: GalaxyMap, to: number): MapEdge | undefined {
+  return map.edges.find((e) => e.from === run.nodeId && e.to === to);
+}
+
+function setRapidity(run: RunState, w: number, balance: BalanceConfig): void {
+  if (!Number.isFinite(w)) throw new Error(`run: rapidity is ${w}`);
+  run.w = clamp(w, balance.run.minW, balance.run.maxW);
+  run.maxW = Math.max(run.maxW, run.w);
+}
+
+function endRun(run: RunState, status: RunStatus): void {
+  run.status = status;
+  run.phase = 'ended';
+  run.offer = null;
+}
+
+/** Ends the run when the pantry is empty. Returns true when the crew can go on. */
+function survivesHunger(run: RunState): boolean {
+  if (run.res.snacks > 0) return true;
+  endRun(run, 'starved');
+  return false;
+}
+
+/** Charges a tow in rations. Returns true when the crew survives it. */
+function chargeTow(run: RunState, balance: BalanceConfig): boolean {
+  const cost = balance.hunger.towRations * run.stats.hungerMul;
+  run.res.snacks = Math.max(0, run.res.snacks - cost);
+  return survivesHunger(run);
+}
+
+export function createRun(config: RunConfig, balance: BalanceConfig): RunState {
+  const upgrades = Object.fromEntries(UPGRADE_IDS.map((id) => [id, 0])) as Record<
+    UpgradeId,
+    number
+  >;
+  const stats = shipStats(upgrades, [], config.difficulty, balance);
+  const { start, startW } = balance.run;
+  const mode = balance.difficulty[config.difficulty];
+  const res = clampResources(
+    { ...start, snacks: start.snacks + mode.startSnacksBonus, hull: start.hull + mode.hullBonus },
+    stats,
+  );
+  return {
+    config: { ...config },
+    status: 'active',
+    phase: 'transit',
+    layer: 0,
+    nodeId: HOME_NODE,
+    targetNodeId: -1,
+    w: startW,
+    maxW: startW,
+    res,
+    upgrades,
+    perks: [],
+    stats,
+    shipYears: 0,
+    galaxyYears: 0,
+    distanceLy: legTable(layerCount(config.length, balance), balance).radiusLy[0]!,
+    exitBearing: 0,
+    // Nobody misses the approach to their own home, so the first stage offers the lane choice.
+    entryQuality: 1,
+    score: 0,
+    history: [],
+    offer: null,
+  };
+}
+
+export function canTravel(run: RunState, map: GalaxyMap, toNode: number): boolean {
+  return run.phase === 'map' && edgeTo(run, map, toNode) !== undefined;
+}
+
+export function chooseDestination(run: RunState, map: GalaxyMap, toNode: number): void {
+  requirePhase(run, 'chooseDestination', 'map');
+  if (!canTravel(run, map, toNode)) {
+    throw new Error(`run.chooseDestination: no route from node ${run.nodeId} to node ${toNode}`);
+  }
+  run.targetNodeId = toNode;
+}
+
+/**
+ * Starts the leg to the chosen destination. A tow can eat the last snacks: check `run.status` before
+ * flying, because the phase is then `ended`.
+ */
+export function beginCruise(
+  run: RunState,
+  map: GalaxyMap,
+  balance: BalanceConfig,
+): { start: CruiseStart; towed: boolean } {
+  requirePhase(run, 'beginCruise', 'map');
+  if (!canTravel(run, map, run.targetNodeId)) {
+    throw new Error('run.beginCruise: choose a destination first');
+  }
+  const limit = balance.run.maxExitBearing;
+  const towed = Math.abs(run.exitBearing) > limit;
+  run.phase = 'cruise';
+  if (towed) {
+    run.exitBearing = clamp(run.exitBearing, -limit, limit);
+    chargeTow(run, balance);
+  }
+  return { start: { bearing: run.exitBearing, w: run.w, targetNode: run.targetNodeId }, towed };
+}
+
+export function applyCruiseResult(
+  run: RunState,
+  map: GalaxyMap,
+  result: CruiseResult,
+  balance: BalanceConfig,
+): void {
+  requirePhase(run, 'applyCruiseResult', 'cruise');
+  const arrived = result.outcome === 'arrived';
+  if (arrived && !edgeTo(run, map, result.nodeId)) {
+    throw new Error(`run.applyCruiseResult: no route from node ${run.nodeId} to ${result.nodeId}`);
+  }
+  run.res = clampResources(result.res, run.stats);
+  setRapidity(run, result.w, balance);
+  run.shipYears += result.shipYears;
+  run.galaxyYears += result.galaxyYears;
+
+  if (result.outcome === 'destroyed' || run.res.hull <= 0) {
+    endRun(run, 'destroyed');
+    return;
+  }
+  if (!arrived) run.res.snacks = 0;
+  if (!survivesHunger(run)) return;
+
+  const node = nodeOf(map, result.nodeId);
+  const lastLayer = map.layers.length - 1;
+  run.nodeId = node.id;
+  run.layer = node.layer;
+  run.targetNodeId = -1;
+  run.entryQuality = clamp(result.entryQuality, 0, 1);
+  run.distanceLy = legTable(map.layers.length, balance).radiusLy[node.layer]!;
+  run.phase = node.layer === lastLayer ? 'finale' : 'transit';
+}
+
+export function laneChoiceAllowed(run: RunState): boolean {
+  return run.entryQuality >= TUNING.laneChoiceQuality || run.perks.includes('scanner');
+}
+
+/** Rapidity on crossing the rim. Derived and not stored, so asking twice cannot add the tailwind twice. */
+function entryRapidity(run: RunState, balance: BalanceConfig): number {
+  const tailwind = run.perks.includes('tailwind') ? PERK_TUNING.tailwindDw : 0;
+  return Math.min(balance.run.maxW, run.w + tailwind);
+}
+
+/** Entry for the Transit sim. Without the right to choose, the ship always takes the centre lane. */
+export function beginTransit(
+  run: RunState,
+  spec: SystemSpec,
+  lane: number,
+  balance: BalanceConfig,
+): TransitEntry {
+  requirePhase(run, 'beginTransit', 'transit', 'finale');
+  requireSpec(run, spec, 'beginTransit');
+  const taken = laneChoiceAllowed(run)
+    ? lane
+    : spec.entryLanes.findIndex((l) => l.label === 'centre');
+  if (!spec.entryLanes[taken]) throw new Error(`run.beginTransit: no entry lane ${taken}`);
+  return { lane: taken, w: entryRapidity(run, balance) };
+}
+
+/**
+ * Books a finished stage and moves on. The next phase is
+ * - `upgrade` after an ordinary system or a docked outpost,
+ * - `map` after flying past an outpost without docking, because nothing was for sale,
+ * - `finale` again after leaving Sgr A* without docking: a tow brings the ship back for another try,
+ * - `ended` after a win or a loss.
+ */
+export function applyTransitResult(
+  run: RunState,
+  map: GalaxyMap,
+  spec: SystemSpec,
+  result: TransitResult,
+  dwAce: number,
+  balance: BalanceConfig,
+): StageResult {
+  requirePhase(run, 'applyTransitResult', 'transit', 'finale');
+  requireSpec(run, spec, 'applyTransitResult');
+  const isFinale = run.phase === 'finale';
+  const docked = result.outcome === 'docked';
+  const wIn = entryRapidity(run, balance);
+
+  run.res = clampResources(result.res, run.stats);
+  setRapidity(run, result.w, balance);
+  // A docked ship is sent off straight coreward.
+  run.exitBearing = result.outcome === 'exited' ? result.exitBearing : 0;
+  run.shipYears += (result.rationsUsed * map.tauStarYears) / run.stats.hungerMul;
+  // The same clock without time dilation: the sim charges transitRationsPerSecond / gamma.
+  run.galaxyYears +=
+    result.systemSeconds * balance.hunger.transitRationsPerSecond * map.tauStarYears;
+
+  const stage: StageResult = {
+    nodeId: run.nodeId,
+    archetype: spec.archetype,
+    wIn,
+    wOut: run.w,
+    dwPar: isFinale ? 0 : map.parW[run.layer + 1]! - map.parW[run.layer]!,
+    dwAce,
+    damageTaken: result.damageTaken,
+    tethers: result.tethers,
+    bestSling: result.bestSling,
+    systemSeconds: result.systemSeconds,
+    rationsUsed: result.rationsUsed,
+    pickups: { ...result.collected },
+    exitBearing: run.exitBearing,
+  };
+  run.history.push(stage);
+  advance(run, spec, result, isFinale, docked, balance);
+  return stage;
+}
+
+function advance(
+  run: RunState,
+  spec: SystemSpec,
+  result: TransitResult,
+  isFinale: boolean,
+  docked: boolean,
+  balance: BalanceConfig,
+): void {
+  if (result.outcome === 'swallowed') {
+    endRun(run, 'swallowed');
+    return;
+  }
+  if (result.outcome === 'destroyed' || run.res.hull <= 0) {
+    endRun(run, 'destroyed');
+    return;
+  }
+  if (isFinale && docked) {
+    endRun(run, 'won');
+    return;
+  }
+  if (result.outcome === 'starved') run.res.snacks = 0;
+  if (!survivesHunger(run)) return;
+
+  if (isFinale) {
+    chargeTow(run, balance);
+  } else if (spec.archetype !== 'outpost') {
+    run.phase = 'upgrade';
+  } else if (docked) {
+    run.phase = 'upgrade';
+    openShop(run, balance);
+  } else {
+    run.phase = 'map';
+  }
+}
