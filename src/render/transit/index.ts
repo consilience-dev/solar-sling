@@ -10,4 +10,8 @@ export {
 } from './layers';
 export { createTransitView };
 
+// Body views and the hazard layer register themselves when imported. Found by pattern, so new ones only need a folder.
+import.meta.glob('../bodies/*/index.ts', { eager: true });
+import.meta.glob('./hazards/index.ts', { eager: true });
+
 registerTransitView(createTransitView);
