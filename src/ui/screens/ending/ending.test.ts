@@ -9,10 +9,11 @@ import { createMockStore } from '../../mock';
 import { type Mounted, mountForTest } from '../../test-utils';
 import { bests, seat, tally } from './index';
 import { lessonOf } from './lesson';
-import { endRun } from './mock';
+import { ENDING_PREVIEWS, endRun } from './mock';
 import { scoreLines } from './score';
 import { shareText } from './share';
-import { ARRIVAL, TABLES } from './text';
+import { isTowed } from './state';
+import { ARRIVAL, TABLES, TOWED } from './text';
 
 const STATUSES: ReadonlyArray<Exclude<RunStatus, 'active'>> = [
   'won',
@@ -157,6 +158,44 @@ describe('the ending screen', () => {
     });
     const { run } = ui.store.data.value;
     expect(ui.root.querySelector('textarea')?.value).toBe(shareText(run!));
+  });
+});
+
+describe('a ship on the hook of the tow truck', () => {
+  const towed = async () => {
+    ui = await mountForTest((s) => ENDING_PREVIEWS['ending-towed']!(s));
+  };
+
+  it('is towed in, hears from the crew and sits at the counter without a promise of more', async () => {
+    await towed();
+    expect(ui.text('h2')).toBe('Towed in');
+    expect(TOWED.lines.some(({ text }) => ui.text('.ending-quote').includes(text))).toBe(true);
+    const table = ui.text('.ending-table');
+    expect(table).toContain(TABLES.counter.name);
+    expect(table).toContain(TOWED.table);
+    expect(table).not.toContain('more for');
+    expect(ui.root.querySelector('.ending-meter')).toBeNull();
+    expect(shareText(ui.store.data.value.run!)).toContain('Towed to the A★ Diner.');
+  });
+
+  it('is not paid for a clean finale', () => {
+    const { run, map } = finished('won', 6, { score: 30_000 });
+    const clean = (medal: 0 | 1) => {
+      const last = { ...run.history[0]!, archetype: 'sgrA' as const, medal, damageTaken: 0 };
+      return scoreLines({ ...run, history: [last] }, map, null, DEFAULT_BALANCE).some(
+        ({ label }) => label === 'Systems without a scratch',
+      );
+    };
+    expect([clean(0), clean(1)]).toEqual([false, true]);
+  });
+
+  it('is not confused with a slow last system or an arrival that docked', () => {
+    const { run } = finished('won', 6);
+    const ending = (archetype: 'sgrA' | 'binary', medal: 0 | 1) =>
+      isTowed({ ...run, history: [{ ...run.history[0]!, archetype, medal }] });
+    expect(ending('sgrA', 0)).toBe(true);
+    expect(ending('sgrA', 1)).toBe(false);
+    expect(ending('binary', 0)).toBe(false);
   });
 });
 

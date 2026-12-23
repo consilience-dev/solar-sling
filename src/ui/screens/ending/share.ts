@@ -2,7 +2,7 @@ import { DIFFICULTIES, ENDINGS, fill, RUN_LENGTHS } from '@/content';
 import type { RunState } from '@/contracts';
 import { tanh } from '@/core';
 import { formatBeta, formatInt, formatLy } from '../../format';
-import { seat } from './state';
+import { isTowed, seat } from './state';
 import { TABLES, TEXT } from './text';
 
 /** A few lines to paste somewhere. It holds the run and nothing about the player. */
@@ -16,7 +16,7 @@ export function shareText(run: RunState): string {
     : '';
   const result =
     status === 'won'
-      ? `Reached the A★ Diner.${place}`
+      ? `${isTowed(run) ? 'Towed to' : 'Reached'} the A★ Diner.${place}`
       : `${ENDINGS[status].heading}, ${formatLy(run.distanceLy)} ${TEXT.toGo}.`;
   return [
     `Solar Sling, ${title} (${DIFFICULTIES[config.difficulty].name})`,

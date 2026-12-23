@@ -1,4 +1,5 @@
 /** Words only this screen uses. Everything else comes from `@/content`. */
+import type { Speaker } from '@/content';
 import type { ReasonId } from '@/contracts';
 import type { Table } from './state';
 
@@ -20,6 +21,21 @@ export const ARRIVAL: Record<ReasonId, readonly string[]> = {
     'Two milkshakes.',
     'Moxa and Blorp, one table over, staring.',
   ],
+};
+
+/** The diner sent its tow truck. One of these, by galaxy. */
+export const TOWED = {
+  heading: 'Towed in',
+  lines: [
+    { speaker: 'pilot', text: 'I was circling to find the best parking spot. This is it.' },
+    { speaker: 'navigator', text: 'Five passes, no docking. The truck driver asked me for a map.' },
+    { speaker: 'hungry', text: 'They deliver customers now! Best diner in the galaxy.' },
+  ],
+  table: 'Whoever comes on the hook sits at the counter.',
+} satisfies {
+  heading: string;
+  lines: ReadonlyArray<{ speaker: Speaker; text: string }>;
+  table: string;
 };
 
 /** The three tables, from good to best. */

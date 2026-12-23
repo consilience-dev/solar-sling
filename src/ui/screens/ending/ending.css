@@ -59,6 +59,9 @@
   color: var(--c-snacks);
   font-weight: 650;
 }
+.ending-quote b {
+  color: var(--c-snacks);
+}
 .ending-order li {
   animation: ending-serve var(--t-slow) cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
   animation-delay: calc(300ms + var(--i) * 550ms);
@@ -358,7 +361,7 @@
     padding-block: var(--s-2);
   }
   /* The joke about the table gives way to the buttons. */
-  .ending-table > p:last-child {
+  .ending-table > [data-flavour] {
     display: none;
   }
   .ending-actions {

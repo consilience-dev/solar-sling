@@ -1,7 +1,7 @@
 /** Splits the final score into the lines of 07-economy §9. */
 import type { BalanceConfig, GalaxyMap, RunState } from '@/contracts';
 import { formatStock } from '../../format';
-import type { Tally } from './state';
+import { isTowed, type Tally } from './state';
 import { TEXT } from './text';
 
 export interface ScoreLine {
@@ -49,8 +49,9 @@ export function scoreLines(
   add(TEXT.lines.speed, `+${gained.toFixed(2)}`, s.perDw * gained);
   const flawless =
     survived.filter((stage) => stage.damageTaken === 0).length +
-    run.history.filter((stage) => isWon && stage.archetype === 'sgrA' && stage.damageTaken === 0)
-      .length;
+    run.history.filter(
+      (stage) => isWon && !isTowed(run) && stage.archetype === 'sgrA' && stage.damageTaken === 0,
+    ).length;
   add(TEXT.lines.flawless, String(flawless), s.flawlessStage * flawless);
   if (map) {
     const layerOf = new Map(map.nodes.map((node) => [node.id, node.layer]));
