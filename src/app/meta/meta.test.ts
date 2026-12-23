@@ -136,7 +136,7 @@ describe('resume', () => {
     const balance = { ...B, transit: { ...B.transit, reelK: B.transit.reelK + 0.1 } };
     const later = open(web, { balance }).progress;
     expect(later.savedRun.peek()).toBeNull();
-    expect(later.bestsFor(run.config).score).toBeGreaterThanOrEqual(900);
+    expect(later.bestsFor(run).score).toBeGreaterThanOrEqual(900);
   });
 
   it('never lets that tow end the run, even when the next leg starts with one', () => {
@@ -468,7 +468,7 @@ describe('stats', () => {
       shipYears: 20,
       galaxyYears: 40,
     });
-    expect(best.main).toEqual({ snack: 900, full: 0 });
+    expect(best.main).toEqual({ short: 0, snack: 900, full: 0 });
   });
 });
 

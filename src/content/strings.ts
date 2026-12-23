@@ -441,7 +441,8 @@ export const DIFFICULTIES: Record<Difficulty, NamedText> = {
   },
 };
 
-export const RUN_LENGTHS: Record<RunLength, NamedText> = {
+export const RUN_LENGTHS: Record<RunLength | 'short', NamedText> = {
+  short: { name: 'Quick Bite', description: 'Three systems, then the Diner.' },
   snack: { name: 'Snack Run', description: 'A short hop with fewer systems.' },
   full: { name: 'Full Course', description: 'The whole way in, arm by arm.' },
 };

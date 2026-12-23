@@ -77,6 +77,8 @@ export interface GameDeps {
 export interface Session {
   run: RunState;
   map: GalaxyMap;
+  /** The rules of this run. A short run has its own, see `runRules`. */
+  balance: BalanceConfig;
   /** System being flown or last flown. */
   spec: SystemSpec | null;
   /** What is saved and booked for this run. Null for a practice run, which leaves no trace. */

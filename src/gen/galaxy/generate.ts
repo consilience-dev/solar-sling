@@ -1,3 +1,4 @@
+import { reasonOf } from '@/content/reasons';
 import type { BalanceConfig } from '@/contracts/balance';
 import type { Rng } from '@/contracts/core-api';
 import type { ArchetypeId, GalaxyMap, MapEdge, MapNode, RegionId } from '@/contracts/galaxy';
@@ -6,9 +7,11 @@ import { atan2, clamp } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
 import { FINALE_NAME, HOME_NAME, runNamer } from './names';
 import { layerCount, legTable, parW } from './run-math';
-import { ARCHETYPE_TABLE, previewOf, REGION_WEIGHTS, regionOfRadius } from './tables';
+import { ARCHETYPE_TABLE, FIRST_RUN, previewOf, REGION_WEIGHTS, regionOfRadius } from './tables';
 
 const TUNING = {
+  /** Home. The three core layers follow it, as in every run. */
+  firstRunDiskLayers: 1,
   /** Layers 1 to this one always offer a system of at most `gentleRisk`. */
   lastGentleLayer: 4,
   gentleRisk: 2,
@@ -28,11 +31,22 @@ const TUNING = {
   nameTries: 8,
   /** Far above what the tables need; reaching it means the weights cannot satisfy the rules. */
   drawTries: 1000,
+  /** Orders tried for one hand before another is drawn. */
+  shuffles: 24,
 };
 
 export interface GenerateOptions {
   nameOf?: (rng: Rng, archetype: ArchetypeId) => string;
 }
+
+/**
+ * The balance of a first run: a snack run cut down to three systems and the Diner. Pass it to everything
+ * that takes a balance, so that map, par curve and leg lengths agree.
+ */
+export const firstRunBalance = (balance: BalanceConfig): BalanceConfig => ({
+  ...balance,
+  run: { ...balance.run, diskLayersSnack: TUNING.firstRunDiskLayers },
+});
 
 export const outEdges = (map: GalaxyMap, nodeId: number): MapEdge[] =>
   map.edges.filter((edge) => edge.from === nodeId);
@@ -82,26 +96,89 @@ function spreadLaterals(rng: Rng, count: number): number[] {
   );
 }
 
-/** Targets per source node: the two or three nearest, with every target reached at least once. */
-function linkNearest(rng: Rng, from: readonly MapNode[], to: readonly MapNode[]): MapNode[][] {
-  const gap = (a: MapNode, b: MapNode): number => Math.abs(a.lateral - b.lateral);
-  const nearest = from.map((a) => [...to].sort((p, q) => gap(a, p) - gap(a, q) || p.id - q.id));
+type Stop = Pick<MapNode, 'id' | 'archetype' | 'lateral'>;
+interface Source extends Stop {
+  /** The choice that led here had no safe stop, so the next one has to. */
+  needsSafe: boolean;
+}
+
+const isSafe = (stop: Pick<Stop, 'archetype'>): boolean => reasonOf(stop.archetype) === 'safe';
+
+const gap = (a: Stop, b: Stop): number => Math.abs(a.lateral - b.lateral);
+/** Nearest first. */
+const byGap = (a: Stop, to: readonly Stop[]): Stop[] =>
+  [...to].sort((p, q) => gap(a, p) - gap(a, q) || p.id - q.id);
+
+/** True when no route leads from a system to another of the same kind. */
+const alwaysChanges = (from: readonly Stop[], routes: readonly Stop[][]): boolean =>
+  routes.every((r, i) => r.every((b) => b.archetype !== from[i]!.archetype));
+
+/** True when every fork offers at least two reasons to choose: fast, safe or rich. */
+const alwaysDiffers = (routes: readonly Stop[][]): boolean =>
+  routes.every((r) => r.length < 2 || new Set(r.map((b) => reasonOf(b.archetype))).size > 1);
+
+/** True when no route has two choices in a row without a safe stop. */
+const restsInTime = (from: readonly Source[], routes: readonly Stop[][]): boolean =>
+  routes.every((r, i) => r.length < 2 || !from[i]!.needsSafe || r.some(isSafe));
+
+const isGood = (from: readonly Source[], routes: readonly Stop[][]): boolean =>
+  alwaysChanges(from, routes) && alwaysDiffers(routes) && restsInTime(from, routes);
+
+/**
+ * Targets per source: the two or three nearest, with every target reached at least once. Null when the
+ * arrangement does not allow that, or when the links break one of the rules above.
+ */
+function linkNearest(rng: Rng, from: readonly Source[], to: readonly Stop[]): Stop[][] | null {
+  const nearest = from.map((a) => byGap(a, to));
   const counts = from.map(() => (rng.chance(TUNING.thirdRouteChance) ? 3 : 2));
   const routes = from.map((_, i) => nearest[i]!.slice(0, counts[i]));
   for (const target of to) {
     if (routes.some((r) => r.includes(target))) continue;
-    // Prefer a source whose third nearest is this target, so the "nearest" rule still holds.
-    const cost = (i: number): number =>
-      (routes[i]!.length === 2 && nearest[i]![2] === target ? 0 : 2) + gap(from[i]!, target);
-    const source = from.map((_, i) => i).reduce((a, b) => (cost(b) < cost(a) ? b : a));
-    routes[source]!.push(target);
+    const sources = from
+      .map((_, i) => i)
+      .filter((i) => routes[i]!.length === 2 && nearest[i]![2] === target);
+    if (sources.length === 0) return null;
+    const closest = sources.reduce((a, b) =>
+      gap(from[b]!, target) < gap(from[a]!, target) ? b : a,
+    );
+    routes[closest]!.push(target);
   }
-  return routes;
+  return isGood(from, routes) ? routes : null;
+}
+
+/**
+ * Near the core every system leads to all of the next layer, less one of its own kind. That one has to be
+ * the farthest, because a gap in the middle of the fan would leave no room for a flight course.
+ */
+function linkAll(from: readonly Source[], to: readonly Stop[]): Stop[][] | null {
+  const routes = from.map((a) => {
+    const all = byGap(a, to);
+    return all.at(-1)!.archetype === a.archetype ? all.slice(0, -1) : all;
+  });
+  return isGood(from, routes) ? routes : null;
 }
 
 function bearingBetween(from: MapNode, to: MapNode): number {
   const angle = atan2((to.lateral - from.lateral) * TUNING.bearingPerLateral, 1);
   return clamp(angle, -TUNING.maxBearing, TUNING.maxBearing);
+}
+
+/** Shuffles `hand` into an order that can be linked to the layer before it. Null when there is none. */
+function arrange(
+  rng: Rng,
+  hand: ArchetypeId[],
+  laterals: readonly number[],
+  firstId: number,
+  from: readonly Source[],
+  intoCore: boolean,
+): number[][] | null {
+  for (let i = 0; i < TUNING.shuffles; i++) {
+    rng.shuffle(hand);
+    const to = hand.map((archetype, k) => ({ id: firstId + k, archetype, lateral: laterals[k]! }));
+    const links = intoCore ? linkAll(from, to) : linkNearest(rng, from, to);
+    if (links !== null) return links.map((r) => r.map((b) => b.id));
+  }
+  return null;
 }
 
 export function generateMap(
@@ -114,6 +191,7 @@ export function generateMap(
   const table = legTable(layerTotal, balance);
   const finale = layerTotal - 1;
   const cmz = finale - 2;
+  const isFirstRun = layerTotal === FIRST_RUN.length;
   const stream = (...labels: Array<string | number>): Rng =>
     makeRng(derive(seed, 'galaxy', ...labels));
 
@@ -123,6 +201,8 @@ export function generateMap(
 
   const nodes: MapNode[] = [];
   const layers: number[][] = [];
+  /** Per layer, per node: the nodes of the next layer it leads to. */
+  const links: number[][][] = [];
   const usedNames = new Set<string>([FINALE_NAME]);
 
   const nameOf = opts.nameOf ?? runNamer();
@@ -137,26 +217,40 @@ export function generateMap(
   };
 
   let previous: ArchetypeId[] = [];
+  /** Stops that some route reaches by a choice without a safe stop. */
+  const needsSafe = new Set<number>();
   for (let layer = 0; layer < layerTotal; layer++) {
     const rng = stream('layer', layer);
     const radiusLy = table.radiusLy[layer]!;
     let region = regionOfRadius(radiusLy);
-    let hand: ArchetypeId[];
-    if (layer === 0) hand = ['sunlike'];
-    else if (layer === finale) hand = ['sgrA'];
-    else {
-      if (layer === cmz) region = 'cmz';
-      if (layer === cmz + 1) region = 'nuclearCluster';
-      const needsGentle = layer < cmz && layer <= TUNING.lastGentleLayer;
-      const barred = layer === 1 ? TUNING.notFirst : [];
-      const count = balance.run.candidatesPerLayer;
-      hand = drawCandidates(rng, region, count, needsGentle, previous, barred);
-      previous = [...hand];
-      if (outpostLayers.includes(layer)) hand.push('outpost');
-      rng.shuffle(hand);
-    }
+    if (layer === cmz) region = 'cmz';
+    if (layer === cmz + 1) region = 'nuclearCluster';
+    const needsGentle = layer < cmz && layer <= TUNING.lastGentleLayer;
 
-    const laterals = spreadLaterals(rng, hand.length);
+    let hand: ArchetypeId[] = [layer === 0 ? 'sunlike' : 'sgrA'];
+    let laterals = spreadLaterals(rng, hand.length);
+    let routes: number[][] | null = layer === 0 ? [] : null;
+    const from = (layers[layer - 1] ?? []).map((id) => ({
+      ...nodes[id]!,
+      needsSafe: needsSafe.has(id),
+    }));
+    for (let i = 0; i < TUNING.drawTries && routes === null; i++) {
+      if (isFirstRun) {
+        hand = rng.shuffle(FIRST_RUN[layer]!.map((options) => rng.pick(options)));
+        laterals = spreadLaterals(rng, hand.length);
+      } else if (layer < finale) {
+        const barred = layer === 1 ? TUNING.notFirst : [];
+        const count = balance.run.candidatesPerLayer;
+        hand = drawCandidates(rng, region, count, needsGentle, previous, barred);
+        if (outpostLayers.includes(layer)) hand.push('outpost');
+        laterals = spreadLaterals(rng, hand.length);
+      }
+      routes = arrange(rng, hand, laterals, nodes.length, from, layer >= cmz);
+    }
+    if (routes === null) throw new Error(`layer ${layer} cannot be linked to the one before`);
+    if (layer > 0) links.push(routes);
+    previous = hand.filter((id) => id !== 'outpost');
+
     layers.push(
       hand.map((archetype, i) => {
         const id = nodes.length;
@@ -181,20 +275,20 @@ export function generateMap(
         return id;
       }),
     );
+    for (const route of routes) {
+      if (route.length > 1 && !route.some((id) => isSafe(nodes[id]!)))
+        for (const id of route) needsSafe.add(id);
+    }
   }
 
   const edges: MapEdge[] = [];
   for (let layer = 0; layer < finale; layer++) {
-    const from = layers[layer]!.map((id) => nodes[id]!);
-    const to = layers[layer + 1]!.map((id) => nodes[id]!);
-    const intoCore = layer + 1 >= cmz;
-    const routes = intoCore ? from.map(() => to) : linkNearest(stream('edges', layer), from, to);
-    from.forEach((a, i) => {
-      for (const b of [...routes[i]!].sort((p, q) => p.id - q.id)) {
+    layers[layer]!.forEach((id, i) => {
+      for (const to of links[layer]![i]!.sort((p, q) => p - q)) {
         edges.push({
-          from: a.id,
-          to: b.id,
-          bearing: bearingBetween(a, b),
+          from: id,
+          to,
+          bearing: bearingBetween(nodes[id]!, nodes[to]!),
           legLy: table.legLy[layer]!,
         });
       }

@@ -12,6 +12,7 @@ The spine of the game: boot, main loop, input, mode machine, HUD data and the te
 | `loop.ts`     | fixed 120 Hz steps, hit-stop, slow motion, game speed                                                    |
 | `input/`      | `state.ts` maps devices to sim input, `devices.ts` listens to the browser, `tape.ts` records and replays |
 | `content.ts`  | `ContentSource`: maps, systems and legs, for now built from the hand-made fixtures                       |
+| `rules.ts`    | the balance of one run; a short run has its own, kept in `Session.balance`                               |
 | `screen.ts`   | picks the real WebGL view for each mode that has one, else the 2D debug view                             |
 | `hud.ts`      | turns sim and run state into `HudModel`                                                                  |
 | `crew.ts`     | decides when the crew says something                                                                     |

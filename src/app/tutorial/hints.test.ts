@@ -133,6 +133,19 @@ describe('first-time hints', () => {
     expect(shown).toHaveLength(count);
   });
 
+  it('go away with their stage, so none lies over the choices on the map', () => {
+    const kit = graduate();
+    const spec = fxBusy;
+    const { stats, res, balance, w } = homeState();
+    kit.coach.enterMode('transit');
+    kit.coach.enterTransit(sim.create(spec, { lane: 1, w }, stats, res, balance));
+    for (let i = 0; i < 8 / TICK_SECONDS && !kit.view.hint.peek(); i++)
+      kit.coach.frame(TICK_SECONDS);
+    expect(kit.view.hint.peek()).not.toBeNull();
+    kit.coach.enterMode('map');
+    expect(kit.view.hint.peek()).toBeNull();
+  });
+
   it('are quiet in runs that nobody plays', () => {
     const kit = setUp();
     const shown = record(kit);

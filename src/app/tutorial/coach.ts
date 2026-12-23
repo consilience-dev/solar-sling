@@ -229,7 +229,9 @@ export class Coach implements WorldReader {
       return;
     }
     if (!this.isActive) return;
-    this.hints.clearWaiting();
+    // A hint is about the stage it came up in, and on a menu it would lie over the choices.
+    this.hints.close();
+    this.view.hint.value = null;
     this.halt.clear();
     this.tagger.reset();
     this.guide.enterStage();
@@ -269,6 +271,7 @@ export class Coach implements WorldReader {
     if (!this.isActive) return;
     if (this.view.assists.peek().toggleTether) input.anchor = this.toggled(s, input.anchor);
     this.swing?.input(s, input);
+    if (this.isGuiding && !this.swing) this.guide.readTransit(input);
   }
 
   /** After each step. Returns true when the ship went back in time: draw it without interpolation. */
@@ -276,7 +279,10 @@ export class Coach implements WorldReader {
     if (!this.isActive) return false;
     if (!this.swing) {
       if (this.isSlow(s)) this.slowUsed += DT;
-      if (this.isGuiding) this.guide.afterTransit(s);
+      if (this.isGuiding && this.guide.afterTransit(s)) {
+        this.isHeld = false;
+        return true;
+      }
       if (!this.givesHints) return false;
       offerHeatHint(this.sim, s, this.offer);
       offerEventHints(s.events, this.offer);

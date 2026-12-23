@@ -13,6 +13,7 @@ import { hashString } from '@/core';
 import { run as runLogic } from '@/sim';
 import type { SlotDef } from '../persist';
 import { fillFrom, isRecord, oneOf } from '../persist/shape';
+import { runRules } from '../rules';
 
 const TUNING = {
   /** Snacks that the tow for leaving a stage never takes, about one leg at par. */
@@ -47,6 +48,8 @@ export interface SavedRun {
   inFlight: boolean;
   /** A repeat of today's daily run, which does not count for the day. */
   practice: boolean;
+  /** A short run, see `runRules`. */
+  short: boolean;
   /** `rulesOf` the balance it was flown under. */
   rules: number;
 }
@@ -67,11 +70,14 @@ export const runSlot = (balance: BalanceConfig): SlotDef<SavedRun | null> => ({
   fallback: () => null,
   parse(data) {
     if (data === null) return null;
-    if (!isRecord(data) || data.rules !== rulesOf(balance)) return undefined;
-    const run = parseRun(data.run, balance);
+    if (!isRecord(data)) return undefined;
+    const short = data.short === true;
+    const own = runRules(balance, short);
+    if (data.rules !== rulesOf(own)) return undefined;
+    const run = parseRun(data.run, own);
     if (!run) return undefined;
     const { inFlight, practice, rules } = data;
-    return { run, inFlight: inFlight === true, practice: practice === true, rules };
+    return { run, inFlight: inFlight === true, practice: practice === true, short, rules };
   },
 });
 

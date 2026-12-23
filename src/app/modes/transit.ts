@@ -63,7 +63,7 @@ export class TransitMode implements Mode {
     this.curr = null;
     this.waited = 0;
     this.stage.load(deps.views.transit.load(spec));
-    deps.store.hud.value = menuHud(session, this.mode, deps.balance);
+    deps.store.hud.value = menuHud(session, this.mode, session.balance);
     if (deps.coach.picksLane || !runLogic.laneChoiceAllowed(run)) this.launch(this.centreLane());
     this.game.publish();
     deps.crew.say(this.mode === 'finale' ? 'finaleStart' : 'systemEnter', spec);
@@ -103,7 +103,7 @@ export class TransitMode implements Mode {
         spec!,
         deps.transit.result(curr),
         0,
-        deps.balance,
+        session.balance,
       );
       if (medal) deps.audio.playMedal?.(medal);
       this.game.followRun();
@@ -125,7 +125,7 @@ export class TransitMode implements Mode {
     this.stage.draw((events) =>
       deps.views.transit.update(prev, curr, frame, events, preview, this.path, count),
     );
-    const hud = transitHud(session, this.mode, curr, preview, deps.balance);
+    const hud = transitHud(session, this.mode, curr, preview, session.balance);
     deps.store.hud.value = hud;
     deps.crew.speed(hud.beta);
     deps.audio.setParams({
@@ -151,7 +151,7 @@ export class TransitMode implements Mode {
   private launch(lane: number): void {
     const { deps, session } = this.game;
     const { run, map, spec } = session;
-    const balance = runLogic.stageBalance(run, map, deps.balance);
+    const balance = runLogic.stageBalance(run, map, session.balance);
     const entry = runLogic.beginTransit(run, spec!, lane, balance);
     this.curr = deps.transit.create(spec!, entry, run.stats, run.res, balance);
     this.prev = deps.transit.clone(this.curr);
