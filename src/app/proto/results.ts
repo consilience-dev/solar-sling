@@ -39,6 +39,8 @@ export interface FlightReport {
   pointing: Record<Engine, number>;
   camera: 'ring' | 'free';
   misses: readonly Miss[];
+  /** A slider was moved or the device changed on the way, so the flight had more than one set of rules. */
+  isPractice: boolean;
   picture: 'high' | 'medium';
   /** What flew most of it, and how the turning faded at the end. */
   device: 'keys' | 'pad';
@@ -91,7 +93,7 @@ export function reportLine(r: Readonly<FlightReport>): string {
     .map(([name, value]) => `${name} ${Number(value.toFixed(2))}`)
     .join(', ');
   return [
-    `Momentum prototype, course ${r.seed}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s, par ${one(r.par)} s`,
+    `Momentum prototype, course ${r.seed}${r.isPractice ? ', practice' : ''}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s, par ${one(r.par)} s`,
     `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, rings ${r.gates}/${r.gatesOf}, gone back for ${r.goneBackFor}, longest chain ${r.longestChain}`,
     `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,

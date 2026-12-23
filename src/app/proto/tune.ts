@@ -368,12 +368,13 @@ export const turningFor = (
   return device === 'pad' ? 'classic' : 'tidy';
 };
 
-/** Writes the sliders into the model's tuning, which it reads on every tick. */
+/** Writes the sliders into the model's tuning, which it reads on every tick. True if that changed any rule. */
 export function applySettings(
   settings: Readonly<Settings>,
   tuning: momentum.FlightTuning,
   device: Device = 'keys',
-): void {
+): boolean {
+  const before = { ...tuning };
   tuning.thrust = settings.thrust;
   tuning.turnScale = settings.turn;
   tuning.stabiliser = settings.stabiliser;
@@ -388,6 +389,8 @@ export function applySettings(
   for (const key of MODEL_KEYS) tuning[key] = settings[key];
   for (const key of SWITCHES) tuning[key] = settings[key];
   tuning.dodgeFrame = settings.dodgeFrame;
+  const keys = Object.keys(before) as Array<keyof momentum.FlightTuning>;
+  return keys.some((key) => tuning[key] !== before[key]);
 }
 
 export const cameraValues = (settings: Readonly<Settings>): CameraValues => {
