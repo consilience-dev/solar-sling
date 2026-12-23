@@ -38,6 +38,9 @@ const TUNING = {
   gateRoom: 22,
 };
 
+/** The hazard layer's batch of fields. The prototype has none but the haze of its belts. */
+const DUST = 'hazard-field';
+
 registerBodyView('star', createStarView);
 registerBodyView('planet', createPlanetView);
 
@@ -140,6 +143,11 @@ export class SlingScene implements TransitSceneView {
       layers: createTransitLayers(spec, ctx),
     };
     loaded.backdrop.object.position.z = LAYER_Z.backdrop;
+    // These rocks stand in the open. Dust along their whole orbit would show danger where there is none.
+    for (const { object } of loaded.layers)
+      object.traverse((part) => {
+        if (part.name.startsWith(DUST)) part.visible = false;
+      });
     this.scene.add(loaded.backdrop.object, loaded.ship.object);
     for (const { object } of [...loaded.bodies, ...loaded.layers]) this.scene.add(object);
     this.loaded = loaded;
