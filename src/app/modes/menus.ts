@@ -54,7 +54,9 @@ export function mapMode(game: GameContext): MapMode {
   });
   return {
     enter() {
+      const { run, map } = game.session;
       autoplay.restart();
+      game.deps.content.beforeChoice?.(map, run);
       game.publish();
       game.deps.store.hud.value = menuHud(game.session, 'map');
     },

@@ -6,6 +6,7 @@ import { pushToast } from '@/ui';
 import { fixtureContent } from './content';
 import { runActions } from './game';
 import { cruiseHud, ringProgress, transitHud } from './hud';
+import { stageBalance } from './speed-limit';
 import { CONFIG, headlessGame, tickUntil } from './test-kit';
 
 const flying = (game = headlessGame()) => {
@@ -296,6 +297,22 @@ describe('messages', () => {
     endTransit(game, 'exited');
     expect(game.mode).toBe('upgrade');
     expect(game.deps.store.toasts.value).toEqual([]);
+  });
+});
+
+describe('speed limit', () => {
+  it('holds a system and the leg after it to a fixed lead over par, but not the finale', () => {
+    const { maxW } = DEFAULT_BALANCE.run;
+    const game = flying();
+    const { map } = game.session;
+    const limit = map.parW[1]! + 0.6;
+    expect(limit).toBeLessThan(maxW);
+    expect(game.transitState!.balance.run.maxW).toBeCloseTo(limit, 9);
+    game.transitState!.w = maxW;
+    toMap(game);
+    game.chooseDestination(1);
+    expect(game.cruiseState!.w).toBeCloseTo(limit, 9);
+    expect(stageBalance(map.parW.length - 1, map, DEFAULT_BALANCE)).toBe(DEFAULT_BALANCE);
   });
 });
 

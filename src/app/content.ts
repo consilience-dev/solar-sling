@@ -8,6 +8,7 @@ import type {
   RegionId,
   ResourceKind,
   RunConfig,
+  RunState,
   SystemSpec,
 } from '@/contracts';
 import { makeRng } from '@/core';
@@ -18,6 +19,8 @@ export interface ContentSource {
   map(config: RunConfig): GalaxyMap;
   system(map: GalaxyMap, nodeId: number): SystemSpec;
   leg(map: GalaxyMap, fromNode: number): LegSpec;
+  /** Called before each choice of a destination. May help the next stops so that the run stays winnable. */
+  beforeChoice?(map: GalaxyMap, run: RunState): void;
 }
 
 interface Stop {
