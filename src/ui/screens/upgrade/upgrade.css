@@ -362,8 +362,16 @@
 .offer-card[aria-disabled] {
   cursor: default;
 }
-.offer-card[aria-disabled] .offer-picture {
-  opacity: 0.5;
+/* Out of reach: the paper lies in the shade, the picture keeps its colours. */
+.offer-card[aria-disabled]::before {
+  filter: brightness(0.84) saturate(0.75);
+}
+.offer-card[aria-disabled] .offer-note,
+.offer-card[aria-disabled] .offer-change {
+  color: #4a3f6b;
+}
+.offer-card[aria-disabled] .offer-problem {
+  color: #8f1329;
 }
 .offer-top {
   display: flex;

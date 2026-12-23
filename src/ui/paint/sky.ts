@@ -166,12 +166,18 @@ const WORLDS: Record<PaletteId, readonly [string, string, string]> = {
   abyss: ['#b5763a', '#54283a', '#ffdf9a'],
 };
 
+/** Space is never brown or black: warm skies get violet and indigo in their dark parts. */
+const DARKS: Partial<Record<PaletteId, readonly [string, string]>> = {
+  amber: ['#1b1145', '#54264f'],
+};
+
 /** Paints the sky over the whole canvas. The same seed gives the same sky. */
 export function paintSky(canvas: HTMLCanvasElement, palette: PaletteId, seed: number): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const rng = makeRng(seed);
-  const [deep, shadow, mid, bright, accent] = PALETTES[palette];
+  const [skyDeep, skyShadow, mid, bright, accent] = PALETTES[palette];
+  const [deep, shadow] = DARKS[palette] ?? [skyDeep, skyShadow];
   ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
   ctx.fillStyle = shadow;
   ctx.fillRect(0, 0, W, H);
