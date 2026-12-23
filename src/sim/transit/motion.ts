@@ -15,6 +15,8 @@ const TUNING = {
   minPossibleGain: 1e-6,
   /** Losses smaller than this are rounding: a swing around a body at rest must not be graded bad. */
   dwNoise: 1e-9,
+  /** A body with less than this much sweep left (rad) cannot be grabbed again. */
+  minSweepLeft: 0.05,
 };
 
 /* Scratch vectors, so that nothing here allocates. */
@@ -145,6 +147,21 @@ export function findAnchor(s: SimState): number {
   return best;
 }
 
+/**
+ * The sweep limit is per visit: it only resets once the ship leaves the ring of the body it last held.
+ * Otherwise letting go and grabbing again would extend a swing forever. Call on every Free tick.
+ */
+export function forgetSweep(s: SimState): void {
+  if (s.sweepBody < 0) return;
+  const o = s.sweepBody * BODY_STRIDE;
+  const ring = s.spec.bodies[s.sweepBody]!.anchor!.ringRadius * s.stats.anchorRingMul;
+  if (hypot(s.x - s._bodies[o + X]!, s.y - s._bodies[o + Y]!) > ring) s.sweepBody = -1;
+}
+
+/** True when this visit to the body has used up the tether's sweep. */
+export const isUsedUp = (s: SimState, body: number): boolean =>
+  body === s.sweepBody && s.tSweep >= s.stats.maxTetherAngle - TUNING.minSweepLeft;
+
 export function engage(s: SimState, body: number): void {
   const b = s._bodies;
   const o = body * BODY_STRIDE;
@@ -161,7 +178,8 @@ export function engage(s: SimState, body: number): void {
   s.tWRel = clampWRel(s, atanh(hypot(relVel.x, relVel.y)));
   s.tRadius = d;
   s.tAngle = atan2(dy, dx);
-  s.tSweep = 0;
+  if (body !== s.sweepBody) s.tSweep = 0;
+  s.sweepBody = -1;
   s.tWIn = s.w;
   s.tBody = body;
   s.mode = ShipMode.Tethered;
@@ -233,6 +251,7 @@ export function release(s: SimState, forced: boolean): void {
   s.bestSling = Math.max(s.bestSling, dw);
   if (dw > 0) s.dwGained += dw;
   s.cooldown = s.balance.transit.tetherCooldown;
+  s.sweepBody = s.tBody;
   s.mode = ShipMode.Free;
   const quality = gradeSling(s, dw);
   if (quality === 'perfect') s.perfects += 1;

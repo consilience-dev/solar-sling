@@ -1,0 +1,269 @@
+import type { RegionId } from '@/contracts/galaxy';
+import type { ResourceKind } from '@/contracts/run';
+import type { BackdropSpec, PaletteId, PlanetVisual } from '@/contracts/system';
+
+export type PlanetClass = PlanetVisual['class'];
+export type Range = readonly [number, number];
+export type Palette3 = [string, string, string];
+type Feature = BackdropSpec['features'][number];
+
+/** Every number the system generators share. Basis: 06-galaxy-and-systems.md section 3. Lengths in su. */
+export const TABLES = {
+  specVersion: 1,
+
+  stage: {
+    radius: [420, 700] as Range,
+    /** Compact systems still get a stage this large, so there is room to turn. */
+    smallest: [420, 480] as Range,
+    /** Free space kept between the outermost anchor ring and the rim. */
+    rimMargin: 16,
+    /** Lane offsets as a fraction of the stage radius. */
+    laneOffset: 0.45,
+    /** The sim enters the ship this far inside the rim. */
+    entryInset: 2,
+  },
+
+  speed: {
+    /** Kept just under the 0.6 limit so rounding can never cross it. */
+    maxBeta: 0.59,
+    /** The fastest `parBodies` rapidities add up to gainShare * dwPar * boostFactor. */
+    parBodies: 4,
+    gainShare: 1.8,
+    /** Outposts have a boost factor of 0, but their planets still have to move. */
+    leastTarget: 0.12,
+    /** Moon speed around its planet as a fraction of the planet's own speed. */
+    moonShare: [0.35, 0.5] as Range,
+  },
+
+  /** ring = max(ringFloor, ringPerRadius * radius); min = max(radius * minPerRadius, radius + minGap). */
+  anchor: {
+    /** Wide rings forgive late releases. Giants follow the same rule. */
+    planet: { ringFloor: 28, ringPerRadius: 4.5, minPerRadius: 0, minGap: 2.5 },
+    moon: { ringFloor: 16, ringPerRadius: 4.5, minPerRadius: 0, minGap: 2.5 },
+    dwarfStar: { ringFloor: 0, ringPerRadius: 2.2, minPerRadius: 1.25, minGap: 0 },
+    giantStar: { ringFloor: 0, ringPerRadius: 1.5, minPerRadius: 1.12, minGap: 0 },
+    whiteDwarf: { ringFloor: 34, ringPerRadius: 0, minPerRadius: 0, minGap: 3 },
+    neutronStar: { ringFloor: 44, ringPerRadius: 0, minPerRadius: 0, minGap: 4 },
+    blackHole: { ringFloor: 0, ringPerRadius: 9, minPerRadius: 1.6, minGap: 0 },
+    station: { ringFloor: 24, ringPerRadius: 0, minPerRadius: 0, minGap: 2 },
+  },
+
+  /** Heat zone outer edge in body radii, and heat per second at the surface. */
+  heat: {
+    redDwarf: { extent: 2, rate: 0.7 },
+    dwarf: { extent: 2.2, rate: 0.85 },
+    giant: { extent: 1.6, rate: 0.7 },
+    /** Absolute radius: a tiny star still cooks what hugs it. */
+    whiteDwarf: { radius: 9, rate: 0.6 },
+    neutronStar: { radius: 10, rate: 0.6 },
+  },
+
+  compact: {
+    whiteDwarfRadius: 3,
+    neutronStarRadius: 2,
+    neutronSpinZone: 20,
+    neutronSpinRate: 0.12,
+    /** Multiples of the horizon radius. */
+    holeIsco: 3,
+    holeSpinZone: 4.5,
+    holeSpinRate: 0.2,
+    holeDecayRate: 6,
+    holeDiskInner: 3,
+    holeDiskOuter: 5.5,
+    holeDiskHeat: 0.5,
+    holeDiskTempK: 12000,
+  },
+
+  barycentreRadius: 1,
+
+  dock: { radius: 3, holdSeconds: 1.2 },
+
+  damage: { planet: 1, star: 2 },
+
+  star: {
+    sunlike: { radius: [14, 26] as Range, tempK: [4200, 7000] as Range, mass: [0.7, 1.4] as Range },
+    redDwarf: { radius: [9, 14] as Range, tempK: [2600, 3700] as Range, mass: [0.1, 0.5] as Range },
+    brownDwarf: {
+      radius: [9, 12] as Range,
+      tempK: [2400, 2700] as Range,
+      mass: [0.02, 0.07] as Range,
+    },
+  },
+
+  planet: {
+    rockyRadius: [2.2, 3.6] as Range,
+    giantRadius: [5, 8.5] as Range,
+    moonRadius: [1, 1.8] as Range,
+    /** Relative to a Sun-like star. Exaggerated: used for visuals only. */
+    rockyMass: 0.00001,
+    giantMass: 0.001,
+    /** Moon orbit as a share of its planet's anchor ring. */
+    moonOrbit: [0.5, 0.8] as Range,
+    /** Orbit distance in stellar radii where each climate zone ends. */
+    zones: { hot: 5.5, warm: 8.5, cool: 12 },
+    ringChance: { gasGiant: 0.45, iceGiant: 0.3 } as Partial<Record<PlanetClass, number>>,
+    ringSpan: { inner: [1.3, 1.5] as Range, outer: [1.9, 2.5] as Range },
+    axisTilt: [0.7, 1.25] as Range,
+    cityLightsChance: 0.2,
+  },
+
+  scoop: { inner: 1.5, outer: 6, fuelRate: 9, snackRate: 0.05, scrapRate: 5 },
+
+  loot: {
+    scrap: 35,
+    exotic: 1,
+    boost: 1,
+    hull: 1,
+    hullChance: 0.3,
+    /** Multiplier for the kinds the map advertises for the node. */
+    richMul: 1.6,
+    /** Random spread of each total. Must stay below `tolerance`. */
+    jitter: 0.1,
+    tolerance: 0.25,
+    piece: { fuel: 6, snacks: 0.35, scrap: 7, exotic: 1, boost: 1, hull: 1 } as Record<
+      ResourceKind,
+      number
+    >,
+  },
+
+  pickups: {
+    arcCount: [3, 6] as Range,
+    /** Spacing along a release trail, and how far out of the orbit it starts (share of the ring). */
+    trailStep: 17,
+    trailStart: 14,
+    trailOffset: 0.65,
+    /** Trails start on orbits within this share of the stage radius, where most ships pass. */
+    trailReach: 0.6,
+    /** Swing arc radius as a share of the ring, and its length. */
+    swingRadius: [0.5, 0.7] as Range,
+    swingSpan: 1.7,
+    /** Dive pickups circle the star inside its heat zone, in stellar radii. */
+    diveRadius: [1.5, 1.85] as Range,
+    diveSpin: 0.25,
+    /** Clear space kept around pickups. */
+    clearance: 3,
+    /** Chance that a snack pod or bonus sits in the risky spot, at tier 0 and 1. */
+    diveChance: [0.2, 0.7] as Range,
+  },
+
+  /** How the first swings are lined up for a ship at par. */
+  aim: {
+    /** Miss distance as a share of the anchor ring. */
+    offset: [0.4, 0.75] as Range,
+  },
+
+  /** Rapidities a stage may be entered at, relative to par for its tier. */
+  entryW: { below: 0.5, above: 0.5, samples: 9 },
+
+  /**
+   * Speeds between those samples. They are spread evenly in the time taken to cross `crossing` su,
+   * because slow ships give planets much more time to get in the way.
+   */
+  betweenW: { crossing: 1000, secondsApart: 2, samples: [5, 40] as Range },
+
+  regionOrder: [
+    'localArm',
+    'sagittariusArm',
+    'scutumArm',
+    'normaArm',
+    'bulge',
+    'cmz',
+    'nuclearCluster',
+    'sgrA',
+  ] as RegionId[],
+
+  backdrop: {
+    starDensity: [0.25, 1] as Range,
+    nebulaDensity: [0.4, 0.9] as Range,
+    /** Chance that primary and accent swap, so two systems of a region rarely look alike. */
+    swapChance: 0.2,
+    altAccentChance: 0.3,
+    regions: {
+      localArm: { main: 'indigo', accent: 'teal', alt: 'rose', features: ['galaxyBand'] },
+      sagittariusArm: { main: 'crimson', accent: 'rose', alt: 'amber', features: ['dustLane'] },
+      scutumArm: { main: 'emerald', accent: 'teal', alt: 'violet', features: ['distantCluster'] },
+      normaArm: { main: 'violet', accent: 'indigo', alt: 'crimson', features: ['remnantWisps'] },
+      bulge: { main: 'amber', accent: 'crimson', alt: 'violet', features: ['coreGlow'] },
+      cmz: { main: 'rose', accent: 'amber', alt: 'violet', features: ['dustLane', 'coreGlow'] },
+      nuclearCluster: { main: 'abyss', accent: 'amber', alt: 'rose', features: ['coreGlow'] },
+      sgrA: { main: 'abyss', accent: 'violet', alt: 'amber', features: ['coreGlow'] },
+    } as Record<
+      RegionId,
+      { main: PaletteId; accent: PaletteId; alt: PaletteId; features: Feature[] }
+    >,
+    /** Each entry is added with `extraChance` when the region does not already have it. */
+    extras: ['dustLane', 'galaxyBand', 'distantCluster'] as Feature[],
+    extraChance: 0.3,
+  },
+
+  atmosphere: {
+    rocky: 0.15,
+    lava: 0.35,
+    desert: 0.4,
+    ocean: 0.8,
+    terran: 0.85,
+    ice: 0.4,
+    gasGiant: 0.7,
+    iceGiant: 0.75,
+  } as Record<PlanetClass, number>,
+
+  /** Dark, mid, light. Each planet pairs a cool and a warm tone so it reads against any backdrop. */
+  planetPalettes: {
+    rocky: [
+      ['#2b2433', '#8a6f6a', '#e8cdb0'],
+      ['#1f2a3a', '#6d8195', '#dbe6ea'],
+      ['#33211f', '#a8654a', '#f2c08a'],
+      ['#2a2838', '#7a6c94', '#d9c6e8'],
+      ['#26302b', '#7b8a66', '#e3e2b4'],
+    ],
+    lava: [
+      ['#1c0b12', '#7a1f1c', '#ff8a3c'],
+      ['#160d1e', '#6e1b45', '#ff6a5c'],
+      ['#1a1210', '#8a3a12', '#ffc65c'],
+      ['#120f1f', '#5b2a6e', '#ff9f6b'],
+      ['#200a0a', '#a12a1a', '#ffd08a'],
+    ],
+    desert: [
+      ['#4a2418', '#c9743a', '#ffdca0'],
+      ['#3d1f2e', '#b8596a', '#ffc9a3'],
+      ['#4a3212', '#cf9a3e', '#fff0b8'],
+      ['#35263f', '#a66f8e', '#f7cfc0'],
+      ['#4d2a10', '#d9861b', '#ffe6a8'],
+    ],
+    ocean: [
+      ['#06214a', '#1673b8', '#a6f0ff'],
+      ['#052f3f', '#12949a', '#c6ffe8'],
+      ['#141a5a', '#3f5fd6', '#c4dcff'],
+      ['#0a2a50', '#2a8fd0', '#ffe9c2'],
+      ['#1b1450', '#5a4fd0', '#b8f2ff'],
+    ],
+    terran: [
+      ['#0b2f5a', '#2f9a5a', '#f2f7e6'],
+      ['#0a3550', '#6aa83a', '#fff3cf'],
+      ['#1b2360', '#c06a4a', '#ffe8d0'],
+      ['#083a48', '#b04f8a', '#ffe0f0'],
+      ['#102a66', '#c9a23c', '#f6fff2'],
+    ],
+    ice: [
+      ['#1e3a66', '#7fb8e0', '#f4fdff'],
+      ['#2a2f6a', '#9a9be8', '#f6f2ff'],
+      ['#14485a', '#6fd0d4', '#f0fff8'],
+      ['#3a2f5e', '#c79ad0', '#fff2fb'],
+      ['#24406a', '#8fc7c9', '#fff6e0'],
+    ],
+    gasGiant: [
+      ['#5a2a1e', '#d98a4a', '#ffe9c4'],
+      ['#4a1f3a', '#d4577a', '#ffd6b8'],
+      ['#2a2360', '#8a6ad6', '#ffcfa8'],
+      ['#5a3a10', '#e0a93c', '#fff4d0'],
+      ['#123f4a', '#3fa89a', '#ffe0a8'],
+    ],
+    iceGiant: [
+      ['#0c2f6a', '#3f8fe0', '#d2f6ff'],
+      ['#0a4a5a', '#3cc4c8', '#eafff4'],
+      ['#231f6e', '#6a6ff0', '#ffd9ec'],
+      ['#123a5c', '#6ab0d8', '#fff1cf'],
+      ['#31206a', '#a06ae8', '#d6f4ff'],
+    ],
+  } as Record<PlanetClass, Palette3[]>,
+};

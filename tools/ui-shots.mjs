@@ -12,13 +12,25 @@ const PREVIEWS = [
   'title',
   'hud-transit',
   'hud-cruise',
+  'hud-cruise-ready',
   'hud-danger',
   'settings',
   'pause',
   'map',
   'upgrade',
+  'upgrade-perk',
+  'upgrade-kiosk',
+  'upgrade-doggybag',
   'codex',
+  'codex-concept',
+  'codex-locked',
+  'codex-list',
   'ending',
+  'ending-daily',
+  'ending-starved',
+  'ending-destroyed',
+  'ending-swallowed',
+  'ending-abandoned',
 ];
 
 const { values: args } = parseArgs({
@@ -45,6 +57,8 @@ try {
     const context = await browser.newContext({
       viewport: { width, height },
       deviceScaleFactor: Number(args.scale),
+      // Numbers that count up show their final value.
+      reducedMotion: 'reduce',
     });
     for (const id of PREVIEWS.filter((p) => p.includes(args.filter))) {
       const page = await context.newPage();

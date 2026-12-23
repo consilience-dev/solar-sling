@@ -73,7 +73,10 @@ export class PostChain {
   private bloomLevel: number | null = null;
   private frame = 0;
 
-  constructor(private readonly ctx: RenderContext) {
+  constructor(
+    private readonly ctx: RenderContext,
+    factories: readonly PostFilterFactory[] = filterFactories,
+  ) {
     const { glsl, shared, quality } = ctx;
     ctx.registerChunk('agx', agx);
     ctx.registerChunk('safe-sample', safeSample);
@@ -81,7 +84,7 @@ export class PostChain {
     this.hdr = hdrTarget(this.tier.msaaSamples, true);
     this.bloom = new BloomChain(glsl, { ...TUNING.bloom, mips: this.tier.bloomMips });
     this.glow = new BloomChain(glsl, TUNING.overlayGlow);
-    this.filters = filterFactories.map((create) => create(ctx));
+    this.filters = factories.map((create) => create(ctx));
     this.expose = new FullscreenPass(glsl(exposure), {
       tSmallest: texture(),
       tPrevious: texture(),
@@ -121,15 +124,19 @@ export class PostChain {
     });
   }
 
-  /** World size is what the scene renders at, canvas size is what the player sees. Both in pixels. */
+  /**
+   * Call it again after a quality change, because an enabled final filter can choose the world size.
+   * World size is what the scene renders at, canvas size is what the player sees. Both in pixels.
+   */
   setSize(
     worldWidth: number,
     worldHeight: number,
     canvasWidth: number,
     canvasHeight: number,
   ): void {
-    const w = Math.max(2, Math.round(worldWidth));
-    const h = Math.max(2, Math.round(worldHeight));
+    const own = this.finalFilter()?.worldSize?.(canvasWidth, canvasHeight);
+    const w = Math.max(2, Math.round(own?.width ?? worldWidth));
+    const h = Math.max(2, Math.round(own?.height ?? worldHeight));
     this.hdr.setSize(w, h);
     this.graded.setSize(w, h);
     if (this.spare.width > 2) this.spare.setSize(w, h);
@@ -158,9 +165,23 @@ export class PostChain {
     this.bloom.render(renderer, this.hdr);
     if (params.autoExposure > 0) this.adapt(dt);
     this.grade(params, dt);
-    const world = this.applyFilters(params);
-    if (marks) this.glow.render(renderer, this.overlay);
-    this.present(world, params, marks);
+    const final = this.finalFilter();
+    const world = this.applyFilters(params, final === null);
+    if (final) {
+      final.render({
+        renderer,
+        source: world.texture,
+        target: null,
+        width: this.overlay.width,
+        height: this.overlay.height,
+        overlay: marks ? this.overlay.texture : null,
+        params,
+        quality: this.ctx.quality,
+      });
+    } else {
+      if (marks) this.glow.render(renderer, this.overlay);
+      this.present(world, params, marks);
+    }
 
     renderer.setClearColor(this.savedClear, savedAlpha);
     this.frame++;
@@ -226,18 +247,33 @@ export class PostChain {
     this.composite.render(this.ctx.renderer, this.graded);
   }
 
-  private applyFilters(params: PostParams): WebGLRenderTarget {
+  private finalFilter(): PostFilter | null {
+    let found: PostFilter | null = null;
+    for (const f of this.filters) if (f.stage === 'final' && f.enabled(this.ctx.quality)) found = f;
+    return found;
+  }
+
+  private applyFilters(params: PostParams, antialias: boolean): WebGLRenderTarget {
     const { renderer, quality } = this.ctx;
     let source = this.graded;
     let target = this.spare;
     for (const filter of this.filters) {
-      if (!filter.enabled(quality)) continue;
+      if (filter.stage === 'final' || !filter.enabled(quality)) continue;
       this.growSpare();
       const { width, height } = this.graded;
-      filter.render({ renderer, source: source.texture, target, width, height, params, quality });
+      filter.render({
+        renderer,
+        source: source.texture,
+        target,
+        width,
+        height,
+        overlay: null,
+        params,
+        quality,
+      });
       [source, target] = [target, source];
     }
-    if (this.tier.msaaSamples > 0) return source;
+    if (!antialias || this.tier.msaaSamples > 0) return source;
     this.growSpare();
     this.fxaa.uniforms.tWorld.value = source.texture;
     this.fxaa.render(renderer, target);

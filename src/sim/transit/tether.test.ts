@@ -247,6 +247,72 @@ describe('releasing', () => {
   });
 });
 
+describe('the sweep limit counts per visit to a body', () => {
+  it('grabbing the same body again continues the count', () => {
+    const s = place(launch(arena(HANDLE)), 30, 0, 0, 0.12);
+    fly(s, 100, HOLD);
+    fly(s, 1, COAST);
+    const swept = s.tSweep;
+    expect(swept).toBeGreaterThan(0.1);
+    expect(s.sweepBody).toBe(0);
+    fly(s, 12, HOLD);
+    expect(s.mode).toBe(ShipMode.Tethered);
+    expect([s.tSweep, s.sweepBody]).toEqual([swept, -1]);
+  });
+
+  it('letting go and grabbing again cannot extend a swing', () => {
+    const s = place(launch(arena(HANDLE)), 10, 0, 0, 0.3);
+    let held = 0;
+    let previous = 0;
+    fly(s, 3000, (q) => {
+      if (q.mode === ShipMode.Tethered) held += Math.max(0, q.tSweep - previous);
+      previous = q.tSweep;
+      // Let go every 60 ticks. The ship drifts out, but stays inside the ring for many grabs.
+      return q.tick % 60 === 59 ? COAST : HOLD;
+    });
+    const step = ((C_SU * Math.tanh(0.3)) / 10) * DT;
+    expect(held).toBeLessThanOrEqual(BALANCE.ship.maxTetherAngle + step);
+  });
+
+  it('a used-up body refuses the grab until the ship has left its ring', () => {
+    const s = place(launch(arena(HANDLE)), 30, 0, 0, 0.3);
+    fly(s, 1, HOLD);
+    s.tSweep = s.stats.maxTetherAngle - 0.04;
+    fly(s, 1, COAST);
+    const log = fly(s, 100, HOLD);
+    expect(only(log, 'tetherEngage')).toEqual([]);
+    expect([s.sweepBody, s.anchorArmed]).toEqual([0, true]);
+    // Out of the ring and back in: a new visit.
+    fly(s, 200, COAST);
+    expect(s.sweepBody).toBe(-1);
+    place(s, 30, 0, 0, 0.3);
+    fly(s, 1, HOLD);
+    expect([s.mode, s.tSweep]).toEqual([ShipMode.Tethered, 0]);
+  });
+
+  it('a body with a little more sweep left can still be grabbed', () => {
+    const s = place(launch(arena(HANDLE)), 30, 0, 0, 0.3);
+    fly(s, 1, HOLD);
+    s.tSweep = s.stats.maxTetherAngle - 0.06;
+    fly(s, 1, COAST);
+    expect(only(fly(s, 12, HOLD), 'tetherEngage')).toHaveLength(1);
+  });
+
+  it('a different body starts from zero', () => {
+    const other: BodySpec = {
+      ...arena(HANDLE).bodies[0]!,
+      orbit: { a: 60, e: 0, argPeri: 0, meanAnomaly0: 0, period: 1e9, dir: 1 },
+    };
+    const s = place(launch(arena(HANDLE, {}, [other])), 28, 0, 0, 0.5);
+    fly(s, 20, HOLD);
+    fly(s, 1, COAST);
+    expect([s.tBody, s.sweepBody]).toEqual([0, 0]);
+    s.x = 40; // still inside both rings, now closer to the other body
+    fly(s, 12, HOLD);
+    expect([s.tBody, s.tSweep, s.sweepBody]).toEqual([1, 0, -1]);
+  });
+});
+
 describe('boost', () => {
   it('adds boostDw in free flight and keeps the direction', () => {
     const s = place(launch(arena()), 0, 0, 0.4, 0.5);
@@ -260,6 +326,27 @@ describe('boost', () => {
     expect(s.dwGained).toBeCloseTo(0.12, 9);
     fly(s, 1, COAST);
     expect(fly(s, 1, BOOST)).toEqual([]);
+  });
+
+  it('pressed together with a grab, fires at once as a tethered boost', () => {
+    const s = place(launch(arena(HANDLE)), 27.5, 0, 0, 0.5);
+    const log = fly(s, 1, { ...HOLD, boost: true });
+    expect(log.map((l) => l.event.type)).toEqual(['tetherEngage', 'boost']);
+    expect(only(log, 'boost')[0]!.event.oberth).toBeCloseTo(1.5, 9);
+    expect(s.w).toBeCloseTo(0.5 + 0.12 * 1.5, 9);
+    const [out] = only(fly(s, 1, COAST), 'tetherRelease');
+    expect(out!.event.dw).toBeCloseTo(0.12 * 1.5, 9);
+  });
+
+  it('pressed together with a release, fires at once as a free boost', () => {
+    const s = place(launch(arena(HANDLE)), 5, 0, 0, 0.5);
+    fly(s, 10, HOLD);
+    const log = fly(s, 1, BOOST);
+    expect(log.map((l) => l.event.type)).toEqual(['tetherRelease', 'boost']);
+    expect(only(log, 'tetherRelease')[0]!.event.dw).toBeCloseTo(0, 9);
+    expect(only(log, 'boost')[0]!.event).toMatchObject({ oberth: 1, dw: expect.closeTo(0.12, 9) });
+    expect(s.w).toBeCloseTo(0.62, 9);
+    expect(s.res.boost).toBe(0);
   });
 
   it('is worth up to double deep in the well', () => {

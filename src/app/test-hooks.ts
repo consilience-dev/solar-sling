@@ -1,14 +1,53 @@
+import type { GameMode, RunConfig, RunState, TransitInput } from '@/contracts';
 import { DMATH_GOLDEN, type DmathHashes, hashDmath } from '@/core/determinism';
+import type { Game } from './game';
+import type { GameTape, InputSource } from './input/source';
+import type { FlightInput } from './input/state';
+
+/** What `state()` returns. Plain JSON. */
+export interface StateSummary {
+  mode: GameMode;
+  /** Modes entered since the run began, in order. */
+  visited: GameMode[];
+  choosingLane: boolean;
+  run:
+    | (Pick<
+        RunState,
+        'config' | 'status' | 'phase' | 'layer' | 'nodeId' | 'w' | 'res' | 'score' | 'offer'
+      > & { stages: number; layers: number; routes: number[] })
+    | null;
+  transit: {
+    t: number;
+    x: number;
+    y: number;
+    w: number;
+    mode: number;
+    outcome: string | null;
+  } | null;
+  cruise: { t: number; x: number; y: number; z: number; w: number; outcome: string | null } | null;
+}
+
+export type Choice = { node: number } | { lane: number } | { card: number | null };
 
 /** Driving surface for end-to-end tests, exposed as `window.__sling`. */
 export interface SlingHooks {
   ready: boolean;
-  /** Advances the simulation by `n` fixed ticks. */
+  mode(): GameMode;
+  state(): StateSummary;
+  /** Same as `state()`. */
+  getState(): StateSummary;
+  /** Takes over the clock and advances `n` ticks without drawing. `resume()` hands the clock back. */
   step(n: number): void;
-  /** Input applied to following ticks. Typed `unknown` until the input contract lands. */
-  setInput(frame: unknown): void;
-  /** Current simulation state, or null when no mode is running. */
-  getState(): unknown;
+  resume(): void;
+  isManual(): boolean;
+  /** Merges into the input used from now on. Null gives control back to the player. */
+  setInput(input: Partial<TransitInput & FlightInput> | null): void;
+  playTape(tape: GameTape): void;
+  /** Input of the run so far, in the form `playTape` takes. */
+  recording(): Required<GameTape>;
+  startRun(config?: Partial<RunConfig>): void;
+  choose(choice: Choice): void;
+  autoplay(on: boolean): void;
   /** Reloads the page into the shot harness. */
   loadShot(id: string): void;
   /** Hashes of core/dmath in this browser, and the values every engine must give. */
@@ -21,13 +60,68 @@ declare global {
   }
 }
 
-export function installTestHooks(): SlingHooks {
+const DEFAULT_RUN: RunConfig = {
+  seed: 1,
+  difficulty: 'main',
+  length: 'snack',
+  reason: 'hungry',
+  daily: null,
+};
+
+export function summarize(game: Game): StateSummary {
+  const { transitState: t, cruiseState: c } = game;
+  const session = game.hasRun ? game.session : null;
+  return {
+    mode: game.mode,
+    visited: [...game.visited],
+    choosingLane: game.isChoosingLane,
+    run: session && {
+      config: session.run.config,
+      status: session.run.status,
+      phase: session.run.phase,
+      layer: session.run.layer,
+      nodeId: session.run.nodeId,
+      w: session.run.w,
+      res: { ...session.run.res },
+      score: session.run.score,
+      offer: session.run.offer,
+      stages: session.run.history.length,
+      layers: session.map.layers.length,
+      routes: session.map.edges.filter((e) => e.from === session.run.nodeId).map((e) => e.to),
+    },
+    transit: t && { t: t.t, x: t.x, y: t.y, w: t.w, mode: t.mode, outcome: t.outcome },
+    cruise: c && { t: c.t, x: c.x, y: c.y, z: c.z, w: c.w, outcome: c.outcome },
+  };
+}
+
+export function installTestHooks(game: Game, input: InputSource): SlingHooks {
+  let manual = false;
   const hooks: SlingHooks = {
     ready: false,
-    step: () => {},
-    setInput: () => {},
-    getState: () => null,
-    loadShot: (id) => {
+    mode: () => game.mode,
+    state: () => summarize(game),
+    getState: () => summarize(game),
+    step(n) {
+      manual = true;
+      for (let i = 0; i < n; i++) game.tick();
+    },
+    resume() {
+      manual = false;
+    },
+    isManual: () => manual,
+    setInput: (partial) => input.script(partial),
+    playTape: (tape) => input.play(tape),
+    recording: () => input.recording(),
+    startRun: (config = {}) => game.startRun({ ...DEFAULT_RUN, ...config }),
+    choose(choice) {
+      if ('node' in choice) game.chooseDestination(choice.node);
+      else if ('lane' in choice) game.chooseLane(choice.lane);
+      else game.chooseUpgrade(choice.card);
+    },
+    autoplay(on) {
+      game.autoplay = on;
+    },
+    loadShot(id) {
       window.location.search = `?shot=${encodeURIComponent(id)}`;
     },
     dmathHashes: () => ({ got: hashDmath(), want: DMATH_GOLDEN }),
