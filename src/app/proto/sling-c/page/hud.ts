@@ -12,7 +12,7 @@ const TUNING = {
   settle: 5,
   popMs: 1500,
   /** How far beside or above the ship its own news stands, in shares of the screen. */
-  beside: { fuel: [-0.09, -0.05], boost: [0.09, -0.05], loss: [0, -0.12] } as Record<
+  beside: { fuel: [-0.09, -0.09], boost: [0.09, -0.09], loss: [0, -0.12] } as Record<
     string,
     [number, number]
   >,

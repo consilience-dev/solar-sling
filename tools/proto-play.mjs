@@ -39,10 +39,10 @@ const TUNING = {
   /** Ticks for a lesson's card to come up, and for the picture to follow an event. */
   settle: { lesson: 60, look: 30 },
   /** Ticks from an event to its frame, by which time its number and its flash are up. */
-  after: { release: 14, hit: 10, snap: 10, rung: 40, gate: 110, boost: 6, grab: 6, dead: 40 },
+  after: { release: 14, hit: 10, snap: 10, rung: 40, gate: 110, boost: 30, pickup: 45, grab: 6, dead: 40 },
 };
 /** Things that get a frame of their own every time. The others get one the first few times. */
-const ALWAYS = new Set(['hit', 'snap', 'rung', 'gate', 'dead']);
+const ALWAYS = new Set(['hit', 'snap', 'boost', 'pickup', 'rung', 'gate', 'dead']);
 const FIRST_TIMES = 3;
 
 const { values: args } = parseArgs({

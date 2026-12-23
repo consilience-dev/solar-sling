@@ -331,7 +331,10 @@ body {
 }
 .pop.fuel,
 .pop.boost {
-  font: 800 calc(24 * var(--u)) / 1 var(--words);
+  padding: 0.18em 0.45em 0.22em;
+  border-radius: 0.3em;
+  background: rgba(11, 8, 40, 0.82);
+  font: 800 calc(26 * var(--u)) / 1 var(--words);
 }
 .pop.fuel {
   color: #8ad8ff;
