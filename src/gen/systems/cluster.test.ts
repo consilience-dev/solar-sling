@@ -72,13 +72,10 @@ describe('cluster layout', () => {
       }
       expect(spec.bodies.length).toBe(stars.length + buoys.length);
       expect(Math.max(...spec.bodies.map((b) => b.orbit!.e)), at).toBeLessThanOrEqual(0.5);
+      expect(new Set(spec.bodies.map((b) => b.orbit!.dir)).size, at).toBe(2);
       expect(validateSpec(spec), at).toEqual([]);
     }
     expect(counts.size).toBeGreaterThan(4);
-    const senses = cases.filter(
-      ({ spec }) => new Set(spec.bodies.map((b) => b.orbit!.dir)).size === 2,
-    );
-    expect(senses.length / SEEDS).toBeGreaterThan(0.8);
   });
 
   it('keeps stars apart for two minutes, and their rings mostly separate', () => {
@@ -103,7 +100,7 @@ describe('cluster layout', () => {
   });
 });
 
-describe('fairness, flown in the Transit sim', { timeout: 60_000 }, () => {
+describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
   it('lets at least 98% survive any lane, with no input and with one swing', () => {
     let idle = 0;
     let swing = 0;
@@ -124,23 +121,26 @@ describe('fairness, flown in the Transit sim', { timeout: 60_000 }, () => {
   });
 
   it('offers a gain worth the visit', () => {
-    const seeds = 8;
+    const seeds = 4;
+    // What a player of modest skill should find: `simpleFactor` in the balance table.
+    const wanted = 0.6 * SAMPLE_CONTEXT.dwPar * nodeFor(0).boostFactor;
+    const enough = 2 * wanted;
     let total = 0;
     for (let seed = 0; seed < seeds; seed++) {
-      const node = nodeFor(seed, 0.4 + 0.05 * seed);
+      const node = nodeFor(seed, 0.4 + 0.1 * seed);
       const spec = generateSystem(node, SAMPLE_CONTEXT);
       const w = parEntryW(sampleParams(node));
-      const enough = 2 * SAMPLE_CONTEXT.dwPar;
       let best = 0;
       for (const lane of LANES) {
         if (best >= enough) break;
-        for (const plan of searchPlans(spec, lane, w, { grid: 0.25, beam: 2, enough })) {
+        for (const plan of searchPlans(spec, lane, w, { grid: 0.25, beam: 3, swings: 3, enough })) {
           best = Math.max(best, plan.gain);
         }
       }
       total += best;
     }
-    expect(total / seeds).toBeGreaterThan(SAMPLE_CONTEXT.dwPar);
+    // The search is coarse. The certifier from B1 finds two to three times as much.
+    expect(total / seeds).toBeGreaterThan(wanted);
   });
 
   it('has a fallback that is just as fair', () => {

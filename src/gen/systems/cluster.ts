@@ -46,11 +46,6 @@ const TUNING = {
   eccentricity: [0.5, 0.12] as const,
   /** Any speed works here: sizeToPar rescales it. */
   beta1: 0.1,
-  /**
-   * The sizing rule assumes that the four fastest bodies all lie on one good line. In a cluster they
-   * are scattered and only some can be used, so they offer this much more.
-   */
-  surplus: 1.8,
   /** Radius in su and temperature in K: red, orange and yellow, white, blue. */
   classes: [
     { weight: 4, radius: [10, 14], tempK: [2700, 3700], mass: 0.4 },
@@ -296,7 +291,9 @@ function placeDrifters(d: Draft, rng: Rng, drifters: readonly Tracked[]): boolea
   return order.every((drifter, i) => {
     const orbit = drifter.root.orbit!;
     for (let k = 0; k < TUNING.spacing.tries; k++) {
-      orbit.dir = rng.chance(0.5) ? 1 : -1;
+      // The second one always runs against the first, so no cluster turns just one way.
+      if (i === 1) orbit.dir = order[0]!.root.orbit!.dir === 1 ? -1 : 1;
+      else orbit.dir = rng.chance(0.5) ? 1 : -1;
       orbit.argPeri = rng.range(-PI, PI);
       orbit.meanAnomaly0 = rng.range(-PI, PI);
       if (i < TUNING.spacing.aimed) meetLane(d, rng, drifter, i % 3);
@@ -390,7 +387,7 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
     const count = rng.int(Math.round(lerp(t.stars[0], t.crowded, p.node.tier)), t.stars[1]);
     const pairs = Math.min(rng.int(...t.pairs), Math.floor(count / 3));
     const drifters = addDrifters(d, rng, count, pairs);
-    sizeToPar(d.bodies, TUNING.surplus * gainTarget(p));
+    sizeToPar(d.bodies, gainTarget(p));
     const tracked = drifters.map(track);
     if (placeDrifters(d, rng, tracked)) return complete(d, rng, tracked);
   }
@@ -426,7 +423,7 @@ function fallback(p: GenParams): SystemSpec {
     parent: root.id,
   });
   drifters.push({ root, stars });
-  sizeToPar(d.bodies, TUNING.surplus * gainTarget(p));
+  sizeToPar(d.bodies, gainTarget(p));
   // The outermost star waits beside the port lane.
   aimBody(drifters[f.orbits.length - 1]!.root, PI, laneTime(d, entryLanes(d.radius)[0]!.offset, 0));
   return complete(d, rng, drifters.map(track));

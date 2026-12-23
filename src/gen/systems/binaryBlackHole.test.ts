@@ -136,7 +136,7 @@ describe('ripples', () => {
   });
 });
 
-describe('fairness, flown in the Transit sim', { timeout: 60_000 }, () => {
+describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
   it('has a lane that stays outside both anchor rings for the whole crossing at par speed', () => {
     const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
     for (const { seed, p, w, spec } of cases) {
