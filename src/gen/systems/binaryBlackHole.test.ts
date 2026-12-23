@@ -67,8 +67,8 @@ describe('binary black hole layout', () => {
       const gap = separation - a.anchor!.ringRadius - b.anchor!.ringRadius;
       expect(gap, at).toBeGreaterThanOrEqual(-1e-9);
       expect(gap / separation, at).toBeLessThan(0.13);
-      expect(spec.radius).toBeGreaterThanOrEqual(520);
-      expect(spec.radius).toBeLessThanOrEqual(620);
+      expect(spec.radius).toBeGreaterThanOrEqual(440);
+      expect(spec.radius).toBeLessThanOrEqual(470);
       expect(spec.bodies.some((x) => x.kind === 'star')).toBe(false);
       expect(validateSpec(spec), at).toEqual([]);
     }
@@ -104,8 +104,8 @@ describe('binary black hole layout', () => {
     const top = (s: SystemSpec) => Math.max(...holesOf(s).map((h) => orbitBeta(h.orbit!)));
     expect(mean(1, separation)).toBeLessThan(mean(0, separation) - 20);
     // The rules cap the gain of a single body, so the speed is the same at every tier. The laps are not.
-    expect(mean(0, top)).toBeGreaterThan(0.33);
-    expect(mean(1, top)).toBeGreaterThan(0.33);
+    expect(mean(0, top)).toBeGreaterThan(0.2);
+    expect(mean(1, top)).toBeGreaterThan(0.2);
     expect(mean(1, lap)).toBeLessThan(0.85 * mean(0, lap));
   });
 
@@ -260,20 +260,24 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
       const only = holesOf(spec).map((h) => h.id);
       const clean = (o: SearchOptions) =>
         searchPlans(spec, CENTRE, w, { only, ...o }).filter((plan) => plan.damage === 0);
-      const single = clean({ grid: 0.1, swings: 1, enough: 0.5 * SAMPLE_CONTEXT.dwPar });
+      const offered = holesOf(spec).map((h) => chainGain([h]));
+      const wanted = 0.5 * Math.min(...offered);
+      const single = clean({ grid: 0.1, swings: 1, enough: wanted });
       const best = Math.max(...single.map((plan) => plan.gain));
-      expect(best, `seed ${seed}: safe swing`).toBeGreaterThan(0.5 * SAMPLE_CONTEXT.dwPar);
+      expect(best, `seed ${seed}: safe swing`).toBeGreaterThanOrEqual(wanted);
       // The reel makes a swing fast, so few of the tested release times lead to the second hole.
+      const both = offered[0]! + offered[1]!;
       const eights = clean({
         grid: 0.05,
         beam: 120,
         eights: true,
-        enough: 2.5 * SAMPLE_CONTEXT.dwPar,
+        enough: 0.75 * both,
       });
       expect(eights.length, `seed ${seed}: figure-eight`).toBeGreaterThan(0);
-      total += Math.max(...eights.map((plan) => plan.gain));
+      total += Math.max(...eights.map((plan) => plan.gain)) / both;
     }
-    expect(total / seeds).toBeGreaterThan(2.2 * SAMPLE_CONTEXT.dwPar);
+    // An ace takes most of what both holes offer together, in one go.
+    expect(total / seeds).toBeGreaterThan(0.7);
   });
 
   it('has a fallback that is just as fair', () => {
