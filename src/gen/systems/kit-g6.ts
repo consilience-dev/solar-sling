@@ -1,56 +1,16 @@
 /** Helpers for the two systems whose massive bodies all move: the binary black hole and the star cluster. */
-import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, FieldSpec, OrbitSpec, SystemSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
 import { atan2, cos, hypot, sinh, TAU, tanh } from '@/core';
-import { addBody, circular, type Draft, type LooseBody, makeStation, parEntryW } from './kit';
+import { parEntryW } from './kit';
 import { bodyPos, maxBeta } from './rails';
 import { TABLES } from './tables';
 import type { GenParams } from './types';
 
 const TUNING = {
-  buoyRadius: 1.5,
   /** Steps of the straight flight used to measure how hard ripples push. */
   rippleSteps: 160,
 };
-
-/** A harmless survey buoy: the body a barycentre needs so that fields and pairs can refer to it. */
-export function addBuoy(d: Draft, rng: Rng, name: string, orbit: OrbitSpec | null = null) {
-  const buoy: LooseBody = {
-    ...makeStation(rng, name, 'beacon'),
-    radius: TUNING.buoyRadius,
-    anchor: null,
-  };
-  return addBody(d, buoy, -1, orbit);
-}
-
-export interface PairOpts {
-  /** Heavier body first. */
-  bodies: readonly [LooseBody, LooseBody];
-  /** Mass of the second over mass of the first, 0 to 1. */
-  ratio: number;
-  separation: number;
-  /** Relative speed of the two, in units of light speed. */
-  beta: number;
-  /** Direction from the barycentre to the first body at t = 0, rad from +x. */
-  angle: number;
-  dir: 1 | -1;
-  /** Body the pair circles, or -1 for the origin. */
-  parent?: number;
-}
-
-/** Two bodies on opposite sides of their common centre of mass, going round it in step. */
-export function addPair(d: Draft, o: PairOpts): [BodySpec, BodySpec] {
-  const share = [o.ratio / (1 + o.ratio), 1 / (1 + o.ratio)] as const;
-  const add = (i: 0 | 1) =>
-    addBody(
-      d,
-      o.bodies[i],
-      o.parent ?? -1,
-      circular(share[i] * o.separation, share[i] * o.beta, o.angle + (i * TAU) / 2, o.dir),
-    );
-  return [add(0), add(1)];
-}
 
 /** Signed angular speed of an orbit, rad/s. */
 export const angularSpeed = (o: OrbitSpec): number => (o.dir * TAU) / o.period;
@@ -61,7 +21,11 @@ type Ripples = Extract<FieldSpec, { kind: 'gwave' }>;
  * Largest change of heading, in rad, that ripples around the origin give a ship coasting straight
  * down any of the entry lanes at par speed.
  */
-export function rippleDeflection(spec: Pick<SystemSpec, 'radius' | 'entryLanes'>, f: Ripples, p: GenParams): number {
+export function rippleDeflection(
+  spec: Pick<SystemSpec, 'radius' | 'entryLanes'>,
+  f: Ripples,
+  p: GenParams,
+): number {
   const w = parEntryW(p);
   const speed = C_SU * tanh(w);
   let worst = 0;
@@ -73,8 +37,7 @@ export function rippleDeflection(spec: Pick<SystemSpec, 'radius' | 'entryLanes'>
       const t = (i + 0.5) * dt;
       const y = speed * t - half;
       const r = Math.max(hypot(x, y), 1e-6);
-      const push =
-        f.amplitude * cos(2 * (atan2(y, x) - f.omega * t) + (TAU * r) / f.wavelength);
+      const push = f.amplitude * cos(2 * (atan2(y, x) - f.omega * t) + (TAU * r) / f.wavelength);
       sideways += (push * x * dt) / r;
     }
     worst = Math.max(worst, Math.abs(sideways) / sinh(w));
@@ -139,7 +102,10 @@ export function staysAway(
 }
 
 /** Splits a total into equal pieces of about `piece`, and says how many there are. */
-export function portions(total: number, kind: keyof typeof TABLES.loot.piece): [n: number, each: number] {
+export function portions(
+  total: number,
+  kind: keyof typeof TABLES.loot.piece,
+): [n: number, each: number] {
   const n = Math.max(1, Math.round(total / TABLES.loot.piece[kind]));
   return [n, total / n];
 }

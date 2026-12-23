@@ -11,24 +11,28 @@ import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { SHIP_RADIUS_SU } from '@/contracts/units';
 import { atan2, atanh, clamp, cos, hypot, lerp, makeRng, PI, sin, TAU } from '@/core';
+import { laneIsClear } from './checks';
 import {
   addBody,
+  addPair,
   aimBody,
+  aimPair,
   circular,
   createDraft,
   type Draft,
   entryLanes,
   finish,
   gainTarget,
-  keplerBeta,
   type LooseBody,
+  makeBarycentre,
   makeCompact,
+  parEntryW,
   parTime,
   sizeToPar,
   starName,
   TABLES,
 } from './kit';
-import { addBuoy, addPair, angularSpeed, portions, rippleDeflection } from './kit-g6';
+import { angularSpeed, portions, rippleDeflection } from './kit-g6';
 import { addPickup, lootBudget, trailSpots } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
@@ -49,8 +53,9 @@ const TUNING = {
   spin: [0.5, 0.9] as const,
   /** Top speed of the lighter hole at tier 0 and tier 1. */
   topBeta: [0.4, 0.45] as const,
-  /** Where the coreward-running hole is when a par ship reaches the middle, rad past due east. */
-  aim: { angle: 0, jitter: 0.2 },
+  /** Where the coreward-running hole is when a par ship reaches the middle, rad past due east.
+   *  An eighth of a turn early leaves the middle open and gives the largest gain that is still safe. */
+  aim: { angle: -PI / 4, jitter: 0.25, tries: 6 },
   ripples: { wavelength: [90, 140] as const, deflectionDeg: [2.3, 3.7] as const },
   rubble: {
     most: 2,
@@ -62,7 +67,7 @@ const TUNING = {
     rocks: [3, 5] as const,
     rockRadius: [1.4, 2.6] as const,
     /** Rocks sit this far inside or outside the pickup they guard. */
-    offset: [7, 13] as const,
+    offset: [8, 14] as const,
     /** Length of a clump along its orbit, su. */
     length: 34,
     tint: ['#8d7f96', '#a08672', '#74808f'] as const,
@@ -117,28 +122,26 @@ function hole(rng: Rng, name: string, horizon: number, spin: number, sense: 1 | 
 /** The buoy at the barycentre, the two holes at their right speed and phase, and the ripples. */
 function addHoles(d: Draft, rng: Rng, s: Shape): [BodySpec, BodySpec] {
   const { p } = d;
-  const buoy = addBuoy(d, rng, `${d.name} buoy`);
+  const buoy = addBody(d, makeBarycentre(rng, `${d.name} buoy`));
   const horizons = (s.separation * (1 - s.ringGap)) / TUNING.ring;
   const heavy = horizons / (1 + s.ratio);
   const top = lerp(...TUNING.topBeta, d.tier);
-  const holes = addPair(d, {
-    bodies: [
-      hole(rng, starName(d.name, 0), heavy, s.spin, d.dir),
-      hole(rng, starName(d.name, 1), s.ratio * heavy, s.spin, d.dir),
-    ],
-    ratio: s.ratio,
-    separation: s.separation,
-    beta: top * (1 + s.ratio),
-    angle: 0,
-    dir: d.dir,
-  });
+  const holes = addPair(
+    d,
+    hole(rng, starName(d.name, 0), heavy, s.spin, d.dir),
+    hole(rng, starName(d.name, 1), s.ratio * heavy, s.spin, d.dir),
+    {
+      separation: s.separation,
+      massRatio: s.ratio,
+      relBeta: top * (1 + s.ratio),
+      angle: 0,
+    },
+  );
   sizeToPar(d.bodies, Math.min(gainTarget(p), atanh(top) + atanh(s.ratio * top)));
   // Written for a counter-clockwise pair. Mirrored otherwise, so that bodies run coreward in the west.
-  const east = d.dir > 0 ? s.aim : PI - s.aim;
-  const arrival = parTime(p, d.radius);
-  holes.forEach((h, i) => {
-    aimBody(h, (i === 0) === s.heavyFirst ? east : east + PI, arrival);
-  });
+  const [first, second] = s.heavyFirst ? holes : [holes[1], holes[0]];
+  aimBody(first, d.dir > 0 ? s.aim : PI - s.aim, parTime(p, d.radius));
+  aimPair(first, second);
 
   // A pattern of two arms that turns with the pair. The sign of the wavelength makes it run outward
   // for either sense of rotation.
@@ -217,10 +220,9 @@ function addLoot(d: Draft, rng: Rng, holes: readonly [BodySpec, BodySpec], clump
   const angVel = angularSpeed(heavy.orbit!);
   // In the frame of the pair, with the heavy hole on the +x side.
   const zero = heavy.orbit!.dir * heavy.orbit!.meanAnomaly0;
-  const free = (x: number, y: number) =>
-    holes.every(
-      (h) => Math.abs(hypot(x, y) - h.orbit!.a) > h.radius + SHIP_RADIUS_SU + t.clearance,
-    );
+  const clears = (b: BodySpec, r: number) =>
+    Math.abs(r - b.orbit!.a) > b.radius + SHIP_RADIUS_SU + t.clearance;
+  const free = (x: number, y: number) => holes.every((h) => clears(h, hypot(x, y)));
   const turning = (kind: 'scrap' | 'exotic' | 'snacks', amount: number, x: number, y: number) =>
     addPickup(d, kind, amount, { body: -1, r: hypot(x, y), angle0: zero + atan2(y, x), angVel });
 
@@ -262,7 +264,10 @@ function addLoot(d: Draft, rng: Rng, holes: readonly [BodySpec, BodySpec], clump
   const y0 = reach + t.trailStart;
   const [fuels, fuel] = portions(budget.fuel!, 'fuel');
   const [snacks, snack] = portions(budget.snacks!, 'snacks');
-  const line = trailSpots(d.dir * reach, y0, t.trailStep, fuels + snacks);
+  const count = fuels + snacks;
+  const line = trailSpots(d.dir * reach, y0, t.trailStep, 2 * count)
+    .filter(({ r }) => d.bodies.every((b) => !b.orbit || clears(b, r)))
+    .slice(0, count);
   line.forEach((spot, i) => {
     if (i < fuels) addPickup(d, 'fuel', fuel, spot);
     else addPickup(d, 'snacks', snack, spot);
@@ -281,6 +286,10 @@ function build(rng: Rng, p: GenParams, s: Shape, clumps: number): SystemSpec {
   return finish(d);
 }
 
+/** True when a ship at par that does nothing in the centre lane slips between the holes. */
+const middleIsOpen = (spec: SystemSpec, p: GenParams): boolean =>
+  laneIsClear(spec, 1, parEntryW(p));
+
 function generate(rng: Rng, p: GenParams): SystemSpec {
   const t = TUNING;
   const separation =
@@ -295,23 +304,26 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
     Math.max(t.leastRatio, least / (horizons - least), horizons / most - 1),
     1,
   );
-  return build(
-    rng,
-    p,
-    {
-      radius: rng.range(...t.stageRadius),
-      separation,
-      ratio,
-      ringGap,
-      spin: rng.range(...t.spin),
-      dir: rng.chance(0.5) ? 1 : -1,
-      heavyFirst: rng.chance(0.5),
-      aim: (globalThis as any).AIM ?? t.aim.angle + rng.range(-t.aim.jitter, t.aim.jitter),
-      wavelength: rng.range(...t.ripples.wavelength),
-      deflectionDeg: rng.range(...t.ripples.deflectionDeg),
-    },
-    rng.int(0, t.rubble.most),
-  );
+  const shape: Shape = {
+    radius: rng.range(...t.stageRadius),
+    separation,
+    ratio,
+    ringGap,
+    spin: rng.range(...t.spin),
+    dir: rng.chance(0.5) ? 1 : -1,
+    heavyFirst: rng.chance(0.5),
+    aim: 0,
+    wavelength: rng.range(...t.ripples.wavelength),
+    deflectionDeg: rng.range(...t.ripples.deflectionDeg),
+  };
+  const clumps = rng.int(0, t.rubble.most);
+  let spec: SystemSpec;
+  let tries = 0;
+  do {
+    shape.aim = t.aim.angle + rng.range(-t.aim.jitter, t.aim.jitter);
+    spec = build(rng.fork(tries), p, shape, clumps);
+  } while (!middleIsOpen(spec, p) && ++tries < t.aim.tries);
+  return spec;
 }
 
 export const binaryBlackHole: ArchetypeDef = {

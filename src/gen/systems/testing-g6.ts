@@ -2,7 +2,7 @@
 import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type { SystemSpec } from '@/contracts/system';
 import type { TransitState } from '@/contracts/transit';
-import { DT } from '@/contracts/units';
+import { C_SU, DT } from '@/contracts/units';
 import { transitSim } from '@/sim/transit';
 
 const COAST = { anchor: false, steer: 0, boost: false };
@@ -41,6 +41,13 @@ export interface Plan {
   damage: number;
 }
 
+interface Leg {
+  s: TransitState;
+  bodies: number[];
+  /** Sense of the last swing. */
+  turn: number;
+}
+
 export interface SearchOptions {
   /** Most swings in a row. */
   swings?: number;
@@ -48,23 +55,49 @@ export interface SearchOptions {
   grid?: number;
   /** States kept after each swing. */
   beam?: number;
+  /** Only plans that go to a different body every time, turning the other way: figure-eights. */
+  eights?: boolean;
+}
+
+const LOOK_AHEAD = { from: 0.2, to: 3, step: 0.1 };
+
+/** True when flying straight on takes the ship into some anchor ring soon. */
+function meetsBody(s: TransitState, except: number): boolean {
+  const slow = C_SU / Math.sqrt(1 + s.px * s.px + s.py * s.py);
+  const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
+  for (let dt = LOOK_AHEAD.from; dt < LOOK_AHEAD.to; dt += LOOK_AHEAD.step) {
+    for (const b of s.spec.bodies) {
+      if (!b.anchor || b.id === except) continue;
+      transitSim.bodyState(s.spec, b.id, s.t + dt, at);
+      const gap = Math.hypot(s.x + slow * s.px * dt - at.x, s.y + slow * s.py * dt - at.y);
+      if (gap < b.anchor.ringRadius && gap > b.anchor.minRadius) return true;
+    }
+  }
+  return false;
 }
 
 /** A small beam search over press and release times. Returns every surviving plan it finished. */
-export function searchPlans(spec: SystemSpec, lane: number, w: number, o: SearchOptions = {}): Plan[] {
+export function searchPlans(
+  spec: SystemSpec,
+  lane: number,
+  w: number,
+  o: SearchOptions = {},
+): Plan[] {
   const every = Math.round((o.grid ?? 0.1) / DT);
   const plans: Plan[] = [];
-  let front = [{ s: enter(spec, lane, w), bodies: [] as number[] }];
+  let front: Leg[] = [{ s: enter(spec, lane, w), bodies: [], turn: 0 }];
   const probe = transitSim.clone(front[0]!.s);
   for (let swing = 1; swing <= (o.swings ?? 2); swing++) {
-    const next: Array<{ s: TransitState; bodies: number[] }> = [];
-    for (const { s, bodies } of front) {
+    const next: Leg[] = [];
+    for (const { s, bodies, turn } of front) {
       while (s.outcome === null && s.t < 60) {
         // Tap the anchor from here.
         transitSim.copyInto(probe, s);
         transitSim.step(probe, HOLD);
-        if (probe.tethers > s.tethers) {
-          const body = probe.tBody;
+        const body = probe.tBody;
+        const swaps = !o.eights || (body !== bodies.at(-1) && probe.tDir !== turn);
+        if (probe.tethers > s.tethers && swaps) {
+          const { tDir } = probe;
           const held = transitSim.clone(probe);
           for (let k = 0; held.outcome === null; k++) {
             if (k % every === 0) {
@@ -73,9 +106,15 @@ export function searchPlans(spec: SystemSpec, lane: number, w: number, o: Search
               const after = transitSim.clone(probe);
               coast(probe);
               if (survived(probe)) {
-                plans.push({ gain: probe.w - w, swings: swing, bodies: [...bodies, body], exitBearing: probe.exitBearing, damage: probe.damageTaken });
+                plans.push({
+                  gain: probe.w - w,
+                  swings: swing,
+                  bodies: [...bodies, body],
+                  exitBearing: probe.exitBearing,
+                  damage: probe.damageTaken,
+                });
               }
-              next.push({ s: after, bodies: [...bodies, body] });
+              next.push({ s: after, bodies: [...bodies, body], turn: tDir });
             }
             const count = held.tethers;
             transitSim.step(held, HOLD);
@@ -85,8 +124,13 @@ export function searchPlans(spec: SystemSpec, lane: number, w: number, o: Search
         for (let k = 0; k < every && s.outcome === null; k++) transitSim.step(s, COAST);
       }
     }
+    // Another swing needs another body on the way.
     next.sort((a, b) => b.s.w - a.s.w);
-    front = next.slice(0, o.beam ?? 12);
+    front = [];
+    for (const n of next) {
+      if (front.length >= (o.beam ?? 12)) break;
+      if (meetsBody(n.s, o.eights ? n.bodies.at(-1)! : -1)) front.push(n);
+    }
   }
   return plans;
 }
