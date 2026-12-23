@@ -105,7 +105,8 @@ export function transitHud(
   const yearsPerSecond = balance.hunger.transitRationsPerSecond * map.tauStarYears;
   const { boostFactor } = map.nodes[run.nodeId]!;
   return {
-    ...base(session, mode, shownRapidity(s), s.res, balance),
+    // The finale is all braking on the line around a hole that stands still: the true speed is the news.
+    ...base(session, mode, mode === 'finale' ? s.w : shownRapidity(s), s.res, balance),
     heat: s.heat,
     tethered: preview !== null,
     tetherHeat: preview ? Math.min(1, s.tSweep / s.stats.maxTetherAngle) : 0,
