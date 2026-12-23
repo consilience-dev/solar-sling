@@ -1,12 +1,16 @@
-import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { Box3, type BufferAttribute, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts';
+import { makeRng } from '@/core/prng';
 import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
-import { bankLight } from './banks';
+import { bankLight, StreamBanks } from './banks';
 import { FlightCamera } from './camera';
+import { BellyField, StallDish } from './field';
+import { FlowingGas, placeIn } from './flowing';
+import { Haze, hazeIsOn } from './haze';
 import {
   asideBy,
   closestPass,
@@ -16,10 +20,16 @@ import {
   onScreen,
   type ScreenPoint,
 } from './hud';
+import { Hulls, placeOn } from './hulls';
 import type { Labels } from './labels';
-import { MistThreads, mistThere } from './mist';
+import { hoopsOf, landmarkOf } from './landmark';
+import { LandmarkBody } from './landmark-body';
+import { isFlowing, MistThreads, mistThere } from './mist';
+import { pointOn, SHIP_POINTS, type ShipPoint } from './points';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { crossing, DESTINATION, firstRing } from './rings';
+import { GasScoop } from './scoop';
+import { barrelRoll, rollSide } from './ship';
 import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
@@ -46,6 +56,27 @@ describe('pose', () => {
     const top = new Vector3(0, 1, 0).applyQuaternion(pose.attitude);
     expect(front.distanceTo(new Vector3(1, 0, 0))).toBeLessThan(1e-6);
     expect(top.distanceTo(new Vector3(0, 0, -1))).toBeLessThan(1e-6);
+  });
+});
+
+describe('the barrel roll of a dodge', () => {
+  const { attitude, nose, up } = poseOf(start());
+  const right = new Vector3().crossVectors(nose, up);
+  const roofAt = (way: number, done: number) =>
+    new Vector3(0, 1, 0).applyQuaternion(barrelRoll(attitude, way, done, new Quaternion()));
+
+  it('tips the roof toward the side of the kick, goes once round and leaves the nose alone', () => {
+    expect(roofAt(1, 0.1).dot(right)).toBeGreaterThan(0.5);
+    expect(roofAt(-1, 0.1).dot(right)).toBeLessThan(-0.5);
+    expect(roofAt(1, 1).distanceTo(up)).toBeLessThan(1e-6);
+    const front = new Vector3(0, 0, -1).applyQuaternion(
+      barrelRoll(attitude, 1, 0.3, new Quaternion()),
+    );
+    expect(front.distanceTo(nose)).toBeLessThan(1e-6);
+  });
+
+  it('comes with a kick toward a wing, and none toward the roof or the belly', () => {
+    expect([1, 0.7, 0.1, 0, -0.1, -0.7].map(rollSide)).toEqual([1, 1, 0, 0, 0, -1]);
   });
 });
 
@@ -198,7 +229,9 @@ describe('cameras', () => {
         expect(right.angleTo(last)).toBeLessThan(0.002);
         last = right;
       }
-      expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.3);
+      // The free camera comes after a nose that turns all the time by its own delay, on purpose.
+      const behind = mode === 'free' ? 0.8 * chase.values.noseSeconds : 0;
+      expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.3 + behind);
     }
   });
 
@@ -267,13 +300,13 @@ describe('cameras', () => {
     run(chase, pose, at(0, 0, -900), 1);
     expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.1);
     let last = look(cam);
-    for (let i = 1; i <= 90; i++) {
+    for (let i = 1; i <= 210; i++) {
       // Half a turn in 0.7 s, faster than the view may go.
       const a = Math.PI * Math.min(1, i / 42);
       pose.nose.set(Math.sin(a), 0, -Math.cos(a));
       run(chase, pose, at(0, 0, -900), 1 / 60);
       const now = look(cam);
-      expect(now.angleTo(last) * 60).toBeLessThan(Math.PI * 1.001);
+      expect(now.angleTo(last) * 60).toBeLessThan(((150 * Math.PI) / 180) * 1.001);
       last = now;
     }
     expect((look(cam).angleTo(pose.nose) * 180) / Math.PI).toBeLessThan(10);
@@ -652,10 +685,10 @@ describe('mist', () => {
 
   it('is as thick as the model has it, and a course without any draws none', () => {
     const tube = { line: [{ x: 0, y: 0, z: 0 }], radius: 300 };
-    expect(mistThere(leg({ tube }), 0, 0, 0)).toBe(1);
-    expect(mistThere(leg({ tube }), 0, 275, 0)).toBeCloseTo(0.5, 6);
-    expect(mistThere(leg({ tube }), 0, 0, 400)).toBe(0);
-    expect(mistThere(momentum.makeLeg(3), 0, 0, 0)).toBe(0);
+    expect(mistThere(leg({ tube }).mist, 0, 0, 0)).toBe(1);
+    expect(mistThere(leg({ tube }).mist, 0, 275, 0)).toBeCloseTo(0.5, 6);
+    expect(mistThere(leg({ tube }).mist, 0, 0, 400)).toBe(0);
+    expect(mistThere([], 0, 0, 0)).toBe(0);
   });
 
   it('leaves its threads where they are while the ship flies through', () => {
@@ -674,11 +707,301 @@ describe('mist', () => {
   });
 });
 
+describe('flowing gas', () => {
+  const gas = { ...{ drag: 1.6, pull: 200, fuel: 2, edge: 20 } };
+  const at = (x: number, y: number, z: number) => ({ x, y, z });
+  const river = {
+    ...gas,
+    tube: { line: [at(0, 0, 0), at(0, 0, 600), at(200, 40, 900)], radius: 130 },
+    flow: [110, 110, 120],
+  };
+  const pool = {
+    ...gas,
+    disc: {
+      ...at(500, 0, 1500),
+      ...{ normal: [0, 1, 0] as momentum.Dir, inner: 110, outer: 480, half: 45 },
+      rounds: [
+        { at: 150, round: 250, inward: -30 },
+        { at: 450, round: 110, inward: 25 },
+      ],
+    },
+  };
+  const still = { ...gas, tube: { line: [at(0, 0, 0)], radius: 200 } };
+  const [star, stone] = [70, 25].map((radius, i) => ({
+    ...at(500, i * 90, 1500),
+    ...{ radius, vx: 0, vy: 0, vz: 0 },
+  }));
+  const landmark = { ...at(500, 0, 1500), radius: 70, kind: 'star', rock: 0 };
+  const leg = {
+    ...momentum.makeLeg(3),
+    ...{ mist: [river, pool], rocks: [star!, stone!], landmark },
+  };
+  const ctx = {
+    shared: { uTime: { value: 0 } },
+    glsl: (x: string) => x,
+  } as unknown as RenderContext;
+
+  it('appears all through each body of gas, and nowhere else', () => {
+    const rng = makeRng(1);
+    for (const mist of [river, pool]) {
+      const places = Array.from({ length: 300 }, () => placeIn(mist, rng));
+      expect(Math.min(...places.map((p) => momentum.thicknessAt(mist, p)))).toBeGreaterThan(0);
+    }
+    const { x, z } = landmark;
+    const round = Array.from({ length: 300 }, () => placeIn(pool, rng));
+    for (const [a, b] of [
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+      [-1, -1],
+    ] as const)
+      expect(round.some((p) => (p.x - x) * a > 0 && (p.z - z) * b > 0)).toBe(true);
+  });
+
+  it('is carried by the flow that pulls at the ship, and points along it', () => {
+    const drawn = new FlowingGas(ctx, leg);
+    const read = () => {
+      const place = drawn.object.geometry.getAttribute('iPlace');
+      const way = drawn.object.geometry.getAttribute('iWay');
+      return Array.from({ length: drawn.object.geometry.instanceCount }, (_, i) => ({
+        at: new Vector3().fromBufferAttribute(place, i),
+        way: new Vector3().fromBufferAttribute(way, i),
+      }));
+    };
+    const away = new Vector3(9e4, 0, 0);
+    drawn.update(away, 0);
+    const before = read();
+    drawn.update(away, 0.001);
+    const after = read();
+    expect(before.length).toBeGreaterThan(1000);
+    let followed = 0;
+    for (const { at, way } of before) {
+      const { x, y, z } = at;
+      const flow = momentum.gasAt(leg.mist, { x, y, z: -z })!.flow;
+      const next = at.clone().add(new Vector3(flow[0], flow[1], -flow[2]).multiplyScalar(0.001));
+      const angle = new Vector3(flow[0], flow[1], -flow[2]).normalize().dot(way);
+      if (angle > 0.95 && after.some((d) => d.at.distanceTo(next) < 0.05)) followed++;
+    }
+    expect(followed / before.length).toBeGreaterThan(0.9);
+  });
+
+  it('leaves still mist to the threads, and a star is not drawn as a rock', () => {
+    expect([river, pool, still].map(isFlowing)).toEqual([true, true, false]);
+    expect(legFor(leg).hazards.map((h) => h.radius)).toEqual([0, 25]);
+    expect(landmarkOf(momentum.makeLeg(3))).toBeNull();
+  });
+});
+
+describe('named places on the ship', () => {
+  it('turn with it, and stand on the saucer as it is drawn', () => {
+    const s = start();
+    Object.assign(s, { x: 5, y: 6, z: 7, nose: [1, 0, 0], up: [0, 0, 1], right: [0, 1, 0] });
+    const pose = poseOf(s);
+    const at = (name: ShipPoint) => pointOn(pose, name, new Vector3()).sub(pose.position);
+    expect(at('nose').x).toBeCloseTo(SHIP_POINTS.nose[2], 9);
+    expect(at('belly').z).toBeCloseTo(-SHIP_POINTS.belly[1], 9);
+    for (const name of ['left', 'right', 'nose', 'engine', 'belly'] as const) {
+      const local = new Vector3(...SHIP_POINTS[name]);
+      local.z *= -1;
+      expect(at(name).distanceTo(local.applyQuaternion(pose.attitude))).toBeCloseTo(0, 6);
+    }
+    const box = new Box3().setFromBufferAttribute(
+      trimGeometry().getAttribute('position') as BufferAttribute,
+    );
+    const { nose, tail, belly } = SHIP_POINTS;
+    expect(Math.abs(-box.min.z * 2.9 - nose[2])).toBeLessThan(0.5);
+    expect(Math.abs(-box.max.z * 2.9 - tail[2])).toBeLessThan(0.5);
+    expect(Math.abs(box.min.y * 2.9 - belly[1])).toBeLessThan(0.5);
+  });
+});
+
+describe('the haze', () => {
+  it('bends the picture only for a moment after a dodge or a stall, and not at all without shake', () => {
+    const view = camera();
+    view.position.set(0, 4, 20);
+    view.updateMatrixWorld();
+    const pose = createFlightPose();
+    const haze = new Haze();
+    const after = (seconds: number, strength = 1) => {
+      for (let t = 0; t < seconds; t += 1 / 60) haze.update(pose, view, t, 1 / 60, strength);
+      return hazeIsOn();
+    };
+    expect(after(0.1)).toBe(false);
+    haze.dodge(new Vector3(100, 0, 0));
+    expect(after(0.1)).toBe(true);
+    expect(after(0.5)).toBe(false);
+    haze.stall();
+    expect(after(0.1)).toBe(true);
+    haze.clear();
+    expect(hazeIsOn()).toBe(false);
+    haze.stall();
+    expect(after(0.1, 0)).toBe(false);
+  });
+});
+
+describe('a landmark', () => {
+  it('that has a picture takes the place of its rock, at the size that a ship hits', () => {
+    const ctx = {
+      shared: { uTime: { value: 0 } },
+      glsl: (x: string) => x,
+    } as unknown as RenderContext;
+    const base = momentum.makeLeg(3);
+    const { x, y, z, radius } = base.rocks[2]!;
+    for (const kind of ['station', 'wreck', 'moon', 'riddle']) {
+      const landmark = { x, y, z, radius, kind, rock: 2 };
+      const drawn = kind !== 'riddle';
+      const course = { ...base, landmark };
+      expect(legFor(course).hazards[2]!.radius).toBe(drawn ? 0 : radius);
+      expect(landmarkOf(course)).toBe(drawn ? landmark : null);
+      if (kind !== 'station' && kind !== 'wreck') continue;
+      const { object } = new LandmarkBody(ctx, landmark, 3);
+      const box = new Box3().setFromObject(object);
+      expect(box.getCenter(new Vector3()).distanceTo(new Vector3(x, y, -z))).toBeLessThan(0.01);
+      expect(box.getSize(new Vector3()).x / 2 / radius).toBeCloseTo(1, 1);
+    }
+  });
+});
+
+describe('the scoop', () => {
+  it('opens in gas and draws back in outside it', () => {
+    const ctx = { glsl: (x: string) => x } as unknown as RenderContext;
+    const scoop = new GasScoop(ctx);
+    const run = (gas: number, seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) scoop.update(gas, t, 1 / 60);
+    };
+    run(0, 0.5);
+    expect(scoop.object.visible).toBe(false);
+    run(0.3, 0.5);
+    expect(scoop.open).toBe(1);
+    run(0, 0.2);
+    expect(scoop.object.visible).toBe(true);
+    run(0, 0.6);
+    expect(scoop.object.visible).toBe(false);
+  });
+});
+
+describe('the hoops of a star', () => {
+  it('stand where its pull is one engine, half an engine and nothing', () => {
+    const star = { x: 0, y: 0, z: 900, pull: 280, near: 150, fade: 700, reach: 800 };
+    const [one, half, none] = hoopsOf(star, 120);
+    const empty = { rocks: [], wisps: [], orbs: [], gates: [], pulls: [star] };
+    /** What a ship at rest gains in one tick, cu/s². */
+    const pull = (away: number) => {
+      const s = momentum.createFlight({ ...momentum.makeLeg(3), ...empty }, 0.8);
+      Object.assign(s, { x: 0, y: 0, z: 900 - away, vx: 0, vy: 0, vz: 0 });
+      momentum.stepFlight(s, IDLE, DT);
+      return s.vz / DT;
+    };
+    expect(pull(one)).toBeCloseTo(120, 1);
+    expect(pull(half)).toBeCloseTo(60, 1);
+    expect(pull(none)).toBeCloseTo(0, 6);
+    expect(pull(none - 20)).toBeGreaterThan(0);
+  });
+});
+
+describe('hulls', () => {
+  const flat: momentum.FlightSurface = {
+    ...{ x: 40, y: -30, z: 500, normal: [0, 0.6, -0.8], along: [0, 0.8, 0.6] },
+    ...{ length: 600, width: 200 },
+  };
+  const all = [flat, { ...flat, bend: -300 }, { ...flat, bend: 400 }];
+
+  it('stand where the model stops a ship, flat, hollow and round', () => {
+    for (const hull of all)
+      for (const [far, beside, high] of [
+        [-250, 90, 12],
+        [0, 0, 0],
+        [180, -60, -8],
+      ] as const) {
+        const { at, out } = placeOn(hull, far, beside, high);
+        const spot = momentum.spotOn(hull, at);
+        expect(spot.height).toBeCloseTo(high, 6);
+        expect(spot.isOver).toBe(true);
+        for (const i of [0, 1, 2] as const) expect(spot.normal[i]).toBeCloseTo(out[i], 6);
+      }
+  });
+
+  it('are solid on both sides, thinner than the gap that the model keeps, with a frame past the edges', () => {
+    const ctx = {
+      shared: { uTime: { value: 0 } },
+      glsl: (x: string) => x,
+    } as unknown as RenderContext;
+    for (const hull of all) {
+      const { geometry } = new Hulls(ctx, { ...momentum.makeLeg(3), surfaces: [hull] }).object;
+      const place = geometry.getAttribute('position');
+      const normal = geometry.getAttribute('normal');
+      const frame = geometry.getAttribute('aFrame');
+      const sides = new Set<number>();
+      for (let i = 0; i < place.count; i++) {
+        const [x, y, z] = [place.getX(i), place.getY(i), -place.getZ(i)];
+        const spot = momentum.spotOn(hull, { x, y, z });
+        if (frame.getX(i) === 1) {
+          expect(Math.abs(spot.height)).toBeLessThan(3.01);
+          continue;
+        }
+        expect(Math.abs(spot.height)).toBeLessThan(1);
+        const n = [normal.getX(i), normal.getY(i), -normal.getZ(i)];
+        const facing = n.reduce((sum, v, k) => sum + v * spot.normal[k]!, 0);
+        expect(facing * Math.sign(spot.height)).toBeCloseTo(1, 5);
+        sides.add(Math.sign(spot.height));
+      }
+      expect(sides.size).toBe(2);
+    }
+  });
+
+  it('open a dish against the travel in a stall, wherever the nose points, and keep its side', () => {
+    const ctx = { shared: { uTime: { value: 0 } } } as unknown as RenderContext;
+    const dish = new StallDish(ctx);
+    const pose = createFlightPose();
+    dish.update(pose, 0, [0, 0, 0]);
+    expect(dish.object.visible).toBe(false);
+    pose.velocity.set(200, 0, 0);
+    pose.course.set(1, 0, 0);
+    dish.update(pose, 0.65, [0, 0, 0]);
+    // Stopped, and pushed a little the other way.
+    pose.velocity.set(-3, 0, 0);
+    pose.course.set(-1, 0, 0);
+    dish.update(pose, 0.3, [0, 0, 0]);
+    expect(dish.object.visible).toBe(true);
+    expect(dish.object.position.x).toBeGreaterThan(0);
+    const bottom = new Vector3(0, -1, 0).applyQuaternion(dish.object.quaternion);
+    expect(bottom.x).toBeCloseTo(1, 5);
+    // Carried along by gas that is faster than the ship, it stands on the side that the gas comes from.
+    dish.update(pose, 0, [0, 0, 0]);
+    pose.velocity.set(20, 0, 0);
+    dish.update(pose, 0.65, [110, 0, 0]);
+    dish.update(pose, 0.3, [110, 0, 0]);
+    expect(dish.object.position.x).toBeLessThan(0);
+  });
+
+  it('show the field under the belly only while something presses it', () => {
+    const ctx = { shared: { uTime: { value: 0 } } } as unknown as RenderContext;
+    const field = new BellyField(ctx);
+    const pose = createFlightPose();
+    field.update(pose, 0, 0.1);
+    expect(field.object.visible).toBe(false);
+    for (let i = 0; i < 20; i++) field.update(pose, 0.5, 0.1);
+    expect(field.object.visible).toBe(true);
+    const free = field.object.scale.y;
+    for (let i = 0; i < 20; i++) field.update(pose, 1, 0.1);
+    expect(field.object.scale.y).toBeLessThan(free);
+  });
+});
+
 describe('the banks of the stream', () => {
   const light = (x: number, y: number, z: number) => {
     const long = Math.hypot(x, y, z);
     return bankLight([x / long, y / long, z / long], 3);
   };
+
+  it('are hidden by anything solid', () => {
+    const { material } = new StreamBanks(
+      { shared: { uRelEye: { value: 1 } }, glsl: (x: string) => x } as unknown as RenderContext,
+      3,
+    ).object;
+    expect(material.depthTest).toBe(true);
+    expect(material.vertexShader).toContain('.xyww');
+  });
 
   it('leave the sky ahead alone, and are red all round behind', () => {
     expect(Math.max(...light(0, 0, -1), ...light(0.5, 0.3, -1))).toBe(0);

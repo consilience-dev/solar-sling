@@ -41,3 +41,9 @@ The targets, checked over 100 seeds in `course.test.ts` with the pilots of `src/
 - One boost orb lies 60 cu above the star, and one stone just over the gas, to pass belly first.
 
 `corner.flight.test.ts` holds it to its measures: the first-timer and the late pilot who coasts arrive, the first-timer also after drifting for any time from 8 to 43 seconds, a drifting ship ends on the shelf unhurt, the inner lane is more than 1.5 s faster than the shelf, and pilots of different skill are more than 10% apart.
+
+## The glide map
+
+`makeGlideMap()` is a small fixed map, like the corner with an `id` and a `version`, to try gliding on hulls belly first (`leg.surfaces`). A long slab lies under the way from ring 1 to ring 2. A flat wall on the left leads into a hollow that bends a quarter to the right on a radius of 300 cu. A roof hangs over the way from ring 3 to the gate, to be glided on the ship's back. The straight way through the rings stays out of reach of the ship's field, so nobody has to glide.
+
+`glide.flight.test.ts` holds it to that, and flies a scripted glider from end to end at 160 to 250 cu/s: every surface, every ring, no hit.

@@ -43,7 +43,7 @@ export const SHIP_TUNING: Readonly<ShipTuning> = {
   fieldSoft: 40,
   fieldHard: 90,
   fieldBounce: 0.8,
-  glideDrag: 0.05,
+  glideDrag: 0.02,
   glideSeconds: 0.3,
   dodgeSafeSeconds: 0,
   moveSeconds: 0.65,
@@ -107,6 +107,7 @@ export function createShip(tuning: ShipTuning = { ...SHIP_TUNING }): Ship {
     dodgeSafe: 0,
     boostWasDown: false,
     hangV: [0, 0, 0],
+    gas: [0, 0, 0],
     gliding: -1,
     glideTime: 0,
     fieldPress: 0,
@@ -345,7 +346,7 @@ function brake(s: Ship, input: ShipInput, dt: number, tell: Tell<ShipEvent>): vo
 }
 
 /** The part of the velocity that is not along the nose. */
-function slideOf({ vx, vy, vz, nose }: Ship): Dir {
+function slideOf({ vx, vy, vz, nose }: Pick<Ship, 'vx' | 'vy' | 'vz' | 'nose'>): Dir {
   const along = vx * nose[0] + vy * nose[1] + vz * nose[2];
   return [vx - along * nose[0], vy - along * nose[1], vz - along * nose[2]];
 }
@@ -375,7 +376,7 @@ function refill(s: Ship, flown: number, tell: Tell<ShipEvent>): void {
 
 /** One press spends the charge: on a dodge with a direction held, on a stall without one. */
 function dodge(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
-  const { dodgeSafeSeconds, moveSeconds } = s.tuning;
+  const { dodgeSafeSeconds, moveSeconds, entrySpeed, topSpeed } = s.tuning;
   const isPressed = input.dodge && !s.dodgeWasDown;
   s.dodgeWasDown = input.dodge;
   if (!isPressed) return;
@@ -393,7 +394,9 @@ function dodge(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
   }
   const [x, y, z] = way;
   const { change, removed } = dodged(s, way, s.tuning);
-  accelerate(s, x * change, y * change, z * change);
+  // On an empty tank it can turn the ship, but like the reserve it makes nobody fast.
+  const limit = s.isDry ? entrySpeed : topSpeed;
+  accelerate(s, x * change, y * change, z * change, limit);
   // A dodge breaks off a stall, which would swallow it.
   s.stall = 0;
   s.dodgeSafe = dodgeSafeSeconds;
@@ -435,8 +438,8 @@ export function dodged(
 }
 
 /**
- * A stall waits for its delay. Then the ship sinks to the velocity it keeps, which is none unless it was
- * faster than the cut, and every push meanwhile is swallowed.
+ * A stall waits for its delay. Then the ship drags on the gas round it and sinks to the velocity it keeps, which is
+ * that of the gas unless it was faster through it than the cut. Every push meanwhile is swallowed.
  */
 function hang(s: Ship, dt: number): void {
   if (s.stall <= 0) return;
@@ -447,7 +450,9 @@ function hang(s: Ship, dt: number): void {
   const faded = before - Math.min(before, Math.max(0, s.stall - dt));
   const { hangV } = s;
   if (s.stall >= begins && faded > 0) {
-    const [x, y, z]: Dir = stallKeepsNose ? slideOf(s) : [s.vx, s.vy, s.vz];
+    const [gx, gy, gz] = s.gas;
+    const through = { vx: s.vx - gx, vy: s.vy - gy, vz: s.vz - gz, nose: s.nose };
+    const [x, y, z]: Dir = stallKeepsNose ? slideOf(through) : [through.vx, through.vy, through.vz];
     const speed = Math.sqrt(x * x + y * y + z * z);
     const cut = Math.min(speed, stallCut);
     const kept = speed > 0 ? 1 - cut / speed : 0;

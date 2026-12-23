@@ -64,12 +64,15 @@ describe('settings', () => {
   });
 
   it('turn as in Rocket League on a controller and stop quickly on keys, unless one is chosen', () => {
-    expect(turningFor(DEFAULTS, 'pad')).toBe('classic');
+    expect(turningFor(DEFAULTS, 'pad')).toBe('steady');
     expect(turningFor(DEFAULTS, 'keys')).toBe('tidy');
     expect(turningFor({ ...DEFAULTS, turning: 'tidy' }, 'pad')).toBe('tidy');
+    // Somebody who chose Rocket League's own keeps it.
+    expect(turningFor(cleanSettings({ turning: 'classic' }), 'pad')).toBe('classic');
+    expect(cleanSettings({ turning: 'steady' }).turning).toBe('steady');
     const tuning = { ...momentum.FLIGHT_TUNING };
     applySettings(DEFAULTS, tuning, 'pad');
-    expect(tuning.pitchDamping).toBeCloseTo(2.876, 3);
+    expect(tuning.pitchDamping).toBe(8);
   });
 
   it("reach a full roll in Rocket League's 0.243 s on a controller", () => {
@@ -108,6 +111,12 @@ describe('settings', () => {
   it('list only the sliders for the results line', () => {
     expect(sliderValues(DEFAULTS)).toEqual({ thrust: 120, turn: 1, rocks: 1 });
     expect(sliderValues({ ...DEFAULTS, dodgeCut: 200 })).toMatchObject({ rocks: 1, dodgeCut: 200 });
+  });
+
+  it('take a new default over the old one that a page had saved, but not over a choice', () => {
+    expect(cleanSettings({ deadzone: 0.15 }).deadzone).toBe(0.2);
+    expect(cleanSettings({ deadzone: 0.1 }).deadzone).toBe(0.1);
+    expect(cleanSettings({ deadzone: 0.15, revision: 2 }).deadzone).toBe(0.15);
   });
 
   it('read the camera that an earlier version of the page saved', () => {

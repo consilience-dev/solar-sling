@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { makeRng } from '@/core/prng';
 import { ghosts } from '@/sim';
 import type { RenderContext } from '../core/types';
-import { ClearSpace, GHOST_COLORS, GhostShips, ghostGeometry, moveWord } from './ghosts';
+import {
+  arrowTo,
+  ClearSpace,
+  GHOST_COLORS,
+  GhostShips,
+  ghostGeometry,
+  moveWord,
+  SignLines,
+} from './ghosts';
 
 const ctx = { glsl: (source: string) => source } as unknown as RenderContext;
 const PILOT = new Vector3(100, 20, -300);
@@ -78,11 +86,73 @@ describe('ghosts', () => {
     // Upside down.
     Object.assign(pose, { up: [0, -1, 0], right: [-1, 0, 0] });
     expect(word('dodge', [100, 0, 0])).toBe('DODGE LEFT');
+    expect([word('glide'), word('bounce')]).toEqual(['GLIDE', 'BOUNCE']);
     expect([word('stall'), word('kick'), word('skim'), word('hit')]).toEqual([
       'STALL',
       'KICK',
       'SKIM',
       '',
     ]);
+  });
+});
+
+describe('the signs of ghosts', () => {
+  const camera = new PerspectiveCamera(70, 16 / 9, 0.5, 60_000);
+  const lines = new SignLines();
+  /** On screen: across and up in halves of its height, at any distance. */
+  const line = (x: number, y: number, far = 500): number => {
+    const half = far * Math.tan((35 * Math.PI) / 180);
+    return lines.lineFor(new Vector3(x * half, y * half, -far), camera, 0.08, 0.026);
+  };
+
+  it('hang below each other where they would lie on each other, whatever their distance', () => {
+    lines.begin();
+    expect(line(0, 0)).toBeCloseTo(0);
+    expect(line(0.05, 0, 900)).toBeCloseTo(1);
+    // Half a line above the first, which it still touches, and the second as well once it hangs lower.
+    expect(line(-0.05, 0.026)).toBeCloseTo(2.5);
+    expect(line(0.4, 0)).toBeCloseTo(0);
+    expect(line(0, 0.2)).toBeCloseTo(0);
+  });
+
+  it('leave a ghost behind the camera out of it', () => {
+    lines.begin();
+    expect(line(0, 0, -200)).toBe(0);
+    expect(line(0, 0)).toBeCloseTo(0);
+  });
+
+  it('leave the ghost at the next ring in full view of the ring camera', () => {
+    const clear = new ClearSpace();
+    clear.set(PILOT, EYE);
+    const toShip = PILOT.clone().sub(EYE);
+    const own = Math.atan(SHIP / toShip.length());
+    const up = new Vector3(0, 1, 0).cross(toShip).cross(toShip).normalize().negate();
+    const ahead = toShip.clone().normalize();
+    const at = (sizes: number): number => {
+      const way = ahead.clone().multiplyScalar(Math.cos(sizes * own));
+      way.addScaledVector(up, Math.sin(sizes * own)).multiplyScalar(300);
+      return clear.at(way.add(EYE));
+    };
+    expect(at(1.6)).toBe(1);
+    expect(at(1)).toBe(0);
+  });
+});
+
+describe('the arrow to a ghost out of view', () => {
+  const camera = new PerspectiveCamera(70, 16 / 9, 0.5, 60_000);
+  const tanHalf = Math.tan((35 * Math.PI) / 180);
+  const arrow = (x: number, y: number, z: number) => arrowTo(new Vector3(x, y, z), camera, tanHalf);
+
+  it('is not there while the ghost is in view', () => {
+    expect(arrow(0, 0, -300)).toBeNull();
+    expect(arrow(300, -100, -300)).toBeNull();
+  });
+
+  it('is near the edge on the side of the ghost, also when it is behind the camera', () => {
+    expect(arrow(900, 0, -300)).toMatchObject({ y: 0, angle: 0 });
+    expect(arrow(900, 0, 300)!.x).toBeCloseTo(0.8 * (16 / 9));
+    expect(arrow(0, 900, -300)!.y).toBeCloseTo(0.7);
+    expect(arrow(-50, -50, 300)!.angle).toBeCloseTo(-0.75 * Math.PI);
+    expect(arrow(0, 0, 300)!.y).toBeCloseTo(-0.7);
   });
 });

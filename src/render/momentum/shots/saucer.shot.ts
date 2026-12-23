@@ -21,9 +21,9 @@ const VIEWS = [
   ],
 ] as const;
 
-/** One saucer from eight sides: tail, nose, left turn, right turn, roof, belly, and two in between. */
-const sheet: ShotDef = {
-  id: 'saucer-sheet',
+/** One saucer, in gas so thick, from eight sides: tail, nose, left turn, right turn, roof, belly, and two in between. */
+const sheet = (id: string, mist: number): ShotDef => ({
+  id,
   expect: { minLuma: 0.01, maxLuma: 0.6, minCoverage: 0.05 },
   setup(shot) {
     const scene = new Scene();
@@ -34,6 +34,7 @@ const sheet: ShotDef = {
     camera.position.z = 100;
     camera.updateMatrixWorld();
     const s = momentum.createFlight(momentum.makeLeg(3), 0.8);
+    s.mist = mist;
     VIEWS.forEach(([pitch, yaw, roll], i) => {
       const ship = new TumblingShip(shot.ctx, 4);
       const pose = createFlightPose();
@@ -46,6 +47,6 @@ const sheet: ShotDef = {
     });
     shot.present(scene, camera);
   },
-};
+});
 
-export default [sheet];
+export default [sheet('saucer-sheet', 0), sheet('saucer-scoop', 1)];

@@ -10,7 +10,7 @@ import {
 import { toOverlay } from '../core/overlay';
 
 const TUNING = {
-  font: '700 44px Orbitron, "Arial Black", sans-serif',
+  font: 'italic 800 46px "Exo 2 Variable", "Exo 2", "Arial Black", sans-serif',
   height: 72,
   padding: 20,
   outline: 9,
@@ -18,6 +18,9 @@ const TUNING = {
   size: 0.03,
   capacity: 12,
 };
+
+/** A canvas does not wait for a font, so it has to be there before the first sign is drawn. */
+export const signFont = (): Promise<unknown> => document.fonts.load(TUNING.font);
 
 /** One-word signs in the world, always the same size on screen. `begin`, `add` any number, `end`. */
 export class Labels {

@@ -30,10 +30,17 @@ const TUNING = {
   /** Where one browser keeps the sliders between visits. */
   storageKey: 'solar-sling-proto-a-2',
   /**
+   * Defaults that were changed after pages had saved them: a page saved before that revision takes the new one
+   * where it still has the old.
+   */
+  revision: 2,
+  replaced: { deadzone: { before: 2, was: 0.15 } },
+  /**
    * Turning about pitch, yaw and roll: the force at full input, rad/s², and how fast a turn fades with the key
    * up, per second. `tidy` is for keys, which cannot feather as a stick can: it starts quicker and stops
    * within about 20 degrees from full rate. `classic` is Rocket League's own, which coasts on for a quarter turn. Its roll is
-   * damped even while the stick is held (`rollHeld`), as pitch and yaw are not.
+   * damped even while the stick is held (`rollHeld`), as pitch and yaw are not. `steady` starts a turn as `classic`
+   * does, but the nose settles soon after the stick is let go, so that nobody has to steer against it.
    */
   turning: {
     tidy: { torque: [20, 14.7, 59.5], damping: [16, 16, 20], rollHeld: 0 },
@@ -42,11 +49,16 @@ const TUNING = {
       damping: [30 * ROCKET_LEAGUE, 20 * ROCKET_LEAGUE, 50 * ROCKET_LEAGUE],
       rollHeld: 1,
     },
+    steady: {
+      torque: [130 * ROCKET_LEAGUE, 95 * ROCKET_LEAGUE, 400 * ROCKET_LEAGUE],
+      damping: [8, 8, 50 * ROCKET_LEAGUE],
+      rollHeld: 1,
+    },
   },
 };
 
-/** `auto`: quick to stop on keys, Rocket League's own on a controller. */
-export type Turning = 'auto' | 'tidy' | 'classic';
+/** `auto`: quick to stop on keys, steady on a controller. */
+export type Turning = 'auto' | 'tidy' | 'steady' | 'classic';
 /** `medium` draws fewer pixels and a plainer sky, for a computer that runs slow. */
 export type Picture = 'high' | 'medium';
 
@@ -281,6 +293,7 @@ export const SLIDERS: readonly Slider[] = [
     max: 0.1,
     step: 0.01,
   },
+  cameraSlider('noseSeconds', 'Free camera follows the nose in', 'seconds, lower is closer'),
   cameraSlider('swivelSpeed', 'Swivel speed', 'how fast the right stick looks around'),
   cameraSlider('fov', 'Field of view', 'degrees from side to side'),
   cameraSlider('distance', 'Distance', 'behind the ship'),
@@ -297,7 +310,8 @@ export const DEFAULTS: Readonly<Settings> = {
   turn: 1,
   stabiliser: false,
   rocks: 1,
-  deadzone: 0.15,
+  // Rocket League's own.
+  deadzone: 0.2,
   sensitivity: 1,
   boostKick: MODEL.boostKick,
   topSpeed: MODEL.topSpeed,
@@ -309,8 +323,7 @@ export const DEFAULTS: Readonly<Settings> = {
   skimMargin: MODEL.skimMargin,
   skimCone: MODEL.skimCone,
   skimBoosts: MODEL.skimBoosts,
-  // The model's own takes a ship from 160 to 74 over a long slab.
-  glideDrag: 0.02,
+  glideDrag: MODEL.glideDrag,
   gateReset: MODEL.gateReset,
   stallKeepsNose: MODEL.stallKeepsNose,
   ringChain: MODEL.ringChain,
@@ -341,6 +354,10 @@ export function cleanSettings(saved: unknown): Settings {
     const v = from[key];
     if (typeof v === 'number' && Number.isFinite(v)) out[key] = Math.max(min, Math.min(max, v));
   }
+  const revision = typeof from.revision === 'number' ? from.revision : 1;
+  const { deadzone } = TUNING.replaced;
+  if (revision < deadzone.before && from.deadzone === deadzone.was)
+    out.deadzone = DEFAULTS.deadzone;
   if (from.engine === 'rocket' || from.engine === 'drive') out.engine = from.engine;
   // 'ship' is the free camera as an earlier version of the page saved it.
   if (from.camera === 'free' || from.camera === 'ship') out.camera = 'free';
@@ -353,9 +370,8 @@ export function cleanSettings(saved: unknown): Settings {
   if (from.freeLooks === 'travel') out.freeLooks = from.freeLooks;
   if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
-  if (from.turning === 'auto' || from.turning === 'tidy' || from.turning === 'classic') {
-    out.turning = from.turning;
-  }
+  for (const turning of ['auto', 'tidy', 'steady', 'classic'] as const)
+    if (from.turning === turning) out.turning = turning;
   for (const key of SWITCHES) if (typeof from[key] === 'boolean') out[key] = from[key];
   if (from.dodgeFrame === 'ship' || from.dodgeFrame === 'screen') out.dodgeFrame = from.dodgeFrame;
   if (typeof from.rumble === 'boolean') out.rumble = from.rumble;
@@ -382,19 +398,22 @@ export function loadSettings(): Settings {
 
 export function saveSettings(settings: Readonly<Settings>): void {
   try {
-    localStorage.setItem(TUNING.storageKey, JSON.stringify(settings));
+    localStorage.setItem(
+      TUNING.storageKey,
+      JSON.stringify({ ...settings, revision: TUNING.revision }),
+    );
   } catch {
     // Nothing to do: the sliders still work for this visit.
   }
 }
 
-/** How the ship turns right now. A stick can feather and players know its feel; a key can only stop. */
+/** How the ship turns right now. A stick can feather; a key can only stop. */
 export const turningFor = (
   settings: Readonly<Settings>,
   device: Device,
 ): Exclude<Turning, 'auto'> => {
   if (settings.turning !== 'auto') return settings.turning;
-  return device === 'pad' ? 'classic' : 'tidy';
+  return device === 'pad' ? 'steady' : 'tidy';
 };
 
 /** Writes the sliders into the model's tuning, which it reads on every tick. True if that changed any rule. */

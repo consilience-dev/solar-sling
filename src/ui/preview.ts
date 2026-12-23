@@ -2,6 +2,8 @@
 import { GUIDE_LINES, type GuideLineId, HINT_IDS, type LessonLineId } from '@/content';
 import type { Overlay } from './context';
 import type { FlightHud } from './cruise-moves';
+import './fonts';
+import { RACE_PREVIEWS, showRacePreview } from './race/previews';
 import { ARRIVAL_PREVIEWS } from './screens/arrival/mock';
 import { CODEX_PREVIEWS } from './screens/codex/mock';
 import { ENDING_PREVIEWS } from './screens/ending/mock';
@@ -263,16 +265,17 @@ const canvas = document.querySelector<HTMLCanvasElement>('#game');
 const ui = document.querySelector<HTMLElement>('#ui');
 if (!canvas || !ui) throw new Error('preview.html is missing #game or #ui');
 const name = new URLSearchParams(window.location.search).get('ui') ?? 'title';
-const names = Object.keys(PREVIEWS);
+const names = [...Object.keys(PREVIEWS), ...Object.keys(RACE_PREVIEWS)];
 window.__ui = { ready: false, names };
+const isRace = name in RACE_PREVIEWS;
 const setup = PREVIEWS[name];
-if (!setup) throw new Error(`unknown preview '${name}', try: ${names.join(', ')}`);
+if (!setup && !isRace) throw new Error(`unknown preview '${name}', try: ${names.join(', ')}`);
 
 paintBackdrop(canvas);
 window.addEventListener('resize', () => paintBackdrop(canvas));
 const store = createMockStore();
-const overlay = setup(store);
-mountUi(ui, store, { overlay });
+if (setup) mountUi(ui, store, { overlay: setup(store) });
+else showRacePreview(ui, name);
 if (name === 'goal') document.querySelector<HTMLElement>('.title-start')?.click();
 await document.fonts.ready;
 // The galaxy map paints itself over several frames.

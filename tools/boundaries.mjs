@@ -21,7 +21,7 @@ const RULES = {
 
 /** The racing game's own folders. */
 const RACE = [
-  ...['app/proto/', 'gen/momentum/', 'render/momentum/'],
+  ...['app/proto/', 'gen/momentum/', 'render/momentum/', 'ui/race/'],
   ...['sim/flight/', 'sim/ghosts/', 'sim/map/', 'sim/modes/', 'sim/momentum/'],
 ];
 /**
@@ -30,8 +30,26 @@ const RACE = [
  */
 const RACE_MAY_IMPORT = [
   ...RACE,
-  ...['app/controls/', 'audio/', 'contracts/', 'core/', 'sim', 'sim/index', 'ui/fonts'],
-  ...['render/core/', 'render/cruise/', 'render/relativity/', 'render/ship/', 'render/shots/types'],
+  ...[
+    'app/controls/',
+    'audio/',
+    'contracts/',
+    'core/',
+    'sim',
+    'sim/index',
+    'ui/base.css',
+    'ui/fonts',
+    'ui/tokens.css',
+  ],
+  ...[
+    'render/bodies/',
+    'render/post/',
+    'render/core/',
+    'render/cruise/',
+    'render/relativity/',
+    'render/ship/',
+    'render/shots/types',
+  ],
 ];
 const within = (path, places) =>
   places.some((p) => (p.endsWith('/') ? `${path}/`.startsWith(p) : path === p));

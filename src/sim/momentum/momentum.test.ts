@@ -171,6 +171,38 @@ describe('momentum', () => {
     expect(speedOf(fast)).toBeLessThan(260);
   });
 
+  it('turns by a dodge on an empty tank, but gets no faster than it was or began', () => {
+    const dodges = (vz: number, startFuel = 0) => {
+      const s = Object.assign(launch({ length: 1e6 }, { startFuel }), { vz });
+      for (let i = 0; i < 8; i++) {
+        s.dodgeReady = 1;
+        hold(s, { dodge: true, pitch: 1 }, DT);
+        hold(s, {}, DT);
+      }
+      return s;
+    };
+    for (const [vz, most] of [
+      [100, entrySpeed],
+      [entrySpeed, entrySpeed],
+      [300, 300],
+    ] as const) {
+      const s = dodges(vz);
+      expect(speedOf(s)).toBeCloseTo(most, 6);
+      expect(s.vy).toBeGreaterThan(0.8 * most);
+    }
+    expect(speedOf(dodges(entrySpeed, 50))).toBeGreaterThan(500);
+    // It still takes away what opposes it.
+    const back = Object.assign(launch({}, { startFuel: 0 }), { vz: 0, vy: 300 });
+    hold(back, { dodge: true, pitch: -1 }, DT);
+    expect(back.vy).toBeCloseTo(300 - FLIGHT_TUNING.dodgeCut - FLIGHT_TUNING.dodgeKick, 3);
+    // Drops of fuel from the mist do not count as a full tank.
+    const fed = launch({ mist: [{ ...MIST, drag: 0 }], length: 1e6 }, { startFuel: 0 });
+    hold(fed, {}, 0.3);
+    expect(fed.fuel).toBeGreaterThan(0);
+    hold(fed, { dodge: true, pitch: 1 }, DT);
+    expect(speedOf(fed)).toBeCloseTo(entrySpeed, 6);
+  });
+
   it('shares its thrust between fuel and reserve when mist feeds an empty tank, and says so once', () => {
     const calm = { ...MIST, drag: 0 };
     const s = launch({ mist: [calm], length: 1e6 }, { startFuel: 0.5 });
@@ -907,6 +939,32 @@ describe('gas that moves, and heavy things', () => {
     expect(s.w).toBe(0.8);
   });
 
+  it('is what a stall drags on: up to its cut of the speed through the gas, not along the course', () => {
+    const { stallCut, moveSeconds } = FLIGHT_TUNING;
+    // Its own drag is off, so that only the stall changes the speed.
+    const leg = { mist: [{ ...river, drag: 0 }], length: 1e6 };
+    const stalled = (v: Partial<Flight>, on: Partial<FlightLeg> = leg) => {
+      const s = Object.assign(launch(on), { z: 1000, ...v });
+      hold(s, { dodge: true }, moveSeconds);
+      return s;
+    };
+    const slow = stalled({ vz: 250, vx: 60 });
+    expect(slow.vz).toBeCloseTo(110, 1);
+    expect(slow.vx).toBeCloseTo(0, 1);
+    expect(stalled({ vz: 400 }).vz).toBeCloseTo(400 - stallCut, 1);
+    expect(stalled({ vz: -160 }).vz).toBeCloseTo(-160 + stallCut, 1);
+    // Outside, and in gas at rest, it works against the course.
+    expect(stalled({ vz: 250, x: 400 }).vz).toBeCloseTo(50, 1);
+    expect(stalled({ vz: 250 }, { ...leg, mist: [{ ...MIST, drag: 0 }] }).vz).toBeCloseTo(50, 1);
+    // Halfway out it is half in either.
+    const edge = river.tube.radius - MIST.edge / 2;
+    expect(stalled({ vz: 200, x: edge }).vz).toBeCloseTo(55, 1);
+    const kept = Object.assign(launch(leg), { z: 1000, vx: 100, vz: 250 });
+    kept.tuning.stallKeepsNose = true;
+    hold(kept, { dodge: true }, moveSeconds);
+    expect([kept.vx, kept.vz].map(Math.round)).toEqual([0, 250]);
+  });
+
   it('is mist to the last digit when its flow is zero', () => {
     const [calm, zero] = [undefined, [0, 0]].map((flow) => {
       const s = launch({ mist: [{ ...river, flow }], length: 1e6 });
@@ -978,14 +1036,14 @@ describe('gas that moves, and heavy things', () => {
     expect(pullAt(800)).toBeCloseTo(0, 9);
   });
 
-  it('goes on pushing while the ship hangs, but the stall measures against the course', () => {
+  it('goes on pushing while the ship hangs, and a stall leaves a ship alone that rests in its gas', () => {
     const s = Object.assign(launch({ pulls: [star] }), { ...at(150), vz: 0 });
     hold(s, { dodge: true }, 0.4);
     // What it had fallen before the hang is cut, and what it falls during it stays.
     expect(s.vx).toBeCloseTo(-(0.4 - FLIGHT_TUNING.stallDelay) * 240, 0);
     const carried = Object.assign(launch({ mist: [{ ...river, pull: 1e-6 }] }), { vz: 110 });
     hold(carried, { dodge: true }, 0.6);
-    expect(speedOf(carried)).toBeCloseTo(0, 1);
+    expect(carried.vz).toBeCloseTo(110, 6);
   });
 
   it('may push past the top speed of the engine, but never past the ceiling', () => {
@@ -1407,7 +1465,7 @@ describe('danger and fairness', () => {
       s.hits,
     ];
     expect({ version: RULES_VERSION, end }).toEqual({
-      version: 5,
+      version: 7,
       end: [
         -65.17114824135679, 557.6857394263787, 6665.560033087603, 71.16660273137897,
         -52.02940529873999, -98.11660829865546, 0.8, 4.0000000000011795, 0.5058046859903179, 1, 1,

@@ -1,0 +1,111 @@
+import type { LightSpeed, Notice, ResultData, Rival } from './model';
+
+const MINUS = '−';
+
+/** Whole percent up to 98, then as many nines as it takes, and never 100. */
+export function percent(share: number): string {
+  const p = 100 * Math.max(0, share);
+  if (p < 98.5) return `${Math.round(p)}%`;
+  let digits = 0;
+  // Two figures of what is missing: 0.5 stays 99.5, 0.05 stays 99.95.
+  for (let left = 100 - p; left < 1 && digits < 8; left *= 10) digits++;
+  const scale = 10 ** digits;
+  return `${Number((Math.floor(p * scale + 1e-6) / scale).toFixed(digits))}%`;
+}
+
+export const lightText = (share: number): string => `${percent(share)} of light speed`;
+
+/** Two decimals under 10, one under 100, whole numbers above. */
+export function yearsText(years: number): string {
+  if (years < 9.995) return years.toFixed(2);
+  return years < 99.95 ? years.toFixed(1) : years.toFixed(0);
+}
+
+/** From the start of the race to its end. */
+export const lightRange = (from: LightSpeed, to: LightSpeed): string[] => [
+  `${percent(from.share)} to ${percent(to.share)} of light speed`,
+  `${yearsText(from.yearsPerYear)} to ${yearsText(to.yearsPerYear)} light-years per ship year`,
+];
+
+/** The clock during the flight: tenths, and minutes only once there is one. */
+export function clockText(seconds: number): string {
+  const tenths = Math.floor(seconds * 10 + 1e-6);
+  const minutes = Math.floor(tenths / 600);
+  const rest = ((tenths % 600) / 10).toFixed(1);
+  return minutes > 0 ? `${minutes}:${rest.padStart(4, '0')}` : rest;
+}
+
+export function gapText(seconds: number): string {
+  const size = Math.abs(seconds).toFixed(1);
+  if (size === '0.0') return '0.0 s';
+  return `${seconds < 0 ? MINUS : '+'}${size} s`;
+}
+
+const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+export const hitsText = (hits: number): string => (hits === 0 ? 'No hits' : count(hits, 'hit'));
+
+const NOTICES: Record<Exclude<Notice['kind'], 'camera' | 'note'>, string> = {
+  ring: 'Ring',
+  missed: 'Ring missed',
+  hit: 'Hit',
+  charge: 'Dodge is back',
+  empty: 'Tank empty: reserve thrust',
+  gasIn: 'In the gas',
+  gasOut: 'Out of the gas',
+};
+
+export function noticeText(notice: Notice): string {
+  if (notice.kind === 'note') return notice.text;
+  return notice.kind === 'camera' ? notice.name : NOTICES[notice.kind];
+}
+
+export const TITLES: Record<ResultData['outcome'], string> = {
+  arrived: 'You arrived',
+  towed: 'Out of time',
+  wrecked: 'Wrecked',
+};
+
+/** A ghost is called "the Pilot", the pilot's own flights go by their name alone. */
+const called = (name: string): string =>
+  /^your /i.test(name) ? name.toLowerCase() : `the ${name}`;
+
+/** The result in one sentence. Missed rings come before any time, because they count before it. */
+export function headline(result: ResultData): string {
+  const { outcome, rings } = result;
+  const missed = rings.of - rings.taken;
+  if (outcome === 'towed')
+    return `The tow picked you up after ${rings.taken} of ${count(rings.of, 'ring')}.`;
+  if (outcome === 'wrecked')
+    return `The hull gave out after ${rings.taken} of ${count(rings.of, 'ring')}.`;
+  const rival = result.rivals.find((r) => r.id === result.against);
+  if (missed > 0) {
+    const lost = `you missed ${count(missed, 'ring')}`;
+    if (!rival || rival.gap >= 0) return `${lost[0]!.toUpperCase()}${lost.slice(1)}.`;
+    return `You arrived ${Math.abs(rival.gap).toFixed(1)} s before ${called(rival.name)}, but ${lost}.`;
+  }
+  if (!rival) return 'Every ring, a full time.';
+  const by = `by ${Math.abs(rival.gap).toFixed(1)} s`;
+  if (!rival.isBeaten)
+    return `Every ring. ${called(rival.name).replace(/^./, (c) => c.toUpperCase())} was faster ${by}.`;
+  // A flight with more missed rings is beaten whatever its time.
+  return rival.gap < 0
+    ? `You beat ${called(rival.name)} ${by}.`
+    : `You beat ${called(rival.name)}: it missed ${count(rival.missed, 'ring')}.`;
+}
+
+/** The column beside a rival's time. */
+export const rivalNote = ({ missed }: Rival): string => (missed > 0 ? `missed ${missed}` : '');
+
+export function bestText({ best, isBest, seconds, uncounted, rings }: ResultData): string {
+  if (uncounted) return uncounted;
+  if (isBest) {
+    if (!best) return 'Your first time here.';
+    const off = best.seconds - seconds;
+    if (best.missed > rings.of - rings.taken) return 'Your best yet: more rings than before.';
+    return `Your best yet, by ${off.toFixed(1)} s.`;
+  }
+  if (!best) return '';
+  const missed = best.missed > 0 ? `, ${count(best.missed, 'ring')} missed` : '';
+  return `Your best is ${clockText(best.seconds)} s${missed}.`;
+}

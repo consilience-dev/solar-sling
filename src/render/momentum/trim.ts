@@ -84,15 +84,15 @@ const STARBOARD = new Color(0.1, 1, 0.42);
 const FIRE = new Color(0.12, 0.4, 1);
 
 /** Lamps that change in flight. */
-const Lamp = { Always: 0, Engine: 1, Belly: 2 } as const;
-interface Paint {
+export const Lamp = { Always: 0, Engine: 1, Belly: 2 } as const;
+export interface Paint {
   color: Color;
   glow?: number;
   lamp?: number;
 }
 
 /** Flat-shaded triangles in one list, so that all parts are one draw call. */
-class Facets {
+export class Facets {
   private readonly position: number[] = [];
   private readonly normal: number[] = [];
   private readonly paint: number[] = [];
@@ -248,21 +248,22 @@ export function trimGeometry(): BufferGeometry {
   return f.build();
 }
 
+/** Paint and lamps for anything built of `Facets`. `lamps` is the light of the engine's lamp and of the belly's. */
+export const trimMaterial = (ctx: RenderContext, lamps: Vector2): ShaderMaterial =>
+  new ShaderMaterial({
+    glslVersion: GLSL3,
+    vertexShader: trimVert,
+    fragmentShader: ctx.glsl(trimFrag),
+    uniforms: { uLamps: { value: lamps } },
+  });
+
 /** All parts of one ship, in one draw call. */
 export class ShipTrim {
   readonly object: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly lamps = new Vector2();
 
   constructor(ctx: RenderContext) {
-    this.object = new Mesh(
-      trimGeometry(),
-      new ShaderMaterial({
-        glslVersion: GLSL3,
-        vertexShader: trimVert,
-        fragmentShader: ctx.glsl(trimFrag),
-        uniforms: { uLamps: { value: this.lamps } },
-      }),
-    );
+    this.object = new Mesh(trimGeometry(), trimMaterial(ctx, this.lamps));
     this.object.name = 'ship-trim';
   }
 

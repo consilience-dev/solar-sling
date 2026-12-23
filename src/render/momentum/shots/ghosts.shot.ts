@@ -10,8 +10,8 @@ const DT = 1 / 120;
 const TICKS = 4;
 const SEED = 3;
 const COURSE = { kind: 'track', id: 'shot', version: 1, options: {} };
-/** 3 draw calls, and a sign for each of four ghosts. */
-const MAX_DRAW_CALLS = 7;
+/** 3 draw calls, and a sign and a small saucer for each of four ghosts. */
+const MAX_DRAW_CALLS = 11;
 
 type Hands = (seconds: number) => Partial<momentum.FlightInput>;
 interface Ghost {
@@ -62,6 +62,7 @@ async function shoot(shot: ShotContext, seconds: number, mine: Hands, flyers: Gh
         events: ghosts.eventsBetween(run, before, s.seconds),
         color: GHOST_COLORS[run.pilot.rung],
         label: run.pilot.name,
+        isAhead: true,
       }),
     );
     drawn.update(ships, at.set(s.x, s.y, -s.z), camera, frame.dt);
@@ -110,6 +111,8 @@ export default [
   shot('near', 1.25, coast, [
     doing({ ...pilot, hands: ahead(-0.8, 0.5) }, (t) => ({ roll: tap(t, 0.5, 0.8) })),
   ]),
+  // Left behind and to the upper left: only the arrow at the edge shows where it is.
+  shot('arrow', 3, (t) => ({ thrust: 1, boost: tap(t, 0.2, 0.3) > 0 }), [cadet]),
   // The ghost flies the very same line, so nothing of it may be seen.
   shot('covered', 1.5, coast, [{ rung: 'ace', label: 'Ace', hands: coast }]),
 ];

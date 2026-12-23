@@ -26,9 +26,16 @@ import {
   type FreeLooks,
   type UpRule,
 } from './camera';
+import { BellyField, StallDish } from './field';
+import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
+import { type GhostShip, GhostShips } from './ghosts';
+import { Haze } from './haze';
 import { FlightHud } from './hud';
-import { Labels } from './labels';
+import { Hulls } from './hulls';
+import { Labels, signFont } from './labels';
+import { LandmarkStar, landmarkOf } from './landmark';
+import { LandmarkBody } from './landmark-body';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { firstRing, isFree, ringAt } from './rings';
@@ -61,8 +68,12 @@ export interface FlightView extends SceneSource {
   buoySide(): number;
   /** Which buoy of its ring was passed last, 0 for the farthest out to 5. */
   buoyStep(): number;
+  /** The other ships that are drawn, as `GhostShips.update` takes them. Give it before every `update`. */
+  setShips(ships: readonly (GhostShip | null)[]): void;
   /** Where the free camera looks. */
   setFreeLooks(looks: FreeLooks): void;
+  /** The next `update` shows another moment of a flight: the camera, the trails and the sparks begin anew. */
+  jump(): void;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
   setDriftWarning(on: boolean): void;
   /**
@@ -111,10 +122,16 @@ export function createFlightView(host: ViewHost): FlightView {
   let asked: number | null = null;
   let mode: CameraMode = 'ring';
   let late = false;
+  let others: readonly (GhostShip | null)[] = [];
   let lock: number | null = null;
   let edgeRush = true;
+  // Kept from one flight to the next: their shaders would be compiled again if nothing used them for a moment.
+  const labels = new Labels();
+  const ghosts = new GhostShips(ctx);
+  const haze = new Haze();
   let eye = 1;
   const look = new Vector3();
+  const kick = new Vector3();
   /** Rapidity that the sky shows. It eases after a ring or a hit, so that the change is seen. */
   let skyW: number | null = null;
   let parts: Awaited<ReturnType<typeof build>> | null = null;
@@ -126,7 +143,9 @@ export function createFlightView(host: ViewHost): FlightView {
     const sparks = new Sparks(ctx);
     const marks = new Marks(ctx);
     const own = new Marks(ctx);
-    const labels = new Labels();
+    const landmark = landmarkOf(leg);
+    const star = landmark?.kind === 'star' ? new LandmarkStar(ctx, landmark, leg) : null;
+    const body = landmark && !star ? new LandmarkBody(ctx, landmark, leg.seed) : null;
     const made = {
       leg,
       spec,
@@ -136,6 +155,12 @@ export function createFlightView(host: ViewHost): FlightView {
       solids: new CruiseSolids(ctx, spec, true),
       rings: new SolidRings(ctx, leg),
       mist: new MistThreads(ctx, leg),
+      gas: new FlowingGas(ctx, leg, star),
+      star,
+      body,
+      hulls: new Hulls(ctx, leg),
+      field: new BellyField(ctx),
+      dish: new StallDish(ctx),
       banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
@@ -143,7 +168,6 @@ export function createFlightView(host: ViewHost): FlightView {
       fx: new FlightFx(sparks, leg.seed),
       marks,
       own,
-      labels,
       hud: new FlightHud(marks, own, labels),
     };
     for (const layer of made.layers) scene.add(layer.object);
@@ -151,12 +175,19 @@ export function createFlightView(host: ViewHost): FlightView {
     scene.add(
       made.banks.object,
       made.mist.object,
+      made.gas.object,
+      made.hulls.object,
+      made.field.object,
+      made.dish.object,
       made.rings.object,
       made.trail.object,
+      ghosts.object,
       marks.object,
       own.object,
       labels.object,
     );
+    if (star) scene.add(star.object);
+    if (body) scene.add(body.object);
     return made;
   }
 
@@ -167,13 +198,18 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.solids.dispose();
     parts.rings.dispose();
     parts.mist.dispose();
+    parts.gas.dispose();
+    parts.hulls.dispose();
+    parts.field.dispose();
+    parts.dish.dispose();
+    parts.star?.dispose();
+    parts.body?.dispose();
     parts.banks.dispose();
     parts.ship.dispose();
     parts.sparks.dispose();
     parts.trail.dispose();
     parts.marks.dispose();
     parts.own.dispose();
-    parts.labels.dispose();
     scene.clear();
     // The sky is shared with the other views, which look at it with a plain eye.
     ctx.shared.uRelEye.value = eye = 1;
@@ -186,6 +222,8 @@ export function createFlightView(host: ViewHost): FlightView {
 
     async load(leg, maxHull = 4) {
       unload();
+      ghosts.reset();
+      haze.reset();
       parts = build(leg, maxHull);
       chase.reset();
       asked = lock = skyW = null;
@@ -200,6 +238,11 @@ export function createFlightView(host: ViewHost): FlightView {
         rings,
         motes,
         mist,
+        gas,
+        star,
+        hulls,
+        field,
+        dish,
         banks,
         solids,
         ship,
@@ -214,7 +257,11 @@ export function createFlightView(host: ViewHost): FlightView {
         if (e.type === 'hit') {
           chase.jolt(TUNING.jolt.hit);
         } else if (e.type === 'gate') chase.punch(TUNING.punch.gate);
-        else if (e.type === 'dodge') chase.punch(TUNING.punch.dodge);
+        else if (e.type === 'dodge') {
+          chase.punch(TUNING.punch.dodge);
+          ship.kicked(kick.set(e.x ?? 0, e.y ?? 0, -(e.z ?? 0)), pose);
+          haze.dodge(kick);
+        } else if (e.type === 'stall') haze.stall();
         else if (e.type === 'flipReset') ship.restored();
         else if (e.type === 'boost') {
           trail.boost();
@@ -267,6 +314,12 @@ export function createFlightView(host: ViewHost): FlightView {
       solids.setRings(rings.lamps);
       motes.setRing(rings.lamps[0]?.middle);
       mist.update(pose.position);
+      gas.update(pose.position, dt);
+      star?.update(camera, time, dt);
+      parts.body?.update(camera, time, dt);
+      hulls.update(pose.position, curr.fieldPress);
+      field.update(pose, curr.fieldPress, dt);
+      dish.update(pose, curr.stall, curr.gas);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);
@@ -275,10 +328,22 @@ export function createFlightView(host: ViewHost): FlightView {
       fx.draw(leg, curr, pose, time, dt, edgeRush);
       sparks.end();
       trail.update(pose, curr.thrusting, camera.position, dt);
-      ship.update(curr, pose, camera, time, dt);
+      ghosts.update(others, pose.position, camera, dt);
+      ship.update(curr, pose, camera, time, dt, star?.lightOn(pose.position));
+      haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;
       hud.handle(events, curr, dt);
       hud.draw(leg, curr, pose, camera, time, lock);
+    },
+
+    jump() {
+      chase.reset();
+      parts?.trail.clear();
+      parts?.fx.clear();
+      ghosts.reset();
+      haze.clear();
+      parts?.ship.settle();
+      lock = skyW = null;
     },
 
     buoysPassed: () => parts?.rings.passed ?? 0,
@@ -286,6 +351,9 @@ export function createFlightView(host: ViewHost): FlightView {
     buoySide: () => parts?.rings.side(camera) ?? 0,
     setDriftWarning(on) {
       late = on;
+    },
+    setShips(ships) {
+      others = ships;
     },
     setCamera(next) {
       mode = next;
@@ -318,7 +386,12 @@ export function createFlightView(host: ViewHost): FlightView {
     contextRestored() {
       for (const layer of parts?.layers ?? []) layer.contextRestored?.();
     },
-    dispose: unload,
+    dispose() {
+      unload();
+      haze.clear();
+      labels.dispose();
+      ghosts.dispose();
+    },
   };
 }
 
@@ -330,6 +403,7 @@ export async function openFlight(
 ) {
   // The renderer only ever calls the scene part. The page calls the rest, with its own types.
   registerCruiseView((host) => createFlightView(host) as unknown as CruiseSceneView);
+  await signFont();
   const game = createRenderer(renderer ? { renderer, dynamicResolution: false } : {});
   await game.init(canvas, quality);
   game.setMode('cruise');

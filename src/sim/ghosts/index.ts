@@ -13,6 +13,7 @@ export {
   modelStamp,
   newHands,
   type PilotView,
+  Replay,
   roundInput,
 } from './momentum';
 export {
