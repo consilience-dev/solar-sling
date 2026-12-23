@@ -91,14 +91,12 @@ function chooseCard(run: RunState): number | null {
 
 /**
  * Plays one whole run with the real simulations. The same arguments always give the same trace.
- * `leadCap` tries a speed limit per stage: par on arrival at the next layer plus this much rapidity.
  */
 export function playRun(
   config: RunConfig,
   profile: PlayerProfile,
   content: RunContent,
   balance: BalanceConfig,
-  leadCap = Number.POSITIVE_INFINITY,
 ): RunTrace {
   const run = rules.createRun(config, balance);
   const map = content.map(config);
@@ -120,11 +118,9 @@ export function playRun(
       }
       const spec = content.system(map, run.nodeId);
       const wIn = run.w;
-      const lane = chooseLane(run, spec, balance);
+      const posted = rules.stageBalance(run, map, balance);
+      const lane = chooseLane(run, spec, posted);
       const entry = rules.beginTransit(run, spec, lane, balance);
-      const parNext = map.parW[run.layer + 1] ?? balance.run.maxW;
-      const maxW = Math.min(balance.run.maxW, parNext + leadCap);
-      const posted = { ...balance, run: { ...balance.run, maxW } };
       const s = transitSim.create(spec, entry, run.stats, run.res, posted);
       const solver = new SystemSolver(spec, run.stats, posted);
       const pilot = noisyPlayer(profile, stream('transit', tries), { solver });
@@ -170,7 +166,8 @@ export function playRun(
       endedIn = 'tow';
       if (run.status !== 'active') break;
       endedIn = 'cruise';
-      const s = cruiseSim.create(leg, start, run.stats, run.res, balance);
+      const posted = rules.stageBalance(run, map, balance);
+      const s = cruiseSim.create(leg, start, run.stats, run.res, posted);
       const pilot = cruisePlayer(profile, stream('cruise', stages.length), createAutopilot());
       pilot.reset(s);
       const input = { yaw: 0, pitch: 0, boost: false };
