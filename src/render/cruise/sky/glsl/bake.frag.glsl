@@ -136,11 +136,11 @@ void main() {
   // Lit from inside: a few parts blaze, most stay dim.
   float lit = 0.25 + 2.2 * smoothstep(0.45, 0.8, fbm(p * 0.7 + 57.0, 3));
   // Thin gas is everywhere. It is what the rainbow ring of a fast flight is made of.
-  gas.x += THIN_GAS * mix(0.2, 1.0, uMood.x) * (0.2 + 1.6 * smoothstep(0.32, 0.72, body));
+  gas.x += THIN_GAS * mix(0.12, 1.0, uMood.x) * (0.2 + 1.6 * smoothstep(0.32, 0.72, body));
   cloud *= uMood.x;
   gas.x += uClouds.x * cloud * lit * (0.1 + 3.2 * vein) * (1.0 - 0.9 * hot);
   gas.y += uClouds.y * cloud * lit * (0.1 + 2.8 * vein) * hot;
-  gas.w += CLOUD_HAZE * mix(0.05, 1.0, uMood.x) * smoothstep(0.35, 0.8, body) * (0.15 + 0.85 * cover) * (0.3 + 1.6 * vein);
+  gas.w += CLOUD_HAZE * mix(0.012, 1.0, uMood.x) * smoothstep(0.35, 0.8, body) * (0.15 + 0.85 * cover) * (0.3 + 1.6 * vein);
 
   vec4 farLight = vec4(0.0);
   vec4 farGas = vec4(0.0);

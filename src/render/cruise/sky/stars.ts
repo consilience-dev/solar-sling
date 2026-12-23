@@ -17,7 +17,7 @@ import type { RenderContext } from '../../core/types';
 import { PIECE_KIND, type SkyPiece, skyPieces, starDensityAt } from './galaxy';
 import frag from './glsl/stars.frag.glsl?raw';
 import vert from './glsl/stars.vert.glsl?raw';
-import { type PlaceLook, placeLook, type SkyPlace } from './place';
+import { crowdOf, type PlaceLook, placeLook, type SkyPlace } from './place';
 
 /** Stars in the buffer. How many are lit depends on the local density. */
 export const STAR_COUNTS: Record<QualityTier, number> = {
@@ -43,13 +43,20 @@ const TUNING = {
   clusterShare: 0.006,
   clusterBrightest: 0.7,
   /** The same for a cluster that is the subject of a place. Its stars crowd into this share of its radius. */
-  heroShare: { cluster: 0.022, wall: 0.09 },
+  heroShare: { cluster: 0.022, wall: 0.17, band: 0.17 },
   heroBrightest: 3.5,
   heroFaintest: 0.09,
   heroCore: 0.2,
   /** Stars behind a dark cloud or in the bulge: how far they reach, in radii of the subject. */
-  wallSpread: 1.9,
-  wallFaintest: 0.075,
+  wallSpread: 3.4,
+  wallFaintest: 0.045,
+  /** Stars along the band of the galaxy: how far it leans, and its width in radii of the subject. */
+  bandTilt: 0.8,
+  bandWidth: 1.5,
+  /** Share of the slots a young cluster uses, and its brilliant stars. */
+  youngShare: 0.3,
+  youngGiants: 9,
+  youngGiantFlux: [5, 11],
   heroK: { young: [11_000, 26_000], old: [3400, 6800] },
   slope: 1.08,
   faintest: 0.04,
@@ -170,7 +177,7 @@ export function makeStarField(
 
 /** Slots at the end of the buffer that the subject of each end of the leg may take. */
 const heroSlots = (count: number): number =>
-  Math.round(count * Math.max(TUNING.heroShare.cluster, TUNING.heroShare.wall));
+  Math.round(count * Math.max(...Object.values(TUNING.heroShare)));
 
 /** Gives stars to the subject of the start (`end` 0) or the end (1) of a leg. */
 export function placeHeroStars(
@@ -184,19 +191,30 @@ export function placeHeroStars(
   const rng = makeRng(seed).fork('sky-hero-stars');
   const at = new Vector3();
   const first = count - (end + 1) * heroSlots(count);
-  const own = Math.round(count * t.heroShare[hero.wide ? 'wall' : 'cluster']);
+  const own = Math.round(count * t.heroShare[hero.shape]);
   const [cool, hot] = t.heroK[hero.young ? 'young' : 'old'];
+  const wide = hero.shape !== 'cluster';
+  // A young cluster is a handful of brilliant stars, an old one a ball of thousands.
+  const lit = hero.young ? Math.round(own * t.youngShare) : own;
   for (let i = first; i < first + own; i++) {
-    // A Plummer sphere seen from outside, cut off where the sky takes over.
-    const u = rng.float() * 0.96;
-    const spread = hero.wide
-      ? hero.size * t.wallSpread * Math.sqrt(rng.float())
-      : hero.size * t.heroCore * (hero.young ? 1.6 : 1) * Math.sqrt(u / (1 - u));
-    at.set(rng.normal(), rng.normal(), rng.normal()).projectOnPlane(hero.direction).normalize();
-    at.multiplyScalar(spread).add(hero.direction).normalize();
+    if (hero.shape === 'band') {
+      const angle = rng.range(-Math.PI, Math.PI);
+      const y = hero.tilt * t.bandTilt * Math.sin(angle) + rng.normal(0, hero.size * t.bandWidth);
+      at.set(Math.sin(angle), y, -Math.cos(angle)).normalize();
+    } else {
+      // A Plummer sphere seen from outside, cut off where the sky takes over.
+      const u = rng.float() * 0.96;
+      const spread = wide
+        ? hero.size * t.wallSpread * Math.sqrt(rng.float())
+        : hero.size * t.heroCore * (hero.young ? 1.3 : 1) * Math.sqrt(u / (1 - u));
+      at.set(rng.normal(), rng.normal(), rng.normal()).projectOnPlane(hero.direction).normalize();
+      at.multiplyScalar(spread).add(hero.direction).normalize();
+    }
     star.set([at.x, at.y, at.z, HERO_END - end], i * 4);
-    const faintest = hero.wide ? t.wallFaintest : t.heroFaintest;
-    const flux = Math.min(t.heroBrightest, faintest * (1 - rng.float()) ** (-1 / t.slope));
+    const faintest = wide ? t.wallFaintest : t.heroFaintest;
+    let flux = Math.min(t.heroBrightest, faintest * (1 - rng.float()) ** (-1 / t.slope));
+    if (i - first >= lit) flux = 0;
+    else if (hero.young && i - first < t.youngGiants) flux = rng.range(...t.youngGiantFlux);
     light.set([rng.range(cool, hot), flux, 0], i * 3);
   }
 }
@@ -208,6 +226,7 @@ export class SkyStars {
   private readonly density: IUniform<number> = { value: 1 };
   private readonly progress: IUniform<number> = { value: 0 };
   private readonly field: StarField;
+  private readonly crowd: [start: number, end: number];
 
   constructor(
     private readonly ctx: RenderContext,
@@ -216,6 +235,7 @@ export class SkyStars {
     from?: SkyPlace,
   ) {
     const count = STAR_COUNTS[ctx.quality.tier];
+    this.crowd = [crowdOf(from), 1];
     const { pieces, stars: hero } = placeLook(from, skyPieces(backdrop.seed));
     const clusters = pieces.filter((p) => p.kind === PIECE_KIND.cluster);
     this.field = makeStarField(count, backdrop.seed, clusters);
@@ -250,6 +270,7 @@ export class SkyStars {
 
   /** Shows the stars of the system that the leg leads to. Call it once. */
   headFor(place: SkyPlace): void {
+    this.crowd[1] = crowdOf(place);
     const hero = placeLook(place, []).stars;
     if (!hero) return;
     placeHeroStars(this.field, STAR_COUNTS[this.ctx.quality.tier], hero, 1, place.seed);
@@ -260,10 +281,11 @@ export class SkyStars {
 
   update(progress: number): void {
     this.progress.value = progress;
+    const crowd = this.crowd[0] + (this.crowd[1] - this.crowd[0]) * progress;
     this.pixelScale.value = this.ctx.shared.uResolution.value.y / TUNING.referenceHeight;
     const local = starDensityAt(this.backdrop, progress);
     this.density.value =
-      TUNING.floor + (1 + Number.parseFloat(DEFINES.DENSITY_FADE) - TUNING.floor) * local;
+      crowd * (TUNING.floor + (1 + Number.parseFloat(DEFINES.DENSITY_FADE) - TUNING.floor) * local);
   }
 
   /** A variant of the shader that writes where star i appears into pixel i. For the accuracy check. */

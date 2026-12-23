@@ -47,7 +47,7 @@ describe('kinds of place in the flight sky', () => {
         const { heroAt, pieces } = placeLook(place(kind, seed), skyPieces(seed));
         const at = new Vector3(heroAt.x, heroAt.y, heroAt.z);
         expect(at.length()).toBeCloseTo(1, 6);
-        expect(at.angleTo(AHEAD)).toBeGreaterThan(0.25);
+        expect(at.angleTo(AHEAD)).toBeGreaterThan(0.23);
         expect(at.angleTo(AHEAD)).toBeLessThan(0.65);
         for (const p of pieces) expect(p.direction.angleTo(at)).toBeGreaterThan(heroAt.w + p.size);
       }

@@ -22,7 +22,7 @@ interface Mood {
   glow: number;
   lanes: number;
   /** Point stars added for the subject. */
-  stars?: 'cluster' | 'wall';
+  stars?: 'cluster' | 'wall' | 'band';
   /** Brightness of the empty sky. */
   deep: number;
   /** Angular radius of the subject, rad. */
@@ -32,6 +32,9 @@ interface Mood {
   lift: readonly [number, number];
   /** Flattening of the subject. */
   squash: readonly [number, number];
+  /** Share of the usual point stars, and size of the set pieces. Absent = 1. */
+  crowd?: number;
+  pieceSize?: number;
   /** Set pieces that may share the sky with it. */
   pieces: ReadonlyArray<SkyPiece['kind']>;
 }
@@ -55,10 +58,12 @@ const MOODS: Record<PlaceKind, Mood> = {
   },
   open: {
     hero: 0,
-    clouds: 0.02,
-    glow: 0.09,
+    clouds: 0,
+    glow: 0.05,
     lanes: 1,
-    deep: 0.3,
+    crowd: 0.55,
+    pieceSize: 0.32,
+    deep: 0.22,
     size: NONE,
     side: NONE,
     lift: NONE,
@@ -68,10 +73,11 @@ const MOODS: Record<PlaceKind, Mood> = {
   plane: {
     hero: 1,
     clouds: 0.25,
-    glow: 0.5,
-    lanes: 1.15,
-    deep: 0.6,
-    size: [0.13, 0.17],
+    glow: 0.3,
+    lanes: 1,
+    stars: 'band',
+    deep: 0.45,
+    size: [0.11, 0.15],
     side: NONE,
     lift: NONE,
     squash: ROUND,
@@ -79,10 +85,12 @@ const MOODS: Record<PlaceKind, Mood> = {
   },
   cluster: {
     hero: 2,
-    clouds: 0.14,
+    clouds: 0.08,
     glow: 0.12,
     lanes: 1,
     stars: 'cluster',
+    pieceSize: 0.5,
+    crowd: 0.8,
     deep: 0.4,
     size: [0.2, 0.27],
     side: [0.32, 0.5],
@@ -95,6 +103,7 @@ const MOODS: Record<PlaceKind, Mood> = {
     clouds: 0.06,
     glow: 0.07,
     lanes: 1,
+    crowd: 0.7,
     deep: 0.35,
     size: [0.5, 0.62],
     side: [0.3, 0.45],
@@ -117,22 +126,24 @@ const MOODS: Record<PlaceKind, Mood> = {
   },
   darkCloud: {
     hero: 5,
-    clouds: 0.15,
-    glow: 0.35,
+    clouds: 0.04,
+    glow: 0.1,
     lanes: 0.8,
     stars: 'wall',
-    deep: 0.6,
-    size: [0.42, 0.55],
-    side: [0.28, 0.45],
-    lift: [0.05, 0.2],
-    squash: [1.5, 2.1],
+    deep: 0.5,
+    size: [0.26, 0.34],
+    side: [0.24, 0.42],
+    lift: [0, 0.08],
+    squash: ROUND,
     pieces: [cluster],
   },
   remnant: {
     hero: 6,
-    clouds: 0.15,
+    clouds: 0.08,
     glow: 0.12,
     lanes: 1,
+    pieceSize: 0.5,
+    crowd: 0.8,
     deep: 0.45,
     size: [0.3, 0.42],
     side: [0.36, 0.52],
@@ -154,10 +165,18 @@ export interface PlaceLook {
   heroStars: Vector2;
   pieces: SkyPiece[];
   /** Stars of the subject that are drawn as points: a cluster, or a wide wall of stars. */
-  stars: { direction: Vector3; size: number; young: boolean; wide: boolean } | null;
+  stars: {
+    direction: Vector3;
+    size: number;
+    young: boolean;
+    shape: 'cluster' | 'wall' | 'band';
+    tilt: number;
+  } | null;
 }
 
 export const darkness = (place?: SkyPlace): number => MOODS[place?.kind ?? 'nebula'].deep;
+/** Share of the usual point stars in its sky. */
+export const crowdOf = (place?: SkyPlace): number => MOODS[place?.kind ?? 'nebula'].crowd ?? 1;
 
 /** Where the subject stands and how it looks. Pure: the same place always gives the same sky. */
 export function placeLook(place: SkyPlace | undefined, legPieces: readonly SkyPiece[]): PlaceLook {
@@ -170,28 +189,21 @@ export function placeLook(place: SkyPlace | undefined, legPieces: readonly SkyPi
   const at = new Vector3(flat * Math.sin(angle), y, -flat * Math.cos(angle));
   const size = rng.range(...mood.size);
   const young = rng.chance(0.5);
+  const tilt = rng.range(-0.6, 0.6);
   return {
     mood: new Vector3(mood.clouds, mood.glow, mood.lanes),
     heroAt: new Vector4(at.x, at.y, at.z, Math.max(size, 0.01)),
-    heroLook: new Vector4(
-      mood.hero,
-      rng.range(0, 50),
-      rng.range(-0.6, 0.6),
-      rng.range(...mood.squash),
-    ),
+    heroLook: new Vector4(mood.hero, rng.range(0, 50), tilt, rng.range(...mood.squash)),
     heroStars: new Vector2(young ? 1.7 : 0.5, rng.float()),
     stars: mood.stars
-      ? {
-          direction: at,
-          size,
-          young: young && mood.stars === 'cluster',
-          wide: mood.stars === 'wall',
-        }
+      ? { direction: at, size, young: young && mood.stars === 'cluster', shape: mood.stars, tilt }
       : null,
-    pieces: legPieces.filter(
-      (p) =>
-        mood.pieces.includes(p.kind) &&
-        (mood.hero < 2 || p.direction.angleTo(at) > size + p.size + 0.1),
-    ),
+    pieces: legPieces
+      .map((p) => ({ ...p, size: p.size * (mood.pieceSize ?? 1) }))
+      .filter(
+        (p) =>
+          mood.pieces.includes(p.kind) &&
+          (mood.hero < 2 || p.direction.angleTo(at) > size + p.size + 0.1),
+      ),
   };
 }

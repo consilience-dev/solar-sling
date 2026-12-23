@@ -61,6 +61,8 @@ const MODEL = {
   /** Optical depth of the subject's dust for the point stars, and the share of the galaxy's own. */
   HIDE: '3.0',
   GALAXY_HIDE: '0.12',
+  /** How far the band of a galaxy sky leans. The same as bandTilt in stars.ts. */
+  BAND_TILT: '0.8',
   LANES: '0.85',
   LANE_SCALE: '1.6',
   LANE_STRETCH: '5.0',
