@@ -3,7 +3,7 @@ import type { BalanceConfig } from '@/contracts/balance';
 import type { GalaxyMap, MapNode } from '@/contracts/galaxy';
 import type { RunState } from '@/contracts/run';
 import { cosh } from '@/core/dmath';
-import { legRations } from './legs';
+import { legRations, stageMaxW } from './legs';
 import { isHungerOff } from './stats';
 
 const TUNING = {
@@ -124,7 +124,8 @@ export function closedNodes(
     if (node.layer === map.layers.length - 1) return false;
     const arriving = held - legRations(e.legLy, run.w, map.tauStarYears, run.stats.hungerMul);
     if (arriving <= 0) return true;
-    const w = Math.min(balance.run.maxW, run.w + aceGain(map, node, aceGainOf, balance));
+    const limit = stageMaxW(node.layer, map, balance);
+    const w = Math.min(limit, run.w + aceGain(map, node, aceGainOf, balance));
     return afterStage(run, arriving, run.w, balance) - cheapestLeg(run, map, node.id, w) <= 0;
   });
   return closed.length === routes.length ? [] : closed.map((e) => e.to);
@@ -167,13 +168,14 @@ export function aceMargin(
     [fromNode, [{ w: run.w, snacks, low: Infinity, node: fromNode, prev: null }]],
   ]);
   for (let layer = from.layer; layer < lastLayer; layer++) {
+    const limit = stageMaxW(layer, map, balance);
     for (const id of map.layers[layer]!) {
       const here = partials.get(id);
       if (!here) continue;
       const gain = aceGain(map, nodes.get(id)!, aceGainOf, balance);
       const edges = map.edges.filter((e) => e.from === id);
       for (const p of here) {
-        const w = Math.min(balance.run.maxW, p.w + gain);
+        const w = Math.min(limit, p.w + gain);
         const fed = afterStage(run, p.snacks, p.w, balance);
         for (const edge of edges) {
           const snacks = fed - legRations(edge.legLy, w, map.tauStarYears, hungerMul);

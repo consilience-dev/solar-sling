@@ -21,7 +21,7 @@ import type { SystemSpec } from '@/contracts/system';
 import type { TransitEntry, TransitResult } from '@/contracts/transit';
 import { clamp } from '@/core/dmath';
 import { requirePhase, requireSpec } from './guards';
-import { layerCount, legTable } from './legs';
+import { layerCount, legTable, stageMaxW } from './legs';
 import { withDoggyBag } from './margin';
 import { earnedRapidity, finaleStars, legStars, medalFor, payMedal } from './medals';
 import { openShop } from './offers';
@@ -240,10 +240,17 @@ export function applyCruiseResult(
   run.phase = node.layer === lastLayer ? 'finale' : 'transit';
 }
 
-/** The balance to hand to the Transit and Cruise sims of this run, with its difficulty's hunger rule. */
-export function stageBalance(run: RunState, balance: BalanceConfig): BalanceConfig {
+/**
+ * The balance to hand to the Transit sim of the current system and to the Cruise sim of the leg after it,
+ * with the difficulty's hunger rule and the redline of the layer.
+ */
+export function stageBalance(run: RunState, map: GalaxyMap, balance: BalanceConfig): BalanceConfig {
   const { starve } = balance.difficulty[run.config.difficulty];
-  return { ...balance, hunger: { ...balance.hunger, starveMode: starve } };
+  return {
+    ...balance,
+    hunger: { ...balance.hunger, starveMode: starve },
+    run: { ...balance.run, maxW: stageMaxW(run.layer, map, balance) },
+  };
 }
 
 export function laneChoiceAllowed(run: RunState): boolean {

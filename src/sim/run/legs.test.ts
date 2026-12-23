@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sinh } from '@/core/dmath';
-import { layerCount, legRations, legTable, parW } from './legs';
-import { B } from './test-fixtures';
+import { layerCount, legRations, legTable, parW, stageMaxW } from './legs';
+import { B, makeMap } from './test-fixtures';
 
 describe('par curve and leg table', () => {
   it('counts layers per run length', () => {
@@ -40,6 +40,17 @@ describe('par curve and leg table', () => {
   it('starts a snack run where a full run has five disk legs left', () => {
     expect(legTable(8, B).radiusLy[0]).toBe(legTable(12, B).radiusLy[4]);
     expect(legTable(8, B).radiusLy.slice(5)).toEqual([600, 10, 0]);
+  });
+
+  it('puts the redline at par on leaving plus the allowed lead', () => {
+    const map = makeMap(12);
+    expect(stageMaxW(0, map, B)).toBeCloseTo(0.3 + 2.7 / 11 + 0.6, 12);
+    expect(stageMaxW(5, map, B)).toBeCloseTo(0.3 + (6 * 2.7) / 11 + 0.6, 12);
+    // Par on arrival at the finale is 3.0, so the limit there meets the ship's maximum of 3.6.
+    expect(stageMaxW(10, map, B)).toBeCloseTo(3.6, 12);
+    expect(stageMaxW(11, map, B)).toBe(B.run.maxW);
+    const generous = { ...B, par: { ...B.par, leadCap: 9 } };
+    expect(stageMaxW(0, map, generous)).toBe(B.run.maxW);
   });
 
   it('charges the deficit factors of 07-economy §2', () => {
