@@ -54,6 +54,39 @@ describe('flight display', () => {
     expect(ui.text('.hud-note')).toBe('this leg: 5.0 rations (not enough)');
   });
 
+  it('hides the snack clock and its costs when hunger is off', async () => {
+    await set({ snacks: 0.5, legCostPreview: 5, hungerOff: true });
+    expect(ui.root.querySelector('.hud-supply--snacks')).toBeNull();
+    expect(ui.root.querySelector('.hud-note')).toBeNull();
+    expect(ui.root.querySelector('.hud-supply--fuel')).not.toBeNull();
+  });
+
+  it('shows the medal earned so far, in slingshot view only', async () => {
+    expect(ui.root.querySelector('.hud-medals')).toBeNull();
+    await set({ medalNow: 0 });
+    expect(ui.text('.hud-medal-name')).toBe('No medal yet');
+    await set({ medalNow: 2 });
+    expect(ui.text('.hud-medal-name')).toBe('Silver');
+    expect(ui.root.querySelectorAll('.hud-medal.is-on')).toHaveLength(2);
+    await set({ mode: 'cruise' });
+    expect(ui.root.querySelector('.hud-medals')).toBeNull();
+  });
+
+  it('shows stars once the run counts them', async () => {
+    expect(ui.root.querySelector('.hud-stars')).toBeNull();
+    await set({ stars: 0 });
+    expect(ui.text('.hud-stars')).toContain('0');
+  });
+
+  it('shows the combo only while it multiplies pickups', async () => {
+    await set({ combo: 1 });
+    expect(ui.root.querySelector('.hud-combo')).toBeNull();
+    await set({ combo: 4 });
+    expect(ui.text('.hud-combo')).toBe('×1.75 4 in a row');
+    await set({ combo: 30 });
+    expect(ui.text('.hud-combo')).toBe('×3 30 in a row');
+  });
+
   it('shows the release preview only while tethered', async () => {
     await set({ tethered: true, dwPreview: 0.082 });
     expect(ui.text('.hud-release.is-gain .ui-sr')).toBe('+0.082');

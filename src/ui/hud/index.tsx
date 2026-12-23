@@ -11,6 +11,8 @@ import {
   GainIcon,
   HexNutIcon,
   LossIcon,
+  MedalIcon,
+  MeritStarIcon,
   PauseIcon,
   PlusIcon,
   StarIcon,
@@ -35,7 +37,15 @@ const TUNING = {
   lowSnacks: DEFAULT_BALANCE.hunger.lowThreshold,
   lowFuel: 0.2,
   hot: 0.75,
+  /** The combo badge appears from this many pickups in a row. */
+  minCombo: 2,
+  /** As in the simulation: bonus per further pickup, and the largest multiplier. */
+  comboStep: 0.25,
+  comboMax: 3,
 };
+
+/** Index is the medal in the model. */
+const MEDALS = ['No medal yet', 'Bronze', 'Silver', 'Gold'] as const;
 
 /**
  * One value derived from the HUD model. The app replaces the model every frame, but a component
@@ -102,7 +112,25 @@ function NamesBlock() {
           rings
         </p>
       )}
+      <MedalBar />
     </section>
+  );
+}
+
+/** The medal this system is worth right now. Each one is also a star. */
+function MedalBar() {
+  const medal = useHud((h) => (h.mode === 'transit' ? h.medalNow : undefined)).value;
+  if (medal === undefined) return null;
+  const name = MEDALS[medal] ?? MEDALS[0];
+  return (
+    <p class="hud-medals" role="img" aria-label={`Medal: ${name}`}>
+      {MEDALS.slice(1).map((m, i) => (
+        <span key={m} class={`hud-medal hud-medal--${m.toLowerCase()} ${i < medal ? 'is-on' : ''}`}>
+          <MedalIcon />
+        </span>
+      ))}
+      <span class="hud-medal-name">{name}</span>
+    </p>
   );
 }
 
@@ -253,11 +281,12 @@ function ReleasePreview() {
 /** Cruise: clean flying has paid off. Sits where the release preview does in Transit. */
 function FlowBadge() {
   const active = useHud((h) => h.mode === 'cruise' && h.flow === true).value;
+  const hungry = useHud((h) => !h.hungerOff).value;
   if (!active) return null;
   return (
     <p class="hud-flow">
       <b>FLOW</b>
-      <small>snacks last longer</small>
+      <small>{hungry ? 'snacks last longer' : 'wider pickup reach'}</small>
     </p>
   );
 }
@@ -293,7 +322,21 @@ function DodgeGauge() {
   );
 }
 
-function SuppliesBlock() {
+/** The chain of pickups, and what the next one is multiplied by. */
+function ComboBadge() {
+  const count = useHud((h) => ((h.combo ?? 0) >= TUNING.minCombo ? (h.combo ?? 0) : 0)).value;
+  if (count === 0) return null;
+  const multiplier = Math.min(TUNING.comboMax, 1 + TUNING.comboStep * (count - 1));
+  return (
+    // The key restarts the pop each time the chain grows.
+    <p class="hud-combo" key={count}>
+      <b class="ui-num">×{multiplier}</b> <small>{count} in a row</small>
+    </p>
+  );
+}
+
+/** The snack clock, for runs where the crew gets hungry. */
+function SnackRows() {
   const snacks = useHud((h) => formatRations(h.snacks));
   const low = useHud((h) => h.snacks <= TUNING.lowSnacks).value;
   const snackBar = useHud((h) => {
@@ -305,6 +348,28 @@ function SuppliesBlock() {
     h.legCostPreview === null ? null : `this leg: ${formatRations(h.legCostPreview)} rations`,
   ).value;
   const short = useHud((h) => h.legCostPreview !== null && h.legCostPreview > h.snacks).value;
+  return (
+    <>
+      <div class={`hud-supply hud-supply--snacks ${low ? 'is-low' : ''}`}>
+        <BurgerIcon />
+        <div class="hud-bar hud-bar--snacks" style={snackBar} />
+        <span class="ui-num hud-supply-value">{snacks}</span>
+        <span class="ui-sr">rations</span>
+      </div>
+      {(low || legCost) && (
+        <p class={`hud-note ${low || short ? 'is-low' : ''}`}>
+          {low && <b>Snacks low</b>}
+          {low && legCost && ' · '}
+          {legCost}
+          {short && ' (not enough)'}
+        </p>
+      )}
+    </>
+  );
+}
+
+function SuppliesBlock() {
+  const hungry = useHud((h) => !h.hungerOff).value;
   const fuel = useHud((h) => formatInt(h.fuel));
   const fuelBar = useHud((h) => `--fill: ${percent(fraction(h.fuel, h.maxFuel))}`);
   const lowFuel = useHud((h) => fraction(h.fuel, h.maxFuel) <= TUNING.lowFuel).value;
@@ -314,21 +379,9 @@ function SuppliesBlock() {
     <section class="hud-supplies" aria-label="Supplies">
       <ReleasePreview />
       <FlowBadge />
+      <ComboBadge />
       <div class="hud-block hud-supply-rows">
-        <div class={`hud-supply hud-supply--snacks ${low ? 'is-low' : ''}`}>
-          <BurgerIcon />
-          <div class="hud-bar hud-bar--snacks" style={snackBar} />
-          <span class="ui-num hud-supply-value">{snacks}</span>
-          <span class="ui-sr">rations</span>
-        </div>
-        {(low || legCost) && (
-          <p class={`hud-note ${low || short ? 'is-low' : ''}`}>
-            {low && <b>Snacks low</b>}
-            {low && legCost && ' · '}
-            {legCost}
-            {short && ' (not enough)'}
-          </p>
-        )}
+        {hungry && <SnackRows />}
         <div class={`hud-supply hud-supply--fuel ${lowFuel ? 'is-low' : ''}`}>
           <DropletIcon />
           <div class="hud-bar hud-bar--fuel" style={fuelBar} />
@@ -352,6 +405,7 @@ function SuppliesBlock() {
 function CargoBlock() {
   const scrap = useHud((h) => formatInt(h.scrap));
   const exotic = useHud((h) => formatInt(h.exotic));
+  const stars = useHud((h) => (h.stars === undefined ? null : formatInt(h.stars)));
   return (
     <section class="hud-block hud-cargo" aria-label="Cargo">
       <p class="hud-scrap">
@@ -364,6 +418,13 @@ function CargoBlock() {
         <span class="ui-num">{exotic}</span>
         <span class="hud-label">exotic</span>
       </p>
+      {stars.value !== null && (
+        <p class="hud-stars">
+          <MeritStarIcon />
+          <span class="ui-num">{stars}</span>
+          <span class="hud-label">stars</span>
+        </p>
+      )}
     </section>
   );
 }

@@ -175,6 +175,35 @@
   border-color: var(--c-anchor);
 }
 
+/* Medals: dim until earned. */
+.hud-medals {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-1);
+  margin-top: var(--s-1);
+  font-weight: 600;
+}
+.hud-medal {
+  color: rgba(200, 200, 230, 0.32);
+  font-size: var(--fs-20);
+}
+.hud-medal.is-on {
+  animation: hud-snap var(--t-med) ease-out;
+}
+.hud-medal--bronze.is-on {
+  color: #f09a5b;
+}
+.hud-medal--silver.is-on {
+  color: #dfe8f5;
+}
+.hud-medal--gold.is-on {
+  color: #ffd257;
+}
+.hud-medal-name {
+  margin-left: var(--s-1);
+}
+
 /* Journey */
 .hud-journey {
   grid-area: journey;
@@ -482,6 +511,22 @@
   font-weight: 600;
 }
 
+/* Combo: grows with every pickup in the window. */
+.hud-combo {
+  padding: 0 var(--s-4);
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  box-shadow: inset 0 0 0 max(1px, calc(1.5 * var(--u))) #ffb35c;
+  color: #ffb35c;
+  animation: hud-snap var(--t-med) ease-out;
+}
+.hud-combo b {
+  font-size: var(--fs-28);
+}
+.hud .hud-combo small {
+  font-size: var(--fs-12);
+}
+
 /* Cargo */
 .hud-cargo {
   grid-area: cargo;
@@ -502,6 +547,9 @@
 }
 .hud .hud-cargo .hud-exotic .ui-icon {
   color: var(--c-exotic);
+}
+.hud .hud-cargo .hud-stars .ui-icon {
+  color: #ffd257;
 }
 
 /* Phones held upright: two columns, clocks and small print go. */
@@ -538,6 +586,7 @@
     align-items: stretch;
   }
   .hud-release,
+  .hud-combo,
   .hud-flow {
     align-self: center;
   }
