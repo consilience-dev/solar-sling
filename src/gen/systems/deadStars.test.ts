@@ -6,8 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { CODEX } from '@/content';
 import type { SystemSpec } from '@/contracts/system';
 import { hypot, wrapPi } from '@/core';
+import { transitSim } from '@/sim/transit';
 import { passThroughLane } from './checks';
 import { ARCHETYPES, systemProblems } from './index';
+import { parEntryW } from './kit';
 import { fairness, samples } from './testing-g5';
 
 const IDS = ['pulsar', 'blackHole', 'xrayBinary', 'supernovaRemnant'] as const;
@@ -88,3 +90,24 @@ describe.each(IDS)('%s', (id) => {
 });
 
 it('wraps angles for the hazard checks', () => expect(wrapPi(7)).toBeLessThan(Math.PI));
+
+/** The arrival chart suggests the centre lane, so its beams must not come as a surprise. */
+describe.each(['pulsar', 'supernovaRemnant'] as const)('%s: the beams', (id) => {
+  it('miss a ship that does nothing in the centre lane at par', () => {
+    for (const { spec, p, seed } of samples(id, 60)) {
+      if (!spec.hazards.some((h) => h.kind === 'beam')) continue;
+      const s = transitSim.create(
+        { ...spec, pickups: [] },
+        { lane: 1, w: parEntryW(p) },
+        p.balance.ship,
+        { ...p.balance.run.start },
+        p.balance,
+      );
+      while (!s.outcome) {
+        transitSim.step(s, { anchor: false, steer: 0, boost: false });
+        const beams = s.events.filter((e) => e.type === 'damage' && e.cause === 'beam');
+        expect(beams, `seed ${seed}, t ${s.t}`).toEqual([]);
+      }
+    }
+  });
+});

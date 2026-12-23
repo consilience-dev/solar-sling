@@ -46,6 +46,10 @@ export class PaintedFloor {
     this.quad = new ScreenQuad('painted-floor', floorFrag, uniforms(), order);
   }
 
+  get object(): Object3D {
+    return this.quad.object;
+  }
+
   /** Call right after the stage was drawn for its own camera. From here on the plane replaces the backdrop. */
   begin(scene: Scene, ctx: RenderContext): void {
     const backdrop = scene.getObjectByName('backdrop') as Group | undefined;

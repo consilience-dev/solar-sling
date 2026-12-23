@@ -277,3 +277,15 @@ describe('The reel', () => {
     expect(transit(s).reel).toBe(-1);
   });
 });
+
+it('uses up every kind of press that hurries a camera move, so that none acts on the next stage', () => {
+  const s = new InputState();
+  s.secondaryButton(true);
+  s.secondaryButton(false);
+  s.secondFinger();
+  s.doubleTap(1);
+  expect(s.takeSkip()).toBe(true);
+  expect(s.takeSkip()).toBe(false);
+  expect(transit(s).boost).toBe(false);
+  expect(cruise(s).dodge).toBe(false);
+});
