@@ -53,6 +53,11 @@ export interface Ship {
   keelOpen: number;
   /** The pilot holds the keel folded. */
   drifting: boolean;
+  /** The sling is out: where its anchor is, how long the line is by now, and how hard it pulls, cu/s². */
+  isSlung: boolean;
+  anchor: Dir;
+  slingLength: number;
+  slingForce: number;
   /** Seconds left of a stall, 0 when there is none. The hang itself begins `stallDelay` after the press. */
   stall: number;
   /** Counts for the results. */
@@ -68,6 +73,10 @@ export interface Ship {
   driftSeconds: number;
   /** How often the charge came back: from a rock passed belly first, from a speed gate, by distance flown. */
   distanceResets: number;
+  /** Throws of the sling, and the seconds and the fuel that they took. */
+  slings: number;
+  slingSeconds: number;
+  slingFuel: number;
   /** Close passes that gave nothing back because the underside was turned away. */
   boosts: number;
   fuelBurned: number;
@@ -94,15 +103,27 @@ export interface Ship {
   hangV: Dir;
   /** How the gas round the ship moves, cu/s, as the world says. A stall works against it. At rest it is all zero. */
   gas: Dir;
+  /** The same at the anchor of the sling. */
+  anchorGas: Dir;
+  /** Where the ship is bound for, if a game says so: the sling is thrown to that side when the nose leans to none. */
+  goal: Readonly<Point> | null;
+  slingWasDown: boolean;
+  /** Seconds until the sling can be thrown again. */
+  slingWait: number;
 }
 
 /** What the ship itself does. `dodgeReady`: the charge came back by distance flown. `empty`: the fuel is gone.
+ * `sling`: its anchor holds, at that place. `slingEnd`: it is in again. `slingNo`: a press that threw nothing, as the
+ * last one is only just in, the ship is too slow, or the tank is empty and the ship too fast for what is left.
  * `glide`: it has glided for `glideSeconds`. `bounce`: its field threw it back. */
 export type ShipEvent =
   | { type: 'boost'; x: number; y: number; z: number }
   | { type: 'dodge'; x: number; y: number; z: number; removed: number }
   | { type: 'stall'; x: number; y: number; z: number }
   | { type: 'glide' | 'bounce'; surface: number; x: number; y: number; z: number }
+  | { type: 'sling'; x: number; y: number; z: number }
+  | { type: 'slingEnd'; cause: 'release' | 'dry' | 'parted' | 'hit' | 'dodge' }
+  | { type: 'slingNo'; why: 'wait' | 'slow' | 'dry' }
   | { type: 'dodgeEmpty' }
   | { type: 'dodgeReady' }
   | { type: 'empty' };
@@ -151,6 +172,8 @@ export interface ShipInput {
   brake?: boolean;
   /** Held: folds the keel, so that the ship keeps its velocity wherever the nose points. */
   drift?: boolean;
+  /** Pressed and held: throws the anchor of the sling out to the side, and swings round it until it is let go. */
+  sling?: boolean;
   /** Pressed: spends a charge on a shove along the push direction, or ahead when nothing is held. */
   boost: boolean;
   /** Pressed: spends the charge on a dodge the held way, or on a stall with no way held. */
@@ -236,6 +259,8 @@ export interface ShipTuning {
   fieldReach: number;
   fieldCone: number;
   fieldForce: number;
+  /** Pressed in by more than four fifths it stiffens, up to so much where the hull touches, cu/s². */
+  fieldMost: number;
   /**
    * A ship that comes in slower than `fieldSoft`, cu/s, glides. Up to `fieldHard` it bounces off, with `fieldBounce`
    * of that speed. Faster than that it goes through the field.
@@ -246,6 +271,21 @@ export interface ShipTuning {
   /** The share of its speed that a glide costs, per second, and how long one lasts before it counts, s. */
   glideDrag: number;
   glideSeconds: number;
+  /**
+   * The sling: its anchor is thrown so many cu to the side, by a ship that is at least `slingLeast` fast in its gas. The
+   * nose has to lean more than `slingLean` degrees off the way to choose the side. A `slingPull` of 0 is a ship without
+   * one. The line is the same field as under the belly, so it pulls no harder than `fieldMost`, cu/s².
+   */
+  slingReach: number;
+  slingLeast: number;
+  slingLean: number;
+  slingPull: number;
+  /** It parts at so many times its length. It burns one fuel a second for so much pull. Without fuel it holds this. */
+  slingParts: number;
+  slingBurn: number;
+  slingDry: number;
+  /** Seconds from its end to the next throw. */
+  slingWait: number;
   /** For so many seconds after the press the field lies round the hull, and small rocks burst on it. */
   dodgeSafeSeconds: number;
   /** A stall lasts so many seconds from the press, and only waits for the first `stallDelay` of them. */

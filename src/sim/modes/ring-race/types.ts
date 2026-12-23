@@ -1,4 +1,4 @@
-import type { ShipTuning } from '../../flight/index';
+import type { ShipEvent, ShipTuning } from '../../flight/index';
 import type { MapTuning, Target, Visitor, WorldMap } from '../../map/index';
 
 /**
@@ -60,6 +60,9 @@ type HandState =
   | 'dodgeSafe'
   | 'boostWasDown'
   | 'hangV'
+  | 'anchorGas'
+  | 'goal'
+  | 'slingWasDown'
   | 'landing'
   | 'landed'
   | 'landedAt'
@@ -73,6 +76,8 @@ export interface Race extends RaceState, Pick<Visitor, HandState> {
   events: RaceEvent[];
 }
 
+type SlingEvent<Type> = Extract<ShipEvent, { type: Type }>;
+
 export interface RaceEvent {
   /**
    * `break`: a rock burst on the field of a dodge, unlike a `hit`.
@@ -81,6 +86,7 @@ export interface RaceEvent {
    * `skim`: a rock was passed close by, belly first. `skimBoost`: that gave a boost, as the charge was there.
    * `chainGrow`: a second ring or a later one of a chain, `chainBreak`: such a chain ran out of time.
    * `nearMiss`: a rock was passed close by with the underside turned away.
+   * `sling`: its anchor holds, there. `slingEnd`: it is in again. `slingNo`: a press threw nothing.
    * `glide`: the ship has landed on its field and glides on a surface. `bounce`: the field threw it back.
    * `mistIn`, `mistOut`: the ship entered or left the mist.
    */
@@ -95,6 +101,9 @@ export interface RaceEvent {
     | 'boost'
     | 'dodge'
     | 'stall'
+    | 'sling'
+    | 'slingEnd'
+    | 'slingNo'
     | 'glide'
     | 'bounce'
     | 'dodgeEmpty'
@@ -122,8 +131,10 @@ export interface RaceEvent {
   gain?: number;
   /** For the events of a chain: its rings. */
   chain?: number;
-  /** For a flip reset: what gave the charge back. */
-  cause?: 'gate' | 'skim' | 'glide' | 'break';
+  /** For a flip reset: what gave the charge back. For the end of a sling: what ended it. */
+  cause?: 'gate' | 'skim' | 'glide' | 'break' | SlingEvent<'slingEnd'>['cause'];
+  /** For a sling that was not thrown. */
+  why?: SlingEvent<'slingNo'>['why'];
 }
 
 export interface RaceTuning extends ShipTuning, MapTuning {

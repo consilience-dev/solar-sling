@@ -24,7 +24,7 @@ const HANDS_OFF: Omit<ShipInput, 'engine'> = {
 };
 
 /**
- * Where the ship goes from here with hands off but for a held drift, by the rules it flies by, one place after the other, so that the work
+ * Where the ship goes from here with hands off but for a held drift, and so with the sling let go, by the rules it flies by, one place after the other, so that the work
  * can be spread over several frames. It begins at the ship as it is at the first `next` and ends after `seconds`, or
  * where the ship runs into something or reaches the destination. The ship is not touched.
  */
@@ -38,6 +38,8 @@ export function* flyAhead(s: Readonly<Visitor>, seconds: number): Generator<Path
     keel: [...s.keel],
     hangV: [...s.hangV],
     gas: [...s.gas],
+    anchor: [...s.anchor],
+    anchorGas: [...s.anchorGas],
     wispTaken: s.wispTaken.slice(),
     orbTaken: s.orbTaken.slice(),
     gateTaken: s.gateTaken.slice(),

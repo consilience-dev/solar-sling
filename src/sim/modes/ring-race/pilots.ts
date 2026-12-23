@@ -1,6 +1,7 @@
 import { lerp, PI } from '@/core/dmath';
 import { type Dir, dodged, type ShipInput, STEP_SECONDS } from '../../flight/index';
 import { addPull, rockAt } from '../../map/index';
+import { nextRing } from './step';
 import type { Race, Ring } from './types';
 
 /** Test pilots. They measure whether a course is dangerous to a careless pilot and fair to a good one. */
@@ -69,6 +70,13 @@ const TUNING = {
   aceThrift: 0.35,
   aceWorry: 1.5,
   aceLoyalty: 10,
+  /**
+   * Slower than `slowest` for so many seconds it is stuck behind a rock, as going round costs it more than waiting. Then
+   * for so many seconds being off the way to the ring matters only this much.
+   */
+  acePatience: 2,
+  aceDetour: 3,
+  aceDetourGate: 0.3,
   aceWisp: 25,
   aceBoostPrice: 30,
   /** The one charge is worth keeping for when it matters. */
@@ -127,11 +135,6 @@ const cross = (a: Readonly<Dir>, b: Readonly<Dir>): Dir => [
 ];
 export const at = (p: { x: number; y: number; z: number }): Dir => [p.x, p.y, p.z];
 export const velocity = (s: Race): Dir => [s.vx, s.vy, s.vz];
-
-/** The first ring of the course that is not taken yet, bonus rings aside, or the destination. */
-function nextRing(s: Race): Ring {
-  return s.leg.gates.find((g, i) => !g.isBonus && s.gateTaken[i] === 0) ?? s.leg.destination;
-}
 
 /** Never touches the controls: where the course itself takes a ship. */
 export function handsOffPilot(): Pilot {
@@ -218,11 +221,19 @@ export function carefulPilot({ dodges = true, cruise = TUNING.cruise } = {}): Pi
 function plannedPilot(dodges: boolean, cruise: () => number, boosts: boolean): Pilot {
   let wait = 0;
   let goal: Dir | null = null;
+  let waited = 0;
+  let detour = 0;
   return (s) => {
     wait -= STEP_SECONDS;
+    detour -= STEP_SECONDS;
+    waited = length(velocity(s)) < TUNING.slowest ? waited + STEP_SECONDS : 0;
+    if (waited > TUNING.acePatience) {
+      waited = 0;
+      detour = TUNING.aceDetour;
+    }
     if (goal === null || wait <= 0) {
       wait = TUNING.acePlan;
-      const next = plan(s, goal ?? velocity(s), dodges, cruise(), boosts);
+      const next = plan(s, goal ?? velocity(s), dodges, cruise(), boosts, detour > 0);
       goal = next.goal;
       if (next.means === 'boost') return { ...idle(), boost: true };
       if (next.stick) return { ...idle(), dodge: true, ...next.stick };
@@ -327,6 +338,7 @@ function plan(
   dodges: boolean,
   cruise: number,
   boosts: boolean,
+  isStuck: boolean,
 ): { goal: Dir; means: Means; stick: Stick | null } {
   const now = velocity(s);
   const here = at(s);
@@ -338,7 +350,8 @@ function plan(
   const thirst = 1 - s.fuel / s.tuning.maxFuel;
   const thrift = TUNING.aceThrift * (1 + TUNING.aceWorry * thirst * thirst);
   // Being off the way to the ring matters more the nearer it is.
-  const weight = Math.min(TUNING.aceGateMost, TUNING.aceGateSoon / time);
+  const most = isStuck ? TUNING.aceDetourGate : TUNING.aceGateMost;
+  const weight = Math.min(most, TUNING.aceGateSoon / time);
   let best = goal;
   let means: Means = 'thrust';
   let stick: Stick | null = null;

@@ -4,6 +4,7 @@ import {
   addFuel,
   createShip,
   type Dir,
+  endSling,
   type Ground,
   moveShip,
   type Point,
@@ -12,6 +13,7 @@ import {
   type ShipEvent,
   type ShipInput,
   STEP_SECONDS,
+  setAnchorGas,
   setGas,
   shoveShip,
   steerShip,
@@ -136,6 +138,10 @@ function current(past: number, outward: number, dt: number): number {
 function drift(s: Visitor, dt: number, tell: Tell<ShipEvent | MapEvent>): void {
   const { mist, pulls, surfaces } = s.leg;
   if (mist) soak(s, mist, dt, tell);
+  if (mist && s.isSlung) {
+    const [x, y, z] = s.anchor;
+    setAnchorGas(s, flowOf(gasAt(mist, { x, y, z })));
+  }
   if (pulls) {
     const force: Dir = [0, 0, 0];
     for (const pull of pulls) addPull(pull, s, force);
@@ -155,14 +161,19 @@ function soak(s: Visitor, mist: readonly Mist[], dt: number, tell: Tell<MapEvent
     tell({ type: wasIn ? 'mistOut' : 'mistIn', x: s.x, y: s.y, z: s.z });
   }
   if (!gas) {
-    setGas(s, [0, 0, 0]);
+    setGas(s, flowOf(null));
     return;
   }
-  // Where it thins out the ship is ever more in the gas of the stream, which rests.
-  const { flow, thick } = gas;
-  setGas(s, [flow[0] * thick, flow[1] * thick, flow[2] * thick]);
+  setGas(s, flowOf(gas));
   pushShip(s, (v) => dragToward(v, gas, dt));
   addFuel(s, gas.fuel * gas.thick * dt);
+}
+
+/** Where the mist thins out there is ever more of the gas of the stream, which rests. */
+function flowOf(gas: ReturnType<typeof gasAt>): Dir {
+  if (!gas) return [0, 0, 0];
+  const { flow, thick } = gas;
+  return [flow[0] * thick, flow[1] * thick, flow[2] * thick];
 }
 
 /** Where a rock is at a time. `out` is filled and returned. */
@@ -184,7 +195,12 @@ const was: Dir = [0, 0, 0];
 const is: Dir = [0, 0, 0];
 
 /** Swept over the step and relative to each rock, so nothing passes through anything. */
-function touchRocks(s: Visitor, [px, py, pz]: Dir, before: number, tell: Tell<MapEvent>): void {
+function touchRocks(
+  s: Visitor,
+  [px, py, pz]: Dir,
+  before: number,
+  tell: Tell<ShipEvent | MapEvent>,
+): void {
   const { rocks } = s.leg;
   const { skimMargin, skimSpeed } = s.tuning;
   const slowest = skimSpeed * (s.t - before);
@@ -256,7 +272,7 @@ function touch(
   x: number,
   y: number,
   z: number,
-  tell: Tell<MapEvent>,
+  tell: Tell<ShipEvent | MapEvent>,
 ): void {
   const rock = s.leg.rocks[index]!;
   if (s.dodgeSafe > 0 && rock.shove === undefined && rock.radius <= s.tuning.breakRadius) {
@@ -274,7 +290,7 @@ function touch(
     const surface = { x: rx + way[0] * reach, y: ry + way[1] * reach, z: rz + way[2] * reach };
     throwShip(s, surface, way, rock.shove);
   }
-  if (!strike(s)) return;
+  if (!strike(s, tell)) return;
   if (rock.shove === undefined) {
     s.rockHit[index] = 1;
     const { hitShove } = s.tuning;
@@ -284,9 +300,10 @@ function touch(
 }
 
 /** False while the ship is safe from harm. Afterwards it is so for a while. */
-function strike(s: Visitor): boolean {
+function strike(s: Visitor, tell: Tell<ShipEvent | MapEvent>): boolean {
   if (s.invuln > 0) return false;
   s.invuln = s.tuning.invulnSeconds;
+  endSling(s, 'hit', tell);
   return true;
 }
 
@@ -304,7 +321,7 @@ function groundUnder(s: Visitor, surfaces: readonly Surface[]): Ground | null {
 }
 
 /** A surface stops a ship from either side, swept over the step, and does not give way. */
-function touchSurfaces(s: Visitor, [x, y, z]: Dir, tell: Tell<MapEvent>): void {
+function touchSurfaces(s: Visitor, [x, y, z]: Dir, tell: Tell<ShipEvent | MapEvent>): void {
   const { radius, hitShove } = s.tuning;
   s.leg.surfaces?.forEach((hull, surface) => {
     const before = spotOn(hull, { x, y, z });
@@ -330,7 +347,7 @@ function touchSurfaces(s: Visitor, [x, y, z]: Dir, tell: Tell<MapEvent>): void {
       z: met.z + way[2] * out,
     };
     throwShip(s, place, way, hitShove);
-    if (strike(s)) tell({ type: 'crash', surface, x: s.x, y: s.y, z: s.z });
+    if (strike(s, tell)) tell({ type: 'crash', surface, x: s.x, y: s.y, z: s.z });
   });
 }
 

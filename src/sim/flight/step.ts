@@ -1,4 +1,5 @@
 import { atan2, clamp, cos, exp, hypot, lerp, pow, sin } from '@/core/dmath';
+import { endSling, holdSling, swing } from './sling';
 import type { Dir, Ship, ShipEvent, ShipInput, ShipTuning, Tell } from './types';
 
 /** The step that the ship is tuned for. */
@@ -48,11 +49,20 @@ export const SHIP_TUNING: Readonly<ShipTuning> = {
   fieldReach: 30,
   fieldCone: 30,
   fieldForce: 360,
+  fieldMost: 1000,
   fieldSoft: 40,
   fieldHard: 90,
   fieldBounce: 0.8,
   glideDrag: 0.02,
   glideSeconds: 0.3,
+  slingReach: 120,
+  slingLeast: 30,
+  slingLean: 5,
+  slingPull: 1000,
+  slingParts: 2,
+  slingBurn: 120,
+  slingDry: 250,
+  slingWait: 0.3,
   dodgeSafeSeconds: 0.3,
   moveSeconds: 0.65,
   stallDelay: 0.15,
@@ -118,6 +128,14 @@ export function createShip(tuning: ShipTuning = { ...SHIP_TUNING }): Ship {
     keelOpen: 1,
     drifting: false,
     keelWait: 0,
+    isSlung: false,
+    anchor: [0, 0, 0],
+    slingLength: 0,
+    slingForce: 0,
+    anchorGas: [0, 0, 0],
+    goal: null,
+    slingWasDown: false,
+    slingWait: 0,
     stall: 0,
     dodgeWasDown: false,
     dodgeSafe: 0,
@@ -138,6 +156,9 @@ export function createShip(tuning: ShipTuning = { ...SHIP_TUNING }): Ship {
     scrubbed: 0,
     driftSeconds: 0,
     distanceResets: 0,
+    slings: 0,
+    slingSeconds: 0,
+    slingFuel: 0,
     boosts: 0,
     fuelBurned: 0,
     isDry: tuning.startFuel <= 0,
@@ -168,6 +189,7 @@ export function steerShip(s: Ship, input: ShipInput, tell: Tell<ShipEvent>, dt: 
   reverse(s, input, dt, tell);
   if (s.tuning.slipAssist && s.thrusting && s.engine === 'rocket') gripSlide(s, dt, tell);
   brake(s, input, dt, tell);
+  holdSling(s, input, tell);
   dodge(s, input, tell);
   hang(s, dt);
   if (!s.thrusting) stabilise(s, dt);
@@ -177,6 +199,7 @@ export function steerShip(s: Ship, input: ShipInput, tell: Tell<ShipEvent>, dt: 
 /** The second half: it goes where its velocity takes it. */
 export function moveShip(s: Ship, tell: Tell<ShipEvent>, dt: number): void {
   holdCeiling(s);
+  swing(s, tell, dt);
   s.x += s.vx * dt;
   s.y += s.vy * dt;
   s.z += s.vz * dt;
@@ -423,6 +446,8 @@ function dodge(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
     return;
   }
   s.dodgeReady = 0;
+  // The field is wanted elsewhere.
+  endSling(s, 'dodge', tell);
   const way = dodgeWay(s, input);
   if (way === null) {
     s.stall = moveSeconds;
@@ -513,7 +538,7 @@ function hang(s: Ship, dt: number): void {
 
 /**
  * The keel: the gas takes away what the ship has of speed across its nose, and leaves the rest alone. The field is
- * folded while it is the anchor of a stall or lies on a surface, and in the gravity drive, which has no nose to follow.
+ * folded while it is the anchor of a stall or of the sling, or lies on a surface, and in the gravity drive, which has no nose to follow.
  */
 function bite(
   s: Ship,
@@ -525,7 +550,7 @@ function bite(
   s.keel.fill(0);
   s.drifting = drift;
   if (drift) s.driftSeconds += dt;
-  const isHeld = s.landing === 'glide' || s.landing === 'bounce' || s.stall > 0;
+  const isHeld = s.landing === 'glide' || s.landing === 'bounce' || s.stall > 0 || s.isSlung;
   const isFolded = drift || isHeld || s.keelWait > 0 || engine === 'drive';
   s.keelWait = Math.max(0, s.keelWait - dt);
   s.keelOpen = isFolded ? 0 : Math.min(1, s.keelOpen + dt / keelOpens);
