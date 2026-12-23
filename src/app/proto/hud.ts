@@ -772,6 +772,9 @@ export class Hud {
         this.roofChoice('Ring camera: up follows', 'ringRoof'),
         this.roofChoice('Free camera: up follows', 'freeRoof'),
         ...forCamera,
+        this.tick('A big world becomes down', this.settings.worldIsDown, (worldIsDown) =>
+          this.change({ worldIsDown }),
+        ),
         this.tick('The stream rushes by at the edge', this.settings.edgeRush, (edgeRush) =>
           this.change({ edgeRush }),
         ),

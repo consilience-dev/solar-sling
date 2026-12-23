@@ -39,6 +39,8 @@ export interface FlightView {
   setRoofRules(rules: Readonly<Record<CameraMode, UpRule>>): void;
   setFreeLooks(looks: FreeLooks): void;
   setEdgeRush(on: boolean): void;
+  /** Near a big world the view's down turns toward it. */
+  setWorldIsDown(on: boolean): void;
   setPicture(picture: Picture): void;
   /** The camera's right and up in leg axes, so that the held direction can follow what is seen. */
   cameraRight(): Readonly<momentum.Dir>;

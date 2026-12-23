@@ -354,6 +354,7 @@ class Page {
     view.setRoofRules({ ring: settings.ringRoof, free: settings.freeRoof });
     view.setFreeLooks(settings.freeLooks);
     view.setEdgeRush(settings.edgeRush);
+    view.setWorldIsDown(settings.worldIsDown);
   }
 
   /** The camera button: the ring ahead, or free. */
