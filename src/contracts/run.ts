@@ -140,6 +140,8 @@ export interface RunState {
   res: Resources;
   upgrades: Record<UpgradeId, number>;
   perks: PerkId[];
+  /** Once-per-run perks already spent (e.g. 'leftovers'). */
+  usedPerks: PerkId[];
   stats: ShipStats;
   /** Elapsed ship proper time, years. */
   shipYears: number;
