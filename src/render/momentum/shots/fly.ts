@@ -34,8 +34,8 @@ export interface Take {
   /** Changes the state just before the picture, for flights that the model cannot do yet. */
   pose?: (s: FlightState) => void;
   fuel?: number;
-  /** Stop this long after the first event of this kind instead, or before it if negative. */
-  after?: { type: FlightEvent['type']; seconds: number };
+  /** Stop this long after the first event of this kind instead, or the `nth`, or before it if negative. */
+  after?: { type: FlightEvent['type']; seconds: number; nth?: number };
 }
 
 const IDLE: Input = {
@@ -62,6 +62,7 @@ function fly(take: Take) {
   });
   let end = take.seconds ?? LONGEST;
   let seen = false;
+  let count = 0;
   while (s.seconds < end && s.outcome === null) {
     let prev = freeze();
     const events: FlightEvent[] = [];
@@ -70,7 +71,8 @@ function fly(take: Take) {
       momentum.stepFlight(s, take.pilot?.(s) ?? { ...IDLE, ...take.hands?.(s.seconds) }, DT);
       events.push(...s.events.map((e) => ({ ...e })));
     }
-    if (take.after && !seen && events.some((e) => e.type === take.after?.type)) {
+    count += events.filter((e) => e.type === take.after?.type).length;
+    if (take.after && !seen && count >= (take.after.nth ?? 1)) {
       seen = true;
       end = s.seconds + take.after.seconds;
     }
