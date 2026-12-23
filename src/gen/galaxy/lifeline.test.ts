@@ -240,8 +240,6 @@ describe('applyLifeline', () => {
     expect(before.nodeId).toBeNull();
   });
 
-<<<<<<< HEAD
-=======
   it('takes off a tow the crew already owes, once the system is flown', () => {
     const outcome = (snacks: number, exitBearing: number, flown: boolean) => {
       const map = quietMap();
@@ -259,7 +257,6 @@ describe('applyLifeline', () => {
     expect(outcome(1.6, bad, false)).toEqual(outcome(1.6, 0, false));
   });
 
->>>>>>> origin/main
   it('has nothing to convert when only Sgr A* is left', () => {
     const map = quietMap();
     const run = runAt(map, map.layers[10]![0]!, { w: 0.3, snacks: 0.1, flown: true });
