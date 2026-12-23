@@ -49,6 +49,7 @@ const STICK: Cap = { name: 'left stick', codes: [] };
 
 const THRUST = 'thrust along the nose, burns fuel';
 const DRIVE_THRUST = 'push straight ahead';
+const REVERSE = 'push back along the nose, half as hard';
 const BOOST = 'boost: one hard kick';
 const DODGE = 'dodge a held way, or stall';
 const DRIFT = 'hold to slide free';
@@ -75,6 +76,7 @@ function keyboardRows({ engine, keys, invertPitch, keel }: Readonly<Settings>): 
     [caps('left', 'right'), 'nose left and right'],
     [caps('rollLeft', 'rollRight'), 'roll'],
     [caps('thrust'), THRUST],
+    [caps('reverse'), REVERSE],
     ...kicks,
   ];
 }
@@ -98,6 +100,7 @@ function padRows(
     [caps('rollLeft', 'rollRight'), 'air roll left and right'],
     [caps('rollStick'), 'hold to roll with the stick'],
     [caps('thrust'), THRUST],
+    [caps('reverse'), REVERSE],
     ...kicks,
   ];
 }
@@ -111,6 +114,7 @@ const KEY_LABELS: ReadonlyArray<readonly [KeyAction, string]> = [
   ['rollLeft', 'Roll left'],
   ['rollRight', 'Roll right'],
   ['thrust', 'Thrust'],
+  ['reverse', 'Reverse thruster'],
   ['boost', 'Boost'],
   ['dodge', 'Dodge'],
   ['drift', 'Drift, held'],
@@ -118,6 +122,7 @@ const KEY_LABELS: ReadonlyArray<readonly [KeyAction, string]> = [
 
 const PAD_LABELS: ReadonlyArray<readonly [PadAction, string]> = [
   ['thrust', 'Thrust'],
+  ['reverse', 'Reverse thruster'],
   ['boost', 'Boost'],
   ['dodge', 'Dodge'],
   ['drift', 'Drift, held'],

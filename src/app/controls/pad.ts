@@ -70,6 +70,7 @@ export function addPad(
   }
   out.y = clampUnit(out.y + y);
   for (const b of bound.thrust) out.thrust = Math.max(out.thrust, pulls.get(b) ?? 0);
+  for (const b of bound.reverse) out.reverse = Math.max(out.reverse, pulls.get(b) ?? 0);
   out.boost ||= held(bound.boost);
   out.dodge ||= held(bound.dodge);
   out.drift ||= held(bound.drift);

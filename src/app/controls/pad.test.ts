@@ -96,9 +96,15 @@ describe('buttons', () => {
     expect(held({ trigger: 0.3, down: [1] }).thrust).toBe(1);
   });
 
-  it('thrust on the right trigger or B, boost on the left trigger, dodge on A', () => {
+  it('thrust on the right trigger or B, push back on the left, dodge on A, kick with the right stick', () => {
     expect(held({ down: [1] })).toMatchObject({ thrust: 1, boost: false });
-    expect(held({ down: [6, 0] })).toMatchObject({ thrust: 0, boost: true, dodge: true });
+    expect(held({ down: [6, 0] })).toMatchObject({
+      thrust: 0,
+      reverse: 1,
+      dodge: true,
+      boost: false,
+    });
+    expect(held({ down: [11] })).toMatchObject({ boost: true, reverse: 0 });
   });
 });
 
