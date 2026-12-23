@@ -9,8 +9,8 @@ const TUNING = {
   maxAttempts: 20,
   /** Positions evaluated for the ace plan. The simple strategy has a fixed cost of the same order. */
   budget: 8_000_000,
-  /** Lane to report on when no lane is safe. */
-  anyLane: 1,
+  /** The home system is played from here, and so is any system without a safe lane. */
+  centreLane: 1,
   /** Rounding allowed when a gain is compared with what is required. */
   gainSlack: 1e-6,
 };
@@ -28,6 +28,8 @@ export interface CertifyOptions {
   budget?: number;
   /** MapNode.boostFactor: how much more than par this system is meant to offer. */
   boostFactor?: number;
+  /** Entry lane of both plans. Default: the first lane that is safe to coast through. */
+  lane?: number;
   seed?: number;
 }
 
@@ -62,7 +64,7 @@ export function* certifySteps(
   const passThroughLanes = yield* solver.passThroughSteps(wIn);
   if (passThroughLanes.length === 0) reasons.push('no lane can be coasted through unharmed');
   // The default lane, which a ship with a poor approach is given (04-cruise section 4).
-  const entry = { lane: passThroughLanes[0] ?? TUNING.anyLane, w: wIn };
+  const entry = { lane: options.lane ?? passThroughLanes[0] ?? TUNING.centreLane, w: wIn };
 
   const ace = yield* solver.aceSteps(entry, {
     budget,
@@ -143,7 +145,12 @@ export function* certifyNodeSteps(
   ctx: CertifyContext,
   source: SystemSource,
 ): Steps<CertifiedSystem> {
-  const options = { budget: ctx.budget, boostFactor: node.boostFactor };
+  const options: CertifyOptions = {
+    budget: ctx.budget,
+    boostFactor: node.boostFactor,
+    // The home system is a scripted lesson that starts in the centre (06-galaxy section 5).
+    lane: node.layer === 0 ? TUNING.centreLane : undefined,
+  };
   const maxAttempts = ctx.maxAttempts ?? TUNING.maxAttempts;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const spec = source.generate(node, { ...ctx, attempt });

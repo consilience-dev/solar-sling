@@ -3,7 +3,9 @@ import type {
   BalanceConfig,
   CruisePolicy,
   CruiseState,
+  GalaxyMap,
   GameEvent,
+  MapEdge,
   Rng,
   ShipStats,
   SkillProfile,
@@ -12,6 +14,8 @@ import type {
   TransitState,
 } from '@/contracts';
 import { ShipMode, TICK_HZ } from '@/contracts';
+import { wrapPi } from '@/core/dmath';
+import { createAutopilot } from '@/sim/cruise';
 import { transitSim } from '@/sim/transit';
 import { blankShip, copyShip, type Ship } from './model';
 import { type Found, PlanSearch, type Swing } from './search';
@@ -309,15 +313,24 @@ function solverFor(
 /* ---------- Cruise ---------- */
 
 const CRUISE_TUNING = {
+  /** Worth of one step on the map's 1 to 5 scales, in units of par gain. */
+  riskCost: 0.25,
+  lootWorth: 0.1,
+  /** Worth lost per radian that the ship has to turn to get there. */
+  turnCost: 0.6,
   /** Rings are told apart by their flat index in CruiseState.ringState. 0 = still ahead. */
   pending: 0,
 };
 
 /**
- * Flies a reference pilot (C1's `createAutopilot()`) with imperfect hands: every approach ring is fumbled
+ * Flies the reference pilot with imperfect hands: every approach ring is fumbled
  * with probability 1 - cruiseSkill, and then the ship coasts until that ring is behind it.
  */
-export function cruisePlayer(profile: SkillProfile, rng: Rng, pilot: CruisePolicy): CruisePolicy {
+export function cruisePlayer(
+  profile: SkillProfile,
+  rng: Rng,
+  pilot = createAutopilot(),
+): CruisePolicy {
   let decided = -1;
   let fumble = false;
   return {
@@ -339,6 +352,35 @@ export function cruisePlayer(profile: SkillProfile, rng: Rng, pilot: CruisePolic
       }
     },
   };
+}
+
+/**
+ * Picks the next system from those that can be reached: speed on offer, less the risk that this player is
+ * not willing to take, less the turn it takes to get there. Leave closed nodes out of `edges`.
+ */
+export function chooseTarget(
+  map: GalaxyMap,
+  edges: readonly MapEdge[],
+  bearing: number,
+  profile: SkillProfile,
+): number {
+  let best = -1;
+  let bestWorth = -Infinity;
+  for (const edge of edges) {
+    const node = map.nodes[edge.to];
+    if (node === undefined) continue;
+    const { risk, loot } = node.preview;
+    const worth =
+      node.boostFactor -
+      (1 - profile.greed) * CRUISE_TUNING.riskCost * (risk - 1) +
+      CRUISE_TUNING.lootWorth * loot.length -
+      CRUISE_TUNING.turnCost * Math.abs(wrapPi(edge.bearing - bearing));
+    if (worth > bestWorth) {
+      bestWorth = worth;
+      best = edge.to;
+    }
+  }
+  return best;
 }
 
 /** Flat index of the next ring of the target, or -1 when none is left. */
