@@ -4,7 +4,7 @@ import { GAME_COLORS } from '../core/palettes';
 import { Glyph, type Marks, RESOURCE_GLYPH } from '../cruise/marks';
 import type { Labels } from './labels';
 import type { FlightPose } from './pose';
-import { crossing, DESTINATION, placeOf, ringAt } from './rings';
+import { crossing, DESTINATION, isFree, placeOf, ringAt } from './rings';
 
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
@@ -98,8 +98,12 @@ const TUNING = {
    * The nearest thing of a kind carries its name, for the first few of the kind. A name that would
    * touch another one is left out. `gap` is the room it needs to each side, px.
    */
-  label: { count: 3, look: 900, gap: { x: 190, y: 34 } },
+  /** The page writes speed and hull in the two top corners, so names stay out of them. */
+  label: { count: 3, look: 900, gap: { x: 190, y: 34 }, corner: { x: 350, y: 220 } },
 };
+
+/** Places on the screen are counted from its middle, as if it were 1080 high. */
+const HALF_HEIGHT = 540;
 
 const SIGN = {
   rock: '#ff9a63',
@@ -147,8 +151,8 @@ export function onScreen(
     x *= k;
     y *= reach < 1e-6 ? edge : k;
   }
-  out.x = x * 540 * camera.aspect;
-  out.y = y * 540;
+  out.x = x * HALF_HEIGHT * camera.aspect;
+  out.y = y * HALF_HEIGHT;
   return out;
 }
 
@@ -166,6 +170,12 @@ export function asideBy(x: number, y: number, halfWidth: number, free: number): 
   if (near >= free) return 0;
   const room = Math.sqrt(free * free - near * near) + halfWidth + gap;
   return Math.abs(x) >= room ? 0 : (x < 0 ? -room : room) - x;
+}
+
+/** A name with its top middle at `x`, `y` would touch what the page writes in a top corner. */
+export function inCorner(x: number, y: number, halfWidth: number, aspect: number): boolean {
+  const { corner } = TUNING.label;
+  return y > HALF_HEIGHT - corner.y && Math.abs(x) + halfWidth > HALF_HEIGHT * aspect - corner.x;
 }
 
 /** A rock's speed is read over this long, because it may swing, s. */
@@ -272,7 +282,7 @@ export class FlightHud {
     this.orbs(leg, s, time);
     this.wisps(leg, s);
     this.rocks(leg, s, pose, time);
-    this.aim(ringAt(leg, lock), s, pose, camera, time);
+    this.aim(isFree(leg) ? null : ringAt(leg, lock), s, pose, camera, time);
     this.meters(s, pose, camera, time);
     this.chain(ringAt(leg, lock), s);
     this.gain(pose, camera);
@@ -297,6 +307,7 @@ export class FlightHud {
       ({ x, y, z } = p);
       at.x += aside;
     }
+    if (inCorner(at.x, at.y, half, camera.aspect)) return;
     if (signs.some((o) => Math.abs(o.x - at.x) < gap.x && Math.abs(o.y - at.y) < gap.y)) return;
     signs.push(at);
     this.labels.add(text, color, x, y, z, Math.tan((camera.fov * Math.PI) / 360));
@@ -314,6 +325,7 @@ export class FlightHud {
     time: number,
     lock: number,
   ): void {
+    if (isFree(leg)) return;
     const { gate, goal } = TUNING;
     this.course(leg, camera);
     leg.gates.forEach((g, i) => {
@@ -562,7 +574,7 @@ export class FlightHud {
 
   /** White is where the ship is going, amber is where the nose points. */
   private aim(
-    ring: FlightLeg['gates'][number],
+    ring: FlightLeg['gates'][number] | null,
     s: FlightState,
     pose: FlightPose,
     camera: PerspectiveCamera,
@@ -582,7 +594,8 @@ export class FlightHud {
         const px = i % path.between === 0 ? path.tickPx : path.dotPx;
         marks.glyph(Glyph.Dot, a.x, a.y, a.z, 0, px, px, WHITE, 1.4, path.alpha * (1 - 0.5 * k));
       }
-      const crosses = crossing(ring, p, v, seconds, a);
+      const crosses = ring !== null && crossing(ring, p, v, seconds, a);
+      if (!ring) a.copy(p).addScaledVector(v, seconds);
       onScreen(a, camera, TUNING.edge, drift);
       if (drift.held) {
         const turn = Math.atan2(-drift.x, drift.y);

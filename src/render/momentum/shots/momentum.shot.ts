@@ -65,6 +65,16 @@ export default [
     pilot: momentum.carefulPilot(),
     pose: (s) => Object.assign(s, { chain: 2, chainLeft: 3 - 2 * (s.seconds % 1) }),
   }),
+  // No rings: nothing may point at the destination, which is out of reach.
+  flight('no-rings', {
+    seconds: 2,
+    leg: {
+      ...momentum.makeLeg(3),
+      ...{ gates: [], wisps: [], orbs: [] },
+      destination: { ...{ x: 0, y: 0, z: 1e6, radius: 100 }, name: 'Nowhere' },
+    },
+    hands: (t) => ({ thrust: t > 0.5, yaw: tap(t, 0.2, 0.7) }),
+  }),
   // Half way through a stall: no direction is held.
   flight('stall', {
     after: { type: 'stall', seconds: 0.3 },

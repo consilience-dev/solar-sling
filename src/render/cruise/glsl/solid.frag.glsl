@@ -4,6 +4,11 @@ uniform float uTime;
 uniform vec3 uKey;
 uniform vec3 uFill;
 uniform vec3 uHazard;
+// Distances where rocks start to fade, are dim, and are only dark shapes. All zero: no fading.
+uniform vec3 uFade;
+uniform vec3 uFadeTone;
+// Brightness when dim, and as a dark shape.
+uniform vec2 uFadeGain;
 in vec3 vWorld;
 in vec3 vLocal;
 in vec4 vTint;
@@ -25,6 +30,14 @@ void main() {
     c = paint * (0.1 + 1.25 * smoothstep(0.05, 0.75, key)) + paint * uFill * (0.25 + 0.8 * back);
     // Heated cracks and an orange rim mark it as something that hurts.
     c += uHazard * (2.6 * crack + 0.8 * rim);
+    if (uFade.z > 0.0) {
+      // Far rocks lose colour and light, so that near ones and the gaps between them stand out.
+      float d = distance(cameraPosition, vCenter);
+      float dim = smoothstep(uFade.x, uFade.y, d);
+      float shape = smoothstep(uFade.y, uFade.z, d);
+      float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(c, grey * uFadeTone, 0.85 * dim) * mix(mix(1.0, uFadeGain.x, dim), uFadeGain.y, shape);
+    }
   } else if (vTint.w < 1.5) {
     // Delivery capsule: cream box, warm stripe, blinking lamp.
     float stripe = smoothstep(0.02, 0.0, abs(abs(vLocal.x) - 0.22) - 0.09);

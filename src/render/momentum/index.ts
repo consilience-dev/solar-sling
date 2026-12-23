@@ -23,7 +23,7 @@ import { FlightFx } from './fx';
 import { FlightHud } from './hud';
 import { Labels } from './labels';
 import { createFlightPose, interpolateFlight } from './pose';
-import { firstRing, ringAt } from './rings';
+import { firstRing, isFree, ringAt } from './rings';
 import { TumblingShip } from './ship';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
@@ -86,6 +86,7 @@ export function createFlightView(host: ViewHost): FlightView {
   const target = new Vector3();
   /** What the page asked for, and what the camera last looked at. */
   let asked: number | null = null;
+  let mode: CameraMode = 'ring';
   let lock: number | null = null;
   let edgeRush = true;
   /** Rapidity that the sky shows. It eases after a ring or a hit, so that the change is seen. */
@@ -106,7 +107,7 @@ export function createFlightView(host: ViewHost): FlightView {
       standIn: new StandIn(spec),
       layers: createCruiseLayers(spec, ctx, camera),
       motes: new CruiseMotes(ctx, leg.seed),
-      solids: new CruiseSolids(ctx, spec),
+      solids: new CruiseSolids(ctx, spec, true),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
       sparks,
@@ -165,6 +166,8 @@ export function createFlightView(host: ViewHost): FlightView {
           chase.jolt(TUNING.jolt.boost);
         }
       }
+      // Without rings there is nothing for the ring camera to look at.
+      chase.mode = isFree(leg) ? 'free' : mode;
       const wanted = asked ?? firstRing(leg, curr);
       if (lock !== null && lock !== wanted && chase.mode === 'ring') chase.swing();
       lock = wanted;
@@ -205,8 +208,8 @@ export function createFlightView(host: ViewHost): FlightView {
       hud.draw(leg, curr, pose, camera, time, lock);
     },
 
-    setCamera(mode) {
-      chase.mode = mode;
+    setCamera(next) {
+      mode = next;
     },
     setLock(ring) {
       asked = ring;
