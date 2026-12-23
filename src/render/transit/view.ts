@@ -235,14 +235,8 @@ export function createTransitView(host: ViewHost): StageView {
     shipState.level = pose.level;
     shipState.beta = pose.beta;
     shipState.w = Math.atanh(pose.beta);
-    shade.position.set(
-      pose.position.x,
-      pose.position.y,
-      pose.position.z - LAYER_Z.ship + LAYER_Z.shade,
-    );
     const under = pose.position.z - LAYER_Z.ship + LAYER_Z.shade;
     shade.position.set(pose.position.x, pose.position.y, under);
-    shade.scale.setScalar(pose.scale * TUNING.shipWidthSu * TUNING.shadeSize);
     shade.visible = pose.visible && viewer.shade > 0;
     shade.scale.setScalar(pose.scale * TUNING.shipWidthSu * TUNING.shadeSize);
     shade.material.uniforms.uStrength!.value = viewer.shade;

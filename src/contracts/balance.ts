@@ -93,6 +93,36 @@ export interface BalanceConfig {
     heatCoolPerSecond: number;
     crashWLoss: number;
     invulnSeconds: number;
+    /** Dodge: sideways distance (cu) covered in dodgeSeconds, free of fuel. */
+    dodgeDistance: number;
+    dodgeSeconds: number;
+    dodgeCooldown: number;
+    /** Seconds after a dodge starts during which debris is smashed instead of hurting. */
+    dodgeRamSeconds: number;
+    /** Scrap for smashing a piece of debris. */
+    demolishScrap: number;
+    /** Flow: seconds of clean flying needed, the steer magnitude allowed while building, and the magnitude that breaks it. */
+    flowDelay: number;
+    flowSteerLimit: number;
+    flowBreakSteer: number;
+    /** Steering above flowBreakSteer must last this long (s, continuous) to end flow; dash ticks never count. */
+    flowBreakGrace: number;
+    /** While in flow: multiplier on ration use and on pickup radius. */
+    flowHungerMul: number;
+    flowPickupMul: number;
+    /** A ring passed within this fraction of its radius is "clean". */
+    cleanRingFraction: number;
+    /** Fuel returned by an ordinary and a clean ring pass. */
+    ringFuel: number;
+    cleanRingFuel: number;
+    /** Fuel in one small wisp and one big bloom (the leg generator writes these into pickups). */
+    padWispFuel: number;
+    padBloomFuel: number;
+    /** Largest radius of a rogue body (cu). validateLeg rejects bigger ones. */
+    rogueMaxRadius: number;
+    /** Largest |y| of a destination: destYBase + destYTier * tier (cu). */
+    destYBase: number;
+    destYTier: number;
   };
 
   par: {
@@ -101,6 +131,12 @@ export interface BalanceConfig {
     /** A plan robust to +-simpleJitterMs timing error must reach at least simpleFactor * dwPar * boostFactor. */
     simpleFactor: number;
     simpleJitterMs: number;
+    /** Limits on certified plans: the ace line may use at most this many swings and seconds of stage time. */
+    aceMaxSwings: number;
+    aceMaxSeconds: number;
+    /** The simple strategy may use at most this many swings and this much fuel for steering between them. */
+    simpleMaxSwings: number;
+    simpleMaxFuel: number;
     /** Lifeline rule: minimum ace-feasibility margin in rations (07-economy §6). */
     lifelineMargin: number;
     /** Expected par income per system, used by the feasibility estimate. */
@@ -125,6 +161,9 @@ export interface BalanceConfig {
     beatPar: number;
     winBonus: number;
     perRationLeft: number;
+    cleanRing: number;
+    demolish: number;
+    perFlowSecond: number;
   };
 }
 
@@ -210,11 +249,34 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     heatCoolPerSecond: 0.2,
     crashWLoss: 0.1,
     invulnSeconds: 1.5,
+    dodgeDistance: 70,
+    dodgeSeconds: 0.3,
+    dodgeCooldown: 1.5,
+    dodgeRamSeconds: 0.35,
+    demolishScrap: 5,
+    flowDelay: 1.5,
+    flowSteerLimit: 0.15,
+    flowBreakSteer: 0.6,
+    flowBreakGrace: 0.2,
+    flowHungerMul: 0.9,
+    flowPickupMul: 1.5,
+    cleanRingFraction: 0.35,
+    ringFuel: 1,
+    cleanRingFuel: 3,
+    padWispFuel: 2,
+    padBloomFuel: 15,
+    rogueMaxRadius: 120,
+    destYBase: 40,
+    destYTier: 160,
   },
   par: {
     aceFactor: 1.6,
     simpleFactor: 0.6,
     simpleJitterMs: 80,
+    aceMaxSwings: 5,
+    aceMaxSeconds: 40,
+    simpleMaxSwings: 3,
+    simpleMaxFuel: 10,
     lifelineMargin: 0.5,
     parSnackIncome: 0.7,
     parFuelIncome: 25,
@@ -232,5 +294,8 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     beatPar: 250,
     winBonus: 5000,
     perRationLeft: 400,
+    cleanRing: 40,
+    demolish: 60,
+    perFlowSecond: 10,
   },
 };

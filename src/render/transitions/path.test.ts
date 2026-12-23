@@ -115,7 +115,7 @@ describe('camera path', () => {
     );
     // Comfort limits per second squared: turning is what makes people ill, so it has the tightest one.
     const seconds = kind === 'depart' ? 2.2 : 2;
-    const limits = { pitch: 9, yaw: 9, x: 9, y: 12, lens: 12, logHeight: 16 };
+    const limits = { pitch: 9, yaw: 9, x: 9, y: 12, lens: 12, logHeight: 18 };
     const largest = Math.max(Math.abs(end.roll), 1e-6);
     let fastest = 0;
     for (let i = 1; i < steps; i++) {

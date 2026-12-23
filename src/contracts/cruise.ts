@@ -86,6 +86,8 @@ export interface CruiseInput {
   pitch: number;
   /** Fire a boost charge (edge-triggered). */
   boost: boolean;
+  /** Dodge: a free sideways dash in the current (yaw, pitch) direction (edge-triggered; needs stick magnitude >= 0.3). Optional so older callers compile; absent = false. */
+  dodge?: boolean;
 }
 
 export interface CruiseStart {
@@ -119,6 +121,26 @@ export interface CruiseState {
   heat: number;
   bumpersLeft: number;
 
+  /* dodge and flow (04-cruise-spec §3a) */
+  dodgeWasDown: boolean;
+  /** Seconds until the dodge is available again (0 = ready). */
+  dodgeCooldown: number;
+  /** Seconds of dash remaining (0 = not dashing). */
+  dodgeTimer: number;
+  /** Unit dash direction in world space (valid while dodgeTimer > 0). */
+  dodgeX: number;
+  dodgeY: number;
+  dodgeZ: number;
+  /** Seconds of ram protection remaining after a dodge starts. */
+  ramTimer: number;
+  /** Seconds of clean flying accumulated toward flow. */
+  flowTimer: number;
+  flowActive: boolean;
+  /** Longest flow of the leg, seconds (for score and stats). */
+  bestFlow: number;
+  cleanRings: number;
+  demolished: number;
+
   res: Resources;
   targetNode: number;
   /** One flag per ring, destinations concatenated in order: 0 pending, 1 passed, 2 missed. */
@@ -132,6 +154,8 @@ export interface CruiseState {
   galaxyYears: number;
   damageTaken: number;
   collected: Record<ResourceKind, number>;
+  /** Number of pickups collected this leg (count, not amount). */
+  pickupCount: number;
 
   outcome: CruiseOutcome | null;
   /** Filled on arrival. */
@@ -156,6 +180,10 @@ export interface CruiseResult {
   towed: boolean;
   damageTaken: number;
   collected: Record<ResourceKind, number>;
+  pickupCount: number;
+  cleanRings: number;
+  demolished: number;
+  bestFlow: number;
 }
 
 /** Exported by src/sim/cruise/index.ts (item C1). */

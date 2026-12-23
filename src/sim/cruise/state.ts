@@ -6,6 +6,7 @@ import type {
   CruiseState,
   LegSpec,
 } from '@/contracts/cruise';
+import type { Vec3 } from '@/contracts/math';
 import type { ResourceKind, Resources, ShipStats } from '@/contracts/run';
 import { clamp, cos, sin } from '@/core/dmath';
 
@@ -49,6 +50,24 @@ export function setHeading(s: CruiseState, x: number, y: number, z: number): voi
   }
 }
 
+/** The public state plus what only the sim needs. `clone` and `copyInto` carry every plain field along. */
+export interface CruiseSimState extends CruiseState {
+  /** Seconds of unbroken heavy steering, toward `flowBreakGrace`. */
+  _heavySteer: number;
+}
+
+/** Writes yaw * right + pitch * up, the ship's own sideways axes, with right = (0,1,0) x n and up = n x right. */
+export function sideways(s: CruiseState, yaw: number, pitch: number, out: Vec3): Vec3 {
+  // The forward cone keeps the horizontal part of n above zero.
+  const inv = 1 / Math.sqrt(s.nx * s.nx + s.nz * s.nz);
+  const rx = s.nz * inv;
+  const rz = -s.nx * inv;
+  out.x = yaw * rx + pitch * s.ny * rz;
+  out.y = pitch * (s.nz * rx - s.nx * rz);
+  out.z = yaw * rz - pitch * s.ny * rx;
+  return out;
+}
+
 export function create(
   leg: LegSpec,
   start: CruiseStart,
@@ -58,7 +77,7 @@ export function create(
 ): CruiseState {
   let rings = 0;
   for (const destination of leg.destinations) rings += destination.rings.length / 3;
-  const s: CruiseState = {
+  const s: CruiseSimState = {
     tick: 0,
     t: 0,
     leg,
@@ -72,6 +91,19 @@ export function create(
     nz: 1,
     w: clamp(start.w, balance.run.minW, balance.run.maxW),
     boostWasDown: false,
+    dodgeWasDown: false,
+    dodgeCooldown: 0,
+    dodgeTimer: 0,
+    dodgeX: 0,
+    dodgeY: 0,
+    dodgeZ: 0,
+    ramTimer: 0,
+    flowTimer: 0,
+    flowActive: false,
+    bestFlow: 0,
+    _heavySteer: 0,
+    cleanRings: 0,
+    demolished: 0,
     invuln: 0,
     heat: 0,
     bumpersLeft: stats.bumpers,
@@ -80,6 +112,7 @@ export function create(
     ringState: new Uint8Array(rings),
     pickupTaken: new Uint8Array(leg.pickups.length),
     hazardFlag: new Uint8Array(leg.hazards.length),
+    pickupCount: 0,
     rationsUsed: 0,
     shipYears: 0,
     galaxyYears: 0,
@@ -143,6 +176,10 @@ export function result(s: CruiseState): CruiseResult {
     missDistance: s.missDistance,
     towed: s.towed,
     damageTaken: s.damageTaken,
+    pickupCount: s.pickupCount,
+    cleanRings: s.cleanRings,
+    demolished: s.demolished,
+    bestFlow: s.bestFlow,
     collected: { ...s.collected },
   };
 }
@@ -177,6 +214,20 @@ export function hash(s: CruiseState): number {
     s.nz,
     s.w,
     s.boostWasDown ? 1 : 0,
+    s.dodgeWasDown ? 1 : 0,
+    s.dodgeCooldown,
+    s.dodgeTimer,
+    s.dodgeX,
+    s.dodgeY,
+    s.dodgeZ,
+    s.ramTimer,
+    s.flowTimer,
+    s.flowActive ? 1 : 0,
+    s.bestFlow,
+    (s as CruiseSimState)._heavySteer,
+    s.cleanRings,
+    s.demolished,
+    s.pickupCount,
     s.invuln,
     s.heat,
     s.bumpersLeft,
