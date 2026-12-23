@@ -165,7 +165,7 @@ describe('Transit', () => {
     expect(api.beginTransit(run, makeSpec(0), 1, B).w).toBe(B.run.maxW);
   });
 
-  it('books the stage and converts rations to years', () => {
+  it('books the stage and converts its seconds to years', () => {
     const run = api.createRun(config({ difficulty: 'spicy' }), B);
     const stage = api.applyTransitResult(
       run,
@@ -175,6 +175,7 @@ describe('Transit', () => {
         w: 0.6,
         exitBearing: 0.2,
         rationsUsed: 0.12,
+        properSeconds: 50,
         systemSeconds: 60,
         damageTaken: 1,
         tethers: 3,
@@ -197,7 +198,7 @@ describe('Transit', () => {
     expect(stage.dwPar).toBeCloseTo(2.7 / 11, 12);
     expect(run.history).toEqual([stage]);
     expect(run).toMatchObject({ phase: 'upgrade', w: 0.6, maxW: 0.6, exitBearing: 0.2 });
-    expect(run.shipYears).toBeCloseTo((0.12 / 1.2) * map.tauStarYears, 9);
+    expect(run.shipYears).toBeCloseTo(50 * 0.002 * map.tauStarYears, 9);
     expect(run.galaxyYears).toBeCloseTo(60 * 0.002 * map.tauStarYears, 9);
   });
 

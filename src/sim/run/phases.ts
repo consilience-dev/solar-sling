@@ -26,7 +26,7 @@ import { withDoggyBag } from './margin';
 import { openShop } from './offers';
 import { PERK_TUNING } from './perks';
 import { legScore, stageScore, winScore } from './score';
-import { clampResources, grantResources, shipStats } from './stats';
+import { clampResources, grantResources, isHungerOff, shipStats } from './stats';
 
 const TUNING = {
   /** Entry quality from which the player picks the lane (04-cruise §4). */
@@ -58,9 +58,19 @@ function endRun(run: RunState, status: RunStatus): void {
   run.offer = null;
 }
 
-/** Ends the run when the pantry is empty and no leftovers turn up. Returns true when the crew can go on. */
-function survivesHunger(run: RunState): boolean {
-  if (run.res.snacks > 0) return true;
+/**
+ * Settles an empty pantry the way the difficulty says: nothing happens, it costs a hull pip, or the run
+ * ends unless leftovers turn up. Returns true when the crew can go on.
+ */
+function survivesHunger(run: RunState, balance: BalanceConfig): boolean {
+  if (isHungerOff(run.stats) || run.res.snacks > 0) return true;
+  if (balance.difficulty[run.config.difficulty].starve === 'hull') {
+    run.res.hull = Math.max(0, run.res.hull - 1);
+    grantResources(run.res, { snacks: balance.hunger.starveRefill }, run.stats);
+    if (run.res.hull > 0) return true;
+    endRun(run, 'destroyed');
+    return false;
+  }
   if (run.perks.includes('leftovers') && !run.usedPerks.includes('leftovers')) {
     run.usedPerks.push('leftovers');
     grantResources(run.res, { snacks: PERK_TUNING.leftoversRations }, run.stats);
@@ -80,11 +90,21 @@ function applyGourmet(run: RunState, collected: Partial<Record<ResourceKind, num
   );
 }
 
+/** Food heals: spends snacks on missing hull pips at the end of a stage. */
+function eatForRepairs(run: RunState, balance: BalanceConfig): void {
+  const { snackHeal } = balance.hunger;
+  if (snackHeal <= 0) return;
+  while (run.res.hull < run.stats.maxHull && run.res.snacks >= snackHeal) {
+    run.res.snacks -= snackHeal;
+    grantResources(run.res, { hull: 1 }, run.stats);
+  }
+}
+
 /** Charges a tow in rations. Returns true when the crew survives it. */
 function chargeTow(run: RunState, balance: BalanceConfig): boolean {
   const cost = balance.hunger.towRations * run.stats.hungerMul;
   run.res.snacks = Math.max(0, run.res.snacks - cost);
-  return survivesHunger(run);
+  return survivesHunger(run, balance);
 }
 
 export function createRun(config: RunConfig, balance: BalanceConfig): RunState {
@@ -190,9 +210,10 @@ export function applyCruiseResult(
     endRun(run, 'destroyed');
     return;
   }
-  if (!arrived) run.res.snacks = 0;
-  if (!survivesHunger(run)) return;
+  if (!arrived && !isHungerOff(run.stats)) run.res.snacks = 0;
+  if (!survivesHunger(run, balance)) return;
   applyGourmet(run, result.collected);
+  eatForRepairs(run, balance);
 
   // Leftovers found mid-leg carry the ship to where it was heading, without the approach bonus.
   const node = nodeOf(map, arrived ? result.nodeId : run.targetNodeId);
@@ -203,6 +224,12 @@ export function applyCruiseResult(
   run.entryQuality = arrived ? clamp(result.entryQuality, 0, 1) : 0;
   run.distanceLy = legTable(map.layers.length, balance).radiusLy[node.layer]!;
   run.phase = node.layer === lastLayer ? 'finale' : 'transit';
+}
+
+/** The balance to hand to the Transit and Cruise sims of this run, with its difficulty's hunger rule. */
+export function stageBalance(run: RunState, balance: BalanceConfig): BalanceConfig {
+  const { starve } = balance.difficulty[run.config.difficulty];
+  return { ...balance, hunger: { ...balance.hunger, starveMode: starve } };
 }
 
 export function laneChoiceAllowed(run: RunState): boolean {
@@ -258,10 +285,11 @@ export function applyTransitResult(
   setRapidity(run, result.w, balance);
   // A docked ship is sent off straight coreward.
   run.exitBearing = result.outcome === 'exited' ? result.exitBearing : 0;
-  run.shipYears += (result.rationsUsed * map.tauStarYears) / run.stats.hungerMul;
-  // The same clock without time dilation: the sim charges transitRationsPerSecond / gamma.
-  run.galaxyYears +=
-    result.systemSeconds * balance.hunger.transitRationsPerSecond * map.tauStarYears;
+  // The sim charges transitRationsPerSecond for each second aboard, and a ration is tauStarYears of ship
+  // time. Seconds are used instead of rations, because there are no rations to count with hunger off.
+  const yearsPerSecond = balance.hunger.transitRationsPerSecond * map.tauStarYears;
+  run.shipYears += result.properSeconds * yearsPerSecond;
+  run.galaxyYears += result.systemSeconds * yearsPerSecond;
 
   const stage: StageResult = {
     nodeId: run.nodeId,
@@ -311,11 +339,12 @@ function advance(
     endRun(run, 'won');
     return;
   }
-  if (result.outcome === 'starved') run.res.snacks = 0;
+  if (result.outcome === 'starved' && !isHungerOff(run.stats)) run.res.snacks = 0;
   if (docked && spec.archetype === 'outpost') {
     run.res.snacks = withDoggyBag(run, map, run.nodeId, run.res.snacks, run.w, balance);
   }
-  if (!survivesHunger(run)) return;
+  if (!survivesHunger(run, balance)) return;
+  eatForRepairs(run, balance);
   if (result.damageTaken === 0 && run.perks.includes('tipJar')) {
     run.res.scrap += PERK_TUNING.tipJarScrap;
   }

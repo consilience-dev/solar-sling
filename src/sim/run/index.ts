@@ -12,5 +12,6 @@ export {
   createRun,
   entryRapidity,
   laneChoiceAllowed,
+  stageBalance,
 } from './phases';
 export { shipStats } from './stats';

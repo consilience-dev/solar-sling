@@ -4,6 +4,7 @@ import type { GalaxyMap, MapNode } from '@/contracts/galaxy';
 import type { RunState } from '@/contracts/run';
 import { cosh } from '@/core/dmath';
 import { legRations } from './legs';
+import { isHungerOff } from './stats';
 
 const TUNING = {
   /** Most partial routes kept per node. Dropping one can only lower the margin, which errs toward helping. */
@@ -95,6 +96,7 @@ export function withDoggyBag(
   w: number,
   balance: BalanceConfig,
 ): number {
+  if (isHungerOff(run.stats)) return snacks;
   const leg = cheapestLeg(run, map, nodeId, w);
   return Number.isFinite(leg) ? Math.max(snacks, leg + balance.par.lifelineMargin) : snacks;
 }
@@ -113,6 +115,7 @@ export function closedNodes(
   aceGainOf: AceGainOf,
   balance: BalanceConfig,
 ): number[] {
+  if (isHungerOff(run.stats)) return [];
   const held = afterOwedTow(run, balance);
   const routes = map.edges.filter((e) => e.from === run.nodeId);
   const closed = routes.filter((e) => {
@@ -131,6 +134,8 @@ export function closedNodes(
  * The lowest snack level on the rest of the trip when the ship, about to enter `fromNode`, gains the ace
  * amount everywhere on the best route to the finale. The level now is not counted, because no choice can
  * change it. It is the answer only at the finale, where no legs are left. A dead end gives -Infinity.
+ *
+ * With hunger off nobody can starve, so the margin of every finished route is Infinity.
  *
  * A tow still owed for a bad exit bearing is taken off first. `beginCruise` settles it, so it is never
  * counted twice.
@@ -151,7 +156,12 @@ export function aceMargin(
   const lastLayer = map.layers.length - 1;
   const from = nodes.get(fromNode);
   if (!from) throw new Error(`run.aceMargin: the map has no node ${fromNode}`);
-  if (from.layer === lastLayer) return { margin: snacks, bestRoute: [fromNode] };
+  if (from.layer === lastLayer) {
+    return {
+      margin: isHungerOff(run.stats) ? Number.POSITIVE_INFINITY : snacks,
+      bestRoute: [fromNode],
+    };
+  }
 
   const partials = new Map<number, PartialRoute[]>([
     [fromNode, [{ w: run.w, snacks, low: Infinity, node: fromNode, prev: null }]],
@@ -180,7 +190,10 @@ export function aceMargin(
     for (const p of partials.get(id) ?? []) if (!best || p.low > best.low) best = p;
   }
   return best
-    ? { margin: best.low, bestRoute: routeOf(best) }
+    ? {
+        margin: isHungerOff(run.stats) ? Number.POSITIVE_INFINITY : best.low,
+        bestRoute: routeOf(best),
+      }
     : { margin: Number.NEGATIVE_INFINITY, bestRoute: [] };
 }
 
