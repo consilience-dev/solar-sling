@@ -6,7 +6,7 @@ import { RingState } from './state';
 
 const TUNING = {
   /** Steering per radian of heading error, before clamping to full deflection. */
-  gain: 12,
+  gain: 5,
   /** Start correcting when the predicted miss exceeds this fraction of the ring (or capture) radius. */
   startMiss: 0.6,
   /** Keep correcting until the predicted miss is below this fraction. */

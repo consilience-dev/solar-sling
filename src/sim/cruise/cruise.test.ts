@@ -7,12 +7,15 @@ import { C_CU, DT, SHIP_RADIUS_CU } from '@/contracts/units';
 import { cosh, sinh, tanh } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { cruise } from '../index';
+import { handling } from './handling';
 import { cruiseSim, fxCore, fxFork, fxHazards, fxStraight, HazardFlag, RingState } from './index';
+import type { CruiseSimState } from './state';
 
 const { clone, copyInto, create, hash, result, step } = cruiseSim;
 const balance = DEFAULT_BALANCE;
 const COAST: CruiseInput = { yaw: 0, pitch: 0, boost: false };
 const MAX_TICKS = 120 * 200;
+const { steerRate, steerMassK, steerResponse } = handling(balance);
 
 interface Setup {
   bearing?: number;
@@ -99,24 +102,57 @@ describe('heading (invariant 1)', () => {
     }
   });
 
-  it('turns toward +x with yaw and +y with pitch, at the specified rate', () => {
+  it('turns toward +x with yaw and +y with pitch, at the full rate once settled', () => {
     const w = 1;
-    const omega = balance.cruise.steerRate / (1 + balance.cruise.steerMassK * w);
+    const omega = steerRate / (1 + steerMassK * w);
+    const settled = Math.round((16 * steerResponse) / DT);
     const right = launch(fxStraight, { w });
+    fly(right, { yaw: 1, pitch: 0, boost: false }, settled);
+    const before = Math.atan2(right.nx, right.nz);
     step(right, { yaw: 1, pitch: 0, boost: false });
-    expect(right.nx).toBeCloseTo(omega * DT, 7);
+    expect(Math.atan2(right.nx, right.nz) - before).toBeCloseTo(omega * DT, 6);
     expect(right.ny).toBe(0);
     const up = launch(fxStraight, { w });
-    step(up, { yaw: 0, pitch: 1, boost: false });
-    expect(up.ny).toBeCloseTo(omega * DT, 7);
+    fly(up, { yaw: 0, pitch: 1, boost: false }, settled);
+    expect(up.ny).toBeGreaterThan(0.1);
     expect(up.nx).toBeCloseTo(0, 12);
   });
 
+  it('eases into a turn and glides out of it', () => {
+    const s = launch(fxStraight) as CruiseSimState;
+    const omega = steerRate / (1 + steerMassK);
+    const response = Math.round(steerResponse / DT);
+    fly(s, { yaw: 1, pitch: 0, boost: false }, response);
+    expect(s.yawRate / omega).toBeCloseTo(1 - Math.exp((-response * DT) / steerResponse), 9);
+    const { yawRate, nx } = s;
+    fly(s, COAST, response);
+    expect(s.yawRate / yawRate).toBeCloseTo(Math.exp((-response * DT) / steerResponse), 9);
+    expect(s.nx).toBeGreaterThan(nx);
+    // The glide ends, and from then on the course is exactly straight.
+    fly(s, COAST, 20 * response);
+    expect(s.yawRate).toBe(0);
+    const heading = [s.nx, s.ny, s.nz];
+    fly(s, COAST, 10);
+    expect([s.nx, s.ny, s.nz]).toEqual(heading);
+  });
+
+  it('never jerks: the turn rate changes a little per tick, also around a dodge', () => {
+    const s = launch(fxStraight) as CruiseSimState;
+    const omega = steerRate / (1 + steerMassK);
+    const limit = 2 * omega * (1 - Math.exp(-DT / steerResponse)) + 1e-9;
+    let last = 0;
+    for (let i = 0; i < 400; i++) {
+      step(s, { yaw: i % 100 < 50 ? 1 : -1, pitch: 0, boost: false, dodge: i === 120 });
+      expect(Math.abs(s.yawRate - last)).toBeLessThanOrEqual(limit);
+      last = s.yawRate;
+    }
+  });
+
   it('limits diagonal input to full deflection', () => {
-    const s = launch(fxStraight);
-    const { fuel } = s.res;
-    step(s, { yaw: 1, pitch: 1, boost: false });
-    expect(fuel - s.res.fuel).toBeCloseTo(balance.cruise.steerFuelPerSecond * DT, 12);
+    const s = launch(fxStraight) as CruiseSimState;
+    fly(s, { yaw: 1, pitch: 1, boost: false }, 400);
+    const omega = steerRate / (1 + steerMassK);
+    expect(Math.sqrt(s.yawRate ** 2 + s.pitchRate ** 2)).toBeCloseTo(omega, 6);
   });
 });
 
@@ -356,10 +392,19 @@ describe('flyby (invariant 7)', () => {
 });
 
 describe('fuel (invariant 8)', () => {
-  it('stops at zero, says so once, and leaves the heading locked', () => {
-    const s = launch(fxStraight, { res: { fuel: 1 } });
+  it('is not needed for steering', () => {
+    const s = launch(fxStraight, { res: { fuel: 0 } });
+    const events = fly(s, { yaw: 1, pitch: 0.3, boost: false }, 60);
+    expect(s.nx).toBeGreaterThan(0.1);
+    expect(s.res.fuel).toBe(0);
+    expect(events).toEqual([]);
+  });
+
+  it('if a balance charges for it, stops at zero, says so once, and leaves the heading locked', () => {
+    const cruiseRules = { ...balance.cruise, ...handling(balance), steerFuelPerSecond: 6 };
+    const s = launch(fxStraight, { res: { fuel: 1 }, rules: { ...balance, cruise: cruiseRules } });
     const input = { yaw: 1, pitch: 0.3, boost: false };
-    const events = fly(s, input, 60);
+    const events = fly(s, input, 300);
     expect(s.res.fuel).toBe(0);
     expect(ofType(events, 'fuelEmpty')).toHaveLength(1);
     const { nx, ny, nz } = s;
@@ -489,9 +534,18 @@ describe('dodge (invariant 10)', () => {
     expect(forward.z - coasting.z).toBeCloseTo(Math.sqrt(1 - 0.2 * 0.2) * dodgeDistance, 6);
   });
 
+  it('lets a turn under way glide out, and starts no new one', () => {
+    const s = launch(fxStraight) as CruiseSimState;
+    fly(s, { yaw: 1, pitch: 0, boost: false }, 60);
+    const { yawRate } = s;
+    fly(s, dodge(0, 1), ticks(dodgeSeconds));
+    expect(s.yawRate / yawRate).toBeCloseTo(Math.exp(-dodgeSeconds / steerResponse), 6);
+    expect(s.pitchRate).toBe(0);
+  });
+
   it('goes where the stick points, and works without fuel', () => {
     const s = launch(fxStraight, { res: { fuel: 0 } });
-    fly(s, dodge(0, 1), ticks(dodgeSeconds) + 1);
+    fly(s, dodge(0, 1), ticks(dodgeSeconds));
     expect(s.y).toBeCloseTo(dodgeDistance, 6);
     expect(s.x).toBeCloseTo(0, 9);
   });
@@ -598,23 +652,30 @@ describe('flow (invariant 11)', () => {
     const s = inFlow();
     fly(s, COAST, 120);
     const held = s.flowTimer;
+    // Easing in, the turn is still gentle for a few ticks, which count as clean.
+    fly(s, stick(0.4), 10);
+    const eased = s.flowTimer;
+    expect(eased - held).toBeLessThan(0.1);
     expect(fly(s, stick(0.4), 50)).toEqual([]);
-    expect(s.flowTimer).toBe(held);
-    expect(fly(s, stick(flowBreakSteer), graceTicks - 1)).toEqual([]);
-    expect(s.flowTimer).toBe(held);
-    const events = fly(s, stick(flowBreakSteer), 2);
-    expect(events).toEqual([{ type: 'flowEnd', seconds: held - flowDelay }]);
+    expect(s.flowTimer).toBe(eased);
+    // From 0.4, full stick passes the limit after ln(0.6 / 0.4) time constants.
+    const rampTicks = Math.floor((steerResponse * Math.log(0.6 / (1 - flowBreakSteer))) / DT);
+    expect(fly(s, stick(1), rampTicks + graceTicks - 1)).toEqual([]);
+    expect(s.flowTimer).toBe(eased);
+    const events = fly(s, stick(1), 4);
+    expect(events).toEqual([{ type: 'flowEnd', seconds: eased - flowDelay }]);
     expect(s.flowActive).toBe(false);
     expect(s.flowTimer).toBe(0);
-    expect(s.bestFlow).toBeCloseTo(1, 1);
+    expect(s.bestFlow).toBeCloseTo(eased - flowDelay, 12);
     expect(fly(s, stick(1), 10)).toEqual([]);
   });
 
   it('forgives short heavy steering, as long as there is a break', () => {
     const s = inFlow();
     for (let i = 0; i < 5; i++) {
-      expect(fly(s, stick(1), graceTicks - 1)).toEqual([]);
-      fly(s, stick(0.4), 1);
+      // The turn takes a moment to ease back below the limit, which counts too.
+      expect(fly(s, stick(1), graceTicks / 2)).toEqual([]);
+      expect(fly(s, stick(0.4), 30)).toEqual([]);
     }
     expect(s.flowActive).toBe(true);
   });
