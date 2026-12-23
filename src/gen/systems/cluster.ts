@@ -94,8 +94,9 @@ const TUNING = {
     spacing: 17,
     tries: 160,
     clearance: 2,
-    /** Groups lie between these shares of the stage radius. */
-    band: [0.06, 0.93] as const,
+    /** Groups lie between these shares of the stage radius, or farther out when the middle is full. */
+    band: [0.06, 0.72] as const,
+    farthest: 0.93,
   },
   /** Whole layouts tried before the fixed one is used. */
   layouts: 12,
@@ -357,7 +358,8 @@ function addLoot(d: Draft, rng: Rng, drifters: readonly Tracked[]): void {
     const count = Math.min(queue.length, rng.int(...t.group));
     let spots: Array<{ r: number; angle: number }> = [];
     for (let i = 0; i < t.tries; i++) {
-      const r = d.radius * Math.sqrt(rng.range(t.band[0] * t.band[0], t.band[1] * t.band[1]));
+      const outer = i < t.tries / 2 ? t.band[1] : t.farthest;
+      const r = d.radius * Math.sqrt(rng.range(t.band[0] * t.band[0], outer * outer));
       const from = rng.range(-PI, PI);
       if (!isOpen(r)) continue;
       const arc = Array.from({ length: count }, (_, k) => ({

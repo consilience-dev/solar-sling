@@ -3,6 +3,7 @@ import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type { SystemSpec } from '@/contracts/system';
 import type { TransitState } from '@/contracts/transit';
 import { C_SU, DT } from '@/contracts/units';
+import { hypot } from '@/core';
 import { transitSim } from '@/sim/transit';
 
 const COAST = { anchor: false, steer: 0, boost: false };
@@ -71,7 +72,7 @@ function meetsBody(s: TransitState, except: number): boolean {
     for (const b of s.spec.bodies) {
       if (!b.anchor || b.id === except) continue;
       transitSim.bodyState(s.spec, b.id, s.t + dt, at);
-      const gap = Math.hypot(s.x + slow * s.px * dt - at.x, s.y + slow * s.py * dt - at.y);
+      const gap = hypot(s.x + slow * s.px * dt - at.x, s.y + slow * s.py * dt - at.y);
       if (gap < b.anchor.ringRadius && gap > b.anchor.minRadius) return true;
     }
   }
