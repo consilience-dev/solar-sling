@@ -119,6 +119,19 @@ describe('mode changes', () => {
     expect([game.mode, game.session.run.status]).toEqual(['ending', o]);
   });
 
+  it.each([true, false])(
+    'says so when the ship was towed (%s), with the hull it has left',
+    (strays) => {
+      const game = toMap(flying(headlessGame()));
+      const hull = game.session.run.res.hull;
+      if (strays) game.session.run.exitBearing = 3;
+      game.chooseDestination(1);
+      expect(game.mode).toBe('cruise');
+      const notes = game.deps.store.toasts.value.filter((t) => t.text.startsWith('Towed'));
+      expect(notes.map((t) => t.detail)).toEqual(strays ? [`Hull ${hull - 1}`] : []);
+    },
+  );
+
   it('ends the run when the tow at the start of a leg eats the last snacks', () => {
     const game = toMap(hungry());
     game.session.run.exitBearing = 3;
