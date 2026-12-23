@@ -91,6 +91,7 @@ export class Stagecraft {
   private viewedAt: number | null = null;
   private readonly velocity = new Vector3();
   private readonly unculled: Object3D[] = [];
+  private readonly slots = new Map<Object3D, number>();
   private readonly under = this.quad('flight-sky', BEHIND);
   private readonly over = this.quad('flight-over', IN_FRONT);
 
@@ -111,7 +112,7 @@ export class Stagecraft {
 
   wrapStage(create: (host: ViewHost) => StageView, host: ViewHost): StageView {
     const post = defaultPostParams();
-    const view = create(innerHost(host, post));
+    const view = create(innerHost(host, post, 0));
     const slot: Slot<StageView> = { view, host, post, live: false };
     const craft = this;
     this.drop();
@@ -153,7 +154,7 @@ export class Stagecraft {
 
   wrapFlight(create: (host: ViewHost) => CruiseSceneView, host: ViewHost): CruiseSceneView {
     const post = defaultPostParams();
-    const view = create(innerHost(host, post));
+    const view = create(innerHost(host, post, 1));
     const slot: Slot<CruiseSceneView> = { view, host, post, live: false };
     const craft = this;
     this.drop();
@@ -209,6 +210,8 @@ export class Stagecraft {
     this.viewedAt = null;
     for (const o of this.unculled) o.frustumCulled = true;
     this.unculled.length = 0;
+    for (const [mesh, z] of this.slots) mesh.position.z = z;
+    this.slots.clear();
     this.events.length = 0;
     this.marks = marksIn ? 0 : 1;
     take.end();
@@ -233,6 +236,20 @@ export class Stagecraft {
     this.events.length = 0;
     stage.live = true;
     this.viewedAt = frame.time;
+  }
+
+  /**
+   * The map stacks glows and jets in depth slots, which only looks right from straight above. This sinks them into
+   * the plane of the bodies as the view tilts: 0 = as the map has them, 1 = flat.
+   */
+  flatten(amount: number): void {
+    const hazards = this.stage?.view.scene.getObjectByName('transit-hazards');
+    hazards?.traverse((o) => {
+      const slot = this.slots.get(o) ?? o.position.z;
+      if (slot === 0) return;
+      this.slots.set(o, slot);
+      o.position.z = slot * (1 - amount);
+    });
   }
 
   /** three.js culls by where things are, not by where aberration shows them. */
@@ -366,14 +383,15 @@ export class Stagecraft {
   }
 }
 
-/** The same host with a private look, so that mixing never reads back its own result. */
-function innerHost(host: ViewHost, post: PostParams): ViewHost {
+/**
+ * The same host with a private look, so that mixing never reads back its own result. `modeBlend` is fixed per view:
+ * while a transition plays, the game mode already names the other one.
+ */
+function innerHost(host: ViewHost, post: PostParams, modeBlend: number): ViewHost {
   return {
     ctx: host.ctx,
     post,
-    get modeBlend() {
-      return host.modeBlend;
-    },
+    modeBlend,
     get aspect() {
       return host.aspect;
     },

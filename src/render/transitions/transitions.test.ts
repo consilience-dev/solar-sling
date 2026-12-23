@@ -32,14 +32,24 @@ function setup() {
   };
   const ctx = createRenderContext(renderer as unknown as WebGLRenderer, defaultQuality('high'));
   ctx.shared.uResolution.value.set(1280, 720);
-  const host = (): ViewHost => ({ ctx, post: defaultPostParams(), modeBlend: 0, aspect: 16 / 9 });
+  const host = (): ViewHost => ({
+    ctx,
+    post: defaultPostParams(),
+    modeBlend: 0.5,
+    aspect: 16 / 9,
+  });
+  const blends: Record<string, number> = {};
   const map = new OrthographicCamera(-133, 133, 75, -75, 1, 1400);
   const chase = new PerspectiveCamera(74, 16 / 9, 0.1, 30_000);
   const drawnShip = new Group();
   drawnShip.name = 'ship';
   const backdrop = new Group();
   backdrop.name = 'backdrop';
-  const stageScene = new Scene().add(drawnShip, backdrop);
+  const glow = new Group();
+  glow.position.z = -60;
+  const hazards = new Group().add(new Group().add(glow));
+  hazards.name = 'transit-hazards';
+  const stageScene = new Scene().add(drawnShip, backdrop, hazards);
   const rig = new Group();
   rig.name = 'ship-rig';
   const inner = {
@@ -66,11 +76,13 @@ function setup() {
   const hosts = { stage: host(), flight: host() };
   const transitions = new Transitions();
   const stage = transitions.craft.wrapStage((h) => {
+    blends.stage = h.modeBlend;
     h.post.exposure = 0.8;
     h.post.lift = new Color(0.1, 0, 0);
     return inner.stage;
   }, hosts.stage);
   const flight = transitions.craft.wrapFlight((h) => {
+    blends.flight = h.modeBlend;
     h.post.autoExposure = 1;
     h.post.aberration = 0.8;
     return inner.flight;
@@ -98,7 +110,21 @@ function setup() {
     flight.update(c, c, f, []);
     flight.prepare!(f);
   };
-  return { transitions, stage, flight, inner, hosts, map, chase, rig, ctx, drawStage, drawFlight };
+  return {
+    glow,
+    blends,
+    transitions,
+    stage,
+    flight,
+    inner,
+    hosts,
+    map,
+    chase,
+    rig,
+    ctx,
+    drawStage,
+    drawFlight,
+  };
 }
 
 /** Lets promise callbacks run. */
@@ -162,6 +188,19 @@ describe('Transitions', () => {
       expect(quaternion.x).toBeLessThan(0);
       expect(t.rig.visible).toBe(true);
     }
+  });
+
+  it('keeps the glow around a star centred on it while the view is tilted', () => {
+    t.drawStage();
+    t.transitions.cinematic('starved');
+    for (let i = 0; i < 40; i++) t.drawStage(0.1);
+    expect(t.glow.position.z).toBeCloseTo(0, 5);
+    t.transitions.stop();
+    expect(t.glow.position.z).toBe(-60);
+  });
+
+  it('tells each view its own mode, whatever the game mode says during a move', () => {
+    expect(t.blends).toEqual({ stage: 0, flight: 1 });
   });
 
   it('can be skipped at any moment', async () => {
