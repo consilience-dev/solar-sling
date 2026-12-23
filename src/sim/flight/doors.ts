@@ -28,9 +28,7 @@ export function setGoal(s: Ship, goal: Readonly<Point> | null): void {
 
 /** Says how the gas moves that the anchor of the sling is in. */
 export function setAnchorGas(s: Ship, [x, y, z]: Readonly<Dir>): void {
-  s.anchorGas[0] = x;
-  s.anchorGas[1] = y;
-  s.anchorGas[2] = z;
+  if (s.sling) s.sling.gas = [x, y, z];
 }
 
 /** A blow, all at once. */

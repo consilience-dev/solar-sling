@@ -38,7 +38,7 @@ export interface Ship {
   /** The ship is pushing. */
   thrusting: boolean;
   /** The jets at the nose push back along it: which share of their greatest push, 0 to 1. */
-  reversing: number;
+  reverse: number;
   /** The brake is pushing against its velocity. */
   braking: boolean;
   /** The one charge that a dodge or a stall spends: 1 is ready, and less is how much of it has come back. */
@@ -53,11 +53,8 @@ export interface Ship {
   keelOpen: number;
   /** The pilot holds the keel folded. */
   drifting: boolean;
-  /** The sling is out: where its anchor is, how long the line is by now, and how hard it pulls, cu/s². */
-  isSlung: boolean;
-  anchor: Dir;
-  slingLength: number;
-  slingForce: number;
+  /** The sling while it is out, and else null. */
+  sling: Sling | null;
   /** Seconds left of a stall, 0 when there is none. The hang itself begins `stallDelay` after the press. */
   stall: number;
   /** Counts for the results. */
@@ -107,13 +104,19 @@ export interface Ship {
   hangV: Dir;
   /** How the gas round the ship moves, cu/s, as the world says. A stall works against it. At rest it is all zero. */
   gas: Dir;
-  /** The same at the anchor of the sling. */
-  anchorGas: Dir;
   /** Where the ship is bound for, if a game says so: the sling is thrown to that side when the nose leans to none. */
   goal: Readonly<Point> | null;
   slingWasDown: boolean;
   /** Seconds until the sling can be thrown again. */
   slingWait: number;
+}
+
+/** A thrown sling: where its anchor is, how long the line is by now, cu, and how hard it pulls in this step, cu/s². */
+export interface Sling extends Point {
+  length: number;
+  pull: number;
+  /** How the gas moves that the anchor holds on to, cu/s, as the world says. */
+  gas: Dir;
 }
 
 /** What the ship itself does. `dodgeReady`: the charge came back by distance flown. `empty`: the fuel is gone.

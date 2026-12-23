@@ -330,13 +330,13 @@ describe('the jets at the nose', () => {
     hold(s, { reverse: 0.5 }, 1);
     expect(s.vz).toBeCloseTo(FLIGHT_TUNING.entrySpeed - reverse / 2, 6);
     expect(s.fuelBurned).toBeCloseTo(reverseFuel / 2, 6);
-    expect(s.reversing).toBe(0.5);
+    expect(s.reverse).toBe(0.5);
     // It is no brake: it goes on past rest, and adds speed to a ship that flies tail first.
     const back = Object.assign(launch(), { vz: -100 });
     hold(back, { reverse: true }, 1);
     expect(back.vz).toBeCloseTo(-100 - reverse, 6);
     hold(back, {}, DT);
-    expect(back.reversing).toBe(0);
+    expect(back.reverse).toBe(0);
   });
 
   it('push against the engine when both are held, and each burns its own fuel', () => {
@@ -350,7 +350,7 @@ describe('the jets at the nose', () => {
     const s = launch({}, { startFuel: 0 });
     hold(s, { reverse: true }, 1);
     expect(s.vz).toBeCloseTo(FLIGHT_TUNING.entrySpeed - reserveThrust * thrust, 6);
-    expect(s.reversing).toBeCloseTo((reserveThrust * thrust) / reverse, 9);
+    expect(s.reverse).toBeCloseTo((reserveThrust * thrust) / reverse, 9);
     const back = Object.assign(launch({}, { startFuel: 0, endWall: 1e9 }), { vz: -100 });
     hold(back, { reverse: true }, 10);
     expect(speedOf(back)).toBeCloseTo(FLIGHT_TUNING.entrySpeed, 6);
@@ -1513,7 +1513,7 @@ describe('sling', () => {
     const s = flying(speed);
     hold(s, { sling: true }, DT);
     // The nose is on the way and the course has no ring but the far goal straight ahead, so over the roof.
-    expect(s.anchor[1]).toBeCloseTo(slingReach, 0);
+    expect(s.sling!.y).toBeCloseTo(slingReach, 0);
     const round = (2 * PI * slingReach) / speed;
     hold(s, { sling: true }, round / 2 - DT);
     expect(s.y).toBeCloseTo(2 * slingReach, -1);
@@ -1552,8 +1552,8 @@ describe('sling', () => {
     while (cause === '') {
       const [end] = hold(s, { sling: true }, DT).filter((e) => e.type === 'slingEnd');
       cause = end?.cause ?? '';
-      most = Math.max(most, s.slingForce);
-      if (s.slingLength > slingReach + 1) expect(speedOf(s)).toBeLessThan(last);
+      most = Math.max(most, s.sling?.pull ?? 0);
+      if ((s.sling?.length ?? 0) > slingReach + 1) expect(speedOf(s)).toBeLessThan(last);
       last = speedOf(s);
     }
     expect(cause).toBe('parted');
@@ -1572,14 +1572,14 @@ describe('sling', () => {
     const events = hold(s, {}, DT);
     expect([s.vx, s.vy, s.vz]).toEqual(before);
     expect(events).toMatchObject([{ type: 'slingEnd', cause: 'release' }]);
-    expect([s.isSlung, s.slingForce]).toEqual([false, 0]);
+    expect(s.sling).toBeNull();
     // Too soon, and then not.
     expect(hold(s, { sling: true }, DT)).toMatchObject([{ type: 'slingNo', why: 'wait' }]);
     hold(s, {}, slingWait);
     expect(hold(s, { sling: true }, DT)).toMatchObject([{ type: 'sling' }]);
-    [s.vx, s.vy, s.vz] = [s.anchor[0] - s.x, s.anchor[1] - s.y, s.anchor[2] - s.z];
+    [s.vx, s.vy, s.vz] = [s.sling!.x - s.x, s.sling!.y - s.y, s.sling!.z - s.z];
     hold(s, { sling: true }, DT);
-    expect(s.slingForce).toBe(0);
+    expect(s.sling?.pull ?? 0).toBe(0);
   });
 
   it('burns 3 to 5 fuel for a right angle at 300, and counts it', () => {
@@ -1598,9 +1598,9 @@ describe('sling', () => {
     s.vx = 110;
     hold(s, {}, DT);
     hold(s, { sling: true }, DT);
-    const at = s.anchor[0];
+    const at = s.sling!.x;
     hold(s, { sling: true }, 1);
-    expect(s.anchor[0] - at).toBeCloseTo(110, 0);
+    expect(s.sling!.x - at).toBeCloseTo(110, 0);
     expect(Math.hypot(s.vx - 110, s.vy, s.vz)).toBeCloseTo(160, 0);
   });
 
@@ -1618,7 +1618,7 @@ describe('sling', () => {
     expect(events.map((e) => e.cause ?? e.type)).toEqual(['sling', 'empty', 'dry']);
     const slow = flying(160, { startFuel: 0 });
     hold(slow, { sling: true }, 2);
-    expect(slow.isSlung).toBe(true);
+    expect(slow.sling).not.toBeNull();
   });
 
   it('is thrown to where the nose leans, else to the side of the next ring', () => {
@@ -1626,7 +1626,7 @@ describe('sling', () => {
       const s = flying(200, {}, leg);
       point(s, (lean * PI) / 180);
       hold(s, { sling: true }, DT);
-      return [s.anchor[0], s.anchor[1]].map((v) => Math.round(v / slingReach) + 0);
+      return [s.sling!.x, s.sling!.y].map((v) => Math.round(v / slingReach) + 0);
     };
     const gates = [{ x: -300, y: 0, z: 200, radius: 50 }];
     expect(thrown({ gates }, 0)).toEqual([-1, 0]);
@@ -1640,7 +1640,7 @@ describe('sling', () => {
       hold(s, { sling: true }, 0.2);
       expect(s.keelOpen).toBe(0);
       const events = hold(s, { sling: true, ...hands }, 0.5);
-      expect(s.isSlung).toBe(false);
+      expect(s.sling).toBeNull();
       return events.find((e) => e.type === 'slingEnd')?.cause;
     };
     expect(cause({ dodge: true })).toBe('dodge');
@@ -1654,7 +1654,7 @@ describe('sling', () => {
     const { x, y, z } = predictPath(s, 1).at(-1)!;
     expect(x).toBeCloseTo(s.x + s.vx, 6);
     expect([y, z]).toEqual([expect.closeTo(s.y + s.vy, 6), expect.closeTo(s.z + s.vz, 6)]);
-    expect(s.isSlung).toBe(true);
+    expect(s.sling).not.toBeNull();
   });
 });
 

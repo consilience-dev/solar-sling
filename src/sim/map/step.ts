@@ -138,10 +138,7 @@ function current(past: number, outward: number, dt: number): number {
 function drift(s: Visitor, dt: number, tell: Tell<ShipEvent | MapEvent>): void {
   const { mist, pulls, surfaces } = s.leg;
   if (mist) soak(s, mist, dt, tell);
-  if (mist && s.isSlung) {
-    const [x, y, z] = s.anchor;
-    setAnchorGas(s, flowOf(gasAt(mist, { x, y, z })));
-  }
+  if (mist && s.sling) setAnchorGas(s, flowOf(gasAt(mist, s.sling)));
   if (pulls) {
     const force: Dir = [0, 0, 0];
     for (const pull of pulls) addPull(pull, s, force);

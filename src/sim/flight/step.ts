@@ -131,7 +131,7 @@ export function createShip(tuning: ShipTuning = { ...SHIP_TUNING }): Ship {
     engine: 'rocket',
     push: [0, 0, 0],
     thrusting: false,
-    reversing: 0,
+    reverse: 0,
     braking: false,
     dodgeReady: 1,
     keel: [0, 0, 0],
@@ -140,11 +140,7 @@ export function createShip(tuning: ShipTuning = { ...SHIP_TUNING }): Ship {
     leadWait: 0,
     travel: [0, 0, 0],
     keelWait: 0,
-    isSlung: false,
-    anchor: [0, 0, 0],
-    slingLength: 0,
-    slingForce: 0,
-    anchorGas: [0, 0, 0],
+    sling: null,
     goal: null,
     slingWasDown: false,
     slingWait: 0,
@@ -442,7 +438,7 @@ function thrust(s: Ship, { brake: isBraking }: ShipInput, dt: number, tell: Tell
 /** The jets at the nose push back along it, whichever way the ship moves. */
 function reverse(s: Ship, input: ShipInput, dt: number, tell: Tell<ShipEvent>): void {
   const squeezed = input.brake ? 0 : clamp(Number(input.reverse ?? 0), 0, 1);
-  s.reversing = 0;
+  s.reverse = 0;
   const { reverse: force, reverseFuel, reserveThrust, thrust: engine, entrySpeed } = s.tuning;
   if (squeezed === 0 || force <= 0) return;
   const [x, y, z] = input.engine === 'rocket' ? s.nose : AHEAD;
@@ -454,7 +450,7 @@ function reverse(s: Ship, input: ShipInput, dt: number, tell: Tell<ShipEvent>): 
     const slow = -reserve * dt;
     accelerate(s, x * slow, y * slow, z * slow, entrySpeed);
   }
-  s.reversing = squeezed * fed + reserve / force;
+  s.reverse = squeezed * fed + reserve / force;
 }
 
 /** Burns so much fuel, or what is left of it, and returns the share that there was. */
@@ -651,7 +647,7 @@ function bite(s: Ship, input: ShipInput, dt: number, tell: Tell<ShipEvent>): voi
 }
 
 function isFolded(s: Ship, { drift = false, engine }: ShipInput): boolean {
-  const isHeld = s.landing === 'glide' || s.landing === 'bounce' || s.stall > 0 || s.isSlung;
+  const isHeld = s.landing === 'glide' || s.landing === 'bounce' || s.stall > 0 || s.sling !== null;
   return drift || isHeld || s.keelWait > 0 || engine === 'drive';
 }
 

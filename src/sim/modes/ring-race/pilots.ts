@@ -293,7 +293,7 @@ export function slingerPilot(speed = TUNING.slingCruise): Pilot {
     const miss = length(plus(way, ahead, -along));
     const isOnLine = along > 0 && miss < TUNING.slingAim * ring.radius;
     const hands = between(s);
-    if (s.isSlung) {
+    if (s.sling) {
       const isLost = s.slingSeconds - began > TUNING.slingLongest;
       const isNearest = along > 0 && miss > last && last < TUNING.slingWide * ring.radius;
       last = along > 0 ? miss : Number.POSITIVE_INFINITY;
