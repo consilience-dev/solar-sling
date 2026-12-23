@@ -5,6 +5,7 @@ import { useComputed, useSignal, useSignalEffect } from '@preact/signals';
 import { useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import type { GameMode } from '@/contracts';
 import { type Overlay, UiContext } from './context';
+import { Hud } from './hud';
 import { createNav, type Nav } from './nav';
 import { CodexScreen } from './screens/codex';
 import { EndingScreen } from './screens/ending';
@@ -14,6 +15,7 @@ import { SettingsScreen } from './screens/settings';
 import { TitleScreen } from './screens/title';
 import { UpgradeScreen } from './screens/upgrade';
 import type { UiStore } from './store';
+import { ToastLayer } from './toasts';
 
 /** Modes in which a run is under way, so the pause screen makes sense. */
 const PAUSABLE: ReadonlySet<GameMode> = new Set<GameMode>([
@@ -34,10 +36,11 @@ function ModeScreen({ mode }: { mode: GameMode }) {
       return <UpgradeScreen />;
     case 'ending':
       return <EndingScreen />;
-    case 'boot':
     case 'cruise':
     case 'transit':
     case 'finale':
+      return <Hud />;
+    case 'boot':
       return null;
   }
 }
@@ -52,7 +55,10 @@ export function App({
   const root = useRef<HTMLDivElement>(null);
   const nav = useRef<Nav | null>(null);
   const overlay = useSignal<Overlay | null>(initialOverlay);
-  const context = useMemo(() => ({ store, overlay }), [store, overlay]);
+  const context = useMemo(
+    () => ({ store, overlay, syncFocus: () => nav.current?.sync() }),
+    [store, overlay],
+  );
 
   const mode = store.mode.value;
   const paused = useComputed(() => store.paused.value && PAUSABLE.has(store.mode.value)).value;
@@ -71,12 +77,13 @@ export function App({
     if (!root.current) return;
     const created = createNav(root.current, {
       onPause: () => {
-        if (PAUSABLE.has(store.mode.peek())) store.actions.pause(!store.paused.peek());
+        if (PAUSABLE.has(store.mode.peek()) && overlay.peek() === null)
+          store.actions.pause(!store.paused.peek());
       },
     });
     nav.current = created;
     return () => created.dispose();
-  }, [store]);
+  }, [store, overlay]);
   // Focus follows every change of screen.
   useLayoutEffect(() => nav.current?.sync(), [mode, paused, open]);
 
@@ -85,9 +92,15 @@ export function App({
   };
   return (
     <UiContext.Provider value={context}>
-      <div class="ui-root" ref={root} data-mode={mode}>
+      <div
+        class="ui-root"
+        ref={root}
+        data-mode={mode}
+        data-calm={store.quality.value.reducedFlashing ? '' : undefined}
+      >
         <div class="ui-layer" inert={paused || open !== null}>
           <ModeScreen mode={mode} />
+          {PAUSABLE.has(mode) && <ToastLayer />}
         </div>
         {paused && (
           <div class="ui-layer" inert={open !== null}>

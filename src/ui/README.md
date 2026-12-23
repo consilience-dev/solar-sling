@@ -13,9 +13,12 @@ Enforced by `npm run boundaries`.
 - Wrap every screen in `<Screen label="…">` from `components/controls.tsx`. That is what gives it arrow-key and gamepad navigation, focus handling and Escape/B (`onBack`). Mark the first control with `autofocus`.
 - Read the store with `useStore()`. Style with the variables in `tokens.css`; size things in `calc(<px> * var(--u))` so they scale from phones to 4K.
 - The interface owns Escape, P and gamepad Start for pausing. The app must not bind them too.
+- Give long forms `<Screen list>`, so up and down visit every control in reading order.
+- `components/fields.tsx` has the choice group, switch and slider; `components/icons.tsx` has the six resource shapes; `format.ts` has number formatting.
+- Messages: call `pushEvents(store, events)` once per frame with the sim's events, and `pushToast` for crew lines. The interface removes them when their time is up.
 - Only controls take the pointer. Add `data-interactive` to anything else that must receive it, such as a scrolling panel.
 
 ## Looking at it
 
-`npm run dev`, then `/src/ui/preview.html?ui=<title|settings|codex|map|upgrade|ending|hud-transit|hud-cruise|pause>`.
+`npm run dev`, then `/src/ui/preview.html?ui=<title|settings|codex|map|upgrade|ending|hud-transit|hud-cruise|hud-danger|pause>`.
 `node tools/ui-shots.mjs --filter <name>` saves the same pages to `out/ui-shots/`. Neither is part of the production build.
