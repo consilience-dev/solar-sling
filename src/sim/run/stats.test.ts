@@ -16,7 +16,7 @@ const base = B.ship;
 /** Stats after levels 1, 2 and 3 of each upgrade, worked out by hand from 07-economy §4. */
 const UPGRADES: Record<UpgradeId, Partial<Record<keyof ShipNumbers, number[]>>> = {
   anchor: { anchorRingMul: [1.15, 1.3, 1.45] },
-  coolant: { maxTetherAngle: [3.5 * Math.PI, 4 * Math.PI, 4.5 * Math.PI] },
+  coolant: { maxTetherAngle: [0.5, 1, 1.5].map((half) => base.maxTetherAngle + half * Math.PI) },
   thrusters: { steerRateMul: [1.2, 1.4, 1.6] },
   efficiency: { fuelUseMul: [0.85, 0.7, 0.55] },
   tank: { maxFuel: [125, 150, 175] },
@@ -39,9 +39,9 @@ const PERK_EFFECTS: Record<string, Partial<ShipNumbers>> = {
   heatSink: { heatMul: 0.75 },
   oneMoreLine: { maxBoost: 4 },
   winchMotor: { reelMul: 1.4 },
-  flywheel: { windMul: 1.3, maxTetherAngle: 0.85 * 3 * Math.PI },
+  flywheel: { windMul: 1.3, maxTetherAngle: 0.85 * base.maxTetherAngle },
   longLine: { anchorRingMul: 1.2, reelMul: 0.8 },
-  coldLine: { maxTetherAngle: 5 * Math.PI },
+  coldLine: { maxTetherAngle: base.maxTetherAngle + 2 * Math.PI },
 };
 
 /** Perks that the sims act on by name. */
