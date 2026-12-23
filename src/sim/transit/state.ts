@@ -44,6 +44,8 @@ export interface SimState extends TransitState {
   _linkBody: number;
   /** Rapidity added by boosts during this hold. */
   _kick: number;
+  /** What letting go now would add to `dwEarned`. Valid while tethered. */
+  _medalGain: number;
   /** Longest pickup chain so far. */
   _bestCombo: number;
   /** sinh of the rapidity floor and cap. */
@@ -142,6 +144,7 @@ function blank(spec: SystemSpec, stats: ShipStats, balance: BalanceConfig): SimS
     _linkUntil: 0,
     _linkBody: -1,
     _kick: 0,
+    _medalGain: 0,
     _bestCombo: 0,
     _pMin: 0,
     _pMax: 0,
@@ -264,6 +267,7 @@ export function copyInto(target: TransitState, source: TransitState): void {
   dst._linkUntil = src._linkUntil;
   dst._linkBody = src._linkBody;
   dst._kick = src._kick;
+  dst._medalGain = src._medalGain;
   dst._bestCombo = src._bestCombo;
   dst._pMin = src._pMin;
   dst._pMax = src._pMax;

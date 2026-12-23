@@ -560,12 +560,21 @@ describe('reeling in', () => {
     };
     expect(hold(HOLD)).toBeCloseTo(21, 9);
     expect(hold(reelBy(0.5))).toBeCloseTo(5, 9);
-    // Grabbed inside the zone, the line keeps its length.
-    const inside = place(launch(hot, 1, { ...FREE_LINE, heatMul: 0 }), 112, 0, 0, 0.8);
-    fly(inside, 1, HOLD);
-    const { tRadius } = inside;
-    fly(inside, 200, HOLD);
-    expect(inside.tRadius).toBeCloseTo(tRadius, 12);
+    // Grabbed inside the zone, the line pays out to the same place, and the other way by hand.
+    const inside = (input: TransitInput, ticks: number) => {
+      const s = place(launch(hot, 1, { ...FREE_LINE, heatMul: 0 }), 112, 0, 0, 0.8);
+      fly(s, 1, HOLD);
+      const before = s.tRadius;
+      expect(before).toBeLessThan(13);
+      fly(s, ticks, input);
+      return s.tRadius / before;
+    };
+    expect(inside(HOLD, 120)).toBeCloseTo((1 + reelAuto * DT) ** 120, 9);
+    expect(inside(reelBy(-1), 1)).toBeGreaterThanOrEqual(1 + reelAuto * DT);
+    expect(inside(reelBy(0.5), 1)).toBeLessThan(1);
+    const s = place(launch(hot, 1, { ...FREE_LINE, heatMul: 0 }), 112, 0, 0, 0.8);
+    fly(s, 2000, HOLD);
+    expect([s.tRadius, s.windUp]).toEqual([expect.closeTo(21, 9), 0]);
   });
 
   it('a full hold of seven half turns from the ring of a star costs no hull', () => {
