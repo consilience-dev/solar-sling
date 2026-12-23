@@ -102,7 +102,7 @@ void draw() {
     float track = max(line(r - 0.86, 0.035), a - 0.75);
     d = max(line(r - 0.86, 0.055), a - 0.75 * k);
     fill = 0.25 * (1.0 - smoothstep(0.0, 1.5 / vPx, track));
-  } else if (id == 13) d = max(line(length(p) - 0.8, 0.1), -9.0);
+  } else if (id == 13) d = line(length(p) - 0.8, k > 0.0 ? 0.5 * k / vPx : 0.1); // k = its line, px
   else if (id == 14) {
     // Panel of the navigation inset. k = width / height.
     vec2 b = vec2(0.94 * k, 0.94) - 0.1;

@@ -1,4 +1,12 @@
-import { Box3, type BufferAttribute, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import {
+  Box3,
+  type BufferAttribute,
+  type BufferGeometry,
+  type Mesh,
+  PerspectiveCamera,
+  Quaternion,
+  Vector3,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts';
 import { makeRng } from '@/core/prng';
@@ -34,7 +42,7 @@ import { crossing, DESTINATION, firstRing } from './rings';
 import { GasScoop } from './scoop';
 import { barrelRoll, rollSide } from './ship';
 import { SolidRings } from './solid-rings';
-import { SpinHoops } from './spin-hoops';
+import { bandGeometry, SpinHoops } from './spin-hoops';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
 import { trimGeometry } from './trim';
@@ -959,18 +967,22 @@ describe('the dust of a ring', () => {
   const ctx = {
     glsl: (x: string) => x,
     shared: { uTime: { value: 0 } },
+    quality: { tier: 'high' },
   } as unknown as RenderContext;
   const course = (mist: momentum.FlightMist) => ({ ...leg, mist: [mist] });
 
-  it('lies where a ship feels it, and nowhere else', () => {
-    const { geometry } = new RingDust(ctx, course(dust)).object;
-    const at = geometry.getAttribute('iPlace');
-    const count = geometry.instanceCount;
-    expect(count).toBeGreaterThan(1000);
-    let felt = 0;
-    for (let i = 0; i < count; i++)
-      if (mistThere([dust], at.getX(i), at.getY(i), -at.getZ(i)) > 0) felt++;
-    expect(felt / count).toBeGreaterThan(0.99);
+  it('has a sheet within the tube, flat over the ground of its world', () => {
+    const landmark = { x: 0, y: -2500, z: 1000, radius: 2400, kind: 'planet' };
+    const { object } = new RingDust(ctx, { ...course(dust), landmark } as momentum.FlightLeg);
+    const sheet = object.getObjectByName('dust-sheet') as Mesh<BufferGeometry>;
+    const at = sheet.geometry.getAttribute('position');
+    const far = (i: number) => Math.hypot(at.getX(i), at.getY(i) - landmark.y, at.getZ(i) + 1000);
+    for (let i = 0; i < at.count; i += 2) {
+      // Both its edges are as high over the ground, and a ship feels dust at them.
+      expect(Math.abs(far(i) - far(i + 1))).toBeLessThan(1);
+      for (const k of [i, i + 1])
+        expect(mistThere([dust], at.getX(k), at.getY(k), -at.getZ(k))).toBeGreaterThan(0);
+    }
   });
 
   it('is drawn in place of the threads of mist', () => {
@@ -981,7 +993,9 @@ describe('the dust of a ring', () => {
     };
     expect(threads(dust)).toBe(0);
     expect(threads({ ...dust, look: undefined })).toBeGreaterThan(20);
-    expect(new RingDust(ctx, course({ ...dust, look: undefined })).object.visible).toBe(false);
+    const parts = (mist: momentum.FlightMist) => new RingDust(ctx, course(mist)).object.children;
+    expect(parts(dust)).toHaveLength(2);
+    expect(parts({ ...dust, look: undefined })).toHaveLength(0);
   });
 });
 
@@ -1015,7 +1029,7 @@ describe('the hoops that the ship turns against', () => {
     ['yaw', YAW, { yaw: 1 }],
     ['roll', ROLL, { roll: 1 }],
   ] as const)('run against the turn: %s', (_name, axis, hands) => {
-    const { hoops, turned } = fly(hands, HELD / 2);
+    const { hoops, turned } = fly(hands, HELD);
     // Nose up is right-handed about the right wing. Nose right and right wing down are left-handed.
     expect(Math.sign(turned.getComponent(axis))).toBe(axis === PITCH ? 1 : -1);
     expect(Math.sign(hoops.turned[axis])).toBe(-Math.sign(turned.getComponent(axis)));
@@ -1025,13 +1039,45 @@ describe('the hoops that the ship turns against', () => {
     });
   });
 
-  it('flare as they catch the ship, and go dark with it', () => {
-    expect(fly({ yaw: 1 }, HELD).most[YAW]).toBeLessThan(0.05);
+  it('glow once a real turn is stopped, and go dark with it', () => {
+    expect(fly({ yaw: 1 }, HELD).most[YAW]).toBe(0);
     const { most, hoops, pose } = fly({ yaw: 1 }, 6);
     expect(most[YAW]).toBeGreaterThan(0.3);
     expect(pose.turn.length()).toBeLessThan(0.01);
     expect(hoops.lit[YAW] + hoops.flare[YAW]).toBeLessThan(0.01);
     expect(fly({ yaw: 1 }, 6, true).most[YAW]).toBeLessThan(0.3 * most[YAW]);
+  });
+
+  it('show nothing of small corrections, and more of a faster turn that is stopped', () => {
+    const hoops = new SpinHoops(ctx());
+    /** Turns about the up axis at a rate, stops within a tenth of a second, and rests. */
+    const stop = (rate: number) => {
+      let glow = 0;
+      let lit = 0;
+      for (let t = 0; t < 1; t += DT) {
+        const share = Math.min(1, Math.max(0, (0.4 - t) / 0.1));
+        hoops.update(new Vector3(0, rate * share, 0), DT);
+        glow = Math.max(glow, hoops.flare[YAW]);
+        lit = Math.max(lit, hoops.lit[YAW]);
+      }
+      hoops.settle();
+      return { glow, lit };
+    };
+    expect(stop(0.45)).toEqual({ glow: 0, lit: 0 });
+    expect(stop(1.9).glow).toBe(0);
+    expect(stop(1.9).lit).toBeGreaterThan(0.1);
+    expect(stop(3).glow).toBeGreaterThan(0.05);
+    expect(stop(5.5).glow).toBeGreaterThan(2 * stop(3).glow);
+  });
+
+  it('stay on the hull: no wider than the rim, and never as high as the dome', () => {
+    const { min, max } = new Box3().setFromBufferAttribute(
+      bandGeometry().getAttribute('position') as BufferAttribute,
+    );
+    const RIM = 1.03;
+    expect(Math.max(max.x, max.z, -min.x, -min.z)).toBeLessThan(RIM);
+    // The glass begins at 0.25 and is 0.52 high.
+    expect(max.y).toBeLessThan(0.33);
   });
 
   it('do not flare when the flight jumps to another moment', () => {

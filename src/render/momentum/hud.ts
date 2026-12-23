@@ -67,8 +67,11 @@ const TUNING = {
   },
   orb: { look: 1500, size: 3.4, minPx: 6, maxPx: 26 },
   wisp: { look: 900, size: 2.6, minPx: 6, maxPx: 20 },
-  /** The rim of what the drift will take. It closes in as it lights up, from `far` of its size. */
-  rim: { size: 2.1, minPx: 17, maxPx: 40, far: 1.35, gain: 2.4 },
+  /**
+   * The rim of what the drift will take. It closes in as it lights up, from `far` of its size. Its line is thinner than
+   * that of the drift's marker, which stays the one thing with a number.
+   */
+  rim: { size: 2.1, minPx: 17, maxPx: 40, far: 1.35, gain: 2.4, linePx: 2.2 },
   /** The meters grow and shrink with the ship: they are drawn for a ship this large, px per cu. */
   meters: { perCu: 28, least: 0.7, most: 1.55 },
   /** `low` is a share of the tank. */
@@ -478,11 +481,11 @@ export class FlightHud {
   private rim(kind: TakenKind, i: number, { x, y, z }: momentum.FlightPickup, ahead: AheadRims) {
     const level = ahead.of(kind, i);
     if (level === 0) return;
-    const { size, minPx, maxPx, far, gain } = TUNING.rim;
+    const { size, minPx, maxPx, far, gain, linePx } = TUNING.rim;
     const wide = far + (1 - far) * level;
     const own = size * TUNING[kind === 'orbs' ? 'orb' : 'wisp'].size * wide;
     const [least, most] = [minPx * wide, maxPx * wide];
-    this.marks.glyph(Glyph.Circle, x, y, -z, own, least, most, WHITE, gain, level);
+    this.marks.glyph(Glyph.Circle, x, y, -z, own, least, most, WHITE, gain, level, linePx);
   }
 
   private wisps(leg: FlightLeg, s: FlightState, ahead: AheadRims): void {

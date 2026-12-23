@@ -20,9 +20,5 @@ void main() {
   float fine = pow(0.5 + 0.5 * sin(y * 15.0 - 3.1 * sway), 4.0);
   vec3 color = mix(uColor, uWarm, vKind.y);
   float light = vLight * ends * body * (0.22 + threads + 0.5 * fine);
-#ifdef COVER
-  outColor = vec4(color, min(light, 0.9));
-#else
   outColor = vec4(color * light, 1.0);
-#endif
 }

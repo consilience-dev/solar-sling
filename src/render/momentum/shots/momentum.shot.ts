@@ -12,6 +12,9 @@ const turned = {
   gates: straight.gates.map((g, i) => ({ ...g, normal: facings[i % 3]! })),
 };
 
+/** Nothing to take, so that only the ship itself is lit. */
+const empty = { ...momentum.makeLeg(3), wisps: [], orbs: [] };
+
 export default [
   flight('start', { seconds: 1 }),
   // Turns the nose up and to the side, then burns.
@@ -91,8 +94,12 @@ export default [
   }),
   // The hoops that the ship turns against: in each kind of turn, and as they catch it after the stick is let go.
   ...(['yaw', 'pitch', 'roll'] as const).flatMap((axis) => [
-    flight(`turn-${axis}`, { seconds: 1.3, hands: (t) => ({ [axis]: tap(t, 1, 2) }) }),
-    flight(`turn-${axis}-caught`, { seconds: 1.36, hands: (t) => ({ [axis]: tap(t, 1, 1.3) }) }),
+    flight(`turn-${axis}`, { leg: empty, seconds: 1.4, hands: (t) => ({ [axis]: tap(t, 1, 2) }) }),
+    flight(`turn-${axis}-caught`, {
+      leg: empty,
+      seconds: 1.62,
+      hands: (t) => ({ [axis]: tap(t, 1, 1.4) }),
+    }),
   ]),
   // Half way round: the roof is under the ship.
   flight('dodge-roll', {

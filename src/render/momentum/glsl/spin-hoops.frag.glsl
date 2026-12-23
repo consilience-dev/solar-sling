@@ -1,4 +1,5 @@
 uniform vec3 uColor;
+uniform vec3 uTrack;
 in float vPlace;
 flat in vec2 vPower;
 flat in float vRest;
@@ -10,8 +11,11 @@ void main() {
   float behind = fract(vWay * -vPlace);
   float tail = 1.0 - smoothstep(0.0, TAIL, behind);
   float head = pow(tail, 6.0);
-  float run = vPower.x + vPower.y;
-  // The catch lights the whole hoop.
-  vec3 c = uColor * (vRest + 0.06 * vPower.x + 0.55 * vPower.y + run * 0.8 * tail * tail);
-  outColor = vec4(c + vec3(0.75, 0.9, 1.0) * run * 1.6 * head, 1.0);
+  float run = vPower.x;
+  vec3 light = uColor * (0.3 * vRest + 0.9 * run * tail * tail) + vec3(1.0, 0.62, 0.22) * 3.2 * run * head;
+  // The brake lights the whole band.
+  light += uColor * 2.2 * vPower.y;
+  // The groove itself comes and goes with its light.
+  float solid = clamp(vRest + 2.5 * run + 2.0 * vPower.y, 0.0, 1.0);
+  outColor = vec4(uTrack + light, solid);
 }
