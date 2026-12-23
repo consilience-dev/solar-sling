@@ -6,19 +6,20 @@ import type { Resources, ShipStats } from '@/contracts/run';
 import { C_CU, DT, SHIP_RADIUS_CU } from '@/contracts/units';
 import { cosh, sinh, tanh } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
-import { BEFORE_PLAYTEST } from '../before-playtest';
 import { cruise } from '../index';
-import { handling } from './handling';
 import { cruiseSim, fxCore, fxFork, fxHazards, fxStraight, HazardFlag, RingState } from './index';
+import type { Hazard, Leg } from './leg';
 import type { CruiseSimState } from './state';
-import type { Hazard, Leg, Starving } from './v7';
 
 const { clone, copyInto, create, hash, result, step } = cruiseSim;
-/** Today's flight numbers, with hunger on so that its clocks can be checked. */
-const balance: BalanceConfig = { ...DEFAULT_BALANCE, hunger: BEFORE_PLAYTEST.hunger };
+/** The default rules, but with hunger on. */
+const balance: BalanceConfig = {
+  ...DEFAULT_BALANCE,
+  hunger: { ...DEFAULT_BALANCE.hunger, starveMode: 'death', starveRefill: 0 },
+};
 const COAST: CruiseInput = { yaw: 0, pitch: 0, boost: false };
 const MAX_TICKS = 120 * 200;
-const { steerRate, steerMassK, steerResponse } = handling(balance);
+const { steerRate, steerMassK, steerResponse } = balance.cruise;
 
 interface Setup {
   bearing?: number;
@@ -367,11 +368,11 @@ describe('drifting hazards', () => {
 });
 
 describe('an empty pantry', () => {
-  const rules = (starveMode: Starving['starveMode']): BalanceConfig => {
+  const rules = (starveMode: BalanceConfig['hunger']['starveMode']): BalanceConfig => {
     const hunger = { ...balance.hunger, starveMode, starveRefill: 1 };
     return { ...balance, hunger };
   };
-  const hungry = (starveMode: Starving['starveMode'], hull = 4) => {
+  const hungry = (starveMode: BalanceConfig['hunger']['starveMode'], hull = 4) => {
     const s = launch(fxStraight, {
       w: 0.12,
       res: { snacks: 1, hull },
@@ -522,7 +523,7 @@ describe('fuel (invariant 8)', () => {
   });
 
   it('if a balance charges for it, stops at zero, says so once, and leaves the heading locked', () => {
-    const cruiseRules = { ...balance.cruise, ...handling(balance), steerFuelPerSecond: 6 };
+    const cruiseRules = { ...balance.cruise, steerFuelPerSecond: 6 };
     const s = launch(fxStraight, { res: { fuel: 1 }, rules: { ...balance, cruise: cruiseRules } });
     const input = { yaw: 1, pitch: 0.3, boost: false };
     const events = fly(s, input, 300);
