@@ -155,6 +155,12 @@ export const TABLES = {
   /** Rapidities a stage may be entered at, relative to par for its tier. */
   entryW: { below: 0.5, above: 0.5, samples: 9 },
 
+  /**
+   * Speeds between those samples. They are spread evenly in the time taken to cross `crossing` su,
+   * because slow ships give planets much more time to get in the way.
+   */
+  betweenW: { crossing: 1000, secondsApart: 2, samples: [5, 40] as Range },
+
   regionOrder: [
     'localArm',
     'sagittariusArm',

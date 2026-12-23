@@ -53,7 +53,7 @@ If `outcome` is set, return.
 
 ## 4. What entry quality buys (applied by the run logic)
 
-* `entryQuality ≥ 0.6`: the player chooses the entry lane (port, centre, starboard) on a short pre-entry card that shows the full system map. Below that the player gets the system's **default lane** and the card shows silhouettes only. The default lane is the first certified pass-through lane (`certificate.passThroughLanes[0]`), so a poor approach is never thrown at a star; when no certificate exists yet it is the centre lane. The certificate's ace and simple lines are computed from the default lane.
+* `entryQuality ≥ 0.6`: the player chooses the entry lane (port, centre, starboard) on a short pre-entry card that shows the full system map. Below that the player gets the system's **default lane** and the card shows silhouettes only. The default lane is the first certified pass-through lane (`certificate.passThroughLanes[0]`), so a poor approach is never thrown at a star; when no certificate exists yet it is the centre lane. The home system is the one exception: it always uses its scripted centre lane, and its certificate is computed from that lane. The certificate's ace and simple lines are computed from the default lane.
 * Each ring passed returns fuel inside the Cruise sim (§3 step 8), more for a clean pass, so a good approach pays for its steering.
 
 ## 5. Leg layout rules (for the leg generator, item G3)

@@ -1,8 +1,12 @@
 /** Dev-only page that shows one interface state over a busy, bright stand-in for the game. */
 import type { Overlay } from './context';
+import type { FlightHud } from './cruise-moves';
+import { CODEX_PREVIEWS } from './screens/codex/mock';
+import { ENDING_PREVIEWS } from './screens/ending/mock';
 import { MAP_PREVIEWS } from './screens/map/previews';
+import { UPGRADE_PREVIEWS } from './screens/upgrade/mock';
 import { createMockStore, mountUi, type UiStore } from './store';
-import { pushPickup, pushToast } from './toasts/queue';
+import { pushEvents, pushPickup, pushToast } from './toasts/queue';
 
 declare global {
   interface Window {
@@ -13,10 +17,10 @@ declare global {
 const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
   title: () => undefined,
   settings: () => 'settings',
-  codex: () => 'codex',
+  ...CODEX_PREVIEWS,
   ...MAP_PREVIEWS,
-  upgrade: (s) => mode(s, 'upgrade'),
-  ending: (s) => mode(s, 'ending'),
+  ...UPGRADE_PREVIEWS,
+  ...ENDING_PREVIEWS,
   'hud-transit': (s) => {
     pushToast(s, { kind: 'sling', text: 'PERFECT', detail: '+0.082', tone: 'good' });
     pushPickup(s, 'scrap', 15);
@@ -26,6 +30,22 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
       speaker: 'pilot',
     });
     return mode(s, 'transit');
+  },
+  'hud-cruise-ready': (s) => {
+    s.hud.value = {
+      ...s.hud.value,
+      mode: 'cruise',
+      tethered: false,
+      dwPreview: null,
+      legCostPreview: 0.9,
+      ringsPassed: 1,
+      ringsTotal: 5,
+    };
+    pushEvents(s, [
+      { type: 'ringPass', destination: 0, index: 0, clean: true },
+      { type: 'demolish', hazard: 0 },
+    ]);
+    return mode(s, 'cruise');
   },
   'hud-danger': (s) => {
     s.hud.value = {
@@ -44,7 +64,7 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
     return mode(s, 'transit');
   },
   'hud-cruise': (s) => {
-    s.hud.value = {
+    const hud: FlightHud = {
       ...s.hud.value,
       mode: 'cruise',
       beta: 0.99505,
@@ -54,11 +74,14 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
       tethered: false,
       dwPreview: null,
       legCostPreview: 1.3,
+      flow: true,
+      dodgeReady: 0.6,
       ringsPassed: 3,
       ringsTotal: 5,
       systemName: 'Old Ember',
       regionName: 'Galactic Bulge',
     };
+    s.hud.value = hud;
     return mode(s, 'cruise');
   },
   pause: (s) => {

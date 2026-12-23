@@ -10,9 +10,9 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BodySpec, QualitySettings, StarVisual } from '@/contracts';
 import { createRenderContext } from '../../core/context';
-import { resolveIncludes } from '../../core/glsl';
 import type { BodyView, RenderContext } from '../../core/types';
-import { blackbodyLinearRGB, createStarView, starTint } from './index';
+import { createBodyView } from '../registry';
+import { createStarView, starTint } from './index';
 import { projectRadius } from './starView';
 
 const CLASSES: StarVisual['lumClass'][] = [
@@ -102,19 +102,17 @@ describe('createStarView', () => {
     track(make('dwarf', ctx)).update(frame(0), 5);
   });
 
-  it('uses the shared relativity chunk when it exists', () => {
-    // Its own chunk table, so this holds whether or not the real chunk is built in.
-    const chunks: Record<string, string> = { relativity: '// shared relativity' };
-    const ctx: RenderContext = {
-      ...context(),
-      glsl: (source) => resolveIncludes(source, chunks),
-      registerChunk: (name, source) => {
-        chunks[name] = source;
-      },
-    };
-    const material = meshes(track(make('dwarf', ctx)))[0]!.material as ShaderMaterial;
-    expect(material.vertexShader).toContain('// shared relativity');
-    expect(material.vertexShader).not.toContain('vec3 relWorldPosition');
+  it('bends and shifts with the shared relativity chunk', () => {
+    for (const m of meshes(track(make('dwarf')))) {
+      const { vertexShader, fragmentShader } = m.material as ShaderMaterial;
+      expect(vertexShader).toMatch(/vec3 relWorldPosition\(/);
+      expect(fragmentShader).toMatch(/vec3 relBlackbody\(/);
+    }
+  });
+
+  it('is what the body registry draws for a star', () => {
+    const body = { id: 1, radius: 5, visual: visual('dwarf') } as BodySpec;
+    expect(track(createBodyView(body, context())).object.name).toBe('star-1');
   });
 
   it('skips the colour lookups at rest, so unset lookup textures cannot turn stars black', () => {
@@ -200,15 +198,15 @@ describe('projectRadius', () => {
 });
 
 describe('star colour', () => {
-  it('is close to neutral near 6,600 K, red when cool, blue when hot', () => {
-    const mid = blackbodyLinearRGB(6600);
-    expect(Math.min(mid.r, mid.g, mid.b)).toBeGreaterThan(0.85);
-    const cool = blackbodyLinearRGB(3000);
-    expect(cool.r).toBe(1);
-    expect(cool.b).toBeLessThan(0.25);
-    const hot = blackbodyLinearRGB(25000);
-    expect(hot.b).toBe(1);
-    expect(hot.r).toBeLessThan(0.5);
+  it('goes from ember red through gold to blue', () => {
+    const red = starTint(3000);
+    const gold = starTint(5800);
+    const blue = starTint(25000);
+    expect(red.r).toBe(1);
+    expect(red.g).toBeLessThan(gold.g);
+    expect(gold.b).toBeLessThan(gold.g);
+    expect(blue.b).toBe(1);
+    expect(blue.r).toBeLessThan(0.5);
   });
 
   it('paints smoothly over the whole temperature range', () => {
