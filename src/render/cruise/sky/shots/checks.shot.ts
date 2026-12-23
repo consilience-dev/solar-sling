@@ -18,7 +18,7 @@ import type { ShotContext, ShotDef } from '../../../shots/types';
 import { FACES, SkyBaker } from '../bake';
 import { createCruiseSky } from '../sky';
 import { SkyStars } from '../stars';
-import { LEGS } from './scene';
+import { brightestBlock, drawPanels, LEGS, makeSky } from './scene';
 
 const TUNING = {
   stars: 1000,
@@ -28,6 +28,12 @@ const TUNING = {
   restTolerance: 1e-3,
   /** Mean step across a cube edge, relative to the mean step between neighbours inside a face. */
   seamTolerance: 1.35,
+  /** Speeds at which the brightness of the sky is measured, and the size of the measured squares, pixels. */
+  glowBetas: [0, 0.6, 0.9, 0.99, 0.995],
+  glowBlock: 20,
+  /** Limits agreed with the flight view: diffuse glow alone, and glow with the crowd of stars. */
+  maxGlow: 0.7,
+  maxCrowd: 0.8,
 };
 
 const floatTarget = (width: number, height: number) =>
@@ -219,4 +225,37 @@ function seamStep(maps: readonly Float32Array[], size: number): number {
   return across / inside;
 }
 
-export default [checks, faces] satisfies ShotDef[];
+/**
+ * The sky must never wash out what is in front of it. Measured on the final picture, after bloom,
+ * exposure and tone mapping, for every kind of place and speed.
+ */
+const brightness = Object.entries(LEGS).map(
+  ([name, leg]): ShotDef => ({
+    id: `sky-brightness-${name.toLowerCase()}`,
+    width: 640,
+    height: 360,
+    expect: {},
+    setup(shot) {
+      const notes: string[] = [];
+      const over: string[] = [];
+      const sky = makeSky(shot, leg, 'all');
+      const stars = sky.object.getObjectByName('sky-stars')!;
+      for (const progress of [0, 1]) {
+        for (const beta of TUNING.glowBetas) {
+          const [glow, crowd] = [false, true].map((visible) => {
+            stars.visible = visible;
+            drawPanels(shot, [{ sky, leg, beta, progress }]);
+            return brightestBlock(shot, TUNING.glowBlock);
+          }) as [number, number];
+          const note = `${name} ${progress} ${beta}c: ${glow.toFixed(2)} ${crowd.toFixed(2)}`;
+          notes.push(note);
+          if (glow > TUNING.maxGlow || crowd > TUNING.maxCrowd) over.push(note);
+        }
+      }
+      shot.ui.dataset.note = notes.join('; ');
+      if (over.length > 0) throw new Error(`too bright: ${over.join('; ')}`);
+    },
+  }),
+);
+
+export default [checks, faces, ...brightness] satisfies ShotDef[];
