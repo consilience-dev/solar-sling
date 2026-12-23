@@ -19,10 +19,10 @@ import {
   type Flight,
   FREE_FLIGHT,
   GLIDE_AT,
+  gasRound,
   gaugesOf,
   HULL,
   isFreeFlight,
-  isInStream,
   isPastEdge,
   keepFresh,
   ROW,
@@ -102,8 +102,11 @@ const SKIM_TOAST = 'Belly skim. Dodge is back';
 const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
 const GLIDE_TOAST = 'Glide. The field carries you while the belly faces the hull';
 const BOUNCE_TOAST = 'Bounce. Come down on the hull more softly to glide';
-const MIST_TOAST = 'Mist slows and steadies you, and fills the tank';
-const STREAM_TOAST = 'Stream. It carries you along';
+const GAS_TOASTS = {
+  mist: 'Mist slows and steadies you, and fills the tank',
+  dust: 'Ring dust slows and steadies you, and fills the tank',
+  stream: 'Stream. It carries you along',
+};
 const EMPTY_TOAST = 'Tank empty. The reactor alone gives a quarter thrust, up to 160';
 const EDGE_TOAST = 'Edge of the course. The current carries you back in';
 
@@ -601,8 +604,9 @@ class Page {
         if (gap) this.splits.push({ ring: event.index, name: gap.name, seconds: gap.seconds });
       }
       if (type === 'chainBreak') this.hud.toast(`Chain of ${event.chain} ended`, now);
-      if (type === 'mistIn' && this.coach.explain(isInStream(s) ? 'stream' : 'mist')) {
-        this.hud.toast(isInStream(s) ? STREAM_TOAST : MIST_TOAST, now, TUNING.edgeToast);
+      if (type === 'mistIn') {
+        const gas = gasRound(s);
+        if (this.coach.explain(gas)) this.hud.toast(GAS_TOASTS[gas], now, TUNING.edgeToast);
       }
       if (type === 'glide' && this.coach.explain('glide')) {
         this.hud.toast(GLIDE_TOAST, now, TUNING.edgeToast);

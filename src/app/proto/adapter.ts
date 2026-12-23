@@ -155,10 +155,13 @@ export function ringsOf({ leg, gateTaken }: Readonly<Flight>): {
   return out;
 }
 
-/** The gas round the ship is a stream that carries it, and not mist at rest. */
-export function isInStream(s: Readonly<Flight>): boolean {
-  const gas = map.gasAt(s.leg.mist ?? [], s);
-  return gas !== null && Math.hypot(...gas.flow) > STREAM;
+/** What the gas round the ship is: a stream that carries it, the dust of a planet's ring, or mist at rest. */
+export function gasRound(s: Readonly<Flight>): 'stream' | 'dust' | 'mist' {
+  const all = s.leg.mist ?? [];
+  const gas = map.gasAt(all, s);
+  if (gas && Math.hypot(...gas.flow) > STREAM) return 'stream';
+  const dust = all.filter(({ look }) => look === 'dust');
+  return map.gasAt(dust, s) ? 'dust' : 'mist';
 }
 /** Slower gas than this is mist, cu/s. */
 const STREAM = 10;
