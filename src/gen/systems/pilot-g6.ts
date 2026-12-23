@@ -194,6 +194,8 @@ class Pilot {
       const close = (q: Plan) => q.reel === p.reel && Math.abs(q.ticks - p.ticks) * DT < 0.15;
       if (!kept.some(close)) kept.push(p);
     }
+    // Nothing to choose from: looking further would only cost time.
+    if (kept.length < 2) return best;
     for (const p of kept) {
       transitSim.copyInto(far, s);
       const input = inputOf(true, p.reel);
