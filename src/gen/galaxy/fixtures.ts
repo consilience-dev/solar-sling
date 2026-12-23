@@ -64,6 +64,7 @@ export function runAt(
       deflector: 0,
     },
     perks: [],
+    usedPerks: [],
     stats: { ...balance.ship, hungerMul: ship.hungerMul ?? balance.ship.hungerMul },
     shipYears: 0,
     galaxyYears: 0,
