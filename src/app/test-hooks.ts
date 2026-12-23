@@ -1,8 +1,8 @@
-import type { GameMode, RunConfig, RunState, TransitInput } from '@/contracts';
+import type { GameMode, RunConfig, RunState } from '@/contracts';
 import { DMATH_GOLDEN, type DmathHashes, hashDmath } from '@/core/determinism';
 import type { Game } from './game';
 import type { GameTape, InputSource } from './input/source';
-import type { FlightInput } from './input/state';
+import type { FlightInput, SlingInput } from './input/state';
 
 /** What `state()` returns. Plain JSON. */
 export interface StateSummary {
@@ -41,7 +41,7 @@ export interface SlingHooks {
   resume(): void;
   isManual(): boolean;
   /** Merges into the input used from now on. Null gives control back to the player. */
-  setInput(input: Partial<TransitInput & FlightInput> | null): void;
+  setInput(input: Partial<SlingInput & FlightInput> | null): void;
   playTape(tape: GameTape): void;
   /** Input of the run so far, in the form `playTape` takes. */
   recording(): Required<GameTape>;
