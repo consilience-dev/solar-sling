@@ -1,12 +1,14 @@
+import { effect } from '@preact/signals';
 import { createAudio } from '@/audio';
 import { noisyPlayer, PROFILES } from '@/bots';
 import type { FrameInfo } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { makeRng } from '@/core';
-import { defaultQuality, pickTier } from '@/render/core';
+import { pickTier } from '@/render/core';
 import { registerTransitLayer } from '@/render/transit/layers';
 import { cruise, transit } from '@/sim';
-import { mountUi } from '@/ui';
+import { mountUi, pushToast } from '@/ui';
+import { announceCodex, codexUnlocked } from '@/ui/screens/codex';
 import { createDemoPilot } from './autoplay';
 import { fixtureContent } from './content';
 import { Crew } from './crew';
@@ -18,6 +20,8 @@ import { generatedContent } from './generated';
 import { connectDevices } from './input/devices';
 import { InputSource } from './input/source';
 import { FixedLoop } from './loop';
+import { latest, Progress, paintToast, utcDate } from './meta';
+import { KeyStore } from './persist';
 import { createScreen } from './screen';
 import { createStore } from './store';
 import { RunTally } from './tally';
@@ -44,12 +48,29 @@ export async function bootGame(
   ui: HTMLElement,
   options: BootOptions,
 ): Promise<void> {
-  const store = createStore(defaultQuality(pickTier()));
+  const storage = new KeyStore();
+  // One place can unlock several pages at once. The last is the most special, and the book has the rest.
+  const announce = latest((key: string) => announceCodex(store, key));
+  const progress = new Progress({
+    balance: DEFAULT_BALANCE,
+    storage,
+    tier: pickTier(),
+    reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    onUnlock: ({ kind, key }) =>
+      kind === 'codex' ? announce(key) : pushToast(store, paintToast(key)),
+  });
+  effect(() => {
+    codexUnlocked.value = progress.codexUnlocked.value;
+  });
+  const settings = progress.settings.peek();
+  const store = createStore(progress.quality, settings.volumes);
   const tutorial = createTutorialStore();
   store.tutorial = tutorial;
-  const coach = new Coach(transit.transitSim, tutorial, createSeenStore());
+  const coach = new Coach(transit.transitSim, tutorial, createSeenStore(storage.at('seen')));
   registerTransitLayer(ghostLayer(coach));
   const input = new InputSource();
+  input.devices.bindings = settings.bindings;
+  input.devices.invertY = settings.invertY;
   const loop = new FixedLoop();
   const audio = createAudio();
   const screen = await createScreen(
@@ -75,6 +96,7 @@ export async function bootGame(
     tally: new RunTally(),
     crew: new Crew(store, makeRng(Date.now())),
     coach,
+    progress,
     bots: {
       // The expert chains swings and works the reel. It thinks longer than the hand-made map is worth.
       transit: () =>
@@ -91,16 +113,17 @@ export async function bootGame(
   audio.setVolumes(store.volumes.peek());
   Object.assign(store.actions, {
     ...runActions(game, {
-      today: () => new Date().toISOString().slice(0, 10),
+      today: () => utcDate(new Date()),
       randomSeed: () => Math.floor(Math.random() * 2 ** 32),
     }),
     setQuality: (q) => {
-      store.quality.value = { ...store.quality.peek(), ...q };
+      store.quality.value = progress.setQuality(q);
       screen.setQuality(store.quality.peek());
     },
     setVolumes: (v) => {
       store.volumes.value = v;
       audio.setVolumes(v);
+      progress.updateSettings({ volumes: v });
     },
   } satisfies typeof store.actions);
 
@@ -117,6 +140,7 @@ export async function bootGame(
     ),
   );
 
+  store.saved = { run: progress.savedRun, resume: () => game.resumeRun() };
   mountUi(ui, store);
   const updateChoices = createFallbackChoices(ui, game, store);
   const devices = connectDevices(canvas, input.devices, () => game.isFlying);

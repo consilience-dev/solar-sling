@@ -124,23 +124,44 @@ export class Game implements GameContext {
   ): void {
     if (this.modeName !== 'title' && this.modeName !== 'ending') return;
     const { deps } = this;
+    // Flight School leaves the saved run and the records alone.
+    const progress = school ? null : (deps.progress ?? null);
+    const fair = progress?.configFor(config) ?? config;
+    const run = runLogic.createRun(fair, deps.balance);
+    const map = deps.content.map(fair);
+    if (school) deps.coach.forget(school);
+    this.prepareRun({ run, map, spec: null, progress }, taught);
+    deps.tally.startRun();
+    deps.crew.say('runStart');
+    progress?.begin(run, map);
+    if (school === 'flight') this.practiseFlight();
+    else this.followRun();
+  }
+
+  /** Goes on with the saved run from the start of its stage. Does nothing when there is none. */
+  resumeRun(): void {
+    if (this.modeName !== 'title') return;
+    const { content, progress, tally } = this.deps;
+    const saved = progress?.resume((config) => content.map(config));
+    if (!progress || !saved) return;
+    const { run } = saved;
+    this.prepareRun({ ...saved, spec: null, progress }, true);
+    tally.startRun(false);
+    // A run saved on the map with a destination was on its way there.
+    if (run.phase === 'map' && run.targetNodeId >= 0) this.go('cruise');
+    else this.followRun();
+  }
+
+  private prepareRun(session: Session, taught: boolean): void {
+    const { deps } = this;
     this.visited.length = 0;
-    this.current = {
-      run: runLogic.createRun(config, deps.balance),
-      map: deps.content.map(config),
-      spec: null,
-    };
+    this.current = session;
     deps.moves.reset();
     deps.input.startRecording();
     deps.store.toasts.value = [];
-    if (school) deps.coach.forget(school);
     deps.coach.startRun(taught && !this.autoplay);
     deps.crew.startRun();
-    deps.tally.startRun();
-    deps.crew.say('runStart');
-    deps.audio.setSeed?.(config.seed);
-    if (school === 'flight') this.practiseFlight();
-    else this.followRun();
+    deps.audio.setSeed?.(session.run.config.seed);
   }
 
   private practiseFlight(): void {
@@ -165,6 +186,9 @@ export class Game implements GameContext {
     if (!FLYING.has(next)) deps.store.toasts.value = [];
     deps.audio.setMode(next);
     if (this.current) deps.audio.setRegion?.(this.regionOfRun(this.current));
+    // Before the mode starts, because a flight changes the run at once.
+    if (this.current && next !== 'title')
+      this.current.progress?.checkpoint(this.current.run, this.current.map);
     // The mode prepares its data first, so the interface never draws a new screen from old data.
     deps.coach.enterMode(next);
     this.modes[next]!.enter();
