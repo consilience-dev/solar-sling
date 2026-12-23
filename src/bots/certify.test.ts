@@ -38,8 +38,10 @@ describe('certify', () => {
   });
 
   it('asks more of a node with a higher boost factor', () => {
-    const { ok } = certify(sunlike, 0.3, STATS, BALANCE, { ...QUICK, boostFactor: 5 });
-    expect(ok).toBe(false);
+    const { ace } = certify(sunlike, 0.3, STATS, BALANCE, QUICK);
+    // Just more than the best plan can fill.
+    const boostFactor = (1.01 * ace!.earned) / (medals.gold * sunlike.dwPar);
+    expect(certify(sunlike, 0.3, STATS, BALANCE, { ...QUICK, boostFactor }).ok).toBe(false);
   });
 
   it('counts what a swing earns, also when the speed limit cuts it off', () => {
