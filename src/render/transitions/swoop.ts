@@ -241,6 +241,7 @@ export class Swoop implements Take {
     aim(pose, ship.position, stage.host.aspect, camera);
 
     if (this.nearFade) this.nearFade.value = this.ownFade / UNITS_PER_SU ** b.look;
+    craft.flatten(b.tilt);
     this.layFloor(b.tilt, b.sky);
 
     const beta = craft.pose.beta * b.relativity;

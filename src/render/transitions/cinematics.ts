@@ -344,6 +344,7 @@ export class Cinematic implements Take {
     const stage = craft.stage!;
     aim(pose, subject, stage.host.aspect, camera);
     const tilt = clamp01(pose.pitch / (Math.PI / 2));
+    craft.flatten(clamp01(viewer.ship.level));
     const pan = this.kind === 'title' ? TUNING.title.pan : TUNING.paintingPan;
     viewer.backdrop.x = this.ship.x + 260 * Math.sin(pose.yaw);
     viewer.backdrop.y = this.ship.y + pan * tilt;
