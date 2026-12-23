@@ -5,7 +5,7 @@ import { makeRng } from '@/core';
 import { defaultQuality, pickTier } from '@/render/core';
 import { cruise, transit } from '@/sim';
 import { mountUi } from '@/ui';
-import { createLookaheadPilot } from './autoplay';
+import { createDemoPilot } from './autoplay';
 import { fixtureContent } from './content';
 import { Crew } from './crew';
 import { createFallbackChoices } from './debug/choices';
@@ -62,7 +62,7 @@ export async function bootGame(
     store,
     crew: new Crew(store, makeRng(Date.now())),
     bots: {
-      transit: () => createLookaheadPilot(transit.transitSim),
+      transit: () => createDemoPilot(transit.transitSim),
       cruise: () => cruise.createAutopilot(),
     },
     onError: reportError,

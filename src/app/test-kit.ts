@@ -3,7 +3,7 @@ import { DEFAULT_BALANCE } from '@/contracts';
 import { makeRng } from '@/core';
 import { defaultQuality } from '@/render/core/quality';
 import { cruise, transit } from '@/sim';
-import { createLookaheadPilot } from './autoplay';
+import { createDemoPilot } from './autoplay';
 import { NO_MOVES } from './camera-moves';
 import { fixtureContent } from './content';
 import { Crew } from './crew';
@@ -50,7 +50,7 @@ export function headlessGame(over: Partial<GameDeps> = {}): Game {
     store,
     crew: new Crew(store, makeRng(1)),
     bots: {
-      transit: () => createLookaheadPilot(transit.transitSim),
+      transit: () => createDemoPilot(transit.transitSim),
       cruise: () => cruise.createAutopilot(),
     },
     onError: (error) => {
