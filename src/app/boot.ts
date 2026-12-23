@@ -27,6 +27,7 @@ import { createScreen } from './screen';
 import { createStore } from './store';
 import { RunTally } from './tally';
 import { installTestHooks } from './test-hooks';
+import { createTravelCard, withTravelCard } from './travel-card';
 import { Coach } from './tutorial/coach';
 import { ghostLayer } from './tutorial/ghost-layer';
 import { createSeenStore } from './tutorial/seen';
@@ -135,6 +136,15 @@ export async function bootGame(
     }),
   );
   connectHoverSounds(ui, audio);
+  const travelCard = createTravelCard(document.body);
+  Object.assign(
+    store.actions,
+    withTravelCard(
+      store.actions,
+      travelCard.show,
+      (id) => game.session.map.nodes[id]?.name ?? 'the next star',
+    ),
+  );
 
   connectTutorial(tutorial, coach, (school) =>
     game.startRun(
@@ -190,6 +200,7 @@ export async function bootGame(
       game.frame(frame);
       updateChoices();
       screen.render(frame, game.mode);
+      travelCard.frame(game.isLoading);
       meter.frame(dt, loop.pace);
     } catch (error) {
       reportError(error);

@@ -397,6 +397,25 @@ describe('pace', () => {
     expect(paceRapidity(s)).toBe(0.4);
   });
 
+  it('keeps the clock running while the ship brakes around the central black hole', async () => {
+    const game = flying();
+    await Promise.resolve();
+    game.session.run.phase = 'finale';
+    game.go('finale');
+    game.chooseLane(1);
+    await Promise.resolve();
+    const s = game.transitState!;
+    const paceAt = (tBody: number) => {
+      for (let i = 0; i < 120; i++) {
+        Object.assign(s, { mode: ShipMode.Tethered, tBody, tWIn: 3, tWRel: 1, tRadius: 60, w: 3 });
+        game.advance(1 / 60);
+      }
+      return game.deps.loop.pace;
+    };
+    expect(paceAt(0)).toBeCloseTo(BALANCE.run.paceTransitMax!, 1);
+    expect(paceAt(1)).toBeLessThanOrEqual(BALANCE.run.paceHold!);
+  });
+
   it('slows further the faster the line whirls, down to a floor', () => {
     const { spinFocus = 0, paceHoldMin = 0 } = BALANCE.run;
     expect(holdPace(10, BALANCE)).toBeCloseTo(spinFocus / 10, 9);
