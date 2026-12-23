@@ -97,7 +97,8 @@ describe('noisyPlayer in the finale', () => {
 });
 
 describe('the slope between the profiles', () => {
-  it('puts average well apart from both good and novice', () => {
+  // 72 flights that plan ahead: up to 30 s alone, and more than a minute on a busy CI machine.
+  it('puts average well apart from both good and novice', { timeout: 180_000 }, () => {
     const nodes = (['sunlike', 'redDwarf', 'hotJupiter', 'binary'] as const).flatMap((a) =>
       [1, 2, 3].map((seed) => sampleNode(a, seed)),
     );
