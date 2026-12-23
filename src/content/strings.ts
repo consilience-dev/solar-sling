@@ -236,35 +236,6 @@ export const MODE_NAMES: Record<GameMode, string> = {
   ending: 'End of the run',
 };
 
-type InputDevice = 'keyboard' | 'mouse' | 'gamepad' | 'touch';
-
-/** Control hints for the default bindings (03-transit-spec §15, 04-cruise-spec §7). */
-export const CONTROLS: Record<
-  'transit' | 'cruise',
-  Array<{ action: string; keys: Partial<Record<InputDevice, string>> }>
-> = {
-  transit: [
-    {
-      action: 'Anchor (hold)',
-      keys: { keyboard: 'Space', mouse: 'Left button', gamepad: 'A', touch: 'Press and hold' },
-    },
-    { action: 'Steer', keys: { keyboard: 'A / D or ← / →', gamepad: 'Left stick' } },
-    { action: 'Boost', keys: { keyboard: 'W, ↑ or Shift', gamepad: 'X or right trigger' } },
-  ],
-  cruise: [
-    {
-      action: 'Turn',
-      keys: {
-        keyboard: 'WASD or arrows',
-        mouse: 'Move the pointer',
-        gamepad: 'Left stick',
-        touch: 'Drag anywhere',
-      },
-    },
-    { action: 'Boost', keys: { keyboard: 'Space', gamepad: 'A' } },
-  ],
-};
-
 export const RESOURCES: Record<ResourceKind, NamedText> = {
   fuel: { name: 'Fuel', description: 'Burned whenever you steer. Slinging is free.' },
   snacks: {

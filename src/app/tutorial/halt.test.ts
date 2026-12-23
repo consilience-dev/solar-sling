@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { PAD } from '@/app/input/bindings';
 import { type FlightInput, InputState, type SlingInput } from '@/app/input/state';
 import type { Stop } from '@/ui/tutorial/model';
 import { type Grip, Halt } from './halt';
 
 const FRAME = 0.05;
+/** Standard gamepad button at the bottom: holds on, dodges, and presses the buttons of the interface. */
+const A = 0;
 const stop = (text: string, until: Stop['until']): Stop => ({
   text,
   speaker: 'pilot',
@@ -134,10 +135,9 @@ describe('a stop', () => {
     expect(halt.current?.until).toBe('next');
   });
 
-  it.each(['Space', 'mouse'])('two in a row end with two fresh holds of %s', (key) => {
+  it.each(['Space', 'Mouse0'])('two in a row end with two fresh holds of %s', (key) => {
     const { devices, halt, wait, begin } = setUp();
-    const press = (isDown: boolean) =>
-      key === 'mouse' ? devices.pointer(isDown, false) : devices.key(key, isDown);
+    const press = (isDown: boolean) => devices.key(key, isDown);
     press(true);
     begin(stop('one', 'next'), stop('two', 'next'));
     for (const text of ['one', 'two']) {
@@ -158,9 +158,9 @@ describe('a stop', () => {
     for (const text of ['one', 'two']) {
       wait(0.5);
       expect(halt.current).toMatchObject({ text, until: 'next' });
-      pad(PAD.a);
+      pad(A);
       halt.next(devices);
-      pad(PAD.a);
+      pad(A);
       if (text === 'one') {
         wait(0.1);
         pad();
@@ -192,16 +192,16 @@ describe('a stop', () => {
       begin(stop('Look', 'next'));
       wait(0.5);
       if (order === 'after') {
-        pad(PAD.a);
+        pad(A);
         wait(FRAME);
       }
       halt.next(devices);
-      pad(PAD.a);
+      pad(A);
       expect(halt.current).toBeNull();
       expect(flight().dodge).toBe(false);
       pad();
       flight();
-      pad(PAD.a);
+      pad(A);
       expect(flight().dodge).toBe(true);
     },
   );

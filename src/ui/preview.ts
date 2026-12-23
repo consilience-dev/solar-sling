@@ -25,6 +25,11 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
   },
   goal: () => undefined,
   settings: () => 'settings',
+  controls: () => 'controls',
+  'controls-playstation': (s) => {
+    s.controls.padId.value = 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c)';
+    return 'controls';
+  },
   ...ARRIVAL_PREVIEWS,
   ...CODEX_PREVIEWS,
   ...MAP_PREVIEWS,

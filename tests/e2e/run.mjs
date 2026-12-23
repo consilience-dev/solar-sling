@@ -120,6 +120,9 @@ async function playByHand(page, url) {
   assert.ok(after.transit.x > before.transit.x, 'D steers to the right');
   // A slow machine holds D for so long that the ship misses the first world, so the guide gets its own start.
   await page.evaluate(() => localStorage.clear());
+  await fontsLoaded(page);
+  await page.goto(url);
+  await changeAKey(page);
   await startByHand(page, url);
   await followTheGuide(page);
   await page.keyboard.press('Escape');
@@ -145,6 +148,16 @@ async function startByHand(page, url) {
   await page.waitForFunction(() => window.__sling.state().transit?.t > 0.1);
 }
 
+/** Puts holding on to a world on J, which has to last until the next visit. */
+async function changeAKey(page) {
+  await page.waitForFunction(() => window.__sling?.ready === true);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Change controls' }).click();
+  await page.getByRole('button', { name: 'Hold on: Space. Change it' }).click();
+  await page.keyboard.press('KeyJ');
+  await page.getByRole('button', { name: 'Hold on: J. Change it' }).waitFor();
+}
+
 /** The first three stops of the guide, answered as a new player would. */
 async function followTheGuide(page) {
   const transit = () => page.evaluate(() => window.__sling.state().transit);
@@ -154,11 +167,13 @@ async function followTheGuide(page) {
   // Longer than the moment in which a press does not count yet.
   await page.waitForTimeout(600);
   assert.equal((await transit()).t, t, 'the game stands still while the guide points');
-  await page.keyboard.down('Space');
+  const asks = (await page.locator('.stop-do').textContent()).trim();
+  assert.equal(asks, 'Hold J or Left mouse', 'the guide names the key the player chose');
+  await page.keyboard.down('KeyJ');
   await page.waitForFunction(() => window.__sling.state().transit.mode === 1);
   await stop('The arrow is green');
   await page.waitForTimeout(600);
-  await page.keyboard.up('Space');
+  await page.keyboard.up('KeyJ');
   await stop('This is the goal');
   const { t: read } = await transit();
   // A press right after the text appears does not count, and on a slow machine that moment is long.

@@ -10,6 +10,7 @@ import { registerTransitLayer } from '@/render/transit/layers';
 import { transitions } from '@/render/transitions';
 import { cruise, transit } from '@/sim';
 import { mountUi, pushToast } from '@/ui';
+import { createControls } from '@/ui/bindings';
 import { announceCodex, codexUnlocked } from '@/ui/screens/codex';
 import { createAhead, rememberContent } from './ahead';
 import { createDemoPilot } from './autoplay';
@@ -70,7 +71,11 @@ export async function bootGame(
     codexUnlocked.value = progress.codexUnlocked.value;
   });
   const settings = progress.settings.peek();
-  const store = createStore(progress.quality, settings.volumes);
+  const store = createStore(
+    progress.quality,
+    settings.volumes,
+    createControls(settings.bindings, settings.controls),
+  );
   const tutorial = createTutorialStore();
   store.tutorial = tutorial;
   const input = new InputSource();
@@ -79,8 +84,15 @@ export async function bootGame(
   registerTransitLayer(ghostLayer(coach));
   registerTransitLayer(transitWorld(transit.transitSim, coach));
   registerCruiseLayer(cruiseWorld(coach));
-  input.devices.bindings = settings.bindings;
-  input.devices.invertY = settings.invertY;
+  const { bindings, options: controls } = store.controls;
+  effect(() => {
+    input.devices.bindings = bindings.value;
+    input.devices.options = controls.value;
+    // Not on the first run, when both are as they were saved.
+    const saved = progress.settings.peek();
+    if (saved.bindings !== bindings.value || saved.controls !== controls.value)
+      progress.updateSettings({ bindings: bindings.value, controls: controls.value });
+  });
   transitions.reducedMotion = settings.reducedMotion;
   const loop = new FixedLoop();
   const audio = createAudio();

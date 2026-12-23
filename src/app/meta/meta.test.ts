@@ -11,8 +11,8 @@ import {
 import { hashString, wOfBeta } from '@/core';
 import { defaultQuality } from '@/render/core/quality';
 import { run as runLogic } from '@/sim';
+import { DEFAULT_BINDINGS } from '@/ui/bindings/model';
 import { fixtureContent } from '../content';
-import { DEFAULT_BINDINGS } from '../input/bindings';
 import { KeyStore } from '../persist';
 import { FakeStorage } from '../persist/test-kit';
 import { CONFIG } from '../test-kit';
@@ -240,7 +240,8 @@ describe('settings', () => {
   it('survive a reload', () => {
     const { web, progress } = open();
     const bindings = structuredClone(DEFAULT_BINDINGS);
-    bindings.transit.anchor = ['KeyJ'];
+    bindings.desk.transit.anchor = ['KeyJ'];
+    bindings.pad.cruise.dodge = ['Pad4', 'Axis2+'];
     progress.updateSettings({ bindings, volumes: { master: 0, music: 0.5, sfx: 1 } });
     expect(progress.setQuality({ exactBeaming: true, resolutionScale: 0.6 }).exactBeaming).toBe(
       true,
@@ -265,16 +266,31 @@ describe('settings', () => {
 
   it('repair bad fields one at a time', () => {
     const web = new FakeStorage();
-    const bindings = { transit: { anchor: ['KeyA'] }, cruise: { targetCam: ['KeyV'] } };
-    const d = { tier: 'max', volumes: { master: 9, music: 'loud' }, colorSafe: true, bindings };
+    const desk = { transit: { anchor: ['KeyA'] }, cruise: { targetCam: ['KeyV'] } };
+    const bindings = { desk, pad: { transit: { boost: ['Pad9'] } } };
+    const controls = { stickDeadZone: 7, stickSensitivity: 'fast', padNames: 'playstation' };
+    const d = {
+      tier: 'max',
+      volumes: { master: 9, music: 'loud' },
+      colorSafe: true,
+      bindings,
+      controls,
+    };
     web.items.set('solar-sling:v1:settings', JSON.stringify({ v: 1, d }));
     const settings = open(web).progress.settings.peek();
     expect(settings.tier).toBe('high');
     expect(settings.volumes).toEqual({ master: 1, music: 0.7, sfx: 0.9 });
     expect(settings.colorSafe).toBe(true);
     // KeyA would have grabbed and steered at once.
-    expect(settings.bindings.transit).toEqual(DEFAULT_BINDINGS.transit);
-    expect(settings.bindings.cruise.targetCam).toEqual(['KeyV']);
+    expect(settings.bindings.desk.transit).toEqual(DEFAULT_BINDINGS.desk.transit);
+    expect(settings.bindings.desk.cruise.targetCam).toEqual(['KeyV']);
+    // The Menu button has to stay free for the pause.
+    expect(settings.bindings.pad).toEqual(DEFAULT_BINDINGS.pad);
+    expect(settings.controls).toMatchObject({
+      stickDeadZone: 0.5,
+      stickSensitivity: 1,
+      padNames: 'playstation',
+    });
   });
 });
 

@@ -1,13 +1,18 @@
 import type { QualitySettings, QualityTier } from '@/contracts';
 import { defaultQuality } from '@/render/core/quality';
-import { type Bindings, DEFAULT_BINDINGS } from '../input/bindings';
+import {
+  type Bindings,
+  type ControlOptions,
+  DEFAULT_BINDINGS,
+  DEFAULT_OPTIONS,
+  parseBindings,
+  parseOptions,
+} from '@/ui/bindings/model';
 import type { SlotDef } from '../persist';
 import { boolOr, isRecord, numberIn, oneOf, recordOf } from '../persist/shape';
 
 const TUNING = {
   defaultTier: 'high' as QualityTier,
-  /** Most keys one action can have. */
-  maxKeysPerAction: 4,
 };
 
 const TIER_IDS: readonly QualityTier[] = ['low', 'medium', 'high', 'ultra'];
@@ -29,8 +34,8 @@ export interface Settings {
   bindings: Bindings;
   /** Hold the key to stay tethered, or press once to grab and once more to let go. */
   tetherMode: 'hold' | 'toggle';
-  /** Up and down swapped in the 3D flight. */
-  invertY: boolean;
+  /** How the sticks and the mouse steer, and whose names the controller buttons have. */
+  controls: ControlOptions;
   /** Calmer camera and transitions. Turns shake off unless the player set it. */
   reducedMotion: boolean;
   /** Danger and reward colours that stay apart for colour-blind players. */
@@ -45,7 +50,7 @@ export function defaultSettings(reducedMotion = false, tier = TUNING.defaultTier
     volumes: { master: 0.8, music: 0.7, sfx: 0.9 },
     bindings: structuredClone(DEFAULT_BINDINGS),
     tetherMode: 'hold',
-    invertY: false,
+    controls: { ...DEFAULT_OPTIONS },
     reducedMotion,
     colorSafe: false,
   };
@@ -81,9 +86,9 @@ function parseSettings(data: Record<string, unknown>, base: Settings): Settings 
     tier: oneOf(data.tier, TIER_IDS, base.tier),
     overrides: parseOverrides(recordOf(data.overrides)),
     volumes: { master: volume('master'), music: volume('music'), sfx: volume('sfx') },
-    bindings: parseBindings(recordOf(data.bindings)),
+    bindings: parseBindings(data.bindings),
     tetherMode: oneOf(data.tetherMode, ['hold', 'toggle'], base.tetherMode),
-    invertY: boolOr(data.invertY, base.invertY),
+    controls: parseOptions(data.controls),
     reducedMotion: boolOr(data.reducedMotion, base.reducedMotion),
     colorSafe: boolOr(data.colorSafe, base.colorSafe),
   };
@@ -96,32 +101,4 @@ function parseOverrides(data: Record<string, unknown>): QualityOverrides {
   for (const key of ['bloom', 'shake'] as const)
     if (typeof data[key] === 'number') overrides[key] = numberIn(data[key], 0, 1, 1);
   return overrides;
-}
-
-function parseBindings(data: Record<string, unknown>): Bindings {
-  return {
-    transit: parseKeys(recordOf(data.transit), DEFAULT_BINDINGS.transit),
-    cruise: parseKeys(recordOf(data.cruise), DEFAULT_BINDINGS.cruise),
-  };
-}
-
-/** The keys of one mode. All defaults again if a key would do two things, or an action has none. */
-function parseKeys<T extends { [K in keyof T]: string[] }>(
-  data: Record<string, unknown>,
-  defaults: T,
-): T {
-  const keys = structuredClone(defaults);
-  const used = new Set<string>();
-  for (const action of Object.keys(defaults) as (keyof T & string)[]) {
-    const codes = data[action] ?? defaults[action];
-    const isUsable =
-      Array.isArray(codes) &&
-      codes.length > 0 &&
-      codes.length <= TUNING.maxKeysPerAction &&
-      codes.every((code) => typeof code === 'string' && /^\w{1,32}$/.test(code) && !used.has(code));
-    if (!isUsable) return structuredClone(defaults);
-    for (const code of codes) used.add(code);
-    keys[action] = [...codes] as T[typeof action];
-  }
-  return keys;
 }

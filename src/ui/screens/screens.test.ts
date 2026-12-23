@@ -189,9 +189,10 @@ describe('settings', () => {
     const body = ui.root.querySelector('[data-nav-scroll]')!;
     const scrollBy = vi.fn();
     body.scrollBy = scrollBy;
-    input('Screen shake').focus();
+    // The last control is the way to the page where every key can be changed.
+    ui.button('Change controls').focus();
     await ui.press('ArrowDown');
-    expect(focused()).toBe('range');
+    expect(focused()).toBe('Change controls');
     expect(scrollBy).toHaveBeenCalledWith({ top: 90 });
   });
 
