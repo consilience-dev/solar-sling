@@ -85,6 +85,12 @@ const TRIM: Record<string, number> = {
   uiSelect: 0.25,
   uiBack: 0.29,
   uiPurchase: 0.33,
+  'ringPass-clean': 0.4,
+  dodge: 0.66,
+  dodgeReset: 0.41,
+  demolish: 0.46,
+  flowStart: 0.25,
+  flowEnd: 0.54,
   heartbeat: 0.45,
   hungry: 0.35,
 };
@@ -395,12 +401,6 @@ const rumble = (k: Kit, at = 0): void => {
  * Every event type must appear here (the compiler checks it); `null` marks one as silent on purpose.
  */
 export const EVENT_SOUNDS: { [T in GameEventType]: Recipe<EventOf<T>> | null } = {
-  // Silent until the sounds for the flight moves land (#32).
-  dodge: null,
-  dodgeReset: null,
-  demolish: null,
-  flowStart: null,
-  flowEnd: null,
   tetherEngage: (k, e) => {
     // Latch click, then an upward twang; tight rings sound higher.
     const f = k.note(0) * (1 + 0.6 / (1 + Math.max(e.radius, 0) / 20));
@@ -506,6 +506,71 @@ export const EVENT_SOUNDS: { [T in GameEventType]: Recipe<EventOf<T>> | null } =
     const f = k.pent(e.index + 2);
     k.bell(f, { level: 0.8, echo: 0.25 });
     k.bell(f * 1.5, { at: 0.05, level: 0.45, echo: 0.25 });
+    if (!e.clean) return;
+    // Dead centre: the same chime, then a sparkle an octave up.
+    k.bell(f * 2, { at: 0.1, level: 0.5, release: 1, echo: 0.4, pan: -0.4 });
+    k.bell(f * 3, { at: 0.15, level: 0.3, release: 1.2, echo: 0.4, pan: 0.4 });
+  },
+  // A quick barrel flip: air rushes up and back down around a rubbery hop.
+  dodge: (k) => {
+    k.whoosh(420, 2600, 0.16, { attack: 0.02, level: 1.2, pan: -0.3 });
+    k.whoosh(2400, 500, 0.24, { at: 0.12, level: 0.9, pan: 0.3 });
+    k.osc('triangle', k.note(0), {
+      glide: [
+        { at: 0.07, ratio: 1.6 },
+        { at: 0.2, ratio: 0.9 },
+      ],
+      dur: 0.13,
+      release: 0.12,
+      level: 0.55,
+      tuned: true,
+    });
+  },
+  // Always lands on top of a ring, flyby or smash, so it is just a bright snap above them.
+  dodgeReset: (k) => {
+    k.air({ level: 0.35, dur: 0.006, release: 0.025, filter: { type: 'bandpass', from: 3200 } });
+    k.bell(k.note(4) * 2, { at: 0.02, ratio: 2, level: 0.8, release: 0.22, verb: 0.15 });
+  },
+  // Satisfying, not painful: a crack, scattering scrap, and a happy rising pair.
+  demolish: (k) => {
+    k.thump(210, 60, 0.28);
+    k.air({ level: 0.8, dur: 0.025, release: 0.16, filter: { type: 'bandpass', from: 1900 } });
+    for (const [i, f] of [760, 1130, 590].entries())
+      k.bell(f, {
+        at: 0.03 + i * 0.05,
+        ratio: 1.41,
+        level: 0.3,
+        release: 0.25,
+        tuned: false,
+        pan: (i - 1) * 0.6,
+      });
+    k.bell(k.note(4), { at: 0.12, level: 0.55, release: 0.3 });
+    k.bell(k.note(7), { at: 0.19, level: 0.6, release: 0.6 });
+  },
+  // Slipping into the groove: a soft chord opens upward.
+  flowStart: (k) => {
+    k.osc('triangle', [k.note(0), k.note(4), k.note(8)], {
+      attack: 0.18,
+      dur: 0.45,
+      release: 0.9,
+      filter: { type: 'lowpass', from: 500, to: 3200, time: 0.5 },
+      verb: 0.7,
+      tuned: true,
+    });
+    for (const [i, d] of [4, 7, 8, 11].entries())
+      k.bell(k.note(d) * 2, { at: 0.1 + i * 0.06, level: 0.22, release: 0.9, echo: 0.4 });
+  },
+  // A breath out. Losing flow is a pity, not a punishment.
+  flowEnd: (k) => {
+    k.whoosh(1500, 300, 0.45, { level: 0.8 });
+    k.osc('triangle', k.note(4), {
+      attack: 0.03,
+      glide: [{ at: 0.3, ratio: 0.75 }],
+      dur: 0.2,
+      release: 0.3,
+      level: 0.5,
+      verb: 0.4,
+    });
   },
   ringMiss: (k) => {
     k.osc('triangle', k.note(2), { dur: 0.07, release: 0.1, tuned: true });
@@ -637,6 +702,9 @@ export const EVENT_SOUNDS: { [T in GameEventType]: Recipe<EventOf<T>> | null } =
 const PRIORITY: Partial<Record<GameEventType, number>> = {
   scoop: TUNING.priority.quiet,
   dockProgress: TUNING.priority.quiet,
+  dodgeReset: TUNING.priority.quiet,
+  dodge: TUNING.priority.loud,
+  demolish: TUNING.priority.loud,
   collision: TUNING.priority.quiet,
   tetherRelease: TUNING.priority.loud,
   damage: TUNING.priority.loud,
@@ -669,6 +737,8 @@ export function soundId(e: GameEvent): string {
   switch (e.type) {
     case 'tetherRelease':
       return `${e.type}-${e.quality}`;
+    case 'ringPass':
+      return e.clean ? 'ringPass-clean' : 'ringPass';
     case 'pickup':
       return `${e.type}-${e.kind}`;
     case 'damage':
