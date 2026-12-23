@@ -132,7 +132,12 @@ function findBody(s: ProtoState): number {
   s.spec.bodies.forEach(({ anchor }, i) => {
     if (anchor === null || s.system.bodies[i] === null) return;
     const d = hypot(s.x - b[i * BODY_STRIDE + X]!, s.y - b[i * BODY_STRIDE + Y]!);
-    if (d > anchor.ringRadius) return;
+    if (d > anchor.ringRadius) {
+      if (s.sweepBody === i) s.sweepBody = -1;
+      return;
+    }
+    // Just let go of: whoever presses early for the next world must not catch this one again.
+    if (s.sweepBody === i) return;
     const share = d / anchor.ringRadius + s.used[i]!;
     if (share < bestShare) {
       bestShare = share;
@@ -143,11 +148,11 @@ function findBody(s: ProtoState): number {
 }
 
 function tryGrab(s: ProtoState, hold: boolean): void {
+  const body = findBody(s);
   if (!hold || s.stun > 0 || s.cooldown > 0) return;
   // A line that snapped or was knocked off must not grab again by itself: the player has to let go first.
   if (s.anchorWasDown && !s.anchorArmed) return;
   s.anchorArmed = true;
-  const body = findBody(s);
   if (body < 0) return;
   const b = cache(s);
   const o = body * BODY_STRIDE;
@@ -275,6 +280,7 @@ function letGo(s: ProtoState): void {
   const body = s.tBody;
   const from = s.tWIn;
   s.mode = ShipMode.Free;
+  s.sweepBody = body;
   s.cooldown = TUNING.hold.cooldown;
   setSpeed(s, pays);
   if (!used && time >= TUNING.hold.useUpAfter) {
@@ -302,6 +308,7 @@ function letGo(s: ProtoState): void {
 function drop(s: ProtoState): void {
   s.mode = ShipMode.Free;
   s.anchorArmed = false;
+  s.sweepBody = s.tBody;
   s.cooldown = TUNING.hold.cooldown;
 }
 

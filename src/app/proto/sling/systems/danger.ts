@@ -14,6 +14,7 @@ const TUNING = {
   },
   outer: [289, 299] as const,
   inner: [186, 192] as const,
+  first: 0.22,
   nudge: (3 * PI) / 180,
   tier: 0.5,
   belt: { r: 244, perClump: 3, radius: 5, spread: 6, speed: 7 },
@@ -41,6 +42,7 @@ export function dangerSling(seed: number, nextStop: string, name = 'Danger'): Pr
     },
     places: twoChains({
       radius,
+      first: t.first,
       outer: rng.range(...t.outer),
       inner: rng.range(...t.inner),
       looks,
