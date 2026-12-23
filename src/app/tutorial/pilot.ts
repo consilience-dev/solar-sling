@@ -1,4 +1,5 @@
 import type {
+  BodySpec,
   BodyState,
   PickupSpec,
   ReleasePreview,
@@ -23,6 +24,8 @@ const TUNING = {
   bearingWeight: 0.6,
   /** Worth of sweeping up all the loot, against letting go at the best moment. */
   lootWeight: 1,
+  /** Price of each second on the line, so that the pilot does not dawdle. */
+  secondWeight: 0.05,
   /** The reel is at full power this far from the wanted radius, as a share of it. */
   reelBand: 0.08,
   /** The pilot lets go before the line has turned this share of its limit. */
@@ -46,10 +49,15 @@ export function distanceTo(sim: TransitSimApi, s: TransitState, id: number): num
   return Math.hypot(b.x - s.x, b.y - s.y);
 }
 
-/** True inside the ring of a body, where an anchor can catch it. */
-export function isInReach(sim: TransitSimApi, s: TransitState, id: number): boolean {
-  const { anchor } = s.spec.bodies[id]!;
-  return anchor !== null && distanceTo(sim, s, id) <= anchor.ringRadius * s.stats.anchorRingMul;
+/** True when pressing the anchor now would take hold of this body: in its ring, and no deeper in another. */
+export function canGrab(sim: TransitSimApi, s: TransitState, id: number): boolean {
+  /** How far into its ring, as the simulation chooses between rings: 1 at the edge, 0 at the centre. */
+  const depth = ({ id: other, anchor }: BodySpec) =>
+    anchor
+      ? distanceTo(sim, s, other) / (anchor.ringRadius * s.stats.anchorRingMul)
+      : Number.POSITIVE_INFINITY;
+  const wanted = depth(s.spec.bodies[id]!);
+  return wanted <= 1 && s.spec.bodies.every((b) => b.id === id || depth(b) > wanted);
 }
 
 /** Bearing of the straight course that passes a moving body as asked. */
@@ -79,10 +87,16 @@ export function steerToward(s: TransitState, bearing: number): number {
 }
 
 /** Reel, -1..1, that brings the line to a length and keeps it there against the automatic reel-in. */
-export function reelToward(s: TransitState, radius: number): number {
+function reelToward(s: TransitState, radius: number): number {
   const { reelAuto, reelK } = s.balance.transit;
   const error = (s.tRadius - radius) / (radius * TUNING.reelBand);
   return Math.max(-1, Math.min(1, error - reelAuto / reelK));
+}
+
+/** The reel of the pilot: along the loot at `radius` while there is any, then all the way in for speed. */
+export function pilotReel(s: TransitState, radius: number | null): number {
+  if (radius === null || s.mode !== ShipMode.Tethered) return 0;
+  return lootAt(s, s.tBody, radius) > 0 ? reelToward(s, radius) : 0;
 }
 
 /** A swing worked out from a given moment. Ticks count from that moment. */
@@ -120,7 +134,7 @@ export interface SwingGoal {
  */
 export function solveSwing(sim: TransitSimApi, from: TransitState, goal: SwingGoal): Swing | null {
   const s = sim.clone(from);
-  const input: TransitInput = { anchor: true, steer: 0, boost: false, reel: 0 };
+  const input: TransitInput = { anchor: false, steer: 0, boost: false, reel: 0 };
   const path: number[] = [];
   const push = (x: number, y: number, t: number) => {
     const b = sim.bodyState(s.spec, goal.body, t, body);
@@ -132,7 +146,7 @@ export function solveSwing(sim: TransitSimApi, from: TransitState, goal: SwingGo
   track();
   for (let ticks = 0; s.mode !== ShipMode.Tethered; ticks++) {
     if (ticks > TUNING.maxCoast || s.outcome !== null) return null;
-    input.anchor = isInReach(sim, s, goal.body);
+    input.anchor = canGrab(sim, s, goal.body);
     sim.step(s, input);
     track();
   }
@@ -141,18 +155,23 @@ export function solveSwing(sim: TransitSimApi, from: TransitState, goal: SwingGo
 
   const preview: ReleasePreview = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
   let best: { state: TransitState; score: number; points: number } | null = null;
-  const loot = lootAround(s, goal.body).length;
+  const { radius } = goal;
+  const loot = radius === null ? 0 : lootAt(s, goal.body, radius);
+  const start = s.t;
   const limit = s.stats.maxTetherAngle * TUNING.sweepShare;
   while (s.mode === ShipMode.Tethered && s.outcome === null && s.tSweep < limit) {
     if ((s.tick - from.tick) % TUNING.stride === 0 && s.tSweep >= goal.minSweep) {
       sim.releasePreview(s, preview);
       const off = Math.abs(wrapPi(preview.bearing - goal.leave(s)));
-      const swept = goal.radius === null ? 0 : (loot - lootAround(s, goal.body).length) / loot;
+      const swept = radius === null || loot === 0 ? 0 : 1 - lootAt(s, goal.body, radius) / loot;
       const score =
-        releaseShare(s, preview) - TUNING.bearingWeight * off + TUNING.lootWeight * swept;
+        releaseShare(s, preview) -
+        TUNING.bearingWeight * off +
+        TUNING.lootWeight * swept -
+        TUNING.secondWeight * (s.t - start);
       if (!best || score > best.score) best = { state: sim.clone(s), score, points: path.length };
     }
-    if (goal.radius !== null) input.reel = reelToward(s, goal.radius);
+    input.reel = pilotReel(s, radius);
     sim.step(s, input);
     track();
   }
@@ -187,10 +206,17 @@ export function lootAround(s: TransitState, id: number): readonly PickupSpec[] {
   return s.spec.pickups.filter((p, i) => p.body === id && s.pickupTaken[i] === 0);
 }
 
-/**
- * Distance from the body at which its innermost arc of loot lies. That is the one to teach: reeling in to it
- * also winds up the fastest spin, while an outer arc has to be held against the line.
- */
+const lootAt = (s: TransitState, id: number, radius: number) =>
+  lootAround(s, id).filter((p) => p.r === radius).length;
+
+/** Distance from the body at which most of its loot lies; the outer one if two are equal. */
 export function lootRadius(loot: readonly PickupSpec[]): number | null {
-  return loot.length === 0 ? null : Math.min(...loot.map(({ r }) => r));
+  const counts = new Map<number, number>();
+  for (const { r } of loot) counts.set(r, (counts.get(r) ?? 0) + 1);
+  let best: number | null = null;
+  for (const [r, n] of counts) {
+    const most = best === null ? 0 : counts.get(best)!;
+    if (n > most || (n === most && r > best!)) best = r;
+  }
+  return best;
 }

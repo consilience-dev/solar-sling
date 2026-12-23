@@ -89,8 +89,10 @@ export interface BalanceConfig {
     /** Reel-in: while tethered the radius shrinks by the fraction (reelAuto + reelK * input.reel) * stats.reelMul per second, between the anchor minimum and the ring. */
     reelAuto: number;
     reelK: number;
-    /** Wind-up: body-frame rapidity gained per unit of ln(radius shrink), times stats.windMul. */
+    /** Wind-up (feel pass 1): reeling below the visit's smallest radius adds windK * (the body's own rapidity, atanh(|v_body| / C_SU)) * ln(rOld / rNew) to the body-frame rapidity. Proportional to the body's speed, so a system's wind-up budget scales with its swing budget. */
     windK: number;
+    /** Optional (v7, feel pass 1): a boost fired while tethered also pulls the line in by this fraction of the current radius, winding as it goes. Absent = 0.2. */
+    boostReel?: number;
     /** Optional (v7): share of a hold's wind-up kept at release, by release quality [perfect, good, ok, bad]; a forced (overheat) release keeps none. Absent = [1, 0.6, 0.3, 0]. */
     windKeep?: [number, number, number, number];
     /** Pickup combo: seconds to extend a chain, bonus per link, and the largest multiplier. */
@@ -298,7 +300,8 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     qualityOk: 0.25,
     reelAuto: 0.6,
     reelK: 0.9,
-    windK: 0.1,
+    windK: 0.6,
+    boostReel: 0.2,
     windKeep: [1, 0.6, 0.3, 0],
     comboWindow: 1.2,
     comboStep: 0.25,
@@ -345,9 +348,9 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     simpleFactor: 0.6,
     simpleJitterMs: 80,
     leadCap: 0.6,
-    aceMaxSwings: 5,
-    aceMaxSeconds: 40,
-    simpleMaxSwings: 3,
+    aceMaxSwings: 10,
+    aceMaxSeconds: 60,
+    simpleMaxSwings: 5,
     simpleMaxFuel: 10,
     lifelineMargin: 0.5,
     parSnackIncome: 0.7,

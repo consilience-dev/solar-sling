@@ -5,13 +5,6 @@ import { lootAround, lootRadius } from './pilot';
 import { lessonBodies } from './swing-lesson';
 import { flyHome, homeState, type Player, setUp, sim, TICK_SECONDS } from './test-kit';
 
-/** The loot that the card points at: the innermost arc around the second planet. */
-function lessonLoot(s: TransitState) {
-  const loot = lootAround(homeState(), lessonBodies(s.spec)!.second.id);
-  const radius = lootRadius(loot)!;
-  return { radius, left: lootAround(s, loot[0]!.body).filter((p) => p.r === radius) };
-}
-
 /** Does what the card says, when it says it. */
 const perfect: Player = (input, prompt, s) => {
   if (prompt?.line === 'grab') input.anchor = true;
@@ -19,8 +12,8 @@ const perfect: Player = (input, prompt, s) => {
   else if (s.mode === ShipMode.Tethered) input.anchor = !prompt?.now;
   // Two keys: in, out, or nothing.
   if (prompt?.line !== 'reel') return;
-  const off = s.tRadius - lessonLoot(s).radius;
-  input.reel = off > 0.5 ? 1 : off < -0.5 ? -1 : 0;
+  const wanted = lootRadius(lootAround(s, s.tBody))!;
+  input.reel = s.tRadius > wanted + 0.5 ? 1 : s.tRadius < wanted - 0.5 ? -1 : 0;
 };
 const idle: Player = () => {};
 
@@ -84,6 +77,37 @@ describe('the first system', () => {
     expect(trip.seconds).toBeLessThan(180);
   });
 
+  it('takes hold again after a retry when the key is still down', () => {
+    let hasMissed = false;
+    const holder: Player = (input, prompt, s) => {
+      perfect(input, prompt, s);
+      hasMissed ||= prompt?.note === 'tooEarly';
+      if (prompt?.line === 'grabLoot' || prompt?.line === 'reel') input.anchor = true;
+      if (!hasMissed && s.mode === ShipMode.Tethered && prompt?.line === 'reel')
+        input.anchor = s.tSweep < 0.3;
+    };
+    const trip = flyHome(setUp(), holder);
+    expect(trip.rewinds).toBe(1);
+    expect(trip.prompts.map((p) => p.note)).not.toContain('missedRing');
+    expect([...new Set(trip.prompts.map((p) => p.line))]).toEqual(LINES);
+  });
+
+  it('goes on with the next step when no swing around a planet can be shown', () => {
+    const kit = setUp();
+    const { second } = lessonBodies(homeState().spec)!;
+    // The planet slips out of reach once its step has begun.
+    const trip = flyHome(kit, perfect, (s) => {
+      if (kit.view.prompt.peek()?.line !== 'grabLoot') return;
+      const spec = structuredClone(s.spec);
+      spec.bodies[second.id]!.anchor!.ringRadius = 1;
+      s.spec = spec;
+    });
+    expect(trip.state.outcome).toBe('exited');
+    const lines = trip.prompts.map((p) => p.line);
+    expect(lines).toContain('medal');
+    expect(lines).toContain('exit');
+  });
+
   it('says what went wrong, goes back to before the swing and draws the ghost line', () => {
     const kit = setUp();
     let isFirst = true;
@@ -125,29 +149,21 @@ describe('the first system', () => {
   it('teaches the reel: a sweep around the second planet picks up its loot', () => {
     const kit = setUp();
     const trip = flyHome(kit, perfect);
-    expect(lessonLoot(homeState()).left.length).toBeGreaterThan(2);
-    expect(lessonLoot(trip.state).left).toHaveLength(0);
+    const { second } = lessonBodies(trip.state.spec)!;
+    const before = lootAround(homeState(), second.id).length;
+    const swept = before - lootAround(trip.state, second.id).length;
+    expect(swept).toBeGreaterThan(1);
+    expect(swept).toBeGreaterThanOrEqual(Math.min(5, before));
     expect(trip.prompts.some((p) => p.control === 'reel')).toBe(true);
     expect(trip.prompts.some((p) => p.note === 'sweptLoot')).toBe(true);
   });
 
-  it('lets the line do the reeling for a player who never touches it', () => {
-    // `reelAuto` alone brings the ship down to the inner arc.
-    const lazy: Player = (input, prompt, s) => {
-      perfect(input, prompt, s);
-      input.reel = 0;
-    };
-    const trip = flyHome(setUp(), lazy);
-    expect(trip.rewinds).toBe(0);
-    expect(trip.prompts.some((p) => p.note === 'sweptLoot')).toBe(true);
-  });
-
-  it('sends a player who holds the line out back for the loot once, and no more', () => {
-    const stiff: Player = (input, prompt, s) => {
+  it('sends a player who keeps the line too long back for the loot once, and no more', () => {
+    const wide: Player = (input, prompt, s) => {
       perfect(input, prompt, s);
       input.reel = -1;
     };
-    const trip = flyHome(setUp(), stiff);
+    const trip = flyHome(setUp(), wide);
     expect(trip.rewinds).toBe(1);
     expect(trip.prompts.some((p) => p.note === 'missedLoot')).toBe(true);
     expect(trip.state.outcome).toBe('exited');

@@ -12,13 +12,13 @@ import { C_SU, DT, SHIP_RADIUS_SU, ShipMode } from '@/contracts';
 import type { Control } from '@/ui/tutorial/model';
 import { promptBuilder, type Show } from './lesson';
 import {
+  canGrab,
   distanceTo,
   interceptBearing,
-  isInReach,
   lootAround,
   lootRadius,
   type Pass,
-  reelToward,
+  pilotReel,
   releaseShare,
   type Swing,
   type SwingGoal,
@@ -43,9 +43,9 @@ const TUNING = {
   /** Seconds a step may take before the crew helps out. */
   stepSeconds: 22,
   /** Turn, rad, for which the card lets the player feel the spin before it asks for the release. */
-  feelSweep: 0.8 * Math.PI,
-  /** Pieces of loot that make a sweep. */
-  sweepCount: 3,
+  feelSweep: 2 * Math.PI,
+  /** Pieces of loot in a row that make a sweep. A shorter arc counts when it is swept whole. */
+  sweepCount: 5,
   /** Share of the line's limit after which letting go matters more than loot. */
   lootUntil: 0.65,
   /** Real seconds a verdict stays on the card. */
@@ -65,6 +65,15 @@ const TUNING = {
 
 const STEPS = ['coast', 'swing', 'steer', 'sweep', 'medal', 'exit'] as const;
 type Step = (typeof STEPS)[number];
+/** Where the lesson goes on when not even the crew can fly a step here. */
+const SKIP_TO: Record<Step, Step | null> = {
+  coast: 'steer',
+  swing: 'steer',
+  steer: 'medal',
+  sweep: 'medal',
+  medal: 'exit',
+  exit: null,
+};
 const CONTROL: Record<Step, Control | null> = {
   coast: null,
   swing: 'anchor',
@@ -107,10 +116,11 @@ export class SwingLesson {
   /** True once the current try has offered a good release. */
   private wasGood = false;
   private demo: Swing | null = null;
-  /** Loot around the target when the try began, and whether the player has been sent back for it. */
+  /** Loot that this step asks for, the best chain of this try, and whether the player was sent back for it. */
   private loot = 0;
-  /** Distance of the arc of loot that the card points at, as it was when the try began. */
-  private arc: number | null = null;
+  private chain = 0;
+  private bestChain = 0;
+  private chainLeft = 0;
   private hasMissedLoot = false;
   private note: LessonNoteId | null = null;
   private noteTone: 'good' | 'bad' | 'neutral' = 'neutral';
@@ -151,17 +161,16 @@ export class SwingLesson {
       out.anchor = tick >= this.demo.engage && tick < this.demo.release;
       out.steer = 0;
       out.boost = false;
-      const { radius } = this.demo;
-      out.reel = s.mode === ShipMode.Tethered && radius !== null ? reelToward(s, radius) : 0;
+      out.reel = pilotReel(s, this.demo.radius);
       return;
     }
-    // The lesson is about one planet. A line thrown before its ring is reached could catch another one.
-    if (this.isSwing && s.mode === ShipMode.Free && !isInReach(this.sim, s, this.target.id))
-      out.anchor = false;
     if (this.isLocked) {
       out.anchor = false;
       out.steer = 0;
     }
+    // A press that comes early, or with two rings in reach, takes hold of the planet the card talks about.
+    const isWaiting = this.isSwing && s.mode === ShipMode.Free;
+    if (isWaiting && !canGrab(this.sim, s, this.target.id)) out.anchor = false;
     this.steerQuiet = out.steer === 0 ? this.steerQuiet + DT : 0;
     if (out.steer !== 0 || s.mode !== ShipMode.Free) return;
     if (s.res.fuel < TUNING.fuelReserve && !this.isLocked) return;
@@ -178,6 +187,7 @@ export class SwingLesson {
 
   /** Call after each tick. Returns true when it took the ship back in time. */
   after(s: TransitState): boolean {
+    this.countChain(s);
     const rewound = this.advance(s);
     this.publish(s);
     return rewound;
@@ -246,12 +256,6 @@ export class SwingLesson {
     return b.anchor!.ringRadius * s.stats.anchorRingMul;
   }
 
-  /** Still in reach of the first planet: an anchor thrown for the second one would catch the first again. */
-  private isHeldBack(s: TransitState): boolean {
-    const { first } = this.bodies;
-    return this.step === 'steer' && isInReach(this.sim, s, first.id);
-  }
-
   private advance(s: TransitState): boolean {
     const { events } = s;
     if (events.some((e) => e.type === 'collision')) return this.retry(s, 'bump');
@@ -272,7 +276,7 @@ export class SwingLesson {
     switch (this.step) {
       case 'coast':
       case 'steer':
-        if (s.mode === ShipMode.Free && isClose && !receding && !this.isHeldBack(s))
+        if (s.mode === ShipMode.Free && isClose && !receding)
           this.begin(this.step === 'coast' ? 'swing' : 'sweep', s);
         return false;
       case 'swing':
@@ -306,7 +310,7 @@ export class SwingLesson {
     // Whatever the pilot shows counts, and so does a swing around the right planet that worked.
     if (this.demo || (isGood && release.body === this.target.id)) {
       const first = this.step === 'swing';
-      const hasSwept = this.hasSwept(s);
+      const { hasSwept } = this;
       // Loot is worth one more try, not two: from then on a good release is enough.
       if (!first && !hasSwept && !this.demo && !this.hasMissedLoot) {
         this.hasMissedLoot = true;
@@ -320,10 +324,21 @@ export class SwingLesson {
     return this.retry(s, release.forced || this.wasGood ? 'tooLate' : 'tooEarly');
   }
 
-  /** Enough loot collected in this try, or none there to collect. */
-  private hasSwept(s: TransitState): boolean {
-    const taken = this.loot - lootAround(s, this.target.id).length;
-    return taken >= Math.min(TUNING.sweepCount, this.loot);
+  /** Enough loot collected in a row in this try, or none there to collect. */
+  private get hasSwept(): boolean {
+    return this.bestChain >= this.loot;
+  }
+
+  /** Pickups in a row, by the rule of the combo. */
+  private countChain(s: TransitState): void {
+    this.chainLeft -= DT;
+    if (this.chainLeft <= 0) this.chain = 0;
+    for (const e of s.events) {
+      if (e.type !== 'pickup') continue;
+      this.chain++;
+      this.chainLeft = s.balance.transit.comboWindow;
+      this.bestChain = Math.max(this.bestChain, this.chain);
+    }
   }
 
   private begin(step: Step, s: TransitState): void {
@@ -333,13 +348,15 @@ export class SwingLesson {
     this.demo = null;
     this.isLocked = false;
     const loot = lootAround(s, this.target.id);
-    this.loot = loot.length;
-    this.arc = lootRadius(loot);
+    const radius = lootRadius(loot);
+    this.loot = Math.min(TUNING.sweepCount, loot.filter((p) => p.r === radius).length);
     this.startTry();
     this.sim.copyInto(this.checkpoint, s);
   }
 
   private startTry(): void {
+    this.chain = 0;
+    this.bestChain = 0;
     this.touched = false;
     this.wasGood = false;
     this.last = Number.POSITIVE_INFINITY;
@@ -347,24 +364,43 @@ export class SwingLesson {
   }
 
   private retry(s: TransitState, note: LessonNoteId): boolean {
-    // Even with the crew flying it does not work out, so this system is not one to learn in.
-    if (this.demo || this.isLocked) {
-      this.done = true;
-      return false;
-    }
+    // Even with the crew flying it does not work out.
+    if (this.demo || this.isLocked) return this.skipStep(s);
     this.misses += this.touched ? 1 : TUNING.idleWeight;
     this.sim.copyInto(s, this.checkpoint);
     s.events.length = 0;
     this.startTry();
     this.say(note, 'bad');
     if (!this.isSwing) this.isLocked = this.misses >= TUNING.demoAfter;
-    if (this.isSwing && this.misses >= TUNING.ghostAfter)
-      this.ghost ??= solveSwing(this.sim, s, this.goal(s));
+    if (this.isSwing && this.misses >= TUNING.ghostAfter) this.ghost ??= this.solve(s);
     if (this.isSwing && this.misses >= TUNING.demoAfter) {
+      if (!this.ghost) return this.skipStep(s);
       this.demo = this.ghost;
-      this.done = this.demo === null;
       this.say('watch', 'neutral');
     }
+    return true;
+  }
+
+  /** The swing the card asks for, or else any swing around that planet. */
+  private solve(s: TransitState): Swing | null {
+    const goal = this.goal(s);
+    return (
+      solveSwing(this.sim, s, goal) ??
+      solveSwing(this.sim, s, { ...goal, minSweep: 0, radius: null })
+    );
+  }
+
+  /** Goes back to before the step and on to the next one, so that the rest of the lesson is still taught. */
+  private skipStep(s: TransitState): boolean {
+    const next = SKIP_TO[this.step];
+    if (!next) {
+      this.done = true;
+      return false;
+    }
+    this.sim.copyInto(s, this.checkpoint);
+    s.events.length = 0;
+    this.note = null;
+    this.begin(next, s);
     return true;
   }
 
@@ -410,9 +446,7 @@ export class SwingLesson {
       case 'sweep': {
         if (!isTethered) return this.loot > 0 ? 'grabLoot' : 'grab';
         const hasTime = s.tSweep < s.stats.maxTetherAngle * TUNING.lootUntil;
-        // A full arc is the point of the lesson, even though a part of it is enough to pass.
-        const arc = lootAround(s, this.target.id).filter((p) => p.r === this.arc);
-        return hasTime && arc.length > 0 ? 'reel' : 'releaseCore';
+        return hasTime && !this.hasSwept ? 'reel' : 'releaseCore';
       }
       default:
         return this.step;

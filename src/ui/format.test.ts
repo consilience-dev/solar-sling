@@ -5,6 +5,7 @@ import {
   formatGamma,
   formatInt,
   formatLy,
+  formatPieces,
   formatRations,
   fraction,
 } from './format';
@@ -46,6 +47,16 @@ describe('format', () => {
     ]);
   });
   it('rations never go negative', () => expect(formatRations(-0.2)).toBe('0.0'));
+  it('never shows more than there is to spend', () => {
+    expect([0.97, 1.999, 0.1 + 0.2, 0.7, 8].map(formatRations)).toEqual([
+      '0.9',
+      '1.9',
+      '0.3',
+      '0.7',
+      '8.0',
+    ]);
+    expect([0.75, 99.9, 1200, 3 - 1e-12].map(formatPieces)).toEqual(['0', '99', '1,200', '3']);
+  });
   it('fractions are safe with no capacity', () => {
     expect([fraction(5, 0), fraction(9, 8), fraction(-1, 8), fraction(2, 8)]).toEqual([
       0, 1, 0, 0.25,
