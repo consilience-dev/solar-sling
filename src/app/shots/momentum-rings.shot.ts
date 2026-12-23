@@ -1,5 +1,12 @@
 import '@/ui/fonts';
-import { makeCorner, makeFirstMap, makeFlankMap, makeGlideMap, makeRingMap } from '@/gen/momentum';
+import {
+  makeCorner,
+  makeFirstMap,
+  makeFlankMap,
+  makeGlideMap,
+  makeRingMap,
+  makeRow,
+} from '@/gen/momentum';
 import { flight } from '@/render/momentum/shots/fly';
 import { momentum } from '@/sim';
 
@@ -117,9 +124,31 @@ const heavy = (extra: object, radius: number, over: number, before: number) => {
     },
   };
 };
+const row = makeRow();
+/** The row of pickups seen from beside it, 300 cu before the first, with the rims of the first few or of all. */
+const besideRow = (lit: number) => ({
+  ...{ leg: row, seconds: 1, camera: 'free' as const, look: [0, 0] as [number, number] },
+  ahead: { wisps: row.wisps.slice(0, lit).map((_, i) => i), orbs: [], gates: [] },
+  pose: (s: momentum.FlightState) => {
+    const [first, last] = [row.wisps[0]!, row.wisps[row.wisps.length - 1]!];
+    const long = Math.hypot(last.x - first.x, last.z - first.z);
+    const [x, z] = [(last.x - first.x) / long, (last.z - first.z) / long];
+    Object.assign(s, { x: first.x - 300 * x - 70 * z, y: 25, z: first.z - 300 * z + 70 * x });
+    Object.assign(s, { vx: 160 * x, vy: 0, vz: 160 * z, nose: [x, 0, z], right: [z, 0, -x] });
+    s.wispTaken.fill(0);
+  },
+});
 const pilot = () => momentum.carefulPilot();
 
 export default [
+  // The white rims of what the drift will take: a whole row, the first of it, nothing, and a ring.
+  flight('ahead-row', besideRow(row.wisps.length)),
+  flight('ahead-first', besideRow(1)),
+  flight('ahead-none', besideRow(0)),
+  flight('ahead-ring', {
+    ...near(2, 420),
+    ahead: { wisps: [], orbs: map.orbs.map((_, i) => i), gates: [2] },
+  }),
   flight('landmark-moon', landmark('moon', 3)),
   flight('landmark-station', landmark('station', 3)),
   flight('landmark-wreck', landmark('wreck', 3)),

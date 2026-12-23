@@ -7,6 +7,7 @@ import type { RenderContext } from '../core/types';
 import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
 import { halfAngle } from '../worlds';
+import { AheadRims } from './ahead';
 import { bankLight, StreamBanks } from './banks';
 import { FlightCamera } from './camera';
 import { BellyField, StallDish } from './field';
@@ -32,6 +33,7 @@ import { crossing, DESTINATION, firstRing } from './rings';
 import { GasScoop } from './scoop';
 import { barrelRoll, rollSide } from './ship';
 import { SolidRings } from './solid-rings';
+import { SpinHoops } from './spin-hoops';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
 import { trimGeometry } from './trim';
@@ -946,6 +948,63 @@ describe('the scoop', () => {
   });
 });
 
+describe('the hoops that the ship turns against', () => {
+  const ctx = (calm = false) =>
+    ({ glsl: (x: string) => x, quality: { reducedFlashing: calm } }) as unknown as RenderContext;
+  const HELD = 0.4;
+  /** Holds one stick for a while and lets go. The hoops afterwards, and the most that each of them flared. */
+  const fly = (hands: Partial<momentum.FlightInput>, seconds: number, calm = false) => {
+    const s = momentum.createFlight({ ...leg, rocks: [], gates: [], wisps: [], orbs: [] }, 0.8);
+    const hoops = new SpinHoops(ctx(calm));
+    const pose = createFlightPose();
+    const most: [number, number, number] = [0, 0, 0];
+    const turned = new Vector3();
+    while (s.seconds < seconds) {
+      const prev = { ...s, nose: [...s.nose], up: [...s.up] } as momentum.FlightState;
+      momentum.stepFlight(s, { ...IDLE, ...(s.seconds < HELD ? hands : {}) }, DT);
+      interpolateFlight(prev, s, 1, pose);
+      hoops.update(pose.turn, DT);
+      turned.addScaledVector(pose.turn, DT);
+      hoops.flare.forEach((f, i) => {
+        most[i] = Math.max(most[i]!, f);
+      });
+    }
+    return { hoops, most, pose, turned };
+  };
+  const [PITCH, YAW, ROLL] = [0, 1, 2] as const;
+
+  it.each([
+    ['pitch', PITCH, { pitch: 1 }],
+    ['yaw', YAW, { yaw: 1 }],
+    ['roll', ROLL, { roll: 1 }],
+  ] as const)('run against the turn: %s', (_name, axis, hands) => {
+    const { hoops, turned } = fly(hands, HELD / 2);
+    // Nose up is right-handed about the right wing. Nose right and right wing down are left-handed.
+    expect(Math.sign(turned.getComponent(axis))).toBe(axis === PITCH ? 1 : -1);
+    expect(Math.sign(hoops.turned[axis])).toBe(-Math.sign(turned.getComponent(axis)));
+    hoops.lit.forEach((light, i) => {
+      if (i === axis) expect(light).toBeGreaterThan(0.2);
+      else expect(light).toBeLessThan(0.02);
+    });
+  });
+
+  it('flare as they catch the ship, and go dark with it', () => {
+    expect(fly({ yaw: 1 }, HELD).most[YAW]).toBeLessThan(0.05);
+    const { most, hoops, pose } = fly({ yaw: 1 }, 6);
+    expect(most[YAW]).toBeGreaterThan(0.3);
+    expect(pose.turn.length()).toBeLessThan(0.01);
+    expect(hoops.lit[YAW] + hoops.flare[YAW]).toBeLessThan(0.01);
+    expect(fly({ yaw: 1 }, 6, true).most[YAW]).toBeLessThan(0.3 * most[YAW]);
+  });
+
+  it('do not flare when the flight jumps to another moment', () => {
+    const { hoops } = fly({ yaw: 1 }, HELD);
+    hoops.settle();
+    hoops.update(new Vector3(), DT);
+    expect(Math.max(...hoops.flare, ...hoops.lit)).toBe(0);
+  });
+});
+
 describe('the hoops of a star', () => {
   it('stand where its pull is one engine, half an engine and nothing', () => {
     const star = { x: 0, y: 0, z: 900, pull: 280, near: 150, fade: 700, reach: 800 };
@@ -1147,6 +1206,32 @@ describe('the saucer', () => {
   });
 });
 
+describe('the rims of what the drift will take', () => {
+  it('come and go softly, each by itself', () => {
+    const rims = new AheadRims();
+    const run = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) rims.update(1 / 60);
+    };
+    rims.set({ wisps: [2, 3], orbs: [], gates: [1] });
+    rims.update(1 / 60);
+    expect(rims.of('wisps', 2)).toBeGreaterThan(0.05);
+    expect(rims.of('wisps', 2)).toBeLessThan(0.4);
+    run(0.4);
+    expect(rims.of('wisps', 2)).toBeGreaterThan(0.95);
+    // One list without it, a seventh of a second long, is no flicker.
+    rims.set({ wisps: [3], orbs: [], gates: [1] });
+    run(1 / 7);
+    expect(rims.of('wisps', 2)).toBeGreaterThan(0.35);
+    expect(rims.of('wisps', 3)).toBeGreaterThan(0.95);
+    run(1);
+    expect(rims.of('wisps', 2)).toBe(0);
+    expect([rims.of('orbs', 2), rims.of('gates', 1) > 0.9]).toEqual([0, true]);
+    rims.clear();
+    rims.update(1);
+    expect(rims.of('gates', 1)).toBe(0);
+  });
+});
+
 describe('a free flight', () => {
   const drawn = (gates: momentum.FlightGate[], rocks: momentum.FlightRock[] = [], look = -900) => {
     const calls: string[] = [];
@@ -1162,7 +1247,7 @@ describe('a free flight', () => {
     const pose = interpolateFlight(s, s, 1, createFlightPose());
     const cam = camera();
     new FlightCamera(cam).update(pose, new Vector3(0, 0, look), DT, 0, 0);
-    hud.draw(leg, s, pose, cam, 0, firstRing(leg, s));
+    hud.draw(leg, s, pose, cam, 0, firstRing(leg, s), new AheadRims());
     return calls;
   };
 

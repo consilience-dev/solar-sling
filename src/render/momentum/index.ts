@@ -18,6 +18,7 @@ import { createPose, interpolatePose } from '../cruise/pose';
 import { CruiseSolids } from '../cruise/solids';
 import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
+import { AheadRims, type Taken } from './ahead';
 import { StreamBanks } from './banks';
 import {
   type CameraMode,
@@ -51,7 +52,7 @@ type FlightState = momentum.FlightState;
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
-export type { CameraMode, CameraValues, FreeLooks, UpRule };
+export type { CameraMode, CameraValues, FreeLooks, Taken, UpRule };
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -75,6 +76,8 @@ export interface FlightView extends SceneSource {
   setFreeLooks(looks: FreeLooks): void;
   /** The next `update` shows another moment of a flight: the camera, the trails and the sparks begin anew. */
   jump(): void;
+  /** What the ship takes in the next seconds with hands off. It gets a white rim. Call it whenever that changes. */
+  setAhead(taken: Taken): void;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
   setDriftWarning(on: boolean): void;
   /**
@@ -133,6 +136,7 @@ export function createFlightView(host: ViewHost): FlightView {
   const labels = new Labels();
   const ghosts = new GhostShips(ctx);
   const haze = new Haze();
+  const ahead = new AheadRims();
   let eye = 1;
   const look = new Vector3();
   const kick = new Vector3();
@@ -233,6 +237,7 @@ export function createFlightView(host: ViewHost): FlightView {
       unload();
       ghosts.reset();
       haze.reset();
+      ahead.clear();
       parts = build(leg, maxHull);
       chase.reset();
       asked = lock = skyW = null;
@@ -314,12 +319,14 @@ export function createFlightView(host: ViewHost): FlightView {
       post.lift.lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress);
       // The dust stands still among the rocks, so it shows the ship's own way.
       old.heading.copy(pose.course);
+      ahead.update(dt);
       rings.update(
         leg,
         curr,
         { ship: pose.position, eye: camera.position },
         lock,
         hud.chainShare(curr),
+        ahead,
       );
       solids.setRings(rings.lamps);
       motes.setRing(rings.lamps[0]?.middle);
@@ -344,7 +351,7 @@ export function createFlightView(host: ViewHost): FlightView {
       haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;
       hud.handle(events, curr, dt);
-      hud.draw(leg, curr, pose, camera, time, lock);
+      hud.draw(leg, curr, pose, camera, time, lock, ahead);
     },
 
     jump() {
@@ -353,6 +360,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts?.fx.clear();
       ghosts.reset();
       haze.clear();
+      ahead.clear();
       parts?.ship.settle();
       lock = skyW = null;
     },
@@ -363,6 +371,7 @@ export function createFlightView(host: ViewHost): FlightView {
     setDriftWarning(on) {
       late = on;
     },
+    setAhead: (taken) => ahead.set(taken),
     setShips(ships) {
       others = ships;
     },
@@ -392,6 +401,7 @@ export function createFlightView(host: ViewHost): FlightView {
     rockAhead: () => parts?.hud.threatened ?? false,
     prepare(frame) {
       for (const layer of parts?.layers ?? []) layer.prepare?.(frame);
+      parts?.banks.prepare();
       parts?.world?.prepare(parts.layers, camera);
     },
     resize(aspect) {
@@ -400,6 +410,7 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     contextRestored() {
       for (const layer of parts?.layers ?? []) layer.contextRestored?.();
+      parts?.banks.contextRestored();
     },
     dispose() {
       unload();

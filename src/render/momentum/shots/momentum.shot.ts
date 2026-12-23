@@ -89,6 +89,11 @@ export default [
     after: { type: 'dodge', seconds: 0.07 },
     hands: (t) => ({ dodge: t > 1, yaw: tap(t, 1, 1.1) }),
   }),
+  // The hoops that the ship turns against: in each kind of turn, and as they catch it after the stick is let go.
+  ...(['yaw', 'pitch', 'roll'] as const).flatMap((axis) => [
+    flight(`turn-${axis}`, { seconds: 1.3, hands: (t) => ({ [axis]: tap(t, 1, 2) }) }),
+    flight(`turn-${axis}-caught`, { seconds: 1.36, hands: (t) => ({ [axis]: tap(t, 1, 1.3) }) }),
+  ]),
   // Half way round: the roof is under the ship.
   flight('dodge-roll', {
     after: { type: 'dodge', seconds: 0.13 },
