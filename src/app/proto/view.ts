@@ -52,5 +52,7 @@ export interface FlightView {
   buoyStep(): number;
   /** The marker of the ship's drift warns, or not. */
   setDriftWarning(on: boolean): void;
+  /** The next frame shows another moment: trails, sparks and the camera begin anew. */
+  jump(): void;
   resize(): void;
 }

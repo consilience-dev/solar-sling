@@ -25,134 +25,6 @@ body {
   pointer-events: none;
 }
 
-.speed {
-  position: absolute;
-  top: 18px;
-  left: 22px;
-  width: 210px;
-}
-
-.speed-number {
-  font-family: "Orbitron Variable", sans-serif;
-  font-size: 46px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.speed-caption,
-.speed-rung {
-  font-size: 12px;
-  opacity: 0.7;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.speed-bar {
-  height: 6px;
-  margin: 8px 0 4px;
-  border-radius: 3px;
-  background: rgb(255 255 255 / 15%);
-  overflow: hidden;
-}
-
-.speed-fill {
-  height: 100%;
-  background: #7dffb0;
-}
-
-.status {
-  position: absolute;
-  top: 20px;
-  right: 22px;
-  text-align: right;
-  line-height: 1.7;
-}
-
-.pip {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  margin-left: 5px;
-  border-radius: 4px;
-  border: 2px solid #ff8bd0;
-  box-sizing: border-box;
-}
-
-.pip.on {
-  background: #ff8bd0;
-}
-
-.gates {
-  font-family: "Orbitron Variable", sans-serif;
-  color: #7dffb0;
-}
-
-.pointing {
-  font-size: 13px;
-  opacity: 0.8;
-}
-
-.own-speed,
-.clock {
-  font-size: 13px;
-  opacity: 0.8;
-}
-
-.chain {
-  font-size: 14px;
-  color: #ffd24a;
-}
-
-.countdown {
-  position: absolute;
-  top: 24%;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 26px;
-  font-weight: 700;
-  color: #ffd24a;
-}
-
-.pad-line {
-  max-width: 230px;
-  margin-left: auto;
-  font-size: 11px;
-  line-height: 1.35;
-  opacity: 0.7;
-}
-
-.pad-line.on {
-  color: #7dffb0;
-}
-
-.stick {
-  position: relative;
-  display: inline-block;
-  width: 22px;
-  height: 22px;
-  border: 1px solid rgb(255 255 255 / 40%);
-  border-radius: 50%;
-  vertical-align: middle;
-}
-
-.stick i {
-  position: absolute;
-  top: 7px;
-  left: 7px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #ffd24a;
-}
-
-.legend {
-  position: absolute;
-  left: 22px;
-  bottom: 18px;
-  font-size: 12px;
-  opacity: 0.85;
-}
-
 .cap {
   display: inline-block;
   min-width: 22px;
@@ -223,84 +95,6 @@ body {
 
 .keys dd {
   margin: 0;
-}
-
-.banner,
-.toast {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  opacity: 0;
-  transition: opacity 0.25s;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.banner {
-  top: 16%;
-  font-family: "Orbitron Variable", sans-serif;
-  font-size: 34px;
-  font-weight: 700;
-  color: #7dffb0;
-  text-transform: uppercase;
-}
-
-.toast {
-  bottom: 16%;
-  padding: 6px 14px;
-  border-radius: 6px;
-  background: rgb(5 3 13 / 70%);
-}
-
-.banner.up,
-.toast.up {
-  opacity: 1;
-}
-
-.prompt {
-  color: #ffd24a;
-  font-size: 18px;
-  font-weight: 700;
-}
-
-.prompt .cap {
-  margin: 0 6px 0 2px;
-  font-size: 14px;
-}
-
-.refill {
-  display: inline-block;
-  width: 44px;
-  height: 6px;
-  border-radius: 3px;
-  overflow: hidden;
-  background: rgb(255 255 255 / 22%);
-  vertical-align: middle;
-}
-
-.refill[hidden] {
-  display: none;
-}
-
-.refill i {
-  display: block;
-  height: 100%;
-  background: #7dffb0;
-}
-
-.legend .ready {
-  color: #7dffb0;
-}
-
-.legend .flash {
-  animation: dodge-back 0.3s infinite alternate;
-}
-
-@keyframes dodge-back {
-  to {
-    color: #05030d;
-    background: #7dffb0;
-  }
 }
 
 .frames {
@@ -415,6 +209,7 @@ button.on {
 
 .card[hidden],
 .panel[hidden],
+.watch[hidden],
 .pause[hidden],
 .frames[hidden] {
   display: none;
@@ -482,84 +277,6 @@ button.on {
   resize: none;
 }
 
-.stars {
-  display: flex;
-  gap: 8px;
-  margin: 6px 0 10px;
-}
-
-.star {
-  padding: 3px 10px;
-  border-radius: 12px;
-  border: 1px solid rgb(255 255 255 / 25%);
-  opacity: 0.45;
-  font-size: 13px;
-}
-
-.star.on {
-  opacity: 1;
-  border-color: #ffd24a;
-  color: #ffd24a;
-}
-
-.questions {
-  margin: 0;
-  padding-left: 20px;
-  line-height: 1.5;
-}
-
-/* The readouts let clicks through to the picture; what can be pressed takes them back. */
-#hud button,
-#hud input,
-#hud textarea,
-#hud .card,
-#hud .panel {
-  pointer-events: auto;
-}
-
-/* In a small frame the legend shrinks and stays clear of the ship and its fuel arc in the middle. */
-@media (max-width: 900px), (max-height: 560px) {
-  .legend {
-    left: 14px;
-    bottom: 10px;
-    font-size: 10px;
-  }
-
-  /* Between the legend and the button, under the ship's gauges. */
-  .toast {
-    bottom: 10px;
-    max-width: 34vw;
-    font-size: 12px;
-    white-space: normal;
-  }
-
-  /* In sight without scrolling the card. */
-  .card .go {
-    position: sticky;
-    bottom: 0;
-    background: #1d3a33;
-  }
-
-  .legend .cap {
-    min-width: 18px;
-    padding: 1px 3px;
-    font-size: 9px;
-  }
-
-  .speed-number {
-    font-size: 34px;
-  }
-
-  .card {
-    padding: 16px 18px;
-  }
-}
-
-/* Free flight has no score: only the ship's own speed stays. */
-.free :is(.speed-number, .speed-caption, .speed-bar, .speed-rung, .hull, .gates, .clock) {
-  display: none;
-}
-
 .drills {
   position: absolute;
   top: 150px;
@@ -592,34 +309,22 @@ button.on {
   content: "✓ ";
 }
 
-/* Seconds to a ghost at the ring just taken: over the ship, where the eyes are. */
-.gap {
-  position: absolute;
-  top: 20%;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 4px 12px;
-  border-radius: 6px;
-  background: rgb(5 3 13 / 60%);
-  color: #ff9a8a;
-  font-weight: 700;
-  opacity: 0;
-  transition: opacity 0.25s;
-}
-
-.gap.up {
-  opacity: 1;
-}
-
-.gap.ahead {
-  color: #7dffa9;
-}
-
 .ghost {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 3px 0;
+}
+
+.ghost-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ghost-row button {
+  padding: 2px 10px;
+  font-size: 12px;
 }
 
 .ghost small {
@@ -634,4 +339,152 @@ button.on {
 
 .ghosts .line {
   margin: 6px 0;
+}
+
+/* Between the ship's gauges on the left and the button for the sliders. */
+.watch {
+  position: absolute;
+  right: 130px;
+  bottom: 18px;
+  left: max(212px, 24.5vw);
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgb(16 11 52 / 88%);
+  font-size: 13px;
+}
+
+.watch-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.watch .title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.watch .word {
+  color: #ffd24a;
+}
+
+.watch .hands {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.watch .stick {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgb(255 255 255 / 40%);
+  border-radius: 50%;
+}
+
+.watch .stick i {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffd24a;
+}
+
+.watch .lamp {
+  padding: 1px 7px;
+  border-radius: 4px;
+  border: 1px solid rgb(255 255 255 / 25%);
+  font-size: 11px;
+}
+
+.watch .lamp.on {
+  background: #ffd24a;
+  border-color: #ffd24a;
+  color: #05030d;
+}
+
+.watch .time {
+  min-width: 96px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.watch .strip {
+  position: relative;
+  height: 12px;
+  margin: 8px 0;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 16%);
+  cursor: pointer;
+}
+
+.watch .fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 6px;
+  background: rgb(125 255 176 / 55%);
+}
+
+.watch .mark {
+  position: absolute;
+  top: -2px;
+  width: 3px;
+  height: 16px;
+  margin-left: -1px;
+  background: #ffd24a;
+}
+
+.watch .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.watch .buttons button {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+/* The readouts let clicks through to the picture; what can be pressed takes them back. */
+#hud button,
+#hud input,
+#hud textarea,
+#hud .card,
+#hud .watch,
+#hud .panel {
+  pointer-events: auto;
+}
+
+@media (max-width: 900px), (max-height: 560px) {
+  /* In sight without scrolling the card. */
+  .card .go {
+    position: sticky;
+    bottom: 0;
+    background: #1d3a33;
+  }
+
+  .card {
+    padding: 16px 18px;
+  }
+
+  .watch {
+    right: 112px;
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+
+  .watch-top {
+    gap: 6px;
+  }
+
+  .watch .title,
+  .watch .buttons button:nth-child(2) {
+    display: none;
+  }
 }

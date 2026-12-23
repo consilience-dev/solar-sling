@@ -159,6 +159,7 @@ export class Controls<C extends string> {
   private padNews: 'joined' | 'left' | null = null;
   private padWasPressed = false;
   private blocked = false;
+  private left: ReadonlySet<string> = new Set();
   /** What the player last used. */
   device: Device = 'keys';
   /** Waits for the next key or button instead of flying with it. */
@@ -181,6 +182,7 @@ export class Controls<C extends string> {
         key(e.code);
         return;
       }
+      if (this.left.has(e.code)) return;
       if (isField(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       const command = this.own.keys[e.code];
       if (!command && !this.isBound(e.code)) return;
@@ -208,6 +210,11 @@ export class Controls<C extends string> {
 
   private isBound(code: string): boolean {
     return Object.values(this.keys).some((codes) => codes.includes(code));
+  }
+
+  /** Keys that something else on the page listens to for now. */
+  leave(keys: ReadonlySet<string>): void {
+    this.left = keys;
   }
 
   /** Hands the next key or controller button to the page, once. Null stops waiting. */
