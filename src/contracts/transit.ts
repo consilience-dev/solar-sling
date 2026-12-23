@@ -63,8 +63,10 @@ export interface TransitState {
   tWRel: number;
   /** System-frame rapidity at engage (for the gain readout). */
   tWIn: number;
-  /** Radians swept since engage. */
+  /** Radians swept on the current body. Kept after a release and continued if the same body is grabbed again before the ship leaves its anchor ring (03-transit-spec §6.2). */
   tSweep: number;
+  /** While Free: the body `tSweep` still belongs to, or -1. Set on release, cleared when the ship leaves that body's anchor ring. */
+  sweepBody: number;
 
   /* latches and timers */
   anchorWasDown: boolean;

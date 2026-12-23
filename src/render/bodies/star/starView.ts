@@ -21,7 +21,6 @@ import type { StarVisual } from '@/contracts';
 import type { BodyViewFactory, RenderContext } from '../../core/types';
 import glowFrag from './glow.frag.glsl?raw';
 import glowVert from './glow.vert.glsl?raw';
-import relativityStub from './relativityStub.glsl?raw';
 import starCommon from './starCommon.glsl?raw';
 import starNoise from './starNoise.glsl?raw';
 import surfaceFrag from './surface.frag.glsl?raw';
@@ -176,7 +175,6 @@ const TUNING = {
   /** Extra surface light on hot stars, which otherwise read as ice planets. */
   hotLight: 1.8,
   hotTemp: 1.15,
-  hotWhite: 0.08,
   /** Hot stars start to glint on their own above this temperature. */
   hotGlint: { fromK: 14000, toK: 28000, strength: 2.2 },
   /** Hot stars have radiative surfaces: weaker cells, no spots. */
@@ -190,7 +188,7 @@ const TUNING = {
   /** Exponent on the halo colour: halos carry the hue, cores go white. */
   haloSaturation: 1.9,
   /** Same idea for the surface, so the filmic curve does not bleach it. */
-  surfaceSaturation: { base: 1.7, cool: 1.8 },
+  surfaceSaturation: { base: 2.1, cool: 1.9, hot: 1.7 },
   windFlame: new Color(0.55, 0.05, 1),
   windHalo: new Color(0.08, 0.27, 1),
   brown: {
@@ -239,19 +237,7 @@ function releaseGeometry(): void {
   geometry = null;
 }
 
-function hasChunk(ctx: RenderContext, name: string): boolean {
-  try {
-    ctx.glsl(`#include <${name}>`);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function ensureChunks(ctx: RenderContext): void {
-  if (hasChunk(ctx, 'star/common')) return;
-  const relativity = hasChunk(ctx, 'relativity') ? '#include <relativity>' : relativityStub;
-  ctx.registerChunk('star/relativity', relativity);
+function registerChunks(ctx: RenderContext): void {
   ctx.registerChunk('star/noise', starNoise);
   ctx.registerChunk('star/common', starCommon);
 }
@@ -284,7 +270,7 @@ export function projectRadius(
 }
 
 export const createStarView: BodyViewFactory<StarVisual> = (body, visual, ctx) => {
-  ensureChunks(ctx);
+  registerChunks(ctx);
   const look: ClassLook = TUNING.look[visual.lumClass];
   const { tempK, activity } = visual;
   const brown = visual.lumClass === 'brownDwarf';
@@ -301,12 +287,11 @@ export const createStarView: BodyViewFactory<StarVisual> = (body, visual, ctx) =
 
   const base = brown ? TUNING.brown.base.clone() : starTint(tempK);
   const cool = brown ? TUNING.brown.cool.clone() : starTint(tempK * coolTemp);
-  const hot = brown
-    ? TUNING.brown.hot.clone()
-    : starTint(tempK * TUNING.hotTemp).lerp(WHITE, TUNING.hotWhite);
+  const hot = brown ? TUNING.brown.hot.clone() : starTint(tempK * TUNING.hotTemp);
   if (!brown) {
     deepen(base, TUNING.surfaceSaturation.base);
     deepen(cool, TUNING.surfaceSaturation.cool);
+    deepen(hot, TUNING.surfaceSaturation.hot);
     const filter = WHITE.clone().lerp(TUNING.hotFilter, blue);
     for (const c of [base, cool]) c.multiply(filter);
   }

@@ -1,4 +1,4 @@
-#include <star/relativity>
+#include <relativity>
 uniform float uRadius;
 uniform float uExtent;     // half size of the quad in star radii
 uniform float uSilhouette; // apparent limb radius / true radius (perspective)
