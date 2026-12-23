@@ -287,6 +287,17 @@ describe('the reference pilot', () => {
     }
   });
 
+  it.each([1.6, 1.7])(
+    'has the fuel for the long turn from starboard with an empty tank, at %s',
+    (w) => {
+      // Seeds 13 and 18 leave the fewest ways through at 1.7.
+      for (const seed of [0, 13, 18]) {
+        const { s } = dock(finales[seed]!, 2, w, 0);
+        expect([s.outcome, s.damageTaken], `seed ${seed}`).toEqual(['docked', 0]);
+      }
+    },
+  );
+
   it('knows every arrival speed of the brief', () => {
     expect(REFERENCE_PLANS.map((r) => r.w)).toEqual(expect.arrayContaining([0.6, ...ARRIVALS]));
   });

@@ -91,10 +91,10 @@ const TUNING = {
   pickups: {
     /**
      * A ship that arrives with an empty tank must still be able to win from any lane. So each lane opens
-     * with enough fuel for the thirstiest reference flight, which steers for 3 s in all. It lies right
+     * with enough fuel for the thirstiest flight, which steers for 3.8 s in all: starboard at 1.7. It lies right
      * at the rim, where a ship has it before it needs it, and beyond the reach of any star.
      */
-    laneFuel: { steerSeconds: 3.3, fromRim: 2 },
+    laneFuel: { steerSeconds: 4.2, fromRim: 2 },
     /** The usual fuel income of a stage waits on the braking circle. */
     circleFuel: { from: 0.7, span: -0.9, count: 3 },
     circleRadius: 168,
