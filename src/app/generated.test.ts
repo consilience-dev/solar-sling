@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { HOME_SYSTEM_NAME } from '@/content';
+import { ARCHETYPES } from '@/gen/systems';
 import { generatedContent } from './generated';
 import { BALANCE, CONFIG, headlessGame, tickUntil } from './test-kit';
 
@@ -20,6 +22,13 @@ describe('generated runs', () => {
       }
     },
   );
+
+  it('offers finished kinds only, each stop under a name of its own', () => {
+    const { nodes } = content.map({ ...CONFIG, length: 'full' });
+    for (const { archetype } of nodes) expect(ARCHETYPES[archetype].isPlaceholder).toBeFalsy();
+    expect(new Set(nodes.map((n) => n.name)).size).toBe(nodes.length);
+    expect(nodes[0]!.name).toBe(HOME_SYSTEM_NAME);
+  });
 
   it('never meets the same kind of system twice in a row, nor twice in one choice', () => {
     for (let seed = 1; seed <= 200; seed++) {

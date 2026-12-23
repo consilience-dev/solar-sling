@@ -1,19 +1,42 @@
+import { HOME_SYSTEM_NAME, systemName } from '@/content';
 import type { ArchetypeId, BalanceConfig, GalaxyMap } from '@/contracts';
+import { derive, makeRng } from '@/core';
 import { applyLifeline, generateMap } from '@/gen/galaxy';
 import { generateLeg } from '@/gen/leg';
-import { generateSystem, homeSystem } from '@/gen/systems';
+import { ARCHETYPES, generateSystem, homeSystem } from '@/gen/systems';
 import type { ContentSource } from './content';
 import { withVariety } from './variety';
 
-/** Kinds whose generator is still a placeholder. The map does not offer them. */
-const UNBUILT: ReadonlySet<ArchetypeId> = new Set<ArchetypeId>([
-  'blackHole',
-  'pulsar',
-  'xrayBinary',
-  'supernovaRemnant',
-]);
+const TUNING = {
+  /** Draws before two stops may share a name. */
+  nameTries: 20,
+};
 
-/** Maps, systems and flight courses from the generators. */
+/** Kinds whose generator is still a placeholder. The map does not offer them. */
+const UNBUILT: ReadonlySet<ArchetypeId> = new Set(
+  Object.values(ARCHETYPES).flatMap(({ id, isPlaceholder }) => (isPlaceholder ? [id] : [])),
+);
+
+/** Names every stop after its final kind, because a name can hint at the kind. */
+function withNames(map: GalaxyMap): GalaxyMap {
+  const used = new Set([HOME_SYSTEM_NAME]);
+  for (const node of map.nodes) {
+    if (node.layer === 0) {
+      node.name = HOME_SYSTEM_NAME;
+      continue;
+    }
+    const rng = makeRng(derive(node.seed, 'name'));
+    let name = systemName(rng, node.archetype);
+    for (let i = 1; i < TUNING.nameTries && used.has(name); i++) {
+      name = systemName(rng, node.archetype);
+    }
+    used.add(name);
+    node.name = name;
+  }
+  return map;
+}
+
+/** Maps, systems and flight courses from the generators, made on the spot and without a certificate. */
 export function generatedContent(balance: BalanceConfig): ContentSource {
   /** What the generators need to know about a stage besides its node. */
   const context = (map: GalaxyMap, nodeId: number) => {
@@ -26,12 +49,11 @@ export function generatedContent(balance: BalanceConfig): ContentSource {
     };
   };
   return {
-    map: (config) => withVariety(generateMap(config, balance), UNBUILT),
+    map: (config) => withNames(withVariety(generateMap(config, balance), UNBUILT)),
     system(map, nodeId) {
       const node = map.nodes[nodeId]!;
       const ctx = context(map, nodeId);
-      if (node.layer === 0) return homeSystem(node, ctx);
-      return generateSystem(node, ctx);
+      return node.layer === 0 ? homeSystem(node, ctx) : generateSystem(node, ctx);
     },
     leg: (map, fromNode) => generateLeg(map, fromNode, { balance }),
     // Certified gains arrive with the background worker; until then the rule estimates them.
