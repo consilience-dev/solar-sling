@@ -146,6 +146,7 @@ const shots: ShotDef[] = [
     single(`backdrop-kind-${kind}`, place(kind, palette, accent, seed)),
   ),
   underShip('cluster', 'crimson', 'rose', 977),
+  underShip('halo', 'crimson', 'rose', 977),
   underShip('bulge', 'crimson', 'rose', 977),
   single('backdrop-features', {
     palette: 'indigo',

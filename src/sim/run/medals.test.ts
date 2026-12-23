@@ -4,15 +4,7 @@ import type { RunState } from '@/contracts/run';
 import type { TransitResult } from '@/contracts/transit';
 import * as api from './index';
 import { starsOnOffer } from './medals';
-import {
-  config,
-  cruiseResult,
-  FED,
-  makeMap,
-  makeSpec,
-  nothing,
-  transitResult,
-} from './test-fixtures';
+import { config, cruiseResult, FED, makeMap, makeSpec, transitResult } from './test-fixtures';
 
 const map = makeMap(12, 1, FED);
 const DW_PAR = map.parW[1]! - map.parW[0]!;
@@ -40,12 +32,9 @@ const atFinale = (over: Partial<RunState> = {}): RunState =>
   );
 
 describe('medalFor', () => {
-  it('turns at the lines of the balance, measured in shares of par', () => {
-    const { bronze, silver, gold } = FED.medals;
+  it('turns at half, one and 1.4 times par', () => {
     const medal = (ratio: number) => api.medalFor(ratio * 0.5, 0.25, 2, FED);
-    const around = [bronze, silver, gold].flatMap((line) => [line - 0.01, line + 0.01]);
-    expect([0, ...around, 9].map(medal)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
-    expect(api.medalFor(bronze, 1, 1, FED)).toBe(1);
+    expect([0, 0.49, 0.5, 0.99, 1, 1.39, 1.4, 9].map(medal)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
   });
 
   it('gives nothing where there is no par to measure against', () => {
@@ -118,20 +107,20 @@ describe('medals in a run', () => {
 
 describe('flight stars', () => {
   it.each([
-    [3, 1, 2],
-    [5, 0, 1],
-    [2, 1, 1],
-    [2, 0, 0],
-  ])('%d clean rings and %d exotic matter give %d', (cleanRings, exotic, stars) => {
+    [3, 0, 2],
+    [5, 1, 1],
+    [2, 0, 1],
+    [2, 1, 0],
+  ])('%d clean rings and %d damage give %d', (cleanRings, damageTaken, stars) => {
     const run = api.createRun(config(), FED);
     finish(run);
-    flyOn(run, { cleanRings, collected: { ...nothing(), exotic } });
+    flyOn(run, { cleanRings, damageTaken });
     expect(run.stars).toBe(stars);
   });
 });
 
 describe('a tow on arrival', () => {
-  it('costs a hull pip, but never the last one', () => {
+  it('costs a hull pip and the unharmed star, but never the last pip', () => {
     const run = api.createRun(config(), FED);
     finish(run);
     flyOn(run, { towed: true, res: { ...run.res, snacks: 0 } });
@@ -199,7 +188,7 @@ describe('the table at the diner', () => {
     while (run.phase !== 'finale') {
       const gain = 1.7 * (map.parW[run.layer + 1]! - map.parW[run.layer]!);
       finish(run, { dwEarned: gain, w: map.parW[run.layer + 1]! });
-      flyOn(run, { cleanRings: 3, collected: { ...nothing(), exotic: 1 } });
+      flyOn(run, { cleanRings: 3 });
     }
     finish(run, { outcome: 'docked', systemSeconds: 40 }, 'sgrA');
     expect(api.tableFor(run, map, FED)).toEqual({ table: 'chef', stars: 58, onOffer: 58 });

@@ -34,7 +34,7 @@ const PINNED = {
     windKeep: WIND_KEEP,
     ...COLLECT,
   },
-  ship: { maxTetherAngle: 3 * Math.PI },
+  ship: { maxTetherAngle: 3 * Math.PI, boostDw: 0.12, oberthCap: 2 },
 };
 export const BALANCE: BalanceConfig = {
   ...DEFAULT_BALANCE,
