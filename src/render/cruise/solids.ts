@@ -13,6 +13,7 @@ import {
   TorusGeometry,
   Vector2,
   Vector3,
+  Vector4,
 } from 'three';
 import type { CruiseState, LegSpec, Rng } from '@/contracts';
 import { makeRng } from '@/core/prng';
@@ -51,6 +52,8 @@ const TUNING = {
     gain: [0.25, 0.07] as const,
     tone: [0.62, 0.78, 1.35] as const,
   },
+  /** Light of a ring on the rocks, and how far it reaches, cu. */
+  ringLight: { gain: 1.1, reach: 45 },
   wreckTint: '#93a0b5',
   rockTints: ['#6b5a78', '#7d6a5c', '#4f5f7a'] as const,
 };
@@ -192,7 +195,11 @@ export class CruiseSolids {
         uFade: { value: fades ? new Vector3(...TUNING.fade.at) : new Vector3() },
         uFadeTone: { value: new Color(...TUNING.fade.tone) },
         uFadeGain: { value: new Vector2(...TUNING.fade.gain) },
+        uRing: { value: [new Vector4(), new Vector4()] },
+        uRingAxis: { value: [new Vector3(), new Vector3()] },
+        uRingLight: { value: [new Vector3(), new Vector3()] },
       },
+      defines: { RING_REACH: TUNING.ringLight.reach.toFixed(1) },
       side: 2,
     });
     const rock = (detail: number) =>
@@ -221,6 +228,28 @@ export class CruiseSolids {
       mesh.frustumCulled = false;
       this.object.add(mesh);
     });
+  }
+
+  /** Rings that shine on what is near them, two at most. */
+  setRings(
+    rings: ReadonlyArray<{
+      middle: Vector3;
+      normal: Vector3;
+      radius: number;
+      color: Color;
+      gain: number;
+    }>,
+  ): void {
+    const { uRing, uRingAxis, uRingLight } = this.material.uniforms;
+    for (let i = 0; i < 2; i++) {
+      const ring = rings[i];
+      const light = (uRingLight!.value as Vector3[])[i]!.setScalar(0);
+      if (!ring) continue;
+      const { middle, normal, radius, color, gain } = ring;
+      (uRing!.value as Vector4[])[i]!.set(middle.x, middle.y, middle.z, radius);
+      (uRingAxis!.value as Vector3[])[i]!.copy(normal);
+      light.set(color.r, color.g, color.b).multiplyScalar(gain * TUNING.ringLight.gain);
+    }
   }
 
   /** Breaks a rock at `at` into pieces and scrap that tumble away from the ship's own motion. */
