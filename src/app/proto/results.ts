@@ -78,30 +78,6 @@ export function pointingText(pointing: Record<Engine, number>): string {
   return ENGINE[used[0] ?? 'rocket'];
 }
 
-const rings = (count: number): string => (count === 1 ? '1 ring' : `${count} rings`);
-
-/** An arrival beside the best one before it. More rings are better than less time. */
-export interface AgainstBest {
-  isBest: boolean;
-  missed: number;
-  before: { seconds: number; missed: number } | null;
-}
-
-/** How an arrival compares with the time to beat and with the best one before it, in words. */
-export function timeText(seconds: number, par: number, best?: Readonly<AgainstBest>): string {
-  const off = Math.abs(seconds - par);
-  const against = seconds <= par ? `${one(off)} s under par` : `${one(off)} s over par`;
-  const before = best?.before;
-  if (!best || !before) return `${against}.`;
-  if (!best.isBest) {
-    const without = before.missed > 0 ? `, with ${rings(before.missed)} missed` : '';
-    return `${against}. Your best here is ${one(before.seconds)} s${without}.`;
-  }
-  const more = before.missed - best.missed;
-  const by = more > 0 ? rings(more) : `${one(before.seconds - seconds)} s`;
-  return `${against}. Your best here, by ${by}.`;
-}
-
 /** Which rings were flown past, and with which camera. */
 const missText = (misses: readonly Miss[]): string =>
   misses.length === 0

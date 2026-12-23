@@ -86,6 +86,12 @@ export class FlightFx {
       });
   }
 
+  /** Puts out everything that still flies or burns. */
+  clear(): void {
+    this.bits.length = 0;
+    this.burn = this.shove = this.jet = this.owed = 0;
+  }
+
   handle(events: readonly FlightEvent[], pose: FlightPose): void {
     for (const e of events) {
       switch (e.type) {

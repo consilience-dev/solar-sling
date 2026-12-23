@@ -49,23 +49,40 @@ describe('prompts', () => {
   });
 });
 
+/** A ship that travels ahead at a speed, with the nose turned away from its travel by an angle in degrees. */
+const at = (speed: number, turned = 0) => {
+  const angle = (turned * Math.PI) / 180;
+  const nose: [number, number, number] = [Math.sin(angle), 0, Math.cos(angle)];
+  return { vx: 0, vy: 0, vz: speed, nose };
+};
+
 describe('drills', () => {
   it('count a stall that took what it can from a ship too fast to be stopped by one', () => {
     const drills = new Drills();
-    drills.see([{ type: 'stall' }], 280, true);
-    expect(drills.see([], 180, true)).toBe(false);
-    expect(drills.see([], 80, true)).toBe(true);
+    drills.see([{ type: 'stall' }], at(280), true);
+    expect(drills.see([], at(180), true)).toBe(false);
+    expect(drills.see([], at(80), true)).toBe(true);
+  });
+
+  it('count a stall with the nose off to the side as the second press', () => {
+    const drills = new Drills();
+    drills.see([{ type: 'stall' }], at(160, 40), true);
+    drills.see([], at(5, 40), true);
+    expect(drills.done).toMatchObject({ stop: true, aside: false });
+    drills.see([{ type: 'stall' }], at(160, 90), true);
+    expect(drills.see([], at(5, 90), true)).toBe(true);
+    expect(drills.done.aside).toBe(true);
   });
 
   it('are ticked by doing them, each once, in any order', () => {
     const drills = new Drills();
-    expect(drills.see([{ type: 'stall' }], 160, true)).toBe(false);
-    expect(drills.see([], 10, false)).toBe(false);
-    expect(drills.see([{ type: 'dodge', removed: 0 }], 160, false)).toBe(false);
-    expect(drills.see([{ type: 'skim' }], 160, false)).toBe(true);
-    expect(drills.see([], 12, true)).toBe(true);
-    expect(drills.see([{ type: 'dodge', removed: 60 }], 160, false)).toBe(true);
-    expect(drills.done).toEqual({ stop: true, slide: true, skim: true });
-    expect(drills.see([{ type: 'skim' }], 12, true)).toBe(false);
+    expect(drills.see([{ type: 'stall' }], at(160), true)).toBe(false);
+    expect(drills.see([], at(10), false)).toBe(false);
+    expect(drills.see([{ type: 'dodge', removed: 0 }], at(160), false)).toBe(false);
+    expect(drills.see([{ type: 'skim' }], at(160), false)).toBe(true);
+    expect(drills.see([], at(12), true)).toBe(true);
+    expect(drills.see([{ type: 'dodge', removed: 60 }], at(160), false)).toBe(true);
+    expect(drills.done).toEqual({ stop: true, aside: false, slide: true, skim: true });
+    expect(drills.see([{ type: 'skim' }], at(12), true)).toBe(false);
   });
 });

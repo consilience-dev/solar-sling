@@ -205,6 +205,14 @@ export class GhostRace {
     return true;
   }
 
+  /** Switches a ghost on, and the last of the others off when as many fly as may. */
+  against(id: string): void {
+    const on = this.racing().map((rival) => rival.id);
+    if (on.includes(id)) return;
+    if (on.length >= ghosts.MOST_GHOSTS) this.toggle(on.at(-1)!);
+    this.toggle(id);
+  }
+
   /** The run behind a line of the list, for its run code or to watch it. */
   runOf(id: string): ghosts.GhostRun | null {
     return this.all().find((rival) => rival.id === id)?.run ?? null;

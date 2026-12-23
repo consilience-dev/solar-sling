@@ -6,8 +6,9 @@ import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
-import { bankLight } from './banks';
+import { bankLight, StreamBanks } from './banks';
 import { FlightCamera } from './camera';
+import { BellyField, StallDish } from './field';
 import { FlowingGas, placeIn } from './flowing';
 import {
   asideBy,
@@ -18,11 +19,13 @@ import {
   onScreen,
   type ScreenPoint,
 } from './hud';
+import { Hulls, placeOn } from './hulls';
 import type { Labels } from './labels';
 import { starOf } from './landmark';
 import { isFlowing, MistThreads, mistThere } from './mist';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { crossing, DESTINATION, firstRing } from './rings';
+import { barrelRoll, rollSide } from './ship';
 import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
@@ -49,6 +52,27 @@ describe('pose', () => {
     const top = new Vector3(0, 1, 0).applyQuaternion(pose.attitude);
     expect(front.distanceTo(new Vector3(1, 0, 0))).toBeLessThan(1e-6);
     expect(top.distanceTo(new Vector3(0, 0, -1))).toBeLessThan(1e-6);
+  });
+});
+
+describe('the barrel roll of a dodge', () => {
+  const { attitude, nose, up } = poseOf(start());
+  const right = new Vector3().crossVectors(nose, up);
+  const roofAt = (way: number, done: number) =>
+    new Vector3(0, 1, 0).applyQuaternion(barrelRoll(attitude, way, done, new Quaternion()));
+
+  it('tips the roof toward the side of the kick, goes once round and leaves the nose alone', () => {
+    expect(roofAt(1, 0.1).dot(right)).toBeGreaterThan(0.5);
+    expect(roofAt(-1, 0.1).dot(right)).toBeLessThan(-0.5);
+    expect(roofAt(1, 1).distanceTo(up)).toBeLessThan(1e-6);
+    const front = new Vector3(0, 0, -1).applyQuaternion(
+      barrelRoll(attitude, 1, 0.3, new Quaternion()),
+    );
+    expect(front.distanceTo(nose)).toBeLessThan(1e-6);
+  });
+
+  it('comes with a kick toward a wing, and none toward the roof or the belly', () => {
+    expect([1, 0.7, 0.1, 0, -0.1, -0.7].map(rollSide)).toEqual([1, 1, 0, 0, 0, -1]);
   });
 });
 
@@ -762,11 +786,103 @@ describe('flowing gas', () => {
   });
 });
 
+describe('hulls', () => {
+  const flat: momentum.FlightSurface = {
+    ...{ x: 40, y: -30, z: 500, normal: [0, 0.6, -0.8], along: [0, 0.8, 0.6] },
+    ...{ length: 600, width: 200 },
+  };
+  const all = [flat, { ...flat, bend: -300 }, { ...flat, bend: 400 }];
+
+  it('stand where the model stops a ship, flat, hollow and round', () => {
+    for (const hull of all)
+      for (const [far, beside, high] of [
+        [-250, 90, 12],
+        [0, 0, 0],
+        [180, -60, -8],
+      ] as const) {
+        const { at, out } = placeOn(hull, far, beside, high);
+        const spot = momentum.spotOn(hull, at);
+        expect(spot.height).toBeCloseTo(high, 6);
+        expect(spot.isOver).toBe(true);
+        for (const i of [0, 1, 2] as const) expect(spot.normal[i]).toBeCloseTo(out[i], 6);
+      }
+  });
+
+  it('are solid on both sides, thinner than the gap that the model keeps, with a frame past the edges', () => {
+    const ctx = {
+      shared: { uTime: { value: 0 } },
+      glsl: (x: string) => x,
+    } as unknown as RenderContext;
+    for (const hull of all) {
+      const { geometry } = new Hulls(ctx, { ...momentum.makeLeg(3), surfaces: [hull] }).object;
+      const place = geometry.getAttribute('position');
+      const normal = geometry.getAttribute('normal');
+      const frame = geometry.getAttribute('aFrame');
+      const sides = new Set<number>();
+      for (let i = 0; i < place.count; i++) {
+        const [x, y, z] = [place.getX(i), place.getY(i), -place.getZ(i)];
+        const spot = momentum.spotOn(hull, { x, y, z });
+        if (frame.getX(i) === 1) {
+          expect(Math.abs(spot.height)).toBeLessThan(3.01);
+          continue;
+        }
+        expect(Math.abs(spot.height)).toBeLessThan(1);
+        const n = [normal.getX(i), normal.getY(i), -normal.getZ(i)];
+        const facing = n.reduce((sum, v, k) => sum + v * spot.normal[k]!, 0);
+        expect(facing * Math.sign(spot.height)).toBeCloseTo(1, 5);
+        sides.add(Math.sign(spot.height));
+      }
+      expect(sides.size).toBe(2);
+    }
+  });
+
+  it('open a dish against the travel in a stall, wherever the nose points, and keep its side', () => {
+    const ctx = { shared: { uTime: { value: 0 } } } as unknown as RenderContext;
+    const dish = new StallDish(ctx);
+    const pose = createFlightPose();
+    dish.update(pose, 0);
+    expect(dish.object.visible).toBe(false);
+    pose.velocity.set(200, 0, 0);
+    pose.course.set(1, 0, 0);
+    dish.update(pose, 0.65);
+    // Stopped, and pushed a little the other way.
+    pose.velocity.set(-3, 0, 0);
+    pose.course.set(-1, 0, 0);
+    dish.update(pose, 0.3);
+    expect(dish.object.visible).toBe(true);
+    expect(dish.object.position.x).toBeGreaterThan(0);
+    const bottom = new Vector3(0, -1, 0).applyQuaternion(dish.object.quaternion);
+    expect(bottom.x).toBeCloseTo(1, 5);
+  });
+
+  it('show the field under the belly only while something presses it', () => {
+    const ctx = { shared: { uTime: { value: 0 } } } as unknown as RenderContext;
+    const field = new BellyField(ctx);
+    const pose = createFlightPose();
+    field.update(pose, 0, 0.1);
+    expect(field.object.visible).toBe(false);
+    for (let i = 0; i < 20; i++) field.update(pose, 0.5, 0.1);
+    expect(field.object.visible).toBe(true);
+    const free = field.object.scale.y;
+    for (let i = 0; i < 20; i++) field.update(pose, 1, 0.1);
+    expect(field.object.scale.y).toBeLessThan(free);
+  });
+});
+
 describe('the banks of the stream', () => {
   const light = (x: number, y: number, z: number) => {
     const long = Math.hypot(x, y, z);
     return bankLight([x / long, y / long, z / long], 3);
   };
+
+  it('are hidden by anything solid', () => {
+    const { material } = new StreamBanks(
+      { shared: { uRelEye: { value: 1 } }, glsl: (x: string) => x } as unknown as RenderContext,
+      3,
+    ).object;
+    expect(material.depthTest).toBe(true);
+    expect(material.vertexShader).toContain('.xyww');
+  });
 
   it('leave the sky ahead alone, and are red all round behind', () => {
     expect(Math.max(...light(0, 0, -1), ...light(0.5, 0.3, -1))).toBe(0);

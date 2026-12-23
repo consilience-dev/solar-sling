@@ -22,7 +22,26 @@ const TUNING = {
   lamp: { dark: 0.04, part: 0.3, flash: 2, fade: 4, beat: 22 },
   /** How fast the engine's light follows the thrust, 1/s. */
   burn: 12,
+  /** A dodge that goes toward a wing by at least this share rolls the hull once round, in this many seconds. */
+  roll: { least: 0.38, seconds: 0.45 },
 };
+
+/** Where the nose is in the model. */
+const AHEAD = new Vector3(0, 0, -1);
+
+/** Which way a kick rolls the hull, by its share toward the right wing. Toward the roof or the belly it does not. */
+export const rollSide = (aside: number): number =>
+  Math.abs(aside) < TUNING.roll.least ? 0 : Math.sign(aside);
+
+/** Once round the nose, toward the right for `way` 1: fast at first, and soft where it ends. `done` is 0 to 1. */
+export function barrelRoll(
+  attitude: Quaternion,
+  way: number,
+  done: number,
+  out: Quaternion,
+): Quaternion {
+  return out.setFromAxisAngle(AHEAD, way * 2 * Math.PI * done * (2 - done)).premultiply(attitude);
+}
 
 /** The saucer in any attitude. Its own trail and banking are off: momentum flight draws its own fire. */
 export class TumblingShip {
@@ -34,6 +53,10 @@ export class TumblingShip {
   private readonly level = new Quaternion();
   private burn = 0;
   private flash = 0;
+  /** The barrel roll of a dodge: which way, 1 with the right wing down, and the part of it that is done. */
+  private readonly roll = { way: 0, done: 1 };
+  private readonly spin = new Quaternion();
+  private readonly wing = new Vector3();
   private readonly offset = new Matrix4();
   private readonly light = new Vector3(-60, 70, -120);
   private readonly lights: LightInfo[] = [
@@ -72,6 +95,18 @@ export class TumblingShip {
     this.flash = 1;
   }
 
+  /** A dodge kicked the ship along the unit vector `way`. Only the hull rolls: the nose stays where it is. */
+  kicked(way: Vector3, { nose, up }: FlightPose): void {
+    const side = rollSide(way.dot(this.wing.crossVectors(nose, up)));
+    if (side !== 0) Object.assign(this.roll, { way: side, done: 0 });
+  }
+
+  /** Ends whatever the hull is in the middle of. */
+  settle(): void {
+    this.roll.done = 1;
+    this.flash = 0;
+  }
+
   update(
     s: FlightState,
     pose: FlightPose,
@@ -105,11 +140,12 @@ export class TumblingShip {
       modeBlend: 1,
     });
     if (this.trail) this.trail.visible = false;
+    const { roll, spin } = this;
+    roll.done = Math.min(1, roll.done + dt / TUNING.roll.seconds);
+    barrelRoll(pose.attitude, roll.way, roll.done, spin);
     this.object.matrix
       // The model pitches its nose up by itself, for the old flight. Here the nose is where the ship points.
-      .makeRotationFromQuaternion(
-        this.level.copy(this.body.quaternion).invert().premultiply(pose.attitude),
-      )
+      .makeRotationFromQuaternion(this.level.copy(this.body.quaternion).invert().premultiply(spin))
       .multiply(offset.makeScale(TUNING.scale, TUNING.scale, TUNING.scale))
       .multiply(offset.makeTranslation(-p.x, -p.y, -p.z))
       .premultiply(offset.makeTranslation(p.x, p.y, p.z));

@@ -26,10 +26,12 @@ import {
   type FreeLooks,
   type UpRule,
 } from './camera';
+import { BellyField, StallDish } from './field';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
 import { type GhostShip, GhostShips } from './ghosts';
 import { FlightHud } from './hud';
+import { Hulls } from './hulls';
 import { Labels } from './labels';
 import { LandmarkStar, starOf } from './landmark';
 import { MistThreads } from './mist';
@@ -68,6 +70,8 @@ export interface FlightView extends SceneSource {
   setShips(ships: readonly (GhostShip | null)[]): void;
   /** Where the free camera looks. */
   setFreeLooks(looks: FreeLooks): void;
+  /** The next `update` shows another moment of a flight: the camera, the trails and the sparks begin anew. */
+  jump(): void;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
   setDriftWarning(on: boolean): void;
   /**
@@ -121,6 +125,7 @@ export function createFlightView(host: ViewHost): FlightView {
   let edgeRush = true;
   let eye = 1;
   const look = new Vector3();
+  const kick = new Vector3();
   /** Rapidity that the sky shows. It eases after a ring or a hit, so that the change is seen. */
   let skyW: number | null = null;
   let parts: Awaited<ReturnType<typeof build>> | null = null;
@@ -146,6 +151,9 @@ export function createFlightView(host: ViewHost): FlightView {
       mist: new MistThreads(ctx, leg),
       gas: new FlowingGas(ctx, leg, star),
       star,
+      hulls: new Hulls(ctx, leg),
+      field: new BellyField(ctx),
+      dish: new StallDish(ctx),
       banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
@@ -163,6 +171,9 @@ export function createFlightView(host: ViewHost): FlightView {
       made.banks.object,
       made.mist.object,
       made.gas.object,
+      made.hulls.object,
+      made.field.object,
+      made.dish.object,
       made.rings.object,
       made.trail.object,
       made.ghosts.object,
@@ -183,6 +194,9 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.ghosts.dispose();
     parts.mist.dispose();
     parts.gas.dispose();
+    parts.hulls.dispose();
+    parts.field.dispose();
+    parts.dish.dispose();
     parts.star?.dispose();
     parts.banks.dispose();
     parts.ship.dispose();
@@ -219,6 +233,9 @@ export function createFlightView(host: ViewHost): FlightView {
         mist,
         gas,
         star,
+        hulls,
+        field,
+        dish,
         banks,
         solids,
         ship,
@@ -233,8 +250,10 @@ export function createFlightView(host: ViewHost): FlightView {
         if (e.type === 'hit') {
           chase.jolt(TUNING.jolt.hit);
         } else if (e.type === 'gate') chase.punch(TUNING.punch.gate);
-        else if (e.type === 'dodge') chase.punch(TUNING.punch.dodge);
-        else if (e.type === 'flipReset') ship.restored();
+        else if (e.type === 'dodge') {
+          chase.punch(TUNING.punch.dodge);
+          ship.kicked(kick.set(e.x ?? 0, e.y ?? 0, -(e.z ?? 0)), pose);
+        } else if (e.type === 'flipReset') ship.restored();
         else if (e.type === 'boost') {
           trail.boost();
           chase.punch(TUNING.punch.boost);
@@ -288,6 +307,9 @@ export function createFlightView(host: ViewHost): FlightView {
       mist.update(pose.position);
       gas.update(pose.position, dt);
       star?.update(camera, time, dt);
+      hulls.update(pose.position, curr.fieldPress);
+      field.update(pose, curr.fieldPress, dt);
+      dish.update(pose, curr.stall);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);
@@ -301,6 +323,15 @@ export function createFlightView(host: ViewHost): FlightView {
       hud.isLate = late;
       hud.handle(events, curr, dt);
       hud.draw(leg, curr, pose, camera, time, lock);
+    },
+
+    jump() {
+      chase.reset();
+      parts?.trail.clear();
+      parts?.fx.clear();
+      parts?.ghosts.reset();
+      parts?.ship.settle();
+      lock = skyW = null;
     },
 
     buoysPassed: () => parts?.rings.passed ?? 0,
