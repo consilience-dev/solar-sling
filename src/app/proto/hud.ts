@@ -127,6 +127,7 @@ export class Hud {
   private readonly toastBox = el('div', 'toast');
   private readonly banner = el('div', 'banner');
   private readonly frames = el('div', 'frames');
+  private readonly pause = el('div', 'pause', 'Paused. Press a key or click here to fly on.');
   private controllerOpen = false;
   private toastUntil = 0;
   private bannerUntil = 0;
@@ -160,6 +161,7 @@ export class Hud {
       this.banner,
       this.toastBox,
       this.frames,
+      this.pause,
       tune,
       this.panel,
       this.card,
@@ -167,6 +169,7 @@ export class Hud {
     this.panel.hidden = true;
     this.card.hidden = true;
     this.frames.hidden = true;
+    this.pause.hidden = true;
     for (const row of KEY_CAPS) {
       const line = el('div', 'cap-row');
       for (const [code, cap] of row) {
@@ -214,6 +217,10 @@ export class Hud {
     this.lastRung = rung;
     this.banner.classList.toggle('up', now < this.bannerUntil);
     this.toastBox.classList.toggle('up', now < this.toastUntil);
+  }
+
+  showPause(paused: boolean): void {
+    if (this.pause.hidden === paused) this.pause.hidden = !paused;
   }
 
   /** A new flight starts below the rungs again. */

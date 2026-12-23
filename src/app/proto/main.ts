@@ -19,9 +19,10 @@ const TUNING = {
   entryW: 0.8,
   /**
    * The model's numbers that this page starts from differently. A full tank: somebody who leans on thrust
-   * for the whole flight and takes the wisps on the way should still have control at the last gate.
+   * for the whole flight and takes the wisps on the way should still have control at the last gate. And a
+   * nearer wall: nobody should be able to fly around the outside of a rock belt.
    */
-  model: { startFuel: 100 } satisfies Partial<momentum.FlightTuning>,
+  model: { startFuel: 100, softWall: 550 } satisfies Partial<momentum.FlightTuning>,
   firstSeed: 1,
   /** Seconds the end of a flight is left on screen before the card comes up. */
   cardDelay: 0.6,
@@ -76,6 +77,8 @@ class Page {
   private readonly events: momentum.FlightEvent[] = [];
   private carry = 0;
   private flying = false;
+  /** The page lost the keyboard in mid-flight; the flight waits for a key or a click. */
+  private paused = false;
   private endedFor = 0;
   private showFrames = false;
   private pointing: Record<Engine, number> = { rocket: 0, drive: 0 };
@@ -114,6 +117,19 @@ class Page {
     copyState(this.prev, this.flight);
     this.view.setCamera(this.settings.camera);
     window.addEventListener('resize', () => this.view.resize());
+    // Inside a frame the keyboard goes elsewhere with one click outside it. A ship must not fly on unsteered.
+    const pause = (): void => {
+      if (this.flying && this.flight.outcome === null) this.paused = true;
+    };
+    const resume = (): void => {
+      this.paused = false;
+    };
+    window.addEventListener('blur', pause);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) pause();
+    });
+    window.addEventListener('keydown', resume);
+    window.addEventListener('pointerdown', resume);
     this.hud.showStart(this.settings.engine);
   }
 
@@ -137,6 +153,7 @@ class Page {
     copyState(this.prev, this.flight);
     this.carry = 0;
     this.endedFor = 0;
+    this.paused = false;
     this.pointing = { rocket: 0, drive: 0 };
     this.frames = 0;
     this.frameSum = 0;
@@ -213,7 +230,8 @@ class Page {
     if (!this.flying) this.controls.read(this.held);
     if (this.controls.controllerJoined()) this.hud.toast('Controller connected', now);
     const s = this.flight;
-    if (this.flying && s.outcome === null) {
+    this.hud.showPause(this.paused);
+    if (this.flying && !this.paused && s.outcome === null) {
       this.carry += Math.min(dt, TUNING.longestFrame);
       while (this.carry >= TUNING.step && s.outcome === null) {
         this.tick();

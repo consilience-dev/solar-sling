@@ -283,8 +283,22 @@ button.on {
   border: 1px solid rgb(255 255 255 / 18%);
 }
 
+.pause {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 12px 20px;
+  border-radius: 8px;
+  background: rgb(12 9 26 / 92%);
+  border: 1px solid #ffd24a;
+  font-size: 17px;
+  white-space: nowrap;
+}
+
 .card[hidden],
 .panel[hidden],
+.pause[hidden],
 .frames[hidden] {
   display: none;
 }
@@ -378,4 +392,19 @@ button.on {
 #hud .card,
 #hud .panel {
   pointer-events: auto;
+}
+
+/* In a narrow frame the key caps alone name the keys, and the card keeps to the height there is. */
+@media (max-width: 900px), (max-height: 560px) {
+  .legend {
+    display: none;
+  }
+
+  .speed-number {
+    font-size: 34px;
+  }
+
+  .card {
+    padding: 16px 18px;
+  }
 }
