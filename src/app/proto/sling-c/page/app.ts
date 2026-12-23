@@ -1,38 +1,50 @@
 import { DT, type GameRenderer } from '@/contracts';
 import { createGuide, type GuideHandle, type Target } from '@/ui/guide';
 import { newRun } from '../sim';
+import { TUNING as RULES } from '../tuning';
 import type { ProtoSystem, RunState } from '../types';
+import { edgePlace } from '../view/edge';
 import { slingStrength } from '../view/effects';
 import { formatChange, RUNGS, rungsCrossed } from '../view/ladder';
-import type { Cue, Meter, Picture } from '../view/picture';
+import type { Cue, Picture } from '../view/picture';
 import type { SlingScene } from '../view/scene';
+import { Arc } from './arc';
+import { hasArrived } from './arrivals';
 import { Cards, formatTime } from './cards';
 import { Flight } from './flight';
 import { Hud } from './hud';
 import { type Command, Input } from './input';
+import { Knobs } from './knobs';
 import { Labels, type Named } from './labels';
-import { type LessonId, lessonDue, makeLessons, type Spot } from './lessons';
 import { Awake, toggleFullscreen } from './screen';
 import type { Sound } from './sound';
 import { PadStatus } from './status';
+import { makeTour, type Spot, stopsOf } from './tour';
 
 const TUNING = {
   maxFrame: 0.1,
-  /** Seconds the stars are shown between two systems, and the wreck before the end card. */
+  /** Seconds the stars are shown between two systems. */
   between: 2,
-  /** The light of a lesson around the held world, in radii of its ring. */
-  holdLight: 1.3,
   mostLight: 0.46,
   /** How far above the held world's edge its gain is written, as a share of the height. */
   gainLift: 0.045,
   /** Out of the gate past the last rung, before the card that says so. */
   won: 0.9,
-  wreck: 1.6,
+  /** From a wreck to the same system once more, s. */
+  wreck: 0.7,
   /** The world stands still for this long after a hit. */
   hitStop: 0.07,
-  pulseFade: 2.5,
-  /** How far inside the picture a thing must be to count as seen, as a share of it. */
-  seen: 0.12,
+  /** The boost flame burns this long after a press, s. */
+  flame: 0.25,
+  /** The names of the arcs and the prompt, in ship radii from the ship. */
+  arcName: 2.1,
+  prompt: 3.4,
+  /** Lights of the tour, as shares of the picture's height. */
+  light: { gate: 0.11, wall: 0.13, ship: 0.09 },
+  /** Room between a mark at the edge and its word, as a share of the height. */
+  markName: 0.035,
+  /** Worlds marked at the edge at a time. */
+  marks: 2,
   /** After the look around, time comes up to speed over this long. */
   easeIn: 0.3,
   /** While the world stands still, its rocks show this many world seconds of their way, again and again. */
@@ -62,7 +74,9 @@ export class App {
   readonly log: Cue[] = [];
   readonly input: Input;
   readonly guide: GuideHandle;
-  private readonly lessons = makeLessons(() => this.input.names);
+  private readonly tour = makeTour(() => this.input.names);
+  private readonly knobs = new Knobs();
+  private readonly arcs = { fuel: new Arc(), boost: new Arc() };
   private readonly hud: Hud;
   private readonly labels: Labels;
   private readonly cards: Cards;
@@ -72,9 +86,13 @@ export class App {
   /** Finished runs of this session, and the shortest time of those that won. */
   private runs = 0;
   private best: number | null = null;
-  private readonly given = new Set<LessonId>();
-  private isFrozen = false;
+  /** Stops of the tour that are still to come in this system. */
+  private stops: Spot[] = [];
+  private isTourOver = false;
   private taught = false;
+  private hasSteered = false;
+  private hasBoosted = false;
+  private flame = 0;
   private accumulator = 0;
   private hitStop = 0;
   /** Real seconds in the look around. */
@@ -82,11 +100,8 @@ export class App {
   /** Real seconds since the look around ended. */
   private sinceGo = 0;
   private wait = 0;
-  private sinceSling: number | null = null;
-  private quiet = 0;
   /** Where the gain of the hold is, or last was, in shares of the screen. */
   private gainAt = { x: 0.5, y: 0.5 };
-  private pulse = { fuel: 0, boost: 0 };
   /** What happened since the last drawing. */
   private cues: Cue[] = [];
 
@@ -99,17 +114,12 @@ export class App {
     this.hud = new Hud(o.ui);
     this.guide = createGuide({
       mount: o.ui,
-      lessons: this.lessons,
+      lessons: this.tour,
       skipKey: () => this.input.names.skip,
       target: (name) => this.target(name as Spot),
-      onFreeze: () => {
-        this.isFrozen = true;
-        o.sound.freeze(true);
-      },
-      onResume: () => {
-        this.isFrozen = false;
-        this.quiet = 0;
-        o.sound.freeze(false);
+      onFreeze: () => {},
+      onResume: (_id, skipped) => {
+        if (skipped) this.skipTour();
       },
     });
     this.cards = new Cards(
@@ -117,6 +127,7 @@ export class App {
       () => this.input.names,
       () => this.begin(),
       () => this.pause(false),
+      this.knobs,
     );
     this.status = new PadStatus(o.ui);
     this.input.onPress = (what, isPad) => this.pressed(what, isPad);
@@ -129,13 +140,12 @@ export class App {
   /** True when the press was for the page and not for the ship. */
   private pressed(what: 'hold' | 'boost' | 'steer', isPad: boolean): boolean {
     this.o.sound.wake();
-    const open = this.lessons.find((l) => l.id === this.guide.active);
     if (this.isPaused || this.phase === 'start' || this.phase === 'end') {
       if (what === 'hold') this.cards.press();
       return true;
     }
-    if (open) {
-      if (!('key' in open.until)) return false;
+    if (this.guide.active) {
+      // A key ends the stop by itself.
       if (isPad && what !== 'steer') this.guide.press();
       return true;
     }
@@ -151,13 +161,15 @@ export class App {
     else if (this.isPaused || this.phase !== 'fly') this.cards.toggleFlyingStart();
   }
 
-  /** Only a flight can be paused: a lesson and the look around stand still by themselves. */
+  /** Only a flight can be paused: the look around stands still by itself. */
   private pause(isPaused: boolean): void {
-    if (isPaused === this.isPaused || this.phase !== 'fly' || this.guide.active) return;
+    if (isPaused === this.isPaused || this.phase !== 'fly') return;
     this.isPaused = isPaused;
     this.o.sound.freeze(isPaused);
+    this.labels.clear();
     if (isPaused) this.cards.pause();
     else {
+      this.sinceGo = 0;
       this.cards.hide();
       this.o.canvas.focus();
     }
@@ -177,10 +189,11 @@ export class App {
     await this.o.scene.load(this.flight.spec);
   }
 
-  /** Again starts without the guide, and so do tests that ask for it. */
-  skipLessons(): void {
+  /** Nothing is explained from here on: the player's wish, a second run, or a test that asks for it. */
+  skipTour(): void {
+    this.isTourOver = true;
+    this.stops = [];
     this.guide.skipAll();
-    for (const { id } of this.lessons) this.given.add(id);
   }
 
   private build(): Flight {
@@ -189,9 +202,10 @@ export class App {
 
   private begin(): void {
     this.o.sound.start();
+    this.o.sound.freeze(false);
     this.o.canvas.focus();
     if (this.taught) {
-      this.skipLessons();
+      this.skipTour();
       this.seed++;
     }
     this.taught = true;
@@ -203,6 +217,7 @@ export class App {
     this.seed = seed;
     this.run = { ...newRun(), system };
     this.isPaused = false;
+    RULES.pure = this.cards.options.isPure;
     await this.enter();
   }
 
@@ -212,20 +227,40 @@ export class App {
     this.labels.clear();
     this.hitStop = 0;
     await this.o.scene.load(this.flight.spec);
-    this.accumulator = 0;
-    this.sinceSling = null;
-    this.quiet = 0;
-    this.cues = [];
-    this.hud.reset(this.flight.w);
+    this.settle();
     this.hud.root.classList.remove('off');
     this.phase = 'look';
-    if (this.cards.isFlyingStart) this.go();
-    else this.cards.look();
+    this.stops = this.isTourOver ? [] : stopsOf(this.run.system);
+    if (this.cards.options.isFlyingStart) this.go();
+    else if (this.stops.length === 0) this.cards.look();
+    else this.cards.hide();
   }
 
-  /** Everything is on the screen from the second system on, and after Again. */
-  private shows(what: 'fuel' | 'orb' | 'gate'): boolean {
-    return this.run.system > 0 || this.given.has(what);
+  /** The readout and the clock as they are at the start of a flight. */
+  private settle(): void {
+    const { flight } = this;
+    this.accumulator = 0;
+    this.hitStop = 0;
+    this.flame = 0;
+    this.cues = [];
+    this.arcs.fuel.reset(flight.fuel.level);
+    this.arcs.boost.reset(flight.boost.level);
+    this.hud.reset(flight.w);
+  }
+
+  /** The same system, as it was entered. The clock of the run goes on. */
+  private retry(): void {
+    this.run = this.flight.leave();
+    this.flight = new Flight(this.flight.system, this.run);
+    this.o.scene.cut();
+    this.settle();
+    this.hud.wrecked();
+    this.sinceGo = 0;
+    this.phase = 'fly';
+  }
+
+  private has(thing: Parameters<typeof hasArrived>[0]): boolean {
+    return hasArrived(thing, this.run.system);
   }
 
   /** Real seconds pass: the world flies unless it is stopped. */
@@ -235,19 +270,11 @@ export class App {
     this.cards.frame(dt);
     this.awake.want(this.phase !== 'start' && this.phase !== 'end' && !this.isPaused);
     if (this.isPaused) return;
-    if (this.guide.active) {
-      this.guide.frame(dt);
-      const lesson = this.guide.active;
-      const now = this.input.read();
-      // The first release always pays in full: the lesson asked for it at the right moment.
-      if (lesson === 'hold' && now.hold) this.guide.did('hold');
-      else if (lesson === 'release' && !now.hold) this.guide.did('release');
-      else if (lesson === 'boost' && now.boost) this.guide.did('boost');
-      if (lesson === 'release' && !this.guide.active) this.flight.payInFull();
-      return;
-    }
+    this.guide.frame(dt);
+    if (this.phase === 'look' && !this.guide.active && this.stops.length > 0) {
+      this.guide.show(this.stops.shift()!);
+    } else if (this.phase === 'look' && !this.guide.active && !this.cards.isOpen) this.cards.look();
     this.time += dt;
-    this.quiet += dt;
     this.lookTime = this.phase === 'look' ? this.lookTime + dt : 0;
     if (this.phase === 'between' || this.phase === 'won' || this.phase === 'wreck') {
       this.wait -= dt;
@@ -260,49 +287,25 @@ export class App {
     this.sinceGo += dt;
     const pace = Math.min(1, this.sinceGo / TUNING.easeIn);
     this.accumulator += (dt - frozen) * pace;
-    while (this.accumulator >= DT && !this.isFrozen && this.phase === 'fly') {
+    while (this.accumulator >= DT && this.phase === 'fly') {
       this.accumulator -= DT;
       this.tick();
     }
   }
 
-  /** One tick of the sim, and the lesson it may call for. */
+  /** One tick of the rules. */
   tick(): void {
     const { flight } = this;
     if (this.phase !== 'fly') return;
-    const cues = flight.step(this.input.read());
+    const input = this.input.read();
+    // No steering before the system that brings fuel, and none at all in Pure.
+    if (!this.has('fuel') || this.cards.options.isPure) input.steer = 0;
+    if (input.steer !== 0) this.hasSteered = true;
+    const cues = flight.step(input);
     for (const c of cues) this.react(c);
     this.cues.push(...cues);
     this.log.push(...cues);
-    if (this.sinceSling !== null) this.sinceSling += DT;
     if (flight.outcome) this.leave(flight.outcome);
-    else if (this.run.system === 0) this.teach();
-  }
-
-  private teach(): void {
-    const { flight: f } = this;
-    if (f.hold) this.given.add('hold');
-    const due = lessonDue(
-      {
-        held: f.hold !== null,
-        inReach: this.inReach(),
-        // The last call: this lesson has to come before the line snaps, green or not.
-        ripe: f.hold !== null && (f.hold.isLast || (f.hold.max && f.course.isGood)),
-        winding: f.hold !== null && f.hold.stage !== 'white',
-        sinceSling: this.sinceSling,
-        quiet: this.quiet,
-        boostLeft: f.boost.level > 0,
-        sees: {
-          star: this.sees('star'),
-          drops: this.sees('drops'),
-          orb: this.sees('orb'),
-          gate: this.sees('gate'),
-        },
-      },
-      this.given,
-    );
-    if (due && this.guide.show(due)) this.given.add(due);
-    else if (due) this.given.add(due);
   }
 
   private inReach(): boolean {
@@ -336,10 +339,7 @@ export class App {
   private next(): void {
     const { flight } = this;
     if (flight.outcome === 'dead') {
-      this.phase = 'end';
-      this.hud.root.classList.add('off');
-      this.runs++;
-      this.cards.lost(flight.leave());
+      this.retry();
       return;
     }
     this.run = flight.leave();
@@ -375,7 +375,6 @@ export class App {
         sound.release(strength, c.max && c.inWindow);
         if (gain <= 0.004) break;
         this.input.rumble(0.25 + 0.75 * strength, 0.5 * strength, 90 + 130 * strength);
-        this.sinceSling = 0;
         hud.jump(strength);
         const small = rungsCrossed(c.to) > 0 || strength < 0.6;
         // The number that climbed above the world is the one that comes off.
@@ -389,26 +388,24 @@ export class App {
         this.input.rumble(0.8, 1, 260);
         hud.dropGhost();
         hud.shatter(`SNAPPED ${formatChange(flight.lost, flight.w)}`, at.x, at.y - 0.12);
-        this.quiet = 0;
         break;
       case 'hit':
         sound.hit();
         this.input.rumble(1, 1, 320);
         hud.hit();
-        this.quiet = 0;
-        hud.pop('loss', formatChange(c.from, c.to), at.x, at.y - 0.1);
+        hud.popBeside('loss', formatChange(c.from, c.to), at);
         this.hitStop = TUNING.hitStop;
         break;
-      case 'pickup': {
-        sound.pickup(c.kind);
-        this.pulse[c.kind] = 1;
-        const amount = Math.max(1, Math.round(c.amount));
-        hud.popPickup(c.kind, amount, at.x + (c.kind === 'fuel' ? -0.08 : 0.08), at.y);
+      case 'pickup':
+        this.arcs[c.kind].expect();
+        hud.popPickup(c.kind, Math.max(1, Math.round(c.amount)), at);
         break;
-      }
       case 'boost':
         sound.boost();
-        this.pulse.boost = 1;
+        this.flame = TUNING.flame;
+        this.hasBoosted = true;
+        this.arcs.boost.pulse = 1;
+        hud.popBeside('boost', `BOOST ${formatChange(c.from, c.to)}`, at);
         break;
       case 'rung':
         sound.rung(c.index);
@@ -431,20 +428,25 @@ export class App {
   /** Draws this instant. `dt` is the wall time since the last drawing. Tests skip the GPU's part of most frames. */
   draw(dt: number, isShown = true): void {
     const { flight: f, hud, o } = this;
-    const moving = this.isFrozen || this.isPaused ? 0 : dt;
+    const moving = this.isPaused ? 0 : dt;
     const isCard = this.isPaused || this.phase === 'start' || this.phase === 'end';
     this.status.update(this.input.pads, isCard, o.sound.isMuted);
     for (const kind of ['fuel', 'boost'] as const)
-      this.pulse[kind] = Math.max(0, this.pulse[kind] - moving * TUNING.pulseFade);
+      if (this.arcs[kind].update(f[kind].level, moving)) o.sound.pickup(kind);
+    this.flame = Math.max(0, this.flame - moving);
     const info = {
       alpha: this.phase === 'fly' ? Math.min(1, this.accumulator / DT) : 1,
       dt: moving,
       time: this.time,
     };
-    o.scene.show(f.prev, f.curr, this.picture(), this.cues, info);
+    o.scene.show(f.prev, f.curr, this.picture(), this.cues, info, dt);
     this.cues = [];
     this.drawGain();
-    hud.root.classList.toggle('bare', this.phase === 'look');
+    this.drawPrompt();
+    // The whole system takes the whole height, but for the stop that shows the readout.
+    const stop = this.guide.active;
+    const isWhole = (this.phase === 'look' && stop !== 'number') || this.isPaused;
+    hud.root.classList.toggle('bare', isWhole);
     if (isShown) o.renderer.render({ ...info, dt });
     hud.update(
       {
@@ -455,18 +457,20 @@ export class App {
         maxHull: f.maxHull,
         starMarks: f.starMarks,
         stars: f.stars,
-        showStars: this.shows('gate'),
+        showStars: this.run.system > 0,
+        showHull: this.has('hull'),
+        ship: this.shipAt(),
         nextStop: f.gate.name,
-        time: this.runs > 0 ? formatTime(this.run.seconds + f.seconds) : null,
+        time: this.runs + this.run.wrecks > 0 ? formatTime(this.run.seconds + f.seconds) : null,
       },
       moving,
     );
-    if (this.phase === 'look') this.labels.update(this.sights(), 0, 0);
-    else if (this.phase === 'fly' && !this.isFrozen) this.labels.update(this.things(), moving);
+    if (this.phase === 'look' || this.isPaused) this.labels.update(this.sights(), 0);
+    else if (this.phase === 'fly') this.labels.update(this.things());
     o.sound.frame({
       w: f.w,
       hold: f.hold,
-      isFlying: this.phase === 'fly' && !this.isFrozen && !this.isPaused,
+      isFlying: this.phase === 'fly' && !this.isPaused,
     });
   }
 
@@ -486,22 +490,76 @@ export class App {
     hud.gain({ text: max ? `MAX ${change}` : change, stage, isMax: max, ...this.gainAt });
   }
 
+  private shipAt(): { x: number; y: number } {
+    const { frame } = this.o.scene;
+    return frame ? this.o.scene.project(frame.ship.x, frame.ship.y) : { x: 0.5, y: 0.5 };
+  }
+
+  /** The ship's radius as a share of the picture's height. */
+  private get shipSize(): number {
+    const { frame } = this.o.scene;
+    return frame ? frame.shipRadius / frame.viewHeight : 0;
+  }
+
+  /** One or two words at the ship, with their key, until the player knows them. */
+  private drawPrompt(): void {
+    const { flight: f, hud } = this;
+    const { names } = this.input;
+    let ask: { text: string; key: string } | null = null;
+    if (this.phase === 'fly' && !this.isPaused && !f.outcome) {
+      const { hold } = f;
+      const isHome = this.run.system === 0;
+      if (hold && f.course.isGood && (hold.max || hold.isLast)) {
+        if (isHome) ask = { text: 'LET GO', key: names.hold };
+      } else if (hold) {
+        if (this.has('boost') && !this.hasBoosted && f.boost.level > 0)
+          ask = { text: 'BOOST', key: names.boost };
+      } else if (this.inReach()) {
+        if (isHome) ask = { text: 'HOLD', key: names.hold };
+      } else if (this.has('fuel') && !this.hasSteered && !f.course.isGood) {
+        if (!this.cards.options.isPure) ask = { text: 'STEER', key: names.steer };
+      }
+    }
+    const at = this.shipAt();
+    hud.prompt(ask && { ...ask, x: at.x, y: at.y + TUNING.prompt * this.shipSize });
+  }
+
+  /** The nearest worlds that still pay and are out of the picture. */
+  private marked(): number[] {
+    const { frame } = this.o.scene;
+    if (!frame || !this.cards.options.hasMarkers) return [];
+    const { x, y } = this.flight.curr;
+    const away = (w: { x: number; y: number }) => Math.hypot(w.x - x, w.y - y);
+    return this.flight
+      .worlds()
+      .filter((w) => !w.isSpent && edgePlace(frame, w.x, w.y))
+      .sort((a, b) => away(a) - away(b))
+      .slice(0, TUNING.marks)
+      .map((w) => w.id);
+  }
+
   private picture(): Picture {
-    const { flight: f, pulse } = this;
-    const fuel: Meter = { ...f.fuel, pulse: pulse.fuel };
-    const boost: Meter = { ...f.boost, pulse: pulse.boost };
+    const { flight: f, arcs } = this;
+    const { fuel, boost } = arcs;
     return {
       hold: f.hold,
       course: f.course,
-      fuel: this.shows('fuel') ? fuel : null,
-      boost: this.shows('orb') ? boost : null,
-      boosting: pulse.boost > 0.5,
+      fuel: this.has('fuel') ? { ...f.fuel, level: fuel.level, pulse: fuel.pulse } : null,
+      boost: this.has('boost') ? { ...f.boost, level: boost.level, pulse: boost.pulse } : null,
+      boosting: this.flame > 0,
       // From the first picture of a system on, so that the camera starts there instead of travelling.
-      isOverview: this.phase === 'look' || (this.phase === 'loading' && !this.cards.isFlyingStart),
+      isOverview:
+        this.phase === 'look' ||
+        this.isPaused ||
+        (this.phase === 'loading' && !this.cards.options.isFlyingStart),
       stun: f.curr.stun,
       invuln: f.curr.invuln,
       hull: f.hull / Math.max(1, f.maxHull),
       next: f.next,
+      ways: f.ways,
+      isWalled: this.has('wall'),
+      marked: this.marked(),
+      marksGate: this.cards.options.hasMarkers,
       gate: f.gate,
       route: this.phase === 'look' ? f.route() : null,
       rocks: f.rocks(),
@@ -513,7 +571,7 @@ export class App {
   /* ---------- places on the screen ---------- */
 
   /** A circle of the stage in shares of the screen, `ry` measured on its height. */
-  private circle(spot: Spot): { x: number; y: number; r: number } | null {
+  private circle(spot: Spot | 'star'): { x: number; y: number; r: number } | null {
     const { flight, o } = this;
     const frame = o.scene.frame;
     if (!frame) return null;
@@ -536,6 +594,22 @@ export class App {
         const hot = spec.bodies.find((b) => b.heat);
         return hot?.heat ? body(hot.id, hot.heat.radius) : null;
       }
+      case 'ship':
+        return { ...this.shipAt(), r: TUNING.light.ship };
+      case 'wall': {
+        // A stretch of it far from the gate.
+        const angle = flight.gate.bearing + 2;
+        const r = spec.radius;
+        return placed(
+          r * Math.sin(angle),
+          r * Math.cos(angle),
+          TUNING.light.wall * frame.viewHeight,
+        );
+      }
+      case 'rocks': {
+        const at = this.rockSpot();
+        return at && { ...at, r: TUNING.light.gate };
+      }
       case 'drops':
       case 'orb': {
         const kind = spot === 'orb' ? 'boost' : 'fuel';
@@ -554,24 +628,15 @@ export class App {
       case 'gate': {
         const { bearing } = flight.gate;
         const r = spec.radius;
-        return placed(r * Math.sin(bearing), r * Math.cos(bearing), 0.11 * frame.viewHeight);
-      }
-      // The ring that burns down, the number in it and the arrow that leaves it.
-      case 'hold':
-        return body(
-          curr.tBody,
-          TUNING.holdLight * (spec.bodies[curr.tBody]?.anchor?.ringRadius ?? 0),
+        return placed(
+          r * Math.sin(bearing),
+          r * Math.cos(bearing),
+          TUNING.light.gate * frame.viewHeight,
         );
+      }
       default:
         return null;
     }
-  }
-
-  private sees(spot: Spot): boolean {
-    const at = this.circle(spot);
-    if (!at) return false;
-    const m = TUNING.seen;
-    return at.x > m && at.x < 1 - m && at.y > 0.26 && at.y < 1 - m;
   }
 
   private target(spot: Spot): Target | null {
@@ -584,7 +649,7 @@ export class App {
       return { x: r.left - from.left, y: r.top - from.top, w: r.width, h: r.height };
     };
     if (spot === 'number') return box(this.hud.number);
-    if (spot === 'ladder') return box(this.hud.ladder);
+    if (spot === 'hull') return box(this.hud.hullBox);
     if (spot === 'fuelArc' || spot === 'boostArc') {
       const frame = scene.frame;
       if (!frame) return null;
@@ -600,49 +665,63 @@ export class App {
     return { x: at.x * width - r, y: at.y * height - r, w: 2 * r, h: 2 * r, round: true };
   }
 
-  /** Things that carry a one-word label. */
-  private things(): Named[] {
+  /** Every thing that is there, with its word. */
+  private sights(): Named[] {
     const { flight } = this;
-    const { system } = this.run;
     const out: Named[] = [];
-    const add = (id: string, label: string, spot: Spot, lift: number) => {
+    const add = (kind: string, label: string, spot: Spot | 'star', lift = 1) => {
       const at = this.circle(spot);
-      if (at)
-        out.push({
-          id: `${system}-${id}`,
-          label,
-          kind: label.toLowerCase(),
-          x: at.x,
-          y: at.y - at.r * lift,
-        });
+      if (at) out.push({ id: `all-${kind}`, label, kind, x: at.x, y: at.y - at.r * lift });
     };
-    if (!flight.hold) {
-      add('drops', 'FUEL', 'drops', 0.5);
-      add('orb', 'BOOST', 'orb', 0.8);
-    }
-    add('star', 'HOT', 'star', 0.8);
-    const rock = this.rockSpot();
-    if (rock)
-      out.push({ id: `${system}-rock`, label: 'ROCK', kind: 'rock', x: rock.x, y: rock.y - 0.03 });
-    add('gate', 'GATE', 'gate', 1);
+    add('you', 'YOU', 'ship', 0.6);
+    add('world', 'WORLD', 'world');
+    add('hot', 'HOT', 'star');
+    add('gate', `GATE to ${flight.gate.name}`, 'gate', -0.85);
+    if (this.has('wall')) add('wall', 'WALL', 'wall', 0.3);
+    if (this.has('rocks')) add('rock', 'ROCKS', 'rocks', 0.3);
+    if (this.has('fuel')) add('fuel', 'FUEL', 'drops');
+    if (this.has('boost')) add('boost', 'BOOST', 'orb');
     return out;
   }
 
-  /** The look around names what the player cannot know by its shape, every time. */
-  private sights(): Named[] {
-    const { flight, o } = this;
+  /** The same in flight, where only what is near has its word. */
+  private things(): Named[] {
+    const { flight: f, o } = this;
     const { frame } = o.scene;
     if (!frame) return [];
     const out: Named[] = [];
-    const add = (label: string, kind: string, at: { x: number; y: number } | null, lift = 0) => {
-      if (at) out.push({ id: `look-${kind}`, label, kind, x: at.x, y: at.y - lift });
+    const add = (kind: string, label: string, at: { x: number; y: number } | null, lift = 0) => {
+      if (at) out.push({ id: kind, label, kind, x: at.x, y: at.y - lift });
     };
     const star = this.circle('star');
-    add('HOT', 'hot', star, star?.r);
-    add('ROCKS', 'rock', this.rockSpot(), 0.03);
-    add(`GATE to ${flight.gate.name}`, 'gate', this.circle('gate'), -0.09);
+    add('hot', 'HOT', star, (star?.r ?? 0) * 0.8);
+    if (this.has('rocks')) add('rock', 'ROCKS', this.rockSpot(), 0.03);
+    const { x, y } = f.gateAt;
+    const edge = edgePlace(frame, x, y);
+    const gate = this.circle('gate');
+    if (edge && this.cards.options.hasMarkers) {
+      const at = o.scene.project(edge.x, edge.y);
+      add('gate', 'GATE', at, edge.angle < 0 ? TUNING.markName : -2 * TUNING.markName);
+    } else add('gate', 'GATE', gate, gate?.r);
+    if (this.has('wall')) add('wall', 'WALL', this.wallSpot(), -0.03);
+    if (!f.hold && this.has('fuel')) add('drop', 'FUEL', this.circle('drops'), 0.04);
+    if (!f.hold && this.has('boost')) add('orb', 'BOOST', this.circle('orb'), 0.045);
+    const ship = this.shipAt();
+    // Shares of the width, from a size in shares of the height.
+    const side = (TUNING.arcName * this.shipSize * frame.view.halfHeight) / frame.view.halfWidth;
+    if (this.has('fuel')) add('fuel arc', 'FUEL', { x: ship.x - side, y: ship.y });
+    if (this.has('boost')) add('boost arc', 'BOOST', { x: ship.x + side, y: ship.y });
     return out;
   }
+
+  /** The wall where it is nearest to the ship, unless that is the gate. */
+  private wallSpot(): { x: number; y: number } | null {
+    const { curr, gate, spec } = this.flight;
+    const bearing = Math.atan2(curr.x, curr.y);
+    if (Math.cos(bearing - gate.bearing) > Math.cos(gate.half * 1.5)) return null;
+    return this.o.scene.project(spec.radius * Math.sin(bearing), spec.radius * Math.cos(bearing));
+  }
+
   /** The belt rock nearest to the ship. */
   private rockSpot(): { x: number; y: number } | null {
     const { x, y } = this.flight.curr;

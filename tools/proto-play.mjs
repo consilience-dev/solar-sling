@@ -1,10 +1,11 @@
 /**
- * npm run proto:play -- --pilot green|late|blind|stubborn --seed 100 --systems 2 --out <folder> [--page sling|sling-c] [--start look|flying] [--pad] [--no-guide] [--no-build]
+ * npm run proto:play -- --pilot green|late|blind|stubborn --seed 100 --systems 2 --out <folder> [--page sling|sling-c] [--start look|flying] [--pad] [--no-guide] [--no-words] [--no-build]
  * Plays the slingshot prototype's page with a scripted player and saves what a player would see: a frame a second,
  * one for each thing that happens, and run.json with the list. The frames need no GPU: time is stepped by hand.
  *
  * green: lets go on the first green arrow from gold on. late: waits for MAX first. blind: lets go at any time and
  * never steers. stubborn: never lets go, so every line snaps, and never steers either. --start flying ticks "Flying start", so both ways in can be compared.
+ * --no-words hides the sentences of the tour and leaves its light and the labels, to see what the pictures say alone.
  * --pad plays through a pretend Xbox controller alone, from the start card on, with a pause and a restart at the end.
  */
 import { mkdir, rm, writeFile } from 'node:fs/promises';
@@ -48,6 +49,7 @@ const { values: args } = parseArgs({
     start: { type: 'string', default: 'look' },
     page: { type: 'string', default: 'sling' },
     pad: { type: 'boolean', default: false },
+    'no-words': { type: 'boolean', default: false },
     'no-guide': { type: 'boolean', default: false },
     'no-build': { type: 'boolean', default: false },
   },
@@ -118,6 +120,9 @@ if (args.pad)
 await page.goto(server.resolvedUrls.local[0]);
 await page.waitForFunction(() => window.__proto?.ready === true, null, { timeout: 60_000 });
 
+if (args['no-words'])
+  await page.addStyleTag({ content: '.stop-card, .stop-arrow { display: none }' });
+
 const happened = [];
 const counts = new Map();
 let played = 0;
@@ -159,7 +164,8 @@ let rest = 0;
 let lastSecond = -1;
 let look = -1;
 let lesson = null;
-const isTaught = !args['no-guide'];
+// Only prototype B has lessons that ask for a grab and a release.
+const isTaught = !args['no-guide'] && args.page === 'sling';
 const lessons = new Set();
 let before = null;
 let hasPaused = false;
@@ -180,7 +186,7 @@ if (args.pad) {
   await step(TUNING.settle.lesson);
   await tap(PAD.a);
   await page.waitForFunction(() => ['look', 'fly'].includes(window.__proto.state().phase));
-} else await page.evaluate((o) => window.__proto.start(o), { seed, guide: isTaught });
+} else await page.evaluate((o) => window.__proto.start(o), { seed, guide: !args['no-guide'] });
 
 function controls(s) {
   if (s.mode === 'held') {
@@ -249,12 +255,14 @@ for (;;) {
     happened.push({ at: played, system: s.system, type: 'given-up' });
     break;
   }
-  if (s.phase === 'look') {
+  if (s.phase === 'look' && !s.lesson) {
     if (s.system >= systems) break;
     if (look !== s.system) {
-      look = s.system;
       await set({ hold: false, boost: false, steer: 0 });
       await step(TUNING.settle.look);
+      // The tour of a new system comes first.
+      if ((await state()).lesson) continue;
+      look = s.system;
       const entry = { at: Number(played.toFixed(2)), system: s.system, percent: s.percent };
       happened.push({ ...entry, type: 'look', frame: await shoot(`look-${s.system}`) });
       if (args.pad) await tap(PAD.a);
@@ -263,7 +271,7 @@ for (;;) {
     await step(TUNING.stride);
     continue;
   }
-  if (s.lesson) {
+  if (s.lesson && s.system < systems) {
     if (s.lesson !== lesson) {
       lesson = s.lesson;
       lessons.add(lesson);

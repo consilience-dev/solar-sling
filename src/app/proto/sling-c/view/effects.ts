@@ -15,7 +15,9 @@ const TUNING = {
   least: 0.25,
   most: 1.6,
   /** Shake and camera kick at full strength. */
-  shake: { release: 0.28, hit: 1, snap: 0.55, boost: 0.25 },
+  shake: { release: 0.28, hit: 1 },
+  /** A pickup is in its arc after this long, s. The arc's place is in ship radii. */
+  absorb: { seconds: 0.2, arc: 2.3, size: 26 },
   streaks: 34,
   reach: 260,
   /** Streaks that rush past the whole picture after a strong release. */
@@ -24,7 +26,8 @@ const TUNING = {
   calm: 0.45,
 };
 
-type Kind = 'burst' | 'rush' | 'break' | 'sparks' | 'flash' | 'pop' | 'latch' | 'halo';
+type Kind =
+  'burst' | 'rush' | 'break' | 'sparks' | 'flash' | 'pop' | 'latch' | 'halo' | 'fuel' | 'charge';
 interface Effect {
   kind: Kind;
   x: number;
@@ -131,7 +134,6 @@ export class SlingEffects {
             y2: at?.y ?? y,
           });
           this.spawn('halo', x, y, STAGE_COLOR.red, 0.5, 110, { follow: true });
-          this.shake += S.snap;
           break;
         }
         case 'hit':
@@ -141,12 +143,13 @@ export class SlingEffects {
           break;
         case 'pickup': {
           const small = c.kind === 'fuel';
-          this.spawn('pop', c.x, c.y, PICKUP_COLOR[c.kind], 0.55, small ? 60 : 130);
+          this.spawn('pop', c.x, c.y, PICKUP_COLOR[c.kind], 0.45, small ? 50 : 100);
+          const { seconds, size } = TUNING.absorb;
+          this.spawn(small ? 'fuel' : 'charge', c.x, c.y, PICKUP_COLOR[c.kind], seconds, size);
           break;
         }
         case 'boost':
           this.spawn('halo', x, y, PICKUP_COLOR.boost, 0.45, 150, { follow: true, power: 1.5 });
-          this.shake += S.boost;
           break;
         case 'rung':
           this.spawn('halo', x, y, STAGE_COLOR.gold, 1.1, 620, { follow: true, power: 2 });
@@ -298,6 +301,17 @@ export class SlingEffects {
             fade,
           );
         }
+        break;
+      }
+      case 'fuel':
+      case 'charge': {
+        // Off the board and into its arc beside the ship, wherever the ship has got to.
+        const isFuel = e.kind === 'fuel';
+        const arc = (isFuel ? -1 : 1) * TUNING.absorb.arc * f.shipRadius;
+        const x = e.x + (f.ship.x + arc - e.x) * u * u;
+        const y = e.y + (f.ship.y - e.y) * u * u;
+        const kind = isFuel ? Glyph.Fuel : Glyph.Boost;
+        glyphs.glyph(kind, x, y, reach, reach, 0, color, 1, 0, 0.9, 2);
         break;
       }
       case 'latch':

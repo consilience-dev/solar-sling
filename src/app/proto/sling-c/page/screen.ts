@@ -13,6 +13,14 @@ export function toggleFullscreen(): void {
   }
 }
 
+/** Asking where the page's frame forbids it only fills the console. Not every browser can say. */
+function mayLock(): boolean {
+  const { featurePolicy } = document as {
+    featurePolicy?: { allowsFeature(name: string): boolean };
+  };
+  return featurePolicy?.allowsFeature('screen-wake-lock') ?? true;
+}
+
 /** Nobody touches the keyboard while playing with a controller, so the screen would dim. */
 export class Awake {
   private lock: WakeLockSentinel | null = null;
@@ -24,7 +32,7 @@ export class Awake {
   }
 
   want(isWanted: boolean): void {
-    if (this.isWanted === isWanted) return;
+    if (this.isWanted === isWanted || !mayLock()) return;
     this.isWanted = isWanted;
     void this.settle();
   }

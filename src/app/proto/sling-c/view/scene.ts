@@ -1,7 +1,7 @@
 import { Scene, Vector3 } from 'three';
 import type { FrameInfo, SystemSpec, TransitState } from '@/contracts';
 import { SHIP_RADIUS_SU } from '@/contracts';
-import { clamp, lerp } from '@/core/dmath';
+import { clamp } from '@/core/dmath';
 import { createPlanetView } from '@/render/bodies/planet';
 import { createBodyView, registerBodyView } from '@/render/bodies/registry';
 import { createStarView, starTint } from '@/render/bodies/star';
@@ -36,8 +36,6 @@ const TUNING = {
   referencePx: 1080,
   /** Space the camera keeps around the middle of the gate, su. */
   gateRoom: 22,
-  /** Share of the line's shortening that the zoom follows. */
-  closeIn: 0.55,
 };
 
 registerBodyView('star', createStarView);
@@ -85,9 +83,6 @@ export class SlingScene implements TransitSceneView {
   private heightPx = TUNING.referencePx;
   private aspect: number;
   private lastT = Number.NaN;
-  /** Radius of the circle at the grab. */
-  private heldRing = 0;
-  private heldId = -1;
   private readonly heading = new Vector3();
   private readonly tetherDir = new Vector3();
   private readonly shipState: ShipVisualState;
@@ -148,11 +143,15 @@ export class SlingScene implements TransitSceneView {
     this.scene.add(loaded.backdrop.object, loaded.ship.object);
     for (const { object } of [...loaded.bodies, ...loaded.layers]) this.scene.add(object);
     this.loaded = loaded;
+    this.cut();
+  }
+
+  /** The next picture starts afresh: another system, or the same one again. */
+  cut(): void {
     this.rig.reset();
     this.power.reset();
     this.effects.reset();
     this.lastT = Number.NaN;
-    this.heldId = -1;
   }
 
   private unload(): void {
@@ -174,6 +173,8 @@ export class SlingScene implements TransitSceneView {
     picture: Picture,
     cues: readonly Cue[],
     info: FrameInfo,
+    /** Seconds for the camera, which still moves while the world stands. */
+    viewDt = info.dt,
   ): void {
     const { loaded, bodyFrame, power, effects, rig, host } = this;
     if (!loaded) return;
@@ -188,7 +189,7 @@ export class SlingScene implements TransitSceneView {
     effects.handle(cues, f, info.dt);
     rig.shake(effects.shake);
     rig.punch(effects.punch * host.ctx.quality.shake);
-    this.moveCamera(f, curr, picture, info, flown);
+    this.moveCamera(f, curr, picture, info.time, viewDt, flown);
     backdrop.update(rig.camera.position, rig.viewHeight, info.time);
 
     lightBodies.forEach((id, i) => {
@@ -218,7 +219,8 @@ export class SlingScene implements TransitSceneView {
     f: StageFrame,
     curr: TransitState,
     picture: Picture,
-    info: FrameInfo,
+    time: number,
+    dt: number,
     flown: number,
   ): void {
     const ringOf = (id: number) => {
@@ -234,18 +236,12 @@ export class SlingScene implements TransitSceneView {
       held: null,
       overview: picture.isOverview ? f.spec.radius : 0,
       next: ringOf(picture.next) ?? this.gateRing(f, picture),
+      ways: picture.ways.map((id) => ringOf(id) ?? this.gateRing(f, picture)),
     };
     const at = f.tethered ? f.bodies[curr.tBody] : undefined;
-    if (at) {
-      const radius = f.distanceTo(curr.tBody);
-      if (this.heldId !== curr.tBody) this.heldRing = radius;
-      this.heldId = curr.tBody;
-      const { x, y, vx, vy } = at;
-      // The picture closes in with the line, but only part of the way, so the winding still shows.
-      const ring = lerp(this.heldRing, radius, TUNING.closeIn);
-      subject.held = { x, y, vx, vy, ring, id: curr.tBody };
-    } else this.heldId = -1;
-    this.rig.update(subject, info.dt, flown, info.time, this.host.ctx.quality.shake);
+    const ring = ringOf(curr.tBody)?.ring;
+    if (at && ring) subject.held = { x: at.x, y: at.y, vx: at.vx, vy: at.vy, ring, id: curr.tBody };
+    this.rig.update(subject, dt, flown, time, this.host.ctx.quality.shake);
     f.setView(this.rig.viewHeight, this.heightPx);
     const { position } = this.rig.camera;
     f.setCentre(position.x, position.y, this.aspect);

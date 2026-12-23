@@ -1,7 +1,8 @@
 import type { RunState } from '../types';
-import { formatPercent, formatShort, RUNG_NAMES, rungsCrossed } from '../view/ladder';
-import type { KeyNames } from './lessons';
+import { formatPercent } from '../view/ladder';
+import type { Knobs } from './knobs';
 import { canFill, toggleFullscreen } from './screen';
+import type { KeyNames } from './tour';
 
 const STAR = '★';
 
@@ -19,11 +20,27 @@ export function formatTime(seconds: number): string {
 
 type Cap = keyof KeyNames;
 
-/** The start card, the pause, the stars between two systems, and the two ways a run ends. */
+/** How the player wants to play. */
+export interface Options {
+  /** Skips the look around: the ship is already flying when the system comes up. */
+  isFlyingStart: boolean;
+  /** Marks at the edge of the picture for what is out of it. */
+  hasMarkers: boolean;
+  /** No steering at all: the sling is the only way to turn. */
+  isPure: boolean;
+}
+const CHOICES: ReadonlyArray<[keyof Options, string]> = [
+  ['isFlyingStart', 'Flying start'],
+  ['hasMarkers', 'Markers'],
+  ['isPure', 'Pure: no steering'],
+];
+/** Sliders run from a quarter to three times the usual, in percent. */
+const SLIDER = { min: 25, max: 300, step: 25 };
+
+/** The start card, the pause, the stars between two systems, and the end of a run. */
 export class Cards {
   private readonly root = document.createElement('div');
-  /** Skips the look around: the ship is already flying when the system comes up. */
-  isFlyingStart = false;
+  readonly options: Options = { isFlyingStart: false, hasMarkers: true, isPure: false };
   private age = 0;
 
   constructor(
@@ -31,6 +48,7 @@ export class Cards {
     private readonly names: () => KeyNames,
     private readonly onStart: () => void,
     private readonly onResume: () => void,
+    private readonly knobs: Knobs,
   ) {
     this.root.className = 'cards';
     mount.append(this.root);
@@ -39,6 +57,10 @@ export class Cards {
   /** Presses the button of the card on show, for the hold key and a controller. */
   press(): void {
     if (this.age >= TUNING.guard) this.root.querySelector('button')?.click();
+  }
+
+  get isOpen(): boolean {
+    return this.root.childElementCount > 0;
   }
 
   /** Keeps the names of the keys right when the player changes device. */
@@ -65,25 +87,64 @@ export class Cards {
 
   /** Ticks or unticks the box, on whichever card shows it. */
   toggleFlyingStart(): void {
-    this.isFlyingStart = !this.isFlyingStart;
-    const box = this.root.querySelector<HTMLInputElement>('input');
-    if (box) box.checked = this.isFlyingStart;
+    const { options } = this;
+    options.isFlyingStart = !options.isFlyingStart;
+    const box = this.root.querySelector<HTMLInputElement>('input[name=isFlyingStart]');
+    if (box) box.checked = options.isFlyingStart;
   }
 
-  /** The box can be reached between systems too, so that both ways can be flown one after the other. */
-  private flyingStart(): HTMLElement {
+  private choice([name, text]: (typeof CHOICES)[number]): HTMLElement {
     const label = document.createElement('label');
     label.className = 'choice';
     const box = document.createElement('input');
     box.type = 'checkbox';
-    box.checked = this.isFlyingStart;
+    box.name = name;
+    box.checked = this.options[name];
     box.addEventListener('change', () => {
-      this.isFlyingStart = box.checked;
+      this.options[name] = box.checked;
       // The next press of the hold key is for the ship again.
       box.blur();
     });
-    label.append(box, 'Flying start', this.cap('choose'));
+    label.append(box, text);
+    if (name === 'isFlyingStart') label.append(this.cap('choose'));
     return label;
+  }
+
+  private choices(): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'choices';
+    box.append(...CHOICES.map((c) => this.choice(c)));
+    return box;
+  }
+
+  /** A drawer with one slider for each number that makes the game harder or easier. */
+  private tuning(): HTMLElement {
+    const drawer = document.createElement('details');
+    drawer.className = 'tuning';
+    const title = document.createElement('summary');
+    title.textContent = 'Tuning';
+    drawer.append(title);
+    for (const { key, label } of this.knobs.list) {
+      const row = document.createElement('label');
+      const name = document.createElement('span');
+      name.textContent = label;
+      const slider = document.createElement('input');
+      Object.assign(slider, { type: 'range', ...SLIDER });
+      slider.value = String(100 * this.knobs.scale(key));
+      const value = document.createElement('output');
+      const show = () => {
+        value.textContent = `${slider.value}%`;
+      };
+      slider.addEventListener('input', () => {
+        this.knobs.set(key, Number(slider.value) / 100);
+        show();
+      });
+      slider.addEventListener('change', () => slider.blur());
+      show();
+      row.append(name, slider, value);
+      drawer.append(row);
+    }
+    return drawer;
   }
 
   private card(
@@ -91,9 +152,11 @@ export class Cards {
     body: readonly (string | HTMLElement)[],
     button: string,
     act: () => void,
+    /** Beside the picture instead of over it. */
+    isAside = false,
   ): void {
     const veil = document.createElement('div');
-    veil.className = 'veil';
+    veil.className = isAside ? 'aside' : 'veil';
     const card = document.createElement('section');
     card.className = 'card';
     const h1 = document.createElement('h1');
@@ -117,7 +180,7 @@ export class Cards {
     });
     const foot = document.createElement('div');
     foot.className = 'foot';
-    foot.append(go, this.flyingStart());
+    foot.append(go);
     if (canFill()) {
       const fill = document.createElement('button');
       fill.type = 'button';
@@ -129,7 +192,7 @@ export class Cards {
       });
       foot.append(fill);
     }
-    card.append(foot);
+    card.append(foot, this.choices(), this.tuning());
     veil.append(card);
     this.show(veil);
   }
@@ -144,7 +207,13 @@ export class Cards {
   }
 
   pause(): void {
-    this.card('Paused', [], 'Go on', this.onResume);
+    const over = document.createElement('button');
+    over.type = 'button';
+    over.className = 'quiet';
+    over.textContent = 'Start over';
+    over.addEventListener('click', () => this.onStart());
+    this.card('Paused', [], 'Go on', this.onResume, true);
+    this.root.querySelector('.foot')!.append(over);
   }
 
   private rows(rows: ReadonlyArray<readonly [string, string]>): HTMLElement {
@@ -166,23 +235,11 @@ export class Cards {
     const rows = this.rows([
       ['Your time', formatTime(run.seconds)],
       ['Best this session', isBest ? 'This one' : formatTime(best)],
+      ['Wrecks', String(run.wrecks)],
       ['Hull left', `${run.hull} of ${maxHull}`],
       ['Stars', `${stars} of ${3 * run.stars.length}`],
     ]);
     this.card('LIGHT SPEED', [rows], 'Again', this.onStart);
-  }
-
-  lost(run: RunState): void {
-    const crossed = rungsCrossed(run.topW);
-    const stars = run.stars.reduce((sum, n) => sum + n, 0);
-    const next = RUNG_NAMES[crossed];
-    const rows: Array<[string, string]> = [
-      ['Top speed', formatPercent(run.topW)],
-      ['Time', formatTime(run.seconds)],
-      ['Stars', `${stars} of ${3 * (run.stars.length + 1)}`],
-    ];
-    if (next !== undefined) rows.splice(1, 0, [`Short of ${next} by`, formatShort(run.topW)]);
-    this.card('The ship broke up.', [this.rows(rows)], 'Again', this.onStart);
   }
 
   between(stars: number, from: number, to: number, stop: string): void {
@@ -202,7 +259,7 @@ export class Cards {
     strong.textContent = `In at ${formatPercent(from)}, out at ${formatPercent(to)}`;
     const next = document.createElement('span');
     next.textContent = `On to ${stop}`;
-    box.append(won, strong, next, this.flyingStart());
+    box.append(won, strong, next, this.choice(CHOICES[0]!));
     veil.append(box);
     this.show(veil);
   }

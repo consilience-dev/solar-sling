@@ -28,6 +28,8 @@ export interface CoursePicture {
   count: number;
   /** It reaches a ring that still pays, or the gate. */
   isGood: boolean;
+  /** That ring's world, the gate, or null. */
+  goal: number | 'gate' | null;
 }
 
 export interface Gate {
@@ -74,6 +76,13 @@ export interface Picture {
   hull: number;
   /** The body to go to next, or -1 for the gate. */
   next: number;
+  /** While holding: the worlds a release can lead to, nearest first, -1 for the gate. Fixed at the grab. */
+  ways: readonly number[];
+  /** Outside the gate the rim is a wall that hurts. */
+  isWalled: boolean;
+  /** Worlds to mark at the edge while they are out of the picture. The gate has its own mark. */
+  marked: readonly number[];
+  marksGate: boolean;
   /** Show the whole system instead of the ship. */
   isOverview: boolean;
   gate: Gate;
@@ -103,7 +112,7 @@ export type Cue =
   | { type: 'snap'; body: number }
   | {
       type: 'hit';
-      what: 'body' | 'hot' | 'rock';
+      what: 'body' | 'hot' | 'rock' | 'wall';
       from: number;
       to: number;
       x: number;
@@ -111,7 +120,7 @@ export type Cue =
       hull: boolean;
     }
   | { type: 'pickup'; kind: 'fuel' | 'boost'; amount: number; x: number; y: number }
-  | { type: 'boost'; onLine: boolean }
+  | { type: 'boost'; onLine: boolean; from: number; to: number }
   | { type: 'rung'; index: number }
   | { type: 'gate' }
   | { type: 'dead' };

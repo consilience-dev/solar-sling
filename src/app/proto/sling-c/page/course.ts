@@ -5,8 +5,10 @@ import type { ProtoState } from '../types';
 
 const TUNING = {
   /** World seconds looked ahead, and ticks between two points. */
-  seconds: 5,
+  seconds: 9,
   stride: 5,
+  /** The line ends this deep inside the ring it leads to, as a share of its radius. */
+  depth: 0.55,
 };
 
 const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
@@ -28,8 +30,7 @@ export class Course {
     this.goal = s.mode === ShipMode.Tethered ? s.hold.leadsTo : leadsTo(s, s.w, s.bearing);
     this.count = predict(s, TUNING.seconds, TUNING.stride, this.points);
     if (typeof this.goal !== 'number') return;
-    // Past the ring it leads to, the straight line means nothing.
-    const reach = spec.bodies[this.goal]!.anchor?.ringRadius ?? 0;
+    const reach = TUNING.depth * (spec.bodies[this.goal]!.anchor?.ringRadius ?? 0);
     for (let k = 0; k < this.count; k++) {
       bodyState(spec, this.goal, s.t + (k + 1) * TUNING.stride * DT, at);
       const d = Math.hypot(this.points[2 * k]! - at.x, this.points[2 * k + 1]! - at.y);

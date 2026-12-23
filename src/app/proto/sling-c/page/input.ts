@@ -1,5 +1,5 @@
-import type { KeyNames } from './lessons';
 import { IDLE, Pads } from './pad';
+import type { KeyNames } from './tour';
 
 export interface Controls {
   hold: boolean;

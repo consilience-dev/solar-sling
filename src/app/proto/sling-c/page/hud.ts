@@ -11,7 +11,13 @@ const TUNING = {
   /** The number jumps up in size with a gain and settles again, 1/s. */
   settle: 5,
   popMs: 1500,
+  /** How far beside or above the ship its own news stands, in shares of the screen. */
+  beside: { fuel: [-0.085, 0], boost: [0.085, 0], loss: [0, -0.12] } as Record<
+    string,
+    [number, number]
+  >,
   bannerMs: 2600,
+  wreckMs: 1100,
 };
 
 export interface HudState {
@@ -26,12 +32,17 @@ export interface HudState {
   starMarks: readonly number[];
   stars: number;
   showStars: boolean;
+  showHull: boolean;
+  /** Where the ship is, in shares of the screen. */
+  ship: { x: number; y: number };
   nextStop: string;
   /** Seconds of the run so far, from the second run on. */
   time: string | null;
 }
 
 type Pop = 'gain' | 'max' | 'loss' | 'fuel' | 'boost' | 'small';
+/** News of the ship itself, which stays beside it while it flies on. */
+type Beside = 'fuel' | 'boost' | 'loss';
 
 const make = <K extends keyof HTMLElementTagNameMap>(
   parent: HTMLElement,
@@ -70,6 +81,9 @@ export class Hud {
   private readonly banner: HTMLElement;
   private readonly time: HTMLElement;
   private readonly gainText: HTMLElement;
+  private readonly promptBox: HTMLElement;
+  private readonly promptText: HTMLElement;
+  private readonly promptKey: HTMLElement;
   private readonly texts = new Map<HTMLElement, string>();
 
   /** The number on show, running after the real one. */
@@ -80,7 +94,13 @@ export class Hud {
   private bump = 0;
   private ghostAt = 0;
   private falling = 0;
-  private live: Array<{ node: HTMLElement; kind: Pop; amount: number; until: number }> = [];
+  private live: Array<{
+    node: HTMLElement;
+    kind: Pop;
+    amount: number;
+    until: number;
+    beside?: Beside;
+  }> = [];
   private clock = 0;
   private bannerUntil = 0;
 
@@ -108,6 +128,10 @@ export class Hud {
     this.banner = make(this.root, 'div', 'banner');
     this.time = make(this.root, 'div', 'time');
     this.gainText = make(this.root, 'div', 'climb');
+    this.promptBox = make(this.root, 'div', 'prompt');
+    this.promptText = make(this.promptBox, 'span', '');
+    this.promptKey = make(this.promptBox, 'kbd', '');
+    this.promptBox.hidden = true;
   }
 
   private text(node: HTMLElement, value: string): void {
@@ -143,6 +167,7 @@ export class Hud {
     this.number.style.transform = `scale(${(1 + 0.45 * this.bump).toFixed(3)})`;
     this.drawBar(s, dt);
     this.drawHull(s);
+    this.hullBox.hidden = !s.showHull;
     this.text(this.stopName, s.nextStop);
     this.time.hidden = s.time === null;
     this.text(this.time, s.time ?? '');
@@ -155,6 +180,7 @@ export class Hud {
       p.node.remove();
       return false;
     });
+    for (const p of this.live) if (p.beside) this.place(p.node, p.beside, s.ship);
     if (this.bannerUntil > 0 && this.clock >= this.bannerUntil) {
       this.bannerUntil = 0;
       this.banner.className = 'banner';
@@ -242,6 +268,40 @@ export class Hud {
     this.live.push({ node, kind, amount: 0, until: this.clock + TUNING.popMs / 1000 });
   }
 
+  /** The same beside the ship, and it stays there. */
+  popBeside(kind: Beside, text: string, ship: { x: number; y: number }): void {
+    this.pop(kind, text, ship.x, ship.y);
+    const last = this.live.at(-1)!;
+    last.beside = kind;
+    this.place(last.node, kind, ship);
+  }
+
+  private place({ style }: HTMLElement, kind: Beside, ship: { x: number; y: number }): void {
+    const [dx, dy] = TUNING.beside[kind]!;
+    style.left = `${(Math.min(0.92, Math.max(0.08, ship.x + dx)) * 100).toFixed(2)}%`;
+    style.top = `${(Math.min(0.94, Math.max(0.24, ship.y + dy)) * 100).toFixed(2)}%`;
+  }
+
+  /** At most two words under the ship, with the key to press, or null. */
+  prompt(p: { text: string; key: string; x: number; y: number } | null): void {
+    this.promptBox.hidden = p === null;
+    if (!p) return;
+    this.text(this.promptText, p.text);
+    this.text(this.promptKey, p.key);
+    this.promptBox.className = `prompt${p.text === 'LET GO' ? ' now' : ''}`;
+    this.promptBox.style.left = `${(p.x * 100).toFixed(2)}%`;
+    this.promptBox.style.top = `${(p.y * 100).toFixed(2)}%`;
+  }
+
+  /** One word for a wreck, while the same system starts again. */
+  wrecked(): void {
+    this.banner.replaceChildren();
+    make(this.banner, 'strong', '', 'WRECKED');
+    void this.banner.offsetWidth;
+    this.banner.className = 'banner on short';
+    this.bannerUntil = this.clock + TUNING.wreckMs / 1000;
+  }
+
   /** The gain of the hold so far, or null off the line. */
   gain(g: { text: string; stage: Stage; isMax: boolean; x: number; y: number } | null): void {
     const { style } = this.gainText;
@@ -270,12 +330,12 @@ export class Hud {
   }
 
   /** Pickups in a row add up in one number instead of covering each other. */
-  popPickup(kind: 'fuel' | 'boost', amount: number, x: number, y: number): void {
+  popPickup(kind: 'fuel' | 'boost', amount: number, ship: { x: number; y: number }): void {
     const last = this.live.find((p) => p.kind === kind);
     const sum = amount + (last?.amount ?? 0);
     last?.node.remove();
     this.live = this.live.filter((p) => p !== last);
-    this.pop(kind, `+${sum} ${kind}`, x, y);
+    this.popBeside(kind, `+${sum} ${kind.toUpperCase()}`, ship);
     this.live.at(-1)!.amount = sum;
   }
 

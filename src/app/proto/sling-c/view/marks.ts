@@ -11,6 +11,7 @@ import { RingBatch, RingKind } from '@/render/transit/overlay/rings';
 import type { SpinPower } from '@/render/transit/power';
 import type { StageFrame } from '@/render/transit/stage';
 import { GATE_COLOR, INK, PICKUP_COLOR, RIM_COLOR, STAGE_COLOR, USED_COLOR } from './colors';
+import { edgePlace } from './edge';
 import type { CoursePicture, Gate, HoldPicture, Meter, Picture, Point, Rock } from './picture';
 
 const TAU = 2 * Math.PI;
@@ -43,7 +44,7 @@ const TUNING = {
   trail: { width: 26, gain: 2, alpha: 1 },
   swirl: { count: 26, from: 0.6, to: 3.4, length: [0.35, 1.4] as const, width: 5, alpha: 0.9 },
   route: { spacing: 15, dot: 3.4, alpha: 0.9, pieces: 40 },
-  course: { small: 0.5, spacing: 21, dot: 3.6, good: 5.5, from: 1.9, alpha: 0.85, fade: 0.7 },
+  course: { small: 0.5, spacing: 21, dot: 3.6, from: 1.9, alpha: 0.85, fade: 0.7 },
   /** Half the angle of each arc beside the ship, and the gap between two charges. */
   meter: { radius: 2.3, width: 8, half: 0.85, gap: 0.09, track: 0.45 },
   /** `far`: size on the picture of the whole system. */
@@ -57,7 +58,10 @@ const TUNING = {
     clear: [0.9, 1.7] as const,
   },
   /** An arrow at the edge of the picture for a next ring that is out of sight. */
-  pointer: { edge: 70, top: 290, size: 26 },
+  marker: { ring: 24, inner: 7, chevron: 15, out: 40 },
+  way: { width: 13 },
+  /** Thickness of the wall and its studs, px, and the room between two studs, su. */
+  wall: { width: 15, back: 25, glow: 0.35, stud: 13, spacing: 17 },
   turn: { from: 2.9, length: 150, count: 4, size: 19, rate: 2.2 },
   shield: { radius: 1.75, width: 3, rate: 14 },
 };
@@ -116,7 +120,9 @@ export class SlingMarks {
   }
 
   draw(f: StageFrame, s: TransitState, p: Picture, power: SpinPower, time: number): void {
-    this.drawRim(f, p.gate, time);
+    if (p.isWalled) this.drawWall(f, p.gate);
+    else this.drawRim(f, p.gate, time);
+    this.drawGate(f, p.gate, time);
     this.drawOrbits(f);
     this.drawHot(f, time);
     this.drawRocks(f, p.rocks, TUNING.rock.alpha);
@@ -127,7 +133,7 @@ export class SlingMarks {
     if (p.isOverview && p.route) this.drawRoute(f, p.route);
     if (!p.isOverview) this.drawCourse(f, p.hold, p.course);
     if (p.hold) this.drawHold(f, s, p.hold, time);
-    this.drawPointer(f, s, p, time);
+    if (!p.isOverview && !s.outcome) this.drawMarkers(f, p);
     if (!p.isOverview && !p.hold && !p.course.isGood && p.stun <= 0) this.drawTurn(f, p, time);
     if (!s.outcome) {
       if (p.fuel) this.drawMeter(f, p.fuel, PICKUP_COLOR.fuel, true, false);
@@ -140,9 +146,45 @@ export class SlingMarks {
     return Math.max(1.2, px * f.uiScale);
   }
 
-  /** The way out is the bright arc. Along the rest of the rim a faint current runs back toward it. */
+  /** Outside the gate the edge is solid and in the colour of everything that hurts. */
+  private drawWall(f: StageFrame, gate: Gate): void {
+    const T = TUNING.wall;
+    const { radius } = f.spec;
+    const start = Math.PI / 2 - gate.bearing + gate.half;
+    const sweep = TAU - 2 * gate.half;
+    this.rings.ring(RingKind.Line, 0, 0, radius, radius, {
+      color: INK,
+      alpha: 0.9,
+      width: this.width(T.back, f),
+      start,
+      sweep,
+    });
+    this.rings.ring(RingKind.Line, 0, 0, radius, radius, {
+      color: GAME_COLORS.hazard,
+      alpha: 1,
+      gain: 1.2,
+      width: this.width(T.width, f),
+      start,
+      sweep,
+      glow: T.glow,
+    });
+    // Teeth on the inside, where the ship is.
+    const size = f.px(T.stud);
+    const count = Math.round((radius * sweep) / T.spacing);
+    for (let i = 0; i < count; i++) {
+      const angle = start + (sweep * (i + 0.5)) / count;
+      const r = radius - size;
+      const x = r * Math.cos(angle);
+      const y = r * Math.sin(angle);
+      const seen = Math.hypot(x - f.view.x, y - f.view.y);
+      if (seen > f.view.halfWidth + f.view.halfHeight) continue;
+      this.glyphs.glyph(Glyph.Diamond, x, y, size, size * 0.45, angle, GAME_COLORS.hazard, 1);
+    }
+  }
+
+  /** At home the rim is kind: a faint current that runs toward the gate. */
   private drawRim(f: StageFrame, gate: Gate, time: number): void {
-    const { rim: R, gate: G } = TUNING;
+    const { rim: R } = TUNING;
     const { radius } = f.spec;
     const middle = Math.PI / 2 - gate.bearing;
     this.rings.ring(RingKind.Rim, 0, 0, radius - R.depth, radius, {
@@ -168,6 +210,13 @@ export class SlingMarks {
         0.55 * Math.sin(Math.PI * u),
       );
     }
+  }
+
+  /** The way out is the bright arc. */
+  private drawGate(f: StageFrame, gate: Gate, time: number): void {
+    const { gate: G } = TUNING;
+    const { radius } = f.spec;
+    const middle = Math.PI / 2 - gate.bearing;
     this.rings.ring(RingKind.Line, 0, 0, radius, radius, {
       color: GATE_COLOR,
       alpha: 1,
@@ -262,12 +311,13 @@ export class SlingMarks {
       const next = p.next === body.id;
       const used = p.used[body.id] === true;
       const ready = f.eligible === body.id && !used;
-      const color = this.ringColor(next, used);
-      const alpha = held || next ? T.next.alpha : used ? T.used : T.idle;
+      const goal = p.hold !== null && p.course.goal === body.id;
+      const color = goal ? GAME_COLORS.gain : this.ringColor(next, used);
+      const alpha = held || next || goal ? T.next.alpha : used ? T.used : T.idle;
       const swell = ready ? f.px(4) * pulse : 0;
       this.rings.ring(RingKind.Double, at.x, at.y, ring + swell, ring + swell, {
         color,
-        alpha: alpha * (f.tethered && !held && !next ? T.others : 1),
+        alpha: alpha * (f.tethered && !held && !next && !goal ? T.others : 1),
         gain: ready ? 1.4 + pulse : next ? T.next.gain + T.next.pulse * pulse : 1,
         width: this.width(TUNING.line * (next || held || ready ? T.next.width : 1), f),
         gap: this.width(T.gap, f),
@@ -361,9 +411,24 @@ export class SlingMarks {
   private drawCourse(f: StageFrame, hold: HoldPicture | null, c: CoursePicture): void {
     const T = TUNING.course;
     const clear = T.from * f.shipRadius;
-    const strong = hold !== null && c.isGood;
-    const color = strong ? GAME_COLORS.gain : GAME_COLORS.tetherCore;
-    const half = f.px(strong ? T.good : T.dot);
+    const last = c.count - 1;
+    if (hold && c.isGood && last >= 0) {
+      const color = GAME_COLORS.gain;
+      // The way is straight, so one line reaches all of it, into the ring it leads to.
+      const dx = c.points[2 * last]! - f.ship.x;
+      const dy = c.points[2 * last + 1]! - f.ship.y;
+      const length = Math.hypot(dx, dy);
+      const mid = 0.5 + (0.5 * clear) / Math.max(length, clear);
+      const reach = Math.max(0, length - clear) / 2;
+      const x = f.ship.x + dx * mid;
+      const y = f.ship.y + dy * mid;
+      const wide = f.px(TUNING.way.width);
+      this.glyphs.glyph(Glyph.Beam, x, y, reach, wide, Math.atan2(dy, dx), color, 1, 0.4, 0, 1.4);
+      this.drawAim(f, color, this.aimSize(hold), true);
+      return;
+    }
+    const color = GAME_COLORS.tetherCore;
+    const half = f.px(T.dot);
     const gap = f.px(T.spacing);
     let x = f.ship.x;
     let y = f.ship.y;
@@ -379,10 +444,10 @@ export class SlingMarks {
       y = ny;
       if (since < gap || along < clear) continue;
       since = 0;
-      const alpha = strong ? 1 : T.alpha * (1 - T.fade * (i / c.count));
-      this.glyphs.glyph(Glyph.Dot, x, y, half, half, 0, color, alpha, 0, strong ? 0.8 : 0.2);
+      const alpha = T.alpha * (1 - T.fade * (i / c.count));
+      this.glyphs.glyph(Glyph.Dot, x, y, half, half, 0, color, alpha, 0, 0.2);
     }
-    if (hold) this.drawAim(f, color, strong ? this.aimSize(hold) : T.small, strong);
+    if (hold) this.drawAim(f, color, T.small, false);
   }
 
   private drawHold(f: StageFrame, s: TransitState, h: HoldPicture, time: number): void {
@@ -499,42 +564,34 @@ export class SlingMarks {
     }
   }
 
-  private drawPointer(f: StageFrame, s: TransitState, p: Picture, time: number): void {
-    const body = f.spec.bodies[p.next];
-    if (!body || s.outcome) return;
-    const T = TUNING.pointer;
-    const at = f.bodies[body.id]!;
-    const ring = f.ringRadius(body, s);
-    const dx = at.x - f.view.x;
-    const dy = at.y - f.view.y;
-    const seen = 0.6 * ring;
-    if (
-      Math.abs(dx) < f.view.halfWidth + seen &&
-      dy < f.view.halfHeight + seen &&
-      dy > -f.view.halfHeight - seen
-    )
-      return;
-    const roomX = Math.max(1, f.view.halfWidth - f.px(T.edge));
-    const roomY = Math.max(1, f.view.halfHeight - f.px(dy > 0 ? T.top : T.edge));
-    const k = 1 / Math.max(Math.abs(dx) / roomX, Math.abs(dy) / roomY);
-    const angle = Math.atan2(dy, dx);
-    const size = f.px(T.size) * (1 + 0.12 * Math.sin(time * 6));
-    for (let i = 0; i < 2; i++) {
-      const back = i * size * 0.9;
-      this.glyphs.glyph(
-        Glyph.Chevron,
-        f.view.x + dx * k - Math.cos(angle) * back,
-        f.view.y + dy * k - Math.sin(angle) * back,
-        size,
-        size,
-        angle,
-        GATE_COLOR,
-        1 - 0.45 * i,
-        0,
-        0.6,
-        1.4,
-      );
+  /** At the edge, toward a world or the gate that is out of the picture. */
+  private drawMarkers(f: StageFrame, p: Picture): void {
+    const T = TUNING.marker;
+    const { bearing } = p.gate;
+    const { radius } = f.spec;
+    const mark = (x: number, y: number, color: Color) => {
+      const at = edgePlace(f, x, y);
+      if (!at) return;
+      const r = f.px(T.ring);
+      this.rings.ring(RingKind.Line, at.x, at.y, r, r, {
+        color,
+        alpha: 1,
+        gain: 1.3,
+        width: this.width(TUNING.line * 1.5, f),
+        glow: 0.4,
+      });
+      const inner = f.px(T.inner);
+      this.glyphs.glyph(Glyph.Dot, at.x, at.y, inner, inner, 0, color, 1, 0, 0.3);
+      const x2 = at.x + Math.cos(at.angle) * f.px(T.out);
+      const y2 = at.y + Math.sin(at.angle) * f.px(T.out);
+      const size = f.px(T.chevron);
+      this.glyphs.glyph(Glyph.Chevron, x2, y2, size, size, at.angle, color, 1, 0, 0.4, 1.3);
+    };
+    for (const id of p.marked) {
+      const at = f.bodies[id];
+      if (at) mark(at.x, at.y, id === p.next ? STAGE_COLOR.gold : GAME_COLORS.anchor);
     }
+    if (p.marksGate) mark(radius * Math.sin(bearing), radius * Math.cos(bearing), GATE_COLOR);
   }
 
   /** Beside the ship and never turned, so it reads as a meter: empty at the bottom, full at the top. */

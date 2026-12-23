@@ -27,6 +27,7 @@ export interface ProtoSummary {
   fuel: number;
   hull: number;
   stars: number;
+  wrecks: number;
   /** 0 is home. */
   system: number;
   /** The world to go for, or -1 for the gate. */
@@ -43,7 +44,7 @@ export interface ProtoSummary {
 
 export interface ProtoHooks {
   ready: boolean;
-  /** Starts a run without the start card. `guide: false` leaves the lessons out, `look: false` the look around. */
+  /** Starts a run without the start card. `guide: false` leaves the tour out, `look: false` the look around. */
   start(o?: { seed?: number; system?: number; guide?: boolean; look?: boolean }): Promise<void>;
   /** Stops the draw loop, flies `n` ticks of 1/120 s and draws one picture. */
   step(n: number, isShown?: boolean): void;
@@ -55,11 +56,6 @@ export interface ProtoHooks {
   state(): ProtoSummary;
   tuning: typeof RULES;
 }
-declare global {
-  interface Window {
-    __proto?: ProtoHooks;
-  }
-}
 
 /** Pages draw in 60ths of a second. Longer steps are cut up, so the camera and the text move as in play. */
 const FRAME_TICKS = 2;
@@ -68,7 +64,7 @@ export function installHooks(app: App, loop: { isManual: boolean }): ProtoHooks 
   const hooks: ProtoHooks = {
     ready: false,
     async start({ seed = 1, system = 0, guide = true, look = true } = {}) {
-      if (!guide) app.skipLessons();
+      if (!guide) app.skipTour();
       await app.start(seed, system);
       if (!look) app.go(false);
     },
@@ -112,6 +108,7 @@ export function installHooks(app: App, loop: { isManual: boolean }): ProtoHooks 
         fuel: curr.res.fuel,
         hull: f.hull,
         stars: f.stars,
+        wrecks: app.run.wrecks,
         system: app.run.system,
         next: f.next,
         x: curr.x,
@@ -124,6 +121,7 @@ export function installHooks(app: App, loop: { isManual: boolean }): ProtoHooks 
     },
     tuning: RULES,
   };
-  window.__proto = hooks;
+  // Not a global type: the page of prototype B declares its own.
+  Object.assign(window, { __proto: hooks });
   return hooks;
 }

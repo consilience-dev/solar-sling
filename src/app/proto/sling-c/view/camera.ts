@@ -4,8 +4,9 @@ import { clamp } from '@/core/dmath';
 import { Spring } from '@/render/transit/camera';
 
 const TUNING = {
-  /** The flown circle at the grab, as a share of the picture's height. The brief asks for at least 0.3. */
+  /** The held ring as a share of the picture's height: at most, and at least, to fit the rings to go to. */
   circle: 0.42,
+  circleLeast: 0.25,
   /** Most of the picture's width that circle may take, for tall screens. */
   circleWidth: 0.7,
   /** View heights in su while flying free. */
@@ -15,16 +16,17 @@ const TUNING = {
   /** Shares of the height that the readout covers at the top, and an edge kept clear at the bottom. */
   top: 0.2,
   bottom: 0.06,
-  /** While holding, the held circle keeps this share of its radius clear of the picture's edge. */
-  margin: 1.35,
+  /** Room around the held ring, as a multiple of its radius. */
+  margin: 1.15,
   /** Space around the whole stage, as a multiple of its radius. */
   border: 1.02,
   /** Shares of the height kept clear around it, for the readout and the words under it. */
   stage: { top: 0.035, bottom: 0.1 },
   /** Look-ahead in free flight as a share of the height. */
   ahead: 0.2,
-  zoomIn: 0.34,
-  zoomOut: 0.5,
+  /** Seconds in which the picture settles after a grab, a release or a look around. */
+  zoomIn: 0.3,
+  zoomOut: 0.3,
   move: 0.3,
   /** The jolt of a release, in log height per second, and the shake in shares of the view height. */
   punch: 1.5,
@@ -66,9 +68,11 @@ export interface Subject {
   y: number;
   vx: number;
   vy: number;
-  /** The held body and the radius flown at the grab. */
+  /** The held body and its ring. */
   held: (Ring & { vx: number; vy: number; id: number }) | null;
   next: Ring | null;
+  /** Rings that a release from the held body can lead to. Looked at once, at the grab. */
+  ways: readonly Ring[];
   /** Radius of the whole stage while it is on show, or 0. */
   overview: number;
 }
@@ -79,16 +83,36 @@ export interface Framing {
   y: number;
 }
 
-/** Close in on the circle being flown, leaning toward the next ring as far as the circle allows. */
-export function frameHold(held: Ring, next: Ring | null, aspect: number): Framing {
-  const height = (2 * held.ring) / Math.min(TUNING.circle, TUNING.circleWidth * aspect);
-  const keep = held.ring * TUNING.margin;
-  const roomX = Math.max(0, 0.5 * height * aspect - keep);
-  const down = Math.max(0, (0.5 - TUNING.top) * height - keep);
-  const up = Math.max(0, (0.5 - TUNING.bottom) * height - keep);
-  const dx = next ? next.x - held.x : 0;
-  const dy = next ? next.y - held.y : 0;
-  return { height, x: clamp(dx / 2, -roomX, roomX), y: clamp(dy / 2, -down, up) };
+/**
+ * The picture of a hold: the held ring, and as many of the rings a release can lead to as fit. Chosen at the grab
+ * and kept until the release.
+ */
+export function frameHold(ring: number, ways: readonly Ring[], aspect: number): Framing {
+  const { top, bottom, circle, circleLeast, circleWidth } = TUNING;
+  const open = 1 - top - bottom;
+  const keep = ring * TUNING.margin;
+  const least = (2 * ring) / Math.min(circle, circleWidth * aspect);
+  const most = Math.max(least, (2 * ring) / Math.min(circleLeast, circleWidth * aspect));
+  const lift = (height: number) => ((top - bottom) / 2) * height;
+  for (let n = ways.length; n >= 0; n--) {
+    const all = [{ x: 0, y: 0, ring: keep }, ...ways.slice(0, n)];
+    const x0 = Math.min(...all.map((r) => r.x - r.ring));
+    const x1 = Math.max(...all.map((r) => r.x + r.ring));
+    const y0 = Math.min(...all.map((r) => r.y - r.ring));
+    const y1 = Math.max(...all.map((r) => r.y + r.ring));
+    const height = Math.max(least, (x1 - x0) / aspect, (y1 - y0) / open);
+    if (height <= most) return { height, x: (x0 + x1) / 2, y: (y0 + y1) / 2 + lift(height) };
+    if (n > 1) continue;
+    // Not even one fits whole: lean its way as far as the held ring allows.
+    const roomX = Math.max(0, 0.5 * most * aspect - keep);
+    const roomY = Math.max(0, 0.5 * open * most - keep);
+    return {
+      height: most,
+      x: clamp((x0 + x1) / 2, -roomX, roomX),
+      y: clamp((y0 + y1) / 2, -roomY, roomY) + lift(most),
+    };
+  }
+  return { height: least, x: 0, y: lift(least) };
 }
 
 /** Wide enough for the ship and the ring it flies to, no wider than `free.most`. */
@@ -121,12 +145,13 @@ export function frameFlight(s: Subject, aspect: number): Framing {
   };
 }
 
-/** The whole stage, relative to the ship. */
+/** The whole stage, relative to the held body or the ship. */
 export function frameAll(s: Subject, aspect: number): Framing {
   const { border } = TUNING;
   const { top, bottom } = TUNING.stage;
   const height = 2 * s.overview * border * Math.max(1 / (1 - top - bottom), 1 / aspect);
-  return { height, x: -s.x, y: -s.y + ((top - bottom) / 2) * height };
+  const from = s.held ?? s;
+  return { height, x: -from.x, y: -from.y + ((top - bottom) / 2) * height };
 }
 
 /**
@@ -141,6 +166,8 @@ export class SlingCamera {
   private readonly offY = new Spring(TUNING.move);
   private readonly zoom = new Zoom();
   private anchor = { id: -1, x: 0, y: 0, vx: 0, vy: 0 };
+  /** The hold being framed, as it was at the grab: places are relative to the held body. */
+  private grab: { id: number; ring: number; ways: Ring[] } | null = null;
   private fresh = true;
   private trauma = 0;
 
@@ -150,6 +177,7 @@ export class SlingCamera {
   /** The next update jumps straight to its target. */
   reset(): void {
     this.fresh = true;
+    this.grab = null;
     this.trauma = 0;
   }
   resize(aspect: number): void {
@@ -168,11 +196,16 @@ export class SlingCamera {
   update(s: Subject, dt: number, flown: number, time: number, shake: number): void {
     const step = Math.min(dt, TUNING.maxDt);
     const { held } = s;
+    if (!held) this.grab = null;
+    else if (this.grab?.id !== held.id) {
+      const ways = s.ways.map((r) => ({ x: r.x - held.x, y: r.y - held.y, ring: r.ring }));
+      this.grab = { id: held.id, ring: held.ring, ways };
+    }
     const goal =
       s.overview > 0
         ? frameAll(s, this.aspect)
-        : held
-          ? frameHold(held, s.next, this.aspect)
+        : this.grab
+          ? frameHold(this.grab.ring, this.grab.ways, this.aspect)
           : frameFlight(s, this.aspect);
     const src = held ?? s;
     const id = held?.id ?? -1;

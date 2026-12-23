@@ -7,7 +7,7 @@ import type { ProtoEvent, ProtoState, ProtoSystem, RunState } from '../types';
 import type { Cue, Gate, HoldPicture, Meter, Point, Rock } from '../view/picture';
 import { Course } from './course';
 import type { Controls } from './input';
-import { pickNext } from './next';
+import { type Candidate, pickNext, waysFrom } from './next';
 
 /** The rules' ticks per real second. */
 export const TICK = 1 / TICK_HZ;
@@ -49,7 +49,7 @@ function toCue(e: ProtoEvent, s: ProtoState): Cue | null {
     case 'pickup':
       return { type: 'pickup', kind: e.kind, amount: e.added, x: e.x, y: e.y };
     case 'boost':
-      return { type: 'boost', onLine: e.onLine };
+      return { type: 'boost', onLine: e.onLine, ...boosted(e.dw, s) };
     case 'rung':
       return { type: 'rung', index: e.rung - 1 };
     case 'gate':
@@ -61,13 +61,20 @@ function toCue(e: ProtoEvent, s: ProtoState): Cue | null {
   }
 }
 
+/** What a charge did to the promise, or to the speed itself off the line. */
+function boosted(dw: number, s: ProtoState): { from: number; to: number } {
+  const to = s.mode === ShipMode.Tethered ? s.hold.promise : s.w;
+  return { from: to - dw, to };
+}
+
 /** One system being flown, in the page's words. Nothing else in the page reads the rules' own state. */
 export class Flight {
   readonly prev: ProtoState;
   readonly curr: ProtoState;
   /** World to go for, or -1 when the gate is next. */
   next = -1;
-  private paysInFull = false;
+  /** While holding: where a release can lead, fixed at the grab. -1 is the gate. */
+  ways: readonly number[] = [];
   private readonly way = new Course();
   private wayTick = -1;
 
@@ -166,22 +173,15 @@ export class Flight {
     return leaveSystem(this.curr);
   }
 
-  /** The next release pays the body's full value, wherever the ship is on its circle. */
-  payInFull(): void {
-    this.paysInFull = this.isHeld;
-  }
-
   /** Corners of the way through that the system names, from the way in to the gate, or null. */
   route(): Point[] | null {
     const { system, spec, curr } = this;
     if (!system.route) return null;
-    const { bearing } = system.gate;
     const worlds = system.route.map((id) => {
       const { x, y } = bodyState(spec, id, curr.t, at);
       return { x, y };
     });
-    const gate = { x: spec.radius * Math.sin(bearing), y: spec.radius * Math.cos(bearing) };
-    return [{ x: curr.x, y: curr.y }, ...worlds, gate];
+    return [{ x: curr.x, y: curr.y }, ...worlds, this.gateAt];
   }
   /** Every belt rock where it is now, or will be `ahead` world seconds from now. */
   rocks(ahead = 0): Rock[] {
@@ -200,46 +200,51 @@ export class Flight {
     return out;
   }
 
+  /** The middle of the gate. */
+  get gateAt(): Point {
+    const { gate, spec } = this;
+    return { x: spec.radius * Math.sin(gate.bearing), y: spec.radius * Math.cos(gate.bearing) };
+  }
+
   /** Bearing from the ship to the thing to go for, less its own: rad, positive is a turn to the right. */
   get turnToNext(): number {
-    const { curr, gate, spec, next } = this;
-    const goal =
-      next >= 0
-        ? bodyState(spec, next, curr.t, at)
-        : { x: spec.radius * Math.sin(gate.bearing), y: spec.radius * Math.cos(gate.bearing) };
+    const { curr, spec, next } = this;
+    const goal = next >= 0 ? bodyState(spec, next, curr.t, at) : this.gateAt;
     return wrapPi(Math.atan2(goal.x - curr.x, goal.y - curr.y) - curr.bearing);
+  }
+
+  /** Every world as something to go to. */
+  worlds(): Candidate[] {
+    const { curr } = this;
+    return this.spec.bodies.map(({ id, anchor }) => {
+      const { x, y } = bodyState(this.spec, id, curr.t, at);
+      const own = this.isHeld && id === curr.tBody;
+      const value = this.system.bodies[id]?.value ?? 0;
+      return { id, x, y, isSpent: !anchor || value <= 0 || own || this.isUsed(id) };
+    });
   }
 
   private chooseNext(): void {
     const { curr } = this;
-    // The mark and the arrow agree wherever the way leads somewhere.
     const { goal } = this.course;
-    if (goal !== null) {
-      this.next = goal === 'gate' ? -1 : goal;
+    if (this.isHeld) {
+      // Fixed for the whole hold, so that nothing in the picture swings round with the arrow.
+      if (this.ways.length > 0) return;
+      const worlds = this.worlds();
+      this.ways = waysFrom(worlds[curr.tBody]!, worlds, this.gateAt);
+      this.next = this.ways[0]!;
       return;
     }
-    const held = this.isHeld;
-    const worlds = this.spec.bodies.map(({ id, anchor }) => {
-      const { x, y } = bodyState(this.spec, id, curr.t, at);
-      const own = held && id === curr.tBody;
-      const value = this.system.bodies[id]?.value ?? 0;
-      return { id, x, y, isSpent: !anchor || value <= 0 || own || this.isUsed(id) };
-    });
-    const from = held ? worlds[curr.tBody]! : curr;
-    this.next = pickNext(from, held ? this.aim : curr.bearing, held, worlds, this.next);
-  }
-  /** Bearing of the middle of the release window. */
-  private get aim(): number {
-    const { hold, tDir } = this.curr;
-    return Math.atan2(-tDir * Math.sin(hold.windowAngle), tDir * Math.cos(hold.windowAngle));
+    this.ways = [];
+    // The mark and the arrow agree wherever the way leads somewhere.
+    if (goal !== null) this.next = goal === 'gate' ? -1 : goal;
+    else this.next = pickNext(curr, curr.bearing, this.worlds(), this.next);
   }
 
   /** One fixed tick. Returns what happened in it. */
   step(input: Controls): Cue[] {
     copyState(this.prev, this.curr);
-    // Kept until the release it was meant for.
-    step(this.curr, { ...input, payInFull: this.paysInFull });
-    if (!this.isHeld) this.paysInFull = false;
+    step(this.curr, input);
     this.chooseNext();
     return this.curr.log.flatMap((e) => toCue(e, this.curr) ?? []);
   }
