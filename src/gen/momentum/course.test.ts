@@ -43,7 +43,7 @@ describe('makeCourse', () => {
       expect(gates[0]!.x * gates[1]!.x).toBeLessThan(0);
       expect(gates[0]!.x * gates[2]!.x).toBeGreaterThan(0);
       expect(gates[1]!.y).toBeLessThan(gates[2]!.y);
-      expect(orbs).toHaveLength(3);
+      expect(orbs).toHaveLength(2);
       expect(Math.min(...rocks.map((r) => r.z - r.radius))).toBeGreaterThan(1100);
       for (const orb of [...wisps, ...orbs]) {
         for (const r of rocks.filter(({ vx, vy }) => vx === 0 && vy === 0)) {
@@ -61,6 +61,49 @@ describe('makeCourse', () => {
     expect(casual).toBeGreaterThan(0.35);
     expect(casual).toBeLessThan(0.65);
     expect(straight).toBeGreaterThanOrEqual(0.8);
+  });
+
+  it('has every line cross both belts: wherever a ship is, rocks are near it', () => {
+    let met = 0;
+    let lines = 0;
+    for (const seed of SEEDS) {
+      const { rocks } = makeCourse(seed);
+      for (const [from, to] of [
+        [1300, 1900],
+        [3000, 3650],
+      ] as const) {
+        const belt = rocks.filter((r) => r.z > from && r.z < to && r.vx === 0 && r.vy === 0);
+        for (let x = -450; x <= 450; x += 150) {
+          for (let y = -450; y <= 450; y += 150) {
+            if (Math.hypot(x, y) > 500) continue;
+            lines += 1;
+            if (belt.some((r) => Math.hypot(r.x - x, r.y - y) - r.radius < 100)) met += 1;
+          }
+        }
+      }
+    }
+    expect(met / lines).toBeGreaterThan(0.95);
+  });
+
+  it('leaves a ship in empty space only for a few seconds at a time', { timeout: SLOW }, () => {
+    const longest = SEEDS.map((seed) => {
+      const s = momentum.createFlight(makeCourse(seed), ENTRY_W, { ...momentum.FLIGHT_TUNING });
+      const pilot = momentum.casualPilot();
+      let [alone, most] = [0, 0];
+      while (s.outcome === null) {
+        momentum.stepFlight(s, pilot(s), DT);
+        const isNear = s.leg.rocks.some(
+          (r) =>
+            Math.hypot(r.x + r.vx * s.t - s.x, r.y + r.vy * s.t - s.y, r.z - s.z) < r.radius + 100,
+        );
+        // Before the first belt there is nothing on purpose.
+        alone = isNear || s.z < 1300 ? 0 : alone + DT;
+        most = Math.max(most, alone);
+      }
+      return most;
+    }).sort((a, b) => a - b);
+    console.log(`longest empty stretch: median ${longest[50]!.toFixed(1)} s`);
+    expect(longest[50]).toBeLessThan(6);
   });
 
   it.each([0.5, 1, 2])(

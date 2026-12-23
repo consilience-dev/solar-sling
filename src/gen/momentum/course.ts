@@ -15,6 +15,20 @@ interface Point {
   z: number;
 }
 
+type Rock = Point & { radius: number };
+interface Drift {
+  vx: number;
+  vy: number;
+}
+
+/** A clear way through a belt. */
+interface Gap {
+  /** Its middle at a distance along the leg. */
+  at: (z: number) => Point;
+  radius: number;
+  isWide: boolean;
+}
+
 /** Follows section 6 of the feel spec, from the start to the destination gate. All lengths in cu. */
 const TUNING = {
   length: 6000,
@@ -23,6 +37,11 @@ const TUNING = {
   opening: [150, 270, 390, 510],
 
   gateRadius: 40,
+  /**
+   * The way from gate to gate is clear this far before and behind each gate, by so much on every side. Right
+   * behind a gate there is nothing at all for a moment: every ship needs it to turn.
+   */
+  approach: { length: 400, room: 45, behind: 300 },
   /** Distance of each speed gate along the leg and off the axis. */
   gates: [
     { z: 900, out: [110, 170] as Span },
@@ -34,72 +53,61 @@ const TUNING = {
   /** Wisps on the way to the first gate, as shares of the way there from where the opening ends. */
   lead: [0.35, 0.6, 0.85],
 
-  /** Wisps along the way through the second field, as shares of its length. */
-  through: [0.15, 0.35, 0.75, 0.95],
-  /** Boost orbs deep in the second field, as shares of its length, and how far off the way through. */
-  deep: { at: [0.3, 0.65], jitter: 0.08, out: [60, 120] as Span },
-
-  /** The first field, with one gap on the far side from where the drift of gate 1 carries the ship. */
-  first: {
-    z: [1300, 2300] as Span,
-    count: 18,
-    reach: 260,
-    radius: [10, 28] as Span,
-    gapOut: [70, 110] as Span,
-    gapRadius: [30, 40] as Span,
-  },
-  /** The second field, denser and with more of it on the move. */
-  second: {
-    z: [3100, 4300] as Span,
-    count: 30,
-    reach: 280,
-    radius: [12, 34] as Span,
-  },
-  /** Slow big rocks round the last stretch. */
-  doorway: { z: [5100, 5600] as Span, count: 4, out: [50, 130] as Span, radius: [40, 62] as Span },
+  /** Wisps along the way through the second belt, as shares of its depth. */
+  through: [0.05, 0.3, 0.7, 0.95],
 
   /**
-   * Rocks that stand or drift right where ships fly: on the straight line to the destination, and on the way
-   * from gate to gate. The others are scenery. These are the danger.
+   * Belts of big rocks across the whole corridor, so that every line a ship can be on has to cross them. The way
+   * from gate to gate leads through a tight gap with a boost orb in it. Wide gaps lie farther out: the safe way
+   * costs fuel, the fast way costs nerve.
    */
-  threats: {
-    axis: { first: 1, second: 1, doorway: 1 },
-    route: { first: 1, second: 3 },
-    /** The first of them comes soon, about eight seconds after the start. */
-    early: [1200, 1450] as Span,
-    radius: [30, 48] as Span,
-    /** How far from the line they pass, as a share of their radius. */
-    off: [0.2, 0.5] as Span,
-    /**
-     * Behind most rocks on the straight line stands another, where a ship ends up that dodges the first and then
-     * lets itself slide: this many seconds later, for a slide of so many cu/s that began so long before.
-     */
-    second: {
-      odds: 1,
-      after: [1.2, 1.9] as Span,
-      slide: 70,
-      before: 0.6,
-      radius: [34, 50] as Span,
-    },
-    /** All other rocks keep this far from the straight line, cu. */
-    clear: 10,
-    /** Share of them that drift. */
-    drifting: 0.6,
-    /** Ships arrive early or late by up to this share of the time, so the drifting ones do too. */
-    lateness: 0.05,
+  belts: [
+    { z: [1380, 1800] as Span, count: 32 },
+    { z: [3100, 3550] as Span, count: 36 },
+  ],
+  belt: {
+    /** How far from the axis the middles of the rocks lie at most. */
+    reach: 550,
+    radius: [40, 90] as Span,
+    /** Free space between two of them. */
+    room: 16,
+    /** Places tried for each rock. It takes the one farthest from the others, so that no hole is left by chance. */
+    spread: 6,
+    tight: [30, 40] as Span,
+    wide: { count: 2, radius: [62, 80] as Span, out: [230, 400] as Span },
   },
-  /** cu per second of the course clock. */
-  drift: [10, 34] as Span,
-  driftShare: { first: 0.3, second: 0.6 },
+  /** Small rocks that drift through the gaps of the belts just when ships come by. */
+  crossers: {
+    tight: 1,
+    wide: 3,
+    radius: [12, 24] as Span,
+    speed: [14, 34] as Span,
+    /** How far from the middle of the gap they pass, as a share of its radius. */
+    off: 0.6,
+    /** Ships arrive early or late by up to this share of the time, and so do they. */
+    lateness: 0.08,
+  },
+  /** A few rocks between the belts, some on the move, so that no line is empty for long. */
+  strays: {
+    z: [
+      [1900, 2680],
+      [3650, 4680],
+    ] as Span[],
+    count: 32,
+    reach: 480,
+    radius: [30, 68] as Span,
+    drifting: 0.5,
+    speed: [8, 24] as Span,
+  },
+  /** Slow big rocks round the last stretch. */
+  doorway: { z: [5100, 5600] as Span, count: 6, out: [20, 200] as Span, radius: [40, 70] as Span },
 
   /** Rapidity of the ship the drifting rocks are timed for: a little above the 0.8 it enters with. */
   parW: 0.85,
   speedFloor: 0.55,
-  /** Its speed along the leg on the player's clock, cu/s. */
-  rush: 170,
   /** Free space round gates, wisps and orbs, and between two rocks when the ship gets there, cu. */
   room: 24,
-  rockRoom: 34,
+  rockRoom: 40,
   tries: 40,
 };
 
@@ -116,7 +124,7 @@ export function makeCourse(seed: number, density = 1): FlightLeg {
 class Builder {
   private readonly rocks: FlightRock[] = [];
   /** Where each rock is when a ship gets there. */
-  private readonly meetings: Array<Point & { radius: number }> = [];
+  private readonly meetings: Rock[] = [];
   private readonly wisps: Point[] = [];
   private readonly orbs: Point[] = [];
   private readonly gates: FlightGate[] = [];
@@ -128,33 +136,30 @@ class Builder {
 
   build(seed: number): FlightLeg {
     const { rng } = this;
-    const { length, destinationRadius } = TUNING;
+    const { length, destinationRadius, belts, strays } = TUNING;
     const name = rng.pick(NAMES);
-    const side = this.placeGates();
+    this.placeGates();
     this.placeWisps();
-    const gap = this.placeGap(side);
+    const gaps = belts.map(({ z }) => this.placeGaps(z));
 
     // Each group draws its own numbers, so that more rocks of one kind do not move the others.
-    this.placeThreats(rng.fork('threats'));
-    this.fill(rng.fork('first'), TUNING.first, TUNING.driftShare.first, gap);
-    this.fill(rng.fork('second'), TUNING.second, TUNING.driftShare.second, null);
+    belts.forEach((belt, i) => {
+      this.fillBelt(rng.fork(`belt ${i}`), belt, gaps[i]!);
+      this.crossGaps(rng.fork(`crossers ${i}`), belt.z, gaps[i]!);
+    });
     this.placeDoorway(rng.fork('doorway'));
+    strays.z.forEach((z, i) => {
+      this.placeStrays(rng.fork(`strays ${i}`), z);
+    });
 
     const destination = { x: 0, y: 0, z: length, radius: destinationRadius, name };
     const rocks = [...this.rocks].sort((a, b) => a.z - b.z);
-    return {
-      seed,
-      length,
-      rocks,
-      wisps: this.wisps,
-      orbs: this.orbs,
-      gates: this.gates,
-      destination,
-    };
+    const { wisps, orbs, gates } = this;
+    return { seed, length, rocks, wisps, orbs, gates, destination };
   }
 
-  /** One to a side, one low on the other side, one high on the first side. Returns the first side. */
-  private placeGates(): number {
+  /** One to a side, one low on the other side, one high on the first side. */
+  private placeGates(): void {
     const { rng } = this;
     const right = rng.chance(0.5) ? 0 : TAU / 2;
     const left = right === 0 ? TAU / 2 : 0;
@@ -163,13 +168,11 @@ class Builder {
     const lower = left === 0 ? -eighth : eighth;
     const upper = right === 0 ? eighth : -eighth;
     const angles = [right, left + lower, right + upper];
-    const first = rng.range(-TUNING.stray, TUNING.stray);
     TUNING.gates.forEach(({ z, out }, i) => {
-      const turn = i === 0 ? first : rng.range(-TUNING.stray, TUNING.stray);
+      const turn = rng.range(-TUNING.stray, TUNING.stray);
       const p = beside({ x: 0, y: 0, z }, rng.range(...out), angles[i]! + turn);
       this.gates.push({ ...p, radius: TUNING.gateRadius });
     });
-    return right + first;
   }
 
   private placeWisps(): void {
@@ -178,24 +181,27 @@ class Builder {
     const from = { x: 0, y: 0, z: opening.at(-1)! };
     for (const share of lead) this.wisps.push(mix(from, this.gates[0]!, share));
     for (const share of through) {
-      this.wisps.push(this.onRoute(lerp(...TUNING.second.z, share)));
+      this.wisps.push(this.onRoute(lerp(...TUNING.belts[1]!.z, share)));
     }
   }
 
-  /** The way through the first field, with a boost orb at its edge. Two more lie deep in the second. */
-  private placeGap(side: number): Point & { radius: number } {
+  /** One tight gap on the way from gate to gate, with a boost orb in it, and wide ones farther out. */
+  private placeGaps(z: Span): Gap[] {
     const { rng } = this;
-    const { z, gapOut, gapRadius } = TUNING.first;
-    const radius = rng.range(...gapRadius);
-    const middle = { x: 0, y: 0, z: (z[0] + z[1]) / 2 };
-    const gap = beside(middle, rng.range(...gapOut), side + TAU / 2 + rng.range(-0.5, 0.5));
-    this.orbs.push(beside(gap, radius * 0.8, rng.range(0, TAU)));
-    const { at, jitter, out } = TUNING.deep;
-    for (const share of at) {
-      const deep = this.onRoute(lerp(...TUNING.second.z, share + rng.range(-jitter, jitter)));
-      this.orbs.push(beside(deep, rng.range(...out), rng.range(0, TAU)));
+    const { tight, wide } = TUNING.belt;
+    const middle = lerp(...z, 0.5);
+    const onRoute = this.onRoute(middle);
+    this.orbs.push(onRoute);
+    const gaps: Gap[] = [
+      { at: (d) => this.onRoute(d), radius: rng.range(...tight), isWide: false },
+    ];
+    const first = rng.range(0, TAU);
+    for (let i = 0; i < wide.count; i++) {
+      const angle = first + (TAU * (i + rng.range(-0.2, 0.2))) / wide.count;
+      const p = beside({ x: 0, y: 0, z: middle }, rng.range(...wide.out), angle);
+      gaps.push({ at: (d) => ({ ...p, z: d }), radius: rng.range(...wide.radius), isWide: true });
     }
-    return { ...gap, radius };
+    return gaps;
   }
 
   /** The way from gate to gate and on to the destination. */
@@ -214,72 +220,63 @@ class Builder {
     return Math.floor(count * this.density + rng.float());
   }
 
-  private placeThreats(rng: Rng): void {
-    const { axis, route, clear, early } = TUNING.threats;
-    const places = ['first', 'second', 'doorway'] as const;
-    for (const place of places) {
-      this.inTurn(rng, place === 'first' ? early : TUNING[place].z, axis[place], (z) =>
-        this.threaten(rng, { x: 0, y: 0, z }),
-      );
-    }
-    for (const place of ['first', 'second'] as const) {
-      this.inTurn(rng, TUNING[place].z, route[place], (z) => {
-        const line = this.onRoute(z);
-        const radius = rng.range(...TUNING.threats.radius);
-        const isApart = across(line, { x: 0, y: 0, z }) > 2 * radius + clear;
-        return isApart && this.placeOn(rng, line, radius) !== null;
-      });
-    }
-  }
-
-  /** Spreads rocks over a stretch, one after the other. */
-  private inTurn(rng: Rng, span: Span, count: number, place: (z: number) => boolean): void {
-    const wanted = this.scaled(rng, count);
-    for (let i = 0; i < wanted; i++) {
-      this.attempt(() => place(lerp(...span, (i + rng.float()) / wanted)));
-    }
-  }
-
-  /** A rock across a line that somebody flies. Returns the direction from the rock to the line. */
-  private placeOn(rng: Rng, line: Point, radius: number): number | null {
-    const { off, drifting, lateness } = TUNING.threats;
-    const angle = rng.range(0, TAU);
-    const at = beside(line, radius * rng.range(...off), angle + TAU / 2);
-    const late = 1 + rng.range(-lateness, lateness);
-    return this.place(rng, at, radius, rng.chance(drifting), late) ? angle : null;
-  }
-
-  /** A rock on the straight line, and often a second one that waits for whoever dodges the first. */
-  private threaten(rng: Rng, line: Point): boolean {
-    const { radius: size, second } = TUNING.threats;
-    const away = this.placeOn(rng, line, rng.range(...size));
-    if (away === null) return false;
-    if (rng.chance(second.odds)) {
-      this.attempt(() => {
-        const after = rng.range(...second.after);
-        const z = line.z + after * TUNING.rush;
-        const at = beside({ x: 0, y: 0, z }, second.slide * (second.before + after), away);
-        return this.place(rng, at, rng.range(...second.radius), false);
-      });
-    }
-    return true;
-  }
-
-  private fill(
-    rng: Rng,
-    { z, count, reach, radius: size }: { z: Span; count: number; reach: number; radius: Span },
-    driftShare: number,
-    gap: (Point & { radius: number }) | null,
-  ): void {
-    for (let i = this.scaled(rng, count); i > 0; i--) {
-      this.attempt(() => {
+  /** The first rock lies across the straight line to the destination, the others all over the corridor. */
+  private fillBelt(rng: Rng, { z, count }: { z: Span; count: number }, gaps: readonly Gap[]): void {
+    const { reach, radius: size, room, spread } = TUNING.belt;
+    const placed: Rock[] = [];
+    const isFree = (p: Rock) =>
+      gaps.every((gap) => across(p, gap.at(p.z)) > gap.radius + p.radius) &&
+      placed.every((other) => distance(p, other) > p.radius + other.radius + room);
+    this.attempt(() => {
+      const radius = rng.range(...size);
+      const centre = { x: 0, y: 0, z: rng.range(...z) };
+      const p = { ...beside(centre, radius * 0.8 * rng.float(), rng.range(0, TAU)), radius };
+      if (!isFree(p) || !this.place(p, radius)) return false;
+      placed.push(p);
+      return true;
+    });
+    for (let i = this.scaled(rng, count) - 1; i > 0; i--) {
+      let best: Rock | null = null;
+      let widest = 0;
+      for (let k = 0; k < spread; k++) {
         const radius = rng.range(...size);
         const centre = { x: 0, y: 0, z: rng.range(...z) };
-        const at = beside(centre, reach * Math.sqrt(rng.float()), rng.range(0, TAU));
-        if (gap && across(at, gap) < gap.radius + radius) return false;
-        // The danger on the straight line is rationed. More of it by chance would wreck whoever is careless.
-        if (across(at, centre) < radius + TUNING.threats.clear) return false;
-        return this.place(rng, at, radius, rng.chance(driftShare));
+        const p = { ...beside(centre, reach * Math.sqrt(rng.float()), rng.range(0, TAU)), radius };
+        if (!isFree(p)) continue;
+        const apart = Math.min(...placed.map((o) => across(p, o) - o.radius - radius));
+        if (best !== null && apart <= widest) continue;
+        best = p;
+        widest = apart;
+      }
+      if (best && this.place(best, best.radius)) placed.push(best);
+    }
+  }
+
+  private crossGaps(rng: Rng, z: Span, gaps: readonly Gap[]): void {
+    const { crossers } = TUNING;
+    for (const gap of gaps) {
+      const wanted = this.scaled(rng, gap.isWide ? crossers.wide : crossers.tight);
+      for (let i = 0; i < wanted; i++) {
+        this.attempt(() => {
+          const radius = rng.range(...crossers.radius);
+          const middle = gap.at(lerp(...z, (i + rng.float()) / wanted));
+          const p = beside(middle, gap.radius * crossers.off * rng.float(), rng.range(0, TAU));
+          const late = 1 + rng.range(-crossers.lateness, crossers.lateness);
+          return this.place(p, radius, slide(rng, crossers.speed), late);
+        });
+      }
+    }
+  }
+
+  private placeStrays(rng: Rng, z: Span): void {
+    const { count, reach, radius: size, drifting, speed } = TUNING.strays;
+    const wanted = this.scaled(rng, count);
+    for (let i = 0; i < wanted; i++) {
+      this.attempt(() => {
+        const centre = { x: 0, y: 0, z: lerp(...z, (i + rng.float()) / wanted) };
+        const p = beside(centre, reach * rng.float(), rng.range(0, TAU));
+        const drift = rng.chance(drifting) ? slide(rng, speed) : undefined;
+        return this.place(p, rng.range(...size), drift);
       });
     }
   }
@@ -292,8 +289,8 @@ class Builder {
       this.attempt(() => {
         const centre = { x: 0, y: 0, z: lerp(...z, (i + rng.float()) / wanted) };
         const size = rng.range(...radius);
-        const at = beside(centre, size + rng.range(...out) / 2, first + (TAU * i) / wanted);
-        return this.place(rng, at, size, false);
+        const at = beside(centre, size + rng.range(...out), first + (TAU * i) / wanted);
+        return this.place(at, size);
       });
     }
   }
@@ -303,23 +300,36 @@ class Builder {
   }
 
   /** Puts a rock where it is at `at` when a ship gets there, unless a gate, a pickup or another rock is too near. */
-  private place(rng: Rng, at: Point, radius: number, drifts: boolean, late = 1): boolean {
+  private place(at: Point, radius: number, drift: Drift = { vx: 0, vy: 0 }, late = 1): boolean {
     const reach = radius + SHIP_RADIUS_CU + TUNING.room;
+    const isDrifting = drift.vx !== 0 || drift.vy !== 0;
     if (this.gates.some((g) => distance(at, g) < reach + g.radius)) return false;
-    if ([...this.wisps, ...this.orbs].some((o) => distance(at, o) < reach)) return false;
-    const isCrowded = this.meetings.some(
-      (other) => distance(at, other) < radius + other.radius + TUNING.rockRoom,
+    const isInApproach =
+      this.gates.some((g) => Math.abs(at.z - g.z) < TUNING.approach.length) &&
+      across(at, this.onRoute(at.z)) < radius + TUNING.approach.room;
+    const isBehindGate = this.gates.some(
+      (g) => at.z + radius > g.z && at.z - radius < g.z + TUNING.approach.behind,
     );
+    if (isInApproach || isBehindGate) return false;
+    if ([...this.wisps, ...this.orbs].some((o) => distance(at, o) < reach)) return false;
+    // Rocks of a belt stand closer together than this, and see to it themselves.
+    const isCrowded =
+      isDrifting &&
+      this.meetings.some((o) => distance(at, o) < radius + o.radius + TUNING.rockRoom);
     if (isCrowded) return false;
-    const speed = drifts ? rng.range(...TUNING.drift) : 0;
-    const angle = rng.range(0, TAU);
-    const [vx, vy] = [speed * cos(angle), speed * sin(angle)];
     const { parW, speedFloor } = TUNING;
     const t = (late * at.z) / (C_CU * (speedFloor + (1 - speedFloor) * tanh(parW)));
+    const { vx, vy } = drift;
     this.rocks.push({ x: at.x - vx * t, y: at.y - vy * t, z: at.z, radius, vx, vy, vz: 0 });
     this.meetings.push({ ...at, radius });
     return true;
   }
+}
+
+function slide(rng: Rng, speed: Span): Drift {
+  const v = rng.range(...speed);
+  const angle = rng.range(0, TAU);
+  return { vx: v * cos(angle), vy: v * sin(angle) };
 }
 
 const beside = ({ x, y, z }: Point, out: number, angle: number): Point => ({
