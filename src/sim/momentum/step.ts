@@ -32,6 +32,7 @@ export const FLIGHT_TUNING: Readonly<FlightTuning> = {
   pitchDamping: 8,
   yawDamping: 8,
   rollDamping: 12,
+  rollDampingHeld: 0,
   turnScale: 1,
   stabiliser: 0,
   dodgeFrame: 'ship',
@@ -244,9 +245,9 @@ export function forwardSpeed(w: number): number {
  */
 function turn(s: Flight, { pitch, yaw, roll }: FlightInput, dt: number): void {
   const t = s.tuning;
-  s.pitchRate = turnRate(t, s.pitchRate, pitch, t.pitchTorque, t.pitchDamping, dt);
-  s.yawRate = turnRate(t, s.yawRate, yaw, t.yawTorque, t.yawDamping, dt);
-  s.rollRate = turnRate(t, s.rollRate, roll, t.rollTorque, t.rollDamping, dt);
+  s.pitchRate = turnRate(t, s.pitchRate, pitch, t.pitchTorque, t.pitchDamping, 0, dt);
+  s.yawRate = turnRate(t, s.yawRate, yaw, t.yawTorque, t.yawDamping, 0, dt);
+  s.rollRate = turnRate(t, s.rollRate, roll, t.rollTorque, t.rollDamping, t.rollDampingHeld, dt);
   const { pitchRate: p, yawRate: y, rollRate: r } = s;
   const total = Math.sqrt(p * p + y * y + r * r);
   const most = t.turnRate * t.turnScale;
@@ -261,16 +262,18 @@ function turn(s: Flight, { pitch, yaw, roll }: FlightInput, dt: number): void {
   square(s);
 }
 
+/** `still` is the share of the damping that a stick held right over leaves. */
 function turnRate(
   t: FlightTuning,
   rate: number,
   stick: number,
   torque: number,
   damping: number,
+  still: number,
   dt: number,
 ): number {
   const held = clamp(stick, -1, 1);
-  const kept = rate * exp(-damping * (1 - Math.abs(held)) * dt);
+  const kept = rate * exp(-damping * (1 - (1 - still) * Math.abs(held)) * dt);
   if (held === 0) return Math.abs(kept) < TUNING.stillRate ? 0 : kept;
   return kept + held * torque * t.turnScale * dt;
 }

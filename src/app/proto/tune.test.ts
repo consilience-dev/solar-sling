@@ -54,6 +54,7 @@ describe('settings', () => {
     applySettings({ ...DEFAULTS, turning: 'classic' }, tuning);
     expect([tuning.pitchTorque, tuning.yawTorque, tuning.rollTorque]).toEqual([12.15, 8.92, 36.08]);
     expect([tuning.pitchDamping, tuning.yawDamping, tuning.rollDamping]).toEqual([2.8, 1.89, 4.47]);
+    expect(tuning.rollDampingHeld).toBe(1);
     expect(tuning.stabiliser).toBe(0);
   });
 
@@ -66,7 +67,24 @@ describe('settings', () => {
     expect(tuning.pitchDamping).toBe(2.8);
   });
 
+  it('hand the dodge to the model by its own names', () => {
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings(
+      { ...DEFAULTS, dodgeKick: 90, dodgeDistance: 0, gateReset: true, dodgeFrame: 'screen' },
+      tuning,
+    );
+    expect(tuning).toMatchObject({
+      dodgeKick: 90,
+      dodgeDistance: 0,
+      gateReset: true,
+      dodgeFrame: 'screen',
+    });
+    applySettings(DEFAULTS, tuning);
+    expect(tuning.dodgeKick).toBe(momentum.FLIGHT_TUNING.dodgeKick);
+  });
+
   it('list only the sliders for the results line', () => {
     expect(sliderValues(DEFAULTS)).toEqual({ thrust: 120, turn: 1, stabiliser: 0, rocks: 1 });
+    expect(sliderValues({ ...DEFAULTS, dodgeCut: 200 })).toMatchObject({ rocks: 1, dodgeCut: 200 });
   });
 });
