@@ -7,6 +7,8 @@ import type { FlightPose } from './pose';
  */
 export const SHIP_POINTS = {
   nose: [0, 0, 4.4],
+  /** The jets that push back sit beside the two white lights. */
+  jet: [0.8, 0.1, 3.9],
   tail: [0, 0, -3.9],
   roof: [0, 1.9, 0],
   belly: [0, -0.9, 0],

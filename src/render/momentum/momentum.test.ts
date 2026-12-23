@@ -16,6 +16,7 @@ import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import { Glyph, type Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
+import { Spark, type Sparks } from '../cruise/sparks';
 import { halfAngle } from '../worlds';
 import { AheadRims } from './ahead';
 import { ApproachRim } from './approach';
@@ -23,6 +24,7 @@ import { bankLight, StreamBanks } from './banks';
 import { FlightCamera } from './camera';
 import { BellyField, StallDish } from './field';
 import { FlowingGas, placeIn } from './flowing';
+import { FlightFx } from './fx';
 import { Haze, hazeIsOn } from './haze';
 import {
   asideBy,
@@ -50,7 +52,7 @@ import { SolidRings } from './solid-rings';
 import { bandGeometry, SpinHoops } from './spin-hoops';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
-import { trimGeometry } from './trim';
+import { Lamp, trimGeometry } from './trim';
 
 const IDLE: momentum.FlightInput = {
   ...{ engine: 'rocket', pitch: 0, yaw: 0, roll: 0, dirX: 0, dirY: 0 },
@@ -1256,6 +1258,20 @@ describe('the saucer', () => {
   const middle = (of: ReturnType<typeof parts>, axis: 'x' | 'y' | 'z') =>
     of.reduce((sum, p) => sum + p[axis], 0) / of.length;
 
+  it('has an arrow on its belly that is always lit, with its broad head at the front', () => {
+    const g = trimGeometry();
+    const [at, glow] = [g.getAttribute('position'), g.getAttribute('aGlow')];
+    const lit = Array.from({ length: at.count }, (_, i) => i)
+      .filter((i) => glow.getX(i) > 0 && glow.getY(i) === Lamp.Always && at.getY(i) < -0.25)
+      .map((i) => ({ x: Math.abs(at.getX(i)), z: at.getZ(i) }));
+    const wide = (here: (z: number) => boolean) =>
+      Math.max(...lit.filter((p) => here(p.z)).map((p) => p.x));
+    expect(wide((z) => z < 0)).toBeGreaterThan(4 * wide((z) => z > 0.1));
+    // The tip is on the middle line, ahead of everything else.
+    const tip = lit.reduce((a, b) => (b.z < a.z ? b : a));
+    expect(tip.x).toBeLessThan(1e-6);
+  });
+
   it('has red light on the left, green on the right, cool light below and behind, warm above', () => {
     const lit = parts().filter((p) => p.glows);
     expect(
@@ -1290,7 +1306,9 @@ describe('the saucer', () => {
     expect(all.filter((p) => p.y === high).every((p) => p.z > 0.9)).toBe(true);
     // The dome ends at 0.77.
     expect(high).toBeGreaterThan(0.9);
-    expect(Math.max(...all.filter((p) => p.y < low + 1e-6).map((p) => p.x))).toBeGreaterThan(0.5);
+    // The arrow is painted on the plate, and lies this little under it.
+    const paint = 0.013;
+    expect(Math.max(...all.filter((p) => p.y < low + paint).map((p) => p.x))).toBeGreaterThan(0.5);
   });
 });
 
@@ -1469,6 +1487,60 @@ describe('the sight', () => {
     const still = marksOf('free', 0, ahead, ahead);
     expect(still.goes).toBeUndefined();
     expect(still.points!.distanceTo(marksOf('free', 160, ahead, ahead).points!)).toBeLessThan(1);
+  });
+});
+
+describe('the jets of a dodge and of the reverse thruster', () => {
+  /** Streaks drawn in the last of so many frames at 60 a second, after a kick to the right in the first. */
+  const flown = (frames: number, reverse?: number, kick = 112) => {
+    const streaks: { at: Vector3; half: Vector3 }[] = [];
+    const add: Sparks['add'] = (kind, x, y, z, _size, _color, _gain, _age, _seed, sx, sy, sz) => {
+      if (kind === Spark.Streak)
+        streaks.push({ at: new Vector3(x, y, z), half: new Vector3(sx, sy, sz) });
+    };
+    const fx = new FlightFx({ add } as Sparks, 1);
+    const bare = { ...momentum.makeLeg(3), rocks: [], wisps: [], orbs: [] };
+    const s = Object.assign(momentum.createFlight(bare, 0.8), { reverse });
+    const pose = interpolateFlight(s, s, 1, createFlightPose());
+    pose.velocity.set(0, 0, -160);
+    fx.draw(bare, s, pose, 0, 1 / 60, false);
+    if (kick > 0) {
+      pose.velocity.x = kick;
+      fx.handle([{ type: 'dodge', x: kick, y: 0, z: 0 } as momentum.FlightEvent], pose);
+    }
+    for (let i = 0; i < frames; i++) {
+      streaks.length = 0;
+      pose.position.addScaledVector(pose.velocity, 1 / 60);
+      fx.draw(bare, s, pose, i / 60, 1 / 60, false);
+    }
+    return { streaks, ship: pose.position };
+  };
+
+  it('burst for a fifth of a second on the side that the ship leaves', () => {
+    const { streaks, ship } = flown(3);
+    const jets = streaks.filter((k) => k.at.x < ship.x - 2.5);
+    expect(jets.length).toBeGreaterThanOrEqual(10);
+    expect(flown(15).streaks).toHaveLength(2);
+  });
+
+  it('leave a line as long as the step for half a second', () => {
+    const { streaks, ship } = flown(24);
+    const [line] = streaks;
+    expect(2 * line!.half.length()).toBeCloseTo((112 * 24) / 60, 3);
+    expect(line!.at.clone().add(line!.half).distanceTo(ship)).toBeCloseTo(0, 6);
+    expect(Math.abs(line!.half.z)).toBeCloseTo(0, 6);
+    expect(flown(33).streaks).toHaveLength(0);
+  });
+
+  it('push back from the nose only while the thruster is held', () => {
+    expect(flown(20, undefined, 0).streaks).toHaveLength(0);
+    const { streaks, ship } = flown(20, 1, 0);
+    expect(streaks).toHaveLength(4);
+    for (const { at, half } of streaks) {
+      expect(at.z).toBeLessThan(ship.z - 3);
+      expect(half.z).toBeLessThan(0);
+    }
+    expect(streaks[0]!.at.x).toBeCloseTo(-streaks[2]!.at.x, 6);
   });
 });
 

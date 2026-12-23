@@ -56,6 +56,23 @@ export default [
     after: { type: 'dodge', seconds: 0.08 },
     hands: (t) => ({ dodge: t > 1, yaw: tap(t, 1, 1.1), pitch: 0.3 * tap(t, 1, 1.1) }),
   }),
+  // The line that the step leaves, when the jets are out.
+  flight('dodge-step', {
+    after: { type: 'dodge', seconds: 0.27 },
+    hands: (t) => ({ dodge: t > 1, yaw: tap(t, 1, 1.1) }),
+  }),
+  // The reverse thruster, from behind and from ahead of the ship.
+  ...(
+    [
+      [0, 0],
+      [0.6, 0.8],
+    ] as [number, number][]
+  ).map((look, i) =>
+    flight(`reverse-${i}`, {
+      ...{ leg: empty, seconds: 1.4, look },
+      pose: (s) => Object.assign(s, { reverse: 1 }),
+    }),
+  ),
   // Turning while the engine burns bends the trail.
   flight('trail', { seconds: 1.7, hands: (t) => ({ yaw: 0.35 * tap(t, 0.8, 1.7), thrust: true }) }),
   // Rolled over: the belly shows its ring.
