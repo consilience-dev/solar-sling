@@ -18,6 +18,8 @@ export interface GameAudio extends AudioApi {
    */
   setParams(p: FlightParams): void;
   playUi(name: UiSound): void;
+  /** A lamp passed on the way into a ring: `step` 0 is the farthest out, `side` -1 left to 1 right. */
+  playLamp(step: number, side: number): void;
   /** Stage-end sting: 1 bronze, 2 silver, 3 gold. 0 is silent. */
   playMedal(medal: Medal): void;
   /** Region the ship is in; picks the key and mood of the music from the next bar. */
@@ -85,6 +87,9 @@ export function createAudio(): GameAudio {
     },
     playUi(name) {
       if (ctx?.state === 'running') engine?.playUi(name);
+    },
+    playLamp(step, side) {
+      if (ctx?.state === 'running') engine?.playLamp(step, side);
     },
     playMedal(medal) {
       if (ctx?.state === 'running') engine?.playMedal(medal);

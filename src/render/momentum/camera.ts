@@ -1,8 +1,10 @@
 import { type PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { FlightPose } from './pose';
 
-/** `ring` looks at the locked ring, like Rocket League's ball cam. `free` looks where the ship is going. */
+/** `ring` looks at the locked ring, like Rocket League's ball cam. `free` looks along the ship. */
 export type CameraMode = 'ring' | 'free';
+/** Where the free camera looks: along the ship's nose, or along its way. */
+export type FreeLooks = 'nose' | 'travel';
 
 /** The camera's values under Rocket League's names and in its units, so that hands bring their own. */
 export interface CameraValues {
@@ -60,6 +62,8 @@ const TUNING = {
     nose: 30,
     course: 90,
   },
+  /** Along the nose the view follows over about this long, s, and may turn faster, rad/s. */
+  nose: { seconds: 0.25, swing: Math.PI },
   /** Nearer to the ring than the first distance the camera looks along the course, beyond the second at the ring, cu. */
   through: [100, 300],
   /** The view turns no faster than this, rad/s, and starts and stops this softly, rad/s². */
@@ -76,6 +80,8 @@ const TUNING = {
     /** With the roof this close to the line of sight there is no up to take from it: sine of 15 degrees. */
     least: 0.26,
   },
+  /** The axis of the galaxy's disc in the world, and how fast its band comes level, 1/s. */
+  galaxy: { axis: new Vector3(0, 1, 0), settle: 8 },
   look: {
     /** Radians per second for each point of swivel speed, and how it slows down at the end, 1/s. */
     perPoint: 0.7,
@@ -89,30 +95,39 @@ const TUNING = {
 
 const approach = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 const clamp = (x: number, most: number) => Math.min(most, Math.max(-most, x));
-/** How the view's up follows the ship's roof: once the ship is steady, at every moment, or not at all. */
-export type RoofRule = 'gently' | 'always' | 'never';
+/**
+ * What the view's up follows: the disc of the galaxy, so that its band lies level, on either face, or the ship's roof, once the ship is
+ * steady or at every moment, or nothing.
+ */
+export type UpRule = 'galaxy' | 'gently' | 'always' | 'never';
 
 const smooth = (x: number) => x * x * (3 - 2 * x);
 const axis = new Vector3();
 const flat = new Vector3();
+const face = new Vector3();
 
 /** Turns unit vector `v` toward `goal` by a share of the angle between them. Straight back goes round `up`. */
 function toward(v: Vector3, goal: Vector3, share: number, up: Vector3): Vector3 {
   axis.crossVectors(v, goal);
   if (axis.lengthSq() < 1e-10) {
     if (v.dot(goal) > 0) return v;
-    axis.copy(up);
+    // The part of `up` that is square to `v`, or any way round where there is none.
+    axis.copy(up).addScaledVector(v, -up.dot(v));
+    if (axis.lengthSq() < 1e-6) axis.set(v.y, v.z, v.x).cross(v);
   }
   return v.applyAxisAngle(axis.normalize(), v.angleTo(goal) * share).normalize();
 }
 
 /**
  * The chase camera. Space has no up, so the camera carries one of its own from frame to frame, and no direction is
- * special to it. That up follows the roof of the ship by the `roof` rule.
+ * special to it. That up follows the roof of the ship or the disc of the
+ * galaxy, by the `roof` rule.
  */
 export class FlightCamera {
   values: CameraValues = { ...CAMERA_VALUES };
-  roof: RoofRule = 'gently';
+  /** The rule of each camera. */
+  readonly roof: Record<CameraMode, UpRule> = { ring: 'galaxy', free: 'galaxy' };
+  freeLooks: FreeLooks = 'nose';
   private view: CameraMode = 'ring';
   /** The ship's speed as the picture shows it: slow to follow, so that no push is seen in it. */
   private pace = 0;
@@ -195,7 +210,7 @@ export class FlightCamera {
     const speed = pose.velocity.length();
     this.pace += (speed - this.pace) * (this.started ? approach(back.rate, dt) : 1);
     this.aim(pose, target, dt);
-    this.followRoof(pose, dt);
+    this.settleUp(pose, dt);
     this.swivel(dt);
     this.kick *= 1 - approach(TUNING.kick.decay, dt);
     this.shake *= 1 - approach(TUNING.shake.decay, dt);
@@ -232,16 +247,20 @@ export class FlightCamera {
     camera.updateMatrixWorld();
   }
 
-  /** Turns the sight toward the ring or the course of the ship, and carries the up along. */
+  /** Turns the sight toward the ring, or along the nose or the course of the ship, and carries the up along. */
   private aim(pose: FlightPose, target: Vector3, dt: number): void {
     const { sight, top, goal, from, course, way, turn } = this;
-    const { free, swing, soft, through } = TUNING;
+    const { free, nose, soft, through } = TUNING;
+    // The gravity drive has no nose to look along.
+    const onNose = this.view === 'free' && this.freeLooks === 'nose' && !pose.gravity;
+    const swing = onNose ? nose.swing : TUNING.swing;
     // A slow ship is about to turn round, so the view turns with its nose.
     const speed = pose.velocity.length();
     const share = Math.min(1, Math.max(0, (speed - free.nose) / (free.course - free.nose)));
     way.copy(pose.nose);
-    if (share > 0) toward(way, goal.copy(pose.velocity).normalize(), share, top);
-    toward(course, way, this.started ? approach(1 / free.seconds, dt) : 1, top);
+    if (share > 0 && !onNose) toward(way, goal.copy(pose.velocity).normalize(), share, top);
+    const seconds = onNose ? nose.seconds : free.seconds;
+    toward(course, way, this.started ? approach(1 / seconds, dt) : 1, top);
     goal.copy(course);
     if (this.view === 'ring') {
       // Close to a ring its middle is no place to look at: the view goes through it, along the course.
@@ -256,8 +275,9 @@ export class FlightCamera {
       sight.copy(goal);
       this.lastNose.copy(pose.nose);
       this.lastRoof.copy(pose.up);
-      // Square to the sight and as near the roof as can be.
-      top.copy(pose.up).addScaledVector(sight, -pose.up.dot(sight));
+      // Square to the sight and as near what it follows as can be.
+      const follows = this.upOf(pose, pose.up);
+      top.copy(follows).addScaledVector(sight, -follows.dot(sight));
       if (top.length() < TUNING.roof.least) top.crossVectors(pose.nose, sight).cross(sight);
       if (top.length() < 1e-3) top.set(0, 1, 0).addScaledVector(sight, -sight.y);
       top.normalize();
@@ -279,10 +299,20 @@ export class FlightCamera {
     top.addScaledVector(sight, -top.dot(sight)).normalize();
   }
 
-  /** Lets the view's up settle on the ship's roof. */
-  private followRoof(pose: FlightPose, dt: number): void {
+  /**
+   * What the up of this camera follows, in world axes. The galaxy's disc has two faces, and the one nearer to `near`
+   * counts: a loop over the top goes on upside down instead of rolling the view half round.
+   */
+  private upOf(pose: FlightPose, near: Vector3): Vector3 {
+    if (this.roof[this.view] !== 'galaxy') return pose.up;
+    face.copy(TUNING.galaxy.axis);
+    return near.dot(face) < 0 ? face.negate() : face;
+  }
+
+  /** Lets the view's up settle on what it follows. */
+  private settleUp(pose: FlightPose, dt: number): void {
     const { sight, top, lastNose, lastRoof } = this;
-    const { roof, swing } = TUNING;
+    const { roof, swing, galaxy } = TUNING;
     if (dt <= 0) return;
     const turning = Math.max(pose.nose.angleTo(lastNose), pose.up.angleTo(lastRoof)) / dt;
     lastNose.copy(pose.nose);
@@ -290,15 +320,25 @@ export class FlightCamera {
     const isBusy = turning > roof.steady;
     this.steady +=
       ((isBusy ? 0 : 1) - this.steady) * approach(isBusy ? roof.busyRate : roof.steadyRate, dt);
-    if (this.roof === 'never') return;
-    flat.copy(pose.up).addScaledVector(sight, -pose.up.dot(sight));
+    const rule = this.roof[this.view];
+    if (rule === 'never') return;
+    const follows = this.upOf(pose, top);
+    flat.copy(follows).addScaledVector(sight, -follows.dot(sight));
     if (flat.length() < roof.least) return;
     flat.normalize();
     const angle = Math.atan2(axis.crossVectors(top, flat).dot(sight), top.dot(flat));
-    const most = swing * this.steady * dt;
-    const step =
-      this.roof === 'always' ? angle : clamp(angle * approach(roof.settle, dt) * this.steady, most);
-    top.applyAxisAngle(sight, step).normalize();
+    let share = approach(roof.settle, dt) * this.steady;
+    let most = swing * this.steady * dt;
+    if (rule === 'galaxy') {
+      // The ship may roll as it likes: the horizon has nothing to do with it.
+      share = approach(galaxy.settle, dt);
+      most = swing * dt;
+    } else if (rule === 'always') {
+      // Bolted, but on a change of camera it gets there with the swing and not in one jump.
+      share = this.turned < 1 ? smooth(this.turned) : 1;
+      most = Math.PI;
+    }
+    top.applyAxisAngle(sight, clamp(angle * share, most)).normalize();
   }
 
   /** The right stick: sideways looks left and right, back looks behind, forward tilts the view up. */

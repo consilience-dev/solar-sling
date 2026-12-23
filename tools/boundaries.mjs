@@ -19,27 +19,57 @@ const RULES = {
   app: { any: true },
 };
 
-/**
- * The racing game imports nothing from the earlier game, which is kept but hidden (FB4 section 2). Paths are
- * prefixes. `sim/index` is let through until the race imports its own folders by name.
- */
-const RACE = ['app/proto/', 'gen/momentum/', 'render/momentum/', 'sim/ghosts/', 'sim/momentum/'];
-const EARLIER_GAME = [
-  ...['bots/', 'content/', 'gen/galaxy/', 'gen/leg/', 'gen/systems/', 'render/transit/'],
-  ...['render/transitions/', 'sim/cruise/', 'sim/run/', 'sim/transit/'],
-  ...[
-    'app/boot/',
-    'app/game/',
-    'app/hud/',
-    'app/meta/',
-    'app/modes/',
-    'app/rules/',
-    'app/tutorial/',
-  ],
+/** The racing game's own folders. */
+const RACE = [
+  ...['app/proto/', 'gen/momentum/', 'render/momentum/'],
+  ...['sim/flight/', 'sim/ghosts/', 'sim/map/', 'sim/modes/', 'sim/momentum/'],
 ];
-const within = (path, places) => places.some((p) => `${path}/`.startsWith(p));
+/**
+ * All that the race may import, so that it needs nothing of the earlier game, which is kept but hidden
+ * (FB4 section 2). A name that ends in / is a whole folder. `sim` goes once the race imports its folders by name.
+ */
+const RACE_MAY_IMPORT = [
+  ...RACE,
+  ...['app/controls/', 'audio/', 'contracts/', 'core/', 'sim', 'sim/index', 'ui/fonts'],
+  ...['render/core/', 'render/cruise/', 'render/relativity/', 'render/ship/', 'render/shots/types'],
+];
+const within = (path, places) =>
+  places.some((p) => (p.endsWith('/') ? `${path}/`.startsWith(p) : path === p));
 
 const DMATH = 'core/dmath.ts';
+
+/**
+ * The three layers of the flight, inside any folder: a ship, a map and what it does to a ship, and the modes that
+ * give a flight its goal. Each knows only those before it, by their `index`, and none leans on this game.
+ */
+const LAYERS = ['flight', 'map', 'modes'];
+const LAYER_BANS = ['contracts', 'gen', 'content'];
+/** Files of core that import nothing themselves, all that `sim/flight` may take from there. */
+const CORE_LEAVES = ['core/dmath', 'core/lorentz'];
+
+function layerProblem(file, target) {
+  const [folder, name] = file.split('/');
+  const layer = LAYERS.indexOf(name);
+  if (layer < 0 || target === undefined) return null;
+  const [toFolder, toName] = target.split('/');
+  if (LAYER_BANS.includes(toFolder)) return `${folder}/${name} may not lean on ${toFolder}`;
+  if (
+    folder === 'sim' &&
+    name === 'flight' &&
+    toFolder === 'core' &&
+    !CORE_LEAVES.includes(target)
+  ) {
+    return `sim/flight may only import ${CORE_LEAVES.join(' and ')} from core`;
+  }
+  const toLayer = LAYERS.indexOf(toName);
+  if (toFolder === folder && folder === 'sim' && toLayer < 0) {
+    return `sim/${name} may only import the layers before it`;
+  }
+  if (toLayer > layer) return `${name} may not import ${toName}`;
+  const isDoor = target === `${toFolder}/${toName}` || target === `${toFolder}/${toName}/index`;
+  if (toLayer >= 0 && toLayer < layer && !isDoor) return `use the index of ${toFolder}/${toName}`;
+  return null;
+}
 
 /** Host, clock and entropy globals. Any use counts, including aliasing and destructuring. */
 const BANNED_GLOBALS = [
@@ -219,9 +249,11 @@ export function checkSource(file, src) {
           to === folder ||
           (to !== undefined && rule.folders.includes(to)) ||
           (target !== undefined && rule.files?.includes(target));
+        const layered = ok ? layerProblem(file, target) : null;
         if (!ok) add(line, `${folder} may not import '${raw}'`);
-        else if (inRace && target !== undefined && within(target, EARLIER_GAME))
-          add(line, `the race may not import '${raw}' from the earlier game`);
+        else if (layered) add(line, `${layered} ('${raw}')`);
+        else if (inRace && target !== undefined && !within(target, RACE_MAY_IMPORT))
+          add(line, `the race may not import '${raw}'`);
       } else {
         const ok =
           rule.any ||

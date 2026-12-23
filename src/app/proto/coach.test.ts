@@ -1,38 +1,71 @@
 import { describe, expect, it } from 'vitest';
-import { Coach } from './coach';
+import { Coach, Drills } from './coach';
 
-describe('dodge hints', () => {
-  it('prompts while the ring is up, for the first three rocks only', () => {
+const rock = (coach: Coach, isRinged: boolean, isReady = true, dt = 0.1) =>
+  coach.prompt(isRinged, false, isReady, dt);
+
+describe('prompts', () => {
+  it('come while a rock has its ring, for the first three rocks only', () => {
     const coach = new Coach();
     const seen = Array.from({ length: 5 }, () => {
-      const up = [coach.rock(true, true, 0.1), coach.rock(true, true, 0.1)];
-      expect(coach.rock(false, true, 1)).toBe(false);
-      return up;
+      const up = [rock(coach, true), rock(coach, true)];
+      expect(rock(coach, false, true, 1)).toBe(null);
+      return up[0] === 'dodge' && up[1] === 'dodge';
     });
-    expect(seen.map(([first, second]) => first && second)).toEqual([
-      true,
-      true,
-      true,
-      false,
-      false,
-    ]);
+    expect(seen).toEqual([true, true, true, false, false]);
     expect(coach.shown).toBe(3);
   });
 
-  it('takes a ring that flickers for one rock, and stops when the dodge is used', () => {
+  it('take a ring that flickers for one rock, and stop when the dodge is used', () => {
     const coach = new Coach();
-    coach.rock(true, true, 0.1);
-    expect(coach.rock(false, true, 0.1)).toBe(true);
-    coach.rock(true, true, 0.1);
+    rock(coach, true);
+    expect(rock(coach, false)).toBe('dodge');
+    rock(coach, true);
     expect(coach.shown).toBe(1);
-    expect(coach.rock(true, false, 0.1)).toBe(false);
+    expect(rock(coach, true, false)).toBe(null);
   });
 
-  it('explains three skims, and counts the hints of each flight', () => {
+  it('name the stall when the engine alone is too late, but a rock comes first', () => {
     const coach = new Coach();
-    expect([1, 2, 3, 4].map(() => coach.skim())).toEqual([true, true, true, false]);
-    expect(coach.shown).toBe(3);
+    expect(coach.prompt(false, true, true, 0.1)).toBe('stall');
+    expect(coach.prompt(true, true, true, 0.1)).toBe('dodge');
+  });
+
+  it('are gone for a move that the player has done twice, and only for that one', () => {
+    const coach = new Coach();
+    coach.saw({ type: 'stall' });
+    coach.saw({ type: 'stall' });
+    expect(coach.prompt(false, true, true, 0.1)).toBe(null);
+    expect(coach.prompt(true, false, true, 0.1)).toBe('dodge');
+  });
+
+  it('explain each thing three times, and count the hints of each flight', () => {
+    const coach = new Coach();
+    expect([1, 2, 3, 4].map(() => coach.explain('skim'))).toEqual([true, true, true, false]);
+    expect(coach.explain('mist')).toBe(true);
+    expect(coach.shown).toBe(4);
     coach.newFlight();
     expect(coach.shown).toBe(0);
+  });
+});
+
+describe('drills', () => {
+  it('count a stall that took what it can from a ship too fast to be stopped by one', () => {
+    const drills = new Drills();
+    drills.see([{ type: 'stall' }], 280, true);
+    expect(drills.see([], 180, true)).toBe(false);
+    expect(drills.see([], 80, true)).toBe(true);
+  });
+
+  it('are ticked by doing them, each once, in any order', () => {
+    const drills = new Drills();
+    expect(drills.see([{ type: 'stall' }], 160, true)).toBe(false);
+    expect(drills.see([], 10, false)).toBe(false);
+    expect(drills.see([{ type: 'dodge', removed: 0 }], 160, false)).toBe(false);
+    expect(drills.see([{ type: 'skim' }], 160, false)).toBe(true);
+    expect(drills.see([], 12, true)).toBe(true);
+    expect(drills.see([{ type: 'dodge', removed: 60 }], 160, false)).toBe(true);
+    expect(drills.done).toEqual({ stop: true, slide: true, skim: true });
+    expect(drills.see([{ type: 'skim' }], 12, true)).toBe(false);
   });
 });

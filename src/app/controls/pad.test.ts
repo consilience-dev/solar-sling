@@ -76,11 +76,19 @@ describe('buttons', () => {
     expect(held({ down: [2] }, 'free')).toMatchObject({ roll: -1 });
   });
 
+  it('thrusts as far as the trigger is pulled, but for a little slack at the start', () => {
+    const at = (trigger: number) => held({ trigger }).thrust;
+    expect([at(0), at(0.04)]).toEqual([0, 0]);
+    expect(at(0.1)).toBeGreaterThan(0);
+    expect(at(0.1)).toBeLessThan(0.1);
+    expect(at(0.525)).toBeCloseTo(0.5);
+    expect(at(1)).toBe(1);
+    expect(held({ trigger: 0.3, down: [1] }).thrust).toBe(1);
+  });
+
   it('thrust on the right trigger or B, boost on the left trigger, dodge on A', () => {
-    expect(held({ trigger: 0.8 })).toMatchObject({ thrust: true });
-    expect(held({ trigger: 0.1 })).toMatchObject({ thrust: false });
-    expect(held({ down: [1] })).toMatchObject({ thrust: true, boost: false });
-    expect(held({ down: [6, 0] })).toMatchObject({ thrust: false, boost: true, dodge: true });
+    expect(held({ down: [1] })).toMatchObject({ thrust: 1, boost: false });
+    expect(held({ down: [6, 0] })).toMatchObject({ thrust: 0, boost: true, dodge: true });
   });
 });
 
@@ -108,7 +116,7 @@ describe('controller', () => {
     read(reader, pad({}));
     read(reader, pad({ down: [0, 1] }));
     reader.spendCommands();
-    expect(read(reader, pad({ down: [0, 1] })).out).toMatchObject({ dodge: false, thrust: true });
+    expect(read(reader, pad({ down: [0, 1] })).out).toMatchObject({ dodge: false, thrust: 1 });
     read(reader, pad({ down: [1] }));
     expect(read(reader, pad({ down: [0, 1] })).out).toMatchObject({ dodge: true });
   });

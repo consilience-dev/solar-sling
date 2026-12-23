@@ -1,5 +1,5 @@
 import type { FrameInfo } from '@/contracts';
-import type { CameraMode, CameraValues, RoofRule } from '@/render/momentum/camera';
+import type { CameraMode, CameraValues, FreeLooks, UpRule } from '@/render/momentum/camera';
 import type { momentum } from '@/sim';
 import type { Picture } from './tune';
 
@@ -32,7 +32,8 @@ export interface FlightView {
   /** The right stick, right and pulled back positive. */
   look(x: number, y: number): void;
   setCameraValues(values: Readonly<CameraValues>): void;
-  setRoofRule(rule: RoofRule): void;
+  setRoofRules(rules: Readonly<Record<CameraMode, UpRule>>): void;
+  setFreeLooks(looks: FreeLooks): void;
   setEdgeRush(on: boolean): void;
   setPicture(picture: Picture): void;
   /** The camera's right and up in leg axes, so that the held direction can follow what is seen. */
@@ -42,6 +43,10 @@ export interface FlightView {
   rockAhead(): boolean;
   /** Pairs of buoys passed on the way into a ring, counted since the course was built. */
   buoysPassed(): number;
+  /** Which side of the picture the ring of those buoys is on, -1 left to 1 right. */
+  buoySide(): number;
+  /** Which pair was passed last: 0 is the farthest from its ring. */
+  buoyStep(): number;
   /** The marker of the ship's drift warns, or not. */
   setDriftWarning(on: boolean): void;
   resize(): void;

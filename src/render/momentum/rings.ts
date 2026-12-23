@@ -1,10 +1,16 @@
-import { Vector3 } from 'three';
+import { Color, Vector3 } from 'three';
 import type { momentum } from '@/sim';
+import { GAME_COLORS } from '../core/palettes';
 
 type Ring = momentum.FlightGate & {
   /** Which way it faces. Rings without one face along the leg. */
   normal?: momentum.Dir;
 };
+
+/** Rings of the course are green. A bonus ring is violet, so that it cannot be taken for the next one. */
+export const colorOf = (ring: momentum.FlightGate): Color =>
+  ring.isBonus ? BONUS : GAME_COLORS.gain;
+const BONUS = new Color('#c48bff');
 
 /** The lock on the destination. Other locks are the index of a ring. */
 export const DESTINATION = -1;
@@ -16,9 +22,9 @@ export const isFree = (leg: momentum.FlightLeg): boolean => leg.gates.length ===
 export const ringAt = (leg: momentum.FlightLeg, lock: number): Ring =>
   leg.gates[lock] ?? leg.destination;
 
-/** The first ring in the order of the course that is still to be taken, or the destination. */
+/** The first ring in the order of the course that is still to be taken, or the destination. Bonus rings are extra. */
 export const firstRing = (leg: momentum.FlightLeg, s: momentum.FlightState): number =>
-  leg.gates.findIndex((_, i) => !s.gateTaken[i]);
+  leg.gates.findIndex((g, i) => !g.isBonus && !s.gateTaken[i]);
 
 /** Middle and facing of a ring in world axes. */
 export function placeOf(ring: Ring, middle: Vector3, normal: Vector3): void {
