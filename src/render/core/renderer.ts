@@ -205,8 +205,8 @@ class SceneRenderer implements GameRenderer {
       context.renderer.setSize(width, height, false);
     chain.setSize(css.width * worldDpr, css.height * worldDpr, width, height);
     const aspect = css.width / Math.max(1, css.height);
-    this.transitView?.resize?.(aspect);
-    this.cruiseView?.resize?.(aspect);
+    this.transitView?.resize?.(aspect, height);
+    this.cruiseView?.resize?.(aspect, height);
   }
 
   private trackTime(ms: number): void {

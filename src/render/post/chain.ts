@@ -18,6 +18,7 @@ import { FullscreenPass } from './fullscreen';
 import fxaa from './fxaa.glsl?raw';
 import output from './output.glsl?raw';
 import type { PostFilter, PostFilterFactory, PostParams } from './params';
+import safeSample from './safe-sample.glsl?raw';
 
 const TUNING = {
   bloom: { threshold: 1, knee: 0.5, maximum: 64, scatter: 0.82 },
@@ -75,6 +76,7 @@ export class PostChain {
   constructor(private readonly ctx: RenderContext) {
     const { glsl, shared, quality } = ctx;
     ctx.registerChunk('agx', agx);
+    ctx.registerChunk('safe-sample', safeSample);
     this.tier = TIERS[quality.tier];
     this.hdr = hdrTarget(this.tier.msaaSamples, true);
     this.bloom = new BloomChain(glsl, { ...TUNING.bloom, mips: this.tier.bloomMips });
