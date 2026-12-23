@@ -1,14 +1,16 @@
 import { Color, PerspectiveCamera, Scene, Vector3 } from 'three';
-import type { CruiseState, FrameInfo, LegSpec, TransitState } from '@/contracts';
+import type { CruiseState, FrameInfo, LegSpec } from '@/contracts';
 import { createBodyView } from '../bodies/registry';
 import { pickTier } from '../core/gpuInfo';
 import { defaultQuality } from '../core/quality';
 import { createRenderer } from '../core/renderer';
+import { launch } from '../transit/shots/flights';
 import { SAMPLE_SYSTEM, SAMPLE_VISUALS, sampleBody } from './debugSpecs';
 import { backgroundPlate } from './plate';
 import type { ShotContext, ShotDef } from './types';
 
 const FRAME: FrameInfo = { alpha: 1, dt: 1 / 60, time: 0 };
+const SAMPLE_START = { x: -34, y: -48, w: 0.5, bearing: 0, t: 3 };
 
 /** star, planet, neutron star / black hole, asteroid, station, lit from the upper left. */
 const placeholders: ShotDef = {
@@ -50,7 +52,7 @@ async function gameRenderer({ canvas, renderer, width, height }: ShotContext) {
 const once = (target: EventTarget, type: string) =>
   new Promise<void>((resolve) => target.addEventListener(type, () => resolve(), { once: true }));
 
-/** The GameRenderer with its built-in Transit view, drawn again after losing and restoring the GPU context. */
+/** The GameRenderer with the registered Transit view, drawn again after losing and restoring the GPU context. */
 const debugTransit: ShotDef = {
   id: 'core-debug-transit',
   expect: { minLuma: 0.01, maxLuma: 0.4, minCoverage: 0.9, maxClipped: 0.1 },
@@ -58,8 +60,7 @@ const debugTransit: ShotDef = {
     const game = await gameRenderer(shot);
     game.setMode('transit');
     await game.transit.load(SAMPLE_SYSTEM);
-    // The debug view reads only the ship position and the time.
-    const state = { t: 3, x: -34, y: -48 } as TransitState;
+    const state = launch(SAMPLE_SYSTEM, SAMPLE_START);
     const draw = () => {
       game.transit.update(state, state, FRAME, [], null, new Float32Array(0), 0);
       game.render(FRAME);
@@ -115,7 +116,7 @@ const lowTier: ShotDef = {
     game.setMode('transit');
     await game.transit.load(SAMPLE_SYSTEM);
     game.setQuality(defaultQuality('low'));
-    const state = { t: 3, x: -34, y: -48 } as TransitState;
+    const state = launch(SAMPLE_SYSTEM, SAMPLE_START);
     game.transit.update(state, state, FRAME, [], null, new Float32Array(0), 0);
     game.render(FRAME);
     const { resolutionScale } = game.stats();
