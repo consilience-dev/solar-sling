@@ -38,6 +38,8 @@ export function applyLifeline(
   balance: BalanceConfig,
   aceGainOf: AceGainOf,
 ): LifelineResult {
+  // Nobody can starve while hunger is off.
+  if (run.stats.hungerMul === 0) return NONE;
   const here = map.nodes[run.nodeId]!;
   const routes = outEdges(map, here.id);
   const reachable = routes.map((edge) => map.nodes[edge.to]!);
