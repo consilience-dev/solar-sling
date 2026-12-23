@@ -99,6 +99,10 @@ export interface TransitState {
   /** Sum of rapidity gained through slings and boosts (not net of losses). */
   dwGained: number;
   collected: Record<ResourceKind, number>;
+  /** Tether releases graded 'perfect' this stage. */
+  perfects: number;
+  /** Number of pickups collected this stage (count, not amount). */
+  pickupCount: number;
 
   outcome: TransitOutcome | null;
   /** Bearing at exit (valid when outcome = 'exited'). */
@@ -143,6 +147,8 @@ export interface TransitResult {
   bestSling: number;
   dwGained: number;
   collected: Record<ResourceKind, number>;
+  perfects: number;
+  pickupCount: number;
 }
 
 /** Exported by src/sim/transit/index.ts (item T1). */

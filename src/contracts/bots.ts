@@ -20,9 +20,13 @@ export interface PlannedSling {
   engageTick: number;
   /** Tick at which to release. */
   releaseTick: number;
+  /** Fire a boost charge during this sling (the solver's README defines the tick). Optional. */
+  boost?: boolean;
 }
 export interface TransitPlan {
   lane: number;
+  /** Optional opening steering correction before the first sling: hold `steer` (-1..1) for `ticks` ticks from entry. */
+  lead?: { steer: number; ticks: number };
   slings: PlannedSling[];
   /** Predicted results when executed exactly. */
   wOut: number;
@@ -41,11 +45,13 @@ export interface Certificate {
   version: number;
   /** Entry rapidity the certificate was computed for. */
   wIn: number;
-  /** Best plan found with zero damage and an exit bearing within reach of an onward edge. */
+  /** Best plan found with zero damage and an exit bearing within reach of an onward edge, within par.aceMaxSwings and par.aceMaxSeconds, from the default lane. */
   ace: TransitPlan | null;
-  /** Best plan that still succeeds with +-jitter timing error on every press and release. */
+  /** The simple strategy's nominal plan: at most par.simpleMaxSwings swings, re-aimed after each swing, that still succeeds with +-jitter timing error (07-economy §5). */
   simple: TransitPlan | null;
   simpleJitterMs: number;
+  /** Worst-case gain of the simple strategy over the jitter corners tested. Optional. */
+  simpleWorstDw?: number;
   /** Lanes from which holding no input at all crosses the system without damage. */
   passThroughLanes: number[];
   /** Search effort spent (simulated ticks). */
