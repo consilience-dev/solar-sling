@@ -170,6 +170,17 @@ describe('layChains', () => {
     expect(laid).toBeGreaterThan(17);
   });
 
+  it('moves the centre lane and its gate as far beside the middle as asked', () => {
+    for (let seed = 0; seed < 10; seed++) {
+      const d = draft(seed, 470);
+      const chains = castChains(d, makeRng(seed), { least, cast, beside: 55 })!;
+      expect(d.centreLane).toBe(-55 * d.dir);
+      const gate = chains.gates[1]!;
+      const { a, angle, ring } = peg(d, chains, gate.id, chains.times.get(gate.id)!);
+      expect(Math.abs(a * Math.cos(d.dir * angle) - d.centreLane!)).toBeLessThan(ring);
+    }
+  });
+
   it('adds nothing when there is no room', () => {
     const d = draft(1, 480);
     const rng = makeRng(1);

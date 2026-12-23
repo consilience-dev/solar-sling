@@ -43,6 +43,11 @@ export interface ChainOptions {
   /** Bodies wanted besides the three gates. */
   outer?: Range;
   inner?: Range;
+  /**
+   * How far beside the middle the centre lane and its gate run, su. By default just outside the heat of
+   * what is there. Give more where gravity bends the path.
+   */
+  beside?: number;
   /** Largest turn of the first link inward, rad. Only for bands that leave no gentler way in. */
   firstOff?: number;
   /** Leaves out the gate of the first lane, which no chain starts from. */
@@ -142,8 +147,7 @@ function besideCentre(d: Draft): number {
 }
 
 /** Moves the centre lane beside the star, so that a ship that does nothing misses it. layChains calls it. */
-export function passBeside(d: Draft): void {
-  const beside = besideCentre(d);
+export function passBeside(d: Draft, beside = besideCentre(d)): void {
   if (beside > 0) d.centreLane = -d.dir * beside;
 }
 
@@ -252,7 +256,7 @@ export function layChains(d: Draft, rng: Rng, o: ChainOptions): Chains | null {
   const speed = C_SU * tanh(parEntryW(d.p));
   const rim = d.radius - TABLES.stage.rimMargin;
   const bands = o.bands ?? [[o.least, rim] as Range];
-  passBeside(d);
+  passBeside(d, o.beside);
   const first = o.firstOff ?? T.maxOff;
   const room = T.mostBodies - d.bodies.filter((b) => b.anchor).length;
   const offered = chainGain(d.bodies.filter((b) => b.anchor)) / gainUnit(d.p);
