@@ -2,6 +2,8 @@
  * A black hole or neutron star feeding on a companion star. The compact object races round its orbit and
  * spins the same way, so a swing with the spin that lets go along the orbit collects both gains. Two jets
  * are the express lane: a full ride is worth more than half a par gain and nearly overheats the hull.
+ * Two chains of small bodies lead round the pair. The outer one is calm. The inner one runs down to the
+ * edge of the pair's reach, through the jets.
  *
  * From the centre lane, pass the compact object on the right (east) to gain when the system turns
  * counter-clockwise, on the left when it turns clockwise. The other side brakes.
@@ -10,25 +12,24 @@ import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
 import { lerp, makeRng, PI, sin, TAU } from '@/core';
+import { type Cast, castChains, chainPickups } from './cast';
+import { chainGain } from './chains';
 import {
   addBody,
   addPair,
   aimBody,
   aimPair,
-  anchorFor,
   circular,
   createDraft,
   type Draft,
   finish,
   gainTarget,
-  isGiant,
   keplerBeta,
   type LooseBody,
   makeCompact,
   makePlanet,
   makeStar,
   parTime,
-  placeOrbits,
   planetName,
   sizeToPar,
   starName,
@@ -37,23 +38,19 @@ import {
 import {
   between,
   capSpeed,
-  corewardLine,
   laneOffset,
   meetInLanes,
   parBeta,
-  pickDir,
-  pieces,
-  shiftToLane,
+  plainRun,
   spinCoupling,
   stock,
-  topUp,
-  withOpenPort,
 } from './kit-g5';
-import { lootBudget } from './pickups';
+import { lootBudget, sprinklePickups } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
-  radius: [540, 640] as const,
+  radius: [560, 620] as const,
+  tries: 6,
   holeChance: 0.7,
   horizon: [4, 5.2] as const,
   holeSpin: [0.7, 0.98] as const,
@@ -72,28 +69,28 @@ const TUNING = {
   /** Clear space between the two anchor rings. */
   gap: 5,
   /** The compact object's distance from the centre as a share of the separation. */
-  compactShare: [0.55, 0.74] as const,
+  compactShare: [0.55, 0.7] as const,
   relBeta: 0.4,
   compactMaxBeta: 0.4,
   /** Half a turn at `spinAt` (horizon radii, or su for a neutron star) is worth this much of the par gain. */
   spinGain: 0.35,
   spinAt: { hole: 2.4, neutron: 11 },
   decayRate: 1,
-  /** At least one, so that ships in the outer lanes have something to catch. */
-  planets: [1, 2] as const,
-  /**
-   * How far outside the outer lanes their planet orbits, in anchor rings. Close to the lane it meets ships
-   * level with the centre, so that a plain quarter turn flies past the horizon instead of into it.
-   */
-  laneReach: [-0.6, -0.3] as const,
-  planetClasses: ['ice', 'gasGiant', 'rocky', 'iceGiant'] as const,
-  minGap: [14, 6] as const,
+  /** What the pair's own motion offers, in units of par times boost. The chains supply the rest. */
+  pairGain: 0.8,
+  chain: {
+    /** Clear space between the reach of the pair, rings and heat included, and the lowest chain ring. */
+    gap: 4,
+    cast: { asteroid: 4, planet: 4, comet: 2, wreck: 2, giant: 1 } satisfies Cast,
+    /** Few worlds keep their air here: scorched or frozen ones. */
+    classes: ['rocky', 'ice', 'lava'] as const,
+  },
   jet: {
     halfWidth: [0.16, 0.21] as const,
     innerRadius: 12,
-    length: [170, 230] as const,
+    length: [230, 290] as const,
     /** Angle between the forward jet and coreward: steep enough that the other jet misses the centre lane. */
-    tilt: [0.5, 0.95] as const,
+    tilt: [0.35, 0.6] as const,
     laneGap: 5,
     /** A full ride at par speed: rapidity in par gains, and heat. */
     gain: 0.6,
@@ -103,6 +100,8 @@ const TUNING = {
   },
   /** Distance of the exotic matter from the compact object, on the side facing away from the donor. */
   exoticAt: 14,
+  /** Loot on the compact object's own arcs, relative to a body of the inner chain. */
+  compactWorth: 1.3,
   /** Free space the exotic matter needs from the donor's surface. */
   exoticRoom: 6,
   /** Where the compact object is when a par ship in the centre lane gets level with it. */
@@ -226,7 +225,8 @@ function meetCompact(d: Draft, compact: BodySpec, donor: BodySpec, angle: number
   aimPair(compact, donor);
 }
 
-function addLoot(d: Draft, rng: Rng, compact: BodySpec): void {
+/** Puts the exotic matter in the wake of the compact object. */
+function addExotic(d: Draft, compact: BodySpec): void {
   const budget = lootBudget(d.p);
   const { a, meanAnomaly0, period, dir } = compact.orbit!;
   // Circles the common centre in step with the pair, so it always trails out behind the compact object.
@@ -238,20 +238,11 @@ function addLoot(d: Draft, rng: Rng, compact: BodySpec): void {
       angVel: (dir * TAU) / period,
     },
   ]);
-  const host = rng.pick(d.bodies.filter((b) => b.orbit));
-  stock(d, 'snacks', budget.snacks ?? 0, corewardLine(d, pieces(budget, 'snacks'), host));
-  topUp(rng, d);
 }
 
-function layOut(rng: Rng, p: GenParams): SystemSpec {
-  const { tier } = p.node;
+function layOut(rng: Rng, p: GenParams): SystemSpec | null {
   const t = TUNING;
-  const classes = Array.from({ length: rng.int(...t.planets) }, () => rng.pick(t.planetClasses));
-  const d = createDraft(rng, p, 'xrayBinary', {
-    radius: rng.range(...t.radius),
-    // A single planet serves the default lane, where it has to come toward the ship.
-    dir: classes.length > 1 ? pickDir(rng) : 1,
-  });
+  const d = createDraft(rng, p, 'xrayBinary', { radius: rng.range(...t.radius) });
   const looseCompact = makeAccretor(d, rng, rng.chance(t.holeChance), rng.float());
   const looseDonor = makeDonor(d, rng, rng.chance(t.donor.giantChance), rng.float());
 
@@ -268,43 +259,40 @@ function layOut(rng: Rng, p: GenParams): SystemSpec {
     relBeta: t.relBeta,
     angle: 0,
   });
-
-  const inner = Math.max(compact.orbit!.a + compactRing, donor.orbit!.a + donorReach);
-  const radii = classes.map((c) =>
-    between(isGiant(c) ? TABLES.planet.giantRadius : TABLES.planet.rockyRadius, rng.float()),
-  );
-  const rings = radii.map((r) => anchorFor('planet', r).ringRadius);
-  const room = {
-    inner,
-    outer: d.radius - TABLES.stage.rimMargin,
-    minGap: between(t.minGap, tier),
-  };
-  const orbits = placeOrbits(rng, { ...room, count: classes.length, rings });
-  shiftToLane(d, orbits, rings, { ...room, reach: t.laneReach });
-  const planets = orbits.map((orbit, i) =>
-    addBody(
-      d,
-      makePlanet(rng, { name: planetName(d.name, i), class: classes[i]!, radius: radii[i]! }),
-      -1,
-      circular(orbit, keplerBeta(t.relBeta, separation, orbit), rng.range(0, TAU), d.dir),
-    ),
-  );
-
-  sizeToPar(d.bodies, orbiterTarget(p));
+  const par = Math.max(TABLES.speed.leastTarget, p.dwPar * p.node.boostFactor);
+  sizeToPar(d.bodies, t.pairGain * par);
   capSpeed(d, compact, t.compactMaxBeta);
   meetCompact(d, compact, donor, t.meet.angle + rng.range(-t.meet.spread, t.meet.spread));
-  meetInLanes(d, rng, planets);
+
+  const reach = Math.max(compact.orbit!.a + compactRing, donor.orbit!.a + donorReach);
+  const chains = castChains(d, rng, {
+    least: reach + t.chain.gap,
+    cast: t.chain.cast,
+    classes: t.chain.classes,
+    gain: TABLES.chain.gain - chainGain([compact, donor]) / par,
+  });
+  if (!chains) return null;
   addJets(d, compact, {
     side: rng.chance(0.5) ? 1 : -1,
     tilt: rng.range(...t.jet.tilt),
     halfWidth: rng.range(...t.jet.halfWidth),
     length: rng.range(...t.jet.length),
   });
-  addLoot(d, rng, compact);
+  addExotic(d, compact);
+  // The best harvest of all is on the compact object itself.
+  chainPickups(rng, d, chains, lootBudget(p), [{ body: compact, worth: t.compactWorth }]);
   return finish(d);
 }
 
-const generate = (rng: Rng, p: GenParams): SystemSpec => withOpenPort(rng, p, (r) => layOut(r, p));
+/** Draws again, a few times at most, until a beginner's first swing in the default lane does not end in a crash. */
+function generate(rng: Rng, p: GenParams): SystemSpec {
+  for (let i = 0; i < TUNING.tries; i++) {
+    const spec = layOut(rng.fork(i), p);
+    // Flown without pickups, which only cost time here.
+    if (spec && plainRun({ ...spec, pickups: [] }, p, 0, true).outcome === 'exited') return spec;
+  }
+  return fallback(p);
+}
 
 function fallback(p: GenParams): SystemSpec {
   const f = TUNING.fallback;
@@ -334,7 +322,8 @@ function fallback(p: GenParams): SystemSpec {
     halfWidth: TUNING.jet.halfWidth[0],
     length: f.length,
   });
-  addLoot(d, rng, compact);
+  addExotic(d, compact);
+  sprinklePickups(rng, d, lootBudget(p));
   return finish(d);
 }
 
