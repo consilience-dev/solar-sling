@@ -50,7 +50,7 @@ void main() {
 
   color *= 0.62 + 0.38 * smoothstep(0.0, 0.55, facing); // limb darkening gives the ball its weight
 #if PLANET_CLASS == 1
-  color += s.emissive;
+  color += s.emissive * smoothstep(0.0, 0.30, facing); // cracks turned edge-on would sparkle
 #else
   color += s.emissive * (1.0 - smoothstep(0.0, 0.35, day));
 #endif

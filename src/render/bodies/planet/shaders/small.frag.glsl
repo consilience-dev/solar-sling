@@ -33,9 +33,9 @@ void main() {
 #elif PLANET_CLASS == 3
   tone = 0.15 + 0.45 * tone + 0.35 * smoothstep(0.62, 0.9, tone);
 #elif PLANET_CLASS == 4
-  tone = tone < 0.45 ? 0.12 : mix(0.45, 0.9, smoothstep(0.6, 0.9, tone));
+  tone = tone < 0.52 ? 0.10 + 0.25 * tone : mix(0.42, 0.95, smoothstep(0.56, 0.72, tone));
 #elif PLANET_CLASS == 5
-  tone = 0.55 + 0.4 * tone;
+  tone = 0.44 + 0.42 * tone;
 #endif
   tone = clamp(tone, 0.0, 1.0);
   vec3 albedo = tone < 0.5 ? mix(uPalette[0], uPalette[1], tone * 2.0)

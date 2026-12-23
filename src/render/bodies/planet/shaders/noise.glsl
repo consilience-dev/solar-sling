@@ -87,9 +87,11 @@ vec4 pnFbm(vec3 p, float freq, int octaves) {
   return sum;
 }
 
-// Thin bright ridges where the noise crosses zero: cracks, canyons, lineae.
-float pnRidge(float n, float width) {
-  return 1.0 - smoothstep(0.0, width, abs(n));
+// Thin ridges where noise of frequency freq crosses zero: cracks, canyons, lineae.
+// Never thinner than about a pixel; the widened line dims instead, so it cannot break into dots.
+float pnRidge(float n, float width, float freq) {
+  float drawn = max(width, 2.6 * freq / pnDetail);
+  return sqrt(width / drawn) * (1.0 - smoothstep(0.0, drawn, abs(n)));
 }
 
 // Soft posterise: paints tone in broad strokes with short blends between them.

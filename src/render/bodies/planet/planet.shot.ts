@@ -49,14 +49,21 @@ const shots: ShotDef[] = [
     modeBlend: 1,
     lights: [sunFrom(-1, 0.12, 0.02)],
     planets: [
-      { class: 'ocean', palette: pal('ocean', 0), seed: 21, at: [-6.2, 0, 0], radius: 5 },
+      {
+        class: 'ocean',
+        palette: pal('ocean', 0),
+        seed: 21,
+        at: [-6.2, 0, 0],
+        radius: 5,
+        look: { axisTilt: 1.0 },
+      },
       {
         class: 'terran',
         palette: pal('terran', 0),
         seed: 33,
         at: [6.2, 0, 0],
         radius: 5,
-        look: { cityLights: true },
+        look: { cityLights: true, axisTilt: 1.0 },
       },
     ],
   })),

@@ -83,15 +83,16 @@ vec4 pcCraters(vec3 p, float freq, float share, float salt) {
 
 // Painted cloud deck. x = cover, yzw = gradient of the cover.
 vec4 pcClouds(vec3 p, float freq, float amount) {
-  vec3 q = pcSwirl(p, 0, 5, 0.75, 0.42, 2.6);
+  vec3 q = pcSwirl(p, 0, 4, 0.75, 0.42, 2.6);
   q = pcTurnZ(q, 0.05 * uCloudTime);
   vec3 s = q * vec3(1.0, 1.0, 1.9) + uSeed.yzx;
-  vec4 warp = pnFbm(s, freq * 0.8, 3);
-  vec4 n = pnFbm(s + 0.30 * pcBend(s, freq * 0.7) / freq + 0.2 * warp.x, freq, 6);
+  vec3 bent = s + 0.30 * pcBend(s, freq * 0.7) / freq;
+  vec4 n = pnFbm(bent, freq, 4);
+  vec4 wisps = pnFbm(bent * vec3(1.0, 1.0, 1.6), freq * 3.4, 4);
   float belts = 0.16 * cos(p.z * 9.0 + 1.0) - 0.05;
-  float raw = n.x + belts + amount;
-  float cover = smoothstep(0.06, 0.36, raw);
-  return vec4(cover, n.yzw * cover * (1.0 - cover) * 4.0);
+  float raw = n.x + 0.62 * wisps.x + belts + amount;
+  float cover = smoothstep(0.02, 0.46, raw);
+  return vec4(cover, (n.yzw + 0.3 * wisps.yzw) * cover * (1.0 - cover) * 4.0);
 }
 
 #if PLANET_CLASS == 0 // rocky
@@ -118,8 +119,8 @@ Surface pcSurface(vec3 p) {
   vec3 q = s + 0.13 * pcBend(s, 1.5);
   vec4 h = pnFbm(q, 2.4, 5);
   float low = smoothstep(0.10, -0.34, warp.x + 0.25 * h.x);
-  float big = pnRidge(pnNoise(q * 1.9 + 5.0).x + 0.07 * h.x, 0.060 + 0.10 * low) * mix(0.55, 1.0, pnResolved(9.0));
-  float small = pnRidge(pnNoise(q * 4.6 + 9.0).x + 0.10 * h.x, 0.085) * pnResolved(16.0);
+  float big = pnRidge(pnNoise(q * 1.9 + 5.0).x + 0.07 * h.x, 0.060 + 0.10 * low, 1.9);
+  float small = pnRidge(pnNoise(q * 4.6 + 9.0).x + 0.10 * h.x, 0.085, 4.6) * pnResolved(7.0);
   float lake = smoothstep(0.62, 0.95, low + 0.35 * h.x);
   float heat = max(max(big, 0.62 * small * (0.25 + low)), lake * (0.75 + 0.6 * h.x));
   heat *= 0.8 + 0.2 * sin(uCloudTime * 0.6 + 9.0 * warp.x);
@@ -141,7 +142,7 @@ Surface pcSurface(vec3 p) {
   vec3 q = s + 0.14 * pcBend(s, 1.4);
   vec4 h = pnFbm(q * vec3(1.0, 1.0, 2.4), 2.0, 6);
   float strata = pnNoise(vec3(uSeed.xy * 3.0, (p.z + 0.16 * warp.x + 0.05 * h.x) * 5.5)).x;
-  float canyon = pnRidge(pnNoise(q * 1.9 + 4.0).x + 0.14 * h.x, 0.06) * smoothstep(0.0, 0.25, warp.x);
+  float canyon = pnRidge(pnNoise(q * 1.9 + 4.0).x + 0.14 * h.x, 0.06, 1.9) * smoothstep(0.0, 0.25, warp.x);
   vec4 c = pcCraters(p, 2.6, 0.35, 3.0) + pcCraters(p, 7.1, 0.35, 19.0);
   float dunes = sin(38.0 * (q.z + 0.35 * q.x) + 14.0 * warp.x) * pnResolved(12.0) * smoothstep(0.05, -0.25, warp.x);
   float tone = 0.52 + 0.55 * strata + 0.34 * h.x - 0.42 * canyon + 0.05 * dunes + 0.4 * c.x;
@@ -169,7 +170,7 @@ Surface pcSurface(vec3 p) {
   float up = h.x - SEA;
   float land = smoothstep(-0.006, 0.018, up);
   float shallow = exp(-max(-up, 0.0) * 13.0);
-  float current = pnFbm(pcSwirl(p, 5, 3, 0.7, 0.6, 2.0) * vec3(1.0, 1.0, 3.0) + uSeed.zxy, 2.6, 4).x;
+  float current = pnFbm(pcSwirl(p, 5, 3, 0.7, 0.6, 2.0) * vec3(1.0, 1.0, 3.0) + uSeed.zxy, 2.6, 3).x;
 
 #if PLANET_CLASS == 3
   vec3 sea = mix(uPalette[0], uPalette[1], clamp(0.42 + 0.75 * current, 0.0, 1.0));
@@ -195,16 +196,18 @@ Surface pcSurface(vec3 p) {
   Surface o;
   // Thick cloud is bright, thin cloud keeps a little of the air's tint.
   o.albedo = mix(albedo, snow * mix(0.72, 1.0, cloud.x), cover);
-  o.slope = mix(h.yzw * 0.13 * max(land, cap), cloud.yzw * 0.17, cover);
+  o.slope = mix(h.yzw * mix(0.13 * land, 0.05, cap), cloud.yzw * 0.17, cover);
   o.gloss = (1.0 - land) * (1.0 - cap) * (1.0 - cover);
 
+  o.emissive = vec3(0.0);
+  if (uCityLights < 0.5) return o;
   vec3 cell = p * 58.0 + uSeed;
   vec3 dotAt = pnHash3(ivec3(floor(cell)));
   float town = smoothstep(0.42, 0.05, length(fract(cell) - 0.3 - 0.4 * dotAt)) * step(0.45, dotAt.x);
   float region = smoothstep(0.02, 0.35, pnFbm(s + 3.0, 3.2, 3).x + 0.10);
   float coast = exp(-abs(up - 0.03) * 9.0);
-  float city = land * (1.0 - cap) * region * mix(0.06, town, pnResolved(30.0)) * (0.35 + coast);
-  o.emissive = uCityLights * (1.0 - 0.8 * cover) * city * vec3(3.4, 1.75, 0.62);
+  float city = land * (1.0 - cap) * region * mix(0.025, town, pnResolved(30.0)) * (0.35 + coast);
+  o.emissive = (1.0 - 0.8 * cover) * city * vec3(3.4, 1.75, 0.62);
   return o;
 }
 
@@ -216,9 +219,9 @@ Surface pcSurface(vec3 p) {
   vec4 h = pnFbm(q, 2.2, 6);
   float rough = smoothstep(-0.10, 0.22, warp.x + 0.3 * h.x);
   // Long fractures at three scales, stretched so they sweep across the globe.
-  float a = pnRidge(pnNoise(q * vec3(1.0, 1.7, 0.8) * 1.5).x + 0.05 * h.x, 0.030);
-  float b = pnRidge(pnNoise(q.yzx * vec3(1.8, 0.8, 1.0) * 2.6 + 7.0).x + 0.07 * h.x, 0.034) * pnResolved(5.0);
-  float c = pnRidge(pnNoise(q.zxy * vec3(1.0, 2.0, 1.0) * 5.2 + 13.0).x + 0.09 * h.x, 0.05) * pnResolved(11.0);
+  float a = pnRidge(pnNoise(q * vec3(1.0, 1.7, 0.8) * 1.5).x + 0.05 * h.x, 0.030, 2.0);
+  float b = pnRidge(pnNoise(q.yzx * vec3(1.8, 0.8, 1.0) * 2.6 + 7.0).x + 0.07 * h.x, 0.034, 3.4) * pnResolved(5.0);
+  float c = pnRidge(pnNoise(q.zxy * vec3(1.0, 2.0, 1.0) * 5.2 + 13.0).x + 0.09 * h.x, 0.05, 7.0) * pnResolved(11.0);
   float crack = max(a, max(0.75 * b, 0.45 * c));
   vec4 pits = pcCraters(p, 5.1, 0.3, 7.0);
   float tone = 0.78 - 0.34 * rough + 0.42 * h.x + 0.5 * pits.x;
