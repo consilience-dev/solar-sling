@@ -1,5 +1,6 @@
 /** The par curve and the hunger equation (07-economy §2). */
 import type { BalanceConfig } from '@/contracts/balance';
+import type { GalaxyMap } from '@/contracts/galaxy';
 import type { RunLength } from '@/contracts/run';
 import { START_RADIUS_LY } from '@/contracts/units';
 import { sinh } from '@/core/dmath';
@@ -65,4 +66,14 @@ export function legRations(
   hungerMul: number,
 ): number {
   return (hungerMul * legLy) / (tauStarYears * sinh(w));
+}
+
+/**
+ * The redline (07-economy, point 9a): the highest rapidity reachable in a system of `layer` and on the leg
+ * after it. The HUD shows it as `limitW`. Gains beyond it still count for the medal. No leg follows the finale, so only the ship's own maximum holds there.
+ */
+export function stageMaxW(layer: number, map: GalaxyMap, balance: BalanceConfig): number {
+  const parOut = map.parW[layer + 1];
+  const { maxW } = balance.run;
+  return parOut === undefined ? maxW : Math.min(maxW, parOut + balance.par.leadCap);
 }

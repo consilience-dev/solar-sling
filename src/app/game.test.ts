@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CruiseOutcome, GameEvent, TransitOutcome } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { run as runLogic } from '@/sim';
+import { BEFORE_PLAYTEST } from '@/sim/before-playtest';
 import { pushToast } from '@/ui';
 import { fixtureContent } from './content';
 import { runActions } from './game';
@@ -37,11 +38,14 @@ const toMap = (game = flying()) => {
   game.chooseUpgrade(null);
   return game;
 };
-const toCruise = () => {
-  const game = toMap();
+const toCruise = (start = flying()) => {
+  const game = toMap(start);
   game.chooseDestination(1);
   return game;
 };
+
+/** The rules with hunger on, which no difficulty uses at the moment. */
+const hungry = () => flying(headlessGame({ balance: BEFORE_PLAYTEST }));
 
 /** Whole runs take seconds on a slow machine. */
 const WHOLE_RUN = { timeout: 60_000 };
@@ -91,20 +95,20 @@ describe('mode changes', () => {
   it.each(['destroyed', 'swallowed', 'starved'] as const)(
     'ends the run when %s in Transit',
     (o) => {
-      const game = flying();
+      const game = o === 'starved' ? hungry() : flying();
       endTransit(game, o);
       expect([game.mode, game.session.run.status]).toEqual(['ending', o]);
     },
   );
 
   it.each(['destroyed', 'starved'] as const)('ends the run when %s in Cruise', (o) => {
-    const game = toCruise();
+    const game = toCruise(o === 'starved' ? hungry() : flying());
     endCruise(game, o);
     expect([game.mode, game.session.run.status]).toEqual(['ending', o]);
   });
 
   it('ends the run when the tow at the start of a leg eats the last snacks', () => {
-    const game = toMap();
+    const game = toMap(hungry());
     game.session.run.exitBearing = 3;
     game.session.run.res.snacks = 0.1;
     game.chooseDestination(1);
@@ -258,7 +262,9 @@ describe('HUD', () => {
   });
 
   it('reads the flight: leg cost, distance and the rings of the target', () => {
-    const game = toMap(flying(headlessGame({ content: fixtureContent(DEFAULT_BALANCE) })));
+    const game = toMap(
+      flying(headlessGame({ balance: BEFORE_PLAYTEST, content: fixtureContent(BEFORE_PLAYTEST) })),
+    );
     game.chooseDestination(2);
     const s = game.cruiseState!;
     s.ringState.fill(1, 0, 5);
@@ -318,17 +324,17 @@ describe('the crew', () => {
 
 describe('speed limit', () => {
   it('holds a system and the leg after it to a fixed lead over par, but not the finale', () => {
-    const { maxW } = DEFAULT_BALANCE.run;
-    const game = flying();
+    const { maxW } = BEFORE_PLAYTEST.run;
+    const game = hungry();
     const { map } = game.session;
-    const limit = map.parW[1]! + 0.6;
+    const limit = map.parW[1]! + BEFORE_PLAYTEST.par.leadCap;
     expect(limit).toBeLessThan(maxW);
     expect(game.transitState!.balance.run.maxW).toBeCloseTo(limit, 9);
     game.transitState!.w = maxW;
     toMap(game);
     game.chooseDestination(1);
     expect(game.cruiseState!.w).toBeCloseTo(limit, 9);
-    expect(stageBalance(map.parW.length - 1, map, DEFAULT_BALANCE)).toBe(DEFAULT_BALANCE);
+    expect(stageBalance(map.parW.length - 1, map, BEFORE_PLAYTEST)).toBe(BEFORE_PLAYTEST);
   });
 });
 

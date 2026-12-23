@@ -296,4 +296,6 @@ export interface SystemSpec {
   codexKey: string;
   /** Par rapidity gain this stage is built for. */
   dwPar: number;
+  /** Optional (v7): the node's boostFactor, copied in by the system generator so the view can draw medal thresholds (medals.* x dwPar x boostFactor). Absent = 1. */
+  boostFactor?: number;
 }

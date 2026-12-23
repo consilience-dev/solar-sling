@@ -82,6 +82,11 @@ function blank(spec: SystemSpec, stats: ShipStats, balance: BalanceConfig): SimS
     tWIn: 0,
     tSweep: 0,
     sweepBody: -1,
+    visitMinR: 0,
+    windUp: 0,
+    combo: 0,
+    comboTimer: 0,
+    dwEarned: 0,
     anchorWasDown: false,
     anchorArmed: false,
     boostWasDown: false,
@@ -184,6 +189,11 @@ export function copyInto(target: TransitState, source: TransitState): void {
   dst.tWIn = src.tWIn;
   dst.tSweep = src.tSweep;
   dst.sweepBody = src.sweepBody;
+  dst.visitMinR = src.visitMinR;
+  dst.windUp = src.windUp;
+  dst.combo = src.combo;
+  dst.comboTimer = src.comboTimer;
+  dst.dwEarned = src.dwEarned;
   dst.anchorWasDown = src.anchorWasDown;
   dst.anchorArmed = src.anchorArmed;
   dst.boostWasDown = src.boostWasDown;

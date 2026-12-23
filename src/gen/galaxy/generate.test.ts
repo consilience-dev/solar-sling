@@ -3,6 +3,7 @@ import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type { ArchetypeId, GalaxyMap, MapNode, RegionId } from '@/contracts/galaxy';
 import { atan2 } from '@/core/dmath';
 import { derive } from '@/core/prng';
+import { BEFORE_PLAYTEST } from '@/sim/before-playtest';
 import { runConfig } from './fixtures';
 import { ARCHETYPE_TABLE, generateMap, mapToAscii, outEdges, REGION_WEIGHTS } from './index';
 import { regionOfRadius } from './tables';
@@ -40,7 +41,8 @@ describe('layers', () => {
   });
 
   it('places the full run at the plan radii', () => {
-    const map = FULL[0]!;
+    // The plan's table was worked out for a start at 0.3.
+    const map = generateMap(runConfig(SEEDS[0]!), BEFORE_PLAYTEST);
     const radii = map.layers.map((ids) => map.nodes[ids[0]!]!.radiusLy / 1000);
     const plan = [26.7, 26.1, 25.1, 23.8, 22.0, 19.6, 16.5, 12.4, 7.3, 0.6, 0.01, 0];
     radii.forEach((r, k) => {

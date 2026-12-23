@@ -1,6 +1,6 @@
 /**
  * Continuous sounds: tether hum, speed bed, flow rush, heat sizzle. Their nodes are made once and only
- * their parameters move. The heartbeat and the hungry stomach are timed here and played as effects.
+ * their parameters move. The heartbeat and the winch clicks are timed here and played as effects.
  */
 import type { AudioParams } from '@/contracts/view';
 import { clamp, smoothstep } from '@/core/dmath';
@@ -10,6 +10,7 @@ import { type Bus, FLAT_Q, type Synth } from './synth';
 const TUNING = {
   slew: 0.035,
   slowSlew: 0.15,
+  maxTickGap: 0.2,
   hum: {
     /** Pitch = base * omega^power: about 1.8 octaves from 1 to 6 rad/s. */
     baseHz: 98,
@@ -32,14 +33,20 @@ const TUNING = {
     verb: 0.35,
     wobbleHz: [3, 12] as const,
     wobbleDepth: 0.4,
-    wobbleFrom: 0.55,
+    wobbleFrom: 0.45,
+    /** Near overheat the line strains: it bends sharp, gets louder and a rubbing overtone joins. */
+    strainFrom: 0.5,
+    strainBend: 0.12,
+    strainLevel: 0.05,
+    strainTone: 0.28,
   },
+  /** Winch clicks: this many per turn, counted in real time, so they race as the spin winds up. */
+  ratchet: { perTurn: 4, minGap: 0.07 },
   bed: { level: 0.34, lowHz: 180, highHz: 1500, airLevel: 0.05, airHz: 5200 },
   /** A soft, high rush that comes up while in flow. */
   flow: { level: 0.4, hz: 1900, q: 1.1, slew: 0.35 },
   sizzle: { level: 0.5, hissLevel: 0.05, from: 0.25 },
   heart: { from: 0.45, slowSeconds: 1.05, fastSeconds: 0.48 },
-  hunger: { from: 0.8, gapSeconds: 11, starvingGapSeconds: 6 },
 };
 
 export interface FlightParams extends AudioParams {
@@ -48,6 +55,8 @@ export interface FlightParams extends AudioParams {
    * rapidity at engage. Without it the hum can only guess, and blooms early on a first turn.
    */
   dwBest?: number;
+  /** Sim seconds per real second. Spin clicks and music tempo follow it. Absent = 1. */
+  pace?: number;
 }
 
 /** 0..1, reaching 1 exactly when the gain on offer equals the best one. */
@@ -79,6 +88,7 @@ export class Layers {
   private readonly humGain: Follow;
   private readonly humTone: Follow;
   private readonly shimmer: Follow;
+  private readonly strain: Follow;
   private readonly wobbleRate: Follow;
   private readonly wobbleDepth: Follow;
   private readonly bedGain: Follow;
@@ -89,9 +99,13 @@ export class Layers {
   private readonly hissGain: Follow;
   private bestPreview = 0;
   private danger = 0;
-  private hunger = 0;
+  /** Real turns per second around the anchor. */
+  private spin = 0;
+  private tension = 0;
+  private clicks = 0;
+  private lastTick = 0;
+  private lastClick = 0;
   private nextBeat = 0;
-  private nextRumble = 0;
 
   constructor(
     synth: Synth,
@@ -129,12 +143,15 @@ export class Layers {
     const wobble = gain(1, hum);
     const tone = filter('lowpass', TUNING.hum.dullHz, 2, wobble);
     const shimmer = gain(0, wobble);
+    const strain = gain(0, wobble);
     const oscs = [
       // One saw, not a detuned pair: beating would sound like a false sweet spot.
       osc('sawtooth', 1, 0, gain(0.8, tone)),
       osc('sine', 1, 0, gain(0.7, wobble)),
       osc('sine', 3, 0, gain(0.6, shimmer)),
       osc('sine', 4, 0, gain(0.4, shimmer)),
+      // A minor ninth above: uneasy, and only heard near overheat.
+      osc('triangle', 2.12, 0, strain),
     ];
     this.humPitch = oscs.map((o) => new Follow(o.param));
     this.ratios = oscs.map((o) => o.ratio);
@@ -164,6 +181,7 @@ export class Layers {
     this.humGain = new Follow(hum.gain);
     this.humTone = new Follow(tone.frequency);
     this.shimmer = new Follow(shimmer.gain);
+    this.strain = new Follow(strain.gain);
     this.wobbleRate = new Follow(lfo.frequency);
     this.wobbleDepth = new Follow(lfoDepth.gain);
     this.bedGain = new Follow(bedGain.gain, TUNING.slowSlew);
@@ -182,11 +200,15 @@ export class Layers {
       const best = p.dwBest ?? Math.max(this.bestPreview, h.unknownPeakFloor);
       const sweet = sweetness(p.dwPreview, best);
       const size = h.smallest + (1 - h.smallest) * clamp(best / h.fullSling, 0, 1);
-      const hz = humHz(omega);
+      const strain = smoothstep(h.strainFrom, 1, p.tetherHeat);
+      const hz = humHz(omega) * (1 + h.strainBend * strain);
       this.humPitch.forEach((f, i) => {
         f.to(hz * this.ratios[i]!, now);
       });
-      this.humGain.to(h.level + h.swellLevel * size * sweet, now);
+      this.humGain.to(h.level + h.strainLevel * strain + h.swellLevel * size * sweet, now);
+      this.strain.to(h.strainTone * strain, now);
+      this.spin = (omega * (p.pace ?? 1)) / (2 * Math.PI);
+      this.tension = clamp(p.tetherHeat, 0, 1);
       this.humTone.to(h.dullHz + hz + (h.brightHz - h.dullHz) * sweet, now);
       this.shimmer.to(h.shimmerLevel * sweet, now);
       const hot = smoothstep(h.wobbleFrom, 1, p.tetherHeat);
@@ -195,6 +217,8 @@ export class Layers {
     } else {
       this.bestPreview = 0;
       this.humGain.to(0, now);
+      this.spin = 0;
+      this.clicks = 0;
     }
 
     const b = TUNING.bed;
@@ -208,7 +232,6 @@ export class Layers {
     this.hissGain.to(TUNING.sizzle.hissLevel * heat, now);
 
     this.danger = flying ? p.danger : 0;
-    this.hunger = flying ? p.hunger : 0;
   }
 
   /** Where the hum's volume is heading. */
@@ -217,17 +240,19 @@ export class Layers {
   }
 
   tick(now: number): void {
-    const { heart, hunger } = TUNING;
+    const { heart, ratchet } = TUNING;
+    const dt = clamp(now - this.lastTick, 0, TUNING.maxTickGap);
+    this.lastTick = now;
+    this.clicks += this.spin * ratchet.perTurn * dt;
+    if (this.clicks >= 1 && now - this.lastClick >= ratchet.minGap) {
+      this.clicks %= 1;
+      this.lastClick = now;
+      this.sfx.ratchet(now, this.tension);
+    }
     if (this.danger > heart.from && now >= this.nextBeat) {
       const k = smoothstep(heart.from, 1, this.danger);
       this.sfx.heartbeat(now, 0.35 + 0.65 * k);
       this.nextBeat = now + heart.slowSeconds + (heart.fastSeconds - heart.slowSeconds) * k;
-    }
-    if (this.hunger > hunger.from && now >= this.nextRumble) {
-      this.sfx.hungry(now);
-      const k = clamp((this.hunger - hunger.from) / (1 - hunger.from), 0, 1);
-      this.nextRumble =
-        now + hunger.gapSeconds + (hunger.starvingGapSeconds - hunger.gapSeconds) * k;
     }
   }
 }
