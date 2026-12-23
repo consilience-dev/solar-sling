@@ -32,7 +32,7 @@ const still = (x: number, y: number) => ({
   dir: 1 as const,
 });
 
-/** 0 = a safe home system, anything else the same with a belt, a big orb and a repair orb. */
+/** 0 = a safe home system, anything else the same with a belt. */
 export function fixtureSystem(index: number): ProtoSystem {
   const home = index === 0;
   const { chain, planet, star, values } = LAYOUT;
@@ -61,18 +61,17 @@ export function fixtureSystem(index: number): ProtoSystem {
       return { value: values.outer, aim: atan2(nx - x, ny - y) };
     }),
   ];
-  const orb = (kind: 'boost' | 'hull', body: number, r: number, angle0: number) => ({
+  const orb = (kind: 'boost' | 'fuel', body: number, r: number, angle0: number) => ({
     kind,
-    amount: 1,
+    amount: kind === 'fuel' ? 12 : 1,
     body,
     r,
     angle0,
     angVel: 0,
   });
   const loot: Omit<PickupSpec, 'id'>[] = [
-    orb('boost', 3, 13, 0), // the big one: only a short line reaches it
-    ...[1, 2, 4].flatMap((b) => [0, 1, 2].map((k) => orb('boost', b, LAYOUT.orbRadius, k * 0.5))),
-    ...(home ? [] : [orb('hull', 0, star.minRadius + 2, 0)]),
+    orb('boost', 3, 14, 0), // only a short line reaches it
+    ...[1, 2, 4].flatMap((b) => [0, 1, 2].map((k) => orb('fuel', b, LAYOUT.orbRadius, k * 0.5))),
   ];
   const { rocks } = LAYOUT;
   const spec: SystemSpec = {
@@ -107,7 +106,6 @@ export function fixtureSystem(index: number): ProtoSystem {
     entry: { offset: -20, bearing: -0.35 },
     gate: { bearing: 0.35, half: 0.35, name: home ? 'Test Belt' : 'The next one' },
     bodies: extras,
-    bigOrbs: [0],
     safe: home,
   };
 }

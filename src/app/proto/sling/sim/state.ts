@@ -14,6 +14,8 @@ const NO_HOLD: HoldState = {
   inWindow: false,
   windowAngle: 0,
   used: false,
+  full: false,
+  kick: 0,
   startRadius: 0,
   startTurns: 0,
 };
@@ -22,7 +24,7 @@ export const newRun = (): RunState => ({
   system: 0,
   w: TUNING.speed.startW,
   hull: TUNING.hull.max,
-  boost: 0,
+  fuel: TUNING.fuel.start,
   rungs: 0,
   topW: TUNING.speed.startW,
   stars: [],
@@ -34,7 +36,7 @@ export const starsFor = (wEntry: number, w: number): number =>
   TUNING.stars.filter((gain) => w - wEntry >= gain - 1e-9).length;
 
 export function enterSystem(system: ProtoSystem, run: RunState): ProtoState {
-  const { speed, hull, boost } = TUNING;
+  const { speed, hull, boost, fuel } = TUNING;
   const balance: BalanceConfig = {
     ...DEFAULT_BALANCE,
     run: { ...DEFAULT_BALANCE.run, minW: speed.minW, maxW: speed.maxW },
@@ -43,8 +45,14 @@ export function enterSystem(system: ProtoSystem, run: RunState): ProtoState {
   const base = create(
     { ...spec, entryLanes: [{ offset: entry.offset, label: 'centre' }] },
     { lane: 0, w: run.w },
-    { ...balance.ship, maxHull: hull.max, anchorRingMul: 1 },
-    { fuel: 0, snacks: 0, scrap: 0, exotic: 0, boost: 0, hull: run.hull },
+    {
+      ...balance.ship,
+      maxHull: hull.max,
+      maxFuel: fuel.max,
+      maxBoost: boost.charges,
+      anchorRingMul: 1,
+    },
+    { fuel: run.fuel, snacks: 0, scrap: 0, exotic: 0, boost: boost.charges, hull: run.hull },
     balance,
   );
   base.spec = spec;
@@ -55,8 +63,6 @@ export function enterSystem(system: ProtoSystem, run: RunState): ProtoState {
     system,
     run: { ...run, stars: [...run.stars] },
     hold: { ...NO_HOLD },
-    boost: Math.max(run.boost, boost.start),
-    burning: false,
     turns: 0,
     clock: 1,
     wEntry: base.w,
@@ -76,7 +82,7 @@ export function leaveSystem(s: ProtoState): RunState {
     system: s.run.system + (through ? 1 : 0),
     w: s.w,
     hull: s.res.hull,
-    boost: s.boost,
+    fuel: s.res.fuel,
     rungs: s.rungs,
     topW: s.topW,
     stars: through ? [...s.run.stars, starsFor(s.wEntry, s.w)] : [...s.run.stars],
@@ -90,8 +96,6 @@ export function copyState(dst: ProtoState, src: ProtoState): void {
   dst.system = src.system;
   dst.run = src.run;
   Object.assign(dst.hold, src.hold);
-  dst.boost = src.boost;
-  dst.burning = src.burning;
   dst.turns = src.turns;
   dst.clock = src.clock;
   dst.wEntry = src.wEntry;
