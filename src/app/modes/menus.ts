@@ -58,7 +58,7 @@ export function mapMode(game: GameContext): MapMode {
       autoplay.restart();
       game.deps.content.beforeChoice?.(map, run);
       game.publish();
-      game.deps.store.hud.value = menuHud(game.session, 'map');
+      game.deps.store.hud.value = menuHud(game.session, 'map', game.deps.balance);
     },
     tick: autoplay.tick,
     frame: nothing,
@@ -76,7 +76,7 @@ export function upgradeMode(game: GameContext): UpgradeMode {
     const { run } = game.session;
     if (card !== null && !run.offer?.cards[card]) return;
     const accepted = runLogic.acceptCard(run, card, game.deps.balance);
-    game.deps.store.hud.value = menuHud(game.session, 'upgrade');
+    game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.deps.balance);
     if (run.phase === 'upgrade') game.publish();
     else game.followRun();
     // Last, because opening the map clears older messages.
@@ -94,7 +94,7 @@ export function upgradeMode(game: GameContext): UpgradeMode {
       const rng = makeRng(derive(run.config.seed, 'offers', run.history.length));
       if (!run.offer) runLogic.makeOffer(run, spec!, rng, game.deps.balance);
       game.publish();
-      game.deps.store.hud.value = menuHud(game.session, 'upgrade');
+      game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.deps.balance);
       if (spec!.archetype === 'outpost') game.deps.crew.say('outpost', spec);
     },
     tick: autoplay.tick,
@@ -107,7 +107,7 @@ export function upgradeMode(game: GameContext): UpgradeMode {
 export const endingMode = (game: GameContext): Mode => ({
   enter() {
     game.publish();
-    game.deps.store.hud.value = menuHud(game.session, 'ending');
+    game.deps.store.hud.value = menuHud(game.session, 'ending', game.deps.balance);
     game.deps.crew.ending(game.session.run);
   },
   tick: nothing,

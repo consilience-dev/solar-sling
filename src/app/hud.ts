@@ -8,6 +8,8 @@ import type {
   Resources,
   TransitState,
 } from '@/contracts';
+import { C_SU } from '@/contracts';
+import { run as runLogic } from '@/sim';
 import type { Session } from './types';
 
 export const EMPTY_HUD: HudModel = {
@@ -42,7 +44,13 @@ export const EMPTY_HUD: HudModel = {
 };
 
 /** Fields that read the same in every mode of a run. */
-function base(session: Session, mode: GameMode, w: number, res: Resources): HudModel {
+function base(
+  session: Session,
+  mode: GameMode,
+  w: number,
+  res: Resources,
+  balance: BalanceConfig,
+): HudModel {
   const { run, map } = session;
   const node = map.nodes[run.nodeId]!;
   // The target to leave this system with, which is also par for the leg that follows.
@@ -54,6 +62,9 @@ function base(session: Session, mode: GameMode, w: number, res: Resources): HudM
     beta: Math.tanh(w),
     gamma: Math.cosh(w),
     parW: map.parW[parLayer]!,
+    limitW: runLogic.stageMaxW(run.layer, map, balance),
+    stars: run.stars ?? 0,
+    hungerOff: balance.difficulty[run.config.difficulty].starve === 'off',
     fuel: res.fuel,
     maxFuel: run.stats.maxFuel,
     hull: res.hull,
@@ -73,8 +84,8 @@ function base(session: Session, mode: GameMode, w: number, res: Resources): HudM
   };
 }
 
-export const menuHud = (session: Session, mode: GameMode): HudModel =>
-  base(session, mode, session.run.w, session.run.res);
+export const menuHud = (session: Session, mode: GameMode, balance: BalanceConfig): HudModel =>
+  base(session, mode, session.run.w, session.run.res, balance);
 
 export function transitHud(
   session: Session,
@@ -83,20 +94,25 @@ export function transitHud(
   preview: ReleasePreview | null,
   balance: BalanceConfig,
 ): HudModel {
-  const { run, map } = session;
+  const { run, map, spec } = session;
+  const yearsPerSecond = balance.hunger.transitRationsPerSecond * map.tauStarYears;
+  const { boostFactor } = map.nodes[run.nodeId]!;
   return {
-    ...base(session, mode, s.w, s.res),
+    ...base(session, mode, s.w, s.res, balance),
     heat: s.heat,
     tethered: preview !== null,
     tetherHeat: preview ? Math.min(1, s.tSweep / s.stats.maxTetherAngle) : 0,
     dwPreview: preview ? preview.dw : null,
-    shipYears: run.shipYears + (s.rationsUsed * map.tauStarYears) / s.stats.hungerMul,
+    spin: preview ? (C_SU * Math.tanh(s.tWRel)) / s.tRadius : 0,
+    combo: s.combo,
+    medalNow: spec ? runLogic.medalFor(s.dwEarned, spec.dwPar, boostFactor, balance) : 0,
+    shipYears: run.shipYears + s.properSeconds * yearsPerSecond,
     // The same sum as the run adds when the stage ends, so the clock does not jump there.
-    galaxyYears: run.galaxyYears + s.t * balance.hunger.transitRationsPerSecond * map.tauStarYears,
+    galaxyYears: run.galaxyYears + s.t * yearsPerSecond,
   };
 }
 
-export function cruiseHud(session: Session, s: CruiseState): HudModel {
+export function cruiseHud(session: Session, s: CruiseState, balance: BalanceConfig): HudModel {
   const { run, map } = session;
   const { leg } = s;
   const rings = ringProgress(s);
@@ -104,7 +120,7 @@ export function cruiseHud(session: Session, s: CruiseState): HudModel {
   const from = map.nodes[leg.fromNode]!;
   const along = Math.min(1, Math.max(0, s.z / leg.length));
   return {
-    ...base(session, 'cruise', s.w, s.res),
+    ...base(session, 'cruise', s.w, s.res, balance),
     heat: s.heat,
     shipYears: run.shipYears + s.shipYears,
     galaxyYears: run.galaxyYears + s.galaxyYears,

@@ -89,7 +89,8 @@ export function step(s: CruiseState, input: CruiseInput): void {
   s.galaxyYears += dLy / tanh(s.w);
   const flowHungerMul = s.flowActive ? balance.cruise.flowHungerMul : 1;
   eat(s, (dShipYears / leg.tauStarYears) * stats.hungerMul * flowHungerMul);
-  if (s.res.snacks <= 0) {
+  // With hunger off, snacks only heal, so an empty box is no reason to stop.
+  if (s.res.snacks <= 0 && balance.hunger.starveMode !== 'off') {
     s.res.snacks = 0;
     s.outcome = 'starved';
     s.events.push({ type: 'death', cause: 'starved' });

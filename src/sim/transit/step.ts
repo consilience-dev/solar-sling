@@ -93,7 +93,9 @@ export function step(state: TransitState, input: TransitInput): void {
   }
 
   if (s.mode !== ShipMode.Dead) runClocks(s);
-  if (s.outcome === null && s.res.snacks <= 0) die(s, 'starved');
+  // With hunger off, snacks only heal, so an empty box is no reason to die.
+  const canStarve = s.balance.hunger.starveMode !== 'off';
+  if (s.outcome === null && canStarve && s.res.snacks <= 0) die(s, 'starved');
   if (
     s.outcome === null &&
     s.mode === ShipMode.Free &&

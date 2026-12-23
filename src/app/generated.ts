@@ -12,11 +12,7 @@ const BORROWED: Partial<Record<ArchetypeId, SystemSpec>> = {
   pulsar: transit.fxPulsar,
   xrayBinary: transit.fxJet,
   supernovaRemnant: transit.fxShell,
-  sgrA: transit.fxDock,
 };
-
-/** Kinds that would look like another one for now. */
-const UNBUILT: ReadonlySet<ArchetypeId> = new Set<ArchetypeId>(['cluster', 'binaryBlackHole']);
 
 /** Maps, systems and flight courses from the generators. */
 export function generatedContent(balance: BalanceConfig): ContentSource {
@@ -31,7 +27,7 @@ export function generatedContent(balance: BalanceConfig): ContentSource {
     };
   };
   return {
-    map: (config) => withVariety(generateMap(config, balance), UNBUILT),
+    map: (config) => withVariety(generateMap(config, balance)),
     system(map, nodeId) {
       const node = map.nodes[nodeId]!;
       const ctx = context(map, nodeId);

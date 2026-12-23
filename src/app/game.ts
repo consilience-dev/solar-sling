@@ -78,7 +78,10 @@ export class Game implements GameContext {
     const { loop } = this.deps;
     const ship = this.modeName === 'cruise' ? this.cruiseState : this.transitState;
     const kind = this.modeName === 'cruise' ? 'cruise' : 'transit';
-    loop.pace = ship && FLYING.has(this.modeName) ? this.pace.follow(paceOf(kind, ship.w), dt) : 1;
+    loop.pace =
+      ship && FLYING.has(this.modeName)
+        ? this.pace.follow(paceOf(kind, ship.w, this.deps.balance), dt)
+        : 1;
     return loop.advance(dt, () => this.tick());
   }
 

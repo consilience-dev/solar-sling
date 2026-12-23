@@ -9,7 +9,6 @@ import { Crew } from './crew';
 import { Game } from './game';
 import { InputSource } from './input/source';
 import { FixedLoop } from './loop';
-import { reworkBalance } from './rework';
 import { createStore } from './store';
 import type { GameDeps } from './types';
 
@@ -22,7 +21,7 @@ export const CONFIG: RunConfig = {
 };
 
 /** The balance the game really runs with. */
-export const BALANCE = reworkBalance(DEFAULT_BALANCE);
+export const BALANCE = DEFAULT_BALANCE;
 
 /** A game with the real simulations and nothing to draw on or play sound with. */
 export function headlessGame(over: Partial<GameDeps> = {}): Game {

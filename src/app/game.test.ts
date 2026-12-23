@@ -266,7 +266,7 @@ describe('HUD', () => {
     s.ringState[6] = 2;
     s.z = s.leg.length / 2;
     expect(ringProgress(s)).toEqual({ passed: 1, total: 5 });
-    const hud = cruiseHud(game.session, s);
+    const hud = cruiseHud(game.session, s, BALANCE);
     expect(hud.ringsPassed).toBe(1);
     expect(hud.legCostPreview).toBeNull();
     const { nodes } = game.session.map;
@@ -278,7 +278,7 @@ describe('flight moves', () => {
   it('dodges on Shift, and shows the wait and the flow', () => {
     const game = toCruise();
     const s = game.cruiseState!;
-    const hud = () => cruiseHud(game.session, s);
+    const hud = () => cruiseHud(game.session, s, BALANCE);
     expect(hud()).toMatchObject({ dodgeReady: 1, flow: false });
     game.deps.input.devices.key('KeyD', true);
     game.deps.input.devices.key('ShiftLeft', true);
@@ -329,8 +329,8 @@ describe('pace', () => {
     const slow = await flown(0.6);
     expect(slow).toBeGreaterThan(0.6);
     expect(await flown(2)).toBeGreaterThan(slow * 1.5);
-    expect(paceOf('transit', 9)).toBe(3.5);
-    expect(paceOf('cruise', 9)).toBe(3.5);
+    expect(paceOf('transit', 9, BALANCE)).toBe(3.5);
+    expect(paceOf('cruise', 9, BALANCE)).toBe(3.5);
   });
 });
 

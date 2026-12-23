@@ -37,7 +37,9 @@ export type FlightView = CruiseView & { setTargetCam?(on: boolean): void };
 /** The audio contract plus what the synthesised music needs. */
 export interface MusicalAudio extends Omit<AudioApi, 'setParams'> {
   /** `dwBest`: gain of the best release on the current circle, for the tether hum. */
-  setParams(params: AudioParams & { dwBest?: number }): void;
+  setParams(params: AudioParams & { dwBest?: number; pace?: number }): void;
+  /** The sting for the medal of a system: 1 bronze, 2 silver, 3 gold. */
+  playMedal?(medal: 0 | 1 | 2 | 3): void;
   setRegion?(region: RegionId): void;
   setSeed?(seed: number): void;
 }

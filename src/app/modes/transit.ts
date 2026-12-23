@@ -9,7 +9,6 @@ import type {
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts';
 import { run as runLogic } from '@/sim';
 import { menuHud, transitHud } from '../hud';
-import { eatToHeal } from '../rework';
 import type { GameContext, Mode } from '../types';
 import { Stage } from './stage';
 
@@ -64,7 +63,7 @@ export class TransitMode implements Mode {
     this.curr = null;
     this.waited = 0;
     this.stage.load(deps.views.transit.load(spec));
-    deps.store.hud.value = menuHud(session, this.mode);
+    deps.store.hud.value = menuHud(session, this.mode, deps.balance);
     if (!runLogic.laneChoiceAllowed(run)) this.launch(this.centreLane());
     this.game.publish();
     deps.crew.say(this.mode === 'finale' ? 'finaleStart' : 'systemEnter', spec);
@@ -92,8 +91,15 @@ export class TransitMode implements Mode {
       this.stage.forward(curr.events);
     } else if (this.stage.outro(curr.outcome !== 'exited' && curr.outcome !== 'docked')) {
       const { run, map, spec } = session;
-      runLogic.applyTransitResult(run, map, spec!, deps.transit.result(curr), 0, deps.balance);
-      eatToHeal(run);
+      const { medal } = runLogic.applyTransitResult(
+        run,
+        map,
+        spec!,
+        deps.transit.result(curr),
+        0,
+        deps.balance,
+      );
+      if (medal) deps.audio.playMedal?.(medal);
       this.game.followRun();
     }
   }
@@ -125,6 +131,7 @@ export class TransitMode implements Mode {
       danger: this.danger(curr),
       hunger: Math.max(0, 1 - curr.res.snacks / curr.stats.maxSnacks),
       dwPreview: preview?.dw ?? 0,
+      pace: deps.loop.pace,
       dwBest: preview ? preview.wBest - curr.tWIn : 0,
     });
   }
@@ -137,9 +144,10 @@ export class TransitMode implements Mode {
 
   private launch(lane: number): void {
     const { deps, session } = this.game;
-    const { run, spec } = session;
-    const entry = runLogic.beginTransit(run, spec!, lane, deps.balance);
-    this.curr = deps.transit.create(spec!, entry, run.stats, run.res, deps.balance);
+    const { run, map, spec } = session;
+    const balance = runLogic.stageBalance(run, map, deps.balance);
+    const entry = runLogic.beginTransit(run, spec!, lane, balance);
+    this.curr = deps.transit.create(spec!, entry, run.stats, run.res, balance);
     this.prev = deps.transit.clone(this.curr);
     deps.input.devices.reset();
   }

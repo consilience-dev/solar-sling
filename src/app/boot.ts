@@ -15,7 +15,6 @@ import { generatedContent } from './generated';
 import { connectDevices } from './input/devices';
 import { InputSource } from './input/source';
 import { FixedLoop } from './loop';
-import { reworkBalance } from './rework';
 import { createScreen } from './screen';
 import { createStore } from './store';
 import { installTestHooks } from './test-hooks';
@@ -48,15 +47,13 @@ export async function bootGame(
     options.debug,
     reportError,
   );
-  const balance = reworkBalance(DEFAULT_BALANCE);
+  const balance = DEFAULT_BALANCE;
   const game = new Game({
     balance,
     transit: transit.transitSim,
     cruise: cruise.cruiseSim,
     // The browser test needs a map shorter than the generators make.
-    content: options.layers
-      ? fixtureContent(balance, options.layers)
-      : generatedContent(balance),
+    content: options.layers ? fixtureContent(balance, options.layers) : generatedContent(balance),
     views: screen.views,
     audio,
     input,
