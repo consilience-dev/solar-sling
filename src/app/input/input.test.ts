@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { TransitInput } from '@/contracts';
 import { PAD } from './bindings';
-import { type FlightInput, InputState } from './state';
+import { type FlightInput, InputState, type SlingInput } from './state';
 import { TapePlayer, TapeRecorder } from './tape';
 
-const transit = (s: InputState): TransitInput => {
-  const out = { anchor: false, steer: 0, boost: false };
+const transit = (s: InputState): SlingInput => {
+  const out = { anchor: false, steer: 0, boost: false, reel: 0 };
   s.readTransit(out);
   return out;
 };
@@ -34,11 +33,19 @@ describe('Transit controls', () => {
     ['ArrowLeft', { steer: -1 }],
     ['KeyD', { steer: 1 }],
     ['ArrowRight', { steer: 1 }],
-    ['KeyW', { boost: true }],
-    ['ArrowUp', { boost: true }],
+    ['KeyW', { reel: 1, boost: false }],
+    ['ArrowUp', { reel: 1 }],
+    ['KeyS', { reel: -1 }],
+    ['ArrowDown', { reel: -1 }],
     ['ShiftLeft', { boost: true }],
   ])('%s', (code, expected) => {
-    expect(transit(press(code))).toEqual({ anchor: false, steer: 0, boost: false, ...expected });
+    expect(transit(press(code))).toEqual({
+      anchor: false,
+      steer: 0,
+      boost: false,
+      reel: 0,
+      ...expected,
+    });
   });
 
   it('cancels opposite keys', () => {
@@ -79,7 +86,7 @@ describe('Transit controls', () => {
   it('forgets held keys on reset', () => {
     const s = press('Space', 'KeyA');
     s.reset();
-    expect(transit(s)).toEqual({ anchor: false, steer: 0, boost: false });
+    expect(transit(s)).toEqual({ anchor: false, steer: 0, boost: false, reel: 0 });
   });
 });
 
@@ -161,12 +168,17 @@ describe('Cruise controls', () => {
 
 describe('tapes', () => {
   it('play back exactly what was recorded, and are run-length encoded', () => {
-    const inputs = [0, 0, 1, 1, 1, 0].map((n) => ({ anchor: n === 1, steer: n / 2, boost: false }));
-    const recorder = new TapeRecorder<TransitInput>();
+    const inputs = [0, 0, 1, 1, 1, 0].map((n) => ({
+      anchor: n === 1,
+      steer: n / 2,
+      boost: false,
+      reel: -n,
+    }));
+    const recorder = new TapeRecorder<SlingInput>();
     for (const input of inputs) recorder.push({ ...input });
     expect(recorder.tape.map((r) => r.ticks)).toEqual([2, 3, 1]);
     const player = new TapePlayer(recorder.tape);
-    const out = { anchor: false, steer: 0, boost: false };
+    const out = { anchor: false, steer: 0, boost: false, reel: 0 };
     for (const input of inputs) {
       expect(player.read(out)).toBe(true);
       expect(out).toEqual(input);
@@ -197,5 +209,27 @@ describe('A gamepad button that closed a menu', () => {
     s.reset();
     s.pad([], held);
     expect(transit(s).anchor).toBe(false);
+  });
+});
+
+describe('The reel', () => {
+  it('follows the right stick and a vertical drag', () => {
+    const stick = new InputState();
+    stick.pad([0, 0, 0, -1], []);
+    expect(transit(stick).reel).toBe(1);
+    const touch = new InputState();
+    touch.pointer(true, true);
+    touch.drag(0, 45);
+    expect(transit(touch)).toMatchObject({ anchor: true, reel: -0.5 });
+  });
+
+  it('runs for a moment per notch of the wheel', () => {
+    const s = new InputState();
+    s.wheel(1);
+    expect(transit(s).reel).toBe(1);
+    for (let i = 0; i < 30; i++) transit(s);
+    expect(transit(s).reel).toBe(0);
+    s.wheel(-1);
+    expect(transit(s).reel).toBe(-1);
   });
 });

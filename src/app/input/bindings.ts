@@ -1,6 +1,13 @@
 /** Keyboard codes per action. Plain data, so a settings screen can replace any entry. */
 export interface Bindings {
-  transit: { anchor: string[]; left: string[]; right: string[]; boost: string[] };
+  transit: {
+    anchor: string[];
+    left: string[];
+    right: string[];
+    boost: string[];
+    reelIn: string[];
+    reelOut: string[];
+  };
   cruise: {
     left: string[];
     right: string[];
@@ -17,7 +24,9 @@ export const DEFAULT_BINDINGS: Bindings = {
     anchor: ['Space'],
     left: ['KeyA', 'ArrowLeft'],
     right: ['KeyD', 'ArrowRight'],
-    boost: ['KeyW', 'ArrowUp', 'ShiftLeft', 'ShiftRight'],
+    boost: ['ShiftLeft', 'ShiftRight'],
+    reelIn: ['KeyW', 'ArrowUp'],
+    reelOut: ['KeyS', 'ArrowDown'],
   },
   cruise: {
     left: ['KeyA', 'ArrowLeft'],

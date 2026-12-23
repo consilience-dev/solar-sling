@@ -4,6 +4,7 @@ import { run as runLogic } from '@/sim';
 import { CruiseMode } from './modes/cruise';
 import { endingMode, mapMode, titleMode, upgradeMode } from './modes/menus';
 import { TransitMode } from './modes/transit';
+import { Pace, paceOf } from './pace';
 import type { GameContext, GameDeps, Mode, Session } from './types';
 
 const PHASE_MODE: Record<RunPhase, GameMode> = {
@@ -23,6 +24,7 @@ export class Game implements GameContext {
   autoplay = false;
 
   private current: Session | null = null;
+  private readonly pace = new Pace();
   private modeName: GameMode = 'boot';
   private readonly transit: TransitMode;
   private readonly finale: TransitMode;
@@ -72,8 +74,12 @@ export class Game implements GameContext {
 
   /** Runs what `dt` real seconds are worth and returns the interpolation factor. Waits for the view first. */
   advance(dt: number): number {
+    if (this.isLoading) return 0;
     const { loop } = this.deps;
-    return this.isLoading ? 0 : loop.advance(dt, () => this.tick());
+    const ship = this.modeName === 'cruise' ? this.cruiseState : this.transitState;
+    const kind = this.modeName === 'cruise' ? 'cruise' : 'transit';
+    loop.pace = ship && FLYING.has(this.modeName) ? this.pace.follow(paceOf(kind, ship.w), dt) : 1;
+    return loop.advance(dt, () => this.tick());
   }
 
   private get isLoading(): boolean {
@@ -120,6 +126,7 @@ export class Game implements GameContext {
     this.modeName = next;
     this.visited.push(next);
     deps.loop.reset();
+    this.pace.reset();
     // Messages about the flight would lie over the choices of the next screen.
     if (!FLYING.has(next)) deps.store.toasts.value = [];
     deps.audio.setMode(next);

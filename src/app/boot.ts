@@ -14,6 +14,7 @@ import { Game, runActions } from './game';
 import { connectDevices } from './input/devices';
 import { InputSource } from './input/source';
 import { FixedLoop } from './loop';
+import { reworkBalance } from './rework';
 import { createScreen } from './screen';
 import { createStore } from './store';
 import { installTestHooks } from './test-hooks';
@@ -46,11 +47,12 @@ export async function bootGame(
     options.debug,
     reportError,
   );
+  const balance = reworkBalance(DEFAULT_BALANCE);
   const game = new Game({
-    balance: DEFAULT_BALANCE,
+    balance,
     transit: transit.transitSim,
     cruise: cruise.cruiseSim,
-    content: fixtureContent(DEFAULT_BALANCE, options.layers),
+    content: fixtureContent(balance, options.layers),
     views: screen.views,
     audio,
     input,
