@@ -375,14 +375,14 @@ describe('pace', () => {
     expect(pace.focused(free, null, 0.15)).toBeGreaterThan(hold);
     expect(pace.focused(free, null, 0.15)).toBe(free);
     expect(pace.focused(1.3, hold, 1)).toBe(1.3);
+    s.mode = ShipMode.Free;
+    expect(transitHud(game.session, 'transit', s, null, BALANCE).w).toBe(0.4);
   });
 
   it('slows further the faster the line whirls, down to a floor', () => {
     const { spinFocus = 0, paceHoldMin = 0 } = BALANCE.run;
     expect(holdPace(10, BALANCE)).toBeCloseTo(spinFocus / 10, 9);
     expect(holdPace(100, BALANCE)).toBe(paceHoldMin);
-    s.mode = ShipMode.Free;
-    expect(transitHud(game.session, 'transit', s, null, BALANCE).w).toBe(0.4);
   });
 });
 
