@@ -1,4 +1,4 @@
-export { layerCount, legRations, legTable, parW } from './legs';
+export { layerCount, legRations, legTable, parW, stageMaxW } from './legs';
 export { aceMargin, closedNodes, lifelineNeeded } from './margin';
 export { medalFor, tableFor } from './medals';
 export { acceptCard, makeOffer } from './offers';
