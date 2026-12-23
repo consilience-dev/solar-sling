@@ -34,6 +34,13 @@ const TUNING = {
   choices: 8,
   /** Swings per stage before the player heads for the exit. */
   maxSwings: 8,
+  /** Where the goal is a ring to dock at, everybody thinks of one swing toward it and of grabbing it. */
+  dockLookahead: 2,
+  /**
+   * When no way to the dock turns up, players who plan at least `dockLookahead` swings anyway look again,
+   * one swing deeper and with this many times the budget. The others just grab the next ring.
+   */
+  dockEffort: 4,
   /** Course changes considered when coasting on, ticks of full steering. */
   steerTicks: [10, 22, 40, 70],
   /** Rapidity a plan must gain for every radian or so of steering it needs. */
@@ -54,6 +61,8 @@ export interface PlayerProfile extends SkillProfile {
   reels?: boolean;
   /** Swings planned ahead. */
   lookahead?: number;
+  /** Chance per decision to see one swing further than `lookahead`. Default: 0. */
+  foresight?: number;
   /** Swings per stage before the player heads for the exit. */
   maxSwings?: number;
 }
@@ -73,7 +82,7 @@ export const PROFILES = {
   },
   average: {
     ...{ name: 'average', timingSigmaMs: 75, blunderRate: 0.14, greed: 0.45, cruiseSkill: 0.65 },
-    ...{ reels: false, lookahead: 1, maxSwings: 4 },
+    ...{ reels: false, lookahead: 1, foresight: 0.5, maxSwings: 4 },
   },
   novice: {
     ...{ name: 'novice', timingSigmaMs: 120, blunderRate: 0.28, greed: 0.4, cruiseSkill: 0.4 },
@@ -126,30 +135,69 @@ export function noisyPlayer(
   let intent = idle();
   let mode: number = ShipMode.Free;
   let decisions = 0;
+  /** Swings looked ahead in this decision, and swings the player still wants to make. */
+  let ahead = 0;
+  let left = 0;
   const flawless = profile.timingSigmaMs === 0 && profile.blunderRate === 0;
   const budget = options.thinkBudget ?? (flawless ? TUNING.aceBudget : TUNING.thinkBudget);
   const maxSwings = profile.maxSwings ?? TUNING.maxSwings;
   const lookahead = profile.lookahead ?? TUNING.lookahead;
+  const foresight = profile.foresight ?? 0;
   const sigma = (profile.timingSigmaMs / 1000) * TICK_HZ;
   const slip = () => (sigma > 0 ? Math.round(rng.normal(0, sigma)) : 0);
 
   function think(s: TransitState): void {
     solver = solverFor(solver, s.spec, s.stats, s.balance);
     decisions++;
+    ahead = lookahead;
+    if (foresight > 0 && rng.chance(foresight)) ahead++;
+    left = Math.max(0, maxSwings - s.tethers);
+    if (solver.goal.dockBody >= 0) {
+      ahead = Math.max(ahead, TUNING.dockLookahead);
+      left = Math.max(left, TUNING.dockLookahead);
+    }
     intent = s.mode === ShipMode.Tethered ? aimRelease(solver, s) : planAhead(solver, s);
+  }
+
+  const docking = (sv: SystemSolver) => sv.goal.dockBody >= 0;
+
+  function search(
+    sv: SystemSolver,
+    s: TransitState,
+    maxSlings: number,
+    run: (search: PlanSearch) => Found[],
+  ): Found[] {
+    const useBoost = s.res.boost >= 1;
+    const limits = { budget, maxSlings, useBoost, seed: decisions, keep: TUNING.choices };
+    // The line to a dock keeps its length, and speed is no help there: no need to think about the reel.
+    const useReel = docking(sv) ? false : profile.reels;
+    const plans = run(new PlanSearch(sv.model, sv.goal, { ...limits, useReel }));
+    if (plans.length > 0 || !docking(sv) || lookahead < TUNING.dockLookahead) return plans;
+    limits.budget *= TUNING.dockEffort;
+    limits.maxSlings++;
+    return run(new PlanSearch(sv.model, sv.goal, { ...limits, useReel }));
+  }
+
+  /** No way to the dock in sight: grab whatever comes next and look for one from there. */
+  function grabNext(sv: SystemSolver, s: TransitState, ship: Ship): Intent {
+    const { model } = sv;
+    model.coast(ship);
+    const next = { ...idle(), lookAgain: s.tick + TUNING.retryTicks };
+    for (let i = 0; i < model.grabCount; i++) {
+      const g = model.grabs[i]!;
+      // Visit 0 after a swing is the ring just left.
+      if (g.visit === 0 && s.tethers > 0) continue;
+      next.press = Math.max(s.tick + TUNING.reactionTicks, g.tick + slip());
+      next.release = Infinity;
+      next.lookAgain = Math.max(next.lookAgain, next.press + TUNING.retryTicks);
+      break;
+    }
+    return next;
   }
 
   /** On a tether only the moment to let go is open. */
   function aimRelease(sv: SystemSolver, s: TransitState): Intent {
-    const left = Math.max(0, maxSwings - s.tethers);
-    const plans = new PlanSearch(sv.model, sv.goal, {
-      budget,
-      maxSlings: Math.min(left, lookahead - 1) + 1,
-      useBoost: s.res.boost >= 1,
-      useReel: profile.reels,
-      seed: decisions,
-      keep: TUNING.choices,
-    }).runTethered(s);
+    const plans = search(sv, s, Math.min(left, ahead - 1) + 1, (p) => p.runTethered(s));
     const next = idle();
     const chosen = choose(plans, (p) => holdRisk(sv, s, p));
     // Nothing good to let go for: hold on a little and look again before the tether overheats.
@@ -162,19 +210,14 @@ export function noisyPlayer(
 
   function planAhead(sv: SystemSolver, s: TransitState): Intent {
     const roots = steeringRoots(sv, s);
-    const plans = new PlanSearch(sv.model, sv.goal, {
-      budget,
-      maxSlings: Math.min(Math.max(0, maxSwings - s.tethers), lookahead),
-      useBoost: s.res.boost >= 1,
-      useReel: profile.reels,
-      seed: decisions,
-      keep: TUNING.choices,
-    }).run(roots.map((r) => r.ship));
+    const ships = roots.map((r) => r.ship);
+    const plans = search(sv, s, Math.min(left, ahead), (p) => p.run(ships));
     for (const p of plans) p.value -= TUNING.steerCost * roots[p.root]!.ticks;
     plans.sort((a, b) => b.value - a.value);
     const next = idle();
+    const lookAgain = s.tick + TUNING.retryTicks;
     const chosen = choose(plans, (p) => swingRisk(sv, roots[p.root]!.ship, p));
-    if (chosen === null) return { ...next, lookAgain: s.tick + TUNING.retryTicks };
+    if (chosen === null) return docking(sv) ? grabNext(sv, s, ships[0]!) : { ...next, lookAgain };
     const root = roots[chosen.root]!;
     next.steer = root.steer;
     next.steerUntil = s.tick + root.ticks;
