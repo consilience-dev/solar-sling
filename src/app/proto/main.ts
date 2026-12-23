@@ -1,6 +1,7 @@
 import '@/ui/fonts';
 import './proto.css';
 import { ghosts, momentum } from '@/sim';
+import type { ResultData } from '@/ui/race';
 import {
   aim,
   Controls,
@@ -33,7 +34,8 @@ import { isTooLate } from './approach';
 import { Coach, Drills } from './coach';
 import { type Command, commandsFor, SHAKES } from './commands';
 import { GhostRace } from './ghost-race';
-import { Hud } from './hud';
+import { GhostWatch } from './ghost-watch';
+import { Hud, type Readout } from './hud';
 import { GATE, RingLock } from './lock';
 import { resultData, type Split } from './race-result';
 import { openRealView } from './real-view';
@@ -104,6 +106,8 @@ const RESULT_KEYS: ReadonlySet<string> = new Set([
   ...['Enter', 'NumpadEnter', 'Space'],
   ...['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'],
 ]);
+/** And these while another flight is watched. */
+const WATCH_KEYS: ReadonlySet<string> = new Set(['Space', 'ArrowLeft', 'Escape']);
 const NO_KEYS: ReadonlySet<string> = new Set();
 
 const share = (w: number): number => Math.tanh(w);
@@ -139,6 +143,19 @@ function copyState(into: Flight, from: Readonly<Flight>): void {
   into.right = right;
   into.push = push;
 }
+
+/** The numbers of a flight for the display. */
+const readout = (s: Readonly<Flight>): Readout => ({
+  speed: share(s.w),
+  hull: s.hull,
+  hullOf: HULL,
+  ...ringsOf(s),
+  ownSpeed: Math.hypot(s.vx, s.vy, s.vz),
+  seconds: s.seconds,
+  secondsLeft: s.secondsLeft,
+  isDry: s.isDry,
+  fuel: s.fuel / s.tuning.maxFuel,
+});
 
 class Page {
   private readonly controls: Controls<Command>;
@@ -189,6 +206,10 @@ class Page {
   private recorder: ghosts.FlightRecorder | null = null;
   /** The flight that ended last, written down. */
   private lastRun: ghosts.GhostRun | null = null;
+  /** Another flight that is being watched in place of the player's. */
+  private watching: GhostWatch | null = null;
+  /** What came of the flight that ended last, to come back to. */
+  private lastResult: ResultData | null = null;
   private showFrames = false;
   private pointing: Record<Engine, number> = { rocket: 0, drive: 0 };
   private frames = 0;
@@ -216,7 +237,7 @@ class Page {
         toggleGhost: (id) => this.race.toggle(id),
         pasteRun: (text) => this.race.paste(text).words,
         runCode: () => this.runCode(),
-        watch: () => {},
+        watch: (id) => this.watch(id),
       },
       this.bothEngines,
     );
@@ -246,6 +267,7 @@ class Page {
       if (document.hidden) pause();
     });
     window.addEventListener('keydown', resume);
+    window.addEventListener('keydown', (e) => this.watchKey(e));
     window.addEventListener('pointerdown', resume);
     this.hud.showStart(this.settings.engine);
   }
@@ -308,6 +330,8 @@ class Page {
     this.coach.newFlight();
     this.sound.reset();
     this.lastRun = null;
+    this.lastResult = null;
+    this.watching = null;
     this.begin();
   }
 
@@ -361,6 +385,7 @@ class Page {
       else if (command === 'mute')
         this.hud.toast(this.sound.toggle() ? 'Sound off' : 'Sound on', now);
       else if (command === 'frames') this.showFrames = !this.showFrames;
+      else if (this.watching) this.commandWatch(this.watching, command);
       else if (this.hud.cardUp) {
         // With a card up, R, Enter, A and Menu start or restart; N and View take the next course.
         const isPad = this.controls.device === 'pad';
@@ -393,6 +418,85 @@ class Page {
     }
   }
 
+  /** Shows another flight of this course in place of the player's, until it is closed or raced. */
+  private watch(id: string): void {
+    const run = this.race.runOf(id);
+    const line = this.race.rivals().find((rival) => rival.id === id);
+    const watch = run && GhostWatch.of(run, this.flight.leg);
+    if (!watch || !line) return;
+    this.sound.start(this.seed);
+    this.watching = watch;
+    this.jump();
+    this.hud.watch(watch, line, {
+      race: () => {
+        this.race.against(id);
+        this.restart(this.seed);
+      },
+      close: () => this.stopWatching(),
+    });
+  }
+
+  /** Back to the card that it was opened from. */
+  private stopWatching(): void {
+    this.watching = null;
+    this.jump();
+    this.showCamera();
+    if (this.lastResult) this.hud.showResult(this.lastResult);
+    else this.hud.showStart(this.settings.engine);
+  }
+
+  /** The picture and the sound go to another moment or another flight. */
+  private jump(): void {
+    this.view.jump();
+    this.sound.reset();
+  }
+
+  private commandWatch(watch: GhostWatch, command: Command): void {
+    if (command === 'go') this.hud.watchBar.togglePause();
+    else if (command === 'camera') watch.changeSeat();
+    else if (command === 'again') watch.again();
+    else if (command === 'back') watch.back();
+    else if (command === 'next') this.stopWatching();
+  }
+
+  private watchKey(e: KeyboardEvent): void {
+    const { watching } = this;
+    if (!watching || !WATCH_KEYS.has(e.code)) return;
+    e.preventDefault();
+    if (e.code === 'ArrowLeft') watching.back();
+    else if (e.repeat) return;
+    else if (e.code === 'Space') this.hud.watchBar.togglePause();
+    else this.stopWatching();
+  }
+
+  /** A frame of the flight that is watched: it is drawn, sounded and read like the player's own. */
+  private frameWatch(watch: GhostWatch, dt: number, now: number, draw: boolean): void {
+    watch.frame(dt);
+    if (watch.hasJumped) this.jump();
+    const { prev, flight, alpha, view } = watch;
+    this.sound.frame(flight, watch.events, 0);
+    this.sound.ticks(this.view.buoysPassed(), this.view.buoyStep(), this.view.buoySide());
+    this.events.push(...watch.events);
+    this.view.setCamera(view ? (view.isFree ? 'free' : 'ring') : this.settings.camera);
+    this.undrawn += dt;
+    if (draw && !this.loading) {
+      // While it is paused only the watcher's own eye may move.
+      const frame = { alpha, dt: watch.isPaused ? 0 : this.undrawn * watch.rate, time: now };
+      this.view.setShips([]);
+      this.view.setLock(watch.lock.index);
+      this.view.setDriftWarning(false);
+      const [x, y] = view ? [view.lookX, view.lookY] : this.controls.look();
+      this.view.look(x, y);
+      this.view.update(prev, flight, frame, this.events, gaugesOf(flight, this.gauges));
+      this.undrawn = 0;
+      this.events.length = 0;
+    }
+    this.hud.prompt(null);
+    this.hud.showDrills(null);
+    this.hud.update(readout(flight), now);
+    this.hud.watchBar.update(this.controls.device);
+  }
+
   /** One tick of the model with whatever is held right now. */
   private tick(): void {
     const s = this.flight;
@@ -418,7 +522,7 @@ class Page {
     if (this.lock.misses.length > this.missed) this.hud.notice({ kind: 'missed' });
     this.missed = this.lock.misses.length;
     if (isFreeFlight(s.leg)) {
-      this.drills.see(s.events, Math.hypot(s.vx, s.vy, s.vz), s.stall > 0);
+      this.drills.see(s.events, s, s.stall > 0);
     }
     for (const event of s.events) {
       this.events.push(event);
@@ -519,8 +623,14 @@ class Page {
     this.followDevice(now);
     this.command(now);
     const s = this.flight;
-    this.controls.leave(this.hud.isResultUp ? RESULT_KEYS : NO_KEYS);
+    const { watching } = this;
+    this.controls.leave(watching ? WATCH_KEYS : this.hud.isResultUp ? RESULT_KEYS : NO_KEYS);
     this.hud.showPause(this.paused);
+    if (watching) {
+      this.controls.settle();
+      this.frameWatch(watching, dt, now, draw);
+      return;
+    }
     if (this.flying && !this.paused && !this.loading && s.outcome === null) {
       this.carry += Math.min(dt, TUNING.longestFrame);
       while (this.carry >= TUNING.step && s.outcome === null) {
@@ -566,20 +676,7 @@ class Page {
       this.events.length = 0;
       this.heard = 0;
     }
-    this.hud.update(
-      {
-        speed: share(s.w),
-        hull: s.hull,
-        hullOf: HULL,
-        ...ringsOf(s),
-        ownSpeed: Math.hypot(s.vx, s.vy, s.vz),
-        seconds: s.seconds,
-        secondsLeft: s.secondsLeft,
-        isDry: s.isDry,
-        fuel: s.fuel / s.tuning.maxFuel,
-      },
-      now,
-    );
+    this.hud.update(readout(s), now);
     this.hud.refreshGhosts();
     this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
     this.hud.showDrills(isFreeFlight(s.leg) && !this.hud.cardUp ? this.drills.done : null);
@@ -648,9 +745,12 @@ class Page {
     const rivals = this.race.rivals();
     const race = this.race.finish(this.lastRun, !s.towed && !uncounted(report));
     const { splits } = this;
-    this.hud.showResult(
-      resultData({ report, flight: s, rivals, race, splits, canWatch: () => false }),
-    );
+    const canWatch = (id: string): boolean => {
+      const run = this.race.runOf(id);
+      return run !== null && GhostWatch.of(run, s.leg) !== null;
+    };
+    this.lastResult = resultData({ report, flight: s, rivals, race, splits, canWatch });
+    this.hud.showResult(this.lastResult);
   }
 
   /** Hands the ship to a test pilot, or back to the keys. */

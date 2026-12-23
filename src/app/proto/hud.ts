@@ -23,8 +23,11 @@ import {
 import type { Device, Engine, PadStatus } from '../controls/input';
 import type { Drills } from './coach';
 import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
+import { type Child, el } from './dom';
 import type { RivalLine } from './ghost-race';
+import type { GhostWatch } from './ghost-watch';
 import { type Picture, type Settings, SLIDERS, type Turning } from './tune';
+import { type WatchActions, WatchBar } from './watch-bar';
 
 const TUNING = {
   /** Stick travel that says that the hands do something. */
@@ -138,19 +141,6 @@ const OTHER_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['M', 'sound on or off'],
 ];
 
-type Child = Node | string;
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className = '',
-  ...children: Child[]
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  node.append(...children);
-  return node;
-}
-
 function keyRows(rows: ReadonlyArray<readonly [string, string]>): HTMLElement {
   const list = el('dl', 'keys');
   for (const [keys, does] of rows) list.append(el('dt', '', keys), el('dd', '', does));
@@ -217,6 +207,8 @@ export class Hud {
   /** What is printed on the controller in use. */
   private printed: PadNames = 'xbox';
   private prompted: 'dodge' | 'stall' | null = null;
+  /** For watching another flight. */
+  readonly watchBar = new WatchBar();
   private readonly drills = el('div', 'drills');
   private lastDrills = '';
   /** One on the start card and one among the sliders. */
@@ -253,7 +245,15 @@ export class Hud {
     const tune = el('button', 'tune-button', 'Sliders');
     tune.type = 'button';
     tune.addEventListener('click', () => this.togglePanel());
-    root.append(this.drills, this.frames, this.pause, tune, this.panel, this.card);
+    root.append(
+      this.drills,
+      this.frames,
+      this.pause,
+      this.watchBar.root,
+      tune,
+      this.panel,
+      this.card,
+    );
     this.drills.hidden = true;
     this.panel.hidden = true;
     this.card.hidden = true;
@@ -324,7 +324,7 @@ export class Hud {
     return now < this.lineUntil ? [this.line] : null;
   }
 
-  /** The three things to try in free flight, or nothing. */
+  /** The moves to try in free flight, or nothing. */
   showDrills(done: Readonly<Drills['done']> | null): void {
     this.drills.hidden = done === null;
     if (!done) return;
@@ -336,15 +336,21 @@ export class Hud {
       el('li', isDone ? 'done' : '', ...text);
     const hold = isPad ? 'hold the stick' : 'hold the keys';
     this.drills.replaceChildren(
-      el('h2', '', 'Three things to try'),
+      el('h2', '', 'Moves to try'),
       el(
         'ul',
         '',
         line(
           done.stop,
-          isPad ? 'Let go of the stick and press ' : 'Press ',
+          isPad ? 'Fly, then let go of the stick and press ' : 'Fly, then press ',
           this.dodgeCap(),
-          'with nothing else held, to brake hard',
+          'with nothing else held: you stop',
+        ),
+        line(
+          done.aside,
+          'Turn the nose sideways and press ',
+          this.dodgeCap(),
+          'again: you stop the same. The stall works against your travel, not your nose',
         ),
         line(
           done.slide,
@@ -369,6 +375,14 @@ export class Hud {
 
   press(): void {
     this.race.press();
+  }
+
+  /** Another flight takes the place of the player's, without a card. */
+  watch(watch: GhostWatch, { name, canRace }: Readonly<RivalLine>, actions: WatchActions): void {
+    this.hideCard();
+    this.keysUp = false;
+    this.race.keys(null);
+    this.watchBar.open(watch, name, canRace, actions);
   }
 
   get cardUp(): boolean {
@@ -397,7 +411,7 @@ export class Hud {
 
   /** The way into free flight, on both cards. */
   private freeButton(): HTMLButtonElement {
-    const free = el('button', '', 'Free flight: three moves to try, no clock');
+    const free = el('button', '', 'Free flight: moves to try, no clock');
     free.type = 'button';
     free.addEventListener('click', () => this.actions.free());
     return free;
@@ -440,6 +454,7 @@ export class Hud {
   }
 
   showStart(engine: Engine): void {
+    this.watchBar.hide();
     const go = el('button', 'go');
     const controls = el('div');
     const pad = el('p', 'small');
@@ -489,7 +504,7 @@ export class Hud {
     if (now === this.lastGhosts) return;
     this.lastGhosts = now;
     const isFull = lines.filter(({ isOn }) => isOn).length >= ghosts.MOST_GHOSTS;
-    for (const list of this.ghostLists)
+    this.ghostLists.forEach((list, place) => {
       list.replaceChildren(
         ...lines.map(({ id, name, color, seconds, missed, isOn, canRace, note }) => {
           const box = el('input');
@@ -504,16 +519,17 @@ export class Hud {
           const dot = el('i', 'dot');
           dot.style.background = color;
           const time = `${seconds.toFixed(1)} s${missed > 0 ? `, ${missed} missed` : ''}`;
-          return el(
-            'label',
-            'ghost',
-            box,
-            dot,
-            el('span', '', name),
-            el('small', '', note || time),
-          );
+          const row = el('label', 'ghost', box, dot, el('span', '', name));
+          row.append(el('small', '', note || time));
+          // Among the sliders a flight may be under way, which watching would end.
+          if (place > 0) return row;
+          const watch = el('button', '', 'Watch');
+          watch.type = 'button';
+          watch.addEventListener('click', () => this.actions.watch(id));
+          return el('div', 'ghost-row', row, watch);
         }),
       );
+    });
   }
 
   /** Who flies along, and the way for a friend's flight in. */
@@ -561,6 +577,7 @@ export class Hud {
   }
 
   showResult(result: ResultData): void {
+    this.watchBar.hide();
     const isPad = this.device === 'pad';
     this.resultUp = true;
     this.race.result(result, {
@@ -571,6 +588,7 @@ export class Hud {
 
   /** A flight begins. */
   hideCard(): void {
+    this.watchBar.hide();
     this.card.hidden = true;
     this.resultUp = false;
     this.lineUntil = 0;

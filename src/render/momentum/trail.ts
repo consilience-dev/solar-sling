@@ -79,6 +79,13 @@ export class BoostTrail {
     this.object.renderOrder = 58;
   }
 
+  /** Forgets where the ship was. */
+  clear(): void {
+    this.points.length = 0;
+    this.kick = this.since = 0;
+    this.object.geometry.setDrawRange(0, 0);
+  }
+
   /** The next stretch is thick and yellow. */
   boost(): void {
     this.kick = TUNING.boost.seconds;

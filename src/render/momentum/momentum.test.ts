@@ -8,7 +8,7 @@ import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
 import { bankLight, StreamBanks } from './banks';
 import { FlightCamera } from './camera';
-import { BellyField } from './field';
+import { BellyField, StallDish } from './field';
 import { FlowingGas, placeIn } from './flowing';
 import {
   asideBy,
@@ -25,6 +25,7 @@ import { starOf } from './landmark';
 import { isFlowing, MistThreads, mistThere } from './mist';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { crossing, DESTINATION, firstRing } from './rings';
+import { barrelRoll, rollSide } from './ship';
 import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
@@ -51,6 +52,27 @@ describe('pose', () => {
     const top = new Vector3(0, 1, 0).applyQuaternion(pose.attitude);
     expect(front.distanceTo(new Vector3(1, 0, 0))).toBeLessThan(1e-6);
     expect(top.distanceTo(new Vector3(0, 0, -1))).toBeLessThan(1e-6);
+  });
+});
+
+describe('the barrel roll of a dodge', () => {
+  const { attitude, nose, up } = poseOf(start());
+  const right = new Vector3().crossVectors(nose, up);
+  const roofAt = (way: number, done: number) =>
+    new Vector3(0, 1, 0).applyQuaternion(barrelRoll(attitude, way, done, new Quaternion()));
+
+  it('tips the roof toward the side of the kick, goes once round and leaves the nose alone', () => {
+    expect(roofAt(1, 0.1).dot(right)).toBeGreaterThan(0.5);
+    expect(roofAt(-1, 0.1).dot(right)).toBeLessThan(-0.5);
+    expect(roofAt(1, 1).distanceTo(up)).toBeLessThan(1e-6);
+    const front = new Vector3(0, 0, -1).applyQuaternion(
+      barrelRoll(attitude, 1, 0.3, new Quaternion()),
+    );
+    expect(front.distanceTo(nose)).toBeLessThan(1e-6);
+  });
+
+  it('comes with a kick toward a wing, and none toward the roof or the belly', () => {
+    expect([1, 0.7, 0.1, 0, -0.1, -0.7].map(rollSide)).toEqual([1, 1, 0, 0, 0, -1]);
   });
 });
 
@@ -812,6 +834,25 @@ describe('hulls', () => {
       }
       expect(sides.size).toBe(2);
     }
+  });
+
+  it('open a dish against the travel in a stall, wherever the nose points, and keep its side', () => {
+    const ctx = { shared: { uTime: { value: 0 } } } as unknown as RenderContext;
+    const dish = new StallDish(ctx);
+    const pose = createFlightPose();
+    dish.update(pose, 0);
+    expect(dish.object.visible).toBe(false);
+    pose.velocity.set(200, 0, 0);
+    pose.course.set(1, 0, 0);
+    dish.update(pose, 0.65);
+    // Stopped, and pushed a little the other way.
+    pose.velocity.set(-3, 0, 0);
+    pose.course.set(-1, 0, 0);
+    dish.update(pose, 0.3);
+    expect(dish.object.visible).toBe(true);
+    expect(dish.object.position.x).toBeGreaterThan(0);
+    const bottom = new Vector3(0, -1, 0).applyQuaternion(dish.object.quaternion);
+    expect(bottom.x).toBeCloseTo(1, 5);
   });
 
   it('show the field under the belly only while something presses it', () => {

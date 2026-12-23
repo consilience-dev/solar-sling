@@ -45,6 +45,13 @@ describe('the result of a flight', () => {
     expect(rivals[0]).toMatchObject({ id: 'pilot', gap: -1, isBeaten: true });
   });
 
+  it('compares with the best ghost that was beaten, or else with the slowest', () => {
+    const all = ended.rivals.map((them) => ({ ...them, isOn: true }));
+    expect(resultData({ ...ended, rivals: all }).against).toBe('pilot');
+    const slow = { ...report, seconds: 60 };
+    expect(resultData({ ...ended, rivals: all, report: slow }).against).toBe('cadet');
+  });
+
   it('says how fast the stream was in both ways, and tells apart speeds near light', () => {
     const { start, end } = resultData(ended);
     expect(start).toEqual({ share: 0, yearsPerYear: 0 });

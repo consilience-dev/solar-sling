@@ -65,7 +65,7 @@ export function resultData({ report, flight, rivals, race, splits, canWatch }: E
     missed > 0 || uncounted(report)
       ? undefined
       : MEDALS.find(([id]) => rivals.some((them) => them.id === id && beats(them)));
-  const raced = rivals.filter(({ isOn }) => isOn);
+  const raced = rivals.filter(({ isOn }) => isOn).sort((a, b) => b.seconds - a.seconds);
   return {
     outcome,
     seconds,
@@ -74,7 +74,8 @@ export function resultData({ report, flight, rivals, race, splits, canWatch }: E
     medal: won ? { name: rivals.find(({ id }) => id === won[0])!.name, tone: won[1] } : null,
     best: race.before && { seconds: race.before.seconds, missed: race.before.missed },
     isBest: race.isBest,
-    against: raced[0]?.id ?? null,
+    // The best one that was beaten, or the one that was nearest to it.
+    against: (raced.findLast(beats) ?? raced[0])?.id ?? null,
     rivals: raced.map((them) => ({
       id: them.id,
       name: them.name,
