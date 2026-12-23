@@ -46,6 +46,11 @@ export interface Meter {
   pulse: number;
 }
 
+export interface Point {
+  x: number;
+  y: number;
+}
+
 export interface Rock {
   x: number;
   y: number;
@@ -55,6 +60,8 @@ export interface Rock {
 export interface Picture {
   hold: HoldPicture | null;
   course: CoursePicture;
+  /** One good way through the system, drawn on the overview: its corners, or null. */
+  route: readonly Point[] | null;
   /** The two arcs beside the ship. null = not taught yet, so not drawn. */
   fuel: Meter | null;
   boost: Meter | null;

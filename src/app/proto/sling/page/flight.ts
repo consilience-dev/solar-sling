@@ -3,7 +3,7 @@ import { bodyState } from '@/sim/transit/bodies';
 import { cloneState, copyState, enterSystem, leaveSystem, starsFor, step } from '../sim';
 import { TUNING as RULES } from '../tuning';
 import type { ProtoEvent, ProtoState, ProtoSystem, RunState } from '../types';
-import type { Cue, Gate, HoldPicture, Meter, Rock } from '../view/picture';
+import type { Cue, Gate, HoldPicture, Meter, Point, Rock } from '../view/picture';
 import { Course } from './course';
 import type { Controls } from './input';
 import { pickNext } from './next';
@@ -160,6 +160,18 @@ export class Flight {
     this.paysInFull = this.isHeld;
   }
 
+  /** The easy way through a system that names one: from the way in along its outer worlds to the gate. */
+  route(): Point[] {
+    const { system, spec, curr } = this;
+    const { bearing } = system.gate;
+    const worlds = system.bodies.flatMap((b, i) => {
+      if (b?.role !== 'start' && b?.role !== 'outer') return [];
+      bodyState(spec, i, curr.t, at);
+      return [{ x: at.x, y: at.y }];
+    });
+    const gate = { x: spec.radius * Math.sin(bearing), y: spec.radius * Math.cos(bearing) };
+    return [{ x: curr.x, y: curr.y }, ...worlds, gate];
+  }
   /** Every belt rock where it is now. */
   rocks(): Rock[] {
     const { curr } = this;

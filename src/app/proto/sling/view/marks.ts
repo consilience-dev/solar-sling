@@ -17,6 +17,7 @@ import {
   type HoldPicture,
   type Meter,
   type Picture,
+  type Point,
   STAGES,
 } from './picture';
 
@@ -51,6 +52,7 @@ const TUNING = {
   window: { ring: 5, gap: 9, idle: 0.55 },
   trail: { width: 26, gain: 2, alpha: 1 },
   swirl: { count: 26, from: 0.6, to: 3.4, length: [0.35, 1.4] as const, width: 5, alpha: 0.9 },
+  route: { spacing: 15, dot: 3.4, alpha: 0.9, pieces: 40 },
   course: { spacing: 21, dot: 3.6, good: 5.5, from: 1.9, alpha: 0.85, fade: 0.7 },
   /** Half the angle of each arc beside the ship, and the gap between two charges. */
   meter: { radius: 2.3, width: 8, half: 0.85, gap: 0.09, track: 0.45 },
@@ -68,6 +70,11 @@ const TUNING = {
   pointer: { edge: 70, top: 200, size: 26 },
   shield: { radius: 1.75, width: 3, rate: 14 },
 };
+
+/** Catmull-Rom: the curve from b to c that also heeds a and d. */
+function between(a: number, b: number, c: number, d: number, u: number): number {
+  return b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
+}
 
 /** The five things and the gameplay marks: three draw calls, rebuilt every frame. */
 export class SlingMarks {
@@ -118,6 +125,7 @@ export class SlingMarks {
     this.drawRings(f, s, p, time);
     this.drawPickups(f, s, time, p.isOverview ? TUNING.pickup.far : 1);
     this.drawSpin(f, p.hold, power);
+    if (p.isOverview && p.route) this.drawRoute(f, p.route);
     if (!p.isOverview) this.drawCourse(f, p.hold, p.course);
     if (p.hold) this.drawHold(f, s, p.hold, time);
     this.drawPointer(f, s, p, time);
@@ -317,6 +325,30 @@ export class SlingMarks {
         alpha: W.alpha * heat * (1 - 0.6 * u),
         width: this.width(W.width, f),
       });
+    }
+  }
+
+  /** A smooth dotted line through the corners of the route. */
+  private drawRoute(f: StageFrame, route: readonly Point[]): void {
+    const T = TUNING.route;
+    const half = f.px(T.dot);
+    const gap = f.px(T.spacing);
+    let left = gap;
+    for (let i = 0; i + 1 < route.length; i++) {
+      const b = route[i]!;
+      const c = route[i + 1]!;
+      const a = route[i - 1] ?? b;
+      const d = route[i + 2] ?? c;
+      let from = b;
+      for (let k = 1; k <= T.pieces; k++) {
+        const u = k / T.pieces;
+        const at = { x: between(a.x, b.x, c.x, d.x, u), y: between(a.y, b.y, c.y, d.y, u) };
+        left -= Math.hypot(at.x - from.x, at.y - from.y);
+        from = at;
+        if (left > 0) continue;
+        left += gap;
+        this.glyphs.glyph(Glyph.Dot, at.x, at.y, half, half, 0, GATE_COLOR, T.alpha, 0, 0.4);
+      }
     }
   }
 

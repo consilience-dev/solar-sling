@@ -16,6 +16,8 @@ export interface ProtoSummary {
   stage: string | null;
   promised: number | null;
   inWindow: boolean;
+  /** Letting go now, or flying on, reaches a ring that still pays or the gate. */
+  isGood: boolean;
   isMax: boolean;
   boost: number;
   fuel: number;
@@ -62,7 +64,7 @@ export function installHooks(app: App, loop: { isManual: boolean }): ProtoHooks 
     async start({ seed = 1, system = 0, guide = true, look = true } = {}) {
       if (!guide) app.skipLessons();
       await app.start(seed, system);
-      if (!look) app.go();
+      if (!look) app.go(false);
     },
     step(n) {
       loop.isManual = true;
@@ -95,6 +97,7 @@ export function installHooks(app: App, loop: { isManual: boolean }): ProtoHooks 
         stage: f.hold?.stage ?? null,
         promised: f.promise,
         inWindow: f.hold?.inWindow ?? false,
+        isGood: f.course.isGood,
         isMax: f.hold?.max ?? false,
         boost: curr.res.boost,
         fuel: curr.res.fuel,

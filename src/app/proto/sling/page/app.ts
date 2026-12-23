@@ -24,7 +24,8 @@ const TUNING = {
   pulseFade: 2.5,
   /** How far inside the picture a thing must be to count as seen, as a share of it. */
   seen: 0.12,
-  ripeQuiet: 0.35,
+  /** After the look around, time comes up to speed over this long. */
+  easeIn: 0.5,
 };
 
 export type Phase = 'start' | 'loading' | 'look' | 'fly' | 'between' | 'wreck' | 'end';
@@ -59,6 +60,8 @@ export class App {
   private taught = false;
   private accumulator = 0;
   private hitStop = 0;
+  /** Real seconds since the look around ended. */
+  private sinceGo = 0;
   private wait = 0;
   private sinceSling: number | null = null;
   private quiet = 0;
@@ -113,8 +116,9 @@ export class App {
   }
 
   /** From the look around to the ship. */
-  go(): void {
+  go(easeIn = true): void {
     if (this.phase !== 'look') return;
+    this.sinceGo = easeIn ? 0 : TUNING.easeIn;
     this.phase = 'fly';
     this.cards.hide();
     this.labels.clear();
@@ -199,7 +203,9 @@ export class App {
     if (this.phase !== 'fly') return;
     const frozen = Math.min(dt, this.hitStop);
     this.hitStop -= frozen;
-    this.accumulator += dt - frozen;
+    this.sinceGo += dt;
+    const pace = Math.min(1, this.sinceGo / TUNING.easeIn);
+    this.accumulator += (dt - frozen) * pace;
     while (this.accumulator >= DT && !this.isFrozen && this.phase === 'fly') {
       this.accumulator -= DT;
       this.tick();
@@ -396,6 +402,7 @@ export class App {
       hull: f.hull / Math.max(1, f.maxHull),
       next: f.next,
       gate: f.gate,
+      route: this.phase === 'look' && f.system.safe ? f.route() : null,
       rocks: f.rocks(),
       used: f.used,
     };
@@ -524,13 +531,14 @@ export class App {
     const add = (label: string, kind: string, at: { x: number; y: number } | null, lift = 0) => {
       if (at) out.push({ id: `look-${kind}`, label, kind, x: at.x, y: at.y - lift });
     };
-    add('YOU', 'you', o.scene.project(frame.ship.x, frame.ship.y), 0.05);
+    const you = o.scene.project(frame.ship.x, frame.ship.y);
+    add('YOU', 'you', { x: you.x - 0.06, y: you.y }, -0.01);
     const first = this.circle('world');
     add('WORLD TO GRAB', 'world', first, first?.r);
     const star = this.circle('star');
     add('HOT', 'hot', star, star?.r);
     add('ROCKS', 'rock', this.rockSpot(), 0.03);
-    add(`GATE to ${flight.gate.name}`, 'gate', this.circle('gate'), 0.03);
+    add(`GATE to ${flight.gate.name}`, 'gate', this.circle('gate'), -0.09);
     return out;
   }
   /** The belt rock nearest to the ship. */
