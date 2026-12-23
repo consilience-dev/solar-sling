@@ -50,6 +50,8 @@ describe('routes', () => {
   it('gives the speed on offer as a multiple, and none at a kiosk', () => {
     const { nodes } = previewGalaxy();
     const text = (kind: string) => boostText(nodes.find((n) => n.archetype === kind)!);
+    const diner = nodes.find((n) => n.archetype === 'sgrA')!;
+    expect(boostText({ ...diner, boostFactor: 1 })).toBe('None');
     expect([text('binaryBlackHole'), text('brownDwarf'), text('outpost')]).toEqual([
       '×2.5',
       '×0.5',

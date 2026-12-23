@@ -38,20 +38,20 @@ export function suggestedRoute(routes: readonly Route[], exitBearing: number): R
   return routes.find((r) => r.node.lifeline) ?? [...routes].sort((a, b) => turn(a) - turn(b))[0];
 }
 
-/** 0 none, 1 bronze, 2 silver, 3 gold. The contract's `medal` and `stars` fields arrive with v7. */
-export type Medal = 0 | 1 | 2 | 3;
+/** 0 none, 1 bronze, 2 silver, 3 gold. */
+export type Medal = NonNullable<RunState['history'][number]['medal']>;
 export const MEDAL_TEXT = ['No medal', 'Bronze medal', 'Silver medal', 'Gold medal'] as const;
 export function medalAt(run: RunState, nodeId: number): Medal {
-  const visits = run.history.filter((h) => h.nodeId === nodeId);
-  return (
-    (visits.at(-1) as (RunState['history'][number] & { medal?: Medal }) | undefined)?.medal ?? 0
-  );
+  return run.history.filter((h) => h.nodeId === nodeId).at(-1)?.medal ?? 0;
 }
-export const starsOf = (run: RunState): number => (run as { stars?: number }).stars ?? 0;
+export const starsOf = (run: RunState): number => run.stars ?? 0;
 
+/** Kiosks sell, and at the diner the job is to brake. */
+export const offersSpeed = (node: MapNode): boolean =>
+  node.boostFactor > 0 && node.archetype !== 'sgrA' && node.archetype !== 'outpost';
 /** Speed on offer as a multiple of an ordinary system, "×1.6". Kiosks have none. */
 export const boostText = (node: MapNode): string =>
-  node.boostFactor > 0 ? `×${node.boostFactor.toFixed(1)}` : 'None';
+  offersSpeed(node) ? `×${node.boostFactor.toFixed(1)}` : 'None';
 export const RISK_TEXT = ['', 'Calm', 'Mild', 'Tricky', 'Dangerous', 'Deadly'] as const;
 
 /** Nodes the ship has been to, in order, ending with the current one. */

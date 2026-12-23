@@ -134,8 +134,11 @@ function visit(s: UiStore, { layer, w, snacks, heading, perks = [] }: MapState) 
     path.push(options[(k + 1) % options.length]!.to);
   }
   const [step] = run.history;
-  // `medal` and `stars` are part of contracts v7.
-  const flown = (nodeId: number, k: number) => ({ ...step!, nodeId, medal: (k * 2 + 1) % 4 });
+  const flown = (nodeId: number, k: number) => ({
+    ...step!,
+    nodeId,
+    medal: ((k * 2 + 1) % 4) as 1 | 3,
+  });
   const next: RunState = {
     ...run,
     phase: 'map',
@@ -146,7 +149,7 @@ function visit(s: UiStore, { layer, w, snacks, heading, perks = [] }: MapState) 
     perks: perks as RunState['perks'],
     exitBearing: heading,
     history: step ? path.slice(layer ? 0 : 1).map(flown) : [],
-    ...{ stars: Math.round(layer * 2.4) },
+    stars: Math.round(layer * 2.4),
   };
   s.data.value = { ...s.data.value, map, run: next };
   s.mode.value = 'map';

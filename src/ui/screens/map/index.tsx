@@ -23,6 +23,7 @@ import {
   hasScanner,
   isCharted,
   medalAt,
+  offersSpeed,
   pathTaken,
   type Route,
   redlineOf,
@@ -318,7 +319,7 @@ function Ratings({ node }: { node: MapNode }) {
   const { boost, risk, loot } = node.preview;
   return (
     <span class="map-label-pips">
-      {node.boostFactor > 0 && <Pips value={boost} kind="boost" label={UI.map.boost} />}
+      {offersSpeed(node) && <Pips value={boost} kind="boost" label={UI.map.boost} />}
       <Pips value={risk} kind="risk" label={UI.map.risk} />
       <Loot kinds={loot} />
     </span>
