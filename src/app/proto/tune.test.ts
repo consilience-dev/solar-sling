@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import { momentum } from '@/sim';
+import { bindKey, DEFAULT_KEYS, padPreset } from '../controls/bindings';
+import { noHands } from '../controls/input';
+import { toModel } from './adapter';
+import { COMMANDS } from './commands';
+import { applySettings, cleanSettings, DEFAULTS, sliderValues, turningFor } from './tune';
+
+describe('settings', () => {
+  it('start from the plan: thrust 120, no stabiliser, Rocket League pointing, ring camera', () => {
+    expect(cleanSettings(null)).toEqual(DEFAULTS);
+    expect(DEFAULTS).toMatchObject({
+      thrust: 120,
+      stabiliser: false,
+      engine: 'rocket',
+      camera: 'ring',
+    });
+  });
+
+  it('keep what was saved when it is of the right kind, and clamp the sliders', () => {
+    const s = cleanSettings({
+      thrust: 9999,
+      turn: 0.75,
+      engine: 'drive',
+      camera: 'sideways',
+      rocks: 'many',
+    });
+    expect(s).toMatchObject({
+      thrust: 360,
+      turn: 0.75,
+      engine: 'drive',
+      camera: 'ring',
+      rocks: 1,
+    });
+  });
+
+  it('keep a whole set of keys, and start over from a broken or doubled one', () => {
+    const keys = bindKey(DEFAULT_KEYS, 'thrust', 0, 'KeyK', COMMANDS);
+    expect(cleanSettings({ keys, picture: 'medium' })).toMatchObject({ keys, picture: 'medium' });
+    for (const broken of [{ up: ['KeyW'] }, { ...keys, dodge: ['KeyK', 'KeyJ'] }, 'KeyW', null]) {
+      expect(cleanSettings({ keys: broken }).keys).toEqual(DEFAULT_KEYS);
+    }
+    expect(cleanSettings({ buttons: { ...padPreset('free'), boost: [3] } }).buttons).toEqual(
+      padPreset('bumpers'),
+    );
+    // As the page saved them before a button could have a second place.
+    expect(cleanSettings({ buttons: { thrust: 7, boost: 1 } }).buttons).toEqual(
+      padPreset('bumpers'),
+    );
+  });
+
+  it('reach the model through its tuning', () => {
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings({ ...DEFAULTS, thrust: 200, turn: 1.25 }, tuning);
+    expect(tuning).toMatchObject({ thrust: 200, turnScale: 1.25 });
+    expect([tuning.pitchTorque, tuning.pitchDamping]).toEqual([20, 16]);
+    applySettings({ ...DEFAULTS, turning: 'classic' }, tuning);
+    const { pitchTorque, yawTorque, rollTorque, pitchDamping, yawDamping, rollDamping } = tuning;
+    const torque = [pitchTorque, yawTorque, rollTorque].map((v) => v.toFixed(3));
+    const damping = [pitchDamping, yawDamping, rollDamping].map((v) => v.toFixed(3));
+    expect(torque).toEqual(['12.464', '9.108', '38.350']);
+    expect(damping).toEqual(['2.876', '1.917', '4.794']);
+    expect(tuning.rollDampingHeld).toBe(1);
+  });
+
+  it('turn as in Rocket League on a controller and stop quickly on keys, unless one is chosen', () => {
+    expect(turningFor(DEFAULTS, 'pad')).toBe('classic');
+    expect(turningFor(DEFAULTS, 'keys')).toBe('tidy');
+    expect(turningFor({ ...DEFAULTS, turning: 'tidy' }, 'pad')).toBe('tidy');
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings(DEFAULTS, tuning, 'pad');
+    expect(tuning.pitchDamping).toBeCloseTo(2.876, 3);
+  });
+
+  it("reach a full roll in Rocket League's 0.243 s on a controller", () => {
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings(DEFAULTS, tuning, 'pad');
+    const s = momentum.createFlight(momentum.makeLeg(1), 0.8, tuning);
+    const input = { ...toModel(noHands()), roll: 1 };
+    while (s.rollRate < 5.499) momentum.stepFlight(s, input, 1 / 120);
+    expect(Math.abs(s.seconds - 0.243)).toBeLessThan(0.01);
+  });
+
+  it('hand the dodge to the model by its own names', () => {
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings(
+      {
+        ...DEFAULTS,
+        dodgeKick: 90,
+        dodgeDistance: 0,
+        gateReset: true,
+        dodgeFrame: 'screen',
+        ringChain: false,
+      },
+      tuning,
+    );
+    expect(tuning).toMatchObject({
+      dodgeKick: 90,
+      dodgeDistance: 0,
+      gateReset: true,
+      dodgeFrame: 'screen',
+      ringChain: false,
+    });
+    applySettings(DEFAULTS, tuning);
+    expect(tuning.dodgeKick).toBe(momentum.FLIGHT_TUNING.dodgeKick);
+  });
+
+  it('list only the sliders for the results line', () => {
+    expect(sliderValues(DEFAULTS)).toEqual({ thrust: 120, turn: 1, rocks: 1 });
+    expect(sliderValues({ ...DEFAULTS, dodgeCut: 200 })).toMatchObject({ rocks: 1, dodgeCut: 200 });
+  });
+
+  it('read the camera that an earlier version of the page saved', () => {
+    expect(cleanSettings({ camera: 'ship' }).camera).toBe('free');
+    expect(cleanSettings({ camera: 'target' }).camera).toBe('ring');
+  });
+
+  it('name the camera values in the results only when they were moved', () => {
+    expect(sliderValues(DEFAULTS)).not.toHaveProperty('swivelSpeed');
+    expect(sliderValues({ ...DEFAULTS, swivelSpeed: 6 })).toMatchObject({ swivelSpeed: 6 });
+  });
+
+  it('say whether they changed the rules of the flight, by a slider or by another device', () => {
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings(DEFAULTS, tuning, 'keys');
+    expect(applySettings(DEFAULTS, tuning, 'keys')).toBe(false);
+    expect(applySettings({ ...DEFAULTS, camera: 'free', fov: 90 }, tuning, 'keys')).toBe(false);
+    expect(applySettings({ ...DEFAULTS, thrust: 200 }, tuning, 'keys')).toBe(true);
+    applySettings(DEFAULTS, tuning, 'keys');
+    expect(applySettings(DEFAULTS, tuning, 'pad')).toBe(true);
+  });
+
+  it('switch the stabiliser on over the sliders and off without a trace', () => {
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings({ ...DEFAULTS, topSpeed: 450 }, tuning);
+    const free = { ...tuning };
+    expect(applySettings({ ...DEFAULTS, topSpeed: 450, stabiliser: true }, tuning)).toBe(true);
+    expect(tuning).toMatchObject(momentum.STEADY_FLIGHT);
+    applySettings({ ...DEFAULTS, topSpeed: 450 }, tuning);
+    expect(tuning).toEqual(free);
+    // An earlier version saved the number of a slider that is gone.
+    expect(cleanSettings({ stabiliser: 1 }).stabiliser).toBe(false);
+  });
+
+  it('keep the button to fly again, unless it flies the ship or is needed for something else', () => {
+    expect(cleanSettings({}).againButton).toBe(8);
+    expect(cleanSettings({ againButton: 12 }).againButton).toBe(12);
+    // B thrusts, Y is the camera.
+    for (const button of [1, 3, -1, 2.5]) {
+      expect(cleanSettings({ againButton: button }).againButton).toBe(8);
+    }
+  });
+});

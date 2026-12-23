@@ -4,6 +4,7 @@ uniform vec3 uVelocity;    // cu per second, world axes
 uniform vec3 uShip;
 uniform float uPxPerUnit;
 uniform float uGain;
+uniform vec3 uRing;
 in vec4 aMote;             // place inside the repeating box, brightness
 out vec2 vUv;
 out vec3 vColor;
@@ -21,6 +22,9 @@ void main() {
   float fade = (1.0 - smoothstep(0.3, 0.5, dist / MOTE_BOX)) * smoothstep(5.0, 16.0, dist);
   // Keep the space around the ship clear.
   fade *= smoothstep(3.0, 9.0, length(cross(world - uShip, normalize(uVelocity))));
+#ifdef RING_NEAR
+  fade *= 1.0 - smoothstep(RING_NEAR, RING_FAR, distance(world, uRing));
+#endif
   float D = relDoppler(offset / max(dist, 1e-3));
   vColor = relSurface(vec3(0.42, 0.66, 1.0), 9000.0, D) * aMote.w * fade * uGain;
   vUv = position.xy;

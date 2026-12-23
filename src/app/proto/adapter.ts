@@ -1,0 +1,152 @@
+import { makeCorner, makeCourse, makeFirstMap, makeRingMap } from '@/gen/momentum';
+import { type ghosts, momentum } from '@/sim';
+import type { Hands } from '../controls/input';
+import type { Gauges } from './view';
+
+/**
+ * The one place where the page meets the shape of the model, so that a change to the model's types is a
+ * change here and nowhere else in the page.
+ */
+
+export type Flight = momentum.Flight;
+
+/** Hull pips of a fresh ship. */
+export const HULL = 4;
+
+/** The page's hands are the model's input as they are. */
+export const toModel = (hands: Readonly<Hands>): momentum.FlightInput => hands;
+
+export function gaugesOf(s: Readonly<Flight>, out: Gauges): Gauges {
+  out.fuel = s.fuel / s.tuning.maxFuel;
+  out.boosts = s.boostCharges;
+  return out;
+}
+
+export const spentOf = (
+  s: Readonly<Flight>,
+): { fuelBurned: number; boostsUsed: number; emptySeconds: number } => ({
+  fuelBurned: s.fuelBurned,
+  boostsUsed: s.boosts,
+  emptySeconds: s.emptySeconds,
+});
+
+/** The number of the open space without rings. */
+export const FREE_FLIGHT = 0;
+/** The model wants somewhere to arrive. In free flight that is far beyond where anybody can fly, cu. */
+const NOWHERE = 1e6;
+
+/** Nothing to collect and nowhere to arrive: the ship, the rocks and the landmark. */
+export const isFreeFlight = (leg: Readonly<momentum.FlightLeg>): boolean => leg.gates.length === 0;
+
+function openSpace(density: number): momentum.FlightLeg {
+  const map = makeRingMap(1, { density, isGentle: true });
+  const destination = { ...map.destination, x: 0, y: 0, z: NOWHERE };
+  return { ...map, gates: [], wisps: [], orbs: [], destination };
+}
+
+/** In free flight nothing runs out, so that a pilot can try things for as long as they like. */
+export function keepFresh(s: Flight): void {
+  s.fuel = s.tuning.maxFuel;
+  s.boostCharges = Math.max(s.boostCharges, 1);
+  s.hull = HULL;
+  s.w = s.entryW;
+}
+
+/** Seconds until the tow. */
+export const clockFor = (leg: Readonly<momentum.FlightLeg>): number =>
+  isFreeFlight(leg) ? Number.POSITIVE_INFINITY : momentum.FLIGHT_TUNING.clock;
+
+/** Behind the two ring maps stands the belt course that came first, to compare. */
+const BELTS_AT = 3;
+
+/** By kind. Raise one when what it builds changes, so that a run flown before is known to be older. */
+const VERSIONS: Readonly<Record<string, number>> = {
+  open: 1,
+  mist: 1,
+  corner: 2,
+  belts: 1,
+  rings: 1,
+};
+/** As far as the page's slider goes. A pasted run asking for more rocks could keep the page busy for minutes. */
+const DENSITY = { min: 0.5, max: 2 };
+
+/**
+ * Which course has a number, from 1: a gentle ring map, one with a hairpin and a climb, the three rings
+ * between belts, and then new ring maps. With `hasMist` two come before them all: a map
+ * filled with mist, and a corner round a star with gas that flows.
+ * `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps this choice.
+ */
+export function chooseCourse(
+  number: number,
+  density: number,
+  hasMist = false,
+): ghosts.CourseChoice {
+  const choice = (kind: string, seed: number, more = {}): ghosts.CourseChoice => ({
+    kind,
+    id: String(seed),
+    version: VERSIONS[kind]!,
+    options: { density, ...more },
+  });
+  if (number === FREE_FLIGHT) return choice('open', 1);
+  if (hasMist && number === 1) return choice('mist', 1);
+  if (hasMist && number === 2) return choice('corner', 1);
+  const n = hasMist ? number - 2 : number;
+  if (n === BELTS_AT) return choice('belts', 1);
+  return choice('rings', n, { isGentle: n === 1 });
+}
+
+/** The same choice always builds the same course. */
+export function buildCourse({ kind, id, options }: ghosts.CourseChoice): momentum.FlightLeg {
+  const seed = Number(id);
+  const density = Number(options.density);
+  if (kind === 'open') return openSpace(density);
+  if (kind === 'mist') return makeFirstMap(seed, density);
+  if (kind === 'corner') return makeCorner();
+  if (kind === 'belts') return makeCourse(seed, density);
+  if (kind === 'rings') return makeRingMap(seed, { density, isGentle: options.isGentle === true });
+  throw new Error(`No such course: ${kind}`);
+}
+
+/** The course of a run that may come from anybody, or null if this page has no such course. */
+export function courseOf({ course }: Readonly<ghosts.GhostRun>): momentum.FlightLeg | null {
+  const { kind, id, version } = course;
+  const options = Object.fromEntries(course.options) as ghosts.CourseChoice['options'];
+  const { density } = options;
+  if (!Object.hasOwn(VERSIONS, kind) || VERSIONS[kind] !== version) return null;
+  if (!/^[1-9]\d{0,8}$/.test(id)) return null;
+  if (typeof density !== 'number' || !(density >= DENSITY.min && density <= DENSITY.max))
+    return null;
+  return buildCourse({ kind, id, version, options });
+}
+
+export const courseFor = (number: number, density: number, hasMist = false): momentum.FlightLeg =>
+  buildCourse(chooseCourse(number, density, hasMist));
+
+/** Rapidity for a ring when rings do not chain: a flight's rings together are worth about as much as a system. */
+export const ringWorth = (leg: Readonly<momentum.FlightLeg>): number =>
+  leg.gates.length > 3 ? RING_W.many : RING_W.few;
+const RING_W = { few: 0.15, many: 0.08 };
+
+/** Rings taken: those that the course asks for, how many it asks for, and those that are extra. */
+export function ringsOf({ leg, gateTaken }: Readonly<Flight>): {
+  gates: number;
+  gatesOf: number;
+  bonus: number;
+} {
+  const out = { gates: 0, gatesOf: 0, bonus: 0 };
+  leg.gates.forEach(({ isBonus }, i) => {
+    if (!isBonus) out.gatesOf += 1;
+    if (gateTaken[i]) out[isBonus ? 'bonus' : 'gates'] += 1;
+  });
+  return out;
+}
+
+/** The ship is where a current carries it back in. */
+export function isPastEdge({ x, y, z, leg, tuning }: Readonly<Flight>): boolean {
+  const { bounds } = leg;
+  const isOut = (at: number, [from, to]: readonly [number, number]): boolean =>
+    at < from || at > to;
+  if (bounds) return isOut(x, bounds.x) || isOut(y, bounds.y) || isOut(z, bounds.z);
+  const { softWall, endWall } = tuning;
+  return Math.hypot(x, y) > softWall || isOut(z, [-endWall, leg.length + endWall]);
+}

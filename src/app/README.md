@@ -1,6 +1,8 @@
 # src/app
 
-The spine of the game: boot, main loop, input, mode machine, HUD data and the test API.
+The racing game's page (`proto/`), and the spine of the earlier game: boot, main loop, input, mode machine, HUD data and the test API.
+
+`front-door.ts` decides which opens. The race is the front door. The earlier game is kept and tested, opens only at an address ending in `?classic` (or `#classic`, because a page published on claude.ai passes on only a plain `#name`), and is linked from nowhere. `npm run boundaries` stops the race from importing it. The table below is about the earlier game.
 
 **May import:** everything. Enforced by `npm run boundaries`.
 
@@ -19,7 +21,7 @@ The spine of the game: boot, main loop, input, mode machine, HUD data and the te
 | `autoplay.ts` | a simple look-ahead pilot for tests and demos                                                            |
 | `debug/`      | plain Canvas 2D views and fallback menus                                                                 |
 
-- `?debug=1` always uses the plain views. `?layers=4` makes the shortest map.
+- `?classic&debug=1` always uses the plain views. `?classic&layers=4` makes the shortest map.
 - A view that calls `registerTransitView` or `registerCruiseView` from `src/render/{transit,cruise}/index.ts` is picked up without a change here. So are bodies in `src/render/bodies/*/index.ts`.
 - The fallback menus show only while the interface has fewer controls than there are choices.
 - `window.__sling` is the test API, documented in `test-hooks.ts`. `npm run e2e` uses it to play a whole run and saves pictures to `out/e2e/`.

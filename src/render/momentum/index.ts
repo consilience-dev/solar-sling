@@ -1,0 +1,283 @@
+import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import type { FrameInfo, QualitySettings } from '@/contracts';
+import { PALETTES } from '../core/palettes';
+import { createRenderer } from '../core/renderer';
+import {
+  type CruiseSceneView,
+  registerCruiseView,
+  type SceneSource,
+  type ViewHost,
+} from '../core/views';
+// Brings in the sky and nebula layers. This file then puts its own view in place of today's.
+import '../cruise';
+import type { momentum } from '@/sim';
+import { cruiseLayerMakers } from '../cruise/layers';
+import { Marks } from '../cruise/marks';
+import { CruiseMotes } from '../cruise/motes';
+import { createPose, interpolatePose } from '../cruise/pose';
+import { CruiseSolids } from '../cruise/solids';
+import { Sparks } from '../cruise/sparks';
+import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
+import { type CameraMode, type CameraValues, FlightCamera, type RoofRule } from './camera';
+import { FlightFx } from './fx';
+import { FlightHud } from './hud';
+import { Labels } from './labels';
+import { createFlightPose, interpolateFlight } from './pose';
+import { firstRing, isFree, ringAt } from './rings';
+import { TumblingShip } from './ship';
+import { SolidRings } from './solid-rings';
+import { legFor, StandIn } from './stand-in';
+import { BoostTrail } from './trail';
+
+type FlightEvent = momentum.FlightEvent;
+type FlightLeg = momentum.FlightLeg;
+type FlightState = momentum.FlightState;
+
+export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
+export { DESTINATION } from './rings';
+export type { CameraMode, CameraValues, RoofRule };
+
+export interface FlightView extends SceneSource {
+  load(leg: FlightLeg, maxHull?: number): Promise<void>;
+  /** `prev` and `curr` are the last two ticks, `frame.alpha` the share between them. */
+  update(
+    prev: FlightState,
+    curr: FlightState,
+    frame: FrameInfo,
+    events: readonly FlightEvent[],
+  ): void;
+  setCamera(mode: CameraMode): void;
+  /** Buoys flown past on the way in to a ring since `load`: six for a whole approach. For a tick at each. */
+  buoysPassed(): number;
+  /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
+  setDriftWarning(on: boolean): void;
+  /**
+   * The ring that the ring camera looks at and that is marked: its index in `leg.gates`, or -1 for the
+   * destination. Until the first call it is the first ring that is still to be taken.
+   */
+  setLock(ring: number): void;
+  /** The right stick, each -1 to 1, right and pulled back positive. The view springs back at 0, 0. */
+  look(x: number, y: number): void;
+  /** Any of `CAMERA_VALUES`, within `CAMERA_RANGES`. */
+  setCameraValues(values: Partial<CameraValues>): void;
+  /** How the view's up follows the ship's roof. */
+  setRoofRule(rule: RoofRule): void;
+  /** The stream rushing by, far out at its edge. */
+  setEdgeRush(on: boolean): void;
+  /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
+  cameraAxes(): { right: momentum.Dir; up: momentum.Dir };
+  /** A rock has the red ring: the present drift leads into it. */
+  rockAhead(): boolean;
+  dispose(): void;
+}
+
+const TUNING = {
+  /** How fast the sky follows a new speed, 1/s. */
+  skyRate: 3,
+  near: 0.5,
+  far: 60_000,
+  bloom: { rest: 1, fast: 0.45, fullW: 2.5 },
+  jolt: { hit: 1 },
+  punch: { gate: 8, dodge: 5, boost: 9 },
+};
+
+/** The momentum flight as a scene for the game's own renderer: sky, bloom and overlay included. */
+export function createFlightView(host: ViewHost): FlightView {
+  const { ctx, post } = host;
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(70, host.aspect, TUNING.near, TUNING.far);
+  const chase = new FlightCamera(camera);
+  const pose = createFlightPose();
+  const old = createPose();
+  const velocity = new Vector3();
+  const target = new Vector3();
+  /** What the page asked for, and what the camera last looked at. */
+  let asked: number | null = null;
+  let mode: CameraMode = 'ring';
+  let late = false;
+  let lock: number | null = null;
+  let edgeRush = true;
+  /** Rapidity that the sky shows. It eases after a ring or a hit, so that the change is seen. */
+  let skyW: number | null = null;
+  let parts: Awaited<ReturnType<typeof build>> | null = null;
+
+  function build(leg: FlightLeg, maxHull: number) {
+    if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
+      installRelativityLUTs(ctx.shared);
+    const spec = legFor(leg);
+    const sparks = new Sparks(ctx);
+    const marks = new Marks(ctx);
+    const own = new Marks(ctx);
+    const labels = new Labels();
+    const made = {
+      leg,
+      spec,
+      standIn: new StandIn(spec),
+      layers: cruiseLayerMakers(spec, ctx, camera).map((make) => make()),
+      motes: new CruiseMotes(ctx, leg.seed, true),
+      solids: new CruiseSolids(ctx, spec, true),
+      rings: new SolidRings(ctx, leg),
+      ship: new TumblingShip(ctx, maxHull),
+      trail: new BoostTrail(ctx),
+      sparks,
+      fx: new FlightFx(sparks, leg.seed),
+      marks,
+      own,
+      labels,
+      hud: new FlightHud(marks, own, labels),
+    };
+    for (const layer of made.layers) scene.add(layer.object);
+    scene.add(made.solids.object, sparks.object, made.motes.object, made.ship.object);
+    scene.add(made.rings.object, made.trail.object, marks.object, own.object, labels.object);
+    return made;
+  }
+
+  function unload(): void {
+    if (!parts) return;
+    for (const layer of parts.layers) layer.dispose();
+    parts.motes.dispose();
+    parts.solids.dispose();
+    parts.rings.dispose();
+    parts.ship.dispose();
+    parts.sparks.dispose();
+    parts.trail.dispose();
+    parts.marks.dispose();
+    parts.own.dispose();
+    parts.labels.dispose();
+    scene.clear();
+    parts = null;
+  }
+
+  return {
+    scene,
+    camera,
+
+    async load(leg, maxHull = 4) {
+      unload();
+      parts = build(leg, maxHull);
+      chase.reset();
+      asked = lock = skyW = null;
+    },
+
+    update(prev, curr, frame, events) {
+      if (!parts) return;
+      const { leg, standIn, layers, rings, motes, solids, ship, sparks, trail, fx, hud } = parts;
+      const { dt, time } = frame;
+      interpolateFlight(prev, curr, frame.alpha, pose);
+      for (const e of events) {
+        if (e.type === 'hit') {
+          chase.jolt(TUNING.jolt.hit);
+        } else if (e.type === 'gate') chase.punch(TUNING.punch.gate);
+        else if (e.type === 'dodge') chase.punch(TUNING.punch.dodge);
+        else if (e.type === 'flipReset') ship.restored();
+        else if (e.type === 'boost') {
+          trail.boost();
+          chase.punch(TUNING.punch.boost);
+        }
+      }
+      // Without rings there is nothing for the ring camera to look at.
+      chase.mode = isFree(leg) ? 'free' : mode;
+      const wanted = asked ?? firstRing(leg, curr);
+      if (lock !== null && lock !== wanted && chase.mode === 'ring') chase.swing('ring');
+      lock = wanted;
+      const ring = ringAt(leg, lock);
+      target.set(ring.x, ring.y, -ring.z);
+      chase.update(pose, target, dt, time, ctx.quality.shake);
+
+      // The sky bends along the stream that carries everything, not along the ship's own way in it.
+      skyW ??= pose.w;
+      skyW += (pose.w - skyW) * (1 - Math.exp(-TUNING.skyRate * dt));
+      const beta = Math.tanh(skyW);
+      setRelativity(
+        ctx.shared,
+        velocity.set(0, 0, -beta),
+        camera.position,
+        ctx.quality.exactBeaming,
+      );
+      post.aberration = beta;
+      const { rest, fast, fullW } = TUNING.bloom;
+      post.bloom = rest + (fast - rest) * Math.min(1, pose.w / fullW);
+
+      const state = standIn.follow(leg, pose, curr);
+      interpolatePose(state, state, 1, old);
+      const { paletteFrom, paletteTo } = parts.spec.backdrop;
+      post.lift.lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress);
+      // The dust stands still among the rocks, so it shows the ship's own way.
+      old.heading.copy(pose.course);
+      rings.update(
+        leg,
+        curr,
+        { ship: pose.position, eye: camera.position },
+        lock,
+        hud.chainShare(curr),
+      );
+      solids.setRings(rings.lamps);
+      motes.setRing(rings.lamps[0]?.middle);
+      motes.update(old, pose.velocity.length(), camera);
+      solids.update(state, old, time, dt, camera.position);
+      for (const layer of layers) layer.update(state, state, frame, []);
+      sparks.begin(pose.course);
+      fx.handle(events, pose);
+      fx.draw(leg, curr, pose, time, dt, edgeRush);
+      sparks.end();
+      trail.update(pose, curr.thrusting, camera.position, dt);
+      ship.update(curr, pose, camera, time, dt);
+      hud.isLate = late;
+      hud.handle(events, curr, dt);
+      hud.draw(leg, curr, pose, camera, time, lock);
+    },
+
+    buoysPassed: () => parts?.rings.passed ?? 0,
+    setDriftWarning(on) {
+      late = on;
+    },
+    setCamera(next) {
+      mode = next;
+    },
+    setLock(ring) {
+      asked = ring;
+    },
+    look: (x, y) => chase.setLook(x, y),
+    setCameraValues(values) {
+      Object.assign(chase.values, values);
+    },
+    setRoofRule(rule) {
+      chase.roof = rule;
+    },
+    setEdgeRush(on) {
+      edgeRush = on;
+    },
+    cameraAxes: () => chase.axes(),
+    rockAhead: () => parts?.hud.threatened ?? false,
+    prepare(frame) {
+      for (const layer of parts?.layers ?? []) layer.prepare?.(frame);
+    },
+    resize(aspect) {
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+    },
+    contextRestored() {
+      for (const layer of parts?.layers ?? []) layer.contextRestored?.();
+    },
+    dispose: unload,
+  };
+}
+
+/** The game's renderer with the momentum flight in place of today's. Call `game.render(frame)`. */
+export async function openFlight(
+  canvas: HTMLCanvasElement,
+  quality: QualitySettings,
+  renderer?: WebGLRenderer,
+) {
+  // The renderer only ever calls the scene part. The page calls the rest, with its own types.
+  registerCruiseView((host) => createFlightView(host) as unknown as CruiseSceneView);
+  const game = createRenderer(renderer ? { renderer, dynamicResolution: false } : {});
+  await game.init(canvas, quality);
+  game.setMode('cruise');
+  return {
+    game,
+    view: game.cruise as unknown as FlightView,
+    /** Smoothed time between frames, ms. */
+    frameMs: () => 1000 / Math.max(1, game.stats().fps),
+  };
+}

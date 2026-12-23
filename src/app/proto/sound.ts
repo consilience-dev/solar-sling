@@ -1,0 +1,133 @@
+import { createAudio } from '@/audio';
+import type { GameEvent } from '@/contracts/events';
+import type { momentum } from '@/sim';
+
+const TUNING = {
+  volumes: { master: 0.8, music: 0.55, sfx: 1 },
+  /** What a wisp and an orb are worth, as the game's pickup sound wants to hear it. */
+  wispAmount: 6,
+  orbAmount: 1,
+  /** The rapidity a boost keeps, for the size of its sound. */
+  boostW: 0.05,
+  /** The hum is full at this speed of the ship, cu/s, and rises quickly at first: 160 cu/s gives two thirds. */
+  hum: { full: 400, power: 0.45 },
+};
+
+/**
+ * The prototype's events in the words of the game's sound, so that the page plays the sounds the game already
+ * has. `streak` counts pickups in a row, which makes them climb the scale.
+ */
+export function toGameEvents(
+  events: readonly momentum.FlightEvent[],
+  hull: number,
+  streak: number,
+  out: GameEvent[] = [],
+): GameEvent[] {
+  for (const e of events) {
+    const at = { x: e.x ?? 0, y: e.y ?? 0, z: e.z ?? 0 };
+    const id = e.index ?? 0;
+    if (e.type === 'hit') out.push({ type: 'damage', amount: 1, cause: 'debris', hull });
+    else if (e.type === 'wisp') {
+      out.push({
+        type: 'pickup',
+        kind: 'fuel',
+        amount: TUNING.wispAmount,
+        id,
+        ...at,
+        combo: ++streak,
+      });
+    } else if (e.type === 'orb') {
+      out.push({
+        type: 'pickup',
+        kind: 'boost',
+        amount: TUNING.orbAmount,
+        id,
+        ...at,
+        combo: ++streak,
+      });
+    } else if (e.type === 'gate')
+      out.push({ type: 'ringPass', destination: 0, index: id, clean: true });
+    else if (e.type === 'boost') out.push({ type: 'boost', dw: TUNING.boostW, oberth: 1 });
+    else if (e.type === 'dodge') out.push({ type: 'dodge', ...at });
+    else if (e.type === 'stall') out.push({ type: 'dodge', ...at });
+    else if (e.type === 'flipReset' || e.type === 'dodgeReady') out.push({ type: 'dodgeReset' });
+    else if (e.type === 'empty') out.push({ type: 'fuelEmpty' });
+    else if (e.type === 'arrive' || e.type === 'miss') {
+      const missed = e.type === 'miss';
+      out.push({
+        type: 'arrive',
+        nodeId: 0,
+        entryQuality: missed ? 0 : 1,
+        missDistance: 0,
+        towed: missed,
+      });
+    } else if (e.type === 'wreck') out.push({ type: 'death', cause: 'hull' });
+  }
+  return out;
+}
+
+/** How strong the engine's hum is, 0 to 1. It follows the ship's own speed, which a pilot has to judge, and not the stream's. */
+export const humOf = (speed: number): number =>
+  Math.min(1, speed / TUNING.hum.full) ** TUNING.hum.power;
+
+/** The game's own sound and music, driven by the prototype's flight. Silent until `start`, and with M. */
+export class Sound {
+  private readonly audio = createAudio();
+  private started = false;
+  private muted = false;
+  private streak = 0;
+  private buoys = 0;
+  private readonly out: GameEvent[] = [];
+
+  /** Call from a click or a key press: a browser lets a page make sound only then. */
+  start(seed: number): void {
+    if (this.started) return;
+    this.started = true;
+    this.audio.setSeed(seed);
+    this.audio.setVolumes(TUNING.volumes);
+    this.audio.setMode('cruise');
+    this.audio.init().catch(() => {
+      // No sound in this browser or frame. The flight is the same without it.
+    });
+  }
+
+  toggle(): boolean {
+    this.muted = !this.muted;
+    this.audio.setVolumes(this.muted ? { master: 0, music: 0, sfx: 0 } : TUNING.volumes);
+    return this.muted;
+  }
+
+  /** A new flight starts its pickup scale from the bottom. */
+  reset(): void {
+    this.streak = 0;
+  }
+
+  /** A soft tick for each pair of buoys, so that their pace is heard as the speed toward the ring. */
+  ticks(passed: number): void {
+    if (this.started && passed > this.buoys) this.audio.playUi('uiHover');
+    this.buoys = passed;
+  }
+
+  frame(
+    s: Readonly<momentum.FlightState>,
+    events: readonly momentum.FlightEvent[],
+    danger: number,
+  ): void {
+    if (!this.started) return;
+    this.out.length = 0;
+    toGameEvents(events, s.hull, this.streak, this.out);
+    for (const e of this.out) if (e.type === 'pickup') this.streak = e.combo ?? this.streak;
+    if (this.out.length > 0) this.audio.handleEvents(this.out);
+    this.audio.setParams({
+      beta: humOf(Math.hypot(s.vx, s.vy, s.vz)),
+      w: s.w,
+      tetherOmega: 0,
+      tetherHeat: 0,
+      heat: 0,
+      danger,
+      hunger: 0,
+      dwPreview: 0,
+      flow: s.thrusting ? 1 : 0,
+    });
+  }
+}

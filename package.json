@@ -17,6 +17,8 @@
     "shots": "node tools/shots.mjs",
     "strips": "node tools/shots.mjs --filter tr- && node tools/contact-sheet.mjs",
     "e2e": "node tools/e2e.mjs",
+    "proto": "vite --config vite.proto.config.ts",
+    "proto:build": "vite build --config vite.proto.config.ts && node tools/check-dist.mjs dist-proto",
     "balance": "tsx tools/balance.ts",
     "certify": "tsx tools/certify.ts",
     "doctor": "bash tools/doctor.sh",

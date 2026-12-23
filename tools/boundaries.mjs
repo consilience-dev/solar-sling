@@ -19,6 +19,26 @@ const RULES = {
   app: { any: true },
 };
 
+/**
+ * The racing game imports nothing from the earlier game, which is kept but hidden (FB4 section 2). Paths are
+ * prefixes. `sim/index` is let through until the race imports its own folders by name.
+ */
+const RACE = ['app/proto/', 'gen/momentum/', 'render/momentum/', 'sim/ghosts/', 'sim/momentum/'];
+const EARLIER_GAME = [
+  ...['bots/', 'content/', 'gen/galaxy/', 'gen/leg/', 'gen/systems/', 'render/transit/'],
+  ...['render/transitions/', 'sim/cruise/', 'sim/run/', 'sim/transit/'],
+  ...[
+    'app/boot/',
+    'app/game/',
+    'app/hud/',
+    'app/meta/',
+    'app/modes/',
+    'app/rules/',
+    'app/tutorial/',
+  ],
+];
+const within = (path, places) => places.some((p) => `${path}/`.startsWith(p));
+
 const DMATH = 'core/dmath.ts';
 
 /** Host, clock and entropy globals. Any use counts, including aliasing and destructuring. */
@@ -182,7 +202,8 @@ export function checkSource(file, src) {
   }
   const isTest = /\.test\.tsx?$/.test(file);
 
-  if (!rule.any) {
+  const inRace = within(file, RACE) && !isTest;
+  if (!rule.any || inRace) {
     const text = strip(src, { strings: false });
     const imports =
       /\bimport\s*\(\s*(['"`])([^'"`]+)\1|(?:^|[;}\n])\s*(?:import|export)\b[^'"`;=]*?\bfrom\s*(['"])([^'"]+)\3|(?:^|[;}\n])\s*import\s*(['"])([^'"]+)\5/g;
@@ -194,12 +215,16 @@ export function checkSource(file, src) {
         const target = resolve(file, spec)?.replace(/\.(ts|tsx|js)$/, '');
         const to = target?.split('/')[0];
         const ok =
+          rule.any ||
           to === folder ||
           (to !== undefined && rule.folders.includes(to)) ||
           (target !== undefined && rule.files?.includes(target));
         if (!ok) add(line, `${folder} may not import '${raw}'`);
+        else if (inRace && target !== undefined && within(target, EARLIER_GAME))
+          add(line, `the race may not import '${raw}' from the earlier game`);
       } else {
         const ok =
+          rule.any ||
           rule.packages?.some((p) => spec === p || spec.startsWith(`${p}/`)) ||
           (isTest && (spec === 'vitest' || spec.startsWith('node:')));
         if (!ok) add(line, `${folder} may not import package '${raw}'`);
