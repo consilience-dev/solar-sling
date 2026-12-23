@@ -99,7 +99,7 @@ export interface Swing {
   seconds: number;
 }
 export type RingRock = FlightRock & { swing?: Swing };
-export type Ring = FlightGate & { nx: number; ny: number; nz: number };
+export type Ring = FlightGate & { normal: [x: number, y: number, z: number] };
 export interface RingMap extends Omit<FlightLeg, 'rocks' | 'gates' | 'destination'> {
   rocks: RingRock[];
   gates: Ring[];
@@ -222,7 +222,7 @@ class Builder {
       const on = this.stops[i + 1];
       const n = on ? unit(add(way, unit(minus(on, p)))) : way;
       const radius = rings.radii[i] ?? destinationRadius;
-      return { ...p, radius, nx: n.x, ny: n.y, nz: n.z };
+      return { ...p, radius, normal: [n.x, n.y, n.z] };
     });
     this.destination = faced.pop()!;
     this.gates = faced;
@@ -246,7 +246,7 @@ class Builder {
         v = add(v, scale(change, Math.min(1, (thrust * step) / (size || 1))));
       }
       const next = add(p, scale(v, step));
-      const n = { x: ring.nx, y: ring.ny, z: ring.nz };
+      const n = facing(ring);
       const [before, after] = [dot(minus(p, ring), n), dot(minus(next, ring), n)];
       if (before < 0 && after >= 0) {
         const at = add(p, scale(v, (step * before) / (before - after)));
@@ -314,7 +314,7 @@ class Builder {
     // Not at the first ring, which is a gift.
     for (const ring of this.gates.slice(1)) {
       const wanted = this.scaled(rng, count);
-      const [side, over] = squareTo({ x: ring.nx, y: ring.ny, z: ring.nz });
+      const [side, over] = squareTo(facing(ring));
       const start = rng.range(0, TAU);
       const time = rng.range(...seconds);
       const radius = rng.range(...size);
@@ -443,6 +443,7 @@ class Builder {
 
 const ORIGIN: Vec = { x: 0, y: 0, z: 0 };
 
+const facing = ({ normal: [x, y, z] }: Ring): Vec => ({ x, y, z });
 const add = (a: Vec, b: Vec): Vec => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
 const minus = (a: Vec, b: Vec): Vec => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
 const scale = (a: Vec, k: number): Vec => ({ x: a.x * k, y: a.y * k, z: a.z * k });

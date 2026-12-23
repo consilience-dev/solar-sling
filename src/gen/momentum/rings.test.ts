@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, sin, TAU } from '@/core/dmath';
-import { makeRingMap, type RingRock } from './rings';
+import { makeRingMap, type Ring, type RingRock } from './rings';
 
 const SEEDS = Array.from({ length: 60 }, (_, i) => i + 1);
 type Vec = { x: number; y: number; z: number };
 const minus = (a: Vec, b: Vec): Vec => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
 const dot = (a: Vec, b: Vec) => a.x * b.x + a.y * b.y + a.z * b.z;
+const facing = ({ normal: [x, y, z] }: Ring): Vec => ({ x, y, z });
 const distance = (a: Vec, b: Vec) => Math.sqrt(dot(minus(a, b), minus(a, b)));
 const degrees = (a: Vec, b: Vec) =>
   (Math.acos(dot(a, b) / Math.sqrt(dot(a, a) * dot(b, b))) * 360) / TAU;
@@ -47,7 +48,7 @@ describe('makeRingMap', () => {
         const apart = distance(p, here);
         expect(apart).toBeGreaterThan(500);
         expect(apart).toBeLessThan(900);
-        const normal = { x: here.nx, y: here.ny, z: here.nz };
+        const normal = facing(here);
         expect(dot(normal, normal)).toBeCloseTo(1);
         expect(degrees(normal, way)).toBeLessThan(46);
         expect(degrees(normal, on)).toBeLessThan(46);
@@ -81,7 +82,7 @@ describe('makeRingMap', () => {
           const p = at(rock, ((rock.swing?.seconds ?? 0) * k) / steps);
           for (const g of [...gates, destination]) {
             const off = minus(p, g);
-            const ahead = off.x * g.nx + off.y * g.ny + off.z * g.nz;
+            const ahead = dot(off, facing(g));
             const side = Math.sqrt(Math.max(0, dot(off, off) - ahead * ahead));
             const outside = Math.max(0, side - g.radius);
             expect(Math.sqrt(outside * outside + ahead * ahead)).toBeGreaterThan(rock.radius);
