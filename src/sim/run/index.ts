@@ -10,6 +10,8 @@ export {
   canTravel,
   chooseDestination,
   createRun,
+  entryRapidity,
   laneChoiceAllowed,
+  stageBalance,
 } from './phases';
 export { shipStats } from './stats';
