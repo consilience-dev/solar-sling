@@ -113,9 +113,10 @@ describe('camera path', () => {
     const poses = Array.from({ length: steps + 1 }, (_, i) =>
       blendPoses(flat, end, blendAt(kind, i / steps), 900, createCameraPose()),
     );
-    // Comfort limits per second squared: turning is what makes people ill, so it has the tightest one.
+    // Comfort limits per second squared. Turning is what makes people ill. The picture height may change
+    // faster: the ship keeps its size on screen and the painted sky hardly follows, so only the bodies show it.
     const seconds = kind === 'depart' ? 2.2 : 2;
-    const limits = { pitch: 9, yaw: 9, x: 9, y: 12, lens: 12, logHeight: 18 };
+    const limits = { pitch: 8, yaw: 3, x: 5, y: 5, lens: 4, logHeight: 30 };
     const largest = Math.max(Math.abs(end.roll), 1e-6);
     let fastest = 0;
     for (let i = 1; i < steps; i++) {

@@ -20,7 +20,7 @@ import {
   poseOfMap,
   UNITS_PER_SU,
 } from './path';
-import { type Stagecraft, shipScale, type Take, type ViewName } from './stagecraft';
+import { type Stagecraft, shipScale, shipUniforms, type Take, type ViewName } from './stagecraft';
 
 const TUNING = {
   seconds: { depart: 2.2, arrive: 2 },

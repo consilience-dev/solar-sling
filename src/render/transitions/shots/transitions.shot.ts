@@ -113,7 +113,7 @@ async function cine(
 
 const expect = { minLuma: 0.015, maxLuma: 0.6, minCoverage: 0.5, maxClipped: 0.08 };
 const strip = (kind: SwoopKind): ShotDef[] =>
-  [0, 0.01, 0.99, 1].map((at) => ({
+  [0, 0.25, 0.5, 0.75, 1].map((at) => ({
     id: `tr-${kind}-${String(at * 100).padStart(2, '0')}`,
     expect,
     setup: (shot) => film(shot, kind, at),
