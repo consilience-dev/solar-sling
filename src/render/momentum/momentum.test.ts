@@ -37,7 +37,7 @@ import {
   secondsTo,
 } from './hud';
 import { Hulls, placeOn } from './hulls';
-import { Keel, keelGeometry } from './keel';
+import { Keel, keelGeometry, keelOut } from './keel';
 import type { Labels } from './labels';
 import { hoopsOf, landmarkOf } from './landmark';
 import { LandmarkBody } from './landmark-body';
@@ -1625,6 +1625,13 @@ describe('the jets of a dodge and of the reverse thruster', () => {
 });
 
 describe('the keel', () => {
+  it('is not drawn on a ship that has none', () => {
+    const of = (keelBite: number, keelOpen: number) =>
+      keelOut({ keelOpen, tuning: { ...momentum.FLIGHT_TUNING, keelBite } });
+    expect(of(300, 0.6)).toBe(0.6);
+    expect(of(0, 1)).toBe(0);
+  });
+
   const STILL: momentum.Dir = [0, 0, 0];
   const ctx = { shared: { uTime: { value: 0 } }, glsl: (x: string) => x };
   const drawn = (push: momentum.Dir, open = 1, velocity = new Vector3(0, 0, -300)) => {

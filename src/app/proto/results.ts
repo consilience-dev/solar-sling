@@ -29,6 +29,10 @@ export interface FlightReport {
   driftRemoved: number;
   /** The keel as the flight ended, or null without one: how hard it bites, how soon, and what it did. */
   keel: { bite: number; grip: number; scrubbed: number; drifted: number } | null;
+  /** The sling as the flight ended, or null without one, and what it did. */
+  sling: { pull: number; reach: number; slings: number; fuel: number } | null;
+  /** Rocks that a timed dodge burst. */
+  rocksBroken: number;
   /** What brought the dodge back: belly skims, gates, distance. And close passes that did not. */
   flipResets: number;
   gateResets: number;
@@ -102,11 +106,11 @@ export function uncounted(r: Pick<FlightReport, 'isPractice' | 'stabiliser' | 's
   return '';
 }
 
-/** The keel and what it did, or what the moves took from the drift without one. */
-const keelText = ({ keel, driftRemoved }: Readonly<FlightReport>): string =>
+/** The keel or the sling and what it did, or what the moves took from the drift without a keel. */
+const shipText = ({ keel, sling, driftRemoved }: Readonly<FlightReport>): string =>
   keel
     ? `keel ${keel.bite} at ${keel.grip}, speed scrubbed ${keel.scrubbed.toFixed(0)}, drift ${one(keel.drifted)} s`
-    : `no keel, drift removed ${driftRemoved.toFixed(0)}`;
+    : `${sling ? `sling ${sling.pull} at ${sling.reach}, slings ${sling.slings} for ${one(sling.fuel)} fuel` : 'no keel'}, drift removed ${driftRemoved.toFixed(0)}`;
 
 /** One line a player can copy and paste. Everything in it is a count or a time, nothing about the person. */
 export function reportLine(r: Readonly<FlightReport>): string {
@@ -118,7 +122,7 @@ export function reportLine(r: Readonly<FlightReport>): string {
     `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, rings ${r.gates}/${r.gatesOf}${r.bonus ? ` +${r.bonus}` : ''}, gone back for ${r.goneBackFor}, longest chain ${r.longestChain}`,
     `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
-    `dodges ${r.dodges}, stalls ${r.stalls}, ${keelText(r)}`,
+    `dodges ${r.dodges}, stalls ${r.stalls}, rocks broken ${r.rocksBroken}, ${shipText(r)}`,
     `dodge back by belly skim ${r.flipResets}, gate ${r.gateResets}, distance ${r.distanceResets}, ` +
       `skims ${r.skims}, near misses ${r.nearMisses}, glides ${r.glides}, bounces ${r.bounces}, hints ${r.hints}`,
     `${pointingText(r.pointing)}, ${r.camera} camera, ${missText(r.misses)}`,

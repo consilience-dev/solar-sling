@@ -50,6 +50,21 @@ export function approachTo(
   return momentum.approachTo(s, ring, way);
 }
 
+/**
+ * The same while the ship swings on its sling, for the way it would take if it let go now: `line` is the moment for
+ * that, and until then the swing goes on. The way sweeps round so fast that this is asked in every frame, so it is
+ * taken as straight.
+ */
+export function letGoAt(s: Flight, ring: Readonly<momentum.FlightGate>): Approach {
+  const at = (seconds: number): PathPoint => ({
+    x: s.x + s.vx * seconds,
+    y: s.y + s.vy * seconds,
+    z: s.z + s.vz * seconds,
+    seconds,
+  });
+  return approachTo(s, ring, [at(0), at(TUNING.horizon)]) === 'line' ? 'line' : 'steer';
+}
+
 /** Whether the way comes as near to a place as `reach`. */
 function passes(way: readonly PathPoint[], { x, y, z }: Point, reach: number): boolean {
   for (let i = 1; i < way.length; i++) {
@@ -126,5 +141,6 @@ export class Ahead {
       // What was taken meanwhile is in the lists, which the copy shares with the flight.
       this.taken = takenOn(this.way, this.start!);
     }
+    if (flight.sling) this.approach = ring && letGoAt(flight, ring);
   }
 }

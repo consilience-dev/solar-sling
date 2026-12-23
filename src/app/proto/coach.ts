@@ -21,11 +21,16 @@ const TUNING = {
   circle: { turned: 4.2, forgets: 0.08 },
   /** Held so long with the nose off to the side, a drift is one, s. */
   drifted: 0.7,
+  /** And a swing on the sling, s. */
+  swung: 0.7,
 };
 
-type Event = Pick<momentum.FlightEvent, 'type' | 'removed'>;
+type Event = Pick<momentum.FlightEvent, 'type' | 'removed' | 'cause'>;
 type Dir = momentum.Dir;
-type Ship = Pick<momentum.FlightState, 'vx' | 'vy' | 'vz' | 'nose' | 'seconds' | 'driftSeconds'>;
+type Ship = Pick<
+  momentum.FlightState,
+  'vx' | 'vy' | 'vz' | 'nose' | 'seconds' | 'driftSeconds' | 'slingSeconds'
+>;
 
 /** One prompt that comes up at the moment of need, for as long as the need lasts. */
 class Prompt {
@@ -57,9 +62,13 @@ class Prompt {
   }
 }
 
+/** What can be prompted for. */
+export type Move = 'dodge' | 'stall' | 'sling';
+
 export class Coach {
   private readonly dodge = new Prompt();
   private readonly stall = new Prompt();
+  private readonly sling = new Prompt();
   private readonly told = {
     skim: 0,
     nearMiss: 0,
@@ -68,6 +77,7 @@ export class Coach {
     stream: 0,
     glide: 0,
     bounce: 0,
+    break: 0,
   };
   /** Hints of any kind given in this flight. */
   shown = 0;
@@ -76,30 +86,35 @@ export class Coach {
     this.shown = 0;
     this.dodge.newFlight();
     this.stall.newFlight();
+    this.sling.newFlight();
   }
 
   /**
-   * Which move to prompt for in this frame. A rock has the red ring, or the engine alone can no longer bring the
-   * ship through the ring. The rock is the nearer danger.
+   * Which move to prompt for in this frame. A rock has the red ring, or the ship can no longer be steered through the
+   * ring. The rock is the nearer danger. A ship with a sling turns on it and keeps its speed, so that comes before a stall.
    */
   prompt(
-    isRocked: boolean,
-    isTooLate: boolean,
-    isReady: boolean,
+    { isRocked, isTooLate }: Readonly<{ isRocked: boolean; isTooLate: boolean }>,
+    { hasDodge, hasSling }: Readonly<{ hasDodge: boolean; hasSling: boolean }>,
     dt: number,
-  ): 'dodge' | 'stall' | null {
-    if (this.dodge.update(isRocked, isReady, dt)) this.shown += 1;
-    if (this.stall.update(isTooLate && !this.dodge.isUp, isReady, dt)) this.shown += 1;
-    return this.dodge.isUp ? 'dodge' : this.stall.isUp ? 'stall' : null;
+  ): Move | null {
+    const { dodge, sling, stall } = this;
+    if (dodge.update(isRocked, hasDodge, dt)) this.shown += 1;
+    const isLate = isTooLate && !dodge.isUp;
+    if (sling.update(isLate, hasSling, dt)) this.shown += 1;
+    if (stall.update(isLate && !hasSling, hasDodge, dt)) this.shown += 1;
+    return dodge.isUp ? 'dodge' : sling.isUp ? 'sling' : stall.isUp ? 'stall' : null;
   }
 
   /** The player has done one of the moves. */
   saw({ type }: Readonly<Event>): void {
     if (type === 'dodge') this.dodge.didIt();
     if (type === 'stall') this.stall.didIt();
+    if (type === 'sling') this.sling.didIt();
   }
 
-  /** Whether to say what a skim, a glide or a bounce did, that a close pass was not belly first, or what gas does. */
+  /** Whether to say what a skim, a glide or a bounce did, that a close pass was not belly first, what gas
+   * does, or what a broken rock gives. */
   explain(what: keyof Coach['told']): boolean {
     if (this.told[what] >= TUNING.times) return false;
     this.told[what] += 1;
@@ -108,18 +123,19 @@ export class Coach {
   }
 }
 
-const MOVES = ['follow', 'drift', 'stop', 'aside', 'slide', 'skim'] as const;
+const MOVES = ['follow', 'drift', 'swing', 'stop', 'aside', 'slide', 'skim'] as const;
 
 /** Moves to try in free flight. Each is ticked by doing it, in any order. */
 export class Drills {
   /**
-   * Fly a circle on the keel, slide free of it, brake with a stall, do it again with the nose off to
+   * Fly a circle on the keel, slide free of it, swing on the sling, brake with a stall, do it again with the nose off to
    * the side, cut a slide with a dodge, get the charge back with the belly, and take a whole row of pickups from the
    * side, which is a course of its own.
    */
   readonly done = {
     follow: false,
     drift: false,
+    swing: false,
     stop: false,
     aside: false,
     slide: false,
@@ -134,6 +150,8 @@ export class Drills {
   private circle = { seconds: 0, way: [0, 0, 1] as Dir, turned: [0, 0, 0] as Dir };
   /** When the last drift with the nose off to the side began to count. */
   private slide = { from: 0 };
+  /** Seconds on the sling as the last throw began. */
+  private threw = 0;
 
   /** After each step of the flight. Returns true when one was done just now. */
   see(events: readonly Event[], ship: Readonly<Ship>, isHanging: boolean): boolean {
@@ -148,13 +166,16 @@ export class Drills {
     const isAhead = along >= TUNING.aside * speed;
     if (isAhead || ship.driftSeconds < slide.from) slide.from = ship.driftSeconds;
     if (ship.driftSeconds - slide.from >= TUNING.drifted) done.drift = true;
-    for (const { type, removed = 0 } of events) {
+    for (const { type, removed = 0, cause } of events) {
       if (type === 'stall') {
         this.before = speed;
         this.wasAside = isAside;
       }
       if (type === 'dodge' && removed >= TUNING.slide) done.slide = true;
       if (type === 'skim') done.skim = true;
+      if (type === 'sling') this.threw = ship.slingSeconds;
+      if (type === 'slingEnd' && cause === 'release')
+        done.swing ||= ship.slingSeconds - this.threw >= TUNING.swung;
     }
     if (isHanging && (speed < TUNING.stopped || this.before - speed >= TUNING.braked)) {
       if (this.wasAside) done.aside = true;

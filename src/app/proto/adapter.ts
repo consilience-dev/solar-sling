@@ -54,6 +54,21 @@ function openSpace(density: number): momentum.FlightLeg {
   return { ...map, gates: [], wisps: [], orbs: [], destination };
 }
 
+/** Whether a press now would throw the sling. */
+export const canSling = ({
+  tuning,
+  sling,
+  slingWait,
+  gas,
+  isDry,
+  ...s
+}: Readonly<Flight>): boolean =>
+  tuning.slingPull > 0 &&
+  sling === null &&
+  slingWait <= 0 &&
+  !isDry &&
+  Math.hypot(s.vx - gas[0], s.vy - gas[1], s.vz - gas[2]) >= tuning.slingLeast;
+
 /** In free flight nothing runs out, so that a pilot can try things for as long as they like. */
 export function keepFresh(s: Flight): void {
   s.fuel = s.tuning.maxFuel;

@@ -14,6 +14,7 @@ import {
 import {
   buildCourse,
   CORNER_AT,
+  canSling,
   chooseCourse,
   FLANK_AT,
   type Flight,
@@ -34,7 +35,7 @@ import {
 } from './adapter';
 import { Ahead } from './approach';
 import { Coach, Drills } from './coach';
-import { type Command, commandsFor, SHAKES } from './commands';
+import { type Command, commandsFor, isShip, SHAKES, shipAfter } from './commands';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 import { Hud, type Readout } from './hud';
@@ -107,6 +108,13 @@ const ENGINE_TOAST: Record<Engine, string> = {
 };
 
 const SKIM_TOAST = 'Belly skim. Dodge is back';
+const BREAK_TOAST = 'Rock broken. The dodge is back, and there is fuel in it';
+const SLING_TOASTS = {
+  parted: 'The line parted. Let go sooner, or come in slower',
+  dry: 'Tank empty. The line let go',
+  none: 'Tank empty. The sling holds only when you are slow',
+  slow: 'Too slow for the sling. It turns speed, and there is none',
+};
 const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
 const GLIDE_TOAST = 'Glide. The field carries you while the belly faces the hull';
 const BOUNCE_TOAST = 'Bounce. Come down on the hull more softly to glide';
@@ -299,7 +307,7 @@ class Page {
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
-    const course = chooseCourse(this.seed, this.settings.rocks, this.settings.keel);
+    const course = chooseCourse(this.seed, this.settings.rocks, this.settings.ship === 'keel');
     const leg = buildCourse(course);
     this.tuning.gateW = ringWorth(leg);
     // Without rings there is nothing for the camera to look at but where the nose points.
@@ -399,7 +407,7 @@ class Page {
   }
 
   private change(settings: Settings): void {
-    const isOther = settings.keel !== this.settings.keel;
+    const isOther = settings.ship !== this.settings.ship;
     this.settings = settings;
     this.applyRules();
     if (isOther) this.changeShip();
@@ -420,7 +428,7 @@ class Page {
       this.lock.reset(this.flight.leg);
       copyState(this.prev, this.flight);
     } else if (outcome !== null) {
-      const course = chooseCourse(this.seed, this.settings.rocks, this.settings.keel);
+      const course = chooseCourse(this.seed, this.settings.rocks, this.settings.ship === 'keel');
       this.race.start(course, { leg: buildCourse(course), tuning: this.tuning });
     }
   }
@@ -447,9 +455,8 @@ class Page {
           if (this.flight.seconds > 0) this.restart(this.seed);
           else this.begin();
         } else if (command === 'next') this.restart(this.seed + 1);
-        else if (command === 'back') this.hud.setKeel(!this.settings.keel);
-        else if (command === 'withKeel') this.hud.setKeel(true);
-        else if (command === 'without') this.hud.setKeel(false);
+        else if (command === 'back') this.hud.setShip(shipAfter(this.settings.ship));
+        else if (isShip(command)) this.hud.setShip(command);
       } else if (command === 'go') continue;
       else if (command === 'again') this.restart(this.seed);
       else if (command === 'next') this.restart(this.seed + 1);
@@ -577,6 +584,7 @@ class Page {
       this.held,
       {
         engine: this.settings.engine,
+        hasSling: this.settings.ship === 'sling',
         invertPitch: this.settings.invertPitch,
         cameraRight: this.view.cameraRight(),
         cameraUp: this.view.cameraUp(),
@@ -629,7 +637,11 @@ class Page {
     const isRinged = isFlying && !this.loading && this.view.rockAhead();
     this.watchApproach(isFlying, dt);
     this.hud.prompt(
-      this.coach.prompt(isRinged, this.ahead.approach === 'fast', s.dodgeReady >= 1, dt),
+      this.coach.prompt(
+        { isRocked: isRinged, isTooLate: this.ahead.approach === 'fast' },
+        { hasDodge: s.dodgeReady >= 1, hasSling: canSling(s) },
+        dt,
+      ),
     );
     for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {
       const { type, cause } = event;
@@ -657,6 +669,13 @@ class Page {
         const over = isFreeFlight(this.flight.leg) ? '' : `. ${this.hud.startsOver()}`;
         this.hud.toast(`${EMPTY_TOAST}${over}`, now, TUNING.edgeToast);
       }
+      if (type === 'break' && this.coach.explain('break')) {
+        this.hud.toast(BREAK_TOAST, now, TUNING.edgeToast);
+      }
+      if (type === 'slingEnd' && (cause === 'parted' || cause === 'dry'))
+        this.hud.toast(SLING_TOASTS[cause], now, TUNING.edgeToast);
+      if (type === 'slingNo' && event.why && event.why !== 'wait')
+        this.hud.toast(SLING_TOASTS[event.why === 'dry' ? 'none' : 'slow'], now);
       if (type === 'dodgeEmpty') this.hud.toast('Dodge is not back yet', now);
       else if (type === 'flipReset' && cause === 'skim' && this.coach.explain('skim')) {
         this.hud.toast(SKIM_TOAST, now, TUNING.edgeToast);
@@ -818,6 +837,16 @@ class Page {
               drifted: s.driftSeconds,
             }
           : null,
+      sling:
+        s.tuning.slingPull > 0
+          ? {
+              pull: s.tuning.slingPull,
+              reach: s.tuning.slingReach,
+              slings: s.slings,
+              fuel: s.slingFuel,
+            }
+          : null,
+      rocksBroken: s.rocksBroken,
       flipResets: s.flipResets,
       gateResets: s.gateResets,
       distanceResets: s.distanceResets,

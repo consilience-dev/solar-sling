@@ -81,6 +81,15 @@ export function keelGeometry(): BufferGeometry {
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 
+/** A flight as the model hands it over. A copy that is only drawn may come without its tuning. */
+type Keeled = Pick<momentum.FlightState, 'keelOpen'> & {
+  tuning?: Pick<momentum.FlightTuning, 'keelBite'>;
+};
+
+/** How far the keel is out, 0 to 1. The model opens and folds it also on a ship that has none, where it does nothing. */
+export const keelOut = ({ keelOpen, tuning }: Readonly<Keeled>): number =>
+  tuning?.keelBite === 0 ? 0 : keelOpen;
+
 export class Keel {
   readonly object = new Group();
   /** The push across the hull that is shown, toward the right wing and toward the roof, -1 to 1. */

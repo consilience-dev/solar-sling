@@ -67,12 +67,19 @@ describe('settings', () => {
     const tuning = { ...momentum.FLIGHT_TUNING };
     applySettings(DEFAULTS, tuning);
     expect(tuning.keelBite).toBe(300);
-    expect(applySettings({ ...DEFAULTS, keel: false }, tuning)).toBe(true);
+    expect(applySettings({ ...DEFAULTS, ship: 'free' }, tuning)).toBe(true);
     expect(tuning.keelBite).toBe(0);
+    expect(tuning.slingPull).toBe(0);
+    applySettings({ ...DEFAULTS, ship: 'sling' }, tuning);
+    expect(tuning).toMatchObject({ keelBite: 0, slingPull: 1000 });
+    expect(cleanSettings({ ship: 'sling' }).ship).toBe('sling');
     expect(cleanSettings({ keel: false, keelBite: 200 })).toMatchObject({
-      keel: false,
+      ship: 'free',
       keelBite: 200,
     });
+    expect(cleanSettings({ keel: true }).ship).toBe('keel');
+    expect(cleanSettings({ revision: 3, dodgeKick: 70 }).dodgeKick).toBe(90);
+    expect(cleanSettings({ revision: 4, dodgeKick: 70 }).dodgeKick).toBe(70);
     expect(cleanSettings({ revision: 2, dodgeDistance: 2000 }).dodgeDistance).toBe(1000);
     expect(cleanSettings({ revision: 2, dodgeDistance: 3000 }).dodgeDistance).toBe(3000);
     expect(cleanSettings({ revision: 3, dodgeDistance: 2000 }).dodgeDistance).toBe(2000);

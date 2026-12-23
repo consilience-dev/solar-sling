@@ -18,7 +18,7 @@ import {
   padPreset,
 } from '../controls/bindings';
 import type { Device, Engine } from '../controls/input';
-import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
+import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor, isShip, type Ship } from './commands';
 
 /**
  * RocketSim's CAR_TORQUE_SCALE, which turns its CAR_AIR_CONTROL_TORQUE and CAR_AIR_CONTROL_DAMPING into
@@ -33,10 +33,11 @@ const TUNING = {
    * Defaults that were changed after pages had saved them: a page saved before that revision takes the new one
    * where it still has the old.
    */
-  revision: 3,
+  revision: 4,
   replaced: {
     deadzone: { before: 2, was: 0.15 },
     dodgeDistance: { before: 3, was: 2000 },
+    dodgeKick: { before: 4, was: 70 },
   },
   /**
    * Turning about pitch, yaw and roll: the force at full input, rad/s², and how fast a turn fades with the key
@@ -69,12 +70,18 @@ export type Picture = 'high' | 'medium';
 export interface Settings extends CameraValues {
   thrust: number;
   turn: number;
-  /** The ship goes where its nose points. Without the keel it keeps its drift, as it did at first. */
-  keel: boolean;
+  ship: Ship;
   keelBite: number;
   keelGrip: number;
   /** How far a full stick holds the nose ahead of the travel with the keel out, degrees. */
   leadMost: number;
+  /** How far off the sling throws its anchor, cu, and the most that its line pulls, cu/s². */
+  slingReach: number;
+  slingPull: number;
+  /** The push of the jets at the nose, cu/s². */
+  reverse: number;
+  /** How much more a dodge does at 600 cu/s, as a share. */
+  dodgeKickGrowth: number;
   /** The model's steady flight: while it thrusts the ship goes where its nose points. */
   stabiliser: boolean;
   rocks: number;
@@ -128,6 +135,9 @@ export interface Settings extends CameraValues {
 const MODEL_KEYS = [
   'keelGrip',
   'leadMost',
+  'slingReach',
+  'reverse',
+  'dodgeKickGrowth',
   'boostKick',
   'topSpeed',
   'dodgeKick',
@@ -151,6 +161,7 @@ export type SliderKey =
   | 'thrust'
   | 'turn'
   | 'keelBite'
+  | 'slingPull'
   | 'rocks'
   | 'deadzone'
   | 'sensitivity';
@@ -203,6 +214,30 @@ export const SLIDERS: readonly Slider[] = [
     min: 10,
     max: 40,
     step: 5,
+  },
+  {
+    key: 'slingReach',
+    label: 'Sling reach',
+    hint: 'how far off the anchor is, so how wide the circle, cu',
+    min: 60,
+    max: 240,
+    step: 20,
+  },
+  {
+    key: 'slingPull',
+    label: 'Sling strength',
+    hint: 'the most that its line pulls before it pays out, cu/s²',
+    min: 200,
+    max: 1600,
+    step: 100,
+  },
+  {
+    key: 'reverse',
+    label: 'Reverse thrust',
+    hint: 'push of the jets at the nose, cu/s²',
+    min: 0,
+    max: 120,
+    step: 10,
   },
   {
     key: 'boostKick',
@@ -262,6 +297,15 @@ export const SLIDERS: readonly Slider[] = [
     min: 0,
     max: 200,
     step: 10,
+  },
+  {
+    key: 'dodgeKickGrowth',
+    label: 'Dodge grows',
+    hint: 'how much more side speed at 600 cu/s, as a share',
+    fold: 'dodge',
+    min: 0,
+    max: 2,
+    step: 0.1,
   },
   {
     key: 'dodgeCut',
@@ -350,10 +394,14 @@ const { FLIGHT_TUNING: MODEL } = momentum;
 export const DEFAULTS: Readonly<Settings> = {
   thrust: 120,
   turn: 1,
-  keel: true,
+  ship: 'keel',
   keelBite: MODEL.keelBite,
   keelGrip: MODEL.keelGrip,
   leadMost: MODEL.leadMost,
+  slingReach: MODEL.slingReach,
+  slingPull: MODEL.slingPull,
+  reverse: MODEL.reverse,
+  dodgeKickGrowth: MODEL.dodgeKickGrowth,
   stabiliser: false,
   rocks: 1,
   // Rocket League's own.
@@ -404,7 +452,7 @@ export function cleanSettings(saved: unknown): Settings {
     if (typeof v === 'number' && Number.isFinite(v)) out[key] = Math.max(min, Math.min(max, v));
   }
   const revision = typeof from.revision === 'number' ? from.revision : 1;
-  for (const key of ['deadzone', 'dodgeDistance'] as const) {
+  for (const key of ['deadzone', 'dodgeDistance', 'dodgeKick'] as const) {
     const { before, was } = TUNING.replaced[key];
     if (revision < before && from[key] === was) out[key] = DEFAULTS[key];
   }
@@ -421,7 +469,9 @@ export function cleanSettings(saved: unknown): Settings {
   if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
   if (typeof from.worldIsDown === 'boolean') out.worldIsDown = from.worldIsDown;
   if (typeof from.wheels === 'boolean') out.wheels = from.wheels;
-  if (typeof from.keel === 'boolean') out.keel = from.keel;
+  if (isShip(from.ship)) out.ship = from.ship;
+  // Before the sling there was only the choice of a keel or none.
+  else if (from.keel === false) out.ship = 'free';
   if (typeof from.approach === 'boolean') out.approach = from.approach;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
   for (const turning of ['auto', 'tidy', 'steady', 'classic'] as const)
@@ -479,7 +529,8 @@ export function applySettings(
   const before = { ...tuning };
   tuning.thrust = settings.thrust;
   tuning.turnScale = settings.turn;
-  tuning.keelBite = settings.keel ? settings.keelBite : 0;
+  tuning.keelBite = settings.ship === 'keel' ? settings.keelBite : 0;
+  tuning.slingPull = settings.ship === 'sling' ? settings.slingPull : 0;
   const { torque, damping, rollHeld } = TUNING.turning[turningFor(settings, device)];
   tuning.pitchTorque = torque[0]!;
   tuning.yawTorque = torque[1]!;

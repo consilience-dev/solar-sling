@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { Coach, Drills } from './coach';
 
 const rock = (coach: Coach, isRinged: boolean, isReady = true, dt = 0.1) =>
-  coach.prompt(isRinged, false, isReady, dt);
+  coach.prompt(
+    { isRocked: isRinged, isTooLate: false },
+    { hasDodge: isReady, hasSling: false },
+    dt,
+  );
+
+const comes = (coach: Coach, isRocked: boolean, isTooLate: boolean, hasSling = false) =>
+  coach.prompt({ isRocked, isTooLate }, { hasDodge: true, hasSling }, 0.1);
 
 describe('prompts', () => {
   it('come while a rock has its ring, for the first three rocks only', () => {
@@ -27,16 +34,26 @@ describe('prompts', () => {
 
   it('name the stall when the engine alone is too late, but a rock comes first', () => {
     const coach = new Coach();
-    expect(coach.prompt(false, true, true, 0.1)).toBe('stall');
-    expect(coach.prompt(true, true, true, 0.1)).toBe('dodge');
+    expect(comes(coach, false, true)).toBe('stall');
+    expect(comes(coach, true, true)).toBe('dodge');
   });
 
   it('are gone for a move that the player has done twice, and only for that one', () => {
     const coach = new Coach();
     coach.saw({ type: 'stall' });
     coach.saw({ type: 'stall' });
-    expect(coach.prompt(false, true, true, 0.1)).toBe(null);
-    expect(coach.prompt(true, false, true, 0.1)).toBe('dodge');
+    expect(comes(coach, false, true)).toBe(null);
+    expect(comes(coach, true, false)).toBe('dodge');
+  });
+
+  it('name the sling before the stall on a ship that can throw one', () => {
+    const coach = new Coach();
+    expect(comes(coach, false, true, true)).toBe('sling');
+    expect(comes(coach, true, true, true)).toBe('dodge');
+    coach.saw({ type: 'sling' });
+    coach.saw({ type: 'sling' });
+    rock(coach, false, true, 1);
+    expect(comes(coach, false, true, true)).toBe(null);
   });
 
   it('explain each thing three times, and count the hints of each flight', () => {
@@ -53,7 +70,7 @@ describe('prompts', () => {
 const at = (speed: number, turned = 0) => {
   const angle = (turned * Math.PI) / 180;
   const nose: [number, number, number] = [Math.sin(angle), 0, Math.cos(angle)];
-  return { vx: 0, vy: 0, vz: speed, nose, seconds: 0, driftSeconds: 0 };
+  return { vx: 0, vy: 0, vz: speed, nose, seconds: 0, driftSeconds: 0, slingSeconds: 0 };
 };
 
 describe('drills', () => {
@@ -90,6 +107,18 @@ describe('drills', () => {
     expect(fly((t) => 0.2 * t)).toBe(false);
   });
 
+  it('count a swing that was held for a while and let go, and not a line that parted', () => {
+    const swing = (seconds: number, cause: 'release' | 'parted'): boolean => {
+      const drills = new Drills();
+      drills.see([{ type: 'sling' }], { ...at(300), slingSeconds: 2 }, false);
+      drills.see([{ type: 'slingEnd', cause }], { ...at(300), slingSeconds: 2 + seconds }, false);
+      return drills.done.swing;
+    };
+    expect(swing(1, 'release')).toBe(true);
+    expect(swing(0.2, 'release')).toBe(false);
+    expect(swing(1, 'parted')).toBe(false);
+  });
+
   it('count a drift with the nose off to the side, and not one straight ahead', () => {
     const drills = new Drills();
     const slide = (degrees: number, from: number) => {
@@ -111,7 +140,7 @@ describe('drills', () => {
     expect(drills.see([], at(12), true)).toBe(true);
     expect(drills.see([{ type: 'dodge', removed: 60 }], at(160), false)).toBe(true);
     expect(drills.done).toEqual({
-      ...{ follow: false, drift: false, stop: true, aside: false },
+      ...{ follow: false, drift: false, swing: false, stop: true, aside: false },
       ...{ slide: true, skim: true, row: false },
     });
     expect(drills.see([{ type: 'skim' }], at(12), true)).toBe(false);

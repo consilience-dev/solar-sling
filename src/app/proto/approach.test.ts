@@ -77,6 +77,19 @@ describe('too late for the engine', () => {
     expect(passes(z + 25)).toBe(true);
   });
 
+  it('says on the sling when to let go, at once, and never that it is too fast', () => {
+    const s = ship(400, 100, 400);
+    const sling = { x: 0, y: 0, z: -400, pull: 900, length: 100, gas: [0, 0, 0] as momentum.Dir };
+    const ahead = new Ahead();
+    Object.assign(s, { sling });
+    ahead.update(s, ring, 1 / 60);
+    expect(ahead.approach).toBe('steer');
+    // The way has come round and leads through the ring.
+    Object.assign(s, { vx: -97, vz: 388 });
+    ahead.update(s, ring, 1 / 60);
+    expect(ahead.approach).toBe('line');
+  });
+
   it('says the same when the work is spread over frames, and forgets it when nothing flies', () => {
     const s = ship(400, 100, 400);
     const ahead = new Ahead();

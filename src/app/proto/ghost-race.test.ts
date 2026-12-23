@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ghosts, momentum } from '@/sim';
 import { buildCourse, chooseCourse } from './adapter';
+import type { Ship } from './commands';
 import { defaultTuning, GhostRace } from './ghost-race';
 
 const ENTRY_W = 0.8;
@@ -13,9 +14,14 @@ const ME = { name: 'Zib', rung: 'player', when: 0 } as const;
 type Change = (tuning: momentum.FlightTuning, seconds: number) => void;
 
 /** A flight of the player's, with a test pilot for hands. */
-function fly(cruise: number, change?: Change, course = COURSE, keel = true): ghosts.GhostRun {
+function fly(
+  cruise: number,
+  change?: Change,
+  course = COURSE,
+  ship: Ship = 'keel',
+): ghosts.GhostRun {
   const leg = course === COURSE ? LEG : buildCourse(course);
-  const tuning = defaultTuning(leg, MODEL, keel);
+  const tuning = defaultTuning(leg, MODEL, ship);
   const flight = momentum.createFlight(leg, ENTRY_W, tuning);
   const recorder = new ghosts.FlightRecorder(flight, course);
   const pilot = momentum.carefulPilot({ cruise });
@@ -197,7 +203,7 @@ describe('the player against them', () => {
 });
 
 describe('ships with a keel and ships without', () => {
-  const without = { leg: LEG, tuning: defaultTuning(LEG, MODEL, false) };
+  const without = { leg: LEG, tuning: defaultTuning(LEG, MODEL, 'free') };
 
   it('have their own ghosts and their own best', () => {
     const made = race();
@@ -213,7 +219,7 @@ describe('ships with a keel and ships without', () => {
 
   it('are not raced against each other from a run code either', () => {
     const made = race();
-    const result = made.paste(ghosts.writeRunCode(fly(140, undefined, COURSE, false))!);
+    const result = made.paste(ghosts.writeRunCode(fly(140, undefined, COURSE, 'free'))!);
     expect(result).toMatchObject({ ok: true, isHere: false });
     expect(result.words).toBe('Zib is in the list. It is on course 2, in free flight, as before.');
     expect(made.rivals()).toHaveLength(3);
