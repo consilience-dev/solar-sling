@@ -7,7 +7,7 @@ import type { ShotDef } from './types';
  */
 const modules = import.meta.glob<unknown>(
   ['/src/render/**/*.shot.ts', '/src/app/shots/**/*.shot.ts', '/src/app/shots/**/*.shot.tsx'],
-  { eager: true, import: 'default' },
+  { import: 'default' },
 );
 
 /** A shot file that cannot be used. The runner fails it by name and still renders the others. */
@@ -47,4 +47,19 @@ export function collectShots(found: Readonly<Record<string, unknown>>): {
   return { shots, problems };
 }
 
-export const { shots, problems } = collectShots(modules);
+/** Loads each file on its own, so one that throws while loading is reported by name. */
+export async function loadShots(
+  files: Readonly<Record<string, () => Promise<unknown>>> = modules,
+): Promise<ReturnType<typeof collectShots>> {
+  const names = Object.keys(files);
+  const loaded = await Promise.allSettled(names.map((file) => files[file]!()));
+  const found: Record<string, unknown> = {};
+  const failed: ShotProblem[] = [];
+  loaded.forEach((result, i) => {
+    const file = names[i]!;
+    if (result.status === 'fulfilled') found[file] = result.value;
+    else failed.push({ file, message: `threw while loading: ${String(result.reason)}` });
+  });
+  const { shots, problems } = collectShots(found);
+  return { shots, problems: [...failed, ...problems] };
+}
