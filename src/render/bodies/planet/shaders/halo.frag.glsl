@@ -17,7 +17,7 @@ void main() {
   float b = length(closest);
   vec3 n = closest / max(b, 1e-4);
   float height = max(b - 1.0, 0.0);
-  float glow = 0.62 * exp(-height / 0.028) + 0.20 * exp(-height / 0.085);
+  float glow = 0.62 * exp(-height / 0.020) + 0.13 * exp(-height / 0.075);
   float fade = 1.0 - smoothstep(0.35, 1.0, height / (uHaloScale - 1.0));
   vec3 light = vec3(0.02);
   for (int i = 0; i < 2; i++) {

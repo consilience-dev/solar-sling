@@ -31,6 +31,11 @@ vec3 pcSpot(int i, float reach) {
   return vec3(sqrt(1.0 - z * z) * vec2(cos(a), sin(a)), z);
 }
 
+// Smooth bend for domain warping. Low frequency only: warping by fine detail draws worm-like contours.
+vec3 pcBend(vec3 s, float freq) {
+  return pnNoise(s * freq + 3.7).yzw * 0.62 + 0.30 * pnNoise(s * freq * 2.3 + 8.1).yzw;
+}
+
 // Twists the sphere around a few centres so clouds and bands curl.
 vec3 pcSwirl(vec3 p, int first, int count, float reach, float size, float turn) {
   for (int i = first; i < first + count; i++) {
@@ -82,7 +87,7 @@ vec4 pcClouds(vec3 p, float freq, float amount) {
   q = pcTurnZ(q, 0.05 * uCloudTime);
   vec3 s = q * vec3(1.0, 1.0, 1.9) + uSeed.yzx;
   vec4 warp = pnFbm(s, freq * 0.8, 3);
-  vec4 n = pnFbm(s + 0.32 * warp.yzw / freq + 0.2 * warp.x, freq, 5);
+  vec4 n = pnFbm(s + 0.30 * pcBend(s, freq * 0.7) / freq + 0.2 * warp.x, freq, 6);
   float belts = 0.16 * cos(p.z * 9.0 + 1.0) - 0.05;
   float raw = n.x + belts + amount;
   float cover = smoothstep(0.02, 0.42, raw);
@@ -93,14 +98,14 @@ vec4 pcClouds(vec3 p, float freq, float amount) {
 Surface pcSurface(vec3 p) {
   vec3 s = p + uSeed;
   vec4 warp = pnFbm(s, 1.3, 3);
-  vec4 h = pnFbm(s + 0.18 * warp.yzw / 1.3, 2.1, 6);
+  vec4 h = pnFbm(s + 0.10 * pcBend(s, 1.3), 2.1, 6);
   float maria = smoothstep(-0.05, 0.16, warp.x + 0.35 * h.x);
   vec4 c = pcCraters(p, 1.7, 0.75, 3.0) + pcCraters(p, 3.1, 0.7, 11.0) +
            pcCraters(p, 6.3, 0.75, 23.0) * 1.1 + pcCraters(p, 12.7, 0.8, 41.0) * 1.2;
-  float tone = 0.20 + 0.44 * maria + 0.42 * h.x + 0.75 * clamp(c.x * 1.8, -0.35, 0.4);
+  float tone = 0.20 + 0.44 * maria + 0.42 * h.x + 0.45 * clamp(c.x * 1.6, -0.3, 0.45);
   Surface o;
   o.albedo = pcRamp(mix(tone, pnStrokes(tone, 6.0, 0.28), 0.45));
-  o.slope = h.yzw * 0.10 + c.yzw * 0.42;
+  o.slope = h.yzw * 0.13 + c.yzw * 0.95;
   o.gloss = 0.0;
   o.emissive = vec3(0.0);
   return o;
@@ -110,11 +115,11 @@ Surface pcSurface(vec3 p) {
 Surface pcSurface(vec3 p) {
   vec3 s = p + uSeed;
   vec4 warp = pnFbm(s, 1.5, 3);
-  vec3 q = s + 0.22 * warp.yzw / 1.5;
+  vec3 q = s + 0.13 * pcBend(s, 1.5);
   vec4 h = pnFbm(q, 2.4, 5);
   float low = smoothstep(0.10, -0.34, warp.x + 0.25 * h.x);
-  float big = pnRidge(pnNoise(q * 2.1 + 5.0).x + 0.16 * h.x, 0.085 + 0.09 * low);
-  float small = pnRidge(pnNoise(q * 5.3 + 9.0).x + 0.22 * h.x, 0.11) * pnResolved(9.0);
+  float big = pnRidge(pnNoise(q * 1.9 + 5.0).x + 0.07 * h.x, 0.060 + 0.10 * low) * mix(0.55, 1.0, pnResolved(9.0));
+  float small = pnRidge(pnNoise(q * 4.6 + 9.0).x + 0.10 * h.x, 0.085) * pnResolved(16.0);
   float lake = smoothstep(0.62, 0.95, low + 0.35 * h.x);
   float heat = max(max(big, 0.62 * small * (0.25 + low)), lake * (0.75 + 0.6 * h.x));
   heat *= 0.8 + 0.2 * sin(uCloudTime * 0.6 + 9.0 * warp.x);
@@ -133,7 +138,7 @@ Surface pcSurface(vec3 p) {
 Surface pcSurface(vec3 p) {
   vec3 s = p + uSeed;
   vec4 warp = pnFbm(s, 1.4, 3);
-  vec3 q = s + 0.25 * warp.yzw / 1.4;
+  vec3 q = s + 0.14 * pcBend(s, 1.4);
   vec4 h = pnFbm(q * vec3(1.0, 1.0, 2.4), 2.0, 6);
   float strata = pnNoise(vec3(uSeed.xy * 3.0, (p.z + 0.16 * warp.x + 0.05 * h.x) * 5.5)).x;
   float canyon = pnRidge(pnNoise(q * 1.9 + 4.0).x + 0.14 * h.x, 0.06) * smoothstep(0.0, 0.25, warp.x);
@@ -141,7 +146,7 @@ Surface pcSurface(vec3 p) {
   float dunes = sin(38.0 * (q.z + 0.35 * q.x) + 14.0 * warp.x) * pnResolved(12.0) * smoothstep(0.05, -0.25, warp.x);
   float tone = 0.52 + 0.55 * strata + 0.34 * h.x - 0.42 * canyon + 0.05 * dunes + 0.4 * c.x;
   tone = mix(tone, pnStrokes(tone, 7.0, 0.30), 0.5);
-  float cap = smoothstep(0.90, 0.94, abs(p.z) + 0.10 * h.x);
+  float cap = 0.85 * smoothstep(0.955, 0.985, abs(p.z) + 0.07 * h.x);
   Surface o;
   o.albedo = mix(pcRamp(tone), mix(uPalette[2], vec3(1.0), 0.45), cap);
   o.slope = h.yzw * vec3(1.0, 1.0, 2.4) * 0.08 + c.yzw * 0.22;
@@ -156,10 +161,10 @@ Surface pcSurface(vec3 p) {
   vec4 warp = pnFbm(s, 1.1, 3);
 #if PLANET_CLASS == 3
   const float SEA = 0.30;
-  vec4 h = pnFbm(s + 0.10 * warp.yzw, 2.3, 6);
+  vec4 h = pnFbm(s + 0.10 * pcBend(s, 1.1), 2.3, 6);
 #else
   const float SEA = 0.02;
-  vec4 h = pnFbm(s + 0.12 * warp.yzw, 1.35, 6);
+  vec4 h = pnFbm(s + 0.13 * pcBend(s, 1.1), 1.35, 6);
 #endif
   float up = h.x - SEA;
   float land = smoothstep(-0.006, 0.018, up);
@@ -174,12 +179,12 @@ Surface pcSurface(vec3 p) {
   vec3 sea = uPalette[0] * (1.0 + 0.7 * current) + 0.05 * uPalette[2] * smoothstep(0.0, 0.4, current);
   sea = mix(sea, mix(uPalette[0], uPalette[2], 0.42), 0.8 * shallow);
   float dry = smoothstep(-0.15, 0.25, pnNoise(s * 2.1 + 8.0).x + 0.25 - 0.9 * abs(p.z) + 0.3 * h.x);
-  vec3 ground = mix(uPalette[1] * 0.62, uPalette[1] * 1.15, smoothstep(0.0, 0.16, up));
+  vec3 ground = mix(uPalette[1] * 0.38, uPalette[1] * 0.88, smoothstep(-0.02, 0.20, up + 0.25 * warp.x));
   ground = mix(ground, mix(uPalette[1], uPalette[2], 0.55) * vec3(1.12, 0.92, 0.62), 0.75 * dry);
   ground = mix(ground, uPalette[2] * 0.9, smoothstep(0.24, 0.40, up));
 #endif
   vec3 snow = mix(uPalette[2], vec3(1.0), 0.55);
-  float cap = smoothstep(0.80, 0.86, abs(p.z) + 0.22 * h.x);
+  float cap = smoothstep(0.925, 0.955, abs(p.z) + 0.13 * h.x);
   vec3 albedo = mix(mix(sea, ground, land), snow, cap);
 
   vec4 cloud = pcClouds(p, 1.9, PLANET_CLASS == 3 ? 0.05 : -0.03);
@@ -203,7 +208,7 @@ Surface pcSurface(vec3 p) {
 Surface pcSurface(vec3 p) {
   vec3 s = p + uSeed;
   vec4 warp = pnFbm(s, 1.2, 3);
-  vec3 q = s + 0.16 * warp.yzw / 1.2;
+  vec3 q = s + 0.10 * pcBend(s, 1.2);
   vec4 h = pnFbm(q, 2.2, 6);
   float rough = smoothstep(-0.10, 0.22, warp.x + 0.3 * h.x);
   // Long fractures at three scales, stretched so they sweep across the globe.
@@ -212,12 +217,12 @@ Surface pcSurface(vec3 p) {
   float c = pnRidge(pnNoise(q.zxy * vec3(1.0, 2.0, 1.0) * 5.2 + 13.0).x + 0.09 * h.x, 0.05) * pnResolved(11.0);
   float crack = max(a, max(0.75 * b, 0.45 * c));
   vec4 pits = pcCraters(p, 5.1, 0.3, 7.0);
-  float tone = 0.86 - 0.30 * rough + 0.30 * h.x + 0.5 * pits.x;
+  float tone = 0.78 - 0.34 * rough + 0.42 * h.x + 0.5 * pits.x;
   tone = mix(tone, pnStrokes(tone, 6.0, 0.3), 0.4);
   Surface o;
   o.albedo = mix(pcRamp(tone), mix(uPalette[0], uPalette[1], 0.35), 0.82 * crack);
-  o.albedo = mix(o.albedo, mix(uPalette[2], vec3(1.0), 0.6), 0.8 * smoothstep(0.78, 0.9, abs(p.z) + 0.2 * h.x));
-  o.slope = h.yzw * 0.07 + pits.yzw * 0.2;
+  o.albedo = mix(o.albedo, mix(uPalette[2], vec3(1.0), 0.6), 0.6 * smoothstep(0.88, 0.97, abs(p.z) + 0.15 * h.x));
+  o.slope = h.yzw * 0.10 + pits.yzw * 0.5;
   o.gloss = 0.35 * (1.0 - crack);
   o.emissive = vec3(0.0);
   return o;
@@ -238,9 +243,9 @@ Surface pcSurface(vec3 p) {
   vec3 c = pcSpot(1, 0.42);
   vec3 east = normalize(cross(vec3(0.0, 0.0, 1.0), c));
   vec3 north = cross(c, east);
-  float front = step(0.0, dot(p, c));
   vec2 oval = vec2(dot(p, east) / 1.75, dot(p, north)) / STORM;
-  float d = mix(9.0, length(oval), front);
+  // Pushing d out before the far side keeps the storm's pull from ending at a visible seam.
+  float d = length(oval) + 7.0 * smoothstep(0.75, 0.35, dot(p, c));
 
   vec3 q = pcSwirl(p, 2, 6, 0.8, 0.17, 2.4);
   float a = -3.4 * exp(-d * d * 1.1);
@@ -262,7 +267,7 @@ Surface pcSurface(vec3 p) {
 #if PLANET_CLASS == 6
   tone = mix(tone, painted, 0.62) + 0.34 * streak + 0.16 * curl;
 #else
-  tone = mix(tone, painted, 0.35) * 0.62 + 0.17 + 0.20 * streak;
+  tone = mix(tone, painted, 0.45) * 0.85 + 0.03 + 0.24 * streak;
 #endif
   tone -= 0.16 * smoothstep(0.72, 1.0, abs(p.z));
 
@@ -277,8 +282,8 @@ Surface pcSurface(vec3 p) {
 #else
   color = mix(color, uPalette[0] * 1.25, 0.72 * eye);
   color = mix(color, mix(uPalette[2], vec3(1.0), 0.5), 0.7 * collar * smoothstep(0.1, 0.8, oval.y));
-  float wisp = pnFbm(vec3(s.xy * 0.8, lat * 9.0) + 4.0, 2.4, 4).x;
-  color = mix(color, mix(uPalette[2], vec3(1.0), 0.65), 0.75 * smoothstep(0.20, 0.42, wisp));
+  float wisp = pnFbm(vec3(s.xy, lat * 5.0) + 4.0, 1.7, 5).x;
+  color = mix(color, mix(uPalette[2], vec3(1.0), 0.5), 0.6 * smoothstep(0.16, 0.50, wisp));
 #endif
   Surface o;
   o.albedo = color;

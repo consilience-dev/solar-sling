@@ -14,6 +14,7 @@ in float vDoppler;
 out vec4 outColor;
 
 void main() {
+  pnDetail = uPixelRadius;
   float b = length(vDisc);
   float cover = clamp((1.0 - b) * uPixelRadius + 0.5, 0.0, 1.0);
   vec2 xy = vDisc / max(b, 1.0);
@@ -26,11 +27,21 @@ void main() {
 #else
   float tone = 0.5 + 0.8 * pnNoise((p + uSeed) * 1.6).x;
 #endif
+  // Match the average look of the full surface, so the switch does not change a planet's colour.
+#if PLANET_CLASS == 1
+  tone = 0.15 + 0.5 * tone;
+#elif PLANET_CLASS == 3
+  tone = 0.15 + 0.45 * tone + 0.35 * smoothstep(0.62, 0.9, tone);
+#elif PLANET_CLASS == 4
+  tone = tone < 0.45 ? 0.12 : mix(0.45, 0.9, smoothstep(0.6, 0.9, tone));
+#elif PLANET_CLASS == 5
+  tone = 0.55 + 0.4 * tone;
+#endif
   tone = clamp(tone, 0.0, 1.0);
   vec3 albedo = tone < 0.5 ? mix(uPalette[0], uPalette[1], tone * 2.0)
                            : mix(uPalette[1], uPalette[2], tone * 2.0 - 1.0);
 
-  vec3 color = albedo * 0.03 + plNightTint();
+  vec3 color = albedo * 0.012 + plNightTint();
   vec3 air = vec3(0.0);
   for (int i = 0; i < 2; i++) {
     float ndl = dot(n, uLightDir[i]);
@@ -38,7 +49,7 @@ void main() {
     air += uLightColor[i] * smoothstep(-0.3, 0.7, ndl);
   }
 #if PLANET_CLASS == 1
-  color += mix(uPalette[1], uPalette[2], 0.4) * 0.8 * smoothstep(0.45, 0.2, tone);
+  color += mix(uPalette[1], uPalette[2], 0.35) * 0.75 * smoothstep(0.30, 0.60, tone);
 #endif
   color += plRim(n, eye.z);
   float glow = 0.5 * exp(-max(b - 1.0, 0.0) / 0.09) * uAtmosphere * (1.0 - smoothstep(1.2, 1.5, b));

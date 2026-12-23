@@ -24,7 +24,7 @@ const shots: ShotDef[] = [
   planetShot('planet-gas-rings', (shot) => ({
     camera: heroCamera(shot, [0, 0, 30], [0, 0, 0]),
     modeBlend: 1,
-    lights: [sunFrom(-1, 0.55, 0.6)],
+    lights: [sunFrom(-1, 1.1, 0.75)],
     planets: [
       {
         class: 'gasGiant',

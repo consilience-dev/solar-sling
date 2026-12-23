@@ -62,9 +62,12 @@ vec4 pnNoise(vec3 x) {
   return vec4(value, grad) * 1.35;
 }
 
+// Pixels per planet radius at the current fragment. Shaders lower it toward the limb, where detail foreshortens.
+float pnDetail = 1e4;
+
 // 1 while a feature of this frequency (cycles per planet radius) is resolved, 0 once it would alias.
 float pnResolved(float freq) {
-  return smoothstep(1.6, 4.5, uPixelRadius / freq);
+  return smoothstep(1.6, 4.5, pnDetail / freq);
 }
 
 const mat3 PN_TURN = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);

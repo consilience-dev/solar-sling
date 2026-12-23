@@ -17,6 +17,7 @@ out vec4 outColor;
 
 void main() {
   vec3 p = normalize(vLocal);
+  pnDetail = uPixelRadius * clamp(1.3 * dot(uSpinFrame * p, plViewDir(vRest)), 0.12, 1.0);
   Surface s = pcSurface(p);
 
   vec3 n = uSpinFrame * p;
@@ -25,7 +26,7 @@ void main() {
   vec3 view = plViewDir(vRest);
   float facing = dot(n, view);
 
-  vec3 color = s.albedo * 0.030 + plNightTint();
+  vec3 color = s.albedo * 0.012 + plNightTint();
   float day = 0.0;
   for (int i = 0; i < 2; i++) {
     float ndl = dot(n, uLightDir[i]);
@@ -37,7 +38,7 @@ void main() {
     vec3 sun = uLightColor[i];
     color += s.albedo * sun * lit * relief * shadow;
 
-    float dusk = exp(-pow((ndl - 0.02) / 0.13, 2.0)) * uAtmosphere;
+    float dusk = exp(-pow((ndl - 0.03) / 0.09, 2.0)) * uAtmosphere;
     color += s.albedo * sun * vec3(1.0, 0.34, 0.16) * 0.30 * dusk * shadow;
 
     vec3 halfway = normalize(uLightDir[i] + view);
