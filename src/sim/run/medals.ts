@@ -58,10 +58,10 @@ export function finaleStars(
   return (1 + quick + daring) as Medal;
 }
 
-/** Stars for a finished leg: one for enough clean rings, one for arriving unharmed without a tow. */
+/** Stars for a finished leg: one for enough clean rings, one for taking the exotic prize out of its hazards. */
 export function legStars(result: CruiseResult): number {
   const clean = result.cleanRings >= TUNING.cleanRingsForStar ? 1 : 0;
-  return clean + (result.damageTaken === 0 && !result.towed ? 1 : 0);
+  return clean + (result.collected.exotic >= 1 ? 1 : 0);
 }
 
 export const earnedRapidity = (result: TransitResult): number => result.dwEarned ?? result.dwGained;
