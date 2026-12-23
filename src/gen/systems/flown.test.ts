@@ -129,7 +129,7 @@ describe('homeSystem', () => {
   };
 
   it('reaches par with two swings from the centre lane, using nothing but the anchor', () => {
-    const s = lesson(10.3, 16.1);
+    const s = lesson(10.5, 17.72);
     expect([s.outcome, s.damageTaken, s.tethers]).toEqual(['exited', 0, 2]);
     expect(s.w - startW).toBeGreaterThanOrEqual(SAMPLE_CONTEXT.dwPar);
     expect(Math.abs(s.exitBearing)).toBeLessThan(0.35);

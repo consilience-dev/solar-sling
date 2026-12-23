@@ -95,7 +95,7 @@ export class SpinPower {
     this.combo = s.combo;
     this.comboLeft = clamp(s.comboTimer / s.balance.transit.comboWindow, 0, 1);
     this.dwEarned = s.dwEarned;
-    this.pending = preview ? Math.max(0, preview.dw - Math.max(0, s.bodyBest?.[s.tBody] ?? 0)) : 0;
+    this.pending = preview ? Math.max(0, preview.dw) : 0; // the sim already took off what the body paid
     this.goals = medalGoals(s);
 
     const swinging = f.tethered && !s.outcome;

@@ -345,6 +345,77 @@ export const PERKS: readonly PerkText[] = [
     description: 'Gain a touch of speed every time you enter a system.',
   },
   { id: 'haggler', name: 'Haggler', description: 'Upgrades cost less.' },
+  // Perks that change how the ship plays.
+  {
+    id: 'whipcrack',
+    name: 'Whipcrack',
+    description: 'Let go at the perfect moment and the line cracks like a whip.',
+  },
+  {
+    id: 'winchMotor',
+    name: 'Winch Motor',
+    description: 'The line comes in fast. Good reflexes recommended.',
+  },
+  {
+    id: 'flywheel',
+    name: 'Flywheel',
+    description: 'Winding up gives you more speed, but the line overheats twice as fast.',
+  },
+  {
+    id: 'afterburner',
+    name: 'Afterburner',
+    description: 'Boost in the middle of a swing to yank yourself in close.',
+  },
+  {
+    id: 'chainLightning',
+    name: 'Chain Lightning',
+    description: 'Jump from ring to ring without a pause and your combo stays alive.',
+  },
+  {
+    id: 'ricochetPlating',
+    name: 'Ricochet Plating',
+    description: 'Bounce off a planet on purpose. The first one in each system is free.',
+  },
+  {
+    id: 'solarSail',
+    name: 'Solar Sail',
+    description: 'Flares and stellar wind carry you forward. Stars still run hot.',
+  },
+  {
+    id: 'gravitySurfer',
+    name: 'Gravity Surfer',
+    description: 'Skim past a planet without grabbing it. The closer, the better.',
+  },
+  {
+    id: 'longLine',
+    name: 'Long Line',
+    description: 'Grab from farther out for wide, sweeping swings. The winch takes its time.',
+  },
+  {
+    id: 'coldLine',
+    name: 'Cold Line',
+    description: 'Hold on for one more lap. Even a short line keeps winding you up.',
+  },
+  {
+    id: 'cometTail',
+    name: 'Comet Tail',
+    description: 'Fly clean to stay in flow, and pickups from far around come along.',
+  },
+  {
+    id: 'doubleDodge',
+    name: 'Double Dodge',
+    description: 'Dodge, then dodge again. Change your mind halfway through.',
+  },
+  {
+    id: 'wreckingBall',
+    name: 'Wrecking Ball',
+    description: 'Dodge into debris on purpose. Every rock you smash makes you faster.',
+  },
+  {
+    id: 'secondHelping',
+    name: 'Second Helping',
+    description: 'Every snack repairs twice as much hull.',
+  },
 ];
 
 /** Supply cards (`UpgradeCard.kind === 'supply'`). */

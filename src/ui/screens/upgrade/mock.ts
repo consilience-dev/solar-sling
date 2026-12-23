@@ -115,7 +115,22 @@ function draft(
     draft(store, medal, [upgrade('scoop', 1), perk('tailwind'), SUPPLIES[1]!], 10, last);
 }
 
+/** Perks that change how the ship plays, three at a time as in a gold draft. */
+const PLAYSTYLE = [
+  ['whipcrack', 'winchMotor', 'flywheel'],
+  ['afterburner', 'ricochetPlating', 'solarSail'],
+  ['gravitySurfer', 'longLine', 'coldLine'],
+  ['cometTail', 'doubleDodge', 'wreckingBall'],
+  ['secondHelping', 'chainLightning'],
+];
+
 export const UPGRADE_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
+  ...Object.fromEntries(
+    PLAYSTYLE.map((ids, i) => [
+      `upgrade-playstyle-${i + 1}`,
+      (s: UiStore) => draft(s, 3, ids.map(perk), 0),
+    ]),
+  ),
   upgrade: (s) => draft(s, 3, [upgrade('coolant', 2), perk('oneMoreLine'), SUPPLIES[2]!], 0),
   'upgrade-bronze': (s) => draft(s, 1, [upgrade('plating', 1), perk('coldFusion')], 10),
   'upgrade-single': (s) =>
