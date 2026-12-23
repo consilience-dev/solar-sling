@@ -13,16 +13,25 @@ const empty = (): Tally => ({
 export class RunTally {
   private counts = empty();
   private isWhole = true;
+  /** The counts before each moment of the present stage in which something was counted. */
+  private past: { t: number; counts: Tally }[] = [];
 
   /** `isWhole` is false for a run that was continued: what it did before the reload was not counted. */
   startRun(isWhole = true): void {
     this.counts = empty();
     this.isWhole = isWhole;
+    this.past = [];
     tally.value = null;
   }
 
-  events(events: readonly GameEvent[]): void {
+  startStage(): void {
+    this.past = [];
+  }
+
+  /** `t` is the clock of the stage. */
+  events(events: readonly GameEvent[], t: number): void {
     const { counts } = this;
+    if (events.length > 0) this.past.push({ t, counts: { ...counts } });
     for (const e of events) {
       if (e.type === 'tetherRelease' && e.quality === 'perfect') counts.perfects++;
       else if (e.type === 'pickup') counts.pickups++;
@@ -30,6 +39,12 @@ export class RunTally {
       else if (e.type === 'demolish') counts.demolished++;
       else if (e.type === 'flowEnd') counts.flowSeconds += e.seconds;
     }
+  }
+
+  /** The lesson took the stage back to `t`: what happened after it does not count. */
+  rewind(t: number): void {
+    while (this.past.length > 0 && this.past[this.past.length - 1]!.t > t)
+      this.counts = this.past.pop()!.counts;
   }
 
   /** Hands the counts to the ending screen. */

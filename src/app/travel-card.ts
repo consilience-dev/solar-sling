@@ -46,11 +46,15 @@ export function createTravelCard(parent: HTMLElement): TravelCard {
   };
 }
 
-/** The same actions. Those that travel first put up the card, and are ignored while one is under way. */
+/**
+ * The same actions. Those that travel first put up the card, and are ignored while one is under way. A flight that is
+ * ready needs no card: the camera swings straight from the map into it.
+ */
 export function withTravelCard(
   actions: UiActions,
   show: TravelCard['show'],
   nameOf: (nodeId: number) => string,
+  isFlightReady: () => boolean,
 ): UiActions {
   let isLeaving = false;
   const travel = (text: string, go: () => void) => {
@@ -65,7 +69,9 @@ export function withTravelCard(
   return {
     ...actions,
     startRun: (config) => travel('Starting the engine', () => startRun(config)),
-    chooseDestination: (nodeId) =>
-      travel(`Off to ${nameOf(nodeId)}`, () => chooseDestination(nodeId)),
+    chooseDestination: (nodeId) => {
+      if (isFlightReady() && !isLeaving) chooseDestination(nodeId);
+      else travel(`Off to ${nameOf(nodeId)}`, () => chooseDestination(nodeId));
+    },
   };
 }
