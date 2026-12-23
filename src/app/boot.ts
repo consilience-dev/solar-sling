@@ -167,6 +167,7 @@ export async function bootGame(
     ),
   );
 
+  store.suggestedTrip = progress.suggestedTrip;
   store.saved = { run: progress.savedRun, resume: () => game.resumeRun() };
   mountUi(ui, store);
   const updateChoices = createFallbackChoices(ui, game, store);

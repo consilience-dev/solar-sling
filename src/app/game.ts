@@ -1,7 +1,8 @@
-import type { FrameInfo, GameMode, RunConfig, RunPhase, UiActions } from '@/contracts';
+import type { FrameInfo, GameMode, RunConfig, RunPhase } from '@/contracts';
 import { C_SU, ShipMode } from '@/contracts';
 import { hashString } from '@/core';
 import { run as runLogic } from '@/sim';
+import type { UiStore } from '@/ui';
 import type { SchoolLesson } from '@/ui/tutorial';
 import { endingCamera } from './camera-moves';
 import { paceRapidity } from './hud';
@@ -9,6 +10,7 @@ import { CruiseMode } from './modes/cruise';
 import { endingMode, mapMode, titleMode, upgradeMode } from './modes/menus';
 import { TransitMode } from './modes/transit';
 import { holdPace, Pace, paceOf } from './pace';
+import { runRules } from './rules';
 import { skipToFirstFlight } from './tutorial/school';
 import type { GameContext, GameDeps, Mode, Session } from './types';
 
@@ -91,7 +93,7 @@ export class Game implements GameContext {
   }
 
   private flightPace(dt: number): number {
-    const { balance } = this.deps;
+    const { balance } = this.session;
     const { cruiseState: flight, transitState: sling } = this;
     // The last picture of a lost ship stays up for real seconds, however fast it was.
     const outcome = this.modeName === 'cruise' ? flight?.outcome : sling?.outcome;
@@ -126,23 +128,31 @@ export class Game implements GameContext {
     return this.modeName === 'finale' && this.finale.isChoosingLane;
   }
 
-  /** `taught` turns the lessons and hints on. A `school` run goes straight to the lesson asked for. */
+  /**
+   * `taught` turns the lessons and hints on. A `school` run goes straight to the lesson asked for. A `short`
+   * one is the snack run of a new player, with three systems and the Diner.
+   */
   startRun(
     config: RunConfig,
-    { taught = false, school }: { taught?: boolean; school?: SchoolLesson } = {},
+    {
+      taught = false,
+      school,
+      short = false,
+    }: { taught?: boolean; school?: SchoolLesson; short?: boolean } = {},
   ): void {
     if (this.modeName !== 'title' && this.modeName !== 'ending') return;
     const { deps } = this;
     // Flight School leaves the saved run and the records alone.
     const progress = school ? null : (deps.progress ?? null);
     const fair = progress?.configFor(config) ?? config;
-    const run = runLogic.createRun(fair, deps.balance);
-    const map = deps.content.map(fair);
+    const balance = runRules(deps.balance, short);
+    const run = runLogic.createRun(fair, balance);
+    const map = deps.content.map(fair, balance);
     if (school) deps.coach.forget(school);
-    this.prepareRun({ run, map, spec: null, progress }, taught);
+    this.prepareRun({ run, map, balance, spec: null, progress }, taught);
     deps.tally.startRun();
     deps.crew.say('runStart');
-    progress?.begin(run, map);
+    progress?.begin(run, map, short);
     if (school === 'flight') this.practiseFlight();
     else this.followRun();
   }
@@ -151,7 +161,7 @@ export class Game implements GameContext {
   resumeRun(): void {
     if (this.modeName !== 'title') return;
     const { content, progress, tally } = this.deps;
-    const saved = progress?.resume((config) => content.map(config));
+    const saved = progress?.resume((config, rules) => content.map(config, rules));
     if (!progress || !saved) return;
     const { run } = saved;
     this.prepareRun({ ...saved, spec: null, progress }, true);
@@ -176,7 +186,7 @@ export class Game implements GameContext {
   private practiseFlight(): void {
     const { run, map } = this.session;
     const home = this.deps.content.system(map, run.nodeId);
-    skipToFirstFlight(run, map, home, this.deps.balance);
+    skipToFirstFlight(run, map, home, this.session.balance);
     this.go('cruise');
   }
 
@@ -280,7 +290,7 @@ export class Game implements GameContext {
 export function runActions(
   game: Game,
   clock: { today(): string; randomSeed(): number },
-): Omit<UiActions, 'setQuality' | 'setVolumes'> {
+): Omit<UiStore['actions'], 'setQuality' | 'setVolumes'> {
   return {
     startRun({ seed, difficulty, length, daily }) {
       const today = daily ? clock.today() : null;
@@ -288,11 +298,11 @@ export function runActions(
         {
           seed: today ? hashString(today) : (seed ?? clock.randomSeed()),
           difficulty,
-          length,
+          length: length === 'short' ? 'snack' : length,
           reason: 'hungry',
           daily: today,
         },
-        { taught: true },
+        { taught: true, short: length === 'short' && !daily },
       );
     },
     chooseDestination: (id) => game.chooseDestination(id),

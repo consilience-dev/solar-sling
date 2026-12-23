@@ -41,7 +41,7 @@ export function rememberContent(source: ContentSource): ContentSource {
     return place;
   };
   return {
-    map: (config) => source.map(config),
+    map: (config, rules) => source.map(config, rules),
     system: (of, id) => recall(of, systems, id, () => source.system(of, id)),
     leg: (of, id) => recall(of, legs, id, () => source.leg(of, id)),
     beforeChoice: source.beforeChoice
