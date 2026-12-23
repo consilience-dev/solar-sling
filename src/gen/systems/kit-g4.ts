@@ -3,7 +3,7 @@ import type { Rng } from '@/contracts/core-api';
 import type { ResourceKind } from '@/contracts/run';
 import type { BeltRock, BodySpec, HazardSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
-import { PI, sinh, TAU } from '@/core';
+import { sinh, TAU } from '@/core';
 import { addBody, anchorFor, circular, type Draft, makePlanet, parEntryW, periodFor } from './kit';
 import { addPickup, type Loot, pickupArc } from './pickups';
 import { orbitBeta } from './rails';
@@ -11,8 +11,8 @@ import { type PlanetClass, type Range, TABLES } from './tables';
 import type { GenParams } from './types';
 
 const TUNING = {
-  /** Swing arcs: distance from the planet as a share of its ring, length in rad, spots per arc. */
-  arc: { radius: 0.6, span: 1.7, spots: 3 },
+  /** Pickups beside a planet: distance from its orbit as a share of its ring, count, and spacing in su. */
+  trail: { offset: 0.6, spots: 3, step: 11 },
 };
 
 /** One planet of a layout. Distances in su, angles in rad from +x at t = 0. */
@@ -112,21 +112,24 @@ export const betaAt = (r: number, guide: BodySpec): number =>
 /* ---------- pickups ---------- */
 
 /**
- * Spreads `total` of a resource over arcs that travel with the given bodies. Each arc ends where a
- * ship swinging with the traffic should let go to fly coreward.
+ * Spreads `total` of a resource over short trails that travel with the given planets, just outside
+ * their orbits. That is where a ship comes out of a swing that goes with the traffic.
  */
 export function swingLoot(
   d: Draft,
   hosts: readonly BodySpec[],
   kind: ResourceKind,
   total: number,
-  share: number = TUNING.arc.radius,
+  share: number = TUNING.trail.offset,
 ): void {
-  const { span, spots } = TUNING.arc;
-  const letGo = d.dir > 0 ? 0 : PI;
+  const { spots, step } = TUNING.trail;
   for (const host of hosts) {
-    const r = share * host.anchor!.ringRadius;
-    for (const spot of pickupArc(host.id, r, letGo - d.dir * span, d.dir * span, spots)) {
+    const orbit = host.orbit!;
+    const r = orbit.a + share * host.anchor!.ringRadius;
+    const at = orbit.dir * orbit.meanAnomaly0;
+    const span = (orbit.dir * step * (spots - 1)) / r;
+    const spin = (orbit.dir * TAU) / orbit.period;
+    for (const spot of pickupArc(host.parent, r, at - span / 2, span, spots, spin)) {
       addPickup(d, kind, total / (hosts.length * spots), spot);
     }
   }
