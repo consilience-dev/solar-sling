@@ -149,6 +149,11 @@ export default [
     ...near(2, 420),
     ahead: { wisps: [], orbs: map.orbs.map((_, i) => i), gates: [2] },
   }),
+  // What the flight says of the way to the next ring, far from it and close to it.
+  ...(['line', 'steer', 'fast'] as const).flatMap((approach) => [
+    flight(`approach-${approach}`, { ...near(2, 330), approach }),
+    flight(`approach-${approach}-far`, { ...near(2, 750), approach }),
+  ]),
   flight('landmark-moon', landmark('moon', 3)),
   flight('landmark-station', landmark('station', 3)),
   flight('landmark-wreck', landmark('wreck', 3)),

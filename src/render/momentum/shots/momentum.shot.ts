@@ -15,6 +15,20 @@ const turned = {
 /** Nothing to take, so that only the ship itself is lit. */
 const empty = { ...momentum.makeLeg(3), wisps: [], orbs: [] };
 
+/** What the keel does to a ship at this moment. A stand-in until the model has one. */
+const keeled =
+  (open: number, speed = 300) =>
+  (s: momentum.FlightState) => {
+    const k = speed / Math.hypot(s.vx, s.vy, s.vz);
+    const [vx, vy, vz] = [s.vx * k, s.vy * k, s.vz * k];
+    const along = vx * s.nose[0] + vy * s.nose[1] + vz * s.nose[2];
+    const slip = [vx, vy, vz].map((v, i) => v - s.nose[i]! * along);
+    const size = Math.hypot(...slip);
+    const push = Math.min(4 * size, 300) * open;
+    const keel = slip.map((v) => (size > 0 ? (-v / size) * push : 0));
+    Object.assign(s, { vx, vy, vz, keel, keelOpen: open });
+  };
+
 export default [
   flight('start', { seconds: 1 }),
   // Turns the nose up and to the side, then burns.
@@ -101,6 +115,24 @@ export default [
       hands: (t) => ({ [axis]: tap(t, 1, 1.4) }),
     }),
   ]),
+  // The keel: along the nose, holding against a slide to a wing and to the belly, and folded in the same slide.
+  flight('keel-straight', { leg: empty, seconds: 1.4, pose: keeled(1) }),
+  flight('keel-turn', {
+    ...{ leg: empty, seconds: 1.4, pose: keeled(1) },
+    hands: (t) => ({ yaw: 0.6 * tap(t, 1, 2), roll: 0.5 * tap(t, 0.8, 1) }),
+  }),
+  flight('keel-climb', {
+    ...{ leg: empty, seconds: 1.4, pose: keeled(1) },
+    hands: (t) => ({ pitch: 0.6 * tap(t, 1, 2) }),
+  }),
+  flight('keel-free', {
+    ...{ leg: empty, seconds: 1.4, pose: keeled(1), camera: 'free' },
+    hands: (t) => ({ yaw: 0.6 * tap(t, 1, 2) }),
+  }),
+  flight('keel-drift', {
+    ...{ leg: empty, seconds: 1.4, pose: keeled(0) },
+    hands: (t) => ({ yaw: 0.6 * tap(t, 1, 2), roll: 0.5 * tap(t, 0.8, 1) }),
+  }),
   // Half way round: the roof is under the ship.
   flight('dodge-roll', {
     after: { type: 'dodge', seconds: 0.13 },

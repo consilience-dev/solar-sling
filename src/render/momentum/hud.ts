@@ -3,6 +3,7 @@ import { momentum } from '@/sim';
 import { GAME_COLORS } from '../core/palettes';
 import { Glyph, type Marks, RESOURCE_GLYPH } from '../cruise/marks';
 import type { AheadRims, TakenKind } from './ahead';
+import type { ApproachRim } from './approach';
 import type { Labels } from './labels';
 import { landmarkOf } from './landmark';
 import type { FlightPose } from './pose';
@@ -42,11 +43,26 @@ const TUNING = {
    * a faint outline.
    */
   marker: {
-    ...{ px: 46, glow: 2.2, rings: 2, runs: 0.7, reach: 3, widthPx: 3, digitPx: 10, above: 66 },
+    ...{
+      px: 46,
+      glow: 2.2,
+      rings: 2,
+      runs: 0.7,
+      reach: 3,
+      widthPx: 3,
+      broken: 12,
+      digitPx: 10,
+      above: 66,
+    },
     edgePx: 40,
     far: { full: 600, gone: 400 },
     outline: { alpha: 0.5, widthPx: 2 },
   },
+  /**
+   * Below `most` seconds from the locked ring its number counts them in place of the cu. It stays when the marker has
+   * gone, `over` radii above the middle, and fades between the last two times.
+   */
+  arrival: { most: 5, over: 1.25, unit: 0.66, full: 0.9, gone: 0.5 },
   /**
    * Nothing out in space may cover the ship: inside a disc around it, `radius` cu wide at the ship,
    * markers fade to `left` and names move to its side, `gap` px away.
@@ -246,9 +262,18 @@ export function closestPass(
   return { seconds, distance };
 }
 
+/** Seconds until the ship is at a ring if it closes in on it as it does now. Infinity if it does not. */
+export function secondsTo(middle: Vector3, { position, velocity }: FlightPose): number {
+  const away = probe.copy(middle).sub(position);
+  const far = away.length();
+  const closing = velocity.dot(away) / far;
+  return closing > 0 ? far / closing : Infinity;
+}
+
 /** Everything the ship's computer draws over the flight. */
 export class FlightHud {
   private readonly a = new Vector3();
+  private readonly hue = new Color();
   private readonly middle = new Vector3();
   private readonly normal = new Vector3();
   private readonly side = new Vector3();
@@ -317,6 +342,7 @@ export class FlightHud {
     time: number,
     lock: number,
     ahead: AheadRims,
+    approach?: ApproachRim,
   ): void {
     this.here.copy(pose.position);
     this.marks.begin(camera);
@@ -328,7 +354,7 @@ export class FlightHud {
     this.free = TUNING.clear.radius * pxPerCu(pose.position, camera);
     this.marks.keepClear(this.ship.x, this.ship.y, this.free, TUNING.clear.left);
     // Gates come first: they matter most, so their names win where two would touch.
-    this.gates(leg, s, pose, camera, time, lock);
+    this.gates(leg, s, pose, camera, time, lock, approach);
     this.orbs(leg, s, time, ahead);
     this.wisps(leg, s, ahead);
     this.rocks(leg, s, pose, time);
@@ -378,13 +404,15 @@ export class FlightHud {
     camera: PerspectiveCamera,
     time: number,
     lock: number,
+    approach?: ApproachRim,
   ): void {
     if (isFree(leg)) return;
     this.course(leg, camera);
     const { marks, middle, normal } = this;
     const { edgePx, glow, far, outline } = TUNING.marker;
     const ring = ringAt(leg, lock);
-    const color = lock === DESTINATION ? GAME_COLORS.anchor : colorOf(ring);
+    const own = lock === DESTINATION ? GAME_COLORS.anchor : colorOf(ring);
+    const color = approach?.tint(own, this.hue) ?? own;
     placeOf(ring, middle, normal);
     const at = onScreen(middle, camera, TUNING.edge, this.other);
     if (at.held) {
@@ -395,6 +423,7 @@ export class FlightHud {
     }
     const away = this.away(ring);
     const share = Math.min(1, Math.max(0, (away - far.gone) / (far.full - far.gone)));
+    this.number(at, ring.radius, away, share, secondsTo(middle, pose), color, camera);
     if (share <= 0) return;
     const { x, y, z } = middle;
     const hidden = hiddenShare(leg, s, pose.t, ring, camera.position);
@@ -403,32 +432,71 @@ export class FlightHud {
         widthPx: outline.widthPx,
         normal,
       });
-    this.marker(at, away, color, camera, share, time);
+    this.marker(at, color, camera, share, time, approach?.dashes ?? 0);
     if (lock === DESTINATION)
       this.sign(leg.destination.name.toUpperCase(), SIGN.goal, x, y - ring.radius * 1.3, z);
   }
 
-  /** Brackets, a glow, circles that close in, and the distance in cu. */
+  /** How far the ring is: in cu, or in seconds once there are only a few. */
+  private number(
+    at: ScreenPoint,
+    radius: number,
+    away: number,
+    share: number,
+    seconds: number,
+    color: Color,
+    camera: PerspectiveCamera,
+  ): void {
+    const { digitPx, above } = TUNING.marker;
+    const { most, over, unit, full, gone } = TUNING.arrival;
+    if (seconds >= most) {
+      this.marks.screenText(
+        String(Math.round(away)),
+        at.x,
+        at.y + above,
+        digitPx,
+        color,
+        1.3,
+        share,
+      );
+      return;
+    }
+    const alpha = Math.min(1, (seconds - gone) / (full - gone));
+    if (alpha <= 0) return;
+    const rim = over * radius * pxPerCu(this.middle, camera);
+    const y = Math.min(HALF_HEIGHT * TUNING.edge, at.y + Math.max(above, rim));
+    const text = seconds.toFixed(1);
+    this.marks.screenText(text, at.x, y, digitPx, color, 1.3, alpha);
+    // The unit is smaller than the figures, because an S of seven bars is a five as well.
+    const px = digitPx * unit;
+    const x = at.x + (text.length / 2) * digitPx * 1.5 + px * 1.2;
+    this.marks.screenText('S', x, y - digitPx + px, px, color, 1.3, alpha);
+  }
+
+  /** Brackets, a glow, and circles that close in. */
   private marker(
     at: ScreenPoint,
-    away: number,
     color: Color,
     camera: PerspectiveCamera,
     share: number,
     time: number,
+    dashes: number,
   ): void {
-    const { px, glow, rings, runs, reach, widthPx, digitPx, above } = TUNING.marker;
+    const { px, glow, rings, runs, reach, widthPx, broken } = TUNING.marker;
     const { marks, middle } = this;
     const perCu = pxPerCu(middle, camera);
     const beat = 0.75 + 0.25 * Math.sin(time * 5);
     marks.screenGlyph(Glyph.Glow, at.x, at.y, px * glow, color, 1, 0.45 * share * beat);
     marks.screenGlyph(Glyph.Reticle, at.x, at.y, px, color, 2, share, 0);
-    marks.screenText(String(Math.round(away)), at.x, at.y + above, digitPx, color, 1.3, share);
     const { x, y, z } = middle;
     for (let i = 0; i < rings; i++) {
       const k = (time * runs + i / rings) % 1;
       const wide = (px / perCu) * (1 + (reach - 1) * (1 - k) ** 2);
-      marks.hoop(x, y, z, wide, color, 1.6, 0.8 * share * k, { widthPx, billboard: true });
+      marks.hoop(x, y, z, wide, color, 1.6, 0.8 * share * k, {
+        ...{ widthPx, billboard: true },
+        dashes: dashes > 0.5 ? broken : 0,
+        fill: 0.5,
+      });
     }
   }
 

@@ -5,6 +5,7 @@ in vec3 vNormal;
 in vec2 vTurn;
 flat in vec3 vColor;
 flat in vec4 vState;
+flat in vec4 vRim;
 out vec4 outColor;
 
 const vec3 CREAM = vec3(0.62, 0.55, 0.45);
@@ -86,8 +87,11 @@ void main() {
     vec3 hue = chained ? GOLD : mix(vColor, vec3(1.0), 0.35);
     c = mix(c, hue * light * lit * (1.3 + 2.2 * run) + 0.02, lamp);
   }
-  // The ship drifts through this one: its whole outside is lit white.
-  c += vec3(1.0) * vState.w * (1.5 * smoothstep(0.45, 0.75, -inner) + 0.5 * rim);
+  // Its whole outside is lit: white if the ship drifts through it, or in the colour of what the flight says of it.
+  // Dashes are every other pair of segments. What lies between them goes dark, so that they show from afar.
+  float gap = vRim.w * step(1.5, mod(slot, 4.0));
+  c *= 1.0 - 0.85 * gap;
+  c += vRim.rgb * (1.0 - gap) * (1.5 * smoothstep(0.45, 0.75, -inner) + 0.5 * rim);
   outColor = vec4(c, 1.0);
 #endif
 }

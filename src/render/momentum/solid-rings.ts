@@ -1,7 +1,7 @@
 import {
   type BufferGeometry,
   type Camera,
-  type Color,
+  Color,
   GLSL3,
   Group,
   InstancedBufferGeometry,
@@ -16,6 +16,7 @@ import { GAME_COLORS } from '../core/palettes';
 import type { RenderContext } from '../core/types';
 import { Instances } from '../cruise/marks';
 import type { AheadRims } from './ahead';
+import type { ApproachRim } from './approach';
 import ringFrag from './glsl/ring.frag.glsl?raw';
 import ringVert from './glsl/ring.vert.glsl?raw';
 import { colorOf, DESTINATION, isFree, placeOf } from './rings';
@@ -61,7 +62,8 @@ export interface RingLamp {
   gain: number;
 }
 
-const LAYOUT = { iPlace: 4, iNormal: 3, iColor: 3, iState: 4 };
+const LAYOUT = { iPlace: 4, iNormal: 3, iColor: 3, iState: 4, iRim: 4 };
+const DARK = [0, 0, 0, 0] as const;
 const float = (x: number) => x.toFixed(5);
 
 /** The rings as solid things at their true place and size, with approach lights along their axes. */
@@ -122,22 +124,33 @@ export class SolidRings {
     lock: number,
     chain: number,
     ahead?: AheadRims,
+    approach?: ApproachRim,
   ): void {
     this.eyes = { ship, eye };
     this.count(leg, s, ship);
     const { light } = TUNING;
     const { rings, buoys, lamps } = this;
     rings.count = buoys.count = lamps.length = 0;
+    // What the flight says of the locked ring goes before the plain white of what the drift takes.
+    const said = (white: number) => {
+      if (!approach?.level) return [white, white, white, 0];
+      const { color, level, dashes } = approach;
+      return [color.r * level, color.g * level, color.b * level, dashes];
+    };
+    const tinted = (own: Color) => approach?.tint(own, new Color()) ?? own;
     if (!isFree(leg)) {
       leg.gates.forEach((g, i) => {
         const locked = i === lock;
         const gain = s.gateTaken[i] ? light.taken : locked ? light.locked : light.later;
-        const rim = s.gateTaken[i] ? 0 : (ahead?.of('gates', i) ?? 0);
-        this.put(g, colorOf(g), gain, locked ? chain : -1, g.isBonus ? 0 : i + 1, rim);
+        const white = ahead?.of('gates', i) ?? 0;
+        const rim = s.gateTaken[i] ? DARK : locked ? said(white) : [white, white, white, 0];
+        const color = locked ? tinted(colorOf(g)) : colorOf(g);
+        this.put(g, color, gain, locked ? chain : -1, g.isBonus ? 0 : i + 1, rim);
       });
       const last = lock === DESTINATION;
       const gain = last ? light.locked : light.later;
-      this.put(leg.destination, GAME_COLORS.anchor, gain, last ? chain : -1, 0);
+      const color = last ? tinted(GAME_COLORS.anchor) : GAME_COLORS.anchor;
+      this.put(leg.destination, color, gain, last ? chain : -1, 0, said(0));
     }
     rings.upload();
     buoys.upload();
@@ -198,13 +211,13 @@ export class SolidRings {
     gain: number,
     chain: number,
     number: number,
-    rim = 0,
+    rim: readonly number[],
   ): void {
     const { middle, normal, a, rings, buoys, lamps } = this;
     const { light, room } = TUNING;
     const { ship, eye } = this.eyes;
     placeOf(ring, middle, normal);
-    this.write(rings, middle, ring.radius, color, [gain, chain, number, rim]);
+    this.write(rings, middle, ring.radius, color, [gain, chain, number, 0], rim);
     if (gain <= light.taken) return;
     lamps.push({
       ...{ middle: middle.clone(), normal: normal.clone(), radius: ring.radius },
@@ -228,6 +241,7 @@ export class SolidRings {
     size: number,
     { r, g, b }: Color,
     state: readonly number[],
+    rim: readonly number[] = DARK,
   ): void {
     const i = pool.next();
     if (i < 0) return;
@@ -236,6 +250,7 @@ export class SolidRings {
     pool.array(1).set([x, y, z], i * 3);
     pool.array(2).set([r, g, b], i * 3);
     pool.array(3).set(state, i * 4);
+    pool.array(4).set(rim, i * 4);
   }
 
   dispose(): void {
