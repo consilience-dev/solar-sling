@@ -157,6 +157,7 @@ export interface CruiseState {
   flowActive: boolean;
   /** Longest flow of the leg, seconds (for score and stats). */
   bestFlow: number;
+  /** v7: counts only the rings of the chosen destination (CruiseStart.targetNode, or the destination finally reached), at most ringCount. */
   cleanRings: number;
   demolished: number;
 
@@ -200,6 +201,7 @@ export interface CruiseResult {
   damageTaken: number;
   collected: Record<ResourceKind, number>;
   pickupCount: number;
+  /** v7: counts only the rings of the chosen destination (CruiseStart.targetNode, or the destination finally reached), at most ringCount. */
   cleanRings: number;
   demolished: number;
   bestFlow: number;
