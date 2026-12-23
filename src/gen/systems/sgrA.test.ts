@@ -18,6 +18,8 @@ const LANE_NAMES = ['port', 'centre', 'starboard'];
 /** Arrival rapidities the item brief asks for. */
 const ARRIVALS = [1.2, 2, 2.6, 3, 3.3];
 const STAGE_SECONDS = 75;
+/** Longest swing the finale asks for, a turn and a half. Ships may hold on for longer. */
+const BRAKE_SWEEP = 3 * PI;
 /** Docking this fast earns the finale's second star. It has to be possible from every fast arrival. */
 const STAR_SECONDS = 60;
 const FAST = 2.6;
@@ -125,6 +127,7 @@ describe('what the hole does', () => {
       const start = 2.5;
       fly(s, 60, (now, out) => {
         out.anchor = true;
+        out.reel = -B.transit.reelAuto / B.transit.reelK;
         if (now.tSweep >= PI) now.outcome = 'exited';
       });
       return s.tWRel - start;
@@ -183,7 +186,7 @@ describe('doing nothing', () => {
 
 describe('braking budget', () => {
   /**
-   * By hand, as rapidity shed at light speed: one full sweep on a circle at 150 su, the stretch of flow
+   * By hand, as rapidity shed at light speed: a turn and a half on a circle at 150 su, the stretch of flow
    * crossed on the way to it, and one sling against the motion of the fastest S-star.
    */
   it.each(ARRIVALS)('covers 1.3 times what a ship arriving at %s has to shed', (w) => {
@@ -191,7 +194,8 @@ describe('braking budget', () => {
     const { spin, anchor } = spec.bodies[HOLE]!;
     const circle = 150;
     const depth = (spin!.zoneRadius - circle) / (spin!.zoneRadius - anchor!.minRadius);
-    const sweepSeconds = (B.ship.maxTetherAngle * circle) / C_SU;
+    expect(B.ship.maxTetherAngle).toBeGreaterThanOrEqual(BRAKE_SWEEP);
+    const sweepSeconds = (BRAKE_SWEEP * circle) / C_SU;
     const swing = spin!.rate * depth * sweepSeconds;
 
     const flow = spec.fields.find((f) => f.kind === 'drag')!;
@@ -287,20 +291,29 @@ describe('the reference pilot', () => {
     }
   });
 
+  it.each([1.6, 1.7])(
+    'has the fuel for the long turn from starboard with an empty tank, at %s',
+    { timeout: 60_000 },
+    (w) => {
+      // Seeds 13 and 18 leave the fewest ways through at 1.7.
+      for (const seed of [0, 13, 18]) {
+        const { s } = dock(finales[seed]!, 2, w, 0);
+        expect([s.outcome, s.damageTaken], `seed ${seed}`).toEqual(['docked', 0]);
+      }
+    },
+  );
+
   it('knows every arrival speed of the brief', () => {
     expect(REFERENCE_PLANS.map((r) => r.w)).toEqual(expect.arrayContaining([0.6, ...ARRIVALS]));
   });
 
-  it('lets line out as fast as a self-reeling tether pulls it in', () => {
-    const transit = { ...B.transit, reelAuto: 0.3, reelK: 0.5 };
-    const s = transitSim.create(starless(), { lane: 1, w: 3 }, B.ship, B.run.start, {
-      ...B,
-      transit,
-    });
-    const out: TransitInput & { reel?: number } = { anchor: false, steer: 0, boost: false };
+  it('lets line out as fast as the tether reels it in', () => {
+    const s = enter(noStars(), 1, 3);
+    const out: TransitInput = { anchor: false, steer: 0, boost: false };
     policy.reset(s);
     policy.act(s, out);
-    expect(transit.reelAuto + transit.reelK * out.reel!).toBeCloseTo(0, 12);
+    const { reelAuto, reelK } = B.transit;
+    expect(reelAuto + reelK * out.reel!).toBeCloseTo(0, 12);
   });
 
   it('gives the same flight twice', () => {
@@ -310,7 +323,7 @@ describe('the reference pilot', () => {
 });
 
 describe('flying past the diner', () => {
-  it('costs one tow and starts the stage again', () => {
+  it('costs one tow, if hunger is on, and starts the stage again', () => {
     const map = makeMap();
     const last = map.layers.length - 1;
     const nodeId = map.layers[last]![0]!;
@@ -328,7 +341,7 @@ describe('flying past the diner', () => {
     const before = s.res.snacks;
     applyTransitResult(run, map, spec, transitSim.result(s), 0, B);
     expect(run).toMatchObject({ status: 'active', phase: 'finale' });
-    expect(run.res.snacks).toBeCloseTo(before - B.hunger.towRations, 9);
+    expect(run.res.snacks).toBeCloseTo(before - B.hunger.towRations * run.stats.hungerMul, 9);
     expect(run.w).toBeCloseTo(s.w, 9);
   });
 });
