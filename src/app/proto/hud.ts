@@ -1,4 +1,5 @@
 import type { CameraMode, FreeLooks, UpRule } from '@/render/momentum/camera';
+import { ghosts } from '@/sim';
 import {
   bindKey,
   bindPad,
@@ -21,6 +22,7 @@ import {
 import type { Device, Engine, PadStatus } from '../controls/input';
 import type { Drills } from './coach';
 import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
+import type { RaceResult, RivalLine } from './ghost-race';
 import { type FlightReport, reportLine, timeText, uncounted } from './results';
 import { type Picture, type Settings, SLIDERS, type Turning } from './tune';
 
@@ -232,6 +234,13 @@ export interface HudActions {
   /** Open space without rings, clock or score. */
   free(): void;
   change(settings: Settings): void;
+  /** The ghosts of this course, and switching one on or off: false when it cannot be. */
+  ghosts(): RivalLine[];
+  toggleGhost(id: string): boolean;
+  /** Takes a run code and says what became of it. */
+  pasteRun(text: string): string;
+  /** The last flight as a run code, or null. */
+  runCode(): string | null;
   /** Asks for the next key or controller button, or stops asking. */
   listen(
     listener: { key?: (code: string) => void; button?: (button: number) => void } | null,
@@ -286,6 +295,10 @@ export class Hud {
   private prompted: 'dodge' | 'stall' | null = null;
   private readonly drills = el('div', 'drills');
   private lastDrills = '';
+  private readonly gapBox = el('div', 'gap');
+  private gapUntil = 0;
+  private readonly ghostList = el('div');
+  private lastGhosts = '';
   private flashUntil = 0;
   private readonly dodgeText = el('span');
   /** How much of the dodge has come back. */
@@ -351,6 +364,7 @@ export class Hud {
       this.toastBox,
       this.promptBox,
       this.drills,
+      this.gapBox,
       this.frames,
       this.pause,
       tune,
@@ -525,6 +539,7 @@ export class Hud {
     }
     this.lastRung = rung;
     this.banner.classList.toggle('up', now < this.bannerUntil);
+    this.gapBox.classList.toggle('up', now < this.gapUntil);
     this.toastBox.classList.toggle(
       'up',
       now < this.toastUntil && !this.promptBox.classList.contains('up'),
@@ -590,6 +605,7 @@ export class Hud {
       controls,
       pad,
       el('div', 'buttons', go, this.freeButton()),
+      this.ghostBox(),
     );
     this.fillCard = () => {
       const isPad = this.device === 'pad';
@@ -606,26 +622,94 @@ export class Hud {
     go.focus();
   }
 
-  /** `best` is the best time on this course before this flight. */
-  showResults(report: Readonly<FlightReport>, stars: readonly boolean[], best?: number): void {
+  /** How far behind or ahead of a ghost the ship was at a ring. The name may come from a stranger. */
+  gap(text: string, isAhead: boolean, now: number): void {
+    this.gapBox.textContent = text;
+    this.gapBox.classList.toggle('ahead', isAhead);
+    this.gapUntil = now + TUNING.toastSeconds;
+  }
+
+  /** The ghosts appear one by one while a card is up. */
+  refreshGhosts(): void {
+    if (!this.cardUp || !this.ghostList.isConnected) return;
+    const lines = this.actions.ghosts();
+    const now = JSON.stringify(lines);
+    if (now === this.lastGhosts) return;
+    this.lastGhosts = now;
+    const isFull = lines.filter(({ isOn }) => isOn).length >= ghosts.MOST_GHOSTS;
+    this.ghostList.replaceChildren(
+      ...lines.map(({ id, name, color, seconds, missed, isOn, canRace, note }) => {
+        const box = el('input');
+        box.type = 'checkbox';
+        box.checked = isOn;
+        box.disabled = !canRace || (isFull && !isOn);
+        box.addEventListener('change', () => {
+          this.actions.toggleGhost(id);
+          this.lastGhosts = '';
+          this.refreshGhosts();
+        });
+        const dot = el('i', 'dot');
+        dot.style.background = color;
+        const time = `${seconds.toFixed(1)} s${missed > 0 ? `, ${missed} missed` : ''}`;
+        return el('label', 'ghost', box, dot, el('span', '', name), el('small', '', note || time));
+      }),
+    );
+  }
+
+  /** Who flies along, and the way for a friend's flight in. */
+  private ghostBox(): HTMLElement {
+    const paste = el('input', 'line');
+    paste.type = 'text';
+    paste.placeholder = 'Paste a run code from a friend';
+    const said = el('small', 'note');
+    paste.addEventListener('input', () => {
+      if (!paste.value.trim()) return;
+      said.textContent = this.actions.pasteRun(paste.value);
+      paste.value = '';
+      // The keys fly the ship again.
+      paste.blur();
+      this.refreshGhosts();
+    });
+    this.lastGhosts = '';
+    return el('div', 'ghosts', el('h2', '', 'Fly against'), this.ghostList, paste, said);
+  }
+
+  private copyButton(label: string, text: () => string | null): HTMLButtonElement {
+    const copy = el('button', '', label);
+    copy.type = 'button';
+    copy.addEventListener('click', () => {
+      const line = text();
+      if (line === null) {
+        copy.textContent = 'There is no flight to copy';
+        return;
+      }
+      const failed = (): void => {
+        copy.textContent = 'Select the text and copy it';
+        const box = el('textarea', 'line');
+        box.readOnly = true;
+        box.value = line;
+        copy.parentElement?.after(box);
+        box.select();
+      };
+      if (!navigator.clipboard) failed();
+      else
+        navigator.clipboard.writeText(line).then(() => {
+          copy.textContent = 'Copied';
+        }, failed);
+    });
+    return copy;
+  }
+
+  showResults(
+    report: Readonly<FlightReport>,
+    stars: readonly boolean[],
+    race: Readonly<RaceResult>,
+  ): void {
     const line = reportLine(report);
     const text = el('textarea', 'line');
     text.readOnly = true;
     text.rows = 6;
     text.value = line;
-    const copy = el('button', '', 'Copy');
-    copy.type = 'button';
-    copy.addEventListener('click', () => {
-      text.select();
-      navigator.clipboard?.writeText(line).then(
-        () => {
-          copy.textContent = 'Copied';
-        },
-        () => {
-          copy.textContent = 'Select the text and copy it';
-        },
-      );
-    });
     const again = el('button', 'go');
     again.type = 'button';
     again.addEventListener('click', () => this.actions.again());
@@ -638,6 +722,7 @@ export class Hud {
       next.textContent = `Next course (${isPad ? padName(15, this.names()) : 'N'})`;
     };
     this.fillCard();
+    const best = { ...race, missed: report.gatesOf - report.gates };
     const starNames = ['unhurt', 'every ring', `inside ${report.par.toFixed(0)} s`];
     const asked = el('ol', 'questions');
     for (const q of QUESTIONS) asked.append(el('li', '', q));
@@ -656,12 +741,21 @@ export class Hud {
           `gone back for ${report.goneBackFor}, longest chain ${report.longestChain}. Hit ${report.hits} ${report.hits === 1 ? 'time' : 'times'}, ` +
           `stalled ${report.stalls}. ${uncounted(report)}`,
       ),
+      ...race.lines.map((said) => el('p', 'lead', said)),
       el('div', 'buttons', again, next, this.freeButton()),
+      ...(this.actions.runCode() === null
+        ? []
+        : [el('div', 'buttons', this.copyButton('Copy run code', this.actions.runCode))]),
+      this.ghostBox(),
       el('h2', '', 'Three questions, when you have flown enough'),
       asked,
       el('h2', '', 'This flight in numbers, to paste into the thread'),
       text,
-      el('div', 'buttons', copy),
+      el(
+        'div',
+        'buttons',
+        this.copyButton('Copy', () => line),
+      ),
     );
     this.card.hidden = false;
     again.focus();

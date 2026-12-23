@@ -23,6 +23,8 @@ export type Move =
   | 'dodge'
   | 'stall'
   | 'skim'
+  | 'glide'
+  | 'bounce'
   | 'mistIn'
   | 'mistOut'
   | 'ring'
@@ -146,7 +148,7 @@ export class FlightRecorder {
     return { x, y, z, vx, vy, vz, nose, up, thrusting, stalled: stall > 0, freeCam };
   }
 
-  private note({ type, index = 0, x = 0, y = 0, z = 0, chain }: FlightEvent): void {
+  private note({ type, index = 0, surface, x = 0, y = 0, z = 0, chain }: FlightEvent): void {
     const say = (move: Move, which = 0, way: Vec = [0, 0, 0]): void =>
       this.recorder.event(move, which, way);
     if (type === 'boost') say('kick', 0, [x, y, z]);
@@ -154,7 +156,8 @@ export class FlightRecorder {
     else if (type === 'stall') say('stall');
     else if (type === 'gate') say('ring', index);
     else if (type === 'skim' || type === 'mistIn' || type === 'mistOut') say(type, index);
-    else if (type === 'hit') say('hit', index);
+    else if (type === 'glide' || type === 'bounce') say(type, surface);
+    else if (type === 'hit') say('hit', surface ?? index);
     else if (type === 'chainGrow') say('chain', chain);
     else if (type === 'chainBreak') say('chainLost', chain);
     else if (type === 'arrive') say('arrive');
@@ -239,8 +242,13 @@ const listed = (settings: readonly Setting[]): string =>
     .sort()
     .join();
 
+interface Fitting {
+  tuning: FlightTuning;
+  entryW: number;
+}
+
 /** The recorded settings as a tuning, or null when they are not exactly those that today's model has. */
-function tuningOf(settings: readonly Setting[]): { tuning: FlightTuning; entryW: number } | null {
+function tuningOf(settings: readonly Setting[]): Fitting | null {
   const given = new Map(settings);
   const entryW = given.get('entryW');
   const names = Object.entries(FLIGHT_TUNING);
@@ -276,25 +284,59 @@ export function fitOf(
   return isSame ? 'same' : 'settings';
 }
 
+/** A run flown again by its recorded hands, with the settings it had, one step at a time. */
+export class Replay {
+  readonly flight: Flight;
+  /** What was held in the last step. */
+  readonly hands = newHands();
+  input: FlightInput = toInput(this.hands);
+  private readonly held: Held = { axes: [], buttons: [] };
+  private step = 0;
+
+  private constructor(
+    private readonly run: Readonly<GhostRun>,
+    leg: FlightLeg,
+    { tuning, entryW }: Fitting,
+  ) {
+    this.flight = createFlight(leg, entryW, tuning);
+  }
+
+  /**
+   * `leg` is the course of the run as today's game builds it. Null when the run cannot be flown again: it is of
+   * another course or another model, or its settings changed on the way.
+   */
+  static of(run: Readonly<GhostRun>, leg: FlightLeg): Replay | null {
+    const { course, rules } = run;
+    const set = tuningOf(rules.settings);
+    if (set === null || rules.changed || rules.model !== modelStamp()) return null;
+    return course.stamp === courseStamp(leg) ? new Replay(run, leg, set) : null;
+  }
+
+  /** Steps flown so far. */
+  get steps(): number {
+    return this.step;
+  }
+
+  /** Flies one step. False, and nothing flown, when the run is over. */
+  next(): boolean {
+    const { run, flight, hands, held } = this;
+    if (this.step >= run.steps || flight.outcome !== null) return false;
+    this.input = toInput(named(run, handsOn(run, this.step, held), hands));
+    stepFlight(flight, this.input, DT);
+    this.step += 1;
+    return true;
+  }
+}
+
 /**
- * Flies the recorded hands through the model, with the recorded settings, and compares every sample and event.
- * True proves the run: these hands make this flight. `leg` is its course as today's game builds it. It says
+ * Flies the run again and compares every sample and event. True proves it: these hands make this flight. It says
  * nothing about whether the settings were fair, see `fitOf`. It takes as long as simulating the flight does.
  */
 export function isProven(run: Readonly<GhostRun>, leg: FlightLeg): boolean {
-  const { course, rules } = run;
-  const set = tuningOf(rules.settings);
-  if (set === null || rules.changed || rules.model !== modelStamp()) return false;
-  if (course.stamp !== courseStamp(leg)) return false;
-  const flight = createFlight(leg, set.entryW, set.tuning);
-  const hands = newHands();
-  const held: Held = { axes: [], buttons: [] };
-  const recorder = new FlightRecorder(flight, { ...course, options: {} });
-  for (let step = 0; step < run.steps && flight.outcome === null; step++) {
-    const input = toInput(named(run, handsOn(run, step, held), hands));
-    stepFlight(flight, input, DT);
-    recorder.step(input);
-  }
+  const replay = Replay.of(run, leg);
+  if (replay === null) return false;
+  const recorder = new FlightRecorder(replay.flight, { ...run.course, options: {} });
+  while (replay.next()) recorder.step(replay.input);
   const again = recorder.finish(run.pilot);
   if (again === null || again.steps !== run.steps) return false;
   // The camera is not flown, so its flag is no part of the proof.
@@ -344,10 +386,17 @@ const PROBE_LEG: FlightLeg = {
   bounds: { x: [-300, 300], y: [-300, 300], z: [-100, 4100] },
 };
 
+/** A hull so close under the entry line that the field meets it at once: a glide until the nose comes up. */
+const PROBE_HULL: FlightLeg = {
+  ...PROBE_LEG,
+  rocks: [],
+  surfaces: [{ x: 0, y: -25, z: 0, normal: [0, 1, 0], along: [0, 0, 1], length: 9000, width: 900 }],
+};
+
 let model: number | undefined;
 
 /**
- * A stamp of the flight model itself, taken by flying a short fixed flight and hashing where it goes, together
+ * A stamp of the flight model itself, taken by flying two short fixed flights and hashing where they go, together
  * with the model's own tuning. So nobody has to remember to raise a number when the model changes.
  */
 export function modelStamp(): number {
@@ -357,9 +406,15 @@ export function modelStamp(): number {
 
 /** `modelStamp` for a model with this tuning. */
 export function probe(tuning: Readonly<FlightTuning>): number {
-  const flight = createFlight(PROBE_LEG, PROBE.entryW, { ...tuning });
+  const settings = hashString(listed(settingsOf(tuning, PROBE.entryW)));
+  return hashString([settings, ...sample(PROBE_LEG, tuning), ...sample(PROBE_HULL, tuning)].join());
+}
+
+/** The probe's flight on one course: the state, read every few steps. */
+function sample(leg: FlightLeg, tuning: Readonly<FlightTuning>): number[] {
+  const flight = createFlight(leg, PROBE.entryW, { ...tuning });
   const during = (step: number, [from, to]: number[]): boolean => step >= from! && step < to!;
-  const seen: number[] = [hashString(listed(settingsOf(tuning, PROBE.entryW)))];
+  const seen: number[] = [];
   for (let step = 0; step < PROBE.steps; step++) {
     const isDodge = during(step, PROBE.dodge);
     const isDrive = step >= PROBE.drive;
@@ -379,5 +434,5 @@ export function probe(tuning: Readonly<FlightTuning>): number {
     const { x, y, z, vx, vy, vz, w, nose, up, fuel, hull, dodgeReady } = flight;
     seen.push(x, y, z, vx, vy, vz, w, ...nose, ...up, fuel, hull, dodgeReady);
   }
-  return hashString(seen.join());
+  return seen;
 }

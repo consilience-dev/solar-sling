@@ -1,4 +1,4 @@
-import { makeCorner, makeFirstMap, makeRingMap } from '@/gen/momentum';
+import { makeCorner, makeFirstMap, makeGlideMap, makeRingMap } from '@/gen/momentum';
 import { flight } from '@/render/momentum/shots/fly';
 import { momentum } from '@/sim';
 
@@ -66,6 +66,8 @@ const round = (from: number[], to: number[], lock: number) => ({
 const pilot = () => momentum.carefulPilot();
 
 export default [
+  flight('glide-map', { seconds: 2.5, leg: makeGlideMap(), pilot: momentum.carefulPilot() }),
+  flight('glide-map-hull', { leg: makeGlideMap(), seconds: 8, hands: () => ({}) }),
   flight('corner-start', { seconds: 1, leg: corner, pilot: momentum.carefulPilot() }),
   flight('corner-river', round([-440, -30, -700], [-370, 0, -100], 1)),
   flight('corner-whirlpool', round([-370, 10, -120], [-100, 0, 300], 2)),

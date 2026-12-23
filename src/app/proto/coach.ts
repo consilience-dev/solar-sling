@@ -52,7 +52,7 @@ class Prompt {
 export class Coach {
   private readonly dodge = new Prompt();
   private readonly stall = new Prompt();
-  private readonly told = { skim: 0, nearMiss: 0, mist: 0, glide: 0, bounce: 0 };
+  private readonly told = { skim: 0, nearMiss: 0, mist: 0, stream: 0, glide: 0, bounce: 0 };
   /** Hints of any kind given in this flight. */
   shown = 0;
 
@@ -83,7 +83,7 @@ export class Coach {
     if (type === 'stall') this.stall.didIt();
   }
 
-  /** Whether to say what a skim, a glide or a bounce did, that a close pass was not belly first, or what mist does. */
+  /** Whether to say what a skim, a glide or a bounce did, that a close pass was not belly first, or what gas does. */
   explain(what: keyof Coach['told']): boolean {
     if (this.told[what] >= TUNING.times) return false;
     this.told[what] += 1;

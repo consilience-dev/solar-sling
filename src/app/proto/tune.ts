@@ -309,8 +309,7 @@ export const DEFAULTS: Readonly<Settings> = {
   skimMargin: MODEL.skimMargin,
   skimCone: MODEL.skimCone,
   skimBoosts: MODEL.skimBoosts,
-  // The model's own takes a ship from 160 to 74 over a long slab.
-  glideDrag: 0.02,
+  glideDrag: MODEL.glideDrag,
   gateReset: MODEL.gateReset,
   stallKeepsNose: MODEL.stallKeepsNose,
   ringChain: MODEL.ringChain,

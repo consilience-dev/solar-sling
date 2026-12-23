@@ -6,7 +6,7 @@ import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
-import { bankLight } from './banks';
+import { bankLight, StreamBanks } from './banks';
 import { FlightCamera } from './camera';
 import { BellyField } from './field';
 import { FlowingGas, placeIn } from './flowing';
@@ -833,6 +833,15 @@ describe('the banks of the stream', () => {
     const long = Math.hypot(x, y, z);
     return bankLight([x / long, y / long, z / long], 3);
   };
+
+  it('are hidden by anything solid', () => {
+    const { material } = new StreamBanks(
+      { shared: { uRelEye: { value: 1 } }, glsl: (x: string) => x } as unknown as RenderContext,
+      3,
+    ).object;
+    expect(material.depthTest).toBe(true);
+    expect(material.vertexShader).toContain('.xyww');
+  });
 
   it('leave the sky ahead alone, and are red all round behind', () => {
     expect(Math.max(...light(0, 0, -1), ...light(0.5, 0.3, -1))).toBe(0);

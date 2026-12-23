@@ -152,7 +152,7 @@ export class GhostRace {
   finish(run: ghosts.GhostRun | null, counts = true): RaceResult {
     const { here } = this;
     if (!run || !here) return { isBest: false, before: null, lines: [] };
-    const before = here.best?.result ?? null;
+    const before = this.best;
     const last = this.rival('last', 'last', run, here.leg);
     const lines = this.racing().map((rival) =>
       ghosts.versusText(last.result, rival.result, inWords(rival)),
@@ -237,9 +237,12 @@ export class GhostRace {
     return { ok: true, words: `${name} is in the list.${where}`, id: kept.id, isHere };
   }
 
-  /** The best on this course since the page was opened. */
+  /** The best on this course since the page was opened, with the settings as they are. Others would not compare. */
   get best(): ghosts.RunResult | null {
-    return this.here?.best?.result ?? null;
+    const { here, tuning, entryW } = this;
+    if (!here?.best) return null;
+    const { run, result } = here.best;
+    return ghosts.fitOf(run, { leg: here.leg, tuning, entryW }) === 'same' ? result : null;
   }
 
   private courseFor(choice: ghosts.CourseChoice, leg: momentum.FlightLeg): Course {

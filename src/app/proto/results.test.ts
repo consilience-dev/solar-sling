@@ -86,7 +86,21 @@ describe('results line', () => {
 
   it('compares a time with par and with the best one before it', () => {
     expect(timeText(42, 40)).toBe('2.0 s over par.');
-    expect(timeText(38.5, 40, 41)).toBe('1.5 s under par. Your best here, by 2.5 s.');
-    expect(timeText(39, 40, 37)).toBe('1.0 s under par. Your best here is 37.0 s.');
+    expect(
+      timeText(38.5, 40, { isBest: true, missed: 0, before: { seconds: 41, missed: 0 } }),
+    ).toBe('1.5 s under par. Your best here, by 2.5 s.');
+    expect(timeText(39, 40, { isBest: false, missed: 0, before: { seconds: 37, missed: 0 } })).toBe(
+      '1.0 s under par. Your best here is 37.0 s.',
+    );
+  });
+
+  it('puts rings before time in a best', () => {
+    const before = { seconds: 30, missed: 2 };
+    expect(timeText(39, 40, { isBest: true, missed: 1, before })).toBe(
+      '1.0 s under par. Your best here, by 1 ring.',
+    );
+    expect(timeText(29, 40, { isBest: false, missed: 3, before })).toBe(
+      '11.0 s under par. Your best here is 30.0 s, with 2 rings missed.',
+    );
   });
 });
