@@ -410,17 +410,21 @@ export class App {
         sound.snap();
         this.input.rumble(0.8, 1, 260);
         hud.dropGhost();
-        hud.shatter(`SNAPPED ${formatChange(flight.lost, flight.w)}`, at.x, at.y - 0.12);
+        hud.popBeside('loss', `SNAPPED ${formatChange(flight.lost, flight.w)}`, at);
         break;
-      case 'hit':
+      case 'hit': {
         sound.hit();
         this.input.rumble(1, 1, 320);
         hud.hit();
-        // At the slowest there is no speed left to lose.
-        if (c.from - c.to > TUNING.felt) hud.popBeside('loss', formatChange(c.from, c.to), at);
-        else if (c.hull) hud.popBeside('loss', 'HULL -1', at);
+        // What it took of each. At the slowest there is no speed left to lose.
+        const cost = [
+          c.hull ? 'HULL -1' : '',
+          c.from - c.to > TUNING.felt ? formatChange(c.from, c.to) : '',
+        ];
+        if (cost.some(Boolean)) hud.popBeside('loss', cost.filter(Boolean).join('  '), at);
         this.hitStop = TUNING.hitStop;
         break;
+      }
       case 'pickup':
         this.arcs[c.kind].expect();
         hud.popPickup(c.kind, Math.max(1, Math.round(c.amount)), at);

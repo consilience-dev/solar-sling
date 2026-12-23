@@ -57,6 +57,9 @@ const make = <K extends keyof HTMLElementTagNameMap>(
   return node;
 };
 
+/** Red is for losses, and for the ring that runs out. What a hold has won stays gold to the end. */
+const promiseHex = (stage: Stage): string => STAGE_HEX[stage === 'white' ? 'white' : 'gold'];
+
 const STAR = '★';
 
 /** Everything on the screen that is text. The arcs beside the ship are drawn by the view. */
@@ -162,8 +165,6 @@ export class Hud {
     if (Math.abs(goal - this.shown) < 5e-4) this.shown = goal;
     this.bump = Math.max(0, this.bump - dt * TUNING.settle * Math.max(0.15, this.bump));
     this.text(this.number, formatPercent(this.shown));
-    const color = s.stage ? STAGE_HEX[s.stage] : '';
-    this.number.style.color = color;
     this.number.style.transform = `scale(${(1 + 0.45 * this.bump).toFixed(3)})`;
     this.drawBar(s, dt);
     this.drawHull(s);
@@ -221,7 +222,7 @@ export class Hud {
     if (s.promise !== null && s.stage) {
       this.falling = 0;
       this.ghostAt = s.promise;
-      style.background = STAGE_HEX[s.stage];
+      style.background = promiseHex(s.stage);
       style.transform = '';
       style.opacity = '1';
     } else if (this.falling > 0) {
@@ -309,24 +310,9 @@ export class Hud {
     if (!g) return;
     this.text(this.gainText, g.text);
     this.gainText.className = `climb${g.isMax ? ' full' : ''}`;
-    // Red is for the ring that runs out. A full promise is a prize.
-    style.color = STAGE_HEX[g.isMax ? 'gold' : g.stage];
+    style.color = promiseHex(g.stage);
     style.left = `${(g.x * 100).toFixed(2)}%`;
     style.top = `${(g.y * 100).toFixed(2)}%`;
-  }
-
-  /** Words of a loss that break apart, letter by letter. */
-  shatter(text: string, x: number, y: number): void {
-    this.pop('loss', '', x, y);
-    const { node } = this.live.at(-1)!;
-    node.classList.add('shatter');
-    [...text].forEach((letter, i) => {
-      const piece = make(node, 'b', '', letter === ' ' ? '\u00a0' : letter);
-      const side = i / Math.max(1, text.length - 1) - 0.5;
-      piece.style.setProperty('--x', `${(side * 3 + 0.5 * Math.sin(i * 7)).toFixed(2)}em`);
-      piece.style.setProperty('--y', `${(1 + 0.7 * Math.sin(i * 5)).toFixed(2)}em`);
-      piece.style.setProperty('--turn', `${Math.round(90 * Math.sin(i * 3))}deg`);
-    });
   }
 
   /** Pickups in a row add up in one number instead of covering each other. */
