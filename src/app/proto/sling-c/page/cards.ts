@@ -125,7 +125,7 @@ export class Cards {
     const title = document.createElement('summary');
     title.textContent = 'Tuning';
     drawer.append(title);
-    for (const { key, label } of this.knobs.list) {
+    for (const { key, label } of this.knobs.list(this.options.hasEngine)) {
       const row = document.createElement('label');
       const name = document.createElement('span');
       name.textContent = label;

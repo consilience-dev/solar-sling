@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
+import { boardKnobs } from '../systems';
 import { TUNING } from '../tuning';
+import { hasArrived } from './arrivals';
 import { Knobs, type Tables } from './knobs';
 
 const tables = () => {
@@ -9,7 +11,7 @@ const tables = () => {
 
 it('scales a column for every system and finds its way back', () => {
   const t = tables();
-  const { home, after } = t.board.gate;
+  const { home, after } = structuredClone(t.board.gate);
   const knobs = new Knobs(t);
   knobs.set('gate', 0.5);
   knobs.set('gate', 2);
@@ -18,26 +20,29 @@ it('scales a column for every system and finds its way back', () => {
   expect(t.board.gate).toEqual({ home, after });
 });
 
-it('leaves no fuel anywhere without the engine, and brings boost in the third system', () => {
+it('has every column of the table, and those of the engine only with the engine', () => {
   const t = tables();
   const knobs = new Knobs(t);
-  expect(t.pure).toBe(true);
-  expect(t.board.systems.every((s) => s.fuel === 0)).toBe(true);
-  expect(t.difficulty.every((d) => d.fuelStart === 0)).toBe(true);
-  expect(t.difficulty.map((d) => d.boostMax > 0)).toEqual([false, false, true, true]);
-  expect(t.board.systems.map((s) => s.boost > 0)).toEqual([false, false, true, true]);
-  expect(knobs.list.map((k) => k.key)).toEqual(['gate', 'hitLoss', 'bend', 'starShares']);
+  expect(knobs.list(false).map((k) => k.key)).toEqual(['gate', 'hitLoss', 'bend', 'starShares']);
+  expect(knobs.list(true)).toHaveLength(8);
+  for (const { key } of knobs.list(true)) {
+    const before = JSON.stringify(t);
+    knobs.set(key, 2);
+    expect(JSON.stringify(t), key).not.toBe(before);
+  }
 });
 
-it('steers from home on with the engine, and keeps what the sliders say', () => {
-  const t = tables();
-  const { push } = t.difficulty[2]!;
-  const knobs = new Knobs(t);
-  knobs.set('push', 2);
-  knobs.setEngine(true);
-  expect(t.pure).toBe(false);
-  expect(t.difficulty.every((d) => d.push === 2 * push)).toBe(true);
-  expect(t.difficulty[0]!.fuelStart).toBeGreaterThan(0);
-  expect(t.board.systems.map((s) => s.fuel > 0)).toEqual([false, false, true, true]);
-  expect(t.board.systems.map((s) => s.boost > 0)).toEqual([false, false, false, true]);
+it('agrees with the boards on what each system brings', () => {
+  const was = TUNING.pure;
+  const knobs = new Knobs();
+  for (const hasEngine of [false, true]) {
+    knobs.setEngine(hasEngine);
+    for (let i = 0; i < 5; i++) {
+      const board = boardKnobs(i);
+      expect(board.fuel > 0, `fuel in ${i}`).toBe(hasArrived('drops', i, hasEngine));
+      expect(board.boost > 0, `boost in ${i}`).toBe(hasArrived('boost', i, hasEngine));
+      expect(board.rocks > 0, `rocks in ${i}`).toBe(hasArrived('rocks', i, hasEngine));
+    }
+  }
+  TUNING.pure = was;
 });

@@ -273,6 +273,11 @@ export class Hud {
 
   /** The same beside the ship, and it stays there. */
   popBeside(kind: Beside, text: string, ship: { x: number; y: number }): void {
+    // The newest news of a kind takes the place of the last.
+    this.live = this.live.filter((p) => {
+      if (p.beside === kind) p.node.remove();
+      return p.beside !== kind;
+    });
     this.pop(kind, text, ship.x, ship.y);
     const last = this.live.at(-1)!;
     last.beside = kind;
