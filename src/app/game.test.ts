@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CruiseOutcome, GameEvent, TransitOutcome } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { run as runLogic } from '@/sim';
+import { pushToast } from '@/ui';
 import { fixtureContent } from './content';
 import { runActions } from './game';
 import { cruiseHud, ringProgress, transitHud } from './hud';
@@ -285,6 +286,16 @@ describe('flight moves', () => {
     expect(hud().dodgeReady).toBeLessThan(0.1);
     s.flowActive = true;
     expect(hud().flow).toBe(true);
+  });
+});
+
+describe('messages', () => {
+  it('about the flight are gone when a choice comes up', () => {
+    const game = flying();
+    pushToast(game.deps.store, { kind: 'sling', text: 'PERFECT', tone: 'good' });
+    endTransit(game, 'exited');
+    expect(game.mode).toBe('upgrade');
+    expect(game.deps.store.toasts.value).toEqual([]);
   });
 });
 

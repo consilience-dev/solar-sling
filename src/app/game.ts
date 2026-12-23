@@ -120,6 +120,8 @@ export class Game implements GameContext {
     this.modeName = next;
     this.visited.push(next);
     deps.loop.reset();
+    // Messages about the flight would lie over the choices of the next screen.
+    if (!FLYING.has(next)) deps.store.toasts.value = [];
     deps.audio.setMode(next);
     if (this.current) deps.audio.setRegion?.(this.regionOfRun(this.current));
     // The mode prepares its data first, so the interface never draws a new screen from old data.
