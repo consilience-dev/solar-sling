@@ -25,21 +25,16 @@ const TUNING = {
   debrisWLossShare: 0.5,
   /**
    * A near miss is a pass this close to the surface of a rock without touching it, cu. Wide enough that a
-   * pilot who aims for the middle of it and is off by a few cu is paid far more often than hurt. With rocks
-   * drifting across the marked gaps, a person who keeps to the middle of the gaps collects about one a
-   * flight at this width (0.4 to 1.7 by how much room they leave) and a pilot who shaves rocks five.
+   * pilot who aims for the middle of it and is off by a few cu is paid far more often than hurt.
    */
   grazeMargin: 18,
   /**
    * Speed gained by a near miss that all but scrapes the rock. The edge of the margin pays `flybyEdgeShare`
-   * of it. Half of what a boost in flight keeps, so that three good shaves fill `grazeLegCap`.
+   * of it. Below the smallest flyby ring, and enough that shaving pays for the crashes it risks.
    */
-  grazeDw: 0.025,
-  /**
-   * The most that near misses pay on one leg: a little more than one boost, so that flying the marked
-   * gaps never outpays the slingshot (ruling of 09:03 UTC, 23 Dec).
-   */
-  grazeLegCap: 0.06,
+  grazeDw: 0.04,
+  /** The most that near misses pay on one leg, so that they never outpay the flyby rings. */
+  grazeLegCap: 0.12,
   /** Stick deflection a dodge needs, so that its direction is meant. */
   dodgeMinStick: 0.3,
   /** Turn rates closer than this to their goal snap to it, rad/s. */
