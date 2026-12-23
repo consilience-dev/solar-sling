@@ -66,6 +66,21 @@ describe('the first system', () => {
     expect([...kit.seen.get().lessons]).toEqual(['swing']);
   });
 
+  it.each([0.15, 0.25, 0.3])('forgives a player who lets go %s s after the call', (reaction) => {
+    let since = -1;
+    const kit = setUp();
+    const human: Player = (input, prompt, s) => {
+      perfect(input, prompt, s);
+      if (s.mode !== ShipMode.Tethered) since = -1;
+      else if (prompt?.now || since >= 0)
+        since = Math.max(since, 0) + TICK_SECONDS / kit.coach.pace();
+      if (s.mode === ShipMode.Tethered) input.anchor = since < reaction;
+    };
+    const trip = flyHome(kit, human);
+    expect(trip.rewinds).toBe(0);
+    expect(trip.state.outcome).toBe('exited');
+  });
+
   it('brings a player who does nothing through: a miss, a retry, then the pilot shows how', () => {
     const kit = setUp();
     const trip = flyHome(kit, idle);
@@ -202,15 +217,17 @@ describe('the first system', () => {
     expect(shown).toBeGreaterThan(2);
   });
 
-  it('slows time before the anchor holds and while the line is explained, never for the release', () => {
+  it('slows time before the anchor holds and while the line is explained, and for the call to let go', () => {
     const kit = setUp();
     const paces = new Map<string, Set<number>>();
     flyHome(kit, perfect, (s) => {
-      const { line } = kit.view.prompt.peek() ?? {};
-      if (!line || s.outcome !== null) return;
+      const prompt = kit.view.prompt.peek();
+      if (!prompt || s.outcome !== null) return;
+      const line = prompt.now ? 'now' : prompt.line;
       paces.set(line, (paces.get(line) ?? new Set()).add(kit.coach.pace()));
     });
-    for (const line of ['spin', 'reel']) expect(paces.get(line), line).toEqual(new Set([0.5]));
+    for (const line of ['spin', 'reel', 'now'])
+      expect(paces.get(line), line).toEqual(new Set([0.5]));
     for (const line of ['release', 'releaseCore', 'steer', 'medal'])
       expect(paces.get(line), line).toEqual(new Set([1]));
     expect(paces.get('grab')).toEqual(new Set([1, 0.5]));
