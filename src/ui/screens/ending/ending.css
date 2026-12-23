@@ -2,6 +2,13 @@
   overflow-y: auto;
   align-items: safe center;
 }
+/* The sky around the card steps back, so the picture on it is the brightest thing. */
+.ending .painted-sky::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 6, 34, 0.55);
+}
 .ending-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr) calc(310 * var(--u) + 30px);
@@ -337,6 +344,10 @@
     position: absolute;
     top: 12px;
     left: 20px;
+  }
+  /* Here the sky at the top holds the row of saucers, so the heading keeps to the bottom. */
+  .ending-page[data-ending="swallowed"] .ending-words h2 {
+    top: 108px;
   }
   .ending-table {
     padding-block: var(--s-2);

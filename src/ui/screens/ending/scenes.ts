@@ -3,7 +3,7 @@ import type { PaletteId, RunStatus } from '@/contracts';
 import { makeRng } from '@/core';
 import { CREW_BUSTS } from '../../components/crew';
 import { BOX, lighten, oval, type Piece, paintObject } from '../../paint/object';
-import { paintClouds, SKY_W } from '../../paint/sky';
+import { paintClouds, paintWorld, SKY_W } from '../../paint/sky';
 import { Brush, H, W } from '../codex/brush';
 import { path, sign, station } from '../codex/plates';
 import type { Table } from './state';
@@ -65,6 +65,80 @@ function solid(
   ctx.restore();
 }
 
+/** Light in flat bands, from the outside in. */
+const FIRE = ['#b8432f', '#f0802f', '#ffc04a', '#fff0c4'] as const;
+
+/** A patch of light with ragged, hard edges: one flat colour inside the other. */
+function flare(b: Brush, x: number, y: number, r: number, spikes: number, ragged: number) {
+  const { ctx } = b;
+  FIRE.forEach((color, band) => {
+    const size = r * (1 - band * 0.23);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < spikes * 2; i++) {
+      const a = (i / (spikes * 2)) * TAU;
+      const d = size * (i % 2 ? 1 - ragged : 1) * b.rng.range(0.9, 1.1);
+      ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+    }
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
+/** A black hole with a painted disk: flat rings of fire, and the far side of the disk bent up over the top. */
+function hole(b: Brush, x: number, y: number, r: number, turn: number) {
+  const { ctx } = b;
+  const ring = (from: number, to: number, squash: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * to, r * to * squash, 0, 0, TAU);
+    ctx.ellipse(0, 0, r * from, r * from * squash, 0, 0, TAU, true);
+    ctx.fill();
+  };
+  // Dry strokes along the ring, so it looks as if it turns.
+  const streaks = (from: number, to: number, squash: number, count: number) => {
+    ctx.lineCap = 'round';
+    for (let i = 0; i < count; i++) {
+      const d = r * b.rng.range(from, to);
+      const a = b.rng.float() * TAU;
+      ctx.strokeStyle = FIRE[i % 4]!;
+      ctx.lineWidth = r * b.rng.range(0.02, 0.07);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, d, d * squash, 0, a, a + b.rng.range(0.4, 1.3));
+      ctx.stroke();
+    }
+  };
+  const disk = (side: -1 | 1) => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-r * 5, side < 0 ? -r * 5 : 0, r * 10, r * 5);
+    ctx.clip();
+    ring(1.5, 3.75, 0.24, TUNING.ink);
+    ring(1.55, 3.65, 0.24, FIRE[0]);
+    ring(1.55, 3.2, 0.24, FIRE[1]);
+    ring(1.55, 2.6, 0.24, FIRE[2]);
+    ring(1.55, 2, 0.24, FIRE[3]);
+    streaks(1.7, 3.5, 0.24, 26);
+    ctx.restore();
+  };
+  b.at(
+    x,
+    y,
+    () => {
+      disk(-1);
+      ring(0, 1.72, 1, TUNING.ink);
+      ring(0, 1.66, 1, FIRE[0]);
+      ring(0, 1.5, 1, FIRE[1]);
+      ring(0, 1.33, 1, FIRE[2]);
+      ring(0, 1.16, 1, FIRE[3]);
+      streaks(1.12, 1.6, 1, 16);
+      ring(0, 1, 1, '#0b0620');
+      disk(1);
+    },
+    turn,
+  );
+}
+
 /** Paints a drawing from the 60 by 60 box with its centre at a point, `size` units wide. */
 function thing(b: Brush, pieces: readonly Piece[], x: number, y: number, size: number, turn = 0) {
   const k = size / BOX;
@@ -122,7 +196,6 @@ const SHIP_DARK = ship('#6b4a4a');
 
 function burger(b: Brush, x: number, y: number, s: number) {
   const { ctx } = b;
-  b.glow(x, y, s * 2.4, '#ffb35c', 0.55);
   solid(b, y + s * 0.3, y + s * 0.75, '#e8a04c', '#9a4f24', () =>
     ctx.roundRect(x - s, y + s * 0.34, s * 2, s * 0.4, [s * 0.1, s * 0.1, s * 0.34, s * 0.34]),
   );
@@ -298,7 +371,6 @@ function candle(b: Brush, x: number, y: number, s: number) {
 /** A burger several storeys high, with a flag on top. */
 function tower(b: Brush, x: number, y: number, s: number) {
   const { ctx } = b;
-  b.glow(x, y - s, s * 4, '#ffb35c', 0.6);
   ctx.strokeStyle = '#fff1d0';
   ctx.lineWidth = s * 0.07;
   ctx.beginPath();
@@ -318,7 +390,6 @@ function tower(b: Brush, x: number, y: number, s: number) {
 /** A silver dome, lifted just enough to let the light out. */
 function cloche(b: Brush, x: number, y: number, s: number) {
   const { ctx } = b;
-  b.glow(x, y - s * 0.2, s * 1.6, '#ffe08a', 0.9);
   solid(b, y - s * 0.06, y + s * 0.14, '#ffffff', '#8f8cc0', () =>
     ctx.ellipse(x, y, s * 1.2, s * 0.13, 0, 0, TAU),
   );
@@ -344,7 +415,7 @@ function cloche(b: Brush, x: number, y: number, s: number) {
 /** What stands in front of the crew. The better the table, the closer the window and the taller the food. */
 const TABLE_SCENES: Record<Table, (b: Brush) => void> = {
   counter(b) {
-    b.hole(250, 34, 11, ['#fff4dc', '#ffa53c'], -0.12);
+    hole(b, 250, 34, 11, -0.12);
     crew(b, 222, 100, 46, 34);
     tabletop(b, 118, '#c9d2f4', '#3a2a68', [
       [112, 38],
@@ -354,7 +425,7 @@ const TABLE_SCENES: Record<Table, (b: Brush) => void> = {
     fries(b, 180, 104, 22);
   },
   booth(b) {
-    b.hole(112, 40, 19, ['#fff4dc', '#ffa53c'], -0.12);
+    hole(b, 200, 38, 19, -0.12);
     crew(b, 26, 124, 44, 33);
     // A chrome table, with the black hole through the window behind it.
     tabletop(b, 142, '#ffb0c4', '#5c1a58', [
@@ -367,7 +438,7 @@ const TABLE_SCENES: Record<Table, (b: Brush) => void> = {
     shake(b, 280, 126, 32);
   },
   chef(b) {
-    b.hole(180, 66, 34, ['#fff8e8', '#ffb04c'], -0.1);
+    hole(b, 180, 66, 34, -0.1);
     crew(b, 20, 130, 40, 27);
     tabletop(b, 146, '#fff2dc', '#8a4a6c', [
       [116, 30],
@@ -393,7 +464,7 @@ const TABLE_SCENES: Record<Table, (b: Brush) => void> = {
 
 const SCENES: Record<Ending, Scene> = {
   won: {
-    palette: 'rose',
+    palette: 'abyss',
     seed: 11,
     paint: (b, table) => TABLE_SCENES[table](b),
   },
@@ -433,8 +504,7 @@ const SCENES: Record<Ending, Scene> = {
     palette: 'crimson',
     seed: 9,
     paint(b) {
-      b.glow(CX - 20, 88, 120, '#ff7a3c', 0.6);
-      b.glow(CX - 20, 88, 40, '#fff0c8', 0.8);
+      flare(b, CX - 20, 88, 62, 15, 0.42);
       for (let i = 0; i < 46; i++) {
         const a = b.rng.float() * TAU;
         const from = 18 + b.rng.float() * 30;
@@ -467,7 +537,7 @@ const SCENES: Record<Ending, Scene> = {
     seed: 3,
     paint(b) {
       const { ctx } = b;
-      b.hole(178, 94, 46, ['#fff0dc', '#ff8a4c'], -0.18);
+      hole(b, 178, 94, 46, -0.18);
       // The ship as seen from outside: slower, redder and longer with every orbit.
       for (let i = 0; i < 9; i++) {
         const t = i / 8;
@@ -489,7 +559,7 @@ const SCENES: Record<Ending, Scene> = {
     seed: 8,
     paint(b) {
       const { ctx } = b;
-      b.planet(56, 128, 62, ['#2a78c8', '#5fe0c8', '#a8f0ff'], -0.5);
+      paintWorld(ctx, b.rng, 56, 128, 62, ['#3f86cf', '#28509a', '#c4f0ff']);
       station(b, 284, 38, 12);
       sign(b, 284, 27, 4.5);
       b.trail(
@@ -503,7 +573,6 @@ const SCENES: Record<Ending, Scene> = {
         136,
         60,
         () => {
-          b.glow(0, 0, 30, '#ffb35c', 0.5);
           solid(b, -14, 14, '#ffd9a0', '#b8703c', () => {
             ctx.roundRect(-12, -12, 24, 24, [9, 9, 3, 3]);
           });
