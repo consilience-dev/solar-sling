@@ -13,6 +13,7 @@ import { createRenderer } from '../../core/renderer';
 import type { ShotContext, ShotDef } from '../../shots/types';
 import '..';
 import type { CruiseGameView } from '..';
+import type { Landmark } from '../landmarks';
 
 const FPS = 60;
 
@@ -54,6 +55,51 @@ const PADS: Partial<LegSpec> = {
     { id: 7, kind: 'fuel', amount: 25, x: -260, y: 60, z: 2100 },
     { id: 8, kind: 'snacks', amount: 0.15, x: -16, y: -8, z: 930 },
     { id: 9, kind: 'scrap', amount: 5, x: 40, y: 12, z: 960 },
+  ],
+};
+
+/** Open space with places in it: two drifting rock fields, a planet beside the way and one far off. */
+const rocks = (x: number, y: number, z: number, spread: number, count: number) =>
+  Array.from({ length: count }, (_, i) => {
+    const a = i * 2.399;
+    const r = spread * Math.sqrt((i + 0.5) / count);
+    return {
+      kind: 'debris' as const,
+      x: x + r * Math.cos(a),
+      y: y + 0.6 * r * Math.sin(a),
+      z: z + spread * (((i * 0.618) % 1) - 0.5),
+      radius: 7 + 9 * ((i * 0.37) % 1),
+      damage: 1,
+      vx: 4 * Math.sin(i),
+    };
+  });
+const rogue = (x: number, y: number, z: number, radius: number) => ({
+  kind: 'rogue' as const,
+  body: 'planet' as const,
+  x,
+  y,
+  z,
+  radius,
+  damage: 1,
+  flybyRadius: radius * 2.2,
+  flybyDw: 0.08,
+});
+const gate = (x: number, y: number, z: number, depth: number) => ({
+  gap: { ax: x, ay: y, az: z - depth, bx: x, by: y, bz: z + depth, radius: 90 },
+});
+const LANDMARKS: Landmark[] = [
+  { kind: 'asteroids', x: 260, y: 60, z: 1250, radius: 280, ...gate(120, 20, 1250, 200) },
+  { kind: 'wreck', x: -170, y: 60, z: 560, radius: 120, ...gate(-60, 20, 560, 100) },
+  { kind: 'nebula', x: -1000, y: 420, z: 3000, radius: 420, ...gate(-900, 380, 3000, 300) },
+  { kind: 'pulsar', x: 900, y: 380, z: 2600, radius: 120, ...gate(700, 300, 2600, 100) },
+];
+const FIELD: Partial<LegSpec> & { landmarks: Landmark[] } = {
+  landmarks: LANDMARKS,
+  hazards: [
+    ...rocks(260, 60, 1250, 260, 26),
+    ...rocks(-1100, 420, 3600, 380, 18),
+    rogue(-330, -60, 1300, 80),
+    rogue(900, 260, 4200, 110),
   ],
 };
 
@@ -105,7 +151,9 @@ async function shoot(shot: ShotContext, p: Pose): Promise<void> {
     ? new Vector3(...p.heading).normalize()
     : new Vector3(target.x - at[0], target.y - at[1], s.leg.length - at[2]).normalize();
   const { speedFloor } = s.balance.cruise;
-  const speed = 150 * (speedFloor + (1 - speedFloor) * p.beta);
+  // The app's clock: 1.2 * gamma^0.3 sim seconds per real second, at most 3.5.
+  const pace = Math.min(3.5, 1.2 * (1 - p.beta ** 2) ** -0.15);
+  const speed = 150 * (speedFloor + (1 - speedFloor) * p.beta) * pace;
   const frames = Math.round((p.settle ?? 1.2) * FPS);
   const heading = new Vector3();
   const position = new Vector3(...at);
@@ -147,7 +195,14 @@ export default [
   cruise('b0995', { beta: 0.995, at: [0, 0, 600] }),
   cruise('exact', { beta: 0.9, at: [0, 0, 600], exact: true }),
   cruise('rings', { beta: 0.75, at: [10, -28, 4170] }),
-  cruise('turning', { beta: 0.6, at: [40, 20, 900], target: 3, heading: [0.05, 0, 1], turn: 0.4 }),
+  cruise('turning', { beta: 0.6, at: [40, 20, 900], target: 3, heading: [0.05, 0, 1], turn: 0.8 }),
+  cruise('boost', {
+    beta: 0.93,
+    at: [30, 10, 1000],
+    events: { before: 0.12, list: [{ type: 'boost', dw: 0.15, oberth: 1 }] },
+  }),
+  cruise('field', { beta: 0.8, at: [0, 0, 300], edit: FIELD }),
+  cruise('landmarks', { beta: 0.55, at: [-60, 40, 380], heading: [-0.08, 0.05, 1], edit: FIELD }),
   cruise('flyby', { beta: 0.7, at: [52, 10, 2330], heading: [0, 0, 1] }),
   cruise('dust', { beta: 0.6, at: [-150, 20, 1440], heading: [0, 0, 1], state: { heat: 0.6 } }),
   cruise('dark', { beta: 0.5, at: [230, -40, 1880], heading: [0, 0, 1] }),

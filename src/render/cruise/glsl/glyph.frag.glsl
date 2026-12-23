@@ -127,7 +127,7 @@ void main() {
   float px = d * vPx;
   float a = max(1.0 - smoothstep(-0.6, 0.6, px), fill);
   // A thin dark edge keeps icons readable on bright clouds.
-  float shade = 0.55 * (1.0 - smoothstep(0.5, 2.6, px));
+  float shade = 0.8 * (1.0 - smoothstep(0.8, 4.0, px));
   float alpha = max(a, shade * (1.0 - a));
   if (alpha < 0.004) discard;
   outColor = vec4(vColor.rgb * a / alpha, alpha * vColor.a);

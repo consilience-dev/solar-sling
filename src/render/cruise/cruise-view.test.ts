@@ -17,11 +17,12 @@ import type { ViewHost } from '../core/views';
 import { defaultPostParams } from '../post/params';
 import { ChaseCamera } from './camera';
 import { gasColor } from './gas';
+import { findFields, type Landmark, ringRadiusOf, wreckPlace } from './landmarks';
 import { registerCruiseLayer } from './layers';
 import { Glyph, type Marks } from './marks';
 import type { Mastery } from './mastery';
 import { Navigation, nextRing } from './nav';
-import { createPose, interpolatePose } from './pose';
+import { createPose, hazardAt, interpolatePose } from './pose';
 import { apparentSphere } from './rogues';
 import { createCruiseView } from './view';
 
@@ -90,6 +91,51 @@ describe('ChaseCamera', () => {
     expect(Math.abs(off.x)).toBeGreaterThan(0.1);
     expect(Math.abs(on.x)).toBeLessThan(0.02);
   });
+  it('trails sideways moves by a limited amount and catches up', () => {
+    const { camera, chase, pose } = settle(0.6, null);
+    const gap = () => pose.position.x - camera.position.x;
+    for (let i = 0; i < 18; i++) {
+      pose.position.x += 70 / 18;
+      pose.position.z -= 4;
+      chase.update(pose, null, 1 / 60, i / 60, 0);
+    }
+    expect(gap()).toBeGreaterThan(5);
+    expect(gap()).toBeLessThan(7.5);
+    for (let i = 0; i < 90; i++) {
+      pose.position.z -= 4;
+      chase.update(pose, null, 1 / 60, i / 60, 0);
+    }
+    expect(Math.abs(gap())).toBeLessThan(0.05);
+  });
+  it('leaves no lag behind in straight flight, however fast', () => {
+    const { camera, chase, pose } = settle(0.99, null);
+    const back = camera.position.z - pose.position.z;
+    for (let i = 0; i < 120; i++) {
+      pose.position.z -= 12;
+      chase.update(pose, null, 1 / 60, i / 60, 0);
+    }
+    expect(camera.position.z - pose.position.z).toBeCloseTo(back, 6);
+    expect(camera.position.x).toBeCloseTo(0, 6);
+  });
+  it('never widens past 95 degrees', () => {
+    const { camera, chase, pose } = settle(0.999, null);
+    chase.punch(30);
+    chase.update(pose, null, 1 / 60, 5, 1);
+    expect(camera.fov).toBe(95);
+  });
+  it('leans into a turn, by at most 0.3 rad', () => {
+    for (const side of [-1, 1]) {
+      const { camera, chase, pose } = settle(0.6, null);
+      for (let i = 0; i < 90; i++) {
+        pose.heading.applyAxisAngle(new Vector3(0, 1, 0), (-side * 3) / 60);
+        chase.update(pose, null, 1 / 60, i / 60, 0);
+      }
+      const right = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      // Turning right dips the right side of the view.
+      expect(-side * right.y).toBeGreaterThan(0.2);
+      expect(-side * right.y).toBeLessThan(Math.sin(0.3) + 0.01);
+    }
+  });
   it('recovers from a punch and a jolt', () => {
     const { camera, chase, pose } = settle(0, null);
     chase.punch(9);
@@ -99,6 +145,43 @@ describe('ChaseCamera', () => {
     for (let i = 0; i < 300; i++) chase.update(pose, null, 1 / 60, 5 + i / 60, 1);
     expect(camera.fov).toBeCloseTo(70, 3);
     expect(camera.position.x).toBeCloseTo(0, 3);
+  });
+});
+
+describe('landmarks', () => {
+  const rock = (x: number, y: number, z: number) => ({
+    kind: 'debris' as const,
+    x,
+    y,
+    z,
+    radius: 9,
+    damage: 1,
+  });
+  it('moves drifting hazards and leaves the others alone', () => {
+    const drifting = { ...rock(1, 2, 3), vx: 2, vz: -1 };
+    expect(hazardAt(drifting, 4, new Vector3()).toArray()).toEqual([9, 2, -1]);
+    expect(hazardAt(rock(1, 2, 3), 4, new Vector3()).toArray()).toEqual([1, 2, 3]);
+  });
+  it('keeps a wreck out of the clear lane', () => {
+    const gap = { ax: 0, ay: 0, az: 1000, bx: 0, by: 0, bz: 1600, radius: 175 };
+    const wreck: Landmark = { kind: 'wreck', x: 20, y: 0, z: 1300, radius: 300, gap };
+    const place = wreckPlace(wreck);
+    expect(Math.hypot(place.x, place.y)).toBeGreaterThan(200);
+    expect(place.z).toBe(-1300);
+    expect(wreckPlace({ ...wreck, x: 280 }).toArray()).toEqual([280, 0, -1300]);
+  });
+  it('makes only the last ring tighter', () => {
+    const leg = { ...sim.fxFork, ringRadius: 50, lastRingRadius: 30 };
+    expect([0, 1, 2].map((i) => ringRadiusOf(leg, i, 3))).toEqual([50, 50, 30]);
+    expect(ringRadiusOf(sim.fxFork, 2, 3)).toBe(sim.fxFork.ringRadius);
+  });
+  it('finds rock fields and ignores strays', () => {
+    const near = [0, 1, 2, 3, 4].map((i) => rock(900 + 150 * i, 100, 2000));
+    const hazards = [...near, rock(-900, 0, 500), rock(-900, 0, 4000)];
+    const fields = findFields({ ...sim.fxFork, hazards });
+    expect(fields).toHaveLength(1);
+    expect(fields[0]!.center.toArray()).toEqual([1200, 100, -2000]);
+    expect(fields[0]!.radius).toBeCloseTo(300);
   });
 });
 
