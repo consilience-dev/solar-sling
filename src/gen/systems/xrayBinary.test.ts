@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { cos, PI, sin, sinh, TAU } from '@/core';
+import { cos, sin, sinh } from '@/core';
 import { transitSim } from '@/sim/transit';
+import { chainGain } from './chains';
 import { orbitBeta } from './rails';
-import { coast, hazardsOf, launch, samples } from './testing-g5';
+import { coast, HOLD, hazardsOf, launch, samples } from './testing-g5';
 
 const all = samples('xrayBinary', 60);
 
@@ -48,6 +49,7 @@ describe('xrayBinary', () => {
       const reach = spec.bodies[0]!.orbit!.a;
       for (const j of jets) {
         for (const edge of [-j.halfWidth, 0, j.halfWidth]) {
+          // Wherever the compact object is on its orbit.
           const x = reach + j.length * Math.abs(cos(j.angle + edge));
           expect(x).toBeLessThan(spec.entryLanes[2]!.offset);
         }
@@ -91,8 +93,57 @@ describe('xrayBinary', () => {
     }
   });
 
+  it('surrounds the pair with 9 to 14 chain bodies that never enter its reach', () => {
+    for (const { spec } of all) {
+      const [compact, donor, ...chain] = spec.bodies;
+      expect(chain.length).toBeGreaterThanOrEqual(9);
+      expect(chain.length).toBeLessThanOrEqual(14);
+      const reach = Math.max(
+        compact!.orbit!.a + compact!.anchor!.ringRadius,
+        donor!.orbit!.a + Math.max(donor!.anchor!.ringRadius, donor!.heat!.radius),
+      );
+      for (const b of chain) expect(b.orbit!.a - b.anchor!.ringRadius).toBeGreaterThan(reach);
+    }
+  });
+
+  it('offers 2.4 par gains in all, the pair included', () => {
+    for (const { spec, p } of all) {
+      expect(chainGain(spec.bodies) / (spec.dwPar * p.node.boostFactor)).toBeCloseTo(2.4, 1);
+    }
+  });
+
+  it('lets the jets cut through the orbits of the inner chain', () => {
+    const crossed = all.filter(({ spec }) => {
+      const [jet] = hazardsOf(spec, 'jet');
+      const lowest = Math.min(...spec.bodies.slice(2).map((b) => b.orbit!.a));
+      return spec.bodies[0]!.orbit!.a + jet!.length > lowest;
+    });
+    expect(crossed.length).toBeGreaterThan(0.9 * all.length);
+  });
+
+  it('offers a first grab within 100 su of the start of every lane', () => {
+    for (const { spec, w } of all) {
+      for (const lane of [0, 1, 2]) {
+        const s = launch(spec, lane, w);
+        const [x, y] = [s.x, s.y];
+        while (!s.outcome && s.tethers === 0) transitSim.step(s, HOLD);
+        expect(Math.hypot(s.x - x, s.y - y)).toBeLessThan(100);
+      }
+    }
+  });
+
+  it('puts healing snacks only where it is risky: on arcs close to a body', () => {
+    for (const { spec } of all) {
+      const pods = spec.pickups.filter((k) => k.kind === 'snacks');
+      expect(pods.length).toBeGreaterThan(0);
+      for (const k of pods) {
+        expect(k.body).toBeGreaterThanOrEqual(0);
+        expect(k.r).toBeLessThan(0.7 * spec.bodies[k.body]!.anchor!.ringRadius);
+      }
+    }
+  });
+
   it('leaves the outer lanes cool', () => {
     for (const { spec, w } of all) expect(coast(launch(spec, 0, w)).heat).toBe(0);
-    expect(TAU).toBeCloseTo(2 * PI, 12);
   });
 });
