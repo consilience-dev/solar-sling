@@ -148,6 +148,20 @@ export default [
     ...{ ...fast, seconds: 1.35, speed: 550, look: [0.7, 0] },
     hands: (t) => ({ sling: t > 1 }),
   }),
+  // From the pilot's seat, a little too fast for the line, and far too fast: it has just parted.
+  flight('sling-pays', {
+    ...{ ...fast, seconds: 1.2, speed: 400, hands: (t) => ({ sling: t > 1 }) },
+  }),
+  ...[0.05, 0.2].flatMap((seconds, i) => [
+    flight(`sling-parts-${i}`, {
+      ...{ ...fast, speed: 600, after: { type: 'slingEnd', seconds } },
+      hands: (t) => ({ sling: t > 1 }),
+    }),
+    flight(`sling-parts-aside-${i}`, {
+      ...{ ...fast, speed: 600, look: [0.7, 0], after: { type: 'slingEnd', seconds } },
+      hands: (t) => ({ sling: t > 1 }),
+    }),
+  ]),
   // A small rock bursts on the shell of a dodge.
   flight('break', {
     ...{ leg: beside(14), after: { type: 'break', seconds: 0.12 } },

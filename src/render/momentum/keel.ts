@@ -40,6 +40,11 @@ const TUNING = {
   /** How fast the light follows the push, 1/s, and how small they are as they open. */
   rate: 16,
   folded: 0.55,
+  /**
+   * In a turn that is held the blades keep `gain` of the light that the push adds, once `after` seconds are over. They
+   * come down and up again at these rates, 1/s. A push that differs by `differs` of the bite is a turn of its own.
+   */
+  held: { after: 1 / 3, gain: 0.5, down: 5, up: 20, differs: 0.4, none: 0.1 },
   /** The gas thrown to the outer side of a hard turn. It begins at the first share of the bite and is all there at the second. */
   wake: { from: 0.55, full: 0.95, long: 7, out: 6.5, gain: 0.6, tail: 0.8, still: 4 },
 };
@@ -103,6 +108,10 @@ export class Keel {
   private readonly back = { value: new Vector3(0, 0, 1) };
   private readonly across = { value: new Vector3(0, 1, 0) };
   private readonly strength = { value: 0 };
+  private readonly calm = { value: 1 };
+  /** The push of the turn that is held, and for how long, s. */
+  private readonly known = new Vector2();
+  private heldFor = 0;
   private readonly push = new Vector3();
   private readonly right = new Vector3();
 
@@ -119,7 +128,7 @@ export class Keel {
     this.blades = new Mesh(
       keelGeometry(),
       material('keel-blades', bladeVert, bladeFrag, {
-        ...{ uOpen: this.open, uLoad: { value: this.load } },
+        ...{ uOpen: this.open, uLoad: { value: this.load }, uCalm: this.calm },
       }),
     );
     this.wake = new Mesh(
@@ -141,6 +150,28 @@ export class Keel {
   /** Nothing is left of the push of the moment before. */
   settle(): void {
     this.load.set(0, 0);
+    this.known.set(0, 0);
+    this.heldFor = 0;
+    this.calm.value = 1;
+  }
+
+  /** How much of the load the blades show: all of it as they bite, and less while the turn is held. */
+  get shows(): number {
+    return this.calm.value;
+  }
+
+  private tire(dt: number): void {
+    const { after, gain, down, up, differs, none } = TUNING.held;
+    const { load, known, calm } = this;
+    this.heldFor += dt;
+    if (load.distanceTo(known) > differs) {
+      // A push that only lets go is the end of a turn, and lights nothing up.
+      if (load.length() > known.length() || load.dot(known) < 0) this.heldFor = 0;
+      known.copy(load);
+    }
+    if (load.length() < none) this.heldFor = 0;
+    const isHeld = this.heldFor > after;
+    calm.value += ((isHeld ? gain : 1) - calm.value) * (1 - Math.exp(-(isHeld ? down : up) * dt));
   }
 
   /** `push` is what the keel does to the ship in this step, cu/s², and `open` runs from 0, folded, to 1. */
@@ -155,7 +186,7 @@ export class Keel {
     const { object, load, push: p, right, wake: sheet } = this;
     object.visible = open > 0.01;
     if (!object.visible) {
-      load.set(0, 0);
+      this.settle();
       return;
     }
     const { nose, up, velocity } = pose;
@@ -164,6 +195,7 @@ export class Keel {
     const share = 1 - Math.exp(-rate * dt);
     load.x += (p.dot(right) - load.x) * share;
     load.y += (p.dot(up) - load.y) * share;
+    this.tire(dt);
     this.open.value = clamp(open);
     object.position.copy(pose.position);
     object.quaternion.copy(pose.attitude);
