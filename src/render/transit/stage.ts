@@ -13,7 +13,7 @@ const TUNING = {
    * Choosing the next body: not beyond `reach` su, moving at least `minBeta`, and by detour. `coreward` weighs
    * the way out against staying near, `nearer` the plain distance, and `keep` is how much better another must be.
    */
-  next: { reach: 330, minBeta: 0.01, coreward: 0.5, nearer: 0.35, keep: 0.7 },
+  next: { reach: 200, minBeta: 0.01, coreward: 0.5, nearer: 0.35, keep: 0.7 },
 };
 
 /** Everything the drawing code needs about this instant, interpolated once per frame. */
@@ -112,9 +112,9 @@ export class StageFrame {
     const docks = this.spec.dock?.body === body.id;
     const at = this.bodies[body.id]!;
     if (!body.anchor || body.id === from) return Number.POSITIVE_INFINITY;
-    // Where the goal is to slow down at a dock, no other ring is worth pointing at.
+    // Where the goal is a dock, no other ring is worth pointing at.
     const { dock } = this.spec;
-    if (dock && dock.maxRelBeta < 1 && !docks) return Number.POSITIVE_INFINITY;
+    if (dock && !docks) return Number.POSITIVE_INFINITY;
     if (!docks && ((s.bodyBest?.[body.id] ?? 0) > 0 || Math.hypot(at.vx, at.vy) < T.minBeta))
       return Number.POSITIVE_INFINITY;
     const origin = this.tethered ? this.bodies[s.tBody]! : this.ship;
