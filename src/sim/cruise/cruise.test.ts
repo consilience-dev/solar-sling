@@ -484,8 +484,8 @@ describe('plane crossings (invariant 6)', () => {
 
 describe('near miss', () => {
   const ROCK = { kind: 'debris', x: 0, y: 0, z: 1000, radius: 10, damage: 1 } as const;
-  /** Contact is at radius + ship radius = 12 cu. The margin beyond it is 14 cu and a scrape pays 0.03. */
-  const pay = (gap: number) => 0.03 * (0.4 + 0.6 * (1 - gap / 14));
+  /** Contact is at radius + ship radius = 12 cu. The margin beyond it is 18 cu and a scrape pays 0.04. */
+  const pay = (gap: number) => 0.04 * (0.4 + 0.6 * (1 - gap / 18));
   const pass = (...rocks: Hazard[]) => {
     const s = launch(withHazards(...rocks));
     return { s, events: fly(s) };
@@ -493,10 +493,10 @@ describe('near miss', () => {
 
   it('pays for shaving a rock, more the closer, and readies the dodge', () => {
     const skin = pass({ ...ROCK, x: 13 });
-    const edge = pass({ ...ROCK, x: 25 });
+    const edge = pass({ ...ROCK, x: 29 });
     expect(ofType(skin.events, 'flyby')).toEqual([{ type: 'flyby', hazard: 0, dw: pay(1) }]);
     expect(ofType(edge.events, 'flyby')).toHaveLength(1);
-    expect(ofType(edge.events, 'flyby')[0]!.dw).toBeCloseTo(pay(13), 12);
+    expect(ofType(edge.events, 'flyby')[0]!.dw).toBeCloseTo(pay(17), 12);
     expect(skin.s.w).toBeCloseTo(1 + pay(1), 12);
     expect(ofType(skin.events, 'dodgeReset')).toHaveLength(1);
     expect(ofType(skin.events, 'damage')).toHaveLength(0);
@@ -504,7 +504,7 @@ describe('near miss', () => {
   });
 
   it('pays nothing for a wide pass or for a hit', () => {
-    const wide = pass({ ...ROCK, x: 27 });
+    const wide = pass({ ...ROCK, x: 31 });
     expect(ofType(wide.events, 'flyby')).toHaveLength(0);
     expect(wide.s.w).toBe(1);
     const hit = pass({ ...ROCK, x: 11 });
@@ -534,8 +534,10 @@ describe('near miss', () => {
     const rocks = Array.from({ length: 6 }, (_, i) => ({ ...ROCK, x: 13, z: 1000 + 400 * i }));
     const { s, events } = pass(...rocks);
     const paid = ofType(events, 'flyby').map((e) => e.dw);
-    expect(paid).toHaveLength(5);
-    expect(paid.reduce((sum, dw) => sum + dw, 0)).toBeCloseTo(0.12, 12);
+    // Three scrapes in full, the rest of the allowance for the fourth, nothing for the last two.
+    expect(paid).toHaveLength(4);
+    expect(paid[2]).toBeCloseTo(pay(1), 12);
+    expect(paid[3]).toBeCloseTo(0.12 - 3 * pay(1), 12);
     expect(s.w).toBeCloseTo(1.12, 12);
     expect(ofType(events, 'dodgeReset')).toHaveLength(6);
   });
