@@ -76,6 +76,11 @@ const TUNING = {
   halo: { size: 8, least: 0.045, gain: 0.5 },
   /** The small saucer that stands for a ghost far away: its height as a share of the screen's, and its place among signs. */
   glyph: { height: 0.03, wide: 2, pixels: 64, order: -1 },
+  /**
+   * The arrow to a ghost ahead that is out of view. In halves of the screen's height: how far from the middle it is at
+   * the most, across for each unit of the screen's width, and its size. A ghost is in view within `seen` of the edge.
+   */
+  arrow: { across: 0.8, up: 0.7, size: 0.05, seen: 0.95, rate: 6, pixels: 64, depth: 10 },
   marks: 96,
   /** How far ahead of its last place a ghost may be before it counts as moved, cu, and cu/s. */
   jump: { slack: 30, speed: 900 },
@@ -114,6 +119,8 @@ export interface GhostShip {
   color: string;
   /** Drawn on a canvas as plain text. */
   label: string;
+  /** It is further along the course than the pilot, so an arrow may point to it when it is out of view. */
+  isAhead?: boolean;
 }
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
@@ -265,6 +272,7 @@ export class GhostShips {
   private readonly labels = new Labels();
   private readonly signs = new SignLines();
   private readonly glyphs = new Glyphs();
+  private readonly arrow = new Arrow();
   private readonly seen = Array.from({ length: TUNING.most }, newSeen);
   private readonly marks: Mark[] = [];
   private readonly clear = new ClearSpace();
@@ -300,7 +308,7 @@ export class GhostShips {
     this.trails = new Trails(ctx);
     this.spots = new Spots(ctx);
     this.object.add(this.trails.object, this.bodies, this.spots.object);
-    this.object.add(this.glyphs.object, this.labels.object);
+    this.object.add(this.glyphs.object, this.arrow.object, this.labels.object);
   }
 
   /** Forgets trails and marks, for a new flight. */
@@ -330,6 +338,8 @@ export class GhostShips {
     signs.begin();
     glyphs.begin();
     let drawn = 0;
+    let next: Seen | null = null;
+    let least = Number.POSITIVE_INFINITY;
     for (let i = 0; i < TUNING.most; i++) {
       const ghost = ships[i];
       const s = seen[i]!;
@@ -341,6 +351,10 @@ export class GhostShips {
       trails.add(s, eye, clear);
       const share = clear.at(s.p);
       const far = s.p.distanceTo(eye);
+      if (ghost.isAhead && far < least) {
+        least = far;
+        next = s;
+      }
       const { halo, name, word } = TUNING;
       spots.add(s.p, Math.max(halo.size, halo.least * far), s.color, halo.gain * share, 0);
       const body = Math.min(TUNING.grow * TUNING.scale, Math.max(TUNING.scale, TUNING.least * far));
@@ -376,6 +390,7 @@ export class GhostShips {
     spots.end();
     labels.end();
     glyphs.end();
+    this.arrow.point(next, camera, tanHalf, dt);
     bodies.count = drawn;
     bodies.visible = drawn > 0;
     bodies.instanceMatrix.needsUpdate = tint.needsUpdate = this.solid.needsUpdate = true;
@@ -484,6 +499,7 @@ export class GhostShips {
     this.spots.dispose();
     this.labels.dispose();
     this.glyphs.dispose();
+    this.arrow.dispose();
   }
 }
 
@@ -564,6 +580,84 @@ class Glyphs {
     for (const s of this.pool) s.material.dispose();
     this.texture?.dispose();
   }
+}
+
+/** Where on screen the arrow to a place is, in halves of the screen's height, or null while the place is in view. */
+export function arrowTo(
+  p: Vector3,
+  camera: PerspectiveCamera,
+  tanHalf: number,
+): { x: number; y: number; angle: number } | null {
+  const { across, up, seen } = TUNING.arrow;
+  const to = p.clone().applyMatrix4(camera.matrixWorldInverse);
+  const deep = -to.z * tanHalf;
+  const isSeen =
+    deep > 0 && Math.abs(to.y) < seen * deep && Math.abs(to.x) < seen * deep * camera.aspect;
+  if (isSeen) return null;
+  // Straight behind there is no nearer side, so it points down.
+  const angle = Math.hypot(to.x, to.y) < 1e-6 ? -Math.PI / 2 : Math.atan2(to.y, to.x);
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const reach = 1 / Math.hypot(cos / (across * camera.aspect), sin / up);
+  return { x: reach * cos, y: reach * sin, angle };
+}
+
+/** One small arrow near the edge of the screen, to the nearest ghost ahead while it is out of view. */
+class Arrow {
+  readonly object = new Sprite(
+    new SpriteMaterial({ sizeAttenuation: false, depthTest: false, transparent: true, opacity: 0 }),
+  );
+  private readonly at = new Vector3();
+
+  constructor() {
+    this.object.visible = false;
+    this.object.name = 'ghost-arrow';
+    toOverlay(this.object);
+  }
+
+  point(ghost: Seen | null, camera: PerspectiveCamera, tanHalf: number, dt: number): void {
+    const { object, at } = this;
+    const { material } = object;
+    const { size, rate, depth } = TUNING.arrow;
+    const place = ghost && arrowTo(ghost.p, camera, tanHalf);
+    // It comes and goes softly, so that a ghost right at the edge does not make it flicker.
+    const step = rate * dt;
+    material.opacity = clamp01(material.opacity + (place ? step : -step));
+    object.visible = material.opacity > 0;
+    if (!object.visible) return;
+    if (ghost && place) {
+      material.map ??= arrowTexture();
+      material.color.copy(ghost.color);
+      material.rotation = place.angle;
+      at.set(place.x, place.y, 0).multiplyScalar(tanHalf * depth);
+      at.z = -depth;
+    }
+    object.position.copy(at).applyMatrix4(camera.matrixWorld);
+    object.scale.setScalar(2 * tanHalf * size);
+  }
+
+  dispose(): void {
+    this.object.material.map?.dispose();
+    this.object.material.dispose();
+  }
+}
+
+/** White with a dark rim, pointing to the right. */
+function arrowTexture(): CanvasTexture {
+  const { pixels } = TUNING.arrow;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = pixels;
+  const g = canvas.getContext('2d')!;
+  g.scale(pixels, pixels);
+  const shape = new Path2D('M.86 .5 L.24 .84 L.38 .5 L.24 .16 Z');
+  g.lineJoin = 'round';
+  g.lineWidth = 0.14;
+  g.strokeStyle = '#0a0820';
+  g.stroke(shape);
+  g.fillStyle = '#ffffff';
+  g.fill(shape);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
 }
 
 /** White with a dark rim, for the ghost's colour to tint: a dome on a disc. */
