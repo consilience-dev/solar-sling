@@ -173,6 +173,15 @@ describe('the kiosk', () => {
 
 describe('card texts', () => {
   const run = createMockStore().data.value.run!;
+  // Hunger is off by default, and then nobody sells hydroponics. Its card must be right when hunger is on.
+  const rules = DEFAULT_BALANCE.difficulty[run.config.difficulty];
+  const { hungerMul } = rules;
+  beforeEach(() => {
+    rules.hungerMul = 1;
+  });
+  afterEach(() => {
+    rules.hungerMul = hungerMul;
+  });
 
   it.each(UPGRADE_IDS.map((id) => [id]))('describes every level of %s', (id) => {
     expect(hasIcon(id)).toBe(true);
