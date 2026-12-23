@@ -8,7 +8,7 @@ import type {
   TransitInput,
   TransitState,
 } from '@/contracts';
-import { ShipMode } from '@/contracts';
+import { DEFAULT_BALANCE, ShipMode } from '@/contracts';
 import { cos, sin, sinh } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { writeBodies } from './bodies';
