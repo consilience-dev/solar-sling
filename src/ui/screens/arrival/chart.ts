@@ -15,31 +15,37 @@ export interface ChartSystem
 export const CHART = {
   /** Half the side of the square drawing, in drawing units. */
   half: 200,
+  /** Top edge and height of the drawing. Above and below the rim there is only room for the arrows. */
+  top: -190,
+  height: 376,
   /** Radius the rim of the system is drawn at. */
   rim: 166,
 } as const;
+
+/** The navigator's stamp, in the free corner at the lower right. */
+export const STAMP = { x: 158, y: 142, r: 33 } as const;
 
 const TUNING = {
   /** Bodies are drawn larger than life, by this factor, so worlds are more than specks. */
   swell: 1.5,
   /** Smallest drawn radius per kind, so a moon is still a dot one can see. */
   minRadius: {
-    star: 10,
-    brownDwarf: 8,
-    whiteDwarf: 5.5,
-    neutronStar: 5.5,
-    blackHole: 8,
-    planet: 6,
-    moon: 2.8,
-    asteroid: 1.7,
-    station: 5.5,
+    star: 14,
+    brownDwarf: 11,
+    whiteDwarf: 8,
+    neutronStar: 8,
+    blackHole: 11,
+    planet: 9,
+    moon: 4,
+    asteroid: 2,
+    station: 7,
   } satisfies Record<BodySpec['kind'], number>,
   /** No body is drawn larger than this share of the rim, however swollen. */
   maxShare: 0.2,
   /** Names on the chart: how many, and how large a letter is guessed to be, in drawing units. */
   names: 5,
-  letter: 8.6,
-  lineHeight: 18,
+  letter: 7.4,
+  lineHeight: 15,
   reach: { rays: 1.62, hole: 1.6, rings: 1.85 },
   /** Gap between a world and its name. */
   nameGap: 4,
@@ -229,6 +235,13 @@ export function nameTags({ bodies, lanes }: Chart, { name, dock: goal }: ChartSy
   const wanted = bodies
     .filter((b) => b.body.anchor || b.index === dock)
     .sort((a, b) => Number(b.index === dock) - Number(a.index === dock) || b.r - a.r);
+  // The corner of the stamp.
+  taken.push({
+    x0: STAMP.x - STAMP.r,
+    y0: STAMP.y - STAMP.r,
+    x1: STAMP.x + STAMP.r,
+    y1: STAMP.y + STAMP.r,
+  });
   const tags: NameTag[] = [];
   for (const { index, body, x, y, ...drawn } of wanted) {
     if (tags.length === TUNING.names) break;
@@ -246,7 +259,10 @@ export function nameTags({ bodies, lanes }: Chart, { name, dock: goal }: ChartSy
     for (const [align, tx, ty] of places) {
       const x0 = align === 'start' ? tx : align === 'end' ? tx - w : tx - w / 2;
       const box = { x0, y0: ty - h, x1: x0 + w, y1: ty + h };
-      const isInside = Math.max(-box.x0, box.x1, -box.y0, box.y1) < CHART.half;
+      const isInside =
+        Math.max(-box.x0, box.x1) < CHART.half &&
+        box.y0 > CHART.top &&
+        box.y1 < CHART.top + CHART.height;
       if (!isInside || taken.some((t) => overlaps(t, box))) continue;
       taken.push(box);
       tags.push({ index, text, x: tx, y: ty, align });

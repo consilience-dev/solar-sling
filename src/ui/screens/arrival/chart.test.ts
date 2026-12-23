@@ -109,7 +109,7 @@ describe('the arrival chart', () => {
     const chart = layOut(
       system([star, planet('b', 0, orbit({ a: 200 })), planet('m', 1, orbit({ a: 10 }))]),
     );
-    expect(chart.bodies[1]!.r).toBeGreaterThanOrEqual(6);
+    expect(chart.bodies[1]!.r).toBeGreaterThanOrEqual(9);
     expect(chart.orbits).toHaveLength(1);
   });
 
