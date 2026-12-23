@@ -1,5 +1,5 @@
 import { type Color, Group, type IUniform, Vector3 } from 'three';
-import type { TransitState } from '@/contracts';
+import type { BodySpec, TransitState } from '@/contracts';
 import { clamp, lerp, smoothstep } from '@/core/dmath';
 import { GAME_COLORS } from '@/render/core/palettes';
 import { eccentricAnomaly } from '@/render/transit/kepler';
@@ -61,6 +61,13 @@ const TUNING = {
   turn: { from: 2.9, length: 150, count: 4, size: 19, rate: 2.2 },
   shield: { radius: 1.75, width: 3, rate: 14 },
 };
+
+/** A star off the centre stands on an orbit that takes for ever, which is no way it goes. */
+export function showsOrbit(
+  body: BodySpec,
+): body is BodySpec & { orbit: NonNullable<BodySpec['orbit']> } {
+  return body.orbit !== null && body.heat === null;
+}
 
 /** Catmull-Rom: the curve from b to c that also heeds a and d. */
 function between(a: number, b: number, c: number, d: number, u: number): number {
@@ -201,7 +208,7 @@ export class SlingMarks {
   private drawOrbits(f: StageFrame): void {
     const T = TUNING.orbit;
     for (const body of f.spec.bodies) {
-      if (!body.orbit) continue;
+      if (!showsOrbit(body)) continue;
       const at = f.bodies[body.id]!;
       const focus = body.parent >= 0 ? f.bodies[body.parent] : undefined;
       const E = eccentricAnomaly(body, f.t);
