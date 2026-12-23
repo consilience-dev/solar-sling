@@ -1,6 +1,7 @@
 /** Plays composed bars: look-ahead scheduling, layer mixing and bar-aligned cross-fades. */
 import type { RegionId } from '@/contracts/galaxy';
 import type { GameMode } from '@/contracts/view';
+import { clamp } from '@/core/dmath';
 import {
   ARRANGEMENTS,
   BEATS_PER_BAR,
@@ -15,6 +16,7 @@ import {
   type MusicMode,
   type Note,
   type SongKey,
+  tempo,
 } from './compose';
 import { Bus, midiToHz, type Synth, type VoiceSpec } from './synth';
 
@@ -28,6 +30,9 @@ const TUNING = {
   silent: 0.02,
   stopFade: 1.2,
   echoBeats: 0.75,
+  echoSlew: 0.1,
+  /** Largest tempo change from one bar to the next, so speeding up feels like a push, not a jump. */
+  tempoStep: 0.05,
   /** Bright, blue-shifted pads at speed: cutoff multiplier at full intensity. */
   padOpen: 1.6,
   level: { pad: 0.17, bass: 0.23, arp: 0.24, lead: 0.13, perc: 0.36 } satisfies Record<
@@ -43,12 +48,13 @@ interface Deck {
   layers: Record<LayerId, Bus>;
   bar: number;
   nextBarAt: number;
-  queue: Array<{ at: number; note: Note }>;
+  queue: Array<{ at: number; beat: number; note: Note }>;
+  /** Seconds per beat; only changes on bar lines. */
+  beat: number;
   /** Set once the next song has taken over: only the pad plays until the fade ends. */
   endsAt: number | null;
 }
 
-const beatSeconds = (mode: MusicMode) => 60 / ARRANGEMENTS[mode].bpm;
 const sameSong = (a: SongKey | null, b: SongKey | null) =>
   a?.mode === b?.mode && a?.region === b?.region && a?.seed === b?.seed;
 
@@ -60,6 +66,7 @@ export class Music {
   private decks: Deck[] = [];
   private w = 0;
   private danger = 0;
+  private pace = 1;
 
   constructor(
     private readonly synth: Synth,
@@ -80,7 +87,8 @@ export class Music {
   setLost(): void {
     this.lost = true;
   }
-  setDrive(w: number, danger: number): void {
+  setDrive(w: number, danger: number, pace: number): void {
+    this.pace = pace;
     this.w = w;
     this.danger = danger;
   }
@@ -108,8 +116,16 @@ export class Music {
   get mood(): Mood {
     return MOODS[this.current?.song.region ?? this.region];
   }
+  /** Tempo of the current bar. */
+  get bpm(): number {
+    return this.current ? 60 / this.current.beat : 0;
+  }
   get playing(): SongKey | null {
     return this.current?.song ?? null;
+  }
+
+  private beatSeconds(mode: MusicMode): number {
+    return 60 / tempo(mode, this.pace);
   }
 
   tick(now: number): void {
@@ -129,7 +145,7 @@ export class Music {
       }
       const wanted = this.wanted();
       if (deck.nextBarAt < horizon && !sameSong(deck.song, wanted)) {
-        const fade = beatSeconds(wanted?.mode ?? deck.song.mode) * BEATS_PER_BAR;
+        const fade = this.beatSeconds(wanted?.mode ?? deck.song.mode) * BEATS_PER_BAR;
         deck.endsAt = deck.nextBarAt + fade;
         deck.bus.fade(ARRANGEMENTS[deck.song.mode].trim, 0, deck.nextBarAt, fade);
         this.start(wanted, deck.nextBarAt, fade / 2);
@@ -146,32 +162,41 @@ export class Music {
     for (const id of LAYER_IDS)
       layers[id] = new Bus(this.synth.ctx, bus, layerGain(id, level) * TUNING.level[id]);
     bus.fade(0, ARRANGEMENTS[song.mode].trim, at, fade || TUNING.startDelay);
-    this.synth.setEchoTime(beatSeconds(song.mode) * TUNING.echoBeats, at, 0.1);
-    this.decks.push({ song, bus, layers, bar: 0, nextBarAt: at, queue: [], endsAt: null });
+    const beat = this.beatSeconds(song.mode);
+    this.synth.setEchoTime(beat * TUNING.echoBeats, at, TUNING.echoSlew);
+    this.decks.push({ song, beat, bus, layers, bar: 0, nextBarAt: at, queue: [], endsAt: null });
   }
 
   private level(song: SongKey): number {
-    return intensity(song.mode, this.w, this.danger);
+    return intensity(song.mode, this.w, this.danger, this.pace);
+  }
+
+  private retime(deck: Deck): void {
+    if (deck.endsAt !== null) return;
+    const ratio = this.beatSeconds(deck.song.mode) / deck.beat;
+    if (Math.abs(ratio - 1) < 1e-3) return;
+    deck.beat *= clamp(ratio, 1 - TUNING.tempoStep, 1 + TUNING.tempoStep);
+    this.synth.setEchoTime(deck.beat * TUNING.echoBeats, deck.nextBarAt, TUNING.echoSlew);
   }
 
   private run(deck: Deck, now: number, horizon: number): void {
     const { song } = deck;
-    const beat = beatSeconds(song.mode);
     const level = this.level(song);
     for (const id of LAYER_IDS)
       deck.layers[id].setLevel(layerGain(id, level) * TUNING.level[id], now, TUNING.layerSlew);
 
     while (deck.nextBarAt < (deck.endsAt ?? Number.POSITIVE_INFINITY) && deck.nextBarAt < horizon) {
+      this.retime(deck);
       for (const note of composeBar(song, deck.bar)) {
         if (deck.endsAt !== null && note.layer !== 'pad') continue;
         if (layerGain(note.layer, level) < TUNING.silent) continue;
-        deck.queue.push({ at: deck.nextBarAt + note.beat * beat, note });
+        deck.queue.push({ at: deck.nextBarAt + note.beat * deck.beat, beat: deck.beat, note });
       }
       deck.bar++;
-      deck.nextBarAt += BEATS_PER_BAR * beat;
+      deck.nextBarAt += BEATS_PER_BAR * deck.beat;
     }
     while (deck.queue[0] && deck.queue[0].at < horizon) {
-      const { at, note } = deck.queue.shift()!;
+      const { at, beat, note } = deck.queue.shift()!;
       const voice = note.drum
         ? drumVoice(note.drum, note.velocity)
         : noteVoice(note, beat, MOODS[song.region], level);

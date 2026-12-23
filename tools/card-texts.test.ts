@@ -40,8 +40,12 @@ const buy = (run: RunState): RunState => {
   return after;
 };
 
+/** Hydroponics only slows hunger, so the shop takes it off the shelf while hunger is off. */
+const isHungerOff = DEFAULT_BALANCE.difficulty[config.difficulty].hungerMul === 0;
+const ON_SALE = UPGRADE_IDS.filter((id) => !(isHungerOff && id === 'hydroponics'));
+
 describe('the shop keeps its promises', () => {
-  it.each(UPGRADE_IDS.flatMap((id) => [1, 2, 3].map((level) => [id, level] as const)))(
+  it.each(ON_SALE.flatMap((id) => [1, 2, 3].map((level) => [id, level] as const)))(
     '%s level %i',
     (id, level) => {
       for (const perks of [[], ['magnetBoots', 'coldFusion', 'heatSink']]) {
