@@ -12,10 +12,10 @@
 import type { Rng } from '@/contracts/core-api';
 import type { Vec2 } from '@/contracts/math';
 import type { BodySpec } from '@/contracts/system';
-import { C_SU } from '@/contracts/units';
+import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
 import { asin, atan2, atanh, cos, hypot, PI, sin, tanh, wrapPi } from '@/core';
 import { addBody, aimBody, circular, type Draft, gainUnit, type LooseBody, parEntryW } from './kit';
-import { orbitBeta, radialExtent } from './rails';
+import { maxRadius, orbitBeta, radialExtent } from './rails';
 import { type Range, TABLES } from './tables';
 
 export type ChainRole = 'gate' | 'outer' | 'inner';
@@ -129,13 +129,23 @@ function layShells(d: Draft, rng: Rng, gate: Shell, o: ChainOptions, rim: number
   return shells;
 }
 
+/** How far beside the middle a ship must pass to miss the central star or pair and its heat. */
+function besideCentre(d: Draft): number {
+  const reach = d.bodies
+    .filter((b) => b.collide !== 'none')
+    .map((b) => radialExtent(d.bodies, b.id).hi + Math.max(b.heat?.radius ?? 0, maxRadius(b)));
+  const beside = Math.max(0, ...reach) + SHIP_RADIUS_SU + T.laneClear;
+  // A centre this wide leaves no room beside it.
+  return beside > T.widestCentre * d.radius ? 0 : beside;
+}
+
 /** Lines the three gates up with the lanes: a ship at par grabs one soon after it enters. */
 function layGates(d: Draft, rng: Rng, shell: Shell, speed: number): Peg[] {
   const lane = TABLES.stage.laneOffset * d.radius;
-  return [-lane, 0, lane].map((x) => {
+  return [-lane, d.dir * (d.centreLane ?? 0), lane].map((x, i) => {
     // The outer gates sit on the inside of their lanes, which brings the middle one within reach.
     // The middle one leans toward the first, which has no chain of its own and needs a way on.
-    const side = x === 0 ? -1 : -Math.sign(x);
+    const side = i === 1 ? -1 : -Math.sign(x);
     const tx = x + side * rng.range(...T.gateOffset) * shell.ring;
     const ty = -Math.sqrt(shell.a * shell.a - tx * tx);
     const start = -Math.sqrt(d.radius * d.radius - x * x);
@@ -233,6 +243,8 @@ export function layChains(d: Draft, rng: Rng, o: ChainOptions): Chains | null {
   const speed = C_SU * tanh(parEntryW(d.p));
   const rim = d.radius - TABLES.stage.rimMargin;
   const bands = o.bands ?? [[o.least, rim] as Range];
+  const beside = besideCentre(d);
+  if (beside > 0) d.centreLane = -d.dir * beside;
   const room = T.mostBodies - d.bodies.filter((b) => b.anchor).length;
   const offered = chainGain(d.bodies.filter((b) => b.anchor)) / gainUnit(d.p);
   const gain = o.gain ?? Math.max(T.leastGain, T.gain - offered);

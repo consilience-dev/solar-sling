@@ -93,7 +93,7 @@ describe('layChains', () => {
   it('gives every lane a ring within 100 su of its start when a ship at par gets there', () => {
     for (const { d, chains } of samples) {
       const speed = C_SU * tanh(parEntryW(d.p));
-      for (const { offset } of entryLanes(d.radius)) {
+      for (const { offset } of entryLanes(d.radius, d.centreLane)) {
         const y0 = -Math.sqrt(d.radius * d.radius - offset * offset);
         const near = chains.gates.some((b) => {
           const { a, angle, ring } = peg(d, chains, b.id, chains.times.get(b.id)!);

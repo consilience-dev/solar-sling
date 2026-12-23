@@ -1,8 +1,9 @@
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, SystemSpec } from '@/contracts/system';
-import { lerp, makeRng, tanh } from '@/core';
+import { derive, lerp, makeRng, tanh } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
 import type { Chains } from './chains';
+import { idleShipLives } from './checks';
 import {
   addBody,
   addPair,
@@ -18,6 +19,7 @@ import {
   keplerBeta,
   makePlanet,
   makeStar,
+  parEntryW,
   planetName,
   sizeToPar,
   starName,
@@ -29,6 +31,7 @@ import type { ArchetypeDef, GenParams } from './types';
 
 /** Kepler-16 style: two suns that move, so swinging a star gives speed, with planets around both. */
 const TUNING = {
+  fallbackTries: 12,
   stageRadius: [455, 505] as const,
   massRatio: [0.5, 1] as const,
   /** Separation at tier 0 and tier 1: harder pairs are tighter. */
@@ -142,6 +145,15 @@ function addPlanets(d: Draft, rng: Rng, plan: Plan): void {
 
 export const binary: ArchetypeDef = {
   id: 'binary',
+  // The centre lane threads the needle between two suns. It may hurt, but not kill.
+  checks: { idleShipLives: true },
   generate: (rng, p) => build(rng, p),
-  fallback: (p) => build(makeRng(p.node.seed), p, FIXED),
+  fallback: (p) => {
+    // The suns start differently each time, until the centre lane is survivable.
+    let spec = build(makeRng(p.node.seed), p, FIXED);
+    for (let i = 1; i < TUNING.fallbackTries && !idleShipLives(spec, 1, parEntryW(p), p); i++) {
+      spec = build(makeRng(derive(p.node.seed, 'fallback', i)), p, FIXED);
+    }
+    return spec;
+  },
 };

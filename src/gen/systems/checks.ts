@@ -401,9 +401,24 @@ export function laneHasSwing(spec: SystemSpec, lane: number, w: number): boolean
   return false;
 }
 
+/** Crosses the stage in the Transit sim without touching anything. */
+export function idleShipLives(
+  spec: SystemSpec,
+  lane: number,
+  w: number,
+  { balance }: Pick<GenParams, 'balance'>,
+): boolean {
+  const { ship, run } = balance;
+  const s = transitSim.create(spec, { lane, w }, ship, { ...run.start }, balance);
+  while (!s.outcome) transitSim.step(s, { anchor: false, steer: 0, boost: false });
+  return s.outcome !== 'destroyed';
+}
+
 export interface CheckOptions extends OverlapOptions {
   /** The finale has no way through: it ends at the diner. */
   noPassThrough?: boolean;
+  /** No lane may take an untouched ship at par from a full hull to nothing. Flies the real sim, so it is slow. */
+  idleShipLives?: boolean;
   /** The home system is always entered through its scripted centre lane, not the default one. */
   scriptedLane?: boolean;
   /** More fuel than par is fine: the finale must be winnable with an empty tank from every lane. */
@@ -422,6 +437,14 @@ export function checkSystem(spec: SystemSpec, p: GenParams, opts: CheckOptions =
     if (lane < 0) bad.push('no entry lane is safe without input');
     else if (!opts.scriptedLane && !laneHasSwing(spec, lane, parEntryW(p)))
       bad.push('the default lane passes no body');
+  }
+  if (bad.length === 0 && opts.idleShipLives) {
+    const w = parEntryW(p);
+    const deadly = spec.entryLanes.some(
+      (_, lane) =>
+        !laneIsClear(spec, lane, w, p.balance.run.minW) && !idleShipLives(spec, lane, w, p),
+    );
+    if (deadly) bad.push('a ship that does nothing is destroyed on one of the lanes');
   }
   return bad;
 }

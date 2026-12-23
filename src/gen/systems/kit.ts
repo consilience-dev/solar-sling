@@ -35,6 +35,8 @@ export interface Draft extends Omit<SystemSpec, 'entryLanes' | 'exitBearings' | 
   p: GenParams;
   /** Orbital sense shared by every body. */
   dir: 1 | -1;
+  /** Where the centre lane runs when it must pass beside the middle. At 0 by default. */
+  centreLane?: number;
 }
 
 /* ---------- draft ---------- */
@@ -87,22 +89,22 @@ export function fitStage(d: Draft, rng: Rng): void {
 }
 
 export function finish(d: Draft): SystemSpec {
-  const { p, dir: _dir, ...rest } = d;
+  const { p, dir: _dir, centreLane, ...rest } = d;
   // `boostFactor` is an optional field from contracts v7 on. The view draws the medal bar with it.
   const spec = { ...rest, boostFactor: p.node.boostFactor };
   return {
     ...spec,
-    entryLanes: entryLanes(d.radius),
+    entryLanes: entryLanes(d.radius, centreLane),
     exitBearings: [...p.exitBearings],
     codexKey: d.archetype,
   };
 }
 
-export function entryLanes(radius: number): EntryLane[] {
+export function entryLanes(radius: number, centre = 0): EntryLane[] {
   const offset = TABLES.stage.laneOffset * radius;
   return [
     { offset: -offset, label: 'port' },
-    { offset: 0, label: 'centre' },
+    { offset: centre, label: 'centre' },
     { offset, label: 'starboard' },
   ];
 }

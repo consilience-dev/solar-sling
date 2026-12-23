@@ -46,6 +46,10 @@ export const TABLES = {
     /** How far inside the rim the gates orbit. That puts a ring within 100 su of every lane's start. */
     gateDepth: [76, 96] as Range,
     gateRing: 28,
+    /** How far from the star's heat the centre lane passes, su. */
+    laneClear: 2,
+    /** Largest offset of the centre lane as a share of the stage radius. */
+    widestCentre: 0.15,
     /** How far beside its lane a gate waits, as a share of its ring. */
     gateOffset: [0.6, 0.8] as Range,
     ring: [22, 28] as Range,
