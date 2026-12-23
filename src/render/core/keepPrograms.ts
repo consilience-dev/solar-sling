@@ -8,6 +8,8 @@ const TUNING = {
 /** The part of three.js's record of a material that is used here. */
 interface MaterialRecord {
   programs?: Map<string, object>;
+  uniforms?: object | null;
+  uniformsList?: unknown[] | null;
 }
 const recordOf = (renderer: WebGLRenderer, material: Material) =>
   renderer.properties.get(material) as MaterialRecord;
@@ -30,8 +32,9 @@ export function keepPrograms(renderer: WebGLRenderer): () => void {
       return;
     }
     for (const program of programs.values()) known.add(program);
-    // Textures and tables of the old scene must not live on with it.
+    // Textures and tables of the old scene must not live on with it. three.js has its own hold on them.
     this.uniforms = {};
+    Object.assign(recordOf(renderer, this), { uniforms: null, uniformsList: null });
     kept.push(this);
     if (kept.length > TUNING.most) release(kept.shift()!);
   };

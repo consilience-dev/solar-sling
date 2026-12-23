@@ -53,7 +53,7 @@ function setUp() {
       system: ({ nodeId }) => work(`system ${nodeId}`),
       loadedSystem: () => void done.push('compile system'),
       step: () => busy > 0 && busy-- > 0,
-      clear() {},
+      clear: () => void done.push('clear'),
     },
     session: () => ({ run, map, spec: null, progress: null }),
     onError: (error) => errors.push(error),
@@ -117,7 +117,7 @@ it('builds the next system during the flight, and another one when the ship has 
   fly({ ...flight, z: leg.length * 0.9 });
   stay('cruise');
   await Promise.resolve();
-  expect(done).toHaveLength(4);
+  expect(done.slice(2)).toEqual(['clear', 'load system', 'compile system']);
   expect(system.load).toHaveBeenLastCalledWith(content.system(map, b!.nodeId));
 });
 
