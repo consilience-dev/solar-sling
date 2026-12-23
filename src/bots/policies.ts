@@ -18,7 +18,6 @@ import { ShipMode, TICK_HZ } from '@/contracts';
 import { wrapPi } from '@/core/dmath';
 import { createAutopilot } from '@/sim/cruise';
 import { transitSim } from '@/sim/transit';
-import type { ReelInput } from '@/sim/transit/v7';
 import { blankShip, copyShip, type Ship } from './model';
 import { type Found, PlanSearch, type Reel, type Swing } from './search';
 import { NO_INPUT, SystemSolver } from './solver';
@@ -268,7 +267,7 @@ export function noisyPlayer(
         } else think(s);
       }
       out.steer = s.mode === ShipMode.Free && tick <= intent.steerUntil ? intent.steer : 0;
-      (out as ReelInput).reel = intent.reel;
+      out.reel = intent.reel;
       if (s.mode === ShipMode.Tethered) {
         out.anchor = tick < intent.release;
         out.boost = intent.boost && s.tSweep === 0;

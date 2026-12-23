@@ -7,6 +7,7 @@ import type {
   ShipStats,
   SystemSpec,
   TransitEntry,
+  TransitInput,
   TransitPlan,
   TransitPolicy,
   TransitState,
@@ -15,7 +16,6 @@ import { C_SU, ShipMode, TICK_HZ } from '@/contracts';
 import { atanh, tanh } from '@/core/dmath';
 import { transitSim } from '@/sim/transit';
 import type { SimState } from '@/sim/transit/state';
-import type { ReelInput } from '@/sim/transit/v7';
 import { blankShip, copyShip, End, FlightModel, type Ship } from './model';
 import {
   acceptable,
@@ -34,8 +34,6 @@ const TUNING = {
   /** Course changes tried on entry, rad. Positive turns clockwise, as in TransitInput.steer. */
   nudges: [0.1, 0.2, 0.32, 0.48, 0.7],
   aceBudget: 8_000_000,
-  /** Medal bars in units of par x boostFactor, for a balance without them. */
-  medals: { bronze: 0.5, silver: 1, gold: 1.6 },
   /** Least time for an ace plan, in times it takes to coast through the middle. */
   crossings: 1.6,
   /** Sim ticks between two pauses, about 1 ms. */
@@ -93,17 +91,7 @@ interface Start {
   turns: PlannedTurn[];
 }
 
-export interface MedalBars {
-  bronze: number;
-  silver: number;
-  gold: number;
-}
-
-/** Contracts v7 has the bars in the balance. Read them directly once it has landed. */
-export const medalBars = (balance: BalanceConfig): MedalBars =>
-  (balance as { medals?: MedalBars }).medals ?? TUNING.medals;
-
-export const NO_INPUT: Readonly<ReelInput> = { anchor: false, steer: 0, boost: false, reel: 0 };
+export const NO_INPUT: Readonly<TransitInput> = { anchor: false, steer: 0, boost: false, reel: 0 };
 
 export function goalOf(spec: SystemSpec): Goal {
   const dock = spec.dock;
@@ -205,7 +193,7 @@ export class SystemSolver {
     let fuel = options.maxFuel ?? limits.simpleMaxFuel;
     let ship: Ship | null = this.model.shipFrom(this.launch(entry), blankShip());
     let worst: number | null = null;
-    const need = options.need ?? medalBars(this.balance).bronze * this.spec.dwPar;
+    const need = options.need ?? this.balance.medals.bronze * this.spec.dwPar;
     const target = this.goal.dockBody >= 0 ? 0 : need;
     const slings: Swing[] = [];
     const turns: PlannedTurn[] = [];
@@ -387,7 +375,7 @@ export function planFollower(plan: SolvedPlan): TransitPolicy {
       const tick = s.tick + 1;
       const sling = plan.slings.find((p) => tick >= p.engageTick && tick < p.releaseTick);
       out.anchor = sling !== undefined;
-      (out as ReelInput).reel = sling?.reel ?? 0;
+      out.reel = sling?.reel ?? 0;
       out.steer = plan.lead !== undefined && tick <= plan.lead.ticks ? plan.lead.steer : 0;
       for (const t of plan.turns ?? []) {
         if (tick >= t.tick && tick < t.tick + t.ticks) out.steer = t.steer;

@@ -1,17 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { MapNode, SystemSpec } from '@/contracts';
+import { DEFAULT_BALANCE, type MapNode, type SystemSpec } from '@/contracts';
 import { generateMap } from '@/gen/galaxy';
 import { runConfig } from '@/gen/galaxy/fixtures';
+import { homeSystem } from '@/gen/systems';
+import { SAMPLE_CONTEXT, sampleNode } from '@/gen/systems/testing';
 import { TRANSIT_FIXTURES } from '@/sim/transit';
 import { BALANCE } from '@/sim/transit/test-kit';
 import { certify, certifyNode, certifyNodeSteps, type SystemSource } from './certify';
-import { medalBars } from './solver';
 
 /** Searches take seconds, more on a busy machine. */
 vi.setConfig({ testTimeout: 60_000 });
 
 const STATS = BALANCE.ship;
-const medals = medalBars(BALANCE);
+const medals = BALANCE.medals;
 const sunlike = TRANSIT_FIXTURES.fxSunlike.spec;
 const empty = TRANSIT_FIXTURES.fxEmpty.spec;
 const QUICK = { budget: 1_000_000 };
@@ -50,6 +51,12 @@ describe('certify', () => {
   it('only asks for a way to dock where the stage is won by docking', () => {
     const c = certify(TRANSIT_FIXTURES.fxDock.spec, 0.3, STATS, BALANCE, QUICK);
     expect(c.reasons).toEqual([]);
+  });
+
+  it('passes the home system, which every run starts in, with the numbers the game ships', () => {
+    const home = homeSystem(sampleNode('sunlike', 1, 0), SAMPLE_CONTEXT);
+    const { ship, run } = DEFAULT_BALANCE;
+    expect(certify(home, run.startW, ship, DEFAULT_BALANCE).reasons).toEqual([]);
   });
 
   it('gives the same certificate every time', () => {

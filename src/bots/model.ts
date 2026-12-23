@@ -26,11 +26,12 @@ import {
 import { addVel, betaOfP, pOfBeta, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, PULSE, RADIUS, VX, VY, writeBodies, X, Y } from '@/sim/transit/bodies';
 import type { SimState } from '@/sim/transit/state';
-import { type ReelStats, reelTuning, windKeep } from '@/sim/transit/v7';
 
 const TUNING = {
   /** Longest flight looked at, seconds of system time. */
   maxSeconds: 240,
+  /** Share of the wind-up kept by release quality when the balance names none, as the contract says. */
+  windKeep: [1, 0.6, 0.3, 0],
   /** Rows added to the body table at a time. */
   tableChunk: 1024,
   /** Inside a ring the ship is sampled at least this often, ticks. */
@@ -272,12 +273,12 @@ export class FlightModel {
     this.hasHazards = spec.hazards.length > 0;
     this.cool = balance.transit.heatCoolPerSecond * DT;
     this.cooldownTicks = ticksToZero(balance.transit.tetherCooldown);
-    const tune = reelTuning(balance);
-    const { reelMul = 1, windMul = 1 } = stats as ReelStats;
+    const tune = balance.transit;
+    const { reelMul, windMul } = stats;
     this.reelAuto = tune.reelAuto * reelMul * DT;
     this.reelK = tune.reelK * reelMul * DT;
     this.windK = tune.windK * windMul;
-    const [perfect = 1, good = 1, ok = 1, bad = 1] = windKeep(balance);
+    const [perfect = 1, good = 1, ok = 1, bad = 1] = balance.transit.windKeep ?? TUNING.windKeep;
     this.keep = [perfect, good, ok, bad];
     this.dockHold = spec.dock === null ? 0 : Math.ceil(spec.dock.holdSeconds * TICK_HZ - 1e-6);
   }
