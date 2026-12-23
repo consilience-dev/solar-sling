@@ -15,9 +15,11 @@ const TUNING = {
   /** Fire from the engines, opposite the nose. */
   plume: { length: 7, width: 0.32, gain: 2.2, rate: 12, tail: 2.6, side: 1.1 },
   /** Exhaust stays in space, so it shows how the push bends the path. */
-  exhaust: { perSecond: 90, speed: 70, spread: 7, life: 0.6, size: 0.3, grow: 0.7 },
+  exhaust: { perSecond: 24, speed: 70, spread: 7, life: 0.6, size: 0.3, grow: 0.7 },
   /** A boost is one hard shove: a short, long and bright flame in the colour of its orbs. */
   shove: { seconds: 0.35, length: 11, width: 0.55, gain: 4, sparks: 34, speed: 34, life: 0.45 },
+  /** A dodge throws a broad white jet out of the side that the ship leaves. */
+  dodge: { length: 9, width: 1.3, sparks: 30, speed: 80, cone: 0.45, life: 0.4 },
   wisp: { look: 1800, size: 9, gain: 1.5 },
   /** The engine glows even when idle, so that front and back differ. */
   engine: { size: 1.7, idle: 0.35, full: 1.6 },
@@ -49,6 +51,8 @@ export class FlightFx {
   private burn = 0;
   private shove = 0;
   private readonly shoveAlong = new Vector3();
+  private jet = 0;
+  private readonly jetAlong = new Vector3();
   private owed = 0;
   private travelled = 0;
   private readonly rng;
@@ -99,10 +103,14 @@ export class FlightFx {
           this.burst(pose.position, pose, BOOST, TUNING.shove);
           break;
         case 'dodge':
-          this.ring(pose, FIRE, 4.5, 0.22);
+          this.jet = 1;
+          this.jetAlong.set(e.x ?? 0, e.y ?? 1, 0).normalize();
+          this.thrown(pose);
+          this.ring(pose, CORE, 7, 0.25);
           break;
         case 'flipReset':
-          this.ring(pose, CORE, 5, 0.3);
+          this.ring(pose, CORE, 9, 0.35);
+          this.burst(pose.position, pose, CORE, TUNING.pop);
           break;
         case 'arrive':
           this.ring(pose, GAME_COLORS.anchor, 26, 0.8);
@@ -125,6 +133,15 @@ export class FlightFx {
       this.streak(at, this.shoveAlong, half, width * 2, BOOST, gain * 0.5 * this.shove);
       this.streak(at, this.shoveAlong, half, width, CORE, gain * this.shove);
       this.shove = Math.max(0, this.shove - dt / seconds);
+    }
+    if (this.jet > 0) {
+      const { length, width } = TUNING.dodge;
+      const { gain, seconds } = TUNING.shove;
+      const half = (length * (0.4 + 0.6 * this.jet)) / 2;
+      at.copy(position).addScaledVector(this.jetAlong, -plume.tail - half);
+      this.streak(at, this.jetAlong, half, width * 1.8, AIR, gain * 0.5 * this.jet);
+      this.streak(at, this.jetAlong, half, width, CORE, gain * 0.7 * this.jet);
+      this.jet = Math.max(0, this.jet - dt / seconds);
     }
     this.burn += ((s.thrusting ? 1 : 0) - this.burn) * (1 - Math.exp(-plume.rate * dt));
     if (this.burn > 0.02) {
@@ -236,6 +253,24 @@ export class FlightFx {
       grow: exhaust.grow,
       life: exhaust.life,
     });
+  }
+
+  /** Sparks out of the side opposite to a dodge. */
+  private thrown(pose: FlightPose): void {
+    const { sparks, speed, cone, life } = TUNING.dodge;
+    for (let i = 0; i < sparks; i++) {
+      const out = this.scatter(cone).sub(this.jetAlong).normalize();
+      this.emit({
+        kind: Spark.Glow,
+        p: pose.position.clone().addScaledVector(this.jetAlong, -TUNING.plume.tail),
+        v: pose.velocity.clone().addScaledVector(out, speed * this.rng.range(0.4, 1)),
+        color: i % 3 === 0 ? CORE : AIR,
+        gain: 3,
+        size: 0.55,
+        grow: 0,
+        life: life * this.rng.range(0.5, 1),
+      });
+    }
   }
 
   private burst(
