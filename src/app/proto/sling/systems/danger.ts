@@ -1,59 +1,67 @@
-/** The second system and all after it: hull at stake, a bigger star, and rocks across the lines between rings. */
-import { makeRng, PI } from '@/core';
+/** The second system and all after it: hull at stake, rocks on the fast way, and every time another board. */
+import { derive, makeRng } from '@/core';
 import type { ProtoSystem } from '../types';
-import { GATE_BEARING, twoChains } from './chains';
+import { makeBoard, type RockTrait, type StarTrait } from './board';
+import { isFair } from './fair';
 import { addRocks, finishStage, layStage, type Place, type Plan } from './layout';
 import { paramsFor } from './params';
 
 const TUNING = {
-  radius: [386, 394] as const,
-  star: {
-    radius: [33, 38] as const,
-    heat: [70, 78] as const,
-    tempK: [3400, 9500] as const,
-  },
-  outer: [300, 306] as const,
-  inner: [184, 188] as const,
-  first: 0.22,
-  nudge: (3 * PI) / 180,
+  tempK: [3400, 9500] as const,
   tier: 0.5,
-  belt: { r: 246, perClump: 3, radius: 4.5, spread: 3, speed: 7 },
-  /** Degrees round the star. None starts near the first body: the way out of the first sling is always open. */
-  clumps: [20, 165],
-  clumpNudge: 12,
+  rock: 4.5,
   classes: ['rocky', 'lava', 'desert', 'ocean', 'ice', 'gasGiant', 'iceGiant'] as const,
   bodyRadius: { giant: 9, other: 6 },
+  /** Boards drawn before giving up. Every second or third one is good. */
+  tries: 400,
 };
 
-export function dangerSling(seed: number, nextStop: string, name = 'Danger'): ProtoSystem {
+const STARS: readonly StarTrait[] = ['off', 'big', 'plain'];
+const ROCKS: readonly RockTrait[] = ['belt', 'clump', 'belt', 'belt', 'clump'];
+/** Which side the safe way is on, before the plan is mirrored: 1 is right. */
+const SAFE_SIDES = [1, 1, -1, -1] as const;
+/** After this many turns the traits come round again in the same company. */
+export const TURNS = 60;
+
+function draw(seed: number, nextStop: string, name: string, turn: number): ProtoSystem | null {
   const rng = makeRng(seed);
   const t = TUNING;
+  const dir = SAFE_SIDES[turn % SAFE_SIDES.length]!;
+  // The gate changes sides from one system to the next, whichever side is the safe one.
+  const side = turn % 2 === 0 ? 1 : -1;
+  const board = makeBoard(rng, {
+    star: STARS[turn % STARS.length]!,
+    rocks: ROCKS[turn % ROCKS.length]!,
+    toSafeSide: side === dir,
+  });
+  if (!board) return null;
   const looks: Array<Place['look']> = rng.shuffle([...t.classes]).map((kind) => ({
     class: kind,
     radius: t.bodyRadius[kind.endsWith('Giant') ? 'giant' : 'other'],
   }));
-  const radius = rng.range(...t.radius);
   const plan: Plan = {
-    radius,
-    star: {
-      radius: rng.range(...t.star.radius),
-      heat: rng.range(...t.star.heat),
-      tempK: rng.range(...t.star.tempK),
-    },
-    places: twoChains({
-      radius,
-      first: t.first,
-      outer: rng.range(...t.outer),
-      inner: rng.range(...t.inner),
-      looks,
-      nudge: () => rng.range(-t.nudge, t.nudge),
-    }),
-    gate: { bearing: GATE_BEARING, name: nextStop },
+    radius: board.radius,
+    star: { ...board.star, tempK: rng.range(...t.tempK) },
+    places: board.places.map((place, i) => ({ ...place, look: looks[i % looks.length]! })),
+    gate: { bearing: board.gate, name: nextStop },
     safe: false,
-    dir: rng.chance(0.5) ? 1 : -1,
+    dir,
   };
   const stage = layStage(rng, plan, paramsFor(seed, name, t.tier));
-  const clumps = t.clumps.map((a) => ((a + rng.range(-t.clumpNudge, t.clumpNudge)) * PI) / 180);
-  addRocks(stage, rng, { ...t.belt, clumps });
+  addRocks(stage, rng, { ...board.rocks, radius: t.rock });
   return finishStage(stage, plan);
+}
+
+/** `turn` picks the traits. Systems with neighbouring turns have the gate on other sides and other stars. */
+export function dangerSling(
+  seed: number,
+  nextStop: string,
+  name = 'Danger',
+  turn = seed,
+): ProtoSystem {
+  for (let i = 0; i < TUNING.tries; i++) {
+    const system = draw(derive(seed, 'board', i), nextStop, name, turn);
+    if (system && isFair(system)) return system;
+  }
+  throw new Error(`no fair board for seed ${seed}`);
 }

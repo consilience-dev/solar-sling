@@ -1,4 +1,4 @@
-/** The places of the seven bodies: one plan for every system of the prototype, with room for small changes. */
+/** The places of the seven bodies of the home system: three worlds up each side, the gate straight ahead. */
 import { PI } from '@/core';
 import type { Place } from './layout';
 
@@ -32,8 +32,6 @@ export interface ChainPlan {
   first: number;
   /** What the seven bodies are: start, outer chain, inner chain. */
   looks: ReadonlyArray<Place['look']>;
-  /** Shifts a body along its circle, rad. */
-  nudge?: () => number;
 }
 
 /** The start and the outer chain, in order, among the places below. */
@@ -52,7 +50,7 @@ const ARCS: Array<Place['arc']> = [
 ];
 
 export function twoChains(plan: ChainPlan): Place[] {
-  const { radius, first, outer, inner, looks, nudge = () => 0 } = plan;
+  const { radius, first, outer, inner, looks } = plan;
   const t = TUNING;
   const places: Array<Omit<Place, 'look' | 'arc'>> = [
     {
@@ -71,7 +69,7 @@ export function twoChains(plan: ChainPlan): Place[] {
       ring: t.ring.outer,
       value: t.outer.values[i]!,
       at: t.at.chain[i]!,
-      angle: angle * DEG + nudge(),
+      angle: angle * DEG,
       turns: 1 as const,
       lean: t.outer.leans[i]! * DEG,
     })),
@@ -81,7 +79,7 @@ export function twoChains(plan: ChainPlan): Place[] {
       ring: t.ring.inner,
       value: t.inner.values[i]!,
       at: t.at.chain[i]!,
-      angle: angle * DEG + nudge(),
+      angle: angle * DEG,
       turns: -1 as const,
       lean: t.inner.leans[i]! * DEG,
     })),

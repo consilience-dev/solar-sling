@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { PickupSpec } from '@/contracts';
-import { atanh, cos, hypot, makeRng, sin } from '@/core';
+import { atanh, hypot, makeRng, PI } from '@/core';
 import { transit } from '@/sim';
+import { enterSystem, newRun, step } from '../sim';
+import { rockAt } from '../sim/rocks';
 import { TUNING as RULES } from '../tuning';
 import { dangerSling, homeSling, slingSystem } from '.';
 import { along, casual, fly, idle, releaseOnAim } from './pilots';
@@ -151,17 +153,17 @@ describe('systems of the slingshot prototype', () => {
 
   it('keep rocks out of the circle of a wound line, where nobody can dodge', () => {
     const p = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
+    const q = { ...p };
     systems.forEach(({ spec }, i) => {
       for (const h of spec.hazards) {
         if (h.kind !== 'belt') continue;
         for (let t = 0; t <= 60; t++)
           for (const b of held(i)) {
             transitSim.bodyState(spec, b.id, t, p);
+            transitSim.bodyState(spec, h.body, t, q);
             for (const k of h.rocks) {
-              const angle =
-                k.angle0 +
-                (h.dir * h.angVelRef * t * h.rRef * Math.sqrt(h.rRef)) / (k.r * Math.sqrt(k.r));
-              const gap = hypot(p.x - k.r * cos(angle), p.y - k.r * sin(angle)) - k.radius;
+              const at = rockAt(h, k, t);
+              const gap = hypot(p.x - q.x - at.x, p.y - q.y - at.y) - k.radius;
               expect(gap / b.anchor!.ringRadius, `system ${i}: ${b.id} at ${t}`).toBeGreaterThan(
                 0.7,
               );
@@ -170,6 +172,59 @@ describe('systems of the slingshot prototype', () => {
       }
     });
   });
+
+  it('are another board every time', () => {
+    for (let seed = 0; seed < 10; seed++) {
+      const run = [1, 2, 3, 4, 5].map((i) => slingSystem(i, seed));
+      const count = (i: number, role: string) =>
+        run[i]!.bodies.filter((b) => b?.role === role).length;
+      run.forEach((s, i) => {
+        expect(Math.abs(s.gate.bearing)).toBeGreaterThan(0.35);
+        expect(Math.abs(s.gate.bearing)).toBeLessThan(PI / 2 - s.gate.half);
+        for (const role of ['outer', 'inner']) {
+          expect(count(i, role)).toBeGreaterThanOrEqual(2);
+          expect(count(i, role)).toBeLessThanOrEqual(4);
+        }
+        // From one to the next the gate changes sides, and the star its place or its size.
+        const before = run[i - 1];
+        if (before) expect(s.gate.bearing * before.gate.bearing).toBeLessThan(0);
+      });
+      const stars = run.map(({ spec }) =>
+        spec.bodies[0]!.orbit ? 'off' : spec.bodies[0]!.heat!.radius > 90 ? 'big' : 'plain',
+      );
+      expect(new Set(stars.slice(0, 3)).size).toBe(3);
+      const rocks = run.map(({ spec }) => (spec.hazards[0]!.body === 0 ? 'belt' : 'clump'));
+      expect(new Set(rocks).size).toBe(2);
+      const safeSides = run.map((s) => {
+        const first = s.bodies.findIndex((b) => b?.role === 'outer');
+        return (
+          transitSim.bodyState(s.spec, first, 0, { x: 0, y: 0, vx: 0, vy: 0, radius: 0 }).x > 0
+        );
+      });
+      expect(new Set(safeSides).size).toBe(2);
+    }
+  });
+
+  it('show green for the fast way too, in the hold of the first world', () => {
+    systems.forEach((system, i) => {
+      const s = enterSystem(system, { ...newRun(), w: 1.4 });
+      const fast = ids(i, 'inner')[0];
+      let green = 0;
+      while (s.outcome === null && s.log.every((e) => e.type !== 'snap')) {
+        step(s, { hold: true, boost: false, steer: 0 });
+        if (s.hold.full && s.hold.leadsTo === fast) green++;
+      }
+      expect(green, `system ${i}`).toBeGreaterThan(1);
+    });
+  });
+
+  it('never let a rock onto the safe way', () => {
+    const lost = systems.flatMap((s, i) => {
+      const f = fly(s, along(ways(i).safe), i === 0 ? 0.31 : 1.4);
+      return f.hits.length > 0 || f.leads !== 'gate' ? [`${i}: ${f.grabs} ${f.hits}`] : [];
+    });
+    expect(lost).toEqual([]);
+  }, 60_000);
 
   it('show home one good way through', () => {
     expect(systems[0]!.route).toEqual(ways(0).safe);
