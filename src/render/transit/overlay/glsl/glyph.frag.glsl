@@ -7,7 +7,7 @@ uniform float uTime;
 uniform sampler2D uDigits;
 out vec4 outColor;
 
-const float GLYPH_COUNT = 13.0;
+const float GLYPH_COUNT = 14.0;
 const float GLOW_PX = 13.0;
 const vec3 INK = vec3(0.012, 0.012, 0.05);
 
@@ -112,7 +112,7 @@ void main() {
     float along = vPx.x + vHalf.x;
     float ends = smoothstep(0.0, 6.0, vHalf.x - abs(vPx.x));
     float y = abs(vPx.y);
-    float core = 0.8 + 0.9 * param;
+    float core = 0.8 + 0.9 * param + 1.6 * max(param - 1.0, 0.0);
     float wave = fract(along / 74.0 - uTime * (1.4 + 1.6 * param));
     float pulse = exp(-pow((wave - 0.5) * 7.0, 2.0));
     float fat = core + pulse * (1.4 + 1.8 * param);
@@ -144,6 +144,17 @@ void main() {
     solid = clamp(0.5 + stroke - d, 0.0, 1.0);
     ink = 0.85 * (1.0 - smoothstep(0.1 * unit, 0.4 * unit + 1.0, d - stroke));
     d = 1e3;
+  } else if (kind == 15) {
+    // Gauge: a dark slot, filled from the left up to param.
+    d = box(vPx, vHalf, unit);
+    float level = vPx.x + vHalf.x - param * 2.0 * vHalf.x;
+    solid = clamp(0.5 - d, 0.0, 1.0) * clamp(0.5 - level, 0.0, 1.0);
+    ink = 0.8 * clamp(2.0 - d, 0.0, 1.0);
+  } else if (kind == 16) {
+    // Thin circle. param = line width in pixels.
+    d = abs(length(vPx) - unit) - 0.5 * param;
+    solid = clamp(0.5 - d, 0.0, 1.0);
+    ink = 0.6 * clamp(1.8 - d, 0.0, 1.0);
   } else {
     float r = length(vPx) / unit;
     light = pow(clamp(1.0 - r, 0.0, 1.0), 2.0);

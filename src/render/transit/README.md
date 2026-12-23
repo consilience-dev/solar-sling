@@ -28,3 +28,8 @@ registerTransitLayer((spec, ctx) => ({
 - `stage.ts` interpolates one frame. `camera.ts` follows the ship, or the anchor body during a swing.
 - `marks.ts` rebuilds all gameplay marks every frame into three instanced batches in `overlay/`. `effects.ts` answers events.
 - The saucer is drawn larger than its collision size when the view is zoomed out. `shipShade.ts` and the white brackets keep it easy to find.
+- `power.ts` measures how hard the ship is being swung. The trail, streaks, beam, camera push-in and the wind-up, combo and medal readouts all read it.
+
+## Two clocks
+
+The app can run the sim several times faster than real time. `info.dt` is wall time, `simDt` in `view.ts` is the sim time that passed. Anything tied to motion (camera hand-overs, the ship's trail, the spin, effects) uses `simDt`. Effects are capped at twice real speed so they stay visible. Zoom and shake use wall time.

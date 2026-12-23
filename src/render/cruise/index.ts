@@ -3,8 +3,8 @@ import '../bodies/planet';
 import '../bodies/star';
 import { registerCruiseView } from '../core/views';
 import { registerCruiseLayer } from './layers';
-import { cruiseSkyLayer } from './sky/layer';
 import { createNebulaLayer } from './nebula';
+import { cruiseSkyLayer } from './sky/layer';
 import { createCruiseView } from './view';
 
 export {
