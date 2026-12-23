@@ -76,13 +76,12 @@ export function createAutopilot({ takesPrizes = false }: AutopilotOptions = {}):
       landmark = null;
     }
     const { landmarks } = s.leg as Leg;
-    if (landmark && goal.isPrize && distance(goal, landmark) < landmark.radius) landmark = null;
+    if (landmark && !leadsTo(landmark, goal)) landmark = null;
     if (landmark || !landmarks) return;
     for (const candidate of landmarks) {
       if (passed.has(candidate) || s.z >= candidate.gap.bz) continue;
       if (landmark && candidate.gap.az >= landmark.gap.az) continue;
-      // A prize lies off the gap, so its own field has to be flown freely.
-      if (goal.isPrize && distance(goal, candidate) < candidate.radius) continue;
+      if (!leadsTo(candidate, goal)) continue;
       if (runsThrough(s, goal, candidate) && !isLaneTooHot(s, candidate.gap)) landmark = candidate;
     }
   }
@@ -276,12 +275,18 @@ function runsThrough(s: CruiseState, goal: Aim, { x, y, z, radius }: Landmark): 
   return distanceToLane(way, x, y, z) < radius;
 }
 
-const distance = (a: Vec3, b: Vec3): number => {
-  const dx = a.x - b.x;
-  const dy = a.y - b.y;
-  const dz = a.z - b.z;
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
-};
+/** Whether the way from `a` to `b` is steeper than the pilot tries, leaving `reach` to spare. */
+function isSteep(a: Vec3, b: Vec3, reach: number): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  return Math.sqrt(dx * dx + dy * dy) - reach > TUNING.prizeSlope * (b.z - a.z);
+}
+
+/** A prize lies beside a gap. A gap that ends too far from it is not for the pilot who wants the prize. */
+function leadsTo({ gap }: Landmark, goal: Aim): boolean {
+  if (!goal.isPrize) return true;
+  return !isSteep({ x: gap.bx, y: gap.by, z: gap.bz }, goal, goal.radius);
+}
 
 /** The first exotic matter that lies ahead of the next ring and is not too far off to come back from. */
 function findPrize(s: CruiseState, next: Aim): Aim | null {
@@ -290,13 +295,8 @@ function findPrize(s: CruiseState, next: Aim): Aim | null {
   s.leg.pickups.forEach(({ kind, x, y, z }, i) => {
     if (kind !== 'exotic' || s.pickupTaken[i] === 1 || z <= s.z || z >= next.z) return;
     if (prize && z >= prize.z) return;
-    const isSteep = (a: Vec3, b: Vec3) => {
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      return Math.sqrt(dx * dx + dy * dy) - reach > TUNING.prizeSlope * (b.z - a.z);
-    };
     const at = { x, y, z };
-    if (isSteep(s, at) || isSteep(at, next)) return;
+    if (isSteep(s, at, reach) || isSteep(at, next, reach)) return;
     prize = { ...at, radius: reach * TUNING.prizeFit, isRing: false, isPrize: true };
   });
   return prize;
