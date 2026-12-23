@@ -7,7 +7,6 @@ import { BODY_STRIDE, RADIUS, surfaceBeta, VX, VY, X, Y } from './bodies';
 import { ricochets, rideFlare, rideLight } from './mods';
 import { loseRapidity, release, settleSpeed } from './motion';
 import type { SimState } from './state';
-import type { HungerTuning } from './v7';
 
 const TUNING = {
   /** Gap left between the ship and a body it bounced off, su. */
@@ -53,12 +52,13 @@ function loseHull(s: SimState, amount: number, cause: DamageCause): void {
 
 /** The pantry is empty. Depending on the mode that means nothing, a hull pip for a small refill, or the end. */
 export function starve(s: SimState): void {
-  const { starveMode = 'death', starveRefill = 0 } = s.balance.hunger as HungerTuning;
+  const { starveMode, starveRefill } = s.balance.hunger;
   if (starveMode === 'off') return;
   if (starveMode === 'hull') {
     loseHull(s, 1, 'debris'); // the contracts have no cause for hunger
     s.res.snacks = starveRefill;
-    if (s.res.hull > 0) return;
+    if (s.res.hull === 0) die(s, 'hull');
+    return;
   }
   die(s, 'starved');
 }

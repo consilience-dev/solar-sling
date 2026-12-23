@@ -6,7 +6,6 @@ import { BODY_STRIDE, X, Y } from './bodies';
 import { gain } from './collect';
 import { clampWRel, countEarned, findAnchor, reelTo, refreshRelease, setRapidity } from './motion';
 import type { SimState } from './state';
-import { collectTuning } from './v7';
 
 const TUNING = {
   /** Afterburner: the line comes in over this many seconds, so that the ship glides past pickups instead of jumping. */
@@ -120,6 +119,6 @@ export function chainCatch(s: SimState): void {
   // Grabbing the same body again neither adds a link nor breaks the chain.
   if (s.tBody === s._linkBody) return;
   s._links += 1;
-  if (s.combo > 0) s.comboTimer = Math.max(s.comboTimer, collectTuning(s.balance).comboWindow);
+  if (s.combo > 0) s.comboTimer = Math.max(s.comboTimer, s.balance.transit.comboWindow);
   if (s._links % TUNING.linksPerCharge === 0) gain(s, 'boost', 1);
 }

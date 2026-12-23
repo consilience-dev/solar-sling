@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BodySpec, ReleasePreview, SlingQuality } from '@/contracts';
+import type { BodySpec, ReleasePreview, SlingQuality, TransitInput } from '@/contracts';
 import { C_SU, DT, ShipMode } from '@/contracts';
 import { betaOfP, slingGain, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, VX, VY, X, Y } from './bodies';
@@ -7,7 +7,6 @@ import { fxBlackHole, fxEmpty, fxSunlike } from './fixtures';
 import { refreshRelease, releasePreview } from './motion';
 import { clone, type SimState } from './state';
 import { arena, BALANCE, BOOST, COAST, fly, HOLD, LOCKED, launch, only, place } from './test-kit';
-import { type ReelInput, reelTuning } from './v7';
 
 const HANDLE = { anchor: { ringRadius: 50, minRadius: 5 } };
 /** A handle that moves at `beta` in the +y direction at t = 0. */
@@ -339,8 +338,8 @@ describe('the sweep limit counts per visit to a body', () => {
 
 describe('reeling in', () => {
   const FREE_LINE = { maxTetherAngle: 1e9 };
-  const { reelAuto, reelK, windK } = reelTuning(BALANCE);
-  const reelBy = (reel: number): ReelInput => ({ ...HOLD, reel });
+  const { reelAuto, reelK, windK } = BALANCE.transit;
+  const reelBy = (reel: number): TransitInput => ({ ...HOLD, reel });
 
   it('a held line shortens by itself, faster or slower with the reel input', () => {
     const after = (reel: number) => {
