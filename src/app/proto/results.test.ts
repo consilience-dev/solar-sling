@@ -5,11 +5,13 @@ const report: FlightReport = {
   seed: 3,
   outcome: 'arrived',
   seconds: 34.26,
+  par: 46.875,
   hits: 1,
   hull: 3,
   hullOf: 4,
   gates: 2,
   gatesOf: 3,
+  goneBackFor: 1,
   fuelBurned: 61.4,
   boostsUsed: 2,
   emptySeconds: 0,
@@ -37,7 +39,7 @@ const report: FlightReport = {
 describe('results line', () => {
   it('says everything on one line that can be pasted', () => {
     expect(reportLine(report)).toBe(
-      'Momentum prototype, course 3: arrived in 34.3 s · hits 1, hull 3/4, gates 2/3 · ' +
+      'Momentum prototype, course 3: arrived in 34.3 s, par 46.9 s · hits 1, hull 3/4, rings 2/3, gone back for 1 · ' +
         'speed 66% to 80% (top 85%) · fuel burned 61, boosts 2, empty tank 0.0 s · ' +
         'dodges 3, stalls 1, drift removed 212 · ' +
         'dodge back by belly skim 1, gate 0, distance 2, near misses 4, hints 2 · Rocket League pointing, target camera · controller, Rocket League turning · ' +
@@ -46,7 +48,7 @@ describe('results line', () => {
   });
 
   it('names the other endings', () => {
-    expect(reportLine({ ...report, outcome: 'missed' })).toContain('missed the gate in');
+    expect(reportLine({ ...report, outcome: 'towed' })).toContain('towed to the gate in');
     expect(reportLine({ ...report, outcome: 'wrecked' })).toContain('wrecked in');
   });
 
