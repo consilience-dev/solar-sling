@@ -31,13 +31,16 @@ void heroPlane(vec3 d, float seed, inout vec4 light, inout vec4 gas) {
   float along = smoothstep(0.36, 0.64, fbm(d * 1.9 + seed + 5.0, 3));
   float slope = 1.0 + 0.45 * sign(uHeroStars.y - 0.5) * clamp(y, -1.0, 1.0);
   float band = exp(-0.45 * y * y) * slope;
-  light.xy += band * (0.03 + 0.55 * clouds * (0.3 + strokes) * (0.35 + along)) * vec2(1.0, 0.47);
+  light.xy += band * (0.02 + 0.36 * clouds * (0.3 + strokes) * (0.35 + along)) * vec2(1.0, 0.47);
   gas.x += 0.32 * band * clouds * strokes;
   // The rift runs beside the middle, swells and pinches off, and throws tendrils.
   float shift = 0.9 * (uHeroStars.y - 0.5) + 1.5 * (fbm(d * 1.3 + seed + 61.0, 3) - 0.5);
-  float wide = 1.7 * smoothstep(0.38, 0.66, fbm(d * 3.1 + seed + 17.0, 3)) - 0.12;
-  float field = wide - abs(y - shift + 1.2 * torn) + 1.2 * torn;
-  float rift = smoothstep(0.0, 0.30, field);
+  float wide = 1.25 * smoothstep(0.36, 0.66, fbm(d * 2.2 + seed + 17.0, 3)) - 0.10;
+  // Torn along the band: four times longer than wide.
+  vec3 s = vec3(d.x, (d.y - lean * d.x) * 4.0, d.z) * 3.6 + 0.35 * q + seed;
+  float shred = fbm(s, 6) - 0.5 + 0.5 * (ridgedFbm(s * 1.9 + 7.0, 5) - 0.5);
+  float field = wide - abs(y - shift + 0.5 * torn) + 2.1 * shred;
+  float rift = smoothstep(-0.05, 0.45, field);
   float tendrils = smoothstep(0.52, 0.80, ridgedFbm(vec3(q.x, q.y * 0.6, q.z) * 0.9 + 23.0, 5)) * smoothstep(3.2, 0.6, abs(y - shift));
   shadow(max(rift, 0.7 * tendrils), light, gas);
   // New stars light the gas along the edge of the rift.
@@ -121,7 +124,7 @@ void heroDark(vec2 g, float seed, vec3 d, inout vec4 light, inout vec4 gas) {
   vec3 q = domainWarp(d * 3.0 + seed, 0.9, 4);
   float strokes = ridgedFbm(q * 1.7 + 3.0, 5);
   float wall = exp(-4.0 * (1.0 - dot(d, uHeroAt.xyz)));
-  gas.x += wall * (0.006 + 0.04 * strokes * strokes);
+  gas.x += wall * (0.004 + 0.027 * strokes * strokes);
   light.xy += wall * 0.035 * starClouds(q).x * vec2(1.0, 0.48);
   if (dot(g, g) > 60.0) return;
   vec2 w = domainWarp(g * 0.9 + seed, 0.8, 5);
@@ -138,7 +141,7 @@ void heroDark(vec2 g, float seed, vec3 d, inout vec4 light, inout vec4 gas) {
   vec2 h = g - vec2(0.45 * lean, 0.45);
   float halo = exp(-0.55 * dot(h, h));
   float shells = ridgedFbm(vec2(length(h) * 1.4, atan(h.y, h.x) * 0.5) + 1.3 * w, 5);
-  gas.x += halo * (0.03 + 0.26 * shells * shells * (0.5 + torn));
+  gas.x += halo * (0.02 + 0.17 * shells * shells * (0.5 + torn));
   gas.y += 0.12 * halo * shells * shells;
   shadow(dark, light, gas);
   // Folds of barely lit dust keep it from being a hole.
@@ -172,8 +175,8 @@ void heroShell(vec2 g, float seed, inout vec4 light, inout vec4 gas) {
   // Two hues, so that one of them always stands out from the sky.
   float inner = smoothstep(0.94, 0.78, r);
   float rim = 1.2 * shell * net + 0.12 * shell;
-  gas.x += patchy * (rim * inner + 0.16 * inside * net);
-  gas.y += patchy * (1.2 * rim * (1.0 - 0.75 * inner) + 0.10 * inside * b);
+  gas.x += patchy * (0.8 * rim * inner + 0.03 * inside * net);
+  gas.y += patchy * (1.9 * rim * (1.0 - 0.6 * inner) + 0.02 * inside * b);
 }
 
 void addHero(vec3 d, inout vec4 light, inout vec4 gas) {

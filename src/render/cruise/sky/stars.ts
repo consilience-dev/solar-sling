@@ -43,7 +43,7 @@ const TUNING = {
   clusterShare: 0.006,
   clusterBrightest: 0.7,
   /** The same for a cluster that is the subject of a place. Its stars crowd into this share of its radius. */
-  heroShare: { cluster: 0.022, wall: 0.17, band: 0.17 },
+  heroShare: { cluster: 0.022, wall: 0.17, band: 0.24 },
   heroBrightest: 3.5,
   heroFaintest: 0.09,
   heroCore: 0.2,
@@ -55,8 +55,8 @@ const TUNING = {
   bandWidth: 1.5,
   /** Share of the slots a young cluster uses, and its brilliant stars. */
   youngShare: 0.3,
-  youngGiants: 9,
-  youngGiantFlux: [5, 11],
+  youngGiants: 12,
+  youngGiantFlux: [6, 14],
   heroK: { young: [11_000, 26_000], old: [3400, 6800] },
   slope: 1.08,
   faintest: 0.04,
