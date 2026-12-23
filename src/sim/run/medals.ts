@@ -10,9 +10,6 @@ const TUNING = {
   cleanRingsForStar: 3,
   /** Seconds to dock at the diner for its second star, when the balance does not say. */
   finaleParSeconds: 60,
-  /** From this boost factor up, silver and gold pay extra exotic matter. */
-  riskyBoost: 2,
-  riskyExotic: 1,
 };
 
 /** Most stars to be had in a system or the finale, and on a leg. */
@@ -66,7 +63,7 @@ export function legStars(result: CruiseResult): number {
 
 export const earnedRapidity = (result: TransitResult): number => result.dwEarned ?? result.dwGained;
 
-/** Pays the prize money of a medal. Systems with more to offer are more dangerous and pay more. */
+/** Pays the prize money of a medal. Systems with more to offer are more dangerous and pay more scrap. */
 export function payMedal(
   run: RunState,
   medal: Medal,
@@ -75,9 +72,8 @@ export function payMedal(
 ): void {
   if (medal === 0) return;
   const { scrap, exotic } = balance.medals;
-  const risky = medal >= 2 && boostFactor >= TUNING.riskyBoost;
   run.res.scrap += Math.round(scrap[medal - 1]! * boostFactor);
-  run.res.exotic += exotic[medal - 1]! + (risky ? TUNING.riskyExotic : 0);
+  run.res.exotic += exotic[medal - 1]!;
 }
 
 /** All stars that could be earned on the route of this run. A visited outpost has none to give. */
