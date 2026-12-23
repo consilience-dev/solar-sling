@@ -42,6 +42,8 @@ export interface FlightView {
   rockAhead(): boolean;
   /** Pairs of buoys passed on the way into a ring, counted since the course was built. */
   buoysPassed(): number;
+  /** Which side of the picture the ring of those buoys is on, -1 left to 1 right. */
+  buoySide(): number;
   /** The marker of the ship's drift warns, or not. */
   setDriftWarning(on: boolean): void;
   resize(): void;

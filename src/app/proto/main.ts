@@ -495,7 +495,7 @@ class Page {
     this.hintDodge(dt, now);
     // Events wait for the next frame that is drawn, but each is heard once.
     this.sound.frame(s, this.heard > 0 ? this.events.slice(this.heard) : this.events, 0);
-    this.sound.ticks(this.view.buoysPassed());
+    this.sound.ticks(this.view.buoysPassed(), this.view.buoySide());
     this.heard = this.events.length;
     this.undrawn += dt;
     if (draw && !this.loading) {
