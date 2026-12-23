@@ -23,8 +23,8 @@ const TUNING = {
   destinationOut: [0, 60] as Range,
   destinationRadius: 80,
 
-  /** Course seconds that the drifting rocks are timed for: cu flown per second of the course clock. */
-  shipSpeed: 130,
+  /** Speed of the ship that the drifting rocks are timed for, cu/s. */
+  shipSpeed: 160,
   drift: [12, 38] as Range,
   driftShare: 0.5,
   /** Rocks that lie right across a line somebody will fly: how many per line, how big, and how far off it. */
@@ -33,11 +33,11 @@ const TUNING = {
   blockerOff: 16,
   blockerSpread: 0.12,
   /** Loose rocks around the route, thicker toward its middle. */
-  loose: 360,
+  loose: 90,
   looseRadius: [14, 40] as Range,
   looseOut: 460,
   /** Nothing solid this soon after the start, nor this close before the end. */
-  clearStart: 520,
+  clearStart: 860,
   clearEnd: 260,
   /** Room left round gates and pickups, cu from the surface of a rock. */
   room: 26,

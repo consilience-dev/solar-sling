@@ -49,7 +49,7 @@ describe('settings', () => {
   it('reach the model through its tuning', () => {
     const tuning = { ...momentum.FLIGHT_TUNING };
     applySettings({ ...DEFAULTS, thrust: 200, turn: 1.25, stabiliser: 1 }, tuning);
-    expect(tuning).toMatchObject({ thrustSide: 200, turnScale: 1.25, stabiliser: 1 });
+    expect(tuning).toMatchObject({ thrust: 200, turnScale: 1.25, stabiliser: 1 });
     expect([tuning.pitchTorque, tuning.pitchDamping]).toEqual([20, 16]);
     applySettings({ ...DEFAULTS, turning: 'classic' }, tuning);
     expect([tuning.pitchTorque, tuning.yawTorque, tuning.rollTorque]).toEqual([12.15, 8.92, 36.08]);
