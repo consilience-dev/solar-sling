@@ -46,7 +46,8 @@ import {
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
-  stageRadius: [530, 570] as const,
+  /** Small, so that the inner chain ends within reach of the holes. At 550 su a steady pilot never got there. */
+  stageRadius: [440, 470] as const,
   /**
    * The small bodies offer as much as those of any plain system: `chains` steps of par, whatever the map
    * promises here. The holes come on top, as the risky prize. The lighter one gives the biggest swing
@@ -57,7 +58,7 @@ const TUNING = {
   cast: { asteroid: 5, wreck: 2, comet: 2, planet: 2 } satisfies Cast,
   planets: ['lava', 'rocky', 'ice'] as const,
   /** Small bodies per chain besides the gates: with those and the two holes, 14 at most. */
-  chains: { outer: [4, 5], inner: [3, 4] } as const,
+  chains: { outer: [4, 4], inner: [3, 5] } as const,
   /** Clear space between the holes' rings, or the rubble, and the lowest chain body's ring. */
   chainGap: 6,
   /** Distance between the holes at tier 0 and tier 1, and its spread. */
