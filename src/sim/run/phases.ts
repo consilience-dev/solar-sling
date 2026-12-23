@@ -6,7 +6,7 @@
  * Every function checks the phase first and throws when the app calls it out of turn.
  */
 import type { BalanceConfig } from '@/contracts/balance';
-import type { CruiseResult, CruiseStart } from '@/contracts/cruise';
+import type { CruiseResult, CruiseStart, LegSpec } from '@/contracts/cruise';
 import type { GalaxyMap, MapEdge, MapNode } from '@/contracts/galaxy';
 import {
   type ResourceKind,
@@ -19,7 +19,7 @@ import {
 } from '@/contracts/run';
 import type { SystemSpec } from '@/contracts/system';
 import type { TransitEntry, TransitResult } from '@/contracts/transit';
-import { clamp } from '@/core/dmath';
+import { atan2, clamp } from '@/core/dmath';
 import { requirePhase, requireSpec } from './guards';
 import { layerCount, legTable, stageMaxW } from './legs';
 import { withDoggyBag } from './margin';
@@ -178,12 +178,15 @@ export function chooseDestination(
 
 /**
  * Starts the leg to the chosen destination. A tow can eat the last snacks: check `run.status` before
- * flying, because the phase is then `ended`.
+ * flying, because the phase is then `ended`. A towed ship starts aimed at its destination. That needs the
+ * course `leg`, because the destinations there stand further apart than the routes on the map. Without it
+ * the route's bearing has to do.
  */
 export function beginCruise(
   run: RunState,
   map: GalaxyMap,
   balance: BalanceConfig,
+  leg?: Pick<LegSpec, 'destinations' | 'length'>,
 ): { start: CruiseStart; towed: boolean } {
   requirePhase(run, 'beginCruise', 'map');
   const route = edgeTo(run, map, run.targetNodeId);
@@ -193,8 +196,9 @@ export function beginCruise(
   const towed = Math.abs(run.exitBearing) > balance.run.maxExitBearing;
   run.phase = 'cruise';
   if (towed) {
-    // The tow truck drops the ship on its course. Left pointing sideways it would miss and be towed twice.
-    run.exitBearing = route.bearing;
+    // Left pointing sideways, the ship would miss its destination and be towed twice.
+    const goal = leg?.destinations.find((d) => d.nodeId === run.targetNodeId);
+    run.exitBearing = leg && goal ? atan2(goal.x, leg.length) : route.bearing;
     chargeTow(run, balance);
   }
   return { start: { bearing: run.exitBearing, w: run.w, targetNode: run.targetNodeId }, towed };
