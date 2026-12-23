@@ -94,11 +94,15 @@ Offers: after every ordinary system the player picks one of three cards or skips
 
 Every generated system is certified by the solver before the player can reach it (`Certificate`, item B1), for the entry rapidity range it can be reached with and a base ship:
 
-1. **Ace plan**: a zero-damage plan from the default lane, of at most `aceMaxSwings` (5) swings and `aceMaxSeconds` (40 s) of stage time, exiting within 0.3 rad of an onward bearing with gain `≥ aceFactor · dwPar · boostFactor` (default 1.6× par). The limits keep "perfect play" something a person could actually fly; longer chains are legal in play and are the push-your-luck part of the game, but no guarantee depends on them.
+1. **Ace plan**: a zero-damage plan from the default lane, of at most `aceMaxSwings` (5) swings and `max(aceMaxSeconds, 1.6 × the coasting time across the stage)` of stage time (40 s, or longer for a slow ship), exiting within 0.3 rad of an onward bearing with gain `≥ aceFactor · dwPar · boostFactor` (default 1.6× par). The limits keep "perfect play" something a person could actually fly; longer chains are legal in play and are the push-your-luck part of the game, but no guarantee depends on them.
 2. **Simple strategy**: what a careful beginner does, tested the way people really play, with re-aiming. From the default lane: at most `simpleMaxSwings` (3) swings, each chosen after seeing where the last one actually left the ship; grabs may be pre-held (so the press needs no timing); up to `simpleMaxFuel` (10) fuel of steering between swings. It is scored as a greedy worst case: for each swing in turn, take the worst result over press and release errors of `−simpleJitterMs, 0, +simpleJitterMs` (80 ms), then choose the next swing from that worst state. The worst-case total must be `≥ simpleFactor · dwPar · boostFactor` (0.6× par) with no damage, leaving within `maxExitBearing` of coreward.
 3. **Pass-through**: at least one entry lane on which doing nothing at all crosses the system unharmed. The first such lane is the system's **default lane**, given to a ship that arrives with a poor approach (`04-cruise-spec` §4).
 
 Forgiveness comes from geometry: a release that is late by `δt` on a tether of radius `r` at speed `v` is off by `v · δt / r` radians. Planet anchor rings are therefore at least 28 su (`06` §3), which keeps an 80 ms error under about 0.17 rad at any speed, while tight tethers close to the body stay the expert's faster, riskier choice.
+
+A certificate is a property of the **layout**: it is computed with the uncapped balance (the global `run.maxW`), not with the posted speed limit of §7. The limit is applied afterwards, where the certified ace gain is used (the ace margin and closed-route maths take `min(stage limit, w + aceGain)`).
+
+Target for the generators: at least 75% of layouts pass both rules within 3 attempts and every system within 20 without needing the fallback (first measurement on the G2 batch: 75 to 88%, and 100%).
 
 A system that fails is regenerated from the next derived seed (up to 20 tries), then replaced by the archetype's hand-checked fallback layout. So every stage has a floor a beginner can reach, a par a good player reaches, and headroom an expert can exploit.
 
@@ -142,11 +146,13 @@ Simulated players (`SkillProfile`) differ in timing error on press and release, 
 | average | 75 ms | 10–25% |
 | novice | 120 ms | under 3% |
 
-Appetizer shifts each band up by roughly one row; Extra Spicy down by one row. Three structural effects keep strong players honest without rubber-banding:
+Appetizer shifts each band up by roughly one row; Extra Spicy down by one row. Four structural effects keep strong players honest without rubber-banding:
 
 1. **Speed raises the tempo.** On-screen speed is `β · C_SU`; a fast ship has less time per decision, but the speed of light caps it at a humanly playable level.
 2. **Speed makes steering expensive.** Fuel per degree grows with rapidity.
 3. **Speed makes the finale harder.** Everything gained must be shed against Sgr A*'s spin to dock at the diner.
+
+4. **The posted speed limit.** Rapidity adds up without diminishing returns, so without a ceiling a good pilot banks so much speed in the first three systems that hunger stops mattering (measured by B2: the "good" profile entered layer 3 at rapidity 3.4, about 2 above par). So each region posts a limit: in the system at layer `k` and on the leg after it, rapidity is capped at `min(run.maxW, parW[k + 1] + leadCap)` with `leadCap = 0.6`. A pilot at the limit eats about `e^−0.6 ≈ 0.55` rations per leg instead of 1: comfortable, never free, and it has to be earned again in every system. At the limit the smart play shifts from speed to loot and safety. The run logic applies the same cap in the ace margin and closed-route maths. In the fiction it is the galactic highway code: a roadside sign per region ("SPEED LIMIT 0.96c"), which Zib resents. The HUD's speed gauge shows par and the limit.
 
 First check of the starting numbers with a simplified model (`plan/reference/economy_first_check.py`: per-system gain and snack income as noisy multiples of par): par play arrives with 3.1 rations left; 90% of par gain arrives with 1.6; 80% starves on leg 7; win rates ace 100%, expert 99.8%, good 69%, average 4%, novice 0%. The shape is right; "average" is below its band, so B2 should first try `start.snacks 5 → 5.5` and `parSnackIncome`-driving pickup amounts before touching the par curve.
 

@@ -80,6 +80,13 @@ export const PlusIcon = () => (
   </Svg>
 );
 
+/** Two arrows pointing apart: a sideways dash. */
+export const DodgeIcon = () => (
+  <Svg>
+    <path fill="currentColor" d="M9.5 4v16L1.5 12zM14.5 4v16l8-8z" />
+  </Svg>
+);
+
 export const PauseIcon = () => (
   <Svg>
     <rect x="5.5" y="4" width="4.5" height="16" rx="1.2" fill="currentColor" />

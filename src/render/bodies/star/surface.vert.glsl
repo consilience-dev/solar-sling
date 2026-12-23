@@ -1,4 +1,4 @@
-#include <star/relativity>
+#include <relativity>
 uniform float uRadius;
 out vec3 vUnit;
 out vec3 vWorld;

@@ -60,14 +60,17 @@ export function shipStats(
   return s;
 }
 
-/** A copy of `res` held between zero and the ship's capacities. */
-export function clampResources(res: Resources, stats: ShipStats): Resources {
+/**
+ * A copy of `res` held between zero and the ship's capacities. A kiosk can hand out more snacks than the
+ * pantry holds, so pass the level the crew had before: it is allowed to stay.
+ */
+export function clampResources(res: Resources, stats: ShipStats, snacksBefore = 0): Resources {
   for (const [kind, value] of Object.entries(res)) {
     if (!Number.isFinite(value)) throw new Error(`run: resource ${kind} is ${value}`);
   }
   return {
     fuel: clamp(res.fuel, 0, stats.maxFuel),
-    snacks: clamp(res.snacks, 0, stats.maxSnacks),
+    snacks: clamp(res.snacks, 0, Math.max(stats.maxSnacks, snacksBefore)),
     scrap: Math.max(0, res.scrap),
     exotic: Math.max(0, res.exotic),
     boost: clamp(res.boost, 0, stats.maxBoost),
@@ -75,8 +78,9 @@ export function clampResources(res: Resources, stats: ShipStats): Resources {
   };
 }
 
-/** Adds `gain` to `res` in place, up to the ship's capacities. */
+/** Adds `gain` to `res` in place, up to the ship's capacities. Snacks above capacity are kept but not added to. */
 export function grantResources(res: Resources, gain: Partial<Resources>, stats: ShipStats): void {
+  const snacksBefore = res.snacks;
   for (const kind of Object.keys(gain) as (keyof Resources)[]) res[kind] += gain[kind]!;
-  Object.assign(res, clampResources(res, stats));
+  Object.assign(res, clampResources(res, stats, snacksBefore));
 }

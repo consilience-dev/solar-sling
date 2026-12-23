@@ -8,7 +8,7 @@ import { binaryBlackHole } from './binaryBlackHole';
 import { blackHole } from './blackHole';
 import { blueGiant } from './blueGiant';
 import { brownDwarf } from './brownDwarf';
-import { type CheckOptions, checkSystem } from './checks';
+import { type CheckOptions, checkSystem, laneMisses } from './checks';
 import { cluster } from './cluster';
 import { hotJupiter } from './hotJupiter';
 import { outpost } from './outpost';
@@ -50,6 +50,8 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
 
 /** Layouts tried per attempt before falling back to the fixed one. */
 const MAX_TRIES = 12;
+/** Valid layouts compared, at most, when none has a default lane that is safe at every speed. */
+const MAX_COMPARED = 4;
 
 /** Every rule a finished stage breaks, or an empty list. */
 export function systemProblems(spec: SystemSpec, p: GenParams, extra?: CheckOptions): string[] {
@@ -60,15 +62,26 @@ export function systemProblems(spec: SystemSpec, p: GenParams, extra?: CheckOpti
 
 /**
  * The stage for a map node. The same node, context and attempt always give the same system, and the
- * result always passes `systemProblems`. Raise `attempt` to get a different layout.
+ * result always passes `systemProblems`. Of the first few valid layouts it takes the one whose
+ * default lane is safe at the most speeds. Raise `attempt` to get a different layout.
  */
 export function generateSystem(node: MapNode, ctx: GenContext): SystemSpec {
   const p: GenParams = { ...ctx, node, attempt: ctx.attempt ?? 0 };
   const def = ARCHETYPES[node.archetype];
   const seed = derive(node.seed, 'attempt', p.attempt);
+  let best: SystemSpec | undefined;
+  let fewest = Number.POSITIVE_INFINITY;
+  let compared = 0;
   for (let i = 0; i < MAX_TRIES; i++) {
     const spec = def.generate(makeRng(i === 0 ? seed : derive(seed, 'retry', i)), p);
-    if (systemProblems(spec, p).length === 0) return spec;
+    if (systemProblems(spec, p).length > 0) continue;
+    if (def.checks?.noPassThrough) return spec;
+    const misses = laneMisses(spec, p, fewest);
+    if (misses < fewest) {
+      best = spec;
+      fewest = misses;
+    }
+    if (fewest === 0 || ++compared === MAX_COMPARED) break;
   }
-  return def.fallback(p);
+  return best ?? def.fallback(p);
 }

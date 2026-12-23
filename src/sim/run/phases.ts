@@ -9,6 +9,7 @@ import type { BalanceConfig } from '@/contracts/balance';
 import type { CruiseResult, CruiseStart } from '@/contracts/cruise';
 import type { GalaxyMap, MapEdge, MapNode } from '@/contracts/galaxy';
 import {
+  type ResourceKind,
   type RunConfig,
   type RunState,
   type RunStatus,
@@ -21,9 +22,11 @@ import type { TransitEntry, TransitResult } from '@/contracts/transit';
 import { clamp } from '@/core/dmath';
 import { requirePhase, requireSpec } from './guards';
 import { layerCount, legTable } from './legs';
+import { withDoggyBag } from './margin';
 import { openShop } from './offers';
 import { PERK_TUNING } from './perks';
-import { clampResources, shipStats } from './stats';
+import { legScore, stageScore, winScore } from './score';
+import { clampResources, grantResources, shipStats } from './stats';
 
 const TUNING = {
   /** Entry quality from which the player picks the lane (04-cruise §4). */
@@ -55,11 +58,26 @@ function endRun(run: RunState, status: RunStatus): void {
   run.offer = null;
 }
 
-/** Ends the run when the pantry is empty. Returns true when the crew can go on. */
+/** Ends the run when the pantry is empty and no leftovers turn up. Returns true when the crew can go on. */
 function survivesHunger(run: RunState): boolean {
   if (run.res.snacks > 0) return true;
+  if (run.perks.includes('leftovers') && !run.usedPerks.includes('leftovers')) {
+    run.usedPerks.push('leftovers');
+    grantResources(run.res, { snacks: PERK_TUNING.leftoversRations }, run.stats);
+    return true;
+  }
   endRun(run, 'starved');
   return false;
+}
+
+/** The extra helping of the `gourmet` perk on snacks collected in either mode. */
+function applyGourmet(run: RunState, collected: Partial<Record<ResourceKind, number>>): void {
+  if (!run.perks.includes('gourmet')) return;
+  grantResources(
+    run.res,
+    { snacks: PERK_TUNING.gourmetBonus * (collected.snacks ?? 0) },
+    run.stats,
+  );
 }
 
 /** Charges a tow in rations. Returns true when the crew survives it. */
@@ -111,10 +129,19 @@ export function canTravel(run: RunState, map: GalaxyMap, toNode: number): boolea
   return run.phase === 'map' && edgeTo(run, map, toNode) !== undefined;
 }
 
-export function chooseDestination(run: RunState, map: GalaxyMap, toNode: number): void {
+/** `closed` is the answer of `closedNodes`: routes the navigator refuses (07-economy §6). */
+export function chooseDestination(
+  run: RunState,
+  map: GalaxyMap,
+  toNode: number,
+  closed: readonly number[] = [],
+): void {
   requirePhase(run, 'chooseDestination', 'map');
   if (!canTravel(run, map, toNode)) {
     throw new Error(`run.chooseDestination: no route from node ${run.nodeId} to node ${toNode}`);
+  }
+  if (closed.includes(toNode)) {
+    throw new Error(`run.chooseDestination: node ${toNode} is closed, the crew would starve there`);
   }
   run.targetNodeId = toNode;
 }
@@ -153,10 +180,11 @@ export function applyCruiseResult(
   if (arrived && !edgeTo(run, map, result.nodeId)) {
     throw new Error(`run.applyCruiseResult: no route from node ${run.nodeId} to ${result.nodeId}`);
   }
-  run.res = clampResources(result.res, run.stats);
+  run.res = clampResources(result.res, run.stats, run.res.snacks);
   setRapidity(run, result.w, balance);
   run.shipYears += result.shipYears;
   run.galaxyYears += result.galaxyYears;
+  run.score += legScore(result, balance);
 
   if (result.outcome === 'destroyed' || run.res.hull <= 0) {
     endRun(run, 'destroyed');
@@ -164,13 +192,15 @@ export function applyCruiseResult(
   }
   if (!arrived) run.res.snacks = 0;
   if (!survivesHunger(run)) return;
+  applyGourmet(run, result.collected);
 
-  const node = nodeOf(map, result.nodeId);
+  // Leftovers found mid-leg carry the ship to where it was heading, without the approach bonus.
+  const node = nodeOf(map, arrived ? result.nodeId : run.targetNodeId);
   const lastLayer = map.layers.length - 1;
   run.nodeId = node.id;
   run.layer = node.layer;
   run.targetNodeId = -1;
-  run.entryQuality = clamp(result.entryQuality, 0, 1);
+  run.entryQuality = arrived ? clamp(result.entryQuality, 0, 1) : 0;
   run.distanceLy = legTable(map.layers.length, balance).radiusLy[node.layer]!;
   run.phase = node.layer === lastLayer ? 'finale' : 'transit';
 }
@@ -185,18 +215,20 @@ function entryRapidity(run: RunState, balance: BalanceConfig): number {
   return Math.min(balance.run.maxW, run.w + tailwind);
 }
 
-/** Entry for the Transit sim. Without the right to choose, the ship always takes the centre lane. */
+/**
+ * Entry for the Transit sim. A ship without the right to choose gets the system's default lane, which is
+ * `certificate.passThroughLanes[0]` (04-cruise §4), or the centre lane while there is no certificate.
+ */
 export function beginTransit(
   run: RunState,
   spec: SystemSpec,
   lane: number,
   balance: BalanceConfig,
+  defaultLane: number = spec.entryLanes.findIndex((l) => l.label === 'centre'),
 ): TransitEntry {
   requirePhase(run, 'beginTransit', 'transit', 'finale');
   requireSpec(run, spec, 'beginTransit');
-  const taken = laneChoiceAllowed(run)
-    ? lane
-    : spec.entryLanes.findIndex((l) => l.label === 'centre');
+  const taken = laneChoiceAllowed(run) ? lane : defaultLane;
   if (!spec.entryLanes[taken]) throw new Error(`run.beginTransit: no entry lane ${taken}`);
   return { lane: taken, w: entryRapidity(run, balance) };
 }
@@ -222,7 +254,7 @@ export function applyTransitResult(
   const docked = result.outcome === 'docked';
   const wIn = entryRapidity(run, balance);
 
-  run.res = clampResources(result.res, run.stats);
+  run.res = clampResources(result.res, run.stats, run.res.snacks);
   setRapidity(run, result.w, balance);
   // A docked ship is sent off straight coreward.
   run.exitBearing = result.outcome === 'exited' ? result.exitBearing : 0;
@@ -247,12 +279,19 @@ export function applyTransitResult(
     exitBearing: run.exitBearing,
   };
   run.history.push(stage);
-  advance(run, spec, result, isFinale, docked, balance);
+  advance(run, map, spec, result, isFinale, docked, balance);
+
+  // Flying past the diner is not a finished stage, so retries cannot collect its bonuses.
+  const survived = isFinale ? run.status === 'won' : run.status === 'active';
+  const parOut = isFinale ? null : map.parW[run.layer + 1]!;
+  run.score += stageScore(stage, result, survived, parOut, balance);
+  if (run.status === 'won') run.score += winScore(run.res.snacks, balance);
   return stage;
 }
 
 function advance(
   run: RunState,
+  map: GalaxyMap,
   spec: SystemSpec,
   result: TransitResult,
   isFinale: boolean,
@@ -267,12 +306,19 @@ function advance(
     endRun(run, 'destroyed');
     return;
   }
+  applyGourmet(run, result.collected);
   if (isFinale && docked) {
     endRun(run, 'won');
     return;
   }
   if (result.outcome === 'starved') run.res.snacks = 0;
+  if (docked && spec.archetype === 'outpost') {
+    run.res.snacks = withDoggyBag(run, map, run.nodeId, run.res.snacks, run.w, balance);
+  }
   if (!survivesHunger(run)) return;
+  if (result.damageTaken === 0 && run.perks.includes('tipJar')) {
+    run.res.scrap += PERK_TUNING.tipJarScrap;
+  }
 
   if (isFinale) {
     chargeTow(run, balance);
