@@ -28,10 +28,6 @@ const TUNING = {
   standing: 1e6,
   /** The line at its shortest, as a share of the ring. */
   shortest: 0.42,
-  /** Half width of the gate, rad: about 40 degrees of rim in all. */
-  gateHalfWidth: 0.35,
-  /** What one pickup holds. */
-  amount: { fuel: 3, boost: 1 },
   /** Distance between neighbours in an arc, su. */
   step: 11,
   /** An easy arc is passed early in the hold, as a share of the ring. A tight one lies just outside the shortest line. */
@@ -57,7 +53,7 @@ export interface Place {
   ring: number;
   look: { class: PlanetClass | 'asteroid'; radius: number };
   /** One arc of one kind around it. */
-  arc?: { kind: 'fuel' | 'boost'; count: number; tight?: boolean };
+  arc?: { kind: 'fuel' | 'boost'; count: number; tight?: boolean; amount?: number };
 }
 
 export interface Plan {
@@ -70,7 +66,7 @@ export interface Plan {
     off?: { r: number; angle: number };
   };
   places: Place[];
-  gate: { bearing: number; name: string };
+  gate: { bearing: number; name: string; half: number };
   /** A hit costs speed, never hull. */
   safe: boolean;
   /** -1 swaps left and right. */
@@ -160,9 +156,16 @@ export function layStage(rng: Rng, plan: Plan, params: GenParams): Stage {
     const middle = dir > 0 ? place.angle : PI - place.angle;
     const span = ((arc.count - 1) * TUNING.step) / r;
     for (const spot of pickupArc(host.id, r, middle - span / 2, span, arc.count))
-      addPickup(d, arc.kind, TUNING.amount[arc.kind], spot);
+      addPickup(d, arc.kind, arc.amount ?? 1, spot);
   });
   return stage;
+}
+
+/** What a MAX release at every world of the better way adds up to. */
+function bestWay(places: readonly Place[]): number {
+  const sum = (role: Place['role']) =>
+    places.reduce((total, p) => total + (p.role === role ? p.value : 0), 0);
+  return sum('start') + Math.max(sum('outer'), sum('inner'));
 }
 
 /** The ship comes in at the bottom, flying straight at the star. */
@@ -173,11 +176,12 @@ export function finishStage({ d }: Stage, plan: Plan): ProtoSystem {
     spec,
     name: spec.name,
     entry: { offset: 0, bearing: 0 },
-    gate: { bearing, half: TUNING.gateHalfWidth, name: plan.gate.name },
+    gate: { bearing, half: plan.gate.half, name: plan.gate.name },
     // The star comes first in the kit and has nothing to hold on to.
     bodies: [null, ...plan.places.map(({ role, value }) => ({ role, value }))],
     // Body 0 is the star.
     ...(plan.route && { route: plan.route.map((place) => place + 1) }),
+    best: bestWay(plan.places),
     safe: plan.safe,
   };
 }

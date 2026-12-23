@@ -106,6 +106,23 @@ export const TUNING = {
     /** With an empty tank the ship still turns, free, at this share of the rate. */
     dry: 0.4,
   },
+  /** What the systems are laid out from. Read whenever one is built. */
+  board: {
+    /** Whole width of the gate, degrees: at home, then for each number of rungs crossed. */
+    gate: { home: 30, after: [20, 16, 12, 10] },
+    /**
+     * One row for each system of a trip, one new thing at a time; the last row stays. `fuel`: in the arc on the safe
+     * side, the one on the fast side holds 1.75 times that. `boost`: orbs in the arc on the fast side. `rocks`: in all.
+     */
+    systems: [
+      { fuel: 0, boost: 0, rocks: 0 },
+      { fuel: 0, boost: 0, rocks: 12 },
+      { fuel: 12, boost: 0, rocks: 14 },
+      { fuel: 12, boost: 2, rocks: 14 },
+    ],
+    /** What all worlds of a way pay together, however many there are. */
+    pays: { outer: 0.65, inner: 0.95 },
+  },
 };
 
 export type ProtoTuning = typeof TUNING;

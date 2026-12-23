@@ -47,6 +47,8 @@ export interface ProtoSystem {
   bodies: (BodyExtra | null)[];
   /** Body indices of one good way through, in order, for the look before the start. */
   route?: number[];
+  /** Rapidity gained on the way that pays most, letting go at MAX at every world, without boosts. */
+  best?: number;
   /** True for the home system: a hit costs speed, never hull. */
   safe: boolean;
 }
