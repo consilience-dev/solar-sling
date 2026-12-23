@@ -43,7 +43,7 @@ export const SHIP_TUNING: Readonly<ShipTuning> = {
   fieldSoft: 40,
   fieldHard: 90,
   fieldBounce: 0.8,
-  glideDrag: 0.05,
+  glideDrag: 0.02,
   glideSeconds: 0.3,
   dodgeSafeSeconds: 0,
   moveSeconds: 0.65,
