@@ -1,6 +1,7 @@
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, StarVisual, SystemSpec } from '@/contracts/system';
 import { lerp, makeRng, TAU } from '@/core';
+import { type Cast, castChains } from './cast';
 import {
   addBody,
   addPair,
@@ -8,39 +9,37 @@ import {
   createDraft,
   type Draft,
   finish,
-  fitStage,
-  gainTarget,
-  keplerBeta,
   type LooseBody,
   makeBarycentre,
   makeStar,
-  placeOrbits,
-  planetName,
-  sizeToPar,
   starName,
   TABLES,
 } from './kit';
 import {
   addBelt,
-  addPlanet,
-  aimLanes,
+  BESIDE_PAIR,
   betaAt,
+  firstWithRoom,
+  fixedPlanets,
+  gainBeside,
+  type LitArcs,
+  litArcs,
   type PlanetPlan,
+  pairSpeed,
   parLoot,
-  planetRing,
   rockRing,
-  rollPlanetRadius,
-  swingLoot,
+  spreadLoot,
   windStrength,
 } from './kit-g4';
-import { addPickup, lootBudget, sprinklePickups } from './pickups';
+import { addPickup, fillArcs, lootBudget } from './pickups';
 import { radialExtent } from './rails';
 import type { ArchetypeDef, GenParams } from './types';
 
 /** Distances marked "radii" are in stellar radii. */
 const TUNING = {
-  stage: [560, 700] as const,
-  starRadius: [40, 70] as const,
+  /** The stage reaches this far beyond the belt. */
+  room: [330, 370] as const,
+  starRadius: [40, 60] as const,
   tempK: [20000, 40000] as const,
   mass: [15, 60] as const,
   activity: 0.75,
@@ -51,25 +50,37 @@ const TUNING = {
   scoop: { inner: 1.6, outer: 2.6, rate: 0.12 },
   /** Radii, and the rapidity a radial crossing at par speed costs. */
   wind: { extent: 4, cost: [0.08, 0.13] as const },
+  /** Fuel in the light, where the boost refills, with a snack pod at the end of the inner arc. */
+  dive: {
+    at: [1.8, 2.05],
+    weight: [1, 0.6],
+    pieces: 6,
+    span: 1.6,
+    turn: 0.5,
+    dare: 0.8,
+  } satisfies LitArcs,
+  /** Share of the stage's fuel and snacks on those arcs. */
+  diveShare: { fuel: 0.5, snacks: 0.6 },
   /** Radii, and rad/s: where exotic matter drifts in the wind. */
   exotic: { at: [2, 2.7] as const, spin: 0.12 },
   pair: {
     chance: 0.3,
-    separation: [180, 240] as const,
+    separation: [180, 200] as const,
     /** Mass of the second star over the first. */
     massRatio: [0.75, 1] as const,
     /** Clear space between the two anchor rings. */
     ringGap: 3,
-    /** Speed of the stars relative to each other, against a planet's beta1. */
-    beta: 0.55,
+    /** What the quicker star carries, in units of par, and the speed it never passes. */
+    share: 0.5,
+    maxBeta: 0.4,
     /** Their heat zones overlap, so each brings only this share. */
     heatShare: 0.6,
   },
-  /** A lone star gives no speed, so it needs at least two planets. A pair can do with one. */
   /** Clear space between the heat and the outer entry lanes. */
   laneMargin: 4,
-  planets: { single: [2, 3] as const, pair: [1, 3] as const },
-  minGap: [16, 8] as const,
+  /** Scorched worlds, bare rocks and what is left of those who came for the boost. */
+  cast: { planet: 3, asteroid: 4, giant: 2, wreck: 2 } satisfies Cast,
+  classes: ['lava', 'desert', 'rocky'] as const,
   beta1: 0.12,
   belt: {
     /** Rocks at tier 0 and tier 1. */
@@ -90,7 +101,8 @@ interface Layout {
   massRatio: number;
   pairAngle: number;
   windCost: number;
-  planets: PlanetPlan[];
+  /** Only the fallback names its planets. Everything else gets chains. */
+  planets?: PlanetPlan[];
   /** Rocks in the belt, and its distance from the centre. */
   belt: { r: number; count: number };
   dir?: 1 | -1;
@@ -131,39 +143,25 @@ function roll(rng: Rng, p: GenParams): Layout {
       lumClass: rng.chance(t.wolfRayetChance) ? ('wolfRayet' as const) : ('giant' as const),
     };
   });
-  const stage = paired ? t.stage[1] - rng.range(0, 40) : rng.range(...t.stage);
   // The lighter star is the second one, so it swings wider.
   const wobble = separation / (1 + massRatio);
   const hot = wobble + t.heat.extent * Math.max(...stars.map((s) => s.radius));
   const { halfWidth, clearance, rocks } = t.belt;
   const beltRoom = 2 * (halfWidth + clearance);
 
-  const bodies = Array.from(
-    { length: paired ? rng.int(...t.planets.pair) : rng.int(...t.planets.single) },
-    () => {
-      const cls = rng.pick(['gasGiant', 'iceGiant', 'rocky', 'desert', 'lava'] as const);
-      return { class: cls, radius: rollPlanetRadius(rng, cls) };
-    },
-  );
-  const rings = bodies.map((b) => planetRing(b.radius));
-  const orbits = placeOrbits(rng, {
-    inner: hot + beltRoom,
-    outer: stage - TABLES.stage.rimMargin,
-    count: bodies.length,
-    minGap: lerp(...t.minGap, tier),
-    rings,
-    spread: 0.85,
-  });
   return {
-    stage,
+    // The outer lanes stay out of the light, or no lane would be safe.
+    stage: Math.max(
+      hot + beltRoom + rng.range(...t.room),
+      (hot + t.laneMargin) / TABLES.stage.laneOffset,
+    ),
     stars,
     separation,
     massRatio,
     pairAngle: rng.range(0, TAU),
     windCost: rng.range(...t.wind.cost),
-    planets: orbits.map((a, i) => ({ ...bodies[i]!, a, angle: rng.range(0, TAU) })),
     belt: {
-      r: rng.range(hot + beltRoom / 2, orbits[0]! - rings[0]! - beltRoom / 2),
+      r: hot + beltRoom / 2,
       count: Math.round(lerp(...rocks, tier)),
     },
   };
@@ -193,7 +191,7 @@ function blueStar(
   };
 }
 
-function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
+function build(rng: Rng, p: GenParams, l: Layout): SystemSpec | null {
   const t = TUNING;
   const d = createDraft(rng, p, 'blueGiant', { radius: l.stage, dir: l.dir });
   let stars: BodySpec[];
@@ -208,23 +206,22 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
     stars = addPair(d, a!, b!, {
       separation: l.separation,
       massRatio: l.massRatio,
-      relBeta: t.pair.beta,
+      relBeta: pairSpeed(p, t.pair.share, l.massRatio, t.pair.maxBeta),
       angle: l.pairAngle,
     });
     centre = addBody(d, makeBarycentre(rng, `${d.name} AB buoy`));
   }
-  l.planets.forEach((plan, i) => {
-    const beta = keplerBeta(t.beta1, l.planets[0]!.a, plan.a);
-    addPlanet(d, rng, plan, planetName(d.name, i), beta);
-  });
-  if (l !== FALLBACK) {
-    fitStage(d, rng);
-    // The outer lanes stay out of the light, or no lane would be safe.
-    const hot = Math.max(...stars.map((s) => (s.orbit?.a ?? 0) + s.heat!.radius));
-    d.radius = Math.max(d.radius, (hot + t.laneMargin) / TABLES.stage.laneOffset);
-  }
-  sizeToPar(d.bodies, gainTarget(p));
-  aimLanes(d, rng);
+  const chains = l.planets
+    ? null
+    : castChains(d, rng, {
+        least: l.belt.r + t.belt.halfWidth + t.belt.clearance,
+        cast: t.cast,
+        classes: t.classes,
+        gain: gainBeside(p, stars),
+        ...(stars.length > 1 ? BESIDE_PAIR : {}),
+      });
+  if (l.planets) fixedPlanets(d, rng, l.planets, t.beta1);
+  else if (!chains) return null;
 
   for (const star of stars) {
     const end = Math.min(
@@ -240,8 +237,8 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
     });
   }
 
-  const guide = d.bodies.find((b) => b.kind === 'planet');
-  if (guide) {
+  {
+    const guide = chains ? chains.gates[0]! : d.bodies.find((b) => b.kind === 'planet')!;
     const rocks = rockRing(rng, {
       ...l.belt,
       halfWidth: t.belt.halfWidth,
@@ -262,18 +259,22 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
       angVel: d.dir * t.exotic.spin,
     });
   }
-  const planets = d.bodies.filter((b) => b.kind === 'planet');
-  swingLoot(d, planets, 'fuel', parLoot(budget, 'fuel'));
-  sprinklePickups(rng, d, budget);
+  const { inner, outer } = litArcs(d, rng, p, host, t.dive);
+  fillArcs(d, [inner, outer], { fuel: t.diveShare.fuel * parLoot(budget, 'fuel') }, () => ['fuel']);
+  addPickup(d, 'snacks', t.diveShare.snacks * parLoot(budget, 'snacks'), inner.beyond);
+  // The rest waits along the chains, in the cold.
+  spreadLoot(rng, d, chains, budget, stars);
   return finish(d);
 }
 
+const fallback = (p: GenParams): SystemSpec => build(makeRng(p.node.seed), p, FALLBACK)!;
+
 /**
  * One or two fierce stars. Boost charges refill in the light close in, exactly where the hull cooks,
- * and the wind shoves the ship back out. The planets are far away and few.
+ * and the wind shoves the ship back out. The chains run far out, beyond a belt of rocks.
  */
 export const blueGiant: ArchetypeDef = {
   id: 'blueGiant',
-  generate: (rng, p) => build(rng, p, roll(rng, p)),
-  fallback: (p) => build(makeRng(p.node.seed), p, FALLBACK),
+  generate: (rng, p) => firstWithRoom(() => build(rng, p, roll(rng, p))) ?? fallback(p),
+  fallback,
 };

@@ -463,7 +463,7 @@ function passFlybys(s: CruiseState, px: number, py: number, pz: number): void {
     }
     const rho = crossingDistance(ax, ay, az, bx, by, bz);
     if (rho <= hazard.radius + SHIP_RADIUS_CU) continue;
-    if (rho > hazard.flybyRadius) continue;
+    if (hazard.kind !== 'rogue' || rho > hazard.flybyRadius) continue;
     const closeness = 1 - (rho - hazard.radius) / (hazard.flybyRadius - hazard.radius);
     const { flybyEdgeShare } = TUNING;
     const dw = hazard.flybyDw * (flybyEdgeShare + (1 - flybyEdgeShare) * closeness);

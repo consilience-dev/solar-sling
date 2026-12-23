@@ -7,9 +7,14 @@ import { ARCHETYPES, generateSystem, homeSystem } from '@/gen/systems';
 import type { ContentSource } from './content';
 import { withVariety } from './variety';
 
-/** Kinds the map does not offer: placeholders, and twin black holes until a good player can win medals there. */
+/**
+ * Kinds the map does not offer: placeholders, and those where a good player finds too little to do, which
+ * means fewer than 4 swings and 5 pickups on more than one seed in five.
+ */
 const HIDDEN: ReadonlySet<ArchetypeId> = new Set<ArchetypeId>([
   'binaryBlackHole',
+  'blueGiant',
+  'protoDisk',
   ...Object.values(ARCHETYPES).flatMap(({ id, isPlaceholder }) => (isPlaceholder ? [id] : [])),
 ]);
 
