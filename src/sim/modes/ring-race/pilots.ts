@@ -287,7 +287,8 @@ export function slingerPilot(speed = TUNING.slingCruise): Pilot {
   return (s) => {
     const v = velocity(s);
     const ring = nextRing(s);
-    const way = minus(at(ring), at(s));
+    // A ring seen from its edge cannot be flown through, so the circle has to lead to a place in front of it.
+    const { way } = wayTo(s, ring, speed);
     const ahead = unit(v);
     const along = dot(way, ahead);
     const miss = length(plus(way, ahead, -along));
@@ -309,7 +310,9 @@ export function slingerPilot(speed = TUNING.slingCruise): Pilot {
       return hands;
     // The nose chooses the side.
     const lean = plus(s.nose, ahead, -dot(s.nose, ahead));
-    const isReady = dot(unit(lean), unit(plus(way, ahead, -along))) > TUNING.slingSide;
+    // With a keel the stick does, and it is right over at once.
+    const isReady =
+      isSteadied(s) || dot(unit(lean), unit(plus(way, ahead, -along))) > TUNING.slingSide;
     return { ...push(s, way), sling: isReady && !s.slingWasDown };
   };
 }

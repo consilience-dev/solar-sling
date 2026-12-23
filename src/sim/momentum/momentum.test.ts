@@ -27,6 +27,7 @@ import {
   RULES_VERSION,
   rockAt,
   STEADY_FLIGHT,
+  slingAt,
   spotOn,
   stepFlight,
   straightPilot,
@@ -1676,6 +1677,85 @@ describe('sling', () => {
     expect(cause({}, { rocks: [{ ...rock(0, 115), y: 80 }] })).toBe('hit');
   });
 
+  describe('on the ship with the keel', () => {
+    const { keelBite, leadMost } = FLIGHT_TUNING;
+    const keeled = (vz: number, tuning: Partial<FlightTuning> = {}) =>
+      flying(vz, { keelBite, ...tuning });
+    /** How far the nose is off the way, in degrees. */
+    const lead = (s: Flight) => {
+      const along = s.vx * s.nose[0] + s.vy * s.nose[1] + s.vz * s.nose[2];
+      return (Math.acos(Math.min(1, along / speedOf(s))) * 180) / PI;
+    };
+
+    it('has the nose on the way when it lets go, so that the keel has nothing to scrub', () => {
+      const s = keeled(300);
+      hold(s, { sling: true }, 1);
+      expect(s.keelOpen).toBe(0);
+      expect(lead(s)).toBeLessThan(5);
+      hold(s, {}, 1);
+      expect(speedOf(s)).toBeGreaterThan(295);
+      // Without that, letting go costs a fifth of the speed or more.
+      const loose = keeled(300, { leadMost: 0 });
+      hold(loose, { sling: true }, 1);
+      expect(lead(loose)).toBeGreaterThan(90);
+      hold(loose, {}, 1);
+      expect(speedOf(loose)).toBeLessThan(250);
+    });
+
+    it.each([
+      ['yaw', 1, 'x'],
+      ['yaw', -1, 'x'],
+      ['pitch', 1, 'y'],
+      ['pitch', -1, 'y'],
+    ] as const)('goes where the stick is held, at once: %s %s', (stick, way, axis) => {
+      const s = keeled(300);
+      hold(s, { sling: true, [stick]: way }, DT);
+      expect(s.sling![axis] / slingReach).toBeCloseTo(way, 2);
+      hold(s, { sling: true, [stick]: way }, 0.4);
+      for (let i = 0; i < 10; i++) {
+        hold(s, { sling: true, [stick]: way }, 0.1);
+        expect(Math.abs(lead(s) - leadMost)).toBeLessThan(2);
+      }
+      // It leans into the circle, and not out of it.
+      const { x, y, z } = s.sling!;
+      const [nx, ny, nz] = s.nose;
+      expect((x - s.x) * nx + (y - s.y) * ny + (z - s.z) * nz).toBeGreaterThan(0);
+    });
+
+    it('ends a full circle at 300 as fast as it began', () => {
+      const s = keeled(300);
+      hold(s, { sling: true, yaw: 1 }, (2 * PI * slingReach) / 300);
+      expect(from(s, [0, 0, 0])).toBeLessThan(5);
+      expect(Math.abs(speedOf(s) - 300)).toBeLessThan(5);
+    });
+
+    it('leaves on the tangent with the keel folded when it dodges out', () => {
+      const s = keeled(300);
+      hold(s, { sling: true }, 0.4);
+      const before: Dir = [s.vx, s.vy, s.vz];
+      const { change } = dodged(s, s.right, s.tuning);
+      hold(s, { sling: true, dodge: true, yaw: 1 }, DT);
+      expect([s.sling, s.keelOpen]).toEqual([null, 0]);
+      [s.vx, s.vy, s.vz].forEach((v, i) => {
+        expect(Math.abs(v - before[i]! - change[i]!)).toBeLessThan(5);
+      });
+    });
+  });
+
+  it('says beforehand whether the line will hold, pay out or part', () => {
+    const FREE_FLIGHT = { ...FREE, ...ROOM };
+    for (let speed = 20; speed <= 700; speed += 20) {
+      const s = flying(speed, { startFuel: 100 });
+      const events = hold(s, { sling: true }, 3);
+      const isParted = events.some((e) => e.type === 'slingEnd' && e.cause === 'parted');
+      const isPaid = (s.sling?.length ?? 0) > slingReach + 1;
+      const isThrown = events.some((e) => e.type === 'sling');
+      const seen = !isThrown ? 'none' : isParted ? 'parts' : isPaid ? 'pays' : 'holds';
+      expect([speed, slingAt(speed, FREE_FLIGHT)]).toEqual([speed, seen]);
+    }
+    expect(slingAt(200, { ...FREE_FLIGHT, slingPull: 0 })).toBe('none');
+  });
+
   it('shows the way that the ship takes once it is let go', () => {
     const s = flying(200);
     hold(s, { sling: true }, 0.5);
@@ -2030,7 +2110,7 @@ describe('danger and fairness', () => {
       -125.53650599009204, 0.8, 0, 1, 1, 1, 0,
     ]);
     expect({ version: RULES_VERSION, end: endOf({}) }).toEqual({
-      version: 13,
+      version: 14,
       end: [
         138.23674029267812, 874.8522219919082, 5816.898068608915, 531.9862948572712,
         64.65694584796154, -115.40801974379447, 0.8, 0, 1, 1, 1, 0,

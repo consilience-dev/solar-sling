@@ -51,6 +51,8 @@ export interface Ship {
   /** The push of the keel in this step, cu/s², and how far it is open: 0 is folded. */
   keel: Dir;
   keelOpen: number;
+  /** The same for the fin at the tail, which steadies the nose. It goes in with the keel, but stays out in a swing. */
+  finOpen: number;
   /** The pilot holds the keel folded. */
   drifting: boolean;
   /** The sling while it is out, and else null. */

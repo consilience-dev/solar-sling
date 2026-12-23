@@ -23,7 +23,7 @@ import type { Race, RaceCourse, RaceEvent, RaceOutcome, RaceTuning, Ring } from 
  * Raise it with every change to how a flight goes, or to the starting values, since runs recorded before then no
  * longer fly the same. The test of the stored run fails when it has to be raised.
  */
-export const RULES_VERSION = 13;
+export const RULES_VERSION = 14;
 
 export const RACE_TUNING: Readonly<RaceTuning> = {
   ...SHIP_TUNING,

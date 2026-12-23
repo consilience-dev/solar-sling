@@ -58,6 +58,7 @@ type HandState =
   | 'dodgeWasDown'
   | 'keelWait'
   | 'travel'
+  | 'finOpen'
   | 'leadWait'
   | 'dodgeSafe'
   | 'boostWasDown'
