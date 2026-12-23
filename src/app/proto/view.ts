@@ -30,5 +30,7 @@ export interface FlightView {
   /** The camera's right and up in leg axes, so that the held direction can follow what is seen. */
   cameraRight(): Readonly<momentum.Dir>;
   cameraUp(): Readonly<momentum.Dir>;
+  /** The picture marks a rock that the present drift leads into. */
+  rockAhead(): boolean;
   resize(): void;
 }

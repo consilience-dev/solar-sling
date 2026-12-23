@@ -151,6 +151,8 @@ export class FlightHud {
   private readonly other: ScreenPoint = { x: 0, y: 0, held: false };
   private readonly signs: ScreenPoint[] = [];
   private camera!: PerspectiveCamera;
+  /** A rock had the red ring in the last frame drawn. */
+  threatened = false;
 
   constructor(
     private readonly marks: Marks,
@@ -308,6 +310,7 @@ export class FlightHud {
     const { threat, label } = TUNING;
     const { marks, a } = this;
     let named = false;
+    this.threatened = false;
     leg.rocks.forEach((r, i) => {
       if (s.rockHit[i]) return;
       const x = r.x + r.vx * pose.t;
@@ -318,6 +321,7 @@ export class FlightHud {
       const { seconds, distance } = closestPass(r, pose);
       const hits = distance < r.radius + threat.margin && seconds < threat.seconds;
       if (hits) {
+        this.threatened = true;
         const near = 1 - seconds / threat.seconds;
         const blink = seconds < threat.urgent ? 0.65 + 0.35 * Math.sin(time * threat.blink) : 1;
         marks.hoop(x, y, -z, r.radius * 1.25, GAME_COLORS.loss, 2.2, (0.5 + 0.5 * near) * blink, {

@@ -92,6 +92,38 @@ body {
   opacity: 0.8;
 }
 
+.pad-line {
+  max-width: 230px;
+  margin-left: auto;
+  font-size: 11px;
+  line-height: 1.35;
+  opacity: 0.7;
+}
+
+.pad-line.on {
+  color: #7dffb0;
+}
+
+.stick {
+  position: relative;
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgb(255 255 255 / 40%);
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.stick i {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffd24a;
+}
+
 .legend {
   position: absolute;
   left: 22px;
@@ -204,6 +236,32 @@ body {
   opacity: 1;
 }
 
+.prompt {
+  color: #ffd24a;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.prompt .cap {
+  margin: 0 6px 0 2px;
+  font-size: 14px;
+}
+
+.legend .ready {
+  color: #7dffb0;
+}
+
+.legend .flash {
+  animation: dodge-back 0.3s infinite alternate;
+}
+
+@keyframes dodge-back {
+  to {
+    color: #05030d;
+    background: #7dffb0;
+  }
+}
+
 .frames {
   position: absolute;
   top: 110px;
@@ -239,6 +297,8 @@ button.on {
 }
 
 .panel {
+  /* Opened on purpose, so it lies over the cards. */
+  z-index: 1;
   position: absolute;
   right: 22px;
   bottom: 62px;
@@ -273,6 +333,7 @@ button.on {
 
 .panel .choice {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 4px;
 }
