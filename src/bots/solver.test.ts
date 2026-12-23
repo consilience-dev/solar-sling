@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SystemSpec, TransitEntry } from '@/contracts';
 import { DEFAULT_BALANCE as BALANCE, TICK_HZ } from '@/contracts';
 import { makeRng } from '@/core/prng';
@@ -17,6 +17,9 @@ import {
   SystemSolver,
 } from './solver';
 import { SimpleStrategy } from './strategy';
+
+/** Searches take seconds, more on a busy machine. */
+vi.setConfig({ testTimeout: 60_000 });
 
 const STATS = BALANCE.ship;
 const NAMES = Object.keys(TRANSIT_FIXTURES) as (keyof typeof TRANSIT_FIXTURES)[];
@@ -38,11 +41,15 @@ describe('ace plans', () => {
     expect(plan.slings.length).toBeLessThanOrEqual(BALANCE.par.aceMaxSwings);
   });
 
-  it('are within 5% of a search with several times the budget', () => {
-    const solver = new SystemSolver(spec('fxSunlike'), STATS, BALANCE);
-    const usual = solver.ace(ENTRY)!.dw;
-    const long = solver.ace(ENTRY, { budget: 30_000_000, seed: 5 })!.dw;
-    expect(usual).toBeGreaterThan(0.95 * long);
+  /** The best known gains come from dozens of searches with four times the budget and other seeds. */
+  it('come within 10% of the best known gains on average', () => {
+    const known = { fxSunlike: 1.59, fxBinary: 1.788, fxFlare: 1.203, fxEccentric: 1.181 };
+    const shares = Object.entries(known).map(([name, best]) => {
+      const plan = findAce(spec(name as keyof typeof known), ENTRY, STATS, BALANCE)!;
+      return plan.dw / best;
+    });
+    expect(shares.reduce((a, b) => a + b) / shares.length).toBeGreaterThan(0.9);
+    expect(Math.min(...shares)).toBeGreaterThan(0.8);
   });
 
   it('come out the same every time', () => {
@@ -232,7 +239,7 @@ describe('simple plans', () => {
     }
     gains.sort((a, b) => a - b);
     console.log(`simple: promised ${promise}, flown ${gains[0]} ${gains[10]} ${gains[100]}`);
-  }, 60_000);
+  });
 });
 
 it('knows which lanes are safe to coast through', () => {

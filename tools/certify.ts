@@ -73,7 +73,8 @@ function report(name: string, rows: Row[]): void {
   const passed = rows.filter((r) => r.certificate.ok);
   const within3 = rows.filter((r) => !r.usedFallback && r.attempts <= 3);
   const share = (n: number) => `${((100 * n) / rows.length).toFixed(0)}%`;
-  const gains = (pick: (r: Row) => number) => rows.map((r) => (r.target > 0 ? pick(r) / r.target : 0));
+  const gains = (pick: (r: Row) => number) =>
+    rows.map((r) => (r.target > 0 ? pick(r) / r.target : 0));
   const tries = new Map<string, number>();
   for (const r of rows) {
     const key = r.usedFallback ? 'fallback' : String(r.attempts);
