@@ -11,6 +11,8 @@ import {
   fieldSum,
   findAnchor,
   fireBoost,
+  forgetSweep,
+  isUsedUp,
   refreshRelease,
   release,
   settleSpeed,
@@ -60,6 +62,7 @@ export function step(state: TransitState, input: TransitInput): void {
     }
   } else {
     writeBodies(s.spec, s.t, s._bodies);
+    forgetSweep(s);
     const engaged = tryEngage(s, input.anchor, pressed);
     if (boost) fireBoost(s);
     if (engaged) refreshRelease(s);
@@ -99,7 +102,7 @@ export function step(state: TransitState, input: TransitInput): void {
 function tryEngage(s: SimState, anchor: boolean, pressed: boolean): boolean {
   if (s.stun === 0 && s.cooldown === 0 && (pressed || (anchor && s.anchorArmed))) {
     const body = findAnchor(s);
-    if (body >= 0) {
+    if (body >= 0 && !isUsedUp(s, body)) {
       engage(s, body);
       return true;
     }
