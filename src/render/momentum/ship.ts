@@ -7,6 +7,7 @@ import {
   MeshBasicMaterial,
   type Object3D,
   type PerspectiveCamera,
+  TorusGeometry,
   Vector3,
 } from 'three';
 import type { momentum } from '@/sim';
@@ -17,10 +18,22 @@ import type { FlightPose } from './pose';
 
 type FlightState = momentum.FlightState;
 
+const DODGE = new Color(0.75, 0.95, 1);
 const TUNING = {
   /** Drawn larger than it collides, so that its attitude can be read from the camera's distance. */
   scale: 2.9,
   /** An amber beak on the rim, because a round ship has no front of its own. */
+  /** On the belly: it glows while the dodge is ready and is dark once it is spent. */
+  ring: {
+    radius: 0.7,
+    tube: 0.045,
+    height: -0.17,
+    dark: 0.05,
+    part: 0.3,
+    ready: 2.2,
+    flash: 5,
+    fade: 4,
+  },
   beak: { radius: 0.17, length: 0.62, at: 1.12, height: 0.02 },
 };
 
@@ -30,6 +43,9 @@ export class TumblingShip {
   private readonly ship: ShipView;
   private readonly trail: Object3D | undefined;
   private readonly beak: Mesh<ConeGeometry, MeshBasicMaterial>;
+  private readonly ring: Mesh<TorusGeometry, MeshBasicMaterial>;
+  private readonly ringOffset = new Vector3(0, TUNING.ring.height, 0);
+  private flash = 0;
   private readonly beakOffset = new Vector3();
   private readonly offset = new Matrix4();
   private readonly light = new Vector3(-60, 70, -120);
@@ -65,7 +81,18 @@ export class TumblingShip {
     this.beak.name = 'beak';
     this.beakOffset.set(0, height, -at);
     this.object.add(this.beak);
+    this.ring = new Mesh(
+      new TorusGeometry(TUNING.ring.radius, TUNING.ring.tube, 8, 64).rotateX(Math.PI / 2),
+      new MeshBasicMaterial(),
+    );
+    this.ring.name = 'dodge-ring';
+    this.object.add(this.ring);
     this.trail = this.ship.object.getObjectByName('trail');
+  }
+
+  /** The dodge came back at once. */
+  restored(): void {
+    this.flash = 1;
   }
 
   update(
@@ -84,6 +111,11 @@ export class TumblingShip {
     look.hullFraction = s.hull / this.maxHull;
     this.lights[0]!.position.copy(this.light).add(p);
     ship.object.position.copy(p);
+    const { dark, part, ready, flash, fade } = TUNING.ring;
+    this.flash *= Math.exp(-fade * dt);
+    const glow = s.dodgeReady >= 1 ? ready : dark + part * s.dodgeReady;
+    this.ring.material.color.copy(DODGE).multiplyScalar(glow + flash * this.flash);
+    this.ring.position.copy(p).add(this.ringOffset);
     this.beak.visible = !pose.gravity;
     this.beak.position.copy(p).add(this.beakOffset);
     ship.update(look, { time, dt, lights: this.lights, camera, modeBlend: 1 });
@@ -100,6 +132,8 @@ export class TumblingShip {
     this.object.removeFromParent();
     this.beak.geometry.dispose();
     this.beak.material.dispose();
+    this.ring.geometry.dispose();
+    this.ring.material.dispose();
     this.ship.dispose();
   }
 }

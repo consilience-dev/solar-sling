@@ -39,6 +39,11 @@ const TUNING = {
     chevrons: { count: 4, from: 0.86, to: 0.5, size: 0.13, minPx: 5, maxPx: 34, runs: 0.9 },
   },
   goal: { px: 26, minHoopPx: 6 },
+  /**
+   * Nothing out in space may cover the ship: inside a disc around it, `radius` cu wide at the ship,
+   * markers fade to `left` and names move to its side, `gap` px away.
+   */
+  clear: { radius: 4.4, left: 0.06, gap: 14, labelPx: 40 },
   /** Rocks that the present drift leads into, within this many seconds. */
   threat: { seconds: 2, margin: 5, widthPx: 4.5, urgent: 0.9, blink: 14, warnPx: 30, lift: 1.7 },
   orb: { look: 1500, size: 3.4, minPx: 6, maxPx: 26 },
@@ -47,7 +52,21 @@ const TUNING = {
   fuel: { px: 112, drop: 8, low: 0.2, blink: 10 },
   /** A row of pips under the fuel arc, one for each boost the ship can hold. */
   pips: { px: 9, ringPx: 12, gap: 30, drop: 138 },
-  dodge: { px: 90 },
+  /**
+   * The dodge: a white arc that shows the model's own readiness. When a rock is close and the dodge is
+   * ready, arrows come up left and right of the ship, and the word too until it was used `teach` times.
+   */
+  dodge: {
+    px: 90,
+    arrowPx: 26,
+    away: 128,
+    pop: 0.35,
+    flash: 0.6,
+    /** None while the prototype page writes its own prompt, which names the button. */
+    teach: 0,
+    within: 1.4,
+    below: 7,
+  },
   /**
    * The nearest thing of a kind carries its name, for the first few of the kind. A name that would
    * touch another one is left out. `gap` is the room it needs to each side, px.
@@ -105,6 +124,22 @@ export function onScreen(
   return out;
 }
 
+/** Reference pixels per cu at the distance of a point. */
+function pxPerCu(p: Vector3, camera: PerspectiveCamera): number {
+  const depth = Math.max(1, -probe.copy(p).applyMatrix4(camera.matrixWorldInverse).z);
+  return 540 / (Math.tan((camera.fov * Math.PI) / 360) * depth);
+}
+
+/** How far a name has to move sideways to stay off the ship. `x`, `y`: its top middle, from the ship. */
+export function asideBy(x: number, y: number, halfWidth: number, free: number): number {
+  const { gap, labelPx } = TUNING.clear;
+  // The nearest height of the name to the ship.
+  const near = Math.max(0, Math.max(-y, y - labelPx));
+  if (near >= free) return 0;
+  const room = Math.sqrt(free * free - near * near) + halfWidth + gap;
+  return Math.abs(x) >= room ? 0 : (x < 0 ? -room : room) - x;
+}
+
 /** Index of the next gate that is still ahead, or -1 for the destination. */
 export function nextGate(leg: FlightLeg, s: FlightState): number {
   let best = -1;
@@ -150,14 +185,30 @@ export class FlightHud {
   private readonly drift: ScreenPoint = { x: 0, y: 0, held: false };
   private readonly other: ScreenPoint = { x: 0, y: 0, held: false };
   private readonly signs: ScreenPoint[] = [];
+  /** Seconds until the nearest rock on the ship's path. */
+  private danger = Infinity;
+  private wasReady = true;
+  private pop = 0;
+  private flash = 0;
   private camera!: PerspectiveCamera;
+  private readonly ship: ScreenPoint = { x: 0, y: 0, held: false };
+  private free = 0;
   /** A rock had the red ring in the last frame drawn. */
   threatened = false;
 
   constructor(
     private readonly marks: Marks,
+    /** The ship's own meters and pointers, which may stand close to it. */
+    private readonly own: Marks,
     private readonly labels: Labels,
   ) {}
+
+  handle(events: readonly momentum.FlightEvent[], dt: number): void {
+    const { pop, flash } = TUNING.dodge;
+    this.pop = Math.max(0, this.pop - dt / pop);
+    this.flash = Math.max(0, this.flash - dt / flash);
+    if (events.some((e) => e.type === 'flipReset')) this.flash = 1;
+  }
 
   draw(
     leg: FlightLeg,
@@ -170,6 +221,10 @@ export class FlightHud {
     this.labels.begin();
     this.signs.length = 0;
     this.camera = camera;
+    this.own.begin(camera);
+    onScreen(pose.position, camera, 2, this.ship);
+    this.free = TUNING.clear.radius * pxPerCu(pose.position, camera);
+    this.marks.keepClear(this.ship.x, this.ship.y, this.free, TUNING.clear.left);
     // Gates come first: they matter most, so their names win where two would touch.
     this.gates(leg, s, camera, time);
     this.orbs(leg, s, time);
@@ -179,6 +234,7 @@ export class FlightHud {
     this.meters(s, pose, camera, time);
     this.labels.end();
     this.marks.end();
+    this.own.end();
   }
 
   /** Writes a name below a point, unless it would cover one that is already there. */
@@ -187,6 +243,15 @@ export class FlightHud {
     const { gap } = TUNING.label;
     const at = onScreen(this.a.set(x, y, z), camera, 1, { x: 0, y: 0, held: false });
     if (at.held) return;
+    const half = this.labels.halfWidth(text, color);
+    const aside = asideBy(at.x - this.ship.x, at.y - this.ship.y, half, this.free);
+    if (aside !== 0) {
+      const p = this.a.set(x, y, z);
+      const cu = aside / pxPerCu(p, camera);
+      p.addScaledVector(probe.setFromMatrixColumn(camera.matrixWorld, 0), cu);
+      ({ x, y, z } = p);
+      at.x += aside;
+    }
     if (signs.some((o) => Math.abs(o.x - at.x) < gap.x && Math.abs(o.y - at.y) < gap.y)) return;
     signs.push(at);
     this.labels.add(text, color, x, y, z, Math.tan((camera.fov * Math.PI) / 360));
@@ -310,6 +375,7 @@ export class FlightHud {
     const { threat, label } = TUNING;
     const { marks, a } = this;
     let named = false;
+    this.danger = Infinity;
     this.threatened = false;
     leg.rocks.forEach((r, i) => {
       if (s.rockHit[i]) return;
@@ -321,6 +387,7 @@ export class FlightHud {
       const { seconds, distance } = closestPass(r, pose);
       const hits = distance < r.radius + threat.margin && seconds < threat.seconds;
       if (hits) {
+        this.danger = Math.min(this.danger, seconds);
         this.threatened = true;
         const near = 1 - seconds / threat.seconds;
         const blink = seconds < threat.urgent ? 0.65 + 0.35 * Math.sin(time * threat.blink) : 1;
@@ -345,7 +412,7 @@ export class FlightHud {
     camera: PerspectiveCamera,
     time: number,
   ): void {
-    const { marks, a, drift } = this;
+    const { marks, own, a, drift } = this;
     const { path, push, nose } = TUNING;
     const { position: p, velocity: v, push: n } = pose;
     const steps = path.ticks * path.between;
@@ -370,7 +437,7 @@ export class FlightHud {
     for (let i = 1; i <= nose.dots; i++) {
       const reach = nose.from + ((nose.reach - nose.from) * i) / (nose.dots + 1);
       a.copy(p).addScaledVector(n, reach);
-      marks.glyph(Glyph.Dot, a.x, a.y, a.z, 0, nose.dotPx, nose.dotPx, NOSE, 1.6, 0.9);
+      own.glyph(Glyph.Dot, a.x, a.y, a.z, 0, nose.dotPx, nose.dotPx, NOSE, 1.6, 0.9);
     }
     a.copy(p).addScaledVector(n, nose.reach);
     const gain = s.thrusting ? 2.6 : 1.8;
@@ -379,10 +446,10 @@ export class FlightHud {
     a.copy(n).transformDirection(camera.matrixWorldInverse);
     if (pose.gravity) {
       const turn = Math.atan2(-a.x, a.y);
-      marks.glyph(Glyph.Arrow, ax, ay, az, 0, nose.px * 1.5, nose.px * 1.5, NOSE, gain, 1, 0, turn);
+      own.glyph(Glyph.Arrow, ax, ay, az, 0, nose.px * 1.5, nose.px * 1.5, NOSE, gain, 1, 0, turn);
     } else {
-      marks.glyph(Glyph.Circle, ax, ay, az, 0, nose.px, nose.px, NOSE, gain, 1);
-      marks.glyph(Glyph.Dot, ax, ay, az, 0, 4, 4, NOSE, gain, 1);
+      own.glyph(Glyph.Circle, ax, ay, az, 0, nose.px, nose.px, NOSE, gain, 1);
+      own.glyph(Glyph.Dot, ax, ay, az, 0, 4, 4, NOSE, gain, 1);
     }
     if (!s.thrusting) return;
 
@@ -396,10 +463,10 @@ export class FlightHud {
 
   /** Under the ship: fuel as a blue arc, the dodge as a white one inside it, boosts as yellow pips. */
   private meters(s: FlightState, pose: FlightPose, camera: PerspectiveCamera, time: number): void {
-    const { fuel, pips, dodge, edge } = TUNING;
+    const { fuel, pips, edge } = TUNING;
     const { maxFuel, maxCharges } = momentum.FLIGHT_TUNING;
     const left = pose.fuel / maxFuel;
-    const { marks } = this;
+    const { own: marks } = this;
     const at = onScreen(pose.position, camera, edge, this.other);
     if (at.held) return;
     const color = left < fuel.low ? GAME_COLORS.loss : GAME_COLORS.fuel;
@@ -408,13 +475,39 @@ export class FlightHud {
     // An empty arc would be easy to miss, so it blinks.
     const shown = left > 0 ? 1 : 0.6 + 0.4 * Math.sin(time * fuel.blink);
     marks.screenGlyph(Glyph.Arc, at.x, y, fuel.px, color, gain, shown, left);
-    const alpha = s.dodgeReady >= 1 ? 0.95 : 0.5;
-    marks.screenGlyph(Glyph.Arc, at.x, y, dodge.px, WHITE, 1.2, alpha, s.dodgeReady);
+    this.dodge(s, pose, at.x, at.y);
     for (let i = 0; i < maxCharges; i++) {
       const x = at.x + (i - (maxCharges - 1) / 2) * pips.gap;
       marks.screenGlyph(Glyph.Circle, x, at.y - pips.drop, pips.ringPx, BOOST, 1.2, 0.6);
       if (i < s.boostCharges)
         marks.screenGlyph(Glyph.Dot, x, at.y - pips.drop, pips.px, BOOST, 2, 1);
     }
+  }
+
+  private dodge(s: FlightState, pose: FlightPose, x: number, y: number): void {
+    const { dodge, fuel } = TUNING;
+    const { own: marks, flash } = this;
+    const ready = s.dodgeReady >= 1;
+    if (ready && !this.wasReady) this.pop = 1;
+    this.wasReady = ready;
+    const arcY = y - fuel.drop;
+    const px = dodge.px * (1 + 0.12 * flash);
+    const gain = 1.2 + 3 * flash;
+    marks.screenGlyph(Glyph.Arc, x, arcY, px, WHITE, gain, ready ? 0.95 : 0.45, s.dodgeReady);
+    if (!ready || (this.danger > dodge.within && flash <= 0)) return;
+    const lit = Math.max(this.pop, flash);
+    const size = dodge.arrowPx * (1 + 0.6 * lit);
+    for (const k of [-1, 1]) {
+      const at = x + k * (dodge.away + 26 * lit);
+      const turn = (-k * Math.PI) / 2;
+      marks.screenGlyph(Glyph.Arrow, at, y, size, WHITE, 1.3 + 2 * lit, 0.8, 0, turn);
+    }
+    if (s.dodges >= dodge.teach) return;
+    const p = pose.position;
+    // Written over anything else: right now it is the word that helps.
+    const spread = Math.tan((this.camera.fov * Math.PI) / 360);
+    this.a.set(0, -1, 0).transformDirection(this.camera.matrixWorld);
+    this.a.multiplyScalar(dodge.below).add(p);
+    this.labels.add('DODGE', SIGN.goal, this.a.x, this.a.y, this.a.z, spread);
   }
 }

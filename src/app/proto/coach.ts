@@ -1,7 +1,7 @@
 /** Points out the dodge while the player does not know it yet, then keeps quiet. */
 
 const TUNING = {
-  /** How often each of the two hints is given while the page is open. */
+  /** How often each hint is given while the page is open. */
   times: 3,
   /** Seconds without a ring after which the next ring counts as a new rock. The ring itself flickers. */
   gap: 0.6,
@@ -10,6 +10,7 @@ const TUNING = {
 export class Coach {
   private rocks = 0;
   private skims = 0;
+  private misses = 0;
   private quietFor = Number.POSITIVE_INFINITY;
   private prompting = false;
   /** Hints of either kind given in this flight. */
@@ -40,6 +41,14 @@ export class Coach {
   skim(): boolean {
     if (this.skims >= TUNING.times) return false;
     this.skims += 1;
+    this.shown += 1;
+    return true;
+  }
+
+  /** Whether to say that a close pass would have brought the dodge back, belly first. */
+  nearMiss(): boolean {
+    if (this.misses >= TUNING.times) return false;
+    this.misses += 1;
     this.shown += 1;
     return true;
   }

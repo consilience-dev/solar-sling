@@ -25,6 +25,7 @@ import { Labels } from './labels';
 import { createFlightPose, interpolateFlight } from './pose';
 import { TumblingShip } from './ship';
 import { legFor, StandIn } from './stand-in';
+import { BoostTrail } from './trail';
 
 type FlightEvent = momentum.FlightEvent;
 type FlightLeg = momentum.FlightLeg;
@@ -75,6 +76,7 @@ export function createFlightView(host: ViewHost): FlightView {
     const spec = legFor(leg);
     const sparks = new Sparks(ctx);
     const marks = new Marks(ctx);
+    const own = new Marks(ctx);
     const labels = new Labels();
     const made = {
       leg,
@@ -84,15 +86,17 @@ export function createFlightView(host: ViewHost): FlightView {
       motes: new CruiseMotes(ctx, leg.seed),
       solids: new CruiseSolids(ctx, spec),
       ship: new TumblingShip(ctx, maxHull),
+      trail: new BoostTrail(ctx),
       sparks,
       fx: new FlightFx(sparks, leg.seed),
       marks,
+      own,
       labels,
-      hud: new FlightHud(marks, labels),
+      hud: new FlightHud(marks, own, labels),
     };
     for (const layer of made.layers) scene.add(layer.object);
     scene.add(made.solids.object, sparks.object, made.motes.object, made.ship.object);
-    scene.add(marks.object, labels.object);
+    scene.add(made.trail.object, marks.object, own.object, labels.object);
     return made;
   }
 
@@ -103,7 +107,9 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.solids.dispose();
     parts.ship.dispose();
     parts.sparks.dispose();
+    parts.trail.dispose();
     parts.marks.dispose();
+    parts.own.dispose();
     parts.labels.dispose();
     scene.clear();
     parts = null;
@@ -121,7 +127,7 @@ export function createFlightView(host: ViewHost): FlightView {
 
     update(prev, curr, frame, events) {
       if (!parts) return;
-      const { leg, standIn, layers, motes, solids, ship, sparks, fx, hud } = parts;
+      const { leg, standIn, layers, motes, solids, ship, sparks, trail, fx, hud } = parts;
       const { dt, time } = frame;
       interpolateFlight(prev, curr, frame.alpha, pose);
       for (const e of events) {
@@ -129,7 +135,9 @@ export function createFlightView(host: ViewHost): FlightView {
           chase.jolt(TUNING.jolt.hit);
         } else if (e.type === 'gate') chase.punch(TUNING.punch.gate);
         else if (e.type === 'dodge') chase.punch(TUNING.punch.dodge);
+        else if (e.type === 'flipReset') ship.restored();
         else if (e.type === 'boost') {
+          trail.boost();
           chase.punch(TUNING.punch.boost);
           chase.jolt(TUNING.jolt.boost);
         }
@@ -161,7 +169,9 @@ export function createFlightView(host: ViewHost): FlightView {
       fx.handle(events, pose);
       fx.draw(leg, curr, pose, time, dt);
       sparks.end();
+      trail.update(pose, curr.thrusting, camera.position, dt);
       ship.update(curr, pose, camera, time, dt);
+      hud.handle(events, dt);
       hud.draw(leg, curr, pose, camera, time);
     },
 

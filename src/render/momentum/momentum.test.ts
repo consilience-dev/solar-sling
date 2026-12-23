@@ -2,9 +2,11 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts';
 import { momentum } from '@/sim';
+import type { RenderContext } from '../core/types';
 import { FlightCamera } from './camera';
-import { closestPass, driftPoint, nextGate, onScreen, type ScreenPoint } from './hud';
+import { asideBy, closestPass, driftPoint, nextGate, onScreen, type ScreenPoint } from './hud';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
+import { BoostTrail } from './trail';
 
 const IDLE: momentum.FlightInput = {
   ...{ engine: 'rocket', pitch: 0, yaw: 0, roll: 0, dirX: 0, dirY: 0 },
@@ -174,11 +176,11 @@ describe('markers', () => {
 
   it('foresees a hit on a drifting rock', () => {
     const s = start();
-    // The rock moves by the course clock, which runs faster than the player's.
     const prev = { ...s, t: s.t, seconds: s.seconds };
     momentum.stepFlight(s, IDLE, DT);
     const pose = interpolateFlight(prev, s, 1, createFlightPose());
-    expect(pose.pace).toBeGreaterThan(1);
+    // Rocks and ship share one clock since the flight is free in 3D.
+    expect(pose.pace).toBeCloseTo(1, 9);
     const meet = 1.5;
     const vx = 30;
     const rock = {
@@ -189,5 +191,62 @@ describe('markers', () => {
     const pass = closestPass(rock, pose);
     expect(pass.distance).toBeLessThan(0.5);
     expect(pass.seconds).toBeCloseTo(meet, 1);
+  });
+});
+
+describe('names', () => {
+  it('move to the side that they are on until they are off the ship, and no further', () => {
+    const half = 90;
+    const free = 120;
+    expect(asideBy(400, 0, half, free)).toBe(0);
+    expect(asideBy(0, -300, half, free)).toBe(0);
+    for (const [x, y] of [
+      [0, 0],
+      [-30, 40],
+      [60, -80],
+      [5, 130],
+    ] as const) {
+      const moved = x + asideBy(x, y, half, free);
+      expect(Math.sign(moved)).toBe(x < 0 ? -1 : 1);
+      // The nearest corner of the name is outside the disc.
+      const near = Math.max(0, -y, y - 40);
+      expect(Math.hypot(Math.abs(moved) - half, near)).toBeGreaterThanOrEqual(free);
+    }
+  });
+});
+
+describe('trail', () => {
+  const eye = new Vector3(0, 7, 26);
+  const ctx = { glsl: (source: string) => source } as RenderContext;
+  const fly = (s: momentum.FlightState, turn?: (t: number) => momentum.Dir) => {
+    const trail = new BoostTrail(ctx);
+    let pose = poseOf(s);
+    for (let i = 0; i < 60; i++) {
+      if (turn) s.nose = turn(i / 60);
+      s.x += s.vx / 60;
+      s.y += s.vy / 60;
+      s.z += s.vz / 60;
+      pose = poseOf(s);
+      trail.update(pose, s.thrusting, eye, 1 / 60);
+    }
+    return trail.points.map((q) => q.p.clone().sub(pose.position));
+  };
+
+  it('streams out opposite the nose, not along the flight', () => {
+    const s = start();
+    s.nose = [0.6, 0.8, 0];
+    s.up = [0, 0, 1];
+    s.thrusting = true;
+    const last = fly(s).at(-1)!;
+    expect(last.length()).toBeGreaterThan(20);
+    expect(last.normalize().distanceTo(new Vector3(-0.6, -0.8, 0))).toBeLessThan(0.01);
+  });
+
+  it('bends when the ship turns, and is short while coasting', () => {
+    const s = start();
+    s.thrusting = true;
+    const bent = fly(s, (t) => [Math.sin(t * 2), 0, Math.cos(t * 2)]);
+    expect(bent[3]!.angleTo(bent.at(-1)!)).toBeGreaterThan(0.4);
+    expect(fly(start()).at(-1)!.length()).toBeLessThan(12);
   });
 });

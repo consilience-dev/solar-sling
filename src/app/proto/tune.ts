@@ -1,4 +1,4 @@
-import type { momentum } from '@/sim';
+import { momentum } from '@/sim';
 import {
   cleanKeys,
   cleanPad,
@@ -17,11 +17,12 @@ const TUNING = {
   /**
    * Turning about pitch, yaw and roll: the force at full input, rad/s², and how fast a turn fades with the key
    * up, per second. `tidy` is for keys, which cannot feather as a stick can: it starts quicker and stops
-   * within about 20 degrees from full rate. `classic` is Rocket League's own, which coasts on for a quarter turn.
+   * within about 20 degrees from full rate. `classic` is Rocket League's own, which coasts on for a quarter turn. Its roll is
+   * damped even while the stick is held (`rollHeld`), as pitch and yaw are not.
    */
   turning: {
-    tidy: { torque: [20, 14.7, 59.5], damping: [16, 16, 20] },
-    classic: { torque: [12.15, 8.92, 36.08], damping: [2.8, 1.89, 4.47] },
+    tidy: { torque: [20, 14.7, 59.5], damping: [16, 16, 20], rollHeld: 0 },
+    classic: { torque: [12.15, 8.92, 36.08], damping: [2.8, 1.89, 4.47], rollHeld: 1 },
   },
 };
 
@@ -40,6 +41,16 @@ export interface Settings {
   /** The controller's stick: travel that counts as none, and how keen it is. */
   deadzone: number;
   sensitivity: number;
+  /** The dodge and the stall, by the model's own names. */
+  dodgeKick: number;
+  dodgeCut: number;
+  moveSeconds: number;
+  dodgeDistance: number;
+  skimMargin: number;
+  skimCone: number;
+  skimBoosts: number;
+  gateReset: boolean;
+  dodgeFrame: momentum.DodgeFrame;
   engine: Engine;
   camera: CameraMode;
   invertPitch: boolean;
@@ -53,14 +64,31 @@ export interface Settings {
   padNames: 'auto' | PadNames;
 }
 
-export type SliderKey = 'thrust' | 'turn' | 'stabiliser' | 'rocks' | 'deadzone' | 'sensitivity';
+const DODGE_KEYS = [
+  'dodgeKick',
+  'dodgeCut',
+  'moveSeconds',
+  'dodgeDistance',
+  'skimMargin',
+  'skimCone',
+  'skimBoosts',
+] as const;
+
+export type SliderKey =
+  | (typeof DODGE_KEYS)[number]
+  | 'thrust'
+  | 'turn'
+  | 'stabiliser'
+  | 'rocks'
+  | 'deadzone'
+  | 'sensitivity';
 
 export interface Slider {
   key: SliderKey;
   label: string;
   hint: string;
-  /** Only of use with a controller: kept in a fold of its own. */
-  controller?: true;
+  /** Kept in a fold of its own. */
+  fold?: 'controller' | 'dodge';
   min: number;
   max: number;
   step: number;
@@ -103,7 +131,7 @@ export const SLIDERS: readonly Slider[] = [
     key: 'deadzone',
     label: 'Stick dead zone',
     hint: 'stick travel that counts as none',
-    controller: true,
+    fold: 'controller',
     min: 0.05,
     max: 0.4,
     step: 0.05,
@@ -112,12 +140,77 @@ export const SLIDERS: readonly Slider[] = [
     key: 'sensitivity',
     label: 'Stick sensitivity',
     hint: 'higher reaches full turn sooner',
-    controller: true,
+    fold: 'controller',
     min: 0.5,
     max: 2,
     step: 0.1,
   },
+  {
+    key: 'dodgeKick',
+    label: 'Dodge kick',
+    hint: 'side speed that a dodge adds',
+    fold: 'dodge',
+    min: 0,
+    max: 200,
+    step: 10,
+  },
+  {
+    key: 'dodgeCut',
+    label: 'Dodge cut',
+    hint: 'drift against it that a dodge cancels first',
+    fold: 'dodge',
+    min: 0,
+    max: 300,
+    step: 10,
+  },
+  {
+    key: 'moveSeconds',
+    label: 'Stall length',
+    hint: 'seconds, with the first 0.15 before it bites',
+    fold: 'dodge',
+    min: 0.3,
+    max: 1.5,
+    step: 0.05,
+  },
+  {
+    key: 'dodgeDistance',
+    label: 'Comes back after',
+    hint: 'distance flown, 0 is never',
+    fold: 'dodge',
+    min: 0,
+    max: 6000,
+    step: 250,
+  },
+  {
+    key: 'skimMargin',
+    label: 'Skim distance',
+    hint: 'how close a rock must pass',
+    fold: 'dodge',
+    min: 5,
+    max: 40,
+    step: 5,
+  },
+  {
+    key: 'skimCone',
+    label: 'Skim angle',
+    hint: 'degrees the belly may point off the rock',
+    fold: 'dodge',
+    min: 15,
+    max: 90,
+    step: 5,
+  },
+  {
+    key: 'skimBoosts',
+    label: 'Boost for a skim',
+    hint: 'when the dodge was still there',
+    fold: 'dodge',
+    min: 0,
+    max: 1,
+    step: 0.25,
+  },
 ];
+
+const { FLIGHT_TUNING: MODEL } = momentum;
 
 export const DEFAULTS: Readonly<Settings> = {
   thrust: 120,
@@ -126,6 +219,15 @@ export const DEFAULTS: Readonly<Settings> = {
   rocks: 1,
   deadzone: 0.15,
   sensitivity: 1,
+  dodgeKick: MODEL.dodgeKick,
+  dodgeCut: MODEL.dodgeCut,
+  moveSeconds: MODEL.moveSeconds,
+  dodgeDistance: MODEL.dodgeDistance,
+  skimMargin: MODEL.skimMargin,
+  skimCone: MODEL.skimCone,
+  skimBoosts: MODEL.skimBoosts,
+  gateReset: MODEL.gateReset,
+  dodgeFrame: MODEL.dodgeFrame,
   engine: 'rocket',
   camera: 'target',
   invertPitch: false,
@@ -152,6 +254,8 @@ export function cleanSettings(saved: unknown): Settings {
   if (from.turning === 'auto' || from.turning === 'tidy' || from.turning === 'classic') {
     out.turning = from.turning;
   }
+  if (typeof from.gateReset === 'boolean') out.gateReset = from.gateReset;
+  if (from.dodgeFrame === 'ship' || from.dodgeFrame === 'screen') out.dodgeFrame = from.dodgeFrame;
   if (typeof from.rumble === 'boolean') out.rumble = from.rumble;
   if (from.picture === 'high' || from.picture === 'medium') out.picture = from.picture;
   if (from.padNames === 'xbox' || from.padNames === 'playstation') out.padNames = from.padNames;
@@ -192,26 +296,26 @@ export function applySettings(
   tuning: momentum.FlightTuning,
   device: Device = 'keys',
 ): void {
-  tuning.thrustSide = settings.thrust;
+  tuning.thrust = settings.thrust;
   tuning.turnScale = settings.turn;
   tuning.stabiliser = settings.stabiliser;
-  const { torque, damping } = TUNING.turning[turningFor(settings, device)];
+  const { torque, damping, rollHeld } = TUNING.turning[turningFor(settings, device)];
   tuning.pitchTorque = torque[0]!;
   tuning.yawTorque = torque[1]!;
   tuning.rollTorque = torque[2]!;
   tuning.pitchDamping = damping[0]!;
   tuning.yawDamping = damping[1]!;
   tuning.rollDamping = damping[2]!;
+  tuning.rollDampingHeld = rollHeld;
+  for (const key of DODGE_KEYS) tuning[key] = settings[key];
+  tuning.gateReset = settings.gateReset;
+  tuning.dodgeFrame = settings.dodgeFrame;
 }
 
-/** The values of the sliders that shape the flight, for the results line. */
-export function sliderValues(
-  settings: Readonly<Settings>,
-): Record<'thrust' | 'turn' | 'stabiliser' | 'rocks', number> {
-  return {
-    thrust: settings.thrust,
-    turn: settings.turn,
-    stabiliser: settings.stabiliser,
-    rocks: settings.rocks,
-  };
+/** The sliders that shape the flight, for the results line. Those of the dodge only when they were moved. */
+export function sliderValues(settings: Readonly<Settings>): Record<string, number> {
+  const { thrust, turn, stabiliser, rocks } = settings;
+  const out: Record<string, number> = { thrust, turn, stabiliser, rocks };
+  for (const key of DODGE_KEYS) if (settings[key] !== DEFAULTS[key]) out[key] = settings[key];
+  return out;
 }

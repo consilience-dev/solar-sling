@@ -71,7 +71,10 @@ float segments(vec2 p, int bits) {
   return d - 0.1;
 }
 
-void main() {
+in vec3 vScreen;
+uniform vec4 uClear; // a disc on the screen that is kept free: centre and radius in reference px, what is left
+
+void draw() {
   vec2 p = vP;
   int id = int(vGlyph.x + 0.5);
   float k = vGlyph.y;
@@ -131,4 +134,10 @@ void main() {
   float alpha = max(a, shade * (1.0 - a));
   if (alpha < 0.004) discard;
   outColor = vec4(vColor.rgb * a / alpha, alpha * vColor.a);
+}
+
+void main() {
+  draw();
+  float away = distance(vScreen.xy / vScreen.z, uClear.xy);
+  outColor.a *= mix(uClear.w, 1.0, smoothstep(0.8 * uClear.z, uClear.z + 0.001, away));
 }
