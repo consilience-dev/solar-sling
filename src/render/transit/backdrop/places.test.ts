@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import type { BackdropSpec, PlaceKind } from '@/contracts';
 import { composeBackdrop, EXTENT, scatterStars } from './compose';
 import placeChunk from './place.glsl?raw';
-import type { PlaceKind, SkySpec } from './place-types';
 import { describePlace, isYoungCluster, PLACE_KINDS, skySubject, YOUNG_CLUSTER } from './places';
 
-const NEBULA: SkySpec = {
+const NEBULA: BackdropSpec = {
   palette: 'indigo',
   accent: 'teal',
   seed: 11,
@@ -71,9 +71,9 @@ describe('kinds of place', () => {
   });
 
   it('gathers cluster stars around the subject', () => {
-    const spec: SkySpec = { ...NEBULA, kind: 'cluster' };
+    const spec: BackdropSpec = { ...NEBULA, kind: 'cluster' };
     const at = skySubject('cluster', spec.seed)!;
-    const near = (s: SkySpec) => {
+    const near = (s: BackdropSpec) => {
       const { count, star } = scatterStars(s, 'far');
       let n = 0;
       for (let i = 0; i < count; i++)
@@ -104,7 +104,7 @@ describe('kinds of place', () => {
   });
 
   it('leaves the extras of a nebula sky to nebulae', () => {
-    const features: SkySpec['features'] = ['coreGlow', 'distantCluster'];
+    const features: BackdropSpec['features'] = ['coreGlow', 'distantCluster'];
     expect(describePlace({ ...NEBULA, features }).features).toEqual(features);
     expect(describePlace({ ...NEBULA, features, kind: 'bulge' }).features).toEqual([]);
   });

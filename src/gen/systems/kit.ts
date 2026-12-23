@@ -12,7 +12,6 @@ import type {
   EntryLane,
   HeatZone,
   OrbitSpec,
-  PaletteId,
   ScoopBand,
   StarVisual,
   StationVisual,
@@ -48,8 +47,6 @@ export function createDraft(
   archetype: ArchetypeId,
   opts: {
     radius: number;
-    /** @deprecated Has no effect: the sky depends on the node alone. Set `SKY.palettes` in sky.ts. */
-    palette?: PaletteId;
     dir?: 1 | -1;
   },
 ): Draft {
