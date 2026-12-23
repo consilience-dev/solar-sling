@@ -131,6 +131,12 @@ export interface BalanceConfig {
     /** A plan robust to +-simpleJitterMs timing error must reach at least simpleFactor * dwPar * boostFactor. */
     simpleFactor: number;
     simpleJitterMs: number;
+    /** Limits on certified plans: the ace line may use at most this many swings and seconds of stage time. */
+    aceMaxSwings: number;
+    aceMaxSeconds: number;
+    /** The simple strategy may use at most this many swings and this much fuel for steering between them. */
+    simpleMaxSwings: number;
+    simpleMaxFuel: number;
     /** Lifeline rule: minimum ace-feasibility margin in rations (07-economy §6). */
     lifelineMargin: number;
     /** Expected par income per system, used by the feasibility estimate. */
@@ -267,6 +273,10 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     aceFactor: 1.6,
     simpleFactor: 0.6,
     simpleJitterMs: 80,
+    aceMaxSwings: 5,
+    aceMaxSeconds: 40,
+    simpleMaxSwings: 3,
+    simpleMaxFuel: 10,
     lifelineMargin: 0.5,
     parSnackIncome: 0.7,
     parFuelIncome: 25,

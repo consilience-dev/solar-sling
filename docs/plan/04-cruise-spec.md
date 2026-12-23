@@ -34,7 +34,7 @@ If `outcome` is set, return.
 2. **Steering.** Clamp `(yaw, pitch)` to the unit disc, magnitude `m`. If `m > 0` and `res.fuel > 0`: `right = normalize((0,1,0) × n)`, `up = n × right`, `ω = steerRate · stats.steerRateMul / (1 + steerMassK · w)`, `n ← normalize(n + (yaw · right + pitch · up) · ω · DT)`. Keep `n.z ≥ 0.2` (project back if needed). `res.fuel −= m · steerFuelPerSecond · stats.fuelUseMul · DT`; emit `fuelEmpty` when it reaches 0.
 3. **Boost** edge with `res.boost ≥ 1`: `w += stats.boostDw` (clamp `maxW`), spend one, emit `boost`.
 3a. **Dodge and flow.** Reduce `dodgeCooldown`, `dodgeTimer`, `ramTimer` by `DT` (floor 0).
-   * Dodge edge (`dodge ∧ ¬dodgeWasDown`) with `dodgeCooldown = 0` and stick magnitude `m ≥ 0.3`: dash direction `d̂ = normalize(yaw · right + pitch · up)` stored in `dodgeX/Y/Z`; `dodgeTimer = dodgeSeconds`; `dodgeCooldown = dodgeCooldown` (balance); `ramTimer = dodgeRamSeconds`; emit `dodge`.
+   * Dodge edge (`dodge ∧ ¬dodgeWasDown`) with `dodgeCooldown = 0` and stick magnitude `m ≥ 0.3`: dash direction `d̂ = normalize(yaw · right + pitch · up)`, then its backward part is dropped (`d̂.z ← max(0, d̂.z)`, no rescaling, so a dash never moves the ship back along the leg), stored in `dodgeX/Y/Z`; `dodgeTimer = dodgeSeconds`; `dodgeCooldown = dodgeCooldown` (balance); `ramTimer = dodgeRamSeconds`; emit `dodge`.
    * While `dodgeTimer > 0`: `pos += d̂ · (dodgeDistance / dodgeSeconds) · DT`. The heading does not change and no fuel is used.
    * Flow: if `m ≤ flowSteerLimit` then `flowTimer += DT`; if `m ≥ flowBreakSteer` has held for more than `flowBreakGrace` seconds without a break (ticks during a dash never count, and a dash resets this count), or the ship took damage on the previous tick, then (emit `flowEnd {seconds}` if `flowActive`) `flowTimer = 0`. In between, the timer holds. `flowActive = flowTimer ≥ flowDelay`; emit `flowStart` when it becomes true; track `bestFlow`.
    * **Reset rule**: whenever a ring is passed, a flyby is granted or debris is smashed, set `dodgeCooldown = 0` and emit `dodgeReset`.
@@ -53,7 +53,7 @@ If `outcome` is set, return.
 
 ## 4. What entry quality buys (applied by the run logic)
 
-* `entryQuality ≥ 0.6`: the player chooses the entry lane (port, centre, starboard) on a short pre-entry card that shows the full system map. Below that the lane is centre and the card shows silhouettes only.
+* `entryQuality ≥ 0.6`: the player chooses the entry lane (port, centre, starboard) on a short pre-entry card that shows the full system map. Below that the player gets the system's **default lane** and the card shows silhouettes only. The default lane is the first certified pass-through lane (`certificate.passThroughLanes[0]`), so a poor approach is never thrown at a star; when no certificate exists yet it is the centre lane. The certificate's ace and simple lines are computed from the default lane.
 * Each ring passed returns fuel inside the Cruise sim (§3 step 8), more for a clean pass, so a good approach pays for its steering.
 
 ## 5. Leg layout rules (for the leg generator, item G3)
@@ -62,7 +62,7 @@ If `outcome` is set, return.
 * Rings: `ringCount` rings per destination at `z/length = 0.72, 0.79, 0.86, 0.92, 0.97`, centred on the straight line from the origin to the destination, each displaced sideways by up to `0.8 · ringRadius · tier` along a smooth S-curve so they need gentle steering.
 * **Clean line guarantee**: for every destination, both the true line and the level line (§2) have no damaging hazard within 40 cu (tier ≤ 0.5); above that tier the true line may need at most one dodge of ≤ 60 cu, and the level line stays clear. A zero-skill pilot who leaves on the right bearing arrives unharmed. `validateLeg` checks both lines.
 * Rogue bodies have radius 30 to `rogueMaxRadius` (120 cu) and cost at most 2 hull per contact episode.
-* Mid-field density by tier and region: 6–14 hazards, 0–2 rogue bodies with flyby rings placed 80–200 cu off a clean line so the dive is a choice.
+* Mid-field density by tier and region: 6–14 hazards, 0–2 rogue bodies with flyby rings placed 80–200 cu off a clean line so the dive is a choice; flyby gains are 0.03–0.10 rapidity each and at most 0.12 per leg.
 * **Pads**: fuel comes as small wisps (`padWispFuel`, +2) in chains of 4–7 spaced about 120 cu apart, and 2–3 big blooms (`padBloomFuel`, +15) per leg. One chain lies along each destination's true line in the mid-field (so it needs a little climbing or diving to collect in full), and one or two more link the lines so that changing destination is rewarded. Blooms sit 150–350 cu off the lines, often behind a hazard or beside a flyby, at about one dodge or one short turn away. A few snack pods (+0.15 rations) and scrap sit one dodge (60–80 cu) off a pad chain. Debris clusters of 3–5 pieces are spaced one dodge apart so a chain of demolitions is possible. Budget per leg: about 70 fuel on offer in total; the level line collects none, a pilot who follows one true line about 10, a good route 30 to 40. The balance item tunes the two amounts.
 * Scenery (`backdrop.nebulae`): 3–7 nebulae per leg placed off-axis by at least their radius × 1.2 unless they are also hazards; kinds and palettes by region (emission in arms, dark clouds in the Scutum and Norma legs, remnants near the bulge).
 * Galactic-centre legs (CMZ, nuclear cluster): `starDensity` → 1, more debris, shorter physical length.
@@ -78,7 +78,7 @@ If `outcome` is set, return.
 7. Flyby gain is granted once, scales with closeness, and never when contact occurred.
 8. Fuel never goes negative; with zero fuel the heading cannot change.
 9. Determinism hash test, `clone`/`copyInto` test, and ≥ 300,000 ticks/s with 40 hazards and 40 pickups.
-10. Dodge: covers exactly `dodgeDistance` sideways in `dodgeSeconds`, leaves the heading and fuel unchanged, obeys the cooldown, and is ignored below stick magnitude 0.3. The reset rule fires on ring pass, flyby and demolition. Demolition only inside the ram window.
+10. Dodge: covers exactly `dodgeDistance` sideways in `dodgeSeconds` (less when its backward part was dropped), leaves the heading and fuel unchanged, obeys the cooldown, and is ignored below stick magnitude 0.3. The reset rule fires on ring pass, flyby and demolition. Demolition only inside the ram window.
 11. Flow: starts after `flowDelay` of clean flying, holds between the two steer thresholds, ends on heavy steering held longer than `flowBreakGrace` or on damage, (`flowEnd.seconds` and `bestFlow` count from the moment flow became active, not the build-up), is entered at once by a clean ring, is not broken by a dodge, and scales rations and pickup radius while active.
 
 ## 7. Feel notes for the view and the app (C2, X1)
