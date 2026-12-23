@@ -1,5 +1,5 @@
 import { clamp } from '@/core/dmath';
-import type { Gap } from './v7';
+import type { Gap } from './leg';
 
 /** How far along the lane the point nearest to (x, y, z) lies, 0 at its start and 1 at its end. */
 export function alongLane(gap: Gap, x: number, y: number, z: number): number {

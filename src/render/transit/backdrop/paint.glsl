@@ -35,6 +35,8 @@ vec3 fire(float v) {
 }
 
 const vec3 INDIGO = vec3(0.0052, 0.0048, 0.030);
+// Glow levels between which the core glow's skirt fades in: below the first there is none of it.
+const vec2 CORE_GLOW_SKIRT = vec2(0.03, 0.5);
 
 float bodyAt(vec2 uv) { return texture(tHeight, uv).x; }
 
@@ -157,7 +159,9 @@ void main() {
     vec2 g = (p - vec2(0.05, 0.50)) * vec2(0.8, 1.15);
     float r = length(g) + 0.05 * h.z;
     float glow = exp(-7.5 * r * r);
-    color += fire(glow) * (0.35 + 0.5 * lit) * 0.9 + mix(uPal[4], vec3(1.0), 0.3) * 0.9 * exp(-40.0 * r * r);
+    // The dim tail of a fire tone is pure red and reaches across the whole sky, so it ends early.
+    float skirt = smoothstep(CORE_GLOW_SKIRT.x, CORE_GLOW_SKIRT.y, glow);
+    color += fire(glow) * skirt * (0.35 + 0.5 * lit) * 0.9 + mix(uPal[4], vec3(1.0), 0.3) * 0.9 * exp(-40.0 * r * r);
   }
   outColor = vec4(max(color, 0.0), 1.0);
 }

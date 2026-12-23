@@ -107,13 +107,14 @@ function pickupProblems(spec: SystemSpec): string[] {
   return bad;
 }
 
-function lootProblems(spec: SystemSpec, p: GenParams): string[] {
+function lootProblems(spec: SystemSpec, p: GenParams, opts: CheckOptions): string[] {
   const budget = lootBudget(p);
   const totals = lootTotals(spec);
   const bad: string[] = [];
   for (const kind of ['fuel', 'snacks', 'scrap', 'exotic', 'boost'] as const) {
     const want = budget[kind] ?? 0;
     const have = totals[kind] ?? 0;
+    if (opts.extraFuel && kind === 'fuel' && have > want) continue;
     if (Math.abs(have - want) > TABLES.loot.tolerance * want + 1e-9) {
       bad.push(`${kind} on offer is ${have.toFixed(2)}, par is ${want.toFixed(2)}`);
     }
@@ -402,10 +403,16 @@ export interface CheckOptions extends OverlapOptions {
   noPassThrough?: boolean;
   /** The home system is always entered through its scripted centre lane, not the default one. */
   scriptedLane?: boolean;
+  /** More fuel than par is fine: the finale must be winnable with an empty tank from every lane. */
+  extraFuel?: boolean;
 }
 
 export function checkSystem(spec: SystemSpec, p: GenParams, opts: CheckOptions = {}): string[] {
-  const bad = [...overlapProblems(spec, opts), ...pickupProblems(spec), ...lootProblems(spec, p)];
+  const bad = [
+    ...overlapProblems(spec, opts),
+    ...pickupProblems(spec),
+    ...lootProblems(spec, p, opts),
+  ];
   if (bad.length === 0 && !opts.noPassThrough) {
     // The first safe lane is the default one: it must also offer something to do.
     const lane = passThroughLane(spec, p);
