@@ -78,6 +78,18 @@ const TUNING = {
    * share of the distance, and no faster than the distance in so many seconds.
    */
   sideOn: 0.6,
+  /**
+   * With a keel the nose goes a little past the way it wants, by this share of what is missing. A ship this many times
+   * faster than it wants to be turns right round and pushes against its way, and it thrusts when it is this much
+   * too slow, cu/s. A bend takes so much of the keel's bite, for looking ahead.
+   */
+  keelLead: 0.4,
+  keelTooFast: 1.35,
+  keelSlack: 4,
+  keelShare: 0.6,
+  /** The engine pilot flies at this share of the speed that the keel can carry through the next corner, cu/s at least. */
+  engineShare: 0.6,
+  engineLeast: 160,
   inFront: 1,
   sideSeconds: 1.2,
   slowest: 40,
@@ -149,7 +161,9 @@ export function casualPilot(): Pilot {
     if (noticed < 0) away = null;
     else if (away?.rock !== noticed) away = { rock: noticed, way: awayFrom(s, noticed) };
     if (away) return push(s, away.way);
-    const want = minus(times(unit(minus(at(nextRing(s)), at(s))), cruise), v);
+    const goal = times(unit(minus(at(nextRing(s)), at(s))), cruise);
+    if (hasKeel(s)) return steer(s, goal);
+    const want = minus(goal, v);
     return length(want) > casualSlack ? push(s, want) : idle();
   };
 }
@@ -198,22 +212,88 @@ function isInTrouble(s: Race): boolean {
  * past every rock.
  */
 export function carefulPilot({ dodges = true, cruise = TUNING.cruise } = {}): Pilot {
+  return plannedPilot(dodges, () => cruise, true);
+}
+
+function plannedPilot(dodges: boolean, cruise: () => number, boosts: boolean): Pilot {
   let wait = 0;
   let goal: Dir | null = null;
   return (s) => {
     wait -= STEP_SECONDS;
     if (goal === null || wait <= 0) {
       wait = TUNING.acePlan;
-      const next = plan(s, goal ?? velocity(s), dodges, cruise);
+      const next = plan(s, goal ?? velocity(s), dodges, cruise(), boosts);
       goal = next.goal;
       if (next.means === 'boost') return { ...idle(), boost: true };
       if (next.stick) return { ...idle(), dodge: true, ...next.stick };
     }
+    if (hasKeel(s)) return steer(s, goal);
     const change = minus(goal, velocity(s));
     const pull = pullOn(s);
     if (length(pull) > 0) return holdAgainst(s, change, pull);
     return length(change) > TUNING.aceSlack ? push(s, change) : idle();
   };
+}
+
+/**
+ * The same pilot, but it uses its engine: it flies as fast as the keel lets it take the next corner, with a margin. A
+ * course where it does not beat the careful one punishes speed.
+ */
+export function enginePilot(share = TUNING.engineShare): Pilot {
+  return keptBy((s) => Math.max(TUNING.engineLeast, share * cornerSpeed(s)), false);
+}
+
+/** Full thrust from start to end, and nothing else but steering. It shows how much a course punishes speed. */
+export function neverLiftsPilot(): Pilot {
+  const steerer = keptBy((s) => Math.max(TUNING.cruise, length(velocity(s))), false);
+  return (s) => ({ ...steerer(s), thrust: true });
+}
+
+/** A careful pilot whose cruise changes as it flies. */
+function keptBy(cruise: (s: Race) => number, dodges: boolean): Pilot {
+  let now = TUNING.cruise;
+  const pilot = plannedPilot(dodges, () => now, false);
+  return (s) => {
+    now = cruise(s);
+    return pilot(s);
+  };
+}
+
+/** The speed at which the keel, or else the thrust, holds the arc from here through the next ring to the one after. */
+function cornerSpeed(s: Race): number {
+  const { gates, destination } = s.leg;
+  const next = gates.findIndex((g, i) => !g.isBonus && s.gateTaken[i] === 0);
+  if (next < 0) return s.tuning.topSpeed;
+  const after = gates.find((g, i) => i > next && !g.isBonus && s.gateTaken[i] === 0) ?? destination;
+  const [a, b, c] = [at(s), at(gates[next]!), at(after)];
+  const [p, q, r] = [minus(b, a), minus(c, b), minus(c, a)];
+  const twice = length(cross(p, q));
+  const force = hasKeel(s) ? s.tuning.keelBite : s.tuning.thrust;
+  if (twice === 0) return s.tuning.topSpeed;
+  return Math.min(
+    s.tuning.topSpeed,
+    Math.sqrt((force * length(p) * length(q) * length(r)) / (2 * twice)),
+  );
+}
+
+export const hasKeel = ({ tuning, drifting, engine }: Race): boolean =>
+  tuning.keelBite > 0 && !drifting && engine === 'rocket';
+
+/**
+ * Flies with the keel: it points where it wants to go, a little past it while the way still bends, and thrusts when it
+ * is too slow. What a pull or moving gas does to the ship it makes good with the nose.
+ */
+function steer(s: Race, goal: Dir): ShipInput {
+  const { keelLead, keelTooFast, keelSlack } = TUNING;
+  const v = velocity(s);
+  const want = length(goal);
+  if (length(v) > Math.max(want, TUNING.slowest) * keelTooFast) return push(s, minus(goal, v));
+  const through = plus(minus(goal, s.gas), pullOn(s), -1 / s.tuning.keelGrip);
+  if (length(through) < TUNING.slowest) return push(s, minus(goal, v));
+  const bend = minus(unit(goal), unit(v));
+  const hands = push(s, plus(unit(through), bend, length(v) > TUNING.slowest ? keelLead : 0));
+  const isSlow = dot(v, unit(goal)) < want - keelSlack;
+  return { ...hands, thrust: hands.thrust && isSlow };
 }
 
 function pullOn(s: Race): Dir {
@@ -246,6 +326,7 @@ function plan(
   goal: Dir,
   dodges: boolean,
   cruise: number,
+  boosts: boolean,
 ): { goal: Dir; means: Means; stick: Stick | null } {
   const now = velocity(s);
   const here = at(s);
@@ -262,13 +343,15 @@ function plan(
   let means: Means = 'thrust';
   let stick: Stick | null = null;
   let least = Number.POSITIVE_INFINITY;
+  const keeled = hasKeel(s);
   const afford = (s.fuel / s.tuning.fuelBurn) * s.tuning.thrust;
   const rocks = [
     ...rocksNear(s, TUNING.aceSight, TUNING.aceRoom),
     ...heavyNear(s, TUNING.aceSight),
   ];
   const consider = (v: Dir, bonus: number, by: Means = 'thrust', held: Stick | null = null) => {
-    const change = length(minus(v, now));
+    // The keel turns the ship for nothing.
+    const change = keeled ? Math.max(0, length(v) - length(now)) : length(minus(v, now));
     if (change > afford && by === 'thrust') return;
     const off = minus(v, to);
     const along = dot(off, ahead);
@@ -299,7 +382,7 @@ function plan(
     }
   }
   // A boost goes where the nose already points, and at once.
-  if (s.boostCharges >= 1 && !s.boostWasDown) {
+  if (boosts && s.boostCharges >= 1 && !s.boostWasDown) {
     consider(plus(now, s.nose, s.tuning.boostKick), -TUNING.aceBoostPrice, 'boost');
   }
   s.leg.wisps.forEach((wisp, i) => {
@@ -422,8 +505,10 @@ function pushedHit(s: Race, v: Dir, among: Mover[]): number {
   const now = velocity(s);
   const change = minus(v, now);
   if (length(change) === 0) return straightHit(s, v, among);
-  const turned = turnSeconds(s, change);
-  const pushed = turned + length(change) / s.tuning.thrust;
+  const keeled = hasKeel(s);
+  const turned = turnSeconds(s, keeled ? v : change);
+  const force = keeled ? TUNING.keelShare * s.tuning.keelBite : s.tuning.thrust;
+  const pushed = turned + length(change) / force;
   const way: Stretch = { p: at(s), v: now, from: 0, to: turned };
   const goOn = (next: Dir, to: number) => {
     way.p = plus(way.p, way.v, way.to - way.from);

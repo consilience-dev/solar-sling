@@ -24,7 +24,7 @@ const HANDS_OFF: Omit<ShipInput, 'engine'> = {
 };
 
 /**
- * Where the ship goes from here with hands off, by the rules it flies by, one place after the other, so that the work
+ * Where the ship goes from here with hands off but for a held drift, by the rules it flies by, one place after the other, so that the work
  * can be spread over several frames. It begins at the ship as it is at the first `next` and ends after `seconds`, or
  * where the ship runs into something or reaches the destination. The ship is not touched.
  */
@@ -35,6 +35,7 @@ export function* flyAhead(s: Readonly<Visitor>, seconds: number): Generator<Path
     up: [...s.up],
     right: [...s.right],
     push: [...s.push],
+    keel: [...s.keel],
     hangV: [...s.hangV],
     gas: [...s.gas],
     wispTaken: s.wispTaken.slice(),
@@ -48,7 +49,7 @@ export function* flyAhead(s: Readonly<Visitor>, seconds: number): Generator<Path
     return { x: ahead.x, y: ahead.y, z: ahead.z, seconds: steps * STEP_SECONDS };
   };
   yield place(0);
-  const hands = { ...HANDS_OFF, engine: s.engine };
+  const hands = { ...HANDS_OFF, engine: s.engine, drift: s.drifting };
   const steps = Math.round(seconds / STEP_SECONDS);
   let isOver = false;
   for (let i = 1; i <= steps && !isOver; i++) {

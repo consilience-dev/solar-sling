@@ -4,6 +4,8 @@ import { momentum } from '@/sim';
 import { makeFlankMap } from './flank';
 
 const SLOW = 120_000;
+/** The ship as it is with its keel folded for good. The page offers both, and this course has to work for both. */
+const FREE = { ...momentum.FLIGHT_TUNING, keelBite: 0 };
 const ENTRY_W = 0.8;
 /** How high over the ground the low pilot flies between the rings, cu. */
 const LOW = 65;
@@ -81,7 +83,7 @@ function lowFlier(top: number, isBoosting: boolean): momentum.Pilot {
 }
 
 const launch = (on: momentum.FlightLeg = leg) =>
-  momentum.createFlight(on, ENTRY_W, { ...momentum.FLIGHT_TUNING, startFuel: 100 });
+  momentum.createFlight(on, ENTRY_W, { ...FREE, startFuel: 100 });
 
 /** The same pilot from 25 places round the start. */
 function flyAll(name: string, make: () => momentum.Pilot) {

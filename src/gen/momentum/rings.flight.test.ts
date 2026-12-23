@@ -5,13 +5,15 @@ import { makeFirstMap, makeRingMap, type RingMapOptions } from './rings';
 
 /** Dozens of simulated flights take longer than the default limit on a busy machine. */
 const SLOW = 120_000;
+/** The ship as it is with its keel folded for good. The page offers both, and this course has to work for both. */
+const FREE = { ...momentum.FLIGHT_TUNING, keelBite: 0 };
 const ENTRY_W = 0.8;
 const seeds = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
 
 const { carefulPilot, casualPilot, firstTimer, idle } = momentum;
 
 function flyOn(leg: momentum.FlightLeg, pilot: momentum.Pilot, seconds = 200) {
-  const tuning = { ...momentum.FLIGHT_TUNING, startFuel: 100 };
+  const tuning = { ...FREE, startFuel: 100 };
   const s = momentum.createFlight(leg, ENTRY_W, tuning);
   while (s.outcome === null && s.seconds < seconds) momentum.stepFlight(s, pilot(s), DT);
   return s;
