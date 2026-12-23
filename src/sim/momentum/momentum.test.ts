@@ -501,6 +501,22 @@ describe('stall', () => {
     expect(speedOf(all)).toBeCloseTo(0, 3);
   });
 
+  it('keeps the speed along the nose with that switch on, and stops the slide', () => {
+    const s = drift();
+    s.tuning.stallKeepsNose = true;
+    hold(s, { dodge: true }, moveSeconds);
+    expect(s.vz).toBeCloseTo(160, 9);
+    expect(Math.abs(s.vx) + Math.abs(s.vy)).toBeLessThan(0.01);
+    expect(s.driftRemoved).toBeCloseTo(Math.sqrt(100 * 100 + 40 * 40), 6);
+    // The cut limits only the slide.
+    const fast = drift();
+    fast.tuning.stallKeepsNose = true;
+    [fast.vx, fast.vy] = [300, 0];
+    hold(fast, { dodge: true }, moveSeconds);
+    expect(fast.vx).toBeCloseTo(300 - stallCut, 3);
+    expect(fast.vz).toBeCloseTo(160, 9);
+  });
+
   it('swallows every push until it ends', () => {
     const s = drift();
     s.vz = 50;
@@ -591,6 +607,40 @@ describe('the course', () => {
     const beside = launch({ gates: [ring] });
     Object.assign(beside, { x: -50, y: 41, z: 100, vx: 100, vz: 0 });
     expect(count(hold(beside, {}, 1), 'gate')).toBe(0);
+  });
+
+  it('pays more for each ring of a chain, until its time runs out', () => {
+    // 160 cu apart is one second. The chain lives 0.7 * 10 / 5 = 1.4 s.
+    const gates = [100, 260, 420, 740].map((z) => ({ x: 0, y: 0, z, radius: 40 }));
+    const s = launch({ gates, par: 10 });
+    const early = hold(s, {}, 1);
+    expect([s.chain, early.map((e) => e.type)]).toEqual([1, ['gate']]);
+    expect(s.chainLeft).toBeCloseTo(1.4 - (1 - 100 / 160), 1);
+    const events = [...early, ...hold(s, {}, 4)];
+    expect(events.map((e) => [e.type, e.chain ?? 0])).toEqual([
+      ['gate', 0],
+      ['gate', 0],
+      ['chainGrow', 2],
+      ['gate', 0],
+      ['chainGrow', 3],
+      ['chainBreak', 3],
+      ['gate', 0],
+    ]);
+    const gains = events.flatMap((e) => (e.type === 'gate' ? [e.gain!] : []));
+    [0.06, 0.07, 0.08, 0.06].forEach((w, i) => {
+      expect(gains[i]).toBeCloseTo(w, 9);
+    });
+    expect(s.w).toBeCloseTo(0.8 + 0.27, 9);
+    expect([s.chain, s.longestChain]).toEqual([1, 3]);
+  });
+
+  it('pays the same for every ring with chains off, or on a course without a par', () => {
+    const gates = [100, 260].map((z) => ({ x: 0, y: 0, z, radius: 40 }));
+    for (const s of [launch({ gates, par: 10 }, { ringChain: false }), launch({ gates })]) {
+      expect(count(hold(s, {}, 3), 'chainGrow')).toBe(0);
+      expect(s.w).toBeCloseTo(0.8 + 2 * FLIGHT_TUNING.gateW, 9);
+      expect(s.longestChain).toBe(0);
+    }
   });
 
   it('lets a missed ring be taken on the way back', () => {

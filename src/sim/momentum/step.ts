@@ -47,6 +47,7 @@ export const FLIGHT_TUNING: Readonly<FlightTuning> = {
   stallDelay: 0.15,
   stallCut: 200,
   stallFade: 0.65,
+  stallKeepsNose: false,
   hitW: 0.1,
   hitShove: 50,
   invulnSeconds: 1,
@@ -54,6 +55,10 @@ export const FLIGHT_TUNING: Readonly<FlightTuning> = {
   skimCone: 45,
   skimSpeed: 60,
   gateW: 0.15,
+  ringChain: true,
+  chainW: 0.06,
+  chainStep: 0.01,
+  chainShare: 0.7,
   wispReach: 14,
   orbReach: 20,
   softWall: 550,
@@ -167,6 +172,9 @@ export function createFlight(
     boosts: 0,
     fuelBurned: 0,
     emptySeconds: 0,
+    chain: 0,
+    chainLeft: 0,
+    longestChain: 0,
     secondsLeft: tuning.clock,
     towed: false,
     outcome: null,
@@ -215,6 +223,7 @@ export function stepFlight(s: Flight, input: FlightInput, dt: number): void {
   touchRocks(s, from, s.t - dt);
   s.bellyNear = isBellyNear(s);
   collect(s);
+  drainChain(s, dt);
   s.leg.gates.forEach((gate, i) => {
     if (s.gateTaken[i] === 0 && isThrough(s, from, gate)) takeGate(s, i);
   });
@@ -482,19 +491,24 @@ export function dodged(
  */
 function hang(s: Flight, dt: number): void {
   if (s.stall <= 0) return;
-  const { moveSeconds, stallDelay, stallCut, stallFade } = s.tuning;
+  const { moveSeconds, stallDelay, stallCut, stallFade, stallKeepsNose } = s.tuning;
   const begins = Math.max(0, moveSeconds - stallDelay);
   const before = Math.min(s.stall, begins);
   // The step may straddle the start or the end of the hang: only the seconds inside it count.
   const faded = before - Math.min(before, Math.max(0, s.stall - dt));
   const { hangV } = s;
   if (s.stall >= begins && faded > 0) {
-    const speed = speedOf(s);
+    const { nose } = s;
+    const along = stallKeepsNose ? s.vx * nose[0] + s.vy * nose[1] + s.vz * nose[2] : 0;
+    const x = s.vx - along * nose[0];
+    const y = s.vy - along * nose[1];
+    const z = s.vz - along * nose[2];
+    const speed = Math.sqrt(x * x + y * y + z * z);
     const cut = Math.min(speed, stallCut);
     const kept = speed > 0 ? 1 - cut / speed : 0;
-    hangV[0] = s.vx * kept;
-    hangV[1] = s.vy * kept;
-    hangV[2] = s.vz * kept;
+    hangV[0] = along * nose[0] + x * kept;
+    hangV[1] = along * nose[1] + y * kept;
+    hangV[2] = along * nose[2] + z * kept;
     s.driftRemoved += cut;
   }
   s.stall = Math.max(0, s.stall - dt);
@@ -728,11 +742,32 @@ function isThrough(s: Flight, from: Readonly<Dir>, ring: FlightGate): boolean {
   return x * x + y * y + z * z <= ring.radius * ring.radius;
 }
 
+function drainChain(s: Flight, dt: number): void {
+  if (s.chain === 0) return;
+  s.chainLeft = Math.max(0, s.chainLeft - dt);
+  if (s.chainLeft > 0) return;
+  if (s.chain > 1) s.events.push({ type: 'chainBreak', chain: s.chain });
+  s.chain = 0;
+}
+
+/** Counts a ring into the chain, and returns the rapidity it is worth. */
+function growChain(s: Flight): number {
+  const { ringChain, chainW, chainStep, chainShare, gateW } = s.tuning;
+  const { par, gates } = s.leg;
+  if (!ringChain || par === undefined) return gateW;
+  s.chain += 1;
+  s.chainLeft = (chainShare * par) / (gates.length + 1);
+  s.longestChain = Math.max(s.longestChain, s.chain);
+  return chainW + chainStep * (s.chain - 1);
+}
+
 function takeGate(s: Flight, index: number): void {
   const { x, y, z } = s.leg.gates[index]!;
   s.gateTaken[index] = 1;
   s.gates += 1;
-  addRapidity(s, s.tuning.gateW);
-  s.events.push({ type: 'gate', index, x, y, z });
+  const gain = growChain(s);
+  addRapidity(s, gain);
+  s.events.push({ type: 'gate', index, gain, x, y, z });
+  if (s.chain > 1) s.events.push({ type: 'chainGrow', chain: s.chain, x, y, z });
   if (s.tuning.gateReset && recharge(s, 'gate', index)) s.gateResets += 1;
 }
