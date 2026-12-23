@@ -210,6 +210,7 @@ button.on {
 .card[hidden],
 .panel[hidden],
 .watch[hidden],
+.delay[hidden],
 .pause[hidden],
 .frames[hidden] {
   display: none;
@@ -360,6 +361,63 @@ button.on {
   margin: 6px 0;
 }
 
+.wide {
+  width: 100%;
+  margin: 0 0 14px;
+}
+
+.delay {
+  position: absolute;
+  top: 5vh;
+  left: 50%;
+  box-sizing: border-box;
+  width: min(430px, 92vw);
+  padding: 14px 20px;
+  border-radius: 10px;
+  background: #0c091a;
+  transform: translateX(-50%);
+}
+
+.delay h2 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.delay .squares {
+  display: flex;
+  gap: 14px;
+}
+
+.delay .square {
+  display: grid;
+  flex: 1;
+  height: 110px;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 30%);
+  background: #000;
+  color: #888;
+}
+
+.delay .square.on {
+  background: #fff;
+  color: #000;
+}
+
+.delay .small {
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.delay .said {
+  min-height: 2.6em;
+  color: #ffd24a;
+}
+
+.delay .buttons {
+  display: flex;
+  gap: 10px;
+}
+
 /* Between the ship's gauges on the left and the button for the sliders. */
 .watch {
   position: absolute;
@@ -476,6 +534,7 @@ button.on {
 #hud textarea,
 #hud .card,
 #hud .watch,
+#hud .delay,
 #hud .panel {
   pointer-events: auto;
 }

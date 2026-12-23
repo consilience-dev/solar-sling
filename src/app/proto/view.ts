@@ -54,5 +54,7 @@ export interface FlightView {
   setDriftWarning(on: boolean): void;
   /** The next frame shows another moment: trails, sparks and the camera begin anew. */
   jump(): void;
+  /** Frames that the graphics card has not finished yet. */
+  framesBehind(): number;
   resize(): void;
 }

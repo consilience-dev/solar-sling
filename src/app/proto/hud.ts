@@ -23,6 +23,7 @@ import {
 import type { Device, Engine, PadStatus } from '../controls/input';
 import type { Drills } from './coach';
 import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
+import { DelayPanel } from './delay-panel';
 import { type Child, el } from './dom';
 import type { RivalLine } from './ghost-race';
 import type { GhostWatch } from './ghost-watch';
@@ -209,6 +210,7 @@ export class Hud {
   private prompted: 'dodge' | 'stall' | null = null;
   /** For watching another flight. */
   readonly watchBar = new WatchBar();
+  readonly delay = new DelayPanel(() => this.closeDelay());
   private readonly drills = el('div', 'drills');
   private lastDrills = '';
   /** One on the start card and one among the sliders. */
@@ -253,6 +255,7 @@ export class Hud {
       tune,
       this.panel,
       this.card,
+      this.delay.root,
     );
     this.drills.hidden = true;
     this.panel.hidden = true;
@@ -415,6 +418,22 @@ export class Hud {
     free.type = 'button';
     free.addEventListener('click', () => this.actions.free());
     return free;
+  }
+
+  /** The check lies over the flight, which waits meanwhile, but is still drawn: that is the load that counts. */
+  private delayButton(): HTMLButtonElement {
+    const check = el('button', 'wide', 'Check the delay from hand to screen');
+    check.type = 'button';
+    check.addEventListener('click', () => {
+      check.blur();
+      this.panel.hidden = true;
+      this.delay.open();
+    });
+    return check;
+  }
+
+  closeDelay(): void {
+    this.delay.close();
   }
 
   private listKeys(): void {
@@ -724,6 +743,7 @@ export class Hud {
     this.panel.replaceChildren(
       this.freeButton(),
       ...rows,
+      this.delayButton(),
       this.fold(
         'Ghosts',
         this.ghostBox(1),
