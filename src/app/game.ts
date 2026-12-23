@@ -1,0 +1,217 @@
+import type { FrameInfo, GameMode, RunConfig, RunPhase, UiActions } from '@/contracts';
+import { hashString } from '@/core';
+import { run as runLogic } from '@/sim';
+import { CruiseMode } from './modes/cruise';
+import { endingMode, mapMode, titleMode, upgradeMode } from './modes/menus';
+import { TransitMode } from './modes/transit';
+import type { GameContext, GameDeps, Mode, Session } from './types';
+
+const PHASE_MODE: Record<RunPhase, GameMode> = {
+  map: 'map',
+  cruise: 'cruise',
+  transit: 'transit',
+  upgrade: 'upgrade',
+  finale: 'finale',
+  ended: 'ending',
+};
+const FLYING: ReadonlySet<GameMode> = new Set<GameMode>(['transit', 'cruise', 'finale']);
+
+/** The mode machine: walks a run through its phases and feeds the views, the sound and the interface. */
+export class Game implements GameContext {
+  /** Every mode entered since the last run began, for tests. */
+  readonly visited: GameMode[] = [];
+  autoplay = false;
+
+  private current: Session | null = null;
+  private modeName: GameMode = 'boot';
+  private readonly transit: TransitMode;
+  private readonly finale: TransitMode;
+  private readonly cruise: CruiseMode;
+  private readonly map: ReturnType<typeof mapMode>;
+  private readonly upgrade: ReturnType<typeof upgradeMode>;
+  private readonly modes: Record<GameMode, Mode | null>;
+
+  constructor(readonly deps: GameDeps) {
+    this.transit = new TransitMode(this, 'transit');
+    this.finale = new TransitMode(this, 'finale');
+    this.cruise = new CruiseMode(this);
+    this.map = mapMode(this);
+    this.upgrade = upgradeMode(this);
+    this.modes = {
+      boot: null,
+      title: titleMode(this),
+      map: this.map,
+      cruise: this.cruise,
+      transit: this.transit,
+      upgrade: this.upgrade,
+      finale: this.finale,
+      ending: endingMode(this),
+    };
+  }
+
+  get mode(): GameMode {
+    return this.modeName;
+  }
+
+  get session(): Session {
+    if (!this.current) throw new Error('game: no run has started');
+    return this.current;
+  }
+
+  get hasRun(): boolean {
+    return this.current !== null;
+  }
+
+  get transitState() {
+    return this.modeName === 'finale' ? this.finale.state : this.transit.state;
+  }
+
+  get cruiseState() {
+    return this.cruise.state;
+  }
+
+  /** Runs what `dt` real seconds are worth and returns the interpolation factor. Waits for the view first. */
+  advance(dt: number): number {
+    const { loop } = this.deps;
+    return this.isLoading ? 0 : loop.advance(dt, () => this.tick());
+  }
+
+  private get isLoading(): boolean {
+    if (this.modeName === 'cruise') return this.cruise.isLoading;
+    if (this.modeName === 'finale') return this.finale.isLoading;
+    return this.modeName === 'transit' && this.transit.isLoading;
+  }
+
+  /** True while the player steers the ship, so the devices belong to the game. */
+  get isFlying(): boolean {
+    if (!FLYING.has(this.modeName) || this.deps.store.paused.peek()) return false;
+    return this.modeName === 'cruise' || !this.isChoosingLane;
+  }
+
+  get isChoosingLane(): boolean {
+    if (this.modeName === 'transit') return this.transit.isChoosingLane;
+    return this.modeName === 'finale' && this.finale.isChoosingLane;
+  }
+
+  startRun(config: RunConfig): void {
+    if (this.modeName !== 'title' && this.modeName !== 'ending') return;
+    const { deps } = this;
+    this.visited.length = 0;
+    this.current = {
+      run: runLogic.createRun(config, deps.balance),
+      map: deps.content.map(config),
+      spec: null,
+    };
+    deps.input.startRecording();
+    deps.store.toasts.value = [];
+    deps.crew.startRun();
+    deps.crew.say('runStart');
+    deps.audio.setSeed?.(config.seed);
+    this.followRun();
+  }
+
+  followRun(): void {
+    this.go(PHASE_MODE[this.session.run.phase]);
+  }
+
+  go(next: GameMode): void {
+    const { deps } = this;
+    this.modes[this.modeName]?.exit();
+    this.modeName = next;
+    this.visited.push(next);
+    deps.loop.reset();
+    // Messages about the flight would lie over the choices of the next screen.
+    if (!FLYING.has(next)) deps.store.toasts.value = [];
+    deps.audio.setMode(next);
+    if (this.current) deps.audio.setRegion?.(this.regionOfRun(this.current));
+    // The mode prepares its data first, so the interface never draws a new screen from old data.
+    this.modes[next]!.enter();
+    if (this.modeName === next) deps.store.mode.value = next;
+  }
+
+  publish(): void {
+    const { run, map, spec } = this.session;
+    const offer = run.offer && { cards: [...run.offer.cards] };
+    // Copies, because the interface only notices new objects.
+    this.deps.store.data.value = { run: { ...run }, map, offer, nextSystem: spec };
+  }
+
+  /** One simulation tick. Returns false when the mode changed, so the frame's remaining time is dropped. */
+  tick(): boolean {
+    const visits = this.visited.length;
+    this.modes[this.modeName]?.tick();
+    return this.visited.length === visits;
+  }
+
+  frame(frame: FrameInfo): void {
+    if (!this.deps.store.paused.peek()) this.deps.crew.advance(frame.dt);
+    this.modes[this.modeName]?.frame(frame);
+  }
+
+  chooseDestination(nodeId: number): void {
+    if (this.modeName === 'map') this.map.choose(nodeId);
+  }
+
+  chooseUpgrade(card: number | null): void {
+    if (this.modeName === 'upgrade') this.upgrade.choose(card);
+  }
+
+  chooseLane(lane: number): void {
+    if (this.modeName === 'transit') this.transit.chooseLane(lane);
+    else if (this.modeName === 'finale') this.finale.chooseLane(lane);
+  }
+
+  pause(paused: boolean): void {
+    const { store, audio, input } = this.deps;
+    if (store.paused.peek() === paused) return;
+    store.paused.value = paused;
+    input.devices.reset();
+    if (paused) audio.suspend();
+    else audio.resume();
+  }
+
+  abandonRun(): void {
+    if (!this.current || this.current.run.phase === 'ended') return;
+    this.pause(false);
+    // The run logic has no function for giving up, so the app closes the run itself.
+    const { run } = this.current;
+    run.status = 'abandoned';
+    run.phase = 'ended';
+    run.offer = null;
+    this.go('ending');
+  }
+
+  backToTitle(): void {
+    this.pause(false);
+    this.go('title');
+  }
+
+  private regionOfRun({ run, map }: Session) {
+    return map.nodes[run.nodeId]!.region;
+  }
+}
+
+/** The part of `UiActions` that is about the run. */
+export function runActions(
+  game: Game,
+  clock: { today(): string; randomSeed(): number },
+): Omit<UiActions, 'setQuality' | 'setVolumes'> {
+  return {
+    startRun({ seed, difficulty, length, daily }) {
+      const today = daily ? clock.today() : null;
+      game.startRun({
+        seed: today ? hashString(today) : (seed ?? clock.randomSeed()),
+        difficulty,
+        length,
+        reason: 'hungry',
+        daily: today,
+      });
+    },
+    chooseDestination: (id) => game.chooseDestination(id),
+    chooseUpgrade: (card) => game.chooseUpgrade(card),
+    chooseLane: (lane) => game.chooseLane(lane),
+    pause: (paused) => game.pause(paused),
+    abandonRun: () => game.abandonRun(),
+    backToTitle: () => game.backToTitle(),
+  };
+}

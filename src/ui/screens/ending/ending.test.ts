@@ -1,0 +1,213 @@
+// @vitest-environment happy-dom
+import { act } from 'preact/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ENDINGS, REASONS } from '@/content';
+import { DEFAULT_BALANCE, type ReasonId, type RunState, type RunStatus } from '@/contracts';
+import { cosh, sinh, tanh } from '@/core';
+import { formatBeta, formatGamma, formatInt, formatLy } from '../../format';
+import { createMockStore } from '../../mock';
+import { type Mounted, mountForTest } from '../../test-utils';
+import { bests, tally } from './index';
+import { lessonOf } from './lesson';
+import { endRun } from './mock';
+import { scoreLines } from './score';
+import { shareText } from './share';
+import { ARRIVAL } from './text';
+
+const STATUSES: ReadonlyArray<Exclude<RunStatus, 'active'>> = [
+  'won',
+  'starved',
+  'destroyed',
+  'swallowed',
+  'abandoned',
+];
+let ui: Mounted;
+let clock: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+});
+afterEach(() => {
+  ui?.unmount();
+  vi.restoreAllMocks();
+});
+
+const open = async (
+  ...how: Parameters<typeof endRun> extends [unknown, ...infer R] ? R : never
+) => {
+  ui = await mountForTest((s) => endRun(s, ...how));
+  clock.mockReturnValue(10_000);
+};
+/** A finished run without the screen. */
+function finished(status: RunStatus, systems: number, patch: Partial<RunState> = {}) {
+  const store = createMockStore();
+  endRun(store, status, systems, patch);
+  return { run: store.data.value.run!, map: store.data.value.map! };
+}
+const total = (lines: ReturnType<typeof scoreLines>) =>
+  lines.reduce((sum, line) => sum + line.points, 0);
+
+describe('the ending screen', () => {
+  it.each(STATUSES)('has a text and a bill for %s', async (status) => {
+    await open(status, 4);
+    expect(ui.text('h2')).toBe(ENDINGS[status].heading);
+    expect(ui.root.querySelector('.receipt')).toBeTruthy();
+    if (status !== 'won') {
+      expect(ui.text('.ending-far')).toContain(formatLy(ui.store.data.value.run!.distanceLy));
+      expect(ui.text('.ending-lesson p').length).toBeGreaterThan(10);
+    }
+  });
+
+  it('prints the numbers of the run', async () => {
+    await open('won', 6, { shipYears: 11, galaxyYears: 26412, maxW: 3.2, score: 14000 });
+    const bill = ui.text('.receipt');
+    for (const part of ['26,412', formatBeta(tanh(3.2)), formatGamma(cosh(3.2)), '14,000'])
+      expect(bill).toContain(part);
+    expect(ui.text('.ending-time')).toBe(
+      'The crew aged 11 years. Back home, 26,412 years went by. The reservation was held.',
+    );
+  });
+
+  it('has a welcome for every reason to travel', () => {
+    for (const reason of Object.keys(REASONS) as ReasonId[])
+      expect(ARRIVAL[reason].length).toBeGreaterThan(1);
+  });
+
+  it.each([
+    ['Fly again', { seed: null, daily: false }],
+    ['Same galaxy again', { seed: 42, daily: false }],
+  ])('%s starts one run', async (label, expected) => {
+    await open('starved', 4);
+    const start = vi.spyOn(ui.store.actions, 'startRun').mockImplementation(() => {});
+    const back = vi.spyOn(ui.store.actions, 'backToTitle').mockImplementation(() => {});
+    await ui.click(ui.button(label));
+    await ui.click(ui.button(label));
+    await ui.click(ui.button('Back to title'));
+    expect(start.mock.calls).toEqual([[{ ...expected, difficulty: 'main', length: 'snack' }]]);
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('goes back to the title once', async () => {
+    await open('starved', 4);
+    const back = vi.spyOn(ui.store.actions, 'backToTitle').mockImplementation(() => {});
+    await ui.click(ui.button('Back to title'));
+    await ui.click(ui.button('Back to title'));
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a press left over from the flight', async () => {
+    await open('starved', 4);
+    clock.mockReturnValue(100);
+    const start = vi.spyOn(ui.store.actions, 'startRun');
+    await ui.press('Enter');
+    await ui.click(ui.button('Fly again'));
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('offers the same day again after a daily run, against the best of the day', async () => {
+    const config = { ...createMockStore().data.value.run!.config, daily: '2026-12-23' };
+    await open('won', 6, { config, score: 15000 }, { score: 1, daily: 16000 });
+    expect(ui.text('.receipt')).toContain('Daily run, 2026-12-23');
+    expect(ui.text('.receipt')).toContain('16,000');
+    expect(ui.root.querySelector('.receipt-stamp')).toBeNull();
+    const start = vi.spyOn(ui.store.actions, 'startRun');
+    await ui.click(ui.button('Try today again'));
+    expect(start.mock.calls[0]![0]).toMatchObject({ seed: null, daily: true });
+  });
+
+  it('stamps a new best only when it is one', async () => {
+    await open('won', 6, { score: 9000 }, { score: 9000 });
+    expect(ui.root.querySelector('.receipt-stamp')).toBeNull();
+    await act(() => {
+      bests.value = { score: 8999, daily: null };
+    });
+    expect(ui.root.querySelector('.receipt-stamp')).toBeTruthy();
+  });
+
+  it('shows the text to copy when the clipboard is closed', async () => {
+    await open('won', 6);
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
+    await act(async () => {
+      ui.button('Copy result').click();
+      await Promise.resolve();
+    });
+    const { run } = ui.store.data.value;
+    expect(ui.root.querySelector('textarea')?.value).toBe(shareText(run!));
+  });
+});
+
+describe('the score', () => {
+  const full = { perfects: 3, pickups: 10, cleanRings: 2, demolished: 1, flowSeconds: 12.4 };
+  it.each(STATUSES)('adds up to the total for %s', (status) => {
+    for (const score of [0, 10, 4321.4, 20_000]) {
+      const { run, map } = finished(status, 5, { score });
+      for (const counts of [null, full])
+        for (const galaxy of [null, map])
+          expect(total(scoreLines(run, galaxy, counts, DEFAULT_BALANCE))).toBe(Math.round(score));
+    }
+  });
+
+  it('works out what the history can prove', () => {
+    const { run, map } = finished('won', 6, { score: 20_000 });
+    const find = (label: string) =>
+      scoreLines(run, map, null, DEFAULT_BALANCE).find((l) => l.label === label)?.points;
+    const { score } = DEFAULT_BALANCE;
+    expect(find('Made it to the diner')).toBe(score.winBonus);
+    expect(find('Systems without a scratch')).toBe(4 * score.flawlessStage);
+    expect(find('Speed gained')).toBe(Math.round(3 * score.perDw));
+  });
+});
+
+describe('what would have helped', () => {
+  it('counts the snacks that more speed would have saved', () => {
+    const { run, map } = finished('starved', 3);
+    const legs = [1, 2].map((i) => ({ w: run.history[i]!.wOut, from: run.history[i]!.nodeId }));
+    const to = [run.history[2]!.nodeId, map.layers[3]![0]!];
+    const dead = { ...run, targetNodeId: to[1]! };
+    const saved = legs.reduce((sum, { w, from }, i) => {
+      const { legLy } = map.edges.find((e) => e.from === from && e.to === to[i])!;
+      return sum + (legLy / map.tauStarYears) * (1 / sinh(w) - 1 / sinh(w + 0.1));
+    }, 0);
+    expect(lessonOf(dead, map)).toBe(
+      `Leaving the last 2 systems 0.1 faster would have saved ${saved.toFixed(1)} snacks.`,
+    );
+  });
+
+  it('says nothing it cannot know', () => {
+    const { run, map } = finished('starved', 1, { targetNodeId: -1 });
+    expect(lessonOf(run, map)).toBeNull();
+    expect(lessonOf(run, null)).toBeNull();
+    expect(lessonOf(finished('won', 6).run, map)).toBeNull();
+  });
+
+  it('names where the hull went, and offers plating only to a ship without any', () => {
+    const { run, map } = finished('destroyed', 2);
+    expect(lessonOf(run, map)).toContain('Red Dwarf: one hit there. One level of Hull Plating');
+    const plated = { ...run, upgrades: { ...run.upgrades, plating: 1 } };
+    expect(lessonOf(plated, map)).not.toContain('Plating');
+    // Unhurt in the last system, so it happened afterwards.
+    expect(lessonOf(finished('destroyed', 3).run, map)).toContain('between systems');
+  });
+
+  it('tells a crew that turned back whether it would have made the next leg', () => {
+    const { run, map } = finished('abandoned', 3);
+    expect(lessonOf(run, map)).toContain('You could have made it.');
+    const hungry = { ...run, res: { ...run.res, snacks: 0.1 } };
+    expect(lessonOf(hungry, map)).toContain('Turning back was the clever choice.');
+  });
+});
+
+describe('sharing', () => {
+  it('tells the result without anything about the player', () => {
+    const { run } = finished('swallowed', 5, { score: 4321 });
+    tally.value = null;
+    expect(shareText(run)).toBe(
+      [
+        'Solar Sling, Snack Run (Main Course)',
+        `Over the horizon, 5,200 light-years short of the burger. Top speed ${formatBeta(tanh(run.maxW))} c.`,
+        `The crew aged ${formatInt(run.shipYears)} years. Back home, ${formatInt(run.galaxyYears)} years went by.`,
+        'Score 4,321. Galaxy 42',
+      ].join('\n'),
+    );
+  });
+});

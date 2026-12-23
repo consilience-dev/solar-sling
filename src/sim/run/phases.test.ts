@@ -52,6 +52,14 @@ describe('map and Cruise', () => {
     expect(() => api.beginCruise(run, map, B)).toThrow(/destination/);
   });
 
+  it('refuses a closed route', () => {
+    const run = onMap({ targetNodeId: -1 });
+    expect(() => api.chooseDestination(run, map, 1, [1])).toThrow(/closed/);
+    expect(run.targetNodeId).toBe(-1);
+    api.chooseDestination(run, map, 1, [2]);
+    expect(run.targetNodeId).toBe(1);
+  });
+
   it('starts the leg on the exit bearing without a tow', () => {
     const run = onMap({ exitBearing: -1.2 });
     const { start, towed } = api.beginCruise(run, map, B);
@@ -128,8 +136,10 @@ describe('Transit', () => {
     run.entryQuality = 0.4;
     expect(api.laneChoiceAllowed(run)).toBe(false);
     expect(api.beginTransit(run, spec, 2, B).lane).toBe(1);
+    expect(api.beginTransit(run, spec, 2, B, 0).lane).toBe(0);
+    expect(api.beginTransit(run, spec, 2, B, undefined).lane).toBe(1);
     run.perks.push('scanner');
-    expect(api.beginTransit(run, spec, 2, B).lane).toBe(2);
+    expect(api.beginTransit(run, spec, 2, B, 0).lane).toBe(2);
     run.entryQuality = 3 / 5;
     run.perks = [];
     expect(api.laneChoiceAllowed(run)).toBe(true);
@@ -141,6 +151,7 @@ describe('Transit', () => {
     api.beginTransit(run, makeSpec(0), 1, B);
     const entry = api.beginTransit(run, makeSpec(0), 1, B);
     expect(entry.w).toBeCloseTo(0.32, 12);
+    expect(api.entryRapidity(run, B)).toBe(entry.w);
     const stage = api.applyTransitResult(
       run,
       map,
@@ -154,7 +165,7 @@ describe('Transit', () => {
     expect(api.beginTransit(run, makeSpec(0), 1, B).w).toBe(B.run.maxW);
   });
 
-  it('books the stage and converts rations to years', () => {
+  it('books the stage and converts its seconds to years', () => {
     const run = api.createRun(config({ difficulty: 'spicy' }), B);
     const stage = api.applyTransitResult(
       run,
@@ -164,6 +175,7 @@ describe('Transit', () => {
         w: 0.6,
         exitBearing: 0.2,
         rationsUsed: 0.12,
+        properSeconds: 50,
         systemSeconds: 60,
         damageTaken: 1,
         tethers: 3,
@@ -186,7 +198,7 @@ describe('Transit', () => {
     expect(stage.dwPar).toBeCloseTo(2.7 / 11, 12);
     expect(run.history).toEqual([stage]);
     expect(run).toMatchObject({ phase: 'upgrade', w: 0.6, maxW: 0.6, exitBearing: 0.2 });
-    expect(run.shipYears).toBeCloseTo((0.12 / 1.2) * map.tauStarYears, 9);
+    expect(run.shipYears).toBeCloseTo(50 * 0.002 * map.tauStarYears, 9);
     expect(run.galaxyYears).toBeCloseTo(60 * 0.002 * map.tauStarYears, 9);
   });
 
@@ -224,6 +236,56 @@ describe('Transit', () => {
     const missed = api.createRun(config(), B);
     api.applyTransitResult(missed, map, spec, transitResult(missed), 0, B);
     expect(missed).toMatchObject({ phase: 'map', offer: null });
+  });
+
+  describe('the house doggy bag', () => {
+    /** Docks at the kiosk in the home slot and returns the run. The onward leg is 624 ly. */
+    function dock(snacks: number, w: number, outcome: 'docked' | 'exited' = 'docked'): RunState {
+      const run = api.createRun(config(), B);
+      const res = { ...run.res, snacks };
+      api.applyTransitResult(
+        run,
+        map,
+        makeSpec(0, 'outpost'),
+        transitResult(run, { outcome, w, res }),
+        0,
+        B,
+      );
+      return run;
+    }
+    const legCost = (w: number) => api.legRations(map.edges[0]!.legLy, w, map.tauStarYears, 1);
+
+    it('tops a starving crew up to the next leg plus the margin', () => {
+      const run = dock(0.2, 0.4);
+      expect(run.res.snacks).toBeCloseTo(legCost(0.4) + 0.5, 12);
+      expect(dock(0, 0.4)).toMatchObject({ status: 'active', phase: 'upgrade' });
+    });
+
+    it('gives nothing to a crew with enough, or one that flew past', () => {
+      expect(dock(4, 0.4).res.snacks).toBe(4);
+      expect(dock(0.2, 0.4, 'exited').res.snacks).toBe(0.2);
+    });
+
+    it('may overfill the pantry, and the extra survives the shop and the leg', () => {
+      const long = structuredClone(map);
+      long.edges[0]!.legLy *= 6;
+      const run = api.createRun(config(), B);
+      const slow = transitResult(run, { outcome: 'docked', w: 0.3 });
+      api.applyTransitResult(run, long, makeSpec(0, 'outpost'), slow, 0, B);
+      const bag = 6 * legCost(0.3) + 0.5;
+      expect(bag).toBeGreaterThan(run.stats.maxSnacks);
+      expect(run.res.snacks).toBeCloseTo(bag, 12);
+      run.res.scrap = 200;
+      api.acceptCard(run, 0, B);
+      expect(run.res.snacks).toBeCloseTo(bag, 12);
+      expect(run.offer!.cards.find((c) => c.id === 'rations')!.affordable).toBe(false);
+      api.acceptCard(run, null, B);
+      api.chooseDestination(run, long, 1);
+      api.beginCruise(run, long, B);
+      const res = { ...run.res, snacks: bag - 0.1 };
+      api.applyCruiseResult(run, long, cruiseResult(run, { res }), B);
+      expect(run.res.snacks).toBeCloseTo(bag - 0.1, 12);
+    });
   });
 
   it('wins by docking at the finale', () => {

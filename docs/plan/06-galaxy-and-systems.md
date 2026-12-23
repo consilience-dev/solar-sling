@@ -2,6 +2,11 @@
 
 Status: **settled** (v1.0). Types: `src/contracts/galaxy.ts`, `system.ts`. Numbers are starting values; generators keep them in tables so B2 can tune.
 
+> ## Playtest 1 amendments (contracts v7, 23 Dec 06:40 UTC)
+> **§3 pickups: harvest arcs.** Around anchorable bodies, pickups sit on arcs of 5 to 9 on circles at two or three radii between the anchor minimum and the ring (radii at least 5 su apart, arcs 60° to 150°, the last pickup of an arc worth double). The richest arc is the innermost. Snack pods heal the hull and go only in risky spots, 1.0 to 1.5 per system. Free-space pickups stay as short lines along good release tangents. The generator copies the node's `boostFactor` into `SystemSpec.boostFactor`.
+> **Names.** Awe, not jokes: a catalogue designation or a classical or invented proper name plus an optional epithet by type ("Vela Reach", "HD 44179 Ashfall", "Tycho's Wake", "Charybdis Deep", "Lantern of Ix"). At least 400 combinations per archetype, no repeats in a run.
+> **§2 variety.** A route never offers the same archetype on consecutive layers; a stub archetype is hidden from the map until its real generator lands.
+
 PG's requirement: random systems must reflect the kinds of systems astronomers have actually observed, and the kind of system must change both how the slingshot plays and what resources it gives.
 
 ## 1. The route: real galactic structure as regions
@@ -61,7 +66,7 @@ Map rules: three candidates per layer with distinct archetypes; in layers 1–4 
 | Stage radius | 420–700 | | | all rings must lie inside it |
 
 * **Orbit speeds follow Kepler**: `β(a) = β₁ · √(a₁ / a)`, so inner bodies are faster and worth more. Period = `2π a / (β · C_SU)`. All bodies in a system orbit the same way round (as real planets do) except where noted. Body speed never exceeds 0.6.
-* **Sizing gains to par**: choose `β₁` so that the sum of the rapidities of the four fastest anchorable bodies is about `1.8 × dwPar × boostFactor`. The certificate (`07` §5) then confirms the real numbers, and the generator retries with adjusted `β₁` if it fails.
+* **Sizing gains to par**: choose `β₁` so that the sum of the rapidities of the four fastest anchorable bodies is about `1.8 × dwPar × boostFactor` (the kit's `gainShare`; an archetype may raise its own share up to 2.4 when the certifier shows its ace line is too lean). The certificate (`07` §5) then confirms the real numbers, and the generator retries with adjusted `β₁` if it fails.
 * Orbits are spaced so anchor rings of neighbouring orbits never overlap; moons orbit inside their planet's ring at 0.5–0.8 of it.
 * **Pickups** are placed to teach good lines: arcs of 3–6 along good release tangents, a few inside tight orbits, one or two risky ones near hazards. Totals per system at par: about 25 fuel, 0.7 rations, 35 scrap; exotic only where the table below says.
 * Three entry lanes at offsets `−0.45R, 0, +0.45R`; at least one must be a pass-through lane.

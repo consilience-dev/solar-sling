@@ -23,6 +23,8 @@ const TUNING = {
   neutronTemp: 25000,
   /** Distant starlight from the coreward side, so planets of a dark system still show their shape. */
   starlight: { x: 0, y: 4000, z: 1500, tempK: 7500, intensity: 0.45 },
+  /** Extra sunlight on the bodies only, so their day side holds up against a bright sky. */
+  daylight: 2.3,
   defaultHeightPx: 1080,
   /** The saucer is drawn at least this wide on a 1080 line screen. Its collision size stays the same. */
   shipMinPx: 42,
@@ -36,11 +38,20 @@ const TUNING = {
 registerBodyView('star', createStarView);
 registerBodyView('planet', createPlanetView);
 
+/** A pulsar's view. Its look has to turn with the beam hazard that hits the player. */
+type SpinningView = BodyView & { setSpin(angle: number): void };
+const canSpin = (view: BodyView | undefined): view is SpinningView =>
+  view !== undefined && 'setSpin' in view;
+
 interface Stage {
   spec: SystemSpec;
   frame: StageFrame;
   bodies: BodyView[];
+  /** Bodies with a beam hazard. Beam 0 points at phase0 + angVel * t. */
+  spinners: Array<{ view: SpinningView; phase0: number; angVel: number }>;
   lights: LightInfo[];
+  /** The same lights at `daylight` strength. They share their positions with `lights`. */
+  bodyLights: LightInfo[];
   /** Body each light sits on, -1 for the distant starlight. */
   lightBodies: number[];
   backdrop: Backdrop;
@@ -200,7 +211,17 @@ export function createTransitView(host: ViewHost): TransitSceneView {
         spec,
         frame: new StageFrame(spec),
         bodies,
+        spinners: spec.hazards.flatMap((h) => {
+          const view = h.kind === 'beam' ? bodies[h.body] : undefined;
+          return h.kind === 'beam' && canSpin(view)
+            ? [{ view, phase0: h.phase0, angVel: h.angVel }]
+            : [];
+        }),
         lights,
+        bodyLights: lights.map((l) => ({
+          ...l,
+          color: l.color.clone().multiplyScalar(TUNING.daylight),
+        })),
         lightBodies,
         backdrop,
         ship,
@@ -220,7 +241,16 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       pathCount: number,
     ) {
       if (!stage) return;
-      const { frame: f, bodies, lights, lightBodies, backdrop, layers, effects } = stage;
+      const {
+        frame: f,
+        bodies,
+        lights,
+        bodyLights,
+        lightBodies,
+        backdrop,
+        layers,
+        effects,
+      } = stage;
       f.update(prev, curr, info.alpha);
       effects.handle(events, f, info.dt);
       rig.addShake(effects.shake);
@@ -233,13 +263,15 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       });
       bodyFrame.time = info.time;
       bodyFrame.dt = info.dt;
-      bodyFrame.lights = lights;
+      bodyFrame.lights = bodyLights;
       bodyFrame.modeBlend = host.modeBlend;
+      for (const { view, phase0, angVel } of stage.spinners) view.setSpin(phase0 + angVel * f.t);
       for (let i = 0; i < bodies.length; i++) {
         const at = f.bodies[i]!;
         bodies[i]!.object.position.set(at.x, at.y, LAYER_Z.bodies);
         bodies[i]!.update(bodyFrame, at.radius);
       }
+      bodyFrame.lights = lights;
       drawShip(stage, curr);
       for (const layer of layers) layer.update(prev, curr, info, events);
 

@@ -5,21 +5,16 @@ import { create, createAutopilot, fxCore, fxFork, fxStraight, RingState, step } 
 
 const balance = DEFAULT_BALANCE;
 
-/** `burned` is the fuel spent on steering, before what pickups and rings gave back. */
-function pilot(leg: LegSpec, targetNode: number, w: number): { s: CruiseState; burned: number } {
+function pilot(leg: LegSpec, targetNode: number, w: number): CruiseState {
   const s = create(leg, { bearing: 0, w, targetNode }, balance.ship, balance.run.start, balance);
-  let burned = 0;
   const input = { yaw: 0, pitch: 0, boost: false };
   const autopilot = createAutopilot();
   autopilot.reset(s);
   while (s.outcome === null) {
     autopilot.act(s, input);
-    const { fuel } = s.res;
     step(s, input);
-    // Nothing is collected or passed on this leg while the pilot steers hard, so a drop is all steering.
-    burned += Math.max(0, fuel - s.res.fuel);
   }
-  return { s, burned };
+  return s;
 }
 
 describe('autopilot', () => {
@@ -27,25 +22,25 @@ describe('autopilot', () => {
   for (const w of [0.5, 1.5, 3]) {
     it(`reaches every fxFork destination at w = ${w}`, () => {
       for (const { nodeId } of fxFork.destinations) {
-        const { s, burned } = pilot(fxFork, nodeId, w);
+        const s = pilot(fxFork, nodeId, w);
         expect(s.outcome).toBe('arrived');
         expect(s.arrivedNode).toBe(nodeId);
         expect(s.towed).toBe(false);
         expect(s.entryQuality).toBeGreaterThanOrEqual(0.8);
         expect(s.damageTaken).toBe(0);
         rows.push(
-          `w ${w}  node ${nodeId}  burned ${burned.toFixed(1)}  end ${s.res.fuel.toFixed(1)}  quality ${s.entryQuality}` +
+          `w ${w}  node ${nodeId}  fuel ${s.res.fuel.toFixed(0)}  quality ${s.entryQuality}` +
             `  clean ${s.cleanRings}  flow ${s.bestFlow.toFixed(0)} s` +
             `  miss ${s.missDistance.toFixed(0)} cu  ${s.t.toFixed(1)} s`,
         );
       }
-      if (w === 3) console.log(`autopilot fuel on fxFork from bearing 0\n${rows.join('\n')}`);
+      if (w === 3) console.log(`autopilot on fxFork from bearing 0\n${rows.join('\n')}`);
     });
   }
 
   it('crosses the debris of fxCore', () => {
     for (const { nodeId } of fxCore.destinations) {
-      const { s } = pilot(fxCore, nodeId, 2.8);
+      const s = pilot(fxCore, nodeId, 2.8);
       expect(s.arrivedNode).toBe(nodeId);
       expect(s.damageTaken).toBe(0);
     }
@@ -55,7 +50,7 @@ describe('autopilot', () => {
     const { ringRadius } = fxStraight;
     const { dodgeDistance } = balance.cruise;
     const fly = (outside: number, canDodge: boolean) => {
-      const rings = [ringRadius + outside, 0, 120];
+      const rings = [ringRadius + outside, 0, 70];
       const destinations = [{ ...fxStraight.destinations[0]!, rings }];
       const leg = { ...fxStraight, destinations };
       const s = create(

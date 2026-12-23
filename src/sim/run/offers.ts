@@ -15,7 +15,7 @@ import type { SystemSpec } from '@/contracts/system';
 import { derive, makeRng } from '@/core/prng';
 import { requirePhase, requireSpec } from './guards';
 import { PERK_TUNING, PERKS } from './perks';
-import { grantResources, shipStats } from './stats';
+import { grantResources, isHungerOff, shipStats } from './stats';
 
 const TUNING = {
   /** Chance that the second card is a perk. */
@@ -37,8 +37,19 @@ const UPGRADE_GRANTS: Partial<Record<UpgradeId, keyof Resources>> = {
   plating: 'hull',
 };
 
-const canPay = (res: Resources, cost: UpgradeCost): boolean =>
-  res.scrap >= cost.scrap && res.exotic >= cost.exotic;
+/** False for a supply that would be poured into a full tank, pantry or hull. */
+function isUseful(run: RunState, kind: UpgradeCard['kind'], id: string): boolean {
+  if (kind !== 'supply') return true;
+  const { res, stats } = run;
+  if (id === 'repair') return res.hull < stats.maxHull;
+  if (id === 'refuel') return res.fuel < stats.maxFuel;
+  if (id === 'rations') return res.snacks < stats.maxSnacks;
+  return true;
+}
+
+/** What `UpgradeCard.affordable` means: the player can pay for the card and gets something for it. */
+const canBuy = (run: RunState, c: Pick<UpgradeCard, 'kind' | 'id' | 'cost'>): boolean =>
+  run.res.scrap >= c.cost.scrap && run.res.exotic >= c.cost.exotic && isUseful(run, c.kind, c.id);
 
 function card(
   run: RunState,
@@ -47,7 +58,7 @@ function card(
   cost: UpgradeCost,
   level = 0,
 ): UpgradeCard {
-  return { kind, id, level, cost: { ...cost }, affordable: canPay(run.res, cost) };
+  return { kind, id, level, cost: { ...cost }, affordable: canBuy(run, { kind, id, cost }) };
 }
 
 function upgradeCard(run: RunState, id: UpgradeId, balance: BalanceConfig): UpgradeCard {
@@ -67,21 +78,19 @@ const supplyCard = (run: RunState, id: string): UpgradeCard =>
 const tipCard = (run: RunState): UpgradeCard =>
   card(run, 'supply', TIP.id, { scrap: 0, exotic: 0 });
 
-/** Every upgrade that still has a level left, in a random order. */
+/** Goods that only slow or survive hunger. They are off the shelves while there is none. */
+const HUNGER_GOODS: readonly string[] = ['hydroponics', 'leftovers'];
+const isOnSale = (run: RunState, id: string): boolean =>
+  !isHungerOff(run.stats) || !HUNGER_GOODS.includes(id);
+
+/** Every upgrade on sale that still has a level left, in a random order. */
 function openUpgrades(run: RunState, rng: Rng, balance: BalanceConfig): UpgradeCard[] {
-  const ids = UPGRADE_IDS.filter((id) => run.upgrades[id] < MAX_UPGRADE_LEVEL);
+  const ids = UPGRADE_IDS.filter((id) => run.upgrades[id] < MAX_UPGRADE_LEVEL && isOnSale(run, id));
   return rng.shuffle(ids).map((id) => upgradeCard(run, id, balance));
 }
 
 function pickSupply(run: RunState, rng: Rng): UpgradeCard {
-  const { res, stats } = run;
-  const useful: Record<string, boolean> = {
-    repair: res.hull < stats.maxHull,
-    refuel: res.fuel < stats.maxFuel,
-    rations: res.snacks < stats.maxSnacks,
-  };
   const cards = Object.keys(SUPPLIES)
-    .filter((id) => useful[id])
     .map((id) => supplyCard(run, id))
     .filter((c) => c.affordable);
   return cards.length > 0 ? rng.pick(cards) : tipCard(run);
@@ -103,7 +112,7 @@ export function makeOffer(
 
   const upgrades = openUpgrades(run, rng, balance);
   const perks = Object.values(PERKS)
-    .filter((p) => !run.perks.includes(p.id))
+    .filter((p) => !run.perks.includes(p.id) && isOnSale(run, p.id))
     .map((p) => card(run, 'perk', p.id, p.cost));
   const first = upgrades.find((c) => c.affordable) ?? upgrades[0];
   const others = upgrades.filter((c) => c !== first);
@@ -136,7 +145,8 @@ function leave(run: RunState): void {
 }
 
 /**
- * Buys a card, or leaves with `null`. Returns false, changing nothing, when the card is too expensive.
+ * Buys a card, or leaves with `null`. Returns false, changing nothing, when the card is too expensive
+ * or a supply would be wasted.
  * An ordinary offer closes after one purchase. In a shop the bought card is taken out of the list
  * (so later indices shift) and the shop stays open until the player leaves.
  */
@@ -152,7 +162,7 @@ export function acceptCard(
   }
   const bought = run.offer?.cards[cardIndex];
   if (!run.offer || !bought) throw new Error(`run.acceptCard: the offer has no card ${cardIndex}`);
-  if (!canPay(run.res, bought.cost)) return false;
+  if (!canBuy(run, bought)) return false;
 
   run.res.scrap -= bought.cost.scrap;
   run.res.exotic -= bought.cost.exotic;
@@ -163,7 +173,7 @@ export function acceptCard(
     return true;
   }
   run.offer.cards.splice(cardIndex, 1);
-  for (const c of run.offer.cards) c.affordable = canPay(run.res, c.cost);
+  for (const c of run.offer.cards) c.affordable = canBuy(run, c);
   return true;
 }
 

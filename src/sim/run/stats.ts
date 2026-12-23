@@ -9,7 +9,7 @@ import {
   type UpgradeId,
 } from '@/contracts/run';
 import { clamp } from '@/core/dmath';
-import { PERKS } from './perks';
+import { PERKS, type ShipNumbers } from './perks';
 
 const TUNING = {
   /** Lowest value a "less is better" multiplier can be stacked down to. */
@@ -48,26 +48,30 @@ export function shipStats(
   // Perks come in a set, so owning one twice or in another order changes nothing.
   for (const def of Object.values(PERKS)) {
     if (!perks.includes(def.id)) continue;
-    for (const key of Object.keys(def.mul ?? {}) as (keyof ShipStats)[]) s[key] *= def.mul![key]!;
-    for (const key of Object.keys(def.add ?? {}) as (keyof ShipStats)[]) s[key] += def.add![key]!;
+    for (const key of Object.keys(def.mul ?? {}) as (keyof ShipNumbers)[]) s[key] *= def.mul![key]!;
+    for (const key of Object.keys(def.add ?? {}) as (keyof ShipNumbers)[]) s[key] += def.add![key]!;
   }
 
   for (const key of ['fuelUseMul', 'heatMul', 'hungerMul', 'dustMul'] as const) {
     s[key] = Math.max(TUNING.minMul, s[key]);
   }
-  s.hungerMul *= mode.hungerMul;
+  // One number says whether hunger exists: the margins, tows and offers all read it.
+  s.hungerMul = mode.starve === 'off' ? 0 : s.hungerMul * mode.hungerMul;
   s.maxHull = Math.max(1, s.maxHull);
   return s;
 }
 
-/** A copy of `res` held between zero and the ship's capacities. */
-export function clampResources(res: Resources, stats: ShipStats): Resources {
+/**
+ * A copy of `res` held between zero and the ship's capacities. A kiosk can hand out more snacks than the
+ * pantry holds, so pass the level the crew had before: it is allowed to stay.
+ */
+export function clampResources(res: Resources, stats: ShipStats, snacksBefore = 0): Resources {
   for (const [kind, value] of Object.entries(res)) {
     if (!Number.isFinite(value)) throw new Error(`run: resource ${kind} is ${value}`);
   }
   return {
     fuel: clamp(res.fuel, 0, stats.maxFuel),
-    snacks: clamp(res.snacks, 0, stats.maxSnacks),
+    snacks: clamp(res.snacks, 0, Math.max(stats.maxSnacks, snacksBefore)),
     scrap: Math.max(0, res.scrap),
     exotic: Math.max(0, res.exotic),
     boost: clamp(res.boost, 0, stats.maxBoost),
@@ -75,8 +79,12 @@ export function clampResources(res: Resources, stats: ShipStats): Resources {
   };
 }
 
-/** Adds `gain` to `res` in place, up to the ship's capacities. */
+/** Adds `gain` to `res` in place, up to the ship's capacities. Snacks above capacity are kept but not added to. */
 export function grantResources(res: Resources, gain: Partial<Resources>, stats: ShipStats): void {
+  const snacksBefore = res.snacks;
   for (const kind of Object.keys(gain) as (keyof Resources)[]) res[kind] += gain[kind]!;
-  Object.assign(res, clampResources(res, stats));
+  Object.assign(res, clampResources(res, stats, snacksBefore));
 }
+
+/** True when nothing eats the snacks. They are then only food for repairs. */
+export const isHungerOff = (stats: Pick<ShipStats, 'hungerMul'>): boolean => stats.hungerMul === 0;

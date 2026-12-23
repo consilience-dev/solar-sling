@@ -1,17 +1,278 @@
+import './ending.css';
+import { useSignal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { DIFFICULTIES, ENDINGS, fill, RUN_LENGTHS, UI } from '@/content';
+import { DEFAULT_BALANCE, type GalaxyMap, type RunState } from '@/contracts';
+import { cosh, tanh } from '@/core';
 import { Button, Panel, Screen } from '../../components/controls';
 import { useStore } from '../../context';
+import {
+  formatBeta,
+  formatDw,
+  formatGamma,
+  formatInt,
+  formatLy,
+  formatRations,
+} from '../../format';
+import { lessonOf } from './lesson';
+import { type Ending, paintEnding } from './scenes';
+import { scoreLines } from './score';
+import { shareText } from './share';
+import { bests, tally } from './state';
+import { ARRIVAL, TEXT } from './text';
 
-/** Placeholder. */
-export function EndingScreen() {
-  const store = useStore();
+export { type Bests, bests, type Tally, tally } from './state';
+
+const TUNING = {
+  /** Presses this soon after the screen appears were meant for the ship. */
+  armMs: 400,
+  countUpMs: 1100,
+  sceneWidth: 960,
+  sceneHeight: 540,
+};
+
+/** The accessible name the interface shell announces. */
+const LABEL = 'Run over';
+
+const isStill = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+/** Counts up to a number inside the space of the final one, so nothing around it moves. */
+function CountUp({ value }: { value: number }) {
+  const shown = useSignal(isStill() ? value : 0);
+  useEffect(() => {
+    if (isStill()) {
+      shown.value = value;
+      return;
+    }
+    const start = performance.now();
+    let frame = requestAnimationFrame(function step(now) {
+      const t = Math.min(1, Math.max(0, now - start) / TUNING.countUpMs);
+      shown.value = Math.round(value * (1 - (1 - t) ** 3));
+      if (t < 1) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [value, shown]);
+  const final = formatInt(value);
   return (
-    <Screen label="Run over" dim>
-      <Panel>
-        <h2 class="ui-heading">Run over</h2>
-        <Button autofocus onClick={() => store.actions.backToTitle()}>
-          Back to title
-        </Button>
-      </Panel>
+    <span class="count">
+      <span class="count-final">{final}</span>
+      <span class="count-now" aria-hidden="true">
+        {formatInt(shown.value)}
+      </span>
+    </span>
+  );
+}
+
+function Scene({ ending }: { ending: Ending }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current) paintEnding(ref.current, ending);
+  }, [ending]);
+  return (
+    <span class="ending-scene" aria-hidden="true">
+      <canvas ref={ref} width={TUNING.sceneWidth} height={TUNING.sceneHeight} />
+    </span>
+  );
+}
+
+function Row({
+  label,
+  note,
+  strong = false,
+  children,
+}: {
+  label: string;
+  note?: string | null;
+  strong?: boolean;
+  children: ComponentChildren;
+}) {
+  return (
+    <div class="receipt-row" data-strong={strong ? '' : undefined}>
+      <dt>
+        {label}
+        {note && <small>{note}</small>}
+      </dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+/** The bill for the trip: speed, both clocks, and the score line by line. */
+function Receipt({ run, map }: { run: RunState; map: GalaxyMap | null }) {
+  const { config } = run;
+  const isWon = run.status === 'won';
+  const score = Math.round(run.score);
+  const lines = scoreLines(run, map, tally.value, DEFAULT_BALANCE);
+  const best = config.daily ? bests.value.daily : bests.value.score;
+  const isBest = score > 0 && (best === null || score > best);
+  const bestSling = Math.max(0, ...run.history.map((stage) => stage.bestSling));
+  return (
+    <section class="receipt ui-num" data-interactive>
+      <header>
+        <h3>{isWon ? TEXT.shop : TEXT.bill}</h3>
+        <p>{isWon ? TEXT.shopNote : TEXT.billNote}</p>
+        <p>
+          {config.daily
+            ? fill(TEXT.daily, { date: config.daily })
+            : `${RUN_LENGTHS[config.length].name}, ${DIFFICULTIES[config.difficulty].name}`}
+          <br />
+          {fill(TEXT.seed, { seed: config.seed })}
+        </p>
+      </header>
+      <dl>
+        <Row label={UI.ending.shipYears}>{formatInt(run.shipYears)}</Row>
+        <Row label={UI.ending.galaxyYears}>{formatInt(run.galaxyYears)}</Row>
+        <Row
+          label={UI.ending.topSpeed}
+          note={fill(TEXT.gamma, { gamma: formatGamma(cosh(run.maxW)) })}
+        >
+          {formatBeta(tanh(run.maxW))} c
+        </Row>
+        <Row label={UI.ending.bestSling}>{formatDw(bestSling)}</Row>
+        <Row label={UI.ending.systems}>{run.history.length}</Row>
+        {!isWon && run.status !== 'starved' && (
+          <Row label={UI.ending.snacksLeft}>{formatRations(run.res.snacks)}</Row>
+        )}
+      </dl>
+      <dl class="receipt-score">
+        {lines.map((line) => (
+          <Row key={line.label} label={line.label} note={line.count}>
+            {formatInt(line.points)}
+          </Row>
+        ))}
+        <Row strong label={UI.ending.score}>
+          <CountUp value={score} />
+        </Row>
+        {isBest ? (
+          <p class="receipt-stamp">{TEXT.newBest}</p>
+        ) : (
+          best !== null && (
+            <Row label={config.daily ? TEXT.dailyBest : TEXT.best}>{formatInt(best)}</Row>
+          )
+        )}
+      </dl>
+    </section>
+  );
+}
+
+function Share({ run }: { run: RunState }) {
+  const state = useSignal<'idle' | 'done' | 'failed'>('idle');
+  const text = shareText(run);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      state.value = 'done';
+    } catch {
+      // Not allowed inside some frames. The text can still be copied by hand.
+      state.value = 'failed';
+    }
+  };
+  return (
+    <>
+      <Button onClick={copy}>
+        <span aria-live="polite">{state.value === 'done' ? TEXT.shared : TEXT.share}</span>
+      </Button>
+      {state.value === 'failed' && (
+        <label class="ending-copy">
+          {TEXT.shareFailed}
+          <textarea readOnly rows={4} value={text} onFocus={(e) => e.currentTarget.select()} />
+        </label>
+      )}
+    </>
+  );
+}
+
+/** Runs one of several actions, once, and not in the first moment. */
+function useOnce() {
+  const openedAt = useRef(performance.now());
+  const isDone = useRef(false);
+  return (action: () => void) => () => {
+    if (isDone.current || performance.now() - openedAt.current < TUNING.armMs) return;
+    isDone.current = true;
+    action();
+  };
+}
+
+/** How the trip ended: the meal or the mishap, the bill, and what to do next. */
+export function EndingScreen() {
+  const { actions, data } = useStore();
+  const once = useOnce();
+  const { run, map } = data.value;
+  if (!run) {
+    return (
+      <Screen label={LABEL} dim>
+        <Panel>
+          <Button autofocus onClick={once(() => actions.backToTitle())}>
+            {UI.ending.title}
+          </Button>
+        </Panel>
+      </Screen>
+    );
+  }
+  const { seed, difficulty, length, daily, reason } = run.config;
+  const ending: Ending = run.status === 'active' ? 'abandoned' : run.status;
+  const isWon = ending === 'won';
+  const text = ENDINGS[ending];
+  const summary = text.summaries[Math.abs(seed) % text.summaries.length];
+  const start = (again: boolean) =>
+    once(() =>
+      actions.startRun({
+        seed: again && !daily ? seed : null,
+        difficulty,
+        length,
+        daily: again && daily !== null,
+      }),
+    );
+  return (
+    <Screen label={LABEL} dim class="ending">
+      <div class="ending-page" data-ending={ending} data-interactive>
+        <div class="ending-story">
+          <Scene ending={ending} />
+          <div class="ending-words">
+            <h2 class="ui-heading">{text.heading}</h2>
+            {isWon ? (
+              <>
+                <ul class="ending-order">
+                  {ARRIVAL[reason].map((line, i) => (
+                    <li key={line} style={{ '--i': i }}>
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+                <p>{summary}</p>
+                <p class="ending-time">
+                  {fill(TEXT.dilation, {
+                    ship: formatInt(run.shipYears),
+                    galaxy: formatInt(run.galaxyYears),
+                  })}{' '}
+                  <b>{TEXT.held}</b>
+                </p>
+              </>
+            ) : (
+              <>
+                <p class="ending-far ui-num">
+                  <b>{formatLy(run.distanceLy)}</b> {TEXT.toGo}
+                </p>
+                <p>{summary}</p>
+                <div class="ending-lesson">
+                  <h3>{TEXT.lesson}</h3>
+                  <p>{lessonOf(run, map) ?? text.hint}</p>
+                </div>
+              </>
+            )}
+          </div>
+          <div class="ending-actions">
+            <Button variant="primary" autofocus onClick={start(false)}>
+              {UI.ending.newRun}
+            </Button>
+            <Button onClick={start(true)}>{daily ? TEXT.retryDaily : UI.ending.sameSeed}</Button>
+            <Share run={run} />
+            <Button onClick={once(() => actions.backToTitle())}>{UI.ending.title}</Button>
+          </div>
+        </div>
+        <Receipt run={run} map={map} />
+      </div>
     </Screen>
   );
 }
