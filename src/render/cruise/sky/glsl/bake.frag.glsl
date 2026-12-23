@@ -91,10 +91,11 @@ void addPiece(vec3 d, vec4 at, vec4 look, inout vec4 light, inout vec4 gas) {
     vec2 g = vec2(q.x, q.y / SPIRAL_TILT);
     float R = length(g) + 1e-3;
     float ragged = fbm(g * 5.0 + look.y, 4);
-    float arm = pow(0.5 + 0.5 * cos(2.0 * atan(g.y, g.x) + 6.5 * log(R) + 2.4 * (ragged - 0.5)), 1.7);
-    float edge = 1.0 - smoothstep(0.55, 1.0, R);
+    float arm = pow(0.5 + 0.5 * cos(2.0 * atan(g.y, g.x) + 4.2 * log(R + 0.05) + 3.0 * (ragged - 0.5)), 1.4);
+    // It fades out raggedly, so that it never reads as a ringed planet.
+    float edge = 1.0 - smoothstep(0.15, 0.95, R + 0.5 * (ragged - 0.5));
     float lane = 1.0 - 0.6 * smoothstep(0.5, 0.75, ragged) * smoothstep(0.1, 0.3, R);
-    light.xy += look.w * lane * (3.2 * exp(-14.0 * length(vec2(q.x, q.y / 0.75))) + 0.5 * exp(-4.5 * R) * edge) * vec2(1.0, 0.46);
+    light.xy += look.w * lane * (4.5 * exp(-12.0 * length(vec2(q.x, q.y / 0.75))) + 0.5 * exp(-4.5 * R) * edge) * vec2(1.0, 0.46);
     light.zw += look.w * lane * 1.5 * arm * exp(-2.6 * R) * edge * vec2(1.0, 1.1);
     gas.x += look.w * 1.1 * arm * smoothstep(0.52, 0.7, ragged) * exp(-2.2 * R) * edge;
   }

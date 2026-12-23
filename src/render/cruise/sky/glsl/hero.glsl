@@ -87,17 +87,22 @@ void heroSpiral(vec2 g, float seed, inout vec4 light, inout vec4 gas) {
   float strands = ridgedFbm(along * 7.0 + seed, 5);
   float disc = exp(-2.0 * r * r) * (1.0 - smoothstep(0.7, 1.35, r));
   float lane = smoothstep(0.26, 0.0, abs(arm - 0.42)) * smoothstep(0.12, 0.35, r);
-  float body = disc * (0.06 + pow(arm, 1.7) + 0.3 * minor * smoothstep(0.15, 0.5, r)) * (0.35 + 1.2 * strands) * (1.0 - 0.85 * lane);
+  float body = disc * (0.015 + pow(arm, 2.8) + 0.14 * minor * smoothstep(0.15, 0.5, r)) * (0.35 + 1.2 * strands) * (1.0 - 0.9 * lane);
+  // Old red stars and hydrogen between the heart and the blue arms.
+  float ring = exp(-pow((r - 0.33) / 0.13, 2.0));
   // The far sky does not show through the disc.
   float cover = min(1.0, 1.2 * disc);
   light.xyz *= 1.0 - 0.8 * cover;
   light.w *= 1.0 - 0.8 * cover;
   gas *= 1.0 - 0.7 * cover;
-  float heart = 1.5 * exp(-60.0 * r * r) + 0.75 * exp(-10.0 * r * r) * (0.6 + 0.6 * strands);
-  light.xy += (heart + 0.30 * body * exp(-3.0 * r)) * vec2(1.0, 0.47);
+  float heart = 1.5 * exp(-60.0 * r * r) + 0.35 * exp(-16.0 * r * r) * (0.6 + 0.6 * strands);
+  light.xy += (heart + 0.14 * body * exp(-3.0 * r)) * vec2(1.0, 0.47);
   float knots = smoothstep(0.55, 0.78, fbm(along * 11.0 + seed + 3.0, 4)) * pow(arm, 3.0) * disc;
-  gas.x += 1.5 * body * smoothstep(0.08, 0.4, r) + 0.9 * knots;
-  gas.y += 0.9 * body * smoothstep(0.35, 0.8, r) + 0.5 * knots;
+  light.xy += 0.055 * ring * (0.1 + arm) * strands * (1.0 - 0.7 * lane) * vec2(1.0, 0.36);
+  gas.x += (0.75 * body * smoothstep(0.08, 0.4, r) + 0.5 * knots) * (1.0 - 0.75 * ring);
+  gas.y += (0.45 * body * smoothstep(0.35, 0.8, r) + 0.25 * knots) * (1.0 - ring);
+  // Blue stars whiten only the crests of the outer arms.
+  light.zw += 0.05 * body * smoothstep(0.4, 0.8, r) * vec2(1.0, 1.6);
 }
 
 // The swell of old stars around the centre, boxy, heaped into star clouds, with dust in front.
@@ -141,8 +146,10 @@ void heroDark(vec2 g, float seed, vec3 d, inout vec4 light, inout vec4 gas) {
   if (uHeroStars.x < 0.5) width = 0.75 * sqrt(max(1.0 - 0.8 * (p.y + 0.2) * (p.y + 0.2), 0.0));
   float body = width * smoothstep(1.05, 0.55, p.y) - abs(p.x);
   body -= 1.6 * max(p.y - 0.75, 0.0) + 4.0 * smoothstep(1.6, 3.2, reach);
-  float field = min(body, 0.5) + 0.95 * torn;
-  float dark = smoothstep(0.0, 0.11, field);
+  float field = min(body, 0.9) + 0.95 * torn;
+  float side = smoothstep(-0.8, 0.8, g.x * (uHeroStars.y > 0.5 ? 1.0 : -1.0) + 0.6 * g.y);
+  // Crisp towards the light, thinning out like smoke on the other side.
+  float dark = smoothstep(0.0, mix(0.38, 0.13, side), field);
   // The gas right behind it glows, brightest around the head, in shells of brushed strokes.
   vec2 h = g - vec2(0.45 * lean, 0.45);
   float halo = exp(-0.55 * dot(h, h));
@@ -151,8 +158,12 @@ void heroDark(vec2 g, float seed, vec3 d, inout vec4 light, inout vec4 gas) {
   gas.y += 0.12 * halo * shells * shells;
   shadow(dark, light, gas);
   // Folds of barely lit dust keep it from being a hole.
-  gas.w += 0.10 * dark * smoothstep(0.35, 0.75, ridgedFbm(w * 1.6 + 11.0, 5));
-  float lit = mix(1.0, smoothstep(-2.6, 0.6, g.y), uHeroStars.x) * smoothstep(-0.8, 0.8, g.x * (uHeroStars.y > 0.5 ? 1.0 : -1.0) + 0.6 * g.y);
+  // They are as broad as the painting's, whatever the size of the head.
+  vec2 f = domainWarp(g * uHeroAt.w * 1.1 + seed + 11.0, 0.7, 3);
+  float folds = smoothstep(0.35, 0.75, fbm(f, 4)) * (0.5 + 0.5 * ridgedFbm(f * 1.3, 4));
+  gas.w += 0.13 * dark * folds;
+  gas.x += 0.022 * dark * folds * folds;
+  float lit = mix(1.0, smoothstep(-2.6, 0.6, g.y), uHeroStars.x) * side;
   float rim = smoothstep(-0.05, 0.02, field) * (1.0 - smoothstep(0.03, 0.12, field));
   gas.x += 1.1 * rim * lit;
 }

@@ -34,6 +34,8 @@ const TUNING = {
   vivid: 1.8,
   /** Deep blue mixed into the darks of every region, sRGB, and how much of it. */
   indigo: { color: 0x18144f, deep: 0.6, haze: 0.45 },
+  /** A region whose middle colour is darker than this, linear, takes the colour of its accent. */
+  colourless: 0.12,
   /** Share of the region's painted colour in the gas at rest. It fades as beta^4. */
   paint: 0.8,
   /**
@@ -260,23 +262,27 @@ function glowCap(density: number, beta: number): number {
   return (sparse + (dense - sparse) * crowded) * (1 - fast * beta);
 }
 
+const full = (c: Color) => c.clone().multiplyScalar(1 / Math.max(c.r, c.g, c.b));
+
 /** Colours a region gives to its gas and dust. Starlight is never tinted. */
 function regionLook(region: PaletteId, place?: SkyPlace) {
   const id = place?.palette ?? region;
   const second = place?.accent;
+  const accentGas = second ? full(PALETTES[second][2] as Color) : null;
   const [deep, shadow, mid, bright, accent] = PALETTES[id] as [Color, Color, Color, Color, Color];
-  const full = (c: Color) => c.clone().multiplyScalar(1 / Math.max(c.r, c.g, c.b));
   const vivid = (c: Color) => {
     const f = full(c);
     return f.setRGB(f.r ** TUNING.vivid, f.g ** TUNING.vivid, f.b ** TUNING.vivid);
   };
   const indigo = new Color(TUNING.indigo.color);
+  // A region that is nearly black has no colour of its own to give: its gas glows in the accent.
+  const colourless = Math.max(mid.r, mid.g, mid.b) < TUNING.colourless;
   return {
     uDeep: deep.clone().lerp(indigo, TUNING.indigo.deep).multiplyScalar(darkness(place)),
     uCloudDark: shadow.clone().lerp(indigo, TUNING.indigo.haze),
     uCloudLight: bright.clone().lerp(mid, 0.5),
-    uTintH: full(mid),
-    uTintO: second ? full(PALETTES[second][2] as Color) : vivid(accent),
-    uTintBright: full(bright),
+    uTintH: colourless && accentGas ? accentGas : full(mid),
+    uTintO: colourless && accentGas ? full(mid) : (accentGas ?? vivid(accent)),
+    uTintBright: full(colourless && second ? (PALETTES[second][3] as Color) : bright),
   };
 }
