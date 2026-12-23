@@ -2,6 +2,7 @@
 #include <relativity>
 uniform float uPixelScale; // pixels per pixel of a 1080-line screen
 uniform float uDensity;
+uniform float uRelEye;
 uniform float uProgress;   // 0 at the start of the leg, 1 at its end
 uniform samplerCube uGasA;  // sky.frag's maps: z is the dust in front of the far stars
 uniform samplerCube uGasB;
@@ -43,7 +44,7 @@ void main() {
   // are left out, so that the crowd stays a crowd of points and never becomes a white disc.
   float keep = min(1.0, pow(CROWD_FROM / D, CROWD_POWER));
   flux *= 1.0 - smoothstep(keep, 1.3 * keep, hash11(float(gl_VertexID) + 0.5));
-  vColor = flux * relBlackbodyPoint(aLight.x, D);
+  vColor = flux * uRelEye * relBlackbodyPoint(aLight.x, D);
   float peak = max(vColor.r, max(vColor.g, vColor.b));
   vColor /= 1.0 + peak / PEAK_CAP;
   peak /= 1.0 + peak / PEAK_CAP;

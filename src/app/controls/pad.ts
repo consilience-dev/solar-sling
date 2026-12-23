@@ -6,6 +6,8 @@ import type { Held } from './input';
 const TUNING = {
   /** How far a trigger must be pulled to count as held. */
   trigger: 0.3,
+  /** Travel of a trigger that counts as none where its travel matters: a worn one does not rest at 0. */
+  slack: 0.05,
   /** Stick travel that says the player has taken up the controller: more than a worn stick drifts. */
   takeUp: 0.5,
 };
@@ -39,10 +41,20 @@ const buttonsDown = (pad: Pick<Gamepad, 'buttons'>): Set<number> => {
   return down;
 };
 
-/** A controller's share, added to what the keyboard holds. `down` are the buttons that count as held. */
+/** How far a button is pulled, 0 to 1. One without travel is all or nothing. */
+export function pullOf({ pressed, value }: Pick<GamepadButton, 'pressed' | 'value'>): number {
+  if (value === 0) return pressed ? 1 : 0;
+  return clampUnit(Math.max(0, value - TUNING.slack) / (1 - TUNING.slack));
+}
+
+/**
+ * A controller's share, added to what the keyboard holds. `down` are the buttons that count as held,
+ * and `pulls` says how far each one is pulled.
+ */
 export function addPad(
   axes: readonly number[],
   down: ReadonlySet<number>,
+  pulls: ReadonlyMap<number, number>,
   feel: Readonly<StickFeel>,
   bound: Readonly<PadBindings>,
   out: Held,
@@ -57,7 +69,7 @@ export function addPad(
     out.roll = clampUnit(out.roll + alone);
   }
   out.y = clampUnit(out.y + y);
-  out.thrust ||= held(bound.thrust);
+  for (const b of bound.thrust) out.thrust = Math.max(out.thrust, pulls.get(b) ?? 0);
   out.boost ||= held(bound.boost);
   out.dodge ||= held(bound.dodge);
   return out;
@@ -142,7 +154,11 @@ export class PadReader {
       this.codes.add(padCode(b));
       if (!this.spent.has(b)) counted.add(b);
     }
-    addPad(pad.axes, counted, feel, bound, out);
+    const pulls = new Map<number, number>();
+    pad.buttons.forEach((button, b) => {
+      if (!this.spent.has(b)) pulls.set(b, pullOf(button));
+    });
+    addPad(pad.axes, counted, pulls, feel, bound, out);
     return fresh;
   }
 

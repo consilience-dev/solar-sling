@@ -1,5 +1,6 @@
 import {
   type BufferGeometry,
+  type Camera,
   type Color,
   GLSL3,
   Group,
@@ -16,7 +17,7 @@ import type { RenderContext } from '../core/types';
 import { Instances } from '../cruise/marks';
 import ringFrag from './glsl/ring.frag.glsl?raw';
 import ringVert from './glsl/ring.vert.glsl?raw';
-import { DESTINATION, isFree, placeOf } from './rings';
+import { colorOf, DESTINATION, isFree, placeOf } from './rings';
 
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
@@ -73,6 +74,7 @@ export class SolidRings {
   private readonly middle = new Vector3();
   private readonly normal = new Vector3();
   private readonly a = new Vector3();
+  private readonly b = new Vector3();
   /** Buoys flown past on the way in to a ring, since the start. A tick for each tells the closing speed. */
   passed = 0;
   private step: { ring: momentum.FlightGate; left: number } | null = null;
@@ -122,7 +124,7 @@ export class SolidRings {
       leg.gates.forEach((g, i) => {
         const locked = i === lock;
         const gain = s.gateTaken[i] ? light.taken : locked ? light.locked : light.later;
-        this.put(g, GAME_COLORS.gain, gain, locked ? chain : -1, i + 1);
+        this.put(g, colorOf(g), gain, locked ? chain : -1, g.isBonus ? 0 : i + 1);
       });
       const last = lock === DESTINATION;
       const gain = last ? light.locked : light.later;
@@ -132,6 +134,22 @@ export class SolidRings {
     buoys.upload();
     lamps.sort((p, q) => p.middle.distanceTo(ship) - q.middle.distanceTo(ship));
     lamps.length = Math.min(lamps.length, 2);
+  }
+
+  /** Where the ring stands whose buoys are counted: -1 is far to the left of the picture, 1 far to the right. */
+  side(camera: Camera): number {
+    if (!this.step) return 0;
+    placeOf(this.step.ring, this.middle, this.normal);
+    this.a.setFromMatrixColumn(camera.matrixWorld, 0);
+    return this.middle
+      .sub(this.b.setFromMatrixPosition(camera.matrixWorld))
+      .normalize()
+      .dot(this.a);
+  }
+
+  /** Which buoy of its ring was passed last: 0 is the farthest out. */
+  get last(): number {
+    return this.step ? Math.max(0, TUNING.buoys.count - this.step.left) : 0;
   }
 
   /** Counts the buoys of the nearest open ring as the ship comes level with them, while it closes in. */

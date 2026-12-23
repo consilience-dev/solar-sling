@@ -1,10 +1,11 @@
-import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts';
 import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
+import { bankLight } from './banks';
 import { FlightCamera } from './camera';
 import {
   asideBy,
@@ -16,8 +17,9 @@ import {
   type ScreenPoint,
 } from './hud';
 import type { Labels } from './labels';
+import { MistThreads, mistThere } from './mist';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
-import { crossing, firstRing } from './rings';
+import { crossing, DESTINATION, firstRing } from './rings';
 import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
@@ -181,6 +183,7 @@ describe('cameras', () => {
       const cam = camera();
       const chase = new FlightCamera(cam);
       chase.mode = mode;
+      chase.roof[mode] = 'never';
       const pose = flying(at(0, 0, -200));
       run(chase, pose, at(0, 0, -900), 0.5);
       let last = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
@@ -204,6 +207,8 @@ describe('cameras', () => {
       const cam = camera();
       const chase = new FlightCamera(cam);
       chase.mode = 'free';
+      chase.roof.free = 'gently';
+      chase.freeLooks = 'travel';
       const pose = flying(at(0, 0, -200));
       run(chase, pose, at(0, 0, -900), 0.5);
       if (turned !== 'roll') {
@@ -222,7 +227,7 @@ describe('cameras', () => {
       const cam = camera();
       const chase = new FlightCamera(cam);
       chase.mode = 'free';
-      chase.roof = rule;
+      chase.roof.free = rule;
       const pose = flying(at(0, 0, -200));
       run(chase, pose, at(0, 0, -900), 0.5);
       const before = top(cam);
@@ -240,6 +245,153 @@ describe('cameras', () => {
     expect(turnedSky('gently', 2).roof).toBeLessThan(0.1);
     expect(turnedSky('always', 0).roof).toBeLessThan(0.12);
     expect(turnedSky('never', 2).sky).toBeLessThan(0.1);
+  });
+
+  it('looks along the course of a ship that flies exactly tail first', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    chase.freeLooks = 'travel';
+    const pose = flying(at(0, 141, -141));
+    run(chase, pose, at(0, 0, -90000), 1);
+    pose.velocity.set(0, 0, 200);
+    run(chase, pose, at(0, 0, -90000), 3);
+    expect(look(cam).z).toBeGreaterThan(0.99);
+  });
+
+  it('follows the nose calmly in the free camera, and never the travel', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    const pose = flying(at(200, 0, 0));
+    run(chase, pose, at(0, 0, -900), 1);
+    expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.1);
+    let last = look(cam);
+    for (let i = 1; i <= 90; i++) {
+      // Half a turn in 0.7 s, faster than the view may go.
+      const a = Math.PI * Math.min(1, i / 42);
+      pose.nose.set(Math.sin(a), 0, -Math.cos(a));
+      run(chase, pose, at(0, 0, -900), 1 / 60);
+      const now = look(cam);
+      expect(now.angleTo(last) * 60).toBeLessThan(Math.PI * 1.001);
+      last = now;
+    }
+    expect((look(cam).angleTo(pose.nose) * 180) / Math.PI).toBeLessThan(10);
+  });
+
+  it('is not turned at all by a roll or by a change of camera, with the galaxy as its up', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    const pose = flying(at(0, 0, -200));
+    run(chase, pose, at(0, 0, -90000), 1);
+    const [sight, up] = [look(cam), top(cam)];
+    for (let i = 0; i < 180; i++) {
+      if (i === 90) chase.mode = 'ring';
+      pose.up.set(Math.sin(i * 0.09), Math.cos(i * 0.09), 0);
+      run(chase, pose, at(0, 0, -90000), 1 / 60);
+      expect(look(cam).angleTo(sight)).toBeLessThan(0.01);
+      expect(top(cam).angleTo(up)).toBeLessThan(0.01);
+    }
+  });
+
+  it('keeps the band of the galaxy level through a roll, and past straight up without a jump', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    chase.roof.free = 'galaxy';
+    chase.freeLooks = 'travel';
+    const pose = flying(at(0, 0, -200));
+    pose.up.set(1, 0, 0);
+    run(chase, pose, at(0, 0, -90000), 1);
+    expect(top(cam).y).toBeGreaterThan(0.99);
+    let last = top(cam);
+    const seconds = 3;
+    // Half a loop, at whose end the ship flies back the way it came.
+    for (let i = 1; i <= seconds * 60; i++) {
+      const a = (Math.PI * i) / (seconds * 60);
+      pose.velocity.set(0, 200 * Math.sin(a), -200 * Math.cos(a));
+      run(chase, pose, at(0, 0, -90000), 1 / 60);
+      expect(top(cam).angleTo(last)).toBeLessThan(0.1);
+      last = top(cam);
+    }
+    run(chase, pose, at(0, 0, -90000), 3);
+    // Level again, on the disc's other face.
+    expect(top(cam).y).toBeLessThan(-0.99);
+  });
+
+  it('goes over the top in a loop without a roll of its own, in both cameras', () => {
+    for (const mode of ['free', 'ring'] as const) {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.mode = mode;
+      const pose = flying(at(0, 0, -200));
+      const turn = new Quaternion();
+      let rolledBy = 0;
+      let last = { sight: look(cam), up: top(cam) };
+      const step = (a: number, counts: boolean) => {
+        pose.nose.set(0, Math.sin(a), -Math.cos(a));
+        pose.up.set(0, Math.cos(a), Math.sin(a));
+        pose.velocity.copy(pose.nose).multiplyScalar(200);
+        run(chase, pose, pose.position.clone().addScaledVector(pose.nose, 900), 1 / 60);
+        const now = { sight: look(cam), up: top(cam) };
+        // What is left of the change of the up when the turn of the sight is taken out.
+        last.up.applyQuaternion(turn.setFromUnitVectors(last.sight, now.sight));
+        if (counts) rolledBy += (last.up.angleTo(now.up) * 180) / Math.PI;
+        last = now;
+      };
+      for (let i = 0; i < 30; i++) step(0, false);
+      // A whole loop in 3 s, stopped just past the top, where the view used to roll half round, and at its end.
+      const past = Math.PI * 0.6;
+      for (let i = 0; i <= 60; i++) step((past * i) / 60, true);
+      for (let i = 0; i < 180; i++) step(past, true);
+      expect(top(cam).dot(pose.up)).toBeGreaterThan(0.9);
+      for (let i = 0; i <= 120; i++) step(past + ((2 * Math.PI - past) * i) / 120, true);
+      for (let i = 0; i < 180; i++) step(0, true);
+      expect(top(cam).y).toBeGreaterThan(0.99);
+      expect(rolledBy).toBeLessThan(5);
+    }
+  });
+
+  it('rolls a quarter turn at most to come level, when the pole is left by another way', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = 'free';
+    const pose = flying(at(0, 0, -200));
+    const nose = (x: number, y: number, z: number, seconds: number) => {
+      pose.nose.set(x, y, z).normalize();
+      run(chase, pose, at(0, 0, -90000), seconds);
+    };
+    nose(0, 0, -1, 0.5);
+    nose(0, 1, -0.01, 2);
+    nose(1, 0, 0, 3);
+    expect(Math.abs(top(cam).y)).toBeGreaterThan(0.99);
+  });
+
+  it('twists to the roof on a change of camera without a jump, where only the new camera follows it', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    Object.assign(chase.roof, { ring: 'never', free: 'always' });
+    const pose = flying(at(0, 0, -200));
+    const ring = at(0, 0, -90000);
+    run(chase, pose, ring, 0.5);
+    pose.up
+      .set(0, -0.8, 0.6)
+      .cross(at(0, 0, 1))
+      .normalize();
+    run(chase, pose, ring, 2);
+    expect(top(cam).y).toBeGreaterThan(0.99);
+    chase.mode = 'free';
+    let last = top(cam);
+    for (let i = 0; i < 40; i++) {
+      run(chase, pose, ring, 1 / 60);
+      expect(top(cam).angleTo(last)).toBeLessThan(0.35);
+      last = top(cam);
+    }
+    expect(top(cam).dot(pose.up)).toBeGreaterThan(0.95);
+    chase.mode = 'ring';
+    run(chase, pose, ring, 1);
+    expect(top(cam).dot(pose.up)).toBeGreaterThan(0.95);
   });
 
   it('turn to another ring in the time of a transition, without a jump', () => {
@@ -264,6 +416,7 @@ describe('cameras', () => {
     const cam = camera();
     const chase = new FlightCamera(cam);
     chase.mode = 'free';
+    chase.freeLooks = 'travel';
     const pose = flying(at(200, 0, 0));
     const ring = at(0, 0, -900);
     run(chase, pose, ring, 2);
@@ -467,6 +620,89 @@ describe('the buoys of a ring', () => {
     expect(passed(line(1002, 1500, 20))).toBe(0);
     expect(passed(line(500, 998, 400))).toBe(0);
     expect(passed(line(1500, 1002, 0))).toBe(6);
+  });
+
+  it('are heard from the side of the picture that their ring is on', () => {
+    const ctx = { shared: { uTime: { value: 0 } }, glsl: (x: string) => x };
+    const rings = new SolidRings(ctx as unknown as RenderContext, leg);
+    const camera = new PerspectiveCamera();
+    const side = (x: number, turn = 0) => {
+      const ship = new Vector3(x, 0, -950);
+      rings.update(leg, s, { ship, eye: ship }, 0, -1);
+      camera.position.copy(ship);
+      camera.rotation.y = turn;
+      camera.updateMatrixWorld();
+      return rings.side(camera);
+    };
+    expect(side(0)).toBeCloseTo(0, 9);
+    expect(side(50)).toBeCloseTo(-Math.SQRT1_2, 6);
+    expect(side(-50)).toBeCloseTo(Math.SQRT1_2, 6);
+    // Turned a quarter to the left, a ring straight ahead is on the right.
+    expect(side(0, Math.PI / 2)).toBeCloseTo(1, 6);
+    expect(side(2000)).toBe(0);
+  });
+});
+
+describe('mist', () => {
+  const mist = { ...{ drag: 1, pull: 100, fuel: 2, edge: 50 } };
+  const leg = (more: Partial<momentum.FlightMist>) => ({
+    ...momentum.makeLeg(3),
+    mist: [{ ...mist, ...more }],
+  });
+
+  it('is as thick as the model has it, and a course without any draws none', () => {
+    const tube = { line: [{ x: 0, y: 0, z: 0 }], radius: 300 };
+    expect(mistThere(leg({ tube }), 0, 0, 0)).toBe(1);
+    expect(mistThere(leg({ tube }), 0, 275, 0)).toBeCloseTo(0.5, 6);
+    expect(mistThere(leg({ tube }), 0, 0, 400)).toBe(0);
+    expect(mistThere(momentum.makeLeg(3), 0, 0, 0)).toBe(0);
+  });
+
+  it('leaves its threads where they are while the ship flies through', () => {
+    const ctx = { shared: { uTime: { value: 0 } }, glsl: (x: string) => x };
+    const threads = new MistThreads(ctx as unknown as RenderContext, leg({}));
+    const places = (x: number) => {
+      threads.update(new Vector3(x, 0, 0));
+      const at = threads.object.geometry.getAttribute('iPlace');
+      const n = threads.object.geometry.instanceCount;
+      return new Set(Array.from({ length: n }, (_, i) => at.getX(i).toFixed(2)));
+    };
+    const before = places(0);
+    const same = [...places(20)].filter((p) => before.has(p)).length;
+    expect(before.size).toBeGreaterThan(100);
+    expect(same / before.size).toBeGreaterThan(0.85);
+  });
+});
+
+describe('the banks of the stream', () => {
+  const light = (x: number, y: number, z: number) => {
+    const long = Math.hypot(x, y, z);
+    return bankLight([x / long, y / long, z / long], 3);
+  };
+
+  it('leave the sky ahead alone, and are red all round behind', () => {
+    expect(Math.max(...light(0, 0, -1), ...light(0.5, 0.3, -1))).toBe(0);
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * 2 * Math.PI;
+      const [r, g, b] = light(Math.cos(a), Math.sin(a), 1);
+      expect(r).toBeGreaterThan(0.01);
+      expect(r).toBeGreaterThan(2 * Math.max(g!, b!));
+    }
+  });
+});
+
+describe('bonus rings', () => {
+  it('are never the next ring by themselves', () => {
+    const at = { x: 0, y: 0, radius: 50 };
+    const gates = [
+      { ...at, z: 300, isBonus: true },
+      { ...at, z: 600 },
+    ];
+    const leg = { ...momentum.makeLeg(3), gates };
+    const s = momentum.createFlight(leg, 0.8);
+    expect(firstRing(leg, s)).toBe(1);
+    s.gateTaken[1] = 1;
+    expect(firstRing(leg, s)).toBe(DESTINATION);
   });
 });
 

@@ -150,4 +150,12 @@ describe('settings', () => {
       expect(cleanSettings({ againButton: button }).againButton).toBe(8);
     }
   });
+
+  it('keep a rule for the up of each camera, which is the galaxy by itself', () => {
+    expect(cleanSettings({ ringRoof: 'gently', freeRoof: 'always' })).toMatchObject({
+      ringRoof: 'gently',
+      freeRoof: 'always',
+    });
+    expect(cleanSettings({ ringRoof: 'sideways' }).ringRoof).toBe('galaxy');
+  });
 });

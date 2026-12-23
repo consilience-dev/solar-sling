@@ -573,3 +573,35 @@ button.on {
 .free :is(.speed-number, .speed-caption, .speed-bar, .speed-rung, .hull, .gates, .clock) {
   display: none;
 }
+
+.drills {
+  position: absolute;
+  top: 150px;
+  left: 22px;
+  width: 270px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.drills h2 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.drills ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drills li::before {
+  content: "○ ";
+}
+
+.drills li.done {
+  color: #7dffa9;
+}
+
+.drills li.done::before {
+  content: "✓ ";
+}

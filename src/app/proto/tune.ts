@@ -3,7 +3,8 @@ import {
   CAMERA_VALUES,
   type CameraMode,
   type CameraValues,
-  type RoofRule,
+  type FreeLooks,
+  type UpRule,
 } from '@/render/momentum/camera';
 import { momentum } from '@/sim';
 import {
@@ -70,6 +71,7 @@ export interface Settings extends CameraValues {
   skimMargin: number;
   skimCone: number;
   skimBoosts: number;
+  glideDrag: number;
   gateReset: boolean;
   stallKeepsNose: boolean;
   /** Rings taken soon after each other are worth more and more. */
@@ -77,8 +79,10 @@ export interface Settings extends CameraValues {
   dodgeFrame: momentum.DodgeFrame;
   engine: Engine;
   camera: CameraMode;
-  /** How the view's up follows the ship's roof. */
-  roof: RoofRule;
+  /** What the view's up follows, in each camera. */
+  ringRoof: UpRule;
+  freeRoof: UpRule;
+  freeLooks: FreeLooks;
   /** The stream is seen rushing by, far out at its edge. */
   edgeRush: boolean;
   invertPitch: boolean;
@@ -105,6 +109,7 @@ const MODEL_KEYS = [
   'skimMargin',
   'skimCone',
   'skimBoosts',
+  'glideDrag',
 ] as const;
 
 const CAMERA_KEYS = Object.keys(CAMERA_VALUES) as Array<keyof CameraValues>;
@@ -267,6 +272,15 @@ export const SLIDERS: readonly Slider[] = [
     max: 1,
     step: 0.25,
   },
+  {
+    key: 'glideDrag',
+    label: 'Glide drag',
+    hint: 'share of its speed that a glide costs, each second',
+    fold: 'dodge',
+    min: 0,
+    max: 0.1,
+    step: 0.01,
+  },
   cameraSlider('swivelSpeed', 'Swivel speed', 'how fast the right stick looks around'),
   cameraSlider('fov', 'Field of view', 'degrees from side to side'),
   cameraSlider('distance', 'Distance', 'behind the ship'),
@@ -295,13 +309,17 @@ export const DEFAULTS: Readonly<Settings> = {
   skimMargin: MODEL.skimMargin,
   skimCone: MODEL.skimCone,
   skimBoosts: MODEL.skimBoosts,
+  // The model's own takes a ship from 160 to 74 over a long slab.
+  glideDrag: 0.02,
   gateReset: MODEL.gateReset,
   stallKeepsNose: MODEL.stallKeepsNose,
   ringChain: MODEL.ringChain,
   dodgeFrame: MODEL.dodgeFrame,
   engine: 'rocket',
   camera: 'ring',
-  roof: 'gently',
+  ringRoof: 'galaxy',
+  freeRoof: 'galaxy',
+  freeLooks: 'nose',
   edgeRush: true,
   ...CAMERA_VALUES,
   invertPitch: false,
@@ -328,7 +346,11 @@ export function cleanSettings(saved: unknown): Settings {
   if (from.camera === 'free' || from.camera === 'ship') out.camera = 'free';
   // An earlier version saved a number here, from a slider that is gone.
   if (typeof from.stabiliser === 'boolean') out.stabiliser = from.stabiliser;
-  if (from.roof === 'always' || from.roof === 'never') out.roof = from.roof;
+  for (const key of ['ringRoof', 'freeRoof'] as const) {
+    const rule = from[key];
+    if (rule === 'gently' || rule === 'always' || rule === 'never') out[key] = rule;
+  }
+  if (from.freeLooks === 'travel') out.freeLooks = from.freeLooks;
   if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
   if (from.turning === 'auto' || from.turning === 'tidy' || from.turning === 'classic') {

@@ -31,6 +31,9 @@ export interface FlightReport {
   distanceResets: number;
   nearMisses: number;
   skims: number;
+  /** Landings on a hull that the field took up, and those that it threw back. */
+  glides: number;
+  bounces: number;
   stabiliser: boolean;
   /** How often the page pointed out the dodge. */
   hints: number;
@@ -109,7 +112,7 @@ export function reportLine(r: Readonly<FlightReport>): string {
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
     `dodges ${r.dodges}, stalls ${r.stalls}, drift removed ${r.driftRemoved.toFixed(0)}`,
     `dodge back by belly skim ${r.flipResets}, gate ${r.gateResets}, distance ${r.distanceResets}, ` +
-      `skims ${r.skims}, near misses ${r.nearMisses}, hints ${r.hints}`,
+      `skims ${r.skims}, near misses ${r.nearMisses}, glides ${r.glides}, bounces ${r.bounces}, hints ${r.hints}`,
     `${pointingText(r.pointing)}, ${r.camera} camera, ${missText(r.misses)}`,
     `${r.device === 'pad' ? 'controller' : 'keys'}, ${r.turning === 'classic' ? 'Rocket League' : 'quick'} turning, stabiliser ${r.stabiliser ? 'on' : 'off'}`,
     `frames ${one(r.frameMean)} ms mean, ${r.frameWorst.toFixed(0)} ms worst, ${r.picture} picture`,
