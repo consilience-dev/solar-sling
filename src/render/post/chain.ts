@@ -25,9 +25,9 @@ const TUNING = {
   bloom: { threshold: 1, knee: 0.5, maximum: 64, scatter: 0.82 },
   bloomIntensity: 0.9,
   overlayGlow: { mips: 4, threshold: 1, knee: 0, maximum: 8, scatter: 0.75, keepAlpha: true },
-  /** From this device pixel ratio on, pixels are small enough for fewer samples. */
+  /** From this device pixel ratio on, pixels are small enough for fewer overlay samples. */
   fineDpr: 1.5,
-  overlaySamples: { coarse: 4, fine: 2 },
+  fineSamples: 2,
   /** Frames without marks after which the overlay gives its memory back. */
   overlayIdleFrames: 60,
   /** Darkening of the world around overlay marks, so they read on bright backgrounds: gain and limit. */
@@ -65,7 +65,7 @@ export class PostChain {
   /** Second display-referred target. Stays tiny until a filter or FXAA needs it. */
   private readonly spare = hdrTarget();
   /** Stays tiny until something is drawn on it: at full size it is the largest target of all. */
-  private readonly overlay = hdrTarget(TUNING.overlaySamples.coarse);
+  private readonly overlay = hdrTarget();
   private exposureNow = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
   private exposureLast = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
   private readonly bloom: BloomChain;
@@ -243,8 +243,9 @@ export class PostChain {
 
   private growOverlay(): void {
     const { width, height, dpr } = this.canvasSize;
-    const { fine, coarse } = TUNING.overlaySamples;
-    const samples = dpr >= TUNING.fineDpr ? fine : coarse;
+    const { overlaySamples } = this.tier;
+    const samples =
+      dpr >= TUNING.fineDpr ? Math.min(TUNING.fineSamples, overlaySamples) : overlaySamples;
     if (this.overlay.samples !== samples) {
       this.overlay.samples = samples;
       this.overlay.dispose(); // three allocates it again on next use
