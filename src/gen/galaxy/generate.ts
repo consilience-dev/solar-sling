@@ -12,6 +12,8 @@ const TUNING = {
   /** Layers 1 to this one always offer a system of at most `gentleRisk`. */
   lastGentleLayer: 4,
   gentleRisk: 2,
+  /** Too deadly for the first choice of a run, when nobody has met a system but home. */
+  notFirst: ['blackHole'] as readonly ArchetypeId[],
   outpostLayers: 2,
   firstOutpostLayer: 3,
   /** Candidates span -lateralSpan..lateralSpan. */
@@ -60,9 +62,11 @@ function drawCandidates(
   count: number,
   needsGentle: boolean,
   previous: readonly ArchetypeId[],
+  barred: readonly ArchetypeId[],
 ): ArchetypeId[] {
   for (let i = 0; i < TUNING.drawTries; i++) {
     const hand = drawDistinct(rng, region, count);
+    if (hand.some((id) => barred.includes(id))) continue;
     const gentle = hand.some((id) => ARCHETYPE_TABLE[id].risk <= TUNING.gentleRisk);
     if ((gentle || !needsGentle) && !sameSet(hand, previous)) return hand;
   }
@@ -197,7 +201,9 @@ export function generateMap(
     const from = (layers[layer - 1] ?? []).map((id) => nodes[id]!);
     for (let i = 0; i < TUNING.drawTries && routes === null; i++) {
       if (layer < finale) {
-        hand = drawCandidates(rng, region, balance.run.candidatesPerLayer, needsGentle, previous);
+        const barred = layer === 1 ? TUNING.notFirst : [];
+        const count = balance.run.candidatesPerLayer;
+        hand = drawCandidates(rng, region, count, needsGentle, previous, barred);
         if (outpostLayers.includes(layer)) hand.push('outpost');
         laterals = spreadLaterals(rng, hand.length);
       }
