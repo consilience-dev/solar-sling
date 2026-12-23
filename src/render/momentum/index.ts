@@ -328,7 +328,7 @@ export function createFlightView(host: ViewHost): FlightView {
       chase.reset();
       parts?.trail.clear();
       parts?.fx.clear();
-      parts?.ghosts.reset();
+      ghosts.reset();
       parts?.ship.settle();
       lock = skyW = null;
     },
