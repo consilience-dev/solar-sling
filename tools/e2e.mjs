@@ -1,0 +1,26 @@
+/** npm run e2e: boots the built game headless and checks the test hooks and the console. */
+import assert from 'node:assert/strict';
+import { buildAndServe, launch, watchErrors } from './browser.mjs';
+
+const server = await buildAndServe();
+const browser = await launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const errors = watchErrors(page);
+  await page.goto(server.url);
+  await page.waitForFunction(() => window.__sling?.ready === true, null, { timeout: 30_000 });
+  const hooks = await page.evaluate(() => {
+    window.__sling.step(1);
+    window.__sling.getState();
+    return ['step', 'setInput', 'getState', 'loadShot'].filter(
+      (k) => typeof window.__sling[k] !== 'function',
+    );
+  });
+  assert.deepEqual(hooks, [], 'missing test hooks');
+  assert.deepEqual(errors, []);
+  console.log('e2e: ok');
+} finally {
+  await browser.close();
+  await server.close();
+}
+process.exit();

@@ -1,0 +1,113 @@
+/**
+ * npm run shots -- [--filter <substr>] [--scale <0.25..1>] [--out <dir>]
+ * Renders each named shot in headless Chrome, saves PNGs and report.json, exits 1 on any failure.
+ */
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { PNG } from 'pngjs';
+import { buildAndServe, launch, watchErrors } from './browser.mjs';
+import { judge, measure } from './shot-metrics.mjs';
+
+const TIMEOUT_MS = 60_000;
+const DEFAULT_SIZE = { width: 1280, height: 720 };
+
+const { values: args } = parseArgs({
+  options: {
+    filter: { type: 'string', default: '' },
+    scale: { type: 'string', default: '1' },
+    out: { type: 'string', default: 'out/shots' },
+  },
+});
+const scale = Number(args.scale);
+if (!(scale >= 0.25 && scale <= 1)) {
+  console.error('--scale must be between 0.25 and 1');
+  process.exit(2);
+}
+
+const src = join(import.meta.dirname, '..', 'src');
+const ids = ['render', 'app/shots']
+  .flatMap((dir) => {
+    try {
+      return readdirSync(join(src, dir), { recursive: true, encoding: 'utf8' });
+    } catch (e) {
+      if (e.code === 'ENOENT') return [];
+      throw e;
+    }
+  })
+  .filter((f) => /\.shot\.tsx?$/.test(f))
+  .map((f) => basename(f).replace(/\.shot\.tsx?$/, ''))
+  .filter((id) => id.includes(args.filter))
+  .sort();
+if (ids.length === 0) {
+  console.error(`no shot matches '${args.filter}'`);
+  process.exit(2);
+}
+
+async function capture(browser, url, id) {
+  const started = performance.now();
+  const context = await browser.newContext({ viewport: DEFAULT_SIZE, deviceScaleFactor: scale });
+  const result = { id, ok: false, failures: [], seconds: 0 };
+  let timer;
+  try {
+    const page = await context.newPage();
+    const errors = watchErrors(page);
+    const work = async () => {
+      await page.goto(`${url}?shot=${encodeURIComponent(id)}&scale=${scale}`);
+      await page.waitForFunction(() => window.__shot?.ready || window.__shot?.error, null, {
+        timeout: TIMEOUT_MS,
+      });
+      const shot = await page.evaluate(() => window.__shot);
+      if (shot.error) throw new Error(shot.error);
+      await page.setViewportSize({ width: shot.meta.width, height: shot.meta.height });
+      const png = await page.screenshot({ timeout: TIMEOUT_MS });
+      writeFileSync(join(args.out, `${id}.png`), png);
+      result.metrics = measure(PNG.sync.read(png).data);
+      result.failures.push(...judge(result.metrics, shot.meta.expect));
+    };
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`timed out after ${TIMEOUT_MS} ms`)), TIMEOUT_MS);
+    });
+    const running = work();
+    running.catch(() => {}); // the race may already have settled when this rejects
+    try {
+      await Promise.race([running, timeout]);
+    } catch (e) {
+      result.failures.push(e.message);
+    }
+    result.failures.push(...errors);
+  } finally {
+    clearTimeout(timer);
+    await context.close();
+  }
+  result.ok = result.failures.length === 0;
+  result.seconds = Number(((performance.now() - started) / 1000).toFixed(2));
+  return result;
+}
+
+mkdirSync(args.out, { recursive: true });
+const server = await buildAndServe();
+const browser = await launch();
+const shots = [];
+try {
+  for (const id of ids) {
+    const r = await capture(browser, server.url, id);
+    shots.push(r);
+    const m = r.metrics;
+    const stats = m
+      ? `luma ${m.luma.toFixed(3)} coverage ${m.coverage.toFixed(3)} clipped ${m.clipped.toFixed(4)}`
+      : '';
+    console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${id} ${r.seconds}s ${stats}`);
+    for (const f of r.failures) console.log(`       ${f}`);
+  }
+} finally {
+  await browser.close();
+  await server.close();
+}
+const failed = shots.filter((s) => !s.ok).length;
+writeFileSync(
+  join(args.out, 'report.json'),
+  `${JSON.stringify({ scale, failed, shots }, null, 2)}\n`,
+);
+console.log(`shots: ${shots.length - failed}/${shots.length} ok, written to ${args.out}`);
+process.exit(failed > 0 ? 1 : 0);
