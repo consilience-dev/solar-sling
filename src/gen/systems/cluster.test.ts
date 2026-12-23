@@ -121,13 +121,13 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
   });
 
   it('offers a gain worth the visit', () => {
-    const seeds = 4;
+    const seeds = 8;
     // What a player of modest skill should find: `simpleFactor` in the balance table.
     const wanted = 0.6 * SAMPLE_CONTEXT.dwPar * nodeFor(0).boostFactor;
     const enough = 2 * wanted;
     let total = 0;
     for (let seed = 0; seed < seeds; seed++) {
-      const node = nodeFor(seed, 0.4 + 0.1 * seed);
+      const node = nodeFor(seed, 0.4 + 0.05 * seed);
       const spec = generateSystem(node, SAMPLE_CONTEXT);
       const w = parEntryW(sampleParams(node));
       let best = 0;
