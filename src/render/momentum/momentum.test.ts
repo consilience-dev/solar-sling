@@ -26,7 +26,7 @@ import { Hulls, placeOn } from './hulls';
 import type { Labels } from './labels';
 import { hoopsOf, landmarkOf } from './landmark';
 import { LandmarkBody } from './landmark-body';
-import { isFlowing, MistThreads, mistThere, type SeenMist } from './mist';
+import { isFlowing, MistThreads, mistThere } from './mist';
 import { pointOn, SHIP_POINTS, type ShipPoint } from './points';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
@@ -955,12 +955,12 @@ describe('the dust of a ring', () => {
     { x: 60, y: 90, z: 1000 },
     { x: 0, y: 0, z: 2000 },
   ];
-  const dust: SeenMist = { ...momentum.MIST, tube: { line, radius: 200 }, look: 'dust' };
+  const dust: momentum.FlightMist = { ...momentum.MIST, tube: { line, radius: 200 }, look: 'dust' };
   const ctx = {
     glsl: (x: string) => x,
     shared: { uTime: { value: 0 } },
   } as unknown as RenderContext;
-  const course = (mist: SeenMist) => ({ ...leg, mist: [mist] });
+  const course = (mist: momentum.FlightMist) => ({ ...leg, mist: [mist] });
 
   it('lies where a ship feels it, and nowhere else', () => {
     const { geometry } = new RingDust(ctx, course(dust)).object;
@@ -974,7 +974,7 @@ describe('the dust of a ring', () => {
   });
 
   it('is drawn in place of the threads of mist', () => {
-    const threads = (mist: SeenMist) => {
+    const threads = (mist: momentum.FlightMist) => {
       const it = new MistThreads(ctx, course(mist));
       it.update(new Vector3(0, 0, -500));
       return it.object.geometry.instanceCount;

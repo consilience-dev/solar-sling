@@ -7,15 +7,12 @@ import {
   makeRingMap,
   makeRow,
 } from '@/gen/momentum';
-import type { SeenMist } from '@/render/momentum/mist';
 import { flight } from '@/render/momentum/shots/fly';
 import { momentum } from '@/sim';
 
 const map = makeRingMap(3);
 const corner = makeCorner();
 const flank = makeFlankMap();
-const seen: SeenMist[] = flank.mist.map((m) => ({ ...m, look: 'dust' }));
-flank.mist = seen;
 const misty = makeFirstMap(3);
 /** Mist that ends a little way ahead of the ship. */
 const patch = {

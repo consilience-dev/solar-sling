@@ -68,12 +68,8 @@ export function mistThere(
 export const isFlowing = (mist: momentum.FlightMist): boolean =>
   mist.disc !== undefined || (mist.flow?.some((v) => v !== 0) ?? false);
 
-/** Gas may say what it looks like. Its rule does not know. */
-export interface SeenMist extends momentum.FlightMist {
-  look?: 'dust';
-}
 /** Dust of a planet's ring, which `RingDust` draws. */
-export const isDust = (mist: SeenMist): boolean => mist.look === 'dust';
+export const isDust = (mist: momentum.FlightMist): boolean => mist.look === 'dust';
 
 /** What each wisp needs: middle and half length; direction and light; phase, bend, comet, warmth; width. */
 export const WISP_LAYOUT = { iPlace: 4, iWay: 4, iWave: 4, iWide: 1 };
