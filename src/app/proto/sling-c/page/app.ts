@@ -28,8 +28,9 @@ const TUNING = {
   mostLight: 0.46,
   /** A smaller loss of rapidity than this is not worth a number. */
   felt: 0.02,
-  /** How far above the held world's edge its gain is written, as a share of the height. */
+  /** The gain stands above the held ring, by this share of the height, and never under the readout. */
   gainLift: 0.045,
+  gainTop: 0.27,
   /** Out of the gate past the last rung, before the card that says so. */
   won: 0.9,
   /** From a wreck to the same system once more, s. */
@@ -511,7 +512,10 @@ export class App {
       return;
     }
     const at = o.scene.project(world.x, world.y);
-    this.gainAt = { x: at.x, y: at.y - world.radius / frame.viewHeight - TUNING.gainLift };
+    // Clear of the ship, which swings close to the world in the end.
+    const ring = f.spec.bodies[f.curr.tBody]!.anchor?.ringRadius ?? world.radius;
+    const top = at.y - ring / frame.viewHeight - TUNING.gainLift;
+    this.gainAt = { x: at.x, y: Math.max(TUNING.gainTop, top) };
     const change = formatChange(f.w, f.promise);
     const { stage, max } = f.hold;
     hud.gain({ text: max ? `MAX ${change}` : change, stage, isMax: max, ...this.gainAt });
