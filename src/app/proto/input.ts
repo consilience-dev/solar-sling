@@ -10,6 +10,7 @@ import {
   padPreset,
 } from './bindings';
 import { PadReader, type StickFeel } from './pad';
+import { Taps } from './taps';
 
 type Dir = momentum.Dir;
 
@@ -148,7 +149,9 @@ const isField = (target: EventTarget | null): boolean =>
 
 /** Keyboard, mouse and controller of the prototype page. */
 export class Controls {
+  /** The keys as they are, and as the flight's steps see them. */
   private readonly down = new Set<string>();
+  private readonly taps = new Taps();
   private readonly queue: Command[] = [];
   private readonly reader = new PadReader();
   private readonly seenCodes = new Set<string>();
@@ -184,9 +187,11 @@ export class Controls {
       this.device = 'keys';
       if (command && !e.repeat) this.queue.push(command);
       this.down.add(e.code);
+      this.taps.change(e.code, true);
     });
     window.addEventListener('keyup', (e) => {
       this.down.delete(e.code);
+      this.taps.change(e.code, false);
     });
     window.addEventListener('blur', () => this.release());
   }
@@ -228,11 +233,22 @@ export class Controls {
   /** Lets go of the keys, as when the window loses the keyboard, and of the button that gave a command. */
   release(): void {
     this.down.clear();
+    this.taps.clear();
     this.reader.spendCommands();
   }
 
+  /** Before each step of the flight, so that no tap falls between two of them. */
+  step(): void {
+    this.taps.step();
+  }
+
+  /** In a frame without a step. */
+  settle(): void {
+    this.taps.settle();
+  }
+
   read(out: Held): Held {
-    heldFromKeys(this.down, this.keys, out);
+    heldFromKeys(this.taps.keys, this.keys, out);
     const had = this.reader.name !== '';
     const pads = this.pads();
     const fresh = this.reader.read(pads, this.feel, this.buttons, out);
