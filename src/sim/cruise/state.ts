@@ -55,6 +55,8 @@ export function setHeading(s: CruiseState, x: number, y: number, z: number): voi
 export interface CruiseSimState extends CruiseState {
   /** Seconds of unbroken heavy steering, toward `flowBreakGrace`. */
   _heavySteer: number;
+  /** Seconds left of the surge after a boost. */
+  _surge: number;
   /** Clean rings per destination, in leg order. `cleanRings` shows only the chosen or reached one. */
   _cleanRings: Uint8Array;
   _hazards: HazardTable;
@@ -64,6 +66,12 @@ export interface CruiseSimState extends CruiseState {
 export function fullTurnRate({ w, stats, balance }: CruiseState): number {
   const { steerRate, steerMassK } = balance.cruise;
   return (steerRate * stats.steerRateMul) / (1 + steerMassK * w);
+}
+
+/** How strong and how long the surge after a boost is. Optional in contracts v7, with these defaults. */
+export function surgeOf({ cruise }: BalanceConfig): { strength: number; seconds: number } {
+  const rules = cruise as typeof cruise & { boostSurge?: number; boostSurgeSeconds?: number };
+  return { strength: rules.boostSurge ?? 0.6, seconds: rules.boostSurgeSeconds ?? 0.8 };
 }
 
 /**
@@ -124,6 +132,7 @@ export function create(
     flowActive: false,
     bestFlow: 0,
     _heavySteer: 0,
+    _surge: 0,
     _cleanRings: new Uint8Array(leg.destinations.length),
     _hazards: hazardTable(leg),
     yawRate: 0,
@@ -255,6 +264,7 @@ export function hash(s: CruiseState): number {
     s.flowActive ? 1 : 0,
     s.bestFlow,
     (s as CruiseSimState)._heavySteer,
+    (s as CruiseSimState)._surge,
     s.yawRate,
     s.pitchRate,
     s.cleanRings,

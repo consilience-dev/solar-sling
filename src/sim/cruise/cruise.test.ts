@@ -552,6 +552,41 @@ describe('boost, pickups and rings', () => {
     expect(ofType(fly(s, press, 1), 'boost')).toHaveLength(0);
   });
 
+  it('surges ahead after a boost and settles again', () => {
+    const rules = {
+      ...balance,
+      cruise: { ...balance.cruise, boostSurge: 0.6, boostSurgeSeconds: 0.8 },
+    };
+    const flat = { ...rules, cruise: { ...rules.cruise, boostSurge: 0 } };
+    const speeds = (use: BalanceConfig, ...boosts: number[]) => {
+      const s = launch(fxStraight, { res: { boost: 3 }, rules: use });
+      return Array.from({ length: 300 }, (_, i) => {
+        const { z } = s;
+        step(s, { ...COAST, boost: boosts.includes(i) });
+        return s.z - z;
+      });
+    };
+    const base = speeds(flat, 0);
+    const factor = speeds(rules, 0).map((d, i) => d / base[i]!);
+    const end = Math.round(0.8 / DT);
+    expect(factor[0]).toBeCloseTo(1.6, 9);
+    expect(factor[end / 2]).toBeCloseTo(1.3, 9);
+    expect(factor[end]).toBeCloseTo(1, 9);
+    // A second boost starts it over instead of adding to it.
+    const again = speeds(flat, 0, 48);
+    const twice = speeds(rules, 0, 48).map((d, i) => d / again[i]!);
+    expect(twice[48]).toBeCloseTo(1.6, 9);
+    expect(Math.max(...twice)).toBeLessThan(1.61);
+  });
+
+  it('keeps the clocks true to the way flown during a surge', () => {
+    const s = launch(fxStraight);
+    fly(s, { ...COAST, boost: true }, 60);
+    const share = s.z / fxStraight.length;
+    const beta = tanh(1 + balance.ship.boostDw);
+    expect(s.galaxyYears).toBeCloseTo((share * fxStraight.legLy) / beta, 9);
+  });
+
   it('collects within reach, once, up to capacity', () => {
     const reach = balance.ship.pickupRadius * balance.cruise.pickupRadiusScale + SHIP_RADIUS_CU;
     const leg: LegSpec = {
