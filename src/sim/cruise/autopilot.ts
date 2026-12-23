@@ -17,8 +17,9 @@ const TUNING = {
 
 /**
  * Reference pilot: aims at the next pending ring of the target destination, or at the destination once the
- * rings are behind. A dodge saves a ring that steering can no longer reach. It coasts while its course is good enough, which is what saves fuel. It does not
- * look at hazards. One instance flies one ship at a time, because it remembers whether it is correcting.
+ * rings are behind. A dodge saves a ring that steering can no longer reach. It coasts while its course is
+ * good enough, which is what saves fuel. It does not look at hazards. One instance flies one ship at a
+ * time, because it remembers whether it is correcting.
  */
 export function createAutopilot(): CruisePolicy {
   let correcting = false;
