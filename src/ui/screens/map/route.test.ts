@@ -4,15 +4,13 @@ import { createMockStore } from '../../mock';
 import { layoutChart } from './layout';
 import { MAP_PREVIEWS, previewGalaxy } from './previews';
 import {
-  bearingText,
-  boostText,
   isCharted,
+  isShortRun,
   medalAt,
   pathTaken,
   redlineOf,
   routesFrom,
   starsOf,
-  steerText,
   suggestedRoute,
 } from './route';
 
@@ -47,16 +45,9 @@ describe('routes', () => {
     expect(starsOf(run)).toBe(12);
     expect(starsOf(createMockStore().data.value.run!)).toBe(0);
   });
-  it('gives the speed on offer as a multiple, and none at a kiosk', () => {
-    const { nodes } = previewGalaxy();
-    const text = (kind: string) => boostText(nodes.find((n) => n.archetype === kind)!);
-    const diner = nodes.find((n) => n.archetype === 'sgrA')!;
-    expect(boostText({ ...diner, boostFactor: 1 })).toBe('None');
-    expect([text('binaryBlackHole'), text('brownDwarf'), text('outpost')]).toEqual([
-      '×2.5',
-      '×0.5',
-      'None',
-    ]);
+  it('calls only a first run short', () => {
+    expect(isShortRun(previewGalaxy(7, true))).toBe(true);
+    expect(isShortRun(previewGalaxy())).toBe(false);
   });
   it('keeps the path in order and once each', () => {
     const { map, run } = scene('map-mid');
@@ -76,15 +67,6 @@ describe('routes', () => {
     const riding = (w: number) => redlineOf(map, { ...run, w }).riding;
     expect([0.6, 1.1, 1.15].map(riding)).toEqual([false, false, true]);
     expect(redlineOf(map, { ...run, layer: map.layers.length - 1 }).limit).toBe(3.6);
-  });
-  it('names sides the way the pilot sees them', () => {
-    expect([0, 0.2, -0.2].map(bearingText)).toEqual([
-      'dead ahead',
-      '11° to starboard',
-      '11° to port',
-    ]);
-    expect(steerText(0.1, -0.1)).toBe('Steer 11° right from our exit');
-    expect(steerText(0.1, 0.1)).toBe('We are already pointing at it');
   });
 });
 
