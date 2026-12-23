@@ -4,19 +4,19 @@ The spine of the game: boot, main loop, input, mode machine, HUD data and the te
 
 **May import:** everything. Enforced by `npm run boundaries`.
 
-| File | Holds |
-| --- | --- |
-| `boot.ts` | creates everything and runs the frame loop |
-| `game.ts` | the mode machine: which mode follows which, and what the interface may ask for |
-| `modes/` | one object per mode with `enter, tick, frame, exit` |
-| `loop.ts` | fixed 120 Hz steps, hit-stop, slow motion, game speed |
-| `input/` | `state.ts` maps devices to sim input, `devices.ts` listens to the browser, `tape.ts` records and replays |
-| `content.ts` | `ContentSource`: maps, systems and legs, for now built from the hand-made fixtures |
-| `screen.ts` | picks the real WebGL view for each mode that has one, else the 2D debug view |
-| `hud.ts` | turns sim and run state into `HudModel` |
-| `crew.ts` | decides when the crew says something |
-| `autoplay.ts` | a simple look-ahead pilot for tests and demos |
-| `debug/` | plain Canvas 2D views and fallback menus |
+| File          | Holds                                                                                                    |
+| ------------- | -------------------------------------------------------------------------------------------------------- |
+| `boot.ts`     | creates everything and runs the frame loop                                                               |
+| `game.ts`     | the mode machine: which mode follows which, and what the interface may ask for                           |
+| `modes/`      | one object per mode with `enter, tick, frame, exit`                                                      |
+| `loop.ts`     | fixed 120 Hz steps, hit-stop, slow motion, game speed                                                    |
+| `input/`      | `state.ts` maps devices to sim input, `devices.ts` listens to the browser, `tape.ts` records and replays |
+| `content.ts`  | `ContentSource`: maps, systems and legs, for now built from the hand-made fixtures                       |
+| `screen.ts`   | picks the real WebGL view for each mode that has one, else the 2D debug view                             |
+| `hud.ts`      | turns sim and run state into `HudModel`                                                                  |
+| `crew.ts`     | decides when the crew says something                                                                     |
+| `autoplay.ts` | a simple look-ahead pilot for tests and demos                                                            |
+| `debug/`      | plain Canvas 2D views and fallback menus                                                                 |
 
 - `?debug=1` always uses the plain views. `?layers=4` makes the shortest map.
 - A view that calls `registerTransitView` or `registerCruiseView` from `src/render/{transit,cruise}/index.ts` is picked up without a change here. So are bodies in `src/render/bodies/*/index.ts`.

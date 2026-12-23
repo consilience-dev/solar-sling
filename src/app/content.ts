@@ -130,7 +130,9 @@ export function fixtureContent(balance: BalanceConfig, layers?: number): Content
             from,
             to,
             bearing: ROUTE_BEARINGS[targets.length === 1 ? 1 : i]!,
-            legLy: table.legLy[layer]!,
+            // The fixtures are not tuned to par, so no leg is longer than the first. That keeps a run
+            // winnable for a new player until the generated systems arrive.
+            legLy: Math.min(table.legLy[layer]!, table.legLy[0]!),
           })),
         ),
       ),

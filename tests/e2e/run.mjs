@@ -103,3 +103,18 @@ async function playByHand(page) {
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => window.__sling.state().transit.t), held, 'Escape pauses');
 }
+
+/** The game is published inside a sandboxed frame that may not submit forms. */
+export async function startInSandbox(page, url) {
+  await page.goto(url);
+  await page.evaluate((src) => {
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+    frame.src = src;
+    document.body.replaceChildren(frame);
+  }, `${url}?layers=4`);
+  const frame = page.frameLocator('iframe');
+  // Clicked by script, because the frame's size does not matter here.
+  await frame.getByRole('button', { name: 'New Run' }).evaluate((button) => button.click());
+  await frame.getByRole('button', { name: /centre lane/i }).waitFor();
+}
