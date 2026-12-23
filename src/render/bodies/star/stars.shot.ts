@@ -10,7 +10,7 @@ import {
 } from 'three';
 import type { BodySpec, StarVisual } from '@/contracts';
 import type { ShotContext, ShotDef } from '../../core/types';
-import { presentPreview } from './previewPost';
+import { makeBlackbodyLUT } from '../../luts/blackbody';
 import skyFrag from './previewSky.frag.glsl?raw';
 import { createStarView } from './starView';
 
@@ -35,6 +35,7 @@ interface Placed {
 }
 
 const TIME = 12;
+const REL_BEAM = 0.6;
 
 function bodyFor(star: Look, id: number, radius: number): BodySpec {
   return {
@@ -57,7 +58,12 @@ function bodyFor(star: Look, id: number, radius: number): BodySpec {
   };
 }
 
-function draw(shot: ShotContext, placed: readonly Placed[], view: 'transit' | 'cruise'): void {
+function draw(
+  shot: ShotContext,
+  placed: readonly Placed[],
+  view: 'transit' | 'cruise',
+  beta = 0,
+): void {
   const scene = new Scene();
   const sky = new Mesh(
     new PlaneGeometry(2, 2),
@@ -82,6 +88,15 @@ function draw(shot: ShotContext, placed: readonly Placed[], view: 'transit' | 'c
       : new PerspectiveCamera(50, aspect, 0.1, 1000);
   camera.position.z = view === 'transit' ? 300 : 50 / Math.tan((25 * Math.PI) / 180);
   camera.updateMatrixWorld();
+  if (beta > 0) {
+    const { shared } = shot.ctx;
+    shared.uBlackbodyLUT.value = makeBlackbodyLUT();
+    shared.uRelBeta.value = beta;
+    shared.uRelGamma.value = 1 / Math.sqrt(1 - beta * beta);
+    shared.uRelBeam.value = REL_BEAM;
+    shared.uRelBetaDir.value.set(0, 0, -1);
+    shared.uRelCamPos.value.copy(camera.position);
+  }
 
   placed.forEach(({ star, x, y, radius }, id) => {
     const body = bodyFor(star, id, radius);
@@ -90,8 +105,18 @@ function draw(shot: ShotContext, placed: readonly Placed[], view: 'transit' | 'c
     scene.add(starView.object);
     starView.update({ time: TIME, dt: 0, lights: [], camera, modeBlend: 0 }, radius);
   });
-  presentPreview(shot, scene, camera);
+  shot.present(scene, camera);
 }
+
+const LINEUP: Placed[] = [
+  { star: STARS.redGiant, x: -61, y: 0, radius: 21 },
+  { star: STARS.blueGiant, x: -20, y: 0, radius: 12 },
+  { star: STARS.sunlike, x: 7, y: 0, radius: 7.5 },
+  { star: STARS.wolfRayet, x: 31, y: 0, radius: 5 },
+  { star: STARS.redDwarf, x: 51, y: 0, radius: 4.5 },
+  { star: STARS.brownDwarf, x: 66, y: 0, radius: 3.5 },
+  { star: STARS.whiteDwarf, x: 80, y: 0, radius: 1.8 },
+];
 
 const single = (id: string, star: Look, radius: number, view: 'transit' | 'cruise'): ShotDef => ({
   id,
@@ -112,20 +137,13 @@ const shots: ShotDef[] = [
   {
     id: 'star-lineup',
     expect: { minLuma: 0.03, maxLuma: 0.6, minCoverage: 0.9, maxClipped: 0.2 },
-    setup: (shot) =>
-      draw(
-        shot,
-        [
-          { star: STARS.redGiant, x: -61, y: 0, radius: 21 },
-          { star: STARS.blueGiant, x: -20, y: 0, radius: 12 },
-          { star: STARS.sunlike, x: 7, y: 0, radius: 7.5 },
-          { star: STARS.wolfRayet, x: 31, y: 0, radius: 5 },
-          { star: STARS.redDwarf, x: 51, y: 0, radius: 4.5 },
-          { star: STARS.brownDwarf, x: 66, y: 0, radius: 3.5 },
-          { star: STARS.whiteDwarf, x: 80, y: 0, radius: 1.8 },
-        ],
-        'transit',
-      ),
+    setup: (shot) => draw(shot, LINEUP, 'transit'),
+  },
+  {
+    // Flying at the lineup at half light speed: smaller, hotter, bluer.
+    id: 'star-relativity',
+    expect: { minLuma: 0.03, maxLuma: 0.6, minCoverage: 0.9, maxClipped: 0.2 },
+    setup: (shot) => draw(shot, LINEUP, 'cruise', 0.5),
   },
   // Our worst cases for reading as a star: just turning blue, and very hot and large.
   single('star-white', { ...STARS.sunlike, tempK: 9000 }, 20, 'transit'),

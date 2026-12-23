@@ -24,6 +24,7 @@ const stage = transitSim.result(s); // throws while the stage is still running
 - `spec`, `stats` and `balance` are shared, not copied. Do not change them during a stage.
 - For search, allocate one scratch state with `clone` and reset it with `copyInto`, which does not allocate.
 - `predict` point k is the ship's position after `(k + 1) * strideTicks` ticks. It matches `step` exactly until an input, hazard or pickup interferes.
+- The sweep limit counts per visit to a body. After a release `tSweep` and `sweepBody` keep the count until the ship leaves that body's ring, so a quick second grab continues it. A body with less than 0.05 rad left refuses the grab.
 - A bot that wants to press or release on tick n sets the input for the step that makes `s.tick` equal n.
 
 ## Files
