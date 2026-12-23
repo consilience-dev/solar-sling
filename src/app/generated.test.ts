@@ -48,6 +48,19 @@ describe('generated runs', () => {
     }
   });
 
+  it('keeps a kind away for three stops on a short run', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const { nodes, edges } = content.map({ ...CONFIG, seed, length: 'snack' });
+      const before = (ids: number[]) => edges.filter((e) => ids.includes(e.to)).map((e) => e.from);
+      for (const { id, archetype } of nodes) {
+        if (archetype === 'outpost' || archetype === 'sgrA') continue;
+        const [one, two] = [before([id]), before(before([id]))];
+        const met = [...one, ...two, ...before(two)].map((stop) => nodes[stop]!.archetype);
+        expect(met, `seed ${seed}, stop ${id}`).not.toContain(archetype);
+      }
+    }
+  });
+
   it('can be flown to an end on autoplay', { timeout: 60_000 }, () => {
     const game = headlessGame({ content });
     game.startRun(CONFIG);

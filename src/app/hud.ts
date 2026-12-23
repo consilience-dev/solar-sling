@@ -88,10 +88,10 @@ export const menuHud = (session: Session, mode: GameMode, balance: BalanceConfig
   base(session, mode, session.run.w, session.run.res, balance);
 
 /**
- * Rapidity to show and to play at. On the line the true one swings with the planet's motion, so it stays at
- * the speed of the grab and jumps on release.
+ * Rapidity that sets the pace of the game. On the line the true one swings with the planet's motion, so this
+ * stays at the speed of the grab, or the clock would lurch.
  */
-export const shownRapidity = (s: TransitState): number =>
+export const paceRapidity = (s: TransitState): number =>
   s.mode === ShipMode.Tethered ? s.tWIn : s.w;
 
 export function transitHud(
@@ -105,8 +105,9 @@ export function transitHud(
   const yearsPerSecond = balance.hunger.transitRationsPerSecond * map.tauStarYears;
   const { boostFactor } = map.nodes[run.nodeId]!;
   return {
-    // The finale is all braking on the line around a hole that stands still: the true speed is the news.
-    ...base(session, mode, mode === 'finale' ? s.w : shownRapidity(s), s.res, balance),
+    // On the line this is the speed the ship would leave with now: it climbs with the winding and peaks at
+    // the best moment to let go.
+    ...base(session, mode, s.w, s.res, balance),
     heat: s.heat,
     tethered: preview !== null,
     tetherHeat: preview ? Math.min(1, s.tSweep / s.stats.maxTetherAngle) : 0,

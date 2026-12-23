@@ -8,6 +8,8 @@ import { refreshRelease, releasePreview } from './motion';
 import { clone, type SimState } from './state';
 import { arena, BALANCE, BOOST, COAST, fly, HOLD, LOCKED, launch, only, place } from './test-kit';
 
+const BOOST_DW = BALANCE.ship.boostDw;
+
 const HANDLE = { anchor: { ringRadius: 50, minRadius: 5 } };
 /** A handle that moves at `beta` in the +y direction at t = 0. */
 const moving = (beta: number): Partial<BodySpec> => ({
@@ -544,7 +546,7 @@ describe('reeling in', () => {
     // A better second try gets the difference.
     expect(swing(0.1, HOLD, 'perfect').out.dw).toBeCloseTo(dw - 0.1, 9);
     const boosted = swing(9, { ...HOLD, boost: true }, 'perfect');
-    expect(boosted.out.dw).toBeGreaterThanOrEqual(0.12);
+    expect(boosted.out.dw).toBeGreaterThanOrEqual(BOOST_DW);
     const lost = grab(30, {}, 0).s;
     lost.bodyBest[0] = 9;
     fly(lost, 300, (q) => (q.w < q.tWIn - 0.1 ? COAST : HOLD));
@@ -660,12 +662,12 @@ describe('boost', () => {
     const s = place(launch(arena()), 0, 0, 0.4, 0.5);
     const log = fly(s, 3, BOOST); // held down: one charge only
     expect(only(log, 'boost').map((l) => l.event)).toEqual([
-      { type: 'boost', dw: expect.closeTo(0.12, 9), oberth: 1 },
+      { type: 'boost', dw: expect.closeTo(BOOST_DW, 9), oberth: 1 },
     ]);
-    expect(s.w).toBeCloseTo(0.62, 9);
+    expect(s.w).toBeCloseTo(0.5 + BOOST_DW, 9);
     expect(s.bearing).toBeCloseTo(0.4, 9);
     expect(s.res.boost).toBe(0);
-    expect(s.dwGained).toBeCloseTo(0.12, 9);
+    expect(s.dwGained).toBeCloseTo(BOOST_DW, 9);
     fly(s, 1, COAST);
     expect(fly(s, 1, BOOST)).toEqual([]);
   });
@@ -675,9 +677,9 @@ describe('boost', () => {
     const log = fly(s, 1, { ...HOLD, boost: true });
     expect(log.map((l) => l.event.type)).toEqual(['tetherEngage', 'boost']);
     expect(only(log, 'boost')[0]!.event.oberth).toBeCloseTo(1.5, 9);
-    expect(s.w).toBeCloseTo(0.5 + 0.12 * 1.5, 9);
+    expect(s.w).toBeCloseTo(0.5 + BOOST_DW * 1.5, 9);
     const [out] = only(fly(s, 1, COAST), 'tetherRelease');
-    expect(out!.event.dw).toBeCloseTo(0.12 * 1.5, 9);
+    expect(out!.event.dw).toBeCloseTo(BOOST_DW * 1.5, 9);
   });
 
   it('pressed together with a release, fires at once as a free boost', () => {
@@ -686,8 +688,11 @@ describe('boost', () => {
     const log = fly(s, 1, BOOST);
     expect(log.map((l) => l.event.type)).toEqual(['tetherRelease', 'boost']);
     expect(only(log, 'tetherRelease')[0]!.event.dw).toBeCloseTo(0, 9);
-    expect(only(log, 'boost')[0]!.event).toMatchObject({ oberth: 1, dw: expect.closeTo(0.12, 9) });
-    expect(s.w).toBeCloseTo(0.62, 9);
+    expect(only(log, 'boost')[0]!.event).toMatchObject({
+      oberth: 1,
+      dw: expect.closeTo(BOOST_DW, 9),
+    });
+    expect(s.w).toBeCloseTo(0.5 + BOOST_DW, 9);
     expect(s.res.boost).toBe(0);
   });
 
@@ -710,7 +715,7 @@ describe('boost', () => {
     expect(s.tRadius).toBeCloseTo(5, 12);
   });
 
-  it('is worth up to double deep in the well', () => {
+  it('is worth up to the cap deep in the well', () => {
     const at = (x: number) => {
       const s = place(launch(arena(HANDLE), 1, LOCKED), x, 0, 0, 0.5);
       fly(s, 1, HOLD);
@@ -718,10 +723,11 @@ describe('boost', () => {
       fly(s, 1, COAST);
       return { oberth: b!.event.oberth, w: s.w, gained: s.dwGained };
     };
-    expect(at(5).oberth).toBeCloseTo(2, 9);
-    expect(at(5).w).toBeCloseTo(0.74, 9);
-    expect(at(5).gained).toBeCloseTo(0.24, 9);
-    expect(at(27.5).oberth).toBeCloseTo(1.5, 9);
+    const { oberthCap } = BALANCE.ship;
+    expect(at(5).oberth).toBeCloseTo(oberthCap, 9);
+    expect(at(5).w).toBeCloseTo(0.5 + oberthCap * BOOST_DW, 9);
+    expect(at(5).gained).toBeCloseTo(oberthCap * BOOST_DW, 9);
+    expect(at(38.75).oberth).toBeCloseTo(1.25, 9);
     expect(at(50).oberth).toBeCloseTo(1, 9);
   });
 });

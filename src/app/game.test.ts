@@ -6,7 +6,7 @@ import { pushToast } from '@/ui';
 import { seat } from '@/ui/screens/ending/state';
 import { fixtureContent } from './content';
 import { runActions } from './game';
-import { cruiseHud, ringProgress, transitHud } from './hud';
+import { cruiseHud, paceRapidity, ringProgress, transitHud } from './hud';
 import { holdPace, Pace, paceOf } from './pace';
 import { BALANCE, CONFIG, headlessGame, tickUntil } from './test-kit';
 
@@ -363,11 +363,12 @@ describe('pace', () => {
     const slow = await flown(0.6);
     expect(slow).toBeGreaterThan(0.6);
     expect(await flown(2)).toBeGreaterThan(slow * 1.5);
-    expect(paceOf('transit', 9, BALANCE)).toBe(3.5);
+    // A system would rush by at the clock of a flight, whose length follows the speed.
+    expect(paceOf('transit', 9, BALANCE)).toBe(BALANCE.run.paceTransitMax);
     expect(paceOf('cruise', 9, BALANCE)).toBe(3.5);
   });
 
-  it('slows a fast ship down while it is held, and shows the speed of the grab until release', async () => {
+  it('slows a fast ship down while it is held, and shows the speed it would leave with', async () => {
     const game = flying();
     await Promise.resolve();
     const s = game.transitState!;
@@ -382,9 +383,9 @@ describe('pace', () => {
     expect(free).toBeGreaterThan(2);
     Object.assign(s, { mode: ShipMode.Tethered, tWIn: 3 });
     s.w = 0.4;
-    expect(transitHud(game.session, 'transit', s, null, BALANCE).w).toBe(3);
-    // Braking at the galactic centre shows the true speed coming down.
-    expect(transitHud(game.session, 'finale', s, null, BALANCE).w).toBe(0.4);
+    for (const mode of ['transit', 'finale'] as const)
+      expect(transitHud(game.session, mode, s, null, BALANCE).w).toBe(0.4);
+    expect(paceRapidity(s)).toBe(3); // the clock stays steady all the same
     const pace = new Pace();
     const hold = holdPace(1, BALANCE);
     expect(hold).toBe(BALANCE.run.paceHold);
@@ -393,7 +394,7 @@ describe('pace', () => {
     expect(pace.focused(free, null, 0.15)).toBe(free);
     expect(pace.focused(1.3, hold, 1)).toBe(1.3);
     s.mode = ShipMode.Free;
-    expect(transitHud(game.session, 'transit', s, null, BALANCE).w).toBe(0.4);
+    expect(paceRapidity(s)).toBe(0.4);
   });
 
   it('slows further the faster the line whirls, down to a floor', () => {

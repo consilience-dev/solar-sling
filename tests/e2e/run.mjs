@@ -71,12 +71,12 @@ export async function playRun(page, url) {
   assert.equal(end.run.layer, end.run.layers - 1);
   assert.equal(end.run.stages, 4);
 
-  await playByHand(page);
+  await playByHand(page, url);
   await continueAfterReload(page);
 }
 
 /** The same start again with a real mouse and keyboard and the real clock. */
-async function playByHand(page) {
+async function playByHand(page, url) {
   const mode = () => page.evaluate(() => window.__sling.mode());
   await page.evaluate(() => {
     window.__sling.autoplay(false);
@@ -87,6 +87,9 @@ async function playByHand(page) {
     .last()
     .click();
   assert.equal(await mode(), 'title');
+  // From here on the real galaxy, whose home system is the one the lesson is made for.
+  await page.goto(url);
+  await page.waitForFunction(() => window.__sling?.ready === true);
   await page.getByRole('button', { name: /new run/i }).click();
   // A new player gets the lesson, which enters through the centre lane by itself.
   await page.getByText(/skip/i).first().waitFor();
@@ -133,7 +136,7 @@ export async function startInSandbox(page, url) {
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
     frame.src = src;
     document.body.replaceChildren(frame);
-  }, `${url}?layers=4`);
+  }, url);
   const frame = page.frameLocator('iframe');
   // Clicked by script, because the frame's size does not matter here.
   await frame.getByRole('button', { name: 'New Run' }).evaluate((button) => button.click());

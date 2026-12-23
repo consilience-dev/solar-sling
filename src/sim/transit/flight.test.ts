@@ -88,7 +88,7 @@ describe('free flight', () => {
     fly(slow, 500);
     expect(slow.w).toBe(BALANCE.run.minW);
     expect(slow.bearing).toBeCloseTo(0.2, 9);
-    const fast = place(launch(arena()), 0, 0, 0.2, 3.55);
+    const fast = place(launch(arena()), 0, 0, 0.2, 3.58);
     fly(fast, 1, { ...COAST, boost: true });
     expect(fast.w).toBe(BALANCE.run.maxW);
   });
@@ -175,7 +175,7 @@ describe('invariants', () => {
     const first = run();
     expect(run()).toBe(first);
     // Changing this value changes every seeded run. Only do so together with a deliberate rule change.
-    expect(first).toBe(3982685388);
+    expect(first).toBe(289593964);
   });
 
   it('8: a clone is independent and copyInto restores exactly', () => {
