@@ -1,12 +1,14 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts';
+import { makeRng } from '@/core/prng';
 import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
 import { bankLight } from './banks';
 import { FlightCamera } from './camera';
+import { FlowingGas, placeIn } from './flowing';
 import {
   asideBy,
   closestPass,
@@ -17,7 +19,8 @@ import {
   type ScreenPoint,
 } from './hud';
 import type { Labels } from './labels';
-import { MistThreads, mistThere } from './mist';
+import { starOf } from './landmark';
+import { isFlowing, MistThreads, mistThere } from './mist';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { crossing, DESTINATION, firstRing } from './rings';
 import { SolidRings } from './solid-rings';
@@ -603,10 +606,10 @@ describe('mist', () => {
 
   it('is as thick as the model has it, and a course without any draws none', () => {
     const tube = { line: [{ x: 0, y: 0, z: 0 }], radius: 300 };
-    expect(mistThere(leg({ tube }), 0, 0, 0)).toBe(1);
-    expect(mistThere(leg({ tube }), 0, 275, 0)).toBeCloseTo(0.5, 6);
-    expect(mistThere(leg({ tube }), 0, 0, 400)).toBe(0);
-    expect(mistThere(momentum.makeLeg(3), 0, 0, 0)).toBe(0);
+    expect(mistThere(leg({ tube }).mist, 0, 0, 0)).toBe(1);
+    expect(mistThere(leg({ tube }).mist, 0, 275, 0)).toBeCloseTo(0.5, 6);
+    expect(mistThere(leg({ tube }).mist, 0, 0, 400)).toBe(0);
+    expect(mistThere([], 0, 0, 0)).toBe(0);
   });
 
   it('leaves its threads where they are while the ship flies through', () => {
@@ -622,6 +625,91 @@ describe('mist', () => {
     const same = [...places(20)].filter((p) => before.has(p)).length;
     expect(before.size).toBeGreaterThan(100);
     expect(same / before.size).toBeGreaterThan(0.85);
+  });
+});
+
+describe('flowing gas', () => {
+  const gas = { ...{ drag: 1.6, pull: 200, fuel: 2, edge: 20 } };
+  const at = (x: number, y: number, z: number) => ({ x, y, z });
+  const river = {
+    ...gas,
+    tube: { line: [at(0, 0, 0), at(0, 0, 600), at(200, 40, 900)], radius: 130 },
+    flow: [110, 110, 120],
+  };
+  const pool = {
+    ...gas,
+    disc: {
+      ...at(500, 0, 1500),
+      ...{ normal: [0, 1, 0] as momentum.Dir, inner: 110, outer: 480, half: 45 },
+      rounds: [
+        { at: 150, round: 250, inward: -30 },
+        { at: 450, round: 110, inward: 25 },
+      ],
+    },
+  };
+  const still = { ...gas, tube: { line: [at(0, 0, 0)], radius: 200 } };
+  const [star, stone] = [70, 25].map((radius, i) => ({
+    ...at(500, i * 90, 1500),
+    ...{ radius, vx: 0, vy: 0, vz: 0 },
+  }));
+  const landmark = { ...at(500, 0, 1500), radius: 70, kind: 'star', rock: 0 };
+  const leg = {
+    ...momentum.makeLeg(3),
+    ...{ mist: [river, pool], rocks: [star!, stone!], landmark },
+  };
+  const ctx = {
+    shared: { uTime: { value: 0 } },
+    glsl: (x: string) => x,
+  } as unknown as RenderContext;
+
+  it('appears all through each body of gas, and nowhere else', () => {
+    const rng = makeRng(1);
+    for (const mist of [river, pool]) {
+      const places = Array.from({ length: 300 }, () => placeIn(mist, rng));
+      expect(Math.min(...places.map((p) => momentum.thicknessAt(mist, p)))).toBeGreaterThan(0);
+    }
+    const { x, z } = landmark;
+    const round = Array.from({ length: 300 }, () => placeIn(pool, rng));
+    for (const [a, b] of [
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+      [-1, -1],
+    ] as const)
+      expect(round.some((p) => (p.x - x) * a > 0 && (p.z - z) * b > 0)).toBe(true);
+  });
+
+  it('is carried by the flow that pulls at the ship, and points along it', () => {
+    const drawn = new FlowingGas(ctx, leg);
+    const read = () => {
+      const place = drawn.object.geometry.getAttribute('iPlace');
+      const way = drawn.object.geometry.getAttribute('iWay');
+      return Array.from({ length: drawn.object.geometry.instanceCount }, (_, i) => ({
+        at: new Vector3().fromBufferAttribute(place, i),
+        way: new Vector3().fromBufferAttribute(way, i),
+      }));
+    };
+    const away = new Vector3(9e4, 0, 0);
+    drawn.update(away, 0);
+    const before = read();
+    drawn.update(away, 0.001);
+    const after = read();
+    expect(before.length).toBeGreaterThan(1000);
+    let followed = 0;
+    for (const { at, way } of before) {
+      const { x, y, z } = at;
+      const flow = momentum.gasAt(leg.mist, { x, y, z: -z })!.flow;
+      const next = at.clone().add(new Vector3(flow[0], flow[1], -flow[2]).multiplyScalar(0.001));
+      const angle = new Vector3(flow[0], flow[1], -flow[2]).normalize().dot(way);
+      if (angle > 0.95 && after.some((d) => d.at.distanceTo(next) < 0.05)) followed++;
+    }
+    expect(followed / before.length).toBeGreaterThan(0.9);
+  });
+
+  it('leaves still mist to the threads, and a star is not drawn as a rock', () => {
+    expect([river, pool, still].map(isFlowing)).toEqual([true, true, false]);
+    expect(legFor(leg).hazards.map((h) => h.radius)).toEqual([0, 25]);
+    expect(starOf(momentum.makeLeg(3))).toBeNull();
   });
 });
 
