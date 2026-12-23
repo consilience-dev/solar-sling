@@ -239,8 +239,13 @@ const listed = (settings: readonly Setting[]): string =>
     .sort()
     .join();
 
+interface Fitting {
+  tuning: FlightTuning;
+  entryW: number;
+}
+
 /** The recorded settings as a tuning, or null when they are not exactly those that today's model has. */
-function tuningOf(settings: readonly Setting[]): { tuning: FlightTuning; entryW: number } | null {
+function tuningOf(settings: readonly Setting[]): Fitting | null {
   const given = new Map(settings);
   const entryW = given.get('entryW');
   const names = Object.entries(FLIGHT_TUNING);
@@ -276,25 +281,59 @@ export function fitOf(
   return isSame ? 'same' : 'settings';
 }
 
+/** A run flown again by its recorded hands, with the settings it had, one step at a time. */
+export class Replay {
+  readonly flight: Flight;
+  /** What was held in the last step. */
+  readonly hands = newHands();
+  input: FlightInput = toInput(this.hands);
+  private readonly held: Held = { axes: [], buttons: [] };
+  private step = 0;
+
+  private constructor(
+    private readonly run: Readonly<GhostRun>,
+    leg: FlightLeg,
+    { tuning, entryW }: Fitting,
+  ) {
+    this.flight = createFlight(leg, entryW, tuning);
+  }
+
+  /**
+   * `leg` is the course of the run as today's game builds it. Null when the run cannot be flown again: it is of
+   * another course or another model, or its settings changed on the way.
+   */
+  static of(run: Readonly<GhostRun>, leg: FlightLeg): Replay | null {
+    const { course, rules } = run;
+    const set = tuningOf(rules.settings);
+    if (set === null || rules.changed || rules.model !== modelStamp()) return null;
+    return course.stamp === courseStamp(leg) ? new Replay(run, leg, set) : null;
+  }
+
+  /** Steps flown so far. */
+  get steps(): number {
+    return this.step;
+  }
+
+  /** Flies one step. False, and nothing flown, when the run is over. */
+  next(): boolean {
+    const { run, flight, hands, held } = this;
+    if (this.step >= run.steps || flight.outcome !== null) return false;
+    this.input = toInput(named(run, handsOn(run, this.step, held), hands));
+    stepFlight(flight, this.input, DT);
+    this.step += 1;
+    return true;
+  }
+}
+
 /**
- * Flies the recorded hands through the model, with the recorded settings, and compares every sample and event.
- * True proves the run: these hands make this flight. `leg` is its course as today's game builds it. It says
+ * Flies the run again and compares every sample and event. True proves it: these hands make this flight. It says
  * nothing about whether the settings were fair, see `fitOf`. It takes as long as simulating the flight does.
  */
 export function isProven(run: Readonly<GhostRun>, leg: FlightLeg): boolean {
-  const { course, rules } = run;
-  const set = tuningOf(rules.settings);
-  if (set === null || rules.changed || rules.model !== modelStamp()) return false;
-  if (course.stamp !== courseStamp(leg)) return false;
-  const flight = createFlight(leg, set.entryW, set.tuning);
-  const hands = newHands();
-  const held: Held = { axes: [], buttons: [] };
-  const recorder = new FlightRecorder(flight, { ...course, options: {} });
-  for (let step = 0; step < run.steps && flight.outcome === null; step++) {
-    const input = toInput(named(run, handsOn(run, step, held), hands));
-    stepFlight(flight, input, DT);
-    recorder.step(input);
-  }
+  const replay = Replay.of(run, leg);
+  if (replay === null) return false;
+  const recorder = new FlightRecorder(replay.flight, { ...run.course, options: {} });
+  while (replay.next()) recorder.step(replay.input);
   const again = recorder.finish(run.pilot);
   if (again === null || again.steps !== run.steps) return false;
   // The camera is not flown, so its flag is no part of the proof.
