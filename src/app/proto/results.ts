@@ -1,4 +1,5 @@
 import type { Engine } from '../controls/input';
+import type { Miss } from './lock';
 
 /** What one flight of the prototype leaves behind, for the card at the end and for pasting into the thread. */
 export interface FlightReport {
@@ -37,8 +38,9 @@ export interface FlightReport {
   /** Seconds flown with each way of pointing. */
   pointing: Record<Engine, number>;
   camera: 'ring' | 'free';
-  /** The plain rule for the camera button, or the one press that picks the ring ahead. */
-  plainCamera: boolean;
+  misses: readonly Miss[];
+  /** A slider was moved or the device changed on the way, so the flight had more than one set of rules. */
+  isPractice: boolean;
   picture: 'high' | 'medium';
   /** What flew most of it, and how the turning faded at the end. */
   device: 'keys' | 'pad';
@@ -79,20 +81,26 @@ export function timeText(seconds: number, par: number, best?: number): string {
   return `${against}. Your best here is ${one(best)} s.`;
 }
 
+/** Which rings were flown past, and with which camera. */
+const missText = (misses: readonly Miss[]): string =>
+  misses.length === 0
+    ? 'no ring flown past'
+    : `flew past ${misses.map(({ ring, camera }) => `ring ${ring} (${camera} camera)`).join(', ')}`;
+
 /** One line a player can copy and paste. Everything in it is a count or a time, nothing about the person. */
 export function reportLine(r: Readonly<FlightReport>): string {
   const sliders = Object.entries(r.sliders)
     .map(([name, value]) => `${name} ${Number(value.toFixed(2))}`)
     .join(', ');
   return [
-    `Momentum prototype, course ${r.seed}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s, par ${one(r.par)} s`,
+    `Momentum prototype, course ${r.seed}${r.isPractice ? ', practice' : ''}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s, par ${one(r.par)} s`,
     `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, rings ${r.gates}/${r.gatesOf}, gone back for ${r.goneBackFor}, longest chain ${r.longestChain}`,
     `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
     `dodges ${r.dodges}, stalls ${r.stalls}, drift removed ${r.driftRemoved.toFixed(0)}`,
     `dodge back by belly skim ${r.flipResets}, gate ${r.gateResets}, distance ${r.distanceResets}, ` +
       `near misses ${r.nearMisses}, hints ${r.hints}`,
-    `${pointingText(r.pointing)}, ${r.camera} camera, ${r.plainCamera ? 'plain toggle' : 'one press'}`,
+    `${pointingText(r.pointing)}, ${r.camera} camera, ${missText(r.misses)}`,
     `${r.device === 'pad' ? 'controller' : 'keys'}, ${r.turning === 'classic' ? 'Rocket League' : 'quick'} turning`,
     `frames ${one(r.frameMean)} ms mean, ${r.frameWorst.toFixed(0)} ms worst, ${r.picture} picture`,
     sliders,

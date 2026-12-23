@@ -11,6 +11,7 @@ import {
   Mesh,
   ShaderMaterial,
   TorusGeometry,
+  Vector2,
   Vector3,
 } from 'three';
 import type { CruiseState, LegSpec, Rng } from '@/contracts';
@@ -41,6 +42,15 @@ const TUNING = {
   /** A hulk turns slowly. Share of the usual spin. */
   wreckSpin: 0.15,
   fragments: { capacity: 48, rocks: 15, scrap: 5, speed: 30, life: 1 },
+  /**
+   * Full colour up to the first distance, cu, dim from the second, and a dark shape from the third. The gains
+   * are for the last two, and the tone is that of the sky.
+   */
+  fade: {
+    at: [400, 1200, 2400] as const,
+    gain: [0.25, 0.07] as const,
+    tone: [0.62, 0.78, 1.35] as const,
+  },
   wreckTint: '#93a0b5',
   rockTints: ['#6b5a78', '#7d6a5c', '#4f5f7a'] as const,
 };
@@ -141,7 +151,8 @@ export class CruiseSolids {
   private readonly material: ShaderMaterial;
   private readonly at = new Vector3();
 
-  constructor(ctx: RenderContext, leg: LegSpec) {
+  /** With `fades`, rocks lose colour and light with distance, for flights through open space. */
+  constructor(ctx: RenderContext, leg: LegSpec, fades = false) {
     const rng = makeRng(leg.seed).fork('cruise-solids');
     const add = (s: Pick<Solid, 'x' | 'y' | 'z' | 'size' | 'tint' | 'kind' | 'source'>) =>
       this.solids.push({
@@ -178,6 +189,9 @@ export class CruiseSolids {
         uKey: { value: new Color(1, 0.88, 0.72) },
         uFill: { value: new Color(0.5, 0.45, 1) },
         uHazard: { value: GAME_COLORS.hazard },
+        uFade: { value: fades ? new Vector3(...TUNING.fade.at) : new Vector3() },
+        uFadeTone: { value: new Color(...TUNING.fade.tone) },
+        uFadeGain: { value: new Vector2(...TUNING.fade.gain) },
       },
       side: 2,
     });

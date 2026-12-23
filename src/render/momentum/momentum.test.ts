@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts';
 import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
+import type { Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
 import { FlightCamera } from './camera';
-import { asideBy, closestPass, onScreen, type ScreenPoint } from './hud';
+import { asideBy, closestPass, FlightHud, inCorner, onScreen, type ScreenPoint } from './hud';
+import type { Labels } from './labels';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
-import { crossing } from './rings';
+import { crossing, firstRing } from './rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
 
@@ -107,7 +109,8 @@ describe('cameras', () => {
     chase.swing();
     const behind = at(100, 50, 900);
     let last = look(cam);
-    for (let i = 0; i < 24; i++) {
+    // 0.6 s: PG found quicker swings disorienting.
+    for (let i = 0; i < 36; i++) {
       run(chase, pose, behind, 1 / 60);
       const now = look(cam);
       expect(now.angleTo(last)).toBeLessThan(0.3);
@@ -162,6 +165,18 @@ describe('cameras', () => {
     expect(after(0, 1).z).toBeGreaterThan(0.98);
     expect(after(0, -1).y).toBeGreaterThan(0.4);
     expect(after(0, 0).z).toBeLessThan(-0.99);
+  });
+
+  it('looks a quarter turn round in about 0.9 s at the swivel speed it starts with', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    const pose = flying(at(0, 0, 0));
+    run(chase, pose, at(0, 0, -900), 0.1);
+    chase.setLook(1, 0);
+    run(chase, pose, at(0, 0, -900), 0.7);
+    expect(look(cam).x).toBeLessThan(0.97);
+    run(chase, pose, at(0, 0, -900), 0.35);
+    expect(look(cam).x).toBeGreaterThan(0.99);
   });
 
   it('a higher swivel speed turns the view faster', () => {
@@ -269,7 +284,43 @@ describe('swinging rocks', () => {
   });
 });
 
+describe('a free flight', () => {
+  const drawn = (gates: momentum.FlightGate[]) => {
+    const calls: string[] = [];
+    const recorder = (name: string) =>
+      new Proxy({}, { get: (_, key) => () => (calls.push(`${name}.${String(key)}`) > 0 ? 50 : 0) });
+    const leg = { ...momentum.makeLeg(3), gates, rocks: [], wisps: [], orbs: [] };
+    const s = momentum.createFlight(leg, 0.8);
+    const hud = new FlightHud(
+      recorder('marks') as unknown as Marks,
+      recorder('own') as unknown as Marks,
+      recorder('labels') as unknown as Labels,
+    );
+    const pose = interpolateFlight(s, s, 1, createFlightPose());
+    const cam = camera();
+    new FlightCamera(cam).update(pose, new Vector3(0, 0, -900), false, DT, 0, 0);
+    hud.draw(leg, s, pose, cam, 0, firstRing(leg, s));
+    return calls;
+  };
+
+  it('names no ring and no destination, and shows none', () => {
+    const calls = drawn([]);
+    expect(calls).not.toContain('labels.add');
+    expect(calls).not.toContain('marks.hoop');
+    expect(drawn([{ x: 0, y: 0, z: 700, radius: 60 }])).toContain('marks.hoop');
+  });
+});
+
 describe('names', () => {
+  it('stay out of the top corners, where the page writes', () => {
+    const wide = 16 / 9;
+    expect(inCorner(-900, 500, 60, wide)).toBe(true);
+    expect(inCorner(900, 500, 60, wide)).toBe(true);
+    expect(inCorner(560, 500, 60, wide)).toBe(true);
+    expect(inCorner(0, 500, 60, wide)).toBe(false);
+    expect(inCorner(900, 200, 60, wide)).toBe(false);
+  });
+
   it('move to the side that they are on until they are off the ship, and no further', () => {
     const half = 90;
     const free = 120;

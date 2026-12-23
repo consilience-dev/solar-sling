@@ -22,6 +22,12 @@ type Flight = Pick<
 >;
 type Course = Pick<momentum.FlightLeg, 'gates' | 'destination'>;
 
+/** `ring` counts from 1, as the player does. */
+export interface Miss {
+  ring: number;
+  camera: 'ring' | 'free';
+}
+
 export class RingLock {
   index = GATE;
   /** Free camera: it looks where the ship is moving and not at the ring. */
@@ -29,6 +35,8 @@ export class RingLock {
   /** Rings taken after the ship had left them behind. */
   goneBackFor = 0;
   private readonly missed = new Set<number>();
+  /** Every ring that was flown past, in order, and the camera in use then. */
+  readonly misses: Miss[] = [];
 
   constructor(private course: Course) {
     this.reset(course);
@@ -40,6 +48,7 @@ export class RingLock {
     this.index = course.gates.length > 0 ? 0 : GATE;
     this.goneBackFor = 0;
     this.missed.clear();
+    this.misses.length = 0;
   }
 
   /** After each tick: moves on from a ring that was taken, and stays on one that was missed. */
@@ -50,21 +59,18 @@ export class RingLock {
         return;
       }
       const { cos, distance } = this.toward(s, i);
-      if (cos < TUNING.passed && distance < TUNING.missed) this.missed.add(i);
+      if (cos >= TUNING.passed || distance >= TUNING.missed || this.missed.has(i)) return;
+      this.missed.add(i);
+      this.misses.push({ ring: i + 1, camera: this.isFree ? 'free' : 'ring' });
     });
     if (this.index === GATE || !s.gateTaken[this.index]) return;
     const next = this.course.gates.findIndex((_, i) => i > this.index && !s.gateTaken[i]);
     this.index = next < 0 ? GATE : next;
   }
 
-  /**
-   * Y. From the free camera it locks the ring ahead. With the locked ring behind, it locks the one ahead
-   * instead. With the locked ring ahead, it frees the camera. `isToggle` is the plain rule: every press
-   * changes the camera, and coming back to the ring always picks a new one.
-   */
-  press(s: Readonly<Flight>, isToggle = false): void {
-    const isBehind = this.toward(s, this.index).cos < 0;
-    this.isFree = !this.isFree && (isToggle || !isBehind);
+  /** Y: frees the camera, or locks it on the ring ahead. A ring that was missed stays locked until then. */
+  press(s: Readonly<Flight>): void {
+    this.isFree = !this.isFree;
     if (!this.isFree) this.index = this.pick(s);
   }
 
