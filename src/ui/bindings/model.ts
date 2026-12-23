@@ -115,8 +115,9 @@ const overlaps = (a: Scope, b: Scope) => a === b || a === 'common' || b === 'com
  * Ctrl, Option, Command and the like are left out because with a letter they close the tab or switch
  * desktops, and a page can stop neither.
  */
+/** `Unidentified` stands for every key the browser has no name for. */
 const RESERVED =
-  /^(Escape|KeyP|Tab|CapsLock|F\d+|(Control|Alt|Meta|OS|Fn|ContextMenu)\w*|Pad(9|16))$/;
+  /^(Unidentified|Escape|KeyP|Tab|CapsLock|F\d+|(Control|Alt|Meta|OS|Fn|ContextMenu)\w*|Pad(9|16))$/;
 const DESK_CODE = /^[A-Z]\w{0,31}$/;
 const PAD_CODE = /^(Pad\d{1,2}|Axis\d{1,2}[+-])$/;
 

@@ -75,6 +75,17 @@ describe('controls screen', () => {
     expect(said()).toContain('Square takes one away');
   });
 
+  it('binds the back button of the mouse without going back a page', async () => {
+    await open();
+    await cap('Dodge: Space');
+    await send(new MouseEvent('mousedown', { button: 3, bubbles: true, cancelable: true }));
+    const release = new MouseEvent('mouseup', { button: 3, bubbles: true, cancelable: true });
+    await send(release);
+    await wait(1);
+    expect(ui.store.controls.bindings.value.desk.cruise.dodge[0]).toBe('Mouse3');
+    expect(release.defaultPrevented).toBe(true);
+  });
+
   it('takes keys that steer the menu, and Escape only gives up', async () => {
     await open();
     const before = ui.store.controls.bindings.value;

@@ -70,7 +70,16 @@ describe('assigning', () => {
   });
 
   it('keeps pause, and keys the browser needs, out of it', () => {
-    for (const code of ['Escape', 'KeyP', 'Tab', 'F5', 'ControlLeft', 'MetaRight', 'Pad0'])
+    for (const code of [
+      'Unidentified',
+      'Escape',
+      'KeyP',
+      'Tab',
+      'F5',
+      'ControlLeft',
+      'MetaRight',
+      'Pad0',
+    ])
       expect(canBind('desk', code), code).toBe(false);
     for (const code of ['KeyF', 'Mouse4', 'WheelUp', 'Numpad0', 'Backquote'])
       expect(canBind('desk', code), code).toBe(true);

@@ -33,7 +33,15 @@ function swallowRelease(press: Event): void {
   for (const type of ['click', 'auxclick', 'contextmenu'])
     window.addEventListener(type, swallow, options);
   // The click follows its `mouseup` at once.
-  window.addEventListener('mouseup', () => setTimeout(() => rest.abort()), options);
+  window.addEventListener(
+    'mouseup',
+    (e) => {
+      // Letting go of the mouse's back or forward button would leave the page.
+      e.preventDefault();
+      setTimeout(() => rest.abort());
+    },
+    options,
+  );
 }
 
 /**

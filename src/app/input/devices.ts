@@ -55,9 +55,11 @@ export function connectDevices(
     });
     mouseBits = e.buttons;
   };
-  /** Middle and side buttons scroll the page or leave it, unless they are bound. */
+  /** Middle and side buttons scroll the page or leave it. A bound one never does, in menus and on pause too. */
   const keepOnPage = (e: MouseEvent) => {
-    if (isFlying() && e.button !== 0 && isBound(`Mouse${e.button}`)) e.preventDefault();
+    const { common } = state.bindings.desk;
+    const code = `Mouse${e.button}`;
+    if (e.button !== 0 && (isBound(code) || common.skip.includes(code))) e.preventDefault();
   };
   for (const type of ['mousedown', 'mouseup', 'auxclick'] as const)
     window.addEventListener(type, keepOnPage, { signal });

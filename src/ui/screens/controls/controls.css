@@ -161,8 +161,8 @@
   /* Out of sight it must not take a tap that was meant for the key. */
   pointer-events: none;
 }
-.binds-slot:hover .bind-remove,
-.bind-remove:focus {
+.bind-remove:focus,
+.binds-slot:hover .bind-remove {
   opacity: 1;
   pointer-events: auto;
 }

@@ -68,3 +68,20 @@ it('listens to the keys that are bound now, and leaves the others to the page', 
   expect(press('KeyJ')).toBe(true);
   expect(read().anchor).toBe(true);
 });
+
+it('never lets a bound side button leave the page, on the pause screen either', () => {
+  const release = (button: number) => {
+    const e = new MouseEvent('mouseup', { button, bubbles: true, cancelable: true });
+    surface.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  const bindings = structuredClone(DEFAULT_BINDINGS);
+  bindings.desk.transit.anchor = ['Mouse3'];
+  state.bindings = bindings;
+  isFlying = false;
+  expect(release(3)).toBe(true);
+  // The player did not ask for this one, so the browser keeps it.
+  expect(release(4)).toBe(false);
+  bindings.desk.common.skip = ['Mouse4'];
+  expect(release(4)).toBe(true);
+});
