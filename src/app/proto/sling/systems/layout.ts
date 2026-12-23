@@ -19,7 +19,7 @@ import {
 import { addPickup, pickupArc } from '@/gen/systems/pickups';
 import type { PlanetClass } from '@/gen/systems/tables';
 import type { GenParams } from '@/gen/systems/types';
-import type { SlingBody, SlingRole, SlingSystem } from './types';
+import type { BodyExtra, ProtoSystem } from '../types';
 
 const TUNING = {
   /** Speed of every body, su per second: enough to see which way it goes, little enough to aim at. */
@@ -40,7 +40,7 @@ const TUNING = {
 };
 
 export interface Place {
-  role: SlingRole;
+  role: NonNullable<BodyExtra['role']>;
   value: number;
   /** Distance from the star at time `at`, su. */
   r: number;
@@ -57,19 +57,13 @@ export interface Place {
 }
 
 export interface Plan {
-  kind: SlingSystem['kind'];
   radius: number;
   star: { radius: number; tempK: number; heat: number };
   places: Place[];
   gate: { bearing: number; name: string };
-  hurtsHull: boolean;
+  /** A hit costs speed, never hull. */
+  safe: boolean;
   dir: 1 | -1;
-}
-
-/** Name of the next stop and the parameters the shared kit wants. */
-export interface PlanContext {
-  seed: number;
-  params: GenParams;
 }
 
 export interface Stage {
@@ -98,7 +92,7 @@ function orbitOf({ r, angle, at, lean }: Place, dir: 1 | -1): OrbitSpec {
   };
 }
 
-export function layStage(rng: Rng, plan: Plan, { params }: PlanContext): Stage {
+export function layStage(rng: Rng, plan: Plan, params: GenParams): Stage {
   const { dir } = plan;
   const d = createDraft(rng, params, 'sunlike', { radius: plan.radius, dir });
   const sun = makeStar(rng, { name: d.name, ...plan.star, mass: 1 });
@@ -140,42 +134,47 @@ export function layStage(rng: Rng, plan: Plan, { params }: PlanContext): Stage {
   return stage;
 }
 
-/** The ship comes in on the middle lane, straight at the star. */
-export function finishStage(stage: Stage, plan: Plan, { seed }: PlanContext): SlingSystem {
-  const { d, hosts } = stage;
+/** The ship comes in at the bottom, flying straight at the star. */
+export function finishStage({ d }: Stage, plan: Plan): ProtoSystem {
   const bearing = plan.dir * plan.gate.bearing;
   const spec = { ...finish(d), exitBearings: [bearing] };
   return {
-    kind: plan.kind,
-    seed,
     spec,
-    gate: { bearing, halfWidth: TUNING.gateHalfWidth, name: plan.gate.name },
-    bodies: plan.places.map<SlingBody>(({ role, value }, i) => ({
-      id: hosts[i]!.id,
-      role,
-      value,
-    })),
-    entryLane: 1,
-    hurtsHull: plan.hurtsHull,
+    name: spec.name,
+    entry: { offset: 0, bearing: 0 },
+    gate: { bearing, half: TUNING.gateHalfWidth, name: plan.gate.name },
+    // The star comes first in the kit and has nothing to hold on to.
+    bodies: [null, ...plan.places.map(({ role, value }) => ({ role, value }))],
+    bigOrbs: [],
+    safe: plan.safe,
   };
 }
 
-/** A belt of rocks round the star, with gaps, that turns with the planets but faster. */
+/** Clumps of rocks on one belt round the star, that turn with the planets but faster. */
 export function addRocks(
   stage: Stage,
   rng: Rng,
-  o: { r: number; clumps: number; perClump: number; radius: number; spread: number; speed: number },
+  o: {
+    r: number /** Middle of each clump as the ship comes in, rad, in the plan's own sense. */;
+    clumps: number[];
+    perClump: number;
+    radius: number;
+    spread: number;
+    speed: number;
+  },
 ): void {
   const { d, star } = stage;
-  const start = rng.range(0, TAU);
-  const rocks = Array.from({ length: o.clumps * o.perClump }, (_, i) => ({
-    r: o.r + rng.range(-o.spread, o.spread),
-    angle0:
-      start +
-      (TAU * Math.floor(i / o.perClump)) / o.clumps +
-      (((i % o.perClump) + rng.range(-0.2, 0.2)) * 3 * o.radius) / o.r,
-    radius: o.radius * rng.range(0.8, 1.2),
-  }));
+  // A little more than one rock between neighbours, so that a clump reads as one thing.
+  const step = (3 * o.radius) / o.r;
+  const rocks = o.clumps.flatMap((middle) =>
+    Array.from({ length: o.perClump }, (_, i) => ({
+      r: o.r + rng.range(-o.spread, o.spread),
+      angle0:
+        (d.dir > 0 ? middle : PI - middle) +
+        (i - (o.perClump - 1) / 2 + rng.range(-0.2, 0.2)) * step,
+      radius: o.radius * rng.range(0.8, 1.2),
+    })),
+  );
   const belt: HazardSpec = {
     kind: 'belt',
     body: star.id,

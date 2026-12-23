@@ -10,13 +10,13 @@ export const GATE_BEARING = -10 * DEG;
 const TUNING = {
   /** Angles are degrees round the star, 0 to the right, -90 where the ship comes in. */
   /** The first ring reaches this close to where the ship comes in, su. */
-  start: { angle: -86, lean: 20, fromRim: 92 },
+  start: { angle: -86, lean: 20, fromRim: 90 },
   outer: { angles: [-43, 3, 50], leans: [21, 21, 0], values: [0.2, 0.2, 0.25] },
-  inner: { angles: [-34, 27], leans: [21, 0], values: [0.3, 0.35], closer: 22 },
+  inner: { angles: [-34, 27], leans: [21, 0], values: [0.3, 0.35], closer: 18 },
   back: { angle: 192, lean: 21, closer: 20 },
   startValue: 0.22,
   backValue: 0.2,
-  ring: { outer: 48, inner: 42 },
+  ring: { outer: 48, inner: 43 },
   /** Seconds of system time at which a ship at an ordinary pace is there. */
   at: { start: 3, outer: [8, 13, 18], inner: [8, 13], back: 20 },
 };

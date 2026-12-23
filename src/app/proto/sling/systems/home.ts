@@ -1,14 +1,15 @@
 /** The first system: always the same. Star in the way, safe chain round the right, faster chain past the star. */
+import { HOME_SYSTEM_NAME } from '@/content/names';
 import { makeRng } from '@/core';
+import type { ProtoSystem } from '../types';
 import { GATE_BEARING, twoChains } from './chains';
 import { finishStage, layStage, type Plan } from './layout';
 import { paramsFor } from './params';
-import type { SlingSystem } from './types';
 
 const HOME_SEED = 1;
 const HOME = {
-  radius: 400,
-  star: { radius: 34, tempK: 5800, heat: 72 },
+  radius: 360,
+  star: { radius: 30, tempK: 5800, heat: 64 },
   looks: [
     { class: 'terran', radius: 7 },
     { class: 'ocean', radius: 6 },
@@ -20,16 +21,17 @@ const HOME = {
   ],
 } as const;
 
-export function homeSling(nextStop: string): SlingSystem {
-  const context = { seed: HOME_SEED, params: paramsFor(HOME_SEED, 'Home') };
+export function homeSling(nextStop: string): ProtoSystem {
   const plan: Plan = {
-    kind: 'home',
     radius: HOME.radius,
     star: HOME.star,
-    places: twoChains({ radius: HOME.radius, outer: 312, inner: 198, looks: HOME.looks }),
+    places: twoChains({ radius: HOME.radius, outer: 280, inner: 182, looks: HOME.looks }),
     gate: { bearing: GATE_BEARING, name: nextStop },
-    hurtsHull: false,
+    safe: true,
     dir: 1,
   };
-  return finishStage(layStage(makeRng(HOME_SEED), plan, context), plan, context);
+  return finishStage(
+    layStage(makeRng(HOME_SEED), plan, paramsFor(HOME_SEED, HOME_SYSTEM_NAME)),
+    plan,
+  );
 }
