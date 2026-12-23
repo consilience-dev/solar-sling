@@ -77,7 +77,7 @@ const stage = transitSim.result(s); // throws while the stage is still running
 10. **Reeling at a black hole:** a ship that decay has dragged below the anchor's `minRadius` stays on its way in. Elsewhere the line never gets shorter than `minRadius`, so a swelling star pushes the ship outward.
 11. **State while tethered:** `px`, `py`, `w` and `bearing` show what a release gives right now, including the share of the wind-up that its quality keeps. They jump a little when the quality changes.
 12. **Forced releases:** only an overheated line loses its whole wind-up. Being knocked off by a beam or a collision pays by quality like any other release.
-13. **Pickup chains** count pickups that did not fit as well. The bonus applies to the amount before the capacity.
+13. **Pickup chains** count pickups that did not fit as well. The bonus applies to the amount before the capacity. The amount is rounded to whole units, at least one, before the capacity too.
 14. **Starving in `'hull'` mode** reports the damage as `debris`, because the contracts have no cause for hunger. When it takes the last pip, the ship is destroyed, as in the flight stage.
 15. **Boost on a tether:** the kick comes first, valued at the depth where the button was pressed. Then the line shortens and winds the ship up.
 16. **Boost and spent bodies:** a body pays its best swing once per stage. Speed from a boost on the tether is always paid out, or the charge would be lost around a spent body.
