@@ -22,6 +22,8 @@ The model of the momentum flight prototype (`docs`: FB3 section 4). It has priva
 - The charge comes back after `dodgeDistance` cu of path, at once for a belly skim, and at a speed gate
   if `gateReset` is on. For gates and skims only: `dodgeDistance: 0, gateReset: true`. `skimBoosts` pays a
   belly skim that finds the charge still there with boosts.
+- `thrust` is how far the trigger is squeezed, 0 to 1, or `true` for all of it. On an empty tank (`isDry`) the engine
+  gives `reserveThrust` of its thrust for nothing.
 - `brake` pushes against the velocity until the ship is at rest, and thrust does nothing meanwhile.
   `slipAssist` makes thrust also push against the slide across the nose, for fuel. A coasting ship never slows.
 - `leg.mist` is gas that is part of a course: it pulls every ship toward rest (`drag`, at most `pull`) and feeds it

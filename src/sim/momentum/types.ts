@@ -78,7 +78,9 @@ export interface FlightState {
   orbs: number;
   boosts: number;
   fuelBurned: number;
-  /** Seconds flown without fuel. */
+  /** The tank ran empty, and the engine only has its reserve until there is a little fuel again. */
+  isDry: boolean;
+  /** Seconds flown so. */
   emptySeconds: number;
   /** Rings taken one soon after another: how many in the chain that lives now, how long it still lives, s. */
   chain: number;
@@ -286,8 +288,11 @@ export interface FlightInput {
   dirX: number;
   dirY: number;
   dirZ?: number;
-  /** Held: pushes and burns fuel. */
-  thrust: boolean;
+  /**
+   * How far the trigger is squeezed, 0 to 1: that share of the thrust, for that share of the fuel. A key or a
+   * button is `true`, which is all of it.
+   */
+  thrust: boolean | number;
   /**
    * Held: pushes against the velocity, wherever the nose points, until the ship is at rest. Burns fuel, and
    * thrust does nothing meanwhile.
@@ -317,6 +322,8 @@ export interface FlightTuning {
   ceiling: number;
   /** Fuel per second of full push. */
   fuelBurn: number;
+  /** The share of its thrust that the engine gives for nothing on an empty tank, so that no flight is a dead end. */
+  reserveThrust: number;
   startFuel: number;
   maxFuel: number;
   wispFuel: number;

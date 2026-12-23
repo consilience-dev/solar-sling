@@ -19,7 +19,7 @@ import { addPull, dragToward, gasAt } from './world';
  * Raise it with every change to how a flight goes, or to the starting values, since runs recorded before then no
  * longer fly the same. The test of the stored run fails when it has to be raised.
  */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 
 /** Starting values, from the feel spec of the prototype. The turning is Rocket League's, but stops sooner. */
 export const FLIGHT_TUNING: Readonly<FlightTuning> = {
@@ -32,6 +32,7 @@ export const FLIGHT_TUNING: Readonly<FlightTuning> = {
   topSpeed: 600,
   ceiling: 900,
   fuelBurn: 4,
+  reserveThrust: 0.25,
   startFuel: 60,
   maxFuel: 100,
   wispFuel: 6,
@@ -108,6 +109,8 @@ const TUNING = {
   wallDepth: 200,
   /** It lets go of a ship that comes back in at this speed, cu/s, so that nobody is thrown across the leg. */
   wallReturn: 60,
+  /** With more fuel than this a tank that ran empty counts as filled again. */
+  refilled: 1,
   /** Side drift that a full stabiliser takes away, cu/s². */
   stabiliserForce: 80,
   /** The gravity drive banks the ship by this much for show: sine and cosine of 25 degrees, eased, s. */
@@ -204,6 +207,7 @@ export function createFlight(
     orbs: 0,
     boosts: 0,
     fuelBurned: 0,
+    isDry: tuning.startFuel <= 0,
     emptySeconds: 0,
     chain: 0,
     chainLeft: 0,
@@ -374,14 +378,15 @@ function unit(a: Dir): void {
 
 /** Sets the push that the hands ask for. Turning aside, this is all that the engines differ in. */
 function aim({ push, nose }: Flight, { engine, thrust, dirX, dirY, dirZ = 0 }: FlightInput): void {
+  const throttle = clamp(Number(thrust), 0, 1);
   if (engine === 'rocket') {
-    for (let i = 0; i < 3; i++) push[i] = thrust ? nose[i]! : 0;
+    for (let i = 0; i < 3; i++) push[i] = nose[i]! * throttle;
     return;
   }
   const isHeld = hypot(hypot(dirX, dirY), dirZ) >= TUNING.minHeld;
   const x = isHeld ? dirX : 0;
   const y = isHeld ? dirY : 0;
-  const z = (isHeld ? dirZ : 0) + (thrust ? 1 : 0);
+  const z = (isHeld ? dirZ : 0) + throttle;
   const share = 1 / Math.max(1, Math.sqrt(x * x + y * y + z * z));
   push[0] = x * share;
   push[1] = y * share;
@@ -435,12 +440,16 @@ function bank(s: Flight, { dirX, dirY }: FlightInput, dt: number): void {
 function thrust(s: Flight, { brake: isBraking }: FlightInput, dt: number): void {
   const { fuelBurn } = s.tuning;
   const { push } = s;
-  if (s.fuel <= 0) s.emptySeconds += dt;
-  if (s.fuel <= 0 || isBraking) push.fill(0);
+  if (s.fuel > TUNING.refilled) s.isDry = false;
+  if (s.isDry) s.emptySeconds += dt;
+  if (isBraking) push.fill(0);
   const effort = Math.sqrt(push[0] * push[0] + push[1] * push[1] + push[2] * push[2]);
   s.thrusting = effort > 0;
   if (!s.thrusting) return;
-  burn(s, fuelBurn * effort * dt);
+  // What the fuel does not cover comes from the reserve.
+  const fed = burn(s, fuelBurn * effort * dt);
+  const share = fed + (1 - fed) * s.tuning.reserveThrust;
+  for (let i = 0; i < 3; i++) push[i] = push[i]! * share;
   const kick = s.tuning.thrust * dt;
   accelerate(s, push[0] * kick, push[1] * kick, push[2] * kick);
 }
@@ -452,7 +461,10 @@ function burn(s: Flight, wanted: number): number {
   const burned = Math.min(s.fuel, wanted);
   s.fuel -= burned;
   s.fuelBurned += burned;
-  if (s.fuel === 0) s.events.push({ type: 'empty' });
+  if (s.fuel === 0 && !s.isDry) {
+    s.isDry = true;
+    s.events.push({ type: 'empty' });
+  }
   return burned / wanted;
 }
 
