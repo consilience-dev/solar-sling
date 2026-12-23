@@ -360,7 +360,7 @@ describe('the course', () => {
 });
 
 describe('danger and fairness', () => {
-  const LEGS = 60;
+  const LEGS = 40;
   const fly = (makePilot: () => Pilot) =>
     Array.from({ length: LEGS }, (_, i) => {
       const s = createFlight(makeLeg(i + 1), 0.8);

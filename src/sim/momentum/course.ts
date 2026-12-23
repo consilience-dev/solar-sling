@@ -29,12 +29,12 @@ const TUNING = {
   driftShare: 0.5,
   /** Rocks that lie right across a line somebody will fly: how many per line, how big, and how far off it. */
   blockers: 2,
-  blockerRadius: [30, 46] as Range,
+  blockerRadius: [32, 50] as Range,
   blockerOff: 16,
   blockerSpread: 0.12,
   /** Loose rocks around the route, thicker toward its middle. */
-  loose: 300,
-  looseRadius: [14, 38] as Range,
+  loose: 360,
+  looseRadius: [14, 40] as Range,
   looseOut: 460,
   /** Nothing solid this soon after the start, nor this close before the end. */
   clearStart: 520,
