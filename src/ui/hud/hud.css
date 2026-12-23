@@ -10,6 +10,17 @@
   padding: var(--edge-y) var(--edge-x);
   animation: ui-fade var(--t-slow) ease-out;
 }
+/* In flight the ship sits in the middle, just above the bottom edge: everything there moves to the sides. */
+.hud[data-mode="cruise"] {
+  grid-template:
+    "speed names journey" auto
+    ". . ." 1fr
+    "supplies . cargo" auto
+    "ship . cargo" auto / minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.hud[data-mode="cruise"] .hud-supplies {
+  align-items: flex-start;
+}
 /* No backdrop blur here: blurring a live canvas every frame is expensive. */
 .hud-block {
   padding: var(--s-2) var(--s-4);
@@ -212,6 +223,10 @@
 }
 .hud-clocks dt {
   color: var(--c-text-2);
+}
+/* Room for six digits, so that running clocks do not push the pause button around. */
+.hud-clocks dd {
+  min-width: 10ch;
 }
 .hud-pause {
   display: grid;
@@ -503,7 +518,8 @@
 
 /* Phones held upright: two columns, clocks and small print go. */
 @media (max-width: 699px) {
-  .hud {
+  .hud,
+  .hud[data-mode="cruise"] {
     grid-template:
       "speed journey" auto
       "names names" auto
@@ -531,10 +547,10 @@
   .hud-supply-rows {
     width: 100%;
   }
-  .hud-supplies {
+  .hud .hud-supplies {
     align-items: stretch;
   }
   .hud-flow {
-    align-self: center;
+    align-self: flex-start;
   }
 }

@@ -405,8 +405,9 @@ function CargoBlock() {
 
 /** The flight display for Transit, Cruise and the finale. */
 export function Hud() {
+  const mode = useHud((h) => h.mode).value;
   return (
-    <div class="hud">
+    <div class="hud" data-mode={mode}>
       <SpeedBlock />
       <NamesBlock />
       <JourneyBlock />
