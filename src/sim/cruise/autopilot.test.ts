@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BALANCE } from '@/contracts/balance';
 import type { CruiseInput, CruiseState, LegSpec } from '@/contracts/cruise';
-import { FIELD_RULES, type FieldRules, randomField } from './fields';
+import type { Vec3 } from '@/contracts/math';
+import type { AutopilotOptions } from './autopilot';
+import { FIELD_RULES, type FieldRules, randomField, withPrize } from './fields';
 import { create, createAutopilot, fxCore, fxFork, fxStraight, RingState, step } from './index';
 import { distanceToLane } from './lane';
 import type { Hazard, Leg } from './v7';
@@ -11,16 +13,31 @@ const balance = DEFAULT_BALANCE;
 const START = balance.run.start;
 
 /** Flies a leg to its end. With `seen`, the pilot is shown that leg instead of the real one. */
-function pilot(leg: LegSpec, targetNode: number, w: number, seen = leg): CruiseState {
+function pilot(
+  leg: LegSpec,
+  targetNode: number,
+  w: number,
+  seen = leg,
+  options: AutopilotOptions = {},
+): CruiseState {
   const s = create(leg, { bearing: 0, w, targetNode }, balance.ship, START, balance);
   const input = { yaw: 0, pitch: 0, boost: false };
-  const autopilot = createAutopilot();
+  const autopilot = createAutopilot(options);
   autopilot.reset(s);
   while (s.outcome === null) {
     autopilot.act(seen === leg ? s : { ...s, leg: seen }, input);
     step(s, input);
   }
   return s;
+}
+
+/** The destination whose route passes closest to a point. */
+function nearestTo({ x, y, z }: Vec3, { destinations, length }: LegSpec): number {
+  const f = z / length;
+  const off = destinations.map(
+    (d) => (d.x * f - x) * (d.x * f - x) + (d.y * f - y) * (d.y * f - y),
+  );
+  return destinations[off.indexOf(Math.min(...off))]!.nodeId;
 }
 
 describe('autopilot', () => {
@@ -108,6 +125,19 @@ describe('autopilot', () => {
         quality += s.entryQuality;
       }
       expect(quality / SEEDS.length).toBeGreaterThan(0.9);
+    });
+
+    it('can win most prizes beside the gaps unharmed, and never by accident', () => {
+      let taken = 0;
+      for (const seed of SEEDS) {
+        const leg = withPrize(randomField(seed));
+        const target = nearestTo(leg.pickups[0]!, leg);
+        expect(pilot(leg, target, 1.5).collected.exotic).toBe(0);
+        const s = pilot(leg, target, 1.5, leg, { takesPrizes: true });
+        expect(s, `seed ${seed}`).toMatchObject({ damageTaken: 0, towed: false });
+        taken += s.collected.exotic;
+      }
+      expect(taken / SEEDS.length).toBeGreaterThan(0.6);
     });
 
     it('which a pilot blind to hazards does not', () => {

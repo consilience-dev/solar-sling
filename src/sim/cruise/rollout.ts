@@ -37,6 +37,7 @@ export interface Aim {
   z: number;
   radius: number;
   isRing: boolean;
+  isPrize?: boolean;
 }
 
 export interface Rollout {

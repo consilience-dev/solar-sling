@@ -52,6 +52,8 @@ A leg is fair when the autopilot crosses it unharmed. It flies with the same sti
 - Twenty times a second it flies a copy of the ship 2.6 s ahead along a fan of courses, with the hazards moving, and takes the best one.
 - It dodges when turning is too late, and to save a ring.
 
+`createAutopilot({ takesPrizes: true })` also goes for exotic matter, where the way there and on to the next ring is not too steep. It shows whether a prize can be won unharmed.
+
 `fields.ts` makes random courses to test the pilot on, with rocks standing in and flying into the straight way. A pilot that ignores hazards is hurt on more than half of them.
 
 `validateLeg` no longer asks for a clear straight line. It checks that every gap is wide enough (twice its radius is at least 2.5 times `dodgeDistance`), lies inside the leg and has no rock or rogue body standing in it. Drifting hazards may cross it. It cannot tell whether a leg as a whole can be crossed; only the pilot can.
