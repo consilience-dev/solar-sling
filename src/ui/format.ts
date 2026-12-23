@@ -11,6 +11,15 @@ export function formatBeta(beta: number): string {
   return `0.${String(units).padStart(4, '0')}`;
 }
 
+/** Speed as a share of light speed, with more digits the closer it gets. Truncated: it never claims 100%. */
+export function formatPercent(beta: number): string {
+  const digits = beta < 0.9 ? 0 : beta < 0.99 ? 1 : beta < 0.999 ? 2 : 3;
+  const steps = 10 ** digits;
+  const top = 100 * steps - 1;
+  const n = Math.min(Math.floor(Math.max(beta, 0) * 100 * steps + EPSILON), top);
+  return `${(n / steps).toFixed(digits)}%`;
+}
+
 export function formatGamma(gamma: number): string {
   return `×${gamma < 100 ? gamma.toFixed(1) : group(String(Math.round(gamma)))}`;
 }
