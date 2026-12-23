@@ -40,7 +40,7 @@ const TUNING = {
   /** A try without any key pressed counts this much: whoever is not playing sees the demo sooner. */
   idleWeight: 2,
   /** Share of the best gain at which the card says to let go. A little above what is accepted. */
-  nowShare: 0.7,
+  nowShare: 0.73,
   /** Seconds a step may take before the crew helps out. */
   stepSeconds: 22,
   /** Turn, rad, for which the card lets the player feel the spin before it asks for the release. */
