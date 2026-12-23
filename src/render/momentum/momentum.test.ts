@@ -48,6 +48,7 @@ import { RingDust } from './ring-dust';
 import { crossing, DESTINATION, firstRing } from './rings';
 import { GasScoop } from './scoop';
 import { barrelRoll, rollSide } from './ship';
+import { Sling, turnRound } from './sling';
 import { SolidRings } from './solid-rings';
 import { bandGeometry, SpinHoops } from './spin-hoops';
 import { legFor, StandIn } from './stand-in';
@@ -1397,6 +1398,82 @@ describe('what the flight says of the way to the next ring', () => {
   });
 });
 
+describe('the beat of "steer"', () => {
+  const beats = (state: 'line' | 'steer' | 'fast') => {
+    const rim = new ApproachRim();
+    rim.set(state);
+    const seen: number[] = [];
+    for (let i = 0; i < 180; i++) {
+      rim.update(2, 1 / 60);
+      if (i >= 60) seen.push(rim.beat);
+    }
+    return seen;
+  };
+
+  it('comes about once a second, and the other two are steady', () => {
+    const seen = beats('steer');
+    expect(Math.max(...seen)).toBeGreaterThan(0.99);
+    expect(Math.min(...seen)).toBeLessThan(0.5);
+    const lows = seen.filter((v, i) => i > 0 && v < seen[i - 1]! && v <= (seen[i + 1] ?? -1));
+    expect(lows).toHaveLength(2);
+    expect(beats('line').every((v) => v === 1)).toBe(true);
+    expect(beats('fast').every((v) => v === 1)).toBe(true);
+  });
+});
+
+describe('the sling', () => {
+  const ctx = {
+    shared: { uTime: { value: 0 } },
+    glsl: (x: string) => x,
+  } as unknown as RenderContext;
+  const pose = createFlightPose();
+  pose.velocity.set(0, 0, -200);
+  const anchor = { x: 120, y: 0, z: 0, pull: 333 };
+  const STILL: momentum.Dir = [0, 0, 0];
+  const run = (sling: Sling, at: typeof anchor | null, seconds: number, gas = STILL) => {
+    for (let i = 0; i < Math.round(seconds * 60); i++)
+      sling.update(pose, at, gas, camera(), 1 / 60);
+  };
+  const shown = (sling: Sling, name: string) =>
+    sling.object.children.filter((c) => c.name === name && c.visible);
+
+  it('shows knot, line and arc while it holds, and only the knot for four seconds after', () => {
+    const sling = new Sling(ctx);
+    run(sling, null, 0.1);
+    expect(sling.object.children.some((c) => c.visible)).toBe(false);
+    run(sling, anchor, 0.5);
+    for (const name of ['sling-knot', 'sling-line', 'sling-arc'])
+      expect(shown(sling, name)).toHaveLength(1);
+    run(sling, null, 3.8);
+    expect(shown(sling, 'sling-line')).toHaveLength(0);
+    expect(shown(sling, 'sling-arc')).toHaveLength(0);
+    expect(shown(sling, 'sling-knot')).toHaveLength(1);
+    run(sling, null, 0.4);
+    expect(shown(sling, 'sling-knot')).toHaveLength(0);
+  });
+
+  it('leaves the knot in the gas, which takes it along, while the next one is thrown', () => {
+    const sling = new Sling(ctx);
+    run(sling, anchor, 0.2);
+    run(sling, null, 1, [0, 0, 50]);
+    const [left] = shown(sling, 'sling-knot');
+    expect(left!.position.z).toBeCloseTo(-50, 6);
+    run(sling, { ...anchor, x: -120 }, 0.2);
+    expect(shown(sling, 'sling-knot').map((k) => k.position.x)).toEqual([120, -120]);
+    sling.clear();
+    expect(shown(sling, 'sling-knot')).toHaveLength(0);
+  });
+
+  it('foretells a turn round the anchor that begins along the travel', () => {
+    const [out, along] = [new Vector3(), new Vector3()];
+    expect(turnRound(new Vector3(120, 0, 0), pose, out, along)).toBe(true);
+    expect(out.toArray()).toEqual([-120, 0, 0]);
+    expect(along.distanceTo(new Vector3(0, 0, -120))).toBeLessThan(1e-9);
+    const still = { ...pose, velocity: new Vector3() };
+    expect(turnRound(new Vector3(120, 0, 0), still, out, along)).toBe(false);
+  });
+});
+
 describe('the seconds to a ring', () => {
   const ring = new Vector3(0, 0, -600);
   const flying = (x: number, y: number, z: number) => {
@@ -1582,6 +1659,14 @@ describe('the keel', () => {
     expect(wake.visible).toBe(true);
     expect(out.x).toBeLessThan(0);
     expect(drawn([0, 300, 0]).out.y).toBeLessThan(0);
+  });
+
+  it('drops its wake within a quarter of a second once the slip is gone', () => {
+    const { keel, wake } = drawn([300, 0, 0]);
+    const pose = createFlightPose();
+    pose.velocity.set(0, 0, -300);
+    for (let i = 0; i < 15; i++) keel.update(pose, STILL, 1, STILL, 1 / 60);
+    expect(wake.visible).toBe(false);
   });
 
   it('is gone when it is folded, and before the model has one', () => {

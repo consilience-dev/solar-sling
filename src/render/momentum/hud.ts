@@ -439,7 +439,7 @@ export class FlightHud {
         widthPx: outline.widthPx,
         normal,
       });
-    this.marker(at, color, camera, share, time, approach?.dashes ?? 0);
+    this.marker(at, color, camera, share * (approach?.beat ?? 1), time, approach?.dashes ?? 0);
     if (lock === DESTINATION)
       this.sign(leg.destination.name.toUpperCase(), SIGN.goal, x, y - ring.radius * 1.3, z);
   }
