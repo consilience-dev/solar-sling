@@ -105,6 +105,8 @@ export interface BalanceConfig {
     flowDelay: number;
     flowSteerLimit: number;
     flowBreakSteer: number;
+    /** Steering above flowBreakSteer must last this long (s, continuous) to end flow; dash ticks never count. */
+    flowBreakGrace: number;
     /** While in flow: multiplier on ration use and on pickup radius. */
     flowHungerMul: number;
     flowPickupMul: number;
@@ -113,6 +115,14 @@ export interface BalanceConfig {
     /** Fuel returned by an ordinary and a clean ring pass. */
     ringFuel: number;
     cleanRingFuel: number;
+    /** Fuel in one small wisp and one big bloom (the leg generator writes these into pickups). */
+    padWispFuel: number;
+    padBloomFuel: number;
+    /** Largest radius of a rogue body (cu). validateLeg rejects bigger ones. */
+    rogueMaxRadius: number;
+    /** Largest |y| of a destination: destYBase + destYTier * tier (cu). */
+    destYBase: number;
+    destYTier: number;
   };
 
   par: {
@@ -241,11 +251,17 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     flowDelay: 1.5,
     flowSteerLimit: 0.15,
     flowBreakSteer: 0.6,
+    flowBreakGrace: 0.2,
     flowHungerMul: 0.9,
     flowPickupMul: 1.5,
     cleanRingFraction: 0.35,
     ringFuel: 1,
     cleanRingFuel: 3,
+    padWispFuel: 2,
+    padBloomFuel: 15,
+    rogueMaxRadius: 120,
+    destYBase: 40,
+    destYTier: 160,
   },
   par: {
     aceFactor: 1.6,

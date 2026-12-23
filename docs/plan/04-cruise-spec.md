@@ -24,7 +24,7 @@ The leg is flown time-lapsed. Ship time and galaxy time for the leg are computed
 
 * `+z` coreward, `+x` east (same as Transit `+x`), `+y` galactic north. The leg runs from `z = 0` to `z = leg.length`.
 * Start at the origin with heading `n = (sin b, 0, cos b)`, `b` = previous exit bearing. The run logic clamps `|b|` to `balance.run.maxExitBearing` and charges a tow if it had to (`07-economy` §3).
-* A destination reached by a map edge of bearing `bⱼ` sits at `x = length · tan(bⱼ)` (clamped to `±lateralSpreadCu`), `y` within ±200 cu, `z = length`. So leaving the last system on exactly an onward bearing needs no steering at all.
+* A destination reached by a map edge of bearing `bⱼ` sits at `x = length · tan(bⱼ)` (clamped to `±lateralSpreadCu`), `y` within `±(destYBase + destYTier · tier)` cu (40 cu on the first legs, up to 200 near the core), `z = length`. So leaving the last system on exactly an onward bearing arrives without any steering (the capture radius is larger than the height offset), but the approach rings sit on the true line to the destination, so a good entry needs the pilot to climb or dive: the third dimension is where the flying skill goes. The untouched path `x = z · tan(bⱼ), y = 0` is called the **level line**; the straight line from the origin to the destination is the **true line**.
 
 ## 3. One tick (`step`), in this exact order
 
@@ -36,7 +36,7 @@ If `outcome` is set, return.
 3a. **Dodge and flow.** Reduce `dodgeCooldown`, `dodgeTimer`, `ramTimer` by `DT` (floor 0).
    * Dodge edge (`dodge ∧ ¬dodgeWasDown`) with `dodgeCooldown = 0` and stick magnitude `m ≥ 0.3`: dash direction `d̂ = normalize(yaw · right + pitch · up)` stored in `dodgeX/Y/Z`; `dodgeTimer = dodgeSeconds`; `dodgeCooldown = dodgeCooldown` (balance); `ramTimer = dodgeRamSeconds`; emit `dodge`.
    * While `dodgeTimer > 0`: `pos += d̂ · (dodgeDistance / dodgeSeconds) · DT`. The heading does not change and no fuel is used.
-   * Flow: if `m ≤ flowSteerLimit` then `flowTimer += DT`; if `m ≥ flowBreakSteer` or the ship took damage on the previous tick, then (emit `flowEnd {seconds}` if `flowActive`) `flowTimer = 0`. In between, the timer holds. `flowActive = flowTimer ≥ flowDelay`; emit `flowStart` when it becomes true; track `bestFlow`.
+   * Flow: if `m ≤ flowSteerLimit` then `flowTimer += DT`; if `m ≥ flowBreakSteer` has held for more than `flowBreakGrace` seconds without a break (ticks during a dash never count, and a dash resets this count), or the ship took damage on the previous tick, then (emit `flowEnd {seconds}` if `flowActive`) `flowTimer = 0`. In between, the timer holds. `flowActive = flowTimer ≥ flowDelay`; emit `flowStart` when it becomes true; track `bestFlow`.
    * **Reset rule**: whenever a ring is passed, a flyby is granted or debris is smashed, set `dodgeCooldown = 0` and emit `dodgeReset`.
 4. **Move.** `v = C_CU · (speedFloor + (1 − speedFloor) · tanh w)`; `pos += n · v · DT`. Remember the previous position for crossing tests.
 5. **Clocks and hunger.** Path length this tick in light-years: `dLy = v · DT · leg.legLy / leg.length`. `shipYears += dLy / sinh w`; `galaxyYears += dLy / tanh w`. `r = (dLy / sinh w) / leg.tauStarYears · stats.hungerMul` (times `flowHungerMul` while `flowActive`); `res.snacks −= r`; `rationsUsed += r`. Emit `snacksLow` when crossing the low threshold. If `res.snacks ≤ 0`: outcome `starved`, emit `death`.
@@ -60,16 +60,17 @@ If `outcome` is set, return.
 
 * Zones by `z / length`: 0–0.15 departure (empty apart from scenery), 0.15–0.70 mid-field, 0.70–1.0 approach.
 * Rings: `ringCount` rings per destination at `z/length = 0.72, 0.79, 0.86, 0.92, 0.97`, centred on the straight line from the origin to the destination, each displaced sideways by up to `0.8 · ringRadius · tier` along a smooth S-curve so they need gentle steering.
-* **Clean line guarantee**: for every destination the straight line from the origin to it has no damaging hazard within 40 cu (tier ≤ 0.5) and needs at most one dodge of ≤ 60 cu otherwise. A zero-skill pilot who leaves on the right bearing arrives unharmed.
+* **Clean line guarantee**: for every destination, both the true line and the level line (§2) have no damaging hazard within 40 cu (tier ≤ 0.5); above that tier the true line may need at most one dodge of ≤ 60 cu, and the level line stays clear. A zero-skill pilot who leaves on the right bearing arrives unharmed. `validateLeg` checks both lines.
+* Rogue bodies have radius 30 to `rogueMaxRadius` (120 cu) and cost at most 2 hull per contact episode.
 * Mid-field density by tier and region: 6–14 hazards, 0–2 rogue bodies with flyby rings placed 80–200 cu off a clean line so the dive is a choice.
-* **Pads**: fuel comes as small wisps (+3) in chains of 4–7 spaced about 120 cu apart along each clean line and its gentle variations, and 2–4 big blooms (+25) per leg placed 150–350 cu off the lines, often behind a hazard or beside a flyby, at about one dodge or one short turn away. A few snack pods (+0.15 rations) and scrap sit one dodge (60–80 cu) off a pad chain. Debris clusters of 3–5 pieces are spaced one dodge apart so a chain of demolitions is possible. Total fuel on offer per leg is about 45, of which a clean straight line collects about 15.
+* **Pads**: fuel comes as small wisps (`padWispFuel`, +2) in chains of 4–7 spaced about 120 cu apart, and 2–3 big blooms (`padBloomFuel`, +15) per leg. One chain lies along each destination's true line in the mid-field (so it needs a little climbing or diving to collect in full), and one or two more link the lines so that changing destination is rewarded. Blooms sit 150–350 cu off the lines, often behind a hazard or beside a flyby, at about one dodge or one short turn away. A few snack pods (+0.15 rations) and scrap sit one dodge (60–80 cu) off a pad chain. Debris clusters of 3–5 pieces are spaced one dodge apart so a chain of demolitions is possible. Budget per leg: about 70 fuel on offer in total; the level line collects none, a pilot who follows one true line about 10, a good route 30 to 40. The balance item tunes the two amounts.
 * Scenery (`backdrop.nebulae`): 3–7 nebulae per leg placed off-axis by at least their radius × 1.2 unless they are also hazards; kinds and palettes by region (emission in arms, dark clouds in the Scutum and Norma legs, remnants near the bulge).
 * Galactic-centre legs (CMZ, nuclear cluster): `starDensity` → 1, more debris, shorter physical length.
 
 ## 6. Invariants (required tests in C1)
 
 1. `|n| = 1` to 1e-12 and `n.z ≥ 0.2` always.
-2. Zero input on a matching bearing arrives with `missDistance < 1 cu`, not towed, no damage, on generated-fixture legs.
+2. Zero input on a matching bearing arrives not towed and with no damage on generated-fixture legs, with `missDistance ≤ |y_dest| + 1 cu` (so under 1 cu when the destination is level).
 3. `shipYears = legLy / sinh w` and `galaxyYears = legLy / tanh w` to 1e-6 relative for a straight, constant-`w` leg.
 4. Rations used on that leg at par rapidity equal `legLy / sinh(w) / tauStarYears` to 1e-6.
 5. Each hazard kind hits exactly once in a hand-built fixture and misses by one ship radius in its twin.
@@ -78,7 +79,7 @@ If `outcome` is set, return.
 8. Fuel never goes negative; with zero fuel the heading cannot change.
 9. Determinism hash test, `clone`/`copyInto` test, and ≥ 300,000 ticks/s with 40 hazards and 40 pickups.
 10. Dodge: covers exactly `dodgeDistance` sideways in `dodgeSeconds`, leaves the heading and fuel unchanged, obeys the cooldown, and is ignored below stick magnitude 0.3. The reset rule fires on ring pass, flyby and demolition. Demolition only inside the ram window.
-11. Flow: starts after `flowDelay` of clean flying, holds between the two steer thresholds, ends on heavy steering or damage, is entered at once by a clean ring, is not broken by a dodge, and scales rations and pickup radius while active.
+11. Flow: starts after `flowDelay` of clean flying, holds between the two steer thresholds, ends on heavy steering held longer than `flowBreakGrace` or on damage, (`flowEnd.seconds` and `bestFlow` count from the moment flow became active, not the build-up), is entered at once by a clean ring, is not broken by a dodge, and scales rations and pickup radius while active.
 
 ## 7. Feel notes for the view and the app (C2, X1)
 

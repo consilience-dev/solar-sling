@@ -116,6 +116,11 @@ If `aceMargin < lifelineMargin` after considering every candidate of the next la
 * a high-boost system suited to the region (a tight binary, a pulsar, a binary black hole) with `boostFactor` raised just enough, or
 * when speed alone cannot fix it before the next leg, a snack kiosk that hands out emergency rations.
 
+Two more rules close the gap between "a safe route existed" and "the crew took another one" (found by the G1 builder's simulation):
+
+* **The house doggy bag.** On docking at any kiosk (`outpost`), if the crew holds less than `hungerMul · legCost(cheapest onward leg at the current speed) + lifelineMargin`, the kiosk tops them up to that amount for free. The top-up may exceed the ration capacity; the excess is simply not refilled once eaten. No customer of the A★ chain leaves to starve.
+* **Doomed routes are closed.** For each candidate `c` of the next layer the run logic runs a one-stop ace lookahead: arrive at `c` (pay the leg at the current speed), gain the ace amount there, collect par snack income (and the doggy bag if `c` is a kiosk), then pay the cheapest onward leg. If the ace would be below zero at any point, `c` is **closed**: the map shows it crossed out with Moxa's note ("even a perfect sling there leaves us starving"), and it cannot be chosen. The lifeline rule guarantees that at least one candidate is open, kiosks are always open, and the finale is always open.
+
 The base map for a seed is the same for everyone; lifelines appear only for a player who needs one, and are marked on the map. Together with §5 this gives the guarantee, by induction over the layers: **at every system entry there is a sequence of inputs that wins the run from there.** Hull is covered because ace and pass-through plans take no damage; fuel because tows replace it.
 
 The guarantee is tested, not assumed (item B2):

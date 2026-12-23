@@ -26,4 +26,4 @@ export const LY_PER_PC = 3.26156;
 /** Distance from the start region to Sgr A* (the Sun's galactocentric distance, ~8.2 kpc). */
 export const START_RADIUS_LY = 26700;
 
-export const CONTRACTS_VERSION = 2;
+export const CONTRACTS_VERSION = 3;

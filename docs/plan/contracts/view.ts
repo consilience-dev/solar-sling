@@ -163,4 +163,6 @@ export interface UiData {
   offer: UpgradeOffer | null;
   /** Spec of the system about to be entered (revealed fully only when entryQuality allows). */
   nextSystem: SystemSpec | null;
+  /** Next-layer nodes the navigator refuses because even perfect flying starves on the leg after them (07-economy §6, rule 3). Optional (absent = none). */
+  closedNodes?: number[];
 }
