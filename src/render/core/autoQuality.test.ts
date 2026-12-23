@@ -47,8 +47,21 @@ describe('AutoQuality', () => {
   it('returns to full quality when lowering it did not help', () => {
     const auto = chosen();
     // A power saver caps the browser at 30 frames per second.
-    expect(play(auto, 20, () => 5, { vsyncMs: 33.3 })).toEqual(['high', 'medium', 'low', 'high']);
+    const capped = { vsyncMs: 33.3 };
+    // The first try only touches the resolution, the second goes all the way, then it rests for ten minutes.
+    expect(play(auto, 20, () => 5, capped)).toEqual(['high']);
     expect(auto.scale).toBe(1);
+    expect(play(auto, 40, () => 5, capped)).toEqual(['high', 'medium', 'low', 'high']);
+    expect(play(auto, 500, () => 5, capped)).toEqual(['high']);
+    expect(auto.scale).toBe(1);
+  });
+  it('still drops tiers when a first try at the resolution was hidden by vsync', () => {
+    const auto = chosen();
+    // 32 ms of work needs half the frames: only a lower tier gets under 16.6 ms.
+    const cost = (a: AutoQuality) => (a.tier === 'high' ? 14 + 18 * a.scale ** 2 : 12);
+    const vsync = (a: AutoQuality) => 16.6 * Math.ceil(cost(a) / 16.6);
+    play(auto, 60, vsync);
+    expect(auto.tier).toBe('medium');
   });
   it('comes back once the GPU has room again, and waits longer each time', () => {
     const auto = chosen();
