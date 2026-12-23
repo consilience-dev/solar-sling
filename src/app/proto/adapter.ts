@@ -76,6 +76,20 @@ export const ringWorth = (leg: Readonly<momentum.FlightLeg>): number =>
   leg.gates.length > 3 ? RING_W.many : RING_W.few;
 const RING_W = { few: 0.15, many: 0.08 };
 
+/** Rings taken: those that the course asks for, how many it asks for, and those that are extra. */
+export function ringsOf({ leg, gateTaken }: Readonly<Flight>): {
+  gates: number;
+  gatesOf: number;
+  bonus: number;
+} {
+  const out = { gates: 0, gatesOf: 0, bonus: 0 };
+  leg.gates.forEach(({ isBonus }, i) => {
+    if (!isBonus) out.gatesOf += 1;
+    if (gateTaken[i]) out[isBonus ? 'bonus' : 'gates'] += 1;
+  });
+  return out;
+}
+
 /** The ship is where a current carries it back in. */
 export function isPastEdge({ x, y, z, leg, tuning }: Readonly<Flight>): boolean {
   const { bounds } = leg;

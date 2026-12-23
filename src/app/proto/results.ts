@@ -13,6 +13,7 @@ export interface FlightReport {
   hullOf: number;
   gates: number;
   gatesOf: number;
+  bonus: number;
   /** Rings taken after the ship had left them behind. */
   goneBackFor: number;
   fuelBurned: number;
@@ -29,6 +30,8 @@ export interface FlightReport {
   gateResets: number;
   distanceResets: number;
   nearMisses: number;
+  skims: number;
+  stabiliser: boolean;
   /** How often the page pointed out the dodge. */
   hints: number;
   /** Speeds as shares of light speed. */
@@ -87,6 +90,13 @@ const missText = (misses: readonly Miss[]): string =>
     ? 'no ring flown past'
     : `flew past ${misses.map(({ ring, camera }) => `ring ${ring} (${camera} camera)`).join(', ')}`;
 
+/** Why this time is not kept as a best, or nothing. */
+export function uncounted(r: Pick<FlightReport, 'isPractice' | 'stabiliser'>): string {
+  if (r.isPractice) return 'Practice: the settings changed on the way, so the time does not count.';
+  if (r.stabiliser) return 'The stabiliser was on, so the time does not count as a best.';
+  return '';
+}
+
 /** One line a player can copy and paste. Everything in it is a count or a time, nothing about the person. */
 export function reportLine(r: Readonly<FlightReport>): string {
   const sliders = Object.entries(r.sliders)
@@ -94,14 +104,14 @@ export function reportLine(r: Readonly<FlightReport>): string {
     .join(', ');
   return [
     `Momentum prototype, course ${r.seed}${r.isPractice ? ', practice' : ''}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s, par ${one(r.par)} s`,
-    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, rings ${r.gates}/${r.gatesOf}, gone back for ${r.goneBackFor}, longest chain ${r.longestChain}`,
+    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, rings ${r.gates}/${r.gatesOf}${r.bonus ? ` +${r.bonus}` : ''}, gone back for ${r.goneBackFor}, longest chain ${r.longestChain}`,
     `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
     `dodges ${r.dodges}, stalls ${r.stalls}, drift removed ${r.driftRemoved.toFixed(0)}`,
     `dodge back by belly skim ${r.flipResets}, gate ${r.gateResets}, distance ${r.distanceResets}, ` +
-      `near misses ${r.nearMisses}, hints ${r.hints}`,
+      `skims ${r.skims}, near misses ${r.nearMisses}, hints ${r.hints}`,
     `${pointingText(r.pointing)}, ${r.camera} camera, ${missText(r.misses)}`,
-    `${r.device === 'pad' ? 'controller' : 'keys'}, ${r.turning === 'classic' ? 'Rocket League' : 'quick'} turning`,
+    `${r.device === 'pad' ? 'controller' : 'keys'}, ${r.turning === 'classic' ? 'Rocket League' : 'quick'} turning, stabiliser ${r.stabiliser ? 'on' : 'off'}`,
     `frames ${one(r.frameMean)} ms mean, ${r.frameWorst.toFixed(0)} ms worst, ${r.picture} picture`,
     sliders,
   ].join(' · ');

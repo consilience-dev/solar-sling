@@ -20,6 +20,7 @@ import {
   isFreeFlight,
   isPastEdge,
   keepFresh,
+  ringsOf,
   ringWorth,
   spentOf,
   toModel,
@@ -29,7 +30,7 @@ import { COMMANDS, type Command, SHAKES } from './commands';
 import { Hud } from './hud';
 import { GATE, RingLock } from './lock';
 import { openRealView } from './real-view';
-import type { FlightReport } from './results';
+import { type FlightReport, uncounted } from './results';
 import { SketchView } from './sketch-view';
 import { Sound } from './sound';
 import {
@@ -462,8 +463,7 @@ class Page {
         speed: share(s.w),
         hull: s.hull,
         hullOf: HULL,
-        gates: s.gates,
-        gatesOf: s.leg.gates.length,
+        ...ringsOf(s),
         engine: this.settings.engine,
         ownSpeed: Math.hypot(s.vx, s.vy, s.vz),
         seconds: s.seconds,
@@ -494,8 +494,7 @@ class Page {
       hits: s.hits,
       hull: s.hull,
       hullOf: HULL,
-      gates: s.gates,
-      gatesOf: s.leg.gates.length,
+      ...ringsOf(s),
       goneBackFor: this.lock.goneBackFor,
       longestChain: s.longestChain,
       ...spentOf(s),
@@ -505,7 +504,9 @@ class Page {
       flipResets: s.flipResets,
       gateResets: s.gateResets,
       distanceResets: s.distanceResets,
+      skims: s.skims,
       nearMisses: s.nearMisses,
+      stabiliser: this.settings.stabiliser,
       hints: this.coach.shown,
       entrySpeed: share(s.entryW),
       endSpeed: share(s.w),
@@ -527,11 +528,12 @@ class Page {
     this.flying = false;
     this.controls.release();
     const s = this.flight;
+    const report = this.report();
     const before = this.best.get(this.seed);
-    if (s.outcome === 'arrived' && !s.towed && !this.isPractice) {
+    if (s.outcome === 'arrived' && !s.towed && !uncounted(report)) {
       this.best.set(this.seed, Math.min(before ?? s.seconds, s.seconds));
     }
-    this.hud.showResults(this.report(), momentum.flightStars(s), before);
+    this.hud.showResults(report, momentum.flightStars(s), before);
   }
 
   /** Hands the ship to a test pilot, or back to the keys. */
