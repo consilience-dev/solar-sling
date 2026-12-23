@@ -236,6 +236,14 @@ function drift(s: Vec2, p: Vec2, dt: number): void {
   s.y += k * p.y;
 }
 
+/** Keeps a proper velocity at `slowest` or more. */
+function keepAbove(p: Vec2, slowest: number): void {
+  const now = hypot(p.x, p.y);
+  if (now === 0 || now >= slowest) return;
+  p.x *= slowest / now;
+  p.y *= slowest / now;
+}
+
 /** Distances from the field's body between which it acts on a ship. */
 function fieldBand(f: FieldSpec): { lo: number; hi: number } {
   if (f.kind === 'drag') return { lo: f.inner, hi: f.outer };
@@ -262,6 +270,7 @@ export function laneIsClear(
   const bands = spec.hazards.map((h) => hazardBand(h));
   const fieldBands = spec.fields.map((f) => fieldBand(f));
   const slowest = sinh(minW);
+  const shoved = new Set<number>();
   const at = still();
   let stride = TUNING.laneStep;
   let heat = 0;
@@ -272,11 +281,7 @@ export function laneIsClear(
     drift(s, p, dt / 2);
     if (spec.fields.length > 0) {
       for (const f of spec.fields) applyField(spec, f, s, p, t + dt / 2, dt);
-      const now = hypot(p.x, p.y);
-      if (now > 0 && now < slowest) {
-        p.x *= slowest / now;
-        p.y *= slowest / now;
-      }
+      keepAbove(p, slowest);
     }
     drift(s, p, dt / 2);
     t += dt;
@@ -326,6 +331,14 @@ export function laneIsClear(
       if (outside > 0) continue;
       if (hazardHits(spec, h, s.x, s.y, t)) return false;
       heat += hazardHeat(spec, h, s.x, s.y, t) * dt;
+      if (h.kind !== 'shell' || shoved.has(i) || away === 0) continue;
+      const front = h.speed * (t - h.t0);
+      if (front <= 0 || front >= h.maxRadius || Math.abs(away - front) > h.thickness / 2) continue;
+      // Each front pushes once, as in the sim, and bends the rest of the path.
+      shoved.add(i);
+      p.x += (h.kick * (s.x - at.x)) / away;
+      p.y += (h.kick * (s.y - at.y)) / away;
+      keepAbove(p, slowest);
     }
     if (heat >= 1) return false;
     stride = Math.max(TUNING.laneStep, room);

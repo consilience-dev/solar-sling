@@ -55,6 +55,24 @@ describe('the lane that checks.ts calls safe', () => {
   });
 });
 
+describe('laneIsClear with shells', () => {
+  it(
+    'knows that a front shoves the ship off its line',
+    () => {
+      for (let seed = 0; seed < 40; seed++) {
+        const node = sampleNode('supernovaRemnant', seed, (seed % 4) / 3);
+        const spec = { ...generateSystem(node, SAMPLE_CONTEXT), pickups: [] };
+        const p = sampleParams(node);
+        const lane = passThroughLane(spec, p);
+        for (const w of entryRapidities(p)) {
+          expect(fly(spec, lane, w, () => false).damageTaken, `seed ${seed}, w ${w}`).toBe(0);
+        }
+      }
+    },
+    FLIGHTS_TIMEOUT_MS,
+  );
+});
+
 describe('laneIsClear in force fields', () => {
   it(
     'follows a path bent by wind closely enough to never call a hit safe',
