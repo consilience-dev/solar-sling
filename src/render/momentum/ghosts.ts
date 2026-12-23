@@ -249,8 +249,16 @@ export class GhostShips {
     this.marks.length = 0;
   }
 
-  /** `pilot` is where the pilot's own ship is drawn. A ghost keeps its place in the list while it flies. */
-  update(ships: readonly GhostShip[], pilot: Vector3, camera: PerspectiveCamera, dt: number): void {
+  /**
+   * `pilot` is where the pilot's own ship is drawn. A ghost keeps its place in the list while it flies, and null
+   * is a place that nobody has now.
+   */
+  update(
+    ships: readonly (GhostShip | null)[],
+    pilot: Vector3,
+    camera: PerspectiveCamera,
+    dt: number,
+  ): void {
     const { seen, clear, eye, at, trails, spots, labels, bodies, tint } = this;
     const count = Math.min(TUNING.most, ships.length);
     eye.setFromMatrixPosition(camera.matrixWorld);
