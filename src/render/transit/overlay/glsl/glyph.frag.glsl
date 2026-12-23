@@ -80,6 +80,7 @@ void main() {
   if (kind == 0) {
     d = length(vPx) - unit;
     solid = clamp(0.5 - d, 0.0, 1.0);
+    ink = 0.55 * clamp(1.5 - d, 0.0, 1.0);
   } else if (kind <= 6) {
     float disc = length(vPx) - unit;
     d = icon(kind, vPx / (0.66 * unit)) * 0.66 * unit;
@@ -139,9 +140,9 @@ void main() {
     float field = texture(uDigits, vec2((uv.x + param) / GLYPH_COUNT, uv.y)).r;
     // The field spans 8 of 44 texels of the glyph height.
     d = (1.0 - field) * 8.0 / 44.0 * 2.0 * unit;
-    float stroke = max(0.085 * unit, 0.8);
+    float stroke = max(0.115 * unit, 0.9);
     solid = clamp(0.5 + stroke - d, 0.0, 1.0);
-    ink = 0.75 * clamp(1.0 - (d - stroke) / (0.12 * unit + 1.0), 0.0, 1.0);
+    ink = 0.85 * (1.0 - smoothstep(0.1 * unit, 0.4 * unit + 1.0, d - stroke));
     d = 1e3;
   } else {
     float r = length(vPx) / unit;

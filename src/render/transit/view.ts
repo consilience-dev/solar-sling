@@ -1,17 +1,20 @@
 import { Scene, Vector3 } from 'three';
 import type { FrameInfo, GameEvent, ReleasePreview, SystemSpec, TransitState } from '@/contracts';
-import { C_SU } from '@/contracts';
-import { roughStarColor } from '../bodies/placeholder';
-import { createBodyView } from '../bodies/registry';
+import { C_SU, SHIP_RADIUS_SU } from '@/contracts';
+
+import { createPlanetView } from '../bodies/planet';
+import { createBodyView, registerBodyView } from '../bodies/registry';
+import { createStarView, starTint } from '../bodies/star';
 import { PALETTES } from '../core/palettes';
 import type { BodyView, BodyViewFrame, LightInfo } from '../core/types';
 import type { TransitSceneView, ViewHost } from '../core/views';
 import { createShip, type ShipView, type ShipVisualState } from '../ship';
+import { type Backdrop, createBackdrop } from './backdrop';
 import { type CameraFollow, TransitCamera } from './camera';
 import { TransitEffects } from './effects';
 import { createTransitLayers, LAYER_Z, type TransitLayer } from './layers';
 import { TransitMarks } from './marks';
-import { type Backdrop, createStageBackdrop } from './parts';
+import { createShipShade } from './shipShade';
 import { StageFrame } from './stage';
 
 const TUNING = {
@@ -21,7 +24,17 @@ const TUNING = {
   /** Distant starlight from the coreward side, so planets of a dark system still show their shape. */
   starlight: { x: 0, y: 4000, z: 1500, tempK: 7500, intensity: 0.45 },
   defaultHeightPx: 1080,
+  /** The saucer is drawn at least this wide on a 1080 line screen. Its collision size stays the same. */
+  shipMinPx: 42,
+  /** Radius of the dark pool under the ship, in drawn ship widths. */
+  shadeSize: 1.5,
+  /** Slightly under neutral, so the painted sky stays behind the gameplay marks. */
+  exposure: 0.8,
+  shipWidthSu: 2 * SHIP_RADIUS_SU,
 };
+
+registerBodyView('star', createStarView);
+registerBodyView('planet', createPlanetView);
 
 interface Stage {
   spec: SystemSpec;
@@ -59,7 +72,7 @@ function collectLights(spec: SystemSpec): Pick<Stage, 'lights' | 'lightBodies'> 
     lightBodies: found.map((l) => l.id),
     lights: found.map(({ tempK, intensity, radius }) => ({
       position: new Vector3(x, y, z),
-      color: roughStarColor(tempK),
+      color: starTint(tempK),
       intensity,
       radius,
     })),
@@ -71,7 +84,11 @@ export function createTransitView(host: ViewHost): TransitSceneView {
   const scene = new Scene();
   const rig = new TransitCamera(C_SU);
   const marks = new TransitMarks(ctx.shared.uTime);
-  scene.add(marks.object);
+  const shade = createShipShade();
+  shade.position.z = LAYER_Z.shade;
+  shade.visible = false;
+  scene.add(marks.object, shade);
+  host.post.exposure = TUNING.exposure;
   let stage: Stage | null = null;
   let heightPx = TUNING.defaultHeightPx;
   rig.resize(host.aspect);
@@ -137,12 +154,19 @@ export function createTransitView(host: ViewHost): TransitSceneView {
     }
     rig.update(follow, info.dt, info.time, ctx.quality.shake);
     f.setView(rig.viewHeight, heightPx);
+    f.setCentre(rig.camera.position.x, rig.camera.position.y, rig.camera.right / rig.camera.top);
   };
 
   const drawShip = ({ frame: f, ship, effects }: Stage, curr: TransitState) => {
     ship.object.position.set(f.ship.x, f.ship.y, LAYER_Z.ship);
     ship.object.visible = curr.outcome !== 'destroyed' && curr.outcome !== 'swallowed';
     heading.set(f.heading.x, f.heading.y, 0);
+    const scale = Math.max(1, f.px(TUNING.shipMinPx) / TUNING.shipWidthSu);
+    shipState.scale = scale;
+    f.shipRadius = (scale * TUNING.shipWidthSu) / 2;
+    shade.position.set(f.ship.x, f.ship.y, LAYER_Z.shade);
+    shade.scale.setScalar(scale * TUNING.shipWidthSu * TUNING.shadeSize);
+    shade.visible = ship.object.visible;
     shipState.beta = f.beta;
     shipState.w = f.w;
     shipState.steer = f.steer;
@@ -165,7 +189,7 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       unload();
       host.post.lift.copy(PALETTES[spec.backdrop.palette][0]!);
       const bodies = spec.bodies.map((b) => createBodyView(b, ctx));
-      const backdrop = createStageBackdrop(spec.backdrop, ctx);
+      const backdrop = createBackdrop(spec.backdrop, ctx);
       const ship = createShip(ctx);
       const layers = createTransitLayers(spec, ctx);
       const { lights, lightBodies } = collectLights(spec);
@@ -233,6 +257,8 @@ export function createTransitView(host: ViewHost): TransitSceneView {
     dispose() {
       unload();
       marks.dispose();
+      shade.geometry.dispose();
+      shade.material.dispose();
     },
   };
 }

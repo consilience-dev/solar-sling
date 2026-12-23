@@ -13,6 +13,7 @@ import {
   OneFactor,
   OneMinusSrcAlphaFactor,
   ShaderMaterial,
+  type Vector3,
 } from 'three';
 import { OVERLAY_LAYER } from '../../core/overlay';
 
@@ -22,6 +23,10 @@ export interface OverlayUniforms {
   /** System units covered by one screen pixel. */
   uSuPerPx: IUniform<number>;
   uTime: IUniform<number>;
+  /** Ship position and drawn radius. Lines fade out here, so nothing is drawn across the saucer. */
+  uShip: IUniform<Vector3>;
+  /** Position and radius of every body, for orbit lines to pass behind. */
+  uBodies: IUniform<Vector3[]>;
 }
 
 const FLOATS = 4;
@@ -66,6 +71,7 @@ export class MarkBatch {
       name: `transit-${name}`,
       glslVersion: GLSL3,
       uniforms,
+      defines: { MAX_BODIES: uniforms.uBodies.value.length },
       vertexShader,
       fragmentShader,
       side: DoubleSide, // strips run either way round

@@ -1,4 +1,4 @@
-import { Color, Group, type IUniform } from 'three';
+import { Color, Group, type IUniform, Vector3 } from 'three';
 import type { ReleasePreview, ResourceKind, TransitState } from '@/contracts';
 import { clamp, lerp, smoothstep } from '@/core/dmath';
 import { GAME_COLORS } from '../core/palettes';
@@ -14,7 +14,10 @@ import { releaseGrade, type SwingWindow, swingWindow } from './swing';
 const TAU = 2 * Math.PI;
 
 const TUNING = {
+  /** Orbit lines pass behind this many bodies. */
+  maxBodies: 16,
   line: 2.2,
+  locator: { radius: 1.75, half: 0.62, width: 3, alpha: 0.95 },
   /** Marks without a gameplay colour of their own. */
   chart: '#a9b8ff',
   gate: '#ffe9b8',
@@ -24,16 +27,16 @@ const TUNING = {
     clear: 1.25,
     chevrons: 3,
     chevronGap: 46,
-    chevronSize: 5.5,
-    chevronAlpha: 0.6,
+    chevronSize: 7.5,
+    chevronAlpha: 0.75,
   },
   /** Bodies moving within this angle of coreward are good to leave from. */
   corewardCos: 0.5,
   corewardMinBeta: 0.01,
-  corewardSize: 9,
+  corewardSize: 12,
   ring: {
-    idle: 0.34,
-    near: 0.62,
+    idle: 0.58,
+    near: 0.78,
     inRange: 0.9,
     /** Distance from the ring, in ring radii, where it starts to brighten. */
     approach: 1.6,
@@ -43,12 +46,12 @@ const TUNING = {
     pulseRate: 7,
   },
   core: { idle: 0.16, near: 0.5 },
-  scoop: { idle: 0.6, active: 1.2 },
-  tether: { width: 22, shipGap: 1.1 },
-  arrow: { length: 118, half: 13, start: 20, number: 30, numberGap: 30 },
+  scoop: { idle: 0.5, active: 1 },
+  tether: { width: 22, shipGap: 0.95 },
+  arrow: { length: 118, half: 13, start: 1.9, number: 34, numberGap: 32 },
   best: { size: 9, width: 6 },
   heat: { gap: 14, width: 4, warnAt: 0.6 },
-  path: { near: 4.2, far: 1.8, fade: 0.9 },
+  path: { near: 5.2, far: 2.6, fade: 1, clear: 1.9 },
   pickup: { halfSu: 1.5, minPx: 15, bob: 0.22, bobRate: 2.4 },
   dock: { spacing: 7 },
   rim: { depth: 26, alpha: 0.5 },
@@ -77,6 +80,13 @@ export function gradeColor(grade: number, out: Color): Color {
     .lerp(g < 0 ? GAME_COLORS.loss : GAME_COLORS.gain, Math.sqrt(Math.abs(g)));
 }
 
+/** Two decimals, and no sign on a gain too small to show. */
+export function formatGain(dw: number): string {
+  const size = Math.abs(dw).toFixed(2);
+  if (Number(size) === 0) return size;
+  return `${dw < 0 ? '-' : '+'}${size}`;
+}
+
 /** The gameplay language of the slingshot stage: three draw calls, rebuilt every frame. */
 export class TransitMarks {
   readonly object = new Group();
@@ -89,7 +99,13 @@ export class TransitMarks {
   private readonly window: SwingWindow = { best: 0, half: 0 };
 
   constructor(time: IUniform<number>) {
-    this.uniforms = { uTime: time, uSuPerPx: { value: 0.1 }, uDigits: { value: this.digits } };
+    this.uniforms = {
+      uTime: time,
+      uSuPerPx: { value: 0.1 },
+      uDigits: { value: this.digits },
+      uShip: { value: new Vector3(0, 0, 1) },
+      uBodies: { value: Array.from({ length: TUNING.maxBodies }, () => new Vector3()) },
+    };
     this.orbits = new OrbitBatch(this.uniforms, 10);
     this.rings = new RingBatch(this.uniforms, 11);
     this.glyphs = new GlyphBatch(this.uniforms, 12);
@@ -100,6 +116,12 @@ export class TransitMarks {
   /** Effects may push more marks between `begin` and `end`. */
   begin(f: StageFrame): void {
     this.uniforms.uSuPerPx.value = f.suPerPx;
+    this.uniforms.uShip.value.set(f.ship.x, f.ship.y, f.shipRadius);
+    this.uniforms.uBodies.value.forEach((v, i) => {
+      const b = f.bodies[i];
+      if (b) v.set(b.x, b.y, b.radius);
+      else v.set(0, 0, 0);
+    });
     for (const b of [this.orbits, this.rings, this.glyphs]) b.begin();
   }
   end(): void {
@@ -123,6 +145,24 @@ export class TransitMarks {
     const grade = f.tethered && preview ? releaseGrade(preview, s.tWIn) : 0;
     this.drawPath(f, path, pathCount, f.tethered ? grade : null);
     if (f.tethered) this.drawTether(f, s, preview, grade);
+    this.drawLocator(f);
+  }
+
+  /** Two white brackets beside the ship, so the eye finds it on any sky and in any crowd of marks. */
+  private drawLocator(f: StageFrame): void {
+    const T = TUNING.locator;
+    const r = f.shipRadius * T.radius;
+    const ahead = Math.atan2(f.heading.y, f.heading.x);
+    for (const side of [-Math.PI / 2, Math.PI / 2]) {
+      this.rings.ring(RingKind.Line, f.ship.x, f.ship.y, r, r, {
+        color: GAME_COLORS.tetherCore,
+        alpha: T.alpha,
+        width: this.width(T.width, f),
+        start: ahead + side - T.half,
+        sweep: 2 * T.half,
+        glow: 0.4,
+      });
+    }
   }
 
   private width(px: number, f: StageFrame): number {
@@ -360,14 +400,16 @@ export class TransitMarks {
   private drawPath(f: StageFrame, path: Float32Array, count: number, grade: number | null): void {
     const T = TUNING.path;
     const color =
-      grade === null ? this.color.copy(GAME_COLORS.tetherCore) : gradeColor(grade, this.color);
+      grade === null
+        ? this.color.copy(GAME_COLORS.tetherCore).lerp(GAME_COLORS.anchor, 0.3)
+        : gradeColor(grade, this.color);
     for (let i = 0; i < count; i++) {
       const u = i / Math.max(count, 1);
       const half = f.px(lerp(T.near, T.far, u));
       const alpha = T.fade * (1 - u) ** 1.3;
       const x = path[i * 2]!;
       const y = path[i * 2 + 1]!;
-      if (Math.hypot(x - f.ship.x, y - f.ship.y) < 2) continue;
+      if (Math.hypot(x - f.ship.x, y - f.ship.y) < T.clear * f.shipRadius) continue;
       this.glyphs.glyph(Glyph.Dot, x, y, half, half, 0, color, alpha, 0, 0.25);
     }
   }
@@ -384,7 +426,7 @@ export class TransitMarks {
     const dx = at.x - ship.x;
     const dy = at.y - ship.y;
     const d = Math.max(Math.hypot(dx, dy), 1e-6);
-    const from = TUNING.tether.shipGap;
+    const from = TUNING.tether.shipGap * f.shipRadius;
     const to = Math.max(d - at.radius * 0.96, from + 0.1);
     const mid = (from + to) / 2 / d;
     const tension = clamp(0.35 + 0.65 * Math.abs(grade), 0, 1);
@@ -447,7 +489,7 @@ export class TransitMarks {
 
     if (!preview) return;
     const T = TUNING.arrow;
-    const start = Math.max(f.px(T.start), 1.6);
+    const start = f.shipRadius * T.start;
     const half = f.px(T.length) / 2;
     const color = gradeColor(grade, this.color);
     const cx = ship.x + heading.x * (start + half);
@@ -456,11 +498,17 @@ export class TransitMarks {
     const kind = grade < 0 ? Glyph.BrokenArrow : Glyph.Arrow;
     this.glyphs.glyph(kind, cx, cy, half, f.px(T.half), turn, color, 1, 0, 0.35, 1.25);
     const reach = start + 2 * half + f.px(T.numberGap);
-    const text = `${preview.dw < 0 ? '-' : '+'}${Math.abs(preview.dw).toFixed(2)}`;
+    const text = formatGain(preview.dw);
+    // Kept inside the picture: on a phone the arrow can point off the edge.
+    const { view } = f;
+    const roomX = view.halfWidth - f.px(T.number * 1.6);
+    const roomY = view.halfHeight - f.px(T.number);
+    const x = ship.x + heading.x * (reach + f.px(24) * Math.abs(heading.x));
+    const y = ship.y + heading.y * reach;
     this.glyphs.text(
       text,
-      ship.x + heading.x * (reach + f.px(24) * Math.abs(heading.x)),
-      ship.y + heading.y * reach,
+      clamp(x, view.x - roomX, view.x + roomX),
+      clamp(y, view.y - roomY, view.y + roomY),
       f.px(T.number),
       color,
       1,

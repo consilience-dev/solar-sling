@@ -1,8 +1,10 @@
 import type { BodySpec, BodyState, SystemSpec, TransitState } from '@/contracts';
 import { DT, ShipMode } from '@/contracts';
 import { clamp, lerp, wrapPi } from '@/core/dmath';
+import { transit } from '@/sim';
 import { type Point, shipPosition } from './interpolate';
-import { bodyState, pickupPos } from './kepler';
+
+const { bodyState, pickupPos } = transit.transitSim;
 
 const TUNING = { referenceHeight: 1080, minUiScale: 0.62 };
 
@@ -22,7 +24,11 @@ export class StageFrame {
   /** System units per canvas pixel. */
   suPerPx = 0.1;
   uiScale = 1;
+  /** Drawn radius of the saucer, su. Marks start outside it. */
+  shipRadius = 1;
   viewHeight = 110;
+  /** What the camera shows, su. */
+  readonly view = { x: 0, y: 0, halfWidth: 100, halfHeight: 55 };
   private readonly pickup = new Float64Array(2);
 
   constructor(readonly spec: SystemSpec) {
@@ -33,6 +39,12 @@ export class StageFrame {
     this.viewHeight = viewHeight;
     this.suPerPx = viewHeight / heightPx;
     this.uiScale = Math.max(TUNING.minUiScale, heightPx / TUNING.referenceHeight);
+  }
+  setCentre(x: number, y: number, aspect: number): void {
+    this.view.x = x;
+    this.view.y = y;
+    this.view.halfHeight = this.viewHeight / 2;
+    this.view.halfWidth = this.view.halfHeight * aspect;
   }
   /** Length in su of `n` pixels on a 1080 line screen. */
   px(n: number): number {
@@ -100,10 +112,13 @@ export class StageFrame {
 
 const scratch: BodyState = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
 
-/** The state holds no steering input, but steering is the only thing that turns the ship and burns fuel. */
+/** The state holds no steering input, so this reads it back from how the ship turned. */
 export function steerFrom(prev: TransitState, curr: TransitState): number {
-  if (curr.res.fuel >= prev.res.fuel) return 0;
+  const turn = wrapPi(curr.bearing - prev.bearing);
+  // Force fields bend the path too. Scooping can hide the fuel burned, so only ask for it where they exist.
+  if (curr.spec.fields.length > 0 && curr.res.fuel >= prev.res.fuel) return 0;
   const { steerRate, steerMassK } = curr.balance.transit;
   const full = (steerRate * curr.stats.steerRateMul * DT) / (1 + steerMassK * curr.w);
-  return clamp(wrapPi(curr.bearing - prev.bearing) / full, -1, 1);
+  // Anything sharper than full steering is a bounce.
+  return Math.abs(turn) > 2 * full ? 0 : clamp(turn / full, -1, 1);
 }
