@@ -9,6 +9,7 @@ import { Hud } from './hud';
 import { createNav, type Nav } from './nav';
 import { ArrivalScreen } from './screens/arrival';
 import { CodexScreen } from './screens/codex';
+import { ControlsScreen } from './screens/controls';
 import { EndingScreen } from './screens/ending';
 import { MapScreen } from './screens/map';
 import { PauseScreen } from './screens/pause';
@@ -98,6 +99,10 @@ export function App({
   const close = () => {
     overlay.value = null;
   };
+  /** The controls are a page of the settings. */
+  const toSettings = () => {
+    overlay.value = 'settings';
+  };
   return (
     <UiContext.Provider value={context}>
       <div
@@ -126,6 +131,7 @@ export function App({
           </div>
         )}
         {open === 'settings' && <SettingsScreen onClose={close} />}
+        {open === 'controls' && <ControlsScreen onClose={toSettings} />}
         {open === 'codex' && <CodexScreen onClose={close} />}
         {open === 'school' && store.tutorial && (
           <SchoolScreen tutorial={store.tutorial} onClose={close} />

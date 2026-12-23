@@ -5,6 +5,7 @@ import { ARCHETYPE_NAMES } from '@/content';
 import { DEFAULT_BALANCE, type SystemSpec } from '@/contracts';
 import { Screen } from '../../components/controls';
 import { useStore } from '../../context';
+import { useDevice, useNames } from '../../tutorial/device';
 import { CHART, defaultLane, layOut, nameTags } from './chart';
 import { Drawing } from './drawing';
 import { TEXT } from './text';
@@ -35,8 +36,11 @@ function Sheet({ system }: { system: SystemSpec }) {
     (best, e) => (best && best.x >= e.x ? best : e),
     null,
   );
+  const device = useDevice();
+  const keys = useNames(device).of('anchor').join(' or ');
+  const hold = device === 'touch' ? TEXT.firstTouch : TEXT.first.replace('{keys}', keys);
   const isFirst = data.value.run?.layer === 0;
-  const job = mode.value === 'finale' ? TEXT.finale : isFirst ? TEXT.first : TEXT.other;
+  const job = mode.value === 'finale' ? TEXT.finale : isFirst ? hold : TEXT.other;
   return (
     <Screen label={`${TEXT.title} ${system.name}`} class="arrival" dim modal>
       <div class="arrival-sheet">

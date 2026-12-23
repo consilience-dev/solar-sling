@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { PAD } from './bindings';
+import { type Bindings, DEFAULT_BINDINGS } from '@/ui/bindings/model';
 import { type FlightInput, InputState, type SlingInput } from './state';
 import { TapePlayer, TapeRecorder } from './tape';
+
+/** Buttons in the browser's standard layout. */
+const PAD = { a: 0, b: 1, x: 2, y: 3, rightShoulder: 5, rightTrigger: 7 };
 
 const transit = (s: InputState): SlingInput => {
   const out = { anchor: false, steer: 0, boost: false, reel: 0 };
@@ -54,9 +57,9 @@ describe('Transit controls', () => {
 
   it('anchors with the mouse, a finger or gamepad A', () => {
     const mouse = new InputState();
-    mouse.pointer(true, false);
+    mouse.key('Mouse0', true);
     expect(transit(mouse).anchor).toBe(true);
-    mouse.pointer(false, false);
+    mouse.key('Mouse0', false);
     expect(transit(mouse).anchor).toBe(false);
     expect(transit(pad(PAD.a)).anchor).toBe(true);
   });
@@ -75,12 +78,6 @@ describe('Transit controls', () => {
     s.key('Space', false);
     expect(transit(s).anchor).toBe(true);
     expect(transit(s).anchor).toBe(false);
-  });
-
-  it('can be remapped', () => {
-    const s = press('KeyJ');
-    s.bindings = { ...s.bindings, transit: { ...s.bindings.transit, anchor: ['KeyJ'] } };
-    expect(transit(s).anchor).toBe(true);
   });
 
   it('forgets held keys on reset', () => {
@@ -116,7 +113,7 @@ describe('Cruise controls', () => {
     expect(cruise(s).yaw).toBe(1);
     s.pad([0, -1], []);
     expect(cruise(s).pitch).toBe(1);
-    s.invertY = true;
+    s.options = { ...s.options, invertY: true };
     expect(cruise(s).pitch).toBe(-1);
     s.pad([0.1, 0.1], []);
     expect(cruise(s).yaw).toBe(0);
@@ -140,7 +137,7 @@ describe('Cruise controls', () => {
 
   it('steers by dragging a finger', () => {
     const s = new InputState();
-    s.pointer(true, true);
+    s.finger(true);
     s.drag(45, 0);
     const input = cruise(s);
     expect(input.yaw).toBeCloseTo(0.5, 9);
@@ -153,7 +150,7 @@ describe('Cruise controls', () => {
     expect(cruise(pad(PAD.a)).dodge).toBe(true);
     expect(cruise(pad(PAD.rightShoulder)).dodge).toBe(true);
     const mouse = new InputState();
-    mouse.pointer(true, false);
+    mouse.key('Mouse0', true);
     expect(cruise(mouse).dodge).toBe(true);
     const touch = new InputState();
     touch.doubleTap(1);
@@ -169,13 +166,13 @@ describe('Cruise controls', () => {
     expect(Math.hypot(held.yaw, held.pitch)).toBe(0);
     expect(held.dodge).toBe(true);
     const inverted = press('Space');
-    inverted.invertY = true;
+    inverted.options = { ...inverted.options, invertY: true };
     expect(cruise(inverted).pitch).toBe(1);
     // A mouse just outside its dead zone asks for less than the 0.3 a dodge needs.
     const mouse = new InputState();
     mouse.mouseAt(0.2, 0);
     expect(cruise(mouse).yaw).toBeLessThan(0.3);
-    mouse.pointer(true, false);
+    mouse.key('Mouse0', true);
     const dodge = cruise(mouse);
     expect(dodge).toMatchObject({ yaw: 1, dodge: true });
     expect(dodge.pitch).toBeCloseTo(0, 12);
@@ -200,7 +197,7 @@ describe('boost', () => {
       expect(cruise(pad(button))).toMatchObject({ boost: true, dodge: false });
     }
     const mouse = new InputState();
-    mouse.secondaryButton(true);
+    mouse.key('Mouse2', true);
     expect(transit(mouse)).toMatchObject({ boost: true, anchor: false });
     expect(cruise(mouse)).toMatchObject({ boost: true, dodge: false });
   });
@@ -262,7 +259,7 @@ describe('The reel', () => {
     stick.pad([0, 0, 0, -1], []);
     expect(transit(stick).reel).toBe(1);
     const touch = new InputState();
-    touch.pointer(true, true);
+    touch.finger(true);
     touch.drag(0, 45);
     expect(transit(touch)).toMatchObject({ anchor: true, reel: -0.5 });
   });
@@ -280,12 +277,86 @@ describe('The reel', () => {
 
 it('uses up every kind of press that hurries a camera move, so that none acts on the next stage', () => {
   const s = new InputState();
-  s.secondaryButton(true);
-  s.secondaryButton(false);
+  s.key('Mouse2', true);
+  s.key('Mouse2', false);
   s.secondFinger();
   s.doubleTap(1);
   expect(s.takeSkip()).toBe(true);
   expect(s.takeSkip()).toBe(false);
   expect(transit(s).boost).toBe(false);
   expect(cruise(s).dodge).toBe(false);
+});
+
+describe('Remapped controls', () => {
+  /** A state with one action changed on one device. */
+  const remapped = (change: (bindings: Bindings) => void) => {
+    const s = new InputState();
+    const bindings = structuredClone(DEFAULT_BINDINGS);
+    change(bindings);
+    s.bindings = bindings;
+    return s;
+  };
+
+  it('take a key, a mouse button, a controller button or a stick for any action', () => {
+    const s = remapped(({ desk, pad: p }) => {
+      desk.transit.anchor = ['KeyJ', 'Mouse3'];
+      p.transit.anchor = ['Pad4', 'Axis2+'];
+    });
+    s.key('Space', true);
+    s.pad([], [true]);
+    expect(transit(s).anchor).toBe(false);
+    for (const code of ['KeyJ', 'Mouse3']) {
+      s.key(code, true);
+      expect(transit(s).anchor).toBe(true);
+      s.key(code, false);
+      expect(transit(s).anchor).toBe(false);
+    }
+    s.pad([], [false, false, false, false, true]);
+    expect(transit(s).anchor).toBe(true);
+    s.pad([0, 0, 0.9, 0], []);
+    s.pad([0, 0, 0.9, 0], [false, false, false, false, false]);
+    expect(transit(s).anchor).toBe(true);
+    s.pad([0, 0, 0, 0], [false, false, false, false, false]);
+    transit(s);
+    expect(transit(s).anchor).toBe(false);
+  });
+
+  it('steer with buttons, and with the other stick in proportion', () => {
+    const s = remapped(({ pad: p }) => {
+      p.cruise.left = ['Pad14'];
+      p.cruise.right = ['Axis2+'];
+    });
+    const left = Array.from({ length: 16 }, (_, i) => i === 14);
+    s.pad([0, 0, 0, 0], left);
+    expect(cruise(s, 30).yaw).toBe(-1);
+    s.reset();
+    s.pad([1, 0, 0.59, 0], []);
+    expect(cruise(s).yaw).toBeCloseTo(0.5, 9);
+  });
+
+  it('do anything with a notch of the wheel', () => {
+    const s = remapped(({ desk }) => {
+      desk.cruise.dodge = ['WheelUp'];
+      desk.cruise.targetCam = ['WheelDown'];
+    });
+    s.wheel(1);
+    expect(cruise(s).dodge).toBe(true);
+    for (let i = 0; i < 30; i++) cruise(s);
+    expect(cruise(s).dodge).toBe(false);
+    s.wheel(-1);
+    expect(s.takeTargetCam()).toBe(true);
+  });
+
+  it('follow the stick settings, and leave the mouse out when told to', () => {
+    const s = new InputState();
+    s.options = { ...s.options, stickDeadZone: 0, stickSensitivity: 2, mouseSteer: false };
+    s.pad([0.25, 0], []);
+    expect(cruise(s).yaw).toBeCloseTo(0.5, 9);
+    s.pad([0.8, 0], []);
+    expect(cruise(s).yaw).toBe(1);
+    s.pad([0, 0], []);
+    s.mouseAt(1, 0);
+    expect(cruise(s).yaw).toBe(0);
+    expect(s.asks('flightSteer')).toBe(false);
+  });
 });

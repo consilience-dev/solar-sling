@@ -10,6 +10,7 @@ import type {
   UiData,
 } from '@/contracts';
 import { App } from './app';
+import type { ControlsStore } from './bindings';
 import type { Overlay } from './context';
 import type { TutorialStore } from './tutorial/model';
 
@@ -41,6 +42,8 @@ export interface UiStore {
   volumes: Signal<{ master: number; music: number; sfx: number }>;
   paused: Signal<boolean>;
   toasts: Signal<Toast[]>;
+  /** Which keys and buttons do what. */
+  controls: ControlsStore;
   /** True while the game waits for a lane into `data.nextSystem`. */
   choosingLane?: Signal<boolean>;
   actions: StoreActions;

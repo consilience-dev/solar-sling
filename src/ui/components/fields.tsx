@@ -73,14 +73,16 @@ export function SwitchField({
   );
 }
 
-/** A 0..1 setting shown as a percentage. */
+/** A share shown as a percentage, from 0 to 1 unless told otherwise. */
 export function SliderField({
   label,
   value,
+  limits: [min, max] = [0, 1],
   onChange,
 }: {
   label: string;
   value: number;
+  limits?: readonly [number, number];
   onChange: (value: number) => void;
 }) {
   const percent = Math.round(value * 100);
@@ -90,12 +92,12 @@ export function SliderField({
       <span class="field-slider">
         <input
           type="range"
-          min={0}
-          max={100}
+          min={min * 100}
+          max={max * 100}
           step={1}
           value={percent}
           aria-valuetext={`${percent}%`}
-          style={`--fill: ${percent}%`}
+          style={`--fill: ${((value - min) / (max - min)) * 100}%`}
           onInput={(e) => onChange(Number(e.currentTarget.value) / 100)}
         />
         <output class="ui-num">{percent}</output>

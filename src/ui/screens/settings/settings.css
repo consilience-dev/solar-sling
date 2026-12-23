@@ -1,8 +1,4 @@
 .settings {
-  /** A key cap: cream with a shadow side, outlined in ink. */
-  --cap: var(--paper);
-  --cap-edge: #c9b684;
-  --cap-outline: #07051c;
   display: flex;
   flex-direction: column;
   width: calc(940 * var(--u) + 40px);
@@ -64,59 +60,18 @@
   margin-top: var(--s-3);
 }
 .settings-controls {
-  width: 100%;
-  font-size: var(--fs-14);
-  border-collapse: collapse;
-  text-align: left;
-}
-.settings-controls :is(th, td) {
-  padding: calc(3 * var(--u)) var(--s-2) calc(3 * var(--u)) 0;
-  border-bottom: 1px solid var(--c-line-soft);
-  font-weight: 500;
-}
-.settings-controls tbody tr:last-child :is(th, td) {
-  border-bottom: 0;
-}
-.settings-controls th {
-  color: var(--c-text-2);
-  font-weight: 600;
-}
-.settings-controls thead th {
-  font-style: italic;
-  font-weight: 700;
-}
-/* Keys that are pressed together stay on one line. */
-.settings-keys {
-  white-space: nowrap;
-}
-.settings :is(.settings-controls, .settings-note) kbd {
-  display: inline-block;
-  min-width: 1.55em;
-  padding: 0 0.3em calc(1.5 * var(--u));
-  border: max(1px, calc(1.5 * var(--u))) solid var(--cap-outline);
-  border-radius: var(--r-sm);
-  background: var(--cap);
-  box-shadow: inset 0 calc(-2.5 * var(--u)) 0 var(--cap-edge);
-  color: var(--paper-ink);
-  font: inherit;
-  font-size: var(--fs-12);
-  font-weight: 800;
-  line-height: 1.4;
-  text-align: center;
-  white-space: nowrap;
-}
-.settings-note {
   grid-column: 1 / -1;
+  justify-items: start;
+}
+.settings-controls > :first-child {
+  width: 100%;
+}
+.settings-controls p {
+  margin-bottom: var(--s-2);
   color: var(--c-text-2);
 }
 @media (max-width: 699px) {
   .settings-body {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .settings-controls {
-    font-size: 12px;
-  }
-  .settings-controls :is(th, td) {
-    padding-right: 6px;
   }
 }
