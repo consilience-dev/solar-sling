@@ -1,0 +1,192 @@
+/**
+ * The ship and what a pilot does with it. It knows nothing of what is around it, of goals or of scores: whatever
+ * holds it reaches it through the doors in `doors.ts`. Axes are x right, y up, z forward, in cu. Directions are
+ * unit vectors, never angles or quaternions, because the picture mirrors z.
+ */
+
+export type Dir = [x: number, y: number, z: number];
+
+/** A place. */
+export interface Point {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** A ship on its way. */
+export interface Ship {
+  /** The same, for the page. */
+  seconds: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Velocity, cu/s. It stays as it is until the ship pushes, dodges, stalls, is hit or meets an edge. */
+  vx: number;
+  vy: number;
+  vz: number;
+  /** Cruise rapidity of the stream, now, at the start, and the most so far. Rings raise it, hits lower it. */
+  nose: Dir;
+  up: Dir;
+  right: Dir;
+  /** 0 to `maxFuel`. Pushing burns it. */
+  fuel: number;
+  /** Whole charges, one per boost. */
+  boostCharges: number;
+  engine: FlightEngine;
+  /** The push of this step along the leg's axes, at most 1 long. All zero while coasting. */
+  push: Dir;
+  /** The ship is pushing. */
+  thrusting: boolean;
+  /** The brake is pushing against its velocity. */
+  braking: boolean;
+  /** The one charge that a dodge or a stall spends: 1 is ready, and less is how much of it has come back. */
+  dodgeReady: number;
+  /** Seconds left of a stall, 0 when there is none. The hang itself begins `stallDelay` after the press. */
+  stall: number;
+  /** Counts for the results. */
+  dodges: number;
+  stalls: number;
+  /** Speed that dodges and stalls have taken away, cu/s. */
+  driftRemoved: number;
+  /** How often the charge came back: from a rock passed belly first, from a speed gate, by distance flown. */
+  distanceResets: number;
+  /** Close passes that gave nothing back because the underside was turned away. */
+  boosts: number;
+  fuelBurned: number;
+  /** The tank ran empty, and the engine only has its reserve until there is a little fuel again. */
+  isDry: boolean;
+  /** Seconds flown so. */
+  emptySeconds: number;
+  tuning: ShipTuning;
+  /** Turn rates, rad/s, in the senses of the input. */
+  pitchRate: number;
+  yawRate: number;
+  rollRate: number;
+  dodgeWasDown: boolean;
+  /** Seconds left in which a dodge keeps the ship from harm. */
+  dodgeSafe: number;
+  boostWasDown: boolean;
+  /** The velocity that a stall leaves the ship with, set as its hang begins. */
+  hangV: Dir;
+}
+
+/** What the ship itself does. `dodgeReady`: the charge came back by distance flown. `empty`: the fuel is gone. */
+export type ShipEvent =
+  | { type: 'boost'; x: number; y: number; z: number }
+  | { type: 'dodge'; x: number; y: number; z: number; removed: number }
+  | { type: 'stall'; x: number; y: number; z: number }
+  | { type: 'dodgeEmpty' }
+  | { type: 'dodgeReady' }
+  | { type: 'empty' };
+
+/** Takes what happens, at once. */
+export type Tell<Event> = (event: Event) => void;
+
+/**
+ * How the hands become a push. `rocket`: pitch, yaw and roll turn the ship, and thrust pushes along its nose.
+ * `drive`, the gravity drive: a held direction is itself a push that way, thrust adds one straight ahead, and
+ * the ship only banks. It may change at any moment.
+ */
+export type FlightEngine = 'rocket' | 'drive';
+
+/**
+ * How the held stick becomes the direction of a dodge. `ship`: along the ship's own roof and wings, so that
+ * roll matters. `screen`: along `dirX` and `dirY`. The gravity drive always uses `screen`.
+ */
+export type DodgeFrame = 'ship' | 'screen';
+
+/** What the pilot holds down. The sim finds fresh presses of boost and dodge by itself. */
+export interface ShipInput {
+  engine: FlightEngine;
+  /** Each -1 to 1, about the ship's own axes: nose up, nose right, and roll right (right wing down). */
+  pitch: number;
+  yaw: number;
+  roll: number;
+  /**
+   * The held direction in the axes of the course as the player sees it with either camera, each -1 to 1.
+   * The gravity drive follows it, and so does a dodge in the `screen` frame.
+   */
+  dirX: number;
+  dirY: number;
+  dirZ?: number;
+  /**
+   * How far the trigger is squeezed, 0 to 1: that share of the thrust, for that share of the fuel. A key or a
+   * button is `true`, which is all of it.
+   */
+  thrust: boolean | number;
+  /**
+   * Held: pushes against the velocity, wherever the nose points, until the ship is at rest. Burns fuel, and
+   * thrust does nothing meanwhile.
+   */
+  brake?: boolean;
+  /** Pressed: spends a charge on a shove along the push direction, or ahead when nothing is held. */
+  boost: boolean;
+  /** Pressed: spends the charge on a dodge the held way, or on a stall with no way held. */
+  dodge: boolean;
+}
+
+export interface ShipTuning {
+  /** From its middle to anything it touches, cu. */
+  radius: number;
+  /** Speed along z that the ship enters with, cu/s. */
+  entrySpeed: number;
+  /** Push along the nose, the same in every direction, cu/s². */
+  thrust: number;
+  /** Push of the brake, cu/s², and its fuel per second. To turn and burn is meant to be quicker and cheaper. */
+  brake: number;
+  brakeFuel: number;
+  /** While the nose engine thrusts it also pushes against the slide across the nose, up to `slipForce`, cu/s², for fuel. */
+  slipAssist: boolean;
+  slipForce: number;
+  /** At this speed thrust, boost and dodge can still turn the ship but no longer speed it up, cu/s. */
+  topSpeed: number;
+  /** Nothing makes the ship faster than this, the course included, cu/s. */
+  ceiling: number;
+  /** Fuel per second of full push. */
+  fuelBurn: number;
+  /**
+   * The share of its thrust that the engine gives for nothing on an empty tank, so that no flight is a dead end. It
+   * adds no speed above `entrySpeed`.
+   */
+  reserveThrust: number;
+  startFuel: number;
+  maxFuel: number;
+  startCharges: number;
+  maxCharges: number;
+  /** Speed that a boost adds along the nose at once, cu/s. */
+  boostKick: number;
+  /** Fastest turn about any axis, rad/s. */
+  turnRate: number;
+  /** Turning force at full stick, rad/s², and damping with the stick let go, per second. */
+  pitchTorque: number;
+  yawTorque: number;
+  rollTorque: number;
+  pitchDamping: number;
+  yawDamping: number;
+  rollDamping: number;
+  /** The share of the roll's damping that stays with the stick held right over. 1 is Rocket League's. */
+  rollDampingHeld: number;
+  /** Scales top rate and torque together, for one slider. */
+  turnScale: number;
+  /** 0 to 1: how firmly a coasting ship stops drifting across its nose. 0 is true momentum. */
+  stabiliser: number;
+  dodgeFrame: DodgeFrame;
+  /** Speed that a dodge adds, and the most it first takes away of what opposes it, cu/s. */
+  dodgeKick: number;
+  dodgeCut: number;
+  /** A stick held less far than this, 0 to 1, has no direction: the press is a stall. */
+  dodgeMinStick: number;
+  /** The charge comes back after so many cu of path from where it was spent. 0: never. */
+  dodgeDistance: number;
+  /** Seconds without harm at the start of a dodge. */
+  dodgeSafeSeconds: number;
+  /** A stall lasts so many seconds from the press, and only waits for the first `stallDelay` of them. */
+  moveSeconds: number;
+  stallDelay: number;
+  /** The most speed that a stall takes away, cu/s. `Infinity` stops the ship from any speed. */
+  stallCut: number;
+  /** The share of it, and of every push meanwhile, that is left after each 1/120 s of the hang. */
+  stallFade: number;
+  /** The stall keeps the speed along the nose, and its cut goes only to the slide across it. */
+  stallKeepsNose: boolean;
+}
