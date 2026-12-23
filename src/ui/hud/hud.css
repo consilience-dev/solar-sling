@@ -351,7 +351,7 @@
 }
 .hud-dial-tether {
   position: absolute;
-  bottom: calc(-3 * var(--u));
+  bottom: calc(3 * var(--u));
   left: 50%;
   transform: translateX(-50%);
   font-size: var(--fs-12);
