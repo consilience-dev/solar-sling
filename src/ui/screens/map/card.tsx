@@ -19,6 +19,7 @@ import {
   MEDAL_TEXT,
   type Medal,
   medalAt,
+  offersSpeed,
   pathTaken,
   RISK_TEXT,
   type Route,
@@ -169,7 +170,7 @@ export function SystemCard({ node, route, map, run, onChoose }: CardProps) {
           <dt>{UI.map.boost}</dt>
           <dd>
             <b class="ui-num map-fact map-fact--boost">{boostText(node)}</b>
-            {node.boostFactor > 0 && <Pips value={boost} kind="boost" label={UI.map.boost} />}
+            {offersSpeed(node) && <Pips value={boost} kind="boost" label={UI.map.boost} />}
           </dd>
         </div>
         <div>

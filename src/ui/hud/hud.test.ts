@@ -42,6 +42,14 @@ describe('flight display', () => {
     expect(ui.text('.hud-limit')).toBe('REDLINE!');
   });
 
+  it('says which layout it needs, because in flight the middle belongs to the ship', async () => {
+    const layout = () => ui.root.querySelector('.hud')?.getAttribute('data-mode');
+    await set({ mode: 'cruise' });
+    expect(layout()).toBe('cruise');
+    await set({ mode: 'transit' });
+    expect(layout()).toBe('transit');
+  });
+
   it('asks for braking in the finale and never mentions par', async () => {
     await set({ mode: 'finale', w: 1, parW: 3 });
     expect(ui.text('.hud-limit')).toBe('brake to dock');

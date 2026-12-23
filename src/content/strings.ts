@@ -123,7 +123,7 @@ export const UI = {
     tetherOverheat: 'Anchor overheated',
     stunned: 'Controls scrambled',
     bumper: 'Bumper took the hit',
-    towed: 'Towed. That cost some snacks.',
+    towed: 'Towed back. The tow truck dented the hull.',
     ringMissed: 'Ring missed',
     flyby: 'Close pass',
     docking: 'Docking…',
@@ -150,12 +150,14 @@ export const UI = {
     kioskTitle: 'Buy what you like',
     kioskLeave: 'Back on the road',
     subtitle: 'All parts previously owned. Some previously orbited.',
+    /** Heading when there is only one card. */
+    titleSingle: 'For the road',
     level: 'Level {n}',
     maxed: 'Fully upgraded',
     cost: 'Cost',
     free: 'Free',
     tooExpensive: 'Not enough parts',
-    skip: 'Keep the parts',
+    skip: 'No, thank you',
     kindUpgrade: 'Upgrade',
     kindPerk: 'Perk',
     kindSupply: 'Supplies',
@@ -265,8 +267,11 @@ export const CONTROLS: Record<
 
 export const RESOURCES: Record<ResourceKind, NamedText> = {
   fuel: { name: 'Fuel', description: 'Burned whenever you steer. Slinging is free.' },
-  snacks: { name: 'Snacks', description: 'Eaten on ship time. If they run out, so do you.' },
-  scrap: { name: 'Scrap', description: 'Buys most upgrades.' },
+  snacks: {
+    name: 'Snacks',
+    description: 'Food fixes everything. After each stage, a snack repairs one point of hull.',
+  },
+  scrap: { name: 'Scrap', description: 'Buys upgrades at kiosks, and a fresh deal of cards.' },
   exotic: {
     name: 'Exotic matter',
     description: 'Rare. Found near very dense objects. Buys the best parts.',
@@ -284,7 +289,7 @@ export const UPGRADES: Record<UpgradeId, NamedText> = {
   plating: { name: 'Hull Plating', description: 'Survive one more hit.' },
   heatShield: { name: 'Oven Glove', description: 'Heat builds up more slowly.' },
   scoop: { name: 'Wide Scoop', description: 'Collect from farther away and scoop gas faster.' },
-  pantry: { name: 'Walk-in Pantry', description: 'Carry more snacks.' },
+  pantry: { name: 'Walk-in Pantry', description: 'Carry more snacks, and so more repairs.' },
   hydroponics: { name: 'Lettuce Garden', description: 'The crew gets through snacks more slowly.' },
   predictor: { name: 'Crystal Bowl', description: 'See farther along your flight path.' },
   injector: {
@@ -346,19 +351,22 @@ export const PERKS: readonly PerkText[] = [
 export const SUPPLIES: Record<'repair' | 'refuel' | 'rations' | 'tip', NamedText> = {
   repair: { name: 'Patch Kit', description: 'Restores hull. Mostly tape.' },
   refuel: { name: 'Fill Her Up', description: 'Tops up the fuel tank.' },
-  rations: { name: 'Takeaway Box', description: 'Adds snacks. Do not ask what is in it.' },
+  rations: {
+    name: 'Takeaway Box',
+    description: 'Snacks repair the hull after each stage. Do not ask how.',
+  },
   tip: { name: 'Pity Tip', description: 'A little free scrap, because you looked sad.' },
 };
 
 export const DIFFICULTIES: Record<Difficulty, NamedText> = {
   appetizer: {
     name: 'Appetizer',
-    description: 'More snacks, a tougher ship and a smaller appetite. Good for a first trip.',
+    description: 'A tougher ship. Good for a first trip.',
   },
   main: { name: 'Main Course', description: 'The trip as the chef intended.' },
   spicy: {
     name: 'Extra Spicy',
-    description: 'Hungrier crew, thinner hull. For pilots who lick the plate.',
+    description: 'A thinner hull. For pilots who lick the plate.',
   },
 };
 
@@ -437,7 +445,7 @@ export const ENDINGS: Record<Exclude<RunStatus, 'active'>, EndingText> = {
       'Everyone got out. The hull got out in several directions.',
       'The Doggy Bag has left its doggy bag. Rescue is on the way, with tape.',
     ],
-    hint: 'A wide swing is safer than a tight one. Hull plating forgives the rest.',
+    hint: 'A wide swing is safer than a tight one. Snacks repair the hull after each stage.',
   },
   swallowed: {
     heading: 'Over the horizon',
@@ -491,6 +499,6 @@ export const TUTORIAL = {
   'tutorial.boost': 'Boost while anchored close to a body to get more from each charge.',
   'tutorial.destination': 'Pick your next stop. Check its speed, its risk and what it is good for.',
   'tutorial.rings': 'Fly through the rings for fuel and a better look at the next system.',
-  'tutorial.snacks': 'Watch your snacks. The faster you fly, the fewer you eat on the way.',
+  'tutorial.snacks': 'Pick up snacks. After each stage they repair a damaged hull.',
 } as const;
 export type TutorialKey = keyof typeof TUTORIAL;

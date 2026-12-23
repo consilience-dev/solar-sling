@@ -1,8 +1,9 @@
 import './upgrade.css';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { UI } from '@/content';
+import { RESOURCES, UI } from '@/content';
 import type { RunState, UpgradeCard, UpgradeOffer } from '@/contracts';
 import { Button, Panel, Screen } from '../../components/controls';
+import { HexNutIcon, StarIcon } from '../../components/icons';
 import { useStore } from '../../context';
 import { canBuy, OfferCard } from './card';
 import { type Remark, remarkOn } from './remarks';
@@ -69,25 +70,73 @@ interface OfferProps {
   choose(index: number | null): void;
 }
 
+/** Deals new cards, for scrap or on the house. Hidden unless the run offers it. */
+function Reroll({ run, offer }: Pick<OfferProps, 'run' | 'offer'>) {
+  const { actions } = useStore();
+  const dealt = useRef<UpgradeOffer | null>(null);
+  const { reroll } = offer;
+  if (!reroll || !actions.rerollUpgrades) return null;
+  const { scrap, exotic } = reroll;
+  const canPay = run.res.scrap >= scrap && run.res.exotic >= exotic;
+  return (
+    <Button
+      class="offer-reroll"
+      disabled={!canPay}
+      onClick={() => {
+        // One press, one deal, until the new cards arrive.
+        if (dealt.current === offer) return;
+        dealt.current = offer;
+        actions.rerollUpgrades?.();
+      }}
+    >
+      {TEXT.reroll}
+      <span class="offer-reroll-price ui-num">
+        {scrap === 0 && exotic === 0 && TEXT.oneFree}
+        {scrap > 0 && (
+          <span style={{ color: 'var(--c-scrap)' }}>
+            <HexNutIcon />
+            {scrap}
+            <span class="ui-sr">{RESOURCES.scrap.name}</span>
+          </span>
+        )}
+        {exotic > 0 && (
+          <span style={{ color: 'var(--c-exotic)' }}>
+            <StarIcon />
+            {exotic}
+            <span class="ui-sr">{RESOURCES.exotic.name}</span>
+          </span>
+        )}
+      </span>
+    </Button>
+  );
+}
+
 function PickOne({ run, offer, remark, choose }: OfferProps) {
   const stage = run.history.at(-1);
+  const { map } = useStore().data.value;
+  const boostFactor = map?.nodes.find((n) => n.id === stage?.nodeId)?.boostFactor ?? 1;
   const first = offer.cards.findIndex((card) => canBuy(card, run));
+  const isDraft =
+    stage?.medal !== undefined &&
+    offer.cards.every(({ cost }) => cost.scrap === 0 && cost.exotic === 0);
   return (
     <>
       <header class="offer-head">
         <div>
-          <h2 class="ui-heading">{UI.upgrade.title}</h2>
-          <p>{UI.upgrade.subtitle}</p>
+          <h2 class="ui-heading">
+            {offer.cards.length === 1 ? UI.upgrade.titleSingle : UI.upgrade.title}
+          </h2>
+          <p>{isDraft ? TEXT.draft[stage?.medal ?? 0] : UI.upgrade.subtitle}</p>
         </div>
         <Purse run={run} />
       </header>
       {stage && (
         <section class="offer-report">
-          <StageSummary stage={stage} />
+          <StageSummary stage={stage} boostFactor={boostFactor} stars={run.stars} />
           {remark && <CrewRemark remark={remark} />}
         </section>
       )}
-      <div class="offer-cards">
+      <div class="offer-cards" data-count={offer.cards.length}>
         {offer.cards.map((card, i) => (
           <OfferCard
             key={i}
@@ -99,9 +148,12 @@ function PickOne({ run, offer, remark, choose }: OfferProps) {
           />
         ))}
       </div>
-      <Button class="offer-leave" autofocus={first < 0} onClick={() => choose(null)}>
-        {UI.upgrade.skip}
-      </Button>
+      <div class="offer-actions">
+        <Reroll run={run} offer={offer} />
+        <Button class="offer-leave" autofocus={first < 0} onClick={() => choose(null)}>
+          {UI.upgrade.skip}
+        </Button>
+      </div>
     </>
   );
 }

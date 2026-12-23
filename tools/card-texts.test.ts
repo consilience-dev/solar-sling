@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PERKS } from '@/content';
 import { DEFAULT_BALANCE, type RunState, UPGRADE_IDS, type UpgradeCard } from '@/contracts';
 import { run as runLogic } from '@/sim';
-import { describeCard, PERK_GAINS } from '@/ui/screens/upgrade/effects';
+import { payMedal } from '@/sim/run/medals';
+import { describeCard, PERK_GAINS, prizeOf } from '@/ui/screens/upgrade/effects';
 
 const config = {
   seed: 1,
@@ -95,5 +96,21 @@ describe('the shop keeps its promises', () => {
     expect(canister.after.res.boost - canister.before.res.boost).toBe(1);
     expect(canister.after.stats.maxBoost - canister.before.stats.maxBoost).toBe(1);
     expect(PERKS.every(({ id }) => id in PERK_GAINS)).toBe(true);
+  });
+});
+
+describe('the stage summary', () => {
+  it('shows the prize that was paid', () => {
+    for (const medal of [0, 1, 2, 3] as const)
+      for (const boostFactor of [0.6, 1, 1.45, 2, 2.6]) {
+        const run = shopping(card('supply', 'tip'));
+        run.res.scrap = 0;
+        run.res.exotic = 0;
+        payMedal(run, medal, boostFactor, DEFAULT_BALANCE);
+        expect(prizeOf(medal, boostFactor)).toEqual({
+          scrap: run.res.scrap,
+          exotic: run.res.exotic,
+        });
+      }
   });
 });
