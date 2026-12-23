@@ -1,6 +1,6 @@
 /** npm run e2e: boots the built game headless and checks the test hooks and the console. */
 import assert from 'node:assert/strict';
-import { flyRace, raceInSandbox } from '../tests/e2e/race.mjs';
+import { flyRace, raceInSandbox, saysWhenItFails } from '../tests/e2e/race.mjs';
 import { playRun, startInSandbox } from '../tests/e2e/run.mjs';
 import { buildAndServe, errorsInFrame, launch, watchErrors } from './browser.mjs';
 
@@ -9,6 +9,7 @@ const browser = await launch();
 try {
   await flyRace(browser, server.url);
   await raceInSandbox(browser, server.url);
+  await saysWhenItFails(browser, server.url);
   // The earlier game is kept, so it stays tested.
   const classic = `${server.url}?classic`;
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
