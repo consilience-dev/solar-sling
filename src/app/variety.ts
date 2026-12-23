@@ -16,9 +16,9 @@ const EVERY_KIND = (Object.keys(ARCHETYPE_TABLE) as ArchetypeId[]).filter((id) =
 
 /**
  * Changes the kind of a stop where a route would meet the same kind twice in a row or the choice would hold
- * it twice. Never makes a stop riskier.
+ * it twice, and wherever it is `hidden` because its generator is not built yet. Never makes a stop riskier.
  */
-export function withVariety(map: GalaxyMap): GalaxyMap {
+export function withVariety(map: GalaxyMap, hidden: ReadonlySet<ArchetypeId>): GalaxyMap {
   const uses = new Map<ArchetypeId, number>();
   const nodes = map.nodes.map((node) => ({ ...node }));
   const kinds = (ids: readonly number[]) => ids.map((id) => nodes[id]!.archetype);
@@ -29,7 +29,7 @@ export function withVariety(map: GalaxyMap): GalaxyMap {
       if (node.layer === 0 || FIXED.has(node.archetype)) continue;
       const before = kinds(map.edges.filter((e) => e.to === id).map((e) => e.from));
       const beside = kinds(layer.filter((other) => other < id));
-      const taken = new Set([...before, ...beside]);
+      const taken = new Set([...hidden, ...before, ...beside]);
       if (taken.has(node.archetype)) redraw(node, taken, uses);
     }
     for (const kind of kinds(layer)) uses.set(kind, (uses.get(kind) ?? 0) + 1);
