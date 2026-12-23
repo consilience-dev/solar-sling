@@ -1,9 +1,9 @@
-import { C_CU, SHIP_RADIUS_CU } from '@/contracts/units';
-import { cos, lerp, sin, TAU, tanh } from '@/core/dmath';
+import { SHIP_RADIUS_CU } from '@/contracts/units';
+import { cos, lerp, sin, TAU } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
 import type { momentum } from '@/sim';
 
-type FlightLeg = ReturnType<typeof momentum.makeLeg>;
+type FlightLeg = momentum.FlightLeg;
 type FlightRock = FlightLeg['rocks'][number];
 type FlightGate = FlightLeg['gates'][number];
 type Rng = ReturnType<typeof makeRng>;
@@ -80,7 +80,7 @@ const TUNING = {
     tight: 1,
     wide: 3,
     radius: [12, 24] as Span,
-    speed: [14, 34] as Span,
+    speed: [18, 45] as Span,
     /** How far from the middle of the gap they pass, as a share of its radius. */
     off: 0.6,
     /** Ships arrive early or late by up to this share of the time, and so do they. */
@@ -96,14 +96,13 @@ const TUNING = {
     reach: 480,
     radius: [30, 68] as Span,
     drifting: 0.5,
-    speed: [8, 24] as Span,
+    speed: [11, 32] as Span,
   },
   /** Slow big rocks round the last stretch. */
   doorway: { z: [5100, 5600] as Span, count: 6, out: [20, 200] as Span, radius: [40, 70] as Span },
 
-  /** Rapidity of the ship the drifting rocks are timed for: a little above the 0.8 it enters with. */
-  parW: 0.85,
-  speedFloor: 0.55,
+  /** Speed of the ship the drifting rocks are timed for: the one it enters with, cu/s. */
+  parSpeed: 160,
   /** Free space round gates, wisps and orbs, and between two rocks when the ship gets there, cu. */
   room: 24,
   rockRoom: 40,
@@ -316,8 +315,7 @@ class Builder {
       isDrifting &&
       this.meetings.some((o) => distance(at, o) < radius + o.radius + TUNING.rockRoom);
     if (isCrowded) return false;
-    const { parW, speedFloor } = TUNING;
-    const t = (late * at.z) / (C_CU * (speedFloor + (1 - speedFloor) * tanh(parW)));
+    const t = (late * at.z) / TUNING.parSpeed;
     const { vx, vy } = drift;
     this.rocks.push({ x: at.x - vx * t, y: at.y - vy * t, z: at.z, radius, vx, vy, vz: 0 });
     this.meetings.push({ ...at, radius });
