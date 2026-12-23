@@ -1,0 +1,231 @@
+// @vitest-environment happy-dom
+import { act } from 'preact/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERKS, SUPPLIES, UPGRADES } from '@/content';
+import {
+  DEFAULT_BALANCE,
+  MAX_UPGRADE_LEVEL,
+  UPGRADE_IDS,
+  type UpgradeCard,
+  type UpgradeId,
+} from '@/contracts';
+import { createMockStore } from '../../mock';
+import { type Mounted, mountForTest } from '../../test-utils';
+import { describeCard, PERK_GAINS } from './effects';
+import { hasIcon } from './icons';
+import { doggyBag } from './index';
+import { sellFor, showOffer } from './mock';
+import { remarkOn } from './remarks';
+
+const card = (
+  kind: UpgradeCard['kind'],
+  id: string,
+  scrap: number,
+  exotic = 0,
+  level = 0,
+): UpgradeCard => ({ kind, id, level, cost: { scrap, exotic }, affordable: true });
+
+const THREE = [
+  card('upgrade', 'coolant', 45, 0, 2),
+  card('perk', 'scanner', 0, 1),
+  card('supply', 'rations', 25),
+];
+const KIOSK = { archetype: 'outpost' } as const;
+
+let ui: Mounted;
+let clock: ReturnType<typeof vi.spyOn>;
+/** Moves past the moment in which presses still belong to the flight. */
+const settle = () => clock.mockReturnValue(10_000);
+
+beforeEach(() => {
+  clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  doggyBag.value = 0;
+});
+afterEach(() => {
+  ui?.unmount();
+  vi.restoreAllMocks();
+});
+
+const cards = () => [...ui.root.querySelectorAll<HTMLElement>('.offer-card')];
+const open = async (
+  offered: readonly UpgradeCard[],
+  patch = {},
+  last = {},
+  setup: (s: Mounted['store']) => void = () => {},
+) => {
+  ui = await mountForTest((s) => {
+    setup(s);
+    showOffer(s, offered, patch, last);
+  });
+  settle();
+  return vi.spyOn(ui.store.actions, 'chooseUpgrade');
+};
+
+describe('one of three', () => {
+  it.each([
+    ['a click', () => ui.click(cards()[1]!)],
+    ['its number key', () => ui.press('2')],
+  ])('buys a card with %s, exactly once', async (_how, pick) => {
+    const choose = await open(THREE);
+    // The app has not answered yet.
+    choose.mockImplementation(() => {});
+    await pick();
+    await pick();
+    expect(choose.mock.calls).toEqual([[1]]);
+  });
+
+  it('skips once, with no card', async () => {
+    const choose = await open(THREE);
+    choose.mockImplementation(() => {});
+    await ui.click(ui.button('Keep the parts'));
+    await ui.click(ui.button('Keep the parts'));
+    await ui.click(cards()[0]!);
+    expect(choose.mock.calls).toEqual([[null]]);
+  });
+
+  it('never sells what the crew cannot pay for, and says what is missing', async () => {
+    const choose = await open(THREE, { scrap: 30, exotic: 0 });
+    // The first thing that can be bought is ready to press.
+    expect(document.activeElement).toBe(cards()[2]);
+    await ui.click(cards()[0]!);
+    await ui.press('1');
+    await ui.press('2');
+    expect(choose).not.toHaveBeenCalled();
+    expect(cards()[0]!.textContent).toContain('15 scrap short');
+    expect(cards()[1]!.textContent).toContain('1 exotic short');
+  });
+
+  it('does not sell a refill there is no room for', async () => {
+    const choose = await open([card('supply', 'refuel', 15)], { fuel: 100 });
+    await ui.press('1');
+    expect(choose).not.toHaveBeenCalled();
+    expect(cards()[0]!.textContent).toContain('No room for more');
+  });
+
+  it('ignores presses meant for the ship in the first moment', async () => {
+    const choose = await open(THREE);
+    clock.mockReturnValue(100);
+    await ui.press('1');
+    expect(choose).not.toHaveBeenCalled();
+  });
+
+  it('leaves the number keys alone while the game is paused', async () => {
+    const choose = await open(THREE);
+    await act(() => {
+      ui.store.paused.value = true;
+    });
+    await ui.press('1');
+    expect(choose).not.toHaveBeenCalled();
+  });
+
+  it('sums up the stage', async () => {
+    await open(THREE, {}, { wIn: 0.3, wOut: 0.5, dwPar: 0.45, damageTaken: 2, bestSling: 0.12 });
+    const report = ui.text('.stage');
+    for (const part of ['+0.200', 'par +0.450', '+0.120', '−2']) expect(report).toContain(part);
+    expect(ui.root.querySelector('.remark')).toBeTruthy();
+  });
+});
+
+describe('the kiosk', () => {
+  const stock = [
+    card('upgrade', 'pantry', 25, 0, 1),
+    card('upgrade', 'predictor', 35, 0, 2),
+    card('supply', 'repair', 20),
+  ];
+
+  it('sells several things and keeps every card in its place', async () => {
+    const choose = await open(stock, { scrap: 70 }, KIOSK, sellFor);
+    await ui.press('1');
+    expect(cards()).toHaveLength(3);
+    expect(cards()[0]!.textContent).toContain('Yours now');
+    expect(document.activeElement).toBe(cards()[0]);
+    // Sold, so nothing happens.
+    await ui.press('1');
+    // Card 3 has moved up to place 1 in the offer, but still answers to its own number.
+    await ui.press('3');
+    await ui.click(ui.button('Back on the road'));
+    expect(choose.mock.calls).toEqual([[0], [1], [null]]);
+  });
+
+  it('works out again what is affordable after each purchase', async () => {
+    const choose = await open(stock, { scrap: 45 }, KIOSK, sellFor);
+    await ui.press('1');
+    await ui.press('2');
+    expect(choose.mock.calls).toEqual([[0]]);
+    expect(cards()[1]!.textContent).toContain('15 scrap short');
+  });
+
+  it('shows the doggy bag only when there was one', async () => {
+    await open(stock, {}, KIOSK);
+    expect(ui.root.querySelector('.doggy-bag')).toBeNull();
+    await act(() => {
+      doggyBag.value = 2.4;
+    });
+    expect(ui.text('.doggy-bag')).toContain('Nobody leaves hungry.');
+    expect(ui.text('.doggy-bag')).toContain('2.4 snacks');
+  });
+
+  it('notices a pantry filled past its brim without being told', async () => {
+    await open(stock, { snacks: 9 }, KIOSK);
+    expect(ui.root.querySelector('.doggy-bag')).toBeTruthy();
+  });
+});
+
+describe('card texts', () => {
+  const run = createMockStore().data.value.run!;
+
+  it.each(UPGRADE_IDS.map((id) => [id]))('describes every level of %s', (id) => {
+    expect(hasIcon(id)).toBe(true);
+    for (let level = 1; level <= MAX_UPGRADE_LEVEL; level++) {
+      const effect = describeCard(card('upgrade', id, 1, 0, level), run);
+      expect(effect.name).toBe(UPGRADES[id].name);
+      expect(effect.gain).toMatch(/\d/);
+      // Without hunger there is nothing for hydroponics to slow, and the shop does not sell it.
+      const isIdle = id === 'hydroponics' && DEFAULT_BALANCE.difficulty.main.hungerMul === 0;
+      if (!isIdle) expect(effect.change?.to).not.toBe(effect.change?.from);
+    }
+  });
+
+  it('takes the numbers from the balance', () => {
+    const change = (id: UpgradeId, level: number) =>
+      describeCard(card('upgrade', id, 1, 0, level), run);
+    expect(change('coolant', 1).gain).toBe('Anchor holds 90° longer');
+    expect(change('coolant', 1).change).toMatchObject({ from: '540°', to: '630°' });
+    expect(change('tank', 1).change).toMatchObject({ from: '100', to: '125' });
+    const reach = DEFAULT_BALANCE.ship.pickupRadius * 1.35;
+    const upgraded = { ...run, stats: { ...run.stats, pickupRadius: reach } };
+    expect(describeCard(card('upgrade', 'scoop', 1, 0, 2), upgraded).change).toMatchObject({
+      from: '135%',
+      to: '170%',
+    });
+  });
+
+  it('has words, a number and a picture for every perk and supply', () => {
+    expect(Object.keys(PERK_GAINS).sort()).toEqual(PERKS.map((p) => p.id).sort());
+    for (const { id, name } of PERKS) {
+      expect(describeCard(card('perk', id, 0, 1), run)).toMatchObject({ name });
+      expect(hasIcon(id), id).toBe(true);
+    }
+    for (const id of Object.keys(SUPPLIES)) {
+      expect(describeCard(card('supply', id, 1), run).gain, id).toMatch(/\d/);
+      expect(hasIcon(id), id).toBe(true);
+    }
+  });
+
+  it('never takes gift snacks away when topping up', () => {
+    const stuffed = { ...run, res: { ...run.res, snacks: 9.5 } };
+    expect(describeCard(card('supply', 'rations', 25), stuffed).change?.to).toBe('9.5');
+  });
+});
+
+describe('remarks', () => {
+  const stage = createMockStore().data.value.run!.history[0]!;
+  it('stays the same for the same stage and follows the damage', () => {
+    const shop = { isKiosk: false, isGift: false };
+    expect(remarkOn(stage, 7, shop)).toEqual(remarkOn(stage, 7, shop));
+    const texts = (s: typeof stage) =>
+      new Set(Array.from({ length: 40 }, (_, seed) => remarkOn(s, seed, shop).text));
+    const calm = texts(stage);
+    for (const text of texts({ ...stage, damageTaken: 1 })) expect(calm.has(text)).toBe(false);
+  });
+});

@@ -11,6 +11,7 @@ const TUNING = {
   repeatDelayMs: 380,
   repeatEveryMs: 130,
   sliderSteps: 5,
+  scrollPx: 90,
 };
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
@@ -149,8 +150,14 @@ export function createNav(root: HTMLElement, handlers: NavHandlers): Nav {
         ? pickNext(boxes, from, dir)
         : from + (dir === 'down' || dir === 'right' ? 1 : -1);
     const target = items[to];
-    target?.focus();
-    target?.scrollIntoView?.({ block: 'nearest' });
+    if (target) {
+      target.focus();
+      target.scrollIntoView?.({ block: 'nearest' });
+    } else if (dir === 'up' || dir === 'down') {
+      // Past the last control there may still be text to read.
+      const top = dir === 'down' ? TUNING.scrollPx : -TUNING.scrollPx;
+      scope.querySelector('[data-nav-scroll]')?.scrollBy({ top });
+    }
   }
 
   function back() {

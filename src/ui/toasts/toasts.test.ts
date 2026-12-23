@@ -101,6 +101,17 @@ describe('toasts', () => {
     expect(shown()).toEqual([]);
   });
 
+  it('celebrates clean rings and smashed debris, but not ordinary rings', async () => {
+    await act(() =>
+      pushEvents(ui.store, [
+        { type: 'ringPass', destination: 0, index: 0, clean: false },
+        { type: 'ringPass', destination: 0, index: 1, clean: true },
+        { type: 'demolish', hazard: 3 },
+      ]),
+    );
+    expect(shown()).toEqual(['Clean ring', 'Smashed it']);
+  });
+
   it('describes sling quality, damage and repeated warnings once', async () => {
     const release: GameEvent = {
       type: 'tetherRelease',

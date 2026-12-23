@@ -111,6 +111,17 @@ export interface HudModel {
   w: number;
   /** Par rapidity for the current layer. */
   parW: number;
+  /** Posted speed limit for the current stage as a rapidity (07-economy §7). Optional (absent = no marker). */
+  limitW?: number;
+  /** Tether angular speed, rad/s (0 when free). Optional. */
+  spin?: number;
+  /** Current pickup combo count (0 or absent = none). */
+  combo?: number;
+  /** Stars earned this run and the medal the current stage would earn now (0..3). Optional. */
+  stars?: number;
+  medalNow?: number;
+  /** True when hunger is disabled: hide the snack clock and show snacks as healing treats. Optional. */
+  hungerOff?: boolean;
   fuel: number;
   maxFuel: number;
   hull: number;

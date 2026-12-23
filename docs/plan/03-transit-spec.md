@@ -2,6 +2,33 @@
 
 Status: **settled** (v1.0). Types: `src/contracts/system.ts`, `transit.ts`, `events.ts`, `balance.ts`. Maths: `05-relativity-spec.md` §2–§3. All numbers named `balance.*` come from `BalanceConfig`; `stats.*` from `ShipStats`.
 
+> ## Playtest 1 amendments (v1.5, contracts v7, 23 Dec 06:40 UTC)
+> PG's first playtest asked for a faster, more intense slingshot that spins up, and for collecting to be a mini-game. These rules **replace** the older text where they differ. Summary for all owners: `items/FB1-playtest-1-rework.md`.
+>
+> **§4 order.** Unchanged, with these additions inside the tether step and the pickup step.
+>
+> **§6.2 engage.** The anchor search **skips a body whose sweep is used up** and takes the next body in range. On a fresh engage (a different body from `sweepBody`): `visitMinR = tRadius`. On a re-grab of the same body: keep `tSweep` and `visitMinR`. On every engage: `windUp = 0`.
+>
+> **§6.3 while tethered, after spin coupling and decay, each tick:**
+> 1. *Reel.* `rate = (transit.reelAuto + transit.reelK · clamp(input.reel ?? 0, −1, 1)) · stats.reelMul` (may be negative: line is let out). `rNew = clamp(tRadius · (1 − rate · DT), anchor.minRadius, ringRadius · stats.anchorRingMul)`.
+> 2. *Wind-up.* If `rNew < visitMinR`: `gain = transit.windK · stats.windMul · ln(min(tRadius, visitMinR) / rNew)`; `tWRel += gain`; if that passes `run.maxW`, clamp it and call the cut-off part `clipped`; `windUp += gain` (the whole gain, clipped part included, so a kept share of it still counts for the medal at release); `visitMinR = rNew`.
+> 3. `tRadius = rNew`. Letting line out never removes speed.
+> 4. **§11 docking.** While tethered to the dock body there is no reel and no wind-up: the radius stays where it was grabbed (G7's finding: a hands-off docking grab would wind past the docking speed limit during the hold). Angular speed `ω = C_SU · tanh(tWRel) / tRadius`.
+>
+> A hold from the ring with no reel input reaches the minimum radius in about 3 to 4 s, about when the sweep limit is reached. Holding longer always adds speed until the minimum radius; the price is a faster spin (a harder release) and, near stars, heat.
+>
+> **§6.4 release (wind-up is paid by release quality).** (a) Grade the release exactly as written below but on the *un-wound* swing, that is with body-frame rapidity `tWRel − windUp`; this gives `quality`. (b) `kept = windUp · transit.windKeep[quality]` (`[perfect, good, ok, bad]` = `[1, 0.6, 0.3, 0]`); a **forced** release at the sweep limit keeps nothing and also stuns for `0.3 s`. (c) Compute the exit velocity with body-frame rapidity `tWRel − windUp + kept`. The event's `dw` is the real change. So a long hold is a bet: the spin gets faster, the release gets harder, and a botched or late release throws the stored speed away.
+>
+> **Medal measure.** `g = max(0, wLabBeforeClamp − tWIn) + (wind-up cut off by the clamp during this hold × the same keep share)`, where `tWIn` is the lab rapidity at this engage. `bodyBest[b] = max(bodyBest[b], g)` for the released body `b`, and `dwEarned = Σ bodyBest`. So each body counts once, by its best swing: swinging back and forth between two bodies cannot farm a medal, and a system has a ceiling.
+>
+> **§10 pickups.** Combo: a pickup collected while `comboTimer > 0` extends the chain (`combo += 1`), otherwise `combo = 1`; `comboTimer = transit.comboWindow`; amount × `min(transit.comboMax, 1 + transit.comboStep · (combo − 1))`; the `pickup` event carries `combo`; `TransitResult.bestCombo` is the longest chain. The timer counts down in sim time; at zero `combo = 0`. Scoop bands: while tethered inside a band the rate is × `(1 + ω / transit.scoopSpinRef)`.
+>
+> **§12 hunger.** `hunger.starveMode`: `'off'` no ration drain and no starving (the default on every difficulty); `'hull'` at zero snacks lose one hull and set `snacks = hunger.starveRefill`; `'death'` as written below.
+>
+> **§14 new required tests.** Wind-up equals `windK · ln(r0 / r)` to 1e-9; re-grabbing or letting out and reeling in again never winds twice; the hash covers `visitMinR, windUp, combo, comboTimer, dwEarned, bodyBest`; `dwEarned` never decreases and equals `Σ bodyBest`; alternating between two bodies for 200 swings raises `dwEarned` no further after each body's best swing; a forced release keeps no wind-up.
+>
+> **§15 feel.** The clock runs at `run.paceTransit × γ^run.paceGammaExp` sim-seconds per real second, capped at `run.paceMax` (app only). Reel input: W/S or up/down, wheel, right stick Y, vertical drag on touch. The view shows spin as power (shortening bright beam, wrap trail, speed lines, push-in), `windUp` beside the release gain, combo pops, and a medal bar from `dwEarned` against `medals.* × dwPar × (SystemSpec.boostFactor ?? 1)`.
+
 ## 1. The experience
 
 The saucer crosses a star system on its orbital plane, seen from above. The player has **one main button**: hold to throw a gravity anchor at the nearest body in range and swing around it on a circle; let go to fly off along the tangent. Leaving a body *in the direction it is moving* adds its speed to yours; leaving against its motion takes speed away. Everything else (a little steering that costs fuel, a few boost charges) is seasoning. A stage lasts 30 to 90 seconds and offers three to eight worthwhile swings. Crashing costs hull and speed; a black hole's horizon ends the run.
@@ -82,7 +109,9 @@ With body state `(b, u)` at time `t`: `β_ship = p/√(1+|p|²)`, `β_rel = subV
 
 * `tDir = sign(r⃗ × β_rel)` (z component; `+1` if `|cross| < 1e-9 · d`).
 * `tWRel = clamp(atanh|β_rel|, 0.02, maxW)`. All relative speed becomes tangential, exactly as in One More Line.
-* `tRadius = d`, `tAngle = atan2(r⃗.y, r⃗.x)`, `tSweep = 0`, `tWIn = w`, `tBody = id`, `mode = Tethered`, `tethers += 1`, `anchorArmed = false`. Emit `tetherEngage`.
+* `tRadius = d`, `tAngle = atan2(r⃗.y, r⃗.x)`, `tSweep = (id = sweepBody) ? tSweep : 0`, `sweepBody = −1`, `tWIn = w`, `tBody = id`, `mode = Tethered`, `tethers += 1`, `anchorArmed = false`. Emit `tetherEngage`.
+
+**The sweep limit is per visit, not per grab.** After a release `tSweep` keeps its value and `sweepBody` remembers the body. Each Free tick, if `sweepBody ≥ 0` and the ship is farther from that body than its anchor ring (ring radius × `stats.anchorRingMul`), `sweepBody = −1`. Grabbing the same body again before leaving its ring continues the old sweep count, so letting go and grabbing again cannot extend a swing or farm a spin zone. An engage attempt on `sweepBody` with `tSweep ≥ stats.maxTetherAngle − 0.05` fails as if nothing were in range. (Found by the solver's builder.)
 
 ### 6.3 Advance
 
@@ -96,7 +125,7 @@ Position uses a plain circle around the moving body (Galilean), velocity bookkee
 
 ### 6.4 Release
 
-Set `p`, `w` (clamped to `maxW`), `bearing` from the virtual release state. `dw = w − tWIn`. `bestSling = max(bestSling, dw)`; if `dw > 0`, `dwGained += dw`. `cooldown = balance.transit.tetherCooldown`; `mode = Free`.
+Set `p`, `w` (clamped to `maxW`), `bearing` from the virtual release state. `dw = w − tWIn`. `bestSling = max(bestSling, dw)`; if `dw > 0`, `dwGained += dw`. `cooldown = balance.transit.tetherCooldown`; `sweepBody = tBody`; `mode = Free`.
 
 Quality: `wBest = tWRel + atanh|u|` (clamped). `f = (w − tWIn)/(wBest − tWIn)` when `wBest > tWIn + 1e-6`, otherwise 1 if `dw ≥ 0` else 0. `perfect` if `f ≥ qualityPerfect`, `good` if `≥ qualityGood`, `ok` if `≥ qualityOk`, else `bad`; any `dw < 0` is `bad`. Emit `tetherRelease {dw, w, bearing, forced, quality}`.
 

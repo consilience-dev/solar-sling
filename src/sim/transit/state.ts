@@ -21,6 +21,8 @@ const TUNING = {
 
 /** TransitState plus the private fields. The README lists what each one is for. */
 export interface SimState extends TransitState {
+  /** Contracts v6: while Free, the body `tSweep` still counts for, or -1. Declared here until v6 lands. */
+  sweepBody: number;
   /** Body cache for time `t`, see bodies.ts for the layout. */
   _bodies: Float64Array;
   /** 1 once a flare event has hit. Events of all 'flare' hazards concatenated in hazard order. */
@@ -79,6 +81,12 @@ function blank(spec: SystemSpec, stats: ShipStats, balance: BalanceConfig): SimS
     tWRel: 0,
     tWIn: 0,
     tSweep: 0,
+    sweepBody: -1,
+    visitMinR: 0,
+    windUp: 0,
+    combo: 0,
+    comboTimer: 0,
+    dwEarned: 0,
     anchorWasDown: false,
     anchorArmed: false,
     boostWasDown: false,
@@ -180,6 +188,12 @@ export function copyInto(target: TransitState, source: TransitState): void {
   dst.tWRel = src.tWRel;
   dst.tWIn = src.tWIn;
   dst.tSweep = src.tSweep;
+  dst.sweepBody = src.sweepBody;
+  dst.visitMinR = src.visitMinR;
+  dst.windUp = src.windUp;
+  dst.combo = src.combo;
+  dst.comboTimer = src.comboTimer;
+  dst.dwEarned = src.dwEarned;
   dst.anchorWasDown = src.anchorWasDown;
   dst.anchorArmed = src.anchorArmed;
   dst.boostWasDown = src.boostWasDown;
@@ -265,7 +279,7 @@ export function hash(state: TransitState): number {
   const s = state as SimState;
   let h = mixAll(FNV_BASIS, [
     ...[s.tick, s.t, s.x, s.y, s.px, s.py, s.w, s.bearing, s.mode],
-    ...[s.tBody, s.tRadius, s.tAngle, s.tDir, s.tWRel, s.tWIn, s.tSweep],
+    ...[s.tBody, s.tRadius, s.tAngle, s.tDir, s.tWRel, s.tWIn, s.tSweep, s.sweepBody],
     ...[Number(s.anchorWasDown), Number(s.anchorArmed), Number(s.boostWasDown)],
     ...[s.cooldown, s.invuln, s.stun, s.heat, s.bumpersLeft, s.dockTimer],
     ...[s.properSeconds, s.rationsUsed, s.damageTaken, s.tethers, s.bestSling, s.dwGained],

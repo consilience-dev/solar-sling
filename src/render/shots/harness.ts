@@ -1,6 +1,6 @@
 import { WebGLRenderer } from 'three';
 import { hashString } from '@/core/prng';
-import { makeBlueNoiseTexture } from '../core/blueNoise';
+import '../bodies/all';
 import { createRenderContext } from '../core/context';
 import { defaultQuality } from '../core/quality';
 import { createPresent } from './present';
@@ -36,7 +36,6 @@ export async function runShot(
     renderer.setPixelRatio(1);
     renderer.setSize(w, h, false);
     const ctx = createRenderContext(renderer, defaultQuality('high'));
-    ctx.shared.uBlueNoise.value = makeBlueNoiseTexture();
     ctx.shared.uResolution.value.set(w, h);
     const present = createPresent(ctx, w, h);
     const seed = hashString(id);

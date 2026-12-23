@@ -19,7 +19,7 @@ Everything needed to build the game, written so that many builders can work at o
 | `CHANGELOG.md` | Every change to a spec or contract, with who found the problem |
 
 ## Folders
-* `contracts/`: the shared TypeScript types every item builds against (version 4). Copied to `src/contracts/` by the integrator. One owner: the planner.
+* `contracts/`: the shared TypeScript types every item builds against (version 7). Copied to `src/contracts/` by the integrator. One owner: the planner.
 * `items/`: one brief per build item. A brief is standalone: goal, files it may touch, requirements, acceptance, what is out of scope.
 * `reference/`: PG's inspiration images (mood only, never shipped or committed), the canonical render types, and the first economy check.
 
@@ -27,3 +27,6 @@ Everything needed to build the game, written so that many builders can work at o
 * If a spec looks wrong, say so. File a Contract Change Request in `/mnt/project-files/handoff/CCR/` or message the planner's thread; do not quietly work around it.
 * Only numbers in `BalanceConfig` are tuned, and only with a before and after balance report.
 * The game is built and tested entirely in the cloud. Nothing here needs PG's own computer.
+
+
+**After PG's first playtest (23 Dec):** read `items/FB1-playtest-1-rework.md` first. It changes pace, the slingshot, pickups, flight, food and how a run is scored, and the specs carry matching amendment blocks.

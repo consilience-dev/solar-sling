@@ -1,12 +1,15 @@
 /** The twelve perks (07-economy §4) as data. Names and descriptions live in src/content. */
 import type { PerkId, Resources, ShipStats, UpgradeCost } from '@/contracts/run';
 
+/** The plain numbers of the ship, without the named modifiers. */
+export type ShipNumbers = Omit<ShipStats, 'mods'>;
+
 export interface PerkDef {
   id: PerkId;
   cost: UpgradeCost;
   /** Ship numbers multiplied by, then increased by, these amounts while the perk is owned. */
-  mul?: Partial<ShipStats>;
-  add?: Partial<ShipStats>;
+  mul?: Partial<ShipNumbers>;
+  add?: Partial<ShipNumbers>;
   /** Handed over once, on purchase. */
   grant?: Partial<Resources>;
 }
@@ -17,6 +20,12 @@ export const PERK_TUNING = {
   hagglerDiscount: 0.2,
   /** `tailwind`: rapidity added on every system entry. */
   tailwindDw: 0.02,
+  /** `leftovers`: rations found when the pantry runs empty, once per run. */
+  leftoversRations: 1,
+  /** `tipJar`: scrap after a stage without damage. */
+  tipJarScrap: 15,
+  /** `gourmet`: extra share of every snack pickup. */
+  gourmetBonus: 0.25,
 };
 
 const ONE_EXOTIC: UpgradeCost = { scrap: 0, exotic: 1 };
