@@ -106,7 +106,7 @@ function circleIsFree(d: Draft, host: BodySpec, r: number): boolean {
     }
     const [mine, theirs] = [radialExtent(d.bodies, host.id), radialExtent(d.bodies, b.id)];
     if (Math.max(theirs.lo - mine.hi, mine.lo - theirs.hi) > r + pad) return true;
-    return closestApproach(d, host.id, b.id) > r + pad;
+    return closestApproach(d, host.id, b.id, true) > r + pad;
   });
 }
 

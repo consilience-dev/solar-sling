@@ -21,7 +21,7 @@ import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
 
 const SEEDS = 300;
 /** Clusters have up to 15 bodies, which takes seconds when other test files share the CPU. */
-const SEEDS_TIMEOUT_MS = 30_000;
+const SEEDS_TIMEOUT_MS = 90_000;
 const TIERS = [0, 0.35, 0.7, 1];
 const make = (id: ArchetypeId, seed: number, tier = TIERS[seed % TIERS.length]) =>
   generateSystem(sampleNode(id, seed, tier), SAMPLE_CONTEXT);
@@ -274,8 +274,7 @@ describe('rails', () => {
   it('keeps an eccentric orbit inside its radial extent and under its top speed', () => {
     const s = generateSystem(sampleNode('sunlike', 2), SAMPLE_CONTEXT);
     const bodies = s.bodies;
-    // closestApproach samples the orbit, so its error grows with the size: 0.4 su at 170 su.
-    Object.assign(bodies[1]!.orbit!, { a: 70, e: 0.6 });
+    bodies[1]!.orbit!.e = 0.6;
     const { lo, hi } = radialExtent(bodies, 1);
     const period = bodies[1]!.orbit!.period;
     const at = still();
