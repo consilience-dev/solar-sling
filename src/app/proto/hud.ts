@@ -835,6 +835,9 @@ export class Hud {
         this.tick('A big world becomes down', this.settings.worldIsDown, (worldIsDown) =>
           this.change({ worldIsDown }),
         ),
+        this.tick('Show the turning wheels', this.settings.wheels, (wheels) =>
+          this.change({ wheels }),
+        ),
         this.tick('The stream rushes by at the edge', this.settings.edgeRush, (edgeRush) =>
           this.change({ edgeRush }),
         ),

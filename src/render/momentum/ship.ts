@@ -161,6 +161,11 @@ export class TumblingShip {
     this.object.matrixWorldNeedsUpdate = true;
   }
 
+  /** The wheels of light that show what the ship turns against. */
+  setWheels(on: boolean): void {
+    this.hoops.object.visible = on;
+  }
+
   dispose(): void {
     this.object.removeFromParent();
     this.trim.dispose();
