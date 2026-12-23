@@ -2,12 +2,15 @@ import type { Rng } from '@/contracts/core-api';
 import type { CruiseBackdrop, LegDestination, NebulaSpec } from '@/contracts/cruise';
 import type { MapNode } from '@/contracts/galaxy';
 import { cos, sin, TAU } from '@/core/dmath';
-import { distanceToLine, linesOf } from './lines';
-import { REGION_COURSE } from './tables';
+import type { Landmark } from './course';
+import { distanceToSegment } from './lines';
+import { REGION_COURSE, type RegionCourse } from './tables';
 
 const TUNING = {
+  /** A nebula place is a little larger than its field of clouds. */
+  placeSpread: 1.2,
   minNebulae: 3,
-  maxNebulae: 7,
+  maxNebulae: 6,
   radius: [450, 1250] as const,
   /** Least distance from every line, in radii (04-cruise-spec §5 asks for 1.2 off the axis). */
   offAxis: 1.25,
@@ -22,34 +25,59 @@ const TUNING = {
   angleJitter: 0.3,
 };
 
-/** Nebulae spread around the course, never across it. Consecutive ones land on different sides. */
+/**
+ * Nebulae: one around every nebula place, to be flown through, and others in the distance, clear of the
+ * direct routes. Consecutive ones land on different sides.
+ */
 export function placeNebulae(
+  rng: Rng,
+  destinations: readonly LegDestination[],
+  landmarks: readonly Landmark[],
+  length: number,
+  from: MapNode['region'],
+  to: MapNode['region'],
+): NebulaSpec[] {
+  const near = landmarks
+    .filter((l) => l.kind === 'nebula')
+    .map(({ centre, radius }): NebulaSpec => {
+      const look = lookOf(rng, REGION_COURSE[to]);
+      return { ...centre, radius: radius * TUNING.placeSpread, ...look, seed: rng.u32() };
+    });
+  const count = rng.int(TUNING.minNebulae, TUNING.maxNebulae - near.length);
+  return [...near, ...distantNebulae(rng, destinations, length, from, to, count)];
+}
+
+function lookOf(rng: Rng, region: RegionCourse): Pick<NebulaSpec, 'kind' | 'palette'> {
+  const kinds = Object.keys(region.nebulae) as Array<NebulaSpec['kind']>;
+  const kind = kinds[rng.weighted(kinds.map((k) => region.nebulae[k]!))]!;
+  return { kind, palette: region.palettes[rng.chance(TUNING.accentShare) ? 1 : 0] };
+}
+
+function distantNebulae(
   rng: Rng,
   destinations: readonly LegDestination[],
   length: number,
   from: MapNode['region'],
   to: MapNode['region'],
+  count: number,
 ): NebulaSpec[] {
-  const lines = linesOf(destinations);
-  const count = rng.int(TUNING.minNebulae, TUNING.maxNebulae);
+  const start = { x: 0, y: 0, z: 0 };
+  const ends = destinations.map(({ x, y }) => ({ x, y, z: length }));
   const turn = rng.range(0, TAU);
   const [near, far] = TUNING.planes;
   return Array.from({ length: count }, (_, i) => {
     const f = near + ((far - near) * (i + rng.float())) / count;
     const region = REGION_COURSE[f < (near + far) / 2 ? from : to];
-    const kinds = Object.keys(region.nebulae) as Array<NebulaSpec['kind']>;
-    const kind = kinds[rng.weighted(kinds.map((k) => region.nebulae[k]!))]!;
     const radius = rng.range(...TUNING.radius);
     const jitter = rng.range(-TUNING.angleJitter, TUNING.angleJitter);
     const angle = turn + i * TAU * TUNING.turnStep + jitter;
     const z = f * length;
     let out = radius * (TUNING.offAxis + rng.range(0, TUNING.drift));
     const at = () => ({ x: out * cos(angle), y: out * sin(angle), z });
-    while (lines.some((l) => distanceToLine(l, at(), length) < radius * TUNING.offAxis)) {
+    while (ends.some((end) => distanceToSegment(start, end, at()) < radius * TUNING.offAxis)) {
       out += TUNING.pushStep;
     }
-    const palette = region.palettes[rng.chance(TUNING.accentShare) ? 1 : 0];
-    return { ...at(), radius, kind, palette, seed: rng.u32() };
+    return { ...at(), radius, ...lookOf(rng, region), seed: rng.u32() };
   });
 }
 
@@ -58,6 +86,7 @@ export function makeBackdrop(
   from: MapNode,
   targets: readonly MapNode[],
   destinations: readonly LegDestination[],
+  landmarks: readonly Landmark[],
   length: number,
 ): CruiseBackdrop {
   const to = targets[0]!;
@@ -73,7 +102,7 @@ export function makeBackdrop(
     // A leg inside one region still changes colour along the way.
     paletteTo: palettesTo[from.region === to.region ? 1 : 0],
     starDensity: REGION_COURSE[to.region].starDensity,
-    nebulae: placeNebulae(rng, destinations, length, from.region, to.region),
+    nebulae: placeNebulae(rng, destinations, landmarks, length, from.region, to.region),
     seed: rng.u32(),
   };
 }
