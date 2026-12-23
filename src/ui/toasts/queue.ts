@@ -25,6 +25,8 @@ const FULL: Partial<Record<ResourceKind, string>> = {
 };
 /** Less than this shows as nothing. */
 const VISIBLE_AMOUNT = 0.05;
+/** Keeps a sum of parts that should be whole, such as 2.9999999, from losing a piece. */
+const ROUNDING = 1e-6;
 const BRAKING = { text: 'Braking', tone: 'good' } as const;
 const TOO_FAST = { text: 'Speeding up', tone: 'bad' } as const;
 const DAMAGE: Record<Extract<GameEvent, { type: 'damage' }>['cause'], string> = {
@@ -73,11 +75,13 @@ export function pushPickup(store: UiStore, kind: ResourceKind, amount: number): 
     if (text && !isShown) pushToast(store, { kind: 'info', text, tone: 'neutral' });
     return;
   }
+  // The cargo box and the shop count whole pieces, rounded down.
+  const whole = Math.floor(total + ROUNDING);
   const toast: Toast = {
     id: existing?.id ?? nextId++,
     kind: 'pickup',
     text: RESOURCE_NAME[kind],
-    detail: `+${Number.isInteger(total) ? formatInt(total) : total.toFixed(1)}`,
+    detail: whole > 0 ? `+${formatInt(whole)}` : undefined,
     tone: 'good',
   };
   pickups.set(toast, { kind, amount: total });
