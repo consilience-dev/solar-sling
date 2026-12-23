@@ -96,11 +96,12 @@ describe.each(ARCHETYPE_IDS)('%s', (id) => {
 });
 
 describe('variety', () => {
+  // The finale is a fixed arena: its stage never changes size, only its S-stars, pods and colours do.
   it.each(ARCHETYPE_IDS)('%s changes from seed to seed', (id) => {
     const specs = Array.from({ length: 40 }, (_, seed) => make(id, seed, 0.5));
     const distinct = (of: (s: SystemSpec) => unknown) => new Set(specs.map(of)).size;
     expect(distinct((s) => s.bodies.length)).toBeGreaterThan(1);
-    expect(distinct((s) => Math.round(s.radius / 10))).toBeGreaterThan(4);
+    if (id !== 'sgrA') expect(distinct((s) => Math.round(s.radius / 10))).toBeGreaterThan(4);
     expect(distinct((s) => `${s.backdrop.palette}+${s.backdrop.accent}`)).toBeGreaterThan(1);
   });
 

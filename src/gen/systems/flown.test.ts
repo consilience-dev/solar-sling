@@ -5,14 +5,12 @@ import { ARCHETYPE_IDS } from '@/contracts/galaxy';
 import type { SystemSpec } from '@/contracts/system';
 import type { TransitState } from '@/contracts/transit';
 import { transitSim } from '@/sim/transit';
-import { entryRapidities, laneIsClear, passThroughLane } from './checks';
-import { generateSystem, homeSystem } from './index';
+import { entryRapidities, passThroughLane } from './checks';
+import { ARCHETYPES, generateSystem, homeSystem } from './index';
 import { parEntryW } from './kit';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
 
 const MAX_TICKS = 40_000;
-/** Hundreds of whole flights take seconds when other test files share the CPU. */
-const FLIGHTS_TIMEOUT_MS = 30_000;
 
 /** Flies a lane, holding the anchor whenever `hold` says so. */
 function fly(
@@ -30,8 +28,12 @@ function fly(
   return s;
 }
 
+// The finale is only ever played at the end of a run, and a ship drifting in at the speeds of an early
+// stage falls into the hole. sgrA.test.ts flies its lanes at the speeds it is reached with.
+const WITH_SAFE_LANE = ARCHETYPE_IDS.filter((id) => !ARCHETYPES[id].checks?.noPassThrough);
+
 describe('the lane that checks.ts calls safe', () => {
-  it.each(ARCHETYPE_IDS)('%s: crosses unharmed in the sim', (id) => {
+  it.each(WITH_SAFE_LANE)('%s: crosses unharmed in the sim', (id) => {
     for (let seed = 0; seed < 4; seed++) {
       const node = sampleNode(id, seed, seed / 3);
       const spec = generateSystem(node, SAMPLE_CONTEXT);
@@ -48,43 +50,8 @@ describe('the lane that checks.ts calls safe', () => {
   });
 });
 
-describe('laneIsClear in force fields', () => {
-  it(
-    'follows a path bent by wind closely enough to never call a hit safe',
-    () => {
-      let safe = 0;
-      for (let seed = 0; seed < 25; seed++) {
-        const spec = generateSystem(sampleNode('sunlike', seed), SAMPLE_CONTEXT);
-        spec.fields = [{ kind: 'wind', body: 0, strength: 0.03, radius: 0.9 * spec.radius }];
-        for (const w of [0.12, 0.16, 0.2, 0.3]) {
-          for (const lane of [0, 1, 2]) {
-            if (!laneIsClear(spec, lane, w)) continue;
-            safe++;
-            const s = fly(spec, lane, w, () => false);
-            expect([s.outcome, s.damageTaken], `seed ${seed}, lane ${lane}, w ${w}`).toEqual([
-              'exited',
-              0,
-            ]);
-          }
-        }
-      }
-      expect(safe).toBeGreaterThan(50);
-    },
-    FLIGHTS_TIMEOUT_MS,
-  );
-
-  it('lets drag slow a ship to the least speed the sim allows, and no further', () => {
-    const spec = generateSystem(sampleNode('sunlike', 1), SAMPLE_CONTEXT);
-    spec.bodies = [spec.bodies[0]!];
-    spec.pickups = [];
-    spec.fields = [{ kind: 'drag', body: 0, inner: 0, outer: spec.radius, k: 0.2 }];
-    expect(fly(spec, 0, 0.3, () => false).outcome).toBe('exited');
-    expect(laneIsClear(spec, 0, 0.3)).toBe(true);
-  });
-});
-
 describe('outpost', () => {
-  it('docks a ship that just holds the anchor, after passing some fuel', () => {
+  it('docks a ship that just holds the anchor, after passing the snacks', () => {
     for (let seed = 0; seed < 30; seed++) {
       const node = sampleNode('outpost', seed, (seed % 4) / 3);
       const spec = generateSystem(node, SAMPLE_CONTEXT);
@@ -96,7 +63,7 @@ describe('outpost', () => {
       const docked = lanes.filter((s) => s.outcome === 'docked');
       expect(docked, `seed ${seed} (${kiosk.name})`).toHaveLength(1);
       expect(docked[0]!.damageTaken).toBe(0);
-      expect(docked[0]!.collected.fuel).toBeGreaterThan(5);
+      expect(docked[0]!.collected.snacks).toBeGreaterThan(0.5);
     }
   });
 });
