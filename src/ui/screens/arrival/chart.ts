@@ -1,16 +1,32 @@
 /** The navigator's chart of a system: where everything stands at the moment the saucer crosses the rim. */
 import type { BodySpec, EntryLane, OrbitSpec, SystemSpec } from '@/contracts';
+import { C_SU, SHIP_RADIUS_SU } from '@/contracts';
 
 /** The parts of a body the chart reads. A whole `BodySpec` fits. */
 export type ChartBody = Pick<
   BodySpec,
   'kind' | 'name' | 'parent' | 'orbit' | 'radius' | 'anchor' | 'visual'
->;
+> &
+  Partial<Pick<BodySpec, 'heat'>>;
 /** The parts of a system the chart reads. A whole `SystemSpec` fits. */
 export interface ChartSystem
   extends Pick<SystemSpec, 'name' | 'radius' | 'entryLanes' | 'exitBearings' | 'dock'> {
   bodies: readonly ChartBody[];
 }
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** What burns or swallows a ship. */
+const SUNS: ReadonlySet<BodySpec['kind']> = new Set([
+  'star',
+  'brownDwarf',
+  'whiteDwarf',
+  'neutronStar',
+  'blackHole',
+]);
 
 export const CHART = {
   /** Half the side of the square drawing, in drawing units. */
@@ -51,6 +67,8 @@ const TUNING = {
   nameGap: 4,
   /** Steps of Newton's method for an eccentric orbit. Six reach full precision below e = 0.95. */
   newtonSteps: 6,
+  /** Distance between the points of a lane that are checked for suns, su. */
+  lookStep: 4,
   /** How far a lane is drawn into the system, as a share of the rim radius. */
   laneReach: 0.5,
   /** Orbits narrower than this on paper are left out: they would be a blot round their parent. */
@@ -102,6 +120,8 @@ export interface LaneLine {
   /** Where it crosses the rim, and where the drawn line ends. */
   y0: number;
   y1: number;
+  /** Straight on, this way in runs into the star or its heat. */
+  isRisky: boolean;
 }
 
 export interface Chart {
@@ -133,7 +153,7 @@ const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 &
 const wrapPi = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
 /** Position on an orbit at t = 0, relative to the parent, in the system's own frame (y up). */
-export function orbitStart(o: OrbitSpec): { x: number; y: number } {
+export function orbitStart(o: OrbitSpec): Point {
   if (o.e === 0) {
     const angle = o.argPeri + o.dir * o.meanAnomaly0;
     return { x: o.a * Math.cos(angle), y: o.a * Math.sin(angle) };
@@ -167,10 +187,43 @@ function paintOf(body: ChartBody): readonly [string, string] {
   return [paint[0]!, paint[1]!];
 }
 
-/** Lays a system out on the chart. Parents come before children in a spec, so one pass places them all. */
-export function layOut(system: ChartSystem): Chart {
+/** Position at time t, s, in the system's own frame. Parents come before children in a spec. */
+function positionAt(bodies: readonly ChartBody[], index: number, t: number): Point {
+  const { orbit, parent } = bodies[index]!;
+  const origin = parent >= 0 ? positionAt(bodies, parent, t) : { x: 0, y: 0 };
+  if (!orbit) return origin;
+  const turned = orbit.meanAnomaly0 + (2 * Math.PI * t) / orbit.period;
+  const { x, y } = orbitStart({ ...orbit, meanAnomaly0: turned });
+  return { x: origin.x + x, y: origin.y + y };
+}
+
+/** True if a ship that flies straight on from this lane meets a sun, or comes near enough to burn. */
+function meetsSun({ bodies, radius }: ChartSystem, offset: number, w: number): boolean {
+  const start = -Math.sqrt(Math.max(0, radius * radius - offset * offset));
+  const speed = C_SU * Math.tanh(w);
+  return bodies.some((body, index) => {
+    if (!SUNS.has(body.kind)) return false;
+    const reach = Math.max(body.radius + SHIP_RADIUS_SU, body.heat?.radius ?? 0);
+    for (let y = start; y < -start; y += TUNING.lookStep) {
+      const at = positionAt(bodies, index, (y - start) / speed);
+      if (Math.hypot(at.x - offset, at.y - y) < reach) return true;
+    }
+    return false;
+  });
+}
+
+/** The lane to offer first: the centre, unless it is risky and another one is not. */
+export function defaultLane({ lanes }: Pick<Chart, 'lanes'>): number {
+  const centre = lanes.find((l) => l.label === 'centre') ?? lanes[0];
+  const best = centre?.isRisky ? (lanes.find((l) => !l.isRisky) ?? centre) : centre;
+  return best?.index ?? 0;
+}
+
+/** Lays a system out on the chart. Parents come before children in a spec, so one pass places them all.
+ * `w` is the rapidity the ship arrives with. */
+export function layOut(system: ChartSystem, w: number): Chart {
   const scale = CHART.rim / system.radius;
-  const at: Array<{ x: number; y: number }> = [];
+  const at: Point[] = [];
   const bodies: Placed[] = [];
   const orbits: OrbitLine[] = [];
   system.bodies.forEach((body, index) => {
@@ -200,7 +253,8 @@ export function layOut(system: ChartSystem): Chart {
     .map((lane, index): LaneLine => {
       const x = lane.offset * scale;
       const y0 = Math.sqrt(Math.max(0, CHART.rim * CHART.rim - x * x));
-      return { index, label: lane.label, x, y0, y1: y0 - CHART.rim * TUNING.laneReach };
+      const y1 = y0 - CHART.rim * TUNING.laneReach;
+      return { index, label: lane.label, x, y0, y1, isRisky: meetsSun(system, lane.offset, w) };
     })
     .sort((a, b) => a.x - b.x);
   const exits = system.exitBearings.map((bearing) => {

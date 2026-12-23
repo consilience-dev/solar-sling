@@ -154,6 +154,12 @@
   stroke: var(--paper-ink);
   stroke-width: 2;
 }
+.chart-lane.is-risky .chart-lane-line {
+  stroke: var(--c-stamp);
+}
+.chart-lane.is-risky .chart-lane-head {
+  fill: var(--c-stamp);
+}
 .chart-dome {
   fill: #9be8d9;
   stroke: var(--paper-ink);
@@ -207,6 +213,10 @@
   text-wrap: balance;
 }
 
+.arrival-note.is-risky {
+  color: #a81f36;
+}
+
 /* The stubs, perforated along the top and between each other. */
 .arrival-stubs {
   display: grid;
@@ -225,6 +235,11 @@
   font-style: italic;
   font-weight: 800;
   cursor: pointer;
+}
+.arrival-stubs small {
+  display: block;
+  color: #a81f36;
+  font-size: var(--fs-12);
 }
 .arrival-stubs button + button {
   border-left: var(--ink-line) dashed var(--paper-ink);
