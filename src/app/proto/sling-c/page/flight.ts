@@ -104,6 +104,10 @@ export class Flight {
   get stars(): number {
     return starsNow(this.curr);
   }
+  /** Fast enough for all three stars, but something was hit on the way. */
+  get hasLostStar(): boolean {
+    return this.curr.hits > 0 && this.w >= (this.starMarks[2] ?? Number.POSITIVE_INFINITY);
+  }
   get w(): number {
     return this.curr.w;
   }

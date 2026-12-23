@@ -242,7 +242,7 @@ export class Cards {
     this.card('LIGHT SPEED', [rows], 'Again', this.onStart);
   }
 
-  between(stars: number, from: number, to: number, stop: string): void {
+  between(stars: number, from: number, to: number, note: string): void {
     const veil = document.createElement('div');
     veil.className = 'veil';
     const box = document.createElement('div');
@@ -258,7 +258,7 @@ export class Cards {
     const strong = document.createElement('strong');
     strong.textContent = `In at ${formatPercent(from)}, out at ${formatPercent(to)}`;
     const next = document.createElement('span');
-    next.textContent = `On to ${stop}`;
+    next.textContent = note;
     box.append(won, strong, next, this.choice(CHOICES[0]!));
     veil.append(box);
     this.show(veil);

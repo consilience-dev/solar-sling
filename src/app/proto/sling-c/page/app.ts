@@ -358,7 +358,12 @@ export class App {
     }
     this.phase = 'between';
     this.wait = TUNING.between;
-    this.cards.between(flight.stars, flight.entry, flight.w, flight.gate.name);
+    this.cards.between(
+      flight.stars,
+      flight.entry,
+      flight.w,
+      flight.hasLostStar ? 'A hit cost you the third star.' : `On to ${flight.gate.name}`,
+    );
     this.o.sound.stars(flight.stars);
   }
 
