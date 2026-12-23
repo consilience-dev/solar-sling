@@ -15,6 +15,7 @@ import { C_SU } from '@/contracts/units';
 import { atan2, cosh, hypot, lerp, makeRng, PI, sinh, TAU } from '@/core';
 import { type Cast, castBody, chainPickups } from './cast';
 import { layChains } from './chains';
+import { entryRapidities } from './checks';
 import {
   addBody,
   aimBody,
@@ -353,7 +354,10 @@ function layOut(rng: Rng, p: GenParams): SystemSpec {
 
 /** Redraws until a ship without input drifts through: the lane check does not know that shells shove. */
 function generate(rng: Rng, p: GenParams): SystemSpec {
-  const hurts = (s: SystemSpec) => plainRun({ ...s, pickups: [] }, p, 0, false).damageTaken > 0;
+  // Slow ships are shoved furthest, so the speeds from the slowest up to par are the ones to try.
+  const speeds = entryRapidities(p).filter((w, i) => i % 2 === 0 && w <= parEntryW(p));
+  const hurts = (s: SystemSpec) =>
+    speeds.some((w) => plainRun({ ...s, pickups: [] }, p, 0, false, w).damageTaken > 0);
   let spec = layOut(rng.fork(0), p);
   for (let i = 1; i < TUNING.tries && hurts(spec); i++) {
     spec = layOut(rng.fork(i), p);

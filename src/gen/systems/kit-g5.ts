@@ -114,7 +114,7 @@ export function meetInLanes(
 }
 
 /**
- * Flies a beginner's run at par speed: hold the anchor from the start, swing the first body in reach for
+ * Flies a beginner's run, at par speed unless told otherwise: hold the anchor from the start, swing the first body in reach for
  * a quarter turn, let go and coast to the end. Without `swing` the ship only coasts.
  */
 export function plainRun(
@@ -122,9 +122,10 @@ export function plainRun(
   p: GenParams,
   lane: number,
   swing: boolean,
+  w = parEntryW(p),
 ): TransitState {
   const { ship, run } = p.balance;
-  const entry = { lane, w: parEntryW(p) };
+  const entry = { lane, w };
   const s = transitSim.create(spec, entry, ship, { ...run.start }, p.balance);
   let anchor = swing;
   for (let i = 0; i < TUNING.maxTicks && !s.outcome; i++) {
