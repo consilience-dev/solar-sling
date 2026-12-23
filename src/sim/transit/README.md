@@ -1,7 +1,66 @@
 # src/sim/transit
 
-2D slingshot simulation. Pure: runs in Node, so no DOM, three.js, `Math.random`, `Date` or `performance`, and transcendental maths goes through `core/dmath`.
+The 2D slingshot simulation. Rules: `03-transit-spec.md` in the plan. Types: `src/contracts/transit.ts`.
 
-**May import:** `contracts`, `core`
+Pure: runs in Node, so no DOM, three.js, `Math.random`, `Date` or `performance`, and transcendental maths goes through `core/dmath`.
 
-Enforced by `npm run boundaries`.
+**May import:** `contracts`, `core`. Enforced by `npm run boundaries`.
+
+## Driving it
+
+```ts
+import { fxSunlike, transitSim } from '@/sim/transit';
+
+const s = transitSim.create(fxSunlike, { lane: 1, w: 0.3 }, stats, res, balance);
+while (s.outcome === null) {
+  transitSim.step(s, { anchor, steer, boost }); // one tick, 1/120 s
+  for (const e of s.events) play(e); // only the events of this tick
+}
+const stage = transitSim.result(s); // throws while the stage is still running
+```
+
+- Pass the raw button state every tick. The sim finds the press and release edges itself.
+- The `res` you pass in is copied and clamped to the ship's capacity, never changed.
+- `spec`, `stats` and `balance` are shared, not copied. Do not change them during a stage.
+- For search, allocate one scratch state with `clone` and reset it with `copyInto`, which does not allocate.
+- `predict` point k is the ship's position after `(k + 1) * strideTicks` ticks. It matches `step` exactly until an input, hazard or pickup interferes.
+- A bot that wants to press or release on tick n sets the input for the step that makes `s.tick` equal n.
+
+## Files
+
+| File          | Holds                                                                                         |
+| ------------- | --------------------------------------------------------------------------------------------- |
+| `step.ts`     | the tick, in the order of spec section 4                                                      |
+| `bodies.ts`   | Kepler orbits and the per-tick body cache                                                     |
+| `motion.ts`   | speed bookkeeping, force fields, tether, boost                                                |
+| `damage.ts`   | collisions, heat, the five hazards                                                            |
+| `collect.ts`  | pickups, scoop bands, docking                                                                 |
+| `predict.ts`  | free-flight prediction                                                                        |
+| `state.ts`    | create, clone, copyInto, result, hash                                                         |
+| `fixtures.ts` | hand-made systems, listed in `TRANSIT_FIXTURES` with the lanes that are safe to coast through |
+| `validate.ts` | `validateSpec(spec)` returns a list of problems, empty when the spec is fine                  |
+| `test-kit.ts` | test helpers, not exported                                                                    |
+
+## Private state
+
+| Field                       | Meaning                                                               |
+| --------------------------- | --------------------------------------------------------------------- |
+| `_bodies`                   | body cache for time `t`: x, y, vx, vy, radius, pulse per body         |
+| `_flareHit`                 | 1 once a flare event has hit; events of all flare hazards in a row    |
+| `_scoopTicks`, `_scoopGain` | per body: length of the open scoop window and the amount gained in it |
+| `_pMin`, `_pMax`            | sinh of the rapidity floor and cap                                    |
+
+`copyInto` and `hash` list the fields by hand. A test fails if `copyInto` misses one.
+
+## Where the spec left room
+
+1. **Button pressed during the cooldown or a stun:** remembered, and the tether engages when it can. Swallowing the press would feel like a dropped input.
+2. **Rammed from behind:** a planet faster than the ship would hit it again on every tick, because each hit also costs speed. When the loss would leave the ship still in the planet's way, it keeps the reflected speed.
+3. **Shell while tethered:** the anchor holds, so there is no kick (`shellHit.kick` is 0). The heat still applies.
+4. **Belt rock while tethered:** the speed loss is taken from the swing speed `tWRel`.
+5. **Tiny negative `dw`:** below 1e-9 it is rounding, so a free turn around a body at rest is never graded bad.
+6. **Rapidity floor:** it also applies to a release that would leave the ship slower than `minW`.
+7. **Boost charges from scoop bands** build up as fractions. A boost needs a whole one, so show `floor(res.boost)`.
+8. **A burn's heat** is only added when the hit counts, that is, outside the grace period.
+9. **Leaving a scoop band** reports the unfinished quarter second straight away, so the events add up to `collected`.
+10. **Speed:** the true anomaly's sine and cosine come straight from the eccentric anomaly. It is the same angle as the spec's `atan2` form without the extra calls.
