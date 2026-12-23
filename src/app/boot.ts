@@ -106,7 +106,7 @@ export async function bootGame(
     try {
       devices.poll();
       const isRunning = !store.paused.peek() && !hooks.isManual();
-      if (isRunning) frame.alpha = loop.advance(dt, () => game.tick());
+      if (isRunning) frame.alpha = game.advance(dt);
       else if (hooks.isManual()) frame.alpha = 1;
       frame.dt = store.paused.peek() ? 0 : dt;
       frame.time += frame.dt;

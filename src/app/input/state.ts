@@ -60,6 +60,9 @@ export class InputState {
   private padAxes: readonly number[] = [];
   private readonly padDown = new Set<number>();
   private readonly padTapped = new Set<number>();
+  /** Buttons held since before the last reset. They do nothing until they are let go. */
+  private readonly padStale = new Set<number>();
+  private isFirstPadRead = false;
 
   key(code: string, isDown: boolean): void {
     if (!isDown) {
@@ -115,13 +118,18 @@ export class InputState {
   pad(axes: readonly number[], pressed: readonly boolean[]): void {
     this.padAxes = axes;
     pressed.forEach((isDown, button) => {
-      if (isDown && !this.padDown.has(button)) {
+      if (isDown && this.isFirstPadRead) this.padStale.add(button);
+      else if (isDown && !this.padDown.has(button)) {
         this.padTapped.add(button);
         if (button === PAD.y) this.targetCamTapped = true;
       }
       if (isDown) this.padDown.add(button);
-      else this.padDown.delete(button);
+      else {
+        this.padDown.delete(button);
+        this.padStale.delete(button);
+      }
     });
+    this.isFirstPadRead = false;
   }
 
   /** Forgets everything held. Called on mode changes and when the window loses focus. */
@@ -135,6 +143,9 @@ export class InputState {
     this.keyYaw = 0;
     this.keyPitch = 0;
     this.padAxes = [];
+    // The press that closed a menu is still held, and may not have been read yet.
+    for (const button of this.padDown) this.padStale.add(button);
+    this.isFirstPadRead = true;
     this.endTick();
   }
 
@@ -202,6 +213,7 @@ export class InputState {
   }
 
   private button(index: number): boolean {
+    if (this.padStale.has(index)) return false;
     return this.padDown.has(index) || this.padTapped.has(index);
   }
 

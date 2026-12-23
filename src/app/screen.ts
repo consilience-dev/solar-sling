@@ -10,6 +10,7 @@ import { viewFactories } from '@/render/core/views';
 import { COLORS, createDebugCanvas } from './debug/canvas';
 import { createDebugCruiseView } from './debug/cruise-view';
 import { createDebugTransitView } from './debug/transit-view';
+import { cruiseWithSpare, transitWithSpare } from './spare-view';
 import type { GameDeps } from './types';
 
 // Bodies and views register themselves when their module loads. A folder that does not exist yet is skipped.
@@ -51,9 +52,21 @@ export async function createScreen(
     }
   }
   const flat = createDebugCanvas(canvas.nextElementSibling as HTMLElement);
-  const views = {
-    transit: renderer && real.transit ? renderer.transit : createDebugTransitView(flat, sim),
-    cruise: renderer && real.cruise ? renderer.cruise : createDebugCruiseView(flat),
+  const plainTransit = () => createDebugTransitView(flat, sim);
+  const plainCruise = () => createDebugCruiseView(flat);
+  const giveUp = (mode: 'transit' | 'cruise') => (error: unknown) => {
+    real[mode] = false;
+    onError(error);
+  };
+  const views: Screen['views'] = {
+    transit:
+      renderer && real.transit
+        ? transitWithSpare(renderer.transit, plainTransit, giveUp('transit'))
+        : plainTransit(),
+    cruise:
+      renderer && real.cruise
+        ? cruiseWithSpare(renderer.cruise, plainCruise, giveUp('cruise'))
+        : plainCruise(),
   };
   const usesRenderer = (mode: GameMode): boolean => {
     if (!renderer) return false;

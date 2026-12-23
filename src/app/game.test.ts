@@ -186,22 +186,69 @@ describe('presentation', () => {
     game.frame(frame);
     expect(update).toHaveBeenCalledOnce();
   });
+
+  /** A game in flight whose view loads when `load` settles. */
+  const waitingFor = (load: Promise<void>, onError = vi.fn()) => {
+    const view = { load: () => load, update: () => {}, dispose: () => {} };
+    const game = headlessGame({ views: { transit: view, cruise: view }, onError });
+    game.startRun(CONFIG);
+    game.chooseLane(1);
+    return game;
+  };
+
+  it('holds the ship still until the view is there', async () => {
+    let loaded = () => {};
+    const load = new Promise<void>((resolve) => {
+      loaded = resolve;
+    });
+    const game = waitingFor(load);
+    for (let i = 0; i < 10; i++) game.advance(0.1);
+    expect(game.transitState!.t).toBe(0);
+    loaded();
+    await load;
+    game.advance(0.05);
+    expect(game.transitState!.t).toBeGreaterThan(0);
+  });
+
+  it('flies on when the view cannot load', async () => {
+    const onError = vi.fn();
+    const game = waitingFor(Promise.reject(new Error('no view')), onError);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onError).toHaveBeenCalledOnce();
+    game.advance(0.05);
+    expect(game.transitState!.t).toBeGreaterThan(0);
+  });
 });
 
 describe('HUD', () => {
+  it('runs both clocks during a system, up to what the run then adds', () => {
+    const game = flying(headlessGame());
+    game.autoplay = true;
+    const frame = { alpha: 0, dt: 0, time: 0 };
+    const hud = () => game.deps.store.hud.value;
+    tickUntil(game, () => game.transitState?.outcome != null);
+    game.frame(frame);
+    const { galaxyYears, shipYears } = hud();
+    expect(galaxyYears).toBeGreaterThan(0);
+    tickUntil(game, () => game.mode === 'upgrade');
+    expect(galaxyYears).toBeCloseTo(game.session.run.galaxyYears, 6);
+    expect(shipYears).toBeCloseTo(game.session.run.shipYears, 6);
+  });
+
   it('reads the slingshot stage', () => {
     const game = flying();
     const s = game.transitState!;
     s.heat = 0.3;
     s.res.fuel = 12;
     s.tSweep = s.stats.maxTetherAngle / 4;
-    const free = transitHud(game.session, 'transit', s, null);
+    const free = transitHud(game.session, 'transit', s, null, DEFAULT_BALANCE);
     expect(free).toMatchObject({ fuel: 12, heat: 0.3, tethered: false, dwPreview: null });
     expect(free.beta).toBeCloseTo(Math.tanh(s.w), 12);
     expect(free.gamma).toBeCloseTo(Math.cosh(s.w), 12);
     expect(free.parW).toBe(game.session.map.parW[1]);
     const preview = { w: 0.5, dw: 0.2, bearing: 0, wBest: 0.6, bearingBest: 0 };
-    const held = transitHud(game.session, 'transit', s, preview);
+    const held = transitHud(game.session, 'transit', s, preview, DEFAULT_BALANCE);
     expect(held).toMatchObject({ tethered: true, dwPreview: 0.2, tetherHeat: 0.25 });
   });
 

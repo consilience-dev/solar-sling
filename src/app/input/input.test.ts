@@ -174,3 +174,28 @@ describe('tapes', () => {
     expect(player.read(out)).toBe(false);
   });
 });
+
+describe('A gamepad button that closed a menu', () => {
+  const held = Array.from({ length: 16 }, (_, i) => i === PAD.a);
+  const none = held.map(() => false);
+
+  it('does nothing in the flight until it is pressed again', () => {
+    const s = new InputState();
+    s.pad([], held);
+    s.reset();
+    expect(cruise(s).boost).toBe(false);
+    s.pad([], held);
+    expect(cruise(s).boost).toBe(false);
+    s.pad([], none);
+    s.pad([], held);
+    expect(cruise(s).boost).toBe(true);
+  });
+
+  it('does nothing either when the menu saw it before the game did', () => {
+    const s = new InputState();
+    s.pad([], none);
+    s.reset();
+    s.pad([], held);
+    expect(transit(s).anchor).toBe(false);
+  });
+});
