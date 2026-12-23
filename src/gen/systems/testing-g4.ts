@@ -1,5 +1,4 @@
 /** Shared by the tests of the giant, dwarf, disc and triple systems. */
-import { expect } from 'vitest';
 import type { ArchetypeId } from '@/contracts/galaxy';
 import type { ResourceKind } from '@/contracts/run';
 import type { BodySpec, FieldSpec, HazardSpec, PickupSpec, SystemSpec } from '@/contracts/system';
@@ -34,23 +33,15 @@ export function circles(s: SystemSpec, body: BodySpec, kind: ResourceKind) {
   return [...found.values()].sort((a, b) => a[0]!.r - b[0]!.r);
 }
 export const worth = (list: PickupSpec[]) => list.reduce((sum, k) => sum + k.amount, 0);
-/** The arc ends in a snack pod, and sweeping all of it at par speed heats a ship up but does not burn it. */
-export function expectDare(
-  s: SystemSpec,
-  star: BodySpec,
-  arc: PickupSpec[],
-  tier: number,
-  note: string,
-) {
+/** The risky arc at a star: whether its snack pod lies on the same circle, and the heat it costs, 1 = a full bar. */
+export function dareAt(s: SystemSpec, star: BodySpec, arc: PickupSpec[], tier: number) {
   const { r, angle0 } = arc[0]!;
   const pod = s.pickups.find((k) => k.kind === 'snacks' && k.body === star.id)!;
-  expect(pod.r, note).toBe(r);
   const speed = C_SU * tanh(parEntryW(sampleParams(sampleNode('redGiant', 0, tier))));
   const { radius, rate } = star.heat!;
   const perSecond = (rate * (radius - r)) / (radius - star.radius);
   const cooked = (perSecond * r * Math.abs(pod.angle0 - angle0)) / speed;
-  expect(cooked, note).toBeGreaterThan(0.25);
-  expect(cooked, note).toBeLessThan(0.9);
+  return { onCircle: pod.r === r, cooked };
 }
 export const planets = (s: SystemSpec) => s.bodies.filter((b) => b.kind === 'planet');
 export const share = (list: Sample[], of: (s: Sample) => boolean) =>

@@ -10,8 +10,12 @@ const TUNING = {
   strangerWeight: 0.01,
   /** How many stops back a kind may not have been met, the most first. The map settles for less where it must. */
   lookBack: [4, 3, 2],
+  /** Layer that is too early for the kinds in `NOT_FIRST`. */
+  firstChoice: 1,
 };
 
+/** Kinds that end a run too easily for the first stop after home. */
+const NOT_FIRST: readonly ArchetypeId[] = ['blackHole'];
 /** Stops with a fixed place on the map. */
 const FIXED: ReadonlySet<ArchetypeId> = new Set<ArchetypeId>(['outpost', 'sgrA']);
 const EVERY_KIND = (Object.keys(ARCHETYPE_TABLE) as ArchetypeId[]).filter((id) => !FIXED.has(id));
@@ -31,7 +35,8 @@ export function withVariety(map: GalaxyMap, hidden: ReadonlySet<ArchetypeId>): G
       const before = kinds(sources(map, [id]));
       const isSecondRest = node.archetype === 'outpost' && before.includes('outpost');
       if (node.layer === 0 || (FIXED.has(node.archetype) && !isSecondRest)) continue;
-      const beside = [...hidden, ...kinds(layer.filter((other) => other < id))];
+      const early = node.layer === TUNING.firstChoice ? NOT_FIRST : [];
+      const beside = [...hidden, ...early, ...kinds(layer.filter((other) => other < id))];
       const taken = TUNING.lookBack.map(
         (stops) => new Set([...beside, ...kinds(ancestors(map, id, stops))]),
       );

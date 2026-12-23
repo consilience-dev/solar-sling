@@ -13,7 +13,7 @@ import { withVariety } from './variety';
  */
 const HIDDEN: ReadonlySet<ArchetypeId> = new Set<ArchetypeId>([
   'binaryBlackHole',
-  'blueGiant',
+  'triple',
   'protoDisk',
   ...Object.values(ARCHETYPES).flatMap(({ id, isPlaceholder }) => (isPlaceholder ? [id] : [])),
 ]);

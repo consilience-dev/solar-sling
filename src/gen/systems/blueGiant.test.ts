@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BodySpec, SystemSpec } from '@/contracts/system';
 import { TAU } from '@/core';
 import { orbitBeta } from './rails';
-import { circles, expectDare, field, flightCost, hazard, many } from './testing-g4';
+import { circles, dareAt, field, flightCost, hazard, many } from './testing-g4';
 
 describe('blueGiant', () => {
   const list = many('blueGiant');
@@ -43,7 +43,10 @@ describe('blueGiant', () => {
       const lit = stars(spec).filter((s) => circles(spec, s, 'fuel').length > 0);
       expect(lit, `seed ${seed}`).toHaveLength(1);
       const [inner] = circles(spec, lit[0]!, 'fuel');
-      expectDare(spec, lit[0]!, inner!, tier, `seed ${seed}`);
+      const { onCircle, cooked } = dareAt(spec, lit[0]!, inner!, tier);
+      expect(onCircle, `seed ${seed}`).toBe(true);
+      expect(cooked, `seed ${seed}`).toBeGreaterThan(0.25);
+      expect(cooked, `seed ${seed}`).toBeLessThan(0.9);
     }
   });
 

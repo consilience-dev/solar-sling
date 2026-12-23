@@ -4,7 +4,7 @@ import { atan2, wrapPi } from '@/core';
 import { transitSim } from '@/sim/transit';
 import {
   circles,
-  expectDare,
+  dareAt,
   field,
   flightCost,
   many,
@@ -127,7 +127,10 @@ describe('redGiant', () => {
       expect(outer[0]!.r).toBeLessThan(anchor!.ringRadius);
       expect(outer[0]!.r - inner[0]!.r).toBeGreaterThanOrEqual(5);
       expect(worth(inner)).toBeGreaterThan(worth(outer));
-      expectDare(spec, giant, inner, tier, `seed ${seed}`);
+      const { onCircle, cooked } = dareAt(spec, giant, inner, tier);
+      expect(onCircle, `seed ${seed}`).toBe(true);
+      expect(cooked, `seed ${seed}`).toBeGreaterThan(0.25);
+      expect(cooked, `seed ${seed}`).toBeLessThan(0.9);
     }
   });
 

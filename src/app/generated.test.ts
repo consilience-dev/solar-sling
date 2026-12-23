@@ -48,6 +48,17 @@ describe('generated runs', () => {
     }
   });
 
+  it('has black holes and red giants on the map, but no black hole as the first stop after home', () => {
+    const later = new Set<string>();
+    for (let seed = 1; seed <= 100; seed++) {
+      for (const { layer, archetype } of content.map({ ...CONFIG, seed, length: 'snack' }).nodes) {
+        if (layer === 1) expect(archetype).not.toBe('blackHole');
+        else later.add(archetype);
+      }
+    }
+    expect([...later]).toEqual(expect.arrayContaining(['blackHole', 'redGiant']));
+  });
+
   it('hardly ever brings a kind back after three stops on a short run', () => {
     // A strict rule cannot hold: a stop can have more kinds behind it than there are kinds.
     let met = 0;

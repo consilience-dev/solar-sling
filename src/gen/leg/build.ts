@@ -3,10 +3,10 @@ import type { Rng } from '@/contracts/core-api';
 import type { CruiseHazard, CruisePickup, LegDestination } from '@/contracts/cruise';
 import type { RegionId } from '@/contracts/galaxy';
 import type { Vec3 } from '@/contracts/math';
-import { cos, cosh, lerp, sin, TAU } from '@/core/dmath';
-import { Course, isInside, type Landmark, type LandmarkKind } from './course';
-import { speedAt } from './drift';
-import { distance, distanceToSegment, mix, offset } from './lines';
+import { cos, cosh, hypot, lerp, sin, TAU } from '@/core/dmath';
+import { Course, type Gap, isInside, type Landmark, type LandmarkKind } from './course';
+import { hitTime, isDrifting, laneTime, meetTime, pacedSpeedAt, speedAt } from './drift';
+import { distance, distanceToSegment, minus, mix, offset } from './lines';
 import { longestQuiet, MAX_QUIET } from './rhythm';
 import { REGION_COURSE, type RogueBody } from './tables';
 
@@ -14,7 +14,8 @@ type Span = readonly [number, number];
 
 const TUNING = {
   tries: 60,
-  restarts: 25,
+  restarts: 12,
+  rounds: 8,
   /** Places as fractions of the leg, and how many of them. */
   field: [0.09, 0.73] as Span,
   maxPlaces: 7,
@@ -35,7 +36,7 @@ const TUNING = {
   /** Every direct route crosses one place around each of these planes. */
   stages: [
     [0.16, 0.3],
-    [0.47, 0.62],
+    [0.42, 0.62],
   ] as Span[],
   /** How far the middle of a place lies off the direct route, as a share of its radius. */
   onRouteOffset: 0.7,
@@ -49,6 +50,19 @@ const TUNING = {
     /** How far they lie off the route at most, cu. */
     off: 20,
     radius: [26, 54] as Span,
+  },
+  /**
+   * What a ship meets that never steers, whether its nose points where it left the system or straight at its
+   * destination: at least one rock, but no row of them that takes a full hull on one flight.
+   */
+  straight: {
+    /** Most hits on a straight line, on the first leg of a run and on every other. */
+    most: { first: 2, later: 3 },
+    /** Where a rock stands in a way that would else be free, as a share of the leg. */
+    at: [0.12, 0.7] as Span,
+    /** How far off the line it is at most, as a share of its radius. */
+    off: 0.5,
+    radius: [26, 46] as Span,
   },
   detour: {
     at: [0.2, 0.6] as Span,
@@ -76,11 +90,34 @@ const TUNING = {
     wisps: [4, 4] as Span,
     /** Part of the gap that is marked. */
     marked: 0.85,
+    /** Sideways step from the first gap of a route to its second, in dodge distances: no two are in line. */
+    step: [2, 4] as Span,
+    /** Way from the end of the first gap to the start of the second, s on the player's clock. */
+    apart: [2.5, 4] as Span,
+  },
+  /**
+   * Rocks that drift right across a marked gap while a par ship is in it. The gap is the best way through, not a
+   * free one: whoever follows its lights has to look up and steer or dodge.
+   */
+  crossers: {
+    /** Per gap, at tier 0 and tier 1. */
+    count: [2, 4] as Span,
+    radius: [18, 28] as Span,
+    /** Across the gap, cu/s at tier 0. Tier 1 adds `tierBoost` of it. */
+    speed: [34, 48] as Span,
+    tierBoost: 1,
+    /** Part of the gap where they cross, one after the other. */
+    along: [0.15, 0.9] as Span,
+    /** How far from the middle of the gap they pass a par ship, as a share of the gap's radius. */
+    off: 0.3,
+    /** Free space to a body for as long as they are near the gap, cu, and how long that is, s. */
+    bodyRoom: 15,
+    near: 3,
   },
 
   hazards: {
     /** Hazards per 1,000 cu at tier 0 and tier 1. */
-    density: [5.5, 12.5] as Span,
+    density: [5.5, 15.5] as Span,
     jitter: 2,
     /** Share of rocks scattered between the places. */
     loose: 0.25,
@@ -210,6 +247,8 @@ const TUNING = {
   },
 };
 
+const isWithin = (value: number, [lo, hi]: Span): boolean => value >= lo && value <= hi;
+
 export const FIELD = TUNING.field;
 export const STAGES = TUNING.stages;
 export const CROSSING = TUNING.crossing;
@@ -226,6 +265,10 @@ export interface LegPlan {
   parW: number;
   /** Forward extent, cu. */
   length: number;
+  /** Directions in which ships leave the system toward each destination, rad. */
+  bearings: readonly number[];
+  /** Whether this is the first leg of a run. */
+  isFirst: boolean;
 }
 
 /** What waits in each kind of place. */
@@ -260,6 +303,9 @@ class Builder {
   /** Finds that clouds keep away from. */
   private readonly treasures: Array<{ p: Vec3; room: number }> = [];
   private readonly kinds: LandmarkKind[] = [];
+  /** Ways of a ship that never steers: one where it leaves for each destination, then one straight to each. */
+  private readonly noses: Vec3[];
+  private readonly straights: Vec3[];
 
   constructor(
     private readonly rng: Rng,
@@ -270,6 +316,11 @@ class Builder {
   ) {
     this.course = new Course(balance, plan.parW);
     this.length = plan.length;
+    this.noses = plan.bearings.map((b) => ({ x: sin(b), y: 0, z: cos(b) }));
+    this.straights = destinations.map((d) => {
+      const reach = distance({ x: 0, y: 0, z: 0 }, { x: d.x, y: d.y, z: plan.length });
+      return { x: d.x / reach, y: d.y / reach, z: plan.length / reach };
+    });
     const { density, jitter } = TUNING.hazards;
     const base = (lerp(...density, plan.tier) * plan.length) / 1000;
     this.wantedHazards = Math.round(base) + rng.int(-jitter, jitter);
@@ -283,6 +334,7 @@ class Builder {
     for (const place of course.landmarks) this.markGap(place);
     this.placeOpenings();
     for (const place of course.landmarks) if (!this.placeCore(place) && !relaxed) return null;
+    for (const place of course.landmarks) if (!this.placeCrossers(place) && !relaxed) return null;
     if (!this.placeFlybys() && !relaxed) return null;
     if (!this.placeTreasure('exotic') && !relaxed) return null;
     // A leg where the pod does not fit goes without, like the half that never gets one.
@@ -293,6 +345,7 @@ class Builder {
     this.placeChain();
     this.fillQuiet();
     this.fillPlaces();
+    this.blockNoses();
     return course;
   }
 
@@ -315,23 +368,31 @@ class Builder {
 
   /** Two places on every direct route, shared where routes are close, and more out in the open. */
   private choosePlaces(): boolean {
-    const { rng, destinations, course } = this;
-    for (const stage of TUNING.stages) {
-      const before = course.landmarks.length;
-      let isDone = false;
-      // The first place can take the room the last one needs, so a stage may have to start over.
-      for (let i = 0; i < TUNING.restarts && !isDone; i++) {
-        course.landmarks.length = before;
-        isDone = this.placeStage(stage, rng.shuffle(destinations.map((_, k) => k)));
-      }
-      if (!isDone && !this.relaxed) return false;
+    const { course } = this;
+    let isDone = false;
+    // Some first gaps leave no room for a second one out of line with them.
+    for (let i = 0; i < TUNING.rounds && !isDone; i++) {
+      course.landmarks.length = 0;
+      isDone = TUNING.stages.every((stage) => this.placeStageAnew(stage));
     }
+    if (!isDone && !this.relaxed) return false;
     for (let i = this.count(TUNING.detours); i > 0; i--) {
       if (course.landmarks.length >= TUNING.maxPlaces) break;
       const kind = this.nextKind();
       this.attempt(() => this.tryDetour(kind));
     }
     return true;
+  }
+
+  /** The first place can take the room the last one needs, so a stage may have to start over. */
+  private placeStageAnew(stage: Span): boolean {
+    const { rng, course, destinations } = this;
+    const before = course.landmarks.length;
+    for (let i = 0; i < TUNING.restarts; i++) {
+      course.landmarks.length = before;
+      if (this.placeStage(stage, rng.shuffle(destinations.map((_, k) => k)))) return true;
+    }
+    return false;
   }
 
   /** One stage of places, so that each route crosses exactly one of them. */
@@ -459,8 +520,28 @@ class Builder {
       z: middle.z + sign * half,
     });
     const gap = { a: end(-1), b: end(1), radius: width };
+    if (!routes.every((i) => this.isOutOfLine(gap, i))) return false;
     course.landmarks.push({ kind, centre, radius, depth, gap, routes });
     return true;
+  }
+
+  /** Whether a route's second gap takes a turn after its first, and leaves time for it. */
+  private isOutOfLine(gap: Gap, route: number): boolean {
+    const first = this.course.landmarks.find((l) => l.routes.includes(route))?.gap;
+    if (!first) return true;
+    const { step, apart } = TUNING.gap;
+    const { dodgeDistance } = this.balance.cruise;
+    const seconds = (gap.a.z - first.b.z) / pacedSpeedAt(this.plan.parW, this.balance);
+    const sideways = this.offRoute(gap, route);
+    const before = this.offRoute(first, route);
+    const steps = hypot(sideways.x - before.x, sideways.y - before.y) / dodgeDistance;
+    return isWithin(seconds, apart) && isWithin(steps, step);
+  }
+
+  /** How far the middle of a gap lies off a direct route. */
+  private offRoute({ a, b }: Gap, route: number): Vec3 {
+    const middle = mix(a, b, 0.5);
+    return minus(middle, this.onRoute(this.destinations[route]!, middle.z / this.length));
   }
 
   private nearestDestination(p: Vec3): LegDestination {
@@ -495,19 +576,69 @@ class Builder {
     return { kind: 'debris', ...p, radius, damage: TUNING.rock.damage };
   }
 
+  /** Places a rock, unless a ship flying straight on would then be hit too often. */
+  private tryObstacle(rock: CruiseHazard, drift?: Vec3, crossing?: Gap): boolean {
+    const { course, plan } = this;
+    const { first, later } = TUNING.straight.most;
+    if (!course.tryHazard(rock, drift, crossing)) return false;
+    const placed = course.hazards.at(-1)!;
+    const isTooMuch = [...this.noses, ...this.straights].some(
+      (way) =>
+        hitTime(placed, way, plan.parW, this.balance) !== null &&
+        this.hitsOn(way) > (plan.isFirst ? first : later),
+    );
+    if (isTooMuch) course.dropAfter(course.hazards.length - 1);
+    return !isTooMuch;
+  }
+
+  /** How often a ship is hit that flies straight along `way`. For a moment after each hit nothing can hurt it. */
+  private hitsOn(way: Vec3): number {
+    const times = this.course.hazards
+      .map((h) => hitTime(h, way, this.plan.parW, this.balance))
+      .filter((t) => t !== null)
+      .sort((a, b) => a - b);
+    let hits = 0;
+    let safeUntil = 0;
+    for (const t of times) {
+      if (t < safeUntil) continue;
+      hits += 1;
+      safeUntil = t + this.balance.cruise.invulnSeconds;
+    }
+    return hits;
+  }
+
+  /** A ship that leaves the system and never steers meets a rock too. */
+  private blockNoses(): void {
+    const { rng, course, plan, balance, length } = this;
+    const { at, off, radius: size } = TUNING.straight;
+    for (const way of this.noses) {
+      const isBlocked = course.hazards.some(
+        (h) => !isDrifting(h) && hitTime(h, way, plan.parW, balance) !== null,
+      );
+      if (isBlocked) continue;
+      this.attempt(() => {
+        const z = length * this.span(at);
+        const line = { x: (way.x / way.z) * z, y: 0, z };
+        const radius = this.span(size);
+        const p = offset(line, radius * off * rng.range(0, 1), rng.range(0, TAU));
+        return this.tryObstacle(this.rock(p, radius));
+      });
+    }
+  }
+
   /** Places a rock, drifting as long as the leg still wants movers, or always if it `mustDrift`. */
   private tryRock(p: Vec3, radius: number, mustDrift = false): boolean {
     const { rng, course, plan } = this;
     // Movers are mixed in at the rate still needed, so that they turn up in every place.
     const left = Math.max(1, this.wantedHazards - course.hazards.length);
     if (!mustDrift && !rng.chance(Math.min(1, this.movers / left))) {
-      return course.tryHazard(this.rock(p, radius));
+      return this.tryObstacle(this.rock(p, radius));
     }
     const speed = this.span(TUNING.drift.speed) * (1 + TUNING.drift.tierBoost * plan.tier);
     const angle = rng.range(0, TAU);
     const along = speed * TUNING.drift.along * rng.range(-1, 1);
     const drift = { x: speed * cos(angle), y: speed * sin(angle), z: along };
-    if (!course.tryHazard(this.rock(p, radius), drift)) return false;
+    if (!this.tryObstacle(this.rock(p, radius), drift)) return false;
     this.movers -= 1;
     return true;
   }
@@ -550,6 +681,45 @@ class Builder {
       flybyDw: this.span(dw[body]),
     };
     return this.course.tryHazard(hazard);
+  }
+
+  /** Rocks that cross the gap just when a par ship comes along. */
+  private placeCrossers({ gap }: Landmark): boolean {
+    const { rng, plan, balance } = this;
+    const { count, radius: size, speed, tierBoost, along, off } = TUNING.crossers;
+    const wanted = Math.round(lerp(...count, plan.tier));
+    for (let i = 0; i < wanted; i++) {
+      const isPlaced = this.attempt(() => {
+        const f = lerp(...along, (i + rng.range(0, 1)) / wanted);
+        const p = offset(
+          mix(gap.a, gap.b, f),
+          gap.radius * off * rng.range(0, 1),
+          rng.range(0, TAU),
+        );
+        const v = this.span(speed) * (1 + tierBoost * plan.tier);
+        const angle = rng.range(0, TAU);
+        const drift = { x: v * cos(angle), y: v * sin(angle), z: 0 };
+        const radius = this.span(size);
+        if (!this.isClearOfBodies(p, drift, radius)) return false;
+        // Rocks are placed where they are when a ship comes straight ahead. The way through the gap is longer.
+        const late = laneTime(gap, p, plan.parW, balance) - meetTime(p.z, plan.parW, balance);
+        const early = offset(p, -v * late, angle);
+        return this.tryObstacle(this.rock(early, radius), drift, gap);
+      });
+      if (isPlaced) this.movers -= 1;
+      else if (!this.relaxed) return false;
+    }
+    return true;
+  }
+
+  private isClearOfBodies(p: Vec3, drift: Vec3, radius: number): boolean {
+    const { near, bodyRoom } = TUNING.crossers;
+    const at = (t: number): Vec3 => ({ x: p.x + drift.x * t, y: p.y + drift.y * t, z: p.z });
+    return this.course.hazards.every(
+      (h) =>
+        h.kind !== 'rogue' ||
+        distanceToSegment(at(-near), at(near), h) > h.radius + radius + bodyRoom,
+    );
   }
 
   /** Whoever flies straight at the target instead of looking for the gap meets these. */
