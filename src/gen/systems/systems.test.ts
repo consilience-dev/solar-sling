@@ -44,17 +44,21 @@ describe.each(ARCHETYPE_IDS)('%s', (id) => {
     SEEDS_TIMEOUT_MS,
   );
 
-  it('has a valid fallback at every tier and for extreme par gains', () => {
-    for (const tier of [0, 0.25, 0.5, 0.75, 1]) {
-      for (const boostFactor of [0, 1, 3]) {
-        for (let seed = 0; seed < 30; seed++) {
-          const node = { ...sampleNode(id, seed, tier), boostFactor };
-          const p = sampleParams(node);
-          expect(systemProblems(ARCHETYPES[id].fallback(p), p), `tier ${tier}`).toEqual([]);
+  it(
+    'has a valid fallback at every tier and for extreme par gains',
+    () => {
+      for (const tier of [0, 0.25, 0.5, 0.75, 1]) {
+        for (const boostFactor of [0, 1, 3]) {
+          for (let seed = 0; seed < 30; seed++) {
+            const node = { ...sampleNode(id, seed, tier), boostFactor };
+            const p = sampleParams(node);
+            expect(systemProblems(ARCHETYPES[id].fallback(p), p), `tier ${tier}`).toEqual([]);
+          }
         }
       }
-    }
-  });
+    },
+    SEEDS_TIMEOUT_MS,
+  );
 
   it('is deterministic, and a new attempt gives a new layout', () => {
     const node = sampleNode(id, 7);
@@ -215,6 +219,7 @@ describe('checks', () => {
     const s = spec();
     s.bodies = [s.bodies[0]!];
     s.pickups = [];
+    s.entryLanes[1]!.offset = 0;
     const w = entryRapidities(p)[2]!;
     // The star at the centre blocks only the centre lane.
     expect([0, 1, 2].map((lane) => laneIsClear(s, lane, w))).toEqual([true, false, true]);

@@ -2,6 +2,7 @@ import type { Rng } from '@/contracts/core-api';
 import type { SystemSpec } from '@/contracts/system';
 import { lerp, makeRng } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
+import { passBeside } from './chains';
 import {
   addBody,
   aimFirstSwings,
@@ -82,6 +83,7 @@ function build(rng: Rng, p: GenParams, plan?: Plan): SystemSpec {
     );
   });
   fitStage(d, rng);
+  passBeside(d);
   sizeToPar(d.bodies, gainTarget(p));
   aimFirstSwings(d, rng);
   sprinklePickups(rng, d, lootBudget(p));
@@ -90,6 +92,7 @@ function build(rng: Rng, p: GenParams, plan?: Plan): SystemSpec {
 
 export const brownDwarf: ArchetypeDef = {
   id: 'brownDwarf',
+  checks: { idleShipLives: true },
   generate: (rng, p) => build(rng, p),
   fallback: (p) => build(makeRng(p.node.seed), p, FIXED),
 };

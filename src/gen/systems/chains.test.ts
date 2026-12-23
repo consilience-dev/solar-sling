@@ -84,16 +84,17 @@ describe('layChains', () => {
         expect(gap).toBeGreaterThanOrEqual(60 - 1e-6);
         expect(gap).toBeLessThanOrEqual(140 + 1e-6);
       }
+      expect(link(s, gates[1]!.id, inner[0]!.id).off).toBeLessThan(25 * DEG);
       for (const [from, to] of wayOut) expect(link(s, from, to).off).toBeLessThan(25 * DEG);
-      // Diving is the brave way: 46 degrees at most.
-      for (const [from, to] of wayIn) expect(link(s, from, to).off).toBeLessThan(46 * DEG);
+      // The way further in is the brave one: 35 degrees at most.
+      for (const [from, to] of wayIn) expect(link(s, from, to).off).toBeLessThan(35 * DEG);
     }
   });
 
   it('gives every lane a ring within 100 su of its start when a ship at par gets there', () => {
     for (const { d, chains } of samples) {
       const speed = C_SU * tanh(parEntryW(d.p));
-      for (const { offset } of entryLanes(d.radius)) {
+      for (const { offset } of entryLanes(d.radius, d.centreLane)) {
         const y0 = -Math.sqrt(d.radius * d.radius - offset * offset);
         const near = chains.gates.some((b) => {
           const { a, angle, ring } = peg(d, chains, b.id, chains.times.get(b.id)!);
@@ -158,7 +159,7 @@ describe('layChains', () => {
       const d = draft(seed, 480);
       const rng = makeRng(seed);
       const make = () => makeAsteroid(rng, 'rock', 2);
-      if (!layChains(d, rng, { least, bands, make })) continue;
+      if (!layChains(d, rng, { least, bands, make, firstOff: 0.8 })) continue;
       laid++;
       for (const b of d.bodies.slice(1)) {
         const { lo, hi } = radialExtent(d.bodies, b.id);
@@ -167,6 +168,17 @@ describe('layChains', () => {
       }
     }
     expect(laid).toBeGreaterThan(17);
+  });
+
+  it('moves the centre lane and its gate as far beside the middle as asked', () => {
+    for (let seed = 0; seed < 10; seed++) {
+      const d = draft(seed, 470);
+      const chains = castChains(d, makeRng(seed), { least, cast, beside: 55 })!;
+      expect(d.centreLane).toBe(-55 * d.dir);
+      const gate = chains.gates[1]!;
+      const { a, angle, ring } = peg(d, chains, gate.id, chains.times.get(gate.id)!);
+      expect(Math.abs(a * Math.cos(d.dir * angle) - d.centreLane!)).toBeLessThan(ring);
+    }
   });
 
   it('adds nothing when there is no room', () => {

@@ -10,6 +10,8 @@ import type {
 } from '@/contracts/system';
 import { lerp, makeRng, TAU } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
+import { passBeside } from './chains';
+import { turnUntilSurvivable } from './checks';
 import {
   addBody,
   aimFirstSwings,
@@ -159,7 +161,10 @@ export function generateSunlike(rng: Rng, p: GenParams, look: Look = PLAIN): Sys
   return finish(d);
 }
 
-export function fallbackSunlike(p: GenParams, look: Look = PLAIN): SystemSpec {
+export const fallbackSunlike = (p: GenParams, look: Look = PLAIN): SystemSpec =>
+  turnUntilSurvivable(p, (turn) => fixedSunlike(p, look, turn));
+
+function fixedSunlike(p: GenParams, look: Look, turn: number): SystemSpec {
   const f = TUNING.fallback;
   const rng = makeRng(p.node.seed);
   const d = createDraft(rng, p, look.id, { radius: f.radius, palette: look.palette, dir: 1 });
@@ -168,7 +173,7 @@ export function fallbackSunlike(p: GenParams, look: Look = PLAIN): SystemSpec {
     makeStar(rng, { name: d.name, radius: f.starRadius, tempK: look.tempK ?? f.tempK, mass: 1 }),
   );
   f.orbits.forEach((a, i) => {
-    const orbit = circular(a, keplerBeta(TUNING.beta1, f.orbits[0], a), f.angles[i]!, d.dir);
+    const orbit = circular(a, keplerBeta(TUNING.beta1, f.orbits[0], a), f.angles[i]! + turn, d.dir);
     if (look.station && i === f.orbits.length - 1) {
       addStation(d, rng, look.station, orbit);
       return;
@@ -180,6 +185,7 @@ export function fallbackSunlike(p: GenParams, look: Look = PLAIN): SystemSpec {
       orbit,
     );
   });
+  passBeside(d);
   sizeToPar(d.bodies, gainTarget(p));
   aimFirstSwings(d, rng);
   sprinklePickups(rng, d, lootBudget(p));
@@ -188,6 +194,7 @@ export function fallbackSunlike(p: GenParams, look: Look = PLAIN): SystemSpec {
 
 export const sunlike: ArchetypeDef = {
   id: 'sunlike',
+  checks: { idleShipLives: true },
   generate: (rng, p) => generateSunlike(rng, p),
   fallback: (p) => fallbackSunlike(p),
 };

@@ -12,10 +12,10 @@
 import type { Rng } from '@/contracts/core-api';
 import type { Vec2 } from '@/contracts/math';
 import type { BodySpec } from '@/contracts/system';
-import { C_SU } from '@/contracts/units';
+import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
 import { asin, atan2, atanh, cos, hypot, PI, sin, tanh, wrapPi } from '@/core';
 import { addBody, aimBody, circular, type Draft, gainUnit, type LooseBody, parEntryW } from './kit';
-import { orbitBeta, radialExtent } from './rails';
+import { maxRadius, orbitBeta, radialExtent } from './rails';
 import { type Range, TABLES } from './tables';
 
 export type ChainRole = 'gate' | 'outer' | 'inner';
@@ -43,6 +43,13 @@ export interface ChainOptions {
   /** Bodies wanted besides the three gates. */
   outer?: Range;
   inner?: Range;
+  /**
+   * How far beside the middle the centre lane and its gate run, su. By default just outside the heat of
+   * what is there. Give more where gravity bends the path, and less than 0 for the side of the chains.
+   */
+  beside?: number;
+  /** Largest turn of the first link inward, rad. Only for bands that leave no gentler way in. */
+  firstOff?: number;
   /** Leaves out the gate of the first lane, which no chain starts from. */
   openLane?: boolean;
   /** Lays no inner chain. `hubChains` leads one through existing bodies instead. */
@@ -129,13 +136,28 @@ function layShells(d: Draft, rng: Rng, gate: Shell, o: ChainOptions, rim: number
   return shells;
 }
 
+/** How far beside the middle a ship must pass to miss the central star or pair and its heat. */
+function besideCentre(d: Draft): number {
+  const reach = d.bodies
+    .filter((b) => b.collide !== 'none')
+    .map((b) => radialExtent(d.bodies, b.id).hi + Math.max(b.heat?.radius ?? 0, maxRadius(b)));
+  const beside = Math.max(0, ...reach) + SHIP_RADIUS_SU + T.laneClear;
+  // A centre this wide leaves no room beside it.
+  return beside > T.widestCentre * d.radius ? 0 : beside;
+}
+
+/** Moves the centre lane beside the star, so that a ship that does nothing misses it. layChains calls it. */
+export function passBeside(d: Draft, beside = besideCentre(d)): void {
+  if (beside !== 0) d.centreLane = -d.dir * beside;
+}
+
 /** Lines the three gates up with the lanes: a ship at par grabs one soon after it enters. */
 function layGates(d: Draft, rng: Rng, shell: Shell, speed: number): Peg[] {
   const lane = TABLES.stage.laneOffset * d.radius;
-  return [-lane, 0, lane].map((x) => {
+  return [-lane, d.dir * (d.centreLane ?? 0), lane].map((x, i) => {
     // The outer gates sit on the inside of their lanes, which brings the middle one within reach.
     // The middle one leans toward the first, which has no chain of its own and needs a way on.
-    const side = x === 0 ? -1 : -Math.sign(x);
+    const side = i === 1 ? -1 : -Math.sign(x);
     const tx = x + side * rng.range(...T.gateOffset) * shell.ring;
     const ty = -Math.sqrt(shell.a * shell.a - tx * tx);
     const start = -Math.sqrt(d.radius * d.radius - x * x);
@@ -201,6 +223,7 @@ function walkInner(
   taken: Peg[],
   count: Range,
   speed: number,
+  first: number,
 ): { chain: Peg[]; crossing: number } | null {
   const chain: Peg[] = [];
   let p = start;
@@ -210,7 +233,7 @@ function walkInner(
   while (chain.length < count[1]) {
     // The way in is the brave one. Close to the centre even the neighbouring shell lies further inward
     // than the usual limit allows.
-    const maxOff = diving ? T.diveOff[Math.min(chain.length, 1)]! : T.maxOff;
+    const maxOff = diving ? (chain.length === 0 ? first : T.diveOff) : T.maxOff;
     const next = linksFrom(p, shells, [...taken, ...outer, ...chain], 'inner', speed, maxOff);
     if (next.length === 0) return null;
     const lowest = Math.min(...next.map((q) => q.a));
@@ -233,6 +256,8 @@ export function layChains(d: Draft, rng: Rng, o: ChainOptions): Chains | null {
   const speed = C_SU * tanh(parEntryW(d.p));
   const rim = d.radius - TABLES.stage.rimMargin;
   const bands = o.bands ?? [[o.least, rim] as Range];
+  passBeside(d, o.beside);
+  const first = o.firstOff ?? T.maxOff;
   const room = T.mostBodies - d.bodies.filter((b) => b.anchor).length;
   const offered = chainGain(d.bodies.filter((b) => b.anchor)) / gainUnit(d.p);
   const gain = o.gain ?? Math.max(T.leastGain, T.gain - offered);
@@ -247,8 +272,9 @@ export function layChains(d: Draft, rng: Rng, o: ChainOptions): Chains | null {
     const inBand = (list: readonly Range[]) =>
       shells.filter((s) => list.some(([lo, hi]) => s.a - s.ring >= lo && s.a + s.ring <= hi));
     const gates = layGates(d, rng, gate, speed);
-    // The first lane should have a way on. Wide central bodies may leave no such layout, so later tries go without.
-    if (!o.openLane && i < T.tries / 2 && !isLink(gates[0]!, gates[1]!)) continue;
+    // A way on from the first gate is worth some searching, but a wide stage may have no room for it.
+    const early = i < T.linkedShare * T.tries;
+    if (early && !o.openLane && !isLink(gates[0]!, gates[1]!)) continue;
     const outerShells = inBand(bands).slice(0, T.outerShells);
     const outer = walkOuter(rng, gates[2]!, outerShells, gates, o.outer ?? T.outer, speed);
     if (!outer) continue;
@@ -256,10 +282,19 @@ export function layChains(d: Draft, rng: Rng, o: ChainOptions): Chains | null {
     if (innerShells.length === 0 && !o.outerOnly) continue;
     const dive = o.outerOnly
       ? { chain: [], crossing: 0 }
-      : walkInner(rng, gates[1]!, innerShells, outer, gates, o.inner ?? T.inner, speed);
+      : walkInner(rng, gates[1]!, innerShells, outer, gates, o.inner ?? T.inner, speed, first);
     if (!dive) continue;
     const pegs = [...gates.slice(o.openLane ? 1 : 0), ...outer, ...dive.chain];
-    if (pegs.length > room || crowded(pegs, speeds(d, pegs, gain))) continue;
+    if (pegs.length > room) continue;
+    const betas = speeds(d, pegs, gain);
+    if (crowded(pegs, betas)) continue;
+    // The first link inward has to survive a long hold, while the next body runs ahead on its lower orbit.
+    const later = (p: Peg) => ({
+      ...p,
+      angle: p.angle + (betas[pegs.indexOf(p)]! * C_SU * T.windSeconds) / p.a,
+    });
+    const into = dive.chain[0];
+    if (into && hop(later(gates[1]!), later(into)).off > Math.max(T.lateOff, first)) continue;
     found++;
     const low = Math.min(...dive.chain.map((q) => q.a));
     if (!best || low < best.low) {
