@@ -21,6 +21,9 @@ const PREVIEWS = [
   'upgrade-kiosk',
   'upgrade-doggybag',
   'codex',
+  'codex-concept',
+  'codex-locked',
+  'codex-list',
   'ending',
 ];
 
