@@ -81,6 +81,15 @@ describe('map and Cruise', () => {
     expect(run.res.snacks).toBeCloseTo(4.25, 12);
   });
 
+  it('aims a towed ship at where its destination stands on the course', () => {
+    const at = (nodeId: number, x: number) => ({ nodeId, x, y: 50, captureRadius: 90, rings: [] });
+    const leg = { length: 1000, destinations: [at(9, -400), at(1, 300)] };
+    const towed = onMap({ exitBearing: 2 });
+    expect(api.beginCruise(towed, map, B, leg).start.bearing).toBeCloseTo(Math.atan(0.3), 12);
+    // A ship under its own power keeps its bearing.
+    expect(api.beginCruise(onMap({ exitBearing: 1 }), map, B, leg).start.bearing).toBe(1);
+  });
+
   it('starves when the tow eats the last snacks', () => {
     const run = onMap({ exitBearing: 2 });
     run.res.snacks = 0.5;
