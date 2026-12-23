@@ -1,0 +1,41 @@
+/* One word beside each thing that is still new. */
+.tags {
+  position: absolute;
+  inset: 0;
+}
+.tag {
+  position: absolute;
+  padding: 0 0.55em;
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  box-shadow: 0 0 0 max(1.5px, calc(2 * var(--u))) #100b34;
+  color: var(--paper-ink);
+  font-size: var(--fs-16);
+  font-weight: 850;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  white-space: nowrap;
+  translate: -50% calc(-100% - 8 * var(--u));
+}
+/* A little tail that says which thing is meant. */
+.tag::after {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  border: calc(5 * var(--u)) solid transparent;
+  border-top-color: var(--paper);
+  translate: -50% 0;
+  content: "";
+}
+.tag--good {
+  background: #9af0b4;
+}
+.tag--good::after {
+  border-top-color: #9af0b4;
+}
+.tag--bad {
+  background: #ff9a7a;
+}
+.tag--bad::after {
+  border-top-color: #ff9a7a;
+}

@@ -196,6 +196,12 @@
     0 0 0 var(--hud-rule) var(--hud-ink);
 }
 
+/* The way to the Diner under the name of the place. */
+.hud-names .route {
+  gap: 0;
+  margin-top: var(--s-1);
+}
+
 /* Medals: dim until earned. */
 .hud-place {
   display: flex;
@@ -351,7 +357,7 @@
 }
 .hud-dial-tether {
   position: absolute;
-  bottom: calc(-3 * var(--u));
+  bottom: calc(3 * var(--u));
   left: 50%;
   transform: translateX(-50%);
   font-size: var(--fs-12);
@@ -392,6 +398,11 @@
   display: grid;
   gap: calc(6 * var(--u));
   width: max(230px, calc(330 * var(--u)));
+}
+.hud-supply-rows.is-small {
+  width: auto;
+  justify-self: start;
+  align-self: flex-start;
 }
 .hud-supply {
   display: grid;

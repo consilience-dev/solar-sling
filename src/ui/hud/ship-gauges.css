@@ -1,0 +1,100 @@
+/* Fuel and boost in two short arcs beside the ship, and what was just picked up. */
+.ship-gauges {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+}
+.ship-gauges svg {
+  position: absolute;
+  overflow: visible;
+  inset: 0;
+  width: 1px;
+  height: 1px;
+}
+.ship-arc {
+  fill: none;
+  stroke: var(--c, var(--c-fuel));
+  stroke-linecap: butt;
+  stroke-width: max(5px, calc(7 * var(--u)));
+}
+/* Dark rim, so the arc reads on any sky. */
+.ship-arc--under {
+  stroke: #0b0a24;
+  stroke-width: max(8px, calc(11 * var(--u)));
+  opacity: 0.8;
+}
+.ship-arc--empty {
+  opacity: 0.22;
+}
+.ship-gauge--boost {
+  --c: var(--c-boost);
+}
+.ship-gauge {
+  transform-origin: 0 0;
+}
+.ship-gauge.is-low {
+  animation: hud-flash 0.45s ease-in-out infinite alternate;
+}
+[data-calm] .ship-gauge.is-low {
+  animation: none;
+}
+.ship-gauge.is-low .ship-arc {
+  stroke: var(--c-loss);
+}
+.ship-gauge.is-low .ship-arc--under {
+  stroke: #0b0a24;
+}
+.ship-gauge.is-fed {
+  animation: ship-fed 0.35s var(--ease-out, ease-out);
+}
+@keyframes ship-fed {
+  35% {
+    filter: brightness(1.7);
+    transform: scale(1.14);
+  }
+}
+[data-calm] .ship-gauge.is-fed {
+  animation: none;
+}
+.ship-fuel-value {
+  position: absolute;
+  color: var(--c-fuel);
+  font-size: var(--fs-16);
+  font-weight: 750;
+  line-height: 1;
+  text-shadow:
+    0 0 3px #0b0a24,
+    0 1px 3px #0b0a24;
+  translate: -100% -50%;
+}
+.ship-gains {
+  position: absolute;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: calc(2 * var(--u));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  translate: 0 -100%;
+}
+.ship-gain {
+  color: var(--c);
+  font-size: var(--fs-20);
+  font-style: italic;
+  font-weight: 850;
+  line-height: 1.1;
+  text-shadow:
+    0 0 3px #0b0a24,
+    0 0 6px #0b0a24,
+    0 2px 2px #0b0a24;
+  white-space: nowrap;
+  animation: ship-gain 0.18s ease-out;
+}
+@keyframes ship-gain {
+  from {
+    opacity: 0;
+    transform: translateY(40%) scale(0.8);
+  }
+}

@@ -38,3 +38,7 @@ export function watchErrors(page) {
   page.on('requestfailed', (r) => errors.push(`request failed: ${r.url()}`));
   return errors;
 }
+
+/** Without what Chrome logs when a page takes focus in a frame nobody has clicked yet. It changes nothing. */
+export const errorsInFrame = (errors) =>
+  errors.filter((e) => !e.includes('focus-without-user-activation'));

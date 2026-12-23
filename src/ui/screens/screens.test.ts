@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
+import { signal } from '@preact/signals';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hashString } from '@/core';
-import { type Mounted, mountForTest } from '../test-utils';
+import { createMockStore } from '../store';
+import { type Mounted, mountForTest, pressGo } from '../test-utils';
 import { parseSeed } from './title/seed';
 
 let ui: Mounted;
@@ -19,6 +21,7 @@ const type = (el: HTMLInputElement, value: string) =>
     el.value = value;
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
+const go = () => pressGo(ui);
 const focused = () => {
   const el = document.activeElement;
   return el instanceof HTMLInputElement
@@ -34,6 +37,8 @@ describe('title', () => {
     await ui.click(input('Snack Run'));
     await type(input('Seed'), '12345');
     await ui.click(ui.button('New Run'));
+    expect(start, 'the goal is shown first').not.toHaveBeenCalled();
+    await go();
     expect(start).toHaveBeenCalledWith({
       seed: 12345,
       difficulty: 'spicy',
@@ -49,10 +54,27 @@ describe('title', () => {
       capture: true,
     });
     await ui.click(ui.button('New Run'));
+    await go();
+    await ui.press('Escape');
     await type(input('Seed'), 'burger');
     input('Seed').focus();
     await ui.press('Enter');
+    await go();
     expect(start.mock.calls.map(([c]) => c.seed)).toEqual([null, parseSeed('burger')]);
+  });
+
+  it('offers to continue only while a run is open', async () => {
+    ui = await mountForTest();
+    expect(() => ui.button('Continue')).toThrow();
+    ui.unmount();
+    const resume = vi.fn();
+    const run = signal({ run: createMockStore().data.peek().run! });
+    ui = await mountForTest((store) => {
+      store.saved = { run, resume };
+    });
+    expect(focused()).toBe('Continue');
+    await ui.click(ui.button('Continue'));
+    expect(resume).toHaveBeenCalledOnce();
   });
 
   it('ignores the seed for a daily run', async () => {
@@ -60,6 +82,7 @@ describe('title', () => {
     const start = vi.spyOn(ui.store.actions, 'startRun');
     await type(input('Seed'), '12345');
     await ui.click(ui.button('Daily Run'));
+    await go();
     expect(start).toHaveBeenCalledWith({
       seed: null,
       difficulty: 'main',
@@ -166,9 +189,10 @@ describe('settings', () => {
     const body = ui.root.querySelector('[data-nav-scroll]')!;
     const scrollBy = vi.fn();
     body.scrollBy = scrollBy;
-    input('Screen shake').focus();
+    // The last control is the way to the page where every key can be changed.
+    ui.button('Change controls').focus();
     await ui.press('ArrowDown');
-    expect(focused()).toBe('range');
+    expect(focused()).toBe('Change controls');
     expect(scrollBy).toHaveBeenCalledWith({ top: 90 });
   });
 

@@ -11,18 +11,6 @@
   overflow-y: auto;
   align-items: safe center;
 }
-/* The painted sky stays put while the counter scrolls. */
-.offer-sky {
-  position: fixed;
-  z-index: -1;
-  inset: 0;
-}
-.offer-sky canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
 .offer-page {
   display: grid;
   justify-items: center;
@@ -156,8 +144,8 @@
   gap: var(--s-3);
   font-weight: 750;
 }
-.award .medal {
-  filter: none;
+.award .stage-stars {
+  font-size: var(--fs-20);
 }
 /* On paper, icons keep their hue but darken enough to be seen. */
 :is(.stage-report, .stage, .offer-card) .ui-icon {
@@ -266,6 +254,10 @@
   grid-template-columns: repeat(auto-fit, minmax(0, calc(344 * var(--u))));
   justify-content: center;
 }
+.offer-cards[data-count="4"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-4);
+}
 .offer-actions {
   display: flex;
   flex-wrap: wrap;
@@ -362,8 +354,13 @@
 .offer-card[aria-disabled] {
   cursor: default;
 }
+/* Taken: tucked in under the row, with all its colours. */
+.offer-page .offer-card[data-sold] {
+  --lean: -2.4deg;
+  transform: translateY(calc(10 * var(--u))) scale(0.95) rotate(var(--lean));
+}
 /* Out of reach: the paper lies in the shade, the picture keeps its colours. */
-.offer-card[aria-disabled]::before {
+.offer-card[aria-disabled]:not([data-sold])::before {
   filter: brightness(0.84) saturate(0.75);
 }
 .offer-card[aria-disabled] .offer-note,
@@ -702,20 +699,37 @@
   }
   .stage {
     display: grid;
-    grid-template-columns: repeat(2, auto);
+    grid-template-columns: repeat(3, auto);
     justify-content: space-between;
-    padding: 10px 20px;
+    padding: 2px 20px 4px;
+  }
+  /* Short, so that a third ticket shows without scrolling. */
+  .stage > :nth-child(2),
+  .award small {
+    display: none;
   }
   .stage-report {
     display: block;
   }
+  .stage dd {
+    font-size: 14px;
+  }
+  .award .stage-stars {
+    font-size: 16px;
+  }
   .award {
-    padding: 10px 20px 8px;
+    padding: 2px 20px;
     border-right: 0;
     border-bottom: 2px dashed rgba(29, 22, 66, 0.35);
   }
+  .award p {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 14px;
+  }
   .remark-face {
-    width: 60px;
+    width: 46px;
   }
   .offer-cards[data-count],
   .kiosk-shelf,
@@ -851,4 +865,26 @@
   .doggy-bag-art {
     width: 30px;
   }
+}
+
+/* The way to the Diner, on one line under the purse. */
+.offer-side {
+  display: grid;
+  gap: var(--s-1);
+}
+.offer-head .route {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--s-3);
+  padding: 0 var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--coat);
+}
+.offer-head .route p {
+  display: block;
+  margin: 0;
+  padding: 0;
+  background: none;
+  color: var(--c-text-2);
+  font-size: var(--fs-14);
 }

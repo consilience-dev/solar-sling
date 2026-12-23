@@ -12,10 +12,11 @@
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, HazardSpec, SystemSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
-import { atan2, cosh, hypot, lerp, makeRng, PI, sinh, TAU } from '@/core';
+import { atan2, cosh, hypot, lerp, makeRng, PI, TAU } from '@/core';
+import { beamOf, coastPath, idleScores, phaseAt } from './beams-g5';
 import { type Cast, castBody, chainPickups } from './cast';
 import { layChains, passBeside } from './chains';
-import { turnUntilSurvivable } from './checks';
+import { type CheckOptions, chainFallback, turnUntilSurvivable } from './checks';
 import {
   addBody,
   aimBody,
@@ -38,7 +39,6 @@ import {
 } from './kit';
 import {
   between,
-  chainFallback,
   corewardLine,
   laneOffset,
   outwardLine,
@@ -91,8 +91,8 @@ const TUNING = {
   knots: { mass: 0.000001, tints: ['#c9886a', '#8fb7a8', '#d8a35c', '#a78bb8'] as const },
   planetClasses: ['rocky', 'lava', 'ice'] as const,
   beta1: 0.3,
-  /** Time step for working out where the first shell pushes a ship, s. */
-  pathStep: 0.05,
+  /** How far beside the core the centre lane runs, on the side where a ship flies along with the beams. */
+  laneBeside: 16,
   /** For the fixed layout: stretched orbits spend most of their time far out and slow. */
   headroom: 1.8,
   belt: {
@@ -281,29 +281,22 @@ function addExitLine(d: Draft, rng: Rng): void {
 function meetShoved(d: Draft, rng: Rng, planet: BodySpec, lane: 1 | -1): void {
   const { a } = planet.orbit!;
   const inward = -lane * rng.range(...TABLES.aim.offset) * planet.anchor!.ringRadius;
-  const shell = d.hazards.find((h): h is Shell => h.kind === 'shell')!;
-  const x0 = lane * laneOffset(d);
-  const ship = { x: x0, y: TABLES.stage.entryInset - Math.sqrt(d.radius * d.radius - x0 * x0) };
-  const p = { x: 0, y: sinh(parEntryW(d.p)) };
-  const dt = TUNING.pathStep;
-  let hit = false;
   let best = { miss: Number.POSITIVE_INFINITY, angle: 0, t: 0 };
-  for (let t = 0; hypot(ship.x, ship.y) < d.radius; t += dt) {
-    const r = hypot(ship.x, ship.y);
-    if (!hit && Math.abs(r - shell.speed * (t - shell.t0)) <= shell.thickness / 2) {
-      hit = true;
-      p.x += (shell.kick * ship.x) / r;
-      p.y += (shell.kick * ship.y) / r;
-    }
-    const x = ship.x + inward;
-    const miss = hypot(x, ship.y) - a;
-    if (miss < best.miss) best = { miss, angle: atan2(ship.y, x), t };
-    if (miss <= 0) break;
-    const slow = C_SU / Math.sqrt(1 + p.x * p.x + p.y * p.y);
-    ship.x += p.x * slow * dt;
-    ship.y += p.y * slow * dt;
-  }
+  coastPath(d, lane * laneOffset(d), parEntryW(d.p), (sx, sy, t) => {
+    const x = sx + inward;
+    const miss = hypot(x, sy) - a;
+    if (miss < best.miss) best = { miss, angle: atan2(sy, x), t };
+    return miss <= 0;
+  });
   aimBody(planet, best.angle, best.t);
+}
+
+/** Turns a weak pulsar's beams so that they miss a ship that does nothing in the centre lane. */
+function timeBeams(d: Draft): void {
+  const beam = beamOf(d.hazards);
+  if (!beam) return;
+  const scores = idleScores(d.p, d, d.centreLane ?? 0);
+  beam.phase0 = phaseAt(scores.indexOf(Math.max(...scores)));
 }
 
 /** The first shell takes a bite out of every line, so the orbiting bodies have to offer more. */
@@ -323,6 +316,7 @@ function layOut(rng: Rng, p: GenParams): SystemSpec | null {
   const planets = places.slice(0, rng.int(...t.planets));
   const chains = layChains(d, rng, {
     gain: TUNING.gain,
+    beside: -TUNING.laneBeside,
     least: core.anchor!.ringRadius + t.coreGap,
     make: (slot) => {
       const isPlanet = planets.includes(slot.index);
@@ -336,6 +330,7 @@ function layOut(rng: Rng, p: GenParams): SystemSpec | null {
 
   const speeds = [rng.range(...t.shell.speed), rng.range(...t.shell.speed)];
   addShells(d, core, rng.range(...t.shell.start), speeds, rng.range(...t.shell.second.delay));
+  timeBeams(d);
 
   // Fragments circle close to the core where the chains leave them room.
   const half = t.belt.halfWidth + t.belt.rockRadius[1] + t.belt.margin;
@@ -353,7 +348,15 @@ function layOut(rng: Rng, p: GenParams): SystemSpec | null {
 
 const generate = (rng: Rng, p: GenParams): SystemSpec => layOut(rng, p) ?? fallback(p);
 
-const fallback = (p: GenParams): SystemSpec => chainFallback(p, layOut, plain);
+const CHECKS: CheckOptions = { idleShipLives: true };
+
+const fallback = (p: GenParams): SystemSpec =>
+  chainFallback(
+    p,
+    CHECKS,
+    (rng, q) => layOut(rng, q) ?? plain(q),
+    () => plain(p),
+  );
 
 /** The knots start further round, until no lane destroys a ship that does nothing. */
 const plain = (p: GenParams): SystemSpec => turnUntilSurvivable(p, (turn) => fixed(p, turn));
@@ -363,7 +366,7 @@ function fixed(p: GenParams, turn: number): SystemSpec {
   const rng = makeRng(p.node.seed);
   const d = createDraft(rng, p, 'supernovaRemnant', { radius: f.radius, dir: 1 });
   const core = addCore(d, rng, false);
-  passBeside(d);
+  passBeside(d, -TUNING.laneBeside);
   addShells(d, core, f.shellStart, f.shellSpeeds, 0);
   for (const k of f.knots)
     addKnot(d, rng, { ...k, at: k.at + turn, argPeri: 0, radius: f.knotRadius });
@@ -392,7 +395,7 @@ function fixed(p: GenParams, turn: number): SystemSpec {
 
 export const supernovaRemnant: ArchetypeDef = {
   id: 'supernovaRemnant',
-  checks: { idleShipLives: true },
+  checks: CHECKS,
   generate,
   fallback,
 };

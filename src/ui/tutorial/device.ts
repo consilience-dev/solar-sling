@@ -1,63 +1,77 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
+import {
+  codeName,
+  controlNames,
+  type Device,
+  isPadCodeDown,
+  isPadUsed,
+  readPad,
+} from '../bindings';
+import { useStore } from '../context';
 import type { Control } from './model';
 
-const TUNING = {
-  pollMs: 80,
-  stickMoved: 0.5,
-};
+export type { Device };
 
-/** Keyboard and mouse count as one, because most players use both at once. */
-export type Device = 'desk' | 'pad' | 'touch';
-
-/** Key or gesture names for each control. An empty list means the device has no such control. */
-export const CONTROL_KEYS: Record<Control, Record<Device, readonly string[]>> = {
-  anchor: { desk: ['Space', 'Left mouse'], pad: ['A'], touch: ['Finger down'] },
-  reel: { desk: ['W in', 'S out', 'Wheel'], pad: ['Right stick'], touch: ['Drag up or down'] },
-  steer: { desk: ['A D', '← →'], pad: ['Left stick'], touch: [] },
-  flightSteer: { desk: ['Mouse', 'WASD'], pad: ['Left stick'], touch: ['Drag'] },
-  boost: { desk: ['Shift', 'Right mouse'], pad: ['B', 'X', 'RT'], touch: [] },
-  dodge: { desk: ['Space', 'Left mouse'], pad: ['A'], touch: ['Double-tap'] },
-};
-
-export const SKIP_KEY = { code: 'KeyT', label: { desk: 'T', pad: 'View', touch: '' } } as const;
-/** The small button left of the centre: View, Share or Select. */
-const PAD_SKIP = 8;
+const TUNING = { pollMs: 80 };
 
 const hasTouchOnly = () =>
   window.matchMedia?.('(hover: none) and (pointer: coarse)').matches === true;
 
 /** The device the player touched last, and a listener for the skip control of each. */
-export function useDevice(onSkip: () => void): Device {
+export function useDevice(onSkip?: () => void): Device {
+  const { controls } = useStore();
   const [device, setDevice] = useState<Device>(() => (hasTouchOnly() ? 'touch' : 'desk'));
-  useEffect(() => {
+  // Before the text is painted, so that the key it names works from the first moment.
+  useLayoutEffect(() => {
     let wasSkip = true;
+    const skipIf = (code: string) => {
+      if (controls.bindings.peek().desk.common.skip.includes(code)) onSkip?.();
+    };
     const key = (e: KeyboardEvent) => {
       setDevice('desk');
-      if (e.code === SKIP_KEY.code && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) onSkip();
+      if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) skipIf(e.code);
     };
     const pointer = (e: PointerEvent) => setDevice(e.pointerType === 'touch' ? 'touch' : 'desk');
+    const mouse = (e: MouseEvent) => skipIf(`Mouse${e.button}`);
+    const wheel = (e: WheelEvent) => skipIf(e.deltaY < 0 ? 'WheelUp' : 'WheelDown');
     const poll = () => {
-      let isSkip = false;
-      for (const pad of navigator.getGamepads?.() ?? []) {
-        if (!pad) continue;
-        const isUsed =
-          pad.buttons.some((b) => b.pressed) ||
-          pad.axes.some((a) => Math.abs(a) > TUNING.stickMoved);
-        if (isUsed) setDevice('pad');
-        isSkip ||= pad.buttons[PAD_SKIP]?.pressed === true;
-      }
+      const pad = readPad();
+      if (!pad) return;
+      controls.padId.value = pad.id ?? '';
+      if (isPadUsed(pad)) setDevice('pad');
+      const { skip } = controls.bindings.peek().pad.common;
+      const isSkip = skip.some((code) => isPadCodeDown(pad, code));
       // A button held since before the card appeared does not count.
-      if (isSkip && !wasSkip) onSkip();
+      if (isSkip && !wasSkip) onSkip?.();
       wasSkip = isSkip;
     };
     window.addEventListener('keydown', key);
     window.addEventListener('pointerdown', pointer, true);
+    window.addEventListener('mousedown', mouse, true);
+    window.addEventListener('wheel', wheel, { passive: true });
     const timer = setInterval(poll, TUNING.pollMs);
     return () => {
       window.removeEventListener('keydown', key);
       window.removeEventListener('pointerdown', pointer, true);
+      window.removeEventListener('mousedown', mouse, true);
+      window.removeEventListener('wheel', wheel);
       clearInterval(timer);
     };
-  }, [onSkip]);
+  }, [onSkip, controls]);
   return device;
+}
+
+/** What the player's own keys, buttons and sticks are called on the device in use. */
+export function useNames(device: Device) {
+  const { controls, mode } = useStore();
+  const bindings = controls.bindings.value;
+  const options = controls.options.value;
+  const names = controls.padNames.value;
+  const scope = mode.value === 'cruise' ? 'cruise' : 'transit';
+  const skip = device === 'touch' ? undefined : bindings[device].common.skip[0];
+  return {
+    of: (control: Control) => controlNames(control, device, bindings, options, names, scope),
+    /** Empty for touch, which has the button itself. */
+    skip: skip ? codeName(skip, names) : '',
+  };
 }

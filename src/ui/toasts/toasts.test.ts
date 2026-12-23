@@ -82,6 +82,16 @@ describe('toasts', () => {
     expect(shown()).toEqual([]);
   });
 
+  it('counts pickups in whole pieces, rounded down, and keeps the rest for the next one', async () => {
+    const detail = () => ui.store.toasts.value[0]?.detail;
+    await act(() => pushPickup(ui.store, 'scrap', 0.7));
+    expect(detail()).toBeUndefined();
+    await act(() => pushPickup(ui.store, 'scrap', 3.2));
+    expect(detail()).toBe('+3');
+    await act(() => pushPickup(ui.store, 'scrap', 0.1));
+    expect(detail()).toBe('+4');
+  });
+
   it('shows a warning at once during a stream of pickups', async () => {
     const collect = () => {
       for (const kind of ['fuel', 'snacks', 'scrap'] as const) pushPickup(ui.store, kind, 1);

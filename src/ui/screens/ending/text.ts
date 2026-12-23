@@ -1,4 +1,5 @@
 /** Words only this screen uses. Everything else comes from `@/content`. */
+import type { Speaker } from '@/content';
 import type { ReasonId } from '@/contracts';
 import type { Table } from './state';
 
@@ -22,6 +23,21 @@ export const ARRIVAL: Record<ReasonId, readonly string[]> = {
   ],
 };
 
+/** The diner sent its tow truck. One of these, by galaxy. */
+export const TOWED = {
+  heading: 'Towed in',
+  lines: [
+    { speaker: 'pilot', text: 'I was circling to find the best parking spot. This is it.' },
+    { speaker: 'navigator', text: 'Five passes, no docking. The truck driver asked me for a map.' },
+    { speaker: 'hungry', text: 'They deliver customers now! Best diner in the galaxy.' },
+  ],
+  table: 'Whoever comes on the hook sits at the counter.',
+} satisfies {
+  heading: string;
+  lines: ReadonlyArray<{ speaker: Speaker; text: string }>;
+  table: string;
+};
+
 /** The three tables, from good to best. */
 export const TABLES: Record<Table, { name: string; note: string }> = {
   counter: {
@@ -43,7 +59,7 @@ export const TEXT = {
   nextBooth: '{n} more for the booth by the window',
   nextChef: '{n} more for the chef’s table',
   starsEarned: 'Stars earned',
-  medals: 'Medals',
+  medals: 'Starred stops',
   shop: 'The A★ Diner',
   shopNote: 'Open until the end of time',
   bill: 'Trip so far',
@@ -65,6 +81,7 @@ export const TEXT = {
     win: 'Made it to the diner',
     snacks: 'Snacks left over',
   },
+  spicyPaint: 'Extra Spicy paint: finish a Snack Run.',
   best: 'Best so far',
   newBest: 'New best!',
   daily: 'Daily run, {date}',

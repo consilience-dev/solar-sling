@@ -21,10 +21,10 @@ export const COLORS = {
   line: 'rgba(190, 240, 255, 0.4)',
   resource: {
     fuel: '#5cd6ff',
-    snacks: '#ffd35c',
+    snacks: '#ff5a48',
     scrap: '#c9d3e0',
-    exotic: '#ff5cf0',
-    boost: '#b6ff5c',
+    exotic: '#b98aff',
+    boost: '#ffd84a',
     hull: '#ff6b8a',
   },
 } as const;

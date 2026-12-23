@@ -24,10 +24,11 @@ const HANDS_OFF: Omit<ShipInput, 'engine'> = {
 };
 
 /**
- * Where the ship goes from here with hands off, by the rules it flies by. The path begins at the ship and ends
- * after `seconds`, or where the ship runs into something or reaches the destination. The ship is not touched.
+ * Where the ship goes from here with hands off, by the rules it flies by, one place after the other, so that the work
+ * can be spread over several frames. It begins at the ship as it is at the first `next` and ends after `seconds`, or
+ * where the ship runs into something or reaches the destination. The ship is not touched.
  */
-export function predictPath(s: Readonly<Visitor>, seconds: number): PathPoint[] {
+export function* flyAhead(s: Readonly<Visitor>, seconds: number): Generator<PathPoint> {
   const ahead: Visitor = {
     ...s,
     nose: [...s.nose],
@@ -45,7 +46,7 @@ export function predictPath(s: Readonly<Visitor>, seconds: number): PathPoint[] 
   const place = (steps: number): PathPoint => {
     return { x: ahead.x, y: ahead.y, z: ahead.z, seconds: steps * STEP_SECONDS };
   };
-  const path = [place(0)];
+  yield place(0);
   const hands = { ...HANDS_OFF, engine: s.engine };
   const steps = Math.round(seconds / STEP_SECONDS);
   let isOver = false;
@@ -54,7 +55,11 @@ export function predictPath(s: Readonly<Visitor>, seconds: number): PathPoint[] 
       if (type === 'crash') isOver = true;
     });
     if (isThrough(ahead, from, s.leg.destination)) isOver = true;
-    if (isOver || i === steps || i % TUNING.every === 0) path.push(place(i));
+    if (isOver || i === steps || i % TUNING.every === 0) yield place(i);
   }
-  return path;
 }
+
+/** The whole of `flyAhead` at once. */
+export const predictPath = (s: Readonly<Visitor>, seconds: number): PathPoint[] => [
+  ...flyAhead(s, seconds),
+];

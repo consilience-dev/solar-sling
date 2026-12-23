@@ -38,9 +38,11 @@ const TUNING = {
     span: 74,
     back: 22,
     speed: 1.25,
-    gain: 1.3,
-    /** Outside flow a part of it still shows near light speed, where aberration hides the dust. */
-    cruise: { fromW: 0.9, fullW: 2.2, share: 0.28 },
+    gain: 1.8,
+    /** Outside flow a part of it still shows. Without it nothing moves on a long straight. */
+    cruise: { fromW: 0.3, fullW: 0.9, share: 0.6 },
+    /** Flow makes them longer by this share. */
+    flowStretch: 0.35,
   },
   trail: { length: 34, width: 0.42, gain: 4.2, cover: 0 },
   burst: { sparks: 46, speed: 54, life: 0.76, carry: 0.93 },
@@ -49,7 +51,7 @@ const TUNING = {
   swoosh: { seconds: 1.1, streaks: 18 },
   bow: 0.05,
   /** Small, so that it does not hide the space the ship dodges into. */
-  dodgeRing: { gain: 1.4, grow: 4.5, seconds: 0.3 },
+  dodgeRing: { gain: 1, grow: 4.5, seconds: 0.22 },
 };
 
 const GOLD = new Color(1, 0.42, 0.05);
@@ -292,7 +294,7 @@ export class CruiseEffects {
         .addScaledVector(this.side, Math.cos(a) * r)
         .addScaledVector(this.lift, Math.sin(a) * r)
         .addScaledVector(n, along);
-      const h = (wind.length * this.speed) / wind.pace;
+      const h = ((wind.length * this.speed) / wind.pace) * (1 + wind.flowStretch * this.flow);
       this.sparks.add(
         Spark.Streak,
         p.x,

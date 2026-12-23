@@ -24,9 +24,9 @@ export const GAME_COLORS = {
   loss: hex('#ff5a6e'),
   hazard: hex('#ff7a3c'),
   fuel: hex('#5cd6ff'),
-  snacks: hex('#ffd35c'),
+  snacks: hex('#ff5a48'),
   scrap: hex('#c9d3e0'),
-  exotic: hex('#ff5cf0'),
-  boost: hex('#b6ff5c'),
+  exotic: hex('#b98aff'),
+  boost: hex('#ffd84a'),
   hull: hex('#ff6b8a'),
 } satisfies Record<ResourceKind, Color> & Record<string, Color>;

@@ -15,7 +15,7 @@ const run = (over: Partial<RunSummary>): RunSummary => ({
 const plan = (over: Partial<RunSummary>) =>
   planJobs(map, run(over), DEFAULT_BALANCE).map((job) =>
     job.kind === 'leg'
-      ? job.key
+      ? `leg:${job.fromNode}`
       : `${job.request.node.id}@${bucketOf(job.request.wIn, DEFAULT_BALANCE)}`,
   );
 

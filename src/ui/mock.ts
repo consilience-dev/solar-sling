@@ -10,6 +10,7 @@ import {
   UPGRADE_IDS,
   type UpgradeId,
 } from '@/contracts';
+import { createControls } from './bindings';
 import type { UiStore } from './store';
 
 /** Hand-written data for previews and tests. The numbers are plausible, not simulated. */
@@ -191,6 +192,8 @@ export function createMockStore(): UiStore {
     volumes: signal({ master: 0.8, music: 0.7, sfx: 0.9 }),
     paused: signal(false),
     toasts: signal([]),
+    controls: createControls(),
+    choosingLane: signal(false),
     actions: {
       startRun: () => {
         store.mode.value = 'map';

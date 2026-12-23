@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { type Mounted, mountForTest } from '../../test-utils';
@@ -61,15 +62,19 @@ it('chooses with the keyboard alone, once', async () => {
   expect(chosen).toEqual([id(target)]);
 });
 
-it('shows a card on hover and sets course on click', async () => {
+it('shows a card on hover, and sets course on the second click', async () => {
   await open('map');
   const last = choices()[2]!;
   await point(last, 'pointerenter', 'mouse');
   expect(title()).toBe(last.querySelector('.map-name')?.textContent);
-  await point(last, 'pointerdown', 'mouse');
-  await ui.click(last);
+  const click = async () => {
+    await point(last, 'pointerdown', 'mouse');
+    await ui.click(last);
+    await wait();
+  };
+  await click();
   expect(chosen).toEqual([]);
-  await wait();
+  await click();
   expect(chosen).toEqual([id(last)]);
 });
 
@@ -106,7 +111,9 @@ it('says nothing about rations, hunger or closed routes', async () => {
     });
     for (const choice of choices()) {
       await act(() => choice.focus());
-      expect(ui.text('.map-card').toLowerCase()).not.toMatch(/ration|starv|hung|closed|leaves/);
+      expect(ui.text('.map-card, .map-picks').toLowerCase()).not.toMatch(
+        /ration|starv|hung|closed|leaves/,
+      );
     }
   }
   await ui.click(choices()[0]!);
@@ -116,20 +123,78 @@ it('says nothing about rations, hunger or closed routes', async () => {
 
 it('names the diner and never speaks of par', async () => {
   await open('map-mid');
-  expect(ui.text('.map-goal')).toBe('A★ Diner');
-  expect(ui.text('.map-speed')).toMatch(/^0\.\d{4}c ?Redline 0\.\d{4}c$/);
-  expect(ui.text('.map')).not.toMatch(/\bpar\b/i);
-  ui.unmount();
-  await open('map-scanner');
-  expect(ui.text('.map-speed')).toContain('Riding the redline!');
+  expect(ui.text('.map-goal')).toMatch(/^A★ Diner ?\d+ stops away$/);
+  expect(ui.text('.map-speed')).toMatch(/^\d\d% light speed ?Next: 90%$/);
+  expect(ui.text('.map')).not.toMatch(/\bpar\b|redline/i);
 });
 
-it('shows what is on offer: speed, danger and the way there', async () => {
+it('gives each stop one headline and says the rest in one line', async () => {
   await open('map');
-  const facts = ui.text('.map-facts');
-  expect(facts).toMatch(/Speed on offer ?×\d\.\d/);
-  expect(facts).toMatch(/Risk ?(Calm|Mild|Tricky|Dangerous|Deadly)/);
-  expect(ui.text('.map-trip')).toContain('light-years away');
+  for (const choice of choices()) {
+    await act(() => choice.focus());
+    expect(choice.querySelector('.map-label-reason')?.textContent).toBe(ui.text('.map-headline'));
+    expect(ui.text('.map-headline')).toMatch(/^(Fast|Safe|Rich)$/);
+    expect(ui.text('.map-small')).toMatch(/^[\w -]+?[\d,]+ light-years$/);
+  }
+  expect(ui.root.querySelector('.map-small .map-pips')?.getAttribute('aria-label')).toMatch(
+    /Calm|Mild|Tricky|Dangerous|Deadly/,
+  );
+});
+
+it('marks a kind of system as new until it has been flown', async () => {
+  await open('map-first');
+  expect(ui.text('.map-new')).toBe('New');
+  const { map, run } = ui.store.data.value;
+  const nodes = map!.nodes.map((n) =>
+    n.id === id(choices()[0]!) ? { ...n, archetype: map!.nodes[run!.nodeId]!.archetype } : n,
+  );
+  await act(() => {
+    ui.store.data.value = { ...ui.store.data.value, map: { ...map!, nodes } };
+  });
+  expect(ui.root.querySelector('.map-new')).toBeNull();
+});
+
+it('shows a first run as the next stop and dots to the Diner, nothing else', async () => {
+  await open('map-first');
+  expect(ui.text('.map-title h1')).toBe('Next stop');
+  expect(choices()).toHaveLength(1);
+  expect(ui.root.querySelectorAll('.map-dot')).toHaveLength(4);
+  expect(ui.root.querySelector('.map-systems')).toBeNull();
+  ui.unmount();
+  await open('map-choice');
+  expect(ui.text('.map-title h1')).toBe('Choose your next stop');
+  expect([...ui.root.querySelectorAll('.map-headline')].map((h) => h.textContent)).toEqual([
+    'Fast',
+    'Safe',
+  ]);
+  expect(ui.root.querySelectorAll('.map-dot.is-behind')).toHaveLength(1);
+});
+
+it('sets course with one tap on a card of a first run', async () => {
+  await open('map-choice');
+  const target = choices()[1]!;
+  await tap(target);
+  await wait();
+  expect(chosen).toEqual([id(target)]);
+});
+
+it('has the whole map one key away, and back', async () => {
+  await open('map-choice');
+  await ui.press('KeyM');
+  expect(ui.root.querySelector('.map-picks')).toBeNull();
+  expect(ui.text('.map-card h2')).not.toBe('');
+  expect(document.activeElement).toBe(ui.root.querySelector('.map-choice.is-selected'));
+  await ui.click(ui.root.querySelector<HTMLElement>('.map-view')!);
+  expect(ui.root.querySelector('.map-picks')).not.toBeNull();
+});
+
+it('draws no system the crew has passed by', async () => {
+  await open('map-mid');
+  const { map, run } = ui.store.data.value;
+  const behind = map!.nodes.filter((n) => n.layer < run!.layer);
+  expect(behind.length).toBeGreaterThan(run!.layer);
+  expect(ui.root.querySelectorAll('.is-visited')).toHaveLength(run!.layer);
+  expect(ui.root.querySelectorAll('.is-past')).toHaveLength(0);
 });
 
 it('marks flown systems with their medal and shows the stars of the run', async () => {
@@ -172,25 +237,25 @@ it('does not fire after the screen is gone', async () => {
   expect(chosen).toEqual([]);
 });
 
-it('hides names and ratings beyond the next layer unless the scanner is aboard', async () => {
+it('hides what a system is good for beyond the next layer unless the scanner is aboard', async () => {
   await open('map');
   expect(ui.root.querySelectorAll('.is-far').length).toBeGreaterThan(20);
-  expect(ui.root.querySelector('.is-far .map-pips')).toBeNull();
+  expect(ui.root.querySelector('.is-far .map-sign')).toBeNull();
   ui.unmount();
   await open('map-scanner');
-  expect(ui.root.querySelectorAll('.is-far .map-pips').length).toBeGreaterThan(20);
+  const far = ui.root.querySelectorAll('.is-far');
+  expect(far.length).toBeGreaterThan(15);
+  for (const system of far) expect(system.querySelector('.map-sign')).not.toBeNull();
 });
 
 it('says in words what the resources are for', async () => {
   await open('map');
-  const goods = [...ui.root.querySelectorAll('.map-card .map-loot b')].map((b) => b.textContent);
-  expect(goods).toContain('Snacks');
   const tips = [...ui.root.querySelectorAll<HTMLElement>('.map-strip li')].map((li) => li.title);
   expect(tips).toHaveLength(6);
   expect(tips[0]).toMatch(/^Snacks: .*hull/);
 });
 
-it('writes the names of regions clear of the systems, and each region once on the last card', async () => {
+it('writes the names of regions clear of the systems', async () => {
   await open('map');
   const names = [...ui.root.querySelectorAll<SVGTextElement>('.map-region')];
   expect(names.length).toBeGreaterThan(1);
@@ -207,5 +272,24 @@ it('writes the names of regions clear of the systems, and each region once on th
   }
   ui.unmount();
   await open('map-final');
-  expect(ui.text('.map-card-kind')).toBe('The Centre of the Galaxy');
+  expect(ui.text('.map-headline')).toBe('The Diner');
+});
+
+it('lets messages pass in front of the cards, at a place of their own', async () => {
+  const css = readFileSync('src/ui/screens/map/map.css', 'utf8');
+  const layer = (selector: string) => {
+    const rule = css.slice(css.indexOf(`\n${selector} {`)).split('}')[0]!;
+    return Number(rule.match(/z-index: (\d+)/)?.[1] ?? 0);
+  };
+  const lane = '.side-lane[data-mode="map"] .toasts';
+  expect(layer(lane)).toBeGreaterThan(layer('.map-choice.is-selected'));
+  await open('map-choice');
+  expect(ui.root.querySelector(lane)).not.toBeNull();
+  // The style sheet finds the messages of the simple view by this path.
+  const place = '.map--simple ~ .side-lane .toasts';
+  expect(css).toContain(`${place} {`);
+  expect(ui.root.querySelector(place)).not.toBeNull();
+  await ui.press('KeyM');
+  expect(ui.root.querySelector(place)).toBeNull();
+  await ui.press('KeyM');
 });

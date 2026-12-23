@@ -80,10 +80,10 @@ describe('medals in a run', () => {
   });
 
   it.each([
-    // medal ratio, boost factor, then scrap and exotic
+    // medal ratio, boost factor, then scrap and exotic: only gold pays exotic, and never more than one
     [1.7, 1.5, 68, 1],
-    [1.7, 2, 90, 2],
-    [1.1, 2.5, 63, 1],
+    [1.7, 2, 90, 1],
+    [1.1, 2.5, 63, 0],
     [0.6, 2.5, 25, 0],
     [1.1, 0.5, 13, 0],
   ])('%d times par at boost %d pays %d scrap and %d exotic', (ratio, boost, scrap, exotic) => {

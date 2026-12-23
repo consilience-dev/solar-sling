@@ -84,6 +84,13 @@ const win = (s: UiStore, at: Seat): undefined =>
 export const ENDING_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
   ending: (s) => win(s, { table: 'booth', stars: 17, onOffer: 34 }),
   'ending-counter': (s) => win(s, { table: 'counter', stars: 9, onOffer: 34 }),
+  'ending-towed': (s) => {
+    win(s, { table: 'counter', stars: 20, onOffer: 34 });
+    const data = s.data.peek();
+    const run = data.run!;
+    const last = { ...run.history.at(-1)!, archetype: 'sgrA' as const, medal: 0 as const };
+    s.data.value = { ...data, run: { ...run, history: [...run.history.slice(0, -1), last] } };
+  },
   'ending-chef': (s) => win(s, { table: 'chef', stars: 30, onOffer: 34 }),
   'ending-daily': (s) => {
     const { run } = s.data.peek();
@@ -109,5 +116,9 @@ export const ENDING_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
     }),
   'ending-destroyed': (s) => endRun(s, 'destroyed', 5, {}, { score: 9000 }),
   'ending-swallowed': (s) => endRun(s, 'swallowed', 5, {}, { score: 9000 }),
-  'ending-abandoned': (s) => endRun(s, 'abandoned', 3, { score: 2660 }, { score: 9000 }),
+  'ending-abandoned': (s) => {
+    // Hunger is off in every difficulty today.
+    const stats = { ...s.data.peek().run!.stats, hungerMul: 0 };
+    return endRun(s, 'abandoned', 3, { score: 2660, stats }, { score: 9000 });
+  },
 };

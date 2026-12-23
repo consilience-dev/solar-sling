@@ -11,18 +11,27 @@ export function formatBeta(beta: number): string {
   return `0.${String(units).padStart(4, '0')}`;
 }
 
+/** Speed as a share of light speed, with more digits the closer it gets. Truncated: it never claims 100%. */
+export function formatPercent(beta: number): string {
+  const digits = beta < 0.9 ? 0 : beta < 0.99 ? 1 : beta < 0.999 ? 2 : 3;
+  const steps = 10 ** digits;
+  const top = 100 * steps - 1;
+  const n = Math.min(Math.floor(Math.max(beta, 0) * 100 * steps + EPSILON), top);
+  return `${(n / steps).toFixed(digits)}%`;
+}
+
 export function formatGamma(gamma: number): string {
   return `×${gamma < 100 ? gamma.toFixed(1) : group(String(Math.round(gamma)))}`;
 }
 
 /** Whole number with thousands separators: 26700 becomes 26,700. */
-/** 3 snacks that were added up as 2.9999999 are still 3. */
-const STOCK_SLACK = 1e-6;
-
 export function formatInt(value: number): string {
   const n = Math.round(value);
   return `${n < 0 ? MINUS : ''}${group(String(Math.abs(n)))}`;
 }
+
+/** 3 snacks that were added up as 2.9999999 are still 3. */
+const STOCK_SLACK = 1e-6;
 
 /** Stock on board, in whole units. Rounded down, so the ship never seems to hold more than it can spend. */
 export function formatStock(value: number): string {

@@ -1,11 +1,19 @@
 import { HINT_IDS, type HintId } from '@/content';
 import { type Assists, NO_ASSISTS, type SchoolLesson } from '@/ui/tutorial/model';
+import { LESSON_IDS, type LessonId } from './guide';
+import { TAG_WORDS, type TagWord } from './tags';
 
 /** What the player has already been taught, and the help they asked for. */
 export interface Seen {
   lessons: ReadonlySet<SchoolLesson>;
   hints: ReadonlySet<HintId>;
   assists: Assists;
+  /** How often each word has stood beside a thing. */
+  tags: Readonly<Partial<Record<TagWord, number>>>;
+  /** What the guide has explained. */
+  guide: ReadonlySet<LessonId>;
+  /** A run was played to its end, so the whole display is shown from now on. */
+  hasFinished: boolean;
 }
 
 /** Where it is kept. The persistence layer passes its own; without one it lasts until the page closes. */
@@ -31,6 +39,9 @@ export function createSeenStore(backend?: SeenBackend): SeenStore {
         lessons: [...seen.lessons],
         hints: [...seen.hints],
         assists: seen.assists,
+        tags: seen.tags,
+        guide: [...seen.guide],
+        hasFinished: seen.hasFinished,
       });
       quietly(() => backend?.write(text));
     },
@@ -48,7 +59,7 @@ function quietly<T>(use: () => T): T | null {
 
 /** Accepts anything, because the text comes from outside. Unknown entries are dropped. */
 export function parseSeen(text: string | null): Seen {
-  let data: { lessons?: unknown; hints?: unknown; assists?: unknown } = {};
+  let data: Partial<Record<keyof Seen, unknown>> = {};
   try {
     const parsed: unknown = JSON.parse(text ?? '{}');
     if (parsed && typeof parsed === 'object') data = parsed;
@@ -62,5 +73,19 @@ export function parseSeen(text: string | null): Seen {
     for (const key of Object.keys(assists) as (keyof Assists)[])
       assists[key] = (data.assists as Partial<Assists>)[key] === true;
   }
-  return { lessons: known(LESSONS, data.lessons), hints: known(HINT_IDS, data.hints), assists };
+  const tags: Partial<Record<TagWord, number>> = {};
+  if (data.tags && typeof data.tags === 'object') {
+    for (const word of TAG_WORDS) {
+      const n = (data.tags as Record<string, unknown>)[word];
+      if (typeof n === 'number' && n > 0) tags[word] = Math.floor(n);
+    }
+  }
+  return {
+    lessons: known(LESSONS, data.lessons),
+    hints: known(HINT_IDS, data.hints),
+    assists,
+    tags,
+    guide: known(LESSON_IDS, data.guide),
+    hasFinished: data.hasFinished === true,
+  };
 }

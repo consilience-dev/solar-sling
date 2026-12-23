@@ -1,8 +1,8 @@
 import type { CruisePolicy, CruiseState, FrameInfo } from '@/contracts';
 import { SHIP_RADIUS_CU } from '@/contracts';
 import { run as runLogic } from '@/sim';
+import { pushToast } from '@/ui';
 import { cruiseHud } from '../hud';
-import { stageBalance } from '../speed-limit';
 import type { GameContext, Mode } from '../types';
 import { Stage } from './stage';
 
@@ -36,8 +36,8 @@ export class CruiseMode implements Mode {
     const { deps, session } = this.game;
     const { run, map } = session;
     const leg = deps.content.leg(map, run.nodeId);
-    const balance = stageBalance(run.layer, map, deps.balance);
-    const { start, towed } = runLogic.beginCruise(run, map, balance);
+    const balance = runLogic.stageBalance(run, map, session.balance);
+    const { start, towed } = runLogic.beginCruise(run, map, balance, leg);
     this.stage.reset();
     if (run.status !== 'active') {
       // The tow ate the last of the snacks.
@@ -48,8 +48,14 @@ export class CruiseMode implements Mode {
     this.curr = deps.cruise.create(leg, start, run.stats, run.res, balance);
     this.prev = deps.cruise.clone(this.curr);
     this.stage.load(deps.views.cruise.load(leg));
+    deps.moves.depart();
     deps.input.devices.reset();
+    session.progress?.takeOff();
     this.game.publish();
+    if (towed) {
+      const detail = `Hull ${run.res.hull}`;
+      pushToast(deps.store, { kind: 'warning', text: 'Towed back on course', detail, tone: 'bad' });
+    }
     deps.crew.say(towed ? 'towed' : 'cruiseStart');
   }
 
@@ -60,10 +66,14 @@ export class CruiseMode implements Mode {
     deps.cruise.copyInto(prev, curr);
     if (curr.outcome === null) {
       const input = deps.input.readCruise(curr, this.game.autoplay ? this.autopilot() : null);
+      deps.coach.readCruise(curr);
       deps.cruise.step(curr, input);
-      this.stage.forward(curr.events);
-    } else if (this.stage.outro(curr.outcome !== 'arrived')) {
-      runLogic.applyCruiseResult(session.run, session.map, deps.cruise.result(curr), deps.balance);
+      this.stage.forward(curr.events, curr.t);
+      deps.coach.afterCruise(curr);
+    } else if (this.stage.outro('cruise', curr.outcome)) {
+      const result = deps.cruise.result(curr);
+      runLogic.applyCruiseResult(session.run, session.map, result, session.balance);
+      session.progress?.noteFlow(result.bestFlow);
       this.game.followRun();
     }
   }
@@ -77,7 +87,7 @@ export class CruiseMode implements Mode {
       deps.views.cruise.setTargetCam?.(this.targetCam);
     }
     this.stage.draw((events) => deps.views.cruise.update(prev, curr, frame, events));
-    const hud = cruiseHud(session, curr);
+    const hud = cruiseHud(session, curr, session.balance);
     deps.store.hud.value = hud;
     deps.crew.speed(hud.beta);
     deps.audio.setParams({
@@ -90,6 +100,7 @@ export class CruiseMode implements Mode {
       hunger: Math.max(0, 1 - curr.res.snacks / curr.stats.maxSnacks),
       dwPreview: 0,
       flow: Number(curr.flowActive),
+      pace: deps.loop.pace,
     });
   }
 

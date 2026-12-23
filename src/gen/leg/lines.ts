@@ -11,6 +11,11 @@ export function distance(a: Vec3, b: Vec3): number {
 export const minus = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
 export const dot = (a: Vec3, b: Vec3): number => a.x * b.x + a.y * b.y + a.z * b.z;
 
+export function unit(v: Vec3): Vec3 {
+  const k = 1 / Math.sqrt(dot(v, v));
+  return { x: v.x * k, y: v.y * k, z: v.z * k };
+}
+
 export const mix = (a: Vec3, b: Vec3, t: number): Vec3 => ({
   x: lerp(a.x, b.x, t),
   y: lerp(a.y, b.y, t),

@@ -22,6 +22,12 @@ const TUNING = {
   steerRate: 12,
 };
 
+/** The glow of the galactic centre: offset from the ship, cu, and colour. */
+export const SHIP_LIGHT = {
+  offset: new Vector3(-60, 70, -120),
+  color: new Color(1, 0.86, 0.7),
+} as const;
+
 const RIGHT = new Vector3(1, 0, 0);
 
 /** The saucer in the chase view, with the dodge flip on top of its own banking. */
@@ -43,7 +49,7 @@ export class ShipRig {
   private readonly right = new Vector3();
   private readonly scratch = new Vector3();
   private readonly lights: LightInfo[] = [
-    { position: new Vector3(), color: new Color(1, 0.86, 0.7), intensity: 1, radius: 5 },
+    { position: new Vector3(), color: SHIP_LIGHT.color, intensity: 1, radius: 5 },
   ];
   private readonly look: ShipVisualState = {
     beta: 0,
@@ -119,8 +125,7 @@ export class ShipRig {
     look.heat = pose.heat;
     look.invuln = s.invuln > 0;
     look.hullFraction = s.stats.maxHull > 0 ? s.res.hull / s.stats.maxHull : 1;
-    // The glow of the galactic centre lights the hull from ahead.
-    this.lights[0]!.position.copy(pose.position).add(this.scratch.set(-60, 70, -120));
+    this.lights[0]!.position.copy(pose.position).add(SHIP_LIGHT.offset);
     ship.object.position.copy(pose.position);
     ship.update(look, { time, dt, lights: this.lights, camera, modeBlend: 1 });
 

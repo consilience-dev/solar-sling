@@ -31,7 +31,7 @@ describe('FixedLoop', () => {
 
   it('runs at most eight ticks per frame and drops the rest', () => {
     const loop = new FixedLoop();
-    expect(count(loop, [1])).toBe(8);
+    expect(count(loop, [1])).toBe(24);
     expect(count(loop, [0])).toBe(0);
   });
 

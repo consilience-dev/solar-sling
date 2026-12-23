@@ -116,8 +116,9 @@ export class StageService {
   /** The course flown from `fromNode`. Legs take about a millisecond, so a missing one is made at once. */
   leg(fromNode: number): LegSpec {
     const { kit, balance } = this.options;
-    const key = legKey(fromNode);
-    const leg = this.legs.get(key) ?? kit.leg(this.current().map, fromNode, balance);
+    const { map } = this.current();
+    const key = legKey(map, fromNode);
+    const leg = this.legs.get(key) ?? kit.leg(map, fromNode, balance);
     this.legs.set(key, leg);
     return leg;
   }

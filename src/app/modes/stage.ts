@@ -1,10 +1,11 @@
-import type { GameEvent } from '@/contracts';
+import type { GameEvent, GameMode } from '@/contracts';
 import { DT } from '@/contracts';
 import { pushEvents } from '@/ui';
+import { endingCamera } from '../camera-moves';
 import type { GameContext } from '../types';
 
 const TUNING = {
-  /** Seconds the last picture stays up after a stage ends, and after the ship is lost. */
+  /** Seconds the last picture stays up after a stage ends, and when its ending has its own camera. */
   outroSeconds: 0.5,
   lossSeconds: 1.6,
 };
@@ -47,15 +48,17 @@ export class Stage {
   reset(): void {
     this.events.length = 0;
     this.outroLeft = -1;
+    this.game.deps.tally.startStage();
   }
 
-  /** Forwards the events of one tick to sound, messages, crew and time effects. */
-  forward(events: readonly GameEvent[]): void {
+  /** Forwards the events of one tick, at time `t` of the stage, to sound, messages, crew and time effects. */
+  forward(events: readonly GameEvent[], t: number): void {
     if (events.length === 0) return;
-    const { audio, store, crew, loop } = this.game.deps;
+    const { audio, store, crew, loop, tally } = this.game.deps;
     this.events.push(...events);
     audio.handleEvents(events);
     pushEvents(store, events);
+    tally.events(events, t);
     crew.events(events, this.game.session.spec);
     for (const e of events) {
       if (e.type === 'damage') loop.hitStop();
@@ -63,10 +66,21 @@ export class Stage {
     }
   }
 
+  /** The lesson took the ship back to `t`. Messages about what was undone go too. */
+  rewind(t: number): void {
+    const { store, tally } = this.game.deps;
+    tally.rewind(t);
+    store.toasts.value = [];
+  }
+
   /** Call every tick once the sim has an outcome. Returns true on the tick the stage should close. */
-  outro(isLoss: boolean): boolean {
-    if (this.outroLeft < 0)
-      this.outroLeft = Math.round((isLoss ? TUNING.lossSeconds : TUNING.outroSeconds) / DT);
+  outro(mode: GameMode, outcome: string): boolean {
+    if (this.outroLeft < 0) {
+      const camera = endingCamera(mode, outcome);
+      const seconds = camera ? TUNING.lossSeconds : TUNING.outroSeconds;
+      this.outroLeft = Math.round(seconds / DT);
+      if (camera) this.game.deps.moves.over(camera);
+    }
     return this.outroLeft-- === 0;
   }
 

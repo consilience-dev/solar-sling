@@ -338,7 +338,7 @@ export class PostChain {
     u.tWorld.value = world.texture;
     u.tOverlay.value = this.overlay.texture;
     u.tOverlayGlow.value = this.glow.texture;
-    u.uOverlay.value = marks ? 1 : 0;
+    u.uOverlay.value = marks ? params.overlay : 0;
     // Marks keep their width in canvas pixels, so on a fine display they put less light into the wider glow.
     const gain = this.glow.normalise * this.canvasSize.dpr;
     u.uOverlayGlow.value = params.overlayGlow * gain;
