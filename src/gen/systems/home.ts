@@ -34,12 +34,13 @@ const TUNING = {
   radius: 480,
   star: { radius: 18, tempK: 5800 },
   /**
-   * Found by flying some hundreds of seeds in the real sim, with the old and the new reel numbers. It
-   * scored among the widest for the window in which letting go of the first body leads to the second (0.6 s), its inner chain is one of the
-   * deepest, and a ship that does nothing on the centre lane crosses unharmed. Search again after changing anything above or
-   * in TABLES.chain: the tests of this stage fail when the layout no longer teaches.
+   * Found by flying 2,400 seeds in the real sim, tutorial included. It is among the widest for the window in
+   * which letting go of the first body leads to the second (0.6 s), the loot there takes some seconds of
+   * reeling to reach, and a ship that does nothing crosses unharmed on every lane. Search again after changing
+   * anything above or in TABLES.chain: the tests of this stage and of the tutorial fail when the layout no
+   * longer teaches.
    */
-  layoutSeed: 552,
+  layoutSeed: 1294,
   /** The gates, the shell of the wide ring with room on both sides, and everything below it. */
   bands: [
     [354, 464],
