@@ -1,6 +1,6 @@
+import type { BackdropSpec, PlaceKind } from '@/contracts';
 import { cos, sin, TAU } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
-import type { PlaceKind, SkySpec } from './place-types';
 
 type Range = readonly [number, number];
 
@@ -225,7 +225,7 @@ export interface Place {
   nebulaDensity: number;
   starDensity: number;
   /** Extras of a nebula sky. The other kinds have a subject of their own and take none. */
-  features: SkySpec['features'];
+  features: BackdropSpec['features'];
   subject: SkySubject | null;
   /** 0..1, picks between looks of one kind, such as an old or a young cluster. */
   variant: number;
@@ -239,7 +239,7 @@ const FAR_RADIUS = [0.085, 0.045, 0.022] as const;
 /** Each keeps to its own third of the width, so they never pile up. */
 const FAR_COLUMN = 0.5;
 
-export function describePlace(spec: SkySpec): Place {
+export function describePlace(spec: BackdropSpec): Place {
   const kind = spec.kind ?? 'nebula';
   const recipe = RECIPES[kind];
   const rng = makeRng(derive(spec.seed, 'backdrop', 'place', kind));

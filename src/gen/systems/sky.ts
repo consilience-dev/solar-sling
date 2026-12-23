@@ -1,10 +1,9 @@
 import type { ArchetypeId, MapNode, RegionId } from '@/contracts/galaxy';
-import type { BackdropSpec, PaletteId } from '@/contracts/system';
+import type { BackdropSpec, PaletteId, PlaceKind, SkyPlace } from '@/contracts/system';
 import { derive, lerp, makeRng } from '@/core';
 import { type Range, TABLES } from './tables';
 
-// PlaceKind, SkyPlace and BackdropSpec.kind are accepted for the contracts (CCR SKY-1). Use those once they land.
-const KINDS = [
+const KINDS: readonly PlaceKind[] = [
   'nebula',
   'open',
   'cluster',
@@ -13,16 +12,7 @@ const KINDS = [
   'plane',
   'darkCloud',
   'bulge',
-] as const;
-export type PlaceKind = (typeof KINDS)[number];
-
-/** What the sky of a system shows. The painted 2D sky and the 3D flight sky draw the same one. */
-export interface SkyPlace {
-  kind: PlaceKind;
-  seed: number;
-  palette: PaletteId;
-  accent: PaletteId | null;
-}
+];
 
 type Shares = Partial<Record<PlaceKind, number>>;
 
@@ -103,7 +93,7 @@ function kindFor({ seed, region, archetype, layer }: SkyNode): PlaceKind {
 }
 
 /** The backdrop of a node's stage: its place, plus how thick the clouds and stars are. */
-export function backdropFor(node: SkyNode): BackdropSpec & { kind: PlaceKind } {
+export function backdropFor(node: SkyNode): BackdropSpec & SkyPlace {
   const t = TABLES.backdrop;
   const place = skyPlaceFor(node);
   const rng = makeRng(derive(place.seed, 'density'));

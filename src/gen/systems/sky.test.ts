@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BALANCE } from '@/contracts/balance';
 import { ARCHETYPE_IDS, type ArchetypeId, REGION_IDS, type RegionId } from '@/contracts/galaxy';
+import type { PlaceKind } from '@/contracts/system';
 import { generateMap } from '../galaxy';
 import { runConfig } from '../galaxy/fixtures';
 import { generateSystem, homeSystem } from './index';
-import { backdropFor, type PlaceKind, type SkyNode, skyPlaceFor } from './sky';
+import { backdropFor, type SkyNode, skyPlaceFor } from './sky';
 import { SAMPLE_CONTEXT, sampleNode } from './testing';
 
 const SEEDS = 1500;
