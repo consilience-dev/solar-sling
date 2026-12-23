@@ -19,7 +19,7 @@ import { GAME_COLORS } from '../core/palettes';
 import type { RenderContext } from '../core/types';
 import solidFrag from './glsl/solid.frag.glsl?raw';
 import solidVert from './glsl/solid.vert.glsl?raw';
-import { landmarksOf, WRECK_SIZE, wreckPlace } from './landmarks';
+import { landmarksOf, wreckPlace, wreckSize } from './landmarks';
 import { Instances } from './marks';
 import { type CruisePose, hazardAt } from './pose';
 
@@ -31,6 +31,8 @@ const TUNING = {
   podSize: 4.2,
   scrapSize: 3.4,
   spinRate: [0.15, 0.7] as const,
+  /** A hulk turns slowly. Share of the usual spin. */
+  wreckSpin: 0.15,
   fragments: { capacity: 48, rocks: 15, scrap: 5, speed: 30, life: 1 },
   wreckTint: '#93a0b5',
   rockTints: ['#6b5a78', '#7d6a5c', '#4f5f7a'] as const,
@@ -152,7 +154,7 @@ export class CruiseSolids {
     landmarksOf(leg).forEach((l, source) => {
       if (l.kind !== 'wreck') return;
       const { x, y, z } = wreckPlace(l);
-      add({ x, y, z, size: WRECK_SIZE, tint: new Color(TUNING.wreckTint), kind: 3, source });
+      add({ x, y, z, size: wreckSize(l), tint: new Color(TUNING.wreckTint), kind: 3, source });
     });
     this.rng = rng.fork('fragments');
     this.material = new ShaderMaterial({
@@ -239,7 +241,8 @@ export class CruiseSolids {
       const i = pool.next();
       if (i < 0) continue;
       pool.array(0).set([p.x, p.y, p.z, o.size], i * 4);
-      pool.array(1).set([o.axis.x, o.axis.y, o.axis.z, time * o.rate], i * 4);
+      const spin = o.kind === 3 ? TUNING.wreckSpin : 1;
+      pool.array(1).set([o.axis.x, o.axis.y, o.axis.z, time * o.rate * spin], i * 4);
       pool.array(2).set([o.tint.r, o.tint.g, o.tint.b, o.kind], i * 4);
     }
     this.drawFragments(dt);
