@@ -158,17 +158,20 @@ describe('flying the corner', () => {
   });
 
   it('sets pilots of different skill well apart', { timeout: SLOW }, () => {
-    const careful = fly(carefulPilot({ dodges: false }));
+    const careful = flights(() => carefulPilot({ dodges: false }));
     const stall = flights(() => firstTimer('stall'));
     const inner = fly(lanePilot(INNER));
     const boosted = fly(lanePilot({ ...INNER, boosts: [1, 4, 10] }));
-    const times = [boosted.s.seconds, inner.s.seconds, time(stall), careful.s.seconds];
+    const times = [boosted.s.seconds, inner.s.seconds, time(stall), time(careful)];
     console.log(`boosted, inner, stall, careful: ${times.map((t) => t.toFixed(1)).join(', ')} s`);
-    for (const { s, isThere, top } of [careful, inner, boosted, ...stall]) {
+    for (const { s, isThere, top } of [inner, boosted, ...stall, ...careful]) {
       expect(isThere).toBe(true);
       expect(s.gates).toBe(4);
+      expect(s.hits).toBe(0);
       expect(top).toBeLessThan(TOO_FAST);
     }
+    // Par is the careful pilot's time and a quarter more.
+    expect(leg.par / time(careful)).toBeCloseTo(1.25, 1);
     for (let i = 1; i < times.length; i++) expect(times[i]! / times[i - 1]!).toBeGreaterThan(1.1);
   });
 });

@@ -76,7 +76,8 @@ const TUNING = {
   orb: [130, 0, 20] as Vec,
   /** A stone just over the gas, to pass belly first. */
   stone: { at: [330, 55, 60] as Vec, radius: 25 },
-  par: 30,
+  /** The careful pilot's 28 s and a quarter more, s. */
+  par: 35,
   /** Room round everything before the current carries a ship back in, cu. */
   room: 600,
 };
