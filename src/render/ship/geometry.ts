@@ -78,7 +78,6 @@ const OUTLINE_PROFILE: readonly P2[] = [
   [1.0, 0.005],
   [0.955, 0.075],
   [0.58, 0.205],
-  [0.53, 0.28],
 ];
 
 /** Collects triangles with every attribute the hull shader reads. */

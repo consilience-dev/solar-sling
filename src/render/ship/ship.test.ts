@@ -209,6 +209,36 @@ describe('ship', () => {
     }
   });
 
+  it('scales the ship and its effects together, but not the trail length', () => {
+    const measure = (scale?: number) => {
+      const ship = createShip(context());
+      for (let i = 0; i < 40; i++) {
+        ship.update(state({ scale, steer: 1, boosting: i > 20, hullFraction: 0.1 }), frame(i / 60));
+      }
+      const sprites = meshesOf(ship).find((m) => m.name === 'sprites')!.geometry;
+      return {
+        body: ship.object.children[0]!.scale.x,
+        shield: uniform(ship, 'uRadius') as number,
+        ribbon: uniform(ship, 'uScale') as number,
+        trailStart: new Vector3().fromArray(uniform(ship, 'uTrail') as Float32Array).length(),
+        trailLength: uniform(ship, 'uLength') as number,
+        positions: Array.from(sprites.getAttribute('iPos').array),
+        sizes: Array.from(sprites.getAttribute('iData').array).filter((_, i) => i % 4 === 0),
+      };
+    };
+    const one = measure();
+    const three = measure(3);
+    expect(three.trailLength).toBeCloseTo(one.trailLength, 5);
+    for (const key of ['body', 'shield', 'ribbon', 'trailStart'] as const) {
+      expect(three[key] / one[key]).toBeCloseTo(3, 4);
+    }
+    for (const key of ['positions', 'sizes'] as const) {
+      three[key].forEach((v, i) => {
+        expect(v).toBeCloseTo(one[key][i]! * 3, 4);
+      });
+    }
+  });
+
   it('is deterministic', () => {
     const run = () => {
       const ship = createShip(context());

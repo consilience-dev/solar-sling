@@ -61,6 +61,11 @@ export interface ShipVisualState {
   /** 0..1 */
   hullFraction: number;
   mode: 'transit' | 'cruise';
+  /**
+   * Drawn size, default 1 (2 units across). Enlarges the ship and its effects around the position,
+   * but not the trail's length. May change every frame.
+   */
+  scale?: number;
 }
 
 export interface ShipView {
@@ -95,6 +100,8 @@ const TUNING = {
   /** Ships narrower than this many pixels get a contour up to `smallOutline` times wider. */
   smallShipPx: 60,
   smallOutline: 1.6,
+  /** Widest dome contour, as a share of the ship's width on screen. */
+  domeOutlineShare: 0.03,
   /** Moving faster than this (units/s, about three times light speed in Cruise) plus some slack is a relocation. */
   jumpSpeed: 450,
   jumpSlack: 4,
@@ -112,6 +119,8 @@ const TUNING = {
   /** World units per second the trail streams when the owner keeps the ship still. */
   idleStream: 60,
   nearFade: 5,
+  /** Smallest half-width of a trail ribbon on screen, pixels. */
+  trailMinHalfPx: 2.8,
   /** sideways offset, head half-width, tail half-width, brightness */
   ribbons: [
     [0, 0.66, 0.34, 0.6],
@@ -177,11 +186,14 @@ export function createShip(ctx: RenderContext): ShipView {
     uAlienPose: { value: pose },
     uAlienSeat: { value: ALIEN_SEATS.map((p) => new Vector3(...p)) },
     uOutlinePx: { value: T.outlinePx },
+    uDomeOutlinePx: { value: T.outlinePx },
     uTrail: { value: trailPoints },
     uNozzle: { value: nozzles },
     uRibbon: { value: T.ribbons.map((r) => new Vector4().fromArray(r)) },
     uUp: { value: new Vector3(0, 0, 1) },
     uDrop: { value: new Vector3(0, 0, 1) },
+    uScale: { value: 1 },
+    uMinHalfPx: { value: T.trailMinHalfPx },
     uNearFade: { value: T.nearFade },
     uSpeed: { value: 0 },
     uBoost: { value: 0 },
@@ -269,6 +281,7 @@ export function createShip(ctx: RenderContext): ShipView {
   };
 
   let started = false;
+  let size = 1;
   let bank = 0;
   let boost = 0;
   let wasBoosting = false;
@@ -284,11 +297,14 @@ export function createShip(ctx: RenderContext): ShipView {
     emission.seed = rng.float();
     emission.stretch = 0;
     emission.brightness = 1;
-    sprites.emit(Object.assign(emission, e));
+    Object.assign(emission, e);
+    emission.size *= size;
+    emission.growth *= size;
+    sprites.emit(emission);
   };
-  /** Ship-local coordinates into a scratch vector, world axes. */
+  /** Ship-local coordinates into a scratch vector, world axes, at the drawn size. */
   const local = (out: Vector3, x: number, y: number, z: number) =>
-    out.set(x, y, z).applyQuaternion(body.quaternion);
+    out.set(x, y, z).multiplyScalar(size).applyQuaternion(body.quaternion);
 
   function orient(s: ShipVisualState, frame: BodyViewFrame): void {
     const m = clamp01(frame.modeBlend);
@@ -306,12 +322,10 @@ export function createShip(ctx: RenderContext): ShipView {
     body.quaternion
       .multiply(twist.setFromAxisAngle(AXIS_X, pitch))
       .multiply(twist.setFromAxisAngle(AXIS_Z, -bank));
-    body.scale.set(
-      1 - T.boostStretch * 0.5 * boost,
-      1 - T.boostStretch * boost,
-      1 + T.boostStretch * boost,
-    );
-    body.position.copy(up).multiplyScalar(Math.sin(frame.time * T.bobRate) * T.bobHeight);
+    body.scale
+      .set(1 - T.boostStretch * 0.5 * boost, 1 - T.boostStretch * boost, 1 + T.boostStretch * boost)
+      .multiplyScalar(size);
+    body.position.copy(up).multiplyScalar(Math.sin(frame.time * T.bobRate) * T.bobHeight * size);
     u.uBody.value.setFromMatrix4(basis.makeRotationFromQuaternion(body.quaternion));
   }
 
@@ -371,9 +385,9 @@ export function createShip(ctx: RenderContext): ShipView {
     if (s.boosting && !wasBoosting) {
       local(a, 0, 0, 1);
       // Rings are squashed along the path so they look like hoops the ship has jumped through.
-      b.copy(fwd).multiplyScalar(-3);
+      b.copy(fwd).multiplyScalar(-3 * size);
       emit({ kind: Sprite.Shock, life: 0.5, size: 0.5, growth: 4.6, stretch: T.hoopSquash });
-      b.copy(fwd).multiplyScalar(-9);
+      b.copy(fwd).multiplyScalar(-9 * size);
       emit({ kind: Sprite.Shock, life: 0.45, size: 0.3, growth: 3, stretch: T.hoopSquash });
       for (let i = 0; i < T.boostSparks * scale; i++) {
         local(a, rng.range(-0.5, 0.5), 0, 1);
@@ -414,6 +428,9 @@ export function createShip(ctx: RenderContext): ShipView {
     update(s, frame) {
       const dt = Math.min(Math.max(frame.dt, 0), T.maxDt);
       const m = clamp01(frame.modeBlend);
+      size = s.scale ?? 1;
+      u.uScale.value = size;
+      u.uRadius.value = T.shieldRadius * size;
       if (!started) {
         started = true;
         lastPos.copy(root.position);
@@ -472,20 +489,22 @@ export function createShip(ctx: RenderContext): ShipView {
       const far = cam.isOrthographicCamera
         ? 1
         : Math.max(a.setFromMatrixPosition(frame.camera.matrixWorld).distanceTo(root.position), 1);
-      const widthPx = (frame.camera.projectionMatrix.elements[5]! * height) / far;
+      const widthPx = (frame.camera.projectionMatrix.elements[5]! * height * size) / far;
       const boldness = 1 + (T.smallOutline - 1) * clamp01(2 - (2 * widthPx) / T.smallShipPx);
       u.uOutlinePx.value =
         boldness * Math.max(T.minOutlinePx, (T.outlinePx * height) / T.referenceHeight);
+      u.uDomeOutlinePx.value = Math.min(u.uOutlinePx.value, widthPx * T.domeOutlineShare);
       u.uFlicker.value = calm ? 0 : 1;
 
       history.advance(moved, s.heading, T.idleStream * speed * dt);
       const reach = T.trailMin + (T.trailMax - T.trailMin) * speed ** T.trailPower;
+      const start = T.trailStart * size;
       const length = Math.min(
         reach * (1 + (T.cruiseTrail - 1) * m) * (1 + (T.trailBoost - 1) * boost),
-        TrailHistory.maxLength,
+        TrailHistory.maxLength - start,
       );
       u.uLength.value = length;
-      history.resample(trailPoints, T.trailPoints, T.trailStart, T.trailStart + length);
+      history.resample(trailPoints, T.trailPoints, start, start + length);
 
       for (let i = 0; i < nozzles.length; i++) {
         const n = nozzles[i]!;
@@ -495,7 +514,7 @@ export function createShip(ctx: RenderContext): ShipView {
         sprites.setFlare(
           i,
           n,
-          T.flareSize * big * (0.7 + 0.6 * thrust),
+          T.flareSize * size * big * (0.7 + 0.6 * thrust),
           T.flareBrightness * (0.35 + thrust) * (i === 0 ? boost : 1),
         );
       }
