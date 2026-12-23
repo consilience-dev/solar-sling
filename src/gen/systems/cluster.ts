@@ -67,7 +67,7 @@ const TUNING = {
     /** Clear space around the core, su. */
     gap: 3,
     /** Rapidity of all stars together, the core included, in units of par. */
-    gain: 2.4,
+    gain: 2,
   },
   core: {
     quadChance: 0.45,

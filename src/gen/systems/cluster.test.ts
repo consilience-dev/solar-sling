@@ -140,14 +140,14 @@ describe('cluster layout', () => {
     for (const { seed, spec } of cases) expect(spacingProblems(spec), `seed ${seed}`).toEqual([]);
   });
 
-  it('offers 2.4 times par in all, and no star more than 0.45 of that', () => {
+  it('offers twice par in all, and no star more than 0.35 of that', () => {
     for (const { seed, spec } of cases) {
       const node = nodeFor(seed);
       const par = SAMPLE_CONTEXT.dwPar * node.boostFactor;
       const gains = starsOf(spec).map((b) => atanh(maxBeta(spec.bodies, b.id)) / par);
       const sum = gains.reduce((a, b) => a + b, 0);
-      expect(sum, `seed ${seed}`).toBeCloseTo(2.4, 1);
-      expect(Math.max(...gains), `seed ${seed}`).toBeLessThan(0.45 * 2.4);
+      expect(sum, `seed ${seed}`).toBeCloseTo(2, 1);
+      expect(Math.max(...gains), `seed ${seed}`).toBeLessThan(0.35 * 2);
     }
   });
 
