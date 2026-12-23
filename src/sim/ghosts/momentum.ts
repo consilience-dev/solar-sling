@@ -44,15 +44,16 @@ export interface FlightHands {
   /** The stick that turns the camera. */
   lookX: number;
   lookY: number;
-  thrust: boolean;
+  /** 0 to 1, how far it is squeezed. */
+  thrust: number;
   boost: boolean;
   dodge: boolean;
   brake: boolean;
   /** The gravity drive flies in place of the rocket. */
   drive: boolean;
 }
-const AXES = ['pitch', 'yaw', 'roll', 'dirX', 'dirY', 'dirZ', 'lookX', 'lookY'] as const;
-const BUTTONS = ['thrust', 'boost', 'dodge', 'brake', 'drive'] as const;
+const AXES = ['pitch', 'yaw', 'roll', 'dirX', 'dirY', 'dirZ', 'lookX', 'lookY', 'thrust'] as const;
+const BUTTONS = ['boost', 'dodge', 'brake', 'drive'] as const;
 const NAMES: HandNames = { axes: [...AXES], buttons: [...BUTTONS] };
 
 /** The camera of the pilot. It is not part of the flight, but watching a ghost needs it. */
@@ -85,6 +86,7 @@ export function roundInput(
     pitch: roundStick(input.pitch),
     yaw: roundStick(input.yaw),
     roll: roundStick(input.roll),
+    thrust: Math.max(0, roundStick(Number(input.thrust))),
     dirX: isAimed ? roundStick(input.dirX) : 0,
     dirY: isAimed ? roundStick(input.dirY) : 0,
     dirZ: isAimed ? roundStick(input.dirZ ?? 0) : 0,
@@ -177,8 +179,8 @@ function heldIn(input: Readonly<FlightInput>, view?: Readonly<PilotView>): Held 
   } = input;
   const { lookX, lookY } = view ?? { lookX: 0, lookY: 0 };
   return {
-    axes: [pitch, yaw, roll, dirX, dirY, dirZ, lookX, lookY],
-    buttons: [Number(thrust) > 0, boost, dodge, brake, engine === 'drive'],
+    axes: [pitch, yaw, roll, dirX, dirY, dirZ, lookX, lookY, Number(thrust)],
+    buttons: [boost, dodge, brake, engine === 'drive'],
   };
 }
 
@@ -191,7 +193,7 @@ export const newHands = (): FlightHands => ({
   dirZ: 0,
   lookX: 0,
   lookY: 0,
-  thrust: false,
+  thrust: 0,
   boost: false,
   dodge: false,
   brake: false,
@@ -212,6 +214,8 @@ function named({ handNames }: Readonly<GhostRun>, held: Held, out: FlightHands):
   for (const button of BUTTONS) {
     out[button] = held.buttons[handNames.buttons.indexOf(button)] ?? false;
   }
+  // The first runs have it as a button.
+  if (held.buttons[handNames.buttons.indexOf('thrust')]) out.thrust = 1;
   return out;
 }
 

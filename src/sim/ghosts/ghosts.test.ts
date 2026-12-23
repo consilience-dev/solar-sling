@@ -79,7 +79,7 @@ function wildPilot(seed: number): Pilot {
         pitch: sway(70),
         yaw: sway(110),
         roll: rng.chance(0.3) ? sway(30) : 0,
-        thrust: sin(step / 200) > 0,
+        thrust: Math.max(0, sway(200)),
         boost: rng.chance(0.02),
         dodge: rng.chance(0.02),
         brake: rng.chance(0.05),
@@ -198,6 +198,25 @@ describe('playing a run', () => {
   it('remembers which camera was on', () => {
     expect(poseAt(run, 4, newPose()).freeCam).toBe(false);
     expect(poseAt(run, 6, newPose()).freeCam).toBe(true);
+  });
+
+  it('knows how far the thrust was squeezed, and reads the first runs, which had a button for it', () => {
+    const squeezed = wild.inputs.findIndex(
+      ({ thrust }) => Number(thrust) > 0.3 && Number(thrust) < 0.7,
+    );
+    expect(squeezed).toBeGreaterThan(0);
+    const hands = flightHandsAt(decoded(wild.run), squeezed * DT, newHands());
+    expect(hands.thrust).toBe(wild.inputs[squeezed]!.thrust);
+    const { handNames } = run;
+    const old = {
+      ...run,
+      handNames: { axes: handNames.axes.slice(0, 1), buttons: ['thrust'] },
+      handsFrom: Int32Array.of(0),
+      hands: Int32Array.of(0, 1),
+    };
+    expect(flightHandsAt(old, 1, newHands())).toMatchObject({ thrust: 1, boost: false, roll: 0 });
+    expect(roundInput({ ...idle(), thrust: true }, FLIGHT_TUNING).thrust).toBe(1);
+    expect(roundInput({ ...idle(), thrust: -1 }, FLIGHT_TUNING).thrust).toBe(0);
   });
 
   it('shows where the ship entered the mist', () => {
