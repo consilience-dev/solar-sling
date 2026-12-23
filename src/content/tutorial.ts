@@ -31,7 +31,7 @@ export const LESSON_LINES = {
   },
   reel: {
     speaker: 'pilot',
-    text: 'Fly along the loot and grab five in a row. A longer line keeps the spin slow.',
+    text: 'Fly along the loot and grab five pieces. A longer line keeps the spin slow.',
   },
   releaseCore: {
     speaker: 'navigator',
@@ -39,7 +39,7 @@ export const LESSON_LINES = {
   },
   medal: {
     speaker: 'navigator',
-    text: 'That speed earns the medal up top. Medals are stars, and stars get us a good table.',
+    text: 'Speed earns the medals up top. Medals are stars, and stars get us a good table.',
   },
   exit: {
     speaker: 'navigator',

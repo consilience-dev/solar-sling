@@ -60,6 +60,18 @@ export function canGrab(sim: TransitSimApi, s: TransitState, id: number): boolea
   return wanted <= 1 && s.spec.bodies.every((b) => b.id === id || depth(b) > wanted);
 }
 
+/** Bodies whose rings the ship crosses if nobody touches the controls, in the order it meets them. */
+export function ringsAhead(sim: TransitSimApi, from: TransitState): BodySpec[] {
+  const s = sim.clone(from);
+  const input: TransitInput = { anchor: false, steer: 0, boost: false, reel: 0 };
+  const met = new Set<BodySpec>();
+  for (let ticks = 0; ticks < TUNING.maxCoast && s.outcome === null; ticks++) {
+    sim.step(s, input);
+    for (const b of s.spec.bodies) if (!met.has(b) && canGrab(sim, s, b.id)) met.add(b);
+  }
+  return [...met];
+}
+
 /** Bearing of the straight course that passes a moving body as asked. */
 export function interceptBearing(sim: TransitSimApi, s: TransitState, pass: Pass): number {
   const speed = C_SU * Math.tanh(s.w);
