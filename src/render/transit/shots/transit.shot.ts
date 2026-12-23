@@ -6,6 +6,7 @@ import type { ShotContext, ShotDef } from '../../shots/types';
 import { createTransitView } from '../index';
 import {
   COAST,
+  type Extras,
   flyUntil,
   HOLD,
   launch,
@@ -13,6 +14,7 @@ import {
   near,
   previewOf,
   type Start,
+  snapshot,
   transitSim,
 } from './flights';
 
@@ -32,14 +34,16 @@ function film(
   start: Start,
   hold: boolean,
   done: (s: TransitState, preview: ReleasePreview | null) => boolean = () => true,
+  /** Sim ticks per frame. 2 is normal speed. */
+  pace = 2,
 ): Flight {
   const s = launch(spec, start);
   const frames: Flight = [];
   let ticks = 0;
   flyUntil(s, hold ? HOLD : COAST, (now, preview) => {
-    if (ticks++ % 2 === 0) {
+    if (ticks++ % pace === 0) {
       const last = frames.at(-1)?.[1] ?? now;
-      frames.push([transitSim.clone(last), transitSim.clone(now)]);
+      frames.push([snapshot(last), snapshot(now)]);
     }
     return frames.length >= LEAD_IN && done(now, preview);
   });
@@ -51,7 +55,7 @@ async function render(
   spec: SystemSpec,
   flight: Flight,
   /** Events and how many frames before the picture they happen. */
-  extra: { events?: (s: TransitState) => GameEvent[]; ago?: number } = {},
+  extra: { events?: (s: TransitState) => GameEvent[]; ago?: number; state?: Extras } = {},
 ): Promise<void> {
   const { ctx, width, height } = shot;
   const post = defaultPostParams();
@@ -61,6 +65,7 @@ async function render(
   const path = new Float32Array(PATH.points * 2);
   const stride = Math.round((PATH.seconds * 120) / PATH.points);
   flight.forEach(([prev, curr], i) => {
+    Object.assign(curr, extra.state);
     const left = flight.length - 1 - i;
     const time = TIME - left * FRAME;
     ctx.shared.uTime.value = time;
@@ -78,6 +83,12 @@ const shot = (id: string, setup: ShotDef['setup']): ShotDef => ({
   expect,
   setup,
 });
+
+/** Holds on for `seconds`, so the line reels in and the spin builds up. */
+const held = (seconds: number, pace = 2) => {
+  let ticks = 0;
+  return () => ++ticks > seconds * 120 - LEAD_IN * pace;
+};
 
 const release = (s: TransitState, dw: number): GameEvent => ({
   type: 'tetherRelease',
@@ -157,6 +168,39 @@ const shots: ShotDef[] = [
       events: (now) => [
         { type: 'collision', body: 2, x: now.x, y: now.y + 1 },
         { type: 'damage', amount: 1, cause: 'planet', hull: 2 },
+      ],
+    }),
+  ),
+  shot('spin', (s) =>
+    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.6, 1.2), true, held(1.8)), {
+      state: { combo: 3, comboTimer: 0.9, dwEarned: 0.16 },
+    }),
+  ),
+  shot('spin-full', (s) =>
+    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(3.2)), {
+      state: { combo: 6, comboTimer: 0.6, dwEarned: 0.32 },
+    }),
+  ),
+  shot('spin-star', (s) =>
+    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 0, 60, -1.9, 0.9, 1.2), true, held(2.4)), {
+      state: { dwEarned: 0.05 },
+    }),
+  ),
+  shot('spin-pace3', (s) =>
+    render(
+      s,
+      fxSunlike,
+      film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(3.2, 6), 6),
+      { state: { combo: 6, comboTimer: 0.6, dwEarned: 0.32 } },
+    ),
+  ),
+  shot('sling-big', (s) =>
+    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 2, 20, 0.1, 1.0, 0.1), false), {
+      ago: 6,
+      state: { combo: 4, comboTimer: 1, dwEarned: 0.6 },
+      events: (now) => [
+        release(now, 0.55),
+        { type: 'pickup', kind: 'scrap', amount: 1, id: 0, x: now.x - 14, y: now.y + 14, z: 0 },
       ],
     }),
   ),

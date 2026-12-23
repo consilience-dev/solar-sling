@@ -1,3 +1,4 @@
+import { HOME_SYSTEM_NAME } from '@/content';
 import type {
   ArchetypeId,
   BalanceConfig,
@@ -55,20 +56,20 @@ const {
   fxDock,
 } = transit;
 
-const HOME = stop(fxSunlike, 'sunlike', 'Ploob', 3, 1, ['fuel', 'snacks']);
+const HOME = stop(fxSunlike, 'sunlike', HOME_SYSTEM_NAME, 3, 1, ['fuel', 'snacks']);
 const FINALE = stop(fxDock, 'sgrA', 'The Diner', 1, 4, []);
 /** Stops between home and the diner, easiest first. */
 const STOPS: readonly Stop[] = [
-  stop(fxBinary, 'binary', 'The Waltzing Twins', 4, 2, ['fuel', 'scrap']),
-  stop(fxSunlike, 'sunlike', 'Honest Lantern', 3, 1, ['fuel', 'snacks']),
-  stop(fxEccentric, 'hotJupiter', 'Dizzy Dumpling', 3, 2, ['scrap']),
-  stop(fxBelt, 'protoDisk', 'Floury Pancake', 3, 3, ['scrap']),
-  stop(fxGiant, 'redGiant', 'Sighing Pumpkin', 3, 3, ['fuel']),
-  stop(fxFlare, 'redDwarf', 'Grumpy Coal', 3, 3, ['snacks']),
-  stop(fxShell, 'supernovaRemnant', 'Glowing Popcorn', 3, 3, ['scrap']),
-  stop(fxPulsar, 'pulsar', 'Ticking Lighthouse', 4, 4, ['exotic']),
-  stop(fxJet, 'xrayBinary', 'Messy Fountain', 5, 4, ['exotic']),
-  stop(fxBlackHole, 'blackHole', 'Patient Plughole', 5, 5, ['exotic']),
+  stop(fxBinary, 'binary', 'The Cinder Twins', 4, 2, ['fuel', 'scrap']),
+  stop(fxSunlike, 'sunlike', 'Vela Reach', 3, 1, ['fuel', 'snacks']),
+  stop(fxEccentric, 'hotJupiter', 'HD 441790 Ashfall', 3, 2, ['scrap']),
+  stop(fxBelt, 'protoDisk', 'Loom of Cassini', 3, 3, ['scrap']),
+  stop(fxGiant, 'redGiant', 'Calypso’s Last Summer', 3, 3, ['fuel']),
+  stop(fxFlare, 'redDwarf', 'The Crimson Vigil', 3, 3, ['snacks']),
+  stop(fxShell, 'supernovaRemnant', 'Tycho’s Wake', 3, 3, ['scrap']),
+  stop(fxPulsar, 'pulsar', 'Lantern of Ix', 4, 4, ['exotic']),
+  stop(fxJet, 'xrayBinary', 'The Stolen Fire', 5, 4, ['exotic']),
+  stop(fxBlackHole, 'blackHole', 'Erebus Deep', 5, 5, ['exotic']),
 ];
 
 /** Nodes per layer between the first and the last stop, and the bearing of each onward route. */
