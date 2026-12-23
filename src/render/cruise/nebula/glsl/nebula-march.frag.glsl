@@ -72,16 +72,21 @@ void main() {
 
   float base = max((far - near) / uSteps, MIN_STEP * 2.0 / uSteps);
   float jitter = texelFetch(uBlueNoise, ivec2(gl_FragCoord.xy) & 63, 0).r;
-  // Steps grow with distance, so what is close to the camera gets the finest ones.
-  float dt = base * nearness(near);
-  float t = near + dt * jitter;
+  float t = near;
+  float stride = 1.0;
   float through = 1.0;
   vec3 color = vec3(0.0);
   int steps = int(uSteps);
   for (int i = 0; i < MAX_STEPS; i++) {
-    if (i >= steps || t > far || through < 0.02) break;
-    vec3 p = uOrigin + rd * t;
-    float lod = max(uSoften, log2(max(t * uFootprint * NOISE_TEXELS, 1e-4)));
+    if (i >= steps || t >= far || through < 0.02) break;
+    // Short steps are allowed early on, when gas in front hides what is behind. Later ones catch up,
+    // so the march always reaches the far side. Steps also grow with distance from the camera.
+    float pace = (far - t) / float(steps - i) * mix(0.35, 1.0, float(i) / float(steps));
+    float dt = min(max(base * stride * nearness(t), pace), far - t);
+    // The dither covers the whole of every step. Moving only the first one would leave slices behind longer steps.
+    float at = t + dt * jitter;
+    vec3 p = uOrigin + rd * at;
+    float lod = max(uSoften, log2(max(at * uFootprint * NOISE_TEXELS, 1e-4)));
 #ifdef SHADED
     // One extra look toward the star inside, and one toward each outside star.
     vec3 toStar = uStar.xyz - p;
@@ -100,23 +105,17 @@ void main() {
 #endif
     Medium m = mediumAt(p, lod, shade);
     // The gas thins out around the ship, so the crew can always see a little way ahead.
-    float air = mix(CLEARING, 1.0, smoothstep(0.02, 0.32, t));
+    float air = mix(CLEARING, 1.0, smoothstep(0.02, 0.32, at));
     m.sigma *= air;
     m.glow *= air;
-    // Short steps are allowed early on, when gas in front hides what is behind. Later ones catch up,
-    // so the march always reaches the far side.
-    float pace = (far - t) / float(steps - i) * mix(0.35, 1.0, float(i) / float(steps));
-    float next = max(base * m.stride * nearness(t), pace);
-    // Each sample stands for the ground from half a step behind it to half a step ahead.
-    float span = 0.5 * (dt + next);
-    dt = next;
-    float tau = m.sigma * span;
+    float tau = m.sigma * dt;
     float solid = exp(-tau);
-    float path = tau > 1e-4 ? (1.0 - solid) / m.sigma : span;
+    float path = tau > 1e-4 ? (1.0 - solid) / m.sigma : dt;
     vec3 light = hot * m.glow.x + skin * m.glow.y + body * m.glow.z + dust * m.glow.w + dust * rim * m.glow.w * RIM;
     color += through * path * light;
     through *= solid;
-    t += next;
+    stride = m.stride;
+    t += dt;
   }
   // The last few percent are spent, so an opaque core does not leave a hard cut.
   through = max(0.0, (through - 0.02) / 0.98);
