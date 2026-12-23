@@ -492,6 +492,13 @@ describe('the rim and the gate', () => {
     expect(Math.hypot(s.x, s.y)).toBeLessThan(s.spec.radius - TUNING.rim.depth);
   });
 
+  it('keeps a good player out of the hot zone at the speed cap', () => {
+    for (const index of [2, 3]) {
+      const run = { ...newRun(), w: TUNING.speed.maxW };
+      expect(flySystem(slingSystem(index, 1), run, 'sharp', () => 0.5).hits).not.toContain('hot');
+    }
+  });
+
   it('gives stars for 0.25, 0.5 and 0.8', () => {
     expect([0.2, 0.25, 0.5, 0.79, 0.8].map((d) => starsFor(1, 1 + d))).toEqual([0, 1, 2, 2, 3]);
   });
