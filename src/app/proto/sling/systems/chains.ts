@@ -14,7 +14,7 @@ const TUNING = {
     angles: [-132, -182, -230],
     leans: [25, 19, -24],
     /** Distance from the star beyond that of the chain, su. */
-    out: [8, 0, 12],
+    out: [8, 0, 4],
     values: [0.3, 0.3, 0.35],
   },
   ring: { outer: 48, inner: 43 },

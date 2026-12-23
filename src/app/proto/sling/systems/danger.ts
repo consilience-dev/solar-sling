@@ -6,20 +6,20 @@ import { addRocks, finishStage, layStage, type Place, type Plan } from './layout
 import { paramsFor } from './params';
 
 const TUNING = {
-  radius: [372, 385] as const,
+  radius: [386, 394] as const,
   star: {
-    radius: [34, 41] as const,
-    heat: [78, 87] as const,
+    radius: [33, 38] as const,
+    heat: [70, 78] as const,
     tempK: [3400, 9500] as const,
   },
-  outer: [289, 299] as const,
-  inner: [190, 195] as const,
+  outer: [300, 306] as const,
+  inner: [184, 188] as const,
   first: 0.22,
   nudge: (3 * PI) / 180,
   tier: 0.5,
-  belt: { r: 244, perClump: 3, radius: 5, spread: 6, speed: 7 },
+  belt: { r: 246, perClump: 3, radius: 4.5, spread: 3, speed: 7 },
   /** Degrees round the star. None starts near the first body: the way out of the first sling is always open. */
-  clumps: [12, 80, 145, 185],
+  clumps: [20, 165],
   clumpNudge: 12,
   classes: ['rocky', 'lava', 'desert', 'ocean', 'ice', 'gasGiant', 'iceGiant'] as const,
   bodyRadius: { giant: 9, other: 6 },
