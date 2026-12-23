@@ -1,5 +1,7 @@
 /** Number formatting for the interface. Locale-independent so screenshots and tests are stable. */
 const MINUS = '\u2212';
+/** Keeps sums such as 0.1 + 0.2 from falling a step when rounded down. */
+const EPSILON = 1e-6;
 
 const group = (digits: string) => digits.replace(/\B(?=(\d{3})+$)/g, ',');
 
@@ -31,8 +33,14 @@ export function formatDw(dw: number): string {
   return `${dw > 0 ? '+' : MINUS}${digits}`;
 }
 
+/** Whole pieces the player can spend. Rounded down: 0.9 of a piece buys nothing. */
+export function formatPieces(value: number): string {
+  return formatInt(Math.floor(value + EPSILON));
+}
+
+/** Snacks with one decimal, rounded down: a snack only repairs the hull once it is whole. */
 export function formatRations(rations: number): string {
-  return Math.max(0, rations).toFixed(1);
+  return (Math.floor(Math.max(0, rations) * 10 + EPSILON) / 10).toFixed(1);
 }
 
 /** Share of a bar that is filled, 0..1, safe for empty or missing maxima. */
