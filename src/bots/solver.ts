@@ -142,6 +142,7 @@ export class SystemSolver {
       useBoost: options.boost,
       seed: options.seed,
       enough: entry.w + (options.enough ?? Infinity),
+      varied: true,
     }).steps(starts.map((s) => s.ship));
     for (const plan of found) {
       const checked = this.confirm(entry, plan.swings, starts[plan.root]!.turns, options.boost);
