@@ -16,8 +16,9 @@ import {
   type ScreenPoint,
 } from './hud';
 import type { Labels } from './labels';
+import { MistThreads, mistThere } from './mist';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
-import { crossing, firstRing } from './rings';
+import { crossing, DESTINATION, firstRing } from './rings';
 import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
@@ -336,6 +337,52 @@ describe('the buoys of a ring', () => {
     expect(passed(line(1002, 1500, 20))).toBe(0);
     expect(passed(line(500, 998, 400))).toBe(0);
     expect(passed(line(1500, 1002, 0))).toBe(6);
+  });
+});
+
+describe('mist', () => {
+  const mist = { ...{ drag: 1, pull: 100, fuel: 2, edge: 50 } };
+  const leg = (more: Partial<momentum.FlightMist>) => ({
+    ...momentum.makeLeg(3),
+    mist: [{ ...mist, ...more }],
+  });
+
+  it('is as thick as the model has it, and a course without any draws none', () => {
+    const tube = { line: [{ x: 0, y: 0, z: 0 }], radius: 300 };
+    expect(mistThere(leg({ tube }), 0, 0, 0)).toBe(1);
+    expect(mistThere(leg({ tube }), 0, 275, 0)).toBeCloseTo(0.5, 6);
+    expect(mistThere(leg({ tube }), 0, 0, 400)).toBe(0);
+    expect(mistThere(momentum.makeLeg(3), 0, 0, 0)).toBe(0);
+  });
+
+  it('leaves its threads where they are while the ship flies through', () => {
+    const ctx = { shared: { uTime: { value: 0 } }, glsl: (x: string) => x };
+    const threads = new MistThreads(ctx as unknown as RenderContext, leg({}));
+    const places = (x: number) => {
+      threads.update(new Vector3(x, 0, 0));
+      const at = threads.object.geometry.getAttribute('iPlace');
+      const n = threads.object.geometry.instanceCount;
+      return new Set(Array.from({ length: n }, (_, i) => at.getX(i).toFixed(2)));
+    };
+    const before = places(0);
+    const same = [...places(20)].filter((p) => before.has(p)).length;
+    expect(before.size).toBeGreaterThan(100);
+    expect(same / before.size).toBeGreaterThan(0.85);
+  });
+});
+
+describe('bonus rings', () => {
+  it('are never the next ring by themselves', () => {
+    const at = { x: 0, y: 0, radius: 50 };
+    const gates = [
+      { ...at, z: 300, isBonus: true },
+      { ...at, z: 600 },
+    ];
+    const leg = { ...momentum.makeLeg(3), gates };
+    const s = momentum.createFlight(leg, 0.8);
+    expect(firstRing(leg, s)).toBe(1);
+    s.gateTaken[1] = 1;
+    expect(firstRing(leg, s)).toBe(DESTINATION);
   });
 });
 
