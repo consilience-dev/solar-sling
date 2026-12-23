@@ -41,6 +41,8 @@ const TUNING = {
   /** Free flight looked ahead for the next ring, s of sim time. */
   ahead: 3,
   maxSeconds: 120,
+  /** After this long, s of sim time, it grabs nothing more and flies out. A good chain could go on forever. */
+  patience: 60,
   /** Worth of reaching a new ring, in units of par. One that was used before is worth a part of that. */
   ring: 1,
   again: 0.1,
@@ -238,6 +240,10 @@ export function flyChain(spec: SystemSpec, lane: number, w: number, o: FlightOpt
     else loose += spent;
   };
   while (s.outcome === null && s.t < TUNING.maxSeconds) {
+    if (!tethered(s) && s.t >= TUNING.patience) {
+      pass(() => transitSim.step(s, COAST));
+      continue;
+    }
     if (!tethered(s)) {
       const before = loose;
       pass(() => flyOn(s));

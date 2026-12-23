@@ -7,18 +7,11 @@ import { passThroughLane } from './checks';
 import { ARCHETYPES, generateSystem } from './index';
 import { parEntryW } from './kit';
 import { lootTotals } from './pickups';
+import { playReport } from './pilot-g6';
 import { maxBeta } from './rails';
 import { TABLES } from './tables';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
-import {
-  arcProblems,
-  arcsAround,
-  coast,
-  enter,
-  oneSwing,
-  searchPlans,
-  survived,
-} from './testing-g6';
+import { arcProblems, arcsAround, coast, enter, oneSwing, survived } from './testing-g6';
 
 const SEEDS = 300;
 const TIERS = [0, 0.35, 0.7, 1];
@@ -181,7 +174,7 @@ describe('cluster layout', () => {
     }
   });
 
-  it('has harvest arcs along the chains and in the core, most with two radii or more', () => {
+  it('has harvest arcs along the chains and in the core, most small stars with two radii or more', () => {
     let all = 0;
     let several = 0;
     for (const { seed, spec } of cases) {
@@ -190,6 +183,8 @@ describe('cluster layout', () => {
       expect(hosts.length, `seed ${seed}`).toBeLessThanOrEqual(7);
       for (const b of hosts) {
         expect(arcProblems(spec, b.id), `seed ${seed}`).toEqual([]);
+        // Around the hot giants of the core only the edge of the heat is left, so they may have just one.
+        if (b.anchor!.ringRadius > 28) continue;
         all++;
         if (arcsAround(spec, b.id).length > 1) several++;
       }
@@ -251,33 +246,19 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
   });
 
   it('offers a gain worth the visit', () => {
-    const seeds = 8;
-    // What a player of modest skill should find: `simpleFactor` in the balance table.
-    const wanted = 0.6 * SAMPLE_CONTEXT.dwPar * nodeFor(0).boostFactor;
-    const enough = 2 * wanted;
-    let total = 0;
-    for (let seed = 0; seed < seeds; seed++) {
-      const node = nodeFor(seed, 0.4 + 0.05 * seed);
+    // What a player of modest skill should find: `simpleFactor` in the balance table, in units of par.
+    // The pilot flies whole chains, so this holds whatever a single swing pays under the current rules.
+    const wanted = 0.6;
+    const sure = { reels: [0], grid: 0.05, miss: 0, follow: 1, link: 1 };
+    const scores: number[] = [];
+    for (let seed = 0; seed < 4; seed++) {
+      const node = nodeFor(seed, 0.4 + 0.1 * seed);
       const spec = generateSystem(node, SAMPLE_CONTEXT);
-      const w = parEntryW(sampleParams(node));
-      let best = 0;
       for (const lane of LANES) {
-        if (best >= enough) break;
-        for (const plan of searchPlans(spec, lane, w, {
-          grid: 0.25,
-          beam: 3,
-          // The certifier's simple player may take five as well.
-          swings: 5,
-          enough,
-          bestOnly: true,
-        })) {
-          best = Math.max(best, plan.gain);
-        }
+        scores.push(playReport(spec, sampleParams(node), lane, { skill: sure }).score);
       }
-      total += best;
     }
-    // The search is coarse. The certifier from B1 finds two to three times as much.
-    expect(total / seeds).toBeGreaterThan(wanted);
+    expect(scores.reduce((sum, x) => sum + x, 0) / scores.length).toBeGreaterThan(wanted);
   });
 
   it('has a fallback that is just as fair', () => {

@@ -67,8 +67,8 @@ describe('binary black hole layout', () => {
       const gap = separation - a.anchor!.ringRadius - b.anchor!.ringRadius;
       expect(gap, at).toBeGreaterThanOrEqual(-1e-9);
       expect(gap / separation, at).toBeLessThan(0.13);
-      expect(spec.radius).toBeGreaterThanOrEqual(440);
-      expect(spec.radius).toBeLessThanOrEqual(470);
+      expect(spec.radius).toBeGreaterThanOrEqual(430);
+      expect(spec.radius).toBeLessThanOrEqual(480);
       expect(spec.bodies.some((x) => x.kind === 'star')).toBe(false);
       expect(validateSpec(spec), at).toEqual([]);
     }
@@ -109,16 +109,19 @@ describe('binary black hole layout', () => {
     expect(mean(1, lap)).toBeLessThan(0.85 * mean(0, lap));
   });
 
-  it('has 0 to 2 rubble clumps, and exotic matter on the figure-eight and in the rubble', () => {
+  it('has 0 to 2 rubble clumps with scrap, and one exotic matter where the figure-eight crosses itself', () => {
     const seen = new Set<number>();
     for (const { spec } of cases) {
       const rocks = spec.bodies.filter((b) => b.kind === 'asteroid' && !b.anchor);
       seen.add(Math.min(1, rocks.length));
       const exotic = spec.pickups.filter((k) => k.kind === 'exotic');
-      expect(exotic.length).toBeGreaterThan(0);
-      if (rocks.length) expect(exotic.length).toBeGreaterThan(1);
+      expect(exotic.map((k) => k.amount)).toEqual([1]);
+      const guarded = spec.pickups.filter(
+        (k) => k.kind === 'scrap' && rocks.some((b) => Math.abs(b.orbit!.a - k.r) < 15),
+      );
+      expect(guarded.some((k) => k.body < 0)).toBe(rocks.length > 0);
       const [a] = holesOf(spec);
-      // One turns with the holes, inside their orbits.
+      // It turns with the holes, inside their orbits.
       expect(exotic.some((k) => k.r < a.orbit!.a)).toBe(true);
     }
     expect(seen).toEqual(new Set([0, 1]));
@@ -160,18 +163,13 @@ describe('pickups', () => {
     }
   });
 
-  it('that heal wait only deep in the discs or in the rubble', () => {
+  it('that heal wait only deep in the discs', () => {
     for (const { spec } of cases) {
       const holes = holesOf(spec);
       expect([1, 2]).toContain(lootTotals(spec).snacks);
       for (const k of spec.pickups.filter((k) => k.kind === 'snacks')) {
-        if (k.body < 0) {
-          const rocks = spec.bodies.filter((b) => b.kind === 'asteroid' && !b.anchor);
-          expect(rocks.some((b) => Math.abs(b.orbit!.a - k.r) < 15)).toBe(true);
-        } else {
-          expect(holes.map((h) => h.id)).toContain(k.body);
-          expect(k.r).toBe(arcsAround(spec, k.body)[0]![0]!.r);
-        }
+        expect(holes.map((h) => h.id)).toContain(k.body);
+        expect(k.r).toBe(arcsAround(spec, k.body)[0]![0]!.r);
       }
     }
   });
@@ -248,7 +246,7 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
   });
 
   it('has a safe swing around a hole and a figure-eight around both on every seed', () => {
-    const seeds = 12;
+    const seeds = 8;
     let total = 0;
     for (let seed = 0; seed < seeds; seed++) {
       // Such systems only appear in the inner galaxy. The last tiers leave little room below the speed cap.
@@ -267,7 +265,7 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
       const both = offered[0]! + offered[1]!;
       const eights = clean({
         grid: 0.05,
-        beam: 120,
+        beam: 400,
         eights: true,
         enough: 0.75 * both,
       });

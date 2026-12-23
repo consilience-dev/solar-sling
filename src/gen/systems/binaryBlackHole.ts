@@ -47,7 +47,7 @@ import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
   /** Small, so that the inner chain ends within reach of the holes. At 550 su a steady pilot never got there. */
-  stageRadius: [440, 470] as const,
+  stageRadius: [430, 480] as const,
   /**
    * The small bodies offer as much as those of any plain system: `chains` steps of par, whatever the map
    * promises here. The holes come on top, as the risky prize. The lighter one gives the biggest swing
@@ -98,6 +98,8 @@ const TUNING = {
     rockRadius: [1.4, 2.6] as const,
     /** Rocks sit this far inside or outside the pickup they guard. */
     offset: [8, 14] as const,
+    /** How far a clump may stray from an even spread around the orbit, rad. */
+    scatter: 0.5,
     /** Length of a clump along its orbit, su. */
     length: 34,
     tint: ['#8d7f96', '#a08672', '#74808f'] as const,
@@ -248,7 +250,7 @@ function addRubble(d: Draft, rng: Rng, holes: Pair, count: number): Clump[] {
   const period = rubblePeriod(holes, a);
   const first = rng.range(0, TAU);
   return Array.from({ length: count }, (_, c) => {
-    const angle = first + (TAU * c) / count + rng.range(-0.5, 0.5);
+    const angle = first + (TAU * c) / count + rng.range(-t.scatter, t.scatter);
     const rocks = rng.int(...t.rocks);
     for (let i = 0; i < rocks; i++) {
       const at = a + (i % 2 ? 1 : -1) * rng.range(...t.offset);
@@ -271,8 +273,8 @@ function mirrored(arc: HarvestArc): HarvestArc {
 
 /**
  * Harvest arcs draw the figure-eight: fuel around the first hole, scrap around the second one, where
- * the ship turns the other way. Exotic matter waits where the two rings meet and in the rubble, snack
- * pods at the ends of the holes' innermost arcs. The rest goes along the chains.
+ * the ship turns the other way. Exotic matter comes whole and waits where the two rings meet, snack pods
+ * at the ends of the holes' innermost arcs, scrap in the rubble. The rest goes along the chains.
  */
 function addLoot(
   d: Draft,
@@ -293,19 +295,18 @@ function addLoot(
   // pair. In the frame of the pair the heavy hole is on the +x side.
   if (budget.exotic) {
     const cross = heavy.orbit!.a - heavy.anchor!.ringRadius;
-    const share = clumps.length ? 0.5 : 1;
     const clears = (b: BodySpec) =>
       Math.abs(Math.abs(cross) - b.orbit!.a) > b.radius + SHIP_RADIUS_SU + t.clearance;
-    addPickup(d, 'exotic', budget.exotic * share, {
+    addPickup(d, 'exotic', budget.exotic, {
       body: -1,
       r: holes.every(clears) ? Math.abs(cross) : 0,
       angle0: heavy.orbit!.dir * heavy.orbit!.meanAnomaly0 + (cross < 0 ? PI : 0),
       angVel: angularSpeed(heavy.orbit!),
     });
-    for (const { a, angle, angVel } of clumps) {
-      const amount = (budget.exotic * (1 - share)) / clumps.length;
-      addPickup(d, 'exotic', amount, { body: -1, r: a, angle0: angle, angVel });
-    }
+  }
+  // One big piece of scrap in the middle of each clump.
+  for (const { a, angle, angVel } of clumps) {
+    addPickup(d, 'scrap', TABLES.loot.piece.scrap, { body: -1, r: a, angle0: angle, angVel });
   }
 
   const ends = [second[0], first[0]].filter((arc) => arc !== undefined);

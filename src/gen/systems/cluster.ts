@@ -41,7 +41,7 @@ import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
   /** At tier 0 and tier 1, with some spread: high tiers are tighter. */
-  stageRadius: { calm: 480, tight: 440, spread: 15 },
+  stageRadius: { calm: 480, tight: 440, spread: 25 },
   /** Bouncing off one star is easily followed by another, so each costs half the usual. */
   damage: 1,
   /**
@@ -49,7 +49,7 @@ const TUNING = {
    * the ring is cool: reeling in is what brings the heat.
    */
   chainStar: {
-    share: [0.27, 0.36] as Range,
+    share: [0.25, 0.31] as Range,
     /** Heat per second, as a share of a lone star's: a chain means many holds in a row. */
     heat: 0.7,
   },
@@ -87,7 +87,7 @@ const TUNING = {
     runnerJitter: 0.5,
   },
   /** Boost scoop on the hottest stars, in stellar radii. It lies inside the heat. */
-  scoop: { stars: 2, inner: 1.3, outer: 1.95, rate: 0.12 },
+  scoop: { stars: 2, inner: 1.3, outer: 1.75, rate: 0.12 },
   /** Whole layouts tried before the fixed one is used. */
   layouts: 6,
   /**
