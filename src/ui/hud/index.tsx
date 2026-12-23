@@ -21,7 +21,6 @@ import { useStore } from '../context';
 import type { FlightHud } from '../cruise-moves';
 import {
   formatBeta,
-  formatDw,
   formatGamma,
   formatInt,
   formatLy,
@@ -37,11 +36,6 @@ const TUNING = {
   lowSnacks: DEFAULT_BALANCE.hunger.lowThreshold,
   lowFuel: 0.2,
   hot: 0.75,
-  /** The combo badge appears from this many pickups in a row. */
-  minCombo: 2,
-  /** As in the simulation: bonus per further pickup, and the largest multiplier. */
-  comboStep: 0.25,
-  comboMax: 3,
 };
 
 /** Index is the medal in the model. */
@@ -98,7 +92,10 @@ function NamesBlock() {
         {cruising && <span class="hud-dim">to </span>}
         {system}
       </p>
-      <p class="hud-region">{region}</p>
+      <div class="hud-place">
+        <p class="hud-region">{region}</p>
+        <MedalBar />
+      </div>
       {total > 0 && (
         <p class="hud-rings">
           <span class="hud-ring-pips" aria-hidden="true">
@@ -112,7 +109,6 @@ function NamesBlock() {
           rings
         </p>
       )}
-      <MedalBar />
     </section>
   );
 }
@@ -129,7 +125,6 @@ function MedalBar() {
           <MedalIcon />
         </span>
       ))}
-      <span class="hud-medal-name">{name}</span>
     </p>
   );
 }
@@ -264,21 +259,6 @@ function ShipBlock() {
   );
 }
 
-function ReleasePreview() {
-  const shown = useHud((h) => h.tethered && h.dwPreview !== null).value;
-  const gain = useHud((h) => (h.dwPreview ?? 0) >= 0).value;
-  const text = useHud((h) => formatDw(h.dwPreview ?? 0));
-  if (!shown) return null;
-  return (
-    <p class={`hud-release ${gain ? 'is-gain' : 'is-loss'}`}>
-      {gain ? <GainIcon /> : <LossIcon />}
-      <BigNumber text={text.value} />
-      <small>if you release</small>
-    </p>
-  );
-}
-
-/** Cruise: clean flying has paid off. Sits where the release preview does in Transit. */
 function FlowBadge() {
   const active = useHud((h) => h.mode === 'cruise' && h.flow === true).value;
   const hungry = useHud((h) => !h.hungerOff).value;
@@ -319,19 +299,6 @@ function DodgeGauge() {
         <DodgeIcon />
       </span>
     </div>
-  );
-}
-
-/** The chain of pickups, and what the next one is multiplied by. */
-function ComboBadge() {
-  const count = useHud((h) => ((h.combo ?? 0) >= TUNING.minCombo ? (h.combo ?? 0) : 0)).value;
-  if (count === 0) return null;
-  const multiplier = Math.min(TUNING.comboMax, 1 + TUNING.comboStep * (count - 1));
-  return (
-    // The key restarts the pop each time the chain grows.
-    <p class="hud-combo" key={count}>
-      <b class="ui-num">×{multiplier}</b> <small>{count} in a row</small>
-    </p>
   );
 }
 
@@ -377,9 +344,7 @@ function SuppliesBlock() {
   const maxBoost = useHud((h) => h.maxBoost).value;
   return (
     <section class="hud-supplies" aria-label="Supplies">
-      <ReleasePreview />
       <FlowBadge />
-      <ComboBadge />
       <div class="hud-block hud-supply-rows">
         {hungry && <SnackRows />}
         <div class={`hud-supply hud-supply--fuel ${lowFuel ? 'is-low' : ''}`}>
