@@ -21,6 +21,8 @@ const TUNING = {
   overlapSamples: 64,
   /** Shortest distance flown between two collision tests, su. Longer steps are taken in clear space. */
   laneStep: 1,
+  /** Longest step inside a force field, su. The path bends too much for more. */
+  fieldStep: 4,
   /** No body moves faster than this. */
   bodyBeta: 0.6,
   /** Distance between two tests for something to swing around, su. */
@@ -311,7 +313,8 @@ export function laneIsClear(
       const away = hypot(at.x - s.x, at.y - s.y);
       const outside = Math.max(fieldBands[i]!.lo - away, away - fieldBands[i]!.hi, 0);
       const moves = extents[f.body]!.hi > 0;
-      room = Math.min(room, moves ? (outside * beta) / (beta + TUNING.bodyBeta) : outside);
+      const free = moves ? (outside * beta) / (beta + TUNING.bodyBeta) : outside;
+      room = Math.min(room, Math.max(free, TUNING.fieldStep));
     }
     for (const b of bodies) {
       if (b.collide === 'none') continue;
