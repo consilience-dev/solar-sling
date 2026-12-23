@@ -16,6 +16,7 @@ import { TitleScreen } from './screens/title';
 import { UpgradeScreen } from './screens/upgrade';
 import type { UiStore } from './store';
 import { ToastLayer } from './toasts';
+import { SchoolScreen, TutorialLayer } from './tutorial';
 
 /** Modes in which a run is under way, so the pause screen makes sense. */
 const PAUSABLE: ReadonlySet<GameMode> = new Set<GameMode>([
@@ -101,6 +102,7 @@ export function App({
         <div class="ui-layer" inert={paused || open !== null}>
           <ModeScreen mode={mode} />
           {PAUSABLE.has(mode) && <ToastLayer />}
+          {PAUSABLE.has(mode) && <TutorialLayer />}
         </div>
         {paused && (
           <div class="ui-layer" inert={open !== null}>
@@ -109,6 +111,9 @@ export function App({
         )}
         {open === 'settings' && <SettingsScreen onClose={close} />}
         {open === 'codex' && <CodexScreen onClose={close} />}
+        {open === 'school' && store.tutorial && (
+          <SchoolScreen tutorial={store.tutorial} onClose={close} />
+        )}
       </div>
     </UiContext.Provider>
   );

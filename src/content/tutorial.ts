@@ -1,0 +1,187 @@
+import type { Speaker } from './types';
+
+/** One thing the crew says while teaching. At most 110 characters, so it can be read in flight. */
+export interface TutorialLine {
+  speaker: Speaker;
+  text: string;
+}
+
+/** Prompts of the guided first trip, in the order a new player meets them. */
+export const LESSON_LINES = {
+  coast: {
+    speaker: 'pilot',
+    text: 'See the planet ahead, with the ring around it? We are going to borrow its speed.',
+  },
+  grab: { speaker: 'pilot', text: 'Hold to throw the anchor as we cross the ring. Keep holding.' },
+  spin: {
+    speaker: 'pilot',
+    text: 'Keep holding! The line reels in and we spin faster and faster.',
+  },
+  release: {
+    speaker: 'navigator',
+    text: 'Let go when we fly the same way the planet moves. That is where the speed is.',
+  },
+  steer: {
+    speaker: 'navigator',
+    text: 'You can steer between swings. I will hold the course until you want the wheel.',
+  },
+  grabLoot: {
+    speaker: 'hungry',
+    text: 'Ooh, loot around the next planet! Hold to anchor at the ring.',
+  },
+  reel: {
+    speaker: 'pilot',
+    text: 'Fly along the loot and grab five in a row. A longer line keeps the spin slow.',
+  },
+  releaseCore: {
+    speaker: 'navigator',
+    text: 'Now let go when we fly up, to the centre of the galaxy. That is where the burgers are.',
+  },
+  medal: {
+    speaker: 'navigator',
+    text: 'That speed earns the medal up top. Medals are stars, and stars get us a good table.',
+  },
+  exit: {
+    speaker: 'navigator',
+    text: 'Leave near a marker on the rim. Each one is a road to the next star.',
+  },
+  upgrade: {
+    speaker: 'hungry',
+    text: 'Shopping! Pick one upgrade. Everything we found out there is money.',
+  },
+  map: {
+    speaker: 'navigator',
+    text: 'Pick the next stop. Check how much speed it offers, and how much trouble.',
+  },
+  flightSteer: {
+    speaker: 'pilot',
+    text: 'Real flying now. Steering is free, so swing the nose at the star with the rings.',
+  },
+  wisps: { speaker: 'hungry', text: 'Glowing gas ahead! Fly through it to top up the fuel.' },
+  dodge: {
+    speaker: 'pilot',
+    text: 'Try a dodge. It is a free dash sideways, and it smashes loose rock.',
+  },
+  rings: {
+    speaker: 'navigator',
+    text: 'Thread the rings. Three clean ones earn us a star.',
+  },
+  gap: {
+    speaker: 'pilot',
+    text: 'Rough patch ahead. There is a marked gap in it. Aim for the gap and fly through.',
+  },
+  arrived: { speaker: 'pilot', text: 'That is all I know. You fly, we eat.' },
+} as const satisfies Record<string, TutorialLine>;
+export type LessonLineId = keyof typeof LESSON_LINES;
+
+/** Short verdicts shown above the prompt. */
+export const LESSON_NOTES = {
+  now: 'Let go now!',
+  good: 'Beautiful! That speed was the planet’s. Now it is ours.',
+  goodAgain: 'Straight up the middle. You are a natural.',
+  sweptLoot: 'What a haul! And all in one swing.',
+  tankFilled: 'Free fuel!',
+  missedLoot: 'The loot got away. Time rewound, try again.',
+  missedRing: 'We sailed past. Time rewound, try again.',
+  tooEarly: 'A little early. Time rewound, try again.',
+  tooLate: 'A little late. Time rewound, try again.',
+  bump: 'Ouch. Time rewound, that never happened.',
+  strayed: 'We drifted off. Time rewound, try again.',
+  watch: 'Zib has the controls. Watch this one.',
+} as const;
+export type LessonNoteId = keyof typeof LESSON_NOTES;
+
+/** Said once each, the first time the thing is in sight. */
+export const HINT_LINES = {
+  beam: {
+    speaker: 'navigator',
+    text: 'That lighthouse stuns us and breaks the anchor. Cross just after a beam has passed.',
+  },
+  flare: {
+    speaker: 'navigator',
+    text: 'This star spits flares. A bright arc warns you first, so be somewhere else.',
+  },
+  belt: {
+    speaker: 'pilot',
+    text: 'Asteroid belt. Each rock costs hull. Aim for a gap and go straight through.',
+  },
+  shell: {
+    speaker: 'navigator',
+    text: 'A shock wave is spreading. Riding it outward speeds us up. Meeting it head-on slows us.',
+  },
+  jet: {
+    speaker: 'pilot',
+    text: 'See the jet? It throws us along its line and cooks us a little. Worth it, briefly.',
+  },
+  heat: {
+    speaker: 'hungry',
+    text: 'It is warm this close to the star. If the heat dial fills up, it costs hull.',
+  },
+  horizon: {
+    speaker: 'navigator',
+    text: 'Swing around the black hole as much as you like. Never touch the dark part.',
+  },
+  spiral: {
+    speaker: 'navigator',
+    text: 'Inside the inner circle the anchor winds us inward. Let go before the edge.',
+  },
+  spin: {
+    speaker: 'pilot',
+    text: 'This one spins. Swing the same way and it speeds us up. The other way, we slow down.',
+  },
+  kiosk: {
+    speaker: 'hungry',
+    text: 'A snack kiosk! Anchor to it, hold on, and they will let us shop.',
+  },
+  dust: {
+    speaker: 'navigator',
+    text: 'Dust cloud ahead. At our speed dust is hot, so go around it.',
+  },
+  darkCloud: {
+    speaker: 'navigator',
+    text: 'That dark cloud is thick enough to slow us down. Steer clear.',
+  },
+  flyby: {
+    speaker: 'pilot',
+    text: 'A stray world! Fly through the ring around it for a free push. Mind the middle.',
+  },
+  demolition: {
+    speaker: 'pilot',
+    text: 'Loose rock ahead. Dodge into it and we smash it for scrap. Without a dodge it hurts.',
+  },
+  flow: {
+    speaker: 'hungry',
+    text: 'We are in the flow. Fly smoothly and loot comes to us from further away.',
+  },
+  snacks: {
+    speaker: 'hungry',
+    text: 'Snacks! A fed crew is a handy crew. At the next stop we eat and patch the hull.',
+  },
+  overheat: {
+    speaker: 'pilot',
+    text: 'We spun too long and the line burned out. Let go a little sooner next time.',
+  },
+  finale: {
+    speaker: 'navigator',
+    text: 'There is the diner. Now we have to slow down: swing against the spin, then dock.',
+  },
+} as const satisfies Record<string, TutorialLine>;
+export type HintId = keyof typeof HINT_LINES;
+export const HINT_IDS = Object.keys(HINT_LINES) as HintId[];
+
+/** The Flight school screen and the assist options. */
+export const SCHOOL = {
+  title: 'Flight School',
+  intro: 'Practise a lesson again, or look up anything the crew has explained.',
+  swing: { title: 'Slingshots', text: 'Hold, spin up, let go, and sweep up the loot.' },
+  flight: { title: 'Flying between stars', text: 'Steering, dodging, gaps and rings.' },
+  tips: 'Crew notes',
+  tipLocked: 'Not met yet',
+  assists: 'Flying help',
+  toggleTether: { title: 'Tap to anchor', text: 'Press once to hold on, once more to let go.' },
+  longPreview: { title: 'Longer path preview', text: 'See further along the way ahead.' },
+  slowFirstSling: {
+    title: 'Slow first swing',
+    text: 'Time slows near the first planet of each system.',
+  },
+} as const;
