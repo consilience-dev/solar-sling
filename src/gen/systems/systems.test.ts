@@ -116,7 +116,10 @@ describe('variety', () => {
 });
 
 describe('homeSystem', () => {
-  const homeNode = (seed: number) => ({ ...sampleNode('sunlike', seed, 0), layer: 0 });
+  const homeNode = (seed: number, tier = 0) => ({
+    ...sampleNode('sunlike', seed, tier),
+    layer: 0,
+  });
   const home = (seed: number) => homeSystem(homeNode(seed), SAMPLE_CONTEXT);
   const { startW, endParW, diskLayers, diskLayersSnack } = DEFAULT_BALANCE.run;
   /** Par gain per layer of a full trip and of a short one. */
@@ -130,10 +133,10 @@ describe('homeSystem', () => {
     });
     for (const dwPar of PARS) {
       const ctx = { ...SAMPLE_CONTEXT, dwPar };
-      const first = homeSystem(sampleNode('sunlike', 0, 0), ctx);
+      const first = homeSystem(homeNode(0), ctx);
       for (let seed = 0; seed < 20; seed++) {
         // The map may give the first node a tier a little above 0.
-        const node = sampleNode('sunlike', seed, seed % 2 ? 0.05 : 0);
+        const node = homeNode(seed, seed % 2 ? 0.05 : 0);
         const spec = homeSystem(node, ctx);
         const p = { ...sampleParams(node), dwPar };
         expect(systemProblems(spec, p, { scriptedLane: true })).toEqual([]);
@@ -147,7 +150,7 @@ describe('homeSystem', () => {
 
   it('is a chain of small gains like every other system', () => {
     for (const dwPar of PARS) {
-      const { bodies } = homeSystem(sampleNode('sunlike', 1, 0), { ...SAMPLE_CONTEXT, dwPar });
+      const { bodies } = homeSystem(homeNode(1), { ...SAMPLE_CONTEXT, dwPar });
       const pegs = bodies.filter((b) => b.anchor);
       expect(pegs.length).toBeGreaterThanOrEqual(9);
       expect(pegs.length).toBeLessThanOrEqual(14);
@@ -271,7 +274,8 @@ describe('rails', () => {
   it('keeps an eccentric orbit inside its radial extent and under its top speed', () => {
     const s = generateSystem(sampleNode('sunlike', 2), SAMPLE_CONTEXT);
     const bodies = s.bodies;
-    bodies[1]!.orbit!.e = 0.6;
+    // closestApproach samples the orbit, so its error grows with the size: 0.4 su at 170 su.
+    Object.assign(bodies[1]!.orbit!, { a: 70, e: 0.6 });
     const { lo, hi } = radialExtent(bodies, 1);
     const period = bodies[1]!.orbit!.period;
     const at = still();

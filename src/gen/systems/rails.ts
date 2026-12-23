@@ -11,8 +11,6 @@ const NOWHERE: BodyState = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
 const TUNING = {
   /** Instants tested over one period of the slower body of a pair. */
   overlapSamples: 64,
-  /** Halvings of the step around the closest sample. */
-  refine: 8,
 };
 
 /** Mean orbital speed around the parent, in units of light speed. */
@@ -61,26 +59,13 @@ export function closestApproach(spec: Pick<SystemSpec, 'bodies'>, a: number, b: 
   const period = slowerPeriod(spec.bodies, a, b);
   const pa = { ...NOWHERE };
   const pb = { ...NOWHERE };
-  const apart = (t: number) => {
+  let best = Number.POSITIVE_INFINITY;
+  const n = period > 0 ? TUNING.overlapSamples : 1;
+  for (let i = 0; i < n; i++) {
+    const t = (period * i) / n;
     bodyState(spec as SystemSpec, a, t, pa);
     bodyState(spec as SystemSpec, b, t, pb);
-    return hypot(pa.x - pb.x, pa.y - pb.y);
-  };
-  let best = apart(0);
-  if (period === 0) return best;
-  let when = 0;
-  let step = period / TUNING.overlapSamples;
-  for (let i = 1; i < TUNING.overlapSamples; i++) {
-    const d = apart(step * i);
-    if (d < best) [best, when] = [d, step * i];
-  }
-  // The true minimum lies between two samples.
-  for (let i = 0; i < TUNING.refine; i++) {
-    step /= 2;
-    for (const t of [when - step, when + step]) {
-      const d = apart(t);
-      if (d < best) [best, when] = [d, t];
-    }
+    best = Math.min(best, hypot(pa.x - pb.x, pa.y - pb.y));
   }
   return best;
 }
