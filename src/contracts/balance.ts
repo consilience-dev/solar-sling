@@ -28,6 +28,8 @@ export interface BalanceConfig {
     paceTransit: number;
     paceCruise: number;
     paceGammaExp: number;
+    /** Optional (v7, feel pass 1): while tethered the app eases the clock multiplier down to at most this (a moment of focus on every grab), over 0.15 s in and 0.3 s out. Absent = 1.6. */
+    paceHold?: number;
     paceCruiseGammaExp: number;
     paceMax: number;
     /** Candidate systems per layer on the map. */
@@ -228,6 +230,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     paceTransit: 1.25,
     paceCruise: 1.2,
     paceGammaExp: 0.35,
+    paceHold: 1.6,
     paceCruiseGammaExp: 0.3,
     paceMax: 3.5,
     candidatesPerLayer: 3,
@@ -238,7 +241,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
   },
   ship: {
     anchorRingMul: 1,
-    maxTetherAngle: 3 * Math.PI,
+    maxTetherAngle: 7 * Math.PI,
     steerRateMul: 1,
     fuelUseMul: 1,
     maxFuel: 100,
@@ -293,8 +296,8 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     qualityPerfect: 0.9,
     qualityGood: 0.65,
     qualityOk: 0.25,
-    reelAuto: 0.3,
-    reelK: 0.5,
+    reelAuto: 0.6,
+    reelK: 0.9,
     windK: 0.1,
     windKeep: [1, 0.6, 0.3, 0],
     comboWindow: 1.2,

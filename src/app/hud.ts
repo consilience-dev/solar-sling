@@ -8,7 +8,7 @@ import type {
   Resources,
   TransitState,
 } from '@/contracts';
-import { C_SU } from '@/contracts';
+import { C_SU, ShipMode } from '@/contracts';
 import { run as runLogic } from '@/sim';
 import type { Session } from './types';
 
@@ -87,6 +87,13 @@ function base(
 export const menuHud = (session: Session, mode: GameMode, balance: BalanceConfig): HudModel =>
   base(session, mode, session.run.w, session.run.res, balance);
 
+/**
+ * Rapidity to show and to play at. On the line the true one swings with the planet's motion, so it stays at
+ * the speed of the grab and jumps on release.
+ */
+export const shownRapidity = (s: TransitState): number =>
+  s.mode === ShipMode.Tethered ? s.tWIn : s.w;
+
 export function transitHud(
   session: Session,
   mode: GameMode,
@@ -98,7 +105,7 @@ export function transitHud(
   const yearsPerSecond = balance.hunger.transitRationsPerSecond * map.tauStarYears;
   const { boostFactor } = map.nodes[run.nodeId]!;
   return {
-    ...base(session, mode, s.w, s.res, balance),
+    ...base(session, mode, shownRapidity(s), s.res, balance),
     heat: s.heat,
     tethered: preview !== null,
     tetherHeat: preview ? Math.min(1, s.tSweep / s.stats.maxTetherAngle) : 0,

@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BalanceConfig, CruiseOutcome, GameEvent, TransitOutcome } from '@/contracts';
-import { DEFAULT_BALANCE } from '@/contracts';
+import { DEFAULT_BALANCE, ShipMode } from '@/contracts';
 import { run as runLogic } from '@/sim';
 import { pushToast } from '@/ui';
 import { fixtureContent } from './content';
 import { runActions } from './game';
 import { cruiseHud, ringProgress, transitHud } from './hud';
-import { paceOf } from './pace';
+import { Pace, paceOf } from './pace';
 import { BALANCE, CONFIG, headlessGame, tickUntil } from './test-kit';
 
 /** Hunger is off in every difficulty, but its rules still have to work when a balance turns it on. */
@@ -340,6 +340,31 @@ describe('pace', () => {
     expect(await flown(2)).toBeGreaterThan(slow * 1.5);
     expect(paceOf('transit', 9, BALANCE)).toBe(3.5);
     expect(paceOf('cruise', 9, BALANCE)).toBe(3.5);
+  });
+
+  it('slows a fast ship down while it is held, and shows the speed of the grab until release', async () => {
+    const game = flying();
+    await Promise.resolve();
+    const s = game.transitState!;
+    const frames = (n: number) => {
+      for (let i = 0; i < n; i++) {
+        s.w = 3;
+        game.advance(1 / 60);
+      }
+      return game.deps.loop.pace;
+    };
+    const free = frames(5);
+    expect(free).toBeGreaterThan(2);
+    Object.assign(s, { mode: ShipMode.Tethered, tWIn: 3 });
+    s.w = 0.4;
+    expect(transitHud(game.session, 'transit', s, null, BALANCE).w).toBe(3);
+    const pace = new Pace();
+    expect(pace.focused(free, true, 0.15, BALANCE.run.paceHold)).toBe(1.6);
+    expect(pace.focused(free, false, 0.15)).toBeGreaterThan(1.6);
+    expect(pace.focused(free, false, 0.15)).toBe(free);
+    expect(pace.focused(1.3, true, 1)).toBe(1.3);
+    s.mode = ShipMode.Free;
+    expect(transitHud(game.session, 'transit', s, null, BALANCE).w).toBe(0.4);
   });
 });
 

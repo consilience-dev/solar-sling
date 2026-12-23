@@ -1,7 +1,9 @@
 import type { FrameInfo, GameMode, RunConfig, RunPhase, UiActions } from '@/contracts';
+import { ShipMode } from '@/contracts';
 import { hashString } from '@/core';
 import { run as runLogic } from '@/sim';
 import type { SchoolLesson } from '@/ui/tutorial';
+import { shownRapidity } from './hud';
 import { CruiseMode } from './modes/cruise';
 import { endingMode, mapMode, titleMode, upgradeMode } from './modes/menus';
 import { TransitMode } from './modes/transit';
@@ -82,14 +84,20 @@ export class Game implements GameContext {
       return 0;
     }
     if (this.isLoading) return 0;
-    const ship = this.modeName === 'cruise' ? this.cruiseState : this.transitState;
-    const kind = this.modeName === 'cruise' ? 'cruise' : 'transit';
-    loop.pace =
-      ship && FLYING.has(this.modeName)
-        ? this.pace.follow(paceOf(kind, ship.w, this.deps.balance), dt)
-        : 1;
+    loop.pace = FLYING.has(this.modeName) ? this.flightPace(dt) : 1;
     loop.pace *= coach.pace();
     return loop.advance(dt, () => this.tick());
+  }
+
+  private flightPace(dt: number): number {
+    const { balance } = this.deps;
+    const { cruiseState: flight, transitState: sling } = this;
+    if (this.modeName === 'cruise')
+      return flight ? this.pace.follow(paceOf('cruise', flight.w, balance), dt) : 1;
+    if (!sling) return 1;
+    // On the line the speed swings up and down, so the pace stays with the speed of the grab.
+    const pace = this.pace.follow(paceOf('transit', shownRapidity(sling), balance), dt);
+    return this.pace.focused(pace, sling.mode === ShipMode.Tethered, dt, balance.run.paceHold);
   }
 
   private get isLoading(): boolean {
