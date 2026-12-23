@@ -10,9 +10,11 @@ import {
 } from '@/content';
 import type { GalaxyMap, MapNode, ResourceKind, RunState } from '@/contracts';
 import { Button } from '../../components/controls';
-import { GainIcon, RESOURCE_ICON, WarningIcon } from '../../components/icons';
+import { RESOURCE_ICON } from '../../components/icons';
 import { formatInt } from '../../format';
-import { ARCHETYPE_TINT, Glyph, LifeRing, Shape, Star } from './glyphs';
+import { Paper, SystemPicture } from './art';
+import { regionPalette } from './galaxy-paint';
+import { Boost, Chilli, LifeRing, Star } from './glyphs';
 import {
   bearingText,
   boostText,
@@ -37,16 +39,22 @@ export function Pips({
   value,
   kind,
   label,
+  brief = false,
 }: {
   value: number;
   kind: 'boost' | 'risk';
   label: string;
+  /** One sign and a number, where five would be too small to count. */
+  brief?: boolean;
 }) {
+  const Mark = kind === 'boost' ? Boost : Chilli;
   return (
     <span class={`map-pips map-pips--${kind}`} role="img" aria-label={`${label}: ${value} of 5`}>
-      {kind === 'boost' ? <GainIcon /> : <WarningIcon />}
-      {Array.from({ length: TUNING.pips }, (_, i) => (
-        <i key={i} class={i < value ? 'is-on' : ''} />
+      {brief && <b class="ui-num">{value}</b>}
+      {Array.from({ length: brief ? 1 : TUNING.pips }, (_, i) => (
+        <i key={i} class={i < value ? 'is-on' : ''}>
+          <Mark />
+        </i>
       ))}
     </span>
   );
@@ -139,22 +147,16 @@ export function SystemCard({ node, route, map, run, onChoose }: CardProps) {
   const example = entry?.realExamples[0];
   const { boost, risk, loot } = node.preview;
   const visited = pathTaken(map, run).includes(node.id);
+  const [, shadow, mid] = regionPalette(node.region);
   return (
-    <aside
-      class="map-card ui-panel"
-      style={{ '--tint': ARCHETYPE_TINT[node.archetype] }}
-      aria-live="polite"
-    >
+    <aside class="map-card" style={{ '--region-ink': shadow, '--region': mid }} aria-live="polite">
+      <Paper region={node.region} />
+      <SystemPicture id={node.archetype} region={node.region} />
       <header class="map-card-head">
-        <span class="map-card-mark">
-          <Shape id={node.archetype} />
-          <Glyph id={node.archetype} />
-        </span>
-        <div>
-          <h2>{node.name}</h2>
-          <p class="map-card-kind">{ARCHETYPE_NAMES[node.archetype]}</p>
-          <p class="map-dim map-card-region">{REGION_NAMES[node.region]}</p>
-        </div>
+        <h2>{node.name}</h2>
+        <p class="map-card-kind">
+          {ARCHETYPE_NAMES[node.archetype]}, <span>{REGION_NAMES[node.region]}</span>
+        </p>
       </header>
       {visited && (
         <Note kind="far">

@@ -150,6 +150,6 @@ const overlay = setup(store);
 mountUi(ui, store, { overlay });
 await document.fonts.ready;
 // The galaxy map paints itself over several frames.
-while (document.querySelector('.map-galaxy:not([data-painted])'))
+while (document.querySelector('.map-galaxy:not([data-painted]), .map-art:not([data-painted])'))
   await new Promise(requestAnimationFrame);
 window.__ui = { ready: true, store };
