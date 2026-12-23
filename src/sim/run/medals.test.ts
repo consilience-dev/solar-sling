@@ -139,12 +139,14 @@ describe('a tow on arrival', () => {
   });
 });
 
+const LIMIT = FED.medals.finaleParSeconds!;
+
 describe('the finale', () => {
   it.each([
-    [3, 50, 3],
-    [2.9, 50, 2],
-    [3, 61, 2],
-    [2, 90, 1],
+    [3, LIMIT, 3],
+    [2.9, LIMIT, 2],
+    [3, LIMIT + 1, 2],
+    [2, LIMIT + 1, 1],
   ])('arriving at %d and docking after %d s gives %d stars', (w, systemSeconds, stars) => {
     const run = atFinale({ w });
     const stage = finish(run, { outcome: 'docked', systemSeconds, w: 0.2 }, 'sgrA');
@@ -158,8 +160,8 @@ describe('the finale', () => {
       finish(run, { systemSeconds: missed, w: 1 }, 'sgrA');
       return finish(run, { outcome: 'docked', systemSeconds: 25, w: 0.2 }, 'sgrA').medal;
     };
-    expect(dockAfter(35)).toBe(3);
-    expect(dockAfter(36)).toBe(2);
+    expect(dockAfter(LIMIT - 25)).toBe(3);
+    expect(dockAfter(LIMIT - 24)).toBe(2);
   });
 
   it('gives no star for flying past', () => {

@@ -9,7 +9,7 @@ const TUNING = {
   /** Clean rings on one leg that earn its first star. */
   cleanRingsForStar: 3,
   /** Seconds to dock at the diner for its second star, when the balance does not say. */
-  finaleParSeconds: 60,
+  finaleParSeconds: 75,
   /** From this boost factor up, silver and gold pay extra exotic matter. */
   riskyBoost: 2,
   riskyExotic: 1,
