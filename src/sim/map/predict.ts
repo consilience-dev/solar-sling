@@ -36,6 +36,7 @@ export function* flyAhead(s: Readonly<Visitor>, seconds: number): Generator<Path
     right: [...s.right],
     push: [...s.push],
     hangV: [...s.hangV],
+    gas: [...s.gas],
     wispTaken: s.wispTaken.slice(),
     orbTaken: s.orbTaken.slice(),
     gateTaken: s.gateTaken.slice(),

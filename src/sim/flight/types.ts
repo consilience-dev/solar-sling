@@ -80,6 +80,8 @@ export interface Ship {
   landedAt: number;
   /** The velocity that a stall leaves the ship with, set as its hang begins. */
   hangV: Dir;
+  /** How the gas round the ship moves, cu/s, as the world says. A stall works against it. At rest it is all zero. */
+  gas: Dir;
 }
 
 /** What the ship itself does. `dodgeReady`: the charge came back by distance flown. `empty`: the fuel is gone.
@@ -214,7 +216,7 @@ export interface ShipTuning {
   /** A stall lasts so many seconds from the press, and only waits for the first `stallDelay` of them. */
   moveSeconds: number;
   stallDelay: number;
-  /** The most speed that a stall takes away, cu/s. `Infinity` stops the ship from any speed. */
+  /** The most speed through the gas that a stall takes away, cu/s. `Infinity` stops the ship from any speed. */
   stallCut: number;
   /** The share of it, and of every push meanwhile, that is left after each 1/120 s of the hang. */
   stallFade: number;
