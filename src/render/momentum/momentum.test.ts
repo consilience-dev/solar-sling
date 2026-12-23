@@ -20,6 +20,7 @@ import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { crossing, firstRing } from './rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
+import { trimGeometry } from './trim';
 
 const IDLE: momentum.FlightInput = {
   ...{ engine: 'rocket', pitch: 0, yaw: 0, roll: 0, dirX: 0, dirY: 0 },
@@ -341,6 +342,58 @@ describe('the outline of a hidden ring', () => {
     expect(share(rock(0, 400, 60))).toBe(1);
     expect(share(rock(30, 400, 12))).toBeCloseTo(0.2, 9);
     expect(share(rock(300, 400, 60), rock(0, -300, 60), rock(0, 1000, 60))).toBe(0);
+  });
+});
+
+describe('the saucer', () => {
+  /** Whether a paint is red, green, blue or none of them. */
+  const parts = () => {
+    const g = trimGeometry();
+    const [at, paint, glow] = ['position', 'aPaint', 'aGlow'].map((n) => g.getAttribute(n));
+    return Array.from({ length: at!.count }, (_, i) => ({
+      ...{ x: at!.getX(i), y: at!.getY(i), z: at!.getZ(i) },
+      ...{ r: paint!.getX(i), g: paint!.getY(i), b: paint!.getZ(i) },
+      glows: glow!.getX(i) > 0,
+    }));
+  };
+  const middle = (of: ReturnType<typeof parts>, axis: 'x' | 'y' | 'z') =>
+    of.reduce((sum, p) => sum + p[axis], 0) / of.length;
+
+  it('has red light on the left, green on the right, cool light below and behind, warm above', () => {
+    const lit = parts().filter((p) => p.glows);
+    expect(
+      middle(
+        lit.filter((p) => p.r > 0.9 && p.g < 0.2),
+        'x',
+      ),
+    ).toBeLessThan(-0.7);
+    expect(
+      middle(
+        lit.filter((p) => p.g > 0.9 && p.r < 0.2),
+        'x',
+      ),
+    ).toBeGreaterThan(0.7);
+    const cool = lit.filter((p) => p.b > 0.9 && p.r < 0.5);
+    expect(cool.every((p) => p.y < -0.25 || p.z > 1.2)).toBe(true);
+    const warm = lit.filter((p) => p.r > 0.9 && p.g > 0.4 && p.b < 0.3 && p.z > -0.7);
+    expect(warm.length).toBeGreaterThan(0);
+    expect(warm.every((p) => p.y > 0.2)).toBe(true);
+  });
+
+  it('is longer than wide, with the fin as its highest point and a flat belly', () => {
+    const all = parts();
+    const reach = (axis: 'x' | 'y' | 'z') => {
+      const v = all.map((p) => p[axis]);
+      return [Math.min(...v), Math.max(...v)] as const;
+    };
+    const [left, right] = reach('x');
+    const [nose, tail] = reach('z');
+    expect(tail - nose).toBeGreaterThan(1.25 * (right - left));
+    const [low, high] = reach('y');
+    expect(all.filter((p) => p.y === high).every((p) => p.z > 0.9)).toBe(true);
+    // The dome ends at 0.77.
+    expect(high).toBeGreaterThan(0.9);
+    expect(Math.max(...all.filter((p) => p.y < low + 1e-6).map((p) => p.x))).toBeGreaterThan(0.5);
   });
 });
 
