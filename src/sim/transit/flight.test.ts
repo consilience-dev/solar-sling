@@ -175,7 +175,7 @@ describe('invariants', () => {
     const first = run();
     expect(run()).toBe(first);
     // Changing this value changes every seeded run. Only do so together with a deliberate rule change.
-    expect(first).toBe(2324731581);
+    expect(first).toBe(2659675141);
   });
 
   it('8: a clone is independent and copyInto restores exactly', () => {
@@ -272,6 +272,7 @@ describe('collecting', () => {
       x: 0,
       y: 0,
       z: 0,
+      combo: 1,
     });
     const speed = C_SU * Math.tanh(0.5) * DT;
     expect(log[0]!.tick).toBe(Math.ceil((10 - 4) / speed));
@@ -301,6 +302,64 @@ describe('collecting', () => {
 
   it('misses a pickup just out of reach', () => {
     expect(fly(place(launch(stocked), 4.01, -10, 0, 0.5), 200)).toEqual([]);
+  });
+
+  describe('pickup chains', () => {
+    /** Scrap at the given distances along +y, passed at about 36 su per second. */
+    const row = (...at: number[]): SystemSpec => {
+      const make = (r: number, id: number) =>
+        ({ id, kind: 'scrap', amount: 4, body: -1, r, angle0: Math.PI / 2, angVel: 0 }) as const;
+      return arena({}, { pickups: at.map(make) });
+    };
+    const combos = (s: SimState, ticks: number) =>
+      only(fly(s, ticks), 'pickup').map(({ event }) => {
+        return [event.combo, event.amount];
+      });
+
+    it('each pickup within the window adds a quarter, up to three times', () => {
+      const s = place(
+        launch(row(...Array.from({ length: 11 }, (_, i) => 10 + 5 * i))),
+        0,
+        0,
+        0,
+        0.5,
+      );
+      const seen = combos(s, 400);
+      expect(seen.map((c) => c[0])).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+      expect(seen.map((c) => c[1])).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 12]);
+      expect(s.res.scrap).toBe(96);
+      expect(s.collected.scrap).toBe(96);
+    });
+
+    it('ends when the window runs out, and the longest chain is kept', () => {
+      const speed = C_SU * Math.tanh(0.5);
+      const near = 1.2 * speed - 1;
+      const far = 1.2 * speed + 1;
+      const s = place(launch(row(10, 10 + near, 10 + near + far)), 0, 0, 0, 0.5);
+      expect(combos(s, 600)).toEqual([
+        [1, 4],
+        [2, 5],
+        [1, 4],
+      ]);
+      fly(s, 150);
+      expect([s.combo, s.comboTimer]).toEqual([0, 0]);
+      fly(s, 5000);
+      expect(result(s).bestCombo).toBe(2);
+    });
+  });
+
+  it('scooping on a tether is faster the faster the ship spins', () => {
+    const band = { inner: 5, outer: 60, resource: 'scrap', rate: 1 } as const;
+    const spec = arena({ scoop: band, anchor: { ringRadius: 60, minRadius: 5 } });
+    const s = place(launch(spec, 1, LOCKED), 20, 0, 0, 0.8);
+    fly(s, 1);
+    expect(s.res.scrap).toBeCloseTo(DT, 12);
+    fly(s, 1, HOLD);
+    const before = s.res.scrap;
+    fly(s, 60, HOLD);
+    const spin = (C_SU * Math.tanh(s.tWRel)) / s.tRadius;
+    expect(spin).toBeGreaterThan(1.5);
+    expect(s.res.scrap - before).toBeCloseTo(60 * DT * (1 + spin / 3), 9);
   });
 
   it('scoops at the stated rate and reports every quarter second and on leaving', () => {
@@ -375,6 +434,36 @@ describe('clocks and hunger', () => {
     expect(s.outcome).toBe('starved');
     expect(s.res.snacks).toBe(0);
     expect(s.rationsUsed).toBeCloseTo(2, 12);
+  });
+
+  const hungry = (mode: 'off' | 'hull', snacks: number): SimState => {
+    const s = place(launch(arena(), 1, { hungerMul: 5000 }), 0, 0, 0, 0.12);
+    s.balance = {
+      ...BALANCE,
+      hunger: { ...BALANCE.hunger, starveMode: mode, starveRefill: 2 } as never,
+    };
+    s.res.snacks = snacks;
+    return s;
+  };
+
+  it("mode 'off': nobody gets hungry, even with an empty pantry", () => {
+    const full = hungry('off', 2);
+    const empty = hungry('off', 0);
+    expect([...fly(full, 1000), ...fly(empty, 1000)]).toEqual([]);
+    expect([full.res.snacks, full.rationsUsed, empty.outcome]).toEqual([2, 0, null]);
+  });
+
+  it("mode 'hull': an empty pantry costs a hull pip and refills, until the last pip", () => {
+    const s = hungry('hull', 0.5);
+    s.res.hull = 2;
+    const log = fly(s, 20);
+    expect(only(log, 'damage').map((l) => l.event.hull)).toEqual([1]);
+    expect([s.res.hull, s.outcome]).toEqual([1, null]);
+    expect(s.res.snacks).toBeGreaterThan(0.5);
+    const rest = fly(s, 1000);
+    expect(only(rest, 'damage')).toHaveLength(1);
+    expect(only(rest, 'death').map((l) => l.event.cause)).toEqual(['hull']);
+    expect(s.outcome).toBe('destroyed');
   });
 });
 

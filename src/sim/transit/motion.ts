@@ -5,7 +5,6 @@ import { asinh, atan2, atanh, clamp, cos, hypot, log, sin, sinh, TAU, tanh } fro
 import { addVel, betaOfP, pOfBeta, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, PULSE, VX, VY, X, Y } from './bodies';
 import type { SimState } from './state';
-import { type ReelStats, reelTuning, windKeep } from './v7';
 
 const TUNING = {
   /** Slowest body-frame rapidity on a tether, so a ship that matched the body's speed still swings. */
@@ -16,6 +15,8 @@ const TUNING = {
   minPossibleGain: 1e-6,
   /** Losses smaller than this are rounding: a swing around a body at rest must not be graded bad. */
   dwNoise: 1e-9,
+  /** Share of the wind-up kept, by quality, when the balance does not say. */
+  windKeep: [1, 0.6, 0.3, 0],
   /** A body with less than this much sweep left (rad) cannot be grabbed again. */
   minSweepLeft: 0.05,
 };
@@ -128,7 +129,10 @@ export function sumFields(
 
 /* ---------- tether ---------- */
 
-/** The body whose ring the ship is deepest in, relative to the ring size, or -1. */
+/**
+ * The body whose ring the ship is deepest in, relative to the ring size, or -1. A body whose sweep is
+ * used up does not count, so it never blocks the grab of another one.
+ */
 export function findAnchor(s: SimState): number {
   const specs = s.spec.bodies;
   const b = s._bodies;
@@ -136,7 +140,7 @@ export function findAnchor(s: SimState): number {
   let bestShare = Infinity;
   for (let i = 0; i < specs.length; i++) {
     const anchor = specs[i]!.anchor;
-    if (anchor === null) continue;
+    if (anchor === null || isUsedUp(s, i)) continue;
     const o = i * BODY_STRIDE;
     const dx = s.x - b[o + X]!;
     const dy = s.y - b[o + Y]!;
@@ -165,7 +169,7 @@ export function forgetSweep(s: SimState): void {
 }
 
 /** True when this visit to the body has used up the tether's sweep. */
-export const isUsedUp = (s: SimState, body: number): boolean =>
+const isUsedUp = (s: SimState, body: number): boolean =>
   body === s.sweepBody && s.tSweep >= s.stats.maxTetherAngle - TUNING.minSweepLeft;
 
 export function engage(s: SimState, body: number): void {
@@ -222,8 +226,11 @@ export function refreshRelease(s: SimState, overheated = false): void {
   const plain = clampWRel(s, s.tWRel - wound);
   const w = clamp(exitAt(s, plain), minW, maxW);
   exit.quality = gradeSling(s, w - s.tWIn, bestRelease(s, plain) - s.tWIn);
-  exit.keep = overheated ? 0 : windKeep(s.balance)[QUALITIES.indexOf(exit.quality)]!;
-  exit.w = exitAt(s, clampWRel(s, plain + exit.keep * wound));
+  exit.keep = overheated
+    ? 0
+    : (s.balance.transit.windKeep ?? TUNING.windKeep)[QUALITIES.indexOf(exit.quality)]!;
+  // At most the spin itself: something may have braked the ship to less than what it wound up.
+  exit.w = exitAt(s, Math.min(s.tWRel, plain + exit.keep * wound));
   s.px = proper.x;
   s.py = proper.y;
   settleSpeed(s);
@@ -245,8 +252,7 @@ export function reelTo(s: SimState, radius: number): void {
   const next = clamp(radius, sinking ? s.tRadius : minRadius, ring);
   if (next < s.visitMinR) {
     const shrink = Math.min(s.tRadius, s.visitMinR) / next;
-    const windMul = (s.stats as ReelStats).windMul ?? 1;
-    const gain = reelTuning(s.balance).windK * windMul * log(shrink);
+    const gain = s.balance.transit.windK * s.stats.windMul * log(shrink);
     const before = s.tWRel;
     s.tWRel = clampWRel(s, before + gain);
     s.windUp += gain;
@@ -259,11 +265,13 @@ export function reelTo(s: SimState, radius: number): void {
 
 /** Reels in by itself, faster or outward with the reel input (-1 to 1). */
 function reel(s: SimState, reelInput: number): void {
-  const tune = reelTuning(s.balance);
-  const reelMul = (s.stats as ReelStats).reelMul ?? 1;
-  const rate = (tune.reelAuto + tune.reelK * clamp(reelInput, -1, 1)) * reelMul;
+  const tune = s.balance.transit;
+  const rate = (tune.reelAuto + tune.reelK * clamp(reelInput, -1, 1)) * s.stats.reelMul;
   reelTo(s, s.tRadius * (1 - rate * DT));
 }
+
+/** Angular speed around the anchor, rad/s. */
+export const tetherSpin = (s: SimState): number => (C_SU * tanh(s.tWRel)) / s.tRadius;
 
 /** Moves the ship one tick around the body. The caller refreshes the release state afterwards. */
 export function advanceTether(s: SimState, reelInput: number): void {
@@ -282,7 +290,7 @@ export function advanceTether(s: SimState, reelInput: number): void {
     s.tRadius -= decay.rate * depth * DT;
   }
   reel(s, reelInput);
-  const turn = ((C_SU * tanh(s.tWRel)) / s.tRadius) * DT;
+  const turn = tetherSpin(s) * DT;
   s.tAngle += s.tDir * turn;
   s.tSweep += turn;
   s.x = b[o + X]! + s.tRadius * cos(s.tAngle);

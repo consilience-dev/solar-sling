@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { BodySpec, ReleasePreview, SlingQuality } from '@/contracts';
+import type { BodySpec, ReleasePreview, SlingQuality, TransitInput } from '@/contracts';
 import { C_SU, DT, ShipMode } from '@/contracts';
 import { betaOfP, slingGain, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, VX, VY, X, Y } from './bodies';
 import { fxBlackHole, fxEmpty, fxSunlike } from './fixtures';
-import { releasePreview } from './motion';
+import { refreshRelease, releasePreview } from './motion';
 import { clone, type SimState } from './state';
 import { arena, BALANCE, BOOST, COAST, fly, HOLD, LOCKED, launch, only, place } from './test-kit';
-import { type ReelInput, reelTuning } from './v7';
 
 const HANDLE = { anchor: { ringRadius: 50, minRadius: 5 } };
 /** A handle that moves at `beta` in the +y direction at t = 0. */
@@ -299,6 +298,21 @@ describe('the sweep limit counts per visit to a body', () => {
     expect([s.mode, s.tSweep]).toEqual([ShipMode.Tethered, 0]);
   });
 
+  it('a used-up body does not block the grab of the next one in range', () => {
+    const other: BodySpec = {
+      ...arena(HANDLE).bodies[0]!,
+      orbit: { a: 60, e: 0, argPeri: 0, meanAnomaly0: 0, period: 1e9, dir: 1 },
+    };
+    const s = place(launch(arena(HANDLE, {}, [other])), 25, 0, 0, 0.3);
+    fly(s, 1, HOLD);
+    expect(s.tBody).toBe(0);
+    s.tSweep = s.stats.maxTetherAngle;
+    fly(s, 1, COAST);
+    fly(s, 12, HOLD);
+    // Still deeper in the first ring than in the second.
+    expect([s.mode, s.tBody]).toEqual([ShipMode.Tethered, 1]);
+  });
+
   it('a body with a little more sweep left can still be grabbed', () => {
     const s = place(launch(arena(HANDLE)), 30, 0, 0, 0.3);
     fly(s, 1, HOLD);
@@ -324,8 +338,8 @@ describe('the sweep limit counts per visit to a body', () => {
 
 describe('reeling in', () => {
   const FREE_LINE = { maxTetherAngle: 1e9 };
-  const { reelAuto, reelK, windK } = reelTuning(BALANCE);
-  const reelBy = (reel: number): ReelInput => ({ ...HOLD, reel });
+  const { reelAuto, reelK, windK } = BALANCE.transit;
+  const reelBy = (reel: number): TransitInput => ({ ...HOLD, reel });
 
   it('a held line shortens by itself, faster or slower with the reel input', () => {
     const after = (reel: number) => {
@@ -456,6 +470,16 @@ describe('reeling in', () => {
     expect(kept).toBeCloseTo(keep * held.windUp, 9);
     expect(out.dw).toBeCloseTo(after.w - held.tWIn, 9);
     expect([held.w, held.bearing]).toEqual([out.w, out.bearing]);
+  });
+
+  it('a ship braked to less than its wind-up leaves no faster than it spins', () => {
+    const s = place(launch(arena(HANDLE), 1, { ...FREE_LINE, windMul: 5 }), 48, 0, 0, 0.12);
+    fly(s, 300, HOLD);
+    s.tWRel = s.windUp / 2;
+    s.tWIn = 0;
+    refreshRelease(s);
+    fly(s, 1, COAST);
+    expect(Math.hypot(s.px, s.py)).toBeLessThanOrEqual(Math.sinh(s.tWRel) + 1e-12);
   });
 
   it('an overheated line keeps no wind-up', () => {

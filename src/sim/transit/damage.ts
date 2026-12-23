@@ -49,6 +49,19 @@ function loseHull(s: SimState, amount: number, cause: DamageCause): void {
   s.events.push({ type: 'damage', amount, cause, hull: s.res.hull });
 }
 
+/** The pantry is empty. Depending on the mode that means nothing, a hull pip for a small refill, or the end. */
+export function starve(s: SimState): void {
+  const { starveMode, starveRefill } = s.balance.hunger;
+  if (starveMode === 'off') return;
+  if (starveMode === 'hull') {
+    loseHull(s, 1, 'debris'); // the contracts have no cause for hunger
+    s.res.snacks = starveRefill;
+    if (s.res.hull === 0) die(s, 'hull');
+    return;
+  }
+  die(s, 'starved');
+}
+
 /** Damage from touching something solid. Bumpers absorb it. Only call this while not invulnerable. */
 function crashDamage(s: SimState, amount: number, cause: DamageCause): void {
   if (s.bumpersLeft > 0) {
