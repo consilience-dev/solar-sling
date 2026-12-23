@@ -88,6 +88,19 @@ describe('aceMargin', () => {
     });
   });
 
+  it('takes off a tow the crew still owes', () => {
+    const map = makeMap(12, 3);
+    const run = ship(0.3, 4);
+    const owing = Object.assign(ship(0.3, 4), { exitBearing: -2 });
+    const paid = ship(0.3, 4 - B.hunger.towRations);
+    const margin = (r: RunState) => api.aceMargin(r, map, 0, none, B).margin;
+    expect(margin(owing)).toBeCloseTo(margin(paid), 12);
+    expect(margin(owing)).toBeLessThan(margin(run));
+    expect(margin(Object.assign(run, { exitBearing: B.run.maxExitBearing }))).toBeGreaterThan(
+      margin(owing),
+    );
+  });
+
   it('finds the same margin as trying every route', () => {
     const rng = makeRng(11);
     for (let i = 0; i < 60; i++) {
@@ -128,6 +141,13 @@ describe('closedNodes', () => {
     const left = 0.97 - 1 / sinh(1) + 0.7 - transit(1);
     expect(left - 1 / sinh(1.1)).toBeLessThan(0);
     expect(left - 1 / sinh(1.9)).toBeGreaterThan(0);
+  });
+
+  it('takes off a tow the crew still owes', () => {
+    const run = ship(1, 0.97 + B.hunger.towRations);
+    expect(api.closedNodes(run, threeRoutes(), gains, B)).toEqual([]);
+    run.exitBearing = 2;
+    expect(api.closedNodes(run, threeRoutes(), gains, B)).toEqual([2]);
   });
 
   it('looks at the cheapest leg onward', () => {

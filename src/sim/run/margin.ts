@@ -46,6 +46,15 @@ function routeOf(end: PartialRoute): number[] {
 type AceGainOf = (nodeId: number) => number | null;
 type Flyer = Pick<RunState, 'stats'>;
 
+/** Snacks left once a tow that the last exit bearing makes unavoidable is paid. */
+function afterOwedTow(
+  run: Pick<RunState, 'res' | 'stats'> & { exitBearing?: number },
+  balance: BalanceConfig,
+): number {
+  const owed = Math.abs(run.exitBearing ?? 0) > balance.run.maxExitBearing;
+  return run.res.snacks - (owed ? balance.hunger.towRations * run.stats.hungerMul : 0);
+}
+
 /** The certified ace gain of a node, or the estimate of 07-economy §6 while it is unknown. */
 function aceGain(
   map: GalaxyMap,
@@ -97,18 +106,18 @@ export function withDoggyBag(
  * would freeze the run.
  */
 export function closedNodes(
-  run: Pick<RunState, 'w' | 'res' | 'nodeId' | 'stats'>,
+  run: Pick<RunState, 'w' | 'res' | 'nodeId' | 'stats' | 'exitBearing'>,
   map: GalaxyMap,
   aceGainOf: AceGainOf,
   balance: BalanceConfig,
 ): number[] {
+  const held = afterOwedTow(run, balance);
   const routes = map.edges.filter((e) => e.from === run.nodeId);
   const closed = routes.filter((e) => {
     const node = map.nodes.find((n) => n.id === e.to)!;
     if (node.lifeline || node.archetype === 'outpost') return false;
     if (node.layer === map.layers.length - 1) return false;
-    const arriving =
-      run.res.snacks - legRations(e.legLy, run.w, map.tauStarYears, run.stats.hungerMul);
+    const arriving = held - legRations(e.legLy, run.w, map.tauStarYears, run.stats.hungerMul);
     if (arriving <= 0) return true;
     const w = Math.min(balance.run.maxW, run.w + aceGain(map, node, aceGainOf, balance));
     return afterStage(run, arriving, run.w, balance) - cheapestLeg(run, map, node.id, w) <= 0;
@@ -121,25 +130,29 @@ export function closedNodes(
  * amount everywhere on the best route to the finale. The level now is not counted, because no choice can
  * change it. It is the answer only at the finale, where no legs are left. A dead end gives -Infinity.
  *
+ * A tow still owed for a bad exit bearing is taken off first. `beginCruise` settles it, so it is never
+ * counted twice.
+ *
  * Speed gained early and snacks saved early are both worth something later, so each node keeps every
  * partial route that no other one beats, layer by layer.
  */
 export function aceMargin(
-  run: Pick<RunState, 'w' | 'res' | 'layer' | 'stats'>,
+  run: Pick<RunState, 'w' | 'res' | 'layer' | 'stats'> & { exitBearing?: number },
   map: GalaxyMap,
   fromNode: number,
   aceGainOf: AceGainOf,
   balance: BalanceConfig,
 ): { margin: number; bestRoute: number[] } {
   const { hungerMul } = run.stats;
+  const snacks = afterOwedTow(run, balance);
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   const lastLayer = map.layers.length - 1;
   const from = nodes.get(fromNode);
   if (!from) throw new Error(`run.aceMargin: the map has no node ${fromNode}`);
-  if (from.layer === lastLayer) return { margin: run.res.snacks, bestRoute: [fromNode] };
+  if (from.layer === lastLayer) return { margin: snacks, bestRoute: [fromNode] };
 
   const partials = new Map<number, PartialRoute[]>([
-    [fromNode, [{ w: run.w, snacks: run.res.snacks, low: Infinity, node: fromNode, prev: null }]],
+    [fromNode, [{ w: run.w, snacks, low: Infinity, node: fromNode, prev: null }]],
   ]);
   for (let layer = from.layer; layer < lastLayer; layer++) {
     for (const id of map.layers[layer]!) {
