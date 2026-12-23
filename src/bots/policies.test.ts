@@ -4,6 +4,7 @@ import { makeRng } from '@/core/prng';
 import { generateMap } from '@/gen/galaxy';
 import { runConfig } from '@/gen/galaxy/fixtures';
 import { generateSystem } from '@/gen/systems';
+import { createBrakePolicy } from '@/gen/systems/sgrA-brake';
 import { SAMPLE_CONTEXT, sampleNode } from '@/gen/systems/testing';
 import * as cruise from '@/sim/cruise';
 import { TRANSIT_FIXTURES, transitSim } from '@/sim/transit';
@@ -58,13 +59,16 @@ describe('noisyPlayer in the finale', () => {
     return new SystemSolver(spec, STATS, BALANCE);
   });
 
-  /** Every lane of every finale at two speeds at which nobody can just coast into the dock. */
+  // Shared, because finding out what works at a speed takes most of the time.
+  const braking = createBrakePolicy();
+
+  /** Every lane of every finale at two speeds at which nobody can just coast into the dock. The pilot knows a line for both, so it need not search. */
   function arrivals(profile: PlayerProfile) {
     return finales.flatMap((solver, i) =>
-      [1.5, 2.5].flatMap((w) =>
+      [1.2, 2.6].flatMap((w) =>
         [0, 1, 2].map((lane) => {
           const s = transitSim.create(solver.spec, { lane, w }, STATS, BALANCE.run.start, BALANCE);
-          flyPolicy(s, noisyPlayer(profile, makeRng(10 * i + lane), { solver }));
+          flyPolicy(s, noisyPlayer(profile, makeRng(10 * i + lane), { solver, braking }));
           return { outcome: s.outcome, tethers: s.tethers };
         }),
       ),
