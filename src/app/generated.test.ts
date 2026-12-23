@@ -25,8 +25,7 @@ describe('generated runs', () => {
     for (let seed = 1; seed <= 200; seed++) {
       const { nodes, edges, layers } = content.map({ ...CONFIG, seed, length: 'full' });
       for (const { from, to } of edges) {
-        const [a, b] = [nodes[from]!.archetype, nodes[to]!.archetype];
-        if (b !== 'outpost') expect(b).not.toBe(a); // two rest stops in a row are fine
+        expect(nodes[to]!.archetype).not.toBe(nodes[from]!.archetype);
       }
       for (const layer of layers)
         expect(new Set(layer.map((id) => nodes[id]!.archetype)).size).toBe(layer.length);

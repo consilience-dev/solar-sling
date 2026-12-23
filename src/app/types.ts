@@ -21,6 +21,7 @@ import type { ContentSource } from './content';
 import type { Crew } from './crew';
 import type { InputSource } from './input/source';
 import type { FixedLoop } from './loop';
+import type { Coach } from './tutorial/coach';
 
 /** One entry of the mode machine. */
 export interface Mode {
@@ -59,6 +60,8 @@ export interface GameDeps {
   loop: FixedLoop;
   store: UiStore;
   crew: Crew;
+  /** Lessons and hints. It only acts in runs that a player started. */
+  coach: Coach;
   bots: { transit(): TransitPolicy; cruise(): CruisePolicy };
   onError(error: unknown): void;
 }

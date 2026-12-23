@@ -54,7 +54,9 @@ export class Crew {
   }
 
   say(trigger: BarkTrigger, spec: SystemSpec | null = null): void {
-    if (this.now < this.quietUntil && !URGENT.has(trigger)) return;
+    // The lesson card is the crew talking already.
+    const isBusy = this.now < this.quietUntil || Boolean(this.store.tutorial?.prompt.peek());
+    if (isBusy && !URGENT.has(trigger)) return;
     if (ONCE.has(trigger) && this.said.has(trigger)) return;
     this.said.add(trigger);
     this.quietUntil = this.now + TUNING.quietSeconds;

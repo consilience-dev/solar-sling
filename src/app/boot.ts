@@ -3,6 +3,7 @@ import type { FrameInfo } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { makeRng } from '@/core';
 import { defaultQuality, pickTier } from '@/render/core';
+import { registerTransitLayer } from '@/render/transit/layers';
 import { cruise, transit } from '@/sim';
 import { mountUi } from '@/ui';
 import { createDemoPilot } from './autoplay';
@@ -18,6 +19,10 @@ import { FixedLoop } from './loop';
 import { createScreen } from './screen';
 import { createStore } from './store';
 import { installTestHooks } from './test-hooks';
+import { Coach } from './tutorial/coach';
+import { ghostLayer } from './tutorial/ghost-layer';
+import { createSeenStore } from './tutorial/seen';
+import { connectTutorial, createTutorialStore } from './tutorial/store';
 
 const TUNING = {
   /** A longer gap than this between frames means the page was asleep. */
@@ -37,6 +42,10 @@ export async function bootGame(
   options: BootOptions,
 ): Promise<void> {
   const store = createStore(defaultQuality(pickTier()));
+  const tutorial = createTutorialStore();
+  store.tutorial = tutorial;
+  const coach = new Coach(transit.transitSim, tutorial, createSeenStore());
+  registerTransitLayer(ghostLayer(coach));
   const input = new InputSource();
   const loop = new FixedLoop();
   const audio = createAudio();
@@ -61,6 +70,7 @@ export async function bootGame(
     loop,
     store,
     crew: new Crew(store, makeRng(Date.now())),
+    coach,
     bots: {
       transit: () => createDemoPilot(transit.transitSim),
       cruise: () => cruise.createAutopilot(),
@@ -82,6 +92,19 @@ export async function bootGame(
       audio.setVolumes(v);
     },
   } satisfies typeof store.actions);
+
+  connectTutorial(tutorial, coach, (school) =>
+    game.startRun(
+      {
+        seed: Math.floor(Math.random() * 2 ** 32),
+        difficulty: 'main',
+        length: 'snack',
+        reason: 'hungry',
+        daily: null,
+      },
+      { taught: true, school },
+    ),
+  );
 
   mountUi(ui, store);
   const updateChoices = createFallbackChoices(ui, game, store);

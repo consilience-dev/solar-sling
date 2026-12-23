@@ -26,8 +26,9 @@ export function withVariety(map: GalaxyMap, hidden: ReadonlySet<ArchetypeId>): G
   for (const layer of map.layers) {
     for (const id of layer) {
       const node = nodes[id]!;
-      if (node.layer === 0 || FIXED.has(node.archetype)) continue;
       const before = kinds(map.edges.filter((e) => e.to === id).map((e) => e.from));
+      const isSecondRest = node.archetype === 'outpost' && before.includes('outpost');
+      if (node.layer === 0 || (FIXED.has(node.archetype) && !isSecondRest)) continue;
       const beside = kinds(layer.filter((other) => other < id));
       const taken = new Set([...hidden, ...before, ...beside]);
       if (taken.has(node.archetype)) redraw(node, taken, uses);

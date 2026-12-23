@@ -11,6 +11,9 @@ import { Game } from './game';
 import { InputSource } from './input/source';
 import { FixedLoop } from './loop';
 import { createStore } from './store';
+import { Coach } from './tutorial/coach';
+import { createSeenStore } from './tutorial/seen';
+import { createTutorialStore } from './tutorial/store';
 import type { GameDeps } from './types';
 
 export const CONFIG: RunConfig = {
@@ -49,6 +52,7 @@ export function headlessGame(over: Partial<GameDeps> = {}): Game {
     loop: new FixedLoop(),
     store,
     crew: new Crew(store, makeRng(1)),
+    coach: new Coach(transit.transitSim, createTutorialStore(), createSeenStore()),
     bots: {
       transit: () => createDemoPilot(transit.transitSim),
       cruise: () => cruise.createAutopilot(),

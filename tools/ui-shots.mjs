@@ -8,35 +8,6 @@ import { parseArgs } from 'node:util';
 import { createServer } from 'vite';
 import { launch, watchErrors } from './browser.mjs';
 
-const PREVIEWS = [
-  'title',
-  'hud-transit',
-  'hud-cruise',
-  'hud-cruise-ready',
-  'hud-danger',
-  'hud-medal',
-  'settings',
-  'pause',
-  'map',
-  'map-mid',
-  'map-scanner',
-  'map-final',
-  'upgrade',
-  'upgrade-perk',
-  'upgrade-kiosk',
-  'upgrade-doggybag',
-  'codex',
-  'codex-concept',
-  'codex-locked',
-  'codex-list',
-  'ending',
-  'ending-daily',
-  'ending-starved',
-  'ending-destroyed',
-  'ending-swallowed',
-  'ending-abandoned',
-];
-
 const { values: args } = parseArgs({
   options: {
     filter: { type: 'string', default: '' },
@@ -56,6 +27,11 @@ await server.listen();
 const browser = await launch();
 let failed = 0;
 try {
+  const probe = await browser.newPage();
+  await probe.goto(`${server.resolvedUrls.local[0]}src/ui/preview.html`);
+  await probe.waitForFunction(() => window.__ui?.ready, null, { timeout: 30_000 });
+  const names = await probe.evaluate(() => window.__ui.names);
+  await probe.close();
   for (const size of args.size.split(',')) {
     const [width, height] = size.split('x').map(Number);
     const context = await browser.newContext({
@@ -64,7 +40,7 @@ try {
       // Numbers that count up show their final value.
       reducedMotion: 'reduce',
     });
-    for (const id of PREVIEWS.filter((p) => p.includes(args.filter))) {
+    for (const id of names.filter((p) => p.includes(args.filter))) {
       const page = await context.newPage();
       const errors = watchErrors(page);
       try {
