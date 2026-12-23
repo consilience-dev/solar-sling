@@ -15,9 +15,10 @@ import { Screen } from '../../components/controls';
 import { BurgerIcon, RESOURCE_ICON } from '../../components/icons';
 import { useStore } from '../../context';
 import { formatBeta, fraction } from '../../format';
+import { prepare, SystemMark } from './art';
 import { Loot, Pips, SystemCard } from './card';
 import { paintGalaxy, regionColour } from './galaxy-paint';
-import { ARCHETYPE_TINT, Glyph, LifeRing, SaucerMark, Shape, Star } from './glyphs';
+import { ARCHETYPE_TINT, LifeRing, SaucerMark, Star } from './glyphs';
 import { type ChartLayout, layoutChart, pointOn, routeCurve } from './layout';
 import {
   hasScanner,
@@ -104,6 +105,10 @@ function Chart({ map, run }: { map: GalaxyMap; run: RunState }) {
     }
     choose(id);
   };
+
+  useEffect(() => {
+    for (const { node } of routes) prepare(node.archetype, node.region);
+  }, [routes]);
 
   const paused = store.paused.value;
   useEffect(() => {
@@ -307,21 +312,20 @@ function Choice({
 function Disc({ node }: { node: MapNode }) {
   return (
     <span class="map-disc">
-      <Shape id={node.archetype} />
-      <Glyph id={node.archetype} />
+      <SystemMark id={node.archetype} />
       {node.lifeline && <LifeRing />}
     </span>
   );
 }
 
 /** Speed on offer (where there is any), danger and loot, at a glance. */
-function Ratings({ node }: { node: MapNode }) {
+function Ratings({ node, brief }: { node: MapNode; brief?: boolean }) {
   const { boost, risk, loot } = node.preview;
   return (
     <span class="map-label-pips">
-      {offersSpeed(node) && <Pips value={boost} kind="boost" label={UI.map.boost} />}
-      <Pips value={risk} kind="risk" label={UI.map.risk} />
-      <Loot kinds={loot} />
+      {offersSpeed(node) && <Pips value={boost} kind="boost" label={UI.map.boost} brief={brief} />}
+      <Pips value={risk} kind="risk" label={UI.map.risk} brief={brief} />
+      {!brief && <Loot kinds={loot} />}
     </span>
   );
 }
@@ -394,7 +398,7 @@ function Marker({
       )}
       {charted && !next && (
         <span class="map-label map-label--small">
-          <Ratings node={node} />
+          <Ratings node={node} brief />
         </span>
       )}
     </div>
@@ -449,7 +453,7 @@ function Edges({
       ))}
       {chosen && (
         <g style={{ '--tint': ARCHETYPE_TINT[chosen.node.archetype] }}>
-          <path class="map-edge map-edge--glow" d={curve(run.nodeId, selected)} />
+          <path class="map-edge map-edge--under" d={curve(run.nodeId, selected)} />
           <path class="map-edge map-edge--chosen" d={curve(run.nodeId, selected)} />
         </g>
       )}
