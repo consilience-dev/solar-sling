@@ -173,6 +173,15 @@ describe('the kiosk', () => {
 
 describe('card texts', () => {
   const run = createMockStore().data.value.run!;
+  // Hunger is off by default, and then nobody sells hydroponics. Its card must be right when hunger is on.
+  const rules = DEFAULT_BALANCE.difficulty[run.config.difficulty];
+  const { hungerMul } = rules;
+  beforeEach(() => {
+    rules.hungerMul = 1;
+  });
+  afterEach(() => {
+    rules.hungerMul = hungerMul;
+  });
 
   it.each(UPGRADE_IDS.map((id) => [id]))('describes every level of %s', (id) => {
     expect(hasIcon(id)).toBe(true);
@@ -180,9 +189,7 @@ describe('card texts', () => {
       const effect = describeCard(card('upgrade', id, 1, 0, level), run);
       expect(effect.name).toBe(UPGRADES[id].name);
       expect(effect.gain).toMatch(/\d/);
-      // Without hunger there is nothing for hydroponics to slow, and the shop does not sell it.
-      const isIdle = id === 'hydroponics' && DEFAULT_BALANCE.difficulty.main.hungerMul === 0;
-      if (!isIdle) expect(effect.change?.to).not.toBe(effect.change?.from);
+      expect(effect.change?.to).not.toBe(effect.change?.from);
     }
   });
 
