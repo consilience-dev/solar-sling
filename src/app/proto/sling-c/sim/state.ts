@@ -31,8 +31,7 @@ export const newRun = (): RunState => ({
   system: 0,
   w: TUNING.speed.startW,
   hull: TUNING.hull.max,
-  // The system that brings steering fills the tank.
-  fuel: 0,
+  fuel: difficultyOf(0).fuelStart,
   boost: 0,
   wrecks: 0,
   rungs: 0,
