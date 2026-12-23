@@ -9,7 +9,6 @@ import type { BalanceConfig } from '@/contracts/balance';
 import type { CruiseResult, CruiseStart } from '@/contracts/cruise';
 import type { GalaxyMap, MapEdge, MapNode } from '@/contracts/galaxy';
 import {
-  type PerkId,
   type ResourceKind,
   type RunConfig,
   type RunState,
@@ -25,7 +24,7 @@ import { requirePhase, requireSpec } from './guards';
 import { layerCount, legTable } from './legs';
 import { openShop } from './offers';
 import { PERK_TUNING } from './perks';
-import { stageScore, winScore } from './score';
+import { legScore, stageScore, winScore } from './score';
 import { clampResources, grantResources, shipStats } from './stats';
 
 const TUNING = {
@@ -58,14 +57,11 @@ function endRun(run: RunState, status: RunStatus): void {
   run.offer = null;
 }
 
-/** Once-per-run perks already spent. Kept on the run so that a save remembers them (CCR E1-1). */
-type RunWithUsedPerks = RunState & { _usedPerks?: PerkId[] };
-
 /** Ends the run when the pantry is empty and no leftovers turn up. Returns true when the crew can go on. */
-function survivesHunger(run: RunWithUsedPerks): boolean {
+function survivesHunger(run: RunState): boolean {
   if (run.res.snacks > 0) return true;
-  if (run.perks.includes('leftovers') && !run._usedPerks?.includes('leftovers')) {
-    run._usedPerks = [...(run._usedPerks ?? []), 'leftovers'];
+  if (run.perks.includes('leftovers') && !run.usedPerks.includes('leftovers')) {
+    run.usedPerks.push('leftovers');
     grantResources(run.res, { snacks: PERK_TUNING.leftoversRations }, run.stats);
     return true;
   }
@@ -114,6 +110,7 @@ export function createRun(config: RunConfig, balance: BalanceConfig): RunState {
     res,
     upgrades,
     perks: [],
+    usedPerks: [],
     stats,
     shipYears: 0,
     galaxyYears: 0,
@@ -177,6 +174,7 @@ export function applyCruiseResult(
   setRapidity(run, result.w, balance);
   run.shipYears += result.shipYears;
   run.galaxyYears += result.galaxyYears;
+  run.score += legScore(result, balance);
 
   if (result.outcome === 'destroyed' || run.res.hull <= 0) {
     endRun(run, 'destroyed');

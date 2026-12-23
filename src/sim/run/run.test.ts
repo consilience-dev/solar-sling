@@ -2,11 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import type { CruiseOutcome } from '@/contracts/cruise';
 import { type ResourceKind, type RunState, UPGRADE_IDS } from '@/contracts/run';
-import type { TransitOutcome } from '@/contracts/transit';
+import type { TransitOutcome, TransitResult } from '@/contracts/transit';
 import { cosh } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import * as api from './index';
-import type { CountedResult } from './score';
 import {
   B,
   config,
@@ -85,7 +84,7 @@ function home(...perks: string[]): RunState {
   return run;
 }
 const map = makeMap();
-function finish(run: RunState, over: Partial<CountedResult> = {}) {
+function finish(run: RunState, over: Partial<TransitResult> = {}) {
   return api.applyTransitResult(run, map, makeSpec(run.nodeId), transitResult(run, over), 0, B);
 }
 
@@ -161,6 +160,17 @@ describe('score', () => {
     const dead = home();
     finish(dead, { ...played, w: 2, outcome: 'swallowed' });
     expect(dead.score).toBeCloseTo(500 + 30 + 300, 9);
+  });
+
+  it('scores the flying on a leg', () => {
+    const run = home();
+    finish(run, { damageTaken: 1 });
+    api.acceptCard(run, null, B);
+    api.chooseDestination(run, map, 1);
+    api.beginCruise(run, map, B);
+    const flown = { pickupCount: 4, cleanRings: 3, demolished: 2, bestFlow: 5.5 };
+    api.applyCruiseResult(run, map, cruiseResult(run, flown), B);
+    expect(run.score).toBeCloseTo(4 * 10 + 3 * 40 + 2 * 60 + 5.5 * 10, 9);
   });
 
   it('pays for winning and for the rations left, but not for flying past the diner', () => {
@@ -246,7 +256,7 @@ describe('random runs', () => {
           'swallowed',
           'starved',
         ]);
-        const result: CountedResult = {
+        const result: TransitResult = {
           ...transitResult(run, flown()),
           outcome,
           exitBearing: rng.range(-3, 3),
