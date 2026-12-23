@@ -1,6 +1,12 @@
 import { hashString } from '@/core/prng';
 import { idle } from '../momentum/pilots';
-import { createFlight, FLIGHT_TUNING, type Flight, stepFlight } from '../momentum/step';
+import {
+  createFlight,
+  FLIGHT_TUNING,
+  type Flight,
+  RULES_VERSION,
+  stepFlight,
+} from '../momentum/step';
 import type { FlightEvent, FlightInput, FlightLeg, FlightTuning } from '../momentum/types';
 import { handsAt, handsOn } from './player';
 import { Recorder } from './recorder';
@@ -11,18 +17,14 @@ import { FLAGS, isId, isName, roundStick, STRIDE, UNITS } from './units';
 
 const DT = 1 / UNITS.stepsPerSecond;
 
-/**
- * Raise it to tell a change of the rules apart by number. Nothing depends on that being remembered, because
- * `modelStamp` notices a change by itself.
- */
-const RULES_VERSION = 1;
-
 /** What a ghost of this flight shows, and what `GhostEvent.name` can be. Skip a name that is not in here. */
 export type Move =
   | 'kick'
   | 'dodge'
   | 'stall'
   | 'skim'
+  | 'mistIn'
+  | 'mistOut'
   | 'ring'
   | 'hit'
   | 'chain'
@@ -45,11 +47,12 @@ export interface FlightHands {
   thrust: boolean;
   boost: boolean;
   dodge: boolean;
+  brake: boolean;
   /** The gravity drive flies in place of the rocket. */
   drive: boolean;
 }
 const AXES = ['pitch', 'yaw', 'roll', 'dirX', 'dirY', 'dirZ', 'lookX', 'lookY'] as const;
-const BUTTONS = ['thrust', 'boost', 'dodge', 'drive'] as const;
+const BUTTONS = ['thrust', 'boost', 'dodge', 'brake', 'drive'] as const;
 const NAMES: HandNames = { axes: [...AXES], buttons: [...BUTTONS] };
 
 /** The camera of the pilot. It is not part of the flight, but watching a ghost needs it. */
@@ -141,17 +144,15 @@ export class FlightRecorder {
     return { x, y, z, vx, vy, vz, nose, up, thrusting, stalled: stall > 0, freeCam };
   }
 
-  private note({ type, index = 0, x = 0, y = 0, z = 0, cause, belly, chain }: FlightEvent): void {
+  private note({ type, index = 0, x = 0, y = 0, z = 0, chain }: FlightEvent): void {
     const say = (move: Move, which = 0, way: Vec = [0, 0, 0]): void =>
       this.recorder.event(move, which, way);
     if (type === 'boost') say('kick', 0, [x, y, z]);
     else if (type === 'dodge') say('dodge', 0, [x, y, z]);
     else if (type === 'stall') say('stall');
     else if (type === 'gate') say('ring', index);
+    else if (type === 'skim' || type === 'mistIn' || type === 'mistOut') say(type, index);
     else if (type === 'hit') say('hit', index);
-    else if (type === 'skimBoost') say('skim', index);
-    else if (type === 'flipReset' && cause === 'skim') say('skim', index);
-    else if (type === 'nearMiss' && belly) say('skim', index);
     else if (type === 'chainGrow') say('chain', chain);
     else if (type === 'chainBreak') say('chainLost', chain);
     else if (type === 'arrive') say('arrive');
@@ -161,11 +162,23 @@ export class FlightRecorder {
 }
 
 function heldIn(input: Readonly<FlightInput>, view?: Readonly<PilotView>): Held {
-  const { pitch, yaw, roll, dirX, dirY, dirZ = 0, thrust, boost, dodge, engine } = input;
+  const {
+    pitch,
+    yaw,
+    roll,
+    dirX,
+    dirY,
+    dirZ = 0,
+    thrust,
+    boost,
+    dodge,
+    brake = false,
+    engine,
+  } = input;
   const { lookX, lookY } = view ?? { lookX: 0, lookY: 0 };
   return {
     axes: [pitch, yaw, roll, dirX, dirY, dirZ, lookX, lookY],
-    buttons: [thrust, boost, dodge, engine === 'drive'],
+    buttons: [thrust, boost, dodge, brake, engine === 'drive'],
   };
 }
 
@@ -181,6 +194,7 @@ export const newHands = (): FlightHands => ({
   thrust: false,
   boost: false,
   dodge: false,
+  brake: false,
   drive: false,
 });
 
@@ -288,9 +302,9 @@ export function isProven(run: Readonly<GhostRun>, leg: FlightLeg): boolean {
 }
 
 function toInput(hands: Readonly<FlightHands>): FlightInput {
-  const { pitch, yaw, roll, dirX, dirY, dirZ, thrust, boost, dodge, drive } = hands;
+  const { pitch, yaw, roll, dirX, dirY, dirZ, thrust, boost, dodge, brake, drive } = hands;
   const engine = drive ? 'drive' : 'rocket';
-  return { engine, pitch, yaw, roll, dirX, dirY, dirZ, thrust, boost, dodge };
+  return { engine, pitch, yaw, roll, dirX, dirY, dirZ, thrust, boost, dodge, brake };
 }
 
 const PROBE = {

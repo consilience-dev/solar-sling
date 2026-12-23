@@ -82,6 +82,7 @@ function wildPilot(seed: number): Pilot {
         thrust: sin(step / 200) > 0,
         boost: rng.chance(0.02),
         dodge: rng.chance(0.02),
+        brake: rng.chance(0.05),
       };
     }
     step += 1;
@@ -99,7 +100,11 @@ function decoded(run: GhostRun): GhostRun {
 }
 
 const careful = fly(carefulPilot(), makeLeg(3));
-const wild = fly(wildPilot(5), { ...makeLeg(4), rocks: [] });
+const wild = fly(wildPilot(5), {
+  ...makeLeg(4),
+  rocks: [],
+  mist: [{ drag: 0.75, pull: 140, fuel: 2, edge: 50, holes: [{ x: 0, y: 0, z: 0, radius: 150 }] }],
+});
 const flown = { careful, casual: fly(casualPilot(), makeLeg(7)), wild };
 
 describe.each(Object.entries(flown))(
@@ -136,8 +141,8 @@ describe.each(Object.entries(flown))(
       const back = decoded(run);
       inputs.forEach((input, step) => {
         flightHandsAt(back, step * DT, hands);
-        const { pitch, yaw, roll, thrust, boost, dodge } = input;
-        expect(hands).toMatchObject({ pitch, yaw, roll, thrust, boost, dodge, lookX: 0.5 });
+        const { pitch, yaw, roll, thrust, boost, dodge, brake = false } = input;
+        expect(hands).toMatchObject({ pitch, yaw, roll, thrust, boost, dodge, brake, lookX: 0.5 });
       });
     });
 
@@ -149,6 +154,7 @@ describe.each(Object.entries(flown))(
       expect(count('dodge')).toBe(flight.dodges);
       expect(count('stall')).toBe(flight.stalls);
       expect(count('kick')).toBe(flight.boosts);
+      expect(count('skim')).toBe(flight.skims);
     });
 
     it('is proven by flying its hands again, and not when anything in it was changed', () => {
@@ -192,6 +198,10 @@ describe('playing a run', () => {
   it('remembers which camera was on', () => {
     expect(poseAt(run, 4, newPose()).freeCam).toBe(false);
     expect(poseAt(run, 6, newPose()).freeCam).toBe(true);
+  });
+
+  it('shows where the ship entered the mist', () => {
+    expect(wild.run.events.some((e) => e.name === 'mistIn')).toBe(true);
   });
 
   it('knows the way of a dodge', () => {
