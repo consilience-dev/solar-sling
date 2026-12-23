@@ -5,7 +5,6 @@ import type { momentum } from '@/sim';
 
 type FlightLeg = ReturnType<typeof momentum.makeLeg>;
 type FlightRock = FlightLeg['rocks'][number];
-type FlightOrb = FlightLeg['orbs'][number];
 type FlightGate = FlightLeg['gates'][number];
 type Rng = ReturnType<typeof makeRng>;
 type Span = readonly [number, number];
@@ -20,7 +19,7 @@ interface Point {
 const TUNING = {
   length: 6000,
   destinationRadius: 80,
-  /** Four small orbs straight ahead: something to try Shift on. */
+  /** A line of fuel wisps straight ahead, to try the thrust on. */
   opening: [150, 270, 390, 510],
 
   gateRadius: 40,
@@ -32,7 +31,7 @@ const TUNING = {
   ],
   /** How far a gate strays round the axis from where it should be, rad. */
   stray: 0.5,
-  /** Small orbs on the way to the first gate, as shares of the way there from where the opening ends. */
+  /** Wisps on the way to the first gate, as shares of the way there from where the opening ends. */
   lead: [0.35, 0.6, 0.85],
 
   /** Wisps along the way through the second field, as shares of its length. */
@@ -77,7 +76,7 @@ const TUNING = {
      */
     second: {
       odds: 1,
-      after: [1.1, 1.8] as Span,
+      after: [1.2, 1.9] as Span,
       slide: 70,
       before: 0.6,
       radius: [34, 50] as Span,
@@ -97,8 +96,8 @@ const TUNING = {
   parW: 0.85,
   speedFloor: 0.55,
   /** Its speed along the leg on the player's clock, cu/s. */
-  rush: 150,
-  /** Free space round gates and orbs, and between two rocks when the ship gets there, cu. */
+  rush: 170,
+  /** Free space round gates, wisps and orbs, and between two rocks when the ship gets there, cu. */
   room: 24,
   rockRoom: 34,
   tries: 40,
@@ -108,7 +107,7 @@ const NAMES = ['Vega Vista', 'Port Cinder', 'Halfway Halo', 'Tin Lantern', 'Old 
 
 /**
  * One flight for the momentum prototype. The same seed and density always give the same one. `density` scales the
- * number of rocks from 0.5 to 2. Gates and orbs stay where they are.
+ * number of rocks from 0.5 to 2. Gates, wisps and orbs stay where they are.
  */
 export function makeCourse(seed: number, density = 1): FlightLeg {
   return new Builder(makeRng(derive(seed, 'momentum-course')), density).build(seed);
@@ -118,7 +117,8 @@ class Builder {
   private readonly rocks: FlightRock[] = [];
   /** Where each rock is when a ship gets there. */
   private readonly meetings: Array<Point & { radius: number }> = [];
-  private readonly orbs: FlightOrb[] = [];
+  private readonly wisps: Point[] = [];
+  private readonly orbs: Point[] = [];
   private readonly gates: FlightGate[] = [];
 
   constructor(
@@ -131,7 +131,7 @@ class Builder {
     const { length, destinationRadius } = TUNING;
     const name = rng.pick(NAMES);
     const side = this.placeGates();
-    this.placeOrbs();
+    this.placeWisps();
     const gap = this.placeGap(side);
 
     // Each group draws its own numbers, so that more rocks of one kind do not move the others.
@@ -142,7 +142,15 @@ class Builder {
 
     const destination = { x: 0, y: 0, z: length, radius: destinationRadius, name };
     const rocks = [...this.rocks].sort((a, b) => a.z - b.z);
-    return { seed, length, rocks, orbs: this.orbs, gates: this.gates, destination };
+    return {
+      seed,
+      length,
+      rocks,
+      wisps: this.wisps,
+      orbs: this.orbs,
+      gates: this.gates,
+      destination,
+    };
   }
 
   /** One to a side, one low on the other side, one high on the first side. Returns the first side. */
@@ -164,13 +172,13 @@ class Builder {
     return right + first;
   }
 
-  private placeOrbs(): void {
+  private placeWisps(): void {
     const { opening, lead, through } = TUNING;
-    for (const z of opening) this.orbs.push({ x: 0, y: 0, z, big: false });
+    for (const z of opening) this.wisps.push({ x: 0, y: 0, z });
     const from = { x: 0, y: 0, z: opening.at(-1)! };
-    for (const share of lead) this.orbs.push({ ...mix(from, this.gates[0]!, share), big: false });
+    for (const share of lead) this.wisps.push(mix(from, this.gates[0]!, share));
     for (const share of through) {
-      this.orbs.push({ ...this.onRoute(lerp(...TUNING.second.z, share)), big: false });
+      this.wisps.push(this.onRoute(lerp(...TUNING.second.z, share)));
     }
   }
 
@@ -181,11 +189,11 @@ class Builder {
     const radius = rng.range(...gapRadius);
     const middle = { x: 0, y: 0, z: (z[0] + z[1]) / 2 };
     const gap = beside(middle, rng.range(...gapOut), side + TAU / 2 + rng.range(-0.5, 0.5));
-    this.orbs.push({ ...beside(gap, radius * 0.8, rng.range(0, TAU)), big: true });
+    this.orbs.push(beside(gap, radius * 0.8, rng.range(0, TAU)));
     const { at, jitter, out } = TUNING.deep;
     for (const share of at) {
       const deep = this.onRoute(lerp(...TUNING.second.z, share + rng.range(-jitter, jitter)));
-      this.orbs.push({ ...beside(deep, rng.range(...out), rng.range(0, TAU)), big: true });
+      this.orbs.push(beside(deep, rng.range(...out), rng.range(0, TAU)));
     }
     return { ...gap, radius };
   }
@@ -294,11 +302,11 @@ class Builder {
     for (let i = 0; i < TUNING.tries; i++) if (place()) return;
   }
 
-  /** Puts a rock where it is at `at` when a ship gets there, unless a gate, an orb or another rock is too near. */
+  /** Puts a rock where it is at `at` when a ship gets there, unless a gate, a pickup or another rock is too near. */
   private place(rng: Rng, at: Point, radius: number, drifts: boolean, late = 1): boolean {
     const reach = radius + SHIP_RADIUS_CU + TUNING.room;
     if (this.gates.some((g) => distance(at, g) < reach + g.radius)) return false;
-    if (this.orbs.some((o) => distance(at, o) < reach)) return false;
+    if ([...this.wisps, ...this.orbs].some((o) => distance(at, o) < reach)) return false;
     const isCrowded = this.meetings.some(
       (other) => distance(at, other) < radius + other.radius + TUNING.rockRoom,
     );

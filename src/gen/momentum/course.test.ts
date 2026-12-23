@@ -27,24 +27,25 @@ describe('makeCourse', () => {
     expect(makeCourse(7, 2).rocks.length).toBeGreaterThan(1.6 * makeCourse(7).rocks.length);
   });
 
-  it('keeps gates and orbs where they are when the density changes', () => {
+  it('keeps gates and pickups where they are when the density changes', () => {
     for (const seed of SEEDS) {
       const [thin, thick] = [makeCourse(seed, 0.5), makeCourse(seed, 2)];
       expect(thin.gates).toEqual(thick.gates);
+      expect(thin.wisps).toEqual(thick.wisps);
       expect(thin.orbs).toEqual(thick.orbs);
     }
   });
 
   it('has three gates that take turns, and nothing solid in the first stretch', () => {
     for (const seed of SEEDS) {
-      const { gates, rocks, orbs } = makeCourse(seed, 2);
+      const { gates, rocks, wisps, orbs } = makeCourse(seed, 2);
       expect(gates.map((g) => g.z)).toEqual([900, 2700, 4700]);
       expect(gates[0]!.x * gates[1]!.x).toBeLessThan(0);
       expect(gates[0]!.x * gates[2]!.x).toBeGreaterThan(0);
       expect(gates[1]!.y).toBeLessThan(gates[2]!.y);
-      expect(orbs.filter((o) => o.big)).toHaveLength(3);
+      expect(orbs).toHaveLength(3);
       expect(Math.min(...rocks.map((r) => r.z - r.radius))).toBeGreaterThan(1100);
-      for (const orb of orbs) {
+      for (const orb of [...wisps, ...orbs]) {
         for (const r of rocks.filter(({ vx, vy }) => vx === 0 && vy === 0)) {
           const gap = Math.hypot(r.x - orb.x, r.y - orb.y, r.z - orb.z) - r.radius;
           expect(gap).toBeGreaterThan(SHIP_RADIUS_CU);
