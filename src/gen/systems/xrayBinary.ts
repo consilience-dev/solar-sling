@@ -56,7 +56,8 @@ const TUNING = {
   holeSpin: [0.7, 0.98] as const,
   holeMass: [6, 21] as const,
   neutronMass: 1.5,
-  diskOuter: 7,
+  /** In horizon radii. The hot disc fills at most three quarters of the ring. */
+  diskOuter: 6.6,
   donor: {
     giantChance: 0.5,
     giant: { radius: [30, 42] as const, tempK: [3600, 5200] as const, mass: [8, 25] as const },

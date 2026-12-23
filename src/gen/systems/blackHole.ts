@@ -74,7 +74,7 @@ const TUNING = {
     speed: 0.2,
   },
   /** Everything below in horizon radii. */
-  diskOuter: [7, 9] as const,
+  diskOuter: [5.6, 6.7] as const,
   /** Half a turn at this distance, in the spin sense, gives `spinGain` times the par gain. */
   spinAt: 2.4,
   spinGain: 0.45,
