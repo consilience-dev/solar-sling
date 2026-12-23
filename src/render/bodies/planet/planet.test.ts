@@ -13,7 +13,9 @@ import type { BodySpec, PlanetVisual } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import { createRenderContext } from '../../core/context';
 import type { BodyViewFrame, LightInfo, RenderContext } from '../../core/types';
+import { createBodyView } from '../registry';
 import { planetGlsl } from './chunks';
+import './index';
 import { makePlanetLights, updatePlanetLights } from './lighting';
 import { PLANET_PRESETS, randomPlanetVisual } from './presets';
 import { createPlanetView, dopplerAt, PLANET_CLASSES, pixelRadius, useSmallDisc } from './view';
@@ -60,6 +62,11 @@ const visibleMeshes = (root: Group) => {
 };
 
 describe('createPlanetView', () => {
+  it('is what the body registry draws for a planet', () => {
+    const view = createBodyView(bodyFor(visualFor('ice')), makeCtx());
+    expect(view.object.getObjectByName('surface')).toBeDefined();
+  });
+
   it.each(PLANET_CLASSES)('%s builds, updates and disposes everything it made', (name) => {
     const visual = visualFor(name, { rings: RINGS, atmosphere: 0.5 });
     const view = createPlanetView(bodyFor(visual), visual, makeCtx());
