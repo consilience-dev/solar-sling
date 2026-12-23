@@ -167,3 +167,20 @@ describe('the hull rule for an empty pantry', () => {
     expect(run).toMatchObject({ status: 'destroyed', phase: 'ended' });
   });
 });
+
+describe('flying past the diner', () => {
+  it('cannot be repeated for repairs, loot or points', () => {
+    const run = Object.assign(start(), { phase: 'finale', nodeId: map.layers[11]![0]!, layer: 11 });
+    run.perks.push('tipJar', 'gourmet');
+    run.res.hull = 2;
+    const before = structuredClone(run);
+    for (let i = 0; i < 3; i++) {
+      const res = { fuel: 40, snacks: 6, scrap: 50, exotic: 2, boost: 3, hull: 2 };
+      const loot = { collected: { ...nothing(), snacks: 4 }, pickupCount: 9, perfects: 5 };
+      finish(run, { res, ...loot });
+    }
+    expect(run).toMatchObject({ phase: 'finale', status: 'active', score: 0 });
+    // Fuel was spent, the rest is back to what the ship brought.
+    expect(run.res).toEqual({ ...before.res, fuel: 40 });
+  });
+});
