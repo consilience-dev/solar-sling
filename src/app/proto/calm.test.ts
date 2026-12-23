@@ -44,4 +44,11 @@ describe('the free camera on a controller', () => {
     expect(view).toBeGreaterThan(0.9 * nose);
     expect(flick(0.5, 0.1).view).toBeGreaterThan(2 * flick(0.5).view);
   });
+
+  it('has a ship that settles soon after the stick is let go, and does not drift on', () => {
+    const held = flick(0.2).nose;
+    const after = flick(2).nose - held;
+    expect(held).toBeGreaterThan(0.17);
+    expect(after).toBeLessThan(0.36);
+  });
 });
