@@ -18,7 +18,15 @@ import {
   makeStar,
   planetName,
 } from './kit';
-import { addPickup, type Loot, lootBudget, pickupArc, trailSpots } from './pickups';
+import {
+  addPickup,
+  fillArcs,
+  harvestArcs,
+  type Loot,
+  lootBudget,
+  pickupArc,
+  trailSpots,
+} from './pickups';
 import type { PlanetClass } from './tables';
 import type { GenContext, GenParams } from './types';
 
@@ -49,9 +57,10 @@ const TUNING = {
     { class: 'gasGiant', radius: 7, a: 330, angle: 0.79, at: 33.7 },
   ] satisfies HomePlanet[],
   /** Fuel leads from the second swing to the giant. */
-  trail: { x: 246, fromY: 20, step: 20, count: 4 },
-  scrapArc: { radius: 11, from: 3.6, span: -2, count: 5 },
-  snackArc: { radius: 11, from: -1.4, span: 1.2, count: 2 },
+  trail: { x: 246, fromY: 20, step: 20, count: 4, share: 0.4 },
+  arcsPerPlanet: 2,
+  /** The lesson looks the same in every run. */
+  arcSeed: 1,
 };
 
 export function homeSystem(node: MapNode, ctx: GenContext): SystemSpec {
@@ -73,14 +82,20 @@ export function homeSystem(node: MapNode, ctx: GenContext): SystemSpec {
   });
 
   const budget: Loot = lootBudget(p);
-  const { trail, scrapArc: scrap, snackArc: snack } = TUNING;
+  const { trail } = TUNING;
   const fuel = trailSpots(trail.x, trail.fromY, trail.step, trail.count);
-  for (const spot of fuel) addPickup(d, 'fuel', budget.fuel! / trail.count, spot);
-  for (const spot of pickupArc(planets[1]!.id, scrap.radius, scrap.from, scrap.span, scrap.count)) {
-    addPickup(d, 'scrap', budget.scrap! / scrap.count, spot);
-  }
-  for (const spot of pickupArc(planets[2]!.id, snack.radius, snack.from, snack.span, snack.count)) {
-    addPickup(d, 'snacks', budget.snacks! / snack.count, spot);
+  const lead = trail.share * budget.fuel!;
+  for (const spot of fuel) addPickup(d, 'fuel', lead / trail.count, spot);
+  // The two planets of the lesson: scrap on the first, fuel on the second, food at the end of both.
+  const fixed = makeRng(TUNING.arcSeed);
+  const arcs = [planets[1]!, planets[2]!].map((host) =>
+    harvestArcs(d, fixed, host, { count: TUNING.arcsPerPlanet }),
+  );
+  fillArcs(d, arcs.flat(), { fuel: budget.fuel! - lead, scrap: budget.scrap! }, (arc) => [
+    arc.host === planets[1] ? 'scrap' : 'fuel',
+  ]);
+  for (const [inner] of arcs) {
+    addPickup(d, 'snacks', budget.snacks! / arcs.length, inner!.beyond);
   }
   for (const kind of ['exotic', 'boost'] as const) {
     const amount = budget[kind];
