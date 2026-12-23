@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { Box3, type BufferAttribute, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts';
 import { makeRng } from '@/core/prng';
@@ -23,8 +23,10 @@ import { Hulls, placeOn } from './hulls';
 import type { Labels } from './labels';
 import { hoopsOf, starOf } from './landmark';
 import { isFlowing, MistThreads, mistThere } from './mist';
+import { pointOn, SHIP_POINTS, type ShipPoint } from './points';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { crossing, DESTINATION, firstRing } from './rings';
+import { GasScoop } from './scoop';
 import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
@@ -761,6 +763,47 @@ describe('flowing gas', () => {
     expect([river, pool, still].map(isFlowing)).toEqual([true, true, false]);
     expect(legFor(leg).hazards.map((h) => h.radius)).toEqual([0, 25]);
     expect(starOf(momentum.makeLeg(3))).toBeNull();
+  });
+});
+
+describe('named places on the ship', () => {
+  it('turn with it, and stand on the saucer as it is drawn', () => {
+    const s = start();
+    Object.assign(s, { x: 5, y: 6, z: 7, nose: [1, 0, 0], up: [0, 0, 1], right: [0, 1, 0] });
+    const pose = poseOf(s);
+    const at = (name: ShipPoint) => pointOn(pose, name, new Vector3()).sub(pose.position);
+    expect(at('nose').x).toBeCloseTo(SHIP_POINTS.nose[2], 9);
+    expect(at('belly').z).toBeCloseTo(-SHIP_POINTS.belly[1], 9);
+    for (const name of ['left', 'right', 'nose', 'engine', 'belly'] as const) {
+      const local = new Vector3(...SHIP_POINTS[name]);
+      local.z *= -1;
+      expect(at(name).distanceTo(local.applyQuaternion(pose.attitude))).toBeCloseTo(0, 6);
+    }
+    const box = new Box3().setFromBufferAttribute(
+      trimGeometry().getAttribute('position') as BufferAttribute,
+    );
+    const { nose, tail, belly } = SHIP_POINTS;
+    expect(Math.abs(-box.min.z * 2.9 - nose[2])).toBeLessThan(0.5);
+    expect(Math.abs(-box.max.z * 2.9 - tail[2])).toBeLessThan(0.5);
+    expect(Math.abs(box.min.y * 2.9 - belly[1])).toBeLessThan(0.5);
+  });
+});
+
+describe('the scoop', () => {
+  it('opens in gas and draws back in outside it', () => {
+    const ctx = { glsl: (x: string) => x } as unknown as RenderContext;
+    const scoop = new GasScoop(ctx);
+    const run = (gas: number, seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) scoop.update(gas, t, 1 / 60);
+    };
+    run(0, 0.5);
+    expect(scoop.object.visible).toBe(false);
+    run(0.3, 0.5);
+    expect(scoop.open).toBe(1);
+    run(0, 0.2);
+    expect(scoop.object.visible).toBe(true);
+    run(0, 0.6);
+    expect(scoop.object.visible).toBe(false);
   });
 });
 
