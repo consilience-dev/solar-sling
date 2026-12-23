@@ -1,4 +1,4 @@
-import { type PerspectiveCamera, Vector3 } from 'three';
+import { type PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { FlightPose } from './pose';
 
 /** `ring` looks at the locked ring, like Rocket League's ball cam. `free` looks where the ship is going. */
@@ -13,7 +13,7 @@ export interface CameraValues {
   height: number;
   /** Degrees. Below 0 the camera looks down. */
   angle: number;
-  /** 1 is a camera bolted to the ship. Less lets the ship run ahead a little on a hard push. */
+  /** 1 is a camera bolted to the ship. Less sits farther back at speed. */
   stiffness: number;
   /** How fast the right stick swings the view. */
   swivelSpeed: number;
@@ -47,13 +47,12 @@ export const CAMERA_RANGES: Readonly<
 const TUNING = {
   /** cu for one of Rocket League's units: the ship is drawn 5.8 cu long. */
   unit: 5.8 / 118,
-  /** Seconds for a transition at speed 1. */
-  transition: 0.6,
-  /** Wider while thrusting, degrees up and down, and never wider than this. */
-  wide: { thrust: 4, max: 95 },
-  /** Pull-back while thrusting, cu. */
-  surge: 0.8,
-  thrustRate: 7,
+  /** Seconds for a swing at transition speed 1: to the other camera, and on to the next ring. */
+  transition: { camera: 0.6, ring: 0.8 },
+  /** Wider with the ship's speed alone: from the first speed, all of it at the second, cu/s. Never over `max`. */
+  wide: { speed: 4, from: 300, to: 600, max: 95 },
+  /** At stiffness 0 the camera sits this share farther back at this speed, cu/s, and gets there slowly, 1/s. */
+  back: { most: 0.15, speed: 600, rate: 1.5 },
   free: {
     /** The view turns to a new course over about this long, s. */
     seconds: 0.2,
@@ -61,10 +60,22 @@ const TUNING = {
     nose: 30,
     course: 90,
   },
-  /** Never straight up or down, where left and right lose their meaning, rad. */
-  steepest: 1.1,
-  /** The view swings no faster than this, so that a ring passing overhead does not spin it, rad/s. */
+  /** Nearer to the ring than the first distance the camera looks along the course, beyond the second at the ring, cu. */
+  through: [100, 300],
+  /** The view turns no faster than this, rad/s, and starts and stops this softly, rad/s². */
   swing: 2.1,
+  soft: 14,
+  roof: {
+    /** A ship that turns faster than this is busy, and the sky holds still, rad/s. */
+    steady: 1,
+    /** How soon the view notes that the ship is busy, and that it is steady again, 1/s. */
+    busyRate: 30,
+    steadyRate: 5,
+    /** It settles by this share of what is left, 1/s, and never faster than `swing`. */
+    settle: 4,
+    /** With the roof this close to the line of sight there is no up to take from it: sine of 15 degrees. */
+    least: 0.26,
+  },
   look: {
     /** Radians per second for each point of swivel speed, and how it slows down at the end, 1/s. */
     perPoint: 0.7,
@@ -72,54 +83,62 @@ const TUNING = {
     /** How far pushing the stick forward tilts the view up, rad. */
     up: 0.75,
   },
-  /**
-   * After a change of speed the camera trails for this many seconds at stiffness 0, and by this many cu
-   * at most: sideways, up and down, and back or closer along the view. Little up and down or
-   * closer, because the ship already sits below the middle and both push it further down.
-   */
-  lag: { seconds: 0.24, maxX: 4, maxY: 0.8, back: 3.5, closer: 0.8, rate: 9 },
   shake: { size: 0.4, decay: 4, frequency: 29 },
-  kick: { decay: 5, back: 0.15 },
+  kick: { decay: 5 },
 };
 
-const TURN = 2 * Math.PI;
 const approach = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 const clamp = (x: number, most: number) => Math.min(most, Math.max(-most, x));
-/** The short way round, -pi to pi. */
-const wrap = (a: number) => a - TURN * Math.round(a / TURN);
+/** How the view's up follows the ship's roof: once the ship is steady, at every moment, or not at all. */
+export type RoofRule = 'gently' | 'always' | 'never';
 
-/** Where a camera looks: yaw 0 is along the course (-z), to the right is positive, pitch is up. */
-interface Heading {
-  yaw: number;
-  pitch: number;
+const smooth = (x: number) => x * x * (3 - 2 * x);
+const axis = new Vector3();
+const flat = new Vector3();
+
+/** Turns unit vector `v` toward `goal` by a share of the angle between them. Straight back goes round `up`. */
+function toward(v: Vector3, goal: Vector3, share: number, up: Vector3): Vector3 {
+  axis.crossVectors(v, goal);
+  if (axis.lengthSq() < 1e-10) {
+    if (v.dot(goal) > 0) return v;
+    axis.copy(up);
+  }
+  return v.applyAxisAngle(axis.normalize(), v.angleTo(goal) * share).normalize();
 }
-const headingOf = (d: Vector3, out: Heading): void => {
-  const flat = Math.hypot(d.x, d.z);
-  if (flat > 1e-6) out.yaw = Math.atan2(d.x, -d.z);
-  out.pitch = clamp(Math.atan2(d.y, flat), TUNING.steepest);
-};
 
 /**
- * The chase camera. The up of the course is always up: it never rolls with the ship, and the turning of
- * the ship never moves it.
+ * The chase camera. Space has no up, so the camera carries one of its own from frame to frame, and no direction is
+ * special to it. That up follows the roof of the ship by the `roof` rule.
  */
 export class FlightCamera {
   values: CameraValues = { ...CAMERA_VALUES };
+  roof: RoofRule = 'gently';
   private view: CameraMode = 'ring';
-  private thrust = 0;
+  /** The ship's speed as the picture shows it: slow to follow, so that no push is seen in it. */
+  private pace = 0;
   private shake = 0;
   private kick = 0;
   private started = false;
-  /** Share of a transition that is done. */
+  /** Share of a swing that is done, and how long it takes, s. */
   private turned = 1;
-  private readonly from: Heading = { yaw: 0, pitch: 0 };
-  private readonly goal: Heading = { yaw: 0, pitch: 0 };
-  private readonly now: Heading = { yaw: 0, pitch: 0 };
-  private readonly nose: Heading = { yaw: 0, pitch: 0 };
-  private readonly course: Heading = { yaw: 0, pitch: 0 };
+  private seconds = TUNING.transition.camera;
+  /** How fast the view turns, rad/s. */
+  private rate = 0;
+  /** 1 while the ship holds still, 0 while it turns or rolls. */
+  private steady = 1;
+  /** Where the view looks without the right stick, and its up: unit vectors, square to each other. */
+  private readonly sight = new Vector3(0, 0, -1);
+  private readonly top = new Vector3(0, 1, 0);
+  private readonly from = new Vector3(0, 0, -1);
+  private readonly goal = new Vector3(0, 0, -1);
+  private readonly course = new Vector3(0, 0, -1);
+  private readonly way = new Vector3();
+  private readonly lastNose = new Vector3();
+  private readonly lastRoof = new Vector3();
+  private readonly turn = new Quaternion();
   private readonly stick = { x: 0, y: 0 };
-  private readonly look: Heading = { yaw: 0, pitch: 0 };
-  private readonly calm = new Vector3();
+  /** What the right stick adds: to the right and up, rad. */
+  private readonly look = { yaw: 0, pitch: 0 };
   private readonly right = new Vector3();
   private readonly up = new Vector3();
   private readonly ahead = new Vector3();
@@ -137,14 +156,17 @@ export class FlightCamera {
   }
 
   /** The target is about to change: turn to it smoothly. */
-  swing(): void {
+  swing(to: keyof typeof TUNING.transition = 'camera'): void {
     this.turned = 0;
-    Object.assign(this.from, this.now);
+    this.seconds = TUNING.transition[to];
+    this.from.copy(this.sight);
   }
   reset(): void {
     this.started = false;
     this.turned = 1;
-    this.thrust = this.shake = this.kick = 0;
+    this.rate = 0;
+    this.steady = 1;
+    this.shake = this.kick = 0;
     this.look.yaw = this.look.pitch = 0;
   }
   /** The right stick, each -1 to 1: right and pulled back are positive. */
@@ -167,43 +189,29 @@ export class FlightCamera {
   }
 
   /** `target` is the middle of the locked ring in world axes. */
-  update(
-    pose: FlightPose,
-    target: Vector3,
-    thrusting: boolean,
-    dt: number,
-    time: number,
-    shakeSetting: number,
-  ): void {
-    const { camera, values, now, look, right, up, ahead, at } = this;
-    const { wide, unit } = TUNING;
+  update(pose: FlightPose, target: Vector3, dt: number, time: number, shakeSetting: number): void {
+    const { camera, values, sight, top, look, right, up, ahead, at } = this;
+    const { wide, unit, back } = TUNING;
+    const speed = pose.velocity.length();
+    this.pace += (speed - this.pace) * (this.started ? approach(back.rate, dt) : 1);
     this.aim(pose, target, dt);
+    this.followRoof(pose, dt);
     this.swivel(dt);
-    this.thrust += ((thrusting ? 1 : 0) - this.thrust) * approach(TUNING.thrustRate, dt);
     this.kick *= 1 - approach(TUNING.kick.decay, dt);
     this.shake *= 1 - approach(TUNING.shake.decay, dt);
 
-    const yaw = now.yaw + look.yaw;
-    const pitch = clamp(now.pitch + look.pitch, TUNING.steepest);
-    right.set(Math.cos(yaw), 0, Math.sin(yaw));
-    ahead.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+    // The stick looks round the view's own up, and then tilts.
+    ahead.copy(sight).applyAxisAngle(top, -look.yaw);
+    right.crossVectors(ahead, top).normalize();
+    ahead.applyAxisAngle(right, look.pitch);
     up.crossVectors(right, ahead);
 
-    // The camera flies with the speed of a moment ago, so a kick shows the ship moving off.
-    const { seconds, maxX, maxY, back: farther, closer, rate } = TUNING.lag;
-    this.calm.lerp(pose.velocity, approach(rate, dt));
-    at.copy(this.calm)
-      .sub(pose.velocity)
-      .multiplyScalar(seconds * (1 - values.stiffness));
-    const x = clamp(at.dot(right), maxX);
-    const y = clamp(at.dot(up), maxY);
-    const z = Math.min(closer, Math.max(-farther, at.dot(ahead)));
-    const back = values.distance * unit + TUNING.surge * this.thrust + TUNING.kick.back * this.kick;
+    // Bolted to the ship: neither thrust nor a change of speed moves the ship in the picture.
+    const farther = 1 + back.most * (1 - values.stiffness) * Math.min(1, this.pace / back.speed);
     camera.position
       .copy(pose.position)
-      .addScaledVector(right, x)
-      .addScaledVector(up, values.height * unit + y)
-      .addScaledVector(ahead, z - back);
+      .addScaledVector(up, values.height * unit)
+      .addScaledVector(ahead, -values.distance * unit * farther);
     const down = (-values.angle * Math.PI) / 180;
     at.copy(camera.position)
       .addScaledVector(ahead, Math.cos(down))
@@ -218,45 +226,79 @@ export class FlightCamera {
       camera.position.addScaledVector(up, wobble * Math.sin(a * 1.31 + 1.7));
     }
     const upright = (360 / Math.PI) * Math.atan(Math.tan((values.fov * Math.PI) / 360) / (16 / 9));
-    camera.fov = Math.min(wide.max, upright + wide.thrust * this.thrust + this.kick);
+    const fast = Math.min(1, Math.max(0, (this.pace - wide.from) / (wide.to - wide.from)));
+    camera.fov = Math.min(wide.max, upright + wide.speed * fast + this.kick);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
 
-  /** Turns `now` toward the ring or the course of the ship. */
+  /** Turns the sight toward the ring or the course of the ship, and carries the up along. */
   private aim(pose: FlightPose, target: Vector3, dt: number): void {
-    const { now, goal, from, course, at } = this;
-    const { free, swing } = TUNING;
-    if (!this.started) this.calm.copy(pose.velocity);
+    const { sight, top, goal, from, course, way, turn } = this;
+    const { free, swing, soft, through } = TUNING;
     // A slow ship is about to turn round, so the view turns with its nose.
     const speed = pose.velocity.length();
     const share = Math.min(1, Math.max(0, (speed - free.nose) / (free.course - free.nose)));
-    headingOf(pose.nose, this.nose);
-    if (share > 0) headingOf(pose.velocity, goal);
-    const yaw = this.nose.yaw + wrap(goal.yaw - this.nose.yaw) * share;
-    const pitch = this.nose.pitch + (goal.pitch - this.nose.pitch) * share;
-    const k = this.started ? approach(1 / free.seconds, dt) : 1;
-    course.yaw += wrap(yaw - course.yaw) * k;
-    course.pitch += (pitch - course.pitch) * k;
-    if (this.view === 'free') Object.assign(goal, course);
-    else headingOf(at.copy(target).sub(pose.position), goal);
+    way.copy(pose.nose);
+    if (share > 0) toward(way, goal.copy(pose.velocity).normalize(), share, top);
+    toward(course, way, this.started ? approach(1 / free.seconds, dt) : 1, top);
+    goal.copy(course);
+    if (this.view === 'ring') {
+      // Close to a ring its middle is no place to look at: the view goes through it, along the course.
+      way.copy(target).sub(pose.position);
+      const [near, far] = through as [number, number];
+      const atRing = Math.min(1, Math.max(0, (way.length() - near) / (far - near)));
+      if (atRing > 0) toward(goal, way.normalize(), smooth(atRing), top);
+    }
 
     if (!this.started) {
       this.started = true;
-      Object.assign(now, goal);
+      sight.copy(goal);
+      this.lastNose.copy(pose.nose);
+      this.lastRoof.copy(pose.up);
+      // Square to the sight and as near the roof as can be.
+      top.copy(pose.up).addScaledVector(sight, -pose.up.dot(sight));
+      if (top.length() < TUNING.roof.least) top.crossVectors(pose.nose, sight).cross(sight);
+      if (top.length() < 1e-3) top.set(0, 1, 0).addScaledVector(sight, -sight.y);
+      top.normalize();
       return;
     }
+    way.copy(sight);
     if (this.turned < 1) {
-      const { transitionSpeed } = this.values;
-      this.turned = Math.min(1, this.turned + (dt * transitionSpeed) / TUNING.transition);
-      const s = this.turned * this.turned * (3 - 2 * this.turned);
-      now.yaw = from.yaw + wrap(goal.yaw - from.yaw) * s;
-      now.pitch = from.pitch + (goal.pitch - from.pitch) * s;
-      return;
+      this.turned = Math.min(1, this.turned + (dt * this.values.transitionSpeed) / this.seconds);
+      sight.copy(from);
+      toward(sight, goal, smooth(this.turned), top);
+      this.rate = 0;
+    } else {
+      const left = sight.angleTo(goal);
+      this.rate = Math.min(swing, this.rate + soft * dt, Math.sqrt(2 * soft * left));
+      if (left > 1e-6) toward(sight, goal, Math.min(1, (this.rate * dt) / left), top);
     }
-    const most = swing * dt;
-    now.yaw += clamp(wrap(goal.yaw - now.yaw), most);
-    now.pitch += clamp(goal.pitch - now.pitch, most);
+    // What turned the sight turns the up too, so the picture never twists on its own.
+    top.applyQuaternion(turn.setFromUnitVectors(way, sight));
+    top.addScaledVector(sight, -top.dot(sight)).normalize();
+  }
+
+  /** Lets the view's up settle on the ship's roof. */
+  private followRoof(pose: FlightPose, dt: number): void {
+    const { sight, top, lastNose, lastRoof } = this;
+    const { roof, swing } = TUNING;
+    if (dt <= 0) return;
+    const turning = Math.max(pose.nose.angleTo(lastNose), pose.up.angleTo(lastRoof)) / dt;
+    lastNose.copy(pose.nose);
+    lastRoof.copy(pose.up);
+    const isBusy = turning > roof.steady;
+    this.steady +=
+      ((isBusy ? 0 : 1) - this.steady) * approach(isBusy ? roof.busyRate : roof.steadyRate, dt);
+    if (this.roof === 'never') return;
+    flat.copy(pose.up).addScaledVector(sight, -pose.up.dot(sight));
+    if (flat.length() < roof.least) return;
+    flat.normalize();
+    const angle = Math.atan2(axis.crossVectors(top, flat).dot(sight), top.dot(flat));
+    const most = swing * this.steady * dt;
+    const step =
+      this.roof === 'always' ? angle : clamp(angle * approach(roof.settle, dt) * this.steady, most);
+    top.applyAxisAngle(sight, step).normalize();
   }
 
   /** The right stick: sideways looks left and right, back looks behind, forward tilts the view up. */

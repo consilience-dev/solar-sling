@@ -741,6 +741,16 @@ export class Hud {
           ],
           (camera) => this.change({ camera }),
         ),
+        this.choice<Settings['roof']>(
+          'Up follows the roof',
+          this.settings.roof,
+          [
+            ['gently', 'gently'],
+            ['always', 'always'],
+            ['never', 'never'],
+          ],
+          (roof) => this.change({ roof }),
+        ),
         ...forCamera,
         this.tick('The stream rushes by at the edge', this.settings.edgeRush, (edgeRush) =>
           this.change({ edgeRush }),

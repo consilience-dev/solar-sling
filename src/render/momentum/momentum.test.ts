@@ -20,6 +20,7 @@ import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { crossing, firstRing } from './rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
+import { trimGeometry } from './trim';
 
 const IDLE: momentum.FlightInput = {
   ...{ engine: 'rocket', pitch: 0, yaw: 0, roll: 0, dirX: 0, dirY: 0 },
@@ -73,7 +74,7 @@ describe('cameras', () => {
   const run = (chase: FlightCamera, pose: FlightPose, target: Vector3, seconds: number) => {
     for (let i = 0; i < seconds * 60; i++) {
       pose.position.addScaledVector(pose.velocity, 1 / 60);
-      chase.update(pose, target, false, 1 / 60, i / 60, 0);
+      chase.update(pose, target, 1 / 60, i / 60, 0);
     }
   };
   const rolled = (cam: PerspectiveCamera) =>
@@ -107,6 +108,137 @@ describe('cameras', () => {
         expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThan(0.45);
       }
     }
+  });
+
+  it('stay bolted to the ship when it thrusts', () => {
+    const screen = { x: 1280 / 2, y: 720 / 2 };
+    for (const push of [at(0, 0, -120), at(120, 0, 0), at(0, 120, 0)]) {
+      for (const mode of ['free', 'ring'] as const) {
+        const cam = camera();
+        const chase = new FlightCamera(cam);
+        chase.mode = mode;
+        const pose = flying(at(0, 0, -160));
+        const ring = at(0, 0, -9000);
+        const seen = () => {
+          const middle = pose.position.clone().project(cam);
+          const right = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+          const side = pose.position.clone().addScaledVector(right, 2.9).project(cam);
+          return { x: middle.x * screen.x, y: middle.y * screen.y, half: side.x - middle.x };
+        };
+        run(chase, pose, ring, 1);
+        const before = seen();
+        for (let i = 0; i < 60; i++) {
+          // 0.2 s of full thrust, then none.
+          if (i < 12) pose.velocity.addScaledVector(push, 1 / 60);
+          run(chase, pose, ring, 1 / 60);
+          const now = seen();
+          expect(Math.abs(now.half / before.half - 1)).toBeLessThan(0.02);
+          expect(Math.hypot(now.x - before.x, now.y - before.y)).toBeLessThan(4);
+        }
+      }
+    }
+  });
+
+  /** How fast the view turns at most while the ship flies past a ring from `ahead` cu before it, degrees/s. */
+  const fastest = (aside: number, ahead: number, beyond: number): number => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    const pose = flying(at(0, 0, -160));
+    pose.position.set(aside, 0, 700);
+    const ring = at(0, 0, 0);
+    let last: Vector3 | null = null;
+    let most = 0;
+    while (pose.position.z > -beyond) {
+      run(chase, pose, ring, 1 / 60);
+      const now = look(cam);
+      if (last && pose.position.z < ahead) most = Math.max(most, now.angleTo(last) * 60);
+      last = now;
+    }
+    return (most * 180) / Math.PI;
+  };
+
+  it('looks through a ring as the ship flies through it', () => {
+    expect(fastest(0, 100, 0)).toBeLessThan(10);
+    expect(fastest(5, 100, 0)).toBeLessThan(10);
+    expect(fastest(40, 700, 50)).toBeLessThan(60);
+  });
+
+  it('comes back to a ring that was missed, no faster than its limit', () => {
+    expect(fastest(120, 700, 900)).toBeLessThan(125);
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    const pose = flying(at(0, 0, -160));
+    pose.position.set(120, 0, 300);
+    run(chase, pose, at(0, 0, 0), 6);
+    expect(look(cam).z).toBeGreaterThan(0.9);
+  });
+
+  const top = (cam: PerspectiveCamera) => new Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+
+  it('climbs straight up like any other way, without a twist', () => {
+    for (const mode of ['free', 'ring'] as const) {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.mode = mode;
+      const pose = flying(at(0, 0, -200));
+      run(chase, pose, at(0, 0, -900), 0.5);
+      let last = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+      for (let i = 0; i < 180; i++) {
+        // The ship pitches up through the old vertical and on.
+        const a = (i / 180) * 2.4;
+        pose.nose.set(0, Math.sin(a), -Math.cos(a));
+        pose.up.set(0, Math.cos(a), Math.sin(a));
+        pose.velocity.copy(pose.nose).multiplyScalar(200);
+        run(chase, pose, pose.position.clone().addScaledVector(pose.nose, 900), 1 / 60);
+        const right = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+        expect(right.angleTo(last)).toBeLessThan(0.002);
+        last = right;
+      }
+      expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.3);
+    }
+  });
+
+  it('has the roof at the top of the screen once the ship is steady, whichever way it turned round', () => {
+    for (const turned of ['pitch', 'yaw', 'roll'] as const) {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.mode = 'free';
+      const pose = flying(at(0, 0, -200));
+      run(chase, pose, at(0, 0, -900), 0.5);
+      if (turned !== 'roll') {
+        pose.nose.set(0, 0, 1);
+        pose.velocity.set(0, 0, 200);
+      }
+      if (turned !== 'yaw') pose.up.set(0, -1, 0);
+      run(chase, pose, at(0, 0, -900), 4);
+      expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.1);
+      expect(top(cam).dot(pose.up)).toBeGreaterThan(0.95);
+    }
+  });
+
+  it('leaves the sky still while the ship rolls, unless it is bolted to the roof', () => {
+    const turnedSky = (rule: 'gently' | 'always' | 'never', after: number) => {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.mode = 'free';
+      chase.roof = rule;
+      const pose = flying(at(0, 0, -200));
+      run(chase, pose, at(0, 0, -900), 0.5);
+      const before = top(cam);
+      let a = 0;
+      for (let i = 0; i < 30; i++) {
+        // Rocket League's roll: full speed after about a quarter of a second.
+        a += Math.min(5.5, i * 0.4) / 60;
+        pose.up.set(Math.sin(a), Math.cos(a), 0);
+        run(chase, pose, at(0, 0, -900), 1 / 60);
+      }
+      if (after > 0) run(chase, pose, at(0, 0, -900), after);
+      return { sky: (top(cam).angleTo(before) * 180) / Math.PI, roof: top(cam).angleTo(pose.up) };
+    };
+    expect(turnedSky('gently', 0).sky).toBeLessThan(10);
+    expect(turnedSky('gently', 2).roof).toBeLessThan(0.1);
+    expect(turnedSky('always', 0).roof).toBeLessThan(0.12);
+    expect(turnedSky('never', 2).sky).toBeLessThan(0.1);
   });
 
   it('turn to another ring in the time of a transition, without a jump', () => {
@@ -315,6 +447,58 @@ describe('the outline of a hidden ring', () => {
   });
 });
 
+describe('the saucer', () => {
+  /** Whether a paint is red, green, blue or none of them. */
+  const parts = () => {
+    const g = trimGeometry();
+    const [at, paint, glow] = ['position', 'aPaint', 'aGlow'].map((n) => g.getAttribute(n));
+    return Array.from({ length: at!.count }, (_, i) => ({
+      ...{ x: at!.getX(i), y: at!.getY(i), z: at!.getZ(i) },
+      ...{ r: paint!.getX(i), g: paint!.getY(i), b: paint!.getZ(i) },
+      glows: glow!.getX(i) > 0,
+    }));
+  };
+  const middle = (of: ReturnType<typeof parts>, axis: 'x' | 'y' | 'z') =>
+    of.reduce((sum, p) => sum + p[axis], 0) / of.length;
+
+  it('has red light on the left, green on the right, cool light below and behind, warm above', () => {
+    const lit = parts().filter((p) => p.glows);
+    expect(
+      middle(
+        lit.filter((p) => p.r > 0.9 && p.g < 0.2),
+        'x',
+      ),
+    ).toBeLessThan(-0.7);
+    expect(
+      middle(
+        lit.filter((p) => p.g > 0.9 && p.r < 0.2),
+        'x',
+      ),
+    ).toBeGreaterThan(0.7);
+    const cool = lit.filter((p) => p.b > 0.9 && p.r < 0.5);
+    expect(cool.every((p) => p.y < -0.25 || p.z > 1.2)).toBe(true);
+    const warm = lit.filter((p) => p.r > 0.9 && p.g > 0.4 && p.b < 0.3 && p.z > -0.7);
+    expect(warm.length).toBeGreaterThan(0);
+    expect(warm.every((p) => p.y > 0.2)).toBe(true);
+  });
+
+  it('is longer than wide, with the fin as its highest point and a flat belly', () => {
+    const all = parts();
+    const reach = (axis: 'x' | 'y' | 'z') => {
+      const v = all.map((p) => p[axis]);
+      return [Math.min(...v), Math.max(...v)] as const;
+    };
+    const [left, right] = reach('x');
+    const [nose, tail] = reach('z');
+    expect(tail - nose).toBeGreaterThan(1.25 * (right - left));
+    const [low, high] = reach('y');
+    expect(all.filter((p) => p.y === high).every((p) => p.z > 0.9)).toBe(true);
+    // The dome ends at 0.77.
+    expect(high).toBeGreaterThan(0.9);
+    expect(Math.max(...all.filter((p) => p.y < low + 1e-6).map((p) => p.x))).toBeGreaterThan(0.5);
+  });
+});
+
 describe('a free flight', () => {
   const drawn = (gates: momentum.FlightGate[], rocks: momentum.FlightRock[] = [], look = -900) => {
     const calls: string[] = [];
@@ -329,7 +513,7 @@ describe('a free flight', () => {
     );
     const pose = interpolateFlight(s, s, 1, createFlightPose());
     const cam = camera();
-    new FlightCamera(cam).update(pose, new Vector3(0, 0, look), false, DT, 0, 0);
+    new FlightCamera(cam).update(pose, new Vector3(0, 0, look), DT, 0, 0);
     hud.draw(leg, s, pose, cam, 0, firstRing(leg, s));
     return calls;
   };
