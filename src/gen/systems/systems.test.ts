@@ -19,8 +19,11 @@ const still = () => ({ x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
 
 const SEEDS = 300;
-/** Clusters have up to 15 bodies, which takes seconds when other test files share the CPU. */
-const SEEDS_TIMEOUT_MS = 30_000;
+/**
+ * Chains have up to 14 bodies, and some kinds fly test runs through every layout. That takes up to 25 s alone
+ * and twice as long on CI, where other test files share the CPU.
+ */
+const SEEDS_TIMEOUT_MS = 90_000;
 const TIERS = [0, 0.35, 0.7, 1];
 const make = (id: ArchetypeId, seed: number, tier = TIERS[seed % TIERS.length]) =>
   generateSystem(sampleNode(id, seed, tier), SAMPLE_CONTEXT);
