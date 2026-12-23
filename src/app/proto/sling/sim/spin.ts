@@ -1,5 +1,6 @@
 /** Chooses how fast a hold spins, so that the ship is in the window while the promise is full. */
-import { atan2, cos, lerp, sin, TAU, wrapPi } from '@/core/dmath';
+import { DT } from '@/contracts';
+import { atan2, cos, lerp, sin, smoothstep, TAU, wrapPi } from '@/core/dmath';
 import { bodyState } from '@/sim/transit/bodies';
 import { TUNING } from '../tuning';
 import type { ProtoState, SpinPlan } from '../types';
@@ -57,4 +58,29 @@ export function planSpin(
     }
   }
   return best;
+}
+
+/** Turns per second at hold second `time`. */
+export const spinAt = (plan: SpinPlan, time: number): number =>
+  lerp(plan.turns, plan.red, smoothstep(0, plan.climb, time - plan.from));
+
+/** Hold second at which the ship leaves the window for the first time after `lastFrom`. */
+export function lastPass(s: ProtoState): number {
+  const { lastFrom } = TUNING.hold;
+  const { spin, time } = s.hold;
+  let angle = s.tAngle;
+  let was = false;
+  // One turn past `lastFrom` is always enough.
+  const end = Math.max(time, lastFrom) + 1 / Math.min(spin.red, spin.turns) + 1;
+  for (let k = 1; time + k * DT < end; k++) {
+    const now = time + k * DT;
+    angle += s.tDir * spinAt(spin, now) * TAU * DT;
+    if (now < lastFrom) continue;
+    const heading = atan2(-s.tDir * sin(angle), s.tDir * cos(angle));
+    const isIn =
+      Math.abs(wrapPi(heading - aimOf(s, k * DT * TUNING.clock.hold))) <= TUNING.window.half;
+    if (was && !isIn) return now;
+    was = isIn;
+  }
+  return end;
 }

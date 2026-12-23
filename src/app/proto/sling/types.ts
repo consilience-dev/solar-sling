@@ -140,7 +140,7 @@ export interface HoldState {
   stage: HoldStage;
   /** Rapidity the ship leaves with if it lets go now inside the window. Never falls during a hold. */
   promise: number;
-  /** The same for letting go right here. */
+  /** The same for letting go right here: all of it on green and in the window, less elsewhere. */
   pays: number;
   inWindow: boolean;
   /** Middle of the window as an angle around the body, rad from +x. Its half width is TUNING.window.half. */
@@ -149,13 +149,15 @@ export interface HoldState {
   used: boolean;
   /** True from MAX on. */
   full: boolean;
-  /** Real seconds until the line snaps, and from grab to snap. A boost shortens both. */
+  /** Second on this scale at which the line snaps: just after the last pass through the window. */
+  snapAt: number;
+  /** Real seconds until the line snaps, and from grab to snap. A boost changes both. */
   left: number;
   length: number;
   /** Rapidity that boosts have added to the promise. */
   kick: number;
   /**
-   * Green: letting go right now pays in full and carries the ship to this body, whose ring has not paid yet,
+   * Green: letting go right now pays the whole promise, inside the window or not, and carries the ship to this body, whose ring has not paid yet,
    * or through the gate, with nothing in the way. null = not green.
    * `bearing` then points down that way, up to TUNING.green.assist off the tangent.
    */

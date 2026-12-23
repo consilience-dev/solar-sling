@@ -22,7 +22,7 @@ import { TUNING } from '../tuning';
 import type { HitCause, HoldStage, ProtoInput, ProtoState } from '../types';
 import { leadsTo } from './predict';
 import { rockAt } from './rocks';
-import { aimOf, planSpin } from './spin';
+import { aimOf, lastPass, planSpin, spinAt } from './spin';
 import { starsFor } from './state';
 
 /** Rounding left over from counting in steps of DT. */
@@ -106,9 +106,11 @@ function fireBoost(s: ProtoState): void {
     const least = shortest(s, s.tBody);
     dw *= lerp(1, depth, clamp((ring - s.tRadius) / Math.max(ring - least, SLACK), 0, 1));
     s.hold.kick += dw;
+    const { snapAt } = s.hold;
     s.hold.time += skip;
-    s.hold.length -= skip;
     s.hold.spin = planSpin(s, s.turns, s.hold.time, [1, 1]);
+    s.hold.snapAt = lastPass(s) + TUNING.hold.snapAfter;
+    s.hold.length += s.hold.snapAt - snapAt - skip;
   } else {
     const before = s.w;
     setSpeed(s, before + dw);
@@ -185,10 +187,12 @@ function tryGrab(s: ProtoState, hold: boolean): void {
     used,
     full: false,
     kick: 0,
-    length: TUNING.hold.red,
+    length: 0,
     startRadius: d,
     spin: planSpin(s, s.turns, 0, startScale),
   });
+  s.hold.snapAt = lastPass(s) + TUNING.hold.snapAfter;
+  s.hold.length = s.hold.snapAt;
   promise(s);
   s.log.push({ type: 'grab', body, used });
   s.events.push({ type: 'tetherEngage', body, radius: d, wRel: s.tWRel });
@@ -212,16 +216,15 @@ function swing(s: ProtoState): void {
   const h = TUNING.hold;
   const hold = s.hold;
   hold.time += DT;
-  if (hold.time >= h.red - SLACK) {
+  if (hold.time >= hold.snapAt - SLACK) {
     snap(s);
     return;
   }
   const o = s.tBody * BODY_STRIDE;
   const b = cache(s);
   // A line that starts inside the shortest one pays out to it.
-  s.tRadius = lerp(hold.startRadius, shortest(s, s.tBody), hold.time / h.red);
-  const { spin } = hold;
-  s.turns = lerp(spin.turns, spin.red, smoothstep(0, spin.climb, hold.time - spin.from));
+  s.tRadius = lerp(hold.startRadius, shortest(s, s.tBody), Math.min(1, hold.time / h.red));
+  s.turns = spinAt(hold.spin, hold.time);
   const turn = s.turns * TAU * DT;
   s.tAngle = wrapPi(s.tAngle + s.tDir * turn);
   s.tSweep += turn;
@@ -253,10 +256,12 @@ function promise(s: ProtoState): void {
   hold.windowAngle = atan2(-s.tDir * sin(aim), s.tDir * cos(aim));
   const paid = hold.inWindow ? 1 : lerp(1, floor, smoothstep(half, Math.PI, off));
   hold.promise = s.tWIn + gain;
-  hold.leadsTo = null;
-  if (hold.inWindow) findWay(s);
-  hold.left = Math.max(0, TUNING.hold.red - hold.time);
   hold.pays = s.tWIn + gain * paid;
+  // Looking all around is the slow part. Green is checked on every tick, for the start of green every third will do.
+  const look = hold.leadsTo !== null || s.tick % TUNING.green.every === 0;
+  hold.leadsTo = null;
+  if (look) findWay(s);
+  hold.left = Math.max(0, hold.snapAt - hold.time);
   s.windUp = gain;
   // What the painter reads the spin from.
   const beta = (s.turns * TAU * s.tRadius) / (C_SU * s.clock);
@@ -270,9 +275,10 @@ function findWay(s: ProtoState): void {
   for (let i = 0; i <= 2 * tries; i++) {
     const side = i % 2 === 0 ? 1 : -1;
     const bearing = tangent + (side * Math.ceil(i / 2) * assist) / tries;
-    const way = leadsTo(s, s.hold.pays, bearing);
+    const way = leadsTo(s, s.hold.promise, bearing);
     if (way === null) continue;
     s.hold.leadsTo = way;
+    s.hold.pays = s.hold.promise;
     point(s, bearing);
     return;
   }
@@ -291,6 +297,7 @@ function payInFull(s: ProtoState): void {
 }
 
 function letGo(s: ProtoState): void {
+  if (s.hold.leadsTo === null) findWay(s);
   const { time, stage, pays, inWindow, used, full } = s.hold;
   const body = s.tBody;
   const from = s.tWIn;
@@ -306,7 +313,7 @@ function letGo(s: ProtoState): void {
   s.dwGained += dw;
   s.dwEarned += dw;
   s.bestSling = Math.max(s.bestSling, dw);
-  const max = !used && inWindow && full;
+  const max = !used && full && (inWindow || s.hold.leadsTo !== null);
   if (max) s.perfects += 1;
   s.log.push({ type: 'release', body, from, to: s.w, stage, inWindow, max });
   s.events.push({
@@ -338,12 +345,14 @@ function snap(s: ProtoState): void {
 /* ---------- free flight ---------- */
 
 function fly(s: ProtoState, steer: number): void {
-  const { rate, mass, fuel } = TUNING.steer;
-  const turn = clamp(steer, -1, 1);
-  if (turn !== 0 && s.stun === 0 && s.res.fuel > 0) {
-    point(s, s.bearing + ((turn * rate) / (1 + mass * s.w)) * DT * s.clock);
-    s.res.fuel = Math.max(0, s.res.fuel - Math.abs(turn) * fuel * DT * s.clock);
-    if (s.res.fuel === 0) {
+  const { rate, mass, fuel, dry } = TUNING.steer;
+  const wanted = clamp(steer, -1, 1);
+  if (wanted !== 0 && s.stun === 0) {
+    const hasFuel = s.res.fuel > 0;
+    const turn = ((wanted * rate) / (1 + mass * s.w)) * (hasFuel ? 1 : dry) * DT * s.clock;
+    point(s, s.bearing + turn);
+    s.res.fuel = Math.max(0, s.res.fuel - Math.abs(turn) * fuel);
+    if (hasFuel && s.res.fuel === 0) {
       s.log.push({ type: 'fuelEmpty' });
       s.events.push({ type: 'fuelEmpty' });
     }

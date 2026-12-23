@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DT, ShipMode } from '@/contracts';
 import { wrapPi } from '@/core/dmath';
+import { bodyState } from '@/sim/transit/bodies';
+import { slingSystem } from '../systems';
 import { TUNING } from '../tuning';
 import type { ProtoEvent, ProtoInput, ProtoState, ProtoSystem } from '../types';
 import {
@@ -64,10 +66,11 @@ const empty = alone(({ spec, bodies }) => {
 });
 
 describe('the hold', () => {
-  it('goes white, gold, red and snaps at the same real times at every speed', () => {
+  it('goes white, gold and red at the same real times at every speed, and then snaps', () => {
     for (const w of [0.31, 1.5, 3, 4.6]) {
       const s = grabbed(w);
       const t0 = s.tick - 1;
+      const { length } = s.hold;
       const times: Record<string, number> = {};
       while (held(s)) {
         step(s, HOLD);
@@ -76,7 +79,9 @@ describe('the hold', () => {
       expect(times.gold).toBeCloseTo(0.7, 2);
       expect(times.red).toBeCloseTo(1.4, 2);
       expect(times.max).toBeCloseTo(1.8, 2);
-      expect(times.snap).toBeCloseTo(2.4, 2);
+      expect(times.snap).toBeCloseTo(length, 1);
+      expect(length).toBeGreaterThan(2.1);
+      expect(length).toBeLessThan(2.7);
     }
   });
 
@@ -89,7 +94,9 @@ describe('the hold', () => {
       last = s.hold.promise;
       const trial = cloneState(s);
       const [out] = only(play(trial, IDLE, DT), 'release');
-      expect(out!.to).toBeCloseTo(s.hold.pays, 12);
+      // A release may turn out green a moment before it shows. It never pays less than shown.
+      expect(out!.to).toBeGreaterThan(s.hold.pays - 1e-12);
+      expect(out!.to).toBeLessThan(s.hold.promise + 1e-12);
       expect(out!.to).toBeGreaterThanOrEqual(out!.from);
       // The drawn window covers the ship exactly when a release pays in full.
       const off = Math.abs(wrapPi(s.tAngle - s.hold.windowAngle));
@@ -131,12 +138,11 @@ describe('the hold', () => {
     expect(least).toBeCloseTo(0.3, 2);
   });
 
-  it('spins at most 1.25 turns a second, once around in red, with the window open for 0.2 s', () => {
+  it('spins at most 1.25 turns a second, passes the window at MAX for 0.2 s, and snaps right after', () => {
     for (const w of [0.31, 2, 4.9]) {
       const s = grabbed(w);
-      let red = 0;
-      let open = 0;
-      let longest = 0;
+      let both = 0;
+      let after = 0;
       let last = s.tAngle;
       while (held(s)) {
         step(s, HOLD);
@@ -144,12 +150,13 @@ describe('the hold', () => {
         const turn = Math.abs(wrapPi(s.tAngle - last)) / (2 * Math.PI);
         last = s.tAngle;
         expect(turn / DT).toBeLessThan(1.25 + 1e-9);
-        if (s.hold.stage === 'red') red += turn;
-        open = s.hold.inWindow && s.hold.stage === 'red' ? open + DT : 0;
-        longest = Math.max(longest, open);
+        if (s.hold.full && s.hold.inWindow) {
+          both += DT;
+          after = 0;
+        } else after += DT;
       }
-      expect(red).toBeGreaterThanOrEqual(1);
-      expect(longest).toBeGreaterThan(0.2 - 1e-9);
+      expect(both).toBeGreaterThan(0.2 - 1e-9);
+      expect(after).toBeLessThan(0.15);
     }
   });
 
@@ -197,11 +204,12 @@ describe('the hold', () => {
   it('takes a boost into the promise and jumps 0.3 s ahead, toward the snap too', () => {
     const s = grabbed();
     play(s, HOLD, 0.5);
+    const t0 = s.tick - Math.round(s.hold.time / DT);
     const { promise, time } = s.hold;
     const [boost] = only(play(s, { ...HOLD, boost: true }, DT), 'boost');
     expect(boost).toMatchObject({ onLine: true, left: 2 });
-    expect(s.hold.length).toBeCloseTo(2.1, 9);
-    expect(s.hold.left).toBeCloseTo(2.4 - s.hold.time, 9);
+    expect(s.hold.left).toBeCloseTo(s.hold.snapAt - s.hold.time, 9);
+    const { length } = s.hold;
     expect(boost!.dw).toBeGreaterThan(0.05);
     expect(boost!.dw).toBeLessThan(0.075);
     expect(s.hold.time).toBeCloseTo(time + 0.3 + DT, 9);
@@ -209,6 +217,7 @@ describe('the hold', () => {
     expect(s.w).toBeCloseTo(0.31, 12);
     // Held down it fires once. Lost with the rest on a snap.
     play(s, { ...HOLD, boost: true }, 3, (q) => !held(q));
+    expect((s.tick - t0) * DT).toBeCloseTo(length, 1);
     expect(s.res.boost).toBe(2);
     expect(s.w).toBeCloseTo(0.31, 12);
   });
@@ -242,14 +251,16 @@ describe('boost and fuel', () => {
     expect(s.w).toBeCloseTo(0.31 + 0.15, 9);
   });
 
-  it('steering burns fuel and stops without it', () => {
+  it('steering burns fuel, and an empty tank still turns the ship, slowly and free', () => {
     const s = enterSystem(empty, { ...newRun(), fuel: 1 });
     const log = play(s, { ...IDLE, steer: 1 }, 1);
     expect(only(log, 'fuelEmpty')).toHaveLength(1);
     expect(s.bearing).toBeGreaterThan(empty.entry.bearing + 0.1);
-    const { bearing } = s;
+    const { bearing, clock } = s;
     play(s, { ...IDLE, steer: 1 }, 1);
-    expect(s.bearing).toBe(bearing);
+    const { rate, mass, dry } = TUNING.steer;
+    expect(s.bearing - bearing).toBeCloseTo((dry * rate * clock) / (1 + mass * s.w), 1);
+    expect(s.res.fuel).toBe(0);
   });
 
   it('pickups give what the system says, up to what fits', () => {
@@ -264,6 +275,86 @@ describe('boost and fuel', () => {
       });
       const s = enterSystem({ ...system, entry: { offset: 0, bearing: 0 } }, newRun());
       expect(only(play(s, IDLE, 6), 'pickup')).toMatchObject([{ kind, added }]);
+    }
+  });
+});
+
+describe('in the real systems', () => {
+  /** Holds every body once at 30, 60, 90 and 99% of light speed, grabbed from below. */
+  const holds = [slingSystem(0, 0), slingSystem(1, 3), slingSystem(2, 8)].flatMap((system) =>
+    system.bodies.flatMap((extra, body) =>
+      extra === null || extra.value <= 0
+        ? []
+        : [0.31, 0.69, 1.47, 2.65].map((w) => {
+            const open = { ...system, spec: { ...system.spec, hazards: [] } };
+            const s = enterSystem(open, { ...newRun(), w });
+            const { x, y } = bodyState(s.spec, body, 0, { x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
+            const ring = s.spec.bodies[body]!.anchor!.ringRadius;
+            Object.assign(s, { x: x + ring * 0.6, y: y - ring * 0.7, bearing: 0 });
+            step(s, HOLD);
+            expect(s.tBody).toBe(body);
+            return s;
+          }),
+    ),
+  );
+
+  it('MAX meets the window for 0.2 s in every hold, and the snap follows right after', () => {
+    expect(holds.length).toBeGreaterThan(60);
+    for (const start of holds) {
+      const s = cloneState(start);
+      let both = 0;
+      let after = 0;
+      const log = play(s, HOLD, 4, (q) => {
+        if (!held(q)) return true;
+        if (q.hold.full && q.hold.inWindow) {
+          both += DT;
+          after = 0;
+        } else after += DT;
+        return false;
+      });
+      if (only(log, 'hit').length > 0) continue; // another body came in the way
+      expect(both).toBeGreaterThan(0.2 - DT);
+      expect(after).toBeLessThan(0.15);
+    }
+  });
+
+  it('green pays the full promise and leads into that ring or the gate without steering', () => {
+    let tried = 0;
+    for (const start of holds) {
+      const s = cloneState(start);
+      for (let i = 0; i < 400 && held(s); i++) {
+        const { leadsTo, promise } = s.hold;
+        if (leadsTo !== null && i % 40 === 0) {
+          tried++;
+          const trial = cloneState(s);
+          const [out] = only(play(trial, IDLE, DT), 'release');
+          expect(out!.to).toBe(promise);
+          const log = play(trial, IDLE, 12, (q) => {
+            if (typeof leadsTo !== 'number') return false;
+            const b = bodyState(q.spec, leadsTo, q.t, { x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
+            return Math.hypot(q.x - b.x, q.y - b.y) < q.spec.bodies[leadsTo]!.anchor!.ringRadius;
+          });
+          expect(only(log, 'hit')).toEqual([]);
+          if (leadsTo === 'gate') expect(trial.outcome).toBe('exited');
+          else expect(trial.outcome).toBeNull();
+        }
+        step(s, HOLD);
+      }
+    }
+    expect(tried).toBeGreaterThan(100);
+  });
+
+  it('a casual player reaches the third system with fuel left', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      let r = seed;
+      const random = () => {
+        r = (r * 48271) % 2147483647;
+        return r / 2147483647;
+      };
+      let run = newRun();
+      for (let i = 0; i < 2; i++) run = flySystem(slingSystem(i, seed), run, 'casual', random).run;
+      expect(run.system).toBe(2);
+      expect(run.fuel).toBeGreaterThan(10);
     }
   });
 });
@@ -294,10 +385,9 @@ describe('orbs and green', () => {
       for (let hold = 0; hold < 4 && s.outcome === null; hold++) {
         let next: ProtoState | null = null;
         while (held(s)) {
-          const { leadsTo, inWindow, pays, promise } = s.hold;
+          const { leadsTo, pays, promise } = s.hold;
           if (leadsTo !== null) {
             green++;
-            expect(inWindow).toBe(true);
             expect(pays).toBe(promise);
             if (green % 5 === 0) {
               const trial = cloneState(s);
