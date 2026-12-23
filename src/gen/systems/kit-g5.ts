@@ -3,10 +3,10 @@ import type { Rng } from '@/contracts/core-api';
 import type { ResourceKind } from '@/contracts/run';
 import type { BodySpec, HazardSpec, PickupSpec, SpinCoupling } from '@/contracts/system';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
-import { atan2, clamp, lerp, PI, sinh, tan, tanh } from '@/core';
-import { aimBody, circular, type Draft, parEntryW, parTime, TABLES } from './kit';
+import { clamp, lerp, PI, sinh, tan, tanh } from '@/core';
+import { aimAtLane, type Draft, laneTime, parEntryW, TABLES } from './kit';
 import { addPickup, type Loot, lootBudget, sprinklePickups, trailSpots } from './pickups';
-import { orbitBeta, radialExtent } from './rails';
+import { bodyPos, orbitBeta, radialExtent } from './rails';
 import type { Range } from './tables';
 import type { GenParams } from './types';
 
@@ -21,15 +21,9 @@ const TUNING = {
   lineOffset: 0.65,
   /** And without a host: this share of the outer lane's offset. */
   bareLine: 0.9,
-  /** How deep into its ring, from the surface out, a planet lets a ship in the lane pass. */
-  passDepth: 0.45,
-  /** Passing farther out than this share of the ring is too easy to miss. */
-  ringEdge: 0.85,
+  meetSteps: 12,
   /** Rounding allowance when matching an orbit to a lane, su. */
   passSlack: 0.5,
-  /** An orbit serves a lane from this share of the ring inside it up to this multiple of its offset. */
-  laneBelow: 0.4,
-  laneAbove: 1.35,
   /** Softening length of a gravity well in horizon radii: too short to notice outside the horizon. */
   softShare: 0.1,
 };
@@ -68,63 +62,45 @@ export const softening = (horizon: number): number => TUNING.softShare * horizon
 
 /* ---------- orbits ---------- */
 
-/** Two bodies circling their common centre of mass on opposite sides, so with one shared period. */
-export function pairOrbits(
-  separation: number,
-  /** Share of the separation between the centre and the first body: its partner's share of the mass. */
-  share: number,
-  relBeta: number,
-  angle: number,
-  dir: 1 | -1,
-) {
-  return [
-    circular(separation * share, relBeta * share, angle, dir),
-    circular(separation * (1 - share), relBeta * (1 - share), angle + PI, dir),
-  ] as const;
-}
-
-/**
- * Slows the whole system by one factor until `body` moves no faster than `cap`, and gives `partner`
- * the same period again. Call it after sizeToPar, which caps bodies one at a time.
- */
-export function capPair(d: Draft, body: BodySpec, partner: BodySpec, cap: number): void {
-  const orbit = body.orbit!;
-  const shared = Math.max(orbit.period, partner.orbit!.period);
-  orbit.period = shared;
-  partner.orbit!.period = shared;
-  const slow = Math.max(1, orbitBeta(orbit) / cap);
+/** Slows the whole system by one factor until `body` moves no faster than `cap`. Use it after sizeToPar. */
+export function capSpeed(d: Draft, body: BodySpec, cap: number): void {
+  const slow = Math.max(1, orbitBeta(body.orbit!) / cap);
   for (const b of d.bodies) if (b.orbit) b.orbit.period *= slow;
 }
 
 /**
- * Where a body should be, and when, to meet a par ship in the outer lane on the side where bodies fall
- * toward the entry: a head-on pass, inside its anchor ring and clear of its surface. Null when its orbit
- * never comes that close to the lane.
+ * Times a body so that a par ship in one of the outer lanes flies into its ring, on the side facing the
+ * centre, so that the swing turns the ship inward. `lane` is -1 for port, +1 for starboard.
  */
-export function laneMeeting(d: Draft, body: BodySpec): { angle: number; t: number } | null {
+export const meetInLane = (d: Draft, rng: Rng, body: BodySpec, lane: 1 | -1): void =>
+  aimAtLane(d, rng, body, lane * laneOffset(d), lane > 0 ? -1 : 1);
+
+/**
+ * One planet for each outer lane: first the side where bodies fall toward the ship, a head-on swing,
+ * then the side where they run coreward. The planet nearest to the lanes serves the first and is returned.
+ */
+export function meetInLanes(
+  d: Draft,
+  rng: Rng,
+  planets: readonly BodySpec[],
+): BodySpec | undefined {
   const lane = laneOffset(d);
-  const { a } = body.orbit!;
-  const surface = body.radius + SHIP_RADIUS_SU;
-  const pass = surface + TUNING.passDepth * (body.anchor!.ringRadius - surface);
-  // Always between the ship and the centre, so the swing turns the ship inward.
-  const x = Math.min(a, lane - pass);
-  if (lane - x > TUNING.ringEdge * body.anchor!.ringRadius) return null;
-  const y = -Math.sqrt(a * a - x * x);
-  return {
-    angle: atan2(y, -d.dir * x),
-    t: parTime(d.p, Math.sqrt(d.radius * d.radius - lane * lane) + y),
-  };
+  const miss = (b: BodySpec) => Math.abs(b.orbit!.a - lane);
+  const [first, second] = [...planets].sort((a, b) => miss(a) - miss(b));
+  if (first) meetInLane(d, rng, first, d.dir > 0 ? -1 : 1);
+  if (second) meetInLane(d, rng, second, d.dir);
+  return first;
 }
 
-/** Sends one of these bodies to meet a par ship in its lane. False when none can get there. */
-export function meetInLane(d: Draft, bodies: readonly BodySpec[]): boolean {
-  for (const body of bodies) {
-    const meeting = laneMeeting(d, body);
-    if (!meeting) continue;
-    aimBody(body, meeting.angle, meeting.t);
-    return true;
-  }
-  return false;
+/** Seconds until a par ship in an outer lane is level with a body that was timed to meet it there. */
+export function meetingTime(d: Draft, body: BodySpec, lane: 1 | -1): number {
+  const x = lane * laneOffset(d);
+  const at = { x: 0, y: 0 };
+  let t = laneTime(d, x, 0);
+  // The body moves slower than the ship, so this settles quickly.
+  for (let i = 0; i < TUNING.meetSteps; i++)
+    t = laneTime(d, x, bodyPos(d.bodies, body.id, t, at).y);
+  return t;
 }
 
 /**
@@ -139,7 +115,7 @@ export function shiftToLane(d: Draft, orbits: number[], rings: readonly number[]
     const lo = (i > 0 ? orbits[i - 1]! + rings[i - 1]! : o.inner) + o.minGap + ring;
     const hi =
       i + 1 < orbits.length ? orbits[i + 1]! - rings[i + 1]! - o.minGap - ring : o.outer - ring;
-    const wanted = clamp(a, lane - TUNING.laneBelow * ring, lane * TUNING.laneAbove);
+    const wanted = clamp(a, lane + o.reach[0] * ring, lane + o.reach[1] * ring);
     const reached = clamp(wanted, lo, hi);
     if (Math.abs(reached - wanted) > TUNING.passSlack) return;
     if (Math.abs(reached - a) < best.move) best = { i, a: reached, move: Math.abs(reached - a) };
@@ -147,6 +123,8 @@ export function shiftToLane(d: Draft, orbits: number[], rings: readonly number[]
   if (best.i >= 0) orbits[best.i] = best.a;
 }
 interface ShiftOpts {
+  /** Where the orbit should end up: distance outside the lane, in anchor rings. */
+  reach: Range;
   inner: number;
   outer: number;
   minGap: number;

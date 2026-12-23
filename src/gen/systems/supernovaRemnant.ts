@@ -11,9 +11,11 @@
  */
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, HazardSpec, SystemSpec } from '@/contracts/system';
-import { cosh, makeRng, PI, TAU } from '@/core';
+import { C_SU } from '@/contracts/units';
+import { atan2, cosh, hypot, makeRng, PI, sinh, TAU } from '@/core';
 import {
   addBody,
+  aimBody,
   anchorFor,
   circular,
   createDraft,
@@ -34,7 +36,7 @@ import {
 import {
   between,
   corewardLine,
-  meetInLane,
+  laneOffset,
   outwardLine,
   pieces,
   spinCoupling,
@@ -47,7 +49,7 @@ import { orbitBeta } from './rails';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
-  radius: [500, 620] as const,
+  radius: [540, 640] as const,
   coreMass: 1.4,
   pulsarChance: 0.6,
   /** A weak pulsar: short thin beams that guard only the core. */
@@ -78,11 +80,17 @@ const TUNING = {
     tints: ['#c9886a', '#8fb7a8', '#d8a35c', '#a78bb8'] as const,
   },
   planets: [1, 2] as const,
+  /** The first planet orbits at least this share of its ring outside the lanes: the shell shoves ships out. */
+  laneOutside: 0.6,
   planetClasses: ['rocky', 'lava', 'ice'] as const,
   /** Extra free space between orbits, on top of `minGap`. */
-  slack: [0, 26] as const,
+  slack: [0, 14] as const,
   minGap: [10, 5] as const,
   beta1: 0.3,
+  /** Time step for working out where the first shell pushes a ship, s. */
+  pathStep: 0.05,
+  /** Stretched orbits spend most of their time far out and slow. */
+  headroom: 1.3,
   belt: {
     halfWidth: 4,
     /** Clear space between the rocks and the neighbouring rings. */
@@ -104,7 +112,7 @@ const TUNING = {
     knotRadius: 2.5,
     beltAt: 125,
     rocks: 10,
-    planet: { a: 172, angle: 2.9, radius: 3.2 },
+    planet: { a: 254, angle: 2.9, radius: 3.2 },
   },
 };
 
@@ -215,7 +223,7 @@ function addFragments(d: Draft, rng: Rng, core: BodySpec, r: number, count: numb
   const budget = lootBudget(d.p);
   const slot = TAU / count;
   const angVel =
-    (keplerBeta(TUNING.beta1, TABLES.anchor.neutronStar.ringFloor, r) * speedScale(d) * 60) / r;
+    (keplerBeta(TUNING.beta1, TABLES.anchor.neutronStar.ringFloor, r) * speedScale(d) * C_SU) / r;
   const first = rng.range(0, TAU);
   d.hazards.push({
     kind: 'belt',
@@ -256,6 +264,42 @@ function addExitLine(d: Draft, rng: Rng): void {
   topUp(rng, d);
 }
 
+/**
+ * Times a planet for a par ship in an outer lane (-1 port, +1 starboard), like the kit's aimAtLane, but
+ * along the path that the first shell leaves it: the kick moves a ship by more than a ring's width.
+ */
+function meetShoved(d: Draft, rng: Rng, planet: BodySpec, lane: 1 | -1): void {
+  const { a } = planet.orbit!;
+  const inward = -lane * rng.range(...TABLES.aim.offset) * planet.anchor!.ringRadius;
+  const shell = d.hazards.find((h): h is Shell => h.kind === 'shell')!;
+  const x0 = lane * laneOffset(d);
+  const ship = { x: x0, y: TABLES.stage.entryInset - Math.sqrt(d.radius * d.radius - x0 * x0) };
+  const p = { x: 0, y: sinh(parEntryW(d.p)) };
+  const dt = TUNING.pathStep;
+  let hit = false;
+  let best = { miss: Number.POSITIVE_INFINITY, angle: 0, t: 0 };
+  for (let t = 0; hypot(ship.x, ship.y) < d.radius; t += dt) {
+    const r = hypot(ship.x, ship.y);
+    if (!hit && Math.abs(r - shell.speed * (t - shell.t0)) <= shell.thickness / 2) {
+      hit = true;
+      p.x += (shell.kick * ship.x) / r;
+      p.y += (shell.kick * ship.y) / r;
+    }
+    const x = ship.x + inward;
+    const miss = hypot(x, ship.y) - a;
+    if (miss < best.miss) best = { miss, angle: atan2(ship.y, x), t };
+    if (miss <= 0) break;
+    const slow = C_SU / Math.sqrt(1 + p.x * p.x + p.y * p.y);
+    ship.x += p.x * slow * dt;
+    ship.y += p.y * slow * dt;
+  }
+  aimBody(planet, best.angle, best.t);
+}
+
+/** The first shell takes a bite out of every line, so the orbiting bodies have to offer more. */
+const orbiterTarget = (p: GenParams): number =>
+  TUNING.headroom * gainTarget(p) + TUNING.shell.kickGain * p.dwPar;
+
 function generate(rng: Rng, p: GenParams): SystemSpec {
   const { tier } = p.node;
   const t = TUNING;
@@ -290,25 +334,27 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
       edge += 2 * half;
     }
   }
-  const planets = rng.int(...t.planets);
-  for (let i = 0; i < planets; i++) {
+  const planetCount = rng.int(...t.planets);
+  for (let i = 0; i < planetCount; i++) {
     const planet = makePlanet(rng, {
       name: planetName(d.name, i),
       class: rng.pick(t.planetClasses),
     });
     const ring = planet.anchor!.ringRadius;
-    const a = edge + next() + ring;
+    // The first one waits where ships in the outer lanes can catch it.
+    const reach = i === 0 ? laneOffset(d) + t.laneOutside * ring : 0;
+    const a = Math.max(edge + next() + ring, reach);
     if (a + ring > d.radius - TABLES.stage.rimMargin) break;
     const beta = keplerBeta(t.beta1, TABLES.anchor.neutronStar.ringFloor, a);
     addBody(d, planet, -1, circular(a, beta, rng.range(0, TAU), d.dir));
     edge = a + ring;
   }
 
-  sizeToPar(d.bodies, gainTarget(p));
-  meetInLane(
-    d,
-    d.bodies.filter((b) => b.kind === 'planet'),
-  );
+  sizeToPar(d.bodies, orbiterTarget(p));
+  const planets = d.bodies.filter((b) => b.kind === 'planet');
+  planets.forEach((planet, i) => {
+    meetShoved(d, rng, planet, (i === 0 ? -d.dir : d.dir) as 1 | -1);
+  });
   addFragments(d, rng, core, beltAt, rng.int(...t.belt.rocks));
   addExitLine(d, rng);
   return finish(d);
@@ -333,7 +379,8 @@ function fallback(p: GenParams): SystemSpec {
       d.dir,
     ),
   );
-  sizeToPar(d.bodies, gainTarget(p));
+  sizeToPar(d.bodies, orbiterTarget(p));
+  meetShoved(d, makeRng(0), d.bodies.at(-1)!, -1);
   addFragments(d, makeRng(0), core, f.beltAt, f.rocks);
   addExitLine(d, rng);
   return finish(d);

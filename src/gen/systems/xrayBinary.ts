@@ -12,7 +12,9 @@ import { C_SU } from '@/contracts/units';
 import { lerp, makeRng, PI, sin, TAU } from '@/core';
 import {
   addBody,
+  addPair,
   aimBody,
+  aimPair,
   anchorFor,
   circular,
   createDraft,
@@ -33,11 +35,10 @@ import {
 } from './kit';
 import {
   between,
-  capPair,
+  capSpeed,
   corewardLine,
   laneOffset,
-  meetInLane,
-  pairOrbits,
+  meetInLanes,
   parBeta,
   pieces,
   shiftToLane,
@@ -77,6 +78,11 @@ const TUNING = {
   decayRate: 1,
   /** At least one, so that ships in the outer lanes have something to catch. */
   planets: [1, 2] as const,
+  /**
+   * How far outside the outer lanes their planet orbits, in anchor rings. Close to the lane it meets ships
+   * level with the centre, so that a plain quarter turn flies past the horizon instead of into it.
+   */
+  laneReach: [-0.45, 0.05] as const,
   planetClasses: ['ice', 'gasGiant', 'rocky', 'iceGiant'] as const,
   minGap: [14, 6] as const,
   jet: {
@@ -105,7 +111,7 @@ const TUNING = {
     share: 0.66,
     tilt: 0.75,
     length: 170,
-    planet: { a: 214, angle: 2.8, radius: 3 },
+    planet: { a: 256, angle: 2.8, radius: 3 },
   },
 };
 
@@ -210,11 +216,11 @@ const orbiterTarget = (p: GenParams): number => {
 };
 
 /** Turns the pair so that the compact object is at `angle` as a par ship in the centre lane reaches it. */
-function aimPair(d: Draft, compact: BodySpec, donor: BodySpec, angle: number): void {
+function meetCompact(d: Draft, compact: BodySpec, donor: BodySpec, angle: number): void {
   const mirrored = d.dir > 0 ? angle : PI - angle;
   const t = parTime(d.p, d.radius + compact.orbit!.a * sin(angle));
   aimBody(compact, mirrored, t);
-  aimBody(donor, mirrored + PI, t);
+  aimPair(compact, donor);
 }
 
 function addLoot(d: Draft, rng: Rng, compact: BodySpec): void {
@@ -248,11 +254,14 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   const clearShare = (1 + (looseDonor.radius + t.exoticRoom - t.exoticAt) / separation) / 2;
   const [low, high] = t.compactShare;
   const share = rng.range(Math.max(low, clearShare), high);
-  const [a, b] = pairOrbits(separation, share, t.relBeta, 0, d.dir);
-  const compact = addBody(d, looseCompact, -1, a);
-  const donor = addBody(d, looseDonor, -1, b);
+  const [compact, donor] = addPair(d, looseCompact, looseDonor, {
+    separation,
+    massRatio: share / (1 - share),
+    relBeta: t.relBeta,
+    angle: 0,
+  });
 
-  const inner = Math.max(a.a + compactRing, b.a + donorReach);
+  const inner = Math.max(compact.orbit!.a + compactRing, donor.orbit!.a + donorReach);
   const classes = Array.from({ length: rng.int(...t.planets) }, () => rng.pick(t.planetClasses));
   const kinds = classes.map((c) =>
     c.endsWith('Giant') ? ('giantPlanet' as const) : ('planet' as const),
@@ -267,7 +276,7 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
     minGap: between(t.minGap, tier),
   };
   const orbits = placeOrbits(rng, { ...room, count: classes.length, rings });
-  shiftToLane(d, orbits, rings, room);
+  shiftToLane(d, orbits, rings, { ...room, reach: t.laneReach });
   const planets = orbits.map((orbit, i) =>
     addBody(
       d,
@@ -278,9 +287,9 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   );
 
   sizeToPar(d.bodies, orbiterTarget(p));
-  capPair(d, compact, donor, t.compactMaxBeta);
-  aimPair(d, compact, donor, t.meet.angle + rng.range(-t.meet.spread, t.meet.spread));
-  meetInLane(d, planets);
+  capSpeed(d, compact, t.compactMaxBeta);
+  meetCompact(d, compact, donor, t.meet.angle + rng.range(-t.meet.spread, t.meet.spread));
+  meetInLanes(d, rng, planets);
   addJets(d, compact, {
     side: rng.chance(0.5) ? 1 : -1,
     tilt: rng.range(...t.jet.tilt),
@@ -295,9 +304,13 @@ function fallback(p: GenParams): SystemSpec {
   const f = TUNING.fallback;
   const rng = makeRng(p.node.seed);
   const d = createDraft(rng, p, 'xrayBinary', { radius: f.radius, dir: 1 });
-  const [a, b] = pairOrbits(f.separation, f.share, TUNING.relBeta, 0, d.dir);
-  const compact = addBody(d, makeAccretor(d, rng, true, f.size), -1, a);
-  const donor = addBody(d, makeDonor(d, rng, false, f.size), -1, b);
+  const accretor = makeAccretor(d, rng, true, f.size);
+  const [compact, donor] = addPair(d, accretor, makeDonor(d, rng, false, f.size), {
+    separation: f.separation,
+    massRatio: f.share / (1 - f.share),
+    relBeta: TUNING.relBeta,
+    angle: 0,
+  });
   const { planet } = f;
   addBody(
     d,
@@ -306,8 +319,9 @@ function fallback(p: GenParams): SystemSpec {
     circular(planet.a, keplerBeta(TUNING.relBeta, f.separation, planet.a), planet.angle, d.dir),
   );
   sizeToPar(d.bodies, orbiterTarget(p));
-  capPair(d, compact, donor, TUNING.compactMaxBeta);
-  aimPair(d, compact, donor, TUNING.meet.angle);
+  capSpeed(d, compact, TUNING.compactMaxBeta);
+  meetCompact(d, compact, donor, TUNING.meet.angle);
+  meetInLanes(d, makeRng(0), d.bodies.slice(-1));
   addJets(d, compact, {
     side: 1,
     tilt: f.tilt,

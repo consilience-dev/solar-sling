@@ -7,10 +7,12 @@
  */
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, SystemSpec } from '@/contracts/system';
-import { makeRng, PI, TAU } from '@/core';
+import { makeRng, TAU } from '@/core';
 import {
   addBody,
-  aimBody,
+  addPair,
+  aimAtLane,
+  aimPair,
   anchorFor,
   circular,
   createDraft,
@@ -29,13 +31,10 @@ import {
 } from './kit';
 import {
   between,
-  capPair,
   corewardLine,
-  laneMeeting,
   laneOffset,
-  meetInLane,
+  meetInLanes,
   movers,
-  pairOrbits,
   pieces,
   shiftToLane,
   softening,
@@ -57,6 +56,11 @@ const TUNING = {
   companionChance: 0.5,
   /** Planets of a lone hole, which has nothing else that moves, and of a pair. */
   planets: { lone: [1, 2] as const, pair: [0, 2] as const },
+  /**
+   * How far outside the outer lanes their planet orbits, in anchor rings. Close to the lane it meets ships
+   * level with the centre, so that a plain quarter turn flies past the horizon instead of into it.
+   */
+  laneReach: [-0.45, 0.05] as const,
   planetClasses: ['ice', 'rocky', 'gasGiant', 'iceGiant'] as const,
   minGap: [12, 6] as const,
   spread: [0.9, 0.7] as const,
@@ -87,7 +91,7 @@ const TUNING = {
   fallback: {
     radius: 500,
     size: 0.4,
-    orbits: [104, 176] as const,
+    orbits: [104, 218] as const,
     angles: [2.6, -0.5] as const,
     radii: [3, 5.5] as const,
     classes: ['ice', 'gasGiant'] as const,
@@ -186,15 +190,13 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
     const starRing = looseStar.anchor!.ringRadius;
     const nearest = holeRing + starRing + t.star.minRoom;
     separation = rng.range(nearest, Math.max(nearest, edge - starRing));
-    const [a, b] = pairOrbits(
+    const share = rng.range(...t.star.holeShare);
+    [hole, star] = addPair(d, looseHole, looseStar, {
       separation,
-      rng.range(...t.star.holeShare),
-      keplerBeta(t.beta1, holeRing, separation),
-      rng.range(0, TAU),
-      d.dir,
-    );
-    hole = addBody(d, looseHole, -1, a);
-    star = addBody(d, looseStar, -1, b);
+      massRatio: share / (1 - share),
+      relBeta: keplerBeta(t.beta1, holeRing, separation),
+      angle: rng.range(0, TAU),
+    });
   } else {
     hole = addBody(d, looseHole);
   }
@@ -220,7 +222,7 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
   };
   const spread = between(t.spread, tier);
   const orbits = placeOrbits(rng, { ...room, count: radii.length, spread, rings });
-  if (!star) shiftToLane(d, orbits, rings, room);
+  if (!star) shiftToLane(d, orbits, rings, { ...room, reach: t.laneReach });
   const planets = orbits.map((a, i) =>
     addBody(
       d,
@@ -232,14 +234,12 @@ function generate(rng: Rng, p: GenParams): SystemSpec {
 
   sizeToPar(d.bodies, orbiterTarget(p));
   if (star) {
-    capPair(d, star, hole, TABLES.speed.maxBeta);
-    const meeting = laneMeeting(d, star);
-    if (meeting) {
-      aimBody(star, meeting.angle, meeting.t);
-      aimBody(hole, meeting.angle + PI, meeting.t);
-    }
+    // It passes on the far side of the ship: a swing round something this big turns outward, not at the hole.
+    const lane = d.dir > 0 ? -1 : 1;
+    aimAtLane(d, rng, star, lane * laneOffset(d), lane);
+    aimPair(star, hole);
   } else {
-    meetInLane(d, planets);
+    meetInLanes(d, rng, planets);
   }
   addWell(d, hole, rng.range(...t.bend));
   addLoot(d, rng, hole, rng.chance(between(t.snack.riskyChance, tier)));
@@ -260,6 +260,7 @@ function fallback(p: GenParams): SystemSpec {
     );
   });
   sizeToPar(d.bodies, orbiterTarget(p));
+  meetInLanes(d, makeRng(0), d.bodies.slice(-1));
   addWell(d, hole, TUNING.bend[0]);
   addLoot(d, rng, hole, false);
   return finish(d);
