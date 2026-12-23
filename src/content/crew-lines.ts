@@ -34,7 +34,7 @@ export const COMMON_LINES: Record<BarkTrigger, readonly Line[]> = {
   ],
   perfectSling: [
     ['Z', 'Oh, that was beautiful. Did everyone see that?'],
-    ['M', 'Within one percent of optimal. I am almost impressed.'],
+    ['M', 'Very close to optimal. I am almost impressed.'],
     ['B', 'So smooth I did not spill a crumb!'],
     ['Z', 'They should name that orbit after me.'],
     ['M', 'Textbook. I will be adding it to the textbook.'],

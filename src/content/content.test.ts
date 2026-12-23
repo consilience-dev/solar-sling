@@ -212,7 +212,8 @@ describe('names', () => {
   it('names planets', () => {
     expect(planetName('Vesh 4471', 0)).toBe('Vesh 4471 b');
     expect(planetName('Old Ember', 2)).toBe('Old Ember d');
-    expect(planetName(HOME_SYSTEM_NAME, 2)).toBe('Earth');
+    expect(planetName(HOME_SYSTEM_NAME, 0)).toBe('Nibble');
+    expect(planetName(HOME_SYSTEM_NAME, 3)).toBe('Ladle');
     const many = Array.from({ length: 40 }, (_, i) => planetName('Vesh 1', i));
     expect(new Set(many).size).toBe(many.length);
   });

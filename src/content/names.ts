@@ -11,25 +11,17 @@ const TUNING = {
   lettersInUse: 25,
 };
 
-/** The scripted first system, the only one that uses real names. */
-export const HOME_SYSTEM_NAME = 'Sol';
-const HOME_PLANETS = [
-  'Mercury',
-  'Venus',
-  'Earth',
-  'Mars',
-  'Jupiter',
-  'Saturn',
-  'Uranus',
-  'Neptune',
-] as const;
+/** The scripted first system, where the crew comes from. */
+export const HOME_SYSTEM_NAME = 'Ploob';
+/** Its four planets, innermost first (06-galaxy-and-systems §5). The names suit any kind of planet. */
+const HOME_PLANETS = ['Nibble', 'Crumb', 'Dollop', 'Ladle'] as const;
 
 /** Invented surveyors and places. None is a real star name or catalogue prefix. */
 // biome-ignore format: a grid is easier to scan
 export const NAME_ROOTS = [
   'Vesh', 'Kora', 'Tolu', 'Brask', 'Ondry', 'Quill', 'Zemmer', 'Yarrow', 'Obbin', 'Drell',
   'Fennow', 'Garrup', 'Hesk', 'Ilvo', 'Jorrin', 'Kesh', 'Lomma', 'Murr', 'Nubb', 'Orsk',
-  'Pellow', 'Quorn', 'Rasp', 'Skiv', 'Tarn', 'Umber', 'Vorn', 'Wexel', 'Yob', 'Zanth',
+  'Pellow', 'Quern', 'Rasp', 'Skiv', 'Tarn', 'Umber', 'Vorn', 'Wexel', 'Yob', 'Zanth',
   'Bimble', 'Corvo', 'Dunmar', 'Eskle', 'Frob', 'Glim', 'Hoon', 'Jask', 'Plonk', 'Sprool',
 ] as const;
 

@@ -224,7 +224,8 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
     ],
     howItPlays:
       'Time your crossing. Ride the shell outward for a kick, or meet it head-on and lose speed. The fragments are worth collecting.',
-    licence: 'A real shell takes centuries to cross the distance ours covers in seconds.',
+    licence:
+      'A real shell would take days or weeks to sweep through a planetary system. Ours does it in seconds.',
   },
   pulsar: {
     title: 'Pulsar',
