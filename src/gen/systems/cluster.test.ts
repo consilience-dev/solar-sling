@@ -268,7 +268,8 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
         for (const plan of searchPlans(spec, lane, w, {
           grid: 0.25,
           beam: 3,
-          swings: 3,
+          // The certifier's simple player may take five as well.
+          swings: 5,
           enough,
           bestOnly: true,
         })) {

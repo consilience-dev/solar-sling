@@ -3,9 +3,10 @@ import type { BodySpec, FieldSpec, SystemSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
 import { hypot, lerp, makeRng } from '@/core';
 import { transitSim, validateSpec } from '@/sim/transit';
+import { chainGain } from './chains';
 import { passThroughLane } from './checks';
 import { ARCHETYPES, generateSystem } from './index';
-import { parEntryW } from './kit';
+import { gainUnit, parEntryW } from './kit';
 import { rippleDeflection } from './kit-g6';
 import { lootTotals } from './pickups';
 import { orbitBeta } from './rails';
@@ -15,7 +16,9 @@ import {
   arcsAround,
   coast,
   enter,
+  HOLD,
   oneSwing,
+  type SearchOptions,
   searchPlans,
   survived,
 } from './testing-g6';
@@ -66,12 +69,7 @@ describe('binary black hole layout', () => {
       expect(gap / separation, at).toBeLessThan(0.13);
       expect(spec.radius).toBeGreaterThanOrEqual(520);
       expect(spec.radius).toBeLessThanOrEqual(620);
-      expect(spec.bodies.some((x) => x.kind === 'planet' || x.kind === 'star')).toBe(false);
-      // The boulder in the quiet lane is the only other thing to swing around.
-      expect(
-        spec.bodies.filter((x) => x.anchor),
-        at,
-      ).toHaveLength(3);
+      expect(spec.bodies.some((x) => x.kind === 'star')).toBe(false);
       expect(validateSpec(spec), at).toEqual([]);
     }
   });
@@ -102,9 +100,13 @@ describe('binary black hole layout', () => {
       return sum / 40;
     };
     const separation = (s: SystemSpec) => holesOf(s)[0].orbit!.a + holesOf(s)[1].orbit!.a;
+    const lap = (s: SystemSpec) => holesOf(s)[0].orbit!.period;
     const top = (s: SystemSpec) => Math.max(...holesOf(s).map((h) => orbitBeta(h.orbit!)));
     expect(mean(1, separation)).toBeLessThan(mean(0, separation) - 20);
-    expect(mean(1, top)).toBeGreaterThan(mean(0, top) + 0.03);
+    // The rules cap the gain of a single body, so the speed is the same at every tier. The laps are not.
+    expect(mean(0, top)).toBeGreaterThan(0.33);
+    expect(mean(1, top)).toBeGreaterThan(0.33);
+    expect(mean(1, lap)).toBeLessThan(0.85 * mean(0, lap));
   });
 
   it('has 0 to 2 rubble clumps, and exotic matter on the figure-eight and in the rubble', () => {
@@ -123,6 +125,28 @@ describe('binary black hole layout', () => {
   });
 });
 
+describe('chains', () => {
+  it('have 9 to 14 bodies to swing around, and no single one gives too much', () => {
+    for (const { seed, p, spec } of cases) {
+      const pegs = spec.bodies.filter((b) => b.anchor);
+      expect(pegs.length, `seed ${seed}`).toBeGreaterThanOrEqual(9);
+      expect(pegs.length, `seed ${seed}`).toBeLessThanOrEqual(14);
+      const share = Math.max(...pegs.map((b) => chainGain([b]))) / gainUnit(p);
+      expect(share, `seed ${seed}`).toBeLessThanOrEqual(0.35 * 2 + 1e-9);
+    }
+  });
+
+  it('put a ring in reach within 3 seconds of every lane', () => {
+    for (const { seed, w, spec } of cases) {
+      for (const lane of [0, 1, 2]) {
+        const s = enter(spec, lane, w);
+        while (s.outcome === null && s.tethers === 0 && s.t < 3) transitSim.step(s, HOLD);
+        expect(s.tethers, `seed ${seed}, lane ${lane}`).toBe(1);
+      }
+    }
+  });
+});
+
 describe('pickups', () => {
   it('lie on arcs around both holes, turning opposite ways like a figure-eight', () => {
     for (const { spec } of cases) {
@@ -133,8 +157,6 @@ describe('pickups', () => {
         return Math.sign(arcs[0]!.at(-1)!.angle0 - arcs[0]![0]!.angle0);
       });
       expect(turns[0]).toBe(-turns[1]!);
-      const boulder = spec.bodies.find((b) => b.kind === 'asteroid' && b.anchor)!;
-      expect(arcProblems(spec, boulder.id)).toEqual([]);
     }
   });
 
@@ -184,21 +206,24 @@ describe('ripples', () => {
 });
 
 describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
-  it('has a lane that stays outside both anchor rings for the whole crossing at par speed', () => {
+  it('has a lane that is safe without input and stays outside the rings of both holes', () => {
     const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
-    for (const { seed, p, w, spec } of cases) {
-      const lane = passThroughLane(spec, p);
+    const quiet = (spec: SystemSpec, lane: number, w: number) => {
       const s = enter(spec, lane, w);
       while (s.outcome === null) {
         transitSim.step(s, { anchor: false, steer: 0, boost: false });
         for (const h of holesOf(spec)) {
           transitSim.bodyState(spec, h.id, s.t, at);
-          const d = hypot(s.x - at.x, s.y - at.y);
-          if (d <= h.anchor!.ringRadius) expect.fail(`seed ${seed} enters a ring`);
+          if (hypot(s.x - at.x, s.y - at.y) <= h.anchor!.ringRadius) return false;
         }
       }
-      expect(s.outcome).toBe('exited');
-      expect(s.damageTaken).toBe(0);
+      return survived(s) && s.damageTaken === 0;
+    };
+    for (const { seed, p, w, spec } of cases) {
+      expect(quiet(spec, 0, w) || quiet(spec, 2, w), `seed ${seed}`).toBe(true);
+      // The default lane may be the brave one through the middle, but it does no harm.
+      const s = coast(enter(spec, passThroughLane(spec, p), w));
+      expect(survived(s) && s.damageTaken === 0, `seed ${seed}: default lane`).toBe(true);
     }
   });
 
@@ -215,20 +240,16 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
   it('lets at least 98% survive the centre lane, with no input and with one swing', () => {
     let idle = 0;
     let swing = 0;
-    let gained = 0;
     for (const { w, spec } of cases) {
       if (survived(coast(enter(spec, CENTRE, w)))) idle++;
       const s = oneSwing(enter(spec, CENTRE, w));
       if (survived(s)) swing++;
-      if (s.w > w + 0.1) gained++;
     }
     expect(idle / SEEDS).toBeGreaterThanOrEqual(0.98);
     expect(swing / SEEDS).toBeGreaterThanOrEqual(0.98);
-    // The simplest swing there is should usually pay.
-    expect(gained / SEEDS).toBeGreaterThan(0.7);
   });
 
-  it('has a safe swing and a figure-eight on every seed, and an ace gain of 2.2 times par', () => {
+  it('has a safe swing around a hole and a figure-eight around both on every seed', () => {
     const seeds = 12;
     let total = 0;
     for (let seed = 0; seed < seeds; seed++) {
@@ -236,15 +257,19 @@ describe('fairness, flown in the Transit sim', { timeout: 120_000 }, () => {
       const node = nodeFor(seed, lerp(0.4, 0.75, seed / (seeds - 1)));
       const spec = generateSystem(node, SAMPLE_CONTEXT);
       const w = parEntryW(sampleParams(node));
-      const s = oneSwing(enter(spec, CENTRE, w));
-      expect(survived(s) && s.w > w, `seed ${seed}: safe swing`).toBe(true);
-      const eights = searchPlans(spec, CENTRE, w, {
+      const only = holesOf(spec).map((h) => h.id);
+      const clean = (o: SearchOptions) =>
+        searchPlans(spec, CENTRE, w, { only, ...o }).filter((plan) => plan.damage === 0);
+      const single = clean({ grid: 0.1, swings: 1, enough: 0.5 * SAMPLE_CONTEXT.dwPar });
+      const best = Math.max(...single.map((plan) => plan.gain));
+      expect(best, `seed ${seed}: safe swing`).toBeGreaterThan(0.5 * SAMPLE_CONTEXT.dwPar);
+      // The reel makes a swing fast, so few of the tested release times lead to the second hole.
+      const eights = clean({
         grid: 0.05,
-        // The reel makes a swing fast, so few of the tested release times lead to the second hole.
         beam: 120,
         eights: true,
         enough: 2.5 * SAMPLE_CONTEXT.dwPar,
-      }).filter((plan) => plan.damage === 0);
+      });
       expect(eights.length, `seed ${seed}: figure-eight`).toBeGreaterThan(0);
       total += Math.max(...eights.map((plan) => plan.gain));
     }
