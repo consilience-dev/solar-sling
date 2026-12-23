@@ -36,6 +36,7 @@ import { Hulls } from './hulls';
 import { Labels, signFont } from './labels';
 import { LandmarkStar, landmarkOf } from './landmark';
 import { LandmarkBody } from './landmark-body';
+import { LandmarkWorld } from './landmark-world';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { firstRing, isFree, ringAt } from './rings';
@@ -87,6 +88,8 @@ export interface FlightView extends SceneSource {
   setCameraValues(values: Partial<CameraValues>): void;
   /** What the view's up follows, for each camera. */
   setRoofRules(rules: Readonly<Record<CameraMode, UpRule>>): void;
+  /** "A big world becomes down", for the bodies that a course allows it for. On unless it is turned off. */
+  setWorldIsDown(on: boolean): void;
   /** The stream rushing by, far out at its edge. */
   setEdgeRush(on: boolean): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
@@ -125,6 +128,7 @@ export function createFlightView(host: ViewHost): FlightView {
   let others: readonly (GhostShip | null)[] = [];
   let lock: number | null = null;
   let edgeRush = true;
+  let worldIsDown = true;
   // Kept from one flight to the next: their shaders would be compiled again if nothing used them for a moment.
   const labels = new Labels();
   const ghosts = new GhostShips(ctx);
@@ -145,7 +149,9 @@ export function createFlightView(host: ViewHost): FlightView {
     const own = new Marks(ctx);
     const landmark = landmarkOf(leg);
     const star = landmark?.kind === 'star' ? new LandmarkStar(ctx, landmark, leg) : null;
-    const body = landmark && !star ? new LandmarkBody(ctx, landmark, leg.seed) : null;
+    const isWorld = landmark?.kind === 'planet' || landmark?.kind === 'hole';
+    const world = isWorld ? new LandmarkWorld(ctx, landmark, leg.seed) : null;
+    const body = landmark && !star && !world ? new LandmarkBody(ctx, landmark, leg.seed) : null;
     const made = {
       leg,
       spec,
@@ -158,6 +164,7 @@ export function createFlightView(host: ViewHost): FlightView {
       gas: new FlowingGas(ctx, leg, star),
       star,
       body,
+      world,
       hulls: new Hulls(ctx, leg),
       field: new BellyField(ctx),
       dish: new StallDish(ctx),
@@ -188,6 +195,7 @@ export function createFlightView(host: ViewHost): FlightView {
     );
     if (star) scene.add(star.object);
     if (body) scene.add(body.object);
+    if (world) scene.add(world.object);
     return made;
   }
 
@@ -204,6 +212,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.dish.dispose();
     parts.star?.dispose();
     parts.body?.dispose();
+    parts.world?.dispose();
     parts.banks.dispose();
     parts.ship.dispose();
     parts.sparks.dispose();
@@ -275,6 +284,7 @@ export function createFlightView(host: ViewHost): FlightView {
       lock = wanted;
       const ring = ringAt(leg, lock);
       target.set(ring.x, ring.y, -ring.z);
+      chase.floor = (worldIsDown && parts.world?.floorAt(pose.position)) || null;
       chase.update(pose, target, dt, time, ctx.quality.shake);
 
       // The sky bends along the stream that carries everything, not along the ship's own way in it.
@@ -317,6 +327,7 @@ export function createFlightView(host: ViewHost): FlightView {
       gas.update(pose.position, dt);
       star?.update(camera, time, dt);
       parts.body?.update(camera, time, dt);
+      parts.world?.update(camera, time, dt);
       hulls.update(pose.position, curr.fieldPress);
       field.update(pose, curr.fieldPress, dt);
       dish.update(pose, curr.stall);
@@ -329,7 +340,7 @@ export function createFlightView(host: ViewHost): FlightView {
       sparks.end();
       trail.update(pose, curr.thrusting, camera.position, dt);
       ghosts.update(others, pose.position, camera, dt);
-      ship.update(curr, pose, camera, time, dt, star?.lightOn(pose.position));
+      ship.update(curr, pose, camera, time, dt, (star ?? parts.world)?.lightOn(pose.position));
       haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;
       hud.handle(events, curr, dt);
@@ -371,6 +382,9 @@ export function createFlightView(host: ViewHost): FlightView {
     setFreeLooks(looks) {
       chase.freeLooks = looks;
     },
+    setWorldIsDown(on) {
+      worldIsDown = on;
+    },
     setEdgeRush(on) {
       edgeRush = on;
     },
@@ -378,6 +392,7 @@ export function createFlightView(host: ViewHost): FlightView {
     rockAhead: () => parts?.hud.threatened ?? false,
     prepare(frame) {
       for (const layer of parts?.layers ?? []) layer.prepare?.(frame);
+      parts?.world?.prepare(parts.layers, camera);
     },
     resize(aspect) {
       camera.aspect = aspect;

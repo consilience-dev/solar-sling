@@ -77,12 +77,30 @@ const landmark = (kind: 'moon' | 'station' | 'wreck', far: number) => ({
     Object.assign(s, { vx: 0, vy: 0, vz: 160, nose: [0, 0, 1], up: [0, 1, 0], right: [1, 0, 0] });
   },
 });
+/** A huge body in the landmark's place: the ship this high over it and this far before the lowest point, in radii. */
+const heavy = (extra: object, radius: number, over: number, before: number) => {
+  const { x, y, z, rock } = map.landmark;
+  const middle = { x: x + 0.4 * radius, y: y - radius, z: z + radius };
+  const rocks = map.rocks.map((r, i) => (i === rock ? { ...r, ...middle, radius } : r));
+  return {
+    leg: { ...map, rocks, landmark: { ...middle, radius, rock, isDown: true, ...extra } },
+    ...{ seconds: 1.2, camera: 'free' as const },
+    pose: (s: momentum.FlightState) => {
+      const at = { x: middle.x, y: middle.y + over * radius, z: middle.z - before * radius };
+      Object.assign(s, { ...at, vx: 0, vy: 0, vz: 160, nose: [0, 0, 1] });
+      Object.assign(s, { up: [0, 1, 0], right: [1, 0, 0] });
+    },
+  };
+};
 const pilot = () => momentum.carefulPilot();
 
 export default [
   flight('landmark-moon', landmark('moon', 3)),
   flight('landmark-station', landmark('station', 3)),
   flight('landmark-wreck', landmark('wreck', 3)),
+  flight('landmark-planet', heavy({ kind: 'planet', look: 'giant' }, 1500, 1.06, 0.3)),
+  flight('landmark-planet-far', heavy({ kind: 'planet', look: 'ocean' }, 1500, 1.3, 3.2)),
+  flight('landmark-hole', heavy({ kind: 'hole' }, 700, 1.8, 6)),
   flight('landmark-far', landmark('station', 9)),
   flight('glide-map', { seconds: 2.5, leg: makeGlideMap(), pilot: momentum.carefulPilot() }),
   flight('glide-map-hull', { leg: makeGlideMap(), seconds: 8, hands: () => ({}) }),

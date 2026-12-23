@@ -79,12 +79,16 @@ vec3 scenery(vec3 dir, vec3 foot, float keep, vec3 apparent) {
 #ifdef NEAR
   // Light can come from behind the observer. Where it comes from inside the frame the frame has it sharpest, and
   // everything else is in the cube.
-  vec3 from = normalize(mix(relUnaberrate(apparent), dir, keep));
-  vec4 at = uToScreen * vec4(relAberrate(from), 0.0);
+  vec3 from = normalize(mix(apparent, dir, keep));
+  vec4 at = uToScreen * vec4(from, 0.0);
   vec2 rim = abs(at.xy) / max(at.w, 1e-4);
   float framed = at.w <= 0.0 ? 0.0 : 1.0 - smoothstep(FRAME_FADE, 1.0, max(rim.x, rim.y));
   vec3 light = vec3(0.0);
-  if (framed < 1.0) light = relSurface(textureLod(uCube, vec3(-from.x, from.yz), 0.0).rgb, SKY_K, relDoppler(from));
+  if (framed < 1.0) {
+    // The frame shows the sky as the stream bends it. The cube holds it at rest.
+    vec3 rest = relUnaberrate(from);
+    light = relSurface(textureLod(uCube, vec3(-rest.x, rest.yz), 0.0).rgb, SKY_K, relDopplerApparent(from));
+  }
   if (framed > 0.0) light = mix(light, textureLod(uScreen, 0.5 + 0.5 * at.xy / at.w, 0.0).rgb, framed);
   return light;
 #endif
@@ -229,8 +233,13 @@ Traced glance(float b, float u0, vec3 e1, vec3 e2, float crossing, float shipD) 
 void main() {
   vec3 observer = uRelBeta == 0.0 ? cameraPosition : uRelCamPos;
   vec3 apparent = isOrthographic ? uForward : normalize(vApparent - observer);
+#ifdef NEAR
+  vec3 d = apparent;
+  const float shipD = 1.0;
+#else
   vec3 d = relUnaberrate(apparent);
   float shipD = relDopplerApparent(apparent);
+#endif
 
   // The plane of this ray: e1 points at the observer, e2 the way the ray passes the hole.
   vec3 e1, e2;

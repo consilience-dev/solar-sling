@@ -19,7 +19,8 @@ void main() {
   vec3 side = normalize(cross(abs(way.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), way));
   float a = position.x * uAcross;
   vec3 dir = way * cos(a) + (side * cos(position.y) + cross(way, side) * sin(position.y)) * sin(a);
-  vApparent = relWorldPosition(cameraPosition + dir * far);
+  // A large hole belongs to its map and not to the stream, so aberration does not move it.
+  vApparent = cameraPosition + dir * far;
   gl_Position = projectionMatrix * viewMatrix * vec4(vApparent, 1.0);
   return;
 #endif

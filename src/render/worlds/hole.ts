@@ -64,15 +64,13 @@ export class HeavyHole {
       ...{ type: 'blackHole', horizonRadius: radius, spin: TUNING.spin, jets: false, seed },
       disk: { inner: inner * radius, outer: outer * radius, tempK },
     };
-    // The place belongs to the map, not to the stream: it stands where its pull is.
-    const shared = { ...ctx.shared, uRelBeta: { value: 0 }, uRelGamma: { value: 1 } };
     const near = {
       cap: this.cap,
       frame: () => this.behind.texture,
       sky: () => this.restSky,
       orbitSeconds: TUNING.orbitSeconds,
     };
-    this.view = createBlackHoleView({ radius } as BodySpec, visual, { ...ctx, shared }, near);
+    this.view = createBlackHoleView({ radius } as BodySpec, visual, ctx, near);
     this.object = this.view.object;
     this.object.position.copy(position);
     this.object.quaternion.copy(new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), axis));

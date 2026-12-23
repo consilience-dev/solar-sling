@@ -43,8 +43,14 @@ export class GravityUp {
   /** From the galaxy's up to "away", followed past half a turn, so that the side once chosen is kept. */
   private angle: number | null = null;
 
+  reset(): void {
+    this.rate = 0;
+    this.angle = null;
+  }
+
   /** `sight` has already turned, and `up` with it. `away` points from the world's middle to the ship. */
-  update(sight: Vector3, away: Vector3, width: number, dt: number): void {
+  /** Returns the angle that is left to turn, rad. */
+  update(sight: Vector3, away: Vector3, width: number, dt: number): number {
     const { up } = this;
     const share = floorShare(width);
     if (share === 0) this.angle = null;
@@ -67,5 +73,6 @@ export class GravityUp {
     this.rate += (wanted - this.rate) * (1 - Math.exp(-TUNING.soft * dt));
     up.applyAxisAngle(sight, this.rate * dt);
     up.addScaledVector(sight, -up.dot(sight)).normalize();
+    return Math.abs(left);
   }
 }
