@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_BALANCE } from '@/contracts/balance';
 import { ARCHETYPE_IDS, type ArchetypeId, REGION_IDS, type RegionId } from '@/contracts/galaxy';
+import { generateMap } from '../galaxy';
+import { runConfig } from '../galaxy/fixtures';
 import { generateSystem, homeSystem } from './index';
 import { backdropFor, type PlaceKind, type SkyNode, skyPlaceFor } from './sky';
 import { SAMPLE_CONTEXT, sampleNode } from './testing';
@@ -49,10 +52,28 @@ describe('the place of a system', () => {
     expect(shares('sgrA')).toEqual({ nebula: expect.closeTo(1) });
   });
 
+  it('shows every kind in most runs, and rings stay special', () => {
+    const maps = Array.from({ length: 200 }, (_, i) =>
+      generateMap(runConfig(7919 * i + 1), DEFAULT_BALANCE).nodes.map((n) => skyPlaceFor(n).kind),
+    );
+    const all = maps.flat();
+    const share = (kind: PlaceKind) => all.filter((k) => k === kind).length / all.length;
+    expect(share('remnant')).toBeLessThan(0.12);
+    expect(share('nebula')).toBeLessThan(0.45);
+    for (const kind of new Set(all)) {
+      expect(share(kind), kind).toBeGreaterThan(0.03);
+      const runs = maps.filter((m) => m.includes(kind)).length / maps.length;
+      expect(runs, kind).toBeGreaterThan(0.75);
+    }
+    expect(new Set(all).size).toBe(8);
+  });
+
   it('fits the system', () => {
     expect(shares('normaArm', 'supernovaRemnant')).toEqual({ remnant: expect.closeTo(1) });
     expect(shares('localArm', 'cluster')).toEqual({ cluster: expect.closeTo(1) });
-    expect(shares('scutumArm', 'pulsar').remnant).toBeGreaterThan(0.5);
+    const rings = shares('scutumArm', 'pulsar').remnant!;
+    expect(rings).toBeGreaterThan(0.25);
+    expect(rings).toBeLessThan(0.45);
     expect(shares('localArm', 'blueGiant').nebula).toBeGreaterThan(0.7);
   });
 

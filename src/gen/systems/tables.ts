@@ -207,7 +207,7 @@ export const TABLES = {
       localArm: { main: 'indigo', accent: 'teal', alt: 'rose', features: ['galaxyBand'] },
       sagittariusArm: { main: 'crimson', accent: 'rose', alt: 'amber', features: ['dustLane'] },
       scutumArm: { main: 'emerald', accent: 'teal', alt: 'violet', features: ['distantCluster'] },
-      normaArm: { main: 'violet', accent: 'indigo', alt: 'crimson', features: ['remnantWisps'] },
+      normaArm: { main: 'violet', accent: 'indigo', alt: 'crimson', features: ['dustLane'] },
       bulge: { main: 'amber', accent: 'crimson', alt: 'violet', features: ['coreGlow'] },
       cmz: { main: 'rose', accent: 'amber', alt: 'violet', features: ['dustLane', 'coreGlow'] },
       nuclearCluster: { main: 'abyss', accent: 'amber', alt: 'rose', features: ['coreGlow'] },

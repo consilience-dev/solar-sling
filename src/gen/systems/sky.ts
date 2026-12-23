@@ -29,45 +29,32 @@ type Shares = Partial<Record<PlaceKind, number>>;
 const SKY = {
   /** Chance that a nebula shows each of its region's own extras, such as the core's glow. */
   regionExtraChance: 0.55,
-  /** How often each kind shows, by region. Shares, not percentages: they need not add up to 100. */
+  /**
+   * How often each kind shows, by region. Shares, not percentages. Clusters and remnants also come from
+   * systems of that type (below), so their shares here are small.
+   */
   byRegion: {
-    localArm: { nebula: 30, open: 30, cluster: 12, halo: 10, remnant: 6, plane: 7, darkCloud: 5 },
+    localArm: { nebula: 28, open: 28, cluster: 6, halo: 14, remnant: 3, plane: 11, darkCloud: 7 },
     sagittariusArm: {
-      nebula: 38,
-      open: 10,
-      cluster: 12,
-      halo: 4,
-      remnant: 10,
-      plane: 14,
-      darkCloud: 12,
-    },
-    scutumArm: {
       nebula: 36,
-      open: 8,
-      cluster: 12,
-      halo: 3,
-      remnant: 12,
-      plane: 15,
+      open: 14,
+      cluster: 5,
+      halo: 8,
+      remnant: 5,
+      plane: 16,
       darkCloud: 14,
     },
-    normaArm: {
-      nebula: 32,
-      open: 6,
-      cluster: 12,
-      halo: 2,
-      remnant: 14,
-      plane: 18,
-      darkCloud: 16,
-    },
-    bulge: { nebula: 20, cluster: 22, remnant: 8, plane: 10, darkCloud: 10, bulge: 30 },
-    cmz: { nebula: 35, cluster: 10, remnant: 15, darkCloud: 20, bulge: 20 },
-    nuclearCluster: { nebula: 50, cluster: 25, bulge: 25 },
+    scutumArm: { nebula: 34, open: 13, cluster: 5, halo: 8, remnant: 5, plane: 17, darkCloud: 16 },
+    normaArm: { nebula: 32, open: 10, cluster: 5, halo: 6, remnant: 6, plane: 20, darkCloud: 18 },
+    bulge: { nebula: 22, cluster: 10, remnant: 5, plane: 13, darkCloud: 14, bulge: 34 },
+    cmz: { nebula: 34, cluster: 5, remnant: 7, darkCloud: 24, bulge: 28 },
+    nuclearCluster: { nebula: 40, cluster: 10, darkCloud: 12, bulge: 38 },
     sgrA: { nebula: 1 },
   } as Record<RegionId, Shares>,
   /** Systems that say something about where they are: with this chance the kind is one of `kinds`. */
   byArchetype: {
     supernovaRemnant: { chance: 1, kinds: ['remnant'] },
-    pulsar: { chance: 0.5, kinds: ['remnant'] },
+    pulsar: { chance: 0.25, kinds: ['remnant'] },
     cluster: { chance: 1, kinds: ['cluster'] },
     protoDisk: { chance: 0.7, kinds: ['nebula'] },
     blueGiant: { chance: 0.7, kinds: ['nebula'] },
@@ -119,10 +106,9 @@ export function backdropFor(node: SkyNode): BackdropSpec & { kind: PlaceKind } {
   const place = skyPlaceFor(node);
   const rng = makeRng(derive(place.seed, 'density'));
   const depth = TABLES.regionOrder.indexOf(node.region) / (TABLES.regionOrder.length - 1);
-  // Always the same extra would make the nebulae of a region look alike. Shells are a kind of their own now.
-  const features = t.regions[node.region].features.filter(
-    (f) => rng.chance(SKY.regionExtraChance) && f !== 'remnantWisps',
-  );
+  // Always the same extra would make the nebulae of a region look alike. None of them is a shell:
+  // a ring in the sky means that a star blew up here.
+  const features = t.regions[node.region].features.filter(() => rng.chance(SKY.regionExtraChance));
   for (const extra of t.extras)
     if (rng.chance(t.extraChance) && !features.includes(extra)) features.push(extra);
   return {
