@@ -136,7 +136,7 @@ function makeShape(layout: ChartLayout, seed: number) {
     out.arm = (0.5 + 0.5 * wave) ** 1.7 * strong;
     out.dust =
       smooth(0.35, 0.95, Math.cos(spiral * TUNING.arms + 1.15)) *
-      smooth(0.3, 0.85, ridge * 0.6 + cloud * 0.5) *
+      smooth(0.25, 1, ridge * 0.45 + cloud * 0.6) *
       smooth(0.05, 0.2, r);
     out.knots = smooth(0.62, 0.8, ridge * cloud * 1.7) * out.arm;
     out.core = Math.exp(-r * 6) * 0.42 + bar * 0.4;
@@ -191,7 +191,8 @@ export function paintGalaxy(
       const s = shapeAt(((i + 0.5) / w) * width, py);
       const k = indexOf(s.d);
       const fade = 1 - smooth(1.0, T.rim, s.d / disc) * 0.75;
-      const body = (0.1 + 0.95 * s.arm) * smooth(0.2, 0.78, s.cloud + s.streak * 0.22) * fade;
+      const body =
+        (0.06 + 1.05 * s.arm) * smooth(0.12, 0.8, s.cloud * 0.8 + s.streak * 0.34) * fade;
       const mid = smooth(0.02, 0.75, body);
       const bright = smooth(0.42, 1, body) * (0.55 + 0.6 * s.streak);
       const dark = 1 - 0.72 * s.dust;

@@ -14,7 +14,9 @@ const TUNING = {
   nextPixels: 122,
   nextPixelsShare: 0.52,
   /** Each gap further in is this much smaller. */
-  shrink: 0.9,
+  shrink: 0.92,
+  /** The last gap is this much wider, so the innermost systems keep clear of the diner. */
+  dinerRoom: 2.3,
   /** The first gap behind the ship, as a share of the distance to the centre, and how fast the rest shrink. */
   behind: 0.075,
   behindShrink: 0.62,
@@ -60,6 +62,7 @@ export function layoutChart(map: GalaxyMap, layer: number, frame: Frame): ChartL
   const span = Math.max(frame.shipY - frame.coreY, 1);
 
   const later = Array.from({ length: Math.max(last - here - 1, 0) }, (_, i) => T.shrink ** i);
+  if (later.length > 1) later[later.length - 1]! *= T.dinerRoom;
   const laterSum = later.reduce((sum, g) => sum + g, 0);
   const gaps = [later.length ? Math.min(T.nextGap, laterSum * T.nextGapShare) : 1, ...later];
   const least = Math.min(T.nextPixels / span, T.nextPixelsShare);

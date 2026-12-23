@@ -850,6 +850,13 @@
   .map-here .map-here-label {
     display: none;
   }
+  .is-far {
+    --disc: calc(21 * var(--u));
+  }
+  /* No room for ratings between the rows: a tap on the system opens its card instead. */
+  .map-label--small {
+    display: none;
+  }
 }
 
 .ui-root[data-calm] .map-pulse {
