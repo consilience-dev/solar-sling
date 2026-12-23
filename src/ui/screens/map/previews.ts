@@ -70,10 +70,20 @@ const NAMES = [
 ];
 const LOOT: readonly ResourceKind[] = ['fuel', 'snacks', 'scrap', 'exotic', 'boost'];
 
-export function previewGalaxy(seed = 7): GalaxyMap {
+/** A first run: home, one stop, one choice, the Diner. */
+const SHORT: typeof LAYERS = [
+  { region: 'localArm', radiusLy: 26700, kinds: ['sunlike'] },
+  { region: 'scutumArm', radiusLy: 17000, kinds: ['binary'] },
+  { region: 'bulge', radiusLy: 5200, kinds: ['pulsar', 'redGiant'] },
+  { region: 'sgrA', radiusLy: 0, kinds: ['sgrA'] },
+];
+const SHORT_PAR_W = [0.3, 1.2, 2.1, 3.0];
+
+export function previewGalaxy(seed = 7, short = false): GalaxyMap {
+  const rows = short ? SHORT : LAYERS;
   const rng = makeRng(seed);
   const nodes: MapNode[] = [];
-  const layers = LAYERS.map(({ region, radiusLy, kinds }, layer) =>
+  const layers = rows.map(({ region, radiusLy, kinds }, layer) =>
     kinds.map((archetype, i) => {
       const id = nodes.length;
       const slot = kinds.length === 1 ? 0 : (i / (kinds.length - 1)) * 2 - 1;
@@ -85,7 +95,7 @@ export function previewGalaxy(seed = 7): GalaxyMap {
         radiusLy,
         lateral: slot * 0.82 + (kinds.length > 1 ? (rng.float() - 0.5) * 0.24 : 0),
         archetype,
-        tier: layer / (LAYERS.length - 1),
+        tier: layer / (rows.length - 1),
         seed: 1000 + id,
         name:
           archetype === 'sgrA'
@@ -118,14 +128,29 @@ export function previewGalaxy(seed = 7): GalaxyMap {
       }));
     }),
   );
-  return { seed, nodes, edges, layers, parW: PAR_W, tauStarYears: 1090, totalLy: 26700 };
+  return {
+    seed,
+    nodes,
+    edges,
+    layers,
+    parW: short ? SHORT_PAR_W : PAR_W,
+    tauStarYears: 1090,
+    totalLy: 26700,
+  };
 }
 
-type MapState = { layer: number; w: number; snacks: number; heading: number; perks?: string[] };
+interface MapState {
+  layer: number;
+  w: number;
+  snacks: number;
+  heading: number;
+  perks?: string[];
+  short?: boolean;
+}
 
 /** Puts the ship at a layer, having flown through the middle systems of the ones before. */
-function visit(s: UiStore, { layer, w, snacks, heading, perks = [] }: MapState) {
-  const map = previewGalaxy();
+function visit(s: UiStore, { layer, w, snacks, heading, perks = [], short = false }: MapState) {
+  const map = previewGalaxy(short ? 8 : 7, short);
   const { run } = s.data.value;
   if (!run) return;
   const path = [0];
@@ -156,6 +181,20 @@ function visit(s: UiStore, { layer, w, snacks, heading, perks = [] }: MapState) 
 }
 
 export const MAP_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
+  'map-first': (s) => {
+    visit(s, { layer: 0, w: 0.62, snacks: 1, heading: 0, short: true });
+  },
+  'map-choice': (s) => {
+    visit(s, { layer: 1, w: 1.3, snacks: 1, heading: 0, short: true });
+    const { map, run } = s.data.value;
+    if (!map || !run) return;
+    const nodes = map.nodes.map((n): MapNode => {
+      const loot: ResourceKind[] = n.archetype === 'redGiant' ? ['fuel', 'snacks'] : ['exotic'];
+      return { ...n, preview: { ...n.preview, loot } };
+    });
+    const res = { ...run.res, hull: run.stats.maxHull - 2 };
+    s.data.value = { ...s.data.value, map: { ...map, nodes }, run: { ...run, res } };
+  },
   map: (s) => {
     visit(s, { layer: 0, w: 0.62, snacks: 2, heading: 0.12 });
   },

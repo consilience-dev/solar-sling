@@ -103,6 +103,11 @@ export class Stagecraft {
     return new ScreenQuad(name, pictureFrag, uniforms, order);
   }
 
+  /** What it draws over the views, for a rehearsal. */
+  get quads(): readonly Object3D[] {
+    return [this.under.object, this.over.object, this.floor.object];
+  }
+
   get ctx(): RenderContext {
     return this.stage!.host.ctx;
   }
@@ -395,6 +400,7 @@ function innerHost(host: ViewHost, post: PostParams, modeBlend: number): ViewHos
     get aspect() {
       return host.aspect;
     },
+    nextFrame: host.nextFrame,
   };
 }
 

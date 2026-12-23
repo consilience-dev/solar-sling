@@ -7,6 +7,7 @@ import { AutoQuality } from './autoQuality';
 import { createRenderContext } from './context';
 import { createDebugCruiseView, createDebugTransitView } from './debugViews';
 import { GpuTimer } from './gpuTimer';
+import { keepPrograms } from './keepPrograms';
 import { TIERS } from './quality';
 import type { RenderContext } from './types';
 import {
@@ -16,6 +17,7 @@ import {
   type ViewHost,
   viewFactories,
 } from './views';
+import { type Rehearsal, Warmup } from './warmup';
 
 const TUNING = { statsBlend: 0.1, cruiseFrom: 0.5 };
 
@@ -26,13 +28,29 @@ export interface RendererOptions {
   dynamicResolution?: boolean;
   /** Use the built-in debug views even when real ones are registered. */
   debugViews?: boolean;
+  /** Views load a little per rendered frame, so waiting for them needs a running game. Off: all at once. */
+  spreadLoading?: boolean;
 }
 
-export function createRenderer(options: RendererOptions = {}): GameRenderer {
+/** The renderer of the game, with a way to prepare scenes that come later. */
+export interface PreparingRenderer extends GameRenderer {
+  /** Queues a scene whose shaders should be ready early. Before `init` it does nothing. */
+  rehearse(build: (ctx: RenderContext) => Rehearsal): void;
+  /** The same for the system that is loaded but not on screen yet. */
+  rehearseLoadedSystem(): void;
+  /** Does one small part of the queued work. Call it once per frame while a short pause does no harm. False: all done. */
+  prepareAhead(): boolean;
+  /** Forgets the queued work. */
+  stopPreparing(): void;
+}
+
+export function createRenderer(options: RendererOptions = {}): PreparingRenderer {
   return new SceneRenderer(options);
 }
 
-class SceneRenderer implements GameRenderer {
+class SceneRenderer implements PreparingRenderer {
+  private warmup: Warmup | null = null;
+  private dropPrograms: (() => void) | null = null;
   private context: RenderContext | null = null;
   private chain: PostChain | null = null;
   private timer: GpuTimer | null = null;
@@ -46,6 +64,7 @@ class SceneRenderer implements GameRenderer {
   private canvas: HTMLCanvasElement | null = null;
   private css = { width: 1, height: 1, dpr: 1 };
   private modeBlend = 0;
+  private waiting: (() => void)[] = [];
   private lost = false;
   private frameMs = 0;
   private cpuMs = 0;
@@ -69,6 +88,8 @@ class SceneRenderer implements GameRenderer {
     renderer.setPixelRatio(1);
     const context = createRenderContext(renderer, { ...quality });
     this.context = context;
+    this.dropPrograms = keepPrograms(renderer);
+    this.warmup = new Warmup(context);
     this.canvas = canvas;
     this.timer = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
     canvas.addEventListener('webglcontextlost', this.onLost);
@@ -90,6 +111,21 @@ class SceneRenderer implements GameRenderer {
   get cruise(): CruiseSceneView {
     if (!this.cruiseView) throw new Error('GameRenderer.init has not finished');
     return this.cruiseView;
+  }
+
+  rehearse(build: (ctx: RenderContext) => Rehearsal): void {
+    const { context } = this;
+    if (context) this.warmup?.add(() => build(context));
+  }
+  rehearseLoadedSystem(): void {
+    const { scene, camera } = this.transit;
+    this.warmup?.add(() => ({ scene, camera, play() {}, dispose() {} }));
+  }
+  prepareAhead(): boolean {
+    return !this.lost && !!this.warmup?.step();
+  }
+  stopPreparing(): void {
+    this.warmup?.clear();
   }
 
   setQuality(quality: QualitySettings): void {
@@ -123,6 +159,7 @@ class SceneRenderer implements GameRenderer {
   render(frame: FrameInfo): void {
     const { context } = this;
     if (!context || this.lost) return;
+    for (const go of this.waiting.splice(0)) go();
     const start = performance.now();
     // This can replace the chain.
     this.trackTime(frame.dt * 1000);
@@ -159,10 +196,12 @@ class SceneRenderer implements GameRenderer {
     const { context, canvas } = this;
     canvas?.removeEventListener('webglcontextlost', this.onLost);
     canvas?.removeEventListener('webglcontextrestored', this.onRestored);
+    this.warmup?.clear();
     this.transitView?.dispose();
     this.cruiseView?.dispose();
     this.chain?.dispose();
     this.timer?.dispose();
+    this.dropPrograms?.();
     if (context) {
       const { uBlueNoise, uBlackbodyLUT, uSpectrumLUT } = context.shared;
       for (const u of [uBlueNoise, uBlackbodyLUT, uSpectrumLUT]) u.value?.dispose();
@@ -190,6 +229,9 @@ class SceneRenderer implements GameRenderer {
       get aspect() {
         return self.css.width / Math.max(1, self.css.height);
       },
+      nextFrame: this.options.spreadLoading
+        ? () => new Promise((resolve) => this.waiting.push(resolve))
+        : undefined,
     };
   }
 
@@ -247,6 +289,7 @@ class SceneRenderer implements GameRenderer {
 
   private readonly onLost = () => {
     this.lost = true;
+    this.warmup?.clear();
     // Deleting is harmless now, but an error once the restored context no longer owns these objects.
     this.chain?.dispose();
     this.timer?.dispose();

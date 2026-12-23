@@ -1,14 +1,9 @@
-import type {
-  FrameInfo,
-  GameMode,
-  GameRenderer,
-  QualitySettings,
-  RenderStats,
-  TransitSimApi,
-} from '@/contracts';
-import { createRenderer } from '@/render/core';
+import type { FrameInfo, GameMode, QualitySettings, RenderStats, TransitSimApi } from '@/contracts';
+import { createRenderer, type PreparingRenderer } from '@/render/core';
 import { viewFactories } from '@/render/core/views';
+import { rehearseFlight, rehearseSystem } from '@/render/rehearse';
 import { transitions } from '@/render/transitions';
+import { flightLoadedOnce, type Rehearsals, systemLoadedOnce } from './ahead';
 import { type CameraMoves, cameraMoves } from './camera-moves';
 import { COLORS, createDebugCanvas } from './debug/canvas';
 import { createDebugCruiseView } from './debug/cruise-view';
@@ -28,6 +23,7 @@ import.meta.glob(
 export interface Screen {
   readonly views: GameDeps['views'];
   readonly moves: CameraMoves;
+  readonly rehearsals: Rehearsals;
   resize(width: number, height: number, devicePixelRatio: number): void;
   setQuality(quality: QualitySettings): void;
   render(frame: FrameInfo, mode: GameMode): void;
@@ -49,9 +45,9 @@ export async function createScreen(
 ): Promise<Screen> {
   const has = viewFactories();
   const real = { transit: !debug && !!has.transit, cruise: !debug && !!has.cruise };
-  let renderer: GameRenderer | null = null;
+  let renderer: PreparingRenderer | null = null;
   if (real.transit || real.cruise) {
-    renderer = createRenderer();
+    renderer = createRenderer({ spreadLoading: true });
     try {
       await renderer.init(canvas, quality);
     } catch (error) {
@@ -70,11 +66,11 @@ export async function createScreen(
   const views: Screen['views'] = {
     transit:
       renderer && real.transit
-        ? transitWithSpare(renderer.transit, plainTransit, giveUp('transit'))
+        ? systemLoadedOnce(transitWithSpare(renderer.transit, plainTransit, giveUp('transit')))
         : plainTransit(),
     cruise:
       renderer && real.cruise
-        ? cruiseWithSpare(renderer.cruise, plainCruise, giveUp('cruise'))
+        ? flightLoadedOnce(cruiseWithSpare(renderer.cruise, plainCruise, giveUp('cruise')))
         : plainCruise(),
   };
   const usesRenderer = (mode: GameMode): boolean => {
@@ -85,6 +81,19 @@ export async function createScreen(
   return {
     views,
     moves: cameraMoves(transitions, () => renderer !== null && real.transit && real.cruise),
+    rehearsals: {
+      flight(leg) {
+        if (real.cruise) renderer?.rehearse((ctx) => rehearseFlight(leg, ctx));
+      },
+      system(spec) {
+        if (real.transit) renderer?.rehearse((ctx) => rehearseSystem(spec, ctx));
+      },
+      loadedSystem() {
+        if (real.transit) renderer?.rehearseLoadedSystem();
+      },
+      step: () => renderer?.prepareAhead() ?? false,
+      clear: () => renderer?.stopPreparing(),
+    },
     resize(width, height, devicePixelRatio) {
       flat.resize(width, height, devicePixelRatio);
       flat.begin(COLORS.space);

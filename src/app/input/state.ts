@@ -121,11 +121,14 @@ export class InputState {
 
   /** True when a key, button or finger was pressed since the last call. The press is used up. */
   takeSkip(): boolean {
-    const pressed = this.tapped.size > 0 || this.primaryTapped || this.padTapped.size > 0;
-    this.tapped.clear();
-    this.primaryTapped = false;
-    this.clickTapped = false;
-    this.padTapped.clear();
+    const pressed =
+      this.tapped.size > 0 ||
+      this.primaryTapped ||
+      this.secondTapped ||
+      this.secondaryTapped ||
+      this.sideTapped !== 0 ||
+      this.padTapped.size > 0;
+    this.endTick();
     return pressed;
   }
 
