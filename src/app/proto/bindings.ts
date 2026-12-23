@@ -8,9 +8,10 @@ export type PadAction = 'thrust' | 'boost' | 'dodge' | 'rollStick' | 'rollLeft' 
 /** Keys by their place on the keyboard, so that Shift and the layout do not change them. */
 export type KeyBindings = Record<KeyAction, string[]>;
 /** Buttons by their number in the browser's standard layout. */
-export type PadBindings = Record<PadAction, number>;
+export type PadBindings = Record<PadAction, number[]>;
 
-export type Command = 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute';
+/** `go` starts a flight from a card and means nothing during one. */
+export type Command = 'go' | 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute';
 
 /** Keys of the page itself. They stay where they are, so that there is always a way back. */
 export const COMMANDS: Readonly<Record<string, Command>> = {
@@ -27,7 +28,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
 /** The controller's own fixed buttons. */
 export const PAD_COMMANDS: Readonly<Record<number, Command>> = {
   3: 'camera',
-  8: 'engine',
+  8: 'next',
   9: 'again',
 };
 
@@ -50,71 +51,75 @@ export const DEFAULT_KEYS: Readonly<KeyBindings> = {
 };
 
 /**
- * As in Rocket League: A dodge (its jump), B boost, right trigger thrust, and LB held turns the stick into a
- * roll. Rolling left and right on their own sit under the index fingers, so the thumbs stay free.
+ * Two ways to roll that Rocket League players use. In both, right trigger or B held is thrust, since B is the
+ * button a player holds to fly there; the left trigger is the boost kick and A, the jump, is the dodge.
  */
-export const DEFAULT_PAD: Readonly<PadBindings> = {
-  thrust: 7,
-  boost: 1,
-  dodge: 0,
-  rollStick: 4,
-  rollLeft: 6,
-  rollRight: 5,
-};
+export const PAD_PRESETS = {
+  /** Each bumper rolls its own way, and X held rolls with the stick. */
+  bumpers: {
+    thrust: [7, 1],
+    boost: [6],
+    dodge: [0],
+    rollLeft: [4],
+    rollRight: [5],
+    rollStick: [2],
+  },
+  /** LB held rolls with the stick, the other bumper rolls one way. */
+  free: {
+    thrust: [7, 1],
+    boost: [6],
+    dodge: [0],
+    rollLeft: [2],
+    rollRight: [5],
+    rollStick: [4],
+  },
+} as const satisfies Record<string, Readonly<Record<PadAction, readonly number[]>>>;
+export type PadPreset = keyof typeof PAD_PRESETS;
 
-export const KEY_ACTIONS = Object.keys(DEFAULT_KEYS) as KeyAction[];
-export const PAD_ACTIONS = Object.keys(DEFAULT_PAD) as PadAction[];
+export const padPreset = (preset: PadPreset): PadBindings =>
+  copy<PadAction, number>(PAD_PRESETS[preset]);
 
-export const copyKeys = (keys: Readonly<KeyBindings>): KeyBindings => {
-  const out = {} as KeyBindings;
-  for (const action of KEY_ACTIONS) out[action] = [...keys[action]];
+type Bound<A extends string, C> = Record<A, C[]>;
+
+function copy<A extends string, C>(from: Readonly<Record<A, readonly C[]>>): Bound<A, C> {
+  const out = {} as Bound<A, C>;
+  for (const action of Object.keys(from) as A[]) out[action] = [...from[action]];
   return out;
-};
+}
 
-export const canBind = (code: string): boolean =>
-  code !== '' && !(code in COMMANDS) && !UNUSABLE.test(code);
-
-/** Puts `code` in one place of an action. Whoever had it gets the old key, so no action is left without. */
-export function bindKey(
-  keys: Readonly<KeyBindings>,
-  action: KeyAction,
+/** Puts `code` in one place of an action. Whoever had it gets the old one, so no action is left without. */
+function rebind<A extends string, C>(
+  from: Readonly<Bound<A, C>>,
+  action: A,
   slot: number,
-  code: string,
-): KeyBindings {
-  const out = copyKeys(keys);
+  code: C,
+): Bound<A, C> {
+  const out = copy<A, C>(from);
   const old = out[action][slot];
-  if (old === undefined || !canBind(code)) return out;
-  for (const other of KEY_ACTIONS) out[other] = out[other].map((c) => (c === code ? old : c));
+  if (old === undefined) return out;
+  for (const other of Object.keys(out) as A[]) {
+    out[other] = out[other].map((c) => (c === code ? old : c));
+  }
   out[action][slot] = code;
   return out;
 }
 
-export function bindPad(
-  pad: Readonly<PadBindings>,
-  action: PadAction,
-  button: number,
-): PadBindings {
-  const out = { ...pad };
-  if (button in PAD_COMMANDS) return out;
-  for (const other of PAD_ACTIONS) if (out[other] === button) out[other] = pad[action];
-  out[action] = button;
-  return out;
-}
-
-/** What was saved, if it is whole and every key and button has one meaning. Otherwise the defaults. */
-export function cleanKeys(saved: unknown): KeyBindings {
-  const from = (saved ?? {}) as Partial<Record<KeyAction, unknown>>;
-  const out = {} as KeyBindings;
-  const seen = new Set<string>();
-  for (const action of KEY_ACTIONS) {
+/** What was saved, if it is whole and every key or button has one meaning. Otherwise the defaults. */
+function clean<A extends string, C>(
+  saved: unknown,
+  defaults: Readonly<Record<A, readonly C[]>>,
+  isUsable: (code: unknown) => code is C,
+): Bound<A, C> {
+  const from = (saved ?? {}) as Partial<Record<A, unknown>>;
+  const out = copy<A, C>(defaults);
+  const seen = new Set<C>();
+  for (const action of Object.keys(defaults) as A[]) {
     const codes = from[action];
-    if (!Array.isArray(codes) || codes.length !== DEFAULT_KEYS[action].length) {
-      return copyKeys(DEFAULT_KEYS);
+    if (!Array.isArray(codes) || codes.length !== defaults[action].length) {
+      return copy<A, C>(defaults);
     }
     for (const code of codes) {
-      if (typeof code !== 'string' || !canBind(code) || seen.has(code)) {
-        return copyKeys(DEFAULT_KEYS);
-      }
+      if (!isUsable(code) || seen.has(code)) return copy<A, C>(defaults);
       seen.add(code);
     }
     out[action] = [...codes];
@@ -122,18 +127,45 @@ export function cleanKeys(saved: unknown): KeyBindings {
   return out;
 }
 
-export function cleanPad(saved: unknown): PadBindings {
-  const from = (saved ?? {}) as Partial<Record<PadAction, unknown>>;
-  const out = { ...DEFAULT_PAD };
-  const seen = new Set<number>();
-  for (const action of PAD_ACTIONS) {
-    const button = from[action];
-    if (!Number.isInteger(button) || (button as number) < 0) return { ...DEFAULT_PAD };
-    if ((button as number) in PAD_COMMANDS || seen.has(button as number)) return { ...DEFAULT_PAD };
-    seen.add(button as number);
-    out[action] = button as number;
-  }
-  return out;
+export const copyKeys = (keys: Readonly<KeyBindings>): KeyBindings => copy<KeyAction, string>(keys);
+
+export const canBind = (code: string): boolean =>
+  code !== '' && !(code in COMMANDS) && !UNUSABLE.test(code);
+
+export const canBindPad = (button: number): boolean =>
+  Number.isInteger(button) && button >= 0 && !(button in PAD_COMMANDS);
+
+export const bindKey = (
+  keys: Readonly<KeyBindings>,
+  action: KeyAction,
+  slot: number,
+  code: string,
+): KeyBindings => (canBind(code) ? rebind(keys, action, slot, code) : copyKeys(keys));
+
+export const bindPad = (
+  pad: Readonly<PadBindings>,
+  action: PadAction,
+  slot: number,
+  button: number,
+): PadBindings =>
+  canBindPad(button) ? rebind(pad, action, slot, button) : copy<PadAction, number>(pad);
+
+export const cleanKeys = (saved: unknown): KeyBindings =>
+  clean(saved, DEFAULT_KEYS, (c): c is string => typeof c === 'string' && canBind(c));
+
+export const cleanPad = (saved: unknown): PadBindings =>
+  clean<PadAction, number>(
+    saved,
+    PAD_PRESETS.bumpers,
+    (b): b is number => typeof b === 'number' && canBindPad(b),
+  );
+
+/** Which preset these buttons are, or null when the player has changed them. */
+export function presetOf(pad: Readonly<PadBindings>): PadPreset | null {
+  const text = (p: Readonly<Record<PadAction, readonly number[]>>): string =>
+    (Object.keys(PAD_PRESETS.bumpers) as PadAction[]).map((a) => p[a].join()).join('|');
+  const names = Object.keys(PAD_PRESETS) as PadPreset[];
+  return names.find((name) => text(PAD_PRESETS[name]) === text(pad)) ?? null;
 }
 
 const KEY_NAMES: Readonly<Record<string, string>> = {
@@ -160,12 +192,19 @@ const KEY_NAMES: Readonly<Record<string, string>> = {
 export const keyName = (code: string): string =>
   KEY_NAMES[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
 
-const PAD_NAMES = [
-  ...['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'left stick', 'right stick'],
-  ...['pad up', 'pad down', 'pad left', 'pad right'],
-];
+export type PadNames = 'xbox' | 'playstation';
 
-export const padName = (button: number): string => PAD_NAMES[button] ?? `button ${button + 1}`;
+const PAD_NAMES: Readonly<Record<PadNames, readonly string[]>> = {
+  xbox: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'LS click', 'RS click'],
+  playstation: [
+    ...['Cross', 'Circle', 'Square', 'Triangle', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options'],
+    ...['L3', 'R3'],
+  ],
+};
+const PAD_ARROWS = ['pad up', 'pad down', 'pad left', 'pad right'];
+
+export const padName = (button: number, names: PadNames): string =>
+  [...PAD_NAMES[names], ...PAD_ARROWS][button] ?? `button ${button + 1}`;
 
 /** One cap to show for an action: its name and the keys that light it. */
 export interface Cap {
@@ -184,3 +223,9 @@ export function capsOf(codes: readonly string[]): Cap[] {
   }
   return caps;
 }
+
+/** The code of a controller button's cap, beside the codes of keys. */
+export const padCode = (button: number): string => `pad${button}`;
+
+export const padCapsOf = (buttons: readonly number[], names: PadNames): Cap[] =>
+  buttons.map((b) => ({ name: padName(b, names), codes: [padCode(b)] }));
