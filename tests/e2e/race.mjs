@@ -9,18 +9,25 @@ const OUT = 'out/e2e';
 const LONGEST_FLIGHT = 120;
 const BITE = 5;
 
+/** The headline and Fly again, on the card at the end. */
+const RESULT_PARTS = ['.race-result h2', '.race-result .ui-btn--primary'];
+
 const TIMEOUT = 90_000;
 
 /** A card opens at its headline with its main button in sight, however small the window is. */
-async function cardFits(page) {
-  const cut = await page.evaluate(() =>
-    ['.card h1', '.card button.go'].filter((name) => {
-      const { top, bottom } = document.querySelector(name).getBoundingClientRect();
-      const card = document.querySelector('.card').getBoundingClientRect();
-      return top < Math.max(0, card.top) || bottom > Math.min(innerHeight, card.bottom);
-    }),
+async function cardFits(page, card, parts) {
+  const cut = await page.evaluate(
+    ([card, parts]) => {
+      const frame = document.querySelector(card).getBoundingClientRect();
+      return parts.filter((name) => {
+        const { top, bottom, height } = document.querySelector(name).getBoundingClientRect();
+        const isIn = top >= Math.max(0, frame.top) && bottom <= Math.min(innerHeight, frame.bottom);
+        return height === 0 || !isIn;
+      });
+    },
+    [card, parts],
   );
-  assert.deepEqual(cut, [], 'cut off on the card');
+  assert.deepEqual(cut, [], `cut off on ${card}`);
 }
 
 /** The front door: the race opens, a pilot flies the first course to its end, and the result shows. */
@@ -35,7 +42,7 @@ export async function flyRace(browser, url, viewport) {
   assert.equal(await page.locator('a').count(), 0, 'the race links nowhere');
   await page.locator('button.go').waitFor();
   await fontsLoaded(page);
-  await cardFits(page);
+  await cardFits(page, '.card', ['.card h1', '.card button.go']);
   await page.screenshot({ path: join(OUT, `race-${viewport.height}-start.png`) });
   await page.locator('button.go').click();
   const outcome = await page.evaluate(
@@ -52,8 +59,11 @@ export async function flyRace(browser, url, viewport) {
   );
   assert.equal(outcome, 'arrived');
   assert.equal(await page.evaluate(() => window.__proto.brief().cardUp), true, 'no result card');
-  await page.screenshot({ path: join(OUT, `race-${viewport.height}-result.png`) });
-  await cardFits(page);
+  await page.screenshot({
+    path: join(OUT, `race-${viewport.height}-result.png`),
+    animations: 'disabled',
+  });
+  await cardFits(page, '.race-result', RESULT_PARTS);
   await fontsLoaded(page);
   assert.deepEqual(errors, []);
   await page.close();
