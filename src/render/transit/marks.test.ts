@@ -105,4 +105,21 @@ describe('TransitMarks', () => {
     // Out of sight: still inside the picture.
     limit(1.2, 900);
   });
+
+  it('never sends the ship to a moon inside the ring it is holding, nor back where it came from', () => {
+    const moon = fxSunlike.bodies.find((b) => (b.parent ?? 0) > 0)!;
+    const home = moon.parent!;
+    const s = launch(fxSunlike, near(fxSunlike, home, 20, -1.9, 0.6, 1.2));
+    transitSim.step(s, HOLD);
+    expect(s.tBody).toBe(home);
+    const f = new StageFrame(fxSunlike);
+    f.update(s, s, 1);
+    const away = f.distanceTo(moon.id);
+    expect(away).toBeGreaterThan(0);
+    expect(f.next).not.toBe(moon.id);
+    const free = launch(fxSunlike, near(fxSunlike, 3, 60, 0, 0.9, Math.PI / 2));
+    const g = new StageFrame(fxSunlike);
+    g.update(free, free, 1);
+    expect(g.next).not.toBe(3);
+  });
 });

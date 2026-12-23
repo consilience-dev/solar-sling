@@ -75,7 +75,8 @@ const TUNING = {
     drop: 0.55,
     dial: 7,
     /** Room the dial and digits need on either side, in digit heights. */
-    span: 2.3,
+    span: 2.55,
+    dialAt: 2.1,
     /** Fully wound, the number turns white-gold and beats. */
     beat: 0.1,
     beatRate: 11,
@@ -411,7 +412,7 @@ export class TransitMarks {
       out.y += dy * push * high;
     }
     // Kept inside the picture: on a phone the arrow can point off the edge.
-    const roomX = f.view.halfWidth - f.px(TUNING.arrow.number * 1.6);
+    const roomX = f.view.halfWidth - f.px(TUNING.arrow.number * 1.85);
     const roomY = f.view.halfHeight - f.px(TUNING.arrow.number * 2);
     out.x = clamp(out.x, f.view.x - roomX, f.view.x + roomX);
     out.y = clamp(out.y, f.view.y - roomY, f.view.y + roomY);
@@ -892,7 +893,7 @@ export class TransitMarks {
     // The dial and the digits stay inside the picture together.
     const room = f.view.halfWidth - T.span * height;
     const x = clamp(near + f.px(T.dial), f.view.x - room, f.view.x + room);
-    this.rings.ring(RingKind.Line, x - 1.85 * height, y, dial, dial, {
+    this.rings.ring(RingKind.Line, x - T.dialAt * height, y, dial, dial, {
       color,
       alpha: 1,
       width: this.width(2.4, f),

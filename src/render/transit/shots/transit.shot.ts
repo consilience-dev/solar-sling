@@ -8,6 +8,7 @@ import { LAYERS, skySubject, viewWindow } from '../backdrop/compose';
 import type { PlaceKind } from '../backdrop/place-types';
 import { createTransitView } from '../index';
 import {
+  bodyAt,
   COAST,
   type Extras,
   flyUntil,
@@ -132,6 +133,14 @@ const overSubject = (kind: PlaceKind, seed: number, name: string = kind): ShotDe
     return render(s, spec, flight, { over: skySubject(kind, seed)! });
   });
 
+/** A dock with a speed limit, as in the finale. */
+const dinerSpec: SystemSpec = { ...fxDock, dock: { ...fxDock.dock!, maxRelBeta: 0.25 } };
+/** The way from planet 3 to planet 1. */
+const onward = {
+  x: bodyAt(fxSunlike, 1).x - bodyAt(fxSunlike, 3).x,
+  y: bodyAt(fxSunlike, 1).y - bodyAt(fxSunlike, 3).y,
+};
+
 const shots: ShotDef[] = [
   overSubject('cluster', 977, 'young-cluster'),
   overSubject('cluster', 55862, 'old-cluster'),
@@ -233,6 +242,29 @@ const shots: ShotDef[] = [
         (now) => now.tRadius < 7.51 && now.tSweep > 0.97 * now.stats.maxTetherAngle,
       ),
       { state: { dwEarned: 0.2 } },
+    ),
+  ),
+  // The ring just left is grey, the next one gold, and both are in the picture with the ship between them.
+  shot('chain', (s) =>
+    render(
+      s,
+      fxSunlike,
+      film(fxSunlike, near(fxSunlike, 3, 34, 1.2, 1, Math.atan2(onward.x, onward.y)), false),
+      { state: { bodyBest: fxSunlike.bodies.map((b) => (b.id === 3 ? 0.6 : 0)), dwEarned: 0.2 } },
+    ),
+  ),
+  shot('diner', (s) =>
+    render(
+      s,
+      dinerSpec,
+      film(dinerSpec, near(dinerSpec, dinerSpec.dock!.body, 60, -1.2, 0.9, -0.5), false),
+    ),
+  ),
+  shot('diner-pointer', (s) =>
+    render(
+      s,
+      dinerSpec,
+      film(dinerSpec, near(dinerSpec, dinerSpec.dock!.body, 200, 0.4, 1.1, 1.4), false),
     ),
   ),
   shot('spin-star', (s) =>

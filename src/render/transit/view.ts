@@ -140,9 +140,8 @@ export function createTransitView(host: ViewHost): TransitSceneView {
     ring: 0,
     id: 0,
     beta: 0,
-    next: null,
   };
-  const follow: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0, tether: null };
+  const follow: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0, next: null, tether: null };
   const bodyFrame = {
     time: 0,
     dt: 0,
@@ -174,6 +173,13 @@ export function createTransitView(host: ViewHost): TransitSceneView {
     follow.vx = f.heading.x * f.beta;
     follow.vy = f.heading.y * f.beta;
     follow.tether = null;
+    const goal = f.spec.bodies[f.next];
+    follow.next = goal ? nextRing : null;
+    if (goal) {
+      nextRing.x = f.bodies[f.next]!.x;
+      nextRing.y = f.bodies[f.next]!.y;
+      nextRing.ring = f.ringRadius(goal, curr);
+    }
     const body = f.spec.bodies[curr.tBody];
     if (f.tethered && body) {
       const at = f.bodies[body.id]!;
@@ -184,13 +190,6 @@ export function createTransitView(host: ViewHost): TransitSceneView {
       held.ring = f.ringRadius(body, curr);
       held.id = body.id;
       held.beta = Math.tanh(curr.tWIn);
-      const goal = f.spec.bodies[f.next];
-      held.next = goal ? nextRing : null;
-      if (goal) {
-        nextRing.x = f.bodies[f.next]!.x;
-        nextRing.y = f.bodies[f.next]!.y;
-        nextRing.ring = f.ringRadius(goal, curr);
-      }
       follow.tether = held;
     }
     rig.update(follow, info.dt, info.time, ctx.quality.shake, simDt);
