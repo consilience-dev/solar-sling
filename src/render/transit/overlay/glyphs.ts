@@ -65,19 +65,31 @@ export class GlyphBatch extends MarkBatch {
     this.writeColor(at + 8, color, alpha, gain);
   }
 
+  /** One character centred at (x, y) and turned by `turn`. */
+  digit(
+    ch: string,
+    x: number,
+    y: number,
+    height: number,
+    turn: number,
+    color: Color,
+    alpha: number,
+  ) {
+    const index = GLYPHS.indexOf(ch);
+    const half = height / 2;
+    if (index < 0) return;
+    this.glyph(Glyph.Digit, x, y, half * TUNING.digitAspect, half, turn, color, alpha, index);
+  }
+
   /** Centred, upright text. `height` in su. */
   text(value: string, x: number, y: number, height: number, color: Color, alpha: number): void {
-    const half = height / 2;
     const advance = (ch: string) => height * (ch === '.' ? TUNING.dotAdvance : TUNING.digitAdvance);
     let left = x;
     for (const ch of value) left -= advance(ch) / 2;
     for (const ch of value) {
       const step = advance(ch);
       const at = left + step / 2;
-      const index = GLYPHS.indexOf(ch);
-      if (index >= 0) {
-        this.glyph(Glyph.Digit, at, y, half * TUNING.digitAspect, half, 0, color, alpha, index);
-      }
+      this.digit(ch, at, y, height, 0, color, alpha);
       left += step;
     }
   }

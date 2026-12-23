@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SystemSpec, TransitEntry } from '@/contracts';
 import { C_SU, TICK_HZ } from '@/contracts';
-import { log, TAU } from '@/core/dmath';
+import { TAU } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { TRANSIT_FIXTURES, transitSim } from '@/sim/transit';
 import type { SimState } from '@/sim/transit/state';
@@ -87,12 +87,8 @@ describe('ace plans', () => {
     const plan = findAce(bare, ENTRY, STATS, BALANCE)!;
     expect(plan.slings).toEqual([]);
     expect(plan.earned).toBe(0);
-    // A star at rest has no motion to steal, so reeling in is all it can give.
-    const { ringRadius, minRadius } = lone.bodies[0]!.anchor!;
-    const { windK } = BALANCE.transit;
-    const wound = findAce(lone, ENTRY, STATS, BALANCE)!.earned;
-    expect(wound).toBeGreaterThan(0);
-    expect(wound).toBeLessThanOrEqual(windK * log(ringRadius / minRadius) + 1e-9);
+    // A star at rest has no motion to steal, and winding up around it gives nothing either.
+    expect(findAce(lone, ENTRY, STATS, BALANCE)!.earned).toBeCloseTo(0, 9);
   });
 
   it('dock at the outpost', () => {
@@ -193,7 +189,7 @@ describe('against brute force on a star and one planet', () => {
 
 describe('simple plans', () => {
   it('keep to a few swings and a little fuel, and never promise more than exact timing gives', () => {
-    for (const name of ['fxSunlike', 'fxBinary', 'fxBelt'] as const) {
+    for (const name of ['fxSunlike', 'fxBinary', 'fxFlare'] as const) {
       const found = findSimple(spec(name), ENTRY, STATS, BALANCE, BALANCE.par.simpleJitterMs)!;
       expect(found.plan.slings.length).toBeLessThanOrEqual(BALANCE.par.simpleMaxSwings);
       expect(found.worstDw).toBeLessThanOrEqual(found.plan.earned + 1e-9);
@@ -238,7 +234,7 @@ describe('simple plans', () => {
     const rng = makeRng(77);
     let flights = 0;
     let short = 0;
-    for (const name of ['fxSunlike', 'fxBinary', 'fxBelt', 'fxEccentric'] as const) {
+    for (const name of ['fxSunlike', 'fxBinary', 'fxFlare', 'fxEccentric'] as const) {
       const solver = new SystemSolver(spec(name), STATS, BALANCE);
       expect(solver.simple(ENTRY, par.simpleJitterMs)!.worstDw, name).toBeGreaterThanOrEqual(gain);
       const fly = shakyPilot(solver, ENTRY, gain);

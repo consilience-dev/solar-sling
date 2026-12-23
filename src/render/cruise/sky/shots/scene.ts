@@ -107,6 +107,28 @@ export function drawPanels(shot: ShotContext, panels: readonly Panel[]): void {
   ui.append(sheet);
 }
 
+/** Mean display brightness, 0..1, of the brightest square of `block` pixels on the canvas. */
+export function brightestBlock({ renderer }: ShotContext, block: number): number {
+  const gl = renderer.getContext();
+  const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
+  const pixels = new Uint8Array(width * height * 4);
+  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  let worst = 0;
+  for (let y0 = 0; y0 + block <= height; y0 += block) {
+    for (let x0 = 0; x0 + block <= width; x0 += block) {
+      let sum = 0;
+      for (let y = y0; y < y0 + block; y++) {
+        for (let x = x0; x < x0 + block; x++) {
+          const i = (y * width + x) * 4;
+          sum += 0.2126 * pixels[i]! + 0.7152 * pixels[i + 1]! + 0.0722 * pixels[i + 2]!;
+        }
+      }
+      worst = Math.max(worst, sum / (255 * block * block));
+    }
+  }
+  return worst;
+}
+
 export function makeSky(
   shot: ShotContext,
   leg: CruiseBackdrop,

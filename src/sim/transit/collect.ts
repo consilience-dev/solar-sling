@@ -4,6 +4,7 @@ import { DT, SHIP_RADIUS_SU, ShipMode, TICK_HZ } from '@/contracts';
 import { cos, hypot, sin, tanh } from '@/core/dmath';
 import { betaOfP, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, VX, VY, X, Y } from './bodies';
+import { tetherSpin } from './motion';
 import type { SimState } from './state';
 
 const TUNING = {
@@ -45,6 +46,15 @@ function gain(s: SimState, kind: ResourceKind, amount: number): number {
   return added;
 }
 
+/** Extends the pickup chain by one and returns what fuel or scrap is multiplied by. */
+function extendCombo(s: SimState): number {
+  const tune = s.balance.transit;
+  s.combo += 1;
+  s.comboTimer = tune.comboWindow;
+  s._bestCombo = Math.max(s._bestCombo, s.combo);
+  return Math.min(tune.comboMax, 1 + tune.comboStep * (s.combo - 1));
+}
+
 export function collectPickups(s: SimState): void {
   const pickups = s.spec.pickups;
   const reach = s.stats.pickupRadius + SHIP_RADIUS_SU;
@@ -67,13 +77,26 @@ export function collectPickups(s: SimState): void {
     if ((dx - px) * (dx - px) + (dy - py) * (dy - py) > reach * reach) continue;
     s.pickupTaken[i] = 1;
     s.pickupCount += 1;
-    const amount = gain(s, p.kind, p.amount);
-    s.events.push({ type: 'pickup', kind: p.kind, amount, id: p.id, x: bx + px, y: by + py, z: 0 });
+    const bonus = extendCombo(s);
+    const pays = p.kind === 'fuel' || p.kind === 'scrap';
+    const amount = gain(s, p.kind, pays ? p.amount * bonus : p.amount);
+    s.events.push({
+      type: 'pickup',
+      kind: p.kind,
+      amount,
+      id: p.id,
+      x: bx + px,
+      y: by + py,
+      z: 0,
+      combo: s.combo,
+    });
   }
 }
 
 export function scoop(s: SimState): void {
   const specs = s.spec.bodies;
+  const tethered = s.mode === ShipMode.Tethered;
+  const spinMul = tethered ? 1 + tetherSpin(s) / s.balance.transit.scoopSpinRef : 1;
   for (let i = 0; i < specs.length; i++) {
     const band = specs[i]!.scoop;
     if (band === null) continue;
@@ -83,7 +106,7 @@ export function scoop(s: SimState): void {
     const sq = dx * dx + dy * dy;
     const inside = sq >= band.inner * band.inner && sq <= band.outer * band.outer;
     if (inside) {
-      const amount = band.rate * s.stats.scoopRateMul * DT;
+      const amount = band.rate * s.stats.scoopRateMul * spinMul * DT;
       s._scoopGain[i] = s._scoopGain[i]! + gain(s, band.resource, amount);
       s._scoopTicks[i] = s._scoopTicks[i]! + 1;
       if (s._scoopTicks[i]! < TUNING.scoopWindowTicks) continue;
