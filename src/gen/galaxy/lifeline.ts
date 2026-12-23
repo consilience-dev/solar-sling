@@ -14,7 +14,10 @@ const TUNING = {
 export interface LifelineResult {
   /** True when a map node was altered by this call. */
   changed: boolean;
-  /** The lifeline this ship needs, also when it was already on the map. Null when none is needed or possible. */
+  /**
+   * The lifeline this ship still needs. Null when none is needed or possible, and also once a boost
+   * already on the map has restored the margin. `MapNode.lifeline` is the flag to draw from.
+   */
   nodeId: number | null;
   kind: 'boost' | 'rations' | null;
   /** Rations the kiosk hands out on docking. Set it for that node, do not add it up. 0 for a boost lifeline. */
@@ -89,23 +92,23 @@ export function applyLifeline(
     while (onArrival + rationPlan.rations < run.stats.maxSnacks && !enough(rationPlan.margin)) {
       rationPlan.rations += TUNING.rationStep;
       const stocked = Math.min(run.stats.maxSnacks, onArrival + rationPlan.rations);
-      rationPlan.margin = marginVia(target, stocked, withGain(0));
+      // A kiosk may hold no pickups, so its sizing must not count on the income of an ordinary system.
+      const ahead = { w: leaving.w, res: { snacks: stocked - balance.par.parSnackIncome } };
+      const gainOf = withGain(0);
+      const later = aceMargin({ ...ahead, stats: run.stats }, map, target.id, gainOf, balance);
+      rationPlan.margin = Math.min(stocked, later.margin);
     }
   }
 
-  // When neither lasts the whole trip, a later lifeline can still help, so what counts is getting past
-  // the target's own leg. A boost that manages that is better, because the speed stays.
-  const levelAfterTarget = (snacks: number, gain: number): number => {
-    const next = flyStage({ w: leaving.w, snacks }, gain, run.stats, balance);
-    const legLy = outEdges(map, target.id)[0]!.legLy;
-    return next.snacks - legRations(legLy, next.w, map.tauStarYears, run.stats.hungerMul);
-  };
+  // When neither lasts the whole trip, a later lifeline can still help, so the boost only has to get
+  // past the target's own leg. If it cannot, the run logic would close that route (07-economy §6). A
+  // kiosk stays open and tops the crew up for the next leg.
   const boostGain = estimatedAceGain(map, target.layer, boostPlan.factor, balance);
-  const boostLevel = levelAfterTarget(arriving, boostGain);
-  const rationLevel = levelAfterTarget(Math.max(0, arriving) + rationPlan.rations, 0);
-  const useBoost =
-    enough(boostPlan.margin) ||
-    (canBoost && !enough(rationPlan.margin) && (enough(boostLevel) || boostLevel >= rationLevel));
+  const boosted = flyStage({ w: leaving.w, snacks: arriving }, boostGain, run.stats, balance);
+  const nextLegLy = outEdges(map, target.id)[0]!.legLy;
+  const nextLeg = legRations(nextLegLy, boosted.w, map.tauStarYears, run.stats.hungerMul);
+  const boostStaysOpen = canBoost && arriving >= 0 && boosted.snacks >= nextLeg;
+  const useBoost = enough(boostPlan.margin) || (boostStaysOpen && !enough(rationPlan.margin));
   const archetype = useBoost ? booster : 'outpost';
   const boostFactor = useBoost ? boostPlan.factor : 0;
   const changed =

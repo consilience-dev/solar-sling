@@ -133,8 +133,10 @@ describe('applyLifeline', () => {
     expect(node.preview).toEqual({ boost: 1, risk: 1, loot: [] });
 
     const leg = legRations(outEdges(map, from)[0]!.legLy, ship.w, map.tauStarYears, 1);
+    // Sized for a kiosk without a single snack pickup.
     const marginWith = (rations: number): number => {
-      const docked = { w: ship.w, res: { snacks: ship.snacks - leg + rations }, stats: B.ship };
+      const snacks = ship.snacks - leg + rations - B.par.parSnackIncome;
+      const docked = { w: ship.w, res: { snacks }, stats: B.ship };
       return aceMargin(docked, map, weakest, unknown, B).margin;
     };
     expect(marginWith(result.rations)).toBeGreaterThanOrEqual(LIMIT);
@@ -181,6 +183,15 @@ describe('applyLifeline', () => {
     const result = applyLifeline(map, run, B, unknown);
     expect(result).toMatchObject({ nodeId: weakest, kind: 'boost', rations: 0 });
     expect(map.nodes[weakest]).toMatchObject({ archetype: 'binaryBlackHole', boostFactor: 3 });
+  });
+
+  it('falls back to a kiosk when even the boost leaves the route closed', () => {
+    const map = quietMap();
+    // The ship arrives with 0.4 rations. After a full boost the next leg would still cost 2.1.
+    const run = runAt(map, map.layers[7]![0]!, { w: 0.6, snacks: 7.9, flown: true });
+    const result = applyLifeline(map, run, B, unknown);
+    expect(result).toMatchObject({ nodeId: map.layers[8]![1]!, kind: 'rations' });
+    expect(map.nodes[result.nodeId!]!.archetype).toBe('outpost');
   });
 
   it('stocks an ordinary kiosk when that is the only way on', () => {
