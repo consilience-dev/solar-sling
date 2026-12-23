@@ -54,7 +54,7 @@ A leg is fair when the autopilot crosses it unharmed. It flies with the same sti
 
 `fields.ts` makes random courses to test the pilot on, with rocks standing in and flying into the straight way. A pilot that ignores hazards is hurt on more than half of them.
 
-`validateLeg` no longer asks for a clear straight line. It checks that every gap is wide enough (radius at least 2.5 times `dodgeDistance`), lies inside the leg and has no rock or rogue body standing in it. Drifting hazards may cross it. It cannot tell whether a leg as a whole can be crossed; only the pilot can.
+`validateLeg` no longer asks for a clear straight line. It checks that every gap is wide enough (twice its radius is at least 2.5 times `dodgeDistance`), lies inside the leg and has no rock or rogue body standing in it. Drifting hazards may cross it. It cannot tell whether a leg as a whole can be crossed; only the pilot can.
 
 ## State values
 
