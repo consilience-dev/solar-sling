@@ -114,11 +114,10 @@ async function playByHand(page, url) {
   await page.waitForFunction(() => window.__sling.state().transit?.t > 0.1);
   const before = await page.evaluate(() => window.__sling.state());
   await page.keyboard.down('KeyD');
-  // Counted in game time: without a GPU a single frame can take longer than any fixed wait.
-  await page.waitForFunction(
-    (from) => window.__sling.state().transit.t > from + 0.4,
-    before.transit.t,
-  );
+  // Counted in game time: without a GPU a single frame can take longer than any fixed wait. The count
+  // starts once the key is down, because on a slow machine the game flies on while the press is on its way.
+  const pressed = await page.evaluate(() => window.__sling.state().transit.t);
+  await page.waitForFunction((from) => window.__sling.state().transit.t > from + 0.4, pressed);
   await page.keyboard.up('KeyD');
   const after = await page.evaluate(() => window.__sling.state());
   assert.ok(after.transit.x > before.transit.x, 'D steers to the right');
