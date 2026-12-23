@@ -153,7 +153,7 @@ export function createFlightView(host: ViewHost): FlightView {
       const { paletteFrom, paletteTo } = parts.spec.backdrop;
       post.lift.lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress);
       motes.update(old, pose.velocity.length(), camera);
-      solids.update(state, old, time, dt);
+      solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);
       sparks.begin(pose.course);
       fx.handle(events, pose);

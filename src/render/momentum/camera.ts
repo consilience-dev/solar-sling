@@ -18,8 +18,11 @@ const TUNING = {
   swap: 0.45,
   /** Inside this distance the target camera turns from the gate to straight ahead, cu. */
   nearGate: 400,
-  /** The picture trails sideways moves by this many seconds, and by this many cu at most. */
-  lag: { seconds: 0.12, max: 9 },
+  /**
+   * The picture trails sideways moves by this many seconds, and by this many cu at most. Less up and
+   * down: the screen is wide, and the ship already sits below its middle with the meters under it.
+   */
+  lag: { seconds: 0.12, maxX: 8, maxY: 3 },
   shake: { size: 0.7, decay: 4, frequency: 29 },
   kick: { decay: 5, back: 0.3 },
 };
@@ -95,7 +98,10 @@ export class FlightCamera {
     follow.slerp(pose.attitude, approach(TUNING.shipRate, dt));
     // Only sideways moves trail. Along the leg the ship would run away at these speeds.
     lag.add(this.last).sub(pose.position).setZ(0);
-    lag.multiplyScalar(Math.exp(-dt / TUNING.lag.seconds)).clampLength(0, TUNING.lag.max);
+    const { seconds, maxX, maxY } = TUNING.lag;
+    lag.multiplyScalar(Math.exp(-dt / seconds));
+    lag.x = Math.min(maxX, Math.max(-maxX, lag.x));
+    lag.y = Math.min(maxY, Math.max(-maxY, lag.y));
     this.last.copy(pose.position);
     this.thrust += ((thrusting ? 1 : 0) - this.thrust) * approach(TUNING.thrustRate, dt);
     const step = dt / TUNING.swap;

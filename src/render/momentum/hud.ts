@@ -20,6 +20,21 @@ const TUNING = {
   push: { dots: 5, px: 6, reach: 150, runs: 1.6 },
   gate: {
     ...{ look: 2600, widthPx: 4, nextWidthPx: 7, later: 0.35 },
+    /**
+     * The next gate stands out from any distance and through rocks: a glow, brackets that never get
+     * smaller than this, and rings that close in on it. All of it is gone once the gate itself is
+     * this many times as large as the brackets, so that it never covers the ship or the dot.
+     */
+    beacon: {
+      px: 62,
+      glow: 2.2,
+      rings: 2,
+      runs: 0.7,
+      reach: 3,
+      widthPx: 3,
+      goneAt: 3,
+      arrowPx: 40,
+    },
     /** Chevrons run from the rim toward the middle. Shares of the radius. */
     chevrons: { count: 4, from: 0.86, to: 0.5, size: 0.13, minPx: 5, maxPx: 34, runs: 0.9 },
   },
@@ -181,8 +196,9 @@ export class FlightHud {
     const next = nextGate(leg, s);
     leg.gates.forEach((g, i) => {
       const ahead = g.z - s.z;
-      if (s.gateTaken[i] || ahead < 0 || ahead > gate.look) return;
       const chosen = i === next;
+      if (s.gateTaken[i] || ahead < 0 || (ahead > gate.look && !chosen)) return;
+      if (chosen) this.beacon(g, ahead, camera, time);
       const alpha = chosen ? 1 : gate.later;
       const width = chosen ? gate.nextWidthPx : gate.widthPx;
       marks.hoop(g.x, g.y, -g.z, g.radius, GATE, 1.6, alpha, { widthPx: width });
@@ -199,6 +215,37 @@ export class FlightHud {
     marks.hoop(d.x, d.y, -d.z, d.radius, GAME_COLORS.anchor, 2, 1, { widthPx: goal.minHoopPx });
     marks.glyph(Glyph.Diamond, d.x, d.y, -d.z, 4, 12, 20, GAME_COLORS.anchor, 2, 0.9);
     this.sign(d.name.toUpperCase(), SIGN.goal, d.x, d.y - d.radius, -d.z);
+  }
+
+  private beacon(
+    g: FlightLeg['gates'][number],
+    ahead: number,
+    camera: PerspectiveCamera,
+    time: number,
+  ): void {
+    const { px, glow, rings, runs, reach, widthPx, goneAt, arrowPx } = TUNING.gate.beacon;
+    const { marks } = this;
+    const at = onScreen(this.a.set(g.x, g.y, -g.z), camera, TUNING.edge, this.other);
+    if (at.held) {
+      const turn = Math.atan2(-at.x, at.y);
+      marks.screenGlyph(Glyph.Arrow, at.x, at.y, arrowPx, GATE, 2.4, 1, 0, turn);
+      marks.screenGlyph(Glyph.Glow, at.x, at.y, arrowPx * glow, GATE, 1, 0.5);
+      return;
+    }
+    // Size of the gate on the screen, in the same pixels as the icons.
+    const perCu = 540 / (Math.tan((camera.fov * Math.PI) / 360) * Math.max(1, ahead));
+    const own = (g.radius * perCu * 1.35) / px;
+    const size = px * Math.max(1, own);
+    const far = Math.min(1, Math.max(0, (goneAt - own) / (goneAt - 1)));
+    if (far <= 0) return;
+    const beat = 0.75 + 0.25 * Math.sin(time * 5);
+    marks.screenGlyph(Glyph.Glow, at.x, at.y, size * glow, GATE, 1, 0.55 * far * beat);
+    marks.screenGlyph(Glyph.Reticle, at.x, at.y, size, GATE, 2, far, 0);
+    for (let i = 0; i < rings; i++) {
+      const k = (time * runs + i / rings) % 1;
+      const radius = (size / perCu) * (1 + (reach - 1) * (1 - k) ** 2);
+      marks.hoop(g.x, g.y, -g.z, radius, GATE, 1.6, 0.8 * far * k, { widthPx, billboard: true });
+    }
   }
 
   private chevrons(

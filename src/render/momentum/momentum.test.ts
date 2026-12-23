@@ -84,6 +84,38 @@ describe('cameras', () => {
     }
   });
 
+  it('keeps the ship in the middle 60% of the frame on the way to the destination', () => {
+    const cam = camera();
+    const at = new Vector3();
+    for (const [offX, offY] of [
+      [0, 0],
+      [150, 0],
+      [0, 150],
+      [0, -150],
+      [250, -250],
+    ] as const)
+      for (const [vx, vy] of [
+        [0, 220],
+        [0, -220],
+        [250, 0],
+        [-160, -160],
+      ] as const) {
+        const chase = new FlightCamera(cam);
+        const s = start();
+        for (let i = 0; i < 300; i++) {
+          s.z = leg.destination.z - 1000 + (i * s.vz) / 60;
+          // Comes past its offset 700 cu before the gate, at full thrust and just after a boost.
+          s.x = leg.destination.x + offX + (vx * (i - 100)) / 60;
+          s.y = leg.destination.y + offY + (vy * (i - 100)) / 60;
+          if (i === 100) chase.punch(9);
+          const pose = poseOf(s);
+          chase.update(pose, target, true, 1 / 60, i / 60, 0);
+          at.copy(pose.position).project(cam);
+          expect(Math.max(Math.abs(at.x), Math.abs(at.y))).toBeLessThan(0.45);
+        }
+      }
+  });
+
   it('puts the ship camera behind the nose, with the top of the ship up', () => {
     const s = start();
     s.nose = [1, 0, 0];

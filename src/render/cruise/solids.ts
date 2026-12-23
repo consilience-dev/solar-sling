@@ -28,6 +28,13 @@ const TUNING = {
   ahead: 5200,
   behind: 40,
   rockDetail: 9,
+  /** Rocks that look smaller than this (radius over distance) are drawn with fewer triangles. */
+  far: { detail: 3, below: 0.05 },
+  /**
+   * A rock that has passed the ship shrinks before it can cover the camera: within this many of its
+   * own radii, and over this many cu behind the ship.
+   */
+  passed: { radii: 2.2, over: 20 },
   podSize: 4.2,
   scrapSize: 3.4,
   spinRate: [0.15, 0.7] as const,
@@ -121,7 +128,10 @@ function wreckGeometry(): BufferGeometry {
   );
 }
 
-/** Debris, wrecks, snack pods and scrap as solid objects at their true positions. Four draw calls at most. */
+/** Pool of the rocks that are far away. The first four pools are the kinds of `Solid`. */
+const FAR_ROCKS = 4;
+
+/** Debris, wrecks, snack pods and scrap as solid objects at their true positions. Five draw calls at most. */
 export class CruiseSolids {
   readonly object = new Group();
   private readonly solids: Solid[] = [];
@@ -156,6 +166,8 @@ export class CruiseSolids {
       const { x, y, z } = wreckPlace(l);
       add({ x, y, z, size: wreckSize(l), tint: new Color(TUNING.wreckTint), kind: 3, source });
     });
+    // Near ones first, so that the GPU can skip what they hide.
+    this.solids.sort((a, b) => b.z - a.z);
     this.rng = rng.fork('fragments');
     this.material = new ShaderMaterial({
       glslVersion: GLSL3,
@@ -169,11 +181,19 @@ export class CruiseSolids {
       },
       side: 2,
     });
-    const rock = new IcosahedronGeometry(1, TUNING.rockDetail);
-    const rockGeometry = new InstancedBufferGeometry();
-    rockGeometry.setAttribute('position', rock.getAttribute('position'));
-    [rockGeometry, podGeometry(), nutGeometry(), wreckGeometry()].forEach((geometry, kind) => {
-      const count = this.solids.filter((s) => s.kind === kind).length;
+    const rock = (detail: number) =>
+      new InstancedBufferGeometry().setAttribute(
+        'position',
+        new IcosahedronGeometry(1, detail).getAttribute('position'),
+      );
+    [
+      rock(TUNING.rockDetail),
+      podGeometry(),
+      nutGeometry(),
+      wreckGeometry(),
+      rock(TUNING.far.detail),
+    ].forEach((geometry, kind) => {
+      const count = this.solids.filter((s) => s.kind === kind % FAR_ROCKS).length;
       const g = geometry as InstancedBufferGeometry;
       this.pools.push(
         new Instances(g, count + (kind % 2 ? 1 : TUNING.fragments.capacity), {
@@ -228,7 +248,8 @@ export class CruiseSolids {
     this.fragments.length = kept;
   }
 
-  update(s: CruiseState, pose: CruisePose, time: number, dt: number): void {
+  /** Rocks behind the ship keep clear of `eye`, if it is given. */
+  update(s: CruiseState, pose: CruisePose, time: number, dt: number, eye?: Vector3): void {
     for (const pool of this.pools) pool.count = 0;
     for (const o of this.solids) {
       const taken = o.kind === 0 ? s.hazardFlag : s.pickupTaken;
@@ -237,10 +258,17 @@ export class CruiseSolids {
       if (o.kind === 0) hazardAt(s.leg.hazards[o.source]!, pose.t, p).setZ(-p.z);
       const ahead = pose.position.z - p.z;
       if (gone || ahead > TUNING.ahead || ahead < -TUNING.behind) continue;
-      const pool = this.pools[o.kind]!;
+      const far = o.kind === 0 && o.size < ahead * TUNING.far.below;
+      const pool = this.pools[far ? FAR_ROCKS : o.kind]!;
       const i = pool.next();
       if (i < 0) continue;
-      pool.array(0).set([p.x, p.y, p.z, o.size], i * 4);
+      let { size } = o;
+      if (eye && o.kind === 0 && ahead < 0) {
+        const { radii, over } = TUNING.passed;
+        const room = Math.min(1, p.distanceTo(eye) / (radii * size));
+        size *= 1 - (1 - room) * Math.min(1, -ahead / over);
+      }
+      pool.array(0).set([p.x, p.y, p.z, size], i * 4);
       const spin = o.kind === 3 ? TUNING.wreckSpin : 1;
       pool.array(1).set([o.axis.x, o.axis.y, o.axis.z, time * o.rate * spin], i * 4);
       pool.array(2).set([o.tint.r, o.tint.g, o.tint.b, o.kind], i * 4);
