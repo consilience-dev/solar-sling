@@ -69,7 +69,7 @@ const stage = transitSim.result(s); // throws while the stage is still running
 2. **Rammed from behind:** a planet faster than the ship would hit it again on every tick, because each hit also costs speed. When the loss would leave the ship still in the planet's way, it keeps the reflected speed.
 3. **Shell while tethered:** the anchor holds, so there is no kick (`shellHit.kick` is 0). The heat still applies.
 4. **Belt rock while tethered:** the speed loss is taken from the swing speed `tWRel`.
-5. **Tiny negative `dw`:** below 1e-9 it is rounding, so a free turn around a body at rest is never graded bad.
+5. **Tiny negative `dw`:** below 1e-9 it is rounding, so a free turn around a body at rest is never graded bad. It is graded ok, because there is nothing to aim for.
 6. **Rapidity floor:** it also applies to a release that would leave the ship slower than `minW`.
 7. **Boost charges from scoop bands** build up as fractions. A boost needs a whole one, so show `floor(res.boost)`.
 8. **A burn's heat** is only added when the hit counts, that is, outside the grace period.
@@ -79,4 +79,6 @@ const stage = transitSim.result(s); // throws while the stage is still running
 12. **Forced releases:** only an overheated line loses its whole wind-up. Being knocked off by a beam or a collision pays by quality like any other release.
 13. **Pickup chains** count pickups that did not fit as well. The bonus applies to the amount before the capacity.
 14. **Starving in `'hull'` mode** reports the damage as `debris`, because the contracts have no cause for hunger. When it takes the last pip, the ship is destroyed, as in the flight stage.
-15. **Speed:** the true anomaly's sine and cosine come straight from the eccentric anomaly. It is the same angle as the spec's `atan2` form without the extra calls.
+15. **Boost on a tether:** the kick comes first, valued at the depth where the button was pressed. Then the line shortens and winds the ship up.
+16. **Boost and spent bodies:** a body pays its best swing once per stage. Speed from a boost on the tether is always paid out, or the charge would be lost around a spent body.
+17. **Speed:** the true anomaly's sine and cosine come straight from the eccentric anomaly. It is the same angle as the spec's `atan2` form without the extra calls.

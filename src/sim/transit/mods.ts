@@ -34,7 +34,10 @@ const TUNING = {
 /** Speeds the ship up along its path, on a tether as faster swinging. */
 function push(s: SimState, dw: number): void {
   if (s.mode === ShipMode.Tethered) {
-    s.tWRel = clampWRel(s, s.tWRel + dw);
+    const spin = s.tWRel;
+    s.tWRel = clampWRel(s, spin + dw);
+    // Like a boost, it is no part of the swing, so a spent body pays it out too.
+    s._kick += s.tWRel - spin;
     refreshRelease(s);
     return;
   }
@@ -49,7 +52,7 @@ export function keepWinding(s: SimState, minRadius: number): void {
   if (cold > 0 && s.tRadius <= minRadius && s.spec.dock?.body !== s.tBody) wind(s, cold * DT);
 }
 
-/** Whipcrack: rapidity that a perfect release adds on top of the sling. */
+/** Whipcrack: rapidity that a perfect release adds to the sling. */
 export const whipGain = (s: SimState): number => mod(s.stats, 'whip') * s.windUp;
 
 /** Ricochet Plating: true when this bounce is free. Uses the charge up. */
@@ -114,7 +117,10 @@ export function surf(s: SimState): void {
   const { surfEdgeShare } = TUNING;
   // A close pass is flying skill like a sling, so it counts for the medal, once per body.
   const kick = strength * (surfEdgeShare + (1 - surfEdgeShare) * s._surfDepth);
-  push(s, kick);
+  // Like a sling, a body pays its best pass once.
+  const paid = kick - s.bodyBest[body]!;
+  if (paid <= 0) return;
+  push(s, paid);
   countEarned(s, body, kick);
   perkFired(s, 'gravitySurfer');
 }
