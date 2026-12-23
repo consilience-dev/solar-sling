@@ -222,6 +222,8 @@ export interface HudActions {
   start(): void;
   again(): void;
   next(): void;
+  /** Open space without rings, clock or score. */
+  free(): void;
   change(settings: Settings): void;
   /** Asks for the next key or controller button, or stops asking. */
   listen(
@@ -299,7 +301,7 @@ export class Hud {
   private last = '';
 
   constructor(
-    root: HTMLElement,
+    private readonly root: HTMLElement,
     private settings: Settings,
     private readonly actions: HudActions,
     /** Offer the gravity drive beside Rocket League pointing. */
@@ -439,6 +441,7 @@ export class Hud {
       this.gates.textContent = `rings ${r.gates}/${r.gatesOf}`;
       this.pointing.textContent = this.bothEngines ? ENGINE_NAME[r.engine] : '';
     }
+    this.root.classList.toggle('free', r.gatesOf === 0);
     setText(this.own, `ship ${Math.round(r.ownSpeed / 5) * 5} cu/s`);
     setText(this.clock, `${r.seconds.toFixed(0)} s`);
     setText(this.chain, r.chain > 0 ? `chain ×${r.chain} · ${Math.ceil(r.chainLeft)} s` : '');
@@ -460,6 +463,14 @@ export class Hud {
       now < this.toastUntil && !this.prompt.classList.contains('up'),
     );
     this.showDodge(r, now);
+  }
+
+  /** The way into free flight, on both cards. */
+  private freeButton(): HTMLButtonElement {
+    const free = el('button', '', 'Free flight: no rings, no clock');
+    free.type = 'button';
+    free.addEventListener('click', () => this.actions.free());
+    return free;
   }
 
   private buildLegend(): void {
@@ -511,7 +522,7 @@ export class Hud {
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
-      go,
+      el('div', 'buttons', go, this.freeButton()),
     );
     this.fillCard = () => {
       const isPad = this.device === 'pad';
@@ -578,7 +589,7 @@ export class Hud {
           `gone back for ${report.goneBackFor}, longest chain ${report.longestChain}. Hit ${report.hits} ${report.hits === 1 ? 'time' : 'times'}, ` +
           `stalled ${report.stalls}.`,
       ),
-      el('div', 'buttons', again, next),
+      el('div', 'buttons', again, next, this.freeButton()),
       el('h2', '', 'Three questions, when you have flown enough'),
       asked,
       el('h2', '', 'This flight in numbers, to paste into the thread'),

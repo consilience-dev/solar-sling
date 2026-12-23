@@ -2,11 +2,15 @@ import '@/ui/fonts';
 import './proto.css';
 import { momentum } from '@/sim';
 import {
+  clockFor,
   courseFor,
   type Flight,
+  FREE_FLIGHT,
   gaugesOf,
   HULL,
+  isFreeFlight,
   isPastEdge,
+  keepFresh,
   ringWorth,
   spentOf,
   toModel,
@@ -158,6 +162,7 @@ class Page {
         start: () => this.begin(),
         again: () => this.restart(this.seed),
         next: () => this.restart(this.seed + 1),
+        free: () => this.restart(FREE_FLIGHT),
         change: (settings) => this.change(settings),
         listen: (listener) => this.controls.listen(listener),
       },
@@ -175,7 +180,6 @@ class Page {
       push: [0, 0, 0],
     };
     copyState(this.prev, this.flight);
-    this.view.setCamera(this.settings.camera);
     window.addEventListener('resize', () => this.view.resize());
     // Inside a frame the keyboard goes elsewhere with one click outside it. A ship must not fly on unsteered.
     const pause = (): void => {
@@ -197,6 +201,9 @@ class Page {
   private newFlight(): Flight {
     const leg = courseFor(this.seed, this.settings.rocks);
     this.tuning.gateW = ringWorth(leg);
+    this.tuning.clock = clockFor(leg);
+    // Without rings there is nothing for the camera to look at but where the nose points.
+    this.view.setCamera(isFreeFlight(leg) ? 'ship' : this.settings.camera);
     this.loading = true;
     this.view
       .load(leg)
@@ -247,7 +254,7 @@ class Page {
     this.settings = settings;
     applySettings(settings, this.tuning, this.device);
     this.setControls();
-    this.view.setCamera(settings.camera);
+    this.view.setCamera(isFreeFlight(this.flight.leg) ? 'ship' : settings.camera);
     this.view.setPicture(settings.picture);
     saveSettings(settings);
   }
@@ -269,6 +276,7 @@ class Page {
       else if (command === 'again') this.restart(this.seed);
       else if (command === 'next') this.restart(this.seed + 1);
       else if (command === 'camera') {
+        if (isFreeFlight(this.flight.leg)) continue;
         this.change({
           ...this.settings,
           camera: this.settings.camera === 'target' ? 'ship' : 'target',
@@ -306,6 +314,7 @@ class Page {
       this.hands,
     );
     momentum.stepFlight(s, this.pilot ? this.pilot(s) : toModel(this.hands), TUNING.step);
+    if (isFreeFlight(s.leg)) keepFresh(s);
     this.lock.follow(s);
     for (const event of s.events) {
       this.events.push(event);
