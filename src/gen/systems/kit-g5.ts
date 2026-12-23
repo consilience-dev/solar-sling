@@ -10,9 +10,8 @@ import type {
 } from '@/contracts/system';
 import type { TransitState } from '@/contracts/transit';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
-import { atan2, clamp, derive, lerp, makeRng, PI, sinh, tan, tanh } from '@/core';
+import { atan2, clamp, lerp, PI, sinh, tan, tanh } from '@/core';
 import { transitSim } from '@/sim/transit';
-import { checkSystem } from './checks';
 import { aimBody, type Draft, laneTime, parEntryW, TABLES } from './kit';
 import { addPickup, type Loot, lootBudget, sprinklePickups, trailSpots } from './pickups';
 import { orbitBeta, radialExtent } from './rails';
@@ -35,8 +34,6 @@ const TUNING = {
   maxTicks: 40_000,
   /** Softening length of a gravity well in horizon radii: too short to notice outside the horizon. */
   softShare: 0.1,
-  /** Layouts drawn for a fallback. In practice the first few hold a good one. */
-  fallbackTries: 16,
 };
 
 /** The value a share `t` of the way through a range. */
@@ -139,22 +136,6 @@ export function plainRun(
     if (untilHurt && s.damageTaken > 0) break;
   }
   return s;
-}
-
-/**
- * The layout for a node whose usual draws all failed: another system with chains, from seeds of its own.
- * The plain fixed layout is only there so that something always comes back.
- */
-export function chainFallback(
-  p: GenParams,
-  draw: (rng: Rng, p: GenParams) => SystemSpec | null,
-  plain: (p: GenParams) => SystemSpec,
-): SystemSpec {
-  for (let i = 0; i < TUNING.fallbackTries; i++) {
-    const spec = draw(makeRng(derive(p.node.seed, 'fallback', i)), p);
-    if (spec && checkSystem(spec, p, { idleShipLives: true }).length === 0) return spec;
-  }
-  return plain(p);
 }
 
 /** What certification asks of a careful beginner in this stage: rapidity to gain in spite of sloppy timing. */
