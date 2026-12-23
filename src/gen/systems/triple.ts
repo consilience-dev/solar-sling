@@ -29,7 +29,6 @@ import {
   planetRing,
   portIsClear,
   rollPlanetRadius,
-  swingLoot,
 } from './kit-g4';
 import { addPickup, lootBudget, pickupArc, sprinklePickups } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
@@ -82,8 +81,11 @@ const TUNING = {
     speed: 40,
     thickness: 5,
   },
-  /** Share of the scrap at the balance point between the two close stars, and where exactly. */
-  stash: { share: 0.4, pieces: 3, r: 5 },
+  /**
+   * The prize for threading the needle between the two close stars: a snack pod at their balance
+   * point with scrap around it. Shares are of the stage's total.
+   */
+  stash: { scrap: 0.35, snacks: 0.6, pieces: 3, r: 5 },
 };
 
 interface StarPlan {
@@ -284,16 +286,15 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
   }
 
   const budget = lootBudget(p);
-  const scrap = parLoot(budget, 'scrap');
-  const { share, pieces, r } = t.stash;
-  for (const spot of pickupArc(buoy.id, r, 0, (TAU * (pieces - 1)) / pieces, pieces)) {
-    if (scrap > 0) addPickup(d, 'scrap', (scrap * share) / pieces, spot);
+  const { pieces, r } = t.stash;
+  const [heart, ...around] = [
+    ...pickupArc(buoy.id, 0, 0, 0, 1),
+    ...pickupArc(buoy.id, r, 0, (TAU * (pieces - 1)) / pieces, pieces),
+  ];
+  addPickup(d, 'snacks', t.stash.snacks * parLoot(budget, 'snacks'), heart!);
+  for (const spot of around) {
+    addPickup(d, 'scrap', (t.stash.scrap * parLoot(budget, 'scrap')) / pieces, spot);
   }
-  const planets = [...pairPlanets, ...thirdPlanets];
-  swingLoot(d, planets, 'scrap', scrap * (1 - share));
-  // Fuel for the long transfer waits on the outermost planet of the pair.
-  swingLoot(d, pairPlanets.slice(-1), 'fuel', parLoot(budget, 'fuel'), 0.85);
-  swingLoot(d, thirdPlanets.slice(0, 1), 'snacks', parLoot(budget, 'snacks'), 0.85);
   sprinklePickups(rng, d, budget);
   return finish(d);
 }

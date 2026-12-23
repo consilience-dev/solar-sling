@@ -17,13 +17,16 @@ import {
 import {
   addPlanet,
   aimLanes,
+  type LitArcs,
+  litArcs,
+  NO_ARCS,
   type PlanetPlan,
   parLoot,
   planetRing,
   rollPlanetRadius,
   windStrength,
 } from './kit-g4';
-import { addPickup, lootBudget, pickupArc, sprinklePickups } from './pickups';
+import { addPickup, fillArcs, lootBudget, sprinklePickups } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 /** Distances marked "radii" are in stellar radii. */
@@ -50,8 +53,17 @@ const TUNING = {
     amplitude: [0.08, 0.12] as const,
     period: [6, 9] as const,
   },
-  /** Fuel floating at the edge of the outer gas, in two streams. Distance in radii, length in rad. */
-  streams: { at: 1.42, count: 2, pieces: 3, span: 0.7, spin: 0.05 },
+  /** Fuel in the outer gas, with a snack pod at the end of the richer inner arc. */
+  skim: {
+    at: [1.38, 1.46],
+    weight: [1, 0.6],
+    pieces: 7,
+    span: 1.3,
+    turn: 0.4,
+    dare: 0.75,
+  } satisfies LitArcs,
+  /** Share of the stage's fuel and snacks that waits in the gas. */
+  skimShare: { fuel: 0.65, snacks: 0.6 },
   planets: [2, 3] as const,
   /** Radii: planets keep out of here, whatever the star does. */
   nearestOrbit: 2.2,
@@ -158,16 +170,10 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
   sizeToPar(d.bodies, gainTarget(p));
   aimLanes(d, rng);
   const budget = lootBudget(p);
-  const { streams } = t;
-  const first = rng.range(0, TAU);
-  for (let i = 0; i < streams.count; i++) {
-    const from = first + (TAU * i) / streams.count;
-    const spin = d.dir * streams.spin;
-    const spots = pickupArc(star.id, streams.at * r, from, streams.span, streams.pieces, spin);
-    const amount = parLoot(budget, 'fuel') / (streams.count * streams.pieces);
-    for (const spot of spots) if (amount > 0) addPickup(d, 'fuel', amount, spot);
-  }
-  sprinklePickups(rng, d, budget);
+  const { inner, outer } = litArcs(d, rng, p, star, t.skim);
+  fillArcs(d, [inner, outer], { fuel: t.skimShare.fuel * parLoot(budget, 'fuel') }, () => ['fuel']);
+  addPickup(d, 'snacks', t.skimShare.snacks * parLoot(budget, 'snacks'), inner.beyond);
+  sprinklePickups(rng, d, budget, { least: { [star.id]: NO_ARCS } });
   return finish(d);
 }
 

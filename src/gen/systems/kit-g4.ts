@@ -3,7 +3,7 @@ import type { Rng } from '@/contracts/core-api';
 import type { ResourceKind } from '@/contracts/run';
 import type { BeltRock, BodySpec, HazardSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
-import { sinh, TAU } from '@/core';
+import { sinh, TAU, tanh } from '@/core';
 import { entryRapidities, laneIsClear } from './checks';
 import {
   addBody,
@@ -18,7 +18,7 @@ import {
   parEntryW,
   periodFor,
 } from './kit';
-import { addPickup, type Loot, pickupArc } from './pickups';
+import { type HarvestArc, type Loot, pickupArc } from './pickups';
 import { orbitBeta } from './rails';
 import { type PlanetClass, type Range, TABLES } from './tables';
 import type { GenParams } from './types';
@@ -28,8 +28,6 @@ export const AIM_TRIES = 10;
 
 const TUNING = {
   safeOffset: { clearance: 3, reach: 0.65 },
-  /** Pickups beside a planet: distance from its orbit as a share of its ring, count, and spacing in su. */
-  trail: { offset: 0.6, spots: 3, step: 11 },
 };
 
 /** One planet of a layout. Distances in su, angles in rad from +x at t = 0. */
@@ -71,7 +69,7 @@ export function limitPair(pair: readonly BodySpec[], maxBeta: number): void {
 /** True when bodies alone never block the port lane. Leaving fields and hazards out makes it quick. */
 export function portIsClear(d: Draft): boolean {
   const bare = { ...finish(d), fields: [], hazards: [] };
-  return entryRapidities(d.p).every((w) => laneIsClear(bare, 0, w));
+  return entryRapidities(d.p).every((w) => laneIsClear(bare, 0, w, d.p.balance.run.minW));
 }
 
 /**
@@ -156,29 +154,67 @@ export const betaAt = (r: number, guide: BodySpec): number =>
 
 /* ---------- pickups ---------- */
 
-/**
- * Spreads `total` of a resource over short trails that travel with the given planets, just outside
- * their orbits. That is where a ship comes out of a swing that goes with the traffic.
- */
-export function swingLoot(
+/** An arc placed by hand, for places where `harvestArcs` would not put one. It runs the way bodies orbit. */
+export function handArc(
   d: Draft,
-  hosts: readonly BodySpec[],
-  kind: ResourceKind,
-  total: number,
-  share: number = TUNING.trail.offset,
-): void {
-  const { spots, step } = TUNING.trail;
-  for (const host of hosts) {
-    const orbit = host.orbit!;
-    const r = orbit.a + share * host.anchor!.ringRadius;
-    const at = orbit.dir * orbit.meanAnomaly0;
-    const span = (orbit.dir * step * (spots - 1)) / r;
-    const spin = (orbit.dir * TAU) / orbit.period;
-    for (const spot of pickupArc(host.parent, r, at - span / 2, span, spots, spin)) {
-      addPickup(d, kind, total / (hosts.length * spots), spot);
-    }
-  }
+  host: BodySpec,
+  o: { r: number; weight: number; from: number; span: number; count: number; angVel?: number },
+): HarvestArc {
+  const angVel = o.angVel ? d.dir * o.angVel : 0;
+  const spots = pickupArc(host.id, o.r, o.from, d.dir * o.span, o.count, angVel);
+  const angle0 = o.from + (d.dir * o.span * o.count) / (o.count - 1);
+  return {
+    host,
+    r: o.r,
+    weight: o.weight,
+    spots,
+    beyond: { body: host.id, r: o.r, angle0, angVel },
+  };
 }
+
+export interface LitArcs {
+  /** Distances in stellar radii, inner first, and the worth of each arc. */
+  at: readonly [number, number];
+  weight: readonly [number, number];
+  pieces: number;
+  /** Longest sweep, and the turn between the two arcs, rad. */
+  span: number;
+  turn: number;
+  /** Heat a ship at par picks up on the whole inner arc. At 1 the hull burns. */
+  dare: number;
+}
+
+/**
+ * Two arcs in the light of a star that spiral in: a ship meets the outer one first. The hotter the
+ * star, the shorter they are, so that the inner one can always be swept in one daring go.
+ */
+export function litArcs(
+  d: Draft,
+  rng: Rng,
+  p: GenParams,
+  star: BodySpec,
+  o: LitArcs,
+): { inner: HarvestArc; outer: HarvestArc } {
+  const heat = star.heat!;
+  const r = o.at[0] * star.radius;
+  const perSecond = (heat.rate * (heat.radius - r)) / (heat.radius - star.radius);
+  const longest = (o.dare * C_SU * tanh(parEntryW(p))) / perSecond;
+  // The snack pod after the last pickup is part of the sweep.
+  const span = (Math.min(o.span, longest / r) * (o.pieces - 1)) / o.pieces;
+  const first = rng.range(0, TAU);
+  const arc = (i: 0 | 1, from: number) =>
+    handArc(d, star, {
+      r: o.at[i] * star.radius,
+      weight: o.weight[i],
+      from,
+      span,
+      count: o.pieces,
+    });
+  return { inner: arc(0, first + d.dir * (span + o.turn)), outer: arc(1, first) };
+}
+
+/** For `sprinklePickups`: no arcs around this body, because the archetype has filled it already. */
+export const NO_ARCS = Number.POSITIVE_INFINITY;
 
 /** Amount of `kind` par asks for, 0 when the map does not offer it. */
 export const parLoot = (budget: Loot, kind: ResourceKind): number => budget[kind] ?? 0;

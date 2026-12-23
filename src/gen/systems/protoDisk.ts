@@ -20,6 +20,7 @@ import {
   aimLanes,
   betaAt,
   dragFor,
+  handArc,
   type PlanetPlan,
   parLoot,
   planetRing,
@@ -27,7 +28,7 @@ import {
   rollPlanetRadius,
   safeOffset,
 } from './kit-g4';
-import { addPickup, lootBudget, sprinklePickups } from './pickups';
+import { addPickup, fillArcs, type HarvestArc, lootBudget, sprinklePickups } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
@@ -57,7 +58,10 @@ const TUNING = {
   /** Extra planet speed per unit of rapidity that crossing the whole disc costs. */
   tollShare: 2.4,
   scoopRate: 5,
-  fuelPieces: [3, 5] as const,
+  /** A chain of fuel drifting inside each thinner ring of gas: pieces, and su between them. */
+  chain: { pieces: [6, 9] as const, step: 10 },
+  /** Share of the snacks at the end of those chains, among the rocks. */
+  chainSnacks: 0.5,
   /** Rocks per annulus at tier 0 and tier 1. */
   rocks: [1, 4] as const,
   rockRadius: [1, 1.9] as const,
@@ -174,10 +178,9 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
   const guide = d.bodies[1]!;
 
   const budget = lootBudget(p);
-  const fuelled = l.annuli.filter((a) => a !== widest);
+  const chains: HarvestArc[] = [];
   for (const annulus of l.annuli) {
     const r = middle(annulus);
-
     const beta = betaAt(r, guide);
     const rocks = rockRing(rng, {
       r,
@@ -187,19 +190,17 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
       jitter: t.rockJitter,
     });
     addBelt(d, star, r, beta, rocks);
-
-    const fuel = parLoot(budget, 'fuel') / fuelled.length;
-    if (annulus === widest || fuel <= 0) continue;
-    const pieces = rng.int(...t.fuelPieces);
-    const first = rng.range(0, TAU);
-    for (let n = 0; n < pieces; n++) {
-      addPickup(d, 'fuel', fuel / pieces, {
-        body: star.id,
-        r,
-        angle0: first + (TAU * n) / pieces,
-        angVel: (d.dir * beta * C_SU) / r,
-      });
-    }
+    // The widest ring is the scoop.
+    if (annulus === widest) continue;
+    const count = rng.int(...t.chain.pieces);
+    const span = (t.chain.step * (count - 1)) / r;
+    const from = rng.range(0, TAU);
+    chains.push(handArc(d, star, { r, weight: 1, from, span, count, angVel: (beta * C_SU) / r }));
+  }
+  fillArcs(d, chains, { fuel: parLoot(budget, 'fuel') }, () => ['fuel']);
+  for (const { beyond } of chains) {
+    const snacks = (t.chainSnacks * parLoot(budget, 'snacks')) / chains.length;
+    addPickup(d, 'snacks', snacks, beyond);
   }
   sprinklePickups(rng, d, budget);
   return finish(d);

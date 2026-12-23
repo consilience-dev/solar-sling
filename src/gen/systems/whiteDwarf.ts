@@ -22,7 +22,9 @@ import {
   addBelt,
   addPlanet,
   aimLanes,
+  handArc,
   limitPair,
+  NO_ARCS,
   type PlanetPlan,
   parLoot,
   planetRing,
@@ -30,7 +32,7 @@ import {
   rollPlanetRadius,
   safeOffset,
 } from './kit-g4';
-import { addPickup, lootBudget, sprinklePickups } from './pickups';
+import { addPickup, fillArcs, type Loot, lootBudget, sprinklePickups } from './pickups';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
@@ -49,8 +51,18 @@ const TUNING = {
     /** Rock speed at the middle ring, at tier 0 and tier 1. */
     beta: [0.1, 0.16] as const,
   },
-  /** Scrap riding in the two clear lanes: distance, pieces, and share of the stage's scrap. */
-  scrap: { lanes: [13.1, 18.75] as const, pieces: 3, share: 0.6 },
+  /**
+   * Arcs of scrap in the two clear lanes, moving with the rocks: distance, worth, length in rad. A
+   * snack pod ends the inner one. Shares are of the stage's total.
+   */
+  harvest: {
+    lanes: [13.1, 18.75] as const,
+    weight: [1, 0.65] as const,
+    span: 2.4,
+    pieces: 6,
+    scrap: 0.6,
+    snacks: 0.6,
+  },
   planets: [1, 2] as const,
   /** One survivor reaches the outer entry lanes. A second one hugs the dwarf: farthest it may go. */
   closeOrbit: 120,
@@ -138,8 +150,8 @@ function roll(rng: Rng, p: GenParams): Layout {
   };
 }
 
-function addRubble(d: Draft, rng: Rng, dwarf: BodySpec, scrap: number): void {
-  const { rubble, scrap: s } = TUNING;
+function addRubble(d: Draft, rng: Rng, dwarf: BodySpec, budget: Loot): void {
+  const { rubble, harvest } = TUNING;
   const middle = rubble.rings[1];
   const beta = lerp(...rubble.beta, d.tier);
   const rocks = rubble.rings.flatMap((r, i) =>
@@ -152,18 +164,18 @@ function addRubble(d: Draft, rng: Rng, dwarf: BodySpec, scrap: number): void {
     }),
   );
   addBelt(d, dwarf, middle, beta, rocks);
-  if (scrap <= 0) return;
-  for (const r of s.lanes) {
-    const first = rng.range(0, TAU);
-    for (let i = 0; i < s.pieces; i++) {
-      addPickup(d, 'scrap', (scrap * s.share) / (s.lanes.length * s.pieces), {
-        body: dwarf.id,
-        r,
-        angle0: first + (TAU * i) / s.pieces,
-        angVel: (d.dir * keplerBeta(beta, middle, r) * C_SU) / r,
-      });
-    }
-  }
+  const arcs = harvest.lanes.map((r, i) =>
+    handArc(d, dwarf, {
+      r,
+      weight: harvest.weight[i]!,
+      from: rng.range(0, TAU),
+      span: harvest.span,
+      count: harvest.pieces,
+      angVel: (keplerBeta(beta, middle, r) * C_SU) / r,
+    }),
+  );
+  fillArcs(d, arcs, { scrap: harvest.scrap * parLoot(budget, 'scrap') }, () => ['scrap']);
+  addPickup(d, 'snacks', harvest.snacks * parLoot(budget, 'snacks'), arcs[0]!.beyond);
 }
 
 function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
@@ -195,8 +207,8 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
   if (l.companion) limitPair(d.bodies.slice(0, 2), c.maxDwarfBeta);
   aimLanes(d, rng);
   const budget = lootBudget(p);
-  addRubble(d, rng, dwarf, parLoot(budget, 'scrap'));
-  sprinklePickups(rng, d, budget);
+  addRubble(d, rng, dwarf, budget);
+  sprinklePickups(rng, d, budget, { least: { [dwarf.id]: NO_ARCS } });
   return finish(d);
 }
 

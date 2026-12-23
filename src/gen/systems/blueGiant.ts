@@ -25,15 +25,17 @@ import {
   addPlanet,
   aimLanes,
   betaAt,
+  type LitArcs,
+  litArcs,
+  NO_ARCS,
   type PlanetPlan,
   parLoot,
   planetRing,
   rockRing,
   rollPlanetRadius,
-  swingLoot,
   windStrength,
 } from './kit-g4';
-import { addPickup, lootBudget, sprinklePickups } from './pickups';
+import { addPickup, fillArcs, lootBudget, sprinklePickups } from './pickups';
 import { radialExtent } from './rails';
 import type { ArchetypeDef, GenParams } from './types';
 
@@ -51,6 +53,17 @@ const TUNING = {
   scoop: { inner: 1.6, outer: 2.6, rate: 0.12 },
   /** Radii, and the rapidity a radial crossing at par speed costs. */
   wind: { extent: 4, cost: [0.08, 0.13] as const },
+  /** Fuel in the light, where the boost refills, with a snack pod at the end of the inner arc. */
+  dive: {
+    at: [1.8, 2.05],
+    weight: [1, 0.6],
+    pieces: 6,
+    span: 1.6,
+    turn: 0.5,
+    dare: 0.8,
+  } satisfies LitArcs,
+  /** Share of the stage's fuel and snacks on those arcs. */
+  diveShare: { fuel: 0.5, snacks: 0.6 },
   /** Radii, and rad/s: where exotic matter drifts in the wind. */
   exotic: { at: [2, 2.7] as const, spin: 0.12 },
   pair: {
@@ -65,9 +78,9 @@ const TUNING = {
     /** Their heat zones overlap, so each brings only this share. */
     heatShare: 0.6,
   },
-  /** A lone star gives no speed, so it needs at least two planets. A pair can do with one. */
   /** Clear space between the heat and the outer entry lanes. */
   laneMargin: 4,
+  /** A lone star gives no speed, so it needs at least two planets. A pair can do with one. */
   planets: { single: [2, 3] as const, pair: [1, 3] as const },
   minGap: [16, 8] as const,
   beta1: 0.12,
@@ -262,9 +275,12 @@ function build(rng: Rng, p: GenParams, l: Layout): SystemSpec {
       angVel: d.dir * t.exotic.spin,
     });
   }
-  const planets = d.bodies.filter((b) => b.kind === 'planet');
-  swingLoot(d, planets, 'fuel', parLoot(budget, 'fuel'));
-  sprinklePickups(rng, d, budget);
+  const { inner, outer } = litArcs(d, rng, p, host, t.dive);
+  fillArcs(d, [inner, outer], { fuel: t.diveShare.fuel * parLoot(budget, 'fuel') }, () => ['fuel']);
+  addPickup(d, 'snacks', t.diveShare.snacks * parLoot(budget, 'snacks'), inner.beyond);
+  // The rest waits at the planets, in the cold.
+  const least = Object.fromEntries(stars.map((star) => [star.id, NO_ARCS]));
+  sprinklePickups(rng, d, budget, { least });
   return finish(d);
 }
 

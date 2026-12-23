@@ -1,7 +1,8 @@
 /** What makes each of redGiant, blueGiant, whiteDwarf, protoDisk and triple itself. General validity is in systems.test.ts. */
 import { describe, expect, it } from 'vitest';
 import type { ArchetypeId } from '@/contracts/galaxy';
-import type { BodySpec, FieldSpec, HazardSpec, SystemSpec } from '@/contracts/system';
+import type { ResourceKind } from '@/contracts/run';
+import type { BodySpec, FieldSpec, HazardSpec, PickupSpec, SystemSpec } from '@/contracts/system';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts/units';
 import { atanh, cos, hypot, PI, sin, sinh, TAU, tanh } from '@/core';
 import { transitSim } from '@/sim/transit';
@@ -27,6 +28,27 @@ const field = <K extends FieldSpec['kind']>(s: SystemSpec, kind: K) =>
   s.fields.filter((f): f is Extract<FieldSpec, { kind: K }> => f.kind === kind);
 const hazard = <K extends HazardSpec['kind']>(s: SystemSpec, kind: K) =>
   s.hazards.filter((h): h is Extract<HazardSpec, { kind: K }> => h.kind === kind);
+/** Pickups grouped into the circles they lie on, around one body. */
+function circles(s: SystemSpec, body: BodySpec, kind: ResourceKind) {
+  const found = new Map<number, PickupSpec[]>();
+  for (const k of s.pickups) {
+    if (k.body === body.id && k.kind === kind) found.set(k.r, [...(found.get(k.r) ?? []), k]);
+  }
+  return [...found.values()].sort((a, b) => a[0]!.r - b[0]!.r);
+}
+const worth = (list: PickupSpec[]) => list.reduce((sum, k) => sum + k.amount, 0);
+/** The arc ends in a snack pod, and sweeping all of it at par speed heats a ship up but does not burn it. */
+function expectDare(s: SystemSpec, star: BodySpec, arc: PickupSpec[], tier: number, note: string) {
+  const { r, angle0 } = arc[0]!;
+  const pod = s.pickups.find((k) => k.kind === 'snacks' && k.body === star.id)!;
+  expect(pod.r, note).toBe(r);
+  const speed = C_SU * tanh(parEntryW(sampleParams(sampleNode('redGiant', 0, tier))));
+  const { radius, rate } = star.heat!;
+  const perSecond = (rate * (radius - r)) / (radius - star.radius);
+  const cooked = (perSecond * r * Math.abs(pod.angle0 - angle0)) / speed;
+  expect(cooked, note).toBeGreaterThan(0.25);
+  expect(cooked, note).toBeLessThan(0.9);
+}
 const planets = (s: SystemSpec) => s.bodies.filter((b) => b.kind === 'planet');
 const share = (list: Sample[], of: (s: Sample) => boolean) => list.filter(of).length / list.length;
 
@@ -87,6 +109,20 @@ describe('redGiant', () => {
     }
   });
 
+  it('has two arcs of fuel in the hot gas, and a ship at par can sweep the rich one alive', () => {
+    for (const { spec, tier, seed } of list) {
+      const giant = star(spec);
+      const { anchor } = giant;
+      const arcs = circles(spec, giant, 'fuel');
+      expect(arcs).toHaveLength(2);
+      const [inner, outer] = arcs as [PickupSpec[], PickupSpec[]];
+      expect(outer[0]!.r).toBeLessThan(anchor!.ringRadius);
+      expect(outer[0]!.r - inner[0]!.r).toBeGreaterThanOrEqual(5);
+      expect(worth(inner)).toBeGreaterThan(worth(outer));
+      expectDare(spec, giant, inner, tier, `seed ${seed}`);
+    }
+  });
+
   it('has a wind that costs 0.03 to 0.06 to cross at par speed', () => {
     for (const { spec, tier } of list.slice(0, 24)) {
       const [wind] = field(spec, 'wind');
@@ -126,6 +162,15 @@ describe('blueGiant', () => {
         expect(s.scoop!.outer).toBeLessThan(s.heat!.radius);
         expect(s.scoop!.inner).toBeLessThan(s.anchor!.ringRadius);
       }
+    }
+  });
+
+  it('has arcs of fuel in the light of one star that a ship at par can sweep alive', () => {
+    for (const { spec, seed, tier } of list) {
+      const lit = stars(spec).filter((s) => circles(spec, s, 'fuel').length > 0);
+      expect(lit, `seed ${seed}`).toHaveLength(1);
+      const [inner] = circles(spec, lit[0]!, 'fuel');
+      expectDare(spec, lit[0]!, inner!, tier, `seed ${seed}`);
     }
   });
 
@@ -193,7 +238,7 @@ describe('whiteDwarf', () => {
       const inLanes = spec.pickups.filter(
         (k) => k.kind === 'scrap' && k.body === dwarf(spec).id && k.r < 22,
       );
-      expect(inLanes).toHaveLength(6);
+      expect(inLanes).toHaveLength(12);
       for (const { r } of inLanes) {
         for (const rock of rocks) {
           expect(Math.abs(rock.r - r)).toBeGreaterThan(rock.radius + SHIP_RADIUS_SU);
@@ -285,6 +330,14 @@ describe('triple', () => {
       hub.anchor?.ringRadius ?? 0,
       ...s.bodies.filter((b) => b.parent === hub.id).map((b) => b.orbit!.a + b.anchor!.ringRadius),
     );
+
+  it('has a snack pod at the balance point between the two close stars', () => {
+    for (const { spec } of list) {
+      const pod = spec.pickups.filter((k) => k.kind === 'snacks' && k.body === buoyOf(spec).id);
+      expect(pod).toHaveLength(1);
+      expect(pod[0]!.r).toBe(0);
+    }
+  });
 
   it('has two arenas that never overlap, each with planets', () => {
     for (const { spec, seed } of list) {
@@ -393,6 +446,19 @@ describe('all five', () => {
     },
   );
 
+  it.each(IDS)('%s has harvest arcs in every system, with the richest pickup last', (id) => {
+    for (const { spec, seed } of many(id, 40)) {
+      const arcs = spec.bodies.flatMap((b) =>
+        (['fuel', 'scrap'] as const).flatMap((kind) => circles(spec, b, kind)),
+      );
+      const sweeps = arcs.filter((arc) => arc.length >= 5);
+      expect(sweeps.length, `seed ${seed}`).toBeGreaterThanOrEqual(2);
+      for (const arc of sweeps) {
+        expect(arc.at(-1)!.amount / arc[0]!.amount, `seed ${seed}`).toBeCloseTo(2, 6);
+      }
+    }
+  });
+
   const at = (id: ArchetypeId, tier: number) =>
     Array.from({ length: 16 }, (_, seed) =>
       generateSystem(sampleNode(id, seed, tier), SAMPLE_CONTEXT),
@@ -411,7 +477,7 @@ describe('all five', () => {
     ['protoDisk', 'rocks', rocks],
     ['triple', 'flares', flares],
   ] as const)('%s gets harder with tier: more %s', (id, _, of) => {
-    expect(mean(at(id, 1), of)).toBeGreaterThan(1.2 * mean(at(id, 0), of));
+    expect(mean(at(id, 1), of)).toBeGreaterThan(1.4 * mean(at(id, 0), of));
   });
 
   // Needs `certify` from item B1, which is not merged yet: at least 95% of 40 seeds per archetype
