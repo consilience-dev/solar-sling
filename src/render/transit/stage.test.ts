@@ -11,7 +11,6 @@ import { releaseGrade, swingWindow } from './swing';
 const { fxSunlike: spec } = transit;
 const at = (id: number, t: number) =>
   transitSim.bodyState(spec, id, t, { x: 0, y: 0, vx: 0, vy: 0, radius: 0 });
-/** Flown by the sim alone, without the stand-in reel of the shots. */
 const swingAround = (id: number, distance: number, bearing: number): TransitState => {
   const s = launch(spec, near(spec, id, distance, -1.2, 0.7, bearing));
   while (s.tSweep <= 0.3) transitSim.step(s, HOLD);

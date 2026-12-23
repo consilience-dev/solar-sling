@@ -14,7 +14,6 @@ import {
   near,
   previewOf,
   type Start,
-  snapshot,
   transitSim,
 } from './flights';
 
@@ -43,7 +42,7 @@ function film(
   flyUntil(s, hold ? HOLD : COAST, (now, preview) => {
     if (ticks++ % pace === 0) {
       const last = frames.at(-1)?.[1] ?? now;
-      frames.push([snapshot(last), snapshot(now)]);
+      frames.push([transitSim.clone(last), transitSim.clone(now)]);
     }
     return frames.length >= LEAD_IN && done(now, preview);
   });
@@ -216,11 +215,11 @@ const shots: ShotDef[] = [
   ),
   shot('spin-lost', (s) => {
     const flight = film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(0.85));
-    const free = snapshot(flight.at(-1)![1]);
+    const free = transitSim.clone(flight.at(-1)![1]);
     for (let i = 0; i < 9; i++) {
-      const from = snapshot(free);
+      const from = transitSim.clone(free);
       for (let k = 0; k < 2; k++) transitSim.step(free, COAST);
-      flight.push([from, snapshot(free)]);
+      flight.push([from, transitSim.clone(free)]);
     }
     return render(s, fxSunlike, flight, { ago: 8, events: (now) => [release(now, -0.1, true)] });
   }),

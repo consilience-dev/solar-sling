@@ -66,6 +66,25 @@ export const StarIcon = () => (
     />
   </Svg>
 );
+/** A star earned in a run. The four-pointed StarIcon is the exotic matter resource. */
+export const MeritStarIcon = () => (
+  <Svg>
+    <path
+      fill="currentColor"
+      stroke="currentColor"
+      stroke-width="1.6"
+      stroke-linejoin="round"
+      d="M12 2.4l2.9 6.2 6.7.8-5 4.6 1.4 6.700L12 17.300l-6 3.4 1.4-6.7-5-4.6 6.7-.8z"
+    />
+  </Svg>
+);
+export const MedalIcon = () => (
+  <Svg>
+    <path fill="currentColor" opacity=".55" d="M5 1h5.500l3 7h-5.500zM19 1h-5.500l-3 7h5.500z" />
+    <circle cx="12" cy="15" r="7.5" fill="currentColor" />
+    <circle cx="12" cy="15" r="4.6" fill="none" stroke="#1a1240" stroke-width="1.3" opacity=".6" />
+  </Svg>
+);
 export const ChevronIcon = () => (
   <Svg>
     <path fill="currentColor" d="M12 3.500l9.5 9.200v6.600L12 10.600l-9.5 8.700v-6.600z" />

@@ -5,8 +5,8 @@ import type {
   TransitInput,
   TransitState,
 } from '@/contracts';
-import { DEFAULT_BALANCE, DT, ShipMode } from '@/contracts';
-import { clamp, sinh } from '@/core/dmath';
+import { DEFAULT_BALANCE, DT } from '@/contracts';
+import { sinh } from '@/core/dmath';
 import { transit } from '@/sim';
 
 /** Real moments of flight for shots and tests: the sim flies them, nothing is posed by hand. */
@@ -75,42 +75,6 @@ export interface Extras {
   dwEarned?: number;
 }
 
-/** True once the sim pulls the line in by itself. */
-const nativeReel = (() => {
-  const s = launch(transit.fxSunlike, near(transit.fxSunlike, 3, 28, -1.9, 0.8, 1.2));
-  for (let i = 0; i < 20; i++) transitSim.step(s, HOLD);
-  return s.mode === ShipMode.Tethered && s.visitMinR > 0 && s.visitMinR < 27.9;
-})();
-
-/**
- * The reel-in and wind-up rules of 03-transit-spec section 6.3, for a sim that does not have them yet.
- * Delete this, `nativeReel` and `snapshot` once it does.
- */
-function reelIn(s: TransitState): void {
-  if (nativeReel) return;
-  const body = s.spec.bodies[s.tBody];
-  if (s.mode !== ShipMode.Tethered || !body?.anchor) {
-    s.windUp = 0;
-    s.visitMinR = 0;
-    return;
-  }
-  const { reelAuto, windK } = s.balance.transit;
-  const { minRadius, ringRadius } = body.anchor;
-  const from = Math.min(s.tRadius, s.visitMinR || s.tRadius);
-  const to = clamp(s.tRadius * (1 - reelAuto * DT), minRadius, ringRadius);
-  const gain = windK * Math.log(from / to);
-  s.tWRel += gain;
-  s.windUp += gain;
-  s.visitMinR = to;
-  s.tRadius = to;
-}
-
-/** A copy that keeps what `reelIn` wrote. */
-export function snapshot(s: TransitState): TransitState {
-  const { windUp, visitMinR } = s;
-  return Object.assign(transitSim.clone(s), nativeReel ? {} : { windUp, visitMinR });
-}
-
 /** Holds one input until `done`. Returns the last two states, as the app would pass them to the view. */
 export function flyUntil(
   s: TransitState,
@@ -121,7 +85,6 @@ export function flyUntil(
   for (let i = 0; i < TUNING.maxSeconds / DT; i++) {
     transitSim.copyInto(prev, s);
     transitSim.step(s, input);
-    reelIn(s);
     if (done(s, previewOf(s))) return { prev, curr: s };
     if (s.outcome) break;
   }

@@ -111,6 +111,8 @@ export const TABLES = {
 
   loot: {
     scrap: 35,
+    /** Snack pods heal the hull. A stage offers this much, more where the map advertises food. */
+    snacks: { plain: 1.15, rich: 1.35 },
     exotic: 1,
     boost: 1,
     hull: 1,
@@ -120,30 +122,53 @@ export const TABLES = {
     /** Random spread of each total. Must stay below `tolerance`. */
     jitter: 0.1,
     tolerance: 0.25,
-    piece: { fuel: 6, snacks: 0.35, scrap: 7, exotic: 1, boost: 1, hull: 1 } as Record<
+    piece: { fuel: 6, snacks: 0.4, scrap: 7, exotic: 1, boost: 1, hull: 1 } as Record<
       ResourceKind,
       number
     >,
   },
 
   pickups: {
-    arcCount: [3, 6] as Range,
-    /** Spacing along a release trail, and how far out of the orbit it starts (share of the ring). */
+    /** Harvest arcs around a body: 60 to 150 degrees long, at two or three radii. */
+    arc: {
+      perBody: [2, 3] as Range,
+      count: [5, 9] as Range,
+      span: [1.05, 2.6] as Range,
+      /** Distance between neighbours, su. Even a slow spin gets that far within the combo window. */
+      step: [4, 10] as Range,
+      /** Least distance between two radii, su. Where there is room they take most of an even share. */
+      gap: 5,
+      evenShare: 0.75,
+      /** Outermost radius as a share of the ring: a ship is on the line before it gets there. */
+      reach: 0.85,
+      /** Step of the search for a circle that no other body crosses, su. */
+      search: 1,
+      /**
+       * The turn between two arcs is what a ship at `spinSpeed` su/s needs to reel in from one to the
+       * other at full pull, `reelRate` of the radius per second.
+       */
+      spinSpeed: 32,
+      reelRate: 0.8,
+      /** Loot of each arc relative to the innermost. */
+      weight: [1, 0.65, 0.45],
+      /** The last pickup of an arc is worth this many of the others. */
+      lastWorth: 2,
+    },
+    /** Bodies that get arcs. Fewer would be dull, more would spread the loot too thin. */
+    hosts: [3, 4] as Range,
+    /** How much luck there is in the choice of bodies, as a share of the stage radius. */
+    hostShuffle: 0.15,
+    /** Chance that the central body is one of them, at tier 0 and 1. */
+    diveChance: [0.35, 0.8] as Range,
+    /** Share of the fuel on a line where a good release leads, and its length. */
+    trailShare: 0.3,
+    trailCount: [3, 4] as Range,
+    /** Spacing along that line, and how far out of the orbit it starts (share of the ring). */
     trailStep: 17,
     trailStart: 14,
     trailOffset: 0.65,
-    /** Trails start on orbits within this share of the stage radius, where most ships pass. */
-    trailReach: 0.6,
-    /** Swing arc radius as a share of the ring, and its length. */
-    swingRadius: [0.5, 0.7] as Range,
-    swingSpan: 1.7,
-    /** Dive pickups circle the star inside its heat zone, in stellar radii. */
-    diveRadius: [1.5, 1.85] as Range,
-    diveSpin: 0.25,
     /** Clear space kept around pickups. */
     clearance: 3,
-    /** Chance that a snack pod or bonus sits in the risky spot, at tier 0 and 1. */
-    diveChance: [0.2, 0.7] as Range,
   },
 
   /** How the first swings are lined up for a ship at par. */
