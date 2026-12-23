@@ -9,6 +9,7 @@ export {
   type Pilot,
   straightPilot,
 } from './pilots';
+export { type PlateSpot, spotOn } from './plates';
 export { type PathPoint, predictPath } from './predict';
 export {
   createFlight,

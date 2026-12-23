@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, sin } from '@/core/dmath';
 import {
   carefulPilot,
@@ -11,6 +12,7 @@ import {
   type FlightEvent,
   type FlightInput,
   type FlightLeg,
+  type FlightPlate,
   type FlightTuning,
   firstTimer,
   flightStars,
@@ -24,10 +26,12 @@ import {
   RULES_VERSION,
   rockAt,
   STEADY_FLIGHT,
+  spotOn,
   stepFlight,
   straightPilot,
   thicknessAt,
 } from './index';
+import { fieldAt } from './plates';
 
 const DT = 1 / 120;
 const COAST: FlightInput = {
@@ -75,11 +79,12 @@ function point(s: Flight, yaw: number): void {
 }
 
 const speedOf = (s: Flight) => Math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz);
+const { entrySpeed } = FLIGHT_TUNING;
 const count = (events: FlightEvent[], type: FlightEvent['type']) =>
   events.filter((e) => e.type === type).length;
 
 describe('momentum', () => {
-  const { entrySpeed, thrust, boostKick, topSpeed } = FLIGHT_TUNING;
+  const { thrust, boostKick, topSpeed } = FLIGHT_TUNING;
 
   it('keeps its velocity whatever the nose does', () => {
     const s = launch();
@@ -1048,6 +1053,124 @@ describe('gas that moves, and heavy things', () => {
     const end = predictPath(s, 3).at(-1)!;
     expect(end.seconds).toBeLessThan(1);
     expect(s.hits).toBe(0);
+  });
+});
+
+describe('live plates', () => {
+  const field = { reach: 40, height: 15, hold: 100, push: 300, along: 40 };
+  const flat: FlightPlate = {
+    ...{ x: 0, y: 0, z: 1000, length: 2000, width: 200, field },
+    ...{ normal: [0, 1, 0], along: [0, 0, 1] },
+  };
+  const WIDE: FlightLeg['bounds'] = { x: [-5000, 5000], y: [-5000, 5000], z: [-5000, 5000] };
+  const over = (plate: FlightPlate, ship: Partial<Flight>) =>
+    Object.assign(launch({ plates: [plate], bounds: WIDE }), { z: 100, y: 15, ...ship });
+
+  it('holds a belly-first ship at its height and pushes it on', () => {
+    const s = over(flat, { y: 30, vy: -8 });
+    let [low, high] = [99, 0];
+    hold(s, {}, 2);
+    for (let i = 0; i < 240; i++) {
+      hold(s, {}, DT);
+      [low, high] = [Math.min(low, s.y), Math.max(high, s.y)];
+    }
+    expect(low).toBeGreaterThan(10);
+    expect(high).toBeLessThan(20);
+    expect(s.vz).toBeCloseTo(entrySpeed + 4 * field.along, -1);
+    expect([s.gliding, s.hits]).toEqual([0, 0]);
+  });
+
+  it('does nothing to a ship that turns its belly away, and lets thrust pull free', () => {
+    const rolled = over(flat, { up: [1, 0, 0], right: [0, -1, 0] });
+    hold(rolled, {}, 1);
+    expect([rolled.y, rolled.vy, rolled.vz, rolled.gliding]).toEqual([15, 0, entrySpeed, -1]);
+    const leaving = over(flat, { nose: [0, 1, 0], up: [0, 0, 1], right: [-1, 0, 0] });
+    hold(leaving, { thrust: true }, 1);
+    expect(leaving.y).toBeGreaterThan(field.reach);
+    // Nor does the pull ever beat the engine, with the belly still to the plate.
+    for (let y = 1; y < 40; y++) {
+      const spot = spotOn(flat, { x: 0, y, z: 1000 });
+      for (const vy of [-100, 0, 100]) {
+        const held = fieldAt(flat, spot, [0, 1, 0], [0, vy, 200], FLIGHT_TUNING)!;
+        expect(held.force[1]).toBeGreaterThanOrEqual(-field.hold);
+      }
+    }
+  });
+
+  it('turns back a ship that comes in at 60, and hits one at 75, from either side', () => {
+    const slow = over(flat, { y: 39, vy: -60 });
+    hold(slow, {}, 2);
+    expect(slow.hits).toBe(0);
+    const fast = over(flat, { y: 39, vy: -75 });
+    const [hit] = hold(fast, {}, 1).filter((e) => e.type === 'hit');
+    expect(hit).toMatchObject({ plate: 0 });
+    expect([fast.hits, fast.hull]).toEqual([1, 3]);
+    expect(fast.y).toBeGreaterThan(0);
+    const under = over(flat, { y: -30, vy: 900 });
+    hold(under, {}, 1);
+    expect(under.hits).toBe(1);
+    expect(under.y).toBeLessThan(-SHIP_RADIUS_CU);
+  });
+
+  it('stays solid while the ship is safe from harm, and ends at its edges', () => {
+    const safe = over(flat, { y: 20, vy: -300, invuln: 9 });
+    hold(safe, {}, 1);
+    expect(safe.hits).toBe(0);
+    expect(safe.y).toBeGreaterThan(0);
+    const beside = over(flat, { x: 101, y: 20, vy: -300 });
+    hold(beside, {}, 1);
+    expect([beside.hits, beside.vy]).toEqual([0, -300]);
+  });
+
+  it('pays one skim a plate, after a third of a second of glide', () => {
+    const s = over(flat, { dodgeReady: 0 });
+    expect(count(hold(s, {}, 0.28), 'skim')).toBe(0);
+    const events = hold(s, {}, 3);
+    expect(events.filter((e) => e.type === 'skim')).toMatchObject([
+      { plate: 0, gain: FLIGHT_TUNING.skimW },
+    ]);
+    expect(count(events, 'flipReset')).toBe(1);
+    expect([s.skims, s.w]).toEqual([1, 0.8 + FLIGHT_TUNING.skimW]);
+  });
+
+  it('pushes less the steeper the line, and not at all past the last angle', () => {
+    const spot = spotOn(flat, { x: 0, y: 15, z: 1000 });
+    const push = (degrees: number) => {
+      const angle = (degrees * Math.PI) / 180;
+      const v: Dir = [0, -160 * sin(angle), 160 * cos(angle)];
+      return fieldAt(flat, spot, [0, 1, 0], v, FLIGHT_TUNING)!;
+    };
+    expect(push(9).force[2]).toBeCloseTo(field.along, 9);
+    expect(push(18).force[2]).toBeGreaterThan(0);
+    expect(push(18).force[2]).toBeLessThan(field.along);
+    expect([push(26).force[2], push(26).isLine]).toEqual([0, false]);
+  });
+
+  it('sees a curved hull from outside and from within its hollow', () => {
+    const [c, n] = [cos(0.5), sin(0.5)];
+    const hull = { ...flat, z: 0, length: 1200, bend: 600 };
+    const place = { x: 0, y: 610 * c - 600, z: 610 * n };
+    const outside = spotOn(hull, place);
+    expect(outside.height).toBeCloseTo(10, 9);
+    expect(outside.isOver).toBe(true);
+    for (let i = 0; i < 3; i++) expect(outside.normal[i]).toBeCloseTo([0, c, n][i]!, 9);
+    expect(spotOn({ ...hull, length: 590 }, place).isOver).toBe(false);
+    const hollow = spotOn({ ...hull, bend: -600 }, { x: 0, y: 600 - 590 * c, z: 590 * n });
+    expect(hollow.height).toBeCloseTo(10, 9);
+    expect(hollow.isOver).toBe(true);
+    for (let i = 0; i < 3; i++) expect(hollow.normal[i]).toBeCloseTo([0, c, -n][i]!, 9);
+  });
+
+  it.each([600, -600])('carries a ship that turns with it round a hull of bend %d', (bend) => {
+    const s = over({ ...flat, z: 0, length: 1200, bend }, { z: 0, y: 15 });
+    for (let i = 0; i < 300; i++) {
+      const { normal } = spotOn(s.leg.plates![0]!, s);
+      Object.assign(s, { up: normal, right: [1, 0, 0], nose: [0, -normal[2], normal[1]] });
+      hold(s, {}, DT);
+      expect(s.gliding).toBe(0);
+    }
+    expect(s.hits).toBe(0);
+    expect(Math.abs(s.vy)).toBeGreaterThan(100);
   });
 });
 

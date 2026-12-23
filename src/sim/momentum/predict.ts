@@ -33,6 +33,7 @@ export function predictPath(s: Readonly<Flight>, seconds: number): PathPoint[] {
     gateTaken: s.gateTaken.slice(),
     rockHit: s.rockHit.slice(),
     skimmed: s.skimmed.slice(),
+    plateSkimmed: s.plateSkimmed.slice(),
   };
   const place = (steps: number): PathPoint => {
     return { x: ahead.x, y: ahead.y, z: ahead.z, seconds: steps * DT };

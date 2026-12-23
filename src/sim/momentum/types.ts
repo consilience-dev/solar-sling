@@ -49,6 +49,9 @@ export interface FlightState {
   stall: number;
   /** The underside faces a rock within twice `skimMargin` that has not been passed yet. */
   bellyNear: boolean;
+  /** The plate that a ship glides along, or -1, and for how many seconds it has. */
+  gliding: number;
+  glideTime: number;
   /** How thick the mist is that the ship is in, 0 (none) to 1. */
   mist: number;
   hull: number;
@@ -59,6 +62,8 @@ export interface FlightState {
   orbTaken: Uint8Array;
   gateTaken: Uint8Array;
   rockHit: Uint8Array;
+  /** 1 once a glide along the plate has paid. */
+  plateSkimmed: Uint8Array;
   /** Counts for the results. */
   hits: number;
   dodges: number;
@@ -134,6 +139,32 @@ export interface FlightPickup {
   x: number;
   y: number;
   z: number;
+}
+
+/**
+ * A piece of hull that ships cannot pass from either side, with a live face. A field over that face holds a ship that
+ * shows it its underside, and pushes it on along its own way as long as it flies along the plate.
+ */
+export interface FlightPlate extends FlightPickup {
+  /** The place is the middle of the live face. Unit vectors: out of that face there, and the way it is long. */
+  normal: Dir;
+  along: Dir;
+  /** Along `along`, measured on the face, and across it, cu. */
+  length: number;
+  width: number;
+  /** Radius of a curve along `along`. Above 0 the live face is its outside, below 0 its hollow. None: flat. */
+  bend?: number;
+  field: {
+    /** How far out it reaches, and the height that it holds a ship at, cu. */
+    reach: number;
+    height: number;
+    /** The most it pulls toward the plate. Below the engine's thrust, so that a ship can always leave. */
+    hold: number;
+    /** It pushes a ship off that comes lower than `height`, so hard at the face itself, cu/s². */
+    push: number;
+    /** How hard it pushes a ship on, cu/s². */
+    along: number;
+  };
 }
 
 /** A ring, taken once by flying through it from either side. */
@@ -212,6 +243,7 @@ export interface FlightLeg {
   /** Where several overlap it is as thick as the thickest, and the rest is their average by thickness. */
   mist?: FlightMist[];
   pulls?: FlightPull[];
+  plates?: FlightPlate[];
 }
 
 export interface FlightEvent {
@@ -247,6 +279,8 @@ export interface FlightEvent {
     | 'wreck';
   /** Which rock, wisp, orb or gate. */
   index?: number;
+  /** For a hit or a skim: which plate, when it was no rock. */
+  plate?: number;
   /** Where it happened. For a boost or a dodge: its direction. */
   x?: number;
   y?: number;
@@ -382,6 +416,16 @@ export interface FlightTuning {
   skimMargin: number;
   skimCone: number;
   skimSpeed: number;
+  /**
+   * The field of a plate holds a ship whose underside faces it within `glideCone` degrees. It pushes the ship on in
+   * full up to `glidePath` degrees between its way and the plate, and not at all from `glidePathEnd`. It damps a
+   * ship that leaves, per second. A glide of `glideSeconds` counts as a skim, once a plate.
+   */
+  glideCone: number;
+  glidePath: number;
+  glidePathEnd: number;
+  glideDamp: number;
+  glideSeconds: number;
   /** Rapidity for flying through a ring, without chains. */
   gateW: number;
   /** Rings taken soon after each other form a chain: the first is worth `chainW`, each later one a step more. */

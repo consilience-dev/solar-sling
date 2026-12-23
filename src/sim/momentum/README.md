@@ -33,6 +33,8 @@ The model of the momentum flight prototype (`docs`: FB3 section 4). It has priva
   `leg.pulls` are heavy things. A rock with a `shove` is solid for good and throws the ship off. The stall and
   the dodge measure against the course, not the gas, and the course goes on pushing during a stall. Only
   `ceiling` limits what it does, not `topSpeed`. `world.ts` holds all this without knowing the ship.
+- `leg.plates` are solid hulls with a live face, flat or bent (`plates.ts`). Its field holds a ship that shows it its
+  underside near `height`, pushes it on along its way, and pays one skim a plate. `s.gliding` says on which.
 - `predictPath(s, seconds)` flies a copy ahead with hands off, for the marker. `handsOffPilot` does so for a course.
 - A ring with `isBonus` pays like any other, but the star of the rings and the pilots do without it.
 - `STEADY_FLIGHT` is an optional switch to lay over the tuning: slip assist, top speed and fuel rate together.

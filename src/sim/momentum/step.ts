@@ -1,5 +1,6 @@
 import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { atan2, clamp, cos, exp, hypot, lerp, PI, pow, sin, TAU } from '@/core/dmath';
+import { fieldAt, spotOn } from './plates';
 import type {
   Dir,
   FlightEvent,
@@ -69,6 +70,11 @@ export const FLIGHT_TUNING: Readonly<FlightTuning> = {
   skimMargin: 15,
   skimCone: 45,
   skimSpeed: 60,
+  glideCone: 30,
+  glidePath: 10,
+  glidePathEnd: 25,
+  glideDamp: 4,
+  glideSeconds: 0.3,
   gateW: 0.15,
   ringChain: true,
   chainW: 0.06,
@@ -181,6 +187,8 @@ export function createFlight(
     dodgeReady: 1,
     stall: 0,
     bellyNear: false,
+    gliding: -1,
+    glideTime: 0,
     mist: 0,
     dodgeWasDown: false,
     dodgeSafe: 0,
@@ -192,6 +200,7 @@ export function createFlight(
     orbTaken: new Uint8Array(leg.orbs.length),
     gateTaken: new Uint8Array(leg.gates.length),
     rockHit: new Uint8Array(leg.rocks.length),
+    plateSkimmed: new Uint8Array(leg.plates?.length ?? 0),
     skimmed: new Uint8Array(leg.rocks.length),
     hits: 0,
     dodges: 0,
@@ -266,6 +275,7 @@ export function stepFlight(s: Flight, input: FlightInput, dt: number): void {
   refill(s, speedOf(s) * dt);
 
   touchRocks(s, from, s.t - dt);
+  touchPlates(s, from);
   s.bellyNear = isBellyNear(s);
   collect(s);
   drainChain(s, dt);
@@ -652,14 +662,15 @@ function current(past: number, outward: number, dt: number): number {
 
 /** Gas and heavy things push the ship whatever it does, also while it hangs. The stream's speed is not theirs. */
 function drift(s: Flight, dt: number): void {
-  const { mist, pulls } = s.leg;
+  const { mist, pulls, plates } = s.leg;
   const v: Dir = [s.vx, s.vy, s.vz];
   // While the ship hangs it sinks to `hangV`, so what the course does has to reach that too.
   const moved = s.stall > 0 ? [v, s.hangV] : [v];
   if (mist) soak(s, mist, moved, dt);
-  if (pulls) {
+  if (pulls || plates) {
     const force: Dir = [0, 0, 0];
-    for (const pull of pulls) addPull(pull, s, force);
+    for (const pull of pulls ?? []) addPull(pull, s, force);
+    glide(s, force, dt);
     for (const m of moved) for (let i = 0; i < 3; i++) m[i] = m[i]! + force[i]! * dt;
   }
   [s.vx, s.vy, s.vz] = v;
@@ -749,20 +760,24 @@ function touchRocks(s: Flight, [px, py, pz]: Dir, before: number): void {
 
 /** A close pass pays, but only with the underside to the rock. (x, y, z) is the ship, seen from the rock. */
 function skim(s: Flight, index: number, x: number, y: number, z: number): void {
-  const { skimW, skimBoosts, maxCharges } = s.tuning;
-  const at = { x: s.x, y: s.y, z: s.z };
-  if (!isBellyTo(s, x, y, z)) {
-    s.nearMisses += 1;
-    s.events.push({ type: 'nearMiss', index, ...at });
+  if (isBellyTo(s, x, y, z)) {
+    paySkim(s, { index });
     return;
   }
+  s.nearMisses += 1;
+  s.events.push({ type: 'nearMiss', index, x: s.x, y: s.y, z: s.z });
+}
+
+function paySkim(s: Flight, what: { index: number } | { plate: number }): void {
+  const { skimW, skimBoosts, maxCharges } = s.tuning;
+  const at = { ...what, x: s.x, y: s.y, z: s.z };
   s.skims += 1;
   addRapidity(s, skimW);
-  s.events.push({ type: 'skim', index, gain: skimW, ...at });
-  if (recharge(s, 'skim', index)) s.flipResets += 1;
+  s.events.push({ type: 'skim', gain: skimW, ...at });
+  if (recharge(s, 'skim', what)) s.flipResets += 1;
   else if (skimBoosts > 0 && s.boostCharges < maxCharges) {
     s.boostCharges = Math.min(maxCharges, s.boostCharges + skimBoosts);
-    s.events.push({ type: 'skimBoost', index, ...at });
+    s.events.push({ type: 'skimBoost', ...at });
   }
 }
 
@@ -789,51 +804,104 @@ function isBellyNear(s: Flight): boolean {
 }
 
 /** Gives the charge of the dodge back, and says whether it was missing. */
-function recharge(s: Flight, cause: 'gate' | 'skim', index: number): boolean {
+function recharge(
+  s: Flight,
+  cause: 'gate' | 'skim',
+  what: { index: number } | { plate: number },
+): boolean {
   if (s.dodgeReady >= 1) return false;
   s.dodgeReady = 1;
-  s.events.push({ type: 'flipReset', cause, index, x: s.x, y: s.y, z: s.z });
+  s.events.push({ type: 'flipReset', cause, ...what, x: s.x, y: s.y, z: s.z });
   return true;
 }
 
 /** A rock costs hull and cruise speed, and shoves the ship off. (x, y, z) is the ship, seen from the rock. */
 function hit(s: Flight, index: number, x: number, y: number, z: number): void {
-  const { shove } = s.leg.rocks[index]!;
-  if (shove !== undefined) throwOff(s, index, shove, x, y, z);
-  if (s.invuln > 0 || s.dodgeSafe > 0) return;
-  const { invulnSeconds, hitW, hitShove } = s.tuning;
-  s.hull -= 1;
-  s.hits += 1;
-  s.invuln = invulnSeconds;
-  addRapidity(s, -hitW);
-  if (shove === undefined) {
+  const rock = s.leg.rocks[index]!;
+  const off = Math.sqrt(x * x + y * y + z * z);
+  // From its very middle any way is out.
+  const way: Dir = off > 0 ? [x / off, y / off, z / off] : [0, 1, 0];
+  if (rock.shove !== undefined) {
+    const [rx, ry, rz] = rockAt(rock, s.t, [0, 0, 0]);
+    const reach = rock.radius + SHIP_RADIUS_CU;
+    throwOff(s, [rx + way[0] * reach, ry + way[1] * reach, rz + way[2] * reach], way, rock.shove);
+  }
+  if (!harm(s)) return;
+  if (rock.shove === undefined) {
     s.rockHit[index] = 1;
-    const off = Math.sqrt(x * x + y * y + z * z) || 1;
-    s.vx += (x / off) * hitShove;
-    s.vy += (y / off) * hitShove;
-    s.vz += (z / off) * hitShove;
+    const { hitShove } = s.tuning;
+    s.vx += way[0] * hitShove;
+    s.vy += way[1] * hitShove;
+    s.vz += way[2] * hitShove;
     holdCeiling(s);
   }
   s.events.push({ type: 'hit', index, x: s.x, y: s.y, z: s.z });
 }
 
-/** Puts the ship back on the surface it ran into, and sends it straight out. */
-function throwOff(s: Flight, index: number, shove: number, x: number, y: number, z: number): void {
-  const rock = s.leg.rocks[index]!;
-  const off = Math.sqrt(x * x + y * y + z * z);
-  // From its very middle any way is out.
-  const way: Dir = off > 0 ? [x / off, y / off, z / off] : [0, 1, 0];
-  const [rx, ry, rz] = rockAt(rock, s.t, [0, 0, 0]);
-  const reach = rock.radius + SHIP_RADIUS_CU;
-  s.x = rx + way[0] * reach;
-  s.y = ry + way[1] * reach;
-  s.z = rz + way[2] * reach;
-  const more = Math.max(0, shove - (s.vx * way[0] + s.vy * way[1] + s.vz * way[2]));
+/** What running into something costs. False while the ship is safe from harm. */
+function harm(s: Flight): boolean {
+  if (s.invuln > 0 || s.dodgeSafe > 0) return false;
+  s.hull -= 1;
+  s.hits += 1;
+  s.invuln = s.tuning.invulnSeconds;
+  addRapidity(s, -s.tuning.hitW);
+  return true;
+}
+
+/** Puts the ship on the surface it ran into, and sends it off along `way`, this fast at least. */
+function throwOff(s: Flight, [x, y, z]: Dir, way: Readonly<Dir>, speed: number): void {
+  s.x = x;
+  s.y = y;
+  s.z = z;
+  const more = Math.max(0, speed - (s.vx * way[0] + s.vy * way[1] + s.vz * way[2]));
   s.vx += way[0] * more;
   s.vy += way[1] * more;
   s.vz += way[2] * more;
   s.stall = 0;
   holdCeiling(s);
+}
+
+/** A plate stops a ship from either side, swept over the step, and does not give way. */
+function touchPlates(s: Flight, [x, y, z]: Dir): void {
+  s.leg.plates?.forEach((plate, i) => {
+    const before = spotOn(plate, { x, y, z });
+    const now = spotOn(plate, s);
+    const side = before.height < 0 ? -1 : 1;
+    const [high, low] = [before.height * side, now.height * side];
+    if (low >= SHIP_RADIUS_CU || low >= high) return;
+    // Where on the step it reached the hull. One that comes in over the edge is there already.
+    const f = clamp((high - SHIP_RADIUS_CU) / (high - low), 0, 1);
+    const met = { x: lerp(x, s.x, f), y: lerp(y, s.y, f), z: lerp(z, s.z, f) };
+    let spot = spotOn(plate, met);
+    if (!spot.isOver) {
+      if (!now.isOver || low <= -SHIP_RADIUS_CU) return;
+      spot = now;
+      Object.assign(met, { x: s.x, y: s.y, z: s.z });
+    }
+    const n = spot.normal;
+    const way: Dir = [n[0] * side, n[1] * side, n[2] * side];
+    const out = SHIP_RADIUS_CU - spot.height * side;
+    const place: Dir = [met.x + way[0] * out, met.y + way[1] * out, met.z + way[2] * out];
+    throwOff(s, place, way, s.tuning.hitShove);
+    if (harm(s)) s.events.push({ type: 'hit', plate: i, x: s.x, y: s.y, z: s.z });
+  });
+}
+
+/** Adds what the fields of the plates do, and keeps count of the glide. */
+function glide(s: Flight, force: Dir, dt: number): void {
+  let gliding = -1;
+  s.leg.plates?.forEach((plate, i) => {
+    const held = fieldAt(plate, spotOn(plate, s), s.up, [s.vx, s.vy, s.vz], s.tuning);
+    if (!held) return;
+    for (let k = 0; k < 3; k++) force[k] = force[k]! + held.force[k]!;
+    if (held.isLine && gliding < 0) gliding = i;
+  });
+  s.glideTime = gliding >= 0 && gliding === s.gliding ? s.glideTime + dt : 0;
+  s.gliding = gliding;
+  if (gliding < 0 || s.plateSkimmed[gliding] === 1 || s.invuln > 0) return;
+  if (s.glideTime < s.tuning.glideSeconds) return;
+  s.plateSkimmed[gliding] = 1;
+  paySkim(s, { plate: gliding });
 }
 
 function collect(s: Flight): void {
@@ -917,5 +985,5 @@ function takeGate(s: Flight, index: number): void {
   addRapidity(s, gain);
   s.events.push({ type: 'gate', index, gain, x, y, z });
   if (s.chain > 1) s.events.push({ type: 'chainGrow', chain: s.chain, x, y, z });
-  if (s.tuning.gateReset && recharge(s, 'gate', index)) s.gateResets += 1;
+  if (s.tuning.gateReset && recharge(s, 'gate', { index })) s.gateResets += 1;
 }
