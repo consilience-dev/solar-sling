@@ -511,6 +511,7 @@ class Page {
     this.events.push(...watch.events);
     const own = isFreeFlight(flight.leg) ? 'free' : this.settings.camera;
     this.view.setCamera(view ? (view.isFree ? 'free' : 'ring') : own);
+    this.ahead.update(flight, null, dt * watch.rate);
     this.undrawn += dt;
     if (draw && !this.loading) {
       // While it is paused only the watcher's own eye may move.
@@ -518,7 +519,7 @@ class Page {
       this.view.setShips([]);
       this.view.setLock(watch.lock.index);
       this.view.setDriftWarning(false);
-      this.view.setAhead({ wisps: [], orbs: [], gates: [] });
+      this.view.setAhead(this.ahead.taken);
       const [x, y] = view ? [view.lookX, view.lookY] : this.controls.look();
       this.view.look(x, y);
       this.view.update(prev, flight, frame, this.events, gaugesOf(flight, this.gauges));
