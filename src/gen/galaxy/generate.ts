@@ -59,13 +59,10 @@ function drawCandidates(
   needsGentle: boolean,
   previous: readonly ArchetypeId[],
 ): ArchetypeId[] {
-  // The only node of a layer leads everywhere in the next one, so nothing there may be of its kind.
-  const only = previous.length === 1 ? previous[0]! : null;
   for (let i = 0; i < TUNING.drawTries; i++) {
     const hand = drawDistinct(rng, region, count);
     const gentle = hand.some((id) => ARCHETYPE_TABLE[id].risk <= TUNING.gentleRisk);
-    const fresh = only === null ? !sameSet(hand, previous) : !hand.includes(only);
-    if ((gentle || !needsGentle) && fresh) return hand;
+    if ((gentle || !needsGentle) && !sameSet(hand, previous)) return hand;
   }
   throw new Error(`no valid set of ${count} systems for region ${region}`);
 }
@@ -81,65 +78,26 @@ function spreadLaterals(rng: Rng, count: number): number[] {
   );
 }
 
-type Stop = Pick<MapNode, 'id' | 'archetype' | 'lateral'>;
-
-/** No route leads from a system to another of the same kind. */
-const isChange = (a: Stop, b: Stop): boolean => a.archetype !== b.archetype;
-
-/**
- * Targets per source: the two or three nearest of another kind, with every target reached at least once.
- * Null when the arrangement does not allow that.
- */
-function linkNearest(rng: Rng, from: readonly Stop[], to: readonly Stop[]): number[][] | null {
-  const gap = (a: Stop, b: Stop): number => Math.abs(a.lateral - b.lateral);
-  const nearest = from.map((a) =>
-    to.filter((b) => isChange(a, b)).sort((p, q) => gap(a, p) - gap(a, q) || p.id - q.id),
-  );
+/** Targets per source node: the two or three nearest, with every target reached at least once. */
+function linkNearest(rng: Rng, from: readonly MapNode[], to: readonly MapNode[]): MapNode[][] {
+  const gap = (a: MapNode, b: MapNode): number => Math.abs(a.lateral - b.lateral);
+  const nearest = from.map((a) => [...to].sort((p, q) => gap(a, p) - gap(a, q) || p.id - q.id));
   const counts = from.map(() => (rng.chance(TUNING.thirdRouteChance) ? 3 : 2));
   const routes = from.map((_, i) => nearest[i]!.slice(0, counts[i]));
   for (const target of to) {
     if (routes.some((r) => r.includes(target))) continue;
-    const sources = from
-      .map((_, i) => i)
-      .filter((i) => routes[i]!.length === 2 && nearest[i]![2] === target);
-    if (sources.length === 0) return null;
-    const closest = sources.reduce((a, b) =>
-      gap(from[b]!, target) < gap(from[a]!, target) ? b : a,
-    );
-    routes[closest]!.push(target);
+    // Prefer a source whose third nearest is this target, so the "nearest" rule still holds.
+    const cost = (i: number): number =>
+      (routes[i]!.length === 2 && nearest[i]![2] === target ? 0 : 2) + gap(from[i]!, target);
+    const source = from.map((_, i) => i).reduce((a, b) => (cost(b) < cost(a) ? b : a));
+    routes[source]!.push(target);
   }
-  return routes.map((r) => r.map((b) => b.id));
+  return routes;
 }
-
-/** Near the core every system leads to all of the next layer that are of another kind. */
-const linkAll = (from: readonly Stop[], to: readonly Stop[]): number[][] =>
-  from.map((a) => to.filter((b) => isChange(a, b)).map((b) => b.id));
 
 function bearingBetween(from: MapNode, to: MapNode): number {
   const angle = atan2((to.lateral - from.lateral) * TUNING.bearingPerLateral, 1);
   return clamp(angle, -TUNING.maxBearing, TUNING.maxBearing);
-}
-
-/** Shuffles `hand` into an order that can be linked to the layer before it, and returns those links. */
-function arrange(
-  rng: Rng,
-  hand: ArchetypeId[],
-  laterals: readonly number[],
-  firstId: number,
-  from: readonly Stop[],
-  intoCore: boolean,
-): number[][] {
-  for (let i = 0; i < TUNING.drawTries; i++) {
-    rng.shuffle(hand);
-    const to = hand.map((archetype, k) => ({
-      id: firstId + k,
-      archetype,
-      lateral: laterals[k]!,
-    }));
-    const links = intoCore ? linkAll(from, to) : linkNearest(rng, from, to);
-    if (links !== null) return links;
-  }
-  throw new Error(`no way to link ${hand.join(', ')} to the layer before`);
 }
 
 export function generateMap(
@@ -161,8 +119,6 @@ export function generateMap(
 
   const nodes: MapNode[] = [];
   const layers: number[][] = [];
-  /** Per layer, per node: the nodes of the next layer it leads to. */
-  const links: number[][][] = [];
   const usedNames = new Set<string>([FINALE_NAME]);
 
   const nameNode = (id: number, layer: number, archetype: ArchetypeId): string => {
@@ -181,7 +137,7 @@ export function generateMap(
     const radiusLy = table.radiusLy[layer]!;
     let region = regionOfRadius(radiusLy);
     let hand: ArchetypeId[];
-    if (layer === 0) hand = previous = ['sunlike'];
+    if (layer === 0) hand = ['sunlike'];
     else if (layer === finale) hand = ['sgrA'];
     else {
       if (layer === cmz) region = 'cmz';
@@ -190,13 +146,10 @@ export function generateMap(
       hand = drawCandidates(rng, region, balance.run.candidatesPerLayer, needsGentle, previous);
       previous = [...hand];
       if (outpostLayers.includes(layer)) hand.push('outpost');
+      rng.shuffle(hand);
     }
 
     const laterals = spreadLaterals(rng, hand.length);
-    if (layer > 0) {
-      const from = layers[layer - 1]!.map((id) => nodes[id]!);
-      links.push(arrange(rng, hand, laterals, nodes.length, from, layer >= cmz));
-    }
     layers.push(
       hand.map((archetype, i) => {
         const id = nodes.length;
@@ -225,12 +178,16 @@ export function generateMap(
 
   const edges: MapEdge[] = [];
   for (let layer = 0; layer < finale; layer++) {
-    layers[layer]!.forEach((id, i) => {
-      for (const to of links[layer]![i]!.sort((p, q) => p - q)) {
+    const from = layers[layer]!.map((id) => nodes[id]!);
+    const to = layers[layer + 1]!.map((id) => nodes[id]!);
+    const intoCore = layer + 1 >= cmz;
+    const routes = intoCore ? from.map(() => to) : linkNearest(stream('edges', layer), from, to);
+    from.forEach((a, i) => {
+      for (const b of [...routes[i]!].sort((p, q) => p.id - q.id)) {
         edges.push({
-          from: id,
-          to,
-          bearing: bearingBetween(nodes[id]!, nodes[to]!),
+          from: a.id,
+          to: b.id,
+          bearing: bearingBetween(a, b),
           legLy: table.legLy[layer]!,
         });
       }

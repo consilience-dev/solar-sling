@@ -177,22 +177,12 @@ describe('edges', () => {
     }
   });
 
-  it('never leads from a system to another of the same kind', () => {
-    for (const map of ALL) {
-      for (const e of map.edges) {
-        expect(map.nodes[e.to]!.archetype).not.toBe(map.nodes[e.from]!.archetype);
-      }
-    }
-  });
-
-  it('leads to the nearest nodes of another kind in the next layer', () => {
+  it('leads to the nearest nodes of the next layer', () => {
     for (const map of ALL) {
       for (const n of map.nodes) {
         const gap = (id: number): number => Math.abs(map.nodes[id]!.lateral - n.lateral);
         const chosen = outEdges(map, n.id).map((e) => e.to);
-        const skipped = (map.layers[n.layer + 1] ?? []).filter(
-          (id) => !chosen.includes(id) && map.nodes[id]!.archetype !== n.archetype,
-        );
+        const skipped = (map.layers[n.layer + 1] ?? []).filter((id) => !chosen.includes(id));
         for (const id of skipped) {
           expect(gap(id)).toBeGreaterThanOrEqual(Math.max(...chosen.map(gap)));
         }
@@ -200,13 +190,11 @@ describe('edges', () => {
     }
   });
 
-  it('links the last disk layer to all of the CMZ that is of another kind, and on to the finale', () => {
+  it('links the last disk layer to the whole CMZ, and on to the finale', () => {
     for (const map of ALL) {
       for (const k of [map.layers.length - 4, map.layers.length - 3, map.layers.length - 2]) {
         for (const id of map.layers[k]!) {
-          const { archetype } = map.nodes[id]!;
-          const others = map.layers[k + 1]!.filter((to) => map.nodes[to]!.archetype !== archetype);
-          expect(outEdges(map, id).map((e) => e.to)).toEqual(others);
+          expect(outEdges(map, id).map((e) => e.to)).toEqual(map.layers[k + 1]);
         }
       }
     }
