@@ -1,0 +1,465 @@
+.hud {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template:
+    "speed names journey" auto
+    ". . ." 1fr
+    "ship supplies cargo" auto / 1fr auto 1fr;
+  gap: var(--s-2) var(--s-4);
+  padding: var(--edge-y) var(--edge-x);
+  animation: ui-fade var(--t-slow) ease-out;
+}
+/* No backdrop blur here: blurring a live canvas every frame is expensive. */
+.hud-block {
+  padding: var(--s-2) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--c-line-soft);
+  text-shadow: var(--shadow-text);
+}
+.hud .ui-icon {
+  display: block;
+  width: 1.3em;
+  height: 1.3em;
+  flex: none;
+}
+.hud :is(.hud-par, .hud-release) .ui-icon {
+  width: 0.9em;
+  height: 0.9em;
+}
+.hud-label,
+.hud-dim {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+  font-weight: 550;
+}
+.hud-huge {
+  font-size: var(--fs-44);
+  font-weight: 700;
+  line-height: 1;
+}
+.hud-large {
+  font-size: var(--fs-28);
+  font-weight: 700;
+  line-height: 1.1;
+}
+.hud-unit {
+  font-size: var(--fs-20);
+  font-weight: 600;
+  color: var(--c-text-2);
+}
+
+/* Bars */
+.hud-bar {
+  position: relative;
+  height: max(7px, calc(10 * var(--u)));
+  border-radius: var(--r-pill);
+  background: var(--c-track);
+  box-shadow: inset 0 0 0 1px rgba(8, 8, 28, 0.5);
+  overflow: hidden;
+}
+.hud-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: var(--fill);
+  border-radius: inherit;
+  background: var(--bar);
+}
+
+/* Speed */
+.hud-speed {
+  grid-area: speed;
+  justify-self: start;
+  align-self: start;
+  min-width: calc(260 * var(--u));
+}
+.hud-speed-value {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-1);
+}
+.hud-speed-notes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hud-gamma {
+  font-size: var(--fs-16);
+  font-weight: 650;
+}
+.hud-gamma i {
+  color: var(--c-text-2);
+}
+.hud-rapidity {
+  position: relative;
+  margin: var(--s-2) 0 var(--s-1);
+}
+.hud-bar--speed {
+  --bar: linear-gradient(90deg, #4a7dff, var(--c-anchor) 60%, #ffffff);
+}
+.hud-par-tick {
+  position: absolute;
+  top: calc(-4 * var(--u));
+  bottom: calc(-4 * var(--u));
+  width: max(2px, calc(3 * var(--u)));
+  margin-left: calc(-1.5 * var(--u));
+  border-radius: 2px;
+  background: var(--c-text);
+  box-shadow: 0 0 0 max(1px, calc(1.5 * var(--u))) rgba(8, 8, 28, 0.85);
+}
+.hud-par {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  font-size: var(--fs-14);
+  font-weight: 650;
+}
+.hud-par--ahead {
+  color: var(--c-gain);
+}
+.hud-par--behind {
+  color: var(--c-loss-text);
+}
+
+/* Names */
+.hud-names {
+  grid-area: names;
+  align-self: start;
+  text-align: center;
+}
+.hud-system {
+  font-family: var(--font-display);
+  font-size: var(--fs-20);
+  font-weight: 650;
+  line-height: 1.25;
+}
+.hud-system .hud-dim {
+  font-family: var(--font-text);
+  font-size: var(--fs-14);
+}
+.hud-region {
+  font-size: var(--fs-14);
+  color: var(--c-text-2);
+}
+.hud-rings {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4em;
+  margin-top: var(--s-1);
+  font-weight: 600;
+}
+.hud-ring-pips {
+  display: flex;
+  gap: var(--s-1);
+}
+.hud-ring-pips i {
+  width: calc(12 * var(--u) + 1px);
+  aspect-ratio: 1;
+  border: max(1.5px, calc(2 * var(--u))) solid rgba(111, 242, 255, 0.45);
+  border-radius: 50%;
+}
+.hud-ring-pips .is-on {
+  background: var(--c-anchor);
+  border-color: var(--c-anchor);
+}
+
+/* Journey */
+.hud-journey {
+  grid-area: journey;
+  justify-self: end;
+  align-self: start;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: flex-start;
+  gap: var(--s-2);
+  text-align: right;
+}
+.hud-clocks {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--s-3);
+  margin-top: var(--s-1);
+  font-size: var(--fs-14);
+}
+.hud-clocks dt {
+  color: var(--c-text-2);
+}
+.hud-pause {
+  display: grid;
+  place-items: center;
+  width: max(36px, calc(40 * var(--u)));
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--c-line);
+  font-size: var(--fs-14);
+  cursor: pointer;
+}
+.hud-pause:hover {
+  background: rgba(38, 48, 104, 0.85);
+}
+
+/* Ship condition */
+.hud-ship {
+  grid-area: ship;
+  justify-self: start;
+  align-self: end;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+.hud-dial {
+  position: relative;
+  width: max(58px, calc(84 * var(--u)));
+  aspect-ratio: 1;
+}
+.hud-dial svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.hud-arc,
+.hud-arc-track {
+  fill: none;
+  stroke-width: 9;
+  stroke-linecap: butt;
+}
+.hud-arc-track {
+  stroke: var(--c-track);
+}
+.hud-arc--heat {
+  stroke: #ffb25c;
+}
+.is-hot .hud-arc--heat {
+  stroke: var(--c-hazard);
+}
+.hud-arc--tether,
+.hud-arc-track--thin {
+  stroke-width: 5;
+}
+.hud-arc--tether {
+  stroke: var(--c-anchor);
+}
+.hud-arc--tether.is-straining {
+  stroke: var(--c-loss);
+  stroke-width: 8;
+}
+.hud-dial-text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  font-size: var(--fs-16);
+  font-weight: 700;
+  line-height: 1.05;
+}
+.hud-dial-text small {
+  font-size: var(--fs-12);
+  font-weight: 550;
+  color: var(--c-text-2);
+}
+.is-hot .hud-dial-text small {
+  color: var(--c-hazard-text);
+  font-weight: 800;
+}
+.hud-dial-tether {
+  position: absolute;
+  bottom: calc(-3 * var(--u));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: var(--fs-12);
+  line-height: 1;
+  color: var(--c-anchor);
+}
+.hud-pips {
+  display: flex;
+  gap: var(--s-1);
+  font-size: var(--fs-20);
+}
+.hud-pips > span {
+  opacity: 0.28;
+}
+.hud-pips > .is-on {
+  opacity: 1;
+}
+.hud-hull {
+  color: var(--c-hull);
+}
+
+/* Supplies */
+.hud-supplies {
+  grid-area: supplies;
+  align-self: end;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+}
+.hud-supply-rows {
+  display: grid;
+  gap: var(--s-1);
+  width: max(230px, calc(330 * var(--u)));
+}
+.hud-supply {
+  display: grid;
+  grid-template-columns: auto 1fr 2.9em;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--fs-16);
+}
+.hud-supply-value {
+  font-weight: 700;
+  text-align: right;
+}
+.hud-supply--snacks {
+  color: var(--c-snacks);
+}
+.hud-supply--fuel {
+  color: var(--c-fuel);
+}
+.hud-supply .hud-supply-value {
+  color: var(--c-text);
+}
+.hud-bar--fuel {
+  --bar: var(--c-fuel);
+}
+.hud-bar--snacks {
+  --bar: var(--c-snacks);
+  height: max(10px, calc(15 * var(--u)));
+}
+/* The part this leg will eat, then one notch per ration. */
+.hud-bar--snacks::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 calc(var(--step) - max(1.5px, 2 * var(--u))),
+      rgba(8, 8, 28, 0.85) 0 var(--step)
+    ),
+    linear-gradient(rgba(8, 8, 28, 0.55), rgba(8, 8, 28, 0.55)) no-repeat
+    calc(var(--fill) - var(--cost)) 0 / var(--cost) 100%;
+}
+.hud-note {
+  font-size: var(--fs-14);
+  line-height: 1.2;
+  text-align: center;
+}
+.hud-note.is-low {
+  color: var(--c-loss-text);
+}
+.hud-boost {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+}
+.hud-boost-pips {
+  color: var(--c-boost);
+  font-size: var(--fs-16);
+}
+.hud-supply.is-low,
+.hud-hull.is-low {
+  animation: hud-flash 0.9s ease-in-out infinite alternate;
+}
+.hud-supply.is-low .hud-bar {
+  box-shadow: 0 0 0 max(1.5px, calc(2 * var(--u))) var(--c-loss);
+}
+@keyframes hud-flash {
+  to {
+    opacity: 0.45;
+  }
+}
+[data-calm] :is(.hud-supply, .hud-hull).is-low {
+  animation: none;
+}
+
+.hud-release {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-1) var(--s-4);
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  box-shadow: inset 0 0 0 max(1px, calc(1.5 * var(--u))) currentColor;
+  font-size: var(--fs-28);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.hud .hud-release small {
+  font-size: var(--fs-12);
+  color: var(--c-text-2);
+}
+.hud-release.is-gain {
+  color: var(--c-gain);
+}
+.hud-release.is-loss {
+  color: var(--c-loss-text);
+}
+
+/* Cargo */
+.hud-cargo {
+  grid-area: cargo;
+  justify-self: end;
+  align-self: end;
+  font-size: var(--fs-20);
+  font-weight: 700;
+}
+.hud-cargo p {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--s-2);
+  text-align: right;
+}
+.hud .hud-cargo .hud-scrap .ui-icon {
+  color: var(--c-scrap);
+}
+.hud .hud-cargo .hud-exotic .ui-icon {
+  color: var(--c-exotic);
+}
+
+/* Phones held upright: two columns, clocks and small print go. */
+@media (max-width: 699px) {
+  .hud {
+    grid-template:
+      "speed journey" auto
+      "names names" auto
+      ". ." 1fr
+      "ship cargo" auto
+      "supplies supplies" auto / auto auto;
+  }
+  .hud-speed {
+    min-width: 0;
+  }
+  .hud-huge {
+    font-size: 26px;
+  }
+  .hud-large {
+    font-size: 18px;
+  }
+  .hud-names {
+    justify-self: center;
+  }
+  .hud-gamma,
+  .hud-clocks,
+  .hud-region {
+    display: none;
+  }
+  .hud-supply-rows {
+    width: 100%;
+  }
+  .hud-supplies {
+    align-items: stretch;
+  }
+  .hud-release {
+    align-self: center;
+  }
+}

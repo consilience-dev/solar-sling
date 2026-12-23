@@ -1,0 +1,108 @@
+import type { GameEvent, ResourceKind, SlingQuality } from '@/contracts';
+import { formatDw, formatInt } from '../format';
+import type { Toast, UiStore } from '../store';
+
+const RESOURCE_NAME: Record<ResourceKind, string> = {
+  fuel: 'Fuel',
+  snacks: 'Snacks',
+  scrap: 'Scrap',
+  exotic: 'Exotic matter',
+  boost: 'Boost charge',
+  hull: 'Hull repair',
+};
+const SLING: Record<SlingQuality, { text: string; tone: Toast['tone'] }> = {
+  perfect: { text: 'PERFECT', tone: 'good' },
+  good: { text: 'Good sling', tone: 'good' },
+  ok: { text: 'Sling', tone: 'neutral' },
+  bad: { text: 'Bad release', tone: 'bad' },
+};
+const DAMAGE: Record<Extract<GameEvent, { type: 'damage' }>['cause'], string> = {
+  planet: 'Hit a planet',
+  star: 'Burned by a star',
+  asteroid: 'Hit an asteroid',
+  beam: 'Caught in a beam',
+  flare: 'Caught in a flare',
+  heat: 'Overheated',
+  shell: 'Hit by a shock wave',
+  dust: 'Worn down by dust',
+  rogue: 'Hit a rogue world',
+  debris: 'Hit debris',
+};
+
+let nextId = 1;
+/** What a pickup toast counts, so later pickups can be added to it. */
+const pickups = new WeakMap<Toast, { kind: ResourceKind; amount: number }>();
+export const pickupKind = (toast: Toast): ResourceKind | undefined => pickups.get(toast)?.kind;
+
+/** Queues a message. A warning that is already waiting or showing is not repeated. */
+export function pushToast(store: UiStore, toast: Omit<Toast, 'id'>): void {
+  const queue = store.toasts.peek();
+  if (toast.kind === 'warning' && queue.some((t) => t.kind === 'warning' && t.text === toast.text))
+    return;
+  store.toasts.value = [...queue, { ...toast, id: nextId++ }];
+}
+
+/** Adds to the message already showing for this resource, or starts one. */
+export function pushPickup(store: UiStore, kind: ResourceKind, amount: number): void {
+  const queue = store.toasts.peek();
+  const existing = queue.find((t) => pickups.get(t)?.kind === kind);
+  const total = amount + (existing ? (pickups.get(existing)?.amount ?? 0) : 0);
+  const toast: Toast = {
+    id: existing?.id ?? nextId++,
+    kind: 'pickup',
+    text: RESOURCE_NAME[kind],
+    detail: `+${Number.isInteger(total) ? formatInt(total) : total.toFixed(1)}`,
+    tone: 'good',
+  };
+  pickups.set(toast, { kind, amount: total });
+  store.toasts.value = existing
+    ? queue.map((t) => (t === existing ? toast : t))
+    : [...queue, toast];
+}
+
+export function dismissToast(store: UiStore, id: number): void {
+  store.toasts.value = store.toasts.peek().filter((t) => t.id !== id);
+}
+
+const warn = (text: string, detail?: string): Omit<Toast, 'id'> => ({
+  kind: 'warning',
+  text,
+  detail,
+  tone: 'bad',
+});
+
+function describe(e: GameEvent): Omit<Toast, 'id'> | null {
+  switch (e.type) {
+    case 'tetherRelease':
+      return { kind: 'sling', ...SLING[e.quality], detail: formatDw(e.dw) };
+    case 'flyby':
+      return { kind: 'sling', text: 'Close flyby', tone: 'good', detail: formatDw(e.dw) };
+    case 'damage':
+      return warn(DAMAGE[e.cause], `Hull ${e.hull}`);
+    case 'bumper':
+      return { kind: 'info', text: 'Bumper saved you', tone: 'good' };
+    case 'tetherOverheat':
+      return warn('Tether overheated');
+    case 'flareWarn':
+      return warn('Flare building');
+    case 'heatWarning':
+      return warn('Too hot');
+    case 'fuelEmpty':
+      return warn('Out of fuel');
+    case 'snacksLow':
+      return warn('Snacks running low', `${e.rations.toFixed(1)} left`);
+    default:
+      return null;
+  }
+}
+
+/** Turns the sim's events for this frame into messages. Continuous scooping is left to the bars. */
+export function pushEvents(store: UiStore, events: readonly GameEvent[]): void {
+  for (const e of events) {
+    if (e.type === 'pickup') pushPickup(store, e.kind, e.amount);
+    else {
+      const toast = describe(e);
+      if (toast) pushToast(store, toast);
+    }
+  }
+}
