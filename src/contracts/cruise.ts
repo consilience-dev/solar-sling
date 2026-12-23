@@ -96,7 +96,7 @@ export interface CruiseStart {
   targetNode: number;
 }
 
-export type CruiseOutcome = 'arrived' | 'destroyed';
+export type CruiseOutcome = 'arrived' | 'destroyed' | 'starved';
 
 export interface CruiseState {
   tick: number;
