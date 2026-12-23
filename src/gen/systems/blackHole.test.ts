@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { hypot, PI } from '@/core';
 import { transitSim } from '@/sim/transit';
+import { chainGain } from './chains';
 import { closestApproach } from './checks';
+import { radialExtent } from './rails';
 import { coast, HOLD, launch, samples } from './testing-g5';
 
 const all = samples('blackHole', 60);
@@ -72,9 +74,70 @@ describe('blackHole', () => {
       expect(spec.bodies[0]!.orbit!.a).toBeLessThan(star.orbit!.a / 5);
       expect(spec.bodies[0]!.orbit!.period).toBeCloseTo(star.orbit!.period, 9);
     }
+  });
+
+  it('is a chain of 9 to 14 bodies that offers 2.4 times what the stage is worth', () => {
+    for (const { spec, p, seed } of all) {
+      const chain = spec.bodies.filter((b) => b.kind !== 'star' && b.kind !== 'blackHole');
+      expect(
+        chain.every((b) => b.anchor),
+        `seed ${seed}`,
+      ).toBe(true);
+      expect(chain.length, `seed ${seed}`).toBeGreaterThanOrEqual(9);
+      expect(chain.length, `seed ${seed}`).toBeLessThanOrEqual(14);
+      const worth = p.dwPar * p.node.boostFactor;
+      const moving = spec.bodies.filter((b) => b.orbit);
+      expect(chainGain(moving) / worth, `seed ${seed}`).toBeCloseTo(2.4, 1);
+      for (const b of moving) expect(chainGain([b])).toBeLessThanOrEqual(0.45 * worth + 1e-9);
+    }
+  });
+
+  it('offers a ring within 100 su of the start of every lane', () => {
+    for (const { spec, w, seed } of all) {
+      for (const lane of [0, 1, 2]) {
+        const s = launch(spec, lane, w);
+        const start = { x: s.x, y: s.y };
+        while (!s.outcome && s.tethers === 0) transitSim.step(s, HOLD);
+        expect(s.tethers, `seed ${seed} lane ${lane}`).toBe(1);
+        expect(hypot(s.x - start.x, s.y - start.y)).toBeLessThan(110);
+      }
+    }
+  });
+
+  it('leads the inner chain to the middle, where the hole is the last peg', () => {
+    for (const { spec, seed } of all) {
+      const hub = spec.bodies.filter((b) => b.kind === 'star' || b.kind === 'blackHole');
+      const edge = Math.max(
+        ...hub.map((b) => radialExtent(spec.bodies, b.id).hi + b.anchor!.ringRadius),
+      );
+      const lowest = Math.min(
+        ...spec.bodies
+          .filter((b) => !hub.includes(b))
+          .map((b) => b.orbit!.a - b.anchor!.ringRadius),
+      );
+      expect(lowest, `seed ${seed}`).toBeGreaterThan(edge);
+      // No longer than the longest link of a chain.
+      expect(lowest - edge, `seed ${seed}`).toBeLessThan(140);
+    }
+  });
+
+  it('keeps exotic matter inside the spiral and healing pods in risky places', () => {
     for (const { spec } of all) {
-      expect(spec.bodies.filter((b) => b.kind === 'planet').length).toBeLessThanOrEqual(2);
-      expect(spec.bodies.length).toBeGreaterThan(1);
+      const h = spec.bodies[0]!.radius;
+      const exotic = spec.pickups.filter((k) => k.kind === 'exotic');
+      expect(exotic.length).toBeGreaterThan(0);
+      for (const k of exotic) {
+        expect(k.body).toBe(0);
+        expect(k.r).toBeLessThan(3 * h);
+        expect(k.r).toBeGreaterThan(1.6 * h);
+      }
+      for (const k of spec.pickups.filter((x) => x.kind === 'snacks')) {
+        // In the hot disc, or on the circle nearest to a body.
+        const host = spec.bodies[k.body]!;
+        const nearest = Math.min(...spec.pickups.filter((x) => x.body === k.body).map((x) => x.r));
+        if (k.body === 0) expect(k.r).toBeLessThan(host.heat!.radius);
+        else expect(k.r).toBe(nearest);
+      }
     }
   });
 
