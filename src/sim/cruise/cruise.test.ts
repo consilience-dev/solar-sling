@@ -956,6 +956,19 @@ describe('state handling (invariant 9)', () => {
     expect(src.ringState[0]).toBe(0);
   });
 
+  it('takes the hazards as they are at create, and copyInto brings its own along', () => {
+    const rock: Hazard = { kind: 'debris', x: 0, y: 0, z: 1000, radius: 10, damage: 1 };
+    const s = launch(withHazards(rock));
+    // Not allowed, and this is why: the packed table still knows the old place.
+    s.leg = withHazards({ ...rock, z: 500 });
+    while (s.z < 550) step(s, COAST);
+    expect(s.damageTaken).toBe(0);
+    // The right way to change legs is a state made for the new one.
+    copyInto(s, launch(withHazards({ ...rock, z: 500 })));
+    while (s.z < 550) step(s, COAST);
+    expect(s.damageTaken).toBe(1);
+  });
+
   it('does nothing once the leg is over', () => {
     const s = launch(fxStraight);
     expect(() => result(s)).toThrow();
