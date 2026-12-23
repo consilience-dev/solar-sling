@@ -50,17 +50,18 @@ export function isInside(
 export const isSolid = (hazard: CruiseHazard): boolean =>
   hazard.kind === 'rogue' || hazard.kind === 'debris';
 
-/** Free space between a hazard and the middle of a gap for as long as ships may be there. */
-export function clearanceTo(
-  gap: Gap,
-  hazard: CruiseHazard,
-  parW: number,
-  balance: BalanceConfig,
-): number {
-  if (!isDrifting(hazard)) return distanceToSegment(gap.a, gap.b, hazard) - hazard.radius;
+/** Where a hazard is for as long as ships may meet it: from one point to another, the same for one at rest. */
+export function sweepOf(hazard: CruiseHazard, parW: number, balance: BalanceConfig): [Vec3, Vec3] {
+  if (!isDrifting(hazard)) return [hazard, hazard];
   const [from, to] = meetWindow(hazard, parW, balance);
-  const path = [positionAt(hazard, from), positionAt(hazard, to)] as const;
-  return segmentDistance(gap.a, gap.b, ...path) - hazard.radius;
+  return [positionAt(hazard, from), positionAt(hazard, to)];
+}
+
+/** Free space between a hazard and the middle of a gap all along its sweep. */
+export function clearanceTo(gap: Gap, hazard: CruiseHazard, [from, to]: [Vec3, Vec3]): number {
+  const nearest =
+    from === to ? distanceToSegment(gap.a, gap.b, from) : segmentDistance(gap.a, gap.b, from, to);
+  return nearest - hazard.radius;
 }
 
 /** A leg under construction. Everything placed goes through here, so the gaps stay clear. */
@@ -78,9 +79,10 @@ export class Course {
 
   /**
    * Places a hazard that is at `hazard`'s position when a par ship arrives, drifting with `drift`.
-   * Refuses when it would close a gap, hit another rock or sit on a pickup.
+   * Refuses when it would close a gap, hit another rock or sit on a pickup. Only a rock meant to fly
+   * through a gap names it as `crossing`.
    */
-  tryHazard(hazard: CruiseHazard, drift?: Vec3): boolean {
+  tryHazard(hazard: CruiseHazard, drift?: Vec3, crossing?: Gap): boolean {
     const { parW, balance } = this;
     const meeting = { x: hazard.x, y: hazard.y, z: hazard.z };
     const placed: CruiseHazard = { ...hazard };
@@ -94,8 +96,9 @@ export class Course {
     const reach = balance.cruise.lateralSpreadCu + TUNING.margin;
     if (placed.z <= 0 || Math.abs(placed.x) > reach || Math.abs(placed.y) > reach) return false;
     const solid = isSolid(hazard);
+    const sweep = sweepOf(placed, parW, balance);
     for (const { gap } of this.landmarks) {
-      if (clearanceTo(gap, placed, parW, balance) < gap.radius) return false;
+      if (gap !== crossing && clearanceTo(gap, placed, sweep) < gap.radius) return false;
     }
     if (solid) {
       for (const [i, other] of this.hazards.entries()) {
