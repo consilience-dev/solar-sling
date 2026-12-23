@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_BALANCE } from '@/contracts/balance';
 import { ARCHETYPE_IDS, type ArchetypeId } from '@/contracts/galaxy';
 import type { SystemSpec } from '@/contracts/system';
-import { hypot } from '@/core';
+import { atanh, hypot } from '@/core';
 import { transitSim } from '@/sim/transit';
 import {
   closestApproach,
@@ -115,20 +116,64 @@ describe('variety', () => {
 
 describe('homeSystem', () => {
   const home = (seed: number) => homeSystem(sampleNode('sunlike', seed, 0), SAMPLE_CONTEXT);
+  const { startW, endParW, diskLayers, diskLayersSnack } = DEFAULT_BALANCE.run;
+  /** Par gain per layer of a full trip and of a short one. */
+  const PARS = [diskLayers, diskLayersSnack].map((n) => (endParW - startW) / (n + 2));
 
   it('is valid and has the same layout for every seed', () => {
     const layout = (s: SystemSpec) => ({
-      bodies: s.bodies.map((b) => [b.kind, b.radius, b.orbit]),
+      bodies: s.bodies.map((b) => [b.kind, b.radius, b.orbit, b.anchor, b.scoop]),
       pickups: s.pickups,
       radius: s.radius,
     });
-    for (let seed = 0; seed < 20; seed++) {
-      const node = sampleNode('sunlike', seed, 0);
-      expect(systemProblems(home(seed), sampleParams(node), { scriptedLane: true })).toEqual([]);
-      expect(layout(home(seed))).toEqual(layout(home(0)));
+    for (const dwPar of PARS) {
+      const ctx = { ...SAMPLE_CONTEXT, dwPar };
+      const first = homeSystem(sampleNode('sunlike', 0, 0), ctx);
+      for (let seed = 0; seed < 20; seed++) {
+        // The map may give the first node a tier a little above 0.
+        const node = sampleNode('sunlike', seed, seed % 2 ? 0.05 : 0);
+        const spec = homeSystem(node, ctx);
+        const p = { ...sampleParams(node), dwPar };
+        expect(systemProblems(spec, p, { scriptedLane: true })).toEqual([]);
+        expect(layout(spec)).toEqual(layout(first));
+      }
     }
     expect(home(1).backdrop.seed).not.toBe(home(0).backdrop.seed);
+    expect(home(1).bodies[0]!.visual).not.toEqual(home(0).bodies[0]!.visual);
     expect(home(0).hazards).toEqual([]);
+  });
+
+  it('is a chain of small gains like every other system', () => {
+    for (const dwPar of PARS) {
+      const { bodies } = homeSystem(sampleNode('sunlike', 1, 0), { ...SAMPLE_CONTEXT, dwPar });
+      const pegs = bodies.filter((b) => b.anchor);
+      expect(pegs.length).toBeGreaterThanOrEqual(9);
+      expect(pegs.length).toBeLessThanOrEqual(14);
+      const gains = pegs.map((b) => atanh(maxBeta(bodies, b.id)) / dwPar);
+      expect(Math.max(...gains)).toBeLessThanOrEqual(0.35 + 1e-9);
+      expect(gains.reduce((sum, g) => sum + g, 0)).toBeCloseTo(2, 3);
+    }
+  });
+
+  it('is mostly planets, one of them a gas giant with fuel to skim', () => {
+    const pegs = home(1).bodies.filter((b) => b.orbit);
+    const classes = pegs.flatMap((b) => (b.visual.type === 'planet' ? [b.visual.class] : []));
+    expect(classes.length).toBeGreaterThan(pegs.length / 2);
+    expect(new Set(classes).size).toBeGreaterThanOrEqual(5);
+    const giant = pegs.find((b) => b.visual.type === 'planet' && b.visual.class === 'gasGiant');
+    expect(giant?.scoop?.resource).toBe('fuel');
+  });
+
+  it('has a ring within 100 su of the start of every lane', () => {
+    const spec = home(1);
+    for (const { offset } of spec.entryLanes) {
+      const y = -Math.sqrt(spec.radius ** 2 - offset ** 2);
+      const gaps = spec.bodies.map((b) => {
+        const s = bodyState(spec, b.id, 0, still());
+        return b.anchor ? hypot(s.x - offset, s.y - y) - b.anchor.ringRadius : spec.radius;
+      });
+      expect(Math.min(...gaps)).toBeLessThan(100);
+    }
   });
 });
 
