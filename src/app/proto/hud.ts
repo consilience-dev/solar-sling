@@ -1,4 +1,4 @@
-import type { Engine } from './input';
+import { type Engine, KEY_CAPS } from './input';
 import { type FlightReport, reportLine } from './results';
 import { type CameraMode, type Settings, SLIDERS } from './tune';
 
@@ -23,20 +23,20 @@ const KEYS: Record<Engine, ReadonlyArray<readonly [keys: string, does: string]>>
     ['Q E', 'roll'],
     ['Space', 'thrust along the nose, burns fuel'],
     ['Shift', 'boost: one hard kick'],
-    ['F or click', 'dodge'],
+    ['F or J', 'dodge'],
   ],
   drive: [
     ['W A S D', 'push that way, burns fuel'],
     ['Space', 'push straight ahead'],
     ['Shift', 'boost: one hard kick'],
-    ['F or click', 'dodge'],
+    ['F or J', 'dodge'],
   ],
 };
 
 const ENGINE_KEY = ['G', 'switch the way of pointing'] as const;
 
 const CONTROLLER =
-  'Controller, as in Rocket League: left stick aims, hold X or LB to roll with it, ' +
+  'Controller, as in Rocket League: left stick aims, hold X to roll with it, LB and RB roll, ' +
   'RT thrust, B boost, A dodge, Y camera, Start flies again. Press any button to wake it.';
 
 const OTHER_KEYS: ReadonlyArray<readonly [string, string]> = [
@@ -54,6 +54,7 @@ const questions = (bothEngines: boolean): string[] => [
     ? 'Which way of pointing is the game: Rocket League or the gravity drive?'
     : 'Is aiming by pitch, yaw and roll right, or too much?',
   'Is there enough in the way?',
+  'Would you play that again right now?',
 ];
 
 const HEADLINE = { arrived: 'Arrived', missed: 'Missed the gate', wrecked: 'Wrecked' } as const;
@@ -119,11 +120,14 @@ export class Hud {
   private readonly gates = el('div', 'gates');
   private readonly pointing = el('div', 'pointing');
   private readonly legend = el('div', 'legend');
+  private readonly caps = new Map<string, HTMLElement>();
+  private readonly capBox = el('div', 'caps');
   private readonly card = el('div', 'card');
   private readonly panel = el('div', 'panel');
   private readonly toastBox = el('div', 'toast');
   private readonly banner = el('div', 'banner');
   private readonly frames = el('div', 'frames');
+  private controllerOpen = false;
   private toastUntil = 0;
   private bannerUntil = 0;
   private lastRung = 0;
@@ -152,6 +156,7 @@ export class Hud {
       speedBox,
       el('div', 'status', this.hull, this.gates, this.pointing),
       this.legend,
+      this.capBox,
       this.banner,
       this.toastBox,
       this.frames,
@@ -162,7 +167,21 @@ export class Hud {
     this.panel.hidden = true;
     this.card.hidden = true;
     this.frames.hidden = true;
+    for (const row of KEY_CAPS) {
+      const line = el('div', 'cap-row');
+      for (const [code, cap] of row) {
+        const key = el('span', cap.length > 1 ? 'cap wide' : 'cap', cap);
+        this.caps.set(code, key);
+        line.append(key);
+      }
+      this.capBox.append(line);
+    }
     this.buildPanel();
+  }
+
+  /** Lights the keys the page sees as held, so that a chord the keyboard cannot report shows at once. */
+  showKeys(down: ReadonlySet<string>): void {
+    for (const [code, key] of this.caps) key.classList.toggle('on', down.has(code));
   }
 
   get cardUp(): boolean {
@@ -278,7 +297,7 @@ export class Hud {
           `${report.seconds.toFixed(1)} s, hit ${report.hits} ${report.hits === 1 ? 'time' : 'times'}.`,
       ),
       el('div', 'buttons', again, next),
-      el('h2', '', 'Three questions, when you have flown enough'),
+      el('h2', '', 'Four questions, when you have flown enough'),
       asked,
       el('h2', '', 'This flight in numbers, to paste into the thread'),
       text,
@@ -310,6 +329,7 @@ export class Hud {
 
   private buildPanel(): void {
     const rows: HTMLElement[] = [];
+    const forController: HTMLElement[] = [];
     for (const s of SLIDERS) {
       const value = el('span', 'value', String(this.settings[s.key]));
       const input = el('input');
@@ -327,7 +347,9 @@ export class Hud {
       input.addEventListener('change', () => input.blur());
       const label = el('label', '', s.label, value);
       label.htmlFor = input.id;
-      rows.push(el('div', 'row', label, input, el('small', '', s.hint)));
+      (s.controller ? forController : rows).push(
+        el('div', 'row', label, input, el('small', '', s.hint)),
+      );
     }
     if (this.bothEngines) {
       rows.push(
@@ -361,7 +383,12 @@ export class Hud {
         (classicTurning) => this.change({ classicTurning }),
       ),
     );
-    this.panel.replaceChildren(...rows);
+    const fold = el('details', 'fold', el('summary', '', 'Controller'), ...forController);
+    fold.open = this.controllerOpen;
+    fold.addEventListener('toggle', () => {
+      this.controllerOpen = fold.open;
+    });
+    this.panel.replaceChildren(...rows, fold);
   }
 
   private choice<T extends string>(

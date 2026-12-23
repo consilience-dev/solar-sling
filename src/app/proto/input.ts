@@ -3,13 +3,33 @@ import type { momentum } from '@/sim';
 type Dir = momentum.Dir;
 
 const TUNING = {
-  /** Stick travel that counts as none. */
-  deadZone: 0.15,
   /** How far a trigger must be pulled to count as held. */
   trigger: 0.3,
-  /** Controller buttons in the standard layout: A, B, X, Y, left bumper, right trigger, back, start. */
-  pad: { dodge: 0, boost: 1, roll: 2, camera: 3, rollBumper: 4, thrust: 7, engine: 8, again: 9 },
+  /**
+   * Controller buttons in the standard layout, as Rocket League has them: A dodge (its jump), B boost, X held
+   * to roll with the stick, Y camera, right trigger thrust. The bumpers roll left and right on their own,
+   * the binding most players of that game choose.
+   */
+  pad: {
+    dodge: 0,
+    boost: 1,
+    rollWithStick: 2,
+    camera: 3,
+    rollLeft: 4,
+    rollRight: 5,
+    thrust: 7,
+    engine: 8,
+    again: 9,
+  },
 };
+
+/** How a stick is read. Players of Rocket League expect to set both. */
+export interface StickFeel {
+  /** Stick travel that counts as none, 0 to 1. */
+  deadzone: number;
+  /** Multiplies the stick, so that full turn comes before full travel. */
+  sensitivity: number;
+}
 
 /**
  * Keys by their place on the keyboard, so that Shift and the layout do not change them. Ctrl is left out on
@@ -27,6 +47,27 @@ const KEYS = {
   boost: ['ShiftLeft', 'ShiftRight'],
   dodge: ['KeyF', 'KeyJ'],
 } as const;
+
+/** The keys of the flight in the rows of a keyboard, for the panel that shows which ones the page sees. */
+export const KEY_CAPS: ReadonlyArray<ReadonlyArray<readonly [code: string, cap: string]>> = [
+  [
+    ['KeyQ', 'Q'],
+    ['KeyW', 'W'],
+    ['KeyE', 'E'],
+  ],
+  [
+    ['KeyA', 'A'],
+    ['KeyS', 'S'],
+    ['KeyD', 'D'],
+    ['KeyF', 'F'],
+    ['KeyJ', 'J'],
+  ],
+  [
+    ['ShiftLeft', 'Shift'],
+    ['Space', 'Space'],
+    ['ShiftRight', 'Shift'],
+  ],
+];
 
 export type Engine = 'rocket' | 'drive';
 export type Command = 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute';
@@ -144,21 +185,29 @@ export function heldFromKeys(down: ReadonlySet<string>, out: Held): Held {
   return out;
 }
 
-/** A stick axis with its dead zone taken out, rescaled so that it still reaches 1. */
-export function stick(value: number): number {
+/** A stick axis with its dead zone taken out, rescaled so that it still reaches 1, then made keener. */
+export function stick(value: number, feel: Readonly<StickFeel>): number {
   const size = Math.abs(value);
-  if (size <= TUNING.deadZone) return 0;
-  return (Math.sign(value) * (size - TUNING.deadZone)) / (1 - TUNING.deadZone);
+  if (size <= feel.deadzone) return 0;
+  const travel = (size - feel.deadzone) / (1 - feel.deadzone);
+  return Math.sign(value) * Math.min(1, travel * feel.sensitivity);
 }
 
-/** A controller's share, added to what the keyboard holds. Left stick, X or the left bumper to roll with it. */
-export function addPad(pad: Pick<Gamepad, 'axes' | 'buttons'>, out: Held): Held {
+/** A controller's share, added to what the keyboard holds. */
+export function addPad(
+  pad: Pick<Gamepad, 'axes' | 'buttons'>,
+  feel: Readonly<StickFeel>,
+  out: Held,
+): Held {
   const pressed = (i: number): boolean => pad.buttons[i]?.pressed === true;
-  const x = stick(pad.axes[0] ?? 0);
-  const y = -stick(pad.axes[1] ?? 0);
-  if (pressed(TUNING.pad.roll) || pressed(TUNING.pad.rollBumper))
-    out.roll = clampUnit(out.roll + x);
-  else out.x = clampUnit(out.x + x);
+  const x = stick(pad.axes[0] ?? 0, feel);
+  const y = -stick(pad.axes[1] ?? 0, feel);
+  const bumpers = (pressed(TUNING.pad.rollRight) ? 1 : 0) - (pressed(TUNING.pad.rollLeft) ? 1 : 0);
+  if (pressed(TUNING.pad.rollWithStick)) out.roll = clampUnit(out.roll + x + bumpers);
+  else {
+    out.x = clampUnit(out.x + x);
+    out.roll = clampUnit(out.roll + bumpers);
+  }
   out.y = clampUnit(out.y + y);
   out.thrust ||= (pad.buttons[TUNING.pad.thrust]?.value ?? 0) > TUNING.trigger;
   out.boost ||= pressed(TUNING.pad.boost);
@@ -175,7 +224,6 @@ const isField = (target: EventTarget | null): boolean =>
 export class Controls {
   private readonly down = new Set<string>();
   private readonly queue: Command[] = [];
-  private click = false;
   private padSeen = false;
   private padNews = false;
   private readonly padWas: Record<'camera' | 'engine' | 'again', boolean> = {
@@ -184,8 +232,11 @@ export class Controls {
     again: false,
   };
 
-  /** `surface` is what a mouse click dodges on. */
-  constructor(surface: HTMLElement) {
+  /** How the controller's stick is read; the page's sliders change it. */
+  feel: StickFeel = { deadzone: 0.15, sensitivity: 1 };
+
+  /** Nothing is on the mouse or the trackpad: a palm on a MacBook's trackpad must not fly the ship. */
+  constructor() {
     window.addEventListener('keydown', (e) => {
       if (isField(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (!HANDLED.has(e.code)) return;
@@ -198,29 +249,25 @@ export class Controls {
       this.down.delete(e.code);
     });
     window.addEventListener('blur', () => this.release());
-    surface.addEventListener('pointerdown', () => {
-      this.click = true;
-    });
-    window.addEventListener('pointerup', () => {
-      this.click = false;
-    });
-    surface.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  /** The keys the page sees as held right now. */
+  seen(): ReadonlySet<string> {
+    return this.down;
   }
 
   /** Lets go of everything, as when the window loses the keyboard. */
   release(): void {
     this.down.clear();
-    this.click = false;
   }
 
   read(out: Held): Held {
     heldFromKeys(this.down, out);
-    out.dodge ||= this.click;
     const pad = this.pad();
     if (pad) {
       if (!this.padSeen) this.padNews = true;
       this.padSeen = true;
-      addPad(pad, out);
+      addPad(pad, this.feel, out);
       for (const name of ['camera', 'engine', 'again'] as const) {
         const now = pad.buttons[TUNING.pad[name]]?.pressed === true;
         if (now && !this.padWas[name]) this.queue.push(name);

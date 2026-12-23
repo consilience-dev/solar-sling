@@ -85,7 +85,7 @@ class Page {
 
   constructor(viewHost: HTMLElement, hudRoot: HTMLElement) {
     if (!this.bothEngines) this.settings.engine = 'rocket';
-    this.controls = new Controls(viewHost);
+    this.controls = new Controls();
     this.view = new SketchView(viewHost);
     this.hud = new Hud(
       hudRoot,
@@ -99,6 +99,10 @@ class Page {
       this.bothEngines,
     );
     applySettings(this.settings, this.tuning);
+    this.controls.feel = {
+      deadzone: this.settings.deadzone,
+      sensitivity: this.settings.sensitivity,
+    };
     this.flight = this.newFlight();
     this.prev = {
       ...this.flight,
@@ -145,6 +149,7 @@ class Page {
   private change(settings: Settings): void {
     this.settings = settings;
     applySettings(settings, this.tuning);
+    this.controls.feel = { deadzone: settings.deadzone, sensitivity: settings.sensitivity };
     this.view.setCamera(settings.camera);
     saveSettings(settings);
   }
@@ -238,6 +243,7 @@ class Page {
       now,
     );
     this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
+    this.hud.showKeys(this.controls.seen());
   }
 
   private frameMean(): number {

@@ -23,6 +23,9 @@ export interface Settings {
   turn: number;
   stabiliser: number;
   rocks: number;
+  /** The controller's stick: travel that counts as none, and how keen it is. */
+  deadzone: number;
+  sensitivity: number;
   engine: Engine;
   camera: CameraMode;
   invertPitch: boolean;
@@ -30,12 +33,14 @@ export interface Settings {
   classicTurning: boolean;
 }
 
-export type SliderKey = 'thrust' | 'turn' | 'stabiliser' | 'rocks';
+export type SliderKey = 'thrust' | 'turn' | 'stabiliser' | 'rocks' | 'deadzone' | 'sensitivity';
 
 export interface Slider {
   key: SliderKey;
   label: string;
   hint: string;
+  /** Only of use with a controller: kept in a fold of its own. */
+  controller?: true;
   min: number;
   max: number;
   step: number;
@@ -74,6 +79,24 @@ export const SLIDERS: readonly Slider[] = [
     max: 2,
     step: 0.25,
   },
+  {
+    key: 'deadzone',
+    label: 'Stick dead zone',
+    hint: 'stick travel that counts as none',
+    controller: true,
+    min: 0.05,
+    max: 0.4,
+    step: 0.05,
+  },
+  {
+    key: 'sensitivity',
+    label: 'Stick sensitivity',
+    hint: 'higher reaches full turn sooner',
+    controller: true,
+    min: 0.5,
+    max: 2,
+    step: 0.1,
+  },
 ];
 
 export const DEFAULTS: Readonly<Settings> = {
@@ -81,6 +104,8 @@ export const DEFAULTS: Readonly<Settings> = {
   turn: 1,
   stabiliser: 0,
   rocks: 1,
+  deadzone: 0.15,
+  sensitivity: 1,
   engine: 'rocket',
   camera: 'target',
   invertPitch: false,
@@ -136,8 +161,10 @@ export function applySettings(settings: Readonly<Settings>, tuning: momentum.Fli
   tuning.rollDamping = damping[2]!;
 }
 
-/** The slider values alone, for the results line. */
-export function sliderValues(settings: Readonly<Settings>): Record<SliderKey, number> {
+/** The values of the sliders that shape the flight, for the results line. */
+export function sliderValues(
+  settings: Readonly<Settings>,
+): Record<'thrust' | 'turn' | 'stabiliser' | 'rocks', number> {
   return {
     thrust: settings.thrust,
     turn: settings.turn,

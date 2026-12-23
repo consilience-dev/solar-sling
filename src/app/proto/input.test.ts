@@ -84,25 +84,37 @@ describe('controller', () => {
     ),
   });
 
+  const feel = { deadzone: 0.15, sensitivity: 1 };
+
   it('ignores a resting stick and still reaches full travel', () => {
-    expect(stick(0.1)).toBe(0);
-    expect(stick(-1)).toBeCloseTo(-1);
-    expect(stick(0.575)).toBeCloseTo(0.5);
+    expect(stick(0.1, feel)).toBe(0);
+    expect(stick(-1, feel)).toBeCloseTo(-1);
+    expect(stick(0.575, feel)).toBeCloseTo(0.5);
+  });
+
+  it('follows the dead zone and sensitivity it is given', () => {
+    expect(stick(0.1, { deadzone: 0.05, sensitivity: 1 })).toBeGreaterThan(0);
+    expect(stick(0.575, { deadzone: 0.15, sensitivity: 2 })).toBeCloseTo(1);
+    expect(stick(-0.3625, { deadzone: 0.15, sensitivity: 2 })).toBeCloseTo(-0.5);
   });
 
   it('pitches up when the stick is pulled back', () => {
-    const held = addPad(pad([0, 1]), nothingHeld());
+    const held = addPad(pad([0, 1]), feel, nothingHeld());
     expect(aim(held, level, noHands()).pitch).toBeCloseTo(1);
   });
 
-  it('rolls with the stick while X or the left bumper is held', () => {
-    expect(addPad(pad([1, 0], [2]), nothingHeld())).toMatchObject({ x: 0, roll: 1 });
-    expect(addPad(pad([-1, 0], [4]), nothingHeld())).toMatchObject({ x: 0, roll: -1 });
+  it('rolls with the stick while X is held, and with the bumpers on their own', () => {
+    expect(addPad(pad([1, 0], [2]), feel, nothingHeld())).toMatchObject({ x: 0, roll: 1 });
+    expect(addPad(pad([0, 0], [4]), feel, nothingHeld())).toMatchObject({ x: 0, roll: -1 });
+    expect(addPad(pad([1, 0], [5]), feel, nothingHeld())).toMatchObject({ x: 1, roll: 1 });
   });
 
   it('thrusts on the right trigger, boosts on B and dodges on A', () => {
-    expect(addPad(pad([0, 0], [], 0.8), nothingHeld())).toMatchObject({ thrust: true });
-    expect(addPad(pad([0, 0], [], 0.1), nothingHeld())).toMatchObject({ thrust: false });
-    expect(addPad(pad([0, 0], [1, 0]), nothingHeld())).toMatchObject({ boost: true, dodge: true });
+    expect(addPad(pad([0, 0], [], 0.8), feel, nothingHeld())).toMatchObject({ thrust: true });
+    expect(addPad(pad([0, 0], [], 0.1), feel, nothingHeld())).toMatchObject({ thrust: false });
+    expect(addPad(pad([0, 0], [1, 0]), feel, nothingHeld())).toMatchObject({
+      boost: true,
+      dodge: true,
+    });
   });
 });

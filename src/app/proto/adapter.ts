@@ -1,4 +1,5 @@
-import { momentum } from '@/sim';
+import { makeCourse } from '@/gen/momentum';
+import type { momentum } from '@/sim';
 import type { Hands } from './input';
 import type { Gauges } from './view';
 
@@ -29,7 +30,7 @@ export const spentOf = (
   emptySeconds: s.emptySeconds,
 });
 
-/** The course for a seed. `density` scales the rocks, 1 being the tuned course. */
+/** The tuned course for a seed. `density` scales the rocks and leaves gates, wisps and orbs where they are. */
 export function courseFor(seed: number, density: number): momentum.FlightLeg {
-  return momentum.makeLeg(seed, density);
+  return makeCourse(seed, density);
 }

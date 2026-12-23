@@ -100,6 +100,49 @@ body {
   opacity: 0.75;
 }
 
+.caps {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  opacity: 0.8;
+}
+
+.cap-row {
+  display: flex;
+  gap: 4px;
+}
+
+.cap {
+  min-width: 22px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  border: 1px solid rgb(255 255 255 / 30%);
+  font-family: "Orbitron Variable", sans-serif;
+  font-size: 11px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.cap.wide {
+  min-width: 56px;
+}
+
+.cap.on {
+  background: #ffd24a;
+  border-color: #ffd24a;
+  color: #05030d;
+}
+
+.fold summary {
+  cursor: pointer;
+  opacity: 0.8;
+  margin-bottom: 8px;
+}
+
 .keys {
   display: grid;
   grid-template-columns: max-content 1fr;
