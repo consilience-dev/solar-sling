@@ -46,6 +46,12 @@ const TUNING = {
   improveWidth: 4,
   improveReleases: 26,
   improveSpread: 14,
+  /** Share of the swings in which full reel input is tried besides none. In the others the line is let out. */
+  reelIn: 0.7,
+  /** Chance that an improvement round changes the reel of the swing it moves. */
+  reelChange: 0.2,
+  /** Worth of exit rapidity next to medal progress. It breaks ties and keeps players from braking. */
+  speedWorth: 0.15,
   /** Nodes that lose more rapidity than this on one swing are dropped at once. */
   maxLoss: 0.6,
   /** Dock goals: value lost over the longest flight. */
@@ -65,17 +71,21 @@ export interface Goal {
   dockMaxRapidity: number;
 }
 
+export type Reel = -1 | 0 | 1;
+
 export interface Swing {
   body: number;
   press: number;
   release: number;
   boost: boolean;
+  /** Reel input during the whole swing: -1 lets the line out, 0 leaves it to itself, 1 reels in. */
+  reel: Reel;
 }
 
 export interface Found {
   root: number;
   swings: Swing[];
-  /** What the search maximises: exit rapidity, or for docking a number that falls with time. */
+  /** What the search maximises: `worthOf` the ship on exit, or for docking a number that falls with time. */
   value: number;
 }
 
@@ -96,10 +106,12 @@ export interface SearchLimits {
   maxSlings?: number;
   /** Last tick on which a plan may end. */
   maxTick?: number;
+  /** Consider working the reel. Default: true. */
+  useReel?: boolean;
   /** Consider firing one boost charge per swing. */
   useBoost?: boolean;
   seed?: number;
-  /** Stop as soon as a plan is worth this much. */
+  /** Stop as soon as a plan is worth this much, see `Found.value`. */
   enough?: number;
   keep?: number;
   /** Keep only the best plan per sequence of bodies, so that the improvement rounds see different ideas. */
@@ -179,10 +191,12 @@ export class PlanSearch {
       const releases = pick(TUNING.releases, round);
       let first = nodes.slice();
       if (tethered !== null) {
-        this.model.swingFrom(tethered);
-        const swing = { body: tethered.tBody, press: tethered.tick, boost: false };
         first = [];
-        this.releaseAll(nodes[0]!, swing, releases * 2, first);
+        for (const reel of this.limits.useReel === false ? NO_REEL : REELS) {
+          this.model.swingFrom(tethered, reel);
+          const swing = { body: tethered.tBody, press: tethered.tick, boost: false, reel };
+          this.releaseAll(nodes[0]!, swing, releases * 2, first);
+        }
       }
       yield* this.beam(first, pick(TUNING.widths, round), pick(TUNING.grabs, round), releases);
       // A tethered start cannot be cut and flown again from the root.
@@ -254,7 +268,7 @@ export class PlanSearch {
       node.score = -Infinity;
       return;
     }
-    const base = docking ? -node.w : node.w;
+    const base = docking ? -node.w : worthOf(node.ship);
     node.score = base + TUNING.hope * hope;
     const slotTime = Math.floor(nextTick / TUNING.slotTicks);
     node.slot = slotTime * 4096 + next * 64 + (node.swing === null ? 63 : node.swing.body);
@@ -313,9 +327,13 @@ export class PlanSearch {
     for (let i = 0; i < count && !this.done; i++) {
       const g = this.options[i]!;
       const press = this.optionFirst[i]! ? Math.max(g.earliest, g.tick - TUNING.leadTicks) : g.tick;
-      this.swings(node, g, press, false, releases, out);
-      if (this.limits.useBoost && node.ship.boost >= 1) {
-        this.swings(node, g, press, true, releases, out);
+      const boosts = this.limits.useBoost && node.ship.boost >= 1 ? BOOSTS : NO_BOOST;
+      for (const boost of boosts) this.swings(node, g, { press, boost, reel: 0 }, releases, out);
+      if (this.limits.useReel !== false) {
+        // Reeling in winds the ship up at once, letting out keeps the swing slow and wide.
+        const slow = g.body === this.goal.dockBody || !this.rng.chance(TUNING.reelIn);
+        const reel = slow ? -1 : 1;
+        for (const boost of boosts) this.swings(node, g, { press, boost, reel }, releases, out);
       }
       if (this.sliceDone) yield;
     }
@@ -367,14 +385,13 @@ export class PlanSearch {
   private swings(
     node: Node,
     g: Grab,
-    press: number,
-    boost: boolean,
+    how: Pick<Swing, 'press' | 'boost' | 'reel'>,
     releases: number,
     out: Node[],
   ): void {
     const model = this.model;
-    model.swing(g.ship, g.body, g.tick, boost);
-    this.releaseAll(node, { body: g.body, press, boost }, releases, out);
+    model.swing(g.ship, g.body, g.tick, how.boost, how.reel);
+    this.releaseAll(node, { body: g.body, ...how }, releases, out);
   }
 
   /** Tries releases all along the hold record of the model. */
@@ -456,8 +473,10 @@ export class PlanSearch {
     if (this.model.coast(node.ship, press, swing.release + spread) !== End.Engaged) return;
     const grabbed = this.model.holdBody;
     copyShip(this.scratch, this.model.at);
-    this.model.swing(this.scratch, grabbed, this.scratch.tick + 1, swing.boost);
-    const part = { body: grabbed, press, boost: swing.boost };
+    const change = this.limits.useReel !== false && rng.chance(TUNING.reelChange);
+    const reel = change ? rng.pick(REELS) : swing.reel;
+    this.model.swing(this.scratch, grabbed, this.scratch.tick + 1, swing.boost, reel);
+    const part = { body: grabbed, press, boost: swing.boost, reel };
     const around = swing.release - this.model.holdTick - 1;
     const reach = rng.pick([4, 8, 16, 40]);
     for (let r = 0; r < 9; r++) {
@@ -480,13 +499,21 @@ export class PlanSearch {
     if (model.coast(node.ship, swing.press, swing.release) !== End.Engaged) return null;
     if (model.holdBody !== swing.body) return null;
     copyShip(this.scratch, model.at);
-    model.swing(this.scratch, swing.body, this.scratch.tick + 1, swing.boost);
+    model.swing(this.scratch, swing.body, this.scratch.tick + 1, swing.boost, swing.reel);
     const i = swing.release - model.holdTick - 1;
     if (i < 0 || i >= model.holdCount) return null;
     const w = model.letGo(i, this.scratch);
     return w < 0 ? null : this.child(node, swing, this.scratch, w);
   }
 }
+
+const REELS: readonly Reel[] = [0, 1, -1];
+const NO_REEL: readonly Reel[] = [0];
+const BOOSTS = [false, true] as const;
+const NO_BOOST = [false] as const;
+
+/** Medal progress first, then speed. Speed cut off by the limit still counts. */
+export const worthOf = (s: Ship): number => s.earned + TUNING.speedWorth * (rapidity(s) + s.over);
 
 const pick = <T>(list: readonly T[], i: number): T => list[Math.min(i, list.length - 1)]!;
 
@@ -534,5 +561,5 @@ const dockValue = (model: FlightModel, tick: number): number =>
 function endValue(model: FlightModel, end: End, goal: Goal): number {
   const at = model.at;
   if (goal.dockBody >= 0) return end === End.Docked ? dockValue(model, at.tick) : -Infinity;
-  return end === End.Exited && acceptable(goal, bearingOf(at)) ? rapidity(at) : -Infinity;
+  return end === End.Exited && acceptable(goal, bearingOf(at)) ? worthOf(at) : -Infinity;
 }

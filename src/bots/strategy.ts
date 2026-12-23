@@ -29,6 +29,8 @@ const TUNING = {
   followed: [3, 4, 6],
   /** Swings after which the ship can simply coast out: this many are always followed up. */
   followedOut: 2,
+  /** Release errors tried, in units of the largest one. Presses are tried early, exact and late. */
+  lateness: [-1, -0.5, 0, 0.5, 1],
   /** At most this many tested swings with the same body and turn. */
   perGroup: 5,
   /** How much of the next swing's possible gain counts when a state is judged at a glance. */
@@ -48,7 +50,7 @@ export interface Move {
   turn: Turn | null;
   /** null = coast out of the system. */
   swing: Swing | null;
-  /** Exit rapidity that is reached even with the worst timings. */
+  /** Medal progress (`dwEarned`) that is reached even with the worst timings. */
   worst: number;
 }
 
@@ -160,7 +162,7 @@ export class SimpleStrategy {
     const end = this.model.coast(ship);
     if (goal.dockBody >= 0) return end === End.Docked ? TUNING.dockValue : -Infinity;
     const at = this.model.at;
-    return end === End.Exited && acceptable(goal, bearingOf(at)) ? rapidity(at) : -Infinity;
+    return end === End.Exited && acceptable(goal, bearingOf(at)) ? at.earned : -Infinity;
   }
 
   /** Whether the state last passed to `glance` can coast out. */
@@ -183,7 +185,7 @@ export class SimpleStrategy {
     }
     if (out > -Infinity) return out + Math.max(0, hope);
     // A course that leaves in the wrong direction or hits something late can still be steered.
-    return (goal.dockBody >= 0 ? 0 : w) + Math.max(0, hope) - TUNING.strandedCost;
+    return (goal.dockBody >= 0 ? 0 : ship.earned) + Math.max(0, hope) - TUNING.strandedCost;
   }
 
   /** Adds every swing from a root, flown with exact timing. */
@@ -218,7 +220,7 @@ export class SimpleStrategy {
       const count = model.holdCount;
       if (count === 0) continue;
       const base = { turn: root.turn, start: root.ship, worst: null, exact: null };
-      const swing = { body: p.body, press: p.press, boost: false };
+      const swing = { body: p.body, press: p.press, boost: false, reel: 0 as const };
       if (model.holdDocked && this.limits.goal.dockBody >= 0) {
         const release = p.tick + count + TUNING.dockHoldOn;
         const glance = TUNING.dockValue - p.tick / model.maxTick;
@@ -247,14 +249,14 @@ export class SimpleStrategy {
     }
   }
 
-  /** Flies a candidate with every combination of early, exact and late. False when one of them hurts. */
+  /** Flies a candidate with every combination of timing errors. False when one of them hurts. */
   private test(c: Candidate, swingsLeft: number): boolean {
     const { jitter } = this.limits;
     let low = Infinity;
     let leaves = true;
     for (let a = -1; a <= 1; a++) {
-      for (let b = -1; b <= 1; b++) {
-        const end = this.fly(c.start, c.swing, a * jitter, b * jitter);
+      for (const b of TUNING.lateness) {
+        const end = this.fly(c.start, c.swing, a * jitter, Math.round(b * jitter));
         if (end === 'hurt' || (end === 'docked') !== c.docks) return false;
         if (end === 'docked') continue;
         if (a === 0 && b === 0) c.exact = copyShip(blankShip(), this.out);

@@ -26,7 +26,7 @@ import {
 import { addVel, betaOfP, pOfBeta, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, PULSE, RADIUS, VX, VY, writeBodies, X, Y } from '@/sim/transit/bodies';
 import type { SimState } from '@/sim/transit/state';
-import { type ReelStats, reelTuning } from '@/sim/transit/v7';
+import { type ReelStats, reelTuning, windKeep } from '@/sim/transit/v7';
 
 const TUNING = {
   /** Longest flight looked at, seconds of system time. */
@@ -46,6 +46,8 @@ const TUNING = {
   timerSlack: 1e-9,
   /** A body with less sweep left than this cannot be grabbed again, rad. */
   minSweepLeft: 0.05,
+  dwNoise: 1e-9,
+  minPossibleGain: 1e-6,
 };
 
 export const End = { Exited: 0, Docked: 1, Hurt: 2, TimedOut: 3, Engaged: 4 } as const;
@@ -71,11 +73,15 @@ export interface Ship {
   sweep: number;
   /** Shortest line of the visit to `sweepBody`. */
   minR: number;
-  /** Medal progress: `dwEarned` of the sim. */
+  /** Medal progress: `dwEarned` of the sim, the sum of `best`. */
   earned: number;
+  /** Best swing on each body so far. Never changed in place, so that ships can share it. */
+  best: readonly number[];
   /** Rapidity that the speed limit has cut off so far. */
   over: number;
 }
+
+const NONE: readonly number[] = [];
 
 export const blankShip = (): Ship => ({
   tick: 0,
@@ -92,6 +98,7 @@ export const blankShip = (): Ship => ({
   sweep: 0,
   minR: 0,
   earned: 0,
+  best: NONE,
   over: 0,
 });
 
@@ -110,6 +117,7 @@ export function copyShip(dst: Ship, src: Ship): Ship {
   dst.sweep = src.sweep;
   dst.minR = src.minR;
   dst.earned = src.earned;
+  dst.best = src.best;
   dst.over = src.over;
   return dst;
 }
@@ -134,7 +142,7 @@ const relVel = { x: 0, y: 0 };
 const proper = { x: 0, y: 0 };
 
 /** Numbers per tick in the tether record. */
-const HOLD_STRIDE = 10;
+const HOLD_STRIDE = 11;
 
 /** Position, velocity and size of every body on every tick. Grows on demand. */
 class BodyTable {
@@ -195,7 +203,7 @@ export class FlightModel {
   private holdBoost = 0;
   /** Rapidity, medal progress and cut-off rapidity when the hold began. */
   private holdWIn = 0;
-  private holdEarned = 0;
+  private holdBest = NONE;
   private holdOver = 0;
 
   readonly maxTick = TUNING.maxSeconds * TICK_HZ;
@@ -225,6 +233,8 @@ export class FlightModel {
   private readonly reelAuto: number;
   private readonly reelK: number;
   private readonly windK: number;
+  /** Share of the wind-up kept by release quality. */
+  private readonly keep: [perfect: number, good: number, ok: number, bad: number];
   /** Time limit of docking in ticks. */
   private readonly dockHold: number;
 
@@ -267,6 +277,8 @@ export class FlightModel {
     this.reelAuto = tune.reelAuto * reelMul * DT;
     this.reelK = tune.reelK * reelMul * DT;
     this.windK = tune.windK * windMul;
+    const [perfect = 1, good = 1, ok = 1, bad = 1] = windKeep(balance);
+    this.keep = [perfect, good, ok, bad];
     this.dockHold = spec.dock === null ? 0 : Math.ceil(spec.dock.holdSeconds * TICK_HZ - 1e-6);
   }
 
@@ -323,6 +335,7 @@ export class FlightModel {
     out.sweep = v.tSweep;
     out.minR = v.visitMinR;
     out.earned = v.dwEarned;
+    out.best = v.bodyBest.slice();
     out.over = 0;
     return out;
   }
@@ -838,13 +851,28 @@ export class FlightModel {
     const sweep = again ? from.sweep : 0;
     const minR = again ? from.minR : d;
     this.holdWIn = rapidity(from);
-    this.holdEarned = from.earned;
+    this.holdBest = from.best;
     this.holdOver = from.over;
-    this.record(from.x, from.y, atan2(dy, dx), d, wRel, s, sweep, minR, 0);
+    this.record(from.x, from.y, atan2(dy, dx), d, wRel, s, sweep, minR, 0, 0);
     const dock = this.spec.dock;
     const docking = dock !== null && dock.body === body && tanh(wRel) <= dock.maxRelBeta;
     const docked = docking ? from.dockTicks + 1 : 0;
-    this.runHold(s, body, tick, dir, wRel, d, atan2(dy, dx), sweep, minR, boost, docked, reel);
+    this.runHold(
+      s,
+      body,
+      tick,
+      dir,
+      wRel,
+      d,
+      atan2(dy, dx),
+      sweep,
+      minR,
+      0,
+      0,
+      boost,
+      docked,
+      reel,
+    );
   }
 
   /** Continues a tether that already exists in a sim state. */
@@ -855,10 +883,10 @@ export class FlightModel {
     this.holdDocked = false;
     this.holdOverheated = false;
     this.holdWIn = state.tWIn;
-    this.holdEarned = s.earned;
+    this.holdBest = s.best;
     this.holdOver = 0;
-    const { tAngle, tRadius, tWRel } = state;
-    this.record(state.x, state.y, tAngle, tRadius, tWRel, s, s.sweep, s.minR, 0);
+    const { tAngle, tRadius, tWRel, windUp, _windCut } = state as SimState;
+    this.record(state.x, state.y, tAngle, tRadius, tWRel, s, s.sweep, s.minR, windUp, _windCut);
     this.runHold(
       s,
       state.tBody,
@@ -869,6 +897,8 @@ export class FlightModel {
       state.tAngle,
       s.sweep,
       s.minR,
+      windUp,
+      _windCut,
       false,
       s.dockTicks,
       reel,
@@ -885,6 +915,8 @@ export class FlightModel {
     angle0: number,
     sweep0: number,
     minR0: number,
+    windUp0: number,
+    cut0: number,
     boost: boolean,
     dockTicks0: number,
     reelInput: number,
@@ -906,11 +938,12 @@ export class FlightModel {
     let dockTicks = dockTicks0;
     let quiet = 0;
     // Reeling. While nothing limits it, every tick shortens the line in the same ratio.
-    const rate = this.reelAuto + this.reelK * reelInput;
+    const rate = canDock ? 0 : this.reelAuto + this.reelK * reelInput;
     const wound = rate > 0 ? this.windK * log(1 / (1 - rate)) : 0;
     const ringRadius = this.ring[body]!;
     let minR = minR0;
-    let clipped = 0;
+    let windUp = windUp0;
+    let cut = cut0;
     let turn = ((C_SU * tanh(wRel)) / radius) * DT;
     const alwaysExact = decay !== null || b.pulsation !== null;
     for (let k = tick + 1; this.holdCount <= TUNING.maxHoldTicks; k++) {
@@ -937,7 +970,8 @@ export class FlightModel {
       if (next < minR) {
         const free = next === wanted && radius <= minR;
         const gain = free ? wound : this.windK * log(Math.min(radius, minR) / next);
-        clipped += Math.max(0, wRel + gain - this.balance.run.maxW);
+        windUp += gain;
+        cut += Math.max(0, wRel + gain - this.balance.run.maxW);
         wRel = this.clampWRel(wRel + gain);
         minR = next;
       }
@@ -961,7 +995,7 @@ export class FlightModel {
         if (this.settle(row, k, x, y, s, false)) return;
         quiet = this.quietTicks(row, k, x, y, body, wRel, radius, rate);
       }
-      this.record(x, y, angle, radius, wRel, s, sweep, minR, clipped);
+      this.record(x, y, angle, radius, wRel, s, sweep, minR, windUp, cut);
       if (canDock) {
         dockTicks = tanh(wRel) <= dock.maxRelBeta ? dockTicks + 1 : 0;
         if (dockTicks >= this.dockHold) {
@@ -1015,7 +1049,8 @@ export class FlightModel {
     ship: Ship,
     sweep: number,
     minR: number,
-    clipped: number,
+    windUp: number,
+    cut: number,
   ): void {
     const o = this.holdCount * HOLD_STRIDE;
     const h = this.hold;
@@ -1028,7 +1063,8 @@ export class FlightModel {
     h[o + 6] = ship.kicked;
     h[o + 7] = sweep;
     h[o + 8] = minR;
-    h[o + 9] = clipped;
+    h[o + 9] = windUp;
+    h[o + 10] = cut;
     this.holdCount++;
   }
 
@@ -1039,6 +1075,38 @@ export class FlightModel {
   /** Radians swept by hold entry i. */
   sweepAt(i: number): number {
     return this.hold[i * HOLD_STRIDE + 7]! - this.hold[7]!;
+  }
+
+  /** Rapidity after letting go at `angle` with body-frame rapidity `wRel`. Leaves the velocity in `proper`. */
+  private exitAt(angle: number, wRel: number): number {
+    const speed = this.holdDir * tanh(wRel);
+    relVel.x = -sin(angle) * speed;
+    relVel.y = cos(angle) * speed;
+    pOfBeta(addVel(bodyVel, relVel, vel), proper);
+    return asinh(hypot(proper.x, proper.y));
+  }
+
+  private keptShare(dw: number, possible: number): number {
+    const [perfect, good, ok, bad] = this.keep;
+    if (dw < -TUNING.dwNoise) return bad;
+    const share = possible > TUNING.minPossibleGain ? dw / possible : 1;
+    const t = this.balance.transit;
+    if (share >= t.qualityPerfect) return perfect;
+    if (share >= t.qualityGood) return good;
+    return share >= t.qualityOk ? ok : bad;
+  }
+
+  /** Counts a swing for the medal if it is the best on its body so far. */
+  private bank(out: Ship, gain: number): void {
+    const before = this.holdBest;
+    out.best = before;
+    if (gain > (before[this.holdBody] ?? 0)) {
+      const best = before.slice();
+      best[this.holdBody] = gain;
+      out.best = best;
+    }
+    out.earned = 0;
+    for (const b of out.best) out.earned += b;
   }
 
   /**
@@ -1053,20 +1121,26 @@ export class FlightModel {
     const u = tick * this.rowSize + this.holdBody * BODY_STRIDE;
     bodyVel.x = this.table[u + VX]!;
     bodyVel.y = this.table[u + VY]!;
-    const speed = this.holdDir * tanh(h[o + 4]!);
-    relVel.x = -sin(h[o + 2]!) * speed;
-    relVel.y = cos(h[o + 2]!) * speed;
-    pOfBeta(addVel(bodyVel, relVel, vel), proper);
+    const angle = h[o + 2]!;
+    const wIn = this.holdWIn;
+    const cut = h[o + 10]!;
+    const wound = h[o + 9]! - cut;
+    // Graded by the swing without its wind-up. The grade decides how much of the wind-up is kept.
+    const plain = this.clampWRel(h[o + 4]! - wound);
+    const { minW, maxW } = this.balance.run;
+    const best = clamp(plain + this.bodyRapidity(this.holdBody, tick), minW, maxW);
+    const w = clamp(this.exitAt(angle, plain), minW, maxW);
+    const keep = this.keptShare(w - wIn, best - wIn);
+    const free = this.exitAt(angle, this.clampWRel(plain + keep * wound));
     out.tick = tick + 1;
     out.x = h[o]!;
     out.y = h[o + 1]!;
     out.px = proper.x;
     out.py = proper.y;
-    const free = rapidity(out);
     this.limitSpeed(out);
-    const clipped = h[o + 9]!;
-    out.earned = this.holdEarned + clipped + Math.max(0, free - this.holdWIn);
-    out.over = this.holdOver + clipped + Math.max(0, free - rapidity(out));
+    const gain = Math.max(0, free - wIn) + keep * cut;
+    out.over = this.holdOver + keep * cut + Math.max(0, free - rapidity(out));
+    this.bank(out, gain);
     out.sweepBody = this.holdBody;
     out.sweep = h[o + 7]!;
     out.minR = h[o + 8]!;

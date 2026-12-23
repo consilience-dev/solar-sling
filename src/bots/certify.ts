@@ -13,13 +13,15 @@ const TUNING = {
   centreLane: 1,
   /** Rounding allowed when a gain is compared with what is required. */
   gainSlack: 1e-6,
+  /** Medal bars in units of par x boostFactor, for a balance without them. */
+  medals: { bronze: 0.5, silver: 1, gold: 1.6 },
 };
 
 /** Certificate with the extra inputs of a solved plan. */
 export interface SolvedCertificate extends Certificate {
   ace: SolvedPlan | null;
   simple: SolvedPlan | null;
-  /** Gain of `simple` under the worst timing errors tried. */
+  /** Medal progress of `simple` under the worst timing errors tried. */
   simpleWorstDw: number;
 }
 
@@ -55,13 +57,12 @@ export function* certifySteps(
 ): Steps<SolvedCertificate> {
   const solver = new SystemSolver(spec, stats, balance);
   const { par } = balance;
-  // Close to the speed limit no layout can offer the full gain. Both rules then ask for less, in the same ratio.
-  const room = Math.max(0, balance.run.maxW - wIn);
-  const target = Math.min(spec.dwPar * (options.boostFactor ?? 1), room / par.aceFactor);
+  const target = spec.dwPar * (options.boostFactor ?? 1);
+  const medals = medalBars(balance);
   const docking = spec.dock !== null;
   // Where the stage is won by docking there is nothing to gain, so docking itself is the test.
-  const aceNeed = docking ? -Infinity : par.aceFactor * target;
-  const simpleNeed = docking ? -Infinity : par.simpleFactor * target;
+  const aceNeed = docking ? -Infinity : medals.gold * target;
+  const simpleNeed = docking ? -Infinity : medals.bronze * target;
   const budget = options.budget ?? TUNING.budget;
   const reasons: string[] = [];
 
@@ -76,8 +77,10 @@ export function* certifySteps(
     // The reason is on the list already.
   } else if (ace === null)
     reasons.push(docking ? 'no way to dock unharmed' : 'no unharmed way out');
-  else if (ace.dw < aceNeed - TUNING.gainSlack) {
-    reasons.push(`best gain ${show(ace.dw)} is below the ${show(aceNeed)} an ace must be offered`);
+  else if (ace.earned < aceNeed - TUNING.gainSlack) {
+    reasons.push(
+      `best gain ${show(ace.earned)} is below the ${show(aceNeed)} an ace must be offered`,
+    );
   }
 
   // A layout that has failed already is not worth the slower search.
@@ -104,6 +107,16 @@ export function* certifySteps(
     reasons,
   };
 }
+
+interface MedalBars {
+  bronze: number;
+  silver: number;
+  gold: number;
+}
+
+/** Contracts v7 has the bars in the balance. Read them directly once it has landed. */
+const medalBars = (balance: BalanceConfig): MedalBars =>
+  (balance as { medals?: MedalBars }).medals ?? TUNING.medals;
 
 const show = (dw: number): string => dw.toFixed(3);
 

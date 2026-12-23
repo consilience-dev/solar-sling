@@ -21,13 +21,20 @@ import {
 import {
   ARCHETYPE_IDS,
   type ArchetypeId,
-  DEFAULT_BALANCE as BALANCE,
+  type BalanceConfig,
   type BodyState,
+  DEFAULT_BALANCE,
   type MapNode,
   type SystemSpec,
 } from '../src/contracts';
 import { TRANSIT_FIXTURES, transitSim } from '../src/sim/transit';
 
+/** The slingshot numbers of contracts v7, so that this tool can test the reel before they land. */
+const BALANCE: BalanceConfig = {
+  ...DEFAULT_BALANCE,
+  run: { ...DEFAULT_BALANCE.run, startW: 0.6 },
+  transit: { ...{ reelAuto: 0.3, reelK: 0.5, windK: 0.1 }, ...DEFAULT_BALANCE.transit },
+};
 const OUT = 'out/certify';
 const { values } = parseArgs({
   options: {
@@ -84,7 +91,7 @@ function report(name: string, rows: Row[]): void {
     `${name.padEnd(17)} ok ${share(passed.length).padStart(4)}`,
     `within 3 ${share(within3.length).padStart(4)}`,
     `ace ${spread(
-      gains((r) => r.certificate.ace?.dw ?? 0),
+      gains((r) => r.certificate.ace?.earned ?? 0),
       times,
     )}`,
     `simple ${spread(
@@ -101,6 +108,14 @@ function report(name: string, rows: Row[]): void {
       .join(' ')}`,
   ];
   console.log(line.join(' | '));
+  const reach = (bar: number, pick: (r: Row) => number) =>
+    share(rows.filter((r) => pick(r) >= bar * r.target).length);
+  const steady = (r: Row) => r.certificate.simpleWorstDw;
+  const [bronze, silver] = [0.5, 1].map((bar) => reach(bar, steady));
+  const gold = reach(1.6, (r) => r.certificate.ace?.earned ?? 0);
+  console.log(
+    `    medals: beginner bronze ${bronze}, beginner silver ${silver}, expert gold ${gold}`,
+  );
   // Rejections grouped by reason, with the numbers taken out.
   const causes = new Map<string, string[]>();
   for (const r of rows) {
@@ -162,7 +177,7 @@ if (gen === null) {
     const t0 = performance.now();
     const c = certify(spec, w, BALANCE.ship, BALANCE);
     const ms = performance.now() - t0;
-    const gain = `ace +${(c.ace?.dw ?? 0).toFixed(3)}, simple +${c.simpleWorstDw.toFixed(3)}`;
+    const gain = `ace +${(c.ace?.earned ?? 0).toFixed(3)}, simple +${c.simpleWorstDw.toFixed(3)}`;
     console.log(
       `${name.padEnd(12)} ${c.ok ? 'ok  ' : 'FAIL'} ${gain}, ${ms.toFixed(0)} ms ${c.reasons.join('; ')}`,
     );

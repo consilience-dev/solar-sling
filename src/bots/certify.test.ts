@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MapNode, SystemSpec } from '@/contracts';
-import { DEFAULT_BALANCE as BALANCE } from '@/contracts';
 import { generateMap } from '@/gen/galaxy';
 import { runConfig } from '@/gen/galaxy/fixtures';
 import { TRANSIT_FIXTURES } from '@/sim/transit';
+import { BALANCE } from '@/sim/transit/test-kit';
 import { certify, certifyNode, certifyNodeSteps, type SystemSource } from './certify';
 
 /** Searches take seconds, more on a busy machine. */

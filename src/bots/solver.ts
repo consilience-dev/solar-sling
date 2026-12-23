@@ -1,12 +1,12 @@
 /** Finds slingshot plans in a system. How it works: README.md. */
 import type {
   BalanceConfig,
+  PlannedSling,
   ResourceKind,
   Resources,
   ShipStats,
   SystemSpec,
   TransitEntry,
-  TransitInput,
   TransitPlan,
   TransitPolicy,
   TransitState,
@@ -14,8 +14,10 @@ import type {
 import { C_SU, ShipMode, TICK_HZ } from '@/contracts';
 import { atanh, tanh } from '@/core/dmath';
 import { transitSim } from '@/sim/transit';
+import type { SimState } from '@/sim/transit/state';
+import type { ReelInput } from '@/sim/transit/v7';
 import { blankShip, copyShip, End, FlightModel, type Ship } from './model';
-import { drain, type Goal, PlanSearch, type Steps, type Swing } from './search';
+import { drain, type Goal, PlanSearch, type Reel, type Steps, type Swing } from './search';
 import { type Move, SimpleStrategy } from './strategy';
 
 const TUNING = {
@@ -36,11 +38,22 @@ const TUNING = {
 
 /** Full steering for `ticks` ticks, the first of which is `tick`. */
 export type PlannedTurn = NonNullable<TransitPlan['turns']>[number];
-export type SolvedPlan = TransitPlan;
+
+/** A sling with the reel input held throughout. Absent = 0. */
+export interface ReeledSling extends PlannedSling {
+  reel?: Reel;
+}
+
+/** TransitPlan plus what the contract has no field for. */
+export interface SolvedPlan extends TransitPlan {
+  slings: ReeledSling[];
+  /** Medal progress of the flight: the sim's `dwEarned`. */
+  earned: number;
+}
 
 export interface SimplePlan {
   plan: SolvedPlan;
-  /** Gain under the worst timing errors tried. */
+  /** Medal progress under the worst timing errors tried. */
   worstDw: number;
 }
 
@@ -60,8 +73,6 @@ export interface SolveOptions {
   boost?: boolean;
   /** Longest stage, seconds. Infinity for no limit. */
   maxSeconds?: number;
-  /** Stop at the first plan with this gain. */
-  enough?: number;
   seed?: number;
 }
 
@@ -70,7 +81,7 @@ interface Start {
   turns: PlannedTurn[];
 }
 
-export const NO_INPUT: Readonly<TransitInput> = { anchor: false, steer: 0, boost: false };
+export const NO_INPUT: Readonly<ReelInput> = { anchor: false, steer: 0, boost: false, reel: 0 };
 
 export function goalOf(spec: SystemSpec): Goal {
   const dock = spec.dock;
@@ -132,7 +143,6 @@ export class SystemSolver {
       maxTick: seconds * TICK_HZ,
       useBoost: options.boost,
       seed: options.seed,
-      enough: entry.w + (options.enough ?? Infinity),
       varied: true,
     }).steps(starts.map((s) => s.ship));
     for (const plan of found) {
@@ -192,7 +202,7 @@ export class SystemSolver {
     }
     const plan = this.confirm(entry, slings, turns);
     if (plan === null || worst === null) return null;
-    return { plan, worstDw: this.goal.dockBody >= 0 ? plan.dw : worst - entry.w };
+    return { plan, worstDw: this.goal.dockBody >= 0 ? plan.earned : worst };
   }
 
   /** Lanes that a ship can coast through from end to end without a scratch. Checked in the real sim. */
@@ -223,13 +233,13 @@ export class SystemSolver {
       return m.at.tick - from.tick > swing.release - from.tick + TUNING.calmTicks;
     if (end !== End.Engaged) return true;
     const ship = copyShip(blankShip(), m.at);
-    m.swing(ship, m.holdBody, ship.tick + 1, swing.boost);
+    m.swing(ship, m.holdBody, ship.tick + 1, swing.boost, swing.reel);
     return this.leavesWell(swing.release);
   }
 
   /** The same for letting go of the tether in `s` on tick `release`. */
-  survivesRelease(s: TransitState, release: number): boolean {
-    this.tester.swingFrom(s);
+  survivesRelease(s: TransitState, release: number, reel: Reel = 0): boolean {
+    this.tester.swingFrom(s, reel);
     return this.leavesWell(release);
   }
 
@@ -279,12 +289,14 @@ export class SystemSolver {
       engageTick: s.press,
       releaseTick: s.release,
       ...(s.boost ? { boost: true } : {}),
+      ...(s.reel !== 0 ? { reel: s.reel } : {}),
     }));
     const plan: SolvedPlan = {
       lane: entry.lane,
       slings,
       wOut: 0,
       dw: 0,
+      earned: 0,
       exitBearing: 0,
       damage: 0,
       loot: {},
@@ -298,6 +310,7 @@ export class SystemSolver {
     if (s.outcome !== wanted || s.damageTaken > 0) return null;
     plan.wOut = s.w;
     plan.dw = s.w - entry.w;
+    plan.earned = (s as SimState).dwEarned;
     plan.exitBearing = s.exitBearing;
     plan.damage = s.damageTaken;
     plan.ticks = s.tick;
@@ -330,6 +343,7 @@ export function planFollower(plan: SolvedPlan): TransitPolicy {
       const tick = s.tick + 1;
       const sling = plan.slings.find((p) => tick >= p.engageTick && tick < p.releaseTick);
       out.anchor = sling !== undefined;
+      (out as ReelInput).reel = sling?.reel ?? 0;
       out.steer = plan.lead !== undefined && tick <= plan.lead.ticks ? plan.lead.steer : 0;
       for (const t of plan.turns ?? []) {
         if (tick >= t.tick && tick < t.tick + t.ticks) out.steer = t.steer;

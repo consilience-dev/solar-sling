@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SystemSpec, TransitEntry } from '@/contracts';
-import { DEFAULT_BALANCE as BALANCE, C_SU, TICK_HZ } from '@/contracts';
+import { C_SU, TICK_HZ } from '@/contracts';
 import { TAU } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { TRANSIT_FIXTURES, transitSim } from '@/sim/transit';
+import type { SimState } from '@/sim/transit/state';
+import { BALANCE } from '@/sim/transit/test-kit';
 import { bearingOf, blankShip, copyShip, End, FlightModel, rapidity } from './model';
 import { acceptable, drain, PlanSearch } from './search';
 import {
@@ -120,7 +122,9 @@ it('all the best plans of a search hold up in the real sim', () => {
         const input = { ...NO_INPUT };
         while (s.outcome === null && s.damageTaken === 0) {
           const tick = s.tick + 1;
-          input.anchor = presses.some((p) => tick >= p.press && tick < p.release);
+          const held = presses.find((p) => tick >= p.press && tick < p.release);
+          input.anchor = held !== undefined;
+          input.reel = held?.reel ?? 0;
           transitSim.step(s, input);
         }
         const label = `${name} lane ${lane} w ${w} ${JSON.stringify(plan.swings)}`;
@@ -184,7 +188,7 @@ describe('simple plans', () => {
     for (const name of ['fxSunlike', 'fxBinary', 'fxEmpty'] as const) {
       const found = findSimple(spec(name), ENTRY, STATS, BALANCE, BALANCE.par.simpleJitterMs)!;
       expect(found.plan.slings.length).toBeLessThanOrEqual(BALANCE.par.simpleMaxSwings);
-      expect(found.worstDw).toBeLessThanOrEqual(found.plan.dw + 1e-9);
+      expect(found.worstDw).toBeLessThanOrEqual(found.plan.earned + 1e-9);
       expect(replay(spec(name), ENTRY.w, found.plan).w).toBe(found.plan.wOut);
     }
   });
@@ -259,7 +263,7 @@ describe('simple plans', () => {
       expect(s.outcome, `trial ${trial}`).toBe('exited');
       expect(s.damageTaken, `trial ${trial}`).toBe(0);
       expect(Math.abs(s.exitBearing), `trial ${trial}`).toBeLessThanOrEqual(run.maxExitBearing);
-      gains.push(s.w - ENTRY.w);
+      gains.push((s as SimState).dwEarned);
     }
     gains.sort((a, b) => a - b);
     // The promise is made from the corners of the timing error, so flights in between may differ a little.
