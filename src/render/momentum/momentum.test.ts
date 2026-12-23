@@ -2,9 +2,11 @@ import {
   Box3,
   type BufferAttribute,
   type BufferGeometry,
+  Color,
   type Mesh,
   PerspectiveCamera,
   Quaternion,
+  type ShaderMaterial,
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -12,10 +14,11 @@ import { DT } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
-import type { Marks } from '../cruise/marks';
+import { Glyph, type Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
 import { halfAngle } from '../worlds';
 import { AheadRims } from './ahead';
+import { ApproachRim } from './approach';
 import { bankLight, StreamBanks } from './banks';
 import { FlightCamera } from './camera';
 import { BellyField, StallDish } from './field';
@@ -29,8 +32,10 @@ import {
   inCorner,
   onScreen,
   type ScreenPoint,
+  secondsTo,
 } from './hud';
 import { Hulls, placeOn } from './hulls';
+import { Keel, keelGeometry } from './keel';
 import type { Labels } from './labels';
 import { hoopsOf, landmarkOf } from './landmark';
 import { LandmarkBody } from './landmark-body';
@@ -1314,6 +1319,206 @@ describe('the rims of what the drift will take', () => {
     rims.clear();
     rims.update(1);
     expect(rims.of('gates', 1)).toBe(0);
+  });
+});
+
+describe('what the flight says of the way to the next ring', () => {
+  const green = new Color(0, 1, 0);
+  const after = (state: 'line' | 'steer' | 'fast' | null, rim = new ApproachRim()) => {
+    rim.set(state);
+    for (let i = 0; i < 60; i++) rim.update(2, 1 / 60);
+    return rim;
+  };
+
+  it('is a white rim on a green ring while all is well, and the whole ring changes when it is not', () => {
+    const line = after('line');
+    expect(line.level).toBeGreaterThan(0.99);
+    expect(line.color.getHex()).toBe(0xffffff);
+    expect(line.tint(green, new Color()).getHex()).toBe(green.getHex());
+    const steer = after('steer').tint(green, new Color());
+    expect(steer.r).toBeGreaterThan(steer.g);
+    expect(steer.g).toBeGreaterThan(2 * steer.b);
+  });
+
+  it('breaks the rim only when the ship is too fast, so that it does not hang on colour alone', () => {
+    expect([after('line').dashes, after('steer').dashes]).toEqual([0, 0]);
+    const rim = after('fast');
+    expect(rim.dashes).toBeGreaterThan(0.99);
+    expect(after('line', rim).dashes).toBeLessThan(0.01);
+  });
+
+  it('goes dark when nothing is said, and does not travel with the light to the next ring', () => {
+    expect(after(null, after('fast')).level).toBe(0);
+    const rim = after('fast');
+    rim.update(3, 0);
+    expect(rim.level).toBe(0);
+    rim.set('line');
+    rim.update(3, 1 / 60);
+    // It begins in its own colour, without a trace of the red of the ring before.
+    expect(rim.color.getHex()).toBe(0xffffff);
+    expect(rim.dashes).toBe(0);
+  });
+
+  it('reaches the locked ring alone, and one that was taken shows none', () => {
+    const at = (x: number) => ({ x, y: 0, z: 1000, radius: 60 });
+    const course = { ...momentum.makeLeg(3), gates: [at(0), at(300)] };
+    const s = momentum.createFlight(course, 0.8);
+    const ctx = { shared: { uTime: { value: 0 } }, glsl: (x: string) => x };
+    const rings = new SolidRings(ctx as unknown as RenderContext, course);
+    const mesh = rings.object.getObjectByName('solid-rings') as Mesh<BufferGeometry>;
+    const eyes = { ship: new Vector3(), eye: new Vector3() };
+    const rims = () => {
+      rings.update(course, s, eyes, 1, -1, new AheadRims(), after('fast'));
+      const all = mesh.geometry.getAttribute('iRim').array;
+      return [0, 1].map((i) => [...all.slice(i * 4, i * 4 + 4)]);
+    };
+    const [other, locked] = rims();
+    expect(other).toEqual([0, 0, 0, 0]);
+    expect(locked![0]).toBeGreaterThan(2 * locked![1]!);
+    expect(locked![3]).toBeGreaterThan(0.99);
+    s.gateTaken[1] = 1;
+    expect(rims()[1]).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('the seconds to a ring', () => {
+  const ring = new Vector3(0, 0, -600);
+  const flying = (x: number, y: number, z: number) => {
+    const pose = createFlightPose();
+    pose.velocity.set(x, y, z);
+    return pose;
+  };
+
+  it('are the way over the speed at which it comes nearer, and never end when it does not', () => {
+    expect(secondsTo(ring, flying(0, 0, -300))).toBeCloseTo(2, 9);
+    expect(secondsTo(ring, flying(300, 0, -300))).toBeCloseTo(2, 9);
+    expect(secondsTo(ring, flying(0, 0, 300))).toBe(Infinity);
+    expect(secondsTo(ring, flying(300, 0, 0))).toBe(Infinity);
+    expect(secondsTo(ring, flying(0, 0, 0))).toBe(Infinity);
+  });
+
+  it('stand in place of the cu when there are fewer than five', () => {
+    const said = (away: number) => {
+      const texts: string[] = [];
+      const marks = new Proxy(
+        {},
+        { get: (_, key) => (text: string) => key === 'screenText' && texts.push(text) },
+      );
+      const labels = new Proxy({}, { get: () => () => 50 });
+      const course = { ...momentum.makeLeg(3), rocks: [], wisps: [], orbs: [] };
+      const gates = [{ x: 0, y: 0, z: away, radius: 60 }];
+      const s = momentum.createFlight({ ...course, gates }, 0.8);
+      Object.assign(s, { vx: 0, vy: 0, vz: 200 });
+      const pose = interpolateFlight(s, s, 1, createFlightPose());
+      const cam = camera();
+      new FlightCamera(cam).update(pose, new Vector3(0, 0, -away), DT, 0, 0);
+      const hud = new FlightHud(marks as Marks, marks as Marks, labels as unknown as Labels);
+      hud.draw({ ...course, gates }, s, pose, cam, 0, 0, new AheadRims());
+      return texts;
+    };
+    expect(said(1200)).toEqual(['1200', '200']);
+    expect(said(700)).toEqual(['3.5', 'S', '200']);
+    // The marker has gone by now, and the number has not.
+    expect(said(300)).toEqual(['1.5', 'S', '200']);
+    expect(said(60)).toEqual(['200']);
+  });
+});
+
+describe('the sight', () => {
+  const RING = 21;
+  const SIGHT = 31;
+  /** The marks of a flight, by their size: where it goes and where it points. In px of a picture 720 high. */
+  const marksOf = (mode: 'ring' | 'free', speed: number, nose: momentum.Dir, way: momentum.Dir) => {
+    const seen = new Map<number, Vector3>();
+    const marks = new Proxy(
+      {},
+      {
+        get: (_, key) => (id: number, x: number, y: number, px: number) => {
+          if (key === 'screenGlyph' && id === Glyph.Circle)
+            seen.set(px, new Vector3(x, y, 0).multiplyScalar(720 / 1080));
+        },
+      },
+    ) as Marks;
+    const labels = new Proxy({}, { get: () => () => 50 }) as Labels;
+    const course = { ...momentum.makeLeg(3), rocks: [], wisps: [], orbs: [] };
+    const ring = { x: 60, y: 25, z: 558, radius: 60 };
+    const s = momentum.createFlight({ ...course, gates: [ring] }, 0.8);
+    Object.assign(s, { vx: way[0] * speed, vy: way[1] * speed, vz: way[2] * speed, nose });
+    const pose = interpolateFlight(s, s, 1, createFlightPose());
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = mode;
+    chase.update(pose, new Vector3(ring.x, ring.y, -ring.z), DT, 0, 0);
+    new FlightHud(marks, marks, labels).draw(s.leg, s, pose, cam, 0, 0, new AheadRims());
+    return { goes: seen.get(RING), points: seen.get(SIGHT) };
+  };
+  const ahead: momentum.Dir = [0, 0, 1];
+
+  it.each(['ring', 'free'] as const)(
+    'is round the drift when the ship flies along its nose: %s',
+    (mode) => {
+      for (const speed of [160, 300, 600]) {
+        const { goes, points } = marksOf(mode, speed, ahead, ahead);
+        expect(points!.distanceTo(goes!)).toBeLessThan(6);
+      }
+    },
+  );
+
+  it('leaves the drift when the nose does, and stands far ahead of a ship at rest', () => {
+    const aside: momentum.Dir = [Math.sin(0.2), 0, Math.cos(0.2)];
+    const { goes, points } = marksOf('ring', 300, aside, ahead);
+    expect(points!.x - goes!.x).toBeGreaterThan(60);
+    const still = marksOf('free', 0, ahead, ahead);
+    expect(still.goes).toBeUndefined();
+    expect(still.points!.distanceTo(marksOf('free', 160, ahead, ahead).points!)).toBeLessThan(1);
+  });
+});
+
+describe('the keel', () => {
+  const STILL: momentum.Dir = [0, 0, 0];
+  const ctx = { shared: { uTime: { value: 0 } }, glsl: (x: string) => x };
+  const drawn = (push: momentum.Dir, open = 1, velocity = new Vector3(0, 0, -300)) => {
+    const keel = new Keel(ctx as unknown as RenderContext);
+    const pose = createFlightPose();
+    pose.velocity.copy(velocity);
+    for (let i = 0; i < 60; i++) keel.update(pose, push, open, STILL, 1 / 60);
+    const wake = keel.object.getObjectByName('keel-wake') as Mesh<BufferGeometry, ShaderMaterial>;
+    return { keel, wake, out: wake.material.uniforms.uOut!.value as Vector3 };
+  };
+
+  it('is a cross no larger than one and a half times the ship', () => {
+    const box = new Box3().setFromBufferAttribute(
+      keelGeometry().getAttribute('position') as BufferAttribute,
+    );
+    const size = box.getSize(new Vector3());
+    // The saucer's rim is 1.03 wide in a model that is drawn 2.9 times as large; engine and nose stick out of it.
+    const ship = 2 * 1.03 * 2.9;
+    expect(size.x).toBeLessThan(1.5 * ship);
+    expect(size.y).toBeLessThan(1.5 * ship);
+    expect(size.z).toBeLessThan(1.6 * ship);
+    expect(Math.min(size.x, size.y)).toBeGreaterThan(ship);
+  });
+
+  it('shows the push in the axes of the hull: a slide to a wing loads the upright blade', () => {
+    expect(drawn([300, 0, 0]).keel.load.x).toBeCloseTo(1, 3);
+    expect(drawn([300, 0, 0]).keel.load.y).toBeCloseTo(0, 6);
+    expect(drawn([0, -150, 0]).keel.load.y).toBeCloseTo(-0.5, 3);
+  });
+
+  it('sheds a wake at full bite only, to the side away from the push', () => {
+    expect(drawn([0, 0, 0]).wake.visible).toBe(false);
+    expect(drawn([120, 0, 0]).wake.visible).toBe(false);
+    const { wake, out } = drawn([300, 0, 0]);
+    expect(wake.visible).toBe(true);
+    expect(out.x).toBeLessThan(0);
+    expect(drawn([0, 300, 0]).out.y).toBeLessThan(0);
+  });
+
+  it('is gone when it is folded, and before the model has one', () => {
+    expect(drawn([0, 0, 0]).keel.object.visible).toBe(true);
+    const { keel } = drawn([300, 0, 0], 0);
+    expect(keel.object.visible).toBe(false);
+    expect(keel.load.length()).toBe(0);
   });
 });
 

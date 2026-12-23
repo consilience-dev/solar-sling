@@ -36,7 +36,13 @@ describe('flying the ring map', () => {
     expect(arrived).toBeGreaterThan(0.85);
   });
 
-  it.each([{ density: 0.5 }, { density: 1 }, { density: 2 }, { isGentle: true }])(
+  it.each([
+    { density: 0.5 },
+    { density: 1 },
+    { density: 2 },
+    { isGentle: true },
+    { hasHairpin: false },
+  ])(
     'is fair: the careful pilot takes every ring unhurt, without the dodge (%o)',
     {
       timeout: SLOW,

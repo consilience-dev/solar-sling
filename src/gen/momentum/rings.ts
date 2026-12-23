@@ -152,6 +152,8 @@ export interface RingMapOptions {
   density?: number;
   /** For the first flight of a run: turns up to 60 degrees and no hairpin. */
   isGentle?: boolean;
+  /** False for a map that turns by less than a right angle at every ring, so that nobody has to stop. */
+  hasHairpin?: boolean;
   /** Mist fills the map, and one or two bonus rings stand in the open. */
   hasMist?: boolean;
 }
@@ -191,14 +193,16 @@ class Builder {
   private readonly density: number;
   private readonly isGentle: boolean;
   private readonly hasMist: boolean;
+  private readonly hasHairpin: boolean;
 
   constructor(
     private readonly rng: Rng,
-    { density = 1, isGentle = false, hasMist = false }: RingMapOptions,
+    { density = 1, isGentle = false, hasMist = false, hasHairpin = !isGentle }: RingMapOptions,
   ) {
     this.density = density;
     this.isGentle = isGentle;
     this.hasMist = hasMist;
+    this.hasHairpin = hasHairpin;
   }
 
   build(seed: number): RingMap {
@@ -249,7 +253,7 @@ class Builder {
 
   private tryStops(rng: Rng): Vec[] | null {
     const { rings, space } = TUNING;
-    const hairpin = this.isGentle ? -1 : rng.int(...rings.hairpinAt);
+    const hairpin = this.hasHairpin ? rng.int(...rings.hairpinAt) : -1;
     const isInside = (p: Vec) => AXIS_NAMES.every((k) => p[k] > space[k][0] && p[k] < space[k][1]);
     const angle = rng.range(0, TAU);
     const off = rng.range(...rings.firstOff);

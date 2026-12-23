@@ -13,9 +13,9 @@ const ME = { name: 'Zib', rung: 'player', when: 0 } as const;
 type Change = (tuning: momentum.FlightTuning, seconds: number) => void;
 
 /** A flight of the player's, with a test pilot for hands. */
-function fly(cruise: number, change?: Change, course = COURSE): ghosts.GhostRun {
+function fly(cruise: number, change?: Change, course = COURSE, keel = true): ghosts.GhostRun {
   const leg = course === COURSE ? LEG : buildCourse(course);
-  const tuning = defaultTuning(leg, MODEL);
+  const tuning = defaultTuning(leg, MODEL, keel);
   const flight = momentum.createFlight(leg, ENTRY_W, tuning);
   const recorder = new ghosts.FlightRecorder(flight, course);
   const pilot = momentum.carefulPilot({ cruise });
@@ -193,6 +193,32 @@ describe('the player against them', () => {
     });
     expect(made.finish(practice)).toMatchObject({ isBest: false });
     expect(made.rivals().map(({ id }) => id)).toEqual(['cadet', 'pilot', 'ace']);
+  });
+});
+
+describe('ships with a keel and ships without', () => {
+  const without = { leg: LEG, tuning: defaultTuning(LEG, MODEL, false) };
+
+  it('have their own ghosts and their own best', () => {
+    const made = race();
+    made.finish(runs.quick);
+    expect(made.best).not.toBeNull();
+    made.start(COURSE, without);
+    expect(made.best).toBeNull();
+    expect(made.rivals()).toEqual([]);
+    begin(made);
+    expect(made.best).not.toBeNull();
+    expect(made.rivals().length).toBeGreaterThan(3);
+  });
+
+  it('are not raced against each other from a run code either', () => {
+    const made = race();
+    const result = made.paste(ghosts.writeRunCode(fly(140, undefined, COURSE, false))!);
+    expect(result).toMatchObject({ ok: true, isHere: false });
+    expect(result.words).toBe('Zib is in the list. It is on course 2, in free flight, as before.');
+    expect(made.rivals()).toHaveLength(3);
+    made.start(COURSE, without);
+    expect(made.rivals().map(({ name }) => name)).toEqual(['Zib']);
   });
 });
 

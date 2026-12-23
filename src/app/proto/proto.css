@@ -266,6 +266,17 @@ button.on {
 }
 
 /* The way on stays in sight at the foot of a card that is taller than the window. */
+.card .choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.card .choice .on {
+  border-color: #7dffa9;
+  color: #7dffa9;
+}
+
 .card .main {
   z-index: 1;
   position: sticky;
@@ -557,6 +568,24 @@ button.on {
 }
 
 @media (max-width: 900px), (max-height: 560px) {
+  /* It would cover the ship's speed and fuel, and what flies past behind it. */
+  .drills.read {
+    width: auto;
+  }
+
+  .drills.read h2 {
+    margin: 0;
+  }
+
+  .drills.read > :not(h2) {
+    display: none;
+  }
+
+  /* See-through text over a small picture cannot be read. */
+  .panel {
+    background: rgb(12 9 26);
+  }
+
   .card {
     padding: 16px 18px;
   }

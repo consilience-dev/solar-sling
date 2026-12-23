@@ -16,10 +16,11 @@ export function flyRow(
   move: RowMove,
   entryW: number,
   model: Partial<momentum.FlightTuning>,
+  keel = true,
 ): ghosts.GhostRun | null {
   const course = chooseCourse(ROW, 1);
   const leg = buildCourse(course);
-  const flight = momentum.createFlight(leg, entryW, defaultTuning(leg, model));
+  const flight = momentum.createFlight(leg, entryW, defaultTuning(leg, model, keel));
   // Without rings the nose is all there is to look along.
   const seen = { freeCam: true, lookX: 0, lookY: 0 };
   const recorder = new ghosts.FlightRecorder(flight, course, seen);

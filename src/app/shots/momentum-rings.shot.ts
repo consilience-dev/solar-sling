@@ -138,6 +138,11 @@ const besideRow = (lit: number) => ({
     s.wispTaken.fill(0);
   },
 });
+/** Along the nose in a straight line on the way to a ring: both marks have to point at the same place. */
+const along = (speed: number, camera: 'ring' | 'free' = 'ring') => ({
+  ...at(speed),
+  camera,
+});
 const pilot = () => momentum.carefulPilot();
 
 export default [
@@ -149,6 +154,14 @@ export default [
     ...near(2, 420),
     ahead: { wisps: [], orbs: map.orbs.map((_, i) => i), gates: [2] },
   }),
+  flight('sight-160', along(160)),
+  flight('sight-300-free', along(300, 'free')),
+  flight('sight-600', along(600)),
+  // What the flight says of the way to the next ring, far from it and close to it.
+  ...(['line', 'steer', 'fast'] as const).flatMap((approach) => [
+    flight(`approach-${approach}`, { ...near(2, 330), approach }),
+    flight(`approach-${approach}-far`, { ...near(2, 750), approach }),
+  ]),
   flight('landmark-moon', landmark('moon', 3)),
   flight('landmark-station', landmark('station', 3)),
   flight('landmark-wreck', landmark('wreck', 3)),

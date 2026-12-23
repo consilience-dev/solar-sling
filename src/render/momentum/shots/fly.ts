@@ -2,7 +2,7 @@ import { DT, type FrameInfo } from '@/contracts';
 import { momentum } from '@/sim';
 import { defaultQuality } from '../../core/quality';
 import type { ShotContext, ShotDef } from '../../shots/types';
-import { type CameraMode, openFlight, type Taken } from '..';
+import { type Approach, type CameraMode, openFlight, type Taken } from '..';
 
 type FlightEvent = momentum.FlightEvent;
 type FlightState = momentum.FlightState;
@@ -33,6 +33,8 @@ export interface Take {
   look?: [x: number, y: number];
   /** What gets the rim of things that the drift will take. */
   ahead?: Taken;
+  /** What the flight says of the locked ring. */
+  approach?: Approach;
   /** Changes the state just before the picture, for flights that the model cannot do yet. */
   pose?: (s: FlightState) => void;
   fuel?: number;
@@ -112,6 +114,7 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
     if (take.lock !== undefined) view.setLock(take.lock);
     view.look(...(take.look ?? [0, 0]));
     view.setCamera(take.camera ?? 'ring');
+    view.setApproach(take.approach ?? null);
     if (take.ahead) view.setAhead(take.ahead);
     let frame: FrameInfo = { alpha: 1, dt: 0, time: 0 };
     frames.forEach(({ prev, curr, events }, i) => {

@@ -1,9 +1,19 @@
 /** Which keys and controller buttons do what, and how the player changes that. */
 
 export type KeyAction =
-  'up' | 'down' | 'left' | 'right' | 'rollLeft' | 'rollRight' | 'thrust' | 'boost' | 'dodge';
+  | 'up'
+  | 'down'
+  | 'left'
+  | 'right'
+  | 'rollLeft'
+  | 'rollRight'
+  | 'thrust'
+  | 'boost'
+  | 'dodge'
+  | 'drift';
 
-export type PadAction = 'thrust' | 'boost' | 'dodge' | 'rollStick' | 'rollLeft' | 'rollRight';
+export type PadAction =
+  'thrust' | 'boost' | 'dodge' | 'drift' | 'rollStick' | 'rollLeft' | 'rollRight';
 
 /** Keys by their place on the keyboard, so that Shift and the layout do not change them. */
 export type KeyBindings = Record<KeyAction, string[]>;
@@ -34,33 +44,65 @@ export const DEFAULT_KEYS: Readonly<KeyBindings> = {
   thrust: ['Space'],
   boost: ['ShiftLeft', 'ShiftRight'],
   dodge: ['KeyF', 'KeyJ'],
+  drift: ['KeyV', 'KeyK'],
 };
 
 /**
  * Two ways to roll that Rocket League players use. In both, right trigger or B held is thrust, since B is the
- * button a player holds to fly there; the left trigger is the boost kick and A, the jump, is the dodge.
+ * button a player holds to fly there; the left trigger is the boost kick and A, the jump, is the dodge. X, the
+ * powerslide, is held to slide free.
  */
 export const PAD_PRESETS = {
-  /** Each bumper rolls its own way, and X held rolls with the stick. */
+  /** Each bumper rolls its own way, and the stick pressed in rolls with the stick. */
   bumpers: {
     thrust: [7, 1],
     boost: [6],
     dodge: [0],
+    drift: [2],
     rollLeft: [4],
     rollRight: [5],
-    rollStick: [2],
+    rollStick: [10],
   },
   /** LB held rolls with the stick, the other bumper rolls one way. */
   free: {
     thrust: [7, 1],
     boost: [6],
     dodge: [0],
-    rollLeft: [2],
+    drift: [2],
+    rollLeft: [10],
     rollRight: [5],
     rollStick: [4],
   },
 } as const satisfies Record<string, Readonly<Record<PadAction, readonly number[]>>>;
 export type PadPreset = keyof typeof PAD_PRESETS;
+
+/** Buttons and keys were saved without the drift once. What the presets were then, and where it goes instead. */
+const BEFORE_DRIFT = {
+  presets: {
+    bumpers: {
+      thrust: [7, 1],
+      boost: [6],
+      dodge: [0],
+      rollLeft: [4],
+      rollRight: [5],
+      rollStick: [2],
+    },
+    free: { thrust: [7, 1], boost: [6], dodge: [0], rollLeft: [2], rollRight: [5], rollStick: [4] },
+  } satisfies Record<PadPreset, object>,
+  /** The first of these that are free. There are more than a player can have in use. */
+  buttons: [2, 10, 11, 13, 12, 4, 5, 6, 7, 1, 0],
+  keys: ['KeyV', 'KeyK', 'KeyL', 'KeyX', 'KeyB', 'KeyH', 'KeyZ', 'KeyU', 'KeyI', 'KeyO', 'KeyY'],
+};
+
+const isRecord = (saved: unknown): saved is Record<string, unknown> =>
+  typeof saved === 'object' && saved !== null && !Array.isArray(saved);
+
+/** Gives what was saved before there was a drift the first free places for it. */
+function withDrift<C>(saved: unknown, count: number, places: readonly C[]): unknown {
+  if (!isRecord(saved) || 'drift' in saved) return saved;
+  const used = new Set(Object.values(saved).flat());
+  return { ...saved, drift: places.filter((place) => !used.has(place)).slice(0, count) };
+}
 
 export const padPreset = (preset: PadPreset): PadBindings =>
   copy<PadAction, number>(PAD_PRESETS[preset]);
@@ -139,14 +181,28 @@ export const bindPad = (
   canBindPad(button, commands) ? rebind(pad, action, slot, button) : copy<PadAction, number>(pad);
 
 export const cleanKeys = (saved: unknown, commands: Readonly<Commands>): KeyBindings =>
-  clean(saved, DEFAULT_KEYS, (c): c is string => typeof c === 'string' && canBind(c, commands));
+  clean(
+    withDrift(saved, DEFAULT_KEYS.drift.length, BEFORE_DRIFT.keys),
+    DEFAULT_KEYS,
+    (c): c is string => typeof c === 'string' && canBind(c, commands),
+  );
 
-export const cleanPad = (saved: unknown, commands: Readonly<Commands>): PadBindings =>
-  clean<PadAction, number>(
-    saved,
+export function cleanPad(saved: unknown, commands: Readonly<Commands>): PadBindings {
+  if (isRecord(saved)) {
+    // Somebody who never changed a preset gets it as it is now.
+    for (const name of Object.keys(PAD_PRESETS) as PadPreset[]) {
+      const was = Object.entries(BEFORE_DRIFT.presets[name]);
+      if (!('drift' in saved) && was.every(([action, to]) => String(saved[action]) === String(to)))
+        return padPreset(name);
+    }
+  }
+  const free = BEFORE_DRIFT.buttons.filter((button) => canBindPad(button, commands));
+  return clean<PadAction, number>(
+    withDrift(saved, PAD_PRESETS.bumpers.drift.length, free),
     PAD_PRESETS.bumpers,
     (b): b is number => typeof b === 'number' && canBindPad(b, commands),
   );
+}
 
 /** Which preset these buttons are, or null when the player has changed them. */
 export function presetOf(pad: Readonly<PadBindings>): PadPreset | null {

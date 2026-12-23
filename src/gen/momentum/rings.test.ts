@@ -97,6 +97,24 @@ describe('makeRingMap', () => {
     }
   });
 
+  it('has no corner that a fast ship cannot take where nobody should have to stop', () => {
+    /** What the keel of the ship can bend its way by, cu/s². */
+    const BITE = 300;
+    const open = SEEDS.map((seed) => makeRingMap(seed, { hasHairpin: false }));
+    for (const map of [...open, ...gentle]) {
+      const stops = stopsOf(map);
+      const ways = waysOf(map);
+      ways.slice(1).forEach((way, i) => {
+        const turn = degrees(ways[i]!, way);
+        // The corner lies on the circle through the ring before, the ring and the one after.
+        const across = distance(stops[i]!, stops[i + 2]!);
+        const radius = across / (2 * sin((turn * TAU) / 360));
+        expect(turn, `seed ${map.seed}`).toBeLessThanOrEqual(90);
+        expect(Math.sqrt(BITE * radius), `seed ${map.seed}`).toBeGreaterThan(350);
+      });
+    }
+  });
+
   it('turns gently on a first flight', () => {
     for (const map of gentle) {
       const ways = waysOf(map);
