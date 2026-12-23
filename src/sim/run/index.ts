@@ -1,7 +1,7 @@
 export { layerCount, legRations, legTable, parW, stageMaxW } from './legs';
 export { aceMargin, closedNodes, lifelineNeeded } from './margin';
 export { medalFor, tableFor } from './medals';
-export { acceptCard, makeOffer } from './offers';
+export { acceptCard, makeOffer, rerollOffer } from './offers';
 export { PERKS } from './perks';
 export {
   applyCruiseResult,

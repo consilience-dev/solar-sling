@@ -88,6 +88,13 @@ describe('hunger off', () => {
     }
   });
 
+  it('stocks no rations in the shop', () => {
+    const run = start({ snacks: 1 });
+    finish(run, { outcome: 'docked' }, 'outpost');
+    const supplies = run.offer!.cards.filter((c) => c.kind === 'supply').map((c) => c.id);
+    expect(supplies).toEqual(['repair', 'refuel']);
+  });
+
   it('hands the sims the hunger rule of the difficulty and the redline of the layer', () => {
     const mixed = structuredClone(FED);
     mixed.difficulty.spicy.starve = 'hull';

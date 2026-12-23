@@ -57,7 +57,7 @@ function dwarf(seed: number, moving: boolean): Sample {
     via: [hub.id],
     orbits: [{ a: [100, 200], loop: [14, 24] }],
     count: [2, 4],
-    maxOff: T.diveOff[0],
+    maxOff: T.hubOff,
     shells: { least: 250, inner: [1, 2] },
   };
   return { d, rng, hubs: [hub], o };
@@ -96,7 +96,7 @@ function triple(seed: number): Sample {
       { a: [270, 430] },
     ],
     count: [4, 6],
-    maxOff: T.diveOff[0],
+    maxOff: T.hubOff,
     shells: { least: 445, outer: [3, 3], outerOnly: true, openLane: true },
   };
   return { d, rng, hubs: [third, ...pair], o };
@@ -153,7 +153,7 @@ function problems(d: Draft, chains: HubChains, hubs: readonly BodySpec[]): strin
     const link = linkAt(d, p.id, q.id, t, leave);
     // Links between new bodies on the way down may turn further, like the dives of the shells.
     const known = [p, q].some((b) => hubs.includes(b)) || isLast;
-    if (!isGoodLink(link, known ? T.maxOff + 1e-9 : T.diveOff[0])) {
+    if (!isGoodLink(link, known ? T.maxOff + 1e-9 : T.hubOff)) {
       bad.push(`${p.name} to ${q.name}: ${link.gap.toFixed(1)} su, ${link.off.toFixed(2)} rad`);
     }
   }

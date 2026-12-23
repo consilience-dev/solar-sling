@@ -17,6 +17,8 @@ const TUNING = {
   /** Shares of the view height that the display covers at the top and the bottom. */
   panelTop: 0.18,
   panelBottom: 0.13,
+  /** Space kept around the ship on the way to the next ring, su. */
+  shipRoom: 14,
   /** How far a full-strength release throws the camera back. */
   punch: 1.3,
   /** Share of the half view the ship must stay inside of, so it never slides under the HUD. */
@@ -57,6 +59,8 @@ export interface CameraFollow {
   /** Ship velocity, beta units. */
   vx: number;
   vy: number;
+  /** Where the next swing is: to aim at while holding on, and to fly to after letting go. */
+  next: { x: number; y: number; ring: number } | null;
   /** The body being swung around with its velocity in beta units, or null in free flight. */
   tether: {
     x: number;
@@ -67,8 +71,6 @@ export interface CameraFollow {
     id: number;
     /** Speed at the grab. The speed of letting go swings up and down every turn, and the zoom must not. */
     beta: number;
-    /** Where the next swing is, to aim at while holding on. */
-    next: { x: number; y: number; ring: number } | null;
   } | null;
 }
 
@@ -101,6 +103,38 @@ export function targetViewHeight(beta: number, ring: number, aspect: number): nu
   if (ring <= 0) return base;
   const room = (0.5 - TUNING.lookAheadTethered) * Math.min(1, aspect);
   return Math.max(base, (ring * TUNING.ringMargin) / room);
+}
+
+/** The view height that shows the ship and the ring it is flying to. */
+export function frameTrip(
+  ship: { x: number; y: number },
+  next: { x: number; y: number; ring: number },
+  beta: number,
+  aspect: number,
+): number {
+  const open = 1 - TUNING.panelTop - TUNING.panelBottom;
+  const x = Math.abs(next.x - ship.x) + next.ring + TUNING.shipRoom;
+  const y = Math.abs(next.y - ship.y) + next.ring + TUNING.shipRoom;
+  const fit = Math.max(2 * next.ring, y / open, x / aspect);
+  return Math.max(targetViewHeight(beta, 0, aspect), Math.min(fit, TUNING.pairMax));
+}
+
+/**
+ * Moves the camera offset `at` just enough for a ring at `to` to fit between `after` and `before` it. The ship,
+ * at 0, comes first and keeps `room` around it.
+ */
+function shiftInto(
+  at: number,
+  to: number,
+  ring: number,
+  after: number,
+  before: number,
+  room: number,
+) {
+  const low = to + ring - after;
+  const high = to - ring + before;
+  const ringed = low < high ? clamp(at, low, high) : (low + high) / 2;
+  return clamp(ringed, room - after, before - room);
 }
 
 /**
@@ -155,9 +189,12 @@ export class TransitCamera {
     const flown = Math.min(simDt, TUNING.maxDt);
     const { tether } = f;
     const beta = Math.hypot(f.vx, f.vy);
-    const pair = tether?.next ? framePair(tether, tether.next, this.aspect) : null;
+    const { next } = f;
+    const pair = tether && next ? framePair(tether, next, this.aspect) : null;
+    const trip = !tether && next ? frameTrip(f, next, beta, this.aspect) : 0;
     const height =
-      pair?.height ?? targetViewHeight(tether?.beta ?? beta, tether?.ring ?? 0, this.aspect);
+      pair?.height ??
+      Math.max(trip, targetViewHeight(tether?.beta ?? beta, tether?.ring ?? 0, this.aspect));
     const id = tether?.id ?? -1;
     const src = tether ?? f;
 
@@ -168,8 +205,30 @@ export class TransitCamera {
     const reach = share * this.viewHeight;
     // Tall screens: do not look so far sideways that the ship leaves the picture.
     const reachX = Math.min(reach, 0.5 * TUNING.safeArea * this.aspect * this.viewHeight);
-    const ax = pair ? pair.x : beta > 0 ? (f.vx / beta) * reachX : 0;
-    const ay = pair ? pair.y : beta > 0 ? (f.vy / beta) * reach : 0;
+    let ax = pair ? pair.x : beta > 0 ? (f.vx / beta) * reachX : 0;
+    let ay = pair ? pair.y : beta > 0 ? (f.vy / beta) * reach : 0;
+
+    if (trip > 0 && next) {
+      // As much of the usual look-ahead as leaves the ship and the ring it flies to in the picture.
+      const h = this.viewHeight;
+      const { panelTop, panelBottom, shipRoom } = TUNING;
+      ax = shiftInto(
+        ax,
+        next.x - f.x,
+        next.ring,
+        0.5 * h * this.aspect,
+        0.5 * h * this.aspect,
+        shipRoom,
+      );
+      ay = shiftInto(
+        ay,
+        next.y - f.y,
+        next.ring,
+        (0.5 - panelTop) * h,
+        (0.5 - panelBottom) * h,
+        shipRoom,
+      );
+    }
 
     if (this.fresh) {
       this.aheadX.snap(ax);

@@ -96,6 +96,20 @@ describe('candidates', () => {
     }
   });
 
+  it('never offers a black hole as the second stop, but still offers them later', () => {
+    const holes = (row: MapNode[]): MapNode[] => row.filter((n) => n.archetype === 'blackHole');
+    for (const maps of [FULL, SNACK]) {
+      expect(maps.flatMap((map) => holes(rowsOf(map)[1]!))).toEqual([]);
+      expect(
+        maps.some((map) =>
+          rowsOf(map)
+            .slice(2)
+            .some((row) => holes(row).length > 0),
+        ),
+      ).toBe(true);
+    }
+  });
+
   it('adds one outpost on each of two layers from 3 to the last disk layer', () => {
     const seen = new Set<number>();
     for (const map of ALL) {

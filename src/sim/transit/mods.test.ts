@@ -143,7 +143,11 @@ describe('Afterburner', () => {
       last = s.tRadius;
     }
     expect(s.tRadius).toBeCloseTo(36 * 0.8 * 0.75, 3);
-    expect(s.windUp).toBeCloseTo(BALANCE.transit.windK * PLANET_W * -Math.log(0.8 * 0.75), 9);
+    // The kick counts as wind-up as well.
+    expect(s.windUp - s._kick).toBeCloseTo(
+      BALANCE.transit.windK * PLANET_W * -Math.log(0.8 * 0.75),
+      9,
+    );
     fly(s, 24, HOLD);
     expect(s.tRadius).toBeCloseTo(36 * 0.8 * 0.75, 3);
   });

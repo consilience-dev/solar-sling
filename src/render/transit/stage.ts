@@ -11,9 +11,9 @@ const TUNING = {
   minUiScale: 0.62,
   /**
    * Choosing the next body: not beyond `reach` su, moving at least `minBeta`, and by detour. `coreward` weighs
-   * the way out against staying near, `nearer` the plain distance, and `keep` is how much better another must be.
+   * the way out against staying near, `ahead` is the least cosine to the course in free flight, `nearer` the plain distance, and `keep` is how much better another must be.
    */
-  next: { reach: 330, minBeta: 0.01, coreward: 0.5, nearer: 0.35, keep: 0.7 },
+  next: { reach: 330, minBeta: 0.01, coreward: 0.5, nearer: 0.35, keep: 0.7, ahead: 0.5 },
 };
 
 /** Everything the drawing code needs about this instant, interpolated once per frame. */
@@ -122,8 +122,12 @@ export class StageFrame {
     const dy = at.y - origin.y;
     const d = Math.hypot(dx, dy);
     if (d > T.reach) return Number.POSITIVE_INFINITY;
+    // A moon inside the ring of the body being held is a hop, not a way on.
+    if (this.tethered && d < this.ringRadius(this.spec.bodies[s.tBody]!, s))
+      return Number.POSITIVE_INFINITY;
     // On the line any direction is open, and the way out is up. In flight it is the way the ship is going.
     const along = this.tethered ? dy * T.coreward : dx * this.heading.x + dy * this.heading.y;
+    if (!this.tethered && along < T.ahead * d) return Number.POSITIVE_INFINITY;
     return d - along + T.nearer * d;
   }
 
