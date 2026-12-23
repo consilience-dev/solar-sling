@@ -52,8 +52,8 @@ const TUNING = {
     dotPx: 2.4,
     alpha: 0.55,
   },
-  /** The knot of the sling, where its line leaves the picture: its size, and how fast it winds, rad/s. */
-  knot: { px: 34, winds: 4, gain: 1.8 },
+  /** The knot of the sling, where its line leaves the picture: its size, and how fast it winds, rad/s. As its line parts it flashes. */
+  knot: { px: 34, winds: 4, gain: 1.8, snap: { seconds: 0.35, wide: 2.2 } },
   /** Dots that run out of the drift dot while thrusting: the way the push moves it. */
   push: { dots: 5, px: 6, reach: 150, runs: 1.6 },
   /** What a ring gives and a hit costs, in shares of light speed, written over the ship. */
@@ -346,6 +346,10 @@ export class FlightHud {
   threatened = false;
   /** The engine alone can no longer bring the ship to the ring. */
   isLate = false;
+  /** The sling's line pays out, and that takes speed off the ship. */
+  isPaying = false;
+  /** The flash of the swirl at the edge as the line parts, 1 to 0. */
+  private snap = 0;
 
   constructor(
     private readonly marks: Marks,
@@ -376,6 +380,8 @@ export class FlightHud {
     this.flash = Math.max(0, this.flash - dt / flash);
     if (events.some((e) => e.type === 'flipReset' || e.type === 'dodgeReady')) this.flash = 1;
     this.chainFull = s.chain > 0 ? Math.max(this.chainFull, s.chainLeft) : 0;
+    this.snap = Math.max(0, this.snap - dt / TUNING.knot.snap.seconds);
+    if (events.some((e) => e.type === 'slingEnd' && e.cause === 'parted')) this.snap = 1;
     if (events.some((e) => e.type === 'stall')) this.hang = Math.max(s.stall, 0.1);
   }
 
@@ -733,7 +739,15 @@ export class FlightHud {
         if (crosses) marks.screenGlyph(Glyph.Dot, drift.x, drift.y, dotPx, hue, 1.8, 1);
       }
       const x = drift.x + (drift.x > 0 && drift.held ? -beside : beside);
-      marks.screenText(String(Math.round(speed)), x, drift.y, digitPx, hue, 1.4, 0.9);
+      marks.screenText(
+        String(Math.round(speed)),
+        x,
+        drift.y,
+        digitPx,
+        this.isPaying ? NOSE : hue,
+        1.4,
+        0.9,
+      );
     } else onScreen(p, camera, TUNING.edge, drift);
 
     // Without a front there is nothing to show until a push is held.
@@ -770,15 +784,28 @@ export class FlightHud {
     camera: PerspectiveCamera,
     time: number,
   ): boolean {
-    if (!sling) return false;
-    const { px, winds, gain } = TUNING.knot;
+    if (!sling && this.snap <= 0) return false;
+    const { px, winds, gain, snap } = TUNING.knot;
     const { anchor, other, a } = this;
-    anchor.set(sling.x, sling.y, -sling.z);
+    // The one that parted stays where it was for its flash.
+    if (sling) anchor.set(sling.x, sling.y, -sling.z);
     if (onScreen(anchor, camera, TUNING.edge, other).held) {
       leaves(pose.position, anchor, camera, TUNING.edge, a, other);
-      this.own.screenGlyph(Glyph.Swirl, other.x, other.y, px, KNOT, gain, 1, 1, -time * winds);
+      const wide = sling ? px : px * (1 + (snap.wide - 1) * (1 - this.snap));
+      const [color, alpha] = sling ? [KNOT, 1] : [NOSE, this.snap];
+      this.own.screenGlyph(
+        Glyph.Swirl,
+        other.x,
+        other.y,
+        wide,
+        color,
+        gain,
+        alpha,
+        1,
+        -time * winds,
+      );
     }
-    return turnRound(anchor, pose, this.out, this.along);
+    return sling !== null && turnRound(anchor, pose, this.out, this.along);
   }
 
   /** Where the nose points, at the distance of the drift's marker, with a tick on the roof's side for the roll. */

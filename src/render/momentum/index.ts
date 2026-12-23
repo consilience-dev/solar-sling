@@ -300,6 +300,7 @@ export function createFlightView(host: ViewHost): FlightView {
         if (e.type === 'hit') {
           chase.jolt(TUNING.jolt.hit);
         } else if (e.type === 'break') parts.shards.burst(leg.rocks[e.index!]!, pose);
+        else if (e.type === 'slingEnd' && e.cause === 'parted') parts.sling.parted();
         else if (e.type === 'gate') chase.punch(TUNING.punch.gate);
         else if (e.type === 'dodge') {
           chase.punch(TUNING.punch.dodge);
@@ -388,6 +389,7 @@ export function createFlightView(host: ViewHost): FlightView {
       ship.update(curr, pose, camera, time, dt, (star ?? parts.world)?.lightOn(pose.position));
       haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;
+      hud.isPaying = parts.sling.isPaying;
       hud.handle(events, curr, dt);
       hud.draw(leg, curr, pose, camera, time, lock, ahead, approach);
     },

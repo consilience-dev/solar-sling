@@ -1468,6 +1468,69 @@ describe('the sling', () => {
     expect(paid(120)).toBeGreaterThan(0.5);
   });
 
+  it('turns amber and thicker for as long as the line pays out, however little', () => {
+    const sling = new Sling(ctx);
+    const line = sling.object.getObjectByName('sling-line') as Mesh<BufferGeometry, ShaderMaterial>;
+    const seen = () => [line.material.uniforms.uSlips!.value, line.material.uniforms.uPx!.value];
+    run(sling, anchor, 0.2);
+    expect(sling.isPaying).toBe(false);
+    const [, thin] = seen();
+    run(sling, { ...anchor, length: 120.5 }, 1 / 60);
+    expect(sling.isPaying).toBe(true);
+    expect(seen()[0]).toBe(1);
+    expect(seen()[1]).toBeCloseTo(1.5 * thin!, 6);
+    // It holds again, at its new length.
+    run(sling, { ...anchor, length: 120.5 }, 0.3);
+    expect(sling.isPaying).toBe(false);
+    expect(seen()).toEqual([0, thin]);
+  });
+
+  it('writes the speed in amber while the line pays out', () => {
+    const colors = (isPaying: boolean) => {
+      const seen: string[] = [];
+      const marks = new Proxy(
+        {},
+        {
+          get: (_, key) => (text: string, _x: number, _y: number, _px: number, color: Color) => {
+            if (key === 'screenText' && text === '300') seen.push(color.getHexString());
+          },
+        },
+      ) as Marks;
+      const quiet = new Proxy({}, { get: () => () => {} }) as Marks;
+      const s = momentum.createFlight(leg, 0.8);
+      s.vz = 300;
+      const hud = new FlightHud(marks, quiet, quiet as unknown as Labels);
+      hud.isPaying = isPaying;
+      const at = interpolateFlight(s, s, 1, createFlightPose());
+      const eye = camera();
+      hud.draw(leg, s, at, eye, 0, 0, new AheadRims());
+      return seen;
+    };
+    expect(colors(false)).toHaveLength(1);
+    expect(colors(true)).toHaveLength(1);
+    expect(colors(true)).not.toEqual(colors(false));
+  });
+
+  it('lets both ends fall away for half a second after the line has parted, and flashes', () => {
+    const sling = new Sling(ctx);
+    run(sling, { ...anchor, length: 239 }, 0.2);
+    sling.parted();
+    run(sling, null, 0.1);
+    for (const name of ['sling-line', 'sling-flash']) expect(shown(sling, name)).toHaveLength(1);
+    run(sling, null, 0.3);
+    expect(shown(sling, 'sling-line')).toHaveLength(1);
+    expect(shown(sling, 'sling-flash')).toHaveLength(0);
+    run(sling, null, 0.2);
+    expect(shown(sling, 'sling-line')).toHaveLength(0);
+    // A new one is whole, and so is the next flight.
+    run(sling, anchor, 0.1);
+    const line = shown(sling, 'sling-line')[0] as Mesh<BufferGeometry, ShaderMaterial>;
+    expect(line.material.uniforms.uFallen!.value).toBe(0);
+    sling.parted();
+    sling.clear();
+    expect(sling.object.children.some((c) => c.visible)).toBe(false);
+  });
+
   it('leaves the knot in the gas, which takes it along, while the next one is thrown', () => {
     const sling = new Sling(ctx);
     run(sling, anchor, 0.2);
@@ -1734,7 +1797,7 @@ describe('the keel in a circle', () => {
     const s = momentum.createFlight({ ...leg, rocks: [], wisps: [], orbs: [] }, 0.8);
     s.vz = 300;
     const wake = keel.object.getObjectByName('keel-wake') as Mesh<BufferGeometry, ShaderMaterial>;
-    const [lights, wakes]: [number[], number[]] = [[], []];
+    const [lights, wakes, shares]: [number[], number[], number[]] = [[], [], []];
     for (let i = 0; i < 180; i++) {
       const prev = { ...s, nose: [...s.nose], up: [...s.up] } as momentum.FlightState;
       for (let k = 0; k < 2; k++) momentum.stepFlight(s, { ...IDLE, yaw: 1, thrust: true }, DT);
@@ -1742,12 +1805,56 @@ describe('the keel in a circle', () => {
       keel.update(pose, s.keel, s.keelOpen, s.gas, 1 / 60);
       if (i < 60) continue;
       lights.push(keel.load.length());
+      shares.push(keel.shows);
       wakes.push(wake.material.uniforms.uStrength!.value as number);
     }
     expect(Math.min(...lights)).toBeGreaterThan(0.8);
+    // The model's own push does not count as a new turn again and again.
+    expect(Math.max(...shares.slice(30))).toBeLessThan(0.55);
     for (const seen of [lights, wakes])
       for (let i = 1; i < seen.length; i++)
         expect(Math.abs(seen[i]! - seen[i - 1]!)).toBeLessThan(0.02);
+  });
+});
+
+describe('the light of the keel in a turn that is held', () => {
+  const ctx = {
+    shared: { uTime: { value: 0 } },
+    glsl: (x: string) => x,
+  } as unknown as RenderContext;
+  const pose = createFlightPose();
+  const turn = (keel: Keel, push: momentum.Dir, seconds: number) => {
+    for (let i = 0; i < Math.round(seconds * 60); i++)
+      keel.update(pose, push, 1, [0, 0, 0], 1 / 60);
+    return keel.shows;
+  };
+
+  it('is full for the first third of a second and then eases to half', () => {
+    const keel = new Keel(ctx);
+    expect(turn(keel, [0, 0, 0], 1)).toBe(1);
+    expect(turn(keel, [300, 0, 0], 0.33)).toBe(1);
+    expect(turn(keel, [300, 0, 0], 1.2)).toBeCloseTo(0.5, 2);
+    expect(turn(keel, [300, 0, 0], 5)).toBeCloseTo(0.5, 2);
+  });
+
+  it('is full again as the ship is turned the other way, or anew', () => {
+    const keel = new Keel(ctx);
+    turn(keel, [300, 0, 0], 2);
+    expect(turn(keel, [-300, 0, 0], 0.3)).toBeGreaterThan(0.95);
+    turn(keel, [-300, 0, 0], 2);
+    turn(keel, [0, 0, 0], 0.5);
+    expect(turn(keel, [-300, 0, 0], 0.3)).toBeGreaterThan(0.95);
+  });
+
+  it('does not light up as the turn is let go', () => {
+    const keel = new Keel(ctx);
+    turn(keel, [300, 0, 0], 2);
+    let before = keel.shows * keel.load.length();
+    for (let i = 0; i < 30; i++) {
+      const now = turn(keel, [0, 0, 0], 1 / 60) * keel.load.length();
+      expect(now).toBeLessThanOrEqual(before);
+      before = now;
+    }
   });
 });
 
