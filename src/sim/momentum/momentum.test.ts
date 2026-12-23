@@ -14,6 +14,7 @@ import {
   type FlightTuning,
   firstTimer,
   flightStars,
+  MIST,
   makeLeg,
   type Pilot,
   RULES_VERSION,
@@ -21,6 +22,7 @@ import {
   STEADY_FLIGHT,
   stepFlight,
   straightPilot,
+  thicknessAt,
 } from './index';
 
 const DT = 1 / 120;
@@ -773,6 +775,61 @@ describe('the course', () => {
   });
 });
 
+describe('mist', () => {
+  const { drag, pull, fuel, edge } = MIST;
+
+  it('slows a coasting ship toward rest, with a limit on its pull, and feeds it', () => {
+    const slow = launch({ mist: [MIST] });
+    hold(slow, {}, DT);
+    expect(speedOf(slow)).toBeCloseTo(FLIGHT_TUNING.entrySpeed * (1 - drag * DT), 9);
+    expect(slow.fuel).toBeCloseTo(FLIGHT_TUNING.startFuel + fuel * DT, 9);
+    const fast = Object.assign(launch({ mist: [MIST] }), { vz: 400 });
+    hold(fast, {}, 1);
+    expect(speedOf(fast)).toBeCloseTo(400 - pull, 6);
+    expect(fast.w).toBe(0.8);
+  });
+
+  it('settles a ship that holds thrust, and never overfills the tank', () => {
+    const s = launch({ mist: [MIST], length: 1e6 }, { startFuel: 99.9, fuelBurn: 1 });
+    hold(s, { thrust: true }, 8);
+    // Where a step of thrust and a step of drag cancel out.
+    expect(speedOf(s)).toBeCloseTo((FLIGHT_TUNING.thrust / drag) * (1 - drag * DT), 0);
+    expect(s.fuel).toBeLessThanOrEqual(FLIGHT_TUNING.maxFuel);
+  });
+
+  it('ends at the skin of a tube, softly, and says so once each way', () => {
+    const line = [1000, 1400].map((z) => ({ x: 0, y: 0, z }));
+    const tube = { ...MIST, tube: { line, radius: 250 } };
+    const at = (x: number, z: number) => thicknessAt(tube, { x, y: 0, z });
+    expect([at(0, 1200), at(250 - edge, 1200), at(250, 1200), at(0, 750)]).toEqual([1, 1, 0, 0]);
+    expect(at(250 - edge / 2, 1200)).toBeCloseTo(0.5, 9);
+    const s = launch({ mist: [tube] });
+    const events = hold(s, { thrust: true }, 9);
+    expect([count(events, 'mistIn'), count(events, 'mistOut'), s.mist]).toEqual([1, 1, 0]);
+  });
+
+  it('leaves a hole clear, and counts only the thickest of several', () => {
+    const holed = { ...MIST, holes: [{ x: 0, y: 0, z: 0, radius: 100 }] };
+    expect(thicknessAt(holed, { x: 0, y: 99, z: 0 })).toBe(0);
+    expect(thicknessAt(holed, { x: 0, y: 100 + edge, z: 0 })).toBe(1);
+    const once = launch({ mist: [MIST] });
+    const twice = launch({ mist: [MIST, holed, MIST] });
+    for (const s of [once, twice]) hold(s, {}, 1);
+    expect(speedOf(twice)).toBe(speedOf(once));
+  });
+
+  it('does without bonus rings for the star, but pays for them', () => {
+    const ring = (z: number, x = 0) => ({ x, y: 0, z, radius: 40 });
+    const gates = [ring(400), { ...ring(800, 500), isBonus: true }];
+    const s = launch({ gates, length: 1200, destination: { ...EMPTY.destination, z: 1200 } });
+    hold(s, {}, 10);
+    expect(flightStars(s)[1]).toBe(true);
+    const bonus = launch({ gates: [{ ...ring(400), isBonus: true }] });
+    hold(bonus, {}, 4);
+    expect(bonus.w).toBeCloseTo(0.8 + FLIGHT_TUNING.gateW, 9);
+  });
+});
+
 describe('danger and fairness', () => {
   const LEGS = 40;
   /** Seconds to cross a leg at the speed that ships enter with. */
@@ -918,6 +975,20 @@ describe('danger and fairness', () => {
       return [s.x, s.y, s.w, s.seconds, s.fuel];
     };
     expect(once()).toEqual(once());
+  });
+
+  it('brings every first-timer through the same rings in mist, with the ship as it is', () => {
+    const gates = [0, 300, 200, 700, 300, 600].map((x, i) => {
+      return { x, y: 0, z: 700 * (i + 1), radius: 60 };
+    });
+    const destination = { ...EMPTY.destination, z: 4900 };
+    for (const tool of ['none', 'stall', 'brake'] as const) {
+      const leg = { gates, length: 4900, destination, mist: [MIST] };
+      const s = launch(leg, { startFuel: 100, softWall: 1200 });
+      const pilot = firstTimer(tool);
+      while (s.outcome === null) stepFlight(s, pilot(s), DT);
+      expect([s.towed, s.gates]).toEqual([false, 6]);
+    }
   });
 
   it('flies a stored run to the same end, or its rules have a new version', () => {

@@ -13,10 +13,12 @@ export {
   FLIGHT_TUNING,
   type Flight,
   flightStars,
+  MIST,
   parOf,
   RULES_VERSION,
   rockAt,
   STEADY_FLIGHT,
   stepFlight,
+  thicknessAt,
 } from './step';
 export * from './types';

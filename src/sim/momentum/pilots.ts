@@ -108,9 +108,9 @@ const cross = (a: Readonly<Dir>, b: Readonly<Dir>): Dir => [
 const at = (p: { x: number; y: number; z: number }): Dir => [p.x, p.y, p.z];
 const velocity = (s: Flight): Dir => [s.vx, s.vy, s.vz];
 
-/** The first ring of the course that is not taken yet, or the destination. */
+/** The first ring of the course that is not taken yet, bonus rings aside, or the destination. */
 function nextRing(s: Flight): FlightGate {
-  return s.leg.gates.find((_, i) => s.gateTaken[i] === 0) ?? s.leg.destination;
+  return s.leg.gates.find((g, i) => !g.isBonus && s.gateTaken[i] === 0) ?? s.leg.destination;
 }
 
 /** Holds thrust and never turns. */

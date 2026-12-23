@@ -49,6 +49,8 @@ export interface FlightState {
   stall: number;
   /** The underside faces a rock within twice `skimMargin` that has not been passed yet. */
   bellyNear: boolean;
+  /** How thick the mist is that the ship is in, 0 (none) to 1. */
+  mist: number;
   hull: number;
   /** Seconds without harm that are left after a hit. */
   invuln: number;
@@ -135,6 +137,26 @@ export interface FlightGate {
   radius: number;
   /** Unit vector square to its disc. Without one it faces along z. */
   normal?: Dir;
+  /** Off the course and worth its rapidity, but not needed for the star of the rings. */
+  isBonus?: boolean;
+}
+
+/**
+ * Gas that pulls every ship toward rest and feeds it fuel, so that in it a ship goes where it points and stops
+ * when let go. It is plain data and knows nothing of the ship. Without a `tube` it fills the whole course.
+ */
+export interface FlightMist {
+  /** The pull is `drag` times the speed, 1/s, but never more than `pull`, cu/s². */
+  drag: number;
+  pull: number;
+  /** Fuel it gives, per second. */
+  fuel: number;
+  /** It thins out over so many cu, inside the skin of a tube and outside that of a hole. */
+  edge: number;
+  /** Round a line of points, out to a radius, with round ends. */
+  tube?: { line: FlightPickup[]; radius: number };
+  /** Balls without any mist, for a ring that stands in the open. */
+  holes?: (FlightPickup & { radius: number })[];
 }
 
 export interface FlightLeg {
@@ -150,6 +172,8 @@ export interface FlightLeg {
   par?: number;
   /** Outside it a current carries the ship back in. Without it `softWall` and `endWall` say where. */
   bounds?: FlightBounds;
+  /** Where several overlap, the thickest counts. */
+  mist?: FlightMist[];
 }
 
 export interface FlightEvent {
@@ -159,6 +183,7 @@ export interface FlightEvent {
    * `skim`: a rock was passed close by, belly first. `skimBoost`: that gave a boost, as the charge was there.
    * `chainGrow`: a second ring or a later one of a chain, `chainBreak`: such a chain ran out of time.
    * `nearMiss`: a rock was passed close by with the underside turned away.
+   * `mistIn`, `mistOut`: the ship entered or left the mist.
    */
   type:
     | 'hit'
@@ -176,6 +201,8 @@ export interface FlightEvent {
     | 'skim'
     | 'skimBoost'
     | 'nearMiss'
+    | 'mistIn'
+    | 'mistOut'
     | 'empty'
     | 'arrive'
     | 'miss'

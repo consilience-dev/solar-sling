@@ -24,6 +24,10 @@ The model of the momentum flight prototype (`docs`: FB3 section 4). It has priva
   belly skim that finds the charge still there with boosts.
 - `brake` pushes against the velocity until the ship is at rest, and thrust does nothing meanwhile.
   `slipAssist` makes thrust also push against the slide across the nose, for fuel. A coasting ship never slows.
+- `leg.mist` is gas that is part of a course: it pulls every ship toward rest (`drag`, at most `pull`) and feeds it
+  `fuel`. It fills the course, or a `tube` round a line, with `holes`. `s.mist` says how thick it is round the ship,
+  and `thicknessAt(mist, point)` anywhere. `MIST` holds the measured values: 100 of 100 first-timers arrive in it.
+- A ring with `isBonus` pays like any other, but the star of the rings and the pilots do without it.
 - `STEADY_FLIGHT` is an optional switch to lay over the tuning: slip assist, top speed and fuel rate together.
 - `RULES_VERSION` goes with every recorded run. Whoever changes how a flight goes raises it.
 - Every belly skim is worth `skimW`, once per rock, with or without the charge.

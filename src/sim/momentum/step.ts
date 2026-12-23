@@ -6,6 +6,7 @@ import type {
   FlightGate,
   FlightInput,
   FlightLeg,
+  FlightMist,
   FlightOutcome,
   FlightPickup,
   FlightRock,
@@ -75,6 +76,14 @@ export const FLIGHT_TUNING: Readonly<FlightTuning> = {
   softWall: 550,
   endWall: 300,
   clock: 120,
+};
+
+/** Mist that carries a pilot who has never flown: with thrust held the ship settles near 140 cu/s. */
+export const MIST: Readonly<Omit<FlightMist, 'tube' | 'holes'>> = {
+  drag: 0.85,
+  pull: 140,
+  fuel: 2,
+  edge: 60,
 };
 
 /**
@@ -167,6 +176,7 @@ export function createFlight(
     dodgeReady: 1,
     stall: 0,
     bellyNear: false,
+    mist: 0,
     dodgeWasDown: false,
     dodgeSafe: 0,
     boostWasDown: false,
@@ -210,7 +220,11 @@ export function parOf({ leg, tuning }: Flight): number {
 /** Arrived unhurt, through every ring, and inside par. A towed ship earns none. */
 export function flightStars(s: Flight): [unhurt: boolean, gates: boolean, inPar: boolean] {
   if (s.outcome !== 'arrived' || s.towed) return [false, false, false];
-  return [s.hits === 0, s.gates === s.leg.gates.length, s.seconds <= parOf(s)];
+  return [
+    s.hits === 0,
+    s.leg.gates.every((g, i) => g.isBonus || s.gateTaken[i] === 1),
+    s.seconds <= parOf(s),
+  ];
 }
 
 /** Advances the flight by `dt` real seconds. Call it with a fixed, small step, such as 1/120. */
@@ -233,6 +247,7 @@ export function stepFlight(s: Flight, input: FlightInput, dt: number): void {
   hang(s, dt);
   if (!s.thrusting) stabilise(s, dt);
   pullIn(s, dt);
+  soak(s, dt);
 
   const from: Dir = [s.x, s.y, s.z];
   s.x += s.vx * dt;
@@ -620,6 +635,66 @@ function current(past: number, outward: number, dt: number): number {
   return Math.max(0, Math.min(pull, outward + TUNING.wallReturn));
 }
 
+/** The mist slows the ship toward rest and feeds it. It never touches the speed of the stream. */
+function soak(s: Flight, dt: number): void {
+  const { mist } = s.leg;
+  if (!mist) return;
+  const wasIn = s.mist > 0;
+  s.mist = 0;
+  let inside: FlightMist | null = null;
+  for (const m of mist) {
+    const thick = thicknessAt(m, s);
+    if (thick <= s.mist) continue;
+    s.mist = thick;
+    inside = m;
+  }
+  if (wasIn !== s.mist > 0) {
+    s.events.push({ type: wasIn ? 'mistOut' : 'mistIn', x: s.x, y: s.y, z: s.z });
+  }
+  if (!inside) return;
+  const speed = speedOf(s);
+  const lost = Math.min(1, inside.drag * dt, speed > 0 ? (inside.pull * dt) / speed : 0) * s.mist;
+  s.vx -= s.vx * lost;
+  s.vy -= s.vy * lost;
+  s.vz -= s.vz * lost;
+  s.fuel = Math.min(s.tuning.maxFuel, s.fuel + inside.fuel * s.mist * dt);
+}
+
+/** How thick a mist is at a place, 0 to 1. */
+export function thicknessAt({ edge, tube, holes }: FlightMist, at: Readonly<FlightPickup>): number {
+  // Depth inside the nearest skin.
+  let depth = edge;
+  if (tube) depth = Math.min(depth, tube.radius - distanceToLine(tube.line, at));
+  for (const hole of holes ?? []) {
+    depth = Math.min(depth, distanceToLine([hole], at) - hole.radius);
+  }
+  if (depth <= 0) return 0;
+  const f = depth / edge;
+  return f * f * (3 - 2 * f);
+}
+
+function distanceToLine(
+  line: readonly FlightPickup[],
+  { x, y, z }: Readonly<FlightPickup>,
+): number {
+  let nearest = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < line.length; i++) {
+    const a = line[i]!;
+    const b = line[i + 1] ?? a;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dz = b.z - a.z;
+    const long = dx * dx + dy * dy + dz * dz;
+    const along = (x - a.x) * dx + (y - a.y) * dy + (z - a.z) * dz;
+    const f = long > 0 ? clamp(along / long, 0, 1) : 0;
+    const ex = x - a.x - dx * f;
+    const ey = y - a.y - dy * f;
+    const ez = z - a.z - dz * f;
+    nearest = Math.min(nearest, ex * ex + ey * ey + ez * ez);
+  }
+  return Math.sqrt(nearest);
+}
+
 /** Where a rock is at a time. `out` is filled and returned. */
 export function rockAt({ x, y, z, vx, vy, vz, swing }: FlightRock, t: number, out: Dir): Dir {
   out[0] = x + vx * t;
@@ -811,7 +886,7 @@ function growChain(s: Flight): number {
   const { par, gates } = s.leg;
   if (!ringChain || par === undefined) return gateW;
   s.chain += 1;
-  s.chainLeft = (chainShare * par) / (gates.length + 1);
+  s.chainLeft = (chainShare * par) / (gates.filter((g) => !g.isBonus).length + 1);
   s.longestChain = Math.max(s.longestChain, s.chain);
   return chainW + chainStep * (s.chain - 1);
 }
