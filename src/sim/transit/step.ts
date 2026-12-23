@@ -2,9 +2,11 @@
 import type { TransitInput, TransitState } from '@/contracts';
 import { C_SU, DT, ShipMode } from '@/contracts';
 import { clamp, cos, sin } from '@/core/dmath';
+import { mod } from '../mods';
 import { writeBodies } from './bodies';
 import { collectPickups, dock, scoop } from './collect';
-import { applyHazards, collideBodies, die, updateHeat } from './damage';
+import { applyHazards, collideBodies, die, starve, updateHeat } from './damage';
+import { surf } from './mods';
 import {
   advanceTether,
   engage,
@@ -12,14 +14,13 @@ import {
   findAnchor,
   fireBoost,
   forgetSweep,
-  isUsedUp,
   refreshRelease,
   release,
+  sailFactor,
   settleSpeed,
   sumFields,
 } from './motion';
 import type { SimState } from './state';
-import type { ReelInput } from './v7';
 
 const TUNING = {
   /** Timers below this are rounding left over from counting down in steps of DT. */
@@ -44,6 +45,8 @@ export function step(state: TransitState, input: TransitInput): void {
   s.cooldown = countDown(s.cooldown);
   s.invuln = countDown(s.invuln);
   s.stun = countDown(s.stun);
+  s.comboTimer = countDown(s.comboTimer);
+  if (s.comboTimer === 0) s.combo = 0;
 
   const pressed = input.anchor && !s.anchorWasDown;
   const boost = input.boost && !s.boostWasDown && s.res.boost >= 1;
@@ -63,7 +66,7 @@ export function step(state: TransitState, input: TransitInput): void {
       writeBodies(s.spec, s.t, s._bodies);
     } else {
       writeBodies(s.spec, s.t, s._bodies);
-      advanceTether(s, (input as ReelInput).reel ?? 0);
+      advanceTether(s, input.reel ?? 0);
       if (boost) fireBoost(s);
       refreshRelease(s);
     }
@@ -109,7 +112,7 @@ export function step(state: TransitState, input: TransitInput): void {
 function tryEngage(s: SimState, anchor: boolean, pressed: boolean): boolean {
   if (s.stun === 0 && s.cooldown === 0 && (pressed || (anchor && s.anchorArmed))) {
     const body = findAnchor(s);
-    if (body >= 0 && !isUsedUp(s, body)) {
+    if (body >= 0) {
       engage(s, body);
       return true;
     }
@@ -120,12 +123,14 @@ function tryEngage(s: SimState, anchor: boolean, pressed: boolean): boolean {
 }
 
 function flyFree(s: SimState, steerInput: number): void {
-  sumFields(s.spec, s._bodies, s.x, s.y, s.t);
+  sumFields(s.spec, s._bodies, s.x, s.y, s.t, mod(s.stats, 'sail'));
   const steer = clamp(steerInput, -1, 1);
   if (steer !== 0 && s.stun === 0 && s.res.fuel > 0) steerShip(s, steer);
-  s.px = (s.px + fieldSum.ax * DT) * fieldSum.keep;
-  s.py = (s.py + fieldSum.ay * DT) * fieldSum.keep;
+  const sailed = sailFactor(s.px, s.py);
+  s.px = (s.px * sailed + fieldSum.ax * DT) * fieldSum.keep;
+  s.py = (s.py * sailed + fieldSum.ay * DT) * fieldSum.keep;
   settleSpeed(s);
+  surf(s);
   const move = (C_SU * DT) / Math.sqrt(1 + s.px * s.px + s.py * s.py);
   s.x += s.px * move;
   s.y += s.py * move;
@@ -143,19 +148,6 @@ function steerShip(s: SimState, steer: number): void {
   const burn = Math.abs(steer) * tune.steerFuelPerSecond * s.stats.fuelUseMul * DT;
   s.res.fuel = Math.max(0, s.res.fuel - burn);
   if (s.res.fuel === 0) s.events.push({ type: 'fuelEmpty' });
-}
-
-/** Settles an empty pantry by the stage's rule: nothing happens, it costs a hull pip, or the run ends. */
-function starve(s: SimState): void {
-  const { starveMode, starveRefill } = s.balance.hunger;
-  if (starveMode === 'off') return;
-  if (starveMode === 'death') {
-    die(s, 'starved');
-    return;
-  }
-  s.res.hull = Math.max(0, s.res.hull - 1);
-  s.res.snacks = starveRefill;
-  if (s.res.hull === 0) die(s, 'hull');
 }
 
 function runClocks(s: SimState): void {

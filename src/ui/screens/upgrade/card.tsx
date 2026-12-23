@@ -3,7 +3,7 @@ import { DEFAULT_BALANCE, MAX_UPGRADE_LEVEL, type RunState, type UpgradeCard } f
 import { HexNutIcon, StarIcon } from '../../components/icons';
 import { formatInt } from '../../format';
 import { describeCard, isFull, shortfall } from './effects';
-import { accentOf, CardIcon } from './icons';
+import { OfferPicture } from './picture';
 import { TEXT } from './text';
 
 export const canBuy = (card: UpgradeCard, run: RunState): boolean =>
@@ -24,7 +24,8 @@ function Pips({ level }: { level: number }) {
 
 function Price({ card }: { card: UpgradeCard }) {
   const { scrap, exotic } = card.cost;
-  if (!scrap && !exotic) return <span class="offer-price">{UI.upgrade.free}</span>;
+  if (!scrap && !exotic)
+    return <span class="offer-price offer-price--free">{UI.upgrade.free}</span>;
   return (
     <span class="offer-price ui-num">
       <span class="ui-sr">{UI.upgrade.cost}</span>
@@ -91,20 +92,18 @@ export function OfferCard({ card, run, hotkey, sold, autofocus, onPick }: OfferC
       data-sold={sold ? '' : undefined}
       data-autofocus={autofocus ? '' : undefined}
       aria-disabled={isOff || undefined}
-      style={{ '--accent': accentOf(card.id), '--i': hotkey }}
+      style={{ '--i': hotkey }}
       onClick={() => {
         if (!isOff) onPick();
       }}
     >
-      <kbd class="offer-key">{hotkey}</kbd>
-      <span class="offer-medal">
-        <CardIcon id={card.id} />
+      <span class="offer-top">
+        <span class="offer-kind">{KIND[card.kind]}</span>
+        {isUpgrade && <Pips level={card.level} />}
+        <kbd class="offer-key">{hotkey}</kbd>
       </span>
+      <OfferPicture id={card.id} />
       <span class="offer-body">
-        <span class="offer-kind">
-          {KIND[card.kind]}
-          {isUpgrade && <Pips level={card.level} />}
-        </span>
         <strong class="offer-name">{effect.name}</strong>
         <span class="offer-gain">{effect.gain}</span>
         {effect.note && <span class="offer-note">{effect.note}</span>}

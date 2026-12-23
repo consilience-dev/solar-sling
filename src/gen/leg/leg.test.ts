@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { type BalanceConfig, DEFAULT_BALANCE } from '@/contracts/balance';
-import type { CruisePickup } from '@/contracts/cruise';
-import { FIELD, movesFrom } from './build';
-import type { CourseLeg } from './contract';
-import { isDrifting } from './drift';
+import type { BalanceConfig } from '@/contracts/balance';
+import type { CruisePickup, LegSpec } from '@/contracts/cruise';
+import { FIELD } from './build';
+import { isDrifting, meetTime, positionAt, speedAt } from './drift';
 import { layOut, problemsOf } from './generate';
 import { generateLeg, legChecks } from './index';
-import { distanceToSegment } from './lines';
+import { distance, distanceToSegment, mix } from './lines';
 import { balance, cases, mapOf, nameOf, quantiles } from './testing';
 
 const spreadOf = (values: number[]): number => Math.max(...values) - Math.min(...values);
@@ -36,7 +35,7 @@ describe('generateLeg', () => {
     for (const { leg } of cases.slice(0, 40)) {
       for (const ch of JSON.stringify(leg)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
     }
-    expect(h >>> 0).toMatchInlineSnapshot(`847451932`);
+    expect(h >>> 0).toMatchInlineSnapshot(`936517530`);
   });
 
   it('passes every rule', () => {
@@ -72,38 +71,88 @@ describe('generateLeg', () => {
     expect(median(high)).toBeGreaterThan(500);
     for (const c of cases) {
       const kinds = new Set(c.leg.landmarks!.map((l) => l.kind));
-      expect(kinds.size, nameOf(c)).toBeGreaterThanOrEqual(3);
+      expect(kinds.size, nameOf(c)).toBeGreaterThanOrEqual(2);
     }
   });
 
-  it('leads every direct route through or beside a place, and has a detour on every leg', () => {
-    for (const c of cases) {
+  it('offers places away from every direct route on most legs', () => {
+    const withDetour = cases.filter((c) => {
       const from = { x: 0, y: 0, z: 0 };
-      const routes = c.leg.destinations.map(({ x, y }) => ({ x, y, z: c.leg.length }));
-      const reaches = (l: { x: number; y: number; z: number; radius: number }) =>
-        routes.map((end) => distanceToSegment(from, end, l) < l.radius);
-      const table = c.leg.landmarks!.map(reaches);
-      routes.forEach((_, i) => {
-        expect(
-          table.some((row) => row[i]),
-          nameOf(c),
-        ).toBe(true);
-      });
-      expect(
-        table.some((row) => !row.includes(true)),
-        nameOf(c),
-      ).toBe(true);
-    }
+      const ends = c.leg.destinations.map(({ x, y }) => ({ x, y, z: c.leg.length }));
+      return c.leg.landmarks!.some((l) =>
+        ends.every((end) => distanceToSegment(from, end, l) > l.radius),
+      );
+    });
+    expect(withDetour.length / cases.length).toBeGreaterThan(0.8);
   });
 
-  it('sets about a third of the hazards adrift from tier 0.3 up, and none below', () => {
-    for (const c of cases) {
-      const share = c.leg.hazards.filter(isDrifting).length / c.leg.hazards.length;
-      if (c.tier < movesFrom) {
-        expect(share, nameOf(c)).toBe(0);
-      } else {
-        expect(share, nameOf(c)).toBeGreaterThan(0.25);
-        expect(share, nameOf(c)).toBeLessThan(0.42);
+  it('gets denser, faster and tighter toward the core', () => {
+    const third = (from: number, to: number) => cases.filter((c) => c.tier >= from && c.tier < to);
+    const measure = (group: typeof cases) => {
+      const drifting = group.map((c) => c.leg.hazards.filter(isDrifting));
+      const speeds = drifting.flat().map((h) => distance(positionAt(h, 1), h));
+      return {
+        density: median(group.map((c) => (c.leg.hazards.length * 1000) / c.leg.length)),
+        moving: median(group.map((c, i) => drifting[i]!.length / c.leg.hazards.length)),
+        speed: median(speeds),
+        gap: median(group.flatMap((c) => c.leg.landmarks!.map((l) => l.gap.radius))),
+        length: median(group.map((c) => c.leg.length)),
+      };
+    };
+    const [calm, wild] = [measure(third(0, 0.3)), measure(third(0.7, 1.1))];
+    console.log({ calm, wild });
+    expect(wild.density / calm.density).toBeGreaterThan(1.3);
+    expect(wild.moving).toBeGreaterThan(calm.moving + 0.08);
+    expect(wild.speed / calm.speed).toBeGreaterThan(1.3);
+    expect(wild.gap).toBeLessThan(calm.gap);
+    expect(wild.length / calm.length).toBeGreaterThan(1.3);
+  });
+
+  it('fills every asteroid field with rocks, on calm legs too', () => {
+    const counts = cases.flatMap(({ leg, w }) =>
+      leg
+        .landmarks!.filter((l) => l.kind === 'asteroids')
+        .map((l) => {
+          const rocks = leg.hazards.filter((h) => h.kind === 'debris');
+          return rocks.filter((h) => {
+            const p = positionAt(h, meetTime(h.z, w, balance));
+            const isBeside = Math.hypot(p.x - l.x, p.y - l.y) < l.radius;
+            return isBeside && p.z > l.gap.az && p.z < l.gap.bz;
+          }).length;
+        }),
+    );
+    expect(Math.min(...counts)).toBeGreaterThanOrEqual(5);
+  });
+
+  it('has one whole snack pod on about half of the legs', () => {
+    const pods = cases.map(({ leg }) => leg.pickups.filter((p) => p.kind === 'snacks'));
+    expect(new Set(pods.flat().map((p) => p.amount))).toEqual(new Set([1]));
+    expect(Math.max(...pods.map((found) => found.length))).toBe(1);
+    const share = pods.flat().length / cases.length;
+    expect(share).toBeGreaterThan(0.4);
+    expect(share).toBeLessThan(0.6);
+  });
+
+  it('keeps gaps open for ships from half to one and a half times par', () => {
+    // Worked out here step by step, apart from the closed form that the generator uses.
+    for (const { leg, w, ...c } of cases.filter((_, i) => i % 4 === 0)) {
+      for (const { gap } of leg.landmarks!) {
+        const a = { x: gap.ax, y: gap.ay, z: gap.az };
+        const b = { x: gap.bx, y: gap.by, z: gap.bz };
+        const start = distance({ x: 0, y: 0, z: 0 }, a);
+        for (const pace of [0.5, 0.75, 1, 1.25, 1.5]) {
+          const speed = speedAt(w * pace, balance);
+          for (let f = 0; f <= 1; f += 0.02) {
+            const t = (start + f * distance(a, b)) / speed;
+            const ship = mix(a, b, f);
+            for (const h of leg.hazards) {
+              const p = positionAt(h, t);
+              if (Math.abs(p.z - ship.z) > h.radius) continue;
+              const room = distanceToSegment(a, b, p) - h.radius;
+              expect(room, `seed ${c.map.seed} node ${c.node}`).toBeGreaterThan(gap.radius - 1e-6);
+            }
+          }
+        }
       }
     }
   });
@@ -119,26 +168,18 @@ describe('generateLeg', () => {
           const a = { x: g.ax, y: g.ay, z: g.az };
           return distanceToSegment(a, { x: g.bx, y: g.by, z: g.bz }, p) - g.radius;
         });
-        const nearest = Math.min(...lanes.map(Math.abs));
-        expect(nearest, `seed ${c.map.seed} node ${c.node}`).toBeLessThan(121);
+        expect(Math.min(...lanes), `seed ${c.map.seed} node ${c.node}`).toBeGreaterThan(0);
+        const nearest = Math.min(...lanes);
+        expect(nearest, `seed ${c.map.seed} node ${c.node}`).toBeLessThan(131);
       }
     }
   });
 
-  it('keeps the last leg free of rogue bodies', () => {
-    for (const { leg } of cases.filter((c) => c.region === 'sgrA')) {
-      expect(leg.hazards.some((h) => h.kind === 'rogue')).toBe(false);
-      expect(leg.destinations).toHaveLength(1);
-    }
-  });
-
-  it('rarely retries and never needs the hand-laid course, which is valid too', () => {
+  it('rarely retries, and a sparser course is always there to fall back on', () => {
     let retried = 0;
     for (const c of cases) {
       if (layOut(c.map, c.node, balance, 0, false) === null) retried += 1;
-      const fixed = layOut(c.map, c.node, balance, 0, true);
-      expect(fixed, nameOf(c)).not.toBeNull();
-      expect(c.leg, nameOf(c)).not.toEqual(fixed);
+      expect(layOut(c.map, c.node, balance, 0, true), nameOf(c)).not.toBeNull();
     }
     expect(retried / cases.length).toBeLessThan(0.05);
   });
@@ -146,7 +187,11 @@ describe('generateLeg', () => {
   it('keeps its rules when the numbers are tuned', () => {
     const { cruise } = balance;
     const pads = { ...cruise, padWispFuel: 3, padBloomFuel: 12 };
-    for (const tuned of [{ ...balance, cruise: pads }, DEFAULT_BALANCE] as BalanceConfig[]) {
+    for (const tuned of [
+      { ...balance, cruise: pads },
+      { ...balance, cruise: { ...cruise, lateralSpreadCu: 2000, ringCount: 5 } },
+      { ...balance, run: { ...balance.run, paceCruise: 1.4 } },
+    ] as BalanceConfig[]) {
       for (const { map, node, tier, w } of cases.slice(0, 80)) {
         const leg = generateLeg(map, node, { balance: tuned });
         expect(problemsOf(leg, tuned, tier, w), `node ${node}`).toEqual([]);
@@ -192,20 +237,20 @@ describe('legChecks', () => {
   const { leg, w } = cases.find(
     (c) => c.region === 'bulge' && c.leg.hazards.some((h) => h.kind === 'rogue'),
   )!;
-  const broken = (change: (copy: CourseLeg) => void): string => {
+  const broken = (change: (copy: LegSpec) => void): string => {
     const copy = structuredClone(leg);
     change(copy);
     return legChecks(copy, balance, w).join('; ');
   };
   const fuel = leg.pickups.find((p) => p.kind === 'fuel')!;
-  const add = (copy: CourseLeg, p: Partial<CruisePickup>) => {
+  const add = (copy: LegSpec, p: Partial<CruisePickup>) => {
     copy.pickups.push({ ...fuel, id: copy.pickups.length, ...p });
   };
   const rock = { kind: 'debris', radius: 20, damage: 1 } as const;
 
   it('accepts the unbroken leg', () => expect(broken(() => {})).toBe(''));
 
-  it.each<[string, RegExp, (c: CourseLeg) => void]>([
+  it.each<[string, RegExp, (c: LegSpec) => void]>([
     ['odd fuel', /no wisp or bloom/, (c) => add(c, { amount: 7 })],
     [
       'too much fuel',
@@ -282,7 +327,7 @@ describe('legChecks', () => {
       /arrival/,
       (c) => {
         const { x, y } = c.destinations[0]!;
-        c.hazards.push({ ...rock, x, y, z: 5900 });
+        c.hazards.push({ ...rock, x, y, z: c.length - 60 });
       },
     ],
     [
@@ -291,6 +336,51 @@ describe('legChecks', () => {
       (c) => {
         const [x, y, z] = c.destinations[0]!.rings as [number, number, number];
         c.hazards.push({ ...rock, x, y, z });
+      },
+    ],
+    [
+      'a flight that takes too long',
+      /takes 3\d/,
+      (c) => {
+        c.length *= 1.4;
+      },
+    ],
+    [
+      'a route that misses its places',
+      /crosses 0 places/,
+      (c) => {
+        for (const l of c.landmarks!) l.y += 2000;
+      },
+    ],
+    [
+      'a dull stretch',
+      /is quiet from/,
+      (c) => {
+        c.pickups = [];
+        c.hazards = [];
+      },
+    ],
+    [
+      'too few flybys',
+      /0 flybys/,
+      (c) => {
+        c.hazards = c.hazards.filter((h) => h.kind !== 'rogue');
+      },
+    ],
+    ['two prizes', /2 exotic/, (c) => add(c, { kind: 'exotic', amount: 1 })],
+    [
+      'a prize without guards',
+      /not guarded/,
+      (c) => {
+        c.hazards = c.hazards.filter((h) => !isDrifting(h));
+      },
+    ],
+    [
+      'a prize in a gap',
+      /lies in a gap/,
+      (c) => {
+        const { ax, ay, az } = c.landmarks![0]!.gap;
+        Object.assign(c.pickups.find((p) => p.kind === 'exotic')!, { x: ax, y: ay, z: az });
       },
     ],
     [

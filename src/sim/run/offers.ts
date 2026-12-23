@@ -14,13 +14,16 @@ import {
 import type { SystemSpec } from '@/contracts/system';
 import { derive, makeRng } from '@/core/prng';
 import { requirePhase, requireSpec } from './guards';
-import { PERK_TUNING, PERKS } from './perks';
+import { PERK_TUNING, PERKS, type PerkDef } from './perks';
+import { PLAYSTYLE_PERKS } from './playstyle';
 import { grantResources, isHungerOff, shipStats } from './stats';
 
 const TUNING = {
-  /** Chance that the second card is a perk. */
+  /** Chance that an ordinary perk takes the place of the upgrade card, if the player can pay for it. */
   perkChance: 0.2,
-  shopUpgrades: 5,
+  /** Cards in the shop next to the supplies, and how many of them change how the ship plays. */
+  shopGoods: 5,
+  shopPlaystyle: 2,
 };
 
 const SUPPLIES: Record<string, { scrap: number; gives: Partial<Resources> }> = {
@@ -89,6 +92,18 @@ function openUpgrades(run: RunState, rng: Rng, balance: BalanceConfig): UpgradeC
   return rng.shuffle(ids).map((id) => upgradeCard(run, id, balance));
 }
 
+/** The perks on sale out of `defs` that the ship does not own yet, in a random order. */
+function openPerks(run: RunState, rng: Rng, defs: readonly PerkDef[]): UpgradeCard[] {
+  const left = defs.filter((p) => !run.perks.includes(p.id) && isOnSale(run, p.id));
+  return rng.shuffle(left).map((p) => card(run, 'perk', p.id, p.cost));
+}
+
+/** The first card the player can pay for, or else the first. */
+const reachable = (cards: UpgradeCard[]): UpgradeCard | undefined =>
+  cards.find((c) => c.affordable) ?? cards[0];
+
+const ORDINARY_PERKS = Object.values(PERKS).filter((p) => !PLAYSTYLE_PERKS.includes(p));
+
 function pickSupply(run: RunState, rng: Rng): UpgradeCard {
   const cards = Object.keys(SUPPLIES)
     .map((id) => supplyCard(run, id))
@@ -98,6 +113,7 @@ function pickSupply(run: RunState, rng: Rng): UpgradeCard {
 
 /**
  * The offer for the current upgrade stop: always three cards, or the outpost shop when one is open.
+ * The cards are an upgrade, a perk that changes how the ship plays, and a supply.
  * Asking again returns the same offer, so a redraw cannot reroll it.
  */
 export function makeOffer(
@@ -111,14 +127,11 @@ export function makeOffer(
   if (run.offer) return run.offer;
 
   const upgrades = openUpgrades(run, rng, balance);
-  const perks = Object.values(PERKS)
-    .filter((p) => !run.perks.includes(p.id) && isOnSale(run, p.id))
-    .map((p) => card(run, 'perk', p.id, p.cost));
-  const first = upgrades.find((c) => c.affordable) ?? upgrades[0];
-  const others = upgrades.filter((c) => c !== first);
-  const perkFirst = rng.chance(TUNING.perkChance);
-  const randomPerk = perks.length > 0 ? rng.pick(perks) : undefined;
-  const second = perkFirst ? (randomPerk ?? others[0]) : (others[0] ?? randomPerk);
+  const playstyle = openPerks(run, rng, PLAYSTYLE_PERKS);
+  const ordinary = openPerks(run, rng, ORDINARY_PERKS);
+  const luckyPerk = rng.chance(TUNING.perkChance) ? ordinary.find((c) => c.affordable) : undefined;
+  const first = luckyPerk ?? reachable(upgrades);
+  const second = reachable(playstyle) ?? [...upgrades, ...ordinary].find((c) => c.id !== first?.id);
 
   run.offer = {
     // Tips fill the slots of a ship that has bought everything.
@@ -130,9 +143,10 @@ export function makeOffer(
 /** Opens the outpost shop. Its stock depends only on the run seed, the node and what the ship owns. */
 export function openShop(run: RunState, balance: BalanceConfig): void {
   const rng = makeRng(derive(run.config.seed, 'shop', run.nodeId));
-  const upgrades = openUpgrades(run, rng, balance).slice(0, TUNING.shopUpgrades);
+  const playstyle = openPerks(run, rng, PLAYSTYLE_PERKS).slice(0, TUNING.shopPlaystyle);
+  const upgrades = openUpgrades(run, rng, balance).slice(0, TUNING.shopGoods - playstyle.length);
   run.offer = {
-    cards: [...upgrades, ...Object.keys(SUPPLIES).map((id) => supplyCard(run, id))],
+    cards: [...upgrades, ...playstyle, ...Object.keys(SUPPLIES).map((id) => supplyCard(run, id))],
   };
 }
 
