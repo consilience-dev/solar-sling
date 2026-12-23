@@ -90,6 +90,11 @@ describe('the hold', () => {
       const [out] = only(play(trial, IDLE, DT), 'release');
       expect(out!.to).toBeCloseTo(s.hold.pays, 12);
       expect(out!.to).toBeGreaterThanOrEqual(out!.from);
+      // The drawn window covers the ship exactly when a release pays in full.
+      const off = Math.abs(wrapPi(s.tAngle - s.hold.windowAngle));
+      if (Math.abs(off - TUNING.window.half) > 1e-9) {
+        expect(off < TUNING.window.half).toBe(s.hold.inWindow);
+      }
       if (s.hold.inWindow) {
         seen++;
         expect(out!.to).toBeCloseTo(s.hold.promise, 12);
@@ -177,6 +182,8 @@ describe('the hold', () => {
     const { promise, time } = s.hold;
     const [boost] = only(play(s, { ...HOLD, boost: true }, DT), 'boost');
     expect(boost).toMatchObject({ onLine: true, left: 2 });
+    expect(s.hold.length).toBeCloseTo(2.1, 9);
+    expect(s.hold.left).toBeCloseTo(2.4 - s.hold.time, 9);
     expect(boost!.dw).toBeGreaterThan(0.05);
     expect(boost!.dw).toBeLessThan(0.075);
     expect(s.hold.time).toBeCloseTo(time + 0.3 + DT, 9);
