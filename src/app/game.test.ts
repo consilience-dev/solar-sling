@@ -391,6 +391,24 @@ describe('food', () => {
 });
 
 describe('upgrade offers', () => {
+  it('deal new cards for scrap, and tell the screen', () => {
+    const game = flying();
+    endTransit(game, 'exited');
+    const { run } = game.session;
+    // Three cards, as after a good medal, so that there is something else to deal.
+    const cards = Array.from({ length: 3 }, () => run.offer!.cards[0]!);
+    run.offer!.cards = [...cards];
+    run.offer!.reroll = { scrap: 10, exotic: 0 };
+    run.res.scrap = 5;
+    game.rerollUpgrades();
+    expect(run.offer!.cards).toEqual(cards);
+    run.res.scrap = 25;
+    game.rerollUpgrades();
+    expect(run.res.scrap).toBe(15);
+    expect(run.offer!.cards).not.toEqual(cards);
+    expect(game.deps.store.data.value.offer).toEqual(run.offer);
+  });
+
   it('depend on the seed and the stage only, and an open offer stays', () => {
     const atUpgrade = () => {
       const game = flying();

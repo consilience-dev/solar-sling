@@ -70,6 +70,8 @@ export function mapMode(game: GameContext): MapMode {
 
 export interface UpgradeMode extends Mode {
   choose(card: number | null): void;
+  /** Pays for new cards, if the offer allows it. */
+  reroll(): void;
 }
 
 export function upgradeMode(game: GameContext): UpgradeMode {
@@ -82,6 +84,17 @@ export function upgradeMode(game: GameContext): UpgradeMode {
     else game.followRun();
     // Last, because opening the map clears older messages.
     if (accepted && card !== null) game.deps.crew.say('upgrade');
+  };
+  const reroll = () => {
+    const { run, spec } = game.session;
+    const { reroll: price } = run.offer ?? {};
+    if (!price) return;
+    // Every draw has its own stream, and a run that is continued later gets the same one.
+    const { config, history, res } = run;
+    const rng = makeRng(derive(config.seed, 'reroll', history.length, res.scrap, price.scrap));
+    if (!runLogic.rerollOffer(run, spec!, rng, game.deps.balance)) return;
+    game.publish();
+    game.deps.store.hud.value = menuHud(game.session, 'upgrade', game.deps.balance);
   };
   const autoplay = patient(game, () => {
     const card = game.session.run.offer?.cards.findIndex((c) => c.affordable) ?? -1;
@@ -102,6 +115,7 @@ export function upgradeMode(game: GameContext): UpgradeMode {
     frame: nothing,
     exit: nothing,
     choose,
+    reroll,
   };
 }
 

@@ -173,7 +173,7 @@ export class Game implements GameContext {
 
   publish(): void {
     const { run, map, spec } = this.session;
-    const offer = run.offer && { cards: [...run.offer.cards] };
+    const offer = run.offer && { ...run.offer, cards: [...run.offer.cards] };
     // Copies, because the interface only notices new objects.
     this.deps.store.data.value = { run: { ...run }, map, offer, nextSystem: spec };
   }
@@ -200,6 +200,10 @@ export class Game implements GameContext {
 
   chooseUpgrade(card: number | null): void {
     if (this.modeName === 'upgrade') this.upgrade.choose(card);
+  }
+
+  rerollUpgrades(): void {
+    if (this.modeName === 'upgrade') this.upgrade.reroll();
   }
 
   chooseLane(lane: number): void {
@@ -258,6 +262,7 @@ export function runActions(
     },
     chooseDestination: (id) => game.chooseDestination(id),
     chooseUpgrade: (card) => game.chooseUpgrade(card),
+    rerollUpgrades: () => game.rerollUpgrades(),
     chooseLane: (lane) => game.chooseLane(lane),
     pause: (paused) => game.pause(paused),
     abandonRun: () => game.abandonRun(),

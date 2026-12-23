@@ -6,6 +6,7 @@ import type { Resources, ShipStats } from '@/contracts/run';
 import { C_CU, DT, SHIP_RADIUS_CU } from '@/contracts/units';
 import { cosh, sinh, tanh } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
+import { BEFORE_PLAYTEST } from '../before-playtest';
 import { cruise } from '../index';
 import { handling } from './handling';
 import { cruiseSim, fxCore, fxFork, fxHazards, fxStraight, HazardFlag, RingState } from './index';
