@@ -97,7 +97,7 @@
   max-height: 100%;
   padding: var(--s-6);
   border-radius: var(--r-lg);
-  background: var(--glass);
+  background: var(--ink-panel);
   box-shadow: var(--rule-panel), var(--shadow-panel);
 }
 .ui-heading {
