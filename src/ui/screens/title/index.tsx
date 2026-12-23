@@ -92,6 +92,7 @@ export function TitleScreen() {
             </label>
           </div>
           <div class="title-actions">
+            {/* Not a submit button: a sandboxed page without form rights never gets the submit event. */}
             <Button variant="primary" autofocus class="title-start" onClick={() => start(false)}>
               New Run
             </Button>
