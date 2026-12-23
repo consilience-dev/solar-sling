@@ -18,8 +18,7 @@ const TUNING = {
 /**
  * The gain only depends on the angle between the release direction and the body's motion:
  * cosh(w) = cosh(a) cosh(phi) + sinh(a) sinh(phi) cos(angle), so the window can be solved exactly.
- * The sim grades the swing by the share of the body's own speed it takes, without the speed wound up by
- * reeling in, so `a` leaves that out. How fast the ship came in does not matter.
+ * The sim grades the swing without the speed wound up by reeling in, so `a` leaves that out too. How the ship came in does not matter.
  */
 export function swingWindow(
   s: TransitState,
