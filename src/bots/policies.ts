@@ -17,7 +17,7 @@ import type {
 } from '@/contracts';
 import { ShipMode, TICK_HZ } from '@/contracts';
 import { wrapPi } from '@/core/dmath';
-import { createBrakePolicy, DINER, HOLE } from '@/gen/systems/sgrA-brake';
+import { type BrakePolicy, createBrakePolicy, DINER, HOLE } from '@/gen/systems/sgrA-brake';
 import { createAutopilot } from '@/sim/cruise';
 import { transitSim } from '@/sim/transit';
 import { blankShip, copyShip, type Ship } from './model';
@@ -97,6 +97,8 @@ export interface PlayerOptions {
   thinkBudget?: number;
   /** Reuse a solver of the same system, stats and balance, for speed. */
   solver?: SystemSolver;
+  /** Reuse a braking pilot, for speed: it remembers what works in the finale. One flight at a time. */
+  braking?: BrakePolicy;
 }
 
 interface Intent {
@@ -162,7 +164,7 @@ export function noisyPlayer(
   }
 
   /** The finale is not about swings but about braking, which has a pilot of its own. */
-  const braking = createBrakePolicy();
+  const braking = options.braking ?? createBrakePolicy();
   let brakes = false;
   const button = { down: false, wanted: false, since: 0 };
 
