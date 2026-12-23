@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useState } from 'preact/hooks';
 import { UI } from '@/content';
 import { useStore, useUi } from '../context';
 import { type Hole, type Size, Spotlight } from '../guide';
-import { CONTROL_KEYS, type Device, SKIP_KEY, useDevice } from './device';
+import { type Device, useDevice, useNames } from './device';
 import type { Spot, Stop, TutorialStore } from './model';
 import { speakerName } from './pictures';
 
@@ -65,6 +65,7 @@ interface CardProps {
 
 function StopCard({ stop, tutorial, device, onSkip }: CardProps) {
   const { syncFocus } = useUi();
+  const names = useNames(device);
   const spot = tutorial.spot.value;
   const [view, setView] = useState(windowSize);
   const [hole, setHole] = useState<Hole | null>(null);
@@ -89,7 +90,7 @@ function StopCard({ stop, tutorial, device, onSkip }: CardProps) {
 
   const { until } = stop;
   const control = until === 'letGo' ? 'anchor' : until;
-  const keys = control === 'next' ? [] : CONTROL_KEYS[control][device];
+  const keys = control === 'next' ? [] : names.of(control);
   // A device without the control gets a button, so that nobody is ever stuck.
   const hasButton = keys.length === 0;
   return (
@@ -104,7 +105,7 @@ function StopCard({ stop, tutorial, device, onSkip }: CardProps) {
         // Out of the tab order: while flying, a focused button would swallow the anchor key.
         <button type="button" class="stop-skip" tabIndex={-1} onClick={onSkip}>
           Skip
-          {SKIP_KEY.label[device] && <kbd>{SKIP_KEY.label[device]}</kbd>}
+          {names.skip && <kbd>{names.skip}</kbd>}
         </button>
       }
     >

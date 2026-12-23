@@ -3,7 +3,7 @@ import { useCallback } from 'preact/hooks';
 import { HINT_LINES, type HintId, LESSON_LINES, LESSON_NOTES, type TutorialLine } from '@/content';
 import { CrewFace } from '../components/crew';
 import { useStore } from '../context';
-import { CONTROL_KEYS, type Device, SKIP_KEY, useDevice } from './device';
+import { useDevice, useNames } from './device';
 import type { Prompt, TutorialStore } from './model';
 import { HintPicture, speakerName } from './pictures';
 
@@ -15,8 +15,7 @@ function Words({ line }: { line: TutorialLine }) {
   );
 }
 
-function Keys({ prompt, device }: { prompt: Prompt; device: Device }) {
-  const keys = prompt.control ? CONTROL_KEYS[prompt.control][device] : [];
+function Keys({ keys }: { keys: readonly string[] }) {
   if (keys.length === 0) return null;
   return (
     <span class="tut-keys">
@@ -35,7 +34,7 @@ function PromptCard({ prompt, tutorial }: { prompt: Prompt; tutorial: TutorialSt
   const skip = useCallback(() => {
     if (!paused.peek()) tutorial.actions.skip();
   }, [tutorial, paused]);
-  const device = useDevice(skip);
+  const names = useNames(useDevice(skip));
   const line = LESSON_LINES[prompt.line];
   return (
     <section class={`tut-card tut-card--${prompt.tone} ${prompt.now ? 'is-now' : ''}`}>
@@ -44,7 +43,7 @@ function PromptCard({ prompt, tutorial }: { prompt: Prompt; tutorial: TutorialSt
         {prompt.note && <p class="tut-note">{LESSON_NOTES[prompt.note]}</p>}
         <Words line={line} />
         <div class="tut-foot">
-          <Keys prompt={prompt} device={device} />
+          <Keys keys={prompt.control ? names.of(prompt.control) : []} />
           {prompt.steps > 1 && (
             <span
               class="tut-steps"
@@ -59,7 +58,7 @@ function PromptCard({ prompt, tutorial }: { prompt: Prompt; tutorial: TutorialSt
           {/* Out of the tab order: while flying, a focused button would swallow the anchor key. */}
           <button type="button" class="tut-skip" tabIndex={-1} onClick={skip}>
             Skip tutorial
-            {SKIP_KEY.label[device] && <kbd>{SKIP_KEY.label[device]}</kbd>}
+            {names.skip && <kbd>{names.skip}</kbd>}
           </button>
         </div>
       </div>

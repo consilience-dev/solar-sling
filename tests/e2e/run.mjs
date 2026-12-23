@@ -112,6 +112,7 @@ async function playByHand(page, url) {
   await fontsLoaded(page);
   await page.goto(url);
   await page.waitForFunction(() => window.__sling?.ready === true);
+  await changeAKey(page);
   await page.getByRole('button', { name: /new run/i }).click();
   // Small, so that software rendering keeps up with the clock.
   await page.setViewportSize({ width: 800, height: 450 });
@@ -138,6 +139,18 @@ async function playByHand(page, url) {
   assert.equal(await page.evaluate(() => window.__sling.state().transit.t), held, 'Escape pauses');
 }
 
+/** Puts holding on to a world on J, which has to last through a reload. */
+async function changeAKey(page) {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Change controls' }).click();
+  await page.getByRole('button', { name: 'Hold on: Space. Change it' }).click();
+  await page.keyboard.press('KeyJ');
+  await page.getByRole('button', { name: 'Hold on: J. Change it' }).waitFor();
+  await fontsLoaded(page);
+  await page.reload();
+  await page.waitForFunction(() => window.__sling?.ready === true);
+}
+
 /** The first three stops of the guide, answered as a new player would. */
 async function followTheGuide(page) {
   const transit = () => page.evaluate(() => window.__sling.state().transit);
@@ -147,11 +160,13 @@ async function followTheGuide(page) {
   // Longer than the moment in which a press does not count yet.
   await page.waitForTimeout(600);
   assert.equal((await transit()).t, t, 'the game stands still while the guide points');
-  await page.keyboard.down('Space');
+  const asks = (await page.locator('.stop-do').textContent()).trim();
+  assert.equal(asks, 'Hold J or Left mouse', 'the guide names the key the player chose');
+  await page.keyboard.down('KeyJ');
   await page.waitForFunction(() => window.__sling.state().transit.mode === 1);
   await stop('Look at our speed');
   await page.waitForTimeout(600);
-  await page.keyboard.up('Space');
+  await page.keyboard.up('KeyJ');
   await stop('This is the goal');
   await page.waitForTimeout(600);
   const { t: read } = await transit();

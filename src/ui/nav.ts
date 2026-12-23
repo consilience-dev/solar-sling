@@ -4,6 +4,8 @@
  * and only the pause key belongs to the interface. With `data-nav-scope="list"`, up and down follow
  * reading order instead of position.
  */
+import { readPad } from './bindings/pads';
+
 const TUNING = {
   /** Sideways distance counts this much more than distance along the pressed direction. */
   sidewaysCost: 2.5,
@@ -90,6 +92,9 @@ export function createNav(root: HTMLElement, handlers: NavHandlers): Nav {
   const topScope = (): HTMLElement | null =>
     [...root.querySelectorAll<HTMLElement>('[data-nav-scope]')].at(-1) ?? null;
 
+  /** A screen is waiting for a new key or button, so none of them moves or presses anything. */
+  const isHeld = () => topScope()?.querySelector('[data-nav-hold]') != null;
+
   function sync() {
     const scope = topScope();
     const active = document.activeElement;
@@ -171,7 +176,7 @@ export function createNav(root: HTMLElement, handlers: NavHandlers): Nav {
   const pressedOn = new Map<string, Element | null>();
 
   function onKey(e: KeyboardEvent) {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (isHeld() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     const scope = topScope();
     const dir = KEYS[e.key];
     const typing = isText(document.activeElement);
@@ -208,6 +213,7 @@ export function createNav(root: HTMLElement, handlers: NavHandlers): Nav {
   let repeatAt = 0;
   let before: boolean[] = [];
   let padScope: Element | null = null;
+  let wasWaiting = false;
 
   function padDirection(pad: Gamepad): Direction | null {
     const [x = 0, y = 0] = pad.axes;
@@ -218,7 +224,7 @@ export function createNav(root: HTMLElement, handlers: NavHandlers): Nav {
     return null;
   }
   function poll(now: number) {
-    const pad = navigator.getGamepads().find((p) => p?.connected);
+    const pad = readPad();
     if (!pad) {
       frame = 0;
       return;
@@ -234,7 +240,13 @@ export function createNav(root: HTMLElement, handlers: NavHandlers): Nav {
       held = dir;
       repeatAt = Number.POSITIVE_INFINITY;
     }
-    if (scope) {
+    // The press that ended the wait may be new to this frame, so one more frame is let go by.
+    const isWaiting = isHeld();
+    const isDeaf = isWaiting || wasWaiting;
+    wasWaiting = isWaiting;
+    if (isDeaf) {
+      repeatAt = Number.POSITIVE_INFINITY;
+    } else if (scope) {
       if (dir && (dir !== held || now >= repeatAt)) {
         repeatAt = now + (dir === held ? TUNING.repeatEveryMs : TUNING.repeatDelayMs);
         move(dir);
@@ -245,7 +257,7 @@ export function createNav(root: HTMLElement, handlers: NavHandlers): Nav {
         if (active instanceof HTMLElement && scope.contains(active)) active.click();
       } else if (hit(1)) back();
     }
-    if (hit(9)) back();
+    if (hit(9) && !isDeaf) back();
     held = dir;
     before = pressed;
   }

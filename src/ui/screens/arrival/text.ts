@@ -3,7 +3,9 @@ export const TEXT = {
   title: 'Arriving at',
   lanes: { port: 'Left lane', centre: 'Centre lane', starboard: 'Right lane' },
   waysOut: 'ways out',
-  first: 'Hold Space or the mouse button near a world to swing round it. Let go to fly off.',
+  /** `{keys}` is the player's own binding. */
+  first: 'Hold {keys} near a world to swing round it. Let go to fly off.',
+  firstTouch: 'Hold a finger down near a world to swing round it. Let go to fly off.',
   finale: 'Slow down and hold on to the diner until the ring fills. That is where the food is.',
   hot: 'Into the star',
   risky: 'This way leads straight into the star. Swing or steer aside before you get there.',

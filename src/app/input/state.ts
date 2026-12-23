@@ -1,10 +1,19 @@
 import type { CruiseInput, TransitInput } from '@/contracts';
 import { DT } from '@/contracts';
+import {
+  type Bindings,
+  type ControlOptions,
+  codesAt,
+  DEFAULT_BINDINGS,
+  DEFAULT_OPTIONS,
+  type Place,
+  placesOf,
+} from '@/ui/bindings/model';
 import type { Control } from '@/ui/tutorial/model';
-import { type Bindings, DEFAULT_BINDINGS, PAD } from './bindings';
 
 const TUNING = {
-  stickDeadZone: 0.18,
+  /** Tilt from which a stick bound to a button's action counts as pressed. */
+  stickPressed: 0.5,
   /** Mouse offsets below this fraction of the half-height do not steer. */
   mouseDeadZone: 0.12,
   /** Mouse offset, as a fraction of the half-height, that gives full deflection. */
@@ -42,28 +51,40 @@ export function applyDeadZone(value: number, dead: number, full = 1): number {
   return Math.sign(value) * Math.min(1, (size - dead) / (full - dead));
 }
 
+const isAxis = (code: string) => code.startsWith('Axis');
+const isWheel = (code: string) => code.startsWith('Wheel');
+type Codes = readonly string[];
+
+/** The codes of every action, keyboard, mouse and controller together. */
+type Lookup = Record<`${Place['scope']}.${string}`, Codes>;
+const lookUp = ({ desk, pad }: Bindings): Lookup =>
+  Object.fromEntries(
+    placesOf(DEFAULT_BINDINGS.desk).map((at) => [
+      `${at.scope}.${at.action}`,
+      [...codesAt(desk, at), ...codesAt(pad, at)],
+    ]),
+  );
+
 /**
  * Raw device state and its mapping to simulation input. No DOM in here: `devices.ts` feeds it.
- * A press shorter than a tick still counts for one tick.
+ * A press shorter than a tick still counts for one tick. The codes are those of `Bindings`.
  */
 export class InputState {
-  bindings: Bindings = DEFAULT_BINDINGS;
-  invertY = false;
+  options: Readonly<ControlOptions> = DEFAULT_OPTIONS;
 
+  private bound: Bindings = DEFAULT_BINDINGS;
+  private codes: Lookup = lookUp(DEFAULT_BINDINGS);
+  /** Keys and mouse buttons. */
   private readonly down = new Set<string>();
   private readonly tapped = new Set<string>();
-  private primary = false;
-  private primaryTapped = false;
-  /** Like `primaryTapped`, but only for the mouse. */
-  private clickTapped = false;
+  /** The first finger. */
+  private touching = false;
+  private touchTapped = false;
   private secondTapped = false;
-  private secondary = false;
-  private secondaryTapped = false;
   /** Side of a double tap, -1 or 1. It gives the dodge its direction for one tick. */
   private sideTapped = 0;
   private targetCamTapped = false;
-  private touching = false;
-  /** Seconds of reeling left from the mouse wheel, negative to let line out. */
+  /** Seconds left from the notches of the mouse wheel, negative for notches down. */
   private wheelLeft = 0;
   private dragX = 0;
   private dragY = 0;
@@ -74,12 +95,21 @@ export class InputState {
   /** The dodge was down on the last flight tick, so only a fresh press is given a direction. */
   private dodgeHeld = false;
   private padAxes: readonly number[] = [];
-  private readonly padDown = new Set<number>();
-  private readonly padTapped = new Set<number>();
+  private readonly padDown = new Set<string>();
+  private readonly padTapped = new Set<string>();
   /** Buttons held since before the last reset. They do nothing until they are let go. */
-  private readonly padStale = new Set<number>();
+  private readonly padStale = new Set<string>();
   private isFirstPadRead = false;
 
+  get bindings(): Bindings {
+    return this.bound;
+  }
+  set bindings(bindings: Bindings) {
+    this.bound = bindings;
+    this.codes = lookUp(bindings);
+  }
+
+  /** A key or a mouse button. */
   key(code: string, isDown: boolean): void {
     if (!isDown) {
       this.down.delete(code);
@@ -87,15 +117,13 @@ export class InputState {
     }
     this.down.add(code);
     this.tapped.add(code);
-    if (this.bindings.cruise.targetCam.includes(code)) this.targetCamTapped = true;
+    this.noteTargetCam(code);
   }
 
-  /** Mouse button or first finger. */
-  pointer(isDown: boolean, touch: boolean): void {
-    this.primary = isDown;
-    if (isDown) this.primaryTapped = true;
-    if (isDown && !touch) this.clickTapped = true;
-    this.touching = isDown && touch;
+  /** The first finger lands or leaves. */
+  finger(isDown: boolean): void {
+    this.touching = isDown;
+    if (isDown) this.touchTapped = true;
     this.dragX = 0;
     this.dragY = 0;
   }
@@ -104,16 +132,11 @@ export class InputState {
     this.secondTapped = true;
   }
 
-  /** Right mouse button. */
-  secondaryButton(isDown: boolean): void {
-    this.secondary = isDown;
-    if (isDown) this.secondaryTapped = true;
-  }
-
-  /** One notch of the mouse wheel: 1 reels in, -1 lets line out. */
+  /** One notch of the mouse wheel: 1 away from the player, -1 toward them. */
   wheel(direction: number): void {
     const sum = this.wheelLeft + direction * TUNING.wheelNotch;
     this.wheelLeft = Math.min(TUNING.wheelMax, Math.max(-TUNING.wheelMax, sum));
+    this.noteTargetCam(direction > 0 ? 'WheelUp' : 'WheelDown');
   }
 
   doubleTap(side: -1 | 1): void {
@@ -124,11 +147,10 @@ export class InputState {
   takeSkip(): boolean {
     const pressed =
       this.tapped.size > 0 ||
-      this.primaryTapped ||
+      this.touchTapped ||
       this.secondTapped ||
-      this.secondaryTapped ||
       this.sideTapped !== 0 ||
-      this.padTapped.size > 0;
+      [...this.padTapped].some((code) => !isAxis(code));
     this.endTick();
     return pressed;
   }
@@ -153,26 +175,33 @@ export class InputState {
 
   pad(axes: readonly number[], pressed: readonly boolean[]): void {
     this.padAxes = axes;
-    pressed.forEach((isDown, button) => {
-      if (isDown && this.isFirstPadRead) this.padStale.add(button);
-      else if (isDown && !this.padDown.has(button)) {
-        this.padTapped.add(button);
-        if (button === PAD.y) this.targetCamTapped = true;
-      }
-      if (isDown) this.padDown.add(button);
-      else {
-        this.padDown.delete(button);
-        this.padStale.delete(button);
-      }
+    pressed.forEach((isDown, i) => {
+      this.padCode(`Pad${i}`, isDown);
+    });
+    axes.forEach((value, i) => {
+      this.padCode(`Axis${i}+`, value > TUNING.stickPressed);
+      this.padCode(`Axis${i}-`, value < -TUNING.stickPressed);
     });
     this.isFirstPadRead = false;
+  }
+
+  private padCode(code: string, isDown: boolean): void {
+    if (!isDown) {
+      this.padDown.delete(code);
+      this.padStale.delete(code);
+      return;
+    }
+    if (this.isFirstPadRead) this.padStale.add(code);
+    else if (!this.padDown.has(code)) {
+      this.padTapped.add(code);
+      this.noteTargetCam(code);
+    }
+    this.padDown.add(code);
   }
 
   /** Forgets everything held. Called on mode changes and when the window loses focus. */
   reset(): void {
     this.down.clear();
-    this.primary = false;
-    this.secondary = false;
     this.targetCamTapped = false;
     this.touching = false;
     this.wheelLeft = 0;
@@ -182,81 +211,70 @@ export class InputState {
     this.dodgeHeld = false;
     this.padAxes = [];
     // The press that closed a menu is still held, and may not have been read yet.
-    for (const button of this.padDown) this.padStale.add(button);
+    for (const code of this.padDown) this.padStale.add(code);
     this.isFirstPadRead = true;
     this.endTick();
   }
 
   /** True while a control is in use or was tapped since the last tick. Uses nothing up. */
   asks(control: Control): boolean {
-    const { transit, cruise } = this.bindings;
-    const mouse = this.mouse;
+    const at = this.codes;
+    const { mouse } = this;
     switch (control) {
       case 'anchor':
-        return (
-          this.held(transit.anchor) || this.primary || this.primaryTapped || this.button(PAD.a)
-        );
+        return this.anchors();
       case 'dodge':
         return this.dodges();
       case 'boost':
-        return this.boosts(transit.boost) || this.boosts(cruise.boost);
+        return this.boosts(at['transit.boost']) || this.boosts(at['cruise.boost']);
       case 'steer':
-        return (this.axis(transit.left, transit.right) || this.stick(0)) !== 0;
+        return this.turn(at['transit.left'], at['transit.right']) !== 0;
       case 'reel':
         return (
-          (this.axis(transit.reelOut, transit.reelIn) || this.stick(3) || this.wheelLeft) !== 0 ||
+          this.turn(at['transit.reelOut'], at['transit.reelIn']) !== 0 ||
           (this.touching && Math.abs(this.dragY) > TUNING.touchFullPx / 2)
         );
       case 'flightSteer':
         return (
-          (this.axis(cruise.left, cruise.right) ||
-            this.axis(cruise.down, cruise.up) ||
-            this.stick(0) ||
-            this.stick(1)) !== 0 ||
+          this.turn(at['cruise.left'], at['cruise.right']) !== 0 ||
+          this.turn(at['cruise.down'], at['cruise.up']) !== 0 ||
           this.touching ||
-          (mouse !== null && Math.hypot(mouse.x, mouse.y) > TUNING.mouseDeadZone)
+          (this.options.mouseSteer &&
+            mouse !== null &&
+            Math.hypot(mouse.x, mouse.y) > TUNING.mouseDeadZone)
         );
     }
   }
 
   readTransit(out: SlingInput): void {
-    const keys = this.bindings.transit;
-    out.anchor = this.held(keys.anchor) || this.primary || this.primaryTapped || this.button(PAD.a);
-    out.steer = this.axis(keys.left, keys.right) || this.stick(0);
-    out.boost = this.boosts(keys.boost);
-    out.reel = this.reel();
-    this.endTick();
-  }
-
-  /** Keys, then the right stick, then a finger dragged up or down, then the wheel. */
-  private reel(): number {
-    const keys = this.bindings.transit;
-    const direct = this.axis(keys.reelOut, keys.reelIn) || -this.stick(3);
-    if (direct !== 0) return direct;
-    if (this.touching) {
+    const at = this.codes;
+    out.anchor = this.anchors();
+    out.steer = this.turn(at['transit.left'], at['transit.right']);
+    out.boost = this.boosts(at['transit.boost']);
+    out.reel = this.turn(at['transit.reelOut'], at['transit.reelIn']);
+    if (out.reel === 0 && this.touching) {
       const drag = -this.dragY / TUNING.touchFullPx;
-      return Math.min(1, Math.max(-1, drag));
+      out.reel = Math.min(1, Math.max(-1, drag));
     }
-    const side = Math.sign(this.wheelLeft);
-    this.wheelLeft = side * Math.max(0, Math.abs(this.wheelLeft) - DT);
-    return side;
+    this.endTick();
+    this.turnWheel();
   }
 
   readCruise(out: FlightInput): void {
-    const keys = this.bindings.cruise;
+    const at = this.codes;
     const dodge = this.dodges();
-    const keyX = this.axis(keys.left, keys.right);
-    const keyY = this.axis(keys.down, keys.up);
+    const keyX = this.pressed(at['cruise.left'], at['cruise.right']);
+    const keyY = this.pressed(at['cruise.down'], at['cruise.up']);
     this.keyYaw = rampKey(this.keyYaw, keyX);
     this.keyPitch = rampKey(this.keyPitch, keyY);
     // A dodge goes where the keys point, even when they were pressed this very moment.
-    let yaw = (dodge ? keyX : this.keyYaw) || this.stick(0);
-    let pitch = (dodge ? keyY : this.keyPitch) || -this.stick(1);
+    let yaw = (dodge ? keyX : this.keyYaw) || this.tilt(at['cruise.left'], at['cruise.right']);
+    let pitch = (dodge ? keyY : this.keyPitch) || this.tilt(at['cruise.down'], at['cruise.up']);
     if (yaw === 0 && pitch === 0) {
       if (this.touching) {
         yaw = this.dragX / TUNING.touchFullPx;
         pitch = -this.dragY / TUNING.touchFullPx;
-      } else if (this.mouse) {
+      } else if (this.mouse && this.options.mouseSteer) {
         yaw = applyDeadZone(this.mouse.x, TUNING.mouseDeadZone, TUNING.mouseFull);
         pitch = -applyDeadZone(this.mouse.y, TUNING.mouseDeadZone, TUNING.mouseFull);
       }
@@ -271,62 +289,78 @@ export class InputState {
     this.dodgeHeld = dodge;
     const scale = size > 1 || (isFreshDodge && size > 0) ? 1 / size : 1;
     out.yaw = yaw * scale;
-    out.pitch = pitch * scale * (this.invertY ? -1 : 1);
+    out.pitch = pitch * scale * (this.options.invertY ? -1 : 1);
     if (isFreshDodge && size === 0) out.pitch = 1;
-    out.boost = this.boosts(keys.boost);
+    out.boost = this.boosts(at['cruise.boost']);
     out.dodge = dodge;
     this.endTick();
+    this.turnWheel();
   }
 
+  private anchors(): boolean {
+    return this.held(this.codes['transit.anchor']) || this.touching || this.touchTapped;
+  }
+
+  /** A finger on the screen steers. It dodges with a double tap. */
   private dodges(): boolean {
-    return (
-      this.held(this.bindings.cruise.dodge) ||
-      // A finger on the screen steers. It dodges with a double tap.
-      (this.primary && !this.touching) ||
-      this.clickTapped ||
-      this.sideTapped !== 0 ||
-      this.button(PAD.a) ||
-      this.button(PAD.rightShoulder)
-    );
+    return this.held(this.codes['cruise.dodge']) || this.sideTapped !== 0;
   }
 
-  /** Boost is on the same buttons in both modes: the keys, the second finger, the right mouse button, B, X, RT. */
-  private boosts(keys: readonly string[]): boolean {
-    return (
-      this.held(keys) ||
-      this.secondTapped ||
-      this.secondary ||
-      this.secondaryTapped ||
-      this.button(PAD.b) ||
-      this.button(PAD.x) ||
-      this.button(PAD.rightTrigger)
-    );
+  private boosts(codes: Codes | undefined): boolean {
+    return this.held(codes) || this.secondTapped;
+  }
+
+  private noteTargetCam(code: string): void {
+    if (this.codes['cruise.targetCam']?.includes(code)) this.targetCamTapped = true;
   }
 
   private endTick(): void {
     this.tapped.clear();
     this.padTapped.clear();
-    this.primaryTapped = false;
-    this.clickTapped = false;
+    this.touchTapped = false;
     this.secondTapped = false;
-    this.secondaryTapped = false;
     this.sideTapped = 0;
   }
 
-  private held(codes: readonly string[]): boolean {
-    return codes.some((code) => this.down.has(code) || this.tapped.has(code));
+  private turnWheel(): void {
+    const left = Math.max(0, Math.abs(this.wheelLeft) - DT);
+    this.wheelLeft = Math.sign(this.wheelLeft) * left;
   }
 
-  private button(index: number): boolean {
-    if (this.padStale.has(index)) return false;
-    return this.padDown.has(index) || this.padTapped.has(index);
+  private held(codes: Codes | undefined): boolean {
+    return codes?.some((code) => this.isOn(code)) === true;
   }
 
-  private axis(negative: readonly string[], positive: readonly string[]): number {
-    return Number(this.held(positive)) - Number(this.held(negative));
+  private isOn(code: string): boolean {
+    if (isWheel(code)) return code === 'WheelUp' ? this.wheelLeft > 0 : this.wheelLeft < 0;
+    if (this.down.has(code) || this.tapped.has(code)) return true;
+    return (this.padDown.has(code) || this.padTapped.has(code)) && !this.padStale.has(code);
   }
 
-  private stick(index: number): number {
-    return applyDeadZone(this.padAxes[index] ?? 0, TUNING.stickDeadZone);
+  /** Keys, buttons and the wheel first, then the sticks: -1 to 1. */
+  private turn(negative: Codes | undefined, positive: Codes | undefined): number {
+    return this.pressed(negative, positive) || this.tilt(negative, positive);
+  }
+
+  private pressed(negative: Codes | undefined, positive: Codes | undefined): number {
+    const isOn = (code: string) => !isAxis(code) && this.isOn(code);
+    return Number(positive?.some(isOn) === true) - Number(negative?.some(isOn) === true);
+  }
+
+  private tilt(negative: Codes | undefined, positive: Codes | undefined): number {
+    return this.push(positive) - this.push(negative);
+  }
+
+  /** How far the sticks among these codes are pushed, 0 to 1. */
+  private push(codes: Codes | undefined): number {
+    const { stickDeadZone, stickSensitivity } = this.options;
+    let most = 0;
+    for (const code of codes ?? []) {
+      if (!isAxis(code)) continue;
+      const way = code.endsWith('+') ? 1 : -1;
+      const value = (this.padAxes[Number.parseInt(code.slice(4), 10)] ?? 0) * way;
+      if (value > 0) most = Math.max(most, applyDeadZone(value, stickDeadZone) * stickSensitivity);
+    }
+    return Math.min(1, most);
   }
 }
