@@ -11,12 +11,16 @@ export const TUNING = {
     rungs: [1.47, 2.65, 3.8, 4.95],
   },
   /** World seconds per real second: `base` times gamma to the power `gammaExp`, at most `max`, and at most `hold` on the line. */
-  clock: { base: 1.25, gammaExp: 0.35, max: 2.2, hold: 1.0, easeIn: 0.15, easeOut: 0.3 },
+  clock: { base: 1.6, gammaExp: 0.35, max: 2.2, hold: 1.0, easeIn: 0.15, easeOut: 0.3 },
   hold: {
-    /** Stage ends, seconds from the grab. The line snaps at the end of red. */
+    /** Stage ends, seconds from the grab. */
     white: 0.7,
     gold: 1.4,
+    /** The line is at its shortest, and the window has passed once more while the promise was full. */
     red: 2.4,
+    /** The line snaps this long after the ship first leaves the window later than `lastFrom`. */
+    snapAfter: 0.1,
+    lastFrom: 2,
     /** The promise is full from here on. */
     max: 1.8,
     /** Share of the body's value promised at the end of white and of gold. */
@@ -55,6 +59,8 @@ export const TUNING = {
     depth: 0.9,
     /** A release this far off a good way (rad) is bent onto it, which keeps green on for long enough to react. */
     assist: 0.3,
+    /** While it is not green, look only on every this many ticks. A release always looks. */
+    every: 3,
     /** Directions tried on each side. */
     tries: 4,
   },
@@ -87,8 +93,15 @@ export const TUNING = {
   stars: [0.25, 0.5, 0.8],
   /** The current inside the rim: how deep it is, su, and how hard it turns the ship, radians per second. */
   rim: { depth: 16, turn: 7 },
-  /** Radians per world second at rest, how much rapidity weakens it, and fuel burned per world second. */
-  steer: { rate: 1.6, mass: 0.6, fuel: 6 },
+  steer: {
+    /** Radians per world second at rest, and how much rapidity weakens it. */
+    rate: 1.6,
+    mass: 0.6,
+    /** Fuel for a turn of one radian. The same at every speed, or the fast would pay twice for a slow turn. */
+    fuel: 3,
+    /** With an empty tank the ship still turns, free, at this share of the rate. */
+    dry: 0.4,
+  },
 };
 
 export type ProtoTuning = typeof TUNING;
