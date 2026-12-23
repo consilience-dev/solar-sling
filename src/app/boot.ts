@@ -11,6 +11,7 @@ import { fixtureContent } from './content';
 import { Crew } from './crew';
 import { createFallbackChoices } from './debug/choices';
 import { reportError } from './debug/error-overlay';
+import { createFrameMeter } from './debug/frame-meter';
 import { Game, runActions } from './game';
 import { generatedContent } from './generated';
 import { connectDevices } from './input/devices';
@@ -18,6 +19,7 @@ import { InputSource } from './input/source';
 import { FixedLoop } from './loop';
 import { createScreen } from './screen';
 import { createStore } from './store';
+import { RunTally } from './tally';
 import { installTestHooks } from './test-hooks';
 import { Coach } from './tutorial/coach';
 import { ghostLayer } from './tutorial/ghost-layer';
@@ -69,6 +71,7 @@ export async function bootGame(
     input,
     loop,
     store,
+    tally: new RunTally(),
     crew: new Crew(store, makeRng(Date.now())),
     coach,
     bots: {
@@ -124,6 +127,7 @@ export async function bootGame(
   });
 
   const hooks = installTestHooks(game, input);
+  const meter = createFrameMeter(screen.stats);
   const frame: FrameInfo = { alpha: 0, dt: 0, time: 0 };
   let last = performance.now();
   const onFrame = (now: number) => {
@@ -140,6 +144,7 @@ export async function bootGame(
       game.frame(frame);
       updateChoices();
       screen.render(frame, game.mode);
+      meter.frame(dt, loop.pace);
     } catch (error) {
       reportError(error);
     }

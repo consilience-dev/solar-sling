@@ -107,6 +107,7 @@ export function upgradeMode(game: GameContext): UpgradeMode {
 
 export const endingMode = (game: GameContext): Mode => ({
   enter() {
+    game.deps.tally.publish();
     game.publish();
     game.deps.store.hud.value = menuHud(game.session, 'ending', game.deps.balance);
     game.deps.crew.ending(game.session.run);

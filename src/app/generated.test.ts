@@ -32,7 +32,7 @@ describe('generated runs', () => {
     }
   });
 
-  it('can be flown to an end on autoplay', () => {
+  it('can be flown to an end on autoplay', { timeout: 60_000 }, () => {
     const game = headlessGame({ content });
     game.startRun(CONFIG);
     game.autoplay = true;

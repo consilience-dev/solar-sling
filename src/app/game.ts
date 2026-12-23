@@ -128,6 +128,7 @@ export class Game implements GameContext {
     if (school) deps.coach.forget(school);
     deps.coach.startRun(taught && !this.autoplay);
     deps.crew.startRun();
+    deps.tally.startRun();
     deps.crew.say('runStart');
     deps.audio.setSeed?.(config.seed);
     if (school === 'flight') this.practiseFlight();

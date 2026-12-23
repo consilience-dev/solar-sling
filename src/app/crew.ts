@@ -73,6 +73,8 @@ export class Crew {
   events(events: readonly GameEvent[], spec: SystemSpec | null): void {
     for (const e of events) {
       const trigger = this.triggerOf(e);
+      // At the diner losing speed is the whole point.
+      if (trigger === 'badSling' && spec?.archetype === 'sgrA') continue;
       if (trigger) this.say(trigger, spec);
     }
   }

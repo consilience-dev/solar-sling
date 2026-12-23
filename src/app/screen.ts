@@ -3,6 +3,7 @@ import type {
   GameMode,
   GameRenderer,
   QualitySettings,
+  RenderStats,
   TransitSimApi,
 } from '@/contracts';
 import { createRenderer } from '@/render/core';
@@ -30,6 +31,8 @@ export interface Screen {
   resize(width: number, height: number, devicePixelRatio: number): void;
   setQuality(quality: QualitySettings): void;
   render(frame: FrameInfo, mode: GameMode): void;
+  /** Null while only the plain views are in use. */
+  stats(): RenderStats | null;
   dispose(): void;
 }
 
@@ -97,6 +100,7 @@ export async function createScreen(
       }
       if (renderer && flat.element.style.display === 'none') renderer.render(frame);
     },
+    stats: () => renderer?.stats() ?? null,
     dispose() {
       views.transit.dispose();
       views.cruise.dispose();

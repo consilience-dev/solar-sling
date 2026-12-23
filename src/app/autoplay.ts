@@ -99,7 +99,14 @@ export function createDemoPilot(sim: TransitSimApi): TransitPolicy {
   let pilot: TransitPolicy | null = null;
   return {
     reset(s) {
-      pilot = s.spec.archetype === 'sgrA' ? createBrakePolicy() : createLookaheadPilot(sim);
+      if (s.spec.archetype === 'sgrA') {
+        const braking = createBrakePolicy();
+        braking.reset(s);
+        pilot = braking;
+        // It knows the real finale only, not the hand-made one of the browser test.
+        if (braking.plan) return;
+      }
+      pilot = createLookaheadPilot(sim);
       pilot.reset(s);
     },
     act: (s, out) => pilot!.act(s, out),

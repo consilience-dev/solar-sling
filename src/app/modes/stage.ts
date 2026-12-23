@@ -53,10 +53,11 @@ export class Stage {
   /** Forwards the events of one tick to sound, messages, crew and time effects. */
   forward(events: readonly GameEvent[]): void {
     if (events.length === 0) return;
-    const { audio, store, crew, loop } = this.game.deps;
+    const { audio, store, crew, loop, tally } = this.game.deps;
     this.events.push(...events);
     audio.handleEvents(events);
     pushEvents(store, events);
+    tally.events(events);
     crew.events(events, this.game.session.spec);
     for (const e of events) {
       if (e.type === 'damage') loop.hitStop();
