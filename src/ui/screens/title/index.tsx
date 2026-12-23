@@ -82,11 +82,17 @@ export function TitleScreen() {
                 onInput={(e) => {
                   seed.value = e.currentTarget.value;
                 }}
+                // Not left to the form: sandboxed frames block form submission.
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.repeat) return;
+                  e.preventDefault();
+                  start(false);
+                }}
               />
             </label>
           </div>
           <div class="title-actions">
-            <Button variant="primary" type="submit" autofocus class="title-start">
+            <Button variant="primary" autofocus class="title-start" onClick={() => start(false)}>
               New Run
             </Button>
             <Button onClick={() => start(true)}>Daily Run</Button>

@@ -1,7 +1,8 @@
 /** Dev-only page that shows one interface state over a busy, bright stand-in for the game. */
 import type { Overlay } from './context';
+import type { FlightHud } from './cruise-moves';
 import { createMockStore, mountUi, type UiStore } from './store';
-import { pushPickup, pushToast } from './toasts/queue';
+import { pushEvents, pushPickup, pushToast } from './toasts/queue';
 
 declare global {
   interface Window {
@@ -26,6 +27,22 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
     });
     return mode(s, 'transit');
   },
+  'hud-cruise-ready': (s) => {
+    s.hud.value = {
+      ...s.hud.value,
+      mode: 'cruise',
+      tethered: false,
+      dwPreview: null,
+      legCostPreview: 0.9,
+      ringsPassed: 1,
+      ringsTotal: 5,
+    };
+    pushEvents(s, [
+      { type: 'ringPass', destination: 0, index: 0, clean: true },
+      { type: 'demolish', hazard: 0 },
+    ]);
+    return mode(s, 'cruise');
+  },
   'hud-danger': (s) => {
     s.hud.value = {
       ...s.hud.value,
@@ -43,7 +60,7 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
     return mode(s, 'transit');
   },
   'hud-cruise': (s) => {
-    s.hud.value = {
+    const hud: FlightHud = {
       ...s.hud.value,
       mode: 'cruise',
       beta: 0.99505,
@@ -53,11 +70,14 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
       tethered: false,
       dwPreview: null,
       legCostPreview: 1.3,
+      flow: true,
+      dodgeReady: 0.6,
       ringsPassed: 3,
       ringsTotal: 5,
       systemName: 'Old Ember',
       regionName: 'Galactic Bulge',
     };
+    s.hud.value = hud;
     return mode(s, 'cruise');
   },
   pause: (s) => {

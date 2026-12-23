@@ -12,6 +12,7 @@ const PREVIEWS = [
   'title',
   'hud-transit',
   'hud-cruise',
+  'hud-cruise-ready',
   'hud-danger',
   'settings',
   'pause',

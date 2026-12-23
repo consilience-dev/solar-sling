@@ -1,4 +1,5 @@
 import type { GameEvent, ResourceKind, SlingQuality } from '@/contracts';
+import type { FlightEvent } from '../cruise-moves';
 import { formatDw, formatInt } from '../format';
 import type { Toast, UiStore } from '../store';
 
@@ -87,12 +88,16 @@ const warn = (text: string, detail?: string): Omit<Toast, 'id'> => ({
   tone: 'bad',
 });
 
-function describe(e: GameEvent): Omit<Toast, 'id'> | null {
+function describe(e: FlightEvent): Omit<Toast, 'id'> | null {
   switch (e.type) {
     case 'tetherRelease':
       return { kind: 'sling', ...SLING[e.quality], detail: formatDw(e.dw) };
     case 'flyby':
       return { kind: 'sling', text: 'Close flyby', tone: 'good', detail: formatDw(e.dw) };
+    case 'ringPass':
+      return e.clean ? { kind: 'sling', text: 'Clean ring', tone: 'good' } : null;
+    case 'demolish':
+      return { kind: 'sling', text: 'Smashed it', tone: 'good' };
     case 'damage':
       return warn(DAMAGE[e.cause], `Hull ${e.hull}`);
     case 'bumper':
@@ -113,7 +118,7 @@ function describe(e: GameEvent): Omit<Toast, 'id'> | null {
 }
 
 /** Turns the sim's events for this frame into messages. Continuous scooping is left to the bars. */
-export function pushEvents(store: UiStore, events: readonly GameEvent[]): void {
+export function pushEvents(store: UiStore, events: readonly FlightEvent[]): void {
   for (const e of events) {
     if (e.type === 'pickup') pushPickup(store, e.kind, e.amount);
     else {
