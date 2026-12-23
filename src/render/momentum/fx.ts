@@ -4,11 +4,15 @@ import type { momentum } from '@/sim';
 import { GAME_COLORS } from '../core/palettes';
 import { Spark, type Sparks } from '../cruise/sparks';
 import { BOOST, GATE } from './hud';
+import { SHIP_POINTS } from './points';
 import type { FlightPose } from './pose';
 
 type FlightEvent = momentum.FlightEvent;
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
+
+/** Where the engine's fire leaves the ship, cu ahead of its middle. */
+const MOUTH = SHIP_POINTS.engine[2];
 
 const TUNING = {
   capacity: 220,
@@ -175,7 +179,7 @@ export class FlightFx {
         const share = k === 0 ? 1 : 0.6;
         at.copy(position)
           .addScaledVector(side, k * plume.side)
-          .addScaledVector(nose, -plume.tail - half * share);
+          .addScaledVector(nose, MOUTH - half * share);
         const h = half * share;
         const color = k === 0 ? CORE : FIRE;
         const width = plume.width * share;
@@ -187,7 +191,7 @@ export class FlightFx {
       this.owed += exhaust.perSecond * dt;
       for (; this.owed >= 1; this.owed--) this.puff(pose);
     }
-    at.copy(position).addScaledVector(nose, -plume.tail);
+    at.copy(position).addScaledVector(nose, MOUTH);
     const glow = engine.idle + (engine.full - engine.idle) * this.burn;
     sparks.add(Spark.Glow, at.x, at.y, at.z, engine.size, FIRE, glow);
 
@@ -266,7 +270,7 @@ export class FlightFx {
     const { exhaust, plume } = TUNING;
     this.emit({
       kind: Spark.Glow,
-      p: pose.position.clone().addScaledVector(pose.push, -plume.tail - plume.length * 0.6),
+      p: pose.position.clone().addScaledVector(pose.push, MOUTH - plume.length * 0.6),
       v: pose.velocity
         .clone()
         .addScaledVector(pose.push, -exhaust.speed)

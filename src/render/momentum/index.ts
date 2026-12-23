@@ -30,10 +30,12 @@ import { BellyField, StallDish } from './field';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
 import { type GhostShip, GhostShips } from './ghosts';
+import { Haze } from './haze';
 import { FlightHud } from './hud';
 import { Hulls } from './hulls';
 import { Labels, signFont } from './labels';
-import { LandmarkStar, starOf } from './landmark';
+import { LandmarkStar, landmarkOf } from './landmark';
+import { LandmarkBody } from './landmark-body';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { firstRing, isFree, ringAt } from './rings';
@@ -126,6 +128,7 @@ export function createFlightView(host: ViewHost): FlightView {
   // Kept from one flight to the next: their shaders would be compiled again if nothing used them for a moment.
   const labels = new Labels();
   const ghosts = new GhostShips(ctx);
+  const haze = new Haze();
   let eye = 1;
   const look = new Vector3();
   const kick = new Vector3();
@@ -140,8 +143,9 @@ export function createFlightView(host: ViewHost): FlightView {
     const sparks = new Sparks(ctx);
     const marks = new Marks(ctx);
     const own = new Marks(ctx);
-    const landmark = starOf(leg);
-    const star = landmark && new LandmarkStar(ctx, landmark, leg);
+    const landmark = landmarkOf(leg);
+    const star = landmark?.kind === 'star' ? new LandmarkStar(ctx, landmark, leg) : null;
+    const body = landmark && !star ? new LandmarkBody(ctx, landmark, leg.seed) : null;
     const made = {
       leg,
       spec,
@@ -153,6 +157,7 @@ export function createFlightView(host: ViewHost): FlightView {
       mist: new MistThreads(ctx, leg),
       gas: new FlowingGas(ctx, leg, star),
       star,
+      body,
       hulls: new Hulls(ctx, leg),
       field: new BellyField(ctx),
       dish: new StallDish(ctx),
@@ -182,6 +187,7 @@ export function createFlightView(host: ViewHost): FlightView {
       labels.object,
     );
     if (star) scene.add(star.object);
+    if (body) scene.add(body.object);
     return made;
   }
 
@@ -197,6 +203,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.field.dispose();
     parts.dish.dispose();
     parts.star?.dispose();
+    parts.body?.dispose();
     parts.banks.dispose();
     parts.ship.dispose();
     parts.sparks.dispose();
@@ -216,6 +223,7 @@ export function createFlightView(host: ViewHost): FlightView {
     async load(leg, maxHull = 4) {
       unload();
       ghosts.reset();
+      haze.reset();
       parts = build(leg, maxHull);
       chase.reset();
       asked = lock = skyW = null;
@@ -252,7 +260,9 @@ export function createFlightView(host: ViewHost): FlightView {
         else if (e.type === 'dodge') {
           chase.punch(TUNING.punch.dodge);
           ship.kicked(kick.set(e.x ?? 0, e.y ?? 0, -(e.z ?? 0)), pose);
-        } else if (e.type === 'flipReset') ship.restored();
+          haze.dodge(kick);
+        } else if (e.type === 'stall') haze.stall();
+        else if (e.type === 'flipReset') ship.restored();
         else if (e.type === 'boost') {
           trail.boost();
           chase.punch(TUNING.punch.boost);
@@ -306,6 +316,7 @@ export function createFlightView(host: ViewHost): FlightView {
       mist.update(pose.position);
       gas.update(pose.position, dt);
       star?.update(camera, time, dt);
+      parts.body?.update(camera, time, dt);
       hulls.update(pose.position, curr.fieldPress);
       field.update(pose, curr.fieldPress, dt);
       dish.update(pose, curr.stall);
@@ -319,6 +330,7 @@ export function createFlightView(host: ViewHost): FlightView {
       trail.update(pose, curr.thrusting, camera.position, dt);
       ghosts.update(others, pose.position, camera, dt);
       ship.update(curr, pose, camera, time, dt, star?.lightOn(pose.position));
+      haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;
       hud.handle(events, curr, dt);
       hud.draw(leg, curr, pose, camera, time, lock);
@@ -329,6 +341,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts?.trail.clear();
       parts?.fx.clear();
       ghosts.reset();
+      haze.clear();
       parts?.ship.settle();
       lock = skyW = null;
     },
@@ -375,6 +388,7 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     dispose() {
       unload();
+      haze.clear();
       labels.dispose();
       ghosts.dispose();
     },

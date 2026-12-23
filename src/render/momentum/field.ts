@@ -10,6 +10,7 @@ import {
 import type { RenderContext } from '../core/types';
 import fieldFrag from './glsl/field.frag.glsl?raw';
 import fieldVert from './glsl/field.vert.glsl?raw';
+import { pointOn } from './points';
 import type { FlightPose } from './pose';
 
 /** The ship's elastic field, which is only seen while something presses it. */
@@ -20,8 +21,6 @@ const TUNING = {
     /** Its width beside the ship and how far it hangs down, free and fully pressed, cu. */
     wide: [6, 8.5] as const,
     deep: [7, 2.6] as const,
-    /** How far under the ship's middle it begins, cu. */
-    below: 0.6,
     /** How fast it follows the pressing, 1/s. */
     rate: 18,
   },
@@ -83,14 +82,14 @@ export class BellyField extends FieldShell {
     super(ctx, 'belly-field');
   }
 
-  update({ position, up, attitude }: FlightPose, press: number, dt: number): void {
-    const { wide, deep, below, rate } = TUNING.belly;
+  update(pose: FlightPose, press: number, dt: number): void {
+    const { wide, deep, rate } = TUNING.belly;
     this.press.value += (press - this.press.value) * (1 - Math.exp(-rate * dt));
     const p = this.press.value;
     const { object } = this;
     object.visible = p > 0.01;
-    object.position.copy(position).addScaledVector(up, -below);
-    object.quaternion.copy(attitude);
+    pointOn(pose, 'belly', object.position);
+    object.quaternion.copy(pose.attitude);
     const across = wide[0] + (wide[1] - wide[0]) * p;
     object.scale.set(across, deep[0] + (deep[1] - deep[0]) * p, across);
   }
