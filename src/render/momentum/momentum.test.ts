@@ -14,7 +14,7 @@ import { DT } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
-import type { Marks } from '../cruise/marks';
+import { Glyph, type Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
 import { halfAngle } from '../worlds';
 import { AheadRims } from './ahead';
@@ -1419,6 +1419,56 @@ describe('the seconds to a ring', () => {
     // The marker has gone by now, and the number has not.
     expect(said(300)).toEqual(['1.5', 'S', '200']);
     expect(said(60)).toEqual(['200']);
+  });
+});
+
+describe('the sight', () => {
+  const RING = 21;
+  const SIGHT = 31;
+  /** The marks of a flight, by their size: where it goes and where it points. In px of a picture 720 high. */
+  const marksOf = (mode: 'ring' | 'free', speed: number, nose: momentum.Dir, way: momentum.Dir) => {
+    const seen = new Map<number, Vector3>();
+    const marks = new Proxy(
+      {},
+      {
+        get: (_, key) => (id: number, x: number, y: number, px: number) => {
+          if (key === 'screenGlyph' && id === Glyph.Circle)
+            seen.set(px, new Vector3(x, y, 0).multiplyScalar(720 / 1080));
+        },
+      },
+    ) as Marks;
+    const labels = new Proxy({}, { get: () => () => 50 }) as Labels;
+    const course = { ...momentum.makeLeg(3), rocks: [], wisps: [], orbs: [] };
+    const ring = { x: 60, y: 25, z: 558, radius: 60 };
+    const s = momentum.createFlight({ ...course, gates: [ring] }, 0.8);
+    Object.assign(s, { vx: way[0] * speed, vy: way[1] * speed, vz: way[2] * speed, nose });
+    const pose = interpolateFlight(s, s, 1, createFlightPose());
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    chase.mode = mode;
+    chase.update(pose, new Vector3(ring.x, ring.y, -ring.z), DT, 0, 0);
+    new FlightHud(marks, marks, labels).draw(s.leg, s, pose, cam, 0, 0, new AheadRims());
+    return { goes: seen.get(RING), points: seen.get(SIGHT) };
+  };
+  const ahead: momentum.Dir = [0, 0, 1];
+
+  it.each(['ring', 'free'] as const)(
+    'is round the drift when the ship flies along its nose: %s',
+    (mode) => {
+      for (const speed of [160, 300, 600]) {
+        const { goes, points } = marksOf(mode, speed, ahead, ahead);
+        expect(points!.distanceTo(goes!)).toBeLessThan(6);
+      }
+    },
+  );
+
+  it('leaves the drift when the nose does, and stands far ahead of a ship at rest', () => {
+    const aside: momentum.Dir = [Math.sin(0.2), 0, Math.cos(0.2)];
+    const { goes, points } = marksOf('ring', 300, aside, ahead);
+    expect(points!.x - goes!.x).toBeGreaterThan(60);
+    const still = marksOf('free', 0, ahead, ahead);
+    expect(still.goes).toBeUndefined();
+    expect(still.points!.distanceTo(marksOf('free', 160, ahead, ahead).points!)).toBeLessThan(1);
   });
 });
 

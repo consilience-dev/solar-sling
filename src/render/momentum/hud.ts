@@ -20,15 +20,22 @@ const TUNING = {
    * of the locked ring, an empty ring where it leads if it does not, and an arrow at the edge if that is
    * out of view. Beside it the ship's own speed.
    */
-  drift: { dotPx: 8, ringPx: 21, arrowPx: 34, digitPx: 11, beside: 52, slowest: 5, seconds: 30 },
-  /** A ring this far out along the nose, cu, tied to the ship by a line of dots. */
+  drift: { dotPx: 8, ringPx: 21, arrowPx: 34, digitPx: 11, beside: 64, slowest: 5, seconds: 30 },
+  /**
+   * The sight: a ring where the nose points, as far away as the marker of the drift, so that the two are one inside the
+   * other when the ship flies along its nose. A short line of dots at the ship starts toward it. A ship at rest has it
+   * where it would be at the speed `rest`, cu/s. Out of view it is an arrow at the edge.
+   */
   nose: {
     reach: 9.5,
     from: 4,
-    px: 17,
+    px: 31,
+    linePx: 3.6,
+    arrowPx: 26,
+    rest: 160,
     dots: 6,
     dotPx: 2.6,
-    roof: { dots: 4, from: 19, to: 36, px: 3.4 },
+    roof: { dots: 4, from: 34, to: 50, px: 3.4 },
   },
   /** The path of a ship that coasts on: a faint dotted line with a tick every half second. */
   path: { seconds: 2, ticks: 4, between: 5, tickPx: 7, dotPx: 2.4, alpha: 0.55 },
@@ -644,7 +651,7 @@ export class FlightHud {
     camera: PerspectiveCamera,
     time: number,
   ): void {
-    const { marks, own, a, drift, rise, other } = this;
+    const { marks, own, a, drift, rise } = this;
     const { path, push, nose } = TUNING;
     const { position: p, velocity: v, push: n } = pose;
     const { dotPx, ringPx, arrowPx, digitPx, beside, slowest, seconds } = TUNING.drift;
@@ -680,35 +687,16 @@ export class FlightHud {
       a.copy(p).addScaledVector(n, reach);
       own.glyph(Glyph.Dot, a.x, a.y, a.z, 0, nose.dotPx, nose.dotPx, NOSE, 1.6, 0.9);
     }
-    a.copy(p).addScaledVector(n, nose.reach);
     const gain = s.thrusting ? 2.6 : 1.8;
-    const { x: ax, y: ay, z: az } = a;
     // On the screen the push acts along this, as the player sees it.
-    a.copy(n).transformDirection(camera.matrixWorldInverse);
+    const way = rise.copy(n).transformDirection(camera.matrixWorldInverse);
+    const { x: hx, y: hy } = way;
     if (pose.gravity) {
-      const turn = Math.atan2(-a.x, a.y);
-      own.glyph(Glyph.Arrow, ax, ay, az, 0, nose.px * 1.5, nose.px * 1.5, NOSE, gain, 1, 0, turn);
-    } else {
-      own.glyph(Glyph.Circle, ax, ay, az, 0, nose.px, nose.px, NOSE, gain, 1);
-      own.glyph(Glyph.Dot, ax, ay, az, 0, 4, 4, NOSE, gain, 1);
-    }
-    // A tick on the roof's side of the pointer, so that roll can be read without seeing the dome.
-    const { roof } = nose;
-    const { x: hx, y: hy } = a;
-    onScreen(rise.set(ax, ay, az), camera, 2, other);
-    rise.copy(pose.up).transformDirection(camera.matrixWorldInverse);
-    for (let i = 0; i < roof.dots; i++) {
-      const px = roof.from + ((roof.to - roof.from) * i) / (roof.dots - 1);
-      own.screenGlyph(
-        Glyph.Dot,
-        other.x + rise.x * px,
-        other.y + rise.y * px,
-        roof.px,
-        NOSE,
-        gain,
-        1,
-      );
-    }
+      a.copy(p).addScaledVector(n, nose.reach);
+      const turn = Math.atan2(-hx, hy);
+      const px = nose.px;
+      own.glyph(Glyph.Arrow, a.x, a.y, a.z, 0, px, px, NOSE, gain, 1, 0, turn);
+    } else this.sight(ring, pose, camera, gain);
     if (!s.thrusting) return;
 
     for (let i = 0; i < push.dots; i++) {
@@ -716,6 +704,33 @@ export class FlightHud {
       const x = drift.x + hx * k * push.reach;
       const y = drift.y + hy * k * push.reach;
       marks.screenGlyph(Glyph.Dot, x, y, push.px, NOSE, 1.8, 1 - k);
+    }
+  }
+
+  /** Where the nose points, at the distance of the drift's marker, with a tick on the roof's side for the roll. */
+  private sight(
+    ring: FlightLeg['gates'][number] | null,
+    pose: FlightPose,
+    camera: PerspectiveCamera,
+    gain: number,
+  ): void {
+    const { own, a, rise, other } = this;
+    const { px, linePx, arrowPx, rest, roof } = TUNING.nose;
+    const { seconds, slowest } = TUNING.drift;
+    const speed = pose.velocity.length();
+    const way = rise.copy(pose.nose).multiplyScalar(speed > slowest ? speed : rest);
+    if (!ring) a.copy(pose.position).addScaledVector(way, seconds);
+    else crossing(ring, pose.position, way, seconds, a);
+    const { x, y, held } = onScreen(a, camera, TUNING.edge, other);
+    if (held) {
+      own.screenGlyph(Glyph.Arrow, x, y, arrowPx, NOSE, gain, 1, 0, Math.atan2(-x, y));
+      return;
+    }
+    own.screenGlyph(Glyph.Circle, x, y, px, NOSE, gain, 1, linePx);
+    rise.copy(pose.up).transformDirection(camera.matrixWorldInverse);
+    for (let i = 0; i < roof.dots; i++) {
+      const far = roof.from + ((roof.to - roof.from) * i) / (roof.dots - 1);
+      own.screenGlyph(Glyph.Dot, x + rise.x * far, y + rise.y * far, roof.px, NOSE, gain, 1);
     }
   }
 
