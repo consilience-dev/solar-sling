@@ -141,4 +141,13 @@ describe('settings', () => {
     // An earlier version saved the number of a slider that is gone.
     expect(cleanSettings({ stabiliser: 1 }).stabiliser).toBe(false);
   });
+
+  it('keep the button to fly again, unless it flies the ship or is needed for something else', () => {
+    expect(cleanSettings({}).againButton).toBe(8);
+    expect(cleanSettings({ againButton: 12 }).againButton).toBe(12);
+    // B thrusts, Y is the camera.
+    for (const button of [1, 3, -1, 2.5]) {
+      expect(cleanSettings({ againButton: button }).againButton).toBe(8);
+    }
+  });
 });

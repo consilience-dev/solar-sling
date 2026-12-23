@@ -169,7 +169,7 @@ export class Controls<C extends string> {
   buttons: Readonly<PadBindings> = padPreset('bumpers');
 
   /** Nothing is on the mouse or the trackpad: a palm on a MacBook's trackpad must not fly the ship. */
-  constructor(private readonly own: Readonly<Commands<C>>) {
+  constructor(private own: Readonly<Commands<C>>) {
     this.reader = new PadReader(own);
     window.addEventListener('keydown', (e) => {
       if (this.listener?.key) {
@@ -193,6 +193,12 @@ export class Controls<C extends string> {
       this.taps.change(e.code, false);
     });
     window.addEventListener('blur', () => this.release());
+  }
+
+  /** Other keys or buttons for the game's own commands, from now on. */
+  setCommands(commands: Readonly<Commands<C>>): void {
+    this.own = commands;
+    this.reader.commands = commands;
   }
 
   private isBound(code: string): boolean {

@@ -6,6 +6,7 @@ import {
   chooseCourse,
   clockFor,
   courseFor,
+  courseOf,
   FREE_FLIGHT,
   isPastEdge,
   keepFresh,
@@ -23,8 +24,9 @@ describe('courses', () => {
   it('start with a map full of mist where that is offered, and move the others back', () => {
     expect(courseFor(1, 1, true).mist?.length).toBeGreaterThan(0);
     expect(courseFor(1, 1).mist).toBeUndefined();
-    expect(courseFor(2, 1, true).gates).toEqual(courseFor(1, 1).gates);
-    expect(courseFor(4, 1, true).gates).toHaveLength(3);
+    expect(courseFor(2, 1, true).pulls?.length).toBeGreaterThan(0);
+    expect(courseFor(3, 1, true).gates).toEqual(courseFor(1, 1).gates);
+    expect(courseFor(5, 1, true).gates).toHaveLength(3);
   });
 
   it('give about the same speed in all, however many rings they have', () => {
@@ -96,8 +98,31 @@ describe('a recorded flight', () => {
     const run = recorder.finish({ name: 'Test', rung: 'player', when: 0 });
     const read = ghosts.readRunCode(ghosts.writeRunCode(run!)!);
     if (!read.ok) throw new Error('The code could not be read.');
-    const { course } = read.run;
-    const again = buildCourse({ ...course, options: Object.fromEntries(course.options) as never });
+    const again = courseOf(read.run)!;
     expect(ghosts.isProven(read.run, again)).toBe(true);
+  });
+
+  it('is refused when it asks for a course that this page would not build', () => {
+    const run = (over: object) =>
+      ({
+        course: { ...chooseCourse(4, 1), options: [['density', 1]], stamp: 0, ...over },
+      }) as never;
+    expect(courseOf(run({}))?.gates).toHaveLength(6);
+    for (const over of [
+      { kind: 'maze' },
+      { kind: 'constructor' },
+      { version: 99 },
+      { id: '0' },
+      { id: '-3' },
+      { id: '1.5' },
+      { id: 'corner' },
+      { options: [] },
+      { options: [['density', 10000]] },
+      { options: [['density', 0.1]] },
+      { options: [['density', Number.NaN]] },
+      { options: [['density', '1']] },
+    ]) {
+      expect(courseOf(run(over)), JSON.stringify(over)).toBeNull();
+    }
   });
 });
