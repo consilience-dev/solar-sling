@@ -3,10 +3,11 @@ import type { PickupSpec } from '@/contracts';
 import { atanh, hypot, makeRng, PI } from '@/core';
 import { transit } from '@/sim';
 import { enterSystem, newRun, step } from '../sim';
+import { flySystem } from '../sim/pilots';
 import { rockAt } from '../sim/rocks';
 import { TUNING as RULES } from '../tuning';
 import { dangerSling, homeSling, slingSystem } from '.';
-import { along, casual, fly, idle, releaseOnAim } from './pilots';
+import { along, fly, idle, releaseOnAim } from './pilots';
 
 const { transitSim, validateSpec } = transit;
 const DANGERS = 16;
@@ -223,12 +224,17 @@ describe('systems of the slingshot prototype', () => {
     expect(systems[0]!.route).toEqual(ways(0).safe);
   });
 
-  it('hurt a casual player in some dangerous systems, not in most', () => {
-    const flights = systems
-      .slice(1)
-      .flatMap((s, i) => [1, 2].map((k) => fly(s, casual(makeRng(10 * i + k)), 0.9)));
-    const hurt = flights.filter((f) => f.hits.length > 0).length / flights.length;
-    expect(hurt).toBeGreaterThan(0.15);
-    expect(hurt).toBeLessThan(0.55);
+  it('cost a casual player something in many systems, and the ship only in some', () => {
+    const flights = systems.slice(1).flatMap((s, i) =>
+      [1, 2].map((k) => {
+        const rng = makeRng(10 * i + k);
+        // As in a later system of a run: with hull, wall, fuel and boost.
+        return flySystem(s, { ...newRun(), system: 3, w: 1.4 }, 'casual', () => rng.float());
+      }),
+    );
+    const share = (is: (f: (typeof flights)[number]) => boolean) =>
+      flights.filter(is).length / flights.length;
+    expect(share((f) => f.hits.length > 0)).toBeGreaterThan(0.35);
+    expect(share((f) => f.outcome !== 'exited')).toBeLessThan(0.45);
   }, 60_000);
 });
