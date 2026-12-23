@@ -96,24 +96,25 @@ export const idle = (): ShipInput => ({
   dirZ: 0,
 });
 
-const dot = (a: Readonly<Dir>, b: Readonly<Dir>): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const length = (a: Readonly<Dir>): number => Math.sqrt(dot(a, a));
+export const dot = (a: Readonly<Dir>, b: Readonly<Dir>): number =>
+  a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const length = (a: Readonly<Dir>): number => Math.sqrt(dot(a, a));
 /** a + b * k */
-const plus = (a: Readonly<Dir>, b: Readonly<Dir>, k = 1): Dir => [
+export const plus = (a: Readonly<Dir>, b: Readonly<Dir>, k = 1): Dir => [
   a[0] + b[0] * k,
   a[1] + b[1] * k,
   a[2] + b[2] * k,
 ];
-const minus = (a: Readonly<Dir>, b: Readonly<Dir>): Dir => plus(a, b, -1);
-const times = (a: Readonly<Dir>, k: number): Dir => [a[0] * k, a[1] * k, a[2] * k];
-const unit = (a: Readonly<Dir>): Dir => times(a, 1 / (length(a) || 1));
+export const minus = (a: Readonly<Dir>, b: Readonly<Dir>): Dir => plus(a, b, -1);
+export const times = (a: Readonly<Dir>, k: number): Dir => [a[0] * k, a[1] * k, a[2] * k];
+export const unit = (a: Readonly<Dir>): Dir => times(a, 1 / (length(a) || 1));
 const cross = (a: Readonly<Dir>, b: Readonly<Dir>): Dir => [
   a[1] * b[2] - a[2] * b[1],
   a[2] * b[0] - a[0] * b[2],
   a[0] * b[1] - a[1] * b[0],
 ];
-const at = (p: { x: number; y: number; z: number }): Dir => [p.x, p.y, p.z];
-const velocity = (s: Race): Dir => [s.vx, s.vy, s.vz];
+export const at = (p: { x: number; y: number; z: number }): Dir => [p.x, p.y, p.z];
+export const velocity = (s: Race): Dir => [s.vx, s.vy, s.vz];
 
 /** The first ring of the course that is not taken yet, bonus rings aside, or the destination. */
 function nextRing(s: Race): Ring {
@@ -485,7 +486,7 @@ function awayFrom(s: Race, rock: number): Dir {
 }
 
 /** Turns the nose along a push, and thrusts once it points there. */
-function push(s: Race, way: Dir): ShipInput {
+export function push(s: Race, way: Dir): ShipInput {
   const { nose, up, right } = s;
   const u = unit(way);
   const ahead = dot(u, nose);
