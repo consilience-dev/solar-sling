@@ -4,10 +4,10 @@ import type { StageResult } from '@/contracts';
 export type Medal = NonNullable<StageResult['medal']>;
 
 export const MEDAL_NAMES: Record<Medal, string> = {
-  0: 'No medal',
-  1: 'Bronze medal',
-  2: 'Silver medal',
-  3: 'Gold medal',
+  0: 'No stars',
+  1: 'One star',
+  2: 'Two stars',
+  3: 'Three stars',
 };
 const METAL: Record<Medal, string> = { 0: 'none', 1: 'bronze', 2: 'silver', 3: 'gold' };
 

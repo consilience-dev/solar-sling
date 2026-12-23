@@ -112,12 +112,12 @@ it('builds the next system during the flight, and another one when the ship has 
   fly({ ...flight, z: 0 });
   stay('cruise');
   await Promise.resolve();
-  expect(done).toEqual(['load system', 'compile system']);
+  expect(done).toEqual(['clear', 'load system', 'compile system']);
   expect(system.load).toHaveBeenLastCalledWith(content.system(map, a!.nodeId));
   fly({ ...flight, z: leg.length * 0.9 });
   stay('cruise');
   await Promise.resolve();
-  expect(done.slice(2)).toEqual(['clear', 'load system', 'compile system']);
+  expect(done.slice(3)).toEqual(['clear', 'load system', 'compile system']);
   expect(system.load).toHaveBeenLastCalledWith(content.system(map, b!.nodeId));
 });
 
@@ -182,4 +182,23 @@ it('makes every place once per map, and again when the help before a choice has 
   const other = content.leg(map, 0);
   expect(other).not.toBe(leg);
   expect(content.leg(content.map(CONFIG), 0)).not.toBe(other);
+});
+
+it('makes a flight again when the help changes the kind of a system, whose sky it shows', () => {
+  const content = rememberContent({
+    ...fixtureContent(DEFAULT_BALANCE),
+    beforeChoice(map) {
+      map.nodes[1]!.archetype = 'outpost';
+    },
+  });
+  const map = content.map(CONFIG);
+  const run = runLogic.createRun(CONFIG, DEFAULT_BALANCE);
+  map.nodes[1]!.archetype = 'pulsar';
+  const leg = content.leg(map, 0);
+  content.beforeChoice!(map, run);
+  const changed = content.leg(map, 0);
+  expect(changed).not.toBe(leg);
+  // Nothing changed this time, so the flight that is ready stays.
+  content.beforeChoice!(map, run);
+  expect(content.leg(map, 0)).toBe(changed);
 });

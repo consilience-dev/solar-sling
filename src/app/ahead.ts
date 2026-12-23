@@ -217,8 +217,8 @@ export function createAhead(deps: AheadDeps): Ahead {
     if (!flight || flight.outcome || !session) return;
     const next = content.system(session.map, likelyArrival(flight));
     if (next !== arrival) {
-      // What waits to be drawn of another system goes with it.
-      if (arrival) rehearsals.clear();
+      // What still waits to be drawn may be of the system that this one replaces.
+      rehearsals.clear();
       arrival = next;
       const isThere = () => {
         if (arrival === next) rehearsals.loadedSystem();

@@ -61,15 +61,19 @@ it('chooses with the keyboard alone, once', async () => {
   expect(chosen).toEqual([id(target)]);
 });
 
-it('shows a card on hover and sets course on click', async () => {
+it('shows a card on hover, and sets course on the second click', async () => {
   await open('map');
   const last = choices()[2]!;
   await point(last, 'pointerenter', 'mouse');
   expect(title()).toBe(last.querySelector('.map-name')?.textContent);
-  await point(last, 'pointerdown', 'mouse');
-  await ui.click(last);
+  const click = async () => {
+    await point(last, 'pointerdown', 'mouse');
+    await ui.click(last);
+    await wait();
+  };
+  await click();
   expect(chosen).toEqual([]);
-  await wait();
+  await click();
   expect(chosen).toEqual([id(last)]);
 });
 

@@ -55,7 +55,21 @@ float calmGain(vec2 p) {
 // The bulge is bright and marbled over much of the frame, so where play happens it is laid in
 // softer and darker: thin orbit lines and an orange star have to stand out against it.
 const float BULGE_CALM = 0.42;
-const float BULGE_SOFT = 0.55;
+const float BULGE_SOFT = 0.30;
+// Dark ribbons combed through the soft paint keep it marbled. They only take light away.
+const float BULGE_RIBBONS = 0.72;
+
+float bulgeRibbons(vec2 p, float silk) {
+  vec2 q = p + uSubject.xy * 3.0;
+  vec2 fold = vec2(fbm(q * 1.6 + 3.0, 3), fbm(q * 1.6 + 47.0, 3));
+  float flow = fbm(q * 1.5 + 1.5 * fold, 4);
+  // A few broad ribbons with a soft edge on one side, streaked inside like a loaded brush.
+  float wave = fract(flow * 2.6 + 0.10 * silk);
+  float ribbon = smoothstep(0.0, 0.10, wave) * smoothstep(0.62, 0.12, wave);
+  float streaks = 0.72 + 0.28 * sin(flow * 75.0 + 5.0 * silk);
+  float some = smoothstep(-0.28, 0.22, fbm(q * 1.3 + 0.8 * fold + 90.0, 3));
+  return ribbon * streaks * some;
+}
 
 void main() {
   vec2 p = (vUv - 0.5) * uExtent;
@@ -87,6 +101,7 @@ void main() {
   if (uPlace == BULGE) {
     float play = smoothstep(0.80, 0.30, length(p * vec2(0.62, 1.0)));
     color = mix(color, textureLod(tPaint, vUv, 6.0).rgb, BULGE_SOFT * play) * (1.0 - BULGE_CALM * play);
+    color *= 1.0 - BULGE_RIBBONS * bulgeRibbons(p, texture(tHeight, vUv).y);
   }
   float gain = calmGain(p);
   float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));

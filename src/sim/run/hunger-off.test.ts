@@ -191,6 +191,45 @@ describe('flying past the diner', () => {
   });
 });
 
+describe('the tow truck of the diner', () => {
+  /** A ship on its last pip, with enough stars for the best table, after some missed passes. */
+  const afterPasses = (missed: number) => {
+    const finale = { phase: 'finale', nodeId: map.layers[11]![0]!, layer: 11, stars: 99 };
+    const run = Object.assign(start({ hull: 1 }), finale);
+    for (let i = 0; i < missed; i++) finish(run, { pickupCount: 9, perfects: 5 });
+    return run;
+  };
+
+  it('waits for the fifth missed pass', () => {
+    expect(afterPasses(4)).toMatchObject({ phase: 'finale', status: 'active', res: { hull: 1 } });
+  });
+
+  it('then brings the ship in: a win without new stars, at the counter', () => {
+    const run = afterPasses(5);
+    expect(run).toMatchObject({ phase: 'ended', status: 'won', stars: 99, res: { hull: 1 } });
+    // Seated as a winner, but not paid for a pass that missed.
+    expect(run.score).toBeCloseTo(FED.score.winBonus + FED.score.perRationLeft * run.res.snacks, 9);
+    expect(api.wasTowedIn(run, map)).toBe(true);
+    expect(api.tableFor(run, map, FED).table).toBe('counter');
+  });
+
+  it('is not needed by a ship that docks on the fifth pass', () => {
+    const run = afterPasses(4);
+    finish(run, { outcome: 'docked' });
+    expect(run).toMatchObject({ status: 'won' });
+    expect(run.stars).toBeGreaterThan(99);
+    expect(api.wasTowedIn(run, map)).toBe(false);
+    expect(api.tableFor(run, map, FED).table).toBe('chef');
+  });
+
+  it('does not come for a ship the black hole has taken', () => {
+    const run = afterPasses(4);
+    finish(run, { outcome: 'swallowed' });
+    expect(run.status).toBe('swallowed');
+    expect(api.wasTowedIn(run, map)).toBe(false);
+  });
+});
+
 describe('a tow from a bad exit bearing', () => {
   it('costs a hull pip when the leg starts', () => {
     expect(inCruise({}, 3).res.hull).toBe(3);

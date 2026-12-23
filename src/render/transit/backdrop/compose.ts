@@ -1,6 +1,6 @@
+import type { BackdropSpec } from '@/contracts';
 import { cos, sin, TAU } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
-import type { SkySpec } from './place-types';
 import { describePlace, type Place, type StarSpot, starPlacer } from './places';
 
 export { isYoungCluster, type SkySubject, skySubject } from './places';
@@ -36,7 +36,7 @@ export interface Composition {
   lane: { dirX: number; dirY: number; offset: number };
 }
 
-export function composeBackdrop(spec: SkySpec): Composition {
+export function composeBackdrop(spec: BackdropSpec): Composition {
   const place = describePlace(spec);
   const rng = makeRng(derive(spec.seed, 'backdrop', 'layout'));
   const side = rng.chance(0.5) ? 1 : -1;
@@ -134,7 +134,7 @@ export interface StarField {
 }
 
 /** Instanced stars with the value hierarchy of art bible rule 5. */
-export function scatterStars(spec: SkySpec, layer: 'far' | 'near'): StarField {
+export function scatterStars(spec: BackdropSpec, layer: 'far' | 'near'): StarField {
   const rng = makeRng(derive(spec.seed, 'backdrop', 'stars', layer));
   const place = describePlace(spec);
   const placer = starPlacer(place, spec.seed, layer, EXTENT.x);

@@ -295,6 +295,7 @@ export function buildKiosk(): StationModel {
   return {
     parts,
     glows,
+    mat: [-0.9, -0.262, 0.34],
     lift: [0.42, 0.14],
     shift: -0.2,
     signAt: [0, 0.57, 0],

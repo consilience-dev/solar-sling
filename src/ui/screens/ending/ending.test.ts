@@ -9,10 +9,11 @@ import { createMockStore } from '../../mock';
 import { type Mounted, mountForTest } from '../../test-utils';
 import { bests, seat, tally } from './index';
 import { lessonOf } from './lesson';
-import { endRun } from './mock';
+import { ENDING_PREVIEWS, endRun } from './mock';
 import { scoreLines } from './score';
 import { shareText } from './share';
-import { ARRIVAL, TABLES } from './text';
+import { isTowed } from './state';
+import { ARRIVAL, TABLES, TOWED } from './text';
 
 const STATUSES: ReadonlyArray<Exclude<RunStatus, 'active'>> = [
   'won',
@@ -85,9 +86,9 @@ describe('the ending screen', () => {
   it('counts the medals and stars on the bill, and has no table for a lost ship', async () => {
     await open('destroyed', 5);
     const bill = ui.text('.receipt');
-    expect(bill).toContain('Gold medal×2');
-    expect(bill).toContain('Silver medal×2');
-    expect(bill).toContain('Bronze medal×1');
+    expect(bill).toContain('Three stars×2');
+    expect(bill).toContain('Two stars×2');
+    expect(bill).toContain('One star×1');
     expect(bill).toContain('Stars earned11');
     expect(ui.root.querySelector('.ending-table')).toBeNull();
   });
@@ -160,6 +161,44 @@ describe('the ending screen', () => {
   });
 });
 
+describe('a ship on the hook of the tow truck', () => {
+  const towed = async () => {
+    ui = await mountForTest((s) => ENDING_PREVIEWS['ending-towed']!(s));
+  };
+
+  it('is towed in, hears from the crew and sits at the counter without a promise of more', async () => {
+    await towed();
+    expect(ui.text('h2')).toBe('Towed in');
+    expect(TOWED.lines.some(({ text }) => ui.text('.ending-quote').includes(text))).toBe(true);
+    const table = ui.text('.ending-table');
+    expect(table).toContain(TABLES.counter.name);
+    expect(table).toContain(TOWED.table);
+    expect(table).not.toContain('more for');
+    expect(ui.root.querySelector('.ending-meter')).toBeNull();
+    expect(shareText(ui.store.data.value.run!)).toContain('Towed to the A★ Diner.');
+  });
+
+  it('is not paid for a clean finale', () => {
+    const { run, map } = finished('won', 6, { score: 30_000 });
+    const clean = (medal: 0 | 1) => {
+      const last = { ...run.history[0]!, archetype: 'sgrA' as const, medal, damageTaken: 0 };
+      return scoreLines({ ...run, history: [last] }, map, null, DEFAULT_BALANCE).some(
+        ({ label }) => label === 'Systems without a scratch',
+      );
+    };
+    expect([clean(0), clean(1)]).toEqual([false, true]);
+  });
+
+  it('is not confused with a slow last system or an arrival that docked', () => {
+    const { run } = finished('won', 6);
+    const ending = (archetype: 'sgrA' | 'binary', medal: 0 | 1) =>
+      isTowed({ ...run, history: [{ ...run.history[0]!, archetype, medal }] });
+    expect(ending('sgrA', 0)).toBe(true);
+    expect(ending('sgrA', 1)).toBe(false);
+    expect(ending('binary', 0)).toBe(false);
+  });
+});
+
 describe('the score', () => {
   const full = { perfects: 3, pickups: 10, cleanRings: 2, demolished: 1, flowSeconds: 12.4 };
   it.each(STATUSES)('adds up to the total for %s', (status) => {
@@ -179,6 +218,19 @@ describe('the score', () => {
     expect(last(full)).toBe('Other');
   });
 
+  it('adds the small lines up in one row for short screens', async () => {
+    await open('won', 6, { score: 30_000 });
+    act(() => {
+      tally.value = full;
+    });
+    const points = (fold: string) =>
+      [...ui.root.querySelectorAll(`[data-fold="${fold}"] dd`)].map((dd) =>
+        Number(dd.textContent!.replace(/\D/g, '')),
+      );
+    expect(points('small').length).toBeGreaterThan(3);
+    expect(points('sum')).toEqual([points('small').reduce((a, b) => a + b, 0)]);
+  });
+
   it('works out what the history can prove', () => {
     const { run, map } = finished('won', 6, { score: 20_000 });
     const find = (label: string) =>
@@ -196,12 +248,15 @@ describe('what would have helped', () => {
     const legs = [1, 2].map((i) => ({ w: run.history[i]!.wOut, from: run.history[i]!.nodeId }));
     const to = [run.history[2]!.nodeId, map.layers[3]![0]!];
     const dead = { ...run, targetNodeId: to[1]! };
-    const saved = legs.reduce((sum, { w, from }, i) => {
-      const { legLy } = map.edges.find((e) => e.from === from && e.to === to[i])!;
-      return sum + (legLy / map.tauStarYears) * (1 / sinh(w) - 1 / sinh(w + 0.1));
-    }, 0);
+    const eaten = (extra: number) =>
+      legs.reduce((sum, { w, from }, i) => {
+        const { legLy } = map.edges.find((e) => e.from === from && e.to === to[i])!;
+        return sum + (legLy / map.tauStarYears) * (1 / sinh(w + extra));
+      }, 0);
+    const share = Math.round((1 - eaten(0.1) / eaten(0)) * 100);
+    expect(share).toBeGreaterThan(0);
     expect(lessonOf(dead, map)).toBe(
-      `Leaving the last 2 systems 0.1 faster would have saved ${saved.toFixed(1)} snacks.`,
+      `Leaving the last 2 systems 0.1 faster would have used ${share}% fewer snacks on the way.`,
     );
   });
 
@@ -231,6 +286,8 @@ describe('what would have helped', () => {
     expect(lessonOf(run, map)).toContain('You could have made it.');
     const hungry = { ...run, res: { ...run.res, snacks: 0.1 } };
     expect(lessonOf(hungry, map)).toContain('Turning back was the clever choice.');
+    // Snacks are shown whole everywhere, so tenths would not match the ship's own count.
+    for (const crew of [run, hungry]) expect(lessonOf(crew, map)).not.toMatch(/\d\.\d/);
   });
 });
 

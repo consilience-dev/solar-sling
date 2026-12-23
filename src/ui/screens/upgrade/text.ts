@@ -1,14 +1,16 @@
 /** Words only this screen uses. Everything else comes from `@/content`. */
 export const TEXT = {
-  /** Under the heading of the draft: what the medal was worth. */
+  /** Under the heading of the draft: what the stars were worth. */
   draft: {
-    0: 'A little something for trying. A medal gets you a choice.',
-    1: 'Bronze: two to choose from. Silver gets you three.',
-    2: 'Silver: three to choose from. Gold deals again for free.',
-    3: 'Gold: three to choose from, and one new deal on the house.',
+    0: 'A little something for trying. Each star deals one more card.',
+    1: 'One star, one more card. Pick one for free.',
+    2: 'Two stars, two more cards. Pick one for free.',
+    3: 'Three stars, three more cards. Pick one for free.',
   },
-  /** Gold, once its free deal is used. */
-  goldDealt: 'Gold: three to choose from. Take your time.',
+  /** Once the free card is picked. */
+  buyTitle: 'Anything else?',
+  buyMore: 'Your free card is picked. Buy more, or fly on.',
+  flyOn: 'Fly on',
   reroll: 'Deal again',
   oneFree: 'free',
   full: 'No room for more',

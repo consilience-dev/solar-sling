@@ -29,18 +29,23 @@ function legAfter(run: RunState, map: GalaxyMap, i: number): number | null {
 const count = (n: number, one: string, many: string): string => (n === 1 ? one : `${n} ${many}`);
 
 function starved(run: RunState, map: GalaxyMap): string | null {
+  let spent = 0;
   let saved = 0;
   let legs = 0;
   for (let i = run.history.length - 1; i >= 0 && legs < TUNING.systems; i--) {
     const legLy = legAfter(run, map, i);
     if (legLy === null) continue;
     const { wOut } = run.history[i]!;
-    saved += legCost(run, map, legLy, wOut) - legCost(run, map, legLy, wOut + TUNING.extraW);
+    const cost = legCost(run, map, legLy, wOut);
+    spent += cost;
+    saved += cost - legCost(run, map, legLy, wOut + TUNING.extraW);
     legs++;
   }
   if (saved < TUNING.worthSaying) return null;
   const which = legs === 1 ? 'the last system' : `the last ${legs} systems`;
-  return `Leaving ${which} ${TUNING.extraW} faster would have saved ${saved.toFixed(1)} snacks.`;
+  // A share, because snacks are only ever shown whole and the saving is often less than one.
+  const share = Math.round((saved / spent) * 100);
+  return `Leaving ${which} ${TUNING.extraW} faster would have used ${share}% fewer snacks on the way.`;
 }
 
 function destroyed(run: RunState): string {
@@ -72,10 +77,9 @@ function abandoned(run: RunState, map: GalaxyMap): string | null {
   const legs = map.edges.filter((e) => e.from === run.nodeId).map((e) => e.legLy);
   if (legs.length === 0) return null;
   const cost = legCost(run, map, Math.min(...legs), run.w);
-  const isEnough = run.res.snacks > cost;
-  return `You had ${run.res.snacks.toFixed(1)} snacks, and the next leg needed ${cost.toFixed(1)}. ${
-    isEnough ? 'You could have made it.' : 'Turning back was the clever choice.'
-  }`;
+  return run.res.snacks > cost
+    ? 'The snacks on board would have covered the next leg. You could have made it.'
+    : 'The next leg needed more snacks than you had. Turning back was the clever choice.';
 }
 
 /** Null when nothing certain can be said. The general hint for the ending stands in then. */
