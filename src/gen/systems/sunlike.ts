@@ -9,42 +9,33 @@ import type {
   SystemSpec,
 } from '@/contracts/system';
 import { lerp, makeRng, TAU } from '@/core';
+import { type Cast, castChains, chainPickups } from './cast';
 import {
   addBody,
-  addMoon,
   aimFirstSwings,
-  anchorFor,
   circular,
-  classForOrbit,
   createDraft,
   type Draft,
   dockGoal,
   finish,
-  fitStage,
   gainTarget,
-  isGiant,
   keplerBeta,
   makePlanet,
   makeStar,
   makeStation,
-  placeOrbits,
   planetName,
   sizeToPar,
   TABLES,
 } from './kit';
 import { lootBudget, sprinklePickups } from './pickups';
-import type { PlanetClass } from './tables';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
-  planets: [4, 7] as const,
-  /** Largest stage radius at tier 0 and tier 1, each with some spread: high tiers are tighter. */
-  stageRadius: { calm: 620, tight: 550, spread: 60 },
-  /** Clear space between anchor rings at tier 0 and tier 1. */
-  minGap: [9, 4] as const,
-  /** Orbits use this share of the free space at tier 0 and tier 1. */
-  spread: [0.95, 0.7] as const,
-  moons: [1, 2] as const,
+  /** At tier 0 and tier 1, each with some spread: high tiers are tighter. */
+  stageRadius: { calm: 485, tight: 455, spread: 22 },
+  /** Clear space between the star's ring and the lowest chain body's. */
+  starGap: 4,
+  cast: { planet: 5, giant: 2, asteroid: 3, comet: 2, wreck: 1 } satisfies Cast,
   /** Any speed works here: sizeToPar rescales it. */
   beta1: 0.15,
   belt: {
@@ -84,20 +75,23 @@ const PLAIN: Look = { id: 'sunlike' };
 function addBelt(d: Draft, rng: Rng, star: BodySpec): void {
   const b = TUNING.belt;
   const planets = d.bodies.filter((o) => o.parent < 0 && o.orbit);
-  // The widest free lane between neighbouring rings.
-  let best = { r: 0, room: 0 };
+  // The widest free lane between neighbouring rings, the star's included.
+  const first = planets.reduce((low, o) => (o.orbit!.a < low.orbit!.a ? o : low));
+  const inside = star.anchor!.ringRadius;
+  const room = first.orbit!.a - first.anchor!.ringRadius - inside;
+  let best = { r: inside + room / 2, room };
   for (let i = 1; i < planets.length; i++) {
     const from = planets[i - 1]!.orbit!.a + planets[i - 1]!.anchor!.ringRadius;
     const to = planets[i]!.orbit!.a - planets[i]!.anchor!.ringRadius;
     if (to - from > best.room) best = { r: (from + to) / 2, room: to - from };
   }
   if (best.room < 2 * (b.halfWidth + b.clearance)) return;
-  const inner = planets[0]!.orbit!;
+  const inner = first.orbit!;
   const clumps = rng.int(...b.clumps);
-  const first = rng.range(0, TAU);
+  const start = rng.range(0, TAU);
   const rocks = [];
   for (let c = 0; c < clumps; c++) {
-    const centre = first + (TAU * c) / clumps;
+    const centre = start + (TAU * c) / clumps;
     for (let i = rng.int(...b.rocksPerClump); i > 0; i--) {
       rocks.push({
         r: best.r + rng.range(-b.halfWidth, b.halfWidth),
@@ -150,56 +144,18 @@ export function generateSunlike(rng: Rng, p: GenParams, look: Look = PLAIN): Sys
     }),
   );
 
-  // Rocky worlds inside, giants outside.
-  const minGap = lerp(...TUNING.minGap, tier);
-  const outer = d.radius - TABLES.stage.rimMargin;
-  const widest = 2 * anchorFor('planet', TABLES.planet.giantRadius[1]).ringRadius + minGap;
-  const fits = Math.floor((outer - star.anchor!.ringRadius) / widest);
-  const count = Math.min(rng.int(...TUNING.planets), Math.max(fits, TUNING.planets[0]));
-  const giants = count >= 6 ? 2 : rng.int(1, 2);
-  const radii = Array.from({ length: count }, (_, i) =>
-    rng.range(...(i < count - giants ? TABLES.planet.rockyRadius : TABLES.planet.giantRadius)),
-  );
-  const orbits = placeOrbits(rng, {
-    inner: star.anchor!.ringRadius,
-    outer,
-    count,
-    minGap,
-    spread: lerp(...TUNING.spread, tier),
-    rings: radii.map((r) => anchorFor('planet', r).ringRadius),
+  const chains = castChains(d, rng, {
+    least: star.anchor!.ringRadius + TUNING.starGap,
+    cast: TUNING.cast,
   });
-  const planets = orbits.map((a, i) => {
-    const orbit = circular(a, keplerBeta(TUNING.beta1, orbits[0]!, a), rng.range(0, TAU), d.dir);
-    if (look.station && i === orbits.length - 1) return addStation(d, rng, look.station, orbit);
-    const cls: PlanetClass =
-      i < count - giants
-        ? classForOrbit(rng, a, star.radius)
-        : rng.pick(['gasGiant', 'gasGiant', 'iceGiant'] as const);
-    return addBody(
-      d,
-      makePlanet(rng, { name: planetName(d.name, i), class: cls, radius: radii[i]! }),
-      -1,
-      orbit,
-    );
-  });
-
-  const host = planets.findLast((b) => b.visual.type === 'planet' && isGiant(b.visual.class));
-
-  if (host) {
-    const moons = rng.int(...TUNING.moons);
-    const [near, far] = TABLES.planet.moonOrbit;
-    const ring = host.anchor!.ringRadius;
-    for (let i = 0; i < moons; i++) {
-      const share = moons === 1 ? rng.range(near, far) : i === 0 ? near : far;
-      addMoon(d, rng, host, i, share * ring);
-    }
+  if (!chains) return fallbackSunlike(p, look);
+  if (look.station) {
+    const last = chains.outer.at(-1)!;
+    Object.assign(last, makeStation(rng, look.station.name, look.station.style));
+    d.dock = dockGoal(last);
   }
-
-  fitStage(d, rng);
-  sizeToPar(d.bodies, gainTarget(p));
-  aimFirstSwings(d, rng);
   if (tier > TUNING.belt.fromTier && rng.chance(TUNING.belt.chance)) addBelt(d, rng, star);
-  sprinklePickups(rng, d, lootBudget(p));
+  chainPickups(rng, d, chains, lootBudget(p));
   return finish(d);
 }
 

@@ -4,7 +4,7 @@ import { useContext } from 'preact/hooks';
 import type { UiStore } from './store';
 
 /** Screens opened by the interface itself, on top of whatever the game mode shows. */
-export type Overlay = 'settings' | 'codex';
+export type Overlay = 'settings' | 'codex' | 'school';
 
 export interface UiContextValue {
   store: UiStore;

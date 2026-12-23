@@ -1,5 +1,5 @@
 import { Color, Group, type IUniform, Vector3 } from 'three';
-import type { ReleasePreview, ResourceKind, TransitState } from '@/contracts';
+import type { DockGoal, ReleasePreview, ResourceKind, TransitState } from '@/contracts';
 import { SHIP_RADIUS_SU } from '@/contracts';
 import { clamp, lerp, smoothstep } from '@/core/dmath';
 import { GAME_COLORS } from '../core/palettes';
@@ -53,6 +53,9 @@ const TUNING = {
     spent: 0.4,
     spentFrom: 0.45,
     spentTo: 0.9,
+    /** How grey a body is as soon as it has been used, and the look of the one to go for next. */
+    used: 0.6,
+    next: { alpha: 0.95, gain: 1.15, pulse: 0.5, glow: 0.4, width: 1.35 },
   },
   core: { idle: 0.16, near: 0.5 },
   scoop: { idle: 0.5, active: 1 },
@@ -66,8 +69,8 @@ const TUNING = {
     /** Half size of the oval around the ship that the numbers stay out of. */
     clearX: 125,
     clearY: 95,
-    windUp: 0.68,
-    windUpFull: 1.15,
+    windUp: 0.85,
+    windUpFull: 1.3,
     windFull: 0.2,
     drop: 0.55,
     dial: 7,
@@ -76,6 +79,7 @@ const TUNING = {
     /** Fully wound, the number turns white-gold and beats. */
     beat: 0.1,
     beatRate: 11,
+    max: 0.6,
   },
   combo: { max: 8, arc: 2.15, arcHalf: 0.8, arcWidth: 3 },
   medals: {
@@ -92,9 +96,33 @@ const TUNING = {
   arrow: { length: 118, half: 13, start: 1.9, number: 34, numberGap: 32 },
   best: { size: 9, width: 6 },
   heat: { gap: 14, width: 4, warnAt: 0.6 },
+  /**
+   * Reeled in, the saucer covers its own small circle. The same marks then show on the anchor ring, from
+   * `from` down to `to` of its radius, and the small ones fade by `fade`.
+   */
+  outer: {
+    from: 0.8,
+    to: 0.55,
+    gap: 9,
+    width: 7,
+    dot: 11,
+    heatGap: 9,
+    heatWidth: 5,
+    fade: 0.65,
+    flashLeast: 0.35,
+  },
   path: { near: 5.2, far: 2.6, fade: 1, clear: 1.9 },
-  pickup: { halfSu: 1.5, minPx: 15, bob: 0.22, bobRate: 2.4 },
-  dock: { spacing: 7 },
+  pickup: {
+    halfSu: 1.5,
+    minPx: 11,
+    bob: 0.22,
+    bobRate: 2.4,
+    over: 0.15,
+    clearFrom: 0.9,
+    clearTo: 1.7,
+  },
+  /** `edge`: how far a label for a dock out of sight stays from the edges of the picture, clear of the panels. */
+  dock: { spacing: 7, label: 26, limit: 22, gap: 40, edge: { x: 130, y: 190 }, chevron: 17 },
   rim: { depth: 26, alpha: 0.5 },
   exit: { halfArc: 17, width: 6, chevrons: 3, spacing: 7, size: 13, beckon: 0.6 },
   lanes: { seconds: 1.3, count: 7, spacing: 9, size: 11 },
@@ -212,6 +240,7 @@ export class TransitMarks {
     if (f.tethered) this.drawTether(f, s, power, preview, grade);
     this.drawLocator(f);
     this.drawHull(f, s);
+    if (f.spec.dock) this.drawDockLabel(f, f.spec.dock);
     this.drawCombo(f, power);
     this.drawMedals(f, power);
   }
@@ -491,7 +520,9 @@ export class TransitMarks {
       if (!body.anchor) continue;
       const ring = f.ringRadius(body, s);
       const held = f.tethered && s.tBody === body.id;
-      const target = f.eligible === body.id;
+      // The ring the ship was just thrown out of is no place to go.
+      const target = f.eligible === body.id && s.sweepBody !== body.id;
+      const next = f.next === body.id;
       const inRange = d <= ring;
       const near = 1 - smoothstep(1, T.approach, d / ring);
       const pulse = 0.5 + 0.5 * Math.sin(time * T.pulseRate);
@@ -500,18 +531,22 @@ export class TransitMarks {
       const paid = s.bodyBest?.[body.id] ?? 0;
       const spent = most > 0 ? smoothstep(T.spentFrom, T.spentTo, paid / most) : 0;
       const others = (f.tethered && !held ? 0.5 : 1) * lerp(1, T.spent, spent);
-      const alpha = (inRange ? T.inRange : lerp(T.idle, T.near, near)) * others;
+      const alpha = next
+        ? T.next.alpha
+        : (inRange ? T.inRange : lerp(T.idle, T.near, near)) * others;
+      this.color.copy(next ? MEDALS.gold : GAME_COLORS.anchor);
+      if (paid > 0 && !held) this.color.lerp(CHART, lerp(T.used, 1, spent));
       const dashes = Math.max(12, Math.round((TAU * ring) / T.dashSpacing));
       const swell = target ? f.px(3) * pulse : 0;
       this.rings.ring(RingKind.Double, at.x, at.y, ring + swell, ring + swell, {
-        color: GAME_COLORS.anchor,
+        color: this.color,
         alpha,
-        gain: target ? 1.3 + 0.9 * pulse : 1,
-        width: this.width(target ? TUNING.line * 1.35 : TUNING.line, f),
+        gain: target ? 1.3 + 0.9 * pulse : next ? T.next.gain + T.next.pulse * pulse : 1,
+        width: this.width(target || next ? TUNING.line * T.next.width : TUNING.line, f),
         gap: this.width(T.gap, f),
         dashes: held ? 0 : dashes,
         phase: time * T.crawl * (body.orbit?.dir ?? 1),
-        glow: target ? 0.55 + 0.35 * pulse : inRange ? 0.35 : 0.12,
+        glow: target ? 0.55 + 0.35 * pulse : next ? T.next.glow : inRange ? 0.35 : 0.12,
       });
       const core = f.coreRadius(body);
       if (!held && core > at.radius) {
@@ -571,12 +606,60 @@ export class TransitMarks {
     }
   }
 
+  /** Says where to dock and how slow to be. A dock out of sight gets a pointer at the edge of the picture. */
+  private drawDockLabel(f: StageFrame, dock: DockGoal): void {
+    const T = TUNING.dock;
+    const at = f.bodies[dock.body]!;
+    const ring = Math.max(dock.radius, f.spec.bodies[dock.body]?.anchor?.ringRadius ?? 0);
+    const name = braking(f) ? 'DINER' : 'DOCK';
+    const label = f.px(T.label);
+    const roomX = Math.max(0, f.view.halfWidth - f.px(T.edge.x));
+    const roomY = Math.max(0, f.view.halfHeight - f.px(T.edge.y));
+    const dx = at.x - f.view.x;
+    const dy = at.y - f.view.y;
+    const out = Math.max(Math.abs(dx) / roomX, Math.abs(dy) / roomY);
+    const hidden = Math.abs(dx) > f.view.halfWidth || Math.abs(dy) > f.view.halfHeight;
+    const x = f.view.x + (hidden ? dx / out : clamp(dx, -roomX, roomX));
+    const above = dy + ring + f.px(T.gap) + label;
+    let y =
+      f.view.y + (hidden ? dy / out : above > f.view.halfHeight ? dy - ring - 2 * label : above);
+    if (hidden) {
+      const angle = Math.atan2(dy, dx);
+      const size = f.px(T.chevron);
+      const far = 3 * label;
+      this.glyphs.glyph(
+        Glyph.Chevron,
+        x + far * Math.cos(angle),
+        y + far * Math.sin(angle),
+        size,
+        size,
+        angle,
+        GATE,
+        1,
+        0,
+        0.5,
+        1.4,
+      );
+    }
+    this.glyphs.text(name, x, y, label, GATE, 1);
+    if (!braking(f)) return;
+    y -= 0.5 * label + f.px(T.limit);
+    const vx = f.heading.x * f.beta - at.vx;
+    const vy = f.heading.y * f.beta - at.vy;
+    const slow = Math.hypot(vx, vy) <= dock.maxRelBeta;
+    const color = slow ? GAME_COLORS.gain : GAME_COLORS.loss;
+    this.glyphs.text(`<${dock.maxRelBeta.toFixed(2)}`, x, y, f.px(T.limit), color, 1);
+  }
+
   private drawPickups(f: StageFrame, s: TransitState, time: number): void {
     const T = TUNING.pickup;
     const half = Math.max(T.halfSu, f.px(T.minPx));
     for (const p of f.spec.pickups) {
       if (s.pickupTaken[p.id]) continue;
       const at = f.pickupAt(p.id);
+      // They are drawn over the saucer, so they make way for it.
+      const off = Math.hypot(at[0]! - f.ship.x, at[1]! - f.ship.y) / f.shipRadius;
+      const alpha = lerp(T.over, 1, smoothstep(T.clearFrom, T.clearTo, off));
       const bob = Math.sin(time * T.bobRate + p.id * 1.7) * T.bob * half;
       this.glyphs.glyph(
         ICON[p.kind],
@@ -586,7 +669,7 @@ export class TransitMarks {
         half,
         0,
         GAME_COLORS[p.kind],
-        1,
+        alpha,
         0,
         0.45,
       );
@@ -684,6 +767,10 @@ export class TransitMarks {
       alpha: 0.4,
       width: this.width(TUNING.line * 0.8, f),
     });
+    const O = TUNING.outer;
+    const ring = f.ringRadius(f.spec.bodies[s.tBody]!, s);
+    const outer = 1 - smoothstep(O.to, O.from, d / ring);
+    const inner = 1 - O.fade * outer;
     const { qualityGood, qualityPerfect } = s.balance.transit;
     if (preview && !braking(f)) {
       for (const [quality, alpha, width] of [
@@ -694,13 +781,24 @@ export class TransitMarks {
         if (w.half <= 0) continue;
         this.rings.ring(RingKind.Line, at.x, at.y, d, d, {
           color: GAME_COLORS.gain,
-          alpha,
+          alpha: alpha * inner,
           gain: quality === qualityPerfect ? 1.4 : 1,
           width: this.width(TUNING.best.width * width, f),
           start: w.best - w.half,
           sweep: 2 * w.half,
           glow: 0.3,
         });
+        const far = ring + f.px(O.gap);
+        if (outer > 0)
+          this.rings.ring(RingKind.Line, at.x, at.y, far, far, {
+            color: GAME_COLORS.gain,
+            alpha: alpha * outer,
+            gain: quality === qualityPerfect ? 1.4 : 1,
+            width: this.width(O.width * width, f),
+            start: w.best - w.half,
+            sweep: 2 * w.half,
+            glow: 0.3,
+          });
       }
       if (this.window.half > 0) {
         const size = f.px(TUNING.best.size);
@@ -720,6 +818,45 @@ export class TransitMarks {
       start: Math.PI / 2 - TAU * heat,
       sweep: TAU * heat,
     });
+    if (power.full > 0) {
+      // Fully wound: the whole ring flashes. There is nothing more to win by holding on.
+      const flash = 0.5 + 0.5 * Math.sin(this.uniforms.uTime.value * TUNING.readout.beatRate);
+      this.rings.ring(RingKind.Line, at.x, at.y, ring, ring, {
+        color: MEDALS.gold,
+        alpha: power.full * lerp(O.flashLeast, 1, flash),
+        gain: 1.4,
+        width: this.width(O.width, f),
+        glow: 0.6,
+      });
+    }
+    if (outer > 0) {
+      const near = ring - f.px(O.heatGap);
+      this.rings.ring(RingKind.Line, at.x, at.y, near, near, {
+        color: lineColor(heat, this.color),
+        alpha: outer,
+        gain: 1 + hot,
+        width: this.width(O.heatWidth, f),
+        start: Math.PI / 2 - TAU * heat,
+        sweep: TAU * heat,
+        glow: 0.3 * hot,
+      });
+      // The ship's place on its circle, to meet the green arc with.
+      const dot = f.px(O.dot);
+      const far = (ring + f.px(O.gap)) / d;
+      this.glyphs.glyph(
+        Glyph.Dot,
+        at.x - dx * far,
+        at.y - dy * far,
+        dot,
+        dot,
+        0,
+        WHITE,
+        outer,
+        0,
+        0.6,
+        1.5,
+      );
+    }
 
     if (!preview) return;
     const T = TUNING.arrow;
@@ -765,6 +902,10 @@ export class TransitMarks {
     });
     Object.assign(this.wound, { x, y, height });
     this.glyphs.text(text, x, y, height, color, 1);
+    if (p.full > 0.5) {
+      const size = f.px(number * T.max);
+      this.glyphs.text('MAX', x, y - 0.5 * height - size, size, color, 1);
+    }
   }
 
   dispose(): void {

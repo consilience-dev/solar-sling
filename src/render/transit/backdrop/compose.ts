@@ -1,6 +1,9 @@
-import type { BackdropSpec } from '@/contracts';
 import { cos, sin, TAU } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
+import type { SkySpec } from './place-types';
+import { describePlace, type Place, type StarSpot, starPlacer } from './places';
+
+export { type SkySubject, skySubject } from './places';
 
 /**
  * Backdrop units: 1 = the height of the view at the reference zoom, origin at the stage centre.
@@ -21,6 +24,7 @@ const TUNING = {
 
 /** Where everything goes in the painting. Pure data, derived from the seed alone. */
 export interface Composition {
+  place: Place;
   offsets: [number, number, number, number, number, number, number, number];
   spine: { dirX: number; dirY: number; offset: number; bend: number };
   knots: Array<{ x: number; y: number; radius: number }>;
@@ -32,7 +36,8 @@ export interface Composition {
   lane: { dirX: number; dirY: number; offset: number };
 }
 
-export function composeBackdrop(spec: BackdropSpec): Composition {
+export function composeBackdrop(spec: SkySpec): Composition {
+  const place = describePlace(spec);
   const rng = makeRng(derive(spec.seed, 'backdrop', 'layout'));
   const side = rng.chance(0.5) ? 1 : -1;
   const offset = () => rng.range(-60, 60);
@@ -69,9 +74,14 @@ export function composeBackdrop(spec: BackdropSpec): Composition {
 
   // The dark foreground bank rises from a lower corner, opposite the light.
   const bankAngle = -TAU / 4 + side * rng.range(0.35, 0.85);
-  const lightAngle = bankAngle + TAU / 2 + rng.range(-0.5, 0.5);
+  let lightAngle = bankAngle + TAU / 2 + rng.range(-0.5, 0.5);
   const cornerY = rng.range(0.18, 0.26);
+  // A dark cloud is lit from the side it grows toward, so its head gets the rim.
+  if (place.kind === 'darkCloud' && place.subject) {
+    lightAngle = place.subject.angle + TAU / 2 + side * rng.range(0.4, 0.9);
+  }
   return {
+    place,
     offsets,
     spine: { dirX, dirY, offset: spineOffset, bend },
     knots,
@@ -79,7 +89,7 @@ export function composeBackdrop(spec: BackdropSpec): Composition {
       dirX: cos(bankAngle),
       dirY: sin(bankAngle),
       distance: rng.range(0.6, 0.72),
-      amount: 0.25 + 0.75 * Math.min(1, spec.nebulaDensity * 1.8),
+      amount: place.recipe.bank * (0.25 + 0.75 * Math.min(1, place.nebulaDensity * 1.8)),
     },
     light: { x: 1.4 * cos(lightAngle), y: 1.4 * sin(lightAngle) },
     galaxy: {
@@ -124,33 +134,44 @@ export interface StarField {
 }
 
 /** Instanced stars with the value hierarchy of art bible rule 5. */
-export function scatterStars(spec: BackdropSpec, layer: 'far' | 'near'): StarField {
+export function scatterStars(spec: SkySpec, layer: 'far' | 'near'): StarField {
   const rng = makeRng(derive(spec.seed, 'backdrop', 'stars', layer));
+  const place = describePlace(spec);
+  const placer = starPlacer(place, spec.seed, layer, EXTENT.x);
+  const brightShare = place.recipe.bright ?? TUNING.brightShare;
   const range = layer === 'far' ? TUNING.farStars : TUNING.nearStars;
-  const density = Math.min(Math.max(spec.starDensity, 0), 1);
-  const count = Math.round(range.min + (range.max - range.min) * density * Math.sqrt(density));
+  const density = Math.min(Math.max(place.starDensity, 0), 1);
+  const field = Math.round(range.min + (range.max - range.min) * density * Math.sqrt(density));
+  const count = field + (placer?.extra ?? 0);
   const scale = layer === 'far' ? 1 : TUNING.nearScale;
   const star = new Float32Array(count * 4);
   const light = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
-    const x = (rng.float() - 0.5) * EXTENT.x;
-    const y = (rng.float() - 0.5) * EXTENT.y;
-    const rank = (i + 0.5) / count;
+    const even = {
+      x: (rng.float() - 0.5) * EXTENT.x,
+      y: (rng.float() - 0.5) * EXTENT.y,
+      member: false,
+    };
+    const {
+      x,
+      y,
+      member,
+      light: fade = 1,
+    }: StarSpot = placer?.place(even, i < field ? null : i - field) ?? even;
+    const rank = member && placer ? placer.memberRank(i - field) : (i + 0.5) / field;
+    const memberScale = member && placer ? placer.memberScale(i - field) : 1;
     const kind =
-      rank < TUNING.brightShare
-        ? 'bright'
-        : rank < TUNING.brightShare + TUNING.mediumShare
-          ? 'medium'
-          : 'dim';
+      rank < brightShare ? 'bright' : rank < brightShare + TUNING.mediumShare ? 'medium' : 'dim';
     // Bright stars differ most, so the glints do not look stamped.
     const vary = kind === 'bright' ? 0.5 + 1.3 * rng.float() ** 2 : rng.range(0.65, 1.35);
-    const radius = TUNING.coreRadius[kind] * scale * (0.6 + 0.4 * vary);
+    const radius = TUNING.coreRadius[kind] * scale * (0.6 + 0.4 * vary) * memberScale;
     const glint = kind === 'bright' ? rng.range(0.45, 1) : 0;
     star.set([x, y, radius, glint], i * 4);
     // Toward the galactic centre the crowd is old and warm.
-    const t = Math.min(1, Math.max(0, rng.normal(0.62 - 0.32 * density, 0.3)));
+    const mean = placer?.tint(member) ?? 0.62 - 0.32 * density;
+    const t = Math.min(1, Math.max(0, rng.normal(mean, member ? 0.16 : 0.3)));
     const tint = starTint(t);
-    const power = TUNING.light[kind] * vary;
+    const power = TUNING.light[kind] * vary * memberScale * fade;
     light.set([tint[0] * power, tint[1] * power, tint[2] * power, rng.float()], i * 4);
   }
   return { count, star, light };

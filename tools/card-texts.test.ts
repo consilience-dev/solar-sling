@@ -91,7 +91,7 @@ describe('the shop keeps its promises', () => {
     const breakfast = effect('secondBreakfast');
     const eaten = breakfast.after.res.snacks - breakfast.before.res.snacks;
     const room = breakfast.after.stats.maxSnacks - breakfast.before.stats.maxSnacks;
-    expect(PERK_GAINS.secondBreakfast).toBe(`+${eaten} snacks now, room for ${room} more`);
+    expect(PERK_GAINS.secondBreakfast).toBe(`${eaten} hull repairs, and room for ${room} more`);
     const canister = effect('oneMoreLine');
     expect(canister.after.res.boost - canister.before.res.boost).toBe(1);
     expect(canister.after.stats.maxBoost - canister.before.stats.maxBoost).toBe(1);

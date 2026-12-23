@@ -1,7 +1,7 @@
 /**
  * Flies the reference pilot through many finales and draws some of the flights.
  *
- *   npx tsx tools/finale-report.ts [--seeds 200] [--w 0.6,1.2,2,2.6,3,3.3] [--draw 0] [--fuel 60]
+ *   npx tsx tools/finale-report.ts [--seeds 200] [--w 0.6,1.2,2,2.6,3,3.3,3.6] [--draw 0] [--fuel 60]
  *
  * Prints one table row per arrival rapidity and lane: docked flights, time, rations, fuel and heat.
  * `--draw n` also writes out/finale/sheet.svg with n seeds, each flown at rapidity 1.2 and 3.0.
@@ -23,7 +23,7 @@ const MAX_SECONDS = 150;
 const { values } = parseArgs({
   options: {
     seeds: { type: 'string', default: '200' },
-    w: { type: 'string', default: '0.6,1.2,2,2.6,3,3.3' },
+    w: { type: 'string', default: '0.6,1.2,2,2.6,3,3.3,3.6' },
     draw: { type: 'string', default: '0' },
     fuel: { type: 'string', default: String(B.run.start.fuel) },
   },

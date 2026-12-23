@@ -3,6 +3,7 @@ import { h, render } from 'preact';
 import type { GameMode, HudModel, QualitySettings, UiActions, UiData } from '@/contracts';
 import { App } from './app';
 import type { Overlay } from './context';
+import type { TutorialStore } from './tutorial/model';
 
 export { createMockStore } from './mock';
 
@@ -28,6 +29,8 @@ export interface UiStore {
   paused: Signal<boolean>;
   toasts: Signal<Toast[]>;
   actions: UiActions;
+  /** Lessons, hints and Flight school. Without it none of them is drawn. */
+  tutorial?: TutorialStore;
 }
 
 /** Draws the interface into `root` (the page's `#ui` element). Returns unmount. */

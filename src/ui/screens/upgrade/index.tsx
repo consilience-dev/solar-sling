@@ -1,10 +1,12 @@
 import './upgrade.css';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { RESOURCES, UI } from '@/content';
-import type { RunState, UpgradeCard, UpgradeOffer } from '@/contracts';
+import type { PaletteId, RunState, UpgradeCard, UpgradeOffer } from '@/contracts';
+import { derive } from '@/core';
 import { Button, Panel, Screen } from '../../components/controls';
 import { HexNutIcon, StarIcon } from '../../components/icons';
 import { useStore } from '../../context';
+import { Backdrop } from './backdrop';
 import { canBuy, OfferCard } from './card';
 import { type Remark, remarkOn } from './remarks';
 import { doggyBag } from './state';
@@ -18,6 +20,8 @@ const TUNING = {
   armMs: 300,
   /** Room for rounding before a pantry counts as filled past its brim. */
   brimSlack: 0.05,
+  /** The sky when the app does not say which system was flown. */
+  palette: 'indigo' as PaletteId,
 };
 
 /** The accessible name the interface shell announces. */
@@ -119,6 +123,10 @@ function PickOne({ run, offer, remark, choose }: OfferProps) {
   const isDraft =
     stage?.medal !== undefined &&
     offer.cards.every(({ cost }) => cost.scrap === 0 && cost.exotic === 0);
+  const medal = stage?.medal ?? 0;
+  const hasFreeDeal = offer.reroll?.scrap === 0 && offer.reroll.exotic === 0;
+  const line = medal === 3 && !hasFreeDeal ? TEXT.goldDealt : TEXT.draft[medal];
+  const subtitle = isDraft ? line : UI.upgrade.subtitle;
   return (
     <>
       <header class="offer-head">
@@ -126,7 +134,7 @@ function PickOne({ run, offer, remark, choose }: OfferProps) {
           <h2 class="ui-heading">
             {offer.cards.length === 1 ? UI.upgrade.titleSingle : UI.upgrade.title}
           </h2>
-          <p>{isDraft ? TEXT.draft[stage?.medal ?? 0] : UI.upgrade.subtitle}</p>
+          <p>{subtitle}</p>
         </div>
         <Purse run={run} />
       </header>
@@ -212,7 +220,7 @@ function Kiosk({ run, offer, remark, choose }: OfferProps) {
 
 /** What the player buys between stages: one of three cards, or anything at a snack kiosk. */
 export function UpgradeScreen() {
-  const { run, offer } = useStore().data.value;
+  const { run, offer, nextSystem } = useStore().data.value;
   const choose = useChoice(offer);
   const ref = useNumberKeys();
   if (!run || !offer) {
@@ -233,7 +241,11 @@ export function UpgradeScreen() {
   const remark = stage ? remarkOn(stage, run.config.seed, { isKiosk, isGift }) : null;
   const Offer = isKiosk ? Kiosk : PickOne;
   return (
-    <Screen label={LABEL} dim class="offer">
+    <Screen label={LABEL} class="offer">
+      <Backdrop
+        palette={nextSystem?.backdrop.palette ?? TUNING.palette}
+        seed={derive(run.config.seed, 'counter', run.history.length)}
+      />
       <div class="offer-page" ref={ref} data-interactive>
         <Offer run={run} offer={offer} remark={remark} choose={choose} />
       </div>

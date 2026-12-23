@@ -22,6 +22,8 @@ export interface PlannedSling {
   releaseTick: number;
   /** Fire a boost charge during this sling (the solver's README defines the tick). Optional. */
   boost?: boolean;
+  /** Optional (v7): reel input held during this sling, -1, 0 or +1. Absent = 0. */
+  reel?: number;
 }
 export interface TransitPlan {
   lane: number;
