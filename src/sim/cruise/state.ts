@@ -23,6 +23,16 @@ export const HazardFlag = {
   Touched: 2,
 } as const;
 
+/** Where a rock stands with its near miss. */
+export const Graze = {
+  /** Not passed yet, or passed while the rock could not have hurt the ship. */
+  None: 0,
+  /** Judged once and for all: paid, or passed too wide. */
+  Settled: 1,
+  /** The ship has crossed the rock's plane and the two are still closing, so it may yet end in a hit. */
+  Closing: 2,
+} as const;
+
 /** The heading never points further sideways than this z component allows (spec §3 step 2). */
 export const MIN_HEADING_Z = 0.2;
 
@@ -57,7 +67,7 @@ export interface CruiseSimState extends CruiseState {
   _heavySteer: number;
   /** Clean rings per destination, in leg order. `cleanRings` shows only the chosen or reached one. */
   _cleanRings: Uint8Array;
-  /** One flag per hazard: this rock has paid its near miss. */
+  /** One `Graze` value per hazard. */
   _grazed: Uint8Array;
   /** Speed gained by near misses on this leg so far. */
   _grazePaid: number;
