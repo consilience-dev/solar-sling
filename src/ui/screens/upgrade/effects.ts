@@ -1,4 +1,5 @@
 /** What each card does, in plain words with the numbers that change. */
+
 import { PERKS, SUPPLIES, UPGRADES } from '@/content';
 import {
   DEFAULT_BALANCE,
@@ -8,9 +9,13 @@ import {
   type UpgradeCard,
   type UpgradeId,
 } from '@/contracts';
+import type { Medal } from '../../components/medal';
 
 const TUNING = {
   /** Mirrors the supplies in `sim/run/offers.ts`, which the interface may not import. */
+  /** From this boost factor up, silver and gold pay extra exotic matter. */
+  riskyBoost: 2,
+  riskyExotic: 1,
   supplies: { hull: 1, fuel: 30, snacks: 1, tipScrap: 10 },
   /** Lowest value a "less is better" number can reach, as in `sim/run/stats.ts`. */
   minMul: 0.05,
@@ -204,6 +209,17 @@ export function describeCard(card: UpgradeCard, run: RunState): Effect {
   const hunger = DEFAULT_BALANCE.difficulty[run.config.difficulty].hungerMul;
   const { gain, change } = UPGRADE_RULES[id](run.stats, step, card.level, hunger);
   return { name: UPGRADES[id].name, gain, note: null, change };
+}
+
+/** What a medal paid. Mirrors `payMedal` in `sim/run/medals.ts`. */
+export function prizeOf(medal: Medal, boostFactor: number): { scrap: number; exotic: number } {
+  if (medal === 0) return { scrap: 0, exotic: 0 };
+  const { scrap, exotic } = DEFAULT_BALANCE.medals;
+  const isRisky = medal >= 2 && boostFactor >= TUNING.riskyBoost;
+  return {
+    scrap: Math.round(scrap[medal - 1]! * boostFactor),
+    exotic: exotic[medal - 1]! + (isRisky ? TUNING.riskyExotic : 0),
+  };
 }
 
 /** What is still needed to pay for a card. */

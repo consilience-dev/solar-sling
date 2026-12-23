@@ -4,6 +4,7 @@ import { DEFAULT_BALANCE } from '@/contracts';
 import { run as runLogic } from '@/sim';
 import { BEFORE_PLAYTEST } from '@/sim/before-playtest';
 import { pushToast } from '@/ui';
+import { seat } from '@/ui/screens/ending/state';
 import { fixtureContent } from './content';
 import { runActions } from './game';
 import { cruiseHud, ringProgress, transitHud } from './hud';
@@ -58,7 +59,14 @@ describe('a whole run', WHOLE_RUN, () => {
     expect(tickUntil(game, () => game.mode === 'ending')).toBe(true);
     const stage = ['transit', 'upgrade', 'map', 'cruise'];
     expect(game.visited).toEqual([...stage, ...stage, ...stage, 'finale', 'ending']);
-    expect(game.session.run.status).toBe('won');
+    const { run } = game.session;
+    expect(run.status).toBe('won');
+    // Everyone who arrives gets a table, and it matches the stars of the run.
+    expect(seat.peek()).toMatchObject({ stars: run.stars ?? 0 });
+    game.backToTitle();
+    game.startRun(CONFIG);
+    game.abandonRun();
+    expect(seat.peek()).toBeNull();
   });
 
   it('replays to the same result from its recording', () => {

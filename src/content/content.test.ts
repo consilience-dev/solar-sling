@@ -15,6 +15,7 @@ import {
   HOME_SYSTEM_NAME,
   LOADING_FACTS,
   NO_REPEAT_WINDOW,
+  nameWords,
   PERKS,
   pickLine,
   planetName,
@@ -223,6 +224,14 @@ describe('names', () => {
         const survey = /^([A-Z]+) (\d+)/.exec(name);
         if (survey) expect(Number(survey[2]), name).toBeGreaterThan(lastReal[survey[1]!]!);
       }
+  });
+
+  it('splits a name into the words that must not repeat', () => {
+    expect(nameWords('Eurydice’s Dark Twins')).toEqual(['Eurydice', 'Dark', 'Twins']);
+    expect(nameWords('Lantern of Erebus')).toEqual(['Lantern', 'Erebus']);
+    expect(nameWords('The Cinder Twins')).toEqual(['Cinder', 'Twins']);
+    expect(nameWords('Erebus’ Shroud')).toEqual(['Erebus', 'Shroud']);
+    expect(nameWords('HD 441790 Ashfall')).toEqual(['441790', 'Ashfall']);
   });
 
   it('names planets', () => {

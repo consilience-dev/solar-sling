@@ -63,6 +63,6 @@ export function scoreLines(
     add(TEXT.lines.demolished, String(tally.demolished), s.demolish * tally.demolished);
     add(TEXT.lines.flow, tally.flowSeconds.toFixed(0), s.perFlowSecond * tally.flowSeconds);
   }
-  add(TEXT.lines.style, null, left);
+  add(tally ? TEXT.lines.other : TEXT.lines.style, null, left);
   return lines;
 }

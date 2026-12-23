@@ -1,10 +1,16 @@
-import type { GalaxyMap, MapEdge, MapNode, RunState } from '@/contracts';
+import {
+  DEFAULT_BALANCE,
+  type GalaxyMap,
+  type MapEdge,
+  type MapNode,
+  type RunState,
+} from '@/contracts';
 
 /** What the map screen works out from the run and the galaxy. Pure, so it can be tested without a page. */
 
 const TUNING = {
-  /** Rapidity difference that still counts as on par. */
-  onPar: 0.06,
+  /** Closer to the redline than this counts as riding it. */
+  atRedline: 0.03,
   /** Below this the heading needs no correction, radians. */
   straight: 0.02,
   scannerPerk: 'scanner',
@@ -32,20 +38,20 @@ export function suggestedRoute(routes: readonly Route[], exitBearing: number): R
   return routes.find((r) => r.node.lifeline) ?? [...routes].sort((a, b) => turn(a) - turn(b))[0];
 }
 
-/** 0 none, 1 bronze, 2 silver, 3 gold. The contract's `medal` and `stars` fields arrive with v7. */
-export type Medal = 0 | 1 | 2 | 3;
+/** 0 none, 1 bronze, 2 silver, 3 gold. */
+export type Medal = NonNullable<RunState['history'][number]['medal']>;
 export const MEDAL_TEXT = ['No medal', 'Bronze medal', 'Silver medal', 'Gold medal'] as const;
 export function medalAt(run: RunState, nodeId: number): Medal {
-  const visits = run.history.filter((h) => h.nodeId === nodeId);
-  return (
-    (visits.at(-1) as (RunState['history'][number] & { medal?: Medal }) | undefined)?.medal ?? 0
-  );
+  return run.history.filter((h) => h.nodeId === nodeId).at(-1)?.medal ?? 0;
 }
-export const starsOf = (run: RunState): number => (run as { stars?: number }).stars ?? 0;
+export const starsOf = (run: RunState): number => run.stars ?? 0;
 
+/** Kiosks sell, and at the diner the job is to brake. */
+export const offersSpeed = (node: MapNode): boolean =>
+  node.boostFactor > 0 && node.archetype !== 'sgrA' && node.archetype !== 'outpost';
 /** Speed on offer as a multiple of an ordinary system, "×1.6". Kiosks have none. */
 export const boostText = (node: MapNode): string =>
-  node.boostFactor > 0 ? `×${node.boostFactor.toFixed(1)}` : 'None';
+  offersSpeed(node) ? `×${node.boostFactor.toFixed(1)}` : 'None';
 export const RISK_TEXT = ['', 'Calm', 'Mild', 'Tricky', 'Dangerous', 'Deadly'] as const;
 
 /** Nodes the ship has been to, in order, ending with the current one. */
@@ -61,18 +67,12 @@ export function isCharted(node: MapNode, run: RunState): boolean {
   return node.layer <= run.layer + 1 || hasScanner(run);
 }
 
-export type ParState = 'ahead' | 'on' | 'behind';
-export const PAR_TEXT: Record<ParState, string> = {
-  ahead: 'Ahead of par',
-  on: 'On par',
-  behind: 'Below par',
-};
-/** Par for the leg ahead is par on arrival at the next layer; the flight display compares with the same number. */
-export function parOf(map: GalaxyMap, run: RunState): { par: number; state: ParState } {
-  const par = map.parW[Math.min(run.layer + 1, map.parW.length - 1)] ?? run.w;
-  const diff = run.w - par;
-  const state = Math.abs(diff) <= TUNING.onPar ? 'on' : diff > 0 ? 'ahead' : 'behind';
-  return { par, state };
+/** The most speed the ship can carry on the leg ahead (07-economy, point 9a), and whether it is there. */
+export function redlineOf(map: GalaxyMap, run: RunState): { limit: number; riding: boolean } {
+  const { par, run: rules } = DEFAULT_BALANCE;
+  const next = map.parW[run.layer + 1];
+  const limit = next === undefined ? rules.maxW : Math.min(rules.maxW, next + par.leadCap);
+  return { limit, riding: run.w >= limit - TUNING.atRedline };
 }
 
 /** "8° to starboard": positive bearings lie toward +x, the pilot's right. */

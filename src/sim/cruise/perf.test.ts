@@ -4,8 +4,8 @@ import type { LegSpec } from '@/contracts/cruise';
 import { copyInto, create, fxFork, step } from './index';
 
 const TARGET = 300_000;
-const TICKS = 300_000;
-const ROUNDS = 4;
+const TICKS = 50_000;
+const ROUNDS = 24;
 
 /** fxFork with its hazards and pickups repeated, shifted along z, up to 40 of each. */
 const crowded: LegSpec = {
@@ -29,7 +29,8 @@ it.each([
   const start = create(leg, launch, ship, run.start, DEFAULT_BALANCE);
   const s = create(leg, launch, ship, run.start, DEFAULT_BALANCE);
   const input = { yaw: 0, pitch: 0, boost: false, dodge: false };
-  // Best of a few rounds, so that JIT warm-up and scheduling noise do not count.
+  // Best of many short rounds. On a shared CI machine a long round is always interrupted by other tests, and
+  // then measures them too. A short one can run undisturbed.
   let best = Infinity;
   for (let round = 0; round < ROUNDS; round++) {
     const from = performance.now();

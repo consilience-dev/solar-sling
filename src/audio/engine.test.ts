@@ -69,6 +69,24 @@ describe('events', () => {
     }
   });
 
+  it('keeps the perfect fanfare for releases that really gained speed', () => {
+    type Release = Extract<GameEvent, { type: 'tetherRelease' }>;
+    const play = (quality: Release['quality'], dw: number) => {
+      const { ctx, engine } = setup();
+      const before = ctx.sources.length;
+      const dip = vi.spyOn(engine.duckBus, 'dip');
+      const rest = { body: 0, w: 1, bearing: 0, forced: false };
+      engine.handleEvents([{ type: 'tetherRelease', quality, dw, ...rest }]);
+      return { voices: ctx.sources.length - before, dips: dip.mock.calls.length };
+    };
+    const quiet = play('ok', 0);
+    expect(quiet.dips).toBe(0);
+    for (const dw of [-0.2, 0, 0.0099]) expect(play('perfect', dw), `${dw}`).toEqual(quiet);
+    const fanfare = play('perfect', 0.01);
+    expect(fanfare.dips).toBe(1);
+    expect(fanfare.voices).toBeGreaterThan(quiet.voices);
+  });
+
   it('plays every interface sound', () => {
     for (const id of UI_IDS) {
       const { ctx, engine } = setup();
