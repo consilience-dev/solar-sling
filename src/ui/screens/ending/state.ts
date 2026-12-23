@@ -22,6 +22,9 @@ export interface Seat {
 /** The answer of `run.tableFor`, set by the app before a win shows. Null leaves the table out. */
 export const seat: Signal<Seat | null> = signal(null);
 
+/** A won run that was too short for the paint of Extra Spicy, which the player still lacks. Set by the app. */
+export const missesSpicyPaint: Signal<boolean> = signal(false);
+
 /**
  * True for a crew the diner's tow truck brought in after too many missed passes. Docking always earns a
  * star there, so an arrival without one is a tow. Mirrors `wasTowedIn` in `sim/run/medals.ts`.

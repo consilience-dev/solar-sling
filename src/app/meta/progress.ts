@@ -133,7 +133,7 @@ export class Progress {
     }
     const rules = rulesOf(runRules(this.balance, short));
     this.keepRun({ run: structuredClone(run), inFlight: false, practice, short, rules });
-    this.unlock(run, map);
+    this.unlock(run, tripOf(run, short), map);
   }
 
   /** Saves the run at the start of a stage or menu, and unlocks what it has earned by now. */
@@ -141,7 +141,7 @@ export class Progress {
     const open = this.savedRun.peek();
     if (!open || !canSave(run)) return;
     this.keepRun({ ...open, run: structuredClone(run), inFlight: false });
-    this.unlock(run, map);
+    this.unlock(run, tripOf(run, open.short), map);
   }
 
   /** The player is steering: going back to the last checkpoint costs a tow from here on. */
@@ -184,6 +184,13 @@ export class Progress {
     };
   }
 
+  /** True when the run in progress would have earned the paint for Extra Spicy, had it not been a short one. */
+  missesSpicyPaint({ status, config }: RunState): boolean {
+    const isShort = this.savedRun.peek()?.short ?? false;
+    const isNew = !this.profile.peek().paints.includes('chili');
+    return isShort && isNew && status === 'won' && config.difficulty === 'spicy';
+  }
+
   /** Seconds of the longest flow in a flight that has ended. */
   noteFlow(seconds: number): void {
     const profile = this.profile.peek();
@@ -208,7 +215,7 @@ export class Progress {
       bonus,
       practice: open.practice,
       isBest: score > before.best[difficulty][trip],
-      newPaints: this.unlock(run, map),
+      newPaints: this.unlock(run, trip, map),
       shareText: shareText(run, score, open.practice, balance),
     };
   }
@@ -242,12 +249,12 @@ export class Progress {
     return true;
   }
 
-  private unlock(run: RunState, map?: GalaxyMap): PaintId[] {
+  private unlock(run: RunState, trip: TripLength, map?: GalaxyMap): PaintId[] {
     const profile = this.profile.peek();
     const codex = (map ? codexKeysAt(run, map) : []).filter((key) => !profile.codex.includes(key));
-    const paints = PAINTS.filter((p) => !profile.paints.includes(p.id) && p.isEarned(run)).map(
-      (p) => p.id,
-    );
+    const paints = PAINTS.filter(
+      (p) => !profile.paints.includes(p.id) && p.isEarned(run, trip),
+    ).map((p) => p.id);
     if (codex.length + paints.length === 0) return [];
     this.keepProfile({
       ...profile,

@@ -1,6 +1,7 @@
 import { archetypeCodexKey, regionCodexKey } from '@/content';
 import type { Difficulty, GalaxyMap, RunState, StageResult } from '@/contracts';
 import { wOfBeta } from '@/core';
+import type { TripLength } from '@/ui';
 
 const TUNING = {
   /** A system counts as perfect without damage and with this many times its par gain. */
@@ -23,13 +24,16 @@ export interface PaintDef {
   /** sRGB. */
   hull: string;
   trim: string;
-  isEarned(run: RunState): boolean;
+  isEarned(run: RunState, trip: TripLength): boolean;
 }
 
 const wonOn =
   (difficulty?: Difficulty) =>
   ({ status, config }: RunState) =>
     status === 'won' && (difficulty === undefined || config.difficulty === difficulty);
+
+/** The hardest prize must not be the cheapest to reach, so a short run does not count for it. */
+const wonSpicy = (run: RunState, trip: TripLength) => trip !== 'short' && wonOn('spicy')(run);
 
 export const PAINTS: readonly PaintDef[] = [
   {
@@ -67,10 +71,10 @@ export const PAINTS: readonly PaintDef[] = [
   {
     id: 'chili',
     name: 'Ghost Chili',
-    hint: 'Reach the diner on Extra Spicy.',
+    hint: 'Reach the diner on Extra Spicy, in a Snack Run or a Full Course.',
     hull: '#b3201b',
     trim: '#ffb03a',
-    isEarned: wonOn('spicy'),
+    isEarned: wonSpicy,
   },
   {
     id: 'chrome',
