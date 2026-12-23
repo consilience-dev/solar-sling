@@ -1,7 +1,7 @@
 /**
- * Lays a system of the prototype out from a plan in polar places: the star in the middle, a start body beside the
- * lane, an outer chain round one side, a faster inner chain near the star, and one body on the empty side that turns
- * a lost ship back. All bodies circle the star the same way, and each next ring lies ahead of the one before.
+ * Lays a system of the prototype out from a plan in polar places: the star in the middle, a start body at the bottom,
+ * a safe outer chain round one side and a faster inner chain close round the other. Each chain runs its own way
+ * round, so that both climb to the gate, and each next ring lies ahead of the one before.
  */
 
 import type { BodySpec, HazardSpec, OrbitSpec, Rng } from '@/contracts';
@@ -23,7 +23,7 @@ import type { BodyExtra, ProtoSystem } from '../types';
 
 const TUNING = {
   /** Speed of every body, su per second: enough to see which way it goes, little enough to aim at. */
-  bodySpeed: 1.6,
+  bodySpeed: 1,
   /** The line at its shortest, as a share of the ring. */
   shortest: 0.42,
   /** Half width of the gate, rad: about 40 degrees of rim in all. */
@@ -44,11 +44,13 @@ export interface Place {
   value: number;
   /** Distance from the star at time `at`, su. */
   r: number;
-  /** Angle at time `at`, rad, for a system that turns counter-clockwise. The mirror image turns the other way. */
+  /** Angle at time `at`, rad, before the system is mirrored. */
   angle: number;
   /** When a ship at an ordinary pace comes by, seconds of system time. */
   at: number;
-  /** How far its motion leans in from the circle, rad. */
+  /** Which way round it goes: 1 counter-clockwise, -1 clockwise. */
+  turns: 1 | -1;
+  /** How far its motion leans off the circle, rad: toward the star when positive, away from it when negative. */
   lean: number;
   ring: number;
   look: { class: PlanetClass | 'asteroid'; radius: number };
@@ -63,7 +65,10 @@ export interface Plan {
   gate: { bearing: number; name: string };
   /** A hit costs speed, never hull. */
   safe: boolean;
+  /** -1 swaps left and right. */
   dir: 1 | -1;
+  /** One good way through, as places of the plan. */
+  route?: number[];
 }
 
 export interface Stage {
@@ -74,21 +79,23 @@ export interface Stage {
 }
 
 /**
- * A slightly oval orbit, met where it runs inward: there the motion leans off the circle by `lean`, which is what
- * points the bright window at the next ring instead of past it. At the end of the short axis the distance is the
- * semi-major axis and the sine of the lean is the eccentricity.
+ * A slightly oval orbit, met at the end of its short axis, where the distance is the semi-major axis and the motion
+ * leans off the circle by an angle whose sine is the eccentricity: inward on the way to the star, outward after it.
+ * That lean is what points the bright window at the next ring instead of past it.
  */
-function orbitOf({ r, angle, at, lean }: Place, dir: 1 | -1): OrbitSpec {
-  const e = sin(lean);
+function orbitOf({ r, angle, at, lean, turns }: Place, mirror: 1 | -1): OrbitSpec {
+  const e = Math.abs(sin(lean));
   const period = (TAU * r) / TUNING.bodySpeed;
-  const nearest = angle + PI / 2 + lean;
+  const side = lean < 0 ? 1 : -1;
+  // From the point nearest the star to the end of the short axis, along the motion.
+  const nearest = angle - turns * side * (PI / 2 + Math.abs(lean));
   return {
     a: r,
     e,
-    argPeri: dir > 0 ? nearest : PI - nearest,
-    meanAnomaly0: e - PI / 2 - (TAU * at) / period,
+    argPeri: mirror > 0 ? nearest : PI - nearest,
+    meanAnomaly0: side * (PI / 2 - e) - (TAU * at) / period,
     period,
-    dir,
+    dir: mirror * turns > 0 ? 1 : -1,
   };
 }
 
@@ -145,6 +152,8 @@ export function finishStage({ d }: Stage, plan: Plan): ProtoSystem {
     gate: { bearing, half: TUNING.gateHalfWidth, name: plan.gate.name },
     // The star comes first in the kit and has nothing to hold on to.
     bodies: [null, ...plan.places.map(({ role, value }) => ({ role, value }))],
+    // Body 0 is the star.
+    ...(plan.route && { route: plan.route.map((place) => place + 1) }),
     safe: plan.safe,
   };
 }

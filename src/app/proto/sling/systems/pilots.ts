@@ -1,7 +1,7 @@
 /** Test support: simulated players that fly the systems on the real rules of the prototype. */
 import type { Rng } from '@/contracts';
 import { ShipMode } from '@/contracts';
-import { hypot } from '@/core';
+import { atan2, cos, hypot, PI, sin, wrapPi } from '@/core';
 import { transit } from '@/sim';
 import { cloneState, enterSystem, newRun, starsFor, step } from '../sim';
 import { TUNING as RULES } from '../tuning';
@@ -14,6 +14,8 @@ const TUNING = {
   ahead: 9,
   limit: 90,
   ticks: 120,
+  /** Where a ship is put on a ring, behind and beside the middle, as shares of its radius. */
+  graze: { back: 0.88, beside: 0.45 },
   /** Room outside a ring before the key goes down again, su. */
   clear: 1,
   /** Ticks between two looks at where letting go would lead. */
@@ -133,3 +135,41 @@ export function casual(rng: Rng): Pilot {
 
 /** Never holds on to anything. */
 export const idle: Pilot = () => FREE;
+
+/**
+ * Puts a ship on the line of body `id` at rapidity `w`, as if it came from behind on the given side, holds until the
+ * promise is full, and lets go where the ship points closest along the body's motion. Says where that leads, and
+ * after how many real seconds.
+ */
+export function releaseOnAim(
+  system: ProtoSystem,
+  { id, w, t, side }: { id: number; w: number; t: number; side: 1 | -1 },
+): { leads: Leads; seconds: number } {
+  const s = enterSystem(system, { ...newRun(), w });
+  const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
+  bodyState(system.spec, id, t, at);
+  const motion = atan2(at.vy, at.vx);
+  const ring = system.spec.bodies[id]!.anchor!.ringRadius;
+  const { back, beside } = TUNING.graze;
+  s.t = t;
+  s.x = at.x - ring * (back * cos(motion) + side * beside * sin(motion));
+  s.y = at.y - ring * (back * sin(motion) - side * beside * cos(motion));
+  s.bearing = PI / 2 - motion;
+  step(s, HOLD);
+  let best: ProtoState | null = null;
+  let nearest = Number.POSITIVE_INFINITY;
+  while (s.mode === ShipMode.Tethered) {
+    if (s.hold.time >= RULES.hold.max) {
+      bodyState(system.spec, id, s.t, at);
+      const off = Math.abs(wrapPi(s.bearing - atan2(at.vx, at.vy)));
+      if (off < nearest) {
+        nearest = off;
+        best = cloneState(s);
+      }
+    }
+    step(s, HOLD);
+  }
+  if (!best) return { leads: 'hit', seconds: 0 };
+  const from = best.tick;
+  return { leads: coast(best), seconds: (best.tick - from) / TUNING.ticks };
+}
