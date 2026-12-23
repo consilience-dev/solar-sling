@@ -5,7 +5,8 @@ import { slingGain } from '@/core/lorentz';
 import { BODY_STRIDE, VX, VY, X, Y } from './bodies';
 import { fxBlackHole, fxEmpty, fxSunlike } from './fixtures';
 import { releasePreview } from './motion';
-import { arena, BALANCE, BOOST, COAST, fly, HOLD, launch, only, place } from './test-kit';
+import { arena, BALANCE, BOOST, COAST, fly, HOLD, LOCKED, launch, only, place } from './test-kit';
+import { type ReelInput, reelTuning } from './v7';
 
 const HANDLE = { anchor: { ringRadius: 50, minRadius: 5 } };
 /** A handle that moves at `beta` in the +y direction at t = 0. */
@@ -91,9 +92,15 @@ describe('engaging', () => {
 });
 
 describe('holding', () => {
-  it('invariant 2: a body at rest leaves the rapidity unchanged', () => {
+  it('invariant 2: at a fixed radius, a body at rest leaves the rapidity unchanged', () => {
     for (const w of [0.12, 0.3, 1, 3.6]) {
-      const s = place(launch(arena(HANDLE), 1, { maxTetherAngle: 1e9 }), 30, -10, 0.3, w);
+      const s = place(
+        launch(arena(HANDLE), 1, { ...LOCKED, maxTetherAngle: 1e9 }),
+        30,
+        -10,
+        0.3,
+        w,
+      );
       fly(s, 5000, HOLD);
       expect(s.w).toBeCloseTo(w, 9);
       fly(s, 1, COAST);
@@ -114,12 +121,13 @@ describe('holding', () => {
   });
 
   it('overheats at maxTetherAngle and does not grab again until the button is pressed anew', () => {
-    const s = place(launch(arena(HANDLE)), 30, 0, 0, 0.5);
+    const s = place(launch(arena(HANDLE), 1, LOCKED), 30, 0, 0, 0.5);
     const log = fly(s, 2000, HOLD);
     const [hot] = only(log, 'tetherOverheat');
     const [free] = only(log, 'tetherRelease');
     expect(free!.tick).toBe(hot!.tick);
     expect(free!.event.forced).toBe(true);
+    expect(only(log, 'stun').map((l) => l.event.seconds)).toEqual([0.3]);
     const sweepPerTick = ((C_SU * Math.tanh(0.5)) / 30) * DT;
     const ticksToHeat = Math.ceil(BALANCE.ship.maxTetherAngle / sweepPerTick);
     // One tick to engage, then the sweep, then the release.
@@ -133,7 +141,7 @@ describe('holding', () => {
       spin: { zoneRadius: 45, rate: 0.4, sense: 1 as const },
     };
     const after = (x: number) => {
-      const s = place(launch(arena(spinning)), x, 0, 0, 0.6);
+      const s = place(launch(arena(spinning), 1, LOCKED), x, 0, 0, 0.6);
       fly(s, 61, HOLD);
       return s.tWRel;
     };
@@ -152,7 +160,7 @@ describe('holding', () => {
   });
 
   it('outside the ISCO the circle holds', () => {
-    const s = place(launch(fxBlackHole, 1, { maxTetherAngle: 1e9 }), 60, 0, 0, 0.9);
+    const s = place(launch(fxBlackHole, 1, { ...LOCKED, maxTetherAngle: 1e9 }), 60, 0, 0, 0.9);
     fly(s, 1000, HOLD);
     expect(s.tRadius).toBeCloseTo(60, 9);
   });
@@ -163,7 +171,7 @@ describe('releasing', () => {
     for (const beta of [0.1, 0.35, 0.55]) {
       for (const w of [0.2, 0.8, 2.5]) {
         for (const hold of [2, 40, 97, 160]) {
-          const s = place(launch(arena(moving(beta))), 130, -8, -0.4, w);
+          const s = place(launch(arena(moving(beta)), 1, LOCKED), 130, -8, -0.4, w);
           const [vx, vy] = [Math.sin(-0.4), Math.cos(-0.4)];
           fly(s, 1, HOLD);
           const phi = Math.atanh(beta);
@@ -197,7 +205,7 @@ describe('releasing', () => {
 
   it('head-on in and along out gains twice the body’s rapidity', () => {
     // On the outside of the orbit, flying -y against a body that moves +y.
-    const s = place(launch(arena(moving(0.3))), 130, 0, Math.PI, 0.5);
+    const s = place(launch(arena(moving(0.3)), 1, LOCKED), 130, 0, Math.PI, 0.5);
     let best = 0;
     const seen = preview();
     fly(s, 1, HOLD);
@@ -261,7 +269,7 @@ describe('the sweep limit counts per visit to a body', () => {
   });
 
   it('letting go and grabbing again cannot extend a swing', () => {
-    const s = place(launch(arena(HANDLE)), 10, 0, 0, 0.3);
+    const s = place(launch(arena(HANDLE), 1, LOCKED), 10, 0, 0, 0.3);
     let held = 0;
     let previous = 0;
     fly(s, 3000, (q) => {
@@ -313,6 +321,125 @@ describe('the sweep limit counts per visit to a body', () => {
   });
 });
 
+describe('reeling in', () => {
+  const FREE_LINE = { maxTetherAngle: 1e9 };
+  const { reelAuto, reelK, windK } = reelTuning(BALANCE);
+  const reelBy = (reel: number): ReelInput => ({ ...HOLD, reel });
+
+  it('a held line shortens by itself, faster or slower with the reel input', () => {
+    const after = (reel: number) => {
+      const s = place(launch(arena(HANDLE), 1, FREE_LINE), 30, 0, 0, 0.5);
+      fly(s, 1, HOLD);
+      fly(s, 60, reelBy(reel));
+      return s.tRadius;
+    };
+    for (const reel of [0, 1, 0.5, -1]) {
+      const perTick = 1 - (reelAuto + reelK * reel) * DT;
+      expect(after(reel)).toBeCloseTo(30 * perTick ** 60, 9);
+    }
+    expect(after(-1)).toBeGreaterThan(30);
+  });
+
+  it('winds the ship up by windK times ln(r0 / r), and spins it faster and faster', () => {
+    const s = place(launch(arena(HANDLE), 1, FREE_LINE), 48, 0, 0, 0.5);
+    const spin = () => (C_SU * Math.tanh(s.tWRel)) / s.tRadius;
+    fly(s, 1, HOLD);
+    const slow = spin();
+    let previous = 0;
+    fly(s, 400, () => {
+      expect(spin()).toBeGreaterThan(previous);
+      previous = spin();
+      return HOLD;
+    });
+    expect(s.windUp).toBeCloseTo(windK * Math.log(48 / s.tRadius), 9);
+    expect(s.tWRel).toBeCloseTo(0.5 + s.windUp, 9);
+    expect(spin() / slow).toBeGreaterThan(2.5);
+    const [out] = only(fly(s, 1, COAST), 'tetherRelease');
+    expect(out!.event.dw).toBeCloseTo(s.windUp, 9);
+  });
+
+  it('stops at the anchor minimum and at the ring', () => {
+    const s = place(launch(arena(HANDLE), 1, FREE_LINE), 30, 0, 0, 0.5);
+    fly(s, 1000, reelBy(1));
+    expect(s.tRadius).toBeCloseTo(5, 12);
+    expect(s.windUp).toBeCloseTo(windK * Math.log(30 / 5), 9);
+    fly(s, 3000, reelBy(-1));
+    expect(s.tRadius).toBeCloseTo(50, 12);
+  });
+
+  it('letting line out never removes speed, and pulling it back in pays nothing twice', () => {
+    const s = place(launch(arena(HANDLE), 1, FREE_LINE), 30, 0, 0, 0.5);
+    fly(s, 100, reelBy(1));
+    const wound = s.tWRel;
+    const least = s.visitMinR;
+    fly(s, 200, reelBy(-1));
+    expect(s.tRadius).toBeGreaterThan(least);
+    expect(s.tWRel).toBe(wound);
+    while (s.tRadius > least * 1.01) {
+      fly(s, 1, HOLD);
+      expect(s.tWRel).toBe(wound);
+    }
+    fly(s, 60, HOLD);
+    expect(s.tWRel - 0.5).toBeCloseTo(windK * Math.log(30 / s.tRadius), 9);
+  });
+
+  it('grabbing the same body again cannot wind up the same line twice', () => {
+    const s = place(launch(arena(HANDLE), 1, FREE_LINE), 20, 0, 0, 0.3);
+    fly(s, 200, HOLD);
+    const least = s.visitMinR;
+    fly(s, 1, COAST);
+    fly(s, 60, COAST); // drifts outward, inside the ring
+    fly(s, 1, HOLD);
+    expect(s.mode).toBe(ShipMode.Tethered);
+    expect(s.tRadius).toBeGreaterThan(least * 1.2);
+    expect([s.visitMinR, s.windUp]).toEqual([least, 0]);
+    const w = s.tWRel;
+    fly(s, 30, HOLD);
+    expect(s.tRadius).toBeGreaterThan(least);
+    expect(s.tWRel).toBe(w);
+  });
+
+  it('a new visit starts a new record', () => {
+    const s = place(launch(arena(HANDLE), 1, FREE_LINE), 20, 0, 0, 0.3);
+    fly(s, 200, HOLD);
+    fly(s, 1000, (q) => (Math.hypot(q.x, q.y) < 60 ? COAST : HOLD));
+    place(s, 40, 0, 0, 0.3);
+    fly(s, 1, COAST);
+    fly(s, 1, HOLD);
+    expect(s.visitMinR).toBeCloseTo(s.tRadius, 12);
+    expect(s.visitMinR).toBeGreaterThan(39);
+  });
+
+  it('does not lift a ship out of the pull of a black hole', () => {
+    const s = place(launch(fxBlackHole, 1, { ...FREE_LINE, heatMul: 0 }), 40, 0, 0, 0.9);
+    fly(s, 5000, reelBy(1));
+    expect(s.outcome).toBe('swallowed');
+  });
+
+  it('dwEarned counts gains that the speed limit cuts off, but never losses', () => {
+    const s = place(launch(arena(HANDLE), 1, FREE_LINE), 48, 0, 0, 3.55);
+    fly(s, 400, HOLD);
+    fly(s, 1, COAST);
+    expect(s.w).toBeCloseTo(BALANCE.run.maxW, 9);
+    expect(s.windUp).toBeCloseTo(windK * Math.log(48 / s.visitMinR), 9);
+    expect(s.windUp).toBeGreaterThan(0.09);
+    expect(s.dwEarned).toBeCloseTo(s.windUp, 6);
+    const fast = place(launch(arena(moving(0.3)), 1, LOCKED), 130, 0, Math.PI, 3.4);
+    const seen = preview();
+    fly(fast, 1, HOLD);
+    fly(fast, 2000, (q) => {
+      releasePreview(q, seen);
+      return Math.abs(q.bearing - seen.bearingBest) < 0.05 ? COAST : HOLD;
+    });
+    expect(fast.w).toBeLessThanOrEqual(BALANCE.run.maxW);
+    expect(fast.dwEarned).toBeGreaterThan(0.3);
+    expect(fast.dwEarned).toBeGreaterThan(fast.dwGained);
+    const losing = place(launch(arena(moving(0.3)), 1, LOCKED), 130, 0, 0, 0.8);
+    fly(losing, 200, (q) => (q.w < q.tWIn - 0.1 && q.tick > 1 ? COAST : HOLD));
+    expect(losing.dwEarned).toBe(0);
+  });
+});
+
 describe('boost', () => {
   it('adds boostDw in free flight and keeps the direction', () => {
     const s = place(launch(arena()), 0, 0, 0.4, 0.5);
@@ -351,7 +478,7 @@ describe('boost', () => {
 
   it('is worth up to double deep in the well', () => {
     const at = (x: number) => {
-      const s = place(launch(arena(HANDLE)), x, 0, 0, 0.5);
+      const s = place(launch(arena(HANDLE), 1, LOCKED), x, 0, 0, 0.5);
       fly(s, 1, HOLD);
       const [b] = only(fly(s, 1, { ...HOLD, boost: true }), 'boost');
       fly(s, 1, COAST);
@@ -370,7 +497,7 @@ it('the start conditions follow the lane', () => {
   const x = fxSunlike.entryLanes[0]!.offset;
   expect(s.x).toBe(x);
   expect(s.y).toBeCloseTo(-Math.sqrt(520 ** 2 - x * x) + 2, 12);
-  expect(s.w).toBeCloseTo(0.3, 12);
+  expect(s.w).toBeCloseTo(BALANCE.run.startW, 12);
   expect(s.bearing).toBe(0);
   expect(() => launch(fxEmpty, 3)).toThrow('no entry lane 3');
   expect(s._bodies).toHaveLength(fxSunlike.bodies.length * BODY_STRIDE);

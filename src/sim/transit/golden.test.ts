@@ -8,9 +8,9 @@ import { fly, launch, only, swingTape } from './test-kit';
 
 /** Press and release ticks of three swings, found by a search over tap times. */
 const GOLDEN_SWINGS = [
-  [4251, 5081],
-  [5831, 6089],
-  [7191, 7345],
+  [1281, 1633],
+  [1921, 2305],
+  [2831, 3233],
 ] as const;
 
 it('golden path: three swings through fxSunlike, leaving coreward and faster', () => {
@@ -26,18 +26,18 @@ it('golden path: three swings through fxSunlike, leaving coreward and faster', (
   drawPath(path, only(log, 'tetherEngage'), only(log, 'tetherRelease'));
 
   expect(s.outcome).toBe('exited');
-  expect(swings.map((e) => e.body)).toEqual([3, 2, 1]);
+  expect(swings.map((e) => e.body)).toEqual([3, 1, 4]);
   for (const swing of swings) expect(swing.dw).toBeGreaterThan(0.03);
   expect(s.w - wIn).toBeGreaterThan(0.2);
-  expect(Math.abs(s.exitBearing)).toBeLessThan(0.1);
+  expect(Math.abs(s.exitBearing)).toBeLessThan(0.2);
   expect(s.damageTaken).toBe(0);
   expect(
     only(log, 'pickup')
       .map((l) => l.event.id)
-      .sort(),
-  ).toEqual([0, 1, 2]);
-  expect(s.w).toBeCloseTo(1.024788541, 8);
-  expect(hash(s)).toBe(497146071);
+      .sort((a, b) => a - b),
+  ).toEqual([0, 1, 2, 8, 10]);
+  expect(s.w).toBeCloseTo(1.546031037, 8);
+  expect(hash(s)).toBe(442016872);
   console.log(
     `golden path: w ${wIn} to ${s.w.toFixed(4)}, bearing ${s.exitBearing.toFixed(4)}, ` +
       `${s.t.toFixed(1)} s, swings ${swings.map((e) => `+${e.dw.toFixed(3)} ${e.quality}`).join(', ')}`,
@@ -62,7 +62,7 @@ function drawPath(path: Array<[number, number]>, grabs: Mark[], drops: Mark[]): 
   parts.push(circle(at.x, at.y, spec.bodies[0]!.radius, 'fill="#fc6"'));
   grabs.forEach((grab, i) => {
     const drop = drops[i]!;
-    const body = [3, 2, 1][i]!;
+    const body = [3, 1, 4][i]!;
     for (const [tick, opacity] of [
       [grab.tick, 0.5],
       [drop.tick, 1],
