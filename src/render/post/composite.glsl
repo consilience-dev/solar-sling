@@ -18,9 +18,7 @@ out vec4 outColor;
 #include <agx>
 #include <safe-sample>
 
-vec3 light(vec2 uv) {
-  return sampleHdr(tHdr, uv).rgb + uBloom * textureLod(tBloom, uv, 0.0).rgb;
-}
+vec3 light(vec2 uv) { return sampleHdr(tHdr, uv).rgb; }
 
 void main() {
   vec2 d = vUv - 0.5;
@@ -31,6 +29,8 @@ void main() {
   } else {
     c = light(vUv);
   }
+  // Far too soft for the colour split to show, so one sample does.
+  c += uBloom * textureLod(tBloom, vUv, 0.0).rgb;
   c *= uExposure * mix(1.0, texelFetch(tExposure, ivec2(0), 0).r, uAutoExposure);
 
   vec2 q = d * vec2(uAspect, 1.0) / length(vec2(uAspect, 1.0)) * 2.0;

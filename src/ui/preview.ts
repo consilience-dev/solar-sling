@@ -3,6 +3,7 @@ import type { Overlay } from './context';
 import type { FlightHud } from './cruise-moves';
 import { CODEX_PREVIEWS } from './screens/codex/mock';
 import { ENDING_PREVIEWS } from './screens/ending/mock';
+import { MAP_PREVIEWS } from './screens/map/previews';
 import { UPGRADE_PREVIEWS } from './screens/upgrade/mock';
 import { createMockStore, mountUi, type UiStore } from './store';
 import { pushEvents, pushPickup, pushToast } from './toasts/queue';
@@ -17,7 +18,7 @@ const PREVIEWS: Record<string, (s: UiStore) => Overlay | undefined> = {
   title: () => undefined,
   settings: () => 'settings',
   ...CODEX_PREVIEWS,
-  map: (s) => mode(s, 'map'),
+  ...MAP_PREVIEWS,
   ...UPGRADE_PREVIEWS,
   ...ENDING_PREVIEWS,
   'hud-transit': (s) => {
@@ -149,4 +150,7 @@ const store = createMockStore();
 const overlay = setup(store);
 mountUi(ui, store, { overlay });
 await document.fonts.ready;
+// The galaxy map paints itself over several frames.
+while (document.querySelector('.map-galaxy:not([data-painted])'))
+  await new Promise(requestAnimationFrame);
 window.__ui = { ready: true, store };

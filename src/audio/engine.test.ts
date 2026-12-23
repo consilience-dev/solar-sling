@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GameEventType } from '@/contracts/events';
+import type { GameEvent, GameEventType } from '@/contracts/events';
 import { AudioEngine, softClip } from './engine';
 import { createAudio } from './index';
 import { humHz, sweetness } from './layers';
@@ -117,7 +117,7 @@ describe('engine', () => {
     const { ctx, engine, run } = setup();
     const permanent = ctx.sources.length;
     engine.setMode('transit');
-    run(10, () => engine.setParams(params({ w: 2, danger: 1, hunger: 1 })));
+    run(10, () => engine.setParams(params({ w: 2, danger: 1, tetherOmega: 5, pace: 3 })));
     for (const s of ctx.sources.slice(permanent)) {
       expect(s.stopAt).toBeLessThan(Number.POSITIVE_INFINITY);
       expect(s.stopAt).toBeGreaterThan(0);
@@ -176,6 +176,144 @@ describe('engine', () => {
     engine.setMode('ending');
     run(5);
     expect(engine.song).toMatchObject({ mode: 'ending', region: 'sgrA' });
+  });
+});
+
+describe('faster play', () => {
+  const flying = () => {
+    const kit = setup();
+    kit.engine.setVolumes({ master: 1, music: 1, sfx: 1 });
+    kit.engine.setMode('transit');
+    return kit;
+  };
+
+  it('tempo follows the pace a little per bar, and never outside flight', () => {
+    const { engine, run } = flying();
+    run(1, () => engine.setParams(params({ w: 1 })));
+    const slow = engine.bpm;
+    let last = slow;
+    run(20, () => {
+      engine.setParams(params({ w: 1, pace: 3.5 }));
+      expect(engine.bpm / last).toBeLessThan(1.06);
+      last = engine.bpm;
+    });
+    expect(engine.bpm / slow).toBeCloseTo(1.22, 2);
+    engine.setMode('map');
+    run(6, () => engine.setParams(params({ w: 1, pace: 3.5 })));
+    expect(engine.bpm).toBeCloseTo(68, 5);
+  });
+
+  it('winch clicks race with spin and pace, and stop on release', () => {
+    const clicks = (tetherOmega: number, pace: number) => {
+      const { ctx, engine, run } = setup();
+      // Boot mode has no music, so flying mode is set without ever starting a song.
+      engine.setMode('boot');
+      const drive = (omega: number) => () => {
+        engine.setMode('transit');
+        engine.setParams(params({ tetherOmega: omega, pace }));
+        engine.setMode('boot');
+      };
+      const before = ctx.sources.length;
+      run(3, drive(tetherOmega));
+      const made = ctx.sources.length - before;
+      run(1, drive(0));
+      expect(ctx.sources.length - before - made).toBe(0);
+      return made;
+    };
+    const slow = clicks(1, 1);
+    expect(slow).toBeGreaterThan(0);
+    expect(clicks(6, 1)).toBeGreaterThan(slow * 3);
+    expect(clicks(3, 3)).toBeGreaterThan(clicks(3, 1));
+  });
+
+  it('warning ticks start near overheat, quicken with heat, and ignore spin', () => {
+    const ticks = (tetherHeat: number, tetherOmega: number) => {
+      const { ctx, engine, run } = setup();
+      let count = 0;
+      const play = engine.synth.play.bind(engine.synth);
+      engine.synth.play = (spec, ...rest) => {
+        if (spec.src.kind === 'osc' && spec.src.type === 'triangle') count++;
+        return play(spec, ...rest);
+      };
+      engine.setMode('transit');
+      engine.setVolumes({ master: 1, music: 0, sfx: 1 });
+      engine.setParams(params({ tetherOmega, tetherHeat }));
+      engine.setMode('boot');
+      run(3);
+      expect(ctx.currentTime).toBeGreaterThan(2.9);
+      return count;
+    };
+    expect(ticks(0.5, 6)).toBe(0);
+    const early = ticks(0.7, 6);
+    expect(early).toBeGreaterThan(5);
+    expect(ticks(0.98, 6)).toBeGreaterThan(early * 2);
+    expect(ticks(0.7, 1)).toBe(early);
+    expect(ticks(0.98, 0)).toBe(0);
+  });
+
+  it('hum pitch keeps climbing to the fastest spin the tightest anchor allows', () => {
+    for (let omega = 1; omega < 15; omega++) expect(humHz(omega + 1)).toBeGreaterThan(humHz(omega));
+    expect(humHz(15) / humHz(1)).toBeGreaterThan(6);
+  });
+
+  it('the hum gets louder toward overheat even away from the best angle', () => {
+    const { ctx, engine } = flying();
+    const at = (tetherHeat: number) => {
+      ctx.currentTime += 0.1;
+      engine.setParams(params({ tetherOmega: 4, dwPreview: 0, dwBest: 0.3, tetherHeat }));
+      return engine.humLevel;
+    };
+    expect(at(0.3)).toBe(at(0));
+    expect(at(1)).toBeGreaterThan(at(0.75));
+    expect(at(0.75)).toBeGreaterThan(at(0.3));
+  });
+
+  it('medals sound, and no medal is silent', () => {
+    for (const medal of [0, 1, 2, 3] as const) {
+      const { ctx, engine } = setup();
+      const before = ctx.sources.length;
+      engine.playMedal(medal);
+      expect(ctx.sources.length > before).toBe(medal > 0);
+    }
+  });
+});
+
+describe('pickup chains', () => {
+  const pitches = (combos: Array<number | undefined>, gap: number) => {
+    const ctx = new FakeContext();
+    const seen: number[] = [];
+    const engine = new AudioEngine(asContext(ctx));
+    const play = engine.synth.play.bind(engine.synth);
+    let first = true;
+    engine.synth.play = (spec, ...rest) => {
+      if (first && spec.src.kind === 'osc') seen.push(spec.src.freqs[0]!);
+      first = false;
+      return play(spec, ...rest);
+    };
+    for (const combo of combos) {
+      first = true;
+      const pickup = { type: 'pickup', kind: 'fuel', amount: 1, id: 0, x: 0, y: 0, z: 0 } as const;
+      engine.handleEvents([{ ...pickup, combo } as GameEvent]);
+      ctx.currentTime += gap;
+    }
+    return seen;
+  };
+
+  it('rise with the combo however slow real time is, reset with it, and cap', () => {
+    const up = pitches([1, 2, 3, 4], 5);
+    expect(up).toHaveLength(4);
+    for (let i = 1; i < 4; i++) expect(up[i]!).toBeGreaterThan(up[i - 1]!);
+    const reset = pitches([5, 1], 0.1);
+    expect(reset[1]!).toBeLessThan(reset[0]!);
+    const capped = pitches([13, 40], 0.1);
+    expect(capped[1]).toBe(capped[0]);
+  });
+
+  it('fall back to timing when the event has no combo', () => {
+    const quick = pitches([undefined, undefined], 0.2);
+    expect(quick[1]!).toBeGreaterThan(quick[0]!);
+    const slow = pitches([undefined, undefined], 5);
+    expect(slow[1]).toBe(slow[0]);
   });
 });
 
