@@ -414,7 +414,7 @@ export class App {
       hull: f.hull / Math.max(1, f.maxHull),
       next: f.next,
       gate: f.gate,
-      route: this.phase === 'look' && f.system.safe ? f.route() : null,
+      route: this.phase === 'look' ? f.route() : null,
       rocks: f.rocks(),
       ghosts: this.phase === 'look' ? f.rocks(this.lookTime % TUNING.ghost) : null,
       used: f.used,

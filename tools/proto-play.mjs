@@ -1,10 +1,10 @@
 /**
- * npm run proto:play -- --pilot green|late|blind --seed 100 --systems 2 --out <folder> [--start look|flying] [--no-guide] [--no-build]
+ * npm run proto:play -- --pilot green|late|blind|stubborn --seed 100 --systems 2 --out <folder> [--start look|flying] [--no-guide] [--no-build]
  * Plays the slingshot prototype's page with a scripted player and saves what a player would see: a frame a second,
  * one for each thing that happens, and run.json with the list. The frames need no GPU: time is stepped by hand.
  *
  * green: lets go on the first green arrow from gold on. late: waits for MAX first. blind: lets go at any time and
- * never steers. --start flying ticks "Flying start", so both ways in can be compared.
+ * never steers. stubborn: never lets go, so every line snaps, and never steers either. --start flying ticks "Flying start", so both ways in can be compared.
  */
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -46,7 +46,8 @@ const { values: args } = parseArgs({
   },
 });
 const { pilot, out } = args;
-if (!['green', 'late', 'blind'].includes(pilot)) throw new Error(`no such pilot: ${pilot}`);
+if (!['green', 'late', 'blind', 'stubborn'].includes(pilot))
+  throw new Error(`no such pilot: ${pilot}`);
 const seed = Number(args.seed);
 const systems = Number(args.systems);
 
@@ -122,6 +123,7 @@ function controls(s) {
     heldFor += TUNING.stride / TUNING.ticksPerSecond;
     // The guide asks for the first release itself.
     if (isTaught && !lessons.has('release')) return { hold: true, steer: 0, boost: false };
+    if (pilot === 'stubborn') return { hold: true, steer: 0, boost: false };
     const isReady =
       pilot === 'blind'
         ? heldFor >= letGoAfter
@@ -139,7 +141,7 @@ function controls(s) {
     rest--;
     return { hold: false, steer: 0, boost: false };
   }
-  const isOff = pilot !== 'blind' && !s.isGood && Math.abs(s.turn) > TUNING.slack;
+  const isOff = ['green', 'late'].includes(pilot) && !s.isGood && Math.abs(s.turn) > TUNING.slack;
   const hold = !isTaught || lessons.has('hold');
   return { hold, steer: isOff ? Math.sign(s.turn) : 0, boost: false };
 }

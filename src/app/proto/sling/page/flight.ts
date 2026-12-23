@@ -163,14 +163,14 @@ export class Flight {
     this.paysInFull = this.isHeld;
   }
 
-  /** The easy way through a system that names one: from the way in along its outer worlds to the gate. */
-  route(): Point[] {
+  /** Corners of the way through that the system names, from the way in to the gate, or null. */
+  route(): Point[] | null {
     const { system, spec, curr } = this;
+    if (!system.route) return null;
     const { bearing } = system.gate;
-    const worlds = system.bodies.flatMap((b, i) => {
-      if (b?.role !== 'start' && b?.role !== 'outer') return [];
-      bodyState(spec, i, curr.t, at);
-      return [{ x: at.x, y: at.y }];
+    const worlds = system.route.map((id) => {
+      const { x, y } = bodyState(spec, id, curr.t, at);
+      return { x, y };
     });
     const gate = { x: spec.radius * Math.sin(bearing), y: spec.radius * Math.cos(bearing) };
     return [{ x: curr.x, y: curr.y }, ...worlds, gate];
