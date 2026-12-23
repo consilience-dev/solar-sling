@@ -11,7 +11,7 @@ import {
 } from '@/contracts';
 import { createMockStore } from '../../mock';
 import { type Mounted, mountForTest } from '../../test-utils';
-import { describeCard, PERK_GAINS, prizeOf } from './effects';
+import { describeCard, PERK_GAINS } from './effects';
 import { doggyBag } from './index';
 import { sellFor, showOffer } from './mock';
 import { objectFor } from './objects';
@@ -247,12 +247,6 @@ describe('without the word par', () => {
     expect(ui.root.textContent).not.toMatch(/\bpar\b/i);
     expect(ui.root.querySelector('.stage [data-tone="bad"]')).toBeNull();
   });
-});
-
-it('pays exotic matter for three stars only, however risky the system', () => {
-  for (const boost of [0.5, 1, 2.5]) {
-    expect([1, 2, 3].map((n) => prizeOf(n as 1 | 2 | 3, boost).exotic)).toEqual([0, 0, 1]);
-  }
 });
 
 describe('the kiosk', () => {

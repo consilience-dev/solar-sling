@@ -14,6 +14,9 @@ import { formatStock } from '../../format';
 
 const TUNING = {
   /** Mirrors the supplies in `sim/run/offers.ts`, which the interface may not import. */
+  /** From this boost factor up, silver and gold pay extra exotic matter. */
+  riskyBoost: 2,
+  riskyExotic: 1,
   supplies: { hull: 1, fuel: 30, snacks: 1, tipScrap: 10 },
   /** Lowest value a "less is better" number can reach, as in `sim/run/stats.ts`. */
   minMul: 0.05,
@@ -222,9 +225,10 @@ export function describeCard(card: UpgradeCard, run: RunState): Effect {
 export function prizeOf(medal: Medal, boostFactor: number): { scrap: number; exotic: number } {
   if (medal === 0) return { scrap: 0, exotic: 0 };
   const { scrap, exotic } = DEFAULT_BALANCE.medals;
+  const isRisky = medal >= 2 && boostFactor >= TUNING.riskyBoost;
   return {
     scrap: Math.round(scrap[medal - 1]! * boostFactor),
-    exotic: exotic[medal - 1]!,
+    exotic: exotic[medal - 1]! + (isRisky ? TUNING.riskyExotic : 0),
   };
 }
 
