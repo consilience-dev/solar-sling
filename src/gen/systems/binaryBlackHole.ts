@@ -77,8 +77,11 @@ const TUNING = {
   },
   boulder: {
     radius: [3.4, 4.6] as const,
-    /** Orbit as a multiple of the lane's distance from the centre. */
-    orbit: [1.12, 1.3] as const,
+    /**
+     * Orbit as a multiple of the lane's distance from the centre. Just inside the lane, so the ring
+     * crosses it but the boulder never does: safe at any speed.
+     */
+    orbit: [0.94, 0.97] as const,
   },
   loot: {
     /** Radius of the figure-eight's loops, as a share of the ring. */
@@ -95,7 +98,6 @@ const TUNING = {
     spin: 0.7,
     wavelength: 115,
     deflectionDeg: 3,
-    /** Just inside the lane: the ring crosses it, the boulder itself never does. */
     boulderOrbit: 0.97,
   },
 };
@@ -210,7 +212,7 @@ function addBoulder(d: Draft, rng: Rng, holes: readonly [BodySpec, BodySpec], sh
   const body = rock(d, rng, 'boulder', t.radius);
   body.anchor = anchorFor('planet', body.radius);
   const orbit = { ...circular(a, 1, 0, d.dir), period: rubblePeriod(holes, a) };
-  aimAtLane(d, rng, addBody(d, body, -1, orbit), lane, share < 1 || rng.chance(0.5) ? 1 : -1);
+  aimAtLane(d, rng, addBody(d, body, -1, orbit), lane, 1);
 }
 
 function addRubble(
