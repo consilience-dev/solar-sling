@@ -10,17 +10,26 @@ import type { BodySpec, BodyVisual, CruiseHazard, LegSpec, Rng } from '@/contrac
 import { makeRng } from '@/core/prng';
 import { createBodyView } from '../bodies/registry';
 import type { BodyView, LightInfo, RenderContext } from '../core/types';
+import { hazardAt } from './pose';
+import { Spark, type Sparks } from './sparks';
 
 type Rogue = Extract<CruiseHazard, { kind: 'rogue' }>;
 
 const TUNING = {
-  /** Bodies further ahead than this many cu are too small to matter. */
-  far: 4500,
+  /** Bodies further away than this many cu are too small to matter. */
+  far: 12000,
+  /** Halo that makes a distant body stand out. It fades once the body itself is large on screen. */
+  halo: { size: 2.6, minScreen: 0.022, gain: 0.9, fadeFrom: 0.03, fadeTo: 0.16 },
+  /** Dark haze behind a planet, so that its disc stands out from the white core of the galaxy. */
+  shade: { size: 2.3, cover: 0.85, fadeFrom: 0.2, fadeTo: 0.5 },
+  haloColor: { brownDwarf: '#ff6a3a', neutronStar: '#bcd4ff' },
   /** Light from the galactic centre, ahead and above, and a cool fill from behind. */
   key: { offset: [-2600, 1500, -900] as const, color: [1, 0.82, 0.62] as const, intensity: 1.5 },
   fill: { offset: [1800, 300, 2200] as const, color: [0.45, 0.6, 1] as const, intensity: 0.5 },
   brownDwarfK: 1500,
 };
+
+const SHADE = new Color(0.01, 0.012, 0.03);
 
 /** Colours of sunless worlds: frozen, stormy or still warm inside. */
 const PLANETS = [
@@ -125,6 +134,10 @@ export class CruiseRogues {
     view: BodyView;
     holder: Object3D;
     bends: boolean;
+    glow: Color;
+    /** Share of the screen height that the body covers. */
+    size: number;
+    at: Vector3;
   }>;
   private readonly lights: LightInfo[] = [TUNING.key, TUNING.fill].map((l) => ({
     position: new Vector3(),
@@ -133,20 +146,35 @@ export class CruiseRogues {
     radius: 100,
   }));
   private readonly rest = new Vector3();
+  private readonly seen = new Vector3();
 
   constructor(ctx: RenderContext, leg: LegSpec) {
     const rng = makeRng(leg.seed).fork('cruise-rogues');
     this.object.name = 'cruise-rogues';
     const rogues = leg.hazards.filter((h): h is Rogue => h.kind === 'rogue');
     this.items = rogues.map((hazard, i) => {
-      const view = createBodyView(bodyFor(hazard, i, rng), ctx);
+      const body = bodyFor(hazard, i, rng);
+      const view = createBodyView(body, ctx);
+      const glow = new Color(
+        body.visual.type === 'planet'
+          ? body.visual.palette[2]
+          : TUNING.haloColor[hazard.body === 'neutronStar' ? 'neutronStar' : 'brownDwarf'],
+      );
       const holder = new Object3D();
       holder.add(view.object);
       view.object.traverse((o) => {
         o.frustumCulled = false;
       });
       this.object.add(holder);
-      return { hazard, view, holder, bends: bendsItself(view.object) };
+      return {
+        hazard,
+        view,
+        holder,
+        bends: bendsItself(view.object),
+        glow,
+        size: 0,
+        at: new Vector3(),
+      };
     });
   }
 
@@ -154,12 +182,19 @@ export class CruiseRogues {
     camera: PerspectiveCamera,
     heading: Vector3,
     beta: number,
+    t: number,
     time: number,
     dt: number,
   ): void {
     const { rest, lights } = this;
-    for (const { hazard: h, view, holder, bends } of this.items) {
-      rest.set(h.x, h.y, -h.z);
+    const half = Math.tan((camera.fov * Math.PI) / 360);
+    for (const item of this.items) {
+      const { hazard: h, view, holder, bends } = item;
+      hazardAt(h, t, rest);
+      rest.z *= -1;
+      const scale = apparentSphere(rest, camera.position, heading, beta, this.seen);
+      item.size = (h.radius * scale) / (half * Math.max(1, this.seen.distanceTo(camera.position)));
+      item.at.copy(this.seen);
       const ahead = camera.position.z - rest.z;
       holder.visible = ahead < TUNING.far && ahead > -TUNING.far;
       if (!holder.visible) continue;
@@ -169,10 +204,32 @@ export class CruiseRogues {
       if (bends) {
         view.object.position.copy(rest);
       } else {
-        const scale = apparentSphere(rest, camera.position, heading, beta, holder.position);
+        holder.position.copy(this.seen);
         holder.scale.setScalar(scale);
       }
       view.update({ time, dt, lights, camera, modeBlend: 1 }, h.radius);
+    }
+  }
+
+  /** Call between `begin` and `end` of the lights, after `update`. */
+  halos(sparks: Sparks, camera: PerspectiveCamera): void {
+    const { halo } = TUNING;
+    const half = Math.tan((camera.fov * Math.PI) / 360);
+    for (const { hazard, holder, glow, size, at } of this.items) {
+      if (!holder.visible) continue;
+      const fade =
+        1 - Math.min(1, Math.max(0, (size - halo.fadeFrom) / (halo.fadeTo - halo.fadeFrom)));
+      const share = Math.max(halo.minScreen, size * halo.size);
+      const distance = at.distanceTo(camera.position);
+      const radius = share * half * distance;
+      if (hazard.body === 'planet') {
+        const { shade } = TUNING;
+        const near = Math.max(0, (size - shade.fadeFrom) / (shade.fadeTo - shade.fadeFrom));
+        const cover = shade.cover * (1 - Math.min(1, near));
+        const wide = Math.max(halo.minScreen, size * shade.size) * half * distance;
+        sparks.add(Spark.Glow, at.x, at.y, at.z, wide, SHADE, 1, 0, 0, 0, 0, 0, cover);
+      }
+      sparks.add(Spark.Glow, at.x, at.y, at.z, radius, glow, halo.gain * fade);
     }
   }
 
