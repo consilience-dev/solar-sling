@@ -175,6 +175,18 @@ describe('rerollOffer', () => {
     expect(draw(run, 1).reroll).toEqual({ scrap: 0, exotic: 0 });
   });
 
+  it('always shows something new, even to a ship that owns nearly everything', () => {
+    const ordinary = ALL_PERKS.filter((id) => !PLAYSTYLE_IDS.includes(id));
+    for (let seed = 0; seed < 200; seed++) {
+      // Two upgrades and one ordinary perk are left.
+      const run = atDraft('bronze', { scrap: 100 }, [...PLAYSTYLE_IDS, ...ordinary.slice(1)]);
+      for (const id of UPGRADE_IDS) run.upgrades[id] = id === 'tank' || id === 'scoop' ? 2 : 3;
+      const before = ids(draw(run, seed));
+      expect(api.rerollOffer(run, spec, makeRng(1000 + seed), B)).toBe(true);
+      expect(ids(run.offer).some((id) => !before.includes(id))).toBe(true);
+    }
+  });
+
   it('does nothing for a lone supply or in a shop', () => {
     const lone = atDraft('none', { scrap: 100 });
     draw(lone, 1);
