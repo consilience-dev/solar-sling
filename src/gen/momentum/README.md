@@ -35,9 +35,9 @@ The targets, checked over 100 seeds in `course.test.ts` with the pilots of `src/
 `makeCorner()` is a track: fixed, without a seed, and the same every time, with an `id` and a `version` for ghosts. Raise `version` with any change to it. It is short, to test whether a map with weather is worth learning. Every number is in `TUNING` of `corner.ts`, seen from the star.
 
 - **The river** carries the ship to the star, slowly and with a hard grip, so that a pilot who only points and pushes stays below 200 cu/s.
-- **The whirlpool** turns it round the far side. Its gas creeps inward only as far as **the shelf**, about 300 cu out, where a ship that nobody touches goes round for ever. Inside the shelf the gas runs faster than an orbit, so a pilot has to push toward the star to stay there, and is quicker for it.
+- **The whirlpool** turns it round the far side. Its gas creeps inward only as far as **the shelf**, about 300 cu out, where a ship that nobody touches goes round for ever. Inside the shelf the gas runs faster than an orbit and creeps outward, so a pilot has to push toward the star to stay there, and is quicker for it. One who coasts is back on the shelf within 4 seconds.
 - **The star** pulls, is solid, and throws a ship that touches it out to the shelf.
 - **The plume**, a slow stream, starts past ring 4 and leads to the gate.
 - One boost orb lies 60 cu above the star, and one stone just over the gas, to pass belly first.
 
-`corner.flight.test.ts` holds it to its measures: the first-timer arrives, also after drifting for any time from 8 to 43 seconds, a drifting ship ends on the shelf unhurt, the inner lane is more than 1.5 s faster than the shelf, and pilots of different skill are more than 10% apart.
+`corner.flight.test.ts` holds it to its measures: the first-timer and the late pilot who coasts arrive, the first-timer also after drifting for any time from 8 to 43 seconds, a drifting ship ends on the shelf unhurt, the inner lane is more than 1.5 s faster than the shelf, and pilots of different skill are more than 10% apart.

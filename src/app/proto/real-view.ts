@@ -45,6 +45,8 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
       setEdgeRush: (on) => view.setEdgeRush(on),
       cameraRight: () => view.cameraAxes().right,
       cameraUp: () => view.cameraAxes().up,
+      buoysPassed: () => view.buoysPassed(),
+      setDriftWarning: (on) => view.setDriftWarning(on),
       rockAhead: () => view.rockAhead(),
       resize,
     };

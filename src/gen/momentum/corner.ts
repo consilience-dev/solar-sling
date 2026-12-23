@@ -41,13 +41,14 @@ const TUNING = {
     half: 45,
     /**
      * Outside the shelf the gas goes round at the speed of an orbit. Inside, it goes faster than that, so the
-     * lane near the star pays, but only a pilot who pushes toward the star can stay in it.
+     * lane near the star pays, and it creeps outward, so only a pilot who pushes toward the star can stay
+     * there. One who coasts is carried back to the shelf. With more creep the lane pays less than 1.5 s.
      */
     rounds: [
-      { at: 150, round: 280, inward: 0 },
-      { at: 200, round: 270, inward: 0 },
-      { at: 250, round: 202, inward: 0 },
-      // The shelf: no creep on it or inside it.
+      { at: 150, round: 252, inward: -30 },
+      { at: 200, round: 243, inward: -30 },
+      { at: 260, round: 192, inward: -30 },
+      // The shelf, where the creep from both sides ends.
       { at: 300, round: 134, inward: 0 },
       { at: 340, round: 128, inward: 25 },
       { at: 450, round: 110, inward: 25 },
@@ -76,8 +77,8 @@ const TUNING = {
   orb: [130, 0, 20] as Vec,
   /** A stone just over the gas, to pass belly first. */
   stone: { at: [330, 55, 60] as Vec, radius: 25 },
-  /** The careful pilot's 28 s and a quarter more, s. */
-  par: 35,
+  /** The careful pilot's 20.7 s and a quarter more, s. */
+  par: 26,
   /** Room round everything before the current carries a ship back in, cu. */
   room: 600,
 };
@@ -146,7 +147,7 @@ export function makeCorner(): CornerMap {
   };
   return {
     id: 'corner',
-    version: 1,
+    version: 2,
     seed: 0,
     length: Math.max(...stops.map((p) => p.z)),
     lineLength: stops.slice(1).reduce((sum, stop, i) => sum + length(between(stops[i]!, stop)), 0),

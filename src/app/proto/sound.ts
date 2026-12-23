@@ -9,6 +9,8 @@ const TUNING = {
   orbAmount: 1,
   /** The rapidity a boost keeps, for the size of its sound. */
   boostW: 0.05,
+  /** The hum is full at this speed of the ship, cu/s, and rises quickly at first: 160 cu/s gives two thirds. */
+  hum: { full: 400, power: 0.45 },
 };
 
 /**
@@ -64,12 +66,17 @@ export function toGameEvents(
   return out;
 }
 
+/** How strong the engine's hum is, 0 to 1. It follows the ship's own speed, which a pilot has to judge, and not the stream's. */
+export const humOf = (speed: number): number =>
+  Math.min(1, speed / TUNING.hum.full) ** TUNING.hum.power;
+
 /** The game's own sound and music, driven by the prototype's flight. Silent until `start`, and with M. */
 export class Sound {
   private readonly audio = createAudio();
   private started = false;
   private muted = false;
   private streak = 0;
+  private buoys = 0;
   private readonly out: GameEvent[] = [];
 
   /** Call from a click or a key press: a browser lets a page make sound only then. */
@@ -95,6 +102,12 @@ export class Sound {
     this.streak = 0;
   }
 
+  /** A soft tick for each pair of buoys, so that their pace is heard as the speed toward the ring. */
+  ticks(passed: number): void {
+    if (this.started && passed > this.buoys) this.audio.playUi('uiHover');
+    this.buoys = passed;
+  }
+
   frame(
     s: Readonly<momentum.FlightState>,
     events: readonly momentum.FlightEvent[],
@@ -106,7 +119,7 @@ export class Sound {
     for (const e of this.out) if (e.type === 'pickup') this.streak = e.combo ?? this.streak;
     if (this.out.length > 0) this.audio.handleEvents(this.out);
     this.audio.setParams({
-      beta: Math.tanh(s.w),
+      beta: humOf(Math.hypot(s.vx, s.vy, s.vz)),
       w: s.w,
       tetherOmega: 0,
       tetherHeat: 0,

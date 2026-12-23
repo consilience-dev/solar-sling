@@ -1,8 +1,19 @@
-import { makeRingMap } from '@/gen/momentum';
+import { makeFirstMap, makeRingMap } from '@/gen/momentum';
 import { flight } from '@/render/momentum/shots/fly';
 import { momentum } from '@/sim';
 
 const map = makeRingMap(3);
+const misty = makeFirstMap(3);
+/** Mist that ends a little way ahead of the ship. */
+const patch = {
+  ...misty,
+  mist: [
+    {
+      ...misty.mist![0]!,
+      ...{ edge: 60, tube: { line: [{ x: 0, y: 0, z: 100 }], radius: 330 }, holes: undefined },
+    },
+  ],
+};
 
 /** For every ring but the last: how far the line turns there, degrees, and how steeply it goes on. */
 const bends = map.gates.slice(0, -1).map((ring, i) => {
@@ -27,9 +38,28 @@ const near = (index: number, away: number) => ({
     s.gateTaken.fill(1, 0, index);
   },
 });
+/** The same place at another speed: the dust alone has to tell them apart. */
+const at = (speed: number) => {
+  const take = near(2, 420);
+  return {
+    ...take,
+    pose: (s: momentum.FlightState) => {
+      take.pose(s);
+      const k = speed / 160;
+      Object.assign(s, { vx: s.vx * k, vy: s.vy * k, vz: s.vz * k });
+    },
+  };
+};
 const pilot = () => momentum.carefulPilot();
 
 export default [
+  flight('mist', { seconds: 2, leg: misty, pilot: momentum.carefulPilot() }),
+  flight('mist-edge', { seconds: 0.8, leg: patch }),
+  flight('mist-from-outside', { seconds: 3.6, leg: patch, look: [0, -1] }),
+  flight('speed-50', at(50)),
+  flight('speed-160', at(160)),
+  flight('speed-300', at(300)),
+  flight('speed-550', at(550)),
   flight('ring-600', near(2, 600)),
   flight('ring-300', near(2, 300)),
   flight('ring-100', near(2, 100)),

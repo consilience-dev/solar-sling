@@ -40,5 +40,9 @@ export interface FlightView {
   cameraUp(): Readonly<momentum.Dir>;
   /** The picture marks a rock that the present drift leads into. */
   rockAhead(): boolean;
+  /** Pairs of buoys passed on the way into a ring, counted since the course was built. */
+  buoysPassed(): number;
+  /** The marker of the ship's drift warns, or not. */
+  setDriftWarning(on: boolean): void;
   resize(): void;
 }
