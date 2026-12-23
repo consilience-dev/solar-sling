@@ -90,10 +90,21 @@ const supplyCard = (run: RunState, id: string): UpgradeCard =>
 const tipCard = (run: RunState): UpgradeCard =>
   card(run, 'supply', TIP.id, { scrap: 0, exotic: 0 });
 
-/** Goods that only slow or survive hunger. They are off the shelves while there is none. */
-const HUNGER_GOODS: readonly string[] = ['hydroponics', 'leftovers', 'pantry'];
+/**
+ * Goods made for hunger. They are off the shelves while there is none. Some would still help a little, as
+ * snacks repair hull, but `repair` does that better and at once.
+ */
+const HUNGER_GOODS: readonly string[] = [
+  'hydroponics',
+  'leftovers',
+  'pantry',
+  'rations',
+  'secondBreakfast',
+];
 const isOnSale = (run: RunState, id: string): boolean =>
   !isHungerOff(run.stats) || !HUNGER_GOODS.includes(id);
+const suppliesOnSale = (run: RunState): string[] =>
+  Object.keys(SUPPLIES).filter((id) => isOnSale(run, id));
 
 /** Every upgrade on sale that still has a level left, in a random order. */
 function openUpgrades(run: RunState, rng: Rng, balance: BalanceConfig): UpgradeCard[] {
@@ -114,7 +125,7 @@ const asGift = (run: RunState, c: UpgradeCard): UpgradeCard =>
 
 /** One free supply the ship has use for. */
 function giftSupply(run: RunState, rng: Rng): UpgradeCard {
-  const useful = Object.keys(SUPPLIES).filter((id) => isUseful(run, 'supply', id));
+  const useful = suppliesOnSale(run).filter((id) => isUseful(run, 'supply', id));
   return useful.length > 0 ? card(run, 'supply', rng.pick(useful), FREE) : tipCard(run);
 }
 
@@ -204,7 +215,7 @@ export function openShop(run: RunState, balance: BalanceConfig): void {
   const playstyle = openPerks(run, rng, PLAYSTYLE_PERKS).slice(0, TUNING.shopPlaystyle);
   const upgrades = openUpgrades(run, rng, balance).slice(0, TUNING.shopGoods - playstyle.length);
   run.offer = {
-    cards: [...upgrades, ...playstyle, ...Object.keys(SUPPLIES).map((id) => supplyCard(run, id))],
+    cards: [...upgrades, ...playstyle, ...suppliesOnSale(run).map((id) => supplyCard(run, id))],
   };
 }
 

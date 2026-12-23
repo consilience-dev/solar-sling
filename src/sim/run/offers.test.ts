@@ -118,11 +118,14 @@ describe('the free draft', () => {
   });
 
   it('never holds goods that only serve hunger, unless hunger is on', () => {
-    const goods = ['pantry', 'hydroponics', 'leftovers'];
+    const goods = ['pantry', 'hydroponics', 'leftovers', 'secondBreakfast', 'rations'];
     const seen = (balance: typeof B) => {
       const found = new Set<string>();
-      for (let seed = 0; seed < 300; seed++)
-        for (const id of ids(draw(atDraft('gold', {}, [], balance), seed, balance))) found.add(id);
+      for (let seed = 0; seed < 600; seed++)
+        for (const medal of ['none', 'gold'] as const) {
+          const run = atDraft(medal, { snacks: 1 }, [], balance);
+          for (const id of ids(draw(run, seed, balance))) found.add(id);
+        }
       return goods.filter((id) => found.has(id));
     };
     expect(seen(FED)).toEqual([]);

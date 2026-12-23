@@ -70,7 +70,9 @@ export function shipStats(
 
 /**
  * A copy of `res` held between zero and the ship's capacities. A kiosk can hand out more snacks than the
- * pantry holds, so pass the level the crew had before: it is allowed to stay.
+ * pantry holds, so pass the level the crew had before: it is allowed to stay. Scrap and exotic matter are
+ * money and come in whole pieces, so that a price the player seems to have can be paid. The sims collect
+ * them in fractions.
  */
 export function clampResources(res: Resources, stats: ShipStats, snacksBefore = 0): Resources {
   for (const [kind, value] of Object.entries(res)) {
@@ -79,8 +81,8 @@ export function clampResources(res: Resources, stats: ShipStats, snacksBefore = 
   return {
     fuel: clamp(res.fuel, 0, stats.maxFuel),
     snacks: clamp(res.snacks, 0, Math.max(stats.maxSnacks, snacksBefore)),
-    scrap: Math.max(0, res.scrap),
-    exotic: Math.max(0, res.exotic),
+    scrap: Math.max(0, Math.round(res.scrap)),
+    exotic: Math.max(0, Math.round(res.exotic)),
     boost: clamp(res.boost, 0, stats.maxBoost),
     hull: clamp(res.hull, 0, stats.maxHull),
   };
