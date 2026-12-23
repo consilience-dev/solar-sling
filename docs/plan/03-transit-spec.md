@@ -33,19 +33,19 @@ Body state is a pure function of `(spec, body, t)`:
 1. Clear `events`. `tick += 1`, `t += DT`. Reduce `cooldown`, `invuln`, `stun` by `DT` (floor 0).
 2. Input edges: `pressed = anchor ∧ ¬anchorWasDown`. If `¬anchor`: `anchorArmed = false`.
 3. **If Free:**
-   1. Engage attempt (§6.2) when `stun = 0 ∧ cooldown = 0 ∧ (pressed ∨ (anchor ∧ anchorArmed))`. If no body is in range and `pressed`: `anchorArmed = true`. If engaged, skip to step 5.
+   1. Engage attempt (§6.2) when `stun = 0 ∧ cooldown = 0 ∧ (pressed ∨ (anchor ∧ anchorArmed))`. If `pressed` and no engagement happens this tick for any reason (cooldown, stun, or nothing in range): `anchorArmed = true`, so a held press is remembered. If engaged: a boost edge on this same tick fires at once as a tethered boost (§7); then skip to step 5.
    2. Boost edge with `res.boost ≥ 1`: §7.
    3. Fields: sum acceleration `a` (§5.1).
    4. Steering (§5.2).
    5. `p += a · DT`; clamp `|p|` to `[sinh(balance.run.minW), sinh(balance.run.maxW)]`.
    6. `β = p / √(1 + |p|²)`; `pos += C_SU · β · DT`. Update `w = asinh|p|`, `bearing = atan2(p.x, p.y)`.
 4. **If Tethered:**
-   1. Release (§6.4) when `¬anchor`, or forced when `tSweep ≥ stats.maxTetherAngle` (also emit `tetherOverheat`) or `stun > 0`. After a release the ship does not move this tick.
+   1. Release (§6.4) when `¬anchor`, or forced when `tSweep ≥ stats.maxTetherAngle` (also emit `tetherOverheat`) or `stun > 0`. After a release the ship does not move this tick, but a boost edge on this same tick fires at once as a free boost (§7): letting go and boosting together is one move.
    2. Otherwise advance the tether (§6.3) and handle a boost edge (§7).
-5. Collisions with bodies (§8.1), then hazards (§9), then heat (§8.2), pickups and scoop (§10), docking (§11).
+5. Collisions with bodies (§8.1), then hazards (§9), then heat (§8.2). **If `res.hull ≤ 0` now: outcome `destroyed`, emit `death {cause:'hull'}`, and go to step 9** (destruction wins over docking and over leaving on the same tick, so no ship ever carries 0 hull out of a system). Then pickups and scoop (§10), docking (§11).
 6. Clocks and hunger (§12). If `res.snacks ≤ 0`: outcome `starved`, emit `death {cause:'starved'}`.
 7. If Free and `|pos| ≥ R`: outcome `exited`, emit `exit`.
-8. If `res.hull ≤ 0` and no outcome yet: outcome `destroyed`, emit `death {cause:'hull'}`.
+8. (Moved into step 5 in v1.2.)
 9. `anchorWasDown = anchor`, `boostWasDown = boost`.
 
 ## 5. Free flight
@@ -125,7 +125,7 @@ Emit `boost {dw, oberth: M}` (`M = 1` when free).
 For every body with `collide ≠ 'none'`: contact when `d ≤ radius(t) + SHIP_RADIUS_SU`.
 
 * `horizon`: outcome `swallowed`, emit `death {cause:'horizon'}`. Invulnerability does not help.
-* `bounce` / `burn`: if tethered, force a release first (emit `tetherRelease` with `forced: true`). Reflect in the body frame: `v = subVel(u, β_ship)`, `n̂ = r̂`; if `v·n̂ < 0`, `v ← v − 2(v·n̂)n̂`; `β_ship = addVel(u, v)`. Then `w ← max(minW, w · (1 − balance.transit.crashWLoss))` (direction kept) and `pos = b + n̂ · (radius + SHIP_RADIUS_SU + 0.05)`. Emit `collision`.
+* `bounce` / `burn`: if tethered, force a release first (emit `tetherRelease` with `forced: true`). Reflect relative to the body's **surface**: the surface velocity is `u_s = addVel(u, (max(0, Ṙ(t))/C_SU) · n̂)` with `n̂ = r̂` and `Ṙ` the rate of change of a pulsating radius (0 otherwise; only a swelling surface counts, a shrinking one is treated as still). `v = subVel(u_s, β_ship)`; if `v·n̂ < 0`, `v ← v − 2(v·n̂)n̂`; `β_ship = addVel(u_s, v)`. (Without the surface term a swelling star hits a grazing ship again every tick.) Then `w ← max(minW, w · (1 − balance.transit.crashWLoss))` (direction kept) and `pos = b + n̂ · (radius + SHIP_RADIUS_SU + 0.05)`. Emit `collision`.
   If `invuln = 0`: if `bumpersLeft > 0` spend one and emit `bumper`; otherwise `res.hull −= body.damage`, `damageTaken += body.damage`, emit `damage` (cause `star` for star, brownDwarf, whiteDwarf, neutronStar; `planet` for planet, moon; `asteroid` for asteroid). `burn` also sets `heat = max(heat, 0.8)`. Then `invuln = balance.transit.invulnSeconds`.
 
 ### 8.2 Heat
@@ -182,3 +182,4 @@ If `spec.dock` exists: inside when `d ≤ dock.radius` of the dock body **or** t
 * Hit-stop of 60 ms and a shake on damage; a soft time-stretch (80% speed for 0.3 s) on a `perfect` release. Both are done by the app's accumulator, never inside the sim.
 * Assist setting "Game speed" 70–100% scales the accumulator.
 * Default input: Space, left mouse or touch-hold = anchor; A/D or ←/→ = steer; W, ↑ or Shift = boost. Gamepad: A = anchor, left stick = steer, X or right trigger = boost.
+* **The saucer is drawn larger than it is.** In the Transit view the ship is drawn at no less than 3% of the viewport height (about 32 px at 1080p), whatever the zoom; physics uses `SHIP_RADIUS_SU` unchanged. A thin ring at the true collision radius appears when the ship is within three radii of anything that can hurt it, so near misses read honestly. (Visual reviewer's finding.)

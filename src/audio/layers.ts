@@ -1,5 +1,5 @@
 /**
- * Continuous sounds: tether hum, speed bed, heat sizzle. Their nodes are made once and only
+ * Continuous sounds: tether hum, speed bed, flow rush, heat sizzle. Their nodes are made once and only
  * their parameters move. The heartbeat and the hungry stomach are timed here and played as effects.
  */
 import type { AudioParams } from '@/contracts/view';
@@ -35,6 +35,8 @@ const TUNING = {
     wobbleFrom: 0.55,
   },
   bed: { level: 0.34, lowHz: 180, highHz: 1500, airLevel: 0.05, airHz: 5200 },
+  /** A soft, high rush that comes up while in flow. */
+  flow: { level: 0.4, hz: 1900, q: 1.1, slew: 0.35 },
   sizzle: { level: 0.5, hissLevel: 0.05, from: 0.25 },
   heart: { from: 0.45, slowSeconds: 1.05, fastSeconds: 0.48 },
   hunger: { from: 0.8, gapSeconds: 11, starvingGapSeconds: 6 },
@@ -82,6 +84,7 @@ export class Layers {
   private readonly bedGain: Follow;
   private readonly bedPitch: Follow;
   private readonly airGain: Follow;
+  private readonly flowGain: Follow;
   private readonly sizzleGain: Follow;
   private readonly hissGain: Follow;
   private bestPreview = 0;
@@ -149,6 +152,10 @@ export class Layers {
     pink.connect(bed);
     pink.connect(filter('highpass', TUNING.bed.airHz, FLAT_Q, airGain));
 
+    const flowGain = gain(0, bus.dry);
+    flowGain.connect(gain(h.verb, bus.verb));
+    pink.connect(filter('bandpass', TUNING.flow.hz, TUNING.flow.q, flowGain));
+
     const sizzleGain = gain(0, bus.dry);
     synth.noiseLoop('crackle').connect(filter('bandpass', 3400, 0.8, sizzleGain));
     const hissGain = gain(0, bus.dry);
@@ -162,6 +169,7 @@ export class Layers {
     this.bedGain = new Follow(bedGain.gain, TUNING.slowSlew);
     this.bedPitch = new Follow(bed.frequency, TUNING.slowSlew);
     this.airGain = new Follow(airGain.gain, TUNING.slowSlew);
+    this.flowGain = new Follow(flowGain.gain, TUNING.flow.slew);
     this.sizzleGain = new Follow(sizzleGain.gain, TUNING.slowSlew);
     this.hissGain = new Follow(hissGain.gain, TUNING.slowSlew);
   }
@@ -194,6 +202,7 @@ export class Layers {
     this.bedGain.to(b.level * speed * speed, now);
     this.bedPitch.to(b.lowHz * (b.highHz / b.lowHz) ** speed, now);
     this.airGain.to(b.airLevel * smoothstep(1, 3.2, flying ? p.w : 0), now);
+    this.flowGain.to(TUNING.flow.level * (flying ? clamp(p.flow ?? 0, 0, 1) : 0), now);
     const heat = flying ? smoothstep(TUNING.sizzle.from, 1, p.heat) : 0;
     this.sizzleGain.to(TUNING.sizzle.level * heat, now);
     this.hissGain.to(TUNING.sizzle.hissLevel * heat, now);

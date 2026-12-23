@@ -50,8 +50,8 @@ Map rules: three candidates per layer with distinct archetypes; in layers 1–4 
 
 | Thing | Collision radius | Anchor ring | Anchor minimum | Notes |
 |---|---|---|---|---|
-| Rocky planet, moon | 2–4 (moons 1–1.8) | max(16, 4.5 × radius) | radius + 2.5 | |
-| Gas or ice giant | 4.5–10 | 4.5 × radius | radius + 2.5 | scoop band from radius + 1.5 to radius + 6 |
+| Rocky planet, moon | 2–4 (moons 1–1.8) | planets max(28, 4.5 × radius); moons 16 | radius + 2.5 | wide rings forgive late releases (07 §5) |
+| Gas or ice giant | 4.5–10 | max(28, 4.5 × radius) | radius + 2.5 | scoop band from radius + 1.5 to radius + 6 |
 | Red dwarf | 9–14 | 2.2 × radius | 1.25 × radius | heat zone to 2 × radius |
 | Sun-like, blue dwarf | 14–26 | 2.2 × radius | 1.25 × radius | heat zone to 2.2 × radius |
 | Giant, supergiant | 70–180 | 1.5 × radius | 1.12 × radius | heat zone to 1.6 × radius; wind field |
