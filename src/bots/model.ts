@@ -397,7 +397,8 @@ export class FlightModel {
           if (d > r) s.sweepBody = -1;
           else if (r - d < free * speed) free = (r - d) / speed;
         }
-        if (r > 0 && (record || armed)) {
+        // Like the sim, a body whose sweep is used up does not block the grab of another one.
+        if (r > 0 && (record || armed) && !this.isUsedUp(s, i)) {
           if (d > r) {
             if (d - r < free * speed) free = (d - r) / speed;
           } else {
@@ -416,8 +417,6 @@ export class FlightModel {
           else if (d - dockRadius < free * speed) free = (d - dockRadius) / speed;
         }
       }
-      // The sim picks the body first and only then finds that its sweep is used up.
-      if (body >= 0 && this.isUsedUp(s, body)) body = -1;
       if (body >= 0) {
         // The first moment at which a grab works must not be jumped over.
         if (next < s.ready) free = Math.min(free, s.ready - next);
@@ -1132,7 +1131,8 @@ export class FlightModel {
     const best = clamp(plain + this.bodyRapidity(this.holdBody, tick), minW, maxW);
     const w = clamp(this.exitAt(angle, plain), minW, maxW);
     const keep = this.keptShare(w - wIn, best - wIn);
-    const free = this.exitAt(angle, this.clampWRel(plain + keep * wound));
+    // At most the spin itself: something may have braked the ship to less than what it wound up.
+    const free = this.exitAt(angle, Math.min(h[o + 4]!, plain + keep * wound));
     out.tick = tick + 1;
     out.x = h[o]!;
     out.y = h[o + 1]!;
