@@ -136,7 +136,7 @@ export const UI = {
     risk: 'Risk',
     loot: 'Good for',
     legLength: '{n} light-years away',
-    lifeline: 'Blorp smells food here',
+    lifeline: 'Moxa strongly suggests this one',
     choose: 'Set course',
     lane: 'Choose your entry lane',
     port: 'Port',
@@ -295,69 +295,56 @@ export interface PerkText extends NamedText {
   id: PerkId;
 }
 
-/** One-off perks. The rules behind each id belong to src/sim/run/perks.ts. */
+/** One-off perks. Ids and effects follow 07-economy-and-difficulty §4. */
 export const PERKS: readonly PerkText[] = [
   {
-    id: 'rubberBumpers',
-    name: 'Rubber Bumpers',
+    id: 'secondBreakfast',
+    name: 'Second Breakfast',
+    description: 'Two rations now, and a little more room for snacks.',
+  },
+  {
+    id: 'bumperCar',
+    name: 'Bumper Car',
     description: 'The first crash in each system costs no hull.',
   },
-  { id: 'spareCanister', name: 'Spare Canister', description: 'Carry one more boost charge.' },
-  { id: 'encore', name: 'Encore', description: 'A perfect sling gives back a little fuel.' },
   {
-    id: 'chefsKiss',
-    name: 'Chef’s Kiss',
-    description: 'A perfect sling cools the ship right down.',
+    id: 'magnetBoots',
+    name: 'Magnet Boots',
+    description: 'Collect things from much farther away.',
+  },
+  { id: 'coldFusion', name: 'Cold Fusion', description: 'Steering burns less fuel.' },
+  { id: 'heatSink', name: 'Kitchen Sink', description: 'Heat builds up more slowly.' },
+  {
+    id: 'oneMoreLine',
+    name: 'Spare Canister',
+    description: 'Carry one more boost charge. The first one is included.',
   },
   {
-    id: 'ringMaster',
-    name: 'Ringmaster',
-    description: 'Fly through every approach ring to earn a boost charge.',
+    id: 'scanner',
+    name: 'Nosy Scanner',
+    description: 'Always see the whole system first and choose where to enter.',
   },
   {
-    id: 'loyaltyCard',
-    name: 'Loyalty Card',
-    description: 'Everything at snack kiosks costs less.',
+    id: 'leftovers',
+    name: 'Leftovers',
+    description: 'Once per run, an empty cupboard turns out to hold one more ration.',
   },
+  { id: 'tipJar', name: 'Tip Jar', description: 'Leave a system undamaged to earn extra scrap.' },
+  { id: 'gourmet', name: 'Gourmet', description: 'Snacks you pick up go further.' },
   {
-    id: 'doggyBag',
-    name: 'Doggy Bag',
-    description: 'Leaving a system undamaged saves a small snack for later.',
+    id: 'tailwind',
+    name: 'Tailwind',
+    description: 'Gain a touch of speed every time you enter a system.',
   },
-  { id: 'magpie', name: 'Magpie', description: 'Scrap pickups are worth more.' },
-  {
-    id: 'darkAppetite',
-    name: 'Dark Appetite',
-    description: 'Black holes and neutron stars yield extra exotic matter.',
-  },
-  {
-    id: 'windSurfer',
-    name: 'Wind Surfer',
-    description: 'Stellar winds and shock waves push you harder.',
-  },
-  {
-    id: 'steadyHands',
-    name: 'Steady Hands',
-    description: 'Pulsar beams no longer scramble your controls.',
-  },
-  {
-    id: 'closeShave',
-    name: 'Close Shave',
-    description: 'Diving past rogue planets gives more speed.',
-  },
-  {
-    id: 'packedLunch',
-    name: 'Packed Lunch',
-    description: 'Once per run, running out of snacks reveals a hidden sandwich.',
-  },
-  { id: 'towMembership', name: 'Tow Club Member', description: 'Tows cost fewer snacks.' },
+  { id: 'haggler', name: 'Haggler', description: 'Upgrades cost less.' },
 ];
 
 /** Supply cards (`UpgradeCard.kind === 'supply'`). */
-export const SUPPLIES: Record<'repair' | 'refuel' | 'rations', NamedText> = {
+export const SUPPLIES: Record<'repair' | 'refuel' | 'rations' | 'tip', NamedText> = {
   repair: { name: 'Patch Kit', description: 'Restores hull. Mostly tape.' },
   refuel: { name: 'Fill Her Up', description: 'Tops up the fuel tank.' },
   rations: { name: 'Takeaway Box', description: 'Adds snacks. Do not ask what is in it.' },
+  tip: { name: 'Pity Tip', description: 'A little free scrap, because you looked sad.' },
 };
 
 export const DIFFICULTIES: Record<Difficulty, NamedText> = {

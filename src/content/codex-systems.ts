@@ -20,7 +20,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'A gentle system with well-spaced planets to swing around. A good place to practise releasing along the planet’s motion.',
+      'The star sits still, so it only turns you. The planets give the speed. Gas giants top up your fuel.',
     licence: 'Planets here orbit far faster than real ones, so that their motion matters to you.',
   },
   redDwarf: {
@@ -42,7 +42,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'Tight, fast orbits mean quick slings in a small space. When the star flashes a warning, get out of that slice of sky.',
+      'Small, fast planets packed close: chain quick swings for scrap and snacks. When a flare warning shows, leave that slice of sky.',
     licence: 'Real flares spread out over minutes to hours. Ours are neat arcs you can dodge.',
   },
   hotJupiter: {
@@ -64,7 +64,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'The giant moves fast, so slinging around it pays very well. It also sits next to the star, so watch your heat.',
+      'One swing around the giant is worth several ordinary ones, and it is full of fuel. It also sits in the star’s heat.',
     licence: null,
   },
   brownDwarf: {
@@ -82,7 +82,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'Dim and quiet, with little heat to worry about. Few big gains, but a calm place to collect supplies.',
+      'A rest stop. Little speed to gain and almost no danger, with snacks to pick up from its icy moons.',
     licence: 'We brightened it. To human eyes a real one would be a dull, dark ember.',
   },
   binary: {
@@ -104,7 +104,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'The stars themselves are moving, so you can sling around them. Pass from one to the other for a double gain.',
+      'These stars move, so swinging around one gives real speed. A figure of eight through the middle is the expert route.',
     licence: 'Real pairs circle each other in hours to centuries, never seconds.',
   },
   triple: {
@@ -122,7 +122,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'Three moving anchors and a sky full of options. Plan the last sling first, because it decides where you leave.',
+      'Two arenas in one. Work the close pair, then make the long hop to the third star and its planets.',
     licence: 'The outer star sits much closer to the pair than is usual in reality.',
   },
   redGiant: {
@@ -144,7 +144,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'The wind pushes you outward and the star may swell and shrink. Time your close pass for when it is small.',
+      'Not much speed here, but it is generous with fuel and snacks. If the star pulses, move with its rhythm.',
     licence: 'Real pulsations take months or years. Here they take seconds.',
   },
   blueGiant: {
@@ -162,7 +162,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'Strong wind and strong heat. Ride the wind outward for speed, and shelter by swinging wide.',
+      'Its light refills boost charges and exotic matter drifts in its wind, but everything near it cooks the hull. Quick in, quick out.',
     licence: null,
   },
   whiteDwarf: {
@@ -184,7 +184,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'A tiny target that lets you anchor very close in, where boosts count for more. The debris around it is good scrap.',
+      'A tiny centre you can swing around very tightly. The belt of rubble is good for scrap and bad for sloppy flying.',
     licence: null,
   },
   protoDisk: {
@@ -201,8 +201,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
         note: 'Two young giant planets have been photographed inside the gap in its disk, about 370 light-years away.',
       },
     ],
-    howItPlays:
-      'The disk drags on you and slows you down, but it is rich in things to scoop. Cross it quickly or use the gaps.',
+    howItPlays: 'The disk slows you down but fills your tank. The clear gaps are the racing lines.',
     licence: 'Real disks are thinner than air. Ours is thick enough to feel.',
   },
   supernovaRemnant: {
@@ -224,7 +223,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'The shell is a moving wall. Hit it badly and it burns. Let it catch you from behind and it gives you a shove.',
+      'Time your crossing. Ride the shell outward for a kick, or meet it head-on and lose speed. The fragments are worth collecting.',
     licence: 'A real shell takes centuries to cross the distance ours covers in seconds.',
   },
   pulsar: {
@@ -240,9 +239,13 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
         name: 'PSR J1748−2446ad',
         note: 'The fastest-spinning pulsar known, turning about 716 times every second.',
       },
+      {
+        name: 'SGR J1745−2900',
+        note: 'A magnetar, a neutron star with an extreme magnetic field, only about a third of a light-year from Sagittarius A*.',
+      },
     ],
     howItPlays:
-      'Cross behind a beam, never in front of it. Tether close in, turning the same way as the star spins, to gain speed.',
+      'The beams are a turning gate: get hit and you are stunned and dropped. Swing the same way the star spins for free speed.',
     licence:
       'The beams are slowed down and laid flat in your plane so you can see them coming. Real spin cannot tow a ship like this.',
   },
@@ -261,7 +264,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'Skim close, turning with its spin, for a huge gain. Too close and your tether spirals inward. The horizon ends the run.',
+      'The closer you swing, turning with its spin, the more you gain and the faster your anchor line shrinks. Let go in time.',
     licence:
       'A spinning black hole really does drag space around with it, but using that as a tow rope is our idea.',
   },
@@ -280,7 +283,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'Enter the jet for a strong push outward, and leave before the heat gets you. The disk is rich in exotic matter.',
+      'The dense one both moves and spins, so gains stack up. The jets are an express lane, if your hull can take the heat.',
     licence:
       'Real jets shoot out above and below the disk. Ours lie flat in your plane so you can ride them.',
   },
@@ -299,14 +302,14 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'The strongest slings in the game. Two fast anchors, two horizons, and ripples that nudge you off your line.',
+      'The biggest gains in the game and the least room for error: two moving horizons, and ripples that nudge your path.',
     licence:
       'Real gravitational waves are invisible and would stretch a ship by a tiny amount. We made them glow and push.',
   },
   cluster: {
     title: 'Star Cluster',
     tagline: 'Rush hour, with more fusion.',
-    body: 'Some stars live in crowds. A globular cluster is a ball of hundreds of thousands to millions of stars, mostly more than ten billion years old and bound together by their own gravity. In the crowded centre, stars are many times closer together than they are near the Sun. From a planet there, the night sky would never be truly dark. Close passes between stars are common enough to swap partners and fling stars out.',
+    body: 'Some stars live in crowds. Young open clusters are loose and drift apart in time. A globular cluster is a ball of hundreds of thousands to millions of stars, mostly more than ten billion years old and bound together by their own gravity. In the crowded centre, stars are many times closer together than they are near the Sun. From a planet there, the night sky would never be truly dark. Close passes between stars are common enough to swap partners and fling stars out.',
     realExamples: [
       {
         name: 'Omega Centauri',
@@ -316,9 +319,13 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
         name: '47 Tucanae',
         note: 'Hundreds of thousands of stars in a ball about 120 light-years across.',
       },
+      {
+        name: 'Pleiades',
+        note: 'A young open cluster about 440 light-years away, visible from Earth without a telescope.',
+      },
     ],
     howItPlays:
-      'Stars everywhere, all of them anchors. Chain short slings and keep moving, because heat comes from every side.',
+      'Pinball. Many small gains and free turns, with heat on every side and plenty of light to refill your boost.',
     licence:
       'Ours is packed far too tightly. Even in a real cluster core, stars are far apart compared with their size.',
   },
@@ -337,7 +344,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'Stay inside the docking ring for a moment and the kiosk’s clamp matches your speed. Then shop.',
+      'Anchor to the kiosk, or stay in its docking ring, until the clamp locks on. Then shop. There is no speed to gain here.',
     licence: 'The kiosk is made up. The comet is not.',
   },
   sgrA: {
@@ -355,7 +362,7 @@ export const SYSTEM_CODEX: Record<ArchetypeId, Body> = {
       },
     ],
     howItPlays:
-      'You arrive faster than any docking computer would like. Swing against the black hole’s spin to shed speed, then hold steady beside the diner.',
+      'Swing against the black hole’s spin to brake, use the stars to correct your path, then anchor to the diner. Miss, and you loop round again.',
     licence: 'The real neighbourhood is much more spread out, and has no known parking.',
   },
 };

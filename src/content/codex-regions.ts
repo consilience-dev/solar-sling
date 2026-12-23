@@ -19,7 +19,7 @@ export const REGION_CODEX: Record<RegionId, Body> = {
         note: 'A young star cluster about 440 light-years away, easy to see without a telescope.',
       },
     ],
-    howItPlays: 'Quiet systems and forgiving routes. Build speed early, while mistakes are cheap.',
+    howItPlays: 'Calm, familiar systems. Build speed early, while mistakes are cheap.',
     licence: null,
   },
   sagittariusArm: {
@@ -37,7 +37,7 @@ export const REGION_CODEX: Record<RegionId, Body> = {
       },
     ],
     howItPlays:
-      'More young, hot stars and planet nurseries. Dust clouds between systems start to matter.',
+      'Your first hot giants, planet nurseries and remnants. Dust between systems starts to matter.',
     licence: 'Real nebulae are so thin that you would hardly notice being inside one.',
   },
   scutumArm: {
@@ -54,8 +54,7 @@ export const REGION_CODEX: Record<RegionId, Body> = {
         note: 'A hidden young cluster with at least a dozen red supergiants, a very rare kind of star.',
       },
     ],
-    howItPlays:
-      'Giants, remnants and richer loot. This is where falling behind par begins to hurt.',
+    howItPlays: 'Hazards arrive in earnest, and falling behind par begins to hurt.',
     licence: null,
   },
   normaArm: {
@@ -72,7 +71,8 @@ export const REGION_CODEX: Record<RegionId, Body> = {
         note: 'Its matching partner, moving away on the other side at a very similar speed.',
       },
     ],
-    howItPlays: 'Compact stars turn up more often. Expect strong gains with sharp edges.',
+    howItPlays:
+      'Pulsars, black holes and other compact objects become common. Expect strong gains with sharp edges.',
     licence: null,
   },
   bulge: {
@@ -89,8 +89,7 @@ export const REGION_CODEX: Record<RegionId, Body> = {
         note: 'A dense cluster with stars of very different ages, possibly a leftover building block of the bulge.',
       },
     ],
-    howItPlays:
-      'Clusters, old giants and dead stars. Systems come thick and fast, and so do hazards.',
+    howItPlays: 'Red giants, clusters and dead stars. Crowded, fast and rarely gentle.',
     licence: null,
   },
   cmz: {
@@ -112,7 +111,7 @@ export const REGION_CODEX: Record<RegionId, Body> = {
       },
     ],
     howItPlays:
-      'Dark clouds slow you down and dust heats you up. Thread the clear lanes and keep some fuel in hand.',
+      'Extreme systems only: fierce giants, packed clusters and collapsed stars. Keep some fuel in hand.',
     licence: null,
   },
   nuclearCluster: {
