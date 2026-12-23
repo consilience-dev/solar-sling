@@ -138,7 +138,7 @@ function visit(s: UiStore, { layer, w, snacks, heading, perks = [] }: MapState) 
   const flown = (nodeId: number, k: number) => ({
     ...step!,
     nodeId,
-    medal: ([1, 3] as const)[k % 2]!,
+    medal: ((k * 2 + 1) % 4) as 0 | 1 | 2 | 3,
   });
   const next: RunState = {
     ...run,

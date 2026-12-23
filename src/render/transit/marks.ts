@@ -1,17 +1,22 @@
 import { Color, Group, type IUniform, Vector3 } from 'three';
 import type { ReleasePreview, ResourceKind, TransitState } from '@/contracts';
+import { SHIP_RADIUS_SU } from '@/contracts';
 import { clamp, lerp, smoothstep } from '@/core/dmath';
 import { GAME_COLORS } from '../core/palettes';
+import type { Point } from './interpolate';
 import { eccentricAnomaly } from './kepler';
 import type { OverlayUniforms } from './overlay/batch';
 import { createDigitTexture } from './overlay/digits';
 import { Glyph, GlyphBatch } from './overlay/glyphs';
 import { OrbitBatch } from './overlay/orbits';
 import { RingBatch, RingKind } from './overlay/rings';
+import type { SpinPower } from './power';
 import type { StageFrame } from './stage';
 import { releaseGrade, type SwingWindow, swingWindow } from './swing';
 
 const TAU = 2 * Math.PI;
+/** Golden angle: spreads any number of streaks evenly without a pattern. */
+const SPREAD = 2.399963;
 
 const TUNING = {
   /** Orbit lines pass behind this many bodies. */
@@ -47,7 +52,23 @@ const TUNING = {
   },
   core: { idle: 0.16, near: 0.5 },
   scoop: { idle: 0.5, active: 1 },
-  tether: { width: 22, shipGap: 0.95 },
+  tether: { width: 22, shipGap: 0.95, spinTension: 1.6, spinGain: 1.1 },
+  trail: { width: 26, gain: 2.2, alpha: 1, warm: 0.8 },
+  swirl: { count: 30, from: 0.5, to: 4, length: [0.35, 1.5], width: 5, alpha: 0.95 },
+  /** At this spin the numbers leave the whirling ship and hold still beside the circle. */
+  readout: { from: 0.12, to: 0.4, side: 150, windUp: 0.68, drop: 0.95, dial: 7 },
+  combo: { max: 8, arc: 2.15, arcHalf: 0.8, arcWidth: 3 },
+  medals: {
+    fromTop: 168,
+    half: 150,
+    height: 5,
+    room: 1.12,
+    tick: 9,
+    colors: { bronze: '#e08a4a', silver: '#d3dcf0', gold: '#ffd447' },
+    pending: 0.42,
+  },
+  /** True collision circle, shown within this many drawn ship radii of a surface. */
+  hull: { reach: 3, width: 1.4, alpha: 0.9 },
   arrow: { length: 118, half: 13, start: 1.9, number: 34, numberGap: 32 },
   best: { size: 9, width: 6 },
   heat: { gap: 14, width: 4, warnAt: 0.6 },
@@ -71,6 +92,14 @@ const ICON: Record<ResourceKind, Glyph> = {
 const CHART = new Color(TUNING.chart);
 const GATE = new Color(TUNING.gate);
 const NEUTRAL = new Color(TUNING.neutral);
+const MEDALS = {
+  bronze: new Color(TUNING.medals.colors.bronze),
+  silver: new Color(TUNING.medals.colors.silver),
+  gold: new Color(TUNING.medals.colors.gold),
+};
+const MEDAL_ORDER = ['bronze', 'silver', 'gold'] as const;
+
+const spot: Point = { x: 0, y: 0 };
 
 /** Red through pale to green for a grade of -1..1. Quick to leave the middle, so the sign is obvious. */
 export function gradeColor(grade: number, out: Color): Color {
@@ -131,6 +160,7 @@ export class TransitMarks {
   draw(
     f: StageFrame,
     s: TransitState,
+    power: SpinPower,
     time: number,
     preview: ReleasePreview | null,
     path: Float32Array,
@@ -144,8 +174,12 @@ export class TransitMarks {
     this.drawLanes(f);
     const grade = f.tethered && preview ? releaseGrade(preview, s.tWIn) : 0;
     this.drawPath(f, path, pathCount, f.tethered ? grade : null);
-    if (f.tethered) this.drawTether(f, s, preview, grade);
+    this.drawSpin(f, power);
+    if (f.tethered) this.drawTether(f, s, power, preview, grade);
     this.drawLocator(f);
+    this.drawHull(f, s);
+    this.drawCombo(f, power);
+    this.drawMedals(f, power);
   }
 
   /** Two white brackets beside the ship, so the eye finds it on any sky and in any crowd of marks. */
@@ -163,6 +197,140 @@ export class TransitMarks {
         glow: 0.4,
       });
     }
+  }
+
+  /** The spiral the ship leaves around the body, and streaks that whirl with it. Both grow with the spin. */
+  private drawSpin(f: StageFrame, p: SpinPower): void {
+    const at = f.bodies[p.body];
+    if (p.glow <= 0 || !at || p.sweep <= 0) return;
+    const { trail: T, swirl: W } = TUNING;
+    const heat = p.level * p.glow;
+    const color = this.color.copy(GAME_COLORS.anchor).lerp(MEDALS.gold, T.warm * p.level);
+    this.rings.trail(
+      at.x,
+      at.y,
+      p.radius,
+      p.radius * Math.exp(p.shrink * p.sweep),
+      p.angle,
+      -p.dir * p.sweep,
+      {
+        color,
+        alpha: T.alpha * p.glow * (0.35 + 0.65 * p.level),
+        gain: 1 + T.gain * p.level,
+        width: this.width(T.width * (0.4 + 0.6 * p.level), f),
+      },
+    );
+    if (heat < 0.02) return;
+    for (let i = 0; i < W.count; i++) {
+      const u = (i + 0.5) / W.count;
+      // Inner streaks turn faster, like water going down a drain.
+      const share = lerp(W.from, W.to, u);
+      const angle = i * SPREAD + p.turned * (1.35 - 0.7 * u);
+      const r = Math.max(p.radius * share, at.radius * 1.15);
+      const length = lerp(W.length[0]!, W.length[1]!, ((i * 0.618) % 1) * p.level);
+      this.rings.trail(at.x, at.y, r, r, angle, -p.dir * length, {
+        color,
+        alpha: W.alpha * heat * (1 - 0.6 * u),
+        width: this.width(W.width, f),
+      });
+    }
+  }
+
+  /** The saucer is drawn larger than it is, so close to a surface its true edge appears. */
+  private drawHull(f: StageFrame, s: TransitState): void {
+    const T = TUNING.hull;
+    if (f.shipRadius <= SHIP_RADIUS_SU) return;
+    let gap = Number.POSITIVE_INFINITY;
+    for (const body of f.spec.bodies) {
+      gap = Math.min(gap, f.distanceTo(body.id) - f.bodies[body.id]!.radius);
+    }
+    const shown = 1 - smoothstep(0.7, 1, gap / (T.reach * f.shipRadius));
+    if (shown <= 0 || s.outcome) return;
+    this.glyphs.glyph(
+      Glyph.Hoop,
+      f.ship.x,
+      f.ship.y,
+      SHIP_RADIUS_SU,
+      SHIP_RADIUS_SU,
+      0,
+      GAME_COLORS.hazard,
+      T.alpha * shown,
+      this.width(T.width, f),
+    );
+  }
+
+  /** A running pickup chain: an arc behind the ship that shrinks with the time left. Effects show the count. */
+  private drawCombo(f: StageFrame, p: SpinPower): void {
+    if (p.combo < 1 || p.comboLeft <= 0) return;
+    const T = TUNING.combo;
+    const { ship } = f;
+    const color = this.color.copy(NEUTRAL).lerp(MEDALS.gold, Math.min(1, p.combo / T.max));
+    const back = Math.atan2(-f.heading.y, -f.heading.x);
+    const r = f.shipRadius * T.arc;
+    const half = T.arcHalf * p.comboLeft;
+    this.rings.ring(RingKind.Line, ship.x, ship.y, r, r, {
+      color,
+      alpha: 1,
+      gain: 1.3,
+      width: this.width(T.arcWidth, f),
+      start: back - half,
+      sweep: 2 * half,
+      glow: 0.5,
+    });
+  }
+
+  /** Speed earned here against the three medals, with what a release right now would add. */
+  private drawMedals(f: StageFrame, p: SpinPower): void {
+    const { goals } = p;
+    if (!goals) return;
+    const T = TUNING.medals;
+    const { view } = f;
+    const half = Math.min(f.px(T.half), view.halfWidth * 0.6);
+    const x = view.x;
+    const y = view.y + view.halfHeight - f.px(T.fromTop);
+    const full = goals.gold * T.room;
+    const share = (dw: number) => clamp(dw / full, 0, 1);
+    const next = MEDAL_ORDER.findLast((m) => p.dwEarned >= goals[m]);
+    const height = f.px(T.height);
+    const ahead = share(p.dwEarned + p.pending);
+    const color = next ? MEDALS[next] : NEUTRAL;
+    this.glyphs.glyph(Glyph.Gauge, x, y, half, height, 0, GAME_COLORS.gain, 1, ahead, 0, T.pending);
+    this.glyphs.glyph(Glyph.Gauge, x, y, half, height, 0, color, 1, share(p.dwEarned));
+    for (const m of MEDAL_ORDER) {
+      const won = p.dwEarned >= goals[m];
+      const soon = !won && p.dwEarned + p.pending >= goals[m];
+      const size = f.px(T.tick * (won ? 1.25 : soon ? 1.1 : 0.9));
+      this.glyphs.glyph(
+        Glyph.Diamond,
+        x + half * (2 * share(goals[m]) - 1),
+        y,
+        size,
+        size,
+        0,
+        MEDALS[m],
+        won || soon ? 1 : 0.6,
+        0,
+        won ? 0.8 : 0,
+        won ? 1.5 : 1,
+      );
+    }
+  }
+
+  /**
+   * Where a number belongs: at (x, y) by the ship on a gentle swing, and still beside the circle on a
+   * fast one, where nobody could read it on the move.
+   */
+  private readout(f: StageFrame, p: SpinPower, x: number, y: number, out: Point) {
+    const T = TUNING.readout;
+    const at = f.tethered ? f.bodies[p.body] : undefined;
+    const still = at ? smoothstep(T.from, T.to, p.level) : 0;
+    out.x = at ? lerp(x, at.x + (p.radius + f.px(T.side)), still) : x;
+    out.y = at ? lerp(y, at.y, still) : y;
+    // Kept inside the picture: on a phone the arrow can point off the edge.
+    const roomX = f.view.halfWidth - f.px(TUNING.arrow.number * 1.6);
+    const roomY = f.view.halfHeight - f.px(TUNING.arrow.number * 2);
+    out.x = clamp(out.x, f.view.x - roomX, f.view.x + roomX);
+    out.y = clamp(out.y, f.view.y - roomY, f.view.y + roomY);
   }
 
   private width(px: number, f: StageFrame): number {
@@ -417,6 +585,7 @@ export class TransitMarks {
   private drawTether(
     f: StageFrame,
     s: TransitState,
+    power: SpinPower,
     preview: ReleasePreview | null,
     grade: number,
   ): void {
@@ -429,18 +598,24 @@ export class TransitMarks {
     const from = TUNING.tether.shipGap * f.shipRadius;
     const to = Math.max(d - at.radius * 0.96, from + 0.1);
     const mid = (from + to) / 2 / d;
-    const tension = clamp(0.35 + 0.65 * Math.abs(grade), 0, 1);
+    const { level } = power;
+    const tension = Math.max(
+      clamp(0.35 + 0.65 * Math.abs(grade), 0, 1),
+      TUNING.tether.spinTension * level,
+    );
     const tint = gradeColor(grade, this.color).lerp(GAME_COLORS.anchor, 1 - Math.abs(grade));
     this.glyphs.glyph(
       Glyph.Beam,
       ship.x + dx * mid,
       ship.y + dy * mid,
       (to - from) / 2,
-      f.px(TUNING.tether.width),
+      f.px(TUNING.tether.width * (1 + 0.6 * level)),
       Math.atan2(dy, dx),
       tint,
       1,
       tension,
+      0,
+      1 + TUNING.tether.spinGain * level,
     );
 
     // The circle being flown, with the part that would grade as perfect in green.
@@ -499,20 +674,30 @@ export class TransitMarks {
     this.glyphs.glyph(kind, cx, cy, half, f.px(T.half), turn, color, 1, 0, 0.35, 1.25);
     const reach = start + 2 * half + f.px(T.numberGap);
     const text = formatGain(preview.dw);
-    // Kept inside the picture: on a phone the arrow can point off the edge.
-    const { view } = f;
-    const roomX = view.halfWidth - f.px(T.number * 1.6);
-    const roomY = view.halfHeight - f.px(T.number);
     const x = ship.x + heading.x * (reach + f.px(24) * Math.abs(heading.x));
-    const y = ship.y + heading.y * reach;
-    this.glyphs.text(
-      text,
-      clamp(x, view.x - roomX, view.x + roomX),
-      clamp(y, view.y - roomY, view.y + roomY),
-      f.px(T.number),
+    this.readout(f, power, x, ship.y + heading.y * reach, spot);
+    this.glyphs.text(text, spot.x, spot.y, f.px(T.number), color, 1);
+    this.drawWindUp(f, power, spot.x, spot.y);
+  }
+
+  /** The speed wound up by reeling in, under the release gain. A turning dial tells the two apart. */
+  private drawWindUp(f: StageFrame, p: SpinPower, x: number, yTop: number): void {
+    const text = formatGain(p.windUp);
+    if (Number(text) === 0) return;
+    const { number } = TUNING.arrow;
+    const T = TUNING.readout;
+    const y = yTop - f.px(number * T.drop);
+    const dial = f.px(T.dial);
+    const color = this.color.copy(MEDALS.gold);
+    this.rings.ring(RingKind.Line, x - f.px(number * 1.25), y, dial, dial, {
       color,
-      1,
-    );
+      alpha: 1,
+      width: this.width(2.4, f),
+      start: p.angle,
+      sweep: 0.75 * TAU,
+      glow: 0.3,
+    });
+    this.glyphs.text(text, x + f.px(T.dial), y, f.px(number * T.windUp), color, 1);
   }
 
   dispose(): void {
