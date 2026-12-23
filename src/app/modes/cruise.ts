@@ -26,6 +26,11 @@ export class CruiseMode implements Mode {
     return this.curr;
   }
 
+  /** True while the picture of this stage is not there yet. */
+  get isLoading(): boolean {
+    return this.curr !== null && this.stage.isLoading;
+  }
+
   enter(): void {
     const { deps, session } = this.game;
     const { run, map } = session;

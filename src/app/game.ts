@@ -70,6 +70,18 @@ export class Game implements GameContext {
     return this.cruise.state;
   }
 
+  /** Runs what `dt` real seconds are worth and returns the interpolation factor. Waits for the view first. */
+  advance(dt: number): number {
+    const { loop } = this.deps;
+    return this.isLoading ? 0 : loop.advance(dt, () => this.tick());
+  }
+
+  private get isLoading(): boolean {
+    if (this.modeName === 'cruise') return this.cruise.isLoading;
+    if (this.modeName === 'finale') return this.finale.isLoading;
+    return this.modeName === 'transit' && this.transit.isLoading;
+  }
+
   /** True while the player steers the ship, so the devices belong to the game. */
   get isFlying(): boolean {
     if (!FLYING.has(this.modeName) || this.deps.store.paused.peek()) return false;
