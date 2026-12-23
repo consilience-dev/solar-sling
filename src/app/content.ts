@@ -146,6 +146,7 @@ export function fixtureContent(balance: BalanceConfig, layers?: number): Content
   function system(galaxy: GalaxyMap, nodeId: number): SystemSpec {
     const node = galaxy.nodes[nodeId]!;
     const { layer } = node;
+    const last = galaxy.layers.length - 1;
     return {
       ...stops.get(node)!.spec,
       nodeId,
@@ -154,6 +155,15 @@ export function fixtureContent(balance: BalanceConfig, layers?: number): Content
       region: node.region,
       tier: node.tier,
       exitBearings: galaxy.edges.filter((e) => e.from === nodeId).map((e) => e.bearing),
+      // The same main colour as the end of the flight that led here, and a sky of its own.
+      backdrop: {
+        palette: palette(layer),
+        accent: palette(layer + 1 + (nodeId % 3)),
+        seed: node.seed,
+        nebulaDensity: 0.5,
+        starDensity: layer / last,
+        features: layer === last ? ['coreGlow'] : ['galaxyBand'],
+      },
       dwPar: (galaxy.parW[layer + 1] ?? galaxy.parW[layer]!) - galaxy.parW[layer]!,
     };
   }
@@ -165,7 +175,6 @@ export function fixtureContent(balance: BalanceConfig, layers?: number): Content
     const last = galaxy.layers.length - 1;
     // fxFork has one destination per route bearing, in the same order.
     const template = cruise.fxFork;
-    const palette = (layer: number) => PALETTES[layer % PALETTES.length]!;
     return {
       ...template,
       seed: from.seed,
@@ -194,6 +203,9 @@ export function fixtureContent(balance: BalanceConfig, layers?: number): Content
 
   return { map, system, leg };
 }
+
+/** Main sky colour of a layer. */
+const palette = (layer: number): PaletteId => PALETTES[layer % PALETTES.length]!;
 
 /** Index into a list of `size` for step `layer` of `last`. */
 const scaled = (layer: number, last: number, size: number): number =>

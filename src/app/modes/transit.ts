@@ -43,6 +43,11 @@ export class TransitMode implements Mode {
     return this.curr;
   }
 
+  /** True while the picture of this stage is not there yet. */
+  get isLoading(): boolean {
+    return this.curr !== null && this.stage.isLoading;
+  }
+
   /** True while the player is choosing an entry lane. */
   get isChoosingLane(): boolean {
     return this.curr === null;
@@ -106,7 +111,7 @@ export class TransitMode implements Mode {
     this.stage.draw((events) =>
       deps.views.transit.update(prev, curr, frame, events, preview, this.path, count),
     );
-    const hud = transitHud(session, this.mode, curr, preview);
+    const hud = transitHud(session, this.mode, curr, preview, deps.balance);
     deps.store.hud.value = hud;
     deps.crew.speed(hud.beta);
     deps.audio.setParams({

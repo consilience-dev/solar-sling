@@ -15,23 +15,33 @@ export class Stage {
   readonly events: GameEvent[] = [];
   private outroLeft = -1;
   private viewReady = false;
+  private loading = false;
   private generation = 0;
 
   constructor(private readonly game: GameContext) {}
 
   load(view: Promise<void>): void {
     this.viewReady = false;
+    this.loading = true;
     const generation = ++this.generation;
+    const finish = (isReady: boolean) => {
+      if (generation !== this.generation) return;
+      this.viewReady = isReady;
+      this.loading = false;
+    };
     view.then(
-      () => {
-        if (generation === this.generation) this.viewReady = true;
+      () => finish(true),
+      (error) => {
+        // Without a view the stage still runs, so the game never hangs.
+        finish(false);
+        this.game.deps.onError(error);
       },
-      (error) => this.game.deps.onError(error),
     );
   }
 
-  get isViewReady(): boolean {
-    return this.viewReady;
+  /** True until the view has loaded or failed to. */
+  get isLoading(): boolean {
+    return this.loading;
   }
 
   reset(): void {
