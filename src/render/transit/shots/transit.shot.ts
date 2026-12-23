@@ -14,7 +14,6 @@ import {
   near,
   previewOf,
   type Start,
-  snapshot,
   transitSim,
 } from './flights';
 
@@ -43,7 +42,7 @@ function film(
   flyUntil(s, hold ? HOLD : COAST, (now, preview) => {
     if (ticks++ % pace === 0) {
       const last = frames.at(-1)?.[1] ?? now;
-      frames.push([snapshot(last), snapshot(now)]);
+      frames.push([transitSim.clone(last), transitSim.clone(now)]);
     }
     return frames.length >= LEAD_IN && done(now, preview);
   });
@@ -84,20 +83,17 @@ const shot = (id: string, setup: ShotDef['setup']): ShotDef => ({
   setup,
 });
 
-/** Holds on for `seconds`, so the line reels in and the spin builds up. */
-const held = (seconds: number, pace = 2) => {
-  let ticks = 0;
-  return () => ++ticks > seconds * 120 - LEAD_IN * pace;
-};
+/** Holds on until this share of the line's sweep is used up. The spin is fastest just before 1. */
+const held = (share: number) => (s: TransitState) => s.tSweep > share * s.stats.maxTetherAngle;
 
-const release = (s: TransitState, dw: number): GameEvent => ({
+const release = (s: TransitState, dw: number, lost = false): GameEvent => ({
   type: 'tetherRelease',
   body: s.tBody,
   dw,
   w: s.w,
   bearing: s.bearing,
-  forced: false,
-  quality: 'perfect',
+  forced: lost,
+  quality: lost ? 'bad' : 'perfect',
 });
 
 const shots: ShotDef[] = [
@@ -172,17 +168,30 @@ const shots: ShotDef[] = [
     }),
   ),
   shot('spin', (s) =>
-    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.6, 1.2), true, held(1.8)), {
+    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.6, 1.2), true, held(0.4)), {
       state: { combo: 3, comboTimer: 0.9, dwEarned: 0.16 },
     }),
   ),
   shot('spin-full', (s) =>
-    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(3.2)), {
-      state: { combo: 6, comboTimer: 0.6, dwEarned: 0.32 },
-    }),
+    render(
+      s,
+      fxSunlike,
+      film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(0.92)),
+      {
+        state: { combo: 6, comboTimer: 0.6, dwEarned: 0.32 },
+      },
+    ),
+  ),
+  shot('spin-wound', (s) =>
+    render(
+      s,
+      fxSunlike,
+      film(fxSunlike, near(fxSunlike, 3, 12, -1.9, 0.9, 1.2), true, (now) => now.tRadius < 7.51),
+      { state: { dwEarned: 0.2 } },
+    ),
   ),
   shot('spin-star', (s) =>
-    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 0, 60, -1.9, 0.9, 1.2), true, held(2.4)), {
+    render(s, fxSunlike, film(fxSunlike, near(fxSunlike, 0, 60, -1.9, 0.9, 1.2), true, held(0.3)), {
       state: { dwEarned: 0.05 },
     }),
   ),
@@ -190,7 +199,7 @@ const shots: ShotDef[] = [
     render(
       s,
       fxSunlike,
-      film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(3.2, 6), 6),
+      film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(0.92), 6),
       { state: { combo: 6, comboTimer: 0.6, dwEarned: 0.32 } },
     ),
   ),
@@ -204,5 +213,15 @@ const shots: ShotDef[] = [
       ],
     }),
   ),
+  shot('spin-lost', (s) => {
+    const flight = film(fxSunlike, near(fxSunlike, 3, 30, -1.9, 0.8, 1.2), true, held(0.85));
+    const free = transitSim.clone(flight.at(-1)![1]);
+    for (let i = 0; i < 9; i++) {
+      const from = transitSim.clone(free);
+      for (let k = 0; k < 2; k++) transitSim.step(free, COAST);
+      flight.push([from, transitSim.clone(free)]);
+    }
+    return render(s, fxSunlike, flight, { ago: 8, events: (now) => [release(now, -0.1, true)] });
+  }),
 ];
 export default shots;

@@ -18,7 +18,7 @@ float line(float distPx, float halfWidth) {
 void main() {
   if (vStyle.x > 5.5) {
     // Hot and wide at the ship, thin and faint at the tail.
-    float left = 1.0 - vTrail.x;
+    float left = max(1.0 - vTrail.x, 0.0); // multisampling can step past the end
     float width = max(vStyle.y * left, 0.6);
     float y = abs(vTrail.y);
     float core = 1.0 - smoothstep(0.35 * width - 0.6, 0.35 * width + 0.6, y);
@@ -61,7 +61,7 @@ void main() {
     float lane = across * 4.0;
     float id = floor(lane);
     float flow = 0.5 + 0.5 * sin((angle + vStyle.w * (1.0 + 0.35 * id)) * (3.0 + id) + id * 2.4);
-    float thread = exp(-pow((fract(lane) - 0.5) * 5.0, 2.0)) * smoothstep(0.35, 1.0, flow);
+    float thread = exp(-25.0 * (fract(lane) - 0.5) * (fract(lane) - 0.5)) * smoothstep(0.35, 1.0, flow);
     light = inside * (0.05 + 0.5 * thread);
     solid = 0.75 * max(line(innerPx, halfWidth), line(outerPx, halfWidth));
   } else if (kind == 3) {
