@@ -1,25 +1,66 @@
 import type { RunState } from '../types';
-import { formatPercent, RUNG_NAMES, rungsCrossed } from '../view/ladder';
+import { formatPercent, formatShort, RUNG_NAMES, rungsCrossed } from '../view/ladder';
+import type { KeyNames } from './lessons';
+import { canFill, toggleFullscreen } from './screen';
 
 const STAR = '★';
 
-/** The start card, the stars between two systems, and the end card. */
+const TUNING = {
+  /** A press this soon after a card comes up was still meant for the ship, s. */
+  guard: 0.6,
+};
+
+/** 67.32 s is 1:07.3. */
+export function formatTime(seconds: number): string {
+  const tenths = Math.floor(seconds * 10 + 1e-6);
+  const rest = tenths % 600;
+  return `${Math.floor(tenths / 600)}:${String(Math.floor(rest / 10)).padStart(2, '0')}.${rest % 10}`;
+}
+
+type Cap = keyof KeyNames;
+
+/** The start card, the pause, the stars between two systems, and the two ways a run ends. */
 export class Cards {
   private readonly root = document.createElement('div');
   /** Skips the look around: the ship is already flying when the system comes up. */
   isFlyingStart = false;
+  private age = 0;
 
   constructor(
     mount: HTMLElement,
+    private readonly names: () => KeyNames,
     private readonly onStart: () => void,
+    private readonly onResume: () => void,
   ) {
     this.root.className = 'cards';
     mount.append(this.root);
   }
 
-  /** Presses the button of the card on show, for a controller. */
+  /** Presses the button of the card on show, for the hold key and a controller. */
   press(): void {
-    this.root.querySelector('button')?.click();
+    if (this.age >= TUNING.guard) this.root.querySelector('button')?.click();
+  }
+
+  /** Keeps the names of the keys right when the player changes device. */
+  frame(dt: number): void {
+    this.age += dt;
+    const names = this.names();
+    for (const cap of this.root.querySelectorAll<HTMLElement>('kbd')) {
+      const name = names[cap.dataset.key as Cap];
+      if (cap.textContent !== name) cap.textContent = name;
+    }
+  }
+
+  private show(...nodes: Node[]): void {
+    this.age = 0;
+    this.root.replaceChildren(...nodes);
+    this.frame(0);
+  }
+
+  private cap(key: Cap): HTMLElement {
+    const cap = document.createElement('kbd');
+    cap.dataset.key = key;
+    return cap;
   }
 
   /** Ticks or unticks the box, on whichever card shows it. */
@@ -38,14 +79,19 @@ export class Cards {
     box.checked = this.isFlyingStart;
     box.addEventListener('change', () => {
       this.isFlyingStart = box.checked;
+      // The next press of the hold key is for the ship again.
+      box.blur();
     });
-    const key = document.createElement('kbd');
-    key.textContent = 'F';
-    label.append(box, 'Flying start', key);
+    label.append(box, 'Flying start', this.cap('choose'));
     return label;
   }
 
-  private card(title: string, lines: readonly string[], button: string, extra?: HTMLElement): void {
+  private card(
+    title: string,
+    body: readonly (string | HTMLElement)[],
+    button: string,
+    act: () => void,
+  ): void {
     const veil = document.createElement('div');
     veil.className = 'veil';
     const card = document.createElement('section');
@@ -53,22 +99,39 @@ export class Cards {
     const h1 = document.createElement('h1');
     h1.textContent = title;
     card.append(h1);
-    for (const line of lines) {
+    for (const part of body) {
+      if (typeof part !== 'string') {
+        card.append(part);
+        continue;
+      }
       const p = document.createElement('p');
-      p.textContent = line;
+      p.textContent = part;
       card.append(p);
     }
-    if (extra) card.append(extra);
     const go = document.createElement('button');
     go.type = 'button';
-    go.textContent = button;
+    go.append(button, this.cap('hold'));
     go.addEventListener('click', () => {
       go.disabled = true;
-      this.onStart();
+      act();
     });
-    card.append(go, this.flyingStart());
+    const foot = document.createElement('div');
+    foot.className = 'foot';
+    foot.append(go, this.flyingStart());
+    if (canFill()) {
+      const fill = document.createElement('button');
+      fill.type = 'button';
+      fill.className = 'quiet';
+      fill.textContent = 'Full screen';
+      fill.addEventListener('click', () => {
+        toggleFullscreen();
+        fill.blur();
+      });
+      foot.append(fill);
+    }
+    card.append(foot);
     veil.append(card);
-    this.root.replaceChildren(veil);
+    this.show(veil);
   }
 
   start(): void {
@@ -76,19 +139,16 @@ export class Cards {
       'Get to the Diner at the centre of the galaxy.',
       ['The faster you arrive, the better the table.'],
       'Start',
+      this.onStart,
     );
   }
 
-  end(run: RunState): void {
+  pause(): void {
+    this.card('Paused', [], 'Go on', this.onResume);
+  }
+
+  private rows(rows: ReadonlyArray<readonly [string, string]>): HTMLElement {
     const list = document.createElement('dl');
-    const crossed = rungsCrossed(run.topW);
-    const stars = run.stars.reduce((sum, n) => sum + n, 0);
-    const rows: Array<[string, string]> = [
-      ['Top speed', formatPercent(run.topW)],
-      ['Marks passed', crossed > 0 ? RUNG_NAMES.slice(0, crossed).join('  ') : 'None yet'],
-      ['Stars', `${stars} of ${3 * (run.stars.length + 1)}`],
-      ['Systems crossed', String(run.stars.length)],
-    ];
     for (const [name, value] of rows) {
       const dt = document.createElement('dt');
       const dd = document.createElement('dd');
@@ -96,7 +156,33 @@ export class Cards {
       dd.textContent = value;
       list.append(dt, dd);
     }
-    this.card('The ship broke up.', [], 'Again', list);
+    return list;
+  }
+
+  /** `best`: the shortest winning time of this session before this run, or null. */
+  won(run: RunState, maxHull: number, best: number | null): void {
+    const stars = run.stars.reduce((sum, n) => sum + n, 0);
+    const isBest = best === null || run.seconds < best;
+    const rows = this.rows([
+      ['Your time', formatTime(run.seconds)],
+      ['Best this session', isBest ? 'This one' : formatTime(best)],
+      ['Hull left', `${run.hull} of ${maxHull}`],
+      ['Stars', `${stars} of ${3 * run.stars.length}`],
+    ]);
+    this.card('LIGHT SPEED', [rows], 'Again', this.onStart);
+  }
+
+  lost(run: RunState): void {
+    const crossed = rungsCrossed(run.topW);
+    const stars = run.stars.reduce((sum, n) => sum + n, 0);
+    const next = RUNG_NAMES[crossed];
+    const rows: Array<[string, string]> = [
+      ['Top speed', formatPercent(run.topW)],
+      ['Time', formatTime(run.seconds)],
+      ['Stars', `${stars} of ${3 * (run.stars.length + 1)}`],
+    ];
+    if (next !== undefined) rows.splice(1, 0, [`Short of ${next} by`, formatShort(run.topW)]);
+    this.card('The ship broke up.', [this.rows(rows)], 'Again', this.onStart);
   }
 
   between(stars: number, from: number, to: number, stop: string): void {
@@ -118,17 +204,15 @@ export class Cards {
     next.textContent = `On to ${stop}`;
     box.append(won, strong, next, this.flyingStart());
     veil.append(box);
-    this.root.replaceChildren(veil);
+    this.show(veil);
   }
 
   /** The one line under the whole system before a start. */
-  look(key: string): void {
+  look(): void {
     const box = document.createElement('div');
     box.className = 'look';
-    const cap = document.createElement('kbd');
-    cap.textContent = key;
-    box.append(cap, ' to go');
-    this.root.replaceChildren(box);
+    box.append(this.cap('hold'), ' to go');
+    this.show(box);
   }
 
   hide(): void {

@@ -27,6 +27,15 @@ export function formatPercent(w: number): string {
   return `${percent(w, decimals).toFixed(decimals)}%`;
 }
 
+/** How much was missing to the next rung. Never nothing: it was not reached. */
+export function formatShort(w: number): string {
+  const crossed = rungsCrossed(w);
+  const wanted = RUNG_PERCENT[crossed] ?? 100;
+  const short = wanted - 100 * Math.tanh(w);
+  const digits = short >= 10 ? 0 : Math.max(1, crossed);
+  return `${Math.max(short, 10 ** -digits).toFixed(digits)}%`;
+}
+
 /** "+24%" or "−9%": the change of the readout, in the finer of the two readings' digits. */
 export function formatChange(from: number, to: number): string {
   const decimals = Math.max(rungsCrossed(from), rungsCrossed(to));

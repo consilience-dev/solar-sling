@@ -3,21 +3,25 @@ import { createGuide, type GuideHandle, type Target } from '@/ui/guide';
 import { newRun } from '../sim';
 import type { ProtoSystem, RunState } from '../types';
 import { slingStrength } from '../view/effects';
-import { formatChange, rungsCrossed } from '../view/ladder';
+import { formatChange, RUNGS, rungsCrossed } from '../view/ladder';
 import type { Cue, Meter, Picture } from '../view/picture';
 import type { SlingScene } from '../view/scene';
-import { Cards } from './cards';
+import { Cards, formatTime } from './cards';
 import { Flight } from './flight';
 import { Hud } from './hud';
-import { Input } from './input';
+import { type Command, Input } from './input';
 import { Labels, type Named } from './labels';
 import { type LessonId, lessonDue, makeLessons, type Spot } from './lessons';
+import { Awake, toggleFullscreen } from './screen';
 import type { Sound } from './sound';
+import { PadStatus } from './status';
 
 const TUNING = {
   maxFrame: 0.1,
   /** Seconds the stars are shown between two systems, and the wreck before the end card. */
   between: 2,
+  /** Out of the gate past the last rung, before the card that says so. */
+  won: 0.9,
   wreck: 1.6,
   /** The world stands still for this long after a hit. */
   hitStop: 0.07,
@@ -30,7 +34,7 @@ const TUNING = {
   ghost: 3,
 };
 
-export type Phase = 'start' | 'loading' | 'look' | 'fly' | 'between' | 'wreck' | 'end';
+export type Phase = 'start' | 'loading' | 'look' | 'fly' | 'between' | 'won' | 'wreck' | 'end';
 
 export interface AppParts {
   renderer: GameRenderer;
@@ -57,6 +61,12 @@ export class App {
   private readonly hud: Hud;
   private readonly labels: Labels;
   private readonly cards: Cards;
+  private readonly status: PadStatus;
+  private readonly awake = new Awake();
+  private isPaused = false;
+  /** Finished runs of this session, and the shortest time of those that won. */
+  private runs = 0;
+  private best: number | null = null;
   private readonly given = new Set<LessonId>();
   private isFrozen = false;
   private taught = false;
@@ -83,7 +93,7 @@ export class App {
     this.guide = createGuide({
       mount: o.ui,
       lessons: this.lessons,
-      skipKey: () => (this.input.names.hold === 'Space' ? 'T' : 'Y'),
+      skipKey: () => this.input.names.skip,
       target: (name) => this.target(name as Spot),
       onFreeze: () => {
         this.isFrozen = true;
@@ -95,13 +105,15 @@ export class App {
         o.sound.freeze(false);
       },
     });
-    this.cards = new Cards(o.ui, () => this.begin());
+    this.cards = new Cards(
+      o.ui,
+      () => this.input.names,
+      () => this.begin(),
+      () => this.pause(false),
+    );
+    this.status = new PadStatus(o.ui);
     this.input.onPress = (what, isPad) => this.pressed(what, isPad);
-    this.input.onSkip = () => {
-      if (this.guide.active) this.guide.skip();
-      else if (this.phase !== 'fly') this.cards.toggleFlyingStart();
-    };
-    this.input.onFlyingStart = () => this.cards.toggleFlyingStart();
+    this.input.onCommand = (what) => this.command(what);
     this.flight = this.build();
     this.hud.root.classList.add('off');
     this.cards.start();
@@ -111,16 +123,37 @@ export class App {
   private pressed(what: 'hold' | 'boost' | 'steer', isPad: boolean): boolean {
     this.o.sound.wake();
     const open = this.lessons.find((l) => l.id === this.guide.active);
+    if (this.isPaused || this.phase === 'start' || this.phase === 'end') {
+      if (what === 'hold') this.cards.press();
+      return true;
+    }
     if (open) {
       if (!('key' in open.until)) return false;
-      if (isPad && what === 'hold') this.guide.press();
+      if (isPad && what !== 'steer') this.guide.press();
       return true;
     }
     if (what === 'hold' && this.phase === 'look') this.go();
-    else if (what === 'hold' && isPad && (this.phase === 'start' || this.phase === 'end'))
-      this.cards.press();
     else return this.phase !== 'fly';
     return true;
+  }
+
+  private command(what: Command): void {
+    if (what === 'fill') toggleFullscreen();
+    else if (what === 'pause') this.pause(!this.isPaused);
+    else if (what === 'skip') this.guide.skip();
+    else if (this.isPaused || this.phase !== 'fly') this.cards.toggleFlyingStart();
+  }
+
+  /** Only a flight can be paused: a lesson and the look around stand still by themselves. */
+  private pause(isPaused: boolean): void {
+    if (isPaused === this.isPaused || this.phase !== 'fly' || this.guide.active) return;
+    this.isPaused = isPaused;
+    this.o.sound.freeze(isPaused);
+    if (isPaused) this.cards.pause();
+    else {
+      this.cards.hide();
+      this.o.canvas.focus();
+    }
   }
 
   /** From the look around to the ship. */
@@ -162,6 +195,7 @@ export class App {
   async start(seed: number, system = 0): Promise<void> {
     this.seed = seed;
     this.run = { ...newRun(), system };
+    this.isPaused = false;
     await this.enter();
   }
 
@@ -179,7 +213,7 @@ export class App {
     this.hud.root.classList.remove('off');
     this.phase = 'look';
     if (this.cards.isFlyingStart) this.go();
-    else this.cards.look(this.input.names.hold);
+    else this.cards.look();
   }
 
   /** Everything is on the screen from the second system on, and after Again. */
@@ -191,6 +225,9 @@ export class App {
   advance(seconds: number): void {
     const dt = Math.min(seconds, TUNING.maxFrame);
     this.input.poll();
+    this.cards.frame(dt);
+    this.awake.want(this.phase !== 'start' && this.phase !== 'end' && !this.isPaused);
+    if (this.isPaused) return;
     if (this.guide.active) {
       this.guide.frame(dt);
       const lesson = this.guide.active;
@@ -205,7 +242,7 @@ export class App {
     this.time += dt;
     this.quiet += dt;
     this.lookTime = this.phase === 'look' ? this.lookTime + dt : 0;
-    if (this.phase === 'between' || this.phase === 'wreck') {
+    if (this.phase === 'between' || this.phase === 'won' || this.phase === 'wreck') {
       this.wait -= dt;
       if (this.wait <= 0) this.next();
       return;
@@ -275,9 +312,16 @@ export class App {
       this.wait = TUNING.wreck;
       return;
     }
+    this.hud.root.classList.add('off');
+    // Past the last rung there is nothing left to win: the run ends at this gate.
+    if (flight.leave().rungs >= RUNGS.length) {
+      this.phase = 'won';
+      this.wait = TUNING.won;
+      this.o.sound.stars(3);
+      return;
+    }
     this.phase = 'between';
     this.wait = TUNING.between;
-    this.hud.root.classList.add('off');
     this.cards.between(flight.stars, flight.entry, flight.w, flight.gate.name);
     this.o.sound.stars(flight.stars);
   }
@@ -287,11 +331,18 @@ export class App {
     if (flight.outcome === 'dead') {
       this.phase = 'end';
       this.hud.root.classList.add('off');
-      this.cards.end(flight.leave());
-      this.input.reset();
+      this.runs++;
+      this.cards.lost(flight.leave());
       return;
     }
     this.run = flight.leave();
+    if (this.phase === 'won') {
+      this.phase = 'end';
+      this.runs++;
+      this.cards.won(this.run, flight.maxHull, this.best);
+      this.best = Math.min(this.best ?? this.run.seconds, this.run.seconds);
+      return;
+    }
     void this.enter();
   }
 
@@ -309,12 +360,14 @@ export class App {
         break;
       case 'stage':
         sound.stage(c.stage);
+        this.input.rumble(0, 0.35, 45);
         break;
       case 'release': {
         const gain = c.to - c.from;
         const strength = slingStrength(gain);
         sound.release(strength, c.max && c.inWindow);
         if (gain <= 0.004) break;
+        this.input.rumble(0.25 + 0.75 * strength, 0.5 * strength, 90 + 130 * strength);
         this.sinceSling = 0;
         hud.jump(strength);
         const small = rungsCrossed(c.to) > 0 || strength < 0.6;
@@ -324,12 +377,14 @@ export class App {
       }
       case 'snap':
         sound.snap();
+        this.input.rumble(0.8, 1, 260);
         hud.dropGhost();
         hud.pop('loss', 'SNAPPED', at.x, at.y - 0.12);
         this.quiet = 0;
         break;
       case 'hit':
         sound.hit();
+        this.input.rumble(1, 1, 320);
         hud.hit();
         this.quiet = 0;
         hud.pop('loss', formatChange(c.from, c.to), at.x, at.y - 0.1);
@@ -367,7 +422,9 @@ export class App {
   /** Draws this instant. `dt` is the wall time since the last drawing. Tests skip the GPU's part of most frames. */
   draw(dt: number, isShown = true): void {
     const { flight: f, hud, o } = this;
-    const moving = this.isFrozen ? 0 : dt;
+    const moving = this.isFrozen || this.isPaused ? 0 : dt;
+    const isCard = this.isPaused || this.phase === 'start' || this.phase === 'end';
+    this.status.update(this.input.pads, isCard, o.sound.isMuted);
     for (const kind of ['fuel', 'boost'] as const)
       this.pulse[kind] = Math.max(0, this.pulse[kind] - moving * TUNING.pulseFade);
     const info = {
@@ -389,12 +446,17 @@ export class App {
         stars: f.stars,
         showStars: this.shows('gate'),
         nextStop: f.gate.name,
+        time: this.runs > 0 ? formatTime(this.run.seconds + f.seconds) : null,
       },
       moving,
     );
     if (this.phase === 'look') this.labels.update(this.sights(), 0);
     else if (this.phase === 'fly' && !this.isFrozen) this.labels.update(this.things(), moving);
-    o.sound.frame({ w: f.w, hold: f.hold, isFlying: this.phase === 'fly' && !this.isFrozen });
+    o.sound.frame({
+      w: f.w,
+      hold: f.hold,
+      isFlying: this.phase === 'fly' && !this.isFrozen && !this.isPaused,
+    });
   }
 
   private picture(): Picture {

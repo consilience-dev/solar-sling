@@ -18,6 +18,11 @@ export interface KeyNames {
   hold: string;
   boost: string;
   steer: string;
+  skip: string;
+  /** Goes on from a lesson that only tells. */
+  next: string;
+  /** Ticks "Flying start". */
+  choose: string;
 }
 
 export type LessonId =
@@ -46,22 +51,31 @@ export const makeLessons = (
   {
     id: 'ladder',
     text: 'This bar is your goal: light speed.',
+    key: () => keys().next,
     until: { key: true },
     pointAt: ['ladder'],
   },
   {
     id: 'blocked',
     text: 'You cannot fly straight through. Sling around.',
+    key: () => keys().next,
     until: { key: true },
     pointAt: ['star'],
   },
   {
     id: 'fuel',
     text: () => `Blue drops are fuel. Fuel steers, with ${keys().steer}.`,
+    key: () => keys().next,
     until: { key: true },
     pointAt: ['drops', 'fuelArc'],
   },
-  { id: 'orb', text: 'Yellow is boost.', until: { key: true }, pointAt: ['orb', 'boostArc'] },
+  {
+    id: 'orb',
+    text: 'Yellow is boost.',
+    key: () => keys().next,
+    until: { key: true },
+    pointAt: ['orb', 'boostArc'],
+  },
   {
     id: 'boost',
     text: 'Press it on the line to wind faster.',
@@ -72,6 +86,7 @@ export const makeLessons = (
   {
     id: 'gate',
     text: 'Leave through the gate. Faster out than in earns stars.',
+    key: () => keys().next,
     until: { key: true },
     pointAt: ['gate'],
   },

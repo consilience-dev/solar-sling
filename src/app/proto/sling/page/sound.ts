@@ -98,6 +98,11 @@ export class Sound {
     this.wake();
   }
 
+  /** The browser is still holding the sound back. */
+  get isMuted(): boolean {
+    return this.ctx?.state === 'suspended';
+  }
+
   /** Called on every press: a browser that held the sound back lets it start now. */
   wake(): void {
     if (this.ctx?.state === 'suspended' && !document.hidden) void this.ctx.resume().catch(() => {});

@@ -128,6 +128,10 @@ export class Flight {
     this.wayTick = curr.tick;
     return this.way;
   }
+  /** Real seconds in this system. */
+  get seconds(): number {
+    return this.curr.tick * TICK;
+  }
   get hull(): number {
     return this.curr.res.hull;
   }

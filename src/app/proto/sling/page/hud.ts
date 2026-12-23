@@ -27,6 +27,8 @@ export interface HudState {
   stars: number;
   showStars: boolean;
   nextStop: string;
+  /** Seconds of the run so far, from the second run on. */
+  time: string | null;
 }
 
 type Pop = 'gain' | 'max' | 'loss' | 'fuel' | 'boost' | 'small';
@@ -66,6 +68,7 @@ export class Hud {
   private readonly stopName: HTMLElement;
   private readonly pops: HTMLElement;
   private readonly banner: HTMLElement;
+  private readonly time: HTMLElement;
   private readonly texts = new Map<HTMLElement, string>();
 
   /** The number on show, running after the real one. */
@@ -102,6 +105,7 @@ export class Hud {
     this.starIcons = [0, 1, 2].map(() => make(this.starBox, 'b', '', STAR));
     this.pops = make(this.root, 'div', 'pops');
     this.banner = make(this.root, 'div', 'banner');
+    this.time = make(this.root, 'div', 'time');
   }
 
   private text(node: HTMLElement, value: string): void {
@@ -138,6 +142,8 @@ export class Hud {
     this.drawBar(s, dt);
     this.drawHull(s);
     this.text(this.stopName, s.nextStop);
+    this.time.hidden = s.time === null;
+    this.text(this.time, s.time ?? '');
     this.starBox.hidden = !s.showStars;
     this.starIcons.forEach((node, i) => {
       node.className = i < s.stars ? 'on' : '';

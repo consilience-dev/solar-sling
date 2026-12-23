@@ -1,4 +1,5 @@
 import type { KeyNames } from './lessons';
+import { IDLE, Pads } from './pad';
 
 export interface Controls {
   hold: boolean;
@@ -17,19 +18,27 @@ const KEYS: Record<string, 'hold' | 'boost' | 'left' | 'right'> = {
   ArrowRight: 'right',
 };
 
-/** Standard mapping. The trigger is analogue, so it counts from half way. */
-const PAD = {
-  a: 0,
-  b: 1,
-  y: 3,
-  rightTrigger: 7,
-  left: 14,
-  right: 15,
-  pressed: 0.5,
-  deadZone: 0.2,
+const KEY_NAMES: KeyNames = {
+  hold: 'Space',
+  boost: 'Shift',
+  steer: 'A and D',
+  skip: 'T',
+  next: 'any key',
+  choose: 'F',
 };
-const KEY_NAMES: KeyNames = { hold: 'Space', boost: 'Shift', steer: 'A and D' };
-const PAD_NAMES: KeyNames = { hold: 'A', boost: 'B', steer: 'the left stick' };
+const PAD_NAMES: KeyNames = {
+  hold: 'A',
+  boost: 'B',
+  steer: 'the left stick',
+  skip: 'Y',
+  next: 'A',
+  choose: 'X',
+};
+
+const COMMANDS: Record<string, Command> = { KeyF: 'choose', KeyP: 'pause' };
+
+/** Single presses that are not for the ship. */
+export type Command = 'skip' | 'choose' | 'pause' | 'fill';
 
 /** Keyboard, controller, or a press anywhere on the picture to hold. */
 export class Input {
@@ -38,13 +47,11 @@ export class Input {
   private script: Partial<Controls> | null = null;
   /** A press that only closed a lesson or a card must not grab as well. */
   private swallowed = false;
-  private pad = { hold: false, boost: false, steer: 0, skip: false };
+  readonly pads = new Pads();
   /** Names of the device last used. */
   names: KeyNames = KEY_NAMES;
-  /** Y on a controller. The guide listens to its own key on the keyboard. */
-  onSkip: () => void = () => {};
-  /** F, or Y on a controller while no lesson is open. */
-  onFlyingStart: () => void = () => {};
+  /** The guide listens to its own skip key on the keyboard, so 'skip' comes from a controller only. */
+  onCommand: (what: Command) => void = () => {};
   /** Runs on every new press. Returning true keeps it from the game. */
   onPress: (what: 'hold' | 'boost' | 'steer', isPad: boolean) => boolean = () => false;
 
@@ -52,13 +59,14 @@ export class Input {
     addEventListener('keydown', (e) => {
       const key = KEYS[e.code];
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.code === 'KeyF' && !e.repeat) this.onFlyingStart();
+      const command = COMMANDS[e.code];
+      if (command && !e.repeat) this.onCommand(command);
+      if (command || key) this.names = KEY_NAMES;
       if (!key || e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement)
         return;
       e.preventDefault();
       if (e.repeat || this.down.has(e.code)) return;
       this.down.add(e.code);
-      this.names = KEY_NAMES;
       const press = key === 'left' || key === 'right' ? 'steer' : key;
       if (this.onPress(press, false) && key === 'hold') this.swallowed = true;
     });
@@ -69,6 +77,7 @@ export class Input {
     addEventListener('blur', () => this.reset());
     surface.addEventListener('pointerdown', (e) => {
       this.pointer = true;
+      this.names = KEY_NAMES;
       surface.setPointerCapture(e.pointerId);
       if (this.onPress('hold', false)) this.swallowed = true;
     });
@@ -85,34 +94,35 @@ export class Input {
     return false;
   }
   private get holding(): boolean {
-    return this.pad.hold || this.pointer || this.has('hold');
+    const { a, rt } = this.pads.state;
+    return a || rt || this.pointer || this.has('hold');
   }
   private settle(): void {
     if (!this.holding) this.swallowed = false;
   }
-  /** Reads the controller. Call once per frame. Plugged in at any time, it works from its first press. */
+  /** Reads the controllers. Call once per frame. Plugged in at any time, one works from its first press. */
   poll(): void {
-    const pads = navigator.getGamepads?.() ?? [];
-    const now = { hold: false, boost: false, steer: 0, skip: false };
-    for (const pad of pads) {
-      if (!pad?.connected) continue;
-      const on = (...ids: number[]) =>
-        ids.some((i) => (pad.buttons[i]?.value ?? 0) > PAD.pressed || pad.buttons[i]?.pressed);
-      now.hold ||= on(PAD.a, PAD.rightTrigger);
-      now.boost ||= on(PAD.b);
-      now.skip ||= on(PAD.y);
-      const stick = pad.axes[0] ?? 0;
-      const past = Math.max(0, Math.abs(stick) - PAD.deadZone) / (1 - PAD.deadZone);
-      now.steer += Math.sign(stick) * past + Number(on(PAD.right)) - Number(on(PAD.left));
+    const before = this.pads.state;
+    this.pads.poll();
+    const now = this.pads.state;
+    if (now === IDLE) {
+      this.settle();
+      return;
     }
-    now.steer = Math.min(1, Math.max(-1, now.steer));
-    const before = this.pad;
-    this.pad = now;
-    if (now.hold || now.boost || now.skip || now.steer !== 0) this.names = PAD_NAMES;
-    if (now.hold && !before.hold && this.onPress('hold', true)) this.swallowed = true;
-    if (now.boost && !before.boost) this.onPress('boost', true);
-    if (now.skip && !before.skip) this.onSkip();
-    if (!now.hold && before.hold) this.settle();
+    if (Object.values(now).some(Boolean)) this.names = PAD_NAMES;
+    const wasHeld = before.a || before.rt;
+    if ((now.a || now.rt) && !wasHeld && this.onPress('hold', true)) this.swallowed = true;
+    if (now.b && !before.b) this.onPress('boost', true);
+    if (now.y && !before.y) this.onCommand('skip');
+    if (now.x && !before.x) this.onCommand('choose');
+    if (now.menu && !before.menu) this.onCommand('pause');
+    if (now.view && !before.view) this.onCommand('fill');
+    this.settle();
+  }
+
+  /** Felt only by a player who has the controller in hand. */
+  rumble(heavy: number, light: number, ms: number): void {
+    if (this.names === PAD_NAMES) this.pads.rumble(heavy, light, ms);
   }
 
   reset(): void {
@@ -133,8 +143,8 @@ export class Input {
   read(): Controls {
     const live: Controls = {
       hold: this.holding && !this.swallowed,
-      boost: this.pad.boost || this.has('boost'),
-      steer: this.pad.steer || Number(this.has('right')) - Number(this.has('left')),
+      boost: this.pads.state.b || this.has('boost'),
+      steer: this.pads.state.steer || Number(this.has('right')) - Number(this.has('left')),
     };
     return this.script ? { ...live, ...this.script } : live;
   }

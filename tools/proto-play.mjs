@@ -1,10 +1,11 @@
 /**
- * npm run proto:play -- --pilot green|late|blind|stubborn --seed 100 --systems 2 --out <folder> [--start look|flying] [--no-guide] [--no-build]
+ * npm run proto:play -- --pilot green|late|blind|stubborn --seed 100 --systems 2 --out <folder> [--start look|flying] [--pad] [--no-guide] [--no-build]
  * Plays the slingshot prototype's page with a scripted player and saves what a player would see: a frame a second,
  * one for each thing that happens, and run.json with the list. The frames need no GPU: time is stepped by hand.
  *
  * green: lets go on the first green arrow from gold on. late: waits for MAX first. blind: lets go at any time and
  * never steers. stubborn: never lets go, so every line snaps, and never steers either. --start flying ticks "Flying start", so both ways in can be compared.
+ * --pad plays through a pretend Xbox controller alone, from the start card on, with a pause and a restart at the end.
  */
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -25,6 +26,8 @@ const TUNING = {
   lastCall: 0.05,
   /** Smallest turn worth steering for, rad. */
   slack: 0.06,
+  /** Seconds of play after which the player with a controller pauses once. */
+  pauseAt: 8,
   /** Ticks for a lesson's card to come up, and for the picture to follow an event. */
   settle: { lesson: 60, look: 30 },
   /** Ticks from an event to its frame, by which time its number and its flash are up. */
@@ -41,6 +44,7 @@ const { values: args } = parseArgs({
     systems: { type: 'string', default: '2' },
     out: { type: 'string', default: 'out/proto-play' },
     start: { type: 'string', default: 'look' },
+    pad: { type: 'boolean', default: false },
     'no-guide': { type: 'boolean', default: false },
     'no-build': { type: 'boolean', default: false },
   },
@@ -77,6 +81,37 @@ await mkdir(join(out, 'frames'), { recursive: true });
 
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errors = watchErrors(page);
+if (args.pad)
+  await page.addInitScript(() => {
+    const button = () => ({ value: 0, pressed: false, touched: false });
+    const pad = {
+      id: 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)',
+      index: 0,
+      connected: true,
+      mapping: 'standard',
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, button),
+      vibrationActuator: {
+        playEffect: async (_, effect) => {
+          window.__pad.felt.push(effect);
+          return 'complete';
+        },
+      },
+    };
+    window.__pad = {
+      felt: [],
+      isThere: false,
+      set(buttons, stick) {
+        pad.axes[0] = stick;
+        pad.buttons.forEach((b, i) => {
+          b.pressed = buttons.includes(i);
+          b.value = b.pressed ? 1 : 0;
+        });
+      },
+    };
+    // As in a browser: no controller until one of its buttons is pressed.
+    navigator.getGamepads = () => (window.__pad.isThere ? [pad, null, null, null] : [null, null]);
+  });
 await page.goto(server.resolvedUrls.local[0]);
 await page.waitForFunction(() => window.__proto?.ready === true, null, { timeout: 60_000 });
 
@@ -87,7 +122,20 @@ let frames = 0;
 
 const step = (n) => page.evaluate((n) => window.__proto.step(n, false), n);
 const state = () => page.evaluate(() => window.__proto.state());
-const set = (input) => page.evaluate((i) => window.__proto.setInput(i), input);
+const PAD = { a: 0, b: 1, x: 2, y: 3, menu: 9 };
+const press = (buttons, stick = 0) =>
+  page.evaluate(([b, s]) => window.__pad.set(b, s), [buttons, stick]);
+/** A short press of one button. */
+async function tap(id) {
+  await press([id]);
+  await step(TUNING.stride);
+  await press([]);
+  await step(TUNING.stride);
+}
+const set = ({ hold, boost, steer = 0 }) =>
+  args.pad
+    ? press([hold ? PAD.a : -1, boost ? PAD.b : -1], steer)
+    : page.evaluate((i) => window.__proto.setInput(i), { hold, boost, steer });
 async function shoot(label) {
   const name = `${String(frames++).padStart(3, '0')}-${played.toFixed(1).padStart(5, '0')}s-${label}.jpg`;
   await page.evaluate(() => window.__proto.draw());
@@ -111,12 +159,25 @@ let lesson = null;
 const isTaught = !args['no-guide'];
 const lessons = new Set();
 let before = null;
+let hasPaused = false;
 /** Frames still to come: { at: seconds played, label, entry }. */
 const due = [];
 
 if (args.start === 'flying') await page.keyboard.press('KeyF');
+await step(TUNING.settle.look);
 await shoot('start');
-await page.evaluate((o) => window.__proto.start(o), { seed, guide: isTaught });
+if (args.pad) {
+  await page.evaluate(() => {
+    window.__pad.isThere = true;
+  });
+  await press([PAD.b], 1);
+  await step(TUNING.stride);
+  await shoot('start-controller-found');
+  await press([]);
+  await step(TUNING.settle.lesson);
+  await tap(PAD.a);
+  await page.waitForFunction(() => window.__proto.state().phase === 'look');
+} else await page.evaluate((o) => window.__proto.start(o), { seed, guide: isTaught });
 
 function controls(s) {
   if (s.mode === 'held') {
@@ -150,6 +211,7 @@ async function answer(id) {
   if (id === 'hold') await set({ hold: true });
   else if (id === 'release') await set({ hold: false });
   else if (id === 'boost') await set({ boost: true });
+  else if (args.pad) await tap(PAD.a);
   else await page.keyboard.press('KeyG');
 }
 
@@ -167,8 +229,17 @@ for (;;) {
     else d.entry.frame = await shoot(d.label);
   }
   if (s.phase === 'end') {
-    await step(TUNING.settle.look);
+    await set({ hold: false, boost: false });
+    // The card takes no press before a moment has passed.
+    await step(TUNING.ticksPerSecond);
     await shoot('end');
+    if (args.pad) await tap(PAD.a);
+    else await page.keyboard.press('Space');
+    await page.waitForFunction(() => window.__proto.state().phase === 'look', null, {
+      timeout: 9000,
+    });
+    await step(TUNING.settle.look);
+    await shoot('again');
     break;
   }
   if (played > TUNING.patience) {
@@ -183,7 +254,8 @@ for (;;) {
       await step(TUNING.settle.look);
       const entry = { at: Number(played.toFixed(2)), system: s.system, percent: s.percent };
       happened.push({ ...entry, type: 'look', frame: await shoot(`look-${s.system}`) });
-      await page.keyboard.press('Space');
+      if (args.pad) await tap(PAD.a);
+      else await page.keyboard.press('Space');
     }
     await step(TUNING.stride);
     continue;
@@ -217,6 +289,13 @@ for (;;) {
       lastSecond = Math.floor(played);
       await shoot('second');
     }
+    if (args.pad && !hasPaused && played > TUNING.pauseAt && !held) {
+      hasPaused = true;
+      await tap(PAD.menu);
+      await step(TUNING.ticksPerSecond);
+      await shoot('paused');
+      await tap(PAD.a);
+    }
     await set(controls(s));
   }
   await step(TUNING.stride);
@@ -237,6 +316,7 @@ const summary = {
       happened.filter((e) => e.type === type).length,
     ]),
   ),
+  ...(args.pad && { rumbles: await page.evaluate(() => window.__pad.felt.length) }),
   errors,
 };
 await writeFile(join(out, 'run.json'), JSON.stringify({ ...summary, happened }, null, 2));
