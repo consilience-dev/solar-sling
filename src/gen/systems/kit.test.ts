@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import type { BodySpec } from '@/contracts/system';
+import { atanh, hypot, makeRng } from '@/core';
+import {
+  addBody,
+  aimBody,
+  circular,
+  gainTarget,
+  keplerBeta,
+  makeCompact,
+  makePlanet,
+  makeStar,
+  placeOrbits,
+  sizeToPar,
+  TABLES,
+} from './kit';
+import { lootBudget, lootTotals } from './pickups';
+import { bodyPos, orbitBeta } from './rails';
+import { sampleNode, sampleParams } from './testing';
+
+const planets = (n: number, dir: 1 | -1 = 1): BodySpec[] => {
+  const rng = makeRng(5);
+  const d = { bodies: [] as BodySpec[] };
+  addBody(d, makeStar(rng, { name: 'S', radius: 18, tempK: 5800, mass: 1 }));
+  for (let i = 0; i < n; i++) {
+    const a = 80 + 40 * i;
+    const orbit = circular(a, keplerBeta(0.1, 80, a), i, dir);
+    addBody(d, makePlanet(rng, { name: `P${i}`, class: 'rocky' }), -1, orbit);
+  }
+  return d.bodies;
+};
+const fastestFour = (bodies: BodySpec[]) =>
+  bodies
+    .flatMap((b) => (b.orbit ? [atanh(orbitBeta(b.orbit))] : []))
+    .sort((x, y) => y - x)
+    .slice(0, 4)
+    .reduce((sum, w) => sum + w, 0);
+
+describe('sizeToPar', () => {
+  it('makes the four fastest rapidities add up to the target and keeps Kepler', () => {
+    const bodies = planets(6);
+    expect(sizeToPar(bodies, 0.5)).toBeCloseTo(0.5, 6);
+    expect(fastestFour(bodies)).toBeCloseTo(0.5, 6);
+    const [first, last] = [bodies[1]!.orbit!, bodies[6]!.orbit!];
+    expect(orbitBeta(last) / orbitBeta(first)).toBeCloseTo(Math.sqrt(first.a / last.a), 9);
+  });
+
+  it('never passes the speed limit, even when the target is out of reach', () => {
+    const bodies = planets(3);
+    expect(sizeToPar(bodies, 50)).toBeLessThan(50);
+    for (const b of bodies) if (b.orbit) expect(orbitBeta(b.orbit)).toBeLessThan(0.6);
+  });
+
+  it('asks for more from a node with a higher boost factor', () => {
+    const p = sampleParams(sampleNode('sunlike', 1));
+    const boosted = { ...p, node: { ...p.node, boostFactor: 2 } };
+    expect(gainTarget(boosted)).toBeCloseTo(2 * gainTarget(p), 12);
+  });
+});
+
+describe('placeOrbits', () => {
+  it('never lets rings touch, and drops what does not fit', () => {
+    const rng = makeRng(9);
+    for (let n = 0; n < 500; n++) {
+      const rings = Array.from({ length: 8 }, () => rng.range(16, 40));
+      const slots = { inner: rng.range(30, 60), outer: rng.range(200, 690), count: 8, minGap: 5 };
+      const orbits = placeOrbits(rng, { ...slots, rings });
+      orbits.forEach((a, i) => {
+        const inside = i === 0 ? slots.inner : orbits[i - 1]! + rings[i - 1]!;
+        expect(a - rings[i]! - inside).toBeGreaterThanOrEqual(slots.minGap - 1e-9);
+      });
+      expect(orbits.at(-1)! + rings[orbits.length - 1]!).toBeLessThanOrEqual(slots.outer + 1e-9);
+      expect(orbits.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+it.each([1, -1] as const)('aimBody puts a body at the angle on time (dir %i)', (dir) => {
+  const bodies = planets(2, dir);
+  aimBody(bodies[1]!, -0.7, 12.5);
+  const at = bodyPos(bodies, 1, 12.5, { x: 0, y: 0 });
+  expect(Math.atan2(at.y, at.x)).toBeCloseTo(-0.7, 9);
+  expect(hypot(at.x, at.y)).toBeCloseTo(80, 9);
+});
+
+it('orbits move the way `dir` says', () => {
+  for (const dir of [1, -1] as const) {
+    const bodies = planets(1, dir);
+    aimBody(bodies[1]!, 0, 0);
+    expect(Math.sign(bodyPos(bodies, 1, 0.1, { x: 0, y: 0 }).y)).toBe(dir);
+  }
+});
+
+it('compact objects follow the construction table', () => {
+  const rng = makeRng(1);
+  const hole = makeCompact(rng, 'blackHole', { name: 'H', mass: 10, horizon: 8 });
+  expect(hole.collide).toBe('horizon');
+  expect(hole.anchor).toEqual({ ringRadius: 72, minRadius: 12.8 });
+  expect(hole.decay!.iscoRadius).toBe(24);
+  expect(hole.spin!.zoneRadius).toBe(36);
+  expect(makeCompact(rng, 'neutronStar', { name: 'N', mass: 1.4 }).anchor).toEqual({
+    ringRadius: 44,
+    minRadius: 6,
+  });
+  expect(makeCompact(rng, 'whiteDwarf', { name: 'W', mass: 1 }).anchor).toEqual({
+    ringRadius: 34,
+    minRadius: 6,
+  });
+});
+
+it('gives every planet class at least five palettes of valid colours', () => {
+  for (const palettes of Object.values(TABLES.planetPalettes)) {
+    expect(new Set(palettes.map((x) => x.join())).size).toBeGreaterThanOrEqual(5);
+    for (const colour of palettes.flat()) expect(colour).toMatch(/^#[0-9a-f]{6}$/);
+  }
+});
+
+it('offers more of what the map advertises', () => {
+  const node = sampleNode('sunlike', 1);
+  const plain = lootBudget(sampleParams({ ...node, preview: { ...node.preview, loot: [] } }));
+  const rich = lootBudget(
+    sampleParams({ ...node, preview: { ...node.preview, loot: ['fuel', 'exotic'] } }),
+  );
+  expect(plain).toEqual({ fuel: 25, snacks: 0.7, scrap: 35 });
+  expect(rich.fuel).toBeGreaterThan(plain.fuel!);
+  expect(rich.exotic).toBeGreaterThan(0);
+  expect(lootTotals({ pickups: [] })).toEqual({});
+});
