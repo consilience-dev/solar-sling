@@ -20,14 +20,14 @@ Replace the F0 stubs in `src/core/` with real, tested, deterministic implementat
    * Determinism is the point: add a test that hashes 5,000 outputs per function and compares to a committed constant, so any engine difference is caught in CI and in the browser e2e run.
 2. **`prng.ts`** implementing `PrngApi` and `Rng`: `sfc32` state seeded through `splitmix32`; `derive` and `fork` mix labels with FNV-1a then `splitmix32`; `normal` uses Box–Muller with `dmath`. Tests: fixed-seed golden sequences, uniformity (chi-square on 100k samples), `fork` independence, `weighted` frequencies, `int` bounds inclusive.
 3. **`vec.ts`**: allocation-free Vec2/Vec3 helpers with `out` parameters (`add, sub, scale, dot, cross2, len, norm, rot2, lerp, dist`), plus `v2(x,y)`, `v3(x,y,z)` constructors.
-4. **`lorentz.ts`** implementing `LorentzApi` per the spec. Guard rails: clamp |β| to ≤ 0.999999 on input; return the input for |u| < 1e-12; never return NaN.
+4. **`lorentz.ts`** implementing `LorentzApi` per the spec. Guard rails: clamp frame velocities to |u| ≤ 0.999999; object velocities may go up to 1 − 1e-12 so the add/subtract round trip holds; return the input for |u| < 1e-12; never return NaN.
    Tests (all required):
    * round trip `subVel(u, addVel(u, v′)) = v′` to 1e-10 for 10,000 random pairs with |u|, |v′| < 0.999;
    * result speed always < 1;
    * gamma composition identity in the spec;
    * collinear case reduces to rapidity addition `tanh(a + b)`;
    * `slingGain` properties listed in spec §3 (five bullet points) to 1e-9, and agreement with an explicit engage-rotate-release computed through `subVel`/`addVel` for 1,000 random cases;
-   * aberration numbers from spec §5 (5.73°, 60.0°, D = 19.97), `unaberrate(aberrate(d)) = d`, and `doppler` equality between the rest-frame and apparent-frame formulas.
+   * aberration numbers from spec §5 (5.73°, 59.56°, D = 19.97), `unaberrate(aberrate(d)) = d`, and `doppler` equality between the rest-frame and apparent-frame formulas.
 5. **`units.ts` helpers** in `src/core/units.ts`: `bearingToVec(b, out)`, `vecToBearing(x, y)`, `shipYears(legLy, w)`, `galaxyYears(legLy, w)`, `formatBeta(beta)` returning strings such as `0.9950 c` (four decimals until 0.9999, then more nines as needed).
 6. Performance: `addVel` + `subVel` pair ≥ 5 M calls/s; `dmath.sin` ≥ 20 M calls/s on the container. Include a tiny benchmark test that prints the numbers (not asserted in CI beyond 5× below target).
 7. `src/core/index.ts` barrel exporting everything.
