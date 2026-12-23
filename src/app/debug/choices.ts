@@ -17,6 +17,11 @@ interface Card {
 
 const CONTROLS = 'button, [role="button"], a[href], [tabindex]:not([tabindex="-1"])';
 
+const TUNING = {
+  /** Frames a new choice waits for the interface to draw its own screen before the plain menu steps in. */
+  patienceFrames: 3,
+};
+
 /**
  * Plain menus for the choices of a run. They step in when the interface offers fewer controls than there
  * are choices, and so disappear by themselves once the real screens exist.
@@ -25,11 +30,22 @@ export function createFallbackChoices(root: HTMLElement, game: Game, store: UiSt
   const panel = document.createElement('div');
   panel.className = 'ui-screen ui-screen--dim';
   panel.setAttribute('role', 'region');
+  /** The choice the panel shows now. */
   let shown: string | null = null;
+  /** The choice of the last frame, and for how many frames it has been waiting. */
+  let asked: string | null = null;
+  let waited = 0;
 
   const hide = () => {
     panel.remove();
     shown = null;
+  };
+
+  /** Controls the interface itself offers, without the buttons of the plain menu. */
+  const ownControls = () => {
+    let count = 0;
+    for (const control of root.querySelectorAll(CONTROLS)) if (!panel.contains(control)) count++;
+    return count;
   };
 
   function draw(card: Card, key: string) {
@@ -69,18 +85,31 @@ export function createFallbackChoices(root: HTMLElement, game: Game, store: UiSt
     box.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
   }
 
-  /** Call once per frame. */
+  /**
+   * Call once per frame. The interface draws a new screen a moment after the mode changes, so the controls
+   * are counted again every frame: a new choice waits a few frames, and the plain menu leaves as soon as the
+   * real screen is there.
+   */
   return function update() {
     const card = store.paused.peek() ? null : describe(game);
     if (!card) {
       if (shown !== null) hide();
+      asked = null;
       return;
     }
     const key = JSON.stringify([game.mode, card.title, card.lines, card.options]);
-    if (key === shown) return;
-    hide();
-    if (root.querySelectorAll(CONTROLS).length < card.options.length) draw(card, key);
-    else shown = key;
+    if (key === asked) waited++;
+    else {
+      // Buttons of an older choice must not stay up while the new one waits.
+      if (shown !== null) hide();
+      asked = key;
+      waited = 0;
+    }
+    if (ownControls() >= card.options.length) {
+      if (shown !== null) hide();
+      return;
+    }
+    if (key !== shown && waited >= TUNING.patienceFrames) draw(card, key);
   };
 }
 
