@@ -1,6 +1,6 @@
 /** npm run e2e: boots the built game headless and checks the test hooks and the console. */
 import assert from 'node:assert/strict';
-import { playRun, startInSandbox } from '../tests/e2e/run.mjs';
+import { playRun, prepareInSandbox, startInSandbox } from '../tests/e2e/run.mjs';
 import { buildAndServe, launch, watchErrors } from './browser.mjs';
 
 const server = await buildAndServe();
@@ -25,6 +25,7 @@ try {
   await playRun(page, server.url);
   assert.deepEqual(errors, []);
   await startInSandbox(page, server.url);
+  await prepareInSandbox(page, server.url);
   // Chrome logs this when the title takes focus in a frame nobody has clicked yet. It changes nothing.
   const inFrame = errors.filter((e) => !e.includes('focus-without-user-activation'));
   assert.deepEqual(inFrame, []);

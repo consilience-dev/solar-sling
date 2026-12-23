@@ -5,6 +5,7 @@ import type { CertifiedSystem, GenReply, GenRequest, Job, SystemRequest } from '
 export interface GenKit {
   /** Yields often (well under a millisecond apart), so that it can be paused and dropped. */
   system(request: SystemRequest, balance: BalanceConfig): Generator<void, CertifiedSystem>;
+  /** Must not depend on what a lifeline changes in a node (archetype, boost, preview): legs are kept. */
   leg(map: GalaxyMap, fromNode: number, balance: BalanceConfig): LegSpec;
   /** The archetype's hand-checked layout. Fast enough to call while the player waits. */
   fallback(request: SystemRequest, balance: BalanceConfig): SystemSpec;

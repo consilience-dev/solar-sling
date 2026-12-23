@@ -41,13 +41,15 @@ export interface MapMode extends Mode {
 export function mapMode(game: GameContext): MapMode {
   const choose = (nodeId: number) => {
     const { run, map } = game.session;
-    if (!runLogic.canTravel(run, map, nodeId)) return;
-    runLogic.chooseDestination(run, map, nodeId);
+    const closed = game.deps.store.data.peek().closedNodes ?? [];
+    if (!runLogic.canTravel(run, map, nodeId) || closed.includes(nodeId)) return;
+    runLogic.chooseDestination(run, map, nodeId, closed);
     game.go('cruise');
   };
   const autoplay = patient(game, () => {
     const { run, map } = game.session;
-    const routes = map.edges.filter((e) => e.from === run.nodeId);
+    const closed = game.deps.store.data.peek().closedNodes ?? [];
+    const routes = map.edges.filter((e) => e.from === run.nodeId && !closed.includes(e.to));
     const turn = (bearing: number) => Math.abs(bearing - run.exitBearing);
     routes.sort((a, b) => turn(a.bearing) - turn(b.bearing));
     if (routes[0]) choose(routes[0].to);

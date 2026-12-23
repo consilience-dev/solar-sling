@@ -49,6 +49,10 @@ export class Game implements GameContext {
       finale: this.finale,
       ending: endingMode(this),
     };
+    // What was learned about the systems ahead can close or open a route.
+    deps.content.onChange = () => {
+      if (this.modeName === 'map') this.publish();
+    };
   }
 
   get mode(): GameMode {
@@ -91,12 +95,21 @@ export class Game implements GameContext {
   /** True while the player steers the ship, so the devices belong to the game. */
   get isFlying(): boolean {
     if (!FLYING.has(this.modeName) || this.deps.store.paused.peek()) return false;
-    return this.modeName === 'cruise' || !this.isChoosingLane;
+    return this.modeName === 'cruise' || !(this.isChoosingLane || this.isPlotting);
   }
 
   get isChoosingLane(): boolean {
-    if (this.modeName === 'transit') return this.transit.isChoosingLane;
-    return this.modeName === 'finale' && this.finale.isChoosingLane;
+    return this.slingshot?.isChoosingLane ?? false;
+  }
+
+  /** True while the next system is still being prepared. */
+  get isPlotting(): boolean {
+    return this.slingshot?.isPlotting ?? false;
+  }
+
+  private get slingshot(): TransitMode | null {
+    if (this.modeName === 'transit') return this.transit;
+    return this.modeName === 'finale' ? this.finale : null;
   }
 
   startRun(config: RunConfig): void {
@@ -108,6 +121,7 @@ export class Game implements GameContext {
       map: deps.content.map(config),
       spec: null,
     };
+    deps.content.begin?.(this.current.map, this.current.run);
     deps.input.startRecording();
     deps.store.toasts.value = [];
     deps.crew.startRun();
@@ -133,6 +147,8 @@ export class Game implements GameContext {
     if (this.current) deps.audio.setRegion?.(this.regionOfRun(this.current));
     // The mode prepares its data first, so the interface never draws a new screen from old data.
     this.modes[next]!.enter();
+    // After the mode, because it can move the run on. A mode that left again has done this already.
+    if (this.modeName === next && this.current) deps.content.follow?.();
     if (this.modeName === next) deps.store.mode.value = next;
   }
 
@@ -140,7 +156,12 @@ export class Game implements GameContext {
     const { run, map, spec } = this.session;
     const offer = run.offer && { cards: [...run.offer.cards] };
     // Copies, because the interface only notices new objects.
-    this.deps.store.data.value = { run: { ...run }, map, offer, nextSystem: spec };
+    const { store, content, balance } = this.deps;
+    const closedNodes =
+      this.modeName === 'map' && content.aceGainOf
+        ? runLogic.closedNodes(run, map, content.aceGainOf, balance)
+        : [];
+    store.data.value = { run: { ...run }, map, offer, nextSystem: spec, closedNodes };
   }
 
   /** One simulation tick. Returns false when the mode changed, so the frame's remaining time is dropped. */

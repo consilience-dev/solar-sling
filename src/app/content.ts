@@ -13,14 +13,35 @@ import type {
 } from '@/contracts';
 import { makeRng } from '@/core';
 import { cruise, run, transit } from '@/sim';
+import type { ServiceReport } from './worker/service';
 
 /** Where maps, systems and legs come from. */
 export interface ContentSource {
   map(config: RunConfig): GalaxyMap;
-  system(map: GalaxyMap, nodeId: number): SystemSpec;
+  /** Null while the system is still being prepared: ask again on the next tick. */
+  system(map: GalaxyMap, nodeId: number): SystemSpec | null;
   leg(map: GalaxyMap, fromNode: number): LegSpec;
+  /** A run starts. A source that prepares stages ahead keeps `run` and reads the ship's progress from it. */
+  begin?(map: GalaxyMap, run: RunState): void;
+  /** The phase, the destination or the map of the run changed. */
+  follow?(): void;
   /** Called before each choice of a destination. May help the next stops so that the run stays winnable. */
   beforeChoice?(map: GalaxyMap, run: RunState): void;
+  /** Lane that is safe without any input. Absent or undefined means the centre lane. */
+  defaultLane?(nodeId: number): number | undefined;
+  /** Best gain that is proven to be possible in a system, or null while nobody knows. */
+  aceGainOf?(nodeId: number): number | null;
+  /** Rations that a kiosk placed by `beforeChoice` hands out on docking. */
+  kioskRations?(nodeId: number): number;
+  /** How the preparation of stages is going, for tests. */
+  report?(): ServiceReport;
+  /** Set by the game: called when `aceGainOf` has learned something. */
+  onChange?: () => void;
+}
+
+/** A source that has every system at once. */
+export interface ReadyContent extends ContentSource {
+  system(map: GalaxyMap, nodeId: number): SystemSpec;
 }
 
 interface Stop {
@@ -89,7 +110,7 @@ const PALETTES: readonly PaletteId[] = ['teal', 'rose', 'indigo', 'emerald', 'am
  * A complete run made of the hand-made fixtures, until the generators exist. `layers` overrides the run
  * length (at least four); the browser test uses the shortest.
  */
-export function fixtureContent(balance: BalanceConfig, layers?: number): ContentSource {
+export function fixtureContent(balance: BalanceConfig, layers?: number): ReadyContent {
   const stops = new WeakMap<MapNode, Stop>();
 
   function map(config: RunConfig): GalaxyMap {

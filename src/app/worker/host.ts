@@ -7,8 +7,13 @@ const TUNING = {
   sliceGapMs: 12,
   /** Work per turn in the worker, between looks at the message queue. */
   workerSliceMs: 30,
-  /** A worker that has not started by then never will, for example because the page forbids it. */
-  startTimeoutMs: 5000,
+  /**
+   * A worker that has not started after this many beats never will, for example because the page forbids it.
+   * Beats and not one long timer, because the page is often busy for seconds when a run starts. One beat
+   * passes in that time, and the worker's first message still gets its turn before the next.
+   */
+  startBeats: 30,
+  beatMs: 100,
 };
 
 /** Something that runs a GenEngine. */
@@ -80,7 +85,12 @@ export const workerHost =
       stop();
       onFail();
     };
-    const timer = setTimeout(fail, TUNING.startTimeoutMs);
+    let beats = 0;
+    const beat = () => {
+      if (++beats > TUNING.startBeats) fail();
+      else timer = setTimeout(beat, TUNING.beatMs);
+    };
+    let timer = setTimeout(beat, TUNING.beatMs);
     worker.onerror = (event) => {
       event.preventDefault?.();
       fail();

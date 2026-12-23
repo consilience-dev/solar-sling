@@ -1,12 +1,12 @@
 import { createAudio } from '@/audio';
-import type { FrameInfo } from '@/contracts';
+import type { BalanceConfig, FrameInfo } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { makeRng } from '@/core';
 import { defaultQuality, pickTier } from '@/render/core';
 import { cruise, transit } from '@/sim';
 import { mountUi } from '@/ui';
 import { createLookaheadPilot } from './autoplay';
-import { fixtureContent } from './content';
+import { type ContentSource, fixtureContent } from './content';
 import { Crew } from './crew';
 import { createFallbackChoices } from './debug/choices';
 import { reportError } from './debug/error-overlay';
@@ -14,10 +14,12 @@ import { Game, runActions } from './game';
 import { connectDevices } from './input/devices';
 import { InputSource } from './input/source';
 import { FixedLoop } from './loop';
+import { preparedContent } from './prepared';
 import { reworkBalance } from './rework';
 import { createScreen } from './screen';
 import { createStore } from './store';
 import { installTestHooks } from './test-hooks';
+import { createStageService } from './worker';
 
 const TUNING = {
   /** A longer gap than this between frames means the page was asleep. */
@@ -29,7 +31,15 @@ export interface BootOptions {
   debug: boolean;
   /** `?layers=4`: a shorter map, for tests. */
   layers?: number | undefined;
+  /** `?content=fixtures`: the hand-made systems, for tests. */
+  fixtures?: boolean;
 }
+
+/** The generators do not make maps as short as the browser test needs. */
+const contentFor = ({ layers, fixtures }: BootOptions, balance: BalanceConfig): ContentSource =>
+  fixtures || layers
+    ? fixtureContent(balance, layers)
+    : preparedContent(balance, (onChange) => createStageService(balance, onChange));
 
 export async function bootGame(
   canvas: HTMLCanvasElement,
@@ -52,7 +62,7 @@ export async function bootGame(
     balance,
     transit: transit.transitSim,
     cruise: cruise.cruiseSim,
-    content: fixtureContent(balance, options.layers),
+    content: contentFor(options, balance),
     views: screen.views,
     audio,
     input,

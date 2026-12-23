@@ -78,3 +78,13 @@ it('certifies the home system for the exact start speed', () => {
     exitBearings: [-0.2, 0, 0.2],
   });
 });
+
+describe('systemRequest', () => {
+  it('never asks for a proof at a speed above the limit', () => {
+    const { maxW } = DEFAULT_BALANCE.run;
+    const top = bucketOf(maxW, DEFAULT_BALANCE);
+    const { wIn } = systemRequest(map, 2, top, DEFAULT_BALANCE);
+    expect(wIn).toBe(maxW);
+    expect(bucketOf(wIn, DEFAULT_BALANCE)).toBe(top);
+  });
+});

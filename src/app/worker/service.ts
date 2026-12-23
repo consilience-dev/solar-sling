@@ -20,13 +20,13 @@ const TUNING = {
 
 export interface Stage {
   spec: SystemSpec;
-  /** Null when the stage was not ready in time. */
+  /** Null when the stage was not ready in time, and for the home system. */
   certificate: Certificate | null;
   /**
-   * `certified`: a generated layout with its proof. `fallback`: no layout passed, so this is the
+   * `scripted`: the home system, which has only one layout. `certified`: a generated layout with its proof. `fallback`: no layout passed, so this is the
    * hand-checked one. `late`: the hand-checked one, because the player got there first.
    */
-  source: 'certified' | 'fallback' | 'late';
+  source: 'scripted' | 'certified' | 'fallback' | 'late';
 }
 
 /** One finished certificate, for reports. */
@@ -35,6 +35,8 @@ export interface Preparation {
   ms: number;
   attempts: number;
   usedFallback: boolean;
+  /** False when even the fallback did not pass the certificate. */
+  ok: boolean;
 }
 
 export interface ServiceReport {
@@ -50,7 +52,7 @@ export interface ServiceOptions {
   kit: GenKit;
   /** Ways to run the engine, best first. The next one takes over when one fails. */
   hosts: readonly StartHost[];
-  /** New certificates arrived: closed routes and lifelines can be worked out again. */
+  /** A new certificate arrived: closed routes can be worked out again. */
   onChange?: () => void;
   /** Milliseconds. Tests pass their own. */
   now?: () => number;
@@ -71,8 +73,8 @@ export class StageService {
   /** Stages the player has seen. They never change again, for example on a second try at the finale. */
   private readonly entered = new Map<number, Stage>();
   private readonly failed = new Set<string>();
-  /** When the player started waiting for something, by question. */
-  private readonly firstAsked = new Map<string, number>();
+  /** When the player started waiting for a stage, by node. */
+  private readonly firstAsked = new Map<number, number>();
   private runId = 0;
   private log: Omit<ServiceReport, 'host'> = emptyLog();
 
@@ -99,18 +101,21 @@ export class StageService {
   }
 
   /**
-   * The stage for a ship arriving with rapidity `w`, or null while it is still being prepared: ask again
+   * The stage for a ship entering with rapidity `w` (see `RunSummary.w`), or null while it is still being prepared: ask again
    * on the next frame and show "plotting course". After 2.5 s of asking the answer is the hand-checked
    * layout. The first answer for a node is final.
    */
   stage(nodeId: number, w: number): Stage | null {
     const seen = this.entered.get(nodeId);
     if (seen) return seen;
+    if (this.current().map.nodes[nodeId]!.layer === 0) {
+      return this.enter(nodeId, { ...this.lateStage(nodeId, w), source: 'scripted' });
+    }
     const key = this.keyOf(nodeId, w);
     if (this.failed.has(key)) return this.enter(nodeId, this.lateStage(nodeId, w));
     const found = this.systems.get(key);
     if (found) return this.enter(nodeId, found.stage);
-    return this.hasWaited(`stage:${nodeId}`) ? this.enter(nodeId, this.lateStage(nodeId, w)) : null;
+    return this.hasWaited(nodeId) ? this.enter(nodeId, this.lateStage(nodeId, w)) : null;
   }
 
   /** The course flown from `fromNode`. Legs take about a millisecond, so a missing one is made at once. */
@@ -125,6 +130,10 @@ export class StageService {
   /**
    * Certified best gain of a node, or null while unknown. Uses the certificate for the current speed, else
    * the one for the nearest lower speed.
+   *
+   * For closed routes. Do not give it to the lifeline rule: what is known by then depends on how fast the
+   * device is, and the same seed must give the same map. The rule's own estimate is the least a certified
+   * layout can offer, so it errs toward helping.
    */
   aceGainOf = (nodeId: number): number | null => {
     const { map, run } = this;
@@ -134,19 +143,9 @@ export class StageService {
     return certificate.ace?.dw ?? 0;
   };
 
-  /**
-   * True once the stages reachable from `fromNode` at the current speed are certified, or once the player
-   * has waited long enough. Wait for it before applying the lifeline rule, so that the same seed gives
-   * the same map on a fast and on a slow device.
-   */
-  isNextLayerReady(fromNode: number): boolean {
-    const { map, run } = this.current();
-    const isReady = map.edges.every((edge) => {
-      if (edge.from !== fromNode) return true;
-      const key = this.keyOf(edge.to, run.w);
-      return this.systems.has(key) || this.failed.has(key);
-    });
-    return isReady || this.hasWaited(`layer:${fromNode}`);
+  /** The certificate of a stage the player has entered. */
+  certificateOf(nodeId: number): Certificate | null {
+    return this.entered.get(nodeId)?.certificate ?? null;
   }
 
   report(): ServiceReport {
@@ -158,6 +157,7 @@ export class StageService {
     this.map = null;
     this.host?.dispose();
     this.host = null;
+    this.nextHost = 0;
   }
 
   private reset(): void {
@@ -188,7 +188,9 @@ export class StageService {
   private isSettled(job: Job): boolean {
     if (this.failed.has(job.key)) return true;
     if (job.kind === 'leg') return this.legs.has(job.key);
-    return this.systems.has(job.key) || this.entered.has(job.request.node.id);
+    // The home system is entered before its certificate is ready, and its ace gain is still wanted.
+    const seen = this.entered.get(job.request.node.id);
+    return this.systems.has(job.key) || (seen !== undefined && seen.source !== 'scripted');
   }
 
   private startHost(): void {
@@ -229,7 +231,13 @@ export class StageService {
       const { nodeId, spec, certificate, usedFallback, attempts, ms } = reply;
       const source = usedFallback ? 'fallback' : 'certified';
       this.systems.set(reply.key, { nodeId, stage: { spec, certificate, source } });
-      this.log.prepared.push({ archetype: spec.archetype, ms, attempts, usedFallback });
+      this.log.prepared.push({
+        archetype: spec.archetype,
+        ms,
+        attempts,
+        usedFallback,
+        ok: certificate.ok,
+      });
     }
     if (reply.type === 'system') this.options.onChange?.();
   }
@@ -256,11 +264,11 @@ export class StageService {
     return stage;
   }
 
-  /** True once `maxWaitMs` has passed since this was first asked. */
-  private hasWaited(question: string): boolean {
+  /** True once `maxWaitMs` has passed since the stage was first asked for. */
+  private hasWaited(nodeId: number): boolean {
     const now = this.now();
-    const since = this.firstAsked.get(question) ?? now;
-    this.firstAsked.set(question, since);
+    const since = this.firstAsked.get(nodeId) ?? now;
+    this.firstAsked.set(nodeId, since);
     return now - since >= TUNING.maxWaitMs;
   }
 
@@ -272,7 +280,7 @@ export class StageService {
 }
 
 const emptyLog = (): Omit<ServiceReport, 'host'> => ({
-  stages: { certified: 0, fallback: 0, late: 0 },
+  stages: { scripted: 0, certified: 0, fallback: 0, late: 0 },
   prepared: [],
   errors: [],
 });
