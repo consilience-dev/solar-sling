@@ -31,7 +31,11 @@ describe('fixtures', () => {
   it('have the promised contents', () => {
     expect(fxFork.destinations).toHaveLength(3);
     expect(fxFork.hazards).toHaveLength(10);
-    expect(fxFork.pickups).toHaveLength(12);
+    for (const leg of [fxFork, fxCore]) {
+      const fuel = leg.pickups.filter((p) => p.kind === 'fuel');
+      expect(fuel.filter((p) => p.amount === 25)).toHaveLength(2);
+      expect(fuel.filter((p) => p.amount === 3)).toHaveLength(5 * leg.destinations.length);
+    }
     expect(fxFork.hazards.filter((h) => h.kind === 'rogue')).toHaveLength(1);
     expect(fxHazards.hazards.map((h) => h.kind).sort()).toEqual([
       'darkCloud',
@@ -78,6 +82,11 @@ describe('validateLeg finds', () => {
   it('hazards within 40 cu of the straight line on calm legs', () => {
     expect(codes(withHazards(rock(51, 3000)))).toEqual([]);
     expect(codes(withHazards(rock(49, 3000)))).toEqual(['cleanLine']);
+  });
+
+  it('hazards on the level course of a ship that never steers', () => {
+    const leg = edited(withHazards(rock(0, 4000)), (l) => (l.destinations[0]!.y = 150));
+    expect(codes(leg)).toEqual(['cleanLine']);
   });
 
   it('more than one dodge on hard legs', () => {

@@ -16,7 +16,7 @@ import { cruise } from '@/sim';
 const s = cruise.create(leg, { bearing, w, targetNode }, stats, res, balance);
 const input = { yaw: 0, pitch: 0, boost: false };
 while (s.outcome === null) {
-  // write input: yaw +1 turns toward +x, pitch +1 toward +y
+  // write input: yaw +1 turns toward +x, pitch +1 toward +y, dodge dashes in the stick direction
   cruise.step(s, input); // one tick of 1/120 s
   // read s.events before the next step
 }
@@ -27,7 +27,7 @@ const outcome = cruise.result(s); // throws while the leg is still running
 - Once `outcome` is set `step` does nothing at all, so the last tick's events stay in `s.events`. Forward them once.
 - For search, use `copyInto(scratch, saved)`. It reuses the scratch state's arrays when both fly the same leg.
 - `cruiseSim` is the same six functions as one object of type `CruiseSimApi`.
-- `createAutopilot()` returns a reference pilot (`CruisePolicy`). Use one per ship. It ignores hazards.
+- `createAutopilot()` returns a reference pilot (`CruisePolicy`). Use one per ship. It dodges to save a ring, but ignores hazards.
 - `fixtures.ts` has ready-made legs: `fxStraight`, `fxFork`, `fxHazards`, `fxCore`.
 - `validateLeg(leg, balance, tier)` returns a list of problems, empty when the leg is fair.
 
@@ -37,10 +37,13 @@ const outcome = cruise.result(s); // throws while the leg is still running
 - `ringPass.destination` and `ringMiss.destination` are indices into `leg.destinations`. `arrive.nodeId` is a node id.
 - `pickup.amount` is what fitted in the tank, which can be 0. The pickup is gone either way, as in Transit.
 
+* `flowEnd.seconds` and `bestFlow` count from the moment flow starts, so the build-up is not included. Steering in the holding range pauses the count. A leg that ends in flow sends no `flowEnd`; read `bestFlow`.
+* `dodgeReset` is sent on every ring pass, flyby and demolition, even if the dodge was ready already.
+
 ## Where the spec left room
 
 1. **The last tick ends on the far plane.** Otherwise the overshoot would put the clocks up to 2e-4 off the closed form, and the spec asks for 1e-6. It also makes the arrival miss exact.
-2. **Sliding along a rogue body is one crash.** Taken literally, the speed loss would apply on every tick of contact. It applies on the first touch, and again only if contact lasts beyond the invulnerability time.
+2. **Sliding along a rogue body is one crash.** Taken literally, the speed loss would apply on every tick of contact. It applies once per contact, however long the slide takes. The invulnerability time starts when the ship leaves the surface.
 3. **A dead-centre hit slides off.** Pushing straight back along the normal would pin the ship to the body for good, so the push is tilted at least 0.2 (sine) away from the heading.
 4. **Flybys are tested after all contacts of the tick**, and touching the body voids its flyby.
 5. **A tow leaves at least 0.05 rations.** The spec says a miss never ends the run.
@@ -49,3 +52,8 @@ const outcome = cruise.result(s); // throws while the leg is still running
 8. **Dust emits `heatWarning`** at 0.5 and 0.8, the same levels as Transit.
 9. **A destination without rings gives entry quality 0.**
 10. **`validateLeg` takes the tier as an argument**, because `LegSpec` does not carry it. Dust counts as damaging when its heat would cost hull on the straight line.
+11. **`validateLeg` checks two courses per destination**: the straight line, and the level flight of a ship that never steers.
+12. **During a dash the stick belongs to the dash.** It neither turns the ship nor burns fuel, and full deflection does not break flow. Steering resumes when the dash ends, so a stick still held hard then does break flow.
+13. **Damage breaks flow on the same tick**, not the next one. That needs no hidden state, and the feedback is immediate. A hit taken by a bumper or while invulnerable is not damage.
+14. **A clean ring starts flow on the same tick.**
+15. **Smashed debris gives no invulnerability**, and its scrap counts in `collected`.
