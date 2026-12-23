@@ -13,7 +13,10 @@ const TUNING = {
   /** At the bottom with frames still this close to where they started, pixels were never the problem. */
   futileAbove: 0.85,
   /** Then full quality returns and stays for this long. Doubles each time. */
-  holdMs: 60_000,
+  holdMs: 600_000,
+  /** Frames up to this long may be a browser capped at 30 per second, so the first try is resolution only. */
+  cappedMs: 36,
+  firstHoldMs: 30_000,
 };
 
 export type QualityChange = 'none' | 'resolution' | 'tier';
@@ -33,6 +36,7 @@ export class AutoQuality {
   private raiseAfterMs = TUNING.raiseAfterMs;
   private heldMs = 0;
   private holdMs = TUNING.holdMs;
+  private hasTried = false;
 
   get scale(): number {
     return this.resolution.scale;
@@ -47,6 +51,7 @@ export class AutoQuality {
     this.start = resolutionScale;
     this.heldMs = 0;
     this.holdMs = TUNING.holdMs;
+    this.hasTried = false;
     this.raiseAfterMs = TUNING.raiseAfterMs;
     this.restore();
   }
@@ -68,10 +73,16 @@ export class AutoQuality {
   }
 
   private lower(hasGpuTime: boolean): QualityChange {
+    // GPU time already proves that pixels are the cost. Frame time may be capped by a power saver or the CPU.
+    const isFutile = !hasGpuTime && this.average >= TUNING.futileAbove * this.slowestMs;
+    if (isFutile && !this.hasTried && this.average < TUNING.cappedMs) {
+      this.hasTried = true;
+      this.heldMs = TUNING.firstHoldMs;
+      return this.restore();
+    }
     const next = TUNING.order[TUNING.order.indexOf(this.tier) - 1];
     if (next) return this.enter(next, this.scale);
-    // GPU time already proves that pixels are the cost. Frame time may be capped by a power saver or the CPU.
-    if (hasGpuTime || this.average < TUNING.futileAbove * this.slowestMs) return 'none';
+    if (!isFutile) return 'none';
     this.heldMs = this.holdMs;
     this.holdMs *= 2;
     return this.restore();
