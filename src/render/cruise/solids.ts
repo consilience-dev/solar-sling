@@ -1,0 +1,161 @@
+import {
+  BoxGeometry,
+  type BufferGeometry,
+  Color,
+  CylinderGeometry,
+  Float32BufferAttribute,
+  GLSL3,
+  Group,
+  IcosahedronGeometry,
+  InstancedBufferGeometry,
+  Mesh,
+  ShaderMaterial,
+  Vector3,
+} from 'three';
+import type { CruiseState, LegSpec } from '@/contracts';
+import { makeRng } from '@/core/prng';
+import { GAME_COLORS } from '../core/palettes';
+import type { RenderContext } from '../core/types';
+import solidFrag from './glsl/solid.frag.glsl?raw';
+import solidVert from './glsl/solid.vert.glsl?raw';
+import { Instances } from './marks';
+
+const TUNING = {
+  /** Drawn from this far ahead until this far behind the ship, cu. */
+  ahead: 2600,
+  behind: 40,
+  rockDetail: 9,
+  podSize: 4.2,
+  scrapSize: 3.4,
+  spinRate: [0.15, 0.7] as const,
+  rockTints: ['#6b5a78', '#7d6a5c', '#4f5f7a'] as const,
+};
+
+interface Solid {
+  x: number;
+  y: number;
+  z: number;
+  size: number;
+  axis: Vector3;
+  rate: number;
+  tint: Color;
+  kind: 0 | 1 | 2;
+  /** Index into hazards (rocks) or pickups. */
+  source: number;
+}
+
+/** A nut: hexagonal ring. */
+function nutGeometry(): BufferGeometry {
+  const sides = 6;
+  const position: number[] = [];
+  const ring = (r: number, z: number, i: number) => {
+    const a = (i / sides) * 2 * Math.PI;
+    return [r * Math.cos(a), r * Math.sin(a), z] as const;
+  };
+  const quad = (...p: ReadonlyArray<readonly [number, number, number]>) => {
+    for (const k of [0, 1, 2, 0, 2, 3]) position.push(...p[k]!);
+  };
+  const [outer, inner, h] = [1, 0.52, 0.34];
+  for (let i = 0; i < sides; i++) {
+    const j = i + 1;
+    quad(ring(outer, -h, i), ring(outer, -h, j), ring(outer, h, j), ring(outer, h, i));
+    quad(ring(inner, -h, i), ring(inner, h, i), ring(inner, h, j), ring(inner, -h, j));
+    quad(ring(inner, h, i), ring(outer, h, i), ring(outer, h, j), ring(inner, h, j));
+    quad(ring(inner, -h, i), ring(inner, -h, j), ring(outer, -h, j), ring(outer, -h, i));
+  }
+  return new InstancedBufferGeometry().setAttribute(
+    'position',
+    new Float32BufferAttribute(position, 3),
+  );
+}
+
+/** A delivery box with a lamp on top. */
+function podGeometry(): BufferGeometry {
+  const parts = [
+    new BoxGeometry(1.7, 1, 1.1, 1, 1, 1),
+    new BoxGeometry(1.5, 1.14, 0.95),
+    new CylinderGeometry(0.12, 0.16, 0.22, 8).translate(0, 0.62, 0),
+  ].map((g) => g.toNonIndexed());
+  const position = parts.flatMap((g) => Array.from(g.getAttribute('position').array));
+  return new InstancedBufferGeometry().setAttribute(
+    'position',
+    new Float32BufferAttribute(position, 3),
+  );
+}
+
+/** Debris, snack pods and scrap as solid objects at their true positions. Three draw calls. */
+export class CruiseSolids {
+  readonly object = new Group();
+  private readonly solids: Solid[] = [];
+  private readonly pools: Instances[] = [];
+  private readonly material: ShaderMaterial;
+
+  constructor(ctx: RenderContext, leg: LegSpec) {
+    const rng = makeRng(leg.seed).fork('cruise-solids');
+    const add = (s: Pick<Solid, 'x' | 'y' | 'z' | 'size' | 'tint' | 'kind' | 'source'>) =>
+      this.solids.push({
+        ...s,
+        axis: new Vector3(rng.normal(), rng.normal(), rng.normal() + 0.01).normalize(),
+        rate: rng.range(...TUNING.spinRate) * (rng.chance(0.5) ? 1 : -1),
+      });
+    leg.hazards.forEach((h, source) => {
+      if (h.kind !== 'debris') return;
+      const tint = new Color(rng.pick(TUNING.rockTints));
+      add({ x: h.x, y: h.y, z: -h.z, size: h.radius, tint, kind: 0, source });
+    });
+    leg.pickups.forEach((p, source) => {
+      if (p.kind !== 'snacks' && p.kind !== 'scrap') return;
+      const pod = p.kind === 'snacks';
+      const size = pod ? TUNING.podSize : TUNING.scrapSize;
+      const tint = GAME_COLORS[p.kind];
+      add({ x: p.x, y: p.y, z: -p.z, size, tint, kind: pod ? 1 : 2, source });
+    });
+    this.material = new ShaderMaterial({
+      glslVersion: GLSL3,
+      vertexShader: solidVert,
+      fragmentShader: ctx.glsl(solidFrag),
+      uniforms: {
+        uTime: ctx.shared.uTime,
+        uKey: { value: new Color(1, 0.88, 0.72) },
+        uFill: { value: new Color(0.5, 0.45, 1) },
+        uHazard: { value: GAME_COLORS.hazard },
+      },
+      side: 2,
+    });
+    const rock = new IcosahedronGeometry(1, TUNING.rockDetail);
+    const rockGeometry = new InstancedBufferGeometry();
+    rockGeometry.setAttribute('position', rock.getAttribute('position'));
+    [rockGeometry, podGeometry(), nutGeometry()].forEach((geometry, kind) => {
+      const count = this.solids.filter((s) => s.kind === kind).length;
+      const g = geometry as InstancedBufferGeometry;
+      this.pools.push(new Instances(g, Math.max(1, count), { iPlace: 4, iSpin: 4, iTint: 4 }));
+      const mesh = new Mesh(g, this.material);
+      mesh.name = `cruise-solids-${kind}`;
+      mesh.frustumCulled = false;
+      this.object.add(mesh);
+    });
+  }
+
+  update(s: CruiseState, shipZ: number, time: number): void {
+    for (const pool of this.pools) pool.count = 0;
+    for (const o of this.solids) {
+      const gone = o.kind === 0 ? s.hazardFlag[o.source] : s.pickupTaken[o.source];
+      const ahead = shipZ - o.z;
+      if (gone || ahead > TUNING.ahead || ahead < -TUNING.behind) continue;
+      const pool = this.pools[o.kind]!;
+      const i = pool.next();
+      if (i < 0) continue;
+      pool.array(0).set([o.x, o.y, o.z, o.size], i * 4);
+      pool.array(1).set([o.axis.x, o.axis.y, o.axis.z, time * o.rate], i * 4);
+      pool.array(2).set([o.tint.r, o.tint.g, o.tint.b, o.kind], i * 4);
+    }
+    for (const pool of this.pools) pool.upload();
+  }
+
+  dispose(): void {
+    this.object.removeFromParent();
+    for (const child of this.object.children as Mesh[]) child.geometry.dispose();
+    this.material.dispose();
+    this.object.clear();
+  }
+}

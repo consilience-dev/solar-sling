@@ -4,6 +4,7 @@ import { GAME_COLORS } from '../core/palettes';
 import { Glyph, type Marks, RESOURCE_GLYPH } from './marks';
 import type { CruiseFxEvent, Mastery } from './mastery';
 import type { CruisePose } from './pose';
+import { apparentSphere } from './rogues';
 
 const TUNING = {
   ring: {
@@ -26,8 +27,8 @@ const TUNING = {
   /** Used until the balance config carries cleanRingFraction. */
   cleanFraction: 0.35,
   flash: { seconds: 0.55, grow: 0.5, gain: 5, widthPx: 7 },
-  guide: { from: 26, to: 620, step: 34, size: 1.1, minPx: 2.2, maxPx: 7, alpha: 0.85, speed: 60 },
-  reticle: { px: 30, otherPx: 11, otherAlpha: 0.5, labelPx: 7.5, labelDrop: 52, edge: 0.88 },
+  guide: { from: 26, to: 420, step: 30, size: 0.8, minPx: 1.5, maxPx: 6, alpha: 0.8, speed: 60 },
+  reticle: { px: 30, otherPx: 11, otherAlpha: 0.5, labelPx: 10, labelDrop: 56, edge: 0.88 },
   hazard: {
     /** Seconds of flight in which a hazard gets its outline, and the last ones in which it blinks. */
     look: 5,
@@ -38,8 +39,8 @@ const TUNING = {
     widthPx: 2.6,
     blinkRate: 9,
   },
-  flyby: { look: 7, dashes: 24, widthPx: 2.2 },
-  pickup: { look: 5.5, size: 3.2, minPx: 9, maxPx: 26 },
+  flyby: { look: 7, leaders: 7, dashes: 24, widthPx: 2.2 },
+  pickup: { look: 5.5, hideNear: 70, size: 3.2, minPx: 9, maxPx: 26 },
   arc: { px: 74, drop: 6, showBelow: 0.999, snapSeconds: 0.45 },
   inset: { right: 58, y: -60, width: 170, height: 230, lateral: 1750, margin: 14 },
 };
@@ -107,17 +108,17 @@ export class Navigation {
     pose: CruisePose,
     mastery: Mastery,
     camera: PerspectiveCamera,
+    speed: number,
     time: number,
     dt: number,
   ): void {
     if (!this.leg) return;
-    const speed = s.balance.cruise.speedFloor + (1 - s.balance.cruise.speedFloor) * pose.beta;
     this.marks.begin(camera);
     this.rings(s, pose, time, dt);
     this.guide(s, pose, time);
     this.reticles(s, pose, camera, time);
-    this.hazards(s, pose, 150 * speed, time);
-    this.pickups(s, pose, 150 * speed, time);
+    this.hazards(s, pose, camera, speed, time);
+    this.pickups(s, pose, speed, time);
     this.dodgeArc(pose, mastery, camera, dt);
     this.inset(s, pose, time, camera.aspect);
     this.marks.end();
@@ -280,7 +281,13 @@ export class Navigation {
     }
   }
 
-  private hazards(s: CruiseState, pose: CruisePose, speed: number, time: number): void {
+  private hazards(
+    s: CruiseState,
+    pose: CruisePose,
+    camera: PerspectiveCamera,
+    speed: number,
+    time: number,
+  ): void {
     const { hazard, flyby } = TUNING;
     const { marks } = this;
     const { position: p, heading: n } = pose;
@@ -300,6 +307,16 @@ export class Navigation {
           fill: 0.55,
           turn: -time * 0.25,
         });
+      }
+      if (h.kind === 'rogue' && dz > h.radius) {
+        // The body appears nearer to the path than it is. Dots lead from the picture to the place.
+        const rest = this.a.set(h.x, h.y, -h.z);
+        apparentSphere(rest, camera.position, n, pose.beta, this.b);
+        const alpha = 0.8 * (1 - clamp01(seconds / flyby.look));
+        for (let j = 1; j <= flyby.leaders; j++) {
+          const q = this.c.lerpVectors(this.b, rest, j / flyby.leaders);
+          this.marks.glyph(Glyph.Dot, q.x, q.y, q.z, 0, 2.4, 2.4, GAME_COLORS.hazard, 1.6, alpha);
+        }
       }
       if (seconds > hazard.look || miss > h.radius + hazard.corridor) return;
       const onPath = miss < h.radius + 6;
@@ -348,7 +365,8 @@ export class Navigation {
         pickup.maxPx * big,
         GAME_COLORS[k.kind],
         1.4,
-        0.25 + 0.75 * Math.sqrt(near),
+        // Close up, the object itself is easy to see, so its icon steps aside.
+        (0.25 + 0.75 * Math.sqrt(near)) * clamp01((dz - pickup.hideNear) / pickup.hideNear),
       );
     });
   }

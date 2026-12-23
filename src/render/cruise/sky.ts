@@ -31,12 +31,15 @@ const TUNING = {
 };
 
 const DEFINES = {
-  STARLIGHT: '0.05',
-  STARLIGHT_K: '4300.0',
-  DUST: '0.5',
+  STARLIGHT: '0.12',
+  // Old, dust-reddened stars, so the core still looks golden when blue-shifted.
+  STARLIGHT_K: '2700.0',
+  DUST: '0.42',
+  /** Dust along the way takes out the blue. */
+  REDDENING: 'vec3(1.0, 0.8, 0.5)',
   DUST_K: '9000.0',
   GAS: '0.36',
-  FLOOR: '0.5',
+  FLOOR: '1.6',
 };
 
 /** Columns take (s, t, 1) on a cube face to a direction, in OpenGL's face order. */

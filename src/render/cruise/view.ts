@@ -1,9 +1,11 @@
 import { Color, PerspectiveCamera, Scene, Vector3 } from 'three';
-import type { CruiseState, FrameInfo, GameEvent, LegSpec } from '@/contracts';
+import { C_CU, type CruiseState, type FrameInfo, type GameEvent, type LegSpec } from '@/contracts';
 import { PALETTES } from '../core/palettes';
 import type { CruiseSceneView, ViewHost } from '../core/views';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { ChaseCamera } from './camera';
+import { CruiseClouds } from './clouds';
+import { CruiseEffects } from './effects';
 import { type CruiseBuiltin, type CruiseLayer, createCruiseLayers } from './layers';
 import { Marks } from './marks';
 import { type CruiseFxEvent, type Mastery, readMastery } from './mastery';
@@ -11,7 +13,10 @@ import { CruiseMotes } from './motes';
 import { Navigation } from './nav';
 import { createPose, interpolatePose } from './pose';
 import { ShipRig } from './rig';
+import { CruiseRogues } from './rogues';
 import { CruiseSky } from './sky';
+import { CruiseSolids } from './solids';
+import { Sparks } from './sparks';
 import { CruiseStars } from './stars';
 
 const TUNING = {
@@ -37,12 +42,19 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
   const velocity = new Vector3();
   const target = new Vector3();
   const dash = new Vector3();
+  const lastPosition = new Vector3();
+  const slide = new Vector3();
   const lift: [Color, Color] = [new Color(), new Color()];
   let parts: {
     layers: CruiseLayer[];
     sky: CruiseSky | null;
     stars: CruiseStars | null;
     motes: CruiseMotes;
+    clouds: CruiseClouds;
+    rogues: CruiseRogues;
+    solids: CruiseSolids;
+    sparks: Sparks;
+    effects: CruiseEffects;
     ship: ShipRig;
     marks: Marks;
     nav: Navigation;
@@ -58,15 +70,18 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
     }
     parts.sky?.dispose();
     parts.stars?.dispose();
-    parts.motes.dispose();
+    for (const part of [parts.motes, parts.clouds, parts.rogues, parts.solids, parts.effects])
+      part.dispose();
+    parts.sparks.dispose();
     parts.ship.dispose();
     parts.marks.dispose();
     parts = null;
     scene.clear();
   };
 
-  const react = (events: readonly CruiseFxEvent[]) => {
+  const react = (events: readonly CruiseFxEvent[], s: CruiseState) => {
     if (!parts) return;
+    parts.effects.handle(events, s, pose);
     parts.nav.handle(events);
     for (const e of events) {
       switch (e.type) {
@@ -101,11 +116,17 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       const marks = new Marks(ctx);
       const nav = new Navigation(marks);
       nav.load(leg);
+      const sparks = new Sparks(ctx);
       parts = {
         layers,
         sky: taken.has('sky') ? null : new CruiseSky(ctx, leg.backdrop),
         stars: taken.has('stars') ? null : new CruiseStars(ctx, leg.backdrop),
         motes: new CruiseMotes(ctx, leg.seed),
+        clouds: new CruiseClouds(ctx, leg),
+        rogues: new CruiseRogues(ctx, leg),
+        solids: new CruiseSolids(ctx, leg),
+        sparks,
+        effects: new CruiseEffects(ctx, sparks, leg.seed),
         ship: new ShipRig(ctx),
         marks,
         nav,
@@ -113,6 +134,8 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       if (parts.sky) scene.add(parts.sky.object);
       if (parts.stars) scene.add(parts.stars.object);
       for (const layer of layers) scene.add(layer.object);
+      scene.add(parts.clouds.object, parts.rogues.object, parts.solids.object, sparks.object);
+      scene.add(parts.effects.vignette);
       scene.add(parts.motes.object, parts.ship.object, marks.object);
       lift[0].copy(PALETTES[leg.backdrop.paletteFrom][0]!);
       lift[1].copy(PALETTES[leg.backdrop.paletteTo][0]!);
@@ -123,8 +146,14 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       if (!parts) return;
       interpolatePose(prev, curr, frame.alpha, pose);
       readMastery(curr, mastery);
-      react(events as readonly CruiseFxEvent[]);
+      react(events as readonly CruiseFxEvent[], curr);
 
+      // The camera follows a dodge late, so the saucer visibly jumps across the screen.
+      if (mastery.dodging && frame.dt > 0) {
+        slide.subVectors(pose.position, lastPosition);
+        chase.lag(slide.addScaledVector(pose.heading, -slide.dot(pose.heading)));
+      }
+      lastPosition.copy(pose.position);
       parts.nav.targetPosition(curr, target);
       chase.update(pose, targetCam ? target : null, frame.dt, frame.time, ctx.quality.shake);
       setRelativity(
@@ -139,9 +168,16 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
       parts.sky?.update(pose.progress);
       parts.stars?.update();
       parts.motes.update(pose, curr.balance.cruise.speedFloor, camera);
+      const { speedFloor } = curr.balance.cruise;
+      const speed = C_CU * (speedFloor + (1 - speedFloor) * pose.beta);
+      const { time, dt } = frame;
+      parts.clouds.update(pose, camera);
+      parts.rogues.update(camera, pose.heading, ctx.shared.uRelBeta.value, time, dt);
+      parts.solids.update(curr, pose.position.z, time);
+      parts.effects.update(curr, pose, mastery, camera, speed, time, dt);
       for (const layer of parts.layers) layer.update(prev, curr, frame, events);
-      parts.ship.update(curr, pose, camera, frame.time, frame.dt);
-      parts.nav.draw(curr, pose, mastery, camera, frame.time, frame.dt);
+      parts.ship.update(curr, pose, camera, time, dt);
+      parts.nav.draw(curr, pose, mastery, camera, speed, time, dt);
     },
 
     prepare(frame: FrameInfo) {

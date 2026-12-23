@@ -118,6 +118,12 @@ void main() {
     outColor = vec4(vColor.rgb, vColor.a * pow(max(1.0 - r, 0.0), 2.0));
     return;
   }
+  if (id == 16) {
+    // Soft dark plate behind text. k = width / height.
+    float e = box(p, vec2(0.62 * k, 0.62) - 0.3) - 0.3;
+    outColor = vec4(vec3(0.002, 0.004, 0.014), vColor.a * (1.0 - smoothstep(-0.15, 0.3, e)));
+    return;
+  }
   float px = d * vPx;
   float a = max(1.0 - smoothstep(-0.6, 0.6, px), fill);
   // A thin dark edge keeps icons readable on bright clouds.
