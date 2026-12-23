@@ -104,7 +104,7 @@ const GLIDE_TOAST = 'Glide. The field carries you while the belly faces the hull
 const BOUNCE_TOAST = 'Bounce. Come down on the hull more softly to glide';
 const GAS_TOASTS = {
   mist: 'Mist slows and steadies you, and fills the tank',
-  dust: 'Ring dust slows and steadies you, and fills the tank',
+  dust: 'Ring dust. It slows and steadies the ship, and fills the tank',
   stream: 'Stream. It carries you along',
 };
 const EMPTY_TOAST = 'Tank empty. The reactor alone gives a quarter thrust, up to 160';
@@ -366,6 +366,7 @@ class Page {
     view.setFreeLooks(settings.freeLooks);
     view.setEdgeRush(settings.edgeRush);
     view.setWorldIsDown(settings.worldIsDown);
+    view.setWheels(settings.wheels);
   }
 
   /** The camera button: the ring ahead, or free. */

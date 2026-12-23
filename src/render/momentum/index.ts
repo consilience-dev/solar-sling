@@ -94,6 +94,8 @@ export interface FlightView extends SceneSource {
   setRoofRules(rules: Readonly<Record<CameraMode, UpRule>>): void;
   /** "A big world becomes down", for the bodies that a course allows it for. On unless it is turned off. */
   setWorldIsDown(on: boolean): void;
+  /** Whether the saucer shows the wheels that it turns against. At the start it does. */
+  setWheels(on: boolean): void;
   /** The stream rushing by, far out at its edge. */
   setEdgeRush(on: boolean): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
@@ -132,6 +134,7 @@ export function createFlightView(host: ViewHost): FlightView {
   let others: readonly (GhostShip | null)[] = [];
   let lock: number | null = null;
   let edgeRush = true;
+  let hasWheels = true;
   let worldIsDown = true;
   // Kept from one flight to the next: their shaders would be compiled again if nothing used them for a moment.
   const labels = new Labels();
@@ -243,6 +246,7 @@ export function createFlightView(host: ViewHost): FlightView {
       haze.reset();
       ahead.clear();
       parts = build(leg, maxHull);
+      parts.ship.setWheels(hasWheels);
       chase.reset();
       asked = lock = skyW = null;
     },
@@ -394,6 +398,10 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     setFreeLooks(looks) {
       chase.freeLooks = looks;
+    },
+    setWheels(on) {
+      hasWheels = on;
+      parts?.ship.setWheels(on);
     },
     setWorldIsDown(on) {
       worldIsDown = on;
