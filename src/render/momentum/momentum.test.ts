@@ -32,6 +32,7 @@ import { crossing, DESTINATION, firstRing } from './rings';
 import { GasScoop } from './scoop';
 import { barrelRoll, rollSide } from './ship';
 import { SolidRings } from './solid-rings';
+import { SpinHoops } from './spin-hoops';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
 import { trimGeometry } from './trim';
@@ -943,6 +944,63 @@ describe('the scoop', () => {
     expect(scoop.object.visible).toBe(true);
     run(0, 0.6);
     expect(scoop.object.visible).toBe(false);
+  });
+});
+
+describe('the hoops that the ship turns against', () => {
+  const ctx = (calm = false) =>
+    ({ glsl: (x: string) => x, quality: { reducedFlashing: calm } }) as unknown as RenderContext;
+  const HELD = 0.4;
+  /** Holds one stick for a while and lets go. The hoops afterwards, and the most that each of them flared. */
+  const fly = (hands: Partial<momentum.FlightInput>, seconds: number, calm = false) => {
+    const s = momentum.createFlight({ ...leg, rocks: [], gates: [], wisps: [], orbs: [] }, 0.8);
+    const hoops = new SpinHoops(ctx(calm));
+    const pose = createFlightPose();
+    const most: [number, number, number] = [0, 0, 0];
+    const turned = new Vector3();
+    while (s.seconds < seconds) {
+      const prev = { ...s, nose: [...s.nose], up: [...s.up] } as momentum.FlightState;
+      momentum.stepFlight(s, { ...IDLE, ...(s.seconds < HELD ? hands : {}) }, DT);
+      interpolateFlight(prev, s, 1, pose);
+      hoops.update(pose.turn, DT);
+      turned.addScaledVector(pose.turn, DT);
+      hoops.flare.forEach((f, i) => {
+        most[i] = Math.max(most[i]!, f);
+      });
+    }
+    return { hoops, most, pose, turned };
+  };
+  const [PITCH, YAW, ROLL] = [0, 1, 2] as const;
+
+  it.each([
+    ['pitch', PITCH, { pitch: 1 }],
+    ['yaw', YAW, { yaw: 1 }],
+    ['roll', ROLL, { roll: 1 }],
+  ] as const)('run against the turn: %s', (_name, axis, hands) => {
+    const { hoops, turned } = fly(hands, HELD / 2);
+    // Nose up is right-handed about the right wing. Nose right and right wing down are left-handed.
+    expect(Math.sign(turned.getComponent(axis))).toBe(axis === PITCH ? 1 : -1);
+    expect(Math.sign(hoops.turned[axis])).toBe(-Math.sign(turned.getComponent(axis)));
+    hoops.lit.forEach((light, i) => {
+      if (i === axis) expect(light).toBeGreaterThan(0.2);
+      else expect(light).toBeLessThan(0.02);
+    });
+  });
+
+  it('flare as they catch the ship, and go dark with it', () => {
+    expect(fly({ yaw: 1 }, HELD).most[YAW]).toBeLessThan(0.05);
+    const { most, hoops, pose } = fly({ yaw: 1 }, 6);
+    expect(most[YAW]).toBeGreaterThan(0.3);
+    expect(pose.turn.length()).toBeLessThan(0.01);
+    expect(hoops.lit[YAW] + hoops.flare[YAW]).toBeLessThan(0.01);
+    expect(fly({ yaw: 1 }, 6, true).most[YAW]).toBeLessThan(0.3 * most[YAW]);
+  });
+
+  it('do not flare when the flight jumps to another moment', () => {
+    const { hoops } = fly({ yaw: 1 }, HELD);
+    hoops.settle();
+    hoops.update(new Vector3(), DT);
+    expect(Math.max(...hoops.flare, ...hoops.lit)).toBe(0);
   });
 });
 
