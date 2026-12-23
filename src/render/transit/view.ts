@@ -174,7 +174,18 @@ export function createTransitView(host: ViewHost): StageView {
     hullFraction: 1,
     mode: 'transit',
   };
-  const held = { x: 0, y: 0, vx: 0, vy: 0, ring: 0, id: 0, spin: 0, beta: 0 };
+  const nextRing = { x: 0, y: 0, ring: 0 };
+  const held: NonNullable<CameraFollow['tether']> = {
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    ring: 0,
+    id: 0,
+    spin: 0,
+    beta: 0,
+    next: null,
+  };
   const follow: CameraFollow = { x: 0, y: 0, vx: 0, vy: 0, tether: null };
   const bodyFrame: BodyViewFrame = {
     time: 0,
@@ -218,6 +229,13 @@ export function createTransitView(host: ViewHost): StageView {
       held.id = body.id;
       held.spin = power.level;
       held.beta = Math.tanh(curr.tWIn);
+      const goal = f.spec.bodies[f.next];
+      held.next = goal ? nextRing : null;
+      if (goal) {
+        nextRing.x = f.bodies[f.next]!.x;
+        nextRing.y = f.bodies[f.next]!.y;
+        nextRing.ring = f.ringRadius(goal, curr);
+      }
       follow.tether = held;
     }
     rig.update(follow, info.dt, info.time, ctx.quality.shake, simDt);
