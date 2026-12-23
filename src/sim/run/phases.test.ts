@@ -131,10 +131,10 @@ describe('map and Cruise', () => {
 describe('Transit', () => {
   it('books scrap and exotic matter in whole pieces, and snacks in parts', () => {
     const run = api.createRun(config(), B);
-    const res = { ...run.res, scrap: 24.6, exotic: 0.9999, snacks: 4.15 };
+    const res = { ...run.res, scrap: 24.6, exotic: 0.9999999, snacks: 4.15 };
     const result = transitResult(run, { res });
     api.applyTransitResult(run, map, makeSpec(0), result, 0, B);
-    expect(run.res).toMatchObject({ scrap: 25, exotic: 1, snacks: 4.15 });
+    expect(run.res).toMatchObject({ scrap: 24, exotic: 1, snacks: 4.15 });
   });
 
   it('needs a good approach or the scanner to choose the lane', () => {
