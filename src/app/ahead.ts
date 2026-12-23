@@ -46,9 +46,13 @@ export function rememberContent(source: ContentSource): ContentSource {
     leg: (of, id) => recall(of, legs, id, () => source.leg(of, id)),
     beforeChoice: source.beforeChoice
       ? (of, run) => {
+          const kinds = () => of.nodes.map((node) => node.archetype).join();
+          const before = kinds();
           source.beforeChoice!(of, run);
-          // The help changes what the next systems offer. Courses do not depend on it.
           systems.clear();
+          // Courses do not depend on the help, but a system of another kind has another sky, and the
+          // flight there shows it.
+          if (kinds() !== before) legs.clear();
         }
       : undefined,
   };

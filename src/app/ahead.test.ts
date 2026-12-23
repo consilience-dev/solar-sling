@@ -174,3 +174,22 @@ it('makes every place once per map, and systems again after the map has helped',
   const again = content.map(CONFIG);
   expect(content.leg(again, 0)).not.toBe(leg);
 });
+
+it('makes a flight again when the help changes the kind of a system, whose sky it shows', () => {
+  const content = rememberContent({
+    ...fixtureContent(DEFAULT_BALANCE),
+    beforeChoice(map) {
+      map.nodes[1]!.archetype = 'outpost';
+    },
+  });
+  const map = content.map(CONFIG);
+  const run = runLogic.createRun(CONFIG, DEFAULT_BALANCE);
+  map.nodes[1]!.archetype = 'pulsar';
+  const leg = content.leg(map, 0);
+  content.beforeChoice!(map, run);
+  const changed = content.leg(map, 0);
+  expect(changed).not.toBe(leg);
+  // Nothing changed this time, so the flight that is ready stays.
+  content.beforeChoice!(map, run);
+  expect(content.leg(map, 0)).toBe(changed);
+});

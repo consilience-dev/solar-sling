@@ -42,7 +42,9 @@ export const systemKey = (node: MapNode, bucket: number): string =>
     ':',
   );
 
-export const legKey = (fromNode: number): string => `leg:${fromNode}`;
+/** A lifeline that changes a system changes its sky, and the flight there shows that sky. */
+export const legKey = (map: GalaxyMap, fromNode: number): string =>
+  ['leg', fromNode, ...onward(map, fromNode).map((e) => map.nodes[e.to]!.archetype)].join(':');
 
 /**
  * Everything worth preparing at this moment, most urgent first: what the player needs next, then the
@@ -58,7 +60,7 @@ export function planJobs(map: GalaxyMap, run: RunSummary, balance: BalanceConfig
   };
   const addLeg = (fromNode: number) => {
     if (onward(map, fromNode).length === 0) return;
-    const key = legKey(fromNode);
+    const key = legKey(map, fromNode);
     jobs.set(key, { kind: 'leg', key, fromNode });
   };
   const addNextLayer = (fromNode: number, w: number) => {
