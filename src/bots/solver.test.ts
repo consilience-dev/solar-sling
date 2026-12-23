@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SystemSpec, TransitEntry } from '@/contracts';
-import { DEFAULT_BALANCE as BALANCE, TICK_HZ } from '@/contracts';
+import { DEFAULT_BALANCE as BALANCE, C_SU, TICK_HZ } from '@/contracts';
+import { TAU } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { TRANSIT_FIXTURES, transitSim } from '@/sim/transit';
 import { bearingOf, blankShip, copyShip, End, FlightModel, rapidity } from './model';
@@ -186,6 +187,29 @@ describe('simple plans', () => {
       expect(found.worstDw).toBeLessThanOrEqual(found.plan.dw + 1e-9);
       expect(replay(spec(name), ENTRY.w, found.plan).w).toBe(found.plan.wOut);
     }
+  });
+
+  it('find the safe swing around a fast planet, although most releases fly off backward', () => {
+    const base = spec('fxSunlike');
+    const star = base.bodies[0]!;
+    const planet = base.bodies[1]!;
+    const a = 100;
+    const beta = 0.59;
+    const fast: SystemSpec = {
+      ...base,
+      radius: 300,
+      pickups: [],
+      bodies: [
+        { ...star, anchor: null },
+        {
+          ...planet,
+          orbit: { ...planet.orbit!, a, e: 0, period: (TAU * a) / (beta * C_SU) },
+        },
+      ],
+      entryLanes: [{ offset: -80, label: 'port' }],
+    };
+    const found = findSimple(fast, { lane: 0, w: 1 }, STATS, BALANCE, 0)!;
+    expect(found.worstDw).toBeGreaterThan(0.3);
   });
 
   it('survive 200 flights with random timing errors, each swing aimed after seeing the last', () => {

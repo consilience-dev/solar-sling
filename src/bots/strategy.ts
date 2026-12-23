@@ -27,6 +27,8 @@ const TUNING = {
   /** Swings that get the full timing test, and how many of those are followed up, by swings left. */
   tested: 60,
   followed: [3, 4, 6],
+  /** Swings after which the ship can simply coast out: this many are always followed up. */
+  followedOut: 2,
   /** At most this many tested swings with the same body and turn. */
   perGroup: 5,
   /** How much of the next swing's possible gain counts when a state is judged at a glance. */
@@ -67,6 +69,8 @@ interface Candidate {
   /** The state after exact timing. */
   exact: Ship | null;
   docks: boolean;
+  /** True when the ship can simply coast out afterwards, whatever the timing. */
+  leaves: boolean;
 }
 
 interface Root {
@@ -101,7 +105,9 @@ export class SimpleStrategy {
     }
     tested.sort((a, b) => b.glance - a.glance);
     const follow = TUNING.followed[Math.min(swings, TUNING.followed.length) - 1]!;
-    for (const c of tested.slice(0, follow)) {
+    // A swing that flies off backward at speed looks better at a glance than one that leads out.
+    const sure = tested.slice(follow).filter((c) => c.leaves);
+    for (const c of [...tested.slice(0, follow), ...sure.slice(0, TUNING.followedOut)]) {
       let worst = TUNING.dockValue;
       if (!c.docks) {
         const left = fuel - (c.turn?.ticks ?? 0) * this.limits.fuelPerTick;
@@ -157,10 +163,14 @@ export class SimpleStrategy {
     return end === End.Exited && acceptable(goal, bearingOf(at)) ? rapidity(at) : -Infinity;
   }
 
+  /** Whether the state last passed to `glance` can coast out. */
+  private leaves = false;
+
   /** Value of a state without searching: the way out, or the chance to get back on course. */
   private glance(ship: Ship, swings: number): number {
     const { goal } = this.limits;
     const out = this.wayOut(ship);
+    this.leaves = out > -Infinity;
     const w = rapidity(ship);
     let hope = -Infinity;
     if (swings > 0) {
@@ -212,7 +222,7 @@ export class SimpleStrategy {
       if (model.holdDocked && this.limits.goal.dockBody >= 0) {
         const release = p.tick + count + TUNING.dockHoldOn;
         const glance = TUNING.dockValue - p.tick / model.maxTick;
-        out.push({ ...base, swing: { ...swing, release }, glance, docks: true });
+        out.push({ ...base, swing: { ...swing, release }, glance, docks: true, leaves: true });
         continue;
       }
       const total = model.sweepAt(count - 1);
@@ -226,7 +236,13 @@ export class SimpleStrategy {
         if (model.letGo(i, ship) < 0) continue;
         const release = p.tick + i + 1;
         const glance = this.glance(ship, swingsLeft);
-        out.push({ ...base, swing: { ...swing, release }, glance, docks: false });
+        out.push({
+          ...base,
+          swing: { ...swing, release },
+          glance,
+          docks: false,
+          leaves: this.leaves,
+        });
       }
     }
   }
@@ -235,6 +251,7 @@ export class SimpleStrategy {
   private test(c: Candidate, swingsLeft: number): boolean {
     const { jitter } = this.limits;
     let low = Infinity;
+    let leaves = true;
     for (let a = -1; a <= 1; a++) {
       for (let b = -1; b <= 1; b++) {
         const end = this.fly(c.start, c.swing, a * jitter, b * jitter);
@@ -242,6 +259,7 @@ export class SimpleStrategy {
         if (end === 'docked') continue;
         if (a === 0 && b === 0) c.exact = copyShip(blankShip(), this.out);
         const value = this.glance(this.out, swingsLeft);
+        leaves &&= this.leaves;
         if (value < low) {
           low = value;
           c.worst = copyShip(c.worst ?? blankShip(), this.out);
@@ -249,6 +267,7 @@ export class SimpleStrategy {
       }
     }
     if (!c.docks) c.glance = low;
+    c.leaves = leaves;
     return true;
   }
 
@@ -283,7 +302,7 @@ function shortlist(all: Candidate[]): Candidate[] {
   const out: Candidate[] = [];
   for (const c of all) {
     const turn = c.turn === null ? 0 : c.turn.steer * c.turn.ticks;
-    const group = c.swing.body * 1000 + turn + 200;
+    const group = (c.swing.body * 1000 + turn + 200) * (c.leaves ? -1 : 1);
     const n = seen.get(group) ?? 0;
     if (n >= TUNING.perGroup) continue;
     seen.set(group, n + 1);
