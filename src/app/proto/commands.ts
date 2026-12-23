@@ -1,8 +1,10 @@
 import { type Commands, canBindPad, type PadBindings } from '../controls/bindings';
 import type { Shake } from '../controls/input';
 
-/** What this page does besides flying. `go` starts a flight from a card and means nothing during one. */
-export type Command = 'go' | 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute';
+/** What this page does besides flying. `go` starts a flight from a card and means nothing during
+ * one, and `back` goes back among the buttons of the result. */
+export type Command =
+  'go' | 'back' | 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute';
 
 /** They stay where they are, so that there is always a way back. */
 export const COMMANDS: Readonly<Commands<Command>> = {
@@ -16,7 +18,7 @@ export const COMMANDS: Readonly<Commands<Command>> = {
     KeyT: 'tune',
     KeyM: 'mute',
   },
-  pad: { 3: 'camera', 15: 'next', 9: 'tune' },
+  pad: { 3: 'camera', 14: 'back', 15: 'next', 9: 'tune' },
   shared: { 0: 'go' },
 };
 

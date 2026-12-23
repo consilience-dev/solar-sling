@@ -1,5 +1,6 @@
 import type { FrameInfo } from '@/contracts';
 import type { CameraMode, CameraValues, FreeLooks, UpRule } from '@/render/momentum/camera';
+import type { GhostShip } from '@/render/momentum/ghosts';
 import type { momentum } from '@/sim';
 import type { Picture } from './tune';
 
@@ -26,6 +27,8 @@ export interface FlightView {
     events: readonly momentum.FlightEvent[],
     gauges: Readonly<Gauges>,
   ): void;
+  /** The other ships of the next frame. A ship keeps its place in the list, and null is an empty one. */
+  setShips(ships: readonly (GhostShip | null)[]): void;
   setCamera(mode: CameraMode): void;
   /** The ring that is marked and that the ring camera looks at: its index, or -1 for the destination. */
   setLock(ring: number): void;
@@ -49,5 +52,7 @@ export interface FlightView {
   buoyStep(): number;
   /** The marker of the ship's drift warns, or not. */
   setDriftWarning(on: boolean): void;
+  /** The next frame shows another moment: trails, sparks and the camera begin anew. */
+  jump(): void;
   resize(): void;
 }

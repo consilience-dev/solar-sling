@@ -78,15 +78,6 @@ export function pointingText(pointing: Record<Engine, number>): string {
   return ENGINE[used[0] ?? 'rocket'];
 }
 
-/** How an arrival compares with the time to beat and with the best one before it, in words. */
-export function timeText(seconds: number, par: number, best?: number): string {
-  const off = Math.abs(seconds - par);
-  const against = seconds <= par ? `${one(off)} s under par` : `${one(off)} s over par`;
-  if (best === undefined) return `${against}.`;
-  if (seconds < best) return `${against}. Your best here, by ${one(best - seconds)} s.`;
-  return `${against}. Your best here is ${one(best)} s.`;
-}
-
 /** Which rings were flown past, and with which camera. */
 const missText = (misses: readonly Miss[]): string =>
   misses.length === 0

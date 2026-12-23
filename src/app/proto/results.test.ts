@@ -1,51 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { type FlightReport, pointingText, reportLine, timeText, uncounted } from './results';
-
-const report: FlightReport = {
-  seed: 3,
-  outcome: 'arrived',
-  seconds: 34.26,
-  par: 46.875,
-  hits: 1,
-  hull: 3,
-  hullOf: 4,
-  gates: 2,
-  gatesOf: 3,
-  goneBackFor: 1,
-  longestChain: 2,
-  fuelBurned: 61.4,
-  boostsUsed: 2,
-  emptySeconds: 0,
-  dodges: 3,
-  stalls: 1,
-  driftRemoved: 212.4,
-  flipResets: 1,
-  gateResets: 0,
-  distanceResets: 2,
-  nearMisses: 4,
-  glides: 1,
-  bounces: 3,
-  skims: 2,
-  stabiliser: false,
-  bonus: 0,
-  hints: 2,
-  entrySpeed: 0.664,
-  endSpeed: 0.801,
-  topSpeed: 0.853,
-  pointing: { rocket: 34.26, drive: 0 },
-  camera: 'ring',
-  isPractice: false,
-  misses: [
-    { ring: 1, camera: 'ring' },
-    { ring: 3, camera: 'free' },
-  ],
-  picture: 'high',
-  device: 'pad',
-  turning: 'classic',
-  frameMean: 16.93,
-  frameWorst: 41.2,
-  sliders: { thrust: 120, turn: 1, rocks: 1.25 },
-};
+import { report } from './report-fixture';
+import { pointingText, reportLine, uncounted } from './results';
 
 describe('results line', () => {
   it('says everything on one line that can be pasted', () => {
@@ -82,11 +37,5 @@ describe('results line', () => {
     expect(uncounted({ isPractice: false, stabiliser: false })).toBe('');
     expect(uncounted({ isPractice: true, stabiliser: false })).toContain('Practice');
     expect(uncounted({ isPractice: false, stabiliser: true })).toContain('stabiliser');
-  });
-
-  it('compares a time with par and with the best one before it', () => {
-    expect(timeText(42, 40)).toBe('2.0 s over par.');
-    expect(timeText(38.5, 40, 41)).toBe('1.5 s under par. Your best here, by 2.5 s.');
-    expect(timeText(39, 40, 37)).toBe('1.0 s under par. Your best here is 37.0 s.');
   });
 });

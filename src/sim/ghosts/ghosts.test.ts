@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { acos, hypot, PI, sin } from '@/core/dmath';
+import { acos, cos, hypot, PI, sin } from '@/core/dmath';
 import { hashString, makeRng } from '@/core/prng';
 import { makeLeg } from '../momentum/course';
 import { carefulPilot, casualPilot, idle, type Pilot } from '../momentum/pilots';
 import { createFlight, FLIGHT_TUNING, type Flight, stepFlight } from '../momentum/step';
-import type { Dir, FlightInput, FlightLeg, FlightTuning } from '../momentum/types';
+import type { Dir, FlightInput, FlightLeg, FlightSurface, FlightTuning } from '../momentum/types';
 import { CODE_WORDS, readRunCode, VERSION, writeRunCode } from './code';
 import {
   FlightRecorder,
@@ -269,6 +269,31 @@ describe('a recording', () => {
     const flight = createFlight(makeLeg(1), ENTRY_W);
     stepFlight(flight, idle(), DT);
     expect(() => new FlightRecorder(flight, COURSE)).toThrow();
+  });
+});
+
+describe('a flight over hulls', () => {
+  const hull = (z: number, y: number, tilt: number): FlightSurface => ({
+    ...{ x: 0, y, z, length: 600, width: 900 },
+    ...{ normal: [0, cos(tilt), -sin(tilt)], along: [0, sin(tilt), cos(tilt)] },
+  });
+  // A level one just under the ship, and one that rises to meet it faster.
+  const surfaces = [hull(200, -25, 0), hull(1100, 0, 0.45)];
+  const leg: FlightLeg = { ...makeLeg(1), rocks: [], gates: [], surfaces };
+  const { run } = fly(() => idle(), leg);
+
+  it('has the glide and the bounce with the hull they were on, and is proven', () => {
+    const landings = run.events.filter(({ name }) => /glide|bounce|hit/.test(name));
+    expect(landings.slice(0, 2)).toMatchObject([
+      { name: 'glide', index: 0 },
+      { name: 'bounce', index: 1 },
+    ]);
+    expect(isProven(decoded(run), leg)).toBe(true);
+  });
+
+  it('is of another course once a hull has moved', () => {
+    const moved = { ...leg, surfaces: [surfaces[0]!, hull(1101, 0, 0.45)] };
+    expect(isProven(run, moved)).toBe(false);
   });
 });
 

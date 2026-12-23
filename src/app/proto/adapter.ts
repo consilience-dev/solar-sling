@@ -1,5 +1,5 @@
-import { makeCorner, makeCourse, makeFirstMap, makeRingMap } from '@/gen/momentum';
-import { type ghosts, momentum } from '@/sim';
+import { makeCorner, makeCourse, makeFirstMap, makeGlideMap, makeRingMap } from '@/gen/momentum';
+import { type ghosts, map, momentum } from '@/sim';
 import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
 
@@ -58,14 +58,16 @@ export const clockFor = (leg: Readonly<momentum.FlightLeg>): number =>
 
 /** The belt course that came first stands here among the ring maps, to compare. */
 const BELTS_AT = 4;
-/** A corner round a star. New ring maps go on after it. */
+/** A corner round a star, and hulls to glide on. New ring maps go on after them. */
 export const CORNER_AT = 7;
+export const GLIDE_AT = 8;
 
 /** By kind. Raise one when what it builds changes, so that a run flown before is known to be older. */
 const VERSIONS: Readonly<Record<string, number>> = {
   open: 1,
   mist: 1,
   corner: 2,
+  glide: 1,
   belts: 1,
   rings: 1,
 };
@@ -74,7 +76,7 @@ const DENSITY = { min: 0.5, max: 2 };
 
 /**
  * Which course has a number, from 1: a gentle ring map filled with mist, the same without, one with a hairpin
- * and a climb, the three rings between belts, two new ring maps, a corner round a star, and then new ring maps
+ * and a climb, the three rings between belts, two new ring maps, a corner round a star, hulls to glide on, and then new ring maps
  * without end. `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps
  * this choice.
  */
@@ -89,6 +91,7 @@ export function chooseCourse(number: number, density: number): ghosts.CourseChoi
   if (number === 1) return choice('mist', 1);
   if (number === BELTS_AT) return choice('belts', 1);
   if (number === CORNER_AT) return choice('corner', 1);
+  if (number === GLIDE_AT) return choice('glide', 1);
   return choice('rings', number - 1, { isGentle: number === 2 });
 }
 
@@ -99,6 +102,7 @@ export function buildCourse({ kind, id, options }: ghosts.CourseChoice): momentu
   if (kind === 'open') return openSpace(density);
   if (kind === 'mist') return makeFirstMap(seed, density);
   if (kind === 'corner') return makeCorner();
+  if (kind === 'glide') return makeGlideMap();
   if (kind === 'belts') return makeCourse(seed, density);
   if (kind === 'rings') return makeRingMap(seed, { density, isGentle: options.isGentle === true });
   throw new Error(`No such course: ${kind}`);
@@ -137,6 +141,14 @@ export function ringsOf({ leg, gateTaken }: Readonly<Flight>): {
   });
   return out;
 }
+
+/** The gas round the ship is a stream that carries it, and not mist at rest. */
+export function isInStream(s: Readonly<Flight>): boolean {
+  const gas = map.gasAt(s.leg.mist ?? [], s);
+  return gas !== null && Math.hypot(...gas.flow) > STREAM;
+}
+/** Slower gas than this is mist, cu/s. */
+const STREAM = 10;
 
 /** The ship is where a current carries it back in. */
 export function isPastEdge({ x, y, z, leg, tuning }: Readonly<Flight>): boolean {

@@ -1,6 +1,7 @@
 import {
   BufferAttribute,
   BufferGeometry,
+  CanvasTexture,
   Color,
   DynamicDrawUsage,
   Float32BufferAttribute,
@@ -16,9 +17,13 @@ import {
   PlaneGeometry,
   Quaternion,
   ShaderMaterial,
+  Sprite,
+  SpriteMaterial,
+  SRGBColorSpace,
   Vector3,
 } from 'three';
 import type { ghosts } from '@/sim';
+import { toOverlay } from '../core/overlay';
 import type { RenderContext } from '../core/types';
 import { buildDomeGeometry, buildHullGeometry } from '../ship/geometry';
 import ghostFrag from './glsl/ghost.frag.glsl?raw';
@@ -40,12 +45,20 @@ const TUNING = {
    * Far away it is drawn larger, up to `grow` times, so that it stays this share of its distance across and its
    * attitude can still be read. It must never look nearer than something it is behind, so no more than that.
    */
-  least: 0.026,
-  grow: 2.5,
+  least: 0.034,
+  grow: 5,
+  /**
+   * From here to there, cu, its glass turns to solid light, and a small saucer of its own is drawn over the scene:
+   * a few points of glass are lost in a ring's light and among rocks.
+   */
+  solid: { from: 50, to: 140 },
   /** Nearer than `from` cu to the pilot's ship a ghost starts to fade, and at `gone` nothing is left of it. */
   near: { from: 60, gone: 22 },
-  /** The same round the ship on screen, as multiples of the ship's own size there. */
-  disc: { from: 2.3, gone: 1.5, ship: 2.9 },
+  /**
+   * The same round the ship on screen, as multiples of the ship's own size there. The ring camera has the next ring
+   * at 1.6 of it, which is where the ghosts are too, so there they must be seen in full.
+   */
+  disc: { from: 1.45, gone: 1.05, ship: 2.9 },
   trail: {
     /** Seconds. Longer than the pilot's own, because a ghost's line is the lesson. */
     life: 4,
@@ -57,10 +70,17 @@ const TUNING = {
     /** It fades this close to the camera, cu. */
     eye: { from: 6, to: 20 },
     /** Never thinner than this share of its distance, or it breaks into dots far away. */
-    leastWidth: 0.0026,
+    leastWidth: 0.004,
   },
   /** A soft light on the ship, never smaller than this share of its distance, so that it is found far away. */
   halo: { size: 8, least: 0.045, gain: 0.5 },
+  /** The small saucer that stands for a ghost far away: its height as a share of the screen's, and its place among signs. */
+  glyph: { height: 0.03, wide: 2, pixels: 64, order: -1 },
+  /**
+   * The arrow to a ghost ahead that is out of view. In halves of the screen's height: how far from the middle it is at
+   * the most, across for each unit of the screen's width, and its size. A ghost is in view within `seen` of the edge.
+   */
+  arrow: { across: 0.8, up: 0.7, size: 0.05, seen: 0.95, rate: 6, pixels: 64, depth: 10 },
   marks: 96,
   /** How far ahead of its last place a ghost may be before it counts as moved, cu, and cu/s. */
   jump: { slack: 30, speed: 900 },
@@ -77,6 +97,8 @@ const TUNING = {
   /** The word beside a ghost stays this long. */
   word: { seconds: 1, below: 5 },
   name: { alpha: 0.85, scale: 0.95 },
+  /** Signs that would lie on each other go below one another: the height of a line, as a share of the screen's, 1/s. */
+  lines: { height: 0.026, rate: 10 },
 };
 
 /** White, lilac, pink, pale gold, and apricot for a player: clear of the pilot's blue, the rocks' red and the rings' green. */
@@ -97,6 +119,8 @@ export interface GhostShip {
   color: string;
   /** Drawn on a canvas as plain text. */
   label: string;
+  /** It is further along the course than the pilot, so an arrow may point to it when it is out of view. */
+  isAhead?: boolean;
 }
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
@@ -133,6 +157,38 @@ export class ClearSpace {
   }
 }
 
+/** Finds each sign a line of its own where several ghosts are close together on screen. */
+export class SignLines {
+  private readonly taken: { x: number; half: number; y: number }[] = [];
+  private readonly p = new Vector3();
+
+  begin(): void {
+    this.taken.length = 0;
+  }
+
+  /**
+   * How many lines lower a sign hangs that belongs at `at`. `half` is half its width in halves of the screen's
+   * height, and `height` that of a line as a share of the screen's.
+   */
+  lineFor(at: Vector3, camera: PerspectiveCamera, half: number, height: number): number {
+    const p = this.p.copy(at).project(camera);
+    // Behind the camera, where no sign is seen.
+    if (p.z > 1) return 0;
+    const x = p.x * camera.aspect;
+    const line = 2 * height;
+    const near = this.taken.filter((sign) => Math.abs(sign.x - x) < sign.half + half);
+    let y = p.y;
+    // The nearest sign above that it would lie on, again until it lies on none.
+    for (let tries = near.length; tries > 0; tries--) {
+      const other = near.find((sign) => Math.abs(sign.y - y) < line * 0.99);
+      if (!other) break;
+      y = other.y - line;
+    }
+    this.taken.push({ x, half, y });
+    return (p.y - y) / line;
+  }
+}
+
 /** The words that a move is shown with, or none. A dodge names its side as the pilot sat in the ship. */
 export function moveWord(
   { name, way }: Readonly<ghosts.GhostEvent>,
@@ -141,6 +197,8 @@ export function moveWord(
   if (name === 'stall') return 'STALL';
   if (name === 'kick') return 'KICK';
   if (name === 'skim') return 'SKIM';
+  if (name === 'glide') return 'GLIDE';
+  if (name === 'bounce') return 'BOUNCE';
   if (name !== 'dodge') return '';
   const above = way[0] * up[0] + way[1] * up[1] + way[2] * up[2];
   const beside = way[0] * right[0] + way[1] * right[1] + way[2] * right[2];
@@ -180,6 +238,8 @@ interface Seen {
   kick: number;
   word: string;
   wordFor: number;
+  /** How many lines its sign hangs lower, to be clear of another's. */
+  lower: number;
   isNew: boolean;
 }
 
@@ -192,12 +252,13 @@ const newSeen = (): Seen => ({
   kick: 0,
   word: '',
   wordFor: 0,
+  lower: 0,
   isNew: true,
 });
 
 /**
  * Up to four ghosts: glass saucers, their trails, and what shows their moves. All saucers are one draw call, all
- * trails one, all marks one, and each ghost has one sign. Nothing here can cover the pilot's ship.
+ * trails one, all marks one, and each ghost has one sign and, far away, one small saucer. Nothing here can cover the pilot's ship.
  */
 export class GhostShips {
   readonly object = new Group();
@@ -205,9 +266,13 @@ export class GhostShips {
   showWords = true;
   private readonly bodies: InstancedMesh<BufferGeometry, ShaderMaterial>;
   private readonly tint: InstancedBufferAttribute;
+  private readonly solid: InstancedBufferAttribute;
   private readonly trails: Trails;
   private readonly spots: Spots;
   private readonly labels = new Labels();
+  private readonly signs = new SignLines();
+  private readonly glyphs = new Glyphs();
+  private readonly arrow = new Arrow();
   private readonly seen = Array.from({ length: TUNING.most }, newSeen);
   private readonly marks: Mark[] = [];
   private readonly clear = new ClearSpace();
@@ -222,8 +287,10 @@ export class GhostShips {
   constructor(ctx: RenderContext) {
     const geometry = ghostGeometry();
     this.tint = new InstancedBufferAttribute(new Float32Array(TUNING.most * 4), 4);
-    this.tint.setUsage(DynamicDrawUsage);
+    this.solid = new InstancedBufferAttribute(new Float32Array(TUNING.most), 1);
+    for (const a of [this.tint, this.solid]) a.setUsage(DynamicDrawUsage);
     geometry.setAttribute('aTint', this.tint);
+    geometry.setAttribute('aSolid', this.solid);
     const glass = new ShaderMaterial({
       glslVersion: GLSL3,
       vertexShader: ghostVert,
@@ -240,7 +307,8 @@ export class GhostShips {
     this.bodies.renderOrder = 56;
     this.trails = new Trails(ctx);
     this.spots = new Spots(ctx);
-    this.object.add(this.trails.object, this.bodies, this.spots.object, this.labels.object);
+    this.object.add(this.trails.object, this.bodies, this.spots.object);
+    this.object.add(this.glyphs.object, this.arrow.object, this.labels.object);
   }
 
   /** Forgets trails and marks, for a new flight. */
@@ -249,9 +317,17 @@ export class GhostShips {
     this.marks.length = 0;
   }
 
-  /** `pilot` is where the pilot's own ship is drawn. A ghost keeps its place in the list while it flies. */
-  update(ships: readonly GhostShip[], pilot: Vector3, camera: PerspectiveCamera, dt: number): void {
-    const { seen, clear, eye, at, trails, spots, labels, bodies, tint } = this;
+  /**
+   * `pilot` is where the pilot's own ship is drawn. A ghost keeps its place in the list while it flies, and null
+   * is a place that nobody has now.
+   */
+  update(
+    ships: readonly (GhostShip | null)[],
+    pilot: Vector3,
+    camera: PerspectiveCamera,
+    dt: number,
+  ): void {
+    const { seen, clear, eye, at, trails, spots, labels, bodies, tint, signs, glyphs } = this;
     const count = Math.min(TUNING.most, ships.length);
     eye.setFromMatrixPosition(camera.matrixWorld);
     clear.set(pilot, eye);
@@ -259,7 +335,11 @@ export class GhostShips {
     trails.begin();
     spots.begin();
     labels.begin();
+    signs.begin();
+    glyphs.begin();
     let drawn = 0;
+    let next: Seen | null = null;
+    let least = Number.POSITIVE_INFINITY;
     for (let i = 0; i < TUNING.most; i++) {
       const ghost = ships[i];
       const s = seen[i]!;
@@ -271,6 +351,10 @@ export class GhostShips {
       trails.add(s, eye, clear);
       const share = clear.at(s.p);
       const far = s.p.distanceTo(eye);
+      if (ghost.isAhead && far < least) {
+        least = far;
+        next = s;
+      }
       const { halo, name, word } = TUNING;
       spots.add(s.p, Math.max(halo.size, halo.least * far), s.color, halo.gain * share, 0);
       const body = Math.min(TUNING.grow * TUNING.scale, Math.max(TUNING.scale, TUNING.least * far));
@@ -281,12 +365,22 @@ export class GhostShips {
         attitudeOf(this.nose, this.up, this.turn);
         bodies.setMatrixAt(drawn, this.matrix.compose(s.p, this.turn, this.size.setScalar(body)));
         tint.setXYZW(drawn, s.color.r, s.color.g, s.color.b, share);
+        this.solid.setX(drawn, smooth(TUNING.solid.from, TUNING.solid.to, far));
         drawn += 1;
+        const tilt = this.up.transformDirection(camera.matrixWorldInverse);
+        glyphs.add(s, tilt, tanHalf, share * this.solid.getX(drawn - 1));
         const isWord = this.showWords && s.wordFor > 0;
         at.set(0, -1, 0).transformDirection(camera.matrixWorld);
         at.multiplyScalar(word.below + 0.6 * halo.least * far).add(s.p);
         const text = isWord ? s.word : ghost.label;
         const alpha = share * (isWord ? Math.min(1, 4 * s.wordFor) : name.alpha);
+        const { lines } = TUNING;
+        const half = labels.halfWidth(text, s.hue) / 540;
+        const free = signs.lineFor(at, camera, half, lines.height);
+        s.lower += (free - s.lower) * Math.min(1, lines.rate * dt);
+        const depth = this.nose.copy(at).applyMatrix4(camera.matrixWorldInverse).z;
+        this.up.set(0, 1, 0).transformDirection(camera.matrixWorld);
+        at.addScaledVector(this.up, 2 * s.lower * lines.height * tanHalf * depth);
         const { x, y, z } = at;
         labels.add(text, s.hue, x, y, z, tanHalf, alpha, isWord ? 1 : name.scale);
       }
@@ -295,9 +389,11 @@ export class GhostShips {
     trails.end();
     spots.end();
     labels.end();
+    glyphs.end();
+    this.arrow.point(next, camera, tanHalf, dt);
     bodies.count = drawn;
     bodies.visible = drawn > 0;
-    bodies.instanceMatrix.needsUpdate = tint.needsUpdate = true;
+    bodies.instanceMatrix.needsUpdate = tint.needsUpdate = this.solid.needsUpdate = true;
   }
 
   /** Its trail, and the marks that go with it. */
@@ -352,7 +448,8 @@ export class GhostShips {
         puff.v.set(pose.vx, pose.vy, -pose.vz).addScaledVector(way, -fast);
       }
     } else if (e.name === 'stall') this.mark(index, s, stall, s.color);
-    else if (e.name === 'skim') this.mark(index, s, skim, s.color);
+    else if (e.name === 'skim' || e.name === 'glide' || e.name === 'bounce')
+      this.mark(index, s, skim, s.color);
     else if (e.name === 'hit') this.mark(index, s, hit, s.color);
     else if (e.name === 'ring') this.mark(-1, s, ring, s.color);
     const word = moveWord(e, pose);
@@ -401,6 +498,8 @@ export class GhostShips {
     this.trails.dispose();
     this.spots.dispose();
     this.labels.dispose();
+    this.glyphs.dispose();
+    this.arrow.dispose();
   }
 }
 
@@ -431,6 +530,161 @@ export function ghostGeometry(): BufferGeometry {
   }
   for (const g of parts) g.dispose();
   return all;
+}
+
+/** A small flat saucer for each ghost that is far away, over the scene and under the signs. */
+class Glyphs {
+  readonly object = new Group();
+  private readonly pool: Sprite[] = [];
+  private texture: CanvasTexture | null = null;
+  private used = 0;
+
+  constructor() {
+    for (let i = 0; i < TUNING.most; i++) {
+      const sprite = new Sprite(
+        new SpriteMaterial({ sizeAttenuation: false, depthTest: false, transparent: true }),
+      );
+      sprite.renderOrder = TUNING.glyph.order;
+      sprite.visible = false;
+      this.pool.push(sprite);
+      this.object.add(sprite);
+    }
+    toOverlay(this.object);
+  }
+
+  begin(): void {
+    this.used = 0;
+  }
+
+  /** `roof` is the way its roof points as the camera sees it, which leans the saucer over as the ghost rolls. */
+  add({ p, color }: Seen, roof: Vector3, tanHalf: number, alpha: number): void {
+    if (alpha <= 0.01) return;
+    const sprite = this.pool[this.used++]!;
+    const { height, wide } = TUNING.glyph;
+    this.texture ??= saucerTexture();
+    sprite.material.map = this.texture;
+    sprite.material.color.copy(color);
+    sprite.material.opacity = alpha;
+    sprite.material.rotation = Math.atan2(-roof.x, roof.y);
+    sprite.position.copy(p);
+    const h = 2 * tanHalf * height;
+    sprite.scale.set(h * wide, h, 1);
+    sprite.visible = true;
+  }
+
+  end(): void {
+    for (let i = this.used; i < this.pool.length; i++) this.pool[i]!.visible = false;
+  }
+
+  dispose(): void {
+    for (const s of this.pool) s.material.dispose();
+    this.texture?.dispose();
+  }
+}
+
+/** Where on screen the arrow to a place is, in halves of the screen's height, or null while the place is in view. */
+export function arrowTo(
+  p: Vector3,
+  camera: PerspectiveCamera,
+  tanHalf: number,
+): { x: number; y: number; angle: number } | null {
+  const { across, up, seen } = TUNING.arrow;
+  const to = p.clone().applyMatrix4(camera.matrixWorldInverse);
+  const deep = -to.z * tanHalf;
+  const isSeen =
+    deep > 0 && Math.abs(to.y) < seen * deep && Math.abs(to.x) < seen * deep * camera.aspect;
+  if (isSeen) return null;
+  // Straight behind there is no nearer side, so it points down.
+  const angle = Math.hypot(to.x, to.y) < 1e-6 ? -Math.PI / 2 : Math.atan2(to.y, to.x);
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const reach = 1 / Math.hypot(cos / (across * camera.aspect), sin / up);
+  return { x: reach * cos, y: reach * sin, angle };
+}
+
+/** One small arrow near the edge of the screen, to the nearest ghost ahead while it is out of view. */
+class Arrow {
+  readonly object = new Sprite(
+    new SpriteMaterial({ sizeAttenuation: false, depthTest: false, transparent: true, opacity: 0 }),
+  );
+  private readonly at = new Vector3();
+
+  constructor() {
+    this.object.visible = false;
+    this.object.name = 'ghost-arrow';
+    toOverlay(this.object);
+  }
+
+  point(ghost: Seen | null, camera: PerspectiveCamera, tanHalf: number, dt: number): void {
+    const { object, at } = this;
+    const { material } = object;
+    const { size, rate, depth } = TUNING.arrow;
+    const place = ghost && arrowTo(ghost.p, camera, tanHalf);
+    // It comes and goes softly, so that a ghost right at the edge does not make it flicker.
+    const step = rate * dt;
+    material.opacity = clamp01(material.opacity + (place ? step : -step));
+    object.visible = material.opacity > 0;
+    if (!object.visible) return;
+    if (ghost && place) {
+      material.map ??= arrowTexture();
+      material.color.copy(ghost.color);
+      material.rotation = place.angle;
+      at.set(place.x, place.y, 0).multiplyScalar(tanHalf * depth);
+      at.z = -depth;
+    }
+    object.position.copy(at).applyMatrix4(camera.matrixWorld);
+    object.scale.setScalar(2 * tanHalf * size);
+  }
+
+  dispose(): void {
+    this.object.material.map?.dispose();
+    this.object.material.dispose();
+  }
+}
+
+/** White with a dark rim, pointing to the right. */
+function arrowTexture(): CanvasTexture {
+  const { pixels } = TUNING.arrow;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = pixels;
+  const g = canvas.getContext('2d')!;
+  g.scale(pixels, pixels);
+  const shape = new Path2D('M.86 .5 L.24 .84 L.38 .5 L.24 .16 Z');
+  g.lineJoin = 'round';
+  g.lineWidth = 0.14;
+  g.strokeStyle = '#0a0820';
+  g.stroke(shape);
+  g.fillStyle = '#ffffff';
+  g.fill(shape);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+
+/** White with a dark rim, for the ghost's colour to tint: a dome on a disc. */
+function saucerTexture(): CanvasTexture {
+  const { pixels: h, wide } = TUNING.glyph;
+  const canvas = document.createElement('canvas');
+  canvas.width = h * wide;
+  canvas.height = h;
+  const g = canvas.getContext('2d')!;
+  g.scale(h, h);
+  const outline = new Path2D();
+  outline.ellipse(wide / 2, 0.6, 0.8, 0.22, 0, 0, 2 * Math.PI);
+  const dome = new Path2D();
+  dome.ellipse(wide / 2, 0.5, 0.36, 0.36, 0, Math.PI, 2 * Math.PI);
+  dome.closePath();
+  g.lineJoin = 'round';
+  g.lineWidth = 0.16;
+  g.strokeStyle = '#0a0820';
+  g.stroke(outline);
+  g.stroke(dome);
+  g.fillStyle = '#c4c4c4';
+  g.fill(dome);
+  g.fillStyle = '#ffffff';
+  g.fill(outline);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
 }
 
 /** The trails of all ghosts as one strip of quads each, in one draw call. */

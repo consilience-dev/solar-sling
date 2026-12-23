@@ -159,6 +159,7 @@ export class Controls<C extends string> {
   private padNews: 'joined' | 'left' | null = null;
   private padWasPressed = false;
   private blocked = false;
+  private left: ReadonlySet<string> = new Set();
   /** What the player last used. */
   device: Device = 'keys';
   /** Waits for the next key or button instead of flying with it. */
@@ -181,16 +182,20 @@ export class Controls<C extends string> {
         key(e.code);
         return;
       }
+      if (this.left.has(e.code)) return;
       if (isField(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       const command = this.own.keys[e.code];
       if (!command && !this.isBound(e.code)) return;
       e.preventDefault();
-      this.device = 'keys';
+      // A command, such as sound off, is no way of flying: somebody with a controller goes on with it.
+      if (this.isBound(e.code)) this.device = 'keys';
       if (command && !e.repeat) this.queue.push(command);
       this.down.add(e.code);
       this.taps.change(e.code, true);
     });
     window.addEventListener('keyup', (e) => {
+      // A Mac never says that a letter was let go while Cmd was held, so every key is let go with it.
+      if (e.key === 'Meta') this.letGo();
       this.down.delete(e.code);
       this.taps.change(e.code, false);
     });
@@ -205,6 +210,11 @@ export class Controls<C extends string> {
 
   private isBound(code: string): boolean {
     return Object.values(this.keys).some((codes) => codes.includes(code));
+  }
+
+  /** Keys that something else on the page listens to for now. */
+  leave(keys: ReadonlySet<string>): void {
+    this.left = keys;
   }
 
   /** Hands the next key or controller button to the page, once. Null stops waiting. */
@@ -239,9 +249,13 @@ export class Controls<C extends string> {
 
   /** Lets go of the keys, as when the window loses the keyboard, and of the button that gave a command. */
   release(): void {
+    this.letGo();
+    this.reader.spendCommands();
+  }
+
+  private letGo(): void {
     this.down.clear();
     this.taps.clear();
-    this.reader.spendCommands();
   }
 
   /** Before each step of the flight, so that no tap falls between two of them. */

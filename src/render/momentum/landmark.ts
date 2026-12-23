@@ -1,0 +1,158 @@
+import {
+  AdditiveBlending,
+  BufferGeometry,
+  Color,
+  Float32BufferAttribute,
+  GLSL3,
+  Mesh,
+  ShaderMaterial,
+  TorusGeometry,
+  Vector3,
+} from 'three';
+import { type BodySpec, DT, type StarVisual } from '@/contracts';
+import { momentum } from '@/sim';
+import { createStarView } from '../bodies/star';
+import type { BodyView, LightInfo, RenderContext } from '../core/types';
+import hoopsFrag from './glsl/hoops.frag.glsl?raw';
+import hoopsVert from './glsl/hoops.vert.glsl?raw';
+
+/** A small orange star, hot enough to light the gas round it and dim enough to be flown past closely. */
+const TUNING = {
+  star: {
+    ...{ type: 'star', tempK: 4300, lumClass: 'giant', activity: 0.9, coronaScale: 1.7, seed: 11 },
+  } satisfies StarVisual,
+  /** Its light on the ship: a colour, and how strong it is beside the ship's own lamp at the star's skin. */
+  light: { color: new Color(1, 0.4, 0.12), most: 6 },
+  /**
+   * Hoops round it, in the plane of its gas. Inside the first the engine cannot hold a ship against the pull,
+   * inside the second only with more than half of it, and from the third on there is no pull at all.
+   */
+  hoops: {
+    tube: 0.8,
+    segments: 180,
+    dashes: [48, 48, 90],
+    colors: [new Color(1, 0.13, 0.05), new Color(1, 0.5, 0.08), new Color(0.2, 0.55, 1)],
+    light: [2.2, 1.4, 0.5],
+    /** They fade between these distances from the camera, cu. */
+    close: [50, 150],
+  },
+};
+
+/** The one big thing of a map to find the way by. It is also the rock at `rock`, which is what a ship hits. */
+export interface Landmark {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  kind: string;
+  rock: number;
+}
+
+/** The star of a course, if it has one. Other landmarks are still drawn as the rocks that they are. */
+export function starOf(leg: momentum.FlightLeg): Landmark | null {
+  const { landmark } = leg as { landmark?: Landmark };
+  return landmark?.kind === 'star' ? landmark : null;
+}
+
+/** Distances from a star at which its pull is a whole engine, half an engine, and nothing. */
+export function hoopsOf(
+  { pull, near, reach }: momentum.FlightPull,
+  engine = momentum.FLIGHT_TUNING.thrust,
+): [number, number, number] {
+  const at = (force: number) => near * Math.sqrt(Math.max(1, pull / force));
+  return [at(engine), at(engine / 2), reach];
+}
+
+/** Which way the plane faces that the gas round a place lies in. Without such gas it is level. */
+const planeOf = (leg: momentum.FlightLeg, { x, y, z }: Landmark): momentum.Dir =>
+  leg.mist?.find(({ disc: d }) => d && Math.hypot(d.x - x, d.y - y, d.z - z) < 1)?.disc?.normal ?? [
+    0, 1, 0,
+  ];
+
+type HoopMesh = Mesh<BufferGeometry, ShaderMaterial>;
+
+function hoopMesh(radii: readonly number[], normal: momentum.Dir): HoopMesh {
+  const { tube, segments, colors, light, dashes, close } = TUNING.hoops;
+  const parts = radii.map((radius) => new TorusGeometry(radius, tube, 6, segments));
+  const all = new BufferGeometry();
+  const position: number[] = [];
+  const shade: number[] = [];
+  parts.forEach((part, i) => {
+    const flat = part.toNonIndexed();
+    const color = colors[i]!;
+    const [p, uv] = [flat.getAttribute('position'), flat.getAttribute('uv')];
+    for (let k = 0; k < p.count; k++) {
+      position.push(p.getX(k), p.getY(k), p.getZ(k));
+      shade.push(...color.clone().multiplyScalar(light[i]!).toArray(), uv.getX(k) * dashes[i]!);
+    }
+    part.dispose();
+    flat.dispose();
+  });
+  all.setAttribute('position', new Float32BufferAttribute(position, 3));
+  all.setAttribute('aShade', new Float32BufferAttribute(shade, 4));
+  const material = new ShaderMaterial({
+    name: 'star-hoops',
+    glslVersion: GLSL3,
+    vertexShader: hoopsVert,
+    fragmentShader: hoopsFrag,
+    defines: { CLOSE: `vec2(${close.map((x) => x.toFixed(1)).join(', ')})` },
+    transparent: true,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const mesh = new Mesh(all, material);
+  mesh.name = 'star-hoops';
+  mesh.renderOrder = 48;
+  mesh.quaternion.setFromUnitVectors(
+    new Vector3(0, 0, 1),
+    new Vector3(normal[0], normal[1], -normal[2]),
+  );
+  return mesh;
+}
+
+export class LandmarkStar {
+  private readonly view: BodyView;
+  readonly object: BodyView['object'];
+  private readonly hoops: HoopMesh | null = null;
+
+  constructor(
+    ctx: RenderContext,
+    private readonly at: Landmark,
+    leg: momentum.FlightLeg,
+  ) {
+    // It belongs to the course: it stands where it is hit, in its own colour, however fast the stream is.
+    const shared = { ...ctx.shared, uRelBeta: { value: 0 }, uRelGamma: { value: 1 } };
+    const body = { id: at.rock, radius: at.radius } as BodySpec;
+    this.view = createStarView(body, TUNING.star, { ...ctx, shared });
+    this.object = this.view.object;
+    this.object.position.set(at.x, at.y, -at.z);
+    const pull = leg.pulls?.find((p) => Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < 1);
+    if (pull) {
+      this.hoops = hoopMesh(hoopsOf(pull), planeOf(leg, at));
+      this.object.add(this.hoops);
+    }
+  }
+
+  update(camera: Parameters<BodyView['update']>[0]['camera'], time: number, dt = DT): void {
+    this.view.update({ time, dt, lights: [], camera, modeBlend: 1 }, this.at.radius);
+  }
+
+  /** The star as a light on the ship. */
+  lightOn(ship: Vector3): LightInfo {
+    const { color, most } = TUNING.light;
+    const { position } = this.object;
+    return { position, color, intensity: most * this.lightAt(ship), radius: this.at.radius };
+  }
+
+  /** How strongly its light falls on a place, 0 to 1. */
+  lightAt(place: Vector3): number {
+    const away = place.distanceTo(this.object.position) / this.at.radius;
+    return Math.min(1, 1 / (away * away));
+  }
+
+  dispose(): void {
+    this.hoops?.geometry.dispose();
+    this.hoops?.material.dispose();
+    this.view.dispose();
+  }
+}

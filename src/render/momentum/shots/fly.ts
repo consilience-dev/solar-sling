@@ -34,6 +34,8 @@ export interface Take {
   /** Changes the state just before the picture, for flights that the model cannot do yet. */
   pose?: (s: FlightState) => void;
   fuel?: number;
+  /** Fly it a second time, and fail if that compiles the shader of the signs again. */
+  again?: boolean;
   /** Stop this long after the first event of this kind instead, or the `nth`, or before it if negative. */
   after?: { type: FlightEvent['type']; seconds: number; nth?: number };
 }
@@ -91,16 +93,31 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
   const { game, view } = await openFlight(shot.canvas, defaultQuality('high'), shot.renderer);
   game.resize(shot.width, shot.height, 1);
   const { leg, frames } = fly(take);
-  await view.load(leg);
-  if (take.lock !== undefined) view.setLock(take.lock);
-  view.look(...(take.look ?? [0, 0]));
-  view.setCamera(take.camera ?? 'ring');
-  let frame: FrameInfo = { alpha: 1, dt: 0, time: 0 };
-  frames.forEach(({ prev, curr, events }, i) => {
-    frame = { alpha: 1, dt: i === 0 ? 0 : TICKS_PER_FRAME * DT, time: 10 + curr.seconds };
-    view.update(prev, curr, frame, events);
-  });
-  game.render(frame);
+  // `renderer.info` has the type of a program, but not its own types.
+  const signs = () => {
+    const all = (shot.renderer.info.programs ?? []) as unknown as { id: number; type: string }[];
+    return new Set(all.filter((p) => p.type === 'SpriteMaterial').map((p) => p.id));
+  };
+  const known = await show();
+  if (take.again) {
+    const fresh = [...(await show())].filter((id) => !known.has(id));
+    if (known.size === 0) throw new Error('No sign on this flight');
+    if (fresh.length > 0) throw new Error('The signs were compiled again');
+  }
+
+  async function show() {
+    await view.load(leg);
+    if (take.lock !== undefined) view.setLock(take.lock);
+    view.look(...(take.look ?? [0, 0]));
+    view.setCamera(take.camera ?? 'ring');
+    let frame: FrameInfo = { alpha: 1, dt: 0, time: 0 };
+    frames.forEach(({ prev, curr, events }, i) => {
+      frame = { alpha: 1, dt: i === 0 ? 0 : TICKS_PER_FRAME * DT, time: 10 + curr.seconds };
+      view.update(prev, curr, frame, events);
+    });
+    game.render(frame);
+    return signs();
+  }
   const { drawCalls, triangles } = game.stats();
   if (drawCalls > MAX_DRAW_CALLS) throw new Error(`${drawCalls} draw calls`);
   if (triangles > MAX_TRIANGLES) throw new Error(`${triangles} triangles`);

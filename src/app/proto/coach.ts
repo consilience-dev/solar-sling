@@ -15,9 +15,12 @@ const TUNING = {
   braked: 150,
   /** A dodge that took away so much was against the slide, cu/s. */
   slide: 20,
+  /** The nose is off to the side when at most this share of the travel is along it: 60 degrees and more. */
+  aside: 0.5,
 };
 
 type Event = Pick<momentum.FlightEvent, 'type' | 'removed'>;
+type Ship = Pick<momentum.FlightState, 'vx' | 'vy' | 'vz' | 'nose'>;
 
 /** One prompt that comes up at the moment of need, for as long as the need lasts. */
 class Prompt {
@@ -52,7 +55,7 @@ class Prompt {
 export class Coach {
   private readonly dodge = new Prompt();
   private readonly stall = new Prompt();
-  private readonly told = { skim: 0, nearMiss: 0, mist: 0, glide: 0, bounce: 0 };
+  private readonly told = { skim: 0, nearMiss: 0, mist: 0, stream: 0, glide: 0, bounce: 0 };
   /** Hints of any kind given in this flight. */
   shown = 0;
 
@@ -83,7 +86,7 @@ export class Coach {
     if (type === 'stall') this.stall.didIt();
   }
 
-  /** Whether to say what a skim, a glide or a bounce did, that a close pass was not belly first, or what mist does. */
+  /** Whether to say what a skim, a glide or a bounce did, that a close pass was not belly first, or what gas does. */
   explain(what: keyof Coach['told']): boolean {
     if (this.told[what] >= TUNING.times) return false;
     this.told[what] += 1;
@@ -92,24 +95,36 @@ export class Coach {
   }
 }
 
-/** Three things to try in free flight. Each is ticked by doing it, in any order. */
+const MOVES = ['stop', 'aside', 'slide', 'skim'] as const;
+
+/** Moves to try in free flight. Each is ticked by doing it, in any order. */
 export class Drills {
-  /** Brake with a stall, cut a slide with a dodge, get the charge back with the belly. */
-  readonly done = { stop: false, slide: false, skim: false };
+  /** Brake with a stall, do it again with the nose off to the side, cut a slide with a dodge, get the charge back with the belly. */
+  readonly done = { stop: false, aside: false, slide: false, skim: false };
   /** The speed as the last stall began. */
   private before = 0;
+  /** The nose was off to the side of the travel then. */
+  private wasAside = false;
 
   /** After each step of the flight. Returns true when one was done just now. */
-  see(events: readonly Event[], speed: number, isHanging: boolean): boolean {
-    const { stop, slide, skim } = this.done;
+  see(events: readonly Event[], ship: Readonly<Ship>, isHanging: boolean): boolean {
+    const { done } = this;
+    const were = { ...done };
+    const { vx, vy, vz, nose } = ship;
+    const speed = Math.hypot(vx, vy, vz);
     for (const { type, removed = 0 } of events) {
-      if (type === 'stall') this.before = speed;
-      if (type === 'dodge' && removed >= TUNING.slide) this.done.slide = true;
-      if (type === 'skim') this.done.skim = true;
+      if (type === 'stall') {
+        this.before = speed;
+        const along = vx * nose[0] + vy * nose[1] + vz * nose[2];
+        this.wasAside = Math.abs(along) < TUNING.aside * speed;
+      }
+      if (type === 'dodge' && removed >= TUNING.slide) done.slide = true;
+      if (type === 'skim') done.skim = true;
     }
     if (isHanging && (speed < TUNING.stopped || this.before - speed >= TUNING.braked)) {
-      this.done.stop = true;
+      if (this.wasAside) done.aside = true;
+      done.stop = true;
     }
-    return stop !== this.done.stop || slide !== this.done.slide || skim !== this.done.skim;
+    return MOVES.some((move) => done[move] !== were[move]);
   }
 }
