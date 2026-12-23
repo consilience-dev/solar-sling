@@ -1,9 +1,9 @@
 import type { LessonLineId, LessonNoteId } from '@/content';
 import type {
   BodySpec,
+  BodyState,
   GameEvent,
   ReleasePreview,
-  SystemSpec,
   TransitInput,
   TransitSimApi,
   TransitState,
@@ -20,6 +20,7 @@ import {
   type Pass,
   pilotReel,
   releaseShare,
+  ringsAhead,
   type Swing,
   type SwingGoal,
   solveSwing,
@@ -44,10 +45,10 @@ const TUNING = {
   stepSeconds: 22,
   /** Turn, rad, for which the card lets the player feel the spin before it asks for the release. */
   feelSweep: 2 * Math.PI,
-  /** Pieces of loot in a row that make a sweep. A shorter arc counts when it is swept whole. */
+  /** Pieces of loot that make a sweep. A shorter arc counts when it is swept whole. */
   sweepCount: 5,
   /** Share of the line's limit after which letting go matters more than loot. */
-  lootUntil: 0.65,
+  lootUntil: 0.4,
   /** Real seconds a verdict stays on the card. */
   noteSeconds: 2.6,
   /** Seconds after the player's last steering before the navigator holds the course again. */
@@ -55,7 +56,9 @@ const TUNING = {
   /** Distances to pass the bodies at, su. */
   firstMiss: 10,
   secondMiss: 14,
-  /** Closer to the giant than this the course is settled, su. */
+  /** The star is passed at this multiple of its ring. */
+  clearOf: 1.4,
+  /** Closer to the landmark than this the course is settled, su. */
   skimSettled: 20,
   /** The navigator leaves this much fuel for the player. */
   fuelReserve: 15,
@@ -83,20 +86,31 @@ const CONTROL: Record<Step, Control | null> = {
   exit: 'steer',
 };
 const card = promptBuilder(STEPS);
+const body: BodyState = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
 
 interface Bodies {
   first: BodySpec;
   second: BodySpec;
-  giant: BodySpec | null;
+  /** What the ship flies past on the way to the core: a planet with fuel to skim, or else the star. */
+  landmark: BodySpec;
+}
+
+function sideOf(sim: TransitSimApi, s: TransitState, b: BodySpec): Pass['keep'] {
+  const { x, y } = sim.bodyState(s.spec, b.id, s.t, body);
+  const toRight = (x - s.x) * Math.cos(s.bearing) - (y - s.y) * Math.sin(s.bearing);
+  return toRight > 0 ? 'right' : 'left';
 }
 
 /** The bodies the lesson uses, in the order the ship meets them, or null in a system that does not suit it. */
-export function lessonBodies(spec: SystemSpec): Bodies | null {
-  const planets = spec.bodies.filter((b) => b.kind === 'planet' && b.anchor && b.orbit);
-  const giant = planets.find((b) => b.scoop) ?? null;
-  // The home system puts one spare planet close to the star. The ship meets the next two.
-  const [first, second] = planets.filter((b) => b !== giant).slice(-2);
-  return first && second ? { first, second, giant } : null;
+export function lessonBodies(sim: TransitSimApi, start: TransitState): Bodies | null {
+  const met = ringsAhead(sim, start).filter((b) => b.kind === 'planet' && !b.scoop);
+  const [first, second] = met;
+  if (!first || !second) return null;
+  const height = (b: BodySpec) => sim.bodyState(start.spec, b.id, start.t, body).y;
+  const landmark = start.spec.bodies.find(
+    (b) => b.scoop?.resource === 'fuel' && b.anchor && height(b) > height(second),
+  );
+  return { first, second, landmark: landmark ?? start.spec.bodies[0]! };
 }
 
 /**
@@ -110,23 +124,22 @@ export class SwingLesson {
 
   private step: Step = 'coast';
   private readonly checkpoint: TransitState;
+  private readonly firstSide: Pass['keep'];
   private readonly preview: ReleasePreview = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
   private misses = 0;
   private touched = false;
   /** True once the current try has offered a good release. */
   private wasGood = false;
   private demo: Swing | null = null;
-  /** Loot that this step asks for, the best chain of this try, and whether the player was sent back for it. */
+  /** Loot that this step asks for, what this try collected, and whether the player was sent back for it. */
   private loot = 0;
-  private chain = 0;
-  private bestChain = 0;
-  private chainLeft = 0;
+  private collected = 0;
   private hasMissedLoot = false;
   private note: LessonNoteId | null = null;
   private noteTone: 'good' | 'bad' | 'neutral' = 'neutral';
   private noteLeft = 0;
   private steerQuiet = Number.POSITIVE_INFINITY;
-  /** Distance to the target after the last tick, and whether it was growing. */
+  /** Distance to the target after the last tick, and whether the ship is on its way past the target. */
   private last = Number.POSITIVE_INFINITY;
   private isPassing = false;
 
@@ -136,6 +149,7 @@ export class SwingLesson {
     start: TransitState,
     private readonly show: Show,
   ) {
+    this.firstSide = sideOf(sim, start, bodies.first);
     this.checkpoint = sim.clone(start);
     this.publish(start);
   }
@@ -187,7 +201,7 @@ export class SwingLesson {
 
   /** Call after each tick. Returns true when it took the ship back in time. */
   after(s: TransitState): boolean {
-    this.countChain(s);
+    this.countLoot(s);
     const rewound = this.advance(s);
     this.publish(s);
     return rewound;
@@ -203,11 +217,11 @@ export class SwingLesson {
   private get target(): BodySpec {
     if (this.step === 'coast' || this.step === 'swing') return this.bodies.first;
     if (this.step === 'steer' || this.step === 'sweep') return this.bodies.second;
-    return this.bodies.giant ?? this.bodies.second;
+    return this.bodies.landmark;
   }
 
   private goal(s: TransitState): SwingGoal {
-    const { first, second, giant } = this.bodies;
+    const { first, second, landmark } = this.bodies;
     if (this.step === 'swing')
       return {
         body: first.id,
@@ -219,7 +233,7 @@ export class SwingLesson {
       body: second.id,
       minSweep: 0,
       radius: lootRadius(lootAround(s, second.id)),
-      leave: (at) => (giant ? this.passBearing(at, giant) : 0),
+      leave: (at) => this.passBearing(at, landmark),
     };
   }
 
@@ -238,18 +252,24 @@ export class SwingLesson {
   }
 
   private passBearing(s: TransitState, target: BodySpec): number {
-    const { first, second, giant } = this.bodies;
-    const miss: Record<number, number> = {
-      [first.id]: TUNING.firstMiss,
-      [second.id]: TUNING.secondMiss,
-    };
-    if (giant?.scoop) {
-      const closest = Math.max(giant.scoop.inner, giant.radius + 2 * SHIP_RADIUS_SU);
-      miss[giant.id] = (closest + giant.scoop.outer) / 2;
-    }
-    // Coreward is to the right of the ship at the first planet and to the left of it afterwards.
-    const keep: Pass['keep'] = target === first ? 'right' : 'left';
-    return interceptBearing(this.sim, s, { body: target.id, miss: miss[target.id]!, keep });
+    const { first, second } = this.bodies;
+    // The first planet stays on the side where the ship finds it. Later ones pass on the left, so that a swing
+    // around them leads toward the core.
+    const keep = target === first ? this.firstSide : 'left';
+    const miss =
+      target === first
+        ? TUNING.firstMiss
+        : target === second
+          ? TUNING.secondMiss
+          : this.landmarkMiss(s, target);
+    return interceptBearing(this.sim, s, { body: target.id, miss, keep });
+  }
+
+  /** Through the middle of what can be scooped, or well clear of the heat. */
+  private landmarkMiss(s: TransitState, { scoop, radius, ...b }: BodySpec): number {
+    if (!scoop) return (b.anchor?.ringRadius ?? radius) * s.stats.anchorRingMul * TUNING.clearOf;
+    const closest = Math.max(scoop.inner, radius + 2 * SHIP_RADIUS_SU);
+    return (closest + scoop.outer) / 2;
   }
 
   private ring(s: TransitState, b: BodySpec): number {
@@ -262,14 +282,17 @@ export class SwingLesson {
     const leftEarly = s.outcome !== null && this.step !== 'exit' && this.step !== 'medal';
     if (leftEarly) return this.retry(s, 'strayed');
 
-    const isLate = s.mode === ShipMode.Free && s.t - this.checkpoint.t > TUNING.stepSeconds;
+    // A swing that took long is still judged by how it ends.
+    const isJudged = events.some((e) => e.type === 'tetherRelease');
+    const isLate =
+      !isJudged && s.mode === ShipMode.Free && s.t - this.checkpoint.t > TUNING.stepSeconds;
     if (isLate && this.step !== 'exit' && this.step !== 'medal') return this.retry(s, 'strayed');
     if (isLate) this.isLocked = true;
 
     const target = this.target;
     const distance = distanceTo(this.sim, s, target.id);
     const receding = distance > this.last;
-    this.isPassing = receding;
+    this.isPassing = this.isSwing ? receding : this.step === 'medal' && this.isPast(s, target);
     this.last = distance;
     const isClose = distance - this.ring(s, target) < TUNING.grabLead * C_SU * Math.tanh(s.w);
 
@@ -286,8 +309,7 @@ export class SwingLesson {
         if (events.some((e) => e.type === 'scoop')) {
           if (this.note !== 'tankFilled') this.say('tankFilled', 'good');
         }
-        const isPast = receding && distance > this.ring(s, target);
-        if (s.mode === ShipMode.Free && isPast) this.begin('exit', s);
+        if (s.mode === ShipMode.Free && this.isPassing) this.begin('exit', s);
         if (s.outcome !== null) this.done = true;
         return false;
       }
@@ -295,6 +317,12 @@ export class SwingLesson {
         if (s.outcome !== null) this.done = true;
         return false;
     }
+  }
+
+  /** Closer to the core than the landmark and out of its ring. */
+  private isPast(s: TransitState, landmark: BodySpec): boolean {
+    const isAbove = s.y > this.sim.bodyState(s.spec, landmark.id, s.t, body).y;
+    return isAbove && distanceTo(this.sim, s, landmark.id) > this.ring(s, landmark);
   }
 
   private advanceSwing(s: TransitState, receding: boolean, distance: number): boolean {
@@ -324,21 +352,14 @@ export class SwingLesson {
     return this.retry(s, release.forced || this.wasGood ? 'tooLate' : 'tooEarly');
   }
 
-  /** Enough loot collected in a row in this try, or none there to collect. */
+  /** Enough loot collected in this try, or none there to collect. */
   private get hasSwept(): boolean {
-    return this.bestChain >= this.loot;
+    return this.collected >= this.loot;
   }
 
-  /** Pickups in a row, by the rule of the combo. */
-  private countChain(s: TransitState): void {
-    this.chainLeft -= DT;
-    if (this.chainLeft <= 0) this.chain = 0;
-    for (const e of s.events) {
-      if (e.type !== 'pickup') continue;
-      this.chain++;
-      this.chainLeft = s.balance.transit.comboWindow;
-      this.bestChain = Math.max(this.bestChain, this.chain);
-    }
+  private countLoot(s: TransitState): void {
+    for (const e of s.events)
+      if (e.type === 'pickup' && s.spec.pickups[e.id]?.body === this.target.id) this.collected++;
   }
 
   private begin(step: Step, s: TransitState): void {
@@ -355,8 +376,7 @@ export class SwingLesson {
   }
 
   private startTry(): void {
-    this.chain = 0;
-    this.bestChain = 0;
+    this.collected = 0;
     this.touched = false;
     this.wasGood = false;
     this.last = Number.POSITIVE_INFINITY;
