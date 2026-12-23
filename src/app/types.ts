@@ -1,5 +1,6 @@
 import type {
   AudioApi,
+  AudioParams,
   BalanceConfig,
   CruisePolicy,
   CruiseSimApi,
@@ -35,7 +36,9 @@ export interface Mode {
 export type FlightView = CruiseView & { setTargetCam?(on: boolean): void };
 
 /** The audio contract plus what the synthesised music needs. */
-export interface MusicalAudio extends AudioApi {
+export interface MusicalAudio extends Omit<AudioApi, 'setParams'> {
+  /** `dwBest`: gain of the best release on the current circle, for the tether hum. */
+  setParams(params: AudioParams & { dwBest?: number }): void;
   setRegion?(region: RegionId): void;
   setSeed?(seed: number): void;
 }

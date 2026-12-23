@@ -8,7 +8,7 @@ import type {
 } from '@/contracts';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts';
 import { run as runLogic } from '@/sim';
-import { transitHud } from '../hud';
+import { menuHud, transitHud } from '../hud';
 import type { GameContext, Mode } from '../types';
 import { Stage } from './stage';
 
@@ -58,6 +58,7 @@ export class TransitMode implements Mode {
     this.curr = null;
     this.waited = 0;
     this.stage.load(deps.views.transit.load(spec));
+    deps.store.hud.value = menuHud(session, this.mode);
     if (!runLogic.laneChoiceAllowed(run)) this.launch(this.centreLane());
     this.game.publish();
     deps.crew.say(this.mode === 'finale' ? 'finaleStart' : 'systemEnter', spec);
@@ -117,6 +118,7 @@ export class TransitMode implements Mode {
       danger: this.danger(curr),
       hunger: Math.max(0, 1 - curr.res.snacks / curr.stats.maxSnacks),
       dwPreview: preview?.dw ?? 0,
+      dwBest: preview ? preview.wBest - curr.tWIn : 0,
     });
   }
 

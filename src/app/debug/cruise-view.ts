@@ -6,6 +6,7 @@ const TUNING = {
   /** Chase camera (04-cruise-spec §7). */
   back: 14,
   up: 5,
+  shipRadius: 2,
   fovSlow: 70,
   fovFast: 82,
   near: 1,
@@ -185,7 +186,7 @@ export function createDebugCruiseView(canvas: DebugCanvas): CruiseView {
   function drawShip(s: CruiseState) {
     const x = canvas.width / 2;
     const y = canvas.height / 2 + (TUNING.up / TUNING.back) * focal;
-    const size = (3 * focal) / TUNING.back;
+    const size = (TUNING.shipRadius * focal) / TUNING.back;
     ctx.globalAlpha = s.invuln > 0 ? 0.5 : 0.95;
     ctx.fillStyle = COLORS.gain;
     ctx.beginPath();

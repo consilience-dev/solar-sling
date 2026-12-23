@@ -1,5 +1,6 @@
+import { ARCHETYPE_NAMES, ENDINGS, PERKS, SUPPLIES, UPGRADES } from '@/content';
+import type { UpgradeCard } from '@/contracts';
 import type { UiStore } from '@/ui';
-import { ARCHETYPE_NAMES, PERK_TEXT, SUPPLY_TEXT, UPGRADE_TEXT } from './labels';
 import type { Game } from '../game';
 
 interface Option {
@@ -151,16 +152,13 @@ const side = (degrees: number): string =>
 
 function offerCard(game: Game): Card {
   const { run } = game.session;
-  const text = { upgrade: UPGRADE_TEXT, perk: PERK_TEXT, supply: SUPPLY_TEXT };
   const cards = (run.offer?.cards ?? []).map((card, i): Option => {
-    const about = (text[card.kind] as Record<string, { name: string; description: string }>)[
-      card.id
-    ];
+    const about = cardText(card);
     const { scrap, exotic } = card.cost;
     const price = [scrap && `${scrap} scrap`, exotic && `${exotic} exotic`].filter(Boolean);
     return {
-      label: `${about?.name ?? card.id}${card.level ? ` ${card.level}` : ''}`,
-      detail: `${about?.description ?? ''} · ${price.join(' + ') || 'free'}`,
+      label: `${about.name}${card.level ? ` ${card.level}` : ''}`,
+      detail: `${about.description} · ${price.join(' + ') || 'free'}`,
       disabled: !card.affordable,
       pick: () => game.chooseUpgrade(i),
     };
@@ -172,23 +170,22 @@ function offerCard(game: Game): Card {
   };
 }
 
-const ENDINGS = {
-  won: ['Dinner is served', 'You reached the diner at the centre of the Milky Way.'],
-  starved: ['Out of snacks', 'The crew got too hungry to go on. Faster legs cost fewer snacks.'],
-  destroyed: ['The saucer fell apart', 'Too many knocks. Watch the hull pips.'],
-  swallowed: ['Swallowed by a black hole', 'Let go of the tether before it spirals in.'],
-  abandoned: ['Run abandoned', 'The burgers will wait.'],
-  active: ['Run over', ''],
-} as const;
+function cardText({ kind, id }: UpgradeCard): { name: string; description: string } {
+  const texts: Record<string, { name: string; description: string }> =
+    kind === 'upgrade' ? UPGRADES : SUPPLIES;
+  const found = kind === 'perk' ? PERKS.find((p) => p.id === id) : texts[id];
+  return found ?? { name: id, description: '' };
+}
 
 function endingCard(game: Game): Card {
   const { run, map } = game.session;
-  const [title, line] = ENDINGS[run.status];
+  const text = ENDINGS[run.status === 'active' ? 'abandoned' : run.status];
   const { difficulty, length } = run.config;
   return {
-    title,
+    title: text.heading,
     lines: [
-      line,
+      text.summaries[run.config.seed % text.summaries.length]!,
+      text.hint,
       `Reached stop ${run.layer + 1} of ${map.layers.length}. Top speed ${Math.tanh(run.maxW).toFixed(4)} c.`,
       `${Math.round(run.shipYears).toLocaleString('en')} years passed on board, ${Math.round(run.galaxyYears).toLocaleString('en')} in the galaxy.`,
     ],

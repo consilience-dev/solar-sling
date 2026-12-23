@@ -1,4 +1,5 @@
 import type { CruiseInput, TransitInput } from '@/contracts';
+import { DT } from '@/contracts';
 import { type Bindings, DEFAULT_BINDINGS, PAD } from './bindings';
 
 const TUNING = {
@@ -9,7 +10,17 @@ const TUNING = {
   mouseFull: 0.75,
   /** Touch drag in CSS pixels that gives full deflection. */
   touchFullPx: 90,
+  /** Seconds a key takes to reach full deflection in the flight mode, and to let go of it. */
+  keyRise: 0.15,
+  keyFall: 0.1,
 };
+
+/** Moves `value` one tick toward `target`: a tap is a nudge, a held key is full deflection. */
+export function rampKey(value: number, target: number): number {
+  const isRising = Math.abs(target) > Math.abs(value) && target * value >= 0;
+  const step = DT / (isRising ? TUNING.keyRise : TUNING.keyFall);
+  return value < target ? Math.min(target, value + step) : Math.max(target, value - step);
+}
 
 /** CruiseInput of contracts v2, which adds the dodge. */
 export type FlightInput = CruiseInput & { dodge: boolean };
@@ -44,6 +55,8 @@ export class InputState {
   private dragY = 0;
   /** Null until the mouse moves in the current mode, so keyboard players are not steered by a parked mouse. */
   private mouse: { x: number; y: number } | null = null;
+  private keyYaw = 0;
+  private keyPitch = 0;
   private padAxes: readonly number[] = [];
   private readonly padDown = new Set<number>();
   private readonly padTapped = new Set<number>();
@@ -119,6 +132,8 @@ export class InputState {
     this.targetCamTapped = false;
     this.touching = false;
     this.mouse = null;
+    this.keyYaw = 0;
+    this.keyPitch = 0;
     this.padAxes = [];
     this.endTick();
   }
@@ -137,8 +152,20 @@ export class InputState {
 
   readCruise(out: FlightInput): void {
     const keys = this.bindings.cruise;
-    let yaw = this.axis(keys.left, keys.right) || this.stick(0);
-    let pitch = this.axis(keys.down, keys.up) || -this.stick(1);
+    const dodge =
+      this.held(keys.dodge) ||
+      this.secondary ||
+      this.secondaryTapped ||
+      this.sideTapped !== 0 ||
+      this.button(PAD.b) ||
+      this.button(PAD.rightShoulder);
+    const keyX = this.axis(keys.left, keys.right);
+    const keyY = this.axis(keys.down, keys.up);
+    this.keyYaw = rampKey(this.keyYaw, keyX);
+    this.keyPitch = rampKey(this.keyPitch, keyY);
+    // A dodge goes where the keys point, even when they were pressed this very moment.
+    let yaw = (dodge ? keyX : this.keyYaw) || this.stick(0);
+    let pitch = (dodge ? keyY : this.keyPitch) || -this.stick(1);
     if (yaw === 0 && pitch === 0) {
       if (this.touching) {
         yaw = this.dragX / TUNING.touchFullPx;
@@ -157,13 +184,7 @@ export class InputState {
     out.yaw = yaw * scale;
     out.pitch = pitch * scale * (this.invertY ? -1 : 1);
     out.boost = this.held(keys.boost) || this.secondTapped || this.button(PAD.a);
-    out.dodge =
-      this.held(keys.dodge) ||
-      this.secondary ||
-      this.secondaryTapped ||
-      this.sideTapped !== 0 ||
-      this.button(PAD.b) ||
-      this.button(PAD.rightShoulder);
+    out.dodge = dodge;
     this.endTick();
   }
 

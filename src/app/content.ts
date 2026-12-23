@@ -11,7 +11,7 @@ import type {
   SystemSpec,
 } from '@/contracts';
 import { makeRng } from '@/core';
-import { cruise, run } from '@/sim';
+import { cruise, run, transit } from '@/sim';
 
 /** Where maps, systems and legs come from. */
 export interface ContentSource {
@@ -21,7 +21,7 @@ export interface ContentSource {
 }
 
 interface Stop {
-  fixture: string;
+  spec: SystemSpec;
   archetype: ArchetypeId;
   name: string;
   boost: number;
@@ -30,27 +30,42 @@ interface Stop {
 }
 
 const stop = (
-  fixture: string,
+  spec: SystemSpec,
   archetype: ArchetypeId,
   name: string,
   boost: number,
   risk: number,
   loot: ResourceKind[],
-): Stop => ({ fixture, archetype, name, boost, risk, loot });
+): Stop => ({ spec, archetype, name, boost, risk, loot });
 
-const HOME = stop('fxSunlike', 'sunlike', 'Ploob', 3, 1, ['fuel', 'snacks']);
-const FINALE = stop('fxDock', 'sgrA', 'The Diner at Sagittarius A*', 1, 4, []);
-/** Stops between home and the diner, three per layer, easiest first. */
+const {
+  fxSunlike,
+  fxBinary,
+  fxEccentric,
+  fxBelt,
+  fxFlare,
+  fxGiant,
+  fxShell,
+  fxPulsar,
+  fxJet,
+  fxBlackHole,
+  fxDock,
+} = transit;
+
+const HOME = stop(fxSunlike, 'sunlike', 'Ploob', 3, 1, ['fuel', 'snacks']);
+const FINALE = stop(fxDock, 'sgrA', 'The Diner', 1, 4, []);
+/** Stops between home and the diner, easiest first. */
 const STOPS: readonly Stop[] = [
-  stop('fxSunlike', 'sunlike', 'Honest Lantern', 3, 1, ['fuel', 'snacks']),
-  stop('fxBinary', 'binary', 'The Waltzing Twins', 4, 2, ['fuel', 'scrap']),
-  stop('fxEccentric', 'hotJupiter', 'Dizzy Dumpling', 3, 2, ['scrap']),
-  stop('fxBelt', 'protoDisk', 'Floury Pancake', 3, 3, ['scrap']),
-  stop('fxFlare', 'redDwarf', 'Grumpy Coal', 3, 3, ['snacks']),
-  stop('fxBinary', 'binary', 'The Merry Spoons', 4, 2, ['fuel', 'scrap']),
-  stop('fxPulsar', 'pulsar', 'Ticking Lighthouse', 4, 4, ['exotic']),
-  stop('fxBlackHole', 'blackHole', 'Patient Plughole', 5, 5, ['exotic']),
-  stop('fxShell', 'supernovaRemnant', 'Glowing Popcorn', 3, 3, ['scrap']),
+  stop(fxBinary, 'binary', 'The Waltzing Twins', 4, 2, ['fuel', 'scrap']),
+  stop(fxSunlike, 'sunlike', 'Honest Lantern', 3, 1, ['fuel', 'snacks']),
+  stop(fxEccentric, 'hotJupiter', 'Dizzy Dumpling', 3, 2, ['scrap']),
+  stop(fxBelt, 'protoDisk', 'Floury Pancake', 3, 3, ['scrap']),
+  stop(fxGiant, 'redGiant', 'Sighing Pumpkin', 3, 3, ['fuel']),
+  stop(fxFlare, 'redDwarf', 'Grumpy Coal', 3, 3, ['snacks']),
+  stop(fxShell, 'supernovaRemnant', 'Glowing Popcorn', 3, 3, ['scrap']),
+  stop(fxPulsar, 'pulsar', 'Ticking Lighthouse', 4, 4, ['exotic']),
+  stop(fxJet, 'xrayBinary', 'Messy Fountain', 5, 4, ['exotic']),
+  stop(fxBlackHole, 'blackHole', 'Patient Plughole', 5, 5, ['exotic']),
 ];
 
 /** Nodes per layer between the first and the last stop, and the bearing of each onward route. */
@@ -71,17 +86,7 @@ const PALETTES: readonly PaletteId[] = ['teal', 'rose', 'indigo', 'emerald', 'am
  * A complete run made of the hand-made fixtures, until the generators exist. `layers` overrides the run
  * length (at least four); the browser test uses the shortest.
  */
-export function fixtureContent(
-  systems: Readonly<Record<string, SystemSpec>>,
-  balance: BalanceConfig,
-  layers?: number,
-): ContentSource {
-  const usable = STOPS.filter((s) => systems[s.fixture]);
-  const pick = (fixture: string): SystemSpec => {
-    const spec = systems[fixture];
-    if (!spec) throw new Error(`content: there is no transit fixture ${fixture}`);
-    return spec;
-  };
+export function fixtureContent(balance: BalanceConfig, layers?: number): ContentSource {
   const stops = new WeakMap<MapNode, Stop>();
 
   function map(config: RunConfig): GalaxyMap {
@@ -93,7 +98,7 @@ export function fixtureContent(
     const byLayer: number[][] = [];
     for (let layer = 0; layer < count; layer++) {
       const isEnd = layer === 0 || layer === last;
-      const choices = isEnd ? [layer === 0 ? HOME : FINALE] : layerStops(usable, layer, last, rng);
+      const choices = isEnd ? [layer === 0 ? HOME : FINALE] : layerStops(layer, last, rng);
       byLayer.push(
         choices.map((choice, i) => {
           const node: MapNode = {
@@ -140,7 +145,7 @@ export function fixtureContent(
     const node = galaxy.nodes[nodeId]!;
     const { layer } = node;
     return {
-      ...pick(stops.get(node)!.fixture),
+      ...stops.get(node)!.spec,
       nodeId,
       name: node.name,
       archetype: node.archetype,
@@ -193,14 +198,9 @@ const scaled = (layer: number, last: number, size: number): number =>
   Math.min(size - 1, Math.floor((layer / last) * size));
 
 /** Three different stops, sliding from the easy to the hard end of the list. */
-function layerStops(
-  usable: readonly Stop[],
-  layer: number,
-  last: number,
-  rng: { shuffle<T>(items: T[]): T[] },
-): Stop[] {
+function layerStops(layer: number, last: number, rng: { shuffle<T>(items: T[]): T[] }): Stop[] {
   const width = ROUTE_BEARINGS.length;
-  const spare = Math.max(0, usable.length - width);
+  const spare = Math.max(0, STOPS.length - width);
   const start = last <= 2 ? 0 : Math.round(((layer - 1) / (last - 2)) * spare);
-  return rng.shuffle(usable.slice(start, start + width));
+  return rng.shuffle(STOPS.slice(start, start + width));
 }

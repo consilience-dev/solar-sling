@@ -1,5 +1,5 @@
-import type { GameEvent, Rng, RunState, SystemSpec } from '@/contracts';
 import { type BarkTrigger, pickLine, rememberLine } from '@/content';
+import type { GameEvent, Rng, RunState, SystemSpec } from '@/contracts';
 import { pushToast, type UiStore } from '@/ui';
 
 const TUNING = {
@@ -24,7 +24,11 @@ const URGENT: ReadonlySet<BarkTrigger> = new Set<BarkTrigger>([
   'towed',
 ]);
 /** Said at most once per run. */
-const ONCE: ReadonlySet<BarkTrigger> = new Set<BarkTrigger>(['firstTether', 'speed090', 'speed099']);
+const ONCE: ReadonlySet<BarkTrigger> = new Set<BarkTrigger>([
+  'firstTether',
+  'speed090',
+  'speed099',
+]);
 
 /** Turns what happens into remarks from the crew. */
 export class Crew {

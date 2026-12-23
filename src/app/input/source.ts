@@ -1,5 +1,11 @@
-import type { CruiseInput, CruisePolicy, CruiseState } from '@/contracts';
-import type { TransitInput, TransitPolicy, TransitState } from '@/contracts';
+import type {
+  CruiseInput,
+  CruisePolicy,
+  CruiseState,
+  TransitInput,
+  TransitPolicy,
+  TransitState,
+} from '@/contracts';
 import { type FlightInput, InputState } from './state';
 import { type Tape, TapePlayer, TapeRecorder } from './tape';
 

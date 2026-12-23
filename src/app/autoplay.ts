@@ -47,8 +47,7 @@ export function createLookaheadPilot(sim: TransitSimApi): TransitPolicy {
     score += TUNING.dockProgress * docking;
     if (outcome === 'docked') score += TUNING.dockBonus;
     else if (outcome === 'exited')
-      score -=
-        TUNING.bearingCost * Math.max(0, Math.abs(copy.exitBearing) - TUNING.freeBearing);
+      score -= TUNING.bearingCost * Math.max(0, Math.abs(copy.exitBearing) - TUNING.freeBearing);
     else if (outcome !== null) score -= TUNING.lossCost;
     return score;
   }

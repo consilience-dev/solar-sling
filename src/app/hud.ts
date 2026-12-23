@@ -1,3 +1,4 @@
+import { REGION_NAMES } from '@/content';
 import type {
   CruiseState,
   GameMode,
@@ -6,7 +7,6 @@ import type {
   Resources,
   TransitState,
 } from '@/contracts';
-import { REGION_NAMES } from '@/content';
 import { run as runLogic } from '@/sim';
 import type { Session } from './types';
 
@@ -107,7 +107,7 @@ export function cruiseHud(session: Session, s: CruiseState): HudModel {
     galaxyYears: run.galaxyYears + s.galaxyYears,
     distanceLy: run.distanceLy + ((target?.radiusLy ?? run.distanceLy) - run.distanceLy) * along,
     legCostPreview: runLogic.legRations(leg.legLy, s.w, leg.tauStarYears, s.stats.hungerMul),
-    systemName: target ? `To ${target.name}` : '',
+    systemName: target?.name ?? '',
     regionName: REGION_NAMES[(along < 0.5 ? from : (target ?? from)).region],
     ringsPassed: rings.passed,
     ringsTotal: rings.total,

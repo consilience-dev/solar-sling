@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest';
+import type { TransitInput } from '@/contracts';
+import { PAD } from './bindings';
+import { type FlightInput, InputState } from './state';
+import { TapePlayer, TapeRecorder } from './tape';
+
+const transit = (s: InputState): TransitInput => {
+  const out = { anchor: false, steer: 0, boost: false };
+  s.readTransit(out);
+  return out;
+};
+const cruise = (s: InputState, ticks = 1): FlightInput => {
+  const out = { yaw: 0, pitch: 0, boost: false, dodge: false };
+  for (let i = 0; i < ticks; i++) s.readCruise(out);
+  return out;
+};
+const press = (...codes: string[]) => {
+  const s = new InputState();
+  for (const code of codes) s.key(code, true);
+  return s;
+};
+const pad = (button: number) => {
+  const pressed = Array(16).fill(false);
+  pressed[button] = true;
+  const s = new InputState();
+  s.pad([0, 0], pressed);
+  return s;
+};
+
+describe('Transit controls', () => {
+  it.each([
+    ['Space', { anchor: true }],
+    ['KeyA', { steer: -1 }],
+    ['ArrowLeft', { steer: -1 }],
+    ['KeyD', { steer: 1 }],
+    ['ArrowRight', { steer: 1 }],
+    ['KeyW', { boost: true }],
+    ['ArrowUp', { boost: true }],
+    ['ShiftLeft', { boost: true }],
+  ])('%s', (code, expected) => {
+    expect(transit(press(code))).toEqual({ anchor: false, steer: 0, boost: false, ...expected });
+  });
+
+  it('cancels opposite keys', () => {
+    expect(transit(press('KeyA', 'KeyD')).steer).toBe(0);
+  });
+
+  it('anchors with the mouse, a finger or gamepad A', () => {
+    const mouse = new InputState();
+    mouse.pointer(true, false);
+    expect(transit(mouse).anchor).toBe(true);
+    mouse.pointer(false, false);
+    expect(transit(mouse).anchor).toBe(false);
+    expect(transit(pad(PAD.a)).anchor).toBe(true);
+  });
+
+  it('boosts with gamepad X, the right trigger or a second finger', () => {
+    expect(transit(pad(PAD.x)).boost).toBe(true);
+    expect(transit(pad(PAD.rightTrigger)).boost).toBe(true);
+    const touch = new InputState();
+    touch.secondFinger();
+    expect(transit(touch).boost).toBe(true);
+    expect(transit(touch).boost).toBe(false);
+  });
+
+  it('counts a press that is over before the next tick', () => {
+    const s = press('Space');
+    s.key('Space', false);
+    expect(transit(s).anchor).toBe(true);
+    expect(transit(s).anchor).toBe(false);
+  });
+
+  it('can be remapped', () => {
+    const s = press('KeyJ');
+    s.bindings = { ...s.bindings, transit: { ...s.bindings.transit, anchor: ['KeyJ'] } };
+    expect(transit(s).anchor).toBe(true);
+  });
+
+  it('forgets held keys on reset', () => {
+    const s = press('Space', 'KeyA');
+    s.reset();
+    expect(transit(s)).toEqual({ anchor: false, steer: 0, boost: false });
+  });
+});
+
+describe('Cruise controls', () => {
+  it.each([
+    ['KeyA', 'yaw', -1],
+    ['ArrowRight', 'yaw', 1],
+    ['KeyW', 'pitch', 1],
+    ['ArrowDown', 'pitch', -1],
+  ] as const)('%s turns %s to %i when held', (code, axis, value) => {
+    expect(cruise(press(code), 30)[axis]).toBe(value);
+  });
+
+  it('ramps keys: a tap nudges, 0.15 s is full deflection, and 0.1 s lets go', () => {
+    const s = press('KeyD');
+    expect(cruise(s).yaw).toBeCloseTo(1 / 18, 9);
+    expect(cruise(s, 8).yaw).toBeCloseTo(0.5, 9);
+    expect(cruise(s, 9).yaw).toBeCloseTo(1, 9);
+    s.key('KeyD', false);
+    expect(cruise(s, 6).yaw).toBeCloseTo(0.5, 9);
+    expect(cruise(s, 6).yaw).toBeCloseTo(0, 9);
+  });
+
+  it('passes gamepad sticks through at once, with up as nose up', () => {
+    const s = new InputState();
+    s.pad([1, 0], []);
+    expect(cruise(s).yaw).toBe(1);
+    s.pad([0, -1], []);
+    expect(cruise(s).pitch).toBe(1);
+    s.invertY = true;
+    expect(cruise(s).pitch).toBe(-1);
+    s.pad([0.1, 0.1], []);
+    expect(cruise(s).yaw).toBe(0);
+  });
+
+  it('follows the mouse outside a dead zone, but only once it has moved', () => {
+    const s = new InputState();
+    expect(cruise(s).yaw).toBe(0);
+    s.mouseAt(0.05, 0.05);
+    expect(cruise(s)).toMatchObject({ yaw: 0, pitch: -0 });
+    s.mouseAt(1.5, 0);
+    expect(cruise(s).yaw).toBe(1);
+    s.mouseAt(0, -0.4);
+    expect(cruise(s).pitch).toBeGreaterThan(0.3);
+  });
+
+  it('keeps diagonals inside the unit circle', () => {
+    const { yaw, pitch } = cruise(press('KeyD', 'KeyW'), 30);
+    expect(Math.hypot(yaw, pitch)).toBeCloseTo(1, 12);
+  });
+
+  it('steers by dragging a finger', () => {
+    const s = new InputState();
+    s.pointer(true, true);
+    s.drag(45, 0);
+    expect(cruise(s).yaw).toBeCloseTo(0.5, 9);
+  });
+
+  it('dodges at full deflection in the direction just pressed', () => {
+    expect(cruise(press('KeyA', 'ShiftLeft'))).toMatchObject({ yaw: -1, dodge: true });
+    expect(cruise(pad(PAD.b)).dodge).toBe(true);
+    expect(cruise(pad(PAD.rightShoulder)).dodge).toBe(true);
+    const mouse = new InputState();
+    mouse.secondaryButton(true);
+    expect(cruise(mouse).dodge).toBe(true);
+    const touch = new InputState();
+    touch.doubleTap(1);
+    expect(cruise(touch)).toMatchObject({ yaw: 1, dodge: true });
+    expect(cruise(touch).dodge).toBe(false);
+  });
+
+  it('boosts with Space and reports the target cam key once', () => {
+    const s = press('Space', 'KeyC');
+    expect(cruise(s).boost).toBe(true);
+    expect(s.takeTargetCam()).toBe(true);
+    expect(s.takeTargetCam()).toBe(false);
+  });
+});
+
+describe('tapes', () => {
+  it('play back exactly what was recorded, and are run-length encoded', () => {
+    const inputs = [0, 0, 1, 1, 1, 0].map((n) => ({ anchor: n === 1, steer: n / 2, boost: false }));
+    const recorder = new TapeRecorder<TransitInput>();
+    for (const input of inputs) recorder.push({ ...input });
+    expect(recorder.tape.map((r) => r.ticks)).toEqual([2, 3, 1]);
+    const player = new TapePlayer(recorder.tape);
+    const out = { anchor: false, steer: 0, boost: false };
+    for (const input of inputs) {
+      expect(player.read(out)).toBe(true);
+      expect(out).toEqual(input);
+    }
+    expect(player.read(out)).toBe(false);
+  });
+});
