@@ -2,8 +2,8 @@ import {
   DataTexture,
   HalfFloatType,
   LinearFilter,
-  RGFormat,
   RepeatWrapping,
+  RGFormat,
   type Texture,
   Vector2,
   Vector4,
@@ -17,10 +17,9 @@ import bristle from './glsl/bristle.frag.glsl?raw';
 import finish from './glsl/finish.frag.glsl?raw';
 import flow from './glsl/flow.glsl?raw';
 import kuwahara from './glsl/kuwahara.frag.glsl?raw';
-import split from './glsl/split.frag.glsl?raw';
 import smooth from './glsl/smooth.frag.glsl?raw';
+import split from './glsl/split.frag.glsl?raw';
 import tensor from './glsl/tensor.frag.glsl?raw';
-import { pixelEnabled } from './pixel';
 
 /** Lengths are pixels at 1080p and scale with the picture. */
 const TUNING = {
@@ -165,7 +164,7 @@ export function createPainterlyFilter(ctx: RenderContext): PostFilter {
 
   return {
     id: 'painterly',
-    enabled: (q) => q.painterly && !pixelEnabled(q.pixelMode) && strength > 0,
+    enabled: (q) => q.painterly && !q.pixelMode && strength > 0,
     setSize() {},
     render({ renderer, source, target: out, width, height }: PostFilterInput) {
       fit(width, height);
@@ -186,7 +185,8 @@ export function createPainterlyFilter(ctx: RenderContext): PostFilter {
     },
     dispose() {
       for (const t of [...half, strokes, base, painted, noise]) t.dispose();
-      for (const p of [splitPass, tensorPass, smoothPass, brushPass, bristlePass, finishPass]) p.dispose();
+      for (const p of [splitPass, tensorPass, smoothPass, brushPass, bristlePass, finishPass])
+        p.dispose();
     },
   };
 }

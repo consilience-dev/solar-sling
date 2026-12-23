@@ -1,5 +1,4 @@
 import type { ShotContext, ShotDef } from '../../../shots/types';
-import { setPainterly } from '../painterly';
 import { drawFrame, type Look } from './frame';
 import { type FilterScene, nebula, planets, stage, star } from './scenes';
 
@@ -18,10 +17,7 @@ const matrix = Object.entries(SCENES).flatMap(([scene, make]) =>
     ([name, look]): ShotDef => ({
       id: `filter-${scene}-${name}`,
       expect: EXPECT,
-      setup: (shot) => {
-        drawFrame(shot, make(shot), look);
-        setPainterly(1);
-      },
+      setup: (shot) => drawFrame(shot, make(shot), look),
     }),
   ),
 );

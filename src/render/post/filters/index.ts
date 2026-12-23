@@ -6,4 +6,3 @@ registerPostFilter(createPainterlyFilter);
 registerPostFilter(createPixelFilter);
 
 export { setPainterly } from './painterly';
-export { setPixel } from './pixel';

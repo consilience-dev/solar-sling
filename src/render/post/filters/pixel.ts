@@ -1,15 +1,8 @@
-import {
-  type Color,
-  NearestFilter,
-  type Texture,
-  Vector2,
-  type WebGLRenderer,
-  WebGLRenderTarget,
-} from 'three';
+import { type Color, NearestFilter, type Texture, Vector2, WebGLRenderTarget } from 'three';
 import type { PaletteId } from '@/contracts';
 import type { RenderContext } from '../../core/types';
 import { FullscreenPass } from '../fullscreen';
-import type { PostFilter, PostParams } from '../params';
+import type { PostFilter } from '../params';
 import blocks from './glsl/blocks.frag.glsl?raw';
 import marks from './glsl/marks.frag.glsl?raw';
 import oklab from './glsl/oklab.glsl?raw';
@@ -21,8 +14,12 @@ const TUNING = {
   rows: 180,
   /** World pixels per block and side while the mode is on. */
   worldPerBlock: 2,
-  glint: 0.85,
-  calm: 0.05,
+  star: [0.12, 0.3] as const,
+  glint: 0.9,
+  crisp: 0.6,
+  calm: 0.3,
+  /** Shares of a second colour below this stay flat, so big areas are clean. */
+  flat: 0.14,
   chroma: 1.08,
   line: [0.5, 0.06] as const,
   faint: 0.9,
@@ -41,31 +38,6 @@ export function pixelGrid(width: number, height: number): PixelGrid {
   return { block, columns: Math.ceil(width / block), rows: Math.ceil(height / block) };
 }
 
-let forced: boolean | null = null;
-
-/** Overrides `QualitySettings.pixelMode`. Pass null to follow the setting again. */
-export function setPixel(on: boolean | null): void {
-  forced = on;
-}
-export const pixelEnabled = (setting: boolean): boolean => forced ?? setting;
-
-/** What the filter reads. As a final stage it also gets the overlay and draws to the canvas. */
-interface PixelInput {
-  renderer: WebGLRenderer;
-  source: Texture;
-  target: WebGLRenderTarget | null;
-  width: number;
-  height: number;
-  params: PostParams;
-  overlay?: Texture | null;
-}
-
-export interface PixelFilter extends PostFilter {
-  readonly stage: 'final';
-  worldSize(canvasWidth: number, canvasHeight: number): { width: number; height: number };
-  render(input: PixelInput): void;
-}
-
 const blockTarget = () =>
   new WebGLRenderTarget(2, 2, {
     minFilter: NearestFilter,
@@ -73,7 +45,7 @@ const blockTarget = () =>
     depthBuffer: false,
   });
 
-export function createPixelFilter(ctx: RenderContext): PixelFilter {
+export function createPixelFilter(ctx: RenderContext): PostFilter {
   ctx.registerChunk('oklab', oklab);
   const defines = { COLORS: PIXEL_COLORS, WORLD: WORLD_COLORS };
   const overlayMarks = blockTarget();
@@ -94,8 +66,11 @@ export function createPixelFilter(ctx: RenderContext): PixelFilter {
       tMarks: { value: overlayMarks.texture },
       uCell: cell,
       uPalette: palette,
+      uStar: { value: new Vector2(...TUNING.star) },
       uGlint: { value: TUNING.glint },
+      uCrisp: { value: TUNING.crisp },
       uCalm: { value: TUNING.calm },
+      uFlat: { value: TUNING.flat },
       uChroma: { value: TUNING.chroma },
       uLine: { value: new Vector2(...TUNING.line) },
       uFaint: { value: TUNING.faint },
@@ -110,7 +85,7 @@ export function createPixelFilter(ctx: RenderContext): PixelFilter {
   return {
     id: 'pixel',
     stage: 'final',
-    enabled: (q) => pixelEnabled(q.pixelMode),
+    enabled: (q) => q.pixelMode,
     worldSize(canvasWidth, canvasHeight) {
       const { block } = pixelGrid(canvasWidth, canvasHeight);
       const scale = Math.min(1, TUNING.worldPerBlock / block);

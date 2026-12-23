@@ -16,15 +16,17 @@ const ACCENT: Record<PaletteId, PaletteId> = {
 
 const hex = (value: string) => new Color().setStyle(value, SRGBColorSpace);
 
-/** Colours for planets, rock and hulls, which every region has: hot, cold and metal. */
-const COMMON = ['#6e2424', '#d9562b', '#ffb04a', '#1f4a9c', '#4aa3e8', '#7d86a8'].map(hex);
+/** Colours for planets, rock and hulls, which every region has: hot, green, cold and metal. */
+const COMMON = ['#6b2430', '#cf5a3c', '#ffb04a', '#3c9a58', '#1f4a9c', '#4aa3e8', '#9a9ad0'].map(
+  hex,
+);
 
 /** The first WORLD_COLORS entries paint the world. Overlay marks may use all of them. */
 export const PIXEL_COLORS = 32;
 export const WORLD_COLORS = 22;
 
 const PRIMARY_STEPS = 9;
-const ACCENT_STOPS = [1.5, 2, 2.5, 3, 3.5, 4];
+const ACCENT_STOPS = [1.5, 2, 2.6, 3.2, 4];
 
 function ramp(stops: readonly Color[], at: number): Color {
   const i = Math.min(stops.length - 2, Math.floor(at));

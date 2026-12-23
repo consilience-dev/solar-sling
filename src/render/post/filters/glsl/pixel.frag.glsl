@@ -3,8 +3,11 @@ uniform sampler2D tWorld;
 uniform sampler2D tMarks;
 uniform vec2 uCell; // one block, in uv
 uniform vec3 uPalette[COLORS]; // linear
+uniform vec2 uStar; // brightness over its block at which a star shows, and is at full strength
 uniform float uGlint; // how far the brightest spot of a block takes it over
+uniform float uCrisp;
 uniform float uCalm; // penalty on dithering between very different colours
+uniform float uFlat; // smallest share of a second colour that is dithered in
 uniform float uChroma;
 uniform vec2 uLine; // coverage that always draws, coverage that draws on a line
 uniform float uFaint; // opacity below which marks start to dissolve
@@ -14,28 +17,48 @@ out vec4 outColor;
 #include <oklab>
 
 const int TAPS = 4;
+const float LONE = 5.0; // a star lights at most this many taps
 const float BAYER[16] = float[16](
   0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0
 );
 
 vec3 blockColor(vec2 corner) {
-  vec3 sum = vec3(0.0);
+  vec3 tap[TAPS * TAPS];
   vec3 top = vec3(0.0);
   float peak = -1.0;
-  for (int y = 0; y < TAPS; y++) {
-    for (int x = 0; x < TAPS; x++) {
-      vec2 uv = corner + (vec2(x, y) + 0.5) / float(TAPS) * uCell;
-      vec3 c = srgbToLinear(textureLod(tWorld, uv, 0.0).rgb);
-      sum += c;
-      if (luminance3(c) > peak) {
-        peak = luminance3(c);
-        top = c;
-      }
+  float mean = 0.0;
+  for (int i = 0; i < TAPS * TAPS; i++) {
+    vec2 uv = corner + (vec2(i % TAPS, i / TAPS) + 0.5) / float(TAPS) * uCell;
+    tap[i] = srgbToLinear(textureLod(tWorld, uv, 0.0).rgb);
+    float l = luminance3(tap[i]);
+    mean += l / float(TAPS * TAPS);
+    if (l > peak) {
+      peak = l;
+      top = tap[i];
     }
   }
-  vec3 mean = sum / float(TAPS * TAPS);
-  // A lone star is smaller than a block. Averaging would erase it.
-  return mix(mean, top, smoothstep(0.02, 0.2, peak - luminance3(mean)) * uGlint);
+  // A star is smaller than a block. A bright one takes the block over, a faint one is left out,
+  // because an average of star and sky is just a dirty speck.
+  vec4 all = vec4(0.0);
+  vec4 rest = vec4(0.0);
+  for (int i = 0; i < TAPS * TAPS; i++) {
+    all += vec4(tap[i], 1.0);
+    if (luminance3(tap[i]) <= mean * 1.15 + 0.002) rest += vec4(tap[i], 1.0);
+  }
+  vec3 c = all.rgb / all.a;
+  if (all.a - rest.a <= LONE) {
+    vec3 sky = rest.rgb / max(rest.a, 1.0);
+    c = mix(sky, top, uGlint * smoothstep(uStar.x, uStar.y, peak - luminance3(sky)));
+  }
+  // Crisper than the picture around it, so the ship and planet rims hold their outline.
+  vec2 centre = corner + 0.5 * uCell;
+  vec3 around = 0.25 * (
+    srgbToLinear(textureLod(tWorld, centre + vec2(1.5, 0.0) * uCell, 0.0).rgb) +
+    srgbToLinear(textureLod(tWorld, centre - vec2(1.5, 0.0) * uCell, 0.0).rgb) +
+    srgbToLinear(textureLod(tWorld, centre + vec2(0.0, 1.5) * uCell, 0.0).rgb) +
+    srgbToLinear(textureLod(tWorld, centre - vec2(0.0, 1.5) * uCell, 0.0).rgb)
+  );
+  return clamp(c + uCrisp * (c - around), 0.5 * c, 1.5 * c + 0.02);
 }
 
 /** Picks the pair of colours whose mix comes closest, then one of the two by the dither pattern. */
@@ -68,7 +91,7 @@ int quantise(vec3 linear, float threshold) {
       share = t;
     }
   }
-  return threshold < share ? other : near;
+  return share > uFlat && threshold < share ? other : near;
 }
 
 /** Keeps a thin line exactly one block wide where it straddles two. */
