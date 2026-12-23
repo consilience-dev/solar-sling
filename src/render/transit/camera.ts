@@ -11,16 +11,13 @@ const TUNING = {
   zoomTime: 0.4,
   /** Space kept around a tethered ring, as a multiple of its radius. */
   ringMargin: 1.12,
-  /** A hold brings the camera in until the ring fills this share of the view height. */
-  ringFill: 0.45,
-  /** With another body to go to, both rings fit instead, with this margin and up to this view height. */
+  /** With another body to go to, a hold frames both rings, with this margin and up to this view height. */
   pairMargin: 1.08,
   pairMax: 300,
   /** Shares of the view height that the display covers at the top and the bottom. */
   panelTop: 0.18,
   panelBottom: 0.13,
-  /** How much closer still it comes at full spin, and how far a full-strength release throws it back. */
-  pushIn: 0.12,
+  /** How far a full-strength release throws the camera back. */
   punch: 1.3,
   /** Share of the half view the ship must stay inside of, so it never slides under the HUD. */
   safeArea: 0.8,
@@ -60,10 +57,7 @@ export interface CameraFollow {
   /** Ship velocity, beta units. */
   vx: number;
   vy: number;
-  /**
-   * The body being swung around with its velocity in beta units, or null in free flight.
-   * `spin` is 0..1: how close the camera leans in.
-   */
+  /** The body being swung around with its velocity in beta units, or null in free flight. */
   tether: {
     x: number;
     y: number;
@@ -71,7 +65,6 @@ export interface CameraFollow {
     vy: number;
     ring: number;
     id: number;
-    spin: number;
     /** Speed at the grab. The speed of letting go swings up and down every turn, and the zoom must not. */
     beta: number;
     /** Where the next swing is, to aim at while holding on. */
@@ -107,8 +100,7 @@ export function targetViewHeight(beta: number, ring: number, aspect: number): nu
   const base = lerp(TUNING.viewSlow, TUNING.viewFast, clamp(beta, 0, 1));
   if (ring <= 0) return base;
   const room = (0.5 - TUNING.lookAheadTethered) * Math.min(1, aspect);
-  const close = Math.min(base, (2 * ring) / TUNING.ringFill);
-  return Math.max(close, (ring * TUNING.ringMargin) / room);
+  return Math.max(base, (ring * TUNING.ringMargin) / room);
 }
 
 /**
@@ -165,9 +157,7 @@ export class TransitCamera {
     const beta = Math.hypot(f.vx, f.vy);
     const pair = tether?.next ? framePair(tether, tether.next, this.aspect) : null;
     const height =
-      pair?.height ??
-      targetViewHeight(tether?.beta ?? beta, tether?.ring ?? 0, this.aspect) *
-        (1 - TUNING.pushIn * (tether?.spin ?? 0));
+      pair?.height ?? targetViewHeight(tether?.beta ?? beta, tether?.ring ?? 0, this.aspect);
     const id = tether?.id ?? -1;
     const src = tether ?? f;
 

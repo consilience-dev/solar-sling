@@ -182,7 +182,6 @@ export function createTransitView(host: ViewHost): StageView {
     vy: 0,
     ring: 0,
     id: 0,
-    spin: 0,
     beta: 0,
     next: null,
   };
@@ -227,7 +226,6 @@ export function createTransitView(host: ViewHost): StageView {
       held.vy = at.vy;
       held.ring = f.ringRadius(body, curr);
       held.id = body.id;
-      held.spin = power.level;
       held.beta = Math.tanh(curr.tWIn);
       const goal = f.spec.bodies[f.next];
       held.next = goal ? nextRing : null;

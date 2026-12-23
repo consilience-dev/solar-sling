@@ -28,8 +28,8 @@ describe('targetViewHeight', () => {
     expect(targetViewHeight(1, 0, ASPECT)).toBe(190);
   });
   it('widens until a tethered ring fits, on tall screens too', () => {
-    // A small ring pulls the camera in until it fills 45% of the height.
-    expect(targetViewHeight(0.5, 24, ASPECT)).toBeCloseTo(48 / 0.45, 9);
+    // A small ring leaves the view as wide as in free flight, to see where to go next.
+    expect(targetViewHeight(0.5, 24, ASPECT)).toBe(150);
     expect(targetViewHeight(0, 40, ASPECT)).toBe(110);
     for (const aspect of [ASPECT, 0.5]) {
       const h = targetViewHeight(0.4, 90, aspect);
@@ -80,7 +80,7 @@ describe('TransitCamera', () => {
       }
     };
     watch(40);
-    const at = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, spin: 0, beta: 0.6, next: null };
+    const at = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, beta: 0.6, next: null };
     f.tether = at;
     watch(500);
     f.tether = null;
@@ -102,23 +102,26 @@ describe('TransitCamera', () => {
     const y0 = rig.camera.position.y;
     step();
     const usual = rig.camera.position.y - y0;
-    f.tether = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, spin: 0, beta: 0.6, next: null };
+    f.tether = { x: 15, y: f.y, vx: 0, vy: 0.2, ring: 30, id: 3, beta: 0.6, next: null };
     const y1 = rig.camera.position.y;
     step();
     expect(Math.abs(rig.camera.position.y - y1 - usual)).toBeLessThan(0.5 * usual);
   });
 
-  it('leans in as the spin builds and is thrown back by a release', () => {
+  it('moves to show the next ring during a hold and is thrown back by a release', () => {
     const rig = new TransitCamera(C_SU);
     rig.resize(ASPECT);
-    const tether = { x: 0, y: 0, ...still, ring: 40, id: 0, spin: 0, beta: 0.5, next: null };
-    const f: CameraFollow = { x: 20, y: 0, vx: 0, vy: 0.7, tether };
+    const tether = { x: 0, y: 0, ...still, ring: 25, id: 0, beta: 0.5 };
+    const next = { x: 60, y: 130, ring: 24 };
+    const f: CameraFollow = { x: 20, y: 0, vx: 0, vy: 0.7, tether: { ...tether, next: null } };
     rig.update(f, 0, 0, 0);
-    const calm = rig.viewHeight;
-    tether.spin = 1;
+    f.tether = { ...tether, next };
     fly(rig, f, 200);
-    expect(rig.viewHeight).toBeLessThan(0.9 * calm);
-    expect(rig.viewHeight).toBeGreaterThan(0.75 * calm);
+    const { x, y } = rig.camera.position;
+    for (const c of [tether, next]) {
+      expect(Math.abs(c.y - y) + c.ring).toBeLessThan(rig.viewHeight / 2);
+      expect(Math.abs(c.x - x) + c.ring).toBeLessThan((rig.viewHeight / 2) * ASPECT);
+    }
     const tight = rig.viewHeight;
     rig.punch(1);
     fly(rig, f, 8);
@@ -128,7 +131,7 @@ describe('TransitCamera', () => {
   it('holds still while the ship circles a resting body', () => {
     const rig = new TransitCamera(C_SU);
     rig.resize(ASPECT);
-    const tether = { x: 0, y: 0, ...still, ring: 25, id: 0, spin: 0, beta: 0.7, next: null };
+    const tether = { x: 0, y: 0, ...still, ring: 25, id: 0, beta: 0.7, next: null };
     const f: CameraFollow = { x: 20, y: 0, vx: 0, vy: 0.7, tether };
     rig.update(f, 0, 0, 0);
     let far = 0;
@@ -168,7 +171,7 @@ describe('TransitCamera', () => {
   });
 
   it('shows the held ring and the next one together, clear of the panels', () => {
-    const t = { x: 5, y: 9, vx: 0, vy: 0, ring: 25, id: 0, spin: 1, beta: 0.8, next: null };
+    const t = { x: 5, y: 9, vx: 0, vy: 0, ring: 25, id: 0, beta: 0.8, next: null };
     for (const [x, y] of [
       [60, 90],
       [-110, 40],
