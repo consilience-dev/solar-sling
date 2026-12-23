@@ -1,9 +1,10 @@
-import { Color, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { Color, HalfFloatType, PerspectiveCamera, Scene, Vector3, WebGLRenderTarget } from 'three';
 import type { CruiseState, FrameInfo, LegSpec, TransitState } from '@/contracts';
-import { createBodyView } from '../bodies/registry';
+import { createPlaceholderView } from '../bodies/placeholder';
 import { pickTier } from '../core/gpuInfo';
 import { defaultQuality } from '../core/quality';
 import { createRenderer } from '../core/renderer';
+import { FullscreenPass } from '../post/fullscreen';
 import { SAMPLE_SYSTEM, SAMPLE_VISUALS, sampleBody } from './debugSpecs';
 import { backgroundPlate } from './plate';
 import type { ShotContext, ShotDef } from './types';
@@ -31,7 +32,7 @@ const placeholders: ShotDef = {
       radius: 5,
     };
     SAMPLE_VISUALS.forEach((visual, i) => {
-      const view = createBodyView(sampleBody(i, visual), ctx);
+      const view = createPlaceholderView(sampleBody(i, visual), visual, ctx);
       view.object.position.set(((i % 3) - 1) * 13, i < 3 ? 6.5 : -6.5, 0);
       view.update({ time: 0, dt: 0, lights: [light], camera, modeBlend: 1 }, 4);
       scene.add(view.object);
@@ -41,7 +42,7 @@ const placeholders: ShotDef = {
 };
 
 async function gameRenderer({ canvas, renderer, width, height }: ShotContext) {
-  const game = createRenderer({ renderer, dynamicResolution: false });
+  const game = createRenderer({ renderer, dynamicResolution: false, debugViews: true });
   await game.init(canvas, defaultQuality('high'));
   game.resize(width, height, 1);
   return game;
@@ -49,6 +50,21 @@ async function gameRenderer({ canvas, renderer, width, height }: ShotContext) {
 
 const once = (target: EventTarget, type: string) =>
   new Promise<void>((resolve) => target.addEventListener(type, () => resolve(), { once: true }));
+
+/** One texel of the blackbody lookup texture, read through the GPU. */
+function sampleBlackbody({ ctx, renderer }: ShotContext): number {
+  const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
+  const pass = new FullscreenPass(
+    'uniform sampler2D uBlackbodyLUT; out vec4 outColor; void main() { outColor = texture(uBlackbodyLUT, vec2(0.5)); }',
+    { uBlackbodyLUT: ctx.shared.uBlackbodyLUT },
+  );
+  pass.render(renderer, target);
+  const texel = new Uint16Array(4);
+  renderer.readRenderTargetPixels(target, 0, 0, 1, 1, texel);
+  pass.dispose();
+  target.dispose();
+  return texel[0]!;
+}
 
 /** The GameRenderer with its built-in Transit view, drawn again after losing and restoring the GPU context. */
 const debugTransit: ShotDef = {
@@ -65,6 +81,9 @@ const debugTransit: ShotDef = {
       game.render(FRAME);
     };
     draw();
+    const readLut = () => sampleBlackbody(shot);
+    const before = readLut();
+    if (before === 0) throw new Error('the blackbody texture is empty');
     const lost = once(shot.canvas, 'webglcontextlost');
     shot.renderer.forceContextLoss();
     await lost;
@@ -77,6 +96,7 @@ const debugTransit: ShotDef = {
     draw();
     const { drawCalls } = game.stats();
     if (drawCalls === 0) throw new Error('nothing was drawn after the context was restored');
+    if (readLut() !== before) throw new Error('lookup textures were not uploaded again');
   },
 };
 

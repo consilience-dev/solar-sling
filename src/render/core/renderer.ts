@@ -2,7 +2,6 @@ import { NoToneMapping, WebGLRenderer } from 'three';
 import type { FrameInfo, GameMode, GameRenderer, QualitySettings, RenderStats } from '@/contracts';
 import { PostChain } from '../post/chain';
 import { defaultPostParams, type PostParams } from '../post/params';
-import { makeBlueNoiseTexture } from './blueNoise';
 import { createRenderContext } from './context';
 import { createDebugCruiseView, createDebugTransitView } from './debugViews';
 import { DynamicResolution } from './dynamicResolution';
@@ -24,6 +23,8 @@ export interface RendererOptions {
   renderer?: WebGLRenderer;
   /** Off in shots, where frame times mean nothing. */
   dynamicResolution?: boolean;
+  /** Use the built-in debug views even when real ones are registered. */
+  debugViews?: boolean;
 }
 
 export function createRenderer(options: RendererOptions = {}): GameRenderer {
@@ -64,7 +65,6 @@ class SceneRenderer implements GameRenderer {
     renderer.info.autoReset = false;
     renderer.setPixelRatio(1);
     const context = createRenderContext(renderer, { ...quality });
-    context.shared.uBlueNoise.value = makeBlueNoiseTexture();
     this.context = context;
     this.canvas = canvas;
     this.timer = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
@@ -72,7 +72,9 @@ class SceneRenderer implements GameRenderer {
     canvas.addEventListener('webglcontextrestored', this.onRestored);
     this.useTier(quality);
     this.css = { width: canvas.clientWidth, height: canvas.clientHeight, dpr: 1 };
-    const { transit, cruise } = viewFactories();
+    const { transit, cruise } = this.options.debugViews
+      ? { transit: null, cruise: null }
+      : viewFactories();
     this.transitView = (transit ?? createDebugTransitView)(this.host(this.transitPost));
     this.cruiseView = (cruise ?? createDebugCruiseView)(this.host(this.cruisePost));
     this.applySize();
@@ -93,10 +95,10 @@ class SceneRenderer implements GameRenderer {
     const previous = { ...context.quality };
     // Views hold on to this object, so it is updated in place.
     Object.assign(context.quality, quality);
-    if (previous.tier !== quality.tier || previous.resolutionScale !== quality.resolutionScale) {
+    if (previous.tier !== quality.tier || previous.resolutionScale !== quality.resolutionScale)
       this.useTier(quality);
-      this.applySize();
-    }
+    // Filters may have been switched, and a final filter can choose the world size.
+    this.applySize();
   }
 
   resize(cssWidth: number, cssHeight: number, devicePixelRatio: number): void {
@@ -156,7 +158,10 @@ class SceneRenderer implements GameRenderer {
     this.cruiseView?.dispose();
     this.chain?.dispose();
     this.timer?.dispose();
-    context?.shared.uBlueNoise.value?.dispose();
+    if (context) {
+      const { uBlueNoise, uBlackbodyLUT, uSpectrumLUT } = context.shared;
+      for (const u of [uBlueNoise, uBlackbodyLUT, uSpectrumLUT]) u.value?.dispose();
+    }
     if (context && !this.options.renderer) context.renderer.dispose();
     this.context = null;
     this.chain = null;
