@@ -4,6 +4,7 @@ import { lerp, makeRng, TAU } from '@/core';
 import { type Cast, castChains, chainPickups } from './cast';
 import type { Chains } from './chains';
 import { passBeside } from './chains';
+import { type CheckOptions, chainFallback } from './checks';
 import {
   addBody,
   aimFirstSwings,
@@ -135,9 +136,17 @@ function addPlanets(d: Draft, rng: Rng, plan: Plan, starRadius: number): void {
   aimFirstSwings(d, rng);
 }
 
+const CHECKS: CheckOptions = { idleShipLives: true };
+
 export const redDwarf: ArchetypeDef = {
   id: 'redDwarf',
-  checks: { idleShipLives: true },
+  checks: CHECKS,
   generate: (rng, p) => build(rng, p),
-  fallback: (p) => build(makeRng(p.node.seed), p, FIXED),
+  fallback: (p) =>
+    chainFallback(
+      p,
+      CHECKS,
+      (rng) => build(rng, p),
+      () => build(makeRng(p.node.seed), p, FIXED),
+    ),
 };

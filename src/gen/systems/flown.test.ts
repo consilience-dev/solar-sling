@@ -5,7 +5,7 @@ import { ARCHETYPE_IDS } from '@/contracts/galaxy';
 import type { SystemSpec } from '@/contracts/system';
 import { ShipMode, type TransitState } from '@/contracts/transit';
 import { DT } from '@/contracts/units';
-import { atanh, makeRng } from '@/core';
+import { atanh, hypot, makeRng } from '@/core';
 import { transitSim } from '@/sim/transit';
 import { entryRapidities, laneIsClear, passThroughLane } from './checks';
 import { ARCHETYPES, generateSystem, homeSystem, systemProblems } from './index';
@@ -185,6 +185,27 @@ describe('the centre lane', () => {
       const spec = generateSystem(node, SAMPLE_CONTEXT);
       expect(idle(spec, parEntryW(sampleParams(node))).outcome, `seed ${seed}`).toBe('exited');
     }
+  });
+
+  it('home: leads an idle ship through the rings of the two bodies of the lesson, in order', () => {
+    const spec = homeSystem({ ...sampleNode('sunlike', 1, 0), layer: 0 }, SAMPLE_CONTEXT);
+    const at = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
+    const crossed: number[] = [];
+    fly(
+      spec,
+      1,
+      DEFAULT_BALANCE.run.startW,
+      () => false,
+      (s) => {
+        for (const b of spec.bodies) {
+          if (!b.anchor || crossed.includes(b.id)) continue;
+          transitSim.bodyState(spec, b.id, s.t, at);
+          if (hypot(at.x - s.x, at.y - s.y) < b.anchor.ringRadius) crossed.push(b.id);
+        }
+        return false;
+      },
+    );
+    expect(crossed.slice(0, 2)).toEqual([6, 3]);
   });
 
   it('home: is safe at the start speed and around it', () => {
