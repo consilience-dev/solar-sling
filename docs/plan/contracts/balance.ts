@@ -39,6 +39,8 @@ export interface BalanceConfig {
     boostRefillFlight?: number;
     paceCruiseGammaExp: number;
     paceMax: number;
+    /** Optional (v7, feel pass 3): the slingshot clock never exceeds this, whatever the speed (flights keep paceMax, because their length follows speed). Absent = 2.2. */
+    paceTransitMax?: number;
     /** Candidate systems per layer on the map. */
     candidatesPerLayer: number;
     cmzRadiusLy: number;
@@ -249,6 +251,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     boostRefillFlight: 1,
     paceCruiseGammaExp: 0.3,
     paceMax: 3.5,
+    paceTransitMax: 2.2,
     candidatesPerLayer: 3,
     cmzRadiusLy: 600,
     nscRadiusLy: 10,
@@ -268,8 +271,8 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     maxSnacks: 8,
     hungerMul: 1,
     predictorSeconds: 1.5,
-    boostDw: 0.12,
-    oberthCap: 2,
+    boostDw: 0.05,
+    oberthCap: 1.5,
     maxBoost: 3,
     dustMul: 1,
     bumpers: 0,
@@ -288,7 +291,7 @@ export const DEFAULT_BALANCE: BalanceConfig = {
     pantry: { perLevel: 1.5, costScrap: [25, 50, 90], costExotic: [0, 0, 0] },
     hydroponics: { perLevel: 0.08, costScrap: [35, 70, 110], costExotic: [0, 1, 1] },
     predictor: { perLevel: 0.75, costScrap: [15, 35, 60], costExotic: [0, 0, 0] },
-    injector: { perLevel: 0.04, costScrap: [30, 60, 100], costExotic: [0, 1, 2] },
+    injector: { perLevel: 0.02, costScrap: [30, 60, 100], costExotic: [0, 1, 2] },
     deflector: { perLevel: 0.2, costScrap: [20, 45, 80], costExotic: [0, 0, 0] },
   },
   hunger: {
