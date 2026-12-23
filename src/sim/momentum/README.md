@@ -22,7 +22,17 @@ The model of the momentum flight prototype (`docs`: FB3 section 4). It has priva
 - The charge comes back after `dodgeDistance` cu of path, at once for a belly skim, and at a speed gate
   if `gateReset` is on. For gates and skims only: `dodgeDistance: 0, gateReset: true`. `skimBoosts` pays a
   belly skim that finds the charge still there with boosts.
+- `brake` pushes against the velocity until the ship is at rest, and thrust does nothing meanwhile.
+  `slipAssist` makes thrust also push against the slide across the nose, for fuel. A coasting ship never slows.
+- `leg.mist` is gas that is part of a course: it pulls every ship toward rest (`drag`, at most `pull`) and feeds it
+  `fuel`. It fills the course, or a `tube` round a line, with `holes`. `s.mist` says how thick it is round the ship,
+  and `thicknessAt(mist, point)` anywhere. `MIST` holds the measured values: 100 of 100 first-timers arrive in it.
+- A ring with `isBonus` pays like any other, but the star of the rings and the pilots do without it.
+- `STEADY_FLIGHT` is an optional switch to lay over the tuning: slip assist, top speed and fuel rate together.
+- `RULES_VERSION` goes with every recorded run. Whoever changes how a flight goes raises it.
+- Every belly skim is worth `skimW`, once per rock, with or without the charge.
 - `course.ts`: a simple seeded leg for the tests and as a fallback.
-- `pilots.ts`: test pilots. `casualPilot` holds its entry speed, reacts late and never dodges: a course should
+- `pilots.ts`: test pilots. `firstTimer` has never flown: it points at the next ring and holds thrust, half a
+  second late, and may be given the stall or the brake. `casualPilot` holds its entry speed, reacts late and never dodges: a course should
   hit it in one flight of two. `carefulPilot` takes every ring unhurt, also with `dodges: false`. With a low
   `cruise` it creeps past everything and takes twice as long.

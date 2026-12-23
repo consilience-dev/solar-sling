@@ -6,6 +6,7 @@ import type {
   FlightGate,
   FlightInput,
   FlightLeg,
+  FlightMist,
   FlightOutcome,
   FlightPickup,
   FlightRock,
@@ -13,10 +14,20 @@ import type {
   FlightTuning,
 } from './types';
 
+/**
+ * Raise it with every change to how a flight goes, or to the starting values, since runs recorded before then no
+ * longer fly the same. The test of the stored run fails when it has to be raised.
+ */
+export const RULES_VERSION = 1;
+
 /** Starting values, from the feel spec of the prototype. The turning is Rocket League's, but stops sooner. */
 export const FLIGHT_TUNING: Readonly<FlightTuning> = {
   entrySpeed: 160,
   thrust: 120,
+  brake: 80,
+  brakeFuel: 4,
+  slipAssist: false,
+  slipForce: 60,
   topSpeed: 600,
   fuelBurn: 4,
   startFuel: 60,
@@ -41,6 +52,7 @@ export const FLIGHT_TUNING: Readonly<FlightTuning> = {
   dodgeMinStick: 0.3,
   dodgeDistance: 2000,
   gateReset: false,
+  skimW: 0.01,
   skimBoosts: 0,
   dodgeSafeSeconds: 0,
   moveSeconds: 0.65,
@@ -65,6 +77,22 @@ export const FLIGHT_TUNING: Readonly<FlightTuning> = {
   endWall: 300,
   clock: 120,
 };
+
+/** Mist that carries a pilot who has never flown: with thrust held the ship settles near 140 cu/s. */
+export const MIST: Readonly<Omit<FlightMist, 'tube' | 'holes'>> = {
+  drag: 0.85,
+  pull: 140,
+  fuel: 2,
+  edge: 60,
+};
+
+/**
+ * Steady flight, an optional switch: laid over the tuning, it sends the ship where its nose points while it
+ * thrusts. It flies no faster than the ship enters, so that a careful pilot loses nothing by flying free.
+ */
+export const STEADY_FLIGHT: Readonly<
+  Pick<FlightTuning, 'slipAssist' | 'slipForce' | 'topSpeed' | 'fuelBurn'>
+> = { slipAssist: true, slipForce: 120, topSpeed: 160, fuelBurn: 2 };
 
 const TUNING = {
   hull: 4,
@@ -144,9 +172,11 @@ export function createFlight(
     engine: 'rocket',
     push: [0, 0, 0],
     thrusting: false,
+    braking: false,
     dodgeReady: 1,
     stall: 0,
     bellyNear: false,
+    mist: 0,
     dodgeWasDown: false,
     dodgeSafe: 0,
     boostWasDown: false,
@@ -165,6 +195,7 @@ export function createFlight(
     flipResets: 0,
     gateResets: 0,
     distanceResets: 0,
+    skims: 0,
     nearMisses: 0,
     gates: 0,
     wisps: 0,
@@ -189,7 +220,11 @@ export function parOf({ leg, tuning }: Flight): number {
 /** Arrived unhurt, through every ring, and inside par. A towed ship earns none. */
 export function flightStars(s: Flight): [unhurt: boolean, gates: boolean, inPar: boolean] {
   if (s.outcome !== 'arrived' || s.towed) return [false, false, false];
-  return [s.hits === 0, s.gates === s.leg.gates.length, s.seconds <= parOf(s)];
+  return [
+    s.hits === 0,
+    s.leg.gates.every((g, i) => g.isBonus || s.gateTaken[i] === 1),
+    s.seconds <= parOf(s),
+  ];
 }
 
 /** Advances the flight by `dt` real seconds. Call it with a fixed, small step, such as 1/120. */
@@ -205,11 +240,14 @@ export function stepFlight(s: Flight, input: FlightInput, dt: number): void {
   else turn(s, input, dt);
   aim(s, input);
   boost(s, input);
-  thrust(s, dt);
+  thrust(s, input, dt);
+  if (s.tuning.slipAssist && s.thrusting && s.engine === 'rocket') gripSlide(s, dt);
+  brake(s, input, dt);
   dodge(s, input);
   hang(s, dt);
   if (!s.thrusting) stabilise(s, dt);
   pullIn(s, dt);
+  soak(s, dt);
 
   const from: Dir = [s.x, s.y, s.z];
   s.x += s.vx * dt;
@@ -391,22 +429,60 @@ function bank(s: Flight, { dirX, dirY }: FlightInput, dt: number): void {
 }
 
 /** Pushes the same in every direction, and burns fuel for it. */
-function thrust(s: Flight, dt: number): void {
+function thrust(s: Flight, { brake: isBraking }: FlightInput, dt: number): void {
   const { fuelBurn } = s.tuning;
   const { push } = s;
-  if (s.fuel <= 0) {
-    push.fill(0);
-    s.emptySeconds += dt;
-  }
+  if (s.fuel <= 0) s.emptySeconds += dt;
+  if (s.fuel <= 0 || isBraking) push.fill(0);
   const effort = Math.sqrt(push[0] * push[0] + push[1] * push[1] + push[2] * push[2]);
   s.thrusting = effort > 0;
   if (!s.thrusting) return;
-  const burned = Math.min(s.fuel, fuelBurn * effort * dt);
-  s.fuel -= burned;
-  s.fuelBurned += burned;
+  burn(s, fuelBurn * effort * dt);
   const kick = s.tuning.thrust * dt;
   accelerate(s, push[0] * kick, push[1] * kick, push[2] * kick);
+}
+
+/** Burns so much fuel, or what is left of it, and returns the share that there was. */
+function burn(s: Flight, wanted: number): number {
+  if (s.fuel <= 0) return 0;
+  if (wanted <= 0) return 1;
+  const burned = Math.min(s.fuel, wanted);
+  s.fuel -= burned;
+  s.fuelBurned += burned;
   if (s.fuel === 0) s.events.push({ type: 'empty' });
+  return burned / wanted;
+}
+
+/** The brake pushes against the velocity until the ship is at rest, wherever the nose points. */
+function brake(s: Flight, input: FlightInput, dt: number): void {
+  const speed = speedOf(s);
+  s.braking = input.brake === true && speed > 0 && s.fuel > 0;
+  if (!s.braking) return;
+  const most = s.tuning.brake * dt;
+  const needed = Math.min(1, speed / most);
+  const lost = (most * needed * burn(s, s.tuning.brakeFuel * needed * dt)) / speed;
+  s.vx -= s.vx * lost;
+  s.vy -= s.vy * lost;
+  s.vz -= s.vz * lost;
+}
+
+/** The part of the velocity that is not along the nose. */
+function slideOf({ vx, vy, vz, nose }: FlightState): Dir {
+  const along = vx * nose[0] + vy * nose[1] + vz * nose[2];
+  return [vx - along * nose[0], vy - along * nose[1], vz - along * nose[2]];
+}
+
+/** Slip assist: thrust against the slide, paid for in proportion, so that the ship goes where it points. */
+function gripSlide(s: Flight, dt: number): void {
+  const { slipForce, thrust: force, fuelBurn } = s.tuning;
+  const [x, y, z] = slideOf(s);
+  const slide = Math.sqrt(x * x + y * y + z * z);
+  if (slide === 0) return;
+  const push = Math.min(slide, slipForce * dt);
+  const lost = (push * burn(s, (fuelBurn * push) / force)) / slide;
+  s.vx -= x * lost;
+  s.vy -= y * lost;
+  s.vz -= z * lost;
 }
 
 function addRapidity(s: Flight, dw: number): void {
@@ -498,17 +574,13 @@ function hang(s: Flight, dt: number): void {
   const faded = before - Math.min(before, Math.max(0, s.stall - dt));
   const { hangV } = s;
   if (s.stall >= begins && faded > 0) {
-    const { nose } = s;
-    const along = stallKeepsNose ? s.vx * nose[0] + s.vy * nose[1] + s.vz * nose[2] : 0;
-    const x = s.vx - along * nose[0];
-    const y = s.vy - along * nose[1];
-    const z = s.vz - along * nose[2];
+    const [x, y, z]: Dir = stallKeepsNose ? slideOf(s) : [s.vx, s.vy, s.vz];
     const speed = Math.sqrt(x * x + y * y + z * z);
     const cut = Math.min(speed, stallCut);
     const kept = speed > 0 ? 1 - cut / speed : 0;
-    hangV[0] = along * nose[0] + x * kept;
-    hangV[1] = along * nose[1] + y * kept;
-    hangV[2] = along * nose[2] + z * kept;
+    hangV[0] = s.vx - x * (1 - kept);
+    hangV[1] = s.vy - y * (1 - kept);
+    hangV[2] = s.vz - z * (1 - kept);
     s.driftRemoved += cut;
   }
   s.stall = Math.max(0, s.stall - dt);
@@ -521,11 +593,7 @@ function hang(s: Flight, dt: number): void {
 
 /** Stops the drift of a coasting ship across its nose. */
 function stabilise(s: Flight, dt: number): void {
-  const { nose } = s;
-  const along = s.vx * nose[0] + s.vy * nose[1] + s.vz * nose[2];
-  const x = s.vx - along * nose[0];
-  const y = s.vy - along * nose[1];
-  const z = s.vz - along * nose[2];
+  const [x, y, z] = slideOf(s);
   const speed = Math.sqrt(x * x + y * y + z * z);
   if (speed === 0) return;
   const lost = Math.min(1, (s.tuning.stabiliser * TUNING.stabiliserForce * dt) / speed);
@@ -565,6 +633,66 @@ function current(past: number, outward: number, dt: number): number {
   const [atWall, most] = TUNING.wallPull as [number, number];
   const pull = lerp(atWall, most, Math.min(1, past / TUNING.wallDepth)) * dt;
   return Math.max(0, Math.min(pull, outward + TUNING.wallReturn));
+}
+
+/** The mist slows the ship toward rest and feeds it. It never touches the speed of the stream. */
+function soak(s: Flight, dt: number): void {
+  const { mist } = s.leg;
+  if (!mist) return;
+  const wasIn = s.mist > 0;
+  s.mist = 0;
+  let inside: FlightMist | null = null;
+  for (const m of mist) {
+    const thick = thicknessAt(m, s);
+    if (thick <= s.mist) continue;
+    s.mist = thick;
+    inside = m;
+  }
+  if (wasIn !== s.mist > 0) {
+    s.events.push({ type: wasIn ? 'mistOut' : 'mistIn', x: s.x, y: s.y, z: s.z });
+  }
+  if (!inside) return;
+  const speed = speedOf(s);
+  const lost = Math.min(1, inside.drag * dt, speed > 0 ? (inside.pull * dt) / speed : 0) * s.mist;
+  s.vx -= s.vx * lost;
+  s.vy -= s.vy * lost;
+  s.vz -= s.vz * lost;
+  s.fuel = Math.min(s.tuning.maxFuel, s.fuel + inside.fuel * s.mist * dt);
+}
+
+/** How thick a mist is at a place, 0 to 1. */
+export function thicknessAt({ edge, tube, holes }: FlightMist, at: Readonly<FlightPickup>): number {
+  // Depth inside the nearest skin.
+  let depth = edge;
+  if (tube) depth = Math.min(depth, tube.radius - distanceToLine(tube.line, at));
+  for (const hole of holes ?? []) {
+    depth = Math.min(depth, distanceToLine([hole], at) - hole.radius);
+  }
+  if (depth <= 0) return 0;
+  const f = depth / edge;
+  return f * f * (3 - 2 * f);
+}
+
+function distanceToLine(
+  line: readonly FlightPickup[],
+  { x, y, z }: Readonly<FlightPickup>,
+): number {
+  let nearest = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < line.length; i++) {
+    const a = line[i]!;
+    const b = line[i + 1] ?? a;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dz = b.z - a.z;
+    const long = dx * dx + dy * dy + dz * dz;
+    const along = (x - a.x) * dx + (y - a.y) * dy + (z - a.z) * dz;
+    const f = long > 0 ? clamp(along / long, 0, 1) : 0;
+    const ex = x - a.x - dx * f;
+    const ey = y - a.y - dy * f;
+    const ez = z - a.z - dz * f;
+    nearest = Math.min(nearest, ex * ex + ey * ey + ez * ez);
+  }
+  return Math.sqrt(nearest);
 }
 
 /** Where a rock is at a time. `out` is filled and returned. */
@@ -625,21 +753,23 @@ function touchRocks(s: Flight, [px, py, pz]: Dir, before: number): void {
   }
 }
 
-/** A close pass gives the charge back, but only to the underside. (x, y, z) is the ship, seen from the rock. */
+/** A close pass pays, but only with the underside to the rock. (x, y, z) is the ship, seen from the rock. */
 function skim(s: Flight, index: number, x: number, y: number, z: number): void {
-  const { skimBoosts, maxCharges } = s.tuning;
-  const belly = isBellyTo(s, x, y, z);
-  if (belly && recharge(s, 'skim', index)) {
-    s.flipResets += 1;
+  const { skimW, skimBoosts, maxCharges } = s.tuning;
+  const at = { x: s.x, y: s.y, z: s.z };
+  if (!isBellyTo(s, x, y, z)) {
+    s.nearMisses += 1;
+    s.events.push({ type: 'nearMiss', index, ...at });
     return;
   }
-  if (belly && skimBoosts > 0 && s.boostCharges < maxCharges) {
+  s.skims += 1;
+  addRapidity(s, skimW);
+  s.events.push({ type: 'skim', index, gain: skimW, ...at });
+  if (recharge(s, 'skim', index)) s.flipResets += 1;
+  else if (skimBoosts > 0 && s.boostCharges < maxCharges) {
     s.boostCharges = Math.min(maxCharges, s.boostCharges + skimBoosts);
-    s.events.push({ type: 'skimBoost', index, x: s.x, y: s.y, z: s.z });
-    return;
+    s.events.push({ type: 'skimBoost', index, ...at });
   }
-  if (!belly) s.nearMisses += 1;
-  s.events.push({ type: 'nearMiss', index, belly, x: s.x, y: s.y, z: s.z });
 }
 
 /** The underside of the ship faces a rock that it sees the ship at (x, y, z) from. */
@@ -756,7 +886,7 @@ function growChain(s: Flight): number {
   const { par, gates } = s.leg;
   if (!ringChain || par === undefined) return gateW;
   s.chain += 1;
-  s.chainLeft = (chainShare * par) / (gates.length + 1);
+  s.chainLeft = (chainShare * par) / (gates.filter((g) => !g.isBonus).length + 1);
   s.longestChain = Math.max(s.longestChain, s.chain);
   return chainW + chainStep * (s.chain - 1);
 }
