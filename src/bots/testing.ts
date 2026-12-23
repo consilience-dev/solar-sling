@@ -27,7 +27,7 @@ export function shakyPilot(
   const { strategy, jitter, fuelPerTick } = solver.simpleStrategy(par.simpleJitterMs);
   const next = (state: TransitState, swings: number, fuel: number): Move | null => {
     const ship = solver.model.shipFrom(state, blankShip());
-    return drain(strategy.choose(ship, swings, fuel, entry.w + gain));
+    return drain(strategy.choose(ship, swings, fuel, gain));
   };
   const opening = next(solver.launch(entry), par.simpleMaxSwings, par.simpleMaxFuel);
 
