@@ -17,6 +17,9 @@ const PREVIEWS = [
   'pause',
   'map',
   'upgrade',
+  'upgrade-perk',
+  'upgrade-kiosk',
+  'upgrade-doggybag',
   'codex',
   'ending',
 ];
