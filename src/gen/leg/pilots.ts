@@ -2,7 +2,7 @@
 import type { CruisePolicy } from '@/contracts/bots';
 import type { CruiseInput, CruiseState } from '@/contracts/cruise';
 import type { Vec3 } from '@/contracts/math';
-import { DT, SHIP_RADIUS_CU } from '@/contracts/units';
+import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, sin, TAU } from '@/core/dmath';
 import { cruise } from '@/sim';
 import type { CourseLeg } from './contract';
@@ -222,21 +222,12 @@ export function fly(
   balance: CruiseState['balance'],
   policy?: CruisePolicy,
 ): CruiseState {
-  // The simulation does not move hazards yet, so this moves a copy of them for it. The copy itself does not
-  // drift, so the flights stay right once the simulation learns to.
-  const still = { vx: 0, vy: 0, vz: 0 };
-  const moving: CourseLeg = { ...leg, hazards: leg.hazards.map((h) => ({ ...h, ...still })) };
   const res = { ...balance.run.start };
-  const s = cruise.create(moving, { bearing, w, targetNode }, balance.ship, res, balance);
+  const s = cruise.create(leg, { bearing, w, targetNode }, balance.ship, res, balance);
   const input: CruiseInput = { yaw: 0, pitch: 0, boost: false, dodge: false };
-  // The pilot looks at the leg as it was written, with starting places and drifts.
-  const view: CruiseState = Object.create(s, { leg: { value: leg } });
-  policy?.reset(view);
+  policy?.reset(s);
   while (s.outcome === null) {
-    policy?.act(view, input);
-    for (const [i, h] of leg.hazards.entries()) {
-      Object.assign(moving.hazards[i]!, positionAt(h, s.t + DT));
-    }
+    policy?.act(s, input);
     cruise.step(s, input);
   }
   return s;
