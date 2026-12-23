@@ -42,6 +42,10 @@ describe('makeRingMap', () => {
     expect(makeRingMap(8).gates).not.toEqual(maps[6]!.gates);
   });
 
+  it('is plain data, the same after it was written out as text and read back', () => {
+    for (const map of maps.slice(0, 10)) expect(JSON.parse(JSON.stringify(map))).toEqual(map);
+  });
+
   it('keeps rings and pickups where they are when the density changes', () => {
     for (const seed of SEEDS.slice(0, 15)) {
       const [thin, thick] = [
@@ -115,6 +119,19 @@ describe('makeRingMap', () => {
           expect(room).toBeGreaterThan(ring.radius * 1.5);
         }
       });
+    }
+  });
+
+  it('keeps standing rocks off the lights along the axis of every ring', () => {
+    for (const { gates, destination, rocks } of [...maps, ...gentle]) {
+      const still = rocks.filter((r) => !r.swing);
+      for (const ring of [...gates, destination]) {
+        const { x, y, z } = facing(ring);
+        for (let d = -300; d <= 300; d += 20) {
+          const p = { x: ring.x + x * d, y: ring.y + y * d, z: ring.z + z * d };
+          expect(Math.min(...still.map((r) => distance(r, p) - r.radius))).toBeGreaterThan(10);
+        }
+      }
     }
   });
 

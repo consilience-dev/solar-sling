@@ -124,7 +124,7 @@ const statusText = ({ state, name, standard }: Readonly<PadStatus>): string => {
   return standard ? name : `${name}. If its buttons are mixed up, change them under Sliders`;
 };
 
-const CAMERA_DOES = 'camera: on the ring ahead, or free';
+const CAMERA_DOES = 'camera: free, or on the ring ahead';
 
 const otherButtons = (names: PadNames): Array<readonly [string, string]> => [
   [padName(3, names), CAMERA_DOES],
@@ -311,6 +311,7 @@ export class Hud {
     private readonly actions: HudActions,
     /** Offer the gravity drive beside Rocket League pointing. */
     private readonly bothEngines: boolean,
+    private readonly hasFreeFlight: boolean,
   ) {
     const speedBox = el(
       'div',
@@ -471,11 +472,12 @@ export class Hud {
   }
 
   /** The way into free flight, on both cards. */
-  private freeButton(): HTMLButtonElement {
+  private freeButton(): HTMLButtonElement[] {
+    if (!this.hasFreeFlight) return [];
     const free = el('button', '', 'Free flight: no rings, no clock');
     free.type = 'button';
     free.addEventListener('click', () => this.actions.free());
-    return free;
+    return [free];
   }
 
   private buildLegend(): void {
@@ -527,7 +529,7 @@ export class Hud {
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
-      el('div', 'buttons', go, this.freeButton()),
+      el('div', 'buttons', go, ...this.freeButton()),
     );
     this.fillCard = () => {
       const isPad = this.device === 'pad';
@@ -590,11 +592,11 @@ export class Hud {
         'p',
         'lead',
         `${speedText(report.entrySpeed)} to ${speedText(report.endSpeed)} of light speed in ` +
-          `${report.seconds.toFixed(1)} s${report.outcome === 'arrived' ? `, ${timeText(report.seconds, report.par, best)}` : '.'} Rings ${report.gates} of ${report.gatesOf}, ` +
+          `${report.seconds.toFixed(1)} s${report.outcome === 'arrived' ? `, ${timeText(report.seconds, report.par, report.isPractice ? undefined : best)}` : '.'} Rings ${report.gates} of ${report.gatesOf}, ` +
           `gone back for ${report.goneBackFor}, longest chain ${report.longestChain}. Hit ${report.hits} ${report.hits === 1 ? 'time' : 'times'}, ` +
-          `stalled ${report.stalls}.`,
+          `stalled ${report.stalls}.${report.isPractice ? ' Practice: the settings changed on the way, so the time does not count.' : ''}`,
       ),
-      el('div', 'buttons', again, next, this.freeButton()),
+      el('div', 'buttons', again, next, ...this.freeButton()),
       el('h2', '', 'Three questions, when you have flown enough'),
       asked,
       el('h2', '', 'This flight in numbers, to paste into the thread'),
@@ -735,11 +737,6 @@ export class Hud {
           (camera) => this.change({ camera }),
         ),
         ...forCamera,
-        this.tick(
-          'The camera button always switches, even with the ring behind you',
-          this.settings.plainCamera,
-          (plainCamera) => this.change({ plainCamera }),
-        ),
         this.tick('The stream rushes by at the edge', this.settings.edgeRush, (edgeRush) =>
           this.change({ edgeRush }),
         ),

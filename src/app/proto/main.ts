@@ -71,6 +71,8 @@ const TUNING = {
   bothEngines: ['#engines', '#manual'],
   /** With this ending to its address the page draws the plain sketch, as it does where WebGL is missing. */
   sketch: '#sketch',
+  /** With ?rings in its address the page has the ring maps and free flight, until the rings are drawn as solid things. */
+  ringMaps: 'rings',
 };
 
 const ENGINE_TOAST: Record<Engine, string> = {
@@ -127,6 +129,7 @@ class Page {
   private readonly sound = new Sound();
   private readonly coach = new Coach();
   private readonly bothEngines = TUNING.bothEngines.includes(window.location.hash);
+  private readonly hasRingMaps = new URLSearchParams(window.location.search).has(TUNING.ringMaps);
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
   /** A test pilot that flies in place of the hands, for checks and pictures. */
   private pilot: momentum.Pilot | null = null;
@@ -150,6 +153,8 @@ class Page {
   private ticks = 0;
   /** This flight has been past the edge, and the player was told what it does. */
   private edgeTold = false;
+  /** The rules changed in the middle of this flight. */
+  private isPractice = false;
   /** Seconds of the best arrival on each course since the page was opened. */
   private readonly best = new Map<number, number>();
   private showFrames = false;
@@ -177,6 +182,7 @@ class Page {
         listen: (listener) => this.controls.listen(listener),
       },
       this.bothEngines,
+      this.hasRingMaps,
     );
     applySettings(this.settings, this.tuning);
     this.setControls();
@@ -210,7 +216,7 @@ class Page {
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
-    const leg = courseFor(this.seed, this.settings.rocks);
+    const leg = courseFor(this.seed, this.settings.rocks, this.hasRingMaps);
     this.tuning.gateW = ringWorth(leg);
     this.tuning.clock = clockFor(leg);
     // Without rings there is nothing for the camera to look at but where the nose points.
@@ -241,6 +247,7 @@ class Page {
     this.carry = 0;
     this.endedFor = 0;
     this.edgeTold = false;
+    this.isPractice = false;
     this.paused = false;
     this.pointing = { rocket: 0, drive: 0 };
     this.ticks = 0;
@@ -272,16 +279,23 @@ class Page {
   /** The camera button: the ring ahead, or free. */
   private pressCamera(now: number): void {
     const { lock } = this;
-    lock.press(this.flight, this.settings.plainCamera);
+    lock.press(this.flight);
     this.change({ ...this.settings, camera: lock.isFree ? 'free' : 'ring' });
     this.hud.setSettings(this.settings);
     const target = lock.index === GATE ? 'the big gate' : `ring ${lock.index + 1}`;
     this.hud.toast(lock.isFree ? 'Free camera' : `Camera on ${target}`, now);
   }
 
+  /** Works at once, also in the middle of a flight, but such a flight then counts as practice. */
+  private applyRules(): void {
+    const { outcome, seconds } = this.flight;
+    const isChanged = applySettings(this.settings, this.tuning, this.device);
+    if (isChanged && seconds > 0 && outcome === null) this.isPractice = true;
+  }
+
   private change(settings: Settings): void {
     this.settings = settings;
-    applySettings(settings, this.tuning, this.device);
+    this.applyRules();
     this.setControls();
     this.showCamera();
     this.view.setPicture(settings.picture);
@@ -375,7 +389,7 @@ class Page {
     const status = this.controls.padStatus();
     if (device !== this.device) {
       this.device = device;
-      applySettings(this.settings, this.tuning, device);
+      this.applyRules();
     }
     this.hud.showDevice(device, status);
     const news = this.controls.controllerNews();
@@ -498,7 +512,8 @@ class Page {
       topSpeed: share(s.topW),
       pointing: { ...this.pointing },
       camera: this.settings.camera,
-      plainCamera: this.settings.plainCamera,
+      misses: [...this.lock.misses],
+      isPractice: this.isPractice,
       picture: this.settings.picture,
       device: this.padTicks > this.ticks / 2 ? 'pad' : 'keys',
       turning: turningFor(this.settings, this.device),
@@ -513,7 +528,7 @@ class Page {
     this.controls.release();
     const s = this.flight;
     const before = this.best.get(this.seed);
-    if (s.outcome === 'arrived' && !s.towed) {
+    if (s.outcome === 'arrived' && !s.towed && !this.isPractice) {
       this.best.set(this.seed, Math.min(before ?? s.seconds, s.seconds));
     }
     this.hud.showResults(this.report(), momentum.flightStars(s), before);

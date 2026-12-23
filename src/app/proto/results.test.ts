@@ -29,7 +29,11 @@ const report: FlightReport = {
   topSpeed: 0.853,
   pointing: { rocket: 34.26, drive: 0 },
   camera: 'ring',
-  plainCamera: false,
+  isPractice: false,
+  misses: [
+    { ring: 1, camera: 'ring' },
+    { ring: 3, camera: 'free' },
+  ],
   picture: 'high',
   device: 'pad',
   turning: 'classic',
@@ -44,7 +48,7 @@ describe('results line', () => {
       'Momentum prototype, course 3: arrived in 34.3 s, par 46.9 s · hits 1, hull 3/4, rings 2/3, gone back for 1, longest chain 2 · ' +
         'speed 66% to 80% (top 85%) · fuel burned 61, boosts 2, empty tank 0.0 s · ' +
         'dodges 3, stalls 1, drift removed 212 · ' +
-        'dodge back by belly skim 1, gate 0, distance 2, near misses 4, hints 2 · Rocket League pointing, ring camera, one press · controller, Rocket League turning · ' +
+        'dodge back by belly skim 1, gate 0, distance 2, near misses 4, hints 2 · Rocket League pointing, ring camera, flew past ring 1 (ring camera), ring 3 (free camera) · controller, Rocket League turning · ' +
         'frames 16.9 ms mean, 41 ms worst, high picture · thrust 120, turn 1, stabiliser 0, rocks 1.25',
     );
   });
@@ -63,6 +67,10 @@ describe('results line', () => {
 
   it('shows the decimals of a speed close to light speed', () => {
     expect(reportLine({ ...report, topSpeed: 0.9991 })).toContain('top 99.91%');
+  });
+
+  it('says when the rules were changed in mid-flight', () => {
+    expect(reportLine({ ...report, isPractice: true })).toContain('course 3, practice: ');
   });
 
   it('compares a time with par and with the best one before it', () => {
