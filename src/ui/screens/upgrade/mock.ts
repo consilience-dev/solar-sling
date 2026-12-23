@@ -7,6 +7,7 @@ import {
   type UpgradeCard,
   type UpgradeId,
 } from '@/contracts';
+import type { Medal } from '../../components/medal';
 import type { UiStore } from '../../store';
 import { doggyBag } from './state';
 
@@ -54,8 +55,13 @@ export function showOffer(
       affordable: res.scrap >= c.cost.scrap && res.exotic >= c.cost.exotic,
     })),
   };
-  const history = [...run.history.slice(0, -1), { ...previous, ...last }];
-  store.data.value = { ...data, run: { ...run, res, history, offer }, offer };
+  const award = !('medal' in last) && last.archetype !== 'outpost' ? { medal: 2 as const } : {};
+  const history = [...run.history.slice(0, -1), { ...previous, ...award, ...last }];
+  store.data.value = {
+    ...data,
+    run: { ...run, res, history, offer, stars: run.stars ?? 9 },
+    offer,
+  };
   store.mode.value = 'upgrade';
 }
 
@@ -75,7 +81,7 @@ export function sellFor(store: UiStore): void {
 }
 
 const KIOSK_STOCK = [
-  upgrade('pantry', 1),
+  upgrade('scoop', 1),
   upgrade('predictor', 2),
   upgrade('injector', 3),
   upgrade('heatShield', 1),
@@ -97,6 +103,27 @@ const PLAYSTYLE = [
   ['secondHelping', 'chainLightning'],
 ];
 
+const free = (card: UpgradeCard): UpgradeCard => ({ ...card, cost: { scrap: 0, exotic: 0 } });
+
+/** The free draft after a system, with a reroll at this price in scrap. */
+function draft(
+  store: UiStore,
+  medal: Medal,
+  cards: readonly UpgradeCard[],
+  reroll: number | null,
+  last: Partial<StageResult> = {},
+): undefined {
+  showOffer(store, cards.map(free), { scrap: 24 }, { medal, ...last });
+  const data = store.data.peek();
+  const offer = {
+    ...data.offer!,
+    reroll: reroll === null ? null : { scrap: reroll, exotic: 0 },
+  };
+  store.data.value = { ...data, run: { ...data.run!, offer }, offer };
+  store.actions.rerollUpgrades = () =>
+    draft(store, medal, [upgrade('scoop', 1), perk('tailwind'), SUPPLIES[1]!], 10, last);
+}
+
 export const UPGRADE_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
   ...Object.fromEntries(
     PLAYSTYLE.map((ids, i) => [
@@ -104,17 +131,15 @@ export const UPGRADE_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
       (s: UiStore) => showOffer(s, ids.map(perk), { exotic: 1 }) as undefined,
     ]),
   ),
-  upgrade: (s) =>
-    showOffer(s, [upgrade('coolant', 2), upgrade('plating', 1), SUPPLIES[2]!], {
-      snacks: 4.6,
-    }) as undefined,
-  'upgrade-perk': (s) =>
-    showOffer(
-      s,
-      [upgrade('scoop', 1), perk('coldFusion'), supply('tip', 0)],
-      { scrap: 12, exotic: 1, hull: 2 },
-      { wOut: 0.58, damageTaken: 1, bestSling: 0.09, pickups: {} },
-    ) as undefined,
+  upgrade: (s) => draft(s, 3, [upgrade('coolant', 2), perk('oneMoreLine'), SUPPLIES[2]!], 0),
+  'upgrade-bronze': (s) => draft(s, 1, [upgrade('plating', 1), perk('coldFusion')], 10),
+  'upgrade-single': (s) =>
+    draft(s, 0, [SUPPLIES[0]!], null, {
+      wOut: 0.28,
+      damageTaken: 1,
+      bestSling: 0.09,
+      pickups: {},
+    }),
   'upgrade-kiosk': (s) => {
     doggyBag.value = 0;
     sellFor(s);

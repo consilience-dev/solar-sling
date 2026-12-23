@@ -1,5 +1,6 @@
 import { derive, makeRng } from '@/core';
 import { run as runLogic } from '@/sim';
+import { seat } from '@/ui/screens/ending/state';
 import { EMPTY_HUD, menuHud } from '../hud';
 import type { GameContext, Mode } from '../types';
 
@@ -122,6 +123,8 @@ export function upgradeMode(game: GameContext): UpgradeMode {
 export const endingMode = (game: GameContext): Mode => ({
   enter() {
     game.deps.tally.publish();
+    const { run, map } = game.session;
+    seat.value = run.status === 'won' ? runLogic.tableFor(run, map, game.deps.balance) : null;
     game.publish();
     game.deps.store.hud.value = menuHud(game.session, 'ending', game.deps.balance);
     game.deps.crew.ending(game.session.run);

@@ -54,7 +54,7 @@ export const REGION_CODEX: Record<RegionId, Body> = {
         note: 'A hidden young cluster with at least a dozen red supergiants, a very rare kind of star.',
       },
     ],
-    howItPlays: 'Hazards arrive in earnest, and falling behind par begins to hurt.',
+    howItPlays: 'Hazards arrive in earnest, and so do the rewards for flying close to them.',
     licence: null,
   },
   normaArm: {
