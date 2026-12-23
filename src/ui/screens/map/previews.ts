@@ -165,7 +165,7 @@ export const MAP_PREVIEWS: Record<string, (s: UiStore) => undefined> = {
     s.data.value = { ...s.data.value, map: { ...map, nodes } };
   },
   'map-scanner': (s) => {
-    visit(s, { layer: 3, w: 1.6, snacks: 2, heading: 0.05, perks: ['scanner'] });
+    visit(s, { layer: 3, w: 2.02, snacks: 2, heading: 0.05, perks: ['scanner'] });
   },
   'map-final': (s) => {
     visit(s, { layer: 10, w: 2.95, snacks: 2, heading: 0.4 });

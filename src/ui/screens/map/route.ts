@@ -1,10 +1,16 @@
-import type { GalaxyMap, MapEdge, MapNode, RunState } from '@/contracts';
+import {
+  DEFAULT_BALANCE,
+  type GalaxyMap,
+  type MapEdge,
+  type MapNode,
+  type RunState,
+} from '@/contracts';
 
 /** What the map screen works out from the run and the galaxy. Pure, so it can be tested without a page. */
 
 const TUNING = {
-  /** Rapidity difference that still counts as on par. */
-  onPar: 0.06,
+  /** Closer to the redline than this counts as riding it. */
+  atRedline: 0.03,
   /** Below this the heading needs no correction, radians. */
   straight: 0.02,
   scannerPerk: 'scanner',
@@ -61,18 +67,12 @@ export function isCharted(node: MapNode, run: RunState): boolean {
   return node.layer <= run.layer + 1 || hasScanner(run);
 }
 
-export type ParState = 'ahead' | 'on' | 'behind';
-export const PAR_TEXT: Record<ParState, string> = {
-  ahead: 'Ahead of par',
-  on: 'On par',
-  behind: 'Below par',
-};
-/** Par for the leg ahead is par on arrival at the next layer; the flight display compares with the same number. */
-export function parOf(map: GalaxyMap, run: RunState): { par: number; state: ParState } {
-  const par = map.parW[Math.min(run.layer + 1, map.parW.length - 1)] ?? run.w;
-  const diff = run.w - par;
-  const state = Math.abs(diff) <= TUNING.onPar ? 'on' : diff > 0 ? 'ahead' : 'behind';
-  return { par, state };
+/** The most speed the ship can carry on the leg ahead (07-economy, point 9a), and whether it is there. */
+export function redlineOf(map: GalaxyMap, run: RunState): { limit: number; riding: boolean } {
+  const { par, run: rules } = DEFAULT_BALANCE;
+  const next = map.parW[run.layer + 1];
+  const limit = next === undefined ? rules.maxW : Math.min(rules.maxW, next + par.leadCap);
+  return { limit, riding: run.w >= limit - TUNING.atRedline };
 }
 
 /** "8° to starboard": positive bearings lie toward +x, the pilot's right. */
