@@ -1,0 +1,269 @@
+// @vitest-environment happy-dom
+import { act } from 'preact/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createRaceDisplay, type FlightData, type RaceDisplay, type ResultData } from './index';
+import {
+  bestText,
+  clockText,
+  gapText,
+  headline,
+  hitsText,
+  lightRange,
+  percent,
+  yearsText,
+} from './text';
+
+const FLIGHT: FlightData = {
+  speed: 184,
+  rings: { taken: 3, of: 6 },
+  seconds: 27.46,
+  fuel: 0.62,
+  isReserve: false,
+  hull: 3,
+  hullOf: 4,
+  lightShare: 0.78,
+  secondsLeft: null,
+};
+const PILOT = {
+  id: 'pilot',
+  name: 'Pilot',
+  color: '#6fb7ff',
+  seconds: 49.6,
+  missed: 0,
+  gap: -1.3,
+  isBeaten: true,
+  canWatch: true,
+};
+const RESULT: ResultData = {
+  outcome: 'arrived',
+  seconds: 48.3,
+  rings: { taken: 6, of: 6 },
+  hits: 0,
+  medal: { name: 'Pilot', tone: 'silver' },
+  best: null,
+  isBest: true,
+  against: 'pilot',
+  rivals: [PILOT],
+  start: { share: 0.66, yearsPerYear: 0.88 },
+  end: { share: 0.85, yearsPerYear: 1.61 },
+  tip: 'Turn early.',
+  uncounted: '',
+  report: 'the numbers',
+};
+
+describe('the words of a race', () => {
+  it('gives light speed as many nines as it takes, and never all of it', () => {
+    expect([0.66, 0.984, 0.995, 0.9995, 0.99999].map(percent)).toEqual([
+      '66%',
+      '98%',
+      '99.5%',
+      '99.95%',
+      '99.999%',
+    ]);
+    expect(percent(0.9999999999)).not.toBe('100%');
+  });
+
+  it('shortens light-years per ship year as they grow', () => {
+    expect([0.883, 9.996, 12.34, 99.96, 250.4].map(yearsText)).toEqual([
+      '0.88',
+      '10.0',
+      '12.3',
+      '100',
+      '250',
+    ]);
+    expect(lightRange(RESULT.start, RESULT.end)).toEqual([
+      '66% to 85% of light speed',
+      '0.88 to 1.61 light-years per ship year',
+    ]);
+  });
+
+  it('counts time in tenths, and signs a gap', () => {
+    expect([0, 27.46, 59.99, 60, 83.21].map(clockText)).toEqual([
+      '0.0',
+      '27.4',
+      '59.9',
+      '1:00.0',
+      '1:23.2',
+    ]);
+    expect([0.42, -0.42, -0.01].map(gapText)).toEqual(['+0.4 s', '−0.4 s', '0.0 s']);
+    expect([0, 1, 2].map(hitsText)).toEqual(['No hits', '1 hit', '2 hits']);
+  });
+
+  it('says missed rings before any time', () => {
+    const rings = { taken: 4, of: 6 };
+    const missed = (gap: number) =>
+      headline({ ...RESULT, rings, rivals: [{ ...PILOT, gap, isBeaten: false }] });
+    expect(missed(-5)).toBe('You arrived 5.0 s before the Pilot, but you missed 2 rings.');
+    expect(missed(3)).toBe('You missed 2 rings.');
+  });
+
+  it('names who was faster, and who missed a ring', () => {
+    const against = (change: Partial<typeof PILOT>) =>
+      headline({ ...RESULT, rivals: [{ ...PILOT, ...change }] });
+    expect(against({})).toBe('You beat the Pilot by 1.3 s.');
+    expect(against({ gap: 2, isBeaten: false })).toBe('Every ring. The Pilot was faster by 2.0 s.');
+    expect(against({ gap: 2, missed: 1 })).toBe('You beat the Pilot: it missed 1 ring.');
+    expect(against({ name: 'Your best' })).toBe('You beat your best by 1.3 s.');
+    expect(headline({ ...RESULT, against: null })).toBe('Every ring, a full time.');
+    expect(headline({ ...RESULT, outcome: 'towed', rings: { taken: 1, of: 6 } })).toBe(
+      'The tow picked you up after 1 of 6 rings.',
+    );
+  });
+
+  it('compares with the best before, or says why the flight does not count', () => {
+    const best = { seconds: 50.1, missed: 0 };
+    expect(bestText(RESULT)).toBe('Your first time here.');
+    expect(bestText({ ...RESULT, best })).toBe('Your best yet, by 1.8 s.');
+    expect(bestText({ ...RESULT, best: { seconds: 40, missed: 2 } })).toBe(
+      'Your best yet: more rings than before.',
+    );
+    expect(bestText({ ...RESULT, best, isBest: false })).toBe('Your best is 50.1 s.');
+    expect(bestText({ ...RESULT, uncounted: 'Practice.' })).toBe('Practice.');
+  });
+});
+
+describe('the display of a race', () => {
+  let mount: HTMLElement;
+  let display: RaceDisplay;
+  const actions = { again: vi.fn(), next: vi.fn(), watch: vi.fn() };
+  const text = (selector: string) =>
+    (mount.querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const update = (extra: Partial<FlightData> = {}) =>
+    act(() => display.update({ ...FLIGHT, ...extra }));
+  const chosen = () => document.activeElement?.textContent?.trim();
+  const send = (type: string, key: string, repeat = false) => {
+    const e = new KeyboardEvent(type, { key, repeat, bubbles: true, cancelable: true });
+    document.activeElement?.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    mount = document.createElement('div');
+    document.body.append(mount);
+    await act(() => {
+      display = createRaceDisplay(mount, actions);
+    });
+    await update();
+  });
+  afterEach(() => {
+    display.dispose();
+    mount.remove();
+    vi.useRealTimers();
+  });
+
+  it('shows the ship, the rings and the clock', async () => {
+    expect(text('.race-speed')).toBe('speed185');
+    expect(text('.race-clock')).toBe('27.4');
+    expect(text('.race-count')).toBe('3/6');
+    expect(text('.race-light')).toBe('78% of light speed');
+    expect(mount.querySelectorAll('.race-pips--hull .is-on')).toHaveLength(3);
+    expect(text('.race-tow')).toBe('');
+    await update({ isReserve: true, fuel: 0, secondsLeft: 11.2 });
+    expect(text('.race-fuel')).toBe('reserve');
+    expect(text('.race-tow')).toBe('Tow in 12');
+  });
+
+  it('counts nothing in free flight', async () => {
+    await update({ rings: null, seconds: null });
+    expect(mount.querySelector('.race-top')).toBeNull();
+    expect(text('.race-speed')).toBe('speed185');
+  });
+
+  it('touches the page only when a shown value changes', async () => {
+    const changes: MutationRecord[] = [];
+    const watch = new MutationObserver((records) => changes.push(...records));
+    watch.observe(mount, { subtree: true, childList: true, characterData: true, attributes: true });
+    // Every value moves, and none of them far enough to read differently.
+    await update({ speed: 185.4, seconds: 27.49, fuel: 0.6199, lightShare: 0.7801 });
+    changes.push(...watch.takeRecords());
+    expect(changes).toHaveLength(0);
+    await update({ speed: 192 });
+    changes.push(...watch.takeRecords());
+    expect(changes.length).toBeGreaterThan(0);
+    expect(changes.every((c) => (c.target as Node).parentElement?.closest('.race-speed'))).toBe(
+      true,
+    );
+    watch.disconnect();
+  });
+
+  it('says what has just happened for two seconds, two things at most', async () => {
+    const gap = { name: 'Pilot', color: '#6fb7ff', seconds: -0.4 };
+    await act(() => display.notice({ kind: 'ring', gap }));
+    expect(text('.race-notices')).toBe('−0.4 sPilot');
+    await act(() => void vi.advanceTimersByTime(1500));
+    await act(() => display.notice({ kind: 'ring' }));
+    // The next ring took the place of the last one, and has its own two seconds.
+    await act(() => void vi.advanceTimersByTime(1500));
+    expect(text('.race-notices')).toBe('Ring');
+    await act(() => {
+      display.notice({ kind: 'hit' });
+      display.notice({ kind: 'camera', name: 'Free camera' });
+    });
+    expect([...mount.querySelectorAll('.race-notices li')].map((li) => li.textContent)).toEqual([
+      'Hit',
+      'Free camera',
+    ]);
+    await act(() => void vi.advanceTimersByTime(2100));
+    expect(text('.race-notices')).toBe('');
+  });
+
+  it('shows one prompt and the list of keys, and takes them away', async () => {
+    await act(() => {
+      display.prompt(['Too fast. ', { key: 'Space' }, ' to stall']);
+      display.keys([{ keys: ['Q', 'E'], does: 'roll' }]);
+    });
+    expect(text('.race-prompt')).toBe('Too fast. Space to stall');
+    expect(text('.race-keys')).toBe('QEroll');
+    await act(() => {
+      display.prompt(null);
+      display.keys(null);
+    });
+    expect(text('.race-prompt')).toBe('');
+    expect(mount.querySelector('.race-keys')).toBeNull();
+  });
+
+  it('puts the result in place of the flight, with Fly again chosen', async () => {
+    await act(() => display.result(RESULT, { again: 'R', next: 'N' }));
+    expect(mount.querySelector('.race-flight')).toBeNull();
+    expect(chosen()).toBe('Fly again R');
+    expect(text('.race-stamp')).toBe('6 of 6 ringsfull time');
+    display.press();
+    expect(actions.again).toHaveBeenCalledOnce();
+    send('keydown', 'ArrowRight');
+    expect(chosen()).toBe('Next track N');
+    display.press();
+    expect(actions.next).toHaveBeenCalledOnce();
+    display.move(-1);
+    display.move(-1);
+    expect(chosen()).toBe('Watch');
+    display.press();
+    expect(actions.watch).toHaveBeenCalledWith('pilot');
+    await act(() => display.result(null));
+    expect(mount.querySelector('.race-flight')).not.toBeNull();
+  });
+
+  it('does not start again from a key that is still held from the flight', async () => {
+    await act(() => display.result(RESULT));
+    expect(send('keydown', ' ', true)).toBe(true);
+    expect(send('keyup', ' ')).toBe(true);
+    // A new press is the pilot's choice.
+    expect(send('keydown', ' ')).toBe(false);
+    expect(send('keyup', ' ')).toBe(false);
+  });
+
+  it('copies the numbers, or shows them where a page may not copy', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await act(() => display.result(RESULT));
+    const copy = mount.querySelector<HTMLElement>('.race-copy')!;
+    await act(async () => copy.click());
+    expect(writeText).toHaveBeenCalledWith('the numbers');
+    expect(copy.textContent).toBe('Copied');
+    writeText.mockRejectedValue(new Error('blocked'));
+    await act(async () => copy.click());
+    expect(text('.race-report')).toBe('the numbers');
+    vi.unstubAllGlobals();
+  });
+});
