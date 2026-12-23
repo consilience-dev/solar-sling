@@ -568,6 +568,15 @@ describe('reeling in', () => {
     expect(inside.tRadius).toBeCloseTo(tRadius, 12);
   });
 
+  it('a full hold of seven half turns from the ring of a star costs no hull', () => {
+    const star = arena({ ...HANDLE, heat: { radius: 25, rate: 0.41 } });
+    const s = place(launch(star, 1, { maxTetherAngle: 7 * Math.PI }), 48, 0, 0, 0.5);
+    const log = fly(s, 20_000, (q) => (q.cooldown > 0 ? COAST : HOLD));
+    expect(only(log, 'tetherOverheat').length).toBeGreaterThan(0);
+    expect([s.damageTaken, only(log, 'heatWarning').length]).toEqual([0, 0]);
+    expect(s.visitMinR).toBeCloseTo(25 * 1.05, 9);
+  });
+
   it('an overheated line keeps no wind-up', () => {
     const { s, w0 } = grab(40, { maxTetherAngle: 9 });
     let held = clone(s) as SimState;
