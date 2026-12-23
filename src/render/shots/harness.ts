@@ -14,6 +14,7 @@ export async function runShot(
   try {
     const def = shots.get(id);
     if (!def) throw new Error(`unknown shot '${id}', have: ${[...shots.keys()].join(', ')}`);
+    if (def.id !== id) throw new Error(`${id}.shot.ts declares id '${def.id}', they must match`);
     const { width = 1280, height = 720 } = def;
     for (const el of [canvas, ui]) {
       el.style.inset = '0 auto auto 0';
