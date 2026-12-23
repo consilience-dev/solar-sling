@@ -252,7 +252,7 @@ describe('the kiosk', () => {
       doggyBag.value = 2.4;
     });
     expect(ui.text('.doggy-bag')).toContain('Nobody leaves hungry.');
-    expect(ui.text('.doggy-bag')).toContain('2.4 snacks');
+    expect(ui.text('.doggy-bag')).toContain('Snacks in the doggy bag: 2');
   });
 
   it('notices a pantry filled past its brim without being told', async () => {
@@ -312,7 +312,7 @@ describe('card texts', () => {
 
   it('never takes gift snacks away when topping up', () => {
     const stuffed = { ...run, res: { ...run.res, snacks: 9.5 } };
-    expect(describeCard(card('supply', 'rations', 25), stuffed).change?.to).toBe('9.5');
+    expect(describeCard(card('supply', 'rations', 25), stuffed).change?.to).toBe('9');
   });
 });
 

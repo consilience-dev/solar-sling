@@ -3,7 +3,7 @@ import type { ResourceKind, RunState, StageResult } from '@/contracts';
 import { CrewFace } from '../../components/crew';
 import { BurgerIcon, GainIcon, LossIcon, RESOURCE_ICON } from '../../components/icons';
 import { MEDAL_NAMES, type Medal, MedalIcon } from '../../components/medal';
-import { formatDw, formatInt, formatRations } from '../../format';
+import { formatDw, formatInt, formatStock } from '../../format';
 import { Painting } from '../../paint/painting';
 import { prizeOf } from './effects';
 import { objectFor } from './objects';
@@ -13,9 +13,6 @@ import { TEXT } from './text';
 const PURSE: readonly ResourceKind[] = ['scrap', 'exotic', 'snacks', 'fuel', 'hull'];
 const LOOT: readonly ResourceKind[] = ['scrap', 'exotic', 'snacks', 'fuel', 'boost', 'hull'];
 
-function amount(kind: ResourceKind, value: number): string {
-  return kind === 'snacks' ? formatRations(value) : formatInt(value);
-}
 const capacityOf = ({ stats }: RunState): Partial<Record<ResourceKind, number>> => ({
   snacks: stats.maxSnacks,
   fuel: stats.maxFuel,
@@ -36,7 +33,7 @@ export function Purse({ run }: { run: RunState }) {
               <Icon />
             </span>
             <span class="ui-sr">{RESOURCES[kind].name}</span>
-            <b class="ui-num">{amount(kind, run.res[kind])}</b>
+            <b class="ui-num">{formatStock(run.res[kind])}</b>
             {max !== undefined && <small class="ui-num">/{Number(max.toFixed(1))}</small>}
           </li>
         );
@@ -109,7 +106,7 @@ interface SummaryProps {
 export function StageSummary({ stage, boostFactor, stars }: SummaryProps) {
   const gained = stage.wOut - stage.wIn;
   const isFaster = gained >= 0;
-  const loot = LOOT.filter((kind) => (stage.pickups[kind] ?? 0) > 0);
+  const loot = LOOT.filter((kind) => formatStock(stage.pickups[kind] ?? 0) !== '0');
   const facts = (
     <dl class="stage">
       <div data-tone={isFaster ? 'good' : undefined}>
@@ -143,7 +140,7 @@ export function StageSummary({ stage, boostFactor, stars }: SummaryProps) {
                   <Icon />
                 </span>
                 <span class="ui-sr">{RESOURCES[kind].name}</span>
-                <b>{amount(kind, stage.pickups[kind] ?? 0)}</b>
+                <b>{formatStock(stage.pickups[kind] ?? 0)}</b>
               </span>
             );
           })}
@@ -170,7 +167,7 @@ export function DoggyBag({ snacks }: { snacks: number }) {
         <b>{TEXT.gift}</b>
         <span class="ui-num">
           <BurgerIcon />
-          {snacks > 0 ? fill(TEXT.giftAmount, { n: formatRations(snacks) }) : TEXT.giftPlain}
+          {snacks >= 1 ? fill(TEXT.giftAmount, { n: formatStock(snacks) }) : TEXT.giftPlain}
         </span>
       </span>
     </p>

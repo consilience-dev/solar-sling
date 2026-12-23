@@ -6,6 +6,7 @@ import {
   formatInt,
   formatLy,
   formatRations,
+  formatStock,
   fraction,
   parState,
 } from './format';
@@ -20,6 +21,10 @@ describe('format', () => {
     [0, '0.0000'],
   ])('speed %d reads %s', (beta, text) => expect(formatBeta(beta)).toBe(text));
 
+  it('stock never shows more than can be spent', () => {
+    // 24.6 scrap used to read 25 while a card for 25 was refused.
+    expect([24.6, 25, 2.9999999, 0.75].map(formatStock)).toEqual(['24', '25', '3', '0']);
+  });
   it('gamma', () => {
     expect(formatGamma(10)).toBe('×10.0');
     expect(formatGamma(1.005)).toBe('×1.0');

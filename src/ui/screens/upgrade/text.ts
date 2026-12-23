@@ -14,7 +14,7 @@ export const TEXT = {
   full: 'No room for more',
   sold: 'Yours now',
   gift: 'On the house. Nobody leaves hungry.',
-  giftAmount: 'Doggy bag: {n} snacks',
+  giftAmount: 'Snacks in the doggy bag: {n}',
   giftPlain: 'Doggy bag',
   stars: '{n} stars so far',
   oneStar: '1 star so far',

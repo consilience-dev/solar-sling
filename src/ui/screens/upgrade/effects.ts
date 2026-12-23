@@ -10,6 +10,7 @@ import {
   type UpgradeId,
 } from '@/contracts';
 import type { Medal } from '../../components/medal';
+import { formatStock } from '../../format';
 
 const TUNING = {
   /** Mirrors the supplies in `sim/run/offers.ts`, which the interface may not import. */
@@ -184,7 +185,7 @@ function supplyEffect(id: string, run: RunState): Effect {
     name: text.name,
     gain: rule.gain,
     note: text.description,
-    change: { label: rule.label, from: trim(now), to: trim(after) },
+    change: { label: rule.label, from: formatStock(now), to: formatStock(after) },
   };
 }
 
