@@ -40,8 +40,9 @@ const TUNING = {
   /** Finished plans kept, and the fewest ticks by which two of them must differ. */
   keep: 24,
   distinctTicks: 12,
-  /** Improvement rounds per beam round, their beam and their grid. */
-  improvements: 14,
+  /** Improvement rounds per beam round, how many of the best plans they work on, their beam and their grid. */
+  improvements: 30,
+  improveTop: 12,
   improveWidth: 4,
   improveReleases: 26,
   improveSpread: 14,
@@ -101,6 +102,8 @@ export interface SearchLimits {
   /** Stop as soon as a plan is worth this much. */
   enough?: number;
   keep?: number;
+  /** Keep only the best plan per sequence of bodies, so that the improvement rounds see different ideas. */
+  varied?: boolean;
 }
 
 /** Work in slices: every `yield` is a good moment to do something else or to give up. */
@@ -273,7 +276,8 @@ export class PlanSearch {
     }
     swings.reverse();
     const plan = { root: node.root, swings, value };
-    const twin = found.findIndex((f) => alike(f, plan));
+    const distinct = this.limits.varied === true ? Infinity : TUNING.distinctTicks;
+    const twin = found.findIndex((f) => alike(f, plan, distinct));
     if (twin >= 0) {
       if (found[twin]!.value >= plan.value) return;
       found.splice(twin, 1);
@@ -435,7 +439,7 @@ export class PlanSearch {
 
   private *improve(roots: readonly Node[]): Steps<void> {
     const rng = this.rng;
-    const top = Math.min(this.found.length, 6);
+    const top = Math.min(this.found.length, TUNING.improveTop);
     const plan = this.found[Math.min(top - 1, Math.floor(rng.float() * rng.float() * top))]!;
     const length = plan.swings.length;
     if (length === 0) return;
@@ -494,15 +498,15 @@ export function acceptable(goal: Goal, bearing: number): boolean {
   return false;
 }
 
-function alike(a: Found, b: Found): boolean {
+function alike(a: Found, b: Found, distinctTicks: number): boolean {
   if (a.root !== b.root || a.swings.length !== b.swings.length) return false;
   return a.swings.every((s, i) => {
     const o = b.swings[i]!;
     return (
       s.body === o.body &&
       s.boost === o.boost &&
-      Math.abs(s.press - o.press) < TUNING.distinctTicks &&
-      Math.abs(s.release - o.release) < TUNING.distinctTicks
+      Math.abs(s.press - o.press) < distinctTicks &&
+      Math.abs(s.release - o.release) < distinctTicks
     );
   });
 }

@@ -9,8 +9,8 @@ const TUNING = {
   maxAttempts: 20,
   /** Positions evaluated for the ace plan. The simple strategy has a fixed cost of the same order. */
   budget: 8_000_000,
-  /** Lane to report on when no lane is safe. */
-  anyLane: 1,
+  /** The home system is played from here, and so is any system without a safe lane. */
+  centreLane: 1,
   /** Rounding allowed when a gain is compared with what is required. */
   gainSlack: 1e-6,
 };
@@ -28,7 +28,11 @@ export interface CertifyOptions {
   budget?: number;
   /** MapNode.boostFactor: how much more than par this system is meant to offer. */
   boostFactor?: number;
+  /** Entry lane of both plans. Default: the first lane that is safe to coast through. */
+  lane?: number;
   seed?: number;
+  /** Skip the search for an ace plan when no lane is safe: the layout is turned down anyway. */
+  failFast?: boolean;
 }
 
 export function certify(
@@ -51,7 +55,9 @@ export function* certifySteps(
 ): Steps<SolvedCertificate> {
   const solver = new SystemSolver(spec, stats, balance);
   const { par } = balance;
-  const target = spec.dwPar * (options.boostFactor ?? 1);
+  // Close to the speed limit no layout can offer the full gain. Both rules then ask for less, in the same ratio.
+  const room = Math.max(0, balance.run.maxW - wIn);
+  const target = Math.min(spec.dwPar * (options.boostFactor ?? 1), room / par.aceFactor);
   const docking = spec.dock !== null;
   // Where the stage is won by docking there is nothing to gain, so docking itself is the test.
   const aceNeed = docking ? -Infinity : par.aceFactor * target;
@@ -62,13 +68,14 @@ export function* certifySteps(
   const passThroughLanes = yield* solver.passThroughSteps(wIn);
   if (passThroughLanes.length === 0) reasons.push('no lane can be coasted through unharmed');
   // The default lane, which a ship with a poor approach is given (04-cruise section 4).
-  const entry = { lane: passThroughLanes[0] ?? TUNING.anyLane, w: wIn };
+  const entry = { lane: options.lane ?? passThroughLanes[0] ?? TUNING.centreLane, w: wIn };
 
-  const ace = yield* solver.aceSteps(entry, {
-    budget,
-    seed: options.seed,
-  });
-  if (ace === null) reasons.push(docking ? 'no way to dock unharmed' : 'no unharmed way out');
+  const hopeless = options.failFast === true && reasons.length > 0;
+  const ace = hopeless ? null : yield* solver.aceSteps(entry, { budget, seed: options.seed });
+  if (hopeless) {
+    // The reason is on the list already.
+  } else if (ace === null)
+    reasons.push(docking ? 'no way to dock unharmed' : 'no unharmed way out');
   else if (ace.dw < aceNeed - TUNING.gainSlack) {
     reasons.push(`best gain ${show(ace.dw)} is below the ${show(aceNeed)} an ace must be offered`);
   }
@@ -130,6 +137,8 @@ export interface CertifiedSystem {
   attempts: number;
   /** True when none of them passed and `spec` is the fixed layout. Its certificate may have ok = false. */
   usedFallback: boolean;
+  /** Why each layout before this one was turned down, in order. */
+  rejected: string[];
 }
 
 export const certifyNode = (
@@ -143,16 +152,28 @@ export function* certifyNodeSteps(
   ctx: CertifyContext,
   source: SystemSource,
 ): Steps<CertifiedSystem> {
-  const options = { budget: ctx.budget, boostFactor: node.boostFactor };
+  const options: CertifyOptions = {
+    budget: ctx.budget,
+    boostFactor: node.boostFactor,
+    // The home system is a scripted lesson that starts in the centre (06-galaxy section 5).
+    lane: node.layer === 0 ? TUNING.centreLane : undefined,
+  };
   const maxAttempts = ctx.maxAttempts ?? TUNING.maxAttempts;
+  const rejected: string[] = [];
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const spec = source.generate(node, { ...ctx, attempt });
     yield;
-    const certificate = yield* certifySteps(spec, ctx.wIn, ctx.stats, ctx.balance, options);
-    if (certificate.ok) return { spec, certificate, attempts: attempt + 1, usedFallback: false };
+    const certificate = yield* certifySteps(spec, ctx.wIn, ctx.stats, ctx.balance, {
+      ...options,
+      failFast: true,
+    });
+    if (certificate.ok) {
+      return { spec, certificate, attempts: attempt + 1, usedFallback: false, rejected };
+    }
+    rejected.push(certificate.reasons.join('; '));
   }
   const spec = source.fallback(node, { ...ctx, attempt: maxAttempts });
   yield;
   const certificate = yield* certifySteps(spec, ctx.wIn, ctx.stats, ctx.balance, options);
-  return { spec, certificate, attempts: maxAttempts, usedFallback: true };
+  return { spec, certificate, attempts: maxAttempts, usedFallback: true, rejected };
 }

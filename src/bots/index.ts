@@ -10,6 +10,7 @@ export {
   type SystemSource,
 } from './certify';
 export {
+  chooseTarget,
   cruisePlayer,
   noisyPlayer,
   type PlayerOptions,
