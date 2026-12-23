@@ -1,20 +1,111 @@
+import './title.css';
+import { useSignal } from '@preact/signals';
+import type { RunState } from '@/contracts';
 import { Button, Panel, Screen } from '../../components/controls';
+import { type Choice, ChoiceField } from '../../components/fields';
+import { Logo } from '../../components/logo';
 import { useOverlay, useStore } from '../../context';
+import { parseSeed } from './seed';
+
+type Config = RunState['config'];
+
+const DIFFICULTIES: ReadonlyArray<Choice<Config['difficulty']>> = [
+  { value: 'appetizer', label: 'Appetizer', note: 'More snacks and hull' },
+  { value: 'main', label: 'Main Course', note: 'As the chef intended' },
+  { value: 'spicy', label: 'Extra Spicy', note: 'Thin hull, less food' },
+];
+const LENGTHS: ReadonlyArray<Choice<Config['length']>> = [
+  { value: 'snack', label: 'Snack Run', note: 'Fewer star systems' },
+  { value: 'full', label: 'Full Course', note: 'The whole journey' },
+];
 
 export function TitleScreen() {
   const { actions } = useStore();
   const overlay = useOverlay();
-  const start = () =>
-    actions.startRun({ seed: null, difficulty: 'main', length: 'full', daily: false });
+  const difficulty = useSignal<Config['difficulty']>('main');
+  const length = useSignal<Config['length']>('full');
+  const seed = useSignal('');
+
+  const start = (daily: boolean) =>
+    actions.startRun({
+      seed: daily ? null : parseSeed(seed.value),
+      difficulty: difficulty.value,
+      length: length.value,
+      daily,
+    });
+
   return (
-    <Screen label="Solar Sling" onBack={() => {}}>
-      <Panel>
-        <h1 class="ui-heading">Solar Sling</h1>
-        <Button variant="primary" autofocus onClick={start}>
-          New run
-        </Button>
-        <Button onClick={() => (overlay.value = 'codex')}>Codex</Button>
-        <Button onClick={() => (overlay.value = 'settings')}>Settings</Button>
+    // Nothing lies behind the title, so backing out does nothing.
+    <Screen label="Solar Sling" class="title" onBack={() => {}}>
+      <header class="title-head">
+        <h1>
+          <Logo />
+        </h1>
+        <p class="title-tagline">
+          The best burger in the galaxy is 26,700 light-years away. You are hungry now.
+        </p>
+      </header>
+      <Panel class="title-panel">
+        <form
+          class="title-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            start(false);
+          }}
+        >
+          <div class="title-options">
+            <ChoiceField
+              label="Difficulty"
+              choices={DIFFICULTIES}
+              value={difficulty.value}
+              onChange={(v) => {
+                difficulty.value = v;
+              }}
+            />
+            <ChoiceField
+              label="Run length"
+              choices={LENGTHS}
+              value={length.value}
+              onChange={(v) => {
+                length.value = v;
+              }}
+            />
+            <label class="title-seed">
+              <span>Seed (optional)</span>
+              <input
+                type="text"
+                value={seed.value}
+                maxLength={24}
+                autocomplete="off"
+                spellcheck={false}
+                placeholder="Random galaxy"
+                onInput={(e) => {
+                  seed.value = e.currentTarget.value;
+                }}
+              />
+            </label>
+          </div>
+          <div class="title-actions">
+            <Button variant="primary" type="submit" autofocus class="title-start">
+              New Run
+            </Button>
+            <Button onClick={() => start(true)}>Daily Run</Button>
+            <Button
+              onClick={() => {
+                overlay.value = 'codex';
+              }}
+            >
+              Codex
+            </Button>
+            <Button
+              onClick={() => {
+                overlay.value = 'settings';
+              }}
+            >
+              Settings
+            </Button>
+          </div>
+        </form>
       </Panel>
     </Screen>
   );
