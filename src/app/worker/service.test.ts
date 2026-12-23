@@ -1,0 +1,252 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_BALANCE } from '@/contracts';
+import type { GenKit } from './engine';
+import { type StartHost, serve, sliceHost, type WorkerLike, workerHost } from './host';
+import type { RunSummary } from './plan';
+import type { GenReply, GenRequest } from './protocol';
+import { StageService } from './service';
+import { fakeKit, testMap } from './testing';
+
+const HOME: RunSummary = { phase: 'transit', nodeId: 0, targetNodeId: -1, w: 0.3 };
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** A worker on this thread. Messages are copied and arrive later, as with a real one. */
+function fakeWorker(kit: GenKit): WorkerLike {
+  const port: Parameters<typeof serve>[1] = {
+    onmessage: null,
+    postMessage: (reply: GenReply) => {
+      const data = structuredClone(reply);
+      setTimeout(() => outside.onmessage?.call(outside as Worker, { data } as MessageEvent));
+    },
+  };
+  const outside: WorkerLike = {
+    onmessage: null,
+    onerror: null,
+    postMessage: (message: GenRequest) => {
+      const data = structuredClone(message);
+      setTimeout(() => port.onmessage?.({ data } as MessageEvent<GenRequest>));
+    },
+    terminate: () => {
+      outside.onmessage = null;
+      port.onmessage = null;
+    },
+  };
+  serve(kit, port);
+  return outside;
+}
+
+function setup(over: { kit?: GenKit; hosts?: StartHost[]; onChange?: () => void } = {}) {
+  const kit = over.kit ?? fakeKit();
+  const service = new StageService({
+    balance: DEFAULT_BALANCE,
+    kit,
+    hosts: over.hosts ?? [sliceHost(kit)],
+    onChange: over.onChange,
+  });
+  return { service, map: testMap(), kit };
+}
+
+/** A host too slow to ever answer. */
+const stuck: StartHost = () => ({ kind: 'slices', send: () => {}, dispose: () => {} });
+
+describe('StageService', () => {
+  it('hands out stages, legs and gains once they are ready', () => {
+    const onChange = vi.fn();
+    const { service, map } = setup({ onChange });
+    service.begin(map, HOME);
+    expect(service.stage(0, 0.3)).toBeNull();
+    expect(service.aceGainOf(0)).toBeNull();
+    vi.runAllTimers();
+    const stage = service.stage(0, 0.3)!;
+    expect(stage.source).toBe('certified');
+    expect(service.aceGainOf(0)).toBe(stage.certificate!.ace!.dw);
+    expect(service.leg(0).fromNode).toBe(0);
+    // Home and three candidates.
+    expect(onChange).toHaveBeenCalledTimes(4);
+  });
+
+  it('makes a leg at once when it is asked for early', () => {
+    const { service, map } = setup();
+    service.begin(map, HOME);
+    const leg = service.leg(0);
+    vi.runAllTimers();
+    expect(service.leg(0)).toBe(leg);
+  });
+
+  it('gives the same stages in a worker and in time slices', () => {
+    const texts = [
+      (kit: GenKit) => sliceHost(kit),
+      (kit: GenKit) => workerHost(() => fakeWorker(kit)),
+    ].map((host) => {
+      const kit = fakeKit();
+      const { service, map } = setup({ kit, hosts: [host(kit)] });
+      service.begin(map, HOME);
+      vi.runAllTimers();
+      return JSON.stringify([service.stage(0, 0.3), service.stage(1, 0.6), service.leg(0)]);
+    });
+    expect(texts[1]).toBe(texts[0]);
+  });
+
+  it('uses the hand-checked layout after 2.5 s of waiting, and keeps it', () => {
+    const { service, map } = setup({ hosts: [stuck] });
+    service.begin(map, HOME);
+    vi.advanceTimersByTime(10_000);
+    // The wait starts when the player gets there, not when the work was ordered.
+    expect(service.stage(0, 0.3)).toBeNull();
+    vi.advanceTimersByTime(2400);
+    expect(service.stage(0, 0.3)).toBeNull();
+    vi.advanceTimersByTime(200);
+    const stage = service.stage(0, 0.3)!;
+    expect(stage).toMatchObject({ source: 'late', certificate: null, spec: { name: 'fallback' } });
+    expect(service.stage(0, 0.3)).toBe(stage);
+    expect(service.aceGainOf(0)).toBeNull();
+    expect(service.report().stages).toEqual({ certified: 0, fallback: 0, late: 1 });
+    service.dispose();
+  });
+
+  it('does not wait for a stage whose generator failed', () => {
+    const kit: GenKit = {
+      ...fakeKit(),
+      // biome-ignore lint/correctness/useYield: it fails before it can pause.
+      *system() {
+        throw new Error('broken');
+      },
+    };
+    const { service, map } = setup({ kit });
+    service.begin(map, HOME);
+    vi.runAllTimers();
+    expect(service.stage(0, 0.3)?.source).toBe('late');
+    expect(service.report().errors[0]).toContain('broken');
+  });
+
+  it('keeps the first answer for a node when the ship comes back at another speed', () => {
+    const { service, map } = setup();
+    service.begin(map, HOME);
+    vi.runAllTimers();
+    const first = service.stage(1, 0.6);
+    expect(service.stage(1, 2)).toBe(first);
+  });
+
+  it('certifies again for another arrival speed and uses the lower gain meanwhile', () => {
+    const { service, map } = setup();
+    service.begin(map, HOME);
+    vi.runAllTimers();
+
+    service.update({ ...HOME, phase: 'map', w: 0.9 });
+    expect(service.stage(1, 0.9)).toBeNull();
+    // Prepared for the expected 0.6 while the ship was still at home.
+    expect(service.aceGainOf(1)).toBeGreaterThan(0);
+    vi.runAllTimers();
+    expect(service.stage(1, 0.9)?.certificate?.wIn).toBe(0.875);
+  });
+
+  it('answers for the next layer once every route is certified', () => {
+    const { service, map } = setup();
+    service.begin(map, { ...HOME, phase: 'map' });
+    expect(service.isNextLayerReady(0)).toBe(false);
+    vi.runAllTimers();
+    expect(service.isNextLayerReady(0)).toBe(true);
+
+    const slow = setup({ hosts: [stuck] });
+    slow.service.begin(map, { ...HOME, phase: 'map' });
+    expect(slow.service.isNextLayerReady(0)).toBe(false);
+    vi.advanceTimersByTime(2600);
+    expect(slow.service.isNextLayerReady(0)).toBe(true);
+    slow.service.dispose();
+  });
+
+  it('ignores replies to an earlier run', () => {
+    const replies: ((reply: GenReply) => void)[] = [];
+    const host: StartHost = (onReply) => {
+      replies.push(onReply);
+      return { kind: 'worker', send: () => {}, dispose: () => {} };
+    };
+    const { service, map } = setup({ hosts: [host] });
+    service.begin(map, HOME);
+    service.begin(map, HOME);
+    replies[0]!({ type: 'error', run: 1, key: 'system:0:sunlike:1:start', message: 'old' });
+    expect(service.report().errors).toEqual([]);
+    expect(service.stage(0, 0.3)).toBeNull();
+  });
+
+  it('forgets stages two layers behind', () => {
+    const { service, map } = setup();
+    service.begin(map, HOME);
+    vi.runAllTimers();
+    service.stage(0, 0.3);
+    const leg = service.leg(0);
+    service.update({ ...HOME, nodeId: 1, w: 0.6 });
+    expect(service.leg(0)).toBe(leg);
+    service.update({ ...HOME, nodeId: 4, w: 0.9 });
+    expect(service.aceGainOf(0)).toBeNull();
+    expect(service.leg(0)).not.toBe(leg);
+    vi.runAllTimers();
+  });
+});
+
+describe('hosts', () => {
+  const failing: [string, (kit: GenKit) => StartHost][] = [
+    [
+      'cannot be created',
+      () =>
+        workerHost(() => {
+          throw new Error('blocked');
+        }),
+    ],
+    [
+      'fails to load',
+      () =>
+        workerHost(() => {
+          const worker: WorkerLike = {
+            onmessage: null,
+            onerror: null,
+            postMessage: () => {},
+            terminate: () => {},
+          };
+          setTimeout(() => worker.onerror?.call(worker as Worker, {} as ErrorEvent), 50);
+          return worker;
+        }),
+    ],
+    [
+      'never answers',
+      () =>
+        workerHost(() => ({
+          onmessage: null,
+          onerror: null,
+          postMessage: () => {},
+          terminate: () => {},
+        })),
+    ],
+    [
+      'breaks halfway',
+      (kit) =>
+        workerHost(() => {
+          const worker = fakeWorker(kit);
+          setTimeout(() => worker.onerror?.call(worker as Worker, {} as ErrorEvent), 2);
+          return worker;
+        }),
+    ],
+  ];
+  it.each(failing)('go on in time slices when the worker %s', (_, broken) => {
+    const kit = fakeKit();
+    const { service, map } = setup({ kit, hosts: [broken(kit), sliceHost(kit)] });
+    service.begin(map, HOME);
+    vi.runAllTimers();
+    expect(service.report().host).toBe('slices');
+    expect(service.stage(0, 0.3)?.source).toBe('certified');
+    expect(service.stage(1, 0.6)?.source).toBe('certified');
+  });
+
+  it('leaves a gap between slices and sleeps when there is no work', () => {
+    const { service, map } = setup();
+    service.begin(map, HOME);
+    vi.runAllTimers();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
