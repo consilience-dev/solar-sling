@@ -33,12 +33,14 @@ const outcome = cruise.result(s); // throws while the leg is still running
 
 ## State values
 
-- `hazardFlag`: 0 fresh, 1 flyby granted or debris consumed, 2 rogue body touched, so no flyby any more. Views can treat any non-zero value as used up.
-- `ringPass.destination` and `ringMiss.destination` are indices into `leg.destinations`. `arrive.nodeId` is a node id.
-- `pickup.amount` is what fitted in the tank, which can be 0. The pickup is gone either way, as in Transit.
+- `_heavySteer` is private: seconds of unbroken heavy steering. `create` adds it, so always start from a state made by `create` or `clone`.
 
-* `flowEnd.seconds` and `bestFlow` count from the moment flow starts, so the build-up is not included. Steering in the holding range pauses the count. A leg that ends in flow sends no `flowEnd`; read `bestFlow`.
-* `dodgeReset` is sent on every ring pass, flyby and demolition, even if the dodge was ready already.
+* `hazardFlag`: 0 fresh, 1 flyby granted or debris consumed, 2 rogue body touched, so no flyby any more. Views can treat any non-zero value as used up.
+* `ringPass.destination` and `ringMiss.destination` are indices into `leg.destinations`. `arrive.nodeId` is a node id.
+* `pickup.amount` is what fitted in the tank, which can be 0. The pickup is gone either way, as in Transit.
+
+- `flowEnd.seconds` and `bestFlow` count from the moment flow starts, so the build-up is not included. Steering in the holding range pauses the count. A leg that ends in flow sends no `flowEnd`; read `bestFlow`.
+- `dodgeReset` is sent on every ring pass, flyby and demolition, even if the dodge was ready already.
 
 ## Where the spec left room
 
@@ -52,8 +54,8 @@ const outcome = cruise.result(s); // throws while the leg is still running
 8. **Dust emits `heatWarning`** at 0.5 and 0.8, the same levels as Transit.
 9. **A destination without rings gives entry quality 0.**
 10. **`validateLeg` takes the tier as an argument**, because `LegSpec` does not carry it. Dust counts as damaging when its heat would cost hull on the straight line.
-11. **`validateLeg` checks two courses per destination**: the straight line, and the level flight of a ship that never steers.
-12. **During a dash the stick belongs to the dash.** It neither turns the ship nor burns fuel, and full deflection does not break flow. Steering resumes when the dash ends, so a stick still held hard then does break flow.
+11. **`validateLeg` checks two courses per destination**: the true line, and the level line of a ship that never steers. With a level destination they are the same, and no dodge is allowed at any tier.
+12. **During a dash the stick belongs to the dash.** It neither turns the ship nor burns fuel, and full deflection does not break flow. Steering resumes when the dash ends, with a fresh `flowBreakGrace`.
 13. **Damage breaks flow on the same tick**, not the next one. That needs no hidden state, and the feedback is immediate. A hit taken by a bumper or while invulnerable is not damage.
-14. **A clean ring starts flow on the same tick.**
+14. **A clean ring starts flow on the same tick** and restarts the grace time. Otherwise flow won in a hard turn would end at once.
 15. **Smashed debris gives no invulnerability**, and its scrap counts in `collected`.

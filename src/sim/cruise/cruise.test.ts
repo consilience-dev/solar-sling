@@ -559,8 +559,9 @@ describe('dodge (invariant 10)', () => {
 });
 
 describe('flow (invariant 11)', () => {
-  const { flowDelay, flowSteerLimit, flowBreakSteer, flowHungerMul, flowPickupMul } =
-    balance.cruise;
+  const { flowDelay, flowSteerLimit, flowBreakSteer, flowBreakGrace } = balance.cruise;
+  const { flowHungerMul, flowPickupMul } = balance.cruise;
+  const graceTicks = Math.round(flowBreakGrace / DT);
   const delayTicks = Math.round(flowDelay / DT);
   const stick = (yaw: number): CruiseInput => ({ yaw, pitch: 0, boost: false });
   const inFlow = (leg = fxStraight): CruiseState => {
@@ -576,18 +577,38 @@ describe('flow (invariant 11)', () => {
     expect(ofType(fly(s, stick(flowSteerLimit), 2), 'flowStart')).toHaveLength(1);
   });
 
-  it('holds between the thresholds and ends on heavy steering', () => {
+  it('holds between the thresholds and ends on heavy steering past the grace time', () => {
     const s = inFlow();
     fly(s, COAST, 120);
     const held = s.flowTimer;
     expect(fly(s, stick(0.4), 50)).toEqual([]);
     expect(s.flowTimer).toBe(held);
-    const events = fly(s, stick(flowBreakSteer), 1);
+    expect(fly(s, stick(flowBreakSteer), graceTicks - 1)).toEqual([]);
+    expect(s.flowTimer).toBe(held);
+    const events = fly(s, stick(flowBreakSteer), 2);
     expect(events).toEqual([{ type: 'flowEnd', seconds: held - flowDelay }]);
     expect(s.flowActive).toBe(false);
     expect(s.flowTimer).toBe(0);
     expect(s.bestFlow).toBeCloseTo(1, 1);
     expect(fly(s, stick(1), 10)).toEqual([]);
+  });
+
+  it('forgives short heavy steering, as long as there is a break', () => {
+    const s = inFlow();
+    for (let i = 0; i < 5; i++) {
+      expect(fly(s, stick(1), graceTicks - 1)).toEqual([]);
+      fly(s, stick(0.4), 1);
+    }
+    expect(s.flowActive).toBe(true);
+  });
+
+  it('gives a clean ring in a hard turn the full grace time', () => {
+    const destination = { ...fxStraight.destinations[0]!, rings: [0, 0, 60] };
+    const s = launch({ ...fxStraight, destinations: [destination] });
+    while (s.ringState[0] === RingState.Pending) step(s, stick(1));
+    expect(s.flowActive).toBe(true);
+    expect(fly(s, stick(1), graceTicks - 1)).toEqual([]);
+    expect(ofType(fly(s, stick(1), 2), 'flowEnd')).toHaveLength(1);
   });
 
   it('ends on damage', () => {
@@ -599,7 +620,9 @@ describe('flow (invariant 11)', () => {
 
   it('survives a dodge at full deflection', () => {
     const s = inFlow();
-    const events = fly(s, { ...stick(1), dodge: true }, 20);
+    // A keyboard player holds the direction before, during and after the dodge.
+    fly(s, stick(1), 10);
+    const events = fly(s, { ...stick(1), dodge: true }, 50);
     expect(ofType(events, 'dodge')).toHaveLength(1);
     expect(ofType(events, 'flowEnd')).toHaveLength(0);
     expect(s.flowActive).toBe(true);

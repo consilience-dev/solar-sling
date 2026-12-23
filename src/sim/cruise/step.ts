@@ -4,7 +4,7 @@ import type { Vec3 } from '@/contracts/math';
 import type { ResourceKind, ShipStats } from '@/contracts/run';
 import { C_CU, DT, SHIP_RADIUS_CU } from '@/contracts/units';
 import { cosh, lerp, sinh, tanh } from '@/core/dmath';
-import { HazardFlag, RingState, setHeading, sideways } from './state';
+import { type CruiseSimState, HazardFlag, RingState, setHeading, sideways } from './state';
 
 const TUNING = {
   /** Flyby gain at the outer edge of the ring; the rest is earned by passing closer. */
@@ -56,7 +56,7 @@ export function step(s: CruiseState, input: CruiseInput): void {
   s.boostWasDown = input.boost;
 
   // 3a. Flow (the dodge half of this step is above)
-  updateFlow(s, deflection);
+  updateFlow(s as CruiseSimState, deflection);
 
   // 4. Move. The last tick is cut short at the far plane, so a leg is exactly `length` long.
   const { speedFloor, dodgeDistance, dodgeSeconds } = balance.cruise;
@@ -139,9 +139,10 @@ function resetDodge(s: CruiseState): void {
   s.events.push({ type: 'dodgeReset' });
 }
 
-function updateFlow(s: CruiseState, deflection: number): void {
-  const { flowSteerLimit, flowBreakSteer } = s.balance.cruise;
-  if (deflection >= flowBreakSteer) breakFlow(s);
+function updateFlow(s: CruiseSimState, deflection: number): void {
+  const { flowSteerLimit, flowBreakSteer, flowBreakGrace } = s.balance.cruise;
+  s._heavySteer = deflection >= flowBreakSteer ? s._heavySteer + DT : 0;
+  if (s._heavySteer > flowBreakGrace) breakFlow(s);
   else if (deflection <= flowSteerLimit) buildFlow(s, s.flowTimer + DT);
 }
 
@@ -424,6 +425,8 @@ function passRing(s: CruiseState, destination: number, index: number, clean: boo
   s.events.push({ type: 'ringPass', destination, index, clean });
   if (clean) {
     s.cleanRings += 1;
+    // Flow won in a hard turn gets the full grace time, or it would end on the next tick.
+    (s as CruiseSimState)._heavySteer = 0;
     buildFlow(s, Math.max(s.flowTimer, flowDelay));
   }
   resetDodge(s);

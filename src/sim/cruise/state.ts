@@ -50,6 +50,12 @@ export function setHeading(s: CruiseState, x: number, y: number, z: number): voi
   }
 }
 
+/** The public state plus what only the sim needs. `clone` and `copyInto` carry every plain field along. */
+export interface CruiseSimState extends CruiseState {
+  /** Seconds of unbroken heavy steering, toward `flowBreakGrace`. */
+  _heavySteer: number;
+}
+
 /** Writes yaw * right + pitch * up, the ship's own sideways axes, with right = (0,1,0) x n and up = n x right. */
 export function sideways(s: CruiseState, yaw: number, pitch: number, out: Vec3): Vec3 {
   // The forward cone keeps the horizontal part of n above zero.
@@ -71,7 +77,7 @@ export function create(
 ): CruiseState {
   let rings = 0;
   for (const destination of leg.destinations) rings += destination.rings.length / 3;
-  const s: CruiseState = {
+  const s: CruiseSimState = {
     tick: 0,
     t: 0,
     leg,
@@ -95,6 +101,7 @@ export function create(
     flowTimer: 0,
     flowActive: false,
     bestFlow: 0,
+    _heavySteer: 0,
     cleanRings: 0,
     demolished: 0,
     invuln: 0,
@@ -217,6 +224,7 @@ export function hash(s: CruiseState): number {
     s.flowTimer,
     s.flowActive ? 1 : 0,
     s.bestFlow,
+    (s as CruiseSimState)._heavySteer,
     s.cleanRings,
     s.demolished,
     s.pickupCount,
