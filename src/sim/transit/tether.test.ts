@@ -299,6 +299,21 @@ describe('the sweep limit counts per visit to a body', () => {
     expect([s.mode, s.tSweep]).toEqual([ShipMode.Tethered, 0]);
   });
 
+  it('a used-up body does not block the grab of the next one in range', () => {
+    const other: BodySpec = {
+      ...arena(HANDLE).bodies[0]!,
+      orbit: { a: 60, e: 0, argPeri: 0, meanAnomaly0: 0, period: 1e9, dir: 1 },
+    };
+    const s = place(launch(arena(HANDLE, {}, [other])), 25, 0, 0, 0.3);
+    fly(s, 1, HOLD);
+    expect(s.tBody).toBe(0);
+    s.tSweep = s.stats.maxTetherAngle;
+    fly(s, 1, COAST);
+    fly(s, 12, HOLD);
+    // Still deeper in the first ring than in the second.
+    expect([s.mode, s.tBody]).toEqual([ShipMode.Tethered, 1]);
+  });
+
   it('a body with a little more sweep left can still be grabbed', () => {
     const s = place(launch(arena(HANDLE)), 30, 0, 0, 0.3);
     fly(s, 1, HOLD);

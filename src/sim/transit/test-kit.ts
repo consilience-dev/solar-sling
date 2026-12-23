@@ -21,10 +21,11 @@ import type { ReelStats } from './v7';
  * The default balance with the numbers pinned that the recorded flights depend on, so that the golden
  * values change with the rules but not when someone tunes the game.
  */
+const COLLECT = { comboWindow: 1.2, comboStep: 0.25, comboMax: 3, scoopSpinRef: 3 };
 const PINNED = {
   start: { fuel: 60, snacks: 5, scrap: 0, exotic: 0, boost: 1, hull: 4 },
   hunger: { transitRationsPerSecond: 0.002, starveMode: 'death' as const },
-  transit: { steerFuelPerSecond: 12, reelAuto: 0.3, reelK: 0.5, windK: 0.1 },
+  transit: { steerFuelPerSecond: 12, reelAuto: 0.3, reelK: 0.5, windK: 0.1, ...COLLECT },
 };
 export const BALANCE: BalanceConfig = {
   ...DEFAULT_BALANCE,

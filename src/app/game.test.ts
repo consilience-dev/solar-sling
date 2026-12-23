@@ -46,8 +46,8 @@ const toMap = (game = flying()) => {
   game.chooseUpgrade(null);
   return game;
 };
-const toCruise = () => {
-  const game = toMap();
+const toCruise = (balance = BALANCE) => {
+  const game = toMap(flying(headlessGame({ balance })));
   game.chooseDestination(1);
   return game;
 };
