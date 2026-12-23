@@ -1,12 +1,15 @@
 /** The twelve perks (07-economy §4) as data. Names and descriptions live in src/content. */
 import type { PerkId, Resources, ShipStats, UpgradeCost } from '@/contracts/run';
 
+/** The plain numbers of the ship, without the named modifiers. */
+export type ShipNumbers = Omit<ShipStats, 'mods'>;
+
 export interface PerkDef {
   id: PerkId;
   cost: UpgradeCost;
   /** Ship numbers multiplied by, then increased by, these amounts while the perk is owned. */
-  mul?: Partial<ShipStats>;
-  add?: Partial<ShipStats>;
+  mul?: Partial<ShipNumbers>;
+  add?: Partial<ShipNumbers>;
   /** Handed over once, on purchase. */
   grant?: Partial<Resources>;
 }
