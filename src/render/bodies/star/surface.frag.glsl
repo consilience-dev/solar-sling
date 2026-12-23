@@ -1,0 +1,73 @@
+#include <star/common>
+#include <star/noise>
+
+uniform mat3 uSpin;
+uniform mat3 uNormalToWorld;
+uniform int uSeed;
+uniform float uPhase;       // animation phase, rad
+uniform float uGranScale;   // granulation cells per radius
+uniform float uGranContrast;
+uniform float uLane;        // width of the dark lanes, in noise units
+uniform float uSwirl;       // how far large flows drag the cells
+uniform float uSpots;       // 0..1
+uniform float uSpotScale;
+uniform float uLimb;        // limb darkening exponent
+
+in vec3 vUnit;
+in vec3 vWorld;
+out vec4 outColor;
+
+void main() {
+  vec3 unit = normalize(vUnit);
+  vec3 toCam = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])
+                              : normalize(cameraPosition - vWorld);
+  float mu = clamp(dot(normalize(uNormalToWorld * unit), toCam), 0.0, 1.0);
+  vec3 p = uSpin * unit;
+
+  // Detail fades out before cells get smaller than a few pixels.
+  float pxPerCell = uPxRadius / uGranScale * (0.35 + 0.65 * mu);
+
+#ifdef STAR_BANDS
+  vec4 big = starNoise(p * vec3(1.6, 1.6, 3.2), uSeed, uPhase);
+  float lat = p.z + 0.075 * uSwirl * big.x;
+  vec3 q = vec3(p.xy * 2.6, lat * 9.0) + 0.25 * uSwirl * cross(p, big.yzw);
+  float streak = starNoise(q, uSeed + 11, uPhase * 1.3).x;
+  float fine = starNoise(q * vec3(2.1, 2.1, 2.6) + streak, uSeed + 23, uPhase * 1.7).x;
+  fine *= smoothstep(1.5, 5.0, uPxRadius / 22.0);
+  float bands = 0.5 + 0.5 * sin(lat * uGranScale + 1.6 * streak);
+  float heat = 0.14 + 0.36 * bands + 0.22 * fine + 0.14 * big.x;
+  // Hot interior showing through breaks in the cloud deck.
+  float gap = smoothstep(0.2, 0.55, fine + 0.55 * streak - 0.25 * bands);
+  heat += uGranContrast * gap;
+#else
+  vec4 big = starNoise(p * 1.7, uSeed, uPhase * 0.35);
+  vec3 q = p + uSwirl * 0.16 * cross(p, big.yzw);
+  vec4 mid = starNoise(q * uGranScale * 0.42, uSeed + 11, uPhase * 0.6);
+  vec3 g = q * uGranScale + 0.32 * mid.yzw;
+  float n1 = starNoise(g, uSeed + 23, uPhase).x;
+  float n2 = starNoise(g * 2.13 + 0.6 * n1, uSeed + 37, uPhase * 1.6).x;
+  // Zero crossings of the noise become the dark lanes between bright cells.
+  float cells = smoothstep(0.0, uLane, abs(n1)) * 0.68 + smoothstep(0.0, uLane, abs(n2)) * 0.32;
+  cells = mix(0.72, cells, smoothstep(1.5, 5.0, pxPerCell));
+  float heat = 0.62 + uGranContrast * (cells - 0.66) + 0.2 * mid.x + 0.22 * big.x;
+
+  vec4 field = starNoise(q * uSpotScale + 0.2 * mid.yzw, uSeed + 51, uPhase * 0.25);
+  float dark = field.x + 0.12 * n1;
+  float edge = mix(0.75, 0.2, uSpots);
+  float penumbra = smoothstep(edge, edge + 0.12, dark);
+  float umbra = smoothstep(edge + 0.1, edge + 0.22, dark);
+  float faculae = smoothstep(edge - 0.2, edge, dark) * (1.0 - penumbra);
+  heat += 0.3 * uSpots * faculae * cells;
+  heat *= 1.0 - step(0.001, uSpots) * (0.5 * penumbra + 0.36 * umbra);
+#endif
+
+  // Limb: darker and also cooler, which is what makes the disc read as a ball.
+  float limb = pow(max(mu, 1e-3), uLimb);
+  heat = clamp(heat * (0.5 + 0.5 * limb), 0.0, 1.15);
+  float light = uIntensity * (0.1 + 1.15 * heat * heat) * (0.3 + 0.7 * limb);
+  vec3 color = starRamp(heat) * light;
+  // Thin chromosphere line at the very edge.
+  color += uCool * uIntensity * 0.35 * pow(1.0 - mu, 6.0);
+
+  outColor = vec4(color * starDoppler(isOrthographic ? -toCam : normalize(vWorld - cameraPosition)), 1.0);
+}
