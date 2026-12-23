@@ -62,7 +62,7 @@ const TUNING = {
   names: 5,
   letter: 7.4,
   lineHeight: 15,
-  reach: { rays: 1.62, hole: 1.6, rings: 1.85 },
+  reach: { rays: 1.62, hole: 2.1, station: 1.6, rings: 1.85 },
   /** Gap between a world and its name. */
   nameGap: 4,
   /** Steps of Newton's method for an eccentric orbit. Six reach full precision below e = 0.95. */
@@ -268,7 +268,8 @@ export function layOut(system: ChartSystem, w: number): Chart {
 /** How far rays and rings reach beyond the disc, as a multiple of its radius. */
 function reachOf({ kind, visual }: ChartBody): number {
   if (kind === 'star') return TUNING.reach.rays;
-  if (kind === 'blackHole' || kind === 'station') return TUNING.reach.hole;
+  if (kind === 'blackHole') return TUNING.reach.hole;
+  if (kind === 'station') return TUNING.reach.station;
   return visual.type === 'planet' && visual.rings ? TUNING.reach.rings : 1;
 }
 

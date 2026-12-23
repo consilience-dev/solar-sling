@@ -1,5 +1,6 @@
 .title {
-  align-content: center;
+  /* What does not fit starts at the top, where scrolling can reach it. */
+  align-content: safe center;
   gap: var(--s-6);
 }
 .title-head {
@@ -8,7 +9,8 @@
 .logo {
   display: block;
   width: calc(720 * var(--u));
-  max-width: 92vw;
+  /* On short screens the sign gives way before anything is cut. */
+  max-width: min(92vw, 100vh);
   margin: 0 auto;
   overflow: visible;
 }
@@ -135,11 +137,13 @@
 }
 .title-actions {
   display: grid;
+  grid-template-columns: 1fr 1fr;
   align-content: space-between;
   gap: var(--s-2);
-  width: calc(200 * var(--u) + 10px);
+  width: calc(300 * var(--u) + 20px);
 }
 .title-start {
+  grid-column: 1 / -1;
   min-height: calc(60 * var(--u));
   font-family: var(--font-display);
   font-size: var(--fs-20);
@@ -156,13 +160,20 @@
   }
   .title-actions {
     order: -1;
-    grid-template-columns: repeat(3, 1fr);
   }
   .title-actions .ui-btn {
     padding-inline: var(--s-2);
   }
   .title-start {
-    grid-column: 1 / -1;
     min-height: 48px;
+    margin-bottom: var(--s-3);
+  }
+}
+@media (max-height: 420px) {
+  .title {
+    gap: var(--s-4);
+  }
+  .logo {
+    max-width: 80vh;
   }
 }
