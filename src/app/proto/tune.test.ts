@@ -84,7 +84,14 @@ describe('settings', () => {
   it('hand the dodge to the model by its own names', () => {
     const tuning = { ...momentum.FLIGHT_TUNING };
     applySettings(
-      { ...DEFAULTS, dodgeKick: 90, dodgeDistance: 0, gateReset: true, dodgeFrame: 'screen' },
+      {
+        ...DEFAULTS,
+        dodgeKick: 90,
+        dodgeDistance: 0,
+        gateReset: true,
+        dodgeFrame: 'screen',
+        ringChain: false,
+      },
       tuning,
     );
     expect(tuning).toMatchObject({
@@ -92,6 +99,7 @@ describe('settings', () => {
       dodgeDistance: 0,
       gateReset: true,
       dodgeFrame: 'screen',
+      ringChain: false,
     });
     applySettings(DEFAULTS, tuning);
     expect(tuning.dodgeKick).toBe(momentum.FLIGHT_TUNING.dodgeKick);

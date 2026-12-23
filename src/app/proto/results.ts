@@ -18,6 +18,7 @@ export interface FlightReport {
   boostsUsed: number;
   /** Seconds flown without fuel. */
   emptySeconds: number;
+  longestChain: number;
   dodges: number;
   stalls: number;
   /** Drift that dodges and stalls took away, cu/s. */
@@ -67,6 +68,15 @@ export function pointingText(pointing: Record<Engine, number>): string {
   return ENGINE[used[0] ?? 'rocket'];
 }
 
+/** How an arrival compares with the time to beat and with the best one before it, in words. */
+export function timeText(seconds: number, par: number, best?: number): string {
+  const off = Math.abs(seconds - par);
+  const against = seconds <= par ? `${one(off)} s under par` : `${one(off)} s over par`;
+  if (best === undefined) return `${against}.`;
+  if (seconds < best) return `${against}. Your best here, by ${one(best - seconds)} s.`;
+  return `${against}. Your best here is ${one(best)} s.`;
+}
+
 /** One line a player can copy and paste. Everything in it is a count or a time, nothing about the person. */
 export function reportLine(r: Readonly<FlightReport>): string {
   const sliders = Object.entries(r.sliders)
@@ -74,7 +84,7 @@ export function reportLine(r: Readonly<FlightReport>): string {
     .join(', ');
   return [
     `Momentum prototype, course ${r.seed}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s, par ${one(r.par)} s`,
-    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, rings ${r.gates}/${r.gatesOf}, gone back for ${r.goneBackFor}`,
+    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, rings ${r.gates}/${r.gatesOf}, gone back for ${r.goneBackFor}, longest chain ${r.longestChain}`,
     `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
     `dodges ${r.dodges}, stalls ${r.stalls}, drift removed ${r.driftRemoved.toFixed(0)}`,

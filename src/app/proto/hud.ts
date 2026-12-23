@@ -18,7 +18,7 @@ import {
   presetOf,
 } from './bindings';
 import type { Device, Engine, PadStatus } from './input';
-import { type FlightReport, reportLine } from './results';
+import { type FlightReport, reportLine, timeText } from './results';
 import { type CameraMode, type Picture, type Settings, SLIDERS, type Turning } from './tune';
 
 const TUNING = {
@@ -236,6 +236,9 @@ export interface Readout {
   ownSpeed: number;
   seconds: number;
   secondsLeft: number;
+  /** Rings in the chain, and the seconds it still lives. */
+  chain: number;
+  chainLeft: number;
   hull: number;
   hullOf: number;
   gates: number;
@@ -256,6 +259,7 @@ export class Hud {
   private readonly gates = el('div', 'gates');
   private readonly own = el('div', 'own-speed');
   private readonly clock = el('div', 'clock');
+  private readonly chain = el('div', 'chain');
   private readonly countdown = el('div', 'countdown');
   private readonly pointing = el('div', 'pointing');
   private readonly legend = el('div', 'legend');
@@ -315,7 +319,16 @@ export class Hud {
     tune.addEventListener('click', () => this.togglePanel());
     root.append(
       speedBox,
-      el('div', 'status', this.hull, this.gates, this.clock, this.pointing, this.padLine),
+      el(
+        'div',
+        'status',
+        this.hull,
+        this.gates,
+        this.chain,
+        this.clock,
+        this.pointing,
+        this.padLine,
+      ),
       this.legend,
       this.banner,
       this.countdown,
@@ -428,6 +441,7 @@ export class Hud {
     }
     setText(this.own, `ship ${Math.round(r.ownSpeed / 5) * 5} cu/s`);
     setText(this.clock, `${r.seconds.toFixed(0)} s`);
+    setText(this.chain, r.chain > 0 ? `chain ×${r.chain} · ${Math.ceil(r.chainLeft)} s` : '');
     const isLate = r.secondsLeft < TUNING.countdown && r.secondsLeft > 0;
     setText(this.countdown, isLate ? `Tow in ${Math.ceil(r.secondsLeft)}` : '');
     if (r.engine !== this.shownEngine) {
@@ -491,7 +505,7 @@ export class Hud {
       el(
         'p',
         'lead',
-        'Rings make the stream faster. Take all three, then fly through the far gate. ' +
+        'Rings make the stream faster. Take every ring, then fly through the big gate. ' +
           'The white ring shows where your drift is carrying you.',
       ),
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
@@ -514,7 +528,8 @@ export class Hud {
     go.focus();
   }
 
-  showResults(report: Readonly<FlightReport>, stars: readonly boolean[]): void {
+  /** `best` is the best time on this course before this flight. */
+  showResults(report: Readonly<FlightReport>, stars: readonly boolean[], best?: number): void {
     const line = reportLine(report);
     const text = el('textarea', 'line');
     text.readOnly = true;
@@ -559,8 +574,8 @@ export class Hud {
         'p',
         'lead',
         `${speedText(report.entrySpeed)} to ${speedText(report.endSpeed)} of light speed in ` +
-          `${report.seconds.toFixed(1)} s. Rings ${report.gates} of ${report.gatesOf}, ` +
-          `gone back for ${report.goneBackFor}. Hit ${report.hits} ${report.hits === 1 ? 'time' : 'times'}, ` +
+          `${report.seconds.toFixed(1)} s${report.outcome === 'arrived' ? `, ${timeText(report.seconds, report.par, best)}` : '.'} Rings ${report.gates} of ${report.gatesOf}, ` +
+          `gone back for ${report.goneBackFor}, longest chain ${report.longestChain}. Hit ${report.hits} ${report.hits === 1 ? 'time' : 'times'}, ` +
           `stalled ${report.stalls}.`,
       ),
       el('div', 'buttons', again, next),
@@ -658,6 +673,11 @@ export class Hud {
         ],
         (picture) => this.change({ picture }),
       ),
+      this.tick(
+        'Rings taken in quick succession are worth more',
+        this.settings.ringChain,
+        (ringChain) => this.change({ ringChain }),
+      ),
       this.tick('Invert pitch (forward lifts the nose)', this.settings.invertPitch, (invertPitch) =>
         this.change({ invertPitch }),
       ),
@@ -698,8 +718,13 @@ export class Hud {
       this.fold(
         'Dodge and stall',
         ...forDodge,
-        this.tick('Speed gates give it back too', this.settings.gateReset, (gateReset) =>
+        this.tick('Rings give it back too', this.settings.gateReset, (gateReset) =>
           this.change({ gateReset }),
+        ),
+        this.tick(
+          'A stall keeps the speed along the nose',
+          this.settings.stallKeepsNose,
+          (stallKeepsNose) => this.change({ stallKeepsNose }),
         ),
         this.choice<Settings['dodgeFrame']>(
           'Dodge goes along',
