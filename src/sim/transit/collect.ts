@@ -6,7 +6,6 @@ import { betaOfP, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, VX, VY, X, Y } from './bodies';
 import { tetherSpin } from './motion';
 import type { SimState } from './state';
-import { collectTuning, type PickupEvent } from './v7';
 
 const TUNING = {
   /** One scoop event covers this many ticks (0.25 s). */
@@ -49,7 +48,7 @@ export function gain(s: SimState, kind: ResourceKind, amount: number): number {
 
 /** Extends the pickup chain by one and returns what this pickup is multiplied by. */
 function extendCombo(s: SimState): number {
-  const tune = collectTuning(s.balance);
+  const tune = s.balance.transit;
   s.combo += 1;
   s.comboTimer = tune.comboWindow;
   s._bestCombo = Math.max(s._bestCombo, s.combo);
@@ -79,7 +78,7 @@ export function collectPickups(s: SimState): void {
     s.pickupTaken[i] = 1;
     s.pickupCount += 1;
     const amount = gain(s, p.kind, p.amount * extendCombo(s));
-    const event: PickupEvent = {
+    s.events.push({
       type: 'pickup',
       kind: p.kind,
       amount,
@@ -88,15 +87,14 @@ export function collectPickups(s: SimState): void {
       y: by + py,
       z: 0,
       combo: s.combo,
-    };
-    s.events.push(event);
+    });
   }
 }
 
 export function scoop(s: SimState): void {
   const specs = s.spec.bodies;
   const tethered = s.mode === ShipMode.Tethered;
-  const spinMul = tethered ? 1 + tetherSpin(s) / collectTuning(s.balance).scoopSpinRef : 1;
+  const spinMul = tethered ? 1 + tetherSpin(s) / s.balance.transit.scoopSpinRef : 1;
   for (let i = 0; i < specs.length; i++) {
     const band = specs[i]!.scoop;
     if (band === null) continue;

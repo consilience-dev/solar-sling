@@ -3,10 +3,10 @@ import type { ReleasePreview, SlingQuality, SystemSpec, TransitState } from '@/c
 import { C_SU, DT, ShipMode } from '@/contracts';
 import { asinh, atan2, atanh, clamp, cos, hypot, log, sin, sinh, TAU, tanh } from '@/core/dmath';
 import { addVel, betaOfP, pOfBeta, subVel } from '@/core/lorentz';
+import { perkFired } from '../mods';
 import { BODY_STRIDE, PULSE, VX, VY, X, Y } from './bodies';
-import { chainCatch, chainRelease, pullLine, startPull, whipGain } from './mods';
+import { chainCatch, chainRelease, keepWinding, pullLine, startPull, whipGain } from './mods';
 import type { SimState } from './state';
-import { type ReelStats, reelTuning, windKeep } from './v7';
 
 const TUNING = {
   /** Slowest body-frame rapidity on a tether, so a ship that matched the body's speed still swings. */
@@ -17,6 +17,8 @@ const TUNING = {
   minPossibleGain: 1e-6,
   /** Losses smaller than this are rounding: a swing around a body at rest must not be graded bad. */
   dwNoise: 1e-9,
+  /** Share of the wind-up kept, by quality, when the balance does not say. */
+  windKeep: [1, 0.6, 0.3, 0],
   /** A body with less than this much sweep left (rad) cannot be grabbed again. */
   minSweepLeft: 0.05,
 };
@@ -244,12 +246,24 @@ export function refreshRelease(s: SimState, overheated = false): void {
   const plain = clampWRel(s, s.tWRel - wound);
   const w = clamp(exitAt(s, plain), minW, maxW);
   exit.quality = gradeSling(s, w - s.tWIn, bestRelease(s, plain) - s.tWIn);
-  exit.keep = overheated ? 0 : windKeep(s.balance)[QUALITIES.indexOf(exit.quality)]!;
+  exit.keep = overheated
+    ? 0
+    : (s.balance.transit.windKeep ?? TUNING.windKeep)[QUALITIES.indexOf(exit.quality)]!;
   // At most the spin itself: something may have braked the ship to less than what it wound up.
   exit.w = exitAt(s, Math.min(s.tWRel, plain + exit.keep * wound));
   s.px = proper.x;
   s.py = proper.y;
   settleSpeed(s);
+}
+
+/** Winds the ship up as much as shortening the line by a factor of e^`logShrink` does. */
+export function wind(s: SimState, logShrink: number): void {
+  const gain = s.balance.transit.windK * s.stats.windMul * logShrink;
+  const before = s.tWRel;
+  s.tWRel = clampWRel(s, before + gain);
+  s.windUp += gain;
+  // Still counts for the medal if the release is a good one.
+  s._windCut += Math.max(0, before + gain - s.balance.run.maxW);
 }
 
 /**
@@ -268,13 +282,7 @@ export function reelTo(s: SimState, radius: number): void {
   const next = clamp(radius, sinking ? s.tRadius : minRadius, ring);
   if (next < s.visitMinR) {
     const shrink = Math.min(s.tRadius, s.visitMinR) / next;
-    const windMul = (s.stats as ReelStats).windMul ?? 1;
-    const gain = reelTuning(s.balance).windK * windMul * log(shrink);
-    const before = s.tWRel;
-    s.tWRel = clampWRel(s, before + gain);
-    s.windUp += gain;
-    // Still counts for the medal if the release is a good one.
-    s._windCut += Math.max(0, before + gain - s.balance.run.maxW);
+    wind(s, log(shrink));
     s.visitMinR = next;
   }
   s.tRadius = next;
@@ -282,9 +290,8 @@ export function reelTo(s: SimState, radius: number): void {
 
 /** Reels in by itself, faster or outward with the reel input (-1 to 1). */
 function reel(s: SimState, reelInput: number): void {
-  const tune = reelTuning(s.balance);
-  const reelMul = (s.stats as ReelStats).reelMul ?? 1;
-  const rate = (tune.reelAuto + tune.reelK * clamp(reelInput, -1, 1)) * reelMul;
+  const tune = s.balance.transit;
+  const rate = (tune.reelAuto + tune.reelK * clamp(reelInput, -1, 1)) * s.stats.reelMul;
   reelTo(s, s.tRadius * (1 - rate * DT));
 }
 
@@ -309,6 +316,7 @@ export function advanceTether(s: SimState, reelInput: number): void {
   }
   reel(s, reelInput);
   pullLine(s);
+  keepWinding(s, minRadius);
   const turn = tetherSpin(s) * DT;
   s.tAngle += s.tDir * turn;
   s.tSweep += turn;
@@ -347,7 +355,10 @@ export function release(s: SimState, forced: boolean, overheated = false): void 
   refreshRelease(s, overheated);
   const { quality, keep } = exit;
   const whip = quality === 'perfect' && !forced ? whipGain(s) : 0;
-  if (whip > 0) setRapidity(s, s.w + whip);
+  if (whip > 0) {
+    setRapidity(s, s.w + whip);
+    perkFired(s, 'whipcrack');
+  }
   const dw = s.w - s.tWIn;
   s.bestSling = Math.max(s.bestSling, dw);
   if (dw > 0) s.dwGained += dw;

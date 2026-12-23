@@ -21,7 +21,6 @@ import {
   sumFields,
 } from './motion';
 import type { SimState } from './state';
-import type { ReelInput } from './v7';
 
 const TUNING = {
   /** Timers below this are rounding left over from counting down in steps of DT. */
@@ -67,7 +66,7 @@ export function step(state: TransitState, input: TransitInput): void {
       writeBodies(s.spec, s.t, s._bodies);
     } else {
       writeBodies(s.spec, s.t, s._bodies);
-      advanceTether(s, (input as ReelInput).reel ?? 0);
+      advanceTether(s, input.reel ?? 0);
       if (boost) fireBoost(s);
       refreshRelease(s);
     }

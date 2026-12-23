@@ -105,6 +105,44 @@ describe('Afterburner', () => {
   });
 });
 
+describe('Cold Line', () => {
+  const COLD = { cold: 0.1 };
+  const FREE_LINE = { maxTetherAngle: 1e9 };
+  /** Seconds are counted from the moment the line is at its shortest. */
+  function wound(mods: Mods | undefined, seconds: number) {
+    const s = place(ring(mods, FREE_LINE), 35, 0, 0, 0.5);
+    while (s.tRadius > ANCHOR.minRadius || s.mode !== ShipMode.Tethered) fly(s, 1, HOLD);
+    const before = s.windUp;
+    fly(s, Math.round(seconds / DT), HOLD);
+    return s.windUp - before;
+  }
+
+  it('keeps winding up at the shortest length, slowly and only with the perk', () => {
+    expect(wound(undefined, 2)).toBe(0);
+    expect(wound(COLD, 2)).toBeCloseTo(2 * 0.1 * BALANCE.transit.windK, 9);
+  });
+
+  it('adds nothing while the line is still coming in', () => {
+    const after = (mods?: Mods) => {
+      const s = place(ring(mods, FREE_LINE), 35, 0, 0, 0.5);
+      fly(s, 60, HOLD);
+      return s.windUp;
+    };
+    expect(after(COLD)).toBe(after());
+  });
+
+  it('never winds up on the line to a dock', () => {
+    const spec = {
+      ...arena(withRing),
+      dock: { body: 0, radius: 1, maxRelBeta: 0.01, holdSeconds: 1e9 },
+    };
+    const s = place(launch(spec, 1, { ...FREE_LINE, mods: COLD }), ANCHOR.minRadius, 0, 0, 0.5);
+    fly(s, 200, HOLD);
+    expect(s.mode).toBe(ShipMode.Tethered);
+    expect(s.windUp).toBe(0);
+  });
+});
+
 describe('Ricochet Plating', () => {
   const crash = (mods?: Mods) => {
     const s = place(launch(arena(HARD), 1, { mods }), 0, -40, 0, 1);
@@ -241,6 +279,28 @@ describe('Gravity Surfer', () => {
     expect(only(log, 'tetherRelease')).toHaveLength(1);
     expect(Math.hypot(s.x, s.y)).toBeGreaterThan(ANCHOR.ringRadius + SHIP_RADIUS_SU);
     expect(s.w).toBeCloseTo(1, 9);
+  });
+});
+
+describe('the perk event', () => {
+  const fired = (log: ReturnType<typeof fly>) =>
+    log
+      .map(({ event }) => event as unknown as { type: string; id?: string })
+      .filter((e) => e.type === 'perk')
+      .map((e) => e.id);
+
+  it('comes with a perfect Whipcrack release and with the Afterburner, once each', () => {
+    const s = place(ring({ whip: 0.25, after: 0.25 }), 35, 0, 0, 1);
+    s.res.boost = 1;
+    fly(s, 60, HOLD);
+    expect(fired(fly(s, 30, { ...HOLD, boost: true }))).toEqual(['afterburner']);
+    expect(fired(fly(s, 30))).toEqual(['whipcrack']);
+  });
+
+  it('never comes without a perk', () => {
+    const s = place(ring(), 35, 0, 0, 1);
+    s.res.boost = 1;
+    expect(fired([...fly(s, 90, { ...HOLD, boost: true }), ...fly(s, 30)])).toEqual([]);
   });
 });
 

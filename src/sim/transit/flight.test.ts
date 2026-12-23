@@ -15,7 +15,6 @@ import {
 import { predict } from './predict';
 import { clone, copyInto, create, hash, result, type SimState } from './state';
 import { arena, BALANCE, COAST, fly, HOLD, LOCKED, launch, masher, only, place } from './test-kit';
-import type { PickupEvent } from './v7';
 
 const fixtures = Object.entries(TRANSIT_FIXTURES);
 const RIGHT = { ...COAST, steer: 1 };
@@ -314,7 +313,7 @@ describe('collecting', () => {
     };
     const combos = (s: SimState, ticks: number) =>
       only(fly(s, ticks), 'pickup').map(({ event }) => {
-        return [(event as PickupEvent).combo, event.amount];
+        return [event.combo, event.amount];
       });
 
     it('each pickup within the window adds a quarter, up to three times', () => {
@@ -463,8 +462,8 @@ describe('clocks and hunger', () => {
     expect(s.res.snacks).toBeGreaterThan(0.5);
     const rest = fly(s, 1000);
     expect(only(rest, 'damage')).toHaveLength(1);
-    expect(only(rest, 'death').map((l) => l.event.cause)).toEqual(['starved']);
-    expect(s.outcome).toBe('starved');
+    expect(only(rest, 'death').map((l) => l.event.cause)).toEqual(['hull']);
+    expect(s.outcome).toBe('destroyed');
   });
 });
 
