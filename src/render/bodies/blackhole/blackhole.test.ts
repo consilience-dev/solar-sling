@@ -142,8 +142,9 @@ const frame = (camera: OrthographicCamera | PerspectiveCamera, modeBlend = 1) =>
   camera,
   modeBlend,
 });
+/** The hole and its jets, without the probe that only marks the end of the sky. */
 const meshes = (view: ReturnType<typeof createBlackHoleView>) =>
-  view.object.children.filter((c): c is Mesh => c instanceof Mesh);
+  view.object.children.filter((c): c is Mesh => c instanceof Mesh && c.name !== 'sky-probe');
 const material = (view: ReturnType<typeof createBlackHoleView>, i = 0) =>
   meshes(view)[i]!.material as ShaderMaterial;
 
@@ -151,7 +152,7 @@ describe('createBlackHoleView', () => {
   it('is what the registry builds, within three draw calls, with every include resolved', () => {
     const view = createBodyView(body, context()) as ReturnType<typeof createBlackHoleView>;
     expect(view.setLensSource).toBeTypeOf('function');
-    expect(meshes(view).length).toBeLessThanOrEqual(3);
+    expect(view.object.children.length).toBeLessThanOrEqual(3);
     for (let i = 0; i < meshes(view).length; i++) {
       const { vertexShader, fragmentShader } = material(view, i);
       expect(vertexShader + fragmentShader).not.toContain('#include');
@@ -176,7 +177,7 @@ describe('createBlackHoleView', () => {
       o.addEventListener('dispose', () => live.delete(o));
     };
     for (const view of [a!, b!]) {
-      for (const m of meshes(view)) {
+      for (const m of view.object.children as Mesh[]) {
         watch(m.geometry);
         watch(m.material as Material);
       }

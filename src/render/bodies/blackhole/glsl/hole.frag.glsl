@@ -16,6 +16,8 @@ uniform float uRing;        // photon ring brightness
 uniform vec3 uRingColor;
 uniform float uSource;      // 0 = none, 1 = screen, 2 = cube
 uniform sampler2D uScreen;
+uniform sampler2D uNow;     // the frame just before this hole, when uScreen holds only the sky
+uniform bool uKeepNow;
 uniform samplerCube uCube;
 uniform float uDepth;       // distance of the scenery behind the hole, horizon radii
 uniform float uFieldSeed;
@@ -262,6 +264,16 @@ void main() {
   float halo = exp(-max(bs - SHADOW, 0.0) * 3.2) * open;
   float line = exp(-off * off) * min(1.0, 0.045 / width * 1.6) + 0.13 * halo;
   vec3 ring = uRing * uRingColor * line * pow(ringD, 3.0 * uRelBeam);
+
+  if (uKeepNow && behind > 0.0) {
+    // Zones, ships and planets drawn since the sky do not bend. Split them into light they added
+    // and light they blocked, and apply both to the bent sky.
+    vec2 here = gl_FragCoord.xy / vec2(textureSize(uScreen, 0));
+    vec3 plain = textureLod(uScreen, here, 0.0).rgb;
+    vec3 now = textureLod(uNow, here, 0.0).rgb;
+    const float DIM = 1e-3;
+    sky = sky * min((now + DIM) / (plain + DIM), 1.0) + max(now - plain, 0.0) * open;
+  }
 
   vec3 color = gas.rgb + (1.0 - gas.a) * (sky * behind) + (1.0 - RING_COVER * gas.a) * ring;
   float alpha = max(gas.a, behind);

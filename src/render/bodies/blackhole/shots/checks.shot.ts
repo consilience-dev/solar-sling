@@ -1,10 +1,16 @@
 import {
+  Color,
   DataTexture,
+  DataUtils,
   FloatType,
-  type Mesh,
+  HalfFloatType,
+  Mesh,
+  MeshBasicMaterial,
   type PerspectiveCamera,
   RGBAFormat,
+  RingGeometry,
   type ShaderMaterial,
+  SphereGeometry,
   Vector3,
   WebGLRenderTarget,
 } from 'three';
@@ -18,7 +24,7 @@ import {
   SHADOW_RADIUS,
   trace,
 } from '../geodesic';
-import { createStage, DEG, orbitCamera, STELLAR, type Stage } from './stage';
+import { createStage, DEG, mapCamera, orbitCamera, STELLAR, type Stage } from './stage';
 
 /** Shots that measure their own pixels and fail when the picture disagrees with the physics. */
 const TUNING = {
@@ -30,6 +36,8 @@ const TUNING = {
 };
 const EXPECT = { minLuma: 0.005, maxLuma: 0.6, minCoverage: 0.2, maxClipped: 0.3 };
 
+const half = DataUtils.fromHalfFloat;
+
 const floatTexture = (size: number, texel: (x: number, y: number) => number[]) => {
   const data = new Float32Array(size * size * 4);
   for (let j = 0, k = 0; j < size; j++)
@@ -39,20 +47,23 @@ const floatTexture = (size: number, texel: (x: number, y: number) => number[]) =
   return texture;
 };
 
-/** Linear HDR pixels of the scene, before any post-processing. */
+/**
+ * Linear HDR pixels of the scene, before any post-processing. Half float like the game's own target,
+ * because the hole can only copy the frame from one of those.
+ */
 function readHdr({ ctx, width, height }: ShotContext, stage: Stage) {
-  const target = new WebGLRenderTarget(width, height, { type: FloatType });
+  const target = new WebGLRenderTarget(width, height, { type: HalfFloatType });
   const { renderer } = ctx;
   renderer.setRenderTarget(target);
   renderer.clear();
   renderer.render(stage.scene, stage.camera);
-  const pixels = new Float32Array(width * height * 4);
+  const pixels = new Uint16Array(width * height * 4);
   renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
   renderer.setRenderTarget(null);
   target.dispose();
   return (x: number, y: number): [number, number, number] => {
     const k = 4 * (Math.floor(y) * width + Math.floor(x));
-    return [pixels[k]!, pixels[k + 1]!, pixels[k + 2]!];
+    return [half(pixels[k]!), half(pixels[k + 1]!), half(pixels[k + 2]!)];
   };
 }
 
@@ -206,4 +217,59 @@ const tiers: ShotDef = {
   },
 };
 
-export default [lensGrid, shadow, doppler, tiers];
+/**
+ * A danger zone under the hole and a ship over it. Only the sky may bend: a bent zone would tell the
+ * player that the wrong place is deadly.
+ */
+const bystanders: ShotDef = {
+  id: 'bh-check-bystanders',
+  expect: EXPECT,
+  setup(shot) {
+    const tall = 34;
+    const stage = createStage(shot, mapCamera(shot, tall), { palette: 'teal' });
+    const flat = { transparent: true, depthWrite: false } as const;
+    const zoneAt = { inner: 7.5, outer: 9.5 };
+    const zone = new Mesh(
+      new RingGeometry(zoneAt.inner, zoneAt.outer, 128),
+      new MeshBasicMaterial({ ...flat, color: new Color(3, 0, 0), opacity: 0.5 }),
+    );
+    zone.position.z = -5;
+    const ship = new Mesh(
+      new SphereGeometry(0.7, 24, 16),
+      new MeshBasicMaterial({ color: new Color(0, 3, 0) }),
+    );
+    ship.position.set(5.4, 0, 10);
+    stage.scene.add(zone, ship);
+    stage.add({ ...STELLAR, disk: null, spin: 0 });
+    stage.update(0, 0);
+    const at = readHdr(shot, stage);
+    const unit = shot.height / tall;
+    const slack = 2 / unit;
+    let strayZone = 0;
+    let strayShip = 0;
+    let lostZone = 0;
+    let broken = 0;
+    for (let y = 0; y < shot.height; y++) {
+      for (let x = 0; x < shot.width; x++) {
+        const [r, g, b] = at(x, y);
+        if (!(Math.min(r, g, b) >= 0)) broken++;
+        const wx = (x + 0.5 - shot.width / 2) / unit;
+        const wy = (y + 0.5 - shot.height / 2) / unit;
+        const d = Math.hypot(wx, wy);
+        const toShip = Math.hypot(wx - ship.position.x, wy);
+        const isRed = r > 0.7 && r > 3 * Math.max(g, b);
+        if (isRed && (d < zoneAt.inner - slack || d > zoneAt.outer + slack)) strayZone++;
+        if (!(r > 1.2) && d > zoneAt.inner + slack && d < zoneAt.outer - slack) lostZone++;
+        if (g > 0.7 && g > 3 * Math.max(r, b) && toShip > 0.7 + slack) strayShip++;
+      }
+    }
+    Object.assign(shot.ui.dataset, { strayZone, strayShip, lostZone, broken });
+    if (strayZone + strayShip + lostZone + broken > 0)
+      throw new Error(
+        `pixels: ${strayZone} of bent zone, ${lostZone} of missing zone, ${strayShip} of ghost ship, ${broken} below zero`,
+      );
+    shot.present(stage.scene, stage.camera);
+  },
+};
+
+export default [bystanders, lensGrid, shadow, doppler, tiers];

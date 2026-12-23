@@ -10,6 +10,7 @@ import {
   Matrix3,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   type Object3D,
   OneFactor,
   OneMinusSrcAlphaFactor,
@@ -21,7 +22,6 @@ import {
   Vector2,
   Vector3,
   Vector4,
-  type WebGLRenderer,
 } from 'three';
 import type { BlackHoleVisual, BodySpec, QualityTier } from '@/contracts';
 import { derive, makeRng } from '@/core/prng';
@@ -41,7 +41,8 @@ export type LensKind = 'screen' | 'cube';
 
 export interface BlackHoleView extends BodyView {
   /**
-   * What lies behind the hole. Left alone, the view copies the frame drawn so far and bends that.
+   * What lies behind the hole. Left alone, the view copies the sky as it is before any body
+   * is drawn and bends that. Zones, ships and planets stay where they are.
    * Pass a texture to use your own: 'screen' covers the frame being drawn, 'cube' is a rest-frame
    * sky. `(null, 'screen')` returns to the automatic copy, `(null, 'cube')` to a built-in star field.
    */
@@ -111,14 +112,19 @@ const TUNING = {
   fieldSeedRange: 50,
   /** Other holes a hole can share the picture with. A binary needs one, a cluster a few. */
   maxOthers: 3,
+  /** Skies draw at -1000 to -900 in the opaque queue, bodies and ships at 0. */
+  skyDoneOrder: -500,
 };
 
 interface Shared {
   users: number;
   quad: PlaneGeometry;
   gas: Texture;
-  capture: FrameCapture;
-  /** Render call the capture belongs to, so that holes sharing a scene share one copy. */
+  /** The sky alone, taken before anything else is drawn. */
+  sky: FrameCapture;
+  /** Everything up to the hole being drawn. */
+  now: FrameCapture;
+  /** Render call the sky copy belongs to, so that holes sharing a scene share one copy. */
   capturedFrame: number;
   captured: boolean;
   holes: Set<Hole>;
@@ -141,7 +147,8 @@ function acquire(ctx: RenderContext): Shared {
       users: 0,
       quad: new PlaneGeometry(2, 2, segments, segments),
       gas: makeGasTexture(),
-      capture: new FrameCapture(),
+      sky: new FrameCapture(),
+      now: new FrameCapture(),
       capturedFrame: -1,
       captured: false,
       holes: new Set(),
@@ -156,18 +163,31 @@ function release(ctx: RenderContext, shared: Shared): void {
   if (--shared.users > 0) return;
   shared.quad.dispose();
   shared.gas.dispose();
-  shared.capture.dispose();
+  shared.sky.dispose();
+  shared.now.dispose();
   sharedByContext.delete(ctx);
 }
 
-/** Copies the frame once per render call, before the first hole of that call is drawn. */
-function captureScenery(shared: Shared, renderer: WebGLRenderer): boolean {
-  const { frame } = renderer.info.render;
-  if (shared.capturedFrame !== frame) {
+/**
+ * Draws nothing. It sits in the opaque queue between the sky and the first body, which is the one
+ * moment when the frame holds only what should bend. Whichever hole comes first copies for all.
+ */
+function skyProbe(shared: Shared): Mesh {
+  const probe = new Mesh(
+    shared.quad,
+    new MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false }),
+  );
+  probe.name = 'sky-probe';
+  probe.scale.setScalar(0);
+  probe.frustumCulled = false;
+  probe.renderOrder = TUNING.skyDoneOrder;
+  probe.onBeforeRender = (renderer) => {
+    const { frame } = renderer.info.render;
+    if (shared.capturedFrame === frame) return;
     shared.capturedFrame = frame;
-    shared.captured = shared.capture.grab(renderer);
-  }
-  return shared.captured;
+    shared.captured = shared.sky.grab(renderer);
+  };
+  return probe;
 }
 
 function rootOf(object: Object3D): Object3D {
@@ -279,6 +299,8 @@ export const createBlackHoleView = (
     uRingColor: { value: puff > 0 ? ring.thickColor : disk ? ring.color : ring.bareColor },
     uSource: { value: 0 },
     uScreen: { value: null },
+    uNow: { value: null },
+    uKeepNow: { value: false },
     uCube: { value: null },
     uDepth: { value: TUNING.farDepth },
     uOthers: { value: Array.from({ length: TUNING.maxOthers }, () => new Vector4()) },
@@ -312,7 +334,8 @@ export const createBlackHoleView = (
 
   const object = new Group();
   object.name = 'black-hole';
-  object.add(hole);
+  const probe = skyProbe(shared);
+  object.add(hole, probe);
 
   let jets: Mesh<PlaneGeometry, ShaderMaterial> | null = null;
   const axis = new Vector3(0, 0, 1);
@@ -364,13 +387,21 @@ export const createBlackHoleView = (
     toScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     findOthers(scene);
     if (source.tex) {
+      set('uKeepNow', false);
       set('uSource', source.kind === 'cube' ? 2 : 1);
       set(source.kind === 'cube' ? 'uCube' : 'uScreen', source.tex);
       return;
     }
-    const grabbed = source.kind === 'screen' && captureScenery(shared, renderer);
-    set('uSource', grabbed ? 1 : 0);
-    set('uScreen', grabbed ? shared.capture.texture : null);
+    const { capturedFrame, captured, sky, now } = shared;
+    const bends =
+      source.kind === 'screen' &&
+      captured &&
+      capturedFrame === renderer.info.render.frame &&
+      now.grab(renderer);
+    set('uSource', bends ? 1 : 0);
+    set('uKeepNow', bends);
+    set('uScreen', bends ? sky.texture : null);
+    set('uNow', bends ? now.texture : null);
   };
 
   let disposed = false;
@@ -422,6 +453,7 @@ export const createBlackHoleView = (
       disposed = true;
       shared.holes.delete(self);
       material.dispose();
+      (probe.material as Material).dispose();
       if (jets) {
         jets.geometry.dispose();
         (jets.material as Material).dispose();
