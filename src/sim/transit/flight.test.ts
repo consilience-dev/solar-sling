@@ -175,7 +175,7 @@ describe('invariants', () => {
     const first = run();
     expect(run()).toBe(first);
     // Changing this value changes every seeded run. Only do so together with a deliberate rule change.
-    expect(first).toBe(1584652516);
+    expect(first).toBe(2324731581);
   });
 
   it('8: a clone is independent and copyInto restores exactly', () => {
@@ -207,6 +207,7 @@ describe('invariants', () => {
       else if (typeof v === 'boolean') src[key] = !v;
       else if (v instanceof Uint8Array || v instanceof Float64Array) v.fill(1);
     }
+    src.bodyBest = fxBusy.bodies.map((_, i) => i + 1);
     src.outcome = 'docked';
     src.res = { fuel: 1, snacks: 2, scrap: 3, exotic: 4, boost: 5, hull: 6 };
     src.collected = { fuel: 7, snacks: 8, scrap: 9, exotic: 10, boost: 11, hull: 12 };
@@ -216,6 +217,7 @@ describe('invariants', () => {
     expect(dst).toEqual(src);
     expect(dst.res).not.toBe(src.res);
     expect(dst.events).not.toBe(src.events);
+    expect(dst.bodyBest).not.toBe(src.bodyBest);
   });
 
   it('9: collected matches what was added', () => {

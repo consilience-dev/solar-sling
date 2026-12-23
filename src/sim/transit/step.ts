@@ -54,7 +54,7 @@ export function step(state: TransitState, input: TransitInput): void {
     if (!input.anchor || overheated || s.stun > 0) {
       // Before the bodies move: the player gets exactly the release that the last frame showed.
       if (overheated) s.events.push({ type: 'tetherOverheat', body: s.tBody });
-      release(s, input.anchor);
+      release(s, input.anchor, overheated);
       if (overheated) {
         s.stun = Math.max(s.stun, TUNING.overheatStunSeconds);
         s.events.push({ type: 'stun', seconds: TUNING.overheatStunSeconds });

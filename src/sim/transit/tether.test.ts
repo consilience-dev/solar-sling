@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { BodySpec, ReleasePreview } from '@/contracts';
+import type { BodySpec, ReleasePreview, SlingQuality } from '@/contracts';
 import { C_SU, DT, ShipMode } from '@/contracts';
-import { slingGain } from '@/core/lorentz';
+import { betaOfP, slingGain, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, VX, VY, X, Y } from './bodies';
 import { fxBlackHole, fxEmpty, fxSunlike } from './fixtures';
 import { releasePreview } from './motion';
+import { clone, type SimState } from './state';
 import { arena, BALANCE, BOOST, COAST, fly, HOLD, LOCKED, launch, only, place } from './test-kit';
 import { type ReelInput, reelTuning } from './v7';
 
@@ -410,10 +411,87 @@ describe('reeling in', () => {
     expect(s.visitMinR).toBeGreaterThan(39);
   });
 
+  it('the line to a dock keeps its length and winds nothing up', () => {
+    const dock = { body: 0, radius: 10, holdSeconds: 100, maxRelBeta: 0.2 };
+    const s = place(launch(arena(HANDLE, { dock }), 1, FREE_LINE), 30, 0, 0, 0.15);
+    fly(s, 300, reelBy(1));
+    expect(s.mode).toBe(ShipMode.Tethered);
+    expect(s.tRadius).toBeCloseTo(30, 1);
+    expect(s.tRadius).toBe(s.visitMinR);
+    expect(s.windUp).toBe(0);
+  });
+
   it('does not lift a ship out of the pull of a black hole', () => {
     const s = place(launch(fxBlackHole, 1, { ...FREE_LINE, heatMul: 0 }), 40, 0, 0, 0.9);
     fly(s, 5000, reelBy(1));
     expect(s.outcome).toBe('swallowed');
+  });
+
+  /** Swings around a moving body until the release would have the wanted quality, then lets go. */
+  const releaseAt = (quality: SlingQuality) => {
+    const s = place(launch(arena(moving(0.3)), 1, FREE_LINE), 130, 0, Math.PI, 0.8);
+    fly(s, 60, HOLD);
+    for (let i = 0; i < 3000; i++) {
+      const trial = clone(s) as SimState;
+      const [out] = only(fly(trial, 1, COAST), 'tetherRelease');
+      if (out!.event.quality === quality) return { held: s, out: out!.event, after: trial };
+      fly(s, 1, HOLD);
+    }
+    throw new Error(`no ${quality} release`);
+  };
+
+  it.each([
+    ['perfect', 1],
+    ['good', 0.6],
+    ['ok', 0.3],
+    ['bad', 0],
+  ] as const)('a %s release keeps %f of the wind-up', (quality, keep) => {
+    const { held, out, after } = releaseAt(quality);
+    expect(held.windUp).toBeGreaterThan(0.01);
+    const beta = betaOfP({ x: after.px, y: after.py }, { x: 0, y: 0 });
+    // The release happens before the bodies move, so take their velocity from the held state.
+    const body = { x: held._bodies[VX]!, y: held._bodies[VY]! };
+    const rel = subVel(body, beta, { x: 0, y: 0 });
+    const kept = Math.atanh(Math.hypot(rel.x, rel.y)) - (held.tWRel - held.windUp);
+    expect(kept).toBeCloseTo(keep * held.windUp, 9);
+    expect(out.dw).toBeCloseTo(after.w - held.tWIn, 9);
+    expect([held.w, held.bearing]).toEqual([out.w, out.bearing]);
+  });
+
+  it('an overheated line keeps no wind-up', () => {
+    const s = place(launch(arena(HANDLE)), 40, 0, 0, 0.5);
+    const log = fly(s, 3000, (q) => (q.cooldown > 0 ? COAST : HOLD));
+    const [out] = only(log, 'tetherRelease');
+    expect(only(log, 'tetherOverheat')).toHaveLength(1);
+    expect(out!.event.forced).toBe(true);
+    expect(s.visitMinR).toBeLessThan(35);
+    expect(out!.event.w).toBeCloseTo(0.5, 9);
+    expect(s.dwEarned).toBeLessThan(1e-9);
+  });
+
+  it('dwEarned is the best swing of each body, however often they are swung around', () => {
+    const other: BodySpec = {
+      ...arena(HANDLE).bodies[0]!,
+      orbit: { a: 60, e: 0, argPeri: 0, meanAnomaly0: 0, period: 1e9, dir: 1 },
+    };
+    const s = place(launch(arena(HANDLE, {}, [other]), 1, FREE_LINE), 0, 0, 0, 0.5);
+    const best = [0, 0];
+    let last = 0;
+    for (let i = 0; i < 200; i++) {
+      const body = i % 2;
+      place(s, body === 0 ? -30 : 90, 0, 0, 0.5);
+      s.sweepBody = -1;
+      s.cooldown = 0;
+      fly(s, 100 + ((i * 7) % 40), HOLD);
+      expect(s.tBody).toBe(body);
+      const [out] = only(fly(s, 1, COAST), 'tetherRelease');
+      best[body] = Math.max(best[body]!, out!.event.dw);
+      expect(s.dwEarned).toBeGreaterThanOrEqual(last);
+      expect(s.dwEarned).toBeCloseTo(best[0]! + best[1]!, 12);
+      expect(s.dwEarned).toBe(s.bodyBest[0]! + s.bodyBest[1]!);
+      last = s.dwEarned;
+    }
+    expect(s.dwGained).toBeGreaterThan(50 * s.dwEarned);
   });
 
   it('dwEarned counts gains that the speed limit cuts off, but never losses', () => {
