@@ -14,9 +14,13 @@ import {
   type FlightTuning,
   firstTimer,
   flightStars,
+  flowAt,
+  gasAt,
+  handsOffPilot,
   MIST,
   makeLeg,
   type Pilot,
+  predictPath,
   RULES_VERSION,
   rockAt,
   STEADY_FLIGHT,
@@ -130,6 +134,38 @@ describe('momentum', () => {
     expect(speedOf(s)).toBeCloseTo(topSpeed, 6);
   });
 
+  it('thrusts as far as the trigger is squeezed, for that share of the fuel', () => {
+    for (const [thrust, share] of [
+      [true, 1],
+      [1, 1],
+      [0.25, 0.25],
+      [0, 0],
+      [false, 0],
+      [7, 1],
+    ] as const) {
+      const s = launch();
+      hold(s, { thrust }, 1);
+      expect(s.vz - entrySpeed).toBeCloseTo(share * FLIGHT_TUNING.thrust, 6);
+      expect(s.fuelBurned).toBeCloseTo(share * FLIGHT_TUNING.fuelBurn, 6);
+      expect(s.thrusting).toBe(share > 0);
+    }
+  });
+
+  it('shares its thrust between fuel and reserve when mist feeds an empty tank, and says so once', () => {
+    const calm = { ...MIST, drag: 0 };
+    const s = launch({ mist: [calm], length: 1e6 }, { startFuel: 0.5 });
+    const events = hold(s, { thrust: true }, 3);
+    expect(count(events, 'empty')).toBe(1);
+    const { vz } = s;
+    hold(s, { thrust: true }, 1);
+    const { thrust, fuelBurn, reserveThrust } = FLIGHT_TUNING;
+    const fed = MIST.fuel / fuelBurn;
+    expect(s.vz - vz).toBeCloseTo(thrust * (fed + (1 - fed) * reserveThrust), 1);
+    hold(s, {}, 1);
+    hold(s, { thrust: true }, DT);
+    expect(s.isDry).toBe(false);
+  });
+
   it('burns fuel only while it pushes, and says once when it runs dry', () => {
     const s = launch({}, { startFuel: 6 });
     hold(s, {}, 1);
@@ -139,10 +175,11 @@ describe('momentum', () => {
     expect(s.fuel).toBe(0);
     expect(s.fuelBurned).toBeCloseTo(6, 9);
     expect(s.emptySeconds).toBeCloseTo(2 - 6 / FLIGHT_TUNING.fuelBurn, 1);
+    // The engine still has its reserve, for nothing.
     const { vz } = s;
     hold(s, { thrust: true }, 1);
-    expect(s.vz).toBe(vz);
-    expect(s.thrusting).toBe(false);
+    expect(s.vz - vz).toBeCloseTo(FLIGHT_TUNING.reserveThrust * FLIGHT_TUNING.thrust, 6);
+    expect([s.thrusting, s.isDry, s.fuel]).toEqual([true, true, 0]);
     // Boost and dodge need no fuel.
     expect(count(hold(s, { boost: true, dodge: true, pitch: 1 }, DT), 'boost')).toBe(1);
     expect(s.dodges).toBe(1);
@@ -628,7 +665,7 @@ describe('the course', () => {
   });
 
   it('cannot tunnel through a rock, however fast it goes sideways', () => {
-    const s = launch({ rocks: [rock(500, 9, 8)] }, { entrySpeed: 170 });
+    const s = launch({ rocks: [rock(500, 9, 8)] }, { entrySpeed: 170, ceiling: 1e4 });
     s.vx = 6000;
     expect(count(hold(s, {}, 0.1), 'hit')).toBe(1);
   });
@@ -830,6 +867,190 @@ describe('mist', () => {
   });
 });
 
+describe('gas that moves, and heavy things', () => {
+  const line = [0, 20000].map((z) => ({ x: 0, y: 0, z }));
+  const river = { ...MIST, tube: { line, radius: 300 }, flow: [110, 110] };
+  const center = { x: 0, y: 0, z: 0 };
+  const WIDE: FlightLeg['bounds'] = { x: [-5000, 5000], y: [-5000, 5000], z: [-5000, 5000] };
+  const star = { ...center, pull: 240, near: 150, fade: 600, reach: 800 };
+  const at = (x: number, y = 0, z = 0) => ({ x, y, z });
+
+  it('carries a ship along at its own speed, and lets thrust go faster', () => {
+    const leg = { mist: [river], length: 1e6 };
+    const s = launch(leg);
+    hold(s, {}, 12);
+    expect(s.vz).toBeCloseTo(110, 1);
+    hold(s, { thrust: true }, 8);
+    expect(s.vz).toBeCloseTo(110 + FLIGHT_TUNING.thrust / MIST.drag, -1);
+    expect(s.w).toBe(0.8);
+  });
+
+  it('is mist to the last digit when its flow is zero', () => {
+    const [calm, zero] = [undefined, [0, 0]].map((flow) => {
+      const s = launch({ mist: [{ ...river, flow }], length: 1e6 });
+      hold(s, { thrust: true, yaw: 0.2 }, 2);
+      return [s.x, s.y, s.z, s.vx, s.vz, s.fuel];
+    });
+    expect(zero).toEqual(calm);
+  });
+
+  it('turns with the line of its tube, without a kink', () => {
+    const bent = {
+      ...river,
+      tube: { line: [at(0), at(0, 0, 100), at(100, 0, 100)], radius: 50 },
+      flow: [100, 110, 120],
+    };
+    const before = flowAt(bent, at(0, 0, 99.99), [0, 0, 0]);
+    const after = flowAt(bent, at(0.01, 0, 100), [0, 0, 0]);
+    for (let i = 0; i < 3; i++) expect(before[i]).toBeCloseTo(after[i]!, 1);
+    expect(before[0]).toBeCloseTo(before[2], 1);
+    expect(flowAt(bent, at(0), [0, 0, 0])[2]).toBe(100);
+  });
+
+  it('goes round in a disc, creeping inward, between its edges only', () => {
+    const rounds = [
+      { at: 100, round: 200, inward: 0 },
+      { at: 300, round: 100, inward: 40 },
+    ];
+    const normal: Dir = [0, 1, 0];
+    const disc = { ...center, normal, inner: 40, outer: 1000, half: 150, rounds };
+    const pool = { ...MIST, disc };
+    const flow = (x: number, y = 0) => flowAt(pool, at(x, y), [0, 0, 0]);
+    const near = (a: Dir, b: Dir) => {
+      for (let i = 0; i < 3; i++) expect(a[i]).toBeCloseTo(b[i]!, 9);
+    };
+    near(flow(50), [0, 0, -200]);
+    near(flow(200, 70), [-20, 0, -150]);
+    near(flow(900), [-40, 0, -100]);
+    near(flow(0), [0, 0, 0]);
+    const thick = [at(40), at(500), at(1000), at(500, 150), at(500, 150 - MIST.edge / 2)];
+    expect(thick.map((p) => thicknessAt(pool, p))).toEqual([0, 1, 0, 0, 0.5]);
+  });
+
+  it('hands a ship from one body of gas to the next without a jolt', () => {
+    const next = { ...river, tube: { line: line.map((p) => ({ ...p, x: 500 })), radius: 300 } };
+    const calm = { ...next, flow: [0, 0] };
+    const both = (x: number) => gasAt([river, calm], at(x, 0, 500))!;
+    expect(both(250).drag).toBeCloseTo(MIST.drag, 9);
+    expect(both(250).flow[2]).toBeCloseTo(55, 9);
+    let last = both(100).flow[2];
+    expect(last).toBeCloseTo(110, 9);
+    for (let x = 101; x <= 400; x++) {
+      const now = both(x).flow[2];
+      expect(Math.abs(now - last)).toBeLessThan(5);
+      last = now;
+    }
+    expect(last).toBe(0);
+  });
+
+  it('pulls with the square of distance, flat close by and gone at its reach', () => {
+    const pullAt = (x: number) => {
+      const s = Object.assign(launch({ pulls: [star], bounds: WIDE }), { ...at(x), vz: 0 });
+      hold(s, {}, DT);
+      return -s.vx / DT;
+    };
+    expect(pullAt(80)).toBeCloseTo(240, 6);
+    expect(pullAt(150)).toBeCloseTo(240, 6);
+    expect(pullAt(300)).toBeCloseTo(60, 6);
+    expect(pullAt(799)).toBeLessThan(0.01);
+    expect(pullAt(800)).toBeCloseTo(0, 9);
+  });
+
+  it('goes on pushing while the ship hangs, but the stall measures against the course', () => {
+    const s = Object.assign(launch({ pulls: [star] }), { ...at(150), vz: 0 });
+    hold(s, { dodge: true }, 0.4);
+    // What it had fallen before the hang is cut, and what it falls during it stays.
+    expect(s.vx).toBeCloseTo(-(0.4 - FLIGHT_TUNING.stallDelay) * 240, 0);
+    const carried = Object.assign(launch({ mist: [{ ...river, pull: 1e-6 }] }), { vz: 110 });
+    hold(carried, { dodge: true }, 0.6);
+    expect(speedOf(carried)).toBeCloseTo(0, 1);
+  });
+
+  it('may push past the top speed of the engine, but never past the ceiling', () => {
+    const { ceiling } = FLIGHT_TUNING;
+    const heavy = { ...at(0, 0, 9000), pull: 600, near: 9000, fade: 80000, reach: 90000 };
+    const s = Object.assign(launch({ pulls: [heavy] }), { vz: 500 });
+    let top = 0;
+    for (let i = 0; i < 300; i++) {
+      hold(s, { thrust: true }, DT);
+      top = Math.max(top, speedOf(s));
+    }
+    expect(top).toBeGreaterThan(s.tuning.topSpeed + 100);
+    expect(top).toBeLessThanOrEqual(ceiling + 1e-9);
+  });
+
+  it('throws a ship clear of a star, again and again, and hurts it once a second at most', () => {
+    const body = { ...rock(0, 0, 70), shove: 270 };
+    const s = Object.assign(launch({ rocks: [body], pulls: [star], bounds: WIDE }), {
+      x: 200,
+      vx: -300,
+      vz: 0,
+    });
+    const events: FlightEvent[] = [];
+    let nearest = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 240 && count(events, 'hit') === 0; i++) events.push(...hold(s, {}, DT));
+    expect(s.vx).toBeCloseTo(270, 6);
+    for (let i = 0; i < 360; i++) {
+      events.push(...hold(s, {}, DT));
+      nearest = Math.min(nearest, Math.abs(s.x));
+    }
+    expect([count(events, 'hit'), s.hull]).toEqual([1, 3]);
+    Object.assign(s, { x: 120, vx: -400, invuln: 1 });
+    for (let i = 0; i < 60; i++) {
+      hold(s, {}, DT);
+      nearest = Math.min(nearest, Math.abs(s.x));
+    }
+    expect(s.hull).toBe(3);
+    expect(nearest).toBeGreaterThanOrEqual(70);
+  });
+
+  it('foretells the way of a ship with hands off, exactly, and leaves the flight alone', () => {
+    const pool = { ...river, tube: { line: [at(0), at(900, 0, 900)], radius: 400 } };
+    const s = launch({ mist: [pool], pulls: [{ ...star, x: 300, z: 300 }] });
+    hold(s, { thrust: true, yaw: 0.3 }, 0.5);
+    const before = JSON.stringify(s);
+    const path = predictPath(s, 3);
+    expect(JSON.stringify(s)).toBe(before);
+    const pilot = handsOffPilot();
+    for (let i = 0; i < 360; i++) stepFlight(s, pilot(s), DT);
+    expect(path[0]!.seconds).toBe(0);
+    expect(path.at(-1)).toEqual({ x: s.x, y: s.y, z: s.z, seconds: 3 });
+  });
+
+  it('is flown round a star by the careful pilot, unhurt', () => {
+    const ring = (x: number, z: number) => ({ x, y: 0, z, radius: 60 });
+    const bounds: FlightLeg['bounds'] = { x: [-2000, 2000], y: [-2000, 2000], z: [-1500, 3000] };
+    for (const mist of [undefined, [MIST]]) {
+      const s = launch(
+        {
+          rocks: [{ ...rock(0, 900, 70), shove: 270 }],
+          pulls: [{ ...star, z: 900 }],
+          gates: [
+            ring(0, 400),
+            ring(330, 900),
+            { ...ring(0, 1230), normal: [1, 0, 0] },
+            ring(-330, 900),
+          ],
+          destination: { ...ring(-300, 100), name: 'Test' },
+          bounds,
+          mist,
+        },
+        { startFuel: 100 },
+      );
+      const pilot = carefulPilot({ dodges: false });
+      while (s.outcome === null) stepFlight(s, pilot(s), DT);
+      expect([s.towed, s.gates, s.hits]).toEqual([false, 4, 0]);
+    }
+  });
+
+  it('ends a foretold way at a rock', () => {
+    const s = launch({ rocks: [rock(0, 160)] });
+    const end = predictPath(s, 3).at(-1)!;
+    expect(end.seconds).toBeLessThan(1);
+    expect(s.hits).toBe(0);
+  });
+});
+
 describe('danger and fairness', () => {
   const LEGS = 40;
   /** Seconds to cross a leg at the speed that ships enter with. */
@@ -1020,7 +1241,7 @@ describe('danger and fairness', () => {
       s.hits,
     ];
     expect({ version: RULES_VERSION, end }).toEqual({
-      version: 1,
+      version: 3,
       end: [
         -65.17114824135679, 557.6857394263787, 6665.560033087603, 71.16660273137897,
         -52.02940529873999, -98.11660829865546, 0.8, 4.0000000000011795, 0.5058046859903179, 1, 1,

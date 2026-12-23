@@ -178,7 +178,7 @@ function heldIn(input: Readonly<FlightInput>, view?: Readonly<PilotView>): Held 
   const { lookX, lookY } = view ?? { lookX: 0, lookY: 0 };
   return {
     axes: [pitch, yaw, roll, dirX, dirY, dirZ, lookX, lookY],
-    buttons: [thrust, boost, dodge, brake, engine === 'drive'],
+    buttons: [Number(thrust) > 0, boost, dodge, brake, engine === 'drive'],
   };
 }
 
