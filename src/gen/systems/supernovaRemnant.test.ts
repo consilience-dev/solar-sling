@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { SystemSpec } from '@/contracts/system';
-import { atan2, cos, PI, sin, sinh } from '@/core';
-import { coast, hazardsOf, launch, samples } from './testing-g5';
+import { cos, hypot, PI, sin, sinh } from '@/core';
+import { transitSim } from '@/sim/transit';
+import { passThroughLane } from './checks';
+import { coast, HOLD, hazardsOf, launch, samples } from './testing-g5';
 
 const all = samples('supernovaRemnant', 60);
 
@@ -64,30 +66,80 @@ describe('supernovaRemnant', () => {
     }
   });
 
-  it('is full of fast fragments: two to four knots on stretched orbits, planets and a sparse belt', () => {
+  it('is a debris field to swing through: 9 to 14 pegs, mostly knots and wrecks, and one or two planets', () => {
+    let knots = 0;
+    let pegs = 0;
     for (const { spec } of all) {
-      const knots = spec.bodies.filter((b) => b.kind === 'asteroid');
-      const planets = spec.bodies.filter((b) => b.kind === 'planet');
-      expect(knots.length).toBeGreaterThanOrEqual(2);
-      expect(knots.length).toBeLessThanOrEqual(4);
+      const anchored = spec.bodies.filter((b) => b.anchor);
+      expect(anchored.length).toBeGreaterThanOrEqual(9);
+      expect(anchored.length).toBeLessThanOrEqual(14);
+      const planets = anchored.filter((b) => b.kind === 'planet');
       expect(planets.length).toBeGreaterThanOrEqual(1);
       expect(planets.length).toBeLessThanOrEqual(2);
-      for (const k of knots) {
-        expect(k.orbit!.e).toBeGreaterThan(0.1);
-        expect(k.anchor).not.toBeNull();
+      knots += anchored.filter((b) => b.kind === 'asteroid').length;
+      pegs += anchored.length;
+    }
+    expect(knots).toBeGreaterThan(pegs / 3);
+  });
+
+  it('gives every lane something to grab within three seconds, before the first shell arrives', () => {
+    for (const { spec, w, seed } of all) {
+      for (const lane of [0, 1, 2]) {
+        const s = launch(spec, lane, w);
+        while (!s.outcome && s.tethers === 0) transitSim.step(s, HOLD);
+        expect(s.t, `seed ${seed}, lane ${lane}`).toBeLessThan(3);
+        expect(s.hazardFlag.some((hit) => hit === 1)).toBe(false);
       }
+    }
+  });
+
+  it('lets a ship without input through the default lane unharmed, shells included', () => {
+    for (const { spec, p, w, seed } of all) {
+      const s = coast(launch(spec, passThroughLane(spec, p), w));
+      expect(s.outcome, `seed ${seed}`).toBe('exited');
+      expect(s.damageTaken, `seed ${seed}`).toBe(0);
+    }
+  });
+
+  it('keeps its fragments few, and between the core and the chains', () => {
+    const belts = all.filter(({ spec }) => hazardsOf(spec, 'belt').length > 0);
+    expect(belts.length).toBeGreaterThan(all.length / 2);
+    for (const { spec } of belts) {
       const [belt] = hazardsOf(spec, 'belt');
+      const rings = spec.bodies
+        .filter((b) => b.orbit)
+        .map((b) => b.orbit!.a - b.anchor!.ringRadius);
       expect(belt!.rocks.length).toBeLessThanOrEqual(15);
-      for (const k of spec.pickups.filter((x) => x.kind === 'exotic')) {
+      for (const rock of belt!.rocks) {
+        expect(rock.r - rock.radius).toBeGreaterThan(spec.bodies[0]!.anchor!.ringRadius);
+        expect(rock.r + rock.radius).toBeLessThan(Math.min(...rings));
+      }
+    }
+  });
+
+  it('hides exotic matter between the fragments and healing on the tightest arcs near the core', () => {
+    for (const { spec } of all) {
+      const inner = spec.bodies.filter((b) => b.orbit).sort((a, b) => a.orbit!.a - b.orbit!.a);
+      const deepest = inner.slice(0, 6).map((b) => b.id);
+      const snacks = spec.pickups.filter((k) => k.kind === 'snacks');
+      expect(snacks.length).toBeGreaterThan(0);
+      for (const k of snacks) {
+        expect(k.r).toBeLessThan(0.5 * spec.bodies[k.body]!.anchor!.ringRadius);
+      }
+      expect(snacks.some((k) => deepest.includes(k.body))).toBe(true);
+      const [belt] = hazardsOf(spec, 'belt');
+      if (!belt) continue;
+      const exotic = spec.pickups.filter((k) => k.kind === 'exotic');
+      expect(exotic.some((k) => k.body === 0 && k.r === belt.rRef)).toBe(true);
+      for (const k of exotic.filter((x) => x.body === 0)) {
         // Between two rocks, never on one, and it stays there because they circle together.
-        for (const rock of belt!.rocks) {
+        for (const rock of belt.rocks) {
           const dx = k.r * cos(k.angle0) - rock.r * cos(rock.angle0);
           const dy = k.r * sin(k.angle0) - rock.r * sin(rock.angle0);
-          expect(Math.hypot(dx, dy)).toBeGreaterThan(rock.radius + 4);
+          expect(hypot(dx, dy)).toBeGreaterThan(rock.radius + 4);
         }
       }
     }
-    expect(atan2(0, 1)).toBe(0);
   });
 
   it('holds a weak pulsar in about three of five', () => {

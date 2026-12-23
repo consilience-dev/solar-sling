@@ -1,6 +1,6 @@
 /**
- * The wreck of an exploded star: a tiny core, knots of ejecta on stretched orbits and shells of hot gas
- * racing outward.
+ * The wreck of an exploded star: a tiny core, chains of ejecta knots and wrecked stations around it, and
+ * shells of hot gas racing outward.
  *
  * The first shell is already on its way when the ship arrives. It brakes a ship that meets it head-on,
  * while a ship on a tether lets it wash over. The second one is born as a par ship reaches the core:
@@ -12,7 +12,9 @@
 import type { Rng } from '@/contracts/core-api';
 import type { BodySpec, HazardSpec, SystemSpec } from '@/contracts/system';
 import { C_SU } from '@/contracts/units';
-import { atan2, cosh, hypot, makeRng, PI, sinh, TAU } from '@/core';
+import { atan2, cosh, hypot, lerp, makeRng, PI, sinh, TAU } from '@/core';
+import { type Cast, castBody, chainPickups } from './cast';
+import { layChains } from './chains';
 import {
   addBody,
   aimBody,
@@ -38,27 +40,35 @@ import {
   corewardLine,
   laneOffset,
   outwardLine,
-  pickDir,
   pieces,
+  plainRun,
   spinCoupling,
   stock,
   topUp,
   twinBeams,
-  withOpenPort,
 } from './kit-g5';
 import { lootBudget } from './pickups';
 import { orbitBeta } from './rails';
 import type { ArchetypeDef, GenParams } from './types';
 
 const TUNING = {
-  radius: [540, 640] as const,
+  /** At tier 0 and tier 1, each with some spread: high tiers are tighter. */
+  radius: { calm: 510, tight: 470, spread: 25 },
+  /** Clear space between the core's ring and the lowest chain ring. */
+  coreGap: 4,
+  /** What the explosion left behind. Planets are survivors, one or two of them among the inner places. */
+  cast: { asteroid: 5, wreck: 2 } satisfies Cast,
+  planets: [1, 2] as const,
+  /** Every layout has at least this many bodies in its chains. */
+  sureSlots: 9,
+  tries: 4,
   coreMass: 1.4,
   pulsarChance: 0.6,
   /** A weak pulsar: short thin beams that guard only the core. */
   beam: {
     halfWidth: 0.08,
     innerRadius: 8,
-    length: [90, 130] as const,
+    length: [85, 110] as const,
     angVel: [0.5, 0.9] as const,
     stunSeconds: 0.5,
   },
@@ -68,45 +78,35 @@ const TUNING = {
     start: [0.25, 0.4] as const,
     speed: [14, 22] as const,
     thickness: 18,
+    /** Where a shell has thinned out, as a share of the stage radius: it covers the chains, not the gates. */
+    reach: 0.64,
     heat: 0.35,
     /** Rapidity a par ship gains or loses when the shell hits it from behind or head-on, in par gains. */
     kickGain: 0.3,
     /** The second one starts when a par ship gets to the core, within these limits. */
     second: { delay: [-1, 3] as const, from: 12, to: 20 },
   },
-  knots: {
-    count: [2, 4] as const,
-    radius: [2, 3] as const,
-    eccentricity: [0.14, 0.26] as const,
-    mass: 0.000001,
-    tints: ['#c9886a', '#8fb7a8', '#d8a35c', '#a78bb8'] as const,
-  },
-  planets: [1, 2] as const,
-  /** The first planet orbits at least this share of its ring outside the lanes: the shell shoves ships out. */
-  laneOutside: -0.3,
+  knots: { mass: 0.000001, tints: ['#c9886a', '#8fb7a8', '#d8a35c', '#a78bb8'] as const },
   planetClasses: ['rocky', 'lava', 'ice'] as const,
-  /** Extra free space between orbits, on top of `minGap`. */
-  slack: [0, 14] as const,
-  minGap: [10, 5] as const,
   beta1: 0.3,
   /** Time step for working out where the first shell pushes a ship, s. */
   pathStep: 0.05,
-  /** Stretched orbits spend most of their time far out and slow. */
+  /** For the fixed layout: stretched orbits spend most of their time far out and slow. */
   headroom: 1.8,
   belt: {
     halfWidth: 4,
     /** Clear space between the rocks and the neighbouring rings. */
     margin: 4,
-    rocks: [9, 15] as const,
+    rocks: [7, 10] as const,
     rockRadius: [0.9, 1.8] as const,
   },
-  /** Share of the scrap that drifts among the fragments. The rest marks the exit line. */
-  scrapInBelt: 0.6,
+  /** Share of the scrap that marks the exit line. The rest is among the fragments. */
+  exitScrap: 0.4,
   exitLineFrom: 60,
   fallback: {
     radius: 540,
     shellStart: 0.3,
-    shellSpeed: 18,
+    shellSpeeds: [18, 22],
     knots: [
       { a: 93, e: 0.18, at: 2.4 },
       { a: 93, e: 0.18, at: 2.4 + PI },
@@ -128,7 +128,7 @@ function addShell(d: Draft, core: BodySpec, t0: number, speed: number): void {
     t0,
     speed,
     thickness: s.thickness,
-    maxRadius: d.radius,
+    maxRadius: s.reach * d.radius,
     heat: s.heat,
     // Pushing along a proper velocity p = sinh w changes the rapidity by push / cosh w.
     kick: s.kickGain * d.p.dwPar * cosh(parEntryW(d.p)),
@@ -219,8 +219,15 @@ interface KnotOpts {
   radius: number;
 }
 
-/** Fragments spread evenly round a circle, with places between them for scrap and exotic matter. */
-function addFragments(d: Draft, rng: Rng, core: BodySpec, r: number, count: number): void {
+/** Fragments spread evenly round a circle, with places between them for exotic matter and scrap. */
+function addFragments(
+  d: Draft,
+  rng: Rng,
+  core: BodySpec,
+  r: number,
+  count: number,
+  withScrap: boolean,
+): void {
   const b = TUNING.belt;
   const budget = lootBudget(d.p);
   const slot = TAU / count;
@@ -244,7 +251,8 @@ function addFragments(d: Draft, rng: Rng, core: BodySpec, r: number, count: numb
     .shuffle(Array.from({ length: count }, (_, i) => first + slot * (i + 0.5)))
     .map((angle0) => ({ body: core.id, r, angle0, angVel: d.dir * angVel }));
   stock(d, 'exotic', budget.exotic ?? 0, between.slice(0, 1));
-  const share = TUNING.scrapInBelt;
+  if (!withScrap) return;
+  const share = 1 - TUNING.exitScrap;
   const inBelt = between.slice(1, 1 + pieces(budget, 'scrap', share));
   stock(d, 'scrap', share * budget.scrap!, inBelt);
 }
@@ -259,11 +267,9 @@ function speedScale(d: Draft): number {
 function addExitLine(d: Draft, rng: Rng): void {
   const budget = lootBudget(d.p);
   const bearing = d.p.exitBearings.length ? rng.pick(d.p.exitBearings) : 0;
-  const share = 1 - TUNING.scrapInBelt;
+  const share = TUNING.exitScrap;
   const spots = outwardLine(d, pieces(budget, 'scrap', share), bearing, TUNING.exitLineFrom);
   stock(d, 'scrap', share * budget.scrap!, spots);
-  stock(d, 'snacks', budget.snacks!, corewardLine(d, pieces(budget, 'snacks'), d.bodies.at(-1)));
-  topUp(rng, d);
 }
 
 /**
@@ -305,75 +311,59 @@ const orbiterTarget = (p: GenParams): number =>
 function layOut(rng: Rng, p: GenParams): SystemSpec {
   const { tier } = p.node;
   const t = TUNING;
-  const planetCount = rng.int(...t.planets);
+  const { calm, tight, spread } = t.radius;
   const d = createDraft(rng, p, 'supernovaRemnant', {
-    radius: rng.range(...t.radius),
-    // A single planet serves the default lane, where it has to come toward the ship.
-    dir: planetCount > 1 ? pickDir(rng) : 1,
+    radius: lerp(calm, tight, tier) + rng.range(-spread, spread),
   });
   const core = addCore(d, rng, rng.chance(t.pulsarChance));
+
+  const places = rng.shuffle(Array.from({ length: t.sureSlots }, (_, i) => i));
+  const planets = places.slice(0, rng.int(...t.planets));
+  const chains = layChains(d, rng, {
+    least: core.anchor!.ringRadius + t.coreGap,
+    make: (slot) => {
+      const isPlanet = planets.includes(slot.index);
+      const loose = castBody(d, rng, slot, isPlanet ? { planet: 1 } : t.cast, t.planetClasses);
+      // Ejecta glow in the colours of the elements they are made of.
+      if (loose.visual.type === 'asteroid') loose.visual.tint = rng.pick(t.knots.tints);
+      return loose;
+    },
+  });
+  if (!chains) return fallback(p);
+
   const speeds = [rng.range(...t.shell.speed), rng.range(...t.shell.speed)];
   addShells(d, core, rng.range(...t.shell.start), speeds, rng.range(...t.shell.second.delay));
 
-  // Work outward from the core: knots, fragments, more knots, planets. Two knots may share one orbit,
-  // on opposite sides.
-  const minGap = between(t.minGap, tier);
-  const next = () => minGap + rng.range(...t.slack);
-  let edge = core.anchor!.ringRadius;
-  const knots = rng.int(...t.knots.count);
-  const tracks = knots > 2 || rng.chance(0.5) ? 2 : 1;
-  let beltAt = 0;
-  for (let track = 0, left = knots; track < tracks; track++) {
-    const here = Math.ceil(left / (tracks - track));
-    left -= here;
-    const e = rng.range(...t.knots.eccentricity);
-    const argPeri = rng.range(0, TAU);
-    const at = rng.range(0, TAU);
-    const radius = rng.range(...t.knots.radius);
-    const ring = anchorFor('planet', t.knots.radius[1]).ringRadius;
-    const a = (edge + next() + ring) / (1 - e);
-    for (let i = 0; i < here; i++) addKnot(d, rng, { a, e, argPeri, at: at + i * PI, radius });
-    edge = a * (1 + e) + ring;
-    // The fragments stay close in, well away from the outer lanes.
-    if (track === 0) {
-      const half = t.belt.halfWidth + t.belt.rockRadius[1] + t.belt.margin;
-      beltAt = edge + half;
-      edge += 2 * half;
-    }
-  }
-  for (let i = 0; i < planetCount; i++) {
-    const planet = makePlanet(rng, {
-      name: planetName(d.name, i),
-      class: rng.pick(t.planetClasses),
-    });
-    const ring = planet.anchor!.ringRadius;
-    // The first one waits where ships in the outer lanes can catch it.
-    const reach = i === 0 ? laneOffset(d) + t.laneOutside * ring : 0;
-    const a = Math.max(edge + next() + ring, reach);
-    if (a + ring > d.radius - TABLES.stage.rimMargin) break;
-    const beta = keplerBeta(t.beta1, TABLES.anchor.neutronStar.ringFloor, a);
-    addBody(d, planet, -1, circular(a, beta, rng.range(0, TAU), d.dir));
-    edge = a + ring;
+  // Fragments circle close to the core where the chains leave them room.
+  const half = t.belt.halfWidth + t.belt.rockRadius[1] + t.belt.margin;
+  const from = core.anchor!.ringRadius;
+  const to = Math.min(...chains.inner.map((b) => b.orbit!.a - b.anchor!.ringRadius));
+  if (to - from >= 2 * half) {
+    addFragments(d, rng, core, (from + to) / 2, rng.int(...t.belt.rocks), false);
   }
 
-  sizeToPar(d.bodies, orbiterTarget(p));
-  const planets = d.bodies.filter((b) => b.kind === 'planet');
-  planets.forEach((planet, i) => {
-    meetShoved(d, rng, planet, (i === 0 ? -d.dir : d.dir) as 1 | -1);
-  });
-  addFragments(d, rng, core, beltAt, rng.int(...t.belt.rocks));
   addExitLine(d, rng);
+  // This also adds what the exit line leaves over of the scrap.
+  chainPickups(rng, d, chains, lootBudget(p));
   return finish(d);
 }
 
-const generate = (rng: Rng, p: GenParams): SystemSpec => withOpenPort(rng, p, (r) => layOut(r, p));
+/** Redraws until a ship without input drifts through: the lane check does not know that shells shove. */
+function generate(rng: Rng, p: GenParams): SystemSpec {
+  const hurts = (s: SystemSpec) => plainRun({ ...s, pickups: [] }, p, 0, false).damageTaken > 0;
+  let spec = layOut(rng.fork(0), p);
+  for (let i = 1; i < TUNING.tries && hurts(spec); i++) {
+    spec = layOut(rng.fork(i), p);
+  }
+  return spec;
+}
 
 function fallback(p: GenParams): SystemSpec {
   const f = TUNING.fallback;
   const rng = makeRng(p.node.seed);
   const d = createDraft(rng, p, 'supernovaRemnant', { radius: f.radius, dir: 1 });
   const core = addCore(d, rng, false);
-  addShells(d, core, f.shellStart, [f.shellSpeed, f.shellSpeed], 0);
+  addShells(d, core, f.shellStart, f.shellSpeeds, 0);
   for (const k of f.knots) addKnot(d, rng, { ...k, argPeri: 0, radius: f.knotRadius });
   const { planet } = f;
   addBody(
@@ -389,8 +379,12 @@ function fallback(p: GenParams): SystemSpec {
   );
   sizeToPar(d.bodies, orbiterTarget(p));
   meetShoved(d, makeRng(0), d.bodies.at(-1)!, -1);
-  addFragments(d, makeRng(0), core, f.beltAt, f.rocks);
+  addFragments(d, makeRng(0), core, f.beltAt, f.rocks, true);
   addExitLine(d, rng);
+  const budget = lootBudget(p);
+  const snacks = corewardLine(d, pieces(budget, 'snacks'), d.bodies.at(-1));
+  stock(d, 'snacks', budget.snacks!, snacks);
+  topUp(rng, d);
   return finish(d);
 }
 
