@@ -99,7 +99,7 @@ const TUNING = {
     circleFuel: { from: 0.7, span: -0.9, count: 3 },
     circleRadius: 168,
     /** Snack pods on the braking circle, in the order a braking ship meets them. */
-    snacks: { from: [2.6, 3.2] as Range, span: -1.6, count: 3 },
+    snacks: { from: [2.6, 3.2] as Range, step: -0.8 },
     /** Scrap in the inner flow, for the greedy. */
     scrap: { r: 128, from: [-0.6, 0.6] as Range, span: -2, count: 5 },
     boost: { r: 150, from: [0.2, 1] as Range },
@@ -306,10 +306,13 @@ function addPickups(d: Draft, rng: Rng, budget: Loot): void {
   for (const spot of pickupArc(HOLE, t.circleRadius, from, span, count)) {
     addPickup(d, 'fuel', (budget.fuel ?? 0) / count, spot);
   }
-  const arcs = [
-    ['snacks', t.circleRadius, t.snacks],
-    ['scrap', t.scrap.r, t.scrap],
-  ] as const;
+  const arcs = [['scrap', t.scrap.r, t.scrap]] as const;
+  // Snack pods come whole.
+  const pods = Math.round(budget.snacks ?? 0);
+  const row = t.snacks.step * (pods - 1);
+  for (const spot of pickupArc(HOLE, t.circleRadius, rng.range(...t.snacks.from), row, pods)) {
+    addPickup(d, 'snacks', TABLES.loot.piece.snacks, spot);
+  }
   for (const [kind, r, arc] of arcs) {
     const amount = share(budget[kind], arc.count);
     for (const spot of pickupArc(HOLE, r, rng.range(...arc.from), arc.span, arc.count)) {
