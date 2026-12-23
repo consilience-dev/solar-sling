@@ -126,7 +126,8 @@ function updateDodge(s: CruiseState, input: CruiseInput): void {
   const inv = 1 / Math.sqrt(x * x + y * y + z * z);
   s.dodgeX = x * inv;
   s.dodgeY = y * inv;
-  s.dodgeZ = z * inv;
+  // A dash never moves the ship back along the leg. It is not rescaled, so it gets shorter instead.
+  s.dodgeZ = Math.max(0, z * inv);
   s.dodgeTimer = dodgeSeconds;
   s.dodgeCooldown = dodgeCooldown;
   s.ramTimer = dodgeRamSeconds;
