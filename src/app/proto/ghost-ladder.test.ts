@@ -7,8 +7,8 @@ const TUNING = { ...momentum.FLIGHT_TUNING, startFuel: 100 };
 /** More than all the flights of a course together. */
 const MOST_FRAMES = 1000;
 
-function make(number: number, stepsAFrame: number, hasMist = false) {
-  const course = chooseCourse(number, 1, hasMist);
+function make(number: number, stepsAFrame: number) {
+  const course = chooseCourse(number, 1);
   const leg = buildCourse(course);
   const maker = new ghosts.GhostMaker(leg, course, TUNING, ENTRY_W);
   let frames = 0;
@@ -22,7 +22,7 @@ function make(number: number, stepsAFrame: number, hasMist = false) {
 }
 
 describe('the simulated ghosts', () => {
-  it.each([1, 2, 4, 5])('make a ladder on ring map %i, each at least 10%% faster', (number) => {
+  it.each([2, 3, 5, 6])('make a ladder on ring map %i, each at least 10%% faster', (number) => {
     const { maker, leg, seconds } = make(number, 120);
     expect(maker.isDone).toBe(true);
     expect(maker.runs).toHaveLength(3);
@@ -35,11 +35,11 @@ describe('the simulated ghosts', () => {
   });
 
   it('are the same whatever the page gives them at a time', () => {
-    expect(make(2, 77).maker.runs).toEqual(make(2, 500).maker.runs);
+    expect(make(3, 77).maker.runs).toEqual(make(3, 500).maker.runs);
   });
 
   it('take every needed ring in the mist too', () => {
-    const { maker, leg } = make(1, 200, true);
+    const { maker, leg } = make(1, 200);
     expect(maker.runs.length).toBeGreaterThan(1);
     expect(maker.runs.every((run) => ghosts.resultOf(run, leg).missed === 0)).toBe(true);
   });

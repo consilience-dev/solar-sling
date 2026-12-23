@@ -98,6 +98,21 @@ export interface Pull extends Point {
   reach: number;
 }
 
+/**
+ * A piece of hull, large enough to land on. Ships cannot pass it from either side, for the whole flight, and can glide
+ * on both.
+ */
+export interface Surface extends Point {
+  /** The place is the middle of its face. Unit vectors: out of the face there, and the way it is long. */
+  normal: Dir;
+  along: Dir;
+  /** Along `along`, measured on the face, and across it, cu. */
+  length: number;
+  width: number;
+  /** Radius of a curve along `along`. Above 0 the face is its outside, below 0 its hollow. None: flat. */
+  bend?: number;
+}
+
 export interface WorldMap {
   length: number;
   rocks: Rock[];
@@ -111,6 +126,7 @@ export interface WorldMap {
   /** Where several overlap it is as thick as the thickest, and the rest is their average by thickness. */
   mist?: Mist[];
   pulls?: Pull[];
+  surfaces?: Surface[];
 }
 
 /** A ship on a map, and what it has done to it. Several ships can fly one map, since the map itself never changes. */
@@ -130,6 +146,8 @@ export interface Visitor extends Ship {
   orbTaken: Uint8Array;
   gateTaken: Uint8Array;
   rockHit: Uint8Array;
+  /** 1 once the ship has glided on it. */
+  glided: Uint8Array;
   /** Close passes that gave nothing back because the underside was turned away. */
   wisps: number;
   orbs: number;
@@ -138,14 +156,15 @@ export interface Visitor extends Ship {
 }
 
 /**
- * What the world did. `surface`: the ship ran into a rock. `pass`: it passed one close by, `isBelly` with its
+ * What the world did. `crash`: the ship ran into a rock or a surface. `pass`: it passed one close by, `isBelly` with its
  * underside turned to it. `target`: it flew through one for the first time. `mistIn`, `mistOut`: it entered or
  * left the mist.
  */
 export type MapEvent = Point &
   (
     | { type: 'wisp' | 'orb'; index: number }
-    | { type: 'surface'; index: number }
+    | { type: 'crash'; index: number }
+    | { type: 'crash'; surface: number }
     | { type: 'target'; index: number }
     | { type: 'pass'; index: number; isBelly: boolean }
     | { type: 'mistIn' | 'mistOut' }

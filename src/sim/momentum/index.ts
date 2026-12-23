@@ -9,6 +9,8 @@ export {
   gasAt,
   type PathPoint,
   predictPath,
+  type SurfaceSpot,
+  spotOn,
   thicknessAt,
 } from '../map/index';
 export { makeLeg } from './course';

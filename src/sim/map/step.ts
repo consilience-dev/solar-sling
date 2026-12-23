@@ -1,11 +1,13 @@
-import { cos, hypot, lerp, PI, sin, TAU } from '@/core/dmath';
+import { clamp, cos, hypot, lerp, PI, sin, TAU } from '@/core/dmath';
 import {
   addCharges,
   addFuel,
   createShip,
   type Dir,
+  type Ground,
   moveShip,
   type Point,
+  pressField,
   pushShip,
   type ShipEvent,
   type ShipInput,
@@ -15,7 +17,8 @@ import {
   type Tell,
   throwShip,
 } from '../flight/index';
-import type { MapEvent, MapTuning, Mist, Rock, Target, Visitor, WorldMap } from './types';
+import { spotOn } from './surfaces';
+import type { MapEvent, MapTuning, Mist, Rock, Surface, Target, Visitor, WorldMap } from './types';
 import { addPull, dragToward, gasAt } from './world';
 
 export const MAP_TUNING: Readonly<MapTuning> = {
@@ -53,6 +56,7 @@ export function createVisitor(leg: WorldMap, tuning: Visitor['tuning']): Visitor
     orbTaken: new Uint8Array(leg.orbs.length),
     gateTaken: new Uint8Array(leg.gates.length),
     rockHit: new Uint8Array(leg.rocks.length),
+    glided: new Uint8Array(leg.surfaces?.length ?? 0),
     skimmed: new Uint8Array(leg.rocks.length),
     wisps: 0,
     orbs: 0,
@@ -77,6 +81,7 @@ export function flyMap(
   moveShip(s, tell, dt);
   s.t = s.seconds;
   touchRocks(s, from, s.t - dt, tell);
+  touchSurfaces(s, from, tell);
   s.bellyNear = isBellyNear(s);
   collect(s, tell);
   return from;
@@ -125,15 +130,17 @@ function current(past: number, outward: number, dt: number): number {
 }
 
 /** Gas and heavy things push the ship whatever it does, also while it hangs. */
-function drift(s: Visitor, dt: number, tell: Tell<MapEvent>): void {
-  const { mist, pulls } = s.leg;
+function drift(s: Visitor, dt: number, tell: Tell<ShipEvent | MapEvent>): void {
+  const { mist, pulls, surfaces } = s.leg;
   if (mist) soak(s, mist, dt, tell);
-  if (!pulls) return;
-  const force: Dir = [0, 0, 0];
-  for (const pull of pulls) addPull(pull, s, force);
-  pushShip(s, (v) => {
-    for (let i = 0; i < 3; i++) v[i] = v[i]! + force[i]! * dt;
-  });
+  if (pulls) {
+    const force: Dir = [0, 0, 0];
+    for (const pull of pulls) addPull(pull, s, force);
+    pushShip(s, (v) => {
+      for (let i = 0; i < 3; i++) v[i] = v[i]! + force[i]! * dt;
+    });
+  }
+  if (surfaces) pressField(s, groundUnder(s, surfaces), tell, dt);
 }
 
 /** The mist pulls the ship toward its own velocity, and feeds it. */
@@ -258,7 +265,7 @@ function touch(
     const { hitShove } = s.tuning;
     shoveShip(s, [way[0] * hitShove, way[1] * hitShove, way[2] * hitShove]);
   }
-  tell({ type: 'surface', index, x: s.x, y: s.y, z: s.z });
+  tell({ type: 'crash', index, x: s.x, y: s.y, z: s.z });
 }
 
 /** False while the ship is safe from harm. Afterwards it is so for a while. */
@@ -266,6 +273,50 @@ function strike(s: Visitor): boolean {
   if (s.invuln > 0 || s.dodgeSafe > 0) return false;
   s.invuln = s.tuning.invulnSeconds;
   return true;
+}
+
+/** The nearest surface that the ship is over, on either side of it. */
+function groundUnder(s: Visitor, surfaces: readonly Surface[]): Ground | null {
+  let ground: Ground | null = null;
+  for (let i = 0; i < surfaces.length; i++) {
+    const { height, normal: n, isOver } = spotOn(surfaces[i]!, s);
+    const far = Math.abs(height);
+    if (!isOver || far >= s.tuning.fieldReach || (ground && far >= ground.height)) continue;
+    const side = height < 0 ? -1 : 1;
+    ground = { surface: i, height: far, normal: [n[0] * side, n[1] * side, n[2] * side] };
+  }
+  return ground;
+}
+
+/** A surface stops a ship from either side, swept over the step, and does not give way. */
+function touchSurfaces(s: Visitor, [x, y, z]: Dir, tell: Tell<MapEvent>): void {
+  const { radius, hitShove } = s.tuning;
+  s.leg.surfaces?.forEach((hull, surface) => {
+    const before = spotOn(hull, { x, y, z });
+    const now = spotOn(hull, s);
+    const side = before.height < 0 ? -1 : 1;
+    const [high, low] = [before.height * side, now.height * side];
+    if (low >= radius || low >= high) return;
+    // Where on the step it reached the hull. One that comes in over the edge is there already.
+    const f = clamp((high - radius) / (high - low), 0, 1);
+    let met = { x: lerp(x, s.x, f), y: lerp(y, s.y, f), z: lerp(z, s.z, f) };
+    let spot = spotOn(hull, met);
+    if (!spot.isOver) {
+      if (!now.isOver || low <= -radius) return;
+      spot = now;
+      met = { x: s.x, y: s.y, z: s.z };
+    }
+    const n = spot.normal;
+    const way: Dir = [n[0] * side, n[1] * side, n[2] * side];
+    const out = radius - spot.height * side;
+    const place = {
+      x: met.x + way[0] * out,
+      y: met.y + way[1] * out,
+      z: met.z + way[2] * out,
+    };
+    throwShip(s, place, way, hitShove);
+    if (strike(s)) tell({ type: 'crash', surface, x: s.x, y: s.y, z: s.z });
+  });
 }
 
 function collect(s: Visitor, tell: Tell<MapEvent>): void {

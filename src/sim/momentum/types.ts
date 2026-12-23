@@ -12,6 +12,7 @@ export type {
   Mist as FlightMist,
   Pull as FlightPull,
   Rock as FlightRock,
+  Surface as FlightSurface,
   Swing as FlightSwing,
 } from '../map/index';
 export type {
