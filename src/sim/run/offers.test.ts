@@ -34,7 +34,8 @@ function offerCard(
   run.offer = { cards: [{ kind, id, level: 1, cost: { scrap, exotic }, affordable: true }] };
 }
 
-const RATIO = { none: 0, bronze: 0.5, silver: 1, gold: 1.6 };
+const { bronze, silver, gold } = B.medals;
+const RATIO = { none: 0, bronze, silver, gold };
 type MedalName = keyof typeof RATIO;
 const ALL_PERKS = Object.keys(api.PERKS);
 
@@ -107,7 +108,7 @@ describe('the free draft', () => {
     for (const id of UPGRADE_IDS) rich.upgrades[id] = 3;
     const nothingLeft = draw(rich, 1);
     expect(nothingLeft.cards.map((c) => c.kind)).toEqual(['supply']);
-    expect(nothingLeft.reroll).toBeUndefined();
+    expect(nothingLeft.reroll).toBeNull();
   });
 
   it('is stable: the same seed gives the same offer, and asking again does not reroll', () => {
@@ -118,11 +119,14 @@ describe('the free draft', () => {
   });
 
   it('never holds goods that only serve hunger, unless hunger is on', () => {
-    const goods = ['pantry', 'hydroponics', 'leftovers'];
+    const goods = ['pantry', 'hydroponics', 'leftovers', 'secondBreakfast', 'rations'];
     const seen = (balance: typeof B) => {
       const found = new Set<string>();
-      for (let seed = 0; seed < 300; seed++)
-        for (const id of ids(draw(atDraft('gold', {}, [], balance), seed, balance))) found.add(id);
+      for (let seed = 0; seed < 600; seed++)
+        for (const medal of ['none', 'gold'] as const) {
+          const run = atDraft(medal, { snacks: 1 }, [], balance);
+          for (const id of ids(draw(run, seed, balance))) found.add(id);
+        }
       return goods.filter((id) => found.has(id));
     };
     expect(seen(FED)).toEqual([]);
@@ -156,6 +160,19 @@ describe('rerollOffer', () => {
     expect(ids(draw(run, 1))).toContain(last);
     api.rerollOffer(run, spec, makeRng(2), B);
     expect(ids(run.offer)).toContain(last);
+  });
+
+  it('is not for sale when it could only show the same goods', () => {
+    const run = atDraft('gold', { scrap: 100 }, ALL_PERKS.slice(1));
+    for (const id of UPGRADE_IDS) run.upgrades[id] = 3;
+    const { cards, reroll } = draw(run, 1);
+    expect(cards.map((c) => c.kind)).toEqual(['perk', 'supply']);
+    expect(reroll).toBeNull();
+    expect(api.rerollOffer(run, spec, makeRng(2), B)).toBe(false);
+    // With three upgrades left there is one more than the draft can show.
+    run.offer = null;
+    for (const id of ['tank', 'coolant', 'scoop'] as const) run.upgrades[id] = 2;
+    expect(draw(run, 1).reroll).toEqual({ scrap: 0, exotic: 0 });
   });
 
   it('does nothing for a lone supply or in a shop', () => {

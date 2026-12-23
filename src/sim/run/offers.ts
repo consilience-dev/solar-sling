@@ -90,10 +90,21 @@ const supplyCard = (run: RunState, id: string): UpgradeCard =>
 const tipCard = (run: RunState): UpgradeCard =>
   card(run, 'supply', TIP.id, { scrap: 0, exotic: 0 });
 
-/** Goods that only slow or survive hunger. They are off the shelves while there is none. */
-const HUNGER_GOODS: readonly string[] = ['hydroponics', 'leftovers', 'pantry'];
+/**
+ * Goods made for hunger. They are off the shelves while there is none. Some would still help a little, as
+ * snacks repair hull, but `repair` does that better and at once.
+ */
+const HUNGER_GOODS: readonly string[] = [
+  'hydroponics',
+  'leftovers',
+  'pantry',
+  'rations',
+  'secondBreakfast',
+];
 const isOnSale = (run: RunState, id: string): boolean =>
   !isHungerOff(run.stats) || !HUNGER_GOODS.includes(id);
+const suppliesOnSale = (run: RunState): string[] =>
+  Object.keys(SUPPLIES).filter((id) => isOnSale(run, id));
 
 /** Every upgrade on sale that still has a level left, in a random order. */
 function openUpgrades(run: RunState, rng: Rng, balance: BalanceConfig): UpgradeCard[] {
@@ -114,7 +125,7 @@ const asGift = (run: RunState, c: UpgradeCard): UpgradeCard =>
 
 /** One free supply the ship has use for. */
 function giftSupply(run: RunState, rng: Rng): UpgradeCard {
-  const useful = Object.keys(SUPPLIES).filter((id) => isUseful(run, 'supply', id));
+  const useful = suppliesOnSale(run).filter((id) => isUseful(run, 'supply', id));
   return useful.length > 0 ? card(run, 'supply', rng.pick(useful), FREE) : tipCard(run);
 }
 
@@ -151,6 +162,21 @@ function drawCards(
   return drawn.map((c) => asGift(run, c));
 }
 
+/** The price of the next reroll, or null when a new draw could only show the same goods again. */
+function rerollFor(
+  run: RunState,
+  cards: readonly UpgradeCard[],
+  price: UpgradeCost,
+): UpgradeCost | null {
+  if (cards.length < 2) return null;
+  const perks = Object.keys(PERKS).filter((id) => !run.perks.includes(id));
+  const upgrades = UPGRADE_IDS.filter((id) => run.upgrades[id] < MAX_UPGRADE_LEVEL);
+  const hasNew = [...perks, ...upgrades].some(
+    (id) => isOnSale(run, id) && !cards.some((c) => c.id === id),
+  );
+  return hasNew ? { ...price } : null;
+}
+
 const lastMedal = (run: RunState): number => run.history.at(-1)?.medal ?? 0;
 
 /**
@@ -169,11 +195,10 @@ export function makeOffer(
 
   const medal = lastMedal(run);
   const count = TUNING.draftCards[medal]!;
-  const offer: UpgradeOffer = { cards: drawCards(run, count, [], rng, balance) };
-  if (offer.cards.length > 1)
-    offer.reroll = { ...(medal >= TUNING.freeRerollMedal ? FREE : REROLL) };
-  run.offer = offer;
-  return offer;
+  const cards = drawCards(run, count, [], rng, balance);
+  const price = medal >= TUNING.freeRerollMedal ? FREE : REROLL;
+  run.offer = { cards, reroll: rerollFor(run, cards, price) };
+  return run.offer;
 }
 
 /**
@@ -191,10 +216,8 @@ export function rerollOffer(
   const { offer } = run;
   if (!offer?.reroll || run.res.scrap < offer.reroll.scrap) return false;
   run.res.scrap -= offer.reroll.scrap;
-  run.offer = {
-    cards: drawCards(run, offer.cards.length, offer.cards, rng, balance),
-    reroll: { ...REROLL },
-  };
+  const cards = drawCards(run, offer.cards.length, offer.cards, rng, balance);
+  run.offer = { cards, reroll: rerollFor(run, cards, REROLL) };
   return true;
 }
 
@@ -204,7 +227,7 @@ export function openShop(run: RunState, balance: BalanceConfig): void {
   const playstyle = openPerks(run, rng, PLAYSTYLE_PERKS).slice(0, TUNING.shopPlaystyle);
   const upgrades = openUpgrades(run, rng, balance).slice(0, TUNING.shopGoods - playstyle.length);
   run.offer = {
-    cards: [...upgrades, ...playstyle, ...Object.keys(SUPPLIES).map((id) => supplyCard(run, id))],
+    cards: [...upgrades, ...playstyle, ...suppliesOnSale(run).map((id) => supplyCard(run, id))],
   };
 }
 

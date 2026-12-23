@@ -30,6 +30,10 @@ import { legScore, stageScore, winScore } from './score';
 import { clampResources, grantResources, isHungerOff, shipStats } from './stats';
 
 const TUNING = {
+  /** Boost charges on entering a system, as a share of the maximum, when the balance does not say. */
+  boostRefillSystem: 1,
+  /** Boost charges on entering a flight, when the balance does not say. */
+  boostRefillFlight: 1,
   /** Entry quality from which the player picks the lane (04-cruise §4). */
   laneChoiceQuality: 0.6,
 };
@@ -114,6 +118,11 @@ function chargeTow(run: RunState, balance: BalanceConfig): boolean {
 /** The hull damage of a tow. It never takes the last pip. */
 function dentHull(run: RunState): void {
   if (run.res.hull > 1) run.res.hull -= 1;
+}
+
+/** Raises the boost charges to at least `charges`, as far as the ship has room. It never takes any away. */
+function refillBoost(run: RunState, charges: number): void {
+  run.res.boost = Math.max(run.res.boost, Math.min(charges, run.stats.maxBoost));
 }
 
 export function createRun(config: RunConfig, balance: BalanceConfig): RunState {
@@ -203,6 +212,7 @@ export function beginCruise(
     run.exitBearing = leg && goal ? atan2(goal.x, leg.length) : route.bearing;
     chargeTow(run, balance);
   }
+  refillBoost(run, balance.run.boostRefillFlight ?? TUNING.boostRefillFlight);
   return { start: { bearing: run.exitBearing, w: run.w, targetNode: run.targetNodeId }, towed };
 }
 
@@ -290,8 +300,8 @@ export function beginTransit(
   requireSpec(run, spec, 'beginTransit');
   const taken = laneChoiceAllowed(run) ? lane : defaultLane;
   if (!spec.entryLanes[taken]) throw new Error(`run.beginTransit: no entry lane ${taken}`);
-  const { boostRefillSystem = 1 } = balance.run;
-  refillBoost(run, Math.ceil(boostRefillSystem * run.stats.maxBoost));
+  const share = balance.run.boostRefillSystem ?? TUNING.boostRefillSystem;
+  refillBoost(run, Math.ceil(share * run.stats.maxBoost));
   return { lane: taken, w: entryRapidity(run, balance) };
 }
 
