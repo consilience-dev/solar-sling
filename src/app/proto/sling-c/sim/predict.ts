@@ -75,7 +75,8 @@ export function leadsTo(
   any = false,
 ): number | 'gate' | null {
   const { spec, system } = s;
-  const { step, depth } = TUNING.green;
+  const { step, depth, clear } = TUNING.green;
+  const skin = SHIP_RADIUS_SU + clear;
   const reach = C_SU * tanh(w) * step;
   const dx = sin(bearing) * reach;
   const dy = cos(bearing) * reach;
@@ -84,9 +85,12 @@ export function leadsTo(
     const y = s.y + dy * k;
     const t = s.t + k * step;
     if (hypot(x, y) >= spec.radius) {
-      return Math.abs(wrapPi(atan2(x, y) - system.gate.bearing)) <= system.gate.half
-        ? 'gate'
-        : null;
+      // Back along the last step to where it crossed the rim.
+      const over =
+        (hypot(x, y) - spec.radius) / Math.max(hypot(x, y) - hypot(x - dx, y - dy), 1e-9);
+      const place = atan2(x - dx * over, y - dy * over);
+      const room = system.gate.half - clear / spec.radius;
+      return Math.abs(wrapPi(place - system.gate.bearing)) <= room ? 'gate' : null;
     }
     const base = bodiesAt(s, k);
     const b = ahead.bodies;
@@ -104,7 +108,7 @@ export function leadsTo(
         d < anchor.ringRadius * depth
       )
         return i;
-      const solid = Math.max(b[o + RADIUS]!, heat?.radius ?? 0) + SHIP_RADIUS_SU;
+      const solid = Math.max(b[o + RADIUS]!, heat?.radius ?? 0) + skin;
       if (collide !== 'none' && d < solid) return null;
     }
     for (const h of spec.hazards) {
@@ -114,9 +118,9 @@ export function leadsTo(
       const oy = y - b[o + Y]!;
       const d = hypot(ox, oy);
       for (const rock of h.rocks) {
-        if (Math.abs(d - rock.r) > rock.radius + SHIP_RADIUS_SU) continue;
+        if (Math.abs(d - rock.r) > rock.radius + skin) continue;
         const at = rockAt(h, rock, t);
-        if (hypot(ox - at.x, oy - at.y) < rock.radius + SHIP_RADIUS_SU) return null;
+        if (hypot(ox - at.x, oy - at.y) < rock.radius + skin) return null;
       }
     }
   }

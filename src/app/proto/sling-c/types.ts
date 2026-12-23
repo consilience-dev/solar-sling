@@ -174,9 +174,11 @@ export interface HoldState {
   /**
    * Green: letting go right now pays the whole promise, inside the window or not, and carries the ship to this body, whose ring has not paid yet,
    * or through the gate, with nothing in the way. null = not green.
-   * `bearing` then points down that way, up to TUNING.green.assist off the tangent.
+   * `bearing` then points down that way, up to `bend` of the difficulty off the tangent, and more where green would be too short.
    */
   leadsTo: number | 'gate' | null;
+  /** Real seconds for which it has been green without a break. */
+  greenFor: number;
   /** Length of the line at the grab. */
   startRadius: number;
   /** The spin: from `turns` at hold second `from` it climbs to `red` within `climb` seconds. */

@@ -188,6 +188,7 @@ function tryGrab(s: ProtoState, hold: boolean): void {
     full: false,
     kick: 0,
     length: 0,
+    greenFor: 0,
     startRadius: d,
     spin: planSpin(s, s.turns, 0, startScale),
   });
@@ -216,7 +217,9 @@ function swing(s: ProtoState): void {
   const h = TUNING.hold;
   const hold = s.hold;
   hold.time += DT;
-  if (hold.time >= hold.snapAt - SLACK) {
+  // A green that has just come up may be met before the line snaps.
+  const waits = hold.greenFor > 0 && hold.greenFor < TUNING.green.least - SLACK;
+  if (hold.time >= hold.snapAt - SLACK && !waits) {
     snap(s);
     return;
   }
@@ -246,6 +249,7 @@ function swing(s: ProtoState): void {
 function promise(s: ProtoState): void {
   const { half, floor } = TUNING.window;
   const hold = s.hold;
+  const shown = s.bearing;
   const value = hold.used ? 0 : (s.system.bodies[s.tBody]?.value ?? TUNING.defaultValue);
   const wound = value * shareAt(hold.time) + hold.kick;
   const gain = Math.min(wound, TUNING.speed.maxW - s.tWIn);
@@ -260,7 +264,12 @@ function promise(s: ProtoState): void {
   // Looking all around is the slow part. Green is checked on every tick, for the start of green every third will do.
   const look = hold.leadsTo !== null || s.tick % TUNING.green.every === 0;
   hold.leadsTo = null;
+  const { least, fine, near } = TUNING.green;
   if (look) findWay(s);
+  // Too short to meet: the way that was there a moment ago stays open a little longer.
+  if (hold.leadsTo === null && hold.greenFor > 0 && hold.greenFor < least - SLACK)
+    findWay(s, shown, near, fine);
+  hold.greenFor = hold.leadsTo === null ? 0 : hold.greenFor + DT;
   hold.left = Math.max(0, hold.snapAt - hold.time);
   s.windUp = gain;
   // What the painter reads the spin from.
@@ -268,14 +277,16 @@ function promise(s: ProtoState): void {
   s.tWRel = atanh(Math.min(MAX_BETA, beta));
 }
 
-/** Looks for a good way out close to the tangent, nearest first, and turns the ship onto it. */
-function findWay(s: ProtoState): void {
-  const { tries } = TUNING.green;
-  const { bend } = difficultyOf(s.run.system);
-  const tangent = s.bearing;
-  for (let i = 0; i <= 2 * tries; i++) {
+/** Looks for a good way out up to `bend` beside a bearing, nearest first, and turns the ship onto it. */
+function findWay(
+  s: ProtoState,
+  middle: number = s.bearing,
+  bend: number = difficultyOf(s.run.system).bend,
+  apart: number = TUNING.green.apart,
+): void {
+  for (let i = 0; Math.ceil(i / 2) * apart <= bend + SLACK; i++) {
     const side = i % 2 === 0 ? 1 : -1;
-    const bearing = tangent + (side * Math.ceil(i / 2) * bend) / tries;
+    const bearing = middle + side * Math.ceil(i / 2) * apart;
     const way = leadsTo(s, s.hold.promise, bearing);
     if (way === null) continue;
     s.hold.leadsTo = way;
