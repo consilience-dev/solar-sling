@@ -1,6 +1,6 @@
 import { DT, SHIP_RADIUS_CU } from '@/contracts/units';
 import { lerp, PI } from '@/core/dmath';
-import { type Flight, pace } from './step';
+import { dodged, type Flight, pace } from './step';
 import type { FlightInput } from './types';
 
 /** Test pilots. They measure whether a leg is dangerous to a careless pilot and fair to a good one. */
@@ -8,6 +8,9 @@ export type Pilot = (s: Flight) => FlightInput;
 
 /** How to get to a new side velocity: turn and push, or at once. */
 type Means = 'thrust' | 'dodge' | 'boost';
+
+/** What is held for a dodge, in either frame. */
+type Stick = Pick<FlightInput, 'pitch' | 'yaw' | 'dirX' | 'dirY'>;
 
 /** A side velocity or a direction across the leg. */
 interface Side {
@@ -55,6 +58,8 @@ const TUNING = {
   aceLoyalty: 10,
   aceWisp: 25,
   aceBoostPrice: 30,
+  /** The one charge is worth keeping for when it matters. */
+  aceDodgePrice: 20,
 };
 
 export const idle = (): FlightInput => ({
@@ -76,7 +81,7 @@ export function straightPilot(): Pilot {
 
 /**
  * Aims for the destination and sees a rock only when it is close, and late. A person who does not know the
- * game yet.
+ * game yet, but dodges when it gets a fright.
  */
 export function casualPilot(): Pilot {
   const delay = Math.round(TUNING.casualDelay / DT);
@@ -95,37 +100,56 @@ export function casualPilot(): Pilot {
     const noticed = seen.length > delay ? seen.shift()! : -1;
     if (noticed < 0) away = null;
     else if (away?.rock !== noticed) away = { rock: noticed, ...awayFrom(s, noticed) };
-    if (away) return push(s, away.x, away.y, true);
+    if (away) {
+      const hands = push(s, away.x, away.y);
+      return s.dodgeReady === 1 && !s.dodgeWasDown
+        ? { ...hands, dodge: true, ...stickTo(s, away) }
+        : hands;
+    }
     const wantX = (destination.x - s.x) / left - s.vx;
     const wantY = (destination.y - s.y) / left - s.vy;
     const isNeeded = Math.sqrt(wantX * wantX + wantY * wantY) > TUNING.casualSlack;
-    return isNeeded ? push(s, wantX, wantY, false) : idle();
+    return isNeeded ? push(s, wantX, wantY) : idle();
   };
 }
 
-/** Sees everything, flies the gates, spends fuel sparingly, refills it on the way and is never hit. */
-export function carefulPilot(): Pilot {
+/**
+ * Sees everything, flies the gates, spends fuel sparingly, refills it on the way and is never hit. A course
+ * is fair if it gets through without the dodge.
+ */
+export function carefulPilot({ dodges = true } = {}): Pilot {
   let wait = 0;
   let goal: Side = { x: 0, y: 0 };
   return (s) => {
     wait -= DT;
     if (wait <= 0) {
       wait = TUNING.acePlan;
-      const next = plan(s, goal);
+      const next = plan(s, goal, dodges);
       goal = next.goal;
       if (next.means === 'boost') return { ...idle(), boost: true };
-      if (next.means === 'dodge') {
-        return { ...idle(), dodge: true, dirX: goal.x - s.vx, dirY: goal.y - s.vy };
-      }
+      if (next.stick) return { ...idle(), dodge: true, ...next.stick };
     }
     const x = goal.x - s.vx;
     const y = goal.y - s.vy;
-    return Math.sqrt(x * x + y * y) > TUNING.aceSlack ? push(s, x, y, false) : idle();
+    return Math.sqrt(x * x + y * y) > TUNING.aceSlack ? push(s, x, y) : idle();
   };
 }
 
+/** The stick that dodges as nearly along `way` as the ship can. */
+function stickTo({ up, right }: Flight, { x, y }: Side): Stick {
+  const inv = 1 / (distance({ x, y }, { x: 0, y: 0 }) || 1);
+  const above = (x * up[0] + y * up[1]) * inv;
+  const beside = (x * right[0] + y * right[1]) * inv;
+  const held = Math.sqrt(above * above + beside * beside) || 1;
+  return { pitch: above / held, yaw: beside / held, dirX: x * inv, dirY: y * inv };
+}
+
 /** The side velocity that misses every rock ahead and leads to the next gate at the least cost. */
-function plan(s: Flight, goal: Side): { goal: Side; means: Means } {
+function plan(
+  s: Flight,
+  goal: Side,
+  dodges: boolean,
+): { goal: Side; means: Means; stick: Stick | null } {
   const next = s.leg.gates.find((g) => g.z > s.z + 1) ?? s.leg.destination;
   const time = Math.max(TUNING.aceSoon, (next.z - s.z) / s.vz);
   const to = { x: (next.x - s.x) / time, y: (next.y - s.y) / time };
@@ -139,11 +163,12 @@ function plan(s: Flight, goal: Side): { goal: Side; means: Means } {
   const thrift = TUNING.aceThrift * (1 + TUNING.aceWorry * thirst * thirst);
   let best = goal;
   let means: Means = 'thrust';
+  let stick: Stick | null = null;
   let least = Number.POSITIVE_INFINITY;
   const now = { x: s.vx, y: s.vy };
   const afford = (s.fuel / s.tuning.fuelBurn) * s.tuning.thrustSide;
   const ahead = rocksAhead(s, TUNING.aceSight, TUNING.aceRoom);
-  const consider = (v: Side, bonus: number, by: Means = 'thrust') => {
+  const consider = (v: Side, bonus: number, by: Means = 'thrust', held: Stick | null = null) => {
     const change = distance(v, now);
     if (change > afford && by === 'thrust') return;
     // Being off the way to the gate matters more the nearer it is.
@@ -157,16 +182,22 @@ function plan(s: Flight, goal: Side): { goal: Side; means: Means } {
       least = cost;
       best = v;
       means = by;
+      stick = held;
     }
   };
   // It sticks to its plan unless another is clearly better.
   consider(goal, TUNING.aceLoyalty);
   consider(now, 0);
   consider(to, 0);
-  if (s.dodgeReady === 1 && !s.dodgeWasDown) {
-    const { dodgeSpeed } = s.tuning;
+  if (dodges && s.dodgeReady === 1 && !s.dodgeWasDown) {
+    const { up, right, tuning } = s;
     for (const { x, y } of DIRECTIONS) {
-      consider({ x: s.vx + dodgeSpeed * x, y: s.vy + dodgeSpeed * y }, 0, 'dodge');
+      // In the ship's frame (x, y) is the stick, in the screen's it is the way across the leg.
+      const isShip = tuning.dodgeFrame === 'ship';
+      const wayX = isShip ? x * right[0] + y * up[0] : x;
+      const wayY = isShip ? x * right[1] + y * up[1] : y;
+      const after = dodged(s.vx, s.vy, wayX, wayY, tuning);
+      consider(after, -TUNING.aceDodgePrice, 'dodge', { yaw: x, pitch: y, dirX: x, dirY: y });
     }
   }
   // A boost goes where the nose already points, and at once.
@@ -185,7 +216,7 @@ function plan(s: Flight, goal: Side): { goal: Side; means: Means } {
       consider({ x: to.x + change * x, y: to.y + change * y }, 0);
     }
   }
-  return { goal: best, means };
+  return { goal: best, means, stick };
 }
 
 /** Roughly how long the ship takes to point its nose along the push that leads to `goal`. */
@@ -325,7 +356,7 @@ function awayFrom(s: Flight, rock: number): Side {
 }
 
 /** Turns the nose square to the leg along (x, y), and thrusts once it points there. */
-function push(s: Flight, x: number, y: number, withDodge: boolean): FlightInput {
+function push(s: Flight, x: number, y: number): FlightInput {
   const inv = 1 / (Math.sqrt(x * x + y * y) || 1);
   const { nose, up, right } = s;
   const ux = x * inv;
@@ -343,7 +374,7 @@ function push(s: Flight, x: number, y: number, withDodge: boolean): FlightInput 
     roll: 0,
     thrust: ahead > TUNING.aligned,
     boost: false,
-    dodge: withDodge && !s.dodgeWasDown,
+    dodge: false,
     dirX: ux,
     dirY: uy,
   };
