@@ -141,6 +141,8 @@ export function moveWord(
   if (name === 'stall') return 'STALL';
   if (name === 'kick') return 'KICK';
   if (name === 'skim') return 'SKIM';
+  if (name === 'glide') return 'GLIDE';
+  if (name === 'bounce') return 'BOUNCE';
   if (name !== 'dodge') return '';
   const above = way[0] * up[0] + way[1] * up[1] + way[2] * up[2];
   const beside = way[0] * right[0] + way[1] * right[1] + way[2] * right[2];
@@ -360,7 +362,8 @@ export class GhostShips {
         puff.v.set(pose.vx, pose.vy, -pose.vz).addScaledVector(way, -fast);
       }
     } else if (e.name === 'stall') this.mark(index, s, stall, s.color);
-    else if (e.name === 'skim') this.mark(index, s, skim, s.color);
+    else if (e.name === 'skim' || e.name === 'glide' || e.name === 'bounce')
+      this.mark(index, s, skim, s.color);
     else if (e.name === 'hit') this.mark(index, s, hit, s.color);
     else if (e.name === 'ring') this.mark(-1, s, ring, s.color);
     const word = moveWord(e, pose);

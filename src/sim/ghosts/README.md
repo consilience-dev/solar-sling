@@ -34,3 +34,6 @@ const run = recorder.finish({ name, rung: 'player', when }); // null until the f
   it in words. The run carries every setting it was flown with, so `isProven` needs only the course. The model is stamped by flying a short fixed flight, so there is no number to remember.
 - The course of a pasted run comes from a stranger too: check its options before building from them.
 - A name is cleaned of markup and control characters, but still show it with `textContent`, never as HTML.
+- `Replay.of(run, leg)` flies a run again one step at a time, for watching with every gauge and effect. It is null
+  when the course or the model has changed since. The page's side is `src/app/proto/ghost-watch.ts`, and that of
+  racing is `ghost-race.ts`.

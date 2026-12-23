@@ -78,6 +78,7 @@ describe('ghosts', () => {
     // Upside down.
     Object.assign(pose, { up: [0, -1, 0], right: [-1, 0, 0] });
     expect(word('dodge', [100, 0, 0])).toBe('DODGE LEFT');
+    expect([word('glide'), word('bounce')]).toEqual(['GLIDE', 'BOUNCE']);
     expect([word('stall'), word('kick'), word('skim'), word('hit')]).toEqual([
       'STALL',
       'KICK',
