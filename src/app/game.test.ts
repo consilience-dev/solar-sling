@@ -92,9 +92,13 @@ describe('mode changes', () => {
     const game = headlessGame();
     game.startRun(CONFIG);
     expect([game.mode, game.isChoosingLane, game.isFlying]).toEqual(['transit', true, false]);
+    // The interface draws the arrival chart from this.
+    const { choosingLane } = game.deps.store;
+    expect(choosingLane!.value).toBe(true);
     game.chooseLane(7);
     expect(game.isChoosingLane).toBe(true);
     game.chooseLane(0);
+    expect(choosingLane!.value).toBe(false);
     expect([game.isChoosingLane, game.isFlying]).toEqual([false, true]);
     expect(game.transitState!.x).toBeLessThan(0);
   });

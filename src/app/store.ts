@@ -16,6 +16,7 @@ export function createStore(
     volumes: signal(volumes),
     paused: signal(false),
     toasts: signal([]),
+    choosingLane: signal(false),
     actions: {} as UiActions,
   };
 }

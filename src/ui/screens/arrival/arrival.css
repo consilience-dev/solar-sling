@@ -1,0 +1,231 @@
+/* The navigator's chart: one sheet of paper, taped over the window, with three stubs to tear off. */
+.arrival-sheet {
+  --ink-line: max(1.5px, calc(2 * var(--u)));
+  position: relative;
+  width: min(100%, calc(500 * var(--u)));
+  padding: calc(18 * var(--u)) var(--s-5) 0;
+  background: var(--paper);
+  color: var(--paper-ink);
+  box-shadow:
+    0 0 0 var(--ink-line) var(--paper-ink),
+    calc(7 * var(--u)) calc(9 * var(--u)) 0 rgba(8, 5, 32, 0.55);
+  transform: rotate(-0.6deg);
+  animation: arrival-land var(--t-med) ease-out;
+}
+@keyframes arrival-land {
+  from {
+    transform: translateY(calc(18 * var(--u))) rotate(1.2deg);
+  }
+}
+/* A strip of tape, torn off the roll at both ends. */
+.arrival-sheet::before {
+  content: "";
+  position: absolute;
+  top: calc(-10 * var(--u));
+  left: calc(50% - 46 * var(--u));
+  width: calc(92 * var(--u));
+  height: calc(20 * var(--u));
+  background: rgba(255, 207, 107, 0.94);
+  clip-path: polygon(
+    0 0,
+    3% 25%,
+    0 50%,
+    3% 75%,
+    0 100%,
+    100% 100%,
+    97% 75%,
+    100% 50%,
+    97% 25%,
+    100% 0
+  );
+}
+.arrival-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding-bottom: calc(6 * var(--u));
+  border-bottom: var(--ink-line) solid var(--paper-ink);
+}
+.arrival-head h2 {
+  font-family: var(--font-display);
+  font-size: var(--fs-28);
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.05;
+}
+.arrival-head small {
+  display: block;
+  color: var(--paper-ink-2);
+  font-size: var(--fs-12);
+  font-style: normal;
+  font-weight: 650;
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+.arrival-head p {
+  color: var(--paper-ink-2);
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: right;
+}
+
+/* The drawing */
+.arrival-chart {
+  position: relative;
+  width: min(100%, calc(360 * var(--u)));
+  margin: 0 auto;
+}
+.chart-drawing {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chart-drawing :is(.chart-ink, .chart-exit, .chart-orbit, .chart-rim, .chart-hole-ring) {
+  fill: none;
+}
+.chart-rim {
+  stroke: var(--paper-ink);
+  stroke-width: 2;
+  stroke-dasharray: 5 5;
+}
+.chart-orbit {
+  stroke: var(--paper-ink-2);
+  stroke-width: 0.9;
+  opacity: 0.6;
+}
+.chart-ink,
+.chart-exit {
+  stroke: var(--paper-ink);
+  stroke-width: 2;
+}
+.chart-exit {
+  stroke-width: 2.6;
+}
+.chart-body {
+  stroke: var(--paper-ink);
+  stroke-width: 2.2;
+}
+.chart-dot {
+  stroke: var(--paper-ink);
+  stroke-width: 1;
+}
+.chart-hole {
+  fill: var(--paper-ink);
+}
+.chart-hole-ring {
+  stroke: #e09a24;
+  stroke-width: 4;
+}
+.chart-ring,
+.chart-ring-ink {
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: butt;
+}
+.chart-ring-ink {
+  stroke: var(--paper-ink);
+  stroke-width: 6;
+}
+.chart-lane-line {
+  fill: none;
+  stroke: var(--paper-ink);
+  stroke-width: 1.8;
+  stroke-dasharray: 6 5;
+}
+.chart-lane-head {
+  fill: var(--paper-ink);
+}
+.chart-lane-ink {
+  fill: none;
+  stroke: var(--paper-ink);
+  stroke-width: 9;
+}
+.is-lit .chart-lane-line {
+  stroke: var(--c-accent);
+  stroke-width: 5;
+  stroke-dasharray: none;
+}
+.is-lit .chart-lane-head {
+  fill: var(--c-accent);
+  stroke: var(--paper-ink);
+  stroke-width: 2;
+}
+.chart-dome {
+  fill: #9be8d9;
+  stroke: var(--paper-ink);
+  stroke-width: 1.8;
+}
+.chart-hull {
+  fill: #e8485a;
+  stroke: var(--paper-ink);
+  stroke-width: 2;
+}
+.chart-shine {
+  fill: none;
+  stroke: #ff9a8f;
+  stroke-width: 2;
+}
+.arrival-name {
+  position: absolute;
+  font-size: var(--fs-12);
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+.arrival-name--end {
+  transform: translate(-100%, -50%);
+}
+.arrival-name--middle {
+  transform: translate(-50%, -50%);
+}
+.arrival-note {
+  min-height: 2.5em;
+  color: var(--paper-ink-2);
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* The stubs, perforated along the top and between each other. */
+.arrival-stubs {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  margin: var(--s-2) calc(-1 * var(--s-5)) 0;
+  border-top: var(--ink-line) dashed var(--paper-ink);
+}
+.arrival-stubs button {
+  min-height: max(38px, calc(52 * var(--u)));
+  padding: 0 var(--s-2);
+  border: 0;
+  background: none;
+  font-family: var(--font-display);
+  font-size: var(--fs-16);
+  font-style: italic;
+  font-weight: 800;
+  cursor: pointer;
+}
+.arrival-stubs button + button {
+  border-left: var(--ink-line) dashed var(--paper-ink);
+}
+.arrival-stubs .is-lit {
+  background: var(--c-accent);
+  box-shadow: inset 0 calc(-4 * var(--u)) 0 #d99a2b;
+}
+.arrival-stubs button:active {
+  translate: 0 calc(3 * var(--u));
+}
+/* On paper the focus ring is ink, inside the stub. */
+.ui-root[data-input="keys"] .arrival-stubs button:focus,
+.ui-root .arrival-stubs button:focus-visible {
+  outline-color: var(--paper-ink);
+  outline-offset: calc(-6 * var(--u));
+}
