@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
+import { noHands } from '../controls/input';
 import { clockFor, courseFor, FREE_FLIGHT, isPastEdge, keepFresh, ringWorth } from './adapter';
-import { noHands } from './input';
 
 describe('courses', () => {
   it('come as a gentle ring map, a full one, the belts, and then new ring maps', () => {

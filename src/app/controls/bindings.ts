@@ -10,27 +10,13 @@ export type KeyBindings = Record<KeyAction, string[]>;
 /** Buttons by their number in the browser's standard layout. */
 export type PadBindings = Record<PadAction, number[]>;
 
-/** `go` starts a flight from a card and means nothing during one. */
-export type Command = 'go' | 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute';
-
-/** Keys of the page itself. They stay where they are, so that there is always a way back. */
-export const COMMANDS: Readonly<Record<string, Command>> = {
-  KeyC: 'camera',
-  KeyG: 'engine',
-  KeyR: 'again',
-  Enter: 'again',
-  KeyN: 'next',
-  KeyP: 'frames',
-  KeyT: 'tune',
-  KeyM: 'mute',
-};
-
-/** The controller's own fixed buttons. */
-export const PAD_COMMANDS: Readonly<Record<number, Command>> = {
-  3: 'camera',
-  8: 'next',
-  9: 'again',
-};
+/** What a game does besides flying, under names of its own. These keys and buttons cannot be bound to the ship. */
+export interface Commands<C extends string = string> {
+  keys: Readonly<Record<string, C>>;
+  pad: Readonly<Record<number, C>>;
+  /** Buttons that give a command and fly the ship too, such as the one that starts a flight from a card. */
+  shared: Readonly<Record<number, C>>;
+}
 
 /**
  * Ctrl, Option, Command and the like are left out on purpose: with a letter they close the tab or switch
@@ -129,35 +115,37 @@ function clean<A extends string, C>(
 
 export const copyKeys = (keys: Readonly<KeyBindings>): KeyBindings => copy<KeyAction, string>(keys);
 
-export const canBind = (code: string): boolean =>
-  code !== '' && !(code in COMMANDS) && !UNUSABLE.test(code);
+export const canBind = (code: string, { keys }: Readonly<Commands>): boolean =>
+  code !== '' && !(code in keys) && !UNUSABLE.test(code);
 
-export const canBindPad = (button: number): boolean =>
-  Number.isInteger(button) && button >= 0 && !(button in PAD_COMMANDS);
+export const canBindPad = (button: number, { pad }: Readonly<Commands>): boolean =>
+  Number.isInteger(button) && button >= 0 && !(button in pad);
 
 export const bindKey = (
   keys: Readonly<KeyBindings>,
   action: KeyAction,
   slot: number,
   code: string,
-): KeyBindings => (canBind(code) ? rebind(keys, action, slot, code) : copyKeys(keys));
+  commands: Readonly<Commands>,
+): KeyBindings => (canBind(code, commands) ? rebind(keys, action, slot, code) : copyKeys(keys));
 
 export const bindPad = (
   pad: Readonly<PadBindings>,
   action: PadAction,
   slot: number,
   button: number,
+  commands: Readonly<Commands>,
 ): PadBindings =>
-  canBindPad(button) ? rebind(pad, action, slot, button) : copy<PadAction, number>(pad);
+  canBindPad(button, commands) ? rebind(pad, action, slot, button) : copy<PadAction, number>(pad);
 
-export const cleanKeys = (saved: unknown): KeyBindings =>
-  clean(saved, DEFAULT_KEYS, (c): c is string => typeof c === 'string' && canBind(c));
+export const cleanKeys = (saved: unknown, commands: Readonly<Commands>): KeyBindings =>
+  clean(saved, DEFAULT_KEYS, (c): c is string => typeof c === 'string' && canBind(c, commands));
 
-export const cleanPad = (saved: unknown): PadBindings =>
+export const cleanPad = (saved: unknown, commands: Readonly<Commands>): PadBindings =>
   clean<PadAction, number>(
     saved,
     PAD_PRESETS.bumpers,
-    (b): b is number => typeof b === 'number' && canBindPad(b),
+    (b): b is number => typeof b === 'number' && canBindPad(b, commands),
   );
 
 /** Which preset these buttons are, or null when the player has changed them. */

@@ -1,4 +1,4 @@
-import type { Engine } from './input';
+import type { Engine } from '../controls/input';
 
 /** What one flight of the prototype leaves behind, for the card at the end and for pasting into the thread. */
 export interface FlightReport {

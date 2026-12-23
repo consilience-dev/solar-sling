@@ -16,8 +16,9 @@ import {
   padName,
   padPreset,
   presetOf,
-} from './bindings';
-import type { Device, Engine, PadStatus } from './input';
+} from '../controls/bindings';
+import type { Device, Engine, PadStatus } from '../controls/input';
+import { COMMANDS } from './commands';
 import { type FlightReport, reportLine, timeText } from './results';
 import { type CameraMode, type Picture, type Settings, SLIDERS, type Turning } from './tune';
 
@@ -818,7 +819,8 @@ export class Hud {
   private waitForKey(action: KeyAction, slot: number): void {
     this.actions.listen({
       key: (code) => {
-        if (canBind(code)) this.change({ keys: bindKey(this.settings.keys, action, slot, code) });
+        if (canBind(code, COMMANDS))
+          this.change({ keys: bindKey(this.settings.keys, action, slot, code, COMMANDS) });
         else this.bindingNote = `${keyName(code)} cannot be used for flying.`;
         this.endBinding();
       },
@@ -828,8 +830,8 @@ export class Hud {
   private waitForButton(action: PadAction, slot: number): void {
     this.actions.listen({
       button: (button) => {
-        if (canBindPad(button)) {
-          this.change({ buttons: bindPad(this.settings.buttons, action, slot, button) });
+        if (canBindPad(button, COMMANDS)) {
+          this.change({ buttons: bindPad(this.settings.buttons, action, slot, button, COMMANDS) });
         } else this.bindingNote = `${padName(button, this.names())} cannot be used for flying.`;
         this.endBinding();
       },

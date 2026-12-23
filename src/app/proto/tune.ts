@@ -8,8 +8,9 @@ import {
   type PadBindings,
   type PadNames,
   padPreset,
-} from './bindings';
-import type { Device, Engine } from './input';
+} from '../controls/bindings';
+import type { Device, Engine } from '../controls/input';
+import { COMMANDS } from './commands';
 
 /**
  * RocketSim's CAR_TORQUE_SCALE, which turns its CAR_AIR_CONTROL_TORQUE and CAR_AIR_CONTROL_DAMPING into
@@ -310,8 +311,8 @@ export function cleanSettings(saved: unknown): Settings {
   if (typeof from.rumble === 'boolean') out.rumble = from.rumble;
   if (from.picture === 'high' || from.picture === 'medium') out.picture = from.picture;
   if (from.padNames === 'xbox' || from.padNames === 'playstation') out.padNames = from.padNames;
-  out.keys = cleanKeys(from.keys);
-  out.buttons = cleanPad(from.buttons);
+  out.keys = cleanKeys(from.keys, COMMANDS);
+  out.buttons = cleanPad(from.buttons, COMMANDS);
   return out;
 }
 

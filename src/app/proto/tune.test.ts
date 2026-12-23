@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
+import { bindKey, DEFAULT_KEYS, padPreset } from '../controls/bindings';
+import { noHands } from '../controls/input';
 import { toModel } from './adapter';
-import { bindKey, DEFAULT_KEYS, padPreset } from './bindings';
-import { noHands } from './input';
+import { COMMANDS } from './commands';
 import { applySettings, cleanSettings, DEFAULTS, sliderValues, turningFor } from './tune';
 
 describe('settings', () => {
@@ -34,7 +35,7 @@ describe('settings', () => {
   });
 
   it('keep a whole set of keys, and start over from a broken or doubled one', () => {
-    const keys = bindKey(DEFAULT_KEYS, 'thrust', 0, 'KeyK');
+    const keys = bindKey(DEFAULT_KEYS, 'thrust', 0, 'KeyK', COMMANDS);
     expect(cleanSettings({ keys, picture: 'medium' })).toMatchObject({ keys, picture: 'medium' });
     for (const broken of [{ up: ['KeyW'] }, { ...keys, dodge: ['KeyK', 'KeyJ'] }, 'KeyW', null]) {
       expect(cleanSettings({ keys: broken }).keys).toEqual(DEFAULT_KEYS);

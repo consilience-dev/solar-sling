@@ -2,6 +2,15 @@ import '@/ui/fonts';
 import './proto.css';
 import { momentum } from '@/sim';
 import {
+  aim,
+  Controls,
+  type Device,
+  type Engine,
+  type Held,
+  noHands,
+  nothingHeld,
+} from '../controls/input';
+import {
   clockFor,
   courseFor,
   type Flight,
@@ -16,8 +25,8 @@ import {
   toModel,
 } from './adapter';
 import { Coach } from './coach';
+import { COMMANDS, type Command, SHAKES } from './commands';
 import { Hud } from './hud';
-import { aim, Controls, type Device, type Engine, type Held, noHands, nothingHeld } from './input';
 import { RingLock } from './lock';
 import { openRealView } from './real-view';
 import type { FlightReport } from './results';
@@ -106,7 +115,7 @@ function copyState(into: Flight, from: Readonly<Flight>): void {
 }
 
 class Page {
-  private readonly controls: Controls;
+  private readonly controls: Controls<Command>;
   private readonly hud: Hud;
   /** A course is being built: nothing flies until its picture is there. */
   private loading = false;
@@ -154,7 +163,7 @@ class Page {
     private settings: Settings,
   ) {
     if (!this.bothEngines) this.settings.engine = 'rocket';
-    this.controls = new Controls();
+    this.controls = new Controls(COMMANDS);
     this.hud = new Hud(
       hudRoot,
       this.settings,
@@ -320,7 +329,8 @@ class Page {
       this.events.push(event);
       const { type } = event;
       if (this.settings.rumble && this.device === 'pad') {
-        if (type === 'hit' || type === 'boost' || type === 'gate') this.controls.shake(type);
+        const shake = SHAKES[type];
+        if (shake) this.controls.shake(shake);
       }
     }
     this.ticks += 1;

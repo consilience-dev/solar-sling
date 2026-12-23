@@ -1,6 +1,6 @@
 /** Reads one controller out of those that the browser shows. Knows nothing of the page, so it runs in tests. */
 
-import { PAD_COMMANDS, type PadBindings, type PadNames, padCode } from './bindings';
+import { type Commands, type PadBindings, type PadNames, padCode } from './bindings';
 import type { Held } from './input';
 
 const TUNING = {
@@ -8,8 +8,6 @@ const TUNING = {
   trigger: 0.3,
   /** Stick travel that says the player has taken up the controller: more than a worn stick drifts. */
   takeUp: 0.5,
-  /** Buttons that start a flight from a card: A and Menu. */
-  go: [0, 9],
 };
 
 /** How a stick is read. Players of Rocket League expect to set both. */
@@ -98,6 +96,8 @@ export class PadReader {
   /** The controller was used since the last read. */
   active = false;
 
+  constructor(private readonly commands: Readonly<Commands>) {}
+
   /** Adds the controller to `out` and returns the buttons that have just gone down. */
   read(
     pads: ReadonlyArray<PadLike | null>,
@@ -153,8 +153,9 @@ export class PadReader {
 
   /** Thrust may be held on into a flight; the button that started it may not dodge at once. */
   spendCommands(): void {
+    const { pad, shared } = this.commands;
     for (const b of this.down) {
-      if (TUNING.go.includes(b) || b in PAD_COMMANDS) this.spent.add(b);
+      if (b in shared || b in pad) this.spent.add(b);
     }
   }
 

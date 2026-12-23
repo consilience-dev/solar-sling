@@ -3,6 +3,8 @@ import { type PadPreset, padPreset } from './bindings';
 import { aim, noHands, nothingHeld, type Pointing } from './input';
 import { namesFor, type PadLike, PadReader, padTitle, stick } from './pad';
 
+const commands = { keys: {}, pad: { 3: 'camera', 8: 'next', 9: 'again' }, shared: { 0: 'go' } };
+
 const feel = { deadzone: 0.15, sensitivity: 1 };
 
 interface Shape {
@@ -29,7 +31,7 @@ const pad = ({ axes = [0, 0], down = [], trigger = 0, index = 0, mapping = 'stan
 
 /** What a controller that was seen before gives. */
 function held(shape: Shape, preset: PadPreset = 'bumpers') {
-  const reader = new PadReader();
+  const reader = new PadReader(commands);
   const bound = padPreset(preset);
   reader.read([pad({})], feel, bound, nothingHeld());
   const out = nothingHeld();
@@ -91,7 +93,7 @@ describe('controller', () => {
   };
 
   it('only wakes with its first press, and reports each later press once', () => {
-    const reader = new PadReader();
+    const reader = new PadReader(commands);
     expect(read(reader, pad({ down: [0] }))).toMatchObject({ fresh: [], out: { dodge: false } });
     expect(reader).toMatchObject({ name: 'Pad 0', active: true });
     read(reader, pad({}));
@@ -102,7 +104,7 @@ describe('controller', () => {
   });
 
   it('does not dodge with the A that starts a flight, but keeps thrust that is held into it', () => {
-    const reader = new PadReader();
+    const reader = new PadReader(commands);
     read(reader, pad({}));
     read(reader, pad({ down: [0, 1] }));
     reader.spendCommands();
@@ -112,7 +114,7 @@ describe('controller', () => {
   });
 
   it('is not taken up by a worn stick', () => {
-    const reader = new PadReader();
+    const reader = new PadReader(commands);
     read(reader, pad({}));
     read(reader, pad({ axes: [0.2, 0.1] }));
     expect(reader.active).toBe(false);
@@ -121,7 +123,7 @@ describe('controller', () => {
   });
 
   it('looks around with the right stick, whose keenness is not that of the steering', () => {
-    const reader = new PadReader();
+    const reader = new PadReader(commands);
     const keen = { deadzone: 0.15, sensitivity: 2 };
     const out = nothingHeld();
     reader.read([pad({ axes: [0, 0, 0.575, -1] })], keen, bound, out);
@@ -133,7 +135,7 @@ describe('controller', () => {
   });
 
   it('changes to another controller when that one is pressed, and lets go when it is pulled out', () => {
-    const reader = new PadReader();
+    const reader = new PadReader(commands);
     read(reader, pad({}), pad({ index: 1 }));
     expect(reader.name).toBe('Pad 0');
     read(reader, pad({}), pad({ index: 1, down: [1] }));
@@ -145,7 +147,7 @@ describe('controller', () => {
   });
 
   it('takes one with an unknown layout only once it is pressed', () => {
-    const reader = new PadReader();
+    const reader = new PadReader(commands);
     read(reader, pad({ mapping: '' }));
     expect(reader.name).toBe('');
     read(reader, pad({ mapping: '', down: [3] }));

@@ -1,6 +1,6 @@
 import { makeCourse, makeRingMap } from '@/gen/momentum';
 import { momentum } from '@/sim';
-import type { Hands } from './input';
+import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
 
 /**
