@@ -59,6 +59,7 @@ describe('flight display', () => {
     expect(ui.text('.hud-release.is-gain .ui-sr')).toBe('+0.082');
     await set({ dwPreview: -0.14 });
     expect(ui.text('.hud-release.is-loss .ui-sr')).toBe('\u22120.140');
+    expect(ui.text('.hud-release small')).toBe('if you release');
     await set({ tethered: false, dwPreview: null });
     expect(ui.root.querySelector('.hud-release')).toBeNull();
     expect(ui.root.querySelector('.hud-arc--tether')).toBeNull();

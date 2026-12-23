@@ -34,11 +34,20 @@ let nextId = 1;
 const pickups = new WeakMap<Toast, { kind: ResourceKind; amount: number }>();
 export const pickupKind = (toast: Toast): ResourceKind | undefined => pickups.get(toast)?.kind;
 
-/** Queues a message. A warning that is already waiting or showing is not repeated. */
+/**
+ * Queues a message. A warning that is already waiting or showing is not repeated, but takes on the
+ * latest detail.
+ */
 export function pushToast(store: UiStore, toast: Omit<Toast, 'id'>): void {
   const queue = store.toasts.peek();
-  if (toast.kind === 'warning' && queue.some((t) => t.kind === 'warning' && t.text === toast.text))
+  const same =
+    toast.kind === 'warning' && queue.find((t) => t.kind === 'warning' && t.text === toast.text);
+  if (same) {
+    if (same.detail !== toast.detail) {
+      store.toasts.value = queue.map((t) => (t === same ? { ...toast, id: same.id } : t));
+    }
     return;
+  }
   store.toasts.value = [...queue, { ...toast, id: nextId++ }];
 }
 
@@ -58,6 +67,13 @@ export function pushPickup(store: UiStore, kind: ResourceKind, amount: number): 
   store.toasts.value = existing
     ? queue.map((t) => (t === existing ? toast : t))
     : [...queue, toast];
+}
+
+/** The messages to draw: warnings always get a place, the rest fill what is left, oldest first. */
+export function visibleToasts(queue: readonly Toast[], limit: number): Toast[] {
+  const chosen = new Set(queue.filter((t) => t.kind === 'warning').slice(0, limit));
+  for (const t of queue) if (chosen.size < limit) chosen.add(t);
+  return queue.filter((t) => chosen.has(t));
 }
 
 export function dismissToast(store: UiStore, id: number): void {

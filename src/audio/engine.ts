@@ -1,10 +1,10 @@
 /** The whole sound of the game on one BaseAudioContext, live or offline. */
 import type { GameEvent } from '@/contracts/events';
 import type { RegionId } from '@/contracts/galaxy';
-import type { AudioParams, GameMode } from '@/contracts/view';
+import type { GameMode } from '@/contracts/view';
 import { clamp } from '@/core/dmath';
 import type { SongKey } from './compose';
-import { Layers } from './layers';
+import { type FlightParams, Layers } from './layers';
 import { Music } from './music';
 import { Sfx, type UiSound } from './sfx';
 import { Bus, FLAT_Q, Synth } from './synth';
@@ -118,6 +118,9 @@ export class AudioEngine {
   playUi(name: UiSound): void {
     this.sfx.ui(name, this.ctx.currentTime);
   }
+  get humLevel(): number {
+    return this.layers.humLevel;
+  }
   /** The song playing now, for tests and the diagnostics overlay. */
   get song(): SongKey | null {
     return this.music.playing;
@@ -138,7 +141,7 @@ export class AudioEngine {
     }
   }
 
-  setParams(p: AudioParams): void {
+  setParams(p: FlightParams): void {
     const now = this.ctx.currentTime;
     const flying = FLYING.has(this.mode);
     this.layers.set(p, now, flying);

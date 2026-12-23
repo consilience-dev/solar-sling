@@ -50,6 +50,43 @@ describe('toasts', () => {
     expect(shown()).toEqual([]);
   });
 
+  it('shows a warning at once during a stream of pickups', async () => {
+    const collect = () => {
+      for (const kind of ['fuel', 'snacks', 'scrap'] as const) pushPickup(ui.store, kind, 1);
+    };
+    await act(collect);
+    await act(() => pushEvents(ui.store, [{ type: 'heatWarning', level: 1 }]));
+    expect(shown()).toHaveLength(3);
+    expect(shown()).toContain('Too hot');
+  });
+
+  it('lets a growing pickup count go after five seconds', async () => {
+    await act(() => pushPickup(ui.store, 'scrap', 1));
+    const first = ui.store.toasts.value[0]?.id;
+    for (let i = 0; i < 6; i++) {
+      await wait(800);
+      await act(() => pushPickup(ui.store, 'scrap', 1));
+    }
+    expect(ui.store.toasts.value[0]?.id).toBe(first);
+    await wait(200);
+    expect(shown()).toEqual([]);
+  });
+
+  it('updates a repeated warning when its detail changes, and restarts its time', async () => {
+    const hit = (hull: number): GameEvent => ({
+      type: 'damage',
+      amount: 1,
+      cause: 'asteroid',
+      hull,
+    });
+    await act(() => pushEvents(ui.store, [hit(2)]));
+    await wait(2000);
+    await act(() => pushEvents(ui.store, [hit(1)]));
+    expect(ui.store.toasts.value.map((t) => t.detail)).toEqual(['Hull 1']);
+    await wait(2000);
+    expect(shown()).toEqual(['Hit an asteroid']);
+  });
+
   it('holds messages while paused', async () => {
     await act(() => info('a'));
     await act(() => {

@@ -191,12 +191,40 @@ describe('shaping', () => {
     }
   });
 
-  it('hum rises with angular speed and sweetness peaks at the best release', () => {
+  it('sweetness rises all the way to the best release on a first turn, then falls', () => {
+    for (const best of [0.1, 0.25, 0.5]) {
+      const at = (deg: number) =>
+        sweetness(best * (0.5 - 0.5 * Math.cos((deg * Math.PI) / 180)), best);
+      for (let deg = 10; deg <= 180; deg += 10) {
+        expect(at(deg), `${best} at ${deg}`).toBeGreaterThan(at(deg - 10));
+        expect(at(180 + deg), `${best} at ${180 + deg}`).toBeLessThan(at(170 + deg));
+      }
+      expect(at(180)).toBe(1);
+      expect(at(90)).toBeLessThan(0.1);
+    }
+  });
+
+  it('the hum itself is loudest at the best release, for small and big slings', () => {
+    for (const best of [0.1, 0.25, 0.5]) {
+      const { ctx, engine } = setup();
+      engine.setMode('transit');
+      const levels: number[] = [];
+      for (let deg = 0; deg <= 360; deg += 10) {
+        ctx.currentTime += 0.02;
+        const dwPreview = best * (0.5 - 0.5 * Math.cos((deg * Math.PI) / 180));
+        engine.setParams(params({ w: 0.3, tetherOmega: 2, dwPreview, dwBest: best }));
+        levels.push(engine.humLevel);
+      }
+      expect(levels.indexOf(Math.max(...levels)), `peak ${best}`).toBe(18);
+      expect(levels[9]!).toBeLessThan(levels[18]! * 0.75);
+    }
+  });
+
+  it('hum rises with angular speed, and a circle with nothing to gain never blooms', () => {
     expect(humHz(6) / humHz(1)).toBeGreaterThan(2);
     expect(humHz(-3)).toBe(humHz(3));
-    expect(sweetness(0.4, 0.4)).toBe(1);
-    expect(sweetness(0.3, 0.4)).toBeLessThan(0.6);
     expect(sweetness(-0.2, 0.4)).toBe(0);
+    expect(sweetness(0, 0)).toBe(0);
   });
 });
 
