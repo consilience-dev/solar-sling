@@ -133,6 +133,7 @@ export const PERK_GAINS: Record<string, string> = {
   winchMotor: 'Reel in 40% faster',
   flywheel: 'Wind-up +30%, swings 15% shorter',
   afterburner: 'Swing boosts pull the line in 25%',
+  chainLightning: '1 boost for every 3 quick catches',
   ricochetPlating: '1 free bounce per system',
   solarSail: 'Flares give +0.08 speed, not damage',
   gravitySurfer: 'Up to +0.04 speed per close pass',

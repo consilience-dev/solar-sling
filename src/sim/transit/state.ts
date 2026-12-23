@@ -47,6 +47,10 @@ export interface SimState extends TransitState {
   _pullTimer: number;
   _surfBody: number;
   _surfDepth: number;
+  /** Chain Lightning: catches in a row, and until when and from which body the next one counts. */
+  _links: number;
+  _linkUntil: number;
+  _linkBody: number;
   /** Longest pickup chain so far. */
   _bestCombo: number;
   /** sinh of the rapidity floor and cap. */
@@ -141,6 +145,9 @@ function blank(spec: SystemSpec, stats: ShipStats, balance: BalanceConfig): SimS
     _pullTimer: 0,
     _surfBody: -1,
     _surfDepth: 0,
+    _links: 0,
+    _linkUntil: 0,
+    _linkBody: -1,
     _bestCombo: 0,
     _pMin: 0,
     _pMax: 0,
@@ -259,6 +266,9 @@ export function copyInto(target: TransitState, source: TransitState): void {
   dst._pullTimer = src._pullTimer;
   dst._surfBody = src._surfBody;
   dst._surfDepth = src._surfDepth;
+  dst._links = src._links;
+  dst._linkUntil = src._linkUntil;
+  dst._linkBody = src._linkBody;
   dst._bestCombo = src._bestCombo;
   dst._pMin = src._pMin;
   dst._pMax = src._pMax;
@@ -337,6 +347,9 @@ export function hash(state: TransitState): number {
   h = mixAll(h, s._scoopTicks);
   h = mixAll(h, s._scoopGain);
   // Only ships with perks have mods, so replays without them keep their hash.
-  if (s.stats.mods) h = mixAll(h, [s._ricochets, s._pullTimer, s._surfBody, s._surfDepth]);
+  if (s.stats.mods) {
+    h = mixAll(h, [s._ricochets, s._pullTimer, s._surfBody, s._surfDepth]);
+    h = mixAll(h, [s._links, s._linkUntil, s._linkBody]);
+  }
   return h >>> 0;
 }

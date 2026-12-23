@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type BodySpec, DT, type HazardSpec, SHIP_RADIUS_SU, ShipMode } from '@/contracts';
 import type { Mods } from '../mods';
 import { TRANSIT_FIXTURES } from './fixtures';
+import { releasePreview } from './motion';
 import { predict } from './predict';
 import { hash } from './state';
 import { arena, BALANCE, COAST, fly, HOLD, LOCKED, launch, masher, only, place } from './test-kit';
@@ -43,6 +44,18 @@ describe('Whipcrack', () => {
     expect(release).toMatchObject({ w: s.w, dw: s.w - s.tWIn });
     expect(s.dwEarned).toBeCloseTo(1.25 * windUp, 9);
     expect(swing().s.w).toBeCloseTo(held, 9);
+  });
+
+  it('is part of what releasePreview promises, without touching the state', () => {
+    const s = place(ring({ whip: 0.25 }), 35, 0, 0, 1);
+    fly(s, 60, HOLD);
+    const before = hash(s);
+    const seen = { w: 0, dw: 0, bearing: 0, wBest: 0, bearingBest: 0 };
+    expect(releasePreview(s, seen)).toBe(true);
+    expect(hash(s)).toBe(before);
+    fly(s, 1);
+    expect(seen.w).toBeCloseTo(s.w, 12);
+    expect(seen.dw).toBeCloseTo(s.w - s.tWIn, 12);
   });
 
   it('gives nothing when the line overheats', () => {
@@ -176,6 +189,16 @@ describe('Solar Sail', () => {
     expect(s.heat).toBeGreaterThan(0.02);
   });
 
+  it('shows the speed it gives on a tether in the same tick', () => {
+    const hot = arena({ ...withRing, heat: { radius: 60, rate: 0.01 } });
+    const s = place(launch(hot, 1, { ...LOCKED, mods: { sail: 1 } }), 30, 0, 0, 1);
+    fly(s, 60, HOLD);
+    const held = s.w;
+    expect(held).toBeGreaterThan(1.01);
+    const [release] = only(fly(s, 1), 'tetherRelease');
+    expect(release!.event.w).toBeCloseTo(held, 12);
+  });
+
   it('is what the path preview shows', () => {
     const spec = arena({}, { fields: [wind] });
     const s = place(launch(spec, 1, { mods: { sail: 1 } }), 30, -80, 0.2, 1);
@@ -218,5 +241,63 @@ describe('Gravity Surfer', () => {
     expect(only(log, 'tetherRelease')).toHaveLength(1);
     expect(Math.hypot(s.x, s.y)).toBeGreaterThan(ANCHOR.ringRadius + SHIP_RADIUS_SU);
     expect(s.w).toBeCloseTo(1, 9);
+  });
+});
+
+describe('Chain Lightning', () => {
+  const far: BodySpec = { ...arena(withRing).bodies[0]!, name: 'Far' };
+  /** Two bodies on the same spot are two rings that a test can hop between. */
+  const spec = arena(withRing, {}, [far]);
+  const chain = { chain: 1 };
+
+  /** Grabs, lets go for `gap` seconds and grabs the other body, `hops` times. */
+  function hop(mods: Mods | undefined, hops: number, gap: number, sameBody = false) {
+    const s = place(launch(spec, 1, { ...LOCKED, mods }), 30, 0, 0, 1);
+    s.res.boost = 0;
+    s.combo = 2;
+    s.comboTimer = 1;
+    fly(s, 10, HOLD);
+    for (let i = 0; i < hops; i++) {
+      const held = s.tBody;
+      fly(s, 1);
+      fly(s, Math.round(gap / DT) - 2);
+      place(s, 30, 0, 0, 1);
+      // Points the anchor search at the wanted body by using up the other one.
+      s.sweepBody = sameBody ? 1 - held : held;
+      s.tSweep = s.stats.maxTetherAngle;
+      fly(s, 2, HOLD);
+      expect(s.mode).toBe(ShipMode.Tethered);
+      expect(s.tBody === held).toBe(sameBody);
+      s.tSweep = 0;
+    }
+    return s;
+  }
+
+  it('gives a boost charge for the third quick catch, and only then', () => {
+    expect(hop(chain, 2, 1).res.boost).toBe(0);
+    expect(hop(chain, 3, 1).res.boost).toBe(1);
+    expect(hop(chain, 5, 1).res.boost).toBe(1);
+    expect(hop(undefined, 3, 1).res.boost).toBe(0);
+  });
+
+  it('starts over after a slow catch, and the same body is no link', () => {
+    expect(hop(chain, 3, 1.7).res.boost).toBe(0);
+    expect(hop(chain, 3, 1, true).res.boost).toBe(0);
+  });
+
+  it('keeps the combo alive from ring to ring', () => {
+    const kept = hop(chain, 1, 1.4);
+    expect(kept.combo).toBe(2);
+    expect(kept.comboTimer).toBeCloseTo(BALANCE.transit.comboWindow, 1);
+    expect(hop(undefined, 1, 1.4).combo).toBe(0);
+  });
+
+  it('is not started by an overheated line', () => {
+    const s = place(launch(spec, 1, { ...LOCKED, mods: chain, maxTetherAngle: 0.5 }), 30, 0, 0, 1);
+    s.combo = 2;
+    s.comboTimer = 0.9;
+    while (s.tethers === 0 || s.mode === ShipMode.Tethered) fly(s, 1, HOLD);
+    expect(s.comboTimer).toBeLessThan(0.9);
+    expect(s._linkUntil).toBe(0);
   });
 });

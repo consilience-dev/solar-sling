@@ -4,7 +4,7 @@ import { C_SU, DT, ShipMode } from '@/contracts';
 import { asinh, atan2, atanh, clamp, cos, hypot, log, sin, sinh, TAU, tanh } from '@/core/dmath';
 import { addVel, betaOfP, pOfBeta, subVel } from '@/core/lorentz';
 import { BODY_STRIDE, PULSE, VX, VY, X, Y } from './bodies';
-import { pullLine, startPull, whipGain } from './mods';
+import { chainCatch, chainRelease, pullLine, startPull, whipGain } from './mods';
 import type { SimState } from './state';
 import { type ReelStats, reelTuning, windKeep } from './v7';
 
@@ -216,6 +216,7 @@ export function engage(s: SimState, body: number): void {
   s.tBody = body;
   s.mode = ShipMode.Tethered;
   s.tethers += 1;
+  chainCatch(s);
   s.anchorArmed = false;
   refreshRelease(s);
   s.events.push({ type: 'tetherEngage', body, radius: d, wRel: s.tWRel });
@@ -352,6 +353,7 @@ export function release(s: SimState, forced: boolean, overheated = false): void 
   countEarned(s, s.tBody, Math.max(0, exit.w + whip - s.tWIn) + keep * s._windCut);
   s.cooldown = s.balance.transit.tetherCooldown;
   s.sweepBody = s.tBody;
+  chainRelease(s, forced);
   s.mode = ShipMode.Free;
   if (quality === 'perfect') s.perfects += 1;
   s.events.push({
@@ -368,8 +370,12 @@ export function release(s: SimState, forced: boolean, overheated = false): void 
 export function releasePreview(state: TransitState, out: ReleasePreview): boolean {
   const s = state as SimState;
   if (s.mode !== ShipMode.Tethered) return false;
-  out.w = s.w;
-  out.dw = s.w - s.tWIn;
+  const bonus = whipGain(s);
+  // Changes nothing in the state: it only works out the quality again.
+  if (bonus > 0) refreshRelease(s);
+  const whip = bonus > 0 && exit.quality === 'perfect' ? bonus : 0;
+  out.w = Math.min(s.balance.run.maxW, s.w + whip);
+  out.dw = out.w - s.tWIn;
   out.bearing = s.bearing;
   out.wBest = bestRelease(s, s.tWRel);
   // Around a body at rest every direction is as good as the current one.

@@ -48,6 +48,7 @@ const PERK_EFFECTS: Record<string, Partial<ShipNumbers>> = {
 const PERK_MODS: Record<string, Mods> = {
   whipcrack: { whip: 0.25 },
   afterburner: { after: 0.25 },
+  chainLightning: { chain: 1 },
   ricochetPlating: { ricochet: 1 },
   solarSail: { sail: 1 },
   gravitySurfer: { surf: 0.04 },
