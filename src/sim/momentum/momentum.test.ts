@@ -934,7 +934,27 @@ describe('danger and fairness', () => {
     ];
     const s = createFlight(makeLeg(7), 0.8, { ...FLIGHT_TUNING });
     for (const [seconds, hands] of run) hold(s, hands, seconds);
-    const end = [s.x, s.y, s.z, s.vx, s.vy, s.vz, s.w, s.fuel, s.dodgeReady, s.dodges, s.stalls, s.hits];
-    expect({ version: RULES_VERSION, end }).toEqual({ version: 1, end: [] });
+    const end = [
+      s.x,
+      s.y,
+      s.z,
+      s.vx,
+      s.vy,
+      s.vz,
+      s.w,
+      s.fuel,
+      s.dodgeReady,
+      s.dodges,
+      s.stalls,
+      s.hits,
+    ];
+    expect({ version: RULES_VERSION, end }).toEqual({
+      version: 1,
+      end: [
+        -65.17114824135679, 557.6857394263787, 6665.560033087603, 71.16660273137897,
+        -52.02940529873999, -98.11660829865546, 0.8, 4.0000000000011795, 0.5058046859903179, 1, 1,
+        0,
+      ],
+    });
   });
 });

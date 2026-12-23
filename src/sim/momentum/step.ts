@@ -83,7 +83,7 @@ export const FLIGHT_TUNING: Readonly<FlightTuning> = {
  */
 export const STEADY_FLIGHT: Readonly<
   Pick<FlightTuning, 'slipAssist' | 'slipForce' | 'topSpeed' | 'fuelBurn'>
-> = { slipAssist: true, slipForce: 120, topSpeed: 160, fuelBurn: 3 };
+> = { slipAssist: true, slipForce: 120, topSpeed: 160, fuelBurn: 2 };
 
 const TUNING = {
   hull: 4,
