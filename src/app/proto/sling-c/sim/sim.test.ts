@@ -564,11 +564,11 @@ describe('getting hit', () => {
     expect(only(play(s, IDLE, 20), 'over')).toHaveLength(1);
     expect(s.outcome).toBe('destroyed');
     const again = leaveSystem(s);
-    expect(again).toMatchObject({ system: 1, w: 0.9, hull: 2, wrecks: 1, stars: [] });
-    const strong = enterSystem(wall(false), { ...newRun(), system: 1, hull: 3 });
+    expect(again).toMatchObject({ system: 1, w: 0.9, hull: 3, wrecks: 1, stars: [] });
+    const strong = enterSystem(wall(false), { ...newRun(), system: 1, hull: 4 });
     strong.res.hull = 1;
     play(strong, IDLE, 20);
-    expect(leaveSystem(strong)).toMatchObject({ hull: 3, wrecks: 1 });
+    expect(leaveSystem(strong)).toMatchObject({ hull: 4, wrecks: 1 });
     expect(again.seconds).toBeCloseTo(s.tick * DT, 9);
   });
 });

@@ -123,7 +123,7 @@ export const TUNING = {
     skip: 0.3,
   },
   /** After a wreck the system starts again with at least `retry` pips, or a ship that came in weak would loop. */
-  hull: { max: 4, retry: 2 },
+  hull: { max: 4, retry: 3 },
   /** Fuel for steering. Drops give what the system says. */
   fuel: { max: 100 },
   hit: {
