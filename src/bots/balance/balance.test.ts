@@ -67,12 +67,18 @@ describe('playRun', () => {
     expect(trace.status).toBe('won');
     expect(trace.stages.map((s) => s.layer)).toEqual([0, 1, 2, 3]);
     expect(trace.stages.map((s) => s.cruise !== null)).toEqual([true, true, true, false]);
-    expect(trace.stages[0]!.wOut).toBeGreaterThan(B.run.startW);
+  });
+
+  it('carries the speed won in one system into the next', () => {
+    // The flawless player, because a noisy one can fumble the only swing of a seed and leave slower.
+    const { stages } = playRun(config, PROFILES.ace, content, B);
+    expect(stages[0]!.wOut).toBeGreaterThan(B.run.startW);
+    expect(stages[1]!.wIn).toBe(stages[0]!.wOut);
   });
 
   it('ends a run that starves, repeats exactly, and differs for another profile', () => {
     const hungry = structuredClone(B);
-    hungry.run.start.snacks = 0.4;
+    hungry.run.start.snacks = 0.1;
     // Hunger is off by default, so this test turns it on, and starts slowly to make the flight long.
     hungry.run.startW = 0.3;
     hungry.difficulty.appetizer.starve = 'death';
