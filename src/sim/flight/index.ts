@@ -1,4 +1,4 @@
-export { addCharges, addFuel, giveDodge, pushShip, shoveShip, throwShip } from './doors';
+export { addCharges, addFuel, giveDodge, pushShip, setGas, shoveShip, throwShip } from './doors';
 export { type Ground, pressField } from './field';
 export {
   createShip,

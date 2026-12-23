@@ -25,15 +25,16 @@ parts work together:
   if `gateReset` is on. For gates and skims only: `dodgeDistance: 0, gateReset: true`. `skimBoosts` pays a
   belly skim that finds the charge still there with boosts.
 - `thrust` is how far the trigger is squeezed, 0 to 1, or `true` for all of it. On an empty tank (`isDry`) the engine
-  gives `reserveThrust` of its thrust for nothing, which adds no speed above `entrySpeed`.
+  gives `reserveThrust` of its thrust for nothing. Neither that nor a dodge then adds speed above `entrySpeed`.
 - `brake` pushes against the velocity until the ship is at rest, and thrust does nothing meanwhile.
   `slipAssist` makes thrust also push against the slide across the nose, for fuel. A coasting ship never slows.
 - `leg.mist` is gas that is part of a course: it pulls every ship toward rest (`drag`, at most `pull`) and feeds it
   `fuel`. It fills the course, or a `tube` round a line, with `holes`. `s.mist` says how thick it is round the ship,
   and `thicknessAt(mist, point)` anywhere. `MIST` holds the measured values: 100 of 100 first-timers arrive in it.
 - Gas may move: with a `flow` along the line of its tube, or round the middle of a `disc`. The ship is pulled toward moving with it.
-  `leg.pulls` are heavy things. A rock with a `shove` is solid for good and throws the ship off. The stall and
-  the dodge measure against the course, not the gas, and the course goes on pushing during a stall. Only
+  `leg.pulls` are heavy things. A rock with a `shove` is solid for good and throws the ship off. The stall
+  is drag on the gas the ship is in (`s.gas`): it takes away speed through that gas, so in a river it ends at the
+  river's speed. The dodge measures against the course. The course goes on pushing during a stall. Only
   `ceiling` limits what it does, not `topSpeed`.
 - `leg.surfaces` are hulls, flat or bent, large enough to land on. The ship's field (`sim/flight/field.ts`) meets one
   under its belly: a soft landing glides (`s.gliding`), a faster one bounces, a hard one hits. It never pulls and adds

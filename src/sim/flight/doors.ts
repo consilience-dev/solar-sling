@@ -14,6 +14,13 @@ export function pushShip(s: Ship, change: (v: Dir) => void): void {
   [s.vx, s.vy, s.vz] = v;
 }
 
+/** Says how the gas moves that the ship is in. */
+export function setGas(s: Ship, [x, y, z]: Readonly<Dir>): void {
+  s.gas[0] = x;
+  s.gas[1] = y;
+  s.gas[2] = z;
+}
+
 /** A blow, all at once. */
 export function shoveShip(s: Ship, [x, y, z]: Readonly<Dir>): void {
   s.vx += x;

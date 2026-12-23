@@ -35,6 +35,7 @@ export function predictPath(s: Readonly<Visitor>, seconds: number): PathPoint[] 
     right: [...s.right],
     push: [...s.push],
     hangV: [...s.hangV],
+    gas: [...s.gas],
     wispTaken: s.wispTaken.slice(),
     orbTaken: s.orbTaken.slice(),
     gateTaken: s.gateTaken.slice(),
