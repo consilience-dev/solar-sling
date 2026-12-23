@@ -37,7 +37,7 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
         game.setQuality(defaultQuality(next));
         resize();
       },
-      setCamera: (mode) => view.setCamera(mode),
+      setCamera: (mode) => view.setCamera(mode === 'ship' ? 'free' : 'ring'),
       cameraRight: () => view.cameraAxes().right,
       cameraUp: () => view.cameraAxes().up,
       rockAhead: () => view.rockAhead(),
