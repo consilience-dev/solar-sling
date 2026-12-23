@@ -23,6 +23,8 @@ export type Move =
   | 'dodge'
   | 'stall'
   | 'skim'
+  | 'glide'
+  | 'bounce'
   | 'mistIn'
   | 'mistOut'
   | 'ring'
@@ -146,7 +148,7 @@ export class FlightRecorder {
     return { x, y, z, vx, vy, vz, nose, up, thrusting, stalled: stall > 0, freeCam };
   }
 
-  private note({ type, index = 0, x = 0, y = 0, z = 0, chain }: FlightEvent): void {
+  private note({ type, index = 0, surface, x = 0, y = 0, z = 0, chain }: FlightEvent): void {
     const say = (move: Move, which = 0, way: Vec = [0, 0, 0]): void =>
       this.recorder.event(move, which, way);
     if (type === 'boost') say('kick', 0, [x, y, z]);
@@ -154,7 +156,8 @@ export class FlightRecorder {
     else if (type === 'stall') say('stall');
     else if (type === 'gate') say('ring', index);
     else if (type === 'skim' || type === 'mistIn' || type === 'mistOut') say(type, index);
-    else if (type === 'hit') say('hit', index);
+    else if (type === 'glide' || type === 'bounce') say(type, surface);
+    else if (type === 'hit') say('hit', surface ?? index);
     else if (type === 'chainGrow') say('chain', chain);
     else if (type === 'chainBreak') say('chainLost', chain);
     else if (type === 'arrive') say('arrive');
@@ -383,10 +386,17 @@ const PROBE_LEG: FlightLeg = {
   bounds: { x: [-300, 300], y: [-300, 300], z: [-100, 4100] },
 };
 
+/** A hull so close under the entry line that the field meets it at once: a glide until the nose comes up. */
+const PROBE_HULL: FlightLeg = {
+  ...PROBE_LEG,
+  rocks: [],
+  surfaces: [{ x: 0, y: -25, z: 0, normal: [0, 1, 0], along: [0, 0, 1], length: 9000, width: 900 }],
+};
+
 let model: number | undefined;
 
 /**
- * A stamp of the flight model itself, taken by flying a short fixed flight and hashing where it goes, together
+ * A stamp of the flight model itself, taken by flying two short fixed flights and hashing where they go, together
  * with the model's own tuning. So nobody has to remember to raise a number when the model changes.
  */
 export function modelStamp(): number {
@@ -396,9 +406,15 @@ export function modelStamp(): number {
 
 /** `modelStamp` for a model with this tuning. */
 export function probe(tuning: Readonly<FlightTuning>): number {
-  const flight = createFlight(PROBE_LEG, PROBE.entryW, { ...tuning });
+  const settings = hashString(listed(settingsOf(tuning, PROBE.entryW)));
+  return hashString([settings, ...sample(PROBE_LEG, tuning), ...sample(PROBE_HULL, tuning)].join());
+}
+
+/** The probe's flight on one course: the state, read every few steps. */
+function sample(leg: FlightLeg, tuning: Readonly<FlightTuning>): number[] {
+  const flight = createFlight(leg, PROBE.entryW, { ...tuning });
   const during = (step: number, [from, to]: number[]): boolean => step >= from! && step < to!;
-  const seen: number[] = [hashString(listed(settingsOf(tuning, PROBE.entryW)))];
+  const seen: number[] = [];
   for (let step = 0; step < PROBE.steps; step++) {
     const isDodge = during(step, PROBE.dodge);
     const isDrive = step >= PROBE.drive;
@@ -418,5 +434,5 @@ export function probe(tuning: Readonly<FlightTuning>): number {
     const { x, y, z, vx, vy, vz, w, nose, up, fuel, hull, dodgeReady } = flight;
     seen.push(x, y, z, vx, vy, vz, w, ...nose, ...up, fuel, hull, dodgeReady);
   }
-  return hashString(seen.join());
+  return seen;
 }
