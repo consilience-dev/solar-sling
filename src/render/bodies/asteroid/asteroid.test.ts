@@ -169,4 +169,12 @@ describe('light rig', () => {
       expect(sum()).toBeCloseTo(1, 6);
     }
   });
+
+  it('keeps the hue of an over-bright light but not its brightness', () => {
+    const rig = new LightRig();
+    const bright = { ...light(1), color: new Color(2.3, 1.84, 1.38) };
+    rig.update([bright, light(1)], new OrthographicCamera());
+    const [capped, normal] = rig.uniforms.uLightColor.value as Vector3[];
+    expect(capped!.distanceTo(normal!)).toBeLessThan(1e-6);
+  });
 });

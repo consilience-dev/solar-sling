@@ -283,4 +283,9 @@
   .codex-plate canvas {
     height: 120px;
   }
+  .codex-page footer {
+    position: sticky;
+    bottom: 0;
+    background: linear-gradient(transparent, rgba(10, 6, 40, 0.96) 30%);
+  }
 }

@@ -7,21 +7,19 @@ import { C_CU, DT, SHIP_RADIUS_CU } from '@/contracts/units';
 import { cosh, sinh, tanh } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { cruise } from '../index';
-import { handling } from './handling';
 import { cruiseSim, fxCore, fxFork, fxHazards, fxStraight, HazardFlag, RingState } from './index';
+import type { Hazard, Leg } from './leg';
 import type { CruiseSimState } from './state';
-import type { Hazard, Leg, Starving } from './v7';
 
 const { clone, copyInto, create, hash, result, step } = cruiseSim;
 /** The default rules, but with hunger on. */
 const balance: BalanceConfig = {
   ...DEFAULT_BALANCE,
-  hunger: { ...DEFAULT_BALANCE.hunger, starveMode: 'death', starveRefill: 0 } as Starving &
-    BalanceConfig['hunger'],
+  hunger: { ...DEFAULT_BALANCE.hunger, starveMode: 'death', starveRefill: 0 },
 };
 const COAST: CruiseInput = { yaw: 0, pitch: 0, boost: false };
 const MAX_TICKS = 120 * 200;
-const { steerRate, steerMassK, steerResponse } = handling(balance);
+const { steerRate, steerMassK, steerResponse } = balance.cruise;
 
 interface Setup {
   bearing?: number;
@@ -236,7 +234,9 @@ describe('hazards (invariant 5)', () => {
     expect(hit.w).toBeCloseTo(1 - balance.cruise.crashWLoss / 2, 12);
     expect(hit.hazardFlag[0]).toBe(HazardFlag.Spent);
     expect(ofType(nearEvents, 'damage')).toHaveLength(0);
-    expect(near.w).toBe(1);
+    // A pass just outside costs nothing. It is a near miss, and what that pays is tested under 'near miss'.
+    expect(near.w).toBeGreaterThanOrEqual(1);
+    expect(near.hazardFlag[0]).toBe(HazardFlag.Fresh);
   });
 
   it('rogue body: one hit even dead centre, and the ship gets past', () => {
@@ -370,11 +370,11 @@ describe('drifting hazards', () => {
 });
 
 describe('an empty pantry', () => {
-  const rules = (starveMode: Starving['starveMode']): BalanceConfig => {
+  const rules = (starveMode: BalanceConfig['hunger']['starveMode']): BalanceConfig => {
     const hunger = { ...balance.hunger, starveMode, starveRefill: 1 };
     return { ...balance, hunger };
   };
-  const hungry = (starveMode: Starving['starveMode'], hull = 4) => {
+  const hungry = (starveMode: BalanceConfig['hunger']['starveMode'], hull = 4) => {
     const s = launch(fxStraight, {
       w: 0.12,
       res: { snacks: 1, hull },
@@ -480,6 +480,90 @@ describe('plane crossings (invariant 6)', () => {
   });
 });
 
+describe('near miss', () => {
+  const ROCK = { kind: 'debris', x: 0, y: 0, z: 1000, radius: 10, damage: 1 } as const;
+  /** Contact is at radius + ship radius = 12 cu. The margin beyond it is 18 cu and a scrape pays 0.04. */
+  const pay = (gap: number) => 0.04 * (0.4 + 0.6 * (1 - gap / 18));
+  const pass = (...rocks: Hazard[]) => {
+    const s = launch(withHazards(...rocks));
+    return { s, events: fly(s) };
+  };
+
+  it('pays for shaving a rock, more the closer, and readies the dodge', () => {
+    const skin = pass({ ...ROCK, x: 13 });
+    const edge = pass({ ...ROCK, x: 29 });
+    expect(ofType(skin.events, 'flyby')).toEqual([{ type: 'flyby', hazard: 0, dw: pay(1) }]);
+    expect(ofType(edge.events, 'flyby')).toHaveLength(1);
+    expect(ofType(edge.events, 'flyby')[0]!.dw).toBeCloseTo(pay(17), 12);
+    expect(skin.s.w).toBeCloseTo(1 + pay(1), 12);
+    expect(ofType(skin.events, 'dodgeReset')).toHaveLength(1);
+    expect(ofType(skin.events, 'damage')).toHaveLength(0);
+    expect(skin.s.hazardFlag[0]).toBe(HazardFlag.Fresh);
+  });
+
+  it('pays nothing for a wide pass or for a hit', () => {
+    const wide = pass({ ...ROCK, x: 31 });
+    expect(ofType(wide.events, 'flyby')).toHaveLength(0);
+    expect(wide.s.w).toBe(1);
+    const hit = pass({ ...ROCK, x: 11 });
+    expect(ofType(hit.events, 'damage')).toHaveLength(1);
+    expect(ofType(hit.events, 'flyby')).toHaveLength(0);
+  });
+
+  it('pays nothing while the ship is still shielded after a crash', () => {
+    const { events } = pass(ROCK, { ...ROCK, x: 13, z: 1060 });
+    expect(ofType(events, 'damage')).toHaveLength(1);
+    expect(ofType(events, 'flyby')).toHaveLength(0);
+  });
+
+  it('pays nothing during a dash, when touching the rock would have smashed it', () => {
+    // The dash carries the ship sideways under the rock, which hangs 13 cu above where it crosses z = 20.
+    const { dodgeDistance, dodgeSeconds } = balance.cruise;
+    const x = ((dodgeDistance / dodgeSeconds) * 20) / (tickLength(1) / DT);
+    const s = launch(withHazards({ ...ROCK, x, y: 13, z: 20 }));
+    const events = fly(s, { yaw: 1, pitch: 0, boost: false, dodge: true }, 1);
+    events.push(...fly(s, COAST, Math.round(balance.cruise.dodgeRamSeconds / DT) - 2));
+    expect(s.z).toBeGreaterThan(20);
+    expect(ofType(events, 'demolish')).toHaveLength(0);
+    expect(ofType(events, 'flyby')).toHaveLength(0);
+  });
+
+  it('pays a leg no more than 0.12 in all, and readies the dodge even then', () => {
+    const rocks = Array.from({ length: 6 }, (_, i) => ({ ...ROCK, x: 13, z: 1000 + 400 * i }));
+    const { s, events } = pass(...rocks);
+    const paid = ofType(events, 'flyby').map((e) => e.dw);
+    // Three scrapes in full, the rest of the allowance for the fourth, nothing for the last two.
+    expect(paid).toHaveLength(4);
+    expect(paid[2]).toBeCloseTo(pay(1), 12);
+    expect(paid[3]).toBeCloseTo(0.12 - 3 * pay(1), 12);
+    expect(s.w).toBeCloseTo(1.12, 12);
+    expect(ofType(events, 'dodgeReset')).toHaveLength(6);
+  });
+
+  it('survives clone and copyInto, and shows in the hash', () => {
+    const s = launch(withHazards({ ...ROCK, x: 13 }));
+    const fresh = clone(s);
+    fly(s, COAST, Math.round(1100 / tickLength(1)));
+    const copy = clone(s) as CruiseSimState;
+    expect(copy._grazed[0]).toBe(1);
+    expect(copy._grazePaid).toBeCloseTo(pay(1), 12);
+    expect(hash(copy)).toBe(hash(s));
+    copy._grazePaid = 0;
+    expect(hash(copy)).not.toBe(hash(s));
+    copyInto(fresh, s);
+    expect(hash(fresh)).toBe(hash(s));
+    expect((fresh as CruiseSimState)._grazed).not.toBe((s as CruiseSimState)._grazed);
+  });
+
+  it('measures the gap to where a drifting rock is when the ship passes it', () => {
+    const vx = 5;
+    const seconds = ROCK.z / (tickLength(1) / DT);
+    const { events } = pass({ ...ROCK, x: 13 - vx * seconds, vx });
+    expect(ofType(events, 'flyby')).toHaveLength(1);
+    expect(ofType(events, 'flyby')[0]!.dw).toBeCloseTo(pay(1), 3);
+  });
+});
+
 describe('flyby (invariant 7)', () => {
   const pass = (rho: number, setup?: Setup) => {
     const s = launch(withHazards({ ...ROGUE, x: rho }), setup);
@@ -525,7 +609,7 @@ describe('fuel (invariant 8)', () => {
   });
 
   it('if a balance charges for it, stops at zero, says so once, and leaves the heading locked', () => {
-    const cruiseRules = { ...balance.cruise, ...handling(balance), steerFuelPerSecond: 6 };
+    const cruiseRules = { ...balance.cruise, steerFuelPerSecond: 6 };
     const s = launch(fxStraight, { res: { fuel: 1 }, rules: { ...balance, cruise: cruiseRules } });
     const input = { yaw: 1, pitch: 0.3, boost: false };
     const events = fly(s, input, 300);

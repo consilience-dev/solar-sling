@@ -2,7 +2,7 @@ import type { CruiseSimApi } from '@/contracts/cruise';
 import { clone, copyInto, create, hash, result } from './state';
 import { step } from './step';
 
-export { createAutopilot } from './autopilot';
+export { type AutopilotOptions, createAutopilot } from './autopilot';
 export * from './fixtures';
 export { HazardFlag, RingState } from './state';
 export { type LegProblem, type LegProblemCode, validateLeg } from './validate';

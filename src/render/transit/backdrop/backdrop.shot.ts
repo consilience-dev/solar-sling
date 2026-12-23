@@ -1,4 +1,12 @@
-import { CircleGeometry, Mesh, MeshBasicMaterial, OrthographicCamera, Scene, Vector3 } from 'three';
+import {
+  CircleGeometry,
+  DataUtils,
+  Mesh,
+  MeshBasicMaterial,
+  OrthographicCamera,
+  Scene,
+  Vector3,
+} from 'three';
 import type { BackdropSpec, PaletteId } from '@/contracts';
 import type { ShotContext, ShotDef } from '../../shots/types';
 import { createBackdrop } from './backdrop';
@@ -6,6 +14,24 @@ import { createBake } from './bake';
 
 const VIEW_HEIGHT = 600;
 const EXPECT = { minLuma: 0.03, maxLuma: 0.45, minCoverage: 0.97, maxClipped: 0.02 };
+/**
+ * The sky around Sagittarius A*, and the check that it stays dark: of the half of the painting that
+ * lies away from the core glow, at most `maxShare` may be fire-coloured (red above `redOverBlue`
+ * times blue). Its own hot clouds are; open sky is not.
+ */
+const SGRA = {
+  spec: {
+    palette: 'abyss',
+    accent: 'violet',
+    seed: 21,
+    nebulaDensity: 0.6,
+    starDensity: 0.95,
+    features: ['coreGlow'],
+  } satisfies BackdropSpec,
+  size: 64,
+  redOverBlue: 2,
+  maxShare: 0.16,
+};
 
 function show(
   shot: ShotContext,
@@ -93,6 +119,31 @@ const shots: ShotDef[] = [
     starDensity: 1,
     features: ['coreGlow'],
   }),
+  {
+    // Fails when the red tail of the core glow washes over the whole sky: the abyss must stay indigo.
+    id: 'backdrop-sgra',
+    expect: EXPECT,
+    setup(shot) {
+      const bake = createBake(SGRA.spec, shot.ctx);
+      bake.paint();
+      const texels = bake.sample(SGRA.size);
+      bake.dispose();
+      // Rows run from the bottom of the painting up, and the glow sits at the top.
+      const count = (SGRA.size * SGRA.size) / 2;
+      let warm = 0;
+      for (let i = 0; i < count; i++) {
+        const red = DataUtils.fromHalfFloat(texels[4 * i]!);
+        const blue = DataUtils.fromHalfFloat(texels[4 * i + 2]!);
+        if (red > SGRA.redOverBlue * blue) warm++;
+      }
+      const share = warm / count;
+      if (share > SGRA.maxShare)
+        throw new Error(
+          `fire tones cover ${(100 * share).toFixed(1)}% of the sky away from the core glow`,
+        );
+      show(shot, SGRA.spec);
+    },
+  },
   single('backdrop-sparse', {
     palette: 'indigo',
     accent: 'teal',

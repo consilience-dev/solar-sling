@@ -6,7 +6,7 @@ import type { SystemSpec } from '@/contracts/system';
 import type { TransitState } from '@/contracts/transit';
 import { transitSim } from '@/sim/transit';
 import { entryRapidities, laneIsClear, passThroughLane } from './checks';
-import { generateSystem, homeSystem } from './index';
+import { ARCHETYPES, generateSystem, homeSystem } from './index';
 import { parEntryW } from './kit';
 import { SAMPLE_CONTEXT, sampleNode, sampleParams } from './testing';
 
@@ -30,8 +30,12 @@ function fly(
   return s;
 }
 
+// The finale is only ever played at the end of a run, and a ship drifting in at the speeds of an early
+// stage falls into the hole. sgrA.test.ts flies its lanes at the speeds it is reached with.
+const WITH_SAFE_LANE = ARCHETYPE_IDS.filter((id) => !ARCHETYPES[id].checks?.noPassThrough);
+
 describe('the lane that checks.ts calls safe', () => {
-  it.each(ARCHETYPE_IDS)('%s: crosses unharmed in the sim', (id) => {
+  it.each(WITH_SAFE_LANE)('%s: crosses unharmed in the sim', (id) => {
     for (let seed = 0; seed < 4; seed++) {
       const node = sampleNode(id, seed, seed / 3);
       const spec = generateSystem(node, SAMPLE_CONTEXT);

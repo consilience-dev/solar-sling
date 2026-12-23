@@ -1,205 +1,234 @@
 /** Test pilots that fly generated legs. Only tests and evidence scripts import this file. */
 import type { CruisePolicy } from '@/contracts/bots';
-import type { CruiseInput, CruisePickup, CruiseState, LegSpec } from '@/contracts/cruise';
+import type { CruiseInput, CruiseState } from '@/contracts/cruise';
 import type { Vec3 } from '@/contracts/math';
-import { C_CU, SHIP_RADIUS_CU } from '@/contracts/units';
-import { tanh } from '@/core/dmath';
+import { SHIP_RADIUS_CU } from '@/contracts/units';
+import { cos, sin, TAU } from '@/core/dmath';
 import { cruise } from '@/sim';
-import { isSolid } from './course';
+import type { CourseLeg } from './contract';
+import { type DriftingHazard, positionAt, speedAt } from './drift';
 import { distance } from './lines';
 
 const TUNING = {
-  /** Aim error that needs no correction, as a fraction of the ship's reach at the pad. */
-  slack: 0.5,
-  /** Share of the full turn rate a detour may count on. */
-  turnShare: 0.6,
-  /** Sharpest turn from a pad back to the first ring, rad. */
-  maxReturn: 0.45,
-  /** Free space wanted around rocks on the way to a pad, cu. */
-  rockRoom: 8,
-  /** A dash is worth it when the miss is at least this share of its length. */
-  dodgeShare: 0.6,
-  /** The line pilot aims this far ahead, and steers fully from this miss on, cu. */
-  lookAhead: 300,
-  fullSteerMiss: 20,
-  /** Distance to a rock at which the pilot dodges it, cu. */
-  brakeRoom: 90,
-  /** Runway to line up the first ring, cu. */
-  runway: 500,
+  /** The pilot makes up its mind this often, in ticks. */
+  thinkTicks: 3,
+  /** How far ahead it looks, s, and in what steps. */
+  horizon: 3,
+  step: 0.05,
+  /** Ways it considers: rings of headings around the direct one, rad. */
+  fan: [0.06, 0.13, 0.22, 0.34, 0.5],
+  spokes: 10,
+  /** Free space it wants around hazards, cu. */
+  room: 14,
+  /** Share of a dust cloud's radius that it avoids. */
+  dustCore: 0.9,
+  /** A contact closer than this, s, that turning cannot avoid calls for a dodge. */
+  panic: 0.7,
+  /** Full stick from this heading error on, rad. */
+  fullStick: 0.12,
+  /** Sharpest turn toward a prize and from there back to the first ring, rad. */
+  maxTurn: 0.55,
+  /** Runway to line up the first ring after a prize, cu. */
+  runway: 700,
 };
 
-const speedOf = (s: CruiseState): number => {
-  const { speedFloor } = s.balance.cruise;
-  return C_CU * (speedFloor + (1 - speedFloor) * tanh(s.w));
+const unit = (v: Vec3): Vec3 => {
+  const k = 1 / Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+  return { x: v.x * k, y: v.y * k, z: v.z * k };
 };
-
 const minus = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const dot = (a: Vec3, b: Vec3): number => a.x * b.x + a.y * b.y + a.z * b.z;
 
-/** Goes for whichever fuel pad pays best per second right now, then flies the rings of its target. Dodges rocks. */
-export function createPadRouter(): CruisePolicy {
-  const rings = cruise.createAutopilot();
-  let goal: CruisePickup | null = null;
-  return {
-    reset(s) {
-      goal = null;
-      rings.reset(s);
-    },
-    act(s, out) {
-      const target = s.leg.destinations.find((d) => d.nodeId === s.targetNode)!;
-      const firstRing = { x: target.rings[0]!, y: target.rings[1]!, z: target.rings[2]! };
-      if (goal && (s.pickupTaken[goal.id] === 1 || goal.z <= s.z)) goal = null;
-      if (!goal) {
-        let best = 0;
-        for (const pad of s.leg.pickups) {
-          const value = worth(s, pad, firstRing);
-          if (value <= best) continue;
-          best = value;
-          goal = pad;
-        }
-      }
-      if (avoidRock(s, out)) return;
-      if (goal) steerTo(s, goal, reachOf(s), out);
-      else if (s.z < firstRing.z) steerTo(s, firstRing, s.leg.ringRadius, out);
-      else rings.act(s, out);
-    },
+/** The ship's right and up for a heading `n`. */
+function axesOf(n: Vec3): [Vec3, Vec3] {
+  const flat = 1 / Math.sqrt(n.x * n.x + n.z * n.z);
+  const right = { x: n.z * flat, y: 0, z: -n.x * flat };
+  const up = {
+    x: n.y * right.z,
+    y: n.z * right.x - n.x * right.z,
+    z: -n.y * right.x,
   };
+  return [right, up];
+}
+
+/** `n` turned by `angle` toward the direction `spoke` of the plane across it. */
+function tilt(n: Vec3, angle: number, spoke: number): Vec3 {
+  const [right, up] = axesOf(n);
+  const s = sin(angle) * cos(spoke);
+  const t = sin(angle) * sin(spoke);
+  const c = cos(angle);
+  return {
+    x: n.x * c + right.x * s + up.x * t,
+    y: n.y * c + right.y * s + up.y * t,
+    z: n.z * c + right.z * s + up.z * t,
+  };
+}
+
+interface Look {
+  /** Seconds until the first contact, or the horizon. */
+  contact: number;
 }
 
 /**
- * Fuel gained per second of flight, after paying for the turn to the pad and back to the first ring.
- * Dodges cover what they can for free. 0 when the pad is out of reach or behind a rock.
+ * `blind` only looks at the rings, `careful` also at what is in the way, and `greedy` goes for prizes too.
  */
-function worth(s: CruiseState, pad: CruisePickup, firstRing: Vec3): number {
-  if (pad.kind !== 'fuel' || s.pickupTaken[pad.id] === 1) return 0;
-  const way = minus(pad, s);
-  const back = minus(firstRing, pad);
-  if (way.z <= 0 || back.z < TUNING.runway) return 0;
-  const { steerRate, steerMassK, steerFuelPerSecond } = s.balance.cruise;
-  const rate = steerRate / (1 + steerMassK * s.w);
-  const run = distance(pad, s);
-  const seconds = run / speedOf(s);
-  const turn = Math.max(0, missOf(s, pad).total - freeReach(s, run)) / run;
-  if (turn > rate * seconds * TUNING.turnShare) return 0;
-  // How far a ship that flies on straight through the pad ends up from the first ring.
-  const dx = back.x - (way.x / way.z) * back.z;
-  const dy = back.y - (way.y / way.z) * back.z;
-  const turnBack = Math.max(0, Math.sqrt(dx * dx + dy * dy) - freeReach(s, back.z)) / back.z;
-  if (turnBack > TUNING.maxReturn) return 0;
-  const isBlocked = s.leg.hazards.some((h) => {
-    if (!isSolid(h) || h.z < s.z || h.z > pad.z) return false;
-    const t = (h.z - s.z) / way.z;
-    const at = { x: s.x + way.x * t, y: s.y + way.y * t, z: h.z };
-    return distance(at, h) < h.radius + SHIP_RADIUS_CU + TUNING.rockRoom;
-  });
-  if (isBlocked) return 0;
-  return (pad.amount - ((turn + turnBack) / rate) * steerFuelPerSecond) / seconds;
-}
+export type PilotStyle = 'blind' | 'careful' | 'greedy';
 
-/** Miss at the pad, cu, along the ship's right and up, if it keeps its heading. */
-function missOf(s: CruiseState, p: Vec3): { right: number; up: number; total: number } {
-  const way = minus(p, s);
-  const flat = Math.sqrt(s.nx * s.nx + s.nz * s.nz);
-  const right = (way.x * s.nz - way.z * s.nx) / flat;
-  const up = way.y * flat - ((way.x * s.nx + way.z * s.nz) / flat) * s.ny;
-  return { right, up, total: Math.sqrt(right * right + up * up) };
-}
+/** Steers for its goal, around everything that will be in the way, and dodges when turning is too late. */
+export function createPilot(style: PilotStyle): CruisePolicy {
+  let heading: Vec3 = { x: 0, y: 0, z: 1 };
+  let wait = 0;
+  let prize = -1;
 
-const reachOf = (s: CruiseState): number =>
-  s.stats.pickupRadius * s.balance.cruise.pickupRadiusScale;
-
-/** Sideways distance that dodges can cover for free over the next `run` cu. */
-function freeReach(s: CruiseState, run: number): number {
-  const { dodgeDistance, dodgeSeconds, dodgeCooldown } = s.balance.cruise;
-  const seconds = run / speedOf(s) - s.dodgeCooldown - dodgeSeconds;
-  return seconds < 0 ? 0 : (1 + Math.floor(seconds / dodgeCooldown)) * dodgeDistance;
-}
-
-/** Dodges away from a rock dead ahead. Returns whether it did. */
-function avoidRock(s: CruiseState, out: CruiseInput): boolean {
-  if (s.dodgeCooldown > 0 || s.dodgeTimer > 0) return false;
-  for (const h of s.leg.hazards) {
-    if (!isSolid(h) || h.z < s.z || h.z - s.z > h.radius + TUNING.brakeRoom) continue;
-    const miss = missOf(s, h);
-    if (miss.total > h.radius + SHIP_RADIUS_CU + TUNING.rockRoom) continue;
-    const inverse = miss.total > 0 ? -1 / miss.total : 0;
-    out.yaw = miss.total > 0 ? miss.right * inverse : 1;
-    out.pitch = miss.up * inverse;
-    out.boost = false;
-    out.dodge = true;
-    return true;
+  /** Flies on in thought: turns toward `to`, optionally dashing along `dash` first. */
+  function look(s: CruiseState, to: Vec3, near: readonly DriftingHazard[], dash?: Vec3): Look {
+    const { steerRate, steerMassK, dodgeDistance, dodgeSeconds } = s.balance.cruise;
+    const rate = (steerRate * s.stats.steerRateMul) / (1 + steerMassK * s.w);
+    const speed = speedAt(s.w, s.balance);
+    let n: Vec3 = { x: s.nx, y: s.ny, z: s.nz };
+    const p: Vec3 = { x: s.x, y: s.y, z: s.z };
+    for (let t = TUNING.step; t <= TUNING.horizon; t += TUNING.step) {
+      const left = Math.sqrt(Math.max(0, 2 - 2 * dot(n, to)));
+      const k = left > 0 ? Math.min(1, (rate * TUNING.step) / left) : 1;
+      n = unit({
+        x: n.x + (to.x - n.x) * k,
+        y: n.y + (to.y - n.y) * k,
+        z: n.z + (to.z - n.z) * k,
+      });
+      const run = speed * TUNING.step;
+      const slide = dash && t <= dodgeSeconds ? (dodgeDistance / dodgeSeconds) * TUNING.step : 0;
+      p.x += n.x * run + (dash?.x ?? 0) * slide;
+      p.y += n.y * run + (dash?.y ?? 0) * slide;
+      p.z += n.z * run + (dash?.z ?? 0) * slide;
+      for (const h of near) {
+        const core = h.kind === 'dust' ? h.radius * TUNING.dustCore : h.radius + SHIP_RADIUS_CU;
+        const room = h.kind === 'dust' ? 0 : TUNING.room;
+        if (distance(positionAt(h, s.t + t), p) < core + room) return { contact: t };
+      }
+    }
+    return { contact: TUNING.horizon };
   }
-  return false;
-}
 
-/** Dodges toward `p` as long as that helps, and steers only for what dodging cannot reach. */
-function steerTo(s: CruiseState, p: Vec3, reach: number, out: CruiseInput): void {
-  const miss = missOf(s, p);
-  const inverse = miss.total > 0 ? 1 / miss.total : 0;
-  out.yaw = 0;
-  out.pitch = 0;
-  out.boost = false;
-  out.dodge = false;
-  if (s.dodgeTimer > 0) return;
-  // A full dash must not overshoot by more than it corrects.
-  const helps = miss.total > s.balance.cruise.dodgeDistance * TUNING.dodgeShare;
-  const mustSteer = miss.total > reach * TUNING.slack + freeReach(s, distance(p, s));
-  if (helps && s.dodgeCooldown <= 0) out.dodge = true;
-  if (!helps && miss.total <= reach * TUNING.slack) return;
-  if (helps && !out.dodge && !mustSteer) return;
-  out.yaw = miss.right * inverse;
-  out.pitch = miss.up * inverse;
-}
+  function choosePrize(s: CruiseState, firstRing: Vec3): void {
+    if (prize >= 0 && (s.pickupTaken[prize] === 1 || s.leg.pickups[prize]!.z <= s.z)) prize = -1;
+    if (prize >= 0 || style !== 'greedy') return;
+    let nearest = Infinity;
+    const { padWispFuel } = s.balance.cruise;
+    const ahead = { x: s.nx, y: s.ny, z: s.nz };
+    for (const p of s.leg.pickups) {
+      if (
+        s.pickupTaken[p.id] === 1 ||
+        p.amount === padWispFuel ||
+        p.z > firstRing.z - TUNING.runway
+      )
+        continue;
+      const way = minus(p, s);
+      if (way.z <= 0 || way.z >= nearest) continue;
+      const there = unit(way);
+      const back = unit(minus(firstRing, p));
+      const least = cos(TUNING.maxTurn);
+      if (dot(there, ahead) < least || dot(there, back) < least) continue;
+      nearest = way.z;
+      prize = p.id;
+    }
+  }
 
-/** Keeps to the true line of its target. It neither dodges nor looks for pads. */
-export function createLinePilot(): CruisePolicy {
   return {
-    reset() {},
+    reset() {
+      wait = 0;
+      prize = -1;
+    },
     act(s, out) {
-      const { x, y } = s.leg.destinations.find((d) => d.nodeId === s.targetNode)!;
-      const f = Math.min(1, (s.z + TUNING.lookAhead) / s.leg.length);
-      const miss = missOf(s, { x: x * f, y: y * f, z: f * s.leg.length });
-      const push = Math.min(1, miss.total / TUNING.fullSteerMiss) / (miss.total || 1);
-      out.yaw = miss.right * push;
-      out.pitch = miss.up * push;
       out.boost = false;
       out.dodge = false;
+      const now = { x: s.nx, y: s.ny, z: s.nz };
+      const [right, up] = axesOf(now);
+      if (wait <= 0) {
+        wait = TUNING.thinkTicks;
+        const goal = goalOf(s);
+        if (goal.isRing && goal.index === 0) choosePrize(s, goal.at);
+        else prize = -1;
+        const direct = unit(minus(prize >= 0 ? s.leg.pickups[prize]! : goal.at, s));
+        const reach = speedAt(s.w, s.balance) * TUNING.horizon;
+        const near = (s.leg.hazards as DriftingHazard[]).filter(
+          (h) =>
+            style !== 'blind' &&
+            h.kind !== 'darkCloud' &&
+            distance(positionAt(h, s.t), s) < reach + h.radius + TUNING.room * 4,
+        );
+        // The straight way if it is clear, else the way it was already going, else the nearest clear one.
+        let best = look(s, direct, near).contact;
+        const kept = best < TUNING.horizon ? look(s, heading, near).contact : -1;
+        if (kept > best) best = kept;
+        else heading = direct;
+        for (const angle of TUNING.fan) {
+          if (best >= TUNING.horizon) break;
+          for (let i = 0; i < TUNING.spokes; i++) {
+            const way = tilt(direct, angle, (TAU * i) / TUNING.spokes);
+            const { contact } = look(s, way, near);
+            if (contact <= best) continue;
+            best = contact;
+            heading = way;
+          }
+        }
+        if (best < TUNING.panic && s.dodgeCooldown <= 0 && s.dodgeTimer <= 0) {
+          let pick = -1;
+          for (let i = 0; i < TUNING.spokes; i++) {
+            const a = (TAU * i) / TUNING.spokes;
+            const dash = {
+              x: right.x * cos(a) + up.x * sin(a),
+              y: right.y * cos(a) + up.y * sin(a),
+              z: right.z * cos(a) + up.z * sin(a),
+            };
+            const { contact } = look(s, heading, near, dash);
+            if (contact <= best) continue;
+            best = contact;
+            pick = a;
+          }
+          if (pick >= 0) {
+            out.yaw = cos(pick);
+            out.pitch = sin(pick);
+            out.dodge = true;
+            return;
+          }
+        }
+      }
+      wait -= 1;
+      const yaw = dot(heading, right) / TUNING.fullStick;
+      const pitch = dot(heading, up) / TUNING.fullStick;
+      const push = 1 / Math.max(1, Math.sqrt(yaw * yaw + pitch * pitch));
+      out.yaw = yaw * push;
+      out.pitch = pitch * push;
     },
   };
 }
 
-export interface Flight {
-  end: CruiseState;
-  /** Fuel from pads, without what the rings gave. */
-  padFuel: number;
-  /** Fuel spent on steering. */
-  burned: number;
+/** The next ring of the target that is still ahead, or the system itself. */
+function goalOf(s: CruiseState): { at: Vec3; isRing: boolean; index: number } {
+  const { x, y, rings } = s.leg.destinations.find((d) => d.nodeId === s.targetNode)!;
+  for (let k = 0; k < rings.length; k += 3) {
+    const at = { x: rings[k]!, y: rings[k + 1]!, z: rings[k + 2]! };
+    if (at.z > s.z) return { at, isRing: true, index: k / 3 };
+  }
+  return { at: { x, y, z: s.leg.length }, isRing: false, index: -1 };
 }
 
 /** Flies a leg to its end. Without a policy the pilot never touches the stick. */
 export function fly(
-  leg: LegSpec,
+  leg: CourseLeg,
   targetNode: number,
   bearing: number,
   w: number,
   balance: CruiseState['balance'],
   policy?: CruisePolicy,
-): Flight {
+): CruiseState {
   const res = { ...balance.run.start };
   const s = cruise.create(leg, { bearing, w, targetNode }, balance.ship, res, balance);
   const input: CruiseInput = { yaw: 0, pitch: 0, boost: false, dodge: false };
   policy?.reset(s);
-  let padFuel = 0;
-  const before = s.res.fuel;
-  let ringFuel = 0;
   while (s.outcome === null) {
     policy?.act(s, input);
     cruise.step(s, input);
-    for (const event of s.events) {
-      if (event.type === 'pickup' && event.kind === 'fuel') padFuel += event.amount;
-      if (event.type === 'ringPass') {
-        ringFuel += event.clean ? balance.cruise.cleanRingFuel : balance.cruise.ringFuel;
-      }
-    }
   }
-  return { end: s, padFuel, burned: before + padFuel + ringFuel - s.res.fuel };
+  return s;
 }
