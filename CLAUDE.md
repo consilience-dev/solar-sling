@@ -17,16 +17,40 @@
 
 ## Commands
 
-| Command                           | Does                                                |
-| --------------------------------- | --------------------------------------------------- |
-| `npm run dev`                     | Vite dev server                                     |
-| `npm run build`                   | production build to `dist/`                         |
-| `npm run typecheck`               | `tsc --noEmit`                                      |
-| `npm run lint` / `npm run format` | Biome check / Biome fix                             |
-| `npm run boundaries`              | import boundary and purity check                    |
-| `npm run test`                    | Vitest                                              |
-| `npm run verify`                  | typecheck, lint, boundaries, test, build (the gate) |
+| Command                                      | Does                                                          |
+| -------------------------------------------- | ------------------------------------------------------------- |
+| `npm run dev`                                | Vite dev server                                               |
+| `npm run build`                              | production build to `dist/`, then checks it is self-contained |
+| `npm run typecheck`                          | `tsc --noEmit`                                                |
+| `npm run lint` / `npm run format`            | Biome check / Biome fix                                       |
+| `npm run boundaries`                         | import boundary and purity check                              |
+| `npm run test`                               | Vitest                                                        |
+| `npm run shots -- --filter <id> --scale 0.5` | renders shots to `out/shots/*.png` with `report.json`         |
+| `npm run e2e`                                | boots the built game in headless Chrome                       |
+| `npm run balance` / `npm run certify`        | placeholders until the bots items land                        |
+| `npm run doctor`                             | versions, WebGL2 support, CPU, memory                         |
+| `npm run verify`                             | typecheck, lint, boundaries, test, build (the gate)           |
+| `npm run verify:full`                        | verify, all shots, e2e                                        |
+
+## Adding a shot
+
+Create `<id>.shot.ts` with a default-exported `ShotDef` (see `src/render/shots/types.ts`) anywhere under `src/render/`. Shots that need UI or simulation code go in `src/app/shots/`. They register themselves by file name, so there is no list to edit. `setup` draws exactly one deterministic frame.
 
 ## Folder map
 
 Each `src/*` folder has a `README.md` with its purpose and import rules. The full layout is in `docs/plan/02-tech-architecture.md` §3.
+
+| Folder          | Holds                                               |
+| --------------- | --------------------------------------------------- |
+| `src/contracts` | shared types and constants, planner-owned           |
+| `src/core`      | deterministic maths, PRNG, vectors, Lorentz helpers |
+| `src/sim`       | transit, cruise and run simulation                  |
+| `src/gen`       | galaxy, system and leg generators                   |
+| `src/bots`      | solvers, skill bots, certification                  |
+| `src/content`   | codex, crew lines, strings                          |
+| `src/render`    | everything drawn in WebGL, including shots          |
+| `src/audio`     | synthesized sound and music                         |
+| `src/ui`        | Preact screens and HUD                              |
+| `src/app`       | boot, main loop, input, persistence, worker         |
+| `tools`         | command-line scripts and their tests                |
+| `docs/plan`     | snapshot of the plan                                |

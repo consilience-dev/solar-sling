@@ -2,7 +2,6 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error plain JS module without type declarations
 import { checkSource } from './boundaries.mjs';
 
 const fixtures = join(import.meta.dirname, 'fixtures', 'boundaries');
