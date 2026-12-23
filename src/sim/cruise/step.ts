@@ -7,6 +7,7 @@ import { cosh, exp, lerp, sinh, tanh } from '@/core/dmath';
 import { type Leg, ringRadiusOf } from './leg';
 import {
   type CruiseSimState,
+  dashStep,
   fullTurnRate,
   HazardFlag,
   RingState,
@@ -67,14 +68,13 @@ export function step(s: CruiseState, input: CruiseInput): void {
   updateFlow(s as CruiseSimState, isDashing ? 0 : turnEffort(s as CruiseSimState));
 
   // 4. Move. The last tick is cut short at the far plane, so a leg is exactly `length` long.
-  const { speedFloor, dodgeDistance, dodgeSeconds } = balance.cruise;
+  const { speedFloor } = balance.cruise;
   const px = s.x;
   const py = s.y;
   const pz = s.z;
   const beta = tanh(s.w);
   let distance = C_CU * (speedFloor + (1 - speedFloor) * beta) * DT;
-  // Using up what is left of the timer makes every dash exactly dodgeDistance long.
-  let dash = isDashing ? (dodgeDistance / dodgeSeconds) * Math.min(DT, s.dodgeTimer) : 0;
+  let dash = isDashing ? dashStep(s.dodgeTimer, DT, balance) : 0;
   const dz = s.nz * distance + s.dodgeZ * dash;
   const reachesEnd = pz + dz >= leg.length;
   if (reachesEnd) {

@@ -656,6 +656,23 @@ describe('dodge (invariant 10)', () => {
     expect(forward.z - coasting.z).toBeCloseTo(Math.sqrt(1 - 0.2 * 0.2) * dodgeDistance, 6);
   });
 
+  it('launches hard and lands softly', () => {
+    const s = launch(fxStraight);
+    const moved: number[] = [];
+    for (let i = 0; i < ticks(dodgeSeconds); i++) {
+      const { x } = s;
+      step(s, dodge(1, 0));
+      moved.push(s.x - x);
+    }
+    const average = dodgeDistance / moved.length;
+    expect(moved[0]! / average).toBeGreaterThan(1.9);
+    expect(moved.at(-1)! / average).toBeLessThan(0.1);
+    for (let i = 1; i < moved.length; i++) expect(moved[i]).toBeLessThan(moved[i - 1]!);
+    // Half the time covers three quarters of the way.
+    const half = moved.slice(0, moved.length / 2).reduce((sum, d) => sum + d, 0);
+    expect(half / dodgeDistance).toBeCloseTo(0.75, 6);
+  });
+
   it('lets a turn under way glide out, and starts no new one', () => {
     const s = launch(fxStraight) as CruiseSimState;
     fly(s, { yaw: 1, pitch: 0, boost: false }, 60);

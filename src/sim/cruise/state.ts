@@ -66,6 +66,18 @@ export function fullTurnRate({ w, stats, balance }: CruiseState): number {
   return (steerRate * stats.steerRateMul) / (1 + steerMassK * w);
 }
 
+/**
+ * How far a dash moves the ship in the next `dt` seconds, when `left` seconds of it remain. It launches at
+ * twice its average speed and slows evenly to nothing, so it hits hard, lands softly, and still adds up to
+ * exactly `dodgeDistance`.
+ */
+export function dashStep(left: number, dt: number, { cruise }: BalanceConfig): number {
+  const { dodgeDistance, dodgeSeconds } = cruise;
+  const before = Math.max(0, left) / dodgeSeconds;
+  const after = Math.max(0, left - dt) / dodgeSeconds;
+  return dodgeDistance * (before * before - after * after);
+}
+
 /** Writes yaw * right + pitch * up, the ship's own sideways axes, with right = (0,1,0) x n and up = n x right. */
 export function sideways(s: CruiseState, yaw: number, pitch: number, out: Vec3): Vec3 {
   // The forward cone keeps the horizontal part of n above zero.

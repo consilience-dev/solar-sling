@@ -85,5 +85,6 @@ A leg is fair when the autopilot crosses it unharmed. It flies with the same sti
 13. **Damage breaks flow on the same tick**, not the next one. That needs no hidden state, and the feedback is immediate. A hit taken by a bumper or while invulnerable is not damage.
 14. **A clean ring starts flow on the same tick** and restarts the grace time. Otherwise flow won in a hard turn would end at once.
 15. **Smashed debris gives no invulnerability**, and its scrap counts in `collected`.
-16. **Turn rates snap to their goal** once they are within 1e-5 rad/s of it, so a ship left alone soon flies exactly straight.
-17. **Running out of fuel only stops steering if the balance charges for it.** With `steerFuelPerSecond` at 0 an empty tank changes nothing.
+16. **A dash launches at twice its average speed and slows evenly to nothing.** The spec gives only its length and time. The length stays exactly `dodgeDistance`.
+17. **Turn rates snap to their goal** once they are within 1e-5 rad/s of it, so a ship left alone soon flies exactly straight.
+18. **Running out of fuel only stops steering if the balance charges for it.** With `steerFuelPerSecond` at 0 an empty tank changes nothing.
