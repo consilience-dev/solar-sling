@@ -2,9 +2,9 @@ import type { Rng } from '@/contracts/core-api';
 import type { ResourceKind } from '@/contracts/run';
 import type { BodySpec, PickupSpec, SystemSpec } from '@/contracts/system';
 import { SHIP_RADIUS_SU } from '@/contracts/units';
-import { atan2, clamp, hypot, lerp, PI, TAU } from '@/core';
+import { atan2, clamp, hypot, lerp, log, PI } from '@/core';
 import type { Draft } from './kit';
-import { radialExtent } from './rails';
+import { closestApproach, maxRadius, radialExtent } from './rails';
 import { TABLES } from './tables';
 import type { GenParams } from './types';
 
@@ -17,7 +17,7 @@ export function lootBudget(p: GenParams): Loot {
   const rich = (kind: ResourceKind) => (p.node.preview.loot.includes(kind) ? loot.richMul : 1);
   const budget: Loot = {
     fuel: p.balance.par.parFuelIncome * rich('fuel'),
-    snacks: p.balance.par.parSnackIncome * rich('snacks'),
+    snacks: p.node.preview.loot.includes('snacks') ? loot.snacks.rich : loot.snacks.plain,
     scrap: loot.scrap * rich('scrap'),
   };
   if (p.node.preview.loot.includes('exotic')) budget.exotic = loot.exotic;
@@ -68,109 +68,231 @@ function staysClear(d: Draft, r: number): boolean {
   });
 }
 
-/** True when a planet's whole ring stays out of a body that sits at the centre. */
-const clearOf = (planet: BodySpec, centre: BodySpec): boolean =>
-  planet.orbit!.a - planet.anchor!.ringRadius > centre.radius;
+/** One sweep of pickups around a body: reel to its radius and follow it round. */
+export interface HarvestArc {
+  host: BodySpec;
+  r: number;
+  /** Share of the loot, relative to the innermost arc, which has 1. */
+  weight: number;
+  /** In the order a ship passes them when it turns the way the bodies orbit. */
+  spots: Spot[];
+  /** The next free place on the same circle, for a prize at the end of the sweep. */
+  beyond: Spot;
+}
 
-const orbiters = (d: Draft): BodySpec[] =>
-  d.bodies.filter((b) => b.anchor && b.orbit && b.kind === 'planet');
+export interface HarvestOptions {
+  /** Smallest radius for the innermost arc, su. The default is as close as the anchor lets a ship go. */
+  least?: number;
+  /** Largest radius for the outermost arc, su. */
+  most?: number;
+  /** Arcs wanted. There are fewer where there is no room. */
+  count?: number;
+}
+
+/** True when no other body ever comes near the circle of radius `r` around `host`. */
+function circleIsFree(d: Draft, host: BodySpec, r: number): boolean {
+  if (radialExtent(d.bodies, host.id).hi + r > d.radius) return false;
+  return d.bodies.every((b) => {
+    if (b === host || b.collide === 'none') return true;
+    const pad = maxRadius(b) + SHIP_RADIUS_SU + TABLES.pickups.clearance;
+    if (b.parent === host.id && b.orbit) {
+      const { a, e } = b.orbit;
+      return r < a * (1 - e) - pad || r > a * (1 + e) + pad;
+    }
+    const [mine, theirs] = [radialExtent(d.bodies, host.id), radialExtent(d.bodies, b.id)];
+    if (Math.max(theirs.lo - mine.hi, mine.lo - theirs.hi) > r + pad) return true;
+    return closestApproach(d, host.id, b.id) > r + pad;
+  });
+}
 
 /**
- * Where a well-timed swing around this planet sends the ship: a line running coreward from the side
+ * Two or three arcs at different radii around a body, innermost first. Together they form a spiral:
+ * a ship that reels in as it spins sweeps the outer arc, then the next one in, and ends on the
+ * innermost one where it should let go to fly coreward. Empty when there is no room for even one.
+ */
+export function harvestArcs(
+  d: Draft,
+  rng: Rng,
+  host: BodySpec,
+  o: HarvestOptions = {},
+): HarvestArc[] {
+  const t = TABLES.pickups.arc;
+  if (!host.anchor) return [];
+  const { ringRadius, minRadius } = host.anchor;
+  const surface = maxRadius(host) + SHIP_RADIUS_SU + TABLES.pickups.clearance;
+  const least = Math.max(surface, minRadius, o.least ?? 0);
+  const most = Math.min(t.reach * ringRadius, o.most ?? ringRadius);
+  const wanted = o.count ?? rng.int(...t.perBody);
+
+  const radii: number[] = [];
+  let next = least;
+  while (radii.length < wanted) {
+    while (next <= most && !circleIsFree(d, host, next)) next += t.search;
+    if (next > most) break;
+    radii.push(next);
+    const even = (most - next) / Math.max(1, wanted - radii.length);
+    next += Math.max(t.gap, even * rng.range(t.evenShare, 1));
+  }
+
+  let end = d.dir > 0 ? 0 : PI;
+  return radii.map((r, i) => {
+    const [narrow, wide] = t.span;
+    const roomy = ((t.count[0] - 1) * t.step[0]) / r;
+    const tight = ((t.count[1] - 1) * t.step[1]) / r;
+    const span = clamp(rng.range(narrow, wide), Math.min(roomy, wide), Math.max(tight, narrow));
+    const count = Math.round(clamp((span * r) / rng.range(...t.step) + 1, ...t.count));
+    const from = end - d.dir * span;
+    const beyond = end + (d.dir * span) / (count - 1);
+    const spots = pickupArc(host.id, r, from, d.dir * span, count);
+    const outer = radii[i + 1] ?? r;
+    const seconds = log(outer / r) / t.reelRate;
+    end = from - (d.dir * seconds * t.spinSpeed) / Math.sqrt(outer * r);
+    const weight = t.weight[Math.min(i, t.weight.length - 1)]!;
+    return { host, r, weight, spots, beyond: { body: host.id, r, angle0: beyond, angVel: 0 } };
+  });
+}
+
+/**
+ * Shares `loot` out over arcs. Each arc gets its weight's worth, and its last pickup counts double.
+ * `kindsOf` names what an arc holds; an arc with two kinds alternates them.
+ */
+export function fillArcs(
+  d: Draft,
+  arcs: readonly HarvestArc[],
+  loot: Loot,
+  kindsOf: (arc: HarvestArc) => readonly ResourceKind[],
+): void {
+  const { lastWorth } = TABLES.pickups.arc;
+  const shares: Array<{ kind: ResourceKind; share: number; spot: Spot }> = [];
+  const total: Loot = {};
+  for (const arc of arcs) {
+    const kinds = kindsOf(arc);
+    if (kinds.length === 0) continue;
+    const parts = arc.spots.length - 1 + lastWorth;
+    arc.spots.forEach((spot, i) => {
+      const last = i === arc.spots.length - 1;
+      const kind = kinds[i % kinds.length]!;
+      const share = (arc.weight * (last ? lastWorth : 1)) / parts;
+      shares.push({ kind, share, spot });
+      total[kind] = (total[kind] ?? 0) + share;
+    });
+  }
+  for (const { kind, share, spot } of shares) {
+    addPickup(d, kind, ((loot[kind] ?? 0) * share) / total[kind]!, spot);
+  }
+}
+
+/** The body at rest in the middle, when a ship can swing around it. */
+const centreOf = (d: Draft): BodySpec | undefined =>
+  d.bodies.find((b) => b.anchor && !b.orbit && b.parent < 0 && b.kind !== 'station');
+
+/** Bodies worth swinging around, those near an outer lane first, where most ships pass. */
+function movers(d: Draft, rng: Rng): BodySpec[] {
+  const lane = TABLES.stage.laneOffset * d.radius;
+  const { hostShuffle } = TABLES.pickups;
+  return d.bodies
+    .filter((b) => b.anchor && b.orbit && b.kind !== 'station' && b.kind !== 'moon')
+    .map((b) => ({
+      b,
+      off: Math.abs(b.orbit!.a - lane) + rng.range(0, hostShuffle) * d.radius,
+    }))
+    .sort((p, q) => p.off - q.off)
+    .map(({ b }) => b);
+}
+
+/**
+ * Where a well-timed swing around this body sends the ship: a line running coreward from the side
  * of the system where bodies move coreward (east when everything turns counter-clockwise).
  */
-function releaseTrail(d: Draft, planet: BodySpec, count: number): Spot[] {
+function releaseTrail(d: Draft, host: BodySpec, count: number): Spot[] {
   const t = TABLES.pickups;
-  const x = d.dir * (planet.orbit!.a + t.trailOffset * planet.anchor!.ringRadius);
+  const x = d.dir * (host.orbit!.a + t.trailOffset * host.anchor!.ringRadius);
   return trailSpots(x, t.trailStart, t.trailStep, 2 * count)
     .filter((spot) => staysClear(d, spot.r))
     .slice(0, count);
 }
 
-/** An arc that travels with the planet and ends where the ship should let go to fly coreward. */
-function swingArc(d: Draft, rng: Rng, planet: BodySpec, count: number): Spot[] {
-  const t = TABLES.pickups;
-  const ring = planet.anchor!.ringRadius;
-  const least = planet.radius + SHIP_RADIUS_SU + t.clearance;
-  const r = clamp(rng.range(...t.swingRadius) * ring, least, ring);
-  const letGo = d.dir > 0 ? 0 : PI;
-  return pickupArc(planet.id, r, letGo - d.dir * t.swingSpan, d.dir * t.swingSpan, count);
-}
-
-/** Circling the central body close in, where it is hot. */
-function dive(d: Draft, rng: Rng, count: number): Spot[] {
-  const t = TABLES.pickups;
-  const centre = d.bodies.find((b) => !b.orbit && b.parent < 0 && b.anchor) ?? d.bodies[0]!;
-  const least = Math.max(centre.radius + SHIP_RADIUS_SU + t.clearance, centre.anchor!.minRadius);
-  let r = Math.max(least, rng.range(...t.diveRadius) * centre.radius);
-  // A planet may skim the star at that height: go around outside its path.
-  if (!centre.orbit) while (!staysClear(d, r) && r < d.radius) r += t.clearance;
-  return pickupArc(
-    centre.id,
-    r,
-    rng.range(0, TAU),
-    (TAU * (count - 1)) / count,
-    count,
-    d.dir * t.diveSpin,
-  );
+export interface SprinkleOptions {
+  /** Smallest radius of the innermost arc per body id, where the default would be too cruel. */
+  least?: Readonly<Record<number, number>>;
 }
 
 /**
- * Fills the stage up to `budget`, counting what the archetype already placed by hand. Fuel marks the
- * release lines, scrap marks the swings, snacks and rarities move into the heat as the tier rises.
+ * Fills the stage up to `budget`, counting what the archetype already placed by hand. Fuel and scrap
+ * go on harvest arcs around a few bodies, each body with its own kind, plus one short fuel line where
+ * a good release leads. Snack pods, exotic matter, boost charges and hull plates are prizes: they
+ * wait at the end of the innermost arcs only.
  */
-export function sprinklePickups(rng: Rng, d: Draft, budget: Loot): void {
+export function sprinklePickups(
+  rng: Rng,
+  d: Draft,
+  budget: Loot,
+  options: SprinkleOptions = {},
+): void {
   const { loot, pickups: t } = TABLES;
   const placed = lootTotals(d);
-  const planets = rng.shuffle(orbiters(d));
-  // Moving stars are worth leaving too.
-  const movers = d.bodies.filter(
-    (b) => b.orbit && b.anchor && b.parent < 0 && b.kind !== 'station',
-  );
-  const near = rng.shuffle(movers.filter((b) => b.orbit!.a < t.trailReach * d.radius));
-  const trailHosts = near.length ? near : planets;
-  const isRoomy = (b: BodySpec): boolean =>
-    d.bodies.every((o) => o.parent !== b.id && (o.orbit || clearOf(b, o)));
-  const moonless = planets.filter(isRoomy);
-  let nextTrail = 0;
-  let nextSwing = 0;
-
-  const trail = (count: number): Spot[] => {
-    for (let i = 0; i < trailHosts.length; i++) {
-      const spots = releaseTrail(d, trailHosts[nextTrail++ % trailHosts.length]!, count);
-      if (spots.length >= Math.min(count, t.arcCount[0])) return spots;
-    }
-    return [];
-  };
-  const swing = (count: number): Spot[] =>
-    moonless.length ? swingArc(d, rng, moonless[nextSwing++ % moonless.length]!, count) : [];
-  const risky = () => rng.chance(lerp(...t.diveChance, d.tier));
-
-  const put = (kind: ResourceKind, places: Array<(n: number) => Spot[]>, groups: number): void => {
+  const missing = (kind: ResourceKind): number => {
     const wanted = budget[kind] ?? 0;
-    const missing = wanted * (1 + rng.range(-loot.jitter, loot.jitter)) - (placed[kind] ?? 0);
-    if (missing <= loot.jitter * wanted) return;
-    const count = Math.max(1, Math.round(missing / loot.piece[kind] / groups));
-    const spots: Spot[] = [];
-    for (let g = 0; g < groups; g++) {
-      for (const place of places) {
-        const found = place(count);
-        spots.push(...found);
-        if (found.length) break;
-      }
-    }
-    const whole = kind === 'exotic' || kind === 'boost' || kind === 'hull';
-    const amount = whole ? loot.piece[kind] : missing / spots.length;
-    for (const spot of spots) addPickup(d, kind, amount, spot);
+    const left = wanted * (1 + rng.range(-loot.jitter, loot.jitter)) - (placed[kind] ?? 0);
+    return left > loot.jitter * wanted ? left : 0;
   };
 
-  const around = (n: number) => dive(d, rng, n);
-  put('fuel', [trail, swing, around], 1);
-  put('scrap', [swing, trail, around], 2);
-  put('snacks', risky() ? [around] : [swing, trail, around], 1);
-  put('exotic', [around], 1);
-  put('boost', risky() ? [around] : [trail, swing, around], 1);
-  if (rng.chance(loot.hullChance) && !budget.hull) {
-    addPickup(d, 'hull', loot.hull, around(1)[0]!);
+  const wanted = rng.int(...t.hosts);
+  const orbiters = movers(d, rng);
+  const centre = centreOf(d);
+  const groups: HarvestArc[][] = [];
+  const harvest = (host: BodySpec | undefined): void => {
+    if (!host || groups.some(([arc]) => arc!.host === host)) return;
+    const arcs = harvestArcs(d, rng, host, { least: options.least?.[host.id] });
+    if (arcs.length) groups.push(arcs);
+  };
+  // The hot middle joins in more often as the tier rises.
+  if (rng.chance(lerp(...t.diveChance, d.tier))) harvest(centre);
+  for (const host of orbiters) if (groups.length < wanted) harvest(host);
+  if (groups.length < wanted) harvest(centre);
+
+  const bulk: Loot = {};
+  for (const kind of ['fuel', 'scrap'] as const) {
+    const left = missing(kind);
+    if (left > 0) bulk[kind] = left;
   }
+  if (bulk.fuel) {
+    const count = rng.int(...t.trailCount);
+    for (const host of orbiters) {
+      const line = releaseTrail(d, host, count);
+      if (line.length < t.trailCount[0]) continue;
+      const part = groups.length ? t.trailShare * bulk.fuel : bulk.fuel;
+      for (const spot of line) addPickup(d, 'fuel', part / line.length, spot);
+      bulk.fuel -= part;
+      break;
+    }
+  }
+  const kinds = rng.shuffle((['fuel', 'scrap'] as const).filter((k) => (bulk[k] ?? 0) > 0));
+  const alone = groups.length < kinds.length;
+  const kindsOf = new Map<BodySpec, readonly ResourceKind[]>(
+    groups.map(([arc], i) => [
+      arc!.host,
+      alone || kinds.length === 0 ? kinds : [kinds[i % kinds.length]!],
+    ]),
+  );
+  fillArcs(d, groups.flat(), bulk, (arc) => kindsOf.get(arc.host)!);
+
+  // Prizes, one per innermost arc in turn, each a step further round than the one before.
+  const inner = groups.map(([arc]) => ({ arc: arc!, used: 0 }));
+  if (inner.length === 0) return;
+  let turn = 0;
+  const prize = (kind: ResourceKind, amount: number): void => {
+    const slot = inner[turn++ % inner.length]!;
+    const { spots, beyond } = slot.arc;
+    const step = beyond.angle0 - spots.at(-1)!.angle0;
+    addPickup(d, kind, amount, { ...beyond, angle0: beyond.angle0 + step * slot.used++ });
+  };
+  for (const kind of ['snacks', 'exotic', 'boost'] as const) {
+    const left = missing(kind);
+    const count = left > 0 ? Math.max(1, Math.round(left / loot.piece[kind])) : 0;
+    // Exotic matter and charges come whole.
+    const amount = kind === 'snacks' ? left / count : loot.piece[kind];
+    for (let i = 0; i < count; i++) prize(kind, amount);
+  }
+  if (rng.chance(loot.hullChance) && !budget.hull) prize('hull', loot.hull);
 }

@@ -2,6 +2,11 @@
 
 Status: **settled** (v1.0). Types: `src/contracts/galaxy.ts`, `system.ts`. Numbers are starting values; generators keep them in tables so B2 can tune.
 
+> ## Playtest 1 amendments (contracts v7, 23 Dec 06:40 UTC)
+> **§3 pickups: harvest arcs.** Around anchorable bodies, pickups sit on arcs of 5 to 9 on circles at two or three radii between the anchor minimum and the ring (radii at least 5 su apart, arcs 60° to 150°, the last pickup of an arc worth double). The richest arc is the innermost. Snack pods heal the hull and go only in risky spots, 1.0 to 1.5 per system. Free-space pickups stay as short lines along good release tangents. The generator copies the node's `boostFactor` into `SystemSpec.boostFactor`.
+> **Names.** Awe, not jokes: a catalogue designation or a classical or invented proper name plus an optional epithet by type ("Vela Reach", "HD 44179 Ashfall", "Tycho's Wake", "Charybdis Deep", "Lantern of Ix"). At least 400 combinations per archetype, no repeats in a run.
+> **§2 variety.** A route never offers the same archetype on consecutive layers; a stub archetype is hidden from the map until its real generator lands.
+
 PG's requirement: random systems must reflect the kinds of systems astronomers have actually observed, and the kind of system must change both how the slingshot plays and what resources it gives.
 
 ## 1. The route: real galactic structure as regions

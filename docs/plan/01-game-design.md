@@ -2,6 +2,8 @@
 
 v1.0. This is the short version of the whole game. The numbered specs hold the exact rules.
 
+> **Playtest 1 update (23 Dec).** After PG's first playtest the game changed in five ways; the specs carry amendment blocks and `items/FB1-playtest-1-rework.md` has the whole picture. (1) Nothing slowly runs out: hunger is off, food heals the hull. (2) Each system awards a bronze, silver or gold medal for speed earned; medals are stars; stars decide your table at the diner. (3) The tether reels in and winds up speed while held; pickups sit on arcs you sweep by steering the reel, with combos. (4) Flight is open space with landmarks and hazard fields, smooth to steer. (5) The clock runs faster the faster you go. Guiding rule, in PG's player's words: *difficulty comes from mechanical skill and taking risks to get better rewards.* Where "Resources" and "The loop" below mention rationing, read this instead.
+
 ## The pitch
 Three aliens in a flying saucer called *The Doggy Bag* have heard that the best fast food in the galaxy is served at the **A★ Diner**, in orbit around Sagittarius A*, the black hole at the centre of the Milky Way. It is 26,000 light-years away and they have a small pantry. The only way to get there before the snacks run out is to go very, very fast, and the only way to go that fast is to steal speed from the stars and planets on the way: grab a moving world with the ship's gravity anchor, swing around it, and let go at the right moment.
 

@@ -23,6 +23,7 @@ const material = new ShaderMaterial({
 - Every `src/render/shaders/<name>.glsl` works as `#include <name>`. Use `ctx.registerChunk` for chunks kept elsewhere.
 - `samplePalette(uStops, t)` takes a `uniform vec3 uStops[5]`: 0 deep, 0.25 shadow, 0.5 mid, 0.75 bright, 1 accent.
 - Read tier numbers (particles, raymarch steps, bake size) from `TIERS[ctx.quality.tier]`.
+- `ctx.quality` is what gets drawn, and can be lower than the player's choice: `autoQuality.ts` lowers the resolution and then the tier when frames stay slow. A tier change does not reload the scene, so numbers read at load time apply from the next load.
 - Keep output finite and below 60,000. The chain contains a NaN or infinite pixel, but may draw it dark.
 - MSAA smooths geometry edges only up to moderate brightness. Fade very bright shapes out in the shader.
 
