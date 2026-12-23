@@ -183,7 +183,7 @@ export class TransitEffects {
         case 'pickup':
           this.pop(e.kind, e.x, e.y);
           {
-            const combo = (e as { combo?: number }).combo ?? power.combo;
+            const combo = e.combo ?? power.combo;
             const { life, rise } = TUNING.count;
             if (combo > 1)
               this.spawn(EffectKind.Count, e.x, e.y, COUNT, life, rise, { count: combo });

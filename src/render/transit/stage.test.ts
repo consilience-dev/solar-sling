@@ -1,8 +1,9 @@
+import { Color } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { TransitState } from '@/contracts';
 import { transit } from '@/sim';
 import { lerpAngle, shipPosition } from './interpolate';
-import { formatGain } from './marks';
+import { formatGain, lineColor } from './marks';
 import { COAST, HOLD, launch, near, previewOf, transitSim } from './shots/flights';
 import { StageFrame, steerFrom } from './stage';
 import { releaseGrade, swingWindow } from './swing';
@@ -83,6 +84,23 @@ describe('StageFrame', () => {
       curr.res.fuel = prev.res.fuel + 1; // scooping while steering
       expect(steerFrom(prev, curr)).toBeCloseTo(steer, 6);
     }
+  });
+});
+
+describe('releaseGrade', () => {
+  it('counts lost speed as good when braking for a dock', () => {
+    const p = { w: 0.5, dw: -0.1, bearing: 0, wBest: 0.8, bearingBest: 0 };
+    expect(releaseGrade(p, 0.6)).toBeLessThan(0);
+    expect(releaseGrade(p, 0.6, true)).toBeGreaterThan(0.5);
+  });
+});
+
+describe('lineColor', () => {
+  it('runs from cyan through white to red', () => {
+    const at = (heat: number) => lineColor(heat, new Color());
+    expect(at(0).b).toBeGreaterThan(at(0).r);
+    expect(at(0.5).r).toBeCloseTo(at(0.5).b, 9);
+    expect(at(1).r).toBeGreaterThan(2 * at(1).b);
   });
 });
 

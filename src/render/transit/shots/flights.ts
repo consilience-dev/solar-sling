@@ -66,9 +66,6 @@ export const previewOf = (s: TransitState): ReleasePreview | null => {
 
 const TUNING = {
   maxSeconds: 20,
-  /** Used until the sim reels by itself: line lost per second, and rapidity won per halving-like step. */
-  reel: 0.6,
-  wind: 0.1,
 };
 
 /** Values the picture needs that no flight here has earned. */
@@ -77,39 +74,41 @@ export interface Extras {
   comboTimer?: number;
   dwEarned?: number;
 }
-interface Wound extends Extras {
-  windUp?: number;
-  reelMin?: number;
-}
+
+/** True once the sim pulls the line in by itself. */
+const nativeReel = (() => {
+  const s = launch(transit.fxSunlike, near(transit.fxSunlike, 3, 28, -1.9, 0.8, 1.2));
+  for (let i = 0; i < 20; i++) transitSim.step(s, HOLD);
+  return s.mode === ShipMode.Tethered && s.visitMinR > 0 && s.visitMinR < 27.9;
+})();
 
 /**
  * The reel-in and wind-up rules of 03-transit-spec section 6.3, for a sim that does not have them yet.
- * It steps aside once the balance has `windK`, because then the sim does this itself.
+ * Delete this, `nativeReel` and `snapshot` once it does.
  */
-const nativeReel = 'windK' in DEFAULT_BALANCE.transit;
-function reelIn(s: TransitState & Wound): void {
+function reelIn(s: TransitState): void {
   if (nativeReel) return;
   const body = s.spec.bodies[s.tBody];
   if (s.mode !== ShipMode.Tethered || !body?.anchor) {
     s.windUp = 0;
-    s.reelMin = undefined;
+    s.visitMinR = 0;
     return;
   }
-  const from = Math.min(s.tRadius, s.reelMin ?? s.tRadius);
+  const { reelAuto, windK } = s.balance.transit;
   const { minRadius, ringRadius } = body.anchor;
-  const to = clamp(s.tRadius * (1 - TUNING.reel * DT), minRadius, ringRadius);
-  const gain = TUNING.wind * Math.log(from / to);
+  const from = Math.min(s.tRadius, s.visitMinR || s.tRadius);
+  const to = clamp(s.tRadius * (1 - reelAuto * DT), minRadius, ringRadius);
+  const gain = windK * Math.log(from / to);
   s.tWRel += gain;
-  s.windUp = (s.windUp ?? 0) + gain;
-  s.reelMin = to;
+  s.windUp += gain;
+  s.visitMinR = to;
   s.tRadius = to;
 }
 
-/** A copy that keeps the fields above, which an older sim does not know. */
-export function snapshot(s: TransitState & Wound): TransitState & Wound {
-  const c: TransitState & Wound = transitSim.clone(s);
-  if (!nativeReel) c.windUp = s.windUp;
-  return c;
+/** A copy that keeps what `reelIn` wrote. */
+export function snapshot(s: TransitState): TransitState {
+  const { windUp, visitMinR } = s;
+  return Object.assign(transitSim.clone(s), nativeReel ? {} : { windUp, visitMinR });
 }
 
 /** Holds one input until `done`. Returns the last two states, as the app would pass them to the view. */

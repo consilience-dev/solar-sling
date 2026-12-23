@@ -53,19 +53,22 @@ const TUNING = {
   core: { idle: 0.16, near: 0.5 },
   scoop: { idle: 0.5, active: 1 },
   tether: { width: 22, shipGap: 0.95, spinTension: 1.6, spinGain: 1.1 },
-  trail: { width: 26, gain: 2.2, alpha: 1, warm: 0.8 },
+  trail: { ring: 5, width: 26, gain: 2.2, alpha: 1, warm: 0.8 },
   swirl: { count: 30, from: 0.5, to: 4, length: [0.35, 1.5], width: 5, alpha: 0.95 },
   /** At this spin the numbers leave the whirling ship and hold still beside the circle. */
   /** The wind-up number grows from `windUp` to `windUpFull` of the main one as it reaches `windFull`. */
   readout: {
-    from: 0.12,
-    to: 0.4,
+    from: 0.04,
+    to: 0.16,
     side: 150,
     windUp: 0.68,
     windUpFull: 1.15,
     windFull: 0.2,
     drop: 0.55,
     dial: 7,
+    /** Fully wound, the number turns white-gold and beats. */
+    beat: 0.1,
+    beatRate: 11,
   },
   combo: { max: 8, arc: 2.15, arcHalf: 0.8, arcWidth: 3 },
   medals: {
@@ -244,6 +247,16 @@ export class TransitMarks {
         width: this.width(T.width * (0.4 + 0.6 * p.level), f),
       },
     );
+    if (p.full > 0.01) {
+      // Fully wound: the trail closes into a ring.
+      this.rings.ring(RingKind.Line, at.x, at.y, p.radius, p.radius, {
+        color: this.color.lerp(WHITE, 0.4),
+        alpha: p.full * p.glow,
+        gain: 1.8,
+        width: this.width(T.ring, f),
+        glow: 1,
+      });
+    }
     if (heat < 0.02) return;
     for (let i = 0; i < W.count; i++) {
       const u = (i + 0.5) / W.count;
@@ -711,11 +724,12 @@ export class TransitMarks {
     if (this.wound.value === 0) return;
     const { number } = TUNING.arrow;
     const T = TUNING.readout;
-    const grown = lerp(T.windUp, T.windUpFull, clamp(p.windUp / T.windFull, 0, 1));
+    const beat = 1 + p.full * T.beat * Math.sin(this.uniforms.uTime.value * T.beatRate);
+    const grown = beat * lerp(T.windUp, T.windUpFull, clamp(p.windUp / T.windFull, 0, 1));
     const height = f.px(number * grown);
     const y = yTop - f.px(number * T.drop) - 0.5 * height;
     const dial = f.px(T.dial) * (grown / T.windUp);
-    const color = this.color.copy(MEDALS.gold);
+    const color = this.color.copy(MEDALS.gold).lerp(WHITE, 0.6 * p.full);
     this.rings.ring(RingKind.Line, x - 1.75 * height, y, dial, dial, {
       color,
       alpha: 1,
