@@ -84,6 +84,17 @@ describe('applyLifeline', () => {
     expect(map).toEqual(before);
   });
 
+  it('does nothing while hunger is off, even with an empty pantry', () => {
+    const map = quietMap();
+    const before = structuredClone(map);
+    const ship = { w: 0.3, snacks: 0, flown: true };
+    expect(
+      applyLifeline(map, runAt(map, 3, { ...ship, hungerMul: 0 }), B, unknown).nodeId,
+    ).toBeNull();
+    expect(map).toEqual(before);
+    expect(applyLifeline(map, runAt(map, 3, ship), B, unknown).nodeId).not.toBeNull();
+  });
+
   it('never touches a fresh map, on any difficulty', () => {
     for (let seed = 0; seed < 200; seed++) {
       const map = generateMap(runConfig(seed, seed % 2 ? 'snack' : 'full'), B);
