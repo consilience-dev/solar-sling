@@ -21,6 +21,11 @@ const TUNING = {
   brightness: [0.6, 3] as const,
   /** Brightness at a standstill, per cu/s of speed on screen, and at most. */
   gain: { rest: 0.4, perSpeed: 0.0024, max: 1.6 },
+  /**
+   * With `rings` the dust is how a pilot judges speed, so it goes from almost nothing to a storm: `more` is
+   * added at `at` cu/s and grows faster than the speed.
+   */
+  open: { rest: 0.12, more: 0.55, at: 160, power: 1.6, max: 3 },
 };
 
 /**
@@ -50,10 +55,12 @@ export class CruiseMotes {
   private readonly pxPerUnit = { value: 1 };
   private readonly gain = { value: 1 };
 
+  private readonly isOpen: boolean;
   private readonly ring = { value: new Vector3(0, 0, 1e9) };
 
   /** With `rings`, there is more dust near the place given to `setRing`. */
   constructor(ctx: RenderContext, seed: number, rings = false) {
+    this.isOpen = rings;
     this.object.name = 'cruise-motes';
     const rng = makeRng(seed).fork('cruise-motes');
     const [lo, hi] = TUNING.brightness;
@@ -110,11 +117,13 @@ export class CruiseMotes {
 
   /** `speed` is what the player sees, cu per real second. */
   update(pose: CruisePose, speed: number, camera: PerspectiveCamera): void {
-    const { rest, perSpeed, max } = TUNING.gain;
+    const { gain, open } = TUNING;
     this.velocity.value.copy(pose.heading).multiplyScalar(speed);
     this.ship.value.copy(pose.position);
     this.pxPerUnit.value = Math.tan((camera.fov * Math.PI) / 360) / 540;
-    this.gain.value = Math.min(max, rest + perSpeed * speed);
+    this.gain.value = this.isOpen
+      ? Math.min(open.max, open.rest + open.more * (speed / open.at) ** open.power)
+      : Math.min(gain.max, gain.rest + gain.perSpeed * speed);
   }
 
   dispose(): void {

@@ -18,6 +18,7 @@ import {
 import type { Labels } from './labels';
 import { createFlightPose, type FlightPose, interpolateFlight } from './pose';
 import { crossing, firstRing } from './rings';
+import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
 import { trimGeometry } from './trim';
@@ -444,6 +445,28 @@ describe('the outline of a hidden ring', () => {
     expect(share(rock(0, 400, 60))).toBe(1);
     expect(share(rock(30, 400, 12))).toBeCloseTo(0.2, 9);
     expect(share(rock(300, 400, 60), rock(0, -300, 60), rock(0, 1000, 60))).toBe(0);
+  });
+});
+
+describe('the buoys of a ring', () => {
+  const ring = { x: 0, y: 0, z: 1000, radius: 60 };
+  const leg = { ...momentum.makeLeg(3), gates: [ring] };
+  const s = momentum.createFlight(leg, 0.8);
+  const passed = (path: (t: number) => Vector3) => {
+    const ctx = { shared: { uTime: { value: 0 } }, glsl: (x: string) => x };
+    const rings = new SolidRings(ctx as unknown as RenderContext, leg);
+    for (let i = 0; i <= 400; i++)
+      rings.update(leg, s, { ship: path(i / 400), eye: new Vector3() }, 0, -1);
+    return rings.passed;
+  };
+
+  it('count six on the way in, none on the way out and none far to the side', () => {
+    const line = (from: number, to: number, x: number) => (t: number) =>
+      new Vector3(x, 0, -(from + (to - from) * t));
+    expect(passed(line(500, 998, 20))).toBe(6);
+    expect(passed(line(1002, 1500, 20))).toBe(0);
+    expect(passed(line(500, 998, 400))).toBe(0);
+    expect(passed(line(1500, 1002, 0))).toBe(6);
   });
 });
 
