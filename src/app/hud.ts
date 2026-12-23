@@ -120,6 +120,8 @@ export function cruiseHud(session: Session, s: CruiseState): HudModel {
     systemName: target?.name ?? '',
     regionName: REGION_NAMES[(along < 0.5 ? from : (target ?? from)).region],
     ringsPassed: rings.passed,
+    flow: s.flowActive,
+    dodgeReady: 1 - Math.min(1, s.dodgeCooldown / s.balance.cruise.dodgeCooldown),
     ringsTotal: rings.total,
   };
 }

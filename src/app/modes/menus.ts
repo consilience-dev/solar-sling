@@ -1,3 +1,4 @@
+import { derive, makeRng } from '@/core';
 import { run as runLogic } from '@/sim';
 import { EMPTY_HUD, menuHud } from '../hud';
 import type { GameContext, Mode } from '../types';
@@ -84,9 +85,11 @@ export function upgradeMode(game: GameContext): UpgradeMode {
   });
   return {
     enter() {
-      const { run, spec, offers } = game.session;
+      const { run, spec } = game.session;
       autoplay.restart();
-      runLogic.makeOffer(run, spec!, offers, game.deps.balance);
+      // Each stage draws from its own stream, so a run that is continued later sees the same cards.
+      const rng = makeRng(derive(run.config.seed, 'offers', run.history.length));
+      if (!run.offer) runLogic.makeOffer(run, spec!, rng, game.deps.balance);
       game.publish();
       game.deps.store.hud.value = menuHud(game.session, 'upgrade');
       if (spec!.archetype === 'outpost') game.deps.crew.say('outpost', spec);

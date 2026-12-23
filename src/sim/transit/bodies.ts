@@ -65,6 +65,14 @@ function pulseAt(spec: SystemSpec, body: number, t: number): number {
   return p === null ? 1 : 1 + p.amplitude * sin((TAU * t) / p.period + p.phase0);
 }
 
+/** How fast a pulsating surface moves outward, in beta units. Negative while it shrinks. */
+export function surfaceBeta(spec: SystemSpec, body: number, t: number): number {
+  const { pulsation: p, radius } = spec.bodies[body]!;
+  if (p === null) return 0;
+  const rate = TAU / p.period;
+  return (radius * p.amplitude * rate * cos(rate * t + p.phase0)) / C_SU;
+}
+
 /** Scale that brings a velocity under the speed cap. */
 function capScale(vx: number, vy: number): number {
   const sq = vx * vx + vy * vy;
