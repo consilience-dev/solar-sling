@@ -91,8 +91,12 @@ export const TUNING = {
   pickupReach: 5,
   /** Rapidity gained between entry and gate for one, two and three stars. */
   stars: [0.25, 0.5, 0.8],
-  /** The current inside the rim: how deep it is, su, and how hard it turns the ship, radians per second. */
-  rim: { depth: 16, turn: 7 },
+  /**
+   * The current inside the rim flows to the gate and takes a drifting ship along: how deep it is, su, how hard
+   * it turns the ship, radians per second, and how much it adds to its way, su per second. Steering or
+   * grabbing a ring gets the ship out of it.
+   */
+  rim: { depth: 16, turn: 7, flow: 60 },
   steer: {
     /** Radians per world second at rest, and how much rapidity weakens it. */
     rate: 1.6,
