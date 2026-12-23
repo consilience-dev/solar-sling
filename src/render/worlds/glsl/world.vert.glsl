@@ -18,7 +18,7 @@ void main() {
   float along = middle - sqrt(max(1.0 - dot(off, off), 0.0));
   if (middle <= 0.0) along = 1.0;
   vRay = dir * along;
-  vec3 at = cameraPosition + vRay * uDrawn;
+  vec3 at = cameraPosition + vRay * uDrawn * NEARER;
   vDoppler = relDoppler(dir);
   gl_Position = projectionMatrix * viewMatrix * vec4(relWorldPosition(at), 1.0);
 }

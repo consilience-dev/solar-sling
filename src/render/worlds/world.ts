@@ -36,6 +36,8 @@ export const TUNING = {
   airTop: 9,
   airHaze: 0.05,
   airLight: 0.85,
+  /** The air lies this much nearer than the ground, or the soft edge of the ground would hide it along the limb. */
+  airNearer: 0.98,
   /** Room for the soft edge of the ground, in pixels. */
   margin: 2,
   /** After the sky, the stars and the nebulae, before everything that floats in front. */
@@ -137,6 +139,7 @@ export class World {
             AIR_TOP: float(TUNING.airTop),
             AIR_HAZE: float(TUNING.airHaze),
             AIR_LIGHT: float(TUNING.airLight),
+            NEARER: float(name === 'air' ? TUNING.airNearer : 1),
             ...(look.hasClouds && { HAS_CLOUDS: '' }),
           },
           transparent: true,
@@ -189,7 +192,7 @@ export class World {
     this.air.material.uniforms.uAngles!.value.set(
       Math.max(0, edge - margin),
       // Down in the air it is all round.
-      far <= top ? Math.PI * 0.75 : Math.asin(top / far) + margin,
+      far <= top ? Math.PI : Math.asin(top / far) + margin,
     );
 
     const angle = this.start + (2 * Math.PI * time) / look.day;
