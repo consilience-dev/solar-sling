@@ -1,4 +1,4 @@
-import { type Camera, Scene, Vector3 } from 'three';
+import { type Camera, type Object3D, Scene, Vector3 } from 'three';
 import type { FrameInfo, GameEvent, ReleasePreview, SystemSpec, TransitState } from '@/contracts';
 import { C_SU, SHIP_RADIUS_SU } from '@/contracts';
 import { clamp } from '@/core/dmath';
@@ -8,9 +8,9 @@ import { createBodyView, registerBodyView } from '../bodies/registry';
 import { createStarView, starTint } from '../bodies/star';
 import { PALETTES } from '../core/palettes';
 import type { BodyView, BodyViewFrame, LightInfo } from '../core/types';
-import type { TransitSceneView, ViewHost } from '../core/views';
+import { loadInParts, type Parts, type TransitSceneView, type ViewHost } from '../core/views';
 import { createShip, type ShipView, type ShipVisualState } from '../ship';
-import { type Backdrop, createBackdrop } from './backdrop';
+import { type Backdrop, createUnpaintedBackdrop } from './backdrop';
 import { type CameraFollow, TransitCamera } from './camera';
 import { TransitEffects } from './effects';
 import { createTransitLayers, LAYER_Z, type TransitLayer } from './layers';
@@ -193,20 +193,17 @@ export function createTransitView(host: ViewHost): StageView {
     modeBlend: 0,
   };
 
+  /** What was made for the stage so far, also while it is still loading. */
+  const made: Array<{ object: Object3D; dispose(): void }> = [];
+  let loading: Parts | null = null;
+
   const unload = () => {
-    if (!stage) return;
-    for (const b of stage.bodies) {
-      b.object.removeFromParent();
-      b.dispose();
+    loading?.return();
+    loading = null;
+    for (const part of made.splice(0)) {
+      part.object.removeFromParent();
+      part.dispose();
     }
-    for (const l of stage.layers) {
-      l.object.removeFromParent();
-      l.dispose();
-    }
-    stage.backdrop.object.removeFromParent();
-    stage.backdrop.dispose();
-    stage.ship.object.removeFromParent();
-    stage.ship.dispose();
     stage = null;
   };
 
@@ -283,45 +280,63 @@ export function createTransitView(host: ViewHost): StageView {
     ship.update(shipState, { ...bodyFrame, lights: shipLights(bodyFrame.lights, pose) });
   };
 
+  const keep = <T extends (typeof made)[number]>(part: T): T => {
+    made.push(part);
+    return part;
+  };
+
+  function* assemble(spec: SystemSpec): Parts {
+    host.post.lift.copy(PALETTES[spec.backdrop.palette][0]!);
+    const bodies: BodyView[] = [];
+    for (const b of spec.bodies) {
+      bodies.push(keep(createBodyView(b, ctx)));
+      yield;
+    }
+    const ship = keep(createShip(ctx));
+    yield;
+    const layers = createTransitLayers(spec, ctx).map(keep);
+    yield;
+    const backdrop = keep(createUnpaintedBackdrop(spec.backdrop, ctx));
+    yield* backdrop.painting();
+    const { lights, lightBodies } = collectLights(spec);
+    backdrop.object.position.z = LAYER_Z.backdrop;
+    scene.add(backdrop.object, ship.object);
+    for (const { object } of [...bodies, ...layers]) scene.add(object);
+    stage = {
+      spec,
+      frame: new StageFrame(spec),
+      bodies,
+      spinners: spec.hazards.flatMap((h) => {
+        const view = h.kind === 'beam' ? bodies[h.body] : undefined;
+        return h.kind === 'beam' && canSpin(view)
+          ? [{ view, phase0: h.phase0, angVel: h.angVel }]
+          : [];
+      }),
+      lights,
+      planetLights: lights.map((l) => ({
+        ...l,
+        color: l.color.clone().multiplyScalar(TUNING.daylight),
+      })),
+      lightBodies,
+      backdrop,
+      ship,
+      layers,
+      effects: new TransitEffects(marks.wound),
+    };
+    rig.reset();
+    power.reset();
+    lastT = Number.NaN;
+  }
+
   return {
     scene,
     camera: rig.camera,
 
     async load(spec: SystemSpec) {
       unload();
-      host.post.lift.copy(PALETTES[spec.backdrop.palette][0]!);
-      const bodies = spec.bodies.map((b) => createBodyView(b, ctx));
-      const backdrop = createBackdrop(spec.backdrop, ctx);
-      const ship = createShip(ctx);
-      const layers = createTransitLayers(spec, ctx);
-      const { lights, lightBodies } = collectLights(spec);
-      backdrop.object.position.z = LAYER_Z.backdrop;
-      scene.add(backdrop.object, ship.object);
-      for (const { object } of [...bodies, ...layers]) scene.add(object);
-      stage = {
-        spec,
-        frame: new StageFrame(spec),
-        bodies,
-        spinners: spec.hazards.flatMap((h) => {
-          const view = h.kind === 'beam' ? bodies[h.body] : undefined;
-          return h.kind === 'beam' && canSpin(view)
-            ? [{ view, phase0: h.phase0, angVel: h.angVel }]
-            : [];
-        }),
-        lights,
-        planetLights: lights.map((l) => ({
-          ...l,
-          color: l.color.clone().multiplyScalar(TUNING.daylight),
-        })),
-        lightBodies,
-        backdrop,
-        ship,
-        layers,
-        effects: new TransitEffects(marks.wound),
-      };
-      rig.reset();
-      power.reset();
-      lastT = Number.NaN;
+      const parts = assemble(spec);
+      loading = parts;
+      await loadInParts(parts, host.nextFrame, () => loading === parts);
     },
 
     update(

@@ -1,13 +1,13 @@
 import { Color, PerspectiveCamera, Scene, Vector3 } from 'three';
 import type { CruiseState, FrameInfo, GameEvent, LegSpec } from '@/contracts';
 import { PALETTES } from '../core/palettes';
-import type { CruiseSceneView, ViewHost } from '../core/views';
+import { type CruiseSceneView, loadInParts, type Parts, type ViewHost } from '../core/views';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { ChaseCamera } from './camera';
 import { CruiseClouds } from './clouds';
 import { CruiseEffects } from './effects';
 import { LandmarkLights } from './landmarks';
-import { type CruiseBuiltin, type CruiseLayer, createCruiseLayers } from './layers';
+import { type CruiseBuiltin, type CruiseLayer, cruiseLayerMakers } from './layers';
 import { Marks } from './marks';
 import { type Mastery, readMastery } from './mastery';
 import { CruiseMotes } from './motes';
@@ -71,22 +71,77 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
   let targetCam = false;
   post.autoExposure = 1;
 
+  /** What was made for the flight so far, also while it is still loading. */
+  const made: Array<{ dispose(): void }> = [];
+  const keep = <T extends { dispose(): void }>(part: T): T => {
+    made.push(part);
+    return part;
+  };
+  let loading: Parts | null = null;
+
   const unload = () => {
-    if (!parts) return;
-    for (const layer of parts.layers) {
-      layer.object.removeFromParent();
-      layer.dispose();
-    }
-    parts.sky?.dispose();
-    parts.stars?.dispose();
-    parts.clouds?.dispose();
-    for (const part of [parts.motes, parts.rogues, parts.solids, parts.effects]) part.dispose();
-    parts.sparks.dispose();
-    parts.ship.dispose();
-    parts.marks.dispose();
+    loading?.return();
+    loading = null;
+    for (const layer of parts?.layers ?? []) layer.object.removeFromParent();
+    for (const part of made.splice(0)) part.dispose();
     parts = null;
     scene.clear();
   };
+
+  function* assemble(leg: LegSpec): Parts {
+    if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
+      installRelativityLUTs(ctx.shared);
+    const layers: CruiseLayer[] = [];
+    for (const make of cruiseLayerMakers(leg, ctx, camera)) {
+      layers.push(keep(make()));
+      // Layers paint skies and clouds while they are made.
+      yield 'frame';
+    }
+    const taken = new Set<CruiseBuiltin>(layers.flatMap((l) => l.replaces ?? []));
+    const marks = keep(new Marks(ctx));
+    const nav = new Navigation(marks);
+    nav.load(leg);
+    const sparks = keep(new Sparks(ctx));
+    yield;
+    const solids = keep(new CruiseSolids(ctx, leg));
+    yield;
+    const sky = taken.has('sky') ? null : keep(new CruiseSky(ctx, leg.backdrop));
+    const stars = taken.has('stars') ? null : keep(new CruiseStars(ctx, leg.backdrop));
+    const motes = keep(new CruiseMotes(ctx, leg.seed));
+    yield;
+    const clouds = taken.has('clouds') ? null : keep(new CruiseClouds(ctx, leg));
+    yield;
+    const rogues = keep(new CruiseRogues(ctx, leg));
+    yield;
+    const effects = keep(new CruiseEffects(ctx, sparks, solids, leg.seed));
+    const ship = keep(new ShipRig(ctx));
+    if (sky) scene.add(sky.object);
+    if (stars) scene.add(stars.object);
+    for (const layer of layers) scene.add(layer.object);
+    if (clouds) scene.add(clouds.object);
+    scene.add(rogues.object, solids.object, sparks.object);
+    scene.add(effects.vignette);
+    scene.add(motes.object, ship.object, marks.object);
+    lift[0].copy(PALETTES[leg.backdrop.paletteFrom][0]!);
+    lift[1].copy(PALETTES[leg.backdrop.paletteTo][0]!);
+    chase.reset();
+    pace = 1;
+    parts = {
+      layers,
+      sky,
+      stars,
+      motes,
+      clouds,
+      rogues,
+      solids,
+      sparks,
+      effects,
+      landmarks: new LandmarkLights(leg),
+      ship,
+      marks,
+      nav,
+    };
+  }
 
   const react = (events: readonly GameEvent[], s: CruiseState) => {
     if (!parts) return;
@@ -118,41 +173,9 @@ export function createCruiseView(host: ViewHost): CruiseGameView {
 
     async load(leg: LegSpec) {
       unload();
-      if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
-        installRelativityLUTs(ctx.shared);
-      const layers = createCruiseLayers(leg, ctx, camera);
-      const taken = new Set<CruiseBuiltin>(layers.flatMap((l) => l.replaces ?? []));
-      const marks = new Marks(ctx);
-      const nav = new Navigation(marks);
-      nav.load(leg);
-      const sparks = new Sparks(ctx);
-      const solids = new CruiseSolids(ctx, leg);
-      parts = {
-        layers,
-        sky: taken.has('sky') ? null : new CruiseSky(ctx, leg.backdrop),
-        stars: taken.has('stars') ? null : new CruiseStars(ctx, leg.backdrop),
-        motes: new CruiseMotes(ctx, leg.seed),
-        clouds: taken.has('clouds') ? null : new CruiseClouds(ctx, leg),
-        rogues: new CruiseRogues(ctx, leg),
-        solids,
-        sparks,
-        effects: new CruiseEffects(ctx, sparks, solids, leg.seed),
-        landmarks: new LandmarkLights(leg),
-        ship: new ShipRig(ctx),
-        marks,
-        nav,
-      };
-      if (parts.sky) scene.add(parts.sky.object);
-      if (parts.stars) scene.add(parts.stars.object);
-      for (const layer of layers) scene.add(layer.object);
-      if (parts.clouds) scene.add(parts.clouds.object);
-      scene.add(parts.rogues.object, parts.solids.object, sparks.object);
-      scene.add(parts.effects.vignette);
-      scene.add(parts.motes.object, parts.ship.object, marks.object);
-      lift[0].copy(PALETTES[leg.backdrop.paletteFrom][0]!);
-      lift[1].copy(PALETTES[leg.backdrop.paletteTo][0]!);
-      chase.reset();
-      pace = 1;
+      const job = assemble(leg);
+      loading = job;
+      await loadInParts(job, host.nextFrame, () => loading === job);
     },
 
     update(prev: CruiseState, curr: CruiseState, frame: FrameInfo, events: readonly GameEvent[]) {
