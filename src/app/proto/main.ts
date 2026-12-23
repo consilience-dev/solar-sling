@@ -15,6 +15,7 @@ import {
   buildCourse,
   CORNER_AT,
   chooseCourse,
+  FLANK_AT,
   type Flight,
   FREE_FLIGHT,
   GLIDE_AT,
@@ -87,7 +88,9 @@ const TUNING = {
   /** With this ending to its address the page draws the plain sketch, as it does where WebGL is missing. */
   sketch: '#sketch',
   /** With one of these endings to its address the page starts with that course. */
-  courses: { '#corner': CORNER_AT, '#glide': GLIDE_AT } as Readonly<Record<string, number>>,
+  courses: { '#corner': CORNER_AT, '#glide': GLIDE_AT, '#flank': FLANK_AT } as Readonly<
+    Record<string, number>
+  >,
 };
 
 const ENGINE_TOAST: Record<Engine, string> = {

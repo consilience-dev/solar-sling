@@ -7,6 +7,7 @@ import {
   chooseCourse,
   courseFor,
   courseOf,
+  FLANK_AT,
   FREE_FLIGHT,
   GLIDE_AT,
   isInStream,
@@ -30,10 +31,11 @@ describe('courses', () => {
     expect(courses[4]!.gates[0]).not.toEqual(courses[5]!.gates[0]);
   });
 
-  it('have the corner round a star and the hulls to glide on among them, and go on after them', () => {
+  it('have the corner round a star, the hulls to glide on and the giant planet among them, and go on after them', () => {
     expect(courseFor(GLIDE_AT, 1).surfaces?.length).toBeGreaterThan(0);
     expect(courseFor(CORNER_AT, 1).pulls?.length).toBeGreaterThan(0);
-    expect(courseFor(GLIDE_AT + 1, 1).gates[0]).not.toEqual(courseFor(CORNER_AT - 1, 1).gates[0]);
+    expect(courseFor(FLANK_AT, 1).landmark).toMatchObject({ look: 'giant', isDown: true });
+    expect(courseFor(FLANK_AT + 1, 1).gates[0]).not.toEqual(courseFor(CORNER_AT - 1, 1).gates[0]);
   });
 
   it('give about the same speed in all, however many rings they have', () => {
