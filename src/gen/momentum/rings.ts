@@ -41,6 +41,8 @@ const TUNING = {
    * then pushes until it flies straight at the next one.
    */
   line: { speed: 160, thrust: 100, delay: 0.35, step: 1 / 30, off: 0.6, seconds: 60 },
+  /** Par, as a share of the time the line takes. */
+  par: 1,
   /** Free of standing rocks on every side of the line, and more of it just after a ring, where everybody turns. */
   lane: { room: 45, afterRing: 95, seconds: 1.4 },
 
@@ -79,6 +81,8 @@ const TUNING = {
   wisps: { count: 3, at: [0.3, 0.75] as Span },
   /** Stretches with a boost orb in the gap of their belt. */
   orbs: [2, 4],
+  /** Nothing that moves comes this near the way to the first ring: the first seconds are calm. */
+  calm: 90,
   /** Free space round rings and pickups. */
   room: 24,
   tries: 40,
@@ -105,6 +109,10 @@ export interface RingMap extends Omit<FlightLeg, 'rocks' | 'gates' | 'destinatio
   gates: Ring[];
   destination: Ring & { name: string };
   bounds: { x: Span; y: Span; z: Span };
+  /** Seconds that a good flight takes. */
+  par: number;
+  /** Length of the line through all rings, cu. */
+  lineLength: number;
 }
 
 /** A moment on the line. */
@@ -149,6 +157,9 @@ class Builder {
     this.placeWanderers(this.rng.fork('wanderers'));
     this.scatter(this.rng.fork('scattered'));
     const top = Math.max(...this.stops.map((p) => p.z));
+    const lineLength = this.line
+      .slice(1)
+      .reduce((sum, p, i) => sum + distance(p, this.line[i]!), 0);
     const side: Span = [-bounds.side, bounds.side];
     const { rocks, wisps, orbs, gates } = this;
     const destination = { ...this.destination, name: this.rng.fork('name').pick(NAMES) };
@@ -161,6 +172,8 @@ class Builder {
       gates,
       destination,
       bounds: { x: side, y: side, z: [-bounds.beyond, top + bounds.beyond] },
+      par: this.line.at(-1)!.t * TUNING.par,
+      lineLength,
     };
   }
 
@@ -420,7 +433,8 @@ class Builder {
         (g) => distance(at, g) > reach + g.radius,
       );
       const isInRock = this.rocks.some((o) => !o.swing && distance(at, o) < radius + o.radius);
-      if (!isOffRings || isInRock || toSegment(at, ORIGIN, start) < reach + room) return false;
+      if (!isOffRings || isInRock || toSegment(at, ORIGIN, start) < reach + TUNING.calm)
+        return false;
     }
     this.push(p, radius, a, b, seconds);
     return true;
