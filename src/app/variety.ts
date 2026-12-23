@@ -11,7 +11,7 @@ const TUNING = {
   strangerWeight: 0.01,
   /** What it costs to meet a kind again, per stop that had it one, two, three or four stops back. */
   repeatCost: [1000, 1000, 10, 1],
-  /** What it costs to leave a fork whose stops all have the same reason. Only a repeat within two stops is worse. */
+  /** What it costs to break `keepsChoices`. Only a repeat within two stops is worse. */
   flatCost: 100,
   /** From this cost on, a riskier kind is the lesser evil. */
   tooClose: 10,
@@ -28,8 +28,8 @@ const EVERY_KIND = (Object.keys(ARCHETYPE_TABLE) as ArchetypeId[]).filter((id) =
 /**
  * Changes the kind of a stop where a route would meet the same kind again within a few stops or the choice
  * would hold it twice, and wherever it is `hidden` because it is not good enough yet.
- * Makes a stop riskier only to keep a kind from coming back within three stops, or a fork from offering a
- * single reason (fast, safe or rich).
+ * Makes a stop riskier only to keep a kind from coming back within three stops, or to keep the choices real
+ * (see `keepsChoices`).
  */
 export function withVariety(map: GalaxyMap, hidden: ReadonlySet<ArchetypeId>): GalaxyMap {
   const uses = new Map<ArchetypeId, number>();
@@ -61,17 +61,28 @@ export function withVariety(map: GalaxyMap, hidden: ReadonlySet<ArchetypeId>): G
 const sources = (map: GalaxyMap, ids: readonly number[]) =>
   map.edges.filter((e) => ids.includes(e.to)).map((e) => e.from);
 
-/** False when a fork that leads here would offer a single reason (fast, safe or rich) with this kind. */
+/**
+ * False when a fork that leads here would offer a single reason (fast, safe or rich) with this kind, or when
+ * a route would then have two choices in a row without a safe stop.
+ */
 function keepsChoices(
   map: GalaxyMap,
   id: number,
   kind: ArchetypeId,
   nodes: readonly MapNode[],
 ): boolean {
+  const stopsAfter = (from: number) => map.edges.filter((e) => e.from === from).map((e) => e.to);
+  const reasonsAfter = (from: number) =>
+    stopsAfter(from).map((to) => reasonOf(to === id ? kind : nodes[to]!.archetype));
+  const isUnsafe = (from: number) => {
+    const reasons = reasonsAfter(from);
+    return reasons.length > 1 && !reasons.includes('safe');
+  };
   return sources(map, [id]).every((from) => {
-    const stops = map.edges.filter((e) => e.from === from).map((e) => e.to);
-    const reasons = stops.map((to) => reasonOf(to === id ? kind : nodes[to]!.archetype));
-    return stops.length < 2 || new Set(reasons).size > 1;
+    const reasons = reasonsAfter(from);
+    if (reasons.length < 2) return true;
+    const neighbours = [...sources(map, [from]), ...stopsAfter(from)];
+    return new Set(reasons).size > 1 && !(isUnsafe(from) && neighbours.some(isUnsafe));
   });
 }
 

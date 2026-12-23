@@ -105,8 +105,17 @@ export const REGION_WEIGHTS: Record<RegionId, Partial<Record<ArchetypeId, number
     blackHole: 10,
     binaryBlackHole: 6,
   },
-  cmz: { blueGiant: 30, pulsar: 15, cluster: 25, xrayBinary: 15, binaryBlackHole: 15 },
-  // Both giants are seen around the real centre. Without them a route from a cluster has only fast stops.
+  // The red giants are the only safe stops there. Old giants are common around the real centre too.
+  cmz: {
+    blueGiant: 24,
+    pulsar: 12,
+    cluster: 20,
+    xrayBinary: 12,
+    binaryBlackHole: 12,
+    redGiant: 20,
+  },
+  // Both giants are seen around the real centre. Without them a route from a cluster has only fast stops,
+  // and without the red ones no route could end on a safe stop.
   nuclearCluster: {
     pulsar: 10,
     cluster: 30,

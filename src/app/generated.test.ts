@@ -78,6 +78,23 @@ describe('generated runs', () => {
     expect(flat / forks).toBeLessThan(0.01);
   });
 
+  it('hardly ever has two choices in a row without a safe stop', () => {
+    let met = 0;
+    let again = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const { nodes, edges } = content.map({ ...CONFIG, seed, length: 'full' });
+      const lacksSafe = nodes.map(({ id }) => {
+        const kinds = edges.filter((e) => e.from === id).map((e) => nodes[e.to]!.archetype);
+        return kinds.length > 1 && !kinds.some((kind) => reasonOf(kind) === 'safe');
+      });
+      for (const { from, to } of edges) {
+        met++;
+        if (lacksSafe[from] && lacksSafe[to]) again++;
+      }
+    }
+    expect(again / met).toBeLessThan(0.02);
+  });
+
   it('leaves the stops of a first run as the generator chose them', () => {
     const balance = firstRunBalance(BALANCE);
     for (let seed = 1; seed <= 100; seed++) {

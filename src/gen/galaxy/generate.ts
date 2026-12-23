@@ -97,6 +97,12 @@ function spreadLaterals(rng: Rng, count: number): number[] {
 }
 
 type Stop = Pick<MapNode, 'id' | 'archetype' | 'lateral'>;
+interface Source extends Stop {
+  /** The choice that led here had no safe stop, so the next one has to. */
+  needsSafe: boolean;
+}
+
+const isSafe = (stop: Pick<Stop, 'archetype'>): boolean => reasonOf(stop.archetype) === 'safe';
 
 const gap = (a: Stop, b: Stop): number => Math.abs(a.lateral - b.lateral);
 /** Nearest first. */
@@ -111,15 +117,18 @@ const alwaysChanges = (from: readonly Stop[], routes: readonly Stop[][]): boolea
 const alwaysDiffers = (routes: readonly Stop[][]): boolean =>
   routes.every((r) => r.length < 2 || new Set(r.map((b) => reasonOf(b.archetype))).size > 1);
 
-const isGood = (from: readonly Stop[], routes: readonly Stop[][]): boolean =>
-  alwaysChanges(from, routes) && alwaysDiffers(routes);
+/** True when no route has two choices in a row without a safe stop. */
+const restsInTime = (from: readonly Source[], routes: readonly Stop[][]): boolean =>
+  routes.every((r, i) => r.length < 2 || !from[i]!.needsSafe || r.some(isSafe));
+
+const isGood = (from: readonly Source[], routes: readonly Stop[][]): boolean =>
+  alwaysChanges(from, routes) && alwaysDiffers(routes) && restsInTime(from, routes);
 
 /**
  * Targets per source: the two or three nearest, with every target reached at least once. Null when the
- * arrangement does not allow that, leads to the same kind of system twice in a row, or has a fork
- * without a real choice.
+ * arrangement does not allow that, or when the links break one of the rules above.
  */
-function linkNearest(rng: Rng, from: readonly Stop[], to: readonly Stop[]): Stop[][] | null {
+function linkNearest(rng: Rng, from: readonly Source[], to: readonly Stop[]): Stop[][] | null {
   const nearest = from.map((a) => byGap(a, to));
   const counts = from.map(() => (rng.chance(TUNING.thirdRouteChance) ? 3 : 2));
   const routes = from.map((_, i) => nearest[i]!.slice(0, counts[i]));
@@ -141,7 +150,7 @@ function linkNearest(rng: Rng, from: readonly Stop[], to: readonly Stop[]): Stop
  * Near the core every system leads to all of the next layer, less one of its own kind. That one has to be
  * the farthest, because a gap in the middle of the fan would leave no room for a flight course.
  */
-function linkAll(from: readonly Stop[], to: readonly Stop[]): Stop[][] | null {
+function linkAll(from: readonly Source[], to: readonly Stop[]): Stop[][] | null {
   const routes = from.map((a) => {
     const all = byGap(a, to);
     return all.at(-1)!.archetype === a.archetype ? all.slice(0, -1) : all;
@@ -160,7 +169,7 @@ function arrange(
   hand: ArchetypeId[],
   laterals: readonly number[],
   firstId: number,
-  from: readonly Stop[],
+  from: readonly Source[],
   intoCore: boolean,
 ): number[][] | null {
   for (let i = 0; i < TUNING.shuffles; i++) {
@@ -208,6 +217,8 @@ export function generateMap(
   };
 
   let previous: ArchetypeId[] = [];
+  /** Stops that some route reaches by a choice without a safe stop. */
+  const needsSafe = new Set<number>();
   for (let layer = 0; layer < layerTotal; layer++) {
     const rng = stream('layer', layer);
     const radiusLy = table.radiusLy[layer]!;
@@ -219,7 +230,10 @@ export function generateMap(
     let hand: ArchetypeId[] = [layer === 0 ? 'sunlike' : 'sgrA'];
     let laterals = spreadLaterals(rng, hand.length);
     let routes: number[][] | null = layer === 0 ? [] : null;
-    const from = (layers[layer - 1] ?? []).map((id) => nodes[id]!);
+    const from = (layers[layer - 1] ?? []).map((id) => ({
+      ...nodes[id]!,
+      needsSafe: needsSafe.has(id),
+    }));
     for (let i = 0; i < TUNING.drawTries && routes === null; i++) {
       if (isFirstRun) {
         hand = rng.shuffle(FIRST_RUN[layer]!.map((options) => rng.pick(options)));
@@ -261,6 +275,10 @@ export function generateMap(
         return id;
       }),
     );
+    for (const route of routes) {
+      if (route.length > 1 && !route.some((id) => isSafe(nodes[id]!)))
+        for (const id of route) needsSafe.add(id);
+    }
   }
 
   const edges: MapEdge[] = [];

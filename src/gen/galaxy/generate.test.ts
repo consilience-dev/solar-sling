@@ -174,48 +174,60 @@ describe('candidates', () => {
     }
   });
 
-  it('follows the region weights within sampling error', () => {
-    // Chance that three draws without replacement include `target`, among the hands that offer a choice:
-    // a hand with a single reason can never be linked, so it is always drawn again.
-    const inclusion = (region: RegionId, target: ArchetypeId): number => {
+  it('follows the region weights among kinds with the same reason', () => {
+    // The rules on forks decide how many stops are fast, safe or rich, and favour safe ones. Given that mix,
+    // the weights decide which kinds they are. So this compares with the chance of three draws without
+    // replacement to include a kind, among the hands with the same mix.
+    const mixOf = (hand: readonly ArchetypeId[]): string => hand.map(reasonOf).sort().join();
+    const expectedShares = (
+      region: RegionId,
+      mixes: readonly string[],
+    ): Map<ArchetypeId, number> => {
       const entries = Object.entries(REGION_WEIGHTS[region]) as Array<[ArchetypeId, number]>;
-      let kept = 0;
-      let withTarget = 0;
-      const walk = (left: typeof entries, hand: ArchetypeId[], p: number): void => {
+      const hands: Array<{ hand: ArchetypeId[]; p: number }> = [];
+      const draw = (left: typeof entries, hand: ArchetypeId[], p: number): void => {
         if (hand.length === 3) {
-          if (new Set(hand.map((id) => reasonOf(id))).size < 2) return;
-          kept += p;
-          if (hand.includes(target)) withTarget += p;
+          hands.push({ hand, p });
           return;
         }
         const total = left.reduce((sum, [, w]) => sum + w, 0);
-        for (const [id, w] of left) {
-          walk(
+        for (const [id, w] of left)
+          draw(
             left.filter(([other]) => other !== id),
             [...hand, id],
             (p * w) / total,
           );
-        }
       };
-      walk(entries, [], 1);
-      return withTarget / kept;
+      draw(entries, [], 1);
+      const shares = new Map<ArchetypeId, number>();
+      for (const mix of new Set(mixes)) {
+        const same = hands.filter(({ hand }) => mixOf(hand) === mix);
+        const total = same.reduce((sum, { p }) => sum + p, 0);
+        const share = mixes.filter((m) => m === mix).length / mixes.length;
+        for (const { hand, p } of same)
+          for (const id of hand) shares.set(id, (shares.get(id) ?? 0) + (share * p) / total);
+      }
+      return shares;
     };
-    // Layers past the gentle rule, one per region. In the disk the link rules shift these by under 4%.
-    // Every system before the CMZ links to all of it, so there a hand also has to suit all of them. Over
-    // 6,000 maps that moves clusters from 73% to 65% and blue giants from 80% to 85%, hence the 0.1.
-    for (const [layer, region, shift] of [
-      [5, 'scutumArm', 0],
-      [7, 'normaArm', 0],
-      [8, 'bulge', 0],
-      [9, 'cmz', 0.1],
+    // Layers past the gentle rule, one per region.
+    for (const [layer, region] of [
+      [5, 'scutumArm'],
+      [7, 'normaArm'],
+      [8, 'bulge'],
+      [9, 'cmz'],
+      [10, 'nuclearCluster'],
     ] as const) {
+      const hands = FULL.map((map) =>
+        rowsOf(map)
+          [layer]!.filter((n) => !isOutpost(n))
+          .map((n) => n.archetype),
+      );
+      const expected = expectedShares(region, hands.map(mixOf));
       for (const id of Object.keys(REGION_WEIGHTS[region]) as ArchetypeId[]) {
-        const hits = FULL.filter((map) => rowsOf(map)[layer]!.some((n) => n.archetype === id));
-        const p = inclusion(region, id);
-        const sigma = Math.sqrt((p * (1 - p)) / FULL.length);
-        expect(Math.abs(hits.length / FULL.length - p), `${region} ${id}`).toBeLessThan(
-          shift + 4 * sigma,
-        );
+        const p = expected.get(id)!;
+        const got = hands.filter((hand) => hand.includes(id)).length / hands.length;
+        const sigma = Math.sqrt((p * (1 - p)) / hands.length);
+        expect(Math.abs(got - p), `${region} ${id}`).toBeLessThan(4 * sigma);
       }
     }
   });
@@ -260,6 +272,18 @@ describe('edges', () => {
         const reasons = outEdges(map, node.id).map((e) => reasonOf(map.nodes[e.to]!.archetype));
         if (reasons.length > 1)
           expect(new Set(reasons).size, map.seed + node.name).toBeGreaterThan(1);
+      }
+    }
+  });
+
+  it('never has two choices in a row without a safe stop', () => {
+    for (const map of ALL) {
+      const lacksSafe = map.nodes.map(({ id }) => {
+        const kinds = outEdges(map, id).map((e) => map.nodes[e.to]!.archetype);
+        return kinds.length > 1 && !kinds.some((kind) => reasonOf(kind) === 'safe');
+      });
+      for (const { from, to } of map.edges) {
+        expect(lacksSafe[from] && lacksSafe[to], `seed ${map.seed}: ${from} to ${to}`).toBe(false);
       }
     }
   });
