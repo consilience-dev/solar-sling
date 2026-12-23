@@ -24,7 +24,8 @@ const TUNING = {
   lamp: { color: '#ffb03a', minScreen: 0.02, size: 14, gain: 2.2, rate: 0.8 },
   /** Lighthouse of a pulsar: turns per second, beam length and width in landmark radii. */
   pulsar: { color: '#a8c8ff', turns: 0.45, length: 2.6, width: 0.05, minScreen: 0.075, gain: 4 },
-  wreck: { size: 26 },
+  /** Half size of the hulk as a share of its place, and the limits, cu. */
+  wreck: { share: 0.27, min: 26, max: 95 },
 };
 
 /**
@@ -48,6 +49,12 @@ export const ringRadiusOf = (leg: LegSpec, i: number, count: number): number =>
     ? ((leg as { lastRingRadius?: number }).lastRingRadius ?? leg.ringRadius)
     : leg.ringRadius;
 
+/** Half size of a wreck's hulk, cu. */
+export function wreckSize(l: Landmark): number {
+  const { share, min, max } = TUNING.wreck;
+  return Math.min(max, Math.max(min, share * l.radius));
+}
+
 /** Where the hulk of a wreck floats: at its landmark, but never inside the clear lane. World axes. */
 export function wreckPlace(l: Landmark): Vector3 {
   const { ax, ay, az, bx, by, bz, radius } = l.gap;
@@ -57,12 +64,11 @@ export function wreckPlace(l: Landmark): Vector3 {
   const share = at.clone().sub(a).dot(lane) / Math.max(1e-6, lane.lengthSq());
   const closest = a.addScaledVector(lane, Math.min(1, Math.max(0, share)));
   const away = at.clone().sub(closest);
-  const clear = radius + 1.5 * TUNING.wreck.size;
+  const clear = radius + 1.15 * wreckSize(l);
   if (away.length() >= clear) return at;
   if (away.lengthSq() < 1e-6) away.set(0, 1, 0);
   return closest.addScaledVector(away.normalize(), clear);
 }
-export const WRECK_SIZE = TUNING.wreck.size;
 
 export interface DebrisField {
   center: Vector3;
