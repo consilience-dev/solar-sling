@@ -13,12 +13,13 @@ const TUNING = {
     tempK: [3400, 9500] as const,
   },
   outer: [289, 299] as const,
-  inner: [186, 192] as const,
+  inner: [190, 195] as const,
+  first: 0.22,
   nudge: (3 * PI) / 180,
   tier: 0.5,
   belt: { r: 244, perClump: 3, radius: 5, spread: 6, speed: 7 },
   /** Degrees round the star. None starts near the first body: the way out of the first sling is always open. */
-  clumps: [-30, 75, 120, 170],
+  clumps: [12, 80, 145, 185],
   clumpNudge: 12,
   classes: ['rocky', 'lava', 'desert', 'ocean', 'ice', 'gasGiant', 'iceGiant'] as const,
   bodyRadius: { giant: 9, other: 6 },
@@ -41,6 +42,7 @@ export function dangerSling(seed: number, nextStop: string, name = 'Danger'): Pr
     },
     places: twoChains({
       radius,
+      first: t.first,
       outer: rng.range(...t.outer),
       inner: rng.range(...t.inner),
       looks,
