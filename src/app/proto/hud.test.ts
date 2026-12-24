@@ -96,3 +96,16 @@ it('ends a line that is no longer true, and leaves another one up', () => {
   hud.takeBack('The gas holds you');
   expect(said()).toBe(null);
 });
+
+it('teaches the swing on the card of the Pair, with the key that the player has for it', () => {
+  const { root, hud } = page(false);
+  hud.showStart('rocket', 'The Pair');
+  const lead = () => root.querySelector('.card .lead')?.textContent;
+  expect(lead()).toMatch(/turn the nose left past sideways, hold V with the trigger, and let go/);
+  const keys = { ...DEFAULTS.keys, drift: ['KeyG'] };
+  hud.setSettings({ ...DEFAULTS, keys });
+  hud.showStart('rocket', 'The Pair');
+  expect(lead()).toContain('hold G with the trigger');
+  hud.showStart('rocket', 'The Lighthouse');
+  expect(lead()).not.toContain('the trigger');
+});

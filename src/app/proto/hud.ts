@@ -239,14 +239,15 @@ export interface Readout {
 const RINGS_LEAD =
   'Push to speed up, and go back for a ring you missed. Rings make the stream faster. ' +
   'Take every ring, then fly through the big gate.';
-/** What the start card says of each system, by the name of its map. */
-const SYSTEM_LEADS: Readonly<Record<string, string>> = {
-  'The Lighthouse':
+/** What the start card says of each system, by the name of its map, to a player whose sling is on `key`. */
+const SYSTEM_LEADS: Readonly<Record<string, (key: string) => string>> = {
+  'The Lighthouse': () =>
     'A star the size of the Earth. Fly close to gather its light until the gate opens, then fly through. ' +
     'More light makes the trip to the next star shorter. Which way round is up to you.',
-  'The Pair':
+  'The Pair': (key) =>
     'Two stars, each the size of the Earth, go round each other. Gather the light of one or of both until the gate ' +
-    'opens, then fly through. More light makes the trip to the next star shorter.',
+    `opens, then fly through. At the white star, turn the nose left past sideways, hold ${key} with the trigger, ` +
+    'and let go when the gate is ahead.',
 };
 
 /** Everything on the page that is not the picture: readouts, the two cards and the sliders. */
@@ -709,12 +710,13 @@ export class Hud {
     const go = el('button', 'go');
     const controls = el('div');
     const pad = el('p', 'small');
+    const lead = el('p', 'lead');
     const says = el('p', 'small');
     go.type = 'button';
     go.addEventListener('click', () => this.actions.start());
     this.card.replaceChildren(
       el('h1', '', system ? title : 'Momentum flight'),
-      el('p', 'lead', system ?? RINGS_LEAD),
+      lead,
       says,
       ...this.wayToLessons(),
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
@@ -725,6 +727,7 @@ export class Hud {
     );
     this.fillCard = () => {
       const isPad = this.device === 'pad';
+      lead.textContent = system?.(this.nameOf('drift')) ?? RINGS_LEAD;
       says.textContent = `The ship keeps its drift. Hold ${this.nameOf('drift')} to swing round an anchor without losing speed, and let go to fly on.`;
       const others = isPad ? otherButtons(this.names(), this.settings.againButton) : OTHER_KEYS;
       controls.replaceChildren(
