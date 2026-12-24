@@ -1,10 +1,15 @@
 import { acos, atan2, clamp, PI } from '@/core/dmath';
 import { flight, momentum } from '@/sim';
 import { dot, length, times, unit, type Vec } from './maths';
-import { ENTRY_W, fromStar, type Mark, type Place, shifted } from './track';
+import { ENTRY_W, fromStar, type Mark, type Place, type Star, shifted } from './track';
 
 /** How a flight went past its star. */
 export interface Shape {
+  /** The name of the star, and whether the flight also went close past another. */
+  star: string;
+  isBoth: boolean;
+  /** Whether its mirror image is as good. */
+  hasMirror: boolean;
   /** Degrees round the line from start to gate: 0 on the inside of the bend, 90 over the star, 180 behind it. */
   side: number;
   /** Nearest to the star's surface, cu, and the speed there, cu/s. */
@@ -41,6 +46,8 @@ const TUNING = {
   trace: 12,
   /** The speed falls when it does so by more than this, cu/s². */
   falls: 5,
+  /** So near to the surface of a second star is close, cu. */
+  close: 300,
 };
 export const LONGEST = TUNING.most;
 
@@ -69,13 +76,9 @@ export function fly(
   s.y += aside[1];
   const dt = flight.STEP_SECONDS;
   const path: Flown['path'] = [];
-  let [top, slowing, braking, reversed, swept] = [0, 0, 0, 0, 0];
-  let nearest = Number.POSITIVE_INFINITY;
-  let speedThere = 0;
-  let last = unit(fromStar(place, s));
+  let [top, slowing, braking, reversed] = [0, 0, 0, 0];
+  const passes = place.stars.map((star) => passOf(star, s));
   let was = length([s.vx, s.vy, s.vz]);
-  let side: number | null = null;
-  let isBefore = dot(fromStar(place, s), place.on) < 0;
   for (let i = 0; s.outcome === null && s.seconds < most; i++) {
     if (i % TUNING.trace === 0) path.push({ x: s.x, y: s.y, z: s.z });
     momentum.stepFlight(s, pilot(s), dt);
@@ -87,18 +90,7 @@ export function fly(
     if (s.reverse > 0) reversed += dt;
     was = speed;
     if (i % TUNING.look !== 0) continue;
-    const here = fromStar(place, s);
-    const far = length(here);
-    if (far < nearest) {
-      nearest = far;
-      speedThere = speed;
-    }
-    const now = times(here, 1 / far);
-    swept += acos(clamp(dot(now, last), -1, 1));
-    last = now;
-    const isStill = dot(here, place.on) < 0;
-    if (isBefore && !isStill && side === null) side = sideOf(place, here);
-    isBefore = isStill;
+    for (const pass of passes) pass.look(s, speed);
   }
   path.push({ x: s.x, y: s.y, z: s.z });
   return {
@@ -108,12 +100,7 @@ export function fly(
     hits: s.hits,
     fuel: s.fuel,
     top,
-    shape: {
-      side: side ?? 0,
-      height: nearest - place.star.radius,
-      speed: speedThere,
-      swept: (swept * 180) / PI,
-    },
+    shape: shapeOf(place, passes),
     slowing: slowing / s.seconds,
     braking: braking / s.seconds,
     stalls: s.stalls,
@@ -123,7 +110,52 @@ export function fly(
   };
 }
 
-const sideOf = ({ inside, up }: Place, here: Vec): number =>
+/** Keeps an eye on how a ship goes past a star. */
+interface Pass {
+  look: (s: momentum.Flight, speed: number) => void;
+  tell: () => Pick<Shape, 'side' | 'height' | 'speed' | 'swept'>;
+}
+
+function passOf(star: Star, begin: momentum.Flight): Pass {
+  let nearest = Number.POSITIVE_INFINITY;
+  let speedThere = 0;
+  let swept = 0;
+  let last = unit(fromStar(star, begin));
+  let side: number | null = null;
+  let isBefore = dot(fromStar(star, begin), star.on) < 0;
+  return {
+    look: (s, speed) => {
+      const here = fromStar(star, s);
+      const far = length(here);
+      if (far < nearest) {
+        nearest = far;
+        speedThere = speed;
+      }
+      const now = times(here, 1 / far);
+      swept += acos(clamp(dot(now, last), -1, 1));
+      last = now;
+      const isStill = dot(here, star.on) < 0;
+      if (isBefore && !isStill && side === null) side = sideOf(star, here);
+      isBefore = isStill;
+    },
+    tell: () => ({
+      side: side ?? 0,
+      height: nearest - star.radius,
+      speed: speedThere,
+      swept: (swept * 180) / PI,
+    }),
+  };
+}
+
+/** The pass that says the most is the one nearest to the surface of a star. */
+function shapeOf({ stars, hasMirror }: Place, passes: readonly Pass[]): Shape {
+  const all = passes.map((p) => p.tell());
+  const star = all.reduce((best, p, i) => (p.height < all[best]!.height ? i : best), 0);
+  const isBoth = all.some((p, i) => i !== star && p.height < TUNING.close);
+  return { star: stars[star]!.name, isBoth, hasMirror, ...all[star]! };
+}
+
+const sideOf = ({ inside, up }: Star, here: Vec): number =>
   (atan2(dot(here, up), dot(here, inside)) * 180) / PI;
 
 /** From up to 40 cu beside the start, each with a pilot who aims off to another side. */

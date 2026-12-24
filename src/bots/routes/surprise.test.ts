@@ -4,7 +4,7 @@ import { inContention, surpriseChecks } from './surprise';
 
 const run = (seconds: number, side: number): Run => ({
   name: `at ${side}`,
-  shape: { side, height: 50, speed: 300, swept: 150 },
+  shape: { star: '', isBoth: false, hasMirror: true, side, height: 50, speed: 300, swept: 150 },
   charge: 1,
   finish: seconds,
   ship: seconds + 20,

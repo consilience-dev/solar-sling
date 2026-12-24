@@ -98,10 +98,11 @@ export interface Report {
 }
 
 export function describe({ shape }: Tried): string {
-  const { side, height, speed, swept } = shape;
+  const { star, isBoth, side, height, speed, swept } = shape;
   const laps = Math.floor(swept / 360);
   const more = laps > 0 ? `, ${laps} ${laps === 1 ? 'lap' : 'laps'} first` : '';
-  return `${nameOfSide(side)}, ${Math.max(0, height).toFixed(0)} cu up at ${speed.toFixed(0)} cu/s${more}`;
+  const by = star ? `${star}${isBoth ? ' and close past the other' : ''}, ` : '';
+  return `${by}${nameOfSide(side)}, ${Math.max(0, height).toFixed(0)} cu up at ${speed.toFixed(0)} cu/s${more}`;
 }
 
 function rowOf(letter: string, tried: Tried): Row {

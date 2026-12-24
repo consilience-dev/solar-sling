@@ -5,7 +5,16 @@ import { length } from './maths';
 import { makeOneWay } from './one-way';
 import { PERFECT, type Plan, routePilot } from './pilot';
 import { watch } from './quiet';
-import { grid, isSameRoute, obviousPlans, STEADY, secondsOn, tryPlan } from './search';
+import { describe as describePass } from './report';
+import {
+  grid,
+  isSameOrMirror,
+  isSameRoute,
+  obviousPlans,
+  STEADY,
+  secondsOn,
+  tryPlan,
+} from './search';
 import { ENTRY_W, fromStar, type Mark, onRing, placeOf, SHIP, type Track, withRing } from './track';
 
 /** One star and one gate, with nothing in the way. It is our own, so that no change to a real map changes a test here. */
@@ -15,6 +24,7 @@ const place = placeOf(open);
 /** Round the inside of its bend. */
 const KNOWN: Plan = {
   mark: null,
+  star: 0,
   first: [135, 0, -234],
   last: [181, 0, -201],
   isLong: false,
@@ -206,7 +216,7 @@ describe('a burn to the side', () => {
       let isOut = false;
       return watch(place, (s) => {
         // This plan passes outside the bright light.
-        const far = length(fromStar(place, s));
+        const far = length(fromStar(place.stars[0]!, s));
         isOut ||= far > nearest;
         nearest = Math.min(nearest, far);
         const input = pilot(s);
@@ -219,8 +229,72 @@ describe('a burn to the side', () => {
   });
 });
 
+describe('a system with two stars', () => {
+  /** A second and smaller star, 1,500 cu to the other side, which moves toward the gate at 30 cu/s. */
+  const [sun] = open.rocks;
+  const small = { ...sun!, x: -1500, radius: 80 };
+  const track = { every: 100, places: [0, 0, 0, 0, 0, 3000] };
+  const { light } = open.gates[0]!;
+  const pair: Track = {
+    ...open,
+    bounds: { ...open.bounds!, x: [-2500, 2000] },
+    rocks: [sun!, { ...small, track }],
+    lamps: [
+      { x: sun!.x, y: sun!.y, z: sun!.z, light: light!, rock: 0 },
+      { x: small.x, y: small.y, z: small.z, track, light: light!, rock: 1 },
+    ],
+  };
+  const two = placeOf(pair);
+
+  it('has two stars to turn round, one of which moves', () => {
+    expect(two.stars.map((s) => s.name)).toEqual(['the large star', 'the small star']);
+    const [a, b] = [0, 10].map((t) => two.stars[1]!.at(t));
+    expect(b![2] - a![2]).toBeCloseTo(300, 0);
+    expect(two.stars[0]!.at(10)).toEqual(two.stars[0]!.at(0));
+  });
+
+  it('is searched round both', () => {
+    const plans = [...grid(two)];
+    expect(plans.filter((p) => p.star === 0)).toHaveLength(plans.length / 2);
+    expect(new Set(obviousPlans(two).map((p) => p.star))).toEqual(new Set([0, 1]));
+  });
+
+  it('tells a way round one star from the same way round the other', () => {
+    const large = tryPlan(two, KNOWN);
+    expect(large.shape).toMatchObject({ star: 'the large star', isBoth: false });
+    expect(describePass(large)).toMatch(/^the large star, in front/);
+    // Past the outer side of the small star, where that is when the ship gets there, and back to the gate.
+    const plan: Plan = { ...KNOWN, star: 1, first: [-150, 0, -60], last: [-60, 0, 150], charge: 0 };
+    const other = tryPlan(two, { ...plan, turns: ['engine', 'engine'], speeds: [300, 160, 600] });
+    expect(other.shape.star).toBe('the small star');
+    expect(other.flights[0]!.hits).toBe(0);
+    expect(other.shape.height).toBeLessThan(150);
+    expect(isSameRoute(large.shape, { ...large.shape, star: 'the small star' })).toBe(false);
+  });
+
+  it('has a mirror image only where the way in, both stars and the gate lie in one plane', () => {
+    expect(two.hasMirror).toBe(true);
+    const lifted = { ...pair, lamps: [pair.lamps![0]!, { ...pair.lamps![1]!, y: 400 }] };
+    const high = placeOf({ ...lifted, destination: { ...open.destination, y: 500 } });
+    expect(high.hasMirror).toBe(false);
+    const shape = { ...tryPlan(two, KNOWN).shape, side: 90 };
+    const under = { ...shape, side: -90 };
+    expect(isSameOrMirror(shape, under)).toBe(true);
+    const [a, b] = [shape, under].map((s) => ({ ...s, hasMirror: false }));
+    expect(isSameOrMirror(a!, b!)).toBe(false);
+  });
+});
+
 describe('two flights', () => {
-  const shape = { side: 170, height: 60, speed: 400, swept: 220 };
+  const shape = {
+    star: '',
+    isBoth: false,
+    hasMirror: true,
+    side: 170,
+    height: 60,
+    speed: 400,
+    swept: 220,
+  };
 
   it('are one route when they pass the star much alike, also across the back of it', () => {
     expect(isSameRoute(shape, { ...shape, side: -175, height: 80, speed: 350 })).toBe(true);

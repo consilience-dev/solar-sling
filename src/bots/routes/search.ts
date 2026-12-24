@@ -1,11 +1,10 @@
 import { acos, clamp, cos, PI, sin, TAU } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
-import { map } from '@/sim';
 import { crossingSeconds, FULL_CHARGE } from './clocks';
 import { FEW_STARTS, type Flown, fly, LONGEST, type Shape, STARTS } from './fly';
 import { beside, cross, dot, length, mean, plus, swung, times, unit, type Vec } from './maths';
 import { FLAT_OUT, PERFECT, type Plan, routePilot, type Skill } from './pilot';
-import { type Mark, onRing, type Place, SHIP } from './track';
+import { lightOn, type Mark, onRing, type Place, SHIP, type Star } from './track';
 
 /** The two clocks: `finish` counts the flying, `ship` the flying and the crossing after it. */
 export type Clock = 'finish' | 'ship';
@@ -171,21 +170,23 @@ export function isSameRoute(a: Shape, b: Shape): boolean {
 
 /** Whether they pass the star on the same side and at the same height, however fast. */
 function isSamePlace(a: Shape, b: Shape): boolean {
+  if (a.star !== b.star || a.isBoth !== b.isBoth) return false;
   const { side, height, heightShare } = TUNING.same;
   const turn = Math.abs(a.side - b.side) % 360;
   const near = Math.max(height, heightShare * Math.max(a.height, b.height));
   return Math.min(turn, 360 - turn) <= side && Math.abs(a.height - b.height) <= near;
 }
 
-const mirrored = (shape: Shape): Shape => ({ ...shape, side: -shape.side });
+const mirrored = (shape: Shape): Shape =>
+  shape.hasMirror ? { ...shape, side: -shape.side } : shape;
 
 /** The same place, or its mirror image. */
 export const isSameTrack = (a: Shape, b: Shape): boolean =>
   isSamePlace(a, b) || isSamePlace(mirrored(a), b);
 
 /**
- * The same, or a mirror image: the way over a star and the way under it. The mirror is the plane through the start, the
- * star and the gate.
+ * The same, or a mirror image: the way over a star and the way under it. The mirror is the plane through the way in, every
+ * star and the gate, where there is one.
  */
 export const isSameOrMirror = (a: Shape, b: Shape): boolean =>
   isSameRoute(a, b) || isSameRoute(mirrored(a), b);
@@ -204,16 +205,16 @@ export function routesOf(all: readonly Tried[], clock: Clock): Tried[] {
 
 /** An arc round the star from beside `out` to where the way to the gate just clears it. */
 export function arc(
-  place: Place,
+  { radius: surface, gate }: Star,
   out: Vec,
   height: number,
   isLong: boolean,
 ): Pick<Plan, 'first' | 'last' | 'isLong'> {
-  const radius = place.star.radius + height;
-  const goal = unit(place.gate);
+  const radius = surface + height;
+  const goal = unit(gate);
   const side = beside(out, goal);
   const between = acos(clamp(dot(out, goal), -1, 1));
-  const leaves = acos(Math.min(1, radius / length(place.gate)));
+  const leaves = acos(Math.min(1, radius / length(gate)));
   const least = (TUNING.leastArc * PI) / 180;
   const angle = Math.max(least, (isLong ? TAU - between : between) - leaves);
   const last = swung(out, times(side, isLong ? -1 : 1), angle);
@@ -242,10 +243,14 @@ function marksToward({ track: { arrival } }: Place, aside: Vec): (Mark | null)[]
 
 /** Every plan of the coarse grid. */
 export function* grid(place: Place): Generator<Plan> {
+  for (const [i, star] of place.stars.entries()) yield* gridAt(place, star, i);
+}
+
+function* gridAt(place: Place, star: Star, number: number): Generator<Plan> {
   const T = TUNING;
-  const back = unit(place.start);
-  const right = beside(back, place.inside);
-  const up = beside(back, place.up);
+  const back = unit(star.start);
+  const right = beside(back, star.inside);
+  const up = beside(back, star.up);
   for (let i = 0; i < T.sides; i++) {
     const turn = (i * TAU) / T.sides;
     const aside = unit(plus(times(right, cos(turn)), up, sin(turn)));
@@ -254,7 +259,7 @@ export function* grid(place: Place): Generator<Plan> {
         for (const height of T.heights)
           for (const isLong of [false, true]) {
             const way = arc(
-              place,
+              star,
               swung(aside, beside(aside, back), (early * PI) / 180),
               height,
               isLong,
@@ -266,6 +271,7 @@ export function* grid(place: Place): Generator<Plan> {
                     yield {
                       ...PLAIN,
                       ...way,
+                      star: number,
                       mark,
                       speeds: [into, round, T.speedOut],
                       charge,
@@ -280,12 +286,15 @@ export function* grid(place: Place): Generator<Plan> {
  * The yardstick: straight to the star, round its near side at the speed that a ship enters with until it is charged,
  * and straight to the gate. All the ways that a pilot might fly just that, for the best of them to be the measure.
  */
-export function obviousPlans(place: Place): Plan[] {
-  const back = unit(place.start);
+export const obviousPlans = (place: Place): Plan[] =>
+  place.stars.flatMap((star, i) => obviousAt(star, i));
+
+function obviousAt(star: Star, number: number): Plan[] {
+  const back = unit(star.start);
   const T = TUNING.obvious;
   const ways = T.turns.flatMap((turn) => {
-    const near = swung(back, beside(back, place.gate), (turn * PI) / 180);
-    return T.heights.map((height) => arc(place, near, height, false));
+    const near = swung(back, beside(back, star.gate), (turn * PI) / 180);
+    return T.heights.map((height) => arc(star, near, height, false));
   });
   return ways.flatMap((way) =>
     T.speeds.flatMap((into) =>
@@ -293,6 +302,7 @@ export function obviousPlans(place: Place): Plan[] {
         (boosts): Plan => ({
           ...PLAIN,
           ...way,
+          star: number,
           speeds: [into, SHIP.entrySpeed, TUNING.speedOut],
           charge: 1,
           isEarly: true,
@@ -475,12 +485,13 @@ export async function searchRoutes(
 ): Promise<Found> {
   const { seed } = effort;
   const { times: often, height } = TUNING.charging;
-  const lit = { ...place.star, x: place.star.x + place.star.radius + height };
-  const most = Math.min(
-    LONGEST,
-    (length(place.start) + length(place.gate)) / TUNING.coarse +
-      often / Math.max(0.01, map.lightAt(place.star, lit, [])),
-  );
+  // By the star that takes the longest.
+  const longest = place.stars.map(({ at, radius, start, gate }) => {
+    const [x, y, z] = at(0);
+    const light = lightOn(place, [x, y + radius + height, z], 0);
+    return (length(start) + length(gate)) / TUNING.coarse + often / Math.max(0.01, light);
+  });
+  const most = Math.min(LONGEST, Math.max(...longest));
   const all = [...grid(place)].filter((_, i) => i % effort.sparse === 0);
   const coarse = (await crew(inBatches(all, (plans) => ({ kind: 'try', plans, most })))).flat();
   tell(
