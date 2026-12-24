@@ -1,7 +1,7 @@
 import type { AsteroidVisual, HazardSpec, PlanetVisual, StationVisual } from '@/contracts';
 import type { ArchetypeId } from '@/contracts/galaxy';
 import type { FieldSpec } from '@/contracts/system';
-import type { Answers, Picture, Thing } from './types';
+import type { Answers, Checks, Course, Picture, Thing } from './types';
 
 /** The slingshot game in 2D and its flight, which are kept aside. What it draws can still be used. */
 
@@ -24,6 +24,21 @@ const BODY: Answers = {
     look: 'yes: By every star of its system, in the colour of that star.',
     sound: LIGHT,
   },
+};
+
+const FROM_ABOVE = 'never: That map is seen from above, always as far away.';
+/** What the 2D map shows. */
+const MAPPED: Checks = {
+  afar: FROM_ABOVE,
+  near: FROM_ABOVE,
+  card: 'part: The codex tells of its kind of system, and not of the thing itself.',
+  physics: 'no: The rulebook is written for the race.',
+  flight: 'never: The flight lead judges the race. This game is kept aside.',
+};
+const PASSED: Checks = {
+  ...MAPPED,
+  afar: 'part: Small, and hard to tell from the sky.',
+  near: 'yes: It goes by in one piece, with its light and its shade.',
 };
 
 type PlanetClass = PlanetVisual['class'];
@@ -92,6 +107,7 @@ export const EARLIER_THINGS: readonly Thing[] = [
       files: ['render/bodies/planet/'],
       still: 'planet-classes',
       variety: 'yes: Several sets of colours, a seed, rings, tilt and air.',
+      checks: MAPPED,
       answers: BODY,
     }),
   ),
@@ -101,6 +117,7 @@ export const EARLIER_THINGS: readonly Thing[] = [
       files: [`render/bodies/station/${file}.ts`, 'render/bodies/station/'],
       still: `station-${id}${id === 'beacon' ? '' : '-close'}`,
       variety: 'no: There is one.',
+      checks: MAPPED,
       answers: {
         ...BODY,
         blocks: 'no: A ship flies through it.',
@@ -121,6 +138,7 @@ export const EARLIER_THINGS: readonly Thing[] = [
     files: ['render/bodies/asteroid/'],
     still: 'rock-single',
     variety: 'yes: A seed gives each its own shape.',
+    checks: MAPPED,
     answers: {
       ...BODY,
       broken: {
@@ -141,6 +159,7 @@ export const EARLIER_THINGS: readonly Thing[] = [
     files: ['render/bodies/star/'],
     still: 'star-lineup',
     variety: 'yes: Six kinds, any heat, size, activity and seed.',
+    checks: MAPPED,
     answers: {
       ...BODY,
       shines: 'yes: It lights the planets and the ship.',
@@ -161,6 +180,7 @@ export const EARLIER_THINGS: readonly Thing[] = [
     files: ['render/bodies/neutronstar/'],
     still: 'ns-beams-3d',
     variety: 'part: With or without beams, as a magnetar, and a seed.',
+    checks: MAPPED,
     answers: {
       ...BODY,
       shines: 'yes: It lights the planets and the ship.',
@@ -179,6 +199,7 @@ export const EARLIER_THINGS: readonly Thing[] = [
     files: ['render/bodies/blackhole/'],
     still: 'bh-inclined-80',
     variety: 'yes: Any size, disc, heat, spin and jets.',
+    checks: MAPPED,
     answers: {
       ...BODY,
       blocks: 'no: It swallows a ship, and the run ends.',
@@ -204,6 +225,7 @@ export const EARLIER_THINGS: readonly Thing[] = [
       files: [`${T}/hazards/`],
       still: `hazard-${DANGER_STILLS[id] ?? id}`,
       variety: 'yes: Any place, size, strength and time.',
+      checks: MAPPED,
       answers: {
         ...DANGER,
         carries: `yes: ${does}`,
@@ -225,6 +247,7 @@ export const EARLIER_THINGS: readonly Thing[] = [
     files: [`${C}/rogues.ts`],
     still: 'scene-cruise-flyby',
     variety: 'part: Three kinds at any size.',
+    checks: PASSED,
     answers: {
       ...BODY,
       pulls: 'part: Passing close by gives speed. It bends nobody’s way.',
@@ -238,6 +261,7 @@ export const EARLIER_THINGS: readonly Thing[] = [
     files: [`${C}/solids.ts`, `${C}/landmarks.ts`],
     still: 'scene-cruise-debris',
     variety: 'part: One shape of each.',
+    checks: PASSED,
     answers: {
       ...BODY,
       pulls: 'never: They are far too light.',
@@ -257,6 +281,11 @@ export const EARLIER_THINGS: readonly Thing[] = [
     files: [`${C}/clouds.ts`, `${C}/puffTexture.ts`],
     still: 'scene-cruise-dust',
     variety: 'part: Two kinds at any size.',
+    checks: {
+      ...PASSED,
+      afar: 'yes: A dark or golden cloud across the way.',
+      near: 'part: Soft smears of colour, with nothing small in them.',
+    },
     answers: {
       ...DANGER,
       carries: 'yes: Heat or drag.',
@@ -363,7 +392,7 @@ const SYSTEMS: Readonly<Record<ArchetypeId, string>> = {
   outpost: 'Rest stop with a kiosk',
   sgrA: 'The centre of the Milky Way',
 };
-export const EARLIER_MAPS: readonly Picture[] = (
+export const EARLIER_MAPS: readonly Course[] = (
   Object.entries(SYSTEMS) as [ArchetypeId, string][]
 ).map(([id, name]) => ({
   ...{ id: `map/sling-${id}`, kind: 'map', name, places: EARLIER },
@@ -371,4 +400,5 @@ export const EARLIER_MAPS: readonly Picture[] = (
   files: [`gen/systems/${id}.ts`],
   still: `map-sling-${id}`,
   variety: 'yes: A seed makes another.',
+  flight: MAPPED.flight,
 }));

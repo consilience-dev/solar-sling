@@ -1,7 +1,7 @@
 import { bodies } from '@/sim';
 import { MAPS } from '../maps';
 import type { BodyName } from '../types';
-import type { Answer, Answers, Place, Thing } from './types';
+import type { Answer, Answers, Checks, Place, Thing } from './types';
 
 /** Stars, dead stars, black holes and planets, from the catalogue itself, so that a new entry is here at once. */
 
@@ -101,6 +101,108 @@ const VARIETY: Readonly<Record<bodies.BodyKind, Answer>> = {
 const placesOf = (id: BodyName): Place[] =>
   MAPS.some((map) => map.bodies.includes(id)) ? ['race'] : ['shelf'];
 
+type BodyChecks = Readonly<
+  Pick<Checks, 'afar' | 'near'> & Partial<Pick<Checks, 'physics' | 'flight'>>
+>;
+const PALE = 'part: A net of pale lines on an even white, and nothing small on it.';
+const SOFT = 'part: Large soft patches, blurred, with nothing small in them.';
+/** Judged from the stills `-far` and `-near`, 2,000 and 300 units from the skin. */
+const SEEN: Readonly<Record<bodies.CatalogueId, BodyChecks>> = {
+  'red-dwarf': {
+    afar: 'yes: A small orange star with a haze round it.',
+    near: 'yes: Cells, dark spots and arcs of gas at its edge.',
+  },
+  'yellow-star': {
+    afar: 'part: Nearly as orange as a red dwarf, so the two are easy to mix up.',
+    near: 'yes: Fine cells and arcs of gas at its edge.',
+    physics:
+      'yes: Its size, and how fast a ship it can turn (rulebook, "Turning, and which body suits which ship").',
+  },
+  'white-star': {
+    afar: 'yes: White, with a pale blue edge.',
+    near: PALE,
+  },
+  'blue-giant': {
+    afar: 'part: Only a bluer edge tells it from a white star.',
+    near: PALE,
+  },
+  'red-giant': {
+    afar: 'yes: Large bright patches on dark red.',
+    near: SOFT,
+  },
+  'red-supergiant': {
+    afar: 'yes: So large that its gas reaches over the edge of the picture.',
+    near: SOFT,
+  },
+  'stripped-star': {
+    afar: 'part: It looks the same as a white dwarf.',
+    near: PALE,
+  },
+  'brown-dwarf': {
+    afar: 'yes: Dark red, with bands of glowing cloud.',
+    near: 'part: Large soft clouds, blurred, with nothing small in them.',
+  },
+  'white-dwarf': {
+    afar: 'yes: A point with a flare that draws the eye.',
+    near: 'part: A pale net on blue white. It is a step from looking like a cloudy planet.',
+    physics:
+      'yes: Its size, and how fast a ship it can turn (rulebook, "Turning, and which body suits which ship").',
+    flight: 'yes: The best thing that the page has shown (flight notes 47).',
+  },
+  pulsar: {
+    afar: 'yes: Two beams cross the sky.',
+    near: 'part: The ball itself is an even white.',
+    physics:
+      'yes: Its size, and how fast a ship it can turn (rulebook, "Turning, and which body suits which ship").',
+  },
+  magnetar: {
+    afar: 'part: A violet white point. Its arcs show only from near.',
+    near: 'part: Arcs of light round it, but the ball itself is an even white.',
+    physics:
+      'part: How strong its field is, worked out for a stop that is not built (rulebook, "Four proposed stops, checked").',
+  },
+  'quiet-black-hole': {
+    afar: 'yes: A dark disc in a ring of bent stars.',
+    near: 'yes: The dark fills the view, with a thin bright edge.',
+    physics:
+      'yes: How it turns, catches and slows a ship. It cannot speed one up (rulebook, "Black holes: clocks, slingshots and speed").',
+  },
+  'feeding-black-hole': {
+    afar: 'yes: Its bright gas is bent over it, with a jet.',
+    near: 'yes: The dark fills the view, and the gas streams by at its edge.',
+    physics:
+      'yes: How it turns and catches a ship as it spins (rulebook, "The last track: a hole that spins at the limit").',
+  },
+  'galactic-centre': {
+    afar: 'yes: Its glowing gas fills the sky.',
+    near: 'yes: The dark fills the view, with a glow at its edge.',
+    physics:
+      'yes: Its size, and what a pass does to the clocks (rulebook, "Black holes: clocks, slingshots and speed").',
+  },
+  'gas-giant': {
+    afar: 'yes: Bands in salmon, cream and violet.',
+    near: 'part: The bands turn into streaks, with no cloud or storm in them.',
+    physics:
+      'yes: Its size. It is a wall that turns no ship in a race (rulebook, "Turning, and which body suits which ship").',
+  },
+  'ocean-world': {
+    afar: 'yes: Blue and white, with one large storm.',
+    near: 'part: Clouds with soft edges over an even sea.',
+    physics:
+      'yes: Its size. It turns no ship in a race (rulebook, "Turning, and which body suits which ship").',
+  },
+  'bare-moon': {
+    afar: 'yes: Grey, with craters and a dark side.',
+    near: 'yes: Craters down to small ones.',
+  },
+};
+const CARD = 'part: Its name and a line stand on the page of bodies, and nowhere in a flight.';
+const NO_LINE = 'no: It has no line of its own yet.';
+const notFlown = (places: readonly Place[]): Checks['flight'] =>
+  places.includes('race')
+    ? 'no: The flight lead has not judged it.'
+    : 'no: It is in no map, so nobody has flown at it.';
+
 /** The entries of the catalogue. */
 export const BODIES: readonly Thing[] = (
   Object.entries(bodies.CATALOGUE) as [bodies.CatalogueId, bodies.Entry][]
@@ -110,8 +212,11 @@ export const BODIES: readonly Thing[] = (
   places: placesOf(id),
   files: ['sim/bodies/catalogue.ts', ...FILES[body.kind]],
   still: `celestial-${id}`,
+  far: `celestial-${id}-far`,
+  near: `celestial-${id}-near`,
   variety: VARIETY[body.kind],
   answers: BY_KIND[body.kind],
+  checks: { card: CARD, physics: NO_LINE, flight: notFlown(placesOf(id)), ...SEEN[id] },
 }));
 
 const stream = `${LOOKS}/stream/`;
@@ -121,46 +226,66 @@ interface PairWords {
   files: readonly string[];
   still?: string;
   answers?: Partial<Answers>;
+  near?: string;
+  checks: Pick<Checks, 'afar'> & Partial<Checks>;
 }
 const PAIRS: Readonly<Record<keyof typeof bodies.SYSTEMS, PairWords>> = {
   'white-dwarf-pair': {
     name: 'Two white dwarfs',
     about: 'One feeds the other with its gas, once round in five and a half minutes.',
     files: [`${LOOKS}/star/`, stream],
+    near: 'momentum-system-dwarfs-between',
+    checks: {
+      afar: 'yes: One white, one golden and egg-shaped, with gas between them.',
+      near: 'part: The gas is one soft smear. The skins are pale nets.',
+      physics:
+        'yes: How far apart they are and how fast they go. Their masses are from memory (rulebook, "The last track: a hole that spins at the limit").',
+      flight: 'yes: The race flies between them, and it reads well (flight notes 78.2, point 2).',
+    },
   },
   'touching-stars': {
     name: 'Stars that touch',
     about: 'Two hot stars, egg-shaped from each other, and gas between them.',
     files: [`${LOOKS}/star/`, stream],
+    checks: { afar: 'yes: Two blue stars, joined by an arc of gas.' },
   },
   'shared-skin': {
     name: 'Stars in one skin',
     about: 'Two yellow stars so close that they share their outer layers.',
     files: [`${LOOKS}/star/`],
+    checks: { afar: 'part: Two eggs that touch at a point. The shared skin hardly shows.' },
   },
   'red-giant-and-dwarf': {
     name: 'Red giant and white dwarf',
     about: 'A nova in waiting: the dwarf feeds on the giant.',
     files: [`${LOOKS}/star/`, stream],
+    checks: { afar: 'yes: A red ball over a wide whirl of gas.' },
   },
   'black-hole-pair': {
     name: 'Two black holes',
     about: 'A moment before they meet, each seen bent round the other.',
     files: [`${LOOKS}/black-hole-pair/`, 'render/celestial/shared/drawn-hole.ts'],
     answers: BY_KIND.blackHole,
+    checks: {
+      afar: 'yes: Two dark discs, each with its ring, and the gas bent round both.',
+      near: 'part: The two bends of light are only added up. That holds from afar and is a likeness close by.',
+      physics:
+        'part: How a pair moves and throws a ship, worked out for a stop that is not built (rulebook, "Four proposed stops, checked").',
+    },
   },
   'two-suns': {
     name: 'Planet with two suns',
     about: 'An orange and a red star, and a giant planet round both.',
     files: [`${LOOKS}/star/`, `${LOOKS}/planet/`],
     answers: { lit: cold.lit },
+    checks: { afar: 'no: It is too wide for one picture, and nobody has taken several.' },
   },
 };
 
 /** Systems of several bodies. A stream of gas between two of them is part of the system. */
 export const SYSTEMS: readonly Thing[] = (
   Object.entries(PAIRS) as [keyof typeof PAIRS, PairWords][]
-).map(([id, { name, about, files, answers }]) => ({
+).map(([id, { name, about, files, answers, near, checks }]) => ({
   ...{ id: `system/${id}`, kind: 'pair', name, about, places: placesOf(id) },
   files: ['sim/bodies/systems.ts', ...files],
   // The planet with two suns is too wide for one still.
@@ -172,5 +297,11 @@ export const SYSTEMS: readonly Thing[] = (
     carries: 'no: Gas between them is only a picture and pushes nobody.',
     broken: 'no: Neither can be destroyed, and the other would not fly off if one were gone.',
     ...answers,
+  },
+  ...(near && { near }),
+  checks: {
+    near: 'no: Nobody has looked at it from near.',
+    ...{ card: CARD, physics: NO_LINE, flight: notFlown(placesOf(id)) },
+    ...checks,
   },
 }));

@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { ASSETS, HAPPENINGS } from '../src/pieces/assets/index';
+import { ASSETS, HAPPENINGS, isThing } from '../src/pieces/assets/index';
 import { launch } from './browser.mjs';
 import { everything } from './inventory-view';
 
@@ -70,7 +70,13 @@ if (args.ask !== undefined) {
 }
 
 const UI = 'ui:';
-const stills = [...new Set(ASSETS.flatMap((a) => a.still ?? []))];
+const stills = [
+  ...new Set(
+    ASSETS.flatMap((a) =>
+      [a.still, ...(isThing(a) ? [a.far, a.near] : [])].filter((s) => s !== undefined),
+    ),
+  ),
+];
 const plain = (still: string) => still.replace(UI, '');
 /** The two tools name their files in their own ways. */
 const taken = (still: string) =>
