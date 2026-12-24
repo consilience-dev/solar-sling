@@ -186,6 +186,18 @@ describe('the display of a race', () => {
     expect(text('.race-fuel')).toBe('reserve');
   });
 
+  it('says how long the crossing ahead takes, and whether the light still pays', async () => {
+    await update({ crossing: { seconds: 21.31, change: -3.32, rate: 2.04 } });
+    expect(text('.race-crossing')).toBe('next star in 21.3 s−3.3 ssaves 2.0 s each second');
+    expect(mount.querySelector('.race-crossing .pays')).not.toBeNull();
+    await update({ crossing: { seconds: 15, change: -6, rate: 0.5 } });
+    expect(mount.querySelector('.race-crossing .costs')).not.toBeNull();
+    await update({ crossing: { seconds: null, change: 0, rate: null } });
+    expect(text('.race-crossing')).toBe('next star in …');
+    await update({ crossing: null });
+    expect(mount.querySelector('.race-crossing')).toBeNull();
+  });
+
   it('counts the hits in place of a hull that cannot break', async () => {
     await update({ hits: 2 });
     expect(mount.querySelector('.race-hits')).toBeNull();
@@ -202,7 +214,13 @@ describe('the display of a race', () => {
     await update({ charge: { level: 0.5, light: 0, isFolded: false } });
     expect(mount.querySelector('.race-charge.is-lit')).toBeNull();
     await update({ charge: { level: 1, light: 0.1, isFolded: false } });
-    expect(text('.race-charge')).toBe('gate open');
+    expect(text('.race-charge')).toBe('gate open×1.0');
+    await update({ charge: { level: 2.39, light: 0.1, isFolded: false } });
+    expect(text('.race-charge')).toBe('gate open×2.3');
+    const bar = mount.querySelector<HTMLElement>('.race-charge i')!;
+    expect(bar.style.transform).toMatch(/scaleX\(0\.6/);
+    // The gate's mark, and the levels at twice and four times that. The third is the end of the bar.
+    expect(mount.querySelectorAll('.race-gauge > b').length).toBe(3);
     await update({ charge: { level: 0.5, light: 0, isFolded: true } });
     expect(text('.race-charge')).toBe('collector folded50%');
     await update({ charge: null });

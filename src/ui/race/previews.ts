@@ -12,6 +12,8 @@ const FLIGHT: FlightData = {
   lightShare: 0.78,
 };
 
+const SYSTEM = { rings: { taken: 0, of: 1 }, hullOf: 0 };
+
 const rival = (name: string, color: string, seconds: number, missed = 0): Rival => ({
   id: name.toLowerCase(),
   name,
@@ -90,14 +92,41 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
       d.prompt(['Too fast for this ring. ', { key: 'Space' }, ' to stall']);
     },
   ),
-  'race-charge': fly({ charge: { level: 0.62, light: 0.08, isFolded: false }, hullOf: 0 }, (d) =>
-    d.prompt(['Fly close to the star to charge. Then the gate opens']),
+  'race-charge': fly(
+    {
+      ...SYSTEM,
+      charge: { level: 0.62, light: 0.08, isFolded: false },
+      crossing: { seconds: 26.7, change: -18.4, rate: 2.9 },
+    },
+    (d) => d.prompt(['Fly close to the star to charge. Then the gate opens']),
   ),
-  'race-folded': fly({ charge: { level: 0.62, light: 0, isFolded: true }, hullOf: 0 }, (d) =>
-    d.notice({ kind: 'hit' }),
+  'race-folded': fly(
+    {
+      ...SYSTEM,
+      charge: { level: 0.62, light: 0, isFolded: true },
+      crossing: { seconds: 26.7, change: 0, rate: null },
+    },
+    (d) => d.notice({ kind: 'hit' }),
   ),
-  'race-charged': fly({ charge: { level: 1, light: 0, isFolded: false }, hullOf: 0 }, (d) =>
-    d.notice({ kind: 'note', text: 'The gate is open' }),
+  'race-charged': fly(
+    {
+      ...SYSTEM,
+      charge: { level: 2.3, light: 0.5, isFolded: false },
+      crossing: { seconds: 15.9, change: -5.6, rate: 0.6 },
+    },
+    (d) => {
+      d.notice({
+        kind: 'split',
+        name: 'Gate open',
+        gap: { name: 'Pilot', color: '#b48cff', seconds: -0.4 },
+      });
+      d.notice({
+        kind: 'split',
+        name: 'Charge ×2',
+        saved: 4.9,
+        gap: { name: 'Pilot', color: '#b48cff', seconds: 0.3 },
+      });
+    },
   ),
   'race-free': fly({ rings: null, seconds: null }, (d) =>
     d.notice({ kind: 'camera', name: 'Free camera' }),

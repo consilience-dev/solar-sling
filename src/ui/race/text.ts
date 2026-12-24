@@ -1,4 +1,4 @@
-import type { LightSpeed, Notice, ResultData, Rival } from './model';
+import type { FlightData, LightSpeed, Notice, ResultData, Rival } from './model';
 
 const MINUS = '−';
 
@@ -35,17 +35,49 @@ export function clockText(seconds: number): string {
   return minutes > 0 ? `${minutes}:${rest.padStart(4, '0')}` : rest;
 }
 
+/** Below the gate's mark its share, and above it how many times that. */
+export function chargeText(level: number): string {
+  if (level < 1) return `${Math.floor(100 * Math.max(0, level) + 1e-9)}%`;
+  return `×${(Math.floor(level * 10 + 1e-9) / 10).toFixed(1)}`;
+}
+
 export function gapText(seconds: number): string {
   const size = Math.abs(seconds).toFixed(1);
   if (size === '0.0') return '0.0 s';
   return `${seconds < 0 ? MINUS : '+'}${size} s`;
 }
 
+/** The line of the crossing ahead, in words. */
+export interface CrossingText {
+  seconds: string;
+  /** How much the light has changed it, and what it saves now. Empty where there is nothing to say. */
+  change: string;
+  rate: string;
+  /** Whether a second in this light saves more than a second of the crossing. */
+  tone: string;
+  /** Two lines with the same key read the same. */
+  key: string;
+}
+
+export function crossingText({
+  seconds,
+  change,
+  rate,
+}: Readonly<NonNullable<FlightData['crossing']>>): CrossingText {
+  const text = {
+    seconds: seconds === null ? '…' : `${seconds.toFixed(1)} s`,
+    change: Math.abs(change) < 0.05 ? '' : gapText(change),
+    rate: rate === null ? '' : `saves ${rate.toFixed(1)} s each second`,
+    tone: rate === null ? '' : rate > 1 ? 'pays' : 'costs',
+  };
+  return { ...text, key: Object.values(text).join() };
+}
+
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export const hitsText = (hits: number): string => (hits === 0 ? 'No hits' : count(hits, 'hit'));
 
-const NOTICES: Record<Exclude<Notice['kind'], 'camera' | 'note'>, string> = {
+const NOTICES: Record<Exclude<Notice['kind'], 'camera' | 'note' | 'split'>, string> = {
   ring: 'Ring',
   missed: 'Ring missed',
   hit: 'Hit',
@@ -57,6 +89,7 @@ const NOTICES: Record<Exclude<Notice['kind'], 'camera' | 'note'>, string> = {
 
 export function noticeText(notice: Notice): string {
   if (notice.kind === 'note') return notice.text;
+  if (notice.kind === 'split') return notice.name;
   return notice.kind === 'camera' ? notice.name : NOTICES[notice.kind];
 }
 
