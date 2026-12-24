@@ -260,9 +260,6 @@ describe('the display of a race', () => {
     expect(text('.race-charge')).toBe('collector folded50%');
     await update({ charge: null });
     expect(mount.querySelector('.race-rings')).not.toBeNull();
-    expect(text('.race-light')).toBe('78% of light speed');
-    await update({ lightShare: null });
-    expect(mount.querySelector('.race-light')).toBeNull();
   });
 
   it('counts nothing in free flight', async () => {

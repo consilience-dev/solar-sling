@@ -1,4 +1,5 @@
-import { ghosts, map, momentum } from '@/sim';
+import { mapOf } from '@/pieces';
+import { bodies, ghosts, map, momentum } from '@/sim';
 import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
 
@@ -70,6 +71,16 @@ const RING_W = { few: 0.15, many: 0.08 };
 
 /** A ship arrives in a system without boosts: what it leaves with is what it made of the star. */
 export const hasBoosts = (leg: Readonly<momentum.FlightLeg>): boolean => !ghosts.isSystem(leg);
+
+/**
+ * How near to light speed the ship flies. In a system that is its own speed on a map to scale, which is little: the
+ * crossing is where it comes near. On a course of rings it is what the rings have won.
+ */
+export function lightShareOf(s: Readonly<Flight>): number {
+  if (!ghosts.isSystem(s.leg)) return Math.tanh(s.w);
+  return (Math.hypot(s.vx, s.vy, s.vz) * KM_PER_CU) / bodies.LIGHT;
+}
+const KM_PER_CU = mapOf('lighthouse')!.kmPerCu;
 
 /** Puts the rules that hang on the course into the tuning, for the player and for every ghost alike. */
 export function fitTuning(tuning: momentum.FlightTuning, leg: Readonly<momentum.FlightLeg>): void {

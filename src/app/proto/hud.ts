@@ -211,8 +211,8 @@ export interface HudActions {
 }
 
 export interface Readout {
-  /** The stream's share of light speed. */
-  speed: number;
+  /** Of light speed. */
+  lightShare: number;
   /** The ship's own speed inside the stream, cu/s. */
   ownSpeed: number;
   seconds: number;
@@ -595,7 +595,7 @@ export class Hud {
       hits: r.hits,
       charge: r.charge,
       crossing: r.crossing,
-      lightShare: r.charge === null ? r.speed : null,
+      lightShare: r.lightShare,
     });
     if (this.keysUp && this.isTouched && r.seconds > TUNING.keysStay) {
       this.keysUp = false;

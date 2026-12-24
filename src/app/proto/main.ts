@@ -23,6 +23,7 @@ import {
   isPastEdge,
   isTooFast,
   keepFresh,
+  lightShareOf,
   ringsOf,
   slingOffer,
   spentOf,
@@ -199,7 +200,7 @@ const chargeOf = (s: Readonly<Flight>): Readout['charge'] =>
 /** The numbers of a flight for the display. */
 const readout = (s: Readonly<Flight>, crossing: Readout['crossing']): Readout => ({
   crossing,
-  speed: share(s.w),
+  lightShare: lightShareOf(s),
   hull: s.hull,
   hullOf: s.leg.isSafe ? 0 : HULL,
   hits: s.hits,

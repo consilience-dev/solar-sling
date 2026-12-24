@@ -76,13 +76,14 @@ export const lessonAt = (number: number): (typeof LESSON_FLIGHTS)[number] | unde
   LESSON_FLIGHTS[number - LESSONS_AT];
 
 /**
- * From lesson to lesson, from there or from the star to the first of the numbered courses, and then on. Somebody who
+ * From lesson to lesson, from there or from the two systems to the first of the numbered courses, and then on. Somebody who
  * comes from the lessons meets the star between the last course that cannot wreck a ship and the first that can.
  * Without `hasLessons` no number leads into a lesson.
  */
 export function nextCourse(number: number, isLearning = false, hasLessons = true): number {
   if (isLearning && number === BELTS_AT - 1) return LIGHTHOUSE_AT;
   if (isLearning && number === LIGHTHOUSE_AT) return BELTS_AT;
+  if (number === LIGHTHOUSE_AT) return PAIR_AT;
   const isLesson = hasLessons && lessonAt(number + 1) !== undefined;
   return number < FIRST_RINGS && !isLesson ? FIRST_RINGS : number + 1;
 }

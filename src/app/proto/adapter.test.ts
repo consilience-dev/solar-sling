@@ -8,6 +8,7 @@ import {
   isPastEdge,
   isTooFast,
   keepFresh,
+  lightShareOf,
   ringsOf,
   ringWorth,
   slingOffer,
@@ -77,8 +78,14 @@ describe('courses', () => {
     expect(ghosts.isSystem(leg)).toBe(true);
     expect(chooseCourse(LIGHTHOUSE_AT, 1.5)).toEqual(LIGHTHOUSE);
     const walk = [LIGHTHOUSE_AT];
-    while (walk.length < 4) walk.push(nextCourse(walk.at(-1)!));
-    expect(walk.map(courseTitle)).toEqual(['The Lighthouse', 'Course 1', 'Course 2', 'Course 3']);
+    while (walk.length < 5) walk.push(nextCourse(walk.at(-1)!));
+    expect(walk.map(courseTitle)).toEqual([
+      'The Lighthouse',
+      'The Pair',
+      'Course 1',
+      'Course 2',
+      'Course 3',
+    ]);
     expect(nextCourse(FREE_FLIGHT)).toBe(1);
   });
 
@@ -174,6 +181,19 @@ describe('the offer of the sling', () => {
     expect(at(340, 0)).toBe(null);
     expect(at(340, 100, { slingPull: 500 })).toBe('pays');
     expect(at(100, 100, { slingPull: 0 })).toBe(null);
+  });
+});
+
+describe('the share of light speed', () => {
+  it('is the speed of the ship itself in a system, and what the rings have won on a course of rings', () => {
+    const at = (number: number, vx: number, w: number) =>
+      lightShareOf(
+        Object.assign(momentum.createFlight(courseFor(number, 1), 0.8), { vx, vy: 0, vz: 0, w }),
+      );
+    // 600 cu/s are 15,000 km/s. A hit lowers `w`, which is of no account there.
+    expect(at(LIGHTHOUSE_AT, 600, 0.8)).toBeCloseTo(0.05, 3);
+    expect(at(LIGHTHOUSE_AT, 600, 0.7)).toBe(at(LIGHTHOUSE_AT, 600, 0.8));
+    expect(at(BELTS_AT, 600, 0.8)).toBeCloseTo(0.664, 3);
   });
 });
 
