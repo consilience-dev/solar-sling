@@ -44,7 +44,7 @@ const TUNING = {
     [41, 0.008],
     [46, 5e-4],
   ],
-  radioK: 9900,
+  radioK: 7600,
   /** From the faintest star that is drawn to the radio glow at its brightest, magnitudes. */
   glare: { faint: 3, bright: -29.2 },
 };
