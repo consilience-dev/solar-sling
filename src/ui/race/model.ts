@@ -91,10 +91,20 @@ export interface Rival {
   canWatch: boolean;
 }
 
+export interface SystemResult {
+  /** At the gate, 1 being what opens it, and the seconds aboard that the crossing takes with it. */
+  charge: number;
+  crossing: number;
+  /** Each mark on the way, and how far behind the ghost of the headline, or null without one. */
+  splits: readonly { name: string; seconds: number; gap: number | null }[];
+}
+
 export interface ResultData {
   outcome: 'arrived' | 'wrecked';
   seconds: number;
   rings: { taken: number; of: number };
+  /** On a course where the ship charges at a star, in place of the rings. */
+  system?: SystemResult | null;
   hits: number;
   /** The ship cannot be wrecked on this course, so the result says plainly how often it was hit. */
   isSafe: boolean;

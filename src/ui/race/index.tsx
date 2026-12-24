@@ -341,7 +341,9 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
       shows.of.value = rings?.of ?? 0;
       // Rounded down, so that it reaches the mark only when the gate is open.
       const { chargeSteps } = TUNING;
-      shows.charge.value = charge ? Math.floor(charge.level * chargeSteps + 1e-6) / chargeSteps : null;
+      shows.charge.value = charge
+        ? Math.floor(charge.level * chargeSteps + 1e-6) / chargeSteps
+        : null;
       const crossing = data.crossing ? crossingText(data.crossing) : null;
       if (crossing?.key !== shows.crossing.value?.key) shows.crossing.value = crossing;
       shows.isFolded.value = charge?.isFolded ?? false;

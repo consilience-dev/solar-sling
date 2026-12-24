@@ -139,6 +139,24 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
     rivals: RESULT.rivals.map((r) => ({ ...r, gap: r.gap - 3.7, isBeaten: false })),
     tip: 'A stall before ring 4 leaves you time to turn for ring 5.',
   }),
+  'race-result-system': land({
+    rings: { taken: 1, of: 1 },
+    hits: 1,
+    isSafe: true,
+    par: { seconds: 44, hits: 1 },
+    system: {
+      charge: 2.34,
+      crossing: 15.9,
+      splits: [
+        { name: 'Quarter charge', seconds: 10.2, gap: -0.2 },
+        { name: 'Half charge', seconds: 10.9, gap: -0.1 },
+        { name: 'Three quarters', seconds: 11.5, gap: 0.1 },
+        { name: 'Gate open', seconds: 12.2, gap: 0.3 },
+        { name: 'Charge ×2', seconds: 14.8, gap: null },
+        { name: 'Through the gate', seconds: 21.4, gap: 0.8 },
+      ],
+    },
+  }),
   'race-result-safe': land({ hits: 5, isSafe: true, par: { seconds: 51, hits: 1 } }),
   'race-result-wrecked': land({
     outcome: 'wrecked',

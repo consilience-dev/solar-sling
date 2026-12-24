@@ -130,10 +130,10 @@ export function headline(result: ResultData): string {
     if (!rival || rival.gap >= 0) return `${lost[0]!.toUpperCase()}${lost.slice(1)}.`;
     return `You arrived ${Math.abs(rival.gap).toFixed(1)} s before ${called(rival.name)}, but ${lost}.`;
   }
-  if (!rival) return 'Every ring, a full time.';
+  if (!rival) return result.system ? 'You are through the gate.' : 'Every ring, a full time.';
   const by = `by ${Math.abs(rival.gap).toFixed(1)} s`;
   if (!rival.isBeaten)
-    return `Every ring. ${called(rival.name).replace(/^./, (c) => c.toUpperCase())} was faster ${by}.`;
+    return `${result.system ? '' : 'Every ring. '}${called(rival.name).replace(/^./, (c) => c.toUpperCase())} was faster ${by}.`;
   // A flight with more missed rings is beaten whatever its time.
   return rival.gap < 0
     ? `You beat ${called(rival.name)} ${by}.`

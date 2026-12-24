@@ -488,6 +488,19 @@
 .race :is(.race-watch, .race-copy):hover {
   color: var(--c-accent);
 }
+.race-splits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+.race-splits small {
+  display: block;
+  color: var(--c-text-2);
+}
 .race-facts {
   color: var(--c-text-2);
 }

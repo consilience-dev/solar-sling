@@ -1,8 +1,9 @@
 import { type Signal, useSignal } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { RaceActions, ResultData, ResultKeys, Rival } from './model';
+import type { RaceActions, ResultData, ResultKeys, Rival, SystemResult } from './model';
 import {
   bestText,
+  chargeText,
   clockText,
   gapText,
   headline,
@@ -59,6 +60,19 @@ const Row = ({ rival, watch }: { rival: Rival; watch: () => void }) => (
   </tr>
 );
 
+const Splits = ({ splits }: Pick<SystemResult, 'splits'>) => (
+  <ol class="race-splits">
+    {splits.map(({ name, seconds, gap }) => (
+      <li key={name}>
+        <small>{name}</small> {clockText(seconds)}
+        {gap !== null && (
+          <span class={gap > 0 ? 'race-behind' : 'race-ahead'}> {gapText(gap)}</span>
+        )}
+      </li>
+    ))}
+  </ol>
+);
+
 const Key = ({ name }: { name: string }) => (name ? <kbd>{name}</kbd> : null);
 
 function Card({
@@ -73,7 +87,7 @@ function Card({
   const again = useRef<HTMLButtonElement>(null);
   // Fly again is chosen whenever a result opens, so one press starts the next flight.
   useLayoutEffect(() => again.current?.focus({ preventScroll: true }), []);
-  const { outcome, medal, rivals } = result;
+  const { outcome, medal, rivals, system } = result;
   const isFull = outcome === 'arrived' && result.rings.taken >= result.rings.of;
   const best = bestText(result);
   const par = parText(result);
@@ -94,10 +108,17 @@ function Card({
               <small>s</small>
             </p>
           </div>
-          <p class={`race-stamp ${isFull ? '' : 'is-short'}`}>
-            {result.rings.taken} of {result.rings.of} rings
-            <small>{isFull ? 'full time' : 'not a full time'}</small>
-          </p>
+          {system ? (
+            <p class="race-stamp">
+              charge {chargeText(system.charge)}
+              <small>next star in {clockText(system.crossing)} s</small>
+            </p>
+          ) : (
+            <p class={`race-stamp ${isFull ? '' : 'is-short'}`}>
+              {result.rings.taken} of {result.rings.of} rings
+              <small>{isFull ? 'full time' : 'not a full time'}</small>
+            </p>
+          )}
           {medal && (
             <p class={`race-medal is-${medal.tone}`}>
               <i aria-hidden="true">★</i>
@@ -117,6 +138,7 @@ function Card({
             </tbody>
           </table>
         )}
+        {system && <Splits splits={system.splits} />}
         <p class="race-facts">
           {[...lightRange(result.start, result.end), hitsText(result.hits)].map((fact) => (
             <span key={fact}>{fact}</span>
