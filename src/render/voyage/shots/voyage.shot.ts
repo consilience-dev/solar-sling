@@ -18,6 +18,8 @@ interface Take {
   /** m/s straight on. */
   speed?: number;
   look?: [number, number];
+  /** Longitude and latitude. Without it, the body's own place to land. */
+  place?: [number, number];
 }
 
 /** Without the measured maps, which are files of the page: the ground here is what the rules make up by themselves. */
@@ -31,7 +33,7 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
   const own = new Map(planets.map((p) => [p.body, new ground.Ground(p.spec)]));
   const grounds = (id: string) => own.get(id);
   view.load({ tiles: new OwnTiles(planets, PIECES), maps: {}, grounds });
-  const state = voyage.createVoyage(take.body, grounds, take.height);
+  const state = voyage.createVoyage(take.body, grounds, take.height, take.place);
   const lean = Math.tan(((take.down ?? 0) * Math.PI) / 180);
   state.nose = voyage.unitOf(state.nose.map((x, i) => x - lean * state.up[i]!) as voyage.Vec);
   state.v = state.nose.map((x) => x * (take.speed ?? 0)) as voyage.Vec;
@@ -54,7 +56,22 @@ const take = (id: string, t: Take): ShotDef => ({
   setup: (shot) => shoot(shot, t),
 });
 
+/** Each world whole, for the inventory of assets, from as many of its radii above the ground. */
+const BALL = { radii: 1.6, down: 86, aside: 40, latitude: 12 };
+/** Where it is day, a little aside, so that its shape shows. */
+const sunny = (body: string): [number, number] => {
+  const [x, , z] = sunOf(voyage.findBody(body).body);
+  return [(Math.atan2(x, z) * 180) / Math.PI + BALL.aside, BALL.latitude];
+};
+const balls = voyage.SYSTEMS.flatMap((system) => system.bodies).map((body) =>
+  take(`world-${body.id}`, {
+    ...{ body: body.id, height: BALL.radii * body.radius, down: BALL.down },
+    ...(body.kind !== 'star' && { place: sunny(body.id) }),
+  }),
+);
+
 export default [
+  ...balls,
   take('proxima-low', { body: 'proxima-b', height: 2500, down: 8 }),
   take('proxima-air', { body: 'proxima-b', height: 90_000, down: 25 }),
   take('proxima-ball', { body: 'proxima-b', height: 9e6, down: 70 }),
