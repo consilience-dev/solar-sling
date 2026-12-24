@@ -43,6 +43,7 @@ Nothing else of the system is drawn from 0 s on: rocks, rings, dust streaks, the
 | Shield                                                 | `shield.ts`                                                 |
 | When the drive burns and the ship turns                | `moment.ts`                                                 |
 | From a flight's last picture onto the line             | `depart.ts`                                                 |
+| The gate's ring of light that turns the ship           | `hold.ts`                                                   |
 | The star and planets that fall behind                  | `left-behind.ts`                                            |
 
 ## What is true and what is not
@@ -54,6 +55,7 @@ The source is "The sky through a crossing" in the physics rulebook. Places, shif
 - The coloured rings at levels 2 to 7 are real lines of glowing gas shifted into sight, with painted strengths (`../cruise/gas.ts`).
 - The star and planets that fall behind dim by the 0.3rd power of what is true. Otherwise they would be out before anyone saw them redden.
 - The flight's extra light along the galaxy's band (`../momentum/banks.ts`) stands still in the view, so it fades out over the first level and comes back over the last.
+- The gate's ring of light, which holds a ship that comes through askew and turns it onto its line in 0.9 s.
 - The shield, the drive's fire, and the lamp that keeps the hull visible in the dark.
 - With less coast than the turn takes, the drive goes dark for the turn all the same.
 

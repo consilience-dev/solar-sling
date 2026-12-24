@@ -6,7 +6,8 @@ import type { CourseBody } from '../momentum/leaving';
 import { attitudeOf, createFlightPose } from '../momentum/pose';
 import glsl from '../shaders/relativity.glsl?raw';
 import { boostOf, dopplerOf, seenDirection } from './boost';
-import { Join } from './depart';
+import { Join, TURN } from './depart';
+import { holdAt } from './hold';
 import { LeftBehind, wayGone } from './left-behind';
 import { afterglowAt, glareOf, LightAhead, lightAhead, starKnot } from './light';
 import { driveAt, flipAt } from './moment';
@@ -222,6 +223,17 @@ describe('the join of a flight to the crossing', () => {
       expect(turn).toBeCloseTo(now.pose.turn.length(), 1);
       expect(a.camera.quaternion.angleTo(b.camera.quaternion)).toBeLessThan(0.002);
     }
+  });
+  it("shows the gate's hold until the ship has come round, and nothing in the flight's last picture", () => {
+    expect(holdAt(0, TURN).power).toBe(0);
+    for (const t of [0.2, 0.5, TURN - 0.01])
+      expect(holdAt(t, TURN)).toEqual({ radius: 1, power: 1, back: 0, isHolding: true });
+    // The ship is on its course when it is let go.
+    expect(at(TURN).pose.nose.angleTo(COURSE)).toBeLessThan(1e-6);
+    const after = holdAt(TURN + 0.15, TURN);
+    expect(after.isHolding).toBe(false);
+    expect(after.back).toBeGreaterThan(5);
+    expect(holdAt(TURN + 1, TURN).power).toBe(0);
   });
   it('goes on looking back when the pilot does', () => {
     const camera = new PerspectiveCamera();
