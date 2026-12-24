@@ -149,18 +149,22 @@ describe('the race of two systems', () => {
     const ownResult = own.run.results[1]!;
     expect(Math.abs(ownResult.mark!.right - pair.own.right)).toBeLessThan(0.002);
     expect(ownResult.markAt).toBe(0.5);
-    const right = toPair({ x: 1, y: 0 });
-    const result = right.run.results[1]!;
-    expect(result.mark).toEqual({ right: 1, up: 0 });
+    const left = toPair({ x: -1, y: 0 });
+    const result = left.run.results[1]!;
+    expect(result.mark).toEqual({ right: -1, up: 0 });
     // At once, as the ship turned.
     expect(result.markAt).toBeGreaterThan(2);
     // Where it arrives changes neither clock.
     expect(result.seconds).toBe(ownResult.seconds);
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
-    const { x, y, z, vx, vy, vz } = right.flight;
-    expect({ x, y, z, vx, vy, vz }).toEqual(crossing.arrivalAt(pair, { right: 1, up: 0 }));
-    expect(right.flight.seconds).toBe(0);
-    expect(right.flight.charge).toBe(0);
+    const { x, y, z, vx, vy, vz } = left.flight;
+    expect({ x, y, z, vx, vy, vz }).toEqual(crossing.arrivalAt(pair, { right: -1, up: 0 }));
+    expect(left.flight.seconds).toBe(0);
+    expect(left.flight.charge).toBe(0);
+  });
+
+  it('goes over the star where the map does not offer the side that was picked', () => {
+    expect(toPair({ x: 1, y: 0 }).run.results[1]!.mark).toEqual({ right: 0, up: 1 });
   });
 
   it('starts the second system again on the same mark', () => {
@@ -174,7 +178,6 @@ describe('the race of two systems', () => {
   });
 
   it.each([
-    ['right', 1, 0],
     ['over', 0, 1],
     ['under', 0, -1],
     ['left', -1, 0],
