@@ -1,7 +1,7 @@
 import { defaultQuality } from '@/render/core/quality';
 import { openFlight } from '@/render/momentum';
-import { showPictureSign } from '../debug/picture-sign';
 import { HULL } from './adapter';
+import { showPictureSign } from './picture-sign';
 import type { Picture } from './tune';
 import type { FlightView } from './view';
 

@@ -7,7 +7,7 @@ import { openYard, type YardMoment } from '@/render/light';
 import { light } from '@/sim';
 import { type Commands, DEFAULT_KEYS } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
-import { showPictureSign } from '../debug/picture-sign';
+import { showPictureSign } from '../proto/picture-sign';
 import { make } from './dom';
 import { Signs } from './signs';
 import { eventText, gatesTaken, oneDecimal, resultLine } from './words';

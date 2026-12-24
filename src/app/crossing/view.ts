@@ -1,6 +1,6 @@
 import { defaultQuality } from '@/render/core/quality';
 import { type CrossingMoment, type CrossingView, openCrossing } from '@/render/crossing';
-import { showPictureSign } from '../debug/picture-sign';
+import { showPictureSign } from '../proto/picture-sign';
 import { openSketch } from './sketch';
 
 /** What the page asks of a picture of the crossing. The real view and the sketch both answer to it. */

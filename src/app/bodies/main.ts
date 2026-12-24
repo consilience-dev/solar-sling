@@ -5,7 +5,7 @@ import { EXHIBITS, type Exhibit, exhibit } from '@/render/celestial/exhibits';
 import { openStage, type Spot } from '@/render/celestial/stage';
 import { defaultQuality } from '@/render/core/quality';
 import { makeFlyby } from '@/render/worlds/flyby';
-import { showPictureSign } from '../debug/picture-sign';
+import { showPictureSign } from '../proto/picture-sign';
 
 /** A page to look at every star, black hole, planet and pair: pick one, fly past it, or drag to look round it. */
 

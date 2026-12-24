@@ -8,8 +8,8 @@ import { openPass, type PassMoment } from '@/render/light/hole';
 import { light } from '@/sim';
 import { type Commands, DEFAULT_KEYS } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
-import { showPictureSign } from '../debug/picture-sign';
 import { make } from '../light/dom';
+import { showPictureSign } from '../proto/picture-sign';
 import { endText, shareText } from './words';
 
 /** A page to fly past a black hole near light speed, for the look of it. It runs on the ship's own clock. */

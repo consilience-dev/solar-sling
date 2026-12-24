@@ -2,7 +2,7 @@ import '@/ui/fonts';
 import './worlds.css';
 import { defaultQuality } from '@/render/core/quality';
 import { DEMO, DEMO_SETTINGS, type DemoSettings, openDemo } from '@/render/worlds/demo-view';
-import { showPictureSign } from '../debug/picture-sign';
+import { showPictureSign } from '../proto/picture-sign';
 
 /** A page that flies itself past a planet or a black hole, over and over, with the clock and the body in the viewer's hands. */
 

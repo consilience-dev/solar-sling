@@ -7,7 +7,7 @@ import { OwnTiles, openVoyage, type TileSource } from '@/render/voyage';
 import { voyage } from '@/sim';
 import type { Commands } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
-import { showPictureSign } from '../debug/picture-sign';
+import { showPictureSign } from '../proto/picture-sign';
 import { loadGrounds } from './grounds';
 import { HelperTiles } from './tiles';
 import { lengthWords, speedWords, timeWords } from './words';
