@@ -22,7 +22,7 @@ const RULES = {
 /** The racing game's own folders. */
 const RACE = [
   ...['app/proto/', 'gen/momentum/', 'render/momentum/', 'ui/race/'],
-  ...['sim/flight/', 'sim/ghosts/', 'sim/map/', 'sim/modes/', 'sim/momentum/'],
+  ...['sim/crossing/', 'sim/flight/', 'sim/ghosts/', 'sim/map/', 'sim/modes/', 'sim/momentum/'],
 ];
 /**
  * All that the race may import, so that it needs nothing of the earlier game, which is kept but hidden
