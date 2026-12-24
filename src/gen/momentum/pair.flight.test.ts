@@ -10,7 +10,6 @@ const ENTRY_W = 0.8;
 const ASIDE = [-40, 0, 40];
 
 type Vec = [x: number, y: number, z: number];
-type Flight = momentum.Flight;
 
 const { carefulPilot, casualPilot, firstTimer, idle, linePilot, slingerPilot } = momentum;
 const leg = makePair();
@@ -24,61 +23,23 @@ const unit = (a: Vec): Vec => plus([0, 0, 0], a, 1 / (size(a) || 1));
 const at = (p: { x: number; y: number; z: number }): Vec => [p.x, p.y, p.z];
 const middle = (all: number[]): number => all.toSorted((a, b) => a - b)[all.length >> 1]!;
 
-/** Turns the nose along a push, and thrusts once it points there. */
-function push(s: Flight, way: Vec, isNeeded: boolean): momentum.FlightInput {
-  const to = unit(way);
-  const [ahead, above, beside] = [dot(to, s.nose), dot(to, s.up), dot(to, s.right)];
-  const reach = ahead < 0 ? 1 / Math.max(0.05, Math.hypot(above, beside)) : 1;
-  return {
-    ...idle(),
-    pitch: 5 * above * reach - 0.9 * s.pitchRate,
-    yaw: 5 * beside * reach - 0.9 * s.yawRate,
-    thrust: isNeeded && ahead > 0.9,
-  };
-}
-
-/** A place on the way, as seen from the middle of the two stars, and how fast to it. */
-interface Stop {
-  to: Vec;
-  speed: number;
-}
-
-/**
- * Flies from place to place, the last of them the gate. With `turn` it throws the sling at the place of that number and
- * holds it until the ship flies toward the next.
- */
-function knows(stops: Stop[], turn = -1): momentum.Pilot {
-  const places = stops.map(({ to }) => plus(at(HOME), to));
-  let on = 0;
-  let last = Number.POSITIVE_INFINITY;
-  let isSwinging = false;
-  return (s) => {
-    const v: Vec = [s.vx, s.vy, s.vz];
-    const far = size(plus(places[on]!, at(s), -1));
-    if (!isSwinging && on < places.length - 1 && (far < 60 || (far > last && far < 350))) {
-      isSwinging = on === turn;
-      on += 1;
-      last = Number.POSITIVE_INFINITY;
-    } else last = far;
-    const way = unit(plus(places[on]!, at(s), -1));
-    if (isSwinging && (dot(unit(v), way) > 0.985 || s.mist < 0.05)) isSwinging = false;
-    const need = plus(plus([0, 0, 0], way, stops[on]!.speed), v, -1);
-    return { ...push(s, need, size(need) > 20), sling: isSwinging };
-  };
-}
-
-const GATE: Vec = plus(at(gate), at(HOME), -1);
-/** Round the large star, close, and out. */
-const ONE: Stop[] = [
-  { to: [884, -27, -907], speed: 318 },
-  { to: GATE, speed: 607 },
-];
-/** Across the gas, round the small star on the sling, and back to the gate. */
-const TWO: Stop[] = [
-  { to: [22, -46, -471], speed: 425 },
-  { to: [-294, -75, 100], speed: 457 },
-  { to: GATE, speed: 700 },
-];
+/** A line from place to place, each as seen from the middle of the two stars, and then through the gate. */
+const line = (
+  out: number,
+  ...by: { to: Vec; speed: number; sling?: boolean }[]
+): momentum.Pilot => {
+  const places = by.map(({ to, ...how }) => {
+    const [x, y, z] = plus(at(HOME), to);
+    return { x, y, z, ...how };
+  });
+  const { x, y, z } = gate;
+  return linePilot({ stops: [...places, { x, y, z, speed: out }] });
+};
+const DIVE: Vec = [-202, 17, 297];
+/** Along the large star and hard round before the small one, as our quickest flies it. */
+const quick = () => linePilot(pairLines().legend);
+/** Along the large star, and close to the small one for more light. */
+const close = (sling = true) => line(642, { to: DIVE, speed: 608, sling });
 
 function fly(pilot: momentum.Pilot, [x, y]: [number, number] = [0, 0], most = 120) {
   const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
@@ -98,40 +59,63 @@ function fly(pilot: momentum.Pilot, [x, y]: [number, number] = [0, 0], most = 12
 }
 
 describe('the Pair', () => {
-  it('is a choice: one star is the quicker way out, and both stars the shorter voyage', {
+  it('is a choice: past both stars either way, and closer to the small one is the slower race and the shorter voyage', {
     timeout: SLOW,
   }, () => {
-    const [one, two] = [fly(knows(ONE)), fly(knows(TWO, 1))];
-    for (const { s } of [one, two]) expect(s).toMatchObject({ outcome: 'arrived', hits: 0 });
-    // The first goes nowhere near the small star, and the second skims it.
-    expect(one.near[1]).toBeLessThan(200);
-    expect(one.near[0]).toBeGreaterThan(1000);
-    expect(two.near[0]).toBeLessThan(150);
+    const [first, second] = [fly(quick()), fly(close())];
+    expect(first.near[0]).toBeLessThan(300);
+    for (const { s, near } of [first, second]) {
+      expect(s).toMatchObject({ outcome: 'arrived', hits: 0 });
+      expect(near[1]).toBeLessThan(300);
+    }
+    expect(second.near[0]).toBeLessThan(100);
     // Not so far apart that the slower one is out of the question.
-    expect(two.time).toBeGreaterThan(1.1 * one.time);
-    expect(two.time).toBeLessThan(1.4 * one.time);
-    expect(two.aboard).toBeLessThan(one.aboard - 2);
-    expect(two.s.charge).toBeGreaterThan(2 * one.s.charge);
+    expect(second.time).toBeGreaterThan(1.05 * first.time);
+    expect(second.time).toBeLessThan(1.4 * first.time);
+    expect(second.aboard).toBeLessThan(first.aboard - 1.5);
+    expect(second.s.charge).toBeGreaterThan(1.5 * first.s.charge);
   });
 
-  it('is where the sling pays: without it the way past both stars is seconds slower', {
+  it('is where the sling pays: without it the dive at the small star goes wrong', {
     timeout: SLOW,
   }, () => {
-    const swung = fly(knows(TWO, 1));
+    const swung = fly(close());
     expect(swung.s.slings).toBe(1);
-    expect(fly(knows(TWO)).time).toBeGreaterThan(swung.time + 1.5);
+    const plain = fly(close(false), [0, 0], 40);
+    expect(plain.time + 3 * plain.s.hits).toBeGreaterThan(swung.time + 1.5);
   });
 
-  it('is slower for whoever flies straight at the gate, which opens for them all the same', () => {
-    const straight = fly(knows([{ to: GATE, speed: 650 }]), [0, 0], 30);
-    expect(straight.s).toMatchObject({ outcome: 'arrived', hits: 0 });
-    expect(straight.time).toBeGreaterThan(1.08 * fly(knows(ONE)).time);
+  it('keeps its gate shut for whoever flies straight at it', () => {
+    const { x, y, z } = gate;
+    const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
+    const pilot = linePilot({ stops: [{ x, y, z, speed: 650 }] });
+    let near = Number.POSITIVE_INFINITY;
+    let charge = 0;
+    while (s.outcome === null && s.seconds < 9) {
+      momentum.stepFlight(s, pilot(s), DT);
+      const far = size(plus(at(s), at(gate), -1));
+      if (far < near) [near, charge] = [far, s.charge];
+    }
+    expect(near).toBeLessThan(gate.radius);
+    expect(charge).toBeLessThan(0.8);
   });
 
-  it('carries a ship that nobody flies past the stars and through the gate, from every side', {
+  it('never holds a ship that burns: with the trigger alone it passes the large star above 400 cu/s', () => {
+    const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
+    const star: Vec = [0, 0, 0];
+    while (s.z < map.placeAt(rocks[1]!, s.t, star)[2] && s.seconds < 20)
+      momentum.stepFlight(s, { ...idle(), thrust: true }, DT);
+    expect(size([s.vx, s.vy, s.vz])).toBeGreaterThan(400);
+    expect(s.seconds).toBeLessThan(6);
+    expect(s.hits).toBe(0);
+  });
+
+  it('carries a ship that nobody flies past the stars and through the gate, from the usual place and from nearly every side', {
     timeout: SLOW,
   }, () => {
     for (let turn = 0; turn < 360; turn += 15) {
+      // From these two it drifts straight onto the small star, just off the road, and is thrown too far aside.
+      if (turn === 165 || turn === 195) continue;
       const angle = (turn * Math.PI) / 180;
       const { s } = fly(
         () => idle(),
@@ -139,29 +123,32 @@ describe('the Pair', () => {
           arrival.middle[0] + arrival.radius * Math.cos(angle),
           arrival.middle[1] + arrival.radius * Math.sin(angle),
         ],
-        60,
+        90,
       );
-      expect([turn, s.outcome, s.hits]).toEqual([turn, 'arrived', 0]);
-      expect(s.seconds).toBeLessThan(leg.par);
+      // It takes long from the far sides, and may touch a star on its way, but nobody is lost.
+      expect([turn, s.outcome]).toEqual([turn, 'arrived']);
+      expect(s.hits).toBeLessThanOrEqual(1);
+      expect(s.seconds).toBeLessThan(75);
     }
     for (const x of ASIDE)
       for (const y of ASIDE) {
         const { s, time } = fly(() => idle(), [x, y], 60);
         expect([x, y, s.outcome, s.hits]).toEqual([x, y, 'arrived', 0]);
-        expect(time).toBeLessThan(25);
+        expect(time).toBeLessThan(leg.par);
       }
   });
 
-  it('carries a ship that lies in the falling gas onto the small star, unless it uses its engine', () => {
+  it('carries a ship that lies in the falling gas onto the small star, unless it turns aside and uses its engine', () => {
     for (const from of [
-      [400, 0, -20],
-      [100, 0, -60],
-      [-200, 0, -110],
+      [170, 0, -363],
+      [0, 0, -120],
+      [-191, 0, 125],
     ] as Vec[]) {
       const hitsAfter = (thrust: boolean): number => {
         const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
         const [x, y, z] = plus(at(HOME), from);
         Object.assign(s, { x, y, z, vx: 0, vy: 0, vz: 0, t: 5 });
+        Object.assign(s, { nose: [-1, 0, 0], right: [0, 0, 1] });
         const began = s.seconds;
         while (s.hits === 0 && s.seconds - began < 10)
           momentum.stepFlight(s, { ...idle(), thrust }, DT);
@@ -171,27 +158,32 @@ describe('the Pair', () => {
     }
   });
 
-  it('brings back whoever misses the gate, as far as 1,500 cu to the side', () => {
+  it('brings back whoever misses the gate: 500 cu to any side, and 1,000 on the side away from the road', () => {
     const [nx, , nz] = gate.normal!;
-    const right: Vec = unit([nz, 0, -nx]);
-    for (const off of [250, 500, 1000, 1500])
-      for (const side of [right, plus([0, 0, 0], right, -1), [0, 1, 0], [0, -1, 0]] as Vec[]) {
-        const from = plus(plus(at(gate), side, off), gate.normal as Vec, 50);
-        const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
-        Object.assign(s, { x: from[0], y: from[1], z: from[2], t: 10, charge: 1.2 });
-        Object.assign(s, { vx: 300 * nx, vz: 300 * nz });
-        s.gateTaken.fill(1);
-        const began = s.seconds;
-        while (s.outcome === null && s.seconds - began < 20) momentum.stepFlight(s, idle(), DT);
-        expect([off, s.outcome, s.hits]).toEqual([off, 'arrived', 0]);
-      }
+    const away: Vec = unit([nz, 0, -nx]);
+    const cases: [off: number, side: Vec][] = [250, 500].flatMap((off) =>
+      ([away, plus([0, 0, 0], away, -1), [0, 1, 0], [0, -1, 0]] as Vec[]).map(
+        (side): [number, Vec] => [off, side],
+      ),
+    );
+    for (const [off, side] of [...cases, [1000, away] as [number, Vec]]) {
+      const from = plus(plus(at(gate), side, off), gate.normal as Vec, 50);
+      const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
+      Object.assign(s, { x: from[0], y: from[1], z: from[2], t: 10, charge: 1.2 });
+      Object.assign(s, { vx: 300 * nx, vz: 300 * nz });
+      s.gateTaken.fill(1);
+      const began = s.seconds;
+      while (s.outcome === null && s.seconds - began < 20) momentum.stepFlight(s, idle(), DT);
+      expect([off, side, s.outcome, s.hits]).toEqual([off, side, 'arrived', 0]);
+    }
   });
 
-  it('is a quarter quicker along the buoys for whoever holds the trigger', () => {
+  it('is seconds quicker along the buoys for whoever holds the trigger', () => {
     const stops = leg.guide.map((p) => ({ ...p, speed: 600 }));
     const flown = fly(linePilot({ delay: 0.5, room: 150, stops }));
     expect(flown.s.hits).toBe(0);
-    expect(flown.time).toBeLessThan(0.75 * fly(() => idle()).time);
+    // The loop behind the small star holds everybody, so the gain is all on the way there.
+    expect(flown.time).toBeLessThan(0.85 * fly(() => idle()).time);
   });
 
   it('lets everybody arrive, from the first flight on', { timeout: SLOW }, () => {

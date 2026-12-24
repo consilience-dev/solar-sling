@@ -12,17 +12,17 @@ type Vec = [x: number, y: number, z: number];
  */
 const TUNING = {
   /** How much light counts for. The stars' own numbers say how it is shared between them. */
-  charge: 0.8,
+  charge: 0.7,
   /** Both stars pull truly wherever it is more than this, cu/s², a thousandth of the ship's own thrust. */
   faintest: 0.1,
   /** So many seconds into the flight the small star stands so many degrees to the left of straight on, seen from the large one. */
   level: 5,
   turn: 28,
   /** Where the ship arrives when the pilot leaves it to the computer. The course is moved so that this is its origin. */
-  start: [-238, -60, -3859] as Vec,
+  start: [-328, -60, -3470] as Vec,
   /** The pilot chooses the side of the large star on which to arrive, and always as far from the line through its middle, cu. */
-  aim: [800, 0] as [x: number, y: number],
-  arrival: 1040,
+  aim: [720, 0] as [x: number, y: number],
+  arrival: 1050,
   sides: [90, 270] as [from: number, to: number],
   /**
    * The safe road: wide of the large star, over the bridge of gas, round behind the small one and back to the gate. It
@@ -30,16 +30,16 @@ const TUNING = {
    */
   river: {
     line: [
-      [-238, -60, -3400],
-      [-300, -40, -2850],
-      [-440, 60, -2150],
+      [-328, -60, -3120],
+      [-370, -40, -2750],
+      [-460, 60, -2150],
       [-440, 200, -1500],
       [-330, 330, -800],
       [-210, 480, -100],
     ] as Vec[],
-    flow: 320,
+    flow: 185,
     radius: 140,
-    gas: { drag: 0.5, pull: 160, fuel: 2, edge: 50 },
+    gas: { drag: 0.5, pull: 160, fuel: 2, edge: 60 },
   },
   /** Its second part, over the small star and round behind it, turns too hard to drift along, and holds everybody. */
   loop: {
@@ -52,9 +52,9 @@ const TUNING = {
       [-960, 220, 900],
       [-960, 150, 380],
     ] as Vec[],
-    flow: 240,
+    flow: 180,
     radius: 200,
-    gas: { drag: 2.5, pull: 400, fuel: 2, edge: 60 },
+    gas: { drag: 2.5, pull: 180, fuel: 2, edge: 60 },
   },
   /** What the large star loses falls on the small one, and bends aside on its way because the two go round. As `turn` 90. */
   bridge: {
@@ -80,15 +80,15 @@ const TUNING = {
     gas: { drag: 0.3, pull: 220, fuel: 2, edge: 40 },
   },
   gate: { at: [-923, 80, -206] as Vec, along: [-0.469, 0, -0.883] as Vec, radius: 190 },
-  /** Two places from which nobody is lost: one past the gate, and one far behind the small star. Each leads back to the road. */
+  /** Whoever misses the gate is caught here, and led back: past the gate, and far behind the small star. */
   nets: [
     {
-      at: [-1092, 80, -524],
+      at: [-1357, 80, -383],
       normal: [-0.469, 0, -0.883],
-      outer: 700,
+      outer: 1000,
       ways: [
-        [-1238, 80, -798],
-        [-1059, 80, -462],
+        [-1560, 80, -466],
+        [-1163, 80, -304],
       ],
     },
     {
@@ -121,14 +121,29 @@ const TUNING = {
     { kind: 'long', at: [-2800, -450, -500], radius: 300, along: [0.3, 0.9, 0.3] },
     { kind: 'long', at: [-1500, 700, -2600], radius: 210, along: [0.8, 0.2, 0.55] },
   ] as { kind: GiantKind; at: Vec; radius: number; along: Vec }[],
-  /** How the game's own four fly it. */
+  /** How the game's own four fly it: two turn on the sling, the third on the engine alone, and the first flies from buoy to buoy. */
   lines: {
-    legend: { by: [{ to: [130, 0, -700] as Vec, speed: 600, sling: false }], out: 600, delay: 0 },
-    ace: { by: [{ to: [130, 0, -700] as Vec, speed: 600, sling: false }], out: 600, delay: 0.05 },
-    pilot: { by: [{ to: [130, 0, -700] as Vec, speed: 600, sling: false }], out: 400, delay: 0.1 },
+    legend: {
+      by: [
+        { to: [-216, 104, -1443] as Vec, speed: 623, sling: false },
+        { to: [-471, 201, 37] as Vec, speed: 517, sling: true },
+      ],
+      out: 509,
+      delay: 0,
+    },
+    ace: { by: [{ to: [-249, 211, 60] as Vec, speed: 450, sling: true }], out: 450, delay: 0.05 },
+    pilot: {
+      by: [
+        { to: [-232, -14, -973] as Vec, speed: 380, sling: false },
+        { to: [-981, 221, -186] as Vec, speed: 328, sling: false },
+        { to: [-922, 347, 1183] as Vec, speed: 140, sling: false },
+      ],
+      out: 238,
+      delay: 0.1,
+    },
     cadet: { speed: 240, delay: 0.25, room: 150 },
   },
-  par: 45,
+  par: 55,
   room: 1000,
 };
 
@@ -217,7 +232,7 @@ export function makePair(): PairMap {
     length: at.z,
     par: TUNING.par,
     isSafe: true,
-    bounds: { x: span('x'), y: span('y'), z: [span('z')[0], place(nets[1]!.at).z + net.half] },
+    bounds: { x: span('x'), y: span('y'), z: [span('z')[0], place(nets.at(-1)!.at).z + net.half] },
     arrival: {
       middle: [middle.x, middle.y, middle.z],
       before: -start[2],
