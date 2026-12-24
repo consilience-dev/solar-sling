@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fetchAllMaps } from '@/pieces/test-kit';
 import { ghosts, momentum, starRun } from '@/sim';
 import { RaceGhosts, rivalFor, standing, totalOf } from './ghosts';
-import { flyCrew } from './rivals';
+import { type CrewRun, flyCrew } from './rivals';
 import { FIRST_RUN, RACE, RunSession, runTuning } from './session';
 
 await fetchAllMaps();
@@ -25,12 +25,18 @@ describe('the one to beat', () => {
   });
 
   it('is told of in the whole race, not in the system', () => {
-    const one = crew[0]!;
-    const there = totalOf(one.results.slice(0, 2));
-    expect(standing(one, 0, 0)).toBe('The Legend flies with you.');
-    expect(standing(one, 2, there + 3.21)).toBe('The Legend is 3.2 s ahead in the race.');
-    expect(standing(one, 2, there - 1)).toBe('You are 1.0 s ahead of the Legend in the race.');
-    expect(standing(one, 2, there + 0.01)).toBe('You are level with the Legend in the race.');
+    const third = crew[2]!;
+    const there = (one: CrewRun) => totalOf(one.results.slice(0, 2));
+    const say = (one: CrewRun, mine: number) => standing(one, crew, 2, mine);
+    expect(standing(third, crew, 0, 0)).toBe('The Pilot flies with you.');
+    expect(say(third, there(third) + 3.21)).toBe('The Pilot is 3.2 s ahead in the race.');
+    expect(say(third, there(third) + 0.01)).toBe('The Pilot is level with you in the race.');
+    const quickest = Math.min(...crew.map(there));
+    // Ahead of the rival, and behind somebody else.
+    const late = Math.max(...crew.map(there));
+    const last = crew.find((one) => there(one) === late)!;
+    expect(say(last, late - 0.5)).toBe(`The ${last.name} is 0.5 s behind in the race.`);
+    expect(say(third, quickest - 1.5)).toBe('You lead the race by 1.5 s.');
   });
 });
 

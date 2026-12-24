@@ -32,14 +32,22 @@ export function rivalFor(crew: readonly CrewRun[], best: number | null): CrewRun
  * How the rival stands in the whole race as both come into a system, `mine` being the pilot's clock there. A ghost starts
  * every system level with the pilot, so without this it would seem to be level in the race.
  */
-export function standing({ name, results }: CrewRun, flown: number, mine: number): string {
+export function standing(
+  rival: CrewRun,
+  crew: readonly CrewRun[],
+  flown: number,
+  mine: number,
+): string {
+  const { name } = rival;
   if (flown === 0) return `The ${name} flies with you.`;
-  const behind = mine - totalOf(results.slice(0, flown));
-  if (Math.abs(behind) < TUNING.level) return `You are level with the ${name} in the race.`;
-  const by = `${Math.abs(behind).toFixed(1)} s ahead`;
-  return behind > 0
-    ? `The ${name} is ${by} in the race.`
-    : `You are ${by} of the ${name} in the race.`;
+  /** s that the pilot is ahead of one of them. */
+  const lead = ({ results }: CrewRun) => totalOf(results.slice(0, flown)) - mine;
+  const ahead = lead(rival);
+  const least = Math.min(ahead, ...crew.map(lead));
+  if (least >= TUNING.level) return `You lead the race by ${least.toFixed(1)} s.`;
+  if (Math.abs(ahead) < TUNING.level) return `The ${name} is level with you in the race.`;
+  const where = ahead < 0 ? 'ahead' : 'behind';
+  return `The ${name} is ${Math.abs(ahead).toFixed(1)} s ${where} in the race.`;
 }
 
 interface Flyer {
