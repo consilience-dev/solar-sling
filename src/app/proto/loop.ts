@@ -6,7 +6,7 @@
 
 import type { HeldWay } from '@/render/momentum/held-way';
 import type { momentum } from '@/sim';
-import { flyAhead, type PathPoint } from '@/sim/map';
+import { flyAhead, type PathPoint, STAR_HOLD } from '@/sim/map';
 import { type Flight, roomOf } from './adapter';
 
 const TUNING = {
@@ -18,6 +18,8 @@ const TUNING = {
   /** Seconds between two looks, and places of the way that are worked out in a frame: 60 steps. */
   every: 0.1,
   places: 10,
+  /** Round a star the way is shown for so long, s: what comes after is behind it. */
+  round: 1.1,
   /** The turn is no longer tight once the line pulls less than this share of the most that it pulled. */
   slack: 0.4,
   /** A pass farther off than this is not worth a mark, cu. */
@@ -36,9 +38,23 @@ export function loopOf(
   return { slingGrip: of('grip', TUNING.grip), slingPull: of('pull', TUNING.pull) };
 }
 
+/**
+ * `hold` is the second test: beside the star the sling takes hold of the star itself. `price12` sets what that takes, in
+ * hundredths of a charge. Null without it.
+ */
+export function holdOf(
+  endings: readonly string[],
+): Pick<momentum.FlightTuning, 'starField' | 'starPrice'> | null {
+  if (!endings.includes('hold')) return null;
+  const price = endings.find((ending) => /^price\d+$/.test(ending));
+  return price ? { ...STAR_HOLD, starPrice: Number(price.slice(5)) / 100 } : STAR_HOLD;
+}
+
 /** Works out the held way over a few frames, again and again while the sling is out. */
 export class HeldAhead {
   way: HeldWay | null = null;
+  /** What is held is a star, also just after the hold has ended. */
+  isStar = false;
   private work: Generator<PathPoint> | null = null;
   private places: PathPoint[] = [];
   private from: { t: number; leg: Flight['leg']; hull: number } | null = null;
@@ -46,12 +62,14 @@ export class HeldAhead {
   private since = 0;
 
   update(s: Flight | null, dt: number): void {
-    if (!s?.sling) {
+    const line = s?.sling ?? s?.hold;
+    if (!s || !line) {
       this.way = this.work = null;
       this.most = 0;
       return;
     }
-    this.most = Math.max(this.most, s.sling.pull);
+    this.isStar = s.hold !== null;
+    this.most = Math.max(this.most, line.pull);
     this.since += dt;
     if (!this.work) {
       if (this.way && this.since < TUNING.every) return;
@@ -76,7 +94,10 @@ export class HeldAhead {
   private told(): HeldWay {
     const { places, from, most } = this;
     const last = places.at(-1)!;
-    const end = places.find(({ pull = 0 }) => pull < TUNING.slack * most);
+    // A star lets go at once, and the gas gives way little by little.
+    const end = places.find(({ pull }) =>
+      this.isStar ? pull === undefined : (pull ?? 0) < TUNING.slack * most,
+    );
     const { t, leg, hull } = from!;
     const rooms = places.map(({ x, y, z, seconds }) =>
       Math.max(0, roomOf({ x, y, z, leg, t: t + seconds }) - hull),
@@ -90,6 +111,7 @@ export class HeldAhead {
     });
     // It ended before its time, so it met something there.
     if (last.seconds < TUNING.horizon - 1e-6) pass = { ...last, room: 0 };
-    return { places, endsIn: end?.seconds ?? null, pass };
+    const shown = this.isStar ? places.filter(({ seconds }) => seconds <= TUNING.round) : places;
+    return { places: shown, endsIn: end?.seconds ?? null, pass };
   }
 }

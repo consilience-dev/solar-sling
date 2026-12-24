@@ -920,15 +920,16 @@ export class FlightHud {
     const hue = this.isLate ? NOSE : WHITE;
     const swings = this.sling(s, pose, camera, time);
     const { held } = this;
-    if (swings && held && s.sling) {
+    const isHeld = s.hold !== null && held !== null;
+    if ((swings && held && s.sling) || isHeld) {
       const colors = { way: hue, warns: NOSE, knot: KNOT };
-      drawHeld(this.own, marks, held, s.sling, camera, colors, (at) => {
+      drawHeld(this.own, marks, held!, s.sling, camera, colors, (at) => {
         const seen = onScreen(at, camera, TUNING.edge, this.other);
         return seen.held ? null : seen;
       });
     }
     if (moving) {
-      const steps = swings && held ? 0 : path.ticks * path.between;
+      const steps = isHeld || (swings && held) ? 0 : path.ticks * path.between;
       for (let i = 1; i <= steps; i++) {
         const k = i / steps;
         if (swings) {

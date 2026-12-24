@@ -422,6 +422,11 @@ export class Hud {
     this.lost = s;
   }
 
+  /** The button of the sling on the device in use. */
+  slingName(): string {
+    return this.nameOf('drift');
+  }
+
   /** What the page itself has to say, before any other line, until it is null again. */
   say(line: string | null): void {
     this.said = line;

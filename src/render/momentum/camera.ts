@@ -76,6 +76,11 @@ const TUNING = {
   nose: { swing: (150 * Math.PI) / 180, seconds: { loose: 0.7, stiff: 0.15 } },
   /** On the sling the ship itself goes round at up to 165 degrees a second, and the view must keep up: rad/s, and s after. */
   sling: { swing: (260 * Math.PI) / 180, after: 0.5 },
+  /**
+   * With hold of a star the ship goes round it at up to 100 degrees a second. The view keeps up within so many seconds,
+   * and looks down so far that the edge of the star stands this far below the middle of the picture, rad.
+   */
+  star: { seconds: 0.1, edge: (17 * Math.PI) / 180, most: (40 * Math.PI) / 180 },
   /** Nearer to the ring than the first distance the camera looks along the course, beyond the second at the ring, cu. */
   through: [100, 300],
   /** The view turns no faster than this, rad/s, and starts and stops this softly, rad/s². */
@@ -158,6 +163,8 @@ export class FlightCamera {
   keepOut: ((place: Vector3) => void) | null = null;
   /** The line of the sling is out, and the nose goes round with the ship. */
   isSwinging = false;
+  /** The ship has hold of the star that is the floor. */
+  hasStar = false;
   /** Seconds since it was. */
   private sinceSwing = Number.POSITIVE_INFINITY;
   private readonly gravity = new GravityUp();
@@ -296,7 +303,7 @@ export class FlightCamera {
   /** Turns the sight toward the ring, or along the nose or the course of the ship, and carries the up along. */
   private aim(pose: FlightPose, target: Vector3, dt: number): void {
     const { sight, top, goal, from, course, way, turn } = this;
-    const { free, nose, sling, soft, through } = TUNING;
+    const { free, nose, sling, star, soft, through } = TUNING;
     this.sinceSwing = this.isSwinging ? 0 : this.sinceSwing + dt;
     const isRound = this.sinceSwing < sling.after;
     // The gravity drive has no nose to look along.
@@ -309,9 +316,17 @@ export class FlightCamera {
     if (share > 0 && !onNose) toward(way, goal.copy(pose.velocity).normalize(), share, top);
     const follow = followSeconds(this.values);
     const onSling = Math.min(follow, this.values.swingSeconds);
-    const seconds = onNose ? (isRound ? onSling : follow) : free.seconds;
+    const keepsUp = isRound ? onSling : follow;
+    const seconds = this.hasStar ? star.seconds : onNose ? keepsUp : free.seconds;
     toward(course, way, this.started ? approach(1 / seconds, dt) : 1, top);
     goal.copy(course);
+    if (this.hasStar && this.floor) {
+      way.copy(this.floor.middle).sub(pose.position);
+      const half = Math.asin(Math.min(1, this.floor.radius / way.length()));
+      const angle = goal.angleTo(way.normalize());
+      const down = clamp(Math.max(0, angle - half - star.edge), star.most);
+      if (down > 0) toward(goal, way, down / angle, top);
+    }
     if (this.view === 'ring') {
       // Close to a ring its middle is no place to look at: the view goes through it, along the course.
       way.copy(target).sub(pose.position);
@@ -400,7 +415,7 @@ export class FlightCamera {
     if (!this.isGrounded) return false;
     if (floor) away.copy(pose.position).sub(floor.middle).normalize();
     gravity.up.copy(top);
-    const left = gravity.update(sight, away, floor?.width ?? 0, dt);
+    const left = gravity.update(sight, away, floor?.width ?? 0, dt, floor?.haste);
     top.copy(gravity.up);
     if (share === 0 && left < TUNING.floor.level) {
       this.isGrounded = false;

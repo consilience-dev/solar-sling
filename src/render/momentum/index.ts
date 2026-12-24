@@ -60,6 +60,7 @@ import { Sight } from './sight';
 import { Sling } from './sling';
 import { SolidRings } from './solid-rings';
 import { drawnRocks, legFor, StandIn } from './stand-in';
+import { StarHold } from './star-hold';
 import { BoostTrail } from './trail';
 
 type FlightEvent = momentum.FlightEvent;
@@ -262,6 +263,7 @@ export function createFlightView(host: ViewHost): FlightView {
       dish: new StallDish(ctx),
       keel: new Keel(ctx),
       sling: new Sling(ctx),
+      hold: new StarHold(ctx),
       shell: new DodgeShell(ctx),
       scars,
       drawn: drawnRocks(leg),
@@ -290,6 +292,7 @@ export function createFlightView(host: ViewHost): FlightView {
       made.dish.object,
       made.keel.object,
       made.sling.object,
+      made.hold.object,
       made.shell.object,
       made.shards.object,
       made.rings.object,
@@ -323,6 +326,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.dish.dispose();
     parts.keel.dispose();
     parts.sling.dispose();
+    parts.hold.dispose();
     parts.shell.dispose();
     parts.shards.dispose();
     parts.star?.dispose();
@@ -417,15 +421,17 @@ export function createFlightView(host: ViewHost): FlightView {
           chase.punch(TUNING.punch.boost);
         }
       }
-      // Without rings there is nothing for the ring camera to look at.
-      chase.mode = isFree(leg) ? 'free' : mode;
+      // Without rings there is nothing for the ring camera to look at, and round a star the pilot has to see the way.
+      chase.mode = isFree(leg) || curr.hold ? 'free' : mode;
       const wanted = asked ?? firstRing(leg, curr);
       lock = wanted;
       const looksAt = sight.update(leg, curr, pose, lock, target);
       if (sawAt !== undefined && sawAt !== looksAt && chase.mode === 'ring') chase.swing('ring');
       sawAt = looksAt;
-      chase.floor = (worldIsDown && parts.world?.floorAt(pose.position)) || null;
-      chase.isSwinging = curr.sling !== null && hasKeel(curr);
+      const world = (worldIsDown && parts.world?.floorAt(pose.position)) || null;
+      chase.floor = parts.hold.floorAt(pose.position, curr) ?? world;
+      chase.hasStar = curr.hold !== null;
+      chase.isSwinging = (curr.sling !== null || curr.hold !== null) && hasKeel(curr);
       chase.update(pose, target, dt, time, ctx.quality.shake);
       if (join) {
         entered += dt;
@@ -496,6 +502,7 @@ export function createFlightView(host: ViewHost): FlightView {
       dish.update(pose, curr.stall, curr.gas);
       parts.keel.update(pose, curr.keel, keelOut(curr), curr.gas, dt);
       parts.sling.update(pose, curr, camera, dt);
+      parts.hold.update(pose, curr, camera, dt);
       parts.shell.update(pose, dt);
       parts.shards.update(dt);
       motes.update(old, pose.velocity.length(), camera);
@@ -541,6 +548,7 @@ export function createFlightView(host: ViewHost): FlightView {
       approach.clear();
       parts?.keel.settle();
       parts?.sling.clear();
+      parts?.hold.clear();
       parts?.shards.clear();
       parts?.shell.settle();
       parts?.shutter.settle();

@@ -1,7 +1,7 @@
 import '@/ui/fonts';
 import './proto.css';
 import { ghosts, momentum } from '@/sim';
-import type { RingAim } from '@/sim/map';
+import { isStarAhead, type RingAim } from '@/sim/map';
 import type { ResultData } from '@/ui/race';
 import { padCode } from '../controls/bindings';
 import {
@@ -69,7 +69,7 @@ import { Hints } from './hints';
 import { Hud, type Readout } from './hud';
 import { flyLesson, LessonDesk } from './lessons';
 import { GATE, RingLock } from './lock';
-import { HeldAhead, loopOf } from './loop';
+import { HeldAhead, holdOf, loopOf } from './loop';
 import { resultData, type Split } from './race-result';
 import { openRealView } from './real-view';
 import { type FlightReport, uncounted } from './results';
@@ -167,6 +167,11 @@ const SLING_TOASTS = {
   none: 'Tank empty. The sling holds only when you are slow',
   slow: 'Too slow for the sling. It turns speed, and there is none',
 };
+/** On the test page with a star to hold. */
+const STAR_TOASTS = {
+  dry: 'Charge used up. The star let go',
+  parted: 'Too far from the star to hold it',
+};
 const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
 const LANDING_TOAST = 'Come down slower than 40, belly first, to glide';
 const LET_GO_TOAST = 'Let go of the trigger. Out here nothing slows you down';
@@ -198,7 +203,7 @@ const NO_KEYS: ReadonlySet<string> = new Set();
 /** What the page's address ends in. A check may ask for more than one thing, as in `#manual-pair`. */
 const PAGE: string = import.meta.env.VITE_PROTO_PAGE ?? '';
 const ENDINGS = (window.location.hash.slice(1) || PAGE).split('-');
-const LOOP = loopOf(ENDINGS);
+const [LOOP, HOLD] = [loopOf(ENDINGS), holdOf(ENDINGS)];
 const HAS_LESSONS = ENDINGS.includes(TUNING.lessons);
 /** The course that the page opens with. */
 const FIRST_SEED = HAS_LESSONS
@@ -391,15 +396,17 @@ class Page {
   /** The sling of the test page, in a system, whatever the sliders say. */
   private fitSling(): void {
     this.tuning.slingGrip = 0;
+    // They are not among the settings of the race, not even at 0.
+    for (const name of ['starField', 'starPrice'] as const) delete this.tuning[name];
     this.tuning.slingPull = this.settings.slingPull;
-    if (this.isTest) Object.assign(this.tuning, LOOP);
+    if (this.isTest) Object.assign(this.tuning, LOOP, HOLD);
   }
 
   private newFlight(): Flight {
     const course = chooseCourse(this.seed, this.settings.rocks);
     const leg = buildCourse(course);
     fitTuning(this.tuning, leg);
-    this.isTest = LOOP !== null && ghosts.isSystem(leg);
+    this.isTest = (LOOP ?? HOLD) !== null && ghosts.isSystem(leg);
     this.fitSling();
     this.hud.hasBoosts = hasBoosts(leg);
     this.lessons.start(this.seed);
@@ -833,8 +840,13 @@ class Page {
 
   /** Before the sling of the test page lets the ship go wide. */
   private gripLine(): string | null {
-    const ends = this.heldAhead.way?.endsIn ?? null;
+    const { way, isStar } = this.heldAhead;
+    const { hold, sling, outcome } = this.flight;
+    if (this.flying && outcome === null && !sling && !hold)
+      return isStarAhead(this.flight) ? `The star is in reach. Hold ${this.hud.slingName()}` : null;
+    const ends = way?.endsIn ?? null;
     if (ends === null || ends > TUNING.gripTold) return null;
+    if (isStar) return `The hold ends in ${ends.toFixed(1)} s`;
     return ends > 0.1 ? `The grip ends in ${ends.toFixed(1)} s` : 'The gas has given way. Let go';
   }
 
@@ -929,8 +941,14 @@ class Page {
         this.hud.toast(BREAK_TOAST, now, TUNING.edgeToast);
       }
       if (type === 'slingEnd' && cause === 'dry')
-        this.hud.toast(SLING_TOASTS.dry, now, TUNING.edgeToast);
-      if (type === 'slingEnd' && cause === 'parted' && this.coach.explain('parted'))
+        this.hud.toast(
+          this.heldAhead.isStar ? STAR_TOASTS.dry : SLING_TOASTS.dry,
+          now,
+          TUNING.edgeToast,
+        );
+      if (type === 'slingEnd' && cause === 'parted' && this.heldAhead.isStar)
+        this.hud.toast(STAR_TOASTS.parted, now, TUNING.edgeToast);
+      else if (type === 'slingEnd' && cause === 'parted' && this.coach.explain('parted'))
         this.hud.toast(PARTED_TOAST, now, TUNING.partedToast);
       if (type === 'slingNo' && event.why && event.why !== 'wait')
         this.hud.toast(SLING_TOASTS[event.why === 'dry' ? 'none' : 'slow'], now);
@@ -1230,6 +1248,7 @@ class Page {
       out: roomOf(s),
       aim: this.aim && { ...this.aim },
       sling: s.sling && { ...s.sling },
+      hold: s.hold && { ...s.hold },
       held: this.heldAhead.way && {
         ...this.heldAhead.way,
         places: this.heldAhead.way.places.length,

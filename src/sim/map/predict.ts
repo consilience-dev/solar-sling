@@ -42,6 +42,7 @@ export function copyOf(s: Readonly<Visitor>): Visitor {
     gas: [...s.gas],
     travel: [...s.travel],
     sling: s.sling && { ...s.sling, gas: [...s.sling.gas], slip: [...s.sling.slip] },
+    hold: s.hold && { ...s.hold },
     wispTaken: s.wispTaken.slice(),
     orbTaken: s.orbTaken.slice(),
     gateTaken: s.gateTaken.slice(),
@@ -63,8 +64,9 @@ export function* flyAhead(
 ): Generator<PathPoint> {
   const ahead = copyOf(s);
   const place = (steps: number): PathPoint => {
-    const { x, y, z, sling } = ahead;
-    return { x, y, z, seconds: steps * STEP_SECONDS, ...(sling && { pull: sling.pull }) };
+    const { x, y, z } = ahead;
+    const line = ahead.sling ?? ahead.hold;
+    return { x, y, z, seconds: steps * STEP_SECONDS, ...(line && { pull: line.pull }) };
   };
   yield place(0);
   const hands = { ...handsOff(s), ...held };

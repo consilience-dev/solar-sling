@@ -48,9 +48,11 @@ export class GravityUp {
     this.angle = null;
   }
 
-  /** `sight` has already turned, and `up` with it. `away` points from the world's middle to the ship. */
-  /** Returns the angle that is left to turn, rad. */
-  update(sight: Vector3, away: Vector3, width: number, dt: number): number {
+  /**
+   * `sight` has already turned, and `up` with it. `away` points from the world's middle to the ship. `haste` is how many
+   * times faster than usual it turns. Returns the angle that is left to turn, rad.
+   */
+  update(sight: Vector3, away: Vector3, width: number, dt: number, haste = 1): number {
     const { up } = this;
     const share = floorShare(width);
     if (share === 0) this.angle = null;
@@ -69,8 +71,9 @@ export class GravityUp {
       left = goal - turnFrom(level, up, sight);
       left -= 2 * Math.PI * Math.round(left / (2 * Math.PI));
     }
-    const wanted = Math.min(TUNING.most, Math.max(-TUNING.most, left * TUNING.settle));
-    this.rate += (wanted - this.rate) * (1 - Math.exp(-TUNING.soft * dt));
+    const most = TUNING.most * haste;
+    const wanted = Math.min(most, Math.max(-most, left * TUNING.settle * haste));
+    this.rate += (wanted - this.rate) * (1 - Math.exp(-TUNING.soft * haste * dt));
     up.applyAxisAngle(sight, this.rate * dt);
     up.addScaledVector(sight, -up.dot(sight)).normalize();
     return Math.abs(left);

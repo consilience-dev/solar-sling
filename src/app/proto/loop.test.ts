@@ -3,7 +3,7 @@ import { fetchAllMaps } from '@/pieces/test-kit';
 import { momentum } from '@/sim';
 import { fitTuning, roomOf } from './adapter';
 import { courseFor, LIGHTHOUSE_AT } from './courses';
-import { HeldAhead, loopOf } from './loop';
+import { HeldAhead, holdOf, loopOf } from './loop';
 import { uncounted } from './results';
 
 await fetchAllMaps();
@@ -88,5 +88,45 @@ describe('the test page with a sling that holds at full speed', () => {
     s.sling = null;
     ahead.update(s, DT);
     expect(ahead.way).toBeNull();
+  });
+});
+
+describe('the test page with a star to hold', () => {
+  const HOLD = holdOf(['hold'])!;
+  const LIGHT = { speed: 500, aside: -400, back: 420 };
+
+  function flown({ speed, aside, back }: typeof LIGHT) {
+    const leg = courseFor(LIGHTHOUSE_AT, 1);
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    fitTuning(tuning, leg);
+    const s = momentum.createFlight(leg, 0.8, Object.assign(tuning, HOLD));
+    const star = leg.gates.find((gate) => gate.light)!;
+    // In the plane of its whirlpool, which leans.
+    const place = { x: star.x + 0.94 * aside, y: star.y + 0.342 * aside, z: star.z - back };
+    Object.assign(s, place, { vx: 0, vy: 0, vz: speed, charge: 0.2 });
+    momentum.stepFlight(s, momentum.idle(), DT);
+    return s;
+  }
+
+  it('is only there by its address, which can move what it takes', () => {
+    expect(holdOf(['manual', 'loop'])).toBeNull();
+    expect(loopOf(['hold'])).toBeNull();
+    expect(HOLD).toEqual({ starField: 10, starPrice: 0.09 });
+    expect(holdOf(['hold', 'price20'])).toEqual({ starField: 10, starPrice: 0.2 });
+  });
+
+  it('leads a ship at 500 cu/s half round the Lighthouse, and tells the way', () => {
+    const s = flown(LIGHT);
+    const ahead = new HeldAhead();
+    for (let i = 0; i < 2.4 / DT; i++) {
+      momentum.stepFlight(s, { ...momentum.idle(), sling: true }, DT);
+      ahead.update(s, DT);
+    }
+    expect(s.hold).not.toBeNull();
+    expect(s.vz).toBeLessThan(-100);
+    expect(Math.hypot(s.vx, s.vy, s.vz)).toBeGreaterThan(400);
+    expect(ahead.isStar).toBe(true);
+    expect(ahead.way!.places.length).toBeGreaterThan(10);
+    expect(ahead.way!.places.at(-1)!.seconds).toBeLessThan(1.2);
   });
 });

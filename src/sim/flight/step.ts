@@ -337,7 +337,7 @@ function rotate(a: Dir, b: Dir, angle: number): void {
 }
 
 /** Keeps the three axes exactly square, however long the flight: right = up x nose. */
-function square({ nose, up, right }: Ship): void {
+export function square({ nose, up, right }: Ship): void {
   unit(nose);
   const lean = up[0] * nose[0] + up[1] * nose[1] + up[2] * nose[2];
   for (let i = 0; i < 3; i++) up[i] = up[i]! - lean * nose[i]!;

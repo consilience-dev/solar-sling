@@ -20,6 +20,7 @@ import {
   type Tell,
   throwShip,
 } from '../flight/index';
+import { gripStar, letGo, roundStar } from './hold';
 import { addMoves, placeAt } from './orbit';
 import { type FirstTouch, firstTouch, withScar } from './scars';
 import { spotOn } from './surfaces';
@@ -81,6 +82,9 @@ export function createVisitor(leg: WorldMap, tuning: Visitor['tuning']): Visitor
     rockHit: new Uint8Array(leg.rocks.length),
     glided: new Uint8Array(leg.surfaces?.length ?? 0),
     skimmed: new Uint8Array(leg.rocks.length),
+    hold: null,
+    holdWasDown: false,
+    holdSpent: false,
     scars: [],
     wisps: 0,
     orbs: 0,
@@ -98,9 +102,10 @@ export function flyMap(
   dt = STEP_SECONDS,
 ): Dir {
   s.invuln = Math.max(0, s.invuln - dt);
-  steerShip(s, input, tell, dt);
+  steerShip(s, gripStar(s, input, tell), tell, dt);
   pullIn(s, dt);
   drift(s, dt, tell);
+  roundStar(s, input, tell, dt);
   const from: Dir = [s.x, s.y, s.z];
   moveShip(s, tell, dt);
   s.t = s.seconds;
@@ -386,6 +391,7 @@ function strike(s: Visitor, tell: Tell<ShipEvent | MapEvent>): boolean {
   s.invuln = s.tuning.invulnSeconds;
   s.folded = TUNING.foldSeconds;
   endSling(s, 'hit', tell);
+  letGo(s, 'hit', tell);
   return true;
 }
 

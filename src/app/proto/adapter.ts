@@ -153,6 +153,8 @@ const STREAM = 10;
 export function isHeldByGas(s: Readonly<Flight>): boolean {
   // Once the gate is open the gas is the way home.
   if (s.charge >= 1) return false;
+  // On a line it is the line that holds it.
+  if (s.sling || s.hold) return false;
   const flow = map.gasAt(s.leg.mist ?? [], s)?.flow;
   const speed = flow ? Math.hypot(...flow) : 0;
   if (!flow || speed <= STREAM) return false;

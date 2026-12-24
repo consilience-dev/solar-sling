@@ -598,7 +598,7 @@ export const FLIGHT_PICTURES: readonly Picture[] = [
     'sling',
     'Sling',
     'The anchor that is thrown out, the line, and the swing round it.',
-    [`${IN}/sling.ts`],
+    [`${IN}/sling.ts`, `${IN}/star-hold.ts`],
     'momentum-sling',
   ),
   effect(

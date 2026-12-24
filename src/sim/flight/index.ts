@@ -1,6 +1,8 @@
 export {
   addCharges,
   addFuel,
+  faceShip,
+  foldKeel,
   giveDodge,
   placeShip,
   pushShip,

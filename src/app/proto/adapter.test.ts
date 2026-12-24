@@ -143,6 +143,10 @@ describe('courses', () => {
       return isHeldByGas(s);
     };
     expect([0, 5, 20, 45, 80].map(isHeldAt)).toEqual([false, false, true, true, false]);
+    // On a line it is the line that holds it.
+    s.sling = { ...({} as NonNullable<typeof s.sling>) };
+    expect(isHeldAt(20)).toBe(false);
+    s.sling = null;
     // With the gate open the gas brings the ship home, and nobody is to be told to leave it.
     s.charge = 1;
     expect([20, 45].map(isHeldAt)).toEqual([false, false]);

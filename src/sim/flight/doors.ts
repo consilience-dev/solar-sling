@@ -1,6 +1,6 @@
 import { hypot } from '@/core/dmath';
 import { endSling } from './sling';
-import { holdCeiling } from './step';
+import { holdCeiling, square } from './step';
 import type { Dir, Point, Ship, ShipEvent, Tell } from './types';
 
 /** What a ship has in store: fuel, kicks, and the charge of its dodge. */
@@ -93,6 +93,33 @@ export function placeShip(
   s.glideTime = 0;
   s.fieldPress = 0;
   s.travel.fill(0);
+}
+
+/**
+ * Turns it by a share of the way toward flying nose first along the unit vector `way`, with its roof toward `up`, or
+ * however it is rolled. Its own turning stops.
+ */
+export function faceShip(
+  s: Ship,
+  way: Readonly<Dir>,
+  up: Readonly<Dir> | null,
+  share: number,
+): void {
+  // Tail first there is no nearest way round, so it goes over its wing.
+  const isAstern = s.nose[0] * way[0] + s.nose[1] * way[1] + s.nose[2] * way[2] < -0.98;
+  for (let i = 0; i < 3; i++) {
+    const to = isAstern ? s.right[i]! : way[i]!;
+    s.nose[i] = s.nose[i]! + (to - s.nose[i]!) * share;
+    if (up) s.up[i] = s.up[i]! + (up[i]! - s.up[i]!) * share + s.right[i]! * 1e-3 * share;
+  }
+  square(s);
+  s.pitchRate = 0;
+  s.yawRate = 0;
+}
+
+/** Folds its keel for so long, s. The field is the anchor of something else. */
+export function foldKeel(s: Ship, seconds: number): void {
+  s.keelWait = Math.max(s.keelWait, seconds);
 }
 
 /** Sets what it has in store. */

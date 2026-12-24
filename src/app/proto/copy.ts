@@ -35,4 +35,5 @@ export function copyState(into: Flight, from: Readonly<Flight>): void {
   into.keel = keel;
   into.gas = gas;
   into.sling = from.sling && { ...from.sling };
+  into.hold = from.hold && { ...from.hold };
 }

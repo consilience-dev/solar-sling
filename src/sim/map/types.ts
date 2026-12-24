@@ -1,4 +1,5 @@
 import type { Dir, Point, Ship, ShipTuning } from '../flight/index';
+import type { Hold } from './hold';
 import type { Moves } from './orbit';
 import type { Scar } from './scars';
 
@@ -192,6 +193,10 @@ export interface Visitor extends Ship {
   orbs: number;
   /** 1 once a rock has been passed close by, so that it counts only once. */
   skimmed: Uint8Array;
+  /** Its hold on a star, while it has one. Whether the button of the sling was down, and has had its throw. */
+  hold: Hold | null;
+  holdWasDown: boolean;
+  holdSpent: boolean;
   /** Where it ran into things, the latest last. No rule of the flight reads them. */
   scars: readonly Scar[];
 }
@@ -234,4 +239,12 @@ export interface MapTuning {
   /** For a course without bounds: how far from the axis, and beyond either end, the current begins, cu. */
   softWall: number;
   endWall: number;
+  /**
+   * The magnetic field over the poles of a star that has a whirlpool, T. With one the sling takes hold of the star
+   * itself from beside it. The race does not have it, and it is not among its settings, so that every flight that was
+   * recorded in the race can still be flown again.
+   */
+  starField?: number;
+  /** The charge that such a hold takes each second for 1,000 cu/s² in one tesla and thick gas. */
+  starPrice?: number;
 }

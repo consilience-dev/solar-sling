@@ -42,7 +42,7 @@ export function drawHeld(
   marks: Marks,
   faint: Marks,
   { places, endsIn, pass }: HeldWay,
-  sling: Readonly<NonNullable<momentum.FlightState['sling']>>,
+  sling: Readonly<momentum.FlightState['sling']>,
   camera: PerspectiveCamera,
   colors: Colors,
   screen: (p: Vector3) => { x: number; y: number } | null,
@@ -93,6 +93,8 @@ export function drawHeld(
     if (seen) marks.screenText(room, seen.x + beside, seen.y, digitPx, color, gain, 1);
   }
 
+  // A star that is held does not drift.
+  if (!sling) return;
   const { gas, slip } = sling;
   toward.set(gas[0] + slip[0], gas[1] + slip[1], -(gas[2] + slip[2]));
   if (toward.length() < knot.least) return;
