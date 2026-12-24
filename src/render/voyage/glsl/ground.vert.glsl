@@ -4,12 +4,22 @@
 uniform vec3 uGlide;      // where a piece begins to lie down on its parent and where it has, and how much of it is new
 uniform vec3 uTileAt;     // the middle of the piece from the planet's middle, km
 uniform vec3 uAnchor;     // the same in metres, by the pattern's period
+uniform float uCell;      // m between the points of the piece
 uniform float uMetres;    // in a unit of the scene
 uniform vec4 uDepth;      // see voyage/depth.ts
 #ifdef HAS_MAP
 uniform sampler2D uMap;
 uniform vec3 uMapMean;
 #endif
+#ifdef RELIEF
+uniform vec3 uTileEast;   // at the middle of the piece: east, and level away from the planet's axis
+uniform vec3 uTileOut;
+uniform vec2 uTileFlat;   // m from the axis, and over the equator
+centroid out vec2 vTurn;  // longitude and latitude from the middle of the piece, radians
+#endif
+uniform float uHeight;    // of the middle of the piece, m
+centroid out float vCell;
+centroid out float vHeight;
 in vec3 aToParent;
 in vec4 aNormal;
 in vec4 aParentNormal;
@@ -41,6 +51,19 @@ void main() {
   vec4 tone = mix(aTone, aParentTone, glide);
   vTone = tone.rgb * tone.rgb;
   vPattern = uAnchor + own;
+  vCell = uCell * (1.0 + glide);
+  // Of the ground over the planet's radius, by a difference that stays exact.
+  float middle = length(uTileAt) * 1000.0;
+  vHeight = uHeight + dot(own, own + uTileAt * 2000.0) / (length(uTileAt * 1000.0 + own) + middle);
+#ifdef RELIEF
+  // By differences, which stay exact where a longitude itself would be off by metres.
+  float e = dot(own, uTileEast);
+  float o = dot(own, uTileOut);
+  float flatNow = length(vec2(uTileFlat.x + o, e));
+  float more = (o * (2.0 * uTileFlat.x + o) + e * e) / (flatNow + uTileFlat.x);
+  vTurn.x = atan(e, uTileFlat.x + o);
+  vTurn.y = atan(own.y * uTileFlat.x - more * uTileFlat.y, flatNow * uTileFlat.x + (uTileFlat.y + own.y) * uTileFlat.y);
+#endif
 
   vec3 place = uTileAt + own * 0.001;
   float r = length(place);

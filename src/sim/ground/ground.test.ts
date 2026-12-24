@@ -110,3 +110,47 @@ describe('a height map from its file', () => {
     expect(() => unpackHeights(bytes.slice(1), head)).toThrow();
   });
 });
+
+describe('a measured mountain', () => {
+  // A ridge 4 km high and 6 km wide on a map with a height every 100 m, in the middle of a plain.
+  const radius = 3.39e6;
+  const step = 100 / ((Math.PI / 180) * radius);
+  const [columns, rows] = [400, 400];
+  const heights = new Int16Array(columns * rows);
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < columns; i++) {
+      const d = (i - 200) / 30;
+      heights[j * columns + i] = Math.round(4000 / (1 + d * d));
+    }
+  const plain = {
+    ...{ west: -179.5, north: 89.5, step: 1, columns: 360, rows: 180, unit: 1 },
+    heights: new Int16Array(360 * 180),
+  };
+  const ridge = { west: -200 * step, north: 200 * step, step, columns, rows, heights, unit: 1 };
+  const bare = { plains: 0, slopes: 0, craters: 0, gullies: 0, layers: 0, lands: null };
+  const mars = new Ground({ ...bare, radius, seed: 1, maps: [plain, ridge] });
+  const at = (metres: number, cell: number) => {
+    const a = metres / radius;
+    return mars.height(Math.sin(a), 0, Math.cos(a), cell);
+  };
+
+  it('has its shape from afar already, and only gets sharper on the way down', () => {
+    expect(at(0, 1)).toBeGreaterThan(3950);
+    for (const cell of [10, 100, 400, 800]) {
+      expect(Math.abs(at(0, cell) - at(0, 1))).toBeLessThan(450);
+      expect(Math.abs(at(6000, cell) - at(6000, 1))).toBeLessThan(200);
+    }
+    // Without the smaller copies of the map it was not there at all from as far as this.
+    expect(at(0, 1100)).toBeGreaterThan(3000);
+  });
+
+  it('ends at the edge of its map without a wall', () => {
+    let last = at(12_000, 1);
+    for (let d = 12_050; d < 21_000; d += 50) {
+      const h = at(d, 1);
+      expect(Math.abs(h - last)).toBeLessThan(25);
+      last = h;
+    }
+    expect(last).toBeCloseTo(0, 3);
+  });
+});
