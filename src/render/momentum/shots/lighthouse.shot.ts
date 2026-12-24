@@ -10,7 +10,7 @@ const leg: momentum.FlightLeg = {
     { ...star, ...{ vx: 0, vy: 0, vz: 0 } },
     { ...{ x: -60, y: 110, z: 1200, radius: 60 }, ...{ vx: 0, vy: 0, vz: 0 } },
   ],
-  gates: [{ ...star, ...{ light: { seconds: 6 } } }],
+  gates: [{ ...star, ...{ light: { at: 700, rate: 0.15 } } }],
   destination: { ...{ x: 900, y: 0, z: 2300, radius: 90, name: 'Gate' }, ...{ isShut: true } },
   ...{ landmark: { ...star, kind: 'star', look: 'dwarf', rock: 0 } },
 };
