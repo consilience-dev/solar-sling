@@ -74,6 +74,7 @@ export function addPad(
   out.boost ||= held(bound.boost);
   out.dodge ||= held(bound.dodge);
   out.drift ||= held(bound.drift);
+  out.back ||= held(bound.back);
   return out;
 }
 

@@ -64,6 +64,7 @@ import {
   turningFor,
 } from './tune';
 import type { FlightView, Gauges } from './view';
+import { backOffer } from './way-back';
 
 const TUNING = {
   /** The model's tick, real seconds. */
@@ -205,7 +206,8 @@ const readout = (s: Readonly<Flight>, crossing: Readout['crossing']): Readout =>
   charge: chargeOf(s),
   ...ringsOf(s),
   ownSpeed: Math.hypot(s.vx, s.vy, s.vz),
-  seconds: s.seconds,
+  seconds: momentum.clockOf(s),
+  added: s.penalty,
   isDry: s.isDry,
   fuel: s.fuel / s.tuning.maxFuel,
 });
@@ -229,6 +231,9 @@ class Page {
   private flight: Flight;
   private readonly prev: Flight;
   private readonly lock: RingLock;
+  /** Whether the pilot is lost, and so may go back to the last ring. */
+  private lost = new momentum.LostWatch();
+  private canGoBack = false;
   private readonly held: Held = nothingHeld();
   private readonly hands = noHands();
   private readonly gauges: Gauges = { fuel: 1, boosts: 0 };
@@ -383,6 +388,8 @@ class Page {
     this.seed = seed;
     this.flight = this.newFlight();
     this.lock.reset(this.flight.leg);
+    this.lost = new momentum.LostWatch();
+    this.canGoBack = false;
     copyState(this.prev, this.flight);
     this.carry = 0;
     this.endedFor = 0;
@@ -611,12 +618,20 @@ class Page {
       },
       this.hands,
     );
+    // Going back is a net for a pilot who is lost, and no brake for one who is not.
+    this.hands.back &&= this.canGoBack;
     // The ship flies on exactly the hands that are recorded, to 1/128 of the stick.
     const input = ghosts.roundInput(this.pilot ? this.pilot(s) : toModel(this.hands), this.tuning);
     momentum.stepFlight(s, input, TUNING.step);
     this.recorder?.step(input, this.pilotView());
     if (isFreeFlight(s.leg)) keepFresh(s);
     this.lock.follow(s);
+    this.canGoBack = this.lost.update(s, TUNING.step) && !isFreeFlight(s.leg) && s.outcome === null;
+    if (s.events.some(({ type }) => type === 'back')) {
+      // The ship did not fly there, so nothing is drawn in between.
+      copyState(this.prev, s);
+      this.view.jump();
+    }
     if (this.lock.misses.length > this.missed) this.hud.notice({ kind: 'missed' });
     this.missed = this.lock.misses.length;
     if (isFreeFlight(s.leg)) {
@@ -686,11 +701,13 @@ class Page {
       dt,
     );
     this.hud.prompt(move, this.lock.index === GATE);
+    const canGoBack = isFlying && this.canGoBack;
+    this.hud.offerBack(canGoBack ? backOffer(s) : null);
     // A prompt covers a line of words, so this one waits for its end.
     if (isFlying && LADDER.includes(this.seed)) {
       const speed = Math.hypot(s.vx, s.vy, s.vz);
       // To a ship that flies away from its ring it is the wrong advice.
-      const canShow = move === null && isOnWay(s, this.lockedRing());
+      const canShow = move === null && !canGoBack && isOnWay(s, this.lockedRing());
       if (this.coach.letGo(this.hands.thrust > 0, speed, dt, canShow))
         this.hud.toast(LET_GO_TOAST, now, TUNING.edgeToast);
     }
@@ -700,7 +717,7 @@ class Page {
       if (type === 'hit') this.hud.notice({ kind: 'hit' });
       if (type === 'gate' && event.index !== undefined && !s.leg.gates[event.index]?.light) {
         // The first ghost of the list is the one to beat.
-        const [gap] = this.race.gaps(event.index, s.seconds);
+        const [gap] = this.race.gaps(event.index, momentum.clockOf(s));
         this.hud.ring(gap);
         if (gap) this.splits.push({ ring: event.index, name: gap.name, seconds: gap.seconds });
       }
@@ -794,7 +811,7 @@ class Page {
       if (
         !this.lostTold &&
         !isFreeFlight(s.leg) &&
-        s.seconds > TUNING.lostAfterPars * momentum.parOf(s)
+        momentum.clockOf(s) > TUNING.lostAfterPars * momentum.parOf(s)
       ) {
         this.lostTold = true;
         this.hud.toast(`Twice the par. ${this.hud.startsOver()}`, now, TUNING.edgeToast);
@@ -856,7 +873,10 @@ class Page {
       this.hasBegun = true;
       if (this.coach.explain('charge')) this.hud.toast(CHARGE_TOAST, now, TUNING.chargeToast);
     }
-    for (const { name, gaps } of this.race.splits(s)) {
+    for (const { name, gaps } of this.race.splits({
+      charge: s.charge,
+      seconds: momentum.clockOf(s),
+    })) {
       // A doubling saves one level of the crossing.
       const level = 2 ** Math.floor(Math.log2(s.charge));
       const saved = level > 1 ? { saved: crossingSeconds(level / 2) - crossingSeconds(level) } : {};
@@ -886,7 +906,8 @@ class Page {
       course: courseTitle(this.seed),
       charge: ghosts.isSystem(s.leg) ? s.charge : null,
       outcome: s.outcome ?? 'flying',
-      seconds: s.seconds,
+      seconds: momentum.clockOf(s),
+      returns: s.returns,
       par: momentum.parOf(s),
       hits: s.hits,
       hull: s.hull,

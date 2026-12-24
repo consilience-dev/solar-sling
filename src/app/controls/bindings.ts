@@ -11,10 +11,19 @@ export type KeyAction =
   | 'boost'
   | 'dodge'
   | 'drift'
-  | 'reverse';
+  | 'reverse'
+  | 'back';
 
 export type PadAction =
-  'thrust' | 'boost' | 'dodge' | 'drift' | 'reverse' | 'rollStick' | 'rollLeft' | 'rollRight';
+  | 'thrust'
+  | 'boost'
+  | 'dodge'
+  | 'drift'
+  | 'reverse'
+  | 'back'
+  | 'rollStick'
+  | 'rollLeft'
+  | 'rollRight';
 
 /** Keys by their place on the keyboard, so that Shift and the layout do not change them. */
 export type KeyBindings = Record<KeyAction, string[]>;
@@ -47,12 +56,14 @@ export const DEFAULT_KEYS: Readonly<KeyBindings> = {
   dodge: ['KeyF', 'KeyJ'],
   drift: ['KeyV', 'KeyK'],
   reverse: ['KeyX', 'KeyL'],
+  back: ['KeyB'],
 };
 
 /**
  * Two ways to roll that Rocket League players use. In both, right trigger or B held is thrust, since B is the
  * button a player holds to fly there, and the left trigger pushes back, as it does in a car. A, the jump, is the dodge.
- * X, the powerslide, is held to slide free. The right stick pressed in is the boost kick.
+ * X, the powerslide, is held to slide free. The right stick pressed in is the boost kick. The D-pad down goes back to
+ * the last ring, out of the way of the hands in flight.
  */
 export const PAD_PRESETS = {
   /** Each bumper rolls its own way, and the stick pressed in rolls with the stick. */
@@ -62,6 +73,7 @@ export const PAD_PRESETS = {
     dodge: [0],
     drift: [2],
     reverse: [6],
+    back: [13],
     rollLeft: [4],
     rollRight: [5],
     rollStick: [10],
@@ -73,6 +85,7 @@ export const PAD_PRESETS = {
     dodge: [0],
     drift: [2],
     reverse: [6],
+    back: [13],
     rollLeft: [10],
     rollRight: [5],
     rollStick: [4],
@@ -81,8 +94,8 @@ export const PAD_PRESETS = {
 export type PadPreset = keyof typeof PAD_PRESETS;
 
 /**
- * Buttons and keys were saved without the drift once, and then without the reverse thruster. What the presets were
- * then, and where the new ones go for somebody who had changed them.
+ * Buttons and keys were saved without the drift once, then without the reverse thruster, and then without the way back
+ * to the last ring. What the presets were before the thruster, and where the new ones go for somebody who had changed them.
  */
 const BEFORE = {
   presets: {
@@ -110,25 +123,34 @@ const BEFORE = {
   /** The boost kick had the left trigger, which the reverse thruster needs for its travel. */
   boost: { was: 6, is: 11 },
   /** The first of these that are free. There are more than a player can have in use. */
-  buttons: { drift: [2, 10, 13, 12, 11], reverse: [6, 7, 4, 5, 10, 13, 12, 11, 2, 1, 0] },
+  buttons: {
+    drift: [2, 10, 13, 12, 11],
+    reverse: [6, 7, 4, 5, 10, 13, 12, 11, 2, 1, 0],
+    back: [13, 12, 10, 2, 11, 4, 5, 6, 7, 1, 0],
+  },
   keys: {
     drift: ['KeyV', 'KeyK', 'KeyL', 'KeyB', 'KeyH', 'KeyZ', 'KeyU', 'KeyI', 'KeyO', 'KeyY'],
     reverse: ['KeyX', 'KeyL', 'KeyB', 'KeyH', 'KeyZ', 'KeyU', 'KeyI', 'KeyO', 'KeyY', 'KeyK'],
+    back: ['KeyB', 'KeyH', 'KeyZ', 'KeyU', 'KeyI', 'KeyO', 'KeyY', 'KeyK', 'KeyL', 'KeyV'],
   },
 };
+
+/** The actions that came later, in that order. */
+const LATER = ['drift', 'reverse', 'back'] as const;
+type Later = (typeof LATER)[number];
 
 const isRecord = (saved: unknown): saved is Record<string, unknown> =>
   typeof saved === 'object' && saved !== null && !Array.isArray(saved);
 
-/** Gives what was saved before there was a drift or a reverse thruster the first free places for them. */
+/** Gives what was saved before there were all of today's actions the first free places for the new ones. */
 function withNew<C>(
   saved: unknown,
-  defaults: Readonly<Record<'drift' | 'reverse', readonly C[]>>,
-  places: Readonly<Record<'drift' | 'reverse', readonly C[]>>,
+  defaults: Readonly<Record<Later, readonly C[]>>,
+  places: Readonly<Record<Later, readonly C[]>>,
 ): unknown {
   if (!isRecord(saved)) return saved;
   const out = { ...saved };
-  for (const action of ['drift', 'reverse'] as const) {
+  for (const action of LATER) {
     if (action in out) continue;
     const used = new Set(Object.values(out).flat());
     const free = places[action].filter((place) => !used.has(place));
@@ -241,8 +263,12 @@ export function cleanPad(saved: unknown, commands: Readonly<Commands>): PadBindi
     if (isFree && String(saved.boost) === String(was)) from = { ...saved, boost: [is] };
   }
   const isUsable = (b: unknown): b is number => typeof b === 'number' && canBindPad(b, commands);
-  const { drift, reverse } = BEFORE.buttons;
-  const places = { drift: drift.filter(isUsable), reverse: reverse.filter(isUsable) };
+  const { drift, reverse, back } = BEFORE.buttons;
+  const places = {
+    drift: drift.filter(isUsable),
+    reverse: reverse.filter(isUsable),
+    back: back.filter(isUsable),
+  };
   return clean<PadAction, number>(
     withNew(from, PAD_PRESETS.bumpers, places),
     PAD_PRESETS.bumpers,

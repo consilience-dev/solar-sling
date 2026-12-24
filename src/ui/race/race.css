@@ -101,6 +101,11 @@
 .race-clock {
   font-size: var(--fs-28);
 }
+.race-added {
+  margin-left: var(--s-3);
+  color: var(--race-behind);
+  font-size: var(--fs-16);
+}
 .race-rings {
   display: flex;
   align-items: center;

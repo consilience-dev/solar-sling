@@ -12,6 +12,7 @@ import {
   lightRange,
   parText,
   percent,
+  returnsText,
   titleOf,
   yearsText,
 } from './text';
@@ -65,6 +66,8 @@ describe('the words of a race', () => {
     expect(titleOf({ ...RESULT, hits: 5 })).toBe('You arrived');
     expect(titleOf({ ...RESULT, hits: 5, isSafe: true })).toBe('You arrived with 5 hits');
     expect(titleOf({ ...RESULT, hits: 0, isSafe: true })).toBe('A clean flight');
+    expect(titleOf({ ...RESULT, hits: 0, returns: 1, isSafe: true })).toBe('You arrived');
+    expect([1, 2].map(returnsText)).toEqual(['1 return', '2 returns']);
   });
 
   it('says whether the par was beaten: with every ring, and with few hits where that is asked', () => {
@@ -189,6 +192,21 @@ describe('the display of a race', () => {
     expect(mount.querySelectorAll('.race-pips--hull .is-on')).toHaveLength(3);
     await update({ isReserve: true, fuel: 0 });
     expect(text('.race-fuel')).toBe('reserve');
+  });
+
+  it('shows for a moment what going back has put on the clock', async () => {
+    expect(mount.querySelector('.race-added')).toBeNull();
+    await update({ added: 3 });
+    expect(text('.race-added')).toBe('+3 s');
+    await act(() => void vi.advanceTimersByTime(2100));
+    expect(mount.querySelector('.race-added')).toBeNull();
+    await update({ added: 3 });
+    expect(mount.querySelector('.race-added')).toBeNull();
+    await update({ added: 6 });
+    expect(text('.race-added')).toBe('+3 s');
+    // A new flight begins with nothing added.
+    await update({ added: 0 });
+    expect(mount.querySelector('.race-added')).toBeNull();
   });
 
   it('says how long the crossing ahead takes, and whether the light still pays', async () => {

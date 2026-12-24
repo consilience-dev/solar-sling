@@ -7,10 +7,15 @@ const course = {
   destination: { ...ring(0, 2600), name: 'Vega Vista' },
 };
 
-const ship = (z: number, vz = 160, over: { taken?: number[]; nose?: number } = {}) => ({
+const ship = (
+  z: number,
+  vz = 160,
+  over: { taken?: number[]; nose?: number; returns?: number } = {},
+) => ({
   ...{ x: 0, y: 0, z, vx: 0, vy: 0, vz },
   nose: [0, 0, over.nose ?? Math.sign(vz)] as [number, number, number],
   gateTaken: Uint8Array.from([0, 1, 2], (i) => (over.taken?.includes(i) ? 1 : 0)),
+  returns: over.returns ?? 0,
 });
 
 describe('ring lock', () => {
@@ -21,6 +26,23 @@ describe('ring lock', () => {
     expect(lock.index).toBe(1);
     lock.follow(ship(1910, 160, { taken: [0, 1, 2] }));
     expect(lock.index).toBe(GATE);
+  });
+
+  it('is on the next ring after going back, and tells of a miss there once more', () => {
+    const lock = new RingLock(course);
+    lock.follow(ship(510, 160, { taken: [0] }));
+    lock.follow(ship(1500, 160, { taken: [0] }));
+    lock.press(ship(1500, 160, { taken: [0] }));
+    lock.press(ship(1500, 160, { taken: [0] }));
+    expect(lock).toMatchObject({ index: 2, isFree: false });
+    expect(lock.misses).toHaveLength(1);
+    lock.follow(ship(500, 160, { taken: [0], returns: 1 }));
+    expect(lock.index).toBe(1);
+    lock.follow(ship(1500, 160, { taken: [0], returns: 1 }));
+    expect(lock.misses.map(({ ring }) => ring)).toEqual([2, 2]);
+    lock.follow(ship(500, 160, { taken: [0], returns: 2 }));
+    lock.follow(ship(1210, 160, { taken: [0, 1], returns: 2 }));
+    expect(lock).toMatchObject({ index: 2, goneBackFor: 0 });
   });
 
   it('stays on a ring that was missed until the camera was freed and locked again', () => {

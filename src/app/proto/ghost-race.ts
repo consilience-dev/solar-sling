@@ -177,7 +177,7 @@ export class GhostRace {
     this.seat();
     slots.forEach((slot, i) => {
       list[i] = null;
-      if (!slot || seconds > slot.rival.result.seconds + TUNING.linger) return;
+      if (!slot || seconds > ghosts.secondsOf(slot.rival.run) + TUNING.linger) return;
       const { run } = slot.rival;
       ghosts.poseAt(run, seconds, slot.pose);
       slot.ship.events = ghosts.eventsBetween(run, from, seconds);
