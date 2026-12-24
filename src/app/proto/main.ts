@@ -955,7 +955,8 @@ class Page {
     this.hud.refreshGhosts();
     this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
     this.hud.showDrills(
-      isFreeFlight(s.leg) && !this.hud.cardUp ? this.drills.done : null,
+      // Its moves are for open space, with rocks and a row of pickups.
+      isFreeFlight(s.leg) && !HOME && !this.hud.cardUp ? this.drills.done : null,
       this.seed === ROW ? { taken: s.wisps, of: s.leg.wisps.length } : null,
       this.drilled > TUNING.readDrills && !this.paused,
     );

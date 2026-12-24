@@ -12,6 +12,20 @@ export interface SurfaceSpot {
   isOver: boolean;
 }
 
+/**
+ * False where a place is surely farther than `reach` from every part of a surface. It costs little, and a map on the
+ * ground has a hundred surfaces.
+ */
+export function isNear(surface: Surface, at: Readonly<Point>, reach: number): boolean {
+  const { length, width } = surface;
+  const x = at.x - surface.x;
+  const y = at.y - surface.y;
+  const z = at.z - surface.z;
+  // A bent surface ends nearer to its middle than a flat one.
+  const most = Math.sqrt(length * length + width * width) / 2 + reach;
+  return x * x + y * y + z * z <= most * most;
+}
+
 export function spotOn(surface: Surface, at: Readonly<Point>): SurfaceSpot {
   const { normal: n, along: a, length, width, bend } = surface;
   const d: Dir = [at.x - surface.x, at.y - surface.y, at.z - surface.z];

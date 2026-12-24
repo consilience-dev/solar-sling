@@ -990,6 +990,36 @@ describe('the camera near a world that is down', () => {
     pass(false, 330, (cam) => expect(up(cam).y).toBeGreaterThan(0.99));
   });
 
+  it('comes level within two seconds on a map on the ground, however the ship rolls', () => {
+    const cam = new PerspectiveCamera(70, 16 / 9, 0.5, 60_000);
+    const chase = new FlightCamera(cam);
+    const pose = createFlightPose();
+    pose.velocity.set(0, 0, -160);
+    const target = new Vector3(0, 0, -4000);
+    const side = () => Math.abs(new Vector3().setFromMatrixColumn(cam.matrixWorld, 0).y);
+    const run = (seconds: number) => {
+      for (let i = 0; i < seconds * 60; i++) {
+        pose.position.addScaledVector(pose.velocity, 1 / 60);
+        chase.update(pose, target, 1 / 60, i / 60, 0);
+      }
+    };
+    // It hangs on its side, as after a sling round a wall.
+    chase.floor = null;
+    run(0.5);
+    (chase as unknown as { top: Vector3 }).top.set(1, 0, 0);
+    run(1 / 60);
+    chase.floor = {
+      middle: new Vector3(0, -680_000, 0),
+      radius: 679_500,
+      width: Math.PI,
+      isGround: true,
+    };
+    pose.attitude.setFromAxisAngle(new Vector3(0, 0, 1), 1.3);
+    run(2);
+    expect(side()).toBeLessThan(0.02);
+    expect(new Vector3().setFromMatrixColumn(cam.matrixWorld, 1).y).toBeGreaterThan(0.9);
+  });
+
   it('shortens its arm rather than enter the ground', () => {
     const cam = new PerspectiveCamera(70, 16 / 9, 0.5, 60_000);
     const chase = new FlightCamera(cam);

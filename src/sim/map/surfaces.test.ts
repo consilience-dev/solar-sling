@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { spotOn } from './surfaces';
+import { isNear, spotOn } from './surfaces';
 import type { Opening, Surface } from './types';
 
 /** The ground, at y = 0. */
@@ -38,5 +38,28 @@ describe('openings in a flat surface', () => {
     expect(isOver(cut, 510, 0)).toBe(false);
     expect(isOver(cut, 530, 0)).toBe(false);
     expect(isOver(cut, 470, 0)).toBe(true);
+  });
+});
+
+describe('the quick look', () => {
+  it('never passes over a surface within reach, flat or bent', () => {
+    const REACH = 30;
+    for (const bend of [undefined, -300, 400, 90]) {
+      const sheet: Surface = {
+        ...{ x: 20, y: -30, z: 50, normal: [0, 0.6, -0.8], along: [0, 0.8, 0.6] },
+        ...{ length: 500, width: 200, bend },
+      };
+      let near = 0;
+      for (let x = -400; x <= 400; x += 25)
+        for (let y = -500; y <= 500; y += 25)
+          for (let z = -500; z <= 500; z += 25) {
+            const { isOver, height } = spotOn(sheet, { x, y, z });
+            if (!isOver || Math.abs(height) >= REACH) continue;
+            near += 1;
+            expect(isNear(sheet, { x, y, z }, REACH)).toBe(true);
+          }
+      expect(near).toBeGreaterThan(50);
+      expect(isNear(sheet, { x: 0, y: 0, z: 900 }, REACH)).toBe(false);
+    }
   });
 });
