@@ -25,6 +25,7 @@ import {
   keepFresh,
   lightShareOf,
   ringsOf,
+  roomOf,
   sideOfGate,
   slingOffer,
   spentOf,
@@ -1147,6 +1148,9 @@ class Page {
       dodgeReady: s.dodgeReady,
       outcome: s.outcome,
       cardUp: this.hud.cardUp,
+      charge: s.charge,
+      out: roomOf(s),
+      sling: s.sling && { ...s.sling },
       ...gaugesOf(s, { fuel: 0, boosts: 0 }),
     };
   }

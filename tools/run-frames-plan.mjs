@@ -47,3 +47,50 @@ export function momentsOf({ gate, aboard, every, close }) {
   add(end);
   return [...times].sort((a, b) => a - b);
 }
+
+/** Two moments closer than this are one, s. */
+const SAME = 1e-6;
+
+/**
+ * Keys on the clock of a flight, with commas between them: `Space 0-2.56, D 3.38+0.48, V 5.04+0.28`. From one moment to
+ * another, or from a moment on for so long. They may overlap. A key that is held twice at once would be let go by the
+ * first of the two, so that is a mistake.
+ */
+export function holdsOf(text) {
+  const holds = text
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const [, key, from, sign, to] = /^(\S+)\s+([\d.]+)\s*([-+])\s*([\d.]+)$/.exec(part) ?? [];
+      const start = Number(from);
+      const end = sign === '+' ? start + Number(to) : Number(to);
+      if (!key || !(end > start)) throw new Error(`Not a key on the clock: ${part}`);
+      return { code: codeOf(key), from: start, to: end };
+    });
+  for (const a of holds)
+    for (const b of holds)
+      if (a !== b && a.code === b.code && a.from <= b.from && b.from < a.to - SAME)
+        throw new Error(`${a.code} is held twice at ${b.from} s.`);
+  return holds;
+}
+
+/** What happens on the way to `end`, by the frame: keys let go before others go down, then a line or a picture. */
+export function eventsOf({ holds, shots, every, end, frame }) {
+  if (!(every > 0)) throw new Error('--every is in seconds, above 0.');
+  const events = new Map();
+  const at = (seconds) => {
+    const n = Math.round(seconds / frame);
+    if (!events.has(n)) events.set(n, { frame: n, up: [], down: [], isLine: false, isShot: false });
+    return events.get(n);
+  };
+  for (const { code, from, to } of holds) {
+    at(from).down.push(code);
+    at(to).up.push(code);
+  }
+  for (let i = 1; i * every <= end + SAME; i++) at(i * every).isLine = true;
+  for (const seconds of shots) Object.assign(at(seconds), { isLine: true, isShot: true });
+  at(end).isLine = true;
+  const last = Math.round(end / frame);
+  return [...events.values()].filter((e) => e.frame <= last).sort((a, b) => a.frame - b.frame);
+}

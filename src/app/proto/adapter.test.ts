@@ -11,6 +11,7 @@ import {
   lightShareOf,
   ringsOf,
   ringWorth,
+  roomOf,
   sideOfGate,
   slingOffer,
   swingsToward,
@@ -224,6 +225,19 @@ describe('the line of the sling', () => {
       momentum.stepFlight(s, { ...noHands(), sling: true }, 1 / 120);
       expect(Math.sign(s.sling!.x - s.x)).toBe(way);
     }
+  });
+});
+
+describe('the room round the ship', () => {
+  it('is to the nearest skin, where the thing is now', () => {
+    const s = momentum.createFlight(courseFor(PAIR_AT, 1), 0.8);
+    const rock = s.leg.rocks[0]!;
+    s.t = 4;
+    const [x, y, z] = momentum.rockAt(rock, 4, [0, 0, 0]);
+    Object.assign(s, { x, y: y + rock.radius + 60, z });
+    expect(roomOf(s)).toBeCloseTo(60, 6);
+    Object.assign(s, { x, y, z });
+    expect(roomOf(s)).toBeCloseTo(-rock.radius, 6);
   });
 });
 
