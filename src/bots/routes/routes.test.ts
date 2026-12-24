@@ -4,7 +4,7 @@ import { fly, nameOfSide, type Shape, startAt } from './fly';
 import { length } from './maths';
 import { makeOneWay } from './one-way';
 import { PERFECT, type Plan, routePilot } from './pilot';
-import { watch } from './quiet';
+import { afterStar, lastOf, watch } from './quiet';
 import { describe as describePass } from './report';
 import {
   bestOf,
@@ -241,6 +241,37 @@ describe('a burn to the side', () => {
     // Hands off, the nose may point anywhere, and nothing burns after the look in which it let go.
     expect(out({}).seconds).toBeLessThan(0.1);
     expect(out({ yaw: 1, thrust: true }).most).toBeGreaterThan(30);
+  });
+});
+
+describe('a burn on the way from one star to the next', () => {
+  const at = (name: string, x: number, z: number, bright: number) => ({
+    ...place.stars[0]!,
+    name,
+    bright,
+    at: (): [number, number, number] => [x, 0, z],
+  });
+  /** Flies straight on at 100 cu/s for 20 s, past one star at 5 s and another at 15 s, and burns to the side for 2 s. */
+  const passes = (burns: number, bright: [number, number]) => {
+    const begin = { ...startAt(place, null), vx: 0, vy: 0, vz: 100 };
+    const stars = [at('the first', 200, 500, bright[0]), at('the second', -400, 1500, bright[1])];
+    const afters = stars.map((star) => afterStar(star, begin));
+    for (let t = 0; t <= 20; t += 0.5) {
+      const isBurning = t >= burns && t < burns + 2;
+      const now = { seconds: 0.5, lean: isBurning ? 170 : 0, degrees: 30, isBurning };
+      for (const after of afters) after.look({ ...begin, z: 100 * t, seconds: t, t }, now);
+    }
+    const { star, aside } = lastOf(afters);
+    return [star.name, aside.seconds];
+  };
+
+  it('is no burn after the pass, though the ship came nearer to the first star', () => {
+    expect(passes(10, [250, 420])).toEqual(['the second', 0]);
+  });
+
+  it('is one behind the last star whose bright light it entered, even if another comes after it', () => {
+    expect(passes(18.5, [250, 420])).toEqual(['the second', 1]);
+    expect(passes(10, [250, 100])).toEqual(['the first', 2]);
   });
 });
 

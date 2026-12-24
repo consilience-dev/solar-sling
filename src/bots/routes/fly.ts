@@ -148,7 +148,7 @@ export function fly(
 }
 
 /** Keeps an eye on how a ship goes past a star. */
-interface Pass {
+export interface Pass {
   look: (s: momentum.Flight, speed: number) => void;
   tell: () => Pick<Shape, 'side' | 'height' | 'speed' | 'swept'>;
   /** When it was nearest, s, and by how many degrees it turned there. */
@@ -156,7 +156,7 @@ interface Pass {
   turn: () => number;
 }
 
-function passOf(star: Star, begin: momentum.Flight): Pass {
+export function passOf(star: Star, begin: momentum.Flight): Pass {
   let nearest = Number.POSITIVE_INFINITY;
   let speedThere = 0;
   let when = 0;

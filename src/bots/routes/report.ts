@@ -338,8 +338,8 @@ function alwaysBusy(place: Place, found: Found): Check[] {
 function pointsAhead(place: Place, routes: readonly Tried[], on?: string): Check[] {
   const { seconds, degrees } = TUNING.aside;
   const best = routes.slice(0, 3).map((t) => {
-    const { aside } = watch(place, routePilot(place, t.plan), degrees, t.plan.mark);
-    return { name: describe(t), ...aside };
+    const { aside, star } = watch(place, routePilot(place, t.plan), degrees, t.plan.mark);
+    return { name: describe(t), from: star ? `, from where it leaves ${star}` : '', ...aside };
   });
   return [
     check(
@@ -347,7 +347,9 @@ function pointsAhead(place: Place, routes: readonly Tried[], on?: string): Check
       `Once the three best routes${on ? `, ${on},` : ''} have left the bright light, do they never burn for more than ${seconds} s with the nose more than ${degrees} degrees off the way that the ship flies?`,
       best.length > 0 && best.every((w) => w.seconds <= seconds),
       best
-        .map((w) => `${w.name}: ${secs(w.seconds)}, and ${w.most.toFixed(0)} degrees at most`)
+        .map(
+          (w) => `${w.name}: ${secs(w.seconds)}${w.from}, and ${w.most.toFixed(0)} degrees at most`,
+        )
         .join('. '),
     ),
   ];

@@ -181,8 +181,11 @@ export const score = (clock: Clock, { flights }: Tried): number =>
 
 /** The nearest that its flights came to the surface of the star that the gate asks for, on the average, cu. */
 export const depthOf = ({ flights }: Tried): number => mean(flights.map((f) => f.depth));
-/** The same over the height that hands can hold, at every star. */
-export const spareOf = ({ flights }: Tried): number => mean(flights.map((f) => f.spare));
+/** The same over the height that hands can hold, at every star. The flight that speaks for the rest may not graze one either. */
+export function spareOf({ flights, shape }: Tried): number {
+  const middle = flights.find((f) => f.shape === shape);
+  return Math.min(mean(flights.map((f) => f.spare)), middle?.spare ?? Number.POSITIVE_INFINITY);
+}
 
 export function tryPlan(place: Place, plan: Plan, skill: Skill = PERFECT, most = LONGEST): Tried {
   const flown = fly(place, routePilot(place, plan, skill), { most, mark: plan.mark });
