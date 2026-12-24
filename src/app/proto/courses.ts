@@ -75,11 +75,13 @@ export const lessonAt = (number: number): (typeof LESSON_FLIGHTS)[number] | unde
 /**
  * From lesson to lesson, from there or from the star to the first of the numbered courses, and then on. Somebody who
  * comes from the lessons meets the star between the last course that cannot wreck a ship and the first that can.
+ * Without `hasLessons` no number leads into a lesson.
  */
-export function nextCourse(number: number, isLearning = false): number {
+export function nextCourse(number: number, isLearning = false, hasLessons = true): number {
   if (isLearning && number === BELTS_AT - 1) return LIGHTHOUSE_AT;
   if (isLearning && number === LIGHTHOUSE_AT) return BELTS_AT;
-  return number < FIRST_RINGS && !lessonAt(number + 1) ? FIRST_RINGS : number + 1;
+  const isLesson = hasLessons && lessonAt(number + 1) !== undefined;
+  return number < FIRST_RINGS && !isLesson ? FIRST_RINGS : number + 1;
 }
 
 function placeOf(number: number): readonly [kind: string, seed: number] {

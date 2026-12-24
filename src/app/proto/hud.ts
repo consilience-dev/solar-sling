@@ -608,6 +608,16 @@ export class Hud {
     return learn;
   }
 
+  /** The lessons on the start card, on a page that offers them. */
+  private wayToLessons(): HTMLElement[] {
+    if (!this.lessons.isOffered) return [];
+    const list = this.lessons.list();
+    const learn = this.learnButton();
+    learn.className = 'learn';
+    list.prepend(learn);
+    return [el('h2', '', 'New here? Nine short lessons'), list];
+  }
+
   /** From the star to the rings, or back. */
   private wayButton(isSystem: boolean): HTMLButtonElement {
     const way = el('button', '', isSystem ? 'Ring courses' : 'The Lighthouse');
@@ -677,16 +687,11 @@ export class Hud {
     const says = el('p', 'small');
     go.type = 'button';
     go.addEventListener('click', () => this.actions.start());
-    const lessons = this.lessons.list();
-    const learn = this.learnButton();
-    learn.className = 'learn';
-    lessons.prepend(learn);
     this.card.replaceChildren(
       el('h1', '', isSystem ? 'The Lighthouse' : 'Momentum flight'),
       el('p', 'lead', isSystem ? SYSTEM_LEAD : RINGS_LEAD),
       says,
-      el('h2', '', 'New here? Nine short lessons'),
-      lessons,
+      ...this.wayToLessons(),
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
@@ -945,7 +950,7 @@ export class Hud {
       ),
     );
     this.panel.replaceChildren(
-      this.learnButton(),
+      ...(this.lessons.isOffered ? [this.learnButton()] : []),
       this.wayButton(false),
       this.wayButton(true),
       this.freeButton(),

@@ -122,7 +122,11 @@ export class LessonDesk {
   private glow = new WeakMap<HTMLElement, number>();
   private last = '';
 
-  constructor(private readonly actions: LessonActions) {
+  constructor(
+    private readonly actions: LessonActions,
+    /** The page shows the way to the lessons. Without it they are all still here, and nothing leads to them. */
+    readonly isOffered: boolean,
+  ) {
     this.root.hidden = true;
     try {
       this.progress = readProgress(localStorage.getItem(TUNING.storageKey));

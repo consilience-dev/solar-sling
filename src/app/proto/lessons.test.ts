@@ -32,6 +32,13 @@ describe('the lessons on the page', () => {
     expect(lessonAt(ROW)).toBeUndefined();
   });
 
+  it('are led into by no course on a page that does not offer them', () => {
+    const all = [...NUMBERS, LIGHTHOUSE_AT, ROW, FREE_FLIGHT, FIRST_RINGS, 4, 5];
+    const led = all.map((number) => nextCourse(number, false, false));
+    expect(led.filter((number) => lessonAt(number))).toEqual([]);
+    expect(nextCourse(FIRST_RINGS, false, false)).toBe(FIRST_RINGS + 1);
+  });
+
   it('lead to the star before the first course that can wreck the ship', () => {
     const walk = [FIRST_RINGS];
     while (walk.length < 7) walk.push(nextCourse(walk.at(-1)!, true));
