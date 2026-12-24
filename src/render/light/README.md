@@ -11,4 +11,12 @@ chunk gives the exact picture: from where each ray comes, its colour and its str
 
 The page is `src/app/light`: `npm run light`. Its stills are `npm run shots -- --filter yard-`.
 
+`hole/` is a black hole seen from a ship near light speed. Light comes in two stages: the hole bends it on its way to
+where the ship is (`light-paths.ts` works out the angles for each frame, `lens.ts` puts them into the sky's own shaders
+at the seams of the relativity chunk), and then the ship's speed crowds it together ahead. Every star is drawn twice,
+once for each side of the hole. `body.ts` adds the dark disc and the gas. The page is `src/app/pass`: `npm run pass`. Its
+stills are `npm run shots -- --filter pass-`.
+
+If the relativity chunk changes, `light-paths.test.ts` says which seam is gone.
+
 **May import:** `contracts`, `core`, `sim`, `render/*`. Enforced by `npm run boundaries`.

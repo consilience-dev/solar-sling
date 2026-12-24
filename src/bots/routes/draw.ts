@@ -1,10 +1,11 @@
 import type { momentum } from '@/sim';
 import { nameOfSide } from './fly';
+import { length, minus } from './maths';
 import type { Check, Report, Row } from './report';
 import { together } from './runs';
 import type { Clock } from './search';
 import { surpriseChecks } from './surprise';
-import type { Arrival, Place } from './track';
+import type { Arrival, Place, Star } from './track';
 import { clockChecks } from './two-clocks';
 
 /** A report as text, and its map as a picture. Both come out the same, letter for letter, for the same report. */
@@ -50,6 +51,8 @@ interface View {
   down: Axis;
   flips: boolean;
   from: Record<Axis, [number, number]>;
+  /** The star that it looks at from near by, if it does. */
+  star?: Star;
   x: number;
   y: number;
   width: number;
@@ -103,21 +106,27 @@ function marksOf({ perfect, steady }: Report): Mark[] {
 export function drawMap(report: Report): string {
   const { place, perfect, obvious } = report;
   const { width, gap, head, top, close, side, room, colours } = TUNING;
-  const { star, track } = place;
+  const { stars, track } = place;
+  const axes = { x: 0, y: 1, z: 2 } as const;
   const range = (axis: Axis): [number, number] => {
     const all = [
       0,
-      star[axis] - star.radius,
-      star[axis] + star.radius,
+      ...stars.flatMap(({ middle, radius }) =>
+        [-radius, radius].map((r) => middle[axes[axis]] + r),
+      ),
       track.destination[axis],
       ...perfect.slice(0, 3).flatMap((r) => r.tried.flights[0]!.path.map((p) => p[axis])),
     ];
     return [Math.min(...all) - room, Math.max(...all) + room];
   };
-  const reach = close * star.radius;
-  const near = (axis: Axis): [number, number] => [star[axis] - reach, star[axis] + reach];
+  const near = ({ middle, radius }: Star): Record<Axis, [number, number]> => {
+    const span = (axis: Axis): [number, number] => [
+      middle[axes[axis]] - close * radius,
+      middle[axes[axis]] + close * radius,
+    ];
+    return { x: span('x'), y: span('y'), z: span('z') };
+  };
   const wide = { x: range('x'), y: range('y'), z: range('z') };
-  const tight = { x: near('x'), y: near('y'), z: near('z') };
   const whole = width - 2 * gap;
   const small = (whole - gap) * side;
   const high = (v: View): number =>
@@ -133,17 +142,35 @@ export function drawMap(report: Report): string {
     y: top + head,
     width: whole - gap - small,
   };
-  const beside = { ...above, from: tight, x: width - gap - small, width: small };
+  const beside = { ...above, x: width - gap - small, width: small };
+  const lower = above.y + small + gap + head;
+  const [first, second] = stars as [Star, ...Star[]];
+  // The side of one star, or a second star.
   const views: View[] = [
     above,
-    { ...beside, title: 'At the star, from above' },
     {
       ...beside,
-      title: 'At the star, from the side',
-      down: 'y',
-      flips: true,
-      y: above.y + small + gap + head,
+      from: near(first),
+      star: first,
+      title: `At ${first.name || 'the star'}, from above`,
     },
+    second
+      ? {
+          ...beside,
+          from: near(second),
+          star: second,
+          title: `At ${second.name}, from above`,
+          y: lower,
+        }
+      : {
+          ...beside,
+          from: near(first),
+          star: first,
+          title: 'At the star, from the side',
+          down: 'y',
+          flips: true,
+          y: lower,
+        },
   ];
   const height = gap + Math.max(...views.map((v) => v.y + high(v)));
   const marked = marksOf(report);
@@ -183,7 +210,7 @@ function drawView(
   high: number,
   index: number,
   { marked, others, obvious, line }: Paths,
-  { star, track }: Place,
+  { stars, track }: Place,
 ): string {
   const { colours, apart } = TUNING;
   const [x0, x1] = v.from[v.across];
@@ -209,7 +236,7 @@ function drawView(
     .filter((r) => r.shove === undefined)
     .map((r) => ball(r, r.radius, `fill="${colours.rock}"`));
   const walls = (track.surfaces ?? [])
-    .filter((s) => Math.abs(s.y - star.y) < s.width / 2)
+    .filter((s) => Math.abs(s.y - stars[0]!.middle[1]) < s.width / 2)
     .map((s) => {
       const [a, b] = [-1, 1].map((k) => ({
         x: s.x + (s.along[0] * s.length * k) / 2,
@@ -224,18 +251,23 @@ function drawView(
   ];
   // The letters stand in the close views, beside where each passes nearest to the star.
   const taken: [number, number][] = [];
-  const names = (index === 0 ? [] : marked).map(({ path, letter }) => {
-    const far = ({ x, y, z }: Point): number =>
-      (x - star.x) * (x - star.x) + (y - star.y) * (y - star.y) + (z - star.z) * (z - star.z);
-    const [x, y] = at(path.reduce((a, b) => (far(b) < far(a) ? b : a)));
+  const names = marked.flatMap(({ path, letter }) => {
+    const over = ({ middle, radius }: Star, { x, y, z }: Point): number =>
+      length(minus([x, y, z], middle)) - radius;
+    const nearest = (star: Star): Point =>
+      path.reduce((a, b) => (over(star, b) < over(star, a) ? b : a));
+    // In the view of the star that it goes nearest to.
+    const [own] = [...stars].sort((a, b) => over(a, nearest(a)) - over(b, nearest(b)));
+    if (!own || v.star !== own) return [];
+    const [x, y] = at(nearest(own));
     let down = y;
     while (taken.some(([a, b]) => Math.abs(a - x) < 2 * apart && Math.abs(b - down) < apart))
       down += apart;
     taken.push([x, down]);
-    return (
+    return [
       `<circle cx="${n(x)}" cy="${n(y)}" r="4.5" fill="${colours.text}" stroke="${colours.back}" stroke-width="2"/>` +
-      `<text x="${n(x + 10)}" y="${n(down + 5)}" font-weight="600" fill="${colours.text}" stroke="${colours.back}" stroke-width="4" paint-order="stroke">${letter}</text>`
-    );
+        `<text x="${n(x + 10)}" y="${n(down + 5)}" font-weight="600" fill="${colours.text}" stroke="${colours.back}" stroke-width="4" paint-order="stroke">${letter}</text>`,
+    ];
   });
   const gate = track.destination;
   const [gx, gy] = at(gate);
@@ -259,7 +291,9 @@ function drawView(
     ...gas,
     ...rocks,
     ...walls,
-    ball(star, star.radius, `fill="${colours.star}"`),
+    ...stars.map(({ middle: [x, y, z], radius }) =>
+      ball({ x, y, z }, radius, `fill="${colours.star}"`),
+    ),
     ...(line
       ? [
           way(

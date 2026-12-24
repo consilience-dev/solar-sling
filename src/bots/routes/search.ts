@@ -1,11 +1,10 @@
-import { acos, clamp, cos, PI, sin, TAU } from '@/core/dmath';
+import { acos, clamp, cos, exp, PI, sin, TAU } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
-import { map } from '@/sim';
-import { crossingSeconds } from './clocks';
+import { crossingSeconds, FULL_CHARGE } from './clocks';
 import { FEW_STARTS, type Flown, fly, LONGEST, type Shape, STARTS } from './fly';
 import { beside, cross, dot, length, mean, plus, swung, times, unit, type Vec } from './maths';
 import { FLAT_OUT, PERFECT, type Plan, routePilot, type Skill } from './pilot';
-import { type Mark, onRing, type Place, SHIP } from './track';
+import { lightOn, type Mark, onRing, type Place, SHIP, type Star } from './track';
 
 /** The two clocks: `finish` counts the flying, `ship` the flying and the crossing after it. */
 export type Clock = 'finish' | 'ship';
@@ -22,10 +21,15 @@ export interface Effort {
   sparse: number;
   /** Plans of each clock that are made better, and by how many tries each. */
   climbs: number;
+  /** Routes of the coarse grid that are also flown with the sling and the dodge at either end of the arc. */
+  helped: number;
   tries: number;
   /** The same once more for the best routes. */
   finals: number;
   finalTries: number;
+  /** So many of the best on each clock climb so many times more, with other dice. */
+  leaders: number;
+  rounds: number;
   /** For the pilots who are not perfect, who fly every plan several times. */
   steadyClimbs: number;
   steadyTries: number;
@@ -37,9 +41,12 @@ export const FULL: Readonly<Effort> = {
   seed: 20261224,
   sparse: 1,
   climbs: 32,
+  helped: 120,
   tries: 120,
   finals: 12,
-  finalTries: 300,
+  finalTries: 600,
+  leaders: 4,
+  rounds: 4,
   steadyClimbs: 12,
   steadyTries: 120,
   ghostPlans: 5,
@@ -50,9 +57,12 @@ export const QUICK: Readonly<Effort> = {
   seed: FULL.seed,
   sparse: 5,
   climbs: 12,
+  helped: 60,
   tries: 60,
   finals: 5,
   finalTries: 150,
+  leaders: 2,
+  rounds: 2,
   steadyClimbs: 5,
   steadyTries: 40,
   ghostPlans: 5,
@@ -89,12 +99,17 @@ const TUNING = {
    * nearly as far: degrees, cu or a share of the height, a share of the speed, degrees.
    */
   same: { side: 40, height: 60, heightShare: 0.4, speed: 0.25, swept: 100 },
+  /** Two ways on one side of a star are two roads when their heights differ by more than this share of its bright light's reach. */
+  road: 0.5,
   /** The first and the last changes that a climb tries, cu, and the share of a speed or a charge that goes with 100 cu. */
   stride: [130, 12],
   share: 0.25,
   slowest: 60,
   fastest: FLAT_OUT,
-  mostCharge: 16,
+  mostCharge: FULL_CHARGE,
+  /** A stride is shorter by up to e to this. */
+  finer: 3,
+  twice: 0.5,
   /** How often a climb moves the mark where the ship arrives, and the cu of a stride that move it by a whole radius. */
   marks: 0.15,
   markStride: 260,
@@ -171,21 +186,29 @@ export function isSameRoute(a: Shape, b: Shape): boolean {
 
 /** Whether they pass the star on the same side and at the same height, however fast. */
 function isSamePlace(a: Shape, b: Shape): boolean {
-  const { side, height, heightShare } = TUNING.same;
-  const turn = Math.abs(a.side - b.side) % 360;
+  const { height, heightShare } = TUNING.same;
   const near = Math.max(height, heightShare * Math.max(a.height, b.height));
-  return Math.min(turn, 360 - turn) <= side && Math.abs(a.height - b.height) <= near;
+  return isSameSide(a, b) && Math.abs(a.height - b.height) <= near;
 }
 
-const mirrored = (shape: Shape): Shape => ({ ...shape, side: -shape.side });
+function isSameSide(a: Shape, b: Shape): boolean {
+  const turn = Math.abs(a.side - b.side) % 360;
+  return (
+    a.star === b.star && a.isBoth === b.isBoth && Math.min(turn, 360 - turn) <= TUNING.same.side
+  );
+}
 
-/** The same place, or its mirror image. */
+const mirrored = (shape: Shape): Shape =>
+  shape.hasMirror ? { ...shape, side: -shape.side } : shape;
+
+/** One road: the same side of the same star, or its mirror image, and not so far over one another that a player sees two. */
 export const isSameTrack = (a: Shape, b: Shape): boolean =>
-  isSamePlace(a, b) || isSamePlace(mirrored(a), b);
+  Math.abs(a.height - b.height) <= TUNING.road * a.bright &&
+  (isSameSide(a, b) || isSameSide(mirrored(a), b));
 
 /**
- * The same, or a mirror image: the way over a star and the way under it. The mirror is the plane through the start, the
- * star and the gate.
+ * The same, or a mirror image: the way over a star and the way under it. The mirror is the plane through the way in, every
+ * star and the gate, where there is one.
  */
 export const isSameOrMirror = (a: Shape, b: Shape): boolean =>
   isSameRoute(a, b) || isSameRoute(mirrored(a), b);
@@ -204,27 +227,28 @@ export function routesOf(all: readonly Tried[], clock: Clock): Tried[] {
 
 /** An arc round the star from beside `out` to where the way to the gate just clears it. */
 export function arc(
-  place: Place,
+  { radius: surface, gate }: Star,
   out: Vec,
   height: number,
   isLong: boolean,
 ): Pick<Plan, 'first' | 'last' | 'isLong'> {
-  const radius = place.star.radius + height;
-  const goal = unit(place.gate);
+  const radius = surface + height;
+  const goal = unit(gate);
   const side = beside(out, goal);
   const between = acos(clamp(dot(out, goal), -1, 1));
-  const leaves = acos(Math.min(1, radius / length(place.gate)));
+  const leaves = acos(Math.min(1, radius / length(gate)));
   const least = (TUNING.leastArc * PI) / 180;
   const angle = Math.max(least, (isLong ? TAU - between : between) - leaves);
   const last = swung(out, times(side, isLong ? -1 : 1), angle);
   return { first: times(out, radius), last: times(last, radius), isLong: angle > PI };
 }
 
-const PLAIN: Pick<Plan, 'mark' | 'laps' | 'brake' | 'slings'> = {
+const PLAIN: Pick<Plan, 'mark' | 'laps' | 'stays' | 'brake' | 'turns'> = {
   mark: null,
   laps: 0,
+  stays: 'round',
   brake: 'engine',
-  slings: [false, false],
+  turns: ['engine', 'engine'],
 };
 
 /** Where to arrive for a pass on this side of the star: at the computer's own place, or out on that side. */
@@ -241,10 +265,14 @@ function marksToward({ track: { arrival } }: Place, aside: Vec): (Mark | null)[]
 
 /** Every plan of the coarse grid. */
 export function* grid(place: Place): Generator<Plan> {
+  for (const [i, star] of place.stars.entries()) yield* gridAt(place, star, i);
+}
+
+function* gridAt(place: Place, star: Star, number: number): Generator<Plan> {
   const T = TUNING;
-  const back = unit(place.start);
-  const right = beside(back, place.inside);
-  const up = beside(back, place.up);
+  const back = unit(star.start);
+  const right = beside(back, star.inside);
+  const up = beside(back, star.up);
   for (let i = 0; i < T.sides; i++) {
     const turn = (i * TAU) / T.sides;
     const aside = unit(plus(times(right, cos(turn)), up, sin(turn)));
@@ -253,7 +281,7 @@ export function* grid(place: Place): Generator<Plan> {
         for (const height of T.heights)
           for (const isLong of [false, true]) {
             const way = arc(
-              place,
+              star,
               swung(aside, beside(aside, back), (early * PI) / 180),
               height,
               isLong,
@@ -261,10 +289,13 @@ export function* grid(place: Place): Generator<Plan> {
             for (const into of T.speedsIn)
               for (const round of T.speedsRound)
                 for (const charge of T.charges)
-                  for (const boosts of T.boosts)
+                  for (const boosts of place.ship.startCharges > 0
+                    ? T.boosts
+                    : T.boosts.slice(0, 1))
                     yield {
                       ...PLAIN,
                       ...way,
+                      star: number,
                       mark,
                       speeds: [into, round, T.speedOut],
                       charge,
@@ -279,12 +310,15 @@ export function* grid(place: Place): Generator<Plan> {
  * The yardstick: straight to the star, round its near side at the speed that a ship enters with until it is charged,
  * and straight to the gate. All the ways that a pilot might fly just that, for the best of them to be the measure.
  */
-export function obviousPlans(place: Place): Plan[] {
-  const back = unit(place.start);
+export const obviousPlans = (place: Place): Plan[] =>
+  place.stars.flatMap((star, i) => obviousAt(star, i));
+
+function obviousAt(star: Star, number: number): Plan[] {
+  const back = unit(star.start);
   const T = TUNING.obvious;
   const ways = T.turns.flatMap((turn) => {
-    const near = swung(back, beside(back, place.gate), (turn * PI) / 180);
-    return T.heights.map((height) => arc(place, near, height, false));
+    const near = swung(back, beside(back, star.gate), (turn * PI) / 180);
+    return T.heights.map((height) => arc(star, near, height, false));
   });
   return ways.flatMap((way) =>
     T.speeds.flatMap((into) =>
@@ -292,6 +326,7 @@ export function obviousPlans(place: Place): Plan[] {
         (boosts): Plan => ({
           ...PLAIN,
           ...way,
+          star: number,
           speeds: [into, SHIP.entrySpeed, TUNING.speedOut],
           charge: 1,
           isEarly: true,
@@ -322,9 +357,17 @@ function climb(
   let best = start;
   let least = cost(start);
   const [far, near] = TUNING.stride as [number, number];
+  /** Shorter toward the end, and now and then much shorter: a good place is often a narrow one. */
+  const strideAt = (f: number, chance: number): number =>
+    (far * (1 - f) + near * f) * exp(-TUNING.finer * chance);
   for (let i = 0; i < tries; i++) {
     const f = i / tries;
-    const plan = changed(place, best.plan, kind, far * (1 - f) + near * f, rng.float);
+    // A plan that never came up short does not know yet what to do then, so that is tried first.
+    let plan = i === 0 ? otherStay(best.plan) : best.plan;
+    // Two changes at once get past what neither of them does alone.
+    const changes = i === 0 ? 0 : rng.float() < TUNING.twice ? 2 : 1;
+    for (let k = 0; k < changes; k++)
+      plan = changed(place, plan, kind, strideAt(f, rng.float()), rng.float);
     // A flight that takes longer than the best so far need not be flown to its end.
     const now = attempt(plan, Math.min(LONGEST, least + 1));
     const seconds = cost(now);
@@ -335,8 +378,18 @@ function climb(
   return best;
 }
 
+const otherStay = (plan: Plan): Plan => ({
+  ...plan,
+  stays: plan.stays === 'round' ? 'stall' : 'round',
+});
+
+const TURNS = ['engine', 'sling', 'dodge'] as const;
+/** The same plan with every other way to turn at the two ends of its arc. */
+const withHelp = ({ plan }: Tried): Plan[] =>
+  TURNS.flatMap((a) => TURNS.map((b): Plan => ({ ...plan, turns: [a, b] }))).slice(1);
+
 function changed(
-  { track: { arrival } }: Place,
+  { track: { arrival }, ship }: Place,
   plan: Plan,
   clock: Clock,
   stride: number,
@@ -371,8 +424,13 @@ function changed(
     if (clock === 'finish') next.charge = plan.charge === 0 ? 1 : 0;
     else if (random() < 0.2) next.charge = plan.charge === 0 ? 2 : 0;
     else next.charge = clamp((plan.charge || 1) * share, 1, T.mostCharge);
-  } else if (what < 0.91) next.slings = flipped(plan.slings, random() < 0.5 ? 0 : 1);
-  else if (what < 0.94)
+  } else if (what < 0.91 || (what >= 0.96 && ship.startCharges === 0)) {
+    const i = random() < 0.5 ? 0 : 1;
+    const others = TURNS.filter((t) => t !== plan.turns[i]);
+    next.turns = [...plan.turns];
+    next.turns[i] = others[random() < 0.5 ? 0 : 1]!;
+  } else if (what < 0.93) return otherStay(plan);
+  else if (what < 0.95)
     next.brake = (['engine', 'reverse', 'stall'] as const)[Math.floor(random() * 3)]!;
   else if (what < 0.96) next.isEarly = !plan.isEarly;
   else {
@@ -382,8 +440,6 @@ function changed(
   }
   return next;
 }
-const flipped = (slings: Plan['slings'], i: 0 | 1): Plan['slings'] =>
-  i === 0 ? [!slings[0], slings[1]] : [slings[0], !slings[1]];
 
 /** A piece of the work, which needs nothing but the track, so that several can be done at once. */
 export type Job =
@@ -453,23 +509,30 @@ export interface Found {
   steady: Record<Clock, Tried[]>;
 }
 
+/** Flies the coarse grid. It has no dice, so that several searches can begin with the same one. */
+export async function flyGrid(place: Place, crew: Crew, effort: Effort): Promise<Tried[]> {
+  const { times: often, height } = TUNING.charging;
+  // By the star that takes the longest.
+  const longest = place.stars.map(({ at, radius, start, gate }) => {
+    const [x, y, z] = at(0);
+    const light = lightOn(place, [x, y + radius + height, z], 0);
+    return (length(start) + length(gate)) / TUNING.coarse + often / Math.max(0.01, light);
+  });
+  const most = Math.min(LONGEST, Math.max(...longest));
+  const all = [...grid(place)].filter((_, i) => i % effort.sparse === 0);
+  return (await crew(inBatches(all, (plans) => ({ kind: 'try', plans, most })))).flat();
+}
+
 /** Looks for the routes of a track: a coarse grid, then small changes to the best of each kind, for each clock. */
 export async function searchRoutes(
   place: Place,
   crew: Crew = alone(place),
   effort: Effort = FULL,
   tell: (what: string) => void = () => {},
+  grid?: readonly Tried[],
 ): Promise<Found> {
   const { seed } = effort;
-  const { times: often, height } = TUNING.charging;
-  const lit = { ...place.star, x: place.star.x + place.star.radius + height };
-  const most = Math.min(
-    LONGEST,
-    (length(place.start) + length(place.gate)) / TUNING.coarse +
-      often / Math.max(0.01, map.lightAt(place.star, lit, [])),
-  );
-  const all = [...grid(place)].filter((_, i) => i % effort.sparse === 0);
-  const coarse = (await crew(inBatches(all, (plans) => ({ kind: 'try', plans, most })))).flat();
+  const coarse = [...(grid ?? (await flyGrid(place, crew, effort)))];
   tell(
     `coarse grid: ${coarse.filter((t) => t.flights[0]!.arrived).length} of ${coarse.length} arrive`,
   );
@@ -491,8 +554,15 @@ export async function searchRoutes(
     const all = await crew([...a, ...b]);
     return { finish: all.slice(0, a.length).flat(), ship: all.slice(a.length).flat() };
   };
+  const helped = await both((c) =>
+    inBatches(routesOf(coarse, c).slice(0, effort.helped).flatMap(withHelp), (plans) => ({
+      kind: 'try',
+      plans,
+    })),
+  );
+  const begun = [...coarse, ...helped.finish, ...helped.ship];
   const better = await both((c) =>
-    climbs(routesOf(coarse, c).slice(0, effort.climbs), c, effort.tries, seed, 'perfect'),
+    climbs(routesOf(begun, c).slice(0, effort.climbs), c, effort.tries, seed, 'perfect'),
   );
   const done = await both((c) =>
     climbs(
@@ -503,7 +573,19 @@ export async function searchRoutes(
       'perfect',
     ),
   );
-  const pool = [...done.finish, ...done.ship];
+  // The leaders set out several more times, each with other dice.
+  const again = await both((c) =>
+    Array.from({ length: effort.rounds }, (_, i) =>
+      climbs(
+        routesOf(done[c], c).slice(0, effort.leaders),
+        c,
+        effort.finalTries,
+        seed + (i + 1) * effort.finals,
+        'perfect',
+      ),
+    ).flat(),
+  );
+  const pool = [...done.finish, ...done.ship, ...again.finish, ...again.ship];
   const tellBest = (who: string, of: readonly Tried[]): void => {
     for (const c of CLOCKS) {
       const [best] = routesOf(of, c);

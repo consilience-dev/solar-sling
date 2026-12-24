@@ -82,3 +82,16 @@ export interface YardFlight {
   topLevel: number;
   isDone: boolean;
 }
+
+/** A flight past a black hole without spin at the middle of the map. The ship's `ux`, `uy`, `uz` are along the map. */
+export interface HolePass {
+  /** Radius of the horizon, cu. */
+  horizon: number;
+  ship: LightShip;
+  topLevel: number;
+  /** The closest that it came, horizon radii. */
+  nearest: number;
+  /** How far its way has turned so far, degrees, to the left. */
+  turned: number;
+  end: 'past' | 'caught' | null;
+}

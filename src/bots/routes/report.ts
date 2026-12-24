@@ -14,6 +14,7 @@ import {
   type Found,
   FULL,
   inBatches,
+  isSameOrMirror,
   isSameRoute,
   type Job,
   obviousPlans,
@@ -97,10 +98,11 @@ export interface Report {
 }
 
 export function describe({ shape }: Tried): string {
-  const { side, height, speed, swept } = shape;
+  const { star, isBoth, side, height, speed, swept } = shape;
   const laps = Math.floor(swept / 360);
   const more = laps > 0 ? `, ${laps} ${laps === 1 ? 'lap' : 'laps'} first` : '';
-  return `${nameOfSide(side)}, ${Math.max(0, height).toFixed(0)} cu up at ${speed.toFixed(0)} cu/s${more}`;
+  const by = star ? `${star}${isBoth ? ' and close past the other' : ''}, ` : '';
+  return `${by}${nameOfSide(side)}, ${Math.max(0, height).toFixed(0)} cu up at ${speed.toFixed(0)} cu/s${more}`;
 }
 
 function rowOf(letter: string, tried: Tried): Row {
@@ -140,8 +142,13 @@ export async function makeReport(
   crew: Crew = alone(place),
   effort: Effort = FULL,
   tell: (what: string) => void = () => {},
+  grid?: readonly Tried[],
 ): Promise<Report> {
-  const { found, all } = await hunt(await searchRoutes(place, crew, effort, tell), crew, effort);
+  const { found, all } = await hunt(
+    await searchRoutes(place, crew, effort, tell, grid),
+    crew,
+    effort,
+  );
   const plans = obviousPlans(place).filter((_, i) => i % effort.sparse === 0);
   const tried = (await crew([{ kind: 'try', plans }])).flat();
   const clean = tried.filter((t) => t.flights[0]!.hits === 0 && t.flights[0]!.arrived);
@@ -217,14 +224,16 @@ async function stillWins(found: Found, crew: Crew, effort: Effort): Promise<Chec
       .sort((a, b) => a.seconds - b.seconds);
     const own = flown.find((f) => f.i === 0)!.seconds;
     const winner = flown[0]!;
+    const [best, first] = [top[clock][0]!, top[clock][winner.i]!];
+    const isStill = isSameOrMirror(best.shape, first.shape);
     const isLost = loose[from]!.flights.some((f) => !f.arrived);
     return check(
       'N2d',
-      `Does the best route still win when it is flown a little late and a little wide, on the ${clockName[clock]}?`,
-      winner.i === 0,
+      `Does the best route, or its mirror image, still win when it is flown a little late and a little wide, on the ${clockName[clock]}?`,
+      isStill,
       winner.i === 0
         ? `${secs(own)}, and the next best ${flown[1] ? secs(flown[1].seconds) : 'is far behind'}`
-        : `it ${isLost ? 'does not always arrive' : `takes ${secs(own)}`}, and ${describe(top[clock][winner.i]!)} takes ${secs(winner.seconds)}`,
+        : `it ${isLost ? 'does not always arrive' : `takes ${secs(own)}`}, and ${describe(first)} takes ${secs(winner.seconds)}`,
     );
   });
 }

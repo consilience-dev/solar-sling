@@ -12,9 +12,12 @@ const QUICK: Effort = {
   seed: 1,
   sparse: 11,
   climbs: 6,
+  helped: 12,
   tries: 40,
   finals: 3,
   finalTries: 100,
+  leaders: 1,
+  rounds: 1,
   steadyClimbs: 1,
   steadyTries: 10,
   ghostPlans: 1,
@@ -33,8 +36,9 @@ describe('the route report', () => {
     for (const row of report.perfect) expect(nameOfSide(row.tried.shape.side)).toBe('in front');
     const close = report.checks.find((c) => c.id === 'N2b')!;
     expect(close.verdict).toBe('fail');
-    // The quick way and the slow one through the same hole may count as two, and no way goes round another side.
-    expect(close.says).toMatch(/^[12] found: in front/);
+    // The quick way and the slow ones through the hole may count apart, but they are one road.
+    expect(close.says).toMatch(/^\d found: in front/);
+    expect(close.says).toContain('All of them fly in the same place');
     expect(close.says).not.toMatch(/over,|under,|behind,/);
   });
 

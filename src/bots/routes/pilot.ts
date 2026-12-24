@@ -2,12 +2,17 @@ import { acos, clamp, cos, PI, sin, TAU } from '@/core/dmath';
 import { flight, map, momentum } from '@/sim';
 import { push } from '@/sim/modes/ring-race/pilots';
 import { across, beside, dot, length, minus, plus, swung, times, unit, type Vec } from './maths';
-import { fromStar, type Mark, type Place, toMap } from './track';
+import { fromStar, lightOn, type Mark, type Place } from './track';
 
-/** One way to fly a track, as a few numbers that a search can change. Places are seen from the star, cu. */
+/** What helps the nose and the engine to turn the ship. */
+export type TurnBy = 'engine' | 'sling' | 'dodge';
+
+/** One way to fly a track, as a few numbers that a search can change. Places are seen from the star that it turns round, cu. */
 export interface Plan {
   /** Where it arrives, or null for the computer's own place. */
   mark: Mark | null;
+  /** The number of that star. */
+  star: number;
   /** Where the ship comes to the star, and where it leaves it. In between it goes round in an arc. */
   first: Vec;
   last: Vec;
@@ -18,11 +23,13 @@ export interface Plan {
   speeds: Vec;
   /** It stays in the light until it will have this much at the gate. 0: it leaves at `last`, whatever it has. */
   charge: number;
+  /** What it does while it has too little on the way out: it goes round once more, or stalls and lingers where it is. */
+  stays: 'round' | 'stall';
   /** How it slows down, and whether it does so before it is at the star. */
   brake: 'engine' | 'reverse' | 'stall';
   isEarly: boolean;
-  /** Turns with the sling as it comes to the star, and as it leaves. */
-  slings: [first: boolean, last: boolean];
+  /** How it turns as it comes to the star, and as it leaves. */
+  turns: [first: TurnBy, last: TurnBy];
   /** Boosts on the way in, round the star and on the way out. */
   boosts: Vec;
 }
@@ -70,6 +77,8 @@ const TUNING = {
   slingTurn: 0.94,
   /** Clear of the star's surface by so much is clear, cu. */
   clear: 30,
+  /** A ship that stalls for more light creeps on toward the gate at this speed, cu/s, until it has enough. */
+  linger: 60,
   /**
    * While it goes round for more light it steers back over so many cu, no faster than the pull and this share of its thrust
    * can hold. It leaves unless the gate lies behind it (cosine), and thinks about that every so many steps.
@@ -83,12 +92,13 @@ const TUNING = {
 };
 
 interface Stop {
+  /** Seen from the star, but the last one is the gate, and is where it is on the map. */
   at: Vec;
   /** How fast it goes there, cu/s, and which part of the plan this is: in, round or out. */
   speed: number;
   part: 0 | 1 | 2;
-  /** Turns with the sling once it is there. */
-  sling: boolean;
+  /** How it turns once it is there. */
+  turn: TurnBy;
 }
 
 /** What the pilot decides, before its hands are late. */
@@ -98,24 +108,26 @@ interface Will {
   reverse: boolean;
   sling: boolean;
   stall: boolean;
+  /** A dodge toward `way`. */
+  dodge: boolean;
   boost: boolean;
 }
 
 function stopsOf({ gate }: Place, plan: Plan): Stop[] {
-  const { first, last, isLong, laps, speeds, slings } = plan;
+  const { first, last, isLong, laps, speeds, turns } = plan;
   const [a, b] = [unit(first), unit(last)];
   const short = acos(clamp(dot(a, b), -1, 1));
   const side = times(beside(a, b), isLong ? -1 : 1);
   const angle = (isLong ? TAU - short : short) + laps * TAU;
   const pieces = Math.max(1, Math.ceil(angle / ((TUNING.arc * PI) / 180)));
   const [from, to] = [length(first), length(last)];
-  const stops: Stop[] = [{ at: first, speed: speeds[0], part: 0, sling: slings[0] }];
+  const stops: Stop[] = [{ at: first, speed: speeds[0], part: 0, turn: turns[0] }];
   for (let i = 1; i <= pieces; i++) {
     const f = i / pieces;
     const at = times(swung(a, side, angle * f), from + (to - from) * f);
-    stops.push({ at, speed: speeds[1], part: 1, sling: i === pieces && slings[1] });
+    stops.push({ at, speed: speeds[1], part: 1, turn: i === pieces ? turns[1] : 'engine' });
   }
-  stops.push({ at: gate, speed: speeds[2], part: 2, sling: false });
+  stops.push({ at: gate, speed: speeds[2], part: 2, turn: 'engine' });
   return stops;
 }
 
@@ -127,7 +139,12 @@ export function routePilot(place: Place, plan: Plan, skill: Skill = PERFECT): mo
   return (s) => {
     seen.push(decide(s));
     const will = seen.length > late ? seen.shift()! : seen[0]!;
-    const { way, thrust, reverse, sling, stall, boost } = will;
+    const { way, thrust, reverse, sling, stall, boost, dodge } = will;
+    if (dodge && s.dodgeReady >= 1 && !s.dodgeWasDown) {
+      // Along the wings and the roof, as the model asks for it.
+      const [pitch, yaw] = unit([dot(way, s.up), dot(way, s.right), 0]);
+      return { ...momentum.idle(), pitch, yaw, dodge: true };
+    }
     const hands = push(s, way);
     // The stick has to be let go for the press that stalls.
     if (stall && s.dodgeReady >= 1 && !s.dodgeWasDown) return { ...momentum.idle(), dodge: true };
@@ -155,20 +172,31 @@ function planner(place: Place, plan: Plan, skill: Skill): (s: momentum.Flight) =
   let steps = 0;
   let isEnough = false;
   let slungAt: number | null = null;
+  let isDodging = false;
+  let isSaving = false;
+  let hasStalled = false;
   let charges = Number.POSITIVE_INFINITY;
+
+  const star = place.stars[plan.star]!;
+  /** From the ship to a stop. */
+  const wayTo = ({ at, part }: Stop, s: momentum.Flight): Vec =>
+    part === 2 ? minus(at, [s.x, s.y, s.z]) : minus(at, fromStar(star, s));
 
   /** Goes on to the next stop, or round the star for more light. */
   const next = (s: momentum.Flight): Stop => {
-    const here = fromStar(place, s);
+    const here = fromStar(star, s);
     let stop = round ?? stops[on]!;
     if (stop.part === 2 || round) {
       // On the way out: is there light enough, and is the star out of the way?
       if (steps % TUNING.think === 0) isEnough = isDone(place, plan, s);
       steps += 1;
+      const out = stops.at(-1)!;
+      isSaving = !isEnough && !round && plan.stays === 'stall' && isClear(place, s);
+      if (isSaving) return { ...out, speed: TUNING.linger };
       if (isEnough) {
         if (round) last = Number.POSITIVE_INFINITY;
         round = null;
-        return stops.at(-1)!;
+        return out;
       }
       const side = beside(unit(here), [s.vx, s.vy, s.vz]);
       const far = length(stops.at(-2)!.at);
@@ -179,15 +207,16 @@ function planner(place: Place, plan: Plan, skill: Skill): (s: momentum.Flight) =
         at: plus(here, unit(way), far),
         speed: Math.min(plan.speeds[1], most),
         part: 1,
-        sling: false,
+        turn: 'engine',
       };
       return round;
     }
-    const far = length(minus(stop.at, here));
+    const far = length(wayTo(stop, s));
     if (far < TUNING.room || (far > last && far < TUNING.passed)) {
       on += 1;
       last = Number.POSITIVE_INFINITY;
-      if (stop.sling) slungAt = s.seconds;
+      if (stop.turn === 'sling') slungAt = s.seconds;
+      isDodging = stop.turn === 'dodge';
       stop = stops[on]!;
     } else last = far;
     return stop;
@@ -197,7 +226,8 @@ function planner(place: Place, plan: Plan, skill: Skill): (s: momentum.Flight) =
     const stop = next(s);
     const v: Vec = [s.vx, s.vy, s.vz];
     const speed = length(v);
-    const way = minus(stop.at, fromStar(place, s));
+    const here = fromStar(star, s);
+    const way = wayTo(stop, s);
     let to = unit(way);
     if (skill.aim > 0) {
       const side = beside(to, [0, 1, 0]);
@@ -208,12 +238,7 @@ function planner(place: Place, plan: Plan, skill: Skill): (s: momentum.Flight) =
     const wanted = planned >= FLAT_OUT ? Math.max(planned, speed + TUNING.more) : planned;
     let need = plus(times(minus(times(to, wanted), v), 1 / TUNING.settle), pullOn(s), -1);
     // On a circle the way bends all the time.
-    if (round)
-      need = plus(
-        need,
-        fromStar(place, s),
-        -(speed * speed) / dot(fromStar(place, s), fromStar(place, s)),
-      );
+    if (round) need = plus(need, here, -(speed * speed) / dot(here, here));
     const over = speed - wanted;
     const will: Will = {
       way: need,
@@ -221,6 +246,7 @@ function planner(place: Place, plan: Plan, skill: Skill): (s: momentum.Flight) =
       reverse: false,
       sling: false,
       stall: plan.brake === 'stall' && over > TUNING.stallOver,
+      dodge: isDodging,
       boost: false,
     };
     if (plan.brake === 'reverse' && over > TUNING.reverseOver && dot(v, to) > 0) {
@@ -228,6 +254,17 @@ function planner(place: Place, plan: Plan, skill: Skill): (s: momentum.Flight) =
       will.thrust = false;
       // The jets push back along the nose, so it leans to the outside of the bend that is wanted.
       will.way = minus(times(v, 2 / speed), to);
+    }
+    // One press, and none at all if there is nothing to dodge with.
+    if (isDodging) {
+      isDodging = false;
+      return { ...will, stall: false, reverse: false };
+    }
+    if (isSaving) {
+      // One press takes most of the speed off, and the engine the rest.
+      const stall = !hasStalled && s.dodgeReady >= 1 && speed > TUNING.stallTakes;
+      hasStalled ||= s.stall > 0;
+      return { ...will, stall, reverse: false };
     }
     if (slungAt !== null) {
       const turned = swing(s, v, way, s.seconds - slungAt);
@@ -277,16 +314,24 @@ function speedNow(plan: Plan, stops: Stop[], stop: Stop, on: number, far: number
   return Math.min(stop.speed, Math.sqrt(end * end + 2 * TUNING.slows[plan.brake] * far));
 }
 
+/** No star stands between the ship and the gate. */
+function isClear({ gate, stars }: Place, s: momentum.Flight): boolean {
+  const way = minus(gate, [s.x, s.y, s.z]);
+  return stars.every((star) => {
+    const here = fromStar(star, s);
+    const along = clamp(-dot(here, way) / dot(way, way), 0, 1);
+    const clear = length(plus(here, way, along));
+    return clear >= Math.min(length(here), star.radius + TUNING.clear);
+  });
+}
+
 /** It will have light enough at the gate if it leaves now, and the star does not stand in the way. */
 function isDone(place: Place, plan: Plan, s: momentum.Flight): boolean {
   if (plan.charge === 0) return true;
-  const { gate, star, track } = place;
-  const here = fromStar(place, s);
-  const way = minus(gate, here);
+  if (!isClear(place, s)) return false;
+  const here: Vec = [s.x, s.y, s.z];
+  const way = minus(place.gate, here);
   const long = length(way);
-  const along = clamp(-dot(here, way) / (long * long), 0, 1);
-  const clear = length(plus(here, way, along));
-  if (clear < Math.min(length(here), star.radius + TUNING.clear)) return false;
   const now = Math.max(1, length([s.vx, s.vy, s.vz]));
   if (dot(way, [s.vx, s.vy, s.vz]) < TUNING.leave * long * now) return false;
   if (s.charge >= plan.charge) return true;
@@ -297,9 +342,8 @@ function isDone(place: Place, plan: Plan, s: momentum.Flight): boolean {
   for (let i = 1; i <= TUNING.samples; i++) {
     const f = (i * i) / (TUNING.samples * TUNING.samples);
     const mid = (from + f) / 2;
-    const [x, y, z] = toMap(place, plus(here, way, mid));
     const speed = Math.min(plan.speeds[2], Math.sqrt(now * now + push * mid * long));
-    light += (map.lightAt(star, { x, y, z }, track.rocks, s.t) * (f - from) * long) / speed;
+    light += (lightOn(place, plus(here, way, mid), s.t) * (f - from) * long) / speed;
     from = f;
   }
   return s.charge + light >= plan.charge;
