@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import {
-  CROSSING_TUNING,
-  chargeFor,
-  crossingAt,
-  levelsShort,
-  planCrossing,
-  SECONDS_PER_YEAR,
-  savedByNextLevel,
-  savedPerCharge,
-  secondsAboard,
-} from './index';
+import * as sums from './index';
+
+const { CROSSING_TUNING, crossingAt, SECONDS_PER_YEAR } = sums;
+/** The planner's tables were made for the softer push that the drive had first, and are held to it. */
+const FIRST: sums.Drive = { k: 1 / 3, mark: 4 };
+const chargeFor = (short: number, mark = FIRST.mark) => sums.chargeFor(short, mark);
+const levelsShort = (charge: number, mark = FIRST.mark) => sums.levelsShort(charge, mark);
+const planCrossing = (d: number, charge: number, drive = FIRST) =>
+  sums.planCrossing(d, charge, drive);
+const secondsAboard = (d: number, charge: number, drive = FIRST) =>
+  sums.secondsAboard(d, charge, drive);
+const savedByNextLevel = (d: number, charge: number) => sums.savedByNextLevel(d, charge, FIRST);
+const savedPerCharge = (d: number, charge: number) => sums.savedPerCharge(d, charge, FIRST);
 
 const DISTANCES = [4, 1_000, 9_000, 27_000];
 const CHARGES = [1, 2, 4, 8, 16];
@@ -65,9 +67,27 @@ describe("the planner's tables", () => {
     for (const k of [0.25, 0.2]) {
       for (const d of DISTANCES) {
         const extra = secondsAboard(d, 1, drive(k)) - secondsAboard(d, 16, drive(k));
-        near(extra, (8.2 * k) / CROSSING_TUNING.k);
+        near(extra, (8.2 * k) / FIRST.k);
       }
     }
+  });
+});
+
+describe('the push of the drive from 24 December on', () => {
+  it('takes 16.8 s aboard at the mark over 4 light-years, 8.8 s of it on the screen', () => {
+    expect(CROSSING_TUNING).toMatchObject({ k: 0.2, mark: 4.7 });
+    const c = sums.planCrossing(4, 1);
+    near(c.aboard, 16.8);
+    near(sums.showingOf(c).total, 8.8);
+    near(sums.secondsAboard(4, 100), 8.15);
+    // The planner's rule of thumb for the coast.
+    for (const charge of [1, 2, 4])
+      near(sums.planCrossing(4, charge).coast, 10.4 / charge - 0.4, 0.15);
+  });
+
+  it('watches 0.3 s longer for each doubling of the charge', () => {
+    const watched = (charge: number) => sums.showingOf(sums.planCrossing(4, charge)).total;
+    near(watched(2) - watched(1), 0.28, 0.01);
   });
 });
 

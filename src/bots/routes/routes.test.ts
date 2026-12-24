@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import { momentum } from '@/sim';
+import { fly, nameOfSide, startAt } from './fly';
+import { length } from './maths';
+import { makeOneWay } from './one-way';
+import { PERFECT, type Plan, routePilot } from './pilot';
+import { watch } from './quiet';
+import { grid, isSameRoute, obviousPlans, STEADY, secondsOn, tryPlan } from './search';
+import { ENTRY_W, fromStar, type Mark, onRing, placeOf, SHIP, type Track, withRing } from './track';
+
+/** One star and one gate, with nothing in the way. It is our own, so that no change to a real map changes a test here. */
+const open: Track = { ...makeOneWay(), surfaces: [] };
+const place = placeOf(open);
+
+/** Round the inside of its bend. */
+const KNOWN: Plan = {
+  mark: null,
+  first: [135, 0, -234],
+  last: [181, 0, -201],
+  isLong: false,
+  laps: 0,
+  speeds: [300, 160, 600],
+  charge: 1,
+  brake: 'engine',
+  isEarly: true,
+  slings: [true, true],
+  boosts: [0, 0, 3],
+};
+
+describe('a searching pilot', () => {
+  it('only does what a pad can, so its flight comes out the same from its hands alone', () => {
+    const pilot = routePilot(place, KNOWN);
+    const hands: momentum.FlightInput[] = [];
+    const flown = fly(place, (s) => {
+      const input = pilot(s);
+      hands.push({ ...input });
+      return input;
+    });
+    expect(flown).toMatchObject({ arrived: true, hits: 0 });
+    for (const { pitch, yaw, roll } of hands)
+      for (const stick of [pitch, yaw, roll]) expect(Math.abs(stick)).toBeLessThanOrEqual(1);
+    // The rules of the game with no pilot of ours in them.
+    const s = momentum.createFlight(open, ENTRY_W, { ...SHIP });
+    for (const input of hands) momentum.stepFlight(s, input);
+    expect(s.outcome).toBe('arrived');
+    expect(s.seconds).toBe(flown.seconds);
+    expect(s.charge).toBe(flown.charge);
+  });
+
+  it('stays in the light until it has the charge that it wants', () => {
+    const some = fly(place, routePilot(place, KNOWN));
+    const more = fly(place, routePilot(place, { ...KNOWN, charge: 4 }));
+    expect(more.arrived).toBe(true);
+    expect(more.charge).toBeGreaterThan(3.5);
+    expect(more.seconds).toBeGreaterThan(some.seconds);
+    expect(secondsOn('ship', more) - more.seconds).toBeLessThan(
+      secondsOn('ship', some) - some.seconds,
+    );
+  });
+
+  it('is late when it is steady', () => {
+    const first = (skill: typeof PERFECT): number => {
+      const pilot = routePilot(place, KNOWN, skill);
+      let at = -1;
+      fly(
+        place,
+        (s) => {
+          const input = pilot(s);
+          if (at < 0 && input.sling) at = s.seconds;
+          return input;
+        },
+        { most: 20 },
+      );
+      return at;
+    };
+    expect(first(STEADY)).toBeGreaterThan(first(PERFECT) + 0.1);
+  });
+
+  it('knows an obvious way that arrives without a scratch', () => {
+    const [best] = obviousPlans(place)
+      .map((plan) => tryPlan(place, plan))
+      .filter(({ flights: [f] }) => f!.arrived && f!.hits === 0)
+      .sort((a, b) => a.flights[0]!.seconds - b.flights[0]!.seconds);
+    expect(nameOfSide(best!.shape.side)).toBe('in front');
+  });
+});
+
+describe('a stretch with nothing to do', () => {
+  it('finds the time in which a pilot only coasts', () => {
+    // Straight at the star from the start with hands off, and from then on it spins.
+    const { from, to, heights, isBefore } = watch(place, (s) =>
+      s.seconds < 8 ? momentum.idle() : { ...momentum.idle(), yaw: 1 },
+    ).quiet;
+    expect(from).toBeLessThan(0.1);
+    expect(to).toBeGreaterThan(1);
+    // It ends where the light begins to count, 0.05 a second, which is 1,060 cu from the star's middle, give or take a look.
+    expect(heights[0]).toBeGreaterThan(1000);
+    expect(Math.abs(heights[1] - 910)).toBeLessThan(40);
+    expect(isBefore).toBe(true);
+  });
+
+  it('knows a turn for something to do', () => {
+    const { quiet: spin } = watch(place, () => ({ ...momentum.idle(), yaw: 1 }));
+    expect(spin.to - spin.from).toBeLessThan(1);
+  });
+});
+
+describe('a map on which a ship may choose where to arrive', () => {
+  const disc: Track = {
+    ...open,
+    arrival: { radius: 400, course: [0, 0, 1], up: [0, 1, 0], own: { right: -0.5, up: 0.25 } },
+  };
+
+  it('puts the ship at its mark, and at the start of the map without one', () => {
+    const at = (mark: Plan['mark']) => {
+      const { x, y, z } = startAt(placeOf(disc), mark);
+      return [x, y, z];
+    };
+    expect(at(null)).toEqual([0, 0, 0]);
+    expect(at([-0.5, 0.25])).toEqual([0, 0, 0]);
+    // Right of the start is +x for a ship that flies along +z with its roof at +y.
+    expect(at([0.5, 0.5])).toEqual([400, 100, 0]);
+  });
+
+  it('may be a ring, which the search never leaves', () => {
+    const ring = withRing(disc.arrival!, 600, 700);
+    const at = (mark: Plan['mark']) => startAt(placeOf({ ...disc, arrival: ring }), mark);
+    // The computer's own place stays where it was, and 700 cu is now the edge.
+    expect(at([ring.own.right, ring.own.up]).x).toBeCloseTo(0);
+    expect(at([1, 0]).x - at([0, 0]).x).toBeCloseTo(700);
+    const far = ([right, up]: Mark) => 700 * Math.hypot(right, up);
+    expect(far(onRing(ring, [0.1, 0.1]))).toBeCloseTo(600);
+    expect(far(onRing(ring, [0, 0]))).toBeCloseTo(600);
+    expect(far(onRing(ring, [3, -2]))).toBeCloseTo(700);
+    for (const { mark } of grid(placeOf({ ...disc, arrival: ring })))
+      expect(far(mark!)).toBeGreaterThan(599.9);
+  });
+
+  it("is searched from more than the computer's own place, and never from off the disc", () => {
+    const marks = [...grid(placeOf(disc))].map((plan) => plan.mark!);
+    expect(new Set(marks.map(String)).size).toBeGreaterThan(5);
+    for (const [right, up] of marks) expect(Math.hypot(right, up)).toBeLessThanOrEqual(1);
+    expect([...grid(place)].every((plan) => plan.mark === null)).toBe(true);
+  });
+
+  it('flies a plan from its own mark', () => {
+    const near = tryPlan(placeOf(disc), { ...KNOWN, mark: [0.5, 0.25] }).flights[0]!;
+    expect(near.path[0]!.x).toBeGreaterThan(300);
+  });
+});
+
+describe('the dive', () => {
+  it('ends where the ship leaves the bright line, and lasts longer for who stays', () => {
+    // Closer than KNOWN, which goes round just outside the bright line.
+    const close: Plan = { ...KNOWN, first: [110, 0, -190], last: [147, 0, -163] };
+    const plain = watch(place, routePilot(place, close)).dive;
+    const soak = watch(place, routePilot(place, { ...close, charge: 4 })).dive;
+    const { seconds } = fly(place, routePilot(place, close));
+    expect(plain).toBeGreaterThan(2);
+    expect(plain).toBeLessThan(seconds);
+    expect(soak).toBeGreaterThan(plain + 1);
+  });
+});
+
+describe('a burn to the side', () => {
+  it('counts on the way out only, and a coasting nose does not', () => {
+    const out = (hands: Partial<momentum.FlightInput>) => {
+      const pilot = routePilot(place, KNOWN);
+      let nearest = Number.POSITIVE_INFINITY;
+      let isOut = false;
+      return watch(place, (s) => {
+        // This plan passes outside the bright light.
+        const far = length(fromStar(place, s));
+        isOut ||= far > nearest;
+        nearest = Math.min(nearest, far);
+        const input = pilot(s);
+        return isOut ? { ...momentum.idle(), ...hands } : input;
+      }).aside;
+    };
+    // Hands off, the nose may point anywhere, and nothing burns after the look in which it let go.
+    expect(out({}).seconds).toBeLessThan(0.1);
+    expect(out({ yaw: 1, thrust: true }).most).toBeGreaterThan(30);
+  });
+});
+
+describe('two flights', () => {
+  const shape = { side: 170, height: 60, speed: 400, swept: 220 };
+
+  it('are one route when they pass the star much alike, also across the back of it', () => {
+    expect(isSameRoute(shape, { ...shape, side: -175, height: 80, speed: 350 })).toBe(true);
+  });
+
+  it.each([{ side: 90 }, { height: 250 }, { speed: 200 }, { swept: 580 }])(
+    'are two routes when they differ in %o',
+    (other) => {
+      expect(isSameRoute(shape, { ...shape, ...other })).toBe(false);
+    },
+  );
+});

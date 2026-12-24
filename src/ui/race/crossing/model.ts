@@ -18,6 +18,20 @@ export interface CrossingPlan {
    * name alone; any other is called a ghost.
    */
   ghost: { name: string; color: string; topLevel: number; isOwn: boolean } | null;
+  /** Everybody in the race, the pilot too, for the two boards of the coast. None: no boards. */
+  racers?: readonly Racer[];
+  /** Seconds that the coast is shown in, where that is less than it lasts aboard. */
+  coastShown?: number;
+}
+
+/** One line on each of the two boards. */
+export interface Racer {
+  name: string;
+  isYou: boolean;
+  /** s to the gate, which is also the order at the finish line. */
+  gate: number;
+  /** s on the ship's clock at the arrival. */
+  arrival: number;
 }
 
 /** Read on every frame. */
@@ -29,4 +43,6 @@ export interface CrossingNow {
   yearsOutside: number;
   /** On the ship's clock. An estimate, never a limit. */
   secondsLeft: number;
+  /** The ship's clock since the start of the race. */
+  clock: number;
 }
