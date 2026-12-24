@@ -30,7 +30,7 @@ const TUNING = {
 };
 
 /** What a course may say about its world. */
-export interface WorldLandmark extends Landmark {
+export interface WorldLandmark extends Omit<Landmark, 'look'> {
   look?: WorldLookId;
   /** The body becomes the floor of the view when it is near. For bodies large enough to be one. */
   isDown?: boolean;

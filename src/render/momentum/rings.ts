@@ -15,8 +15,19 @@ const BONUS = new Color('#c48bff');
 /** The lock on the destination. Other locks are the index of a ring. */
 export const DESTINATION = -1;
 
-/** A free flight has no rings, and its destination is out of reach: nothing points anywhere. */
-export const isFree = (leg: momentum.FlightLeg): boolean => leg.gates.length === 0;
+/**
+ * A free flight has no rings, and its destination is out of reach: nothing points anywhere. A lesson, where nothing
+ * can wreck the ship, may have nothing but its last gate.
+ */
+export const isFree = (leg: momentum.FlightLeg): boolean => leg.gates.length === 0 && !leg.isSafe;
+
+/** A target that is taken by gathering its light, and not flown through: a star, which has no ring round it. */
+export const isLight = (ring: momentum.FlightGate): boolean =>
+  (ring as { light?: unknown }).light !== undefined;
+
+/** The last gate of some courses is shut until everything but the bonus rings is taken. */
+export const isShut = (leg: momentum.FlightLeg, s: momentum.FlightState): boolean =>
+  (leg.destination as { isShut?: boolean }).isShut === true && firstRing(leg, s) !== DESTINATION;
 
 /** The ring that a lock stands for. */
 export const ringAt = (leg: momentum.FlightLeg, lock: number): Ring =>

@@ -5,14 +5,21 @@ import type { Turning } from './tune';
 
 /** What one flight of the prototype leaves behind, for the card at the end and for pasting into the thread. */
 export interface FlightReport {
-  seed: number;
+  /** As the page calls it. */
+  course: string;
+  /** At a star: what was gathered, 1 being what opens the gate. */
+  charge: number | null;
   outcome: 'arrived' | 'wrecked' | 'flying';
   seconds: number;
   /** Seconds to beat for a star. */
   par: number;
   hits: number;
+  /** How often it went back to its last ring. Each has put seconds on the time. */
+  returns: number;
   hull: number;
   hullOf: number;
+  /** The ship cannot be wrecked on this course. */
+  isSafe: boolean;
   gates: number;
   gatesOf: number;
   bonus: number;
@@ -27,6 +34,10 @@ export interface FlightReport {
   stalls: number;
   /** Drift that dodges and stalls took away, cu/s. */
   driftRemoved: number;
+  /** The sling as the flight ended, and what it did. */
+  sling: { pull: number; reach: number; slings: number; fuel: number };
+  /** Rocks that a timed dodge burst. */
+  rocksBroken: number;
   /** What brought the dodge back: belly skims, gates, distance. And close passes that did not. */
   flipResets: number;
   gateResets: number;
@@ -100,17 +111,21 @@ export function uncounted(r: Pick<FlightReport, 'isPractice' | 'stabiliser' | 's
   return '';
 }
 
+/** The sling and what it did, and what the moves took from the drift. */
+const shipText = ({ sling, driftRemoved }: Readonly<FlightReport>): string =>
+  `sling ${sling.pull} at ${sling.reach}, slings ${sling.slings} for ${one(sling.fuel)} fuel, drift removed ${driftRemoved.toFixed(0)}`;
+
 /** One line a player can copy and paste. Everything in it is a count or a time, nothing about the person. */
 export function reportLine(r: Readonly<FlightReport>): string {
   const sliders = Object.entries(r.sliders)
     .map(([name, value]) => `${name} ${Number(value.toFixed(2))}`)
     .join(', ');
   return [
-    `Momentum prototype, course ${r.seed}${r.isPractice ? ', practice' : ''}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s, par ${one(r.par)} s`,
-    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, rings ${r.gates}/${r.gatesOf}${r.bonus ? ` +${r.bonus}` : ''}, gone back for ${r.goneBackFor}, longest chain ${r.longestChain}`,
+    `Momentum prototype, ${r.course.replace(/^Course/, 'course')}${r.isPractice ? ', practice' : ''}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s, par ${one(r.par)} s`,
+    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, ${r.charge === null ? `rings ${r.gates}/${r.gatesOf}` : `charge ${r.charge.toFixed(2)}`}${r.bonus ? ` +${r.bonus}` : ''}, gone back for ${r.goneBackFor}, returns ${r.returns}, longest chain ${r.longestChain}`,
     `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
-    `dodges ${r.dodges}, stalls ${r.stalls}, drift removed ${r.driftRemoved.toFixed(0)}`,
+    `dodges ${r.dodges}, stalls ${r.stalls}, rocks broken ${r.rocksBroken}, ${shipText(r)}`,
     `dodge back by belly skim ${r.flipResets}, gate ${r.gateResets}, distance ${r.distanceResets}, ` +
       `skims ${r.skims}, near misses ${r.nearMisses}, glides ${r.glides}, bounces ${r.bounces}, hints ${r.hints}`,
     `${pointingText(r.pointing)}, ${r.camera} camera, ${missText(r.misses)}`,

@@ -41,6 +41,12 @@ export interface Held {
   thrust: number;
   boost: boolean;
   dodge: boolean;
+  /** Held to swing on the sling. Pages have saved the button under this name. */
+  drift: boolean;
+  /** How hard the jets at the nose push back, 0 to 1. */
+  reverse: number;
+  /** Held to go back to the last ring. */
+  back: boolean;
 }
 
 /** How the hands are read: which engine, and which way the player is looking. */
@@ -65,6 +71,12 @@ export interface Hands {
   thrust: number;
   boost: boolean;
   dodge: boolean;
+  /** How hard the jets at the nose push back, 0 to 1. */
+  reverse: number;
+  /** Held to swing round an anchor. */
+  sling: boolean;
+  /** Held to go back to the last ring. The page drops it while it does not offer that. */
+  back: boolean;
   engine: Engine;
 }
 
@@ -78,6 +90,9 @@ export const noHands = (): Hands => ({
   thrust: 0,
   boost: false,
   dodge: false,
+  reverse: 0,
+  sling: false,
+  back: false,
   engine: 'rocket',
 });
 
@@ -88,6 +103,9 @@ export const nothingHeld = (): Held => ({
   thrust: 0,
   boost: false,
   dodge: false,
+  drift: false,
+  reverse: 0,
+  back: false,
 });
 
 const clampUnit = (v: number): number => Math.max(-1, Math.min(1, v));
@@ -120,6 +138,9 @@ export function aim(held: Readonly<Held>, pointing: Readonly<Pointing>, out: Han
   out.thrust = held.thrust;
   out.boost = held.boost;
   out.dodge = held.dodge;
+  out.sling = held.drift;
+  out.reverse = held.reverse;
+  out.back = held.back;
   out.engine = pointing.engine;
   return out;
 }
@@ -139,6 +160,9 @@ export function heldFromKeys(
   out.thrust = any(down, keys.thrust) ? 1 : 0;
   out.boost = any(down, keys.boost);
   out.dodge = any(down, keys.dodge);
+  out.drift = any(down, keys.drift);
+  out.reverse = any(down, keys.reverse) ? 1 : 0;
+  out.back = any(down, keys.back);
   return out;
 }
 

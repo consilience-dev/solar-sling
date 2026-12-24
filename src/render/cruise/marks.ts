@@ -42,6 +42,8 @@ export const Glyph = {
   Panel: 14,
   Glow: 15,
   Plate: 16,
+  Swirl: 17,
+  Bend: 18,
 } as const;
 
 export const RESOURCE_GLYPH: Record<ResourceKind, number> = {
@@ -54,7 +56,7 @@ export const RESOURCE_GLYPH: Record<ResourceKind, number> = {
 };
 
 const DIGITS = [63, 6, 91, 79, 102, 109, 125, 7, 127, 111];
-const LETTERS: Record<string, number> = { L: 56, Y: 110, '.': 128, ' ': 0 };
+const LETTERS: Record<string, number> = { L: 56, S: 109, Y: 110, '.': 128, ' ': 0 };
 const charBits = (c: string) => LETTERS[c] ?? DIGITS[c.charCodeAt(0) - 48] ?? 0;
 
 export interface HoopStyle {

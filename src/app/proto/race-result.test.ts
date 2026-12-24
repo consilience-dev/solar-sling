@@ -21,7 +21,7 @@ const ended = {
   report,
   flight: { entryW: 0, w: 1 },
   rivals: [rival('cadet', 52), rival('pilot', 42, true), rival('ace', 39)],
-  race: { isBest: true, before: { seconds: 44, missed: 0, arrived: true }, lines: [] },
+  race: { isBest: true, before: { seconds: 44, missed: 0, arrived: true }, lines: [], splits: [] },
   splits: [],
   canWatch: () => false,
 };
@@ -31,6 +31,15 @@ describe('the result of a flight', () => {
     expect(resultData(ended).medal).toEqual({ name: 'PILOT', tone: 'silver' });
     expect(resultData({ ...ended, report: { ...report, seconds: 38 } }).medal?.tone).toBe('gold');
     expect(resultData({ ...ended, report: { ...report, seconds: 60 } }).medal).toBeNull();
+  });
+
+  it('gives the par, and asks for a flight with few hits where hits end none', () => {
+    expect(resultData(ended)).toMatchObject({
+      isSafe: false,
+      par: { seconds: 46.875, hits: null },
+    });
+    const safe = { ...ended, report: { ...report, isSafe: true } };
+    expect(resultData(safe)).toMatchObject({ isSafe: true, par: { seconds: 46.875, hits: 1 } });
   });
 
   it('gives none for a ring missed, for practice, or for a flight that did not arrive', () => {
@@ -50,6 +59,30 @@ describe('the result of a flight', () => {
     expect(resultData({ ...ended, rivals: all }).against).toBe('pilot');
     const slow = { ...report, seconds: 60 };
     expect(resultData({ ...ended, rivals: all, report: slow }).against).toBe('cadet');
+  });
+
+  it('gives the charge, the crossing it buys and the marks on the way, against the ghost of the headline', () => {
+    expect(resultData(ended).system).toBeNull();
+    const gap = (name: string, seconds: number) => ({ name, seconds, color: '#fff', text: '' });
+    const splits = [
+      { name: 'Gate open', seconds: 30, gaps: [gap('ACE', 2), gap('PILOT', -1)] },
+      { name: 'Charge ×2', seconds: 33, gaps: [] },
+      { name: 'Through the gate', seconds: 41, gaps: [gap('PILOT', -1)] },
+    ];
+    const { system } = resultData({
+      ...ended,
+      race: { ...ended.race, splits },
+      report: { ...report, charge: 2 },
+    });
+    expect(system).toMatchObject({
+      charge: 2,
+      splits: [
+        { name: 'Gate open', seconds: 30, gap: -1 },
+        { name: 'Charge ×2', seconds: 33, gap: null },
+      ],
+    });
+    expect(system!.splits).toHaveLength(2);
+    expect(system!.crossing).toBeCloseTo(16.5, 0);
   });
 
   it('says how fast the stream was in both ways, and tells apart speeds near light', () => {

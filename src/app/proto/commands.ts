@@ -2,9 +2,9 @@ import { type Commands, canBindPad, type PadBindings } from '../controls/binding
 import type { Shake } from '../controls/input';
 
 /** What this page does besides flying. `go` starts a flight from a card and means nothing during
- * one, and `back` goes back among the buttons of the result. */
+ * one, `back` goes back among the buttons of the result, and `show` shows the move of a lesson, as `back` does there. */
 export type Command =
-  'go' | 'back' | 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute';
+  'go' | 'back' | 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute' | 'show';
 
 /** They stay where they are, so that there is always a way back. */
 export const COMMANDS: Readonly<Commands<Command>> = {
@@ -17,6 +17,7 @@ export const COMMANDS: Readonly<Commands<Command>> = {
     KeyP: 'frames',
     KeyT: 'tune',
     KeyM: 'mute',
+    KeyO: 'show',
   },
   pad: { 3: 'camera', 14: 'back', 15: 'next', 9: 'tune' },
   shared: { 0: 'go' },
@@ -39,5 +40,6 @@ export const canBeAgain = (button: number, bound: Readonly<PadBindings>): boolea
 export const SHAKES: Readonly<Record<string, Shake>> = {
   hit: { milliseconds: 200, strong: 1, weak: 0.6 },
   boost: { milliseconds: 130, strong: 0, weak: 0.5 },
+  break: { milliseconds: 110, strong: 0.5, weak: 0.4 },
   gate: { milliseconds: 90, strong: 0, weak: 0.35 },
 };

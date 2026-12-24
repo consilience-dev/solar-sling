@@ -17,6 +17,15 @@ describe('settings', () => {
     });
   });
 
+  it('show the safe way until the first arrival, and then as it was chosen', () => {
+    expect(DEFAULTS.guide).toBe('first');
+    expect(['on', 'off', 'perhaps'].map((guide) => cleanSettings({ guide }).guide)).toEqual([
+      'on',
+      'off',
+      'first',
+    ]);
+  });
+
   it('keep what was saved when it is of the right kind, and clamp the sliders', () => {
     const s = cleanSettings({
       thrust: 9999,
@@ -61,6 +70,29 @@ describe('settings', () => {
     expect(torque).toEqual(['12.464', '9.108', '38.350']);
     expect(damping).toEqual(['2.876', '1.917', '4.794']);
     expect(tuning.rollDampingHeld).toBe(1);
+  });
+
+  it('fly the one ship there is, whatever ship or keel an earlier page has saved', () => {
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings(DEFAULTS, tuning);
+    expect(tuning).toMatchObject({ keelBite: 0, slingPull: 1000 });
+    for (const saved of [{ ship: 'both' }, { ship: 'free' }, { keel: true, keelBite: 200 }])
+      expect(cleanSettings({ revision: 5, ...saved })).toEqual(DEFAULTS);
+    applySettings({ ...DEFAULTS, slingPull: 600 }, tuning);
+    expect(tuning.slingPull).toBe(600);
+  });
+
+  it('take a new default where an earlier one was never moved', () => {
+    expect(cleanSettings({ revision: 3, dodgeKick: 70 }).dodgeKick).toBe(90);
+    expect(cleanSettings({ revision: 4, dodgeKick: 70 }).dodgeKick).toBe(70);
+    expect(cleanSettings({ revision: 4, stiffness: 0.45 }).stiffness).toBe(0.65);
+    expect(cleanSettings({ revision: 4, stiffness: 1, noseSeconds: 0.7 })).toEqual({
+      ...DEFAULTS,
+      stiffness: 1,
+    });
+    expect(cleanSettings({ revision: 2, dodgeDistance: 2000 }).dodgeDistance).toBe(1000);
+    expect(cleanSettings({ revision: 2, dodgeDistance: 3000 }).dodgeDistance).toBe(3000);
+    expect(cleanSettings({ revision: 3, dodgeDistance: 2000 }).dodgeDistance).toBe(2000);
   });
 
   it('turn as in Rocket League on a controller and stop quickly on keys, unless one is chosen', () => {

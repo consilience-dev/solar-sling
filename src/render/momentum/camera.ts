@@ -17,14 +17,14 @@ export interface CameraValues {
   height: number;
   /** Degrees. Below 0 the camera looks down. */
   angle: number;
-  /** 1 is a camera bolted to the ship. Less sits farther back at speed. */
+  /** 1 is a camera bolted to the ship. Less sits farther back at speed, and comes round to the nose later. */
   stiffness: number;
   /** How fast the right stick swings the view. */
   swivelSpeed: number;
   /** How fast the view turns to another ring or to the other camera. */
   transitionSpeed: number;
-  /** The free camera comes round to the nose over about this long, s. */
-  noseSeconds: number;
+  /** The free camera comes round to the nose of a ship that swings on its sling over about this long, s. */
+  swingSeconds: number;
 }
 
 /** A common set among competitive players. */
@@ -33,10 +33,10 @@ export const CAMERA_VALUES: Readonly<CameraValues> = {
   distance: 270,
   height: 100,
   angle: -4,
-  stiffness: 0.45,
+  stiffness: 0.65,
   swivelSpeed: 2.5,
   transitionSpeed: 1,
-  noseSeconds: 0.7,
+  swingSeconds: 0.25,
 };
 /** Lowest, highest and step, for sliders. */
 export const CAMERA_RANGES: Readonly<
@@ -49,7 +49,7 @@ export const CAMERA_RANGES: Readonly<
   stiffness: [0, 1, 0.05],
   swivelSpeed: [1, 10, 0.1],
   transitionSpeed: [1, 2, 0.1],
-  noseSeconds: [0.1, 1.5, 0.1],
+  swingSeconds: [0.1, 0.7, 0.05],
 };
 
 const TUNING = {
@@ -70,9 +70,12 @@ const TUNING = {
   },
   /**
    * Along the nose the view may turn faster, rad/s: 150 degrees. It comes well after the hand, so that the ship is
-   * seen to turn against a calm sky first. A view close behind the hand is one that a pilot starts to chase.
+   * seen to turn against a calm sky first. A view close behind the hand is one that a pilot starts to chase. It comes
+   * round over about so many seconds at stiffness 0 and at 1.
    */
-  nose: { swing: (150 * Math.PI) / 180 },
+  nose: { swing: (150 * Math.PI) / 180, seconds: { loose: 0.7, stiff: 0.15 } },
+  /** On the sling the ship itself goes round at up to 165 degrees a second, and the view must keep up: rad/s, and s after. */
+  sling: { swing: (260 * Math.PI) / 180, after: 0.5 },
   /** Nearer to the ring than the first distance the camera looks along the course, beyond the second at the ring, cu. */
   through: [100, 300],
   /** The view turns no faster than this, rad/s, and starts and stops this softly, rad/s². */
@@ -105,6 +108,12 @@ const TUNING = {
   },
   shake: { size: 0.4, decay: 4, frequency: 29 },
   kick: { decay: 5 },
+};
+
+/** The free camera comes round to the nose over about this long, s. */
+export const followSeconds = ({ stiffness }: Readonly<Pick<CameraValues, 'stiffness'>>): number => {
+  const { loose, stiff } = TUNING.nose.seconds;
+  return loose + (stiff - loose) * stiffness;
 };
 
 const approach = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
@@ -145,6 +154,10 @@ export class FlightCamera {
   freeLooks: FreeLooks = 'nose';
   /** A world that may become down, as the ship sees it now. It only counts where the up follows the galaxy. */
   floor: Floor | null = null;
+  /** The line of the sling is out, and the nose goes round with the ship. */
+  isSwinging = false;
+  /** Seconds since it was. */
+  private sinceSwing = Number.POSITIVE_INFINITY;
   private readonly gravity = new GravityUp();
   /** The up is the world's, or on its way back from it. */
   private isGrounded = false;
@@ -198,6 +211,7 @@ export class FlightCamera {
   }
   reset(): void {
     this.started = false;
+    this.sinceSwing = Number.POSITIVE_INFINITY;
     this.isGrounded = false;
     this.gravity.reset();
     this.turned = 1;
@@ -277,16 +291,20 @@ export class FlightCamera {
   /** Turns the sight toward the ring, or along the nose or the course of the ship, and carries the up along. */
   private aim(pose: FlightPose, target: Vector3, dt: number): void {
     const { sight, top, goal, from, course, way, turn } = this;
-    const { free, nose, soft, through } = TUNING;
+    const { free, nose, sling, soft, through } = TUNING;
+    this.sinceSwing = this.isSwinging ? 0 : this.sinceSwing + dt;
+    const isRound = this.sinceSwing < sling.after;
     // The gravity drive has no nose to look along.
     const onNose = this.view === 'free' && this.freeLooks === 'nose' && !pose.gravity;
-    const swing = onNose ? nose.swing : TUNING.swing;
+    const swing = onNose ? (isRound ? sling : nose).swing : TUNING.swing;
     // A slow ship is about to turn round, so the view turns with its nose.
     const speed = pose.velocity.length();
     const share = Math.min(1, Math.max(0, (speed - free.nose) / (free.course - free.nose)));
     way.copy(pose.nose);
     if (share > 0 && !onNose) toward(way, goal.copy(pose.velocity).normalize(), share, top);
-    const seconds = onNose ? this.values.noseSeconds : free.seconds;
+    const follow = followSeconds(this.values);
+    const onSling = Math.min(follow, this.values.swingSeconds);
+    const seconds = onNose ? (isRound ? onSling : follow) : free.seconds;
     toward(course, way, this.started ? approach(1 / seconds, dt) : 1, top);
     goal.copy(course);
     if (this.view === 'ring') {

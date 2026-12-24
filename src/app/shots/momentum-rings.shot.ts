@@ -73,7 +73,7 @@ const round = (from: number[], to: number[], lock: number) => ({
   },
 });
 /** The landmark of a ring map, whichever kind it is given. */
-const landmark = (kind: 'moon' | 'station' | 'wreck', far: number) => ({
+const landmark = (kind: 'moon' | 'station' | 'wreck', far: number, behind = false) => ({
   ...{
     leg: { ...map, landmark: { ...map.landmark, kind } },
     seconds: 1.2,
@@ -83,6 +83,9 @@ const landmark = (kind: 'moon' | 'station' | 'wreck', far: number) => ({
     const { x, y, z, radius } = map.landmark;
     Object.assign(s, { x: x + radius * 0.5, y: y + radius * 0.3, z: z - radius * far });
     Object.assign(s, { vx: 0, vy: 0, vz: 160, nose: [0, 0, 1], up: [0, 1, 0], right: [1, 0, 0] });
+    // Beyond it, looking back at the side that no light falls on.
+    if (behind)
+      Object.assign(s, { z: z + radius * far, vz: -160, nose: [0, 0, -1], right: [-1, 0, 0] });
   },
 });
 /** On the flank between two rings, counted from the start: this share of the way, so far below the straight way. */
@@ -138,6 +141,11 @@ const besideRow = (lit: number) => ({
     s.wispTaken.fill(0);
   },
 });
+/** Along the nose in a straight line on the way to a ring: both marks have to point at the same place. */
+const along = (speed: number, camera: 'ring' | 'free' = 'ring') => ({
+  ...at(speed),
+  camera,
+});
 const pilot = () => momentum.carefulPilot();
 
 export default [
@@ -149,7 +157,16 @@ export default [
     ...near(2, 420),
     ahead: { wisps: [], orbs: map.orbs.map((_, i) => i), gates: [2] },
   }),
+  flight('sight-160', along(160)),
+  flight('sight-300-free', along(300, 'free')),
+  flight('sight-600', along(600)),
+  // What the flight says of the way to the next ring, far from it and close to it.
+  ...(['line', 'steer', 'fast'] as const).flatMap((approach) => [
+    flight(`approach-${approach}`, { ...near(2, 330), approach }),
+    flight(`approach-${approach}-far`, { ...near(2, 750), approach }),
+  ]),
   flight('landmark-moon', landmark('moon', 3)),
+  flight('landmark-moon-night', landmark('moon', 3, true)),
   flight('landmark-station', landmark('station', 3)),
   flight('landmark-wreck', landmark('wreck', 3)),
   flight('landmark-planet', heavy({ kind: 'planet', look: 'giant' }, 1500, 1.06, 0.3)),
@@ -172,6 +189,13 @@ export default [
   flight('corner-lane', round([-190, 0, 60], [0, 0, 265], 2)),
   flight('corner-far', round([330, 0, 60], [230, 40, -250], 3)),
   flight('corner-above', { ...round([-500, 420, -500], [0, -60, 0], 2), camera: 'free' }),
+  // The same place in a thin mist and in a thick one, where the engine no longer makes the ship faster.
+  ...([0.33, 0.8] as const).map((drag) =>
+    flight(`mist-${Math.round(100 * drag)}`, {
+      ...{ seconds: 3, hands: () => ({ thrust: true }) },
+      leg: { ...misty, gates: misty.gates.slice(3), rocks: [], mist: [{ ...momentum.MIST, drag }] },
+    }),
+  ),
   flight('mist', { seconds: 2, leg: misty, pilot: momentum.carefulPilot() }),
   flight('mist-edge', { seconds: 0.8, leg: patch }),
   flight('mist-from-outside', { seconds: 3.6, leg: patch, look: [0, -1] }),

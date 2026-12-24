@@ -2,13 +2,16 @@ import type { FlightReport } from './results';
 
 /** A flight for the tests. */
 export const report: FlightReport = {
-  seed: 3,
+  course: 'Course 3',
+  charge: null,
   outcome: 'arrived',
   seconds: 34.26,
   par: 46.875,
   hits: 1,
+  returns: 0,
   hull: 3,
   hullOf: 4,
+  isSafe: false,
   gates: 2,
   gatesOf: 3,
   goneBackFor: 1,
@@ -19,6 +22,8 @@ export const report: FlightReport = {
   dodges: 3,
   stalls: 1,
   driftRemoved: 212.4,
+  sling: { pull: 1000, reach: 120, slings: 4, fuel: 9.26 },
+  rocksBroken: 2,
   flipResets: 1,
   gateResets: 0,
   distanceResets: 2,
