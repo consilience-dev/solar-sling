@@ -9,7 +9,7 @@ type Vec = [x: number, y: number, z: number];
  */
 const TUNING = {
   /** Where the ship enters. The course is moved so that this is its origin, as in every course. */
-  start: [-720, -260, -2100] as Vec,
+  start: [-720, -260, -1700] as Vec,
   /** A white dwarf at its true size and weight: the Earth's size and the Sun's mass. */
   star: {
     radius: 240,
@@ -26,8 +26,8 @@ const TUNING = {
    */
   river: {
     line: [
-      [-720, -260, -2300],
-      [-720, -260, -1300],
+      [-720, -260, -1900],
+      [-720, -260, -1200],
       [-690, -250, -700],
       [-640, -233, -200],
     ] as Vec[],
@@ -42,8 +42,8 @@ const TUNING = {
     half: 60,
     /** Round at the speed of an orbit, and slowly inward as far as the shelf, where the pull is half an engine. */
     rounds: [
-      { at: 300, round: 168, inward: -20 },
-      { at: 376, round: 150, inward: 0 },
+      { at: 300, round: 300, inward: -20 },
+      { at: 376, round: 260, inward: 0 },
       { at: 420, round: 142, inward: 25 },
       { at: 600, round: 119, inward: 25 },
       { at: 860, round: 99, inward: 25 },
@@ -51,9 +51,38 @@ const TUNING = {
     /** Thinner than the river: against thicker gas no engine gets out of it on the side where it comes back. */
     gas: { drag: 0.7, pull: 220, fuel: 2, edge: 30 },
   },
+  /**
+   * A stream that the star throws off over its top. It is narrow and fast, and falls toward the gate: whoever comes over
+   * the star and meets it leaves at speed.
+   */
+  arch: {
+    line: [
+      [-230, 350, -200],
+      [0, 480, 190],
+      [450, 680, 580],
+      [1200, 780, 960],
+      [2000, 850, 1460],
+    ] as Vec[],
+    flow: [600, 720, 760, 760, 760],
+    radius: 120,
+    gas: { drag: 1.4, pull: 320, fuel: 2, edge: 50 },
+  },
+  /** The same for the long way round: it leaves the star on the far side, over the safe road. */
+  tail: {
+    line: [
+      [-330, 90, 180],
+      [-120, 160, 420],
+      [300, 330, 700],
+      [1000, 560, 1050],
+      [2000, 830, 1500],
+    ] as Vec[],
+    flow: [600, 720, 760, 760, 760],
+    radius: 150,
+    gas: { drag: 1.4, pull: 320, fuel: 2, edge: 50 },
+  },
   /** The safe road, last part: off the far side of the whirlpool to the gate. */
   plume: {
-    from: [460, 167, 500] as Vec,
+    from: [260, 97, 540] as Vec,
     flow: [100, 130],
     radius: 230,
     gas: { drag: 1.2, pull: 200, fuel: 2, edge: 90 },
@@ -67,7 +96,7 @@ const TUNING = {
    * It faces the next star. Round the far side of the star the pull helps with the turn and the light is strong. In front
    * of the star the way is shorter, against the pull.
    */
-  gate: { at: [2050, 800, 500] as Vec, along: [0.92, 0.36, 0.1] as Vec, radius: 160 },
+  gate: { at: [2350, 930, 1720] as Vec, along: [0.76, 0.3, 0.57] as Vec, radius: 160 },
   /**
    * The big rocks to find the way by. They stand still, off the gas, each where the way bends or a short cut would be,
    * and what lies behind one gets no light.
@@ -79,9 +108,9 @@ const TUNING = {
     { kind: 'rubble', at: [40, -760, -1450], radius: 180, along: [1, 0, 0] },
     { kind: 'long', at: [-1400, 260, -900], radius: 260, along: [0.2, 0.95, 0.25] },
     // Beyond the star, where a wide turn goes.
-    { kind: 'rubble', at: [250, -450, 1350], radius: 300, along: [1, 0, 0] },
+    { kind: 'rubble', at: [-350, -650, 1350], radius: 300, along: [1, 0, 0] },
     // Beside the gate.
-    { kind: 'long', at: [1850, 1330, -500], radius: 180, along: [0.8, 0.3, -0.5] },
+    { kind: 'long', at: [2600, 420, 950], radius: 180, along: [0.5, 0.3, -0.8] },
   ] as { kind: GiantKind; at: Vec; radius: number; along: Vec }[],
   /** The careful pilot's 35 s and a quarter more, s. */
   par: 44,
@@ -94,13 +123,14 @@ const TUNING = {
     [-560, -204, -260],
     [-450, -164, 0],
     [-350, -127, 260],
-    [-150, -55, 420],
-    [90, 33, 460],
-    [330, 130, 480],
-    [640, 270, 490],
-    [1000, 410, 495],
-    [1400, 560, 500],
-    [1750, 690, 500],
+    [-170, -62, 430],
+    [90, 33, 480],
+    [340, 130, 600],
+    [650, 255, 760],
+    [980, 385, 940],
+    [1340, 530, 1140],
+    [1700, 670, 1350],
+    [2030, 802, 1540],
   ] as Vec[],
   /**
    * How the game's own four fly it: three on the way behind the star, each with a surer hand than the one before, and
@@ -159,7 +189,7 @@ const still = { vx: 0, vy: 0, vz: 0 };
  * slow or close. It is a fixed place, so it takes no seed.
  */
 export function makeLighthouse(): LighthouseMap {
-  const { start, star, light, river, whirlpool, plume, harbour, gate, giants, room } = TUNING;
+  const { start, star, light, river, whirlpool, arch, tail, plume, harbour, gate, giants, room } = TUNING;
   const middle = place([0, 0, 0]);
   const normal = unit(gate.along);
   const end = place(gate.at);
@@ -185,7 +215,7 @@ export function makeLighthouse(): LighthouseMap {
   };
   return {
     id: 'lighthouse',
-    version: 1,
+    version: 2,
     seed: 0,
     length: middle.z,
     lineLength: length(start) + length(gate.at),
@@ -216,6 +246,11 @@ export function makeLighthouse(): LighthouseMap {
           rounds: disc.rounds.map((r) => ({ ...r })),
         },
       },
+      ...[arch, tail].map((stream) => ({
+        ...stream.gas,
+        tube: { line: stream.line.map(place), radius: stream.radius },
+        flow: [...stream.flow],
+      })),
       {
         ...plume.gas,
         tube: { line: [place(plume.from), beyond(-plume.radius)], radius: plume.radius },
