@@ -63,6 +63,27 @@ describe('the first three courses', () => {
     expect(JSON.parse(JSON.stringify(makeLadderMap(3)))).toEqual(makeLadderMap(3));
   });
 
+  it('have no rock on the third where a pilot who never lifts swings wide', {
+    timeout: SLOW,
+  }, () => {
+    const leg = makeLadderMap(3, { hasKeel: true });
+    const before = makeRingMap(2, { hasHairpin: false }).rocks;
+    const moved = leg.rocks.filter((rock, i) => rock.x !== before[i]!.x);
+    expect(moved).toHaveLength(1);
+    const [rock] = moved;
+    const gap = (p: { x: number; y: number; z: number }, radius: number) =>
+      Math.hypot(p.x - rock!.x, p.y - rock!.y, p.z - rock!.z) - radius - rock!.radius;
+    for (const other of leg.rocks) {
+      if (other !== rock && !other.swing) expect(gap(other, other.radius)).toBeGreaterThan(0);
+    }
+    for (const ring of [...leg.gates, leg.destination]) {
+      expect(gap(ring, ring.radius)).toBeGreaterThan(0);
+    }
+    for (const p of [...leg.wisps, ...leg.orbs]) expect(gap(p, 0)).toBeGreaterThan(0);
+    // With the rock in the way there was a hit on every flight.
+    expect(fly(leg, () => firstTimer(), true).hits).toBeLessThan(0.3);
+  });
+
   it('have thinner mist from one to the next, for a ship with a keel', () => {
     const [a, b, c] = ([1, 2, 3] as const).map(
       (rung) => makeLadderMap(rung, { hasKeel: true }).mist![0]!.drag,

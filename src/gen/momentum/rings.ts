@@ -77,6 +77,11 @@ const TUNING = {
     },
   ],
   /**
+   * On the third course a pilot who never lets go of the engine swings wide between rings 5 and 6, and met the same
+   * standing rock there on every flight. For a ship with a keel, standing rocks keep this far off that place.
+   */
+  wide: { x: 184, y: 524, z: 441, room: 45 },
+  /**
    * Rings in the open on a map with mist, each in the middle of a clear hole in it. They stand beside the line and
    * face along it, so far off that the hole does not touch the line: leaving the mist is a choice.
    */
@@ -212,7 +217,16 @@ export function makeLadderMap(
   const gas = hasKeel ? keel : free;
   if (!gas) return makeFirstMap(seed, density, { hasKeel });
   const map = makeRingMap(seed, { density, isGentle, hasHairpin: false, hasKeel });
-  return { ...map, par: gas.par, mist: [{ ...momentum.MIST, drag: gas.drag }] };
+  const rocks = hasKeel && rung === 3 ? map.rocks.map(offTheWide) : map.rocks;
+  return { ...map, rocks, par: gas.par, mist: [{ ...momentum.MIST, drag: gas.drag }] };
+}
+
+/** Moves a standing rock straight away from the place that has to stay free, just far enough. */
+function offTheWide(rock: FlightRock): FlightRock {
+  const { room, ...place } = TUNING.wide;
+  const short = room + rock.radius - distance(rock, place);
+  if (rock.swing || short <= 0) return rock;
+  return { ...rock, ...add(rock, scale(unit(minus(rock, place)), short)) };
 }
 
 class Builder {
