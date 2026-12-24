@@ -175,10 +175,14 @@ const TUNING = {
       out: 504,
       delay: 0.1,
     },
+    // Again the same turn: a wide way in, and later with its hands.
     pilot: {
-      by: [{ to: [-526, 147, -299] as Vec, speed: 256, sling: false }],
-      out: 325,
-      delay: 0.1,
+      by: [
+        { to: [-476, -103, -411] as Vec, speed: 455, sling: false },
+        { to: [-105, 120, 523] as Vec, speed: 461, sling: true },
+      ],
+      out: 425,
+      delay: 0.2,
     },
     cadet: { speed: 300, delay: 0.25, room: 150 },
   },

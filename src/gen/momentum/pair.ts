@@ -64,6 +64,20 @@ const TUNING = {
     radius: 200,
     gas: { drag: 2.7, pull: 211, fuel: 2, edge: 60 },
   },
+  /**
+   * The buoys, from the river to the gate. They keep to the gas but not to its middle: who follows them at a steady 200 cu/s
+   * brakes for less than a tenth of the way, most of it in the mouth, which is faster than that.
+   */
+  guide: [
+    [-506, 730, -2993],
+    [-511, 757, -1929],
+    [-483, 893, -1130],
+    [-482, 1013, -30],
+    [-494, 1051, 398],
+    [-438, 1043, 696],
+    [-192, 1014, 847],
+    [105, 807, 717],
+  ] as Vec[],
   /** What the large star loses falls on the small one, and bends aside on its way because the two go round. As `turn` 90. */
   bridge: {
     line: [
@@ -253,14 +267,13 @@ export function makePair(): PairMap {
     flow: [...flow],
   });
   const middle = place([aim[0], aim[1], 0]);
-  const road = [...river.line, ...loop.line.slice(1), gate.at];
   // The round end of the gas reaches just up to the gate.
   const before = gate.at.map((v, i) => v - unit(gate.along)[i]! * loop.radius) as Vec;
   const last = [...loop.line, before];
   const ahead = (far: number) => gate.at.map((v, i) => v - unit(gate.along)[i]! * far) as Vec;
   return {
     id: 'pair',
-    version: 7,
+    version: 8,
     seed: 0,
     length: at.z,
     par: TUNING.par,
@@ -301,7 +314,7 @@ export function makePair(): PairMap {
     orbs: [],
     pulls,
     lamps,
-    guide: roadOf(road.map(place)),
+    guide: roadOf([...TUNING.guide, gate.at].map(place)),
     mist: [
       tube(
         river.line,

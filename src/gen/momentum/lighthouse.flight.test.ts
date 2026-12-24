@@ -250,12 +250,17 @@ describe('the Lighthouse', () => {
     });
   });
 
-  it('is shown by its two best as one turn round the back, on the engine and never against the way', () => {
-    const { ace, legend } = lighthouseLines();
-    const nearest = [ace, legend].map((line) => {
+  it('is shown by its three best as one turn round the back, on the engine and never against the way', () => {
+    const { pilot: third, ace, legend } = lighthouseLines();
+    const crew: [momentum.Line, floor: number][] = [
+      [third, 280],
+      [ace, 330],
+      [legend, 330],
+    ];
+    const nearest = crew.map(([line, floor]) => {
       const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
       const pilot = linePilot(line);
-      let [braked, near, slowest] = [0, Infinity, Infinity];
+      let [braked, near, slowest, behind] = [0, Infinity, Infinity, 0];
       while (s.outcome === null && s.seconds < 20) {
         const input = pilot(s);
         const way: Vec = [s.vx, s.vy, s.vz];
@@ -264,15 +269,20 @@ describe('the Lighthouse', () => {
         if (input.thrust && dot(s.nose, unit(way)) < -0.17) braked += DT;
         if (off < 600) slowest = Math.min(slowest, size(way));
         near = Math.min(near, off);
+        if (behind === 0 && s.x > star.x && s.z - star.z > Math.abs(s.y - star.y))
+          behind = s.z - star.z;
         momentum.stepFlight(s, input, DT);
       }
       expect(s.slings).toBe(1);
       expect(braked).toBeLessThan(0.1);
-      expect(slowest).toBeGreaterThan(300);
+      expect(slowest).toBeGreaterThan(floor);
+      // Round the back, and no higher over it than behind it.
+      expect(behind).toBeGreaterThan(star.radius);
       return near;
     });
     // They differ by how close they dare to pass.
     expect(nearest[1]).toBeLessThan(0.5 * nearest[0]!);
+    expect(nearest[2]).toBeLessThan(0.5 * nearest[1]!);
   });
 
   it('gives the quick way no more light than the gate asks for, and more to who takes the time', {
