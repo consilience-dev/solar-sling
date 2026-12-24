@@ -32,6 +32,7 @@ import { BellyField, StallDish } from './field';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
 import { type GhostShip, GhostShips } from './ghosts';
+import { Giants } from './giants';
 import { Haze } from './haze';
 import { FlightHud, type Landing } from './hud';
 import { Hulls } from './hulls';
@@ -39,7 +40,7 @@ import { hasKeel, Keel, keelOut } from './keel';
 import { Labels, signFont } from './labels';
 import { LandmarkStar, landmarkOf } from './landmark';
 import { LandmarkBody } from './landmark-body';
-import { LandmarkWorld } from './landmark-world';
+import { LandmarkWorld, type WorldLandmark } from './landmark-world';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
@@ -47,6 +48,7 @@ import { firstRing, isFree, ringAt } from './rings';
 import { Shards } from './shards';
 import { DodgeShell } from './shell';
 import { TumblingShip } from './ship';
+import { Shutter } from './shutter';
 import { Sling } from './sling';
 import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
@@ -169,7 +171,7 @@ export function createFlightView(host: ViewHost): FlightView {
     const landmark = landmarkOf(leg);
     const star = landmark?.kind === 'star' ? new LandmarkStar(ctx, landmark, leg) : null;
     const isWorld = landmark?.kind === 'planet' || landmark?.kind === 'hole';
-    const world = isWorld ? new LandmarkWorld(ctx, landmark, leg.seed) : null;
+    const world = isWorld ? new LandmarkWorld(ctx, landmark as WorldLandmark, leg.seed) : null;
     const body = landmark && !star && !world ? new LandmarkBody(ctx, landmark, leg.seed) : null;
     const made = {
       leg,
@@ -186,6 +188,8 @@ export function createFlightView(host: ViewHost): FlightView {
       body,
       world,
       hulls: new Hulls(ctx, leg),
+      shutter: new Shutter(ctx, leg),
+      giants: new Giants(ctx, leg, star?.object.position),
       field: new BellyField(ctx),
       dish: new StallDish(ctx),
       keel: new Keel(ctx),
@@ -209,6 +213,8 @@ export function createFlightView(host: ViewHost): FlightView {
       made.gas.object,
       made.ringDust.object,
       made.hulls.object,
+      made.giants.object,
+      made.shutter.object,
       made.field.object,
       made.dish.object,
       made.keel.object,
@@ -238,6 +244,8 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.gas.dispose();
     parts.ringDust.dispose();
     parts.hulls.dispose();
+    parts.giants.dispose();
+    parts.shutter.dispose();
     parts.field.dispose();
     parts.dish.dispose();
     parts.keel.dispose();
@@ -372,6 +380,8 @@ export function createFlightView(host: ViewHost): FlightView {
       motes.setRing(rings.lamps[0]?.middle);
       mist.update(pose.position);
       gas.update(pose.position, dt);
+      parts.giants.update(dt);
+      parts.shutter.update(leg, curr, dt);
       parts.ringDust.update(pose.velocity, camera.fov);
       star?.update(camera, time, dt);
       parts.body?.update(camera, time, dt);
@@ -413,6 +423,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts?.sling.clear();
       parts?.shards.clear();
       parts?.shell.settle();
+      parts?.shutter.settle();
       parts?.ship.settle();
       lock = skyW = landing = null;
     },

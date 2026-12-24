@@ -185,6 +185,13 @@ export default [
   flight('corner-lane', round([-190, 0, 60], [0, 0, 265], 2)),
   flight('corner-far', round([330, 0, 60], [230, 40, -250], 3)),
   flight('corner-above', { ...round([-500, 420, -500], [0, -60, 0], 2), camera: 'free' }),
+  // The same place in a thin mist and in a thick one, where the engine no longer makes the ship faster.
+  ...([0.33, 0.8] as const).map((drag) =>
+    flight(`mist-${Math.round(100 * drag)}`, {
+      ...{ seconds: 3, hands: () => ({ thrust: true }) },
+      leg: { ...misty, gates: misty.gates.slice(3), rocks: [], mist: [{ ...momentum.MIST, drag }] },
+    }),
+  ),
   flight('mist', { seconds: 2, leg: misty, pilot: momentum.carefulPilot() }),
   flight('mist-edge', { seconds: 0.8, leg: patch }),
   flight('mist-from-outside', { seconds: 3.6, leg: patch, look: [0, -1] }),

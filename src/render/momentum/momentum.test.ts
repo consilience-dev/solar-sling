@@ -1538,6 +1538,37 @@ describe('the sling', () => {
     expect(seen()).toEqual([0, thin]);
   });
 
+  it('writes the speed in the blue of the mist while that holds it against the engine', () => {
+    const color = (thrusting: boolean, grows: number, mist = [momentum.MIST]) => {
+      const seen: string[] = [];
+      const marks = new Proxy(
+        {},
+        {
+          get: (_, key) => (text: string, _x: number, _y: number, _px: number, c: Color) => {
+            if (key === 'screenText' && text === '150') seen.push(c.getHexString());
+          },
+        },
+      ) as Marks;
+      const quiet = new Proxy({}, { get: () => () => {} });
+      const course = { ...leg, mist };
+      const s = Object.assign(momentum.createFlight(course, 0.8), { thrusting });
+      const hud = new FlightHud(marks, quiet as Marks, quiet as Labels);
+      for (let i = 60; i >= 0; i--) {
+        s.vz = 150 - (grows * i) / 60;
+        hud.handle([], s, 1 / 60);
+      }
+      const now = interpolateFlight(s, s, 1, createFlightPose());
+      hud.draw(course, s, now, camera(), 0, 0, new AheadRims());
+      expect(seen).toHaveLength(1);
+      return seen[0];
+    };
+    const blue = color(true, 0);
+    const white = color(false, 0);
+    expect(blue).not.toBe(white);
+    expect(color(true, 60)).toBe(white);
+    expect(color(true, 0, [])).toBe(white);
+  });
+
   it('writes the speed in amber while the line pays out', () => {
     const colors = (isPaying: boolean) => {
       const seen: string[] = [];
@@ -1955,20 +1986,15 @@ describe('the arc of the landing', () => {
     expect(shares[2]).toBe(1);
   });
 
-  it('points an arrow down on the side of the wing that has to go down', () => {
+  it('bends an arrow round the side of the wing that has to go down', () => {
     const arrow = (up: momentum.Dir, kind: Landing['kind'] = 'aside') => {
       const { seen } = drawn(to(kind), up);
       const grey = LANDING.aside.getHexString();
-      return seen.find((g) => g.id === Glyph.Arrow && g.color === grey);
+      return seen.find((g) => g.id === Glyph.Bend && g.color === grey);
     };
     // The roof leans to the left, so the right wing is up and has to go down.
-    const right = arrow([-1, 0, 0])!;
-    expect(right.x).toBeGreaterThan(50);
-    // An arrow that points up, turned counterclockwise.
-    expect(Math.cos(right.turn)).toBeLessThan(-0.5);
-    const left = arrow([1, 0, 0])!;
-    expect(left.x).toBeCloseTo(-right.x, 6);
-    expect(left.turn).toBeCloseTo(-right.turn, 6);
+    expect(arrow([-1, 0, 0])!.param).toBe(1);
+    expect(arrow([1, 0, 0])!.param).toBe(-1);
     expect(arrow([1, 0, 0], 'glide')).toBeUndefined();
   });
 
