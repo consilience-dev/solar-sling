@@ -87,6 +87,12 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
       d.prompt(['Too fast for this ring. ', { key: 'Space' }, ' to stall']);
     },
   ),
+  'race-charge': fly({ charge: { level: 0.62, light: 0.08 }, hullOf: 0 }, (d) =>
+    d.prompt(['Fly close to the star to charge. Then the gate opens']),
+  ),
+  'race-charged': fly({ charge: { level: 1, light: 0 }, hullOf: 0 }, (d) =>
+    d.notice({ kind: 'note', text: 'The gate is open' }),
+  ),
   'race-free': fly({ rings: null, seconds: null }, (d) =>
     d.notice({ kind: 'camera', name: 'Free camera' }),
   ),
