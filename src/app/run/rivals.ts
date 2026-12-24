@@ -32,7 +32,7 @@ export function flyCrew(plan: starRun.RunPlan, tuning: momentum.FlightTuning): C
     for (const section of plan.sections) {
       const result =
         section.type === 'system'
-          ? flySystem(section, rung, tuning, results.length > 0)
+          ? flySystem(section, rung, tuning, results.length > 0 || plan.opening !== undefined)
           : cross(section, results.at(-1)!.charge);
       if (!result) return [];
       results.push(result);

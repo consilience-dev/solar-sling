@@ -1,7 +1,7 @@
 import '@/ui/fonts';
 import '../crossing/crossing.css';
 import './run.css';
-import { fetchedMap } from '@/pieces';
+import { fetchedMap, mapOf } from '@/pieces';
 import { defaultQuality } from '@/render/core/quality';
 import { openRun, type RunStage } from '@/render/run';
 import { crossing, momentum, starRun } from '@/sim';
@@ -55,7 +55,10 @@ async function start(): Promise<void> {
   host.append(canvas);
   const systems = RACE.sections.filter((s) => s.type === 'system');
   const [{ game, view }] = await Promise.all([
-    openRun(canvas, defaultQuality('high'), systems.length),
+    openRun(canvas, defaultQuality('high'), {
+      stages: systems.length,
+      hasOpening: RACE.opening !== undefined,
+    }),
     fetchSystems(RACE),
   ]);
   const settings = loadSettings();
@@ -160,6 +163,11 @@ async function start(): Promise<void> {
     'section',
     'card',
     el('h1', '', 'Two stars'),
+    el(
+      'p',
+      '',
+      'The race begins as you brake. Pick your side of the star, or leave it to the computer.',
+    ),
     el('p', '', 'Fly close to the star to charge the drive. The gate opens when it holds enough.'),
     el('p', '', 'More charge makes the crossing after the gate shorter. Is it worth the time?'),
     go,
@@ -219,7 +227,8 @@ async function start(): Promise<void> {
       return;
     }
     if (run.system || !run.crossing || (section === 'crossing' && since >= 0)) return;
-    if (section === 'system') {
+    const isOpening = starRun.isOpening(run);
+    if (section === 'system' && !isOpening) {
       // The flight's camera first goes with the ship as far as the gate, which it passed within this frame.
       const toGate = Math.max(0, dt - session.shown);
       view.crossing.look(...controls.look());
@@ -228,35 +237,40 @@ async function start(): Promise<void> {
       session.events.length = 0;
       view.leave(flight);
     } else {
-      view.show('crossing', (run.results.length - 1) / 2);
+      view.show('crossing', isOpening ? -1 : (run.results.length - 1) / 2);
       view.crossing.jump();
     }
     section = 'crossing';
     since = 0;
+    // Behind the start card stands the first picture of the opening, and its readouts wait.
+    if (!isFlying) return;
     joins.start();
-    leaving = TUNING.readoutsGo;
-    overlay.classList.add('is-leaving');
+    if (isOpening) race.show(false);
+    else {
+      leaving = TUNING.readoutsGo;
+      overlay.classList.add('is-leaving');
+    }
     cross.show(true);
     const { crossing: c } = run;
     const { before, showing } = session;
-    const racers = racersOf(run, crew, before);
-    cross.start(displayPlan(crossing, c, { racers, showing }));
-    const chart = charts[run.results.length];
-    const last = before?.[run.results.length];
+    // Nobody has gained anything on anybody before the first system.
+    const racers = isOpening ? undefined : racersOf(run, crew, before);
+    cross.start(displayPlan(crossing, c, { racers, showing }), isOpening);
+    const next = starRun.awaitedSystem(run);
+    const chart = next && charts.get(next);
+    const last = session.arrivalBefore;
     approaching.hide();
-    if (chart)
-      approaching.start(
-        chart,
-        last?.mark ? [{ name: 'Last time', mark: last.mark, markAt: last.markAt! }] : [],
-      );
+    if (chart) approaching.start(chart, last ? [{ name: 'Last time', ...last }] : []);
   }
 
   function begin(): void {
     if (isFlying) return;
     sound.start(1);
     isFlying = true;
+    // The opening begins now, with its readouts.
+    if (starRun.isOpening(session.run)) since = -1;
     controls.release();
-    race.show(true);
+    race.show(session.run.system !== null);
     race.keys(keyRows());
     show('crossing');
   }
@@ -337,7 +351,8 @@ async function start(): Promise<void> {
     const frame = { alpha: 1, dt, time: clock };
     const { approach } = run;
     view.crossing.look(...controls.look());
-    if (approach) approaching.update(approach, run.moment, settings.keys, view.crossing);
+    if (approach && isFlying)
+      approaching.update(approach, run.moment, settings.keys, view.crossing);
     view.cross(moment, frame);
     sound.crossing(heardOf(run.crossing!, run.moment));
     cross.update(displayNow(run.moment, starRun.shipClock(run)), dt);
@@ -368,13 +383,13 @@ async function start(): Promise<void> {
     const waits = !isFlying;
     if (!waits) {
       // The list of keys is for the start. What is seen on an arrival stands clear.
-      if (isTouched(held) || session.run.results.length > 0) race.keys(null);
+      if ((session.isInHand && isTouched(held)) || session.run.results.length > 0) race.keys(null);
       session.steer(held);
       session.advance(dt, fly);
       follow(dt);
     }
     fadeReadouts(dt);
-    if (section === 'crossing') drawCrossing(dt, took);
+    if (section === 'crossing') drawCrossing(waits ? 0 : dt, took);
     else drawFlight(waits ? 0 : dt);
   }
 
@@ -396,12 +411,10 @@ async function start(): Promise<void> {
 
   // Everything is built while the start card is up, so that nothing is left to build on the way.
   const legs = systems.map((one) => session.legOf(one));
-  /** By the crossing's place among the sections. */
-  const charts = RACE.sections.map((one, i) => {
-    const next = RACE.sections[i + 1];
-    if (one.type !== 'crossing' || next?.type !== 'system') return null;
-    return nextStarOf(one.to, session.legOf(next))?.chart ?? null;
-  });
+  /** By the system that a crossing comes to. */
+  const charts = new Map(
+    systems.map((one, i) => [one, nextStarOf(mapOf(one.map)!.name, legs[i]!)?.chart ?? null]),
+  );
   const stages = legs.map((leg, i): RunStage => {
     const out = RACE.sections[2 * i + 1];
     if (out?.type !== 'crossing') throw new Error('A race ends with an arrival');
@@ -414,7 +427,7 @@ async function start(): Promise<void> {
       }),
     };
   });
-  await view.load(stages, HULL);
+  await view.load(stages, HULL, RACE.opening?.lightYears);
 
   let last: number | null = null;
   const loop = (ms: number) => {

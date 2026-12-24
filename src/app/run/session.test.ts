@@ -137,17 +137,82 @@ describe('the race of two systems', () => {
     ...RACE,
     sections: [RACE.sections[0]!, RACE.sections[1]!, RACE.sections[0]!, RACE.sections[3]!],
   };
-  /** Flies to the second system, with the stick held so in the crossing. */
+  /** Flies to the second system, with the stick held so in the crossing to it. */
   const toSecond = (stick: { x: number; y: number }, plan = FREE) => {
     const session = new RunSession(plan, runTuning());
     const pilot = momentum.linePilot(lines.legend);
     while (!(session.run.system && session.run.results.length > 0)) {
-      session.steer({ ...stick, back: false });
+      if (session.run.results.length > 0) session.steer({ ...stick, back: false });
       session.advance(FRAME, pilot);
     }
     return session;
   };
   const shellOf = (id: string) => arrivalOf(fetchedMap(id)!.build(1, {}))!;
+
+  /** Through the opening, with the stick held so. */
+  const toFirst = (stick: { x: number; y: number }) => {
+    const session = new RunSession(RACE, runTuning());
+    let watched = 0;
+    for (; !session.run.system; watched += FRAME) {
+      expect(starRun.shipClock(session.run)).toBe(0);
+      session.steer({ ...stick, back: false });
+      session.advance(FRAME, momentum.idle);
+    }
+    return { session, watched };
+  };
+
+  it('opens on the last seconds of a brake, which no clock counts', () => {
+    const { session, watched } = toFirst({ x: 0, y: 1 });
+    expect(Math.abs(watched - RACE.opening!.seconds)).toBeLessThan(2 * FRAME);
+    const { run, flight } = session;
+    expect(run.opened).toEqual({ mark: { right: 0, up: 1 }, markAt: expect.any(Number) });
+    expect(run.opened!.markAt).toBeGreaterThan(2.9);
+    expect(run.results).toEqual([]);
+    expect([starRun.shipClock(run), starRun.galaxyClock(run)]).toEqual([
+      0,
+      { years: 0, seconds: 0 },
+    ]);
+    expect(flight).toMatchObject(crossing.arrivalAt(shellOf('lighthouse'), { right: 0, up: 1 }));
+    // Tail first, as from every crossing.
+    expect(session.isInHand).toBe(false);
+    session.advance(TURN + FRAME, momentum.idle);
+    expect(session.isInHand).toBe(true);
+  });
+
+  it('starts the first system again on the same mark, and the whole race in its opening', () => {
+    const { session } = toFirst({ x: 0, y: 1 });
+    const { x, y, z } = session.flight;
+    session.advance(1, momentum.idle);
+    session.restartSection();
+    expect(session.flight).toMatchObject({ x, y, z, seconds: 0 });
+    expect([session.isInHand, session.run.isPractice]).toEqual([true, true]);
+    session.restart();
+    expect(starRun.isOpening(session.run)).toBe(true);
+    expect(session.run.isPractice).toBe(false);
+    expect(session.run.approach!.mark).toEqual(shellOf('lighthouse').own);
+  });
+
+  it('begins the opening again without calling it practice', () => {
+    const session = new RunSession(RACE, runTuning());
+    const start = session.run.moment.secondsLeft;
+    session.steer({ x: 0, y: 1, back: false });
+    session.advance(1, momentum.idle);
+    session.restartSection();
+    expect(session.run.moment.secondsLeft).toBe(start);
+    expect(session.run.isPractice).toBe(false);
+  });
+
+  it('shows where the last whole race came into each system', () => {
+    const { session } = toFirst({ x: 0, y: 1 });
+    const { opened } = session.run;
+    for (let t = 0; !starRun.isOver(session.run) && t < 90; t += FRAME)
+      session.advance(FRAME, momentum.idle);
+    const second = session.run.results[1]!;
+    session.restart();
+    expect(session.arrivalBefore).toEqual(opened);
+    while (session.run.results.length < 1) session.advance(FRAME, momentum.idle);
+    expect(session.arrivalBefore).toEqual({ mark: second.mark, markAt: second.markAt });
+  });
 
   it('sets the ship down where the pilot chose, or on the mark of the computer', () => {
     const own = toSecond({ x: 0, y: 0 });

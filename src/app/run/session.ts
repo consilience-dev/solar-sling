@@ -17,10 +17,14 @@ export const FIRST_RUN: starRun.RunPlan = {
 
 const PAIR = mapOf('pair')!;
 
-/** Two systems and two crossings, because a race ends with an arrival and never at a gate. */
+/**
+ * Two systems and two crossings, because a race ends with an arrival and never at a gate. It begins on the last seconds
+ * of a brake, for which there is no countdown but the brake itself: the clocks start as the ship arrives.
+ */
 export const RACE: starRun.RunPlan = {
   id: 'two-stars',
-  version: 1,
+  version: 2,
+  opening: { lightYears: 4.2, charge: 1, seconds: 3 },
   sections: [
     { type: 'system', map: LIGHTHOUSE.id, version: LIGHTHOUSE.version },
     { type: 'crossing', lightYears: 4.2, to: PAIR.name },
@@ -63,7 +67,8 @@ export function setDown(
 export const afterTurn =
   (hands: momentum.Pilot): momentum.Pilot =>
   (flight) =>
-    flight.seconds < TUNING.turnIn ? momentum.idle() : hands(flight);
+    isTurningIn(flight) ? momentum.idle() : hands(flight);
+const isTurningIn = ({ seconds }: momentum.Flight): boolean => seconds < TUNING.turnIn;
 
 /** In a system the sky is at rest: nothing there moves near the speed of light. */
 export const RAPIDITY = 0;
@@ -94,6 +99,7 @@ export const runTuning = (): momentum.FlightTuning => ({
 /** One pilot's run, stepped by the clock of the page. It knows no picture. */
 export class RunSession {
   run: starRun.StarRun;
+  /** The one in the system, or in the last. In the opening of the first run there is none yet. */
   flight!: momentum.Flight;
   /** One step before `flight`, to draw between the two. */
   prev!: momentum.Flight;
@@ -101,6 +107,8 @@ export class RunSession {
   readonly events: momentum.FlightEvent[] = [];
   /** The results of the last run flown to its end with no part flown again, to compare the next one with. */
   before: readonly starRun.SectionResult[] | null = null;
+  /** Where the opening of that run arrived. */
+  private openedBefore: starRun.Arrival | null = null;
   /** The ship has come out of a crossing. In a system that is begun again it starts with its nose ahead. */
   private hasCrossed = false;
   /** Time that is not flown yet, s. Less than a step. */
@@ -112,20 +120,35 @@ export class RunSession {
     readonly tuning: momentum.FlightTuning,
   ) {
     this.run = starRun.createRun(plan);
-    this.enter();
+    this.begin();
   }
 
   /** The whole run from its start, and no longer practice. */
   restart(): void {
-    if (starRun.isOver(this.run) && !this.run.isPractice) this.before = this.run.results;
+    if (starRun.isOver(this.run) && !this.run.isPractice) {
+      this.before = this.run.results;
+      this.openedBefore = this.run.opened;
+    }
     this.run = starRun.createRun(this.plan);
-    this.enter();
+    this.begin();
   }
 
   restartSection(): void {
     starRun.restartSection(this.run);
     this.enter();
     this.hasCrossed = false;
+  }
+
+  /** Where that last run came into the system that is ahead now, or null. */
+  get arrivalBefore(): starRun.Arrival | null {
+    if (starRun.isOpening(this.run)) return this.openedBefore;
+    const { mark, markAt } = this.before?.[this.run.results.length] ?? {};
+    return mark && markAt !== undefined ? { mark, markAt } : null;
+  }
+
+  /** The pilot flies the ship: it is in a system, and has come round after its arrival. */
+  get isInHand(): boolean {
+    return this.run.system !== null && !(this.hasCrossed && isTurningIn(this.flight));
   }
 
   /** Share of a step between `prev` and `flight`. */
@@ -150,11 +173,21 @@ export class RunSession {
     if (approach && !this.run.system) crossing.pickSide(approach, moment, hands);
   }
 
+  private begin(): void {
+    this.carry = 0;
+    if (starRun.isOpening(this.run)) this.lookAhead();
+    else this.enter();
+  }
+
+  private lookAhead(): void {
+    const shell = !this.run.approach && this.shellAhead();
+    if (shell) starRun.approach(this.run, shell);
+  }
+
   private cross(dt: number): void {
     const { run } = this;
     if (!run.crossing || starRun.isOver(run)) return;
-    const shell = !run.approach && this.shellAhead();
-    if (shell) starRun.approach(run, shell);
+    this.lookAhead();
     const next = crossing.aboardAfter(run.crossing, this.showing, this.shown + dt);
     starRun.stepRun(run, next - run.crossed);
   }
@@ -191,11 +224,13 @@ export class RunSession {
   }
 
   private enter(): void {
-    if (starRun.sectionOf(this.run)?.type !== 'system' || this.run.system) return;
+    const { run } = this;
+    if (starRun.sectionOf(run)?.type !== 'system' || run.system || starRun.isOpening(run)) return;
     const next = starRun.awaitedSystem(this.run)!;
-    this.hasCrossed = this.run.results.length > 0;
+    const { opened, results } = run;
+    this.hasCrossed = results.length > 0 || run.plan.opening !== undefined;
     // On the mark of the crossing before it, again after a restart.
-    const mark = this.run.results.at(-1)?.mark;
+    const { mark } = results.at(-1) ?? opened ?? {};
     this.flight = setDown(this.legOf(next), this.tuning, mark);
     this.prev = setDown(this.flight.leg, this.tuning, mark);
     copyState(this.prev, this.flight);

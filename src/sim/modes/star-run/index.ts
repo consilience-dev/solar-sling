@@ -24,6 +24,15 @@ export interface RunPlan {
   id: string;
   version: number;
   sections: Section[];
+  /** The run begins on the way into its first system. Without it, at the start of that map. */
+  opening?: Opening;
+}
+/** The end of a crossing that nobody flew. No clock counts it, so it is the same for every pilot. */
+export interface Opening {
+  lightYears: number;
+  charge: number;
+  /** The run begins so long before the arrival, s on the ship's clock. */
+  seconds: number;
 }
 export type Section = SystemSection | CrossingSection;
 export interface SystemSection {
@@ -69,9 +78,15 @@ export interface SectionResult {
   charge: number;
   /** For a crossing. */
   topLevel?: number;
-  /** Where a crossing arrived, and how long before that the pilot last moved the mark, s. */
+  /** For a crossing to a system with a choice of where to arrive. */
   mark?: Mark;
   markAt?: number;
+}
+
+/** Where a crossing arrived, and how long before that the pilot last moved the mark, s. */
+export interface Arrival {
+  mark: Mark;
+  markAt: number;
 }
 
 export interface StarRun {
@@ -88,13 +103,17 @@ export interface StarRun {
   moment: CrossingState;
   /** Where this crossing will arrive. Null when the system ahead gives no choice. */
   approach: Approach | null;
+  /** Where the opening arrived. Null until it has, and when the plan has none or it gave no choice. */
+  opened: Arrival | null;
   /** A section was flown again: no best and no ghost comes from this run. */
   isPractice: boolean;
 }
 
 /** Why a list of sections cannot be flown, or null. For a run that comes from somewhere else. */
-export function problemOf({ sections }: RunPlan): string | null {
+export function problemOf({ sections, opening }: RunPlan): string | null {
   if (sections.length === 0) return 'A run needs a section';
+  if (opening && !(opening.lightYears > 0 && opening.charge > 0 && opening.seconds > 0))
+    return 'An opening needs a distance, a charge and a time';
   for (const [i, section] of sections.entries()) {
     // The drive holds enough for one crossing, and only a star fills it.
     const wanted = i % 2 === 0 ? 'system' : 'crossing';
@@ -105,15 +124,22 @@ export function problemOf({ sections }: RunPlan): string | null {
   return null;
 }
 
-/** At the start of its first system, which `enterSystem` hands over. */
+/** In its opening, or at the start of its first system, which `enterSystem` hands over. */
 export function createRun(plan: RunPlan, drive?: Drive): StarRun {
   const problem = problemOf(plan);
   if (problem) throw new RangeError(problem);
-  return {
+  const run: StarRun = {
     ...{ plan, drive, results: [], system: null, crossing: null, crossed: 0 },
-    ...{ moment: newCrossingState(), approach: null, isPractice: false },
+    ...{ moment: newCrossingState(), approach: null, opened: null, isPractice: false },
   };
+  const { opening } = plan;
+  if (opening) setOut(run, planCrossing(opening.lightYears, opening.charge, drive));
+  return run;
 }
+
+/** On the way into the first system. Both clocks stand at 0 until the ship is there. */
+export const isOpening = (run: StarRun): boolean =>
+  run.crossing !== null && run.results.length === 0;
 
 export const isOver = (run: StarRun): boolean => run.results.length === run.plan.sections.length;
 
@@ -133,24 +159,25 @@ export function awaitedSystem(run: StarRun): SystemSection | null {
 
 /** The ship is in its system: `flight` is at its start. */
 export function enterSystem(run: StarRun, flight: SystemFlight): void {
-  if (sectionOf(run)?.type !== 'system') throw new Error('The run is not at a system');
+  if (sectionOf(run)?.type !== 'system' || isOpening(run))
+    throw new Error('The run is not at a system');
   run.system = flight;
   run.crossing = null;
 }
 
 /** The system ahead can be entered anywhere on `shell`. Call it as a crossing begins; the marks are moved on the run. */
 export function approach(run: StarRun, shell: ArrivalShell): void {
-  if (!isUnderway(run)) throw new Error('The run is not in a crossing');
+  if (!isUnderway(run) && !isOpening(run)) throw new Error('The run is not in a crossing');
   run.approach = newApproach(shell);
 }
 
 /**
  * Follows the run for `dt` seconds of the ship's clock. In a system the page steps the flight itself, before this.
- * Returns whether a section has ended.
+ * Returns whether a section has ended, or the opening.
  */
 export function stepRun(run: StarRun, dt: number): boolean {
   if (run.system) return run.system.outcome !== null && leaveSystem(run, run.system);
-  if (!run.crossing || sectionOf(run)?.type !== 'crossing') return false;
+  if (!run.crossing || !(isUnderway(run) || isOpening(run))) return false;
   run.crossed = Math.min(run.crossing.aboard, run.crossed + dt);
   crossingAt(run.crossing, run.crossed, run.moment);
   if (run.moment.part !== 'arrived') return false;
@@ -158,6 +185,11 @@ export function stepRun(run: StarRun, dt: number): boolean {
   const galaxy = { years: lightYears, seconds: behindLight };
   const { approach } = run;
   const arrival = approach && { mark: lockedMark(approach), markAt: approach.setAt };
+  if (isOpening(run)) {
+    run.opened = arrival;
+    run.crossing = null;
+    return true;
+  }
   run.results.push({ type: 'crossing', seconds: aboard, galaxy, charge, topLevel, ...arrival });
   return true;
 }
@@ -177,15 +209,23 @@ function leaveSystem(run: StarRun, flight: SystemFlight): true {
 function setOut(run: StarRun, crossing: Crossing): void {
   const isAgain = run.crossing === crossing;
   run.crossing = crossing;
-  run.crossed = 0;
-  crossingAt(crossing, 0, run.moment);
+  const { opening } = run.plan;
+  run.crossed = isOpening(run) && opening ? Math.max(0, crossing.aboard - opening.seconds) : 0;
+  crossingAt(crossing, run.crossed, run.moment);
   // The same crossing again keeps its choice of arrivals, and another one is told its own.
   run.approach = isAgain && run.approach ? newApproach(run.approach.shell) : null;
 }
 
-/** Back to the start of the section being flown. A system is then waited for again. */
+/**
+ * Back to the start of the section being flown. A system is then waited for again. In the opening nothing has been
+ * flown yet, so it only begins again.
+ */
 export function restartSection(run: StarRun): void {
   if (isOver(run)) return;
+  if (isOpening(run)) {
+    setOut(run, run.crossing!);
+    return;
+  }
   run.isPractice = true;
   run.system = null;
   if (run.crossing && sectionOf(run)?.type === 'crossing') setOut(run, run.crossing);

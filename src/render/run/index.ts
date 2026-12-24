@@ -46,10 +46,12 @@ export interface RunStage {
 export interface RunView extends SceneSource {
   /** Those of the stage now flown. */
   readonly flight: FlightView;
+  /** The crossing that leaves the stage. That of stage -1 is the opening, which comes to the first system. */
   readonly crossing: CrossingView;
   readonly flights: readonly FlightView[];
   readonly crossings: readonly CrossingView[];
-  load(stages: readonly RunStage[], maxHull: number): Promise<void>;
+  /** `opening`: how long the crossing is that ends at the first system, light-years. Left out, there is none. */
+  load(stages: readonly RunStage[], maxHull: number, opening?: number): Promise<void>;
   /** What the next frame draws. Each view keeps its own exposure, bloom and lift meanwhile. */
   show(which: 'flight' | 'crossing', stage: number): void;
   /**
@@ -102,17 +104,21 @@ const starAhead = (course: Vector3, radius: number): ArrivalStar => ({
 
 const world = ([x, y, z]: Readonly<momentum.Dir>) => new Vector3(x, y, -z);
 
-function createRunView(host: ViewHost, count: number): RunView {
-  const each = <T>(make: () => T) => Array.from({ length: count }, make);
-  const flights = each(() => createFlightView(host));
-  const crossings = each(() => createCrossingView(host));
+function createRunView(host: ViewHost, { stages: count, hasOpening }: RunSize): RunView {
+  const each = <T>(length: number, make: () => T) => Array.from({ length }, make);
+  const flights = each(count, () => createFlightView(host));
+  /** So many crossings come before that of the first stage. */
+  const before = hasOpening ? 1 : 0;
+  const crossings = each(before + count, () => createCrossingView(host));
   const looks = {
-    flight: each(() => defaultPostParams()),
-    crossing: each(() => defaultPostParams()),
+    flight: flights.map(() => defaultPostParams()),
+    crossing: crossings.map(() => defaultPostParams()),
   };
   let stages: readonly RunStage[] = [];
   let shown: { which: 'flight' | 'crossing'; stage: number } = { which: 'flight', stage: 0 };
-  const view = (): SceneSource => (shown.which === 'flight' ? flights : crossings)[shown.stage]!;
+  /** Its place among the views of its kind. */
+  const placeOf = ({ which, stage }: typeof shown) => stage + (which === 'crossing' ? before : 0);
+  const view = (): SceneSource => (shown.which === 'flight' ? flights : crossings)[placeOf(shown)]!;
   const last = createFlightPose();
   /** What stood in the system, and what stands in the next one, while the crossing's view draws them. */
   const behind = new Behind();
@@ -176,7 +182,7 @@ function createRunView(host: ViewHost, count: number): RunView {
       return flights[shown.stage]!;
     },
     get crossing() {
-      return crossings[shown.stage]!;
+      return crossings[shown.stage + before]!;
     },
     get scene() {
       return view().scene;
@@ -184,21 +190,27 @@ function createRunView(host: ViewHost, count: number): RunView {
     get camera() {
       return view().camera;
     },
-    async load(asked, maxHull) {
+    async load(asked, maxHull, opening) {
       stages = asked;
-      for (const [i, { leg, lightYears }] of asked.entries()) {
-        const next = asked[i + 1];
+      /** What a crossing is told of the system that it comes to. */
+      const into = (next: RunStage | undefined) => {
         const arrival = next?.arrival && {
           course: world(next.arrival.course),
           up: world(next.arrival.up),
         };
-        await flights[i]!.load(leg, maxHull);
-        warm(flights[i]!, leg);
-        await crossings[i]!.load({
-          ...{ distance: lightYears, from: leg, ...wayOut(leg) },
+        return {
           ...(next && { to: legFor(next.leg) }),
           ...(arrival && { arrival }),
           ...(arrival && next.star && { star: starAhead(arrival.course, next.star) }),
+        };
+      };
+      if (hasOpening && opening) await crossings[0]!.load({ distance: opening, ...into(asked[0]) });
+      for (const [i, { leg, lightYears }] of asked.entries()) {
+        await flights[i]!.load(leg, maxHull);
+        warm(flights[i]!, leg);
+        await crossings[i + before]!.load({
+          ...{ distance: lightYears, from: leg, ...wayOut(leg) },
+          ...into(asked[i + 1]),
         });
       }
     },
@@ -208,9 +220,9 @@ function createRunView(host: ViewHost, count: number): RunView {
       // It gives the star and the planet back to the flight.
       if (shown.which === 'crossing') run.crossing.jump();
       const { lift, ...rest } = host.post;
-      Object.assign(looks[shown.which][shown.stage]!, rest).lift.copy(lift);
+      Object.assign(looks[shown.which][placeOf(shown)]!, rest).lift.copy(lift);
       shown = { which, stage };
-      const { lift: next, ...others } = looks[which][stage]!;
+      const { lift: next, ...others } = looks[which][placeOf(shown)]!;
       Object.assign(host.post, others).lift.copy(next);
     },
     leave(ship) {
@@ -236,9 +248,9 @@ function createRunView(host: ViewHost, count: number): RunView {
           flight.fadeMarks(1);
         }
       }
-      const { lightYears } = stages[shown.stage]!;
-      const cu = (lightYears - moment.leftLy) * TUNING.cuPerLy;
       if (!behind.isEmpty) {
+        const { lightYears } = stages[shown.stage]!;
+        const cu = (lightYears - moment.leftLy) * TUNING.cuPerLy;
         behind.fall(back.copy(way).multiplyScalar(-cu));
         if (cu > TUNING.gone) behind.giveBack(flight.scene);
       }
@@ -269,14 +281,20 @@ function createRunView(host: ViewHost, count: number): RunView {
   return run;
 }
 
-/** The game's renderer with a run of so many stages in it. Update the view that is shown, then call `game.render(frame)`. */
+export interface RunSize {
+  stages: number;
+  /** The run begins on the way into its first system. */
+  hasOpening?: boolean;
+}
+
+/** The game's renderer with a run of that size in it. Update the view that is shown, then call `game.render(frame)`. */
 export async function openRun(
   canvas: HTMLCanvasElement,
   quality: QualitySettings,
-  stages: number,
+  size: RunSize,
   renderer?: WebGLRenderer,
 ) {
-  registerCruiseView((host) => createRunView(host, stages) as unknown as CruiseSceneView);
+  registerCruiseView((host) => createRunView(host, size) as unknown as CruiseSceneView);
   await signFont();
   const game = createRenderer(renderer ? { renderer, dynamicResolution: false } : {});
   await game.init(canvas, quality);
