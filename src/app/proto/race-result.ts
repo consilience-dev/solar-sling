@@ -13,6 +13,7 @@ const TUNING = {
 
 /** Medals go to a flight with every ring that beats one of the simulated pilots, the best first. */
 const MEDALS = [
+  ['legend', 'expert'],
   ['ace', 'gold'],
   ['pilot', 'silver'],
   ['cadet', 'bronze'],
@@ -73,7 +74,10 @@ export function resultData({ report, flight, rivals, race, splits, canWatch }: E
     missed > 0 || uncounted(report)
       ? undefined
       : MEDALS.find(([id]) => rivals.some((them) => them.id === id && beats(them)));
-  const raced = rivals.filter(({ isOn }) => isOn).sort((a, b) => b.seconds - a.seconds);
+  // Who beats the Legend is told by how much, even if another ghost flew along.
+  const raced = rivals
+    .filter(({ id, isOn }) => isOn || (id === 'legend' && won?.[0] === id))
+    .sort((a, b) => b.seconds - a.seconds);
   // The best one that was beaten, or the one that was nearest to it.
   const against = raced.findLast(beats) ?? raced[0];
   return {

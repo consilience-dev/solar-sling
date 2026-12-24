@@ -119,7 +119,12 @@ describe('the splits of the player', () => {
     expect(isBest).toBe(true);
     expect(splits.map(({ name }) => name)).toEqual(ghosts.splitsOf(run).map(({ name }) => name));
     const gap = ghosts.secondsOf(run) - ghosts.secondsOf(made.runOf('pilot')!);
-    expect(splits.at(-1)!.gaps[0]!.seconds).toBeCloseTo(gap);
+    // Every ghost of the list is there, on or off, for the card may name one that did not fly along.
+    const { gaps } = splits.at(-1)!;
+    expect(gaps.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['Cadet', 'Pilot', 'Ace', 'Legend']),
+    );
+    expect(gaps.find(({ name }) => name === 'Pilot')!.seconds).toBeCloseTo(gap);
     expect(lines).toHaveLength(1);
   });
 

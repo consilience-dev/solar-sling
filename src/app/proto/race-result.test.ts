@@ -33,6 +33,20 @@ describe('the result of a flight', () => {
     expect(resultData({ ...ended, report: { ...report, seconds: 60 } }).medal).toBeNull();
   });
 
+  it('gives the medal of the Legend to who beats it, and says by how much though another ghost flew along', () => {
+    const rivals = [...ended.rivals, rival('legend', 38)];
+    const at = (seconds: number) =>
+      resultData({ ...ended, rivals, report: { ...report, seconds } });
+    const { medal, against, rivals: rows } = at(37.5);
+    expect(medal).toEqual({ name: 'LEGEND', tone: 'expert' });
+    expect(against).toBe('legend');
+    expect(rows.map(({ id }) => id)).toEqual(['pilot', 'legend']);
+    expect(rows[1]!.gap).toBe(-0.5);
+    const behind = at(38.5);
+    expect(behind.medal?.name).toBe('ACE');
+    expect(behind.rivals.map(({ id }) => id)).toEqual(['pilot']);
+  });
+
   it('gives the par, and asks for a flight with few hits where hits end none', () => {
     expect(resultData(ended)).toMatchObject({
       isSafe: false,

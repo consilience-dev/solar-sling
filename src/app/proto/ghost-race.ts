@@ -226,9 +226,12 @@ export class GhostRace {
     }));
   }
 
-  private gapsBy(gapTo: (run: ghosts.GhostRun) => number | null): Gap[] {
+  private gapsBy(
+    gapTo: (run: ghosts.GhostRun) => number | null,
+    rivals: readonly Rival[] = this.racing(),
+  ): Gap[] {
     const out: Gap[] = [];
-    for (const rival of this.racing()) {
+    for (const rival of rivals) {
       const gap = gapTo(rival.run);
       if (gap === null) continue;
       const { name, color } = look(rival);
@@ -262,7 +265,7 @@ export class GhostRace {
     return { isBest, before, lines, splits };
   }
 
-  /** Each split of a flight of the player's, against every ghost that came by the same mark. */
+  /** Each split of a flight of the player's, against every ghost of the list that came by the same mark, on or off. */
   private splitsOf(run: ghosts.GhostRun): SplitNews[] {
     return ghosts.splitsOf(run).map(({ name, seconds }) => ({
       name,
@@ -270,7 +273,7 @@ export class GhostRace {
       gaps: this.gapsBy((ghost) => {
         const theirs = ghosts.splitsOf(ghost).find((split) => split.name === name);
         return behind(seconds, theirs?.seconds ?? null);
-      }),
+      }, this.all()),
     }));
   }
 
