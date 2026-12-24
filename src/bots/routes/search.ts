@@ -99,6 +99,8 @@ const TUNING = {
    * nearly as far: degrees, cu or a share of the height, a share of the speed, degrees.
    */
   same: { side: 40, height: 60, heightShare: 0.4, speed: 0.25, swept: 100 },
+  /** Two ways on one side of a star are two roads when they are farther apart in height than this, cu. */
+  road: 150,
   /** The first and the last changes that a climb tries, cu, and the share of a speed or a charge that goes with 100 cu. */
   stride: [130, 12],
   share: 0.25,
@@ -184,19 +186,24 @@ export function isSameRoute(a: Shape, b: Shape): boolean {
 
 /** Whether they pass the star on the same side and at the same height, however fast. */
 function isSamePlace(a: Shape, b: Shape): boolean {
-  if (a.star !== b.star || a.isBoth !== b.isBoth) return false;
-  const { side, height, heightShare } = TUNING.same;
-  const turn = Math.abs(a.side - b.side) % 360;
+  const { height, heightShare } = TUNING.same;
   const near = Math.max(height, heightShare * Math.max(a.height, b.height));
-  return Math.min(turn, 360 - turn) <= side && Math.abs(a.height - b.height) <= near;
+  return isSameSide(a, b) && Math.abs(a.height - b.height) <= near;
+}
+
+function isSameSide(a: Shape, b: Shape): boolean {
+  const turn = Math.abs(a.side - b.side) % 360;
+  return (
+    a.star === b.star && a.isBoth === b.isBoth && Math.min(turn, 360 - turn) <= TUNING.same.side
+  );
 }
 
 const mirrored = (shape: Shape): Shape =>
   shape.hasMirror ? { ...shape, side: -shape.side } : shape;
 
-/** The same place, or its mirror image. */
+/** One road: the same side of the same star, or its mirror image, and not so far over one another that a player sees two. */
 export const isSameTrack = (a: Shape, b: Shape): boolean =>
-  isSamePlace(a, b) || isSamePlace(mirrored(a), b);
+  Math.abs(a.height - b.height) <= TUNING.road && (isSameSide(a, b) || isSameSide(mirrored(a), b));
 
 /**
  * The same, or a mirror image: the way over a star and the way under it. The mirror is the plane through the way in, every
