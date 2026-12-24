@@ -80,8 +80,9 @@ describe('the pilot who listens', () => {
     const far = 1e6;
     const s = momentum.createFlight(
       {
-        ...{ seed: 0, length: far, rocks: [], wisps: [], orbs: [], gates: [] },
-        destination: { x: 0, y: 0, z: far, radius: 130, name: 'Test' },
+        ...{ seed: 0, length: far, rocks: [], wisps: [], orbs: [] },
+        gates: [{ x: 0, y: 0, z: far, radius: 50 }],
+        destination: { x: 0, y: 0, z: far + 100, radius: 130, name: 'Test' },
       },
       0.8,
       { ...FREE },

@@ -8,6 +8,8 @@ const TUNING = {
   horizon: 3,
   /** And no farther than so many seconds more. */
   beyond: 12,
+  /** Nearest to the ring so shortly before the end of that, it still comes nearer, s. */
+  still: 0.001,
   /** Seconds until the nose is round and the ship begins to give way: to the keel, and to the engine alone. */
   keelTurning: 0.2,
   thrustTurning: 0.45,
@@ -19,7 +21,7 @@ const TUNING = {
 export type Approach = 'line' | 'steer' | 'fast';
 
 /**
- * How a ship comes to a ring, or null when it is not coming nearer. `way` is where it goes with hands off, from
+ * How a ship comes to a ring, or null when it is not coming nearer or the ring is still too far off to say. `way` is where it goes with hands off, from
  * `predictPath` or `flyAhead`, and begins at the ship as it is now.
  */
 export function approachTo(
@@ -81,5 +83,6 @@ function meets(
     }
     a = b;
   }
-  return nearest.seconds > 0 ? nearest : null;
+  // At the end of the way it still comes nearer, so the ring is too far off to say.
+  return nearest.seconds > 0 && nearest.seconds < beyond.seconds - TUNING.still ? nearest : null;
 }
