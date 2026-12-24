@@ -403,9 +403,8 @@ export function courseName({ course }: Readonly<ghosts.GhostRun>): string {
   const density = Number(options.get('density'));
   const rocks = density === DEFAULTS.rocks ? '' : `, with the rocks slider at ${density}`;
   for (let number = 1; number <= TUNING.numbers; number++) {
-    const { kind, id, options: own } = chooseCourse(number, density);
-    const isSame = own.hasHairpin === options.get('hasHairpin');
-    if (kind === course.kind && id === course.id && isSame) return `course ${number}${rocks}`;
+    const { kind, id } = chooseCourse(number, density);
+    if (kind === course.kind && id === course.id) return `course ${number}${rocks}`;
   }
   return 'another course';
 }

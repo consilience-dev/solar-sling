@@ -4,6 +4,7 @@ import {
   makeFirstMap,
   makeFlankMap,
   makeGlideMap,
+  makeLadderMap,
   makeRingMap,
   makeRow,
 } from '@/gen/momentum';
@@ -88,6 +89,7 @@ const VERSIONS: Readonly<Record<string, number>> = {
   open: 1,
   row: 1,
   mist: 1,
+  ladder: 1,
   corner: 2,
   glide: 1,
   flank: 1,
@@ -98,7 +100,7 @@ const VERSIONS: Readonly<Record<string, number>> = {
 const DENSITY = { min: 0.5, max: 2 };
 
 /**
- * Which course has a number, from 1: a gentle ring map filled with mist, the same without, one with a climb, the
+ * Which course has a number, from 1: a gentle ring map filled with mist, the same with thinner mist, one with a climb, the
  * three rings between belts, two new ring maps with a hairpin, a corner round a star, hulls to glide on, the side of
  * a giant planet, the ring map that course 3 had with its hairpin, and then new ring maps without end. For a ship with
  * a keel the gas is thinner on some and the par is that of a pilot who uses the engine. `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps
@@ -123,9 +125,8 @@ export function chooseCourse(
   if (number === GLIDE_AT) return choice('glide', 1);
   if (number === FLANK_AT) return choice('flank', 1);
   if (number === HAIRPIN_AT) return choice('rings', 2, { isGentle: false });
-  // Nobody has to stop on the course where a new player learns to climb.
-  if (number === 3) return choice('rings', 2, { isGentle: false, hasHairpin: false });
-  return choice('rings', number - 1, { isGentle: number === 2 });
+  if (number === 2 || number === 3) return choice('ladder', number);
+  return choice('rings', number - 1, { isGentle: false });
 }
 
 /** The same choice always builds the same course. */
@@ -136,16 +137,13 @@ export function buildCourse({ kind, id, options }: ghosts.CourseChoice): momentu
   if (kind === 'open') return openSpace(density);
   if (kind === 'row') return makeRow();
   if (kind === 'mist') return makeFirstMap(seed, density, { hasKeel });
+  if (kind === 'ladder') return makeLadderMap(seed === 2 ? 2 : 3, { density, hasKeel });
   if (kind === 'corner') return makeCorner({ hasKeel });
   if (kind === 'glide') return makeGlideMap({ hasKeel });
   if (kind === 'flank') return makeFlankMap({ hasKeel });
   if (kind === 'belts') return makeCourse(seed, density);
   if (kind === 'rings') {
-    const isGentle = options.isGentle === true;
-    return makeRingMap(seed, {
-      ...{ density, isGentle, hasKeel },
-      hasHairpin: !isGentle && options.hasHairpin !== false,
-    });
+    return makeRingMap(seed, { density, isGentle: false, hasKeel, hasHairpin: true });
   }
   throw new Error(`No such course: ${kind}`);
 }
@@ -157,6 +155,9 @@ export function courseOf({ course }: Readonly<ghosts.GhostRun>): momentum.Flight
   const { density } = options;
   if (!Object.hasOwn(VERSIONS, kind) || VERSIONS[kind] !== version) return null;
   if (!/^[1-9]\d{0,8}$/.test(id)) return null;
+  if (kind === 'ladder' && id !== '2' && id !== '3') return null;
+  // Courses 2 and 3 as they were before they had mist.
+  if (kind === 'rings' && (options.isGentle !== false || options.hasHairpin === false)) return null;
   if (typeof density !== 'number' || !(density >= DENSITY.min && density <= DENSITY.max))
     return null;
   return buildCourse({ kind, id, version, options });

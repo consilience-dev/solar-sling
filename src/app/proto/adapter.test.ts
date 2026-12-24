@@ -20,14 +20,13 @@ import {
 } from './adapter';
 
 describe('courses', () => {
-  it('come as a map full of mist, the same without, a full one, the belts, and then new ring maps', () => {
+  it('come as three maps with mist, the first two with the same rings, the belts, and then new ring maps', () => {
     const courses = [1, 2, 3, 4, 5, 6].map((n) => courseFor(n, 1));
     expect(courses.map((leg) => leg.gates.filter((g) => !g.isBonus).length)).toEqual([
       6, 6, 6, 3, 6, 6,
     ]);
     expect(courses.map((leg) => (leg.mist?.length ?? 0) > 0)).toEqual([
-      true,
-      ...[false, false, false, false, false],
+      ...[true, true, true, false, false, false],
     ]);
     expect(courses[0]!.gates.slice(0, 6)).toEqual(courses[1]!.gates);
     expect(courses[4]!.gates[0]).not.toEqual(courses[5]!.gates[0]);
@@ -159,21 +158,27 @@ describe('a recorded flight', () => {
     expect(sharpest(HAIRPIN_AT)).toBeLessThan(0);
   });
 
-  it('has a tighter par for a ship with a keel, and thinner mist on course 1, with the same rings', () => {
+  it('has a tighter par for a ship with a keel, and thinner mist on the first three, with the same rings', () => {
     for (const number of [1, 2, 3, CORNER_AT, GLIDE_AT, FLANK_AT]) {
       const [free, keel] = [courseFor(number, 1), courseFor(number, 1, true)];
       expect(keel.par, `${number}`).toBeLessThan(free.par!);
       expect(keel.gates.map(({ x }) => x)).toEqual(free.gates.map(({ x }) => x));
     }
-    const drag = (hasKeel: boolean) => courseFor(1, 1, hasKeel).mist![0]!.drag;
-    expect(drag(true)).toBeLessThan(drag(false));
+    const drags = (hasKeel: boolean) =>
+      [1, 2, 3].map((number) => courseFor(number, 1, hasKeel).mist![0]!.drag);
+    expect(drags(true)).toEqual([0.45, 0.36, 0.33]);
+    expect(drags(false)).toEqual([0.85, 0.8, 0.8]);
     expect(chooseCourse(1, 1).options).not.toHaveProperty('hasKeel');
   });
 
   it('is refused when it asks for a course that this page would not build', () => {
+    const RINGS = [
+      ['density', 1],
+      ['isGentle', false],
+    ];
     const run = (over: object) =>
       ({
-        course: { ...chooseCourse(5, 1), options: [['density', 1]], stamp: 0, ...over },
+        course: { ...chooseCourse(5, 1), options: RINGS, stamp: 0, ...over },
       }) as never;
     expect(courseOf(run({}))?.gates).toHaveLength(6);
     for (const over of [
@@ -184,11 +189,15 @@ describe('a recorded flight', () => {
       { id: '-3' },
       { id: '1.5' },
       { id: 'corner' },
+      { kind: 'ladder', id: '4' },
+      // Courses 2 and 3 before they had mist.
+      { id: '1', options: [RINGS[0], ['isGentle', true]] },
+      { id: '2', options: [...RINGS, ['hasHairpin', false]] },
       { options: [] },
-      { options: [['density', 10000]] },
-      { options: [['density', 0.1]] },
-      { options: [['density', Number.NaN]] },
-      { options: [['density', '1']] },
+      { options: [['density', 10000], RINGS[1]] },
+      { options: [['density', 0.1], RINGS[1]] },
+      { options: [['density', Number.NaN], RINGS[1]] },
+      { options: [['density', '1'], RINGS[1]] },
     ]) {
       expect(courseOf(run(over)), JSON.stringify(over)).toBeNull();
     }

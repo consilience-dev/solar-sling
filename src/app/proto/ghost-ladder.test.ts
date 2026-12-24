@@ -8,7 +8,8 @@ const TUNING = { ...momentum.FLIGHT_TUNING, startFuel: 100 };
 const MOST_FRAMES = 1000;
 
 function make(number: number, stepsAFrame: number) {
-  const course = chooseCourse(number, 1);
+  // The model's own tuning has a keel, and such a ship has the courses for it.
+  const course = chooseCourse(number, 1, true);
   const leg = buildCourse(course);
   const maker = new ghosts.GhostMaker(leg, course, TUNING, ENTRY_W);
   let frames = 0;
