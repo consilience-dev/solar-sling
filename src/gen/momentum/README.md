@@ -86,13 +86,38 @@ stays shut until the ship has gathered enough of the star's light. That is `char
 crossing to the next star. The light falls with the square of distance, and nothing comes in behind a rock or for three
 seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken once the ship is charged.
 
-- **The road** is gas all the way: a river to the star, a whirlpool round it, a stream to the gate, and gas behind the gate
-  that drifts back to it for whoever shot past. Every test pilot arrives by it, first-timers included.
-- **The ways of somebody who knows it** are in clear space: in front of the star, over it, under it and behind it. Flown by
-  `lighthouse.flight.test.ts` they take 12 to 14 s and lie within 15% of each other. The careful pilot takes 35 s.
+- **The gate stands square to the way in**, a thousand cu from the light, on the side that the whirlpool turns to. A sling
+  round the star throws the ship at it. Whoever flies straight at it stays too far from the star and finds it shut.
+- **The start is in clear space.** `arrival` is the disc on which a ship may come out of a crossing, and the computer's own
+  place on it, which is where the course begins. No place on it is nearer than 1,200 cu to anything solid.
+- **The road** begins ahead of that: gas that goes round behind the star and to the gate. A ship that does nothing after its
+  first push is carried through the open gate in 19 to 27 s. Whoever follows the buoys with the trigger held takes 19 s.
+- **The ways of somebody who knows it** are in clear space. Over and under the star take 10 s with stick and thrust alone.
+  In front of it with the sling takes 7 to 9 s.
+- **The quick way is not the bright way.** The quickest pass brings just the light that the gate asks for. More of it, for a
+  shorter crossing, costs a lower or a slower pass.
+- **Nobody is lost behind the gate.** A wide flat ring of gas there drifts in to the harbour, and the harbour drifts back to
+  the gate. A ship that misses by 1,500 cu is through the gate within 14 s, with no key held.
+- The ship is meant to arrive without boosts (`startCharges: 0`). The tests and the route report fly it so.
 - **`guide`** has the places for the buoys of the ship's computer: safe, and never the quickest.
 - **`giants`** are a few very large rocks to find the way by, made of solid balls (`giants.ts`). There are no small ones.
 - A hit costs speed and light and never the flight (`isSafe`).
+
+## The Pair: one corner or two
+
+`makePair()` is the second open system: two white dwarfs that go round each other in 321 s, as HM Cancri does, from
+`bodies.whiteDwarfPair()`. The large one is dim, the small one far brighter, and gas falls from the first to the second.
+
+- **The gate stands behind the large star.** Round that star it takes 8.5 to 9.5 s, and the light just opens it. Across the
+  gas and round the small star on the sling it takes 10.5 to 11.5 s, with two or three times the light, which makes the
+  crossing after it about 5 s shorter. Without the sling the second way is two seconds slower.
+- **Both stars shine** (`lamps`), and both move. The gas, the gate and the big rocks stand still.
+- **`gates[0]`** marks the small star where it is 4 s into the flight. Its `lamp` says which of `lamps` it is, for a camera
+  or a mark that follows it.
+- **`arrival`** is a ring round the large star (`least` equals `radius`): the pilot chooses only the side. A ship that nobody
+  flies goes past the star and through the gate from every side.
+- **The road** of gas rises over the falling gas and comes down to the gate. It takes 20 s with no key held.
+- `system` is what the view draws the stars from. There is no `landmark`.
 
 ## The straight
 
@@ -113,6 +138,6 @@ Every ring map has four giants (`leg.giants`), rocks of 100 to 400 cu to find th
 - **Words** are twelve at most. A name in braces, one of `HANDS`, is where the page shows the key or button.
 - **What each asks for** is in the task: how long a try lasts, what ends it, and the move without which arriving does not count. The rules are in `src/sim/modes/lessons`.
 - **The marks have no numbers here.** The test pilots fly for them on the spot, so a change to the ship or to a map cannot leave an old time behind.
-- **The river and the star** are the Lighthouse's, read from `makeLighthouse()`.
+- **The star** of the lessons with light and gas is the Lighthouse's, with its pull. The gas and the light are their own.
 
 `lessons.test.ts` holds each flight to a pilot who shows it without a hit and to one who reacts half a second late, is up to 0.15 s off with each move, and still has to pass 9 times of 10. Hands off, no flight may pass.

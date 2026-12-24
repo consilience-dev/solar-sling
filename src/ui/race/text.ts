@@ -59,6 +59,15 @@ export interface CrossingText {
   key: string;
 }
 
+/** Less than this reads as nothing, s. */
+const LEAST_SAVED = 0.1;
+
+function rateText(rate: number | null): string {
+  if (rate === null) return '';
+  if (rate < LEAST_SAVED) return 'More light saves nothing now';
+  return `Each second in this light saves ${rate.toFixed(1)} s`;
+}
+
 export function crossingText({
   seconds,
   rate,
@@ -67,7 +76,7 @@ export function crossingText({
   const text = {
     what: isShut ? 'The gate to the next star is shut' : 'Crossing to the next star:',
     seconds: isShut ? '' : `${seconds.toFixed(1)} s`,
-    rate: rate === null ? '' : `Each second in this light saves ${rate.toFixed(1)} s`,
+    rate: rateText(rate),
     tone: rate === null ? '' : rate > 1 ? 'pays' : 'costs',
   };
   return { ...text, key: Object.values(text).join() };

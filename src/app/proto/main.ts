@@ -13,17 +13,19 @@ import {
 } from '../controls/input';
 import {
   type Flight,
+  fitTuning,
   gasRound,
   gaugesOf,
   HULL,
+  hasBoosts,
   isFreeFlight,
   isHeldByGas,
   isPastEdge,
   keepFresh,
   ringsOf,
-  ringWorth,
   slingOffer,
   spentOf,
+  swingsToward,
   toModel,
 } from './adapter';
 import { Ahead, isOnWay } from './approach';
@@ -52,6 +54,7 @@ import {
 import { crossingAhead, crossingSeconds } from './crossing';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
+import { Hints } from './hints';
 import { Hud, type Readout } from './hud';
 import { flyLesson, LessonDesk } from './lessons';
 import { GATE, RingLock } from './lock';
@@ -256,6 +259,9 @@ class Page {
   private missed = 0;
   /** This flight has been past the edge, and the player was told what it does. */
   private edgeTold = false;
+  /** What a pilot is told near the gate of a system, and which line of that was the last. */
+  private readonly hints = new Hints();
+  private hinted: string | null = null;
   private lostTold = false;
   /** Seconds flown since free flight or the row was chosen. */
   private drilled = 0;
@@ -353,7 +359,8 @@ class Page {
   private newFlight(): Flight {
     const course = chooseCourse(this.seed, this.settings.rocks);
     const leg = buildCourse(course);
-    this.tuning.gateW = ringWorth(leg);
+    fitTuning(this.tuning, leg);
+    this.hud.hasBoosts = hasBoosts(leg);
     this.lessons.start(this.seed);
     this.isLearning ||= this.lessons.current !== null;
     this.hud.isQuiet = this.coach.isQuiet = this.lessons.current !== null;
@@ -433,6 +440,8 @@ class Page {
     this.endedFor = 0;
     this.edgeTold = false;
     this.hasBegun = false;
+    this.hints.reset();
+    this.hinted = null;
     this.lostTold = false;
     this.isPractice = false;
     this.paused = false;
@@ -746,6 +755,13 @@ class Page {
     landing.isAhead = next !== null;
   }
 
+  /** A gate that was missed, and light that no longer helps. */
+  private hintGate(s: Readonly<Flight>, dt: number, now: number): void {
+    const hint = this.hints.see(s, s.charge >= 1, crossingAhead(s).rate, dt);
+    if (hint !== null && hint !== this.hinted) this.hud.toast(hint, now, TUNING.chargeToast);
+    this.hinted = hint;
+  }
+
   /** Points out what a dodge is for and what brings it back. */
   private hintDodge(dt: number, now: number): void {
     const s = this.flight;
@@ -759,7 +775,8 @@ class Page {
       { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, line: slingOffer(s) },
       dt,
     );
-    this.hud.prompt(move, this.lock.index === GATE);
+    const isAstray = !swingsToward(s, this.hands, this.lockedRing());
+    this.hud.prompt(move, this.lock.index === GATE, isAstray);
     this.hud.offerBack(isFlying ? s : null);
     // A prompt covers a line of words, so this one waits for its end.
     if (isFlying && LADDER.includes(this.seed)) {
@@ -773,6 +790,7 @@ class Page {
       const isHeld = this.hands.thrust > 0 && isHeldByGas(s);
       if (this.coach.heldByGas(isHeld, dt, move === null && s.offer === null))
         this.hud.toast(HELD_TOAST, now, TUNING.edgeToast);
+      if (!this.lessons.current) this.hintGate(s, dt, now);
     }
     for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {
       const { type, cause } = event;

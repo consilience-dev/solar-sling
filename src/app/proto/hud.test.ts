@@ -6,8 +6,7 @@ import { DEFAULTS } from './tune';
 
 const nothing = (): void => {};
 
-/** Everything that stands on the page before the first flight: the start card and the Sliders panel. */
-function wordsOf(isOffered: boolean): string {
+function page(isOffered: boolean) {
   const root = document.createElement('div');
   const actions: HudActions = {
     ...{ start: nothing, again: nothing, next: nothing, free: nothing, learn: nothing },
@@ -22,7 +21,14 @@ function wordsOf(isOffered: boolean): string {
     { again: nothing, next: nothing, show: nothing, skip: nothing, open: nothing },
     isOffered,
   );
-  new Hud(root, DEFAULTS, actions, false, desk).showStart('rocket', false);
+  return { root, hud: new Hud(root, DEFAULTS, actions, false, desk) };
+}
+
+/** Everything that stands on the page before the first flight: the start card and the Sliders panel. */
+function wordsOf(isOffered: boolean, hasBoosts = true): string {
+  const { root, hud } = page(isOffered);
+  hud.hasBoosts = hasBoosts;
+  hud.showStart('rocket', false);
   return root.textContent ?? '';
 }
 
@@ -34,4 +40,23 @@ it('shows the way to the lessons only on a page that offers them', () => {
   expect(plain).toContain('Momentum flight');
   expect(plain).toContain('The Lighthouse');
   expect(plain).not.toMatch(/learn to fly|lesson/i);
+});
+
+it('lists the key for a boost only where the ship has one', () => {
+  expect(wordsOf(false)).toContain('one hard kick');
+  expect(wordsOf(false, false)).not.toContain('one hard kick');
+});
+
+it('says to turn the nose first where a swing would go away from the target', () => {
+  const { hud } = page(false);
+  const said = (isAstray: boolean) => {
+    hud.prompt('costlySling', true, isAstray);
+    // biome-ignore lint/complexity/useLiteralKeys: the words, without a whole frame of the display
+    const line = hud['promptOf'](0) ?? [];
+    return line.map((part) => (typeof part === 'string' ? part : part.key)).join('');
+  };
+  expect(said(false)).toBe('Too fast for the gate. Hold V to swing, costs speed');
+  expect(said(true)).toBe(
+    'Too fast for the gate. Nose toward it, then hold V to swing, costs speed',
+  );
 });
