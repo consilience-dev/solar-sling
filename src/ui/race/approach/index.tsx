@@ -37,6 +37,7 @@ interface Shows {
   isLocked: Signal<boolean>;
   others: Signal<readonly string[]>;
   hasMoved: Signal<boolean>;
+  way: Signal<string>;
   zoom: Signal<number>;
 }
 
@@ -58,6 +59,18 @@ const placed = (mark: Readonly<ChartMark> | null, zoom: number): string =>
   mark
     ? `translate(${(mark.right * unit * zoom).toFixed(1)} ${(-mark.up * unit * zoom).toFixed(1)})`
     : '';
+
+/**
+ * The way from a mark past the near face of the star to a gate beside it. It runs straight across from the far side and
+ * doubles back from the gate's own, which shows the turn.
+ */
+function wayTo({ gate, sides }: SystemChart, mark: Readonly<ChartMark>, zoom: number): string {
+  if (!gate || sides.length === 0) return '';
+  const { x, y } = gatePlace({ ...gate, x: gate.x * zoom, y: gate.y * zoom });
+  const by = unit * zoom;
+  const from = `${(mark.right * by).toFixed(1)} ${(-mark.up * by).toFixed(1)}`;
+  return `M${from}C0 0 0 0 ${x.toFixed(1)} ${y.toFixed(1)}`;
+}
 
 /** How much smaller than usual a chart is drawn, so that every star is on it whole. */
 function zoomOf({ stars }: SystemChart): number {
@@ -92,7 +105,6 @@ function zoomed(chart: SystemChart, by: number): SystemChart {
     gate: chart.gate && round(chart.gate),
     rocks: chart.rocks.map(round),
     roads: chart.roads.map(({ line, radius }) => ({ line: line.map(spot), radius: radius * by })),
-    discs: chart.discs.map((d) => ({ ...spot(d), long: d.long * by, short: d.short * by })),
     flows: apart(chart.flows.map(spot)),
   };
 }
@@ -125,12 +137,12 @@ const Gate = ({ gate }: { gate: Round }) => {
 
 const Flows = ({ flows }: Pick<SystemChart, 'flows'>) => (
   <>
-    {flows.map(({ turn, isFar, ...spot }, i) => {
+    {flows.map(({ turn, ...spot }, i) => {
       const { cx, cy } = at(spot);
       return (
         <path
           key={i}
-          class={`chart-flow ${isFar ? 'is-far' : ''}`}
+          class="chart-flow"
           d="M-9 -6L-2 0L-9 6M1 -6L8 0L1 6"
           transform={`translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${(-turn).toFixed(1)})`}
         />
@@ -175,15 +187,6 @@ const Sides = ({ chart: { sides, gate }, zoom }: { chart: SystemChart; zoom: num
 
 const Bodies = ({ chart }: { chart: SystemChart }) => (
   <>
-    {chart.discs.map((disc, i) => (
-      <ellipse
-        key={i}
-        class="chart-gas"
-        rx={disc.long * unit}
-        ry={disc.short * unit}
-        transform={`translate(${disc.x * unit} ${-disc.y * unit}) rotate(${-disc.turned})`}
-      />
-    ))}
     {chart.roads.map(({ line, radius }, i) => (
       <polyline
         key={i}
@@ -192,7 +195,7 @@ const Bodies = ({ chart }: { chart: SystemChart }) => (
         stroke-width={2 * radius * unit}
       />
     ))}
-    <Flows flows={chart.flows.filter((f) => f.isFar)} />
+    <Flows flows={chart.flows} />
     {chart.stars.map((star, i) => (
       <circle key={i} class="chart-light" {...at(star)} r={star.light * unit} />
     ))}
@@ -202,7 +205,6 @@ const Bodies = ({ chart }: { chart: SystemChart }) => (
     {chart.stars.map((star, i) => (
       <circle key={i} class="chart-star" {...at(star)} r={star.radius * unit} />
     ))}
-    <Flows flows={chart.flows.filter((f) => !f.isFar)} />
     {chart.gate && <Gate gate={chart.gate} />}
   </>
 );
@@ -225,6 +227,7 @@ const Chart = ({ shows, plan }: { shows: Shows; plan: ApproachPlan }) => {
       <svg viewBox={BOX} aria-hidden="true">
         <Bodies chart={chart} />
         <circle class="chart-shell" r={unit * zoom} />
+        <path class="chart-way" d={shows.way.value} />
         <Sides chart={chart} zoom={zoom} />
         {shows.hasMoved.value && (
           <g class="chart-own" transform={placed(plan.own, zoom)}>
@@ -283,6 +286,7 @@ export function createApproachDisplay(mount: HTMLElement): ApproachDisplay {
     isLocked: signal(false),
     others: signal([]),
     hasMoved: signal(false),
+    way: signal(''),
     zoom: signal(1),
   };
   const root = document.createElement('div');
@@ -301,7 +305,9 @@ export function createApproachDisplay(mount: HTMLElement): ApproachDisplay {
     update({ mark, isLocked, others }) {
       shows.mark.value = placed(mark, shows.zoom.value);
       shows.isLocked.value = isLocked;
-      const own = shows.plan.value?.own ?? mark;
+      const plan = shows.plan.value;
+      if (plan) shows.way.value = wayTo(plan.chart, mark, shows.zoom.value);
+      const own = plan?.own ?? mark;
       shows.hasMoved.value = Math.hypot(mark.right - own.right, mark.up - own.up) > TUNING.moved;
       const places = others.map((other) => placed(other, shows.zoom.value));
       if (places.join() !== shows.others.value.join()) shows.others.value = places;

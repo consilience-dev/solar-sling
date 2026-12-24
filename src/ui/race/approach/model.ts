@@ -21,11 +21,9 @@ export interface SystemChart {
   rocks: readonly Round[];
   /** Roads of gas, each round a line of places. */
   roads: readonly { line: readonly Spot[]; radius: number }[];
-  /** Flat rings of gas, as wide ovals. `turned` is how far the long side is turned from level, degrees, right side up. */
-  discs: readonly (Spot & { long: number; short: number; turned: number })[];
-  /** Which way the gas goes. `turn` is up from the right, degrees. What is beyond the star is drawn behind it. */
-  flows: readonly (Spot & { turn: number; isFar: boolean })[];
-  /** What the ship meets on each side of the star, three words at most. The places are unit steps from the star. */
+  /** Which way the gas of the roads goes. `turn` is up from the right, degrees. */
+  flows: readonly (Spot & { turn: number })[];
+  /** What sets a side of the star apart, in two or three words, where the sides differ. The places are unit steps from it. */
   sides: readonly (Spot & { text: string })[];
 }
 
