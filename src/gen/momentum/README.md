@@ -118,6 +118,10 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
   or a mark that follows it.
 - **`arrival`** is a ring round the large star (`least` equals `radius`): the pilot chooses only the side. A ship that nobody
   flies goes past the star and through the gate from every side in 30 s or less.
+- **`arrival.sides`** leaves out the right half of the ring. The best way out takes 7.9 to 8.4 s from the left, 8.7 to 8.9 s
+  from over and under the star, and 9.6 to 11.2 s from the right. No side is quicker than the left, on either clock.
+- **The falling gas is the danger.** A ship that lies in it with the engine off falls onto the small star within ten
+  seconds. The engine gets it out.
 - **The road** of gas rises over the falling gas and comes down to the gate. It takes 20 s with no key held.
 - **The ghosts:** the Ace takes both stars, on the sling, and the other three go round the large one.
 - `system` is what the view draws the stars from. There is no `landmark`.
