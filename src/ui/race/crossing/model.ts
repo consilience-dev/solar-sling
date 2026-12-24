@@ -11,8 +11,13 @@ export interface CrossingPlan {
   fullLevel: number;
   /** Seconds are the ship's, years are the galaxy's. */
   sections: Readonly<Record<Section, { seconds: number; years: number }>>;
-  /** Another pilot's crossing, marked on the ladder. `color` is CSS. */
-  ghost: { name: string; color: string; topLevel: number } | null;
+  /** Seconds aboard with twice the charge, or null after a full burn, which more charge would not shorten. */
+  withTwice: number | null;
+  /**
+   * Another crossing, marked on the ladder. `color` is CSS. One of the pilot's own, such as "Last time", goes by its
+   * name alone; any other is called a ghost.
+   */
+  ghost: { name: string; color: string; topLevel: number; isOwn: boolean } | null;
 }
 
 /** Read on every frame. */

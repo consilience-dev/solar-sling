@@ -10,10 +10,12 @@ import {
   DISTANCES,
   displayNow,
   displayPlan,
+  markFor,
   planOf,
   resultLine,
   SLIDERS,
 } from './choices';
+import { Joins } from './joins';
 import { fillMoment, newMoment } from './moment';
 import { openPicture } from './view';
 
@@ -104,14 +106,35 @@ function row<T extends string | number>(
   );
 }
 
-function slider(label: string, name: 'k' | 'mark', unit: string, digits: number): HTMLElement {
+type SliderName = keyof typeof SLIDERS;
+/** Puts a slider where its choice is, after another one moved it. */
+const redraw = {} as Record<SliderName, () => void>;
+const tie = make('input', { type: 'checkbox', checked: true });
+function follow(): void {
+  if (!tie.checked) return;
+  choices.mark = markFor(choices.k, crossing.CROSSING_TUNING);
+  redraw.mark();
+}
+tie.onchange = () => {
+  follow();
+  tellAhead();
+};
+
+function slider(label: string, name: SliderName, unit: string, digits: number): HTMLElement {
   const { min, max, step } = SLIDERS[name];
   const input = make('input', { type: 'range', min: `${min}`, max: `${max}`, step: `${step}` });
-  input.value = String(choices[name]);
-  const value = make('output', {}, `${choices[name].toFixed(digits)} ${unit}`);
+  const value = make('output');
+  redraw[name] = () => {
+    input.value = String(choices[name]);
+    value.textContent = `${choices[name].toFixed(digits)} ${unit}`;
+  };
+  redraw[name]();
   input.oninput = () => {
     choices[name] = Number(input.value);
-    value.textContent = `${choices[name].toFixed(digits)} ${unit}`;
+    // Moved by hand, the mark no longer goes by the push.
+    if (name === 'mark') tie.checked = false;
+    else follow();
+    redraw[name]();
     tellAhead();
   };
   return make('label', { className: 'slider' }, make('span', {}, label), input, value);
@@ -139,6 +162,7 @@ const card = make(
     make('summary', {}, 'Sliders'),
     slider('Drive time k: less is a harder push', 'k', 's', 2),
     slider('Charge 1 is this far short of a full burn', 'mark', 'levels', 1),
+    make('label', { className: 'tie' }, tie, 'Move it with k, so that the coast stays as long'),
   ),
   ahead,
   make('button', { type: 'button', className: 'go', onclick: () => void go() }, 'Go'),
@@ -184,11 +208,18 @@ function build(): Promise<void> {
   if (built.lightYears === lightYears) return built.isDone;
   isReady = false;
   const isDone = built.isDone
+    // One that failed does not take the next one with it.
+    .catch(() => {})
     .then(() => (choices.lightYears === lightYears ? picture.load(lightYears) : undefined))
     .then(() => {
       if (choices.lightYears === lightYears) isReady = true;
     });
   built = { lightYears, isDone };
+  isDone.catch((error: unknown) => {
+    console.error('The crossing could not be drawn.', error);
+    // The same distance may be tried again.
+    if (built.isDone === isDone) built.lightYears = 0;
+  });
   return isDone;
 }
 
@@ -207,10 +238,11 @@ async function go(): Promise<void> {
   plan = next;
   seconds = TUNING.wait;
   sinceArrival = 0;
+  joins.start();
   isFlying = true;
   (document.activeElement as HTMLElement | null)?.blur();
   picture.restart();
-  display.start(displayPlan(plan, before));
+  display.start(displayPlan(crossing, plan, before));
   hasFlown = true;
   show('crossing');
 }
@@ -235,8 +267,10 @@ for (const kind of ['pointerup', 'pointercancel'] as const)
   });
 
 const moment = newMoment();
+const joins = new Joins();
 
-function frame(dt: number): void {
+/** `took` is the true time since the last frame, however long, for the line of the result. */
+function frame(dt: number, took = dt): void {
   controls.settle();
   controls.read(held);
   for (const command of controls.commands()) {
@@ -249,12 +283,13 @@ function frame(dt: number): void {
   fillMoment(moment, plan, state, seconds);
   picture.update(moment, dragFrom ? drag : controls.look(), dt);
   if (!isFlying) return;
+  joins.see(plan, seconds, took);
   display.update(displayNow(state));
   if (state.part !== 'arrived') return;
   sinceArrival += dt;
   if (sinceArrival < TUNING.cardAfter) return;
   isFlying = false;
-  line.textContent = resultLine(plan, choices.charge);
+  line.textContent = `${resultLine(plan, choices.charge)} · ${joins}`;
   copy.textContent = 'Copy';
   show('result');
 }
@@ -267,7 +302,7 @@ let last: number | null = null;
 const loop = (ms: number) => {
   const dt = last === null ? 0 : (ms - last) / 1000;
   last = ms;
-  frame(dt > TUNING.longestFrame ? 0 : dt);
+  frame(dt > TUNING.longestFrame ? 0 : dt, dt);
   requestAnimationFrame(loop);
 };
 // For checks without a graphics card: the page draws only when told to, `window.step(dt)`.

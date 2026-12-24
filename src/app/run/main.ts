@@ -9,6 +9,7 @@ import { createCrossingDisplay } from '@/ui/race/crossing';
 import type { Commands } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
 import { displayNow, displayPlan } from '../crossing/choices';
+import { Joins } from '../crossing/joins';
 import { fillMoment, newMoment } from '../crossing/moment';
 import { HULL } from '../proto/adapter';
 import { el } from '../proto/dom';
@@ -59,6 +60,7 @@ async function start(): Promise<void> {
   const held = nothingHeld();
   const hands = noHands();
   const moment = newMoment();
+  const joins = new Joins();
   let pilot: momentum.Pilot | null = null;
   let isFlying = false;
   let isReady = false;
@@ -182,9 +184,10 @@ async function start(): Promise<void> {
     }
     section = 'crossing';
     since = 0;
+    joins.start();
     race.show(false);
     cross.show(true);
-    cross.start(displayPlan(run.crossing, null));
+    cross.start(displayPlan(crossing, run.crossing, null));
   }
 
   function begin(): void {
@@ -256,12 +259,13 @@ async function start(): Promise<void> {
     game.render(frame);
   }
 
-  function drawCrossing(dt: number): void {
+  function drawCrossing(dt: number, took: number): void {
     const { run, flight } = session;
     const c = run.crossing!;
     const isThere = starRun.isOver(run);
     if (isThere) since += dt;
     fillMoment(moment, c, run.moment, isThere ? c.aboard + since : run.crossed);
+    joins.see(c, moment.seconds, took);
     const frame = { alpha: 1, dt, time: clock };
     view.crossing.look(...controls.look());
     view.cross(moment, frame);
@@ -270,14 +274,15 @@ async function start(): Promise<void> {
     cross.update(displayNow(run.moment));
     game.render(frame);
     if (isThere && since > TUNING.cardAfter && page.dataset.shows !== 'result') {
-      line.textContent = runLine(run);
+      line.textContent = `${runLine(run)} · ${joins}`;
       copy.textContent = 'Copy';
       cross.card(true);
       show('result');
     }
   }
 
-  function frame(dt: number): void {
+  /** `took` is the true time since the last frame, however long, for the line of the result. */
+  function frame(dt: number, took = dt): void {
     clock += dt;
     controls.settle();
     controls.read(held);
@@ -295,7 +300,7 @@ async function start(): Promise<void> {
       session.advance(dt, fly);
       follow(dt);
     }
-    if (section === 'crossing') drawCrossing(dt);
+    if (section === 'crossing') drawCrossing(dt, took);
     else if (isReady) drawFlight(waits ? 0 : dt);
   }
 
@@ -318,9 +323,9 @@ async function start(): Promise<void> {
 
   let last: number | null = null;
   const loop = (ms: number) => {
-    const dt = last === null ? 0 : Math.min(TUNING.longestFrame, (ms - last) / 1000);
+    const took = last === null ? 0 : (ms - last) / 1000;
     last = ms;
-    frame(document.hidden ? 0 : dt);
+    frame(document.hidden ? 0 : Math.min(TUNING.longestFrame, took), took);
     requestAnimationFrame(loop);
   };
   // For checks without a graphics card: the page draws only when told to, `window.step(dt)`, and a pilot may fly it.
