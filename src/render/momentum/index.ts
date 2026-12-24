@@ -32,6 +32,7 @@ import { BellyField, StallDish } from './field';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
 import { type GhostShip, GhostShips } from './ghosts';
+import { Giants } from './giants';
 import { Haze } from './haze';
 import { FlightHud, type Landing } from './hud';
 import { Hulls } from './hulls';
@@ -186,6 +187,7 @@ export function createFlightView(host: ViewHost): FlightView {
       body,
       world,
       hulls: new Hulls(ctx, leg),
+      giants: new Giants(ctx, leg, star?.object.position),
       field: new BellyField(ctx),
       dish: new StallDish(ctx),
       keel: new Keel(ctx),
@@ -209,6 +211,7 @@ export function createFlightView(host: ViewHost): FlightView {
       made.gas.object,
       made.ringDust.object,
       made.hulls.object,
+      made.giants.object,
       made.field.object,
       made.dish.object,
       made.keel.object,
@@ -238,6 +241,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.gas.dispose();
     parts.ringDust.dispose();
     parts.hulls.dispose();
+    parts.giants.dispose();
     parts.field.dispose();
     parts.dish.dispose();
     parts.keel.dispose();
@@ -372,6 +376,7 @@ export function createFlightView(host: ViewHost): FlightView {
       motes.setRing(rings.lamps[0]?.middle);
       mist.update(pose.position);
       gas.update(pose.position, dt);
+      parts.giants.update(dt);
       parts.ringDust.update(pose.velocity, camera.fov);
       star?.update(camera, time, dt);
       parts.body?.update(camera, time, dt);

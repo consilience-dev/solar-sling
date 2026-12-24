@@ -1,6 +1,7 @@
 import type { CruiseHazard, CruiseState, LegSpec, ShipStats } from '@/contracts';
 import { DEFAULT_BALANCE } from '@/contracts';
 import { cruise, momentum } from '@/sim';
+import { giantsOf } from './giants';
 import { landmarkOf } from './landmark';
 import type { FlightPose } from './pose';
 
@@ -13,8 +14,10 @@ const SCENERY = cruise.fxFork;
 export function legFor(leg: FlightLeg): LegSpec {
   const first = SCENERY.destinations[0]!;
   const { x, y } = leg.destination;
-  // It is not drawn as a rock.
-  const landmark = landmarkOf(leg)?.rock;
+  // These have pictures of their own.
+  const own = new Set(giantsOf(leg).flatMap((g) => g.rocks));
+  const landmark = landmarkOf(leg);
+  if (landmark) own.add(landmark.rock);
   return {
     ...SCENERY,
     seed: leg.seed,
@@ -25,7 +28,7 @@ export function legFor(leg: FlightLeg): LegSpec {
         kind: 'debris',
         damage: 1,
         ...r,
-        ...(i === landmark && { radius: 0 }),
+        ...(own.has(i) && { radius: 0 }),
       }),
     ),
     pickups: [],
