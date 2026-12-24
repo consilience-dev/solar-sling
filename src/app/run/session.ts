@@ -30,13 +30,7 @@ export const RACE: starRun.RunPlan = {
   sections: [
     { type: 'system', map: LIGHTHOUSE.id, version: LIGHTHOUSE.version },
     { type: 'crossing', lightYears: 4.2, to: PAIR.name },
-    {
-      type: 'system',
-      map: PAIR.id,
-      version: PAIR.version,
-      // The way round the small star is slower to the gate, and its charge wins far more in the crossing.
-      lines: { legend: 'ace', ace: 'legend' },
-    },
+    { type: 'system', map: PAIR.id, version: PAIR.version },
     { type: 'crossing', lightYears: 4.2, to: 'The finish star' },
   ],
 };
@@ -50,9 +44,13 @@ export async function fetchSystems({ sections }: starRun.RunPlan): Promise<void>
 
 export type Rung = 'cadet' | 'pilot' | 'ace' | 'legend';
 
-/** The line that a pilot of the crew flies through a system of a run, or null if its map has none. */
+/**
+ * The line that a pilot of the crew flies through a system of a run, or null if its map has none. A race ranks by the
+ * ship's clock, so where a map has lines for that clock they go before the quickest ways to its gate.
+ */
 export function lineOf({ map, lines }: starRun.SystemSection, rung: Rung): momentum.Line | null {
-  return fetchedMap(map)?.lines?.()[(lines?.[rung] ?? rung) as Rung] ?? null;
+  const file = fetchedMap(map);
+  return (file?.raceLines ?? file?.lines)?.()[(lines?.[rung] ?? rung) as Rung] ?? null;
 }
 
 /** A run names a map without a seed, so it is flown with the first. */

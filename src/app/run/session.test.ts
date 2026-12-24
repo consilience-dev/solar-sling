@@ -268,10 +268,15 @@ describe('the race of two systems', () => {
   });
 
   it.each(['lighthouse', 'pair'])(
-    'brings a ship that nobody flies through the gate from every side: %s',
+    'brings a ship that nobody flies through the gate from every side that the map offers: %s',
     (id) => {
       const leg = fetchedMap(id)!.build(1, {});
-      for (let side = 0; side < 360; side += 15) {
+      const offered = arrivalOf(leg)!.sides ?? [];
+      const sides = (offered.length > 0 ? offered : [[0, 345]]).flatMap(([from, to]) => {
+        const step = (to! - from!) / 23;
+        return Array.from({ length: 24 }, (_, i) => from! + i * step);
+      });
+      for (const side of sides) {
         const angle = (side * Math.PI) / 180;
         const flight = setDown(leg, runTuning(), { right: Math.cos(angle), up: Math.sin(angle) });
         while (flight.outcome === null && flight.seconds < 40)

@@ -7,8 +7,9 @@ type Vec = [x: number, y: number, z: number];
 
 /**
  * Seen from the point that both stars go round: +z is the way the ship comes in, +x the pilot's right. The large star
- * stands on the right of the way in and the small one behind it on the left, and the gate is back on the near side of the
- * small one. So whoever flies round both, and comes back, has the shortest way that gathers light enough. 1 cu is 25 km.
+ * stands on the right of the way in and the small one behind it on the left. The ship comes in so high that its way
+ * straight on leads over both, and the gate stands at that height to the left of the small one, entered on the way back.
+ * So the quickest way is a turn on the sling over the small star. 1 cu is 25 km.
  */
 const TUNING = {
   /** How much light counts for. The stars' own numbers say how it is shared between them. */
@@ -23,10 +24,10 @@ const TUNING = {
   /** The pilot chooses the side of the large star on which to arrive, and always as far from the line through its middle, cu. */
   aim: [720, 0] as [x: number, y: number],
   arrival: 1050,
-  sides: [120, 180] as [from: number, to: number],
+  sides: [115, 170] as [from: number, to: number],
   /**
-   * The safe road: wide of the large star, over the bridge of gas, round behind the small one and back to the gate. It
-   * carries a ship that drifts, and is too thin to hold one that burns.
+   * The safe road: straight in past the large star, and up to where it passes high over the small one. It carries a ship
+   * that drifts, and is too thin to hold one that burns.
    */
   river: {
     line: [
@@ -36,26 +37,20 @@ const TUNING = {
       [-167, 863, -133],
     ] as Vec[],
     flow: 185,
-    radius: 120,
-    gas: { drag: 0.5, pull: 53, fuel: 2, edge: 60 },
+    radius: 194,
+    gas: { drag: 0.5, pull: 38, fuel: 2, edge: 60 },
   },
-  /** Two thin streams that lead whoever drifts in above or below the road onto it, before the small star is in the way. */
-  feeders: {
-    lines: [
-      [
-        [-496, 8, -3299],
-        [-173, 595, -1669],
-      ],
-      [
-        [228, 683, -3569],
-        [-151, 683, -1721],
-      ],
-    ] as Vec[][],
+  /** A thin stream that leads whoever drifts in below the road up onto it, before the small star is in the way. */
+  feeder: {
+    line: [
+      [-556, 98, -3245],
+      [-277, 598, -1727],
+    ] as Vec[],
     flow: 185,
-    radius: 297,
-    gas: { drag: 0.5, pull: 35, fuel: 2, edge: 60 },
+    radius: 251,
+    gas: { drag: 0.5, pull: 12, fuel: 2, edge: 60 },
   },
-  /** Its second part, over the small star and round behind it, turns too hard to drift along, and holds everybody. */
+  /** Its second part turns down to the gate, and holds everybody. It lies over the race line, which it would bend. */
   loop: {
     line: [
       [-167, 863, -133],
@@ -80,30 +75,19 @@ const TUNING = {
     radius: 150,
     gas: { drag: 0.3, pull: 220, fuel: 2, edge: 60 },
   },
-  /** Where it strikes the small star it is flung round it. */
-  whirl: {
-    inner: 420,
-    outer: 620,
-    half: 90,
-    rounds: [
-      { at: 420, round: 130, inward: 0 },
-      { at: 620, round: 110, inward: 20 },
-    ],
-    gas: { drag: 0.3, pull: 220, fuel: 2, edge: 40 },
-  },
   gate: { at: [-1234, 707, 215] as Vec, along: [-0.266, 0, -0.964] as Vec, radius: 190 },
   /**
-   * Four streams run together before the gate, as a funnel. Where they overlap the gas moves straight on, and toward the
+   * Three streams run together before the gate, as a funnel. Where they overlap the gas moves straight on, and toward the
    * edge it moves inward. So it gathers whoever comes out of the swing a little off, and brings the ship in.
    */
   mouth: {
-    long: 620,
-    wide: 405,
+    long: 560,
+    wide: 344,
     // It ends before the gate: where it met the gas from behind, a slow ship came to rest between the two.
-    near: 252,
-    radius: 250,
-    flow: 350,
-    gas: { drag: 3, pull: 316, fuel: 2, edge: 80 },
+    near: 246,
+    radius: 266,
+    flow: 368,
+    gas: { drag: 2.4, pull: 419, fuel: 2, edge: 80 },
   },
   /** Whoever misses the gate is caught here, and led back: past the gate, and far behind the small star. */
   nets: [
@@ -244,8 +228,7 @@ const turned = ([x, y, z]: Vec): Vec => {
 };
 
 export function makePair(): PairMap {
-  const { start, aim, river, feeders, loop, bridge, whirl, gate, mouth, harbour, nets, net, room } =
-    TUNING;
+  const { start, aim, river, feeder, loop, bridge, gate, mouth, harbour, nets, net, room } = TUNING;
   const at = place([0, 0, 0]);
   const plain = bodies.whiteDwarfPair();
   const system: bodies.BodySystem = { ...plain, charge: TUNING.charge };
@@ -336,13 +319,11 @@ export function makePair(): PairMap {
         river.line.map(() => river.flow),
         river.gas,
       ),
-      ...feeders.lines.map((line) =>
-        tube(
-          line,
-          feeders.radius,
-          line.map(() => feeders.flow),
-          feeders.gas,
-        ),
+      tube(
+        feeder.line,
+        feeder.radius,
+        feeder.line.map(() => feeder.flow),
+        feeder.gas,
       ),
       tube(
         last,
@@ -350,32 +331,19 @@ export function makePair(): PairMap {
         last.map(() => loop.flow),
         loop.gas,
       ),
-      ...[0, 1, 2, 3].map((quarter) => {
+      ...[90, 210, 330].map((degrees) => {
         const [x, y, z] = ahead(mouth.long);
         const [ux, , uz] = unit(gate.along);
-        // To the four sides of the way in, which lies flat.
-        const [aside, up] = [
-          [1, 0],
-          [0, 1],
-          [-1, 0],
-          [0, -1],
-        ][quarter]!;
-        const far: Vec = [
-          x - uz * aside! * mouth.wide,
-          y + up! * mouth.wide,
-          z + ux * aside! * mouth.wide,
-        ];
-        return tube([far, ahead(mouth.near)], mouth.radius, [mouth.flow, mouth.flow], mouth.gas);
+        // Round the way in, which lies flat.
+        const aside = mouth.wide * cos((degrees * PI) / 180);
+        const up = mouth.wide * sin((degrees * PI) / 180);
+        return tube(
+          [[x + uz * aside, y + up, z - ux * aside], ahead(mouth.near)],
+          mouth.radius,
+          [mouth.flow, mouth.flow],
+          mouth.gas,
+        );
       }),
-      {
-        ...whirl.gas,
-        disc: {
-          ...middles[0]!,
-          normal: [0, 1, 0],
-          ...{ inner: whirl.inner, outer: whirl.outer, half: whirl.half },
-          rounds: whirl.rounds.map((r) => ({ ...r })),
-        },
-      },
       tube(bridge.line.map(turned), bridge.radius, bridge.flow, bridge.gas),
       ...nets.flatMap(({ at: where, normal, outer, ways }) => [
         tube(

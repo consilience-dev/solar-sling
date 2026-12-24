@@ -8,6 +8,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { bodies, momentum } from '@/sim';
 import type { LightInfo, RenderContext } from '../core/types';
+import { rockName } from './hud';
 import { LandmarkSystem, systemName, systemRocks } from './landmark-system';
 import { legFor } from './stand-in';
 
@@ -33,6 +34,7 @@ describe('a course round a system of bodies', () => {
     expect(systemRocks(leg)).toEqual([1, 2]);
     expect(legFor(leg).hazards.map((h) => h.radius)).toEqual([20, 0, 0]);
     expect([0, 1, 2].map((i) => systemName(leg, i))).toEqual([null, 'STAR', 'STAR']);
+    expect([0, 1, 2].map((i) => rockName(leg, i))).toEqual(['ROCK', 'STAR', 'STAR']);
     expect(systemRocks({ ...plain, rocks: [] })).toEqual([]);
   });
 

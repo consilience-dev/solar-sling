@@ -780,18 +780,21 @@ class Page {
   private hintDodge(dt: number, now: number): void {
     const s = this.flight;
     const isFlying = this.flying && !this.paused && s.outcome === null;
-    const isRinged = isFlying && !this.loading && this.view.rockAhead();
+    const danger = isFlying && !this.loading ? this.view.rockAhead() : null;
     this.watchApproach(isFlying, dt);
     this.watchLanding(isFlying, now);
     const isGate = this.lock.index === GATE;
     const move = this.coach.prompt(
       // On the sling the ship does not go straight on, so no rock ahead is one to dodge.
-      { isRocked: isRinged && !s.sling, isTooLate: isTooFast(s, this.ahead.approach, isGate) },
+      {
+        isRocked: danger !== null && !s.sling,
+        isTooLate: isTooFast(s, this.ahead.approach, isGate),
+      },
       { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, line: slingOffer(s) },
       dt,
     );
     const isAstray = !swingsToward(s, this.hands, this.lockedRing());
-    this.hud.prompt(move, isGate, isAstray);
+    this.hud.prompt(move, isGate, isAstray, danger);
     this.hud.offerBack(isFlying ? s : null);
     // A prompt covers a line of words, so this one waits for its end.
     if (isFlying && LADDER.includes(this.seed)) {

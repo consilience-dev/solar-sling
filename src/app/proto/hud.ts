@@ -392,9 +392,13 @@ export class Hud {
 
   /** The line of a sling goes where the nose leans, and now that is away from the target. */
   private isAstray = false;
+  /** What the ship is about to hit. */
+  private danger = 'Rock';
 
   /** While it is up it takes the place of a teaching line. */
-  prompt(move: Move | null, isGate = false, isAstray = false): void {
+  prompt(move: Move | null, isGate = false, isAstray = false, danger: string | null = null): void {
+    // The words stay for a moment after the danger has gone by, and so does its name.
+    if (danger) this.danger = danger[0] + danger.slice(1).toLowerCase();
     this.prompted = move;
     this.isAstray = isAstray;
     this.target = isGate ? 'the gate' : 'this ring';
@@ -417,7 +421,7 @@ export class Hud {
     const cap = { key: this.nameOf('dodge') };
     if (this.prompted === 'dodge')
       return [
-        isPad ? 'Rock ahead. Stick aside and ' : 'Rock ahead. Hold a side and ',
+        `${this.danger} ahead. ${isPad ? 'Stick aside' : 'Hold a side'} and `,
         cap,
         ' to dodge',
       ];

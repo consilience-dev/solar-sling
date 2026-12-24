@@ -64,7 +64,7 @@ export const MAPS: readonly MapPiece[] = [
     id: 'pair',
     version: 5,
     name: 'The Pair',
-    line: 'Two white dwarfs. Past the large one, round the small one and back to the gate.',
+    line: 'Two white dwarfs. Over both, a hard turn on the sling, and into the gate.',
     kmPerCu,
     has: ['starlight', 'gate'],
     bodies: ['white-dwarf-pair'],

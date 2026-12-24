@@ -41,6 +41,20 @@ describe('what a pilot is told near the gate', () => {
     }
   });
 
+  it('says nothing to a ship that goes by the gate the wrong way round', () => {
+    const hints = new Hints();
+    hints.see(at(20, radius + 16), true, null, 0.1);
+    expect(hints.see(at(-5, radius + 16), true, null, 0.1)).toBeNull();
+  });
+
+  it('says nothing to a ship that was beyond the gate before it opened', () => {
+    const hints = new Hints();
+    hints.see(at(-20, radius + 16), false, null, 0.1);
+    hints.see(at(5, radius + 16), false, null, 0.1);
+    expect(hints.see(at(30, radius + 16), true, null, 0.1)).toBeNull();
+    expect(hints.see(at(60, radius + 16), true, null, 0.1)).toBeNull();
+  });
+
   it('sends a ship to the gate once a second of light saves less than a tenth', () => {
     const hints = new Hints();
     const far = at(-2000, 0);

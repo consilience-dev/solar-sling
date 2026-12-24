@@ -658,6 +658,25 @@ describe('markers', () => {
   });
 });
 
+describe('the warning of a thing ahead', () => {
+  const wide = { ...{ x: 0, y: 0, z: 2000, radius: 800 }, ...{ vx: 0, vy: 0, vz: 0 } };
+  const pose = createFlightPose();
+  pose.velocity.set(0, 0, -500);
+
+  it('counts the seconds to the skin, which for a star is long before its middle', () => {
+    const { seconds, touch } = closestPass(wide, pose);
+    expect(seconds).toBeCloseTo(4, 6);
+    expect(touch).toBeCloseTo(2.4, 6);
+    expect(closestPass({ ...wide, x: 480 }, pose).touch).toBeCloseTo(4 - 640 / 500, 6);
+    expect(closestPass(wide, pose, 5).touch).toBeCloseTo(2.39, 6);
+  });
+
+  it('is none for a thing that the ship goes by, however close, or has behind it', () => {
+    expect(closestPass({ ...wide, x: 806 }, pose, 5).touch).toBe(Infinity);
+    expect(closestPass({ ...wide, z: -2000 }, pose).touch).toBe(Infinity);
+  });
+});
+
 describe('swinging rocks', () => {
   const swing = { ...{ ax: 40, ay: 0, az: 0, bx: 0, by: 25, bz: 10 }, seconds: 3 };
   const rock = { ...{ x: 5, y: -8, z: 400, radius: 12 }, ...{ vx: 6, vy: 0, vz: -4 }, swing };
