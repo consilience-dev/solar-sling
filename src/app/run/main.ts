@@ -2,7 +2,7 @@ import '@/ui/fonts';
 import '../crossing/crossing.css';
 import { lighthouseLines } from '@/gen/momentum';
 import { defaultQuality } from '@/render/core/quality';
-import { openRun } from '@/render/run';
+import { openRun, wayOut } from '@/render/run';
 import { crossing, momentum, starRun } from '@/sim';
 import { createRaceDisplay, type FlightData } from '@/ui/race';
 import { createCrossingDisplay } from '@/ui/race/crossing';
@@ -151,8 +151,8 @@ async function start(): Promise<void> {
     page.dataset.shows = what;
   };
 
-  /** The picture and the display follow the section being flown. */
-  function follow(): void {
+  /** The picture and the display follow the section being flown. `dt` is the frame in which it may have changed, s. */
+  function follow(dt = 0): void {
     const { run, flight } = session;
     if (run.system && flown !== flight) {
       flown = flight;
@@ -171,10 +171,17 @@ async function start(): Promise<void> {
       return;
     }
     if (run.system || !run.crossing || (section === 'crossing' && since >= 0)) return;
+    if (section === 'system') {
+      // The flight's camera first goes with the ship as far as the gate, which it passed within this frame.
+      const toGate = Math.max(0, dt - run.crossed);
+      view.flight.update(flight, flight, { alpha: 1, dt: toGate, time: clock }, session.events);
+      view.leave(flight, run.crossing.lightYears);
+    } else {
+      view.show('crossing');
+      view.crossing.jump();
+    }
     section = 'crossing';
     since = 0;
-    view.show('crossing');
-    view.crossing.jump();
     race.show(false);
     cross.show(true);
     cross.start(displayPlan(run.crossing, null));
@@ -227,6 +234,8 @@ async function start(): Promise<void> {
     const { flight, prev, events } = session;
     const frame = { alpha: session.alpha, dt, time: clock };
     const isOpen = momentum.isOpen(flight);
+    // The skies of the crossing are painted meanwhile, a strip in each frame.
+    view.crossing.idle(frame);
     view.flight.setLock(isOpen ? -1 : 0);
     view.flight.look(...controls.look());
     view.flight.update(prev, flight, frame, events);
@@ -255,7 +264,7 @@ async function start(): Promise<void> {
     fillMoment(moment, c, run.moment, isThere ? c.aboard + since : run.crossed);
     const frame = { alpha: 1, dt, time: clock };
     view.crossing.look(...controls.look());
-    view.crossing.update(moment, frame);
+    view.cross(moment, frame);
     const isBurning = run.moment.part === 'burn' || run.moment.part === 'brake';
     sound.frame({ ...flight, thrusting: isBurning }, [], 0);
     cross.update(displayNow(run.moment));
@@ -284,7 +293,7 @@ async function start(): Promise<void> {
     const waits = !isFlying || (section === 'system' && !isReady);
     if (!waits) {
       session.advance(dt, fly);
-      follow();
+      follow(dt);
     }
     if (section === 'crossing') drawCrossing(dt);
     else if (isReady) drawFlight(waits ? 0 : dt);
@@ -305,14 +314,7 @@ async function start(): Promise<void> {
   // The crossing is built while the start card is up, so that nothing is left to build at the gate.
   const ahead = FIRST_RUN.sections.find((s) => s.type === 'crossing')!;
   const { leg } = session.flight;
-  const [x, y, z] = leg.destination.normal!;
-  const gate = view.flight.scene.position.clone();
-  await view.crossing.load({
-    distance: ahead.lightYears,
-    from: leg,
-    start: gate.clone().set(leg.destination.x, leg.destination.y, leg.destination.z),
-    course: gate.clone().set(x, y, z),
-  });
+  await view.crossing.load({ distance: ahead.lightYears, from: leg, ...wayOut(leg) });
 
   let last: number | null = null;
   const loop = (ms: number) => {

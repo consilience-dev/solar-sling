@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import { type Object3D, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
 import type { FrameInfo, QualitySettings } from '@/contracts';
 import { PALETTES } from '../core/palettes';
 import { createRenderer } from '../core/renderer';
@@ -113,6 +113,8 @@ export interface FlightView extends SceneSource {
   cameraAxes(): { right: momentum.Dir; up: momentum.Dir };
   /** A rock has the red ring: the present drift leads into it. */
   rockAhead(): boolean;
+  /** What stands in the system or drifts there: not the sky, the ship and what belongs to it, or the markers. */
+  things(): Object3D[];
   dispose(): void;
 }
 
@@ -470,6 +472,12 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     cameraAxes: () => chase.axes(),
     rockAhead: () => parts?.hud.threatened ?? false,
+    things() {
+      if (!parts) return [];
+      const { solids, motes, mist, gas, ringDust, hulls, giants, rings, star, body, world } = parts;
+      const all = [solids, motes, mist, gas, ringDust, hulls, giants, rings, star, body, world];
+      return all.flatMap((thing) => thing?.object ?? []);
+    },
     prepare(frame) {
       for (const layer of parts?.layers ?? []) layer.prepare?.(frame);
       parts?.banks.prepare();

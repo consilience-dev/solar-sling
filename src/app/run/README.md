@@ -4,5 +4,6 @@ The page of the first run (`npm run run`, built by `npm run run:build`): a syste
 
 - `session.ts` flies one pilot's run without a picture: the list of sections, the maps by id, and the hand-over.
 - `main.ts` is the page. `render/run` keeps the flight's view and the crossing's view both built, so the gate only
-  changes which of them is drawn.
+  changes which of them is drawn. The crossing goes on from the flight's last picture, and the gate and the rocks fall
+  behind at the ship's true speed (`render/run/behind.ts`).
 - With `#step` the page draws only when told to: `flyAs('legend')`, a click on Go, then `step(seconds)`.
