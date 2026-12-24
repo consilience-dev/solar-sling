@@ -183,7 +183,7 @@ describe('the gas round the ship', () => {
     const placeIn = (i: number) => s.leg.mist![i]!.tube!.line[1]!;
     const at = (place: { x: number; y: number; z: number } | null) =>
       thickestGas(Object.assign(s, place ?? { x: 0, y: 9000, z: 0 }));
-    expect([at(placeIn(0)), at(placeIn(2)), at(placeIn(0)), at(null)]).toEqual([0, 2, 0, -1]);
+    expect([at(placeIn(0)), at(placeIn(3)), at(placeIn(0)), at(null)]).toEqual([0, 3, 0, -1]);
   });
 });
 
