@@ -66,15 +66,16 @@ function fly(pilot: momentum.Pilot, [x, y]: [number, number] = [0, 0], most = 12
   return { s, charged, side: side ?? [0, 0], time: s.outcome === 'arrived' ? s.seconds : most };
 }
 
-const WAYS: Record<'front' | 'over' | 'under' | 'behind', Way> = {
-  front: { first: [76, -129, -455], second: [148, -126, -373], speeds: [496, 323, 600] },
-  over: { first: [372, 594, 307], second: [372, 422, 497], speeds: [600, 181, 600] },
-  under: { first: [194, -312, -112], second: [127, -217, 53], speeds: [595, 292, 600] },
-  behind: { first: [-125, 265, 145], second: [-16, 295, 231], speeds: [536, 346, 542] },
+/** Without the sling, which wins more than a second in front of the star. */
+const WAYS: Record<'over' | 'under', Way> = {
+  over: { first: [-251, 234, -238], second: [30, 332, 29], speeds: [365, 337, 526] },
+  under: { first: [-53, -299, -333], second: [258, -271, -57], speeds: [398, 390, 422] },
 };
+/** Over the star, lower and slower. */
+const BRIGHT: Way = { first: [-289, 96, -166], second: [-145, 302, 13], speeds: [278, 276, 683] };
 
 describe('the Lighthouse', () => {
-  it('has four ways past the star that take nearly the same time', { timeout: SLOW }, () => {
+  it('is flown over the star as quickly as under it', { timeout: SLOW }, () => {
     const times = Object.entries(WAYS).map(([name, line]) => {
       const { s, side, time } = fly(along(line));
       const [high, beyond] = side;
@@ -86,15 +87,8 @@ describe('the Lighthouse', () => {
       expect([name, s.hits]).toEqual([name, 0]);
       return time;
     });
-    // Three of them so near that a pilot has to try them.
-    const [first, , third, last] = times.toSorted((a, b) => a - b) as [
-      number,
-      number,
-      number,
-      number,
-    ];
-    expect(third).toBeLessThan(1.1 * first);
-    expect(last).toBeLessThan(1.15 * first);
+    // So near that a pilot has to try them.
+    expect(Math.max(...times)).toBeLessThan(1.1 * Math.min(...times));
   });
 
   it('is far quicker by any of them than for somebody who takes care, and has fuel for it', {
@@ -118,29 +112,6 @@ describe('the Lighthouse', () => {
     }
   });
 
-  it('carries a ship that only drifts down the last of the road through the gate', () => {
-    const [nx, ny, nz] = gate.normal;
-    const [right, up]: Vec[] = [unit([nz, 0, -nx]), unit([-nx * ny, nx * nx + nz * nz, -nz * ny])];
-    for (const speed of [60, 130])
-      for (const [x, y] of [0, 60, 120].flatMap(
-        (a) =>
-          [
-            [a, 0],
-            [-a, 0],
-            [0, a],
-            [0, -a],
-          ] as const,
-      )) {
-        const from = plus(plus(plus(at(gate), gate.normal as Vec, -380), right!, x), up!, y);
-        const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
-        Object.assign(s, { x: from[0], y: from[1], z: from[2], charge: 2 });
-        Object.assign(s, { vx: speed * nx, vy: speed * ny, vz: speed * nz });
-        s.gateTaken.fill(1);
-        while (s.outcome === null && s.seconds < 10) momentum.stepFlight(s, idle(), DT);
-        expect([speed, x, y, s.outcome]).toEqual([speed, x, y, 'arrived']);
-      }
-  });
-
   it('carries a ship that does nothing after its first push through the open gate', {
     timeout: SLOW,
   }, () => {
@@ -159,16 +130,46 @@ describe('the Lighthouse', () => {
           momentum.stepFlight(s, { ...idle(), thrust: s.seconds < seconds }, DT);
         expect([seconds, x, y, s.outcome, s.hits]).toEqual([seconds, x, y, 'arrived', 0]);
         // It gets there last of all.
-        expect(s.seconds).toBeGreaterThan(30);
+        expect(s.seconds).toBeGreaterThan(18);
       }
   });
 
-  it('has the star in the way of whoever flies straight at the gate', { timeout: SLOW }, () => {
+  it('brings back whoever misses the gate, as far as 1,500 cu to the side', () => {
+    const [nx, ny, nz] = gate.normal;
+    const right = unit([nz, 0, -nx]);
+    const up: Vec = [ny * right[2], nz * right[0] - nx * right[2], -ny * right[0]];
+    for (const off of [250, 500, 1000, 1500])
+      for (const side of [right, up, plus([0, 0, 0], right, -1), plus([0, 0, 0], up, -1)]) {
+        const from = plus(plus(at(gate), side, off), gate.normal as Vec, 50);
+        const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
+        Object.assign(s, { x: from[0], y: from[1], z: from[2], charge: 1.2 });
+        Object.assign(s, { vx: 300 * nx, vy: 300 * ny, vz: 300 * nz });
+        s.gateTaken.fill(1);
+        while (s.outcome === null && s.seconds < 20) momentum.stepFlight(s, idle(), DT);
+        expect([off, s.outcome, s.hits]).toEqual([off, 'arrived', 0]);
+      }
+  });
+
+  it('is a quarter quicker along the buoys for whoever holds the trigger', () => {
+    const alone = fly(() => idle(), [0, 0], 60);
+    expect(alone.s.outcome).toBe('arrived');
+    expect(fly(follower(600)).time).toBeLessThan(0.75 * alone.time);
+  });
+
+  it('keeps its gate shut for whoever flies straight at it', { timeout: SLOW }, () => {
     const best = Math.min(...Object.values(WAYS).map((line) => fly(along(line)).time));
-    const straight = () => (state: Flight) => push(state, plus(at(gate), at(state), -1), true);
-    for (const { s, time } of ASIDE.map((x) => fly(straight(), [x, 0], 60))) {
-      expect(s.hits).toBeGreaterThan(0);
-      expect(time).toBeGreaterThan(1.3 * best);
+    for (const x of ASIDE) {
+      const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
+      s.x += x;
+      let first: number | null = null;
+      while (s.outcome === null && s.seconds < 1.3 * best) {
+        const to = plus(at(gate), at(s), -1);
+        momentum.stepFlight(s, push(s, to, true), DT);
+        if (first === null && size(to) < gate.radius) first = s.charge;
+      }
+      // It is there in no time, without the light that opens the gate, and has to come back.
+      expect(first).toBeLessThan(1);
+      expect(s.outcome).toBeNull();
     }
   });
 
@@ -199,15 +200,17 @@ describe('the Lighthouse', () => {
     times.slice(1).forEach((time, i) => {
       expect(time).toBeLessThan(0.93 * times[i]!);
     });
-    expect(fly(along(WAYS.front)).time).toBeLessThan(0.95 * times[3]!);
+    expect(fly(along(WAYS.under)).time).toBeLessThan(0.95 * times[3]!);
   });
 
-  it('pays for the longer way behind the star with more light than the gate asks for', {
+  it('gives the quick way no more light than the gate asks for, and more to who takes the time', {
     timeout: SLOW,
   }, () => {
-    const [front, behind] = [fly(along(WAYS.front)), fly(along(WAYS.behind))];
-    expect(front.s.charge).toBeLessThan(1.1);
-    expect(behind.s.charge).toBeGreaterThan(1.4);
+    const [quick, bright] = [fly(along(WAYS.under)), fly(along(BRIGHT))];
+    expect(quick.s.charge).toBeLessThan(1.15);
+    expect(bright.s.charge).toBeGreaterThan(1.7);
+    expect(bright.s.hits).toBe(0);
+    expect(bright.time).toBeGreaterThan(1.15 * quick.time);
   });
 
   it('opens for whoever only follows the buoys, half a second late', { timeout: SLOW }, () => {
@@ -217,7 +220,7 @@ describe('the Lighthouse', () => {
     const time = middle(flights.map((f) => f.time));
     expect(time).toBeLessThan(leg.par);
     // It is safe, and never the quickest.
-    expect(time).toBeGreaterThan(1.3 * fly(along(WAYS.behind)).time);
+    expect(time).toBeGreaterThan(1.3 * fly(along(WAYS.under)).time);
   });
 
   it('carries a ship that is left alone along the road for a while, unhurt', () => {

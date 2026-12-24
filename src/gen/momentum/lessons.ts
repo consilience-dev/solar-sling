@@ -31,16 +31,34 @@ const TUNING = {
     gate: { past: 160, over: 25, radius: 50 },
     limit: 25,
   },
-  /** The river has the Lighthouse's numbers. The gate stands so far outside its skin. */
-  leave: { ahead: 760, outside: 400, radius: 120, limit: 25 },
+  /** The gate stands so far outside the skin of the river. */
+  leave: {
+    river: { radius: 140, flow: 110, gas: { drag: 2, pull: 300, fuel: 2, edge: 70 } },
+    ahead: 760,
+    outside: 400,
+    radius: 120,
+    limit: 25,
+  },
   /**
-   * The whirlpool is wider than the Lighthouse's own, cu. The ship enters it at shares of that: `out` from the
+   * The whirlpool holds a slow ship and is far wider than the Lighthouse's thin gas. The ship enters it at shares of its `outer` radius: `out` from the
    * star, and `before` it. The gate is seen from the star, cu. It stands to the side, where a beginner sees it, and not
    * beyond the star as the Lighthouse's own.
    */
   charge: {
     entry: 160,
-    outer: 860,
+    light: { at: 300, rate: 0.72 },
+    pool: {
+      outer: 860,
+      /** At the speed of an orbit, and slowly inward as far as the shelf, where the pull is half an engine. */
+      rounds: [
+        { at: 300, round: 168, inward: -20 },
+        { at: 376, round: 150, inward: 0 },
+        { at: 420, round: 142, inward: 25 },
+        { at: 600, round: 119, inward: 25 },
+        { at: 860, round: 99, inward: 25 },
+      ],
+      gas: { drag: 0.7, pull: 220, fuel: 2, edge: 30 },
+    },
     out: 0.75,
     before: 0.55,
     gate: { at: [861, 336, 210] as Vec, normal: [0.9264, 0.3625, 0.1007] as Vec, radius: 160 },
@@ -230,24 +248,23 @@ function glideTask(): lessons.LessonTask {
 }
 
 function leaveTask(): lessons.LessonTask {
-  const { ahead, outside, radius, limit } = TUNING.leave;
-  const river = makeLighthouse().mist![0]!;
-  const { radius: wide } = river.tube!;
-  const flow = river.flow![0]!;
+  const { river, ahead, outside, radius, limit } = TUNING.leave;
+  const { radius: wide, flow, gas } = river;
   const line = [-TUNING.room, ahead + 2 * TUNING.room].map((z) => ({ x: 0, y: 0, z }));
   const end = ring([wide + outside, 0, ahead], radius, [1, 0, 0]);
-  const mist = [{ ...river, tube: { line, radius: wide }, flow: [flow, flow] }];
+  const mist = [{ ...gas, tube: { line, radius: wide }, flow: [flow, flow] }];
   const leg = mapOf(end, { entrySpeed: flow, mist, via: [[0, 0, ahead]] });
   return { move: 'leave', limit, endsOn: ['past'], leg };
 }
 
-/** The star of the Lighthouse with its whirlpool, and a gate of its own a little way out. All but the gate and the whirlpool's width follows that map. */
+/** The star of the Lighthouse with its whirlpool, and a gate of its own a little way out. The gate and the gas are the lesson's own. */
 function chargeTask(): lessons.LessonTask {
-  const { entry, outer, out, before, gate, limit } = TUNING.charge;
+  const { entry, light, pool, out, before, gate, limit } = TUNING.charge;
   const map = makeLighthouse();
   const star = map.gates[0]!;
-  const pool = map.mist!.find((m) => m.disc)!;
-  const { normal: n } = pool.disc!;
+  const disc = map.mist!.find((m) => m.disc)!.disc!;
+  const { outer } = pool;
+  const { normal: n } = disc;
   // In the plane of the whirlpool, on the side where it goes along +z.
   const flat = Math.sqrt(n[0] * n[0] + n[1] * n[1]);
   const start: Vec = [
@@ -271,9 +288,11 @@ function chargeTask(): lessons.LessonTask {
   };
   const leg = mapOf(end, {
     entrySpeed: entry,
-    gates: [middle],
+    gates: [{ ...middle, light: { ...light } }],
     rocks: [{ ...move(map.rocks[map.landmark.rock]!) }],
-    mist: [{ ...pool, disc: { ...move(pool.disc!), outer } }],
+    mist: [
+      { ...pool.gas, disc: { ...move(disc), outer, rounds: pool.rounds.map((r) => ({ ...r })) } },
+    ],
     pulls: map.pulls!.map(move),
   });
   return {

@@ -86,13 +86,18 @@ stays shut until the ship has gathered enough of the star's light. That is `char
 crossing to the next star. The light falls with the square of distance, and nothing comes in behind a rock or for three
 seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken once the ship is charged.
 
-- **The gate stands beyond the star**, unseen from the start, so every way bends round the star.
-- **The road** is gas all the way: a river to the star, a whirlpool round it, a stream to the gate, and gas behind the gate
-  that drifts back to it for whoever shot past. Every test pilot arrives by it, first-timers included, in 20 to 37 s.
-- **The ways of somebody who knows it** are in clear space: in front of the star, over it, under it and behind it. Flown by
-  `lighthouse.flight.test.ts` with stick and thrust alone they take 11 to 13 s and lie within 10% of each other.
-- **Two streams** (`arch`, over the star, and `tail`, for the long way round) are faster than the engine. They end above the
-  gate: a pilot who does not turn in time shoots past it and loses some seconds. The road itself carries a ship that only drifts through the gate.
+- **The gate stands square to the way in**, a thousand cu from the light, on the side that the whirlpool turns to. A sling
+  round the star throws the ship at it. Whoever flies straight at it stays too far from the star and finds it shut.
+- **The start is in clear space.** `arrival` is the disc on which a ship may come out of a crossing, and the computer's own
+  place on it, which is where the course begins. No place on it is nearer than 1,200 cu to anything solid.
+- **The road** begins ahead of that: gas that goes round behind the star and to the gate. A ship that does nothing after its
+  first push is carried through the open gate in 19 to 27 s. Whoever follows the buoys with the trigger held takes 19 s.
+- **The ways of somebody who knows it** are in clear space. Over and under the star take 10 s with stick and thrust alone.
+  In front of it with the sling takes 7 to 9 s.
+- **The quick way is not the bright way.** The quickest pass brings just the light that the gate asks for. More of it, for a
+  shorter crossing, costs a lower or a slower pass.
+- **Nobody is lost behind the gate.** A wide flat ring of gas there drifts in to the harbour, and the harbour drifts back to
+  the gate. A ship that misses by 1,500 cu is through the gate within 14 s, with no key held.
 - The ship is meant to arrive without boosts (`startCharges: 0`). The tests and the route report fly it so.
 - **`guide`** has the places for the buoys of the ship's computer: safe, and never the quickest.
 - **`giants`** are a few very large rocks to find the way by, made of solid balls (`giants.ts`). There are no small ones.

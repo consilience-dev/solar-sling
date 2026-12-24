@@ -99,9 +99,9 @@
     }
   },
   "lighthouse": {
-    "version": 2,
+    "version": 3,
     "stamps": {
-      "1": 2186515360
+      "1": 1359681093
     }
   },
   "mist": {

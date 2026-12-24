@@ -43,7 +43,7 @@ const lesson = (
 export const MAPS: readonly MapPiece[] = [
   {
     id: 'lighthouse',
-    version: 2,
+    version: 3,
     name: 'The Lighthouse',
     line: 'Gather the light of a white dwarf, then leave through the gate it opens.',
     kmPerCu,
