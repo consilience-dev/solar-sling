@@ -162,29 +162,32 @@ const TUNING = {
    * Cadet flies from buoy to buoy.
    */
   lines: {
+    // Each is a line of keys that a hand can press, and that arrives with any one of them a little off (`pair.flight.test.ts`).
     legend: {
       by: [
-        { to: [-508, 594, -966] as Vec, speed: 650, sling: false },
-        { to: [-71, 496, 481] as Vec, speed: 647, sling: true },
+        { to: [-462, 670, -1569] as Vec, speed: 744, sling: false },
+        { to: [-375, 465, 141] as Vec, speed: 671, sling: false },
+        { to: [-88, 401, 875] as Vec, speed: 312, sling: true },
       ],
-      out: 640,
+      out: 494,
       delay: 0,
     },
     ace: {
       by: [
-        { to: [-532, 551, -1102] as Vec, speed: 452, sling: false },
-        { to: [2, 525, 333] as Vec, speed: 467, sling: true },
+        { to: [-467, 669, -1305] as Vec, speed: 628, sling: false },
+        { to: [-366, 595, 189] as Vec, speed: 813, sling: false },
+        { to: [-170, 749, 907] as Vec, speed: 493, sling: true },
       ],
-      out: 425,
-      delay: 0.05,
+      out: 476,
+      delay: 0.1,
     },
     pilot: {
       by: [
-        { to: [-549, 756, -1477] as Vec, speed: 380, sling: false },
-        { to: [359, 561, -31] as Vec, speed: 323, sling: false },
+        { to: [-170, 763, -159] as Vec, speed: 695, sling: true },
+        { to: [900, 678, -188] as Vec, speed: 609, sling: false },
       ],
-      out: 332,
-      delay: 0.15,
+      out: 381,
+      delay: 0.2,
     },
     cadet: { speed: 240, delay: 0.25, room: 150 },
   },

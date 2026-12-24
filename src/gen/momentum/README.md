@@ -135,8 +135,9 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
 - **The falling gas is the danger.** A ship that lies in it with the engine off falls onto the small star within ten
   seconds. Turning aside with the engine on gets it out.
 - **The ghosts** (`pairLines()`) have one line each, here and in a race, made for the ship's clock over the system and the
-  crossing after it. Each is within a sixth of the next, and they differ by how close to the small star they turn: the
-  Legend 120 cu, the Ace 260, the Pilot 720. The Cadet flies along the buoys.
+  crossing after it. Each is within a sixth of the next, and they differ by how close to the small star they turn on
+  the sling: the Legend 60 cu, the Ace 250, the Pilot 600. None brakes. Each follows a line of keys that still arrives with any
+  one key a little off, and the tests fly those too. The Cadet flies along the buoys.
 - `system` is what the view draws the stars from. There is no `landmark`.
 
 ## The straight

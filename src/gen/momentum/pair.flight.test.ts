@@ -45,10 +45,92 @@ const byHand =
     pitch: t >= LEAN_AT && t < LEAN_AT + keys.down ? -1 : 0,
     sling: t >= keys.sling && t < keys.sling + keys.hold,
   });
+/** As the page turns the ship for somebody on a keyboard, harder than for a stick. */
+const KEYS = {
+  ...FREE,
+  ...{ pitchTorque: 20, yawTorque: 14.7, rollTorque: 59.5 },
+  ...{ pitchDamping: 16, yawDamping: 16, rollDamping: 20 },
+};
+/** A turn by keys, in steps: from when, and for how long to the right and up. Less than nothing is to the left and down. */
+type Turn = [from: number, right: number, up: number];
+/** Three turns, the trigger let go and held again, and the sling from when and for how long, in steps. */
+interface Keys {
+  turns: [Turn, Turn, Turn];
+  off: number;
+  on: number;
+  sling: [from: number, long: number];
+}
+/** What the crew flies here, as keys. */
+const CREW: Record<'pilot' | 'ace' | 'legend', Keys> = {
+  // biome-ignore format: a line for each.
+  pilot: { turns: [[96, 13, -1], [850, 64, -8], [1182, 4, -14]], off: 825, on: 936, sling: [923, 93] },
+  // biome-ignore format: a line for each.
+  ace: { turns: [[300, 7, -10], [898, 41, 43], [1090, 40, 25]], off: 734, on: 909, sling: [1057, 160] },
+  // biome-ignore format: a line for each.
+  legend: { turns: [[300, 9, -15], [950, 75, 5], [1155, -24, 25]], off: 590, on: 1014, sling: [1055, 145] },
+};
+const isIn = (step: number, from: number, long: number): boolean =>
+  step >= from && step < from + Math.abs(long);
+function onKeys({ turns, off, on, sling }: Keys): momentum.Pilot {
+  const held = (step: number, which: 1 | 2): number =>
+    turns.reduce((sum, t) => sum + (isIn(step, t[0], t[which]) ? Math.sign(t[which]) : 0), 0);
+  return ({ seconds }) => {
+    const step = Math.round(seconds / DT);
+    return {
+      ...idle(),
+      yaw: held(step, 1),
+      pitch: held(step, 2),
+      thrust: step < off || step >= on,
+      sling: isIn(step, ...sling),
+    };
+  };
+}
+/** The same keys with one of them 0.05 s early or late, or a turn or the sling 0.02 s shorter or longer. */
+function slipsOf(keys: Keys): Keys[] {
+  const [LATE, LONG] = [Math.round(0.05 / DT), Math.round(0.02 / DT)];
+  const slip = (change: (k: Keys, way: 1 | -1) => void): Keys[] =>
+    ([1, -1] as const).map((way) => {
+      const k = structuredClone(keys);
+      change(k, way);
+      return k;
+    });
+  const longer = (long: number, way: number): number =>
+    long && Math.sign(long) * Math.max(0, Math.abs(long) + way * LONG);
+  return [
+    ...slip((k, way) => {
+      k.off += way * LATE;
+    }),
+    ...slip((k, way) => {
+      k.on += way * LATE;
+    }),
+    ...slip((k, way) => {
+      k.sling[0] += way * LATE;
+    }),
+    ...slip((k, way) => {
+      k.sling[1] += way * LONG;
+    }),
+    ...[0, 1, 2].flatMap((i) => [
+      ...slip((k, way) => {
+        k.turns[i]![0] += way * LATE;
+      }),
+      ...slip((k, way) => {
+        k.turns[i]![1] = longer(k.turns[i]![1], way);
+      }),
+      ...slip((k, way) => {
+        k.turns[i]![2] = longer(k.turns[i]![2], way);
+      }),
+    ]),
+  ];
+}
 const trigger = (): momentum.FlightInput => ({ ...idle(), thrust: true });
 
-function fly(pilot: momentum.Pilot, [x, y]: [number, number] = [0, 0], most = 120) {
-  const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
+function fly(
+  pilot: momentum.Pilot,
+  [x, y]: [number, number] = [0, 0],
+  most = 120,
+  tuning: momentum.FlightTuning = FREE,
+) {
+  const s = momentum.createFlight(leg, ENTRY_W, { ...tuning });
   Object.assign(s, { x: s.x + x, y: s.y + y });
   const star: Vec = [0, 0, 0];
   let open = Number.POSITIVE_INFINITY;
@@ -323,5 +405,34 @@ describe('the Pair', () => {
     });
     const depths = flights.slice(1).map(({ near }) => near[0]!);
     expect(depths).toEqual(depths.toSorted((a, b) => b - a));
+  });
+
+  it.each(['pilot', 'ace', 'legend'] as const)(
+    'has a line for the %s that a hand can press, and that forgives it one slip',
+    { timeout: SLOW },
+    (who) => {
+      const byKeys = (keys: Keys) => fly(onKeys(keys), [0, 0], 20, KEYS);
+      const pressed = byKeys(CREW[who]);
+      const flown = fly(linePilot(pairLines()[who]));
+      expect(pressed.s).toMatchObject({ outcome: 'arrived', hits: 0 });
+      expect(Math.abs(pressed.aboard - flown.aboard)).toBeLessThan(0.3);
+      expect(flown.s.slings).toBe(1);
+      // It goes well inside the ring of the gate, so a small change does not send it round again.
+      for (const x of [-8, 8])
+        expect(Math.abs(fly(linePilot(pairLines()[who]), [x, 0]).time - flown.time)).toBeLessThan(
+          0.3,
+        );
+      for (const [i, keys] of slipsOf(CREW[who]).entries()) {
+        const { s, aboard } = byKeys(keys);
+        expect([i, s.outcome, s.hits]).toEqual([i, 'arrived', 0]);
+        expect(aboard).toBeLessThan(1.1 * pressed.aboard);
+      }
+    },
+  );
+
+  it('has its Legend within 1.3 radii of the small star, where the deep road pays', () => {
+    const { near, aboard } = fly(linePilot(pairLines().legend));
+    expect(near[0]!).toBeLessThan(0.3 * rocks[0]!.radius);
+    expect(aboard).toBeLessThan(23.3);
   });
 });
