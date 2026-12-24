@@ -98,6 +98,12 @@ describe('the approach to a ring', () => {
     expect(approachTo(coming(300, 300, -1, 0), ringOf(50))).toBeNull();
   });
 
+  it('does not warn of a ring dead ahead that is still too far off to say', () => {
+    expect(approachTo(coming(0, 160, 14, 0), ringOf(45))).toBe('line');
+    expect(approachTo(coming(0, 160, 40, 0), ringOf(45))).toBeNull();
+    expect(approachTo(coming(0, 160, 5000, 0), ringOf(45))).toBeNull();
+  });
+
   it('sees farther than the way that it is given', () => {
     expect(approachTo(coming(300, 160, 6, 0), ringOf(50))).toBe('line');
     expect(approachTo(coming(300, 160, 6, 90), ringOf(50))).toBe('steer');
