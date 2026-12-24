@@ -55,11 +55,17 @@ function slowestCorner({ gates, destination }: ReturnType<typeof makeLadderMap>)
 }
 
 describe('the first three courses', () => {
+  it('cannot wreck a ship, as a pilot is still learning on them', () => {
+    for (const rung of [1, 2, 3] as const) expect(makeLadderMap(rung).isSafe).toBe(true);
+    expect(makeRingMap(3).isSafe).toBeUndefined();
+  });
+
   it('are the maps they were but for the mist and par', () => {
     // For a ship without a keel the other two have no mist, so that it flies what it always flew.
-    expect(makeLadderMap(2)).toEqual(makeRingMap(1, { isGentle: true }));
-    expect(makeLadderMap(3)).toEqual(makeRingMap(2, { hasHairpin: false }));
-    const strip = ({ mist: _, par: __, ...rest }: ReturnType<typeof makeLadderMap>) => rest;
+    expect(makeLadderMap(2)).toMatchObject(makeRingMap(1, { isGentle: true }));
+    expect(makeLadderMap(3)).toMatchObject(makeRingMap(2, { hasHairpin: false }));
+    const strip = ({ mist: _, par: __, isSafe: ___, ...rest }: ReturnType<typeof makeLadderMap>) =>
+      rest;
     expect(makeLadderMap(1)).toEqual(makeFirstMap(1));
     expect(strip(makeLadderMap(2, { hasKeel: true }))).toEqual(
       strip(makeRingMap(1, { isGentle: true, hasKeel: true })),

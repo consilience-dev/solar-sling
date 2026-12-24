@@ -3,8 +3,9 @@ import { createRace, RACE_TUNING } from '../modes/ring-race/index';
 import type { Flight, FlightLeg, FlightTuning } from './types';
 
 export { dodged, STEADY_FLIGHT, slingAt } from '../flight/index';
-export { MIST, rockAt } from '../map/index';
+export { lightAt, MIST, rockAt } from '../map/index';
 export {
+  isOpen,
   parOf,
   RULES_VERSION,
   raceStars as flightStars,
