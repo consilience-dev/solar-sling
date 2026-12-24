@@ -1,9 +1,32 @@
-import { fetchedMap, fetchMap, isOffered, mapOf, optionsOf } from '@/pieces';
+import {
+  fetchedMap,
+  fetchLessons,
+  fetchMap,
+  isOffered,
+  lessonMap,
+  mapOf,
+  optionsOf,
+} from '@/pieces';
 import type { ghosts, momentum } from '@/sim';
 
 /** Which map each course of the page is. A new map is an entry in `@/pieces`, and a place in `ORDER` if it has a number. */
 
 const LIGHTHOUSE_KIND = 'lighthouse';
+
+/** What the lessons say and ask for. The start card lists them, so they are here before the page opens. */
+export const { HANDS, LESSONS_VERSION, makeLessons } = await fetchLessons();
+
+/** Every flight of every lesson, in the order they are flown. */
+export const LESSON_FLIGHTS = makeLessons().flatMap((lesson, at) =>
+  lesson.flights.map((flight, part) => ({
+    lesson,
+    flight,
+    /** Counted from 1, as the part of a lesson is. */
+    number: at + 1,
+    part: part + 1,
+    isLast: part === lesson.flights.length - 1,
+  })),
+);
 
 /** The numbered courses, from 1. After them come ring maps without end, the seed two less than the number. */
 const ORDER: ReadonlyArray<readonly [kind: string, seed: number]> = [
@@ -25,6 +48,8 @@ const FURTHER = 2;
 const numberOf = (kind: string, seed = 1): number =>
   1 + ORDER.findIndex(([k, s]) => k === kind && s === seed);
 
+/** The first flight of the lessons, which end well before the other courses begin. */
+export const LESSONS_AT = -20;
 export const LIGHTHOUSE_AT = -2;
 export const ROW = -1;
 export const FREE_FLIGHT = 0;
@@ -43,17 +68,33 @@ const APART: Readonly<Record<number, string>> = {
   [LIGHTHOUSE_AT]: LIGHTHOUSE_KIND,
 };
 
-/** From the star to the first of the numbered courses, and then on. */
-export const nextCourse = (number: number): number =>
-  number < FIRST_RINGS ? FIRST_RINGS : number + 1;
+/** Which flight of the lessons has a number, or undefined for any other course. */
+export const lessonAt = (number: number): (typeof LESSON_FLIGHTS)[number] | undefined =>
+  LESSON_FLIGHTS[number - LESSONS_AT];
+
+/**
+ * From lesson to lesson, from there or from the star to the first of the numbered courses, and then on. Somebody who
+ * comes from the lessons meets the star between the last course that cannot wreck a ship and the first that can.
+ */
+export function nextCourse(number: number, isLearning = false): number {
+  if (isLearning && number === BELTS_AT - 1) return LIGHTHOUSE_AT;
+  if (isLearning && number === LIGHTHOUSE_AT) return BELTS_AT;
+  return number < FIRST_RINGS && !lessonAt(number + 1) ? FIRST_RINGS : number + 1;
+}
+
+function placeOf(number: number): readonly [kind: string, seed: number] {
+  const lesson = lessonAt(number);
+  if (lesson) return [lessonMap(lesson.lesson.id), lesson.part];
+  const apart = APART[number];
+  return apart ? [apart, 1] : (ORDER[number - 1] ?? ['rings', number - FURTHER]);
+}
 
 /**
  * Which course has a number. `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps
  * this choice.
  */
 export function chooseCourse(number: number, density: number): ghosts.CourseChoice {
-  const apart = APART[number];
-  const [kind, seed] = apart ? [apart, 1] : (ORDER[number - 1] ?? ['rings', number - FURTHER]);
+  const [kind, seed] = placeOf(number);
   const map = mapOf(kind)!;
   return { kind, id: String(seed), version: map.version, options: optionsOf(map, { density }) };
 }
@@ -61,8 +102,11 @@ export function chooseCourse(number: number, density: number): ghosts.CourseChoi
 export const LIGHTHOUSE = chooseCourse(LIGHTHOUSE_AT, 1);
 
 /** What the page calls the course with a number, at the start of a line. */
-export const courseTitle = (number: number): string =>
-  APART[number] ? mapOf(APART[number])!.name : `Course ${number}`;
+export function courseTitle(number: number): string {
+  const lesson = lessonAt(number);
+  if (lesson) return `Lesson ${lesson.number}, ${lesson.lesson.name}`;
+  return APART[number] ? mapOf(APART[number])!.name : `Course ${number}`;
+}
 
 type Kind = Pick<ghosts.CourseChoice, 'kind'>;
 /** Fetches what a course is built from, unless it is here already. Wait for it before the course is built. */

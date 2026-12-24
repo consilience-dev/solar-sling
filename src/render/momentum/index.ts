@@ -117,6 +117,8 @@ export interface FlightView extends SceneSource {
   setWheels(on: boolean): void;
   /** Whether the line of the ship's computer is drawn, on a course that has one. It is, until this says no. */
   setGuide(on: boolean): void;
+  /** The mark for where the nose has to go to get to the ring. Only a lesson shows it. It is off at the start. */
+  setPushMark(on: boolean): void;
   /** The stream rushing by, far out at its edge. */
   setEdgeRush(on: boolean): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
@@ -168,6 +170,7 @@ export function createFlightView(host: ViewHost): FlightView {
   let worldIsDown = true;
   let hasGuide = true;
   let loads = 0;
+  let hasPushMark = false;
   // Kept from one flight to the next: their shaders would be compiled again if nothing used them for a moment.
   const labels = new Labels();
   const ghosts = new GhostShips(ctx);
@@ -442,6 +445,7 @@ export function createFlightView(host: ViewHost): FlightView {
       haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;
       hud.landing = landing;
+      hud.hasPushMark = hasPushMark;
       hud.isPaying = parts.sling.isPaying;
       hud.handle(events, curr, dt);
       hud.draw(leg, curr, pose, camera, time, lock, ahead, approach);
@@ -507,6 +511,9 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     setWorldIsDown(on) {
       worldIsDown = on;
+    },
+    setPushMark(on) {
+      hasPushMark = on;
     },
     setEdgeRush(on) {
       edgeRush = on;

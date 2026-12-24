@@ -38,6 +38,8 @@ export interface FlightView {
   setCameraValues(values: Readonly<CameraValues>): void;
   setRoofRules(rules: Readonly<Record<CameraMode, UpRule>>): void;
   setFreeLooks(looks: FreeLooks): void;
+  /** The mark for where the nose has to go to get to the ring. */
+  setPushMark(on: boolean): void;
   setEdgeRush(on: boolean): void;
   /** Near a big world the view's down turns toward it. */
   setWorldIsDown(on: boolean): void;
