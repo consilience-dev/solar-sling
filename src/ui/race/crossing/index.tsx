@@ -310,7 +310,8 @@ export function createCrossingDisplay(mount: HTMLElement): CrossingDisplay {
       // What was not said by now is over.
       if (part === 'coast') waiting = ['coasting'];
       else if (part === 'brake') waiting = ['braking'];
-      else if (part === 'arrived') waiting = ['arriving', 'there'];
+      else if (part === 'arrived')
+        waiting = shows.plan.value?.isLast ? ['arriving'] : ['arriving', 'there'];
     }
     // In a short coast the line before it is still being read, and "Braking" follows at once.
     if (part === 'coast' && isTurning && !last.isTurning && waiting.length === 0 && isRead())

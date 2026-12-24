@@ -270,8 +270,9 @@ async function start(): Promise<void> {
     const { before: lastRun, showing } = session;
     // Nobody has gained anything on anybody before the first system.
     const racers = isOpening ? undefined : racersOf(run, crew, lastRun);
-    cross.start(displayPlan(crossing, c, { racers, showing }), isOpening);
     const next = starRun.awaitedSystem(run);
+    const shown = displayPlan(crossing, c, { racers, showing });
+    cross.start({ ...shown, isLast: next === null }, isOpening);
     const chart = next && charts.get(next);
     const last = session.arrivalBefore;
     approaching.hide();
