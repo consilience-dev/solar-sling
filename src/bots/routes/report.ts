@@ -12,6 +12,7 @@ import {
   type Effort,
   type Found,
   FULL,
+  inBatches,
   isSameRoute,
   type Job,
   obviousPlans,
@@ -30,7 +31,12 @@ const TUNING = {
   closeRoutes: 3,
   slowing: 0.2,
   otherClock: 0.03,
+  /** Staying to charge wins so many seconds on the ship's clock, and costs this share of the time on the other. */
   leaveSeconds: 2,
+  leaveShare: 0.05,
+  /** So little behind the best on the ship's clock is nearly the best, s, and so many climbs look for a quicker one. */
+  flat: 0.3,
+  flatClimbs: 4,
   quiet: 4,
   arrivals: 0.9,
   /** Less of the time than this is a hand that holds its speed, and no braking. */
@@ -44,8 +50,6 @@ const TUNING = {
   line: { speed: 200, delay: 0.25, room: 150 },
   /** Charges that each ghost tries to leave with. 0 is as the plan has it. */
   charges: [0, 1, 1.5, 2, 3, 4, 6, 8, 12, 16],
-  /** Plans that each ghost tries, from each clock. */
-  ghostPlans: 5,
   /** More than this is more than the gate's mark. */
   aboveMark: 1.05,
   turns: [0, 1 / 3, 2 / 3],
@@ -108,6 +112,14 @@ export function describe({ shape }: Tried): string {
   return `${nameOfSide(side)}, ${Math.max(0, height).toFixed(0)} cu up at ${speed.toFixed(0)} cu/s${more}`;
 }
 
+/** How far apart two ways past the star are, for a reader to judge whether they are one. */
+function apart({ shape: a }: Tried, { shape: b }: Tried): string {
+  const turn = Math.abs(a.side - b.side) % 360;
+  const side = Math.min(turn, 360 - turn).toFixed(0);
+  const speed = percent(Math.abs(a.speed - b.speed) / Math.max(a.speed, b.speed));
+  return `They pass ${side} degrees, ${Math.abs(a.height - b.height).toFixed(0)} cu of height and ${speed} of speed apart`;
+}
+
 function rowOf(letter: string, tried: Tried): Row {
   const home = tried.flights.filter((f) => f.arrived);
   const seconds = mean(home.map((f) => f.seconds));
@@ -161,7 +173,7 @@ export async function makeReport(
   const perfect = table(found.perfect, 'P');
   const steady = table(found.steady, 'S');
   const line = lineFlights(place);
-  const ghosts = await flyGhosts(crew, found);
+  const ghosts = await flyGhosts(crew, found, effort);
   return {
     place,
     boosts: place.ship.startCharges,
@@ -174,7 +186,7 @@ export async function makeReport(
       ...(await notObvious(found, best, crew, effort)),
       neverQuiet(place, found),
       ...keepsSpeed(found, line),
-      ...twoClocks(found, ghosts),
+      ...(await twoClocks(found, ghosts, crew, effort)),
     ],
   };
 }
@@ -247,7 +259,7 @@ async function notObvious(
         `Is the steady pilot's best route another one than the perfect pilot's, ${on}?`,
         calm !== undefined && !isSameRoute(calm.shape, first.shape),
         calm
-          ? `perfect: ${describe(first)}. Steady: ${describe(calm)}`
+          ? `perfect: ${describe(first)}. Steady: ${describe(calm)}. ${apart(first, calm)}`
           : 'the steady pilot never arrives',
       ),
     );
@@ -335,11 +347,15 @@ function keepsSpeed(found: Found, line: Flown[] | null): Check[] {
 }
 
 /** For each ghost, the charge that is best on the ship's clock. */
-async function flyGhosts(crew: Crew, found: Found): Promise<Report['ghosts']> {
+async function flyGhosts(
+  crew: Crew,
+  found: Found,
+  { ghostPlans }: Effort,
+): Promise<Report['ghosts']> {
   const T = TUNING;
   const from = [found.steady.ship, found.steady.finish, found.perfect.ship, found.perfect.finish];
   const plans = from
-    .flatMap((routes) => routes.slice(0, T.ghostPlans))
+    .flatMap((routes) => routes.slice(0, ghostPlans))
     .flatMap(({ plan }) => T.charges.map((charge) => (charge === 0 ? plan : { ...plan, charge })));
   const names = Object.keys(GHOSTS);
   const jobs = names.flatMap((name) =>
@@ -370,8 +386,39 @@ async function flyGhosts(crew: Crew, found: Found): Promise<Report['ghosts']> {
   });
 }
 
+/** The steady pilot's best plan for the ship's clock, made quicker as long as it stays nearly the best there. */
+async function nearlyBest(best: Tried, crew: Crew, effort: Effort): Promise<Row[]> {
+  const { flat, flatClimbs } = TUNING;
+  const climbs = Array.from(
+    { length: flatClimbs },
+    (_, i): Job => ({
+      kind: 'climb',
+      plan: best.plan,
+      clock: 'finish',
+      tries: effort.steadyTries,
+      seed: effort.seed + i,
+      who: 'steady',
+      isBound: false,
+      within: score('ship', best) + flat,
+    }),
+  );
+  const plans = (await crew(climbs)).flat().map((t) => t.plan);
+  const flown = await crew(
+    inBatches(plans, (some) => ({ kind: 'steady', plans: some, starts: 'all' })),
+  );
+  return flown
+    .flat()
+    .map((t) => rowOf('', t))
+    .filter((r) => r.arrived === 1);
+}
+
 /** C4: the two clocks ask for different flights. */
-function twoClocks(found: Found, ghosts: Report['ghosts']): Check[] {
+export async function twoClocks(
+  found: Found,
+  ghosts: Report['ghosts'],
+  crew: Crew,
+  effort: Effort,
+): Promise<Check[]> {
   const T = TUNING;
   const checks: Check[] = [];
   const [quick] = found.perfect.finish;
@@ -397,16 +444,22 @@ function twoClocks(found: Found, ghosts: Report['ghosts']): Check[] {
     .filter((r) => r.charge < T.justOpen)
     .sort((x, y) => x.both.finish - y.both.finish)[0];
   const long = rows.sort((x, y) => x.both.ship - y.both.ship)[0];
-  const asks = `Does the steady pilot win ${T.leaveSeconds} s on one clock and lose ${T.leaveSeconds} s on the other by leaving as soon as the gate opens?`;
+  const asks = `Does staying to charge win the steady pilot ${T.leaveSeconds} s on the ship's clock, and cost ${bar(T.leaveShare)} on the finish clock, against leaving as the gate opens?`;
   if (soon && long) {
-    const wins = long.both.finish - soon.both.finish;
-    const loses = soon.both.ship - long.both.ship;
+    const costs = long.both.finish - soon.both.finish;
+    const wins = soon.both.ship - long.both.ship;
+    const share = costs / soon.both.finish;
+    const rate =
+      costs > 0 ? `, or ${((long.charge - soon.charge) / costs).toFixed(2)} a second` : '';
+    const flat = [...rows, ...(await nearlyBest(long.tried, crew, effort))]
+      .filter((r) => r.both.ship <= long.both.ship + T.flat)
+      .reduce((x, y) => (y.both.finish < x.both.finish ? y : x));
     checks.push(
       check(
         'C4b',
         asks,
-        wins >= T.leaveSeconds && loses >= T.leaveSeconds,
-        `leaving with ${soon.charge.toFixed(2)} instead of ${long.charge.toFixed(2)} wins ${secs(wins)} on the finish clock and loses ${secs(loses)} on the ship's`,
+        wins >= T.leaveSeconds && share >= T.leaveShare,
+        `leaving with ${long.charge.toFixed(2)} (${long.name}) instead of ${soon.charge.toFixed(2)} (${soon.name}) wins ${secs(wins)} on the ship's clock, ${percent(wins / long.both.ship)}, and costs ${secs(costs)} on the finish clock, ${percent(share)}. The charge gained between the two is ${(long.charge - soon.charge).toFixed(2)}${rate}. The quickest run within ${T.flat} s of the best on the ship's clock leaves with ${flat.charge.toFixed(2)} (${flat.name}): ${secs(flat.both.finish)} and ${secs(flat.both.ship)}, against ${secs(long.both.finish)} and ${secs(long.both.ship)}`,
       ),
     );
   } else checks.push(check('C4b', asks, false, 'no steady route leaves as soon as the gate opens'));

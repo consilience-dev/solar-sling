@@ -29,6 +29,8 @@ export interface Effort {
   /** For the pilots who are not perfect, who fly every plan several times. */
   steadyClimbs: number;
   steadyTries: number;
+  /** Plans of each pilot and clock that every ghost flies with each charge. */
+  ghostPlans: number;
 }
 
 export const FULL: Readonly<Effort> = {
@@ -40,6 +42,7 @@ export const FULL: Readonly<Effort> = {
   finalTries: 300,
   steadyClimbs: 12,
   steadyTries: 120,
+  ghostPlans: 5,
 };
 
 /** A quick look for somebody who tunes a map. It misses more. */
@@ -52,6 +55,7 @@ export const QUICK: Readonly<Effort> = {
   finalTries: 150,
   steadyClimbs: 5,
   steadyTries: 40,
+  ghostPlans: 5,
 };
 
 const TUNING = {
@@ -264,6 +268,7 @@ function climb(
   seed: number,
   attempt: (plan: Plan, most: number) => Tried,
   isBound: boolean,
+  within = Number.POSITIVE_INFINITY,
 ): Tried {
   const rng = makeRng(seed);
   let best = start;
@@ -275,6 +280,7 @@ function climb(
     // A flight that takes longer than the best so far need not be flown to its end.
     const now = attempt(plan, Math.min(LONGEST, least + 1));
     const seconds = score(clock, now);
+    if (score('ship', now) > within) continue;
     if (seconds >= least || (isBound && !isSameRoute(start.shape, now.shape))) continue;
     best = now;
     least = seconds;
@@ -335,6 +341,8 @@ export type Job =
       seed: number;
       who: Who;
       isBound: boolean;
+      /** It may take no longer than this on the ship's clock, s. */
+      within?: number;
     };
 
 /** Does the jobs, in any order, and gives their results in the order of the jobs. */
@@ -352,7 +360,9 @@ export function work(place: Place, job: Job): Tried[] {
     if (job.who === 'loose') return trySkills(place, plan, LOOSE);
     return tryPlan(place, plan, PERFECT, most);
   };
-  return [climb(attempt(job.plan), job.clock, job.tries, job.seed, attempt, job.isBound)];
+  return [
+    climb(attempt(job.plan), job.clock, job.tries, job.seed, attempt, job.isBound, job.within),
+  ];
 }
 
 /** One after the other, here. */

@@ -1,9 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { drawMap, writeReport, writeRuling } from './draw';
-import { nameOfSide } from './fly';
+import { type Flown, nameOfSide } from './fly';
 import { makeOneWay } from './one-way';
-import { makeReport, type Report } from './report';
-import { type Crew, type Effort, work } from './search';
+import { makeReport, type Report, twoClocks } from './report';
+import { type Crew, type Effort, type Tried, work } from './search';
 import { placeOf } from './track';
 
 const SLOW = 240_000;
@@ -17,6 +17,7 @@ const QUICK: Effort = {
   finalTries: 100,
   steadyClimbs: 1,
   steadyTries: 10,
+  ghostPlans: 1,
 };
 const RULES = 14;
 
@@ -73,5 +74,33 @@ describe('the route report', () => {
     expect(writeReport(report, 'map.svg', RULES) + drawMap(report)).not.toMatch(
       /NaN|undefined|Infinity/,
     );
+  });
+});
+
+describe('the check of the two clocks', () => {
+  /** A steady pilot's run that leaves so late, with so much charge. */
+  const run = (seconds: number, charge: number, side: number): Tried => ({
+    plan: {} as Tried['plan'],
+    shape: { side, height: 40, speed: 300, swept: 150 },
+    flights: [{ arrived: true, seconds, charge, hits: 0, fuel: 50 } as Flown],
+  });
+  const ask = async (soon: Tried, long: Tried) => {
+    const found = {
+      perfect: { finish: [], ship: [] },
+      steady: { finish: [soon], ship: [long] },
+    };
+    const checks = await twoClocks(found, [], async () => [], QUICK);
+    return checks.find((c) => c.id === 'C4b')!;
+  };
+
+  it('passes when staying wins 2 s on the ship clock and costs 5% of the finish clock', async () => {
+    const { verdict, says } = await ask(run(13.51, 1.08, 90), run(14.54, 1.95, 0));
+    expect(verdict).toBe('pass');
+    expect(says).toContain('or 0.84 a second');
+  });
+
+  it('fails when staying costs next to nothing, or wins too little', async () => {
+    expect((await ask(run(14.2, 1.08, 90), run(14.54, 1.95, 0))).verdict).toBe('fail');
+    expect((await ask(run(13.51, 1.08, 90), run(15.9, 1.4, 0))).verdict).toBe('fail');
   });
 });
