@@ -2,7 +2,7 @@
  * npm run inventory -- [--stills <text>] [--ask <happening>]
  *
  * Writes the sheet of all assets to out/inventory/index.html, from src/pieces/assets.
- *   --stills <text>  first takes the stills that have this in their name. `all` takes every one, in about 15 minutes.
+ *   --stills <text>  first takes the stills that have this in their name. `all` takes every one, in about 20 minutes.
  *   --ask <what>     prints instead what every thing answers, such as `--ask broken`: the work list of a new ability.
  */
 import { spawnSync } from 'node:child_process';

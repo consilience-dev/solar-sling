@@ -233,7 +233,7 @@
       .map((a) => [a, count(assets, (o) => o.uses.includes(a.id))])
       .sort((x, y) => y[1] - x[1]);
     $('shared').innerHTML =
-      `<div class="rows">${used.map(([a, n]) => rowOf(a.name, (n / used[0][1]) * 100, `${n} assets`, a.id)).join('')}</div>`;
+      `<div class="rows">${used.map(([a, n]) => rowOf(a.name, (n / used[0][1]) * 100, `${n} ${n === 1 ? 'asset' : 'assets'}`, a.id)).join('')}</div>`;
     const seenKinds = Object.keys(kinds).filter(
       (k) => !['sound', 'word', 'map', 'mode', 'shared'].includes(k),
     );

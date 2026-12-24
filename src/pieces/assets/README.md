@@ -7,7 +7,7 @@ Runs in Node, and imports what the rest of `pieces` may.
 ## See it
 
 - `npm run inventory` writes the sheet of pictures to `out/inventory/index.html`.
-- `npm run inventory -- --stills all` takes the pictures first, in about 15 minutes. `--stills momentum-gate` takes only those with this in their name.
+- `npm run inventory -- --stills all` takes the pictures first, in about 20 minutes. `--stills momentum-gate` takes only those with this in their name.
 - `npm run inventory -- --ask broken` prints what every thing answers.
 
 ## When you add something

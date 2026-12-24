@@ -57,7 +57,7 @@ const take = (id: string, t: Take): ShotDef => ({
 });
 
 /** Each world whole, for the inventory of assets, from as many of its radii above the ground. */
-const BALL = { radii: 1.9, down: 58, aside: 40, latitude: 12 };
+const BALL = { radii: 1.6, down: 86, aside: 40, latitude: 12 };
 /** Where it is day, a little aside, so that its shape shows. */
 const sunny = (body: string): [number, number] => {
   const [x, , z] = sunOf(voyage.findBody(body).body);
