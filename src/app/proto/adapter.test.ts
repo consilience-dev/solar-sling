@@ -105,6 +105,8 @@ describe('courses', () => {
 
   it('hold a ship whose nose is a little out of the stream, and not one along it or across it', () => {
     const s = momentum.createFlight(courseFor(LIGHTHOUSE_AT, 1), 0.8);
+    // The ship begins in clear space, and the road of gas a little ahead of it.
+    Object.assign(s, s.leg.mist![0]!.tube!.line[1]);
     momentum.stepFlight(s, momentum.idle(), 1 / 120);
     const { flow } = map.gasAt(s.leg.mist!, s)!;
     const speed = Math.hypot(...flow);
