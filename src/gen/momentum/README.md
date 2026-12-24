@@ -70,3 +70,9 @@ A keel makes the ship's path follow its nose, so the engine pays. Every map make
 - **The mist of the first map** and **the river of the corner** are thinner. Thick gas holds every ship to one speed. Without a keel, thin mist loses a pilot who has never flown, so leave the option off for that ship.
 
 Rings, rocks and pickups are the same either way. `keel.flight.test.ts` holds the maps to it: the engine pilot beats the one who never speeds up by at least 15%. The flank is the exception. Its gas holds the ship too, and the fast way there is below it.
+
+## The first three courses
+
+`makeLadderMap(1 | 2 | 3, { density, hasKeel })` gives them. The first is the first map. The second has the same rings and the third has a climb and sharper turns, but no hairpin. The mist gets thinner from one to the next with a keel (drag 0.45, 0.36, 0.33). Without one it stays thick, because a pilot who has never flown does not arrive otherwise.
+
+`ladder.flight.test.ts` holds each to the floor on both ships: a first-timer arrives in at least 8 of 9 flights, with 1.5 hits on average at most. With a keel the engine still has to pay by 15%, and the mist has to hold the ship to four fifths of the fair speed of the slowest corner.

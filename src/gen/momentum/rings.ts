@@ -60,6 +60,23 @@ const TUNING = {
    */
   keel: { drag: 0.45, par: 0.87, parGentle: 0.81, parInMist: 1.03 },
   /**
+   * The first three courses. The gas thins from one to the next, so that a pilot who has never flown and never lets
+   * go of the engine is not at full speed all at once. `drag` holds the ship to about 120 / drag, cu/s. A ship with a
+   * keel can turn at the speed that a thinner mist allows. One without it needs the thick mist to arrive at all.
+   * Par is a quarter over the engine pilot's time with a keel, and over the careful pilot's without, s.
+   */
+  ladder: [
+    { seed: 1, isGentle: true, free: null, keel: null },
+    {
+      ...{ seed: 1, isGentle: true },
+      ...{ free: { drag: 0.8, par: 51 }, keel: { drag: 0.36, par: 31 } },
+    },
+    {
+      ...{ seed: 2, isGentle: false },
+      ...{ free: { drag: 0.8, par: 51 }, keel: { drag: 0.33, par: 34 } },
+    },
+  ],
+  /**
    * Rings in the open on a map with mist, each in the middle of a clear hole in it. They stand beside the line and
    * face along it, so far off that the hole does not touch the line: leaving the mist is a choice.
    */
@@ -185,6 +202,18 @@ export function makeRingMap(seed: number, options: RingMapOptions = {}): RingMap
 /** The map for somebody who has never flown: gentle, and full of mist. */
 export const makeFirstMap = (seed: number, density = 1, { hasKeel }: TrackOptions = {}): RingMap =>
   makeRingMap(seed, { density, isGentle: true, hasMist: true, hasKeel });
+
+/** One of the first three courses, from 1. The first is the map for somebody who has never flown. */
+export function makeLadderMap(
+  rung: 1 | 2 | 3,
+  { density = 1, hasKeel = false }: Pick<RingMapOptions, 'density' | 'hasKeel'> = {},
+): RingMap {
+  const { seed, isGentle, free, keel } = TUNING.ladder[rung - 1]!;
+  const gas = hasKeel ? keel : free;
+  if (!gas) return makeFirstMap(seed, density, { hasKeel });
+  const map = makeRingMap(seed, { density, isGentle, hasHairpin: false, hasKeel });
+  return { ...map, par: gas.par, mist: [{ ...momentum.MIST, drag: gas.drag }] };
+}
 
 class Builder {
   private stops: Vec[] = [];
