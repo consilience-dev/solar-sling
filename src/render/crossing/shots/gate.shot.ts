@@ -18,6 +18,27 @@ const LEAD = 90;
 const FAST = 420;
 const ASKEW = (35 * Math.PI) / 180;
 
+/** A patch of the galaxy's band beside the ship, in shares of the picture, and how far its light may step at the gate. */
+const PATCH = { x: 0.72, y: 0.32, wide: 0.2, high: 0.06 };
+const MAX_STEP = 2;
+
+/** Mean light of that patch, 0 to 255. */
+function patchLight({ renderer, canvas }: ShotContext): number {
+  const gl = renderer.getContext();
+  const [w, h] = [canvas.width, canvas.height];
+  const [wide, high] = [Math.floor(PATCH.wide * w), Math.floor(PATCH.high * h)];
+  const px = new Uint8Array(wide * high * 4);
+  gl.readPixels(
+    ...([Math.floor(PATCH.x * w), Math.floor(PATCH.y * h), wide, high] as const),
+    ...([gl.RGBA, gl.UNSIGNED_BYTE, px] as const),
+  );
+  let sum = 0;
+  px.forEach((v, i) => {
+    if (i % 4 < 3) sum += v;
+  });
+  return sum / (3 * wide * high);
+}
+
 /** The flight and the crossing in one renderer, as a run has them. */
 function twoViews() {
   const made = {} as { flight: FlightView; crossing: CrossingView; isCrossing: boolean };
@@ -92,6 +113,7 @@ async function shoot(
   }
   if (after === null) return;
 
+  const before = patchLight(shot);
   const { info } = shot.renderer;
   const made = () => `${info.programs?.length} ${info.memory.geometries}`;
   const known = made();
@@ -109,6 +131,10 @@ async function shoot(
     frame = { alpha: 1, dt: i ? STEP : 0, time: time + i * STEP };
     crossing.update(sums.at(i * STEP), frame);
     if (i === 0 || i === frames) game.render(frame);
+    // A planet or a look back has other things there.
+    const step = i === 0 && !body ? patchLight(shot) - before : 0;
+    if (Math.abs(step) > MAX_STEP)
+      throw new Error(`The sky steps by ${step.toFixed(1)} at the gate`);
   }
   if (made() !== known) throw new Error(`Something new was made: ${known} became ${made()}`);
 }

@@ -53,6 +53,7 @@ The source is "The sky through a crossing" in the physics rulebook. Places, shif
 - The dust fades a little sooner than the rulebook's row for level 10, so that the afterglow is seen to light up red.
 - The coloured rings at levels 2 to 7 are real lines of glowing gas shifted into sight, with painted strengths (`../cruise/gas.ts`).
 - The star and planets that fall behind dim by the 0.3rd power of what is true. Otherwise they would be out before anyone saw them redden.
+- The flight's extra light along the galaxy's band (`../momentum/banks.ts`) stands still in the view, so it fades out over the first level and comes back over the last.
 - The shield, the drive's fire, and the lamp that keeps the hull visible in the dark.
 - With less coast than the turn takes, the drive goes dark for the turn all the same.
 
