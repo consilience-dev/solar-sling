@@ -11,6 +11,11 @@ uniform highp float uRelBeta;              // speed, 0 .. 0.9995
 uniform highp float uRelGamma;
 uniform highp float uRelBeam;              // brightness exponent scale, 1 = exact physics
 uniform highp vec3 uRelCamPos;             // observer position
+#ifdef REL_BOOST
+// For speeds beyond uRelBeta's range, where 1 - beta is too small for a float: the Doppler factor dead
+// ahead, 2 to the power of the level. src/render/crossing/level-context.ts defines REL_BOOST and sets it.
+uniform highp float uRelBoost;
+#endif
 uniform highp sampler2D uBlackbodyLUT;     // rgb = chromaticity (max channel 1), a = log10 radiance
 uniform highp sampler2D uSpectrumLUT;      // rgb = linear sRGB of a monochromatic line
 
@@ -41,9 +46,24 @@ const highp float REL_MAX_GAIN = 4096.0;
 
 const highp float REL_LOG2_10 = 3.321928094887362;
 
+#ifdef REL_BOOST
+// 1 + cos and 1 - cos of the angle to the direction of travel, exact near both ends.
+highp vec2 relHalves(highp vec3 d) {
+  highp float along = dot(d, uRelBetaDir);
+  highp vec3 across = d - along * uRelBetaDir;
+  highp float small = dot(across, across) / (1.0 + abs(along));
+  return along > 0.0 ? vec2(1.0 + along, small) : vec2(small, 1.0 - along);
+}
+#endif
+
 highp vec3 relBoostDir(highp vec3 d, highp float beta) {
   highp float along = dot(d, uRelBetaDir);
   highp vec3 across = d - along * uRelBetaDir;
+#ifdef REL_BOOST
+  highp vec2 h = relHalves(d);
+  highp float k = beta > 0.0 ? uRelBoost : 1.0 / uRelBoost;
+  return normalize(0.5 * (h.x * k - h.y / k) * uRelBetaDir + across);
+#endif
   return normalize((along + beta) * uRelBetaDir + across / uRelGamma);
 }
 
@@ -61,11 +81,19 @@ highp vec3 relUnaberrate(highp vec3 dApparent) {
 
 highp float relDoppler(highp vec3 dRest) {
   if (uRelBeta == 0.0) return 1.0;
+#ifdef REL_BOOST
+  highp vec2 h = relHalves(dRest);
+  return 0.5 * (h.x * uRelBoost + h.y / uRelBoost);
+#endif
   return uRelGamma * (1.0 + uRelBeta * dot(dRest, uRelBetaDir));
 }
 
 highp float relDopplerApparent(highp vec3 dApparent) {
   if (uRelBeta == 0.0) return 1.0;
+#ifdef REL_BOOST
+  highp vec2 h = relHalves(dApparent);
+  return 2.0 / (h.y * uRelBoost + h.x / uRelBoost);
+#endif
   return 1.0 / (uRelGamma * (1.0 - uRelBeta * dot(dApparent, uRelBetaDir)));
 }
 
@@ -81,6 +109,12 @@ highp vec3 relWorldPosition(highp vec3 worldPos) {
 highp vec4 relBlackbodyTexel(highp float tempK) {
   highp float t = log(tempK / REL_BB_MIN_K) / log(REL_BB_MAX_K / REL_BB_MIN_K);
   highp float u = (clamp(t, 0.0, 1.0) * (REL_LUT_SIZE - 1.0) + 0.5) / REL_LUT_SIZE;
+#ifdef REL_BOOST
+  // Hotter than the table goes, the light we can see grows in proportion to the temperature.
+  highp vec4 texel = textureLod(uBlackbodyLUT, vec2(u, 0.5), 0.0);
+  texel.a += max(0.0, log(tempK / REL_BB_MAX_K)) / log(10.0);
+  return texel;
+#endif
   return textureLod(uBlackbodyLUT, vec2(u, 0.5), 0.0);
 }
 
