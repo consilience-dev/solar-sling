@@ -18,7 +18,10 @@ export interface Ring extends Target {
 export interface RaceCourse extends WorldMap {
   seed: number;
   gates: Ring[];
-  destination: Target & { name: string };
+  /** One that `isShut` opens only once every ring that is not a bonus is taken. */
+  destination: Target & { name: string; isShut?: boolean };
+  /** A hit costs speed and is counted, but takes nothing off the hull, so nothing ends the flight but the gate. */
+  isSafe?: boolean;
   /** Seconds to beat for a star. Ring chains take their time from it, so a course without one has none. */
   par?: number;
 }

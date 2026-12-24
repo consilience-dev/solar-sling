@@ -45,6 +45,8 @@ const TUNING = {
   wallDepth: 200,
   /** It lets go of a ship that comes back in at this speed, cu/s, so that nobody is thrown across the leg. */
   wallReturn: 60,
+  /** A hit folds the collector for so many seconds. Else falling onto a star would be the quickest way to charge. */
+  foldSeconds: 3,
 };
 
 /** What a ship is on a map before it has touched anything. */
@@ -56,6 +58,9 @@ export function createVisitor(leg: WorldMap, tuning: Visitor['tuning']): Visitor
     t: 0,
     bellyNear: false,
     mist: 0,
+    charge: 0,
+    light: 0,
+    folded: 0,
     invuln: 0,
     wispTaken: new Uint8Array(leg.wisps.length),
     orbTaken: new Uint8Array(leg.orbs.length),
@@ -88,17 +93,48 @@ export function flyMap(
   touchRocks(s, from, s.t - dt, tell);
   touchSurfaces(s, from, tell);
   s.bellyNear = isBellyNear(s);
+  gather(s, dt);
   collect(s, tell);
   return from;
 }
 
-/** Takes every target that the last step, which began at `from`, went through. */
+/** Takes every target that the last step, which began at `from`, went through, and a star that has charged the ship. */
 export function crossTargets(s: Visitor, from: Readonly<Dir>, tell: Tell<MapEvent>): void {
   s.leg.gates.forEach((gate, index) => {
-    if (s.gateTaken[index] === 1 || !isThrough(s, from, gate)) return;
+    if (s.gateTaken[index] === 1) return;
+    if (!(gate.light ? s.charge >= 1 : isThrough(s, from, gate))) return;
     s.gateTaken[index] = 1;
     tell({ type: 'target', index, x: gate.x, y: gate.y, z: gate.z });
   });
+}
+
+/** Charges the ship with the light that falls on it. */
+function gather(s: Visitor, dt: number): void {
+  const star = s.leg.gates.find((g) => g.light);
+  if (!star) return;
+  s.folded = Math.max(0, s.folded - dt);
+  const isOpen = s.charge < 1 && s.folded === 0;
+  s.light = isOpen ? lightAt(star, s, s.leg.rocks, s.t) : 0;
+  s.charge = Math.min(1, s.charge + s.light * dt);
+}
+
+/** The light of a star at a place, as a share of a full charge a second. None behind a rock. */
+export function lightAt(star: Target, at: Readonly<Point>, rocks: readonly Rock[], t = 0): number {
+  if (!star.light) return 0;
+  const way: Dir = [star.x - at.x, star.y - at.y, star.z - at.z];
+  const far = way[0] * way[0] + way[1] * way[1] + way[2] * way[2];
+  if (far === 0) return 0;
+  const rock: Dir = [0, 0, 0];
+  for (const r of rocks) {
+    rockAt(r, t, rock);
+    const [x, y, z] = [rock[0] - at.x, rock[1] - at.y, rock[2] - at.z];
+    // How far along the way to the star the rock is. The star itself is a rock too, at the end of it.
+    const along = (x * way[0] + y * way[1] + z * way[2]) / far;
+    if (along <= 0 || along >= 1) continue;
+    const off = x * x + y * y + z * z - along * along * far;
+    if (off < r.radius * r.radius) return 0;
+  }
+  return (star.light.rate * star.light.at * star.light.at) / far;
 }
 
 /** Past the soft wall, or beyond either end, a current carries the ship back in, harmlessly. */
@@ -306,6 +342,7 @@ function touch(
 function strike(s: Visitor, tell: Tell<ShipEvent | MapEvent>): boolean {
   if (s.invuln > 0) return false;
   s.invuln = s.tuning.invulnSeconds;
+  s.folded = TUNING.foldSeconds;
   endSling(s, 'hit', tell);
   return true;
 }
