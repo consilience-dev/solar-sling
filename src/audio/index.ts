@@ -1,10 +1,12 @@
 import type { GameEvent } from '@/contracts/events';
 import type { RegionId } from '@/contracts/galaxy';
 import type { AudioApi, GameMode } from '@/contracts/view';
+import type { CrossingSound } from './crossing';
 import { AudioEngine, type Volumes } from './engine';
 import type { FlightParams } from './layers';
 import type { Medal, UiSound } from './sfx';
 
+export type { CrossingSound } from './crossing';
 export type { FlightParams } from './layers';
 export type { Medal, UiSound } from './sfx';
 
@@ -17,6 +19,8 @@ export interface GameAudio extends AudioApi {
    * (sim seconds per real second), so spin clicks and music keep up with the game clock.
    */
   setParams(p: FlightParams): void;
+  /** On every frame of a crossing between two stars, and once with null after it. */
+  setCrossing(sound: Readonly<CrossingSound> | null): void;
   playUi(name: UiSound): void;
   /** A lamp passed on the way into a ring: `step` 0 is the farthest out, `side` -1 left to 1 right. */
   playLamp(step: number, side: number): void;
@@ -99,6 +103,9 @@ export function createAudio(): GameAudio {
     },
     setParams(p: FlightParams) {
       if (ctx?.state === 'running') engine?.setParams(p);
+    },
+    setCrossing(sound) {
+      if (ctx?.state === 'running') engine?.setCrossing(sound);
     },
     suspend() {
       paused = true;

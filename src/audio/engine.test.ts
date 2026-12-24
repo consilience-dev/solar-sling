@@ -308,6 +308,32 @@ describe('faster play', () => {
     expect(at(0.75)).toBeGreaterThan(at(0.3));
   });
 
+  it('a crossing falls quiet between burn and brake, but for breath and a clock', () => {
+    const { ctx, engine, run } = setup();
+    const { gain } = engine.duckBus.dry as unknown as { gain: { value: number } };
+    const music: number[] = [];
+    const watched = gain as unknown as { setTargetAtTime: (v: number) => void };
+    watched.setTargetAtTime = (v) => void music.push(v);
+    const heard = (seconds: number, sound: Parameters<typeof engine.setCrossing>[0]) => {
+      const before = ctx.sources.length;
+      const nodes = ctx.nodes;
+      run(seconds, () => engine.setCrossing(sound));
+      return { voices: ctx.sources.length - before, nodes: ctx.nodes - nodes };
+    };
+    expect(heard(1, null).voices).toBe(0);
+    expect(heard(0.2, { part: 'burn', speed: 0 }).voices).toBeGreaterThan(0);
+    // Once it is lit the drive only moves what is there.
+    expect(heard(2, { part: 'burn', speed: 0.5 }).nodes).toBe(0);
+    expect(music).toEqual([]);
+    expect(heard(2, { part: 'coast', speed: 1 }).voices).toBeGreaterThan(4);
+    expect(music).toEqual([0]);
+    heard(0.2, { part: 'brake', speed: 1 });
+    expect(music).toEqual([0, 1]);
+    // No clock and no breath go on under the drive, or after it.
+    expect(heard(4, { part: 'brake', speed: 0.5 }).voices).toBe(0);
+    expect(heard(4, null).voices).toBe(0);
+  });
+
   it('medals sound, and no medal is silent', () => {
     for (const medal of [0, 1, 2, 3] as const) {
       const { ctx, engine } = setup();

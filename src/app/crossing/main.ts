@@ -4,6 +4,7 @@ import { crossing } from '@/sim';
 import { createCrossingDisplay } from '@/ui/race/crossing';
 import { type Commands, DEFAULT_KEYS } from '../controls/bindings';
 import { Controls, nothingHeld } from '../controls/input';
+import { Sound } from '../proto/sound';
 import { Approaching, type OtherMark } from './approaching';
 import {
   CHARGES,
@@ -18,6 +19,7 @@ import {
   resultLine,
   SLIDERS,
 } from './choices';
+import { heardOf } from './heard';
 import { Joins } from './joins';
 import { fillMoment, newMoment } from './moment';
 import { fetchNextStar, NEXT_SHELL } from './next-star';
@@ -34,9 +36,9 @@ const TUNING = {
   drag: 0.5,
 };
 
-type Command = 'go' | 'choices';
+type Command = 'go' | 'choices' | 'mute';
 const COMMANDS: Commands<Command> = {
-  keys: { Enter: 'go', KeyR: 'go', Escape: 'choices' },
+  keys: { Enter: 'go', KeyR: 'go', Escape: 'choices', KeyM: 'mute' },
   pad: { 0: 'go', 8: 'go', 1: 'choices' },
   shared: {},
 };
@@ -73,6 +75,7 @@ const display = createCrossingDisplay(document.getElementById('display')!);
 const controls = new Controls<Command>(COMMANDS);
 const [picture, chart] = await Promise.all([openPicture(host), fetchNextStar()]);
 const approaching = new Approaching(document.getElementById('display')!, chart, controls);
+const sound = new Sound();
 const held = nothingHeld();
 const state = crossing.newCrossingState();
 
@@ -207,7 +210,7 @@ const card = make(
   make(
     'p',
     { className: 'keys' },
-    'Enter or A to go, again at any time with R. In the brake one push of W, A, S, D or the left stick picks the side of the star where you arrive, and B or the D-pad down gives it back to the computer. The crossing ends there for now: what the side does is flown when the run has a second system. Drag or the right stick looks around. The ships on the two boards are examples.',
+    'Enter or A to go, again at any time with R. In the brake one push of W, A, S, D or the left stick picks the side of the star where you arrive, and B or the D-pad down gives it back to the computer. The crossing ends there for now: what the side does is flown when the run has a second system. Drag or the right stick looks around. M turns the sound off. The ships on the two boards are examples.',
   ),
   make('h2', {}, 'To tell us'),
   make('ol', {}, ...QUESTIONS.map((q) => make('li', {}, q))),
@@ -263,6 +266,7 @@ function build(): Promise<void> {
 
 function choose(): void {
   isFlying = false;
+  sound.crossing(null);
   seconds = TUNING.wait;
   approaching.hide();
   picture.restart();
@@ -271,6 +275,7 @@ function choose(): void {
 }
 
 async function go(): Promise<void> {
+  sound.start(1);
   await build();
   const next = planOf(crossing, choices);
   if (hasFlown && next.topLevel !== plan.topLevel) before = plan;
@@ -280,6 +285,7 @@ async function go(): Promise<void> {
   approaching.start(lastMark ? [lastMark] : []);
   seconds = TUNING.wait;
   joins.start();
+  sound.crossing(null);
   isFlying = true;
   (document.activeElement as HTMLElement | null)?.blur();
   picture.restart();
@@ -316,7 +322,8 @@ function frame(dt: number, took = dt): void {
   controls.settle();
   controls.read(held);
   for (const command of controls.commands()) {
-    if (command === 'go') void go();
+    if (command === 'mute') sound.toggle();
+    else if (command === 'go') void go();
     else choose();
   }
   if (!isReady) return;
@@ -328,6 +335,7 @@ function frame(dt: number, took = dt): void {
   fillMoment(moment, showing, state, seconds);
   picture.update(moment, dragFrom ? drag : controls.look(), dt);
   if (!isFlying) return;
+  if (seconds > 0) sound.crossing(heardOf(plan, state));
   joins.see(showing, seconds, took);
   const [you] = racers;
   display.update(displayNow(state, you!.gate + Math.max(0, Math.min(aboard, plan.aboard))), dt);

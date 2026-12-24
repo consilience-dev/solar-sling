@@ -1,4 +1,4 @@
-import { createAudio } from '@/audio';
+import { type CrossingSound, createAudio } from '@/audio';
 import type { GameEvent } from '@/contracts/events';
 import type { momentum } from '@/sim';
 
@@ -68,6 +68,12 @@ export function toGameEvents(
   return out;
 }
 
+/** A ship that nothing moves past. */
+const STILL = {
+  ...{ beta: 0, w: 0, tetherOmega: 0, tetherHeat: 0, pace: 0, heat: 0, danger: 0, hunger: 0 },
+  ...{ dwPreview: 0, flow: 0 },
+};
+
 /** How strong the engine's hum is, 0 to 1. It follows the ship's own speed, which a pilot has to judge, and not the stream's. */
 export const humOf = (speed: number): number =>
   Math.min(1, speed / TUNING.hum.full) ** TUNING.hum.power;
@@ -111,6 +117,16 @@ export class Sound {
   ticks(passed: number, step: number, side: number): void {
     if (this.started && passed > this.buoys) this.audio.playLamp(step, side);
     this.buoys = passed;
+  }
+
+  /**
+   * On every frame of a crossing between two stars, and once with null when it is over. What the flight before it
+   * sounded like stops: nothing goes past a ship out there.
+   */
+  crossing(now: Readonly<CrossingSound> | null): void {
+    if (!this.started) return;
+    this.audio.setCrossing(now);
+    if (now) this.audio.setParams(STILL);
   }
 
   frame(
