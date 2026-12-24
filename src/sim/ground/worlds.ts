@@ -1,4 +1,5 @@
 import type { GroundSpec } from './ground';
+import type { PaintSpec } from './paint';
 import type { MapHead } from './unpack';
 
 /** A map that has to be fetched, and where its file is. */
@@ -7,15 +8,32 @@ export interface MapFile extends MapHead {
 }
 export interface WorldGround extends Omit<GroundSpec, 'maps'> {
   files: readonly MapFile[];
+  paint: PaintSpec;
 }
 
-const bare = { files: [], plains: 0.006, slopes: 0.05, gullies: 0, layers: 0 } as const;
+const GREY: PaintSpec = {
+  ...{ dust: [0.13, 0.125, 0.115], sand: [0.09, 0.086, 0.08], scree: [0.12, 0.115, 0.105] },
+  ...{ rock: [0.15, 0.143, 0.132], rock2: [0.1, 0.096, 0.09] },
+};
+
+const bare = {
+  files: [],
+  paint: GREY,
+  plains: 0.006,
+  slopes: 0.05,
+  gullies: 0,
+  layers: 0,
+} as const;
 
 /** The grounds that there are, by the name of their body. */
 export const WORLD_GROUNDS: Readonly<Record<string, WorldGround>> = {
   mars: {
     ...{ radius: 3.38952e6, seed: 4, lands: null, plains: 0.006, slopes: 0.075 },
     ...{ craters: 0.22, gullies: 1, layers: 0.8 },
+    paint: {
+      ...{ dust: [0.39, 0.205, 0.1], sand: [0.2, 0.115, 0.068], scree: [0.29, 0.155, 0.08] },
+      ...{ rock: [0.23, 0.125, 0.072], rock2: [0.135, 0.083, 0.058] },
+    },
     // Measured by the laser of NASA's Mars Global Surveyor (MOLA), mosaic by the USGS, public domain. The whole planet
     // at 4.6 km, and the Valles Marineris canyons as fine as they were measured, 463 m.
     files: [
@@ -34,6 +52,12 @@ export const WORLD_GROUNDS: Readonly<Record<string, WorldGround>> = {
     lands: { wide: 4.2e6, high: 3600, crags: 0.3 },
     ranges: { wide: 80_000, high: 5200, share: 0.5 },
     ...{ craters: 0.05, gullies: 1, layers: 0.45 },
+    // Dark lava with pale dust on it, and the side that never sees its star is under ice.
+    paint: {
+      ...{ dust: [0.3, 0.25, 0.2], sand: [0.11, 0.1, 0.098], scree: [0.16, 0.14, 0.125] },
+      ...{ rock: [0.12, 0.105, 0.098], rock2: [0.075, 0.07, 0.072] },
+      ice: { tone: [0.72, 0.77, 0.8], from: 0.3, full: 0.12 },
+    },
   },
   'proxima-d': {
     ...{ ...bare, radius: 5.1e6, seed: 12, craters: 0.45 },
@@ -49,6 +73,10 @@ export const WORLD_GROUNDS: Readonly<Record<string, WorldGround>> = {
   },
   europa: {
     ...{ ...bare, radius: 1.5608e6, seed: 21, craters: 0.04, slopes: 0.03 },
+    paint: {
+      ...{ dust: [0.62, 0.6, 0.55], sand: [0.42, 0.31, 0.22], scree: [0.5, 0.45, 0.38] },
+      ...{ rock: [0.55, 0.52, 0.47], rock2: [0.38, 0.28, 0.2] },
+    },
     lands: { wide: 4e5, high: 260, crags: 0.9 },
   },
   phobos: {

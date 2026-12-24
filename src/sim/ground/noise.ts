@@ -128,7 +128,8 @@ export function craters(
     if (d2 >= reach * reach) continue;
     const d = Math.sqrt(d2);
     // Most are old: worn flat and half filled.
-    const level = 1 - (2 * off) ** 4;
+    const off2 = 4 * off * off;
+    const level = 1 - off2 * off2;
     const age = ((j >>> 4) & 15) / 15;
     const fresh = level * (0.12 + 0.88 * age * age);
     let height: number;

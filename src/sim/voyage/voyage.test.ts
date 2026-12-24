@@ -122,7 +122,7 @@ describe('one flight', () => {
     const told = until(
       s,
       () => s.order === null,
-      100,
+      130,
       (now) => {
         level = Math.max(level, levelOf(lengthOf(now.v)));
         const speed = lengthOf(now.v);

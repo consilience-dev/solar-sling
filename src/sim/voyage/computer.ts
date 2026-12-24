@@ -52,7 +52,7 @@ export function roundThings(s: Voyage, d: Vec, far: number, bodies: readonly Bod
   for (const body of bodies) {
     const c: Vec = [body.at[0] - s.at[0], body.at[1] - s.at[1], body.at[2] - s.at[2]];
     const along = dot(c, d);
-    if (along <= 0 && dot(c, c) > (body.radius * TUNING.clear) ** 2) continue;
+    if (along <= 0 && lengthOf(c) > body.radius * TUNING.clear) continue;
     if (along > far) continue;
     const room = body.radius * TUNING.clear;
     const gap = lengthOf(c);

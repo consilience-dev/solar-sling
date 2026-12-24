@@ -296,7 +296,8 @@ function meetAir(s: Voyage, dt: number): void {
   const thick = airAt(s.near.air, s.height + s.ground);
   const speed = lengthOf(s.v);
   // The heat on a hull goes by the root of the air's thickness and the cube of the speed.
-  const power = Math.sqrt(thick) * (speed / 1000) ** 3;
+  const fast = speed / 1000;
+  const power = Math.sqrt(thick) * fast * fast * fast;
   s.heat = Math.min(1, Math.max(0, log(1 + power * 4) / 4.5 - 0.12));
   const lost = Math.min(mostDrag, drag * thick * speed) * dt;
   for (let i = 0; i < 3; i++) s.v[i] = s.v[i]! * (1 - lost);
@@ -311,7 +312,9 @@ function holdBack(s: Voyage, dt: number): void {
   const out = dot(s.v, away);
   const speed = lengthOf(s.v);
   const along = Math.sqrt(Math.max(0, speed * speed - out * out));
-  const counts = Math.sqrt(Math.max(0, -out) ** 2 + (sideways * along) ** 2);
+  const down = Math.max(0, -out);
+  const aside = sideways * along;
+  const counts = Math.sqrt(down * down + aside * aside);
   const most = topSpeedAt(Math.max(0, s.height));
   if (counts <= most) return;
   const kept = Math.max(most / counts, exp(-brake * dt));
