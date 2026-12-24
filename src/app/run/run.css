@@ -1,0 +1,48 @@
+/* What the page of the run has beyond the crossing's. Its line stands beside the timeline, not on it. */
+@media (min-aspect-ratio: 1) {
+  .result {
+    left: 44%;
+    justify-content: flex-start;
+  }
+  .line {
+    text-align: left;
+  }
+}
+
+@media (min-aspect-ratio: 1) and (max-height: 560px) {
+  .result {
+    left: 56%;
+  }
+}
+
+/* The flight's readouts go out before the crossing's come in, at the same places. */
+.is-leaving .crossing .race-flight {
+  animation: none;
+  opacity: 0;
+}
+
+/* The start card: its words, and beside them the chart of the first system. */
+.card.is-start {
+  width: min(820px, 94vw);
+}
+.start {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  align-items: center;
+}
+.first-chart .ui-root {
+  position: static;
+}
+.first-chart .approach-card {
+  position: static;
+  width: 100%;
+  border-right: 0;
+  animation: none;
+}
+@media (max-width: 699px) {
+  .start {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}

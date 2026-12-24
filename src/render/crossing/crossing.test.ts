@@ -1,15 +1,21 @@
-import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { Group, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import * as lorentz from '@/core/lorentz';
+import { FlightCamera } from '../momentum/camera';
+import type { CourseBody } from '../momentum/leaving';
 import { attitudeOf, createFlightPose } from '../momentum/pose';
 import glsl from '../shaders/relativity.glsl?raw';
 import { boostOf, dopplerOf, seenDirection } from './boost';
-import { Join } from './depart';
+import { magnification, seenLevel } from './canopy';
+import { Join, TURN } from './depart';
+import { holdAt } from './hold';
+import { LeftBehind, wayGone } from './left-behind';
 import { afterglowAt, glareOf, LightAhead, lightAhead, starKnot } from './light';
 import { driveAt, flipAt } from './moment';
 import { moveStars } from './moved-stars';
 import { sampleCrossing } from './sample';
 import { skyLight } from './sky';
+import { Stream } from './stream';
 
 const COURSE = new Vector3(0, 0, -1);
 const MOONS = 1 / 400_000;
@@ -53,6 +59,54 @@ describe('where and how things are seen', () => {
   it('is off in shaders that did not ask for it', () => {
     expect(glsl).not.toMatch(/^#define REL_BOOST/m);
     expect(glsl.match(/#ifdef REL_BOOST/g)).toHaveLength(6);
+  });
+});
+
+describe('the canopy as a telescope', () => {
+  /** Degrees from the course at which light of `tempK` at rest is seen as a dull red, in the magnified view. */
+  const rimDeg = (tempK: number, level: number) => {
+    const half = Math.sqrt((tempK * boostOf(level)) / 900 - 1) / boostOf(seenLevel(level));
+    return (2 * Math.atan(half) * 180) / Math.PI;
+  };
+  it('changes nothing until the sky has folded up ahead', () => {
+    for (const level of [0, 1, 3, 5]) {
+      expect(seenLevel(level)).toBe(level);
+      expect(magnification(level)).toBe(1);
+    }
+  });
+  it('opens without a jump and never makes anything smaller than life', () => {
+    for (let level = 0; level < 42; level += 0.01) {
+      expect(Math.abs(seenLevel(level + 0.01) - seenLevel(level))).toBeLessThan(0.012);
+      expect(magnification(level)).toBeGreaterThanOrEqual(1);
+    }
+  });
+  it("lets the afterglow's rim grow to a third of a right angle or so and stay in view", () => {
+    expect(rimDeg(2.7255, 10)).toBeLessThan(15);
+    for (const level of [14, 20, 24, 30, 41]) {
+      expect(rimDeg(2.7255, level)).toBeGreaterThan(25);
+      expect(rimDeg(2.7255, level)).toBeLessThan(35);
+    }
+  });
+  it('gives the light its true shift, whatever the size', () => {
+    // The same sums as relDopplerApparent under REL_BOOST.
+    const [boost, seen] = [boostOf(9), boostOf(seenLevel(9))];
+    for (const deg of [0, 40, 90, 160]) {
+      const rest = off(deg);
+      const d = seenDirection(rest, COURSE, seen, new Vector3());
+      const wide = ((1 + d.z) / (1 - d.z)) * seen * seen;
+      const shift = (boost + wide / boost) / (1 + wide);
+      expect(shift / dopplerOf(rest, COURSE, boost)).toBeCloseTo(1, 6);
+    }
+    expect(glsl).toContain('return (h.x * uRelBoost + wide / uRelBoost) / (h.x + wide);');
+  });
+  it('shows passing stars only where the ship covers light-years', () => {
+    const stream = new Stream();
+    const up = new Vector3(0, 1, 0);
+    stream.update(COURSE, up, 8, 0, 10);
+    expect(stream.object.visible).toBe(false);
+    stream.update(COURSE, up, 22, 0.5, 10);
+    expect(stream.object.visible).toBe(true);
+    stream.dispose();
   });
 });
 
@@ -205,6 +259,15 @@ describe('the join of a flight to the crossing', () => {
     expect(pose.nose.angleTo(COURSE)).toBe(0);
     expect(camera.fov).toBe(80);
   });
+  it('turns a ship that arrives tail first round its own roof', () => {
+    const up = new Vector3(0, 1, 0);
+    const join = new Join({ ...from, nose: COURSE.clone().negate(), up });
+    for (let t = 0; t < 1; t += 0.05) {
+      const { pose } = at(t, join);
+      expect(pose.up.angleTo(up)).toBeLessThan(1e-3);
+    }
+    expect(at(1, join).pose.nose.angleTo(COURSE)).toBeLessThan(1e-6);
+  });
   it('never jumps: the ship goes as fast as it says, and turns as fast as it says', () => {
     const dt = 1e-4;
     for (let t = 0.05; t < 1.6; t += 0.05) {
@@ -220,6 +283,26 @@ describe('the join of a flight to the crossing', () => {
       expect(a.camera.quaternion.angleTo(b.camera.quaternion)).toBeLessThan(0.002);
     }
   });
+  it("shows the gate's hold until the ship has come round, and nothing in the flight's last picture", () => {
+    expect(holdAt(0, TURN).power).toBe(0);
+    for (const t of [0.2, 0.5, TURN - 0.01])
+      expect(holdAt(t, TURN)).toEqual({ radius: 1, power: 1, back: 0, isHolding: true });
+    // The ship is on its course when it is let go.
+    expect(at(TURN).pose.nose.angleTo(COURSE)).toBeLessThan(1e-6);
+    const after = holdAt(TURN + 0.15, TURN);
+    expect(after.isHolding).toBe(false);
+    expect(after.back).toBeGreaterThan(5);
+    expect(holdAt(TURN + 1, TURN).power).toBe(0);
+  });
+  it('goes on looking back when the pilot does', () => {
+    const camera = new PerspectiveCamera();
+    const chase = new FlightCamera(camera);
+    chase.mode = 'free';
+    chase.setLook(0, 1);
+    chase.snapLook();
+    chase.update(createFlightPose(), new Vector3(), 0, 0, 0);
+    expect(camera.getWorldDirection(new Vector3()).dot(COURSE)).toBeLessThan(-0.95);
+  });
   it('keeps what it was given when the flight goes on', () => {
     const camera = flown.clone();
     const given = { ...from, position: from.position.clone(), camera };
@@ -227,5 +310,59 @@ describe('the join of a flight to the crossing', () => {
     given.position.set(0, 0, 0);
     camera.position.set(0, 0, 0);
     expect(at(0, join).camera.position.distanceTo(flown.position)).toBeLessThan(1e-9);
+  });
+});
+
+describe('what the ship leaves behind', () => {
+  const frame = { alpha: 1, dt: 0.01, time: 1 };
+  const setup = () => {
+    const home = new Group();
+    const object = new Group();
+    home.add(object);
+    const told: { back: Vector3 | null; beta: number }[] = [];
+    const body: CourseBody = {
+      object,
+      leave: (back, beta = 0) => told.push({ back: back?.clone() ?? null, beta }),
+      update: () => {},
+    };
+    const scene = new Scene();
+    const left = new LeftBehind(scene);
+    left.take([body]);
+    return { home, object, told, scene, left };
+  };
+
+  it('falls back as far as an even push takes the ship', () => {
+    const c = 299_792.458 / 25;
+    const k = 1 / 3;
+    // Slowly, it is half the push times the time squared. The push is c / k.
+    expect(wayGone(0.003, 0.003 / k / Math.LN2) / (0.5 * (c / k) * 0.003 ** 2)).toBeCloseTo(1, 4);
+    expect(wayGone(1, 1 / k / Math.LN2)).toBeCloseTo(c * k * (Math.cosh(3) - 1), 6);
+    expect(wayGone(0, 0)).toBe(0);
+    // The sums of a whole crossing agree.
+    const crossing = sampleCrossing({ ly: 4.2, short: 4 });
+    const at = crossing.at(3);
+    const ly = 4.2 - at.leftLy;
+    expect(wayGone(3, at.level) / ((ly * 9.4607e12) / 25)).toBeCloseTo(1, 2);
+  });
+  it('stands at the gate where the flight had it, and is given back when it is out of sight', () => {
+    const { home, object, told, scene, left } = setup();
+    const { at } = sampleCrossing({ ly: 4.2, short: 4 });
+    const camera = new PerspectiveCamera();
+    left.update(at(0), COURSE, 0, camera, frame);
+    expect(object.parent).toBe(scene);
+    expect(told.at(-1)!.back!.length()).toBe(0);
+    expect(told.at(-1)!.beta).toBe(0);
+    left.update(at(0.5), COURSE, 0.9, camera, frame);
+    // Behind is against the course.
+    expect(told.at(-1)!.back!.z).toBeGreaterThan(1000);
+    left.update(at(1.5), COURSE, 0.999, camera, frame);
+    expect(object.parent).toBe(home);
+    expect(told.at(-1)!.back).toBeNull();
+  });
+  it('is given back at once on a restart', () => {
+    const { home, object, told, left } = setup();
+    left.giveBack();
+    expect(object.parent).toBe(home);
+    expect(told.at(-1)!.back).toBeNull();
   });
 });

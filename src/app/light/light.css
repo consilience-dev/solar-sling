@@ -1,0 +1,353 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05030d;
+  color: var(--c-text);
+  font-family: var(--font-text);
+}
+#view,
+#signs {
+  position: fixed;
+  inset: 0;
+}
+#view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#signs {
+  overflow: hidden;
+  pointer-events: none;
+}
+.sign {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.sign[hidden] {
+  display: none;
+}
+.gate::before {
+  position: absolute;
+  width: var(--size);
+  height: var(--size);
+  border: 2px solid var(--c-anchor);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  content: "";
+}
+.gate.is-out::before {
+  border-style: dashed;
+  background: rgb(16 11 52 / 60%);
+}
+.gate span {
+  position: absolute;
+  bottom: calc(var(--size) / 2 + 6px);
+  color: var(--c-anchor);
+  font: 700 16px var(--font-digits);
+  text-shadow:
+    0 0 4px #05030d,
+    0 0 8px #05030d;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.gate.is-out span {
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  font-size: 11px;
+}
+/* Where the ship goes, and where it points. */
+.way::before,
+.nose::before {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  content: "";
+}
+.way::before {
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 2px var(--c-gain),
+    0 0 4px #05030d;
+}
+.nose::before {
+  background:
+    linear-gradient(var(--c-accent), var(--c-accent)) center / 16px 2px no-repeat,
+    linear-gradient(var(--c-accent), var(--c-accent)) center / 2px 16px no-repeat;
+}
+.nose.is-out {
+  opacity: 0.6;
+}
+.name {
+  padding: 22px 0 0 4px;
+  color: var(--c-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-shadow:
+    0 0 4px #05030d,
+    0 0 8px #05030d;
+  white-space: nowrap;
+}
+.name::before {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 34px;
+  background: var(--c-text-2);
+  content: "";
+}
+
+.display {
+  pointer-events: none;
+}
+.clocks {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  display: flex;
+  gap: 28px;
+  padding: 10px 22px;
+  border-radius: 10px;
+  background: var(--glass);
+  transform: translateX(-50%);
+}
+.clocks p {
+  min-width: 5.5em;
+  margin: 0;
+}
+.clocks span,
+.label {
+  display: block;
+  color: var(--c-text-2);
+  font-size: 13px;
+}
+.clocks b {
+  font: 700 20px var(--font-digits);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.yours b {
+  color: var(--c-accent);
+}
+.ship {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  display: flex;
+  gap: 16px;
+  align-items: flex-end;
+  padding: 14px 20px 14px 14px;
+  border-radius: 10px;
+  background: var(--glass);
+}
+.level {
+  display: block;
+  min-width: 2.4em;
+  font: 700 44px / 1.1 var(--font-digits);
+  font-variant-numeric: tabular-nums;
+}
+.speed {
+  color: var(--c-text-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.scale {
+  position: relative;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: space-between;
+  height: 120px;
+  padding-left: 18px;
+  font: 12px / 1 var(--font-digits);
+}
+.scale::before,
+.scale i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 10px;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--c-track);
+  content: "";
+}
+.scale i {
+  background: var(--c-accent);
+  transform-origin: bottom;
+}
+.words {
+  position: fixed;
+  top: 100px;
+  left: 50%;
+  margin: 0;
+  padding: 6px 16px;
+  border-radius: 8px;
+  background: var(--glass);
+  font-size: 18px;
+  font-weight: 700;
+  transform: translateX(-50%);
+}
+.words:empty {
+  display: none;
+}
+
+.card {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  width: min(560px, 94vw);
+  max-height: 94vh;
+  padding: 20px 28px;
+  overflow: auto;
+  border-radius: 12px;
+  background: var(--ink-panel);
+  font-size: 15px;
+  line-height: 1.4;
+  transform: translate(-50%, -50%);
+}
+.card h1 {
+  margin: 0 0 6px;
+  font-size: 25px;
+  line-height: 1.2;
+}
+.card h2 {
+  margin: 14px 0 4px;
+  color: var(--c-accent);
+  font-size: 15px;
+}
+.card p {
+  margin: 0 0 12px;
+}
+.card .note {
+  color: var(--c-text-2);
+  font-size: 14px;
+}
+.card ol {
+  margin: 0;
+  padding-left: 1.4em;
+}
+.card fieldset {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.card legend {
+  margin-bottom: 5px;
+  color: var(--c-text-2);
+}
+.row {
+  display: flex;
+  gap: 6px;
+}
+.row label {
+  position: relative;
+  flex: 1;
+}
+.row input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.row span {
+  display: block;
+  padding: 7px 4px;
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  font-weight: 700;
+  text-align: center;
+}
+.row input:checked + span {
+  border-color: var(--c-accent);
+  background: var(--c-accent);
+  color: var(--paper-ink);
+}
+.row input:focus-visible + span,
+#page :focus-visible {
+  outline: 2px solid var(--c-anchor);
+  outline-offset: 2px;
+}
+.card dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 16px;
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+.card dt {
+  color: var(--c-text-2);
+}
+.card dd {
+  margin: 0;
+}
+.tick {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.tick input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--c-accent);
+}
+#page button {
+  min-height: 40px;
+  padding: 6px 18px;
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  background: #1b1a5e;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.card button {
+  width: 100%;
+  margin-top: 8px;
+}
+#page .go {
+  border: 0;
+  background: var(--c-accent);
+  color: var(--paper-ink);
+  font-size: 18px;
+}
+.result {
+  position: fixed;
+  right: 0;
+  bottom: 24px;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 20px;
+  background: var(--glass);
+}
+.line {
+  width: 100%;
+  margin: 0;
+  text-align: center;
+  user-select: text;
+}
+
+[data-shows="choices"] :is(.display, .result),
+[data-shows="flying"] :is(.card, .result),
+[data-shows="over"] :is(.card, .ship) {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .clocks {
+    gap: 14px;
+    padding: 8px 12px;
+  }
+  .clocks b {
+    font-size: 15px;
+  }
+}

@@ -50,3 +50,28 @@ const display = createCrossingDisplay(host);
   begun is shown: "6 hours", "40 days".
 - The arrival line stands at the top in the middle. In a system it belongs in the same place (`race-arrive`).
 - To look at it: `node tools/ui-shots.mjs --filter crossing- --size 1280x720,800x450,390x844`.
+- `racers` in the plan puts up two boards in the coast: the order to the gate, and the order on the ship's clock, which
+  takes its own places as the ship turns.
+
+## The chart of the approach
+
+`approach/` is the plain chart of the system ahead, on which the pilot picks the side of the star
+where the ship arrives. Where the gate lies beside the star, two sides say "short turn" and "long turn", and a faint line shows the way. A gate beyond the edge is an arrow. `start(plan)` puts it up,
+`update(now)` on every frame, `show(false)` takes it away. It never tells a time for a mark.
+To look at it: `node tools/ui-shots.mjs --filter approach- --size 1280x720,800x450,390x844`.
+
+## The timeline of a run
+
+`timeline/` is the card at the end of a run of systems and crossings: each part on both clocks, and the difference from
+the run it is compared with. The page works out every value; `app/run/timeline.ts` does it for the first run.
+
+```ts
+import { createTimeline } from '@/ui/race/timeline';
+
+const timeline = createTimeline(host);
+timeline.show(run); // null takes it away
+```
+
+- A run has any number of parts. All bars have one scale, so a longer run is a longer bar.
+- `against` is the pilot's last run (`isOwn`) or a ghost.
+- To look at it: `node tools/ui-shots.mjs --filter timeline- --size 1280x720,800x450,390x844`.

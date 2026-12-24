@@ -83,6 +83,10 @@ export function openSketch(host: HTMLElement): CrossingPicture {
   return {
     load: () => Promise.resolve(),
     restart() {},
+    // It draws the next star straight ahead whatever the mark.
+    // The sketch has only the bare eye's view.
+    setLook() {},
+    arriveAt() {},
     resize,
     update(m, look) {
       const yaw = look[0] * TUNING.look[0]!;

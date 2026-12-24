@@ -63,7 +63,7 @@ export async function fetchesWhenPicked(browser, url) {
   await page.keyboard.press('KeyN');
   await page.waitForFunction(() => {
     window.__proto.advance(1 / 60, 1 / 60, 1e9);
-    return document.body.textContent.includes('did not arrive');
+    return document.body.textContent.includes('Could not load that course');
   });
   await frame();
   await page.screenshot({ path: 'out/e2e/race-450-not-here.png' });
