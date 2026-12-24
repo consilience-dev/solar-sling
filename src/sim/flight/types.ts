@@ -37,6 +37,8 @@ export interface Ship {
   push: Dir;
   /** The ship is pushing. */
   thrusting: boolean;
+  /** The jets at the nose push back along it: which share of their greatest push, 0 to 1. */
+  reverse: number;
   /** The brake is pushing against its velocity. */
   braking: boolean;
   /** The one charge that a dodge or a stall spends: 1 is ready, and less is how much of it has come back. */
@@ -46,6 +48,15 @@ export interface Ship {
   glideTime: number;
   /** How far the field under the belly is pressed in, 0 to 1. */
   fieldPress: number;
+  /** The push of the keel in this step, cu/s², and how far it is open: 0 is folded. */
+  keel: Dir;
+  keelOpen: number;
+  /** The same for the fin at the tail, which steadies the nose. It goes in with the keel, but stays out in a swing. */
+  finOpen: number;
+  /** The pilot holds the keel folded. */
+  drifting: boolean;
+  /** The sling while it is out, and else null. */
+  sling: Sling | null;
   /** Seconds left of a stall, 0 when there is none. The hang itself begins `stallDelay` after the press. */
   stall: number;
   /** Counts for the results. */
@@ -56,8 +67,15 @@ export interface Ship {
   stalls: number;
   /** Speed that dodges and stalls have taken away, cu/s. */
   driftRemoved: number;
+  /** Speed that the keel has scrubbed, cu/s, and seconds for which the pilot held it folded. */
+  scrubbed: number;
+  driftSeconds: number;
   /** How often the charge came back: from a rock passed belly first, from a speed gate, by distance flown. */
   distanceResets: number;
+  /** Throws of the sling, and the seconds and the fuel that they took. */
+  slings: number;
+  slingSeconds: number;
+  slingFuel: number;
   /** Close passes that gave nothing back because the underside was turned away. */
   boosts: number;
   fuelBurned: number;
@@ -71,7 +89,13 @@ export interface Ship {
   yawRate: number;
   rollRate: number;
   dodgeWasDown: boolean;
-  /** Seconds left in which a dodge keeps the ship from harm. */
+  /** Seconds left in which the keel brings the way back to the nose after a dodge, and not the nose to the way. */
+  leadWait: number;
+  /** The way through the gas at the last turn of the nose, or all zero. */
+  travel: Dir;
+  /** Seconds left for which a dodge keeps the keel folded. */
+  keelWait: number;
+  /** Seconds left in which small rocks burst on the ship. */
   dodgeSafe: number;
   boostWasDown: boolean;
   /** What became of the landing that is going on, on which surface, and how fast the ship came in, cu/s. */
@@ -82,15 +106,33 @@ export interface Ship {
   hangV: Dir;
   /** How the gas round the ship moves, cu/s, as the world says. A stall works against it. At rest it is all zero. */
   gas: Dir;
+  /** Where the ship is bound for, if a game says so: the sling is thrown to that side when the nose leans to none. */
+  goal: Readonly<Point> | null;
+  slingWasDown: boolean;
+  /** Seconds until the sling can be thrown again. */
+  slingWait: number;
+}
+
+/** A thrown sling: where its anchor is, how long the line is by now, cu, and how hard it pulls in this step, cu/s². */
+export interface Sling extends Point {
+  length: number;
+  pull: number;
+  /** How the gas moves that the anchor holds on to, cu/s, as the world says. */
+  gas: Dir;
 }
 
 /** What the ship itself does. `dodgeReady`: the charge came back by distance flown. `empty`: the fuel is gone.
+ * `sling`: its anchor holds, at that place. `slingEnd`: it is in again. `slingNo`: a press that threw nothing, as the
+ * last one is only just in, the ship is too slow, or the tank is empty and the ship too fast for what is left.
  * `glide`: it has glided for `glideSeconds`. `bounce`: its field threw it back. */
 export type ShipEvent =
   | { type: 'boost'; x: number; y: number; z: number }
   | { type: 'dodge'; x: number; y: number; z: number; removed: number }
   | { type: 'stall'; x: number; y: number; z: number }
   | { type: 'glide' | 'bounce'; surface: number; x: number; y: number; z: number }
+  | { type: 'sling'; x: number; y: number; z: number }
+  | { type: 'slingEnd'; cause: 'release' | 'dry' | 'parted' | 'hit' | 'dodge' }
+  | { type: 'slingNo'; why: 'wait' | 'slow' | 'dry' }
   | { type: 'dodgeEmpty' }
   | { type: 'dodgeReady' }
   | { type: 'empty' };
@@ -130,11 +172,17 @@ export interface ShipInput {
    * button is `true`, which is all of it.
    */
   thrust: boolean | number;
+  /** The same for the jets at the nose, which push back along it. The drive has them push against its ahead. */
+  reverse?: boolean | number;
   /**
    * Held: pushes against the velocity, wherever the nose points, until the ship is at rest. Burns fuel, and
    * thrust does nothing meanwhile.
    */
   brake?: boolean;
+  /** Held: folds the keel, so that the ship keeps its velocity wherever the nose points. */
+  drift?: boolean;
+  /** Pressed and held: throws the anchor of the sling out to the side, and swings round it until it is let go. */
+  sling?: boolean;
   /** Pressed: spends a charge on a shove along the push direction, or ahead when nothing is held. */
   boost: boolean;
   /** Pressed: spends the charge on a dodge the held way, or on a stall with no way held. */
@@ -148,6 +196,9 @@ export interface ShipTuning {
   entrySpeed: number;
   /** Push along the nose, the same in every direction, cu/s². */
   thrust: number;
+  /** Push of the jets at the nose, cu/s², and their fuel per second. On an empty tank the reserve is their limit. */
+  reverse: number;
+  reverseFuel: number;
   /** Push of the brake, cu/s², and its fuel per second. To turn and burn is meant to be quicker and cheaper. */
   brake: number;
   brakeFuel: number;
@@ -186,9 +237,39 @@ export interface ShipTuning {
   turnScale: number;
   /** 0 to 1: how firmly a coasting ship stops drifting across its nose. 0 is true momentum. */
   stabiliser: number;
+  /**
+   * The keel, a blade of the ship's field along its nose: it takes away what the ship has of speed through the gas
+   * across the nose, `keelGrip` of it per second, but never more than `keelBite`, cu/s². It adds no speed and burns no
+   * fuel. A bite of 0 is a ship without one.
+   */
+  keelBite: number;
+  keelGrip: number;
+  /** A dodge folds it for so many seconds. Once it may open again it takes `keelOpens` seconds. */
+  keelDodge: number;
+  keelOpens: number;
+  /** Each cu/s of speed that it scrubs brings the charge back like so many cu flown. */
+  scrubCharge: number;
+  /**
+   * With the keel out it steadies the nose as feathers steady an arrow: a full stick holds the nose so many degrees ahead
+   * of the way through the gas, and a stick let go brings it back onto it. 0 leaves the turning alone.
+   */
+  leadMost: number;
+  /** How quickly the nose gets there, 1/s, how gently it comes back with the stick let go, and how fast it swings round to a way far off it at most, rad/s. */
+  leadSettle: number;
+  leadReturn: number;
+  leadSwing: number;
+  /** After a dodge has let the keel out again, a nose that the pilot leaves alone stays where it is for so long, s. */
+  leadDodge: number;
+  /** Up to `leadSlow`, cu/s through the gas, the ship turns freely, and from `leadFast` on the hold is whole. */
+  leadSlow: number;
+  leadFast: number;
   dodgeFrame: DodgeFrame;
-  /** Speed that a dodge adds, and the most it first takes away of what opposes it, cu/s. */
+  /**
+   * Speed that a dodge adds, cu/s, and the share more that it adds at the top speed: a fast ship meets more gas to
+   * push off from. That share only turns the ship and never makes it faster. Before that it takes away what opposes it, up to `dodgeCut`, cu/s.
+   */
   dodgeKick: number;
+  dodgeKickGrowth: number;
   dodgeCut: number;
   /** A stick held less far than this, 0 to 1, has no direction: the press is a stall. */
   dodgeMinStick: number;
@@ -201,6 +282,8 @@ export interface ShipTuning {
   fieldReach: number;
   fieldCone: number;
   fieldForce: number;
+  /** Pressed in by more than four fifths it stiffens, up to so much where the hull touches, cu/s². */
+  fieldMost: number;
   /**
    * A ship that comes in slower than `fieldSoft`, cu/s, glides. Up to `fieldHard` it bounces off, with `fieldBounce`
    * of that speed. Faster than that it goes through the field.
@@ -211,8 +294,30 @@ export interface ShipTuning {
   /** The share of its speed that a glide costs, per second, and how long one lasts before it counts, s. */
   glideDrag: number;
   glideSeconds: number;
-  /** Seconds without harm at the start of a dodge. */
+  /**
+   * The sling: its anchor is thrown so many cu to the side, by a ship that is at least `slingLeast` fast in its gas. The
+   * nose has to lean more than `slingLean` degrees off the way to choose the side. A `slingPull` of 0 is a ship without
+   * one. The line is the same field as under the belly, so it pulls no harder than `fieldMost`, cu/s².
+   */
+  slingReach: number;
+  slingLeast: number;
+  slingLean: number;
+  slingPull: number;
+  /** It parts at so many times its length. It burns one fuel a second for so much pull. Without fuel it holds this. */
+  slingParts: number;
+  slingBurn: number;
+  slingDry: number;
+  /**
+   * Whether a line that has paid out draws back in, and which share of the speed it took it then gives back, 0 to 1. At
+   * 0 it stays as long as it is and gives back nothing.
+   */
+  slingReturn: number;
+  /** Seconds from its end to the next throw. */
+  slingWait: number;
+  /** For so many seconds after the press the field lies round the hull, and small rocks burst on it. */
   dodgeSafeSeconds: number;
+  /** It reaches so far beyond the hull then, cu. The picture draws it as large. */
+  dodgeShell: number;
   /** A stall lasts so many seconds from the press, and only waits for the first `stallDelay` of them. */
   moveSeconds: number;
   stallDelay: number;

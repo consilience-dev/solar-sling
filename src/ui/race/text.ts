@@ -1,4 +1,4 @@
-import type { LightSpeed, Notice, ResultData, Rival } from './model';
+import type { FlightData, LightSpeed, Notice, ResultData, Rival } from './model';
 
 const MINUS = '−';
 
@@ -35,17 +35,55 @@ export function clockText(seconds: number): string {
   return minutes > 0 ? `${minutes}:${rest.padStart(4, '0')}` : rest;
 }
 
+/** Below the gate's mark its share, and above it how many times that. */
+export function chargeText(level: number): string {
+  if (level < 1) return `${Math.floor(100 * Math.max(0, level) + 1e-9)}%`;
+  return `×${(Math.floor(level * 10 + 1e-9) / 10).toFixed(1)}`;
+}
+
 export function gapText(seconds: number): string {
   const size = Math.abs(seconds).toFixed(1);
   if (size === '0.0') return '0.0 s';
   return `${seconds < 0 ? MINUS : '+'}${size} s`;
 }
 
+/** The crossing ahead, in words. */
+export interface CrossingText {
+  what: string;
+  seconds: string;
+  /** What the light saves now. Empty in the dark. */
+  rate: string;
+  /** Whether a second in this light saves more than a second of the crossing. */
+  tone: string;
+  /** Two with the same key read the same. */
+  key: string;
+}
+
+export function crossingText({
+  seconds,
+  rate,
+}: Readonly<NonNullable<FlightData['crossing']>>): CrossingText {
+  const isShut = seconds === null;
+  const text = {
+    what: isShut ? 'The gate to the next star is shut' : 'Crossing to the next star:',
+    seconds: isShut ? '' : `${seconds.toFixed(1)} s`,
+    rate: rate === null ? '' : `Each second in this light saves ${rate.toFixed(1)} s`,
+    tone: rate === null ? '' : rate > 1 ? 'pays' : 'costs',
+  };
+  return { ...text, key: Object.values(text).join() };
+}
+
+/** Its colour. A gap that reads as nothing has none. */
+export function gapTone(seconds: number): string {
+  if (gapText(seconds) === '0.0 s') return '';
+  return seconds > 0 ? 'race-behind' : 'race-ahead';
+}
+
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export const hitsText = (hits: number): string => (hits === 0 ? 'No hits' : count(hits, 'hit'));
 
-const NOTICES: Record<Exclude<Notice['kind'], 'camera' | 'note'>, string> = {
+const NOTICES: Record<Exclude<Notice['kind'], 'camera' | 'note' | 'split'>, string> = {
   ring: 'Ring',
   missed: 'Ring missed',
   hit: 'Hit',
@@ -57,13 +95,30 @@ const NOTICES: Record<Exclude<Notice['kind'], 'camera' | 'note'>, string> = {
 
 export function noticeText(notice: Notice): string {
   if (notice.kind === 'note') return notice.text;
+  if (notice.kind === 'split') return notice.name;
   return notice.kind === 'camera' ? notice.name : NOTICES[notice.kind];
 }
 
-export const TITLES: Record<ResultData['outcome'], string> = {
+const TITLES: Record<ResultData['outcome'], string> = {
   arrived: 'You arrived',
   wrecked: 'Wrecked',
 };
+
+/** Where a ship cannot be wrecked, its hits are the first thing that the result says. */
+export function titleOf({ outcome, isSafe, hits }: ResultData): string {
+  if (outcome === 'wrecked' || !isSafe) return TITLES[outcome];
+  return hits === 0 ? 'A clean flight' : `You arrived with ${count(hits, 'hit')}`;
+}
+
+/** The par, and whether this flight beat it. Every ring counts, and on some courses the hits. */
+export function parText({ outcome, par, seconds, rings, hits }: ResultData): string {
+  if (!par) return '';
+  const time = `Par ${clockText(par.seconds)} s`;
+  if (outcome === 'wrecked' || rings.taken < rings.of || seconds > par.seconds) return time;
+  if (par.hits !== null && hits > par.hits)
+    return `${time}: beaten only with ${count(par.hits, 'hit')} or none`;
+  return `${time}: beaten`;
+}
 
 /** A ghost is called "the Pilot", the pilot's own flights go by their name alone. */
 const called = (name: string): string =>
@@ -81,10 +136,10 @@ export function headline(result: ResultData): string {
     if (!rival || rival.gap >= 0) return `${lost[0]!.toUpperCase()}${lost.slice(1)}.`;
     return `You arrived ${Math.abs(rival.gap).toFixed(1)} s before ${called(rival.name)}, but ${lost}.`;
   }
-  if (!rival) return 'Every ring, a full time.';
+  if (!rival) return result.system ? 'You are through the gate.' : 'Every ring, a full time.';
   const by = `by ${Math.abs(rival.gap).toFixed(1)} s`;
   if (!rival.isBeaten)
-    return `Every ring. ${called(rival.name).replace(/^./, (c) => c.toUpperCase())} was faster ${by}.`;
+    return `${result.system ? '' : 'Every ring. '}${called(rival.name).replace(/^./, (c) => c.toUpperCase())} was faster ${by}.`;
   // A flight with more missed rings is beaten whatever its time.
   return rival.gap < 0
     ? `You beat ${called(rival.name)} ${by}.`

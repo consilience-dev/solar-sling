@@ -39,5 +39,6 @@ export const canBeAgain = (button: number, bound: Readonly<PadBindings>): boolea
 export const SHAKES: Readonly<Record<string, Shake>> = {
   hit: { milliseconds: 200, strong: 1, weak: 0.6 },
   boost: { milliseconds: 130, strong: 0, weak: 0.5 },
+  break: { milliseconds: 110, strong: 0.5, weak: 0.4 },
   gate: { milliseconds: 90, strong: 0, weak: 0.35 },
 };

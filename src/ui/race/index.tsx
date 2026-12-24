@@ -15,7 +15,7 @@ import type {
 } from './model';
 import { Notices, type Shown } from './notices';
 import { Result } from './result';
-import { clockText, percent } from './text';
+import { type CrossingText, chargeText, clockText, crossingText, percent } from './text';
 
 export type * from './model';
 
@@ -24,6 +24,11 @@ const TUNING = {
   speedStep: 5,
   /** Steps the fuel bar moves in, over its whole length. */
   fuelSteps: 200,
+  /** And the bar of the charge. */
+  chargeSteps: 100,
+  /** The gate's mark is so far along it, and so many doublings of the charge fit on the rest. */
+  gate: 0.4,
+  levels: 3,
   /** Rings are drawn one by one up to this many, and only counted above it. */
   ringPips: 8,
   /** Milliseconds a notice stays up, and how many are up at once. */
@@ -46,11 +51,18 @@ interface Shows {
   clock: Signal<string>;
   taken: Signal<number>;
   of: Signal<number>;
+  /** 1 at the gate's mark, or null on a course with rings. */
+  charge: Signal<number | null>;
+  /** Starlight comes in at this moment. */
+  isLit: Signal<boolean>;
   light: Signal<string>;
   fuel: Signal<number>;
   isReserve: Signal<boolean>;
   hull: Signal<number>;
   hullOf: Signal<number>;
+  hits: Signal<number>;
+  isFolded: Signal<boolean>;
+  crossing: Signal<CrossingText | null>;
   prompt: Signal<Prompt | null>;
   keys: Signal<readonly KeyRow[] | null>;
   notices: Signal<readonly Shown[]>;
@@ -115,6 +127,55 @@ const Rings = ({ on, of }: { on: Signal<number>; of: Signal<number> }) => (
   </div>
 );
 
+const Hits = ({ hits }: { hits: Signal<number> }) => (
+  <div class="race-hits">
+    <span class="race-label">hits</span>
+    <span class="race-count">{hits}</span>
+  </div>
+);
+
+/** The gate's mark stands at `gate` of the bar, and each doubling of the charge above it is one more step. */
+const MARKS = Array.from({ length: TUNING.levels + 1 }, (_, i) => placeOf(2 ** i));
+
+function placeOf(level: number): number {
+  const { gate, levels } = TUNING;
+  if (level < 1) return Math.max(0, level) * gate;
+  return Math.min(1, gate + ((1 - gate) * Math.log2(level)) / levels);
+}
+
+const Charge = ({
+  level,
+  isLit,
+  isFolded,
+}: Pick<Shows, 'isLit' | 'isFolded'> & { level: number }) => {
+  const isOpen = level >= 1;
+  const label = isOpen ? 'gate open' : 'charge';
+  return (
+    <div class={`race-charge ${isLit.value ? 'is-lit' : ''} ${isOpen ? 'is-open' : ''}`}>
+      <span class="race-label">{isFolded.value ? 'collector folded' : label}</span>
+      <span class="race-gauge">
+        <span class="race-bar">
+          <i style={{ transform: `scaleX(${placeOf(level)})` }} />
+        </span>
+        {MARKS.slice(0, -1).map((at) => (
+          <b key={at} style={{ left: `${100 * at}%` }} />
+        ))}
+      </span>
+      <span class="race-count">{chargeText(level)}</span>
+    </div>
+  );
+};
+
+const CrossingLine = ({ line }: { line: Signal<CrossingText | null> }) =>
+  line.value && (
+    <div class="race-crossing">
+      <p>
+        {line.value.what} {line.value.seconds && <b>{line.value.seconds}</b>}
+      </p>
+      <p class={line.value.tone}>{line.value.rate}</p>
+    </div>
+  );
+
 const Keys = ({ rows }: { rows: Signal<readonly KeyRow[] | null> }) =>
   rows.value && (
     <dl class="race-keys race-plate">
@@ -144,7 +205,11 @@ const PromptLine = ({ prompt }: { prompt: Signal<Prompt | null> }) => (
 );
 
 const Race = ({ shows, children }: { shows: Shows; children: ComponentChildren }) =>
-  shows.isRace.value ? <div class="race-top race-plate">{children}</div> : null;
+  shows.isRace.value ? (
+    <div class={`race-top race-plate ${shows.charge.value === null ? '' : 'is-system'}`}>
+      {children}
+    </div>
+  ) : null;
 
 const Flight = ({ shows }: { shows: Shows }) =>
   shows.isUp.value && !shows.result.value ? (
@@ -153,7 +218,12 @@ const Flight = ({ shows }: { shows: Shows }) =>
         <div class="race-clock">
           <Digits text={shows.clock} />
         </div>
-        <Rings on={shows.taken} of={shows.of} />
+        {shows.charge.value === null ? (
+          <Rings on={shows.taken} of={shows.of} />
+        ) : (
+          <Charge level={shows.charge.value} isLit={shows.isLit} isFolded={shows.isFolded} />
+        )}
+        <CrossingLine line={shows.crossing} />
         <p class="race-light">
           <b>{shows.light}</b> of light speed
         </p>
@@ -167,7 +237,11 @@ const Flight = ({ shows }: { shows: Shows }) =>
           <Digits text={shows.speed} />
         </div>
         <Fuel level={shows.fuel} isReserve={shows.isReserve} />
-        <Hull on={shows.hull} of={shows.hullOf} />
+        {shows.hullOf.value > 0 ? (
+          <Hull on={shows.hull} of={shows.hullOf} />
+        ) : (
+          <Hits hits={shows.hits} />
+        )}
       </div>
       <PromptLine prompt={shows.prompt} />
       <Keys rows={shows.keys} />
@@ -186,11 +260,16 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
     clock: signal(clockText(0)),
     taken: signal(0),
     of: signal(0),
+    charge: signal(null),
+    isLit: signal(false),
     light: signal(''),
     fuel: signal(TUNING.fuelSteps),
     isReserve: signal(false),
     hull: signal(0),
     hullOf: signal(0),
+    hits: signal(0),
+    isFolded: signal(false),
+    crossing: signal(null),
     prompt: signal(null),
     keys: signal(null),
     notices: signal([]),
@@ -243,17 +322,27 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
 
   const display: RaceDisplay = {
     update(data) {
-      const { rings } = data;
+      const { rings, charge } = data;
       shows.isRace.value = rings !== null;
       shows.speed.value = String(Math.round(data.speed / TUNING.speedStep) * TUNING.speedStep);
       shows.clock.value = clockText(data.seconds ?? 0);
       shows.taken.value = rings?.taken ?? 0;
       shows.of.value = rings?.of ?? 0;
+      // Rounded down, so that it reaches the mark only when the gate is open.
+      const { chargeSteps } = TUNING;
+      shows.charge.value = charge
+        ? Math.floor(charge.level * chargeSteps + 1e-6) / chargeSteps
+        : null;
+      const crossing = data.crossing ? crossingText(data.crossing) : null;
+      if (crossing?.key !== shows.crossing.value?.key) shows.crossing.value = crossing;
+      shows.isFolded.value = charge?.isFolded ?? false;
+      shows.isLit.value = (charge?.light ?? 0) > 0;
       shows.light.value = percent(data.lightShare);
       shows.fuel.value = Math.ceil(Math.max(0, Math.min(1, data.fuel)) * TUNING.fuelSteps);
       shows.isReserve.value = data.isReserve;
       shows.hull.value = data.hull;
       shows.hullOf.value = data.hullOf;
+      shows.hits.value = data.hits;
     },
     notice(notice) {
       // The same news again takes the place of the old one.

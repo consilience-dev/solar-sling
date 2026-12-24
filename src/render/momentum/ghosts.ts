@@ -191,7 +191,7 @@ export class SignLines {
 
 /** The words that a move is shown with, or none. A dodge names its side as the pilot sat in the ship. */
 export function moveWord(
-  { name, way }: Readonly<ghosts.GhostEvent>,
+  { name, way, index }: Readonly<ghosts.GhostEvent>,
   { up, right }: Readonly<ghosts.GhostPose>,
 ): string {
   if (name === 'stall') return 'STALL';
@@ -199,6 +199,8 @@ export function moveWord(
   if (name === 'skim') return 'SKIM';
   if (name === 'glide') return 'GLIDE';
   if (name === 'bounce') return 'BOUNCE';
+  // The gate of a system has opened for it.
+  if (name === 'charge' && index === 100) return 'CHARGED';
   if (name !== 'dodge') return '';
   const above = way[0] * up[0] + way[1] * up[1] + way[2] * up[2];
   const beside = way[0] * right[0] + way[1] * right[1] + way[2] * right[2];

@@ -1,11 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ghosts, momentum } from '@/sim';
-import { buildCourse, chooseCourse } from './adapter';
+import { buildCourse, chooseCourse, LADDER } from './courses';
 import { defaultTuning } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 
 const DT = 1 / 120;
-const COURSE = chooseCourse(2, 1);
+const COURSE = chooseCourse(LADDER[0]!, 1);
 const LEG = buildCourse(COURSE);
 
 /** Where the ship was after each step, and the ring the camera was locked on. */
@@ -28,7 +28,7 @@ beforeAll(() => {
   path.push([flight.x, flight.y, flight.z]);
   while (flight.outcome === null) {
     const hands = { ...pilot(flight) };
-    if (path.length > 200 && path.length < 206) hands.dodge = true;
+    if (path.length > 200 && path.length < 206) Object.assign(hands, { dodge: true, yaw: 1 });
     const input = ghosts.roundInput(hands, tuning);
     momentum.stepFlight(flight, input, DT);
     recorder.step(input, viewAt(flight.seconds));
@@ -147,7 +147,7 @@ describe('watching a run', () => {
   });
 
   it('is not there for a run of another course or another ship', () => {
-    expect(GhostWatch.of(run, buildCourse(chooseCourse(3, 1)))).toBeNull();
+    expect(GhostWatch.of(run, buildCourse(chooseCourse(LADDER[1]!, 1)))).toBeNull();
     expect(GhostWatch.of({ ...run, rules: { ...run.rules, model: 1 } }, LEG)).toBeNull();
     expect(GhostWatch.of({ ...run, rules: { ...run.rules, changed: true } }, LEG)).toBeNull();
   });

@@ -13,12 +13,14 @@ const IDLE: momentum.FlightInput = {
 const FAR = new Vector3(0, 0, -9000);
 
 /** How far the nose and the view have turned after `seconds`, when the stick is held aside for the first 0.2 s. */
-function flick(seconds: number, noseSeconds = DEFAULTS.noseSeconds) {
+function flick(seconds: number, stiffness = DEFAULTS.stiffness) {
   const s = momentum.createFlight(momentum.makeLeg(3), 0.8);
   applySettings(DEFAULTS, s.tuning, 'pad');
+  // The keel would hold the nose near the way, and this is about a ship that turns as far as it can.
+  s.tuning.leadMost = 0;
   const camera = new PerspectiveCamera(70, 16 / 9, 0.5, 60_000);
   const chase = new FlightCamera(camera);
-  Object.assign(chase.values, cameraValues({ ...DEFAULTS, noseSeconds }));
+  Object.assign(chase.values, cameraValues({ ...DEFAULTS, stiffness }));
   chase.mode = 'free';
   const pose = createFlightPose();
   const step = (yaw: number) => {
@@ -36,13 +38,14 @@ describe('the free camera on a controller', () => {
   it('lets the ship turn against a calm sky first when the stick is pushed for a moment', () => {
     const { nose, view } = flick(0.3);
     expect(nose).toBeGreaterThan(0.2);
-    expect(view).toBeLessThan(nose / 5);
+    // Under a third. It was a fifth until PG asked for a camera that comes round sooner (stiffness 0.45 to 0.65).
+    expect(view).toBeLessThan(0.3 * nose);
   });
 
-  it('comes round behind the ship afterwards, sooner with a lower slider', () => {
+  it('comes round behind the ship afterwards, sooner when it is stiffer', () => {
     const { nose, view } = flick(3);
     expect(view).toBeGreaterThan(0.9 * nose);
-    expect(flick(0.5, 0.1).view).toBeGreaterThan(2 * flick(0.5).view);
+    expect(flick(0.5, 1).view).toBeGreaterThan(1.4 * flick(0.5).view);
   });
 
   it('has a ship that settles soon after the stick is let go, and does not drift on', () => {

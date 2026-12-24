@@ -113,6 +113,68 @@
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
+.race-charge {
+  --race-fuel: var(--c-accent);
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+.race-charge .race-label {
+  flex: none;
+}
+.race-gauge {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: calc(90 * var(--u));
+}
+.race-gauge > b {
+  position: absolute;
+  top: calc(-2 * var(--u));
+  bottom: calc(-2 * var(--u));
+  width: 2px;
+  background: var(--c-text);
+  opacity: 0.55;
+}
+/* The gate's mark. */
+.race-gauge > b:nth-of-type(1) {
+  width: 3px;
+  opacity: 1;
+}
+.race-charge.is-open {
+  --race-fuel: var(--c-gain);
+}
+.race-charge.is-lit .race-gauge {
+  filter: drop-shadow(0 0 calc(6 * var(--u)) var(--race-fuel));
+}
+.race-top.is-system {
+  width: calc(270 * var(--u));
+}
+.race-crossing p {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-1);
+  /* Its second line comes and goes with the light, and nothing below may jump. */
+  min-height: 1.3em;
+}
+.race-crossing {
+  margin-top: var(--s-1);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+.race-crossing p {
+  font-variant-numeric: tabular-nums;
+}
+.race-crossing b {
+  font-size: var(--fs-16);
+}
+.race-crossing .pays {
+  color: var(--c-gain);
+}
+.race-crossing .costs {
+  color: var(--c-hazard-text);
+}
 .race-light {
   color: var(--c-text-2);
   font-size: var(--fs-12);
@@ -159,13 +221,15 @@
   line-height: 1.3;
 }
 .race-fuel,
-.race-hull {
+.race-hull,
+.race-hits {
   display: flex;
   align-items: center;
   margin-top: var(--s-1);
 }
 .race-fuel .race-label,
-.race-hull .race-label {
+.race-hull .race-label,
+.race-hits .race-label {
   flex: none;
   width: 4.4em;
 }
@@ -423,6 +487,19 @@
 }
 .race :is(.race-watch, .race-copy):hover {
   color: var(--c-accent);
+}
+.race-splits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+.race-splits small {
+  display: block;
+  color: var(--c-text-2);
 }
 .race-facts {
   color: var(--c-text-2);

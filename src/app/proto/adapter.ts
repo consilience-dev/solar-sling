@@ -1,13 +1,4 @@
-import {
-  makeCorner,
-  makeCourse,
-  makeFirstMap,
-  makeFlankMap,
-  makeGlideMap,
-  makeRingMap,
-  makeRow,
-} from '@/gen/momentum';
-import { type ghosts, map, type momentum } from '@/sim';
+import { type ghosts, map, momentum } from '@/sim';
 import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
 
@@ -38,20 +29,19 @@ export const spentOf = (
   emptySeconds: s.emptySeconds,
 });
 
-/** The number of the open space without rings. */
-export const FREE_FLIGHT = 0;
-/** And of the row of pickups to be met from the side, which is a move to learn and no race either. */
-export const ROW = -1;
-/** The model wants somewhere to arrive. In free flight that is far beyond where anybody can fly, cu. */
-const NOWHERE = 1e6;
-
 /** No rings, so no clock and no race: open space, or the row. */
 export const isFreeFlight = (leg: Readonly<momentum.FlightLeg>): boolean => leg.gates.length === 0;
 
-function openSpace(density: number): momentum.FlightLeg {
-  const map = makeRingMap(1, { density, isGentle: true });
-  const destination = { ...map.destination, x: 0, y: 0, z: NOWHERE };
-  return { ...map, gates: [], wisps: [], orbs: [], destination };
+/** What the line of a sling that is thrown now would do: hold, pay out and take speed, or null for no use at all. */
+export type SlingOffer = 'holds' | 'pays' | null;
+
+export function slingOffer(s: Readonly<Flight>): SlingOffer {
+  const { tuning, sling, slingWait, gas, fuel } = s;
+  if (sling || slingWait > 0) return null;
+  const speed = Math.hypot(s.vx - gas[0], s.vy - gas[1], s.vz - gas[2]);
+  const slingPull = fuel > 0 ? tuning.slingPull : Math.min(tuning.slingPull, tuning.slingDry);
+  const line = momentum.slingAt(speed, { ...tuning, slingPull });
+  return line === 'holds' || line === 'pays' ? line : null;
 }
 
 /** In free flight nothing runs out, so that a pilot can try things for as long as they like. */
@@ -62,83 +52,9 @@ export function keepFresh(s: Flight): void {
   s.w = s.entryW;
 }
 
-/** The belt course that came first stands here among the ring maps, to compare. */
-const BELTS_AT = 4;
-/** A corner round a star, hulls to glide on, and the side of a giant planet. New ring maps go on after them. */
-export const CORNER_AT = 7;
-export const GLIDE_AT = 8;
-export const FLANK_AT = 9;
-
-/** By kind. Raise one when what it builds changes, so that a run flown before is known to be older. */
-const VERSIONS: Readonly<Record<string, number>> = {
-  open: 1,
-  row: 1,
-  mist: 1,
-  corner: 2,
-  glide: 1,
-  flank: 1,
-  belts: 1,
-  rings: 1,
-};
-/** As far as the page's slider goes. A pasted run asking for more rocks could keep the page busy for minutes. */
-const DENSITY = { min: 0.5, max: 2 };
-
-/**
- * Which course has a number, from 1: a gentle ring map filled with mist, the same without, one with a hairpin
- * and a climb, the three rings between belts, two new ring maps, a corner round a star, hulls to glide on, the side of a giant planet, and then new ring maps
- * without end. `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps
- * this choice.
- */
-export function chooseCourse(number: number, density: number): ghosts.CourseChoice {
-  const choice = (kind: string, seed: number, more = {}): ghosts.CourseChoice => ({
-    kind,
-    id: String(seed),
-    version: VERSIONS[kind]!,
-    options: { density, ...more },
-  });
-  if (number === FREE_FLIGHT) return choice('open', 1);
-  if (number === ROW) return choice('row', 1);
-  if (number === 1) return choice('mist', 1);
-  if (number === BELTS_AT) return choice('belts', 1);
-  if (number === CORNER_AT) return choice('corner', 1);
-  if (number === GLIDE_AT) return choice('glide', 1);
-  if (number === FLANK_AT) return choice('flank', 1);
-  return choice('rings', number - 1, { isGentle: number === 2 });
-}
-
-/** The same choice always builds the same course. */
-export function buildCourse({ kind, id, options }: ghosts.CourseChoice): momentum.FlightLeg {
-  const seed = Number(id);
-  const density = Number(options.density);
-  if (kind === 'open') return openSpace(density);
-  if (kind === 'row') return makeRow();
-  if (kind === 'mist') return makeFirstMap(seed, density);
-  if (kind === 'corner') return makeCorner();
-  if (kind === 'glide') return makeGlideMap();
-  if (kind === 'flank') return makeFlankMap();
-  if (kind === 'belts') return makeCourse(seed, density);
-  if (kind === 'rings') return makeRingMap(seed, { density, isGentle: options.isGentle === true });
-  throw new Error(`No such course: ${kind}`);
-}
-
-/** The course of a run that may come from anybody, or null if this page has no such course. */
-export function courseOf({ course }: Readonly<ghosts.GhostRun>): momentum.FlightLeg | null {
-  const { kind, id, version } = course;
-  const options = Object.fromEntries(course.options) as ghosts.CourseChoice['options'];
-  const { density } = options;
-  if (!Object.hasOwn(VERSIONS, kind) || VERSIONS[kind] !== version) return null;
-  if (!/^[1-9]\d{0,8}$/.test(id)) return null;
-  if (typeof density !== 'number' || !(density >= DENSITY.min && density <= DENSITY.max))
-    return null;
-  return buildCourse({ kind, id, version, options });
-}
-
-export const courseFor = (number: number, density: number): momentum.FlightLeg =>
-  buildCourse(chooseCourse(number, density));
-
 /** Rapidity for a ring when rings do not chain: a flight's rings together are worth about as much as a system. */
-export const ringWorth = (leg: Readonly<momentum.FlightLeg>): number =>
-  leg.gates.length > 3 ? RING_W.many : RING_W.few;
+export const ringWorth = ({ gates }: Readonly<momentum.FlightLeg>): number =>
+  gates.length > 3 ? RING_W.many : RING_W.few;
 const RING_W = { few: 0.15, many: 0.08 };
 
 /** Rings taken: those that the course asks for, how many it asks for, and those that are extra. */

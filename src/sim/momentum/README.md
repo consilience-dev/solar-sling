@@ -21,13 +21,18 @@ parts work together:
   speed against it away up to `dodgeCut`, then adds `dodgeKick`. With none held, or roll held against the stick,
   it is a stall: after `stallDelay` it takes away up to `stallCut` of the speed in every direction, and swallows
   every push until `moveSeconds` after the press. `stallKeepsNose` spares the speed along the nose. `dodgeFrame: 'screen'` aims by `dirX`, `dirY`, `dirZ` instead.
+- The keel: a blade of the ship's field along its nose. It takes away the speed through the gas across the nose
+  (`keelGrip` of it per second, at most `keelBite`), so the ship goes where it points. A slow turn keeps the speed, a
+  yank scrubs it. It adds no speed and burns no fuel. `drift`, held, folds it, and so do a dodge for `keelDodge`, a stall,
+  a glide, a bounce and the gravity drive. `keelBite: 0` is a ship without one. `s.keel` is its push, `s.keelOpen` how
+  far it is out, and each cu/s in `s.scrubbed` charges the dodge like `scrubCharge` cu flown.
 - The charge comes back after `dodgeDistance` cu of path, at once for a belly skim, and at a speed gate
   if `gateReset` is on. For gates and skims only: `dodgeDistance: 0, gateReset: true`. `skimBoosts` pays a
   belly skim that finds the charge still there with boosts.
 - `thrust` is how far the trigger is squeezed, 0 to 1, or `true` for all of it. On an empty tank (`isDry`) the engine
   gives `reserveThrust` of its thrust for nothing. Neither that nor a dodge then adds speed above `entrySpeed`.
 - `brake` pushes against the velocity until the ship is at rest, and thrust does nothing meanwhile.
-  `slipAssist` makes thrust also push against the slide across the nose, for fuel. A coasting ship never slows.
+  `slipAssist` makes thrust also push against the slide across the nose, for fuel. With the keel folded a coasting ship never slows.
 - `leg.mist` is gas that is part of a course: it pulls every ship toward rest (`drag`, at most `pull`) and feeds it
   `fuel`. It fills the course, or a `tube` round a line, with `holes`. `s.mist` says how thick it is round the ship,
   and `thicknessAt(mist, point)` anywhere. `MIST` holds the measured values: 100 of 100 first-timers arrive in it.

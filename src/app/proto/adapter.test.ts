@@ -1,45 +1,48 @@
 import { describe, expect, it } from 'vitest';
 import { ghosts, momentum } from '@/sim';
 import { noHands } from '../controls/input';
+import { gasRound, isPastEdge, keepFresh, ringsOf, ringWorth, slingOffer } from './adapter';
 import {
+  BELTS_AT,
   buildCourse,
   CORNER_AT,
   chooseCourse,
   courseFor,
   courseOf,
+  courseTitle,
   FLANK_AT,
   FREE_FLIGHT,
   GLIDE_AT,
-  gasRound,
-  isPastEdge,
-  keepFresh,
-  ringsOf,
-  ringWorth,
-} from './adapter';
+  HAIRPIN_AT,
+  LADDER,
+  LIGHTHOUSE,
+  LIGHTHOUSE_AT,
+  nextCourse,
+} from './courses';
 
 describe('courses', () => {
-  it('come as a map full of mist, the same without, a full one, the belts, and then new ring maps', () => {
-    const courses = [1, 2, 3, 4, 5, 6].map((n) => courseFor(n, 1));
+  it('come as a map full of mist, a straight, the same map without mist, a full one, the belts, and then ring maps', () => {
+    const courses = [1, 2, 3, 4, 5, 6, 7].map((n) => courseFor(n, 1));
     expect(courses.map((leg) => leg.gates.filter((g) => !g.isBonus).length)).toEqual([
-      6, 6, 6, 3, 6, 6,
+      6, 6, 6, 6, 3, 6, 6,
     ]);
-    expect(courses.map((leg) => (leg.mist?.length ?? 0) > 0)).toEqual([
-      true,
-      ...[false, false, false, false, false],
+    expect(courses.map((leg) => leg.mist?.[0]?.drag)).toEqual([
+      0.8,
+      ...Array.from({ length: 6 }, () => undefined),
     ]);
-    expect(courses[0]!.gates.slice(0, 6)).toEqual(courses[1]!.gates);
-    expect(courses[4]!.gates[0]).not.toEqual(courses[5]!.gates[0]);
+    expect(courses[0]!.gates.slice(0, 6)).toEqual(courses[2]!.gates);
+    expect(courses[5]!.gates[0]).not.toEqual(courses[6]!.gates[0]);
   });
 
   it('have the corner round a star, the hulls to glide on and the giant planet among them, and go on after them', () => {
     expect(courseFor(GLIDE_AT, 1).surfaces?.length).toBeGreaterThan(0);
     expect(courseFor(CORNER_AT, 1).pulls?.length).toBeGreaterThan(0);
     expect(courseFor(FLANK_AT, 1)).toMatchObject({ landmark: { look: 'giant', isDown: true } });
-    expect(courseFor(FLANK_AT + 1, 1).gates[0]).not.toEqual(courseFor(CORNER_AT - 1, 1).gates[0]);
+    expect(courseFor(HAIRPIN_AT + 1, 1).gates[0]).not.toEqual(courseFor(CORNER_AT - 1, 1).gates[0]);
   });
 
   it('give about the same speed in all, however many rings they have', () => {
-    for (const number of [2, 4]) {
+    for (const number of [2, BELTS_AT]) {
       const leg = courseFor(number, 1);
       const sum = ringWorth(leg) * leg.gates.length;
       expect(sum).toBeGreaterThanOrEqual(0.45 - 1e-9);
@@ -47,8 +50,18 @@ describe('courses', () => {
     }
   });
 
+  it('begin with the star, and then go on by number', () => {
+    const leg = courseFor(LIGHTHOUSE_AT, 1.5);
+    expect(ghosts.isSystem(leg)).toBe(true);
+    expect(chooseCourse(LIGHTHOUSE_AT, 1.5)).toEqual(LIGHTHOUSE);
+    const walk = [LIGHTHOUSE_AT];
+    while (walk.length < 4) walk.push(nextCourse(walk.at(-1)!));
+    expect(walk.map(courseTitle)).toEqual(['The Lighthouse', 'Course 1', 'Course 2', 'Course 3']);
+    expect(nextCourse(FREE_FLIGHT)).toBe(1);
+  });
+
   it('count extra rings apart from those they ask for', () => {
-    const leg = courseFor(4, 1);
+    const leg = courseFor(BELTS_AT, 1);
     leg.gates[1] = { ...leg.gates[1]!, isBonus: true };
     const s = momentum.createFlight(leg, 0.8);
     s.gateTaken[1] = 1;
@@ -102,6 +115,26 @@ describe('free flight', () => {
   });
 });
 
+describe('the offer of the sling', () => {
+  const at = (speed: number, fuel = 100, tuning: Partial<momentum.FlightTuning> = {}) => {
+    const s = momentum.createFlight(courseFor(FREE_FLIGHT, 1), 0.8, {
+      ...momentum.FLIGHT_TUNING,
+      ...tuning,
+    });
+    [s.vx, s.vy, s.vz] = [s.gas[0], s.gas[1], s.gas[2] - speed];
+    s.fuel = fuel;
+    return slingOffer(s);
+  };
+
+  it('comes at a speed at which the line does not part, and tells when it takes speed', () => {
+    const offers = [20, 100, 340, 355, 550, 580].map((speed) => at(speed));
+    expect(offers).toEqual([null, 'holds', 'holds', 'pays', 'pays', null]);
+    expect(at(340, 0)).toBe(null);
+    expect(at(340, 100, { slingPull: 500 })).toBe('pays');
+    expect(at(100, 100, { slingPull: 0 })).toBe(null);
+  });
+});
+
 describe('a recorded flight', () => {
   it('can be flown again from its code alone, on the course that the code names', () => {
     const choice = chooseCourse(2, 1.25);
@@ -120,10 +153,31 @@ describe('a recorded flight', () => {
     expect(ghosts.isProven(read.run, again)).toBe(true);
   });
 
+  it('turns by less than a right angle on the second of the ladder, and by more on the first of the ring maps', () => {
+    const sharpest = (number: number): number => {
+      const stops = [{ x: 0, y: 0, z: 0 }, ...buildCourse(chooseCourse(number, 1)).gates];
+      const ways = stops.slice(1).map((to, i) => {
+        const way = [to.x - stops[i]!.x, to.y - stops[i]!.y, to.z - stops[i]!.z];
+        const length = Math.hypot(...way);
+        return way.map((v) => v / length);
+      });
+      return Math.min(
+        ...ways.slice(1).map((way, i) => way.reduce((d, v, k) => d + v * ways[i]![k]!, 0)),
+      );
+    };
+    expect(sharpest(LADDER[1]!)).toBeGreaterThan(0);
+    expect(sharpest(BELTS_AT + 1)).toBeLessThan(0);
+    expect(sharpest(HAIRPIN_AT)).toBeLessThan(0);
+  });
+
   it('is refused when it asks for a course that this page would not build', () => {
+    const RINGS = [
+      ['density', 1],
+      ['isGentle', false],
+    ];
     const run = (over: object) =>
       ({
-        course: { ...chooseCourse(5, 1), options: [['density', 1]], stamp: 0, ...over },
+        course: { ...chooseCourse(BELTS_AT + 1, 1), options: RINGS, stamp: 0, ...over },
       }) as never;
     expect(courseOf(run({}))?.gates).toHaveLength(6);
     for (const over of [
@@ -134,11 +188,16 @@ describe('a recorded flight', () => {
       { id: '-3' },
       { id: '1.5' },
       { id: 'corner' },
+      { kind: 'ladder', id: '4' },
+      // The course of a ship with a keel, and courses 2 and 3 as they were called before.
+      { options: [...RINGS, ['hasKeel', true]] },
+      { id: '1', options: [RINGS[0], ['isGentle', true]] },
+      { id: '2', options: [...RINGS, ['hasHairpin', false]] },
       { options: [] },
-      { options: [['density', 10000]] },
-      { options: [['density', 0.1]] },
-      { options: [['density', Number.NaN]] },
-      { options: [['density', '1']] },
+      { options: [['density', 10000], RINGS[1]] },
+      { options: [['density', 0.1], RINGS[1]] },
+      { options: [['density', Number.NaN], RINGS[1]] },
+      { options: [['density', '1'], RINGS[1]] },
     ]) {
       expect(courseOf(run(over)), JSON.stringify(over)).toBeNull();
     }

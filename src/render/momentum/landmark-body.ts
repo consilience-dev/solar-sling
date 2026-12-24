@@ -17,6 +17,8 @@ const TUNING = {
   } satisfies PlanetVisual,
   /** Where its light comes from, in radii, as for the ship: from above on the left. */
   light: { at: [-40, 60, 50] as const, warm: [1, 0.88, 0.72] as const },
+  /** The sky on its dark side, from the other way and faint: enough to show that it is a ball. */
+  sky: { at: [40, -45, -35] as const, color: [0.42, 0.46, 0.95] as const, share: 0.2 },
   detail: 24,
   /** Plates from pole to pole and round the middle. */
   plates: [14, 28] as const,
@@ -37,12 +39,16 @@ export class LandmarkBody {
     private readonly at: Landmark,
     seed: number,
   ) {
-    const { light, detail, plates, torn } = TUNING;
+    const { light, sky, detail, plates, torn } = TUNING;
     const place = new Vector3(at.x, at.y, -at.z);
-    const position = new Vector3(...light.at).multiplyScalar(at.radius).add(place);
-    const [r, g, b] = light.warm;
-    const color = new Color(r, g, b);
-    this.lights = [{ position, color, intensity: 1, radius: at.radius }];
+    const from = (way: readonly [number, number, number], color: Color, intensity: number) => ({
+      position: new Vector3(...way).multiplyScalar(at.radius).add(place),
+      ...{ color, intensity, radius: at.radius },
+    });
+    this.lights = [
+      from(light.at, new Color(...light.warm), 1),
+      from(sky.at, new Color(...sky.color), sky.share),
+    ];
     if (at.kind === 'moon') {
       // As with the star: it stands where it is hit, however fast the stream is.
       const shared = { ...ctx.shared, uRelBeta: { value: 0 }, uRelGamma: { value: 1 } };

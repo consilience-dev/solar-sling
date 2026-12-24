@@ -127,6 +127,21 @@ void draw() {
     outColor = vec4(vec3(0.002, 0.004, 0.014), vColor.a * (1.0 - smoothstep(-0.15, 0.3, e)));
     return;
   }
+  if (id == 17) {
+    // A knot of gas: three arms that wind into a bright middle.
+    float r = length(p);
+    float arm = abs(fract(atan(p.y, p.x) * 0.4774648 + 0.9 * log(r + 0.05)) - 0.5);
+    d = min(max((arm - 0.16) * r * 1.6, r - 0.94), r - 0.24);
+  }
+  if (id == 18) {
+    // An arrow bent round the middle, from the side toward the foot: k = 1 on the right side, -1 on the left one.
+    float r = length(p);
+    float along = (atan(p.x * k, -p.y) - 0.9) * 0.86;
+    float beside = abs(r - 0.86);
+    float shaft = max(beside - 0.045, max(0.17 - along, along - 0.72));
+    float head = max(beside - 0.72 * along, along - 0.2) * 0.8;
+    d = min(shaft, head);
+  }
   float px = d * vPx;
   float a = max(1.0 - smoothstep(-0.6, 0.6, px), fill);
   // A thin dark edge keeps icons readable on bright clouds.

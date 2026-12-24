@@ -5,6 +5,8 @@ import {
   type Commands,
   canBind,
   capsOf,
+  cleanKeys,
+  cleanPad,
   DEFAULT_KEYS,
   keyName,
   PAD_PRESETS,
@@ -47,7 +49,7 @@ describe('changing controller buttons', () => {
   const pad = padPreset('bumpers');
 
   it('swaps, and leaves the buttons of the page alone', () => {
-    expect(bindPad(pad, 'boost', 0, 1, commands)).toMatchObject({ boost: [1], thrust: [7, 6] });
+    expect(bindPad(pad, 'boost', 0, 1, commands)).toMatchObject({ boost: [1], thrust: [7, 11] });
     for (const button of Object.keys(commands.pad)) {
       expect(bindPad(pad, 'boost', 0, Number(button), commands)).toEqual(pad);
     }
@@ -60,6 +62,45 @@ describe('changing controller buttons', () => {
       expect(presetOf(padPreset(name))).toBe(name);
     }
     expect(presetOf(bindPad(pad, 'boost', 0, 10, commands))).toBe(null);
+  });
+});
+
+describe('what was saved before there was a drift or a reverse thruster', () => {
+  const sides = { rollLeft: [4], rollRight: [5] };
+  const first = { thrust: [7, 1], boost: [6], dodge: [0], ...sides, rollStick: [2] };
+  const second = { ...first, drift: [2], rollStick: [10] };
+
+  it('gets the preset as it is now where nothing was changed', () => {
+    expect(cleanPad(first, commands)).toEqual(padPreset('bumpers'));
+    expect(cleanPad(second, commands)).toEqual(padPreset('bumpers'));
+    const free = { ...first, rollLeft: [2], rollStick: [4] };
+    expect(cleanPad(free, commands)).toEqual(padPreset('free'));
+    expect(cleanPad({ ...free, rollLeft: [10], drift: [2] }, commands)).toEqual(padPreset('free'));
+  });
+
+  it('keeps the buttons that the player chose, and gives the left trigger to the thruster', () => {
+    const own = { ...first, dodge: [10], rollStick: [0] };
+    expect(cleanPad(own, commands)).toEqual({ ...own, boost: [11], drift: [2], reverse: [6] });
+    const taken = { ...first, boost: [10] };
+    expect(cleanPad(taken, commands)).toEqual({ ...taken, drift: [13], reverse: [6] });
+    const full = { ...second, dodge: [11] };
+    expect(cleanPad(full, commands)).toEqual({ ...full, reverse: [13] });
+  });
+
+  it('leaves alone a click that already flies again', () => {
+    const again = { ...commands, pad: { ...commands.pad, 11: 'again' } };
+    expect(cleanPad(second, again)).toEqual({ ...second, reverse: [13] });
+  });
+
+  it('puts new keys on free ones', () => {
+    const { drift: _, reverse: __, ...keys } = { ...DEFAULT_KEYS, dodge: ['KeyV', 'KeyX'] };
+    const now = { ...keys, drift: ['KeyK', 'KeyL'], reverse: ['KeyB', 'KeyH'] };
+    expect(cleanKeys(keys, commands)).toEqual(now);
+  });
+
+  it('leaves alone what was saved since', () => {
+    const own = { ...padPreset('bumpers'), drift: [10], rollStick: [2] };
+    expect(cleanPad(own, commands)).toEqual(own);
   });
 });
 

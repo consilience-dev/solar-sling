@@ -4,9 +4,13 @@
  */
 
 export {
+  type Approach,
+  approachTo,
   flowAt,
   type Gas,
   gasAt,
+  type Landing,
+  landingAhead,
   type PathPoint,
   predictPath,
   type SurfaceSpot,

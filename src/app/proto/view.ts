@@ -2,7 +2,7 @@ import type { FrameInfo } from '@/contracts';
 import type { CameraMode, CameraValues, FreeLooks, UpRule } from '@/render/momentum/camera';
 import type { GhostShip } from '@/render/momentum/ghosts';
 import type { momentum } from '@/sim';
-import type { Taken } from './approach';
+import type { Approach, Taken } from './approach';
 import type { Picture } from './tune';
 
 /** What is drawn by the ship: how much is left of what it burns. */
@@ -41,6 +41,8 @@ export interface FlightView {
   setEdgeRush(on: boolean): void;
   /** Near a big world the view's down turns toward it. */
   setWorldIsDown(on: boolean): void;
+  /** The computer's safe way through a system, as arrows. */
+  setGuide(on: boolean): void;
   /** The saucer shows the wheels that it turns against. */
   setWheels(on: boolean): void;
   setPicture(picture: Picture): void;
@@ -55,6 +57,10 @@ export interface FlightView {
   buoySide(): number;
   /** Which pair was passed last: 0 is the farthest from its ring. */
   buoyStep(): number;
+  /** How the ship comes to the ring that is marked: on the way through, still able to, or too fast. */
+  setApproach(state: Approach | null): void;
+  /** What the ship will do at the surface that it is about to meet, or null. */
+  setLanding(landing: momentum.Landing | null): void;
   /** The marker of the ship's drift warns, or not. */
   setDriftWarning(on: boolean): void;
   /** The next frame shows another moment: trails, sparks and the camera begin anew. */
