@@ -83,6 +83,11 @@ const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : '
 
 export const hitsText = (hits: number): string => (hits === 0 ? 'No hits' : count(hits, 'hit'));
 
+/** What going back has just cost, beside the clock. */
+export const addedText = (seconds: number): string => `+${Number(seconds.toFixed(1))} s`;
+
+export const returnsText = (returns: number): string => count(returns, 'return');
+
 const NOTICES: Record<Exclude<Notice['kind'], 'camera' | 'note' | 'split'>, string> = {
   ring: 'Ring',
   missed: 'Ring missed',
@@ -105,9 +110,10 @@ const TITLES: Record<ResultData['outcome'], string> = {
 };
 
 /** Where a ship cannot be wrecked, its hits are the first thing that the result says. */
-export function titleOf({ outcome, isSafe, hits }: ResultData): string {
+export function titleOf({ outcome, isSafe, hits, returns = 0 }: ResultData): string {
   if (outcome === 'wrecked' || !isSafe) return TITLES[outcome];
-  return hits === 0 ? 'A clean flight' : `You arrived with ${count(hits, 'hit')}`;
+  if (hits === 0) return returns === 0 ? 'A clean flight' : TITLES.arrived;
+  return `You arrived with ${count(hits, 'hit')}`;
 }
 
 /** The par, and whether this flight beat it. Every ring counts, and on some courses the hits. */

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { fetchAllMaps } from '@/pieces/test-kit';
 import { ghosts, momentum } from '@/sim';
 import { buildCourse, chooseCourse } from './courses';
+
+await fetchAllMaps();
 
 const ENTRY_W = 0.8;
 const TUNING = { ...momentum.FLIGHT_TUNING, startFuel: 100, keelBite: 0 };

@@ -89,6 +89,7 @@ export function resultData({ report, flight, rivals, race, splits, canWatch }: E
             })),
           },
     hits,
+    returns: report.returns,
     isSafe,
     // Where hits end no flight, a time only counts when it was flown and not ploughed through.
     par: { seconds: par, hits: isSafe ? TUNING.safeHits : null },

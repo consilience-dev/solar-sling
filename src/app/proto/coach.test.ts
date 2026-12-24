@@ -83,6 +83,24 @@ describe('prompts', () => {
     expect(more).toEqual([1, 1, 0]);
   });
 
+  it('say how to get out of a stream once it has held the ship for a while, once each time', () => {
+    const coach = new Coach();
+    const held = (seconds: number, canShow = true) => {
+      let said = 0;
+      for (let i = 0; i < seconds * 60; i++) said += coach.heldByGas(true, 1 / 60, canShow) ? 1 : 0;
+      return said;
+    };
+    expect(held(1.8)).toBe(0);
+    // Another line is up, and this one comes after it.
+    expect(held(3, false)).toBe(0);
+    expect(held(9)).toBe(1);
+    const more = [1, 2, 3].map(() => {
+      coach.heldByGas(false, 1 / 60);
+      return held(3);
+    });
+    expect(more).toEqual([1, 1, 0]);
+  });
+
   it('explain each thing three times, and count the hints of each flight', () => {
     const coach = new Coach();
     expect([1, 2, 3, 4].map(() => coach.explain('skim'))).toEqual([true, true, true, false]);

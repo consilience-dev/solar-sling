@@ -14,6 +14,8 @@ export interface FlightReport {
   /** Seconds to beat for a star. */
   par: number;
   hits: number;
+  /** How often it went back to its last ring. Each has put seconds on the time. */
+  returns: number;
   hull: number;
   hullOf: number;
   /** The ship cannot be wrecked on this course. */
@@ -120,7 +122,7 @@ export function reportLine(r: Readonly<FlightReport>): string {
     .join(', ');
   return [
     `Momentum prototype, ${r.course.replace(/^Course/, 'course')}${r.isPractice ? ', practice' : ''}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s, par ${one(r.par)} s`,
-    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, ${r.charge === null ? `rings ${r.gates}/${r.gatesOf}` : `charge ${r.charge.toFixed(2)}`}${r.bonus ? ` +${r.bonus}` : ''}, gone back for ${r.goneBackFor}, longest chain ${r.longestChain}`,
+    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, ${r.charge === null ? `rings ${r.gates}/${r.gatesOf}` : `charge ${r.charge.toFixed(2)}`}${r.bonus ? ` +${r.bonus}` : ''}, gone back for ${r.goneBackFor}, returns ${r.returns}, longest chain ${r.longestChain}`,
     `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
     `dodges ${r.dodges}, stalls ${r.stalls}, rocks broken ${r.rocksBroken}, ${shipText(r)}`,

@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node tools/check-dist.mjs",
+    "build": "vite build && node tools/piece-sizes.mjs && node tools/check-dist.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome check --write .",
@@ -21,6 +21,8 @@
     "proto:build": "vite build --config vite.proto.config.ts && node tools/check-dist.mjs dist-proto",
     "worlds": "vite --config vite.worlds.config.ts",
     "worlds:build": "vite build --config vite.worlds.config.ts && node tools/check-dist.mjs dist-worlds",
+    "bodies": "vite --config vite.bodies.config.ts",
+    "bodies:build": "vite build --config vite.bodies.config.ts && node tools/check-dist.mjs dist-bodies",
     "balance": "tsx tools/balance.ts",
     "certify": "tsx tools/certify.ts",
     "doctor": "bash tools/doctor.sh",

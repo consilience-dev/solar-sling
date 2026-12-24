@@ -41,4 +41,4 @@ export {
 export { Recorder } from './recorder';
 export { isSystem, markAt, markName, marksBetween, type Split, splitsOf } from './splits';
 export * from './types';
-export { cleanName, LIMITS, secondsOf, UNITS } from './units';
+export { cleanName, clockAt, LIMITS, secondsOf, UNITS } from './units';

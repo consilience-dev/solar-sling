@@ -3,6 +3,7 @@ import { DEFAULT_BALANCE } from '@/contracts';
 import { cruise, momentum } from '@/sim';
 import { giantsOf } from './giants';
 import { landmarkOf } from './landmark';
+import { systemRocks } from './landmark-system';
 import type { FlightPose } from './pose';
 
 type FlightLeg = momentum.FlightLeg;
@@ -15,7 +16,7 @@ export function legFor(leg: FlightLeg): LegSpec {
   const first = SCENERY.destinations[0]!;
   const { x, y } = leg.destination;
   // These have pictures of their own.
-  const own = new Set(giantsOf(leg).flatMap((g) => g.rocks));
+  const own = new Set([...giantsOf(leg).flatMap((g) => g.rocks), ...systemRocks(leg)]);
   const landmark = landmarkOf(leg);
   if (landmark) own.add(landmark.rock);
   return {

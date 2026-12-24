@@ -92,6 +92,10 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
       d.prompt(['Too fast for this ring. ', { key: 'Space' }, ' to stall']);
     },
   ),
+  'race-back': fly({ seconds: 27.5 }, (d) => {
+    d.update({ ...FLIGHT, seconds: 30.5, added: 3 });
+    d.prompt(['Lost the ring? Hold ', { key: 'B' }, ' to go back to the last one.']);
+  }),
   'race-charge': fly(
     {
       ...SYSTEM,
@@ -142,6 +146,7 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
   'race-result-system': land({
     rings: { taken: 1, of: 1 },
     hits: 1,
+    returns: 2,
     isSafe: true,
     par: { seconds: 44, hits: 1 },
     system: {

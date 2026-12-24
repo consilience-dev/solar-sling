@@ -4,7 +4,7 @@ import type { FlightLeg, FlightTuning } from '../momentum/types';
 import { type CourseChoice, type Fit, FlightRecorder, roundInput } from './momentum';
 import { isSystem } from './splits';
 import type { GhostRun, Rung } from './types';
-import { LIMITS, secondsOf, UNITS } from './units';
+import { clockAt, LIMITS, secondsOf, UNITS } from './units';
 
 /** Racing ghosts on a course of rings: who flies, which are on, and how a flight compares with them. */
 
@@ -62,7 +62,7 @@ export function resultOf(run: Readonly<GhostRun>, leg: Readonly<FlightLeg>): Run
   const arrival = run.events.find(({ name }) => name === 'arrive');
   return {
     arrived: arrival !== undefined,
-    seconds: secondsOf(run),
+    seconds: clockAt(run),
     missed: gates.filter(({ isBonus }, i) => !isBonus && !taken.has(i)).length,
     ...(arrival && isSystem(leg) ? { charge: arrival.index } : {}),
   };
@@ -181,12 +181,12 @@ export function defaultRivals(rivals: readonly Rival[]): string[] {
 }
 
 /**
- * Seconds that the player is behind a ghost at a ring just taken, below 0 when ahead. Null when the ghost never
+ * Seconds on the clock that the player is behind a ghost at a ring just taken, below 0 when ahead. Null when the ghost never
  * took that ring.
  */
 export function gapAt(run: Readonly<GhostRun>, ring: number, seconds: number): number | null {
   const taken = run.events.find(({ name, index }) => name === 'ring' && index === ring);
-  return taken ? seconds - taken.step / UNITS.stepsPerSecond : null;
+  return taken ? seconds - clockAt(run, taken.step) : null;
 }
 
 const tenths = (seconds: number): string => Math.abs(seconds).toFixed(1);

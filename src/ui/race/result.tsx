@@ -11,6 +11,7 @@ import {
   hitsText,
   lightRange,
   parText,
+  returnsText,
   rivalNote,
   titleOf,
 } from './text';
@@ -92,6 +93,7 @@ function Card({
   const facts = lightRange(result.start, result.end);
   // Where a ship cannot be wrecked the title has the hits.
   if (!result.isSafe) facts.push(hitsText(result.hits));
+  if (result.returns) facts.push(returnsText(result.returns));
   const par = parText(result);
   return (
     <div

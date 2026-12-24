@@ -37,6 +37,7 @@ import type { GhostWatch } from './ghost-watch';
 import type { RowMove } from './row';
 import { type Picture, type Settings, SLIDERS, type Turning } from './tune';
 import { type WatchActions, WatchBar } from './watch-bar';
+import { backPrompt } from './way-back';
 
 const TUNING = {
   /** Stick travel that says that the hands do something. */
@@ -61,7 +62,7 @@ const BOOST = 'boost: one hard kick';
 const DODGE = 'dodge a held way, or stall';
 const SWING = 'hold to swing round an anchor';
 
-function keyboardRows({ engine, keys, invertPitch }: Readonly<Settings>): Row[] {
+export function keyboardRows({ engine, keys, invertPitch }: Readonly<Settings>): Row[] {
   const caps = (...actions: KeyAction[]): Cap[] => actions.flatMap((a) => capsOf(keys[a]));
   const kicks: Row[] = [
     [caps('boost'), BOOST],
@@ -85,7 +86,10 @@ function keyboardRows({ engine, keys, invertPitch }: Readonly<Settings>): Row[] 
   ];
 }
 
-function padRows({ engine, buttons, invertPitch }: Readonly<Settings>, names: PadNames): Row[] {
+export function padRows(
+  { engine, buttons, invertPitch }: Readonly<Settings>,
+  names: PadNames,
+): Row[] {
   const caps = (...actions: PadAction[]): Cap[] =>
     actions.flatMap((a) => padCapsOf(buttons[a], names));
   const kicks: Row[] = [
@@ -119,6 +123,7 @@ const KEY_LABELS: ReadonlyArray<readonly [KeyAction, string]> = [
   ['boost', 'Boost'],
   ['dodge', 'Dodge'],
   ['drift', 'Sling, held'],
+  ['back', 'Back to the last ring, held'],
 ];
 
 const PAD_LABELS: ReadonlyArray<readonly [PadAction, string]> = [
@@ -127,6 +132,7 @@ const PAD_LABELS: ReadonlyArray<readonly [PadAction, string]> = [
   ['boost', 'Boost'],
   ['dodge', 'Dodge'],
   ['drift', 'Sling, held'],
+  ['back', 'Back to the last ring, held'],
   ['rollStick', 'Hold to roll with the stick'],
   ['rollLeft', 'Roll left'],
   ['rollRight', 'Roll right'],
@@ -187,7 +193,7 @@ export interface HudActions {
   ghosts(): RivalLine[];
   toggleGhost(id: string): boolean;
   /** Takes a run code and says what became of it. */
-  pasteRun(text: string): string;
+  pasteRun(text: string): Promise<string>;
   /** To watch another flight, by its id among the ghosts. */
   watch(id: string): void;
   /** The row of pickups: to try it, or to watch a pilot take it. */
@@ -207,6 +213,8 @@ export interface Readout {
   /** The ship's own speed inside the stream, cu/s. */
   ownSpeed: number;
   seconds: number;
+  /** Seconds in it that going back to a ring has cost. */
+  added: number;
   /** The tank is empty and the engine runs on its reserve. */
   isDry: boolean;
   hull: number;
@@ -328,7 +336,7 @@ export class Hud {
   }
 
   /** A button as it is printed on what the player holds. */
-  private nameOf(action: 'dodge' | 'drift'): string {
+  private nameOf(action: 'dodge' | 'drift' | 'back'): string {
     const { keys, buttons } = this.settings;
     return this.device === 'pad'
       ? padName(buttons[action][0]!, this.names())
@@ -339,6 +347,7 @@ export class Hud {
     el('span', 'cap on', this.nameOf(action));
 
   private target = 'this ring';
+  private lost: Parameters<typeof backPrompt>[0] | null = null;
 
   /** While it is up it takes the place of a teaching line. */
   prompt(move: Move | null, isGate = false): void {
@@ -346,7 +355,13 @@ export class Hud {
     this.target = isGate ? 'the gate' : 'this ring';
   }
 
+  /** The way back to the last ring, for as long as it is open. It comes before every other line. */
+  offerBack(s: Parameters<typeof backPrompt>[0] | null): void {
+    this.lost = s;
+  }
+
   private promptOf(now: number): Prompt | null {
+    if (this.lost?.offer) return backPrompt(this.lost, this.nameOf('back'));
     const isPad = this.device === 'pad';
     const cap = { key: this.nameOf('dodge') };
     if (this.prompted === 'dodge')
@@ -524,6 +539,7 @@ export class Hud {
       speed: r.ownSpeed,
       rings: isRace ? { taken: r.gates, of: r.gatesOf } : null,
       seconds: isRace ? r.seconds : null,
+      added: r.added,
       fuel: r.fuel,
       isReserve: r.isDry,
       hull: r.hull,
@@ -693,11 +709,14 @@ export class Hud {
     const said = el('small', 'note');
     paste.addEventListener('input', () => {
       if (!paste.value.trim()) return;
-      said.textContent = this.actions.pasteRun(paste.value);
+      const code = paste.value;
       paste.value = '';
+      void this.actions.pasteRun(code).then((words) => {
+        said.textContent = words;
+        this.refreshGhosts();
+      });
       // The keys fly the ship again.
       paste.blur();
-      this.refreshGhosts();
     });
     this.lastGhosts = '';
     return el('div', 'ghosts', el('h2', '', 'Fly against'), this.ghostLists[place], paste, said);

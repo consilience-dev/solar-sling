@@ -30,6 +30,8 @@ export interface FlightData {
   crossing?: { seconds: number | null; rate: number | null } | null;
   /** Race time. Null in free flight. */
   seconds: number | null;
+  /** Seconds in it that going back to a ring has cost. A rise is shown beside the clock. */
+  added?: number;
   /** Share of the tank that is full, 0 to 1. */
   fuel: number;
   /** The tank is empty and the engine runs on its reserve. */
@@ -105,6 +107,8 @@ export interface ResultData {
   /** On a course where the ship charges at a star, in place of the rings. */
   system?: SystemResult | null;
   hits: number;
+  /** How often the ship went back to its last ring. */
+  returns?: number;
   /** The ship cannot be wrecked on this course, so the result says plainly how often it was hit. */
   isSafe: boolean;
   /** The time to beat, and how many hits a flight that beats it may take. Null where there is none. */

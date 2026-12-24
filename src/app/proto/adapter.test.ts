@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { ghosts, momentum } from '@/sim';
+import { fetchAllMaps } from '@/pieces/test-kit';
+import { ghosts, map, momentum } from '@/sim';
 import { noHands } from '../controls/input';
-import { gasRound, isPastEdge, keepFresh, ringsOf, ringWorth, slingOffer } from './adapter';
+import {
+  gasRound,
+  isHeldByGas,
+  isPastEdge,
+  keepFresh,
+  ringsOf,
+  ringWorth,
+  slingOffer,
+} from './adapter';
 import {
   BELTS_AT,
   buildCourse,
@@ -19,6 +28,8 @@ import {
   LIGHTHOUSE_AT,
   nextCourse,
 } from './courses';
+
+await fetchAllMaps();
 
 describe('courses', () => {
   it('come as a map full of mist, a straight, the same map without mist, a full one, the belts, and then ring maps', () => {
@@ -82,6 +93,24 @@ describe('courses', () => {
     expect(inGas(CORNER_AT)).toBe('stream');
   });
 
+  it('hold a ship whose nose is a little out of the stream, and not one along it or across it', () => {
+    const s = momentum.createFlight(courseFor(LIGHTHOUSE_AT, 1), 0.8);
+    momentum.stepFlight(s, momentum.idle(), 1 / 120);
+    const { flow } = map.gasAt(s.leg.mist!, s)!;
+    const speed = Math.hypot(...flow);
+    const along = flow.map((v) => v / speed);
+    const size = Math.hypot(along[0]!, along[2]!);
+    const aside = [along[2]! / size, 0, -along[0]! / size];
+    const isHeldAt = (degrees: number): boolean => {
+      const angle = (degrees * Math.PI) / 180;
+      s.nose = [0, 1, 2].map(
+        (i) => along[i]! * Math.cos(angle) + aside[i]! * Math.sin(angle),
+      ) as momentum.Flight['nose'];
+      return isHeldByGas(s);
+    };
+    expect([0, 5, 20, 45, 80].map(isHeldAt)).toEqual([false, false, true, true, false]);
+  });
+
   it('have edges, by their bounds or round their axis', () => {
     for (const number of [2, 4]) {
       const s = momentum.createFlight(courseFor(number, 1), 0.8);
@@ -136,7 +165,7 @@ describe('the offer of the sling', () => {
 });
 
 describe('a recorded flight', () => {
-  it('can be flown again from its code alone, on the course that the code names', () => {
+  it('can be flown again from its code alone, on the course that the code names', async () => {
     const choice = chooseCourse(2, 1.25);
     const flight = momentum.createFlight(buildCourse(choice), 0.8);
     const recorder = new ghosts.FlightRecorder(flight, choice);
@@ -149,7 +178,7 @@ describe('a recorded flight', () => {
     const run = recorder.finish({ name: 'Test', rung: 'player', when: 0 });
     const read = ghosts.readRunCode(ghosts.writeRunCode(run!)!);
     if (!read.ok) throw new Error('The code could not be read.');
-    const again = courseOf(read.run)!;
+    const again = (await courseOf(read.run))!;
     expect(ghosts.isProven(read.run, again)).toBe(true);
   });
 
@@ -170,7 +199,7 @@ describe('a recorded flight', () => {
     expect(sharpest(HAIRPIN_AT)).toBeLessThan(0);
   });
 
-  it('is refused when it asks for a course that this page would not build', () => {
+  it('is refused when it asks for a course that this page would not build', async () => {
     const RINGS = [
       ['density', 1],
       ['isGentle', false],
@@ -179,7 +208,7 @@ describe('a recorded flight', () => {
       ({
         course: { ...chooseCourse(BELTS_AT + 1, 1), options: RINGS, stamp: 0, ...over },
       }) as never;
-    expect(courseOf(run({}))?.gates).toHaveLength(6);
+    expect((await courseOf(run({})))?.gates).toHaveLength(6);
     for (const over of [
       { kind: 'maze' },
       { kind: 'constructor' },
@@ -199,7 +228,7 @@ describe('a recorded flight', () => {
       { options: [['density', Number.NaN], RINGS[1]] },
       { options: [['density', '1'], RINGS[1]] },
     ]) {
-      expect(courseOf(run(over)), JSON.stringify(over)).toBeNull();
+      expect(await courseOf(run(over)), JSON.stringify(over)).toBeNull();
     }
   });
 });

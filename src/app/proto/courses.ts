@@ -1,73 +1,9 @@
-import {
-  makeCorner,
-  makeCourse,
-  makeFirstMap,
-  makeFlankMap,
-  makeGlideMap,
-  makeLadderMap,
-  makeLighthouse,
-  makeOpenSpace,
-  makeRingMap,
-  makeRow,
-  makeStraight,
-} from '@/gen/momentum';
+import { fetchedMap, fetchMap, isOffered, mapOf, optionsOf } from '@/pieces';
 import type { ghosts, momentum } from '@/sim';
 
-/** Every course of the page. A new one is an entry in `KINDS`, and a place in `ORDER` if it has a number. */
-
-type Options = ghosts.CourseChoice['options'];
-
-interface Kind {
-  /** Raise it when what it builds changes, so that a run flown before is known to be older. */
-  version: number;
-  /** What the page calls it. One without a name goes by its number. */
-  name?: string;
-  /** The seeds that it takes. Any, if left out. */
-  seeds?: readonly number[];
-  /** What a run has to have chosen beside the rocks. */
-  options?: Options;
-  /** It is one fixed place, which no slider changes. */
-  isFixed?: boolean;
-  build(seed: number, density: number): momentum.FlightLeg;
-}
+/** Which map each course of the page is. A new map is an entry in `@/pieces`, and a place in `ORDER` if it has a number. */
 
 const LIGHTHOUSE_KIND = 'lighthouse';
-
-const KINDS: Readonly<Record<string, Kind>> = {
-  open: {
-    version: 2,
-    name: 'Free flight',
-    seeds: [1],
-    build: (_, density) => makeOpenSpace(density),
-  },
-  /** Pickups to be met from the side, which is a move to learn and no race either. */
-  row: { version: 1, name: 'The row', seeds: [1], build: () => makeRow() },
-  /** An open system round a white dwarf. */
-  [LIGHTHOUSE_KIND]: {
-    ...{ version: makeLighthouse().version, name: 'The Lighthouse', seeds: [1], isFixed: true },
-    build: () => makeLighthouse(),
-  },
-  /** A gentle ring map filled with mist. */
-  mist: { version: 2, build: makeFirstMap },
-  /** One long bend, to be flown with the engine always on. */
-  straight: { version: 1, seeds: [1], build: (_, density) => makeStraight(density) },
-  /** The gentle ring map without mist, and one with a climb. */
-  ladder: {
-    ...{ version: 3, seeds: [2, 3] },
-    build: (seed, density) => makeLadderMap(seed === 2 ? 2 : 3, { density }),
-  },
-  /** Three rings between belts, the course that came first. */
-  belts: { version: 1, build: makeCourse },
-  /** Ring maps without end, each with a hairpin. */
-  rings: {
-    ...{ version: 2, options: { isGentle: false } },
-    build: (seed, density) => makeRingMap(seed, { density, isGentle: false, hasHairpin: true }),
-  },
-  /** Round a star, hulls to glide on, and the side of a giant planet. */
-  corner: { version: 2, build: () => makeCorner() },
-  glide: { version: 1, build: () => makeGlideMap() },
-  flank: { version: 1, build: () => makeFlankMap() },
-};
 
 /** The numbered courses, from 1. After them come ring maps without end, the seed two less than the number. */
 const ORDER: ReadonlyArray<readonly [kind: string, seed: number]> = [
@@ -111,9 +47,6 @@ const APART: Readonly<Record<number, string>> = {
 export const nextCourse = (number: number): number =>
   number < FIRST_RINGS ? FIRST_RINGS : number + 1;
 
-/** As far as the page's slider goes. A pasted run asking for more rocks could keep the page busy for minutes. */
-const DENSITY = { min: 0.5, max: 2 };
-
 /**
  * Which course has a number. `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps
  * this choice.
@@ -121,40 +54,37 @@ const DENSITY = { min: 0.5, max: 2 };
 export function chooseCourse(number: number, density: number): ghosts.CourseChoice {
   const apart = APART[number];
   const [kind, seed] = apart ? [apart, 1] : (ORDER[number - 1] ?? ['rings', number - FURTHER]);
-  const { version, options, isFixed } = KINDS[kind]!;
-  return { kind, id: String(seed), version, options: isFixed ? {} : { density, ...options } };
+  const map = mapOf(kind)!;
+  return { kind, id: String(seed), version: map.version, options: optionsOf(map, { density }) };
 }
 
 export const LIGHTHOUSE = chooseCourse(LIGHTHOUSE_AT, 1);
 
 /** What the page calls the course with a number, at the start of a line. */
 export const courseTitle = (number: number): string =>
-  KINDS[chooseCourse(number, 1).kind]!.name ?? `Course ${number}`;
+  APART[number] ? mapOf(APART[number])!.name : `Course ${number}`;
+
+type Kind = Pick<ghosts.CourseChoice, 'kind'>;
+/** Fetches what a course is built from, unless it is here already. Wait for it before the course is built. */
+export const fetchCourse = async ({ kind }: Kind): Promise<void> => void (await fetchMap(kind));
+export const isFetched = ({ kind }: Kind): boolean => fetchedMap(kind) !== undefined;
 
 /** The same choice always builds the same course. */
 export function buildCourse({ kind, id, options }: ghosts.CourseChoice): momentum.FlightLeg {
-  const course = KINDS[kind];
-  if (!course) throw new Error(`No such course: ${kind}`);
-  return course.build(Number(id), Number(options.density));
+  const file = fetchedMap(kind);
+  if (!file) throw new Error(`Not fetched: ${kind}`);
+  return file.build(Number(id), options);
 }
 
 /** The course of a run that may come from anybody, or null if this page has no such course. */
-export function courseOf({ course }: Readonly<ghosts.GhostRun>): momentum.FlightLeg | null {
-  const { kind, id, version } = course;
-  const known = Object.hasOwn(KINDS, kind) ? KINDS[kind]! : null;
-  if (known?.version !== version || !/^[1-9]\d{0,8}$/.test(id)) return null;
-  if (known.seeds && !known.seeds.includes(Number(id))) return null;
-  const options = Object.fromEntries(course.options) as Options;
-  const { density } = options;
-  if (!known.isFixed) {
-    if (typeof density !== 'number' || !(density >= DENSITY.min && density <= DENSITY.max))
-      return null;
-    // The courses of a ship that had a keel, and what courses 2 and 3 were called before.
-    if (options.hasKeel || options.hasHairpin === false) return null;
-    if (Object.entries(known.options ?? {}).some(([name, value]) => options[name] !== value))
-      return null;
-  }
-  return buildCourse({ kind, id, version, options });
+export async function courseOf({
+  course,
+}: Readonly<ghosts.GhostRun>): Promise<momentum.FlightLeg | null> {
+  const options = Object.fromEntries(course.options) as ghosts.CourseChoice['options'];
+  const choice = { kind: course.kind, id: course.id, version: course.version, options };
+  if (!isOffered(choice)) return null;
+  await fetchCourse(choice);
+  return buildCourse(choice);
 }
 
 export const courseFor = (number: number, density: number): momentum.FlightLeg =>

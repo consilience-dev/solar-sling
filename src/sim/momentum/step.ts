@@ -5,8 +5,10 @@ import type { Flight, FlightLeg, FlightTuning } from './types';
 export { dodged, STEADY_FLIGHT, slingAt } from '../flight/index';
 export { lightAt, MIST, rockAt } from '../map/index';
 export {
+  clockOf,
   isOpen,
   parOf,
+  pushWay,
   RULES_VERSION,
   raceStars as flightStars,
   stepRace as stepFlight,

@@ -17,6 +17,7 @@ import {
   gaugesOf,
   HULL,
   isFreeFlight,
+  isHeldByGas,
   isPastEdge,
   keepFresh,
   ringsOf,
@@ -28,6 +29,7 @@ import {
 import { Ahead, isOnWay } from './approach';
 import { Coach, Drills } from './coach';
 import { type Command, commandsFor, SHAKES } from './commands';
+import { copyState } from './copy';
 import {
   buildCourse,
   CORNER_AT,
@@ -36,15 +38,17 @@ import {
   FIRST_RINGS,
   FLANK_AT,
   FREE_FLIGHT,
+  fetchCourse,
   GLIDE_AT,
   HAIRPIN_AT,
+  isFetched,
   LADDER,
   LIGHTHOUSE_AT,
   nextCourse,
   ROW,
 } from './courses';
 import { crossingAhead, crossingSeconds } from './crossing';
-import { GhostRace, type RivalLine } from './ghost-race';
+import { GhostRace, NOT_HERE, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 import { Hud, type Readout } from './hud';
 import { GATE, RingLock } from './lock';
@@ -80,6 +84,8 @@ const TUNING = {
   firstSeed: LIGHTHOUSE_AT,
   /** Seconds to read why the ship is being carried back, in the middle of flying. */
   edgeToast: 4,
+  /** s */
+  newsToast: 6,
   chargeToast: 6,
   /** The way to a surface is flown ahead once in so many frames. */
   landingEvery: 3,
@@ -132,6 +138,8 @@ const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
 const LANDING_TOAST = 'Come down slower than 40, belly first, to glide';
 const LET_GO_TOAST = 'Let go of the trigger. Out here nothing slows you down';
 const CHARGE_TOAST = 'Fly close to the star to charge. Then the gate opens';
+const FREE_TOAST = 'The gas is the safe way. Turn the nose out of it and burn to fly free';
+const HELD_TOAST = 'The gas holds you. Point the nose across it to get out';
 const GUIDE_TIP =
   'You know the safe way now, so its arrows are gone. There are faster ones. Sliders bring the arrows back.';
 const GLIDE_TOAST = 'Glide. Keep the belly toward the hull';
@@ -153,44 +161,10 @@ const RESULT_KEYS: ReadonlySet<string> = new Set([
 const WATCH_KEYS: ReadonlySet<string> = new Set(['Space', 'ArrowLeft', 'Escape']);
 const NO_KEYS: ReadonlySet<string> = new Set();
 
+/** The course that the page opens with. */
+const FIRST_SEED = TUNING.courses[window.location.hash] ?? TUNING.firstSeed;
+
 const share = (w: number): number => Math.tanh(w);
-
-/** A list of what is taken that belongs to the copy, so that the picture can tell what a tick changed. */
-function ownList<T extends { length: number; set(from: T): void; slice(): T }>(
-  mine: T,
-  theirs: T,
-): T {
-  if (mine === theirs || mine.length !== theirs.length) return theirs.slice();
-  mine.set(theirs);
-  return mine;
-}
-
-/** A copy of the state that the model will not touch, for drawing between two ticks. */
-function copyState(into: Flight, from: Readonly<Flight>): void {
-  const { nose, up, right, push, keel, gas } = into;
-  const taken = [into.wispTaken, into.orbTaken, into.gateTaken, into.rockHit, into.glided] as const;
-  Object.assign(into, from);
-  into.wispTaken = ownList(taken[0], from.wispTaken);
-  into.orbTaken = ownList(taken[1], from.orbTaken);
-  into.gateTaken = ownList(taken[2], from.gateTaken);
-  into.glided = ownList(taken[4], from.glided);
-  into.rockHit = ownList(taken[3], from.rockHit);
-  for (let i = 0; i < 3; i++) {
-    nose[i] = from.nose[i]!;
-    up[i] = from.up[i]!;
-    right[i] = from.right[i]!;
-    push[i] = from.push[i]!;
-    keel[i] = from.keel[i]!;
-    gas[i] = from.gas[i]!;
-  }
-  into.nose = nose;
-  into.up = up;
-  into.right = right;
-  into.push = push;
-  into.keel = keel;
-  into.gas = gas;
-  into.sling = from.sling && { ...from.sling };
-}
 
 const chargeOf = (s: Readonly<Flight>): Readout['charge'] =>
   ghosts.isSystem(s.leg) ? { level: s.charge, light: s.light, isFolded: s.folded > 0 } : null;
@@ -205,7 +179,8 @@ const readout = (s: Readonly<Flight>, crossing: Readout['crossing']): Readout =>
   charge: chargeOf(s),
   ...ringsOf(s),
   ownSpeed: Math.hypot(s.vx, s.vy, s.vz),
-  seconds: s.seconds,
+  seconds: momentum.clockOf(s),
+  added: s.penalty,
   isDry: s.isDry,
   fuel: s.fuel / s.tuning.maxFuel,
 });
@@ -225,7 +200,11 @@ class Page {
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
   /** A test pilot that flies in place of the hands, for checks and pictures. */
   private pilot: momentum.Pilot | null = null;
-  private seed = TUNING.courses[window.location.hash] ?? TUNING.firstSeed;
+  private seed = FIRST_SEED;
+  /** The course that was picked last. It may still be on its way. */
+  private wanted = this.seed;
+  /** Something to say with the next frame. */
+  private news: string | null = null;
   private flight: Flight;
   private readonly prev: Flight;
   private readonly lock: RingLock;
@@ -297,7 +276,7 @@ class Page {
         listen: (listener) => this.controls.listen(listener),
         ghosts: () => this.race.rivals(),
         toggleGhost: (id) => this.race.toggle(id),
-        pasteRun: (text) => this.race.paste(text).words,
+        pasteRun: async (text) => (await this.race.paste(text)).words,
         runCode: () => this.runCode(),
         watch: (id) => this.watch(id),
         row: () => this.restart(ROW),
@@ -364,6 +343,22 @@ class Page {
     return flight;
   }
 
+  /** Fetches a course and starts on it, unless the player has picked another one by then. */
+  private async fetch(course: ghosts.CourseChoice, seed: number): Promise<void> {
+    this.loading = true;
+    const isHere = await fetchCourse(course).then(
+      () => true,
+      () => false,
+    );
+    if (this.wanted !== seed) return;
+    this.loading = false;
+    if (isHere) this.restart(seed);
+    else {
+      this.wanted = this.seed;
+      this.news = NOT_HERE;
+    }
+  }
+
   /** What the pilot sees by, for somebody who watches the run later. */
   private pilotView(): ghosts.PilotView {
     const [lookX, lookY] = this.controls.look();
@@ -378,7 +373,14 @@ class Page {
     this.flying = true;
   }
 
+  /** A new flight, now if the course is here, and otherwise as soon as it has been fetched. */
   private restart(seed: number): void {
+    this.wanted = seed;
+    const course = chooseCourse(seed, this.settings.rocks);
+    if (!isFetched(course)) {
+      void this.fetch(course, seed);
+      return;
+    }
     if (seed !== this.seed) this.drilled = 0;
     this.seed = seed;
     this.flight = this.newFlight();
@@ -617,6 +619,11 @@ class Page {
     this.recorder?.step(input, this.pilotView());
     if (isFreeFlight(s.leg)) keepFresh(s);
     this.lock.follow(s);
+    if (s.events.some(({ type }) => type === 'back')) {
+      // The ship did not fly there, so nothing is drawn in between.
+      copyState(this.prev, s);
+      this.view.jump();
+    }
     if (this.lock.misses.length > this.missed) this.hud.notice({ kind: 'missed' });
     this.missed = this.lock.misses.length;
     if (isFreeFlight(s.leg)) {
@@ -686,13 +693,19 @@ class Page {
       dt,
     );
     this.hud.prompt(move, this.lock.index === GATE);
+    this.hud.offerBack(isFlying ? s : null);
     // A prompt covers a line of words, so this one waits for its end.
     if (isFlying && LADDER.includes(this.seed)) {
       const speed = Math.hypot(s.vx, s.vy, s.vz);
       // To a ship that flies away from its ring it is the wrong advice.
-      const canShow = move === null && isOnWay(s, this.lockedRing());
+      const canShow = move === null && s.offer === null && isOnWay(s, this.lockedRing());
       if (this.coach.letGo(this.hands.thrust > 0, speed, dt, canShow))
         this.hud.toast(LET_GO_TOAST, now, TUNING.edgeToast);
+    }
+    if (isFlying && ghosts.isSystem(s.leg)) {
+      const isHeld = this.hands.thrust > 0 && isHeldByGas(s);
+      if (this.coach.heldByGas(isHeld, dt, move === null && s.offer === null))
+        this.hud.toast(HELD_TOAST, now, TUNING.edgeToast);
     }
     for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {
       const { type, cause } = event;
@@ -700,7 +713,7 @@ class Page {
       if (type === 'hit') this.hud.notice({ kind: 'hit' });
       if (type === 'gate' && event.index !== undefined && !s.leg.gates[event.index]?.light) {
         // The first ghost of the list is the one to beat.
-        const [gap] = this.race.gaps(event.index, s.seconds);
+        const [gap] = this.race.gaps(event.index, momentum.clockOf(s));
         this.hud.ring(gap);
         if (gap) this.splits.push({ ring: event.index, name: gap.name, seconds: gap.seconds });
       }
@@ -717,8 +730,7 @@ class Page {
       }
       if (type === 'empty') {
         this.hud.notice({ kind: 'empty' });
-        const over = isFreeFlight(this.flight.leg) ? '' : `. ${this.hud.startsOver()}`;
-        this.hud.toast(`${EMPTY_TOAST}${over}`, now, TUNING.edgeToast);
+        this.hud.toast(EMPTY_TOAST, now, TUNING.edgeToast);
       }
       if (type === 'break' && this.coach.explain('break')) {
         this.hud.toast(BREAK_TOAST, now, TUNING.edgeToast);
@@ -774,6 +786,8 @@ class Page {
     const { watching } = this;
     this.controls.leave(watching ? WATCH_KEYS : this.hud.isResultUp ? RESULT_KEYS : NO_KEYS);
     this.hud.showPause(this.paused);
+    if (this.news) this.hud.toast(this.news, now, TUNING.newsToast);
+    this.news = null;
     if (watching) {
       this.controls.settle();
       this.frameWatch(watching, dt, now, draw);
@@ -794,7 +808,7 @@ class Page {
       if (
         !this.lostTold &&
         !isFreeFlight(s.leg) &&
-        s.seconds > TUNING.lostAfterPars * momentum.parOf(s)
+        momentum.clockOf(s) > TUNING.lostAfterPars * momentum.parOf(s)
       ) {
         this.lostTold = true;
         this.hud.toast(`Twice the par. ${this.hud.startsOver()}`, now, TUNING.edgeToast);
@@ -854,9 +868,15 @@ class Page {
   private tellMarks(s: Readonly<Flight>, now: number): void {
     if (s.seconds > 0 && !this.hasBegun) {
       this.hasBegun = true;
-      if (this.coach.explain('charge')) this.hud.toast(CHARGE_TOAST, now, TUNING.chargeToast);
+      // The first arrival is by the safe way. After it there is a faster one to find.
+      const isFirst = this.settings.guide === 'first';
+      if (this.coach.explain(isFirst ? 'charge' : 'flyFree'))
+        this.hud.toast(isFirst ? CHARGE_TOAST : FREE_TOAST, now, TUNING.chargeToast);
     }
-    for (const { name, gaps } of this.race.splits(s)) {
+    for (const { name, gaps } of this.race.splits({
+      charge: s.charge,
+      seconds: momentum.clockOf(s),
+    })) {
       // A doubling saves one level of the crossing.
       const level = 2 ** Math.floor(Math.log2(s.charge));
       const saved = level > 1 ? { saved: crossingSeconds(level / 2) - crossingSeconds(level) } : {};
@@ -886,7 +906,8 @@ class Page {
       course: courseTitle(this.seed),
       charge: ghosts.isSystem(s.leg) ? s.charge : null,
       outcome: s.outcome ?? 'flying',
-      seconds: s.seconds,
+      seconds: momentum.clockOf(s),
+      returns: s.returns,
       par: momentum.parOf(s),
       hits: s.hits,
       hull: s.hull,
@@ -976,6 +997,7 @@ class Page {
   brief(): Record<string, unknown> {
     const s = this.flight;
     return {
+      course: this.seed,
       seconds: s.seconds,
       x: s.x,
       y: s.y,
@@ -1014,7 +1036,10 @@ async function openView(host: HTMLElement, picture: Settings['picture']): Promis
 }
 
 const settings = loadSettings();
-const page = new Page(await openView(viewHost, settings.picture), hudRoot, settings);
+// Side by side with the view, which takes longer. Without either there is no page, and the front door says so.
+const firstCourse = fetchCourse(chooseCourse(FIRST_SEED, settings.rocks));
+const [view] = await Promise.all([openView(viewHost, settings.picture), firstCourse]);
+const page = new Page(view, hudRoot, settings);
 
 if (window.location.hash === '#manual') {
   // No loop of its own: a check steps the clock and looks at single frames.

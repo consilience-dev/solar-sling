@@ -1,0 +1,322 @@
+import {
+  Color,
+  CustomBlending,
+  GLSL3,
+  Group,
+  Matrix3,
+  Matrix4,
+  Mesh,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  Quaternion,
+  ShaderMaterial,
+  Vector2,
+  Vector3,
+  Vector4,
+} from 'three';
+import { makeRng } from '@/core/prng';
+import { bodies } from '@/sim';
+import { starTint } from '../../../bodies/star/tempColor';
+import type { LightInfo, RenderContext } from '../../../core/types';
+import noiseChunk from '../../../worlds/glsl/world-noise.glsl?raw';
+import { NOISE_CELLS } from '../../../worlds/noise';
+import { borrowCap, CapView, returnCap } from '../../shared/cap';
+import capVert from '../../shared/cap.vert.glsl?raw';
+import { borrowNoise, returnNoise } from '../../shared/noise';
+import type { Look, Member, Part, Partners } from '../../types';
+import bodyChunk from './body.glsl?raw';
+import { borrowCells, CELLS_ACROSS, returnCells } from './cells';
+import glowFrag from './glow.frag.glsl?raw';
+import { shapeOf } from './shape';
+import surfaceFrag from './surface.frag.glsl?raw';
+
+/** How a star of some kind looks. What follows from its heat, its colours and its glare, is worked out. */
+interface Style {
+  light: number;
+  /** Cells of boiling gas across a radius. A giant has a few huge ones, a small star has thousands. */
+  cells: number;
+  contrast: number;
+  broad: number;
+  limb: number;
+  corona: number;
+  flames: number;
+  wind: number;
+  /** The light round it ends here, radii. */
+  reach: number;
+  bands: number;
+  /** How far its face is too bright to have a colour, 0 to 1. */
+  white: number;
+}
+
+const SMALL: Style = {
+  ...{ light: 4.4, cells: 44, contrast: 0.4, broad: 0.55, limb: 0.55 },
+  ...{ corona: 1.1, flames: 1, wind: 0, reach: 4.5, bands: 0, white: 0 },
+};
+
+const TUNING = {
+  styles: {
+    small: SMALL,
+    giant: {
+      ...{ ...SMALL, light: 3, cells: 4.2, contrast: 0.8, broad: 0.9, limb: 0.8 },
+      ...{ corona: 0.9, flames: 0.75, reach: 3.4 },
+    },
+    hot: {
+      ...{ ...SMALL, light: 4.6, cells: 14, contrast: 0.16, broad: 0.9, limb: 0.42 },
+      ...{ corona: 1.25, flames: 0, reach: 6, white: 0.55 },
+    },
+    dead: {
+      ...{ ...SMALL, light: 4.4, cells: 8, contrast: 0.12, broad: 0.8, limb: 0.35 },
+      ...{ corona: 1.2, flames: 0, reach: 6, white: 0.7 },
+    },
+    stripped: {
+      ...{ ...SMALL, light: 5, cells: 9, contrast: 0.2, broad: 0.9, limb: 0.4 },
+      ...{ corona: 1.1, flames: 0, wind: 0.8, reach: 8, white: 0.75 },
+    },
+    brown: {
+      ...{ ...SMALL, light: 2, cells: 9, contrast: 0.5, broad: 0.6, limb: 0.75 },
+      ...{ corona: 0.12, flames: 0, reach: 2, bands: 1 },
+    },
+  } satisfies Record<string, Style>,
+  /** Above so many K a star has no boiling skin to speak of, and glares. */
+  hot: 7500,
+  /** Larger than so many Suns it is a giant. */
+  giant: 12,
+  glare: { fromK: 6500, toK: 24_000, most: 1 },
+  /** Lanes and bright cells against the rest, as shares of its heat: cool stars differ more than hot ones. */
+  lanes: { cool: 0.72, hot: 0.88 },
+  cells: 1.17,
+  /** The painted colours are deeper than the true ones, so that the tone curve does not bleach them. */
+  deep: { surface: 1.75, golden: 1.2, halo: 1.9 },
+  blue: new Color(0.55, 0.77, 1),
+  flame: new Color(1, 0.09, 0.05),
+  brown: {
+    ...{ cool: new Color(0.1, 0.012, 0.05), base: new Color(0.55, 0.09, 0.13) },
+    ...{ hot: new Color(1, 0.42, 0.14), halo: new Color(0.6, 0.08, 0.2) },
+  },
+  /** The light round a star is thin for a ship nearer than the first, and whole from the second on, radii. */
+  near: [1.5, 5] as const,
+  /** Two that fill their shares to so much flow into each other. */
+  full: 0.99,
+  /** A star is drawn out by another nearer than so many of its radii. */
+  tide: 7,
+  order: { surface: -700, glow: -660 },
+  /** Its light on a ship at its skin. */
+  onShip: 7,
+  spread: 7,
+  clock: 900,
+};
+
+function styleOf({ kind, kelvin = 0, radius, look }: bodies.Body): Style {
+  const { styles, hot, giant } = TUNING;
+  if (look === 'wolfRayet') return styles.stripped;
+  if (kind === 'whiteDwarf') return styles.dead;
+  if (kind === 'brownDwarf') return styles.brown;
+  if (kelvin > hot) return styles.hot;
+  return radius > giant * bodies.SUN_RADIUS ? styles.giant : styles.small;
+}
+
+const deepen = (c: Color, by: number) => c.setRGB(c.r ** by, c.g ** by, c.b ** by);
+const ease = (from: number, to: number, x: number) => {
+  const f = Math.min(1, Math.max(0, (x - from) / (to - from)));
+  return f * f * (3 - 2 * f);
+};
+
+function coloursOf({ kind, kelvin = 3000, look }: bodies.Body) {
+  if (kind === 'brownDwarf') return { ...TUNING.brown, flame: TUNING.brown.base };
+  const { lanes, cells, deep, blue } = TUNING;
+  const isHot = ease(6500, 11_000, kelvin);
+  const lane = lanes.cool + (lanes.hot - lanes.cool) * isHot;
+  const golden = deep.golden * ease(3700, 5400, kelvin) * (1 - isHot);
+  const filter = new Color(1, 1, 1).lerp(blue, isHot);
+  const tint = (by: number, power: number) => deepen(starTint(kelvin * by), power).multiply(filter);
+  const cool = tint(lane, deep.surface + golden);
+  const flame =
+    look === 'wolfRayet' ? new Color(0.62, 0.16, 1) : TUNING.flame.clone().lerp(cool, 0.25);
+  return {
+    ...{
+      cool,
+      base: tint(1, deep.surface + golden),
+      hot: tint(cells, deep.surface * 0.8 + golden),
+    },
+    ...{ halo: tint(0.95, deep.halo + golden), flame },
+  };
+}
+
+/** Its colour as a light on other things. */
+export const lightColour = (body: bodies.Body): Color => coloursOf(body).base;
+
+const isFull = (own: Member, other: Member, apart: number) =>
+  own.radius >= TUNING.full * apart * bodies.lobeOf(own.body.mass / other.body.mass);
+
+/** One star of any kind, as a true ball for each pixel, or drawn out by the other one of a close pair. */
+class StarPart implements Part {
+  readonly object = new Group();
+  private readonly view = new CapView();
+  private readonly surface: Mesh;
+  private readonly glow: Mesh;
+  private readonly own;
+  private readonly style: Style;
+  private readonly tilt = new Quaternion();
+  private readonly spin = new Matrix4();
+  private readonly turn = new Matrix4();
+  private readonly colour: Color;
+  private readonly toOther = new Vector3();
+  private readonly side = new Vector3();
+  private readonly farthest: number;
+
+  constructor(
+    private readonly ctx: RenderContext,
+    private readonly star: Member,
+    private readonly other: Member | null,
+    partners: Partners | null,
+  ) {
+    const { body } = star;
+    const style = styleOf(body);
+    this.style = style;
+    const rng = makeRng(body.seed ?? 1).fork('celestial-star');
+    const colours = coloursOf(body);
+    this.colour = colours.base;
+    const { glare } = TUNING;
+    const across = { value: 1 };
+    const wide = { value: 1 };
+    const isTidal = partners !== null && partners.apart / star.radius < TUNING.tide;
+    const shape =
+      isTidal && other
+        ? shapeOf(
+            partners.apart / star.radius,
+            other.body.mass / body.mass,
+            isFull(star, other, partners.apart) && isFull(other, star, partners.apart),
+          )
+        : null;
+    this.farthest = shape?.farthest ?? 1;
+    this.own = {
+      uToGround: { value: new Matrix3() },
+      uSeed: {
+        value: new Vector3(rng.float(), rng.float(), rng.float()).multiplyScalar(TUNING.spread),
+      },
+      uClock: { value: 0 },
+      uNear: { value: 1 },
+      uStruck: { value: new Vector4() },
+      uToScreen: { value: new Matrix4() },
+      uTide: { value: new Vector4(1, 0, 0, shape?.apart ?? 10) },
+      uTideAxis: { value: partners?.normal ?? new Vector3(0, 1, 0) },
+      uTideSum: { value: new Vector2(shape?.ratio ?? 0, shape?.level ?? 1) },
+      uTideNeck: { value: shape?.neck ?? 9 },
+      uTideFar: { value: this.farthest },
+      across,
+      wide,
+    };
+    const shared = {
+      ...ctx.shared,
+      ...this.view.uniforms,
+      ...this.own,
+      uWorldNoise: { value: borrowNoise() },
+      uCellNoise: { value: borrowCells() },
+    };
+    ctx.registerChunk('world_noise', noiseChunk);
+    ctx.registerChunk('celestial_star_body', bodyChunk);
+    const defines = {
+      ...{ NOISE_CELLS: NOISE_CELLS.toFixed(1), CELLS_ACROSS: CELLS_ACROSS.toFixed(1) },
+      ...(shape && { TIDE: '' }),
+    };
+    const cap = borrowCap();
+    const make = (name: string, frag: string, uniforms: object, isSolid: boolean) => {
+      const mesh = new Mesh(
+        cap,
+        new ShaderMaterial({
+          ...{ name: `celestial-star-${name}`, glslVersion: GLSL3, defines },
+          ...{ vertexShader: ctx.glsl(capVert), fragmentShader: ctx.glsl(frag) },
+          uniforms: { ...shared, ...uniforms },
+          ...{ transparent: true, blending: CustomBlending, blendSrc: OneFactor },
+          blendDst: isSolid ? OneMinusSrcAlphaFactor : OneFactor,
+          ...{ depthWrite: isSolid, side: 2 },
+        }),
+      );
+      mesh.name = `celestial-star-${name}`;
+      mesh.frustumCulled = false;
+      this.object.add(mesh);
+      return mesh;
+    };
+    const value = <T>(x: T) => ({ value: x });
+    this.surface = make(
+      'surface',
+      surfaceFrag,
+      {
+        uAcross: across,
+        ...{ uCool: value(colours.cool), uBase: value(colours.base), uHot: value(colours.hot) },
+        ...{ uRim: value(colours.halo), uLight: value(style.light), uCells: value(style.cells) },
+        ...{
+          uContrast: value(style.contrast),
+          uBroad: value(style.broad),
+          uLimb: value(style.limb),
+        },
+        uSpots: value(style.flames > 0 ? (body.activity ?? 0) : 0),
+        uBands: value(style.bands),
+        uWhite: value(style.white),
+      },
+      true,
+    );
+    this.surface.renderOrder = TUNING.order.surface;
+    this.glow = make(
+      'glow',
+      glowFrag,
+      {
+        uAcross: wide,
+        ...{ uReach: value(style.reach), uHalo: value(colours.halo), uFlame: value(colours.flame) },
+        ...{ uCorona: value(style.corona), uWind: value(style.wind) },
+        uFlames: value(style.flames * (0.3 + 0.7 * (body.activity ?? 0))),
+        uGlare: value(glare.most * ease(glare.fromK, glare.toK, body.kelvin ?? 0)),
+      },
+      false,
+    );
+    this.glow.renderOrder = TUNING.order.glow;
+    this.tilt.setFromUnitVectors(new Vector3(0, 0, 1), star.axis);
+  }
+
+  strike(way: Vector3): void {
+    this.own.uStruck.value.set(way.x, way.y, way.z, 1);
+  }
+
+  update({ camera, time }: Parameters<Part['update']>[0]): void {
+    const { view, own, star, other, style, farthest } = this;
+    view.look(camera, star.position, star.radius, this.ctx.shared.uResolution.value.y);
+    own.across.value = view.across(farthest);
+    own.wide.value = view.across(style.reach + farthest - 1);
+    own.uNear.value = ease(TUNING.near[0], TUNING.near[1], view.away);
+    own.uToScreen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    own.uClock.value = time % TUNING.clock;
+    // One of a close pair always shows the other the same side.
+    if (other && farthest > 1) {
+      this.toOther.copy(other.position).sub(star.position).normalize();
+      own.uTide.value.set(this.toOther.x, this.toOther.y, this.toOther.z, own.uTide.value.w);
+      const z = own.uTideAxis.value;
+      const y = this.side.crossVectors(z, this.toOther).normalize();
+      this.turn.makeBasis(this.toOther, y, z);
+    } else {
+      this.turn
+        .makeRotationFromQuaternion(this.tilt)
+        .multiply(this.spin.makeRotationZ((star.turn * time) % (2 * Math.PI)));
+    }
+    own.uToGround.value.setFromMatrix4(this.turn).transpose();
+  }
+
+  lightOn(ship: Vector3): LightInfo[] {
+    const { position, radius } = this.star;
+    const away = Math.max(1, ship.distanceTo(position) / radius);
+    const { colour: color } = this;
+    return [{ position, color, radius, intensity: TUNING.onShip / (away * away) }];
+  }
+
+  dispose(): void {
+    this.object.removeFromParent();
+    for (const mesh of [this.surface, this.glow]) (mesh.material as ShaderMaterial).dispose();
+    returnCap();
+    returnNoise();
+    returnCells();
+  }
+}
+
+const look: Look = {
+  make: (ctx, [star, other], partners) => new StarPart(ctx, star!, other ?? null, partners),
+};
+export default look;

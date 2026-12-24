@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { fetchAllMaps } from '@/pieces/test-kit';
 import { momentum } from '@/sim';
 import { Ahead, approachTo, isOnWay, takenOn, wayAhead } from './approach';
 import { courseFor } from './courses';
+
+await fetchAllMaps();
 
 /** What the engine alone can do, and where a drift leads, is asked of a ship whose keel is folded. */
 const FREE = { ...momentum.FLIGHT_TUNING, keelBite: 0 };

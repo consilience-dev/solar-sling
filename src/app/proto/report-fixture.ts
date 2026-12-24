@@ -8,6 +8,7 @@ export const report: FlightReport = {
   seconds: 34.26,
   par: 46.875,
   hits: 1,
+  returns: 0,
   hull: 3,
   hullOf: 4,
   isSafe: false,
