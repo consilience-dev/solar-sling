@@ -26,6 +26,7 @@ import {
 import { surpriseChecks } from './surprise';
 import type { Place } from './track';
 import { clockChecks, FLAT } from './two-clocks';
+import { isRoundBoth, twoStarChecks } from './two-stars';
 
 const TUNING = {
   /** The bars of FB4: Z4, Z16 and K3. Those of N2 and C4 are in `surprise.ts` and `two-clocks.ts`. */
@@ -91,6 +92,8 @@ export interface Report {
   runs: Runs;
   perfect: Row[];
   steady: Row[];
+  /** The perfect pilot's best road round both stars on each clock, and how far behind the best it is, s. None with one star. */
+  twice: { clock: Clock; behind: number; row: Row }[];
   /** The computer's line, when the map has one: a flight along it for the picture. */
   line: Flown | null;
   ghosts: { name: string; best: number; most: number; flying: number; ship: number }[];
@@ -165,6 +168,13 @@ export async function makeReport(
 
   const perfect = table(found.perfect, 'P');
   const steady = table(found.steady, 'S');
+  // The best road round both stars, whether or not it is among the best.
+  const twice = CLOCKS.flatMap((clock) => {
+    const [first] = found.perfect[clock];
+    const both = found.perfect[clock].find(isRoundBoth);
+    if (!first || !both) return [];
+    return [{ clock, behind: score(clock, both) - score(clock, first), row: rowOf('B', both) }];
+  });
   const line = lineFlights(place);
   const ghosts = await flyGhosts(crew, found, effort);
   const runs: Runs = {
@@ -179,6 +189,7 @@ export async function makeReport(
     obvious: { perfect: rowOf('O', best.finish), steady: rowOf('O', steadyObvious!) },
     perfect,
     steady,
+    twice,
     line: line?.[(line.length - 1) / 2] ?? null,
     ghosts,
     checks: [
@@ -187,6 +198,7 @@ export async function makeReport(
       ...alwaysBusy(place, found),
       ...keepsSpeed(found, line),
       ...clockChecks(runs),
+      ...twoStarChecks(runs),
       ghostsCharge(ghosts),
     ],
   };

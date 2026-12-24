@@ -2,11 +2,12 @@ import type { momentum } from '@/sim';
 import { nameOfSide } from './fly';
 import { length, minus } from './maths';
 import type { Check, Report, Row } from './report';
-import { together } from './runs';
+import { clockName, secs, together } from './runs';
 import type { Clock } from './search';
 import { surpriseChecks } from './surprise';
 import type { Arrival, Place, Star } from './track';
 import { clockChecks } from './two-clocks';
+import { twoStarChecks } from './two-stars';
 
 /** A report as text, and its map as a picture. Both come out the same, letter for letter, for the same report. */
 
@@ -324,6 +325,9 @@ function markText({ tried }: Row, arrival: Arrival | undefined): string {
 const rowText = (r: Row, arrival: Arrival | undefined, name = r.name): string =>
   `| ${r.letter} | ${name}${markText(r, arrival)} | ${r.seconds.toFixed(2)} s | ${r.charge.toFixed(2)} | ${r.aboard.toFixed(2)} s | ${r.both.finish.toFixed(2)} s | ${r.both.ship.toFixed(2)} s | ${r.hits.toFixed(1)} | ${r.fuel.toFixed(0)} | ${Math.round(100 * r.arrived)}% |`;
 
+const twiceText = ({ clock, behind, row }: Report['twice'][number]): string =>
+  `the best road round both stars on the ${clockName[clock]}, ${behind > 0 ? `${secs(behind)} behind` : 'and the best of all'}: ${row.name}`;
+
 const waysOf = (rows: Row[]): string =>
   ['in front', 'over', 'behind', 'under']
     .filter((side) => rows.some((r) => nameOfSide(r.tried.shape.side) === side))
@@ -334,7 +338,7 @@ const checkText = (c: Check): string =>
 
 /** The report in Markdown. `picture` is the file of its map. */
 export function writeReport(report: Report, picture: string, rules: number): string {
-  const { place, perfect, steady, obvious, checks, boosts } = report;
+  const { place, perfect, steady, twice, obvious, checks, boosts } = report;
   const { id, version, arrival } = place.track;
   const missed = checks.filter((c) => c.verdict === 'fail');
   const about = (names: string[]): Check[] =>
@@ -355,7 +359,7 @@ The perfect pilot, one flight each. The crossing is 4 light-years. "In front" is
 
 ${HEAD}
 ${perfect.map((r) => rowText(r, arrival)).join('\n')}
-${rowText(obvious.perfect, arrival, `the obvious way: ${obvious.perfect.name}`)}
+${[...twice.map((t) => rowText(t.row, arrival, twiceText(t))), rowText(obvious.perfect, arrival, `the obvious way: ${obvious.perfect.name}`)].join('\n')}
 
 The steady pilot, a quarter of a second late and three degrees off, the mean of 25 flights from up to 40 cu beside the start.
 
@@ -365,7 +369,7 @@ ${rowText(obvious.steady, arrival, 'the obvious way')}
 
 ## 2. Is the best way obvious?
 
-${table(about(['N2']))}
+${table(about(['N2', 'Z18']))}
 
 ## 3. Is there always something to do, and does a pilot keep the speed?
 
@@ -400,7 +404,7 @@ export function writeRuling(reports: readonly Report[], seeds: readonly number[]
     `| ${c.id} | ${c.verdict.toUpperCase()} | ${passes} | ${c.asks} | ${c.says} |`;
   // One missed run can turn a fail into a pass, so these look at what all the searches found.
   const runs = together(reports.map((r) => r.runs));
-  const once = [...surpriseChecks(runs), ...clockChecks(runs)];
+  const once = [...surpriseChecks(runs), ...clockChecks(runs), ...twoStarChecks(runs)];
   const rows = checks
     .filter(({ id }) => once.every((c) => c.id !== id))
     .map(({ id, asks }) => {
