@@ -105,7 +105,13 @@ body {
   align-items: center;
   margin-top: 8px;
 }
-.slider input {
+.tie {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+:is(.slider, .tie) input {
   accent-color: var(--c-accent);
 }
 .slider output {
@@ -172,6 +178,17 @@ body {
 [data-shows="crossing"] :is(.card, .result),
 [data-shows="result"] .card {
   display: none;
+}
+
+/* On a low screen the computer's words reach down to the buttons, so these go to the top. */
+@media (min-aspect-ratio: 1) and (max-height: 560px) {
+  .again {
+    top: 16px;
+    bottom: auto;
+  }
+  .result {
+    bottom: 48px;
+  }
 }
 
 /* Held upright, the ladder and the timeline stand at the bottom, so the page's own parts go to the top. */
