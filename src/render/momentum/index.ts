@@ -28,7 +28,6 @@ import {
   type FreeLooks,
   type UpRule,
 } from './camera';
-import { CarriedOff } from './carried';
 import { BellyField, StallDish } from './field';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
@@ -151,7 +150,6 @@ export function createFlightView(host: ViewHost): FlightView {
   let late = false;
   let others: readonly (GhostShip | null)[] = [];
   let lock: number | null = null;
-  const carried = new CarriedOff();
   let landing: Landing | null = null;
   let edgeRush = true;
   let hasWheels = true;
@@ -302,7 +300,6 @@ export function createFlightView(host: ViewHost): FlightView {
       parts = build(leg, maxHull, system);
       parts.ship.setWheels(hasWheels);
       chase.reset();
-      carried.reset();
       asked = lock = skyW = null;
     },
 
@@ -355,7 +352,6 @@ export function createFlightView(host: ViewHost): FlightView {
       const wanted = asked ?? firstRing(leg, curr);
       if (lock !== null && lock !== wanted && chase.mode === 'ring') chase.swing('ring');
       lock = wanted;
-      chase.carried = carried.update(leg, curr, dt);
       const ring = ringAt(leg, lock);
       target.set(ring.x, ring.y, -ring.z);
       chase.floor = (worldIsDown && parts.world?.floorAt(pose.position)) || null;
@@ -443,7 +439,6 @@ export function createFlightView(host: ViewHost): FlightView {
 
     jump() {
       chase.reset();
-      carried.reset();
       parts?.trail.clear();
       parts?.fx.clear();
       ghosts.reset();
