@@ -41,15 +41,20 @@ const TUNING = {
   room: 900,
 };
 
+/** What the words can name between braces: a way of turning the nose or holding a side, or a button. */
+export const HANDS = ['nose', 'side', 'right', 'thrust', 'sling', 'dodge'] as const;
+export type Hand = (typeof HANDS)[number];
+
 export type LessonId =
   'stop' | 'drift' | 'sling' | 'weave' | 'dodge' | 'stall' | 'glide' | 'river' | 'light';
 
 /** A flight of a lesson, and what is said about it. */
 export interface LessonFlight extends lessons.LessonTask {
-  /** All the words on the screen while it is flown, twelve at most. */
+  /**
+   * All the words on the screen while it is flown, twelve at most. A name in braces is one of `HANDS`: there the page
+   * shows the keys or buttons as they are on what the player holds.
+   */
   words: string;
-  /** The button that it is about, for the page to show as it is on the player's hands. */
-  button?: 'thrust' | 'sling' | 'dodge';
   /** What to say after a miss. */
   hints: Partial<Record<lessons.Miss, string>>;
 }
@@ -99,7 +104,7 @@ function mapOf(
     isSafe: true,
     bounds: { x: span(0), y: span(1), z: span(2) },
     gates,
-    destination: { ...end, name: 'The end of the lesson' },
+    destination: { ...end, name: '' },
     rocks: [...rocks, ...scatter(stops)],
     wisps: [],
     orbs: [],
@@ -266,18 +271,15 @@ function chargeTask(): lessons.LessonTask {
 /** What is said about each flight. */
 const says = {
   stop: {
-    words: 'Fly to the ring. Turn round and push to stop inside it.',
-    button: 'thrust',
+    words: 'Fly to the ring. Turn round {nose} and push {thrust} to stop inside it.',
     hints: { time: 'Only your own push slows you. Turn round sooner.' },
   },
   push: {
-    words: 'You keep drifting. Point at the mark, past the gate, and push.',
-    button: 'thrust',
+    words: 'You keep drifting. Point {nose} at the mark, past the gate, and push {thrust}.',
     hints: { past: 'Do not point at the gate. Point at the mark beyond it.' },
   },
   quarter: {
-    words: 'Point at the gate. Hold the sling. Let go flying at it.',
-    button: 'sling',
+    words: 'Point {nose} at the gate. Hold the sling {sling}. Let go flying at it.',
     hints: {
       past: 'Let go when the ship flies at the gate, not before.',
       time: 'Hold the sling to swing round to the gate.',
@@ -285,8 +287,7 @@ const says = {
     },
   },
   half: {
-    words: 'The gate is behind you. Swing half way round.',
-    button: 'sling',
+    words: 'The gate is behind you. Swing {sling} half way round.',
     hints: {
       past: 'Hold on until the ship flies at the gate.',
       time: 'Hold the sling to swing round to the gate.',
@@ -294,16 +295,14 @@ const says = {
     },
   },
   weave: {
-    words: 'Swing after each gate. Let go when you fly at the next.',
-    button: 'sling',
+    words: 'Swing {sling} after each gate. Let go when you fly at the next.',
     hints: {
       time: 'Throw the sling right after a gate.',
       move: 'You are through. Now do it with the sling.',
     },
   },
   dodge: {
-    words: 'Rock ahead! Hold a side and press dodge.',
-    button: 'dodge',
+    words: 'Rock ahead! Hold a side {side} and press dodge {dodge}.',
     hints: {
       hit: 'Dodge sooner.',
       past: 'After the dodge, push back toward the gate.',
@@ -311,8 +310,7 @@ const says = {
     },
   },
   break: {
-    words: 'Just before you touch the small rock, dodge right, into it.',
-    button: 'dodge',
+    words: 'Just before the small rock, hold right {right} and dodge {dodge} into it.',
     hints: {
       hit: 'A little sooner: dodge just before you touch it.',
       past: 'After the dodge, push back toward the gate.',
@@ -320,8 +318,7 @@ const says = {
     },
   },
   stall: {
-    words: 'Too fast for this corner! Press dodge, holding no direction.',
-    button: 'dodge',
+    words: 'Too fast for this corner! Press dodge {dodge}, holding no direction.',
     hints: {
       past: 'Stall sooner, then push toward the gate.',
       time: 'Stall, then push toward the gate.',
@@ -329,7 +326,7 @@ const says = {
     },
   },
   glide: {
-    words: 'Sink onto the hull, belly first, slower than 40.',
+    words: 'Sink {nose} onto the hull, belly first, slower than 40.',
     hints: {
       hit: 'Too fast. Lift the nose and push to sink slower.',
       past: 'Come down on the hull first, then ride off its end.',
@@ -338,18 +335,17 @@ const says = {
     },
   },
   leave: {
-    words: 'The gas carries you. Point straight across it and push.',
-    button: 'thrust',
+    words: 'The gas carries you. Point {nose} straight across it and push {thrust}.',
     hints: {
       past: 'Point straight out of the gas, not at the gate.',
       time: 'Point straight out of the gas and keep pushing.',
     },
   },
   charge: {
-    words: 'Circle close to the star. Its light opens the gate.',
+    words: 'Push {thrust} to circle the star. Its light opens the gate.',
     hints: { time: 'Closer is brighter. Circle until the gate opens.' },
   },
-} satisfies Record<string, Pick<LessonFlight, 'words' | 'button' | 'hints'>>;
+} satisfies Record<string, Pick<LessonFlight, 'words' | 'hints'>>;
 
 /** The nine, in the order they are flown. */
 export function makeLessons(): Lesson[] {

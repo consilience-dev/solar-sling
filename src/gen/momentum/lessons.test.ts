@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lessons, momentum } from '@/sim';
-import { type LessonFlight, makeLessons } from './lessons';
+import { HANDS, type LessonFlight, makeLessons } from './lessons';
 import { makeLighthouse } from './lighthouse';
 
 const SHIP = { ...momentum.FLIGHT_TUNING, keelBite: 0, startFuel: 100 };
@@ -34,8 +34,11 @@ describe('the lessons', () => {
       'river',
       'light',
     ]);
-    for (const { flight } of FLIGHTS)
-      expect(flight.words.split(/\s+/).length).toBeLessThanOrEqual(12);
+    for (const { flight } of FLIGHTS) {
+      const hands = [...flight.words.matchAll(/\{(\w+)\}/g)].map(([, hand]) => hand);
+      for (const hand of hands) expect(HANDS).toContain(hand);
+      expect(flight.words.match(/[\w']+(?![^{]*\})/g)!.length).toBeLessThanOrEqual(12);
+    }
     expect(LESSONS.filter((l) => l.hasPushMark).map((l) => l.id)).toEqual(['drift']);
   });
 

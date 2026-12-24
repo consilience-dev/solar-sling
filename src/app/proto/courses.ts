@@ -1,10 +1,12 @@
 import {
+  LESSONS_VERSION,
   makeCorner,
   makeCourse,
   makeFirstMap,
   makeFlankMap,
   makeGlideMap,
   makeLadderMap,
+  makeLessons,
   makeLighthouse,
   makeOpenSpace,
   makeRingMap,
@@ -32,6 +34,18 @@ interface Kind {
 }
 
 const LIGHTHOUSE_KIND = 'lighthouse';
+const LESSON_KIND = 'lesson';
+
+/** Every flight of every lesson, in the order they are flown. The first is seed 1. */
+export const LESSON_FLIGHTS = makeLessons().flatMap((lesson, at) =>
+  lesson.flights.map((flight, part) => ({
+    lesson,
+    flight,
+    /** Counted from 1. */
+    number: at + 1,
+    isLast: part === lesson.flights.length - 1,
+  })),
+);
 
 const KINDS: Readonly<Record<string, Kind>> = {
   open: {
@@ -46,6 +60,12 @@ const KINDS: Readonly<Record<string, Kind>> = {
   [LIGHTHOUSE_KIND]: {
     ...{ version: makeLighthouse().version, name: 'The Lighthouse', seeds: [1], isFixed: true },
     build: () => makeLighthouse(),
+  },
+  /** One move each, for somebody who has never flown. */
+  [LESSON_KIND]: {
+    ...{ version: LESSONS_VERSION, name: 'Lesson', isFixed: true },
+    seeds: LESSON_FLIGHTS.map((_, i) => i + 1),
+    build: (seed) => LESSON_FLIGHTS[seed - 1]!.flight.leg,
   },
   /** A gentle ring map filled with mist. */
   mist: { version: 2, build: makeFirstMap },
@@ -89,6 +109,8 @@ const FURTHER = 2;
 const numberOf = (kind: string, seed = 1): number =>
   1 + ORDER.findIndex(([k, s]) => k === kind && s === seed);
 
+/** The first flight of the lessons. The others follow it. */
+export const LESSONS_AT = -20;
 export const LIGHTHOUSE_AT = -2;
 export const ROW = -1;
 export const FREE_FLIGHT = 0;
@@ -107,9 +129,13 @@ const APART: Readonly<Record<number, string>> = {
   [LIGHTHOUSE_AT]: LIGHTHOUSE_KIND,
 };
 
-/** From the star to the first of the numbered courses, and then on. */
+/** Which flight of the lessons has a number, or undefined for any other course. */
+export const lessonAt = (number: number): (typeof LESSON_FLIGHTS)[number] | undefined =>
+  LESSON_FLIGHTS[number - LESSONS_AT];
+
+/** From lesson to lesson, from there or from the star to the first of the numbered courses, and then on. */
 export const nextCourse = (number: number): number =>
-  number < FIRST_RINGS ? FIRST_RINGS : number + 1;
+  number < FIRST_RINGS && !lessonAt(number + 1) ? FIRST_RINGS : number + 1;
 
 /** As far as the page's slider goes. A pasted run asking for more rocks could keep the page busy for minutes. */
 const DENSITY = { min: 0.5, max: 2 };
@@ -120,7 +146,11 @@ const DENSITY = { min: 0.5, max: 2 };
  */
 export function chooseCourse(number: number, density: number): ghosts.CourseChoice {
   const apart = APART[number];
-  const [kind, seed] = apart ? [apart, 1] : (ORDER[number - 1] ?? ['rings', number - FURTHER]);
+  const [kind, seed] = lessonAt(number)
+    ? [LESSON_KIND, number - LESSONS_AT + 1]
+    : apart
+      ? [apart, 1]
+      : (ORDER[number - 1] ?? ['rings', number - FURTHER]);
   const { version, options, isFixed } = KINDS[kind]!;
   return { kind, id: String(seed), version, options: isFixed ? {} : { density, ...options } };
 }

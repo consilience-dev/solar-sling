@@ -4,6 +4,8 @@ export { type FlankMap, makeFlankMap } from './flank';
 export type { Giant, GiantKind } from './giants';
 export { type GlideMap, makeGlideMap } from './glide';
 export {
+  HANDS,
+  type Hand,
   LESSONS_VERSION,
   type Lesson,
   type LessonFlight,

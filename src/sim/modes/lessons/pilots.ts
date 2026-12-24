@@ -52,7 +52,7 @@ const TUNING = {
   dodgeBefore: 0.75,
   breakBefore: 0.15,
   /** Coming down on a hull: speed onto it, cu/s, how far the nose dips (its share of the push), and how high it lets go. */
-  sink: 12,
+  sink: 16,
   dip: 0.35,
   /** Out of the gas once it is this thin. */
   out: 0.05,

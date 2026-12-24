@@ -56,6 +56,11 @@ const TUNING = {
     dotPx: 2.4,
     alpha: 0.55,
   },
+  /**
+   * Where the nose has to go to get to the ring at the speed `speed`, while more than `least` is missing, cu/s. A slower
+   * way would have the mark far out of the picture. It beats so often, rad/s.
+   */
+  pushMark: { speed: 260, px: 46, glow: 1.9, arrowPx: 30, least: 25, beats: 6 },
   /** The knot of the sling, where its line leaves the picture: its size, and how fast it winds, rad/s. As its line parts it flashes. */
   knot: { px: 34, winds: 4, gain: 1.8, snap: { seconds: 0.35, wide: 2.2 } },
   /**
@@ -405,6 +410,8 @@ export class FlightHud {
   threatened = false;
   /** The engine alone can no longer bring the ship to the ring. */
   isLate = false;
+  /** Shows where to push. Only a lesson does. */
+  hasPushMark = false;
   /** The sling's line pays out, and that takes speed off the ship. */
   isPaying = false;
   /** How fast the speed changes, cu/s², and what it was. */
@@ -559,7 +566,7 @@ export class FlightHud {
         normal,
       });
     this.marker(at, color, camera, share * (approach?.beat ?? 1), time, approach?.dashes ?? 0);
-    if (lock === DESTINATION) {
+    if (lock === DESTINATION && leg.destination.name) {
       // Over the number. Below it the ship is in the way, and the name would be pushed aside, onto something else.
       const up = ring.radius + TUNING.marker.name / pxPerCu(middle, camera);
       this.sign(leg.destination.name.toUpperCase(), SIGN.goal, x, y + up, z);
@@ -861,6 +868,7 @@ export class FlightHud {
       const px = nose.px;
       own.glyph(Glyph.Arrow, a.x, a.y, a.z, 0, px, px, NOSE, gain, 1, 0, turn);
     } else this.sight(ring, pose, camera, gain);
+    if (this.hasPushMark && ring) this.pushMark(ring, s, pose, camera, time);
     if (!s.thrusting) return;
 
     for (let i = 0; i < push.dots; i++) {
@@ -907,6 +915,30 @@ export class FlightHud {
     const { thick, rate, least } = TUNING.held;
     if (!s.thrusting || speed < least || Math.abs(this.rate) > rate) return false;
     return mistThere(this.mist, p.x, p.y, -p.z) >= thick;
+  }
+
+  /** Brackets that the sight has to go into: on the far side of the ring from the drift. */
+  private pushMark(
+    ring: FlightLeg['gates'][number],
+    s: FlightState,
+    pose: FlightPose,
+    camera: PerspectiveCamera,
+    time: number,
+  ): void {
+    const { marks, a, rise, other } = this;
+    const { speed, px, glow, arrowPx, least, beats } = TUNING.pushMark;
+    const [x, y, z] = momentum.pushTo(ring, s, speed);
+    if (Math.hypot(x, y, z) < least) return;
+    crossing(ring, pose.position, rise.set(x, y, -z), TUNING.drift.seconds, a);
+    const at = onScreen(a, camera, TUNING.edge, other);
+    const beat = 0.75 + 0.25 * Math.sin(time * beats);
+    if (at.held) {
+      const turn = Math.atan2(-at.x, at.y);
+      marks.screenGlyph(Glyph.Arrow, at.x, at.y, arrowPx, NOSE, 2.2, beat, 0, turn);
+      return;
+    }
+    marks.screenGlyph(Glyph.Glow, at.x, at.y, px * glow, NOSE, 1, 0.4 * beat);
+    marks.screenGlyph(Glyph.Reticle, at.x, at.y, px, NOSE, 2.4, 1, 0);
   }
 
   /** Where the nose points, at the distance of the drift's marker, with a tick on the roof's side for the roll. */

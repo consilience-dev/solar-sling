@@ -39,6 +39,7 @@ import {
   GLIDE_AT,
   HAIRPIN_AT,
   LADDER,
+  LESSONS_AT,
   LIGHTHOUSE_AT,
   nextCourse,
   ROW,
@@ -47,6 +48,7 @@ import { crossingAhead, crossingSeconds } from './crossing';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 import { Hud, type Readout } from './hud';
+import { flyLesson, LessonDesk } from './lessons';
 import { GATE, RingLock } from './lock';
 import { resultData, type Split } from './race-result';
 import { openRealView } from './real-view';
@@ -112,6 +114,7 @@ const TUNING = {
     '#glide': GLIDE_AT,
     '#flank': FLANK_AT,
     '#hairpin': HAIRPIN_AT,
+    '#lessons': LESSONS_AT,
   } as Readonly<Record<string, number>>,
 };
 
@@ -248,6 +251,13 @@ class Page {
   private readonly ahead = new Ahead();
   private hasBegun = false;
   private readonly drills = new Drills();
+  private readonly lessons = new LessonDesk({
+    again: () => this.restart(this.seed),
+    next: () => this.restart(nextCourse(this.seed)),
+    show: () => this.showMove(),
+    skip: () => this.stopWatching(),
+    open: (number) => this.restart(number),
+  });
   /** How the race stood at each ring. */
   private readonly splits: Split[] = [];
   private missed = 0;
@@ -293,6 +303,7 @@ class Page {
         system: () => this.restart(LIGHTHOUSE_AT),
         rings: () => this.restart(FIRST_RINGS),
         free: () => this.restart(FREE_FLIGHT),
+        learn: () => this.restart(this.lessons.first),
         change: (settings) => this.change(settings),
         listen: (listener) => this.controls.listen(listener),
         ghosts: () => this.race.rivals(),
@@ -304,6 +315,7 @@ class Page {
         watchRow: (move) => this.watchRow(move),
       },
       this.bothEngines,
+      this.lessons,
     );
     applySettings(this.settings, this.tuning);
     this.setControls();
@@ -346,6 +358,9 @@ class Page {
     const course = chooseCourse(this.seed, this.settings.rocks);
     const leg = buildCourse(course);
     this.tuning.gateW = ringWorth(leg);
+    this.lessons.start(this.seed);
+    this.hud.isQuiet = this.coach.isQuiet = this.lessons.current !== null;
+    this.view.setPushMark(this.lessons.hasPushMark);
     // Without rings there is nothing for the camera to look at but where the nose points.
     this.view.setCamera(isFreeFlight(leg) ? 'free' : this.settings.camera);
     this.loading = true;
@@ -356,7 +371,9 @@ class Page {
         this.loading = false;
       });
     const flight = momentum.createFlight(leg, TUNING.entryW, this.tuning);
-    this.race.start(course, flight);
+    // The pilot of a lesson shows its move before the flight, and nobody flies along.
+    if (this.lessons.current) this.race.leave();
+    else this.race.start(course, flight);
     // Free flight never ends, so there is no run to keep.
     this.recorder = isFreeFlight(leg)
       ? null
@@ -376,6 +393,7 @@ class Page {
     this.hud.hideCard();
     this.controls.release();
     this.flying = true;
+    if (this.lessons.wantsShow) this.showMove();
   }
 
   private restart(seed: number): void {
@@ -477,8 +495,11 @@ class Page {
           if (this.flight.seconds > 0) this.restart(this.seed);
           else this.begin();
         } else if (command === 'next') this.restart(nextCourse(this.seed));
-      } else if (command === 'go') continue;
-      else if (command === 'again') this.restart(this.seed);
+      } else if (command === 'show' || command === 'back') {
+        if (this.lessons.current) this.showMove();
+      } else if (command === 'go') {
+        if (this.lessons.isDone) this.restart(nextCourse(this.seed));
+      } else if (command === 'again') this.restart(this.seed);
       else if (command === 'next') this.restart(nextCourse(this.seed));
       else if (command === 'camera') {
         if (isFreeFlight(this.flight.leg)) continue;
@@ -512,9 +533,18 @@ class Page {
     if (run) this.openWatch(run, { name: `a pilot take the row by a ${move}`, canRace: false });
   }
 
+  /** Shows the move of a lesson before the player's first try, and whenever they ask. */
+  private showMove(): void {
+    const isFree = this.settings.camera === 'free';
+    const run = flyLesson(this.seed, TUNING.entryW, TUNING.model, isFree);
+    if (!run) return;
+    this.lessons.show();
+    this.openWatch(run, null);
+  }
+
   private openWatch(
     run: ghosts.GhostRun,
-    line: Pick<RivalLine, 'name' | 'canRace'>,
+    line: Pick<RivalLine, 'name' | 'canRace'> | null,
     race = (): void => {},
   ): void {
     const watch = GhostWatch.of(run, this.flight.leg);
@@ -522,13 +552,13 @@ class Page {
     this.sound.start(this.seed);
     this.watching = watch;
     this.jump();
-    this.hud.watch(watch, line, { race, close: () => this.stopWatching() });
+    if (line) this.hud.watch(watch, line, { race, close: () => this.stopWatching() });
   }
 
-  /** Back to the card that it was opened from, or to a new try at the row. */
+  /** Back to the card that it was opened from, or to a new try at the row or a lesson. */
   private stopWatching(): void {
-    if (this.seed === ROW) {
-      this.restart(ROW);
+    if (this.seed === ROW || this.lessons.current) {
+      this.restart(this.seed);
       return;
     }
     this.watching = null;
@@ -545,7 +575,8 @@ class Page {
   }
 
   private commandWatch(watch: GhostWatch, command: Command): void {
-    if (command === 'go') this.hud.watchBar.togglePause();
+    if (this.lessons.current) this.stopWatching();
+    else if (command === 'go') this.hud.watchBar.togglePause();
     else if (command === 'camera') watch.changeSeat();
     else if (command === 'again') watch.again();
     else if (command === 'back') watch.back();
@@ -556,7 +587,8 @@ class Page {
     const { watching } = this;
     if (!watching || !WATCH_KEYS.has(e.code)) return;
     e.preventDefault();
-    if (e.code === 'ArrowLeft') watching.back();
+    if (this.lessons.current) this.stopWatching();
+    else if (e.code === 'ArrowLeft') watching.back();
     else if (e.repeat) return;
     else if (e.code === 'Space') this.hud.watchBar.togglePause();
     else this.stopWatching();
@@ -564,7 +596,8 @@ class Page {
 
   /** A frame of the flight that is watched: it is drawn, sounded and read like the player's own. */
   private frameWatch(watch: GhostWatch, dt: number, now: number, draw: boolean): void {
-    watch.frame(dt);
+    // A map that is new to the page has to be there first.
+    watch.frame(this.loading ? 0 : dt);
     if (watch.hasJumped) this.jump();
     const { prev, flight, alpha, view } = watch;
     this.sound.frame(flight, watch.events, 0);
@@ -581,7 +614,8 @@ class Page {
       this.view.setLock(watch.lock.index);
       this.view.setDriftWarning(false);
       this.view.setApproach(null);
-      this.view.setLanding(null);
+      // It is the teacher of the glide, and so belongs to the showing.
+      this.view.setLanding(this.lessons.current ? momentum.landingAhead(flight) : null);
       this.view.setAhead(this.ahead.taken);
       const [x, y] = view ? [view.lookX, view.lookY] : this.controls.look();
       this.view.look(x, y);
@@ -593,6 +627,8 @@ class Page {
     this.hud.showDrills(null);
     this.hud.update(readout(flight, null), now);
     this.hud.watchBar.update(this.controls.device);
+    this.lessons.update(this.hud.handNames(), watch, dt);
+    if (this.lessons.current && watch.isOver && this.lessons.isDue(dt)) this.stopWatching();
   }
 
   /** One tick of the model with whatever is held right now. */
@@ -615,6 +651,7 @@ class Page {
     const input = ghosts.roundInput(this.pilot ? this.pilot(s) : toModel(this.hands), this.tuning);
     momentum.stepFlight(s, input, TUNING.step);
     this.recorder?.step(input, this.pilotView());
+    this.lessons.see(s);
     if (isFreeFlight(s.leg)) keepFresh(s);
     this.lock.follow(s);
     if (this.lock.misses.length > this.missed) this.hud.notice({ kind: 'missed' });
@@ -653,8 +690,10 @@ class Page {
     const hasRing = !isFreeFlight(leg) && !leg.gates[index]?.light;
     ahead.update(isFlying && !this.loading ? this.flight : null, hasRing ? ring : null, dt);
     this.view.setAhead(ahead.taken);
-    this.view.setApproach(this.settings.approach ? ahead.approach : null);
-    this.view.setDriftWarning(ahead.approach === 'fast');
+    // Where the mark says where to push, a gate in the same amber would say it twice, and in another place.
+    const isTold = this.settings.approach && !this.lessons.hasPushMark;
+    this.view.setApproach(isTold ? ahead.approach : null);
+    this.view.setDriftWarning(ahead.approach === 'fast' && !this.lessons.hasPushMark);
   }
 
   /** What the ship will do at a surface ahead, and how to glide on it the first times that there is one. */
@@ -779,11 +818,12 @@ class Page {
       this.frameWatch(watching, dt, now, draw);
       return;
     }
-    if (this.flying && !isChecking && !this.paused && !this.loading && s.outcome === null) {
+    const isOver = (): boolean => s.outcome !== null || this.lessons.isOver;
+    if (this.flying && !isChecking && !this.paused && !this.loading && !isOver()) {
       this.carry += Math.min(dt, TUNING.longestFrame);
       // The steps go on until they reach past this moment, so that the ship is drawn where it is now. Stopping
       // before it would draw the ship a step, 8 ms, behind the hands.
-      while (this.carry > 0 && s.outcome === null) {
+      while (this.carry > 0 && !isOver()) {
         this.tick();
         this.carry -= TUNING.step;
       }
@@ -806,7 +846,11 @@ class Page {
       }
     } else {
       this.controls.settle();
-      if (s.outcome !== null && !this.hud.cardUp) {
+      if (this.lessons.isOver) {
+        const { verdict } = this.lessons;
+        if (this.lessons.isDue(dt))
+          this.restart(verdict === 'passed' ? nextCourse(this.seed) : this.seed);
+      } else if (s.outcome !== null && !this.hud.cardUp) {
         this.endedFor += dt;
         if (this.seed === ROW) {
           if (this.endedFor >= TUNING.rowAgain) this.restart(ROW);
@@ -838,7 +882,9 @@ class Page {
       this.heard = 0;
     }
     const isSystem = ghosts.isSystem(s.leg);
-    this.hud.update(readout(s, isSystem ? crossingAhead(s) : null), now);
+    // What a crossing is comes with the race. A lesson has enough to say.
+    const hasCrossing = isSystem && !this.lessons.current;
+    this.hud.update(readout(s, hasCrossing ? crossingAhead(s) : null), now);
     if (isSystem) this.tellMarks(s, now);
     this.hud.refreshGhosts();
     this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
@@ -847,6 +893,7 @@ class Page {
       this.seed === ROW ? { taken: s.wisps, of: s.leg.wisps.length } : null,
       this.drilled > TUNING.readDrills && !this.paused,
     );
+    this.lessons.update(this.hud.handNames(), null, dt, !this.hud.cardUp);
     this.hud.showKeys(this.controls.seen(), this.controls.stick());
   }
 
@@ -962,6 +1009,11 @@ class Page {
     this.hud.showResult(this.lastResult);
   }
 
+  /** Hands the ship to the one who can fly this flight of a lesson. */
+  flyLesson(): void {
+    this.fly(this.lessons.pilot());
+  }
+
   /** Hands the ship to a test pilot, or back to the keys. */
   fly(pilot: momentum.Pilot | null): void {
     this.pilot = pilot;
@@ -1038,6 +1090,7 @@ if (window.location.hash === '#manual') {
         };
         page.fly(name ? pilots[name]() : null);
       },
+      lesson: () => page.flyLesson(),
       report: () => page.report(),
       runCode: () => page.runCode(),
     },
