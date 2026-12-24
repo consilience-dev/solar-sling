@@ -6,7 +6,7 @@ import { type CrewRun, flyCrew } from './rivals';
 import { FIRST_RUN, RACE, RunSession, runTuning } from './session';
 
 await fetchAllMaps();
-const crew = flyCrew(RACE, runTuning());
+const crew = flyCrew(RACE);
 const nameOf = (best: number | null) => rivalFor(crew, best)?.name;
 const [legend, ace, pilot, cadet] = crew.map(({ results }) => totalOf(results)) as [
   ...[number, number, number, number],
@@ -42,7 +42,7 @@ describe('the one to beat', () => {
 
 describe('the ships of the crew', () => {
   it('take the time through a system that they take outside of a race', () => {
-    const alone = flyCrew(FIRST_RUN, runTuning());
+    const alone = flyCrew(FIRST_RUN);
     for (const [i, { flights, results }] of crew.entries()) {
       expect([...flights.keys()]).toEqual([0, 2]);
       expect(
