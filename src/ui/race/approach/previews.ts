@@ -28,7 +28,13 @@ const PLAN: ApproachPlan = {
       },
     ],
     discs: [{ x: 0, y: 0, long: 2.15, short: 0.16, turned: 20 }],
+    flows: [
+      { x: 0.15, y: -0.4, turn: 200, isFar: false },
+      { x: -0.15, y: 0.75, turn: 20, isFar: true },
+      { x: 1.4, y: 0.52, turn: 21, isFar: false },
+    ],
   },
+  own: { right: -0.8, up: -0.3 },
   others: [{ name: 'Last time', color: '#9fe8ff' }],
   keys: ['W', 'A', 'S', 'D'],
 };

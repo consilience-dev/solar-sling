@@ -24,6 +24,8 @@ export interface SystemChart {
   roads: readonly { line: readonly Spot[]; radius: number }[];
   /** Flat rings of gas, as wide ovals. `turned` is how far the long side is turned from level, degrees, right side up. */
   discs: readonly (Spot & { long: number; short: number; turned: number })[];
+  /** Which way the gas goes. `turn` is up from the right, degrees. What is beyond the star is drawn behind it. */
+  flows: readonly (Spot & { turn: number; isFar: boolean })[];
 }
 
 export interface ChartMark {
@@ -44,6 +46,8 @@ export interface ApproachNow {
 export interface ApproachPlan {
   chart: SystemChart;
   others: readonly { name: string; color: string }[];
+  /** The computer's own mark, which stays to be seen when the pilot's has moved away from it. */
+  own: Readonly<ChartMark>;
   /** What moves the mark, as printed on the keys or the controller. */
   keys: readonly string[];
 }

@@ -58,15 +58,22 @@ function tipOf({ plan, results, drive }: starRun.StarRun): string {
   return tip;
 }
 
-/** The timeline of a run that is over, against the results of an earlier one of the same plan. */
-export function timelineOf(run: starRun.StarRun, before: Results | null): RunTimeline {
+/** Another run of the same plan, to compare with: an earlier one of the pilot's, or somebody else's. */
+export interface OtherRun {
+  name: string;
+  isOwn: boolean;
+  results: Results;
+}
+
+/** The timeline of a run that is over, against another one. */
+export function timelineOf(run: starRun.StarRun, other: OtherRun | null): RunTimeline {
   if (!starRun.isOver(run)) throw new Error('The run is not over');
   return {
-    parts: run.results.map((_, i) => partOf(run, before, i)),
-    against: before && {
-      name: 'Last time',
-      isOwn: true,
-      stretches: before.flatMap((result, i) => stretchesOf(run, result, i)),
+    parts: run.results.map((_, i) => partOf(run, other?.results ?? null, i)),
+    against: other && {
+      name: other.name,
+      isOwn: other.isOwn,
+      stretches: other.results.flatMap((result, i) => stretchesOf(run, result, i)),
     },
     tip: tipOf(run),
     uncounted: run.isPractice ? 'Practice: you flew a part again, so this run is not kept.' : '',

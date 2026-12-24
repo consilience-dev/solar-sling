@@ -37,7 +37,9 @@ describe('the timeline of a run', () => {
   });
 
   it('compares each part with the run before, on each clock', () => {
-    const { parts, against } = timelineOf(patient, hasty.results);
+    const { parts, against } = timelineOf(patient, {
+      ...{ name: 'Last time', isOwn: true, results: hasty.results },
+    });
     const [system, over] = parts;
     expect(system!.difference!.ship).toBeCloseTo(3.4, 9);
     expect(system!.difference!.finish).toBeCloseTo(3.4, 9);

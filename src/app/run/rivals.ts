@@ -40,6 +40,22 @@ export function flyCrew(
   });
 }
 
+/** The whole run of somebody who flew only its first system: the crossing after it goes by the charge they left with. */
+export function resultsOf(
+  { drive }: starRun.StarRun,
+  lightYears: number,
+  { seconds, charge }: GateTime,
+): starRun.SectionResult[] {
+  const { aboard, behindLight, topLevel } = crossing.planCrossing(lightYears, charge, drive);
+  return [
+    { type: 'system', seconds, galaxy: { years: 0, seconds }, charge },
+    {
+      ...{ type: 'crossing', seconds: aboard, charge, topLevel },
+      galaxy: { years: lightYears, seconds: behindLight },
+    },
+  ];
+}
+
 /** Everybody on the two boards of a crossing: the pilot, the crew, and the pilot's own last run. */
 export function racersOf(
   run: starRun.StarRun,

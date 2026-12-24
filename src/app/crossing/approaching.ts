@@ -67,7 +67,12 @@ export class Approaching {
     const isWanted = now.turned > 0 && now.part !== 'arrived';
     if (isWanted && !this.isUp) {
       const others = this.others.map(({ name }) => ({ name, color: OTHER }));
-      this.display.start({ chart: this.chart, others, keys: movers(this.controls, keys) });
+      this.display.start({
+        chart: this.chart,
+        others,
+        own: shell.own,
+        keys: movers(this.controls, keys),
+      });
     } else if (!isWanted && this.isUp) this.display.show(false);
     this.isUp = isWanted;
     if (!isWanted) return;

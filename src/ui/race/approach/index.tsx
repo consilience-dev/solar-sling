@@ -10,14 +10,16 @@ export type * from './model';
 
 const TUNING = {
   /** Units of the drawing in one shell radius, and its width in them. The star is in the middle. */
-  unit: 84,
+  unit: 98,
   width: 340,
   /** A gate beyond the edge is shown by an arrow so far inside it. */
   inside: 26,
   /** The drawing is so much wider than high. */
-  aspect: 1.25,
+  aspect: 1.2,
   mark: { ring: 9, dot: 2.5, tick: 6 },
   other: 5,
+  /** The computer's own mark shows once the pilot's is so far from it, shell radii. */
+  moved: 0.04,
 };
 
 interface Shows {
@@ -26,6 +28,7 @@ interface Shows {
   mark: Signal<string>;
   isLocked: Signal<boolean>;
   others: Signal<readonly string[]>;
+  hasMoved: Signal<boolean>;
 }
 
 export interface ApproachDisplay {
@@ -67,6 +70,22 @@ const Gate = ({ gate }: { gate: Round }) => {
   );
 };
 
+const Flows = ({ flows }: Pick<SystemChart, 'flows'>) => (
+  <>
+    {flows.map(({ turn, isFar, ...spot }, i) => {
+      const { cx, cy } = at(spot);
+      return (
+        <path
+          key={i}
+          class={`chart-flow ${isFar ? 'is-far' : ''}`}
+          d="M-9 -6L-2 0L-9 6M1 -6L8 0L1 6"
+          transform={`translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${(-turn).toFixed(1)})`}
+        />
+      );
+    })}
+  </>
+);
+
 const Bodies = ({ chart }: { chart: SystemChart }) => (
   <>
     {chart.discs.map((disc, i) => (
@@ -86,11 +105,13 @@ const Bodies = ({ chart }: { chart: SystemChart }) => (
         stroke-width={2 * radius * unit}
       />
     ))}
+    <Flows flows={chart.flows.filter((f) => f.isFar)} />
     {chart.light > 0 && <circle class="chart-light" {...at(chart.star)} r={chart.light * unit} />}
     {chart.rocks.map((rock, i) => (
       <circle key={i} class="chart-rock" {...at(rock)} r={rock.radius * unit} />
     ))}
     <circle class="chart-star" {...at(chart.star)} r={chart.star.radius * unit} />
+    <Flows flows={chart.flows.filter((f) => !f.isFar)} />
     {chart.gate && <Gate gate={chart.gate} />}
   </>
 );
@@ -111,6 +132,12 @@ const Chart = ({ shows, plan }: { shows: Shows; plan: ApproachPlan }) => {
       <svg viewBox={BOX} aria-hidden="true">
         <Bodies chart={plan.chart} />
         <circle class="chart-shell" r={unit} />
+        {shows.hasMoved.value && (
+          <g class="chart-own" transform={placed(plan.own)}>
+            <circle r={ring} />
+            <text y={ring + 13}>computer</text>
+          </g>
+        )}
         {plan.others.map(({ name, color }, i) => {
           const place = shows.others.value[i];
           if (!place) return null;
@@ -161,6 +188,7 @@ export function createApproachDisplay(mount: HTMLElement): ApproachDisplay {
     mark: signal(''),
     isLocked: signal(false),
     others: signal([]),
+    hasMoved: signal(false),
   };
   const root = document.createElement('div');
   root.className = 'ui-root race approach';
@@ -177,6 +205,8 @@ export function createApproachDisplay(mount: HTMLElement): ApproachDisplay {
     update({ mark, isLocked, others }) {
       shows.mark.value = placed(mark);
       shows.isLocked.value = isLocked;
+      const own = shows.plan.value?.own ?? mark;
+      shows.hasMoved.value = Math.hypot(mark.right - own.right, mark.up - own.up) > TUNING.moved;
       const places = others.map(placed);
       if (places.join() !== shows.others.value.join()) shows.others.value = places;
     },

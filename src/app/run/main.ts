@@ -22,9 +22,9 @@ import { keyboardRows, padRows } from '../proto/hud';
 import { Sound } from '../proto/sound';
 import { applySettings, cameraValues, loadSettings } from '../proto/tune';
 import { Hints } from './hints';
-import { flyCrew, racersOf } from './rivals';
+import { flyCrew, racersOf, resultsOf } from './rivals';
 import { FIRST_RUN, fetchSystems, RAPIDITY, RunSession, runLine, runTuning } from './session';
-import { timelineOf } from './timeline';
+import { type OtherRun, timelineOf } from './timeline';
 
 /** The first run as one flight: a system, its gate, a crossing and the arrival, with no cut and no loading between. */
 
@@ -304,6 +304,17 @@ async function start(): Promise<void> {
     if (draws) game.render(frame);
   }
 
+  /** The pilot's own last run, and before there is one the run of the best of the crew. */
+  function toCompare(run: starRun.StarRun): OtherRun | null {
+    const { before } = session;
+    if (before) return { name: 'Last time', isOwn: true, results: before };
+    const [best] = crew;
+    const { lightYears } = run.crossing!;
+    return best
+      ? { name: best.name, isOwn: false, results: resultsOf(run, lightYears, best) }
+      : null;
+  }
+
   function drawCrossing(dt: number, took: number): void {
     const { run, flight } = session;
     const { showing } = session;
@@ -324,7 +335,7 @@ async function start(): Promise<void> {
       line.textContent = `${runLine(run)} · ${joins}`;
       copy.textContent = 'Copy';
       cross.show(false);
-      timeline.show(timelineOf(run, session.before));
+      timeline.show(timelineOf(run, toCompare(run)));
       show('result');
     }
   }

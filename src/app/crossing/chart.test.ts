@@ -17,5 +17,16 @@ it('draws the Lighthouse as the incoming pilot sees it', async () => {
   expect(chart.rocks.every(({ x, y }) => Math.hypot(x, y) > 0.1)).toBe(true);
   const [disc] = chart.discs;
   expect(disc!.turned).toBeCloseTo(20, 0);
-  expect(disc!.short).toBeLessThan(0.1 * disc!.long);
+  // It is tipped open, so that its turning can be seen: low and to the left in front, high and to the right behind.
+  expect(disc!.short / disc!.long).toBeCloseTo(0.36, 2);
+  const across = (isFar: boolean) =>
+    chart.flows
+      .filter((f) => f.isFar === isFar && Math.hypot(f.x, f.y) < 0.7)
+      .map(({ turn }) => Math.sign(Math.cos((turn * Math.PI) / 180)));
+  expect(across(false).length).toBeGreaterThan(0);
+  expect(new Set(across(false))).toEqual(new Set([-1]));
+  expect(new Set(across(true))).toEqual(new Set([1]));
+  // The plume goes to the gate.
+  const toGate = Math.atan2(chart.gate!.y, chart.gate!.x) * (180 / Math.PI);
+  expect(chart.flows.some((f) => f.x > 1.3 && Math.abs(f.turn - toGate) < 10)).toBe(true);
 });

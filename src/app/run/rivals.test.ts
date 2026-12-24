@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { fetchedMap } from '@/pieces';
 import { fetchAllMaps } from '@/pieces/test-kit';
-import { crossing, momentum, type starRun } from '@/sim';
-import { flyCrew, racersOf } from './rivals';
+import { crossing, momentum, starRun } from '@/sim';
+import { flyCrew, racersOf, resultsOf } from './rivals';
 import { FIRST_RUN, RAPIDITY, RunSession, runTuning } from './session';
 
 await fetchAllMaps();
@@ -23,4 +23,12 @@ it('gives the crew the times that a player with their hands would get', () => {
   ]);
   expect(racers[0]!.isYou).toBe(true);
   expect(racers[0]!.arrival).toBe(mine!.seconds + crossing.secondsAboard(4.2, mine!.charge));
+
+  // The Legend's whole run is the one that the same hands would have flown to the end.
+  while (!starRun.isOver(session.run)) session.advance(1 / 60, pilot);
+  const whole = resultsOf(session.run, 4.2, crew[0]!);
+  for (const [i, result] of session.run.results.entries()) {
+    const { mark: _, markAt: __, ...flown } = result;
+    expect(whole[i]).toEqual(flown);
+  }
 });
