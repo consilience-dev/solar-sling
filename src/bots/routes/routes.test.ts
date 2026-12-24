@@ -286,6 +286,8 @@ describe('a system with two stars', () => {
   it('has roads that turn round one star and then round the other, in either order', () => {
     const orders = [...grid(two)].filter((p) => p.second).map((p) => [p.star, p.second!.star]);
     expect(new Set(orders.map(String))).toEqual(new Set(['0,1', '1,0']));
+    // None of them goes round again for more light, which would hide the quick ones from a search.
+    expect([...grid(two)].every((p) => !p.second || p.charge === 0)).toBe(true);
     const twice = tryPlan(two, TWICE);
     expect(twice.flights[0]).toMatchObject({ arrived: true, hits: 0 });
     expect(twice.shape).toMatchObject({ star: 'the large star', other: 'before', isGap: false });
