@@ -31,6 +31,8 @@ const TUNING = {
   /** Watching, the camera looks back at the planet that the ship leaves, between these heights, m. */
   back: [1500, 60_000_000],
   drag: 0.5,
+  /** Below this height, m, the computer lands right here. */
+  here: 200_000,
   /** Frames that the first ground may take before the flight begins without the last of it. */
   ready: 1500,
   /** Frames this long are counted as waits, ms. */
@@ -150,7 +152,7 @@ const card = make(
   make(
     'p',
     {},
-    'One flight without a break. The planets, the distances and the pull of the ground are the real ones. The higher you are, the faster the ship can go.',
+    'One flight without a break. The distances and the heights of Mars are real; the ground of Proxima b is a guess. The higher you are, the faster you can go.',
   ),
   make(
     'div',
@@ -178,7 +180,7 @@ const card = make(
   make(
     'p',
     { className: 'small' },
-    'To land by hand, come down slowly with the belly to the ground and let go. The field under the ship catches it. A controller works too: right trigger engine, left trigger back, X brake, Y main drive.',
+    'To take off by hand, hold Space and pull the nose up with S. To land by hand, come down slowly with the belly to the ground and let go. The field under the ship catches it. A controller works too.',
   ),
 );
 page.append(instruments, mark, note, proof, tools, card);
@@ -205,7 +207,8 @@ function begin(): void {
   view.jump();
 }
 function order(kind: 'drive' | 'land', body: string): void {
-  state.order = { kind, body };
+  // Low over the ground a hand that asks to land means the ground below, not a landing place far away.
+  state.order = { kind, body, isHere: kind === 'land' && state.height < TUNING.here };
   view.punch(kind === 'drive' ? 6 : 0);
 }
 function choose(by: number): void {

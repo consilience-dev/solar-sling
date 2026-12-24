@@ -9,6 +9,8 @@ export interface Order {
   /** The body it is about, and where on it, degrees east and north. */
   body: string;
   place?: readonly [longitude: number, latitude: number];
+  /** Set down right below, instead of at the body's own landing place. */
+  isHere?: boolean;
 }
 
 const TUNING = {
@@ -130,11 +132,8 @@ function landAt(s: Voyage, order: Order, dt: number): boolean {
   const { land } = TUNING;
   if (s.near.id !== body.id) return driveTo(s, order, dt) && false;
   const up = unitOf([s.at[0] - body.at[0], s.at[1] - body.at[1], s.at[2] - body.at[2]]);
-  const goal = order.place
-    ? directionAt(...order.place)
-    : body.site
-      ? directionAt(...body.site)
-      : up;
+  const place = order.isHere ? undefined : (order.place ?? body.site);
+  const goal = place ? directionAt(...place) : up;
   const flat = Math.sqrt(Math.max(0, 2 - 2 * dot(up, goal))) * body.radius;
   const level = levelAt(up, goal);
   const top = topSpeedAt(Math.max(0, s.height));

@@ -3,11 +3,15 @@ import { type Planetary, sunOf } from '@/render/voyage';
 import { GROUND_MAPS } from '@/render/voyage/looks';
 import { ground, voyage } from '@/sim';
 
-/** A file of the page, unpacked by the browser itself. */
+/**
+ * A file of the page, unpacked by the browser itself. It holds its bytes as base64 text, because the host of the page
+ * refuses to hand out binary files of a kind that it does not know.
+ */
 async function inflate(url: string): Promise<Uint8Array> {
   const answer = await fetch(url);
-  if (!answer.ok || !answer.body) throw new Error(`${url}: ${answer.status}`);
-  const stream = answer.body.pipeThrough(new DecompressionStream('deflate'));
+  if (!answer.ok) throw new Error(`${url}: ${answer.status}`);
+  const packed = Uint8Array.from(atob((await answer.text()).trim()), (c) => c.charCodeAt(0));
+  const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 

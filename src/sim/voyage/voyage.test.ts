@@ -144,6 +144,20 @@ describe('one flight', () => {
     expect(s.seconds).toBeLessThan(160);
   });
 
+  it('lands right below when it is told so, far from the landing place, without going up again', () => {
+    const s = createVoyage('mars', grounds, 3000, [90, 40]);
+    fly(s, 3, hands({ thrust: true }));
+    s.order = { kind: 'land', body: 'mars', isHere: true };
+    const from = s.height;
+    const down = until(
+      s,
+      () => s.landed,
+      30,
+      (now) => expect(now.height).toBeLessThan(from * 1.3 + 50),
+    );
+    expect(down.map((e) => e.type)).not.toContain('hit');
+  });
+
   it('gives the same flight every time', () => {
     const run = () => {
       const s = createVoyage('mars', grounds);

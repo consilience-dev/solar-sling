@@ -144,13 +144,15 @@ body {
   left: 24px;
   box-sizing: border-box;
   width: min(400px, 92vw);
-  max-height: 90vh;
-  padding: 18px 24px;
+  max-height: 94vh;
+  padding: 14px 24px;
   overflow: auto;
+  scrollbar-color: rgb(255 255 255 / 30%) transparent;
+  scrollbar-width: thin;
   border-radius: 12px;
   background: rgb(16 11 52 / 88%);
-  font-size: 15px;
-  line-height: 1.4;
+  font-size: 14px;
+  line-height: 1.35;
   transform: translateY(-50%);
 }
 .card h1 {
@@ -161,7 +163,7 @@ body {
 .card .go {
   display: grid;
   gap: 8px;
-  margin: 14px 0;
+  margin: 10px 0;
 }
 .go button {
   min-height: 44px;
@@ -172,7 +174,7 @@ body {
 .card dl {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 3px 14px;
+  gap: 1px 14px;
   margin: 0;
 }
 .card dt {

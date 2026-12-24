@@ -39,11 +39,11 @@ export const WORLD_GROUNDS: Readonly<Record<string, WorldGround>> = {
     // at 4.6 km, and the Valles Marineris canyons as fine as they were measured, 463 m.
     files: [
       {
-        ...{ file: 'mars.bin', west: -180 + 180 / 4608, north: 90 - 90 / 2304 },
+        ...{ file: 'mars.txt', west: -180 + 180 / 4608, north: 90 - 90 / 2304 },
         ...{ step: 360 / 4608, columns: 4608, rows: 2304, unit: 4 },
       },
       {
-        ...{ file: 'valles.bin', west: -105 + 0.5 / 128, north: 1 - 0.5 / 128 },
+        ...{ file: 'valles.txt', west: -105 + 0.5 / 128, north: 1 - 0.5 / 128 },
         ...{ step: 1 / 128, columns: 6400, rows: 2112, unit: 2 },
       },
     ],

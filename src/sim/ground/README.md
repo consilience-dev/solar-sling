@@ -7,5 +7,9 @@ picture both ask it, so what is seen is what is hit.
 - `grid.ts`: measured heights (a map of the whole planet, and finer ones of parts of it).
 - `ground.ts`: puts them together for one planet. `cell` is how far apart the caller's points are, m: detail that they
   could not show is left out, which keeps far ground calm and cheap.
+- `worlds.ts`: which ground each planet has: its measured maps, its made-up detail, and its colours.
+- `paint.ts`: the colour of the ground from its slope, height, layers and ice.
+- `tile.ts`: one square piece of ground ready to draw, with its shape, colours and baked shadow. It runs in a worker.
+- `unpack.ts`: reads the packed height maps.
 
 **May import:** `core`.
