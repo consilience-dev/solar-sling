@@ -6,6 +6,7 @@ dist-light/
 dist-pass/
 dist-crossing/
 dist-voyage/
+dist-webgpu/
 dist-run/
 dist-bodies/
 out/
