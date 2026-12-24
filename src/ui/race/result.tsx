@@ -90,7 +90,8 @@ function Card({
   const { outcome, medal, rivals, system } = result;
   const isFull = outcome === 'arrived' && result.rings.taken >= result.rings.of;
   const best = bestText(result);
-  const facts = lightRange(result.start, result.end);
+  // Rings bring the ship nearer to the speed of light. In a system there are none, and the charge says what it won.
+  const facts = system ? [] : lightRange(result.start, result.end);
   // Where a ship cannot be wrecked the title has the hits.
   if (!result.isSafe) facts.push(hitsText(result.hits));
   if (result.returns) facts.push(returnsText(result.returns));

@@ -11,8 +11,8 @@ const TUNING = {
   map: 'lighthouse',
   name: 'The next star',
   shell: {
-    // Seen from the start of the flight there, as in its map.
-    middle: [720, 260, 2100],
+    // The map's own `arrival`, written out so that it is known before the map is fetched. A test holds the two together.
+    middle: [357, 130, 1440],
     // 1,200 cu before the star's surface.
     before: 1440,
     // At 160 cu/s the star pulls in nearly every ship that comes nearer than 450 cu and that nobody flies.
@@ -20,7 +20,7 @@ const TUNING = {
     course: [0, 0, 1],
     up: [0, 1, 0],
     // On the side of the road of gas and 380 cu out, where the gas carries the ship round the star.
-    own: { right: -0.55, up: -0.2 },
+    own: { right: -357 / 650, up: -0.2 },
   } satisfies crossing.ArrivalShell,
 };
 

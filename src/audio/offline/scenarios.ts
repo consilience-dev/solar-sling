@@ -228,6 +228,22 @@ const layers: Scenario[] = [
     },
   },
   {
+    // As a crossing of 4.2 light-years at charge 1 is shown: burn, two seconds of quiet, brake.
+    name: 'crossing',
+    kind: 'layer',
+    seconds: 13,
+    drive: (e, t) => {
+      e.setMode('cruise');
+      e.setVolumes({ master: 1, music: 0.55, sfx: 1 });
+      const { burn, coast } = { burn: 3.5, coast: 2 };
+      const past = t - 1;
+      if (past < 0 || past > 2 * burn + coast) e.setCrossing(null);
+      else if (past < burn) e.setCrossing({ part: 'burn', speed: past / burn });
+      else if (past < burn + coast) e.setCrossing({ part: 'coast', speed: 1 });
+      else e.setCrossing({ part: 'brake', speed: (2 * burn + coast - past) / burn });
+    },
+  },
+  {
     name: 'heat-danger',
     kind: 'layer',
     seconds: 12,

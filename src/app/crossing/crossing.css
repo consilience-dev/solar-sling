@@ -207,3 +207,8 @@ body {
     bottom: auto;
   }
 }
+
+/* The words on the two views stand clear of the next choice. */
+.card .views {
+  margin-bottom: 10px;
+}

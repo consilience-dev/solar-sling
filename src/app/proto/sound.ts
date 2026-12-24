@@ -1,4 +1,4 @@
-import { createAudio } from '@/audio';
+import { type CrossingSound, createAudio } from '@/audio';
 import type { GameEvent } from '@/contracts/events';
 import type { momentum } from '@/sim';
 
@@ -9,6 +9,8 @@ const TUNING = {
   orbAmount: 1,
   /** The rapidity a boost keeps, for the size of its sound. */
   boostW: 0.05,
+  /** The gate of a system opens with the sound of a perfect sling that gave so much. */
+  openW: 0.3,
   /** The hum is full at this speed of the ship, cu/s, and rises quickly at first: 160 cu/s gives two thirds. */
   hum: { full: 400, power: 0.45 },
   /** The field under the belly sounds like the tether of the slingshot at this many turns when fully pressed, rad/s. */
@@ -17,13 +19,15 @@ const TUNING = {
 
 /**
  * The prototype's events in the words of the game's sound, so that the page plays the sounds the game already
- * has. `streak` counts pickups in a row, which makes them climb the scale.
+ * has. `streak` counts pickups in a row, which makes them climb the scale. A star that is taken has opened the last gate,
+ * which is the largest thing that happens in a system.
  */
 export function toGameEvents(
   events: readonly momentum.FlightEvent[],
   hull: number,
   streak: number,
   out: GameEvent[] = [],
+  isStar: (gate: number) => boolean = () => false,
 ): GameEvent[] {
   for (const e of events) {
     const at = { x: e.x ?? 0, y: e.y ?? 0, z: e.z ?? 0 };
@@ -48,6 +52,11 @@ export function toGameEvents(
         ...at,
         combo: ++streak,
       });
+    } else if (e.type === 'gate' && isStar(id)) {
+      out.push({
+        ...{ type: 'tetherRelease', body: id, dw: TUNING.openW, w: TUNING.openW, bearing: 0 },
+        ...{ forced: false, quality: 'perfect' },
+      });
     } else if (e.type === 'gate')
       out.push({ type: 'ringPass', destination: 0, index: id, clean: true });
     else if (e.type === 'boost') out.push({ type: 'boost', dw: TUNING.boostW, oberth: 1 });
@@ -67,6 +76,12 @@ export function toGameEvents(
   }
   return out;
 }
+
+/** A ship that nothing moves past. */
+const STILL = {
+  ...{ beta: 0, w: 0, tetherOmega: 0, tetherHeat: 0, pace: 0, heat: 0, danger: 0, hunger: 0 },
+  ...{ dwPreview: 0, flow: 0 },
+};
 
 /** How strong the engine's hum is, 0 to 1. It follows the ship's own speed, which a pilot has to judge, and not the stream's. */
 export const humOf = (speed: number): number =>
@@ -113,14 +128,30 @@ export class Sound {
     this.buoys = passed;
   }
 
+  /**
+   * On every frame of a crossing between two stars, and once with null when it is over. What the flight before it
+   * sounded like stops: nothing goes past a ship out there.
+   */
+  crossing(now: Readonly<CrossingSound> | null): void {
+    if (!this.started) return;
+    this.audio.setCrossing(now);
+    if (now) this.audio.setParams(STILL);
+  }
+
   frame(
-    s: Readonly<momentum.FlightState>,
+    s: Readonly<momentum.Flight>,
     events: readonly momentum.FlightEvent[],
     danger: number,
   ): void {
     if (!this.started) return;
     this.out.length = 0;
-    toGameEvents(events, s.hull, this.streak, this.out);
+    toGameEvents(
+      events,
+      s.hull,
+      this.streak,
+      this.out,
+      (gate) => s.leg.gates[gate]?.light !== undefined,
+    );
     for (const e of this.out) if (e.type === 'pickup') this.streak = e.combo ?? this.streak;
     if (this.out.length > 0) this.audio.handleEvents(this.out);
     this.audio.setParams({

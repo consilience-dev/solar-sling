@@ -1,5 +1,5 @@
 import { fetchLessons, type Lesson, lessonMap } from './lessons';
-import type { MapHas, MapOptions, MapPiece } from './types';
+import type { BodyName, MapHas, MapOptions, MapPiece } from './types';
 
 const TUNING = {
   /** The scale of a place. A ship crosses it in seconds. */
@@ -23,9 +23,13 @@ const lesson = (
   name: string,
   line: string,
   has: readonly MapHas[],
-  { flights = 1, bodies = [] }: { flights?: 1 | 2; bodies?: readonly string[] } = {},
+  {
+    flights = 1,
+    bodies = [],
+    version = 1,
+  }: { flights?: 1 | 2; bodies?: readonly BodyName[]; version?: number } = {},
 ): MapPiece => ({
-  ...{ id: lessonMap(id), version: 1, name, line, kmPerCu, has, bodies },
+  ...{ id: lessonMap(id), version, name, line, kmPerCu, has, bodies },
   seeds: flights === 1 ? [1] : [1, 2],
   options: {},
   async load() {
@@ -39,7 +43,7 @@ const lesson = (
 export const MAPS: readonly MapPiece[] = [
   {
     id: 'lighthouse',
-    version: 1,
+    version: 4,
     name: 'The Lighthouse',
     line: 'Gather the light of a white dwarf, then leave through the gate it opens.',
     kmPerCu,
@@ -50,6 +54,21 @@ export const MAPS: readonly MapPiece[] = [
     async load() {
       const { makeLighthouse, lighthouseLines } = await import('../gen/momentum/lighthouse');
       return { build: () => makeLighthouse(), lines: lighthouseLines };
+    },
+  },
+  {
+    id: 'pair',
+    version: 3,
+    name: 'The Pair',
+    line: 'Two white dwarfs, and gas that falls from one to the other. One corner or two.',
+    kmPerCu,
+    has: ['starlight', 'gate'],
+    bodies: ['white-dwarf-pair'],
+    seeds: [1],
+    options: {},
+    async load() {
+      const { makePair, pairLines } = await import('../gen/momentum/pair');
+      return { build: () => makePair(), lines: pairLines };
     },
   },
   {
@@ -227,13 +246,13 @@ export const MAPS: readonly MapPiece[] = [
   }),
   lesson('stall', 'The stall', 'A gate behind a corner, met much too fast.', []),
   lesson('glide', 'The glide', 'One flat hull to land on belly first.', ['surfaces']),
-  lesson('river', 'Out of the gas', 'A river of gas, and a gate outside it.', []),
+  lesson('river', 'Out of the gas', 'A river of gas, and a gate outside it.', [], { version: 2 }),
   lesson(
     'light',
     'Light',
     'One loop of a white dwarf, until its light opens the gate.',
     ['starlight', 'gate'],
-    { bodies: ['white-dwarf'] },
+    { bodies: ['white-dwarf'], version: 2 },
   ),
 ];
 

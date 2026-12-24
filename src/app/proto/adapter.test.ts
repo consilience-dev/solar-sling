@@ -6,10 +6,12 @@ import {
   gasRound,
   isHeldByGas,
   isPastEdge,
+  isTooFast,
   keepFresh,
   ringsOf,
   ringWorth,
   slingOffer,
+  swingsToward,
 } from './adapter';
 import {
   BELTS_AT,
@@ -28,6 +30,7 @@ import {
   LIGHTHOUSE_AT,
   nextCourse,
 } from './courses';
+import { defaultTuning } from './ghost-race';
 
 await fetchAllMaps();
 
@@ -59,6 +62,14 @@ describe('courses', () => {
       expect(sum).toBeGreaterThanOrEqual(0.45 - 1e-9);
       expect(sum).toBeLessThan(0.5);
     }
+  });
+
+  it('give the ship boosts, but none in a system, where the ghosts have none either', () => {
+    const chargesOf = (number: number) => {
+      const leg = courseFor(number, 1);
+      return momentum.createFlight(leg, 0.8, defaultTuning(leg, {})).boostCharges;
+    };
+    expect([1, LIGHTHOUSE_AT, 1].map(chargesOf)).toEqual([3, 0, 3]);
   });
 
   it('begin with the star, and then go on by number', () => {
@@ -95,6 +106,8 @@ describe('courses', () => {
 
   it('hold a ship whose nose is a little out of the stream, and not one along it or across it', () => {
     const s = momentum.createFlight(courseFor(LIGHTHOUSE_AT, 1), 0.8);
+    // The ship begins in clear space, and the road of gas a little ahead of it.
+    Object.assign(s, s.leg.mist![0]!.tube!.line[1]);
     momentum.stepFlight(s, momentum.idle(), 1 / 120);
     const { flow } = map.gasAt(s.leg.mist!, s)!;
     const speed = Math.hypot(...flow);
@@ -161,6 +174,31 @@ describe('the offer of the sling', () => {
     expect(at(340, 0)).toBe(null);
     expect(at(340, 100, { slingPull: 500 })).toBe('pays');
     expect(at(100, 100, { slingPull: 0 })).toBe(null);
+  });
+});
+
+describe('a ship that cannot make the turn', () => {
+  it('is told at the gate that it is too fast only when it is', () => {
+    const s = momentum.createFlight(courseFor(LIGHTHOUSE_AT, 1), 0.8);
+    const at = (speed: number, approach: string | null, isGate: boolean) =>
+      isTooFast(Object.assign(s, { vx: speed, vy: 0, vz: 0 }), approach, isGate);
+    expect([175, 290, 310].map((speed) => at(speed, 'fast', true))).toEqual([false, false, true]);
+    expect([at(175, 'fast', false), at(500, null, true)]).toEqual([true, false]);
+  });
+});
+
+describe('the line of the sling', () => {
+  it('is known to go toward a place or away from it before it is thrown', () => {
+    for (const way of [1, -1]) {
+      const s = momentum.createFlight(courseFor(FREE_FLIGHT, 1), 0.8);
+      // It flies straight on, and leans the nose to one side. The place is on the right.
+      Object.assign(s, { vx: s.gas[0], vy: s.gas[1], vz: s.gas[2] + 300 });
+      Object.assign(s, { nose: [way * Math.SQRT1_2, 0, Math.SQRT1_2] });
+      const place = { x: s.x + 500, y: s.y, z: s.z + 500 };
+      expect(swingsToward(s, noHands(), place)).toBe(way > 0);
+      momentum.stepFlight(s, { ...noHands(), sling: true }, 1 / 120);
+      expect(Math.sign(s.sling!.x - s.x)).toBe(way);
+    }
   });
 });
 

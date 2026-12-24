@@ -149,6 +149,7 @@ export function chartOf(
       if (gas.tube) return roadFlows(gas, gas.tube.line);
       return gas.disc ? discFlows(gas, gas.disc) : [];
     }),
-    sides: mist.flatMap((gas) => (gas.disc ? sidesOf(gas, gas.disc) : [])),
+    // A disc elsewhere, as behind a gate, says nothing about the way past the star.
+    sides: mist.flatMap((gas) => (gas.disc && isStar(gas.disc) ? sidesOf(gas, gas.disc) : [])),
   };
 }
