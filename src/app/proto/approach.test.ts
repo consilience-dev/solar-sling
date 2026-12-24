@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
-import { Ahead, approachTo, takenOn, wayAhead } from './approach';
+import { Ahead, approachTo, isOnWay, takenOn, wayAhead } from './approach';
 import { courseFor } from './courses';
 
 /** What the engine alone can do, and where a drift leads, is asked of a ship whose keel is folded. */
@@ -37,6 +37,12 @@ describe('too late for the engine', () => {
     expect(approachTo(ship(400, 100, 160), ring)).toBe('steer');
     expect(approachTo(ship(400, 100, 400), ring)).toBe('fast');
     expect(approachTo(ship(-100, 100, 400), ring)).toBeNull();
+  });
+
+  it('knows a ship that is on its way to the ring, however wide, from one that flies away or hangs still', () => {
+    expect(isOnWay(ship(400, 100, 400), ring)).toBe(true);
+    expect(isOnWay(ship(-100, 100, 400), ring)).toBe(false);
+    expect(isOnWay(ship(400, 0, 10), ring)).toBe(false);
   });
 
   it('knows that the keel turns the ship harder than its engine, also on an empty tank', () => {

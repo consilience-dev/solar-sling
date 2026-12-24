@@ -25,7 +25,7 @@ import {
   spentOf,
   toModel,
 } from './adapter';
-import { Ahead } from './approach';
+import { Ahead, isOnWay } from './approach';
 import { Coach, Drills } from './coach';
 import { type Command, commandsFor, SHAKES } from './commands';
 import {
@@ -636,11 +636,17 @@ class Page {
     this.pointing[this.settings.engine] += TUNING.step;
   }
 
+  /** The ring that comes next, or the gate behind them all. */
+  private lockedRing(): Readonly<momentum.FlightGate> {
+    const { leg } = this.flight;
+    return this.lock.index === GATE ? leg.destination : leg.gates[this.lock.index]!;
+  }
+
   /** Whether the engine alone can still bring the ship through the ring that is locked. */
   private watchApproach(isFlying: boolean, dt: number): void {
     const { leg } = this.flight;
     const { index } = this.lock;
-    const ring = index === GATE ? leg.destination : leg.gates[index]!;
+    const ring = this.lockedRing();
     const { ahead } = this;
     // A star to charge at is not flown through, so there is no way to miss it.
     const hasRing = !isFreeFlight(leg) && !leg.gates[index]?.light;
@@ -658,7 +664,8 @@ class Page {
     else if (landing.frames < TUNING.landingEvery) return;
     landing.frames = 0;
     const next = isFlying && !this.loading ? momentum.landingAhead(this.flight) : null;
-    this.view.setLanding(next);
+    // Once it glides there is nothing left to foretell.
+    this.view.setLanding(this.flight.gliding >= 0 ? null : next);
     if (next && !landing.isAhead && this.coach.explain('landing'))
       this.hud.toast(LANDING_TOAST, now, TUNING.edgeToast);
     landing.isAhead = next !== null;
@@ -681,7 +688,9 @@ class Page {
     // A prompt covers a line of words, so this one waits for its end.
     if (isFlying && LADDER.includes(this.seed)) {
       const speed = Math.hypot(s.vx, s.vy, s.vz);
-      if (this.coach.letGo(this.hands.thrust > 0, speed, dt, move === null))
+      // To a ship that flies away from its ring it is the wrong advice.
+      const canShow = move === null && isOnWay(s, this.lockedRing());
+      if (this.coach.letGo(this.hands.thrust > 0, speed, dt, canShow))
         this.hud.toast(LET_GO_TOAST, now, TUNING.edgeToast);
     }
     for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {

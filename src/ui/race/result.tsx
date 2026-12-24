@@ -90,6 +90,9 @@ function Card({
   const { outcome, medal, rivals, system } = result;
   const isFull = outcome === 'arrived' && result.rings.taken >= result.rings.of;
   const best = bestText(result);
+  const facts = lightRange(result.start, result.end);
+  // Where a ship cannot be wrecked the title has the hits.
+  if (!result.isSafe) facts.push(hitsText(result.hits));
   const par = parText(result);
   return (
     <div
@@ -140,7 +143,7 @@ function Card({
         )}
         {system && <Splits splits={system.splits} />}
         <p class="race-facts">
-          {[...lightRange(result.start, result.end), hitsText(result.hits)].map((fact) => (
+          {facts.map((fact) => (
             <span key={fact}>{fact}</span>
           ))}
         </p>
