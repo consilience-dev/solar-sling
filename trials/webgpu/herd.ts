@@ -18,7 +18,7 @@ import {
 import { derive, makeRng } from '@/core/prng';
 import { shared } from './common';
 import { cutter } from './cut';
-import { airOf, smooth } from './ground';
+import { airOf, shadeAt, smooth } from './ground';
 import { PLACE } from './place';
 import {
   type Any,
@@ -28,7 +28,6 @@ import {
   Fn,
   If,
   instanceIndex,
-  mix,
   screenCoordinate,
   storage,
   texture,
@@ -309,7 +308,7 @@ export class Herd {
       geometry.setIndirect(orders, kind * 20);
       const mesh = new Mesh(geometry, this.skin(kind, lists, stateA, stateB, ground, sunShadow));
       mesh.frustumCulled = false;
-      mesh.castShadow = kind < 2;
+      mesh.castShadow = kind < 3;
       this.object.add(mesh);
     });
   }
@@ -359,7 +358,7 @@ export class Herd {
         ...{ dot0: screenCoordinate.xy, far, own: reach[kind]!, fade },
         before: kind > 0 ? reach[kind - 1]! : 0,
       }).toVar();
-      const shade = kind < 2 ? mix(sunShadow.x, 1, smooth(150, 210, far)) : 1;
+      const shade = kind < 3 ? shadeAt(sunShadow, v.at) : 1;
       const color = herdSkin({
         ...{ rest: v.rest, n0: v.normal, eye0: v.at.negate(), sun: shared.sun, shade, far },
         ...{ sunLight: shared.sunHere, skyLight: shared.skyHere, t: shared.time },

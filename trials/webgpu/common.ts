@@ -14,6 +14,8 @@ export const shared = {
   eye: uniform(new Vector3()),
   /** The camera on the ground's pattern, which repeats: the frame of the place, m, without the whole repeats. */
   eyeOn: uniform(new Vector3()),
+  /** The middle of the ball in which things throw shadows, from the eye, and its radius, m. */
+  shade: uniform(new Vector4(0, 0, 0, 1)),
   /** Angle of a pixel. */
   pixel: uniform(0.001),
   time: uniform(0),

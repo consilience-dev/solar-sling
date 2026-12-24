@@ -16,7 +16,7 @@ import {
 import { derive, makeRng } from '@/core/prng';
 import { TILE } from '@/sim/ground';
 import { shared } from './common';
-import { airOf, f32Of, type GroundDraw, smooth } from './ground';
+import { airOf, f32Of, type GroundDraw, shadeAt } from './ground';
 import { PIECES, type Pieces, POINTS } from './pieces';
 import type { Vec } from './place';
 import {
@@ -313,7 +313,7 @@ export class Rocks {
     })();
     material.fragmentNode = Fn(() => {
       const far = v.at.length().toVar();
-      const shade = mix(sunShadow.x, 1, smooth(150, 210, far));
+      const shade = shadeAt(sunShadow, v.at);
       const color = stoneSkin({
         ...{
           map,

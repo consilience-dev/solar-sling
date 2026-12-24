@@ -17,7 +17,7 @@ import { GroundDraw, reliefTexture, stuffTexture } from './ground';
 import type { Helpers } from './helpers';
 import { Herd, patchTexture } from './herd';
 import { PIECES, Pieces, POINTS } from './pieces';
-import { groundAt, PLACE, SUN, toPlanet, type Vec } from './place';
+import { groundAt, onDots, PLACE, SUN, toPlanet, type Vec } from './place';
 import { Rocks } from './rocks';
 import { Ship } from './ship';
 import { Sky } from './sky';
@@ -28,7 +28,7 @@ const TUNING = {
   near: 0.4,
   far: 4e7,
   /** Half the width of the ground that near shadows cover, and the size of their picture. */
-  shadow: { half: 95, size: 2048, far: 700, bias: 0.0006 },
+  shadow: { half: 260, ahead: 170, size: 4096, far: 1700, bias: 0.00025 },
   /** Height of the air, km, what it takes, 1/km, and the light of its sky on level ground at this hour. */
   air: { high: 11.1, take: [0.00886, 0.00914, 0.0095], sky: [0.052, 0.043, 0.03] },
   /** Seconds ahead for which ground is asked for. */
@@ -165,7 +165,7 @@ export class World {
     camera.matrixWorldNeedsUpdate = true;
     camera.updateMatrixWorld(true);
 
-    const { eye, at, speed } = flight;
+    const { eye, at, speed, look } = flight;
     shared.time.value = this.time;
     shared.eye.value.set(...eye);
     shared.eyeOn.value.set(...(eye.map((v) => v % PIECES.period) as Vec));
@@ -178,11 +178,20 @@ export class World {
     this.setLight();
     this.ship.update(flight, shared.light.value);
 
-    // The near shadows lie round the ship. The box moves by whole dots, or their edges would crawl.
+    // The shadows lie round a place ahead of the ship, where most of the picture is.
     const { target, shadow } = this.sun;
-    const ship: Vec = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]];
-    target.position.set(...ship);
-    this.sun.position.set(...(ship.map((v, i) => v + SUN[i]! * TUNING.shadow.far * 0.5) as Vec));
+    const { half, ahead, size, far } = TUNING.shadow;
+    const flat = Math.hypot(look.back[0], look.back[2]);
+    const way = flat > 0.2 ? ahead / flat : 0;
+    const middle = onDots(
+      [at[0] - look.back[0] * way, at[1], at[2] - look.back[2] * way],
+      SUN,
+      (2 * half) / size,
+    );
+    const place = middle.map((v, i) => v - eye[i]!) as Vec;
+    shared.shade.value.set(...place, half);
+    target.position.set(...place);
+    this.sun.position.set(...(place.map((v, i) => v + SUN[i]! * far * 0.5) as Vec));
     target.updateMatrixWorld();
     this.sun.updateMatrixWorld();
     shadow.needsUpdate = !this.off.has('shadows');

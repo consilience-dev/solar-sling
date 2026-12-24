@@ -46,8 +46,8 @@ const TUNING = {
   sharp: 8,
   /** Squares across a strip. */
   strip: 6,
-  /** Shadows of near things end so far from the eye, m. */
-  shade: [150, 210] as const,
+  /** Shadows of near things fade out over this part of the way from the middle of their ball to its skin. */
+  shade: [0.72, 0.97] as const,
 };
 
 const at = groundText.indexOf('// `tone` is the colour of the piece');
@@ -125,6 +125,13 @@ export function inStrips(list: Uint16Array): Uint16Array<ArrayBuffer> {
   });
   return out;
 }
+
+/** The shadow at a place from the eye. It fades in from nothing, so that none is seen to begin. */
+export const shadeAt = (sunShadow: Any, here: Any): Any => {
+  const [from, to] = TUNING.shade;
+  const out = here.sub(shared.shade.xyz).length().div(shared.shade.w);
+  return mix(sunShadow.x, 1, smooth(from, to, out));
+};
 
 /** A picture for slopes, empty until they are worked out: 4608 x 2304 for the planet, 6400 x 2112 for the canyons. */
 export function reliefTexture(columns: number, rows: number, isRound: boolean): DataTexture {
@@ -239,8 +246,7 @@ export class GroundDraw {
       const far = here.length().toVar();
       const from1 = shared.airEye.add(here.mul(0.001)).toVar();
       const up = from1.normalize().toVar();
-      const [from, to] = TUNING.shade;
-      const shade = mix(sunShadow.x, 1, smooth(from, to, far)).toVar();
+      const shade = shadeAt(sunShadow, here).toVar();
       const color = lightOf({
         ...{
           map,

@@ -45,6 +45,25 @@ export const SUN_PLANET: Readonly<Vec> = [0, 1, 2].map(
   (i) => SUN[0] * EAST[i]! + SUN[1] * UP[i]! + SUN[2] * SOUTH[i]!,
 ) as Vec;
 
+/**
+ * A place moved a little, so that it lies on whole dots of a picture that is taken along `from`, with y up. Without it
+ * the edges of shadows would crawl while the picture moves along.
+ */
+export function onDots(place: Readonly<Vec>, from: Readonly<Vec>, dotWide: number): Vec {
+  const flat = Math.hypot(from[0], from[2]);
+  const right: Vec = [from[2] / flat, 0, -from[0] / flat];
+  const up: Vec = [
+    from[1] * right[2] - from[2] * right[1],
+    from[2] * right[0] - from[0] * right[2],
+    from[0] * right[1] - from[1] * right[0],
+  ];
+  const off = [right, up].map((axis) => {
+    const along = dot(place, axis);
+    return Math.round(along / dotWide) * dotWide - along;
+  });
+  return [0, 1, 2].map((i) => place[i]! + off[0]! * right[i]! + off[1]! * up[i]!) as Vec;
+}
+
 /** The y of the ground at a place, in the frame of the place, and its height over the planet's radius. */
 export function groundAt(
   ground: Ground,
