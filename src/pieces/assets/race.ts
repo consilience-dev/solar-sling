@@ -12,7 +12,16 @@ const FIXED_LIGHT: Answers['lit'] = {
 const SHOVED: Answers['touched'] = {
   rule: 'yes: The ship is shoved off.',
   look: 'no: The ship sparks. The thing itself shows nothing.',
-  sound: 'part: The hit sounds the same on everything.',
+  sound: 'yes: By what was hit, and louder for a harder hit.',
+};
+const SCARRED: Answers['touched'] = {
+  ...SHOVED,
+  look: 'yes: A hollow with soot round it, larger for a harder hit. It glows, cools and stays.',
+};
+const HIT_HEAT: Answers['heated'] = {
+  rule: 'part: Only a hit heats it, by its speed. The heat does nothing to a ship.',
+  look: 'yes: The place glows from nearly white to dark red, and goes out.',
+  sound: 'no: Nothing is heard.',
 };
 const SOLID: Answers = {
   blocks: 'yes: The ship is shoved off.',
@@ -134,13 +143,13 @@ export const FLIGHT_THINGS: readonly Thing[] = [
       ...SOLID,
       touched: {
         rule: 'yes: The ship is shoved off, and may fly through that rock from then on.',
-        look: 'no: The ship sparks. The rock shows nothing.',
-        sound: 'part: The hit sounds the same on everything.',
+        look: 'yes: It flies apart in glowing pieces.',
+        sound: 'yes: A crunch, deeper for a large rock and louder for a harder hit.',
       },
       broken: {
-        rule: 'part: Up to 30 units in radius, when the ship has just dodged. Larger ones never.',
+        rule: 'part: Any that a ship runs into. One up to 30 units in radius bursts on a dodge, and harms nobody.',
         look: 'yes: It flies apart in glowing pieces.',
-        sound: 'part: It has the sound of a fuel pickup, not of breaking rock.',
+        sound: 'part: On a dodge it has the sound of a fuel pickup, not of breaking rock.',
       },
       moved: 'no: Some go their own set ways. A ship moves none of them.',
       lit: {
@@ -152,7 +161,7 @@ export const FLIGHT_THINGS: readonly Thing[] = [
   },
   {
     ...{ id: 'prop/shards', kind: 'prop', name: 'Pieces of a broken rock', places: ['race'] },
-    about: 'A small rock that bursts flies apart in 36 pieces, glowing where it broke.',
+    about: 'A rock that is hit or bursts flies apart in 36 pieces, glowing where it broke.',
     files: [`${IN}/shards.ts`],
     still: 'momentum-break',
     variety: 'part: Every burst flies differently, in one colour of stone.',
@@ -183,6 +192,8 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     variety: 'part: Three shapes at any size.',
     answers: {
       ...SOLID,
+      touched: SCARRED,
+      heated: HIT_HEAT,
       broken: 'no: One is split already and glows inside, but nothing splits the others.',
       lit: {
         rule: 'no: Light does nothing to it.',
@@ -199,6 +210,8 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     variety: 'part: Any length, width and curve, in one paint.',
     answers: {
       ...SOLID,
+      touched: SCARRED,
+      heated: HIT_HEAT,
       entered: {
         rule: 'yes: Belly first, to glide along on either side.',
         look: 'yes: Waves of light run out from under the ship.',
@@ -214,10 +227,11 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     variety: 'part: The holes differ from map to map. The shape is always a ball.',
     answers: {
       ...SOLID,
+      touched: SCARRED,
       broken: 'no: It is torn already, and gets no new holes.',
       heated: {
-        rule: 'no: Nothing heats it.',
-        look: 'yes: It burns inside.',
+        ...HIT_HEAT,
+        look: 'yes: It burns inside, and the place of a hit glows and cools.',
         sound: 'no: Its fire is silent.',
       },
       entered: 'no: It is a solid ball. Nobody can fly in through the holes.',
@@ -232,6 +246,8 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     answers: {
       ...SOLID,
       shines: 'no: Its windows glow, and their light falls on nothing.',
+      touched: SCARRED,
+      heated: HIT_HEAT,
       broken: {
         rule: 'no: Nothing breaks it.',
         look: 'part: The burnt-out station is its picture afterwards, but nothing leads there.',
