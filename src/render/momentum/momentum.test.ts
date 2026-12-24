@@ -21,7 +21,7 @@ import { halfAngle } from '../worlds';
 import { AheadRims } from './ahead';
 import { ApproachRim } from './approach';
 import { bankLight, StreamBanks } from './banks';
-import { FlightCamera } from './camera';
+import { CAMERA_VALUES, FlightCamera, followSeconds } from './camera';
 import { BellyField, StallDish } from './field';
 import { FlowingGas, placeIn } from './flowing';
 import { FlightFx } from './fx';
@@ -255,9 +255,32 @@ describe('cameras', () => {
         last = right;
       }
       // The free camera comes after a nose that turns all the time by its own delay, on purpose.
-      const behind = mode === 'free' ? 0.8 * chase.values.noseSeconds : 0;
+      const behind = mode === 'free' ? 0.8 * followSeconds(chase.values) : 0;
       expect(look(cam).angleTo(pose.nose)).toBeLessThan(0.3 + behind);
     }
+  });
+
+  it('is behind the ship again within a second of a half turn, and sooner when it is stiffer', () => {
+    const behind = (stiffness: number, after: number): number => {
+      const cam = camera();
+      const chase = new FlightCamera(cam);
+      chase.mode = 'free';
+      chase.values.stiffness = stiffness;
+      const pose = flying(at(0, 0, -300));
+      for (let i = 0; i < 36; i++) {
+        pose.nose.applyAxisAngle(at(0, 1, 0), Math.PI / 36);
+        run(chase, pose, at(0, 0, -900), 1 / 60);
+      }
+      run(chase, pose, at(0, 0, -900), after);
+      return (look(cam).angleTo(pose.nose) * 180) / Math.PI;
+    };
+    expect([0, 0.45, 0.65, 1].map((s) => +followSeconds({ stiffness: s }).toFixed(4))).toEqual([
+      0.7, 0.4525, 0.3425, 0.15,
+    ]);
+    expect(CAMERA_VALUES.stiffness).toBe(0.65);
+    expect(behind(0.65, 1)).toBeLessThan(20);
+    expect(behind(1, 0.6)).toBeLessThan(behind(0.65, 0.6));
+    expect(behind(0.65, 0.6)).toBeLessThan(behind(0, 0.6));
   });
 
   it('keeps up with a nose that goes round on the sling, and calms down half a second after', () => {
@@ -266,6 +289,7 @@ describe('cameras', () => {
       const chase = new FlightCamera(cam);
       chase.mode = 'free';
       chase.isSwinging = isSwinging;
+      chase.values.stiffness = 0;
       const pose = flying(at(0, 0, -305));
       const goRound = (frames: number) => {
         for (let i = 0; i < frames; i++) {
