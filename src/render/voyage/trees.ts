@@ -298,6 +298,7 @@ export class Trees {
     for (const m of this.materials) m.uniforms.uPixel!.value = pixel;
     const far = reach + ahead + wide;
     this.under.copy(eye).setLength(base);
+    const tall = Math.max(0, eye.length() - base);
     const visit = (f: number, l: number, x: number, y: number): void => {
       const size = 2 / 2 ** l;
       ground.directionOf(f, (x + 0.5) * size - 1, (y + 0.5) * size - 1, this.out);
@@ -319,7 +320,8 @@ export class Trees {
           wish: { body: body.id, key, id, isGrove: true },
           score: TREES.score + (4 * near) / reach,
         });
-        if (near < reach * TREES.fade) this.missing++;
+        // From high up not even the nearest tree stands alone yet.
+        if (Math.hypot(near, tall) < reach * TREES.fade) this.missing++;
         return;
       }
       square.wanted = this.frame;

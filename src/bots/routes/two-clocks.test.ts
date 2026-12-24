@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crossingSeconds } from './clocks';
+import { CROSSINGS, crossingSeconds } from './clocks';
 import type { Run } from './runs';
 import { clockChecks } from './two-clocks';
 
@@ -18,12 +18,16 @@ const run = (finish: number, charge: number): Run => ({
     past: [],
   },
   charge,
+  passing: 300,
+  inLight: 300,
   finish,
-  ship: finish + crossingSeconds(charge, 4),
+  ship: finish + crossingSeconds(charge, CROSSINGS[0]),
 });
 const verdicts = (...steady: Run[]): Record<string, string> =>
   Object.fromEntries(
-    clockChecks({ steady, perfect: steady, obvious: [] }).map((c) => [c.id, c.verdict] as const),
+    clockChecks({ steady, perfect: steady, obvious: [], clear: { perfect: [], steady: [] } }).map(
+      (c) => [c.id, c.verdict] as const,
+    ),
   );
 
 /** What two searches of the Lighthouse's first version found for the steady pilot. */
@@ -50,7 +54,12 @@ describe('the choice between the clocks', () => {
     const calm = [run(8.66, 1.37), run(9.74, 2.14)];
     const sharp = [run(6.93, 1), run(8.72, 2.39)];
     const both = Object.fromEntries(
-      clockChecks({ steady: calm, perfect: sharp, obvious: [] }).map((c) => [c.id, c]),
+      clockChecks({
+        steady: calm,
+        perfect: sharp,
+        obvious: [],
+        clear: { perfect: [], steady: [] },
+      }).map((c) => [c.id, c]),
     );
     expect(both.C4b!.verdict).toBe('pass');
     expect(both.Z13!.verdict).toBe('pass');

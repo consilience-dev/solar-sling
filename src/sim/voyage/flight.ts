@@ -1,7 +1,8 @@
-import { exp, log } from '@/core/dmath';
+import { exp, log, pow, smoothstep } from '@/core/dmath';
 import { createShip, type Ship, type ShipInput, STEP_SECONDS, steerShip } from '../flight';
 import type { Ground } from '../ground';
-import { type Air, type Body, directionAt, SYSTEMS, type Vec } from './catalogue';
+import { cloudsOf, LAWS } from '../planets';
+import { type Body, directionAt, SYSTEMS, type Vec } from './catalogue';
 import { type Order, steerByComputer } from './computer';
 import { gearAt, outsideSeconds, topSpeedAt } from './laws';
 
@@ -37,6 +38,19 @@ export const VOYAGE_TUNING = {
   mostDrag: 2,
   /** Below this height the real ground counts and not the smooth ball, m. */
   groundFrom: 90_000,
+  /**
+   * In deep gas the nearest cloud is what the engines are geared for, and never as if it were nearer than this share of
+   * the height in which the gas thins out by e: clouds are as thick as that is long. In Jupiter it is 6 km.
+   */
+  clouds: 0.25,
+  /** Near the depth where it weighs nothing, m, the field takes the ship there, 1/s, no faster than this, m/s. */
+  floats: { from: 12_000, settle: 0.5, most: 200, still: 40 },
+  /**
+   * A body carries the ship along on its way round heavier ones, so that only the difference of their pull is left. It does
+   * so up to this many times the distance where it holds a moon, wholly and then not at all, and never past this share of
+   * the way to the other.
+   */
+  carries: { wholly: 1, ends: 2, share: 0.25 },
   /** Points this far apart give the lie of the ground under the ship, m. */
   footprint: 9,
 };
@@ -58,6 +72,8 @@ export interface Voyage {
   near: Body;
   height: number;
   ground: number;
+  /** How far off the nearest thing is that gives the eye a size: the ground, or in deep gas the clouds too, m. */
+  room: number;
   /** Straight up from the ground, taken over the ship's own size. Only set near the ground. */
   normal: Vec;
   /** The height that the engines are geared for: it follows the true one smoothly upward, so rough ground is not felt. */
@@ -121,6 +137,7 @@ function newVoyage(system: number, near: Body): Voyage {
       outside: 0,
       height: 0,
       ground: 0,
+      room: 0,
       gearHeight: 0,
       normal: [0, 1, 0],
       order: null,
@@ -129,7 +146,7 @@ function newVoyage(system: number, near: Body): Voyage {
   };
 }
 
-/** A ship over a place of a body, `height` m over its ground. At 0 it rests there. It looks along `heading`, degrees from north. */
+/** A ship over a place of a body, `height` m over its ground. At 0 it rests there. Over deep gas `height` counts from where the pressure is 1 bar, and may be less than 0. It looks `toward` a direction. */
 export function createVoyage(
   bodyId: string,
   grounds: Grounds,
@@ -147,15 +164,31 @@ export function createVoyage(
   for (let i = 0; i < 3; i++) s.at[i] = body.at[i]! + up[i]! * out;
   s.up = [...up];
   s.nose = levelAt(up, toward);
-  s.landed = height === 0;
+  s.landed = height === 0 && floatsAt(body) === null;
   look(s, grounds);
-  s.gearHeight = Math.max(0, s.height);
+  s.gearHeight = s.room;
   if (s.landed) s.up = [...s.normal];
   s.nose = levelAt(s.up, s.nose);
   return s;
 }
 
 const away: Vec = [0, 0, 0];
+
+/** Bases and tops of a body's clouds over its radius, m. Worked out once. */
+const decks = new Map<string, readonly (readonly [base: number, top: number])[]>();
+function decksOf(body: Body): readonly (readonly [number, number])[] {
+  let list = decks.get(body.id);
+  if (!list) {
+    const layers = (body.world && cloudsOf(body.world)?.layers) ?? [];
+    list = layers.map((l) => [l.base * 1000, l.top * 1000] as const);
+    decks.set(body.id, list);
+  }
+  return list;
+}
+
+/** The depth at which a ship in this gas comes to rest, m over the radius and so less than 0. Null over a ground. */
+export const floatsAt = (body: Body): number | null =>
+  body.world?.gas ? -1000 * body.world.gas.floats.depth : null;
 
 /** Finds the nearest body and how high the ship is over it. */
 export function look(s: Voyage, grounds: Grounds): void {
@@ -172,17 +205,33 @@ export function look(s: Voyage, grounds: Grounds): void {
   }
   s.height = best - VOYAGE_TUNING.rest;
   s.ground = 0;
+  s.room = Math.max(0, s.height);
   const { near } = s;
   for (let i = 0; i < 3; i++) away[i] = s.at[i]! - near.at[i]!;
   unitOf(away);
   s.normal[0] = away[0];
   s.normal[1] = away[1];
   s.normal[2] = away[2];
+  const floats = floatsAt(near);
+  if (floats !== null) {
+    // No ground: the ship sinks until the gas is as heavy as itself.
+    s.ground = floats;
+    s.height = best - floats;
+    let clouds = Number.POSITIVE_INFINITY;
+    for (const [base, top] of decksOf(near))
+      clouds = Math.min(clouds, Math.max(0, best - top, base - best));
+    s.room = Math.min(
+      Math.max(0, s.height),
+      clouds + VOYAGE_TUNING.clouds * (near.air?.height ?? 0),
+    );
+    return;
+  }
   if (best > VOYAGE_TUNING.groundFrom) return;
   const ground = grounds(near.id);
   if (!ground) return;
   s.ground = ground.height(away[0], away[1], away[2]);
   s.height -= s.ground;
+  s.room = Math.max(0, s.height);
   if (s.height > 4 * VOYAGE_TUNING.field) return;
   // How the ground lies under the whole ship: a stone under its middle does not tip it.
   const side = levelAt(away, [away[1], away[2], away[0]]);
@@ -202,8 +251,28 @@ export function look(s: Voyage, grounds: Grounds): void {
   unitOf(s.normal);
 }
 
-export const airAt = (air: Air | undefined, height: number): number =>
-  air ? air.density * exp(-Math.max(0, height) / air.height) : 0;
+/** kg/m³ of a body's air so high over its radius, m. Deep gas goes on under it, and is thicker and warmer there. */
+export function airAt({ air, world }: Pick<Body, 'air' | 'world'>, height: number): number {
+  if (!air) return 0;
+  const gas = world?.gas;
+  if (!gas || height >= 0) return air.density * exp(-Math.max(0, height) / air.height);
+  const warmer = 1 + (gas.rise * -height) / 1000 / gas.kelvin;
+  return air.density * pow(warmer, 1 / LAWS.warms - 1);
+}
+
+/** What a gauge on the hull shows in deep gas, so high over the level of 1 bar, m: bar and K. Null over a ground. */
+export function gaugeAt(body: Body, height: number): { bar: number; kelvin: number } | null {
+  const gas = body.world?.gas;
+  if (!gas || !body.air) return null;
+  // Over a tenth of a bar the gas gets no colder.
+  const least = gas.kelvin * pow(0.1, LAWS.warms);
+  if (height > 0) {
+    const kelvin = Math.max(least, gas.kelvin - (gas.rise * height) / 1000);
+    return { bar: exp(-height / body.air.height), kelvin };
+  }
+  const kelvin = gas.kelvin - (gas.rise * height) / 1000;
+  return { bar: pow(kelvin / gas.kelvin, 1 / LAWS.warms), kelvin };
+}
 
 /** One step of the whole. */
 export function stepVoyage(
@@ -214,9 +283,8 @@ export function stepVoyage(
   dt = STEP_SECONDS,
 ): void {
   look(s, grounds);
-  const height = Math.max(0, s.height);
   const share = 1 - exp(-VOYAGE_TUNING.gearing * dt);
-  s.gearHeight = Math.min(height, s.gearHeight + (height - s.gearHeight) * share);
+  s.gearHeight = Math.min(s.room, s.gearHeight + (s.room - s.gearHeight) * share);
   const gear = gearAt(s.gearHeight);
   s.drive = 0;
   s.isTailFirst = false;
@@ -250,7 +318,8 @@ export function stepVoyage(
     holdBack(s, dt);
   } else if (s.order.kind === 'land') meetAir(s, 0);
   else s.heat = 0;
-  meetGround(s, dt, tell);
+  if (floatsAt(s.near) === null) meetGround(s, dt, tell);
+  else float(s, dt, tell);
   for (let i = 0; i < 3; i++) s.at[i] = s.at[i]! + s.v[i]! * dt;
   s.seconds += dt;
   s.outside += dt * outsideSeconds(lengthOf(s.v));
@@ -278,22 +347,48 @@ function byHand(s: Voyage, input: ShipInput, gear: number, dt: number): void {
 
 /** Every mass of the system pulls, by Newton's rule and at its true strength. */
 function fall(s: Voyage, dt: number): void {
+  const { near } = s;
   for (const body of SYSTEMS[s.system]!.bodies) {
     const x = body.at[0] - s.at[0];
     const y = body.at[1] - s.at[1];
     const z = body.at[2] - s.at[2];
     const d2 = Math.max(body.radius * body.radius * 0.8, x * x + y * y + z * z);
-    const k = (body.pull * body.radius * body.radius * dt) / (d2 * Math.sqrt(d2));
+    let k = (body.pull * body.radius * body.radius * dt) / (d2 * Math.sqrt(d2));
+    // The gas where the ship comes to rest carries it, and thicker gas lifts it.
+    const floats = body === near ? floatsAt(body) : null;
+    if (floats !== null) k *= 1 - airAt(body, s.height + s.ground) / airAt(body, floats);
     s.v[0] += x * k;
     s.v[1] += y * k;
     s.v[2] += z * k;
+    if (body !== near) carry(s, body, dt);
   }
+}
+
+/** The nearest body falls toward the others too, and takes a ship near it along. Bodies stand still here, so what it falls is taken off. */
+function carry(s: Voyage, other: Body, dt: number): void {
+  const { near } = s;
+  const x = other.at[0] - near.at[0];
+  const y = other.at[1] - near.at[1];
+  const z = other.at[2] - near.at[2];
+  const d2 = x * x + y * y + z * z;
+  const d = Math.sqrt(d2);
+  const weighs = other.pull * other.radius * other.radius;
+  const own = near.pull * near.radius * near.radius;
+  const { wholly, ends, share } = VOYAGE_TUNING.carries;
+  // Hill's distance: closer than that, a moon stays with its planet.
+  const holds = d * Math.min(share / ends, pow(own / (3 * weighs), 1 / 3));
+  const from = s.height + s.ground + near.radius;
+  const part = 1 - smoothstep(wholly * holds, ends * holds, from);
+  const k = (part * weighs * dt) / (d2 * d);
+  s.v[0] -= x * k;
+  s.v[1] -= y * k;
+  s.v[2] -= z * k;
 }
 
 /** Air holds the ship back a little, and glows on its field at speed. */
 function meetAir(s: Voyage, dt: number): void {
   const { drag, mostDrag } = VOYAGE_TUNING;
-  const thick = airAt(s.near.air, s.height + s.ground);
+  const thick = airAt(s.near, s.height + s.ground);
   const speed = lengthOf(s.v);
   // The heat on a hull goes by the root of the air's thickness and the cube of the speed.
   const fast = speed / 1000;
@@ -315,11 +410,34 @@ function holdBack(s: Voyage, dt: number): void {
   const down = Math.max(0, -out);
   const aside = sideways * along;
   const counts = Math.sqrt(down * down + aside * aside);
-  const most = topSpeedAt(Math.max(0, s.height));
+  const most = topSpeedAt(s.room);
   if (counts <= most) return;
   const kept = Math.max(most / counts, exp(-brake * dt));
   s.braking = Math.min(1, (1 - kept) / (0.5 * dt));
   for (let i = 0; i < 3; i++) s.v[i] = s.v[i]! * kept;
+}
+
+/** Where the gas is as heavy as the ship, one that nobody pushes comes to rest. */
+function float(s: Voyage, dt: number, tell: (event: VoyageEvent) => void): void {
+  const { from, settle, most, still } = VOYAGE_TUNING.floats;
+  if (Math.abs(s.height) > from || s.ship.thrusting || s.ship.reverse > 0 || s.order) {
+    s.slowFor = 0;
+    return;
+  }
+  // What is left of its weight is little here, so its field takes it the last of the way.
+  const out = -s.height * settle * 0.5;
+  const kept = exp(-settle * dt);
+  for (let i = 0; i < 3; i++) {
+    const goal = s.normal[i]! * Math.max(-most, Math.min(most, out));
+    s.v[i] = goal + (s.v[i]! - goal) * kept;
+  }
+  turnUp(s, s.normal, 1 - exp(-settle * dt));
+  const isStill = lengthOf(s.v) < VOYAGE_TUNING.still && Math.abs(s.height) < still;
+  s.slowFor = isStill ? s.slowFor + dt : 0;
+  if (s.slowFor < VOYAGE_TUNING.landedAfter) return;
+  s.landed = true;
+  s.v.fill(0);
+  tell({ type: 'landed', body: s.near.id });
 }
 
 function meetGround(s: Voyage, dt: number, tell: (event: VoyageEvent) => void): void {

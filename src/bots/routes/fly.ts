@@ -1,7 +1,7 @@
 import { acos, atan2, clamp, PI } from '@/core/dmath';
 import { flight, momentum } from '@/sim';
 import { cross, dot, length, minus, plus, times, unit, type Vec } from './maths';
-import { ENTRY_W, fromStar, type Mark, type Place, type Star, shifted } from './track';
+import { above, ENTRY_W, fromStar, type Mark, type Place, type Star, shifted } from './track';
 
 /** How a flight went past its star. */
 export interface Shape {
@@ -40,6 +40,19 @@ export interface Flown {
   seconds: number;
   /** At the gate. */
   charge: number;
+  /** When it had light enough to open the gate, s, or the end of the flight if it never had. */
+  opened: number;
+  /** Nearest to the surface of the star that the gate asks for, cu. */
+  depth: number;
+  /** The cu that it kept to spare over the height that hands can hold at every star. Less than 0 where it grazed one. */
+  spare: number;
+  /** How fast it was where it came nearest to the last star on its way, cu/s. */
+  passing: number;
+  /**
+   * Its slowest speed while the light was at least half as strong as the strongest on its way, cu/s. The speed at the
+   * nearest point would call a ship fast that dives in at full speed and brakes there to stay.
+   */
+  inLight: number;
   hits: number;
   fuel: number;
   top: number;
@@ -55,10 +68,14 @@ export interface Flown {
 }
 
 const TUNING = {
+  /** No hand holds a line nearer to the surface of a star than this share of its radius. */
+  graze: 0.1,
   /** A flight that is not there by then never is, s. */
   most: 100,
   /** Steps from one look at the way past the star to the next, and from one point of the path to the next. */
   look: 6,
+  /** The light is strong from this share of the strongest on the way. */
+  strong: 0.5,
   trace: 12,
   /** The speed falls when it does so by more than this, cu/s². */
   falls: 5,
@@ -97,12 +114,16 @@ export function fly(
   const dt = flight.STEP_SECONDS;
   const path: Flown['path'] = [];
   let [top, slowing, braking, reversed] = [0, 0, 0, 0];
+  let opened: number | null = null;
   const passes = place.stars.map((star) => passOf(star, s));
   const gaps = gapsOf(place);
   let was = length([s.vx, s.vy, s.vz]);
+  const light: Light[] = [];
+  let { charge } = s;
   for (let i = 0; s.outcome === null && s.seconds < most; i++) {
     if (i % TUNING.trace === 0) path.push({ x: s.x, y: s.y, z: s.z });
     momentum.stepFlight(s, pilot(s), dt);
+    if (s.charge >= 1) opened ??= s.seconds;
     const speed = length([s.vx, s.vy, s.vz]);
     top = Math.max(top, speed);
     if (was - speed > TUNING.falls * dt) slowing += dt;
@@ -111,6 +132,8 @@ export function fly(
     if (s.reverse > 0) reversed += dt;
     was = speed;
     if (i % TUNING.look !== 0) continue;
+    light.push({ gain: s.charge - charge, speed });
+    charge = s.charge;
     for (const pass of passes) pass.look(s, speed);
     for (const gap of gaps) gap.look(s, speed);
   }
@@ -119,6 +142,13 @@ export function fly(
     arrived: s.outcome === 'arrived',
     seconds: s.seconds,
     charge: s.charge,
+    opened: opened ?? s.seconds,
+    depth: passes[place.charging]!.tell().height,
+    spare: Math.min(
+      ...passes.map((p, i) => p.tell().height - TUNING.graze * place.stars[i]!.radius),
+    ),
+    passing: passes[lastPass(passes)]!.tell().speed,
+    inLight: slowestIn(light),
     hits: s.hits,
     fuel: s.fuel,
     top,
@@ -132,16 +162,52 @@ export function fly(
   };
 }
 
+/** What a ship took in between two looks, and how fast it was. */
+interface Light {
+  gain: number;
+  speed: number;
+}
+
+/** The slowest speed in the strong light, or 0 for a ship that took in none. */
+function slowestIn(light: readonly Light[]): number {
+  const strongest = light.reduce((most, { gain }) => Math.max(most, gain), 0);
+  if (strongest === 0) return 0;
+  const strong = light.filter(({ gain }) => gain >= strongest * TUNING.strong);
+  return Math.min(...strong.map(({ speed }) => speed));
+}
+
 /** Keeps an eye on how a ship goes past a star. */
-interface Pass {
+export interface Pass {
   look: (s: momentum.Flight, speed: number) => void;
   tell: () => Pick<Shape, 'side' | 'height' | 'speed' | 'swept'>;
   /** When it was nearest, s, and by how many degrees it turned there. */
   when: () => number;
   turn: () => number;
+  /** When it last came into the star's bright light, s, or null if it never did. */
+  entered: () => number | null;
 }
 
-function passOf(star: Star, begin: momentum.Flight): Pass {
+/**
+ * Which star a flight's pass is at (FB4, Z18): the last whose bright light it entered, or else the last that it turned
+ * round. A brake on the way to a star is braking, however close past another one the ship has come. Where it did neither,
+ * it is the star that it came nearest to.
+ */
+export function lastPass(passes: readonly Pass[]): number {
+  const latest = (when: (p: Pass) => number | null): number | undefined =>
+    passes
+      .flatMap((p, i) => {
+        const at = when(p);
+        return at === null ? [] : [{ i, at }];
+      })
+      .sort((a, b) => b.at - a.at)[0]?.i;
+  return (
+    latest((p) => p.entered()) ??
+    latest((p) => (p.turn() >= ROUND ? p.when() : null)) ??
+    latest((p) => -p.tell().height)!
+  );
+}
+
+export function passOf(star: Star, begin: momentum.Flight): Pass {
   let nearest = Number.POSITIVE_INFINITY;
   let speedThere = 0;
   let when = 0;
@@ -151,17 +217,23 @@ function passOf(star: Star, begin: momentum.Flight): Pass {
   let turn: Vec = [0, 0, 0];
   let side: number | null = null;
   let isBefore = dot(fromStar(star, begin), star.on) < 0;
+  let entered: number | null = null;
+  let isIn = false;
   return {
     look: (s, speed) => {
       const here = fromStar(star, s);
       const far = length(here);
-      if (far < nearest) {
-        nearest = far;
+      const height = above(star, s);
+      const wasIn = isIn;
+      isIn = far <= star.bright;
+      if (isIn && !wasIn) entered = s.seconds;
+      if (height < nearest) {
+        nearest = height;
         speedThere = speed;
         when = s.seconds;
       }
       const heading = unit([s.vx, s.vy, s.vz]);
-      if (far - star.radius <= TUNING.reach) {
+      if (height <= TUNING.reach) {
         const axis = cross(course, heading);
         const angle = acos(clamp(dot(course, heading), -1, 1));
         if (length(axis) > 0) turn = plus(turn, unit(axis), angle);
@@ -176,12 +248,13 @@ function passOf(star: Star, begin: momentum.Flight): Pass {
     },
     tell: () => ({
       side: side ?? 0,
-      height: nearest - star.radius,
+      height: nearest,
       speed: speedThere,
       swept: (swept * 180) / PI,
     }),
     when: () => when,
     turn: () => (length(turn) * 180) / PI,
+    entered: () => entered,
   };
 }
 

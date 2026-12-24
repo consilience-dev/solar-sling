@@ -6,9 +6,11 @@ import { defaultQuality } from '@/render/core/quality';
 import type { Mark } from '@/render/light';
 import { openPass, type PassMoment } from '@/render/light/hole';
 import { light } from '@/sim';
-import { type Commands, DEFAULT_KEYS } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
 import { make } from '../light/dom';
+import { commandsIn, KEYS, type Shows, steer } from '../light/pad';
+import { PadCard } from '../light/pad-card';
+import { showPictureSign } from '../proto/picture-sign';
 import { endText, shareText } from './words';
 
 /** A page to fly past a black hole near light speed, for the look of it. It runs on the ship's own clock. */
@@ -20,7 +22,6 @@ const TUNING = {
   /** A longer frame than this is a page that was out of sight: the flight waits for it, s. */
   longestFrame: 0.25,
   mostPerFrame: 0.1,
-  pixelRatio: 1.5,
   scale: 5,
 };
 const LEVELS = [1, 2, 3, 5];
@@ -29,13 +30,6 @@ const TURNS = [
   ['Close', 90],
   ['Right round it', 360],
 ] as const;
-
-type Command = 'go' | 'choices';
-const COMMANDS: Commands<Command> = {
-  keys: { Enter: 'go', KeyR: 'go', Escape: 'choices' },
-  pad: { 9: 'go', 8: 'choices' },
-  shared: {},
-};
 
 const page = document.getElementById('page')!;
 const host = document.getElementById('view')!;
@@ -46,16 +40,15 @@ const way = make('div', { className: 'sign way', title: 'Where you are going', h
 const nose = make('div', { className: 'sign nose', title: 'Your nose', hidden: true });
 signs.append(way, nose);
 
-const controls = new Controls<Command>(COMMANDS);
-// This ship has no boost. What gives it elsewhere pushes back here, and on a controller that is the left trigger.
-controls.keys = { ...DEFAULT_KEYS, boost: ['KeyX', 'ShiftLeft', 'ShiftRight'] };
+const controls = new Controls(commandsIn('choices'));
+controls.keys = KEYS;
 const held = nothingHeld();
 const hands = noHands();
 const input: light.LightInput = { pitch: 0, yaw: 0, roll: 0, thrust: 0, reverse: 0 };
 
 const choices = { level: 2, turn: 90, isInverted: false, hasGas: true, hasZoom: true };
 let pass = light.createHolePass(TUNING.horizon, choices.level, choices.turn);
-let state: 'choices' | 'flying' | 'over' = 'choices';
+let state: Shows = 'choices';
 let owed = 0;
 let time = 0;
 
@@ -117,6 +110,23 @@ const pick = (
       }),
     ),
   );
+const picks = [
+  pick(
+    'How fast, as a share of light speed',
+    'level',
+    LEVELS.map((level) => [shareText(level), level] as const),
+  ),
+  pick('How close', 'turn', TURNS),
+];
+const ticks = [
+  tick('Glowing gas round the hole', 'hasGas', () => view.setGas(choices.hasGas)),
+  tick('Zoom in with speed', 'hasZoom', () => view.setZoom(choices.hasZoom)),
+  tick('W or stick forward lifts the nose', 'isInverted'),
+];
+const pad = new PadCard(controls, [...picks, ...ticks], {
+  again: () => go(),
+  back: () => choose(),
+});
 const card = make(
   'section',
   { className: 'card' },
@@ -126,23 +136,17 @@ const card = make(
     {},
     'Take your hands off and the hole alone turns you. Or steer and push. The faster you go, the less your engine can turn you.',
   ),
-  pick(
-    'How fast, as a share of light speed',
-    'level',
-    LEVELS.map((level) => [shareText(level), level] as const),
-  ),
-  pick('How close', 'turn', TURNS),
+  ...picks,
   make('button', { type: 'button', className: 'go', onclick: () => go() }, 'Go'),
-  tick('Glowing gas round the hole', 'hasGas', () => view.setGas(choices.hasGas)),
-  tick('Zoom in with speed', 'hasZoom', () => view.setZoom(choices.hasZoom)),
-  tick('W lifts the nose', 'isInverted'),
+  pad.says,
+  ...ticks,
   make(
     'dl',
     {},
     ...[
       ['Push, push back', 'Space and X, or the triggers'],
       ['Turn, roll', 'W A S D, Q and E, or left stick and bumpers'],
-      ['Again, choices', 'R and Esc, or Start and Back'],
+      ['Again, choices', 'R and Esc, or Menu and View'],
     ].flatMap(([what, how]) => [make('dt', {}, what!), make('dd', {}, how!)]),
   ),
   make('h2', {}, 'What is true here'),
@@ -153,29 +157,21 @@ const card = make(
   ),
 );
 const line = make('p', { className: 'line' });
-const result = make(
-  'section',
-  { className: 'result' },
-  line,
-  make('button', { type: 'button', onclick: () => go() }, 'Again (R)'),
-  make('button', { type: 'button', onclick: () => choose() }, 'Choices (Esc)'),
-);
+const result = make('section', { className: 'result' }, line, pad.again, pad.back);
 page.append(display, card, result);
 
 const { game, view } = await openPass(canvas, defaultQuality('high'));
 const resize = () =>
-  game.resize(
-    Math.max(1, host.clientWidth),
-    Math.max(1, host.clientHeight),
-    Math.min(devicePixelRatio || 1, TUNING.pixelRatio),
-  );
+  game.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight), devicePixelRatio || 1);
 resize();
 addEventListener('resize', resize);
+showPictureSign(game);
 view.load(TUNING.horizon);
 
 function show(next: typeof state): void {
   state = next;
   page.dataset.shows = next;
+  controls.setCommands(commandsIn(next));
 }
 
 function reset(): void {
@@ -206,9 +202,7 @@ function steps(dt: number): void {
     if (state !== 'flying' || pass.end) continue;
     const pointing = { engine: 'rocket', invertPitch: choices.isInverted } as const;
     aim(held, { ...pointing, cameraRight: [1, 0, 0], cameraUp: [0, 1, 0] }, hands);
-    Object.assign(input, { pitch: hands.pitch, yaw: hands.yaw, roll: hands.roll });
-    input.thrust = held.thrust;
-    input.reverse = held.boost ? 1 : 0;
+    steer(held, hands, input);
     light.stepHolePass(pass, input);
   }
   if (!hasStepped) {
@@ -260,8 +254,10 @@ function frame(dt: number, isDrawn = true): void {
   steps(dt);
   for (const command of controls.commands()) {
     if (command === 'go') go();
-    else choose();
+    else if (command === 'choices') choose();
+    else if (command !== 'watch') pad.move(command);
   }
+  pad.update(state);
   if (state === 'flying' && pass.end) {
     line.textContent = endText(pass);
     show('over');

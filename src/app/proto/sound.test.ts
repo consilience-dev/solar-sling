@@ -1,11 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { humOf, toGameEvents } from './sound';
+import { momentum } from '@/sim';
+import { hitCause, humOf, toGameEvents } from './sound';
 
 describe("the prototype's events as the game's sounds", () => {
   it('plays a hit as damage from debris with the hull that is left', () => {
     expect(toGameEvents([{ type: 'hit', index: 4 }], 3, 0)).toEqual([
       { type: 'damage', amount: 1, cause: 'debris', hull: 3 },
     ]);
+  });
+
+  it('makes a light knock quieter than a hard blow, and never faint', () => {
+    const [light, soft, hard] = [5, 125, 600].map((speed) => {
+      const [e] = toGameEvents([{ type: 'hit', index: 4, speed }], 3, 0);
+      return e?.type === 'damage' ? e.amount : Number.NaN;
+    });
+    expect(light).toBeGreaterThanOrEqual(0.6);
+    expect(soft).toBeGreaterThan(light!);
+    expect(hard).toBe(1);
+  });
+
+  it('hears what was hit', () => {
+    const rock = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+    const leg = {
+      ...momentum.makeLeg(3),
+      rocks: [10, 300, 300, 300].map((radius) => ({ ...rock, radius })),
+      landmark: { kind: 'station', rock: 2 },
+      lamps: [{ x: 0, y: 0, z: 0, light: { at: 1, rate: 1 }, rock: 3 }],
+    };
+    const heard = [0, 1, 2, 3].map((index) => hitCause(leg, { type: 'hit', index }));
+    expect(heard).toEqual(['asteroid', 'planet', 'debris', 'star']);
+    expect(hitCause(leg, { type: 'hit', surface: 0 })).toBe('debris');
   });
 
   it('lets pickups in a row climb, wisps as fuel and orbs as boost', () => {

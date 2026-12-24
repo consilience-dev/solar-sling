@@ -8,6 +8,7 @@ uniform float uPixel;     // angle of a pixel
 uniform vec4 uShip;       // the ship over this ground: where, in the pattern's metres, and the size of its shadow
 uniform vec3 uShipDown;   // straight up at the ship
 uniform float uStarK;
+uniform float uTime;
 centroid in vec3 vNormal;
 centroid in vec3 vTone;
 centroid in vec3 vPattern;
@@ -22,6 +23,16 @@ centroid in float vFar;
 centroid in float vCover;
 uniform vec2 uTreesEnd;   // m from the eye: where single trees begin to give way to a roof of leaves, and the last one
 uniform vec3 uLitter;     // the floor of the woods
+#endif
+#ifdef SEA
+centroid in float vWater;
+#endif
+#ifdef SHADE
+uniform sampler2D uWeather;   // see voyage/clouds.ts
+uniform mediump sampler3D uCloudNoise;
+uniform vec3 uCloudAt;
+uniform float uTile;
+uniform float uCloudHigh;
 #endif
 centroid in float vCell;
 centroid in float vHeight;
@@ -131,6 +142,25 @@ vec4 crowns(vec3 p, int period, float cover) {
     if (high > best.x) best = vec4(high, off / wide / max(high, 0.3));
   }
   return best;
+}
+#endif
+
+#ifdef SHADE
+// The share of the star's light that no cloud takes on its way to this place. The same clouds as in clouds.frag.glsl.
+float open() {
+  vec3 up = normalize(vUp);
+  float rise = max(dot(up, uAirSun), 0.07);
+  float high = uCloudHigh + LIFT * textureLod(uWeather, vec2(0.5 + atan(up.x, up.z) / 6.28318531, 0.5 + asin(clamp(up.y, -1.0, 1.0)) / 3.14159265), 2.0).z;
+  float way = max(high - vHeight * 0.001, 0.0) / rise;
+  vec3 above = normalize(up * uAirSize.x + uAirSun * way);
+  vec2 at = vec2(0.5 + atan(above.x, above.z) / 6.28318531, 0.5 + asin(clamp(above.y, -1.0, 1.0)) / 3.14159265);
+  float cover = textureLod(uWeather, at, max(0.0, log2(vFar * uPixel * 0.0001))).x;
+  vec3 place = uCloudAt - vToEye * vFar * 0.001 + uAirSun * way;
+  float known = smoothstep(0.5, 0.12, vFar * uPixel * 0.001 / uTile);
+  float field = texture(uCloudNoise, place / (uTile * 8.0)).z;
+  float n = 0.5 + (texture(uCloudNoise, place / uTile).x - 0.5) * mix(0.35, 1.25, smoothstep(0.36, 0.62, field)) + 0.55 * (field - 0.5);
+  float d = clamp((n - mix(1.0, 0.16, cover)) / 0.3, 0.0, 1.0);
+  return 1.0 - 0.82 * smoothstep(0.1, 0.75, mix(cover, d, known));
 }
 #endif
 
@@ -272,7 +302,50 @@ void main() {
   hidden *= step(0.0, along) * smoothstep(-0.1, 0.05, dot(uAirSun, uShipDown));
   float near = uShip.w > 0.0 ? exp(-dot(off, off) / (uShip.w * uShip.w * 1.4)) : 0.0;
 
-  vec3 color = tone * (vSun * lit * dark * (1.0 - hidden) + vSky * (0.55 + 0.45 * dot(bent, vUp)) * (1.0 - 0.7 * near));
+  vec3 sun = vSun;
+#ifdef SHADE
+  sun *= open();
+#endif
+  vec3 color = tone * (sun * lit * dark * (1.0 - hidden) + vSky * (0.55 + 0.45 * dot(bent, vUp)) * (1.0 - 0.7 * near));
+#ifdef SEA
+  float wet = smoothstep(0.42, 0.58, vWater);
+  if (wet > 0.0) {
+    vec3 level = normalize(vUp);
+    vec3 wave = vec3(0.0);
+    float size = 256.0;
+    int often = PATTERN / 256;
+    float hides = 0.012;
+    for (int i = 0; i < 9; i++) {
+      float show = smoothstep(1.5, 5.0, size / foot);
+      float steep = i < 2 ? 0.03 : 0.07;
+      // Two trains of waves cross each other, and shorter ones run slower.
+      float run = uTime * sqrt(size) * 0.9 / size;
+      if (show > 0.0) wave += (grain(vPattern / size + vec3(run, 0.3 * run, -0.6 * run), often).yzw + grain(vPattern.zxy / size + vec3(-0.4 * run, run, 0.5 * run) + 3.0, often).zwy) * steep * show;
+      hides += steep * steep * (1.0 - show) * 0.35;
+      size *= 0.5;
+      often *= 2;
+    }
+    wave -= level * dot(wave, level);
+    vec3 face = normalize(level - wave);
+    float rise = max(dot(level, vToEye), 0.02);
+    float flat0 = max(dot(face, vToEye), 0.02);
+    // Waves too small to see lean toward the eye, so a far sea is never a perfect mirror.
+    float back = 0.02 + 0.98 * pow(1.0 - clamp(flat0 + 0.9 * sqrt(hides) * (1.0 - rise), 0.0, 1.0), 5.0);
+    vec3 mid = normalize(vToEye + uAirSun);
+    float c = max(dot(mid, face), 0.001);
+    float c2 = c * c;
+    // Beckmann: how many of the little faces throw the star at the eye.
+    float glint = exp((c2 - 1.0) / (c2 * 2.0 * hides)) / (2.0 * hides * c2 * c2) * 0.08;
+    glint *= 0.02 + 0.98 * pow(1.0 - max(dot(mid, vToEye), 0.0), 5.0);
+    vec3 mirror = vSky * mix(vec3(1.25, 1.12, 1.0), vec3(0.62, 0.74, 0.95), clamp(2.0 * rise, 0.0, 1.0)) * 0.95;
+    vec3 body = vTone * (sun * max(dot(level, uAirSun), 0.0) * (1.0 - hidden) + vSky);
+    vec3 sea = body * (1.0 - back) + mirror * back + sun * min(glint, 40.0) * (1.0 - hidden);
+    // A line of foam where it meets the land, near enough to see one.
+    float foam = smoothstep(0.62, 0.5, vWater) * smoothstep(-0.1, 0.35, shade) * smoothstep(3.0, 0.5, foot);
+    sea = mix(sea, vec3(0.7) * (sun * 0.6 + vSky), 0.6 * foam);
+    color = mix(color, sea, wet);
+  }
+#endif
   color = color * vAirLeft + vAirLight;
   if (uRelBeta > 0.0) color = relSurface(color, uStarK, relDoppler(-vToEye));
   outColor = vec4(color, 1.0);

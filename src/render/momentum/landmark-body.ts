@@ -6,6 +6,7 @@ import ballFrag from './glsl/ball.frag.glsl?raw';
 import ballVert from './glsl/ball.vert.glsl?raw';
 import type { Landmark } from './landmark';
 import { bodyContext, type CourseBody } from './leaving';
+import { Scars } from './scars';
 
 /**
  * The big things that are no stars. A ship hits a ball, so each of them is one: a moon, a round station with lit
@@ -41,6 +42,7 @@ export class LandmarkBody implements CourseBody {
     ctx: RenderContext,
     private readonly at: Landmark,
     seed: number,
+    scars = new Scars(),
   ) {
     const { light, sky, detail, plates, torn } = TUNING;
     const place = new Vector3(at.x, at.y, -at.z);
@@ -69,8 +71,9 @@ export class LandmarkBody implements CourseBody {
           glslVersion: GLSL3,
           vertexShader: ballVert,
           fragmentShader: ctx.glsl(ballFrag),
-          uniforms: { uTime: ctx.shared.uTime, uSeed: { value: seed % 97 } },
+          uniforms: { uTime: ctx.shared.uTime, uSeed: { value: seed % 97 }, ...scars.uniforms },
           defines: {
+            ...scars.defines,
             PLATES: `vec2(${plates.map((x) => x.toFixed(1)).join(', ')})`,
             TORN: torn.toFixed(3),
             ...(isWreck && { WRECK: '' }),

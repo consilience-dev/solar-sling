@@ -20,4 +20,4 @@ export {
   tileTriangles,
 } from './tile';
 export { type MapHead, unpackHeights } from './unpack';
-export { type MapFile, WORLD_GROUNDS, type WorldGround } from './worlds';
+export { groundFor, type MapFile, WORLD_GROUNDS, type WorldGround } from './worlds';

@@ -116,7 +116,7 @@ function driveTo(s: Voyage, order: Order, dt: number): boolean {
   const far = lengthOf(aim);
   const d = roundThings(s, unitOf(aim), far, SYSTEMS[s.system]!.bodies);
   const speed = lengthOf(s.v);
-  const most = topSpeedAt(Math.min(Math.max(0, s.height), far));
+  const most = topSpeedAt(Math.min(s.room, far));
   s.isTailFirst = speed > most && speed > TUNING.tail * LIGHT_SPEED;
   s.drive = speed > most ? 0.8 : Math.min(1, 0.45 + (most - speed) / most);
   steerTo(s, [d[0] * most, d[1] * most, d[2] * most], TUNING.push, dt);
@@ -136,7 +136,7 @@ function landAt(s: Voyage, order: Order, dt: number): boolean {
   const goal = place ? directionAt(...place) : up;
   const flat = Math.sqrt(Math.max(0, 2 - 2 * dot(up, goal))) * body.radius;
   const level = levelAt(up, goal);
-  const top = topSpeedAt(Math.max(0, s.height));
+  const top = topSpeedAt(s.room);
   const v: Vec = [0, 0, 0];
   if (flat < land.above) {
     const down = Math.min(top, land.last + land.sink * s.height);

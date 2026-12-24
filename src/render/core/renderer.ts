@@ -1,5 +1,12 @@
 import { NoToneMapping, WebGLRenderer } from 'three';
-import type { FrameInfo, GameMode, GameRenderer, QualitySettings, RenderStats } from '@/contracts';
+import type {
+  FrameInfo,
+  GameMode,
+  GameRenderer,
+  QualitySettings,
+  QualityTier,
+  RenderStats,
+} from '@/contracts';
 import '../bodies/all';
 import { PostChain } from '../post/chain';
 import { defaultPostParams, type PostParams } from '../post/params';
@@ -32,6 +39,15 @@ export interface RendererOptions {
   spreadLoading?: boolean;
 }
 
+/** What is really drawn at the moment, in pixels. */
+export interface DrawnPicture {
+  tier: QualityTier;
+  /** The machine was too slow for the tier that was chosen. */
+  isLowered: boolean;
+  world: { width: number; height: number };
+  screen: { width: number; height: number };
+}
+
 /** The renderer of the game, with a way to prepare scenes that come later. */
 export interface PreparingRenderer extends GameRenderer {
   /** Queues a scene whose shaders should be ready early. Before `init` it does nothing. */
@@ -42,6 +58,8 @@ export interface PreparingRenderer extends GameRenderer {
   prepareAhead(): boolean;
   /** Forgets the queued work. */
   stopPreparing(): void;
+  /** For a sign that tells the player how sharp the picture is. */
+  drawn(): DrawnPicture;
 }
 
 export function createRenderer(options: RendererOptions = {}): PreparingRenderer {
@@ -58,7 +76,7 @@ class SceneRenderer implements PreparingRenderer {
   private cruiseView: CruiseSceneView | null = null;
   private readonly transitPost = defaultPostParams();
   private readonly cruisePost = defaultPostParams();
-  private readonly auto = new AutoQuality();
+  private readonly auto: AutoQuality;
   /** What the player asked for. The context holds what is drawn, which can be lower. */
   private chosen: QualitySettings | null = null;
   private canvas: HTMLCanvasElement | null = null;
@@ -69,7 +87,9 @@ class SceneRenderer implements PreparingRenderer {
   private frameMs = 0;
   private cpuMs = 0;
 
-  constructor(private readonly options: RendererOptions) {}
+  constructor(private readonly options: RendererOptions) {
+    this.auto = new AutoQuality(options.dynamicResolution !== false);
+  }
 
   async init(canvas: HTMLCanvasElement, quality: QualitySettings): Promise<void> {
     if (this.context) throw new Error('GameRenderer.init was called twice');
@@ -141,6 +161,7 @@ class SceneRenderer implements PreparingRenderer {
 
   resize(cssWidth: number, cssHeight: number, devicePixelRatio: number): void {
     this.css = { width: cssWidth, height: cssHeight, dpr: devicePixelRatio };
+    this.auto.setDisplay(devicePixelRatio);
     this.applySize();
   }
 
@@ -178,6 +199,17 @@ class SceneRenderer implements PreparingRenderer {
     );
     this.timer?.end();
     this.cpuMs += TUNING.statsBlend * (performance.now() - start - this.cpuMs);
+  }
+
+  drawn(): DrawnPicture {
+    const { css } = this;
+    const { x, y } = this.context?.shared.uResolution.value ?? { x: 0, y: 0 };
+    return {
+      tier: this.auto.tier,
+      isLowered: this.auto.isLowered,
+      world: { width: x, height: y },
+      screen: { width: Math.round(css.width * css.dpr), height: Math.round(css.height * css.dpr) },
+    };
   }
 
   stats(): RenderStats {
@@ -261,7 +293,7 @@ class SceneRenderer implements PreparingRenderer {
     if (!context || !chain) return;
     const tier = TIERS[context.quality.tier];
     const canvasDpr = Math.min(css.dpr, tier.maxCanvasDpr);
-    const worldDpr = Math.min(css.dpr, tier.maxWorldDpr) * this.auto.scale;
+    const worldDpr = this.auto.density;
     const width = Math.max(1, Math.round(css.width * canvasDpr));
     const height = Math.max(1, Math.round(css.height * canvasDpr));
     // Assigning a canvas size clears it, so skip that when only the internal scale moved.

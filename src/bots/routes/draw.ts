@@ -1,4 +1,7 @@
 import type { momentum } from '@/sim';
+import { CROSSINGS } from './clocks';
+import { ladderText } from './depth';
+import { fastChecks } from './fast';
 import { nameOfSide } from './fly';
 import { length, minus } from './maths';
 import { type Check, quietText, type Report, type Row } from './report';
@@ -340,14 +343,18 @@ const waysOf = (rows: Row[]): string =>
     .filter((side) => rows.some((r) => nameOfSide(r.tried.shape.side) === side))
     .join(', ');
 
-const checkText = (c: Check): string =>
-  `| ${c.id} | ${c.verdict.toUpperCase()} | ${c.asks} | ${c.says} |`;
+/** What is not held is marked, for a fail there asks nothing of the map. */
+const verdictText = ({ verdict, isHeld }: Check): string =>
+  `${verdict.toUpperCase()}${isHeld === false ? ', not held' : ''}`;
+
+const checkText = (c: Check): string => `| ${c.id} | ${verdictText(c)} | ${c.asks} | ${c.says} |`;
 
 /** The report in Markdown. `picture` is the file of its map. */
 export function writeReport(report: Report, picture: string, rules: number): string {
-  const { place, perfect, steady, twice, best, obvious, checks, boosts } = report;
+  const { place, perfect, steady, twice, best, rungs, obvious, checks, boosts } = report;
   const { id, version, arrival } = place.track;
-  const missed = checks.filter((c) => c.verdict === 'fail');
+  const held = checks.filter((c) => c.isHeld !== false);
+  const missed = held.filter((c) => c.verdict === 'fail');
   const about = (names: string[]): Check[] =>
     checks.filter((c) => names.some((k) => c.id.startsWith(k)));
   const table = (all: Check[]): string =>
@@ -356,13 +363,13 @@ export function writeReport(report: Report, picture: string, rules: number): str
 
 Flown with flight rules version ${rules}, the ship with the sling and no keel, ${boosts === 0 ? 'without boosts' : `and its ${boosts} boosts`}. Written by \`npm run route-report\`, which gives the same report every time.
 
-**${missed.length === 0 ? 'Every check passes.' : `${missed.length} of ${checks.length} checks fail: ${[...new Set(missed.map((c) => c.id))].join(', ')}.`}** The searching pilot went past the star these ways: ${waysOf(perfect)}.
+**${missed.length === 0 ? 'Every check that is held passes.' : `${missed.length} of the ${held.length} checks that are held fail: ${[...new Set(missed.map((c) => c.id))].join(', ')}.`}** The searching pilot went past the star these ways: ${waysOf(perfect)}.
 
 ![The map with the routes](${picture})
 
 ## 1. The routes
 
-The perfect pilot, one flight each. The crossing is 4 light-years. "In front" is the inside of the bend from the start to the gate, and "behind" is round the far side of the star.${arrival ? ` A pilot chooses where to arrive, ${arrival.least ? `${arrival.least} to ${arrival.radius} cu` : `up to ${arrival.radius} cu`} from the line through the star's middle, and the table says where as the incoming ship sees it. The obvious way starts where the map does.` : ''}
+The perfect pilot, one flight each. The crossing is ${CROSSINGS[0]} light-years. "In front" is the inside of the bend from the start to the gate, and "behind" is round the far side of the star.${arrival ? ` A pilot chooses where to arrive, ${arrival.least ? `${arrival.least} to ${arrival.radius} cu` : `up to ${arrival.radius} cu`} from the line through the star's middle, and the table says where as the incoming ship sees it. The obvious way starts where the map does.` : ''}
 
 ${HEAD}
 ${perfect.map((r) => rowText(r, arrival)).join('\n')}
@@ -392,7 +399,11 @@ ${table(about(['Z4', 'Z16', 'Z17', 'K3']))}
 
 These are judged on every run found, after a hunt for runs that are nearly the best on both clocks.
 
-${table(about(['C4', 'Z13']))}
+${table(about(['C4', 'C5', 'Z13', 'Z24']))}
+
+What it is worth to fly deep into the light: the best leg, which is the ship's clock with a crossing of ${CROSSINGS[0]} light-years, for a ship that never comes nearer to the middle of the star than so many of its radii, and grazes no other.
+
+${ladderText(rungs)}
 
 Each ghost at its best on the ship's clock:
 
@@ -412,19 +423,24 @@ ${report.ghosts.map((g) => `| ${g.name} | ${g.best.toFixed(2)} | ${g.most.toFixe
 export function writeRuling(reports: readonly Report[], seeds: readonly number[]): string {
   const [{ place, checks }] = reports as [Report];
   const row = (c: Check, passes: string): string =>
-    `| ${c.id} | ${c.verdict.toUpperCase()} | ${passes} | ${c.asks} | ${c.says} |`;
+    `| ${c.id} | ${verdictText(c)} | ${passes} | ${c.asks} | ${c.says} |`;
   // One missed run can turn a fail into a pass, so these look at what all the searches found.
   const runs = together(reports.map((r) => r.runs));
-  const once = [...surpriseChecks(runs), ...clockChecks(runs), ...twoStarChecks(runs)];
+  const once = [
+    ...surpriseChecks(runs),
+    ...clockChecks(runs),
+    ...twoStarChecks(runs),
+    ...fastChecks(runs),
+  ];
   const rows = checks
     .filter(({ id }) => once.every((c) => c.id !== id))
-    .map(({ id, asks }) => {
+    .map(({ id, asks, isHeld }) => {
       const all = reports.map((r) => r.checks.find((c) => c.asks === asks));
       const passes = all.filter((c) => c?.verdict === 'pass').length;
       const isMeasured = all.some((c) => c && c.verdict !== 'not measured');
       const verdict = isMeasured ? (2 * passes > all.length ? 'pass' : 'fail') : 'not measured';
       const says = all.map((c) => c?.says ?? 'no answer').join(' // ');
-      return row({ id, asks, verdict, says }, `${passes} of ${all.length}`);
+      return row({ id, asks, isHeld, verdict, says }, `${passes} of ${all.length}`);
     });
   return `# Ruling on ${place.track.id}, version ${place.track.version}
 

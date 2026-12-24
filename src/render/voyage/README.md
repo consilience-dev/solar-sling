@@ -16,9 +16,17 @@ showed, and glides to its own shape. A piece that is late shows as its parent fo
 | `relief.ts`  | measured slopes finer than a piece's points, lit pixel by pixel                    |
 | `trees.ts`   | single trees round the eye, where the ground stops being painted as a wood         |
 | `air.ts`     | the air over the sky. The ground has the same air in its own shader                |
+| `made.ts`    | the air, colours and clouds of a world from its numbers                            |
+| `clouds.ts`  | clouds with depth, from a ball in the distance to the inside of one                |
+| `rings.ts`   | the rings of Saturn                                                                |
 | `depth.ts`   | one depth for a stone under the ship and a planet far away                         |
 | `looks.ts`   | the numbers of every planet's air and colours                                      |
 | `source.ts`  | where pieces come from. The page has helpers in the background, `app/voyage/tiles` |
+
+**Clouds.** The weather of a whole planet is one map, drawn once by the graphics card. A ray through the layers asks it how
+much cloud stands where, and a block of noise gives the shapes. A small ball is worked out in the picture itself. A near
+one is worked out at half the size, with how far away it is, and laid over the picture. The same map throws the shadows on
+the ground. They hide no loading: the ground below them is there before the ship comes in.
 
 A forest is one rule in `sim/ground/forest.ts`. Far away the ground is painted by it. Within `TREES.reach` every tree
 stands at its own place by the same rule, and the paint gives way to them over the last part of that distance.

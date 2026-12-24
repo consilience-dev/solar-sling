@@ -17,12 +17,14 @@ const run = (seconds: number, side: number): Run => ({
     past: [],
   },
   charge: 1,
+  passing: 300,
+  inLight: 300,
   finish: seconds,
   ship: seconds + 20,
 });
 const verdicts = (perfect: Run[], steady: Run[], obvious = [run(20, 0)]) =>
   Object.fromEntries(
-    surpriseChecks({ perfect, steady, obvious })
+    surpriseChecks({ perfect, steady, obvious, clear: { perfect: [], steady: [] } })
       // The finish clock's come first, and each of the ship's clock says the same here.
       .reverse()
       .map((c) => [c.id, c.verdict]),
@@ -47,7 +49,14 @@ describe('whether the best way is a surprise', () => {
 
   it('counts the way over the star and its mirror image under it once', () => {
     const over = [run(10, 0), run(10.1, 90), run(10.2, -90)];
-    expect(inContention({ perfect: over, steady: over, obvious: [] })).toHaveLength(2);
+    expect(
+      inContention({
+        perfect: over,
+        steady: over,
+        obvious: [],
+        clear: { perfect: [], steady: [] },
+      }),
+    ).toHaveLength(2);
     expect(verdicts(over, over).N2b).toBe('fail');
   });
 
@@ -57,7 +66,12 @@ describe('whether the best way is a surprise', () => {
       return { ...r, shape: { ...r.shape, speed } };
     };
     const speeds = [at(300, 10), at(500, 10.1), at(150, 10.2)];
-    const runs = { perfect: speeds, steady: speeds, obvious: [] };
+    const runs = {
+      perfect: speeds,
+      steady: speeds,
+      obvious: [],
+      clear: { perfect: [], steady: [] },
+    };
     expect(inContention(runs)).toHaveLength(3);
     expect(verdicts(speeds, speeds).N2b).toBe('fail');
     expect(verdicts([...speeds, run(10.1, 180)], speeds).N2b).toBe('pass');
@@ -77,7 +91,12 @@ describe('whether the best way is a surprise', () => {
   it('takes a way that is the best for one pilot on one clock only', () => {
     // Nobody is near the best of another here: front is the perfect pilot's, over and behind are the steady pilot's.
     const soak = { ...run(15, 180), ship: 24 };
-    const runs = { perfect: [run(10, 0)], steady: [run(13, 90), soak], obvious: [run(20, 0)] };
+    const runs = {
+      perfect: [run(10, 0)],
+      steady: [run(13, 90), soak],
+      obvious: [run(20, 0)],
+      clear: { perfect: [], steady: [] },
+    };
     expect(inContention(runs).map((r) => r.name)).toEqual(['at 0', 'at 90', 'at 180']);
     expect(verdicts(runs.perfect, runs.steady).N2b).toBe('pass');
     // And a way that is no best, and not within 3% of one, does not count.

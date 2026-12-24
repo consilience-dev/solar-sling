@@ -12,7 +12,16 @@ const FIXED_LIGHT: Answers['lit'] = {
 const SHOVED: Answers['touched'] = {
   rule: 'yes: The ship is shoved off.',
   look: 'no: The ship sparks. The thing itself shows nothing.',
-  sound: 'part: The hit sounds the same on everything.',
+  sound: 'yes: By what was hit, and louder for a harder hit.',
+};
+const SCARRED: Answers['touched'] = {
+  ...SHOVED,
+  look: 'yes: A hollow with soot round it, larger for a harder hit. It glows, cools and stays.',
+};
+const HIT_HEAT: Answers['heated'] = {
+  rule: 'part: Only a hit heats it, by its speed. The heat does nothing to a ship.',
+  look: 'yes: The place glows from nearly white to dark red, and goes out.',
+  sound: 'no: Nothing is heard.',
 };
 const SOLID: Answers = {
   blocks: 'yes: The ship is shoved off.',
@@ -72,6 +81,14 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: ['render/ship/', `${IN}/ship.ts`, `${IN}/trim.ts`, `${IN}/points.ts`],
     still: 'saucer-sheet',
     variety: 'no: One hull in one paint. A second ship needs its size, handling and look as data.',
+    checks: {
+      afar: 'part: A player meets another ship only as a ghost, with an arrow at it.',
+      near: 'yes: Every side says which way it faces.',
+      card: 'no: No page tells what it is and what it can do.',
+      physics:
+        'part: Its moves are checked. The hull and what it is made of have no line (rulebook, "Invented machines").',
+      flight: 'part: The hull and the dodge are accepted from pictures (flight notes 38.11).',
+    },
     answers: {
       blocks: 'no: Ships pass through each other.',
       pulls: 'never: It is far too light.',
@@ -113,6 +130,15 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: [`${IN}/ghosts.ts`],
     still: 'ghosts-three',
     variety: 'part: One hull in five colours.',
+    checks: {
+      afar: 'yes: An arrow and a name show where one is.',
+      near: 'yes: A clear copy of the saucer in its own colour.',
+      card: 'part: Its name stands beside it.',
+      physics: 'never: It is a recording of a flight that obeyed the rules.',
+      flight: 'yes: It comes in beside the ship with its name (flight notes 75, point 3).',
+    },
+    near: 'ghosts-near',
+    owner: 'ghosts',
     answers: {
       ...SOLID,
       blocks: 'no: They are recordings, and nobody can touch them.',
@@ -130,17 +156,26 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: ['render/cruise/solids.ts'],
     still: 'momentum-belt-dense',
     variety: 'part: One shape at any size in three colours.',
+    checks: {
+      afar: 'part: A dark lump, hard to tell from the next one.',
+      near: 'part: Glowing cracks. On a large one the flat faces show, with nothing small on them.',
+      card: 'part: The word ROCK stands at the next one in the way.',
+      physics:
+        'yes: One at rest gives no speed. One that moves can, and only the way it goes (rulebook, "The one rule").',
+      flight:
+        'part: How one flies apart when it is hit is accepted from pictures (flight notes 80, point 3).',
+    },
     answers: {
       ...SOLID,
       touched: {
         rule: 'yes: The ship is shoved off, and may fly through that rock from then on.',
-        look: 'no: The ship sparks. The rock shows nothing.',
-        sound: 'part: The hit sounds the same on everything.',
+        look: 'yes: It flies apart in glowing pieces.',
+        sound: 'yes: A crunch, deeper for a large rock and louder for a harder hit.',
       },
       broken: {
-        rule: 'part: Up to 30 units in radius, when the ship has just dodged. Larger ones never.',
+        rule: 'part: Any that a ship runs into. One up to 30 units in radius bursts on a dodge, and harms nobody.',
         look: 'yes: It flies apart in glowing pieces.',
-        sound: 'part: It has the sound of a fuel pickup, not of breaking rock.',
+        sound: 'part: On a dodge it has the sound of a fuel pickup, not of breaking rock.',
       },
       moved: 'no: Some go their own set ways. A ship moves none of them.',
       lit: {
@@ -152,10 +187,17 @@ export const FLIGHT_THINGS: readonly Thing[] = [
   },
   {
     ...{ id: 'prop/shards', kind: 'prop', name: 'Pieces of a broken rock', places: ['race'] },
-    about: 'A small rock that bursts flies apart in 36 pieces, glowing where it broke.',
+    about: 'A rock that is hit or bursts flies apart in 36 pieces, glowing where it broke.',
     files: [`${IN}/shards.ts`],
     still: 'momentum-break',
     variety: 'part: Every burst flies differently, in one colour of stone.',
+    checks: {
+      afar: 'never: They last for a moment, beside the ship.',
+      near: 'yes: Broken pieces, glowing where they broke.',
+      card: 'never: They are gone in a moment.',
+      physics: 'no: How they fly and cool has no line.',
+      flight: 'part: Better than a rock that vanishes, from pictures (flight notes 80, point 3).',
+    },
     answers: {
       ...SOLID,
       blocks: 'no: They are only a picture and hit nobody.',
@@ -181,8 +223,19 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: [`${IN}/giants.ts`],
     still: 'momentum-giant-long',
     variety: 'part: Three shapes at any size.',
+    checks: {
+      afar: 'yes: Its outline tells the three apart.',
+      near: 'part: Rough stone, a little blurred, with nothing small on it.',
+      card: 'part: The word ROCK stands below it, as on any other.',
+      physics: 'yes: It stands still and gives no speed (rulebook, "The one rule").',
+      flight: 'part: All three are accepted from pictures (flight notes 46, point 1).',
+    },
+    far: 'momentum-giants',
+    near: 'momentum-scar-rock',
     answers: {
       ...SOLID,
+      touched: SCARRED,
+      heated: HIT_HEAT,
       broken: 'no: One is split already and glows inside, but nothing splits the others.',
       lit: {
         rule: 'no: Light does nothing to it.',
@@ -197,8 +250,20 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: [`${IN}/hulls.ts`],
     still: 'momentum-hull-glide',
     variety: 'part: Any length, width and curve, in one paint.',
+    checks: {
+      afar: 'part: A lit slab. Nothing in its outline says that it was a ship.',
+      near: 'part: Large plain plates, with no hatch, seam or rivet on them.',
+      card: 'no: Nothing tells what it is.',
+      physics:
+        'part: The glide along it is checked. Its size and what it is made of have no line (rulebook, "Invented machines").',
+      flight:
+        'part: It reads at once as a surface to fly along, from pictures (flight notes 32.6).',
+    },
+    far: 'momentum-hull-far',
     answers: {
       ...SOLID,
+      touched: SCARRED,
+      heated: HIT_HEAT,
       entered: {
         rule: 'yes: Belly first, to glide along on either side.',
         look: 'yes: Waves of light run out from under the ship.',
@@ -212,12 +277,22 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: [`${IN}/landmark-body.ts`],
     still: 'momentum-landmark-wreck',
     variety: 'part: The holes differ from map to map. The shape is always a ball.',
+    checks: {
+      afar: 'part: A round ball, with the same outline as the station and the moon.',
+      near: 'part: Rust and embers on plain plates. It is whole, with no hole to look into.',
+      card: 'part: The word WRECK stands below it.',
+      physics: 'yes: It stands still and gives no speed (rulebook, "The one rule").',
+      flight:
+        'part: Marks of hits on it are accepted from pictures, and its own patches hide them a little (flight notes 80, point 5).',
+    },
+    near: 'momentum-scar-wreck',
     answers: {
       ...SOLID,
+      touched: SCARRED,
       broken: 'no: It is torn already, and gets no new holes.',
       heated: {
-        rule: 'no: Nothing heats it.',
-        look: 'yes: It burns inside.',
+        ...HIT_HEAT,
+        look: 'yes: It burns inside, and the place of a hit glows and cools.',
         sound: 'no: Its fire is silent.',
       },
       entered: 'no: It is a solid ball. Nobody can fly in through the holes.',
@@ -229,9 +304,19 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: [`${IN}/landmark-body.ts`],
     still: 'momentum-landmark-station',
     variety: 'part: The windows differ from map to map. The shape is always a ball.',
+    checks: {
+      afar: 'part: A round ball, with the same outline as the wreck and the moon.',
+      near: 'part: Rows of lit windows on plain plates, and no dock or mast.',
+      card: 'part: The word STATION stands below it.',
+      physics: 'no: What it is and how it stands there has no line.',
+      flight: 'part: Marks of hits on it are accepted from pictures (flight notes 80, point 2).',
+    },
+    near: 'momentum-scar-station',
     answers: {
       ...SOLID,
       shines: 'no: Its windows glow, and their light falls on nothing.',
+      touched: SCARRED,
+      heated: HIT_HEAT,
       broken: {
         rule: 'no: Nothing breaks it.',
         look: 'part: The burnt-out station is its picture afterwards, but nothing leads there.',
@@ -246,6 +331,13 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: [`${IN}/landmark-body.ts`, 'render/bodies/planet/'],
     still: 'momentum-landmark-moon',
     variety: 'part: A seed shifts its craters.',
+    checks: {
+      afar: 'yes: A grey ball with craters.',
+      near: 'no: Nobody has looked at it from near.',
+      card: 'part: The word MOON stands below it.',
+      physics: 'no: So small and round a moon has no line.',
+      flight: 'part: Its night side is accepted from pictures (flight notes 47.3, point 1).',
+    },
     answers: { ...SOLID, pulls: 'no: Here it has no pull.' },
   },
   {
@@ -254,6 +346,15 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: [`${IN}/solid-rings.ts`, `${IN}/rings.ts`, `${IN}/approach.ts`],
     still: 'momentum-ring-100',
     variety: 'part: Any size, in green, or violet for a bonus.',
+    checks: {
+      afar: 'yes: A bright circle with a sign of its own.',
+      near: 'yes: Panels, numbers and lamps that run toward it.',
+      card: 'no: Nothing tells what it is for.',
+      physics:
+        'yes: Invented, and it obeys the one rule: a station of the beam, or only a mark (rulebook, "Exact, small liberty, invented").',
+      flight:
+        'part: Its light and the sign of its three states are accepted from pictures (flight notes 38.10).',
+    },
     answers: {
       ...FREE,
       blocks: 'no: It looks solid, but a ship flies through its tube.',
@@ -266,6 +367,14 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: [`${IN}/shutter.ts`, `${IN}/solid-rings.ts`],
     still: 'momentum-gate-shut',
     variety: ONE,
+    checks: {
+      afar: 'part: From 2,000 units only its sign shows.',
+      near: 'yes: Eight blades, shut in orange and open in teal.',
+      card: 'part: A sign says how much charge it waits for, and nothing says what it is.',
+      physics: 'no: What it does to a ship has no line.',
+      flight: 'yes: It opens, and lets a ship through without a jump (flight notes 55, point 1).',
+    },
+    far: 'momentum-gate-shut-far',
     answers: {
       ...FREE,
       blocks:
@@ -280,6 +389,13 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: ['render/cruise/sparks.ts', `${IN}/hud.ts`],
     still: 'momentum-ahead-row',
     variety: ONE,
+    checks: {
+      afar: 'part: A point of light and the word FUEL.',
+      near: 'part: A small sign that glows, the same for every one.',
+      card: 'part: The word FUEL stands at it.',
+      physics: 'no: What gives the fuel has no line.',
+      flight: 'part: Five in a row read at once, from pictures (flight notes 36.2).',
+    },
     answers: {
       ...FREE,
       carries: 'yes: Fuel.',
@@ -294,6 +410,13 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: ['render/cruise/sparks.ts', `${IN}/hud.ts`],
     still: 'momentum-ahead-ring',
     variety: ONE,
+    checks: {
+      afar: 'part: A point of light and the word BOOST.',
+      near: 'part: A small sign that glows, the same for every one.',
+      card: 'part: The word BOOST stands at it.',
+      physics: 'no: What gives the boost has no line.',
+      flight: 'no: The flight lead has not judged its look.',
+    },
     answers: {
       ...FREE,
       carries: 'yes: A boost.',
@@ -309,6 +432,14 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: [`${IN}/landmark.ts`, 'render/bodies/star/'],
     still: 'momentum-corner-far',
     variety: 'part: Any size and heat.',
+    checks: {
+      afar: 'part: A ball in the middle of the map, about as big as a ring.',
+      near: 'part: Its skin boils, but it is the older one and lacks what the stars of the shelf have.',
+      card: 'part: The word STAR stands at it.',
+      physics: 'no: How hard this one pulls is set by hand and has no line.',
+      flight:
+        'part: From afar it still reads as a ball in the middle of the map, from pictures (flight notes 30.7).',
+    },
     answers: {
       ...SOLID,
       blocks: 'yes: A ship that touches it is thrown clear.',
@@ -332,6 +463,14 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: [`${IN}/landmark-world.ts`, 'render/worlds/'],
     still: 'world-giant-near',
     variety: 'part: Three planet looks and one black hole, at any size.',
+    checks: {
+      afar: 'yes: It fills a side of the sky from anywhere in its map.',
+      near: 'part: Bands and a bright edge. Close to it the clouds are only streaks.',
+      card: 'no: Nothing tells which world it is.',
+      physics:
+        'part: Rightly a wall that turns no ship. Here it is 2,500 units in radius, and a true giant would be 2,800 (rulebook, "Turning, and which body suits which ship").',
+      flight: 'part: It reads as massive, from pictures (flight notes 35.1).',
+    },
     answers: {
       ...SOLID,
       pulls: 'part: Where its map says so.',
@@ -351,6 +490,14 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: [`${IN}/mist.ts`],
     still: 'momentum-mist',
     variety: 'part: Any shape and thickness, in one colour.',
+    checks: {
+      afar: 'never: It fills its whole map.',
+      near: 'part: A few pale threads round the ship.',
+      card: 'part: A line at the start says what it does.',
+      physics:
+        'yes: Gas at rest only slows a ship, and feeds it (rulebook, "What speeds the ship up").',
+      flight: 'yes: It holds a ship where it can still steer round the rocks (flight notes 39.19).',
+    },
     answers: GAS,
   },
   {
@@ -359,6 +506,14 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: [`${IN}/flowing.ts`],
     still: 'momentum-corner-river',
     variety: 'part: Any line and speed. The colour follows the star.',
+    checks: {
+      afar: 'part: Its threads show only from close by. From afar nothing says where it runs.',
+      near: 'yes: Threads run along with it, thicker where it is strong.',
+      card: 'part: A line says that the gas holds the ship.',
+      physics:
+        'yes: It takes a ship up to its own speed and no further (rulebook, "What speeds the ship up").',
+      flight: 'yes: It carries a ship with its engine off past the star (flight notes 47).',
+    },
     answers: { ...GAS, carries: 'yes: It takes a ship along and feeds it fuel.' },
   },
   {
@@ -367,6 +522,14 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     files: [`${IN}/ring-dust.ts`],
     still: 'momentum-flank-in',
     variety: 'part: Any width and tilt, in one colour.',
+    checks: {
+      afar: 'yes: A flat sheet with a clean edge.',
+      near: 'yes: Single grains go by.',
+      card: 'no: Nothing tells what it is.',
+      physics: 'no: How thick it is and how it slows a ship has no line.',
+      flight: 'part: It reads as matter and not as speed, from pictures (flight notes 36.6).',
+    },
+    near: 'momentum-flank-in-slow',
     answers: {
       ...GAS,
       carries: 'yes: It takes a ship along with it.',

@@ -18,6 +18,10 @@ export interface ForestSpec {
   slopes: readonly [number, number];
   /** The cosine between the place and the star where it is too cold for any, and where it is warm enough for all. */
   warm: readonly [number, number];
+  /** On a planet that turns, that cosine is the one of the latitude. */
+  isPolar?: boolean;
+  /** None grow lower than this, m: the edge of the sea. */
+  above?: number;
   /** What the roof of leaves gives back of the light, seen from above with the gaps in it. */
   roof: Tone;
   /** The usual height of a grown tree, m. */
@@ -80,7 +84,9 @@ export function forestAt(
   radius: number,
   cell: number,
 ): number {
-  const warm = smoothstep(spec.warm[0], spec.warm[1], noon);
+  if (spec.above !== undefined && height < spec.above) return 0;
+  const sun = spec.isPolar ? Math.sqrt(1 - y * y) : noon;
+  const warm = smoothstep(spec.warm[0], spec.warm[1], sun);
   if (warm <= 0) return 0;
   const holds = 1 - smoothstep(spec.slopes[0], spec.slopes[1], slope);
   if (holds <= 0) return 0;
