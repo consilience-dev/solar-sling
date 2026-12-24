@@ -30,10 +30,10 @@ type Crossing = crossing.Crossing;
 export const planOf = (sums: Sums, { lightYears, charge, k, mark }: Choices): Crossing =>
   sums.planCrossing(lightYears, charge === 'full' ? sums.chargeFor(0, mark) : charge, { k, mark });
 
-const LAST = { name: 'Last time', color: '#9fe8ff' };
+const LAST = { name: 'Last time', color: '#9fe8ff', isOwn: true };
 
 /** The plan as the display wants it. The one flown before it is its ghost, if it had the same distance. */
-export function displayPlan(c: Crossing, before: Crossing | null): CrossingPlan {
+export function displayPlan(sums: Sums, c: Crossing, before: Crossing | null): CrossingPlan {
   const burn = { seconds: c.burn, years: c.yearsPerBurn };
   const isGhost = before?.lightYears === c.lightYears && before.topLevel !== c.topLevel;
   return {
@@ -41,6 +41,7 @@ export function displayPlan(c: Crossing, before: Crossing | null): CrossingPlan 
     topLevel: c.topLevel,
     fullLevel: c.fullLevel,
     sections: { burn, coast: { seconds: c.coast, years: c.yearsCoasting }, brake: burn },
+    withTwice: c.levelsShort > 0 ? sums.secondsAboard(c.lightYears, 2 * c.charge, c.drive) : null,
     ghost: isGhost ? { ...LAST, topLevel: before.topLevel } : null,
   };
 }

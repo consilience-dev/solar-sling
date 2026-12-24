@@ -39,7 +39,7 @@
 }
 
 .crossing-ship {
-  width: max(150px, calc(214 * var(--u)));
+  width: max(164px, calc(214 * var(--u)));
 }
 .crossing-ladder {
   display: grid;
