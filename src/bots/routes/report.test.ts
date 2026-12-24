@@ -78,7 +78,7 @@ describe('the route report', () => {
     expect(drawMap(again)).toBe(drawMap(report));
   });
 
-  it('puts the best road round both stars in the table, with how far behind it is', () => {
+  it('puts the best road close past both stars in the table, with how far behind it is', () => {
     const [row] = report.perfect;
     expect(report.twice).toEqual([]);
     expect(writeReport(report, 'map.svg', RULES)).not.toContain('both stars');
@@ -87,8 +87,10 @@ describe('the route report', () => {
       { clock: 'ship', behind: 0, row: row! },
     ];
     const text = writeReport({ ...report, twice }, 'map.svg', RULES);
-    expect(text).toContain('the best road round both stars on the finish clock, 4.27 s behind: ');
-    expect(text).toContain("round both stars on the ship's clock, and the best of all: ");
+    expect(text).toContain(
+      'the best road close past both stars on the finish clock, 4.27 s behind: ',
+    );
+    expect(text).toContain("close past both stars on the ship's clock, and the best of all: ");
   });
 
   it('passes a check that passes in two searches of three, or in four of six', () => {
@@ -103,6 +105,12 @@ describe('the route report', () => {
     expect(of('pass', 'fail', 'pass', 'fail', 'fail', 'pass')).toContain('| Z4 | FAIL | 3 of 6 |');
     expect(of('pass', 'fail', 'fail')).toContain('| Z4 | FAIL | 1 of 3 |');
     expect(of('pass', 'pass', 'pass')).toContain('| K3a | NOT MEASURED |');
+  });
+
+  it('names each road of the picture on a line of its own', () => {
+    const rows = [...drawMap(report).matchAll(/width="22" height="5" .*?<text x="\d+" y="(\d+)"/g)];
+    expect(rows.length).toBeGreaterThan(1);
+    expect(new Set(rows.map((r) => r[1])).size).toBe(rows.length);
   });
 
   it('writes nothing that is not a number', () => {

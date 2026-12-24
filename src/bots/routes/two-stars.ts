@@ -1,3 +1,4 @@
+import { ROUND } from './fly';
 import type { Check } from './report';
 import { bar, clockName, least, percent, type Run, type Runs, secs } from './runs';
 import { CLOCKS, type Clock } from './search';
@@ -5,15 +6,20 @@ import { inContention } from './surprise';
 
 /** The bars of FB4, Z18, for a system with two stars. */
 const TUNING = {
-  /** A road round both is so near the best. */
+  /** A road past both is so near the best. */
   close: 0.03,
   /** The perfect pilot's best flight on a clock lasts so long from the arrival to the gate, s. */
   leg: { least: 10, most: 14 },
 };
 
-/** It turns close round one star and close round the other. */
-export const isRoundBoth = ({ shape }: Pick<Run, 'shape'>): boolean => shape.other !== 'none';
-const isRoundOne = (run: Run): boolean => !isRoundBoth(run) && !run.shape.isGap;
+/** It passes close by both stars, whether it turns there or not. */
+export const isPastBoth = ({ shape }: Pick<Run, 'shape'>): boolean => shape.other !== 'none';
+const isRoundOne = ({ shape }: Run): boolean =>
+  !shape.isGap && shape.past.filter((p) => p.turn >= ROUND).length === 1;
+
+/** How far it turns at each star. There is no bar for it. */
+export const turnsOf = ({ past }: Run['shape']): string =>
+  past.map(({ name, turn }) => `${turn.toFixed(0)} degrees at ${name}`).join(' and ');
 
 /**
  * Whether two stars ask for two corners, judged on every run that was found, of one search or of several. Nothing is
@@ -31,18 +37,21 @@ export function twoStarChecks(runs: Runs): Check[] {
 function bothPays(runs: Runs, clock: Clock): Check {
   const { close } = TUNING;
   const said = (['perfect', 'steady'] as const).map((who) => {
-    const some = runs[who].filter(isRoundBoth);
+    const some = runs[who].filter(isPastBoth);
     if (some.length === 0)
       return { behind: Number.POSITIVE_INFINITY, says: `${who}: none arrives` };
     const run = least(some, clock);
     const lead = least(runs[who], clock)[clock];
     const late = run[clock] - lead;
     const how = late > 0 ? `${secs(late)} or ${percent(late / lead)} behind` : 'the best';
-    return { behind: late / lead, says: `${who}: ${secs(run[clock])}, ${how} (${run.name})` };
+    return {
+      behind: late / lead,
+      says: `${who}: ${secs(run[clock])}, ${how} (${run.name}; it turns ${turnsOf(run.shape)})`,
+    };
   });
   return {
     id: 'Z18a',
-    asks: `Is a road round both stars the best, or within ${bar(close)} of it, for the perfect pilot on the ${clockName[clock]}?`,
+    asks: `Is a road close past both stars the best, or within ${bar(close)} of it, for the perfect pilot on the ${clockName[clock]}?`,
     verdict: said[0]!.behind <= close ? 'pass' : 'fail',
     says: said.map((s) => s.says).join('. '),
   };
@@ -52,7 +61,7 @@ function onePays(runs: Runs): Check {
   const one = inContention(runs).filter(isRoundOne);
   return {
     id: 'Z18b',
-    asks: 'Is a road round one star in contention on some clock?',
+    asks: 'Is a road that turns round one star only in contention on some clock?',
     verdict: one.length > 0 ? 'pass' : 'fail',
     says: one.length > 0 ? `${one.length} of them: ${one.map((r) => r.name).join('; ')}` : 'none',
   };

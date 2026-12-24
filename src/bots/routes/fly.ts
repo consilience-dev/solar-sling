@@ -1,11 +1,11 @@
 import { acos, atan2, clamp, PI } from '@/core/dmath';
 import { flight, momentum } from '@/sim';
-import { dot, length, minus, times, unit, type Vec } from './maths';
+import { cross, dot, length, minus, plus, times, unit, type Vec } from './maths';
 import { ENTRY_W, fromStar, type Mark, type Place, type Star, shifted } from './track';
 
 /** How a flight went past its star. */
 export interface Shape {
-  /** The name of the star, and whether the flight also went close past another, before it or after. */
+  /** The name of the star that it turns round, or of the nearest if it turns round none, and whether the flight also went close past another, before it or after. */
   star: string;
   other: 'none' | 'before' | 'after';
   /** It went through the middle of the gap between two stars and near neither. `star` is the larger of them. */
@@ -21,7 +21,19 @@ export interface Shape {
   speed: number;
   /** Degrees that it went round the star in all, from the start to the gate. */
   swept: number;
+  /** The same of every star, where there are several, in the order of the place. */
+  past: Past[];
 }
+
+/** How a flight went past one of several stars. */
+export interface Past extends Pick<Shape, 'side' | 'height' | 'bright'> {
+  name: string;
+  /** Degrees by which its direction changed near there, in all. A wiggle and back is nothing. */
+  turn: number;
+}
+
+/** A flight that turns less than this near a star only passes it, degrees. */
+export const ROUND = 30;
 
 export interface Flown {
   arrived: boolean;
@@ -52,6 +64,8 @@ const TUNING = {
   falls: 5,
   /** So near to the surface of a second star is close, cu. */
   close: 300,
+  /** Near enough to a star, from its surface, for a turn to be a turn there, cu. */
+  reach: 500,
   /** The middle of a gap is this share of it. */
   gap: 0.5,
 };
@@ -122,8 +136,9 @@ export function fly(
 interface Pass {
   look: (s: momentum.Flight, speed: number) => void;
   tell: () => Pick<Shape, 'side' | 'height' | 'speed' | 'swept'>;
-  /** When it was nearest, s. */
+  /** When it was nearest, s, and by how many degrees it turned there. */
   when: () => number;
+  turn: () => number;
 }
 
 function passOf(star: Star, begin: momentum.Flight): Pass {
@@ -132,6 +147,8 @@ function passOf(star: Star, begin: momentum.Flight): Pass {
   let when = 0;
   let swept = 0;
   let last = unit(fromStar(star, begin));
+  let course = unit([begin.vx, begin.vy, begin.vz]);
+  let turn: Vec = [0, 0, 0];
   let side: number | null = null;
   let isBefore = dot(fromStar(star, begin), star.on) < 0;
   return {
@@ -143,6 +160,13 @@ function passOf(star: Star, begin: momentum.Flight): Pass {
         speedThere = speed;
         when = s.seconds;
       }
+      const heading = unit([s.vx, s.vy, s.vz]);
+      if (far - star.radius <= TUNING.reach) {
+        const axis = cross(course, heading);
+        const angle = acos(clamp(dot(course, heading), -1, 1));
+        if (length(axis) > 0) turn = plus(turn, unit(axis), angle);
+      }
+      course = heading;
       const now = times(here, 1 / far);
       swept += acos(clamp(dot(now, last), -1, 1));
       last = now;
@@ -157,6 +181,7 @@ function passOf(star: Star, begin: momentum.Flight): Pass {
       swept: (swept * 180) / PI,
     }),
     when: () => when,
+    turn: () => (length(turn) * 180) / PI,
   };
 }
 
@@ -193,27 +218,52 @@ function gapOf(stars: readonly Star[], i: number, k: number): Gap {
   };
 }
 
-/** The pass that says the most is the one nearest to the surface of a star, unless it went through a gap and near neither. */
+/**
+ * The pass that says the most is the nearest one of those with a turn, or the nearest of all where it turns round no star,
+ * unless it went through a gap and near neither.
+ */
 function shapeOf(
   { stars, hasMirror }: Place,
   passes: readonly Pass[],
   gaps: readonly Gap[],
 ): Shape {
   const all = passes.map((p) => p.tell());
-  const star = all.reduce((best, p, i) => (p.height < all[best]!.height ? i : best), 0);
+  const past =
+    stars.length > 1
+      ? stars.map(({ name, bright }, i) => {
+          const { side, height } = all[i]!;
+          return { name, side, height, bright, turn: passes[i]!.turn() };
+        })
+      : [];
+  const nearest = (from: number[]): number =>
+    from.reduce((best, i) => (all[i]!.height < all[best]!.height ? i : best));
+  const numbers = all.map((_, i) => i);
+  const turned = numbers.filter((i) => passes[i]!.turn() >= ROUND);
+  const star = nearest(turned.length > 0 ? turned : numbers);
   const close = all.findIndex((p, i) => i !== star && p.height < TUNING.close);
   const isBefore = close >= 0 && passes[close]!.when() < passes[star]!.when();
   const other = close < 0 ? 'none' : isBefore ? 'before' : 'after';
   for (const gap of gaps) {
-    const through = gap.through(all[star]!.height);
+    const through = gap.through(all[nearest(numbers)]!.height);
     if (!through) continue;
     const { name, bright } = stars[through.star]!;
     const { swept } = all[through.star]!;
     const { height, speed } = through;
-    return { star: name, bright, other, isGap: true, hasMirror, side: 0, height, speed, swept };
+    return {
+      star: name,
+      bright,
+      other,
+      isGap: true,
+      hasMirror,
+      side: 0,
+      height,
+      speed,
+      swept,
+      past,
+    };
   }
   const { name, bright } = stars[star]!;
-  return { star: name, bright, other, isGap: false, hasMirror, ...all[star]! };
+  return { star: name, bright, other, isGap: false, hasMirror, ...all[star]!, past };
 }
 
 const sideOf = ({ inside, up }: Star, here: Vec): number =>

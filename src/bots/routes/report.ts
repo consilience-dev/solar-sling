@@ -3,7 +3,7 @@ import { CROSSINGS, crossingSeconds, FULL_CHARGE } from './clocks';
 import { type Flown, fly, nameOfSide, STARTS } from './fly';
 import { mean } from './maths';
 import { routePilot, type Skill } from './pilot';
-import { watch } from './quiet';
+import { type Quiet, watch } from './quiet';
 import { bar, clockName, percent, type Run, type Runs, secs } from './runs';
 import {
   alone,
@@ -26,7 +26,7 @@ import {
 import { surpriseChecks } from './surprise';
 import type { Place } from './track';
 import { clockChecks, FLAT } from './two-clocks';
-import { isRoundBoth, twoStarChecks } from './two-stars';
+import { isPastBoth, twoStarChecks } from './two-stars';
 
 const TUNING = {
   /** The bars of FB4: Z4, Z16 and K3. Those of N2 and C4 are in `surprise.ts` and `two-clocks.ts`. */
@@ -92,8 +92,10 @@ export interface Report {
   runs: Runs;
   perfect: Row[];
   steady: Row[];
-  /** The perfect pilot's best road round both stars on each clock, and how far behind the best it is, s. None with one star. */
+  /** The perfect pilot's best road close past both stars on each clock, and how far behind the best it is, s. None with one star. */
   twice: { clock: Clock; behind: number; row: Row }[];
+  /** The best road of each clock, and its longest stretch with nothing to do. */
+  best: { clock: Clock; row: Row; quiet: Quiet }[];
   /** The computer's line, when the map has one: a flight along it for the picture. */
   line: Flown | null;
   ghosts: { name: string; best: number; most: number; flying: number; ship: number }[];
@@ -168,12 +170,18 @@ export async function makeReport(
 
   const perfect = table(found.perfect, 'P');
   const steady = table(found.steady, 'S');
-  // The best road round both stars, whether or not it is among the best.
+  // The best road past both stars, whether or not it is among the best.
   const twice = CLOCKS.flatMap((clock) => {
     const [first] = found.perfect[clock];
-    const both = found.perfect[clock].find(isRoundBoth);
+    const both = found.perfect[clock].find(isPastBoth);
     if (!first || !both) return [];
     return [{ clock, behind: score(clock, both) - score(clock, first), row: rowOf('B', both) }];
+  });
+  const first = CLOCKS.flatMap((clock) => {
+    const [t] = found.perfect[clock];
+    if (!t) return [];
+    const { quiet } = watch(place, routePilot(place, t.plan), undefined, t.plan.mark);
+    return [{ clock, row: rowOf('', t), quiet }];
   });
   const line = lineFlights(place);
   const ghosts = await flyGhosts(crew, found, effort);
@@ -190,6 +198,7 @@ export async function makeReport(
     perfect,
     steady,
     twice,
+    best: first,
     line: line?.[(line.length - 1) / 2] ?? null,
     ghosts,
     checks: [
@@ -253,6 +262,12 @@ async function stillWins(found: Found, crew: Crew, effort: Effort): Promise<Chec
   });
 }
 
+export function quietText({ from, to, heights, isBefore }: Quiet): string {
+  const where = isBefore ? 'on the way in' : 'once past the star';
+  const [a, b] = heights.map((h) => h.toFixed(0));
+  return `${secs(to - from)}, ${where}, from ${secs(from)} to ${secs(to)}, ${a} to ${b} cu from the star`;
+}
+
 /** Z4, Z16 and Z17: always something to do, a long dive, and after a good pass the ship points where it flies. */
 function alwaysBusy(place: Place, found: Found): Check[] {
   const { quiet, aside } = TUNING;
@@ -274,11 +289,7 @@ function alwaysBusy(place: Place, found: Found): Check[] {
     const { dive } = watch(place, routePilot(place, t.plan), aside.degrees, t.plan.mark);
     return [{ dive, says: `${secs(dive)} on the ${clockName[clock]}'s, ${describe(t)}` }];
   });
-  const stretches = all.map(({ name, quiet: { from, to, heights, isBefore } }) => {
-    const where = isBefore ? 'on the way in' : 'once past the star';
-    const [a, b] = heights.map((h) => h.toFixed(0));
-    return `${name}: ${secs(to - from)}, ${where}, from ${secs(from)} to ${secs(to)}, ${a} to ${b} cu from the star`;
-  });
+  const stretches = all.map((w) => `${w.name}: ${quietText(w.quiet)}`);
   return [
     check(
       'Z4',
