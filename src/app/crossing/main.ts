@@ -14,6 +14,7 @@ import {
   resultLine,
   SLIDERS,
 } from './choices';
+import { fillMoment, newMoment } from './moment';
 import { openPicture } from './view';
 
 /** A page to fly one crossing after another between two stars, second for second on the ship's own clock. */
@@ -25,8 +26,6 @@ const TUNING = {
   cardAfter: 1.2,
   /** The ship waits so long before the drive lights: one frame, so that the picture sees it light, s. */
   wait: -0.001,
-  /** After the arrival the ship drifts on toward the star, slower and slower, for so many seconds of its way. */
-  drift: 8,
   /** Dragging this share of the picture's height looks as far as the stick held right over. */
   drag: 0.5,
 };
@@ -235,7 +234,7 @@ for (const kind of ['pointerup', 'pointercancel'] as const)
     drag[0] = drag[1] = 0;
   });
 
-const moment = { seconds: 0, total: 0, burn: 0, coast: 0, level: 0, leftLy: 0 };
+const moment = newMoment();
 
 function frame(dt: number): void {
   controls.settle();
@@ -247,14 +246,7 @@ function frame(dt: number): void {
   if (!isReady) return;
   if (isFlying || seconds > 0) seconds += dt;
   crossing.crossingAt(plan, seconds, state);
-  const { drift } = TUNING;
-  const past = Math.max(0, seconds - plan.aboard);
-  moment.seconds = Math.min(seconds, plan.aboard) + drift * (1 - Math.exp(-past / drift));
-  moment.total = plan.aboard;
-  moment.burn = plan.burn;
-  moment.coast = plan.coast;
-  moment.level = state.level;
-  moment.leftLy = state.lightYearsLeft;
+  fillMoment(moment, plan, state, seconds);
   picture.update(moment, dragFrom ? drag : controls.look(), dt);
   if (!isFlying) return;
   display.update(displayNow(state));

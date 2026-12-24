@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { lighthouseLines } from '@/gen/momentum';
+import { crossing, momentum, starRun } from '@/sim';
+import { buildSystem, FIRST_RUN, RunSession, runLine, runTuning } from './session';
+
+const FRAME = 1 / 60;
+type Hands = (s: momentum.Flight) => momentum.FlightInput;
+
+function flyThrough(hands: Hands, frame = FRAME): RunSession {
+  const session = new RunSession(FIRST_RUN, runTuning());
+  for (let t = 0; !starRun.isOver(session.run); t += frame) {
+    if (t > 90) throw new Error('never arrives');
+    session.advance(frame, hands);
+  }
+  return session;
+}
+const pilots = Object.entries(lighthouseLines());
+
+describe('the first run, flown by the four pilots of the Lighthouse', () => {
+  it.each(pilots)('%s: both clocks agree with the sums', (_, line) => {
+    const { run } = flyThrough(momentum.linePilot(line));
+    const [system, over] = run.results;
+    expect(system!.charge).toBeGreaterThanOrEqual(1);
+    const aboard = crossing.secondsAboard(4.2, system!.charge);
+    expect(Math.abs(starRun.shipClock(run) - system!.seconds - aboard)).toBeLessThan(0.01);
+    expect(over!.charge).toBe(system!.charge);
+    const { years, seconds } = starRun.galaxyClock(run);
+    expect(years).toBe(4.2);
+    expect(Math.abs(seconds - system!.seconds - 2 / 3)).toBeLessThan(0.01);
+  });
+
+  it('gives the same result again from the same hands, at another frame rate', () => {
+    const line = lighthouseLines().legend;
+    const hands: momentum.FlightInput[] = [];
+    const pilot = momentum.linePilot(line);
+    const first = flyThrough((s) => {
+      const input = pilot(s);
+      hands.push({ ...input });
+      return input;
+    });
+    let on = 0;
+    const second = flyThrough(() => hands[on++]!, 1 / 144);
+    expect(second.run.results).toEqual(first.run.results);
+    expect(on).toBe(hands.length);
+  });
+
+  it('loses no time at the gate', () => {
+    const pilot = momentum.linePilot(lighthouseLines().ace);
+    const session = new RunSession(FIRST_RUN, runTuning());
+    let clock = 0;
+    while (session.run.system) {
+      session.advance(0.013, pilot);
+      clock += 0.013;
+    }
+    expect(starRun.shipClock(session.run)).toBeCloseTo(clock, 9);
+    expect(session.flight.outcome).toBe('arrived');
+  });
+
+  it('keeps the sky at rest through the whole system', () => {
+    const { flight } = flyThrough(momentum.linePilot(lighthouseLines().cadet));
+    expect(flight.topW).toBe(0);
+  });
+
+  it('flies the crossing again with the same charge, as practice', () => {
+    const session = flyThrough(momentum.linePilot(lighthouseLines().ace));
+    session.restart();
+    expect(starRun.shipClock(session.run)).toBe(0);
+    const pilot = momentum.linePilot(lighthouseLines().ace);
+    while (session.run.system) session.advance(FRAME, pilot);
+    session.advance(3, pilot);
+    const { charge } = session.run.results[0]!;
+    session.restartSection();
+    expect(session.run.system).toBeNull();
+    expect(session.run.moment.level).toBe(0);
+    expect(session.run.results[0]!.charge).toBe(charge);
+    expect(runLine(session.run)).toContain('practice');
+  });
+
+  it('knows its systems by id and version', () => {
+    expect(() => buildSystem({ type: 'system', map: 'lighthouse', version: 99 })).toThrow();
+    expect(() => buildSystem({ type: 'system', map: 'elsewhere', version: 1 })).toThrow();
+  });
+});

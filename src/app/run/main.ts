@@ -1,0 +1,340 @@
+import '@/ui/fonts';
+import '../crossing/crossing.css';
+import { lighthouseLines } from '@/gen/momentum';
+import { defaultQuality } from '@/render/core/quality';
+import { openRun } from '@/render/run';
+import { crossing, momentum, starRun } from '@/sim';
+import { createRaceDisplay, type FlightData } from '@/ui/race';
+import { createCrossingDisplay } from '@/ui/race/crossing';
+import type { Commands } from '../controls/bindings';
+import { aim, Controls, noHands, nothingHeld } from '../controls/input';
+import { displayNow, displayPlan } from '../crossing/choices';
+import { fillMoment, newMoment } from '../crossing/moment';
+import { HULL } from '../proto/adapter';
+import { el } from '../proto/dom';
+import { keyboardRows, padRows } from '../proto/hud';
+import { Sound } from '../proto/sound';
+import { applySettings, cameraValues, loadSettings } from '../proto/tune';
+import { FIRST_RUN, RunSession, runLine, runTuning } from './session';
+
+/** The first run as one flight: a system, its gate, a crossing and the arrival, with no cut and no loading between. */
+
+const TUNING = {
+  /** A longer frame than this is not caught up on, s. */
+  longestFrame: 0.1,
+  pixelRatio: 1.5,
+  /** The computer's last words stand for a moment before the timeline covers the picture, s. */
+  cardAfter: 1.2,
+  /** The list of keys folds away after so long in flight, s. */
+  readKeys: 8,
+  /** Full speed of the ship, cu/s, is so much of the speed of light. */
+  lightAt: { speed: 600, share: 0.05 },
+};
+
+type Command = 'run' | 'section' | 'go' | 'mute';
+const COMMANDS: Commands<Command> = {
+  keys: { KeyR: 'run', Enter: 'go', KeyT: 'section', KeyM: 'mute' },
+  pad: { 8: 'run', 9: 'section' },
+  shared: { 0: 'go' },
+};
+
+const host = document.getElementById('view')!;
+const overlay = document.getElementById('display')!;
+const page = document.getElementById('page')!;
+
+async function start(): Promise<void> {
+  const canvas = el('canvas');
+  host.append(canvas);
+  const { game, view } = await openRun(canvas, defaultQuality('high'));
+  const settings = loadSettings();
+  const tuning = runTuning();
+  const session = new RunSession(FIRST_RUN, tuning);
+  const controls = new Controls<Command>(COMMANDS);
+  controls.keys = settings.keys;
+  controls.buttons = settings.buttons;
+  controls.feel = { deadzone: settings.deadzone, sensitivity: settings.sensitivity };
+  const sound = new Sound();
+  const race = createRaceDisplay(overlay, { again: () => {}, next: () => {}, watch: () => {} });
+  const cross = createCrossingDisplay(overlay);
+  const held = nothingHeld();
+  const hands = noHands();
+  const moment = newMoment();
+  let pilot: momentum.Pilot | null = null;
+  let isFlying = false;
+  let isReady = false;
+  let section: starRun.Section['type'] | null = null;
+  let flown: momentum.Flight | null = null;
+  let since = 0;
+  let clock = 0;
+
+  /** The sliders and the way the ship turns go by the settings of the flight's page and by the device in use. */
+  const settle = () => {
+    applySettings(settings, tuning, controls.device);
+    // A run rests the sky and gives nothing for a chain, whatever the page says.
+    Object.assign(tuning, { ringChain: false });
+  };
+  settle();
+  for (const one of [view.flight, view.crossing]) one.setCameraValues(cameraValues(settings));
+  view.flight.setCamera('free');
+  view.flight.setFreeLooks(settings.freeLooks);
+  view.flight.setRoofRules({ ring: settings.ringRoof, free: settings.freeRoof });
+  view.flight.setWorldIsDown(settings.worldIsDown);
+
+  const fly = (s: momentum.Flight): momentum.FlightInput => {
+    controls.step();
+    controls.read(held);
+    if (pilot) return pilot(s);
+    const { right, up } = view.flight.cameraAxes();
+    return aim(
+      held,
+      {
+        engine: 'rocket',
+        invertPitch: settings.invertPitch,
+        cameraRight: right,
+        cameraUp: up,
+      },
+      hands,
+    );
+  };
+
+  const line = el('p', 'line');
+  const button = (text: string, does: () => void) => {
+    const node = el('button', '', text);
+    node.type = 'button';
+    node.onclick = () => {
+      node.blur();
+      does();
+    };
+    return node;
+  };
+  const copy = button('Copy', () => {
+    navigator.clipboard.writeText(line.textContent ?? '').then(
+      () => {
+        copy.textContent = 'Copied';
+      },
+      () => {
+        // Refused inside a frame: the line is selected, for the player's own copy.
+        getSelection()?.selectAllChildren(line);
+        copy.textContent = 'Selected';
+      },
+    );
+  });
+  const keyRows = () => {
+    const rows =
+      controls.device === 'pad'
+        ? padRows(settings, controls.padStatus().names)
+        : keyboardRows(settings);
+    return rows.map(([caps, does]) => ({ keys: caps.map(({ name }) => name), does }));
+  };
+  const go = button('Go', () => begin());
+  go.className = 'go';
+  const card = el(
+    'section',
+    'card',
+    el('h1', '', 'The first run'),
+    el('p', '', 'Fly close to the star to charge the drive. The gate opens when it holds enough.'),
+    el('p', '', 'More charge makes the crossing after the gate shorter. Is it worth the time?'),
+    go,
+  );
+  page.append(
+    card,
+    el('div', 'result', line, copy),
+    el(
+      'div',
+      'again',
+      button('Again (R)', () => restart()),
+      button('This part (T)', () => restartSection()),
+    ),
+  );
+
+  const show = (what: 'choices' | 'crossing' | 'result') => {
+    page.dataset.shows = what;
+  };
+
+  /** The picture and the display follow the section being flown. */
+  function follow(): void {
+    const { run, flight } = session;
+    if (run.system && flown !== flight) {
+      flown = flight;
+      section = 'system';
+      isReady = false;
+      view.show('flight');
+      cross.show(false);
+      race.show(isFlying);
+      const done = () => {
+        if (flown === flight) isReady = true;
+      };
+      view.flight.load(flight.leg, HULL).then(done, (error: unknown) => {
+        console.error('The system could not be drawn.', error);
+        done();
+      });
+      return;
+    }
+    if (run.system || !run.crossing || (section === 'crossing' && since >= 0)) return;
+    section = 'crossing';
+    since = 0;
+    view.show('crossing');
+    view.crossing.jump();
+    race.show(false);
+    cross.show(true);
+    cross.start(displayPlan(run.crossing, null));
+  }
+
+  function begin(): void {
+    if (isFlying) return;
+    sound.start(1);
+    isFlying = true;
+    controls.release();
+    race.show(true);
+    race.keys(keyRows());
+    show('crossing');
+  }
+  function restart(): void {
+    session.restart();
+    since = -1;
+    isFlying = false;
+    begin();
+  }
+  function restartSection(): void {
+    if (starRun.isOver(session.run)) {
+      restart();
+      return;
+    }
+    session.restartSection();
+    since = -1;
+    show('crossing');
+  }
+
+  const data = (s: momentum.Flight): FlightData => {
+    const speed = Math.hypot(s.vx, s.vy, s.vz);
+    const { lightAt } = TUNING;
+    return {
+      speed,
+      // The clock and the charge show only on a course, which a system is.
+      rings: { taken: 0, of: 0 },
+      charge: { level: s.charge, light: s.light, isFolded: s.folded > 0 },
+      seconds: starRun.shipClock(session.run),
+      fuel: s.fuel / s.tuning.maxFuel,
+      isReserve: s.isDry,
+      hull: 0,
+      hullOf: 0,
+      hits: s.hits,
+      lightShare: (speed / lightAt.speed) * lightAt.share,
+    };
+  };
+
+  function drawFlight(dt: number): void {
+    const { flight, prev, events } = session;
+    const frame = { alpha: session.alpha, dt, time: clock };
+    const isOpen = momentum.isOpen(flight);
+    view.flight.setLock(isOpen ? -1 : 0);
+    view.flight.look(...controls.look());
+    view.flight.update(prev, flight, frame, events);
+    sound.frame(flight, events, 0);
+    for (const { type } of events) if (type === 'hit') race.notice({ kind: 'hit' });
+    events.length = 0;
+    race.update(data(flight));
+    if (flight.seconds > TUNING.readKeys) race.keys(null);
+    const { plan, results } = session.run;
+    const ahead = plan.sections[results.length + 1];
+    race.prompt(
+      isOpen && ahead?.type === 'crossing'
+        ? [
+            `Gate open. The crossing takes ${crossing.secondsAboard(ahead.lightYears, flight.charge).toFixed(1)} s with this charge`,
+          ]
+        : null,
+    );
+    game.render(frame);
+  }
+
+  function drawCrossing(dt: number): void {
+    const { run, flight } = session;
+    const c = run.crossing!;
+    const isThere = starRun.isOver(run);
+    if (isThere) since += dt;
+    fillMoment(moment, c, run.moment, isThere ? c.aboard + since : run.crossed);
+    const frame = { alpha: 1, dt, time: clock };
+    view.crossing.look(...controls.look());
+    view.crossing.update(moment, frame);
+    const isBurning = run.moment.part === 'burn' || run.moment.part === 'brake';
+    sound.frame({ ...flight, thrusting: isBurning }, [], 0);
+    cross.update(displayNow(run.moment));
+    game.render(frame);
+    if (isThere && since > TUNING.cardAfter && page.dataset.shows !== 'result') {
+      line.textContent = runLine(run);
+      copy.textContent = 'Copy';
+      cross.card(true);
+      show('result');
+    }
+  }
+
+  function frame(dt: number): void {
+    clock += dt;
+    controls.settle();
+    controls.read(held);
+    settle();
+    for (const command of controls.commands()) {
+      if (command === 'mute') sound.toggle();
+      else if (command === 'run') restart();
+      else if (command === 'section') restartSection();
+      else if (starRun.isOver(session.run)) restart();
+      else begin();
+    }
+    follow();
+    const waits = !isFlying || (section === 'system' && !isReady);
+    if (!waits) {
+      session.advance(dt, fly);
+      follow();
+    }
+    if (section === 'crossing') drawCrossing(dt);
+    else if (isReady) drawFlight(waits ? 0 : dt);
+  }
+
+  const fit = () =>
+    game.resize(
+      Math.max(1, host.clientWidth),
+      Math.max(1, host.clientHeight),
+      Math.min(devicePixelRatio || 1, TUNING.pixelRatio),
+    );
+  addEventListener('resize', fit);
+  fit();
+  race.show(false);
+  cross.show(false);
+  show('choices');
+
+  // The crossing is built while the start card is up, so that nothing is left to build at the gate.
+  const ahead = FIRST_RUN.sections.find((s) => s.type === 'crossing')!;
+  const { leg } = session.flight;
+  const [x, y, z] = leg.destination.normal!;
+  const gate = view.flight.scene.position.clone();
+  await view.crossing.load({
+    distance: ahead.lightYears,
+    from: leg,
+    start: gate.clone().set(leg.destination.x, leg.destination.y, leg.destination.z),
+    course: gate.clone().set(x, y, z),
+  });
+
+  let last: number | null = null;
+  const loop = (ms: number) => {
+    const dt = last === null ? 0 : Math.min(TUNING.longestFrame, (ms - last) / 1000);
+    last = ms;
+    frame(document.hidden ? 0 : dt);
+    requestAnimationFrame(loop);
+  };
+  // For checks without a graphics card: the page draws only when told to, `window.step(dt)`, and a pilot may fly it.
+  Object.assign(window, {
+    step: frame,
+    flyAs: (name: keyof ReturnType<typeof lighthouseLines>) => {
+      pilot = momentum.linePilot(lighthouseLines()[name]);
+    },
+    session,
+  });
+  if (location.hash === '#step') frame(0);
+  else requestAnimationFrame(loop);
+}
+
+start().catch((error: unknown) => {
+  console.error(error);
+  page.dataset.shows = 'choices';
+  page.replaceChildren(el('section', 'card', 'This page needs WebGL 2, and could not start here.'));
+});

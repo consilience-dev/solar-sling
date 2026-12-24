@@ -1,0 +1,119 @@
+import { type LighthouseMap, makeLighthouse } from '@/gen/momentum';
+import { ghosts, momentum, starRun } from '@/sim';
+import { copyState } from '../proto/copy';
+
+/** The first run: the Lighthouse, one crossing, and the arrival. */
+export const FIRST_RUN: starRun.RunPlan = {
+  id: 'first-run',
+  version: 1,
+  sections: [
+    { type: 'system', map: 'lighthouse', version: 1 },
+    { type: 'crossing', lightYears: 4.2, to: 'The next star' },
+  ],
+};
+
+/** The systems that this page can build, by id. */
+const MAPS: Readonly<Record<string, () => LighthouseMap>> = { lighthouse: makeLighthouse };
+
+export function buildSystem({ map, version }: starRun.SystemSection): LighthouseMap {
+  const leg = MAPS[map]?.();
+  if (leg?.version !== version) throw new Error(`No such system: ${map}, version ${version}`);
+  return leg;
+}
+
+const TUNING = {
+  step: 1 / 120,
+  /** In a system the sky is at rest: nothing there moves near the speed of light. */
+  rapidity: 0,
+  startFuel: 100,
+};
+
+/** The flight's own settings, but for rapidity, which neither starlight nor a hit changes in a run. */
+export const runTuning = (): momentum.FlightTuning => ({
+  ...momentum.FLIGHT_TUNING,
+  startFuel: TUNING.startFuel,
+  gateW: 0,
+  hitW: 0,
+  skimW: 0,
+  ringChain: false,
+});
+
+/** One pilot's run, stepped by the clock of the page. It knows no picture. */
+export class RunSession {
+  run: starRun.StarRun;
+  flight!: momentum.Flight;
+  /** One step before `flight`, to draw between the two. */
+  prev!: momentum.Flight;
+  /** What happened since the page last emptied it. */
+  readonly events: momentum.FlightEvent[] = [];
+  /** Time that is not flown yet, s. Less than a step. */
+  private carry = 0;
+
+  constructor(
+    readonly plan: starRun.RunPlan,
+    readonly tuning: momentum.FlightTuning,
+  ) {
+    this.run = starRun.createRun(plan);
+    this.enter();
+  }
+
+  /** The whole run from its start, and no longer practice. */
+  restart(): void {
+    this.run = starRun.createRun(this.plan);
+    this.enter();
+  }
+
+  restartSection(): void {
+    starRun.restartSection(this.run);
+    this.enter();
+  }
+
+  /** Share of a step between `prev` and `flight`. */
+  get alpha(): number {
+    return this.carry / TUNING.step;
+  }
+
+  /** Flies `dt` seconds. A step that ends a section hands the time left over to the next one. */
+  advance(dt: number, hands: (flight: momentum.Flight) => momentum.FlightInput): void {
+    this.carry += dt;
+    while (this.run.system && this.carry >= TUNING.step) {
+      this.carry -= TUNING.step;
+      copyState(this.prev, this.flight);
+      const input = ghosts.roundInput(hands(this.flight), this.tuning);
+      momentum.stepFlight(this.flight, input, TUNING.step);
+      this.events.push(...this.flight.events);
+      starRun.stepRun(this.run, 0);
+    }
+    if (this.run.system) return;
+    starRun.stepRun(this.run, this.carry);
+    this.carry = 0;
+    this.enter();
+  }
+
+  private enter(): void {
+    if (starRun.sectionOf(this.run)?.type !== 'system' || this.run.system) return;
+    const next = starRun.awaitedSystem(this.run)!;
+    this.flight = momentum.createFlight(buildSystem(next), TUNING.rapidity, this.tuning);
+    this.prev = momentum.createFlight(this.flight.leg, TUNING.rapidity, this.tuning);
+    copyState(this.prev, this.flight);
+    this.events.length = 0;
+    this.carry = 0;
+    starRun.enterSystem(this.run, this.flight);
+  }
+}
+
+/** The result as one line, to copy and paste. */
+export function runLine(run: starRun.StarRun): string {
+  const parts = run.results.map(({ type, seconds, charge, topLevel }) =>
+    type === 'system'
+      ? `system ${seconds.toFixed(2)} s, left with charge ${charge.toFixed(2)}`
+      : `crossing ${seconds.toFixed(2)} s, top level ${topLevel!.toFixed(1)}`,
+  );
+  const { years, seconds } = starRun.galaxyClock(run);
+  return [
+    ...parts,
+    `ship's clock ${starRun.shipClock(run).toFixed(2)} s`,
+    `outside ${years.toLocaleString('en-US')} years and ${seconds.toFixed(2)} s`,
+    ...(run.isPractice ? ['practice'] : []),
+  ].join(' · ');
+}
