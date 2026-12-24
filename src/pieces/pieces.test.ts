@@ -16,7 +16,7 @@ const SEEDS = [1, 2, 3, 40];
 const seedsOf = ({ seeds }: MapPiece): readonly number[] => seeds ?? SEEDS;
 
 /** The plainest options that a map takes. */
-const plain = (piece: MapPiece) => optionsOf(piece, { density: 1, weight: 20 });
+const plain = (piece: MapPiece) => optionsOf(piece, { density: 1 });
 
 /** What a map has, asked of the map itself. */
 function hasOf({ gates, destination, surfaces }: map.WorldMap): MapHas[] {

@@ -57,7 +57,6 @@ export const CANYON_FREE_AT = -4;
 /** The Pair, after the canyon's two numbers. */
 export const PAIR_AT = -5;
 export const ROW = -1;
-const USUAL_WEIGHT = 20;
 export const FREE_FLIGHT = 0;
 export const FIRST_RINGS = 1;
 /** The first courses where nothing slows the ship and the way bends. */
@@ -103,22 +102,13 @@ function placeOf(number: number): readonly [kind: string, seed: number] {
 }
 
 /**
- * Which course has a number. `weight` is the pull of a map on the ground, cu/s². `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps
+ * Which course has a number. `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps
  * this choice.
  */
-export function chooseCourse(
-  number: number,
-  density: number,
-  weight = USUAL_WEIGHT,
-): ghosts.CourseChoice {
+export function chooseCourse(number: number, density: number): ghosts.CourseChoice {
   const [kind, seed] = placeOf(number);
   const map = mapOf(kind)!;
-  return {
-    kind,
-    id: String(seed),
-    version: map.version,
-    options: optionsOf(map, { density, weight }),
-  };
+  return { kind, id: String(seed), version: map.version, options: optionsOf(map, { density }) };
 }
 
 export const LIGHTHOUSE = chooseCourse(LIGHTHOUSE_AT, 1);
@@ -132,13 +122,13 @@ export function courseTitle(number: number): string {
 }
 
 /**
- * How fast that truly is in km a second, on a map where a cu is less than a km. On the larger ones the ship flies in a stream
+ * How fast that is in km a second, on a map where a cu is less than a km. On the larger ones the ship flies in a stream
  * near light speed, and this is null.
  */
 export function paceOf(leg: Readonly<momentum.FlightLeg>, speed: number): number | null {
-  const { id, ground } = leg as { id?: unknown; ground?: { lapse: number } };
+  const { id } = leg as { id?: unknown };
   const map = typeof id === 'string' ? mapOf(id) : undefined;
-  return map && map.kmPerCu < 1 ? (speed * map.kmPerCu) / (ground?.lapse ?? 1) : null;
+  return map && map.kmPerCu < 1 ? speed * map.kmPerCu : null;
 }
 
 type Kind = Pick<ghosts.CourseChoice, 'kind'>;

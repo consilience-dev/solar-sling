@@ -30,20 +30,14 @@ const main = (s: Flight): number => leg.gates.filter((g, i) => !g.isBonus && s.g
 const RINGS = leg.gates.filter(({ isBonus }) => !isBonus).length;
 
 /** Coasts on with the roof held toward `up`, for so long or until `isDone`. */
-function coast(
-  state: Partial<Flight>,
-  up: (s: Flight) => Vec,
-  seconds: number,
-  isDone = never,
-  ahead?: Vec,
-) {
+function coast(state: Partial<Flight>, up: (s: Flight) => Vec, seconds: number, isDone = never) {
   const s = launch();
   Object.assign(s, state);
   const before = speedOf(s);
   while (s.seconds < seconds && !isDone(s)) {
     const roof = up(s);
     const speed = speedOf(s);
-    const nose: Vec = ahead ?? [s.vx / speed, s.vy / speed, s.vz / speed];
+    const nose: Vec = [s.vx / speed, s.vy / speed, s.vz / speed];
     const input = {
       ...momentum.idle(),
       pitch: 5 * dot(nose, s.up) - 0.9 * s.pitchRate,
@@ -86,8 +80,8 @@ describe('flying the canyon', () => {
     expect(s.hits).toBeLessThanOrEqual(3);
   });
 
-  /** Hands off round the first bend on its outer wall, coming in with this speed upward. */
-  function ride(rising: number) {
+  it('lets a ship ride the outer wall round the first bend', () => {
+    // The hollow wall of the bend under the ledge.
     const at = leg.surfaces.findIndex((s) => (s.bend ?? 0) < -400 && s.y < leg.ground.ledge);
     const wall = leg.surfaces[at]!;
     const radius = -wall.bend!;
@@ -97,45 +91,20 @@ describe('flying the canyon', () => {
       const far = Math.sqrt(x * x + z * z);
       return [x / far, 0, z / far];
     };
-    const start = {
-      ...{ x: axis.x - radius + 24, y: -415, z: axis.z + 10, vx: 0, vy: rising, vz: 260 },
-      ...{ nose: [0, 0, 1] as Vec, up: [1, 0, 0] as Vec, right: [0, -1, 0] as Vec },
-    };
-    return { ...coast(start, inward, 8, (s) => s.x > axis.x - 20 || s.hits > 0), at };
-  }
-
-  it('lets a ship ride the outer wall round the first bend in an arc, up and down again', () => {
-    const { s, before, after, at } = ride(35);
+    const { s, before, after } = coast(
+      {
+        ...{ x: axis.x - radius + 24, y: -390, z: axis.z + 10, vx: 0, vy: 0, vz: 260 },
+        ...{ nose: [0, 0, 1], up: [1, 0, 0], right: [0, -1, 0] },
+      },
+      inward,
+      8,
+      (s) => s.x > axis.x - 20,
+    );
     console.log(`round the first bend: ${before.toFixed(0)} in, ${after.toFixed(0)} out`);
     expect([s.hits, s.bounces]).toEqual([0, 0]);
     expect(s.gliding).toBe(at);
-    expect(s.vy).toBeLessThan(0);
+    expect(s.vx / after).toBeGreaterThan(0.95);
     expect(after).toBeGreaterThan(0.75 * before);
-  });
-
-  it('drops a ship off the wall that comes in level and does nothing', () => {
-    expect(ride(0).s.hits).toBe(1);
-  });
-
-  /** Falls from rest in the middle of the canyon, belly down, from so high over the floor. */
-  const fall = (height: number) =>
-    coast(
-      {
-        ...{ x: 0, y: leg.ground.floor + 30 + height, z: 900, vx: 0, vy: -0.1, vz: 0 },
-        ...{ nose: [0, 0, 1], up: [0, 1, 0], right: [1, 0, 0] },
-      },
-      () => [0, 1, 0],
-      8,
-      (s) => s.hits > 0,
-      [0, 0, 1],
-    ).s;
-
-  it('sets a ship down softly from a small height only', () => {
-    const near = fall(30);
-    expect([near.hits, near.bounces]).toEqual([0, 0]);
-    expect(speedOf(near)).toBeLessThan(1);
-    expect(fall(100).bounces).toBeGreaterThan(0);
-    expect(fall(300).hits).toBe(1);
   });
 
   it('has walls in the wreck that take a soft landing, bounce a firm one and hurt a hard one', () => {

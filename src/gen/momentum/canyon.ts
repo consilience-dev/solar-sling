@@ -59,12 +59,10 @@ const TUNING = {
     /** Half a pipe, open to the sky. */
     trough: { from: 740, length: 200, radius: 85, y: -480 },
   },
-  /**
-   * Mars pulls with 3.71 m/s², all the way down, which is 0.742 cu/s². Its middle is far below. A stronger pull is the
-   * same Mars seen faster than it happens: at n times the speed every push looks n² times as strong. So 20 is a flight
-   * seen 5.2 times as fast, of a ship with an engine of 2.3 g, and not of one with 61 g.
-   */
-  pull: { mars: 0.742, usual: 20, depth: 680_000 },
+  /** The morning fog on the floor. With thrust held a ship settles near 220 cu/s in it. */
+  fog: { y: -500, radius: 170, gas: { drag: 0.55, pull: 160, fuel: 5, edge: 70 } },
+  /** Mars pulls with 3.7 m/s², all the way down. Its middle is far below. */
+  pull: { force: 0.74, depth: 680_000 },
   /**
    * The way that the rings lead: where on which section, 0 to 1, how far to the right, and how high. Those with a radius
    * have a ring, and the others only steer the ghosts.
@@ -122,8 +120,8 @@ const TUNING = {
     brake: 60,
     cadet: { speed: 150, grip: 55, delay: 0.1 },
     pilot: { speed: 195, grip: 70, delay: 0.03 },
-    ace: { speed: 260, grip: 62, delay: 0 },
-    legend: { speed: 230, grip: 100, delay: 0 },
+    ace: { speed: 260, grip: 70, delay: 0 },
+    legend: { speed: 260, grip: 120, delay: 0 },
   },
 };
 
@@ -155,8 +153,6 @@ interface Stop {
 
 /** What the picture needs of the canyon beyond its surfaces. */
 export interface CanyonGround {
-  /** The flight is seen so many times as fast as it happens. */
-  lapse: number;
   rim: number;
   ledge: number;
   floor: number;
@@ -592,11 +588,10 @@ const gateOf = (end: Spot) => {
 
 /**
  * Down into a canyon and through it: a wall to ride, a wreck to bounce about in, three bridges, a needle to go round,
- * and a tunnel or the way over the top. With `isFree` there are no rings and no clock. `weight` is how hard everything is
- * pulled down, cu/s².
+ * and a tunnel or the way over the top. With `isFree` there are no rings and no clock.
  */
-export function makeCanyon({ isFree = false, weight = TUNING.pull.usual } = {}): CanyonMap {
-  const { rim, ledge, floor, pull, room, wisps, way, bonus, wreck, par } = TUNING;
+export function makeCanyon({ isFree = false } = {}): CanyonMap {
+  const { rim, ledge, floor, fog, pull, room, wisps, way, bonus, wreck, par } = TUNING;
   const { rock, laid, end } = build();
   const spans = spanOf(laid);
   const destination = gateOf(end);
@@ -606,11 +601,10 @@ export function makeCanyon({ isFree = false, weight = TUNING.pull.usual } = {}):
   const NOWHERE = 1e6;
   return {
     id: isFree ? 'canyonFree' : 'canyon',
-    version: 2,
+    version: 1,
     seed: 5,
     length: destination.z,
     ground: {
-      lapse: Math.sqrt(weight / pull.mars),
       ...{ rim, ledge, floor, low: rock.low, high: rock.high },
       sun: [low[0] * level, high, low[2] * level],
     },
@@ -635,11 +629,18 @@ export function makeCanyon({ isFree = false, weight = TUNING.pull.usual } = {}):
           .slice(1)
           .map(({ x, y, z }) => ({ x, y, z })),
     orbs: [],
-    // The fog on the floor is only to be seen. The air of Mars is far too thin to hold a ship.
-    mist: [],
+    mist: [
+      {
+        ...fog.gas,
+        tube: {
+          line: middle.map(({ x, z }) => ({ x, y: fog.y, z })),
+          radius: fog.radius,
+        },
+      },
+    ],
     pulls: [
       {
-        ...{ x: 0, y: -pull.depth, z: 0, pull: weight },
+        ...{ x: 0, y: -pull.depth, z: 0, pull: pull.force },
         ...{ near: 2 * pull.depth, fade: 3 * pull.depth, reach: 4 * pull.depth },
       },
     ],

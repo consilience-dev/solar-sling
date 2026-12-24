@@ -17,22 +17,19 @@ await fetchAllMaps();
 
 const MODEL = { startFuel: 100 };
 
-it.each([0.742, 20, 45])(
-  'has four ghosts in the canyon at a pull of %d, a clear step apart, that take every ring',
-  (weight) => {
-    const course = chooseCourse(CANYON_AT, 1, weight);
-    const leg = buildCourse(course);
-    const race = new GhostRace(0.8, MODEL);
-    race.start(course, { leg, tuning: defaultTuning(leg, MODEL) });
-    for (let frame = 0; frame < 2000 && race.rivals().length < 4; frame++) race.work();
-    const lines = race.rivals();
-    expect(lines.map(({ id }) => id)).toEqual(['cadet', 'pilot', 'ace', 'legend']);
-    lines.slice(1).forEach(({ seconds }, i) => {
-      expect(seconds).toBeLessThan(lines[i]!.seconds - 1.5);
-    });
-    expect(lines.map(({ missed }) => missed)).toEqual([0, 0, 0, 0]);
-  },
-);
+it('has four ghosts in the canyon, a clear step apart, that take every ring', () => {
+  const course = chooseCourse(CANYON_AT, 1);
+  const leg = buildCourse(course);
+  const race = new GhostRace(0.8, MODEL);
+  race.start(course, { leg, tuning: defaultTuning(leg, MODEL) });
+  for (let frame = 0; frame < 2000 && race.rivals().length < 4; frame++) race.work();
+  const lines = race.rivals();
+  expect(lines.map(({ id }) => id)).toEqual(['cadet', 'pilot', 'ace', 'legend']);
+  lines.slice(1).forEach(({ seconds }, i) => {
+    expect(seconds).toBeLessThan(lines[i]!.seconds - 2);
+  });
+  expect(lines.map(({ missed }) => missed)).toEqual([0, 0, 0, 0]);
+});
 
 it('goes back and forth between the race and the free flight, and nothing else leads there', () => {
   expect(nextCourse(CANYON_AT)).toBe(CANYON_FREE_AT);
@@ -43,10 +40,7 @@ it('goes back and forth between the race and the free flight, and nothing else l
 });
 
 it('says how fast the ship is in km a second, and only on a map this small', () => {
-  const at = (n: number, weight?: number) => paceOf(buildCourse(chooseCourse(n, 1, weight)), 200);
-  expect(at(CANYON_AT, 0.742)).toBeCloseTo(1);
-  // Seen 5.2 times as fast as it happens.
-  expect(at(CANYON_AT)).toBeCloseTo(0.193, 3);
-  expect(at(CANYON_FREE_AT)).toBeCloseTo(0.193, 3);
+  expect(paceOf(courseFor(CANYON_AT, 1), 200)).toBeCloseTo(1);
+  expect(paceOf(courseFor(CANYON_FREE_AT, 1), 200)).toBeCloseTo(1);
   expect(paceOf(courseFor(FIRST_RINGS, 1), 200)).toBeNull();
 });
