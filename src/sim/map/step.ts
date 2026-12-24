@@ -113,9 +113,8 @@ function gather(s: Visitor, dt: number): void {
   const star = s.leg.gates.find((g) => g.light);
   if (!star) return;
   s.folded = Math.max(0, s.folded - dt);
-  const isOpen = s.charge < 1 && s.folded === 0;
-  s.light = isOpen ? lightAt(star, s, s.leg.rocks, s.t) : 0;
-  s.charge = Math.min(1, s.charge + s.light * dt);
+  s.light = s.folded > 0 ? 0 : lightAt(star, s, s.leg.rocks, s.t);
+  s.charge += s.light * dt;
 }
 
 /** The light of a star at a place, as a share of a full charge a second. None behind a rock. */
