@@ -93,10 +93,12 @@ describe('the lessons', () => {
     },
   );
 
-  it('take the star, its pull and its light from the Lighthouse', () => {
+  it('take the star and its pull from the Lighthouse, and shine with a light of their own', () => {
     const { leg } = find('light 1');
     const map = makeLighthouse();
-    expect(leg.gates[0]!.light).toEqual(map.gates[0]!.light);
+    // The race's light is set for a quick pass and a crossing after it. A first loop needs its own.
+    expect(leg.gates[0]!.light!.at).toBe(map.gates[0]!.light!.at);
+    expect(leg.gates[0]!.light!.rate).toBeGreaterThan(map.gates[0]!.light!.rate);
     expect(leg.rocks[0]!.radius).toBe(map.rocks[map.landmark.rock]!.radius);
     expect(leg.pulls![0]!.pull).toBe(map.pulls![0]!.pull);
     expect(leg.destination.isShut).toBe(true);

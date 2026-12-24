@@ -36,8 +36,9 @@ const at = (
 
 export default [
   flight('lighthouse-start', { leg, seconds: 1.5, lock: 0 }),
-  flight('lighthouse-near', at([-420, -60, -900], [-100, 60, -300], 350, 0.2)),
-  flight('lighthouse-pass', at([-330, 60, -180], [-150, 160, 330], 380, 0.6)),
-  flight('lighthouse-far-side', at([-60, 100, 420], [760, 450, 480], 380, 1)),
-  flight('lighthouse-gate', at([1200, 560, 420], [2050, 800, 500], 420, 1, 'ring')),
+  flight('lighthouse-near', at([-620, -200, -900], [-150, 100, -300], 350, 0.2)),
+  flight('lighthouse-pass', at([-330, -60, -330], [150, 60, -320], 420, 0.6)),
+  flight('lighthouse-over', at([-330, 330, -330], [330, 560, 60], 480, 0.7)),
+  flight('lighthouse-far-side', at([-420, -100, 420], [350, 200, 480], 200, 0.9)),
+  flight('lighthouse-gate', at([500, 200, 120], [1240, 451, 180], 480, 1, 'ring')),
 ];

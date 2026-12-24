@@ -40,6 +40,8 @@ export interface FlightView {
   setFreeLooks(looks: FreeLooks): void;
   /** The mark for where the nose has to go to get to the ring. */
   setPushMark(on: boolean): void;
+  /** In a system: seconds of the crossing that one more second in this light saves, or null. */
+  setLightWorth(saves: number | null): void;
   setEdgeRush(on: boolean): void;
   /** Near a big world the view's down turns toward it. */
   setWorldIsDown(on: boolean): void;
