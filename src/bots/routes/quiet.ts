@@ -1,6 +1,6 @@
 import { acos, clamp, PI } from '@/core/dmath';
 import { flight, map, momentum } from '@/sim';
-import { LONGEST, passOf, ROUND, startAt } from './fly';
+import { LONGEST, lastPass, passOf, startAt } from './fly';
 import { dot, length, minus, unit, type Vec } from './maths';
 import { above, fromStar, type Mark, type Place, type Star } from './track';
 
@@ -117,8 +117,7 @@ export function watch(
 interface After {
   star: Star;
   pass: ReturnType<typeof passOf>;
-  /** When it last came into the bright light, s, or null if it never did, and when it was last there. */
-  entered: number | null;
+  /** When it was last in the bright light, s. */
   lit: number;
   aside: Watched['aside'];
   look: (
@@ -129,21 +128,16 @@ interface After {
 
 export function afterStar(star: Star, begin: momentum.Flight): After {
   const pass = passOf(star, begin);
-  let isIn = false;
   let off = 0;
   const after: After = {
     star,
     pass,
-    entered: null,
     lit: 0,
     aside: { seconds: 0, most: 0 },
     look: (s, { seconds, lean, degrees, isBurning }) => {
       pass.look(s, length([s.vx, s.vy, s.vz]));
       const far = length(fromStar(star, s));
-      const wasIn = isIn;
-      isIn = far <= star.bright;
-      if (isIn && !wasIn) after.entered = s.seconds;
-      if (isIn) after.lit = s.seconds;
+      if (far <= star.bright) after.lit = s.seconds;
       // A nose that wanders while the ship coasts does no harm: what counts is a burn to the side.
       if (lean <= degrees) off = 0;
       else if (isBurning) off += seconds;
@@ -161,25 +155,9 @@ export function afterStar(star: Star, begin: momentum.Flight): After {
   return after;
 }
 
-/**
- * The star that a flight's pass is at (FB4, Z18). A brake on the way to a star is braking, however close past another one
- * the ship has come. Where it entered no bright light and turned round nothing, it is the star that it came nearest to.
- */
-export function lastOf(afters: readonly After[]): After {
-  const latest = (some: After[], when: (a: After) => number): After | undefined =>
-    [...some].sort((a, b) => when(b) - when(a))[0];
-  return (
-    latest(
-      afters.filter((a) => a.entered !== null),
-      (a) => a.entered!,
-    ) ??
-    latest(
-      afters.filter((a) => a.pass.turn() >= ROUND),
-      (a) => a.pass.when(),
-    ) ??
-    latest([...afters], (a) => -a.pass.tell().height)!
-  );
-}
+/** The star that a flight's pass is at. */
+export const lastOf = (afters: readonly After[]): After =>
+  afters[lastPass(afters.map((a) => a.pass))]!;
 
 function isNear({ track }: Place, s: momentum.Flight): boolean {
   const at: Vec = [s.x, s.y, s.z];

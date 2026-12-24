@@ -27,10 +27,16 @@ export const surpriseChecks = (runs: Runs): Check[] => [
     const on = `on the ${clockName[clock]}`;
     if (runs.perfect.length === 0 || runs.obvious.length === 0)
       return [answer('N2', `Is there a way through at all, ${on}?`, false, 'none was found')];
-    return [beatsObvious(runs, clock, on), otherWay(runs, clock, on)];
+    return [
+      beatsObvious(runs, clock, on),
+      { ...otherWay(runs, clock, on), isHeld: clock === 'finish' },
+    ];
   }),
   ...(runs.clear.perfect.length > 0
-    ? CLOCKS.map((c) => otherWay(runs.clear, c, `on the ${clockName[c]}, ${NO_GRAZE}`))
+    ? CLOCKS.map((c) => ({
+        ...otherWay(runs.clear, c, `on the ${clockName[c]}, ${NO_GRAZE}`),
+        isHeld: false,
+      }))
     : []),
   threeWays(runs),
 ];

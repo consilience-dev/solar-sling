@@ -46,6 +46,8 @@ export interface Flown {
   depth: number;
   /** The cu that it kept to spare over the height that hands can hold at every star. Less than 0 where it grazed one. */
   spare: number;
+  /** How fast it was where it came nearest to the last star on its way, cu/s. */
+  passing: number;
   hits: number;
   fuel: number;
   top: number;
@@ -134,6 +136,7 @@ export function fly(
     spare: Math.min(
       ...passes.map((p, i) => p.tell().height - TUNING.graze * place.stars[i]!.radius),
     ),
+    passing: passes[lastPass(passes)]!.tell().speed,
     hits: s.hits,
     fuel: s.fuel,
     top,
@@ -154,6 +157,28 @@ export interface Pass {
   /** When it was nearest, s, and by how many degrees it turned there. */
   when: () => number;
   turn: () => number;
+  /** When it last came into the star's bright light, s, or null if it never did. */
+  entered: () => number | null;
+}
+
+/**
+ * Which star a flight's pass is at (FB4, Z18): the last whose bright light it entered, or else the last that it turned
+ * round. A brake on the way to a star is braking, however close past another one the ship has come. Where it did neither,
+ * it is the star that it came nearest to.
+ */
+export function lastPass(passes: readonly Pass[]): number {
+  const latest = (when: (p: Pass) => number | null): number | undefined =>
+    passes
+      .flatMap((p, i) => {
+        const at = when(p);
+        return at === null ? [] : [{ i, at }];
+      })
+      .sort((a, b) => b.at - a.at)[0]?.i;
+  return (
+    latest((p) => p.entered()) ??
+    latest((p) => (p.turn() >= ROUND ? p.when() : null)) ??
+    latest((p) => -p.tell().height)!
+  );
 }
 
 export function passOf(star: Star, begin: momentum.Flight): Pass {
@@ -166,11 +191,16 @@ export function passOf(star: Star, begin: momentum.Flight): Pass {
   let turn: Vec = [0, 0, 0];
   let side: number | null = null;
   let isBefore = dot(fromStar(star, begin), star.on) < 0;
+  let entered: number | null = null;
+  let isIn = false;
   return {
     look: (s, speed) => {
       const here = fromStar(star, s);
       const far = length(here);
       const height = above(star, s);
+      const wasIn = isIn;
+      isIn = far <= star.bright;
+      if (isIn && !wasIn) entered = s.seconds;
       if (height < nearest) {
         nearest = height;
         speedThere = speed;
@@ -198,6 +228,7 @@ export function passOf(star: Star, begin: momentum.Flight): Pass {
     }),
     when: () => when,
     turn: () => (length(turn) * 180) / PI,
+    entered: () => entered,
   };
 }
 

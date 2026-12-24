@@ -18,6 +18,7 @@ const run = (finish: number, charge: number): Run => ({
     past: [],
   },
   charge,
+  passing: 300,
   finish,
   ship: finish + crossingSeconds(charge, CROSSINGS[0]),
 });

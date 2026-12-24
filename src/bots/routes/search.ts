@@ -142,6 +142,8 @@ const TUNING = {
   outside: 4,
   /** What a cu too near to the star counts for in a climb that has to stay out, s. */
   tooDeep: 0.05,
+  /** What a cu/s too slow past the last star counts for in a climb that has to be fast there, s. */
+  tooSlow: 0.02,
   /** Plans in a job, and how fast a flight of the coarse grid has to be on the straight lines past the star, cu/s. */
   batch: 16,
   coarse: 180,
@@ -181,7 +183,9 @@ export const score = (clock: Clock, { flights }: Tried): number =>
 
 /** The nearest that its flights came to the surface of the star that the gate asks for, on the average, cu. */
 export const depthOf = ({ flights }: Tried): number => mean(flights.map((f) => f.depth));
-/** The same over the height that hands can hold, at every star. The flight that speaks for the rest may not graze one either. */
+/** How fast its flights went past the last star, on the average, cu/s. */
+export const passingOf = ({ flights }: Tried): number => mean(flights.map((f) => f.passing));
+/** The nearest that they came to any star, over the height that hands can hold there. The flight that speaks for the rest may not graze one either. */
 export function spareOf({ flights, shape }: Tried): number {
   const middle = flights.find((f) => f.shape === shape);
   return Math.min(mean(flights.map((f) => f.spare)), middle?.spare ?? Number.POSITIVE_INFINITY);
@@ -449,6 +453,7 @@ function climb(
   isBound: boolean,
   within = Number.POSITIVE_INFINITY,
   above?: number,
+  passing = 0,
 ): Tried {
   const rng = makeRng(seed);
   /** Behind `within`, and nearer to the star than `above`, it costs so much that a climb may begin there and comes in. */
@@ -457,7 +462,8 @@ function climb(
   const cost = (t: Tried): number =>
     score(clock, t) +
     TUNING.outside * Math.max(0, score('ship', t) - within) +
-    TUNING.tooDeep * tooDeep(t);
+    TUNING.tooDeep * tooDeep(t) +
+    TUNING.tooSlow * Math.max(0, passing - passingOf(t));
   /** A climb on both clocks tries all charges, as one for the ship's clock does. */
   const kind = within === Number.POSITIVE_INFINITY ? clock : 'ship';
   let best = start;
@@ -609,6 +615,8 @@ export type Job =
       within?: number;
       /** It should come no nearer than this to the surface of the star that the gate asks for, cu, and graze no star. */
       above?: number;
+      /** It should pass the last star at least so fast, cu/s. */
+      passing?: number;
     };
 
 /** Does the jobs, in any order, and gives their results in the order of the jobs. */
@@ -637,6 +645,7 @@ export function work(place: Place, job: Job): Tried[] {
       job.isBound,
       job.within,
       job.above,
+      job.passing,
     ),
   ];
 }
