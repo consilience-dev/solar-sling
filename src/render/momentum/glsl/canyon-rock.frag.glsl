@@ -12,6 +12,8 @@ uniform vec4 uLowAt[MOST];
 uniform vec4 uLowSize[MOST];
 uniform vec4 uHighAt[MOST];
 uniform vec4 uHighSize[MOST];
+// Both ends of the tunnel, and its radius.
+uniform vec4 uMouths[2];
 in vec3 vWorld;
 in vec3 vNormal;
 in vec2 vLight;
@@ -66,6 +68,17 @@ void main() {
     }
   }
 
+  // Round holes in the faces where the tunnel begins and ends, with a collar of ice that shines through the fog.
+  float collar = 0.0;
+  if (vKind < 0.5) {
+    for (int i = 0; i < 2; i++) {
+      if (uMouths[i].w <= 0.0) continue;
+      float past = distance(vWorld, uMouths[i].xyz) - uMouths[i].w;
+      if (past < 0.0) discard;
+      collar = max(collar, smoothstep(9.0, 5.0, past) + 0.35 * smoothstep(45.0, 0.0, past));
+    }
+  }
+
   // Never a wall between the camera and the ship: the rock there opens in a fine pattern of dots.
   vec3 sight = uShip - cameraPosition;
   float share = dot(vWorld - cameraPosition, sight) / dot(sight, sight);
@@ -78,11 +91,11 @@ void main() {
 
   vec3 n = normalize(vNormal);
   if (vKind < 2.5 && dot(n, toEye) < 0.0) n = -n;
-  float close = smoothstep(150.0, 25.0, away);
   float mid = smoothstep(2600.0, 300.0, away);
   float level = smoothstep(0.55, 0.85, n.y);
   // A fold smaller than a few pixels only makes the picture crawl, so it goes as they grow.
   float px = max(length(dFdx(vWorld)), length(dFdy(vWorld)));
+  float close = smoothstep(150.0, 25.0, away) * smoothstep(0.7, 0.15, px);
 
   // Layers of rock: thick beds of lava and dust, each with thin lines in it, not quite level.
   float dip = 0.02 * p.x - 0.013 * p.z + 13.0 * (valueNoise(p.xz * 0.004) - 0.5);
@@ -100,7 +113,7 @@ void main() {
   float gully = valueNoise(vec3(p.x * 0.055, h * 0.006, p.z * 0.055));
   c = mix(c, vec3(0.5, 0.23, 0.12), (1.0 - level) * smoothstep(0.55, 0.85, gully) * 0.55);
 
-  float height = 9.0 * bed * smoothstep(7.0, 2.0, px) + 2.4 * thin * smoothstep(1.2, 0.3, px) + 8.0 * gully * smoothstep(5.0, 1.5, px) + 3.0 * grain * smoothstep(1.6, 0.4, px);
+  float height = 9.0 * bed * smoothstep(7.0, 2.0, px) + 2.4 * thin * smoothstep(0.9, 0.2, px) + 8.0 * gully * smoothstep(5.0, 1.5, px) + 3.0 * grain * smoothstep(0.8, 0.15, px);
   if (close > 0.0) {
     float fine = fbm(p * 0.33, 3);
     height += close * 0.8 * fine;
@@ -184,5 +197,6 @@ void main() {
   float deep = smoothstep(rim, floorY, 0.5 * (cameraPosition.y + p.y));
   hazeColor = mix(hazeColor, vec3(0.27, 0.24, 0.36) + 0.3 * hazeColor * glare, 0.85 * deep);
   if (vKind < 2.5) c = mix(c, hazeColor, dusty);
+  c += vec3(0.12, 0.6, 0.85) * collar * 0.75 * exp(-away / 1500.0);
   outColor = vec4(c, 1.0);
 }

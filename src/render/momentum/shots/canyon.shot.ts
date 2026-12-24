@@ -14,9 +14,9 @@ export default [
   flight('canyon-rim', at(3.2)),
   flight('canyon-bend', at(9.5)),
   flight('canyon-wreck', at(15.5)),
-  flight('canyon-bridges', at(26)),
-  flight('canyon-needle', at(38)),
-  flight('canyon-mouth', at(45.5)),
-  flight('canyon-tunnel', at(48.5)),
+  flight('canyon-bridges', at(28.6)),
+  flight('canyon-needle', at(36.5)),
+  flight('canyon-mouth', at(48)),
+  flight('canyon-tunnel', at(51)),
   flight('canyon-sunrise', at(57)),
 ];

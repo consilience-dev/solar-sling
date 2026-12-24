@@ -406,6 +406,7 @@ export class FlightCamera {
     return true;
   }
 
+  /** The horizon comes level: on the ground there is only one way that is up. */
   private levelOnGround(dt: number): void {
     const { top, sight } = this;
     const { settle, most } = TUNING.ground;

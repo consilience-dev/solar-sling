@@ -46,8 +46,8 @@ const TUNING = {
   /** Natural bridges: the section they are in, how far along it, how thick along the way, and from where to where. */
   bridges: [
     { section: 5, at: 200, thick: 70, from: -365, to: -240 },
-    { section: 5, at: 470, thick: 80, from: -520, to: -385 },
-    { section: 5, at: 740, thick: 70, from: -330, to: -170 },
+    { section: 5, at: 470, thick: 80, from: -520, to: -400 },
+    { section: 5, at: 790, thick: 70, from: -300, to: -160 },
   ],
   /** The hulls of the wreck, by how far along its section they begin, and how far to the right of the middle. */
   wreck: {
@@ -78,8 +78,8 @@ const TUNING = {
     { section: 4, share: 0.5, side: -40, y: -350, ring: 60 },
     { section: 5, share: 0.05, side: 0, y: -430 },
     { section: 5, share: 0.25, side: 0, y: -450, ring: 50 },
-    { section: 5, share: 0.52, side: 0, y: -310, ring: 50 },
-    { section: 5, share: 0.8, side: 0, y: -420, ring: 50 },
+    { section: 5, share: 0.52, side: 0, y: -340, ring: 50 },
+    { section: 5, share: 0.86, side: 0, y: -395, ring: 50 },
     { section: 6, share: 0.5, side: 30, y: -390, ring: 60 },
     { section: 7, share: 0.5, side: 0, y: -390 },
     { section: 8, share: 0.5, side: 0, y: -390, ring: 60 },
@@ -110,7 +110,7 @@ const TUNING = {
   /** How far over the plain a ship may climb, and how far past the canyon it may go, before a current turns it back. */
   room: { up: 420, aside: 700, plain: 3000 },
   /** The careful ghost's time and a quarter more, s. */
-  par: 60,
+  par: 80,
   /** One stop every so many cu, and what each ghost does: its speed, in bends too, and how late it sees, s. */
   lines: {
     every: 90,

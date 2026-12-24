@@ -178,7 +178,7 @@ function rockOf(leg: momentum.FlightLeg, ground: Ground, light: CanyonLight): Bu
         Math.ceil(width / grid.level),
         KIND.level,
         (u, v) => {
-          const wide = isDisc ? (width / 2 + under) * v : (v - 0.5) * (width + 2 * under);
+          const wide = isDisc ? (width + under) * v : (v - 0.5) * (width + 2 * under);
           const [fx, fz] = [way[0], way[2]];
           let [far, side] = [(u - 0.5) * length, wide];
           if (bend !== undefined) {
@@ -226,6 +226,17 @@ function rockOf(leg: momentum.FlightLeg, ground: Ground, light: CanyonLight): Bu
   return build;
 }
 
+/** Where the tunnel begins and ends, in the picture's axes, with its radius. */
+function mouthsOf(leg: momentum.FlightLeg): Vector4[] {
+  const holes = leg.surfaces?.flatMap(({ openings, normal }) =>
+    normal[1] === 0 ? (openings ?? []) : [],
+  );
+  return [0, 1].map((i) => {
+    const hole = holes?.[i];
+    return hole ? new Vector4(hole.x, hole.y, -hole.z, hole.width) : new Vector4();
+  });
+}
+
 export class Canyon {
   readonly object = new Group();
   /** What the darkest parts of the picture lean toward. */
@@ -238,11 +249,7 @@ export class Canyon {
   private readonly shine: LightInfo;
   private seen = 1;
 
-  constructor(
-    ctx: RenderContext,
-    leg: momentum.FlightLeg,
-    private readonly ground: Ground,
-  ) {
+  constructor(ctx: RenderContext, leg: momentum.FlightLeg, ground: Ground) {
     const { rim, ledge, floor, sun, low, high } = ground;
     const { most, world, down } = TUNING;
     this.light = new CanyonLight(ground);
@@ -266,6 +273,7 @@ export class Canyon {
       });
     if (Math.max(low.length, high.length) > most) throw new Error('Too many openings to draw');
     const toSun = new Vector3(sun[0], sun[1], -sun[2]);
+    const defines = { MOST: most };
     const uniforms = {
       uTime: ctx.shared.uTime,
       uShip: { value: this.ship },
@@ -278,8 +286,9 @@ export class Canyon {
       uLowSize: { value: sizes(low) },
       uHighAt: { value: places(high) },
       uHighSize: { value: sizes(high) },
+      uMouths: { value: mouthsOf(leg) },
     };
-    const defines = { MOST: most };
+
     this.rock = new Mesh(
       geometry,
       new ShaderMaterial({
@@ -330,9 +339,6 @@ export class Canyon {
     this.shine.intensity = TUNING.shine * this.seen;
     return this.shine;
   }
-
-  /** Whether a place is under the rim. */
-  isDeep = ({ y }: Vector3): boolean => y < this.ground.rim;
 
   dispose(): void {
     this.object.removeFromParent();
