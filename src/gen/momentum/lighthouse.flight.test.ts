@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts/units';
 import { crossing, momentum } from '@/sim';
-import { lighthouseLines, lighthouseRaceLines, makeLighthouse } from './lighthouse';
+import { lighthouseLines, makeLighthouse } from './lighthouse';
 
 const SLOW = 120_000;
 /** The ship as everybody flies it: it keeps its drift, and has no keel. It arrives without boosts. */
@@ -242,23 +242,11 @@ describe('the Lighthouse', () => {
       expect(time).toBeLessThan(0.93 * times[i]!);
     });
     expect(fly(QUICK()).time).toBeLessThan(0.95 * times[3]!);
-  });
-
-  it('is flown by the same four for the voyage in a race of systems: later at the gate, and sooner at the next one', {
-    timeout: SLOW,
-  }, () => {
-    const all = (lines: ReturnType<typeof lighthouseLines>) =>
-      [lines.cadet, lines.pilot, lines.ace, lines.legend].map((line) => {
-        const { s, time } = fly(linePilot(line));
-        expect(s).toMatchObject({ outcome: 'arrived', hits: 0 });
-        return { time, aboard: time + crossing.secondsAboard(4, s.charge) };
-      });
-    const [race, toGate] = [all(lighthouseRaceLines()), all(lighthouseLines())];
-    race.slice(1).forEach(({ aboard, time }, i) => {
-      expect(aboard).toBeLessThan(race[i]!.aboard - 0.4);
-      expect(aboard).toBeLessThan(toGate[i + 1]!.aboard - 2);
-      // Not so the Pilot, whose way to the gate has room for one who does not use the sling.
-      if (i > 0) expect(time).toBeGreaterThan(toGate[i + 1]!.time);
+    // By the ship's clock over the leg, which a race goes by, nobody is without a rival within reach.
+    const legs = flights.map(({ s, time }) => time + crossing.secondsAboard(4, s.charge));
+    legs.slice(1).forEach((leg, i) => {
+      expect(leg).toBeLessThan(legs[i]! - 1.5);
+      expect(leg).toBeGreaterThan(0.8 * legs[i]!);
     });
   });
 

@@ -56,13 +56,12 @@ export const MAPS: readonly MapPiece[] = [
       return {
         build: () => map.makeLighthouse(),
         lines: map.lighthouseLines,
-        raceLines: map.lighthouseRaceLines,
       };
     },
   },
   {
     id: 'pair',
-    version: 6,
+    version: 7,
     name: 'The Pair',
     line: 'Two white dwarfs. Over both, a hard turn on the sling, and into the gate.',
     kmPerCu,
@@ -71,8 +70,8 @@ export const MAPS: readonly MapPiece[] = [
     seeds: [1],
     options: {},
     async load() {
-      const { makePair, pairLines, pairRaceLines } = await import('../gen/momentum/pair');
-      return { build: () => makePair(), lines: pairLines, raceLines: pairRaceLines };
+      const { makePair, pairLines } = await import('../gen/momentum/pair');
+      return { build: () => makePair(), lines: pairLines };
     },
   },
   {

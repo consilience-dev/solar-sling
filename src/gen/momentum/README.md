@@ -95,7 +95,7 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
   engine pushes, so it takes a ship that drifts and lets one that flies go through. A ship that does nothing after its first
   push is carried through the open gate in 17 to 27 s. Whoever follows the buoys with the trigger held takes 17 s.
 - **The ways of somebody who knows it** are in clear space. Over and under the star take 10 s with stick and thrust alone.
-  In front of it with the sling takes 7 to 9 s, and so fly the ghosts of the Legend and the Ace.
+  In front of it with the sling takes 7 to 9 s.
 - **The quick way is not the bright way.** The quickest pass brings just the light that the gate asks for. More of it, for a
   shorter crossing, costs a lower or a slower pass.
 - **Nobody is lost behind the gate.** A wide flat ring of gas there drifts in to the harbour, and the harbour drifts back to
@@ -112,10 +112,13 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
 
 - **The trigger alone never meets a star.** The ship arrives high on the left of the large star, already on the line: straight
   on it passes 250 cu or more over both. Whoever holds nothing else flies out behind, and the gas there brings the ship back.
-- **The gate is beside the small star, as high as the ship, and it is entered heading back.** So the way is a burn, a flip to the left over
+- **The gate is beside the small star, as high as the ship, and it is entered heading back.** So the way is a burn, a flip to the right over
   the small star, a second on the sling, and the gate ahead. It opens a second before a hand gets there.
+- **A lean to the large star pays.** The gate is on its side, so the way close by it is shorter and has more light: about a
+  second at the gate with the same swing. A touch costs three seconds or more. By light alone it could not pay: with the
+  gate on the other side a pass 150 cu from the star gave five points of charge and took longer than it saved.
 - **The safe road goes over the race line, not along it.** It is strong enough to turn a drifting ship, so where it lay on the
-  race line it also turned a racer too far. A drifting ship is through the gate in 30 s, at its first pass.
+  race line it also turned a racer too far. A drifting ship is through the gate in 28 s, at its first pass, and `par` is a little less than that.
 - **`mouth`** is a funnel: three streams that run together before the gate. It gathers a ship that comes out of the swing up to
   300 cu and 40° off. It ends short of the gate, since a slow ship came to rest where it met the gas from behind.
 - **The choice is how close.** Lower over the small star takes about a second longer to the gate and brings 1.5 times the light
@@ -124,12 +127,13 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
 - **Both stars shine** (`lamps`), and both move. The gas, the gate and the big rocks stand still.
 - **`gates[0]`** marks the small star where it is 5 s into the flight. Its `lamp` says which of `lamps` it is, for a camera
   or a mark that follows it.
-- **`arrival.sides`** offers the sides from which a drifting ship touches nothing: 115 to 170 degrees. The large star is drawn
+- **`arrival.sides`** offers the sides from which a drifting ship touches nothing: 115 to 165 degrees. The large star is drawn
   as a drop that stands out of the ball a ship hits, so all lanes keep clear of the drop.
 - **The falling gas is the danger.** A ship that lies in it with the engine off falls onto the small star within ten
   seconds. Turning aside with the engine on gets it out.
-- **The ghosts:** the Legend and the Ace turn on the sling, the Pilot on the engine alone, and the Cadet flies along the buoys.
-  `pairLines()` has their quickest ways to the gate, and `pairRaceLines()` their best in a race of systems.
+- **The ghosts** (`pairLines()`) have one line each, here and in a race, made for the ship's clock over the system and the
+  crossing after it. Each is within a sixth of the next, and they differ by how close to the small star they turn: the
+  Legend 120 cu, the Ace 260, the Pilot 720. The Cadet flies along the buoys.
 - `system` is what the view draws the stars from. There is no `landmark`.
 
 ## The straight
