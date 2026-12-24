@@ -21,6 +21,7 @@ import {
   throwShip,
 } from '../flight/index';
 import { addMoves, placeAt } from './orbit';
+import { type FirstTouch, firstTouch, withScar } from './scars';
 import { spotOn } from './surfaces';
 import type {
   Lamp,
@@ -80,6 +81,7 @@ export function createVisitor(leg: WorldMap, tuning: Visitor['tuning']): Visitor
     rockHit: new Uint8Array(leg.rocks.length),
     glided: new Uint8Array(leg.surfaces?.length ?? 0),
     skimmed: new Uint8Array(leg.rocks.length),
+    scars: [],
     wisps: 0,
     orbs: 0,
   };
@@ -295,7 +297,8 @@ function touchRocks(
     if (gap <= 0 && rock.shove !== undefined && along <= 0) continue;
     if (gap <= s.tuning.dodgeShell && isBreaking(s, rock)) burst(s, i, tell);
     else if (gap <= 0) {
-      touch(s, i, x, y, z, tell);
+      const met = firstTouch([ax, ay, az], [dx, dy, dz], reach);
+      touch(s, i, [x, y, z], { ...met, speed: met.speed / (s.t - before) }, tell);
     } else if (
       gap <= skimMargin &&
       along <= 1 &&
@@ -344,13 +347,15 @@ function burst(s: Visitor, index: number, tell: Tell<MapEvent>): void {
   tell({ type: 'break', index, x: s.x, y: s.y, z: s.z });
 }
 
-/** A rock shoves the ship off and gives way. A star throws it clear. (x, y, z) is the ship, seen from the rock. */
+/**
+ * A rock shoves the ship off and gives way. A star throws it clear. (x, y, z) is the ship, seen from the rock, and
+ * `met` is how they first touched.
+ */
 function touch(
   s: Visitor,
   index: number,
-  x: number,
-  y: number,
-  z: number,
+  [x, y, z]: Readonly<Dir>,
+  { out, speed }: FirstTouch,
   tell: Tell<ShipEvent | MapEvent>,
 ): void {
   const rock = s.leg.rocks[index]!;
@@ -369,7 +374,10 @@ function touch(
     const { hitShove } = s.tuning;
     shoveShip(s, [way[0] * hitShove, way[1] * hitShove, way[2] * hitShove]);
   }
-  tell({ type: 'crash', index: rock.of ?? index, x: s.x, y: s.y, z: s.z });
+  const r = rock.radius;
+  const at = { x: out[0] * r, y: out[1] * r, z: out[2] * r };
+  s.scars = withScar(s.scars, { rock: index, ...at, out, t: s.t, speed });
+  tell({ type: 'crash', index: rock.of ?? index, speed, x: s.x, y: s.y, z: s.z });
 }
 
 /** False while the ship is safe from harm. Afterwards it is so for a while. */
@@ -420,8 +428,16 @@ function touchSurfaces(s: Visitor, [x, y, z]: Dir, tell: Tell<ShipEvent | MapEve
       y: met.y + way[1] * out,
       z: met.z + way[2] * out,
     };
+    const speed = Math.max(0, -(s.vx * way[0] + s.vy * way[1] + s.vz * way[2]));
     throwShip(s, place, way, hitShove);
-    if (strike(s, tell)) tell({ type: 'crash', surface, x: s.x, y: s.y, z: s.z });
+    if (!strike(s, tell)) return;
+    const at = {
+      x: place.x - way[0] * radius,
+      y: place.y - way[1] * radius,
+      z: place.z - way[2] * radius,
+    };
+    s.scars = withScar(s.scars, { surface, ...at, out: way, t: s.t, speed });
+    tell({ type: 'crash', surface, speed, x: s.x, y: s.y, z: s.z });
   });
 }
 

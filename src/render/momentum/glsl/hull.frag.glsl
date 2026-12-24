@@ -1,5 +1,6 @@
 #include <common>
 #include <noise>
+#include <scars>
 uniform float uTime;
 uniform vec3 uShip;
 uniform float uPress; // how far the ship's field is pressed in, 0 to 1
@@ -40,9 +41,6 @@ void main() {
   vec3 n = normalize(vNormal);
   if (dot(n, toEye) < 0.0) n = -n;
   vec3 eye = toEye / away;
-  float key = saturate1(dot(n, normalize(vec3(-0.45, 0.8, 0.4))));
-  float fill = saturate1(dot(n, normalize(vec3(0.5, -0.7, 0.3))));
-  float rim = pow(1.0 - saturate1(dot(n, eye)), 3.0);
 
   vec3 c;
   vec3 glow = vec3(0.0);
@@ -86,6 +84,10 @@ void main() {
     float wave = pow(0.5 + 0.5 * sin(beside * 0.55 - uTime * 14.0), 3.0);
     glow += FIELD * uPress * exp(-beside * beside / 260.0) * (0.25 + 0.9 * wave);
   }
+  float rim = pow(1.0 - saturate1(dot(n, eye)), 3.0);
+  scarAt(vWorld, normalize(vNormal), c, n, glow);
+  float key = saturate1(dot(n, normalize(vec3(-0.45, 0.8, 0.4))));
+  float fill = saturate1(dot(n, normalize(vec3(0.5, -0.7, 0.3))));
   vec3 light = vec3(0.13, 0.13, 0.2) + vec3(1.15, 1.0, 0.85) * key + vec3(0.32, 0.26, 0.55) * fill;
   c = c * light + vec3(0.16, 0.2, 0.36) * rim * 0.6;
   // Far plates sink a little into the dark, as rocks do.

@@ -1,6 +1,7 @@
 // A round station of plates, or with WRECK the burnt-out shell of one.
 #include <common>
 #include <noise>
+#include <scars>
 uniform float uTime;
 uniform float uSeed;
 in vec3 vUnit;
@@ -70,10 +71,11 @@ void main() {
   glow += COOL * smoothstep(0.012, 0.008, abs(lat)) * (0.8 + 2.4 * beat);
 #endif
   c *= 1.0 - 0.7 * seam;
+  float rim = pow(1.0 - saturate1(dot(n, eye)), 3.0);
+  scarAt(vWorld, normalize(vUnit), c, n, glow);
 
   float key = saturate1(dot(n, normalize(vec3(-0.45, 0.7, 0.55))));
   float fill = saturate1(dot(n, normalize(vec3(0.6, -0.5, -0.4))));
-  float rim = pow(1.0 - saturate1(dot(n, eye)), 3.0);
   c *= vec3(0.12, 0.12, 0.2) + vec3(1.2, 1.05, 0.86) * key + vec3(0.3, 0.24, 0.55) * fill;
   c += vec3(0.16, 0.24, 0.5) * rim * 0.7;
   outColor = vec4(c + glow, 1.0);
