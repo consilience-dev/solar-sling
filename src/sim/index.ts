@@ -1,3 +1,4 @@
+export * as bodies from './bodies/index';
 export * as crossing from './crossing/index';
 export * as cruise from './cruise/index';
 export * as flight from './flight/index';

@@ -155,6 +155,7 @@ export class SketchView implements FlightView {
   setWheels(): void {}
   setApproach(): void {}
   setLanding(): void {}
+  setGuide(): void {}
   setDriftWarning(): void {}
   buoyStep(): number {
     return 0;

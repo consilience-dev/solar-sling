@@ -12,6 +12,7 @@ import { displayNow, displayPlan } from '../crossing/choices';
 import { Joins } from '../crossing/joins';
 import { fillMoment, newMoment } from '../crossing/moment';
 import { HULL } from '../proto/adapter';
+import { crossingAhead } from '../proto/crossing';
 import { el } from '../proto/dom';
 import { keyboardRows, padRows } from '../proto/hud';
 import { Sound } from '../proto/sound';
@@ -28,6 +29,8 @@ const TUNING = {
   cardAfter: 1.2,
   /** The list of keys folds away after so long in flight, s. */
   readKeys: 8,
+  /** The flight's readouts give way to the crossing's over so long, s. */
+  readoutsGo: 0.4,
   /** Full speed of the ship, cu/s, is so much of the speed of light. */
   lightAt: { speed: 600, share: 0.05 },
 };
@@ -66,7 +69,11 @@ async function start(): Promise<void> {
   let isReady = false;
   let section: starRun.Section['type'] | null = null;
   let flown: momentum.Flight | null = null;
+  /** Off only in checks, to fly on without a picture. */
+  let draws = true;
   let since = 0;
+  /** Time left for the flight's readouts to fade, s. */
+  let leaving = 0;
   let clock = 0;
 
   /** The sliders and the way the ship turns go by the settings of the flight's page and by the device in use. */
@@ -153,6 +160,15 @@ async function start(): Promise<void> {
     page.dataset.shows = what;
   };
 
+  const readouts = overlay.firstElementChild as HTMLElement;
+  function fadeReadouts(dt: number): void {
+    if (leaving <= 0) return;
+    leaving -= dt;
+    const isGone = leaving <= 0;
+    readouts.style.opacity = isGone ? '' : `${leaving / TUNING.readoutsGo}`;
+    if (isGone) race.show(false);
+  }
+
   /** The picture and the display follow the section being flown. `dt` is the frame in which it may have changed, s. */
   function follow(dt = 0): void {
     const { run, flight } = session;
@@ -162,6 +178,8 @@ async function start(): Promise<void> {
       isReady = false;
       view.show('flight');
       cross.show(false);
+      leaving = 0;
+      readouts.style.opacity = '';
       race.show(isFlying);
       const done = () => {
         if (flown === flight) isReady = true;
@@ -176,7 +194,10 @@ async function start(): Promise<void> {
     if (section === 'system') {
       // The flight's camera first goes with the ship as far as the gate, which it passed within this frame.
       const toGate = Math.max(0, dt - run.crossed);
-      view.flight.update(flight, flight, { alpha: 1, dt: toGate, time: clock }, session.events);
+      view.crossing.look(...controls.look());
+      view.flight.update(flight, flight, { alpha: 1, dt: toGate, time: clock }, []);
+      sound.frame(flight, session.events, 0);
+      session.events.length = 0;
       view.leave(flight, run.crossing.lightYears);
     } else {
       view.show('crossing');
@@ -185,7 +206,7 @@ async function start(): Promise<void> {
     section = 'crossing';
     since = 0;
     joins.start();
-    race.show(false);
+    leaving = TUNING.readoutsGo;
     cross.show(true);
     cross.start(displayPlan(crossing, run.crossing, null));
   }
@@ -218,11 +239,14 @@ async function start(): Promise<void> {
   const data = (s: momentum.Flight): FlightData => {
     const speed = Math.hypot(s.vx, s.vy, s.vz);
     const { lightAt } = TUNING;
+    const { plan, results } = session.run;
+    const ahead = plan.sections[results.length + 1];
     return {
       speed,
       // The clock and the charge show only on a course, which a system is.
       rings: { taken: 0, of: 0 },
       charge: { level: s.charge, light: s.light, isFolded: s.folded > 0 },
+      crossing: ahead?.type === 'crossing' ? crossingAhead(s, ahead.lightYears) : null,
       seconds: starRun.shipClock(session.run),
       fuel: s.fuel / s.tuning.maxFuel,
       isReserve: s.isDry,
@@ -247,16 +271,7 @@ async function start(): Promise<void> {
     events.length = 0;
     race.update(data(flight));
     if (flight.seconds > TUNING.readKeys) race.keys(null);
-    const { plan, results } = session.run;
-    const ahead = plan.sections[results.length + 1];
-    race.prompt(
-      isOpen && ahead?.type === 'crossing'
-        ? [
-            `Gate open. The crossing takes ${crossing.secondsAboard(ahead.lightYears, flight.charge).toFixed(1)} s with this charge`,
-          ]
-        : null,
-    );
-    game.render(frame);
+    if (draws) game.render(frame);
   }
 
   function drawCrossing(dt: number, took: number): void {
@@ -272,7 +287,7 @@ async function start(): Promise<void> {
     const isBurning = run.moment.part === 'burn' || run.moment.part === 'brake';
     sound.frame({ ...flight, thrusting: isBurning }, [], 0);
     cross.update(displayNow(run.moment));
-    game.render(frame);
+    if (draws) game.render(frame);
     if (isThere && since > TUNING.cardAfter && page.dataset.shows !== 'result') {
       line.textContent = `${runLine(run)} · ${joins}`;
       copy.textContent = 'Copy';
@@ -300,6 +315,7 @@ async function start(): Promise<void> {
       session.advance(dt, fly);
       follow(dt);
     }
+    fadeReadouts(dt);
     if (section === 'crossing') drawCrossing(dt, took);
     else if (isReady) drawFlight(waits ? 0 : dt);
   }
@@ -328,9 +344,15 @@ async function start(): Promise<void> {
     frame(document.hidden ? 0 : Math.min(TUNING.longestFrame, took), took);
     requestAnimationFrame(loop);
   };
-  // For checks without a graphics card: the page draws only when told to, `window.step(dt)`, and a pilot may fly it.
+  // For checks without a graphics card (tools/run-frames.mjs): the page draws only when told to, `step(dt)`, flies on
+  // without a picture with `skip(dt)`, and a pilot may fly it.
   Object.assign(window, {
     step: frame,
+    skip: (dt: number) => {
+      draws = false;
+      frame(dt);
+      draws = true;
+    },
     flyAs: (name: keyof ReturnType<typeof lighthouseLines>) => {
       pilot = momentum.linePilot(lighthouseLines()[name]);
     },

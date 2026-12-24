@@ -2,8 +2,9 @@ import { carefulPilot, type Pilot } from '../momentum/pilots';
 import { createFlight, type Flight, stepFlight } from '../momentum/step';
 import type { FlightLeg, FlightTuning } from '../momentum/types';
 import { type CourseChoice, type Fit, FlightRecorder, roundInput } from './momentum';
+import { isSystem } from './splits';
 import type { GhostRun, Rung } from './types';
-import { LIMITS, secondsOf, UNITS } from './units';
+import { clockAt, LIMITS, secondsOf, UNITS } from './units';
 
 /** Racing ghosts on a course of rings: who flies, which are on, and how a flight compares with them. */
 
@@ -12,7 +13,7 @@ const TUNING = {
    * The speeds that each simulated pilot tries, cu/s. The fastest clean flight of a pilot is its ghost. The
    * first in the list is flown first, because it is the one that a new player races.
    */
-  pilots: [
+  rings: [
     { rung: 'pilot', name: 'Pilot', speeds: [140] },
     { rung: 'cadet', name: 'Cadet', speeds: [110] },
     { rung: 'ace', name: 'Ace', speeds: [200, 180, 220, 240] },
@@ -25,21 +26,45 @@ const TUNING = {
 
 export const MOST_GHOSTS = TUNING.most;
 
+/** Who flies a ghost, and the ways that they try. The fastest clean one is kept. */
+export interface CrewMember {
+  rung: Rung;
+  name: string;
+  tries: readonly (() => Pilot)[];
+}
+
+/** In the order in which they fly. Each of the others is compared with the rung below it, so that one comes first. */
+export type Crew = readonly CrewMember[];
+
+const RING_CREW: Crew = TUNING.rings.map(({ rung, name, speeds }) => ({
+  rung,
+  name,
+  tries: speeds.map((cruise) => () => carefulPilot({ cruise })),
+}));
+
+/** Whom the ghosts of a higher rung have to beat. */
+const BELOW: Partial<Record<Rung, Rung>> = { ace: 'pilot', legend: 'ace' };
+
 /** How a run went. A time says little without the rings, which a ship may fly past to arrive sooner. */
 export interface RunResult {
   arrived: boolean;
   seconds: number;
   /** Rings of the course that it did not take. Bonus rings do not count. */
   missed: number;
+  /** Held at the gate of a system, in hundredths of what opens it. */
+  charge?: number;
 }
 
-export function resultOf(run: Readonly<GhostRun>, { gates }: Readonly<FlightLeg>): RunResult {
+export function resultOf(run: Readonly<GhostRun>, leg: Readonly<FlightLeg>): RunResult {
+  const { gates } = leg;
   const taken = new Set<number>();
   for (const { name, index } of run.events) if (name === 'ring') taken.add(index);
+  const arrival = run.events.find(({ name }) => name === 'arrive');
   return {
-    arrived: run.events.some(({ name }) => name === 'arrive'),
-    seconds: secondsOf(run),
+    arrived: arrival !== undefined,
+    seconds: clockAt(run),
     missed: gates.filter(({ isBonus }, i) => !isBonus && !taken.has(i)).length,
+    ...(arrival && isSystem(leg) ? { charge: arrival.index } : {}),
   };
 }
 
@@ -56,7 +81,7 @@ export function isBetter(a: Readonly<RunResult>, b: Readonly<RunResult>): boolea
  */
 export class GhostMaker {
   readonly runs: GhostRun[] = [];
-  private readonly jobs: { rung: Rung; name: string; speed: number }[];
+  private readonly jobs: { rung: Rung; name: string; hire: () => Pilot }[];
   private now: { flight: Flight; pilot: Pilot; recorder: FlightRecorder } | null = null;
 
   constructor(
@@ -64,9 +89,10 @@ export class GhostMaker {
     private readonly course: Readonly<CourseChoice>,
     private readonly tuning: Readonly<FlightTuning>,
     private readonly entryW: number,
+    crew = RING_CREW,
   ) {
-    this.jobs = TUNING.pilots.flatMap(({ rung, name, speeds }) =>
-      speeds.map((speed) => ({ rung, name, speed })),
+    this.jobs = crew.flatMap(({ rung, name, tries }) =>
+      tries.map((hire) => ({ rung, name, hire })),
     );
   }
 
@@ -78,7 +104,7 @@ export class GhostMaker {
    * 1 to 5 ms. */
   work(steps: number): void {
     for (let left = steps; left > 0 && this.jobs.length > 0; left--) {
-      this.now ??= this.takeOff(this.jobs[0]!.speed);
+      this.now ??= this.takeOff(this.jobs[0]!.hire);
       const { flight, pilot, recorder } = this.now;
       const input = roundInput(pilot(flight), flight.tuning);
       stepFlight(flight, input, 1 / UNITS.stepsPerSecond);
@@ -88,10 +114,10 @@ export class GhostMaker {
     }
   }
 
-  private takeOff(cruise: number): NonNullable<typeof this.now> {
+  private takeOff(hire: () => Pilot): NonNullable<typeof this.now> {
     const flight = createFlight(this.leg, this.entryW, { ...this.tuning });
     const recorder = new FlightRecorder(flight, this.course);
-    return { flight, pilot: carefulPilot({ cruise }), recorder };
+    return { flight, pilot: hire(), recorder };
   }
 
   /** It can no longer be faster than this pilot's best so far, or than the ladder asks for, or it never arrives. */
@@ -100,8 +126,8 @@ export class GhostMaker {
     const { rung } = this.jobs[0]!;
     const own = this.runs.find((run) => run.pilot.rung === rung);
     if (own) return seconds >= secondsOf(own);
-    const pilot = this.runs.find((run) => run.pilot.rung === 'pilot');
-    return rung === 'ace' && pilot !== undefined && seconds >= secondsOf(pilot) * (1 - TUNING.step);
+    const below = this.runs.find((run) => run.pilot.rung === BELOW[rung]);
+    return below !== undefined && seconds >= secondsOf(below) * (1 - TUNING.step);
   }
 
   private land(recorder: FlightRecorder): void {
@@ -155,12 +181,12 @@ export function defaultRivals(rivals: readonly Rival[]): string[] {
 }
 
 /**
- * Seconds that the player is behind a ghost at a ring just taken, below 0 when ahead. Null when the ghost never
+ * Seconds on the clock that the player is behind a ghost at a ring just taken, below 0 when ahead. Null when the ghost never
  * took that ring.
  */
 export function gapAt(run: Readonly<GhostRun>, ring: number, seconds: number): number | null {
   const taken = run.events.find(({ name, index }) => name === 'ring' && index === ring);
-  return taken ? seconds - taken.step / UNITS.stepsPerSecond : null;
+  return taken ? seconds - clockAt(run, taken.step) : null;
 }
 
 const tenths = (seconds: number): string => Math.abs(seconds).toFixed(1);

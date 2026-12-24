@@ -1,14 +1,17 @@
 import { type Signal, useSignal } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { RaceActions, ResultData, ResultKeys, Rival } from './model';
+import type { RaceActions, ResultData, ResultKeys, Rival, SystemResult } from './model';
 import {
   bestText,
+  chargeText,
   clockText,
   gapText,
+  gapTone,
   headline,
   hitsText,
   lightRange,
   parText,
+  returnsText,
   rivalNote,
   titleOf,
 } from './text';
@@ -48,7 +51,7 @@ const Row = ({ rival, watch }: { rival: Rival; watch: () => void }) => (
     </th>
     <td class="race-note">{rivalNote(rival)}</td>
     <td>{clockText(rival.seconds)}</td>
-    <td class={rival.gap > 0 ? 'race-behind' : 'race-ahead'}>{gapText(rival.gap)}</td>
+    <td class={gapTone(rival.gap)}>{gapText(rival.gap)}</td>
     <td>
       {rival.canWatch && (
         <button type="button" class="race-watch" aria-label={`Watch ${rival.name}`} onClick={watch}>
@@ -57,6 +60,17 @@ const Row = ({ rival, watch }: { rival: Rival; watch: () => void }) => (
       )}
     </td>
   </tr>
+);
+
+const Splits = ({ splits }: Pick<SystemResult, 'splits'>) => (
+  <ol class="race-splits">
+    {splits.map(({ name, seconds, gap }) => (
+      <li key={name}>
+        <small>{name}</small> {clockText(seconds)}
+        {gap !== null && <span class={gapTone(gap)}> {gapText(gap)}</span>}
+      </li>
+    ))}
+  </ol>
 );
 
 const Key = ({ name }: { name: string }) => (name ? <kbd>{name}</kbd> : null);
@@ -73,9 +87,13 @@ function Card({
   const again = useRef<HTMLButtonElement>(null);
   // Fly again is chosen whenever a result opens, so one press starts the next flight.
   useLayoutEffect(() => again.current?.focus({ preventScroll: true }), []);
-  const { outcome, medal, rivals } = result;
+  const { outcome, medal, rivals, system } = result;
   const isFull = outcome === 'arrived' && result.rings.taken >= result.rings.of;
   const best = bestText(result);
+  const facts = lightRange(result.start, result.end);
+  // Where a ship cannot be wrecked the title has the hits.
+  if (!result.isSafe) facts.push(hitsText(result.hits));
+  if (result.returns) facts.push(returnsText(result.returns));
   const par = parText(result);
   return (
     <div
@@ -94,10 +112,17 @@ function Card({
               <small>s</small>
             </p>
           </div>
-          <p class={`race-stamp ${isFull ? '' : 'is-short'}`}>
-            {result.rings.taken} of {result.rings.of} rings
-            <small>{isFull ? 'full time' : 'not a full time'}</small>
-          </p>
+          {system ? (
+            <p class="race-stamp">
+              charge {chargeText(system.charge)}
+              <small>crossing {clockText(system.crossing)} s</small>
+            </p>
+          ) : (
+            <p class={`race-stamp ${isFull ? '' : 'is-short'}`}>
+              {result.rings.taken} of {result.rings.of} rings
+              <small>{isFull ? 'full time' : 'not a full time'}</small>
+            </p>
+          )}
           {medal && (
             <p class={`race-medal is-${medal.tone}`}>
               <i aria-hidden="true">★</i>
@@ -117,8 +142,9 @@ function Card({
             </tbody>
           </table>
         )}
+        {system && <Splits splits={system.splits} />}
         <p class="race-facts">
-          {[...lightRange(result.start, result.end), hitsText(result.hits)].map((fact) => (
+          {facts.map((fact) => (
             <span key={fact}>{fact}</span>
           ))}
         </p>

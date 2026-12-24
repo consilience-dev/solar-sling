@@ -1284,7 +1284,9 @@ describe('a star to charge at', () => {
     expect(events.filter((e) => e.type === 'gate')).toEqual([]);
     const taken = hold(s, {}, 1).filter((e) => e.type === 'gate');
     expect(taken).toHaveLength(1);
-    expect(taken[0]).toMatchObject({ index: 0 });
+    // It is no ring: it makes no stream faster and begins no chain.
+    expect(taken[0]).toMatchObject({ index: 0, gain: 0 });
+    expect([s.w, s.chain]).toEqual([s.entryW, 0]);
     // The rest is for the way to the next star.
     expect(hold(s, {}, 1).filter((e) => e.type === 'gate')).toEqual([]);
     expect(s.charge).toBeCloseTo(1.2);
@@ -2228,7 +2230,7 @@ describe('danger and fairness', () => {
       -125.53650599009204, 0.8, 0, 1, 1, 1, 0,
     ]);
     expect({ version: RULES_VERSION, end: endOf({}) }).toEqual({
-      version: 14,
+      version: 16,
       end: [
         138.23674029267812, 874.8522219919082, 5816.898068608915, 531.9862948572712,
         64.65694584796154, -115.40801974379447, 0.8, 0, 1, 1, 1, 0,

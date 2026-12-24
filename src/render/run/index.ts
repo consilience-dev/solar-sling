@@ -13,7 +13,7 @@ import { createFlightView, type FlightView } from '../momentum';
 import { signFont } from '../momentum/labels';
 import { createFlightPose, interpolateFlight } from '../momentum/pose';
 import { defaultPostParams } from '../post/params';
-import { Behind } from './behind';
+import { Behind, Held } from './borrowed';
 
 /**
  * The picture of a whole run: the flight through a system and the crossing, both kept built, in one renderer. Changing
@@ -39,6 +39,8 @@ const TUNING = {
   cuPerLy: 9.4607e12 / 25,
   /** So far behind, nothing of the system is larger than a point, cu. */
   gone: 50_000,
+  /** The marks round the ship are gone after so long in the crossing, s. */
+  marks: 0.4,
 };
 
 /** The gate at the end of a leg as the crossing's view asks for it, world axes: its middle, and the way out of it. */
@@ -60,11 +62,15 @@ function createRunView(host: ViewHost): RunView {
   const last = createFlightPose();
   /** What stood in the system, while the crossing's view draws it. */
   const behind = new Behind();
+  const marks = new Held();
   const way = new Vector3();
   const back = new Vector3();
   let whole = 0;
   const giveBack = () => {
     if (!behind.isEmpty) behind.giveBack(flight.scene);
+    if (marks.isEmpty) return;
+    marks.giveBack(flight.scene);
+    flight.fadeMarks(1);
   };
   const run: RunView = {
     flight,
@@ -78,6 +84,8 @@ function createRunView(host: ViewHost): RunView {
     show(which) {
       giveBack();
       if (which === shown) return;
+      // It gives the star and the planet back to the flight.
+      if (which === 'flight') crossing.jump();
       const { lift, ...rest } = host.post;
       Object.assign(looks[shown], rest).lift.copy(lift);
       shown = which;
@@ -87,19 +95,29 @@ function createRunView(host: ViewHost): RunView {
     leave(ship, lightYears) {
       const { position, velocity, nose, up } = interpolateFlight(ship, ship, 1, last);
       const camera = flight.camera as PerspectiveCamera;
-      crossing.depart({ position, velocity, nose, up, camera });
+      crossing.depart({ position, velocity, nose, up, camera, bodies: flight.bodies() });
       run.show('crossing');
       way.copy(wayOut(ship.leg).course);
       whole = lightYears;
       behind.take(flight.things());
-      crossing.scene.add(behind.object);
+      marks.hold(camera);
+      marks.take(flight.marks());
+      crossing.scene.add(behind.object, marks.object);
     },
     cross(moment, frame) {
       crossing.update(moment, frame);
+      if (!marks.isEmpty) {
+        const left = 1 - moment.seconds / TUNING.marks;
+        if (left > 0) flight.fadeMarks(left);
+        else {
+          marks.giveBack(flight.scene);
+          flight.fadeMarks(1);
+        }
+      }
       if (behind.isEmpty) return;
       const cu = (whole - moment.leftLy) * TUNING.cuPerLy;
       behind.fall(back.copy(way).multiplyScalar(-cu));
-      if (cu > TUNING.gone) giveBack();
+      if (cu > TUNING.gone) behind.giveBack(flight.scene);
     },
     prepare: (frame) => view().prepare?.(frame),
     resize(aspect, heightPx) {

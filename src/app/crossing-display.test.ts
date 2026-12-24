@@ -68,7 +68,7 @@ describe('the display of a crossing, fed by its sums', () => {
 
   it("says the computer's lines in the order of a crossing at the gate's mark", async () => {
     expect(await fly(planCrossing(4, 1))).toEqual([
-      'Drive charged. 4 light-years to the next star.',
+      'The gate sets your course. 4 light-years to the next star.',
       'Energy spent. Coasting at level 24.5.',
       'Turning to brake.',
       'Braking.',

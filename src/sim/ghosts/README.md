@@ -37,3 +37,8 @@ const run = recorder.finish({ name, rung: 'player', when }); // null until the f
 - `Replay.of(run, leg)` flies a run again one step at a time, for watching with every gauge and effect. It is null
   when the course or the model has changed since. The page's side is `src/app/proto/ghost-watch.ts`, and that of
   racing is `ghost-race.ts`.
+- `splits.ts`: in an open system there are no rings. A run has a `charge` move at a quarter, a half, three quarters and
+  the whole of what opens the gate, and at each doubling after it. `splitsOf(run)` lists them with the gate last, and
+  the `arrive` move carries the charge that was left with, in hundredths. A map's own lines fly its ghosts: give
+  `GhostMaker` a `Crew`.
+- The page keeps the player's best in the browser, one for each course and settings: `src/app/proto/run-home.ts`.

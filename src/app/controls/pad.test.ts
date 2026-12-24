@@ -86,6 +86,11 @@ describe('buttons', () => {
     expect(held({ down: [0] }).drift).toBe(false);
   });
 
+  it('goes back to the last ring with the D-pad down', () => {
+    expect(held({ down: [13] })).toMatchObject({ back: true, reverse: 0, thrust: 0 });
+    expect(held({}).back).toBe(false);
+  });
+
   it('thrusts as far as the trigger is pulled, but for a little slack at the start', () => {
     const at = (trigger: number) => held({ trigger }).thrust;
     expect([at(0), at(0.04)]).toEqual([0, 0]);

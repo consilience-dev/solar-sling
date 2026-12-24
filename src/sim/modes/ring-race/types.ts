@@ -1,4 +1,4 @@
-import type { ShipEvent, ShipTuning } from '../../flight/index';
+import type { Point, ShipEvent, ShipInput, ShipTuning, Store } from '../../flight/index';
 import type { MapTuning, Target, Visitor, WorldMap } from '../../map/index';
 
 /**
@@ -26,6 +26,12 @@ export interface RaceCourse extends WorldMap {
   par?: number;
 }
 
+/**
+ * Why the way back to the last ring is offered. `missed`: the ship went past the next ring, until it takes it after
+ * all. `away`: it flies away from it, far off. `empty`: it crawls on an empty tank.
+ */
+export type Offer = 'missed' | 'away' | 'empty';
+
 /** What the page and the view read of a race. */
 export interface RaceState extends Omit<Visitor, 'leg' | 'tuning' | HandState> {
   /** Cruise rapidity of the stream, now, at the start, and the most so far. Rings raise it, hits lower it. */
@@ -35,6 +41,11 @@ export interface RaceState extends Omit<Visitor, 'leg' | 'tuning' | HandState> {
   hull: number;
   /** Counts for the results. */
   hits: number;
+  /** How often the ship went back to its last ring, and the seconds that this has put on the clock. */
+  returns: number;
+  penalty: number;
+  /** The way back works only while this says why it is offered. */
+  offer: Offer | null;
   /** Rocks that burst on the field of a dodge. */
   rocksBroken: number;
   /** How often the charge came back: from a skim, a glide or a broken rock, and from a ring. */
@@ -73,10 +84,29 @@ type HandState =
   | 'landedAt'
   | 'skimmed';
 
+/** Where a ship goes back to: the last ring it took, or the start, and what it had in store there. */
+export interface Mark extends Point, Store {
+  /** Which ring. -1 is the start. */
+  ring: number;
+}
+
+/** What a race asks of a pilot besides flying. */
+export interface RaceInput extends ShipInput {
+  /** Held for `backHold`: the ship goes back to the last ring it took. */
+  back?: boolean;
+}
+
 /** A race in progress. The page and the view need only the `RaceState` part and `events`. */
 export interface Race extends RaceState, Pick<Visitor, HandState> {
   leg: RaceCourse;
   tuning: RaceTuning;
+  /** Null until the first step. */
+  mark: Mark | null;
+  /** Seconds for which the button to go back is held by now, or -1 once it has worked. */
+  backHeld: number;
+  /** It crossed the plane of the next ring outside it, and the seconds for which it flies away from it by now. */
+  hasPassed: boolean;
+  awayFor: number;
   /** What happened on the last step. */
   events: RaceEvent[];
 }
@@ -93,6 +123,7 @@ export interface RaceEvent {
    * `nearMiss`: a rock was passed close by with the underside turned away.
    * `sling`: its anchor holds, there. `slingEnd`: it is in again. `slingNo`: a press threw nothing.
    * `glide`: the ship has landed on its field and glides on a surface. `bounce`: the field threw it back.
+   * `back`: the ship was set back to a ring, or to the start, which has no `index`.
    * `mistIn`, `mistOut`: the ship entered or left the mist.
    */
   type:
@@ -120,6 +151,7 @@ export interface RaceEvent {
     | 'mistIn'
     | 'mistOut'
     | 'empty'
+    | 'back'
     | 'arrive'
     | 'wreck';
   /** Which rock, wisp, orb or gate. */
@@ -143,6 +175,16 @@ export interface RaceEvent {
 }
 
 export interface RaceTuning extends ShipTuning, MapTuning {
+  /** Going back to the last ring: how long the button is held for it, s, and the seconds it puts on the clock. */
+  backHold: number;
+  backCost: number;
+  /** It is offered at once to a ship that crosses the plane of the next ring outside it, this near to it, cu, and is flying away from it, */
+  backNear: number;
+  /** to one that flies away from it for so long, s, and is farther from it than this, cu, */
+  backAway: number;
+  backFar: number;
+  /** and to one with an empty tank that is slower than this, cu/s. */
+  backSlow: number;
   /** A ring gives the charge of the dodge back too. A belly skim always does. */
   gateReset: boolean;
   /** Rapidity for a belly skim, once per rock. None by default: a rock is no reason to go faster. */

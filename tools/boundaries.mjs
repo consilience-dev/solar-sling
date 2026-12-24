@@ -1,6 +1,6 @@
 /** Import-boundary and purity rules for src/. See docs/plan/02-tech-architecture.md section 3. */
 
-const PURE = new Set(['contracts', 'core', 'sim', 'gen', 'bots', 'content']);
+const PURE = new Set(['contracts', 'core', 'sim', 'gen', 'bots', 'content', 'pieces']);
 
 /** `folders` are src/ folders, `packages` are npm names (subpaths included), `files` exact modules. */
 const RULES = {
@@ -10,6 +10,7 @@ const RULES = {
   gen: { folders: ['contracts', 'core', 'sim', 'content'] },
   bots: { folders: ['contracts', 'core', 'sim', 'gen', 'content'] },
   content: { folders: ['contracts'] },
+  pieces: { folders: ['contracts', 'core', 'sim', 'gen'] },
   render: { folders: ['contracts', 'core'], files: ['sim', 'sim/index'], packages: ['three'] },
   audio: { folders: ['contracts', 'core'] },
   ui: {
@@ -25,10 +26,12 @@ const RACE = [
     'app/crossing/',
     'app/proto/',
     'gen/momentum/',
+    'pieces/',
     'render/crossing/',
     'render/momentum/',
     'ui/race/',
   ],
+  ...['render/celestial/', 'sim/bodies/'],
   ...['sim/crossing/', 'sim/flight/', 'sim/ghosts/', 'sim/map/', 'sim/modes/', 'sim/momentum/'],
 ];
 /**
@@ -69,6 +72,11 @@ const CONTROLS = ['app/controls/'];
 /** Ways to load a file that this check cannot follow. */
 const HIDDEN_LOADS =
   /\bimport\.meta\.glob\b|\bnew\s+(?:Shared)?Worker\b|\bimport\s*\((?!\s*['"`])/g;
+/**
+ * Where the maps are. Only the list in `pieces` may reach a map, and only by an `import()` of its own file, because a
+ * map that any file imports at the start is fetched at the start. Tests and shots are not part of the game.
+ */
+const MAPS = 'gen/momentum';
 const within = (path, places) =>
   places.some((p) => (p.endsWith('/') ? `${path}/`.startsWith(p) : path === p));
 
@@ -263,6 +271,15 @@ function earlierSim(file, statement) {
   return taken.filter((n) => EARLIER_SIM.includes(n) && !(file === SKY_STAND_IN && n === 'cruise'));
 }
 
+function mapProblem(file, target, statement) {
+  if (target !== MAPS && !target?.startsWith(`${MAPS}/`)) return null;
+  if (file.startsWith(`${MAPS}/`) || /\.(test|shot)\.tsx?$/.test(file)) return null;
+  if (!file.startsWith('pieces/')) return 'a map is fetched through @/pieces';
+  if (target === MAPS || target === `${MAPS}/index`)
+    return 'name the file of the map, not the index';
+  return /\bimport\s*\(/.test(statement) ? null : 'a list holds no map: use import()';
+}
+
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 
 function resolve(file, spec) {
@@ -312,7 +329,7 @@ export function checkSource(file, src) {
           to === folder ||
           (to !== undefined && rule.folders.includes(to)) ||
           (target !== undefined && rule.files?.includes(target));
-        const layered = ok ? layerProblem(file, target) : null;
+        const layered = ok ? (layerProblem(file, target) ?? mapProblem(file, target, m[0])) : null;
         if (!ok) add(line, `${folder} may not import '${raw}'`);
         else if (layered) add(line, `${layered} ('${raw}')`);
         else if (inRace && target !== undefined && !within(target, RACE_MAY_IMPORT))

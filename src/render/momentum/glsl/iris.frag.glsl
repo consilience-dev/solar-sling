@@ -3,6 +3,7 @@
 #include <noise>
 uniform float uTime;
 uniform float uOpen; // 0 to 1
+uniform float uCharge; // 0 to 1
 uniform vec3 uShut;
 uniform vec3 uFree;
 in vec2 vP; // -1 to 1
@@ -45,5 +46,11 @@ void main() {
   // A lamp on the rim at the foot of each blade.
   float foot = abs(fract(atan(vP.y, vP.x) * BLADES / 6.2831853) - 0.5);
   c += lamp * 1.6 * beat * smoothstep(0.09, 0.05, foot) * smoothstep(0.05, 0.02, abs(r - 0.94));
+  // The rim fills up like a clock, from the top, as the charge comes in.
+  float hand = fract(atan(vP.x, vP.y) / 6.2831853);
+  float gauge = smoothstep(0.76, 0.76 + 2.0 * px + 0.005, r) * smoothstep(0.86, 0.86 - 2.0 * px - 0.005, r);
+  float lit = step(hand, uCharge) * step(0.001, uCharge);
+  float ticks = mix(1.0, step(0.12, abs(fract(hand * 20.0 + 0.5) - 0.5)), smoothstep(0.03, 0.01, px));
+  c = mix(c, lamp * mix(0.05, 1.9, lit * ticks), gauge);
   outColor = vec4(c, 1.0);
 }

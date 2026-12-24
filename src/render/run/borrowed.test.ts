@@ -1,6 +1,6 @@
 import { Mesh, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { Behind } from './behind';
+import { Behind, Held } from './borrowed';
 
 const draw = (mesh: Mesh, camera: PerspectiveCamera, look: () => void) => {
   const args = [null, null, camera, mesh.geometry, mesh.material, null] as unknown as Parameters<
@@ -45,4 +45,24 @@ it('draws a thing as far back as it has fallen, and leaves the camera and the th
   expect(home.children).toEqual([mesh]);
   expect(mesh.onBeforeRender).toBe(own);
   expect(calls).toEqual(['own']);
+});
+
+it('draws a mark where it was on the screen, however the camera turns', () => {
+  const camera = new PerspectiveCamera();
+  camera.position.set(1, 2, 3);
+  camera.updateMatrixWorld();
+  const mesh = new Mesh();
+  const at = new Vector3(4, 5, -6);
+  const stood = at.clone().applyMatrix4(camera.matrixWorldInverse);
+  const held = new Held();
+  held.hold(camera);
+  held.take([mesh]);
+  camera.position.set(100, 0, 0);
+  camera.rotation.y = 1;
+  camera.updateMatrixWorld();
+  const moved = camera.matrixWorldInverse.toArray();
+  draw(mesh, camera, () => {
+    expect(at.clone().applyMatrix4(camera.matrixWorldInverse).distanceTo(stood)).toBeLessThan(1e-9);
+  });
+  expect(camera.matrixWorldInverse.toArray()).toEqual(moved);
 });

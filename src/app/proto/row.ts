@@ -1,5 +1,5 @@
 import { ghosts, momentum } from '@/sim';
-import { buildCourse, chooseCourse, ROW } from './adapter';
+import { buildCourse, chooseCourse, ROW } from './courses';
 import { defaultTuning } from './ghost-race';
 
 const TUNING = {

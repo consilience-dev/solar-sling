@@ -84,7 +84,7 @@ describe('the display of a crossing', () => {
   });
 
   it('says each change once, for two seconds, and nothing between', async () => {
-    expect(line()).toBe('Drive charged. 4.2 light-years to the next star.');
+    expect(line()).toBe('The gate sets your course. 4.2 light-years to the next star.');
     await wait(2100);
     expect(line()).toBe('');
     await update({ part: 'coast' });
@@ -123,7 +123,7 @@ describe('the display of a crossing', () => {
     await act(() => display.start(PLAN));
     await update();
     expect(mount.querySelector('.crossing-card')).toBeNull();
-    expect(line()).toContain('Drive charged');
+    expect(line()).toContain('The gate sets your course');
     await wait(2100);
     // The line that would have followed the arrival is gone with it.
     expect(line()).toBe('');

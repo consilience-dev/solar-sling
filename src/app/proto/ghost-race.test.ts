@@ -1,12 +1,15 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { fetchAllMaps } from '@/pieces/test-kit';
 import { ghosts, momentum } from '@/sim';
-import { buildCourse, chooseCourse } from './adapter';
+import { buildCourse, chooseCourse, LADDER } from './courses';
 import { defaultTuning, GhostRace } from './ghost-race';
+
+await fetchAllMaps();
 
 const ENTRY_W = 0.8;
 const MODEL = { startFuel: 100 };
 const DT = 1 / 120;
-const COURSE = chooseCourse(2, 1);
+const COURSE = chooseCourse(LADDER[0]!, 1);
 const LEG = buildCourse(COURSE);
 const ME = { name: 'Zib', rung: 'player', when: 0 } as const;
 
@@ -28,7 +31,7 @@ function fly(cruise: number, change?: Change, course = COURSE): ghosts.GhostRun 
   return recorder.finish(ME)!;
 }
 
-/** On course 2, with all simulated ghosts ready. */
+/** On course 3, with all simulated ghosts ready. */
 function race(): GhostRace {
   const made = new GhostRace(ENTRY_W, MODEL);
   begin(made);
@@ -138,7 +141,7 @@ describe('the ghosts of a course', () => {
     made.start(choice, { leg: buildCourse(choice), tuning: momentum.FLIGHT_TUNING });
     made.work();
     expect(made.rivals()).toEqual([]);
-    expect(made.finish(null)).toEqual({ isBest: false, before: null, lines: [] });
+    expect(made.finish(null)).toEqual({ isBest: false, before: null, lines: [], splits: [] });
   });
 });
 
@@ -197,24 +200,24 @@ describe('the player against them', () => {
 });
 
 describe('a pasted run', () => {
-  it('joins the list, switched on, and only once', () => {
+  it('joins the list, switched on, and only once', async () => {
     const made = race();
     const code = ghosts.writeRunCode(runs.middle)!;
-    const pasted = made.paste(code);
+    const pasted = await made.paste(code);
     expect(pasted).toMatchObject({ ok: true, isHere: true, words: 'Zib is in the list.' });
-    made.paste(code);
+    await made.paste(code);
     const lines = made.rivals().filter(({ name }) => name === 'Zib');
     expect(lines).toMatchObject([{ isOn: true, canRace: true, note: '' }]);
     expect(onOf(made)).toContain('pilot');
   });
 
-  it('waits on its own course, and says which that is', () => {
+  it('waits on its own course, and says which that is', async () => {
     const made = race();
-    const other = chooseCourse(3, 1.5);
-    const result = made.paste(ghosts.writeRunCode(fly(140, undefined, other))!);
+    const other = chooseCourse(LADDER[1]!, 1.5);
+    const result = await made.paste(ghosts.writeRunCode(fly(140, undefined, other))!);
     expect(result).toMatchObject({ ok: true, isHere: false });
     expect(result.words).toBe(
-      'Zib is in the list. It is on course 3, with the rocks slider at 1.5.',
+      'Zib is in the list. It is on course 4, with the rocks slider at 1.5.',
     );
     expect(made.rivals()).toHaveLength(3);
     const leg = buildCourse(other);
@@ -222,21 +225,24 @@ describe('a pasted run', () => {
     expect(onOf(made)).toEqual([(result as { id: string }).id]);
   });
 
-  it('is refused in words when it is broken, forged, or of a course that is not there', () => {
+  it('is refused in words when it is broken, forged, or of a course that is not there', async () => {
     const made = race();
-    const words = (run: ghosts.GhostRun): string => made.paste(ghosts.writeRunCode(run)!).words;
-    expect(made.paste('hello')).toEqual({ ok: false, words: ghosts.CODE_WORDS.notACode });
+    const words = async (run: ghosts.GhostRun): Promise<string> =>
+      (await made.paste(ghosts.writeRunCode(run)!)).words;
+    expect(await made.paste('hello')).toEqual({ ok: false, words: ghosts.CODE_WORDS.notACode });
     const hands = runs.middle.hands.slice();
     // The stick of the fifth change.
     hands[4 * (runs.middle.handNames.axes.length + 1)]! += 9;
-    expect(words({ ...runs.middle, hands })).toMatch(/does not fly the way it says/);
+    expect(await words({ ...runs.middle, hands })).toMatch(/does not fly the way it says/);
     const { course, rules } = runs.middle;
     const lost: ghosts.GhostCourse = { ...course, options: [['density', 1e4]] };
-    expect(words({ ...runs.middle, course: lost })).toBe(ghosts.FIT_WORDS.course);
-    expect(words({ ...runs.middle, course: { ...course, stamp: 1 } })).toBe(
+    expect(await words({ ...runs.middle, course: lost })).toBe(ghosts.FIT_WORDS.course);
+    expect(await words({ ...runs.middle, course: { ...course, stamp: 1 } })).toBe(
       ghosts.FIT_WORDS.course,
     );
-    expect(words({ ...runs.middle, rules: { ...rules, model: 1 } })).toBe(ghosts.FIT_WORDS.rules);
+    expect(await words({ ...runs.middle, rules: { ...rules, model: 1 } })).toBe(
+      ghosts.FIT_WORDS.rules,
+    );
     expect(made.rivals()).toHaveLength(3);
   });
 });

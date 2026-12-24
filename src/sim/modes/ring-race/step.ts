@@ -3,11 +3,12 @@ import {
   type Dir,
   giveDodge,
   type Point,
+  placeShip,
   SHIP_TUNING,
   type ShipEvent,
-  type ShipInput,
   STEP_SECONDS,
   setGoal,
+  stockShip,
 } from '../../flight/index';
 import {
   createVisitor,
@@ -17,17 +18,33 @@ import {
   MAP_TUNING,
   type MapEvent,
 } from '../../map/index';
-import type { Race, RaceCourse, RaceEvent, RaceOutcome, RaceTuning, Ring } from './types';
+import { offerBack, takeOffer } from './back';
+import { nextRing } from './course';
+import type {
+  Mark,
+  Race,
+  RaceCourse,
+  RaceEvent,
+  RaceInput,
+  RaceOutcome,
+  RaceTuning,
+} from './types';
 
 /**
  * Raise it with every change to how a flight goes, or to the starting values, since runs recorded before then no
  * longer fly the same. The test of the stored run fails when it has to be raised.
  */
-export const RULES_VERSION = 14;
+export const RULES_VERSION = 16;
 
 export const RACE_TUNING: Readonly<RaceTuning> = {
   ...SHIP_TUNING,
   ...MAP_TUNING,
+  backHold: 0.4,
+  backCost: 3,
+  backNear: 600,
+  backAway: 2,
+  backFar: 600,
+  backSlow: 60,
   gateReset: false,
   skimW: 0,
   skimBoosts: 0,
@@ -38,6 +55,9 @@ export const RACE_TUNING: Readonly<RaceTuning> = {
   chainStep: 0.01,
   chainShare: 0.7,
 };
+
+/** The button to go back has done its work, and has to be let go. */
+const SPENT = -1;
 
 const TUNING = {
   hull: 4,
@@ -64,6 +84,13 @@ export function createRace(
     topW: entryW,
     hull: TUNING.hull,
     hits: 0,
+    returns: 0,
+    penalty: 0,
+    mark: null,
+    backHeld: 0,
+    offer: null,
+    hasPassed: false,
+    awayFor: 0,
     rocksBroken: 0,
     flipResets: 0,
     gateResets: 0,
@@ -82,13 +109,17 @@ export function parOf({ leg, tuning }: Race): number {
   return leg.par ?? (TUNING.parShare * leg.length) / tuning.entrySpeed;
 }
 
+/** What the clock shows: the seconds flown, and those that going back has cost. The rocks move by the first alone. */
+export const clockOf = ({ seconds, penalty }: Pick<Race, 'seconds' | 'penalty'>): number =>
+  seconds + penalty;
+
 /** Arrived unhurt, through every ring, and inside par. */
 export function raceStars(s: Race): [unhurt: boolean, gates: boolean, inPar: boolean] {
   if (s.outcome !== 'arrived') return [false, false, false];
   return [
     s.hits === 0,
     s.leg.gates.every((g, i) => g.isBonus || s.gateTaken[i] === 1),
-    s.seconds <= parOf(s),
+    clockOf(s) <= parOf(s),
   ];
 }
 
@@ -97,26 +128,26 @@ export function raceStars(s: Race): [unhurt: boolean, gates: boolean, inPar: boo
  *
  * Advances the race by `dt` real seconds. Call it with a fixed, small step, such as 1/120.
  */
-export function stepRace(s: Race, input: ShipInput, dt = STEP_SECONDS): void {
+export function stepRace(s: Race, input: RaceInput, dt = STEP_SECONDS): void {
   s.events.length = 0;
   if (s.outcome !== null) return;
   const tell = (event: ShipEvent | MapEvent) => judge(s, event);
-  setGoal(s, nextRing(s));
+  s.mark ??= markAt(s, -1, s);
+  if (isBackHeld(s, input, dt)) goBack(s, tell);
+  const ring = nextRing(s);
+  setGoal(s, ring);
   const from: Dir = flyMap(s, input, tell, dt);
   drainChain(s, dt);
   crossTargets(s, from, tell);
   if (s.hull <= 0) finish(s, 'wrecked', 'wreck');
   else if (isOpen(s) && isThrough(s, from, s.leg.destination)) finish(s, 'arrived', 'arrive');
+  if (s.outcome === null) offerBack(s, from, ring, dt);
+  else takeOffer(s);
 }
 
 /** A gate that is shut opens once everything that the course asks for is taken. */
 export function isOpen({ leg, gateTaken }: Race): boolean {
   return !leg.destination.isShut || leg.gates.every((g, i) => g.isBonus || gateTaken[i] === 1);
-}
-
-/** The first ring of the course that is not taken yet, bonus rings aside, or the destination. */
-export function nextRing(s: Race): Ring {
-  return s.leg.gates.find((g, i) => !g.isBonus && s.gateTaken[i] === 0) ?? s.leg.destination;
 }
 
 /** What a skim was of, and where the ship was. */
@@ -132,6 +163,39 @@ function judge(s: Race, event: ShipEvent | MapEvent): void {
   else if (event.type === 'target') takeRing(s, event.index);
   else s.events.push(event);
   if (event.type === 'glide') land(s, event.surface);
+}
+
+/** It counts for as long as the way back is offered, and once until it is let go. */
+function isBackHeld(s: Race, { back = false }: RaceInput, dt: number): boolean {
+  if (!back) s.backHeld = 0;
+  else if (s.backHeld !== SPENT) s.backHeld = s.offer ? s.backHeld + dt : 0;
+  // A step may end a hair short of it.
+  if (s.backHeld === SPENT || s.backHeld < s.tuning.backHold - dt / 2) return false;
+  s.backHeld = SPENT;
+  return true;
+}
+
+const markAt = ({ fuel, boostCharges, dodgeReady }: Race, ring: number, p: Point): Mark => {
+  return { ring, x: p.x, y: p.y, z: p.z, fuel, boostCharges, dodgeReady };
+};
+
+/** To the middle of the last ring, at the speed that ships enter with, straight at the next one. */
+function goBack(s: Race, tell: (event: ShipEvent) => void): void {
+  const { mark } = s;
+  if (!mark) return;
+  const next = nextRing(s);
+  const way: Dir = [next.x - mark.x, next.y - mark.y, next.z - mark.z];
+  const far = Math.sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]) || 1;
+  placeShip(s, mark, [way[0] / far, way[1] / far, way[2] / far], s.tuning.entrySpeed, tell);
+  stockShip(s, mark);
+  // A rock that swings through the ring just then does no harm.
+  s.invuln = Math.max(s.invuln, s.tuning.invulnSeconds);
+  takeOffer(s);
+  s.returns += 1;
+  s.penalty += s.tuning.backCost;
+  drainChain(s, s.tuning.backCost);
+  const { x, y, z } = mark;
+  s.events.push({ type: 'back', ...(mark.ring >= 0 && { index: mark.ring }), x, y, z });
 }
 
 function finish(s: Race, outcome: RaceOutcome, type: RaceEvent['type']): void {
@@ -219,11 +283,14 @@ function growChain(s: Race): number {
 }
 
 function takeRing(s: Race, index: number): void {
-  const { x, y, z } = s.leg.gates[index]!;
+  const { x, y, z, light } = s.leg.gates[index]!;
   s.gates += 1;
-  const gain = growChain(s);
+  // The light of a star is for the crossing. It makes no stream faster and is no ring of a chain.
+  const gain = light ? 0 : growChain(s);
   addRapidity(s, gain);
   s.events.push({ type: 'gate', index, gain, x, y, z });
-  if (s.chain > 1) s.events.push({ type: 'chainGrow', chain: s.chain, x, y, z });
+  if (gain > 0 && s.chain > 1) s.events.push({ type: 'chainGrow', chain: s.chain, x, y, z });
   if (s.tuning.gateReset && recharge(s, 'gate', { index })) s.gateResets += 1;
+  // Nobody can be set down in the middle of a star.
+  if (!light) s.mark = markAt(s, index, { x, y, z });
 }

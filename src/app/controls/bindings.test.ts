@@ -80,22 +80,42 @@ describe('what was saved before there was a drift or a reverse thruster', () => 
 
   it('keeps the buttons that the player chose, and gives the left trigger to the thruster', () => {
     const own = { ...first, dodge: [10], rollStick: [0] };
-    expect(cleanPad(own, commands)).toEqual({ ...own, boost: [11], drift: [2], reverse: [6] });
+    expect(cleanPad(own, commands)).toEqual({
+      ...own,
+      boost: [11],
+      drift: [2],
+      reverse: [6],
+      back: [13],
+    });
     const taken = { ...first, boost: [10] };
-    expect(cleanPad(taken, commands)).toEqual({ ...taken, drift: [13], reverse: [6] });
+    expect(cleanPad(taken, commands)).toEqual({ ...taken, drift: [13], reverse: [6], back: [12] });
     const full = { ...second, dodge: [11] };
-    expect(cleanPad(full, commands)).toEqual({ ...full, reverse: [13] });
+    expect(cleanPad(full, commands)).toEqual({ ...full, reverse: [13], back: [12] });
   });
 
   it('leaves alone a click that already flies again', () => {
     const again = { ...commands, pad: { ...commands.pad, 11: 'again' } };
-    expect(cleanPad(second, again)).toEqual({ ...second, reverse: [13] });
+    expect(cleanPad(second, again)).toEqual({ ...second, reverse: [13], back: [12] });
   });
 
   it('puts new keys on free ones', () => {
-    const { drift: _, reverse: __, ...keys } = { ...DEFAULT_KEYS, dodge: ['KeyV', 'KeyX'] };
-    const now = { ...keys, drift: ['KeyK', 'KeyL'], reverse: ['KeyB', 'KeyH'] };
+    const {
+      drift: _,
+      reverse: __,
+      back: ___,
+      ...keys
+    } = { ...DEFAULT_KEYS, dodge: ['KeyV', 'KeyX'] };
+    const now = { ...keys, drift: ['KeyK', 'KeyL'], reverse: ['KeyB', 'KeyH'], back: ['KeyZ'] };
     expect(cleanKeys(keys, commands)).toEqual(now);
+  });
+
+  it('adds the way back to the last ring to what was saved before there was one', () => {
+    const { back: _, ...pad } = padPreset('free');
+    expect(cleanPad(pad, commands)).toEqual(padPreset('free'));
+    const own = { ...pad, drift: [13] };
+    expect(cleanPad(own, commands)).toEqual({ ...own, back: [12] });
+    const { back: __, ...keys } = { ...DEFAULT_KEYS, dodge: ['KeyB', 'KeyJ'] };
+    expect(cleanKeys(keys, commands)).toEqual({ ...keys, back: ['KeyH'] });
   });
 
   it('leaves alone what was saved since', () => {

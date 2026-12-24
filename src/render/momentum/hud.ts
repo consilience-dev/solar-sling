@@ -6,9 +6,10 @@ import type { AheadRims, TakenKind } from './ahead';
 import type { ApproachRim } from './approach';
 import type { Labels } from './labels';
 import { landmarkOf } from './landmark';
+import { systemName } from './landmark-system';
 import { mistThere } from './mist';
 import type { FlightPose } from './pose';
-import { colorOf, crossing, DESTINATION, isFree, isLight, placeOf, ringAt } from './rings';
+import { colorOf, crossing, DESTINATION, isFree, isLight, isShut, placeOf, ringAt } from './rings';
 import { turnRound } from './sling';
 
 type FlightLeg = momentum.FlightLeg;
@@ -63,6 +64,8 @@ const TUNING = {
    * holds. The change is smoothed over `seconds`. A ship slower than `least`, cu/s, is only starting.
    */
   held: { thick: 0.5, rate: 14, seconds: 0.25, least: 90 },
+  /** A shut gate says how far the charge is, in steps of so many hundredths, so many radii or px over its middle. */
+  shut: { step: 5, above: 1.5, px: 62 },
   /** Dots that run out of the drift dot while thrusting: the way the push moves it. */
   push: { dots: 5, px: 6, reach: 150, runs: 1.6 },
   /** What a ring gives and a hit costs, in shares of light speed, written over the ship. */
@@ -84,6 +87,7 @@ const TUNING = {
       broken: 12,
       digitPx: 10,
       above: 66,
+      name: 92,
     },
     edgePx: 40,
     far: { full: 600, gone: 400 },
@@ -153,7 +157,8 @@ const TUNING = {
     least: 0.35,
     seconds: 2,
     digits: { px: 13, x: -176, y: -78 },
-    arrow: { px: 50, gain: 5, below: 170 },
+    /** The arrow for the nose stands across from the number. Under the arc the words of the page cover it. */
+    arrow: { px: 50, gain: 5, x: 176, y: -78 },
     /** With less than this to roll it is the nose that must turn, rad. */
     roll: 0.35,
   },
@@ -175,6 +180,7 @@ const SIGN = {
   gate: '#a6ffca',
   goal: '#ffffff',
   loss: '#ff8a98',
+  shut: '#ff8a5c',
 };
 /** Boost is yellow and fuel is blue, both out in space and on the meters by the ship. */
 export const BOOST = new Color('#ffde2e');
@@ -527,6 +533,7 @@ export class FlightHud {
   ): void {
     if (isFree(leg)) return;
     this.course(leg, camera);
+    this.shut(leg, s);
     const { marks, middle, normal } = this;
     const { edgePx, glow, far, outline } = TUNING.marker;
     const ring = ringAt(leg, lock);
@@ -553,8 +560,25 @@ export class FlightHud {
         normal,
       });
     this.marker(at, color, camera, share * (approach?.beat ?? 1), time, approach?.dashes ?? 0);
-    if (lock === DESTINATION)
-      this.sign(leg.destination.name.toUpperCase(), SIGN.goal, x, y - ring.radius * 1.3, z);
+    if (lock === DESTINATION) {
+      // Over the number. Below it the ship is in the way, and the name would be pushed aside, onto something else.
+      const up = ring.radius + TUNING.marker.name / pxPerCu(middle, camera);
+      this.sign(leg.destination.name.toUpperCase(), SIGN.goal, x, y + up, z);
+    }
+  }
+
+  /** What a shut gate waits for, in words over it: the charge, or the rings that are still to be taken. */
+  private shut(leg: FlightLeg, s: FlightState): void {
+    if (!isShut(leg, s)) return;
+    const { x, y, z, radius } = leg.destination;
+    const rings = leg.gates.filter((g, i) => !g.isBonus && !isLight(g) && !s.gateTaken[i]).length;
+    const { step } = TUNING.shut;
+    const share = step * Math.floor((100 * s.charge) / step);
+    const text = rings > 0 ? `${rings} MORE TO OPEN` : `CHARGE ${share}%`;
+    // From far away the gate is small, and the words must not cover it.
+    const { above, px } = TUNING.shut;
+    const up = Math.max(radius * above, px / pxPerCu(this.a.set(x, y, -z), this.camera));
+    this.sign(text, SIGN.shut, x, y + up, -z);
   }
 
   /** How far the ring is: in cu, or in seconds once there are only a few. */
@@ -624,6 +648,8 @@ export class FlightHud {
   private course(leg: FlightLeg, camera: PerspectiveCamera): void {
     const { every, clear, look, size, minPx, maxPx, alpha } = TUNING.course;
     const { a, side, rise, marks } = this;
+    // In an open system the pilot finds the way, and the computer has a line of its own.
+    if (leg.gates.some(isLight)) return;
     const stops = [...leg.gates.filter((g) => !g.isBonus), leg.destination];
     for (let i = 0; i + 1 < stops.length; i++) {
       const from = stops[i]!;
@@ -747,7 +773,9 @@ export class FlightHud {
       named = true;
       const big = landmarkOf(leg);
       this.sign(
-        r === leg.rocks[big?.rock ?? -1] ? big!.kind.toUpperCase() : 'ROCK',
+        r === leg.rocks[big?.rock ?? -1]
+          ? big!.kind.toUpperCase()
+          : (systemName(leg, leg.rocks.indexOf(r)) ?? 'ROCK'),
         SIGN.rock,
         x,
         y - r.radius,
@@ -952,7 +980,7 @@ export class FlightHud {
     const { side, turn } = bellyTurn(pose, to.normal);
     if (side === 0)
       marks.screenGlyph(
-        ...([Glyph.Arrow, x, midY - arrow.below * k, arrow.px] as const),
+        ...([Glyph.Arrow, x + arrow.x * k, midY + arrow.y * k, arrow.px] as const),
         ...([color, arrow.gain, 1, 0, turn] as const),
       );
     // Round the end of the arc, the way that the ship has to roll.

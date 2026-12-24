@@ -3,12 +3,14 @@ import {
   BufferGeometry,
   Color,
   DoubleSide,
+  Euler,
   Float32BufferAttribute,
   GLSL3,
   Group,
   IcosahedronGeometry,
   Matrix4,
   Mesh,
+  Quaternion,
   RingGeometry,
   ShaderMaterial,
   Vector3,
@@ -30,7 +32,7 @@ const TUNING = {
   /** Balls that touch grow together over this share of the smaller one. The skin stands out by a quarter of it at most. */
   neck: 0.12,
   /** The skin has dents, inward only, this deep as a share of the ball. */
-  dents: 0.055,
+  dents: { long: 0.055, split: 0.055, rubble: 0.12 },
   /** The split glows over this share of the ball round the place where the other half is nearest. */
   heat: 1.15,
   /** Loose stones round a body, in shares of its radius. They are out of every way, and nothing hits them. */
@@ -40,7 +42,7 @@ const TUNING = {
     to: 1.8,
     size: [0.006, 0.05] as const,
     /** Half of how thick the ring is, and how fast it goes round, rad/s. */
-    thick: 0.035,
+    thick: 0.09,
     turns: 0.02,
     /** It leans from level by up to this much, rad. */
     lean: 0.6,
@@ -80,6 +82,12 @@ const lumps = ({ x, y, z }: Vector3): number =>
   0.5 +
   0.25 * Math.sin(x * 4.1 + 2 * Math.sin(y * 2.3)) * Math.sin(y * 5.2 + z) * Math.sin(z * 4.6 - x) +
   0.25 * Math.sin(x * 9.7 + z * 3.1) * Math.sin(y * 8.3 - x * 2.9);
+
+interface Skin {
+  position: number[];
+  normal: number[];
+  body: number[];
+}
 
 /** The skin of one body, in world axes round its middle. */
 export function giantSkin(kind: GiantKind, rocks: readonly Ball[]) {
@@ -126,7 +134,10 @@ export function giantSkin(kind: GiantKind, rocks: readonly Ball[]) {
           ) as [number, number, number]),
         );
         n.normalize();
-        p.addScaledVector(n, -dents * ball.radius * lumps(q.copy(p).divideScalar(ball.radius)));
+        p.addScaledVector(
+          n,
+          -dents[kind] * ball.radius * lumps(q.copy(p).divideScalar(ball.radius)),
+        );
         const gap = Math.min(...others.map((o) => p.distanceTo(o.at) - o.radius), Infinity);
         const nearest =
           Math.min(...others.map((o) => ball.at.distanceTo(o.at) - o.radius)) - ball.radius;
@@ -141,7 +152,7 @@ export function giantSkin(kind: GiantKind, rocks: readonly Ball[]) {
 }
 
 /** The stones of a ring of rubble round a ball with this radius, flat round the y axis. */
-function stones(rng: Rng, radius: number): BufferGeometry {
+function stones(rng: Rng, radius: number): Skin {
   const { count, from, to, size, thick } = TUNING.rubble;
   const stone = new IcosahedronGeometry(1, 0).getAttribute('position');
   const position: number[] = [];
@@ -166,89 +177,114 @@ function stones(rng: Rng, radius: number): BufferGeometry {
       p.multiplyScalar(big).add(at);
       position.push(p.x, p.y, p.z);
       normal.push(n.x, n.y, n.z);
-      // As pale as the ground away from the belt.
       body.push(1, 0, GIANT_KINDS.indexOf('rubble'), radius);
     }
   }
-  return geometryOf({ position, normal, body });
+  return { position, normal, body };
 }
 
 /** The plane of that ring, for its dust. */
-function sheet(radius: number): BufferGeometry {
+function sheet(radius: number): Skin {
   const { from, to } = TUNING.rubble;
   const flat = new RingGeometry(from * radius, to * radius, 96, 1).rotateX(-Math.PI / 2);
-  const { count } = flat.getAttribute('position');
-  const body = Array.from({ length: count }, () => [1, 0, 2, radius]).flat();
-  return flat.setAttribute('aBody', new Float32BufferAttribute(body, 4));
+  const { position, normal } = flat.toNonIndexed().attributes;
+  const body = Array.from({ length: position!.count }, () => [1, 0, 2, radius]).flat();
+  return { position: [...position!.array], normal: [...normal!.array], body };
 }
 
-function geometryOf(of: Record<'position' | 'normal' | 'body', number[]>): BufferGeometry {
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute(of.position, 3));
-  geometry.setAttribute('normal', new Float32BufferAttribute(of.normal, 3));
-  geometry.setAttribute('aBody', new Float32BufferAttribute(of.body, 4));
-  return geometry;
+/** All that is drawn with one shader, as one mesh, because each mesh costs a draw call. */
+class Pile {
+  private readonly all = { position: [], normal: [], aBody: [], aMiddle: [], aAxis: [] } as Record<
+    'position' | 'normal' | 'aBody' | 'aMiddle' | 'aAxis',
+    number[]
+  >;
+
+  /** A ring leans by `lean` and goes round. What has no lean stands still. */
+  add(skin: Skin, middle: Vector3, lean?: Quaternion): void {
+    const v = new Vector3();
+    const axis = lean ? new Vector3(0, 1, 0).applyQuaternion(lean) : new Vector3();
+    for (const key of ['position', 'normal'] as const)
+      for (let i = 0; i < skin[key].length; i += 3) {
+        v.fromArray(skin[key], i);
+        if (lean) v.applyQuaternion(lean);
+        this.all[key].push(v.x, v.y, v.z);
+      }
+    for (const x of skin.body) this.all.aBody.push(x);
+    for (let i = 0; i < skin.position.length; i += 3) {
+      this.all.aMiddle.push(middle.x, middle.y, middle.z);
+      this.all.aAxis.push(axis.x, axis.y, axis.z);
+    }
+  }
+
+  mesh(name: string, material: ShaderMaterial): Mesh<BufferGeometry, ShaderMaterial> {
+    const geometry = new BufferGeometry();
+    for (const [key, values] of Object.entries(this.all))
+      geometry.setAttribute(key, new Float32BufferAttribute(values, key === 'aBody' ? 4 : 3));
+    const mesh = new Mesh(geometry, material);
+    mesh.name = name;
+    // Its places are counted from the middle of each body.
+    mesh.frustumCulled = false;
+    mesh.visible = this.all.position.length > 0;
+    return mesh;
+  }
 }
 
 export class Giants {
   readonly object = new Group();
-  private readonly rings: Mesh[] = [];
-  private readonly material: ShaderMaterial;
-  private readonly sheet: ShaderMaterial;
+  private readonly turn = { value: 0 };
+  private readonly meshes: Mesh<BufferGeometry, ShaderMaterial>[];
 
   /** `star` is the place of the course's own star, whose light falls on them, in world axes. */
   constructor(ctx: RenderContext, leg: momentum.FlightLeg, star: Vector3 | null = null) {
     const { sun, rubble } = TUNING;
     const light = star ? new Vector4(star.x, star.y, star.z, 1) : new Vector4(...sun.way, 0);
-    this.material = new ShaderMaterial({
+    const solid = new ShaderMaterial({
       ...{ name: 'giants', glslVersion: GLSL3 },
       ...{ vertexShader: giantsVert, fragmentShader: ctx.glsl(giantsFrag) },
       uniforms: {
-        ...{ uTime: ctx.shared.uTime, uSun: { value: light }, uSunColor: { value: sun.color } },
+        ...{
+          uTime: ctx.shared.uTime,
+          uTurn: this.turn,
+          uSun: { value: light },
+          uSunColor: { value: sun.color },
+        },
       },
     });
-    this.sheet = new ShaderMaterial({
+    const dust = new ShaderMaterial({
       ...{ name: 'giants-dust', glslVersion: GLSL3 },
       ...{ vertexShader: giantsVert, fragmentShader: ctx.glsl(giantsFrag) },
-      uniforms: this.material.uniforms,
+      uniforms: solid.uniforms,
       defines: { SHEET: '', FROM: rubble.from.toFixed(3), TO: rubble.to.toFixed(3) },
       ...{ transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide },
     });
     const rng = makeRng(leg.seed).fork('giants');
+    const [bodies, sheets] = [new Pile(), new Pile()];
     for (const { kind, rocks } of giantsOf(leg)) {
       const skin = giantSkin(
         kind,
         rocks.map((i) => leg.rocks[i]!),
       );
-      this.add(new Mesh(geometryOf(skin), this.material), 'giant', skin.middle);
+      bodies.add(skin, skin.middle);
       if (kind !== 'rubble') continue;
-      const ring = new Mesh(stones(rng, skin.size), this.material);
-      this.add(ring, 'giant-rubble', skin.middle);
-      const lean = rubble.lean;
-      ring.rotation.set(rng.range(-lean, lean), 0, rng.range(-lean, lean), 'XZY');
-      this.rings.push(ring);
-      ring.add(new Mesh(sheet(skin.size), this.sheet));
-      // The belt on the ground lies under the ring.
-      this.object.children.at(-2)!.rotation.copy(ring.rotation);
+      const { lean } = rubble;
+      const way = new Euler(rng.range(-lean, lean), 0, rng.range(-lean, lean), 'XZY');
+      const leans = new Quaternion().setFromEuler(way);
+      bodies.add(stones(rng, skin.size), skin.middle, leans);
+      sheets.add(sheet(skin.size), skin.middle, leans);
     }
-  }
-
-  private add(mesh: Mesh, name: string, at: Vector3): void {
-    mesh.name = name;
-    mesh.position.copy(at);
-    this.object.add(mesh);
+    this.meshes = [bodies.mesh('giants', solid), sheets.mesh('giants-dust', dust)];
+    this.object.add(...this.meshes);
   }
 
   update(dt: number): void {
-    for (const ring of this.rings) ring.rotateY(TUNING.rubble.turns * dt);
+    this.turn.value += TUNING.rubble.turns * dt;
   }
 
   dispose(): void {
     this.object.removeFromParent();
-    this.object.traverse((o) => {
-      if (o instanceof Mesh) o.geometry.dispose();
-    });
-    this.material.dispose();
-    this.sheet.dispose();
+    for (const { geometry, material } of this.meshes) {
+      geometry.dispose();
+      material.dispose();
+    }
   }
 }

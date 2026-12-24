@@ -1,11 +1,14 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { fetchAllMaps } from '@/pieces/test-kit';
 import { ghosts, momentum } from '@/sim';
-import { buildCourse, chooseCourse } from './adapter';
+import { buildCourse, chooseCourse, LADDER } from './courses';
 import { defaultTuning } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 
+await fetchAllMaps();
+
 const DT = 1 / 120;
-const COURSE = chooseCourse(2, 1);
+const COURSE = chooseCourse(LADDER[0]!, 1);
 const LEG = buildCourse(COURSE);
 
 /** Where the ship was after each step, and the ring the camera was locked on. */
@@ -40,6 +43,35 @@ beforeAll(() => {
 
 const where = ({ x, y, z }: momentum.Flight): number[] => [x, y, z];
 const watching = (): GhostWatch => GhostWatch.of(run, LEG)!;
+
+describe('watching a run that goes back to its last ring', () => {
+  it('jumps there with the picture, and never draws the way in between', () => {
+    const tuning = defaultTuning(LEG, { startFuel: 100 });
+    const flight = momentum.createFlight(LEG, 0.8, tuning);
+    const recorder = new ghosts.FlightRecorder(flight, COURSE, viewAt(0));
+    const pilot = momentum.carefulPilot({ cruise: 150 });
+    while (flight.outcome === null) {
+      // It turns away from its ring at full thrust until it is lost, and then goes back.
+      const isAstray = flight.returns === 0 && flight.seconds > 4;
+      const astray = { ...momentum.idle(), yaw: flight.seconds < 5 ? 1 : 0, thrust: 1 };
+      const hands = isAstray ? { ...astray, back: flight.offer !== null } : pilot(flight);
+      const input = ghosts.roundInput(hands, tuning);
+      momentum.stepFlight(flight, input, DT);
+      recorder.step(input, viewAt(0));
+    }
+    expect(flight.returns).toBe(1);
+    const watch = GhostWatch.of(recorder.finish({ name: 'Zib', rung: 'player', when: 0 })!, LEG)!;
+    let jumps = 0;
+    for (let frame = 0; frame < 1e4 && !watch.isOver; frame++) {
+      watch.frame(DT);
+      if (watch.hasJumped) jumps += 1;
+      const [a, b] = [where(watch.prev), where(watch.flight)];
+      expect(Math.hypot(...a.map((v, i) => v - b[i]!))).toBeLessThan(20);
+    }
+    expect(jumps).toBe(1);
+    expect(watch.flight.outcome).toBe('arrived');
+  });
+});
 
 describe('watching a run', () => {
   it('flies it exactly as it was flown, with every event once, and stops at the end', () => {
@@ -147,7 +179,7 @@ describe('watching a run', () => {
   });
 
   it('is not there for a run of another course or another ship', () => {
-    expect(GhostWatch.of(run, buildCourse(chooseCourse(3, 1)))).toBeNull();
+    expect(GhostWatch.of(run, buildCourse(chooseCourse(LADDER[1]!, 1)))).toBeNull();
     expect(GhostWatch.of({ ...run, rules: { ...run.rules, model: 1 } }, LEG)).toBeNull();
     expect(GhostWatch.of({ ...run, rules: { ...run.rules, changed: true } }, LEG)).toBeNull();
   });

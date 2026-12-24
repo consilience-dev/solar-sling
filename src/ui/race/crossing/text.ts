@@ -47,7 +47,7 @@ export type Change = 'leaving' | 'coasting' | 'turning' | 'braking' | 'arriving'
 export function computerLine(change: Change, plan: CrossingPlan): string {
   switch (change) {
     case 'leaving':
-      return `Drive charged. ${countText(plan.lightYears)} light-years to the next star.`;
+      return `The gate sets your course. ${countText(plan.lightYears)} light-years to the next star.`;
     case 'coasting':
       return `Energy spent. Coasting at level ${oneDecimal(plan.topLevel)}.`;
     case 'turning':

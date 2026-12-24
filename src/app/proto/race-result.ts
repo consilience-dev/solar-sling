@@ -1,5 +1,6 @@
 import { ghosts, type momentum } from '@/sim';
 import type { ResultData } from '@/ui/race';
+import { crossingSeconds } from './crossing';
 import type { RaceResult, RivalLine } from './ghost-race';
 import { type FlightReport, reportLine, uncounted } from './results';
 
@@ -56,7 +57,7 @@ interface Ended {
 
 /** The end of a flight as the result card wants it. */
 export function resultData({ report, flight, rivals, race, splits, canWatch }: Ended): ResultData {
-  const { seconds, gates, gatesOf, hits, isSafe, par } = report;
+  const { seconds, gates, gatesOf, hits, isSafe, par, charge } = report;
   const missed = gatesOf - gates;
   const outcome = report.outcome === 'flying' ? 'wrecked' : report.outcome;
   const mine = { arrived: outcome === 'arrived', seconds, missed };
@@ -68,19 +69,34 @@ export function resultData({ report, flight, rivals, race, splits, canWatch }: E
       ? undefined
       : MEDALS.find(([id]) => rivals.some((them) => them.id === id && beats(them)));
   const raced = rivals.filter(({ isOn }) => isOn).sort((a, b) => b.seconds - a.seconds);
+  // The best one that was beaten, or the one that was nearest to it.
+  const against = raced.findLast(beats) ?? raced[0];
   return {
     outcome,
     seconds,
     rings: { taken: gates, of: gatesOf },
+    system:
+      charge === null
+        ? null
+        : {
+            charge,
+            crossing: crossingSeconds(charge),
+            // The gate is the last, and its time is the flight's.
+            splits: race.splits.slice(0, -1).map(({ name, seconds, gaps }) => ({
+              name,
+              seconds,
+              gap: gaps.find((gap) => gap.name === against?.name)?.seconds ?? null,
+            })),
+          },
     hits,
+    returns: report.returns,
     isSafe,
     // Where hits end no flight, a time only counts when it was flown and not ploughed through.
     par: { seconds: par, hits: isSafe ? TUNING.safeHits : null },
     medal: won ? { name: rivals.find(({ id }) => id === won[0])!.name, tone: won[1] } : null,
     best: race.before && { seconds: race.before.seconds, missed: race.before.missed },
     isBest: race.isBest,
-    // The best one that was beaten, or the one that was nearest to it.
-    against: (raced.findLast(beats) ?? raced[0])?.id ?? null,
+    against: against?.id ?? null,
     rivals: raced.map((them) => ({
       id: them.id,
       name: them.name,

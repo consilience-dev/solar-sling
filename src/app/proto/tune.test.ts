@@ -17,6 +17,15 @@ describe('settings', () => {
     });
   });
 
+  it('show the safe way until the first arrival, and then as it was chosen', () => {
+    expect(DEFAULTS.guide).toBe('first');
+    expect(['on', 'off', 'perhaps'].map((guide) => cleanSettings({ guide }).guide)).toEqual([
+      'on',
+      'off',
+      'first',
+    ]);
+  });
+
   it('keep what was saved when it is of the right kind, and clamp the sliders', () => {
     const s = cleanSettings({
       thrust: 9999,

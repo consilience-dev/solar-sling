@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { fetchAllMaps } from '@/pieces/test-kit';
 import { ghosts, momentum } from '@/sim';
-import { buildCourse, chooseCourse } from './adapter';
+import { buildCourse, chooseCourse } from './courses';
+
+await fetchAllMaps();
 
 const ENTRY_W = 0.8;
 const TUNING = { ...momentum.FLIGHT_TUNING, startFuel: 100, keelBite: 0 };
@@ -22,7 +25,7 @@ function make(number: number, stepsAFrame: number) {
 }
 
 describe('the simulated ghosts', () => {
-  it.each([2, 3, 5, 6])('make a ladder on ring map %i, each at least 10%% faster', (number) => {
+  it.each([2, 3, 4, 6, 7])('make a ladder on course %i, each at least 10%% faster', (number) => {
     const { maker, leg, seconds } = make(number, 120);
     expect(maker.isDone).toBe(true);
     expect(maker.runs).toHaveLength(3);
@@ -35,7 +38,7 @@ describe('the simulated ghosts', () => {
   });
 
   it('are the same whatever the page gives them at a time', () => {
-    expect(make(3, 77).maker.runs).toEqual(make(3, 500).maker.runs);
+    expect(make(4, 77).maker.runs).toEqual(make(4, 500).maker.runs);
   });
 
   it('take every needed ring in the mist too', () => {
