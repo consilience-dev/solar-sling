@@ -106,6 +106,10 @@ describe('the words of a race', () => {
       '66% to 85% of light speed',
       '0.88 to 1.61 light-years per ship year',
     ]);
+    expect(lightRange(RESULT.start, RESULT.start)).toEqual([
+      '66% of light speed',
+      '0.88 light-years per ship year',
+    ]);
   });
 
   it('counts time in tenths, and signs a gap', () => {
@@ -219,6 +223,10 @@ describe('the display of a race', () => {
     expect(mount.querySelector('.race-crossing .pays')).not.toBeNull();
     await update({ crossing: { seconds: 15, rate: 0.5 } });
     expect(mount.querySelector('.race-crossing .costs')).not.toBeNull();
+    await update({ crossing: { seconds: 15, rate: 0.1 } });
+    expect(text('.race-crossing')).toContain('saves 0.1 s');
+    await update({ crossing: { seconds: 15, rate: 0.09 } });
+    expect(text('.race-crossing')).toContain('More light saves nothing now');
     await update({ crossing: { seconds: null, rate: null } });
     expect(text('.race-crossing')).toBe('The gate to the next star is shut');
     await update({ crossing: null });
@@ -331,6 +339,14 @@ describe('the display of a race', () => {
     expect(actions.watch).toHaveBeenCalledWith('pilot');
     await act(() => display.result(null));
     expect(mount.querySelector('.race-flight')).not.toBeNull();
+  });
+
+  it('says how near to light speed only where rings bring the ship nearer', async () => {
+    await act(() => display.result(RESULT));
+    expect(text('.race-facts')).toContain('of light speed');
+    const system = { charge: 1.2, crossing: 19.1, splits: [] };
+    await act(() => display.result({ ...RESULT, system }));
+    expect(text('.race-facts')).toBe('No hits');
   });
 
   it('does not start again from a key that is still held from the flight', async () => {

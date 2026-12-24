@@ -64,6 +64,15 @@ describe('prompts', () => {
     expect(comes(new Coach(), false, true, null)).toBe('stall');
   });
 
+  it('say what a gas does once in a flight for each kind of it', () => {
+    const coach = new Coach();
+    const met = () =>
+      (['stream', 'stream', 'mist', 'stream'] as const).map((g) => coach.meetsGas(g));
+    expect(met()).toEqual([true, false, true, false]);
+    coach.newFlight();
+    expect(met()).toEqual([true, false, true, false]);
+  });
+
   it('tell a pilot who holds the engine on to let go, once in a flight and three times in all', () => {
     const coach = new Coach();
     const fly = (seconds: number, speed: number, isOn = true) => {
