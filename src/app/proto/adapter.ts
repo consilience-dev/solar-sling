@@ -89,7 +89,7 @@ const VERSIONS: Readonly<Record<string, number>> = {
   open: 1,
   row: 1,
   mist: 1,
-  ladder: 1,
+  ladder: 2,
   corner: 2,
   glide: 1,
   flank: 1,
