@@ -34,6 +34,7 @@ import { boostOf, dopplerOf, seenDirection } from './boost';
 import { type Departure, Join } from './depart';
 import { MainDrive } from './drive';
 import { Glare } from './glare';
+import { LeftBehind } from './left-behind';
 import { levelContext } from './level-context';
 import { LightAhead, pointStar } from './light';
 import { type CrossingMoment, driveAt, flipAt } from './moment';
@@ -171,6 +172,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
   const ahead = new Glare(ctx, 'light-ahead');
   const starGlare = new Glare(ctx, 'next-star-glare');
   const ship = new TumblingShip(host.ctx, TUNING.hull);
+  ship.hasJet = false;
   scene.add(ship.object, drive.object, shield.object, ahead.object, starGlare.object);
 
   const course = new Vector3(0, 0, -1);
@@ -188,6 +190,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
   let level = 0;
   let last: number | null = null;
   let join: Join | null = null;
+  const left = new LeftBehind(scene);
   const old = createPose();
 
   function build(asked: CrossingScene) {
@@ -218,6 +221,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
   let standIn: StandIn | null = null;
 
   function unload(): void {
+    left.giveBack();
     parts?.from.dispose();
     parts?.to?.dispose();
     parts?.body.dispose();
@@ -345,6 +349,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
       join?.apply(seconds, pose, camera);
 
       const beta = Math.tanh(level * Math.LN2);
+      left.update(moment, course, beta, camera, frame);
       setRelativity(ctx.shared, side.copy(course).multiplyScalar(beta), camera.position, true);
       post.aberration = beta * (1 - smooth(3, 7, level));
       const { bloom } = TUNING;
@@ -373,6 +378,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
       );
       const starShare = placeStar(moment, frame);
       lightHull(glare, starShare, seen);
+      const shine = left.lightOn(pose.position);
 
       const power = driveAt(moment);
       pointOn(pose, 'engine', engine);
@@ -380,7 +386,8 @@ export function createCrossingView(host: ViewHost): CrossingView {
       drive.update(engine, fire, course, power, time);
       shield.update(pose.position, course, level);
       parts.state.thrusting = power > 0.5;
-      ship.update(parts.state, pose, camera, time, dt, onHull);
+      const isShone = shine && shine.intensity > onHull.intensity;
+      ship.update(parts.state, pose, camera, time, dt, isShone ? shine : onHull);
     },
 
     jump() {
@@ -388,10 +395,14 @@ export function createCrossingView(host: ViewHost): CrossingView {
       ship.settle();
       last = null;
       join = null;
+      left.giveBack();
     },
     depart(from) {
       view.jump();
       join = new Join(from);
+      // A pilot who looks back through the gate goes on looking back.
+      chase.snapLook();
+      left.take(from.bodies ?? []);
       // The drive lights at the gate.
       last = -1;
     },

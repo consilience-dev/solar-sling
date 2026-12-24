@@ -15,6 +15,7 @@ import { createStarView } from '../bodies/star';
 import type { BodyView, LightInfo, RenderContext } from '../core/types';
 import hoopsFrag from './glsl/hoops.frag.glsl?raw';
 import hoopsVert from './glsl/hoops.vert.glsl?raw';
+import { bodyContext, type CourseBody } from './leaving';
 
 /** A small orange star, hot enough to light the gas round it and dim enough to be flown past closely. */
 const TUNING = {
@@ -112,10 +113,12 @@ function hoopMesh(radii: readonly number[], normal: momentum.Dir): HoopMesh {
   return mesh;
 }
 
-export class LandmarkStar {
+export class LandmarkStar implements CourseBody {
   private readonly view: BodyView;
   readonly object: BodyView['object'];
   private readonly hoops: HoopMesh | null = null;
+  private readonly place: Vector3;
+  private readonly move: ReturnType<typeof bodyContext>['move'];
 
   constructor(
     ctx: RenderContext,
@@ -123,11 +126,13 @@ export class LandmarkStar {
     leg: momentum.FlightLeg,
   ) {
     // It belongs to the course: it stands where it is hit, in its own colour, however fast the stream is.
-    const shared = { ...ctx.shared, uRelBeta: { value: 0 }, uRelGamma: { value: 1 } };
+    const own = bodyContext(ctx);
+    this.move = own.move;
+    this.place = new Vector3(at.x, at.y, -at.z);
     const body = { id: at.rock, radius: at.radius } as BodySpec;
-    this.view = createStarView(body, TUNING.star, { ...ctx, shared });
+    this.view = createStarView(body, TUNING.star, own.ctx);
     this.object = this.view.object;
-    this.object.position.set(at.x, at.y, -at.z);
+    this.object.position.copy(this.place);
     const pull = leg.pulls?.find((p) => Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < 1);
     if (pull) {
       this.hoops = hoopMesh(hoopsOf(pull), planeOf(leg, at));
@@ -137,6 +142,14 @@ export class LandmarkStar {
 
   update(camera: Parameters<BodyView['update']>[0]['camera'], time: number, dt = DT): void {
     this.view.update({ time, dt, lights: [], camera, modeBlend: 1 }, this.at.radius);
+  }
+
+  leave(back: Vector3 | null, beta = 0, beam = 1): void {
+    this.object.position.copy(this.place);
+    if (back) this.object.position.add(back);
+    this.move(beta, beam);
+    // The hoops are marks for whoever flies here.
+    if (this.hoops) this.hoops.visible = !back;
   }
 
   /** The star as a light on the ship. */
