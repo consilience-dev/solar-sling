@@ -192,8 +192,27 @@ const HOMES: Readonly<Record<string, Home & { race: number; freeAt: number }>> =
     lead:
       'Drop into the Labyrinth of Night, a canyon almost 2 km deep, at true size. Ride the walls, slip through ' +
       'the wreck and under the bridges, and leave the dead end by the tunnel or over the top. ' +
-      'Come at a wall belly first: slowly you glide on it, faster you bounce off.',
+      'Nothing holds the ship up but its engine and the field under its belly: a dive gives speed, a climb takes it.',
     free: 'Free flight: no rings, no clock',
+    weight: 20,
+    weights: [
+      {
+        ...{ pull: 0.742, name: 'As before' },
+        says: 'The true pull of Mars, and an engine 160 times as strong. You fly 1 km a second and hardly feel it.',
+      },
+      {
+        ...{ pull: 20, name: 'Heavy' },
+        says:
+          'The true pull of Mars, and an engine 6 times as strong, as a real lander might have. You fly about 200 m ' +
+          'a second and see it 5 times as fast as it happens.',
+      },
+      {
+        ...{ pull: 45, name: 'Very heavy' },
+        says:
+          'The true pull of Mars, and an engine less than 3 times as strong. You fly about 130 m a second and see it ' +
+          '8 times as fast as it happens.',
+      },
+    ],
   },
 };
 const HOME = HOMES[document.querySelector<HTMLElement>('#view')?.dataset.map ?? ''] ?? null;
@@ -247,6 +266,8 @@ class Page {
   /** A test pilot that flies in place of the hands, for checks and pictures. */
   private pilot: momentum.Pilot | null = null;
   private seed = FIRST_SEED;
+  /** The pull on a map on the ground, cu/s². */
+  private weight = HOME?.weight;
   /** Seconds for which the page still says that a course did not come. */
   private failedFor = 0;
   private flight: Flight;
@@ -345,6 +366,7 @@ class Page {
         runCode: () => this.runCode(),
         watch: (id) => this.watch(id),
         row: () => this.restart(ROW),
+        weigh: (pull) => this.weigh(pull),
         watchRow: (move) => this.watchRow(move),
       },
       this.bothEngines,
@@ -389,7 +411,7 @@ class Page {
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
-    const course = chooseCourse(this.seed, this.settings.rocks);
+    const course = chooseCourse(this.seed, this.settings.rocks, this.weight);
     const leg = buildCourse(course);
     fitTuning(this.tuning, leg);
     this.hud.hasBoosts = hasBoosts(leg);
@@ -420,8 +442,8 @@ class Page {
   }
 
   private readonly picker = new CoursePicker(FIRST_SEED, {
-    isHere: (seed) => isFetched(chooseCourse(seed, this.settings.rocks)),
-    fetch: (seed) => fetchCourse(chooseCourse(seed, this.settings.rocks)),
+    isHere: (seed) => isFetched(chooseCourse(seed, this.settings.rocks, this.weight)),
+    fetch: (seed) => fetchCourse(chooseCourse(seed, this.settings.rocks, this.weight)),
     open: (seed) => this.open(seed),
     failed: () => {
       this.failedFor = TUNING.failedToast;
@@ -460,6 +482,14 @@ class Page {
     this.failedFor = 0;
     this.picker.pick(seed);
     if (this.picker.isWaiting) this.hud.hideCard();
+  }
+
+  /** The same course with another pull, back at its start card. */
+  private weigh(pull: number): void {
+    this.weight = pull;
+    this.open(this.seed);
+    this.flying = false;
+    this.hud.showStart(this.settings.engine, courseTitle(this.seed));
   }
 
   private open(seed: number): void {
@@ -1184,7 +1214,7 @@ async function openView(host: HTMLElement, picture: Settings['picture']): Promis
 
 const settings = loadSettings();
 // Side by side with the view, which takes longer. Without either there is no page, and the front door says so.
-const firstCourse = fetchCourse(chooseCourse(FIRST_SEED, settings.rocks));
+const firstCourse = fetchCourse(chooseCourse(FIRST_SEED, settings.rocks, HOME?.weight));
 const [view] = await Promise.all([openView(viewHost, settings.picture), firstCourse]);
 const page = new Page(view, hudRoot, settings);
 

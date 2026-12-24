@@ -22,9 +22,18 @@ function firstMet(from: Point, to: Point): number {
 
 describe('the canyon', () => {
   it('is plain data, and the same every time', () => {
-    expect([leg.id, leg.version]).toEqual(['canyon', 1]);
+    expect([leg.id, leg.version]).toEqual(['canyon', 2]);
     expect(JSON.parse(JSON.stringify(leg))).toEqual(leg);
     expect(makeCanyon()).toEqual(leg);
+  });
+
+  it('pulls as Mars does, seen as many times faster as it says', () => {
+    const MARS = 3.71;
+    const METRES = 5;
+    for (const weight of [0.742, 20, 45]) {
+      const { ground, pulls } = makeCanyon({ weight });
+      expect((pulls![0]!.pull * METRES) / ground.lapse ** 2).toBeCloseTo(MARS, 2);
+    }
   });
 
   it('has its true size: over 1.8 km deep, and a few miles across', () => {

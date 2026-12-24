@@ -6,13 +6,15 @@ const TUNING = {
   kmPerCu: 25,
   /** Close to the ground, where the ship has its true size. */
   closeKmPerCu: 0.005,
+  /** cu/s², from the true pull of Mars to half of what the engine gives. */
+  weight: { from: 0.742, to: 60 },
   /** As far as the page's slider goes. A pasted run asking for more rocks could keep the page busy for minutes. */
   density: { from: 0.5, to: 2 },
   /** Nine digits. */
   mostSeed: 999_999_999,
 };
 
-const { kmPerCu, closeKmPerCu, density } = TUNING;
+const { kmPerCu, closeKmPerCu, density, weight } = TUNING;
 /** What only maps of the past had: a ship with a keel, and courses 2 and 3 as they were at first. */
 const past = {
   hasKeel: { only: false, isOptional: true },
@@ -233,32 +235,37 @@ export const MAPS: readonly MapPiece[] = [
   },
   {
     id: 'canyon',
-    version: 1,
+    version: 2,
     name: 'The Labyrinth of Night',
     line: 'Down into a canyon on Mars: walls to ride, a wreck, bridges and a tunnel.',
     kmPerCu: closeKmPerCu,
     has: ['rings', 'surfaces'],
     bodies: [],
     seeds: [1],
-    options: {},
+    options: { weight },
     async load() {
       const { canyonLines, makeCanyon } = await import('../gen/momentum/canyon');
-      return { build: () => makeCanyon(), lines: canyonLines };
+      return {
+        build: (_, { weight }) => makeCanyon({ weight: Number(weight) }),
+        lines: canyonLines,
+      };
     },
   },
   {
     id: 'canyonFree',
-    version: 1,
+    version: 2,
     name: 'The Labyrinth of Night, free',
     line: 'The same canyon on Mars with no rings and no clock.',
     kmPerCu: closeKmPerCu,
     has: ['surfaces'],
     bodies: [],
     seeds: [1],
-    options: {},
+    options: { weight },
     async load() {
       const { makeCanyon } = await import('../gen/momentum/canyon');
-      return { build: () => makeCanyon({ isFree: true }) };
+      return {
+        build: (_, { weight }) => makeCanyon({ isFree: true, weight: Number(weight) }),
+      };
     },
   },
   // One move each, for somebody who has never flown.

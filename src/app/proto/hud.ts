@@ -201,6 +201,8 @@ export interface HudActions {
   watch(id: string): void;
   /** The row of pickups: to try it, or to watch a pilot take it. */
   row(): void;
+  /** The ship is to be so heavy, cu/s². */
+  weigh(pull: number): void;
   watchRow(move: RowMove): void;
   /** The last flight as a run code, or null. */
   runCode(): string | null;
@@ -253,7 +255,16 @@ export interface Home {
   title: string;
   lead: string;
   free: string;
+  /** How heavy the ship may be there, cu/s², and what is true of each. The page starts with `weight`. */
+  weights: readonly { pull: number; name: string; says: string }[];
+  weight: number;
 }
+
+/** Under 1 km a second in m, in steps that can be read. */
+const paceText = (km: number): { number: string; unit: string } =>
+  km < 0.995
+    ? { number: String(Math.round(km * 100) * 10), unit: 'm a second' }
+    : { number: km.toFixed(1), unit: 'km a second' };
 
 /** Everything on the page that is not the picture: readouts, the two cards and the sliders. */
 export class Hud {
@@ -262,6 +273,7 @@ export class Hud {
   private resultUp = false;
   private keysUp = false;
   private isTouched = false;
+  private weight = 0;
   private device: Device = 'keys';
   private lastStatus = '';
   /** What is printed on the controller in use. */
@@ -303,6 +315,7 @@ export class Hud {
     private readonly lessons: LessonDesk,
     private readonly home: Home | null = null,
   ) {
+    this.weight = home?.weight ?? 0;
     const { again, next, watch } = actions;
     this.race = createRaceDisplay(root, { again, next, watch });
     const tune = el('button', 'tune-button', 'Sliders');
@@ -606,7 +619,7 @@ export class Hud {
       charge: r.charge,
       crossing: r.crossing,
       lightShare: r.speed,
-      pace: r.pace === null ? null : { number: r.pace.toFixed(1), unit: 'km a second' },
+      pace: r.pace === null ? null : paceText(r.pace),
     });
     if (this.keysUp && this.isTouched && r.seconds > TUNING.keysStay) {
       this.keysUp = false;
@@ -714,6 +727,7 @@ export class Hud {
     this.card.replaceChildren(
       el('h1', '', this.home?.title ?? (system ? title : 'Momentum flight')),
       el('p', 'lead', this.home?.lead ?? system ?? RINGS_LEAD),
+      ...this.weightChoice(),
       says,
       ...this.wayToLessons(),
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
@@ -741,6 +755,27 @@ export class Hud {
     this.card.hidden = false;
     this.race.show(false);
     this.openAtTop(go);
+  }
+
+  /** How heavy the ship is, on a page that offers it. A new weight is a new course, so the start card comes up again. */
+  private weightChoice(): HTMLElement[] {
+    const { home } = this;
+    if (!home) return [];
+    const now = home.weights.find(({ pull }) => pull === this.weight);
+    const buttons = home.weights.map(({ pull, name }) => {
+      const button = el('button', pull === this.weight ? 'on' : '', name);
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        this.weight = pull;
+        this.actions.weigh(pull);
+      });
+      return button;
+    });
+    return [
+      el('h2', '', 'Weight'),
+      el('div', 'choice', ...buttons),
+      el('p', 'small', now?.says ?? ''),
+    ];
   }
 
   /** The ghosts appear one by one while a card is up. */
