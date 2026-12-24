@@ -3,6 +3,7 @@ import { lighthouseLines, makeLighthouse } from '@/gen/momentum';
 import { fetchAllMaps } from '@/pieces/test-kit';
 import { ghosts, momentum } from '@/sim';
 import { LIGHTHOUSE } from './courses';
+import { arrivalSeconds } from './crossing';
 import { defaultTuning, GhostRace, type SplitNews } from './ghost-race';
 import { deviceHome, type RunHome, runKey } from './run-home';
 
@@ -31,6 +32,8 @@ function fly(share: number, change: Partial<momentum.FlightTuning> = {}, each = 
   }
   return recorder.finish({ name: 'Zib', rung: 'player', when: 0 })!;
 }
+const arrival = (of: ghosts.GhostRun): number =>
+  arrivalSeconds(ghosts.secondsOf(of), ghosts.resultOf(of, LEG).charge! / 100);
 const noStep = (_: momentum.Flight): void => {};
 
 const begin = (made: GhostRace, change = {}): void =>
@@ -49,11 +52,12 @@ beforeAll(() => {
 });
 
 describe('the ghosts of the Lighthouse', () => {
-  it('are four, a clear step apart, with the Pilot on', () => {
+  it('are four, each at the next star before the one below it, with the Pilot on', () => {
     const lines = race().rivals();
     expect(lines.map(({ id }) => id)).toEqual(['cadet', 'pilot', 'ace', 'legend']);
     lines.slice(1).forEach(({ seconds }, i) => {
-      expect(seconds).toBeLessThan(0.95 * lines[i]!.seconds);
+      // How large a step is, is for the map. All four have about the same crossing in their time.
+      expect(seconds).toBeLessThan(lines[i]!.seconds);
     });
     expect(lines.filter(({ isOn }) => isOn).map(({ id }) => id)).toEqual(['pilot']);
   });
@@ -136,21 +140,25 @@ describe('the best on this device', () => {
     const open = (): GhostRace => race(deviceHome(() => storage));
     open().finish(run);
     const again = open();
-    expect(again.best?.seconds).toBe(ghosts.secondsOf(run));
+    expect(again.best?.seconds).toBe(arrival(run));
     expect(again.rivals().find(({ id }) => id === 'best')).toMatchObject({ isOn: true });
     begin(again, { thrust: 150 });
     expect(again.best).toBeNull();
     begin(again);
-    expect(again.best?.seconds).toBe(ghosts.secondsOf(run));
+    expect(again.best?.seconds).toBe(arrival(run));
   });
 
   it('is replaced only by a better one, and never by practice', () => {
     const storage = box();
     const made = race(deviceHome(() => storage));
-    made.finish(run);
-    made.finish(fly(0.7));
-    made.finish({ ...fly(0.95), rules: { ...run.rules, changed: true } });
-    expect(race(deviceHome(() => storage)).best?.seconds).toBe(ghosts.secondsOf(run));
+    // Later at the gate and with more light, it is at the next star first.
+    const slow = fly(0.7);
+    expect(ghosts.secondsOf(slow)).toBeGreaterThan(ghosts.secondsOf(run));
+    expect(made.finish(run).isBest).toBe(true);
+    expect(made.finish(slow).isBest).toBe(true);
+    expect(made.finish(run).isBest).toBe(false);
+    made.finish({ ...slow, rules: { ...run.rules, changed: true } });
+    expect(race(deviceHome(() => storage)).best?.seconds).toBe(arrival(slow));
     expect(storage).toHaveLength(1);
   });
 

@@ -57,6 +57,8 @@ export interface CrossingText {
   rate: string;
   /** Whether a second in this light saves more than a second of the crossing. */
   tone: string;
+  /** The time is not yet one that the pilot can have. */
+  isDim: boolean;
   /** Two with the same key read the same. */
   key: string;
 }
@@ -73,15 +75,30 @@ function rateText(rate: number | null): string {
 export function crossingText({
   seconds,
   rate,
+  arrival,
 }: Readonly<NonNullable<FlightData['crossing']>>): CrossingText {
   const isShut = seconds === null;
+  const ahead =
+    arrival === undefined
+      ? {
+          what: isShut ? 'The gate to the next star is shut' : 'Crossing to the next star:',
+          seconds: isShut ? '' : `${seconds.toFixed(1)} s`,
+        }
+      : { what: 'Arrival', seconds: `${clockText(arrival)} s` };
   const text = {
-    what: isShut ? 'The gate to the next star is shut' : 'Crossing to the next star:',
-    seconds: isShut ? '' : `${seconds.toFixed(1)} s`,
+    ...ahead,
+    isDim: isShut && arrival !== undefined,
     rate: rateText(rate),
     tone: rate === null ? '' : rate > 1 ? 'pays' : 'costs',
   };
   return { ...text, key: Object.values(text).join() };
+}
+
+/** What a system's time is made of. The two parts add up to it as they are written, to the tenth. */
+export function partsText({ seconds }: Pick<ResultData, 'seconds'>, gate: number): string {
+  const tenths = (s: number): number => Math.floor(s * 10 + 1e-6);
+  const crossing = (tenths(seconds) - tenths(gate)) / 10;
+  return `gate ${clockText(gate)} + crossing ${clockText(crossing)} s`;
 }
 
 /** Its colour. A gap that reads as nothing has none. */

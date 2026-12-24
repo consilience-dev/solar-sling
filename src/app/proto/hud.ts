@@ -248,7 +248,7 @@ const SYSTEM_LEADS: Readonly<
 > = {
   'The Lighthouse': () =>
     'A star the size of the Earth. Fly close to gather its light until the gate opens, then fly through. ' +
-    'More light makes the trip to the next star shorter. Which way round is up to you.',
+    'Your time is the arrival at the next star, and more light makes that trip shorter. Which way round is up to you.',
   'The Pair': (sling, thrust, side) =>
     'Two stars, each the size of the Earth, go round each other. Gather the light of one or of both until the gate ' +
     `opens, then fly through. At the white star, turn the nose ${side} past sideways, hold ${sling} and ${thrust}, ` +

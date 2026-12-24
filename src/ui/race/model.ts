@@ -25,9 +25,10 @@ export interface FlightData {
   charge?: { level: number; light: number; isFolded: boolean } | null;
   /**
    * There too: the crossing to the next star with the charge there is now, in seconds aboard, or null while the gate
-   * is shut. And how many of them each second in the light saves, or null in the dark.
+   * is shut. And how many of them each second in the light saves, or null in the dark. With `arrival`, which is the
+   * race time at the next star if the ship left now, that is shown in place of the crossing alone.
    */
-  crossing?: { seconds: number | null; rate: number | null } | null;
+  crossing?: { seconds: number | null; rate: number | null; arrival?: number } | null;
   /** Race time. Null in free flight. */
   seconds: number | null;
   /** Seconds in it that going back to a ring has cost. A rise is shown beside the clock. */
@@ -93,9 +94,10 @@ export interface Rival {
 }
 
 export interface SystemResult {
-  /** At the gate, 1 being what opens it, and the seconds aboard that the crossing takes with it. */
+  /** At the gate, 1 being what opens it. */
   charge: number;
-  crossing: number;
+  /** What the clock showed at the gate. The time of the result is with the crossing that comes after it. */
+  gate: number;
   /** Each mark on the way, and how far behind the ghost of the headline, or null without one. */
   splits: readonly { name: string; seconds: number; gap: number | null }[];
 }

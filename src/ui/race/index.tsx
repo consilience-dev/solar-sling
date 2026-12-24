@@ -175,7 +175,7 @@ const Charge = ({
 const CrossingLine = ({ line }: { line: Signal<CrossingText | null> }) =>
   line.value && (
     <div class="race-crossing">
-      <p>
+      <p class={line.value.isDim ? 'is-dim' : ''}>
         {line.value.what} {line.value.seconds && <b>{line.value.seconds}</b>}
       </p>
       <p class={line.value.tone}>{line.value.rate}</p>

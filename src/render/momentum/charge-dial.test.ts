@@ -60,9 +60,11 @@ it('makes an event of the gate that opens, once, and then says what more light i
   const later = drawn(dial, 1.1, 0.5, 0.3);
   expect(later.hoops.length).toBeGreaterThan(1);
   expect(later.hoops[0]!.radius).toBeGreaterThan(10);
-  const after = drawn(dial, 1.5, 0.5, 2);
-  expect(after).toEqual({ hoops: [], words: ['+1 S HERE: −0.9 S'] });
-  dial.saves = 0.05;
+  // A second that gains less than itself is no reason to stay.
+  expect(drawn(dial, 1.5, 0.5, 2)).toEqual({ hoops: [], words: [] });
+  dial.saves = 1.3;
+  expect(drawn(dial, 1.5).words).toEqual(['+1 S HERE: −1.3 S']);
+  dial.saves = 1;
   expect(drawn(dial, 2).words).toEqual([]);
 });
 
@@ -87,7 +89,7 @@ it('is no event on a page that is opened, or a flight that is watched, with the 
 
 it('is gone once the flight has ended, when the result has the word', () => {
   const dial = new ChargeDial();
-  dial.saves = 0.2;
+  dial.saves = 1.2;
   expect(drawn(dial, 1.2).words).toHaveLength(1);
   for (const charge of [1.2, 0.84])
     expect(drawn(dial, charge, 0.5, 1 / 60, system, 'arrived')).toEqual({ hoops: [], words: [] });

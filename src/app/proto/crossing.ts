@@ -10,6 +10,16 @@ const TUNING = {
 export const crossingSeconds = (charge: number, lightYears = TUNING.distance): number =>
   crossing.secondsAboard(lightYears, charge);
 
+/** The charge as a run keeps it, in hundredths, so that a flight and its ghost come to the same time. */
+export const chargeAtGate = (charge: number): number => Math.max(1, Math.round(100 * charge) / 100);
+
+/**
+ * The time of a system: from its start to the arrival at the next star, as in the race. While the gate is shut the
+ * crossing counts as with the least charge that opens it, so the sum does not jump as the gate opens.
+ */
+export const arrivalSeconds = (atGate: number, charge: number): number =>
+  atGate + crossingSeconds(chargeAtGate(charge));
+
 /** What the display says of the crossing ahead: nothing before the gate is open. */
 export function crossingAhead(
   { charge, light }: Readonly<{ charge: number; light: number }>,

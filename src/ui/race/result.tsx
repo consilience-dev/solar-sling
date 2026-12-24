@@ -11,6 +11,7 @@ import {
   hitsText,
   lightRange,
   parText,
+  partsText,
   returnsText,
   rivalNote,
   titleOf,
@@ -115,8 +116,8 @@ function Card({
           </div>
           {system ? (
             <p class="race-stamp">
-              charge {chargeText(system.charge)}
-              <small>crossing {clockText(system.crossing)} s</small>
+              {partsText(result, system.gate)}
+              <small>charge {chargeText(system.charge)}</small>
             </p>
           ) : (
             <p class={`race-stamp ${isFull ? '' : 'is-short'}`}>

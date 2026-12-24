@@ -1,5 +1,6 @@
 import { ghosts } from '@/sim';
 import type { Engine } from '../controls/input';
+import { arrivalSeconds } from './crossing';
 import type { Miss } from './lock';
 import type { Turning } from './tune';
 
@@ -115,6 +116,10 @@ export function uncounted(r: Pick<FlightReport, 'isPractice' | 'stabiliser' | 's
 const shipText = ({ sling, driftRemoved }: Readonly<FlightReport>): string =>
   `sling ${sling.pull} at ${sling.reach}, slings ${sling.slings} for ${one(sling.fuel)} fuel, drift removed ${driftRemoved.toFixed(0)}`;
 
+/** In a system: the charge, and the time that counts, which goes on to the next star. */
+const chargeText = (r: Readonly<FlightReport>, charge: number): string =>
+  `charge ${charge.toFixed(2)}${r.outcome === 'arrived' ? `, next star at ${one(arrivalSeconds(r.seconds, charge))} s` : ''}`;
+
 /** One line a player can copy and paste. Everything in it is a count or a time, nothing about the person. */
 export function reportLine(r: Readonly<FlightReport>): string {
   const sliders = Object.entries(r.sliders)
@@ -122,7 +127,7 @@ export function reportLine(r: Readonly<FlightReport>): string {
     .join(', ');
   return [
     `Momentum prototype, ${r.course.replace(/^Course/, 'course')}${r.isPractice ? ', practice' : ''}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s, par ${one(r.par)} s`,
-    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, ${r.charge === null ? `rings ${r.gates}/${r.gatesOf}` : `charge ${r.charge.toFixed(2)}`}${r.bonus ? ` +${r.bonus}` : ''}, gone back for ${r.goneBackFor}, returns ${r.returns}, longest chain ${r.longestChain}`,
+    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, ${r.charge === null ? `rings ${r.gates}/${r.gatesOf}` : chargeText(r, r.charge)}${r.bonus ? ` +${r.bonus}` : ''}, gone back for ${r.goneBackFor}, returns ${r.returns}, longest chain ${r.longestChain}`,
     `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
     `dodges ${r.dodges}, stalls ${r.stalls}, rocks broken ${r.rocksBroken}, ${shipText(r)}`,

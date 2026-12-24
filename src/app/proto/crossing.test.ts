@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crossingAhead, crossingSeconds } from './crossing';
+import { arrivalSeconds, crossingAhead, crossingSeconds } from './crossing';
 
 describe('The crossing ahead', () => {
   it('takes the seconds of the planner’s table for 4 light-years', () => {
@@ -14,6 +14,15 @@ describe('The crossing ahead', () => {
     expect(seconds).toBe(crossingSeconds(1.1));
     expect((seconds! - crossingSeconds(1.1 + 0.2 * 0.01)) / 0.01).toBeCloseTo(rate!, 1);
     expect(crossingAhead({ charge: 1.1, light: 0 }).rate).toBeNull();
+  });
+
+  it('gives the time at the next star, which climbs with a shut gate and does not jump as it opens', () => {
+    expect(arrivalSeconds(5, 0.1)).toBe(5 + crossingSeconds(1));
+    expect(arrivalSeconds(10, 0.999)).toBe(arrivalSeconds(10, 1));
+    // In light that pays, it falls while the clock goes on.
+    expect(arrivalSeconds(11, 1.2)).toBeLessThan(arrivalSeconds(10, 1));
+    // A ghost has its charge in hundredths.
+    expect(arrivalSeconds(10, 1.1283)).toBe(arrivalSeconds(10, 1.13));
   });
 
   it('pays less than its own time once the charge is high', () => {

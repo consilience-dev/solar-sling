@@ -3,6 +3,7 @@ import { GHOST_COLORS, type GhostShip } from '@/render/momentum/ghosts';
 import { ghosts, momentum } from '@/sim';
 import { fitTuning, isFreeFlight } from './adapter';
 import { chooseCourse, courseOf, LIGHTHOUSE, PAIR } from './courses';
+import { arrivalSeconds } from './crossing';
 import { deviceHome, type RunHome, runKey } from './run-home';
 import { applySettings, DEFAULTS } from './tune';
 
@@ -100,9 +101,15 @@ export function defaultTuning(
   return tuning;
 }
 
+/** The lines that are best by the arrival, as in the race. A map without any has only those to its gate. */
+function crewLines(kind: string) {
+  const map = fetchedMap(kind);
+  return (map?.raceLines ?? map?.lines)?.();
+}
+
 /** In a system the ghosts fly the lines that its map has for them, and on a course of rings their own way. */
 function crewFor({ kind }: ghosts.CourseChoice): ghosts.Crew | undefined {
-  const lines = fetchedMap(kind)?.lines?.();
+  const lines = crewLines(kind);
   if (!lines) return undefined;
   return LINE_CREW.map(({ rung, name }) => ({
     rung,
@@ -391,14 +398,14 @@ export class GhostRace {
     const { entryW } = this;
     const tuning = from === 'pasted' ? defaultTuning(leg, this.model) : this.tuning;
     const fit = ghosts.fitOf(run, { leg, tuning, entryW });
-    return { id, from, run, result: ghosts.resultOf(run, leg), fit };
+    return { id, from, run, result: resultOf(run, leg), fit };
   }
 
   private all(course = this.here): Rival[] {
     if (!course) return [];
     const simulated = course.maker.runs
       .map((run): Rival => {
-        const result = ghosts.resultOf(run, course.leg);
+        const result = resultOf(run, course.leg);
         return { id: run.pilot.rung, from: 'simulated', run, result, fit: 'same' };
       })
       .sort((a, b) => b.result.seconds - a.result.seconds);
@@ -441,6 +448,13 @@ export class GhostRace {
       slots[free] = { id: rival.id, rival, pose, ship: { pose, events: [], color, label } };
     }
   }
+}
+
+/** How a run compares. In a system its time goes on to the next star, as in the race. */
+function resultOf(run: ghosts.GhostRun, leg: momentum.FlightLeg): ghosts.RunResult {
+  const result = ghosts.resultOf(run, leg);
+  if (result.charge === undefined) return result;
+  return { ...result, seconds: arrivalSeconds(result.seconds, result.charge / 100) };
 }
 
 const behind = (seconds: number, theirs: number | null): number | null =>

@@ -55,7 +55,7 @@ import {
   PAIR_AT,
   ROW,
 } from './courses';
-import { crossingAhead, crossingSeconds } from './crossing';
+import { arrivalSeconds, crossingAhead, crossingSeconds } from './crossing';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 import { Hints } from './hints';
@@ -978,7 +978,8 @@ class Page {
     const isSystem = ghosts.isSystem(s.leg);
     // What a crossing is comes with the race. A lesson has enough to say.
     const hasCrossing = isSystem && !this.lessons.current;
-    this.hud.update(readout(s, hasCrossing ? crossingAhead(s) : null), now);
+    const arrival = arrivalSeconds(momentum.clockOf(s), s.charge);
+    this.hud.update(readout(s, hasCrossing ? { ...crossingAhead(s), arrival } : null), now);
     if (isSystem) this.tellMarks(s, now);
     this.hud.refreshGhosts();
     this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);

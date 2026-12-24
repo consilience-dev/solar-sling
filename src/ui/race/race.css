@@ -174,6 +174,9 @@
 .race-crossing b {
   font-size: var(--fs-16);
 }
+.race-crossing .is-dim {
+  color: var(--c-text-2);
+}
 .race-crossing .pays {
   color: var(--c-gain);
 }

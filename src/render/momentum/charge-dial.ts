@@ -18,9 +18,7 @@ const TUNING = {
   words: { out: 1.4, up: 0.62, scale: 2.4 },
   /** As the gate opens a second ring runs outward to so many times the size, and the words stand, s. */
   open: { seconds: 0.9, grows: 7, widthPx: 14, rings: 3, apart: 0.16, words: 1.8, scale: 2.4 },
-  /** A second of light that saves less than this on the crossing is not worth a word, s. */
-  worth: 0.1,
-  /** One that saves more than itself is the thing to say from the moment the gate opens, s. */
+  /** A second of light is worth staying for when it saves more than itself on the crossing, s. */
   stay: 1,
 } as const;
 
@@ -43,8 +41,8 @@ export function dialShown({ charge, light }: Readonly<Charging>): number {
 }
 
 /**
- * The words beside it: how full the charge is, then what one more second here saves. Where that is less than a second,
- * the pilot had better go, and first reads that the gate is open.
+ * The words beside it: how full the charge is, then what one more second here saves, for as long as that is more
+ * than the second. Otherwise the pilot had better go, and reads that the gate is open.
  */
 export function dialWords(
   s: Readonly<Charging>,
@@ -58,7 +56,7 @@ export function dialWords(
       : null;
   const isGain = saves !== null && saves > TUNING.stay;
   if (openFor < TUNING.open.words && !isGain) return { text: 'GATE OPEN', color: COLORS.open };
-  if (saves === null || saves < TUNING.worth) return null;
+  if (!isGain) return null;
   return { text: `+1 S HERE: −${saves.toFixed(1)} S`, color: COLORS.saves };
 }
 

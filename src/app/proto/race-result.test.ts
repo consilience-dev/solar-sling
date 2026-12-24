@@ -61,7 +61,7 @@ describe('the result of a flight', () => {
     expect(resultData({ ...ended, rivals: all, report: slow }).against).toBe('cadet');
   });
 
-  it('gives the charge, the crossing it buys and the marks on the way, against the ghost of the headline', () => {
+  it('gives the charge, the time at the next star and the marks on the way, against the ghost of the headline', () => {
     expect(resultData(ended).system).toBeNull();
     const gap = (name: string, seconds: number) => ({ name, seconds, color: '#fff', text: '' });
     const splits = [
@@ -69,20 +69,36 @@ describe('the result of a flight', () => {
       { name: 'Charge ×2', seconds: 33, gaps: [] },
       { name: 'Through the gate', seconds: 41, gaps: [gap('PILOT', -1)] },
     ];
-    const { system } = resultData({
+    const { system, seconds, par } = resultData({
       ...ended,
       race: { ...ended.race, splits },
       report: { ...report, charge: 2 },
     });
     expect(system).toMatchObject({
       charge: 2,
+      gate: 41,
       splits: [
         { name: 'Gate open', seconds: 30, gap: -1 },
         { name: 'Charge ×2', seconds: 33, gap: null },
+        { name: 'Through the gate', seconds: 41, gap: -1 },
       ],
     });
-    expect(system!.splits).toHaveLength(2);
-    expect(system!.crossing).toBeCloseTo(11.9, 0);
+    expect(seconds - 41).toBeCloseTo(11.9, 1);
+    // The par is a time at the gate, and the least charge that opens it.
+    expect(par!.seconds - 46.875).toBeCloseTo(16.8, 1);
+  });
+
+  it('ranks a system by the arrival, so that light can beat a quicker gate', () => {
+    // The Pilot is at the next star at 54.
+    const rivals = [rival('pilot', 54, true)];
+    const at = (seconds: number, charge: number) =>
+      resultData({ ...ended, rivals, report: { ...report, seconds, charge } });
+    expect(at(39, 1).medal).toBeNull();
+    expect(at(39, 1).rivals[0]!.gap).toBeCloseTo(1.8, 1);
+    expect(at(41, 2).medal?.name).toBe('PILOT');
+    // One that never came to the gate has no arrival.
+    const lost = { ...report, outcome: 'wrecked' as const, charge: 0.4 };
+    expect(resultData({ ...ended, rivals, report: lost }).seconds).toBe(41);
   });
 
   it('says how fast the stream was in both ways, and tells apart speeds near light', () => {

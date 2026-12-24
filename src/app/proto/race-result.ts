@@ -1,6 +1,6 @@
 import { ghosts, type momentum } from '@/sim';
 import type { ResultData } from '@/ui/race';
-import { crossingSeconds } from './crossing';
+import { arrivalSeconds } from './crossing';
 import type { RaceResult, RivalLine } from './ghost-race';
 import { type FlightReport, reportLine, uncounted } from './results';
 
@@ -57,9 +57,14 @@ interface Ended {
 
 /** The end of a flight as the result card wants it. */
 export function resultData({ report, flight, rivals, race, splits, canWatch }: Ended): ResultData {
-  const { seconds, gates, gatesOf, hits, isSafe, par, charge } = report;
+  const { gates, gatesOf, hits, isSafe, charge } = report;
   const missed = gatesOf - gates;
   const outcome = report.outcome === 'flying' ? 'wrecked' : report.outcome;
+  // In a system the time goes on to the next star, and so does the par, with the least charge that opens the gate.
+  const isSystem = charge !== null;
+  const seconds =
+    isSystem && outcome === 'arrived' ? arrivalSeconds(report.seconds, charge) : report.seconds;
+  const par = isSystem ? arrivalSeconds(report.par, 1) : report.par;
   const mine = { arrived: outcome === 'arrived', seconds, missed };
   const beats = (them: Readonly<RivalLine>): boolean =>
     mine.arrived &&
@@ -75,19 +80,17 @@ export function resultData({ report, flight, rivals, race, splits, canWatch }: E
     outcome,
     seconds,
     rings: { taken: gates, of: gatesOf },
-    system:
-      charge === null
-        ? null
-        : {
-            charge,
-            crossing: crossingSeconds(charge),
-            // The gate is the last, and its time is the flight's.
-            splits: race.splits.slice(0, -1).map(({ name, seconds, gaps }) => ({
-              name,
-              seconds,
-              gap: gaps.find((gap) => gap.name === against?.name)?.seconds ?? null,
-            })),
-          },
+    system: !isSystem
+      ? null
+      : {
+          charge,
+          gate: report.seconds,
+          splits: race.splits.map(({ name, seconds, gaps }) => ({
+            name,
+            seconds,
+            gap: gaps.find((gap) => gap.name === against?.name)?.seconds ?? null,
+          })),
+        },
     hits,
     returns: report.returns,
     isSafe,
