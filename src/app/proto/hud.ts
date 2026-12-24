@@ -62,7 +62,7 @@ const BOOST = 'boost: one hard kick';
 const DODGE = 'dodge a held way, or stall';
 const SWING = 'hold to swing round an anchor';
 
-function keyboardRows({ engine, keys, invertPitch }: Readonly<Settings>): Row[] {
+export function keyboardRows({ engine, keys, invertPitch }: Readonly<Settings>): Row[] {
   const caps = (...actions: KeyAction[]): Cap[] => actions.flatMap((a) => capsOf(keys[a]));
   const kicks: Row[] = [
     [caps('boost'), BOOST],
@@ -86,7 +86,10 @@ function keyboardRows({ engine, keys, invertPitch }: Readonly<Settings>): Row[] 
   ];
 }
 
-function padRows({ engine, buttons, invertPitch }: Readonly<Settings>, names: PadNames): Row[] {
+export function padRows(
+  { engine, buttons, invertPitch }: Readonly<Settings>,
+  names: PadNames,
+): Row[] {
   const caps = (...actions: PadAction[]): Cap[] =>
     actions.flatMap((a) => padCapsOf(buttons[a], names));
   const kicks: Row[] = [
