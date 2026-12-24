@@ -1,5 +1,6 @@
 import { Group, type PerspectiveCamera, Vector3 } from 'three';
 import { bodies } from '@/sim';
+import { pushOut } from '../core/push-out';
 import type { LightInfo, RenderContext } from '../core/types';
 import type { CruiseLayer } from '../cruise/layers';
 import type { Look, Member, Part, Partners, SkyFrame } from './types';
@@ -86,6 +87,7 @@ const turnAxis = ([x, y, z]: Readonly<bodies.Pair['normal'] & object>) =>
 export class SystemView {
   readonly object = new Group();
   private readonly parts: Part[] = [];
+  private readonly balls: { star: Member; part: Part }[] = [];
   /** What falls on a star, and the star. */
   private readonly strikes: [from: Part, to: Part][] = [];
   private readonly way = new Vector3();
@@ -128,6 +130,7 @@ export class SystemView {
       const some = which.map((k) => members[k]!);
       const part = looks[i]!.default.make(own, some, couple ? partners.get(couple)! : null);
       view.parts.push(part);
+      if (plans[i]!.look === 'star') view.balls.push({ star: some[0]!, part });
       view.object.add(part.object);
     });
     plans.forEach(({ members: [, taker] }, i) => {
@@ -156,6 +159,15 @@ export class SystemView {
     this.move(frame.time);
     for (const part of this.parts) part.update(frame);
     for (const [from, to] of this.strikes) to.strike?.(from.hits!(this.way));
+  }
+
+  /** Moves a place that is inside a star, as it is drawn at that time, out to so many cu over its skin. */
+  keepOut(place: Vector3, time: number, clear: number): void {
+    this.move(time);
+    for (const { star, part } of this.balls) {
+      const least = (part.surfaceTo?.(place) ?? star.radius) + clear;
+      pushOut(place, star.position, least);
+    }
   }
 
   prepare(layers: readonly CruiseLayer[], camera: PerspectiveCamera): void {

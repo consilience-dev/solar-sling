@@ -12,7 +12,7 @@ const FLIGHT: FlightData = {
   lightShare: 0.78,
 };
 
-const SYSTEM = { rings: { taken: 0, of: 1 }, hullOf: 0 };
+const SYSTEM = { rings: { taken: 0, of: 1 }, hullOf: 0, lightShare: 0.02 };
 
 const rival = (name: string, color: string, seconds: number, missed = 0): Rival => ({
   id: name.toLowerCase(),

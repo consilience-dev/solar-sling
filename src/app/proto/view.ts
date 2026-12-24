@@ -53,8 +53,8 @@ export interface FlightView {
   /** The camera's right and up in leg axes, so that the held direction can follow what is seen. */
   cameraRight(): Readonly<momentum.Dir>;
   cameraUp(): Readonly<momentum.Dir>;
-  /** The picture marks a rock that the present drift leads into. */
-  rockAhead(): boolean;
+  /** The picture marks a thing that the present drift leads into: its name in capitals, such as ROCK or STAR, or null. */
+  rockAhead(): string | null;
   /** Pairs of buoys passed on the way into a ring, counted since the course was built. */
   buoysPassed(): number;
   /** Which side of the picture the ring of those buoys is on, -1 left to 1 right. */

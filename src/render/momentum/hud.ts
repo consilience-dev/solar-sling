@@ -359,11 +359,22 @@ export function hiddenShare(
   return 1 - open / points.length;
 }
 
-/** Seconds until the present drift comes closest to a rock, and how far from its centre. */
+/** What a pilot reads beside a thing that a ship can hit: the star of the course by its own name, and else a rock. */
+export function rockName(leg: FlightLeg, rock: number): string {
+  const big = landmarkOf(leg);
+  if (big?.rock === rock) return big.kind.toUpperCase();
+  return systemName(leg, rock) ?? 'ROCK';
+}
+
+/**
+ * Seconds until the present drift comes closest to a rock, and how far from its centre. `touch` is when it is at the skin,
+ * or within `margin` of it: for a star that is long before. Infinity where it goes by.
+ */
 export function closestPass(
   rock: FlightLeg['rocks'][number],
   pose: FlightPose,
-): { seconds: number; distance: number } {
+  margin = 0,
+): { seconds: number; distance: number; touch: number } {
   const { t, pace, position: p, velocity: v } = pose;
   const now = momentum.rockAt(rock, t, rockNow);
   const soon = momentum.rockAt(rock, t + MOMENT, rockSoon);
@@ -376,7 +387,9 @@ export function closestPass(
   const speed2 = ux * ux + uy * uy + uz * uz;
   const seconds = speed2 > 0 ? Math.max(0, (dx * ux + dy * uy + dz * uz) / speed2) : 0;
   const distance = Math.hypot(dx - ux * seconds, dy - uy * seconds, dz - uz * seconds);
-  return { seconds, distance };
+  const reach = rock.radius + margin;
+  const before = distance < reach ? Math.sqrt((reach * reach - distance * distance) / speed2) : 0;
+  return { seconds, distance, touch: distance < reach ? Math.max(0, seconds - before) : Infinity };
 }
 
 /** Seconds until the ship is at a ring if it closes in on it as it does now. Infinity if it does not. */
@@ -440,8 +453,10 @@ export class FlightHud {
   private readonly ship: ScreenPoint = { x: 0, y: 0, held: false };
   private free = 0;
   private mist: readonly momentum.FlightMist[] = [];
-  /** A rock had the red ring in the last frame drawn. */
-  threatened = false;
+  /** What had the red ring in the last frame drawn, by the name beside it. Of several it is the nearest. */
+  threatName: string | null = null;
+  /** Seconds until the ship touches a part of a rock, by the index of the whole. */
+  private readonly parts = new Map<number, number>();
   /** The engine alone can no longer bring the ship to the ring. */
   isLate = false;
   /** The charge of the ship in a system, round the ship. */
@@ -469,7 +484,12 @@ export class FlightHud {
   chainShare = (s: FlightState): number =>
     s.chain > 0 && this.chainFull > 0 ? s.chainLeft / this.chainFull : -1;
 
-  handle(events: readonly momentum.FlightEvent[], s: FlightState, dt: number): void {
+  handle(
+    events: readonly momentum.FlightEvent[],
+    s: FlightState,
+    dt: number,
+    { gates }: Pick<FlightLeg, 'gates'>,
+  ): void {
     const share = 100 * (Math.tanh(s.w) - Math.tanh(this.w ?? s.w));
     this.w = s.w;
     this.change.left = Math.max(0, this.change.left - dt / TUNING.change.seconds);
@@ -480,7 +500,9 @@ export class FlightHud {
         color: SIGN.gate,
         left: 1,
       };
-    if (Number(text) < 0 && events.some((e) => e.type === 'hit'))
+    // In a system a hit costs the ship its collector for a while. The crossing after it is no longer for the lost speed.
+    const isSystem = gates.some(isLight);
+    if (!isSystem && Number(text) < 0 && events.some((e) => e.type === 'hit'))
       this.change = { text: `−${text.slice(1)}%`, color: SIGN.loss, left: 1 };
     const { pop, flash } = TUNING.dodge;
     this.pop = Math.max(0, this.pop - dt / pop);
@@ -784,17 +806,26 @@ export class FlightHud {
     const { marks, a } = this;
     let named = false;
     this.danger = Infinity;
-    this.threatened = false;
+    this.threatName = null;
+    // A drawn-out star is several balls. It has one ring, round the whole, when the ship is about to touch any of them.
+    const { parts } = this;
+    parts.clear();
     leg.rocks.forEach((r, i) => {
-      if (s.rockHit[i]) return;
+      if (r.of === undefined || s.rockHit[i]) return;
+      const { touch } = closestPass(r, pose, threat.margin);
+      parts.set(r.of, Math.min(touch, parts.get(r.of) ?? Infinity));
+    });
+    leg.rocks.forEach((r, i) => {
+      if (r.of !== undefined || s.rockHit[i]) return;
       const [x, y, z] = momentum.rockAt(r, pose.t, this.rock);
       const away = this.away({ x, y, z });
       if (away > label.look * 2) return;
-      const { seconds, distance } = closestPass(r, pose);
-      const hits = distance < r.radius + threat.margin && seconds < threat.seconds;
+      const { touch } = closestPass(r, pose, threat.margin);
+      const seconds = Math.min(touch, parts.get(i) ?? Infinity);
+      const hits = seconds < threat.seconds;
       if (hits) {
+        if (seconds < this.danger) this.threatName = rockName(leg, i);
         this.danger = Math.min(this.danger, seconds);
-        this.threatened = true;
         const near = 1 - seconds / threat.seconds;
         const blink = seconds < threat.urgent ? 0.65 + 0.35 * Math.sin(time * threat.blink) : 1;
         marks.hoop(x, y, -z, r.radius * 1.25, GAME_COLORS.loss, 2.2, (0.5 + 0.5 * near) * blink, {
@@ -815,16 +846,7 @@ export class FlightHud {
       }
       if (named || i >= label.count || away > label.look) return;
       named = true;
-      const big = landmarkOf(leg);
-      this.sign(
-        r === leg.rocks[big?.rock ?? -1]
-          ? big!.kind.toUpperCase()
-          : (systemName(leg, leg.rocks.indexOf(r)) ?? 'ROCK'),
-        SIGN.rock,
-        x,
-        y - r.radius,
-        -z,
-      );
+      this.sign(rockName(leg, i), SIGN.rock, x, y - r.radius, -z);
     });
   }
 

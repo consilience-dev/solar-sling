@@ -23,6 +23,7 @@ import {
   isPastEdge,
   isTooFast,
   keepFresh,
+  lightShareOf,
   ringsOf,
   slingOffer,
   spentOf,
@@ -100,8 +101,8 @@ const TUNING = {
   chargeToast: 6,
   /** The way to a surface is flown ahead once in so many frames. */
   landingEvery: 3,
-  /** And why a line has parted, s. */
-  partedToast: 1.5,
+  /** And why a line has parted, s. The pilot lines up with the gate in the next second. */
+  partedToast: 1,
   /** A race that takes so many times its par has gone wrong: the page says how to start over. */
   lostAfterPars: 2,
   /** In a small window the text of the moves folds away after so long in flight, s. */
@@ -199,7 +200,7 @@ const chargeOf = (s: Readonly<Flight>): Readout['charge'] =>
 /** The numbers of a flight for the display. */
 const readout = (s: Readonly<Flight>, crossing: Readout['crossing']): Readout => ({
   crossing,
-  speed: share(s.w),
+  lightShare: lightShareOf(s),
   hull: s.hull,
   hullOf: s.leg.isSafe ? 0 : HULL,
   hits: s.hits,
@@ -779,18 +780,21 @@ class Page {
   private hintDodge(dt: number, now: number): void {
     const s = this.flight;
     const isFlying = this.flying && !this.paused && s.outcome === null;
-    const isRinged = isFlying && !this.loading && this.view.rockAhead();
+    const danger = isFlying && !this.loading ? this.view.rockAhead() : null;
     this.watchApproach(isFlying, dt);
     this.watchLanding(isFlying, now);
     const isGate = this.lock.index === GATE;
     const move = this.coach.prompt(
       // On the sling the ship does not go straight on, so no rock ahead is one to dodge.
-      { isRocked: isRinged && !s.sling, isTooLate: isTooFast(s, this.ahead.approach, isGate) },
+      {
+        isRocked: danger !== null && !s.sling,
+        isTooLate: isTooFast(s, this.ahead.approach, isGate),
+      },
       { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, line: slingOffer(s) },
       dt,
     );
     const isAstray = !swingsToward(s, this.hands, this.lockedRing());
-    this.hud.prompt(move, isGate, isAstray);
+    this.hud.prompt(move, isGate, isAstray, danger);
     this.hud.offerBack(isFlying ? s : null);
     // A prompt covers a line of words, so this one waits for its end.
     if (isFlying && LADDER.includes(this.seed)) {
@@ -802,6 +806,7 @@ class Page {
     }
     if (isFlying && ghosts.isSystem(s.leg)) {
       const isHeld = this.hands.thrust > 0 && isHeldByGas(s);
+      if (s.charge >= 1) this.hud.takeBack(HELD_TOAST);
       if (this.coach.heldByGas(isHeld, dt, move === null && s.offer === null))
         this.hud.toast(HELD_TOAST, now, TUNING.edgeToast);
       if (!this.lessons.current) this.hintGate(s, dt, now);

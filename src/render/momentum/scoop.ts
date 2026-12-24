@@ -1,4 +1,12 @@
-import { type BufferGeometry, Color, Group, Mesh, type ShaderMaterial, Vector2 } from 'three';
+import {
+  type BufferGeometry,
+  Color,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  type ShaderMaterial,
+  Vector2,
+} from 'three';
 import type { RenderContext } from '../core/types';
 import { Facets, Lamp, type Paint, trimMaterial } from './trim';
 
@@ -69,14 +77,16 @@ export class GasScoop {
   /** 0 drawn in, 1 open. */
   open = 0;
   private readonly lamps = new Vector2();
-  private readonly pods: Mesh<BufferGeometry, ShaderMaterial>[];
+  /** Both intakes, in one draw call. */
+  private readonly pods: InstancedMesh<BufferGeometry, ShaderMaterial>;
+  private readonly place = new Matrix4();
 
   constructor(ctx: RenderContext) {
-    const geometry = scoopGeometry();
-    const material = trimMaterial(ctx, this.lamps);
-    this.pods = [-1, 1].map(() => new Mesh(geometry, material));
+    this.pods = new InstancedMesh(scoopGeometry(), trimMaterial(ctx, this.lamps), 2);
+    // They move out from the middle, and three.js would keep the bounds of the first frame.
+    this.pods.frustumCulled = false;
     this.object.name = 'gas-scoop';
-    this.object.add(...this.pods);
+    this.object.add(this.pods);
     this.object.visible = false;
   }
 
@@ -89,17 +99,21 @@ export class GasScoop {
     if (!this.object.visible) return;
     const f = smooth(this.open);
     const mix = (from: number, to: number) => from + (to - from) * f;
-    this.pods.forEach((pod, i) => {
-      pod.position.set((i === 0 ? -1 : 1) * mix(shut.x, open.x), mix(shut.y, open.y), 0);
-      pod.scale.setScalar(mix(shut.size, open.size));
-    });
+    const size = mix(shut.size, open.size);
+    for (const [i, side] of [-1, 1].entries()) {
+      this.place.makeScale(size, size, size);
+      this.place.setPosition(side * mix(shut.x, open.x), mix(shut.y, open.y), 0);
+      this.pods.setMatrixAt(i, this.place);
+    }
+    this.pods.instanceMatrix.needsUpdate = true;
     const wave = 1 + light.swing * Math.sin(time * light.beat);
     const power = f * (0.35 + 0.65 * gas) * wave;
     this.lamps.set(light.tail * power, light.lip * power);
   }
 
   dispose(): void {
-    this.pods[0]!.geometry.dispose();
-    this.pods[0]!.material.dispose();
+    this.pods.geometry.dispose();
+    this.pods.material.dispose();
+    this.pods.dispose();
   }
 }

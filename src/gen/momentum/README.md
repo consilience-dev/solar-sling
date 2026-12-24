@@ -105,25 +105,31 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
 - **`giants`** are a few very large rocks to find the way by, made of solid balls (`giants.ts`). There are no small ones.
 - A hit costs speed and light and never the flight (`isSafe`).
 
-## The Pair: one corner or two
+## The Pair: over both stars, and round on the sling
 
 `makePair()` is the second open system: two white dwarfs that go round each other in 321 s, as HM Cancri does, from
 `bodies.whiteDwarfPair()`. The large one is dim, the small one far brighter, and gas falls from the first to the second.
 
-- **The gate stands behind the large star.** Round that star it takes 8.5 to 9.5 s, and the light just opens it. Across the
-  gas and round the small star on the sling it takes 10.5 to 11.5 s, with two or three times the light, which makes the
-  crossing after it about 5 s shorter. Without the sling the second way is two seconds slower.
+- **The trigger alone never meets a star.** The ship arrives high on the left of the large star, already on the line: straight
+  on it passes 250 cu or more over both. Whoever holds nothing else flies out behind, and the gas there brings the ship back.
+- **The gate is beside the small star, as high as the ship, and it is entered heading back.** So the way is a burn, a flip to the left over
+  the small star, a second on the sling, and the gate ahead. It opens a second before a hand gets there.
+- **The safe road goes over the race line, not along it.** It is strong enough to turn a drifting ship, so where it lay on the
+  race line it also turned a racer too far. A drifting ship is through the gate in 30 s, at its first pass.
+- **`mouth`** is a funnel: three streams that run together before the gate. It gathers a ship that comes out of the swing up to
+  300 cu and 40° off. It ends short of the gate, since a slow ship came to rest where it met the gas from behind.
+- **The choice is how close.** Lower over the small star takes about a second longer to the gate and brings 1.5 times the light
+  or more, which makes the voyage after it shorter by more than that.
+- **Both stars pull truly** (`pulls`), without fading, wherever it is more than 0.1 cu/s².
 - **Both stars shine** (`lamps`), and both move. The gas, the gate and the big rocks stand still.
-- **`gates[0]`** marks the small star where it is 4 s into the flight. Its `lamp` says which of `lamps` it is, for a camera
+- **`gates[0]`** marks the small star where it is 5 s into the flight. Its `lamp` says which of `lamps` it is, for a camera
   or a mark that follows it.
-- **`arrival`** is a ring round the large star (`least` equals `radius`): the pilot chooses only the side. A ship that nobody
-  flies goes past the star and through the gate from every side in 30 s or less.
-- **`arrival.sides`** leaves out the right half of the ring. The best way out takes 7.9 to 8.4 s from the left, 8.7 to 8.9 s
-  from over and under the star, and 9.6 to 11.2 s from the right. No side is quicker than the left, on either clock.
+- **`arrival.sides`** offers the sides from which a drifting ship touches nothing: 115 to 170 degrees. The large star is drawn
+  as a drop that stands out of the ball a ship hits, so all lanes keep clear of the drop.
 - **The falling gas is the danger.** A ship that lies in it with the engine off falls onto the small star within ten
-  seconds. The engine gets it out.
-- **The road** of gas rises over the falling gas and comes down to the gate. It takes 20 s with no key held.
-- **The ghosts:** the Ace takes both stars, on the sling, and the other three go round the large one.
+  seconds. Turning aside with the engine on gets it out.
+- **The ghosts:** the Legend and the Ace turn on the sling, the Pilot on the engine alone, and the Cadet flies along the buoys.
+  `pairLines()` has their quickest ways to the gate, and `pairRaceLines()` their best in a race of systems.
 - `system` is what the view draws the stars from. There is no `landmark`.
 
 ## The straight
