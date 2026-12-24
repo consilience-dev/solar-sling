@@ -39,6 +39,18 @@ export function saddle(apart: number, ratio: number): number {
   return (lo + hi) / 2;
 }
 
+/** How far out the surface is on the way to a place, which is seen from the middle in the axes of the shape. */
+export function surfaceTo(
+  { level, farthest, apart, ratio }: Shape,
+  x: number,
+  y: number,
+  z: number,
+) {
+  const far = Math.hypot(x, y, z);
+  if (far === 0) return farthest;
+  return outTo(level, [x / far, y / far, z / far], farthest, apart, ratio);
+}
+
 /** How far out the surface is in a direction. */
 function outTo(level: number, dir: readonly number[], most: number, apart: number, ratio: number) {
   let [lo, hi] = [1e-3, most];

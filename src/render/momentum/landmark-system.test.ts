@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { bodies, momentum } from '@/sim';
-import type { RenderContext } from '../core/types';
+import type { LightInfo, RenderContext } from '../core/types';
 import { LandmarkSystem, systemName, systemRocks } from './landmark-system';
 import { legFor } from './stand-in';
 
@@ -47,5 +47,24 @@ describe('a course round a system of bodies', () => {
     const [star] = view.lightsOn(new Vector3());
     expect(view.lightAt(star!.position.clone().addScalar(star!.radius * 0.6))).toBeGreaterThan(0.8);
     expect(view.lightAt(new Vector3(0, 0, 60_000))).toBeLessThan(0.01);
+  });
+
+  it('puts a place inside a star over its skin as it is drawn, also in the tip that points at the other', async () => {
+    const view = await LandmarkSystem.load(ctx, { system, at, firstRock: 1 });
+    view.update(new PerspectiveCamera(), 40, 1 / 60);
+    const [big, small] = view
+      .lightsOn(new Vector3(at.x, at.y, -at.z))
+      .sort((a, b) => b.radius - a.radius) as [LightInfo, LightInfo];
+    const over = (way: Vector3, far: number): number => {
+      const place = big.position.clone().addScaledVector(way.normalize(), far * big.radius);
+      view.keepOut(place, 40, 4);
+      return place.distanceTo(big.position) - big.radius;
+    };
+    const toOther = small.position.clone().sub(big.position);
+    // The drop reaches much farther out toward the small star than the ball that a ship hits.
+    expect(over(toOther, 1.2)).toBeGreaterThan(0.25 * big.radius);
+    expect(over(toOther.clone().negate(), 1.2)).toBeCloseTo(0.2 * big.radius, 3);
+    expect(over(toOther.clone().negate(), 0.9)).toBeLessThan(0.15 * big.radius);
+    expect(over(toOther, 1.5)).toBeCloseTo(0.5 * big.radius, 3);
   });
 });

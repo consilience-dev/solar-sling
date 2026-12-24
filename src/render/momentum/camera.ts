@@ -154,6 +154,8 @@ export class FlightCamera {
   freeLooks: FreeLooks = 'nose';
   /** A world that may become down, as the ship sees it now. It only counts where the up follows the galaxy. */
   floor: Floor | null = null;
+  /** Moves a place that is inside a star out of it, in world axes. The camera never stands inside one. */
+  keepOut: ((place: Vector3) => void) | null = null;
   /** The line of the sling is out, and the nose goes round with the ship. */
   isSwinging = false;
   /** Seconds since it was. */
@@ -191,6 +193,8 @@ export class FlightCamera {
   private readonly up = new Vector3();
   private readonly ahead = new Vector3();
   private readonly at = new Vector3();
+  private readonly arm = new Vector3();
+  private readonly arm2 = new Vector3();
 
   constructor(readonly camera: PerspectiveCamera) {}
 
@@ -264,6 +268,7 @@ export class FlightCamera {
       .addScaledVector(up, values.height * unit)
       .addScaledVector(ahead, -values.distance * unit * farther);
     if (this.floor) this.keepOff(this.floor, pose.position);
+    if (this.keepOut) this.comeOut(this.keepOut, pose.position);
     const down = (-values.angle * Math.PI) / 180 + this.floorDown(pose.position);
     at.copy(camera.position)
       .addScaledVector(ahead, Math.cos(down))
@@ -420,6 +425,17 @@ export class FlightCamera {
     const c = away.lengthSq() - least * least;
     const k = c <= 0 ? 0 : (-b - Math.sqrt(Math.max(0, b * b - a * c))) / a;
     position.copy(ship).addScaledVector(axis, Math.min(1, Math.max(0, k)));
+  }
+
+  /** The view turns with the arm, so that the ship stays where it is in the picture. */
+  private comeOut(keepOut: (place: Vector3) => void, ship: Vector3): void {
+    const { arm, arm2, camera, ahead, right, up, turn } = this;
+    arm.copy(camera.position).sub(ship);
+    keepOut(camera.position);
+    arm2.copy(camera.position).sub(ship);
+    if (arm2.distanceToSquared(arm) < 1e-9) return;
+    turn.setFromUnitVectors(arm.normalize(), arm2.normalize());
+    for (const axis of [ahead, right, up]) axis.applyQuaternion(turn);
   }
 
   /** The right stick: sideways looks left and right, back looks behind, forward tilts the view up. */

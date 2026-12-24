@@ -46,11 +46,12 @@ import { LandmarkWorld, type WorldLandmark } from './landmark-world';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
-import { firstRing, isFree, isLight, middleAt, ringAt } from './rings';
+import { firstRing, isFree, isLight } from './rings';
 import { Shards } from './shards';
 import { DodgeShell } from './shell';
 import { TumblingShip } from './ship';
 import { Shutter } from './shutter';
+import { Sight } from './sight';
 import { Sling } from './sling';
 import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
@@ -130,6 +131,8 @@ const TUNING = {
   /** How fast the sky follows a new speed, 1/s. */
   skyRate: 3,
   near: 0.5,
+  /** The camera stands so far over the skin of a star at least, cu. */
+  clear: 4,
   far: 60_000,
   bloom: { rest: 1, fast: 0.45, fullW: 2.5 },
   jolt: { hit: 1 },
@@ -152,6 +155,9 @@ export function createFlightView(host: ViewHost): FlightView {
   let late = false;
   let others: readonly (GhostShip | null)[] = [];
   let lock: number | null = null;
+  const sight = new Sight();
+  /** What the ring camera last looked at: a ring, or null for the ship's course. */
+  let sawAt: number | null | undefined;
   let lightWorth: number | null = null;
   let landing: Landing | null = null;
   let edgeRush = true;
@@ -304,6 +310,12 @@ export function createFlightView(host: ViewHost): FlightView {
       parts.ship.setWheels(hasWheels);
       chase.reset();
       asked = lock = skyW = null;
+      sight.reset();
+      sawAt = undefined;
+      chase.keepOut = (place) => {
+        parts?.star?.keepOut(place, TUNING.clear);
+        parts?.system?.keepOut(place, pose.t, TUNING.clear);
+      };
     },
 
     update(prev, curr, frame, events) {
@@ -353,9 +365,10 @@ export function createFlightView(host: ViewHost): FlightView {
       // Without rings there is nothing for the ring camera to look at.
       chase.mode = isFree(leg) ? 'free' : mode;
       const wanted = asked ?? firstRing(leg, curr);
-      if (lock !== null && lock !== wanted && chase.mode === 'ring') chase.swing('ring');
       lock = wanted;
-      middleAt(leg, ringAt(leg, lock), pose.t, target);
+      const looksAt = sight.update(leg, curr, pose, lock, target);
+      if (sawAt !== undefined && sawAt !== looksAt && chase.mode === 'ring') chase.swing('ring');
+      sawAt = looksAt;
       chase.floor = (worldIsDown && parts.world?.floorAt(pose.position)) || null;
       chase.isSwinging = curr.sling !== null && hasKeel(curr);
       chase.update(pose, target, dt, time, ctx.quality.shake);
@@ -442,6 +455,8 @@ export function createFlightView(host: ViewHost): FlightView {
 
     jump() {
       chase.reset();
+      sight.reset();
+      sawAt = undefined;
       parts?.trail.clear();
       parts?.hud.dial.reset();
       parts?.fx.clear();

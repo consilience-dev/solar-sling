@@ -27,7 +27,7 @@ import type { Look, Member, Part, Partners } from '../../types';
 import bodyChunk from './body.glsl?raw';
 import { borrowCells, CELLS_ACROSS, returnCells } from './cells';
 import glowFrag from './glow.frag.glsl?raw';
-import { shapeOf } from './shape';
+import { type Shape, shapeOf, surfaceTo } from './shape';
 import surfaceFrag from './surface.frag.glsl?raw';
 
 /** How a star of some kind looks. What follows from its heat, its colours and its glare, is worked out. */
@@ -163,6 +163,8 @@ class StarPart implements Part {
   private readonly toOther = new Vector3();
   private readonly side = new Vector3();
   private readonly farthest: number;
+  private readonly shape: Shape | null;
+  private readonly place = new Vector3();
 
   constructor(
     private readonly ctx: RenderContext,
@@ -188,6 +190,7 @@ class StarPart implements Part {
             isFull(star, other, partners.apart) && isFull(other, star, partners.apart),
           )
         : null;
+    this.shape = shape;
     this.farthest = shape?.farthest ?? 1;
     this.own = {
       uToGround: { value: new Matrix3() },
@@ -271,6 +274,17 @@ class StarPart implements Part {
     );
     this.glow.renderOrder = TUNING.order.glow;
     this.tilt.setFromUnitVectors(new Vector3(0, 0, 1), star.axis);
+  }
+
+  surfaceTo(place: Vector3): number {
+    const { shape, star, other, toOther, side } = this;
+    if (!shape || !other) return star.radius;
+    const at = this.place.copy(place).sub(star.position).divideScalar(star.radius);
+    if (at.length() >= shape.farthest) return star.radius * shape.farthest;
+    toOther.copy(other.position).sub(star.position).normalize();
+    const up = this.own.uTideAxis.value;
+    side.crossVectors(up, toOther).normalize();
+    return star.radius * surfaceTo(shape, at.dot(toOther), at.dot(side), at.dot(up));
   }
 
   strike(way: Vector3): void {
