@@ -6,12 +6,12 @@ import {
   gasRound,
   isHeldByGas,
   isPastEdge,
+  isTooFast,
   keepFresh,
   ringsOf,
   ringWorth,
   slingOffer,
   swingsToward,
-  thickestGas,
 } from './adapter';
 import {
   BELTS_AT,
@@ -177,13 +177,13 @@ describe('the offer of the sling', () => {
   });
 });
 
-describe('the gas round the ship', () => {
-  it('is told apart by the body that the ship is deepest in, so that each is explained once', () => {
+describe('a ship that cannot make the turn', () => {
+  it('is told at the gate that it is too fast only when it is', () => {
     const s = momentum.createFlight(courseFor(LIGHTHOUSE_AT, 1), 0.8);
-    const placeIn = (i: number) => s.leg.mist![i]!.tube!.line[1]!;
-    const at = (place: { x: number; y: number; z: number } | null) =>
-      thickestGas(Object.assign(s, place ?? { x: 0, y: 9000, z: 0 }));
-    expect([at(placeIn(0)), at(placeIn(3)), at(placeIn(0)), at(null)]).toEqual([0, 3, 0, -1]);
+    const at = (speed: number, approach: string | null, isGate: boolean) =>
+      isTooFast(Object.assign(s, { vx: speed, vy: 0, vz: 0 }), approach, isGate);
+    expect([175, 290, 310].map((speed) => at(speed, 'fast', true))).toEqual([false, false, true]);
+    expect([at(175, 'fast', false), at(500, null, true)]).toEqual([true, false]);
   });
 });
 

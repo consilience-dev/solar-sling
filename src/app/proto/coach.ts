@@ -64,6 +64,8 @@ class Prompt {
   }
 }
 
+type Gas = 'stream' | 'dust' | 'mist';
+
 /** What can be prompted for. */
 export type Move = 'dodge' | 'stall' | 'sling' | 'costlySling';
 
@@ -74,6 +76,8 @@ export class Coach {
   /** Seconds that the engine has been on without a break. */
   private thrust = 0;
   private hasSaidLetGo = false;
+  /** The kinds of gas that this flight has met. */
+  private readonly gases = new Set<Gas>();
   /** Seconds for which a stream has held the ship against its engine. */
   private caught = 0;
   private readonly told = {
@@ -101,6 +105,7 @@ export class Coach {
     this.shown = 0;
     this.thrust = this.caught = 0;
     this.hasSaidLetGo = false;
+    this.gases.clear();
     this.dodge.newFlight();
     this.stall.newFlight();
     this.sling.newFlight();
@@ -135,6 +140,13 @@ export class Coach {
       return false;
     this.hasSaidLetGo = true;
     return this.explain('letGo');
+  }
+
+  /** Whether to say now what the gas round the ship does: once in a flight for each kind. */
+  meetsGas(gas: Gas): boolean {
+    if (this.gases.has(gas)) return false;
+    this.gases.add(gas);
+    return this.explain(gas);
   }
 
   /** Whether to say now how to get out of a stream: once each time that it holds the ship. */
