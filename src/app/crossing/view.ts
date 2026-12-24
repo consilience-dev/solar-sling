@@ -1,19 +1,57 @@
-/** What a picture of a crossing is told on every frame: plain values, so that it needs nothing of the sums. */
-export interface CrossingMoment {
-  /** s on the ship's clock since the drive lit, and in the whole crossing, each burn and the coast. */
-  seconds: number;
-  total: number;
-  burn: number;
-  coast: number;
-  level: number;
-  /** Light-years left, exact down to the last kilometre. */
-  leftLy: number;
-}
+import { defaultQuality } from '@/render/core/quality';
+import { type CrossingMoment, openCrossing } from '@/render/crossing';
+import { openSketch } from './sketch';
 
+const TUNING = {
+  /** As on the flight's page: more is hard to tell in motion and costs much. The renderer lowers it by itself. */
+  pixelRatio: 1.5,
+};
+
+/** What the page asks of a picture of the crossing. The real view and the sketch both answer to it. */
 export interface CrossingPicture {
+  /** Builds the sky of both ends. Again only for another distance. */
+  load(lightYears: number): Promise<void>;
   /** The next frame starts a crossing. */
   restart(): void;
   /** Draws one frame. `look` is the camera stick, right and pulled back positive, -1 to 1. */
-  update(moment: Readonly<CrossingMoment>, look: readonly [number, number], dt: number): void;
+  update(moment: CrossingMoment, look: readonly [number, number], dt: number): void;
   resize(): void;
 }
+
+async function openReal(host: HTMLElement): Promise<CrossingPicture> {
+  const canvas = document.createElement('canvas');
+  host.append(canvas);
+  try {
+    const { game, view } = await openCrossing(canvas, defaultQuality('high'));
+    let time = 0;
+    const resize = () =>
+      game.resize(
+        Math.max(1, host.clientWidth),
+        Math.max(1, host.clientHeight),
+        Math.min(devicePixelRatio || 1, TUNING.pixelRatio),
+      );
+    resize();
+    return {
+      load: (distance) => view.load({ distance }),
+      restart: () => view.jump(),
+      resize,
+      update(moment, [x, y], dt) {
+        time += dt;
+        const frame = { alpha: 1, dt, time };
+        view.look(x, y);
+        view.update(moment, frame);
+        game.render(frame);
+      },
+    };
+  } catch (error) {
+    canvas.remove();
+    throw error;
+  }
+}
+
+/** The real view, or a plain sketch in a browser that cannot draw it. */
+export const openPicture = (host: HTMLElement): Promise<CrossingPicture> =>
+  openReal(host).catch((error: unknown) => {
+    console.warn('No WebGL 2, so the picture is a sketch', error);
+    return openSketch(host);
+  });

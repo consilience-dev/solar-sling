@@ -14,8 +14,7 @@ import {
   resultLine,
   SLIDERS,
 } from './choices';
-import { openSketch } from './sketch';
-import type { CrossingMoment } from './view';
+import { openPicture } from './view';
 
 /** A page to fly one crossing after another between two stars, second for second on the ship's own clock. */
 
@@ -24,6 +23,10 @@ const TUNING = {
   longestFrame: 0.25,
   /** The computer's last words stand for a moment before the timeline covers the picture, s. */
   cardAfter: 1.2,
+  /** The ship waits so long before the drive lights: one frame, so that the picture sees it light, s. */
+  wait: -0.001,
+  /** After the arrival the ship drifts on toward the star, slower and slower, for so many seconds of its way. */
+  drift: 8,
   /** Dragging this share of the picture's height looks as far as the stick held right over. */
   drag: 0.5,
 };
@@ -63,14 +66,18 @@ const page = document.getElementById('page')!;
 const host = document.getElementById('view')!;
 const display = createCrossingDisplay(document.getElementById('display')!);
 const controls = new Controls<Command>(COMMANDS);
-const picture = openSketch(host);
+const picture = await openPicture(host);
 const held = nothingHeld();
 const state = crossing.newCrossingState();
 
 let plan = planOf(crossing, choices);
 let before: crossing.Crossing | null = null;
-let seconds = 0;
+let seconds = TUNING.wait;
 let isFlying = false;
+/** The distance that the picture was built for, and the building of it. */
+let built = { lightYears: 0, isDone: Promise.resolve() };
+let isReady = false;
+let hasFlown = false;
 let sinceArrival = 0;
 
 /** One choice out of a few, as a row of buttons that a keyboard can walk through. */
@@ -85,6 +92,7 @@ function row<T extends string | number>(
     input.onchange = () => {
       Object.assign(choices, { [name]: option });
       tellAhead();
+      void build();
     };
     return make('label', {}, input, make('span', {}, text(option)));
   });
@@ -133,7 +141,7 @@ const card = make(
     slider('Charge 1 is this far short of a full burn', 'mark', 'levels', 1),
   ),
   ahead,
-  make('button', { type: 'button', className: 'go', onclick: () => go() }, 'Go'),
+  make('button', { type: 'button', className: 'go', onclick: () => void go() }, 'Go'),
   make(
     'p',
     { className: 'keys' },
@@ -159,7 +167,7 @@ const result = make('div', { className: 'result' }, line, copy);
 const again = make(
   'div',
   { className: 'again' },
-  make('button', { type: 'button', onclick: () => go() }, 'Again (R)'),
+  make('button', { type: 'button', onclick: () => void go() }, 'Again (R)'),
   make('button', { type: 'button', onclick: () => choose() }, 'Choices (Esc)'),
 );
 page.append(card, result, again);
@@ -170,26 +178,41 @@ function show(what: 'choices' | 'crossing' | 'result'): void {
   display.card(what === 'result');
 }
 
+/** The sky takes a moment to build, so it is begun when the distance is picked. */
+function build(): Promise<void> {
+  const { lightYears } = choices;
+  if (built.lightYears === lightYears) return built.isDone;
+  isReady = false;
+  const isDone = built.isDone
+    .then(() => (choices.lightYears === lightYears ? picture.load(lightYears) : undefined))
+    .then(() => {
+      if (choices.lightYears === lightYears) isReady = true;
+    });
+  built = { lightYears, isDone };
+  return isDone;
+}
+
 function choose(): void {
   isFlying = false;
-  seconds = 0;
+  seconds = TUNING.wait;
+  picture.restart();
   tellAhead();
   show('choices');
 }
 
-function go(): void {
+async function go(): Promise<void> {
+  await build();
   before = plan;
   plan = planOf(crossing, choices);
-  seconds = 0;
+  seconds = TUNING.wait;
   sinceArrival = 0;
   isFlying = true;
   (document.activeElement as HTMLElement | null)?.blur();
   picture.restart();
-  display.start(displayPlan(plan, flown > 0 ? before : null));
-  flown++;
+  display.start(displayPlan(plan, hasFlown ? before : null));
+  hasFlown = true;
   show('crossing');
 }
-let flown = 0;
 
 let dragFrom: readonly [number, number] | null = null;
 const drag: [number, number] = [0, 0];
@@ -210,18 +233,21 @@ for (const kind of ['pointerup', 'pointercancel'] as const)
     drag[0] = drag[1] = 0;
   });
 
-const moment: CrossingMoment = { seconds: 0, total: 0, burn: 0, coast: 0, level: 0, leftLy: 0 };
+const moment = { seconds: 0, total: 0, burn: 0, coast: 0, level: 0, leftLy: 0 };
 
 function frame(dt: number): void {
   controls.settle();
   controls.read(held);
   for (const command of controls.commands()) {
-    if (command === 'go') go();
+    if (command === 'go') void go();
     else choose();
   }
-  if (isFlying) seconds += dt;
+  if (!isReady) return;
+  if (isFlying || seconds > 0) seconds += dt;
   crossing.crossingAt(plan, seconds, state);
-  moment.seconds = Math.min(seconds, plan.aboard);
+  const { drift } = TUNING;
+  const past = Math.max(0, seconds - plan.aboard);
+  moment.seconds = Math.min(seconds, plan.aboard) + drift * (1 - Math.exp(-past / drift));
   moment.total = plan.aboard;
   moment.burn = plan.burn;
   moment.coast = plan.coast;
@@ -241,6 +267,7 @@ function frame(dt: number): void {
 
 addEventListener('resize', () => picture.resize());
 choose();
+await build();
 
 let last: number | null = null;
 const loop = (ms: number) => {

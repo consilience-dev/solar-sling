@@ -1,7 +1,8 @@
 import { makeRng } from '@/core/prng';
-import type { CrossingMoment, CrossingPicture } from './view';
+import type { CrossingMoment } from '@/render/crossing';
+import type { CrossingPicture } from './view';
 
-/** A plain picture of a crossing on a 2D canvas, for a browser without WebGL 2 and until the real view is in. */
+/** A plain picture of a crossing on a 2D canvas, for a browser without WebGL 2. */
 const TUNING = {
   stars: 1400,
   seed: 7,
@@ -52,7 +53,7 @@ export function openSketch(host: HTMLElement): CrossingPicture {
   function drawShip(m: Readonly<CrossingMoment>): void {
     const unit = canvas.height / 40;
     const turned = Math.min(1, Math.max(0, m.seconds - m.total / 2 + 0.5));
-    const isLit = m.seconds < m.total && (turned === 0 || turned === 1);
+    const isLit = m.seconds >= 0 && m.seconds < m.total && (turned === 0 || turned === 1);
     const isBurning = isLit && (m.seconds < m.burn || m.seconds > m.total - m.burn);
     pen.save();
     pen.translate(canvas.width / 2, canvas.height * 0.72);
@@ -80,6 +81,7 @@ export function openSketch(host: HTMLElement): CrossingPicture {
   };
   resize();
   return {
+    load: () => Promise.resolve(),
     restart() {},
     resize,
     update(m, look) {
