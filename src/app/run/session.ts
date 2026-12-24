@@ -59,10 +59,18 @@ export function setDown(
   return Object.assign(flight, crossing.arrivalAt(shell, mark), { nose, up, right });
 }
 
+/** The hands on a ship that has just come out of a crossing: nobody flies it until its nose points ahead. */
+export const afterTurn =
+  (hands: momentum.Pilot): momentum.Pilot =>
+  (flight) =>
+    flight.seconds < TUNING.turnIn ? momentum.idle() : hands(flight);
+
 /** In a system the sky is at rest: nothing there moves near the speed of light. */
 export const RAPIDITY = 0;
 const TUNING = {
   step: 1 / 120,
+  /** A ship comes out of a crossing tail first. The hands get it when it has come round, s. The picture's `TURN`. */
+  turnIn: 0.9,
   startFuel: 100,
 };
 
@@ -91,6 +99,8 @@ export class RunSession {
   readonly events: momentum.FlightEvent[] = [];
   /** The results of the last run flown to its end with no part flown again, to compare the next one with. */
   before: readonly starRun.SectionResult[] | null = null;
+  /** The ship has come out of a crossing. In a system that is begun again it starts with its nose ahead. */
+  private hasCrossed = false;
   /** Time that is not flown yet, s. Less than a step. */
   private carry = 0;
   private readonly legs = new Map<starRun.SystemSection, momentum.FlightLeg>();
@@ -113,6 +123,7 @@ export class RunSession {
   restartSection(): void {
     starRun.restartSection(this.run);
     this.enter();
+    this.hasCrossed = false;
   }
 
   /** Share of a step between `prev` and `flight`. */
@@ -149,10 +160,11 @@ export class RunSession {
   /** Flies `dt` seconds of the player's time. A step that ends a section hands the time left over to the next one. */
   advance(dt: number, hands: (flight: momentum.Flight) => momentum.FlightInput): void {
     this.carry += dt;
+    const flown = this.hasCrossed ? afterTurn(hands) : hands;
     while (this.run.system && this.carry >= TUNING.step) {
       this.carry -= TUNING.step;
       copyState(this.prev, this.flight);
-      const input = ghosts.roundInput(hands(this.flight), this.tuning);
+      const input = ghosts.roundInput(flown(this.flight), this.tuning);
       momentum.stepFlight(this.flight, input, TUNING.step);
       this.events.push(...this.flight.events);
       starRun.stepRun(this.run, 0);
@@ -178,6 +190,7 @@ export class RunSession {
   private enter(): void {
     if (starRun.sectionOf(this.run)?.type !== 'system' || this.run.system) return;
     const next = starRun.awaitedSystem(this.run)!;
+    this.hasCrossed = this.run.results.length > 0;
     // On the mark of the crossing before it, again after a restart.
     const mark = this.run.results.at(-1)?.mark;
     this.flight = setDown(this.legOf(next), this.tuning, mark);

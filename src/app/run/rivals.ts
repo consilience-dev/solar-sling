@@ -2,7 +2,7 @@ import { fetchedMap } from '@/pieces';
 import { crossing, ghosts, momentum, type starRun } from '@/sim';
 import type { Racer } from '@/ui/race/crossing';
 import { arrivalOf } from '../crossing/next-star';
-import { buildSystem, setDown } from './session';
+import { afterTurn, buildSystem, setDown } from './session';
 
 const TUNING = {
   step: 1 / 120,
@@ -53,7 +53,8 @@ function flySystem(
   const shell = hasCrossed && arrivalOf(leg);
   const mark = shell ? crossing.lockedMark(crossing.newApproach(shell)) : undefined;
   const flight = setDown(leg, tuning, mark);
-  const pilot = momentum.linePilot(line);
+  const own = momentum.linePilot(line);
+  const pilot = hasCrossed ? afterTurn(own) : own;
   while (flight.outcome === null && flight.seconds < TUNING.longest)
     momentum.stepFlight(flight, ghosts.roundInput(pilot(flight), tuning), TUNING.step);
   const { outcome, seconds, charge } = flight;

@@ -45,6 +45,8 @@ export interface ApproachNow {
 export interface ApproachPlan {
   chart: SystemChart;
   others: readonly { name: string; color: string }[];
+  /** False where the map leaves no side to pick. The chart is then only the picture of what is ahead. */
+  canPick: boolean;
   /** The computer's own mark, which stays to be seen when the pilot's has moved away from it. */
   own: Readonly<ChartMark>;
   /** What picks the side, as printed on the keys or the controller, and what gives it back to the computer. */

@@ -4,6 +4,7 @@ import {
   type ArrivalShell,
   arrivalAt,
   crossingAt,
+  hasSides,
   isChoosing,
   lockedMark,
   nearestSolid,
@@ -99,6 +100,13 @@ describe('the approach', () => {
     expect(side(0, 1)).toBe(60);
     expect(side(0, -1)).toBe(-30);
     expect(side(-1, -1)).toBe(-160);
+  });
+
+  it('stays with the computer where the map leaves no side to pick', () => {
+    const approach = newApproach({ ...SHELL, sides: [] });
+    pickSide(approach, at(3), push(1, 0));
+    expect(approach.mark).toEqual(SHELL.own);
+    expect([hasSides({ sides: [] }), hasSides(SHELL)]).toEqual([false, true]);
   });
 
   it('puts the ship on the mark, before the star, flying along the line whatever the mark', () => {

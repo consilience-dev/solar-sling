@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fetchedMap } from '@/pieces';
 import { fetchAllMaps } from '@/pieces/test-kit';
+import { TURN } from '@/render/crossing/depart';
 import { crossing, momentum, starRun } from '@/sim';
 import { arrivalOf } from '../crossing/next-star';
 import { applySettings, DEFAULTS } from '../proto/tune';
@@ -203,4 +204,27 @@ describe('the race of two systems', () => {
       }
     },
   );
+
+  it('gives the hands the ship as soon as it has come round, and not before', () => {
+    const second = () => {
+      const session = new RunSession(RACE, runTuning());
+      const pilot = momentum.linePilot(lines.legend);
+      while (session.run.results.length < 2) session.advance(FRAME, pilot);
+      return session;
+    };
+    const [flown, idle] = [second(), second()];
+    const pushes = () => ({ ...momentum.idle(), thrust: true, yaw: 1 });
+    while (flown.flight.seconds < TURN - FRAME) {
+      flown.advance(FRAME, pushes);
+      idle.advance(FRAME, momentum.idle);
+      expect(flown.flight.nose).toEqual(idle.flight.nose);
+      expect(flown.flight.vx).toBe(idle.flight.vx);
+    }
+    for (let i = 0; i < 3; i++) flown.advance(FRAME, pushes);
+    expect(flown.flight.thrusting).toBe(true);
+    // Begun again it stands with its nose ahead, so there is nothing to wait for.
+    flown.restartSection();
+    flown.advance(FRAME, pushes);
+    expect(flown.flight.thrusting).toBe(true);
+  });
 });

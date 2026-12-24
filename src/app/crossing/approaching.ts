@@ -82,6 +82,7 @@ export class Approaching {
       this.display.start({
         chart,
         others,
+        canPick: crossing.hasSides(shell),
         own: shell.own,
         keys: movers(this.controls, keys),
         back: this.controls.device === 'pad' ? TUNING.back : (capsOf(keys.back)[0]?.name ?? ''),
