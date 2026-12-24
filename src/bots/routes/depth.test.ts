@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crossingSeconds } from './clocks';
+import { CROSSINGS, crossingSeconds } from './clocks';
 import { depthChecks, depthLadder, kindOf, type Rung } from './depth';
 import { makeOneWay } from './one-way';
 import { type Plan, routePilot } from './pilot';
@@ -34,7 +34,7 @@ const inLight = { engine: 1, brake: 0, sling: 0, coast: 0 };
 describe('the depth ladder', () => {
   it('holds a ship outside each distance, and never does better farther out', async () => {
     const near = tryPlan(place, NEAR);
-    const rungs = await depthLadder(place, alone(place), SMALL, [near]);
+    const { rungs } = await depthLadder(place, alone(place), SMALL, [near]);
     expect(rungs.map((r) => r.radii)).toEqual([null, 1.1, 1.3, 1.7, 2.5, 3.5]);
     const { radius } = place.stars[0]!;
     for (const { radii, tried } of rungs)
@@ -72,7 +72,11 @@ describe('the depth ladder', () => {
   it('asks for 8% over 2.5 radii, 3% for each step, and no rest longer than 3 s', () => {
     const near = tryPlan(place, NEAR);
     const rung = (radii: number | null, leg: number, idle = 0): Rung => {
-      const flight = { ...near.flights[0]!, seconds: leg - crossingSeconds(1, 4), charge: 1 };
+      const flight = {
+        ...near.flights[0]!,
+        seconds: leg - crossingSeconds(1, CROSSINGS[0]),
+        charge: 1,
+      };
       return { radii, idle, inLight, tried: { ...near, flights: [flight] } as Tried };
     };
     const ladder = (legs: number[], idle = 0) =>

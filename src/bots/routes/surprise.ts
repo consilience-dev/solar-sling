@@ -1,5 +1,15 @@
 import type { Check } from './report';
-import { bar, clockName, least, percent, type Run, type Runs, secs } from './runs';
+import {
+  bar,
+  clockName,
+  least,
+  NO_GRAZE,
+  type Pilots,
+  percent,
+  type Run,
+  type Runs,
+  secs,
+} from './runs';
 import { CLOCKS, type Clock, isSameOrMirror, isSameRoute, isSameTrack } from './search';
 
 /** The bars of FB4, N2. */
@@ -19,6 +29,9 @@ export const surpriseChecks = (runs: Runs): Check[] => [
       return [answer('N2', `Is there a way through at all, ${on}?`, false, 'none was found')];
     return [beatsObvious(runs, clock, on), otherWay(runs, clock, on)];
   }),
+  ...(runs.clear.perfect.length > 0
+    ? CLOCKS.map((c) => otherWay(runs.clear, c, `on the ${clockName[c]}, ${NO_GRAZE}`))
+    : []),
   threeWays(runs),
 ];
 
@@ -96,7 +109,7 @@ function threeWays(runs: Runs): Check {
   );
 }
 
-function otherWay({ perfect, steady }: Runs, clock: Clock, on: string): Check {
+function otherWay({ perfect, steady }: Pilots, clock: Clock, on: string): Check {
   const asks = `Is the perfect pilot's route at least ${bar(TUNING.otherWay)} slower for the steady pilot than their own best, ${on}?`;
   if (steady.length === 0) return answer('N2c', asks, false, 'the steady pilot never arrives');
   const first = least(perfect, clock);

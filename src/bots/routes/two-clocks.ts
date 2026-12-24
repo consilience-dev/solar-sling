@@ -1,6 +1,6 @@
 import { CROSSINGS, crossingSeconds } from './clocks';
 import type { Check } from './report';
-import { bar, least, percent, type Run, type Runs, secs } from './runs';
+import { bar, least, NO_GRAZE, percent, type Run, type Runs, secs } from './runs';
 
 /** The bars of FB4, C4 as it was made proof against a missed run, and Z13. */
 const TUNING = {
@@ -24,13 +24,19 @@ const tell = (r: Run): string =>
  * One run that is good on both is enough to fail.
  */
 export function clockChecks(runs: Runs): Check[] {
-  return [judge('C4a', 'perfect', runs.perfect), judge('C4b', 'steady', runs.steady), mark(runs)];
+  const { perfect, steady, clear } = runs;
+  return [
+    judge('C4a', 'perfect', perfect),
+    judge('C4b', 'steady', steady),
+    ...(clear.steady.length > 0 ? [judge('C4b', 'steady', clear.steady, `, ${NO_GRAZE}`)] : []),
+    mark(runs),
+  ];
 }
 
-function judge(id: string, who: 'perfect' | 'steady', runs: readonly Run[]): Check {
+function judge(id: string, who: 'perfect' | 'steady', runs: readonly Run[], where = ''): Check {
   const T = TUNING;
   const lag = `${T.behind[who] > 0 ? `${T.behind[who]} s and ` : ''}${bar(T.behindShare)}`;
-  const asks = `Does the ${who} pilot have to choose: is the quickest run ${lag} behind on the ship's clock, and every run within ${T.flat} s of the best there ${bar(T.slower[who])} slower to finish?`;
+  const asks = `Does the ${who} pilot have to choose${where}: is the quickest run ${lag} behind on the ship's clock, and every run within ${T.flat} s of the best there ${bar(T.slower[who])} slower to finish?`;
   if (runs.length === 0) return { id, asks, verdict: 'fail', says: 'no run arrives' };
   const quick = least(runs, 'finish');
   const young = least(runs, 'ship');

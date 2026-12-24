@@ -44,6 +44,8 @@ export interface Flown {
   opened: number;
   /** Nearest to the surface of the star that the gate asks for, cu. */
   depth: number;
+  /** The cu that it kept to spare over the height that hands can hold at every star. Less than 0 where it grazed one. */
+  spare: number;
   hits: number;
   fuel: number;
   top: number;
@@ -59,6 +61,8 @@ export interface Flown {
 }
 
 const TUNING = {
+  /** No hand holds a line nearer to the surface of a star than this share of its radius. */
+  graze: 0.1,
   /** A flight that is not there by then never is, s. */
   most: 100,
   /** Steps from one look at the way past the star to the next, and from one point of the path to the next. */
@@ -127,6 +131,9 @@ export function fly(
     charge: s.charge,
     opened: opened ?? s.seconds,
     depth: passes[place.charging]!.tell().height,
+    spare: Math.min(
+      ...passes.map((p, i) => p.tell().height - TUNING.graze * place.stars[i]!.radius),
+    ),
     hits: s.hits,
     fuel: s.fuel,
     top,

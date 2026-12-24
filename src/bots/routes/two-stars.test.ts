@@ -24,7 +24,7 @@ const run = (finish: number, ship: number, shape: Partial<Shape> = {}): Run => (
 });
 /** The checks by their id, and by their clock where there is one for each. */
 const asked = (perfect: Run[], steady: Run[] = perfect) => {
-  const runs: Runs = { perfect, steady, obvious: [] };
+  const runs: Runs = { perfect, steady, obvious: [], clear: { perfect: [], steady: [] } };
   return Object.fromEntries(
     twoStarChecks(runs).map((c) => {
       const clock = c.id === 'Z18b' ? '' : c.asks.includes('finish clock') ? ' finish' : ' ship';

@@ -1,11 +1,12 @@
 import { momentum } from '@/sim';
+import { clearRoads } from './clear';
 import { CROSSINGS, crossingSeconds, FULL_CHARGE } from './clocks';
 import { depthChecks, depthLadder, type Rung } from './depth';
 import { type Flown, fly, nameOfSide, STARTS } from './fly';
 import { mean } from './maths';
 import { routePilot, type Skill } from './pilot';
 import { type Quiet, watch } from './quiet';
-import { bar, clockName, percent, type Run, type Runs, secs } from './runs';
+import { bar, clockName, NO_GRAZE, percent, type Run, type Runs, secs } from './runs';
 import {
   alone,
   CLOCKS,
@@ -38,8 +39,8 @@ const TUNING = {
   /** Z17: the dive of the best line lasts so long, s. */
   dive: 3,
   arrivals: 0.9,
-  /** Less of the time than this is a hand that holds its speed, and no braking. */
-  noBrakes: 0.02,
+  /** On the computer's line a pilot at a steady thrust brakes for less of the time than this. */
+  noBrakes: 0.1,
   /** Routes in a table, and how many of them are flown a little late and a little wide. */
   rows: 6,
   looseRoutes: 6,
@@ -188,13 +189,19 @@ export async function makeReport(
     const { quiet } = watch(place, routePilot(place, t.plan), undefined, t.plan.mark);
     return [{ clock, row: rowOf('', t), quiet }];
   });
-  const rungs = await depthLadder(place, crew, effort, [...coarse, ...all.perfect]);
+  const ladder = await depthLadder(place, crew, effort, [...coarse, ...all.perfect]);
+  const { rungs } = ladder;
+  const clear = await clearRoads(crew, effort, { perfect: ladder.all, steady: all.steady });
   const line = lineFlights(place);
   const ghosts = await flyGhosts(crew, found, effort);
   const runs: Runs = {
     perfect: runsOf(all.perfect),
     steady: runsOf(all.steady),
     obvious: runsOf(CLOCKS.map((c) => best[c])),
+    clear: {
+      perfect: runsOf(CLOCKS.flatMap((c) => clear.perfect[c].slice(0, effort.climbs))),
+      steady: runsOf(clear.steady),
+    },
   };
   return {
     place,
@@ -210,8 +217,16 @@ export async function makeReport(
     ghosts,
     checks: [
       ...surpriseChecks(runs),
-      ...(await stillWins(found, crew, effort)),
+      ...(await stillWins(
+        [
+          ...CLOCKS.map((clock) => ({ clock, routes: found.perfect[clock] })),
+          ...CLOCKS.map((clock) => ({ clock, routes: clear.perfect[clock], above: 0 })),
+        ],
+        crew,
+        effort,
+      )),
       ...alwaysBusy(place, found),
+      ...pointsAhead(place, clear.perfect.finish, NO_GRAZE),
       ...keepsSpeed(found, line),
       ...clockChecks(runs),
       ...twoStarChecks(runs),
@@ -230,12 +245,16 @@ const check = (id: string, asks: string, isGood: boolean, says: string): Check =
 
 /** N2d: the best way through forgives a pilot who is a little late and a little wide. Weak evidence: every other
  * route gets one short climb only. */
-async function stillWins(found: Found, crew: Crew, effort: Effort): Promise<Check[]> {
-  const top = Object.fromEntries(
-    CLOCKS.map((c) => [c, found.perfect[c].slice(0, TUNING.looseRoutes)]),
-  ) as Record<Clock, Tried[]>;
-  const jobs = CLOCKS.flatMap((clock) =>
-    top[clock].map(
+async function stillWins(
+  contests: { clock: Clock; routes: Tried[]; above?: number }[],
+  crew: Crew,
+  effort: Effort,
+): Promise<Check[]> {
+  const checks: Check[] = [];
+  for (const { clock, routes, above } of contests) {
+    const top = routes.slice(0, TUNING.looseRoutes);
+    if (top.length === 0) continue;
+    const jobs = top.map(
       ({ plan }, i): Job => ({
         kind: 'climb',
         plan,
@@ -244,30 +263,30 @@ async function stillWins(found: Found, crew: Crew, effort: Effort): Promise<Chec
         seed: i,
         who: 'loose',
         isBound: true,
+        above,
       }),
-    ),
-  );
-  const loose = (await crew(jobs)).flat();
-  return CLOCKS.filter((clock) => top[clock].length > 0).map((clock) => {
-    const from = clock === 'finish' ? 0 : top.finish.length;
+    );
+    const loose = (await crew(jobs)).flat();
     const flown = loose
-      .slice(from, from + top[clock].length)
       .map((t, i) => ({ i, seconds: score(clock, t) }))
       .sort((a, b) => a.seconds - b.seconds);
     const own = flown.find((f) => f.i === 0)!.seconds;
     const winner = flown[0]!;
-    const [best, first] = [top[clock][0]!, top[clock][winner.i]!];
-    const isStill = isSameOrMirror(best.shape, first.shape);
-    const isLost = loose[from]!.flights.some((f) => !f.arrived);
-    return check(
-      'N2d',
-      `Does the best route, or its mirror image, still win when it is flown a little late and a little wide, on the ${clockName[clock]}?`,
-      isStill,
-      winner.i === 0
-        ? `${secs(own)}, and the next best ${flown[1] ? secs(flown[1].seconds) : 'is far behind'}`
-        : `it ${isLost ? 'does not always arrive' : `takes ${secs(own)}`}, and ${describe(first)} takes ${secs(winner.seconds)}`,
+    const first = top[winner.i]!;
+    const isLost = loose[0]!.flights.some((f) => !f.arrived);
+    const on = `on the ${clockName[clock]}${above === undefined ? '' : `, ${NO_GRAZE}`}`;
+    checks.push(
+      check(
+        'N2d',
+        `Does the best route, or its mirror image, still win when it is flown a little late and a little wide, ${on}?`,
+        isSameOrMirror(top[0]!.shape, first.shape),
+        winner.i === 0
+          ? `${secs(own)}, and the next best ${flown[1] ? secs(flown[1].seconds) : 'is far behind'}`
+          : `it ${isLost ? 'does not always arrive' : `takes ${secs(own)}`}, and ${describe(first)} takes ${secs(winner.seconds)}`,
+      ),
     );
-  });
+  }
+  return checks;
 }
 
 export function quietText({ from, to, heights, isBefore }: Quiet): string {
@@ -305,22 +324,31 @@ function alwaysBusy(place: Place, found: Found): Check[] {
       all.length > 0 && all.every((w) => w.quiet.to - w.quiet.from <= quiet),
       stretches.join('. '),
     ),
-    check(
-      'Z16',
-      `Once the three best routes have left the bright light, do they never burn for more than ${aside.seconds} s with the nose more than ${aside.degrees} degrees off the way that the ship flies?`,
-      best.length > 0 && best.every((w) => w.aside.seconds <= aside.seconds),
-      best
-        .map(
-          (w) =>
-            `${w.name}: ${secs(w.aside.seconds)}, and ${w.aside.most.toFixed(0)} degrees at most`,
-        )
-        .join('. '),
-    ),
+    ...pointsAhead(place, found.perfect.finish),
     check(
       'Z17',
       `Does the dive last ${TUNING.dive} s or more on the best line of each clock, from the arrival to where the ship leaves the bright line?`,
       dives.length > 0 && dives.every((d) => d.dive >= TUNING.dive),
       dives.map((d) => d.says).join('. '),
+    ),
+  ];
+}
+
+/** Z16 of the three best of these routes. */
+function pointsAhead(place: Place, routes: readonly Tried[], on?: string): Check[] {
+  const { seconds, degrees } = TUNING.aside;
+  const best = routes.slice(0, 3).map((t) => {
+    const { aside } = watch(place, routePilot(place, t.plan), degrees, t.plan.mark);
+    return { name: describe(t), ...aside };
+  });
+  return [
+    check(
+      'Z16',
+      `Once the three best routes${on ? `, ${on},` : ''} have left the bright light, do they never burn for more than ${seconds} s with the nose more than ${degrees} degrees off the way that the ship flies?`,
+      best.length > 0 && best.every((w) => w.seconds <= seconds),
+      best
+        .map((w) => `${w.name}: ${secs(w.seconds)}, and ${w.most.toFixed(0)} degrees at most`)
+        .join('. '),
     ),
   ];
 }
@@ -344,8 +372,7 @@ function lineFlights(place: Place): Flown[] | null {
 /** K3: braking is a choice that pays, and never a toll. */
 function keepsSpeed(found: Found, line: Flown[] | null): Check[] {
   const T = TUNING;
-  const asks =
-    "Does a pilot who never stalls or brakes reach the open gate on the computer's line?";
+  const asks = `Does a pilot who never stalls, and brakes for less than ${bar(T.noBrakes)} of the time, reach the open gate on the computer's line?`;
   const there = line?.filter((f) => f.arrived) ?? [];
   const first: Check = line
     ? check(

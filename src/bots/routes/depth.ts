@@ -11,6 +11,7 @@ import {
   type Job,
   routesOf,
   score,
+  spareOf,
   type Tried,
 } from './search';
 import type { Place } from './track';
@@ -42,13 +43,16 @@ export interface Rung {
   inLight: Watched['inLight'];
 }
 
-/** The best road on the ship's clock for a ship that keeps so far from the star, for each distance. */
+/**
+ * The best road on the ship's clock for a ship that keeps so far from the star, for each distance. `all` is
+ * everything that was flown for it, and what was known before.
+ */
 export async function depthLadder(
   place: Place,
   crew: Crew,
   effort: Effort,
   known: readonly Tried[],
-): Promise<Rung[]> {
+): Promise<{ rungs: Rung[]; all: Tried[] }> {
   const { radius } = place.stars[place.charging]!;
   const heights = TUNING.rungs.map((r) => (r - 1) * radius);
   const count = (of: number): number => Math.max(1, Math.ceil(of * TUNING.share));
@@ -76,7 +80,7 @@ export async function depthLadder(
   let all = [...known, ...lifted];
   const outside = (h: number): Tried[] =>
     routesOf(
-      all.filter((t) => depthOf(t) >= h),
+      all.filter((t) => depthOf(t) >= h && spareOf(t) >= 0),
       'ship',
     );
   for (const [starts, tries] of [
@@ -96,10 +100,13 @@ export async function depthLadder(
     const { idle, inLight } = watch(place, routePilot(place, plan), undefined, plan.mark);
     return { radii, tried, idle, inLight };
   };
-  return [
-    rung(null, routesOf(all, 'ship')),
-    ...TUNING.rungs.map((r, i) => rung(r, outside(heights[i]!))),
-  ];
+  return {
+    rungs: [
+      rung(null, routesOf(all, 'ship')),
+      ...TUNING.rungs.map((r, i) => rung(r, outside(heights[i]!))),
+    ],
+    all,
+  };
 }
 
 /** The same plan with its arc round the charging star no nearer to the middle than so many cu. */
