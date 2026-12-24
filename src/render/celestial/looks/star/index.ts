@@ -22,11 +22,13 @@ import noiseChunk from '../../../worlds/glsl/world-noise.glsl?raw';
 import { NOISE_CELLS } from '../../../worlds/noise';
 import { borrowCap, CapView, returnCap } from '../../shared/cap';
 import capVert from '../../shared/cap.vert.glsl?raw';
+import { dwarfColours, fierceness } from '../../shared/dwarf-colours';
 import { borrowNoise, returnNoise } from '../../shared/noise';
 import type { Look, Member, Part, Partners } from '../../types';
 import bodyChunk from './body.glsl?raw';
 import { borrowCells, CELLS_ACROSS, returnCells } from './cells';
 import glowFrag from './glow.frag.glsl?raw';
+import { type Shape, surfaceTo } from './shape';
 import surfaceFrag from './surface.frag.glsl?raw';
 
 /** How a star of some kind looks. What follows from its heat, its colours and its glare, is worked out. */
@@ -45,11 +47,13 @@ interface Style {
   bands: number;
   /** How far its face is too bright to have a colour, 0 to 1. */
   white: number;
+  /** Its rays and its cross against those of other stars as hot. */
+  glare: number;
 }
 
 const SMALL: Style = {
   ...{ light: 4.4, cells: 44, contrast: 0.4, broad: 0.55, limb: 0.55 },
-  ...{ corona: 1.1, flames: 1, wind: 0, reach: 4.5, bands: 0, white: 0 },
+  ...{ corona: 1.1, flames: 1, wind: 0, reach: 4.5, bands: 0, white: 0, glare: 1 },
 };
 
 const TUNING = {
@@ -76,6 +80,19 @@ const TUNING = {
       ...{ corona: 0.12, flames: 0, reach: 2, bands: 1 },
     },
   } satisfies Record<string, Style>,
+  /** The coolest white dwarf and the hottest. The others lie in between. */
+  dwarfs: {
+    calm: { light: 2.7, corona: 0.8, white: 0.6, glare: 0.3, contrast: 0.16, reach: 4 },
+    fierce: { light: 5.6, corona: 1.7, white: 0.85, glare: 1.7, contrast: 0.08, reach: 7.5 },
+  },
+  /**
+   * A ship's visor darkens before a fierce white dwarf, between these distances in radii: what is left close by of its
+   * light, of its bare white and of its glow, how much stronger its cells show, and how far its face takes the colour
+   * of its edge, so that it is hot gas and not marble. From afar it stays blinding.
+   */
+  visor: { from: 5, to: 1.9, light: 0.42, white: 0.5, glow: 0.7, contrast: 2.4, tint: 0.72 },
+  /** Where a star is too bright for a colour of its own. */
+  bare: new Color(0.9, 0.96, 1),
   /** Above so many K a star has no boiling skin to speak of, and glares. */
   hot: 7500,
   /** Larger than so many Suns it is a giant. */
@@ -104,7 +121,14 @@ const TUNING = {
 function styleOf({ kind, kelvin = 0, radius, look }: bodies.Body): Style {
   const { styles, hot, giant } = TUNING;
   if (look === 'wolfRayet') return styles.stripped;
-  if (kind === 'whiteDwarf') return styles.dead;
+  if (kind === 'whiteDwarf') {
+    const { calm, fierce } = TUNING.dwarfs;
+    const f = fierceness(kelvin);
+    const style: Style = { ...styles.dead };
+    for (const key of Object.keys(calm) as (keyof typeof calm)[])
+      style[key] = calm[key] + (fierce[key] - calm[key]) * f;
+    return style;
+  }
   if (kind === 'brownDwarf') return styles.brown;
   if (kelvin > hot) return styles.hot;
   return radius > giant * bodies.SUN_RADIUS ? styles.giant : styles.small;
@@ -117,7 +141,13 @@ const ease = (from: number, to: number, x: number) => {
 };
 
 function coloursOf({ kind, kelvin = 3000, look }: bodies.Body) {
-  if (kind === 'brownDwarf') return { ...TUNING.brown, flame: TUNING.brown.base };
+  const plain = TUNING.bare;
+  if (kind === 'brownDwarf') return { ...TUNING.brown, flame: TUNING.brown.base, bare: plain };
+  if (kind === 'whiteDwarf') {
+    const { face, edge } = dwarfColours(kelvin);
+    const [cool, base] = [0.6, 0.3].map((by) => face.clone().lerp(edge, by)) as [Color, Color];
+    return { cool, base, hot: face, halo: edge, flame: edge, bare: face };
+  }
   const { lanes, cells, deep, blue } = TUNING;
   const isHot = ease(6500, 11_000, kelvin);
   const lane = lanes.cool + (lanes.hot - lanes.cool) * isHot;
@@ -133,7 +163,7 @@ function coloursOf({ kind, kelvin = 3000, look }: bodies.Body) {
       base: tint(1, deep.surface + golden),
       hot: tint(cells, deep.surface * 0.8 + golden),
     },
-    ...{ halo: tint(0.95, deep.halo + golden), flame },
+    ...{ halo: tint(0.95, deep.halo + golden), flame, bare: plain },
   };
 }
 
@@ -155,6 +185,11 @@ class StarPart implements Part {
   private readonly toOther = new Vector3();
   private readonly side = new Vector3();
   private readonly farthest: number;
+  private readonly shape: Shape | null;
+  /** What the visor changes: a number of a shader, as it is from afar, and its share close by. */
+  private readonly bare: { now: Color; far: Color; near: Color } | null = null;
+  private readonly dimmed: { uniform: { value: number }; far: number; near: number }[] = [];
+  private readonly place = new Vector3();
 
   constructor(
     private readonly ctx: RenderContext,
@@ -172,6 +207,7 @@ class StarPart implements Part {
     const across = { value: 1 };
     const wide = { value: 1 };
     const shape = partners && other ? bodies.tideOf(star, other, partners.apart) : null;
+    this.shape = shape;
     this.farthest = shape?.farthest ?? 1;
     this.own = {
       uToGround: { value: new Matrix3() },
@@ -237,6 +273,7 @@ class StarPart implements Part {
         uSpots: value(style.flames > 0 ? (body.activity ?? 0) : 0),
         uBands: value(style.bands),
         uWhite: value(style.white),
+        uBare: value(colours.bare),
       },
       true,
     );
@@ -249,12 +286,41 @@ class StarPart implements Part {
         ...{ uReach: value(style.reach), uHalo: value(colours.halo), uFlame: value(colours.flame) },
         ...{ uCorona: value(style.corona), uWind: value(style.wind) },
         uFlames: value(style.flames * (0.3 + 0.7 * (body.activity ?? 0))),
-        uGlare: value(glare.most * ease(glare.fromK, glare.toK, body.kelvin ?? 0)),
+        uGlare: value(style.glare * glare.most * ease(glare.fromK, glare.toK, body.kelvin ?? 0)),
       },
       false,
     );
     this.glow.renderOrder = TUNING.order.glow;
+    if (body.kind === 'whiteDwarf') {
+      const f = fierceness(body.kelvin ?? 0);
+      const { light, white, glow, contrast, tint } = TUNING.visor;
+      const wear = (mesh: Mesh, name: string, share: number) => {
+        const uniform = (mesh.material as ShaderMaterial).uniforms[name] as { value: number };
+        this.dimmed.push({ uniform, far: uniform.value, near: 1 + (share - 1) * f });
+      };
+      const { bare: far, halo } = colours;
+      this.bare = { now: far.clone(), far, near: far.clone().lerp(halo, tint * f) };
+      const { uniforms } = this.surface.material as ShaderMaterial;
+      // Its bright cells have the same colour.
+      uniforms.uBare!.value = uniforms.uHot!.value = this.bare.now;
+      wear(this.surface, 'uLight', light);
+      wear(this.surface, 'uWhite', white);
+      wear(this.surface, 'uContrast', contrast);
+      wear(this.glow, 'uCorona', glow);
+      wear(this.glow, 'uGlare', glow);
+    }
     this.tilt.setFromUnitVectors(new Vector3(0, 0, 1), star.axis);
+  }
+
+  surfaceTo(place: Vector3): number {
+    const { shape, star, other, toOther, side } = this;
+    if (!shape || !other) return star.radius;
+    const at = this.place.copy(place).sub(star.position).divideScalar(star.radius);
+    if (at.length() >= shape.farthest) return star.radius * shape.farthest;
+    toOther.copy(other.position).sub(star.position).normalize();
+    const up = this.own.uTideAxis.value;
+    side.crossVectors(up, toOther).normalize();
+    return star.radius * surfaceTo(shape, at.dot(toOther), at.dot(side), at.dot(up));
   }
 
   strike(way: Vector3): void {
@@ -267,6 +333,11 @@ class StarPart implements Part {
     own.across.value = view.across(farthest);
     own.wide.value = view.across(style.reach + farthest - 1);
     own.uNear.value = ease(TUNING.near[0], TUNING.near[1], view.away);
+    const { from, to } = TUNING.visor;
+    const close = 1 - ease(to, from, view.away);
+    for (const { uniform, far, near } of this.dimmed)
+      uniform.value = far * (1 + (near - 1) * close);
+    this.bare?.now.lerpColors(this.bare.far, this.bare.near, close);
     own.uToScreen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     own.uClock.value = time % TUNING.clock;
     // One of a close pair always shows the other the same side.

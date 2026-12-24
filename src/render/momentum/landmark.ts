@@ -15,6 +15,7 @@ import {
 import { type BodySpec, DT, type StarVisual } from '@/contracts';
 import { momentum } from '@/sim';
 import { createStarView } from '../bodies/star';
+import { pushOut } from '../core/push-out';
 import type { BodyView, LightInfo, RenderContext } from '../core/types';
 import glareFrag from './glsl/glare.frag.glsl?raw';
 import glareVert from './glsl/glare.vert.glsl?raw';
@@ -180,6 +181,11 @@ export class LandmarkStar implements CourseBody {
       this.hoops = hoopMesh(hoopsOf(pull), planeOf(leg, at));
       this.object.add(this.hoops);
     }
+  }
+
+  /** Moves a place that is inside it out to so many cu over its skin. */
+  keepOut(place: Vector3, clear: number): void {
+    pushOut(place, this.object.position, this.at.radius + clear);
   }
 
   private wearVisor(): void {

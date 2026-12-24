@@ -214,8 +214,8 @@ export interface HudActions {
 }
 
 export interface Readout {
-  /** The stream's share of light speed. */
-  speed: number;
+  /** Of light speed. */
+  lightShare: number;
   /** The ship's own speed inside the stream, cu/s. */
   ownSpeed: number;
   seconds: number;
@@ -392,9 +392,13 @@ export class Hud {
 
   /** The line of a sling goes where the nose leans, and now that is away from the target. */
   private isAstray = false;
+  /** What the ship is about to hit. */
+  private danger = 'Rock';
 
   /** While it is up it takes the place of a teaching line. */
-  prompt(move: Move | null, isGate = false, isAstray = false): void {
+  prompt(move: Move | null, isGate = false, isAstray = false, danger: string | null = null): void {
+    // The words stay for a moment after the danger has gone by, and so does its name.
+    if (danger) this.danger = danger[0] + danger.slice(1).toLowerCase();
     this.prompted = move;
     this.isAstray = isAstray;
     this.target = isGate ? 'the gate' : 'this ring';
@@ -417,7 +421,7 @@ export class Hud {
     const cap = { key: this.nameOf('dodge') };
     if (this.prompted === 'dodge')
       return [
-        isPad ? 'Rock ahead. Stick aside and ' : 'Rock ahead. Hold a side and ',
+        `${this.danger} ahead. ${isPad ? 'Stick aside' : 'Hold a side'} and `,
         cap,
         ' to dodge',
       ];
@@ -598,7 +602,7 @@ export class Hud {
       hits: r.hits,
       charge: r.charge,
       crossing: r.crossing,
-      lightShare: r.speed,
+      lightShare: r.lightShare,
     });
     if (this.keysUp && this.isTouched && r.seconds > TUNING.keysStay) {
       this.keysUp = false;
@@ -681,6 +685,11 @@ export class Hud {
       this.line = text;
       this.lineUntil = now + seconds;
     }
+  }
+
+  /** Ends a line that teaches, when it is up and no longer true. */
+  takeBack(text: string): void {
+    if (this.line === text) this.lineUntil = 0;
   }
 
   /** How far behind or ahead of a ghost the ship was at a ring. */

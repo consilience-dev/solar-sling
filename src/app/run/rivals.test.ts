@@ -18,6 +18,7 @@ it('gives the crew the times that a player with their hands would get, in every 
       expect(racers.map(({ name }) => name)).toEqual(['You', 'Legend', 'Ace', 'Pilot', 'Cadet']);
       const [you, legend] = racers;
       expect(you!.isYou).toBe(true);
+      expect(you!.gate).toBeCloseTo(starRun.shipClock(run) - run.crossed, 9);
       expect(legend!.gate).toBeCloseTo(you!.gate, 9);
       expect(legend!.arrival).toBeCloseTo(you!.arrival, 9);
       while (starRun.sectionOf(run) === section) session.advance(1 / 60, momentum.idle);

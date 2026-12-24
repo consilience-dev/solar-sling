@@ -38,7 +38,7 @@ const TUNING = {
   /** Half width as a share of the half length. */
   wide: 0.13,
   /** Points along a thread. */
-  steps: 14,
+  steps: 8,
   /** How fast a wisp waves, rad/s, and where it fades at the camera, cu. */
   shader: { drift: 0.25, close: [15, 70] as const },
 };

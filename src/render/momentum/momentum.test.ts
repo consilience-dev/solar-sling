@@ -23,7 +23,7 @@ import { ApproachRim } from './approach';
 import { bankLight, StreamBanks } from './banks';
 import { CAMERA_VALUES, FlightCamera, followSeconds } from './camera';
 import { BellyField, StallDish } from './field';
-import { FlowingGas, placeIn } from './flowing';
+import { FlowingGas, neighboursOf, placeIn } from './flowing';
 import { FlightFx } from './fx';
 import { Haze, hazeIsOn } from './haze';
 import {
@@ -658,6 +658,47 @@ describe('markers', () => {
   });
 });
 
+describe('the warning of a thing ahead', () => {
+  const wide = { ...{ x: 0, y: 0, z: 2000, radius: 800 }, ...{ vx: 0, vy: 0, vz: 0 } };
+  const pose = createFlightPose();
+  pose.velocity.set(0, 0, -500);
+
+  it('counts the seconds to the skin, which for a star is long before its middle', () => {
+    const { seconds, touch } = closestPass(wide, pose);
+    expect(seconds).toBeCloseTo(4, 6);
+    expect(touch).toBeCloseTo(2.4, 6);
+    expect(closestPass({ ...wide, x: 480 }, pose).touch).toBeCloseTo(4 - 640 / 500, 6);
+    expect(closestPass(wide, pose, 5).touch).toBeCloseTo(2.39, 6);
+  });
+
+  it('puts one ring round the whole of a star that is made of several balls', () => {
+    const rings = (...rocks: momentum.FlightRock[]) => {
+      const seen: number[][] = [];
+      const quiet = new Proxy({}, { get: () => () => {} });
+      const hoop = (...at: number[]) => seen.push(at.slice(0, 4));
+      const marks = new Proxy({ hoop }, { get: (o, k) => (k === 'hoop' ? o.hoop : () => {}) });
+      const course = { ...leg, rocks, wisps: [], orbs: [] };
+      const s = momentum.createFlight(course, 0.8);
+      Object.assign(s, { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 500 });
+      const hud = new FlightHud(marks as unknown as Marks, quiet as Marks, quiet as Labels);
+      hud.draw(course, s, poseOf(s), camera(), 0, 0, new AheadRims());
+      return { name: hud.threatName, round: seen.filter(([, , , size]) => size === 1.25 * 400) };
+    };
+    // The drift goes by the main ball, and into the tip.
+    const whole = { ...wide, x: 900, z: 800, radius: 400 };
+    const tip = { ...whole, x: 300, radius: 320, of: 0 };
+    expect(rings(whole)).toEqual({ name: null, round: [] });
+    expect(rings(whole, tip)).toEqual({ name: 'ROCK', round: [[900, 0, -800, 500]] });
+    const near = { ...whole, x: 300 };
+    expect(rings(near, tip).round).toEqual([[300, 0, -800, 500]]);
+  });
+
+  it('is none for a thing that the ship goes by, however close, or has behind it', () => {
+    expect(closestPass({ ...wide, x: 806 }, pose, 5).touch).toBe(Infinity);
+    expect(closestPass({ ...wide, z: -2000 }, pose).touch).toBe(Infinity);
+  });
+});
+
 describe('swinging rocks', () => {
   const swing = { ...{ ax: 40, ay: 0, az: 0, bx: 0, by: 25, bz: 10 }, seconds: 3 };
   const rock = { ...{ x: 5, y: -8, z: 400, radius: 12 }, ...{ vx: 6, vy: 0, vz: -4 }, swing };
@@ -862,6 +903,35 @@ describe('flowing gas', () => {
     expect(followed / before.length).toBeGreaterThan(0.9);
   });
 
+  it('follows the one flow that the ship feels where three streams cross', () => {
+    const stream = (x: number, y: number) => ({
+      ...gas,
+      tube: { line: [at(-x, -y, 0), at(x, y, 600)], radius: 200 },
+      flow: [300, 300],
+    });
+    const far = {
+      ...stream(0, 0),
+      tube: { line: [at(9000, 0, 0), at(9000, 0, 600)], radius: 200 },
+    };
+    const mist = [stream(300, 0), stream(-300, 0), stream(0, 300), far];
+    expect(neighboursOf(mist[0]!, mist)).toEqual([mist[1], mist[2]]);
+    const drawn = new FlowingGas(ctx, { ...leg, mist });
+    drawn.update(new Vector3(9e4, 0, 0), 0);
+    const place = drawn.object.geometry.getAttribute('iPlace');
+    const way = drawn.object.geometry.getAttribute('iWay');
+    let crossed = 0;
+    for (let i = 0; i < drawn.object.geometry.instanceCount; i++) {
+      const [x, y, z] = [place.getX(i), place.getY(i), -place.getZ(i)];
+      if (mist.filter((m) => momentum.thicknessAt(m, { x, y, z }) > 0).length < 2) continue;
+      crossed++;
+      const flow = new Vector3(...momentum.gasAt(mist, { x, y, z })!.flow).normalize();
+      expect(flow.x * way.getX(i) + flow.y * way.getY(i) - flow.z * way.getZ(i)).toBeGreaterThan(
+        0.999,
+      );
+    }
+    expect(crossed).toBeGreaterThan(200);
+  });
+
   it('leaves still mist to the threads, and a star is not drawn as a rock', () => {
     expect([river, pool, still].map(isFlowing)).toEqual([true, true, false]);
     expect(legFor(leg).hazards.map((h) => h.radius)).toEqual([0, 25]);
@@ -1015,6 +1085,8 @@ describe('the scoop', () => {
     expect(scoop.object.visible).toBe(false);
     run(0.3, 0.5);
     expect(scoop.open).toBe(1);
+    // Both intakes are one draw call: a view over a star has none to spare.
+    expect(scoop.object.children).toHaveLength(1);
     run(0, 0.2);
     expect(scoop.object.visible).toBe(true);
     run(0, 0.6);
@@ -1555,7 +1627,7 @@ describe('the sling', () => {
       const hud = new FlightHud(marks, quiet as Marks, quiet as Labels);
       for (let i = 60; i >= 0; i--) {
         s.vz = 150 - (grows * i) / 60;
-        hud.handle([], s, 1 / 60);
+        hud.handle([], s, 1 / 60, course);
       }
       const now = interpolateFlight(s, s, 1, createFlightPose());
       hud.draw(course, s, now, camera(), 0, 0, new AheadRims());

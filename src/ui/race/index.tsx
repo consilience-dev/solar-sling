@@ -33,6 +33,8 @@ const TUNING = {
   ringPips: 8,
   /** Milliseconds a notice stays up, and how many are up at once. */
   noticeMs: 2000,
+  /** A result that has just come up takes no press of Space or Enter for so long: Space is the engine. */
+  freshMs: 1000,
   /** What going back has cost stays beside the clock for so long, s. */
   addedFor: 2,
   notices: 2,
@@ -298,9 +300,16 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
 
   // A key held since the flight must not press what the result has just chosen.
   const pressed = new Set<string>();
+  let openedAt = 0;
+  const isFresh = (): boolean => performance.now() - openedAt < TUNING.freshMs;
   const onKey = (e: KeyboardEvent) => {
     if (!shows.result.value) return;
     const isPress = e.key === ' ' || e.key === 'Enter';
+    if (isPress && isFresh()) {
+      // It was meant for the ship. Its release must not press the button either.
+      e.preventDefault();
+      return;
+    }
     if (e.type === 'keyup') {
       if (isPress && !pressed.delete(e.key)) e.preventDefault();
       return;
@@ -388,6 +397,7 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
     result(result, keys = { again: '', next: '' }) {
       clear();
       pressed.clear();
+      if (result && !shows.result.value) openedAt = performance.now();
       shows.resultKeys.value = keys;
       shows.result.value = result;
     },

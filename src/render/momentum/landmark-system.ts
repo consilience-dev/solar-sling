@@ -87,6 +87,11 @@ export class LandmarkSystem {
     this.view.update({ camera, time, dt });
   }
 
+  /** Moves a place that is inside one of its stars at that time out to so many cu over the skin that is drawn. */
+  keepOut(place: Vector3, time: number, clear: number): void {
+    this.view.keepOut(place, time, clear);
+  }
+
   prepare(layers: readonly CruiseLayer[], camera: PerspectiveCamera): void {
     this.view.prepare(layers, camera);
   }

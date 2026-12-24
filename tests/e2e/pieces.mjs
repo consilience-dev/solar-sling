@@ -6,11 +6,14 @@ const TIMEOUT = 90_000;
 /** The files of the maps, as the build names them after their source. */
 const MAPS = [
   ...['corner', 'course', 'flank', 'glide', 'lighthouse'],
-  ...['open-space', 'rings', 'row', 'straight'],
+  ...['open-space', 'pair', 'rings', 'row', 'straight'],
 ];
 /** The numbered courses in order, up to the first that needs a file that is refused once below. */
 const COURSES = ['rings', 'straight', 'rings', 'rings', 'course', 'rings', 'rings', 'corner'];
 const CORNER = COURSES.length;
+/** `Next track` leads from the first system to the second, and from there to the numbered courses. */
+const PAIR = -5;
+const WAY = [[PAIR, 'pair'], ...COURSES.slice(0, -1).map((file, i) => [i + 1, file])];
 
 const nameOf = (path) => /^([a-z-]+?)-[\w-]{8}\.js$/.exec(path.split('/').at(-1))?.[1];
 
@@ -47,9 +50,8 @@ export async function fetchesWhenPicked(browser, url) {
   await page.waitForFunction(() => window.__proto !== undefined);
   assert.deepEqual(since(), ['lighthouse'], 'the page opens with one map');
   const here = new Set();
-  for (let course = 1; course < CORNER; course++) {
+  for (const [course, file] of WAY) {
     await next(course);
-    const file = COURSES[course - 1];
     assert.deepEqual(
       since(),
       here.has(file) ? [] : [file],
