@@ -9,12 +9,12 @@ describe("the prototype's events as the game's sounds", () => {
     ]);
   });
 
-  it('makes a light knock quieter than a hard blow, and never silent', () => {
+  it('makes a light knock quieter than a hard blow, and never faint', () => {
     const [light, soft, hard] = [5, 125, 600].map((speed) => {
       const [e] = toGameEvents([{ type: 'hit', index: 4, speed }], 3, 0);
       return e?.type === 'damage' ? e.amount : Number.NaN;
     });
-    expect(light).toBeGreaterThan(0.2);
+    expect(light).toBeGreaterThanOrEqual(0.6);
     expect(soft).toBeGreaterThan(light!);
     expect(hard).toBe(1);
   });

@@ -13,8 +13,8 @@ const TUNING = {
   openW: 0.3,
   /** The hum is full at this speed of the ship, cu/s, and rises quickly at first: 160 cu/s gives two thirds. */
   hum: { full: 400, power: 0.45 },
-  /** A hit this fast, cu/s, sounds in full, and the lightest at this share of it. */
-  hit: { full: 250, least: 0.35 },
+  /** A hit this fast, cu/s, sounds in full, and the lightest at this share of it: every hit costs the same. */
+  hit: { full: 250, least: 0.6 },
   /** A rock larger than this, cu, answers with a deep blow. */
   bigRock: 60,
   /** The field under the belly sounds like the tether of the slingshot at this many turns when fully pressed, rad/s. */
@@ -33,8 +33,10 @@ export function hitCause(leg: momentum.FlightLeg, { index }: momentum.FlightEven
 }
 
 /** How much of its sound a hit makes, 0 to 1. */
-const loudness = (speed: number = TUNING.hit.full): number =>
-  Math.min(1, Math.max(TUNING.hit.least, speed / TUNING.hit.full));
+function loudness(speed: number = TUNING.hit.full): number {
+  const { full, least } = TUNING.hit;
+  return least + (1 - least) * Math.min(1, speed / full);
+}
 
 /**
  * The prototype's events in the words of the game's sound, so that the page plays the sounds the game already
