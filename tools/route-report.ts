@@ -1,12 +1,14 @@
 /**
  * Flies searching pilots through an open map and reports how many good ways there are and how obvious the best one is.
  *
- *   npm run route-report -- lighthouse [--out out/routes] [--boosts] [--no-mark] [--quick] [--seeds 3] [--seed 1] [--hands 4]
+ *   npm run route-report -- lighthouse [--out out/routes] [--boosts] [--no-mark | --ring 600,700]
+ *     [--quick] [--seeds 3] [--seed 1] [--hands 4]
  *
  * Writes <track>-v<version>.md and .svg. It takes some minutes on four cores. The same map gives the same report,
  * whatever the number of hands. The ship arrives without boosts, unless `--boosts` gives it three.
  * Where the map lets a pilot choose the place to arrive, the search chooses it too; with `--no-mark` every flight begins
- * where the ship's computer would. `--quick` looks less
+ * where the map does, and with `--ring` nobody arrives nearer to the line through the star or farther from it than so
+ * many cu. `--quick` looks less
  * closely, for somebody who tunes a map. Another `--seed` searches anew, and `--seeds 3` does so three times and also
  * writes a ruling: which checks pass in most of the searches.
  */
@@ -17,7 +19,7 @@ import { parseArgs } from 'node:util';
 import { drawMap, writeReport, writeRuling } from '../src/bots/routes/draw';
 import { makeReport, type Report } from '../src/bots/routes/report';
 import { FULL, QUICK } from '../src/bots/routes/search';
-import { placeOf, SHIP, WITHOUT_BOOSTS } from '../src/bots/routes/track';
+import { placeOf, SHIP, WITHOUT_BOOSTS, withRing } from '../src/bots/routes/track';
 import { momentum } from '../src/sim';
 import { hireCrew } from './route-crew';
 import { TRACKS, trackOf } from './route-tracks';
@@ -28,6 +30,7 @@ const { values, positionals } = parseArgs({
     out: { type: 'string', default: 'out/routes' },
     boosts: { type: 'boolean', default: false },
     'no-mark': { type: 'boolean', default: false },
+    ring: { type: 'string' },
     quick: { type: 'boolean', default: false },
     seeds: { type: 'string', default: '1' },
     seed: { type: 'string', default: String(FULL.seed) },
@@ -43,17 +46,26 @@ if (!id || !TRACKS[id]) {
 /** So far apart are the seeds of several searches, more than one search uses up. */
 const APART = 1000;
 const hasBoosts = values.boosts;
-const { arrival, ...track } = trackOf(id);
-const hasMark = arrival !== undefined && !values['no-mark'];
-const place = placeOf(hasMark ? { ...track, arrival } : track, hasBoosts ? SHIP : WITHOUT_BOOSTS);
-const { crew, dismiss } = hireCrew({ track: id, hasBoosts }, Number(values.hands));
+const { arrival: disc, ...track } = trackOf(id);
+const [inner, outer] = (values.ring ?? '').split(',').map(Number);
+if (values.ring && !(disc && inner! >= 0 && outer! > inner!)) {
+  console.error('--ring needs a map with a disc to arrive on, and two numbers, such as 600,700');
+  process.exit(1);
+}
+const mayChoose = disc && !values['no-mark'];
+const arrival = mayChoose ? (values.ring ? withRing(disc, inner!, outer!) : disc) : null;
+const place = placeOf(
+  { ...track, arrival: arrival ?? undefined },
+  hasBoosts ? SHIP : WITHOUT_BOOSTS,
+);
+const { crew, dismiss } = hireCrew({ track: id, hasBoosts, arrival }, Number(values.hands));
 const began = Date.now();
 const passed = (): string => `${((Date.now() - began) / 1000).toFixed(0)} s`;
 const seeds = Array.from(
   { length: Number(values.seeds) },
   (_, i) => Number(values.seed) + i * APART,
 );
-const name = `${id}-v${place.track.version}${hasBoosts ? '-boosts' : ''}${arrival && !hasMark ? '-no-mark' : ''}${values.quick ? '-quick' : ''}`;
+const name = `${id}-v${place.track.version}${hasBoosts ? '-boosts' : ''}${disc && !arrival ? '-no-mark' : ''}${arrival && values.ring ? '-ring' : ''}${values.quick ? '-quick' : ''}`;
 mkdirSync(values.out, { recursive: true });
 
 const reports: Report[] = [];

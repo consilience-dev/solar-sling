@@ -5,6 +5,9 @@ import { placeOf, SHIP, WITHOUT_BOOSTS } from '../src/bots/routes/track';
 import type { Task } from './route-crew';
 import { trackOf } from './route-tracks';
 
-const { track, hasBoosts } = workerData as Task;
-const place = placeOf(trackOf(track), hasBoosts ? SHIP : WITHOUT_BOOSTS);
+const { track, hasBoosts, arrival } = workerData as Task;
+const place = placeOf(
+  { ...trackOf(track), arrival: arrival ?? undefined },
+  hasBoosts ? SHIP : WITHOUT_BOOSTS,
+);
 parentPort!.on('message', (job: Job) => parentPort!.postMessage(work(place, job)));

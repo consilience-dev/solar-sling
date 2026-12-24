@@ -31,6 +31,8 @@ const TUNING = {
   slowing: 0.2,
   quiet: 3,
   aside: { degrees: 30, seconds: 1 },
+  /** Z17: the dive of the best line lasts so long, s. */
+  dive: 3,
   arrivals: 0.9,
   /** Less of the time than this is a hand that holds its speed, and no braking. */
   noBrakes: 0.02,
@@ -227,7 +229,7 @@ async function stillWins(found: Found, crew: Crew, effort: Effort): Promise<Chec
   });
 }
 
-/** Z4 and Z16: always something to do, and after a good pass the ship points where it flies. */
+/** Z4, Z16 and Z17: always something to do, a long dive, and after a good pass the ship points where it flies. */
 function alwaysBusy(place: Place, found: Found): Check[] {
   const { quiet, aside } = TUNING;
   const [line, newcomer] = [linePilotOf(place), linePilotOf(place, TUNING.newcomer)];
@@ -242,6 +244,12 @@ function alwaysBusy(place: Place, found: Found): Check[] {
     pilot ? [{ name, ...watch(place, pilot(), aside.degrees) }] : [],
   );
   const all = [...roads, ...best];
+  const dives = CLOCKS.flatMap((clock) => {
+    const [t] = found.perfect[clock];
+    if (!t) return [];
+    const { dive } = watch(place, routePilot(place, t.plan), aside.degrees, t.plan.mark);
+    return [{ dive, says: `${secs(dive)} on the ${clockName[clock]}'s, ${describe(t)}` }];
+  });
   const stretches = all.map(({ name, quiet: { from, to, heights, isBefore } }) => {
     const where = isBefore ? 'on the way in' : 'once past the star';
     const [a, b] = heights.map((h) => h.toFixed(0));
@@ -264,6 +272,12 @@ function alwaysBusy(place: Place, found: Found): Check[] {
             `${w.name}: ${secs(w.aside.seconds)}, and ${w.aside.most.toFixed(0)} degrees at most`,
         )
         .join('. '),
+    ),
+    check(
+      'Z17',
+      `Does the dive last ${TUNING.dive} s or more on the best line of each clock, from the arrival to where the ship leaves the bright line?`,
+      dives.length > 0 && dives.every((d) => d.dive >= TUNING.dive),
+      dives.map((d) => d.says).join('. '),
     ),
   ];
 }

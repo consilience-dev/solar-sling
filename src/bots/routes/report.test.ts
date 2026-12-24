@@ -33,7 +33,9 @@ describe('the route report', () => {
     for (const row of report.perfect) expect(nameOfSide(row.tried.shape.side)).toBe('in front');
     const close = report.checks.find((c) => c.id === 'N2b')!;
     expect(close.verdict).toBe('fail');
-    expect(close.says).toMatch(/^1 found/);
+    // The quick way and the slow one through the same hole may count as two, and no way goes round another side.
+    expect(close.says).toMatch(/^[12] found: in front/);
+    expect(close.says).not.toMatch(/over,|under,|behind,/);
   });
 
   it('asks everything that the plan wants to know, and says what it could not measure', () => {
@@ -45,6 +47,7 @@ describe('the route report', () => {
       'N2d',
       'Z4',
       'Z16',
+      'Z17',
       'K3a',
       'K3b',
       'C4a',

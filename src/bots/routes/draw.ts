@@ -4,7 +4,7 @@ import type { Check, Report, Row } from './report';
 import { together } from './runs';
 import type { Clock } from './search';
 import { surpriseChecks } from './surprise';
-import type { Place } from './track';
+import type { Arrival, Place } from './track';
 import { clockChecks } from './two-clocks';
 
 /** A report as text, and its map as a picture. Both come out the same, letter for letter, for the same report. */
@@ -279,16 +279,16 @@ function drawView(
 const HEAD =
   "| | Way past the star | Flying | Charge | Crossing aboard | Finish clock | Ship's clock | Hits | Fuel left | Arrives |\n|---|---|---|---|---|---|---|---|---|---|";
 
-/** Where the pilot set the mark to arrive at, in shares of the disc's radius. */
-function markText({ tried }: Row): string {
+/** Where the pilot set the mark to arrive at, seen from the ship as it comes in: so far beside the star's middle. */
+function markText({ tried }: Row, arrival: Arrival | undefined): string {
   const { mark } = tried.plan;
-  if (!mark) return '';
-  const [right, up] = mark.map((share) => Math.round(share * 100)) as [number, number];
-  return `, arrives ${Math.abs(right)}% ${right < 0 ? 'left' : 'right'} and ${Math.abs(up)}% ${up < 0 ? 'down' : 'up'}`;
+  if (!mark || !arrival) return '';
+  const [right, up] = mark.map((share) => Math.round(share * arrival.radius)) as [number, number];
+  return `, arrives ${Math.abs(right)} cu ${right < 0 ? 'left' : 'right'} and ${Math.abs(up)} cu ${up < 0 ? 'down' : 'up'}`;
 }
 
-const rowText = (r: Row, name = r.name): string =>
-  `| ${r.letter} | ${name}${markText(r)} | ${r.seconds.toFixed(2)} s | ${r.charge.toFixed(2)} | ${r.aboard.toFixed(2)} s | ${r.both.finish.toFixed(2)} s | ${r.both.ship.toFixed(2)} s | ${r.hits.toFixed(1)} | ${r.fuel.toFixed(0)} | ${Math.round(100 * r.arrived)}% |`;
+const rowText = (r: Row, arrival: Arrival | undefined, name = r.name): string =>
+  `| ${r.letter} | ${name}${markText(r, arrival)} | ${r.seconds.toFixed(2)} s | ${r.charge.toFixed(2)} | ${r.aboard.toFixed(2)} s | ${r.both.finish.toFixed(2)} s | ${r.both.ship.toFixed(2)} s | ${r.hits.toFixed(1)} | ${r.fuel.toFixed(0)} | ${Math.round(100 * r.arrived)}% |`;
 
 const waysOf = (rows: Row[]): string =>
   ['in front', 'over', 'behind', 'under']
@@ -301,7 +301,7 @@ const checkText = (c: Check): string =>
 /** The report in Markdown. `picture` is the file of its map. */
 export function writeReport(report: Report, picture: string, rules: number): string {
   const { place, perfect, steady, obvious, checks, boosts } = report;
-  const { id, version } = place.track;
+  const { id, version, arrival } = place.track;
   const missed = checks.filter((c) => c.verdict === 'fail');
   const about = (names: string[]): Check[] =>
     checks.filter((c) => names.some((k) => c.id.startsWith(k)));
@@ -317,17 +317,17 @@ Flown with flight rules version ${rules}, the ship with the sling and no keel, $
 
 ## 1. The routes
 
-The perfect pilot, one flight each. The crossing is 4 light-years. "In front" is the inside of the bend from the start to the gate, and "behind" is round the far side of the star.${place.track.arrival ? ' Where a pilot chose to arrive is given in shares of the disc, seen from the ship as it comes in. The obvious way starts where the computer would.' : ''}
+The perfect pilot, one flight each. The crossing is 4 light-years. "In front" is the inside of the bend from the start to the gate, and "behind" is round the far side of the star.${arrival ? ` A pilot chooses where to arrive, ${arrival.inner ? `${arrival.inner} to ${arrival.radius} cu` : `up to ${arrival.radius} cu`} from the line through the star's middle, and the table says where as the incoming ship sees it. The obvious way starts where the map does.` : ''}
 
 ${HEAD}
-${perfect.map((r) => rowText(r)).join('\n')}
-${rowText(obvious.perfect, `the obvious way: ${obvious.perfect.name}`)}
+${perfect.map((r) => rowText(r, arrival)).join('\n')}
+${rowText(obvious.perfect, arrival, `the obvious way: ${obvious.perfect.name}`)}
 
 The steady pilot, a quarter of a second late and three degrees off, the mean of 25 flights from up to 40 cu beside the start.
 
 ${HEAD}
-${steady.map((r) => rowText(r)).join('\n')}
-${rowText(obvious.steady, 'the obvious way')}
+${steady.map((r) => rowText(r, arrival)).join('\n')}
+${rowText(obvious.steady, arrival, 'the obvious way')}
 
 ## 2. Is the best way obvious?
 
@@ -337,7 +337,7 @@ ${table(about(['N2']))}
 
 A pilot has nothing to do while the nose holds its course, with no sling and no brake, no light that counts, and nothing within 300 cu.
 
-${table(about(['Z4', 'Z16', 'K3']))}
+${table(about(['Z4', 'Z16', 'Z17', 'K3']))}
 
 ## 4. Do the two clocks ask for different flights?
 

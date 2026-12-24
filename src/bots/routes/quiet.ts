@@ -22,6 +22,8 @@ export interface Watched {
   quiet: Quiet;
   /** After it left the bright light for good: how long it burned at a stretch with the nose off the way, and how far off, degrees. */
   aside: { seconds: number; most: number };
+  /** The seconds from the arrival to where it leaves the bright line for good, or to its nearest point if it passes wider. */
+  dive: number;
 }
 
 /** The longest stretch of a flight in which the pilot has nothing to do. */
@@ -57,6 +59,7 @@ export function watch(
   let aside = { seconds: 0, most: 0 };
   let off = 0;
   let nearest = { at: 0, height: above() };
+  let lit = 0;
   for (let i = 1; s.outcome === null && s.seconds < LONGEST; i++) {
     momentum.stepFlight(s, pilot(s), dt);
     const against = s.push[0] * s.vx + s.push[1] * s.vy + s.push[2] * s.vz;
@@ -70,6 +73,7 @@ export function watch(
     const height = above();
     const isComing = height < nearest.height;
     if (isComing) nearest = { at: s.seconds, height };
+    if (height + place.star.radius <= (place.star.light?.at ?? 0)) lit = s.seconds;
     const lean = (acos(clamp(dot(s.nose, unit([s.vx, s.vy, s.vz])), -1, 1)) * 180) / PI;
     // A nose that wanders while the ship coasts does no harm: what counts is a burn to the side.
     if (lean <= degrees) off = 0;
@@ -91,7 +95,11 @@ export function watch(
     isBusy = false;
     isBurning = false;
   }
-  return { quiet: { ...best, isBefore: best.to <= nearest.at }, aside };
+  return {
+    quiet: { ...best, isBefore: best.to <= nearest.at },
+    aside,
+    dive: Math.max(lit, nearest.at),
+  };
 }
 
 function isNear({ track }: Place, s: momentum.Flight): boolean {

@@ -6,7 +6,7 @@ import { makeOneWay } from './one-way';
 import { PERFECT, type Plan, routePilot } from './pilot';
 import { watch } from './quiet';
 import { grid, isSameRoute, obviousPlans, STEADY, secondsOn, tryPlan } from './search';
-import { ENTRY_W, fromStar, placeOf, SHIP, type Track } from './track';
+import { ENTRY_W, fromStar, type Mark, onRing, placeOf, SHIP, type Track, withRing } from './track';
 
 /** One star and one gate, with nothing in the way. It is our own, so that no change to a real map changes a test here. */
 const open: Track = { ...makeOneWay(), surfaces: [] };
@@ -122,6 +122,20 @@ describe('a map on which a ship may choose where to arrive', () => {
     expect(at([0.5, 0.5])).toEqual([400, 100, 0]);
   });
 
+  it('may be a ring, which the search never leaves', () => {
+    const ring = withRing(disc.arrival!, 600, 700);
+    const at = (mark: Plan['mark']) => startAt(placeOf({ ...disc, arrival: ring }), mark);
+    // The computer's own place stays where it was, and 700 cu is now the edge.
+    expect(at([ring.own.right, ring.own.up]).x).toBeCloseTo(0);
+    expect(at([1, 0]).x - at([0, 0]).x).toBeCloseTo(700);
+    const far = ([right, up]: Mark) => 700 * Math.hypot(right, up);
+    expect(far(onRing(ring, [0.1, 0.1]))).toBeCloseTo(600);
+    expect(far(onRing(ring, [0, 0]))).toBeCloseTo(600);
+    expect(far(onRing(ring, [3, -2]))).toBeCloseTo(700);
+    for (const { mark } of grid(placeOf({ ...disc, arrival: ring })))
+      expect(far(mark!)).toBeGreaterThan(599.9);
+  });
+
   it("is searched from more than the computer's own place, and never from off the disc", () => {
     const marks = [...grid(placeOf(disc))].map((plan) => plan.mark!);
     expect(new Set(marks.map(String)).size).toBeGreaterThan(5);
@@ -132,6 +146,19 @@ describe('a map on which a ship may choose where to arrive', () => {
   it('flies a plan from its own mark', () => {
     const near = tryPlan(placeOf(disc), { ...KNOWN, mark: [0.5, 0.25] }).flights[0]!;
     expect(near.path[0]!.x).toBeGreaterThan(300);
+  });
+});
+
+describe('the dive', () => {
+  it('ends where the ship leaves the bright line, and lasts longer for who stays', () => {
+    // Closer than KNOWN, which goes round just outside the bright line.
+    const close: Plan = { ...KNOWN, first: [110, 0, -190], last: [147, 0, -163] };
+    const plain = watch(place, routePilot(place, close)).dive;
+    const soak = watch(place, routePilot(place, { ...close, charge: 4 })).dive;
+    const { seconds } = fly(place, routePilot(place, close));
+    expect(plain).toBeGreaterThan(2);
+    expect(plain).toBeLessThan(seconds);
+    expect(soak).toBeGreaterThan(plain + 1);
   });
 });
 

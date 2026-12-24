@@ -5,7 +5,7 @@ import { crossingSeconds } from './clocks';
 import { FEW_STARTS, type Flown, fly, LONGEST, type Shape, STARTS } from './fly';
 import { beside, cross, dot, length, mean, plus, swung, times, unit, type Vec } from './maths';
 import { FLAT_OUT, PERFECT, type Plan, routePilot, type Skill } from './pilot';
-import { type Mark, type Place, SHIP } from './track';
+import { type Mark, onRing, type Place, SHIP } from './track';
 
 /** The two clocks: `finish` counts the flying, `ship` the flying and the crossing after it. */
 export type Clock = 'finish' | 'ship';
@@ -172,6 +172,13 @@ export function isSameRoute(a: Shape, b: Shape): boolean {
   );
 }
 
+/**
+ * The same, or a mirror image: the way over a star and the way under it. The mirror is the plane through the start, the
+ * star and the gate.
+ */
+export const isSameOrMirror = (a: Shape, b: Shape): boolean =>
+  isSameRoute(a, b) || isSameRoute({ ...a, side: -a.side }, b);
+
 /** The best of each route, best first. */
 export function routesOf(all: readonly Tried[], clock: Clock): Tried[] {
   const ranked = all
@@ -214,10 +221,11 @@ function marksToward({ track: { arrival } }: Place, aside: Vec): (Mark | null)[]
   if (!arrival) return [null];
   const { course, up, own } = arrival;
   const out = times(aside, TUNING.markOut);
-  return [
+  const marks: Mark[] = [
     [own.right, own.up],
     [dot(out, cross(up, course)), dot(out, up)],
   ];
+  return marks.map((mark) => onRing(arrival, mark));
 }
 
 /** Every plan of the coarse grid. */
@@ -285,6 +293,7 @@ export function obviousPlans(place: Place): Plan[] {
 
 /** Makes a plan better on a clock by small changes, large ones first. */
 function climb(
+  place: Place,
   start: Tried,
   clock: Clock,
   tries: number,
@@ -304,7 +313,7 @@ function climb(
   const [far, near] = TUNING.stride as [number, number];
   for (let i = 0; i < tries; i++) {
     const f = i / tries;
-    const plan = changed(best.plan, kind, far * (1 - f) + near * f, rng.float);
+    const plan = changed(place, best.plan, kind, far * (1 - f) + near * f, rng.float);
     // A flight that takes longer than the best so far need not be flown to its end.
     const now = attempt(plan, Math.min(LONGEST, least + 1));
     const seconds = cost(now);
@@ -315,14 +324,13 @@ function climb(
   return best;
 }
 
-/** Moves a mark by so much of the disc's radius, and keeps it on the disc. */
-function movedMark([right, up]: Mark, by: () => number): Mark {
-  const [x, y] = [right + by(), up + by()];
-  const far = Math.max(1, Math.sqrt(x * x + y * y));
-  return [x / far, y / far];
-}
-
-function changed(plan: Plan, clock: Clock, stride: number, random: () => number): Plan {
+function changed(
+  { track: { arrival } }: Place,
+  plan: Plan,
+  clock: Clock,
+  stride: number,
+  random: () => number,
+): Plan {
   const T = TUNING;
   const some = () => 2 * random() - 1;
   const moved = (v: Vec): Vec => [
@@ -332,8 +340,10 @@ function changed(plan: Plan, clock: Clock, stride: number, random: () => number)
   ];
   const share = 1 + some() * T.share * (stride / 100);
   const next: Plan = { ...plan };
-  if (plan.mark && random() < T.marks) {
-    next.mark = movedMark(plan.mark, () => (some() * stride) / T.markStride);
+  if (arrival && plan.mark && random() < T.marks) {
+    const by = () => (some() * stride) / T.markStride;
+    const [right, up] = plan.mark;
+    next.mark = onRing(arrival, [right + by(), up + by()]);
     return next;
   }
   const what = random();
@@ -399,7 +409,16 @@ export function work(place: Place, job: Job): Tried[] {
     return tryPlan(place, plan, PERFECT, most);
   };
   return [
-    climb(attempt(job.plan), job.clock, job.tries, job.seed, attempt, job.isBound, job.within),
+    climb(
+      place,
+      attempt(job.plan),
+      job.clock,
+      job.tries,
+      job.seed,
+      attempt,
+      job.isBound,
+      job.within,
+    ),
   ];
 }
 

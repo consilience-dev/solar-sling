@@ -1,11 +1,14 @@
 import { cpus } from 'node:os';
 import { Worker } from 'node:worker_threads';
 import type { Crew, Tried } from '../src/bots/routes/search';
+import type { Arrival } from '../src/bots/routes/track';
 
 /** What every worker has to know once. */
 export interface Task {
   track: string;
   hasBoosts: boolean;
+  /** Where a pilot may arrive, or null if the ship always begins where the map does. */
+  arrival: Arrival | null;
 }
 
 /** Workers that share the flights of a report. What comes out does not depend on how many there are. */

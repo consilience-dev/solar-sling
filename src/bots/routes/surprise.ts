@@ -1,24 +1,26 @@
 import type { Check } from './report';
 import { bar, clockName, least, percent, type Run, type Runs, secs } from './runs';
-import { CLOCKS, type Clock, isSameRoute } from './search';
+import { CLOCKS, type Clock, isSameOrMirror, isSameRoute } from './search';
 
 /** The bars of FB4, N2. */
 const TUNING = {
   beatsObvious: 0.08,
   close: 0.03,
-  closeRoutes: 3,
+  contenders: 3,
   /** The steady pilot's best run on the perfect pilot's route is so much slower than their best. */
   otherWay: 0.03,
 };
 
 /** N2: whether the best way through is a surprise, judged on every run that was found, of one search or of several. */
-export const surpriseChecks = (runs: Runs): Check[] =>
-  CLOCKS.flatMap((clock) => {
+export const surpriseChecks = (runs: Runs): Check[] => [
+  ...CLOCKS.flatMap((clock) => {
     const on = `on the ${clockName[clock]}`;
     if (runs.perfect.length === 0 || runs.obvious.length === 0)
       return [answer('N2', `Is there a way through at all, ${on}?`, false, 'none was found')];
-    return [beatsObvious(runs, clock, on), closeRoutes(runs, clock, on), otherWay(runs, clock, on)];
-  });
+    return [beatsObvious(runs, clock, on), otherWay(runs, clock, on)];
+  }),
+  threeWays(runs),
+];
 
 const answer = (id: string, asks: string, isGood: boolean, says: string): Check => ({
   id,
@@ -47,17 +49,47 @@ function routes(runs: readonly Run[], clock: Clock): Run[] {
   return kept;
 }
 
-function closeRoutes({ perfect }: Runs, clock: Clock, on: string): Check {
-  const { close, closeRoutes: wanted } = TUNING;
-  const ways = routes(perfect, clock);
-  const best = ways[0]![clock];
-  const near = ways.filter((r) => r[clock] <= best * (1 + close));
-  const next = ways[wanted - 1];
+/** The best on one clock for one pilot, and every other route within the bar of it, best first. */
+interface Contest {
+  who: string;
+  clock: Clock;
+  ways: Run[];
+}
+
+const contests = (runs: Runs): Contest[] =>
+  (['perfect', 'steady'] as const).flatMap((who) =>
+    runs[who].length === 0
+      ? []
+      : CLOCKS.map((clock) => {
+          const most = least(runs[who], clock)[clock] * (1 + TUNING.close);
+          const ways = routes(runs[who], clock).filter((r) => r[clock] <= most);
+          return { who: `the ${who} pilot on the ${clockName[clock]}`, clock, ways };
+        }),
+  );
+
+/** Every way in contention once: the four bests first, and then the others by how close they come to theirs. */
+export function inContention(runs: Runs): Run[] {
+  const all = contests(runs).flatMap(({ clock, ways }) =>
+    ways.map((run) => ({ run, behind: run[clock] / ways[0]![clock] })),
+  );
+  const kept: Run[] = [];
+  for (const { run } of all.sort((a, b) => a.behind - b.behind))
+    if (!kept.some((k) => isSameOrMirror(k.shape, run.shape))) kept.push(run);
+  return kept;
+}
+
+function threeWays(runs: Runs): Check {
+  const { close, contenders } = TUNING;
+  const ways = inContention(runs);
+  const bests = contests(runs).map(({ who, clock, ways: [best, ...near] }) => {
+    const others = near.map((r) => `${r.name}, ${percent(r[clock] / best![clock] - 1)} behind`);
+    return `Best for ${who}: ${best!.name}, ${secs(best![clock])}. Within ${bar(close)} of it: ${others.join('; ') || 'nothing'}`;
+  });
   return answer(
     'N2b',
-    `Are there ${wanted} routes within ${bar(close)} of the best, ${on}?`,
-    near.length >= wanted,
-    `${near.length} found${next ? `, and the third best is ${percent(next[clock] / best - 1)} behind the best` : ''}: ${near.map((r) => r.name).join('; ')}`,
+    `Are there ${contenders} ways in contention: different routes, each the best or within ${bar(close)} of it for the perfect or the steady pilot on either clock? A way over the star and its mirror image under it count once.`,
+    ways.length >= contenders,
+    `${ways.length} found: ${ways.map((r) => r.name).join('; ')}. ${bests.join('. ')}`,
   );
 }
 
