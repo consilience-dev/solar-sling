@@ -2,6 +2,7 @@ export * as crossing from './crossing/index';
 export * as cruise from './cruise/index';
 export * as flight from './flight/index';
 export * as ghosts from './ghosts/index';
+export * as light from './light/index';
 export * as map from './map/index';
 export * as freeFlight from './modes/free-flight/index';
 export * as ringRace from './modes/ring-race/index';

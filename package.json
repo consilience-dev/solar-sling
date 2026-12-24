@@ -21,6 +21,8 @@
     "proto:build": "vite build --config vite.proto.config.ts && node tools/check-dist.mjs dist-proto",
     "worlds": "vite --config vite.worlds.config.ts",
     "worlds:build": "vite build --config vite.worlds.config.ts && node tools/check-dist.mjs dist-worlds",
+    "light": "vite --config vite.light.config.ts",
+    "light:build": "vite build --config vite.light.config.ts && node tools/check-dist.mjs dist-light",
     "balance": "tsx tools/balance.ts",
     "certify": "tsx tools/certify.ts",
     "doctor": "bash tools/doctor.sh",
