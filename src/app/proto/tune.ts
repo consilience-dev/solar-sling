@@ -18,16 +18,7 @@ import {
   padPreset,
 } from '../controls/bindings';
 import type { Device, Engine } from '../controls/input';
-import {
-  AGAIN_BUTTON,
-  COMMANDS,
-  canBeAgain,
-  commandsFor,
-  hasKeel,
-  hasSling,
-  isShip,
-  type Ship,
-} from './commands';
+import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
 
 /**
  * RocketSim's CAR_TORQUE_SCALE, which turns its CAR_AIR_CONTROL_TORQUE and CAR_AIR_CONTROL_DAMPING into
@@ -80,11 +71,6 @@ export type Picture = 'high' | 'medium';
 export interface Settings extends CameraValues {
   thrust: number;
   turn: number;
-  ship: Ship;
-  keelBite: number;
-  keelGrip: number;
-  /** How far a full stick holds the nose ahead of the travel with the keel out, degrees. */
-  leadMost: number;
   /** How far off the sling throws its anchor, cu, and the most that its line pulls, cu/s². */
   slingReach: number;
   slingPull: number;
@@ -143,9 +129,8 @@ export interface Settings extends CameraValues {
 }
 
 const MODEL_KEYS = [
-  'keelGrip',
-  'leadMost',
   'slingReach',
+  'slingPull',
   'reverse',
   'dodgeKickGrowth',
   'boostKick',
@@ -170,8 +155,6 @@ export type SliderKey =
   | (typeof MODEL_KEYS)[number]
   | 'thrust'
   | 'turn'
-  | 'keelBite'
-  | 'slingPull'
   | 'rocks'
   | 'deadzone'
   | 'sensitivity';
@@ -200,30 +183,6 @@ export const SLIDERS: readonly Slider[] = [
     min: 60,
     max: 360,
     step: 10,
-  },
-  {
-    key: 'keelBite',
-    label: 'Keel bite',
-    hint: 'how hard the ship can turn its path, cu/s². 0 is the ship without a keel',
-    min: 0,
-    max: 480,
-    step: 20,
-  },
-  {
-    key: 'keelGrip',
-    label: 'Keel grip',
-    hint: 'how soon the ship follows a small turn',
-    min: 1,
-    max: 8,
-    step: 0.5,
-  },
-  {
-    key: 'leadMost',
-    label: 'Keel lead',
-    hint: 'how far a full stick holds the nose ahead of the travel, degrees',
-    min: 10,
-    max: 40,
-    step: 5,
   },
   {
     key: 'slingReach',
@@ -389,7 +348,6 @@ export const SLIDERS: readonly Slider[] = [
     max: 0.1,
     step: 0.01,
   },
-  cameraSlider('swingSeconds', 'Swing follow', 'seconds, the same while you swing on the sling'),
   cameraSlider('swivelSpeed', 'Swivel speed', 'how fast the right stick looks around'),
   cameraSlider('fov', 'Field of view', 'degrees from side to side'),
   cameraSlider('distance', 'Distance', 'behind the ship'),
@@ -408,10 +366,6 @@ const { FLIGHT_TUNING: MODEL } = momentum;
 export const DEFAULTS: Readonly<Settings> = {
   thrust: 120,
   turn: 1,
-  ship: 'both',
-  keelBite: MODEL.keelBite,
-  keelGrip: MODEL.keelGrip,
-  leadMost: MODEL.leadMost,
   slingReach: MODEL.slingReach,
   slingPull: MODEL.slingPull,
   reverse: MODEL.reverse,
@@ -483,9 +437,6 @@ export function cleanSettings(saved: unknown): Settings {
   if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
   if (typeof from.worldIsDown === 'boolean') out.worldIsDown = from.worldIsDown;
   if (typeof from.wheels === 'boolean') out.wheels = from.wheels;
-  if (isShip(from.ship)) out.ship = from.ship;
-  // Before the sling there was only the choice of a keel or none.
-  else if (from.keel === false) out.ship = 'free';
   if (typeof from.approach === 'boolean') out.approach = from.approach;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
   for (const turning of ['auto', 'tidy', 'steady', 'classic'] as const)
@@ -543,8 +494,8 @@ export function applySettings(
   const before = { ...tuning };
   tuning.thrust = settings.thrust;
   tuning.turnScale = settings.turn;
-  tuning.keelBite = hasKeel(settings.ship) ? settings.keelBite : 0;
-  tuning.slingPull = hasSling(settings.ship) ? settings.slingPull : 0;
+  // The model can have a keel. The ship has none.
+  tuning.keelBite = 0;
   const { torque, damping, rollHeld } = TUNING.turning[turningFor(settings, device)];
   tuning.pitchTorque = torque[0]!;
   tuning.yawTorque = torque[1]!;

@@ -20,15 +20,15 @@ import {
 } from './adapter';
 
 describe('courses', () => {
-  it('come as three maps with mist, the first two with the same rings, the belts, and then new ring maps, and only the first has mist for a free ship', () => {
+  it('come as a map full of mist, the same without, a full one, the belts, and then new ring maps', () => {
     const courses = [1, 2, 3, 4, 5, 6].map((n) => courseFor(n, 1));
     expect(courses.map((leg) => leg.gates.filter((g) => !g.isBonus).length)).toEqual([
       6, 6, 6, 3, 6, 6,
     ]);
-    const mist = (hasKeel: boolean) =>
-      [1, 2, 3, 4, 5, 6].filter((n) => courseFor(n, 1, hasKeel).mist?.length);
-    expect(mist(true)).toEqual([1, 2, 3]);
-    expect(mist(false)).toEqual([1]);
+    expect(courses.map((leg) => leg.mist?.[0]?.drag)).toEqual([
+      0.8,
+      ...Array.from({ length: 5 }, () => undefined),
+    ]);
     expect(courses[0]!.gates.slice(0, 6)).toEqual(courses[1]!.gates);
     expect(courses[4]!.gates[0]).not.toEqual(courses[5]!.gates[0]);
   });
@@ -159,19 +159,6 @@ describe('a recorded flight', () => {
     expect(sharpest(HAIRPIN_AT)).toBeLessThan(0);
   });
 
-  it('has a tighter par for a ship with a keel, and thinner mist on the first three, with the same rings', () => {
-    for (const number of [1, 2, 3, CORNER_AT, GLIDE_AT, FLANK_AT]) {
-      const [free, keel] = [courseFor(number, 1), courseFor(number, 1, true)];
-      expect(keel.par, `${number}`).toBeLessThan(free.par!);
-      expect(keel.gates.map(({ x }) => x)).toEqual(free.gates.map(({ x }) => x));
-    }
-    const drags = (hasKeel: boolean) =>
-      [1, 2, 3].map((number) => courseFor(number, 1, hasKeel).mist?.[0]?.drag);
-    expect(drags(true)).toEqual([0.45, 0.36, 0.33]);
-    expect(drags(false)).toEqual([0.8, undefined, undefined]);
-    expect(chooseCourse(1, 1).options).not.toHaveProperty('hasKeel');
-  });
-
   it('is refused when it asks for a course that this page would not build', () => {
     const RINGS = [
       ['density', 1],
@@ -191,7 +178,8 @@ describe('a recorded flight', () => {
       { id: '1.5' },
       { id: 'corner' },
       { kind: 'ladder', id: '4' },
-      // Courses 2 and 3 before they had mist.
+      // The course of a ship with a keel, and courses 2 and 3 as they were called before.
+      { options: [...RINGS, ['hasKeel', true]] },
       { id: '1', options: [RINGS[0], ['isGentle', true]] },
       { id: '2', options: [...RINGS, ['hasHairpin', false]] },
       { options: [] },

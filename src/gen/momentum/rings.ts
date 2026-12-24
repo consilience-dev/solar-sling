@@ -199,17 +199,29 @@ export function makeRingMap(seed: number, options: RingMapOptions = {}): RingMap
 }
 
 /** The map for somebody who has never flown: gentle, and full of mist. */
-export const makeFirstMap = (seed: number, density = 1, { hasKeel }: TrackOptions = {}): RingMap =>
-  makeRingMap(seed, { density, isGentle: true, hasMist: true, hasKeel });
+export const makeFirstMap = (
+  seed: number,
+  density = 1,
+  { hasKeel }: TrackOptions = {},
+): RingMap => ({
+  ...makeRingMap(seed, { density, isGentle: true, hasMist: true, hasKeel }),
+  isSafe: true,
+});
 
-/** One of the first three courses, from 1. The first is the map for somebody who has never flown. */
+/**
+ * One of the first three courses, from 1. The first is the map for somebody who has never flown. On all of them a hit
+ * costs speed and is counted, and never ends the flight.
+ */
 export function makeLadderMap(
   rung: 1 | 2 | 3,
   { density = 1, hasKeel = false }: Pick<RingMapOptions, 'density' | 'hasKeel'> = {},
 ): RingMap {
   if (rung === 1) return makeFirstMap(1, density, { hasKeel });
   const { seed, isGentle, keel } = TUNING.ladder[rung - 2]!;
-  const map = makeRingMap(seed, { density, isGentle, hasHairpin: false, hasKeel });
+  const map = {
+    ...makeRingMap(seed, { density, isGentle, hasHairpin: false, hasKeel }),
+    isSafe: true,
+  };
   if (!hasKeel) return map;
   const rocks = rung === 3 ? map.rocks.map(offTheWide) : map.rocks;
   return { ...map, rocks, par: keel.par, mist: [{ ...momentum.MIST, drag: keel.drag }] };

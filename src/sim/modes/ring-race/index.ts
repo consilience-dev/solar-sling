@@ -17,6 +17,7 @@ export {
 export { type RowMove, rowPilot } from './row-pilot';
 export {
   createRace,
+  isOpen,
   parOf,
   RACE_TUNING,
   RULES_VERSION,

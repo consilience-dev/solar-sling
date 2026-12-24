@@ -175,13 +175,15 @@
   line-height: 1.3;
 }
 .race-fuel,
-.race-hull {
+.race-hull,
+.race-hits {
   display: flex;
   align-items: center;
   margin-top: var(--s-1);
 }
 .race-fuel .race-label,
-.race-hull .race-label {
+.race-hull .race-label,
+.race-hits .race-label {
   flex: none;
   width: 4.4em;
 }
