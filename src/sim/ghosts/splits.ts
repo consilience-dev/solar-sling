@@ -1,7 +1,7 @@
 import type { Flight } from '../momentum/step';
 import type { FlightLeg } from '../momentum/types';
 import type { GhostRun } from './types';
-import { secondsOf, UNITS } from './units';
+import { clockAt } from './units';
 
 /** Splits of a flight through an open system: the moments at which its charge passed a mark, and the gate. */
 
@@ -36,14 +36,14 @@ export const chargeOf = ({ charge }: Readonly<Pick<Flight, 'charge'>>): number =
 
 export interface Split {
   name: string;
-  /** Since the start. */
+  /** On the clock. */
   seconds: number;
 }
 
-/** When a run passed a mark, or null if it never did. */
+/** What the clock showed when a run passed a mark, or null if it never did. */
 export function markAt(run: Readonly<GhostRun>, mark: number): number | null {
   const passed = run.events.find(({ name, index }) => name === 'charge' && index === mark);
-  return passed ? passed.step / UNITS.stepsPerSecond : null;
+  return passed ? clockAt(run, passed.step) : null;
 }
 
 /** Every split of a run in order, the gate last. */
@@ -54,6 +54,6 @@ export function splitsOf(run: Readonly<GhostRun>): Split[] {
     if (seconds !== null) splits.push({ name: markName(mark), seconds });
   }
   if (run.events.some(({ name }) => name === 'arrive'))
-    splits.push({ name: 'Through the gate', seconds: secondsOf(run) });
+    splits.push({ name: 'Through the gate', seconds: clockAt(run) });
   return splits;
 }

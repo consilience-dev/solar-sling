@@ -24,13 +24,14 @@ export interface FlightData {
    */
   charge?: { level: number; light: number; isFolded: boolean } | null;
   /**
-   * There too: the crossing to the next star with the charge there is now, in seconds aboard, or null for one too long
-   * to name. How much the light has changed it, below zero for shorter, and how many seconds it saves for each second
-   * in the light, or null in the dark.
+   * There too: the crossing to the next star with the charge there is now, in seconds aboard, or null while the gate
+   * is shut. And how many of them each second in the light saves, or null in the dark.
    */
-  crossing?: { seconds: number | null; change: number; rate: number | null } | null;
+  crossing?: { seconds: number | null; rate: number | null } | null;
   /** Race time. Null in free flight. */
   seconds: number | null;
+  /** Seconds in it that going back to a ring has cost. A rise is shown beside the clock. */
+  added?: number;
   /** Share of the tank that is full, 0 to 1. */
   fuel: number;
   /** The tank is empty and the engine runs on its reserve. */
@@ -106,6 +107,8 @@ export interface ResultData {
   /** On a course where the ship charges at a star, in place of the rings. */
   system?: SystemResult | null;
   hits: number;
+  /** How often the ship went back to its last ring. */
+  returns?: number;
   /** The ship cannot be wrecked on this course, so the result says plainly how often it was hit. */
   isSafe: boolean;
   /** The time to beat, and how many hits a flight that beats it may take. Null where there is none. */

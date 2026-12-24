@@ -105,3 +105,14 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
 ## Giants
 
 Every ring map has four giants (`leg.giants`), rocks of 100 to 400 cu to find the way by. Each is long, split, or ringed by rubble. They keep 300 cu off the way, and none stands straight behind a ring as seen from the one before. In return, half of the small rocks far from the way are gone.
+
+## The lessons
+
+`makeLessons()` gives nine lessons for somebody who has never flown, one move each, eleven flights in all. Every flight has a small map of its own with a fixed start, its words and its hints. Nothing on them can wreck a ship. `LESSONS_VERSION` goes up with any change to a map.
+
+- **Words** are twelve at most. A name in braces, one of `HANDS`, is where the page shows the key or button.
+- **What each asks for** is in the task: how long a try lasts, what ends it, and the move without which arriving does not count. The rules are in `src/sim/modes/lessons`.
+- **The marks have no numbers here.** The test pilots fly for them on the spot, so a change to the ship or to a map cannot leave an old time behind.
+- **The river and the star** are the Lighthouse's, read from `makeLighthouse()`.
+
+`lessons.test.ts` holds each flight to a pilot who shows it without a hit and to one who reacts half a second late, is up to 0.15 s off with each move, and still has to pass 9 times of 10. Hands off, no flight may pass.

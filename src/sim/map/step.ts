@@ -20,8 +20,20 @@ import {
   type Tell,
   throwShip,
 } from '../flight/index';
+import { addMoves, placeAt } from './orbit';
 import { spotOn } from './surfaces';
-import type { MapEvent, MapTuning, Mist, Rock, Surface, Target, Visitor, WorldMap } from './types';
+import type {
+  Lamp,
+  Light,
+  MapEvent,
+  MapTuning,
+  Mist,
+  Rock,
+  Surface,
+  Target,
+  Visitor,
+  WorldMap,
+} from './types';
 import { addPull, dragToward, gasAt } from './world';
 
 export const MAP_TUNING: Readonly<MapTuning> = {
@@ -110,21 +122,41 @@ export function crossTargets(s: Visitor, from: Readonly<Dir>, tell: Tell<MapEven
 
 /** Charges the ship with the light that falls on it. */
 function gather(s: Visitor, dt: number): void {
-  const star = s.leg.gates.find((g) => g.light);
-  if (!star) return;
+  const { gates, lamps, rocks } = s.leg;
+  const star = gates.find((g) => g.light);
+  if (!star && !lamps) return;
   s.folded = Math.max(0, s.folded - dt);
-  s.light = s.folded > 0 ? 0 : lightAt(star, s, s.leg.rocks, s.t);
+  if (s.folded > 0) s.light = 0;
+  else if (lamps) s.light = lamps.reduce((sum, lamp) => sum + lampAt(lamp, s, rocks, s.t), 0);
+  else s.light = lightAt(star!, s, rocks, s.t);
   s.charge += s.light * dt;
 }
 
 /** The light of a star at a place, as a share of a full charge a second. None behind a rock. */
 export function lightAt(star: Target, at: Readonly<Point>, rocks: readonly Rock[], t = 0): number {
-  if (!star.light) return 0;
-  const way: Dir = [star.x - at.x, star.y - at.y, star.z - at.z];
+  return star.light ? shineFrom([star.x, star.y, star.z], star.light, at, rocks, t) : 0;
+}
+
+/** The same of a star that may move, and whose own body is a rock that shades nothing of it. */
+export function lampAt(lamp: Lamp, at: Readonly<Point>, rocks: readonly Rock[], t: number): number {
+  return shineFrom(placeAt(lamp, t, [0, 0, 0]), lamp.light, at, rocks, t, lamp.rock);
+}
+
+function shineFrom(
+  from: Dir,
+  light: Light,
+  at: Readonly<Point>,
+  rocks: readonly Rock[],
+  t: number,
+  own = -1,
+): number {
+  const way: Dir = [from[0] - at.x, from[1] - at.y, from[2] - at.z];
   const far = way[0] * way[0] + way[1] * way[1] + way[2] * way[2];
   if (far === 0) return 0;
   const rock: Dir = [0, 0, 0];
-  for (const r of rocks) {
+  for (let i = 0; i < rocks.length; i++) {
+    if (i === own) continue;
+    const r = rocks[i]!;
     rockAt(r, t, rock);
     const [x, y, z] = [rock[0] - at.x, rock[1] - at.y, rock[2] - at.z];
     // How far along the way to the star the rock is. The star itself is a rock too, at the end of it.
@@ -133,7 +165,7 @@ export function lightAt(star: Target, at: Readonly<Point>, rocks: readonly Rock[
     const off = x * x + y * y + z * z - along * along * far;
     if (off < r.radius * r.radius) return 0;
   }
-  return (star.light.rate * star.light.at * star.light.at) / far;
+  return (light.rate * light.at * light.at) / far;
 }
 
 /** Past the soft wall, or beyond either end, a current carries the ship back in, harmlessly. */
@@ -175,9 +207,9 @@ function drift(s: Visitor, dt: number, tell: Tell<ShipEvent | MapEvent>): void {
   if (mist) soak(s, mist, dt, tell);
   if (mist && s.sling) setAnchorGas(s, flowOf(gasAt(mist, s.sling)));
   if (pulls) {
-    const force: Dir = [0, 0, 0];
-    for (const pull of pulls) addPull(pull, s, force);
     pushShip(s, (v) => {
+      const force: Dir = [0, 0, 0];
+      for (const pull of pulls) addPull(pull, s, force, s.t, v);
       for (let i = 0; i < 3; i++) v[i] = v[i]! + force[i]! * dt;
     });
   }
@@ -209,10 +241,12 @@ function flowOf(gas: ReturnType<typeof gasAt>): Dir {
 }
 
 /** Where a rock is at a time. `out` is filled and returned. */
-export function rockAt({ x, y, z, vx, vy, vz, swing }: Rock, t: number, out: Dir): Dir {
+export function rockAt(rock: Rock, t: number, out: Dir): Dir {
+  const { x, y, z, vx, vy, vz, swing } = rock;
   out[0] = x + vx * t;
   out[1] = y + vy * t;
   out[2] = z + vz * t;
+  addMoves(rock, t, out);
   if (!swing) return out;
   const turn = (TAU * t) / swing.seconds;
   const a = sin(turn);
@@ -428,6 +462,11 @@ const ALONG: Readonly<Dir> = [0, 0, 1];
 
 /** The last step went through the disc of a ring, from either side. */
 export function isThrough(s: Readonly<Point>, from: Readonly<Dir>, ring: Target): boolean {
+  return crossedAt(s, from, ring) <= ring.radius * ring.radius;
+}
+
+/** How far from its middle the last step crossed the plane of a ring, squared, cu². Infinite if it did not. */
+export function crossedAt(s: Readonly<Point>, from: Readonly<Dir>, ring: Target): number {
   const [nx, ny, nz] = ring.normal ?? ALONG;
   const ax = from[0] - ring.x;
   const ay = from[1] - ring.y;
@@ -437,10 +476,10 @@ export function isThrough(s: Readonly<Point>, from: Readonly<Dir>, ring: Target)
   const bz = s.z - ring.z;
   const a = ax * nx + ay * ny + az * nz;
   const b = bx * nx + by * ny + bz * nz;
-  if (a < 0 === b < 0) return false;
+  if (a < 0 === b < 0) return Number.POSITIVE_INFINITY;
   const f = a / (a - b);
   const x = lerp(ax, bx, f);
   const y = lerp(ay, by, f);
   const z = lerp(az, bz, f);
-  return x * x + y * y + z * z <= ring.radius * ring.radius;
+  return x * x + y * y + z * z;
 }

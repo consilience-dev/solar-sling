@@ -11,6 +11,7 @@ import {
   type WorldLookId,
 } from '../worlds';
 import type { Landmark } from './landmark';
+import { bodyContext, type CourseBody } from './leaving';
 
 /**
  * The bodies that a map puts at its edge because they are huge: a planet, and a large black hole. Each is one thing at
@@ -47,13 +48,15 @@ export interface Floor {
   width: number;
 }
 
-export class LandmarkWorld {
+export class LandmarkWorld implements CourseBody {
   readonly object: Object3D;
   private readonly world: World | null = null;
   private readonly hole: HeavyHole | null = null;
   private readonly reach: Reach;
   private readonly place: Floor;
   private readonly sun: Vector3;
+  private readonly home: Vector3;
+  private readonly move: ReturnType<typeof bodyContext>['move'];
 
   constructor(
     ctx: RenderContext,
@@ -64,6 +67,9 @@ export class LandmarkWorld {
     const { radius } = at;
     const position = new Vector3(at.x, at.y, -at.z);
     this.place = { middle: position, radius, width: 0 };
+    this.home = position.clone();
+    const own = bodyContext(ctx);
+    this.move = own.move;
     const { sun } = at;
     this.sun = (
       sun ? new Vector3(sun[0], sun[1], -sun[2]) : new Vector3(...TUNING.sun.way)
@@ -76,12 +82,15 @@ export class LandmarkWorld {
       this.object = this.hole.object;
     } else {
       // It stands where it is hit, in its own colours, however fast the stream is.
-      const shared = { ...ctx.shared, uRelBeta: { value: 0 }, uRelGamma: { value: 1 } };
       const look = WORLD_LOOKS[at.look ?? 'giant'];
       this.reach = reach;
-      this.world = new World({ ...ctx, shared }, { position, radius, look, seed, reach });
+      this.world = new World(own.ctx, { position, radius, look, seed, reach });
       this.object = this.world.object;
     }
+  }
+
+  get isHole(): boolean {
+    return this.hole !== null;
   }
 
   /** What the view may stand on, seen from a place, if the course lets this body be a floor. */
@@ -89,6 +98,13 @@ export class LandmarkWorld {
     if (!this.at.isDown) return null;
     this.place.width = this.widthFrom(place);
     return this.place;
+  }
+
+  /** The place is one vector, which the body's picture reads too. */
+  leave(back: Vector3 | null, beta = 0, beam = 1): void {
+    this.place.middle.copy(this.home);
+    if (back) this.place.middle.add(back);
+    this.move(beta, beam);
   }
 
   update(camera: PerspectiveCamera, time: number, dt: number): void {

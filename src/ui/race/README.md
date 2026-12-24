@@ -28,3 +28,25 @@ const display = createRaceDisplay(host, { again, next, watch }); // `host` cover
 - A change of art touches the first block of `race.css`.
 
 To look at it: `node tools/ui-shots.mjs --filter race- --size 1280x720,800x450,390x844`.
+
+## A crossing between two stars
+
+`crossing/` is the display of the race's other half, in the same look and the same places.
+
+```ts
+import { createCrossingDisplay } from '@/ui/race/crossing';
+
+const display = createCrossingDisplay(host);
+```
+
+| Call          | When                                                                  |
+| ------------- | --------------------------------------------------------------------- |
+| `start(plan)` | The ship leaves, for the first time or again.                         |
+| `update(now)` | On every frame. The computer's lines follow from the changes it sees. |
+| `card(true)`  | The timeline at the end. `start` takes it away.                       |
+| `show(false)` | Behind the choices before a crossing.                                 |
+
+- Seconds are the ship's, years are the galaxy's. While less than a year has passed outside, the largest unit that has
+  begun is shown: "6 hours", "40 days".
+- The arrival line stands at the top in the middle. In a system it belongs in the same place (`race-arrive`).
+- To look at it: `node tools/ui-shots.mjs --filter crossing- --size 1280x720,800x450,390x844`.

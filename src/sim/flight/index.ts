@@ -2,11 +2,14 @@ export {
   addCharges,
   addFuel,
   giveDodge,
+  placeShip,
   pushShip,
+  type Store,
   setAnchorGas,
   setGas,
   setGoal,
   shoveShip,
+  stockShip,
   throwShip,
 } from './doors';
 export { type Ground, isBelly, landingAt, pressField } from './field';

@@ -1,0 +1,205 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05030d;
+  color: var(--c-text);
+  font-family: var(--font-text);
+}
+#view,
+#display {
+  position: fixed;
+  inset: 0;
+}
+#view {
+  touch-action: none;
+}
+#view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#display {
+  pointer-events: none;
+}
+
+.card {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  width: min(620px, 94vw);
+  max-height: 94vh;
+  padding: 20px 28px;
+  overflow: auto;
+  border-radius: 12px;
+  background: rgb(16 11 52 / 92%);
+  box-shadow: var(--rule-panel);
+  font-size: 15px;
+  line-height: 1.4;
+  transform: translate(-50%, -50%);
+}
+.card h1 {
+  margin: 0 0 10px;
+  font-size: 26px;
+}
+.card h2 {
+  margin: 14px 0 4px;
+  font-size: 15px;
+  color: var(--c-accent);
+}
+.card ol {
+  margin: 0;
+  padding-left: 1.4em;
+}
+.card fieldset {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.card legend {
+  margin-bottom: 5px;
+  color: var(--c-text-2);
+}
+.row {
+  display: flex;
+  gap: 6px;
+}
+.row label {
+  position: relative;
+  flex: 1;
+}
+.row input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.row span {
+  display: block;
+  padding: 8px 4px;
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+.row input:checked + span {
+  border-color: var(--c-accent);
+  background: var(--c-accent);
+  color: var(--paper-ink);
+}
+.row input:focus-visible + span,
+#page :focus-visible {
+  outline: 2px solid var(--c-anchor);
+  outline-offset: 2px;
+}
+.card summary {
+  cursor: pointer;
+}
+.slider {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 5.5em;
+  gap: 12px;
+  align-items: center;
+  margin-top: 8px;
+}
+.tie {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+:is(.slider, .tie) input {
+  accent-color: var(--c-accent);
+}
+.slider output {
+  font-variant-numeric: tabular-nums;
+}
+.ahead {
+  margin: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+.ahead b {
+  font-size: 22px;
+}
+.keys {
+  margin: 8px 0 0;
+  color: var(--c-text-2);
+  font-size: 13px;
+}
+
+#page button {
+  min-height: 40px;
+  padding: 6px 18px;
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  background: #1b1a5e;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+#page .go {
+  width: 100%;
+  border: 0;
+  background: var(--c-accent);
+  color: var(--paper-ink);
+  font-size: 18px;
+}
+.again {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  gap: 8px;
+}
+.result {
+  position: fixed;
+  right: 0;
+  bottom: 74px;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+}
+.line {
+  margin: 0;
+  font-size: 14px;
+  text-align: center;
+  user-select: text;
+}
+
+[data-shows="choices"] :is(.again, .result),
+[data-shows="crossing"] :is(.card, .result),
+[data-shows="result"] .card {
+  display: none;
+}
+
+/* On a low screen the computer's words reach down to the buttons, so these go to the top. */
+@media (min-aspect-ratio: 1) and (max-height: 560px) {
+  .again {
+    top: 16px;
+    bottom: auto;
+  }
+  .result {
+    bottom: 48px;
+  }
+}
+
+/* Held upright, the ladder and the timeline stand at the bottom, so the page's own parts go to the top. */
+@media (max-aspect-ratio: 1) {
+  .again {
+    top: 172px;
+    right: 14px;
+    bottom: auto;
+  }
+  .result {
+    top: 224px;
+    bottom: auto;
+  }
+}

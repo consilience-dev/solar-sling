@@ -1,0 +1,157 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05030d;
+  color: #e9ecff;
+  font-family: "Exo 2 Variable", system-ui, sans-serif;
+  font-size: 15px;
+}
+
+#view {
+  position: fixed;
+  inset: 0;
+}
+
+#view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.numbers {
+  position: fixed;
+  top: 16px;
+  left: 20px;
+  margin: 0;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 4px #05030d;
+  pointer-events: none;
+}
+
+.numbers b {
+  display: inline-block;
+  min-width: 4.2em;
+  font-family: "Orbitron Variable", sans-serif;
+}
+
+.bar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
+  background: rgb(8 6 24 / 72%);
+  transition: opacity 0.4s;
+}
+
+.is-resting .bar {
+  opacity: 0;
+}
+
+.bar label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.bar .time {
+  flex: 1 1 100%;
+}
+
+.bar .time input {
+  flex: 1;
+}
+
+.bar .note {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 13px;
+  text-align: center;
+  opacity: 0.8;
+}
+
+.bar input {
+  accent-color: #6ff2ff;
+}
+
+.bar button,
+.bar select {
+  min-height: 34px;
+  padding: 4px 14px;
+  border: 1px solid rgb(143 140 255 / 55%);
+  border-radius: 8px;
+  background: #1b1a5e;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bar :focus-visible {
+  outline: 2px solid #6ff2ff;
+  outline-offset: 2px;
+}
+
+.trouble {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 24px;
+  text-align: center;
+}
+
+@media (max-width: 700px) {
+  .bar {
+    gap: 8px 12px;
+    font-size: 13px;
+  }
+}
+
+#view canvas {
+  touch-action: none;
+  cursor: grab;
+}
+
+.about {
+  position: fixed;
+  top: 16px;
+  left: 20px;
+  max-width: 21rem;
+  margin: 0;
+  line-height: 1.45;
+  text-shadow:
+    0 1px 3px #05030d,
+    0 0 14px #05030d;
+  pointer-events: none;
+}
+
+.about h1 {
+  margin: 0 0 4px;
+  font-family: "Orbitron Variable", sans-serif;
+  font-size: 1.25rem;
+  text-wrap: balance;
+}
+
+.about p {
+  margin: 0 0 4px;
+}
+
+.about .after {
+  opacity: 0.8;
+}
+
+@media (max-width: 700px) {
+  .about {
+    max-width: none;
+    margin-right: 20px;
+    font-size: 14px;
+  }
+}

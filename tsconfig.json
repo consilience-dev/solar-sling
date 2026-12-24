@@ -29,6 +29,9 @@
     "vite.config.ts",
     "vite.proto.config.ts",
     "vite.worlds.config.ts",
+    "vite.light.config.ts",
+    "vite.bodies.config.ts",
+    "vite.crossing.config.ts",
     "vitest.config.ts"
   ],
   "exclude": ["tools/fixtures"]

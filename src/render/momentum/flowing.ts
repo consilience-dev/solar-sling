@@ -90,7 +90,7 @@ export class FlowingGas {
   constructor(
     ctx: RenderContext,
     leg: momentum.FlightLeg,
-    private readonly star: LandmarkStar | null = null,
+    private readonly star: Pick<LandmarkStar, 'gas' | 'lightAt'> | null = null,
   ) {
     this.rng = makeRng(leg.seed).fork('flowing-gas');
     for (const mist of leg.mist?.filter(isFlowing) ?? [])

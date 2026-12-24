@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { fetchAllMaps } from '@/pieces/test-kit';
-import { ghosts, momentum } from '@/sim';
+import { ghosts, map, momentum } from '@/sim';
 import { noHands } from '../controls/input';
-import { gasRound, isPastEdge, keepFresh, ringsOf, ringWorth, slingOffer } from './adapter';
+import {
+  gasRound,
+  isHeldByGas,
+  isPastEdge,
+  keepFresh,
+  ringsOf,
+  ringWorth,
+  slingOffer,
+} from './adapter';
 import {
   BELTS_AT,
   buildCourse,
@@ -83,6 +91,24 @@ describe('courses', () => {
     expect(inGas(1)).toBe('mist');
     expect(inGas(FLANK_AT)).toBe('dust');
     expect(inGas(CORNER_AT)).toBe('stream');
+  });
+
+  it('hold a ship whose nose is a little out of the stream, and not one along it or across it', () => {
+    const s = momentum.createFlight(courseFor(LIGHTHOUSE_AT, 1), 0.8);
+    momentum.stepFlight(s, momentum.idle(), 1 / 120);
+    const { flow } = map.gasAt(s.leg.mist!, s)!;
+    const speed = Math.hypot(...flow);
+    const along = flow.map((v) => v / speed);
+    const size = Math.hypot(along[0]!, along[2]!);
+    const aside = [along[2]! / size, 0, -along[0]! / size];
+    const isHeldAt = (degrees: number): boolean => {
+      const angle = (degrees * Math.PI) / 180;
+      s.nose = [0, 1, 2].map(
+        (i) => along[i]! * Math.cos(angle) + aside[i]! * Math.sin(angle),
+      ) as momentum.Flight['nose'];
+      return isHeldByGas(s);
+    };
+    expect([0, 5, 20, 45, 80].map(isHeldAt)).toEqual([false, false, true, true, false]);
   });
 
   it('have edges, by their bounds or round their axis', () => {

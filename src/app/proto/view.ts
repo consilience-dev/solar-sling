@@ -38,9 +38,13 @@ export interface FlightView {
   setCameraValues(values: Readonly<CameraValues>): void;
   setRoofRules(rules: Readonly<Record<CameraMode, UpRule>>): void;
   setFreeLooks(looks: FreeLooks): void;
+  /** The mark for where the nose has to go to get to the ring. */
+  setPushMark(on: boolean): void;
   setEdgeRush(on: boolean): void;
   /** Near a big world the view's down turns toward it. */
   setWorldIsDown(on: boolean): void;
+  /** The computer's safe way through a system, as arrows. */
+  setGuide(on: boolean): void;
   /** The saucer shows the wheels that it turns against. */
   setWheels(on: boolean): void;
   setPicture(picture: Picture): void;

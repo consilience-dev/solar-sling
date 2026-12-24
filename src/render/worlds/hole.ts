@@ -1,17 +1,11 @@
-import {
-  type CubeTexture,
-  HalfFloatType,
-  type PerspectiveCamera,
-  Quaternion,
-  Vector3,
-  WebGLRenderTarget,
-} from 'three';
+import { type PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { type BlackHoleVisual, type BodySpec, DT } from '@/contracts';
 import { type BlackHoleView, createBlackHoleView } from '../bodies/blackhole';
 import { SHADOW_RADIUS } from '../bodies/blackhole/geodesic';
 import type { RenderContext } from '../core/types';
 import type { CruiseLayer } from '../cruise/layers';
 import { drawnRadius, type Reach, seenDistance } from './distance';
+import { SkyBehind } from './sky-behind';
 import { makeCap } from './world';
 
 const TUNING = {
@@ -32,6 +26,11 @@ export interface HoleSpec {
   reach: Reach;
   /** Unit vector the glowing gas turns about. */
   axis: Vector3;
+  /** Glowing gas, in horizon radii. Null for a hole that nothing falls into. A usual one if not given. */
+  gas?: { inner: number; outer: number; tempK: number } | null;
+  /** 0 to 1. */
+  spin?: number;
+  hasJets?: boolean;
 }
 
 /**
@@ -57,26 +56,22 @@ export class HeavyHole {
   private readonly cap = makeCap();
   private readonly eye = new Vector3();
   /** The sky of this frame and nothing else, for the hole to bend. */
-  private readonly behind = new WebGLRenderTarget(2, 2, {
-    type: HalfFloatType,
-    depthBuffer: false,
-  });
-  private restSky: CubeTexture | null = null;
+  private readonly behind = new SkyBehind();
 
   constructor(
     private readonly ctx: RenderContext,
     readonly spec: HoleSpec,
   ) {
     const { radius, seed, axis, position } = spec;
-    const { inner, outer, tempK } = TUNING.gas;
+    const { gas = TUNING.gas, spin = TUNING.spin, hasJets: jets = false } = spec;
     const visual: BlackHoleVisual = {
-      ...{ type: 'blackHole', horizonRadius: radius, spin: TUNING.spin, jets: false, seed },
-      disk: { inner: inner * radius, outer: outer * radius, tempK },
+      ...{ type: 'blackHole', horizonRadius: radius, spin, jets, seed },
+      disk: gas && { ...gas, inner: gas.inner * radius, outer: gas.outer * radius },
     };
     const near = {
       cap: this.cap,
       frame: () => this.behind.texture,
-      sky: () => this.restSky,
+      sky: () => this.behind.rest,
       orbitSeconds: orbitSeconds(radius),
     };
     this.view = createBlackHoleView({ radius } as BodySpec, visual, ctx, near);
@@ -97,18 +92,7 @@ export class HeavyHole {
 
   /** Offscreen work, just before the main pass and after that of the layers. `sky` is all that is far behind. */
   prepare(sky: readonly CruiseLayer[], camera: PerspectiveCamera): void {
-    const { renderer, shared } = this.ctx;
-    const { x, y } = shared.uResolution.value;
-    if (this.behind.width !== x || this.behind.height !== y) this.behind.setSize(x, y);
-    this.restSky = sky.find((layer) => layer.restSky)?.restSky ?? null;
-    const before = renderer.getRenderTarget();
-    const { autoClear } = renderer;
-    renderer.setRenderTarget(this.behind);
-    renderer.clear();
-    renderer.autoClear = false;
-    for (const { object } of sky) renderer.render(object, camera);
-    renderer.autoClear = autoClear;
-    renderer.setRenderTarget(before);
+    this.behind.take(this.ctx, sky, camera);
   }
 
   dispose(): void {

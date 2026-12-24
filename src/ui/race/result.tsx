@@ -6,10 +6,12 @@ import {
   chargeText,
   clockText,
   gapText,
+  gapTone,
   headline,
   hitsText,
   lightRange,
   parText,
+  returnsText,
   rivalNote,
   titleOf,
 } from './text';
@@ -49,7 +51,7 @@ const Row = ({ rival, watch }: { rival: Rival; watch: () => void }) => (
     </th>
     <td class="race-note">{rivalNote(rival)}</td>
     <td>{clockText(rival.seconds)}</td>
-    <td class={rival.gap > 0 ? 'race-behind' : 'race-ahead'}>{gapText(rival.gap)}</td>
+    <td class={gapTone(rival.gap)}>{gapText(rival.gap)}</td>
     <td>
       {rival.canWatch && (
         <button type="button" class="race-watch" aria-label={`Watch ${rival.name}`} onClick={watch}>
@@ -65,9 +67,7 @@ const Splits = ({ splits }: Pick<SystemResult, 'splits'>) => (
     {splits.map(({ name, seconds, gap }) => (
       <li key={name}>
         <small>{name}</small> {clockText(seconds)}
-        {gap !== null && (
-          <span class={gap > 0 ? 'race-behind' : 'race-ahead'}> {gapText(gap)}</span>
-        )}
+        {gap !== null && <span class={gapTone(gap)}> {gapText(gap)}</span>}
       </li>
     ))}
   </ol>
@@ -93,6 +93,7 @@ function Card({
   const facts = lightRange(result.start, result.end);
   // Where a ship cannot be wrecked the title has the hits.
   if (!result.isSafe) facts.push(hitsText(result.hits));
+  if (result.returns) facts.push(returnsText(result.returns));
   const par = parText(result);
   return (
     <div
@@ -114,7 +115,7 @@ function Card({
           {system ? (
             <p class="race-stamp">
               charge {chargeText(system.charge)}
-              <small>next star in {clockText(system.crossing)} s</small>
+              <small>crossing {clockText(system.crossing)} s</small>
             </p>
           ) : (
             <p class={`race-stamp ${isFull ? '' : 'is-short'}`}>

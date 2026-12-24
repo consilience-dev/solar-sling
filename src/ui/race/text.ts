@@ -47,35 +47,46 @@ export function gapText(seconds: number): string {
   return `${seconds < 0 ? MINUS : '+'}${size} s`;
 }
 
-/** The line of the crossing ahead, in words. */
+/** The crossing ahead, in words. */
 export interface CrossingText {
+  what: string;
   seconds: string;
-  /** How much the light has changed it, and what it saves now. Empty where there is nothing to say. */
-  change: string;
+  /** What the light saves now. Empty in the dark. */
   rate: string;
   /** Whether a second in this light saves more than a second of the crossing. */
   tone: string;
-  /** Two lines with the same key read the same. */
+  /** Two with the same key read the same. */
   key: string;
 }
 
 export function crossingText({
   seconds,
-  change,
   rate,
 }: Readonly<NonNullable<FlightData['crossing']>>): CrossingText {
+  const isShut = seconds === null;
   const text = {
-    seconds: seconds === null ? '' : `${seconds.toFixed(1)} s`,
-    change: Math.abs(change) < 0.05 ? '' : gapText(change),
-    rate: rate === null ? '' : `saves ${rate.toFixed(1)} s each second`,
+    what: isShut ? 'The gate to the next star is shut' : 'Crossing to the next star:',
+    seconds: isShut ? '' : `${seconds.toFixed(1)} s`,
+    rate: rate === null ? '' : `Each second in this light saves ${rate.toFixed(1)} s`,
     tone: rate === null ? '' : rate > 1 ? 'pays' : 'costs',
   };
   return { ...text, key: Object.values(text).join() };
 }
 
+/** Its colour. A gap that reads as nothing has none. */
+export function gapTone(seconds: number): string {
+  if (gapText(seconds) === '0.0 s') return '';
+  return seconds > 0 ? 'race-behind' : 'race-ahead';
+}
+
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export const hitsText = (hits: number): string => (hits === 0 ? 'No hits' : count(hits, 'hit'));
+
+/** What going back has just cost, beside the clock. */
+export const addedText = (seconds: number): string => `+${Number(seconds.toFixed(1))} s`;
+
+export const returnsText = (returns: number): string => count(returns, 'return');
 
 const NOTICES: Record<Exclude<Notice['kind'], 'camera' | 'note' | 'split'>, string> = {
   ring: 'Ring',
@@ -99,9 +110,10 @@ const TITLES: Record<ResultData['outcome'], string> = {
 };
 
 /** Where a ship cannot be wrecked, its hits are the first thing that the result says. */
-export function titleOf({ outcome, isSafe, hits }: ResultData): string {
+export function titleOf({ outcome, isSafe, hits, returns = 0 }: ResultData): string {
   if (outcome === 'wrecked' || !isSafe) return TITLES[outcome];
-  return hits === 0 ? 'A clean flight' : `You arrived with ${count(hits, 'hit')}`;
+  if (hits === 0) return returns === 0 ? 'A clean flight' : TITLES.arrived;
+  return `You arrived with ${count(hits, 'hit')}`;
 }
 
 /** The par, and whether this flight beat it. Every ring counts, and on some courses the hits. */

@@ -14,6 +14,8 @@ const TUNING = {
   /** A new pilot who holds the engine on so long, s, and flies faster than this, cu/s, is told to let go. */
   held: 3,
   fast: 350,
+  /** After so long in a stream with the engine on, s, the gas holds the ship. */
+  caught: 2,
   /** Drills: slower than this the ship has stopped, cu/s. */
   stopped: 30,
   /** A stall takes away only so much, so a fast ship has done it when it lost this, cu/s. */
@@ -72,6 +74,8 @@ export class Coach {
   /** Seconds that the engine has been on without a break. */
   private thrust = 0;
   private hasSaidLetGo = false;
+  /** Seconds for which a stream has held the ship against its engine. */
+  private caught = 0;
   private readonly told = {
     skim: 0,
     nearMiss: 0,
@@ -85,13 +89,17 @@ export class Coach {
     landing: 0,
     letGo: 0,
     charge: 0,
+    flyFree: 0,
+    caught: 0,
   };
   /** Hints of any kind given in this flight. */
   shown = 0;
+  /** In a lesson only its own words are said. What is held back then is still to be said on another course. */
+  isQuiet = false;
 
   newFlight(): void {
     this.shown = 0;
-    this.thrust = 0;
+    this.thrust = this.caught = 0;
     this.hasSaidLetGo = false;
     this.dodge.newFlight();
     this.stall.newFlight();
@@ -108,6 +116,7 @@ export class Coach {
     { hasDodge, line }: Readonly<{ hasDodge: boolean; line: SlingOffer }>,
     dt: number,
   ): Move | null {
+    if (this.isQuiet) return null;
     const { dodge, sling, stall } = this;
     if (dodge.update(isRocked, hasDodge, dt)) this.shown += 1;
     const isLate = isTooLate && !dodge.isUp;
@@ -120,11 +129,22 @@ export class Coach {
 
   /** Whether to say now that the engine should go off: once in a flight, when it was on for long and the ship is fast. */
   letGo(isThrusting: boolean, speed: number, dt: number, canShow = true): boolean {
+    if (this.isQuiet) return false;
     this.thrust = isThrusting ? this.thrust + dt : 0;
     if (this.hasSaidLetGo || this.thrust < TUNING.held || speed <= TUNING.fast || !canShow)
       return false;
     this.hasSaidLetGo = true;
     return this.explain('letGo');
+  }
+
+  /** Whether to say now how to get out of a stream: once each time that it holds the ship. */
+  heldByGas(isHeld: boolean, dt: number, canShow = true): boolean {
+    const before = this.caught;
+    const isDue = before < TUNING.caught && before + dt >= TUNING.caught;
+    // While another line is up it waits.
+    if (isHeld && isDue && !canShow) return false;
+    this.caught = isHeld ? before + dt : 0;
+    return isHeld && isDue && this.explain('caught');
   }
 
   /** The player has done one of the moves. */
@@ -136,10 +156,11 @@ export class Coach {
 
   /**
    * Whether to say what a skim, a glide or a bounce did, that a close pass was not belly first, what gas does, what
-   * a broken rock gives, why a line parted, how to land on the surface ahead, or to let go of the engine.
+   * a broken rock gives, why a line parted, how to land on the surface ahead, to let go of the engine, or how
+   * to charge, to fly free and to get out of a stream.
    */
   explain(what: keyof Coach['told']): boolean {
-    if (this.told[what] >= TUNING.times) return false;
+    if (this.isQuiet || this.told[what] >= TUNING.times) return false;
     this.told[what] += 1;
     this.shown += 1;
     return true;

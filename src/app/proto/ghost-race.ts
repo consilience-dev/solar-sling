@@ -152,6 +152,13 @@ export class GhostRace {
     if (this.here) this.recall(this.here, runKey(choice, tuning));
   }
 
+  /** A flight that nobody else flies along with. */
+  leave(): void {
+    this.slots.fill(null);
+    this.taken.clear();
+    this.here = null;
+  }
+
   /** Once in every frame. While the player flies it does only a little, because the frame has better uses. */
   work(isFlying = false, clock: () => number = () => performance.now()): void {
     const maker = this.here?.maker;
@@ -180,7 +187,7 @@ export class GhostRace {
     this.seat();
     slots.forEach((slot, i) => {
       list[i] = null;
-      if (!slot || seconds > slot.rival.result.seconds + TUNING.linger) return;
+      if (!slot || seconds > ghosts.secondsOf(slot.rival.run) + TUNING.linger) return;
       const { run } = slot.rival;
       ghosts.poseAt(run, seconds, slot.pose);
       slot.ship.events = ghosts.eventsBetween(run, from, seconds);

@@ -1,6 +1,6 @@
 import type { Signal } from '@preact/signals';
 import type { Notice } from './model';
-import { gapText, noticeText } from './text';
+import { gapText, gapTone, noticeText } from './text';
 
 export interface Shown {
   id: number;
@@ -31,7 +31,7 @@ const Line = ({ notice }: { notice: Notice }) => {
       {saved !== undefined && <small>saves {saved.toFixed(1)} s of the crossing</small>}
       {gap && (
         <>
-          <b class={gap.seconds > 0 ? 'race-behind' : 'race-ahead'}>{gapText(gap.seconds)}</b>
+          <b class={gapTone(gap.seconds)}>{gapText(gap.seconds)}</b>
           <span class="race-dot" style={{ background: gap.color }} />
           <small>{gap.name}</small>
         </>

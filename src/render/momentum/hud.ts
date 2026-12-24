@@ -6,6 +6,7 @@ import type { AheadRims, TakenKind } from './ahead';
 import type { ApproachRim } from './approach';
 import type { Labels } from './labels';
 import { landmarkOf } from './landmark';
+import { systemName } from './landmark-system';
 import { mistThere } from './mist';
 import type { FlightPose } from './pose';
 import { colorOf, crossing, DESTINATION, isFree, isLight, isShut, placeOf, ringAt } from './rings';
@@ -56,6 +57,11 @@ const TUNING = {
     dotPx: 2.4,
     alpha: 0.55,
   },
+  /**
+   * Where the nose has to go to get to the ring at the speed `speed`, while more than `least` is missing, cu/s. A slower
+   * way would have the mark far out of the picture. It beats so often, rad/s.
+   */
+  pushMark: { speed: 260, px: 46, glow: 1.9, arrowPx: 30, least: 25, beats: 6 },
   /** The knot of the sling, where its line leaves the picture: its size, and how fast it winds, rad/s. As its line parts it flashes. */
   knot: { px: 34, winds: 4, gain: 1.8, snap: { seconds: 0.35, wide: 2.2 } },
   /**
@@ -63,8 +69,8 @@ const TUNING = {
    * holds. The change is smoothed over `seconds`. A ship slower than `least`, cu/s, is only starting.
    */
   held: { thick: 0.5, rate: 14, seconds: 0.25, least: 90 },
-  /** A shut gate says how far the charge is, in steps of so many hundredths, so many radii or px over its middle. */
-  shut: { step: 5, above: 1.5, px: 62 },
+  /** A shut gate says how far the charge is, in the same whole hundredths as the gauge, so many radii or px over its middle. */
+  shut: { above: 1.5, px: 62 },
   /** Dots that run out of the drift dot while thrusting: the way the push moves it. */
   push: { dots: 5, px: 6, reach: 150, runs: 1.6 },
   /** What a ring gives and a hit costs, in shares of light speed, written over the ship. */
@@ -156,7 +162,8 @@ const TUNING = {
     least: 0.35,
     seconds: 2,
     digits: { px: 13, x: -176, y: -78 },
-    arrow: { px: 50, gain: 5, below: 170 },
+    /** The arrow for the nose stands across from the number. Under the arc the words of the page cover it. */
+    arrow: { px: 50, gain: 5, x: 176, y: -78 },
     /** With less than this to roll it is the nose that must turn, rad. */
     roll: 0.35,
   },
@@ -404,6 +411,8 @@ export class FlightHud {
   threatened = false;
   /** The engine alone can no longer bring the ship to the ring. */
   isLate = false;
+  /** Shows where to push. Only a lesson does. */
+  hasPushMark = false;
   /** The sling's line pays out, and that takes speed off the ship. */
   isPaying = false;
   /** How fast the speed changes, cu/s², and what it was. */
@@ -558,7 +567,7 @@ export class FlightHud {
         normal,
       });
     this.marker(at, color, camera, share * (approach?.beat ?? 1), time, approach?.dashes ?? 0);
-    if (lock === DESTINATION) {
+    if (lock === DESTINATION && leg.destination.name) {
       // Over the number. Below it the ship is in the way, and the name would be pushed aside, onto something else.
       const up = ring.radius + TUNING.marker.name / pxPerCu(middle, camera);
       this.sign(leg.destination.name.toUpperCase(), SIGN.goal, x, y + up, z);
@@ -570,8 +579,7 @@ export class FlightHud {
     if (!isShut(leg, s)) return;
     const { x, y, z, radius } = leg.destination;
     const rings = leg.gates.filter((g, i) => !g.isBonus && !isLight(g) && !s.gateTaken[i]).length;
-    const { step } = TUNING.shut;
-    const share = step * Math.floor((100 * s.charge) / step);
+    const share = Math.floor(100 * s.charge + 1e-9);
     const text = rings > 0 ? `${rings} MORE TO OPEN` : `CHARGE ${share}%`;
     // From far away the gate is small, and the words must not cover it.
     const { above, px } = TUNING.shut;
@@ -646,6 +654,8 @@ export class FlightHud {
   private course(leg: FlightLeg, camera: PerspectiveCamera): void {
     const { every, clear, look, size, minPx, maxPx, alpha } = TUNING.course;
     const { a, side, rise, marks } = this;
+    // In an open system the pilot finds the way, and the computer has a line of its own.
+    if (leg.gates.some(isLight)) return;
     const stops = [...leg.gates.filter((g) => !g.isBonus), leg.destination];
     for (let i = 0; i + 1 < stops.length; i++) {
       const from = stops[i]!;
@@ -769,7 +779,9 @@ export class FlightHud {
       named = true;
       const big = landmarkOf(leg);
       this.sign(
-        r === leg.rocks[big?.rock ?? -1] ? big!.kind.toUpperCase() : 'ROCK',
+        r === leg.rocks[big?.rock ?? -1]
+          ? big!.kind.toUpperCase()
+          : (systemName(leg, leg.rocks.indexOf(r)) ?? 'ROCK'),
         SIGN.rock,
         x,
         y - r.radius,
@@ -858,6 +870,7 @@ export class FlightHud {
       const px = nose.px;
       own.glyph(Glyph.Arrow, a.x, a.y, a.z, 0, px, px, NOSE, gain, 1, 0, turn);
     } else this.sight(ring, pose, camera, gain);
+    if (this.hasPushMark && ring) this.pushMark(ring, s, pose, camera, time);
     if (!s.thrusting) return;
 
     for (let i = 0; i < push.dots; i++) {
@@ -904,6 +917,30 @@ export class FlightHud {
     const { thick, rate, least } = TUNING.held;
     if (!s.thrusting || speed < least || Math.abs(this.rate) > rate) return false;
     return mistThere(this.mist, p.x, p.y, -p.z) >= thick;
+  }
+
+  /** Brackets that the sight has to go into: on the far side of the ring from the drift. */
+  private pushMark(
+    ring: FlightLeg['gates'][number],
+    s: FlightState,
+    pose: FlightPose,
+    camera: PerspectiveCamera,
+    time: number,
+  ): void {
+    const { marks, a, rise, other } = this;
+    const { speed, px, glow, arrowPx, least, beats } = TUNING.pushMark;
+    const [x, y, z] = momentum.pushTo(ring, s, speed);
+    if (Math.hypot(x, y, z) < least) return;
+    crossing(ring, pose.position, rise.set(x, y, -z), TUNING.drift.seconds, a);
+    const at = onScreen(a, camera, TUNING.edge, other);
+    const beat = 0.75 + 0.25 * Math.sin(time * beats);
+    if (at.held) {
+      const turn = Math.atan2(-at.x, at.y);
+      marks.screenGlyph(Glyph.Arrow, at.x, at.y, arrowPx, NOSE, 2.2, beat, 0, turn);
+      return;
+    }
+    marks.screenGlyph(Glyph.Glow, at.x, at.y, px * glow, NOSE, 1, 0.4 * beat);
+    marks.screenGlyph(Glyph.Reticle, at.x, at.y, px, NOSE, 2.4, 1, 0);
   }
 
   /** Where the nose points, at the distance of the drift's marker, with a tick on the roof's side for the roll. */
@@ -974,7 +1011,7 @@ export class FlightHud {
     const { side, turn } = bellyTurn(pose, to.normal);
     if (side === 0)
       marks.screenGlyph(
-        ...([Glyph.Arrow, x, midY - arrow.below * k, arrow.px] as const),
+        ...([Glyph.Arrow, x + arrow.x * k, midY + arrow.y * k, arrow.px] as const),
         ...([color, arrow.gain, 1, 0, turn] as const),
       );
     // Round the end of the arc, the way that the ship has to roll.

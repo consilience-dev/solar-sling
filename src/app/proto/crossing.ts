@@ -12,8 +12,8 @@ const TUNING = {
   drive: 1 / 3,
   /** With the charge that opens the gate the drive ends so many levels short of the full burn. */
   levelsShort: 4,
-  /** The change since the ship came into the light stays so long after it has left it, s. */
-  stay: 2.5,
+  /** The charge that is tried on top, to see what more of it saves. */
+  step: 1e-3,
 };
 const LIGHT_YEAR = 365.25 * 86400;
 
@@ -30,32 +30,13 @@ export function crossingSeconds(charge: number, lightYears = TUNING.distance): n
   return 2 * drive * top + (distance - 2 * burn) / Math.sinh(top);
 }
 
-/** What the display says of the crossing ahead, from frame to frame. Nothing before the gate is open. */
-export class CrossingAhead {
-  /** Seconds of the crossing as the ship came into the light. */
-  private before: number | null = null;
-  private last: number | null = null;
-  private darkFor = Number.POSITIVE_INFINITY;
-
-  update(
-    { charge, light }: Readonly<{ charge: number; light: number }>,
-    dt: number,
-  ): NonNullable<FlightData['crossing']> {
-    const seconds = charge < 1 ? null : crossingSeconds(charge);
-    if (light > 0) {
-      if (this.darkFor > TUNING.stay) this.before = this.last;
-      this.darkFor = 0;
-    } else this.darkFor += dt;
-    this.last = seconds;
-    // While the gate was shut there was nothing to compare with.
-    this.before ??= seconds;
-    const isShown = this.darkFor <= TUNING.stay && seconds !== null && this.before !== null;
-    const step = 1e-3;
-    const saves = seconds === null ? 0 : (seconds - crossingSeconds(charge + step)) / step;
-    return {
-      seconds,
-      change: isShown ? seconds - this.before! : 0,
-      rate: light > 0 && seconds !== null ? saves * light : null,
-    };
-  }
+/** What the display says of the crossing ahead: nothing before the gate is open. */
+export function crossingAhead({
+  charge,
+  light,
+}: Readonly<{ charge: number; light: number }>): NonNullable<FlightData['crossing']> {
+  if (charge < 1) return { seconds: null, rate: null };
+  const seconds = crossingSeconds(charge);
+  const saves = (seconds - crossingSeconds(charge + TUNING.step)) / TUNING.step;
+  return { seconds, rate: light > 0 ? saves * light : null };
 }

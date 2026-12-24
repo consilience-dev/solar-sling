@@ -101,6 +101,11 @@
 .race-clock {
   font-size: var(--fs-28);
 }
+.race-added {
+  margin-left: var(--s-3);
+  color: var(--race-behind);
+  font-size: var(--fs-16);
+}
 .race-rings {
   display: flex;
   align-items: center;
@@ -319,11 +324,18 @@
   transform: translateX(-50%);
   text-align: center;
 }
+/* A second row would cover the dots. */
+@media (min-width: 900px) {
+  .race-prompt {
+    max-width: none;
+    white-space: nowrap;
+  }
+}
 .race-prompt span {
   display: inline-block;
   padding: var(--s-2) var(--s-4);
   color: var(--c-accent);
-  font-size: var(--fs-20);
+  font-size: max(13px, calc(18 * var(--u)));
   font-weight: 700;
   line-height: 1.35;
 }

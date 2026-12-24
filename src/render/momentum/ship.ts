@@ -59,6 +59,11 @@ export class TumblingShip {
   private readonly level = new Quaternion();
   private burn = 0;
   private flash = 0;
+  /**
+   * The hull's own fire: a jet, and hoops and sparks when it starts. They lie along the way of the old flight and not
+   * along the nose, so a view with a drive of its own turns them off.
+   */
+  hasJet = true;
   /** The barrel roll of a dodge: which way, 1 with the right wing down, and the part of it that is done. */
   private readonly roll = { way: 0, done: 1 };
   private readonly spin = new Quaternion();
@@ -124,7 +129,8 @@ export class TumblingShip {
     camera: PerspectiveCamera,
     time: number,
     dt: number,
-    star?: LightInfo,
+    /** What shines on it besides its own lamp. */
+    stars: LightInfo | readonly LightInfo[] = [],
     /** The course has a star to gather light from. */
     gathers = false,
   ): void {
@@ -132,7 +138,7 @@ export class TumblingShip {
     const p = pose.position;
     look.w = pose.w;
     look.beta = Math.tanh(pose.w);
-    look.boosting = s.thrusting;
+    look.boosting = s.thrusting && this.hasJet;
     look.invuln = s.invuln > 0;
     look.hullFraction = s.hull / this.maxHull;
     this.lights[0]!.position.copy(this.light).add(p);
@@ -151,7 +157,7 @@ export class TumblingShip {
     ship.update(look, {
       time,
       dt,
-      lights: star ? [...this.lights, star] : this.lights,
+      lights: this.lights.concat(stars),
       camera,
       modeBlend: 1,
     });

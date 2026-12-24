@@ -34,9 +34,11 @@ import { DelayPanel } from './delay-panel';
 import { type Child, el } from './dom';
 import type { RivalLine } from './ghost-race';
 import type { GhostWatch } from './ghost-watch';
+import type { HandNames, LessonDesk } from './lessons';
 import type { RowMove } from './row';
 import { type Picture, type Settings, SLIDERS, type Turning } from './tune';
 import { type WatchActions, WatchBar } from './watch-bar';
+import { backPrompt } from './way-back';
 
 const TUNING = {
   /** Stick travel that says that the hands do something. */
@@ -61,7 +63,7 @@ const BOOST = 'boost: one hard kick';
 const DODGE = 'dodge a held way, or stall';
 const SWING = 'hold to swing round an anchor';
 
-function keyboardRows({ engine, keys, invertPitch }: Readonly<Settings>): Row[] {
+export function keyboardRows({ engine, keys, invertPitch }: Readonly<Settings>): Row[] {
   const caps = (...actions: KeyAction[]): Cap[] => actions.flatMap((a) => capsOf(keys[a]));
   const kicks: Row[] = [
     [caps('boost'), BOOST],
@@ -85,7 +87,10 @@ function keyboardRows({ engine, keys, invertPitch }: Readonly<Settings>): Row[] 
   ];
 }
 
-function padRows({ engine, buttons, invertPitch }: Readonly<Settings>, names: PadNames): Row[] {
+export function padRows(
+  { engine, buttons, invertPitch }: Readonly<Settings>,
+  names: PadNames,
+): Row[] {
   const caps = (...actions: PadAction[]): Cap[] =>
     actions.flatMap((a) => padCapsOf(buttons[a], names));
   const kicks: Row[] = [
@@ -119,6 +124,7 @@ const KEY_LABELS: ReadonlyArray<readonly [KeyAction, string]> = [
   ['boost', 'Boost'],
   ['dodge', 'Dodge'],
   ['drift', 'Sling, held'],
+  ['back', 'Back to the last ring, held'],
 ];
 
 const PAD_LABELS: ReadonlyArray<readonly [PadAction, string]> = [
@@ -127,6 +133,7 @@ const PAD_LABELS: ReadonlyArray<readonly [PadAction, string]> = [
   ['boost', 'Boost'],
   ['dodge', 'Dodge'],
   ['drift', 'Sling, held'],
+  ['back', 'Back to the last ring, held'],
   ['rollStick', 'Hold to roll with the stick'],
   ['rollLeft', 'Roll left'],
   ['rollRight', 'Roll right'],
@@ -179,6 +186,8 @@ export interface HudActions {
   next(): void;
   /** Open space without rings, clock or score. */
   free(): void;
+  /** The lessons, at the first that is still to be passed. */
+  learn(): void;
   /** The course with a star to charge at, and the first of those with rings. */
   system(): void;
   rings(): void;
@@ -207,6 +216,8 @@ export interface Readout {
   /** The ship's own speed inside the stream, cu/s. */
   ownSpeed: number;
   seconds: number;
+  /** Seconds in it that going back to a ring has cost. */
+  added: number;
   /** The tank is empty and the engine runs on its reserve. */
   isDry: boolean;
   hull: number;
@@ -274,6 +285,7 @@ export class Hud {
     private readonly actions: HudActions,
     /** Offer the gravity drive beside Rocket League pointing. */
     private readonly bothEngines: boolean,
+    private readonly lessons: LessonDesk,
   ) {
     const { again, next, watch } = actions;
     this.race = createRaceDisplay(root, { again, next, watch });
@@ -281,6 +293,7 @@ export class Hud {
     tune.type = 'button';
     tune.addEventListener('click', () => this.togglePanel());
     root.append(
+      this.lessons.root,
       this.drills,
       this.frames,
       this.pause,
@@ -296,6 +309,30 @@ export class Hud {
     this.frames.hidden = true;
     this.pause.hidden = true;
     this.buildPanel();
+  }
+
+  /** In a lesson only its own words are on the screen. */
+  isQuiet = false;
+
+  /** The first key or button for each hand that a lesson names. */
+  handNames(): HandNames {
+    const { keys, buttons, againButton } = this.settings;
+    if (this.device === 'pad') {
+      const names = this.names();
+      const one = (button: number): string[] => [padName(button, names)];
+      return {
+        ...{ nose: ['stick'], side: ['stick'], right: ['stick →'] },
+        ...{ thrust: one(buttons.thrust[0]!), sling: one(buttons.drift[0]!) },
+        ...{ dodge: one(buttons.dodge[0]!), next: one(0), skip: one(0) },
+        ...{ again: one(againButton), show: one(14) },
+      };
+    }
+    const all = (...actions: KeyAction[]): string[] => actions.map((a) => keyName(keys[a][0]!));
+    return {
+      ...{ nose: all('up', 'left', 'down', 'right'), side: all('left', 'right') },
+      ...{ right: all('right'), thrust: all('thrust'), sling: all('drift'), dodge: all('dodge') },
+      ...{ next: ['N'], again: ['R'], show: ['O'], skip: ['Enter'] },
+    };
   }
 
   /** The list of keys folds away at the first thing that the hands do. */
@@ -328,7 +365,7 @@ export class Hud {
   }
 
   /** A button as it is printed on what the player holds. */
-  private nameOf(action: 'dodge' | 'drift'): string {
+  private nameOf(action: 'dodge' | 'drift' | 'back'): string {
     const { keys, buttons } = this.settings;
     return this.device === 'pad'
       ? padName(buttons[action][0]!, this.names())
@@ -338,12 +375,29 @@ export class Hud {
   private readonly capOf = (action: 'dodge' | 'drift'): HTMLElement =>
     el('span', 'cap on', this.nameOf(action));
 
+  private target = 'this ring';
+  private said: string | null = null;
+  private lost: Parameters<typeof backPrompt>[0] | null = null;
+
   /** While it is up it takes the place of a teaching line. */
-  prompt(move: Move | null): void {
+  prompt(move: Move | null, isGate = false): void {
     this.prompted = move;
+    this.target = isGate ? 'the gate' : 'this ring';
+  }
+
+  /** The way back to the last ring, for as long as it is open. It comes before every other line. */
+  offerBack(s: Parameters<typeof backPrompt>[0] | null): void {
+    this.lost = s;
+  }
+
+  /** What the page itself has to say, before any other line, until it is null again. */
+  say(line: string | null): void {
+    this.said = line;
   }
 
   private promptOf(now: number): Prompt | null {
+    if (this.said) return [this.said];
+    if (this.lost?.offer) return backPrompt(this.lost, this.nameOf('back'));
     const isPad = this.device === 'pad';
     const cap = { key: this.nameOf('dodge') };
     if (this.prompted === 'dodge')
@@ -354,13 +408,15 @@ export class Hud {
       ];
     if (this.prompted === 'sling' || this.prompted === 'costlySling')
       return [
-        'Too fast for this ring. Hold ',
+        `Too fast for ${this.target}. Hold `,
         { key: this.nameOf('drift') },
         this.prompted === 'sling' ? ' to swing round' : ' to swing, costs speed',
       ];
     if (this.prompted === 'stall')
       return [
-        isPad ? 'Too fast for this ring. Let go of the stick and ' : 'Too fast for this ring. ',
+        isPad
+          ? `Too fast for ${this.target}. Let go of the stick and `
+          : `Too fast for ${this.target}. `,
         cap,
         ' to stall',
       ];
@@ -519,6 +575,7 @@ export class Hud {
       speed: r.ownSpeed,
       rings: isRace ? { taken: r.gates, of: r.gatesOf } : null,
       seconds: isRace ? r.seconds : null,
+      added: r.added,
       fuel: r.fuel,
       isReserve: r.isDry,
       hull: r.hull,
@@ -541,6 +598,24 @@ export class Hud {
     free.type = 'button';
     free.addEventListener('click', () => this.actions.free());
     return free;
+  }
+
+  /** The way to the lessons, for somebody who has never flown. */
+  private learnButton(): HTMLButtonElement {
+    const learn = el('button', '', 'Learn to fly');
+    learn.type = 'button';
+    learn.addEventListener('click', () => this.actions.learn());
+    return learn;
+  }
+
+  /** The lessons on the start card, on a page that offers them. */
+  private wayToLessons(): HTMLElement[] {
+    if (!this.lessons.isOffered) return [];
+    const list = this.lessons.list();
+    const learn = this.learnButton();
+    learn.className = 'learn';
+    list.prepend(learn);
+    return [el('h2', '', 'New here? Nine short lessons'), list];
   }
 
   /** From the star to the rings, or back. */
@@ -580,13 +655,14 @@ export class Hud {
 
   /** Something that has just happened, for about two seconds. */
   notice(notice: Notice): void {
+    if (this.isQuiet && notice.kind !== 'note' && notice.kind !== 'camera') return;
     this.race.notice(notice);
   }
 
   /** The same in a few words. With `seconds` it is a line that teaches, low in the middle, and stays so long. */
   toast(text: string, now: number, seconds?: number): void {
     if (seconds === undefined) this.race.notice({ kind: 'note', text });
-    else {
+    else if (!this.isQuiet) {
       this.line = text;
       this.lineUntil = now + seconds;
     }
@@ -594,7 +670,7 @@ export class Hud {
 
   /** How far behind or ahead of a ghost the ship was at a ring. */
   ring(gap?: Gap): void {
-    this.race.notice({ kind: 'ring', gap });
+    this.notice({ kind: 'ring', gap });
   }
 
   showFrames(visible: boolean, mean = 0, worst = 0): void {
@@ -615,10 +691,11 @@ export class Hud {
       el('h1', '', isSystem ? 'The Lighthouse' : 'Momentum flight'),
       el('p', 'lead', isSystem ? SYSTEM_LEAD : RINGS_LEAD),
       says,
+      ...this.wayToLessons(),
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
-      el('div', 'buttons main', go, this.wayButton(isSystem), this.freeButton()),
+      el('div', 'buttons main', ...[go, this.wayButton(isSystem), this.freeButton()]),
       this.ghostBox(0),
     );
     this.fillCard = () => {
@@ -745,7 +822,10 @@ export class Hud {
     this.lineUntil = 0;
     this.race.result(null);
     this.race.show(true);
-    this.listKeys();
+    if (this.isQuiet) {
+      this.keysUp = false;
+      this.race.keys(null);
+    } else this.listKeys();
     this.fillCard = () => {};
     (document.activeElement as HTMLElement | null)?.blur?.();
   }
@@ -870,6 +950,7 @@ export class Hud {
       ),
     );
     this.panel.replaceChildren(
+      ...(this.lessons.isOffered ? [this.learnButton()] : []),
       this.wayButton(false),
       this.wayButton(true),
       this.freeButton(),
@@ -908,6 +989,9 @@ export class Hud {
         ),
         this.tick('Show the turning wheels', this.settings.wheels, (wheels) =>
           this.change({ wheels }),
+        ),
+        this.tick('Show a safe way round a star', this.settings.guide !== 'off', (isOn) =>
+          this.change({ guide: isOn ? 'on' : 'off' }),
         ),
         this.tick('The stream rushes by at the edge', this.settings.edgeRush, (edgeRush) =>
           this.change({ edgeRush }),
