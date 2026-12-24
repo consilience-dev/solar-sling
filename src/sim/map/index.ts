@@ -1,3 +1,4 @@
+export { type FlownWay, type RingAim, ringAim } from './aim';
 export { type Approach, approachTo } from './approach';
 export { type Landing, landingAhead } from './landing';
 export {

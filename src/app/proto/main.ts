@@ -1,7 +1,9 @@
 import '@/ui/fonts';
 import './proto.css';
 import { ghosts, momentum } from '@/sim';
+import type { RingAim } from '@/sim/map';
 import type { ResultData } from '@/ui/race';
+import { padCode } from '../controls/bindings';
 import {
   aim,
   Controls,
@@ -34,13 +36,15 @@ import {
 } from './adapter';
 import { Ahead, isOnWay } from './approach';
 import { Coach, Drills } from './coach';
-import { type Command, commandsFor, SHAKES } from './commands';
+import { COURSE_BUTTONS, type Command, commandsFor, SHAKES } from './commands';
 import { copyState } from './copy';
+import { CourseHold } from './course-hold';
 import { CoursePicker } from './course-picker';
 import {
   buildCourse,
   CORNER_AT,
   chooseCourse,
+  courseBefore,
   courseTitle,
   FIRST_RINGS,
   FLANK_AT,
@@ -53,6 +57,7 @@ import {
   LESSONS_AT,
   LIGHTHOUSE_AT,
   nextCourse,
+  otherSystem,
   PAIR_AT,
   ROW,
   tipOf,
@@ -136,11 +141,12 @@ const TUNING = {
   lessons: 'lessons',
   /** With one of these endings to its address the page starts with that course. */
   courses: {
+    rings: FIRST_RINGS,
     corner: CORNER_AT,
     glide: GLIDE_AT,
     flank: FLANK_AT,
     hairpin: HAIRPIN_AT,
-    /** Two stars that go round each other. Nothing on the page leads there yet. */
+    /** Two stars that go round each other. */
     pair: PAIR_AT,
   } as Readonly<Record<string, number>>,
 };
@@ -255,8 +261,11 @@ class Page {
   /** Frames since the last look at a surface ahead, and whether there was one. */
   private readonly landing = { frames: 0, isAhead: false };
   private readonly ahead = new Ahead();
+  /** Where the ship crosses the plane of the next ring with hands off. */
+  private aim: RingAim | null = null;
   private hasBegun = false;
   private readonly drills = new Drills();
+  private readonly hold = new CourseHold();
   /** The player has been to the lessons in this visit. */
   private isLearning = false;
   private readonly lessons = new LessonDesk(
@@ -317,7 +326,7 @@ class Page {
         },
         again: () => this.restart(this.seed),
         next: () => this.restart(this.next()),
-        system: () => this.restart(LIGHTHOUSE_AT),
+        system: (course) => this.restart(course),
         rings: () => this.restart(FIRST_RINGS),
         free: () => this.restart(FREE_FLIGHT),
         learn: () => this.restart(this.lessons.first),
@@ -549,6 +558,8 @@ class Page {
             this.begin();
           }
         } else if (command === 'next') this.restart(this.next());
+      } else if (this.isHolding(command)) {
+        // It goes there once it has been held for long enough.
       } else if (command === 'show' || command === 'back') {
         if (this.lessons.current) this.showMove();
       } else if (command === 'go') {
@@ -567,6 +578,33 @@ class Page {
         this.hud.toast(ENGINE_TOAST[this.settings.engine], now);
       }
     }
+  }
+
+  /** A button of the D-pad that leads to another course has just gone down in the middle of a flight. */
+  private isHolding(command: Command): boolean {
+    if (command !== 'next' && command !== 'back') return false;
+    const button = COURSE_BUTTONS[command];
+    if (!this.isPadDown(button)) return false;
+    // There it shows the move of the lesson.
+    if (command === 'back' && this.lessons.current) return false;
+    const course = command === 'next' ? this.next() : courseBefore(this.picker.wanted);
+    if (course === null) return true;
+    this.hold.press(
+      button,
+      course,
+      `Hold ${this.hud.padNameOf(button)} for ${courseTitle(course)}`,
+    );
+    return true;
+  }
+
+  private readonly isPadDown = (button: number): boolean =>
+    this.controls.seen().has(padCode(button));
+
+  /** The D-pad held in the middle of a flight goes to the course that it names. */
+  private holdOn(dt: number): void {
+    if (this.hud.cardUp || this.watching) this.hold.drop();
+    const course = this.hold.update(this.isPadDown, dt);
+    if (course !== null) this.restart(course);
   }
 
   /** Shows another flight of this course in place of the player's, until it is closed or raced. */
@@ -668,6 +706,7 @@ class Page {
       this.view.setLock(watch.lock.index);
       this.view.setDriftWarning(false);
       this.view.setApproach(null);
+      this.view.setAim(null);
       // It is the teacher of the glide, and so belongs to the showing.
       this.view.setLanding(this.lessons.current ? momentum.landingAhead(flight) : null);
       this.view.setAhead(this.ahead.taken);
@@ -736,7 +775,11 @@ class Page {
   /** The card before the first flight. */
   private showStart(): void {
     const side = sideOfGate(this.flight.leg);
-    this.hud.showStart(this.settings.engine, courseTitle(this.seed), side, tipOf(this.seed));
+    const { seed } = this;
+    this.hud.showStart(
+      ...([this.settings.engine, courseTitle(seed)] as const),
+      ...([otherSystem(seed), side, tipOf(seed)] as const),
+    );
   }
 
   /** The ring that comes next, or the gate behind them all. */
@@ -759,6 +802,11 @@ class Page {
     const isTold = this.settings.approach && !this.lessons.hasPushMark;
     this.view.setApproach(isTold ? ahead.approach : null);
     this.view.setDriftWarning(ahead.approach === 'fast' && !this.lessons.hasPushMark);
+    // At a star the next ring is the gate behind it.
+    const next = hasRing ? index : GATE;
+    const hasAim = isFlying && !this.loading && !isFreeFlight(leg) && !this.lessons.hasPushMark;
+    this.aim = hasAim ? ahead.aimAt(this.flight, hasRing ? ring : leg.destination) : null;
+    this.view.setAim(this.aim && { ...this.aim, ring: next });
   }
 
   /** What the ship will do at a surface ahead, and how to glide on it the first times that there is one. */
@@ -898,6 +946,7 @@ class Page {
     this.followDevice(now);
     const isChecking = this.checkDelay(dt, now);
     if (!isChecking) this.command(now);
+    this.holdOn(dt);
     const s = this.flight;
     const { watching } = this;
     this.controls.leave(watching ? WATCH_KEYS : this.hud.isResultUp ? RESULT_KEYS : NO_KEYS);
@@ -905,7 +954,7 @@ class Page {
     this.failedFor = Math.max(0, this.failedFor - dt);
     const { isWaiting, wanted } = this.picker;
     const failed = this.failedFor > 0 ? NO_COURSE : null;
-    this.hud.say(isWaiting ? `Loading ${courseTitle(wanted)}` : failed);
+    this.hud.say(isWaiting ? `Loading ${courseTitle(wanted)}` : (failed ?? this.hold.line));
     if (watching) {
       this.controls.settle();
       this.frameWatch(watching, dt, now, draw);
@@ -1147,6 +1196,7 @@ class Page {
       cardUp: this.hud.cardUp,
       charge: s.charge,
       out: roomOf(s),
+      aim: this.aim && { ...this.aim },
       sling: s.sling && { ...s.sling },
       ...gaugesOf(s, { fuel: 0, boosts: 0 }),
     };

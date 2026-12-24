@@ -3,6 +3,7 @@ import { momentum } from '@/sim';
 import { GAME_COLORS } from '../core/palettes';
 import { Glyph, type Marks, RESOURCE_GLYPH } from '../cruise/marks';
 import type { AheadRims, TakenKind } from './ahead';
+import { AIM_DIM, type Aim, drawAim } from './aim';
 import type { ApproachRim } from './approach';
 import { ChargeDial } from './charge-dial';
 import type { Labels } from './labels';
@@ -108,7 +109,7 @@ const TUNING = {
       broken: 12,
       digitPx: 10,
       above: 66,
-      name: 92,
+      name: 56,
     },
     edgePx: 40,
     far: { full: 600, gone: 400 },
@@ -425,6 +426,7 @@ const goalOf = ({ gates, destination }: FlightLeg): string =>
 
 export class FlightHud {
   private readonly a = new Vector3();
+  private readonly over = new Vector3();
   private readonly hue = new Color();
   private readonly anchor = new Vector3();
   private readonly out = new Vector3();
@@ -470,6 +472,8 @@ export class FlightHud {
   private speed: number | null = null;
   /** The surface that the ship is about to meet. */
   landing: Landing | null = null;
+  /** Where the ship crosses the plane of the next ring. */
+  ringAim: Aim | null = null;
   /** The flash of the swirl at the edge as the line parts, 1 to 0. */
   private snap = 0;
 
@@ -548,6 +552,7 @@ export class FlightHud {
     this.rocks(leg, s, pose, time);
     // A star has no plane that the way could cross.
     const isRing = !isFree(leg) && !isLight(ringAt(leg, lock));
+    this.pass(leg, s, camera);
     this.aim(isRing ? ringAt(leg, lock) : null, s, pose, camera, time);
     this.meters(s, pose, camera, time);
     this.gain(pose, camera);
@@ -577,6 +582,13 @@ export class FlightHud {
     if (signs.some((o) => Math.abs(o.x - at.x) < gap.x && Math.abs(o.y - at.y) < gap.y)) return;
     signs.push(at);
     this.labels.add(text, color, x, y, z, Math.tan((camera.fov * Math.PI) / 360));
+  }
+
+  /** So many cu above a place in the picture, however the camera leans. */
+  private signOver(text: string, color: string, at: Vector3, up: number): void {
+    const p = this.over.copy(at);
+    p.addScaledVector(probe.setFromMatrixColumn(this.camera.matrixWorld, 1), up);
+    this.sign(text, color, p.x, p.y, p.z);
   }
 
   /** How far a thing of the leg is from the ship, cu. */
@@ -629,9 +641,23 @@ export class FlightHud {
     this.marker(at, color, camera, share * (approach?.beat ?? 1), time, approach?.dashes ?? 0);
     if (lock === DESTINATION && leg.destination.name) {
       // Over the number. Below it the ship is in the way, and the name would be pushed aside, onto something else.
-      const up = ring.radius + TUNING.marker.name / pxPerCu(middle, camera);
-      this.sign(goalOf(leg), SIGN.goal, x, y + up, z);
+      this.signOver(goalOf(leg), SIGN.goal, middle, this.overNumber(middle, ring.radius));
     }
+  }
+
+  /** Where the ship will pass the next ring, on the ring. A shut gate shows the same, dimmer. */
+  private pass(leg: FlightLeg, s: FlightState, camera: PerspectiveCamera): void {
+    const { ringAim: aim, middle, normal } = this;
+    if (!aim || isFree(leg)) return;
+    const ring = ringAt(leg, aim.ring);
+    placeOf(ring, middle, normal);
+    const isDim = aim.ring === DESTINATION && isShut(leg, s);
+    const color = drawAim(this.own, aim, ring.radius, { middle, normal }, camera, {
+      isLate: this.isLate,
+      isDim,
+    });
+    const at = slideOffPlate(onScreen(middle, camera, TUNING.edge, this.other), camera.aspect);
+    if (!at.held) this.count(at, ring.radius, aim.seconds, color, camera, isDim ? AIM_DIM : 1);
   }
 
   /** What a shut gate waits for, in words over it: the charge, or the rings that are still to be taken. */
@@ -643,8 +669,18 @@ export class FlightHud {
     const text = rings > 0 ? `${rings} MORE TO OPEN` : `CHARGE ${share}%`;
     // From far away the gate is small, and the words must not cover it.
     const { above, px } = TUNING.shut;
-    const up = Math.max(radius * above, px / pxPerCu(this.a.set(x, y, -z), this.camera));
-    this.sign(text, SIGN.shut, x, y + up, -z);
+    const at = this.over.set(x, y, -z);
+    const up = Math.max(radius * above, px / pxPerCu(at, this.camera));
+    // The seconds of the aim stand there already.
+    const hasNumber = this.ringAim?.ring === DESTINATION;
+    this.signOver(text, SIGN.shut, at, hasNumber ? this.overNumber(at, radius) : up);
+  }
+
+  /** How far over a ring's middle a sign clears the number that stands over the ring, cu. */
+  private overNumber(middle: Vector3, radius: number): number {
+    const { name, above } = TUNING.marker;
+    const px = pxPerCu(middle, this.camera);
+    return (Math.max(above, TUNING.arrival.over * radius * px) + name) / px;
   }
 
   /** How far the ring is: in cu, or in seconds once there are only a few. */
@@ -657,9 +693,10 @@ export class FlightHud {
     color: Color,
     camera: PerspectiveCamera,
   ): void {
+    // The aim has the time to the very plane, and writes it.
+    if (this.ringAim) return;
     const { digitPx, above } = TUNING.marker;
-    const { most, over, unit, full, gone } = TUNING.arrival;
-    if (seconds >= most) {
+    if (seconds >= TUNING.arrival.most) {
       this.marks.screenText(
         String(Math.round(away)),
         at.x,
@@ -671,7 +708,21 @@ export class FlightHud {
       );
       return;
     }
-    const alpha = Math.min(1, (seconds - gone) / (full - gone));
+    this.count(at, radius, seconds, color, camera);
+  }
+
+  /** The seconds to a ring, over it. */
+  private count(
+    at: ScreenPoint,
+    radius: number,
+    seconds: number,
+    color: Color,
+    camera: PerspectiveCamera,
+    dim = 1,
+  ): void {
+    const { digitPx, above } = TUNING.marker;
+    const { over, unit, full, gone } = TUNING.arrival;
+    const alpha = dim * Math.min(1, (seconds - gone) / (full - gone));
     if (alpha <= 0) return;
     const rim = over * radius * pxPerCu(this.middle, camera);
     const y = Math.min(HALF_HEIGHT * TUNING.edge, at.y + Math.max(above, rim));

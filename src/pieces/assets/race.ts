@@ -633,7 +633,7 @@ export const FLIGHT_PICTURES: readonly Picture[] = [
     'marks',
     'Markers, arrows and dials',
     'What is drawn round the ship and on what it aims at.',
-    [`${IN}/hud.ts`, 'render/cruise/marks.ts', `${IN}/ahead.ts`],
+    [`${IN}/hud.ts`, 'render/cruise/marks.ts', `${IN}/ahead.ts`, `${IN}/aim.ts`],
     'momentum-ahead-first',
     ['race'],
     'sign',

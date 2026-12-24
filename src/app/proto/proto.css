@@ -359,6 +359,21 @@ button.on {
   margin: 0 0 8px;
 }
 
+/* What came before the race. Quieter than the two systems over it. */
+.practice {
+  flex-wrap: wrap;
+}
+
+.practice .small {
+  margin: 0;
+}
+
+.practice button {
+  padding: 4px 10px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
 .drills button {
   padding: 2px 10px;
   font-size: 12px;

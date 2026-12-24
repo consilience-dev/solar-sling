@@ -21,6 +21,7 @@ import {
   buildCourse,
   CORNER_AT,
   chooseCourse,
+  courseBefore,
   courseFor,
   courseOf,
   courseTitle,
@@ -90,6 +91,16 @@ describe('courses', () => {
       'Course 3',
     ]);
     expect(nextCourse(FREE_FLIGHT)).toBe(1);
+  });
+
+  it('lead back the way they came, and from free flight to the race', () => {
+    const walk = [LIGHTHOUSE_AT];
+    while (walk.length < 5) walk.push(nextCourse(walk.at(-1)!));
+    const back = [walk.at(-1)!];
+    while (back.length < 5) back.push(courseBefore(back.at(-1)!)!);
+    expect(back.reverse()).toEqual(walk);
+    expect(courseBefore(LIGHTHOUSE_AT)).toBeNull();
+    expect(courseBefore(FREE_FLIGHT)).toBe(LIGHTHOUSE_AT);
   });
 
   it('count extra rings apart from those they ask for', () => {

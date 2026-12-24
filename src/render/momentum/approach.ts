@@ -15,9 +15,11 @@ const TUNING = {
   change: 14,
   /** "Steer" beats slowly, so that it is told from the others without colour: beats a second, and how dark it gets. */
   beat: { every: 1, dark: 0.35 },
+  /** The ring's own light while the ship is aimed through it, and while it is aimed beside it. */
+  glow: { through: 1.7, beside: 0.5 },
 };
 
-const COLORS = { line: new Color(1, 1, 1), steer: NOSE, fast: GAME_COLORS.loss };
+const COLORS = { line: GAME_COLORS.gain, steer: NOSE, fast: GAME_COLORS.loss };
 
 /** The rim of the ring that the course asks for next. */
 export class ApproachRim {
@@ -26,13 +28,17 @@ export class ApproachRim {
   /** How bright it is, and how far it is broken into dashes, both 0 to 1. */
   level = 0;
   dashes = 0;
-  /** How far it is a warning, 0 to 1: then the lights of the ring and its marker have the colour of the rim as well. */
+  /** How far it is a warning or says that the aim is good, 0 to 1: then the lights of the ring and its marker have the colour of the rim as well. */
   private warns = 0;
   /** How bright the ring's own light is at this moment of the beat, 1 when it is steady. */
   beat = 1;
   private beats = 0;
   private phase = 0;
   private wanted: Approach = null;
+  /** The ship is aimed through the ring, or beside it, or nothing is known of that. */
+  aimed: 'through' | 'beside' | null = null;
+  /** How bright the ring's own light is by that. */
+  glow = 1;
   private ring: number | null = null;
 
   set(state: Approach): void {
@@ -42,8 +48,13 @@ export class ApproachRim {
   /** `ring` is the lock. The light does not travel from one ring to the next: it begins anew. */
   update(ring: number, dt: number): void {
     const { come, go, change } = TUNING;
-    if (ring !== this.ring) this.level = this.beats = 0;
+    if (ring !== this.ring) {
+      this.level = this.beats = 0;
+      this.glow = 1;
+    }
     this.ring = ring;
+    const lit = this.aimed ? TUNING.glow[this.aimed] : 1;
+    this.glow += (lit - this.glow) * (1 - Math.exp(-come * dt));
     const { wanted } = this;
     this.phase = (this.phase + dt * TUNING.beat.every) % 1;
     this.beat =
@@ -58,7 +69,7 @@ export class ApproachRim {
     const share = this.level === 0 ? 1 : 1 - Math.exp(-change * dt);
     this.color.lerp(COLORS[wanted], share);
     this.dashes += ((wanted === 'fast' ? 1 : 0) - this.dashes) * share;
-    this.warns += ((wanted === 'line' ? 0 : 1) - this.warns) * share;
+    this.warns += ((wanted === 'line' && !this.aimed ? 0 : 1) - this.warns) * share;
     this.beats += ((wanted === 'steer' ? 1 : 0) - this.beats) * share;
     this.level += (1 - this.level) * (1 - Math.exp(-come * dt));
   }
@@ -71,6 +82,7 @@ export class ApproachRim {
   clear(): void {
     this.wanted = this.ring = null;
     this.level = this.dashes = this.warns = this.beats = 0;
-    this.beat = 1;
+    this.beat = this.glow = 1;
+    this.aimed = null;
   }
 }

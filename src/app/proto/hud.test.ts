@@ -29,7 +29,7 @@ function page(isOffered: boolean) {
 function wordsOf(isOffered: boolean, hasBoosts = true, title = 'Course 1'): string {
   const { root, hud } = page(isOffered);
   hud.hasBoosts = hasBoosts;
-  hud.showStart('rocket', title, 'left');
+  hud.showStart('rocket', title, PAIR_AT, 'left');
   return root.textContent ?? '';
 }
 
@@ -86,6 +86,22 @@ it('says on the start card which system it is, and what there is to do', () => {
   }
 });
 
+it('offers the other system beside the way to fly, and the rings and free flight apart from them', () => {
+  const { root, hud } = page(false);
+  hud.showStart('rocket', 'The Lighthouse', PAIR_AT, 'left');
+  const said = (row: string) =>
+    [...root.querySelectorAll(`.card ${row} button`)].map((b) => [b.className, b.textContent]);
+  expect(said('.main')).toEqual([
+    ['go', 'Click to fly'],
+    ['go', 'Race The Pair'],
+  ]);
+  expect(said('.practice').map(([, words]) => words)).toEqual([
+    'Ring courses: fly through rings',
+    'Free flight: moves to try',
+  ]);
+  expect(root.querySelector('.practice')?.textContent).toMatch(/^Practice from before/);
+});
+
 it('ends a line that is no longer true, and leaves another one up', () => {
   const { hud } = page(false);
   // biome-ignore lint/complexity/useLiteralKeys: the words, without a whole frame of the display
@@ -100,28 +116,28 @@ it('ends a line that is no longer true, and leaves another one up', () => {
 it('shows the tip of a map that has one, with the key that the player has for the engine', () => {
   const { root, hud } = page(false);
   const tip = () => root.querySelector<HTMLElement>('.card .tip')!;
-  hud.showStart('rocket', 'The Lighthouse', 'left', tipOf(LIGHTHOUSE_AT));
+  hud.showStart('rocket', 'The Lighthouse', PAIR_AT, 'left', tipOf(LIGHTHOUSE_AT));
   expect(tip().hidden).toBe(false);
   expect(tip().textContent).toContain('hold Space');
   hud.showDevice('pad', { state: 'seen', name: 'A pad', names: 'xbox', standard: true });
   expect(tip().textContent).toContain('hold RT');
-  hud.showStart('rocket', 'The Pair', 'left', tipOf(PAIR_AT));
+  hud.showStart('rocket', 'The Pair', LIGHTHOUSE_AT, 'left', tipOf(PAIR_AT));
   expect(tip().hidden).toBe(true);
 });
 
 it('teaches the swing on the card of the Pair, with the keys or the buttons that the player has for it', () => {
   const { root, hud } = page(false);
-  hud.showStart('rocket', 'The Pair', 'left');
+  hud.showStart('rocket', 'The Pair', LIGHTHOUSE_AT, 'left');
   const lead = () => root.querySelector('.card .lead')?.textContent;
   expect(lead()).toMatch(/turn the nose left past sideways, hold V and Space, and let go/);
   const keys = { ...DEFAULTS.keys, drift: ['KeyG'] };
   hud.setSettings({ ...DEFAULTS, keys });
-  hud.showStart('rocket', 'The Pair', 'left');
+  hud.showStart('rocket', 'The Pair', LIGHTHOUSE_AT, 'left');
   expect(lead()).toContain('hold G and Space');
   hud.showDevice('pad', { state: 'seen', name: 'A pad', names: 'xbox', standard: true });
   expect(lead()).toMatch(/hold \S+ and RT, and let go/);
-  hud.showStart('rocket', 'The Pair', 'right');
+  hud.showStart('rocket', 'The Pair', LIGHTHOUSE_AT, 'right');
   expect(lead()).toContain('turn the nose right past sideways');
-  hud.showStart('rocket', 'The Lighthouse', 'left');
+  hud.showStart('rocket', 'The Lighthouse', PAIR_AT, 'left');
   expect(lead()).not.toContain('hold');
 });
