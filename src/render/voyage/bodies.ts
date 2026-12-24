@@ -13,6 +13,7 @@ import { BALL_LOOKS, GROUND_LOOKS, type GroundLook } from './looks';
 import { Relief } from './relief';
 import { METRES } from './scale';
 import { Terrain } from './terrain';
+import { Trees } from './trees';
 
 type Vec = voyage.Vec;
 
@@ -54,6 +55,8 @@ export interface Sight {
   /** The ship from the star of its system, m, and how it moves. */
   at: Readonly<Vec>;
   v: Readonly<Vec>;
+  /** How high the ground under the ship is over the nearest body's radius, m. */
+  ground: number;
   camera: PerspectiveCamera;
   frame: FrameInfo;
   /** Of the way the ship moves, unit, and the factor of the shift dead ahead. */
@@ -124,6 +127,7 @@ export class Star {
 export class Planet {
   readonly parts;
   readonly terrain: Terrain | null = null;
+  readonly trees: Trees | null = null;
   readonly air: AirUniforms;
   private readonly sky: AirSky | null = null;
   private readonly ball: World | null = null;
@@ -147,6 +151,7 @@ export class Planet {
     map: Texture | null,
     depth: { value: Vector4 },
     heights: readonly ground.HeightMap[] = [],
+    forest: ground.ForestSpec | null = null,
   ) {
     const { at, id, radius } = body;
     this.sun.set(-at[0], -at[1], -at[2]);
@@ -166,8 +171,12 @@ export class Planet {
     this.parts = [this.glare.object as Glare['object'] | World['object']];
     if (this.look) {
       const relief = heights.length > 0 ? new Relief(heights, radius) : null;
-      this.terrain = new Terrain(ctx, body, this.look, this.air, map, starK, depth, relief);
+      this.terrain = new Terrain(ctx, body, this.look, this.air, map, starK, depth, relief, forest);
       this.parts.push(this.terrain.object as never);
+      if (forest) {
+        this.trees = new Trees(ctx, body, this.air, starK, depth);
+        this.parts.push(this.trees.object as never);
+      }
       if (this.look.air) {
         this.sky = new AirSky(ctx, id, this.air);
         this.parts.push(this.sky.object as never);
@@ -210,6 +219,8 @@ export class Planet {
       at.y += ship[1] / 1000;
       at.z += ship[2] / 1000;
       if (isOn) terrain.update(ship, speed2 > 100 ? next : null, camera, frame.time, pixel, order);
+      if (isOn) this.trees?.update(ship, s.ground, camera, pixel, order);
+      else this.trees?.rest();
       if (sky) {
         sky.object.visible = isDisc > 0;
         sky.object.renderOrder = order - 0.5;
@@ -240,6 +251,7 @@ export class Planet {
   /** Nothing of it is wanted now. */
   rest(): void {
     this.terrain?.rest();
+    this.trees?.rest();
   }
 
   /** The light of the whole body, as a point. */
@@ -276,6 +288,7 @@ export class Planet {
 
   dispose(): void {
     this.terrain?.dispose();
+    this.trees?.dispose();
     this.sky?.dispose();
     this.ball?.dispose();
     this.glare.dispose();

@@ -5,12 +5,21 @@ export interface Wish {
   body: string;
   id: ground.TileId;
   key: string;
+  /** The trees of this square, and not its ground. */
+  isGrove?: boolean;
+}
+/** What comes back: the ground of a square, or its trees. */
+export interface Built {
+  body: string;
+  key: string;
+  tile?: ground.TileData;
+  grove?: ground.GroveData;
 }
 export interface TileSource {
   /** What is missing now, the most wanted first. It takes the place of the last list. */
   want(list: readonly Wish[]): void;
   /** A piece that is ready, or null. */
-  take(): { body: string; key: string; tile: ground.TileData } | null;
+  take(): Built | null;
   /** How many are being built. */
   readonly busy: number;
   /** How many pieces one frame may take, if not the usual few. */
@@ -23,7 +32,6 @@ export interface Planetary {
   paint: ground.PaintSpec;
   sun: readonly number[];
 }
-type Built = { body: string; key: string; tile: ground.TileData };
 
 /** Unit direction from a body to its star. */
 export function sunOf(body: voyage.Body): [number, number, number] {
@@ -55,8 +63,11 @@ export class OwnTiles implements TileSource {
     if (!first || this.left <= 0) return null;
     this.left--;
     this.list = others;
-    const { body, key, id } = first;
+    const { body, key, id, isGrove } = first;
     const planet = this.grounds.get(body)!;
+    const { forest } = planet.paint;
+    if (isGrove && forest)
+      return { body, key, grove: ground.growGrove(planet.ground, forest, id, planet.sun) };
     return { body, key, tile: ground.buildTile(planet.ground, planet.paint, id, planet.sun) };
   }
 }

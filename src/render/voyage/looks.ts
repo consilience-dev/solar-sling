@@ -18,6 +18,8 @@ export interface GroundLook {
   grain: readonly [number, number];
   /** Slopes where bare rock begins and is all there is, m to the m, and how clearly its beds stand out. */
   wall: readonly [number, number, number];
+  /** The floor of its woods, linear. */
+  litter?: readonly [number, number, number];
   /** A picture of the whole planet from orbit for the wide colours, and its mean colour, linear. */
   map?: { url: string; mean: readonly [number, number, number] };
   /** How bright it looks from so far that it is a point: the share of light that it gives back. */
@@ -46,6 +48,7 @@ export const GROUND_LOOKS: Readonly<Record<string, GroundLook>> = {
     },
     grain: [0.55, 0.9],
     wall: [0.35, 0.8, 1],
+    litter: [0.034, 0.031, 0.018],
     albedo: 0.2,
   },
   moon: { air: null, grain: [0.5, 0.5], wall: [0.5, 1, 0.3], albedo: 0.12 },

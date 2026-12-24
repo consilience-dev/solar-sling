@@ -142,7 +142,7 @@ const proxima: StarSystem = {
       ...{ id: 'proxima-b', name: 'Proxima b', kind: 'rock', radius: 6.6e6, pull: 10.4 },
       at: PROXIMA_B,
       air: { density: 0.6, height: 7200 },
-      site: [-3, 14],
+      site: [1.469, 12.241],
     },
     {
       id: 'proxima-d',
