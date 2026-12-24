@@ -2,6 +2,7 @@
 uniform vec3 uColor;
 uniform float uGlare; // 0 to 1, even steps of magnitude
 uniform float uReach;
+uniform float uPainted; // 1 with the rays and the veil that a lens or an eye adds, 0 for the point alone
 uniform float uBar;   // half the length of the galaxy's band, as a tangent, 0 where it is a point
 in vec2 vAt;
 out vec4 outColor;
@@ -24,6 +25,6 @@ void main() {
   float power = uGlare * uGlare;
   vec3 deep = pow(uColor, vec3(1.5));
   vec3 light = mix(uColor, vec3(1.0), 0.65 * smoothstep(0.62, 0.8, uGlare)) * disc * (1.5 + LIGHT.x * power);
-  light += deep * (LIGHT.y * halo * power + LIGHT.z * ray * power + LIGHT.w * veil * power);
+  light += deep * (LIGHT.y * halo * power + uPainted * (LIGHT.z * ray + LIGHT.w * veil) * power);
   outColor = vec4(light * rim * smoothstep(0.0, 0.08, uGlare), 0.0);
 }
