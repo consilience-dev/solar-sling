@@ -74,15 +74,15 @@
     }
   },
   "lessonLight": {
-    "version": 1,
+    "version": 2,
     "stamps": {
-      "1": 3492227529
+      "1": 4057774235
     }
   },
   "lessonRiver": {
-    "version": 1,
+    "version": 2,
     "stamps": {
-      "1": 4114271117
+      "1": 1761396713
     }
   },
   "lessonSling": {
@@ -111,9 +111,9 @@
     }
   },
   "lighthouse": {
-    "version": 1,
+    "version": 2,
     "stamps": {
-      "1": 655747648
+      "1": 2186515360
     }
   },
   "mist": {

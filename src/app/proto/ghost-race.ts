@@ -1,7 +1,7 @@
 import { fetchedMap } from '@/pieces';
 import { GHOST_COLORS, type GhostShip } from '@/render/momentum/ghosts';
 import { ghosts, momentum } from '@/sim';
-import { isFreeFlight, ringWorth } from './adapter';
+import { fitTuning, isFreeFlight } from './adapter';
 import { chooseCourse, courseOf, LIGHTHOUSE } from './courses';
 import { deviceHome, type RunHome, runKey } from './run-home';
 import { applySettings, DEFAULTS } from './tune';
@@ -96,7 +96,8 @@ export function defaultTuning(
 ): momentum.FlightTuning {
   const tuning = { ...momentum.FLIGHT_TUNING, ...model };
   applySettings(DEFAULTS, tuning);
-  return Object.assign(tuning, { gateW: ringWorth(leg) });
+  fitTuning(tuning, leg);
+  return tuning;
 }
 
 /** In a system the ghosts fly the lines that its map has for them, and on a course of rings their own way. */

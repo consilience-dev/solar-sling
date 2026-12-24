@@ -35,10 +35,18 @@ describe('makeLighthouse', () => {
   it('has a road of gas from the start round the star to the gate', () => {
     const { mist } = leg;
     expect(momentum.gasAt(mist!, START)!.thick).toBe(1);
-    for (const p of [leg.mist![0]!.tube!.line.at(-1)!, leg.mist![2]!.tube!.line[0]!]) {
-      const { disc } = leg.mist![1]!;
-      expect(momentum.thicknessAt({ ...leg.mist![1]!, disc }, p)).toBeGreaterThan(0.5);
-    }
+    // From buoy to buoy there is gas all the way.
+    leg.guide.forEach((buoy, i) => {
+      const last = leg.guide[i - 1] ?? START;
+      for (const k of [0.25, 0.5, 0.75, 1]) {
+        const p = {
+          x: last.x + k * (buoy.x - last.x),
+          y: last.y + k * (buoy.y - last.y),
+          z: last.z + k * (buoy.z - last.z),
+        };
+        expect(momentum.gasAt(mist!, p)?.thick ?? 0).toBeGreaterThan(0.4);
+      }
+    });
     // On both sides of the gate it drifts toward it.
     for (const side of [-1, 1]) {
       const [nx, ny, nz] = gate.normal;
@@ -50,6 +58,25 @@ describe('makeLighthouse', () => {
       const { flow } = momentum.gasAt(mist!, p)!;
       expect(side * (flow[0] * nx + flow[1] * ny + flow[2] * nz)).toBeLessThan(-30);
     }
+  });
+
+  it('has two streams from the star to the gate that are quicker than any engine', () => {
+    for (const { tube, flow } of leg.mist!.slice(2, 4)) {
+      expect(Math.max(...(flow as number[]))).toBeGreaterThan(momentum.FLIGHT_TUNING.topSpeed);
+      const [first, last] = [tube!.line[0]!, tube!.line.at(-1)!];
+      expect(apart(first, star)).toBeLessThan(star.radius + 250);
+      expect(apart(last, gate)).toBeLessThan(700);
+      // Neither lies in the way of whoever is on the road.
+      expect(apart(first, leg.guide[0]!)).toBeGreaterThan(900);
+    }
+  });
+
+  it('has its gate beyond the star, so that every way bends round it', () => {
+    const [a, b] = [START, gate].map((p) => [p.x - star.x, p.y - star.y, p.z - star.z]);
+    const turn = Math.acos(
+      a!.reduce((sum, v, i) => sum + v * b![i]!, 0) / (Math.hypot(...a!) * Math.hypot(...b!)),
+    );
+    expect((turn * 180) / Math.PI).toBeGreaterThan(140);
   });
 
   it('has buoys along the road, clear of everything solid', () => {

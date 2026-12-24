@@ -323,6 +323,8 @@ export class Hud {
 
   /** In a lesson only its own words are on the screen. */
   isQuiet = false;
+  /** The ship has boosts on this course. Without them the key for one is not listed. */
+  hasBoosts = true;
 
   /** The first key or button for each hand that a lesson names. */
   handNames(): HandNames {
@@ -369,9 +371,9 @@ export class Hud {
   }
 
   private rows(): Row[] {
-    return this.device === 'pad'
-      ? padRows(this.settings, this.names())
-      : keyboardRows(this.settings);
+    const rows =
+      this.device === 'pad' ? padRows(this.settings, this.names()) : keyboardRows(this.settings);
+    return this.hasBoosts ? rows : rows.filter(([, does]) => does !== BOOST);
   }
 
   /** A button as it is printed on what the player holds. */

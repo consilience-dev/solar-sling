@@ -1,4 +1,4 @@
-import { type ghosts, map, momentum } from '@/sim';
+import { ghosts, map, momentum } from '@/sim';
 import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
 
@@ -57,6 +57,15 @@ export function keepFresh(s: Flight): void {
 export const ringWorth = ({ gates }: Readonly<momentum.FlightLeg>): number =>
   gates.length > 3 ? RING_W.many : RING_W.few;
 const RING_W = { few: 0.15, many: 0.08 };
+
+/** A ship arrives in a system without boosts: what it leaves with is what it made of the star. */
+export const hasBoosts = (leg: Readonly<momentum.FlightLeg>): boolean => !ghosts.isSystem(leg);
+
+/** Puts the rules that hang on the course into the tuning, for the player and for every ghost alike. */
+export function fitTuning(tuning: momentum.FlightTuning, leg: Readonly<momentum.FlightLeg>): void {
+  tuning.gateW = ringWorth(leg);
+  tuning.startCharges = hasBoosts(leg) ? momentum.FLIGHT_TUNING.startCharges : 0;
+}
 
 /** Rings taken: those that the course asks for, how many it asks for, and those that are extra. */
 export function ringsOf({ leg, gateTaken }: Readonly<Flight>): {
