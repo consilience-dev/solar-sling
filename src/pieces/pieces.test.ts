@@ -31,7 +31,7 @@ function hasOf({ gates, destination, surfaces }: map.WorldMap): MapHas[] {
 const BODIES: Readonly<Record<string, string>> = {
   'star dwarf': 'white-dwarf',
   star: 'red-dwarf',
-  'planet giant': 'giant-planet',
+  'planet giant': 'gas-giant',
 };
 function bodiesOf(leg: momentum.FlightLeg): string[] {
   const { landmark } = leg as { landmark?: { kind: string; look?: string } };

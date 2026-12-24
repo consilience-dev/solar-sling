@@ -154,7 +154,7 @@ export const MAPS: readonly MapPiece[] = [
     line: 'Through the ring dust along the side of a giant planet.',
     kmPerCu,
     has: ['rings'],
-    bodies: ['giant-planet'],
+    bodies: ['gas-giant'],
     options: { density, ...past },
     async load() {
       const { makeFlankMap } = await import('../gen/momentum/flank');
