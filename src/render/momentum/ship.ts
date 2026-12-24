@@ -124,7 +124,8 @@ export class TumblingShip {
     camera: PerspectiveCamera,
     time: number,
     dt: number,
-    star?: LightInfo,
+    /** What shines on it besides its own lamp. */
+    stars: LightInfo | readonly LightInfo[] = [],
     /** The course has a star to gather light from. */
     gathers = false,
   ): void {
@@ -151,7 +152,7 @@ export class TumblingShip {
     ship.update(look, {
       time,
       dt,
-      lights: star ? [...this.lights, star] : this.lights,
+      lights: this.lights.concat(stars),
       camera,
       modeBlend: 1,
     });
