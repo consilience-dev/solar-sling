@@ -2,8 +2,9 @@
  * The reference pilot for the finale, and with it the proof that the finale can always be won.
  *
  * It does what a good player does: pass the hole on the west side, hold on while its spin takes the
- * speed away, let go when slow enough, turn toward where the diner will be, and hold on to dock.
- * Two choices decide the flight: how close to swing and how slow to let go. The pilot tries them in
+ * speed away, reel in to brake harder until it gets hot, let go when slow enough, turn toward where the
+ * diner will be, and hold on to dock. Three choices decide the flight: how close to swing, whether to
+ * reel in, and how slow to let go. The pilot tries them in
  * simulated flights before it moves, and then flies the best plan that works.
  */
 import type { BalanceConfig } from '@/contracts/balance';
@@ -34,6 +35,13 @@ const TUNING = {
    */
   aimInside: [8, 30, 55],
   aimTolerance: 6,
+  /**
+   * Reeling in to `radius` brakes harder and burns. The pilot does it until the rapidity is within `until`
+   * of letting go or the heat reaches `maxHeat`, and then lets the line out to the swing radius again.
+   */
+  dig: { radius: 135, until: 0.5, maxHeat: 0.75 },
+  /** Reel input per su that the line is too long. */
+  reelGain: 0.1,
   /** Let go this much before the anchor overheats, rad. The hole allows one full sweep per visit. */
   sweepMargin: 0.05,
   /** Assumed speed on the way to the diner, for leading the target. */
@@ -64,19 +72,23 @@ export interface BrakePlan {
   aimInside: number;
   /** Grab when leaving the swing circle instead of when entering it. */
   late: boolean;
+  /** Reel in toward the hole to brake harder. */
+  dig: boolean;
 }
 
-const early = (swingRadius: number, letGoW: number): BrakePlan => ({
+const early = (swingRadius: number, letGoW: number, dig = true): BrakePlan => ({
   swingRadius,
   letGoW,
   aimInside: TUNING.aimInside[0]!,
   late: false,
+  dig,
 });
-const late = (swingRadius: number, letGoW: number, aimInside: number): BrakePlan => ({
+const late = (swingRadius: number, letGoW: number, aimInside: number, dig = true): BrakePlan => ({
   swingRadius,
   letGoW,
   aimInside,
   late: true,
+  dig,
 });
 
 /**
@@ -85,22 +97,32 @@ const late = (swingRadius: number, letGoW: number, aimInside: number): BrakePlan
  * whoever changes the hole, the flow, the diner or the lanes has to find new ones.
  */
 export const REFERENCE_PLANS: ReadonlyArray<{ w: number; lanes: readonly BrakePlan[] }> = [
-  { w: 0.6, lanes: [early(189, 0.42), early(205, 0.385), early(221, 0.35)] },
-  { w: 1.2, lanes: [early(149, 0.595), early(155, 0.56), early(167, 0.49)] },
-  { w: 2, lanes: [early(227, 0.35), late(209, 0.735, 55), late(233, 0.315, 55)] },
-  { w: 2.6, lanes: [late(185, 0.42, 30), late(185, 0.42, 55), late(203, 0.385, 30)] },
-  { w: 3, lanes: [early(173, 0.455), early(173, 0.455), late(173, 0.455, 30)] },
-  { w: 3.3, lanes: [early(161, 0.525), early(167, 0.525), early(173, 0.455)] },
+  { w: 0.6, lanes: [early(189, 0.42), early(205, 0.385), early(205, 0.385)] },
+  { w: 1.2, lanes: [early(173, 0.525), early(173, 0.49), early(167, 0.455)] },
+  { w: 2, lanes: [late(221, 0.7, 30), early(185, 0.77), early(155, 0.595)] },
+  { w: 2.6, lanes: [late(215, 0.665, 30), late(215, 0.665, 55), late(221, 0.735, 55)] },
+  { w: 3, lanes: [late(215, 0.595, 55), late(215, 0.665, 30), late(215, 0.63, 55)] },
+  { w: 3.3, lanes: [late(209, 0.595, 30), late(209, 0.63, 30), late(209, 0.63, 30)] },
   // The speed limit of the game.
-  { w: 3.6, lanes: [early(173, 0.7), early(161, 0.595), early(161, 0.525)] },
+  { w: 3.6, lanes: [late(203, 0.42, 30), late(203, 0.42, 55), late(209, 0.595, 55)] },
 ];
 
-const LAST_RESORT: BrakePlan = { swingRadius: 165, letGoW: 0.5, aimInside: 8, late: false };
+const LAST_RESORT: BrakePlan = {
+  swingRadius: 165,
+  letGoW: 0.5,
+  aimInside: 8,
+  late: false,
+  dig: true,
+};
 
 interface Flight {
   plan: BrakePlan;
   braking: boolean;
+  /** Still reeling in to brake harder. */
+  digging: boolean;
 }
+
+const takeOff = (plan: BrakePlan): Flight => ({ plan, braking: true, digging: plan.dig });
 
 const spot: BodyState = { x: 0, y: 0, vx: 0, vy: 0, radius: 0 };
 const vel = { x: 0, y: 0 };
@@ -128,7 +150,11 @@ function approach(s: TransitState, plan: BrakePlan, out: TransitInput): void {
 }
 
 /** Around the hole. Returns false when it is time to go. */
-function brake(s: TransitState, plan: BrakePlan, out: TransitInput): boolean {
+function brake(s: TransitState, f: Flight, out: TransitInput): boolean {
+  const { plan } = f;
+  const { dig } = TUNING;
+  if (s.heat > dig.maxHeat || s.tWRel < plan.letGoW + dig.until) f.digging = false;
+  reelToward(s, f.digging ? Math.min(dig.radius, plan.swingRadius) : plan.swingRadius, out);
   out.anchor = s.tWRel > plan.letGoW && s.tSweep < s.stats.maxTetherAngle - TUNING.sweepMargin;
   return out.anchor;
 }
@@ -160,27 +186,24 @@ function relativeSpeed(s: TransitState): number {
   return hypot(vel.x, vel.y);
 }
 
-/**
- * Lets line out exactly as fast as the tether reels in. A shorter line winds the ship up, burns it in
- * the inner flow and uses up the sweep, which is the opposite of braking.
- */
-function holdLine(s: TransitState, out: TransitInput): void {
+/** Reels toward a line of `radius`, and once there lets line out as fast as the tether reels in by itself. */
+function reelToward(s: TransitState, radius: number, out: TransitInput): void {
   const { reelAuto, reelK } = s.balance.transit;
-  out.reel = clamp(-reelAuto / reelK, -1, 1);
+  out.reel = clamp((s.tRadius - radius) * TUNING.reelGain - reelAuto / reelK, -1, 1);
 }
 
 function control(s: TransitState, f: Flight, out: TransitInput): void {
   out.anchor = false;
   out.steer = 0;
   out.boost = false;
-  holdLine(s, out);
+  out.reel = 0;
   const tethered = s.mode === ShipMode.Tethered;
   if (tethered && s.tBody !== HOLE) {
     out.anchor = true;
   } else if (!f.braking) {
     dockAt(s, out);
   } else if (tethered) {
-    f.braking = brake(s, f.plan, out);
+    f.braking = brake(s, f, out);
   } else {
     approach(s, f.plan, out);
   }
@@ -208,7 +231,7 @@ export function referenceTracks(spec: SystemSpec, balance: BalanceConfig, stride
 }
 
 function trackOf(s: TransitState, plan: BrakePlan, stride: number): Track {
-  const f: Flight = { plan, braking: true };
+  const f = takeOff(plan);
   const input: TransitInput = { anchor: false, steer: 0, boost: false };
   const lastTick = Math.floor(TUNING.maxSeconds / DT);
   const track: Track = [];
@@ -228,7 +251,7 @@ interface Trial {
 /** Flies a plan from `start` to the end. Returns its cost, or null when it does not dock cleanly in time. */
 function tryPlan(start: TransitState, plan: BrakePlan): number | null {
   const s = transitSim.clone(start);
-  const f: Flight = { plan, braking: true };
+  const f = takeOff(plan);
   const input: TransitInput = { anchor: false, steer: 0, boost: false };
   const lastTick = start.tick + Math.floor(TUNING.maxSeconds / DT);
   let heat = 0;
@@ -251,7 +274,8 @@ function allPlans(w: number): BrakePlan[] {
   for (let swingRadius = swing.from; swingRadius <= swing.to; swingRadius += swing.step) {
     for (let letGoW = from; letGoW <= to; letGoW += step) {
       for (const aimInside of TUNING.aimInside) {
-        list.push({ swingRadius, letGoW, aimInside, late: aimInside !== TUNING.aimInside[0] });
+        const late = aimInside !== TUNING.aimInside[0];
+        for (const dig of [true, false]) list.push({ swingRadius, letGoW, aimInside, late, dig });
       }
     }
   }
@@ -308,7 +332,7 @@ function searchOn(search: Search): boolean {
  */
 export function createBrakePolicy(): BrakePolicy {
   const known = new Map<string, Search>();
-  const flight: Flight = { plan: LAST_RESORT, braking: true };
+  const flight = takeOff(LAST_RESORT);
   let plan: BrakePlan | null = null;
 
   const findPlan = (s: TransitState): BrakePlan | null => {
@@ -336,8 +360,7 @@ export function createBrakePolicy(): BrakePolicy {
       if (s.tick !== 0) throw new Error('the brake policy starts at the rim');
       plan = findPlan(s);
       // Without a clean plan, fly the usual line: a flawed try beats none.
-      flight.plan = plan ?? LAST_RESORT;
-      flight.braking = true;
+      Object.assign(flight, takeOff(plan ?? LAST_RESORT));
     },
     act(s, out) {
       control(s, flight, out);

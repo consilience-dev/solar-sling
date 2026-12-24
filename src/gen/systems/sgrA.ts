@@ -43,10 +43,11 @@ const TUNING = {
     spinLook: 0.9,
     anchor: { ringRadius: 300, minRadius: 96 },
     /**
-     * Half a turn at 150 su against the spin sheds about 1.1 of rapidity. A ship gets one full sweep
-     * of its anchor (a turn and a half) per visit, and that has to be enough to stop from 3.3.
+     * What the hold is about: a hands-off line settles at 168 su, just outside the burning gas, and sheds
+     * 0.18 of rapidity per second there. Reeled in to 130 su it sheds 0.28 and the ship heats up. A stop
+     * from the speed limit takes 8 to 12 seconds on the player's clock.
      */
-    spin: { zoneRadius: 270, rate: 0.21, sense: 1 as const },
+    spin: { zoneRadius: 230, rate: 0.38, sense: 1 as const },
     decay: { iscoRadius: 180, rate: 3 },
     /** Only the inner flow burns, so that the braking circle just outside it can be held for a long time. */
     heat: { radius: 160, rate: 0.35 },
