@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fetchedMap } from '@/pieces';
 import { fetchAllMaps } from '@/pieces/test-kit';
 import { crossing, momentum, starRun } from '@/sim';
+import { applySettings, DEFAULTS } from '../proto/tune';
 import { buildSystem, FIRST_RUN, RunSession, runLine, runTuning } from './session';
 
 const FRAME = 1 / 60;
@@ -94,6 +95,17 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
     expect(starRun.isOver(session.run)).toBe(true);
     session.restart();
     expect(session.before).toBe(results);
+  });
+
+  it('gives the crew the ship that the player has: no keel, and no boosts on arrival', () => {
+    const crew = runTuning();
+    const { keelBite, startCharges, thrust } = crew;
+    for (const device of ['pad', 'keys'] as const) {
+      const player = runTuning();
+      applySettings(DEFAULTS, player, device);
+      expect(player).toMatchObject({ keelBite, startCharges, thrust });
+    }
+    expect([keelBite, startCharges]).toEqual([0, 0]);
   });
 
   it('shows the coast in two seconds, and counts all of it', () => {
