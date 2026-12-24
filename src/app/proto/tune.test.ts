@@ -63,26 +63,17 @@ describe('settings', () => {
     expect(tuning.rollDampingHeld).toBe(1);
   });
 
-  it('fold the keel away for free flight, and take the shorter way to a charge where it was never moved', () => {
+  it('fly the one ship there is, whatever ship or keel an earlier page has saved', () => {
     const tuning = { ...momentum.FLIGHT_TUNING };
     applySettings(DEFAULTS, tuning);
-    expect(tuning.keelBite).toBe(300);
-    expect(applySettings({ ...DEFAULTS, ship: 'free' }, tuning)).toBe(true);
-    expect(tuning.keelBite).toBe(0);
-    expect(tuning.slingPull).toBe(0);
-    applySettings({ ...DEFAULTS, ship: 'sling' }, tuning);
     expect(tuning).toMatchObject({ keelBite: 0, slingPull: 1000 });
-    applySettings({ ...DEFAULTS, ship: 'both' }, tuning);
-    expect(tuning).toMatchObject({ keelBite: 300, slingPull: 1000 });
-    expect(cleanSettings({ ship: 'sling' }).ship).toBe('sling');
-    expect(cleanSettings({ keel: false, keelBite: 200 })).toMatchObject({
-      ship: 'free',
-      keelBite: 200,
-    });
-    // A choice stays. The tick for the keel was no choice of a ship: it was on unless one took it off.
-    expect(cleanSettings({ ship: 'keel' }).ship).toBe('keel');
-    expect(cleanSettings({ keel: true }).ship).toBe('both');
-    expect(cleanSettings(null).ship).toBe('both');
+    for (const saved of [{ ship: 'both' }, { ship: 'free' }, { keel: true, keelBite: 200 }])
+      expect(cleanSettings({ revision: 5, ...saved })).toEqual(DEFAULTS);
+    applySettings({ ...DEFAULTS, slingPull: 600 }, tuning);
+    expect(tuning.slingPull).toBe(600);
+  });
+
+  it('take a new default where an earlier one was never moved', () => {
     expect(cleanSettings({ revision: 3, dodgeKick: 70 }).dodgeKick).toBe(90);
     expect(cleanSettings({ revision: 4, dodgeKick: 70 }).dodgeKick).toBe(70);
     expect(cleanSettings({ revision: 4, stiffness: 0.45 }).stiffness).toBe(0.65);

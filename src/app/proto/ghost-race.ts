@@ -2,7 +2,6 @@ import { lighthouseLines } from '@/gen/momentum';
 import { GHOST_COLORS, type GhostShip } from '@/render/momentum/ghosts';
 import { ghosts, momentum } from '@/sim';
 import { chooseCourse, courseOf, isFreeFlight, LIGHTHOUSE, ringWorth } from './adapter';
-import type { Ship } from './commands';
 import { deviceHome, type RunHome, runKey } from './run-home';
 import { applySettings, DEFAULTS } from './tune';
 
@@ -69,31 +68,9 @@ export type Pasted =
   /** `isHere`: it belongs to the course that is being flown. If not, `words` says to which. */
   | { ok: true; words: string; id: string; isHere: boolean };
 
-/** Ships with a sling, with a keel and with neither are not raced against each other. */
-const shipOf = ({
-  keelBite,
-  slingPull,
-}: Pick<momentum.FlightTuning, 'keelBite' | 'slingPull'>): Ship =>
-  keelBite > 0 ? (slingPull > 0 ? 'both' : 'keel') : slingPull > 0 ? 'sling' : 'free';
-
-function shipOfRun({ rules }: Readonly<ghosts.GhostRun>): Ship {
-  const settings = new Map(rules.settings);
-  const of = (name: string): number => Number(settings.get(name) ?? 0);
-  return shipOf({ keelBite: of('keelBite'), slingPull: of('slingPull') });
-}
-
-/** After the name of a course, for a run that another ship flew. */
-const SHIP_WORDS: Readonly<Record<Ship, string>> = {
-  sling: ', in free flight with the sling',
-  keel: ', with the keel',
-  free: ', in free flight, as before',
-  both: ', with the keel and the sling',
-};
-
-/** What is known of one course, flown with one of the ships, for as long as the page is open. */
+/** What is known of one course, for as long as the page is open. */
 interface Course {
   leg: momentum.FlightLeg;
-  ship: Ship;
   maker: ghosts.GhostMaker;
   best: Rival | null;
   /** Where the best for the settings of the last flight is kept. */
@@ -115,10 +92,9 @@ interface Slot {
 export function defaultTuning(
   leg: Readonly<momentum.FlightLeg>,
   model: Partial<momentum.FlightTuning>,
-  ship: Ship = 'keel',
 ): momentum.FlightTuning {
   const tuning = { ...momentum.FLIGHT_TUNING, ...model };
-  applySettings({ ...DEFAULTS, ship }, tuning);
+  applySettings(DEFAULTS, tuning);
   return Object.assign(tuning, { gateW: ringWorth(leg) });
 }
 
@@ -168,7 +144,7 @@ export class GhostRace {
     this.slots.fill(null);
     this.taken.clear();
     this.tuning = tuning;
-    this.here = isFreeFlight(leg) ? null : this.courseFor(choice, leg, shipOf(tuning));
+    this.here = isFreeFlight(leg) ? null : this.courseFor(choice, leg);
     if (this.here) this.recall(this.here, runKey(choice, tuning));
   }
 
@@ -358,8 +334,7 @@ export class GhostRace {
 
     const { kind, id: courseId, version, options } = run.course;
     const choice = { kind, id: courseId, version, options: Object.fromEntries(options) };
-    const ship = shipOfRun(run);
-    const course = this.courseFor(choice as ghosts.CourseChoice, leg, ship);
+    const course = this.courseFor(choice as ghosts.CourseChoice, leg);
     const code = ghosts.writeRunCode(run);
     const known = course.pasted.find((other) => ghosts.writeRunCode(other.run) === code);
     if (!known) {
@@ -370,8 +345,7 @@ export class GhostRace {
     this.switchOn(course, kept.id);
     const isHere = course === this.here;
     const { name } = look(kept);
-    const way = ship === shipOf(this.tuning) ? '' : SHIP_WORDS[ship];
-    const where = isHere ? '' : ` It is on ${courseName(run)}${way}.`;
+    const where = isHere ? '' : ` It is on ${courseName(run)}.`;
     return { ok: true, words: `${name} is in the list.${where}`, id: kept.id, isHere };
   }
 
@@ -383,13 +357,13 @@ export class GhostRace {
     return ghosts.fitOf(run, { leg: here.leg, tuning, entryW }) === 'same' ? result : null;
   }
 
-  private courseFor(choice: ghosts.CourseChoice, leg: momentum.FlightLeg, ship: Ship): Course {
-    const stamp = `${ghosts.courseStamp(leg)} ${ship}`;
+  private courseFor(choice: ghosts.CourseChoice, leg: momentum.FlightLeg): Course {
+    const stamp = String(ghosts.courseStamp(leg));
     let course = this.courses.get(stamp);
     if (!course) {
-      const tuning = defaultTuning(leg, this.model, ship);
+      const tuning = defaultTuning(leg, this.model);
       const maker = new ghosts.GhostMaker(leg, choice, tuning, this.entryW, crewFor(choice));
-      course = { leg, ship, maker, best: null, key: '', last: null, pasted: [], chosen: null };
+      course = { leg, maker, best: null, key: '', last: null, pasted: [], chosen: null };
       this.courses.set(stamp, course);
     }
     return course;
@@ -402,7 +376,7 @@ export class GhostRace {
     leg: momentum.FlightLeg,
   ): Rival {
     const { entryW } = this;
-    const tuning = from === 'pasted' ? defaultTuning(leg, this.model, shipOfRun(run)) : this.tuning;
+    const tuning = from === 'pasted' ? defaultTuning(leg, this.model) : this.tuning;
     const fit = ghosts.fitOf(run, { leg, tuning, entryW });
     return { id, from, run, result: ghosts.resultOf(run, leg), fit };
   }

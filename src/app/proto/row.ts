@@ -1,6 +1,5 @@
 import { ghosts, momentum } from '@/sim';
 import { buildCourse, chooseCourse, ROW } from './adapter';
-import type { Ship } from './commands';
 import { defaultTuning } from './ghost-race';
 
 const TUNING = {
@@ -17,11 +16,10 @@ export function flyRow(
   move: RowMove,
   entryW: number,
   model: Partial<momentum.FlightTuning>,
-  ship: Ship = 'keel',
 ): ghosts.GhostRun | null {
   const course = chooseCourse(ROW, 1);
   const leg = buildCourse(course);
-  const flight = momentum.createFlight(leg, entryW, defaultTuning(leg, model, ship));
+  const flight = momentum.createFlight(leg, entryW, defaultTuning(leg, model));
   // Without rings the nose is all there is to look along.
   const seen = { freeCam: true, lookX: 0, lookY: 0 };
   const recorder = new ghosts.FlightRecorder(flight, course, seen);

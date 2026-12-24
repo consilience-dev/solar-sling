@@ -35,16 +35,7 @@ import {
 } from './adapter';
 import { Ahead } from './approach';
 import { Coach, Drills } from './coach';
-import {
-  type Command,
-  commandsFor,
-  hasKeel,
-  hasSling,
-  isShip,
-  SHAKES,
-  type Ship,
-  shipAfter,
-} from './commands';
+import { type Command, commandsFor, SHAKES } from './commands';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 import { Hud, type Readout } from './hud';
@@ -81,6 +72,10 @@ const TUNING = {
   firstSeed: 1,
   /** Seconds to read why the ship is being carried back, in the middle of flying. */
   edgeToast: 4,
+  /** The first courses without mist, where a new pilot finds out that nothing slows the ship. */
+  teachesToLetGo: [2, 3] as readonly number[],
+  /** The way to a surface is flown ahead once in so many frames. */
+  landingEvery: 3,
   /** And why a line has parted, s. */
   partedToast: 1.5,
   /** A race that takes so many times its par has gone wrong: the page says how to start over. */
@@ -127,7 +122,9 @@ const SLING_TOASTS = {
   slow: 'Too slow for the sling. It turns speed, and there is none',
 };
 const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
-const GLIDE_TOAST = 'Glide. The field carries you while the belly faces the hull';
+const LANDING_TOAST = 'Come down slower than 40, belly first, to glide';
+const LET_GO_TOAST = 'Let go of the trigger. Out here nothing slows you down';
+const GLIDE_TOAST = 'Glide. Keep the belly toward the hull';
 const BOUNCE_TOAST = 'Bounce. Come down on the hull more softly to glide';
 const GAS_TOASTS = {
   mist: 'Mist slows and steadies you, and fills the tank',
@@ -185,11 +182,18 @@ function copyState(into: Flight, from: Readonly<Flight>): void {
   into.sling = from.sling && { ...from.sling };
 }
 
+const chargeOf = (s: Readonly<Flight>): Readout['charge'] =>
+  s.leg.gates.some((g) => g.light)
+    ? { level: s.charge, light: s.light, isFolded: s.folded > 0 }
+    : null;
+
 /** The numbers of a flight for the display. */
 const readout = (s: Readonly<Flight>): Readout => ({
   speed: share(s.w),
   hull: s.hull,
-  hullOf: HULL,
+  hullOf: s.leg.isSafe ? 0 : HULL,
+  hits: s.hits,
+  charge: chargeOf(s),
   ...ringsOf(s),
   ownSpeed: Math.hypot(s.vx, s.vy, s.vz),
   seconds: s.seconds,
@@ -212,8 +216,6 @@ class Page {
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
   /** A test pilot that flies in place of the hands, for checks and pictures. */
   private pilot: momentum.Pilot | null = null;
-  /** The ship that the player chose for the next flight in the middle of this one. */
-  private nextShip: Ship | null = null;
   private seed = TUNING.courses[window.location.hash] ?? TUNING.firstSeed;
   private flight: Flight;
   private readonly prev: Flight;
@@ -232,6 +234,8 @@ class Page {
   private device: Device = 'keys';
   private padTicks = 0;
   private ticks = 0;
+  /** Frames since the last look at a surface ahead, and whether there was one. */
+  private readonly landing = { frames: 0, isAhead: false };
   private readonly ahead = new Ahead();
   private readonly drills = new Drills();
   /** How the race stood at each ring. */
@@ -327,7 +331,7 @@ class Page {
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
-    const course = chooseCourse(this.seed, this.settings.rocks, hasKeel(this.settings.ship));
+    const course = chooseCourse(this.seed, this.settings.rocks);
     const leg = buildCourse(course);
     this.tuning.gateW = ringWorth(leg);
     // Without rings there is nothing for the camera to look at but where the nose points.
@@ -364,7 +368,6 @@ class Page {
 
   private restart(seed: number): void {
     if (seed !== this.seed) this.drilled = 0;
-    if (this.nextShip) this.boardNext(this.nextShip);
     this.seed = seed;
     this.flight = this.newFlight();
     this.lock.reset(this.flight.leg);
@@ -428,42 +431,12 @@ class Page {
   }
 
   private change(settings: Settings): void {
-    const isOther = settings.ship !== this.settings.ship;
     this.settings = settings;
     this.applyRules();
-    if (isOther) {
-      this.nextShip = null;
-      this.changeShip();
-    }
     this.setControls();
     this.showCamera();
     this.view.setPicture(settings.picture);
     saveSettings(settings);
-  }
-
-  /**
-   * A ship with a keel has courses, ghosts and a best of its own. Between flights they change with the ship. In the
-   * middle of one they wait for the next.
-   */
-  private changeShip(): void {
-    const { outcome, seconds } = this.flight;
-    if (seconds === 0) {
-      this.flight = this.newFlight();
-      this.lock.reset(this.flight.leg);
-      copyState(this.prev, this.flight);
-    } else if (outcome !== null) {
-      const course = chooseCourse(this.seed, this.settings.rocks, hasKeel(this.settings.ship));
-      this.race.start(course, { leg: buildCourse(course), tuning: this.tuning });
-    }
-  }
-
-  /** Before a new flight, which then takes its course and its ghosts by the ship. */
-  private boardNext(ship: Ship): void {
-    this.nextShip = null;
-    this.settings = { ...this.settings, ship };
-    this.applyRules();
-    this.hud.setSettings(this.settings);
-    saveSettings(this.settings);
   }
 
   private command(now: number): void {
@@ -488,15 +461,10 @@ class Page {
           if (this.flight.seconds > 0) this.restart(this.seed);
           else this.begin();
         } else if (command === 'next') this.restart(this.seed + 1);
-        else if (command === 'back') this.hud.setShip(shipAfter(this.settings.ship));
-        else if (isShip(command)) this.hud.setShip(command);
       } else if (command === 'go') continue;
       else if (command === 'again') this.restart(this.seed);
       else if (command === 'next') this.restart(this.seed + 1);
-      else if (isShip(command)) {
-        this.nextShip = command === this.settings.ship ? null : command;
-        this.hud.nextShip(command, now);
-      } else if (command === 'camera') {
+      else if (command === 'camera') {
         if (isFreeFlight(this.flight.leg)) continue;
         this.pressCamera();
       } else if (command === 'engine' && this.bothEngines) {
@@ -597,6 +565,7 @@ class Page {
       this.view.setLock(watch.lock.index);
       this.view.setDriftWarning(false);
       this.view.setApproach(null);
+      this.view.setLanding(null);
       this.view.setAhead(this.ahead.taken);
       const [x, y] = view ? [view.lookX, view.lookY] : this.controls.look();
       this.view.look(x, y);
@@ -620,7 +589,6 @@ class Page {
       this.held,
       {
         engine: this.settings.engine,
-        hasSling: hasSling(this.settings.ship),
         invertPitch: this.settings.invertPitch,
         cameraRight: this.view.cameraRight(),
         cameraUp: this.view.cameraUp(),
@@ -666,20 +634,40 @@ class Page {
     this.view.setDriftWarning(ahead.approach === 'fast');
   }
 
+  /** What the ship will do at a surface ahead, and how to glide on it the first times that there is one. */
+  private watchLanding(isFlying: boolean, now: number): void {
+    const { landing } = this;
+    landing.frames += 1;
+    if (!isFlying || this.loading) landing.isAhead = false;
+    else if (landing.frames < TUNING.landingEvery) return;
+    landing.frames = 0;
+    const next = isFlying && !this.loading ? momentum.landingAhead(this.flight) : null;
+    this.view.setLanding(next);
+    if (next && !landing.isAhead && this.coach.explain('landing'))
+      this.hud.toast(LANDING_TOAST, now, TUNING.edgeToast);
+    landing.isAhead = next !== null;
+  }
+
   /** Points out what a dodge is for and what brings it back. */
   private hintDodge(dt: number, now: number): void {
     const s = this.flight;
     const isFlying = this.flying && !this.paused && s.outcome === null;
     const isRinged = isFlying && !this.loading && this.view.rockAhead();
     this.watchApproach(isFlying, dt);
-    this.hud.prompt(
-      this.coach.prompt(
-        // On the sling the ship does not go straight on, so no rock ahead is one to dodge.
-        { isRocked: isRinged && !s.sling, isTooLate: this.ahead.approach === 'fast' },
-        { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, line: slingOffer(s) },
-        dt,
-      ),
+    this.watchLanding(isFlying, now);
+    const move = this.coach.prompt(
+      // On the sling the ship does not go straight on, so no rock ahead is one to dodge.
+      { isRocked: isRinged && !s.sling, isTooLate: this.ahead.approach === 'fast' },
+      { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, line: slingOffer(s) },
+      dt,
     );
+    this.hud.prompt(move);
+    // A prompt covers a line of words, so this one waits for its end.
+    if (isFlying && TUNING.teachesToLetGo.includes(this.seed)) {
+      const speed = Math.hypot(s.vx, s.vy, s.vz);
+      if (this.coach.letGo(this.hands.thrust > 0, speed, dt, move === null))
+        this.hud.toast(LET_GO_TOAST, now, TUNING.edgeToast);
+    }
     for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {
       const { type, cause } = event;
       if (type === 'flipReset' || type === 'dodgeReady') this.hud.notice({ kind: 'charge' });
@@ -860,6 +848,7 @@ class Page {
       hits: s.hits,
       hull: s.hull,
       hullOf: HULL,
+      isSafe: s.leg.isSafe ?? false,
       ...ringsOf(s),
       goneBackFor: this.lock.goneBackFor,
       longestChain: s.longestChain,
@@ -867,24 +856,12 @@ class Page {
       dodges: s.dodges,
       stalls: s.stalls,
       driftRemoved: s.driftRemoved,
-      keel:
-        s.tuning.keelBite > 0
-          ? {
-              bite: s.tuning.keelBite,
-              grip: s.tuning.keelGrip,
-              scrubbed: s.scrubbed,
-              drifted: s.driftSeconds,
-            }
-          : null,
-      sling:
-        s.tuning.slingPull > 0
-          ? {
-              pull: s.tuning.slingPull,
-              reach: s.tuning.slingReach,
-              slings: s.slings,
-              fuel: s.slingFuel,
-            }
-          : null,
+      sling: {
+        pull: s.tuning.slingPull,
+        reach: s.tuning.slingReach,
+        slings: s.slings,
+        fuel: s.slingFuel,
+      },
       rocksBroken: s.rocksBroken,
       flipResets: s.flipResets,
       gateResets: s.gateResets,

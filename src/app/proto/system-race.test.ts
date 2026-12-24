@@ -11,7 +11,7 @@ const DT = 1 / 120;
 const LEG = makeLighthouse();
 const LINES = lighthouseLines();
 const MARKS = ['Quarter charge', 'Half charge', 'Three quarters', 'Gate open'];
-const settings = () => defaultTuning(LEG, MODEL, 'sling');
+const settings = () => defaultTuning(LEG, MODEL);
 
 /** The player's flight round the star, on one of the ghosts' lines but at a pace of its own. */
 function fly(share: number, change: Partial<momentum.FlightTuning> = {}, each = noStep) {

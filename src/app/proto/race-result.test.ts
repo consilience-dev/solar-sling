@@ -33,6 +33,15 @@ describe('the result of a flight', () => {
     expect(resultData({ ...ended, report: { ...report, seconds: 60 } }).medal).toBeNull();
   });
 
+  it('gives the par, and asks for a flight with few hits where hits end none', () => {
+    expect(resultData(ended)).toMatchObject({
+      isSafe: false,
+      par: { seconds: 46.875, hits: null },
+    });
+    const safe = { ...ended, report: { ...report, isSafe: true } };
+    expect(resultData(safe)).toMatchObject({ isSafe: true, par: { seconds: 46.875, hits: 1 } });
+  });
+
   it('gives none for a ring missed, for practice, or for a flight that did not arrive', () => {
     for (const change of [{ gates: 5 }, { isPractice: true }, { outcome: 'wrecked' as const }])
       expect(resultData({ ...ended, report: { ...report, ...change } }).medal).toBeNull();

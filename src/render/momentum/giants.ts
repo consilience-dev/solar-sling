@@ -1,0 +1,254 @@
+import {
+  AdditiveBlending,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  Float32BufferAttribute,
+  GLSL3,
+  Group,
+  IcosahedronGeometry,
+  Matrix4,
+  Mesh,
+  RingGeometry,
+  ShaderMaterial,
+  Vector3,
+  Vector4,
+} from 'three';
+import type { Rng } from '@/contracts';
+import { makeRng } from '@/core/prng';
+import type { momentum } from '@/sim';
+import type { RenderContext } from '../core/types';
+import giantsFrag from './glsl/giants.frag.glsl?raw';
+import giantsVert from './glsl/giants.vert.glsl?raw';
+
+/**
+ * The big bodies of a map: they stand still, and a pilot finds the way by them. A ship hits balls, so each body is made
+ * of the balls of the course, and what is drawn is where they are.
+ */
+const TUNING = {
+  detail: 13,
+  /** Balls that touch grow together over this share of the smaller one. The skin stands out by a quarter of it at most. */
+  neck: 0.12,
+  /** The skin has dents, inward only, this deep as a share of the ball. */
+  dents: 0.055,
+  /** The split glows over this share of the ball round the place where the other half is nearest. */
+  heat: 1.15,
+  /** Loose stones round a body, in shares of its radius. They are out of every way, and nothing hits them. */
+  rubble: {
+    count: 900,
+    from: 1.3,
+    to: 1.8,
+    size: [0.006, 0.05] as const,
+    /** Half of how thick the ring is, and how fast it goes round, rad/s. */
+    thick: 0.035,
+    turns: 0.02,
+    /** It leans from level by up to this much, rad. */
+    lean: 0.6,
+  },
+  /** Light where no star of the course gives any: the same that falls on the ship, from above on the left. */
+  sun: { way: [-0.45, 0.68, 0.57] as const, color: new Color(1.5, 1.32, 1.1) },
+};
+
+export const GIANT_KINDS = ['long', 'split', 'rubble'] as const;
+export type GiantKind = (typeof GIANT_KINDS)[number];
+/** One body: the rocks of the leg that it is made of. */
+export interface Giant {
+  kind: GiantKind;
+  rocks: readonly number[];
+}
+type Ball = Pick<momentum.FlightLeg['rocks'][number], 'x' | 'y' | 'z' | 'radius'>;
+
+/** The big bodies of a course. */
+export const giantsOf = (leg: momentum.FlightLeg): readonly Giant[] =>
+  ((leg as { giants?: readonly Giant[] }).giants ?? []).filter((g) => GIANT_KINDS.includes(g.kind));
+
+/** How far a point is outside the balls, grown together over `k`. */
+function outside(p: Vector3, balls: readonly { at: Vector3; radius: number }[], k: number): number {
+  let d = Infinity;
+  for (const { at, radius } of balls) {
+    const e = p.distanceTo(at) - radius;
+    const h = Math.max(0, k - Math.abs(d - e)) / k;
+    d = Math.min(d, e) - (Number.isFinite(d) ? (h * h * k) / 4 : 0);
+  }
+  return d;
+}
+
+const clamp = (x: number) => Math.min(1, Math.max(0, x));
+
+/** From 0 to 1, slow and without a direction of its own. */
+const lumps = ({ x, y, z }: Vector3): number =>
+  0.5 +
+  0.25 * Math.sin(x * 4.1 + 2 * Math.sin(y * 2.3)) * Math.sin(y * 5.2 + z) * Math.sin(z * 4.6 - x) +
+  0.25 * Math.sin(x * 9.7 + z * 3.1) * Math.sin(y * 8.3 - x * 2.9);
+
+/** The skin of one body, in world axes round its middle. */
+export function giantSkin(kind: GiantKind, rocks: readonly Ball[]) {
+  const { detail, neck, dents, heat } = TUNING;
+  const middle = new Vector3();
+  for (const r of rocks) middle.add(new Vector3(r.x, r.y, -r.z).divideScalar(rocks.length));
+  const balls = rocks.map((r) => ({
+    at: new Vector3(r.x, r.y, -r.z).sub(middle),
+    radius: r.radius,
+  }));
+  const size = Math.max(...balls.map((b) => b.at.length() + b.radius));
+  const k = neck * Math.min(...balls.map((b) => b.radius));
+  // From end to end, or straight up where there is only one ball.
+  const axis = new Vector3(0, 1, 0);
+  if (balls.length > 1) axis.subVectors(balls.at(-1)!.at, balls[0]!.at).normalize();
+  const unit = new IcosahedronGeometry(1, detail).getAttribute('position');
+  const position: number[] = [];
+  const normal: number[] = [];
+  const body: number[] = [];
+  const [p, q, way] = [new Vector3(), new Vector3(), new Vector3()];
+  const slope = [new Vector3(k / 4, 0, 0), new Vector3(0, k / 4, 0), new Vector3(0, 0, k / 4)];
+  for (const ball of balls) {
+    const others = balls.filter((b) => b !== ball);
+    for (let i = 0; i < unit.count; i += 3) {
+      const corners = [0, 1, 2].map((j) =>
+        way
+          .fromBufferAttribute(unit, i + j)
+          .normalize()
+          .clone(),
+      );
+      const hidden = corners.every((d) => {
+        p.copy(ball.at).addScaledVector(d, ball.radius);
+        return others.some((o) => p.distanceTo(o.at) < o.radius - k);
+      });
+      if (hidden) continue;
+      for (const d of corners) {
+        let far = ball.radius + k;
+        for (let step = 0; step < 8; step++)
+          far -= outside(p.copy(ball.at).addScaledVector(d, far), balls, k);
+        p.copy(ball.at).addScaledVector(d, far);
+        const n = way.set(
+          ...(slope.map(
+            (e) => outside(q.copy(p).add(e), balls, k) - outside(q.copy(p).sub(e), balls, k),
+          ) as [number, number, number]),
+        );
+        n.normalize();
+        p.addScaledVector(n, -dents * ball.radius * lumps(q.copy(p).divideScalar(ball.radius)));
+        const gap = Math.min(...others.map((o) => p.distanceTo(o.at) - o.radius), Infinity);
+        const nearest =
+          Math.min(...others.map((o) => ball.at.distanceTo(o.at) - o.radius)) - ball.radius;
+        const hot = kind === 'split' ? clamp(1 - (gap - nearest) / (heat * ball.radius)) : 0;
+        position.push(p.x, p.y, p.z);
+        normal.push(n.x, n.y, n.z);
+        body.push(p.dot(axis) / size, hot, GIANT_KINDS.indexOf(kind), size);
+      }
+    }
+  }
+  return { middle, size, position, normal, body };
+}
+
+/** The stones of a ring of rubble round a ball with this radius, flat round the y axis. */
+function stones(rng: Rng, radius: number): BufferGeometry {
+  const { count, from, to, size, thick } = TUNING.rubble;
+  const stone = new IcosahedronGeometry(1, 0).getAttribute('position');
+  const position: number[] = [];
+  const normal: number[] = [];
+  const body: number[] = [];
+  const [p, n] = [new Vector3(), new Vector3()];
+  for (let i = 0; i < count; i++) {
+    const turn = rng.range(0, 2 * Math.PI);
+    // Most stones are small.
+    const big = radius * (size[0] + (size[1] - size[0]) * rng.float() ** 3);
+    const far = radius * rng.range(from, to);
+    const at = new Vector3(Math.cos(turn) * far, rng.normal() * thick * radius * 0.5, 0);
+    at.z = Math.sin(turn) * far;
+    const spin = new Matrix4().makeRotationAxis(
+      n.set(rng.normal(), rng.normal(), rng.normal() + 0.01).normalize(),
+      rng.range(0, 2 * Math.PI),
+    );
+    const flat = new Vector3(1, rng.range(0.5, 0.9), rng.range(0.6, 1));
+    for (let k = 0; k < stone.count; k++) {
+      p.fromBufferAttribute(stone, k).multiply(flat).applyMatrix4(spin);
+      n.copy(p).normalize();
+      p.multiplyScalar(big).add(at);
+      position.push(p.x, p.y, p.z);
+      normal.push(n.x, n.y, n.z);
+      // As pale as the ground away from the belt.
+      body.push(1, 0, GIANT_KINDS.indexOf('rubble'), radius);
+    }
+  }
+  return geometryOf({ position, normal, body });
+}
+
+/** The plane of that ring, for its dust. */
+function sheet(radius: number): BufferGeometry {
+  const { from, to } = TUNING.rubble;
+  const flat = new RingGeometry(from * radius, to * radius, 96, 1).rotateX(-Math.PI / 2);
+  const { count } = flat.getAttribute('position');
+  const body = Array.from({ length: count }, () => [1, 0, 2, radius]).flat();
+  return flat.setAttribute('aBody', new Float32BufferAttribute(body, 4));
+}
+
+function geometryOf(of: Record<'position' | 'normal' | 'body', number[]>): BufferGeometry {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(of.position, 3));
+  geometry.setAttribute('normal', new Float32BufferAttribute(of.normal, 3));
+  geometry.setAttribute('aBody', new Float32BufferAttribute(of.body, 4));
+  return geometry;
+}
+
+export class Giants {
+  readonly object = new Group();
+  private readonly rings: Mesh[] = [];
+  private readonly material: ShaderMaterial;
+  private readonly sheet: ShaderMaterial;
+
+  /** `star` is the place of the course's own star, whose light falls on them, in world axes. */
+  constructor(ctx: RenderContext, leg: momentum.FlightLeg, star: Vector3 | null = null) {
+    const { sun, rubble } = TUNING;
+    const light = star ? new Vector4(star.x, star.y, star.z, 1) : new Vector4(...sun.way, 0);
+    this.material = new ShaderMaterial({
+      ...{ name: 'giants', glslVersion: GLSL3 },
+      ...{ vertexShader: giantsVert, fragmentShader: ctx.glsl(giantsFrag) },
+      uniforms: {
+        ...{ uTime: ctx.shared.uTime, uSun: { value: light }, uSunColor: { value: sun.color } },
+      },
+    });
+    this.sheet = new ShaderMaterial({
+      ...{ name: 'giants-dust', glslVersion: GLSL3 },
+      ...{ vertexShader: giantsVert, fragmentShader: ctx.glsl(giantsFrag) },
+      uniforms: this.material.uniforms,
+      defines: { SHEET: '', FROM: rubble.from.toFixed(3), TO: rubble.to.toFixed(3) },
+      ...{ transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide },
+    });
+    const rng = makeRng(leg.seed).fork('giants');
+    for (const { kind, rocks } of giantsOf(leg)) {
+      const skin = giantSkin(
+        kind,
+        rocks.map((i) => leg.rocks[i]!),
+      );
+      this.add(new Mesh(geometryOf(skin), this.material), 'giant', skin.middle);
+      if (kind !== 'rubble') continue;
+      const ring = new Mesh(stones(rng, skin.size), this.material);
+      this.add(ring, 'giant-rubble', skin.middle);
+      const lean = rubble.lean;
+      ring.rotation.set(rng.range(-lean, lean), 0, rng.range(-lean, lean), 'XZY');
+      this.rings.push(ring);
+      ring.add(new Mesh(sheet(skin.size), this.sheet));
+      // The belt on the ground lies under the ring.
+      this.object.children.at(-2)!.rotation.copy(ring.rotation);
+    }
+  }
+
+  private add(mesh: Mesh, name: string, at: Vector3): void {
+    mesh.name = name;
+    mesh.position.copy(at);
+    this.object.add(mesh);
+  }
+
+  update(dt: number): void {
+    for (const ring of this.rings) ring.rotateY(TUNING.rubble.turns * dt);
+  }
+
+  dispose(): void {
+    this.object.removeFromParent();
+    this.object.traverse((o) => {
+      if (o instanceof Mesh) o.geometry.dispose();
+    });
+    this.material.dispose();
+    this.sheet.dispose();
+  }
+}
