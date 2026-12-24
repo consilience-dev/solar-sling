@@ -5,7 +5,16 @@ import { clockChecks } from './two-clocks';
 
 const run = (finish: number, charge: number): Run => ({
   name: 'over the star',
-  shape: { side: 90, height: 67, speed: 341, swept: 150 },
+  shape: {
+    star: '',
+    bright: 300,
+    isBoth: false,
+    hasMirror: true,
+    side: 90,
+    height: 67,
+    speed: 341,
+    swept: 150,
+  },
   charge,
   finish,
   ship: finish + crossingSeconds(charge, 4),
@@ -32,6 +41,19 @@ describe('the choice between the clocks', () => {
 
   it('is undone by a nearly best run that costs next to nothing, however far behind the quickest is', () => {
     expect(verdicts(quick, young, run(13.4, 1.5)).C4b).toBe('fail');
+  });
+
+  it('asks a second of the steady pilot, and looks at the perfect one for the charge of the quickest run', () => {
+    // The steady pilot's two of the Lighthouse's third version, and the first version's that failed.
+    const calm = [run(8.66, 1.37), run(9.74, 2.14)];
+    const sharp = [run(6.93, 1), run(8.72, 2.39)];
+    const both = Object.fromEntries(
+      clockChecks({ steady: calm, perfect: sharp, obvious: [] }).map((c) => [c.id, c]),
+    );
+    expect(both.C4b!.verdict).toBe('pass');
+    expect(both.Z13!.verdict).toBe('pass');
+    expect(both.Z13!.says).toMatch(/^perfect: 1\.00.*Steady: 1\.37/);
+    expect(verdicts(run(8.66, 1.37), run(9.74, 1.8)).C4b).toBe('fail');
   });
 
   it('is not there without a run', () => {

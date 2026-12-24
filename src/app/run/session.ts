@@ -38,10 +38,15 @@ const TUNING = {
   startFuel: 100,
 };
 
-/** The flight's own settings, but for rapidity, which neither starlight nor a hit changes in a run. */
+/**
+ * The ship as everybody flies it, the crew too: it has no keel, and it comes into a system without boosts. Rapidity is
+ * the crossing's alone, so neither starlight nor a hit changes it.
+ */
 export const runTuning = (): momentum.FlightTuning => ({
   ...momentum.FLIGHT_TUNING,
   startFuel: TUNING.startFuel,
+  startCharges: 0,
+  keelBite: 0,
   gateW: 0,
   hitW: 0,
   skimW: 0,

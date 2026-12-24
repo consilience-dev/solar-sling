@@ -49,7 +49,12 @@ export function watch(
 ): Watched {
   const s = startAt(place, mark);
   const dt = flight.STEP_SECONDS;
-  const above = (): number => length(fromStar(place, s)) - place.star.radius;
+  const { stars } = place;
+  /** From the surface of the nearest star. */
+  const above = (): number =>
+    Math.min(...stars.map((star) => length(fromStar(star, s)) - star.radius));
+  const isLit = (share: number): boolean =>
+    stars.some((star) => length(fromStar(star, s)) <= share * star.bright);
   let best: Omit<Quiet, 'isBefore'> = { from: 0, to: 0, heights: [above(), above()] };
   let since = { at: 0, height: above() };
   let nose: Vec = [...s.nose];
@@ -73,13 +78,13 @@ export function watch(
     const height = above();
     const isComing = height < nearest.height;
     if (isComing) nearest = { at: s.seconds, height };
-    if (height + place.star.radius <= (place.star.light?.at ?? 0)) lit = s.seconds;
+    if (isLit(1)) lit = s.seconds;
     const lean = (acos(clamp(dot(s.nose, unit([s.vx, s.vy, s.vz])), -1, 1)) * 180) / PI;
     // A nose that wanders while the ship coasts does no harm: what counts is a burn to the side.
     if (lean <= degrees) off = 0;
     else if (isBurning) off += seconds;
     // Until it is past the star and clear of it, it may turn as it likes. A wide pass is never in that light.
-    if (isComing || height + place.star.radius <= TUNING.passed * (place.star.light?.at ?? 0)) {
+    if (isComing || isLit(TUNING.passed)) {
       aside = { seconds: 0, most: 0 };
       off = 0;
     } else
