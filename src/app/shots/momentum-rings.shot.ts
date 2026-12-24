@@ -73,7 +73,7 @@ const round = (from: number[], to: number[], lock: number) => ({
   },
 });
 /** The landmark of a ring map, whichever kind it is given. */
-const landmark = (kind: 'moon' | 'station' | 'wreck', far: number) => ({
+const landmark = (kind: 'moon' | 'station' | 'wreck', far: number, behind = false) => ({
   ...{
     leg: { ...map, landmark: { ...map.landmark, kind } },
     seconds: 1.2,
@@ -83,6 +83,9 @@ const landmark = (kind: 'moon' | 'station' | 'wreck', far: number) => ({
     const { x, y, z, radius } = map.landmark;
     Object.assign(s, { x: x + radius * 0.5, y: y + radius * 0.3, z: z - radius * far });
     Object.assign(s, { vx: 0, vy: 0, vz: 160, nose: [0, 0, 1], up: [0, 1, 0], right: [1, 0, 0] });
+    // Beyond it, looking back at the side that no light falls on.
+    if (behind)
+      Object.assign(s, { z: z + radius * far, vz: -160, nose: [0, 0, -1], right: [-1, 0, 0] });
   },
 });
 /** On the flank between two rings, counted from the start: this share of the way, so far below the straight way. */
@@ -163,6 +166,7 @@ export default [
     flight(`approach-${approach}-far`, { ...near(2, 750), approach }),
   ]),
   flight('landmark-moon', landmark('moon', 3)),
+  flight('landmark-moon-night', landmark('moon', 3, true)),
   flight('landmark-station', landmark('station', 3)),
   flight('landmark-wreck', landmark('wreck', 3)),
   flight('landmark-planet', heavy({ kind: 'planet', look: 'giant' }, 1500, 1.06, 0.3)),
