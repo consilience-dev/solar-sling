@@ -1,7 +1,7 @@
 import { SRGBColorSpace, Texture } from 'three';
+import { type Planetary, sunOf } from '@/render/voyage';
 import { GROUND_MAPS } from '@/render/voyage/looks';
 import { ground, voyage } from '@/sim';
-import { type Planetary, sunOf } from './tiles';
 
 /** A file of the page, unpacked by the browser itself. */
 async function inflate(url: string): Promise<Uint8Array> {

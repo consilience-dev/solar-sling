@@ -22,7 +22,11 @@ body {
   top: 50%;
   left: 50%;
   width: 240px;
+  padding: 40px 60px;
+  border-radius: 12px;
+  background: #0b0720;
   text-align: center;
+  z-index: 1;
   transform: translate(-50%, -50%);
 }
 .loading b {

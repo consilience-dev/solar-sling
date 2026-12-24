@@ -3,12 +3,12 @@ import '@/ui/tokens.css';
 import './voyage.css';
 import { Vector3 } from 'three';
 import { defaultQuality } from '@/render/core/quality';
-import { openVoyage, type TileSource } from '@/render/voyage';
+import { OwnTiles, openVoyage, type TileSource } from '@/render/voyage';
 import { voyage } from '@/sim';
 import type { Commands } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
 import { loadGrounds } from './grounds';
-import { HelperTiles, OwnTiles } from './tiles';
+import { HelperTiles } from './tiles';
 import { lengthWords, speedWords, timeWords } from './words';
 
 /** One flight, by hand or by the computer, from the ground of a planet to the ground of another star's planet. */
@@ -28,7 +28,11 @@ const TUNING = {
   note: 5,
   /** Watching: from the ground to the take-off, and from the arrival to the way down, s. */
   watch: { start: 2.5, land: 0.4 },
+  /** Watching, the camera looks back at the planet that the ship leaves, between these heights, m. */
+  back: [1500, 60_000_000],
   drag: 0.5,
+  /** Frames that the first ground may take before the flight begins without the last of it. */
+  ready: 1500,
   /** Frames this long are counted as waits, ms. */
   wait: 50,
 };
@@ -178,7 +182,6 @@ const card = make(
   ),
 );
 page.append(instruments, mark, note, proof, tools, card);
-loading.remove();
 
 function hideCard(): void {
   card.hidden = true;
@@ -355,7 +358,10 @@ function frame(dt: number, took = dt * 1000): void {
   time += dt;
   shown = between(Math.max(0, Math.min(1, left / TUNING.step)));
   const info = { alpha: 1, dt, time };
-  view.look(...(dragFrom ? drag : (controls.look() as [number, number])));
+  const [from, to] = TUNING.back;
+  const isLeaving = isWatching && state.order?.kind === 'drive' && state.near.id === TUNING.start;
+  const looksBack = isLeaving && state.height > from! && state.height < to!;
+  view.look(...(dragFrom ? drag : looksBack ? ([0, 1] as const) : controls.look()));
   view.update(shown, info, target);
   game.render(info);
   display(dt, took);
@@ -405,7 +411,27 @@ Object.assign(window, {
       target = id;
     },
     view,
+    game,
+    get proof() {
+      return { longest, waits, ...view.status };
+    },
   },
 });
+/** The one wait of the page: until all the ground round the ship is there. */
+async function getReady(): Promise<void> {
+  loading.firstChild!.textContent = 'Building the ground';
+  for (let i = 0; i < TUNING.ready; i++) {
+    time += TUNING.step;
+    view.update(state, { alpha: 1, dt: TUNING.step, time }, target);
+    if (view.status.waiting === 0 && tiles.busy === 0 && i > 2) break;
+    await new Promise((go) => setTimeout(go, 1000 / 60));
+  }
+  view.warm();
+}
 if (isStepped) frame(0);
-else requestAnimationFrame(loop);
+else {
+  await getReady();
+  view.jump();
+  requestAnimationFrame(loop);
+}
+loading.remove();

@@ -14,6 +14,7 @@ export interface WorldGround extends Omit<GroundSpec, 'maps'> {
 const GREY: PaintSpec = {
   ...{ dust: [0.13, 0.125, 0.115], sand: [0.09, 0.086, 0.08], scree: [0.12, 0.115, 0.105] },
   ...{ rock: [0.15, 0.143, 0.132], rock2: [0.1, 0.096, 0.09] },
+  lands: 0.6,
 };
 
 const bare = {
@@ -54,8 +55,9 @@ export const WORLD_GROUNDS: Readonly<Record<string, WorldGround>> = {
     ...{ craters: 0.05, gullies: 1, layers: 0.45 },
     // Dark lava with pale dust on it, and the side that never sees its star is under ice.
     paint: {
-      ...{ dust: [0.3, 0.25, 0.2], sand: [0.11, 0.1, 0.098], scree: [0.16, 0.14, 0.125] },
+      ...{ dust: [0.34, 0.27, 0.2], sand: [0.085, 0.082, 0.085], scree: [0.16, 0.14, 0.125] },
       ...{ rock: [0.12, 0.105, 0.098], rock2: [0.075, 0.07, 0.072] },
+      lands: 1,
       ice: { tone: [0.72, 0.77, 0.8], from: 0.3, full: 0.12 },
     },
   },

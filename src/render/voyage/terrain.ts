@@ -135,6 +135,16 @@ export class Terrain {
       blendDst: ZeroFactor,
     });
     this.object.name = `ground-${body.id}`;
+    // One without any ground in it: with it the shader is made ready before the first real piece is here.
+    const empty = this.makeMesh();
+    empty.geometry.setDrawRange(0, 0);
+    empty.geometry.setIndex(null);
+    for (const name of NAMES) {
+      const attribute = empty.geometry.getAttribute(name) as BufferAttribute;
+      attribute.array = new Float32Array(3 * attribute.itemSize);
+    }
+    empty.visible = false;
+    this.object.add(empty);
   }
 
   /** Whether there is enough of it to be drawn as a ball. */

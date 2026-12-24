@@ -14,6 +14,8 @@ export interface PaintSpec {
   rock2: Tone;
   /** Loose stones below the rock. */
   scree: Tone;
+  /** How strongly whole lands differ from each other, for a planet without a picture of its colours. */
+  lands?: number;
   /** Ice from this angle from the star on, as the cosine between the two, for a planet that always shows it one side. */
   ice?: { tone: Tone; from: number; full: number };
 }
@@ -35,6 +37,12 @@ const TUNING = {
     [1100, 0.32],
     [170, 0.24],
     [31, 0.16],
+  ] as const,
+  /** The same for whole lands. */
+  lands: [
+    [2_300_000, 1.1],
+    [610_000, 0.7],
+    [170_000, 0.45],
   ] as const,
   /** A patch narrower than this many points is left out. */
   seen: [2, 4] as const,
@@ -64,6 +72,13 @@ export function paint(
 ): void {
   const { bare, steep, layers, patches, seen } = TUNING;
   let patch = 0;
+  if (spec.lands)
+    for (let i = 0; i < TUNING.lands.length; i++) {
+      const [wide, much] = TUNING.lands[i]!;
+      const k = radius / wide;
+      noise(x * k, y * k, z * k, 7051 + i, bit);
+      patch += bit.h * much * spec.lands;
+    }
   for (let i = 0; i < patches.length; i++) {
     const [wide, much] = patches[i]!;
     const share = smoothstep(seen[0], seen[1], wide / cell);
@@ -86,7 +101,7 @@ export function paint(
   const isSand = smoothstep(-0.05, 0.4, 0.75 * patch + 0.5 * gully * isBare);
   const second = smoothstep(-0.25, 0.25, layer);
   const isIce = spec.ice ? smoothstep(spec.ice.from, spec.ice.full, noon + 0.1 * patch) : 0;
-  const light = 1 + 0.35 * patch - 0.12 * Math.max(0, gully);
+  const light = 1 - 0.35 * Math.max(-1, Math.min(1, patch)) - 0.12 * Math.max(0, gully);
   for (let k = 0; k < 3; k++) {
     const flat = spec.dust[k]! + (spec.sand[k]! - spec.dust[k]!) * isSand;
     const stone = spec.rock[k]! + (spec.rock2[k]! - spec.rock[k]!) * second;

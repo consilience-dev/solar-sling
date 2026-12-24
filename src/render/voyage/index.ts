@@ -1,5 +1,6 @@
 import {
   Color,
+  HalfFloatType,
   type Object3D,
   PerspectiveCamera,
   Scene,
@@ -7,10 +8,12 @@ import {
   Vector3,
   Vector4,
   type WebGLRenderer,
+  WebGLRenderTarget,
 } from 'three';
 import type { FrameInfo, LegSpec, QualitySettings } from '@/contracts';
 import { momentum, voyage } from '@/sim';
 import { PALETTES } from '../core/palettes';
+import { TIERS } from '../core/quality';
 import { createRenderer } from '../core/renderer';
 import type { LightInfo } from '../core/types';
 import {
@@ -42,7 +45,7 @@ import { GROUND_LOOKS } from './looks';
 import { METRES } from './scale';
 import type { TileSource, Wish } from './source';
 
-export type { TileSource, Wish } from './source';
+export { OwnTiles, type Planetary, sunOf, type TileSource, type Wish } from './source';
 
 const TUNING = {
   near: 0.5,
@@ -63,6 +66,8 @@ const TUNING = {
   day: { ground: 7, air: 60, rate: 1.6 },
   /** The fire of a hand on the engine, beside the main drive's 1. */
   hand: 0.34,
+  /** Size in pixels of the picture that makes everything ready. */
+  warm: 16,
 };
 
 const smooth = (from: number, to: number, x: number) => {
@@ -80,6 +85,8 @@ export interface VoyageView extends SceneSource {
   update(state: voyage.Voyage, frame: FrameInfo, target: string | null): void;
   /** The next `update` shows another place: camera and ship begin anew. */
   jump(): void;
+  /** Draws everything once where nobody sees it, so that no shader has to be made ready in the middle of the flight. */
+  warm(): void;
   look(x: number, y: number): void;
   setCameraValues(values: Partial<CameraValues>): void;
   punch(degrees: number): void;
@@ -362,6 +369,26 @@ export function createVoyageView(host: ViewHost): VoyageView {
     jump() {
       isNew = true;
       ship.settle();
+    },
+    warm() {
+      const { renderer, quality } = host.ctx;
+      const samples = TIERS[quality.tier].msaaSamples;
+      const target = new WebGLRenderTarget(TUNING.warm, TUNING.warm, {
+        type: HalfFloatType,
+        samples,
+      });
+      const before = renderer.getRenderTarget();
+      const hidden: Object3D[] = [];
+      scene.traverse((o) => {
+        if (o.visible) return;
+        o.visible = true;
+        hidden.push(o);
+      });
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
+      for (const o of hidden) o.visible = false;
+      renderer.setRenderTarget(before);
+      target.dispose();
     },
     look: (x, y) => chase.setLook(x, y),
     setCameraValues(values) {
