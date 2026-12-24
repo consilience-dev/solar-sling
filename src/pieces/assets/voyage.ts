@@ -74,7 +74,7 @@ const SOFT: Answers = {
   },
 };
 
-const isGround = (body: voyage.Body) => ground.groundFor(body) !== undefined;
+const isGround = (body: voyage.Body) => ground.groundFor(body) !== null;
 
 /** Every body of the systems that the long flight knows. */
 export const WORLDS: readonly Thing[] = voyage.SYSTEMS.flatMap((system) =>
