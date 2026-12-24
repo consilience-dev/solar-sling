@@ -6,6 +6,7 @@ import type { AheadRims, TakenKind } from './ahead';
 import type { ApproachRim } from './approach';
 import type { Labels } from './labels';
 import { landmarkOf } from './landmark';
+import { systemName } from './landmark-system';
 import { mistThere } from './mist';
 import type { FlightPose } from './pose';
 import { colorOf, crossing, DESTINATION, isFree, isLight, isShut, placeOf, ringAt } from './rings';
@@ -772,7 +773,9 @@ export class FlightHud {
       named = true;
       const big = landmarkOf(leg);
       this.sign(
-        r === leg.rocks[big?.rock ?? -1] ? big!.kind.toUpperCase() : 'ROCK',
+        r === leg.rocks[big?.rock ?? -1]
+          ? big!.kind.toUpperCase()
+          : (systemName(leg, leg.rocks.indexOf(r)) ?? 'ROCK'),
         SIGN.rock,
         x,
         y - r.radius,

@@ -34,15 +34,18 @@ void main() {
 
   // Hidden behind the disc or the shadow where the straight line to the eye passes through them.
   vec3 p = uAxis * vJet.z * y;
-  float hide = 1.0;
+  float hide = 1.0, behind = 0.0;
   float toward = dot(uAxis, toEye) * vJet.z;
   if (toward < 0.0) {
     float t = y / max(-toward, 1e-3);
     float r = length(p + toEye * t);
     hide = mix(0.12, 1.0, smoothstep(uOuter * 0.55, uOuter * 1.05, r));
+    // Not at once, or a jet that leans to the eye is cut across where it passes the middle.
+    behind = smoothstep(0.0, 1.8, -y * toward);
+    hide = mix(1.0, hide, behind);
   }
   float b = length(p - toEye * dot(p, toEye));
-  if (toward < 0.0) hide *= smoothstep(2.4, 3.0, b);
+  hide *= mix(1.0, smoothstep(2.4, 3.0, b), behind);
   hide *= smoothstep(1.1, 2.4, y);
 
   float across = length(cross(uAxis, toEye));

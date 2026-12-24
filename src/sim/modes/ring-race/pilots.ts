@@ -1,6 +1,6 @@
 import { atan2, lerp, PI } from '@/core/dmath';
 import { type Dir, dodged, type ShipInput, STEP_SECONDS, slingAt } from '../../flight/index';
-import { addPull, approachTo, rockAt } from '../../map/index';
+import { addPull, approachTo, placeAt, rockAt } from '../../map/index';
 import { pushWay } from './back';
 import { nextRing } from './course';
 import type { Race, RaceInput, Ring } from './types';
@@ -612,7 +612,7 @@ function steer(s: Race, goal: Dir): ShipInput {
 
 function pullOn(s: Race): Dir {
   const pull: Dir = [0, 0, 0];
-  for (const p of s.leg.pulls ?? []) addPull(p, s, pull);
+  for (const p of s.leg.pulls ?? []) addPull(p, s, pull, s.t, [s.vx, s.vy, s.vz]);
   return pull;
 }
 
@@ -763,17 +763,20 @@ function rocksNear(s: Race, sight: number, room: number): Mover[] {
   const far = Math.max(TUNING.cruise, length(velocity(s))) * sight;
   s.leg.rocks.forEach((rock, i) => {
     if (s.rockHit[i] === 1) return;
-    const { swing, vx, vy, vz } = rock;
+    const { swing, orbits, track, vx, vy, vz } = rock;
     const reach = rock.radius + s.tuning.radius;
     const p = rockAt(rock, s.t, [0, 0, 0]);
     const v: Dir = [vx, vy, vz];
-    const stray = swing
+    let stray = swing
       ? 2 * (length([swing.ax, swing.ay, swing.az]) + length([swing.bx, swing.by, swing.bz]))
       : 0;
+    for (const { long, wide } of orbits ?? []) stray += 2 * (length(long) + length(wide));
+    if (track) stray = Number.POSITIVE_INFINITY;
+    const bends = swing || orbits || track;
     const off = minus(p, here);
     const most = far + reach + room + stray + length(v) * sight;
     if (dot(off, off) > most * most) return;
-    if (!swing) {
+    if (!bends) {
       near.push({ rock: i, reach, p, v, from: 0, to: sight });
       return;
     }
@@ -792,11 +795,15 @@ function rocksNear(s: Race, sight: number, room: number): Mover[] {
 }
 
 /** Where a pull is too much for the engine is as good as solid. */
-function heavyNear({ leg, tuning }: Race, sight: number): Mover[] {
+function heavyNear({ leg, tuning, t }: Race, sight: number): Mover[] {
   return (leg.pulls ?? []).flatMap((p) => {
     const reach = p.near * Math.sqrt(p.pull / (TUNING.aceWeight * tuning.thrust));
     if (reach < p.near) return [];
-    return [{ rock: leg.rocks.length, reach, p: at(p), v: [0, 0, 0], from: 0, to: sight }];
+    // A pull that moves goes about as it does in the first moment.
+    const now = placeAt(p, t, [0, 0, 0]);
+    const next = placeAt(p, t + TUNING.aceBend, [0, 0, 0]);
+    const v = times(minus(next, now), 1 / TUNING.aceBend);
+    return [{ rock: leg.rocks.length, reach, p: now, v, from: 0, to: sight }];
   });
 }
 
