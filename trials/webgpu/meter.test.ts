@@ -26,6 +26,25 @@ describe('the meter', () => {
     run(meter, 8, 120);
     expect(meter.sharp).toBe(1);
   });
+  it('is as sharp late as early on a machine that never tires', () => {
+    // Rounds of 210 s, of which 60 are dear, as the flight has them.
+    const meter = new Meter(1);
+    const best: number[] = [];
+    for (let round = 0; round < 4; round++) {
+      run(meter, 45, 60);
+      run(meter, 14, 150);
+      best.push(meter.sharp);
+    }
+    for (const sharp of best) expect(sharp).toBeGreaterThan(0.95);
+  });
+  it('writes down the mean sharpness of a minute, not the last', () => {
+    const meter = new Meter(1);
+    meter.isAuto = false;
+    run(meter, 10, 30);
+    meter.sharp = 0.5;
+    run(meter, 10, 31);
+    expect(meter.minutes[0]!.sharp).toBeCloseTo(0.75, 1);
+  });
   it('never goes below its least, and leaves a chosen sharpness alone', () => {
     const slow = new Meter(1);
     run(slow, 400, 60);

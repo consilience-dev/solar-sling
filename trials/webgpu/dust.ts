@@ -47,8 +47,9 @@ const TUNING = {
   over: 4,
   /** Rounds that even out the pressure. An even number. */
   rounds: 10,
-  /** The dust is seen in a picture of half the size. */
+  /** The dust is seen in a picture of half the size, and never one of more dots across than this: it has no fine edges. */
   share: 0.5,
+  widest: 960,
   /** No dust is worked out above this, m over the ground, or farther than this from the place. */
   top: 420,
   reach: 2400,
@@ -199,7 +200,7 @@ export class Dust {
   }
 
   resize(width: number, height: number): void {
-    const { share } = TUNING;
+    const share = Math.min(TUNING.share, TUNING.widest / width);
     this.target.setSize(Math.ceil(width * share), Math.ceil(height * share));
   }
 
@@ -209,10 +210,11 @@ export class Dust {
     flight: Flight,
     ground: readonly [number, number, number],
     dt: number,
+    isOff = false,
   ): void {
     const { at, speed, right: sr, up, back, high, eye } = flight;
     const was = this.isOn;
-    this.isOn = high < TUNING.top && Math.hypot(eye[0], eye[2]) < TUNING.reach;
+    this.isOn = !isOff && high < TUNING.top && Math.hypot(eye[0], eye[2]) < TUNING.reach;
     if (!this.isOn) return;
     const { u } = this;
     u.middle0.value.copy(u.middle.value);

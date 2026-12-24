@@ -2,7 +2,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   DataArrayTexture,
-  type DirectionalLight,
   LinearFilter,
   LinearMipmapLinearFilter,
   Mesh,
@@ -16,12 +15,12 @@ import { airChunk, shared } from './common';
 import { PIECES, type Pieces, POINTS } from './pieces';
 import { STUFF } from './stuff';
 import {
+  type Any,
   Fn,
   floatBitsToUint,
   instanceIndex,
   mix,
   sampler,
-  shadow,
   storage,
   texture,
   uint,
@@ -108,7 +107,7 @@ export class GroundDraw {
   constructor(
     private readonly pieces: Pieces,
     readonly stuff: DataArrayTexture,
-    sun: DirectionalLight,
+    sunShadow: Any,
     /** The colours of the whole planet, 5 km to the dot. */
     colors: Texture,
   ) {
@@ -192,7 +191,7 @@ export class GroundDraw {
     material.fragmentNode = Fn(() => {
       const far = v.info.w;
       const [from, to] = TUNING.shade;
-      const shade = mix(shadow(sun).x, 1, smooth(from, to, far)).toVar();
+      const shade = mix(sunShadow.x, 1, smooth(from, to, far)).toVar();
       const color = lightOf({
         ...{ map, grain: sampler(map), normal: v.normal, up0: v.up, eye0: v.eye, sun: shared.sun },
         ...{ p: v.p, base: v.tone, sunLight: v.sun, skyLight: v.sky, far, pixel: shared.pixel },

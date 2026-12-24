@@ -1,3 +1,5 @@
+import { ShadowNode } from 'three/webgpu';
+import { costs, told } from './costs';
 import { loadMars } from './fetching';
 import type { Hand } from './flight';
 import { Helpers } from './helpers';
@@ -8,6 +10,9 @@ import { makeRenderer, World } from './world';
 const query = new URLSearchParams(location.search);
 const canvas = document.querySelector<HTMLCanvasElement>('#picture')!;
 const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** Of the last still: indices and stones of each draw of stones, how many there could be, and pictures of shadows. */
+let drawn: unknown = null;
 
 /** One picture for a check without a graphics card: everything is waited for, and `run` seconds go by before it. */
 async function still(world: World): Promise<string> {
@@ -35,12 +40,27 @@ async function still(world: World): Promise<string> {
     world.feed(64);
     await later(30);
   }
+  let shadows = 0;
+  const { renderShadow } = ShadowNode.prototype as unknown as { renderShadow(f: unknown): void };
+  Object.assign(ShadowNode.prototype, {
+    renderShadow(this: unknown, frame: unknown) {
+      shadows++;
+      renderShadow.call(this, frame);
+    },
+  });
   world.time += 5;
   world.step(1e-3, null);
   world.compute();
   world.render();
   await world.done();
   world.render();
+  drawn = {
+    stones: world.rocks.places.some((n) => n > 0)
+      ? [...new Uint32Array(await world.renderer.getArrayBufferAsync(world.rocks.orders))]
+      : [],
+    places: world.rocks.places,
+    shadows,
+  };
   return canvas.toDataURL('image/png');
 }
 
@@ -69,9 +89,13 @@ async function fly(world: World, ui: Ui): Promise<void> {
   const width = () => Math.max(2, innerWidth * Math.min(2, devicePixelRatio));
   const height = () => Math.max(2, innerHeight * Math.min(2, devicePixelRatio));
   const meter = new Meter(Meter.first(width(), height()));
-  const fit = () => world.resize(width(), height(), meter.sharp);
+  let set = 0;
+  const fit = (sharp = meter.sharp) => {
+    set = sharp;
+    world.resize(width(), height(), sharp);
+  };
   fit();
-  addEventListener('resize', fit);
+  addEventListener('resize', () => fit(set));
   await world.ready;
   world.flight.setRound(0);
   // The ground under the start, before anything is shown.
@@ -84,6 +108,16 @@ async function fly(world: World, ui: Ui): Promise<void> {
   world.compute();
   world.render();
   await world.done();
+  ui.say(
+    'Timing each part',
+    'First the parts are timed one by one, for about half a minute. The picture jumps and flickers. Then the flight starts.',
+  );
+  // For a check without a graphics card, `quick` times one batch of each, and ends the flight after some seconds.
+  const isQuick = query.has('quick');
+  const scale = isQuick ? 0.01 : 1;
+  const early = await costs(world, fit, false, scale);
+  fit();
+  world.flight.setRound(0);
   ui.begin({
     sharp: (share) => {
       meter.isAuto = share === null;
@@ -102,11 +136,13 @@ async function fly(world: World, ui: Ui): Promise<void> {
   const about = () =>
     `${[card?.vendor, card?.architecture, card?.description].filter(Boolean).join(' ') || 'unknown card'}, screen ${Math.round(width())} x ${Math.round(height())}, ${world.herd.size} animals`;
   let before = performance.now();
-  let told = 0;
+  let shown = 0;
   let isTold = false;
+  let isTiming = false;
   let wasByHand = false;
   const frame = (now: number) => {
     requestAnimationFrame(frame);
+    if (isTiming) return;
     const ms = now - before;
     before = now;
     if (meter.frame(ms)) fit();
@@ -119,15 +155,26 @@ async function fly(world: World, ui: Ui): Promise<void> {
       wasByHand = world.flight.isByHand;
       ui.hand(wasByHand);
     }
-    if (now - told > 250) {
-      told = now;
+    if (now - shown > 250) {
+      shown = now;
       ui.show(meter, `${canvas.width} x ${canvas.height}`);
     }
-    if (meter.isDone && !isTold) {
+    if ((meter.isDone || (isQuick && now - start > 20_000)) && !isTold) {
       isTold = true;
-      ui.result(meter, about());
+      isTiming = true;
+      ui.say('Timing once more', 'The same places again, now that the computer is warm.');
+      const { time } = world.flight;
+      void costs(world, fit, true, scale).then((late) => {
+        world.flight.setRound(time);
+        fit();
+        ui.result(meter, [about(), ...told(early, late)]);
+        before = performance.now();
+        isTiming = false;
+      });
     }
   };
+  before = performance.now();
+  const start = before;
   requestAnimationFrame(frame);
 }
 
@@ -172,7 +219,7 @@ async function go(): Promise<void> {
   }
   const t0 = performance.now();
   const url = await still(world);
-  const out = { url, ms: performance.now() - t0, pieces: world.pieces.show.length };
+  const out = { url, ms: performance.now() - t0, pieces: world.pieces.show.length, drawn };
   (window as unknown as { __out: unknown }).__out = out;
 }
 go().catch((e: Error) => {

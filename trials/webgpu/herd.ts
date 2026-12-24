@@ -1,7 +1,6 @@
 import {
   BufferGeometry,
   DataTexture,
-  type DirectionalLight,
   Float32BufferAttribute,
   FloatType,
   Group,
@@ -30,7 +29,6 @@ import {
   If,
   instanceIndex,
   mix,
-  shadow,
   storage,
   texture,
   uint,
@@ -216,7 +214,7 @@ export class Herd {
   private readonly see = uniform(new Matrix4());
   private readonly ship = uniform(new Vector4());
 
-  constructor(map: DataTexture, sun: DirectionalLight) {
+  constructor(map: DataTexture, sunShadow: Any) {
     const { most, perHerd, room, size, homes, spread, shapes } = TUNING;
     const rng = makeRng(derive(0, 'webgpu-herd'));
     const herds = Math.ceil(most / perHerd);
@@ -298,21 +296,14 @@ export class Herd {
 
     geometries.forEach((geometry, kind) => {
       geometry.setIndirect(orders, kind * 20);
-      const mesh = new Mesh(geometry, this.skin(kind, lists, stateA, stateB, ground, sun));
+      const mesh = new Mesh(geometry, this.skin(kind, lists, stateA, stateB, ground, sunShadow));
       mesh.frustumCulled = false;
       mesh.castShadow = kind < 2;
       this.object.add(mesh);
     });
   }
 
-  private skin(
-    kind: number,
-    lists: Any,
-    stateA: Any,
-    stateB: Any,
-    ground: Any,
-    sun: DirectionalLight,
-  ) {
+  private skin(kind: number, lists: Any, stateA: Any, stateB: Any, ground: Any, sunShadow: Any) {
     const { most } = TUNING;
     const material = new NodeMaterial();
     material.name = `herd-${kind}`;
@@ -352,7 +343,7 @@ export class Herd {
     })();
     material.fragmentNode = Fn(() => {
       const far = v.at.length().toVar();
-      const shade = kind < 2 ? mix(shadow(sun).x, 1, smooth(150, 210, far)) : 1;
+      const shade = kind < 2 ? mix(sunShadow.x, 1, smooth(150, 210, far)) : 1;
       const color = herdSkin({
         ...{ rest: v.rest, n0: v.normal, eye0: v.at.negate(), sun: shared.sun, shade, far },
         ...{ sunLight: shared.sunHere, skyLight: shared.skyHere, more: v.more, t: shared.time },

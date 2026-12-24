@@ -121,7 +121,7 @@ export class Ui {
     this.bar.style.width = `${Math.min(100, (meter.seconds / 60 / METER.minutes) * 100)}%`;
   }
 
-  result(meter: Meter, about: string): void {
+  result(meter: Meter, about: readonly string[]): void {
     const { minutes } = meter;
     const line = (n: number) => {
       const m = minutes[n]!;
@@ -129,9 +129,9 @@ export class Ui {
     };
     const card = this.say(
       'The ten minutes are over',
-      'Copy these lines into the chat. They say how fast it ran cold and warm.',
+      'Copy these lines into the chat. They say how fast it ran, and what each part costs.',
     );
-    const text = [about, ...minutes.map((_, n) => line(n))].join('\n');
+    const text = [...about, ...minutes.map((_, n) => line(n))].join('\n');
     make('pre', card, '', text);
     const row = make('div', card, 'row');
     const copy = make('button', row, '', 'Copy');

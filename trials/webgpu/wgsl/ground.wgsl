@@ -8,37 +8,78 @@ fn groundHash(p: vec2i) -> f32 {
 
 struct GroundBit { slope: vec3f, high: f32, tone: f32 }
 
-// One of the made materials, laid over the ground from its two main sides.
-fn groundBit(map: texture_2d_array<f32>, grain: sampler, p: vec3f, dx: vec3f, dy: vec3f, n: vec3f, layer: i32) -> GroundBit {
+// A made material without its repeats. The plane is cut into triangles, and every corner shows another piece of the
+// square, turned by quarters if the material has no direction. Between corners they fade into each other, the higher
+// ground first. `count` squares go into the pattern's own length, so that it closes there. Mostly one or two lookups.
+fn groundTile(map: texture_2d_array<f32>, grain: sampler, q: vec2f, dx: vec2f, dy: vec2f, layer: i32, count: i32, turns: bool) -> vec4f {
+  let i = floor(q);
+  let f = q - i;
+  let isFar = f.x + f.y > 1.0;
+  var w = vec3f(1.0 - f.x - f.y, f.x, f.y);
+  if (isFar) { w = vec3f(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x); }
+  w = max(w - 0.2, vec3f(0.0));
+  w = w * w;
+  var sum = vec4f(0.0);
+  var all = 0.0;
+  for (var k = 0; k < 3; k++) {
+    if (w[k] <= 0.0) { continue; }
+    var corner = vec2i(i);
+    if (k == 0) { corner += select(vec2i(0), vec2i(1), isFar); }
+    if (k == 1) { corner += vec2i(1, 0); }
+    if (k == 2) { corner += vec2i(0, 1); }
+    corner = ((corner % count) + count) % count;
+    let lot = groundHash(corner + vec2i(131 * layer + 7, 57 * layer));
+    let off = vec2f(lot, fract(lot * 631.7));
+    var c = 1.0;
+    var s = 0.0;
+    if (turns) {
+      let quarter = i32(fract(lot * 97.3) * 4.0);
+      c = select(0.0, select(-1.0, 1.0, quarter == 0), (quarter & 1) == 0);
+      s = select(0.0, select(-1.0, 1.0, quarter == 1), (quarter & 1) == 1);
+    }
+    let turn = mat2x2f(vec2f(c, s), vec2f(-s, c));
+    var t = textureSampleGrad(map, grain, turn * q + off, layer, turn * dx, turn * dy);
+    t = vec4f((t.xy * 2.0 - 1.0) * turn, t.zw);
+    let k2 = w[k] * (0.08 + t.z * t.z);
+    sum += k2 * t;
+    all += k2;
+  }
+  return sum / all;
+}
+
+// One of the made materials, laid over the ground from its main sides. `size` is how wide its square is, m.
+fn groundBit(map: texture_2d_array<f32>, grain: sampler, p0: vec3f, dx0: vec3f, dy0: vec3f, n: vec3f, layer: i32, size: f32) -> GroundBit {
   var out: GroundBit;
+  let p = p0 / size;
+  let dx = dx0 / size;
+  let dy = dy0 / size;
+  let count = i32(round(16384.0 / size));
+  let turns = layer != 1;
   var w = pow(abs(n), vec3f(5.0));
   w = max(w - 0.08 * max(w.x, max(w.y, w.z)), vec3f(0.0));
   w /= w.x + w.y + w.z;
   if (w.y > 0.0) {
-    let t = textureSampleGrad(map, grain, p.xz, layer, dx.xz, dy.xz);
-    let s = t.xy * 2.0 - 1.0;
-    out.slope += w.y * vec3f(s.x, 0.0, s.y);
+    let t = groundTile(map, grain, p.xz, dx.xz, dy.xz, layer, count, turns);
+    out.slope += w.y * vec3f(t.x, 0.0, t.y);
     out.high += w.y * t.z; out.tone += w.y * t.w;
   }
   if (w.x > 0.0) {
-    let t = textureSampleGrad(map, grain, p.zy, layer, dx.zy, dy.zy);
-    let s = t.xy * 2.0 - 1.0;
-    out.slope += w.x * vec3f(0.0, s.y, s.x);
+    let t = groundTile(map, grain, p.zy, dx.zy, dy.zy, layer, count, turns);
+    out.slope += w.x * vec3f(0.0, t.y, t.x);
     out.high += w.x * t.z; out.tone += w.x * t.w;
   }
   if (w.z > 0.0) {
-    let t = textureSampleGrad(map, grain, p.xy, layer, dx.xy, dy.xy);
-    let s = t.xy * 2.0 - 1.0;
-    out.slope += w.z * vec3f(s.x, s.y, 0.0);
+    let t = groundTile(map, grain, p.xy, dx.xy, dy.xy, layer, count, turns);
+    out.slope += w.z * vec3f(t.x, t.y, 0.0);
     out.high += w.z * t.z; out.tone += w.z * t.w;
   }
   return out;
 }
 
 // The land from afar at one size, and how much of it there is to see.
-fn groundLayer(map: texture_2d_array<f32>, grain: sampler, p: vec3f, dx: vec3f, dy: vec3f, n: vec3f, size: f32, off: f32, k: f32) -> GroundBit {
+fn groundLayer(map: texture_2d_array<f32>, grain: sampler, p: vec3f, dx: vec3f, dy: vec3f, n: vec3f, size: f32, k: f32) -> GroundBit {
   if (k <= 0.0) { return GroundBit(vec3f(0.0), 0.5, 0.5); }
-  let b = groundBit(map, grain, p / size + off, dx / size, dy / size, n, 3);
+  let b = groundBit(map, grain, p, dx, dy, n, 3, size);
   return GroundBit(b.slope * k, mix(0.5, b.high, k), mix(0.5, b.tone, k));
 }
 
@@ -79,9 +120,9 @@ fn groundLight(
 
   // Sizes of the same land, one inside the other: wide ones shape what narrow ones cover. A size whose squares would be
   // seen side by side gives way to the next.
-  let vast = groundLayer(map, grain, p, dx, dy, n, 8192.0, 0.0, smoothstep(150.0, 45.0, foot));
-  let broad = groundLayer(map, grain, p, dx, dy, n, 1365.33333, 0.31, smoothstep(80.0, 22.0, foot));
-  let middle = groundLayer(map, grain, p, dx, dy, n, 178.086957, 0.17, smoothstep(13.0, 4.0, foot));
+  let vast = groundLayer(map, grain, p, dx, dy, n, 8192.0, smoothstep(150.0, 45.0, foot));
+  let broad = groundLayer(map, grain, p, dx, dy, n, 1365.33333, smoothstep(80.0, 22.0, foot));
+  let middle = groundLayer(map, grain, p, dx, dy, n, 178.086957, smoothstep(13.0, 4.0, foot));
   let patches = 0.7 * (vast.high - 0.5) + (broad.high - 0.5) + 0.7 * (middle.high - 0.5);
   let rocky = smoothstep(0.28, 0.62, steep + 0.5 * patches);
 
@@ -98,21 +139,24 @@ fn groundLight(
   var bare = rocky;
   if (foot < 3.2) {
     let show = smoothstep(3.2, 1.2, foot);
-    let q = p / 27.306667;
-    let dq = dx / 27.306667;
-    let eq = dy / 27.306667;
-    let rock = groundBit(map, grain, q, dq, eq, n, 0);
+    // Where only one of the two shows, the other is not looked up.
+    var rock = GroundBit(vec3f(0.0), 0.5, 0.5);
+    var sand = rock;
+    if (rocky > 0.0) { rock = groundBit(map, grain, p, dx, dy, n, 0, 27.306667); }
     bare = mix(rocky, smoothstep(0.32, 0.68, rocky + 1.1 * (rock.high - 0.55) * (1.0 - abs(2.0 * rocky - 1.0)) + 0.12 * patches), show);
-    let sand = groundBit(map, grain, q, dq, eq, n, 1);
-    slope += mix(sand.slope * 0.42, rock.slope * 0.95, bare) * show;
+    if (bare < 1.0) { sand = groundBit(map, grain, p, dx, dy, n, 1, 27.306667); }
+    // Ripples stand in fields. Between them the sand lies smooth.
+    let ripples = mix(0.1, 0.5, smoothstep(-0.12, 0.14, (broad.tone - 0.5) + 0.6 * (middle.high - 0.5)));
+    slope += mix(sand.slope * ripples, rock.slope * 0.95, bare) * show;
     cavity *= mix(1.0, mix(0.86 + 0.28 * sand.high, 0.38 + 1.1 * rock.high, bare), show);
     tint += mix(0.3 * (sand.tone - 0.5), 0.8 * (rock.tone - 0.5), bare) * show;
   }
   if (foot < 0.22) {
     let show = smoothstep(0.22, 0.08, foot);
-    let q = p / 4.0;
-    let rock = groundBit(map, grain, q, dx / 4.0, dy / 4.0, n, 0);
-    let grit = groundBit(map, grain, q, dx / 4.0, dy / 4.0, n, 2);
+    var rock = GroundBit(vec3f(0.0), 0.5, 0.5);
+    var grit = rock;
+    if (bare > 0.0) { rock = groundBit(map, grain, p, dx, dy, n, 0, 4.0); }
+    if (bare < 1.0) { grit = groundBit(map, grain, p, dx, dy, n, 2, 4.0); }
     slope += mix(grit.slope * 0.7, rock.slope * 0.9, bare) * show;
     cavity *= mix(1.0, mix(0.6 + 0.6 * grit.high, 0.5 + 0.9 * rock.high, bare), show);
     tint += mix(0.9 * (grit.tone - 0.5), 0.6 * (rock.tone - 0.5), bare) * show;

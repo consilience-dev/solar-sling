@@ -21,6 +21,7 @@ import { groundAt, PLACE, SUN, toPlanet, type Vec } from './place';
 import { Rocks } from './rocks';
 import { Ship } from './ship';
 import { Sky } from './sky';
+import { shadow as shadowNode } from './tsl';
 
 const TUNING = {
   fov: 52,
@@ -34,6 +35,10 @@ const TUNING = {
   ahead: 2.5,
 };
 
+/** The parts whose cost can be told by leaving them out. */
+export const PARTS = ['ground', 'dust', 'animals', 'stones', 'shadows'] as const;
+export type Part = (typeof PARTS)[number];
+
 /** Everything that is drawn, and the one order in which it is. */
 export class World {
   readonly scene = new Scene();
@@ -46,7 +51,7 @@ export class World {
   readonly draw: GroundDraw;
   readonly herd: Herd;
   readonly dust: Dust;
-  private readonly rocks: Rocks;
+  readonly rocks: Rocks;
   private readonly ship: Ship;
   private readonly patch: DataTexture;
   private readonly sky = new Sky();
@@ -54,6 +59,8 @@ export class World {
   /** When the materials and the height picture are here. */
   readonly ready: Promise<unknown>;
   time = 0;
+  /** Parts that are left out, to find what each costs. */
+  readonly off = new Set<Part>();
 
   constructor(
     readonly renderer: WebGPURenderer,
@@ -76,12 +83,16 @@ export class World {
       far,
     });
     shadow.bias = bias;
+    shadow.autoUpdate = false;
+    // One node for all: each node of its own would draw the whole picture of the shadows once more in every frame.
+    const sunShadow = shadowNode(this.sun);
+    Object.assign(shadow, { shadowNode: sunShadow });
     this.scene.add(this.sun, this.sun.target);
     const stuff = stuffTexture();
-    this.draw = new GroundDraw(this.pieces, stuff, this.sun, colors);
-    this.rocks = new Rocks(this.pieces, this.draw, this.sun);
+    this.draw = new GroundDraw(this.pieces, stuff, sunShadow, colors);
+    this.rocks = new Rocks(this.pieces, this.draw, sunShadow);
     this.patch = patchTexture();
-    this.herd = new Herd(this.patch, this.sun);
+    this.herd = new Herd(this.patch, sunShadow);
     this.ship = new Ship(this.scene);
     this.scene.add(this.draw.mesh, this.rocks.object, this.herd.object, this.sky.mesh);
     this.ready = Promise.all([
@@ -140,7 +151,7 @@ export class World {
     const next = [0, 1, 2].map((i) => eye[i]! + speed[i]! * TUNING.ahead) as Vec;
     this.pieces.update(toPlanet(eye), toPlanet(next), camera, this.time);
     this.draw.update();
-    this.rocks.update(eye, (at, reach) => this.pieces.sees(at, reach));
+    this.rocks.update(eye, camera, (at, reach) => this.pieces.sees(at, reach));
     this.sky.update(camera);
     this.setLight();
     this.ship.update(flight, shared.light.value);
@@ -152,7 +163,7 @@ export class World {
     this.sun.position.set(...(ship.map((v, i) => v + SUN[i]! * TUNING.shadow.far * 0.5) as Vec));
     target.updateMatrixWorld();
     this.sun.updateMatrixWorld();
-    shadow.needsUpdate = true;
+    shadow.needsUpdate = !this.off.has('shadows');
   }
 
   /** Takes the pieces that are ready and asks for those that are not there. */
@@ -169,11 +180,16 @@ export class World {
   /** The work of the graphics card between two pictures. */
   compute(): void {
     const { at, high } = this.flight;
-    this.herd.update(this.renderer, this.camera, at, high, this.past);
+    const { off } = this;
+    this.draw.mesh.visible &&= !off.has('ground');
+    if (off.has('animals')) this.herd.object.visible = false;
+    else this.herd.update(this.renderer, this.camera, at, high, this.past);
+    if (off.has('stones')) this.rocks.object.visible = false;
+    else this.rocks.compute(this.renderer);
     const y = (dx: number, dz: number) => groundAt(this.ground, at[0] + dx, at[2] + dz, 8).y;
     const [here, d] = [y(0, 0), 14];
     const slope = [(y(d, 0) - y(-d, 0)) / (2 * d), (y(0, d) - y(0, -d)) / (2 * d)] as const;
-    this.dust.update(this.renderer, this.flight, [here, ...slope], this.past);
+    this.dust.update(this.renderer, this.flight, [here, ...slope], this.past, off.has('dust'));
   }
 
   /** What the sun and the sky send to the ship's place: the same sums as in air.wgsl. */

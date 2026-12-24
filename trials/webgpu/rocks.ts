@@ -1,14 +1,17 @@
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   BufferGeometry,
-  type DirectionalLight,
   Float32BufferAttribute,
   Group,
   IcosahedronGeometry,
+  IndirectStorageBufferAttribute,
+  Matrix4,
   Mesh,
   NodeMaterial,
+  type PerspectiveCamera,
   StorageBufferAttribute,
   Vector3,
+  type WebGPURenderer,
 } from 'three/webgpu';
 import { derive, makeRng } from '@/core/prng';
 import { TILE } from '@/sim/ground';
@@ -18,16 +21,19 @@ import { PIECES, type Pieces, POINTS } from './pieces';
 import type { Vec } from './place';
 import {
   type Any,
+  atomicAdd,
+  atomicStore,
   attribute,
   Fn,
   floatBitsToUint,
+  If,
   instanceIndex,
   mix,
   sampler,
-  shadow,
   storage,
   texture,
   uint,
+  uniform,
   varyingProperty,
   vec3,
   vec4,
@@ -40,7 +46,14 @@ const KINDS = [
   { cell: 1.1, each: 110, size: [0.45, 1.7], far: 330, detail: 2 },
   { cell: 0.55, each: 170, size: [0.14, 0.5], far: 85, detail: 1 },
 ] as const;
-const TUNING = { pieces: 90 };
+const TUNING = {
+  pieces: 90,
+  /** Pixels from a stone's middle to its skin: above the first it gets its fine shape, below the second it is left out. */
+  fine: 16,
+  least: 0.35,
+  /** The cut of the plain shape. */
+  plain: 1,
+};
 
 const pick = wgslFn(`fn pick(seed: u32, k: u32) -> vec4u {
   var s = vec4u(seed, k, seed ^ (k * 2654435769u), seed + k * 40503u) * 1664525u + 1013904223u;
@@ -49,15 +62,32 @@ const pick = wgslFn(`fn pick(seed: u32, k: u32) -> vec4u {
   s.x += s.y * s.w; s.y += s.z * s.x; s.z += s.x * s.y; s.w += s.y * s.z;
   return s;
 }`);
-const stone =
-  wgslFn(`fn stone(at: vec3f, up: vec3f, lot: vec4u, rest: vec3f, rest2: vec3f, normal: vec3f, normal2: vec3f, small: f32, big: f32, far: f32, p: vec3f) -> mat3x3f {
+/** How big a stone is, or 0 where none lies. */
+const stoneSize =
+  wgslFn(`fn stoneSize(at: vec3f, lot: vec4u, small: f32, big: f32, far: f32, p: vec3f) -> f32 {
   let r = vec4f(lot >> vec4u(8u)) / 16777215.0;
   let r2 = vec4f(lot & vec4u(255u)) / 255.0;
   // Few are big, and they lie in fields with bare ground between them.
   var size = small + (big - small) * pow(r.x, 5.0);
   let field = sin(p.x * 0.043 + 2.0 * sin(p.z * 0.021)) * sin(p.z * 0.037 + 1.3 * sin(p.x * 0.017));
   size *= smoothstep(-0.15, 0.25, field + 0.75 * (r2.w - 0.45));
-  size *= 1.0 - smoothstep(0.45, 1.0, length(at) / (far * (0.35 + 0.65 * r.x)));
+  return size * (1.0 - smoothstep(0.45, 1.0, length(at) / (far * (0.35 + 0.65 * r.x))));
+}`);
+/** Which shape a stone gets, 0 the fine one and 1 the plain one, or 2 for none. */
+const stoneKind =
+  wgslFn(`fn stoneKind(at: vec3f, size: f32, see: mat4x4f, pixel: f32, fine: f32, least: f32) -> u32 {
+  let wide = size / (max(length(at), 0.1) * pixel);
+  if (wide < least) { return 2u; }
+  let p = see * vec4f(at, 1.0);
+  // Room for the shadow of a stone that is itself out of sight.
+  let room = 5.0 * size + 2.0;
+  if (p.w < -room || abs(p.x) > p.w + room * see[0][0] + room || abs(p.y) > p.w + room * 2.0 + room) { return 2u; }
+  return select(1u, 0u, wide > fine);
+}`);
+const stone =
+  wgslFn(`fn stone(at: vec3f, up: vec3f, size: f32, lot: vec4u, rest: vec3f, rest2: vec3f, normal: vec3f, normal2: vec3f) -> mat3x3f {
+  let r = vec4f(lot >> vec4u(8u)) / 16777215.0;
+  let r2 = vec4f(lot & vec4u(255u)) / 255.0;
   let a = r.y * 6.2831853;
   let c = cos(a); let s = sin(a);
   let stretch = vec3f(0.75 + 0.5 * r2.x, 0.55 + 0.35 * r2.y, 0.75 + 0.5 * r2.z);
@@ -133,8 +163,13 @@ function shape(detail: number): BufferGeometry {
 /** Loose stones. Each finds its place in the shader, on a triangle of the ground's own buffer. */
 export class Rocks {
   readonly object = new Group();
+  /** Indices, stones, and three zeros for each of the draws, as the graphics card fills them in. */
+  readonly orders: IndirectStorageBufferAttribute;
+  private readonly see = uniform(new Matrix4());
+  private readonly clear: Any;
   private readonly kinds: {
-    mesh: Mesh;
+    pass: Any;
+    count: Any;
     list: StorageBufferAttribute;
     data: Float32Array;
     seeds: Uint32Array;
@@ -143,24 +178,108 @@ export class Rocks {
   constructor(
     private readonly pieces: Pieces,
     draw: GroundDraw,
-    sun: DirectionalLight,
+    sunShadow: Any,
   ) {
+    const shapes = KINDS.flatMap(({ detail }) => [
+      shape(detail),
+      shape(Math.min(detail, TUNING.plain)),
+    ]);
+    this.orders = new IndirectStorageBufferAttribute(
+      new Uint32Array(shapes.flatMap((g) => [g.index!.count, 0, 0, 0, 0])),
+      1,
+    );
+    const counts = storage(this.orders, 'uint', shapes.length * 5).toAtomic();
+    this.clear = Fn(() => {
+      atomicStore(counts.element(instanceIndex.mul(5).add(1)), uint(0));
+    })().compute(shapes.length, [shapes.length]);
     this.kinds = KINDS.map((kind, i) => {
+      const { each, size, far } = kind;
+      const most = TUNING.pieces * each;
       const data = new Float32Array(TUNING.pieces * 8);
       const list = new StorageBufferAttribute(data, 4);
-      const mesh = new Mesh(
-        shape(kind.detail),
-        this.skin(i, storage(list, 'vec4', data.length / 4).toReadOnly(), draw, sun),
+      const pieceList = storage(list, 'vec4', data.length / 4).toReadOnly();
+      const count = uniform(0, 'uint');
+      // A stone that is drawn: its place from the eye and its size, and which of all it is.
+      const places = storage(
+        new StorageBufferAttribute(new Float32Array(8 * most), 4),
+        'vec4',
+        2 * most,
       );
-      mesh.frustumCulled = false;
-      mesh.castShadow = true;
-      this.object.add(mesh);
-      return { mesh, list, data, seeds: new Uint32Array(data.buffer) };
+      const names = storage(
+        new StorageBufferAttribute(new Uint32Array(2 * most), 1),
+        'uint',
+        2 * most,
+      );
+      const pass = Fn(() => {
+        If(instanceIndex.lessThan(count), () => {
+          const spot = this.spot(i, instanceIndex, pieceList, draw);
+          const wide = stoneSize({
+            ...{ at: spot.at, lot: spot.lot, small: size[0], big: size[1], far, p: spot.p },
+          }).toVar();
+          const which = stoneKind({
+            ...{ at: spot.at, size: wide, see: this.see, pixel: shared.pixel },
+            ...{ fine: TUNING.fine, least: TUNING.least },
+          }).toVar();
+          If(which.lessThan(uint(2)), () => {
+            const order = which.add(2 * i).mul(5);
+            const n = atomicAdd(counts.element(order.add(1)), uint(1)).toVar();
+            const to = which.mul(most).add(n).toVar();
+            places.element(to).assign(vec4(spot.at, wide));
+            names.element(to).assign(instanceIndex);
+          });
+        });
+      })().compute(most);
+      for (const plain of [0, 1]) {
+        const geometry = shapes[2 * i + plain]!;
+        geometry.setIndirect(this.orders, (2 * i + plain) * 20);
+        const lists = { pieceList, places, names, first: plain * most };
+        const mesh = new Mesh(geometry, this.skin(i, lists, draw, sunShadow));
+        mesh.frustumCulled = false;
+        mesh.castShadow = true;
+        this.object.add(mesh);
+      }
+      return { pass, count, list, data, seeds: new Uint32Array(data.buffer) };
     });
   }
 
-  private skin(i: number, list: Any, draw: GroundDraw, sun: DirectionalLight): NodeMaterial {
-    const { each, size, far: sight } = KINDS[i]!;
+  /** What one of all stones is drawn from. */
+  private lot(i: number, which: Any, pieceList: Any) {
+    const { each } = KINDS[i]!;
+    const piece = which.div(uint(each)).mul(2).toVar();
+    const a = pieceList.element(piece).toVar();
+    const b = pieceList.element(piece.add(1)).toVar();
+    const lot = pick({ seed: floatBitsToUint(b.w), k: which.mod(uint(each)) }).toVar();
+    return { a, b, lot };
+  }
+
+  /** Where one of all stones lies: from the eye, and on the ground's own pattern. */
+  private spot(i: number, which: Any, pieceList: Any, draw: GroundDraw) {
+    const { a, b, lot } = this.lot(i, which, pieceList);
+    // A point of the piece, and the way to the next one along both sides.
+    const x = lot.x.shiftRight(9).mod(uint(TILE.steps));
+    const y = lot.y.shiftRight(9).mod(uint(TILE.steps));
+    const n = floatBitsToUint(a.w)
+      .mul(POINTS)
+      .add(y.mul(TILE.steps + 1))
+      .add(x)
+      .toVar();
+    const at = (m: Any) => {
+      const k = m.mul(PIECES.stride).toVar();
+      const get = (j: number) => draw.pointsNode.element(k.add(uint(j)));
+      return f32Of(get(0), get(1), get(2));
+    };
+    const first = at(n).toVar();
+    const across = lot.z.bitAnd(uint(1023)).toFloat().div(1023);
+    const local = shared.turn.mul(mix(first, at(n.add(uint(TILE.steps + 2))), across)).toVar();
+    return { at: a.xyz.add(local).toVar(), p: b.xyz.add(local).toVar(), lot };
+  }
+
+  private skin(
+    i: number,
+    from: { pieceList: Any; places: Any; names: Any; first: number },
+    draw: GroundDraw,
+    sunShadow: Any,
+  ): NodeMaterial {
     const material = new NodeMaterial();
     material.name = `stones-${i}`;
     const v = {
@@ -173,38 +292,20 @@ export class Rocks {
     };
     const map = texture(draw.stuff);
     material.positionNode = Fn(() => {
-      const piece = instanceIndex.div(uint(each)).mul(2).toVar();
-      const a = list.element(piece).toVar();
-      const b = list.element(piece.add(1)).toVar();
-      const lot = pick({ seed: floatBitsToUint(b.w), k: instanceIndex.mod(uint(each)) }).toVar();
-      // A point of the piece, and the way to the next one along both sides.
-      const x = lot.x.shiftRight(9).mod(uint(TILE.steps));
-      const y = lot.y.shiftRight(9).mod(uint(TILE.steps));
-      const n = floatBitsToUint(a.w)
-        .mul(POINTS)
-        .add(y.mul(TILE.steps + 1))
-        .add(x)
-        .toVar();
-      const at = (m: Any) => {
-        const k = m.mul(PIECES.stride).toVar();
-        const get = (j: number) => draw.pointsNode.element(k.add(uint(j)));
-        return f32Of(get(0), get(1), get(2));
-      };
-      const first = at(n).toVar();
-      const across = lot.z.bitAnd(uint(1023)).toFloat().div(1023);
-      const local = shared.turn.mul(mix(first, at(n.add(uint(TILE.steps + 2))), across)).toVar();
-      const p = b.xyz.add(local).toVar();
+      const own = instanceIndex.add(uint(from.first)).toVar();
+      const place = from.places.toReadOnly().element(own).toVar();
+      const { a, b, lot } = this.lot(i, from.names.toReadOnly().element(own), from.pieceList);
       const made = stone({
-        ...{ at: a.xyz.add(local), up: vec3(0, 1, 0), lot, rest: attribute('position', 'vec3') },
-        ...{ rest2: attribute('position2', 'vec3'), normal: attribute('normal', 'vec3') },
-        ...{ normal2: attribute('normal2', 'vec3'), small: size[0], big: size[1], far: sight, p },
+        ...{ at: place.xyz, up: vec3(0, 1, 0), size: place.w, lot },
+        ...{ rest: attribute('position', 'vec3'), rest2: attribute('position2', 'vec3') },
+        ...{ normal: attribute('normal', 'vec3'), normal2: attribute('normal2', 'vec3') },
       }).toVar();
       const here = made.element(0).toVar();
       const far = here.length();
       const air = airOf(shared.airEye, shared.sun, here.div(far), far.mul(0.001), 3).toVar();
       v.normal.assign(made.element(1));
       v.more.assign(made.element(2));
-      v.p.assign(p.add(here.sub(a.xyz.add(local))));
+      v.p.assign(b.xyz.add(here.sub(a.xyz)));
       v.at.assign(here);
       v.air.assign(air.element(0).mul(shared.light));
       v.left.assign(air.element(1));
@@ -212,7 +313,7 @@ export class Rocks {
     })();
     material.fragmentNode = Fn(() => {
       const far = v.at.length().toVar();
-      const shade = mix(shadow(sun).x, 1, smooth(150, 210, far));
+      const shade = mix(sunShadow.x, 1, smooth(150, 210, far));
       const color = stoneSkin({
         ...{
           map,
@@ -235,9 +336,13 @@ export class Rocks {
     return material;
   }
 
-  update(eye: Readonly<Vec>, isInSight: (at: Readonly<Vec>, reach: number) => boolean): void {
+  update(
+    eye: Readonly<Vec>,
+    camera: PerspectiveCamera,
+    isInSight: (at: Readonly<Vec>, reach: number) => boolean,
+  ): void {
     KINDS.forEach(({ cell, each, far }, i) => {
-      const { mesh, list, data, seeds } = this.kinds[i]!;
+      const { count, list, data, seeds } = this.kinds[i]!;
       let n = 0;
       for (const piece of this.pieces.all.values()) {
         if (n >= TUNING.pieces) break;
@@ -254,9 +359,22 @@ export class Rocks {
         seeds[m + 3] = piece.slot;
         seeds[m + 7] = Math.imul(piece.id.x, 73_856_093) ^ Math.imul(piece.id.y, 19_349_663);
       }
-      mesh.count = Math.max(1, n * each);
-      mesh.visible = n > 0;
+      count.value = n * each;
       list.needsUpdate = true;
     });
+    this.see.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  }
+
+  /** Places for stones of each kind near the eye. */
+  get places(): number[] {
+    return this.kinds.map(({ count }) => count.value);
+  }
+
+  /** The graphics card finds the stones that are to be seen. Most places of a piece hold none. */
+  compute(renderer: WebGPURenderer): void {
+    this.object.visible = this.kinds.some(({ count }) => count.value > 0);
+    if (!this.object.visible) return;
+    renderer.compute(this.clear);
+    for (const { pass } of this.kinds) renderer.compute(pass);
   }
 }

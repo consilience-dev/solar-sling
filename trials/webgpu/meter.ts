@@ -7,9 +7,13 @@ export const METER = {
   least: 0.4,
   /** The first guess: so many dots in all. */
   dots: 2.6e6,
-  /** Seconds between two looks at the sharpness, and the wait before it tries for more. */
+  /** Seconds between two looks at the sharpness, and the wait before it tries for more: at first, and at most. */
   look: 1.5,
-  wait: 6,
+  wait: 3,
+  longest: 24,
+  /** One try for more. If it turns slow within so many seconds, the try was at fault, and later than that the place was. */
+  more: 1.1,
+  blame: 5,
   /** A frame longer than this, ms, was a pause and not a slow frame. */
   pause: 1000,
 };
@@ -18,6 +22,7 @@ export interface Minute {
   /** Mean frames a second, and those of the slowest hundredth of the frames. */
   mean: number;
   slow: number;
+  /** The mean over the minute. */
   sharp: number;
 }
 
@@ -42,9 +47,11 @@ export class Meter {
   private spent = 0;
   private looked = 0;
   private calm = 0;
-  /** After a try for more that failed it waits longer. */
+  /** After a try for more that failed it waits longer, until the picture turns slow for another reason. */
   private patience = METER.wait;
-  private tried = false;
+  private tried: { at: number; from: number } | null = null;
+  /** Sharpness times ms, over the running minute. */
+  private sum = 0;
   isAuto = true;
 
   constructor(public sharp: number) {}
@@ -72,9 +79,12 @@ export class Meter {
     let sum = this.last.reduce((a, b) => a + b, 0);
     while (sum > 2000 && this.last.length > 1) sum -= this.last.shift()!;
     this.minute.push(ms);
+    this.sum += this.sharp * ms;
     if (this.spent >= 60_000 * (this.minutes.length + 1)) {
-      this.minutes.push({ ...rates(this.minute), sharp: this.sharp });
+      const whole = this.minute.reduce((a, b) => a + b, 0);
+      this.minutes.push({ ...rates(this.minute), sharp: this.sum / whole });
       this.minute = [];
+      this.sum = 0;
     }
     if (this.isAuto && this.seconds - this.looked >= METER.look) {
       this.looked = this.seconds;
@@ -87,20 +97,28 @@ export class Meter {
     const { mean } = this.now();
     const before = this.sharp;
     if (mean < METER.rate * 0.96) {
-      // The time of a frame goes about with the number of dots.
-      const share = Math.max(0.8, Math.min(0.96, Math.sqrt(mean / METER.rate)));
-      this.sharp = Math.max(METER.least, this.sharp * share);
-      if (this.tried) this.patience = Math.min(120, this.patience * 2);
-      this.tried = false;
+      const isOurs = this.tried !== null && this.seconds - this.tried.at <= METER.blame;
+      if (isOurs) {
+        this.sharp = this.tried!.from;
+        this.patience = Math.min(METER.longest, this.patience * 2);
+      } else {
+        // The time of a frame goes about with the number of dots.
+        const share = Math.max(0.8, Math.min(0.96, Math.sqrt(mean / METER.rate)));
+        this.sharp = Math.max(METER.least, this.sharp * share);
+        this.patience = METER.wait;
+      }
+      this.tried = null;
       this.calm = 0;
     } else {
       this.calm += METER.look;
       if (this.calm >= this.patience && this.sharp < 1) {
-        this.sharp = Math.min(1, this.sharp * 1.07);
-        this.tried = true;
+        this.tried = { at: this.seconds, from: this.sharp };
+        this.sharp = Math.min(1, this.sharp * METER.more);
         this.calm = 0;
       }
     }
+    // What was counted before a change says nothing about the picture after it.
+    if (before !== this.sharp) this.last = [];
     return Math.abs(before - this.sharp) > 1e-4;
   }
 }
