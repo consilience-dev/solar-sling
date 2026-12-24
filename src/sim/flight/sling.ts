@@ -52,7 +52,8 @@ export function swing(s: Ship, tell: Tell<ShipEvent>, dt: number): void {
   if (!sling) return;
   sling.pull = 0;
   const { slingPull, slingBurn, slingDry, slingReach, slingParts, slingReturn } = s.tuning;
-  const { gas } = sling;
+  const { slip } = sling;
+  const gas: Dir = [sling.gas[0] + slip[0], sling.gas[1] + slip[1], sling.gas[2] + slip[2]];
   const r: Dir = [s.x - sling.x, s.y - sling.y, s.z - sling.z];
   const u: Dir = [s.vx - gas[0], s.vy - gas[1], s.vz - gas[2]];
   sling.x += gas[0] * dt;
@@ -75,6 +76,8 @@ export function swing(s: Ship, tell: Tell<ShipEvent>, dt: number): void {
     return;
   }
   sling.pull = force;
+  const { slingGrip } = s.tuning;
+  if (slingGrip > 0) for (let i = 0; i < 3; i++) slip[i]! += (out[i]! * force * dt) / slingGrip;
   s.slingSeconds += dt;
   const v: Dir = [u[0], u[1], u[2]];
   for (let i = 0; i < 3; i++) v[i] = v[i]! - out[i]! * force * dt;
@@ -136,7 +139,7 @@ function throwAnchor(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
     y: s.y + side[1] * slingReach,
     z: s.z + side[2] * slingReach,
   };
-  s.sling = { ...at, length: slingReach, pull: 0, gas: [...s.gas] };
+  s.sling = { ...at, length: slingReach, pull: 0, gas: [...s.gas], slip: [0, 0, 0] };
   s.slings += 1;
   tell({ type: 'sling', ...at });
 }

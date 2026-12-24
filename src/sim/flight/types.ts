@@ -119,6 +119,8 @@ export interface Sling extends Point {
   pull: number;
   /** How the gas moves that the anchor holds on to, cu/s, as the world says. */
   gas: Dir;
+  /** What the pull of the line has given to the gas that the anchor holds, on top of that, cu/s. */
+  slip: Dir;
 }
 
 /** What the ship itself does. `dodgeReady`: the charge came back by distance flown. `empty`: the fuel is gone.
@@ -312,6 +314,11 @@ export interface ShipTuning {
    * 0 it stays as long as it is and gives back nothing.
    */
   slingReturn: number;
+  /**
+   * How much gas the anchor holds, in masses of the ship. It takes up the momentum of the turn, so that a turn costs
+   * 4 sin²(half of it) / `slingGrip` of the energy. At 0 it is as if the anchor stood in rock, and a turn costs nothing.
+   */
+  slingGrip: number;
   /** Seconds from its end to the next throw. */
   slingWait: number;
   /** For so many seconds after the press the field lies round the hull, and small rocks burst on it. */

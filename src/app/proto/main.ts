@@ -24,6 +24,7 @@ import {
   isTooFast,
   keepFresh,
   lightShareOf,
+  loopTest,
   ringsOf,
   sideOfGate,
   slingOffer,
@@ -50,6 +51,7 @@ import {
   isFetched,
   LADDER,
   LESSONS_AT,
+  LIGHTHOUSE,
   LIGHTHOUSE_AT,
   nextCourse,
   PAIR_AT,
@@ -373,6 +375,9 @@ class Page {
     const course = chooseCourse(this.seed, this.settings.rocks);
     const leg = buildCourse(course);
     fitTuning(this.tuning, leg);
+    this.tuning.slingGrip = 0;
+    this.tuning.slingPull = this.settings.slingPull;
+    if (course.kind === LIGHTHOUSE.kind) loopTest(this.tuning, window.location.hash);
     this.hud.hasBoosts = hasBoosts(leg);
     this.lessons.start(this.seed);
     this.isLearning ||= this.lessons.current !== null;
@@ -1147,6 +1152,12 @@ class Page {
       dodgeReady: s.dodgeReady,
       outcome: s.outcome,
       cardUp: this.hud.cardUp,
+      charge: s.charge,
+      /** cu from the hull to the skin of the nearest solid thing. */
+      out: Math.min(
+        ...s.leg.rocks.map((r) => Math.hypot(s.x - r.x, s.y - r.y, s.z - r.z) - r.radius),
+      ),
+      sling: s.sling && { ...s.sling },
       ...gaugesOf(s, { fuel: 0, boosts: 0 }),
     };
   }

@@ -70,6 +70,7 @@ export const SHIP_TUNING: Readonly<ShipTuning> = {
   slingBurn: 120,
   slingDry: 250,
   slingReturn: 0,
+  slingGrip: 0,
   slingWait: 0.3,
   dodgeSafeSeconds: 0.3,
   dodgeShell: 5,

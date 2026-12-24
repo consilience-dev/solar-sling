@@ -1821,6 +1821,22 @@ describe('sling', () => {
     });
   });
 
+  it.each([0.25, 0.5, 1])(
+    'gives the gas it holds the momentum of %s of a turn, and loses that energy',
+    (turn) => {
+      const left = (slingGrip: number) => {
+        const s = flying(300, { slingGrip });
+        hold(s, { sling: true }, DT);
+        // Until it has turned so far: a whole turn gives back what the first half took.
+        hold(s, { sling: true }, (turn * 2 * PI * slingReach) / 300);
+        return (speedOf(s) / 300) ** 2;
+      };
+      expect(left(0)).toBeCloseTo(1, 3);
+      expect(1 - left(40)).toBeCloseTo((4 * Math.sin(PI * turn) ** 2) / 40, 1.7);
+      expect(1 - left(10) + 0.01).toBeGreaterThan(1 - left(40));
+    },
+  );
+
   describe('with a line that draws back in', () => {
     /** The fastest it ever was, and its speed whenever the line was short again after having been long. */
     const swung = (speed: number, slingReturn: number) => {

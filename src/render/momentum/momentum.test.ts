@@ -1558,7 +1558,15 @@ describe('the sling', () => {
   } as unknown as RenderContext;
   const pose = createFlightPose();
   pose.velocity.set(0, 0, -200);
-  const anchor = { x: 120, y: 0, z: 0, pull: 333, length: 120, gas: [0, 0, 0] as momentum.Dir };
+  const anchor = {
+    x: 120,
+    y: 0,
+    z: 0,
+    pull: 333,
+    length: 120,
+    gas: [0, 0, 0] as momentum.Dir,
+    slip: [0, 0, 0] as momentum.Dir,
+  };
   const STILL: momentum.Dir = [0, 0, 0];
   const run = (sling: Sling, at: typeof anchor | null, seconds: number, gas = STILL) => {
     for (let i = 0; i < Math.round(seconds * 60); i++)
@@ -1739,7 +1747,15 @@ describe('the sling', () => {
     expect(free.swirls).toHaveLength(0);
     expect(Math.max(...free.dots.map((d) => Math.abs(d.x)))).toBeLessThan(1e-6);
     const { x, y, z } = momentum.createFlight(momentum.makeLeg(3), 0.8);
-    const held = drawnWith({ x: x + 120, y, z, length: 120, pull: 333, gas: [0, 0, 0] });
+    const held = drawnWith({
+      x: x + 120,
+      y,
+      z,
+      length: 120,
+      pull: 333,
+      gas: [0, 0, 0],
+      slip: [0, 0, 0] as momentum.Dir,
+    });
     const middle = new Vector3(120, 0, 0);
     for (const dot of held.dots) expect(dot.distanceTo(middle)).toBeCloseTo(120, 6);
     // A quarter turn: from beside the anchor to straight ahead of it.
