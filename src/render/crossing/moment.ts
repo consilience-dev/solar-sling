@@ -21,9 +21,9 @@ const TUNING = {
 };
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
-/** 0 to 1 with a soft start and a soft end. */
-const ease = (x: number) => x * x * x * (x * (6 * x - 15) + 10);
-const easeRate = (x: number) => 30 * x * x * (1 - x) * (1 - x);
+/** 0 to 1 with a soft start and a soft end, and how fast it goes. */
+export const ease = (x: number) => x * x * x * (x * (6 * x - 15) + 10);
+export const easeRate = (x: number) => 30 * x * x * (1 - x) * (1 - x);
 
 export interface Flip {
   /** How far the ship has turned, rad: 0 nose first, pi tail first. */

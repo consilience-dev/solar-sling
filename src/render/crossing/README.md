@@ -15,6 +15,17 @@ view.jump(); // before a restart
 
 `moment` is `{ seconds, total, burn, coast, level, leftLy }` on the ship's clock. `seconds` below 0 waits at the gate, above `total` has arrived. `leftLy` must be exact near its end, because the new star's size comes from it. Any moment can be drawn by itself. The sky is painted one strip a frame, so call `update` for a second or two before the start.
 
+## Going on from a flight
+
+```ts
+// Before the flight starts, for instance while its own course loads: this compiles and uploads everything.
+await view.load({ distance, from: leg, course: gateNormal, start: gateMiddle });
+view.idle(frame); // in every frame of the flight. It paints the skies and touches nothing that the flight draws with
+view.depart({ position, velocity, nose, up, camera }); // once at the gate, in place of jump(), then update from 0 s
+```
+
+Everything is in world axes, as `interpolateFlight` gives it. At 0 s the ship, the camera and the sky are those of the flight's last picture. The camera and the hull come round in 0.9 s and the ship is on the crossing's line after 1.4 s. What the system holds is not drawn any more from 0 s on: rocks, rings, bodies, dust streaks, the trail and the marks. `shots/gate.shot.ts` has both views in one renderer.
+
 ## Which file draws what
 
 | Thing                                                  | File                                                        |
@@ -27,6 +38,7 @@ view.jump(); // before a restart
 | Main drive                                             | `drive.ts`                                                  |
 | Shield                                                 | `shield.ts`                                                 |
 | When the drive burns and the ship turns                | `moment.ts`                                                 |
+| From a flight's last picture onto the line             | `depart.ts`                                                 |
 
 ## What is true and what is not
 
@@ -40,4 +52,4 @@ The source is "The sky through a crossing" in the physics rulebook. Places, shif
 
 ## Checks
 
-`npm run shots -- --filter crossing-` draws the stills. The two `crossing-arrival` shots first fly the whole crossing and fail if a shader is compiled or a geometry is made on the way.
+`npm run shots -- --filter crossing-` draws the stills. The two `crossing-arrival` shots first fly the whole crossing and fail if a shader is compiled or a geometry is made on the way. The `crossing-gate` shots fly through a gate askew and go on into the crossing, and fail in the same way.

@@ -23,6 +23,7 @@ import {
 } from '../core/views';
 // Brings in the sky and nebula layers.
 import '../cruise';
+import { createPose, interpolatePose } from '../cruise/pose';
 import { type CameraValues, FlightCamera } from '../momentum/camera';
 import { pointOn } from '../momentum/points';
 import { attitudeOf, createFlightPose } from '../momentum/pose';
@@ -30,6 +31,7 @@ import { TumblingShip } from '../momentum/ship';
 import { legFor, StandIn } from '../momentum/stand-in';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { boostOf, dopplerOf, seenDirection } from './boost';
+import { type Departure, Join } from './depart';
 import { MainDrive } from './drive';
 import { Glare } from './glare';
 import { levelContext } from './level-context';
@@ -38,6 +40,7 @@ import { type CrossingMoment, driveAt, flipAt } from './moment';
 import { Shield } from './shield';
 import { LevelSky, skyLight } from './sky';
 
+export type { Departure } from './depart';
 export type { CrossingMoment } from './moment';
 
 const TUNING = {
@@ -107,6 +110,16 @@ export interface CrossingView extends SceneSource {
   update(moment: CrossingMoment, frame: FrameInfo): void;
   /** The next `update` shows another moment: the camera and the ship begin anew. */
   jump(): void;
+  /**
+   * The next `update` goes on from the last picture of a flight: at `seconds` 0 ship and camera are where they were
+   * there, and in the first second and a half they come onto the crossing's own line. Call it in place of `jump`.
+   */
+  depart(from: Departure): void;
+  /**
+   * One frame while something else is drawn: paints a strip of each sky, so that they are finished at the start.
+   * `load` has already compiled and uploaded all the rest.
+   */
+  idle(frame: FrameInfo): void;
   /** The right stick, each -1 to 1, right and pulled back positive. */
   look(x: number, y: number): void;
   setCameraValues(values: Partial<CameraValues>): void;
@@ -174,6 +187,8 @@ export function createCrossingView(host: ViewHost): CrossingView {
   let parts: ReturnType<typeof build> | null = null;
   let level = 0;
   let last: number | null = null;
+  let join: Join | null = null;
+  const old = createPose();
 
   function build(asked: CrossingScene) {
     const leg = asked.from ?? base;
@@ -327,6 +342,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
       if (last !== null && last < brakeAt && seconds >= brakeAt) chase.punch(kick.brake);
       last = seconds;
       chase.update(pose, end, dt, time, ctx.quality.shake);
+      join?.apply(seconds, pose, camera);
 
       const beta = Math.tanh(level * Math.LN2);
       setRelativity(ctx.shared, side.copy(course).multiplyScalar(beta), camera.position, true);
@@ -341,8 +357,11 @@ export function createCrossingView(host: ViewHost): CrossingView {
       other?.update(state, frame, level, false);
       if (other) other.object.visible = false;
       sky.update(state, frame, level, isThere);
-      const { paletteFrom } = sky.spec.backdrop;
-      post.lift.copy(PALETTES[paletteFrom][0]!).multiplyScalar(skyLight(level));
+      interpolatePose(state, state, 1, old);
+      const { paletteFrom, paletteTo } = sky.spec.backdrop;
+      post.lift
+        .lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress)
+        .multiplyScalar(skyLight(level));
 
       const { knot, bar } = TUNING;
       const patch = Math.min(bar.most, 1 / boost.value);
@@ -368,6 +387,19 @@ export function createCrossingView(host: ViewHost): CrossingView {
       chase.reset();
       ship.settle();
       last = null;
+      join = null;
+    },
+    depart(from) {
+      view.jump();
+      join = new Join(from);
+      // The drive lights at the gate.
+      last = -1;
+    },
+    idle(frame) {
+      if (!parts || !standIn) return;
+      pose.position.copy(start);
+      const state = standIn.follow(parts.leg, pose, parts.state);
+      for (const sky of [parts.from, parts.to]) sky?.update(state, frame, 0, false);
     },
     look: (x, y) => chase.setLook(x, y),
     setCameraValues(values) {

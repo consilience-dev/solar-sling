@@ -1,8 +1,10 @@
-import { Vector3 } from 'three';
+import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import * as lorentz from '@/core/lorentz';
+import { attitudeOf, createFlightPose } from '../momentum/pose';
 import glsl from '../shaders/relativity.glsl?raw';
 import { boostOf, dopplerOf, seenDirection } from './boost';
+import { Join } from './depart';
 import { afterglowAt, glareOf, LightAhead, lightAhead, starKnot } from './light';
 import { driveAt, flipAt } from './moment';
 import { moveStars } from './moved-stars';
@@ -155,5 +157,75 @@ describe('the stars after a crossing', () => {
   });
   it('move more over a longer way', () => {
     expect(turned(50)[count / 2]!).toBeGreaterThan(5 * turned(4.2)[count / 2]!);
+  });
+});
+
+describe('the join of a flight to the crossing', () => {
+  const SPEED = 160;
+  const START = new Vector3(40, -20, -3000);
+  const flown = new PerspectiveCamera(74, 16 / 9);
+  const from = {
+    position: new Vector3(52, -11, -3003),
+    velocity: new Vector3(310, 60, -480),
+    nose: new Vector3(0.6, 0, -0.8),
+    up: new Vector3(0, 1, 0).applyAxisAngle(new Vector3(0.6, 0, -0.8), 1.1),
+    camera: flown,
+  };
+  flown.position.copy(from.position).add(new Vector3(-8, 5, 11));
+  flown.lookAt(from.position.clone().add(new Vector3(30, 0, -60)));
+
+  /** The crossing's own line at a moment, and the join on top of it. */
+  const at = (seconds: number, join = new Join(from)) => {
+    const pose = createFlightPose();
+    pose.position.copy(START).addScaledVector(COURSE, SPEED * seconds);
+    pose.velocity.copy(COURSE).multiplyScalar(SPEED);
+    attitudeOf(pose.nose, pose.up, pose.attitude);
+    const camera = new PerspectiveCamera(80, 16 / 9);
+    camera.position.copy(pose.position).add(new Vector3(0, 5, 13));
+    join.apply(seconds, pose, camera);
+    return { pose, camera };
+  };
+
+  it("starts with the flight's last picture", () => {
+    const { pose, camera } = at(0);
+    for (const key of ['position', 'velocity', 'nose', 'up'] as const)
+      expect(pose[key].distanceTo(from[key])).toBeLessThan(1e-9);
+    expect(pose.attitude.angleTo(attitudeOf(from.nose, from.up, new Quaternion()))).toBeLessThan(
+      1e-6,
+    );
+    expect(camera.position.distanceTo(flown.position)).toBeLessThan(1e-9);
+    expect(camera.quaternion.angleTo(flown.quaternion)).toBeLessThan(1e-6);
+    expect(camera.fov).toBe(74);
+    // The drawing uses the matrix.
+    expect(camera.matrixWorld.elements[12]).toBeCloseTo(flown.position.x, 9);
+  });
+  it('is over after a second and a half, and nothing of it is left', () => {
+    const { pose, camera } = at(1.5);
+    expect(pose.position.distanceTo(new Vector3(40, -20, -3240))).toBeLessThan(1e-9);
+    expect(pose.nose.angleTo(COURSE)).toBe(0);
+    expect(camera.fov).toBe(80);
+  });
+  it('never jumps: the ship goes as fast as it says, and turns as fast as it says', () => {
+    const dt = 1e-4;
+    for (let t = 0.05; t < 1.6; t += 0.05) {
+      const [a, now, b] = [at(t - dt), at(t), at(t + dt)];
+      const speed = b.pose.position
+        .clone()
+        .sub(a.pose.position)
+        .divideScalar(2 * dt);
+      // The cubic's speed has a corner where it ends, and so has the test's slope there.
+      expect(speed.distanceTo(now.pose.velocity)).toBeLessThan(0.5);
+      const turn = a.pose.attitude.angleTo(b.pose.attitude) / (2 * dt);
+      expect(turn).toBeCloseTo(now.pose.turn.length(), 1);
+      expect(a.camera.quaternion.angleTo(b.camera.quaternion)).toBeLessThan(0.002);
+    }
+  });
+  it('keeps what it was given when the flight goes on', () => {
+    const camera = flown.clone();
+    const given = { ...from, position: from.position.clone(), camera };
+    const join = new Join(given);
+    given.position.set(0, 0, 0);
+    camera.position.set(0, 0, 0);
+    expect(at(0, join).camera.position.distanceTo(flown.position)).toBeLessThan(1e-9);
   });
 });
