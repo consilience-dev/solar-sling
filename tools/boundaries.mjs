@@ -21,7 +21,7 @@ const RULES = {
 
 /** The racing game's own folders. */
 const RACE = [
-  ...['app/proto/', 'gen/momentum/', 'render/momentum/', 'ui/race/'],
+  ...['app/crossing/', 'app/proto/', 'gen/momentum/', 'render/momentum/', 'ui/race/'],
   ...['sim/crossing/', 'sim/flight/', 'sim/ghosts/', 'sim/map/', 'sim/modes/', 'sim/momentum/'],
 ];
 /**
