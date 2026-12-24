@@ -23,7 +23,7 @@ const RULES = {
 const RACE = [
   ...['app/proto/', 'gen/momentum/', 'render/momentum/', 'ui/race/'],
   ...['render/celestial/', 'sim/bodies/'],
-  ...['sim/flight/', 'sim/ghosts/', 'sim/map/', 'sim/modes/', 'sim/momentum/'],
+  ...['sim/crossing/', 'sim/flight/', 'sim/ghosts/', 'sim/map/', 'sim/modes/', 'sim/momentum/'],
 ];
 /**
  * All that the race may import, so that it needs nothing of the earlier game, which is kept but hidden
