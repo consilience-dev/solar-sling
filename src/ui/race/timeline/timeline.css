@@ -7,7 +7,7 @@
   background: none;
 }
 .timeline-over .race-result {
-  width: min(100%, max(360px, calc(484 * var(--u))));
+  width: min(100%, max(360px, calc(460 * var(--u))));
 }
 .timeline-over .race-scroll > p {
   text-wrap: balance;
