@@ -27,7 +27,6 @@ import type { Look, Member, Part, Partners } from '../../types';
 import bodyChunk from './body.glsl?raw';
 import { borrowCells, CELLS_ACROSS, returnCells } from './cells';
 import glowFrag from './glow.frag.glsl?raw';
-import { shapeOf } from './shape';
 import surfaceFrag from './surface.frag.glsl?raw';
 
 /** How a star of some kind looks. What follows from its heat, its colours and its glare, is worked out. */
@@ -95,10 +94,6 @@ const TUNING = {
   },
   /** The light round a star is thin for a ship nearer than the first, and whole from the second on, radii. */
   near: [1.5, 5] as const,
-  /** Two that fill their shares to so much flow into each other. */
-  full: 0.99,
-  /** A star is drawn out by another nearer than so many of its radii. */
-  tide: 7,
   order: { surface: -700, glow: -660 },
   /** Its light on a ship at its skin. */
   onShip: 7,
@@ -145,9 +140,6 @@ function coloursOf({ kind, kelvin = 3000, look }: bodies.Body) {
 /** Its colour as a light on other things. */
 export const lightColour = (body: bodies.Body): Color => coloursOf(body).base;
 
-const isFull = (own: Member, other: Member, apart: number) =>
-  own.radius >= TUNING.full * apart * bodies.lobeOf(own.body.mass / other.body.mass);
-
 /** One star of any kind, as a true ball for each pixel, or drawn out by the other one of a close pair. */
 class StarPart implements Part {
   readonly object = new Group();
@@ -179,15 +171,7 @@ class StarPart implements Part {
     const { glare } = TUNING;
     const across = { value: 1 };
     const wide = { value: 1 };
-    const isTidal = partners !== null && partners.apart / star.radius < TUNING.tide;
-    const shape =
-      isTidal && other
-        ? shapeOf(
-            partners.apart / star.radius,
-            other.body.mass / body.mass,
-            isFull(star, other, partners.apart) && isFull(other, star, partners.apart),
-          )
-        : null;
+    const shape = partners && other ? bodies.tideOf(star, other, partners.apart) : null;
     this.farthest = shape?.farthest ?? 1;
     this.own = {
       uToGround: { value: new Matrix3() },

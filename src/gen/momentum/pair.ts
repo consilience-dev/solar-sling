@@ -154,7 +154,8 @@ export function makePair(): PairMap {
   const seconds = bodies.layOut(system).couples[0]!.seconds;
   if ('pair' in system.bodies)
     system.bodies = { ...system.bodies, start: 1 - TUNING.level / seconds };
-  const { rocks, pulls, lamps } = bodies.effectsOf(system, { at });
+  // Its road and its ghosts were laid out round a ball. The tip of the drop reaches into them.
+  const { rocks, pulls, lamps } = bodies.effectsOf(system, { at, hasDrops: false });
   const shapes = TUNING.giants.map(({ kind, at: where, radius, along }): Giant => {
     const balls = giantRocks(kind, place(where), radius, unit(along));
     const first = rocks.length;

@@ -155,8 +155,8 @@ function shineFrom(
   if (far === 0) return 0;
   const rock: Dir = [0, 0, 0];
   for (let i = 0; i < rocks.length; i++) {
-    if (i === own) continue;
     const r = rocks[i]!;
+    if (i === own || (own >= 0 && r.of === own)) continue;
     rockAt(r, t, rock);
     const [x, y, z] = [rock[0] - at.x, rock[1] - at.y, rock[2] - at.z];
     // How far along the way to the star the rock is. The star itself is a rock too, at the end of it.
@@ -273,6 +273,7 @@ function touchRocks(
   for (let i = 0; i < rocks.length; i++) {
     if (s.rockHit[i] === 1) continue;
     const rock = rocks[i]!;
+    const whole = rock.of ?? i;
     const reach = rock.radius + s.tuning.radius;
     rockAt(rock, before, was);
     rockAt(rock, s.t, is);
@@ -298,14 +299,14 @@ function touchRocks(
     } else if (
       gap <= skimMargin &&
       along <= 1 &&
-      s.skimmed[i] === 0 &&
+      s.skimmed[whole] === 0 &&
       moved >= slowest * slowest
     ) {
       // It is past its closest point.
-      s.skimmed[i] = 1;
+      s.skimmed[whole] = 1;
       if (s.invuln > 0) continue;
       const isBelly = isBellyTo(s, x, y, z);
-      tell({ type: 'pass', index: i, isBelly, x: s.x, y: s.y, z: s.z });
+      tell({ type: 'pass', index: whole, isBelly, x: s.x, y: s.y, z: s.z });
     }
   }
 }
@@ -321,7 +322,7 @@ function isBellyNear(s: Visitor): boolean {
   for (let i = 0; i < rocks.length; i++) {
     const rock = rocks[i]!;
     const reach = rock.radius + s.tuning.radius + 2 * s.tuning.skimMargin;
-    if (s.rockHit[i] === 1 || s.skimmed[i] === 1) continue;
+    if (s.rockHit[i] === 1 || s.skimmed[rock.of ?? i] === 1) continue;
     rockAt(rock, s.t, is);
     const z = s.z - is[2];
     if (z > reach || z < -reach) continue;
@@ -368,7 +369,7 @@ function touch(
     const { hitShove } = s.tuning;
     shoveShip(s, [way[0] * hitShove, way[1] * hitShove, way[2] * hitShove]);
   }
-  tell({ type: 'crash', index, x: s.x, y: s.y, z: s.z });
+  tell({ type: 'crash', index: rock.of ?? index, x: s.x, y: s.y, z: s.z });
 }
 
 /** False while the ship is safe from harm. Afterwards it is so for a while. */
