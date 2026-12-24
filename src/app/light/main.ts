@@ -5,10 +5,11 @@ import { YARD } from '@/gen/light/yard';
 import { defaultQuality } from '@/render/core/quality';
 import { openYard, type YardMoment } from '@/render/light';
 import { light } from '@/sim';
-import { type Commands, DEFAULT_KEYS } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
 import { showPictureSign } from '../proto/picture-sign';
 import { make } from './dom';
+import { commandsIn, KEYS, type Shows, steer } from './pad';
+import { PadCard } from './pad-card';
 import { Signs } from './signs';
 import { eventText, gatesTaken, oneDecimal, resultLine } from './words';
 
@@ -31,12 +32,6 @@ const TUNING = {
 };
 const LEVELS = [0, 1, 2, 3];
 
-type Command = 'go' | 'choices';
-const COMMANDS: Commands<Command> = {
-  keys: { Enter: 'go', KeyR: 'go', Escape: 'choices' },
-  pad: { 9: 'go', 8: 'choices' },
-  shared: {},
-};
 const QUESTIONS = [
   'At which level does it stop feeling like your ship?',
   'Can you read the planet and the sky at level 2? At level 3?',
@@ -50,9 +45,8 @@ const signs = new Signs(document.getElementById('signs')!, YARD);
 const canvas = make('canvas');
 host.append(canvas);
 
-const controls = new Controls<Command>(COMMANDS);
-// This ship has no boost. What gives it elsewhere pushes back here, and on a controller that is the left trigger.
-controls.keys = { ...DEFAULT_KEYS, boost: ['KeyX', 'ShiftLeft', 'ShiftRight'] };
+const controls = new Controls(commandsIn('choices'));
+controls.keys = KEYS;
 const held = nothingHeld();
 const hands = noHands();
 const input: light.LightInput = { pitch: 0, yaw: 0, roll: 0, thrust: 0, reverse: 0 };
@@ -62,7 +56,7 @@ let isComputer = false;
 /** The level that the ship on its way arrived at. */
 let arrived = choices.level;
 let flight = light.createYardFlight(YARD, choices.level);
-let state: 'choices' | 'flying' | 'over' = 'choices';
+let state: Shows = 'choices';
 let owed = 0;
 let time = 0;
 let sinceEnd = 0;
@@ -115,6 +109,25 @@ const levels = LEVELS.map((value) => {
   };
   return make('label', {}, box, make('span', {}, `${value}`));
 });
+const ticks = [
+  tick('W or stick forward lifts the nose', 'isInverted'),
+  tick('Zoom in as the level rises', 'hasZoom', () => view.setZoom(choices.hasZoom)),
+];
+const levelRow = make(
+  'fieldset',
+  {},
+  make('legend', {}, 'Arrive at level'),
+  make('div', { className: 'row' }, ...levels),
+);
+const watch = make(
+  'button',
+  { type: 'button', onclick: () => go(true) },
+  `Watch the computer fly it at level ${TUNING.computer}`,
+);
+const pad = new PadCard(controls, [levelRow, ...ticks], {
+  again: () => go(isComputer),
+  back: () => choose(),
+});
 const card = make(
   'section',
   { className: 'card' },
@@ -129,12 +142,7 @@ const card = make(
     { className: 'note' },
     'The planet and its rings are the size of Saturn, and light flies 600 cu/s, as it truly does at 500 km to the cu. The moons are larger than real ones, so that you can see them.',
   ),
-  make(
-    'fieldset',
-    {},
-    make('legend', {}, 'Arrive at level'),
-    make('div', { className: 'row' }, ...levels),
-  ),
+  levelRow,
   make(
     'dl',
     {},
@@ -143,17 +151,14 @@ const card = make(
       ['Push back', 'X or Shift, or left trigger'],
       ['Turn', 'W A S D or arrows, or left stick'],
       ['Roll', 'Q and E, or bumpers'],
-      ['Again, choices', 'R, Esc, or Start and Back'],
+      ['Watch the computer', 'the button below, or Y'],
+      ['Again, choices', 'R and Esc, or Menu and View'],
     ].flatMap(([what, how]) => [make('dt', {}, what!), make('dd', {}, how!)]),
   ),
-  tick('W lifts the nose', 'isInverted'),
-  tick('Zoom in as the level rises', 'hasZoom', () => view.setZoom(choices.hasZoom)),
+  ...ticks,
   make('button', { type: 'button', className: 'go', onclick: () => go(false) }, 'Fly'),
-  make(
-    'button',
-    { type: 'button', onclick: () => go(true) },
-    `Watch the computer fly it at level ${TUNING.computer}`,
-  ),
+  pad.says,
+  watch,
   make('h2', {}, 'To tell us'),
   make('ol', {}, ...QUESTIONS.map((q) => make('li', {}, q))),
 );
@@ -169,14 +174,7 @@ copy.onclick = async () => {
     copy.textContent = 'Selected';
   }
 };
-const result = make(
-  'section',
-  { className: 'result' },
-  line,
-  copy,
-  make('button', { type: 'button', onclick: () => go(isComputer) }, 'Again (R)'),
-  make('button', { type: 'button', onclick: () => choose() }, 'Choices (Esc)'),
-);
+const result = make('section', { className: 'result' }, line, copy, pad.again, pad.back);
 page.append(display, card, result);
 
 const { game, view } = await openYard(canvas, defaultQuality('high'));
@@ -190,6 +188,7 @@ view.load(YARD);
 function show(next: typeof state): void {
   state = next;
   page.dataset.shows = next;
+  controls.setCommands(commandsIn(next));
 }
 
 function say(text: string): void {
@@ -238,9 +237,7 @@ function steps(dt: number): void {
     else {
       const pointing = { engine: 'rocket', invertPitch: choices.isInverted } as const;
       aim(held, { ...pointing, cameraRight: [1, 0, 0], cameraUp: [0, 1, 0] }, hands);
-      Object.assign(input, { pitch: hands.pitch, yaw: hands.yaw, roll: hands.roll });
-      input.thrust = held.thrust;
-      input.reverse = held.boost ? 1 : 0;
+      steer(held, hands, input);
     }
     light.stepYard(flight, input, heard);
   }
@@ -283,8 +280,11 @@ function frame(dt: number, isDrawn = true): void {
   steps(dt);
   for (const command of controls.commands()) {
     if (command === 'go') go(isComputer);
-    else choose();
+    else if (command === 'choices') choose();
+    else if (command === 'watch') go(true);
+    else pad.move(command);
   }
+  pad.update(state);
   if (wordsLeft > 0) {
     wordsLeft -= dt;
     if (wordsLeft <= 0) words.textContent = '';
