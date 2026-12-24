@@ -13,7 +13,7 @@ import { shared } from './common';
 import { Dust } from './dust';
 import { Final } from './final';
 import { Flight, type Hand, upAt } from './flight';
-import { GroundDraw, stuffTexture } from './ground';
+import { GroundDraw, reliefTexture, stuffTexture } from './ground';
 import type { Helpers } from './helpers';
 import { Herd, patchTexture } from './herd';
 import { PIECES, Pieces, POINTS } from './pieces';
@@ -97,7 +97,12 @@ export class World {
     Object.assign(shadow, { shadowNode: sunShadow });
     this.scene.add(this.sun, this.sun.target);
     const stuff = stuffTexture();
-    this.draw = new GroundDraw(this.pieces, stuff, sunShadow, colors);
+    const [mars, valles] = spec.maps;
+    const reliefs = [
+      reliefTexture(mars!.columns, mars!.rows, true),
+      reliefTexture(valles!.columns, valles!.rows, false),
+    ] as const;
+    this.draw = new GroundDraw(this.pieces, stuff, sunShadow, colors, reliefs);
     this.rocks = new Rocks(this.pieces, this.draw, sunShadow);
     this.patch = patchTexture();
     this.herd = new Herd(this.patch, sunShadow);
@@ -109,6 +114,12 @@ export class World {
         stuff.needsUpdate = true;
         this.dust.noise.image.data = made.noise;
         this.dust.noise.needsUpdate = true;
+      }),
+      helpers.reliefs.then((made) => {
+        made.forEach(({ data }, i) => {
+          reliefs[i]!.image.data = data;
+          reliefs[i]!.needsUpdate = true;
+        });
       }),
       helpers.patch.then((heights) => {
         this.patch.image.data = heights;
@@ -157,6 +168,7 @@ export class World {
     const { eye, at, speed } = flight;
     shared.time.value = this.time;
     shared.eye.value.set(...eye);
+    shared.eyeOn.value.set(...(eye.map((v) => v % PIECES.period) as Vec));
     shared.airEye.value.set(eye[0] / 1000, (eye[1] + PLACE.radius) / 1000, eye[2] / 1000);
     const next = [0, 1, 2].map((i) => eye[i]! + speed[i]! * TUNING.ahead) as Vec;
     this.pieces.update(toPlanet(eye), toPlanet(next), camera, this.time);

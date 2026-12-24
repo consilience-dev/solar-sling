@@ -12,6 +12,8 @@ export const shared = {
   airEye: uniform(new Vector3()),
   /** The camera in the frame of the place, m. */
   eye: uniform(new Vector3()),
+  /** The camera on the ground's pattern, which repeats: the frame of the place, m, without the whole repeats. */
+  eyeOn: uniform(new Vector3()),
   /** Angle of a pixel. */
   pixel: uniform(0.001),
   time: uniform(0),

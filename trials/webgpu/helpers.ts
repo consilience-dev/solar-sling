@@ -2,6 +2,7 @@ import type { GroundSpec, PaintSpec, TileData } from '@/sim/ground';
 import type { ToHelper } from './helper';
 import type { Wish } from './pieces';
 import { SUN_PLANET } from './place';
+import type { Relief } from './relief';
 
 const TUNING = { helpers: 3, ahead: 2 };
 
@@ -9,7 +10,11 @@ export interface Stuff {
   stuff: Uint8Array<ArrayBuffer>;
   noise: Uint8Array<ArrayBuffer>;
 }
-type Back = { key: string; tile: TileData } | Stuff | { patch: Float32Array<ArrayBuffer> };
+type Back =
+  | { key: string; tile: TileData }
+  | Stuff
+  | { reliefs: Relief[] }
+  | { patch: Float32Array<ArrayBuffer> };
 
 /** Pieces, materials and the height picture from the background. */
 export class Helpers {
@@ -19,6 +24,7 @@ export class Helpers {
   private readonly built: { key: string; tile: TileData }[] = [];
   private list: readonly Wish[] = [];
   readonly stuff: Promise<Stuff>;
+  readonly reliefs: Promise<Relief[]>;
   readonly patch: Promise<Float32Array<ArrayBuffer>>;
 
   constructor(spec: GroundSpec, paint: PaintSpec, fail: (words: string) => void) {
@@ -49,6 +55,7 @@ export class Helpers {
         });
         this.maker.postMessage(ask);
       });
+    this.reliefs = wait((d) => ('reliefs' in d ? d.reliefs : undefined), { type: 'relief' });
     this.stuff = wait((d) => ('stuff' in d ? d : undefined), { type: 'stuff' });
     this.patch = wait((d) => ('patch' in d ? d.patch : undefined), { type: 'patch' });
     this.patch.then(() => this.maker.terminate());

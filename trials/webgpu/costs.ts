@@ -14,8 +14,8 @@ export const COSTS = {
   /** Frames between two waits for the graphics card. */
   batch: 4,
   sharp: 0.5,
-  /** ms that a frame may take, with some to spare to the 16.7 of a screen. */
-  room: 14.5,
+  /** ms that a frame may take, of the 16.7 of a screen. The rest is for later: a laptop without a fan gets slower. */
+  room: 12.5,
 };
 
 export interface Cost {

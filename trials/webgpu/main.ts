@@ -119,7 +119,7 @@ async function fly(world: World, ui: Ui): Promise<void> {
   const early = await costs(world, fit, false, scale);
   // One sharpness for the whole flight, if it can be: a picture that turns soft and sharp again looks worse than either.
   const first = steady(early, METER.least);
-  meter.sharp = first;
+  meter.sharp = meter.most = first;
   fit();
   world.flight.setRound(0);
   ui.begin({

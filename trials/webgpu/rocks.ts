@@ -49,7 +49,7 @@ const KINDS = [
 const TUNING = {
   pieces: 90,
   /** Pixels from a stone's middle to its skin: above the first it gets its fine shape, below the second it is left out. */
-  fine: 16,
+  fine: 5,
   least: 0.35,
   /** The cut of the plain shape. */
   plain: 1,
@@ -374,7 +374,6 @@ export class Rocks {
   compute(renderer: WebGPURenderer): void {
     this.object.visible = this.kinds.some(({ count }) => count.value > 0);
     if (!this.object.visible) return;
-    renderer.compute(this.clear);
-    for (const { pass } of this.kinds) renderer.compute(pass);
+    renderer.compute([this.clear, ...this.kinds.map(({ pass }) => pass)]);
   }
 }

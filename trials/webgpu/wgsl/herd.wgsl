@@ -54,17 +54,31 @@ fn herdStep(a: vec4f, b: vec4f, slot: vec4f, home: vec4f, ship: vec4f, t: f32, d
   return mat4x4f(vec4f(at, heading, speed), vec4f(b.x + speed * dt, b.yz, fear), vec4f(0.0), vec4f(0.0));
 }
 
-// Which of three shapes an animal gets, 0 the finest, or 3 for none.
-fn herdKind(a: vec4f, b: vec4f, map: texture_2d<f32>, step: f32, eye: vec3f, see: mat4x4f) -> u32 {
+// Which shapes an animal is drawn with, 0 the finest: one, or two where they give way to each other. 9 is none.
+fn herdKind(a: vec4f, b: vec4f, map: texture_2d<f32>, step: f32, eye: vec3f, see: mat4x4f, reach: vec4f, fade: f32) -> vec2u {
   let here = vec3f(a.x, patchAt(map, a.x, a.y, step) + 2.5 * b.y, a.y) - eye;
   let far = length(here);
-  if (far > 2600.0) { return 3u; }
   let p = see * vec4f(here, 1.0);
   let room = 9.0;
-  if (p.w < -room || abs(p.x) > p.w + room * see[0][0] + room || abs(p.y) > p.w + room * 2.0 + room) { return 3u; }
-  if (far < 75.0) { return 0u; }
-  if (far < 280.0) { return 1u; }
-  return 2u;
+  if (p.w < -room || abs(p.x) > p.w + room * see[0][0] + room || abs(p.y) > p.w + room * 2.0 + room) { return vec2u(9u); }
+  // An animal is some m long, and its dots choose for themselves.
+  let long = 7.0;
+  var out = vec2u(9u);
+  for (var k = 0u; k < 4u; k++) {
+    if (far > reach[k] + long) { continue; }
+    if (out.x == 9u) { out.x = k; }
+    else if (far > reach[k - 1u] * (1.0 - fade) - long) { out.y = k; }
+    if (out.x != k) { break; }
+  }
+  return out;
+}
+
+// Leaves out the dots that another shape draws.
+fn herdGives(dot0: vec2f, far: f32, own: f32, before: f32, fade: f32) -> f32 {
+  let lot = fract(52.9829189 * fract(dot(dot0, vec2f(0.06711056, 0.00583715))));
+  if (lot < smoothstep(own * (1.0 - fade), own, far)) { discard; }
+  if (before > 0.0 && lot >= smoothstep(before * (1.0 - fade), before, far)) { discard; }
+  return 1.0;
 }
 
 struct HerdBody { at: vec3f, right: vec3f, up: vec3f, back: vec3f }

@@ -54,6 +54,15 @@ describe('the meter', () => {
     run(fixed, 100, 30);
     expect(fixed.sharp).toBe(1);
   });
+  it('never goes above the sharpness that was chosen for it', () => {
+    const meter = new Meter(0.6, 0.6);
+    run(meter, 5, 300);
+    expect(meter.sharp).toBe(0.6);
+    run(meter, 70, 20);
+    expect(meter.sharp).toBeLessThan(0.6);
+    run(meter, 5, 200);
+    expect(meter.sharp).toBe(0.6);
+  });
   it('is done after its minutes, and does not count a hidden page', () => {
     const meter = new Meter(1);
     meter.frame(90_000);

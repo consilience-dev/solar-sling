@@ -29,6 +29,7 @@ import {
   If,
   instanceIndex,
   mix,
+  screenCoordinate,
   storage,
   texture,
   uint,
@@ -59,12 +60,18 @@ const TUNING = {
     [-740, 620],
   ] as const,
   spread: 1050,
-  /** Rings and sides of the body for each of the three shapes. */
+  /** Rings and sides of the body for each of the shapes. The first two have the same marks. */
   shapes: [
     { rings: 16, sides: 14, leg: 9, round: 7, neck: 12 },
+    { rings: 16, sides: 11, leg: 5, round: 4, neck: 12 },
     { rings: 7, sides: 7, leg: 5, round: 4, neck: 5 },
     { rings: 3, sides: 4, leg: 3, round: 3, neck: 2 },
   ] as const,
+  /** Up to here a shape is drawn, m, and over the last share of the way it gives way to the next, dot by dot. */
+  reach: [110, 230, 620, 2600] as const,
+  fade: 0.2,
+  /** The coloured spots end before the shapes without them begin, m. */
+  spots: [120, 185] as const,
 };
 
 const { part: piece, call } = cutter(herdText);
@@ -73,6 +80,7 @@ const herdStep = call('herdStep', [piece('herdMiddle')]);
 const herdKind = call('herdKind', [patchAt]);
 const herdPoint = call('herdPoint', [patchAt, piece('step2')]);
 const herdSkin = call('herdSkin');
+const herdGives = call('herdGives');
 
 type P3 = [number, number, number];
 
@@ -252,9 +260,9 @@ export class Herd {
     const [stateA, stateB] = [buffer(a), buffer(b)];
     const [slots, homeAt] = [buffer(slot).toReadOnly(), buffer(home).toReadOnly()];
     const lists = storage(
-      new StorageBufferAttribute(new Uint32Array(3 * most), 1),
+      new StorageBufferAttribute(new Uint32Array(shapes.length * most), 1),
       'uint',
-      3 * most,
+      shapes.length * most,
     );
     const geometries = shapes.map(shape);
     this.triangles = geometries.map((g) => g.index!.count / 3);
@@ -262,7 +270,7 @@ export class Herd {
       new Uint32Array(geometries.flatMap((g) => [g.index!.count, 0, 0, 0, 0])),
       1,
     );
-    const counts = storage(orders, 'uint', 15).toAtomic();
+    const counts = storage(orders, 'uint', 5 * shapes.length).toAtomic();
     const ground = texture(map);
     const { step } = PLACE.patch;
 
@@ -279,17 +287,20 @@ export class Herd {
     })().compute(most);
     const clear = Fn(() => {
       atomicStore(counts.element(instanceIndex.mul(5).add(1)), uint(0));
-    })().compute(3, [3]);
+    })().compute(shapes.length, [shapes.length]);
     const choose = Fn(() => {
       If(instanceIndex.lessThan(this.count), () => {
         const kind = herdKind({
           ...{ a: stateA.element(instanceIndex), b: stateB.element(instanceIndex), map: ground },
           ...{ step, eye: shared.eye, see: this.see },
+          ...{ reach: vec4(...TUNING.reach), fade: TUNING.fade },
         }).toVar();
-        If(kind.lessThan(uint(3)), () => {
-          const n = atomicAdd(counts.element(kind.mul(5).add(1)), uint(1)).toVar();
-          lists.element(kind.mul(most).add(n)).assign(instanceIndex);
-        });
+        // Where one shape gives way to the next, an animal is in both lists.
+        for (const which of [kind.x, kind.y])
+          If(which.lessThan(uint(shapes.length)), () => {
+            const n = atomicAdd(counts.element(which.mul(5).add(1)), uint(1)).toVar();
+            lists.element(which.mul(most).add(n)).assign(instanceIndex);
+          });
       });
     })().compute(most);
     this.passes = [move, clear, choose];
@@ -343,10 +354,16 @@ export class Herd {
     })();
     material.fragmentNode = Fn(() => {
       const far = v.at.length().toVar();
+      const { reach, fade, spots } = TUNING;
+      herdGives({
+        ...{ dot0: screenCoordinate.xy, far, own: reach[kind]!, fade },
+        before: kind > 0 ? reach[kind - 1]! : 0,
+      }).toVar();
       const shade = kind < 2 ? mix(sunShadow.x, 1, smooth(150, 210, far)) : 1;
       const color = herdSkin({
         ...{ rest: v.rest, n0: v.normal, eye0: v.at.negate(), sun: shared.sun, shade, far },
-        ...{ sunLight: shared.sunHere, skyLight: shared.skyHere, more: v.more, t: shared.time },
+        ...{ sunLight: shared.sunHere, skyLight: shared.skyHere, t: shared.time },
+        more: vec3(v.more.xy, v.more.z.mul(smooth(spots[1], spots[0], far))),
       });
       return vec4(vec3(color).mul(v.left).add(v.air), far);
     })();
@@ -373,6 +390,6 @@ export class Herd {
     this.dt.value = Math.min(dt, 0.05);
     this.ship.value.set(at[0], at[1], at[2], high);
     this.see.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    for (const pass of this.passes) renderer.compute(pass);
+    renderer.compute(this.passes);
   }
 }

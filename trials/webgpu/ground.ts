@@ -1,16 +1,19 @@
 import {
   BufferAttribute,
   BufferGeometry,
+  ClampToEdgeWrapping,
   DataArrayTexture,
+  DataTexture,
   LinearFilter,
   LinearMipmapLinearFilter,
   Mesh,
   NodeMaterial,
   RepeatWrapping,
+  RGFormat,
   StorageBufferAttribute,
   type Texture,
 } from 'three/webgpu';
-import { tileTriangles } from '@/sim/ground';
+import { TILE, tileTriangles } from '@/sim/ground';
 import { airChunk, shared } from './common';
 import { PIECES, type Pieces, POINTS } from './pieces';
 import { STUFF } from './stuff';
@@ -19,6 +22,7 @@ import {
   Fn,
   floatBitsToUint,
   instanceIndex,
+  int,
   mix,
   sampler,
   storage,
@@ -36,7 +40,12 @@ import groundText from './wgsl/ground.wgsl?raw';
 const TUNING = {
   /** Steps that each point of the ground takes through the air. */
   airSteps: 7,
+  /** The fewest steps, and after how many m there is one more. */
+  airLeast: 2,
+  airWide: 6000,
   sharp: 8,
+  /** Squares across a strip. */
+  strip: 6,
   /** Shadows of near things end so far from the eye, m. */
   shade: [150, 210] as const,
 };
@@ -95,6 +104,42 @@ export function stuffTexture(): DataArrayTexture {
   return map;
 }
 
+/**
+ * The same triangles in another order: down the piece in narrow strips. A card remembers only the last points it worked
+ * out, and in rows as long as the piece it would forget each before the next row needs it.
+ */
+export function inStrips(list: Uint16Array): Uint16Array<ArrayBuffer> {
+  const side = TILE.steps + 1;
+  const keys: [number, number][] = [];
+  for (let i = 0; i < list.length; i += 3) {
+    const least = Math.min(list[i]!, list[i + 1]!, list[i + 2]!);
+    const most = Math.max(list[i]!, list[i + 1]!, list[i + 2]!);
+    // The skirts have points of their own, after all others, and stay as they are.
+    const strip = Math.floor((least % side) / TUNING.strip);
+    keys.push([most >= side * side ? 1e9 + i : strip * 1e6 + least, i]);
+  }
+  keys.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const out = new Uint16Array(list.length);
+  keys.forEach(([, from], n) => {
+    out.set(list.subarray(from, from + 3), 3 * n);
+  });
+  return out;
+}
+
+/** A picture for slopes, empty until they are worked out: 4608 x 2304 for the planet, 6400 x 2112 for the canyons. */
+export function reliefTexture(columns: number, rows: number, isRound: boolean): DataTexture {
+  const map = new DataTexture(
+    new Uint8Array(2 * columns * rows).fill(128),
+    ...([columns, rows, RGFormat] as const),
+  );
+  map.magFilter = LinearFilter;
+  map.minFilter = LinearMipmapLinearFilter;
+  map.wrapS = isRound ? RepeatWrapping : ClampToEdgeWrapping;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
+  return map;
+}
+
 /** The whole ground in one draw. */
 export class GroundDraw {
   readonly mesh: Mesh<BufferGeometry, NodeMaterial>;
@@ -110,6 +155,8 @@ export class GroundDraw {
     sunShadow: Any,
     /** The colours of the whole planet, 5 km to the dot. */
     colors: Texture,
+    /** The slopes of the measured heights: the whole planet, and the canyons. */
+    reliefs: readonly [Texture, Texture],
   ) {
     this.points = new StorageBufferAttribute(pieces.points, 1);
     this.owns = new StorageBufferAttribute(pieces.owns, 4);
@@ -119,30 +166,27 @@ export class GroundDraw {
     this.ownsNode = owns;
 
     const geometry = new BufferGeometry();
-    geometry.setIndex(new BufferAttribute(tileTriangles(), 1));
+    geometry.setIndex(new BufferAttribute(inStrips(tileTriangles()), 1));
     // The points come out of the buffer. This is here only because a geometry has to have some.
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(3 * POINTS), 3));
 
     const material = new NodeMaterial();
     material.name = 'ground';
+    // What goes from the points to the dots. Few numbers, for Apple's cards write all of them down for all points before
+    // they draw the first dot, and start over when the room for that is full.
     const v = {
-      normal: varyingProperty('vec3', 'gNormal'),
-      up: varyingProperty('vec3', 'gUp'),
-      eye: varyingProperty('vec3', 'gEye'),
-      p: varyingProperty('vec3', 'gP'),
+      normal: varyingProperty('vec4', 'gNormal'),
+      here: varyingProperty('vec4', 'gHere'),
       tone: varyingProperty('vec4', 'gTone'),
-      sun: varyingProperty('vec3', 'gSun'),
-      sky: varyingProperty('vec3', 'gSky'),
-      air: varyingProperty('vec3', 'gAir'),
+      air: varyingProperty('vec4', 'gAir'),
       left: varyingProperty('vec3', 'gLeft'),
-      info: varyingProperty('vec4', 'gInfo'),
     };
     const whole = texture(colors);
     material.positionNode = Fn(() => {
       const own = instanceIndex.mul(PIECES.own / 4).toVar();
       const a = owns.element(own).toVar();
       const b = owns.element(own.add(1)).toVar();
-      const c = owns.element(own.add(2)).toVar();
+      const c = owns.element(own.add(2));
       const middle = owns.element(own.add(3)).xyz.toVar();
       const slot = floatBitsToUint(a.w);
       const n = slot.mul(POINTS).add(vertexIndex).mul(PIECES.stride).toVar();
@@ -158,12 +202,9 @@ export class GroundDraw {
       const toEye = here.div(far).negate().toVar();
       const n0 = signedOf(get(6)).toVar();
       const tone = mix(shareOf(get(8)), shareOf(get(9)), glide).toVar();
-      v.normal.assign(shared.turn.mul(mix(n0.xyz, signedOf(get(7)).xyz, glide)));
-      v.p.assign(c.xyz.add(local));
-      v.eye.assign(toEye);
+      v.normal.assign(vec4(shared.turn.mul(mix(n0.xyz, signedOf(get(7)).xyz, glide)), n0.w.max(0)));
       const from = shared.turn.mul(middle.add(now.mul(0.001))).toVar();
       const up = from.normalize().toVar();
-      v.up.assign(up);
       // Its middle colour, or the made ground would turn darker for being multiplied by it.
       const seen = seenAt({
         map: whole,
@@ -171,33 +212,51 @@ export class GroundDraw {
         up: shared.turn.transpose().mul(up),
       });
       v.tone.assign(vec4(tone.rgb.mul(tone.rgb).mul(seen), tone.a));
-      v.sun.assign(sunAt(from, shared.sun).mul(shared.light));
-      v.sky.assign(skyAt(up.dot(shared.sun)).add(0.0025).mul(shared.light));
       const air = airOf(
         shared.airEye,
         shared.sun,
         toEye.negate(),
         far.mul(0.001),
-        TUNING.airSteps,
+        // Near by the air hardly changes on the way.
+        int(
+          far
+            .mul(1 / TUNING.airWide)
+            .add(TUNING.airLeast)
+            .min(TUNING.airSteps),
+        ),
       ).toVar();
-      v.air.assign(air.element(0).mul(shared.light));
+      v.air.assign(vec4(air.element(0).mul(shared.light), heightOf(now, middle, c.w)));
       v.left.assign(air.element(1));
-      v.info.assign(vec4(b.w.mul(glide.add(1)), heightOf(now, middle, c.w), n0.w.max(0), far));
+      v.here.assign(vec4(here, b.w.mul(glide.add(1))));
       return here;
     })();
 
     const map = texture(stuff);
+    const [slopes, canyons] = reliefs.map((r) => texture(r));
     const lightOf = wgslFn(groundMain, [wgsl(groundChunk)]);
     material.fragmentNode = Fn(() => {
-      const far = v.info.w;
+      const here = v.here.xyz;
+      const far = here.length().toVar();
+      const from1 = shared.airEye.add(here.mul(0.001)).toVar();
+      const up = from1.normalize().toVar();
       const [from, to] = TUNING.shade;
       const shade = mix(sunShadow.x, 1, smooth(from, to, far)).toVar();
       const color = lightOf({
-        ...{ map, grain: sampler(map), normal: v.normal, up0: v.up, eye0: v.eye, sun: shared.sun },
-        ...{ p: v.p, base: v.tone, sunLight: v.sun, skyLight: v.sky, far, pixel: shared.pixel },
-        info: vec4(v.info.xyz, shade),
+        ...{
+          map,
+          grain: sampler(map),
+          normal: v.normal.xyz,
+          up0: up,
+          eye0: here.negate(),
+          sun: shared.sun,
+        },
+        ...{ p: here.add(shared.eyeOn), base: v.tone, far, pixel: shared.pixel },
+        sunLight: sunAt(from1, shared.sun).mul(shared.light),
+        skyLight: skyAt(up.dot(shared.sun)).add(0.0025).mul(shared.light),
+        info: vec4(v.here.w, v.air.w, v.normal.w, shade),
+        ...{ whole: slopes, canyons, round0: sampler(slopes), turn: shared.turn },
       });
-      return vec4(vec3(color).mul(v.left).add(v.air), far);
+      return vec4(vec3(color).mul(v.left).add(v.air.xyz), far);
     })();
     this.mesh = new Mesh(geometry, material);
     this.mesh.frustumCulled = false;

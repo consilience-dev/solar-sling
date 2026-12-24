@@ -10,12 +10,12 @@ export const PIECES = {
   /** A piece is cut in four when the eye is nearer to it than so many of its widths. */
   split: 1.4,
   /** From high up fewer pieces are in sight, so there they can be finer: up to this, between these heights, m. */
-  splitHigh: 2.7,
+  splitHigh: 3.8,
   heights: [6000, 60_000] as const,
   /** Between these shares of that distance, counted for its parent, a piece lies down on its parent. */
   glide: [0.68, 0.96] as const,
   /** A piece that comes in late does so over this long, s. */
-  fresh: 0.6,
+  fresh: 1.2,
   /** The finest steps, m. */
   finest: 0.55,
   /** So many pieces stay on the graphics card: what a low flight needs, or `few` on a card that takes no buffer so big. */
@@ -179,7 +179,9 @@ export class Pieces {
     this.show.sort((a, b) => far(a) - far(b));
     this.show.forEach((piece, i) => {
       const { at, height, cell, slot, id, middle } = piece;
-      if (piece.drawn < this.frame - 1) piece.born = this.time;
+      // It lies down on its parent only where the parent was seen a moment ago. One that comes in from the side is
+      // whole at once: nobody saw what was there before.
+      if (piece.drawn < this.frame - 1) piece.born = this.followed(id) ? this.time : -1e9;
       piece.drawn = this.frame;
       const wide = 2 * cell * TILE.steps * split;
       const isTop = id.level === 0;
@@ -197,6 +199,14 @@ export class Pieces {
         n + 4,
       );
     });
+  }
+
+  /** Whether a coarser piece showed this ground in the last frame. */
+  private followed({ face, level, x, y }: TileId): boolean {
+    for (let up = 1; up <= level; up++)
+      if (this.all.get(keyOf(face, level - up, x >> up, y >> up))?.drawn === this.frame - 1)
+        return true;
+    return false;
   }
 
   private setSides(camera: PerspectiveCamera): void {

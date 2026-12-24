@@ -240,7 +240,8 @@ export class Dust {
     u.ground.value.set(...ground, 0);
     u.thrust.value = flight.thrust;
     u.dt.value = Math.min(dt, 0.05);
-    for (const pass of this.passes) renderer.compute(pass);
+    // One pass for all steps: each call of its own would be a pass of its own.
+    renderer.compute(this.passes);
   }
 
   render(renderer: WebGPURenderer): void {

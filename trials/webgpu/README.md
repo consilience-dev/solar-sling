@@ -26,9 +26,14 @@ ground, degrees round, degrees up). Speed cannot be measured here: the stand-in 
 - **Dust** (`dust.ts`): the air round the ship is worked out in 311,040 cells, so dust flows round the hull.
 - **No repeats** (`groundTile` in `wgsl/ground.wgsl`): a material's square is cut into triangles, and every corner shows
   another piece of it.
+- **Mars from orbit** (`relief.ts`): the measured heights as a picture of slopes, so the light is worked out for every
+  dot. What lies between the measured dots is made up.
+- **No jumps**: pieces of ground lie down on their parents, and animals pass from one shape to the next dot by dot.
+- **Apple's cards**: samples are thrown away once they are made into dots (`final.ts`), and few numbers go from points to
+  dots (`ground.ts`). Both would otherwise go through the shared memory in every frame.
 - **Shadows** (`world.ts`): one `shadow()` node for all materials. Each node of its own draws the whole picture again.
 - **Sharpness** (`costs.ts`, `meter.ts`): the first half minute times each part, and from that comes one sharpness that
-  the dearest place can hold. "Auto" changes it only when frames stay late.
+  the dearest place can hold. "Auto" only goes below it, when frames stay late.
 - **What holds it back** (`limits.ts`): late frames are counted as the processor's, the graphics card's, or neither. A page
   cannot see what other programs do, nor how much memory they hold.
 

@@ -57,7 +57,11 @@ export class Meter {
   private sum = 0;
   isAuto = true;
 
-  constructor(public sharp: number) {}
+  /** It never tries for more than `most`: a picture that turns softer and sharper looks worse than either. */
+  constructor(
+    public sharp: number,
+    public most = 1,
+  ) {}
 
   static first(width: number, height: number): number {
     return Math.max(METER.least, Math.min(1, Math.sqrt(METER.dots / (width * height))));
@@ -117,9 +121,9 @@ export class Meter {
     } else {
       this.bad = 0;
       this.calm += METER.look;
-      if (this.calm >= this.patience && this.sharp < 1) {
+      if (this.calm >= this.patience && this.sharp < this.most) {
         this.tried = { at: this.seconds, from: this.sharp };
-        this.sharp = Math.min(1, this.sharp * METER.more);
+        this.sharp = Math.min(this.most, this.sharp * METER.more);
         this.calm = 0;
       }
     }

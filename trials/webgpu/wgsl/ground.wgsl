@@ -53,7 +53,8 @@ fn groundBit(map: texture_2d_array<f32>, grain: sampler, p0: vec3f, dx0: vec3f, 
   let p = p0 / size;
   let dx = dx0 / size;
   let dy = dy0 / size;
-  let count = i32(round(16384.0 / size));
+  // What is wider than the pattern comes with places that never wrap round.
+  let count = select(i32(round(16384.0 / size)), 1 << 20u, size > 16384.0);
   let turns = layer != 1;
   var w = pow(abs(n), vec3f(5.0));
   w = max(w - 0.08 * max(w.x, max(w.y, w.z)), vec3f(0.0));
@@ -83,6 +84,28 @@ fn groundLayer(map: texture_2d_array<f32>, grain: sampler, p: vec3f, dx: vec3f, 
   return GroundBit(b.slope * k, mix(0.5, b.high, k), mix(0.5, b.tone, k));
 }
 
+// A slope out of its byte.
+fn groundRise(t: vec2f) -> vec2f {
+  let s = (t * 255.0 - 127.5) / 127.5;
+  return s * abs(s);
+}
+// The normal of the measured heights, in the planet's axes, and in w how wide a dot of them is here, m.
+fn groundRelief(whole: texture_2d<f32>, canyons: texture_2d<f32>, grain: sampler, up: vec3f, foot: f32) -> vec4f {
+  let long = atan2(up.x, up.z) * 57.2957795;
+  let lat = asin(clamp(up.y, -1.0, 1.0)) * 57.2957795;
+  var s = groundRise(textureSampleLevel(whole, grain, vec2f(long / 360.0 + 0.5, 0.5 - lat / 180.0), log2(max(foot / 4622.0, 1.0))).xy);
+  // The canyons, 463 m to the dot: from 105 to 55 degrees west and from 1 degree north to 15.5 south.
+  let c = vec2f((long + 105.0) / 50.0, (1.0 - lat) / 16.5);
+  let edge = min(min(c.x, 1.0 - c.x) * 50.0, min(c.y, 1.0 - c.y) * 16.5);
+  let k = smoothstep(0.02, 0.6, edge);
+  if (k > 0.0) { s = mix(s, groundRise(textureSampleLevel(canyons, grain, c, log2(max(foot / 463.0, 1.0))).xy), k); }
+  // A wide dot is the mean of many slopes and lies flatter than each of them. That is given back.
+  s *= 1.0 + 0.9 * smoothstep(60.0, 400.0, foot);
+  let flat = max(length(up.xz), 0.001);
+  let east = vec3f(up.z, 0.0, -up.x) / flat;
+  return vec4f(normalize(up - east * s.x - cross(up, east) * s.y), exp2(mix(12.17, 8.85, k)));
+}
+
 // The beds of rock: a tone about 0 for a height, soft where they are thinner than a pixel.
 fn groundBeds(high: f32, foot: f32) -> f32 {
   var sum = 0.0;
@@ -106,10 +129,14 @@ fn groundBeds(high: f32, foot: f32) -> f32 {
 fn groundLight(
   map: texture_2d_array<f32>, grain: sampler,
   normal: vec3f, up0: vec3f, eye0: vec3f, sun: vec3f, p: vec3f, base: vec4f,
-  sunLight: vec3f, skyLight: vec3f, far: f32, pixel: f32, info: vec4f
+  sunLight: vec3f, skyLight: vec3f, far: f32, pixel: f32, info: vec4f,
+  whole: texture_2d<f32>, canyons: texture_2d<f32>, round0: sampler, turn: mat3x3f
 ) -> vec3f {
-  let n = normalize(normal);
   let up = normalize(up0);
+  var n = normalize(normal);
+  // Where the steps of the piece are wider than the dots of the measured heights, the light goes by those.
+  let relief = groundRelief(whole, canyons, round0, transpose(turn) * up, far * pixel);
+  n = normalize(mix(n, turn * relief.xyz, smoothstep(0.45, 1.1, info.x / relief.w)));
   let toEye = normalize(eye0);
   let dx = dpdx(p);
   let dy = dpdy(p);
@@ -121,6 +148,12 @@ fn groundLight(
   // Sizes of the same land, one inside the other: wide ones shape what narrow ones cover. A size whose squares would be
   // seen side by side gives way to the next.
   let vast = groundLayer(map, grain, p, dx, dy, n, 8192.0, smoothstep(150.0, 45.0, foot));
+  // From orbit: what lies between the measured dots, made up, and weak where the land is level.
+  let wideAt = up * 3389520.0;
+  let dw = dpdx(wideAt);
+  let ew = dpdy(wideAt);
+  let far1 = groundLayer(map, grain, wideAt, dw, ew, n, 32768.0, smoothstep(700.0, 180.0, foot) * smoothstep(25.0, 90.0, foot));
+  let far2 = groundLayer(map, grain, wideAt, dw, ew, n, 131072.0, smoothstep(110.0, 350.0, foot));
   let broad = groundLayer(map, grain, p, dx, dy, n, 1365.33333, smoothstep(80.0, 22.0, foot));
   let middle = groundLayer(map, grain, p, dx, dy, n, 178.086957, smoothstep(13.0, 4.0, foot));
   let patches = 0.7 * (vast.high - 0.5) + (broad.high - 0.5) + 0.7 * (middle.high - 0.5);
@@ -129,11 +162,12 @@ fn groundLight(
   var slope = vec3f(0.0);
   // The piece itself holds what is wider than its steps.
   let coarse = smoothstep(2.0, 40.0, cell);
+  slope += (far1.slope * 0.9 + far2.slope * 0.5) * (0.4 + 0.6 * smoothstep(0.01, 0.12, steep));
   slope += vast.slope * smoothstep(20.0, 300.0, cell) * 0.7;
   slope += broad.slope * coarse * 0.85;
   slope += middle.slope * mix(0.14, 0.75, smoothstep(0.7, 8.0, cell)) * mix(0.4, 1.0, rocky);
   var cavity = mix(1.0, 0.45 + 1.1 * middle.high, 0.5);
-  var tint = 0.5 * (vast.tone - 0.5) + 0.7 * (broad.tone - 0.5) + 0.8 * (middle.tone - 0.5);
+  var tint = 0.14 * (far1.tone - 0.5) + 0.14 * (far2.tone - 0.5) + 0.5 * (vast.tone - 0.5) + 0.7 * (broad.tone - 0.5) + 0.8 * (middle.tone - 0.5);
 
   // Rock comes through where it stands higher than the sand that fills its hollows.
   var bare = rocky;
@@ -174,7 +208,7 @@ fn groundLight(
 
   // Dust is bright and ochre, sand blown together is dark and nearly grey, and rock lies between them.
   var tone = base.rgb * vec3f(1.12, 0.98, 0.8);
-  let dark = smoothstep(0.0, 0.2, 0.8 * (vast.tone - 0.5) + (broad.tone - 0.5) + 0.6 * (middle.tone - 0.5)) * (1.0 - rocky) * smoothstep(0.34, 0.1, steep);
+  let dark = smoothstep(0.0, 0.2, 0.8 * (vast.tone - 0.5) + (broad.tone - 0.5) + 0.6 * (middle.tone - 0.5)) * (1.0 - rocky) * smoothstep(0.34, 0.1, steep) * smoothstep(70.0, 20.0, foot);
   tone = mix(tone, vec3f(0.1, 0.062, 0.045), 0.62 * dark);
   let stone = mix(vec3f(0.215, 0.105, 0.055), vec3f(0.38, 0.225, 0.13), clamp(0.5 + 1.5 * beds, 0.0, 1.0)) * exp(1.15 * beds);
   tone = mix(tone, stone, 0.85 * bare);
@@ -182,6 +216,10 @@ fn groundLight(
   let lies = smoothstep(0.62, 0.93, dot(bent, up)) * bare * 0.6;
   tone = mix(tone, base.rgb * 1.12, lies);
   tone *= clamp(1.0 + 1.05 * tint, 0.45, 1.7);
+  // From far off, bare slopes are darker than the dust on level land.
+  let afar = smoothstep(40.0, 200.0, foot);
+  tone = mix(tone, vec3f(0.15, 0.085, 0.055), 0.55 * afar * smoothstep(0.06, 0.4, steep));
+  tone *= mix(1.0, 0.82 + 0.36 * far1.high, afar);
 
   let straight = dot(n, sun);
   var lit = max(dot(bent, sun), 0.0) * smoothstep(-0.05, 0.08, straight);

@@ -35,6 +35,9 @@ export class Final {
   readonly target = new RenderTarget(4, 4, {
     ...{ type: HalfFloatType, samples: TUNING.samples },
     ...{ minFilter: LinearFilter, magFilter: LinearFilter },
+    // The four samples of a dot are needed only until they are made into one. Apple's cards keep them in their own small
+    // memory, and to write them out as well would send some 70 to 270 MB through the shared memory in every frame.
+    ...{ storeMultisampledColorBuffer: false, storeMultisampledDepthBuffer: false },
   });
   readonly exposure = uniform(0.62);
   private quad: QuadMesh | null = null;
