@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import { type Object3D, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
 import type { FrameInfo, QualitySettings } from '@/contracts';
 import { PALETTES } from '../core/palettes';
 import { createRenderer } from '../core/renderer';
@@ -11,6 +11,7 @@ import {
 // Brings in the sky and nebula layers. This file then puts its own view in place of today's.
 import '../cruise';
 import type { momentum } from '@/sim';
+import { type Departure, Join } from '../crossing/depart';
 import { cruiseLayerMakers } from '../cruise/layers';
 import { Marks } from '../cruise/marks';
 import { CruiseMotes } from '../cruise/motes';
@@ -43,6 +44,7 @@ import { LandmarkStar, landmarkOf } from './landmark';
 import { LandmarkBody } from './landmark-body';
 import { LandmarkSystem, systemOf } from './landmark-system';
 import { LandmarkWorld, type WorldLandmark } from './landmark-world';
+import type { CourseBody } from './leaving';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
@@ -63,7 +65,7 @@ type FlightState = momentum.FlightState;
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
-export type { Approach, CameraMode, CameraValues, FreeLooks, Landing, Taken, UpRule };
+export type { Approach, CameraMode, CameraValues, CourseBody, FreeLooks, Landing, Taken, UpRule };
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -85,6 +87,16 @@ export interface FlightView extends SceneSource {
   setShips(ships: readonly (GhostShip | null)[]): void;
   /** Where the free camera looks. */
   setFreeLooks(looks: FreeLooks): void;
+  /**
+   * The star and the big bodies of the course, for a view that goes on from this one. A black hole is not among them:
+   * it bends the sky of this view.
+   */
+  bodies(): readonly CourseBody[];
+  /**
+   * The next `update` goes on from the last picture of a crossing: ship and camera are where they were there, and come
+   * round to the flight's own within a second. Call it in place of `jump`.
+   */
+  enter(from: Departure): void;
   /** The next `update` shows another moment of a flight: the camera, the trails and the sparks begin anew. */
   jump(): void;
   /** What the ship takes in the next seconds with hands off. It gets a white rim. Call it whenever that changes. */
@@ -122,6 +134,16 @@ export interface FlightView extends SceneSource {
   cameraAxes(): { right: momentum.Dir; up: momentum.Dir };
   /** A rock has the red ring: the present drift leads into it. */
   rockAhead(): boolean;
+  /** What stands in the system or drifts there, but for `bodies`, the sky, the ship and its marks. */
+  things(): Object3D[];
+  /** `things` and the star, for a ship that comes in: the system as it is at the start of the flight. */
+  arriving(): Object3D[];
+  /** Turns the glare of the stars in `arriving` to a camera in the axes of this system, which draws them elsewhere. */
+  faceStars(camera: PerspectiveCamera, time: number, dt: number): void;
+  /** The marks round the ship and on what it aims at. The next `update` draws them in full again. */
+  marks(): Object3D[];
+  /** What is left of the marks as they were drawn last, 0 to 1. */
+  fadeMarks(left: number): void;
   dispose(): void;
 }
 
@@ -130,10 +152,14 @@ const TUNING = {
   eye: { from: 0.5, full: -0.6, most: 3, rate: 2.5 },
   /** How fast the sky follows a new speed, 1/s. */
   skyRate: 3,
+  /** A ship that comes out of a crossing flies as in every flight after this long, s. */
+  enter: 1.4,
   near: 0.5,
   /** The camera stands so far over the skin of a star at least, cu. */
   clear: 4,
   far: 60_000,
+  /** More than any screen, in reference pixels from its centre. */
+  screen: 10_000,
   bloom: { rest: 1, fast: 0.45, fullW: 2.5 },
   jolt: { hit: 1 },
   punch: { gate: 8, dodge: 5, boost: 9 },
@@ -147,6 +173,9 @@ export function createFlightView(host: ViewHost): FlightView {
   const chase = new FlightCamera(camera);
   const pose = createFlightPose();
   const old = createPose();
+  /** From the crossing's last picture to the flight's own, and how long ago that was, s. */
+  let join: Join | null = null;
+  let entered = 0;
   const velocity = new Vector3();
   const target = new Vector3();
   /** What the page asked for, and what the camera last looked at. */
@@ -309,6 +338,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts = build(leg, maxHull, system);
       parts.ship.setWheels(hasWheels);
       chase.reset();
+      join = null;
       asked = lock = skyW = null;
       sight.reset();
       sawAt = undefined;
@@ -372,6 +402,11 @@ export function createFlightView(host: ViewHost): FlightView {
       chase.floor = (worldIsDown && parts.world?.floorAt(pose.position)) || null;
       chase.isSwinging = curr.sling !== null && hasKeel(curr);
       chase.update(pose, target, dt, time, ctx.quality.shake);
+      if (join) {
+        entered += dt;
+        join.apply(entered, pose, camera);
+        if (entered > TUNING.enter) join = null;
+      }
 
       // The sky bends along the stream that carries everything, not along the ship's own way in it.
       skyW ??= pose.w;
@@ -453,7 +488,14 @@ export function createFlightView(host: ViewHost): FlightView {
       hud.draw(leg, curr, pose, camera, time, lock, ahead, approach, dt);
     },
 
+    enter(from) {
+      this.jump();
+      join = new Join(from);
+      entered = 0;
+    },
+
     jump() {
+      join = null;
       chase.reset();
       sight.reset();
       sawAt = undefined;
@@ -473,6 +515,10 @@ export function createFlightView(host: ViewHost): FlightView {
       lock = skyW = landing = null;
     },
 
+    bodies() {
+      const { star, body, world } = parts ?? {};
+      return [star, body, world?.isHole ? null : world].filter((b) => !!b);
+    },
     buoysPassed: () => parts?.rings.passed ?? 0,
     buoyStep: () => parts?.rings.last ?? 0,
     buoySide: () => parts?.rings.side(camera) ?? 0,
@@ -524,6 +570,25 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     cameraAxes: () => chase.axes(),
     rockAhead: () => parts?.hud.threatened ?? false,
+    things() {
+      if (!parts) return [];
+      const { solids, motes, mist, gas, ringDust, hulls, giants, rings, sparks, world } = parts;
+      const { system } = parts;
+      const all = [solids, motes, mist, gas, ringDust, hulls, giants, rings, sparks, system];
+      return [...all, world?.isHole ? world : null].flatMap((thing) => thing?.object ?? []);
+    },
+    arriving() {
+      const star = parts?.star;
+      return [...this.things(), ...(star ? [star.object] : [])];
+    },
+    faceStars(eyeAt, time, dt) {
+      parts?.star?.update(eyeAt, time, dt);
+      parts?.system?.update(eyeAt, 0, dt);
+    },
+    marks: () => (parts ? [parts.marks.object, parts.own.object] : []),
+    fadeMarks(left) {
+      for (const marks of [parts?.marks, parts?.own]) marks?.keepClear(0, 0, TUNING.screen, left);
+    },
     prepare(frame) {
       for (const layer of parts?.layers ?? []) layer.prepare?.(frame);
       parts?.banks.prepare();

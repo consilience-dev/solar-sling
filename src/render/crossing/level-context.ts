@@ -9,13 +9,17 @@ import type { RenderContext } from '../core/types';
 export function levelContext(ctx: RenderContext): {
   ctx: RenderContext;
   boost: IUniform<number>;
+  /** The boost that directions are seen with, which is less where the canopy magnifies. */
+  seen: IUniform<number>;
 } {
   const boost = { value: 1 };
+  const seen = { value: 1 };
   return {
     boost,
+    seen,
     ctx: {
       ...ctx,
-      shared: { ...ctx.shared, uRelBoost: boost } as RenderContext['shared'],
+      shared: { ...ctx.shared, uRelBoost: boost, uRelSeen: seen } as RenderContext['shared'],
       glsl: (source) => `#define REL_BOOST\n${ctx.glsl(source)}`,
     },
   };

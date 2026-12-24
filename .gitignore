@@ -2,8 +2,12 @@ node_modules/
 dist/
 dist-proto/
 dist-worlds/
-dist-bodies/
+dist-light/
+dist-pass/
 dist-crossing/
+dist-voyage/
+dist-run/
+dist-bodies/
 out/
 *.log
 .DS_Store

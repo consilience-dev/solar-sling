@@ -18,6 +18,7 @@ import { bodies } from '@/sim';
 import { starTint } from '../../../bodies/star/tempColor';
 import noiseChunk from '../../../worlds/glsl/world-noise.glsl?raw';
 import { NOISE_CELLS } from '../../../worlds/noise';
+import { dwarfColours } from '../../shared/dwarf-colours';
 import { borrowNoise, returnNoise } from '../../shared/noise';
 import type { Look } from '../../types';
 import discFrag from './disc.frag.glsl?raw';
@@ -27,8 +28,13 @@ import gasFrag from './gas.frag.glsl?raw';
 import gasVert from './gas.vert.glsl?raw';
 
 const TUNING = {
-  /** Half as wide as this at the neck and at the end, in distances between the two. */
-  wide: [0.062, 0.026] as const,
+  /**
+   * Half as wide as this at the neck, where it is widest and at the end, in distances between the two. It begins as thin
+   * as the tip of the star that it leaves.
+   */
+  wide: { neck: 0.022, most: 0.055, end: 0.026 },
+  /** It is at its widest after this share of its way. */
+  opens: 0.4,
   shells: [0.35, 0.68, 1],
   corners: 20,
   disc: { layers: [-1.2, -0.6, 0, 0.6, 1.2], rings: 40, corners: 160, thick: 0.03 },
@@ -48,20 +54,35 @@ function tubes({ places }: Fall): BufferGeometry {
   const spot: number[] = [];
   const side: number[] = [];
   const index: number[] = [];
+  const along: number[] = [];
   const last = places.length - 1;
+  const ways = [0];
+  for (let i = 1; i <= last; i++) {
+    const [a, b] = [places[i - 1]!, places[i]!];
+    ways.push(ways[i - 1]! + Math.hypot(b.x - a.x, b.y - a.y));
+  }
+  const halfWide = (f: number): number => {
+    const { opens } = TUNING;
+    const [from, to, share] =
+      f < opens
+        ? [wide.neck, wide.most, f / opens]
+        : [wide.most, wide.end, (f - opens) / (1 - opens)];
+    return from + (to - from) * share * share * (3 - 2 * share);
+  };
   shells.forEach((shell, s) => {
     places.forEach(({ x, y, t }, i) => {
       const [a, b] = [places[Math.max(0, i - 1)]!, places[Math.min(last, i + 1)]!];
       const long = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const [nx, ny] = [-(b.y - a.y) / long, (b.x - a.x) / long];
-      const f = i / last;
-      const r = shell * (wide[0] + (wide[1] - wide[0]) * Math.sqrt(f));
+      const f = ways[i]! / ways[last]!;
+      const r = shell * halfWide(f);
       for (let k = 0; k <= corners; k++) {
         const angle = (2 * Math.PI * k) / corners;
         const [c, d] = [Math.cos(angle), Math.sin(angle)];
         position.push(x + nx * c * r, y + ny * c * r, d * r);
         side.push(nx * c, ny * c, d);
         spot.push(t, angle, s);
+        along.push(f);
         if (i === last || k === corners) continue;
         const at = (s * places.length + i) * (corners + 1) + k;
         const next = at + corners + 1;
@@ -72,6 +93,7 @@ function tubes({ places }: Fall): BufferGeometry {
   const all = new BufferGeometry();
   all.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
   all.setAttribute('aSpot', new BufferAttribute(new Float32Array(spot), 3));
+  all.setAttribute('aAlong', new BufferAttribute(new Float32Array(along), 1));
   all.setAttribute('aSide', new BufferAttribute(new Float32Array(side), 3));
   all.setIndex(index);
   return all;
@@ -123,7 +145,13 @@ const look: Look = {
       /** A turn of the pair is 2 pi of the fall's clock. */
       uFlow: { value: (2 * Math.PI) / seconds },
       uSpan: { value: apart },
-      uCool: { value: deepen(starTint(giver.body.kelvin ?? 5000)) },
+      /** It leaves in the colour of its star. */
+      uCool: {
+        value:
+          giver.body.kind === 'whiteDwarf'
+            ? dwarfColours(giver.body.kelvin ?? 0).edge
+            : deepen(starTint(giver.body.kelvin ?? 5000)),
+      },
       uHotter: {
         value: deepen(starTint(Math.min(TUNING.hottest, 1.8 * (taker.body.kelvin ?? 9000)))),
       },

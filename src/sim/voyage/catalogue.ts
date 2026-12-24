@@ -1,0 +1,166 @@
+import { cos, PI, sin } from '@/core/dmath';
+import { AU, LIGHT_YEAR } from './laws';
+
+/** Real star systems at true size. Bodies stand still: an orbit takes months, and a visit takes a minute. */
+
+export type Vec = [x: number, y: number, z: number];
+
+export interface Air {
+  /** kg/m³ at the ground, and the height over which it thins to a third, m. */
+  density: number;
+  height: number;
+}
+
+export interface Body {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: 'star' | 'rock' | 'gas';
+  /** m, and the pull at the surface, m/s². */
+  readonly radius: number;
+  readonly pull: number;
+  /** From the star of its system, m. */
+  readonly at: Readonly<Vec>;
+  /** K, for a star. */
+  readonly tempK?: number;
+  readonly air?: Air;
+  /** Where the computer sets a ship down, degrees east and north. */
+  readonly site?: readonly [longitude: number, latitude: number];
+}
+
+export interface StarSystem {
+  readonly id: string;
+  readonly name: string;
+  /** From the Sun, m. The disc of the galaxy lies flat, and its middle is toward -z. */
+  readonly at: Readonly<Vec>;
+  readonly bodies: readonly Body[];
+}
+
+const RAD = PI / 180;
+
+/** The unit direction of a longitude and a latitude: north is +y, and longitude runs from +z toward +x. */
+export function directionAt(longitude: number, latitude: number): Vec {
+  const [a, b] = [longitude * RAD, latitude * RAD];
+  return [cos(b) * sin(a), sin(b), cos(b) * cos(a)];
+}
+
+/** From galactic longitude and latitude, degrees, and light-years. */
+function starAt(l: number, b: number, lightYears: number): Vec {
+  const d = lightYears * LIGHT_YEAR;
+  const flat = cos(b * RAD) * d;
+  return [-flat * sin(l * RAD), d * sin(b * RAD), -flat * cos(l * RAD)];
+}
+
+/** A planet that has its star over that longitude and latitude of its own. */
+function litAt(longitude: number, latitude: number, distance: number): Vec {
+  const [x, y, z] = directionAt(longitude, latitude);
+  return [-x * distance, -y * distance, -z * distance];
+}
+
+/** A place on a level orbit, by its angle, degrees. */
+const orbit = (au: number, angle: number): Vec => [
+  au * AU * sin(angle * RAD),
+  0,
+  au * AU * cos(angle * RAD),
+];
+const near = (of: Readonly<Vec>, distance: number, angle: number, high = 0): Vec => [
+  of[0] + distance * sin(angle * RAD),
+  of[1] + distance * sin(high * RAD),
+  of[2] + distance * cos(angle * RAD),
+];
+
+/** The Sun stands over this place on Mars, so that it is a morning light over the landing site in the canyons. */
+const MARS = litAt(-13, 9, 1.524 * AU);
+const EARTH = orbit(1, 118);
+const JUPITER = orbit(5.2, 72);
+const SATURN = orbit(9.54, -150);
+
+const sun: StarSystem = {
+  id: 'sun',
+  name: 'Sun',
+  at: [0, 0, 0],
+  bodies: [
+    {
+      id: 'sun',
+      name: 'Sun',
+      kind: 'star',
+      radius: 6.957e8,
+      pull: 274,
+      at: [0, 0, 0],
+      tempK: 5772,
+    },
+    {
+      id: 'mercury',
+      name: 'Mercury',
+      kind: 'rock',
+      radius: 2.4397e6,
+      pull: 3.7,
+      at: orbit(0.39, 20),
+    },
+    {
+      id: 'venus',
+      name: 'Venus',
+      kind: 'gas',
+      radius: 6.0518e6,
+      pull: 8.87,
+      at: orbit(0.723, -60),
+    },
+    { id: 'earth', name: 'Earth', kind: 'rock', radius: 6.371e6, pull: 9.81, at: EARTH },
+    {
+      ...{ id: 'moon', name: 'the Moon', kind: 'rock', radius: 1.7374e6, pull: 1.62 },
+      at: near(EARTH, 3.844e8, 40),
+    },
+    {
+      ...{ id: 'mars', name: 'Mars', kind: 'rock', radius: 3.38952e6, pull: 3.711, at: MARS },
+      air: { density: 0.02, height: 11_100 },
+      site: [-74.943, -11.47],
+    },
+    {
+      ...{ id: 'phobos', name: 'Phobos', kind: 'rock', radius: 1.1267e4, pull: 0.0057 },
+      at: near(MARS, 9.376e6, 40, 4),
+    },
+    { id: 'jupiter', name: 'Jupiter', kind: 'gas', radius: 6.9911e7, pull: 24.8, at: JUPITER },
+    {
+      ...{ id: 'europa', name: 'Europa', kind: 'rock', radius: 1.5608e6, pull: 1.31 },
+      at: near(JUPITER, 6.711e8, 10),
+    },
+    { id: 'saturn', name: 'Saturn', kind: 'gas', radius: 5.8232e7, pull: 10.4, at: SATURN },
+  ],
+};
+
+const PROXIMA_B = litAt(-52, 4, 0.0485 * AU);
+const proxima: StarSystem = {
+  id: 'proxima',
+  name: 'Proxima Centauri',
+  at: starAt(313.94, -1.93, 4.2465),
+  bodies: [
+    {
+      ...{ id: 'proxima', name: 'Proxima Centauri', kind: 'star', radius: 1.073e8, pull: 1040 },
+      ...{ at: [0, 0, 0] as Vec, tempK: 2990 },
+    },
+    {
+      // Only its least mass and its orbit are known. Its size, its ground and its air are made up to fit them.
+      ...{ id: 'proxima-b', name: 'Proxima b', kind: 'rock', radius: 6.6e6, pull: 10.4 },
+      at: PROXIMA_B,
+      air: { density: 0.6, height: 7200 },
+      site: [1.469, 12.241],
+    },
+    {
+      id: 'proxima-d',
+      name: 'Proxima d',
+      kind: 'rock',
+      radius: 5.1e6,
+      pull: 5.4,
+      at: orbit(0.0289, 200),
+    },
+  ],
+};
+
+export const SYSTEMS: readonly StarSystem[] = [sun, proxima];
+
+export function findBody(id: string): { system: number; body: Body } {
+  for (let system = 0; system < SYSTEMS.length; system++) {
+    const body = SYSTEMS[system]!.bodies.find((b) => b.id === id);
+    if (body) return { system, body };
+  }
+  throw new Error(`No such body: ${id}`);
+}

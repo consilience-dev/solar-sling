@@ -71,7 +71,7 @@ export const humHz = (omega: number): number =>
   clamp(Math.abs(omega), TUNING.hum.minOmega, TUNING.hum.maxOmega) ** TUNING.hum.power;
 
 /** Moves an AudioParam only when the target really changed, so idle frames cost nothing. */
-class Follow {
+export class Follow {
   /** Current target. */
   last = Number.NaN;
   constructor(

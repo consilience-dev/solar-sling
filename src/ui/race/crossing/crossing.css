@@ -39,7 +39,7 @@
 }
 
 .crossing-ship {
-  width: max(150px, calc(214 * var(--u)));
+  width: max(164px, calc(214 * var(--u)));
 }
 .crossing-ladder {
   display: grid;
@@ -193,5 +193,70 @@
   /* Held upright the ship is close above, so the ladder is shorter. */
   .crossing-ladder {
     height: 128px;
+  }
+}
+
+/* The two boards of the coast, right of the ship and above the chart of the approach. */
+.crossing-boards {
+  position: absolute;
+  top: var(--edge-y);
+  right: var(--edge-x);
+  display: flex;
+  gap: var(--s-4);
+  box-sizing: border-box;
+  width: max(234px, calc(392 * var(--u)));
+  padding: var(--s-2) var(--s-4) var(--s-3);
+  border-right: max(3px, calc(4 * var(--u))) solid var(--c-accent);
+  animation: race-in 140ms ease-out;
+}
+.crossing-board {
+  flex: 1;
+}
+.crossing-board h3 {
+  margin: 0 0 0.2em;
+}
+.crossing-board ol {
+  position: relative;
+  font-size: var(--fs-16);
+}
+.crossing-board li {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  gap: 0.5em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  white-space: nowrap;
+  transition: transform 450ms ease-in-out;
+}
+.crossing-board i {
+  color: var(--c-text-2);
+  font-style: normal;
+}
+.crossing-board b {
+  flex: 1;
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+}
+.crossing-board .is-you {
+  z-index: 1;
+  color: var(--c-accent);
+}
+.crossing-board .is-you b {
+  font-weight: 800;
+}
+
+@media (max-width: 699px) {
+  .crossing-boards {
+    top: calc(var(--edge-y) + 150px);
+    right: auto;
+    left: var(--edge-x);
+    width: 140px;
+    flex-direction: column;
+    gap: var(--s-2);
+  }
+  .crossing-board ol {
+    font-size: var(--fs-12);
   }
 }

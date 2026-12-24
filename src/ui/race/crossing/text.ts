@@ -1,4 +1,4 @@
-import type { CrossingPlan, Section } from './model';
+import type { CrossingPlan, Racer, Section } from './model';
 
 const DAYS_A_YEAR = 365.25;
 /** Units of the time outside while it is less than a year, the longest first, in days. */
@@ -45,11 +45,14 @@ export const SECTIONS: ReadonlyArray<readonly [Section, string]> = [
 export type Change = 'leaving' | 'coasting' | 'turning' | 'braking' | 'arriving' | 'there';
 
 export function computerLine(change: Change, plan: CrossingPlan): string {
+  const { coast } = plan.sections;
   switch (change) {
     case 'leaving':
-      return `Drive charged. ${countText(plan.lightYears)} light-years to the next star.`;
+      return `The gate sets your course. ${countText(plan.lightYears)} light-years to the next star.`;
     case 'coasting':
-      return `Energy spent. Coasting at level ${oneDecimal(plan.topLevel)}.`;
+      return plan.coastShown === undefined
+        ? `Energy spent. Coasting at level ${oneDecimal(plan.topLevel)}.`
+        : `Energy spent. Coasting for ${oneDecimal(coast.seconds)} s, shown in ${oneDecimal(plan.coastShown)}.`;
     case 'turning':
       return 'Turning to brake.';
     case 'braking':
@@ -60,3 +63,7 @@ export function computerLine(change: Change, plan: CrossingPlan): string {
       return 'The drive is empty. This star will fill it.';
   }
 }
+
+/** The racers in the order of one of the two clocks. Even ones keep the order they came in. */
+export const orderBy = (racers: readonly Racer[], clock: 'gate' | 'arrival'): readonly Racer[] =>
+  [...racers].sort((a, b) => a[clock] - b[clock]);

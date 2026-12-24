@@ -105,7 +105,13 @@ body {
   align-items: center;
   margin-top: 8px;
 }
-.slider input {
+.tie {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+:is(.slider, .tie) input {
   accent-color: var(--c-accent);
 }
 .slider output {
@@ -174,6 +180,21 @@ body {
   display: none;
 }
 
+/* On a low screen the buttons are small, to stand between the computer's words and the edge, under the chart. */
+@media (min-aspect-ratio: 1) and (max-height: 560px) {
+  .again {
+    gap: 6px;
+  }
+  #page .again button {
+    min-height: 34px;
+    padding: 4px 9px;
+    font-size: 12px;
+  }
+  .result {
+    bottom: 58px;
+  }
+}
+
 /* Held upright, the ladder and the timeline stand at the bottom, so the page's own parts go to the top. */
 @media (max-aspect-ratio: 1) {
   .again {
@@ -185,4 +206,9 @@ body {
     top: 224px;
     bottom: auto;
   }
+}
+
+/* The words on the two views stand clear of the next choice. */
+.card .views {
+  margin-bottom: 10px;
 }

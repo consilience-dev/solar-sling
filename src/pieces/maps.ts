@@ -1,5 +1,5 @@
 import { fetchLessons, type Lesson, lessonMap } from './lessons';
-import type { MapHas, MapOptions, MapPiece } from './types';
+import type { BodyName, MapHas, MapOptions, MapPiece } from './types';
 
 const TUNING = {
   /** The scale of a place. A ship crosses it in seconds. */
@@ -27,7 +27,7 @@ const lesson = (
     flights = 1,
     bodies = [],
     version = 1,
-  }: { flights?: 1 | 2; bodies?: readonly string[]; version?: number } = {},
+  }: { flights?: 1 | 2; bodies?: readonly BodyName[]; version?: number } = {},
 ): MapPiece => ({
   ...{ id: lessonMap(id), version, name, line, kmPerCu, has, bodies },
   seeds: flights === 1 ? [1] : [1, 2],
