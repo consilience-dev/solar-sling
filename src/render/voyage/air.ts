@@ -14,6 +14,7 @@ import {
   Vector3,
 } from 'three';
 import type { RenderContext } from '../core/types';
+import ringsChunk from './glsl/rings.glsl?raw';
 import skyFrag from './glsl/sky.frag.glsl?raw';
 import skyVert from './glsl/sky.vert.glsl?raw';
 import airChunk from './glsl/voyage-air.glsl?raw';
@@ -47,6 +48,7 @@ export function airUniforms(look: AirLook | null, radius: number, sun: Vector3):
 export function registerAir(ctx: RenderContext): void {
   ctx.registerChunk('voyage-air', airChunk);
   ctx.registerChunk('voyage-depth', depthChunk);
+  ctx.registerChunk('voyage-rings', ringsChunk);
 }
 
 /** What `airSun` in the shader gives, for the few places that the page has to know: the sun's own light at the eye. */

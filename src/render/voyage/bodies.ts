@@ -13,6 +13,7 @@ import { type CloudKit, Clouds } from './clouds';
 import { BALL_LOOKS, GROUND_LOOKS, type GroundLook } from './looks';
 import { airLookOf, brightnessOf, type CloudLook, cloudLookOf, groundLookOf } from './made';
 import { Relief } from './relief';
+import { RINGS, Rings } from './rings';
 import { METRES } from './scale';
 import { Terrain } from './terrain';
 import { Trees } from './trees';
@@ -34,6 +35,8 @@ const TUNING = {
   /** Where bodies come in the picture: after the sky and its stars, before the ship. Far ones first. */
   order: -700,
   each: 3,
+  /** Nearer to a planet's middle than so many of its radii, its rings are seen through its air. */
+  under: 1.02,
   /** The Sun's light at 1 au on a planet, for how bright planets are from afar. */
   au: 1.495978707e11,
   /** One of these looks: how round the edge of a star hides behind a mountain, as a share of its disc. */
@@ -139,6 +142,7 @@ export class Planet {
   /** The light that the sky gets. Deep in gas it is less than what falls on the clouds above. */
   private readonly skyLight = new Color();
   private readonly clouds: Clouds | null = null;
+  private readonly rings: Rings | null = null;
   private readonly cloudLook: CloudLook | null;
   private readonly hasAir: boolean;
   private readonly ball: World | null = null;
@@ -186,9 +190,23 @@ export class Planet {
     this.air.uAirLight.value.copy(this.light);
     this.glare = new Glare(ctx, `glare-${id}`);
     this.parts = [this.glare.object as Glare['object'] | World['object']];
+    if (RINGS[id]) {
+      this.rings = new Rings(ctx, id, RINGS[id], this.air, starK, depth);
+      this.parts.push(this.rings.object as never);
+    }
     if (this.cloudLook && kit) {
       const { air, cloudLook, hasAir } = this;
-      this.clouds = new Clouds(kit, id, cloudLook, air, radius, starK, depth, hasAir);
+      this.clouds = new Clouds(
+        kit,
+        id,
+        cloudLook,
+        air,
+        radius,
+        starK,
+        depth,
+        hasAir,
+        this.rings?.shade,
+      );
       this.parts.push(this.clouds.object as never, this.clouds.join as never);
     }
     if (this.look) {
@@ -244,6 +262,12 @@ export class Planet {
       this.failing(this.skyLight.copy(this.light));
     }
     clouds?.update({ camera, ship, half: this.half, pixel }, isDisc > 0, order + 0.55);
+    if (this.rings) {
+      this.rings.object.visible = isDisc > 0;
+      // In front of the clouds, but for one who looks up at them out of the clouds.
+      const isIn = this.away < body.radius * TUNING.under;
+      this.rings.update(camera, pixel, order + (isIn ? -0.6 : 0.58));
+    }
     // Where the ship will be soon, but no lower than the ground lets it.
     const soon = Math.hypot(...next);
     const least = body.radius + Math.max(30, (this.away - body.radius) * 0.45);
@@ -283,6 +307,7 @@ export class Planet {
     this.terrain?.rest();
     this.trees?.rest();
     this.clouds?.rest();
+    if (this.rings) this.rings.object.visible = false;
   }
 
   /** The half-size picture of its clouds, before the picture itself. */
@@ -343,6 +368,7 @@ export class Planet {
     this.trees?.dispose();
     this.sky?.dispose();
     this.clouds?.dispose();
+    this.rings?.dispose();
     this.ball?.dispose();
     this.glare.dispose();
     for (const part of this.parts) part.removeFromParent();

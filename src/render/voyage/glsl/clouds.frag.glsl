@@ -5,6 +5,9 @@ precision highp sampler3D;
 #include <relativity>
 #include <voyage-air>
 #include <voyage-depth>
+#ifdef RINGS
+#include <voyage-rings>
+#endif
 uniform sampler2D uWeather;
 uniform sampler3D uCloudNoise;
 uniform vec3 uEyeUp;        // straight up at the eye
@@ -200,6 +203,9 @@ void main() {
 #ifdef DEEP
     float haze = uGas.x * exp(min(7.0, -high / uGas.y));
     vec3 day = uAirLight * dim * smoothstep(-0.12, 0.35, sunUp);
+#ifdef RINGS
+    day *= mix(0.06, 1.0, ringShade(place));
+#endif
 #else
     float haze = 0.0;
     vec3 day = uAirLight;

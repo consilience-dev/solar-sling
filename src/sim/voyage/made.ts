@@ -137,6 +137,12 @@ export function madeSystem(system: PlanetSystem): StarSystem {
   };
 }
 
+/** If a living world goes round the star of that address. */
+export function hasLife(address: string): boolean {
+  const { star, planets, age } = systemAt(address);
+  return planets.some((p) => worldOf(p.body, sunOver(star, p.apart, age)).hasLife);
+}
+
 /** Adds the system of an address to those that the flight knows, once. */
 export function openSystem(address: string): StarSystem {
   const known = SYSTEMS.find((s) => s.id === address);

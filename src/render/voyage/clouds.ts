@@ -42,6 +42,7 @@ import smoothFrag from './glsl/cloud-smooth.frag.glsl?raw';
 import cloudsFrag from './glsl/clouds.frag.glsl?raw';
 import skyVert from './glsl/sky.vert.glsl?raw';
 import type { CloudLook } from './made';
+import type { Rings } from './rings';
 import { METRES } from './scale';
 
 /**
@@ -194,6 +195,7 @@ export class Clouds {
     starK: number,
     depth: { value: Vector4 },
     hasAir: boolean,
+    rings: Rings['shade'] | null = null,
   ) {
     const { ctx } = kit;
     const { clouds, zone, belt, spot, under, gas, shell, tile } = look;
@@ -207,6 +209,7 @@ export class Clouds {
     this.uniforms = {
       ...ctx.shared,
       ...air,
+      ...rings,
       uWeather: { value: texture },
       uCloudNoise: kit.noise,
       uEyeUp: { value: new Vector3() },
@@ -237,6 +240,7 @@ export class Clouds {
       ...(clouds.kind === 'bands' && { DEEP: '' }),
       LIFT: planets.MOST_LIFT.toFixed(1),
       ...(hasAir && { HAS_AIR: '' }),
+      ...(rings && { RINGS: '' }),
     };
     const make = (part: string, frag: string, more: Record<string, string | number>) => {
       const mesh = new Mesh(

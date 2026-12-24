@@ -22,8 +22,14 @@ const TUNING = {
   /** The ship looks at the wall of the canyon. */
   toward: [-0.2, -0.8, -0.8] as voyage.Vec,
   target: 'proxima-b',
+  /** Other flights to watch: into the deep gas of a giant, and to the made star. */
+  giant: 'jupiter',
   /** The made star that is there without being asked for: a living world with seas, and a giant with moons of ice. */
   system: '1-1597',
+  /** Stars that "Another star" picks from. */
+  stars: 36 ** 5,
+  /** So many are looked at for a living world. One star in six has one. */
+  tries: 200,
   /** The hands take over from the computer when they push further than this. */
   hands: 0.35,
   /** Seconds that a note stays. */
@@ -73,6 +79,15 @@ page.append(loading);
 /** `#1-abc` in the address of the page is another star to fly to. Every one that anybody can write down is there. */
 const wanted = /#(1-[0-9a-z]{1,7})/.exec(location.hash)?.[1] ?? TUNING.system;
 voyage.openSystem(wanted);
+const made = voyage.SYSTEMS.at(-1)!;
+/** Its best place to go: a living world, or else one with ground, or else a giant. */
+const best = [...made.bodies]
+  .filter((b) => b.kind !== 'star')
+  .sort((a, b) => worth(b) - worth(a))[0]!;
+function worth(body: voyage.Body): number {
+  const world = body.world;
+  return world?.hasLife ? 3 : body.kind === 'rock' ? (world?.air ? 2 : 1) : 0;
+}
 const isStepped = location.hash.includes('step');
 
 const { game, view } = await openVoyage(canvas, defaultQuality('high'));
@@ -153,17 +168,25 @@ const tools = make(
 const card = make(
   'section',
   { className: 'card' },
-  make('h1', {}, 'From the ground of Mars to another star'),
+  make('h1', {}, 'From the ground of Mars to any other world'),
   make(
     'p',
     {},
-    'One flight without a break. The distances and the heights of Mars are real; the ground of Proxima b is a guess. The higher you are, the faster you can go.',
+    `One flight without a break. Mars is real and measured, and so are the sizes and distances of the known planets. ${made.name} is made up from what is known of real planets, like as many other stars as you want. The higher you are, the faster you can go.`,
   ),
   make(
     'div',
     { className: 'go' },
-    make('button', { type: 'button', onclick: () => run('watch') }, 'Watch the whole flight'),
+    make('button', { type: 'button', onclick: () => run('watch') }, 'Watch: Proxima b'),
+    make(
+      'button',
+      { type: 'button', onclick: () => watch(TUNING.giant) },
+      'Watch: down into Jupiter',
+    ),
+    make('button', { type: 'button', onclick: () => watch(best.id) }, `Watch: ${best.name}`),
     make('button', { type: 'button', onclick: () => hideCard() }, 'Fly it yourself'),
+    make('button', { type: 'button', onclick: () => another(true) }, 'Another living world'),
+    make('button', { type: 'button', onclick: () => another(false) }, 'Any other star'),
   ),
   make(
     'dl',
@@ -221,6 +244,24 @@ function choose(by: number): void {
   target = bodies[(i + by + bodies.length) % bodies.length]!.body.id;
   pick.value = target;
 }
+/** Starts again on Mars, and the computer flies all the way to the ground of `body`, or into its gas. */
+function watch(body: string): void {
+  hideCard();
+  begin();
+  target = body;
+  pick.value = target;
+  isWatching = true;
+}
+/** Opens the page again with a star that nobody has seen yet. */
+function another(isLiving: boolean): void {
+  let star = '';
+  for (let i = 0; i < TUNING.tries; i++) {
+    star = `1-${Math.floor(Math.random() * TUNING.stars).toString(36)}`;
+    if (!isLiving || voyage.hasLife(star)) break;
+  }
+  location.hash = `#${star}`;
+  location.reload();
+}
 function run(command: Command): void {
   if (command === 'help') {
     card.hidden = !card.hidden;
@@ -230,12 +271,8 @@ function run(command: Command): void {
   if (command === 'next') choose(1);
   else if (command === 'before') choose(-1);
   else if (command === 'again') begin();
-  else if (command === 'watch') {
-    begin();
-    target = TUNING.target;
-    pick.value = target;
-    isWatching = true;
-  } else if (state.order) state.order = null;
+  else if (command === 'watch') watch(TUNING.target);
+  else if (state.order) state.order = null;
   else if (command === 'drive') {
     if (state.near.id === target && state.height < 3 * state.near.radius)
       say(`You are at ${nameOf(target)} already. T chooses another place, G lands.`);
@@ -318,10 +355,10 @@ function between(alpha: number): voyage.Voyage {
 function lead(dt: number): void {
   if (!isWatching || state.order) return;
   watched += dt;
-  const isThere = state.near.id === TUNING.target;
+  const isThere = state.near.id === target;
   if (watched < (isThere ? TUNING.watch.land : TUNING.watch.start)) return;
   watched = 0;
-  order(isThere ? 'land' : 'drive', TUNING.target);
+  order(isThere ? 'land' : 'drive', target);
 }
 
 function step(dt: number): void {
@@ -404,6 +441,8 @@ const loop = (ms: number) => {
 // For checks without a graphics card: the page flies and draws only when told to.
 Object.assign(window, {
   voyage: {
+    best: best.id,
+    watch,
     frame,
     run,
     hideCard,

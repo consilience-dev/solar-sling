@@ -75,7 +75,8 @@ const near = (of: Readonly<Vec>, distance: number, angle: number, high = 0): Vec
 const MARS = litAt(-13, 9, 1.524 * AU);
 const EARTH = orbit(1, 118);
 const JUPITER = orbit(5.2, 72);
-const SATURN = orbit(9.54, -150);
+/** The Sun stands 8.6 degrees south of its rings in the last days of 2026. */
+const SATURN = litAt(30, -8.6, 9.54 * AU);
 
 const SOLAR = { id: 'sun', kind: 'star', mass: 1, radius: 695_700, kelvin: 5772 } as const;
 
@@ -172,7 +173,7 @@ const proxima: StarSystem = {
   at: placeAt(313.94, -1.93, 4.2465),
   bodies: [
     {
-      ...{ id: 'proxima', name: 'Proxima Centauri', kind: 'star', radius: 1.073e8, pull: 1040 },
+      ...{ id: 'proxima', name: 'Proxima Centauri', kind: 'star', radius: 1.073e8, pull: 1407 },
       ...{ at: [0, 0, 0] as Vec, tempK: 2990 },
     },
     {
