@@ -90,7 +90,7 @@ function Card({
   const { outcome, medal, rivals, system } = result;
   const isFull = outcome === 'arrived' && result.rings.taken >= result.rings.of;
   const best = bestText(result);
-  const facts = lightRange(result.start, result.end);
+  const facts = result.light ? lightRange(result.light.start, result.light.end) : [];
   // Where a ship cannot be wrecked the title has the hits.
   if (!result.isSafe) facts.push(hitsText(result.hits));
   if (result.returns) facts.push(returnsText(result.returns));

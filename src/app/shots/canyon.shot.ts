@@ -1,6 +1,7 @@
+import '@/ui/fonts';
 import { canyonLines, makeCanyon } from '@/gen/momentum/canyon';
+import { flight, type Take } from '@/render/momentum/shots/fly';
 import { momentum } from '@/sim';
-import { flight, type Take } from './fly';
 
 const leg = makeCanyon();
 /** On the way of the game's own ghost, at a moment of its flight. */

@@ -3,6 +3,7 @@ dist/
 dist-proto/
 dist-worlds/
 dist-light/
+dist-canyon/
 dist-bodies/
 dist-crossing/
 out/

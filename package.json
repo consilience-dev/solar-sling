@@ -21,6 +21,8 @@
     "proto:build": "vite build --config vite.proto.config.ts && node tools/check-dist.mjs dist-proto",
     "worlds": "vite --config vite.worlds.config.ts",
     "worlds:build": "vite build --config vite.worlds.config.ts && node tools/check-dist.mjs dist-worlds",
+    "canyon": "vite --config vite.canyon.config.ts",
+    "canyon:build": "vite build --config vite.canyon.config.ts && node tools/check-dist.mjs dist-canyon",
     "light": "vite --config vite.light.config.ts",
     "light:build": "vite build --config vite.light.config.ts && node tools/check-dist.mjs dist-light",
     "bodies": "vite --config vite.bodies.config.ts",

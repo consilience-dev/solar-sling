@@ -50,8 +50,10 @@ const RESULT: ResultData = {
   isBest: true,
   against: 'pilot',
   rivals: [PILOT],
-  start: { share: 0.66, yearsPerYear: 0.88 },
-  end: { share: 0.85, yearsPerYear: 1.61 },
+  light: {
+    start: { share: 0.66, yearsPerYear: 0.88 },
+    end: { share: 0.85, yearsPerYear: 1.61 },
+  },
   tip: 'Turn early.',
   uncounted: '',
   report: 'the numbers',
@@ -102,7 +104,7 @@ describe('the words of a race', () => {
       '100',
       '250',
     ]);
-    expect(lightRange(RESULT.start, RESULT.end)).toEqual([
+    expect(lightRange(RESULT.light!.start, RESULT.light!.end)).toEqual([
       '66% to 85% of light speed',
       '0.88 to 1.61 light-years per ship year',
     ]);

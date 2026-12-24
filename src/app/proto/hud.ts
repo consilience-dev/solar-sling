@@ -225,6 +225,8 @@ export interface Readout {
   hullOf: number;
   hits: number;
   /** Where the ship charges at a star. */
+  /** km a second, on a map so small that nobody flies near light speed. */
+  pace: number | null;
   charge: FlightData['charge'];
   crossing: FlightData['crossing'];
   gates: number;
@@ -239,6 +241,13 @@ const RINGS_LEAD =
 const SYSTEM_LEAD =
   'A star the size of the Earth. Fly close to gather its light until the gate opens, then fly through. ' +
   'More light makes the trip to the next star shorter. Which way round is up to you.';
+
+/** The words of a page that is about one map alone. From there no button leads to the other maps. */
+export interface Home {
+  title: string;
+  lead: string;
+  free: string;
+}
 
 /** Everything on the page that is not the picture: readouts, the two cards and the sliders. */
 export class Hud {
@@ -286,6 +295,7 @@ export class Hud {
     /** Offer the gravity drive beside Rocket League pointing. */
     private readonly bothEngines: boolean,
     private readonly lessons: LessonDesk,
+    private readonly home: Home | null = null,
   ) {
     const { again, next, watch } = actions;
     this.race = createRaceDisplay(root, { again, next, watch });
@@ -584,6 +594,7 @@ export class Hud {
       charge: r.charge,
       crossing: r.crossing,
       lightShare: r.speed,
+      pace: r.pace === null ? null : { number: r.pace.toFixed(1), unit: 'km a second' },
     });
     if (this.keysUp && this.isTouched && r.seconds > TUNING.keysStay) {
       this.keysUp = false;
@@ -594,7 +605,7 @@ export class Hud {
 
   /** The way into free flight, on both cards. */
   private freeButton(): HTMLButtonElement {
-    const free = el('button', '', 'Free flight: moves to try');
+    const free = el('button', '', this.home?.free ?? 'Free flight: moves to try');
     free.type = 'button';
     free.addEventListener('click', () => this.actions.free());
     return free;
@@ -688,14 +699,18 @@ export class Hud {
     go.type = 'button';
     go.addEventListener('click', () => this.actions.start());
     this.card.replaceChildren(
-      el('h1', '', isSystem ? 'The Lighthouse' : 'Momentum flight'),
-      el('p', 'lead', isSystem ? SYSTEM_LEAD : RINGS_LEAD),
+      el('h1', '', this.home?.title ?? (isSystem ? 'The Lighthouse' : 'Momentum flight')),
+      el('p', 'lead', this.home?.lead ?? (isSystem ? SYSTEM_LEAD : RINGS_LEAD)),
       says,
       ...this.wayToLessons(),
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
-      el('div', 'buttons main', ...[go, this.wayButton(isSystem), this.freeButton()]),
+      el(
+        'div',
+        'buttons main',
+        ...[go, ...(this.home ? [] : [this.wayButton(isSystem)]), this.freeButton()],
+      ),
       this.ghostBox(0),
     );
     this.fillCard = () => {
@@ -951,8 +966,7 @@ export class Hud {
     );
     this.panel.replaceChildren(
       ...(this.lessons.isOffered ? [this.learnButton()] : []),
-      this.wayButton(false),
-      this.wayButton(true),
+      ...(this.home ? [] : [this.wayButton(false), this.wayButton(true)]),
       this.freeButton(),
       ...rows,
       this.delayButton(),

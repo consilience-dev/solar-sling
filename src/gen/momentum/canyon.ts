@@ -111,13 +111,17 @@ const TUNING = {
   room: { up: 420, aside: 700, plain: 3000 },
   /** The careful ghost's time and a quarter more, s. */
   par: 80,
-  /** One stop every so many cu, and what each ghost does: its speed, in bends too, and how late it sees, s. */
+  /** One stop every so many cu, and what each ghost does: its speed, its push in bends, cu/s², and how late it sees, s. */
   lines: {
     every: 90,
-    cadet: { speed: 150, bend: 140, delay: 0.1 },
-    pilot: { speed: 195, bend: 170, delay: 0.03 },
-    ace: { speed: 260, bend: 195, delay: 0 },
-    legend: { speed: 330, bend: 215, delay: 0 },
+    /** The slowest that a bend makes it. */
+    least: 110,
+    /** Slows down so hard before a bend, cu/s². */
+    brake: 60,
+    cadet: { speed: 150, grip: 55, delay: 0.1 },
+    pilot: { speed: 195, grip: 70, delay: 0.03 },
+    ace: { speed: 260, grip: 70, delay: 0 },
+    legend: { speed: 260, grip: 120, delay: 0 },
   },
 };
 
@@ -176,7 +180,7 @@ const RIGHT_ANGLE = 90;
 const rad = (degrees: number): number => (degrees * PI) / 180;
 /** Ahead and to the right, for a way that has turned so far to the right from +z. */
 const ahead = (turned: number): Vec => [sin(turned), 0, cos(turned)];
-const rightOf = ([x, , z]: Vec): Vec => [z, 0, -x];
+const rightOf = ([x, , z]: Vec): Vec => [z, 0, 0 - x];
 const back = ([x, y, z]: Vec): Vec => [0 - x, 0 - y, 0 - z];
 
 interface Spot {
@@ -644,32 +648,45 @@ export function makeCanyon({ isFree = false } = {}): CanyonMap {
   };
 }
 
-/** Stops that a ghost looks ahead for a bend. */
-const SEEN = 4;
+const between = (a: momentum.FlightPickup, b: momentum.FlightPickup): Vec => [
+  b.x - a.x,
+  b.y - a.y,
+  b.z - a.z,
+];
+const size = ([x, y, z]: Vec): number => Math.sqrt(x * x + y * y + z * z);
+
+/** How fast a ship can take each place of a way: slower in a bend, and in time before it. */
+function speedsOn(
+  places: readonly momentum.FlightPickup[],
+  { speed, grip }: { speed: number; grip: number },
+): number[] {
+  const { least, brake } = TUNING.lines;
+  const speeds = places.map((place, i) => {
+    const [before, after] = [places[i - 1], places[i + 1]];
+    if (!before || !after) return speed;
+    const [a, b] = [between(before, place), between(place, after)];
+    const [long, further] = [size(a), size(b)];
+    const turn = size(a.map((v, k) => b[k]! / further - v / long) as Vec);
+    const radius = (long + further) / 2 / Math.max(turn, 1e-6);
+    return Math.max(least, Math.min(speed, Math.sqrt(grip * radius)));
+  });
+  for (let i = speeds.length - 2; i >= 0; i--) {
+    const next = speeds[i + 1]!;
+    const far = size(between(places[i]!, places[i + 1]!));
+    speeds[i] = Math.min(speeds[i]!, Math.sqrt(next * next + 2 * brake * far));
+  }
+  return speeds;
+}
 
 /** The ways of the ghosts: the middle of the rings, each at its own speed, and slower in the bends. */
 export function canyonLines(): Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line> {
-  const { every, ...who } = TUNING.lines;
+  const { every, cadet, pilot, ace, legend } = TUNING.lines;
   const { laid, end } = build();
-  const places = wayThrough(laid, every);
   const { x, y, z } = gateOf(end);
-  const line = ({ speed, bend, delay }: (typeof who)['ace']): momentum.Line => ({
-    delay,
-    stops: [
-      ...places.map(({ x, y, z }, i) => {
-        // It slows down before a bend, and not in it.
-        const isRound = places.slice(i, i + SEEN).some(({ section }) => {
-          return TUNING.sections[section]!.kind === 'bend';
-        });
-        return { x, y, z, speed: isRound ? bend : speed };
-      }),
-      { x, y, z, speed },
-    ],
-  });
-  return {
-    cadet: line(who.cadet),
-    pilot: line(who.pilot),
-    ace: line(who.ace),
-    legend: line(who.legend),
+  const places = [...wayThrough(laid, every).map(({ x, y, z }) => ({ x, y, z })), { x, y, z }];
+  const line = ({ delay, ...who }: typeof ace): momentum.Line => {
+    const speeds = speedsOn(places, who);
+    return { delay, stops: places.map((place, i) => ({ ...place, speed: speeds[i]! })) };
   };
+  return { cadet: line(cadet), pilot: line(pilot), ace: line(ace), legend: line(legend) };
 }

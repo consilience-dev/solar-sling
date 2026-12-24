@@ -1195,6 +1195,17 @@ describe('hulls', () => {
       }
   });
 
+  it('leave the rock of a map on the ground to whoever draws that', () => {
+    const ctx = {
+      shared: { uTime: { value: 0 } },
+      glsl: (x: string) => x,
+    } as unknown as RenderContext;
+    const count = (surfaces: momentum.FlightSurface[]) =>
+      new Hulls(ctx, { ...momentum.makeLeg(3), surfaces }).object.geometry.getAttribute('position')
+        ?.count ?? 0;
+    expect(count([flat, { ...flat, look: 'rock' }])).toBe(count([flat]));
+  });
+
   it('are solid on both sides, thinner than the gap that the model keeps, with a frame past the edges', () => {
     const ctx = {
       shared: { uTime: { value: 0 } },
