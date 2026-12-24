@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
-import { addPull, lampAt, type Pull, placeAt, rockAt } from '../map/index';
+import { addPull, flyMap, lampAt, type Pull, placeAt, rockAt } from '../map/index';
 import {
   around,
   type Body,
@@ -27,6 +27,8 @@ import {
   SYSTEMS,
   scaleFor,
   surfacePull,
+  surfaceTo,
+  tideOf,
   whereAt,
 } from './index';
 
@@ -262,6 +264,95 @@ describe('what bodies do to a ship', () => {
     const [x, , z] = rockAt(effects.rocks[0]!, 0, [0, 0, 0]);
     const { places } = fallPath({ x, y: 700, z, velocity: [0, 0, 0] }, effects, 100);
     expect(places.length / 3).toBeLessThan(200);
+  });
+
+  it('is hit where a drawn-out star is seen, and its parts are known as such', () => {
+    for (const id of ['white-dwarf-pair', 'touching-stars', 'shared-skin'] as const) {
+      const system = SYSTEMS[id]();
+      const { bodies, couples } = layOut(system);
+      const { rocks } = effectsOf(system, { firstRock: 5 });
+      const { first, second, apart } = couples[0]!;
+      expect(rocks.length).toBeGreaterThan(bodies.length);
+      expect(rocks.slice(0, bodies.length).every((r) => r.of === undefined)).toBe(true);
+      for (const [i, k] of [
+        [first, second],
+        [second, first],
+      ] as const) {
+        const shape = tideOf(bodies[i]!, bodies[k]!, apart);
+        if (!shape) continue;
+        const { radius } = bodies[i]!;
+        const parts = rocks.filter((r, n) => n === i || r.of === 5 + i);
+        for (const t of [0, 77]) {
+          const middle = rockAt(rocks[i]!, t, [0, 0, 0]);
+          const x = minus(rockAt(rocks[k]!, t, [0, 0, 0]), middle).map((v) => v / apart);
+          for (let a = 0; a <= 180; a += 5) {
+            const [c, s] = [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)];
+            // Over the pole, and along the orbit.
+            for (const dir of [
+              [0, 1, 0],
+              [-x[2]!, 0, x[0]!],
+            ]) {
+              const r = surfaceTo(shape, c, dir[1] ? 0 : s, dir[1] ? s : 0);
+              if (r * c > shape.neck) continue;
+              const spot = middle.map((m, n) => m + radius * r * (c * x[n]! + s * dir[n]!)) as Dir;
+              const over = Math.min(
+                ...parts.map((p) => size(minus(spot, rockAt(p, t, [0, 0, 0]))) - p.radius),
+              );
+              expect(Math.abs(over) / radius, `${id} ${i} at ${a}`).toBeLessThan(0.045);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('adds no parts where nothing is drawn out, or when told not to', () => {
+    expect(effectsOf(SYSTEMS['two-suns']()).rocks).toHaveLength(3);
+    expect(effectsOf(SYSTEMS['black-hole-pair']()).rocks).toHaveLength(2);
+    const { rocks } = effectsOf(SYSTEMS['white-dwarf-pair'](), { hasDrops: false });
+    expect(rocks).toHaveLength(2);
+  });
+
+  it('does not let a star stand in its own light, however drawn out it is', () => {
+    const { lamps, rocks } = effectsOf(SYSTEMS['white-dwarf-pair']());
+    const light = lamps.find(({ rock }) => rock === 1)!;
+    const [a, b] = rocks.map((r) => rockAt(r, 0, [0, 0, 0]));
+    // Between the two, just off the tip.
+    const at = (k: number) => b!.map((v, i) => v + (a![i]! - v) * k) as Dir;
+    const [x, y, z] = at(0.55);
+    expect(lampAt(light, { x, y, z }, rocks, 0)).toBeGreaterThan(0);
+  });
+
+  it('counts a touch and a close pass of a part as one of the whole star', () => {
+    const { rocks } = effectsOf(SYSTEMS['white-dwarf-pair']());
+    const still = rocks.map(({ orbits: _, ...r }, i) => {
+      const [x, y, z] = rockAt(rocks[i]!, 0, [0, 0, 0]);
+      return { ...r, x, y, z };
+    });
+    const [small, large] = [still[0]!, still[1]!];
+    const toward = (small.x - large.x) / Math.abs(small.x - large.x);
+    const wide: [number, number] = [-9000, 9000];
+    const bounds = { x: wide, y: wide, z: wide };
+    const fly = (off: number) => {
+      const leg = { ...flight(SYSTEMS['two-suns']()), rocks: still, pulls: [], lamps: [], bounds };
+      const s = momentum.createFlight(leg as never, 0);
+      // Past the tip, square to the line between the two.
+      const tip = still.reduce((most, r) => {
+        return r.of === 1 ? Math.max(most, (r.x - large.x) * toward + r.radius) : most;
+      }, 0);
+      Object.assign(s, { x: large.x + toward * (tip + s.tuning.radius + off), y: 0, z: -300 });
+      Object.assign(s, { vx: 0, vy: 0, vz: 270 });
+      const hands = { ...{ pitch: 0, yaw: 0, roll: 0, thrust: false, boost: false }, dodge: false };
+      const seen: { type: string; index?: number }[] = [];
+      for (let i = 0; i < 240; i++) {
+        const input = { ...hands, dirX: 0, dirY: 0, engine: 'rocket' } as never;
+        flyMap(s, input, (e) => seen.push(e as never));
+      }
+      return seen.filter(({ type }) => type === 'crash' || type === 'pass');
+    };
+    expect(fly(-40)[0]).toMatchObject({ type: 'crash', index: 1 });
+    const passes = fly(5).filter(({ type }) => type === 'pass');
+    expect(passes).toMatchObject([{ index: 1 }]);
   });
 
   it('is plain data that can be sent and read back', () => {

@@ -8,6 +8,7 @@ import {
   type PerspectiveCamera,
   PlaneGeometry,
   ShaderMaterial,
+  Vector2,
   Vector3,
 } from 'three';
 import { makeRng } from '@/core/prng';
@@ -45,8 +46,6 @@ const RING_DUST = {
   ...{ near: 130, far: 300 },
 } as const;
 
-const float = (x: number) => x.toFixed(4);
-
 /** Dust streaming past the ship: the honest version of warp streaks. */
 export class CruiseMotes {
   readonly object = new Group();
@@ -64,50 +63,51 @@ export class CruiseMotes {
     this.object.name = 'cruise-motes';
     const rng = makeRng(seed).fork('cruise-motes');
     const [lo, hi] = TUNING.brightness;
+    const motes: number[] = [];
+    const grains: number[] = [];
+    const layers: number[] = [];
     for (const layer of rings ? [...LAYERS, RING_DUST] : LAYERS) {
       const count = Math.round(layer.count * TIERS[ctx.quality.tier].particles);
-      const motes = new Float32Array(count * 4);
+      const { box, exposure, size, maxPx, hold } = layer;
       for (let i = 0; i < count; i++) {
         const light = lo + (hi - lo) * rng.float() ** 3;
-        motes.set([rng.float(), rng.float(), rng.float(), light], i * 4);
+        motes.push(rng.float(), rng.float(), rng.float(), light);
+        grains.push(box, exposure, size, maxPx);
+        layers.push(hold, 'near' in layer ? 1 : 0);
       }
-      const quad = new PlaneGeometry(2, 2);
-      const geometry = new InstancedBufferGeometry();
-      geometry.setIndex(quad.index);
-      geometry.setAttribute('position', quad.getAttribute('position'));
-      geometry.setAttribute('aMote', new InstancedBufferAttribute(motes, 4));
-      geometry.instanceCount = count;
-      const material = new ShaderMaterial({
-        glslVersion: GLSL3,
-        vertexShader: ctx.glsl(vert),
-        fragmentShader: frag,
-        uniforms: {
-          ...ctx.shared,
-          uVelocity: this.velocity,
-          uShip: this.ship,
-          uPxPerUnit: this.pxPerUnit,
-          uGain: this.gain,
-          uRing: this.ring,
-        },
-        defines: {
-          MOTE_BOX: float(layer.box),
-          MOTE_EXPOSURE: float(layer.exposure),
-          MOTE_SIZE: float(layer.size),
-          MOTE_MAX_PX: float(layer.maxPx),
-          MOTE_HOLD: float(layer.hold),
-          ...('near' in layer && { RING_NEAR: float(layer.near), RING_FAR: float(layer.far) }),
-        },
-        transparent: true,
-        blending: AdditiveBlending,
-        depthWrite: false,
-        side: 2,
-      });
-      const mesh = new Mesh(geometry, material);
-      mesh.name = `cruise-motes-${layer.name}`;
-      mesh.frustumCulled = false;
-      mesh.renderOrder = 50;
-      this.object.add(mesh);
     }
+    // All of them in one draw call.
+    const quad = new PlaneGeometry(2, 2);
+    const geometry = new InstancedBufferGeometry();
+    geometry.setIndex(quad.index);
+    geometry.setAttribute('position', quad.getAttribute('position'));
+    geometry.setAttribute('aMote', new InstancedBufferAttribute(new Float32Array(motes), 4));
+    geometry.setAttribute('aGrain', new InstancedBufferAttribute(new Float32Array(grains), 4));
+    geometry.setAttribute('aLayer', new InstancedBufferAttribute(new Float32Array(layers), 2));
+    geometry.instanceCount = motes.length / 4;
+    const material = new ShaderMaterial({
+      glslVersion: GLSL3,
+      vertexShader: ctx.glsl(vert),
+      fragmentShader: frag,
+      uniforms: {
+        ...ctx.shared,
+        uVelocity: this.velocity,
+        uShip: this.ship,
+        uPxPerUnit: this.pxPerUnit,
+        uGain: this.gain,
+        uRing: this.ring,
+        uRingEdges: { value: new Vector2(RING_DUST.near, RING_DUST.far) },
+      },
+      transparent: true,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: 2,
+    });
+    const mesh = new Mesh(geometry, material);
+    mesh.name = 'cruise-motes-all';
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 50;
+    this.object.add(mesh);
   }
 
   setRing(at: Vector3 | undefined): void {

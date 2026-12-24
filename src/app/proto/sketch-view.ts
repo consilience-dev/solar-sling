@@ -130,8 +130,8 @@ export class SketchView implements FlightView {
   setPicture(): void {}
 
   /** The sketch rings no rocks. */
-  rockAhead(): boolean {
-    return false;
+  rockAhead(): null {
+    return null;
   }
 
   setCamera(mode: CameraMode): void {

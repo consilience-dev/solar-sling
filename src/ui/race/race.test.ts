@@ -353,7 +353,11 @@ describe('the display of a race', () => {
     await act(() => display.result(RESULT));
     expect(send('keydown', ' ', true)).toBe(true);
     expect(send('keyup', ' ')).toBe(true);
-    // A new press is the pilot's choice.
+    // Neither does a tap that was meant for the ship, down and up again.
+    expect(send('keydown', ' ')).toBe(true);
+    expect(send('keyup', ' ')).toBe(true);
+    vi.advanceTimersByTime(1000);
+    // After a second a new press is the pilot's choice.
     expect(send('keydown', ' ')).toBe(false);
     expect(send('keyup', ' ')).toBe(false);
   });

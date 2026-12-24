@@ -30,7 +30,7 @@ export interface CrossingPlan {
 export interface Racer {
   name: string;
   isYou: boolean;
-  /** s to the gate, which is also the order at the finish line. */
+  /** s on the ship's clock at the gate. */
   gate: number;
   /** s on the ship's clock at the arrival. */
   arrival: number;

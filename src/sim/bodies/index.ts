@@ -9,6 +9,15 @@ export {
 } from './effects';
 export * from './laws';
 export {
+  type Ball,
+  ballsIn,
+  type Shape,
+  shapeOf,
+  sumAt,
+  surfaceTo,
+  tideOf,
+} from './shape';
+export {
   around,
   blackHolePair,
   type Couple,

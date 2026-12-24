@@ -34,18 +34,25 @@ const NAMES: Partial<Record<bodies.BodyKind, string>> = {
   ...{ blackHole: 'BLACK HOLE', planet: 'PLANET', moon: 'MOON' },
 };
 
-/** The name of a rock that is a body of the course's system. */
+/** The name of a rock that is a body of the course's system, or a part of one. */
 export function systemName(leg: momentum.FlightLeg, rock: number): string | null {
   const own = systemOf(leg);
-  const body = own && bodiesIn(own.system.bodies)[rock - own.firstRock];
+  const body = own && bodiesIn(own.system.bodies)[(leg.rocks[rock]?.of ?? rock) - own.firstRock];
   return body ? (NAMES[body.kind] ?? 'STAR') : null;
 }
 
-/** The rocks of a course that are the bodies of its system, which have pictures of their own. */
+/**
+ * The rocks of a course that are the bodies of its system, which have pictures of their own, and the parts of those that are
+ * drawn out.
+ */
 export function systemRocks(leg: momentum.FlightLeg): number[] {
   const own = systemOf(leg);
   if (!own) return [];
-  return bodiesIn(own.system.bodies).map((_, i) => own.firstRock + i);
+  const whole = bodiesIn(own.system.bodies).map((_, i) => own.firstRock + i);
+  const parts = leg.rocks.flatMap(({ of }, i) =>
+    of !== undefined && whole.includes(of) ? [i] : [],
+  );
+  return [...whole, ...parts];
 }
 
 export class LandmarkSystem {
@@ -78,6 +85,11 @@ export class LandmarkSystem {
   /** `time` is the clock of the course, by which its rocks and pulls move too. */
   update(camera: PerspectiveCamera, time: number, dt: number): void {
     this.view.update({ camera, time, dt });
+  }
+
+  /** Moves a place that is inside one of its stars at that time out to so many cu over the skin that is drawn. */
+  keepOut(place: Vector3, time: number, clear: number): void {
+    this.view.keepOut(place, time, clear);
   }
 
   prepare(layers: readonly CruiseLayer[], camera: PerspectiveCamera): void {
