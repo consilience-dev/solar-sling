@@ -193,7 +193,11 @@ export default [
   ...([0.33, 0.8] as const).map((drag) =>
     flight(`mist-${Math.round(100 * drag)}`, {
       ...{ seconds: 3, hands: () => ({ thrust: true }) },
-      leg: { ...misty, gates: misty.gates.slice(3), rocks: [], mist: [{ ...momentum.MIST, drag }] },
+      leg: {
+        ...{ ...misty, gates: misty.gates.slice(3), mist: [{ ...momentum.MIST, drag }] },
+        // The landmark and the giants are some of the rocks.
+        ...{ rocks: [], landmark: undefined, giants: [] },
+      },
     }),
   ),
   flight('mist', { seconds: 2, leg: misty, pilot: momentum.carefulPilot() }),
