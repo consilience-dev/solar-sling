@@ -1,6 +1,7 @@
+import { lighthouseLines } from '@/gen/momentum';
 import { GHOST_COLORS, type GhostShip } from '@/render/momentum/ghosts';
 import { ghosts, momentum } from '@/sim';
-import { chooseCourse, courseOf, isFreeFlight, ringWorth } from './adapter';
+import { chooseCourse, courseOf, isFreeFlight, LIGHTHOUSE, ringWorth } from './adapter';
 import type { Ship } from './commands';
 import { deviceHome, type RunHome, runKey } from './run-home';
 import { applySettings, DEFAULTS } from './tune';
@@ -120,6 +121,24 @@ export function defaultTuning(
   applySettings({ ...DEFAULTS, ship }, tuning);
   return Object.assign(tuning, { gateW: ringWorth(leg) });
 }
+
+/** In a system the ghosts fly the lines that its map has for them, and on a course of rings their own way. */
+function crewFor({ kind }: ghosts.CourseChoice): ghosts.Crew | undefined {
+  if (kind !== LIGHTHOUSE.kind) return undefined;
+  const lines = lighthouseLines();
+  return LINE_CREW.map(({ rung, name }) => ({
+    rung,
+    name,
+    tries: [() => momentum.linePilot(lines[rung])],
+  }));
+}
+/** The Pilot first, because that is the one that is on. */
+const LINE_CREW = [
+  { rung: 'pilot', name: 'Pilot' },
+  { rung: 'cadet', name: 'Cadet' },
+  { rung: 'ace', name: 'Ace' },
+  { rung: 'legend', name: 'Legend' },
+] as const;
 
 /** Ghosts on the page: which there are, which fly, where they are now, and how the player does against them. */
 export class GhostRace {
@@ -369,7 +388,7 @@ export class GhostRace {
     let course = this.courses.get(stamp);
     if (!course) {
       const tuning = defaultTuning(leg, this.model, ship);
-      const maker = new ghosts.GhostMaker(leg, choice, tuning, this.entryW);
+      const maker = new ghosts.GhostMaker(leg, choice, tuning, this.entryW, crewFor(choice));
       course = { leg, ship, maker, best: null, key: '', last: null, pasted: [], chosen: null };
       this.courses.set(stamp, course);
     }
@@ -464,6 +483,7 @@ function inWords(rival: Readonly<Rival>): string {
 
 /** The number that the page has for the course of a run, and its rocks if they are not the usual ones. */
 export function courseName({ course }: Readonly<ghosts.GhostRun>): string {
+  if (course.kind === LIGHTHOUSE.kind) return 'the Lighthouse';
   const options = new Map(course.options);
   const density = Number(options.get('density'));
   const rocks = density === DEFAULTS.rocks ? '' : `, with the rocks slider at ${density}`;

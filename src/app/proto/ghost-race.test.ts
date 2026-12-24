@@ -144,7 +144,7 @@ describe('the ghosts of a course', () => {
     made.start(choice, { leg: buildCourse(choice), tuning: momentum.FLIGHT_TUNING });
     made.work();
     expect(made.rivals()).toEqual([]);
-    expect(made.finish(null)).toEqual({ isBest: false, before: null, lines: [] });
+    expect(made.finish(null)).toEqual({ isBest: false, before: null, lines: [], splits: [] });
   });
 });
 

@@ -21,7 +21,7 @@ const ended = {
   report,
   flight: { entryW: 0, w: 1 },
   rivals: [rival('cadet', 52), rival('pilot', 42, true), rival('ace', 39)],
-  race: { isBest: true, before: { seconds: 44, missed: 0, arrived: true }, lines: [] },
+  race: { isBest: true, before: { seconds: 44, missed: 0, arrived: true }, lines: [], splits: [] },
   splits: [],
   canWatch: () => false,
 };

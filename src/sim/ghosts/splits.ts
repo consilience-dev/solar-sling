@@ -54,6 +54,6 @@ export function splitsOf(run: Readonly<GhostRun>): Split[] {
     if (seconds !== null) splits.push({ name: markName(mark), seconds });
   }
   if (run.events.some(({ name }) => name === 'arrive'))
-    splits.push({ name: 'Gate', seconds: secondsOf(run) });
+    splits.push({ name: 'Through the gate', seconds: secondsOf(run) });
   return splits;
 }

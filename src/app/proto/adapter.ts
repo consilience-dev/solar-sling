@@ -5,6 +5,7 @@ import {
   makeFlankMap,
   makeGlideMap,
   makeLadderMap,
+  makeLighthouse,
   makeRingMap,
   makeRow,
 } from '@/gen/momentum';
@@ -95,6 +96,15 @@ const VERSIONS: Readonly<Record<string, number>> = {
   flank: 1,
   belts: 1,
   rings: 1,
+  lighthouse: makeLighthouse().version,
+};
+
+/** The open system round a white dwarf. It is one fixed place, so it has no seed and no slider changes it. */
+export const LIGHTHOUSE: ghosts.CourseChoice = {
+  kind: 'lighthouse',
+  id: '1',
+  version: VERSIONS.lighthouse!,
+  options: {},
 };
 /** As far as the page's slider goes. A pasted run asking for more rocks could keep the page busy for minutes. */
 const DENSITY = { min: 0.5, max: 2 };
@@ -142,6 +152,7 @@ export function buildCourse({ kind, id, options }: ghosts.CourseChoice): momentu
   if (kind === 'glide') return makeGlideMap({ hasKeel });
   if (kind === 'flank') return makeFlankMap({ hasKeel });
   if (kind === 'belts') return makeCourse(seed, density);
+  if (kind === LIGHTHOUSE.kind) return makeLighthouse();
   if (kind === 'rings') {
     return makeRingMap(seed, { density, isGentle: false, hasKeel, hasHairpin: true });
   }
@@ -155,6 +166,7 @@ export function courseOf({ course }: Readonly<ghosts.GhostRun>): momentum.Flight
   const { density } = options;
   if (!Object.hasOwn(VERSIONS, kind) || VERSIONS[kind] !== version) return null;
   if (!/^[1-9]\d{0,8}$/.test(id)) return null;
+  if (kind === LIGHTHOUSE.kind) return id === LIGHTHOUSE.id ? makeLighthouse() : null;
   if (kind === 'ladder' && id !== '2' && id !== '3') return null;
   // Courses 2 and 3 as they were before they had mist.
   if (kind === 'rings' && (options.isGentle !== false || options.hasHairpin === false)) return null;
