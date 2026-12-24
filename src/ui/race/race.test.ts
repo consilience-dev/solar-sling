@@ -219,6 +219,10 @@ describe('the display of a race', () => {
     expect(mount.querySelector('.race-crossing .pays')).not.toBeNull();
     await update({ crossing: { seconds: 15, rate: 0.5 } });
     expect(mount.querySelector('.race-crossing .costs')).not.toBeNull();
+    await update({ crossing: { seconds: 15, rate: 0.1 } });
+    expect(text('.race-crossing')).toContain('saves 0.1 s');
+    await update({ crossing: { seconds: 15, rate: 0.09 } });
+    expect(text('.race-crossing')).toContain('More light saves nothing now');
     await update({ crossing: { seconds: null, rate: null } });
     expect(text('.race-crossing')).toBe('The gate to the next star is shut');
     await update({ crossing: null });

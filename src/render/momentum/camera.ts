@@ -162,6 +162,7 @@ export class FlightCamera {
   /** The up is the world's, or on its way back from it. */
   private isGrounded = false;
   private view: CameraMode = 'ring';
+  private isCarried = false;
   /** The ship's speed as the picture shows it: slow to follow, so that no push is seen in it. */
   private pace = 0;
   private shake = 0;
@@ -203,6 +204,13 @@ export class FlightCamera {
     this.swing();
   }
 
+  /** The ring camera looks where the ship goes, and not at the target. */
+  set carried(isCarried: boolean) {
+    if (isCarried === this.isCarried) return;
+    this.isCarried = isCarried;
+    if (this.view === 'ring') this.swing();
+  }
+
   /** The target is about to change: turn to it smoothly. */
   swing(to: keyof typeof TUNING.transition = 'camera'): void {
     this.turned = 0;
@@ -211,6 +219,7 @@ export class FlightCamera {
   }
   reset(): void {
     this.started = false;
+    this.isCarried = false;
     this.sinceSwing = Number.POSITIVE_INFINITY;
     this.isGrounded = false;
     this.gravity.reset();
@@ -303,7 +312,7 @@ export class FlightCamera {
     const seconds = onNose ? (isRound ? onSling : follow) : free.seconds;
     toward(course, way, this.started ? approach(1 / seconds, dt) : 1, top);
     goal.copy(course);
-    if (this.view === 'ring') {
+    if (this.view === 'ring' && !this.isCarried) {
       // Close to a ring its middle is no place to look at: the view goes through it, along the course.
       way.copy(target).sub(pose.position);
       const [near, far] = through as [number, number];

@@ -22,6 +22,11 @@ const TUNING = {
   /** Markers stay inside this share of the screen and turn into arrows at its edge. */
   edge: 0.86,
   /**
+   * The panels with the clock and with the speed cover the picture so far from the left edge, and from the top and the
+   * bottom, reference pixels. A mark that would lie under one goes to its border, so much farther out.
+   */
+  plates: { wide: 484, top: 268, bottom: 292, clear: 30 },
+  /**
    * The velocity marker: where the ship is really going. A dot in a ring where its path crosses the plane
    * of the locked ring, an empty ring where it leads if it does not, and an arrow at the edge if that is
    * out of view. Beside it the ship's own speed.
@@ -259,6 +264,19 @@ export function onScreen(
   return out;
 }
 
+/** Moves a mark that would lie under a panel on the left to the nearer open side of it, as one held at the edge. */
+export function slideOffPlate(at: ScreenPoint, aspect: number): ScreenPoint {
+  const { wide, top, bottom, clear } = TUNING.plates;
+  const right = wide + clear - HALF_HEIGHT * aspect;
+  const inner = HALF_HEIGHT - (at.y > 0 ? top : bottom) - clear;
+  const under = Math.abs(at.y) - inner;
+  if (at.x >= right || under <= 0) return at;
+  if (right - at.x < under) at.x = right;
+  else at.y = Math.sign(at.y) * inner;
+  at.held = true;
+  return at;
+}
+
 /** Reference pixels per cu at the distance of a point. */
 function pxPerCu(p: Vector3, camera: PerspectiveCamera): number {
   const depth = Math.max(1, -probe.copy(p).applyMatrix4(camera.matrixWorldInverse).z);
@@ -376,6 +394,10 @@ export function bellyTurn(
   if (Math.abs(roll) > least && across > Math.sin(least)) return { side: Math.sign(roll), turn: 0 };
   return { side: 0, turn: down.dot(nose) > 0 ? 0 : Math.PI };
 }
+
+/** What the last gate is called. The one of a star leads away from it, so it is not called after it. */
+const goalOf = ({ gates, destination }: FlightLeg): string =>
+  gates.some(isLight) ? 'TO THE NEXT STAR' : destination.name.toUpperCase();
 
 export class FlightHud {
   private readonly a = new Vector3();
@@ -547,7 +569,7 @@ export class FlightHud {
     const own = lock === DESTINATION ? GAME_COLORS.anchor : colorOf(ring);
     const color = approach?.tint(own, this.hue) ?? own;
     placeOf(ring, middle, normal);
-    const at = onScreen(middle, camera, TUNING.edge, this.other);
+    const at = slideOffPlate(onScreen(middle, camera, TUNING.edge, this.other), camera.aspect);
     if (at.held) {
       const turn = Math.atan2(-at.x, at.y);
       marks.screenGlyph(Glyph.Arrow, at.x, at.y, edgePx, color, 2.4, 1, 0, turn);
@@ -570,7 +592,7 @@ export class FlightHud {
     if (lock === DESTINATION && leg.destination.name) {
       // Over the number. Below it the ship is in the way, and the name would be pushed aside, onto something else.
       const up = ring.radius + TUNING.marker.name / pxPerCu(middle, camera);
-      this.sign(leg.destination.name.toUpperCase(), SIGN.goal, x, y + up, z);
+      this.sign(goalOf(leg), SIGN.goal, x, y + up, z);
     }
   }
 
@@ -833,7 +855,7 @@ export class FlightHud {
       }
       const crosses = ring !== null && crossing(ring, p, v, seconds, a);
       if (!ring) a.copy(p).addScaledVector(v, seconds);
-      onScreen(a, camera, TUNING.edge, drift);
+      slideOffPlate(onScreen(a, camera, TUNING.edge, drift), camera.aspect);
       if (drift.held) {
         const turn = Math.atan2(-drift.x, drift.y);
         marks.screenGlyph(Glyph.Arrow, drift.x, drift.y, arrowPx, hue, 1.8, 1, 0, turn);
@@ -989,7 +1011,10 @@ export class FlightHud {
     marks.screenGlyph(Glyph.Arc, at.x, y, fuel.px * k, color, gain, shown, left);
     this.dodge(s, pose, at.x, at.y, k);
     if (this.landing) this.land(this.landing, pose, at.x, at.y, k);
-    for (let i = 0; i < maxCharges; i++) {
+    // Where a ship arrives without boosts, empty places for them would promise some.
+    const { tuning } = s as Partial<momentum.Flight>;
+    const places = tuning?.startCharges === 0 && s.boostCharges === 0 ? 0 : maxCharges;
+    for (let i = 0; i < places; i++) {
       const x = at.x + (i - (maxCharges - 1) / 2) * pips.gap * k;
       marks.screenGlyph(Glyph.Circle, x, at.y - pips.drop * k, pips.ringPx, BOOST, 1.2, 0.6);
       if (i < s.boostCharges)

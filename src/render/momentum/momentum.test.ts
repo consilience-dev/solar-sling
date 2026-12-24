@@ -595,6 +595,24 @@ describe('cameras', () => {
     expect(turned(6)).toBeGreaterThan(turned(2.5) + 0.1);
     expect(turned(2.5)).toBeGreaterThan(turned(1) + 0.1);
   });
+
+  it('looks from the ring to where the ship goes while a stream carries it off', () => {
+    const cam = camera();
+    const chase = new FlightCamera(cam);
+    const pose = flying(at(0, 0, -400));
+    // The target is behind the ship, which flies along -z.
+    const star = at(0, 0, 900);
+    const isAhead = () => look(cam).dot(pose.velocity.clone().normalize()) > 0.95;
+    chase.carried = false;
+    run(chase, pose, star, 3);
+    expect(isAhead()).toBe(false);
+    chase.carried = true;
+    run(chase, pose, star, 3);
+    expect(isAhead()).toBe(true);
+    chase.carried = false;
+    run(chase, pose, star, 3);
+    expect(isAhead()).toBe(false);
+  });
 });
 
 describe('markers', () => {
