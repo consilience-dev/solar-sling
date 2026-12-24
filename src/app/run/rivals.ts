@@ -1,7 +1,8 @@
+import { mapOf } from '@/pieces';
 import { crossing, ghosts, momentum, starRun } from '@/sim';
 import type { Racer } from '@/ui/race/crossing';
 import { arrivalOf } from '../crossing/next-star';
-import { buildSystem, lineOf, setDown } from './session';
+import { buildSystem, lineOf, type Rung, setDown } from './session';
 
 const TUNING = {
   step: 1 / 120,
@@ -18,7 +19,10 @@ const TUNING = {
 /** Somebody's flight of a run, as far as it goes. */
 export interface CrewRun {
   name: string;
+  rung: Rung;
   results: starRun.SectionResult[];
+  /** The recorded flight through each system, by its place among the sections. */
+  flights: ReadonlyMap<number, ghosts.GhostRun>;
 }
 
 /**
@@ -28,24 +32,29 @@ export interface CrewRun {
 export function flyCrew(plan: starRun.RunPlan, tuning: momentum.FlightTuning): CrewRun[] {
   return TUNING.crew.flatMap(({ rung, name }) => {
     const results: starRun.SectionResult[] = [];
+    const flights = new Map<number, ghosts.GhostRun>();
     for (const [i, section] of plan.sections.entries()) {
-      const result =
-        section.type === 'system'
-          ? flySystem(section, rung, tuning, results.length > 0 || plan.opening !== undefined)
-          : cross(section, results.at(-1)!.charge, plan.sections[i + 1] ? plan.turnIn : 0);
-      if (!result) return [];
-      results.push(result);
+      if (section.type === 'crossing') {
+        const turn = plan.sections[i + 1] ? plan.turnIn : 0;
+        results.push(cross(section, results.at(-1)!.charge, turn));
+        continue;
+      }
+      const hasCrossed = i > 0 || plan.opening !== undefined;
+      const flown = flySystem(section, { rung, name }, tuning, hasCrossed);
+      if (!flown) return [];
+      results.push(flown.result);
+      flights.set(i, flown.run);
     }
-    return [{ name, results }];
+    return [{ name, rung, results, flights }];
   });
 }
 
 function flySystem(
   section: starRun.SystemSection,
-  rung: (typeof TUNING.crew)[number]['rung'],
+  { rung, name }: Pick<CrewRun, 'rung' | 'name'>,
   tuning: momentum.FlightTuning,
   hasCrossed: boolean,
-): starRun.SectionResult | null {
+): { result: starRun.SectionResult; run: ghosts.GhostRun } | null {
   const line = lineOf(section, rung);
   if (!line) return null;
   const leg = buildSystem(section);
@@ -53,11 +62,18 @@ function flySystem(
   const mark = shell ? crossing.lockedMark(crossing.newApproach(shell)) : undefined;
   const flight = setDown(leg, tuning, mark);
   const pilot = momentum.linePilot(line);
-  while (flight.outcome === null && flight.seconds < TUNING.longest)
-    momentum.stepFlight(flight, ghosts.roundInput(pilot(flight), tuning), TUNING.step);
+  const { map, version } = section;
+  const seed = String(mapOf(map)?.seeds?.[0] ?? 1);
+  const recorder = new ghosts.FlightRecorder(flight, { kind: map, id: seed, version, options: {} });
+  while (flight.outcome === null && flight.seconds < TUNING.longest) {
+    const input = ghosts.roundInput(pilot(flight), tuning);
+    momentum.stepFlight(flight, input, TUNING.step);
+    recorder.step(input);
+  }
   const { outcome, seconds, charge } = flight;
-  if (outcome !== 'arrived') return null;
-  return { type: 'system', seconds, galaxy: { years: 0, seconds }, charge };
+  const run = recorder.finish({ name, rung, when: 0 });
+  if (outcome !== 'arrived' || !run) return null;
+  return { result: { type: 'system', seconds, galaxy: { years: 0, seconds }, charge }, run };
 }
 
 function cross(
@@ -85,7 +101,8 @@ export function racersOf(
     gate: results.slice(0, flown).reduce((sum, { galaxy }) => sum + galaxy.seconds, 0),
     arrival: results.slice(0, flown).reduce((sum, { seconds }) => sum + seconds, 0) + aboard,
   });
-  const other = ({ name, results }: CrewRun) => racer(name, results, results[flown]!.seconds);
+  const other = ({ name, results }: Pick<CrewRun, 'name' | 'results'>) =>
+    racer(name, results, results[flown]!.seconds);
   return [
     { ...racer('You', run.results, run.crossing!.aboard + starRun.turnAhead(run)), isYou: true },
     ...crew.map(other),
