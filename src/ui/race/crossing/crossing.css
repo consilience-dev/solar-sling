@@ -188,6 +188,10 @@
   }
   .crossing-line {
     max-width: 88vw;
-    bottom: calc(var(--edge-y) + 300px);
+    bottom: calc(var(--edge-y) + 240px);
+  }
+  /* Held upright the ship is close above, so the ladder is shorter. */
+  .crossing-ladder {
+    height: 128px;
   }
 }
