@@ -2,6 +2,7 @@ import { type BufferGeometry, type Mesh, type ShaderMaterial, Vector3 } from 'th
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
+import { LightCollector } from './collector';
 import { type Giant, type GiantKind, Giants, giantSkin } from './giants';
 import { MistThreads, mistSeen } from './mist';
 import { DESTINATION, firstRing, isLight, isShut } from './rings';
@@ -45,7 +46,7 @@ describe('the big rocks', () => {
     }
     // In the necks it stands out a little, and the dents go inward.
     expect(most).toBeLessThan(5);
-    expect(least).toBeGreaterThan(-13);
+    expect(least).toBeGreaterThan(kind === 'rubble' ? -26 : -13);
   });
 
   it('has a ring of stones only round the one, and out to where the course keeps free', () => {
@@ -125,6 +126,34 @@ describe('a course with a star to gather light from', () => {
     shutter.settle();
     run(true, 1 / 60);
     expect(shutter.object.visible).toBe(false);
+  });
+});
+
+describe('the light collector', () => {
+  const run = (fans: LightCollector, seconds: number, more = {}, gathers = true) => {
+    const s = { charge: 0.3, light: 0.05, folded: 0, ...more };
+    for (let i = 0; i < Math.round(seconds * 60); i++) fans.update(s, gathers, 1 / 60);
+    return fans.open;
+  };
+
+  it('is only there on a course with light to gather, and until the charge is full', () => {
+    const fans = new LightCollector(ctx);
+    expect(run(fans, 1, {}, false)).toBe(0);
+    expect(fans.object.visible).toBe(false);
+    expect(run(fans, 1)).toBe(1);
+    expect(fans.object.visible).toBe(true);
+    expect(run(fans, 1, { charge: 1, light: 0 })).toBe(0);
+    expect(fans.object.visible).toBe(false);
+  });
+
+  it('draws half in behind a rock, and snaps shut on a hit', () => {
+    const fans = new LightCollector(ctx);
+    run(fans, 1);
+    const waits = run(fans, 1, { light: 0 });
+    expect(waits).toBeGreaterThan(0.2);
+    expect(waits).toBeLessThan(0.8);
+    run(fans, 1);
+    expect(run(fans, 0.15, { folded: 2, light: 0 })).toBe(0);
   });
 });
 

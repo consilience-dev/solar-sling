@@ -30,7 +30,7 @@ const TUNING = {
   /** Balls that touch grow together over this share of the smaller one. The skin stands out by a quarter of it at most. */
   neck: 0.12,
   /** The skin has dents, inward only, this deep as a share of the ball. */
-  dents: 0.055,
+  dents: { long: 0.055, split: 0.055, rubble: 0.12 },
   /** The split glows over this share of the ball round the place where the other half is nearest. */
   heat: 1.15,
   /** Loose stones round a body, in shares of its radius. They are out of every way, and nothing hits them. */
@@ -40,7 +40,7 @@ const TUNING = {
     to: 1.8,
     size: [0.006, 0.05] as const,
     /** Half of how thick the ring is, and how fast it goes round, rad/s. */
-    thick: 0.035,
+    thick: 0.09,
     turns: 0.02,
     /** It leans from level by up to this much, rad. */
     lean: 0.6,
@@ -126,7 +126,10 @@ export function giantSkin(kind: GiantKind, rocks: readonly Ball[]) {
           ) as [number, number, number]),
         );
         n.normalize();
-        p.addScaledVector(n, -dents * ball.radius * lumps(q.copy(p).divideScalar(ball.radius)));
+        p.addScaledVector(
+          n,
+          -dents[kind] * ball.radius * lumps(q.copy(p).divideScalar(ball.radius)),
+        );
         const gap = Math.min(...others.map((o) => p.distanceTo(o.at) - o.radius), Infinity);
         const nearest =
           Math.min(...others.map((o) => ball.at.distanceTo(o.at) - o.radius)) - ball.radius;
@@ -166,7 +169,6 @@ function stones(rng: Rng, radius: number): BufferGeometry {
       p.multiplyScalar(big).add(at);
       position.push(p.x, p.y, p.z);
       normal.push(n.x, n.y, n.z);
-      // As pale as the ground away from the belt.
       body.push(1, 0, GIANT_KINDS.indexOf('rubble'), radius);
     }
   }
@@ -228,8 +230,6 @@ export class Giants {
       ring.rotation.set(rng.range(-lean, lean), 0, rng.range(-lean, lean), 'XZY');
       this.rings.push(ring);
       ring.add(new Mesh(sheet(skin.size), this.sheet));
-      // The belt on the ground lies under the ring.
-      this.object.children.at(-2)!.rotation.copy(ring.rotation);
     }
   }
 
