@@ -98,10 +98,13 @@ export function racersOf(
   before: readonly starRun.SectionResult[] | null,
 ): Racer[] {
   const flown = run.results.length;
+  // Both boards go by the clock that the race goes by, so what lies between them is this crossing alone.
+  const shipTo = (parts: readonly starRun.SectionResult[]) =>
+    parts.reduce((sum, { seconds }) => sum + seconds, 0);
   const racer = (name: string, results: readonly starRun.SectionResult[], aboard: number) => ({
     ...{ name, isYou: false },
-    gate: results.slice(0, flown).reduce((sum, { galaxy }) => sum + galaxy.seconds, 0),
-    arrival: results.slice(0, flown).reduce((sum, { seconds }) => sum + seconds, 0) + aboard,
+    gate: shipTo(results.slice(0, flown)),
+    arrival: shipTo(results.slice(0, flown)) + aboard,
   });
   const other = ({ name, results }: Pick<CrewRun, 'name' | 'results'>) =>
     racer(name, results, results[flown]!.seconds);
