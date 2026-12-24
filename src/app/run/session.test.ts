@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { lighthouseLines } from '@/gen/momentum';
+import { fetchedMap } from '@/pieces';
+import { fetchAllMaps } from '@/pieces/test-kit';
 import { crossing, momentum, starRun } from '@/sim';
 import { buildSystem, FIRST_RUN, RunSession, runLine, runTuning } from './session';
 
@@ -14,7 +15,9 @@ function flyThrough(hands: Hands, frame = FRAME): RunSession {
   }
   return session;
 }
-const pilots = Object.entries(lighthouseLines());
+await fetchAllMaps();
+const lines = fetchedMap('lighthouse')!.lines!();
+const pilots = Object.entries(lines);
 
 describe('the first run, flown by the four pilots of the Lighthouse', () => {
   it.each(pilots)('%s: both clocks agree with the sums', (_, line) => {
@@ -30,7 +33,7 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
   });
 
   it('gives the same result again from the same hands, at another frame rate', () => {
-    const line = lighthouseLines().legend;
+    const line = lines.legend;
     const hands: momentum.FlightInput[] = [];
     const pilot = momentum.linePilot(line);
     const first = flyThrough((s) => {
@@ -45,7 +48,7 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
   });
 
   it('loses no time at the gate', () => {
-    const pilot = momentum.linePilot(lighthouseLines().ace);
+    const pilot = momentum.linePilot(lines.ace);
     const session = new RunSession(FIRST_RUN, runTuning());
     let clock = 0;
     while (session.run.system) {
@@ -57,15 +60,15 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
   });
 
   it('keeps the sky at rest through the whole system', () => {
-    const { flight } = flyThrough(momentum.linePilot(lighthouseLines().cadet));
+    const { flight } = flyThrough(momentum.linePilot(lines.cadet));
     expect(flight.topW).toBe(0);
   });
 
   it('flies the crossing again with the same charge, as practice', () => {
-    const session = flyThrough(momentum.linePilot(lighthouseLines().ace));
+    const session = flyThrough(momentum.linePilot(lines.ace));
     session.restart();
     expect(starRun.shipClock(session.run)).toBe(0);
-    const pilot = momentum.linePilot(lighthouseLines().ace);
+    const pilot = momentum.linePilot(lines.ace);
     while (session.run.system) session.advance(FRAME, pilot);
     session.advance(3, pilot);
     const { charge } = session.run.results[0]!;

@@ -152,3 +152,15 @@ describe('a run', () => {
     expect(() => createRun({ ...FIRST, sections: [] })).toThrow(RangeError);
   });
 });
+
+it('counts what going back has cost, on both clocks and in the result', () => {
+  const run = createRun(FIRST);
+  const flight = { seconds: 10, penalty: 3, charge: 1, outcome: null as string | null };
+  enterSystem(run, flight);
+  expect(shipClock(run)).toBe(13);
+  expect(galaxyClock(run).seconds).toBe(13);
+  flight.outcome = 'arrived';
+  stepRun(run, DT);
+  expect(run.results[0]!.seconds).toBe(13);
+  expect(shipClock(run)).toBe(13);
+});

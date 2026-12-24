@@ -1,12 +1,12 @@
 import { Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { makeLighthouse } from '@/gen/momentum';
+import { fetchMap } from '@/pieces';
 import { createFlightPose, interpolateFlight } from '@/render/momentum/pose';
 import { wayOut } from '@/render/run';
 import { momentum } from '@/sim';
 
-it('gives the gate in the axes in which the flight is drawn', () => {
-  const leg = makeLighthouse();
+it('gives the gate in the axes in which the flight is drawn', async () => {
+  const leg = (await fetchMap('lighthouse')).build(1, {});
   const { x, y, z, normal } = leg.destination;
   const [vx, vy, vz] = normal!;
   const ship = Object.assign(momentum.createFlight(leg, 0), { x, y, z, vx, vy, vz });

@@ -1,24 +1,33 @@
-import { type LighthouseMap, makeLighthouse } from '@/gen/momentum';
+import { fetchedMap, fetchMap, mapOf } from '@/pieces';
 import { ghosts, momentum, starRun } from '@/sim';
 import { copyState } from '../proto/copy';
 
-/** The first run: the Lighthouse, one crossing, and the arrival. */
+const LIGHTHOUSE = mapOf('lighthouse')!;
+
+/** The first run: the Lighthouse, one crossing, and the arrival. Its version goes up with that of its map. */
 export const FIRST_RUN: starRun.RunPlan = {
   id: 'first-run',
   version: 1,
   sections: [
-    { type: 'system', map: 'lighthouse', version: 1 },
+    { type: 'system', map: LIGHTHOUSE.id, version: LIGHTHOUSE.version },
     { type: 'crossing', lightYears: 4.2, to: 'The next star' },
   ],
 };
 
-/** The systems that this page can build, by id. */
-const MAPS: Readonly<Record<string, () => LighthouseMap>> = { lighthouse: makeLighthouse };
+const isSystem = (s: starRun.Section): s is starRun.SystemSection => s.type === 'system';
 
-export function buildSystem({ map, version }: starRun.SystemSection): LighthouseMap {
-  const leg = MAPS[map]?.();
-  if (leg?.version !== version) throw new Error(`No such system: ${map}, version ${version}`);
-  return leg;
+/** Every map that a run flies through has to be here before the run begins, since the next one starts at once. */
+export async function fetchSystems({ sections }: starRun.RunPlan): Promise<void> {
+  await Promise.all(sections.filter(isSystem).map(({ map }) => fetchMap(map)));
+}
+
+/** A run names a map without a seed, so it is flown with the first. */
+export function buildSystem({ map, version }: starRun.SystemSection): momentum.FlightLeg {
+  const file = fetchedMap(map);
+  const piece = mapOf(map);
+  if (!file || piece?.version !== version)
+    throw new Error(`No such system: ${map}, version ${version}`);
+  return file.build(piece.seeds?.[0] ?? 1, {});
 }
 
 const TUNING = {

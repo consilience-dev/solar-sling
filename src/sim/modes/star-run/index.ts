@@ -38,6 +38,8 @@ export interface CrossingSection {
 export interface SystemFlight {
   /** Flown so far. */
   readonly seconds: number;
+  /** What going back has cost on top, where a mode has that. */
+  readonly penalty?: number;
   /** Held now, in units of the gate's mark. */
   readonly charge: number;
   /** Null while flying. */
@@ -142,7 +144,11 @@ export function stepRun(run: StarRun, dt: number): boolean {
   return true;
 }
 
-function leaveSystem(run: StarRun, { seconds, charge }: SystemFlight): true {
+const clockOf = ({ seconds, penalty = 0 }: SystemFlight): number => seconds + penalty;
+
+function leaveSystem(run: StarRun, flight: SystemFlight): true {
+  const { charge } = flight;
+  const seconds = clockOf(flight);
   run.system = null;
   run.results.push({ type: 'system', seconds, galaxy: { years: 0, seconds }, charge });
   const next = sectionOf(run);
@@ -167,12 +173,13 @@ export function restartSection(run: StarRun): void {
 /** The ship's clock now, s. Added up from whole sections, so that no small steps pile up in it. */
 export function shipClock(run: StarRun): number {
   const flown = run.results.reduce((sum, r) => sum + r.seconds, 0);
-  return flown + (run.system?.seconds ?? (isUnderway(run) ? run.crossed : 0));
+  if (run.system) return flown + clockOf(run.system);
+  return flown + (isUnderway(run) ? run.crossed : 0);
 }
 
 /** The galaxy's clock now. In a crossing all of it is in the years, until the arrival splits it. */
 export function galaxyClock(run: StarRun): GalaxyTime {
-  const now = { years: 0, seconds: run.system?.seconds ?? 0 };
+  const now = { years: 0, seconds: run.system ? clockOf(run.system) : 0 };
   for (const { galaxy } of run.results) {
     now.years += galaxy.years;
     now.seconds += galaxy.seconds;

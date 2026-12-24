@@ -1,6 +1,6 @@
 import '@/ui/fonts';
 import '../crossing/crossing.css';
-import { lighthouseLines } from '@/gen/momentum';
+import { fetchedMap } from '@/pieces';
 import { defaultQuality } from '@/render/core/quality';
 import { openRun, wayOut } from '@/render/run';
 import { crossing, momentum, starRun } from '@/sim';
@@ -17,7 +17,7 @@ import { el } from '../proto/dom';
 import { keyboardRows, padRows } from '../proto/hud';
 import { Sound } from '../proto/sound';
 import { applySettings, cameraValues, loadSettings } from '../proto/tune';
-import { FIRST_RUN, RunSession, runLine, runTuning } from './session';
+import { FIRST_RUN, fetchSystems, RunSession, runLine, runTuning } from './session';
 
 /** The first run as one flight: a system, its gate, a crossing and the arrival, with no cut and no loading between. */
 
@@ -49,7 +49,10 @@ const page = document.getElementById('page')!;
 async function start(): Promise<void> {
   const canvas = el('canvas');
   host.append(canvas);
-  const { game, view } = await openRun(canvas, defaultQuality('high'));
+  const [{ game, view }] = await Promise.all([
+    openRun(canvas, defaultQuality('high')),
+    fetchSystems(FIRST_RUN),
+  ]);
   const settings = loadSettings();
   const tuning = runTuning();
   const session = new RunSession(FIRST_RUN, tuning);
@@ -353,8 +356,9 @@ async function start(): Promise<void> {
       frame(dt);
       draws = true;
     },
-    flyAs: (name: keyof ReturnType<typeof lighthouseLines>) => {
-      pilot = momentum.linePilot(lighthouseLines()[name]);
+    flyAs: (name: 'cadet' | 'pilot' | 'ace' | 'legend') => {
+      const system = FIRST_RUN.sections.find((s) => s.type === 'system')!;
+      pilot = momentum.linePilot(fetchedMap(system.map)!.lines!()[name]);
     },
     session,
   });

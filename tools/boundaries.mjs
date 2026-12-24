@@ -25,10 +25,12 @@ const RACE = [
   ...[
     'app/crossing/',
     'app/proto/',
+    'app/run/',
     'gen/momentum/',
     'pieces/',
     'render/crossing/',
     'render/momentum/',
+    'render/run/',
     'ui/race/',
   ],
   ...['render/celestial/', 'sim/bodies/'],
