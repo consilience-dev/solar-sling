@@ -95,6 +95,8 @@ const TUNING = {
   slowest: 60,
   fastest: 600,
   mostCharge: 16,
+  /** What a second too many on the ship's clock counts for in a climb that has a limit there. */
+  outside: 4,
   /** Plans in a job, and how fast a flight of the coarse grid has to be on the straight lines past the star, cu/s. */
   batch: 16,
   coarse: 180,
@@ -271,16 +273,20 @@ function climb(
   within = Number.POSITIVE_INFINITY,
 ): Tried {
   const rng = makeRng(seed);
+  /** Behind `within` every second counts for several, so that a climb may begin out there and comes in. */
+  const cost = (t: Tried): number =>
+    score(clock, t) + TUNING.outside * Math.max(0, score('ship', t) - within);
+  /** A climb on both clocks tries all charges, as one for the ship's clock does. */
+  const kind = within === Number.POSITIVE_INFINITY ? clock : 'ship';
   let best = start;
-  let least = score(clock, start);
+  let least = cost(start);
   const [far, near] = TUNING.stride as [number, number];
   for (let i = 0; i < tries; i++) {
     const f = i / tries;
-    const plan = changed(best.plan, clock, far * (1 - f) + near * f, rng.float);
+    const plan = changed(best.plan, kind, far * (1 - f) + near * f, rng.float);
     // A flight that takes longer than the best so far need not be flown to its end.
     const now = attempt(plan, Math.min(LONGEST, least + 1));
-    const seconds = score(clock, now);
-    if (score('ship', now) > within) continue;
+    const seconds = cost(now);
     if (seconds >= least || (isBound && !isSameRoute(start.shape, now.shape))) continue;
     best = now;
     least = seconds;
@@ -341,7 +347,7 @@ export type Job =
       seed: number;
       who: Who;
       isBound: boolean;
-      /** It may take no longer than this on the ship's clock, s. */
+      /** It should take no longer than this on the ship's clock, s. */
       within?: number;
     };
 

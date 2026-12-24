@@ -3,6 +3,7 @@ import { nameOfSide } from './fly';
 import type { Check, Report, Row } from './report';
 import type { Clock } from './search';
 import type { Place } from './track';
+import { clockChecks } from './two-clocks';
 
 /** A report as text, and its map as a picture. Both come out the same, letter for letter, for the same report. */
 
@@ -330,7 +331,9 @@ ${table(about(['Z4', 'K3']))}
 
 ## 4. Do the two clocks ask for different flights?
 
-${table(about(['C4']))}
+These are judged on every run found, after a hunt for runs that are nearly the best on both clocks.
+
+${table(about(['C4', 'Z13']))}
 
 Each ghost at its best on the ship's clock:
 
@@ -349,19 +352,29 @@ ${report.ghosts.map((g) => `| ${g.name} | ${g.best.toFixed(2)} | ${g.most.toFixe
 /** Whether each check passes in most of several searches of one map, for a page of its own. */
 export function writeRuling(reports: readonly Report[], seeds: readonly number[]): string {
   const [{ place, checks }] = reports as [Report];
-  const rows = checks.map(({ id, asks }) => {
-    const all = reports.map((r) => r.checks.find((c) => c.asks === asks));
-    const passes = all.filter((c) => c?.verdict === 'pass').length;
-    const isMeasured = all.some((c) => c && c.verdict !== 'not measured');
-    const verdict = isMeasured ? (2 * passes > all.length ? 'PASS' : 'FAIL') : 'NOT MEASURED';
-    return `| ${id} | ${verdict} | ${passes} of ${all.length} | ${asks} | ${all.map((c) => c?.says ?? 'no answer').join(' // ')} |`;
+  const row = (c: Check, passes: string): string =>
+    `| ${c.id} | ${c.verdict.toUpperCase()} | ${passes} | ${c.asks} | ${c.says} |`;
+  // One run that is good on both clocks undoes the choice, whichever search found it.
+  const together = clockChecks({
+    perfect: reports.flatMap((r) => r.runs.perfect),
+    steady: reports.flatMap((r) => r.runs.steady),
   });
+  const rows = checks
+    .filter(({ id }) => together.every((c) => c.id !== id))
+    .map(({ id, asks }) => {
+      const all = reports.map((r) => r.checks.find((c) => c.asks === asks));
+      const passes = all.filter((c) => c?.verdict === 'pass').length;
+      const isMeasured = all.some((c) => c && c.verdict !== 'not measured');
+      const verdict = isMeasured ? (2 * passes > all.length ? 'pass' : 'fail') : 'not measured';
+      const says = all.map((c) => c?.says ?? 'no answer').join(' // ');
+      return row({ id, asks, verdict, says }, `${passes} of ${all.length}`);
+    });
   return `# Ruling on ${place.track.id}, version ${place.track.version}
 
-${reports.length} searches with other dice (seeds ${seeds.join(', ')}). A check passes when it passes in more than half of them.
+${reports.length} searches with other dice (seeds ${seeds.join(', ')}). A check passes when it passes in more than half of them. ${together.map((c) => c.id).join(', ')} are judged once, on the runs of all searches together.
 
 | | | Passes | Question | Measured, one search after the other |
 |---|---|---|---|---|
-${rows.join('\n')}
+${[...rows, ...together.map((c) => row(c, 'all runs'))].join('\n')}
 `;
 }

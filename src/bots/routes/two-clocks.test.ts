@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { crossingSeconds } from './clocks';
+import { clockChecks, type Run } from './two-clocks';
+
+const run = (finish: number, charge: number): Run => ({
+  name: 'over the star',
+  charge,
+  finish,
+  ship: finish + crossingSeconds(charge, 4),
+});
+const verdicts = (...steady: Run[]): Record<string, string> =>
+  Object.fromEntries(
+    clockChecks({ steady, perfect: steady }).map((c) => [c.id, c.verdict] as const),
+  );
+
+/** What two searches of the Lighthouse's first version found for the steady pilot. */
+const quick = run(13.26, 1.1);
+const young = run(15.39, 2.28);
+/** And the run that they had missed. */
+const missed = run(13.2, 1.47);
+
+describe('the choice between the clocks', () => {
+  it('is there when the quickest run is far behind on the ship clock', () => {
+    expect(verdicts(quick, young)).toEqual({ C4a: 'pass', C4b: 'pass', Z13: 'pass' });
+  });
+
+  it('is undone by one run that is good on both', () => {
+    expect(verdicts(quick, young, missed)).toEqual({ C4a: 'fail', C4b: 'fail', Z13: 'fail' });
+  });
+
+  it('is undone by a nearly best run that costs next to nothing, however far behind the quickest is', () => {
+    expect(verdicts(quick, young, run(13.4, 1.5)).C4b).toBe('fail');
+  });
+
+  it('is not there without a run', () => {
+    expect(verdicts()).toEqual({ C4a: 'fail', C4b: 'fail', Z13: 'fail' });
+  });
+});

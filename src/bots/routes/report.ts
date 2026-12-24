@@ -19,24 +19,17 @@ import {
   routesOf,
   score,
   searchRoutes,
-  secondsOn,
   type Tried,
 } from './search';
 import type { Place } from './track';
+import { clockChecks, FLAT, type Run, type Runs } from './two-clocks';
 
 const TUNING = {
-  /** The bars of FB4: N2, Z4, K3 and C4. */
+  /** The bars of FB4: N2, Z4 and K3. Those of C4 are in `two-clocks.ts`. */
   beatsObvious: 0.08,
   close: 0.03,
   closeRoutes: 3,
   slowing: 0.2,
-  otherClock: 0.03,
-  /** Staying to charge wins so many seconds on the ship's clock, and costs this share of the time on the other. */
-  leaveSeconds: 2,
-  leaveShare: 0.05,
-  /** So little behind the best on the ship's clock is nearly the best, s, and so many climbs look for a quicker one. */
-  flat: 0.3,
-  flatClimbs: 4,
   quiet: 4,
   arrivals: 0.9,
   /** Less of the time than this is a hand that holds its speed, and no braking. */
@@ -44,8 +37,6 @@ const TUNING = {
   /** Routes in a table, and how many of them are flown a little late and a little wide. */
   rows: 6,
   looseRoutes: 6,
-  /** A pilot who leaves with less than this left as soon as the gate would open. */
-  justOpen: 1.25,
   /** How the pilot on the computer's line flies: cu/s, s, cu. */
   line: { speed: 200, delay: 0.25, room: 150 },
   /** Charges that each ghost tries to leave with. 0 is as the plan has it. */
@@ -91,6 +82,8 @@ export interface Report {
   place: Place;
   boosts: number;
   obvious: { perfect: Row; steady: Row };
+  /** All that was found, for the checks of the two clocks. */
+  runs: Runs;
   perfect: Row[];
   steady: Row[];
   /** The computer's line, when the map has one: a flight along it for the picture. */
@@ -174,8 +167,10 @@ export async function makeReport(
   const steady = table(found.steady, 'S');
   const line = lineFlights(place);
   const ghosts = await flyGhosts(crew, found, effort);
+  const runs = await gather(found, crew, effort);
   return {
     place,
+    runs,
     boosts: place.ship.startCharges,
     obvious: { perfect: rowOf('O', best.finish), steady: rowOf('O', steadyObvious!) },
     perfect,
@@ -186,7 +181,8 @@ export async function makeReport(
       ...(await notObvious(found, best, crew, effort)),
       neverQuiet(place, found),
       ...keepsSpeed(found, line),
-      ...(await twoClocks(found, ghosts, crew, effort)),
+      ...clockChecks(runs),
+      ghostsCharge(ghosts),
     ],
   };
 }
@@ -386,91 +382,52 @@ async function flyGhosts(
   });
 }
 
-/** The steady pilot's best plan for the ship's clock, made quicker as long as it stays nearly the best there. */
-async function nearlyBest(best: Tried, crew: Crew, effort: Effort): Promise<Row[]> {
-  const { flat, flatClimbs } = TUNING;
-  const climbs = Array.from(
-    { length: flatClimbs },
-    (_, i): Job => ({
-      kind: 'climb',
-      plan: best.plan,
-      clock: 'finish',
-      tries: effort.steadyTries,
-      seed: effort.seed + i,
-      who: 'steady',
-      isBound: false,
-      within: score('ship', best) + flat,
-    }),
-  );
-  const plans = (await crew(climbs)).flat().map((t) => t.plan);
-  const flown = await crew(
+/** Every run that was found, and those of a hunt for runs that are nearly the best on both clocks. */
+async function gather(found: Found, crew: Crew, effort: Effort): Promise<Runs> {
+  const jobs = (who: 'perfect' | 'steady'): Job[] => {
+    const [best] = found[who].ship;
+    if (!best) return [];
+    return both(found[who]).map(
+      ({ plan }, i): Job => ({
+        kind: 'climb',
+        plan,
+        clock: 'finish',
+        tries: who === 'steady' ? effort.steadyTries : effort.finalTries,
+        seed: effort.seed + i,
+        who,
+        isBound: false,
+        within: score('ship', best) + FLAT,
+      }),
+    );
+  };
+  const [sharp, calm] = [jobs('perfect'), jobs('steady')];
+  const hunted = (await crew([...sharp, ...calm])).flat();
+  const plans = hunted.slice(sharp.length).map((t) => t.plan);
+  const firm = await crew(
     inBatches(plans, (some) => ({ kind: 'steady', plans: some, starts: 'all' })),
   );
-  return flown
-    .flat()
-    .map((t) => rowOf('', t))
-    .filter((r) => r.arrived === 1);
+  return {
+    perfect: runsOf([...both(found.perfect), ...hunted.slice(0, sharp.length)]),
+    steady: runsOf([...both(found.steady), ...firm.flat()]),
+  };
 }
 
-/** C4: the two clocks ask for different flights. */
-export async function twoClocks(
-  found: Found,
-  ghosts: Report['ghosts'],
-  crew: Crew,
-  effort: Effort,
-): Promise<Check[]> {
-  const T = TUNING;
-  const checks: Check[] = [];
-  const [quick] = found.perfect.finish;
-  const [young] = found.perfect.ship;
-  if (quick && young) {
-    const [a, b] = [quick.flights[0]!, young.flights[0]!];
-    const slower = b.seconds / a.seconds - 1;
-    const older = CROSSINGS.map((ly) => secondsOn('ship', a, ly) / secondsOn('ship', b, ly) - 1);
-    const isOther = !isSameRoute(quick.shape, young.shape);
-    const isApart = Math.min(slower, ...older) >= T.otherClock;
-    checks.push(
-      check(
-        'C4a',
-        `Do the two clocks have different best routes, each ${bar(T.otherClock)} worse on the other clock?`,
-        isOther && isApart,
-        `finish: ${describe(quick)}. Ship: ${describe(young)}${isOther ? '' : ', which is the same route'}. The ship's best is ${percent(slower)} slower on the finish clock. The finish clock's best is ${older.map((o, i) => `${percent(o)} (${CROSSINGS[i]} light-years)`).join(', ')} slower on the ship's`,
-      ),
-    );
-  }
-  const steady = found.steady.finish.concat(found.steady.ship);
-  const rows = steady.map((t) => rowOf('', t)).filter((r) => r.arrived === 1);
-  const soon = rows
-    .filter((r) => r.charge < T.justOpen)
-    .sort((x, y) => x.both.finish - y.both.finish)[0];
-  const long = rows.sort((x, y) => x.both.ship - y.both.ship)[0];
-  const asks = `Does staying to charge win the steady pilot ${T.leaveSeconds} s on the ship's clock, and cost ${bar(T.leaveShare)} on the finish clock, against leaving as the gate opens?`;
-  if (soon && long) {
-    const costs = long.both.finish - soon.both.finish;
-    const wins = soon.both.ship - long.both.ship;
-    const share = costs / soon.both.finish;
-    const rate =
-      costs > 0 ? `, or ${((long.charge - soon.charge) / costs).toFixed(2)} a second` : '';
-    const flat = [...rows, ...(await nearlyBest(long.tried, crew, effort))]
-      .filter((r) => r.both.ship <= long.both.ship + T.flat)
-      .reduce((x, y) => (y.both.finish < x.both.finish ? y : x));
-    checks.push(
-      check(
-        'C4b',
-        asks,
-        wins >= T.leaveSeconds && share >= T.leaveShare,
-        `leaving with ${long.charge.toFixed(2)} (${long.name}) instead of ${soon.charge.toFixed(2)} (${soon.name}) wins ${secs(wins)} on the ship's clock, ${percent(wins / long.both.ship)}, and costs ${secs(costs)} on the finish clock, ${percent(share)}. The charge gained between the two is ${(long.charge - soon.charge).toFixed(2)}${rate}. The quickest run within ${T.flat} s of the best on the ship's clock leaves with ${flat.charge.toFixed(2)} (${flat.name}): ${secs(flat.both.finish)} and ${secs(flat.both.ship)}, against ${secs(long.both.finish)} and ${secs(long.both.ship)}`,
-      ),
-    );
-  } else checks.push(check('C4b', asks, false, 'no steady route leaves as soon as the gate opens'));
-  const isBetween = ghosts.map((g) => g.best > T.aboveMark && g.best < g.most);
-  checks.push(
-    check(
-      'C4c',
-      "For each of the four ghosts, is the best charge on the ship's clock above 1 and below the most it can gather?",
-      ghosts.length === Object.keys(GHOSTS).length && isBetween.every(Boolean),
-      ghosts.map((g) => `${g.name} ${g.best.toFixed(1)} of ${g.most.toFixed(1)}`).join(', '),
-    ),
+const both = ({ finish, ship }: Record<Clock, Tried[]>): Tried[] => [
+  ...new Set([...finish, ...ship]),
+];
+
+const runsOf = (all: Tried[]): Run[] =>
+  all
+    .map((t) => rowOf('', t))
+    .filter((r) => r.arrived === 1)
+    .map(({ name, charge, both: { finish, ship } }) => ({ name, charge, finish, ship }));
+
+function ghostsCharge(ghosts: Report['ghosts']): Check {
+  const isBetween = ghosts.map((g) => g.best > TUNING.aboveMark && g.best < g.most);
+  return check(
+    'C4c',
+    "For each of the four ghosts, is the best charge on the ship's clock above 1 and below the most it can gather?",
+    ghosts.length === Object.keys(GHOSTS).length && isBetween.every(Boolean),
+    ghosts.map((g) => `${g.name} ${g.best.toFixed(1)} of ${g.most.toFixed(1)}`).join(', '),
   );
-  return checks;
 }
