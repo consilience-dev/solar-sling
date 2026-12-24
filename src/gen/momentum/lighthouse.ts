@@ -156,17 +156,23 @@ const TUNING = {
    * for people to find.
    */
   lines: {
+    // The legend's is a line of keys that a hand can press, to within 40 cu: the best that anybody has found that way.
     legend: {
       by: [
-        { to: [-322, -101, -384] as Vec, speed: 519, sling: false },
-        { to: [-35, 21, 105] as Vec, speed: 505, sling: true },
+        { to: [-358, -134, -845] as Vec, speed: 510, sling: false },
+        { to: [-305, -82, -114] as Vec, speed: 410, sling: false },
+        { to: [-158, -30, 176] as Vec, speed: 540, sling: true },
       ],
-      out: 579,
+      out: 640,
       delay: 0,
     },
+    // The same turn, farther out.
     ace: {
-      by: [{ to: [-400, 65, -329] as Vec, speed: 348, sling: false }],
-      out: 360,
+      by: [
+        { to: [-413, -107, -298] as Vec, speed: 390, sling: false },
+        { to: [-234, -18, 371] as Vec, speed: 435, sling: true },
+      ],
+      out: 504,
       delay: 0.1,
     },
     pilot: {

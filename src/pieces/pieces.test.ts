@@ -46,11 +46,12 @@ function bodiesOf(leg: momentum.FlightLeg): string[] {
 describe('the list of maps', () => {
   it('gives every map an id of its own, a name and a line', () => {
     expect(new Set(MAPS.map(({ id }) => id)).size).toBe(MAPS.length);
-    for (const { id, name, line, version } of MAPS) {
+    for (const { id, name, line, tip, version } of MAPS) {
       // As in the run codes, which take no hyphen.
       expect(id).toMatch(/^[a-z][A-Za-z]{0,31}$/);
       expect(name.length).toBeGreaterThan(2);
       expect(line).toMatch(/^[A-Z].{10,80}\.$/);
+      if (tip !== undefined) expect(tip).toMatch(/^[A-Z].{10,120}\.$/);
       expect(Number.isInteger(version) && version > 0).toBe(true);
     }
   });
