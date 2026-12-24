@@ -18,14 +18,18 @@ export const PIECES = {
   fresh: 0.6,
   /** The finest steps, m. */
   finest: 0.55,
-  /** So many pieces stay on the graphics card. */
-  keep: 640,
+  /** So many pieces stay on the graphics card: what a low flight needs, or `few` on a card that takes no buffer so big. */
+  keep: 960,
+  few: 640,
   /** Pieces of these levels stay for good. */
   always: 1,
   /** Ground out of sight waits this much longer than ground in sight, and ground for later this much. */
   behind: 6,
   later: 2.5,
   margin: 0.08,
+  /** Ground farther past the picture's edge than this share of its distance is not cut finer. Or it would fill all
+   * places, and the ground before the eye would never be whole. */
+  beside: 0.35,
   /** The pattern of the ground repeats after so many m. */
   period: 16_384,
   /** So many pieces go to the graphics card in one frame. */
@@ -69,13 +73,13 @@ const FRAME = [EAST, UP, SOUTH];
 export class Pieces {
   readonly all = new Map<string, Piece>();
   readonly show: Piece[] = [];
-  readonly points = new Uint32Array(PIECES.keep * POINTS * PIECES.stride);
+  readonly points: Uint32Array;
   /** What the shader has to know of each piece that is drawn. */
-  readonly owns = new Float32Array(PIECES.keep * PIECES.own);
-  readonly ownSlots = new Uint32Array(this.owns.buffer);
+  readonly owns: Float32Array;
+  readonly ownSlots: Uint32Array;
   readonly finest = Math.max(0, Math.ceil(Math.log2(tileCell(radius, 0) / PIECES.finest)));
   missing = 0;
-  private readonly free = Array.from({ length: PIECES.keep }, (_, i) => PIECES.keep - 1 - i);
+  private readonly free: number[];
   private readonly wishes = new Map<string, Wish>();
   private readonly eye: Vec = [0, 0, 0];
   private readonly sides: Vec[] = [
@@ -90,6 +94,13 @@ export class Pieces {
   private split = PIECES.split;
   private frame = 0;
   private time = 0;
+
+  constructor(keep: number) {
+    this.points = new Uint32Array(keep * POINTS * PIECES.stride);
+    this.owns = new Float32Array(keep * PIECES.own);
+    this.ownSlots = new Uint32Array(this.owns.buffer);
+    this.free = Array.from({ length: keep }, (_, i) => keep - 1 - i);
+  }
 
   /** Takes a piece that was built and says where it lies in the buffer, or -1 if there is no room. */
   add(key: string, tile: TileData): number {
@@ -246,6 +257,11 @@ export class Pieces {
     return this.sides.every((s) => s[0] * x + s[1] * y + s[2] * z > -reach);
   }
 
+  /** In sight or not far beside it. */
+  private isBeside(reach: number): boolean {
+    return this.isInSight(reach + PIECES.beside * this.fromEye());
+  }
+
   /** Whether a ball at a place, seen from the eye and in the axes of the place, is in the picture. */
   sees(at: Readonly<Vec>, reach: number): boolean {
     return this.sides.every((s) => {
@@ -277,7 +293,7 @@ export class Pieces {
       return;
     }
     piece.wanted = this.frame;
-    if (l >= this.finest || near > wide * this.split) return;
+    if (l >= this.finest || near > wide * this.split || !this.isBeside(reach)) return;
     for (let c = 0; c < 4; c++) this.lookFor(f, l + 1, 2 * x + (c & 1), 2 * y + (c >> 1));
   }
 
@@ -299,11 +315,13 @@ export class Pieces {
       }
       return;
     }
-    if (l < this.finest && near < wide * this.split) {
+    if (l < this.finest && near < wide * this.split && this.isBeside(reach)) {
       let isWhole = true;
       for (let c = 0; c < 4; c++) {
         const [cx, cy] = [2 * x + (c & 1), 2 * y + (c >> 1)];
         const child = this.all.get(keyOf(f, l + 1, cx, cy));
+        const isNear = this.isBeside(this.boundsOf(f, l + 1, cx, cy));
+        if (!isNear && l >= PIECES.always) continue;
         if (child) {
           child.wanted = this.frame;
           if (sees && this.isInSight(this.boundsOf(f, l + 1, cx, cy))) child.needed = this.frame;
@@ -319,7 +337,11 @@ export class Pieces {
         this.missing++;
       }
       if (isWhole) {
-        for (let c = 0; c < 4; c++) this.visit(f, l + 1, 2 * x + (c & 1), 2 * y + (c >> 1));
+        for (let c = 0; c < 4; c++) {
+          const [cx, cy] = [2 * x + (c & 1), 2 * y + (c >> 1)];
+          if (l < PIECES.always || this.isBeside(this.boundsOf(f, l + 1, cx, cy)))
+            this.visit(f, l + 1, cx, cy);
+        }
         return;
       }
     }

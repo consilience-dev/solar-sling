@@ -16,7 +16,7 @@ import { Flight, type Hand, upAt } from './flight';
 import { GroundDraw, stuffTexture } from './ground';
 import type { Helpers } from './helpers';
 import { Herd, patchTexture } from './herd';
-import { PIECES, Pieces } from './pieces';
+import { PIECES, Pieces, POINTS } from './pieces';
 import { groundAt, PLACE, SUN, toPlanet, type Vec } from './place';
 import { Rocks } from './rocks';
 import { Ship } from './ship';
@@ -33,7 +33,12 @@ const TUNING = {
   air: { high: 11.1, take: [0.00886, 0.00914, 0.0095], sky: [0.052, 0.043, 0.03] },
   /** Seconds ahead for which ground is asked for. */
   ahead: 2.5,
+  /** The sharpness that the ground's detail is chosen for. */
+  steady: 0.7,
 };
+
+/** Bytes of all places for ground. More than a graphics card has to take without being asked. */
+const ROOM = PIECES.keep * POINTS * PIECES.stride * 4;
 
 /** The parts whose cost can be told by leaving them out. */
 export const PARTS = ['ground', 'dust', 'animals', 'stones', 'shadows'] as const;
@@ -44,7 +49,7 @@ export class World {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(TUNING.fov, 1, TUNING.near, TUNING.far);
   readonly sun = new DirectionalLight('#ffffff', 1);
-  readonly pieces = new Pieces();
+  readonly pieces: Pieces;
   readonly ground: Ground;
   readonly flight: Flight;
   readonly final: Final;
@@ -68,6 +73,9 @@ export class World {
     colors: Texture,
     private readonly helpers: Helpers,
   ) {
+    const { device } = renderer.backend as unknown as { device: GPUDevice };
+    const isRoomy = device.limits.maxStorageBufferBindingSize >= ROOM;
+    this.pieces = new Pieces(isRoomy ? PIECES.keep : PIECES.few);
     this.ground = new Ground(spec);
     this.flight = new Flight(this.ground);
     const { half, size, far, bias } = TUNING.shadow;
@@ -123,7 +131,9 @@ export class World {
     this.dust.resize(w, h);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    shared.pixel.value = (2 * Math.tan((TUNING.fov * Math.PI) / 360)) / h;
+    // Counted at a fixed share of the full height, or the ground's detail would come and go with the sharpness.
+    shared.pixel.value =
+      (2 * Math.tan((TUNING.fov * Math.PI) / 360)) / Math.max(1, height * TUNING.steady);
   }
 
   /** Moves everything on by `dt` seconds. */
@@ -225,7 +235,14 @@ export class World {
 }
 
 export async function makeRenderer(canvas: HTMLCanvasElement): Promise<WebGPURenderer> {
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  const most = adapter?.limits;
+  const isRoomy = most && Math.min(most.maxStorageBufferBindingSize, most.maxBufferSize) >= ROOM;
+  const requiredLimits: Record<string, number> = isRoomy
+    ? { maxStorageBufferBindingSize: ROOM, maxBufferSize: Math.max(ROOM, 2 ** 28) }
+    : {};
   const renderer = new WebGPURenderer({
+    requiredLimits,
     ...{ canvas, antialias: false, reversedDepthBuffer: true },
     ...{ powerPreference: 'high-performance', outputBufferType: HalfFloatType },
   });

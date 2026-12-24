@@ -14,6 +14,8 @@ export const COSTS = {
   /** Frames between two waits for the graphics card. */
   batch: 4,
   sharp: 0.5,
+  /** ms that a frame may take, with some to spare to the 16.7 of a screen. */
+  room: 14.5,
 };
 
 export interface Cost {
@@ -43,6 +45,16 @@ export function told(early: readonly Spot[], late: readonly Spot[]): string[] {
       `Same after the flight: ${late.map((s) => `${s.name} ${ms(s.half.frame)} and ${ms(s.full.frame)} ms`).join(', ')}`,
     );
   return lines;
+}
+
+/** The sharpness at which the dearest place just fits into a frame, or `least`. Its cost goes with the number of dots. */
+export function steady(list: readonly Spot[], least: number): number {
+  const all = list.map(({ half, full }) => {
+    const perAll = Math.max(0.01, (full.frame - half.frame) / (1 - COSTS.sharp ** 2));
+    const rest = full.frame - perAll;
+    return Math.sqrt(Math.max(0, (COSTS.room - rest) / perAll));
+  });
+  return Math.max(least, Math.min(1, ...all));
 }
 
 const later = (wait: number) => new Promise((done) => setTimeout(done, wait));

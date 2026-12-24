@@ -24,7 +24,15 @@ ground, degrees round, degrees up). Speed cannot be measured here: the stand-in 
 - **Stones** (`rocks.ts`): each finds its place in the shader, on a triangle of the ground's buffer.
 - **Animals** (`herd.ts`): the graphics card moves them, sorts out who is seen, and fills in its own draw counts.
 - **Dust** (`dust.ts`): the air round the ship is worked out in 311,040 cells, so dust flows round the hull.
-- **Sharpness** (`meter.ts`): on "auto" the picture gives up dots until 60 frames a second hold.
+- **No repeats** (`groundTile` in `wgsl/ground.wgsl`): a material's square is cut into triangles, and every corner shows
+  another piece of it.
+- **Shadows** (`world.ts`): one `shadow()` node for all materials. Each node of its own draws the whole picture again.
+- **Sharpness** (`costs.ts`, `meter.ts`): the first half minute times each part, and from that comes one sharpness that
+  the dearest place can hold. "Auto" changes it only when frames stay late.
+- **What holds it back** (`limits.ts`): late frames are counted as the processor's, the graphics card's, or neither. A page
+  cannot see what other programs do, nor how much memory they hold.
+
+`?quick` times one frame of each part and ends the flight after some seconds. `live.mjs` uses it.
 
 Heights: NASA MOLA and USGS models from NASA's Context Camera, the files of the flight page. No other pictures of the
 planet are used, except its colours at 5 km to the dot, which the flight page has too.

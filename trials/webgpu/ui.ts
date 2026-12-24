@@ -1,3 +1,4 @@
+import type { Limit } from './limits';
 import { METER, type Meter } from './meter';
 
 const make = <K extends keyof HTMLElementTagNameMap>(
@@ -23,6 +24,7 @@ export class Ui {
   private readonly rate: HTMLElement;
   private readonly slow: HTMLElement;
   private readonly size: HTMLElement;
+  private readonly why: HTMLElement;
   private readonly clock: HTMLElement;
   private readonly bar: HTMLElement;
   private readonly panel: HTMLElement;
@@ -36,6 +38,7 @@ export class Ui {
     this.rate = make('b', this.panel);
     this.slow = make('p', this.panel);
     this.size = make('p', this.panel);
+    this.why = make('p', this.panel);
     this.clock = make('p', this.panel);
     this.bar = make('i', make('div', this.panel, 'bar'));
     this.keys = make('div', root, 'keys');
@@ -107,12 +110,16 @@ export class Ui {
     this.keys.hidden = this.panel.hidden;
   }
 
-  show(meter: Meter, dots: string): void {
+  show(meter: Meter, dots: string, why: Limit | null): void {
     const { mean, slow } = meter.now();
     this.rate.textContent = `${Math.round(mean)} fps`;
     this.rate.style.color = mean >= METER.rate * 0.96 ? 'var(--good)' : 'var(--bad)';
     this.slow.textContent = `slowest moments ${Math.round(slow)} fps`;
     this.size.textContent = `${dots}, ${Math.round(meter.sharp * 100)}% sharp`;
+    this.why.textContent =
+      why === null
+        ? 'nothing holds it back'
+        : `held back by ${why === 'outside' ? 'other programs' : `the ${why}`}`;
     const left = METER.minutes * 60 - meter.seconds;
     this.clock.textContent =
       left > 0

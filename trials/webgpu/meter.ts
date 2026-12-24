@@ -9,11 +9,13 @@ export const METER = {
   dots: 2.6e6,
   /** Seconds between two looks at the sharpness, and the wait before it tries for more: at first, and at most. */
   look: 1.5,
-  wait: 3,
-  longest: 24,
+  wait: 20,
+  longest: 80,
   /** One try for more. If it turns slow within so many seconds, the try was at fault, and later than that the place was. */
-  more: 1.1,
+  more: 1.15,
   blame: 5,
+  /** So many slow looks in a row before it gives up sharpness. One stumble is not worth a change that is seen. */
+  slow: 2,
   /** A frame longer than this, ms, was a pause and not a slow frame. */
   pause: 1000,
 };
@@ -47,6 +49,7 @@ export class Meter {
   private spent = 0;
   private looked = 0;
   private calm = 0;
+  private bad = 0;
   /** After a try for more that failed it waits longer, until the picture turns slow for another reason. */
   private patience = METER.wait;
   private tried: { at: number; from: number } | null = null;
@@ -97,6 +100,9 @@ export class Meter {
     const { mean } = this.now();
     const before = this.sharp;
     if (mean < METER.rate * 0.96) {
+      this.calm = 0;
+      if (++this.bad < METER.slow) return false;
+      this.bad = 0;
       const isOurs = this.tried !== null && this.seconds - this.tried.at <= METER.blame;
       if (isOurs) {
         this.sharp = this.tried!.from;
@@ -108,8 +114,8 @@ export class Meter {
         this.patience = METER.wait;
       }
       this.tried = null;
-      this.calm = 0;
     } else {
+      this.bad = 0;
       this.calm += METER.look;
       if (this.calm >= this.patience && this.sharp < 1) {
         this.tried = { at: this.seconds, from: this.sharp };

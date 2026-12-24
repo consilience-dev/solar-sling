@@ -1,9 +1,10 @@
 import { ShadowNode } from 'three/webgpu';
-import { costs, told } from './costs';
+import { costs, steady, told } from './costs';
 import { loadMars } from './fetching';
 import type { Hand } from './flight';
 import { Helpers } from './helpers';
-import { Meter } from './meter';
+import { Limits } from './limits';
+import { METER, Meter } from './meter';
 import { Ui } from './ui';
 import { makeRenderer, World } from './world';
 
@@ -116,12 +117,15 @@ async function fly(world: World, ui: Ui): Promise<void> {
   const isQuick = query.has('quick');
   const scale = isQuick ? 0.01 : 1;
   const early = await costs(world, fit, false, scale);
+  // One sharpness for the whole flight, if it can be: a picture that turns soft and sharp again looks worse than either.
+  const first = steady(early, METER.least);
+  meter.sharp = first;
   fit();
   world.flight.setRound(0);
   ui.begin({
     sharp: (share) => {
       meter.isAuto = share === null;
-      meter.sharp = share ?? Meter.first(width(), height());
+      meter.sharp = share ?? first;
       fit();
     },
     herd: (count) => {
@@ -132,32 +136,51 @@ async function fly(world: World, ui: Ui): Promise<void> {
     tour: () => world.flight.setRound(world.flight.time),
     hide: () => ui.toggle(),
   });
-  const card = (world.renderer.backend as unknown as { device: GPUDevice }).device.adapterInfo;
+  const info = (world.renderer.backend as unknown as { device: GPUDevice }).device.adapterInfo;
   const about = () =>
-    `${[card?.vendor, card?.architecture, card?.description].filter(Boolean).join(' ') || 'unknown card'}, screen ${Math.round(width())} x ${Math.round(height())}, ${world.herd.size} animals`;
+    `${[info?.vendor, info?.architecture, info?.description].filter(Boolean).join(' ') || 'unknown card'}, screen ${Math.round(width())} x ${Math.round(height())}, ${world.herd.size} animals`;
   let before = performance.now();
   let shown = 0;
   let isTold = false;
   let isTiming = false;
+  // The graphics card's part: from when a frame was handed over, or the one before it was done, until it is done.
+  const limits = new Limits();
+  let isBusy = false;
+  let own = 0;
+  let card = 0;
+  let lastDone = 0;
+  const watch = async () => {
+    const from = performance.now();
+    isBusy = true;
+    await world.done();
+    const now = performance.now();
+    card = now - Math.max(from, lastDone);
+    lastDone = now;
+    isBusy = false;
+  };
   let wasByHand = false;
   const frame = (now: number) => {
     requestAnimationFrame(frame);
-    if (isTiming) return;
+    if (isTiming || (isQuick && isBusy)) return;
     const ms = now - before;
     before = now;
+    if (ms < METER.pause) limits.add(ms, own, card);
     if (meter.frame(ms)) fit();
     const dt = Math.min(0.1, ms / 1000);
+    const from = performance.now();
     world.step(dt, hand());
     world.feed();
     world.compute();
     world.render();
+    own = performance.now() - from;
+    void watch();
     if (world.flight.isByHand !== wasByHand) {
       wasByHand = world.flight.isByHand;
       ui.hand(wasByHand);
     }
     if (now - shown > 250) {
       shown = now;
-      ui.show(meter, `${canvas.width} x ${canvas.height}`);
+      ui.show(meter, `${canvas.width} x ${canvas.height}`, limits.worst);
     }
     if ((meter.isDone || (isQuick && now - start > 20_000)) && !isTold) {
       isTold = true;
@@ -167,7 +190,8 @@ async function fly(world: World, ui: Ui): Promise<void> {
       void costs(world, fit, true, scale).then((late) => {
         world.flight.setRound(time);
         fit();
-        ui.result(meter, [about(), ...told(early, late)]);
+        const { total } = world.renderer.info.memory;
+        ui.result(meter, [about(), ...limits.lines(total / 2 ** 20), ...told(early, late)]);
         before = performance.now();
         isTiming = false;
       });
