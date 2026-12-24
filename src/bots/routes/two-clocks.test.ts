@@ -5,7 +5,16 @@ import { clockChecks } from './two-clocks';
 
 const run = (finish: number, charge: number): Run => ({
   name: 'over the star',
-  shape: { star: '', isBoth: false, hasMirror: true, side: 90, height: 67, speed: 341, swept: 150 },
+  shape: {
+    star: '',
+    bright: 300,
+    isBoth: false,
+    hasMirror: true,
+    side: 90,
+    height: 67,
+    speed: 341,
+    swept: 150,
+  },
   charge,
   finish,
   ship: finish + crossingSeconds(charge, 4),

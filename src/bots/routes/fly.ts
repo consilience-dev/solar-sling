@@ -8,6 +8,8 @@ export interface Shape {
   /** The name of the star, and whether the flight also went close past another. */
   star: string;
   isBoth: boolean;
+  /** How far from the middle of the star its bright light reaches, cu. */
+  bright: number;
   /** Whether its mirror image is as good. */
   hasMirror: boolean;
   /** Degrees round the line from start to gate: 0 on the inside of the bend, 90 over the star, 180 behind it. */
@@ -152,7 +154,8 @@ function shapeOf({ stars, hasMirror }: Place, passes: readonly Pass[]): Shape {
   const all = passes.map((p) => p.tell());
   const star = all.reduce((best, p, i) => (p.height < all[best]!.height ? i : best), 0);
   const isBoth = all.some((p, i) => i !== star && p.height < TUNING.close);
-  return { star: stars[star]!.name, isBoth, hasMirror, ...all[star]! };
+  const { name, bright } = stars[star]!;
+  return { star: name, bright, isBoth, hasMirror, ...all[star]! };
 }
 
 const sideOf = ({ inside, up }: Star, here: Vec): number =>

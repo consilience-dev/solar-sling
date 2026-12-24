@@ -99,8 +99,8 @@ const TUNING = {
    * nearly as far: degrees, cu or a share of the height, a share of the speed, degrees.
    */
   same: { side: 40, height: 60, heightShare: 0.4, speed: 0.25, swept: 100 },
-  /** Two ways on one side of a star are two roads when they are farther apart in height than this, cu. */
-  road: 150,
+  /** Two ways on one side of a star are two roads when their heights differ by more than this share of its bright light's reach. */
+  road: 0.5,
   /** The first and the last changes that a climb tries, cu, and the share of a speed or a charge that goes with 100 cu. */
   stride: [130, 12],
   share: 0.25,
@@ -203,7 +203,8 @@ const mirrored = (shape: Shape): Shape =>
 
 /** One road: the same side of the same star, or its mirror image, and not so far over one another that a player sees two. */
 export const isSameTrack = (a: Shape, b: Shape): boolean =>
-  Math.abs(a.height - b.height) <= TUNING.road && (isSameSide(a, b) || isSameSide(mirrored(a), b));
+  Math.abs(a.height - b.height) <= TUNING.road * a.bright &&
+  (isSameSide(a, b) || isSameSide(mirrored(a), b));
 
 /**
  * The same, or a mirror image: the way over a star and the way under it. The mirror is the plane through the way in, every

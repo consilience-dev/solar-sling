@@ -288,6 +288,7 @@ describe('a system with two stars', () => {
 describe('two flights', () => {
   const shape = {
     star: '',
+    bright: 300,
     isBoth: false,
     hasMirror: true,
     side: 170,
