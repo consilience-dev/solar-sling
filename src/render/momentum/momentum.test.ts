@@ -1015,6 +1015,8 @@ describe('the scoop', () => {
     expect(scoop.object.visible).toBe(false);
     run(0.3, 0.5);
     expect(scoop.open).toBe(1);
+    // Both intakes are one draw call: a view over a star has none to spare.
+    expect(scoop.object.children).toHaveLength(1);
     run(0, 0.2);
     expect(scoop.object.visible).toBe(true);
     run(0, 0.6);

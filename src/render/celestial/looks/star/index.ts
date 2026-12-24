@@ -85,6 +85,12 @@ const TUNING = {
     calm: { light: 2.7, corona: 0.8, white: 0.6, glare: 0.3, contrast: 0.16, reach: 4 },
     fierce: { light: 5.6, corona: 1.7, white: 0.85, glare: 1.7, contrast: 0.08, reach: 7.5 },
   },
+  /**
+   * A ship's visor darkens before a fierce white dwarf, between these distances in radii: what is left close by of its
+   * light, of its bare white and of its glow, how much stronger its cells show, and how far its face takes the colour
+   * of its edge, so that it is hot gas and not marble. From afar it stays blinding.
+   */
+  visor: { from: 5, to: 1.9, light: 0.42, white: 0.5, glow: 0.7, contrast: 2.4, tint: 0.72 },
   /** Where a star is too bright for a colour of its own. */
   bare: new Color(0.9, 0.96, 1),
   /** Above so many K a star has no boiling skin to speak of, and glares. */
@@ -187,6 +193,9 @@ class StarPart implements Part {
   private readonly side = new Vector3();
   private readonly farthest: number;
   private readonly shape: Shape | null;
+  /** What the visor changes: a number of a shader, as it is from afar, and its share close by. */
+  private readonly bare: { now: Color; far: Color; near: Color } | null = null;
+  private readonly dimmed: { uniform: { value: number }; far: number; near: number }[] = [];
   private readonly place = new Vector3();
 
   constructor(
@@ -297,6 +306,24 @@ class StarPart implements Part {
       false,
     );
     this.glow.renderOrder = TUNING.order.glow;
+    if (body.kind === 'whiteDwarf') {
+      const f = fierceness(body.kelvin ?? 0);
+      const { light, white, glow, contrast, tint } = TUNING.visor;
+      const wear = (mesh: Mesh, name: string, share: number) => {
+        const uniform = (mesh.material as ShaderMaterial).uniforms[name] as { value: number };
+        this.dimmed.push({ uniform, far: uniform.value, near: 1 + (share - 1) * f });
+      };
+      const { bare: far, halo } = colours;
+      this.bare = { now: far.clone(), far, near: far.clone().lerp(halo, tint * f) };
+      const { uniforms } = this.surface.material as ShaderMaterial;
+      // Its bright cells have the same colour.
+      uniforms.uBare!.value = uniforms.uHot!.value = this.bare.now;
+      wear(this.surface, 'uLight', light);
+      wear(this.surface, 'uWhite', white);
+      wear(this.surface, 'uContrast', contrast);
+      wear(this.glow, 'uCorona', glow);
+      wear(this.glow, 'uGlare', glow);
+    }
     this.tilt.setFromUnitVectors(new Vector3(0, 0, 1), star.axis);
   }
 
@@ -321,6 +348,11 @@ class StarPart implements Part {
     own.across.value = view.across(farthest);
     own.wide.value = view.across(style.reach + farthest - 1);
     own.uNear.value = ease(TUNING.near[0], TUNING.near[1], view.away);
+    const { from, to } = TUNING.visor;
+    const close = 1 - ease(to, from, view.away);
+    for (const { uniform, far, near } of this.dimmed)
+      uniform.value = far * (1 + (near - 1) * close);
+    this.bare?.now.lerpColors(this.bare.far, this.bare.near, close);
     own.uToScreen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     own.uClock.value = time % TUNING.clock;
     // One of a close pair always shows the other the same side.
