@@ -112,6 +112,8 @@ const TUNING = {
   slingFar: 2.2,
   slingCruise: 260,
   slingLongest: 3,
+  /** The racer comes to a sling this fast, though the line then pays out. Faster gains it nothing. */
+  racerCruise: 450,
   slingRoom: 1.2,
   inFront: 1,
   edge: 0.05,
@@ -315,6 +317,11 @@ export function slingerPilot(speed = TUNING.slingCruise): Pilot {
       isSteadied(s) || dot(unit(lean), unit(plus(way, ahead, -along))) > TUNING.slingSide;
     return { ...push(s, way), sling: isReady && !s.slingWasDown };
   };
+}
+
+/** The slinger who uses the engine between the rings, and gives some of that speed away in every swing. */
+export function racerPilot(speed = TUNING.racerCruise): Pilot {
+  return slingerPilot(speed);
 }
 
 /** No rock lies on the first half of the circle that the sling would take. */

@@ -44,10 +44,13 @@ describe('the sling on ring maps without mist', () => {
     };
     const slinger = all(momentum.slingerPilot);
     const engine = all(momentum.enginePilot);
+    const racer = all(momentum.racerPilot);
     console.log(
-      `keel and sling ${slinger.middle.toFixed(1)} s, keel ${engine.middle.toFixed(1)} s`,
+      `keel and sling ${slinger.middle.toFixed(1)} s, racer ${racer.middle.toFixed(1)} s, keel ${engine.middle.toFixed(1)} s`,
     );
     expect(slinger.middle).toBeLessThan(engine.middle);
+    // Speed is worth having, though the line takes some of it at every ring.
+    expect(racer.middle).toBeLessThan(0.9 * slinger.middle);
     expect(slinger.flights.reduce((sum, s) => sum + s.hits, 0)).toBeLessThanOrEqual(3);
   });
 });
