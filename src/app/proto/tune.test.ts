@@ -85,6 +85,11 @@ describe('settings', () => {
     expect(cleanSettings(null).ship).toBe('both');
     expect(cleanSettings({ revision: 3, dodgeKick: 70 }).dodgeKick).toBe(90);
     expect(cleanSettings({ revision: 4, dodgeKick: 70 }).dodgeKick).toBe(70);
+    expect(cleanSettings({ revision: 4, stiffness: 0.45 }).stiffness).toBe(0.65);
+    expect(cleanSettings({ revision: 4, stiffness: 1, noseSeconds: 0.7 })).toEqual({
+      ...DEFAULTS,
+      stiffness: 1,
+    });
     expect(cleanSettings({ revision: 2, dodgeDistance: 2000 }).dodgeDistance).toBe(1000);
     expect(cleanSettings({ revision: 2, dodgeDistance: 3000 }).dodgeDistance).toBe(3000);
     expect(cleanSettings({ revision: 3, dodgeDistance: 2000 }).dodgeDistance).toBe(2000);

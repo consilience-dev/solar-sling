@@ -42,11 +42,12 @@ const TUNING = {
    * Defaults that were changed after pages had saved them: a page saved before that revision takes the new one
    * where it still has the old.
    */
-  revision: 4,
+  revision: 5,
   replaced: {
     deadzone: { before: 2, was: 0.15 },
     dodgeDistance: { before: 3, was: 2000 },
     dodgeKick: { before: 4, was: 70 },
+    stiffness: { before: 5, was: 0.45 },
   },
   /**
    * Turning about pitch, yaw and roll: the force at full input, rad/s², and how fast a turn fades with the key
@@ -389,13 +390,16 @@ export const SLIDERS: readonly Slider[] = [
     step: 0.01,
   },
   cameraSlider('swingSeconds', 'Swing follow', 'seconds, the same while you swing on the sling'),
-  cameraSlider('noseSeconds', 'Free camera follows the nose in', 'seconds, lower is closer'),
   cameraSlider('swivelSpeed', 'Swivel speed', 'how fast the right stick looks around'),
   cameraSlider('fov', 'Field of view', 'degrees from side to side'),
   cameraSlider('distance', 'Distance', 'behind the ship'),
   cameraSlider('height', 'Height', 'above the ship'),
   cameraSlider('angle', 'Angle', 'degrees, below 0 looks down'),
-  cameraSlider('stiffness', 'Stiffness', '1 keeps the camera tied to the ship'),
+  cameraSlider(
+    'stiffness',
+    'Stiffness',
+    '1 ties the camera to the ship: it follows a turn at once',
+  ),
   cameraSlider('transitionSpeed', 'Transition speed', 'to another ring or the other camera'),
 ];
 
@@ -462,7 +466,7 @@ export function cleanSettings(saved: unknown): Settings {
     if (typeof v === 'number' && Number.isFinite(v)) out[key] = Math.max(min, Math.min(max, v));
   }
   const revision = typeof from.revision === 'number' ? from.revision : 1;
-  for (const key of ['deadzone', 'dodgeDistance', 'dodgeKick'] as const) {
+  for (const key of ['deadzone', 'dodgeDistance', 'dodgeKick', 'stiffness'] as const) {
     const { before, was } = TUNING.replaced[key];
     if (revision < before && from[key] === was) out[key] = DEFAULTS[key];
   }
