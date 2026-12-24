@@ -40,6 +40,18 @@ describe('whether the best way is a surprise', () => {
     expect(verdicts(over, over).N2b).toBe('fail');
   });
 
+  it('wants more than one place to fly, and not only three speeds', () => {
+    const at = (speed: number, seconds: number): Run => {
+      const r = run(seconds, 0);
+      return { ...r, shape: { ...r.shape, speed } };
+    };
+    const speeds = [at(300, 10), at(500, 10.1), at(150, 10.2)];
+    const runs = { perfect: speeds, steady: speeds, obvious: [] };
+    expect(inContention(runs)).toHaveLength(3);
+    expect(verdicts(speeds, speeds).N2b).toBe('fail');
+    expect(verdicts([...speeds, run(10.1, 180)], speeds).N2b).toBe('pass');
+  });
+
   it('takes a way that is the best for one pilot on one clock only', () => {
     // Nobody is near the best of another here: front is the perfect pilot's, over and behind are the steady pilot's.
     const soak = { ...run(15, 180), ship: 24 };

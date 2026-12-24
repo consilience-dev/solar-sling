@@ -4,7 +4,7 @@
  *   npm run route-report -- lighthouse [--out out/routes] [--boosts] [--no-mark | --ring 600,700]
  *     [--quick] [--seeds 3] [--seed 1] [--hands 4]
  *
- * Writes <track>-v<version>.md and .svg. It takes some minutes on four cores. The same map gives the same report,
+ * Writes <track>-v<version>.md and .svg, and a .json with the plan of every route in the tables, to fly it again. It takes some minutes on four cores. The same map gives the same report,
  * whatever the number of hands. The ship arrives without boosts, unless `--boosts` gives it three.
  * Where the map lets a pilot choose the place to arrive, the search chooses it too; with `--no-mark` every flight begins
  * where the map does, and with `--ring` nobody arrives nearer to the line through the star or farther from it than so
@@ -80,6 +80,12 @@ for (const [i, seed] of seeds.entries()) {
   writeFileSync(
     join(values.out, `${file}.md`),
     writeReport(report, `${file}.svg`, momentum.RULES_VERSION),
+  );
+  const { runs, perfect, steady } = report;
+  const plans = [...perfect, ...steady].map(({ letter, tried }) => ({ letter, plan: tried.plan }));
+  writeFileSync(
+    join(values.out, `${file}.json`),
+    JSON.stringify({ seed, arrival, plans, runs }, null, 1),
   );
   for (const c of report.checks)
     console.log(`${c.verdict.padEnd(12)} ${c.id}  ${c.asks}\n             ${c.says}`);

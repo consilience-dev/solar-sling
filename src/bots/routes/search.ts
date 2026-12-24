@@ -161,23 +161,34 @@ export function trySteady(place: Place, plan: Plan, starts: typeof STARTS = STAR
 const dotOf = ([x, y]: readonly [number, number]): number => x * x + y * y;
 
 export function isSameRoute(a: Shape, b: Shape): boolean {
-  const { side, height, heightShare, speed, swept } = TUNING.same;
-  const turn = Math.abs(a.side - b.side) % 360;
-  const near = Math.max(height, heightShare * Math.max(a.height, b.height));
+  const { speed, swept } = TUNING.same;
   return (
-    Math.min(turn, 360 - turn) <= side &&
-    Math.abs(a.height - b.height) <= near &&
+    isSamePlace(a, b) &&
     Math.abs(a.speed - b.speed) <= speed * Math.max(a.speed, b.speed) &&
     Math.abs(a.swept - b.swept) <= swept
   );
 }
+
+/** Whether they pass the star on the same side and at the same height, however fast. */
+function isSamePlace(a: Shape, b: Shape): boolean {
+  const { side, height, heightShare } = TUNING.same;
+  const turn = Math.abs(a.side - b.side) % 360;
+  const near = Math.max(height, heightShare * Math.max(a.height, b.height));
+  return Math.min(turn, 360 - turn) <= side && Math.abs(a.height - b.height) <= near;
+}
+
+const mirrored = (shape: Shape): Shape => ({ ...shape, side: -shape.side });
+
+/** The same place, or its mirror image. */
+export const isSameTrack = (a: Shape, b: Shape): boolean =>
+  isSamePlace(a, b) || isSamePlace(mirrored(a), b);
 
 /**
  * The same, or a mirror image: the way over a star and the way under it. The mirror is the plane through the start, the
  * star and the gate.
  */
 export const isSameOrMirror = (a: Shape, b: Shape): boolean =>
-  isSameRoute(a, b) || isSameRoute({ ...a, side: -a.side }, b);
+  isSameRoute(a, b) || isSameRoute(mirrored(a), b);
 
 /** The best of each route, best first. */
 export function routesOf(all: readonly Tried[], clock: Clock): Tried[] {

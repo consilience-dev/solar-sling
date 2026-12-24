@@ -1,6 +1,6 @@
 import type { Check } from './report';
 import { bar, clockName, least, percent, type Run, type Runs, secs } from './runs';
-import { CLOCKS, type Clock, isSameOrMirror, isSameRoute } from './search';
+import { CLOCKS, type Clock, isSameOrMirror, isSameRoute, isSameTrack } from './search';
 
 /** The bars of FB4, N2. */
 const TUNING = {
@@ -81,15 +81,18 @@ export function inContention(runs: Runs): Run[] {
 function threeWays(runs: Runs): Check {
   const { close, contenders } = TUNING;
   const ways = inContention(runs);
+  const apart = ways.flatMap((a, i) =>
+    ways.slice(i + 1).flatMap((b) => (isSameTrack(a.shape, b.shape) ? [] : [[a, b] as const])),
+  )[0];
   const bests = contests(runs).map(({ who, clock, ways: [best, ...near] }) => {
     const others = near.map((r) => `${r.name}, ${percent(r[clock] / best![clock] - 1)} behind`);
     return `Best for ${who}: ${best!.name}, ${secs(best![clock])}. Within ${bar(close)} of it: ${others.join('; ') || 'nothing'}`;
   });
   return answer(
     'N2b',
-    `Are there ${contenders} ways in contention: different routes, each the best or within ${bar(close)} of it for the perfect or the steady pilot on either clock? A way over the star and its mirror image under it count once.`,
-    ways.length >= contenders,
-    `${ways.length} found: ${ways.map((r) => r.name).join('; ')}. ${bests.join('. ')}`,
+    `Are there ${contenders} ways in contention: different routes, each the best or within ${bar(close)} of it for the perfect or the steady pilot on either clock? A way over the star and its mirror image under it count once, and two of them differ in where they fly and not only in speed.`,
+    ways.length >= contenders && apart !== undefined,
+    `${ways.length} found: ${ways.map((r) => r.name).join('; ')}. ${apart ? `These two fly elsewhere: ${apart.map((r) => r.name).join(', and ')}` : 'All of them fly in the same place'}. ${bests.join('. ')}`,
   );
 }
 
