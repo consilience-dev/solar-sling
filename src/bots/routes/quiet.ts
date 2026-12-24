@@ -24,6 +24,8 @@ export interface Watched {
   aside: { seconds: number; most: number };
   /** The seconds from the arrival to where it leaves the bright line for good, or to its nearest point if it passes wider. */
   dive: number;
+  /** The longest time that the hands did nothing after the ship had light enough to open the gate, even deep in the light, s. */
+  idle: number;
 }
 
 /** The longest stretch of a flight in which the pilot has nothing to do. */
@@ -60,6 +62,8 @@ export function watch(
   let { charge } = s;
   let isBusy = false;
   let isBurning = false;
+  let idle = 0;
+  let still = 0;
   let aside = { seconds: 0, most: 0 };
   let off = 0;
   let nearest = { at: 0, height: height() };
@@ -72,8 +76,11 @@ export function watch(
     if (i % TUNING.look !== 0) continue;
     const seconds = TUNING.look * dt;
     const turned = (acos(clamp(dot(nose, s.nose), -1, 1)) * 180) / PI;
-    if (turned > TUNING.turns * seconds || s.charge - charge > TUNING.charges * seconds)
-      isBusy = true;
+    if (turned > TUNING.turns * seconds) isBusy = true;
+    // Once the gate is open, to sit in the light is no work for the hands.
+    still = isBusy || s.charge < 1 ? 0 : still + seconds;
+    idle = Math.max(idle, still);
+    if (s.charge - charge > TUNING.charges * seconds) isBusy = true;
     const now = height();
     const isComing = now < nearest.height;
     if (isComing) nearest = { at: s.seconds, height: now };
@@ -103,6 +110,7 @@ export function watch(
     quiet: { ...best, isBefore: best.to <= nearest.at },
     aside,
     dive: Math.max(lit, nearest.at),
+    idle,
   };
 }
 

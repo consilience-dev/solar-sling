@@ -1,4 +1,5 @@
 import type { momentum } from '@/sim';
+import { ladderText } from './depth';
 import { nameOfSide } from './fly';
 import { length, minus } from './maths';
 import { type Check, quietText, type Report, type Row } from './report';
@@ -345,7 +346,7 @@ const checkText = (c: Check): string =>
 
 /** The report in Markdown. `picture` is the file of its map. */
 export function writeReport(report: Report, picture: string, rules: number): string {
-  const { place, perfect, steady, twice, best, obvious, checks, boosts } = report;
+  const { place, perfect, steady, twice, best, rungs, obvious, checks, boosts } = report;
   const { id, version, arrival } = place.track;
   const missed = checks.filter((c) => c.verdict === 'fail');
   const about = (names: string[]): Check[] =>
@@ -392,7 +393,11 @@ ${table(about(['Z4', 'Z16', 'Z17', 'K3']))}
 
 These are judged on every run found, after a hunt for runs that are nearly the best on both clocks.
 
-${table(about(['C4', 'Z13']))}
+${table(about(['C4', 'C5', 'Z13']))}
+
+What it is worth to fly deep into the light: the best leg, which is the ship's clock with a crossing of 4 light-years, for a ship that never comes nearer to the middle of the star than so many of its radii.
+
+${ladderText(rungs)}
 
 Each ghost at its best on the ship's clock:
 

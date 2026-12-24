@@ -107,8 +107,9 @@ export interface Place {
   track: Track;
   /** The ship that is flown. */
   ship: Readonly<momentum.FlightTuning>;
-  /** Those that shine. */
+  /** Those that shine, and which of them the gate asks for. */
   stars: Star[];
+  charging: number;
   /** The gate's middle on the map. */
   gate: Vec;
   /** Whether a way over the stars has a mirror image under them. */
@@ -155,7 +156,8 @@ export function placeOf(track: Track, ship: Place['ship'] = SHIP): Place {
     const name = seen.length === 1 ? '' : isLargest ? 'the large star' : 'the small star';
     return { ...star, name, ...viewFrom(star, gate) };
   });
-  return { track, ship, stars, gate, hasMirror: isFlat(track, stars) };
+  const { lamp = 0 } = target as typeof target & { lamp?: number };
+  return { track, ship, stars, charging: lamp, gate, hasMirror: isFlat(track, stars) };
 }
 
 /** The rocks that say that they are a part of this one. */

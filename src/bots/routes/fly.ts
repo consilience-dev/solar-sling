@@ -40,6 +40,10 @@ export interface Flown {
   seconds: number;
   /** At the gate. */
   charge: number;
+  /** When it had light enough to open the gate, s, or the end of the flight if it never had. */
+  opened: number;
+  /** Nearest to the surface of the star that the gate asks for, cu. */
+  depth: number;
   hits: number;
   fuel: number;
   top: number;
@@ -97,12 +101,14 @@ export function fly(
   const dt = flight.STEP_SECONDS;
   const path: Flown['path'] = [];
   let [top, slowing, braking, reversed] = [0, 0, 0, 0];
+  let opened: number | null = null;
   const passes = place.stars.map((star) => passOf(star, s));
   const gaps = gapsOf(place);
   let was = length([s.vx, s.vy, s.vz]);
   for (let i = 0; s.outcome === null && s.seconds < most; i++) {
     if (i % TUNING.trace === 0) path.push({ x: s.x, y: s.y, z: s.z });
     momentum.stepFlight(s, pilot(s), dt);
+    if (s.charge >= 1) opened ??= s.seconds;
     const speed = length([s.vx, s.vy, s.vz]);
     top = Math.max(top, speed);
     if (was - speed > TUNING.falls * dt) slowing += dt;
@@ -119,6 +125,8 @@ export function fly(
     arrived: s.outcome === 'arrived',
     seconds: s.seconds,
     charge: s.charge,
+    opened: opened ?? s.seconds,
+    depth: passes[place.charging]!.tell().height,
     hits: s.hits,
     fuel: s.fuel,
     top,

@@ -1,5 +1,6 @@
 import { momentum } from '@/sim';
 import { CROSSINGS, crossingSeconds, FULL_CHARGE } from './clocks';
+import { depthChecks, depthLadder, type Rung } from './depth';
 import { type Flown, fly, nameOfSide, STARTS } from './fly';
 import { mean } from './maths';
 import { routePilot, type Skill } from './pilot';
@@ -13,6 +14,7 @@ import {
   type Effort,
   type Found,
   FULL,
+  flyGrid,
   inBatches,
   isSameOrMirror,
   isSameRoute,
@@ -96,6 +98,8 @@ export interface Report {
   twice: { clock: Clock; behind: number; row: Row }[];
   /** The best road of each clock, and its longest stretch with nothing to do. */
   best: { clock: Clock; row: Row; quiet: Quiet }[];
+  /** What depth in the light is worth: the best leg of all, and outside each distance from the star. */
+  rungs: Rung[];
   /** The computer's line, when the map has one: a flight along it for the picture. */
   line: Flown | null;
   ghosts: { name: string; best: number; most: number; flying: number; ship: number }[];
@@ -152,8 +156,9 @@ export async function makeReport(
   tell: (what: string) => void = () => {},
   grid?: readonly Tried[],
 ): Promise<Report> {
+  const coarse = grid ?? (await flyGrid(place, crew, effort));
   const { found, all } = await hunt(
-    await searchRoutes(place, crew, effort, tell, grid),
+    await searchRoutes(place, crew, effort, tell, coarse),
     crew,
     effort,
   );
@@ -183,6 +188,7 @@ export async function makeReport(
     const { quiet } = watch(place, routePilot(place, t.plan), undefined, t.plan.mark);
     return [{ clock, row: rowOf('', t), quiet }];
   });
+  const rungs = await depthLadder(place, crew, effort, [...coarse, ...all.perfect]);
   const line = lineFlights(place);
   const ghosts = await flyGhosts(crew, found, effort);
   const runs: Runs = {
@@ -199,6 +205,7 @@ export async function makeReport(
     steady,
     twice,
     best: first,
+    rungs,
     line: line?.[(line.length - 1) / 2] ?? null,
     ghosts,
     checks: [
@@ -208,6 +215,7 @@ export async function makeReport(
       ...keepsSpeed(found, line),
       ...clockChecks(runs),
       ...twoStarChecks(runs),
+      ...depthChecks(rungs),
       ghostsCharge(ghosts),
     ],
   };
