@@ -64,7 +64,8 @@ export function chartOf(
   // A gate that lies more behind the star than beside it is as near from every side.
   const gate = round(destination);
   const aside = Math.hypot(gate.x, gate.y);
-  const isAside = aside * radius > Math.abs(dot(from(destination), course));
+  // Words for the sides are for whoever can take any of them.
+  const isAside = !shell.sides && aside * radius > Math.abs(dot(from(destination), course));
   const toGate = { x: gate.x / aside, y: gate.y / aside };
   return {
     name,

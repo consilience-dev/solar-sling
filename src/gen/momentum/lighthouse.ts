@@ -181,6 +181,27 @@ const TUNING = {
     },
     cadet: { speed: 300, delay: 0.25, room: 150 },
   },
+  /** And in a race of systems, where more light makes the next crossing shorter: along the face of the star, and for longer. */
+  raceLines: {
+    legend: {
+      by: [
+        { to: [-313, 22, -383] as Vec, speed: 424, sling: false },
+        { to: [16, 127, 15] as Vec, speed: 550, sling: true },
+      ],
+      out: 565,
+      delay: 0,
+    },
+    ace: {
+      by: [{ to: [-327, -115, -250] as Vec, speed: 383, sling: false }],
+      out: 450,
+      delay: 0.1,
+    },
+    pilot: {
+      by: [{ to: [-302, -116, -178] as Vec, speed: 330, sling: false }],
+      out: 330,
+      delay: 0.1,
+    },
+  },
   /** Room round everything before the current carries a ship back in, cu. */
   room: 900,
 };
@@ -360,12 +381,13 @@ export function makeLighthouse(): LighthouseMap {
   };
 }
 
-/** What `momentum.linePilot` flies for each of the four ghosts, from the slowest to the quickest. */
-export function lighthouseLines(): Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line> {
+type Lines = Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line>;
+
+function linesOf(all: typeof TUNING.lines | typeof TUNING.raceLines): Lines {
   const { guide, destination: gate } = makeLighthouse();
   const { x, y, z } = gate;
   const line = (who: 'pilot' | 'ace' | 'legend'): momentum.Line => {
-    const { by, out, delay } = TUNING.lines[who];
+    const { by, out, delay } = all[who];
     const stops = by.map(({ to, speed, sling }) => ({ ...place(to), speed, sling }));
     return { delay, stops: [...stops, { x, y, z, speed: out }] };
   };
@@ -377,3 +399,9 @@ export function lighthouseLines(): Record<'cadet' | 'pilot' | 'ace' | 'legend', 
     legend: line('legend'),
   };
 }
+
+/** The quickest ways to the gate of the game's own four, each as well as it flies. */
+export const lighthouseLines = (): Lines => linesOf(TUNING.lines);
+
+/** Their best ways in a race of systems, by the ship's clock over the system and the crossing after it. */
+export const lighthouseRaceLines = (): Lines => linesOf(TUNING.raceLines);

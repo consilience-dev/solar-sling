@@ -1,9 +1,12 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import type { momentum } from '@/sim';
+import { momentum } from '@/sim';
 import type { HoopStyle, Marks } from '../cruise/marks';
+import { AheadRims } from './ahead';
 import { ChargeDial, dialShown, dialWords } from './charge-dial';
+import { FlightHud } from './hud';
 import type { Labels } from './labels';
+import { createFlightPose, interpolateFlight } from './pose';
 
 const star = { x: 0, y: 0, z: 0, radius: 240, light: { at: 300, rate: 1 } };
 const system = { gates: [star] } as unknown as Pick<momentum.FlightLeg, 'gates'>;
@@ -75,4 +78,24 @@ it('is gone once the flight has ended, when the result has the word', () => {
   expect(drawn(dial, 1.2).words).toHaveLength(1);
   for (const charge of [1.2, 0.84])
     expect(drawn(dial, charge, 0.5, 1 / 60, system, 'arrived')).toEqual({ hoops: [], words: [] });
+});
+
+it('leaves out the light speed that a hit takes in a system, where the next crossing is no longer for it', () => {
+  const said = (leg: typeof system): string[] => {
+    const words: string[] = [];
+    const quiet = new Proxy({}, { get: () => () => {} }) as Marks;
+    const add = (text: string) => words.push(text);
+    const labels = new Proxy({ add }, { get: (o, k) => (k === 'add' ? o.add : () => {}) });
+    const course = { ...momentum.makeLeg(3), ...leg };
+    const s = momentum.createFlight(course, 0.8);
+    const hud = new FlightHud(quiet, quiet, labels as unknown as Labels);
+    hud.handle([], s, 1 / 60, course);
+    s.w = 0.7;
+    hud.handle([{ type: 'hit', x: 0, y: 0, z: 0 } as momentum.FlightEvent], s, 1 / 60, course);
+    const pose = interpolateFlight(s, s, 1, createFlightPose());
+    hud.draw(course, s, pose, new PerspectiveCamera(), 0, 0, new AheadRims());
+    return words.filter((word) => word.startsWith('−'));
+  };
+  expect(said({ gates: [] })).toEqual(['−6%']);
+  expect(said(system)).toEqual([]);
 });

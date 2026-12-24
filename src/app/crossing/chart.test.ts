@@ -33,9 +33,9 @@ it('draws the Pair with both stars, and has no words for its sides', () => {
   const { chart } = nextStarOf('The Pair', fetchedMap('pair')!.build(1, {}))!;
   expect(chart.stars.length).toBe(2);
   const [large, small] = chart.stars.toSorted((a, b) => b.radius - a.radius);
-  expect(Math.hypot(large!.x, large!.y)).toBeLessThan(0.35);
-  // Far to the left.
-  expect(small!.x).toBeLessThan(-2);
+  expect(Math.hypot(large!.x, large!.y)).toBeLessThan(0.4);
+  // To the left, and clear of the large one.
+  expect(small!.x).toBeLessThan(large!.x - large!.radius - small!.radius);
   // Its gate is behind the large star.
   expect(chart.sides).toEqual([]);
   expect(chart.flows.length).toBeGreaterThan(2);

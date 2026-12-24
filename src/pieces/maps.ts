@@ -52,23 +52,27 @@ export const MAPS: readonly MapPiece[] = [
     seeds: [1],
     options: {},
     async load() {
-      const { makeLighthouse, lighthouseLines } = await import('../gen/momentum/lighthouse');
-      return { build: () => makeLighthouse(), lines: lighthouseLines };
+      const map = await import('../gen/momentum/lighthouse');
+      return {
+        build: () => map.makeLighthouse(),
+        lines: map.lighthouseLines,
+        raceLines: map.lighthouseRaceLines,
+      };
     },
   },
   {
     id: 'pair',
-    version: 3,
+    version: 6,
     name: 'The Pair',
-    line: 'Two white dwarfs, and gas that falls from one to the other. One corner or two.',
+    line: 'Two white dwarfs. Over both, a hard turn on the sling, and into the gate.',
     kmPerCu,
     has: ['starlight', 'gate'],
     bodies: ['white-dwarf-pair'],
     seeds: [1],
     options: {},
     async load() {
-      const { makePair, pairLines } = await import('../gen/momentum/pair');
-      return { build: () => makePair(), lines: pairLines };
+      const { makePair, pairLines, pairRaceLines } = await import('../gen/momentum/pair');
+      return { build: () => makePair(), lines: pairLines, raceLines: pairRaceLines };
     },
   },
   {

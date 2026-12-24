@@ -11,6 +11,7 @@ uniform vec3 uHotter;
 uniform float uSpan;   // cu between the two
 uniform vec3 uSeed;
 
+in float vAlong;
 in vec3 vSpot;
 in vec3 vSide;
 in vec3 vWorld;
@@ -31,7 +32,8 @@ void main() {
   float gas = clamp(0.5 + 0.6 * broad + 0.5 * fine + 0.35 * thread, 0.0, 1.6);
   gas *= gas * pow(face, 1.6);
   // It leaves the star without an edge, and a ship inside it can still see.
-  gas *= smoothstep(0.0, 0.3, share) * smoothstep(0.01 * uSpan, 0.09 * uSpan, away);
+  // By the way and not by the time: it is slow at first, and would be whole after a few steps.
+  gas *= smoothstep(-0.05, 0.4, vAlong) * smoothstep(0.01 * uSpan, 0.09 * uSpan, away);
   gas *= 1.0 - uMelts * smoothstep(0.8, 1.0, share);
   vec3 color = mix(uCool, uHotter, smoothstep(0.4, 1.0, share)) * (1.6 + 3.0 * share * share);
   outColor = vec4(color * gas, 0.32 * min(gas, 1.0));

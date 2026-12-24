@@ -45,6 +45,8 @@ export interface Part {
   prepare?(layers: readonly CruiseLayer[], camera: PerspectiveCamera): void;
   /** The light on a ship at a place, one for each body that shines. */
   lightOn(ship: Vector3): LightInfo[];
+  /** How far its first member reaches on the way to a place, cu, where that is no ball. */
+  surfaceTo?(place: Vector3): number;
   /** Where it hits its second member: the way from that one's middle, unit. After `update`. */
   hits?(way: Vector3): Vector3;
   /** Something hits its first member there. */

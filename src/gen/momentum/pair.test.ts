@@ -50,12 +50,18 @@ describe('makePair', () => {
     expect(leg.gates).toHaveLength(1);
     expect(only.lamp).toBe(0);
     expect(leg.lamps![only.lamp]!.rock).toBe(0);
-    expect(apart(only, where(small, 4))).toBeLessThan(1);
+    expect(apart(only, where(small, 5))).toBeLessThan(1);
     expect(gate.isShut).toBe(true);
   });
 
   it('lets a ship arrive on every side of the large star, far from everything solid', () => {
-    expect(apart(placeAt(180), { ...START, y: placeAt(180).y })).toBeLessThan(60);
+    // The computer's own place is among those that a pilot can choose, well inside the ends.
+    const [[from, to]] = arrival.sides as [[number, number]];
+    const { right, up } = arrival.own!;
+    const own = (Math.atan2(up, right) * 180) / Math.PI;
+    expect(own).toBeGreaterThan(from + 15);
+    expect(own).toBeLessThan(to - 15);
+    expect(apart(placeAt(own), START)).toBeLessThan(60);
     for (let turn = 0; turn < 360; turn += 5)
       for (const rock of rocks)
         expect(apart(placeAt(turn), where(rock, 0)) - rock.radius).toBeGreaterThanOrEqual(1200);
@@ -63,32 +69,33 @@ describe('makePair', () => {
     expect(arrival.radius).toBeGreaterThan(large.radius + 80);
   });
 
-  it('offers no side that has the large star between the ship and the gate', () => {
-    const [[from, to]] = arrival.sides as [[number, number]];
-    // The computer's own place is among them, and the far side is not.
-    const { right, up } = arrival.own;
-    const own = ((Math.atan2(up, right) * 180) / Math.PI + 360) % 360;
-    expect(own).toBeGreaterThan(from);
-    expect(own).toBeLessThan(to);
-    for (let turn = from; turn <= to; turn += 15)
-      expect(placeAt(turn).x).toBeLessThanOrEqual(arrival.middle[0] + 1e-6);
+  it('has the small star far behind the large one, and its gate on the near side of the small one', () => {
+    const [near, far] = [where(large, 5), where(small, 5)];
+    expect(far.z - near.z).toBeGreaterThan(2000);
+    // Whoever comes along the large star has the gate before the small one, and has to turn back to it.
+    expect(gate.z).toBeGreaterThan(near.z + large.radius);
+    expect(gate.z).toBeLessThan(far.z - small.radius);
+    expect(gate.normal![2]).toBeLessThan(-0.8);
+    expect(apart(gate, far)).toBeGreaterThan(small.radius + gate.radius + 400);
+    for (const t of [0, 10, 20, 30])
+      expect(apart(gate, where(large, t))).toBeGreaterThan(large.radius + gate.radius + 100);
   });
 
-  it('has its gate behind the large star, seen from the small one and from the way in', () => {
-    const star = where(large, 5);
-    expect(gate.z - star.z).toBeGreaterThan(large.radius + 200);
-    expect(apart(gate, where(large, 30))).toBeGreaterThan(large.radius + gate.radius + 100);
-    expect(apart(gate, where(small, 5))).toBeGreaterThan(1.3 * apart(gate, star));
+  it('pulls truly, both stars, and nowhere fades while the pull is a tenth of a cu/s² or more', () => {
+    const pulls = leg.pulls!;
+    expect(pulls).toHaveLength(2);
+    for (const { pull, near, fade } of pulls) expect(pull * (near / fade) ** 2).toBeCloseTo(0.1, 3);
   });
 
-  it('has buoys along a road of gas, clear of everything solid as long as anybody needs', () => {
+  it('has buoys along a road of gas, clear of everything solid while anybody is there', () => {
     const { guide } = leg;
     expect(guide.at(-1)).toEqual({ x: gate.x, y: gate.y, z: gate.z });
     guide.forEach((buoy, i) => {
-      expect(apart(buoy, guide[i - 1] ?? START)).toBeLessThan(450);
+      expect(apart(buoy, guide[i - 1] ?? START)).toBeLessThan(560);
       if (i < guide.length - 1)
         expect(momentum.gasAt(leg.mist!, buoy)?.thick ?? 0).toBeGreaterThan(0.4);
-      for (const t of [0, 10, 20])
+      // The stars go round. The first half of the road is flown early, and the second late.
+      for (const t of i < guide.length / 2 ? [0, 5, 10] : [10, 20, 30])
         for (const rock of rocks)
           expect(apart(buoy, where(rock, t))).toBeGreaterThan(rock.radius + 80);
     });
@@ -96,7 +103,9 @@ describe('makePair', () => {
 
   it('has a few big rocks to find the way by, off the road and clear of each other', () => {
     expect(new Set(giants.map((g) => g.kind)).size).toBe(3);
-    expect(giants.flatMap((g) => g.rocks)).toEqual(rocks.map((_, i) => i).slice(2));
+    expect(giants.flatMap((g) => g.rocks)).toEqual(
+      rocks.flatMap((rock, i) => (i < 2 || rock.of !== undefined ? [] : [i])),
+    );
     for (const { rocks: own } of giants)
       for (const i of own) {
         const rock = rocks[i]!;
