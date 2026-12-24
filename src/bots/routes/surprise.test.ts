@@ -7,7 +7,8 @@ const run = (seconds: number, side: number): Run => ({
   shape: {
     star: '',
     bright: 300,
-    isBoth: false,
+    other: 'none' as const,
+    isGap: false,
     hasMirror: true,
     side,
     height: 50,

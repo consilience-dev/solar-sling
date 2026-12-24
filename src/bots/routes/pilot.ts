@@ -7,6 +7,17 @@ import { fromStar, lightOn, type Mark, type Place } from './track';
 /** What helps the nose and the engine to turn the ship. */
 export type TurnBy = 'engine' | 'sling' | 'dodge';
 
+/** A turn round one more star, before the gate. Its places are seen from that star, cu. */
+export interface SecondTurn {
+  star: number;
+  first: Vec;
+  last: Vec;
+  isLong: boolean;
+  /** From the first star to here and round it, cu/s. */
+  speed: number;
+  turns: [first: TurnBy, last: TurnBy];
+}
+
 /** One way to fly a track, as a few numbers that a search can change. Places are seen from the star that it turns round, cu. */
 export interface Plan {
   /** Where it arrives, or null for the computer's own place. */
@@ -32,6 +43,8 @@ export interface Plan {
   turns: [first: TurnBy, last: TurnBy];
   /** Boosts on the way in, round the star and on the way out. */
   boosts: Vec;
+  /** Where it goes from there, if not straight to the gate. */
+  second: SecondTurn | null;
 }
 
 /** How well a plan is flown. */
@@ -92,8 +105,9 @@ const TUNING = {
 };
 
 interface Stop {
-  /** Seen from the star, but the last one is the gate, and is where it is on the map. */
+  /** Seen from its star, but the last one is the gate, and is where it is on the map. */
   at: Vec;
+  star: number;
   /** How fast it goes there, cu/s, and which part of the plan this is: in, round or out. */
   speed: number;
   part: 0 | 1 | 2;
@@ -113,21 +127,33 @@ interface Will {
   boost: boolean;
 }
 
-function stopsOf({ gate }: Place, plan: Plan): Stop[] {
-  const { first, last, isLong, laps, speeds, turns } = plan;
+/** The places of an arc round a star. It comes to the first of them at the speed `into`. */
+function arcOf(
+  { star, first, last, isLong, turns }: Pick<Plan, 'star' | 'first' | 'last' | 'isLong' | 'turns'>,
+  laps: number,
+  into: Pick<Stop, 'speed' | 'part'>,
+  speed: number,
+): Stop[] {
   const [a, b] = [unit(first), unit(last)];
   const short = acos(clamp(dot(a, b), -1, 1));
   const side = times(beside(a, b), isLong ? -1 : 1);
   const angle = (isLong ? TAU - short : short) + laps * TAU;
   const pieces = Math.max(1, Math.ceil(angle / ((TUNING.arc * PI) / 180)));
   const [from, to] = [length(first), length(last)];
-  const stops: Stop[] = [{ at: first, speed: speeds[0], part: 0, turn: turns[0] }];
+  const stops: Stop[] = [{ ...into, star, at: first, turn: turns[0] }];
   for (let i = 1; i <= pieces; i++) {
     const f = i / pieces;
     const at = times(swung(a, side, angle * f), from + (to - from) * f);
-    stops.push({ at, speed: speeds[1], part: 1, turn: i === pieces ? turns[1] : 'engine' });
+    stops.push({ star, at, speed, part: 1, turn: i === pieces ? turns[1] : 'engine' });
   }
-  stops.push({ at: gate, speed: speeds[2], part: 2, turn: 'engine' });
+  return stops;
+}
+
+function stopsOf({ gate }: Place, plan: Plan): Stop[] {
+  const { star, laps, speeds, second } = plan;
+  const stops = arcOf(plan, laps, { speed: speeds[0], part: 0 }, speeds[1]);
+  if (second) stops.push(...arcOf(second, 0, { speed: second.speed, part: 1 }, second.speed));
+  stops.push({ star: second?.star ?? star, at: gate, speed: speeds[2], part: 2, turn: 'engine' });
   return stops;
 }
 
@@ -177,14 +203,16 @@ function planner(place: Place, plan: Plan, skill: Skill): (s: momentum.Flight) =
   let hasStalled = false;
   let charges = Number.POSITIVE_INFINITY;
 
-  const star = place.stars[plan.star]!;
+  /** The star that it leaves for the gate, and round which it goes for more light. */
+  const lastStar = plan.second?.star ?? plan.star;
+  const seenFrom = (star: number, s: momentum.Flight): Vec => fromStar(place.stars[star]!, s);
   /** From the ship to a stop. */
-  const wayTo = ({ at, part }: Stop, s: momentum.Flight): Vec =>
-    part === 2 ? minus(at, [s.x, s.y, s.z]) : minus(at, fromStar(star, s));
+  const wayTo = ({ at, part, star }: Stop, s: momentum.Flight): Vec =>
+    part === 2 ? minus(at, [s.x, s.y, s.z]) : minus(at, seenFrom(star, s));
 
   /** Goes on to the next stop, or round the star for more light. */
   const next = (s: momentum.Flight): Stop => {
-    const here = fromStar(star, s);
+    const here = seenFrom(lastStar, s);
     let stop = round ?? stops[on]!;
     if (stop.part === 2 || round) {
       // On the way out: is there light enough, and is the star out of the way?
@@ -204,8 +232,9 @@ function planner(place: Place, plan: Plan, skill: Skill): (s: momentum.Flight) =
       const way = plus(side, unit(here), back);
       const most = Math.sqrt((TUNING.hold * s.tuning.thrust + length(pullOn(s))) * far);
       round = {
+        star: lastStar,
         at: plus(here, unit(way), far),
-        speed: Math.min(plan.speeds[1], most),
+        speed: Math.min(plan.second?.speed ?? plan.speeds[1], most),
         part: 1,
         turn: 'engine',
       };
@@ -226,7 +255,7 @@ function planner(place: Place, plan: Plan, skill: Skill): (s: momentum.Flight) =
     const stop = next(s);
     const v: Vec = [s.vx, s.vy, s.vz];
     const speed = length(v);
-    const here = fromStar(star, s);
+    const here = seenFrom(lastStar, s);
     const way = wayTo(stop, s);
     let to = unit(way);
     if (skill.aim > 0) {

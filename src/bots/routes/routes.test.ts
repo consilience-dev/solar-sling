@@ -7,6 +7,7 @@ import { PERFECT, type Plan, routePilot } from './pilot';
 import { watch } from './quiet';
 import { describe as describePass } from './report';
 import {
+  bestOf,
   grid,
   isSameOrMirror,
   isSameRoute,
@@ -36,6 +37,7 @@ const KNOWN: Plan = {
   isEarly: true,
   turns: ['sling', 'sling'],
   boosts: [0, 0, 3],
+  second: null,
 };
 
 describe('a searching pilot', () => {
@@ -259,9 +261,71 @@ describe('a system with two stars', () => {
     expect(new Set(obviousPlans(two).map((p) => p.star))).toEqual(new Set([0, 1]));
   });
 
+  /** Round the small star first, over it, and then round the far side of the large one. */
+  const TWICE: Plan = {
+    ...KNOWN,
+    star: 1,
+    first: [-69, 99, -71],
+    last: [4, 110, -87],
+    speeds: [600, 560, 600],
+    charge: 4,
+    turns: ['engine', 'engine'],
+    boosts: [0, 0, 0],
+    second: {
+      star: 0,
+      first: [21, 0, 209],
+      last: [64, 0, 200],
+      isLong: false,
+      speed: 560,
+      turns: ['engine', 'engine'],
+    },
+  };
+
+  it('has roads that turn round one star and then round the other, in either order', () => {
+    const orders = [...grid(two)].filter((p) => p.second).map((p) => [p.star, p.second!.star]);
+    expect(new Set(orders.map(String))).toEqual(new Set(['0,1', '1,0']));
+    const twice = tryPlan(two, TWICE);
+    expect(twice.flights[0]).toMatchObject({ arrived: true, hits: 0 });
+    expect(twice.shape).toMatchObject({ star: 'the large star', other: 'before', isGap: false });
+    expect(describePass(twice)).toMatch(/^the large star and close past the other before it, /);
+    // It is the second turn that takes it past the large star.
+    expect(tryPlan(two, { ...TWICE, second: null }).shape.star).toBe('the small star');
+    expect([...grid(place)].some((p) => p.second)).toBe(false);
+  });
+
+  it('lets roads that turn once and roads that turn twice each go on to the next round', () => {
+    const quick = tryPlan(two, KNOWN);
+    const slow = tryPlan(two, TWICE);
+    expect(secondsOn('finish', slow.flights[0]!)).toBeGreaterThan(quick.flights[0]!.seconds);
+    expect(bestOf([slow, quick], 'finish', 1)).toEqual([quick, slow]);
+    // Nor do they take the place of one that turns once.
+    const quicker = { ...slow, flights: [{ ...slow.flights[0]!, seconds: 1 }] };
+    expect(bestOf([quicker, quick], 'finish', 1)).toEqual([quick, quicker]);
+    expect(bestOf([quick], 'finish', 1)).toEqual([quick]);
+  });
+
+  it('names a road through the middle of the gap by the gap', () => {
+    const plan: Plan = {
+      ...KNOWN,
+      first: [-785, 0, 0],
+      last: [-785, 0, 900],
+      speeds: [600, 600, 600],
+      charge: 0,
+      turns: ['engine', 'engine'],
+    };
+    const gap = tryPlan(two, plan);
+    expect(gap.shape).toMatchObject({ star: 'the large star', isGap: true, side: 0 });
+    expect(gap.shape.height).toBeGreaterThan(500);
+    expect(describePass(gap)).toMatch(/^through the gap between the stars, \d+ cu from the large/);
+    // Near one of them it is a way round that star, though it is between them too.
+    const near = tryPlan(two, { ...plan, first: [-250, 0, 0], last: [-250, 0, 900] });
+    expect(near.shape).toMatchObject({ star: 'the large star', isGap: false });
+    expect(isSameRoute(gap.shape, { ...gap.shape, isGap: false })).toBe(false);
+  });
+
   it('tells a way round one star from the same way round the other', () => {
     const large = tryPlan(two, KNOWN);
-    expect(large.shape).toMatchObject({ star: 'the large star', isBoth: false });
+    expect(large.shape).toMatchObject({ star: 'the large star', other: 'none' });
     expect(describePass(large)).toMatch(/^the large star, in front/);
     // Past the outer side of the small star, where that is when the ship gets there, and back to the gate.
     const plan: Plan = { ...KNOWN, star: 1, first: [-150, 0, -60], last: [-60, 0, 150], charge: 0 };
@@ -289,7 +353,8 @@ describe('two flights', () => {
   const shape = {
     star: '',
     bright: 300,
-    isBoth: false,
+    other: 'none' as const,
+    isGap: false,
     hasMirror: true,
     side: 170,
     height: 60,
