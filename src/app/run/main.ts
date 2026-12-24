@@ -12,6 +12,7 @@ import type { Commands } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
 import { Approaching } from '../crossing/approaching';
 import { displayNow, displayPlan } from '../crossing/choices';
+import { heardOf } from '../crossing/heard';
 import { Joins } from '../crossing/joins';
 import { fillMoment, newMoment } from '../crossing/moment';
 import { arrivalOf, nextStarOf, starBeside } from '../crossing/next-star';
@@ -206,6 +207,7 @@ async function start(): Promise<void> {
       arrivesAs = null;
       cross.show(false);
       approaching.hide();
+      sound.crossing(null);
       leaving = 0;
       readouts.style.opacity = '';
       overlay.classList.remove('is-leaving');
@@ -325,8 +327,7 @@ async function start(): Promise<void> {
   }
 
   function drawCrossing(dt: number, took: number): void {
-    const { run, flight } = session;
-    const { showing } = session;
+    const { run, showing } = session;
     arrivesAs = showing;
     const isThere = starRun.isOver(run);
     if (isThere) since += dt;
@@ -337,8 +338,7 @@ async function start(): Promise<void> {
     view.crossing.look(...controls.look());
     if (approach) approaching.update(approach, run.moment, settings.keys, view.crossing);
     view.cross(moment, frame);
-    const isBurning = run.moment.part === 'burn' || run.moment.part === 'brake';
-    sound.frame({ ...flight, thrusting: isBurning }, [], 0);
+    sound.crossing(heardOf(run.crossing!, run.moment));
     cross.update(displayNow(run.moment, starRun.shipClock(run)), dt);
     if (draws) game.render(frame);
     if (isThere && !cross.isTalking() && page.dataset.shows !== 'result') {

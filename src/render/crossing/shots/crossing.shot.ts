@@ -16,6 +16,8 @@ interface Take extends Partial<SampleCrossing> {
   look?: [number, number];
   /** Fly all of it first, and fail if anything has to be made ready on the way. */
   whole?: boolean;
+  /** The bare eye's view. */
+  dot?: boolean;
 }
 const K = 1 / 3;
 /** On the way up, and on the way down. */
@@ -54,6 +56,7 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
   game.resize(shot.width, shot.height, 1);
   const crossing = sampleCrossing({ ly, short });
   await view.load({ distance: ly });
+  view.setLook(take.dot ? 'dot' : 'sky');
   view.look(...(take.look ?? [0, 0]));
   if (take.whole) fly(game, view, crossing, shot);
   const end = take.when(crossing);
@@ -87,5 +90,11 @@ export default [
   ),
   crossing('arrival', { when: (c) => c.total + 0.4, whole: true }),
   crossing('arrival-1000', { ly: 1000, when: (c) => c.total + 0.4, whole: true }),
+  ...[3, 5, 6, 8, 10, 14].map((l) =>
+    crossing(`dot-${String(l).padStart(2, '0')}`, { when: up(l), dot: true }),
+  ),
+  crossing('dot-coast', { when: (c) => c.total / 2 - 2, dot: true }),
+  crossing('dot-down-05', { when: down(5), dot: true }),
+  crossing('dot-arrival', { when: (c) => c.total + 0.4, whole: true, dot: true }),
   crossing('behind-02', { when: up(2), look: [0, 1] }),
 ];

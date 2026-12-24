@@ -58,6 +58,11 @@ vec3 shadeSky(vec3 rest, float D) {
   float dense = smoothstep(0.15, 1.3, gas.x + gas.y);
   vec3 glow = gas.x * gasColor(0.0, mix(uTintH, uTintBright, dense), D) + gas.y * gasColor(1.0, mix(uTintO, uTintBright, 0.35 * dense), D) + LINE_HAZE * gas.w * gasLines(2.0, D);
   color += GAS * glow * pow(D, 4.0 * uRelBeam - GAS_LUT_GAIN);
+#ifdef REL_BOOST
+  // The table of the gas ends in the blue of its longest wave. Past that every line is ultraviolet, and the
+  // canopy darkens the blue-hot rest, which would be one flat colour over all that is magnified.
+  color *= 1.0 - smoothstep(0.5, 1.0, D * exp(-GAS_MAX_LN));
+#endif
   // The glow never gets bright enough to hide what is in front of it. What counts is brightness to
   // the eye, so a white glow is held lower than a golden one. The hue deepens as it is held back.
   float peak = max(color.r, max(color.g, max(color.b, 1e-6)));

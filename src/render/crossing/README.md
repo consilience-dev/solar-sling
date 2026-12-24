@@ -11,6 +11,7 @@ const { game, view } = await openCrossing(canvas, quality); // or createCrossing
 await view.load({ distance: 4.2 }); // compiles and uploads everything the shot will need
 view.update(moment, frame); // every frame, then game.render(frame)
 view.jump(); // before a restart
+view.setLook('dot'); // or 'sky', at any moment
 ```
 
 `moment` is `{ seconds, total, burn, coast, level, leftLy }` on the ship's clock. `seconds` below 0 waits at the gate, above `total` has arrived. `leftLy` must be exact near its end, because the new star's size comes from it. Any moment can be drawn by itself. The sky is painted one strip a frame, so call `update` for a second or two before the start.
@@ -40,6 +41,9 @@ Nothing else of the system is drawn from 0 s on: rocks, rings, dust streaks, the
 | ------------------------------------------------------ | ----------------------------------------------------------- |
 | Where and how shifted things are seen, by the level    | `boost.ts`, and `REL_BOOST` in `../shaders/relativity.glsl` |
 | The flight's own sky at any level                      | `level-context.ts`, `sky.ts`                                |
+| How much the canopy magnifies the view ahead           | `canopy.ts`                                                 |
+| What is inside the point: the afterglow and the dust   | `afterglow.ts`                                              |
+| Stars that the ship passes in the middle               | `stream.ts`                                                 |
 | Constellations a few light-years on                    | `moved-stars.ts`                                            |
 | Brightness and colour of the light ahead               | `light.ts`                                                  |
 | The point ahead, and the next star while it is a point | `glare.ts`                                                  |
@@ -52,9 +56,20 @@ Nothing else of the system is drawn from 0 s on: rocks, rings, dust streaks, the
 
 ## What is true and what is not
 
-The source is "The sky through a crossing" in the physics rulebook. Places, shifts and the afterglow are worked out. Dust and radio glow are the rulebook's rows. Not true, and to be listed on "Where we cheat":
+The source is "The sky through a crossing" in the physics rulebook. Places, shifts and the afterglow are worked out. Dust and radio glow are the rulebook's rows.
+
+**Two views.** `dot` is the bare eye: the sky folds up ahead, turns blue and goes out, and then it is black and still but for one point of light, with no rays, no shield and nothing magnified. `sky`, the default, is the same sky through the canopy as a telescope.
+
+**The canopy is a telescope.** From level 5.4 the real view is a black sky with one point of light, because the whole sky is packed into a patch that is soon smaller than the eye can see. The canopy magnifies that patch, and `view.magnification` says by how much (about 60 times at level 10, 600 at level 14, a million at level 35). What it shows is in its true place on the magnified map and has its true shift: the lines of the galaxy's gas as rings, then its dust at 20 K, then the Big Bang's afterglow at 2.7 K, blue-hot in the middle and red at the rim. The galaxy's dust is a bow because the band goes all the way round, and the part behind the ship is folded to the sides. From level 20 the galaxy's radio glow lights the very middle. At this magnification it is less than a degree wide, so it is the point there.
+
+The rays and the glare round the point ahead are an eye's or a lens's, painted, and not in space.
+
+Magnifying is an instrument and not a cheat. Not true, and to be listed on "Where we cheat":
 
 - The canopy darkens: brightness is shown in even steps of magnitude, so ten Suns do not look ten times one Sun.
+- The afterglow's mottles are real in kind, but they differ by 1 part in 100,000. Here they are painted and differ by a third.
+- Passing stars: that the nearest ones move out of the point and past the ship is true, and on a long crossing there are hundreds. How many there are, how fast they move and that they are traces is painted. On a crossing of 4 light-years there would be one or none.
+- What is shifted beyond the last line of the gas is darkened, or stars and haze would be one flat blue.
 - The dust fades a little sooner than the rulebook's row for level 10, so that the afterglow is seen to light up red.
 - The coloured rings at levels 2 to 7 are real lines of glowing gas shifted into sight, with painted strengths (`../cruise/gas.ts`).
 - The star and planets that fall behind dim by the 0.3rd power of what is true. Otherwise they would be out before anyone saw them redden.

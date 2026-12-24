@@ -4,6 +4,7 @@ import { crossing } from '@/sim';
 import { createCrossingDisplay } from '@/ui/race/crossing';
 import { type Commands, DEFAULT_KEYS } from '../controls/bindings';
 import { Controls, nothingHeld } from '../controls/input';
+import { Sound } from '../proto/sound';
 import { Approaching, type OtherMark } from './approaching';
 import {
   CHARGES,
@@ -11,6 +12,8 @@ import {
   DISTANCES,
   displayNow,
   displayPlan,
+  LOOKS,
+  type Look,
   markFor,
   PUSHES,
   planOf,
@@ -18,6 +21,7 @@ import {
   resultLine,
   SLIDERS,
 } from './choices';
+import { heardOf } from './heard';
 import { Joins } from './joins';
 import { fillMoment, newMoment } from './moment';
 import { fetchNextStar } from './next-star';
@@ -34,14 +38,15 @@ const TUNING = {
   drag: 0.5,
 };
 
-type Command = 'go' | 'choices';
+type Command = 'go' | 'choices' | 'mute' | 'look';
 const COMMANDS: Commands<Command> = {
-  keys: { Enter: 'go', KeyR: 'go', Escape: 'choices' },
-  pad: { 0: 'go', 8: 'go', 1: 'choices' },
+  keys: { Enter: 'go', KeyR: 'go', Escape: 'choices', KeyM: 'mute', KeyV: 'look' },
+  pad: { 0: 'go', 8: 'go', 1: 'choices', 3: 'look' },
   shared: {},
 };
 
 const QUESTIONS = [
+  'Which view of light speed is better, the colorful sky or the true dot? Turn the sound on for this one.',
   'Fly it with the harder push and with the softer one. Which feels right?',
   'Is the coast better in two seconds, or as long as it is aboard?',
   'After three crossings: what is a level?',
@@ -65,6 +70,7 @@ const choices: Choices = {
   k: crossing.CROSSING_TUNING.k,
   mark: crossing.CROSSING_TUNING.mark,
   isCruise: true,
+  look: 'sky',
 };
 
 const page = document.getElementById('page')!;
@@ -73,6 +79,7 @@ const display = createCrossingDisplay(document.getElementById('display')!);
 const controls = new Controls<Command>(COMMANDS);
 const [picture, { chart, shell }] = await Promise.all([openPicture(host), fetchNextStar()]);
 const approaching = new Approaching(document.getElementById('display')!, controls);
+const sound = new Sound();
 const held = nothingHeld();
 const state = crossing.newCrossingState();
 
@@ -172,11 +179,38 @@ function tellAhead(): void {
   );
 }
 
+function setLook(look: Look): void {
+  choices.look = look;
+  picture.setLook(look);
+  switchLook.textContent = lookText();
+  for (const retick of reticks) retick();
+}
+/** The button in flight names the view that is on. */
+const lookText = () => `${LOOKS.find(({ look }) => look === choices.look)!.name} (V)`;
+const switchLook = make('button', { type: 'button' }, lookText());
+const otherLook = () => {
+  switchLook.blur();
+  setLook(choices.look === 'sky' ? 'dot' : 'sky');
+};
+switchLook.onclick = otherLook;
+
 const count = (value: number) => value.toLocaleString('en-US');
 const card = make(
   'section',
   { className: 'card' },
   make('h1', {}, 'Cross to another star'),
+  row(
+    'Near light speed',
+    'look',
+    LOOKS.map(({ look }) => look),
+    (look) => LOOKS.find((one) => one.look === look)!.name,
+    setLook,
+  ),
+  make(
+    'p',
+    { className: 'keys' },
+    'Colorful sky: the visor zooms in on the dot. The glow and its colors are real. The clumps in it are painted, and so are most of the stars streaming past. True dot: what your eyes would see. V or Y changes between them at any moment.',
+  ),
   row('Light-years', 'lightYears', DISTANCES, count),
   row('Charge held at the gate', 'charge', CHARGES, (c) => (c === 'full' ? 'Full burn' : `${c}`)),
   row(
@@ -207,7 +241,7 @@ const card = make(
   make(
     'p',
     { className: 'keys' },
-    'Enter or A to go, again at any time with R. In the brake one push of W, A, S, D or the left stick picks the side of the star where you arrive, and B or the D-pad down gives it back to the computer. The crossing ends there for now: what the side does is flown when the run has a second system. Drag or the right stick looks around. The ships on the two boards are examples.',
+    'Enter or A to go, again at any time with R. In the brake one push of W, A, S, D or the left stick picks the side of the star where you arrive, and B or the D-pad down gives it back to the computer. The crossing ends there for now: what the side does is flown when the run has a second system. Drag or the right stick looks around. M turns the sound off. The ships on the two boards are examples.',
   ),
   make('h2', {}, 'To tell us'),
   make('ol', {}, ...QUESTIONS.map((q) => make('li', {}, q))),
@@ -229,6 +263,7 @@ const result = make('div', { className: 'result' }, line, copy);
 const again = make(
   'div',
   { className: 'again' },
+  switchLook,
   make('button', { type: 'button', onclick: () => void go() }, 'Again (R)'),
   make('button', { type: 'button', onclick: () => choose() }, 'Choices (Esc)'),
 );
@@ -263,6 +298,7 @@ function build(): Promise<void> {
 
 function choose(): void {
   isFlying = false;
+  sound.crossing(null);
   seconds = TUNING.wait;
   approaching.hide();
   picture.restart();
@@ -271,6 +307,7 @@ function choose(): void {
 }
 
 async function go(): Promise<void> {
+  sound.start(1);
   await build();
   const next = planOf(crossing, choices);
   if (hasFlown && next.topLevel !== plan.topLevel) before = plan;
@@ -280,6 +317,7 @@ async function go(): Promise<void> {
   approaching.start(chart, lastMark ? [lastMark] : []);
   seconds = TUNING.wait;
   joins.start();
+  sound.crossing(null);
   isFlying = true;
   (document.activeElement as HTMLElement | null)?.blur();
   picture.restart();
@@ -316,7 +354,9 @@ function frame(dt: number, took = dt): void {
   controls.settle();
   controls.read(held);
   for (const command of controls.commands()) {
-    if (command === 'go') void go();
+    if (command === 'mute') sound.toggle();
+    else if (command === 'look') otherLook();
+    else if (command === 'go') void go();
     else choose();
   }
   if (!isReady) return;
@@ -328,6 +368,7 @@ function frame(dt: number, took = dt): void {
   fillMoment(moment, showing, state, seconds);
   picture.update(moment, dragFrom ? drag : controls.look(), dt);
   if (!isFlying) return;
+  if (seconds > 0) sound.crossing(heardOf(plan, state));
   joins.see(showing, seconds, took);
   const [you] = racers;
   display.update(displayNow(state, you!.gate + Math.max(0, Math.min(aboard, plan.aboard))), dt);

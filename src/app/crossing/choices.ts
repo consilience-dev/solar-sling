@@ -1,6 +1,13 @@
 import type { crossing } from '@/sim';
 import type { CrossingNow, CrossingPlan, Racer } from '@/ui/race/crossing';
 
+/** How near light speed looks: through the canopy that magnifies the dot ahead, or to the naked eye. */
+export type Look = 'sky' | 'dot';
+export const LOOKS = [
+  { look: 'sky', name: 'Colorful sky' },
+  { look: 'dot', name: 'True dot' },
+] as const;
+
 /** What PG picks before a crossing, and what the page says about it. No page elements in here. */
 export interface Choices {
   lightYears: number;
@@ -10,6 +17,7 @@ export interface Choices {
   mark: number;
   /** The coast in two seconds, or second for second. */
   isCruise: boolean;
+  look: Look;
 }
 
 export const DISTANCES = [4, 30, 1_000, 9_000, 27_000] as const;

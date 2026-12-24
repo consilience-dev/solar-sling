@@ -4,6 +4,7 @@ import type { RegionId } from '@/contracts/galaxy';
 import type { GameMode } from '@/contracts/view';
 import { clamp } from '@/core/dmath';
 import type { SongKey } from './compose';
+import { CrossingLayer, type CrossingSound } from './crossing';
 import { type FlightParams, Layers } from './layers';
 import { Music } from './music';
 import { heard, type Medal, Sfx, type UiSound } from './sfx';
@@ -81,6 +82,7 @@ export class AudioEngine {
   private readonly music: Music;
   private readonly sfx: Sfx;
   private readonly layers: Layers;
+  private readonly crossing: CrossingLayer;
   private readonly master: Bus;
   private readonly musicBus: Bus;
   readonly duckBus: Bus;
@@ -106,6 +108,7 @@ export class AudioEngine {
     this.music = new Music(this.synth, this.duckBus);
     this.sfx = new Sfx(this.synth, this.sfxBus, () => this.music.mood);
     this.layers = new Layers(this.synth, this.sfxBus, this.sfx);
+    this.crossing = new CrossingLayer(this.synth, this.sfxBus, this.duckBus);
   }
 
   private sends(bus: Bus) {
@@ -186,10 +189,16 @@ export class AudioEngine {
     this.tone.frequency.setTargetAtTime(hz, now, TUNING.toneSlew);
   }
 
+  /** The crossing between two stars as it is now, or null outside of one. */
+  setCrossing(sound: Readonly<CrossingSound> | null): void {
+    this.crossing.set(sound, this.ctx.currentTime);
+  }
+
   /** Runs the schedulers. Call every few tens of milliseconds. */
   tick(): void {
     const now = this.ctx.currentTime;
     this.music.tick(now);
     this.layers.tick(now);
+    this.crossing.tick(now);
   }
 }

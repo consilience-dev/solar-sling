@@ -29,6 +29,7 @@
 | `npm run strips`                             | renders the transitions and lays them out in `out/shots/sheet.png` |
 | `npm run e2e`                                | boots the built game in headless Chrome                            |
 | `npm run balance` / `npm run certify`        | placeholders until the bots items land                             |
+| `npm run route-report -- <track id>`         | the good ways through an open map, and how obvious the best is     |
 | `npm run doctor`                             | versions, WebGL2 support, CPU, memory                              |
 | `npm run verify`                             | typecheck, lint, boundaries, test, build (the gate)                |
 | `npm run verify:full`                        | verify, all shots, e2e                                             |
