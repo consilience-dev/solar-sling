@@ -357,8 +357,12 @@ export class Hud {
         cap,
         ' to dodge',
       ];
-    if (this.prompted === 'sling')
-      return ['Too fast for this ring. Hold ', { key: this.nameOf('drift') }, ' to swing round'];
+    if (this.prompted === 'sling' || this.prompted === 'costlySling')
+      return [
+        'Too fast for this ring. Hold ',
+        { key: this.nameOf('drift') },
+        this.prompted === 'sling' ? ' to swing round' : ' to swing round, costs speed',
+      ];
     if (this.prompted === 'stall')
       return [
         isPad ? 'Too fast for this ring. Let go of the stick and ' : 'Too fast for this ring. ',
@@ -686,7 +690,7 @@ export class Hud {
       sling: `The ship keeps its drift. Hold ${this.nameOf('drift')} to swing round an anchor without losing speed, and let go to fly on.`,
       keel: `The ship goes where its nose points, and a turn keeps your speed. Hold ${isPad ? 'the stick over' : 'a turn key'} to fly a circle.`,
       free: 'The ship keeps its drift wherever the nose points. Only the engine, a dodge or a stall changes it.',
-      both: `The ship goes where its nose points. For a sharper turn hold ${isPad ? 'the stick' : 'a turn key'} that way and hold ${this.nameOf('drift')}: it swings round an anchor and keeps its speed.`,
+      both: `The ship goes where its nose points. Hold ${isPad ? 'the stick' : 'a turn key'} where you want to go and hold ${this.nameOf('drift')} to swing round an anchor.`,
     }[ship];
     return [
       el('div', 'choice', ...SHIPS.map(pick)),

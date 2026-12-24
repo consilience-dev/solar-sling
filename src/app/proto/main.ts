@@ -14,7 +14,6 @@ import {
 import {
   buildCourse,
   CORNER_AT,
-  canSling,
   chooseCourse,
   FLANK_AT,
   type Flight,
@@ -30,6 +29,7 @@ import {
   ROW,
   ringsOf,
   ringWorth,
+  slingOffer,
   spentOf,
   toModel,
 } from './adapter';
@@ -81,6 +81,8 @@ const TUNING = {
   firstSeed: 1,
   /** Seconds to read why the ship is being carried back, in the middle of flying. */
   edgeToast: 4,
+  /** And why a line has parted, s. */
+  partedToast: 1.5,
   /** A race that takes so many times its par has gone wrong: the page says how to start over. */
   lostAfterPars: 2,
   /** In a small window the text of the moves folds away after so long in flight, s. */
@@ -118,8 +120,8 @@ const ENGINE_TOAST: Record<Engine, string> = {
 
 const SKIM_TOAST = 'Belly skim. Dodge is back';
 const BREAK_TOAST = 'Rock broken. The dodge is back, and there is fuel in it';
+const PARTED_TOAST = 'The line parted: too fast to hold';
 const SLING_TOASTS = {
-  parted: 'The line parted. Let go sooner, or come in slower',
   dry: 'Tank empty. The line let go',
   none: 'Tank empty. The sling holds only when you are slow',
   slow: 'Too slow for the sling. It turns speed, and there is none',
@@ -674,7 +676,7 @@ class Page {
       this.coach.prompt(
         // On the sling the ship does not go straight on, so no rock ahead is one to dodge.
         { isRocked: isRinged && !s.sling, isTooLate: this.ahead.approach === 'fast' },
-        { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, hasSling: canSling(s) },
+        { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, line: slingOffer(s) },
         dt,
       ),
     );
@@ -707,8 +709,10 @@ class Page {
       if (type === 'break' && this.coach.explain('break')) {
         this.hud.toast(BREAK_TOAST, now, TUNING.edgeToast);
       }
-      if (type === 'slingEnd' && (cause === 'parted' || cause === 'dry'))
-        this.hud.toast(SLING_TOASTS[cause], now, TUNING.edgeToast);
+      if (type === 'slingEnd' && cause === 'dry')
+        this.hud.toast(SLING_TOASTS.dry, now, TUNING.edgeToast);
+      if (type === 'slingEnd' && cause === 'parted' && this.coach.explain('parted'))
+        this.hud.toast(PARTED_TOAST, now, TUNING.partedToast);
       if (type === 'slingNo' && event.why && event.why !== 'wait')
         this.hud.toast(SLING_TOASTS[event.why === 'dry' ? 'none' : 'slow'], now);
       if (type === 'dodgeEmpty') this.hud.toast('Dodge is not back yet', now);

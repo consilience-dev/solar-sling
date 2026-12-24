@@ -4,7 +4,6 @@ import { noHands } from '../controls/input';
 import {
   buildCourse,
   CORNER_AT,
-  canSling,
   chooseCourse,
   courseFor,
   courseOf,
@@ -17,6 +16,7 @@ import {
   keepFresh,
   ringsOf,
   ringWorth,
+  slingOffer,
 } from './adapter';
 
 describe('courses', () => {
@@ -105,27 +105,22 @@ describe('free flight', () => {
 });
 
 describe('the offer of the sling', () => {
-  const at = (speed: number, fuel = 100, tuning: Partial<momentum.FlightTuning> = {}): boolean => {
+  const at = (speed: number, fuel = 100, tuning: Partial<momentum.FlightTuning> = {}) => {
     const s = momentum.createFlight(courseFor(FREE_FLIGHT, 1), 0.8, {
       ...momentum.FLIGHT_TUNING,
       ...tuning,
     });
     [s.vx, s.vy, s.vz] = [s.gas[0], s.gas[1], s.gas[2] - speed];
     s.fuel = fuel;
-    return canSling(s);
+    return slingOffer(s);
   };
 
-  it('comes only at a speed at which the line holds', () => {
-    expect([20, 100, 340, 355, 450].map((speed) => at(speed))).toEqual([
-      false,
-      true,
-      true,
-      false,
-      false,
-    ]);
-    expect(at(340, 0)).toBe(false);
-    expect(at(340, 100, { slingPull: 500 })).toBe(false);
-    expect(at(100, 100, { slingPull: 0 })).toBe(false);
+  it('comes at a speed at which the line does not part, and tells when it takes speed', () => {
+    const offers = [20, 100, 340, 355, 550, 580].map((speed) => at(speed));
+    expect(offers).toEqual([null, 'holds', 'holds', 'pays', 'pays', null]);
+    expect(at(340, 0)).toBe(null);
+    expect(at(340, 100, { slingPull: 500 })).toBe('pays');
+    expect(at(100, 100, { slingPull: 0 })).toBe(null);
   });
 });
 

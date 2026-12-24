@@ -1,15 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { SlingOffer } from './adapter';
 import { Coach, Drills } from './coach';
 
 const rock = (coach: Coach, isRinged: boolean, isReady = true, dt = 0.1) =>
-  coach.prompt(
-    { isRocked: isRinged, isTooLate: false },
-    { hasDodge: isReady, hasSling: false },
-    dt,
-  );
+  coach.prompt({ isRocked: isRinged, isTooLate: false }, { hasDodge: isReady, line: null }, dt);
 
-const comes = (coach: Coach, isRocked: boolean, isTooLate: boolean, hasSling = false) =>
-  coach.prompt({ isRocked, isTooLate }, { hasDodge: true, hasSling }, 0.1);
+const comes = (coach: Coach, isRocked: boolean, isTooLate: boolean, line: SlingOffer = null) =>
+  coach.prompt({ isRocked, isTooLate }, { hasDodge: true, line }, 0.1);
 
 describe('prompts', () => {
   it('come while a rock has its ring, for the first three rocks only', () => {
@@ -57,12 +54,14 @@ describe('prompts', () => {
 
   it('name the sling before the stall on a ship that can throw one', () => {
     const coach = new Coach();
-    expect(comes(coach, false, true, true)).toBe('sling');
-    expect(comes(coach, true, true, true)).toBe('dodge');
+    expect(comes(coach, false, true, 'holds')).toBe('sling');
+    expect(comes(coach, false, true, 'pays')).toBe('costlySling');
+    expect(comes(coach, true, true, 'holds')).toBe('dodge');
     coach.saw({ type: 'sling' });
     coach.saw({ type: 'sling' });
     rock(coach, false, true, 1);
-    expect(comes(coach, false, true, true)).toBe(null);
+    expect(comes(coach, false, true, 'holds')).toBe(null);
+    expect(comes(new Coach(), false, true, null)).toBe('stall');
   });
 
   it('explain each thing three times, and count the hints of each flight', () => {

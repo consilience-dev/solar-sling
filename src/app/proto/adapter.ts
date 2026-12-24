@@ -54,13 +54,16 @@ function openSpace(density: number): momentum.FlightLeg {
   return { ...map, gates: [], wisps: [], orbs: [], destination };
 }
 
-/** Whether a press now would throw a sling whose line holds, which takes no speed. A faster ship makes it pay out. */
-export function canSling(s: Readonly<Flight>): boolean {
+/** What the line of a sling that is thrown now would do: hold, pay out and take speed, or null for no use at all. */
+export type SlingOffer = 'holds' | 'pays' | null;
+
+export function slingOffer(s: Readonly<Flight>): SlingOffer {
   const { tuning, sling, slingWait, gas, fuel } = s;
-  if (sling || slingWait > 0) return false;
+  if (sling || slingWait > 0) return null;
   const speed = Math.hypot(s.vx - gas[0], s.vy - gas[1], s.vz - gas[2]);
   const slingPull = fuel > 0 ? tuning.slingPull : Math.min(tuning.slingPull, tuning.slingDry);
-  return momentum.slingAt(speed, { ...tuning, slingPull }) === 'holds';
+  const line = momentum.slingAt(speed, { ...tuning, slingPull });
+  return line === 'holds' || line === 'pays' ? line : null;
 }
 
 /** In free flight nothing runs out, so that a pilot can try things for as long as they like. */

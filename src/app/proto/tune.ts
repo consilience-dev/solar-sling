@@ -404,7 +404,7 @@ const { FLIGHT_TUNING: MODEL } = momentum;
 export const DEFAULTS: Readonly<Settings> = {
   thrust: 120,
   turn: 1,
-  ship: 'keel',
+  ship: 'both',
   keelBite: MODEL.keelBite,
   keelGrip: MODEL.keelGrip,
   leadMost: MODEL.leadMost,

@@ -79,7 +79,10 @@ describe('settings', () => {
       ship: 'free',
       keelBite: 200,
     });
-    expect(cleanSettings({ keel: true }).ship).toBe('keel');
+    // A choice stays. The tick for the keel was no choice of a ship: it was on unless one took it off.
+    expect(cleanSettings({ ship: 'keel' }).ship).toBe('keel');
+    expect(cleanSettings({ keel: true }).ship).toBe('both');
+    expect(cleanSettings(null).ship).toBe('both');
     expect(cleanSettings({ revision: 3, dodgeKick: 70 }).dodgeKick).toBe(90);
     expect(cleanSettings({ revision: 4, dodgeKick: 70 }).dodgeKick).toBe(70);
     expect(cleanSettings({ revision: 2, dodgeDistance: 2000 }).dodgeDistance).toBe(1000);

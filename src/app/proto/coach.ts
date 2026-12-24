@@ -1,6 +1,7 @@
 /** Points out the moves of the ship while the player does not know them yet, then keeps quiet. */
 
 import type { momentum } from '@/sim';
+import type { SlingOffer } from './adapter';
 
 const TUNING = {
   /** How often each hint is given while the page is open. */
@@ -67,7 +68,7 @@ class Prompt {
 }
 
 /** What can be prompted for. */
-export type Move = 'dodge' | 'stall' | 'sling';
+export type Move = 'dodge' | 'stall' | 'sling' | 'costlySling';
 
 export class Coach {
   private readonly dodge = new Prompt();
@@ -82,6 +83,7 @@ export class Coach {
     glide: 0,
     bounce: 0,
     break: 0,
+    parted: 0,
   };
   /** Hints of any kind given in this flight. */
   shown = 0;
@@ -95,19 +97,22 @@ export class Coach {
 
   /**
    * Which move to prompt for in this frame. A rock has the red ring, or the ship can no longer be steered through the
-   * ring. The rock is the nearer danger. A ship with a sling turns on it and keeps its speed, so that comes before a stall.
+   * ring. The rock is the nearer danger. A ship with a sling turns on it, so that comes before a stall. Where
+   * its line would pay out, the turn costs speed.
    */
   prompt(
     { isRocked, isTooLate }: Readonly<{ isRocked: boolean; isTooLate: boolean }>,
-    { hasDodge, hasSling }: Readonly<{ hasDodge: boolean; hasSling: boolean }>,
+    { hasDodge, line }: Readonly<{ hasDodge: boolean; line: SlingOffer }>,
     dt: number,
   ): Move | null {
     const { dodge, sling, stall } = this;
     if (dodge.update(isRocked, hasDodge, dt)) this.shown += 1;
     const isLate = isTooLate && !dodge.isUp;
-    if (sling.update(isLate, hasSling, dt)) this.shown += 1;
-    if (stall.update(isLate && !hasSling, hasDodge, dt)) this.shown += 1;
-    return dodge.isUp ? 'dodge' : sling.isUp ? 'sling' : stall.isUp ? 'stall' : null;
+    if (sling.update(isLate, line !== null, dt)) this.shown += 1;
+    if (stall.update(isLate && line === null, hasDodge, dt)) this.shown += 1;
+    if (dodge.isUp) return 'dodge';
+    if (sling.isUp) return line === 'pays' ? 'costlySling' : 'sling';
+    return stall.isUp ? 'stall' : null;
   }
 
   /** The player has done one of the moves. */
@@ -118,7 +123,7 @@ export class Coach {
   }
 
   /** Whether to say what a skim, a glide or a bounce did, that a close pass was not belly first, what gas
-   * does, or what a broken rock gives. */
+   * does, what a broken rock gives, or why a line parted. */
   explain(what: keyof Coach['told']): boolean {
     if (this.told[what] >= TUNING.times) return false;
     this.told[what] += 1;
