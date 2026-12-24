@@ -9,7 +9,7 @@
  * Where the map lets a pilot choose the place to arrive, the search chooses it too; with `--no-mark` every flight begins
  * where the map does, and with `--ring` nobody arrives nearer to the line through the star or farther from it than so
  * many cu. `--quick` looks less
- * closely, for somebody who tunes a map. Another `--seed` searches anew, and `--seeds 3` does so three times and also
+ * closely, for somebody who tunes a map. Another `--seed` searches anew, and `--seeds 6` does so six times and also
  * writes a ruling: which checks pass in most of the searches.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -81,8 +81,9 @@ for (const [i, seed] of seeds.entries()) {
     join(values.out, `${file}.md`),
     writeReport(report, `${file}.svg`, momentum.RULES_VERSION),
   );
-  const { runs, perfect, steady } = report;
-  const plans = [...perfect, ...steady].map(({ letter, tried }) => ({ letter, plan: tried.plan }));
+  const { runs, perfect, steady, twice } = report;
+  const rows = [...perfect, ...steady, ...twice.map((t) => t.row)];
+  const plans = rows.map(({ letter, tried }) => ({ letter, plan: tried.plan }));
   writeFileSync(
     join(values.out, `${file}.json`),
     JSON.stringify({ seed, arrival, plans, runs }, null, 1),
