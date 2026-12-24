@@ -90,7 +90,8 @@ export async function depthLadder(
     all = [...all, ...(await crew(jobs)).flat()];
   }
   const rung = (radii: number | null, [tried]: Tried[]): Rung => {
-    if (!tried) return { radii, tried: null, idle: 0, inLight: { engine: 0, brake: 0, coast: 0 } };
+    if (!tried)
+      return { radii, tried: null, idle: 0, inLight: { engine: 0, brake: 0, sling: 0, coast: 0 } };
     const { plan } = tried;
     const { idle, inLight } = watch(place, routePilot(place, plan), undefined, plan.mark);
     return { radii, tried, idle, inLight };
@@ -163,12 +164,16 @@ export function depthChecks(rungs: readonly Rung[]): Check[] {
 }
 
 /** What kind of a line it is: what the hands do for the longest time in the bright light, and how long each. */
-export function kindOf({ engine, brake, coast }: Watched['inLight']): string {
-  const all = engine + brake + coast;
-  if (all === 0) return 'never in the bright light';
-  const most = Math.max(engine, brake, coast);
-  const kind = most === engine ? 'engine' : most === brake ? 'braking' : 'coasting';
-  return `${kind} (${secs(engine)} engine, ${secs(brake)} braking, ${secs(coast)} coasting)`;
+export function kindOf({ engine, brake, sling, coast }: Watched['inLight']): string {
+  const kinds: [string, number][] = [
+    ['engine', engine],
+    ['braking', brake],
+    ['on the sling', sling],
+    ['coasting', coast],
+  ];
+  const [[most, longest]] = [...kinds].sort(([, a], [, b]) => b - a) as [[string, number]];
+  if (longest === 0) return 'never in the bright light';
+  return `${most} (${kinds.map(([kind, seconds]) => `${secs(seconds)} ${kind}`).join(', ')})`;
 }
 
 /** A table of the ladder. The gate's time, and how long the ship flies on once the gate is open. */

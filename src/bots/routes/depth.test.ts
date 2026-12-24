@@ -26,7 +26,7 @@ const NEAR: Plan = {
 };
 const SMALL: Effort = { ...FULL, climbs: 2, tries: 15, finals: 2, finalTries: 15, leaders: 1 };
 
-const inLight = { engine: 1, brake: 0, coast: 0 };
+const inLight = { engine: 1, brake: 0, sling: 0, coast: 0 };
 
 describe('the depth ladder', () => {
   it('holds a ship outside each distance, and never does better farther out', async () => {
@@ -45,10 +45,13 @@ describe('the depth ladder', () => {
   }, 60_000);
 
   it('names a line by what the hands do in the light for the longest time', () => {
-    expect(kindOf({ engine: 1.5, brake: 0.5, coast: 1 })).toMatch(/^engine \(1.50 s engine/);
-    expect(kindOf({ engine: 0.2, brake: 0.5, coast: 0.1 })).toMatch(/^braking/);
-    expect(kindOf({ engine: 0.2, brake: 0.5, coast: 0.8 })).toMatch(/^coasting/);
-    expect(kindOf({ engine: 0, brake: 0, coast: 0 })).toBe('never in the bright light');
+    expect(kindOf({ engine: 1.5, brake: 0.5, sling: 0, coast: 1 })).toMatch(
+      /^engine \(1.50 s engine/,
+    );
+    expect(kindOf({ engine: 0.2, brake: 0.5, sling: 0, coast: 0.1 })).toMatch(/^braking/);
+    expect(kindOf({ engine: 0.2, brake: 0.5, sling: 0, coast: 0.8 })).toMatch(/^coasting/);
+    expect(kindOf({ engine: 0.2, brake: 0, sling: 0.9, coast: 0.1 })).toMatch(/^on the sling/);
+    expect(kindOf({ engine: 0, brake: 0, sling: 0, coast: 0 })).toBe('never in the bright light');
   });
 
   it('knows when the gate opens', () => {
