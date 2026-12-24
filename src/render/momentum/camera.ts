@@ -225,6 +225,10 @@ export class FlightCamera {
     this.stick.x = clamp(x, 1);
     this.stick.y = -clamp(y, 1);
   }
+  /** Looks at once where the stick asks: another camera has already turned there. */
+  snapLook(): void {
+    Object.assign(this.look, this.stickLook());
+  }
   /** `amount` 0..1. */
   jolt(amount: number): void {
     this.shake = Math.max(this.shake, amount);
@@ -424,8 +428,17 @@ export class FlightCamera {
 
   /** The right stick: sideways looks left and right, back looks behind, forward tilts the view up. */
   private swivel(dt: number): void {
+    const { look } = this;
+    const { perPoint, settle } = TUNING.look;
+    const { yaw, pitch } = this.stickLook();
+    const most = this.values.swivelSpeed * perPoint * dt;
+    const k = approach(settle, dt);
+    look.yaw = look.yaw + clamp((yaw - look.yaw) * k, most);
+    look.pitch += clamp((pitch - look.pitch) * k, most);
+  }
+  /** Where the stick asks to look, rad. */
+  private stickLook(): { yaw: number; pitch: number } {
     const { stick, look } = this;
-    const { perPoint, settle, up } = TUNING.look;
     let yaw = (stick.x * Math.PI) / 2;
     if (stick.y < 0) {
       // Straight back is behind on either side, so it goes on the way it is already turned.
@@ -433,10 +446,6 @@ export class FlightCamera {
       const reach = Math.min(1, Math.hypot(stick.x, stick.y));
       yaw = side * reach * Math.atan2(Math.abs(stick.x), stick.y);
     }
-    const pitch = Math.max(0, stick.y) * up;
-    const most = this.values.swivelSpeed * perPoint * dt;
-    const k = approach(settle, dt);
-    look.yaw = look.yaw + clamp((yaw - look.yaw) * k, most);
-    look.pitch += clamp((pitch - look.pitch) * k, most);
+    return { yaw, pitch: Math.max(0, stick.y) * TUNING.look.up };
   }
 }

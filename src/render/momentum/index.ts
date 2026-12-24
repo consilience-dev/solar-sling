@@ -43,6 +43,7 @@ import { LandmarkStar, landmarkOf } from './landmark';
 import { LandmarkBody } from './landmark-body';
 import { LandmarkSystem, systemOf } from './landmark-system';
 import { LandmarkWorld, type WorldLandmark } from './landmark-world';
+import type { CourseBody } from './leaving';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
@@ -62,7 +63,7 @@ type FlightState = momentum.FlightState;
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
-export type { Approach, CameraMode, CameraValues, FreeLooks, Landing, Taken, UpRule };
+export type { Approach, CameraMode, CameraValues, CourseBody, FreeLooks, Landing, Taken, UpRule };
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -84,6 +85,11 @@ export interface FlightView extends SceneSource {
   setShips(ships: readonly (GhostShip | null)[]): void;
   /** Where the free camera looks. */
   setFreeLooks(looks: FreeLooks): void;
+  /**
+   * The star and the big bodies of the course, for a view that goes on from this one. A black hole is not among them:
+   * it bends the sky of this view.
+   */
+  bodies(): readonly CourseBody[];
   /** The next `update` shows another moment of a flight: the camera, the trails and the sparks begin anew. */
   jump(): void;
   /** What the ship takes in the next seconds with hands off. It gets a white rim. Call it whenever that changes. */
@@ -454,6 +460,10 @@ export function createFlightView(host: ViewHost): FlightView {
       lock = skyW = landing = null;
     },
 
+    bodies() {
+      const { star, body, world } = parts ?? {};
+      return [star, body, world?.isHole ? null : world].filter((b) => !!b);
+    },
     buoysPassed: () => parts?.rings.passed ?? 0,
     buoyStep: () => parts?.rings.last ?? 0,
     buoySide: () => parts?.rings.side(camera) ?? 0,
