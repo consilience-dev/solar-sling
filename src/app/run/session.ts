@@ -55,6 +55,8 @@ export class RunSession {
   prev!: momentum.Flight;
   /** What happened since the page last emptied it. */
   readonly events: momentum.FlightEvent[] = [];
+  /** The results of the last run flown to its end with no part flown again, to compare the next one with. */
+  before: readonly starRun.SectionResult[] | null = null;
   /** Time that is not flown yet, s. Less than a step. */
   private carry = 0;
 
@@ -68,6 +70,7 @@ export class RunSession {
 
   /** The whole run from its start, and no longer practice. */
   restart(): void {
+    if (starRun.isOver(this.run) && !this.run.isPractice) this.before = this.run.results;
     this.run = starRun.createRun(this.plan);
     this.enter();
   }

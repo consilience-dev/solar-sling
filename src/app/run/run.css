@@ -1,0 +1,10 @@
+/* What the page of the run has beyond the crossing's. On a low screen its line stands beside the timeline, not on it. */
+@media (min-aspect-ratio: 1) and (max-height: 560px) {
+  .result {
+    left: 56%;
+    justify-content: flex-start;
+  }
+  .line {
+    text-align: left;
+  }
+}

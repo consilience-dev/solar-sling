@@ -1,11 +1,13 @@
 import '@/ui/fonts';
 import '../crossing/crossing.css';
+import './run.css';
 import { fetchedMap } from '@/pieces';
 import { defaultQuality } from '@/render/core/quality';
 import { openRun, wayOut } from '@/render/run';
 import { crossing, momentum, starRun } from '@/sim';
 import { createRaceDisplay, type FlightData } from '@/ui/race';
 import { createCrossingDisplay } from '@/ui/race/crossing';
+import { createTimeline } from '@/ui/race/timeline';
 import type { Commands } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
 import { displayNow, displayPlan } from '../crossing/choices';
@@ -18,6 +20,7 @@ import { keyboardRows, padRows } from '../proto/hud';
 import { Sound } from '../proto/sound';
 import { applySettings, cameraValues, loadSettings } from '../proto/tune';
 import { FIRST_RUN, fetchSystems, RunSession, runLine, runTuning } from './session';
+import { timelineOf } from './timeline';
 
 /** The first run as one flight: a system, its gate, a crossing and the arrival, with no cut and no loading between. */
 
@@ -63,6 +66,7 @@ async function start(): Promise<void> {
   const sound = new Sound();
   const race = createRaceDisplay(overlay, { again: () => {}, next: () => {}, watch: () => {} });
   const cross = createCrossingDisplay(overlay);
+  const timeline = createTimeline(overlay);
   const held = nothingHeld();
   const hands = noHands();
   const moment = newMoment();
@@ -224,6 +228,7 @@ async function start(): Promise<void> {
     show('crossing');
   }
   function restart(): void {
+    timeline.show(null);
     session.restart();
     since = -1;
     isFlying = false;
@@ -294,7 +299,8 @@ async function start(): Promise<void> {
     if (isThere && since > TUNING.cardAfter && page.dataset.shows !== 'result') {
       line.textContent = `${runLine(run)} · ${joins}`;
       copy.textContent = 'Copy';
-      cross.card(true);
+      cross.show(false);
+      timeline.show(timelineOf(run, session.before));
       show('result');
     }
   }

@@ -79,6 +79,23 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
     expect(runLine(session.run)).toContain('practice');
   });
 
+  it('compares a run with the last whole one, not with practice or one given up', () => {
+    const session = flyThrough(momentum.linePilot(lines.ace));
+    const { results } = session.run;
+    session.restart();
+    expect(session.before).toBe(results);
+    session.advance(1, momentum.linePilot(lines.ace));
+    session.restart();
+    expect(session.before).toBe(results);
+    session.restartSection();
+    const pilot = momentum.linePilot(lines.cadet);
+    for (let t = 0; t < 90 && !starRun.isOver(session.run); t += FRAME)
+      session.advance(FRAME, pilot);
+    expect(starRun.isOver(session.run)).toBe(true);
+    session.restart();
+    expect(session.before).toBe(results);
+  });
+
   it('knows its systems by id and version', () => {
     expect(() => buildSystem({ type: 'system', map: 'lighthouse', version: 99 })).toThrow();
     expect(() => buildSystem({ type: 'system', map: 'elsewhere', version: 1 })).toThrow();

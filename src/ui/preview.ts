@@ -5,6 +5,7 @@ import type { FlightHud } from './cruise-moves';
 import './fonts';
 import { CROSSING_PREVIEWS, showCrossingPreview } from './race/crossing/previews';
 import { RACE_PREVIEWS, showRacePreview } from './race/previews';
+import { showTimelinePreview, TIMELINE_PREVIEWS } from './race/timeline/previews';
 import { ARRIVAL_PREVIEWS } from './screens/arrival/mock';
 import { CODEX_PREVIEWS } from './screens/codex/mock';
 import { ENDING_PREVIEWS } from './screens/ending/mock';
@@ -270,9 +271,10 @@ const names = [
   ...Object.keys(PREVIEWS),
   ...Object.keys(RACE_PREVIEWS),
   ...Object.keys(CROSSING_PREVIEWS),
+  ...Object.keys(TIMELINE_PREVIEWS),
 ];
 window.__ui = { ready: false, names };
-const isRace = name in RACE_PREVIEWS || name in CROSSING_PREVIEWS;
+const isRace = name in RACE_PREVIEWS || name in CROSSING_PREVIEWS || name in TIMELINE_PREVIEWS;
 const setup = PREVIEWS[name];
 if (!setup && !isRace) throw new Error(`unknown preview '${name}', try: ${names.join(', ')}`);
 
@@ -281,7 +283,8 @@ window.addEventListener('resize', () => paintBackdrop(canvas));
 const store = createMockStore();
 if (setup) mountUi(ui, store, { overlay: setup(store) });
 else if (name in RACE_PREVIEWS) showRacePreview(ui, name);
-else showCrossingPreview(ui, name);
+else if (name in CROSSING_PREVIEWS) showCrossingPreview(ui, name);
+else showTimelinePreview(ui, name);
 if (name === 'goal') document.querySelector<HTMLElement>('.title-start')?.click();
 await document.fonts.ready;
 // The galaxy map paints itself over several frames.
