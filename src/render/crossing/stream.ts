@@ -21,7 +21,7 @@ const TUNING = {
   /** The nearest that one passes the ship, where the farthest is 1. */
   nearest: 0.08,
   /** How much of its way each star goes in a second of coast. */
-  speed: 0.3,
+  speed: 0.45,
   /** s: a crossing without a coast covers its middle in about this. */
   least: 0.7,
   /** How far a star of the outermost ring gets, as the tangent of half its angle. */
