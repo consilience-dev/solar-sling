@@ -211,7 +211,7 @@ async function go(): Promise<void> {
   isFlying = true;
   (document.activeElement as HTMLElement | null)?.blur();
   picture.restart();
-  display.start(displayPlan(plan, before));
+  display.start(displayPlan(crossing, plan, before));
   hasFlown = true;
   show('crossing');
 }
