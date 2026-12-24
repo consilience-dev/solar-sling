@@ -84,6 +84,8 @@ for (const [i, seed] of seeds.entries()) {
   const { runs, perfect, steady, twice } = report;
   const rows = [...perfect, ...steady, ...twice.map((t) => t.row)];
   const plans = rows.map(({ letter, tried }) => ({ letter, plan: tried.plan }));
+  for (const { radii, tried } of report.rungs)
+    if (tried) plans.push({ letter: `D${radii ?? ''}`, plan: tried.plan });
   writeFileSync(
     join(values.out, `${file}.json`),
     JSON.stringify({ seed, arrival, plans, runs }, null, 1),

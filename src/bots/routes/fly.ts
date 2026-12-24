@@ -1,7 +1,7 @@
 import { acos, atan2, clamp, PI } from '@/core/dmath';
 import { flight, momentum } from '@/sim';
 import { cross, dot, length, minus, plus, times, unit, type Vec } from './maths';
-import { ENTRY_W, fromStar, type Mark, type Place, type Star, shifted } from './track';
+import { above, ENTRY_W, fromStar, type Mark, type Place, type Star, shifted } from './track';
 
 /** How a flight went past its star. */
 export interface Shape {
@@ -40,6 +40,12 @@ export interface Flown {
   seconds: number;
   /** At the gate. */
   charge: number;
+  /** When it had light enough to open the gate, s, or the end of the flight if it never had. */
+  opened: number;
+  /** Nearest to the surface of the star that the gate asks for, cu. */
+  depth: number;
+  /** The cu that it kept to spare over the height that hands can hold at every star. Less than 0 where it grazed one. */
+  spare: number;
   hits: number;
   fuel: number;
   top: number;
@@ -55,6 +61,8 @@ export interface Flown {
 }
 
 const TUNING = {
+  /** No hand holds a line nearer to the surface of a star than this share of its radius. */
+  graze: 0.1,
   /** A flight that is not there by then never is, s. */
   most: 100,
   /** Steps from one look at the way past the star to the next, and from one point of the path to the next. */
@@ -97,12 +105,14 @@ export function fly(
   const dt = flight.STEP_SECONDS;
   const path: Flown['path'] = [];
   let [top, slowing, braking, reversed] = [0, 0, 0, 0];
+  let opened: number | null = null;
   const passes = place.stars.map((star) => passOf(star, s));
   const gaps = gapsOf(place);
   let was = length([s.vx, s.vy, s.vz]);
   for (let i = 0; s.outcome === null && s.seconds < most; i++) {
     if (i % TUNING.trace === 0) path.push({ x: s.x, y: s.y, z: s.z });
     momentum.stepFlight(s, pilot(s), dt);
+    if (s.charge >= 1) opened ??= s.seconds;
     const speed = length([s.vx, s.vy, s.vz]);
     top = Math.max(top, speed);
     if (was - speed > TUNING.falls * dt) slowing += dt;
@@ -119,6 +129,11 @@ export function fly(
     arrived: s.outcome === 'arrived',
     seconds: s.seconds,
     charge: s.charge,
+    opened: opened ?? s.seconds,
+    depth: passes[place.charging]!.tell().height,
+    spare: Math.min(
+      ...passes.map((p, i) => p.tell().height - TUNING.graze * place.stars[i]!.radius),
+    ),
     hits: s.hits,
     fuel: s.fuel,
     top,
@@ -133,7 +148,7 @@ export function fly(
 }
 
 /** Keeps an eye on how a ship goes past a star. */
-interface Pass {
+export interface Pass {
   look: (s: momentum.Flight, speed: number) => void;
   tell: () => Pick<Shape, 'side' | 'height' | 'speed' | 'swept'>;
   /** When it was nearest, s, and by how many degrees it turned there. */
@@ -141,7 +156,7 @@ interface Pass {
   turn: () => number;
 }
 
-function passOf(star: Star, begin: momentum.Flight): Pass {
+export function passOf(star: Star, begin: momentum.Flight): Pass {
   let nearest = Number.POSITIVE_INFINITY;
   let speedThere = 0;
   let when = 0;
@@ -155,13 +170,14 @@ function passOf(star: Star, begin: momentum.Flight): Pass {
     look: (s, speed) => {
       const here = fromStar(star, s);
       const far = length(here);
-      if (far < nearest) {
-        nearest = far;
+      const height = above(star, s);
+      if (height < nearest) {
+        nearest = height;
         speedThere = speed;
         when = s.seconds;
       }
       const heading = unit([s.vx, s.vy, s.vz]);
-      if (far - star.radius <= TUNING.reach) {
+      if (height <= TUNING.reach) {
         const axis = cross(course, heading);
         const angle = acos(clamp(dot(course, heading), -1, 1));
         if (length(axis) > 0) turn = plus(turn, unit(axis), angle);
@@ -176,7 +192,7 @@ function passOf(star: Star, begin: momentum.Flight): Pass {
     },
     tell: () => ({
       side: side ?? 0,
-      height: nearest - star.radius,
+      height: nearest,
       speed: speedThere,
       swept: (swept * 180) / PI,
     }),

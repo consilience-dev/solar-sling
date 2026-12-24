@@ -1,6 +1,6 @@
 import { acos, clamp, cos, exp, PI, sin, TAU } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
-import { crossingSeconds, FULL_CHARGE } from './clocks';
+import { CROSSINGS, crossingSeconds, FULL_CHARGE } from './clocks';
 import { FEW_STARTS, type Flown, fly, LONGEST, type Past, type Shape, STARTS } from './fly';
 import {
   beside,
@@ -140,6 +140,8 @@ const TUNING = {
   markOut: 0.7,
   /** What a second too many on the ship's clock counts for in a climb that has a limit there. */
   outside: 4,
+  /** What a cu too near to the star counts for in a climb that has to stay out, s. */
+  tooDeep: 0.05,
   /** Plans in a job, and how fast a flight of the coarse grid has to be on the straight lines past the star, cu/s. */
   batch: 16,
   coarse: 180,
@@ -169,13 +171,21 @@ export interface Tried {
 }
 
 /** Seconds on a clock. The crossing is the shortest one: a longer one adds the same to every flight. */
-export function secondsOn(clock: Clock, f: Flown, lightYears = 4): number {
+export function secondsOn(clock: Clock, f: Flown, lightYears: number = CROSSINGS[0]): number {
   if (!f.arrived) return TUNING.lost;
   return clock === 'finish' ? f.seconds : f.seconds + crossingSeconds(f.charge, lightYears);
 }
 
 export const score = (clock: Clock, { flights }: Tried): number =>
   mean(flights.map((f) => secondsOn(clock, f)));
+
+/** The nearest that its flights came to the surface of the star that the gate asks for, on the average, cu. */
+export const depthOf = ({ flights }: Tried): number => mean(flights.map((f) => f.depth));
+/** The same over the height that hands can hold, at every star. The flight that speaks for the rest may not graze one either. */
+export function spareOf({ flights, shape }: Tried): number {
+  const middle = flights.find((f) => f.shape === shape);
+  return Math.min(mean(flights.map((f) => f.spare)), middle?.spare ?? Number.POSITIVE_INFINITY);
+}
 
 export function tryPlan(place: Place, plan: Plan, skill: Skill = PERFECT, most = LONGEST): Tried {
   const flown = fly(place, routePilot(place, plan, skill), { most, mark: plan.mark });
@@ -438,11 +448,16 @@ function climb(
   attempt: (plan: Plan, most: number) => Tried,
   isBound: boolean,
   within = Number.POSITIVE_INFINITY,
+  above?: number,
 ): Tried {
   const rng = makeRng(seed);
-  /** Behind `within` every second counts for several, so that a climb may begin out there and comes in. */
+  /** Behind `within`, and nearer to the star than `above`, it costs so much that a climb may begin there and comes in. */
+  const tooDeep = (t: Tried): number =>
+    above === undefined ? 0 : Math.max(0, above - depthOf(t), -spareOf(t));
   const cost = (t: Tried): number =>
-    score(clock, t) + TUNING.outside * Math.max(0, score('ship', t) - within);
+    score(clock, t) +
+    TUNING.outside * Math.max(0, score('ship', t) - within) +
+    TUNING.tooDeep * tooDeep(t);
   /** A climb on both clocks tries all charges, as one for the ship's clock does. */
   const kind = within === Number.POSITIVE_INFINITY ? clock : 'ship';
   let best = start;
@@ -592,6 +607,8 @@ export type Job =
       isBound: boolean;
       /** It should take no longer than this on the ship's clock, s. */
       within?: number;
+      /** It should come no nearer than this to the surface of the star that the gate asks for, cu, and graze no star. */
+      above?: number;
     };
 
 /** Does the jobs, in any order, and gives their results in the order of the jobs. */
@@ -619,6 +636,7 @@ export function work(place: Place, job: Job): Tried[] {
       attempt,
       job.isBound,
       job.within,
+      job.above,
     ),
   ];
 }

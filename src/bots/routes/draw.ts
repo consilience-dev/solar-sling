@@ -1,4 +1,6 @@
 import type { momentum } from '@/sim';
+import { CROSSINGS } from './clocks';
+import { ladderText } from './depth';
 import { nameOfSide } from './fly';
 import { length, minus } from './maths';
 import { type Check, quietText, type Report, type Row } from './report';
@@ -345,7 +347,7 @@ const checkText = (c: Check): string =>
 
 /** The report in Markdown. `picture` is the file of its map. */
 export function writeReport(report: Report, picture: string, rules: number): string {
-  const { place, perfect, steady, twice, best, obvious, checks, boosts } = report;
+  const { place, perfect, steady, twice, best, rungs, obvious, checks, boosts } = report;
   const { id, version, arrival } = place.track;
   const missed = checks.filter((c) => c.verdict === 'fail');
   const about = (names: string[]): Check[] =>
@@ -362,7 +364,7 @@ Flown with flight rules version ${rules}, the ship with the sling and no keel, $
 
 ## 1. The routes
 
-The perfect pilot, one flight each. The crossing is 4 light-years. "In front" is the inside of the bend from the start to the gate, and "behind" is round the far side of the star.${arrival ? ` A pilot chooses where to arrive, ${arrival.least ? `${arrival.least} to ${arrival.radius} cu` : `up to ${arrival.radius} cu`} from the line through the star's middle, and the table says where as the incoming ship sees it. The obvious way starts where the map does.` : ''}
+The perfect pilot, one flight each. The crossing is ${CROSSINGS[0]} light-years. "In front" is the inside of the bend from the start to the gate, and "behind" is round the far side of the star.${arrival ? ` A pilot chooses where to arrive, ${arrival.least ? `${arrival.least} to ${arrival.radius} cu` : `up to ${arrival.radius} cu`} from the line through the star's middle, and the table says where as the incoming ship sees it. The obvious way starts where the map does.` : ''}
 
 ${HEAD}
 ${perfect.map((r) => rowText(r, arrival)).join('\n')}
@@ -392,7 +394,11 @@ ${table(about(['Z4', 'Z16', 'Z17', 'K3']))}
 
 These are judged on every run found, after a hunt for runs that are nearly the best on both clocks.
 
-${table(about(['C4', 'Z13']))}
+${table(about(['C4', 'C5', 'Z13']))}
+
+What it is worth to fly deep into the light: the best leg, which is the ship's clock with a crossing of ${CROSSINGS[0]} light-years, for a ship that never comes nearer to the middle of the star than so many of its radii, and grazes no other.
+
+${ladderText(rungs)}
 
 Each ghost at its best on the ship's clock:
 

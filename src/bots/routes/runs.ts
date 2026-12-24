@@ -9,17 +9,30 @@ export interface Run extends Record<Clock, number> {
   charge: number;
 }
 
-/** Every run that a search found, and the best of the obvious way on each clock. Those of several searches add up. */
-export interface Runs {
+/** The runs of either pilot. */
+export interface Pilots {
   perfect: Run[];
   steady: Run[];
-  obvious: Run[];
 }
+
+/** Every run that a search found, and the best of the obvious way on each clock. Those of several searches add up. */
+export interface Runs extends Pilots {
+  obvious: Run[];
+  /** Runs that graze no star, as a hand would fly them, from a search for these alone. */
+  clear: Pilots;
+}
+
+/** For the checks that are made a second time on the roads that a hand can hold. */
+export const NO_GRAZE = 'on roads that stay outside 1.1 radii of every star';
 
 export const together = (all: readonly Runs[]): Runs => ({
   perfect: all.flatMap((r) => r.perfect),
   steady: all.flatMap((r) => r.steady),
   obvious: all.flatMap((r) => r.obvious),
+  clear: {
+    perfect: all.flatMap((r) => r.clear.perfect),
+    steady: all.flatMap((r) => r.clear.steady),
+  },
 });
 
 export const least = (runs: readonly Run[], clock: Clock): Run =>
