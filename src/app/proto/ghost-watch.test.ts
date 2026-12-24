@@ -48,8 +48,11 @@ describe('watching a run that goes back to its last ring', () => {
     const recorder = new ghosts.FlightRecorder(flight, COURSE, viewAt(0));
     const pilot = momentum.carefulPilot({ cruise: 150 });
     while (flight.outcome === null) {
-      const isBack = flight.seconds > 4 && flight.seconds < 5;
-      const input = ghosts.roundInput({ ...pilot(flight), back: isBack }, tuning);
+      // It turns away from its ring at full thrust until it is lost, and then goes back.
+      const isAstray = flight.returns === 0 && flight.seconds > 4;
+      const astray = { ...momentum.idle(), yaw: flight.seconds < 5 ? 1 : 0, thrust: 1 };
+      const hands = isAstray ? { ...astray, back: flight.offer !== null } : pilot(flight);
+      const input = ghosts.roundInput(hands, tuning);
       momentum.stepFlight(flight, input, DT);
       recorder.step(input, viewAt(0));
     }

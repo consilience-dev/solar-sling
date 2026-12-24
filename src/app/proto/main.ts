@@ -17,6 +17,7 @@ import {
   gaugesOf,
   HULL,
   isFreeFlight,
+  isHeldByGas,
   isPastEdge,
   keepFresh,
   ringsOf,
@@ -64,7 +65,6 @@ import {
   turningFor,
 } from './tune';
 import type { FlightView, Gauges } from './view';
-import { backOffer } from './way-back';
 
 const TUNING = {
   /** The model's tick, real seconds. */
@@ -133,6 +133,8 @@ const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
 const LANDING_TOAST = 'Come down slower than 40, belly first, to glide';
 const LET_GO_TOAST = 'Let go of the trigger. Out here nothing slows you down';
 const CHARGE_TOAST = 'Fly close to the star to charge. Then the gate opens';
+const FREE_TOAST = 'The gas is the safe way. Turn the nose out of it and burn to fly free';
+const HELD_TOAST = 'The gas holds you. Point the nose across it to get out';
 const GUIDE_TIP =
   'You know the safe way now, so its arrows are gone. There are faster ones. Sliders bring the arrows back.';
 const GLIDE_TOAST = 'Glide. Keep the belly toward the hull';
@@ -231,9 +233,6 @@ class Page {
   private flight: Flight;
   private readonly prev: Flight;
   private readonly lock: RingLock;
-  /** Whether the pilot is lost, and so may go back to the last ring. */
-  private lost = new momentum.LostWatch();
-  private canGoBack = false;
   private readonly held: Held = nothingHeld();
   private readonly hands = noHands();
   private readonly gauges: Gauges = { fuel: 1, boosts: 0 };
@@ -388,8 +387,6 @@ class Page {
     this.seed = seed;
     this.flight = this.newFlight();
     this.lock.reset(this.flight.leg);
-    this.lost = new momentum.LostWatch();
-    this.canGoBack = false;
     copyState(this.prev, this.flight);
     this.carry = 0;
     this.endedFor = 0;
@@ -618,15 +615,12 @@ class Page {
       },
       this.hands,
     );
-    // Going back is a net for a pilot who is lost, and no brake for one who is not.
-    this.hands.back &&= this.canGoBack;
     // The ship flies on exactly the hands that are recorded, to 1/128 of the stick.
     const input = ghosts.roundInput(this.pilot ? this.pilot(s) : toModel(this.hands), this.tuning);
     momentum.stepFlight(s, input, TUNING.step);
     this.recorder?.step(input, this.pilotView());
     if (isFreeFlight(s.leg)) keepFresh(s);
     this.lock.follow(s);
-    this.canGoBack = this.lost.update(s, TUNING.step) && !isFreeFlight(s.leg) && s.outcome === null;
     if (s.events.some(({ type }) => type === 'back')) {
       // The ship did not fly there, so nothing is drawn in between.
       copyState(this.prev, s);
@@ -701,15 +695,19 @@ class Page {
       dt,
     );
     this.hud.prompt(move, this.lock.index === GATE);
-    const canGoBack = isFlying && this.canGoBack;
-    this.hud.offerBack(canGoBack ? backOffer(s) : null);
+    this.hud.offerBack(isFlying ? s : null);
     // A prompt covers a line of words, so this one waits for its end.
     if (isFlying && LADDER.includes(this.seed)) {
       const speed = Math.hypot(s.vx, s.vy, s.vz);
       // To a ship that flies away from its ring it is the wrong advice.
-      const canShow = move === null && !canGoBack && isOnWay(s, this.lockedRing());
+      const canShow = move === null && s.offer === null && isOnWay(s, this.lockedRing());
       if (this.coach.letGo(this.hands.thrust > 0, speed, dt, canShow))
         this.hud.toast(LET_GO_TOAST, now, TUNING.edgeToast);
+    }
+    if (isFlying && ghosts.isSystem(s.leg)) {
+      const isHeld = this.hands.thrust > 0 && isHeldByGas(s);
+      if (this.coach.heldByGas(isHeld, dt, move === null && s.offer === null))
+        this.hud.toast(HELD_TOAST, now, TUNING.edgeToast);
     }
     for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {
       const { type, cause } = event;
@@ -871,7 +869,10 @@ class Page {
   private tellMarks(s: Readonly<Flight>, now: number): void {
     if (s.seconds > 0 && !this.hasBegun) {
       this.hasBegun = true;
-      if (this.coach.explain('charge')) this.hud.toast(CHARGE_TOAST, now, TUNING.chargeToast);
+      // The first arrival is by the safe way. After it there is a faster one to find.
+      const isFirst = this.settings.guide === 'first';
+      if (this.coach.explain(isFirst ? 'charge' : 'flyFree'))
+        this.hud.toast(isFirst ? CHARGE_TOAST : FREE_TOAST, now, TUNING.chargeToast);
     }
     for (const { name, gaps } of this.race.splits({
       charge: s.charge,

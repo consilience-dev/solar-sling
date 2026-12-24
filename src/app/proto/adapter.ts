@@ -82,6 +82,20 @@ export function gasRound(s: Readonly<Flight>): 'stream' | 'dust' | 'mist' {
 /** Slower gas than this is mist, cu/s. */
 const STREAM = 10;
 
+/**
+ * A stream takes back what the engine gives: the nose is off its flow, and not far enough to get out soon. A nose
+ * along the flow is there on purpose.
+ */
+export function isHeldByGas(s: Readonly<Flight>): boolean {
+  const flow = map.gasAt(s.leg.mist ?? [], s)?.flow;
+  const speed = flow ? Math.hypot(...flow) : 0;
+  if (!flow || speed <= STREAM) return false;
+  const along = Math.abs(flow[0] * s.nose[0] + flow[1] * s.nose[1] + flow[2] * s.nose[2]) / speed;
+  return along < NOSE.along && along > NOSE.across;
+}
+/** The nose is along a flow within 10 degrees of it, and across it from 60 degrees on, as cosines. */
+const NOSE = { along: 0.985, across: 0.5 };
+
 /** The ship is where a current carries it back in. */
 export function isPastEdge({ x, y, z, leg, tuning }: Readonly<Flight>): boolean {
   const { bounds } = leg;

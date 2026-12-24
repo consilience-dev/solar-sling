@@ -37,7 +37,7 @@ import type { GhostWatch } from './ghost-watch';
 import type { RowMove } from './row';
 import { type Picture, type Settings, SLIDERS, type Turning } from './tune';
 import { type WatchActions, WatchBar } from './watch-bar';
-import { type BackOffer, backPrompt } from './way-back';
+import { backPrompt } from './way-back';
 
 const TUNING = {
   /** Stick travel that says that the hands do something. */
@@ -344,7 +344,7 @@ export class Hud {
     el('span', 'cap on', this.nameOf(action));
 
   private target = 'this ring';
-  private offered: BackOffer | null = null;
+  private lost: Parameters<typeof backPrompt>[0] | null = null;
 
   /** While it is up it takes the place of a teaching line. */
   prompt(move: Move | null, isGate = false): void {
@@ -353,12 +353,12 @@ export class Hud {
   }
 
   /** The way back to the last ring, for as long as it is open. It comes before every other line. */
-  offerBack(offer: BackOffer | null): void {
-    this.offered = offer;
+  offerBack(s: Parameters<typeof backPrompt>[0] | null): void {
+    this.lost = s;
   }
 
   private promptOf(now: number): Prompt | null {
-    if (this.offered) return backPrompt(this.offered, this.nameOf('back'));
+    if (this.lost?.offer) return backPrompt(this.lost, this.nameOf('back'));
     const isPad = this.device === 'pad';
     const cap = { key: this.nameOf('dodge') };
     if (this.prompted === 'dodge')
