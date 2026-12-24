@@ -6,6 +6,7 @@ import {
   chargeText,
   clockText,
   gapText,
+  gapTone,
   headline,
   hitsText,
   lightRange,
@@ -49,7 +50,7 @@ const Row = ({ rival, watch }: { rival: Rival; watch: () => void }) => (
     </th>
     <td class="race-note">{rivalNote(rival)}</td>
     <td>{clockText(rival.seconds)}</td>
-    <td class={rival.gap > 0 ? 'race-behind' : 'race-ahead'}>{gapText(rival.gap)}</td>
+    <td class={gapTone(rival.gap)}>{gapText(rival.gap)}</td>
     <td>
       {rival.canWatch && (
         <button type="button" class="race-watch" aria-label={`Watch ${rival.name}`} onClick={watch}>
@@ -65,9 +66,7 @@ const Splits = ({ splits }: Pick<SystemResult, 'splits'>) => (
     {splits.map(({ name, seconds, gap }) => (
       <li key={name}>
         <small>{name}</small> {clockText(seconds)}
-        {gap !== null && (
-          <span class={gap > 0 ? 'race-behind' : 'race-ahead'}> {gapText(gap)}</span>
-        )}
+        {gap !== null && <span class={gapTone(gap)}> {gapText(gap)}</span>}
       </li>
     ))}
   </ol>

@@ -73,6 +73,12 @@ export function crossingText({
   return { ...text, key: Object.values(text).join() };
 }
 
+/** Its colour. A gap that reads as nothing has none. */
+export function gapTone(seconds: number): string {
+  if (gapText(seconds) === '0.0 s') return '';
+  return seconds > 0 ? 'race-behind' : 'race-ahead';
+}
+
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export const hitsText = (hits: number): string => (hits === 0 ? 'No hits' : count(hits, 'hit'));

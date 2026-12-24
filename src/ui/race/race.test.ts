@@ -6,6 +6,7 @@ import {
   bestText,
   clockText,
   gapText,
+  gapTone,
   headline,
   hitsText,
   lightRange,
@@ -56,6 +57,10 @@ const RESULT: ResultData = {
 };
 
 describe('the words of a race', () => {
+  it('gives a gap that reads as nothing no colour', () => {
+    expect([-0.04, 0.04, -0.06, 0.06].map(gapTone)).toEqual(['', '', 'race-ahead', 'race-behind']);
+  });
+
   it('says the hits first where a ship cannot be wrecked, and a clean flight as one', () => {
     expect(titleOf({ ...RESULT, hits: 5 })).toBe('You arrived');
     expect(titleOf({ ...RESULT, hits: 5, isSafe: true })).toBe('You arrived with 5 hits');
