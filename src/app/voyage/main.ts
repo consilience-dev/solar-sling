@@ -22,6 +22,14 @@ const TUNING = {
   /** The ship looks at the wall of the canyon. */
   toward: [-0.2, -0.8, -0.8] as voyage.Vec,
   target: 'proxima-b',
+  /** Other flights to watch: into the deep gas of a giant, and to the made star. */
+  giant: 'jupiter',
+  /** The made star that is there without being asked for: a living world with seas, and a giant with moons of ice. */
+  system: '1-1597',
+  /** Stars that "Another star" picks from. */
+  stars: 36 ** 5,
+  /** So many are looked at for a living world. One star in six has one. */
+  tries: 200,
   /** The hands take over from the computer when they push further than this. */
   hands: 0.35,
   /** Seconds that a note stays. */
@@ -68,23 +76,41 @@ host.append(canvas);
 const bar = make('i');
 const loading = make('div', { className: 'loading' }, 'Fetching Mars', make('b', {}, bar));
 page.append(loading);
-const isStepped = location.hash.startsWith('#step');
+/** `#1-abc` in the address of the page is another star to fly to. Every one that anybody can write down is there. */
+const wanted = /#(1-[0-9a-z]{1,7})/.exec(location.hash)?.[1] ?? TUNING.system;
+let made = voyage.openSystem(wanted);
+let best = bestOf(made);
+/** The best place to go: a living world, or else one with ground, or else a giant. */
+function bestOf(system: voyage.StarSystem): voyage.Body {
+  return system.bodies.filter((b) => b.kind !== 'star').sort((a, b) => worth(b) - worth(a))[0]!;
+}
+function worth(body: voyage.Body): number {
+  const world = body.world;
+  return world?.hasLife ? 3 : body.kind === 'rock' ? (world?.air ? 2 : 1) : 0;
+}
+const isStepped = location.hash.includes('step');
 
 const { game, view } = await openVoyage(canvas, defaultQuality('high'));
-const loaded = await loadGrounds((share) => {
-  bar.style.width = `${100 * share}%`;
-});
+const fetchGrounds = () =>
+  loadGrounds((share) => {
+    bar.style.width = `${100 * share}%`;
+  });
+let loaded = await fetchGrounds();
 let tiles: TileSource;
-const own = () => {
-  tiles = new OwnTiles(loaded.planets, isStepped ? 1000 : 1);
-  view.load({ ...loaded, tiles });
-};
-if (isStepped) own();
-else {
+function useGrounds(): void {
+  const own = () => {
+    tiles = new OwnTiles(loaded.planets, isStepped ? 1000 : 1);
+    view.load({ ...loaded, tiles });
+  };
+  if (isStepped) {
+    own();
+    return;
+  }
   // A browser that refuses helpers still gets its ground, a piece in each frame.
   tiles = new HelperTiles(loaded.planets, own);
   view.load({ ...loaded, tiles });
 }
+useGrounds();
 
 const resize = () =>
   game.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight), devicePixelRatio || 1);
@@ -92,12 +118,15 @@ addEventListener('resize', resize);
 resize();
 showPictureSign(game);
 
-const bodies = voyage.SYSTEMS.flatMap((s) => s.bodies.map((b) => ({ body: b, system: s.name })));
+const listBodies = () => voyage.SYSTEMS.flatMap((s) => s.bodies.map((body) => ({ body })));
+let bodies = listBodies();
 let target = TUNING.target;
 let state = voyage.createVoyage(TUNING.start, loaded.grounds, 0, undefined, TUNING.toward);
 let shown = state;
 const last = { at: [...state.at], nose: [...state.nose], up: [...state.up], system: state.system };
 let isWatching = false;
+/** While the worlds of another star are being built, nothing flies. */
+let isOpening = false;
 let watched = 0;
 let time = 0;
 let left = 0;
@@ -119,13 +148,19 @@ const mark = make('div', { className: 'mark' }, make('i'), make('span'));
 const note = make('div', { className: 'note' });
 const proof = make('div', { className: 'proof' });
 const pick = make('select', { ariaLabel: 'Where to' });
-for (const system of voyage.SYSTEMS) {
-  const group = make('optgroup', { label: `System of ${system.name}` });
-  for (const { body } of bodies.filter((b) => b.system === system.name))
-    group.append(make('option', { value: body.id }, body.name));
-  pick.append(group);
+function fillPick(): void {
+  pick.replaceChildren(
+    ...voyage.SYSTEMS.map((system) =>
+      make(
+        'optgroup',
+        { label: `System of ${system.name}` },
+        ...system.bodies.map((body) => make('option', { value: body.id }, body.name)),
+      ),
+    ),
+  );
+  pick.value = target;
 }
-pick.value = target;
+fillPick();
 pick.onchange = () => {
   target = pick.value;
   pick.blur();
@@ -142,20 +177,31 @@ const tools = make(
   button('Start again', 'R', 'again'),
   button('Keys', 'H', 'help'),
 );
+const about = make('p');
+const toMade = make('button', { type: 'button', onclick: () => watch(best.id) });
+function tellOfMade(): void {
+  about.textContent = `One flight without a break. Mars is real and measured, and so are the sizes and distances of the known planets. ${made.name} is made up from what is known of real planets, and there are as many more as you want. The higher you are, the faster you can go.`;
+  toMade.textContent = `Watch: ${best.name}`;
+}
+tellOfMade();
 const card = make(
   'section',
   { className: 'card' },
-  make('h1', {}, 'From the ground of Mars to another star'),
-  make(
-    'p',
-    {},
-    'One flight without a break. The distances and the heights of Mars are real; the ground of Proxima b is a guess. The higher you are, the faster you can go.',
-  ),
+  make('h1', {}, 'From the ground of Mars to any other world'),
+  about,
   make(
     'div',
     { className: 'go' },
-    make('button', { type: 'button', onclick: () => run('watch') }, 'Watch the whole flight'),
+    make('button', { type: 'button', onclick: () => run('watch') }, 'Watch: Proxima b'),
+    make(
+      'button',
+      { type: 'button', onclick: () => watch(TUNING.giant) },
+      'Watch: down into Jupiter',
+    ),
+    toMade,
     make('button', { type: 'button', onclick: () => hideCard() }, 'Fly it yourself'),
+    make('button', { type: 'button', onclick: () => another(true) }, 'Another living world'),
+    make('button', { type: 'button', onclick: () => another(false) }, 'Any other star'),
   ),
   make(
     'dl',
@@ -213,6 +259,48 @@ function choose(by: number): void {
   target = bodies[(i + by + bodies.length) % bodies.length]!.body.id;
   pick.value = target;
 }
+/** Starts again on Mars, and the computer flies all the way to the ground of `body`, or into its gas. */
+function watch(body: string): void {
+  hideCard();
+  begin();
+  target = body;
+  pick.value = target;
+  isWatching = true;
+}
+/** Puts a star that nobody has seen yet in the place of the made one. The ship begins again on Mars. */
+async function another(isLiving: boolean): Promise<void> {
+  if (isOpening) return;
+  let star = '';
+  for (let i = 0; i < TUNING.tries; i++) {
+    star = `1-${Math.floor(Math.random() * TUNING.stars).toString(36)}`;
+    if (!isLiving || voyage.hasLife(star)) break;
+  }
+  await openStar(star);
+}
+async function openStar(star: string): Promise<void> {
+  isOpening = true;
+  loading.firstChild!.textContent = 'Building the worlds of a new star';
+  page.append(loading);
+  // The picture of that has to be there before the work begins.
+  await new Promise((go) => setTimeout(go, 50));
+  voyage.SYSTEMS.splice(voyage.SYSTEMS.indexOf(made), 1);
+  made = voyage.openSystem(star);
+  best = bestOf(made);
+  bodies = listBodies();
+  target = best.id;
+  fillPick();
+  tellOfMade();
+  if (tiles instanceof HelperTiles) tiles.close();
+  loaded = await fetchGrounds();
+  useGrounds();
+  begin();
+  if (isStepped) frame(0);
+  else await getReady();
+  view.jump();
+  loading.remove();
+  before = null;
+  isOpening = false;
+}
 function run(command: Command): void {
   if (command === 'help') {
     card.hidden = !card.hidden;
@@ -222,30 +310,40 @@ function run(command: Command): void {
   if (command === 'next') choose(1);
   else if (command === 'before') choose(-1);
   else if (command === 'again') begin();
-  else if (command === 'watch') {
-    begin();
-    target = TUNING.target;
-    pick.value = target;
-    isWatching = true;
-  } else if (state.order) state.order = null;
+  else if (command === 'watch') watch(TUNING.target);
+  else if (state.order) state.order = null;
   else if (command === 'drive') {
     if (state.near.id === target && state.height < 3 * state.near.radius)
       say(`You are at ${nameOf(target)} already. T chooses another place, G lands.`);
     else order('drive', target);
-  } else if (state.near.kind !== 'rock') say(`${nameOf(state.near.id)} has no ground to land on.`);
+  } else if (state.near.kind !== 'rock' && voyage.floatsAt(state.near) === null)
+    say(`${nameOf(state.near.id)} has no ground to land on.`);
   else if (state.height > 12 * state.near.radius) say('Too far from the ground to land.');
   else order('land', state.near.id);
 }
 
 function hear(event: voyage.VoyageEvent): void {
   if (event.type === 'landed') {
-    say(`Landed on ${nameOf(event.body)}. ${tallied()}`);
+    const gauge = gaugeWords();
+    say(
+      gauge
+        ? `${state.near.world?.gas?.floats.isHeld ? 'The field of the ship goes no deeper than this' : 'The gas is as heavy as the ship here, and carries it'}: ${gauge}. ${tallied()}`
+        : `Landed on ${nameOf(event.body)}. ${tallied()}`,
+    );
     isWatching = false;
   } else if (event.type === 'hit') {
     view.jolt(Math.min(1, event.speed / 60));
-  } else if (event.type === 'arrived') say(`${nameOf(event.body)}. The ship is yours. G lands it.`);
+  } else if (event.type === 'arrived')
+    say(`${nameOf(event.body)}. The ship is yours. G takes it down.`);
   else if (event.type === 'system')
     say(`Half way. ${voyage.SYSTEMS[state.system]!.name} is the nearer star now.`);
+}
+/** In deep gas: pressure and warmth outside. */
+function gaugeWords(): string {
+  const gauge = voyage.gaugeAt(state.near, state.height + state.ground);
+  if (!gauge || gauge.bar < 0.01) return '';
+  const { bar, kelvin } = gauge;
+  return `${bar < 10 ? bar.toFixed(bar < 1 ? 2 : 1) : Math.round(bar)} bar, ${Math.round(kelvin - 273)} °C`;
 }
 const tallied = () =>
   `${timeWords(state.seconds)} on your clock, ${timeWords(state.outside)} on the clocks at home.`;
@@ -296,10 +394,10 @@ function between(alpha: number): voyage.Voyage {
 function lead(dt: number): void {
   if (!isWatching || state.order) return;
   watched += dt;
-  const isThere = state.near.id === TUNING.target;
+  const isThere = state.near.id === target;
   if (watched < (isThere ? TUNING.watch.land : TUNING.watch.start)) return;
   watched = 0;
-  order(isThere ? 'land' : 'drive', TUNING.target);
+  order(isThere ? 'land' : 'drive', target);
 }
 
 function step(dt: number): void {
@@ -326,8 +424,13 @@ function display(dt: number, took: number): void {
     if (took > TUNING.wait) waits++;
   }
   const speed = voyage.lengthOf(state.v);
-  speedLine.textContent = state.landed ? 'Landed' : speedWords(speed);
-  placeLine.textContent = `${lengthWords(state.height)} over ${nameOf(state.near.id)}`;
+  const isDeep = voyage.floatsAt(state.near) !== null;
+  speedLine.textContent = state.landed ? (isDeep ? 'Floating' : 'Landed') : speedWords(speed);
+  // Over deep gas heights count from where the pressure is that of the air at home.
+  const over = isDeep ? state.height + state.ground : state.height;
+  const where = `${lengthWords(Math.abs(over))} ${isDeep && over < 0 ? 'down in' : 'over'} ${nameOf(state.near.id)}`;
+  const gauge = gaugeWords();
+  placeLine.textContent = gauge ? `${where} · ${gauge}` : where;
   clockLine.textContent = `Your clock ${timeWords(state.seconds)} · at home ${timeWords(state.outside)}`;
   const way = voyage.lengthOf(voyage.wayTo(state, target)) - voyage.findBody(target).body.radius;
   const doing = state.order?.kind === 'land' ? 'Landing' : state.order ? 'Main drive' : 'Next';
@@ -371,12 +474,17 @@ let before: number | null = null;
 const loop = (ms: number) => {
   const dt = before === null ? 0 : (ms - before) / 1000;
   before = ms;
-  frame(dt > TUNING.longestFrame ? 0 : dt, dt * 1000);
+  if (!isOpening) frame(dt > TUNING.longestFrame ? 0 : dt, dt * 1000);
   requestAnimationFrame(loop);
 };
 // For checks without a graphics card: the page flies and draws only when told to.
 Object.assign(window, {
   voyage: {
+    get best() {
+      return best.id;
+    },
+    openStar,
+    watch,
     frame,
     run,
     hideCard,

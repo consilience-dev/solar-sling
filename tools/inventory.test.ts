@@ -87,6 +87,13 @@ describe('the inventory tells the truth', () => {
       expect([id, verdictOf(says.shines) === 'yes']).toEqual([id, lamps.length > 0]);
     }
   });
+  it('says that a ship can land just where a world of the flight has ground', () => {
+    for (const body of voyage.SYSTEMS.flatMap((s) => s.bodies).filter((b) => b.kind === 'rock')) {
+      const entered = answersOf(`voyage/${body.id}`).entered;
+      const hasGround = ground.groundFor(body) !== null;
+      expect([body.id, verdictOf(partOf(entered, 'rule')) === 'yes']).toEqual([body.id, hasGround]);
+    }
+  });
   it('shows stills that exist', async () => {
     const { shots } = await loadShots();
     const previews = ['preview.ts', 'race/previews.ts', 'race/crossing/previews.ts']
