@@ -26,6 +26,7 @@ import {
   lightShareOf,
   loopTest,
   ringsOf,
+  roomOf,
   sideOfGate,
   slingOffer,
   spentOf,
@@ -56,6 +57,7 @@ import {
   nextCourse,
   PAIR_AT,
   ROW,
+  tipOf,
 } from './courses';
 import { arrivalSeconds, crossingAhead, crossingSeconds } from './crossing';
 import { GhostRace, type RivalLine } from './ghost-race';
@@ -669,8 +671,6 @@ class Page {
       const frame = { alpha, dt: watch.isPaused ? 0 : this.undrawn * watch.rate, time: now };
       this.view.setShips([]);
       this.view.setLock(watch.lock.index);
-      const isCrossing = ghosts.isSystem(flight.leg) && !this.lessons.current;
-      this.view.setLightWorth(isCrossing ? crossingAhead(flight).rate : null);
       this.view.setDriftWarning(false);
       this.view.setApproach(null);
       // It is the teacher of the glide, and so belongs to the showing.
@@ -741,7 +741,7 @@ class Page {
   /** The card before the first flight. */
   private showStart(): void {
     const side = sideOfGate(this.flight.leg);
-    this.hud.showStart(this.settings.engine, courseTitle(this.seed), side);
+    this.hud.showStart(this.settings.engine, courseTitle(this.seed), side, tipOf(this.seed));
   }
 
   /** The ring that comes next, or the gate behind them all. */
@@ -970,8 +970,6 @@ class Page {
       const from = this.prev.seconds;
       this.view.setShips(this.race.ships(from + (s.seconds - from) * alpha));
       this.view.setLock(this.lock.index);
-      const isCrossing = ghosts.isSystem(s.leg) && !this.lessons.current;
-      this.view.setLightWorth(isCrossing ? crossingAhead(s).rate : null);
       this.view.look(...this.controls.look());
       this.view.update(this.prev, s, frame, this.events, gaugesOf(s, this.gauges));
       this.undrawn = 0;
@@ -1153,10 +1151,7 @@ class Page {
       outcome: s.outcome,
       cardUp: this.hud.cardUp,
       charge: s.charge,
-      /** cu from the hull to the skin of the nearest solid thing. */
-      out: Math.min(
-        ...s.leg.rocks.map((r) => Math.hypot(s.x - r.x, s.y - r.y, s.z - r.z) - r.radius),
-      ),
+      out: roomOf(s),
       sling: s.sling && { ...s.sling },
       ...gaugesOf(s, { fuel: 0, boosts: 0 }),
     };

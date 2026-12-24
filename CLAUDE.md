@@ -17,26 +17,31 @@
 
 ## Commands
 
-| Command                                      | Does                                                               |
-| -------------------------------------------- | ------------------------------------------------------------------ |
-| `npm run dev`                                | Vite dev server                                                    |
-| `npm run build`                              | production build to `dist/`, then checks it is self-contained      |
-| `npm run typecheck`                          | `tsc --noEmit`                                                     |
-| `npm run lint` / `npm run format`            | Biome check / Biome fix                                            |
-| `npm run boundaries`                         | import boundary and purity check                                   |
-| `npm run test`                               | Vitest                                                             |
-| `npm run shots -- --filter <id> --scale 0.5` | renders shots to `out/shots/*.png` with `report.json`              |
-| `npm run strips`                             | renders the transitions and lays them out in `out/shots/sheet.png` |
-| `npm run e2e`                                | boots the built game in headless Chrome                            |
-| `npm run balance` / `npm run certify`        | placeholders until the bots items land                             |
-| `npm run route-report -- <track id>`         | the good ways through an open map, and how obvious the best is     |
-| `npm run doctor`                             | versions, WebGL2 support, CPU, memory                              |
-| `npm run verify`                             | typecheck, lint, boundaries, test, build (the gate)                |
-| `npm run verify:full`                        | verify, all shots, e2e                                             |
+| Command                                      | Does                                                                 |
+| -------------------------------------------- | -------------------------------------------------------------------- |
+| `npm run dev`                                | Vite dev server                                                      |
+| `npm run build`                              | production build to `dist/`, then checks it is self-contained        |
+| `npm run typecheck`                          | `tsc --noEmit`                                                       |
+| `npm run lint` / `npm run format`            | Biome check / Biome fix                                              |
+| `npm run boundaries`                         | import boundary and purity check                                     |
+| `npm run test`                               | Vitest                                                               |
+| `npm run shots -- --filter <id> --scale 0.5` | renders shots to `out/shots/*.png` with `report.json`                |
+| `npm run strips`                             | renders the transitions and lays them out in `out/shots/sheet.png`   |
+| `npm run e2e`                                | boots the built game in headless Chrome                              |
+| `npm run balance` / `npm run certify`        | placeholders until the bots items land                               |
+| `npm run route-report -- <track id>`         | the good ways through an open map, and how obvious the best is       |
+| `npm run inventory`                          | the sheet of every asset, and what each can do (`src/pieces/assets`) |
+| `npm run doctor`                             | versions, WebGL2 support, CPU, memory                                |
+| `npm run verify`                             | typecheck, lint, boundaries, test, build (the gate)                  |
+| `npm run verify:full`                        | verify, all shots, e2e                                               |
 
 ## Adding a shot
 
 Create a `*.shot.ts` file anywhere under `src/render/`. Its default export is one `ShotDef` or an array of them (see `src/render/shots/types.ts`). Shots that need UI or simulation code go in `src/app/shots/`. They register themselves, so there is no list to edit. Each `id` must be unique across all shots, but it does not have to match the file name, and `--filter` matches on it. `setup` draws exactly one deterministic frame.
+
+## Adding or changing something that a player sees or hears
+
+It has an entry in `src/pieces/assets` (see its README). `npm run test` names every file, body, map or mode without one. When what a thing can do changes, change its answer there.
 
 ## Folder map
 

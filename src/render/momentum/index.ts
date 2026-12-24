@@ -126,8 +126,6 @@ export interface FlightView extends SceneSource {
   setGuide(on: boolean): void;
   /** The mark for where the nose has to go to get to the ring. Only a lesson shows it. It is off at the start. */
   setPushMark(on: boolean): void;
-  /** In a system: seconds of the crossing that one more second in this light saves, or null. */
-  setLightWorth(saves: number | null): void;
   /** The stream rushing by, far out at its edge. */
   setEdgeRush(on: boolean): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
@@ -187,7 +185,6 @@ export function createFlightView(host: ViewHost): FlightView {
   const sight = new Sight();
   /** What the ring camera last looked at: a ring, or null for the ship's course. */
   let sawAt: number | null | undefined;
-  let lightWorth: number | null = null;
   let landing: Landing | null = null;
   let edgeRush = true;
   let hasWheels = true;
@@ -484,7 +481,6 @@ export function createFlightView(host: ViewHost): FlightView {
       hud.hasPushMark = hasPushMark;
       hud.isPaying = parts.sling.isPaying;
       hud.handle(events, curr, dt, leg);
-      hud.dial.saves = lightWorth;
       hud.draw(leg, curr, pose, camera, time, lock, ahead, approach, dt);
     },
 
@@ -558,9 +554,6 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     setWorldIsDown(on) {
       worldIsDown = on;
-    },
-    setLightWorth(saves) {
-      lightWorth = saves;
     },
     setPushMark(on) {
       hasPushMark = on;

@@ -57,6 +57,8 @@ interface Shows {
   flown: Signal<string>;
   /** The arrival is not yet one that the pilot can have. */
   isDim: Signal<boolean>;
+  /** A second in this light takes more than a second off it. */
+  isFalling: Signal<boolean>;
   /** What going back to a ring has just put on the clock, or nothing. */
   added: Signal<string>;
   taken: Signal<number>;
@@ -179,11 +181,9 @@ const Charge = ({
 const CrossingLine = ({ line }: { line: Signal<CrossingText | null> }) =>
   line.value && (
     <div class="race-crossing">
-      {line.value.what && (
-        <p>
-          {line.value.what} {line.value.seconds && <b>{line.value.seconds}</b>}
-        </p>
-      )}
+      <p>
+        {line.value.what} {line.value.seconds && <b>{line.value.seconds}</b>}
+      </p>
       <p class={line.value.tone}>{line.value.rate}</p>
     </div>
   );
@@ -223,7 +223,9 @@ const Added = ({ text }: { text: Signal<string> }) =>
 const Flown = ({ text }: { text: Signal<string> }) =>
   text.value ? (
     <span class="race-flown">
-      <span>arrival</span>
+      <span>
+        arrival <i aria-hidden="true">▼</i>
+      </span>
       <span>flown {text}</span>
     </span>
   ) : null;
@@ -239,7 +241,9 @@ const Flight = ({ shows }: { shows: Shows }) =>
   shows.isUp.value && !shows.result.value ? (
     <div class="race-flight">
       <Race shows={shows}>
-        <div class={`race-clock ${shows.isDim.value ? 'is-dim' : ''}`}>
+        <div
+          class={`race-clock ${shows.isDim.value ? 'is-dim' : ''} ${shows.isFalling.value ? 'is-falling' : ''}`}
+        >
           <Digits text={shows.clock} />
           <Flown text={shows.flown} />
           <Added text={shows.added} />
@@ -286,6 +290,7 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
     clock: signal(clockText(0)),
     flown: signal(''),
     isDim: signal(false),
+    isFalling: signal(false),
     added: signal(''),
     taken: signal(0),
     of: signal(0),
@@ -367,6 +372,7 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
       const flown = clockText(data.seconds ?? 0);
       shows.clock.value = arrival === undefined ? flown : clockText(arrival);
       shows.flown.value = arrival === undefined ? '' : flown;
+      shows.isFalling.value = arrival !== undefined && (data.crossing?.rate ?? 0) > 1;
       shows.isDim.value = arrival !== undefined && data.crossing?.seconds === null;
       const cost = (data.added ?? 0) - added;
       added += cost;
@@ -383,7 +389,8 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
       shows.charge.value = charge
         ? Math.floor(charge.level * chargeSteps + 1e-6) / chargeSteps
         : null;
-      const crossing = data.crossing ? crossingText(data.crossing) : null;
+      // The arrival says more than the crossing alone.
+      const crossing = data.crossing && arrival === undefined ? crossingText(data.crossing) : null;
       if (crossing?.key !== shows.crossing.value?.key) shows.crossing.value = crossing;
       shows.isFolded.value = charge?.isFolded ?? false;
       shows.isLit.value = (charge?.light ?? 0) > 0;

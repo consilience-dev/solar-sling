@@ -104,6 +104,18 @@
 .race-clock.is-dim .ui-bignum {
   opacity: 0.62;
 }
+.race-clock.is-falling,
+.race-clock.is-falling .race-flown > :first-child {
+  color: var(--c-gain);
+}
+/* It keeps its place, so that nothing jumps when it shows. */
+.race-flown i {
+  visibility: hidden;
+  font-style: normal;
+}
+.race-clock.is-falling .race-flown i {
+  visibility: visible;
+}
 .race-flown {
   display: inline-grid;
   margin-left: var(--s-3);

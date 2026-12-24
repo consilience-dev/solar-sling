@@ -30,14 +30,14 @@ export interface MapFile {
   build(seed: number, options: MapOptions): momentum.FlightLeg;
   /** The ways that the game's own ghosts fly it, where the map has its own. */
   lines?(): Readonly<Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line>>;
-  /** The ways that they fly it in a race of systems, where the light they leave with counts too. Without them: `lines`. */
-  raceLines?(): Readonly<Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line>>;
 }
 
 /** A body or a system of bodies in the shared list, so that no map can name one that is not there. */
 export type BodyName = bodies.CatalogueId | keyof typeof bodies.SYSTEMS;
 
 export interface MapPiece extends Card {
+  /** How it is flown well, for its card: the one move that the crew shows. */
+  readonly tip?: string;
   /** How far one unit of it is, km. */
   readonly kmPerCu: number;
   readonly has: readonly MapHas[];

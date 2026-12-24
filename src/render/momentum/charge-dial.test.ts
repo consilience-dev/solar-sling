@@ -49,36 +49,18 @@ it('fills round the ship with the charge while there is light, and from half a c
   const { hoops, words } = drawn(new ChargeDial(), 0.84);
   expect(hoops.map(({ fill }) => fill)).toEqual([1, 0.84]);
   expect(words).toEqual(['84%']);
-  expect(dialWords({ charge: 0.999, light: 0.3 }, 9, null)?.text).toBe('99%');
+  expect(dialWords({ charge: 0.999, light: 0.3 }, 9)?.text).toBe('99%');
 });
 
-it('makes an event of the gate that opens, once, and then says what more light is worth', () => {
+it('makes an event of the gate that opens, once', () => {
   const dial = new ChargeDial();
   drawn(dial, 0.99);
-  dial.saves = 0.9;
   expect(drawn(dial, 1.01).words).toEqual(['GATE OPEN']);
   const later = drawn(dial, 1.1, 0.5, 0.3);
   expect(later.hoops.length).toBeGreaterThan(1);
   expect(later.hoops[0]!.radius).toBeGreaterThan(10);
-  // A second that gains less than itself is no reason to stay.
+  // The arrival on the display says the rest.
   expect(drawn(dial, 1.5, 0.5, 2)).toEqual({ hoops: [], words: [] });
-  dial.saves = 1.3;
-  expect(drawn(dial, 1.5).words).toEqual(['+1 S HERE: −1.3 S']);
-  dial.saves = 1;
-  expect(drawn(dial, 2).words).toEqual([]);
-});
-
-it('says at once to stay where a second gains more than a second, and to go when it no longer does', () => {
-  const dial = new ChargeDial();
-  dial.saves = null;
-  drawn(dial, 0.99);
-  dial.saves = 1.1;
-  const { hoops, words } = drawn(dial, 1.01);
-  expect(words).toEqual(['+1 S HERE: −1.1 S']);
-  // The rings still say that the gate has opened.
-  expect(hoops.length).toBeGreaterThan(0);
-  dial.saves = 1;
-  expect(drawn(dial, 1.1).words).toEqual(['GATE OPEN']);
 });
 
 it('is no event on a page that is opened, or a flight that is watched, with the gate open already', () => {
@@ -89,7 +71,7 @@ it('is no event on a page that is opened, or a flight that is watched, with the 
 
 it('is gone once the flight has ended, when the result has the word', () => {
   const dial = new ChargeDial();
-  dial.saves = 1.2;
+  drawn(dial, 0.99);
   expect(drawn(dial, 1.2).words).toHaveLength(1);
   for (const charge of [1.2, 0.84])
     expect(drawn(dial, charge, 0.5, 1 / 60, system, 'arrived')).toEqual({ hoops: [], words: [] });

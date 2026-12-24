@@ -46,6 +46,7 @@ export const MAPS: readonly MapPiece[] = [
     version: 4,
     name: 'The Lighthouse',
     line: 'Gather the light of a white dwarf, then leave through the gate it opens.',
+    tip: "Before the star, turn the nose to the gate's side and hold the trigger. The engine pulls you round its back.",
     kmPerCu,
     has: ['starlight', 'gate'],
     bodies: ['white-dwarf'],
@@ -56,13 +57,12 @@ export const MAPS: readonly MapPiece[] = [
       return {
         build: () => map.makeLighthouse(),
         lines: map.lighthouseLines,
-        raceLines: map.lighthouseRaceLines,
       };
     },
   },
   {
     id: 'pair',
-    version: 6,
+    version: 7,
     name: 'The Pair',
     line: 'Two white dwarfs. Over both, a hard turn on the sling, and into the gate.',
     kmPerCu,
@@ -71,8 +71,8 @@ export const MAPS: readonly MapPiece[] = [
     seeds: [1],
     options: {},
     async load() {
-      const { makePair, pairLines, pairRaceLines } = await import('../gen/momentum/pair');
-      return { build: () => makePair(), lines: pairLines, raceLines: pairRaceLines };
+      const { makePair, pairLines } = await import('../gen/momentum/pair');
+      return { build: () => makePair(), lines: pairLines };
     },
   },
   {

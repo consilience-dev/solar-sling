@@ -56,6 +56,17 @@ export function swingsToward(
   return side[0] * (to.x - s.x) + side[1] * (to.y - s.y) + side[2] * (to.z - s.z) > 0;
 }
 
+/** cu from the middle of the ship to the nearest skin of anything solid, as far as it is hit: below 0 it is inside. */
+export function roomOf({ x, y, z, t, leg }: Readonly<Flight>): number {
+  const at: momentum.Dir = [0, 0, 0];
+  let least = Number.POSITIVE_INFINITY;
+  for (const rock of leg.rocks) {
+    momentum.rockAt(rock, t, at);
+    least = Math.min(least, Math.hypot(x - at[0], y - at[1], z - at[2]) - rock.radius);
+  }
+  return least;
+}
+
 export type Side = 'left' | 'right';
 
 /** Where the last gate is for a pilot who begins: every flight begins with its nose along z and x to its right. */

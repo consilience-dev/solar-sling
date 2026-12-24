@@ -250,8 +250,9 @@ const SYSTEM_LEADS: Readonly<
     'A star the size of the Earth. Fly close to gather its light until the gate opens, then fly through. ' +
     'Your time is the arrival at the next star, and more light makes that trip shorter. Which way round is up to you.',
   'The Pair': (sling, thrust, side) =>
-    'Two stars, each the size of the Earth, go round each other. Gather the light of one or of both until the gate ' +
-    `opens, then fly through. At the white star, turn the nose ${side} past sideways, hold ${sling} and ${thrust}, ` +
+    `Gather light until the gate opens, then fly through. Lean ${side} until the nose is over the ${side} half of the ` +
+    'white star, and keep it level: the gate opens sooner. ' +
+    `At the white star, turn the nose ${side} past sideways, hold ${sling} and ${thrust}, ` +
     'and let go when the gate is ahead.',
 };
 
@@ -709,19 +710,23 @@ export class Hud {
       this.frames.textContent = `${mean.toFixed(1)} ms mean · ${worst.toFixed(0)} ms worst`;
   }
 
-  showStart(engine: Engine, title: string, side: Side): void {
+  /** `tip` is the map's own line on how to fly it well. It says "the trigger", and the card names the key instead. */
+  showStart(engine: Engine, title: string, side: Side, tip?: string): void {
     const system = SYSTEM_LEADS[title];
     this.watchBar.hide();
     const go = el('button', 'go');
     const controls = el('div');
     const pad = el('p', 'small');
     const lead = el('p', 'lead');
+    const move = el('p', 'lead tip');
+    move.hidden = !tip;
     const says = el('p', 'small');
     go.type = 'button';
     go.addEventListener('click', () => this.actions.start());
     this.card.replaceChildren(
       el('h1', '', system ? title : 'Momentum flight'),
       lead,
+      move,
       says,
       ...this.wayToLessons(),
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
@@ -733,6 +738,7 @@ export class Hud {
     this.fillCard = () => {
       const isPad = this.device === 'pad';
       lead.textContent = system?.(this.nameOf('drift'), this.nameOf('thrust'), side) ?? RINGS_LEAD;
+      move.textContent = tip?.replace('the trigger', this.nameOf('thrust')) ?? '';
       says.textContent = `The ship keeps its drift. Hold ${this.nameOf('drift')} to swing round an anchor without losing speed, and let go to fly on.`;
       const others = isPad ? otherButtons(this.names(), this.settings.againButton) : OTHER_KEYS;
       controls.replaceChildren(

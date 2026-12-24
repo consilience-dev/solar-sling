@@ -26,7 +26,8 @@ export interface FlightData {
   /**
    * There too: the crossing to the next star with the charge there is now, in seconds aboard, or null while the gate
    * is shut. And how many of them each second in the light saves, or null in the dark. With `arrival`, which is the
-   * race time at the next star if the ship left now, that is the large number of the clock, with the seconds flown small beside it.
+   * race time at the next star if the ship left now, that is the large number of the clock, with the seconds flown small beside it. It is
+   * green while `rate` is more than a second, for then it falls.
    */
   crossing?: { seconds: number | null; rate: number | null; arrival?: number } | null;
   /** Race time. Null in free flight. */

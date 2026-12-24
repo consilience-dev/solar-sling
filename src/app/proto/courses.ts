@@ -105,6 +105,9 @@ export function chooseCourse(number: number, density: number): ghosts.CourseChoi
   return { kind, id: String(seed), version: map.version, options: optionsOf(map, { density }) };
 }
 
+/** How the map of a course is flown well, where its entry in the list says so. */
+export const tipOf = (number: number): string | undefined => mapOf(placeOf(number)[0])?.tip;
+
 export const LIGHTHOUSE = chooseCourse(LIGHTHOUSE_AT, 1);
 export const PAIR = chooseCourse(PAIR_AT, 1);
 
