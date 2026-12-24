@@ -11,10 +11,12 @@ import {
   grid,
   isSameOrMirror,
   isSameRoute,
+  mayBecome,
   obviousPlans,
   STEADY,
   secondsOn,
   tryPlan,
+  work,
 } from './search';
 import { ENTRY_W, fromStar, type Mark, onRing, placeOf, SHIP, type Track, withRing } from './track';
 
@@ -302,6 +304,27 @@ describe('a system with two stars', () => {
     const quicker = { ...slow, flights: [{ ...slow.flights[0]!, seconds: 1 }] };
     expect(bestOf([quicker, quick], 'finish', 1)).toEqual([quick, quicker]);
     expect(bestOf([quick], 'finish', 1)).toEqual([quick]);
+  });
+
+  it('makes a road round both better without leaving one of them out', () => {
+    const [better] = work(two, {
+      kind: 'climb',
+      plan: TWICE,
+      clock: 'finish',
+      tries: 60,
+      seed: 1,
+      who: 'perfect',
+      isBound: false,
+    });
+    expect(better!.shape.other).not.toBe('none');
+    const twice = tryPlan(two, TWICE);
+    const wide = { ...twice, shape: { ...twice.shape, other: 'none' as const } };
+    expect(mayBecome(twice, better!, false)).toBe(true);
+    expect(mayBecome(twice, wide, false)).toBe(false);
+    // One that was never close to both is free.
+    expect(mayBecome(wide, twice, false)).toBe(true);
+    expect(mayBecome(tryPlan(two, KNOWN), wide, false)).toBe(true);
+    expect(better!.flights[0]!.seconds).toBeLessThan(twice.flights[0]!.seconds);
   });
 
   it('names a road through the middle of the gap by the gap', () => {

@@ -78,7 +78,20 @@ describe('the route report', () => {
     expect(drawMap(again)).toBe(drawMap(report));
   });
 
-  it('passes a check that passes in two searches of three', () => {
+  it('puts the best road round both stars in the table, with how far behind it is', () => {
+    const [row] = report.perfect;
+    expect(report.twice).toEqual([]);
+    expect(writeReport(report, 'map.svg', RULES)).not.toContain('both stars');
+    const twice: Report['twice'] = [
+      { clock: 'finish', behind: 4.266, row: row! },
+      { clock: 'ship', behind: 0, row: row! },
+    ];
+    const text = writeReport({ ...report, twice }, 'map.svg', RULES);
+    expect(text).toContain('the best road round both stars on the finish clock, 4.27 s behind: ');
+    expect(text).toContain("round both stars on the ship's clock, and the best of all: ");
+  });
+
+  it('passes a check that passes in two searches of three, or in four of six', () => {
     const turned = (verdict: 'pass' | 'fail'): Report => ({
       ...report,
       checks: report.checks.map((c) => (c.id === 'Z4' ? { ...c, verdict } : c)),
@@ -86,6 +99,8 @@ describe('the route report', () => {
     const of = (...verdicts: ('pass' | 'fail')[]): string =>
       writeRuling(verdicts.map(turned), [1, 2, 3]);
     expect(of('pass', 'fail', 'pass')).toContain('| Z4 | PASS | 2 of 3 |');
+    expect(of('pass', 'fail', 'pass', 'pass', 'fail', 'pass')).toContain('| Z4 | PASS | 4 of 6 |');
+    expect(of('pass', 'fail', 'pass', 'fail', 'fail', 'pass')).toContain('| Z4 | FAIL | 3 of 6 |');
     expect(of('pass', 'fail', 'fail')).toContain('| Z4 | FAIL | 1 of 3 |');
     expect(of('pass', 'pass', 'pass')).toContain('| K3a | NOT MEASURED |');
   });

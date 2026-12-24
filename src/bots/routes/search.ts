@@ -97,7 +97,7 @@ const TUNING = {
   /** Roads that turn round one star and then round another: heights, speeds round both, and charges. */
   double: { heights: [60, 200], speeds: [280, 560], charges: [1, 4] },
   /** For every plan that turns once and goes on to the next round, so many go on that turn twice. */
-  doubles: 0.35,
+  doubles: 1,
   /** How often a change to a road that turns twice is one to its second turn. */
   atSecond: 0.45,
   /** The obvious way: how high over the star, how far round it the ship arrives, degrees, and how fast it comes. */
@@ -399,6 +399,13 @@ function obviousAt(star: Star, number: number): Plan[] {
   );
 }
 
+/**
+ * Whether a climb from `start` may go on from `now`. One that is bound keeps to its route. And where one corner is quicker,
+ * a road round both stars would drift away from one of them, so it stays close to both.
+ */
+export const mayBecome = (start: Tried, now: Tried, isBound: boolean): boolean =>
+  (!isBound || isSameRoute(start.shape, now.shape)) && (!isTwice(start) || isTwice(now));
+
 /** Makes a plan better on a clock by small changes, large ones first. */
 function climb(
   place: Place,
@@ -433,7 +440,7 @@ function climb(
     // A flight that takes longer than the best so far need not be flown to its end.
     const now = attempt(plan, Math.min(LONGEST, least + 1));
     const seconds = cost(now);
-    if (seconds >= least || (isBound && !isSameRoute(start.shape, now.shape))) continue;
+    if (seconds >= least || !mayBecome(start, now, isBound)) continue;
     best = now;
     least = seconds;
   }
@@ -533,10 +540,13 @@ function changedTurn(
   return { ...turn, turns: random() < 0.5 ? [other, b] : [a, other] };
 }
 
-/** The best routes on a clock that turn once, and after them the best that turn twice, so that neither crowds out the other. */
+/** It turns twice, and goes close round both stars. */
+const isTwice = ({ plan, shape }: Tried): boolean => plan.second !== null && shape.other !== 'none';
+
+/** The best routes on a clock that turn once, and after them the best round both stars, so that neither crowds out the other. */
 export function bestOf(all: readonly Tried[], clock: Clock, count: number): Tried[] {
   const once = all.filter((t) => !t.plan.second);
-  const twice = all.filter((t) => t.plan.second);
+  const twice = all.filter(isTwice);
   return [
     ...routesOf(once, clock).slice(0, count),
     ...routesOf(twice, clock).slice(0, Math.ceil(count * TUNING.doubles)),
