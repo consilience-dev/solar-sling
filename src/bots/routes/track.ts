@@ -1,3 +1,4 @@
+import { atan2, cos, PI, sin } from '@/core/dmath';
 import { map, momentum } from '@/sim';
 import { across, beside, cross, dot, length, minus, plus, times, unit, type Vec } from './maths';
 
@@ -16,6 +17,8 @@ export interface Arrival {
   radius: number;
   /** Nearer to the middle than this nobody may arrive. Without it the whole disc is free. */
   least?: number;
+  /** The sides that are free, from and to, in degrees up from the right as the pilot sees it. Without it all are. */
+  sides?: readonly (readonly [from: number, to: number])[];
   /** The way the ship flies in, and its roof: unit vectors, square to each other. */
   course: Vec;
   up: Vec;
@@ -33,11 +36,27 @@ export function withRing(arrival: Arrival, least: number, radius: number): Arriv
 }
 
 /** The nearest place to a mark at which a ship may arrive. */
-export function onRing({ radius, least = 0 }: Arrival, [right, up]: Mark): Mark {
+export function onRing({ radius, least = 0, sides }: Arrival, wanted: Mark): Mark {
+  const [right, up] = sides ? onSide(sides, wanted) : wanted;
   const far = Math.sqrt(right * right + up * up);
   if (far === 0) return [least / radius, 0];
   const scale = Math.min(1, Math.max(far, least / radius)) / far;
   return [right * scale, up * scale];
+}
+
+/** The same mark, turned to the nearest side that is free. */
+function onSide(sides: NonNullable<Arrival['sides']>, [right, up]: Mark): Mark {
+  const side = (atan2(up, right) * 180) / PI;
+  /** From one side to another, the short way, in degrees. */
+  const turn = (from: number, to: number): number =>
+    ((((to - from + 180) % 360) + 360) % 360) - 180;
+  if (sides.length === 0 || sides.some(([a, b]) => (((side - a) % 360) + 360) % 360 <= b - a))
+    return [right, up];
+  const nearest = sides
+    .flat()
+    .reduce((best, end) => (Math.abs(turn(side, end)) < Math.abs(turn(side, best)) ? end : best));
+  const far = Math.sqrt(right * right + up * up);
+  return [far * cos((nearest * PI) / 180), far * sin((nearest * PI) / 180)];
 }
 
 /** So far from the computer's own place does a ship arrive that was sent to a mark, cu. Without a mark it is there. */

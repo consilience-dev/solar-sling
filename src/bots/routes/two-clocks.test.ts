@@ -15,6 +15,7 @@ const run = (finish: number, charge: number): Run => ({
     height: 67,
     speed: 341,
     swept: 150,
+    past: [],
   },
   charge,
   finish,
