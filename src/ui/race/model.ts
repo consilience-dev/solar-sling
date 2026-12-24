@@ -64,8 +64,8 @@ export type Notice =
   | { kind: 'gasIn' }
   | { kind: 'gasOut' }
   | { kind: 'camera'; name: string }
-  /** Anything else, in a few words. */
-  | { kind: 'note'; text: string };
+  /** Anything else, in a few words, and how long it stays where two seconds are too short. */
+  | { kind: 'note'; text: string; seconds?: number };
 
 /** One line for the pilot's hands: words, and keys as they are printed on what the pilot holds. */
 export type Prompt = ReadonlyArray<string | { key: string }>;
