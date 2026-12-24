@@ -231,7 +231,7 @@ export const MAPS: readonly MapPiece[] = [
   }),
   lesson('stall', 'The stall', 'A gate behind a corner, met much too fast.', []),
   lesson('glide', 'The glide', 'One flat hull to land on belly first.', ['surfaces']),
-  lesson('river', 'Out of the gas', 'A river of gas, and a gate outside it.', []),
+  lesson('river', 'Out of the gas', 'A river of gas, and a gate outside it.', [], { version: 2 }),
   lesson(
     'light',
     'Light',

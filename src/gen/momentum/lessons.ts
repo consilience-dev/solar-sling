@@ -34,11 +34,13 @@ const TUNING = {
   /** The river has the Lighthouse's numbers. The gate stands so far outside its skin. */
   leave: { ahead: 760, outside: 400, radius: 120, limit: 25 },
   /**
-   * Where the ship enters the whirlpool, as shares of its outer radius: out from the star, and before it. The gate is seen
-   * from the star, cu. It stands to the side, where a beginner sees it, and not beyond the star as the Lighthouse's own.
+   * The whirlpool is wider than the Lighthouse's own, cu. The ship enters it at shares of that: `out` from the
+   * star, and `before` it. The gate is seen from the star, cu. It stands to the side, where a beginner sees it, and not
+   * beyond the star as the Lighthouse's own.
    */
   charge: {
     entry: 160,
+    outer: 860,
     out: 0.75,
     before: 0.55,
     gate: { at: [861, 336, 210] as Vec, normal: [0.9264, 0.3625, 0.1007] as Vec, radius: 160 },
@@ -239,13 +241,13 @@ function leaveTask(): lessons.LessonTask {
   return { move: 'leave', limit, endsOn: ['past'], leg };
 }
 
-/** The star of the Lighthouse with its whirlpool, and a gate of its own a little way out. All but the gate follows that map. */
+/** The star of the Lighthouse with its whirlpool, and a gate of its own a little way out. All but the gate and the whirlpool's width follows that map. */
 function chargeTask(): lessons.LessonTask {
-  const { entry, out, before, gate, limit } = TUNING.charge;
+  const { entry, outer, out, before, gate, limit } = TUNING.charge;
   const map = makeLighthouse();
   const star = map.gates[0]!;
   const pool = map.mist!.find((m) => m.disc)!;
-  const { normal: n, outer } = pool.disc!;
+  const { normal: n } = pool.disc!;
   // In the plane of the whirlpool, on the side where it goes along +z.
   const flat = Math.sqrt(n[0] * n[0] + n[1] * n[1]);
   const start: Vec = [
@@ -271,7 +273,7 @@ function chargeTask(): lessons.LessonTask {
     entrySpeed: entry,
     gates: [middle],
     rocks: [{ ...move(map.rocks[map.landmark.rock]!) }],
-    mist: [{ ...pool, disc: move(pool.disc!) }],
+    mist: [{ ...pool, disc: { ...move(pool.disc!), outer } }],
     pulls: map.pulls!.map(move),
   });
   return {

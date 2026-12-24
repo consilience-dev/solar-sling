@@ -34,12 +34,19 @@ describe('makeLighthouse', () => {
 
   it('has a road of gas from the start round the star to the gate', () => {
     const { mist } = leg;
-    const plume = mist![4]!;
     expect(momentum.gasAt(mist!, START)!.thick).toBe(1);
-    for (const p of [mist![0]!.tube!.line.at(-1)!, plume.tube!.line[0]!]) {
-      const { disc } = mist![1]!;
-      expect(momentum.thicknessAt({ ...mist![1]!, disc }, p)).toBeGreaterThan(0.5);
-    }
+    // From buoy to buoy there is gas all the way.
+    leg.guide.forEach((buoy, i) => {
+      const last = leg.guide[i - 1] ?? START;
+      for (const k of [0.25, 0.5, 0.75, 1]) {
+        const p = {
+          x: last.x + k * (buoy.x - last.x),
+          y: last.y + k * (buoy.y - last.y),
+          z: last.z + k * (buoy.z - last.z),
+        };
+        expect(momentum.gasAt(mist!, p)?.thick ?? 0).toBeGreaterThan(0.4);
+      }
+    });
     // On both sides of the gate it drifts toward it.
     for (const side of [-1, 1]) {
       const [nx, ny, nz] = gate.normal;

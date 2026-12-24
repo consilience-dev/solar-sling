@@ -141,6 +141,28 @@ describe('the Lighthouse', () => {
       }
   });
 
+  it('carries a ship that does nothing after its first push through the open gate', {
+    timeout: SLOW,
+  }, () => {
+    for (const seconds of [0, 1, 2, 4])
+      for (const [x, y] of [
+        [0, 0],
+        [40, 0],
+        [-40, 0],
+        [0, 40],
+        [0, -40],
+      ] as const) {
+        const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
+        s.x += x;
+        s.y += y;
+        while (s.outcome === null && s.seconds < 60)
+          momentum.stepFlight(s, { ...idle(), thrust: s.seconds < seconds }, DT);
+        expect([seconds, x, y, s.outcome, s.hits]).toEqual([seconds, x, y, 'arrived', 0]);
+        // It gets there last of all.
+        expect(s.seconds).toBeGreaterThan(30);
+      }
+  });
+
   it('has the star in the way of whoever flies straight at the gate', { timeout: SLOW }, () => {
     const best = Math.min(...Object.values(WAYS).map((line) => fly(along(line)).time));
     const straight = () => (state: Flight) => push(state, plus(at(gate), at(state), -1), true);

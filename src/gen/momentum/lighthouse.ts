@@ -28,17 +28,19 @@ const TUNING = {
     line: [
       [-720, -260, -1900],
       [-720, -260, -1200],
-      [-690, -250, -700],
-      [-640, -233, -200],
+      [-727, -265, -649],
+      [-690, -251, -197],
+      [-629, -229, 118],
+      [-500, -182, 373],
     ] as Vec[],
-    flow: [110, 110, 110, 115],
+    flow: [110, 110, 170, 170, 170, 170],
     radius: 140,
-    gas: { drag: 1.6, pull: 200, fuel: 2, edge: 70 },
+    gas: { drag: 2, pull: 300, fuel: 2, edge: 70 },
   },
   whirlpool: {
     normal: [-0.342, 0.9397, 0] as Vec,
     inner: 290,
-    outer: 860,
+    outer: 450,
     half: 60,
     /** Round at the speed of an orbit, and slowly inward as far as the shelf, where the pull is half an engine. */
     rounds: [
@@ -80,18 +82,25 @@ const TUNING = {
     radius: 160,
     gas: { drag: 1.4, pull: 320, fuel: 2, edge: 50 },
   },
-  /** The safe road, last part: off the far side of the whirlpool to the gate. */
+  /** The safe road, last part: it takes whoever drifts round out of the whirlpool on the far side, and to the gate. */
   plume: {
-    from: [260, 97, 540] as Vec,
-    flow: [100, 130],
+    line: [
+      [-500, -182, 373],
+      [-305, -111, 563],
+      [-22, -8, 680],
+      [420, 165, 790],
+    ] as Vec[],
+    flow: [170, 170, 170, 170, 130],
     radius: 200,
+    /** It ends so far aside of the gate's middle, away from the star, whose pull has moved a drifting ship the other way, cu. */
+    aside: [-52, 0, 73] as Vec,
     /** It goes on so far past the gate, so that a ship which only drifts is carried through, cu. */
     past: 70,
-    gas: { drag: 1.2, pull: 200, fuel: 2, edge: 90 },
+    gas: { drag: 2, pull: 300, fuel: 2, edge: 90 },
   },
   /**
-   * Gas behind the gate, which drifts back to it. It begins `from` cu behind it and returns whoever shot past, and costs nobody anything who went
-   * through.
+   * Gas behind the gate, which drifts back to it. It begins `from` cu behind it, returns whoever shot
+   * past, and costs nobody anything who went through.
    */
   harbour: {
     from: 90,
@@ -124,21 +133,24 @@ const TUNING = {
   par: 43,
   /** The safe way as the ship's computer draws it, round the far side of the star where the gas goes. */
   guide: [
-    [-720, -260, -1800],
-    [-720, -260, -1400],
-    [-710, -255, -1000],
-    [-670, -243, -600],
-    [-560, -204, -260],
-    [-450, -164, 0],
-    [-350, -127, 260],
-    [-170, -62, 430],
-    [90, 33, 480],
-    [340, 130, 600],
-    [650, 255, 760],
-    [980, 385, 940],
-    [1340, 530, 1140],
-    [1700, 670, 1350],
-    [2030, 802, 1540],
+    [-720, -260, -1450],
+    [-720, -260, -1200],
+    [-724, -262, -924],
+    [-727, -265, -649],
+    [-708, -258, -423],
+    [-690, -251, -197],
+    [-629, -229, 118],
+    [-500, -182, 373],
+    [-305, -111, 563],
+    [-22, -8, 680],
+    [199, 78, 735],
+    [420, 165, 790],
+    [701, 280, 934],
+    [983, 395, 1078],
+    [1264, 510, 1222],
+    [1545, 625, 1365],
+    [1827, 740, 1509],
+    [2108, 855, 1653],
   ] as Vec[],
   /**
    * How the game's own four fly it: three on the way behind the star, each with a surer hand than the one before, and
@@ -218,6 +230,9 @@ export function makeLighthouse(): LighthouseMap {
     y: end.y + normal[1] * far,
     z: end.z + normal[2] * far,
   });
+  const before = beyond(plume.past - plume.radius);
+  const [ax, ay, az] = plume.aside;
+  const last = { x: before.x + ax, y: before.y + ay, z: before.z + az };
   const { gas, normal: tilt, ...disc } = whirlpool;
   const rocks = [
     { ...middle, radius: star.radius, ...still, shove: star.shove },
@@ -273,7 +288,7 @@ export function makeLighthouse(): LighthouseMap {
       {
         ...plume.gas,
         tube: {
-          line: [place(plume.from), beyond(plume.past - plume.radius)],
+          line: [...plume.line.map(place), last],
           radius: plume.radius,
         },
         flow: [...plume.flow],
