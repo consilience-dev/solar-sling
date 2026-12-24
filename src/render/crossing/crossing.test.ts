@@ -1,0 +1,159 @@
+import { Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import * as lorentz from '@/core/lorentz';
+import glsl from '../shaders/relativity.glsl?raw';
+import { boostOf, dopplerOf, seenDirection } from './boost';
+import { afterglowAt, glareOf, LightAhead, lightAhead, starKnot } from './light';
+import { driveAt, flipAt } from './moment';
+import { moveStars } from './moved-stars';
+import { sampleCrossing } from './sample';
+import { skyLight } from './sky';
+
+const COURSE = new Vector3(0, 0, -1);
+const MOONS = 1 / 400_000;
+const off = (deg: number) => {
+  const a = (deg * Math.PI) / 180;
+  return new Vector3(Math.sin(a), 0, -Math.cos(a));
+};
+const seenDeg = (deg: number, level: number) => {
+  const d = seenDirection(off(deg), COURSE, boostOf(level), new Vector3());
+  return (Math.atan2(Math.hypot(d.x, d.y), -d.z) * 180) / Math.PI;
+};
+
+describe('where and how things are seen', () => {
+  it('agrees with core/lorentz at speeds that it can hold', () => {
+    for (const level of [0.5, 1, 3]) {
+      const beta = Math.tanh(level * Math.LN2);
+      const v = { x: 0, y: 0, z: -beta };
+      for (const deg of [0, 10, 90, 150, 179]) {
+        const d = off(deg);
+        const core = lorentz.aberrate(d, v, { x: 0, y: 0, z: 0 });
+        const mine = seenDirection(d, COURSE, boostOf(level), new Vector3());
+        for (const k of ['x', 'y', 'z'] as const) expect(mine[k]).toBeCloseTo(core[k], 9);
+        expect(dopplerOf(d, COURSE, boostOf(level))).toBeCloseTo(lorentz.doppler(d, v), 9);
+      }
+    }
+  });
+  it("puts the front half of the sky into the rulebook's patch", () => {
+    for (const [level, deg] of [
+      [1, 53],
+      [2, 28],
+      [3, 14],
+      [6, 1.8],
+      [8, 0.45],
+    ] as const)
+      expect(Math.abs(seenDeg(90, level) / deg - 1)).toBeLessThan(0.03);
+  });
+  it('still works at the top of the longest crossing', () => {
+    expect(dopplerOf(COURSE, COURSE, boostOf(41))).toBeCloseTo(2 ** 41, -3);
+    expect(seenDeg(90, 41)).toBeCloseTo((2 * 180) / Math.PI / 2 ** 41, 15);
+  });
+  it('is off in shaders that did not ask for it', () => {
+    expect(glsl).not.toMatch(/^#define REL_BOOST/m);
+    expect(glsl.match(/#ifdef REL_BOOST/g)).toHaveLength(6);
+  });
+});
+
+describe('the light ahead', () => {
+  it("has the afterglow's brightness from the rulebook", () => {
+    expect(afterglowAt(10).suns / (70 * MOONS)).toBeCloseTo(1, 1);
+    expect(afterglowAt(10.5).suns / (700 * MOONS)).toBeCloseTo(1, 1);
+    expect(afterglowAt(14).suns).toBeCloseTo(0.09, 2);
+    expect(afterglowAt(21).suns / afterglowAt(20).suns).toBeCloseTo(0.5, 1);
+  });
+  it('turns from red to white to blue', () => {
+    const [r, , b] = lightAhead(10.5).color;
+    expect(r).toBe(1);
+    expect(b).toBeLessThan(0.45);
+    expect(Math.min(...lightAhead(11.3).color)).toBeGreaterThan(0.6);
+    expect(lightAhead(14).color[2]).toBe(1);
+    expect(lightAhead(14).color[0]).toBeLessThan(0.5);
+  });
+  it('has its stars brightest at level 1.5 to 2, and halving after', () => {
+    const at = (l: number) => starKnot(l).suns / starKnot(0).suns;
+    expect(at(1.75)).toBeGreaterThan(at(0.75));
+    expect(at(1.75)).toBeGreaterThan(at(3));
+    expect(at(1.75)).toBeLessThan(5);
+    expect(at(8) / at(7)).toBeCloseTo(0.5, 1);
+  });
+  it('is handed to the radio glow at the top of a short crossing', () => {
+    expect(lightAhead(28.5).suns).toBeGreaterThan(9);
+    expect(lightAhead(20).suns).toBeLessThan(0.02);
+  });
+  it('comes from a table without steps', () => {
+    const table = new LightAhead();
+    for (let l = 3; l < 44; l += 0.31) {
+      expect(glareOf(table.at(l).suns)).toBeCloseTo(glareOf(lightAhead(l).suns), 1);
+      expect(Math.abs(glareOf(table.at(l + 0.05).suns) - glareOf(table.at(l).suns))).toBeLessThan(
+        0.04,
+      );
+    }
+  });
+  it('leaves the sky of a system as it is, and darkens the one of a crossing', () => {
+    expect(skyLight(0)).toBe(1);
+    expect(skyLight(6)).toBeLessThan(0.2);
+  });
+});
+
+describe('the ship', () => {
+  // Charge 1, 8 and the full burn: a long coast, one shorter than the flip, and none.
+  it.each([4, 1, 0])('burns, turns and brakes %i levels short', (short) => {
+    const c = sampleCrossing({ ly: 4, short });
+    const flip = (s: number) => flipAt(c.at(s)).angle;
+    expect(flip(c.total / 2 - 0.6)).toBe(0);
+    expect(flip(c.total / 2)).toBeCloseTo(Math.PI / 2, 6);
+    expect(flip(c.total / 2 + 0.6)).toBe(Math.PI);
+    let before = 0;
+    for (let s = -0.5; s < c.total + 1; s += 1 / 60) {
+      const m = c.at(s);
+      const { angle } = flipAt(m);
+      expect(angle).toBeGreaterThanOrEqual(before);
+      before = angle;
+      // The fire never points to the side.
+      if (angle > 0.5 && angle < Math.PI - 0.5) expect(driveAt(m)).toBe(0);
+    }
+    expect(driveAt(c.at(-0.1))).toBe(0);
+    expect(driveAt(c.at(2))).toBe(1);
+    expect(driveAt(c.at(c.total - 2))).toBe(1);
+    expect(driveAt(c.at(c.total + 0.5))).toBe(0);
+  });
+  it('is dark for all of a coast but the first moment', () => {
+    const c = sampleCrossing({ ly: 4, short: 4 });
+    for (let s = c.burn + 0.3; s < c.burn + c.coast; s += 0.1) expect(driveAt(c.at(s))).toBe(0);
+  });
+  it("flies the plan's crossing in the shots", () => {
+    const c = sampleCrossing({ ly: 4, short: 4 });
+    expect(c.total).toBeCloseTo(21.3, 0);
+    expect(c.coast).toBeCloseTo(10, 0);
+    expect(c.at(c.total).leftLy).toBe(0);
+    expect(c.at(0).leftLy).toBeCloseTo(4, 6);
+  });
+});
+
+describe('the stars after a crossing', () => {
+  const count = 2000;
+  const star = new Float32Array(4 * count);
+  const light = new Float32Array(3 * count).fill(1);
+  for (let i = 0; i < count; i++) {
+    const y = 1 - (2 * i + 1) / count;
+    const r = Math.sqrt(1 - y * y);
+    star.set([r * Math.cos(2.4 * i), y, r * Math.sin(2.4 * i), -1], 4 * i);
+  }
+  const turned = (ly: number) => {
+    const { star: now } = moveStars({ star, light }, ly, COURSE, 1);
+    return Array.from({ length: count }, (_, i) => {
+      const [a, b] = [star.subarray(4 * i, 4 * i + 3), now.subarray(4 * i, 4 * i + 3)];
+      const chord = Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+      return (2 * Math.asin(Math.min(1, chord / 2)) * 180) / Math.PI;
+    }).sort((x, y) => x - y);
+  };
+  it('are nearly the same 4 light-years on, but for a handful', () => {
+    const by = turned(4.2);
+    expect(by[count / 2]).toBeLessThan(1);
+    expect(by[count - 1]).toBeGreaterThan(3);
+    expect(star[3]).toBe(-1);
+  });
+  it('move more over a longer way', () => {
+    expect(turned(50)[count / 2]!).toBeGreaterThan(5 * turned(4.2)[count / 2]!);
+  });
+});

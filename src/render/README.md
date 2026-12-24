@@ -44,5 +44,7 @@ picture has to fit it.
 | Markers and arrows, dodge arc        | `hud.ts`                              | `momentum-`          |
 | Name signs                           | `labels.ts`                           | `momentum-`          |
 
+The crossing between two stars has its own folder and list: `crossing/README.md`, shots `crossing-`.
+
 A new ship keeps the names in `points.ts` and passes the test of the present one: in `saucer-sheet`, at 48 px and with a
 blur of 3 px, roof, belly, nose and tail can be told apart.
