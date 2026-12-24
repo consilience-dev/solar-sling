@@ -99,6 +99,8 @@ const TUNING = {
    * ground, cu. After the world, the galaxy takes over again once the view is level with it to this angle, rad.
    */
   floor: { down: (8 * Math.PI) / 180, clear: 2, level: 0.02 },
+  /** Down on the ground a tilted view comes level by this share of what is left, 1/s, and no faster than this, rad/s. */
+  ground: { settle: 7, most: 3.5 },
   look: {
     /** Radians per second for each point of swivel speed, and how it slows down at the end, 1/s. */
     perPoint: 0.7,
@@ -390,6 +392,10 @@ export class FlightCamera {
     if (share > 0) this.isGrounded = true;
     if (!this.isGrounded) return false;
     if (floor) away.copy(pose.position).sub(floor.middle).normalize();
+    if (floor?.isGround) {
+      this.levelOnGround(dt);
+      return true;
+    }
     gravity.up.copy(top);
     const left = gravity.update(sight, away, floor?.width ?? 0, dt);
     top.copy(gravity.up);
@@ -398,6 +404,18 @@ export class FlightCamera {
       gravity.reset();
     }
     return true;
+  }
+
+  private levelOnGround(dt: number): void {
+    const { top, sight } = this;
+    const { settle, most } = TUNING.ground;
+    // `away` is up. Looking straight up or down there is no level to come to.
+    axis.copy(away).addScaledVector(sight, -away.dot(sight));
+    if (axis.length() < TUNING.roof.least) return;
+    axis.normalize();
+    const left = Math.atan2(flat.crossVectors(top, axis).dot(sight), top.dot(axis));
+    top.applyAxisAngle(sight, clamp(left * approach(settle, dt), most * dt));
+    top.addScaledVector(sight, -top.dot(sight)).normalize();
   }
 
   /** How much further down the camera looks at the world below it, rad: none while the world is not below. */

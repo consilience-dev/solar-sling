@@ -9,7 +9,7 @@ type FlightState = momentum.FlightState;
 type Input = momentum.FlightInput;
 
 const TICKS_PER_FRAME = 2;
-/** Frames drawn before the picture, so that camera, fire and streaks have settled. */
+/** Frames gone through before the picture, so that camera, fire and streaks have settled. */
 const LEAD = 60;
 /** Frames kept so that a picture can be taken before an event. */
 const BEFORE = 120;
@@ -42,6 +42,8 @@ export interface Take {
   /** Changes the state just before the picture, for flights that the model cannot do yet. */
   pose?: (s: FlightState) => void;
   fuel?: number;
+  /** Frames to go through before the picture, for a camera that has to come level first. */
+  lead?: number;
   /** Fly it a second time, and fail if that compiles the shader of the signs again. */
   again?: boolean;
   /** Stop this long after the first event of this kind instead, or the `nth`, or before it if negative. */
@@ -59,6 +61,7 @@ function fly(take: Take) {
   const s = momentum.createFlight(take.leg ?? momentum.makeLeg(SEED), take.w ?? 0.8);
   if (take.speed !== undefined) s.vz = take.speed;
   if (take.fuel !== undefined) s.fuel = take.fuel;
+  const lead = take.lead ?? LEAD;
   const frames: Array<{ prev: FlightState; curr: FlightState; events: FlightEvent[] }> = [];
   const freeze = (): FlightState => ({
     ...s,
@@ -94,11 +97,11 @@ function fly(take: Take) {
     take.pose?.(prev);
     take.pose?.(curr);
     frames.push({ prev, curr, events });
-    if (frames.length > LEAD + BEFORE) frames.shift();
+    if (frames.length > lead + BEFORE) frames.shift();
   }
   if (take.after && !seen) throw new Error(`No ${take.after.type} on this flight`);
   const cut = Math.max(0, Math.round(-(take.after?.seconds ?? 0) / (TICKS_PER_FRAME * DT)));
-  return { leg: s.leg, frames: frames.slice(0, frames.length - cut).slice(-LEAD) };
+  return { leg: s.leg, frames: frames.slice(0, frames.length - cut).slice(-lead) };
 }
 
 async function shoot(shot: ShotContext, take: Take): Promise<void> {

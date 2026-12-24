@@ -158,7 +158,7 @@ export class Hulls {
 
   constructor(ctx: RenderContext, leg: momentum.FlightLeg) {
     const build = new Builder();
-    for (const surface of leg.surfaces ?? []) build.add(surface);
+    for (const surface of leg.surfaces ?? []) if (surface.look !== 'rock') build.add(surface);
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new Float32BufferAttribute(build.position, 3));
     geometry.setAttribute('normal', new Float32BufferAttribute(build.normal, 3));

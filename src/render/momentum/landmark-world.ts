@@ -45,6 +45,8 @@ export interface Floor {
   radius: number;
   /** How wide it looks, rad. */
   width: number;
+  /** The ship is down on it, so the view comes level at once. */
+  isGround?: boolean;
 }
 
 export class LandmarkWorld {
