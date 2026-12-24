@@ -1,6 +1,6 @@
 import { length, times } from './maths';
 import { type Plan, routePilot } from './pilot';
-import { watch } from './quiet';
+import { type Watched, watch } from './quiet';
 import type { Check } from './report';
 import { bar, percent, secs } from './runs';
 import {
@@ -18,7 +18,7 @@ import type { Place } from './track';
 /** The depth ladder of FB4, Z23: what it is worth on the ship's clock to fly deep into the light of a star. */
 const TUNING = {
   /** Roads that never come nearer to the middle of the star than so many of its radii, from the deepest. */
-  rungs: [1.3, 1.7, 2.5, 3.5],
+  rungs: [1.1, 1.3, 1.7, 2.5, 3.5],
   /** The best road beats the one outside this rung by this share of the leg. */
   far: 2.5,
   beatsFar: 0.08,
@@ -38,6 +38,8 @@ export interface Rung {
   tried: Tried | null;
   /** The longest time that the hands rest after the gate has opened, s. */
   idle: number;
+  /** What the hands do in the bright light, s. */
+  inLight: Watched['inLight'];
 }
 
 /** The best road on the ship's clock for a ship that keeps so far from the star, for each distance. */
@@ -87,19 +89,17 @@ export async function depthLadder(
     );
     all = [...all, ...(await crew(jobs)).flat()];
   }
-  const rung = (radii: number | null, [tried]: Tried[]): Rung => ({
-    radii,
-    tried: tried ?? null,
-    idle: tried ? idleOf(place, tried) : 0,
-  });
+  const rung = (radii: number | null, [tried]: Tried[]): Rung => {
+    if (!tried) return { radii, tried: null, idle: 0, inLight: { engine: 0, brake: 0, coast: 0 } };
+    const { plan } = tried;
+    const { idle, inLight } = watch(place, routePilot(place, plan), undefined, plan.mark);
+    return { radii, tried, idle, inLight };
+  };
   return [
     rung(null, routesOf(all, 'ship')),
     ...TUNING.rungs.map((r, i) => rung(r, outside(heights[i]!))),
   ];
 }
-
-const idleOf = (place: Place, { plan }: Tried): number =>
-  watch(place, routePilot(place, plan), undefined, plan.mark).idle;
 
 /** The same plan with its arc round the charging star no nearer to the middle than so many cu. */
 function lift(place: Place, plan: Plan, least: number): Plan {
@@ -162,16 +162,25 @@ export function depthChecks(rungs: readonly Rung[]): Check[] {
   ];
 }
 
+/** What kind of a line it is: what the hands do for the longest time in the bright light, and how long each. */
+export function kindOf({ engine, brake, coast }: Watched['inLight']): string {
+  const all = engine + brake + coast;
+  if (all === 0) return 'never in the bright light';
+  const most = Math.max(engine, brake, coast);
+  const kind = most === engine ? 'engine' : most === brake ? 'braking' : 'coasting';
+  return `${kind} (${secs(engine)} engine, ${secs(brake)} braking, ${secs(coast)} coasting)`;
+}
+
 /** A table of the ladder. The gate's time, and how long the ship flies on once the gate is open. */
 export function ladderText(rungs: readonly Rung[]): string {
   const rows = rungs.flatMap((r) => {
-    if (!r.tried) return [`| ${nameOf(r)} | none arrives | | | | | |`];
+    if (!r.tried) return [`| ${nameOf(r)} | none arrives | | | | | | |`];
     const [f] = r.tried.flights;
     const { seconds, charge, opened } = f!;
     const behind = percent(legOf(r) / legOf(rungs[0]!) - 1);
     return [
-      `| ${nameOf(r)} | ${secs(legOf(r))} | ${behind} | ${charge.toFixed(2)} | ${secs(seconds)} | ${secs(seconds - opened)} | ${secs(r.idle)} |`,
+      `| ${nameOf(r)} | ${secs(legOf(r))} | ${behind} | ${charge.toFixed(2)} | ${secs(seconds)} | ${secs(seconds - opened)} | ${secs(r.idle)} | ${kindOf(r.inLight)} |`,
     ];
   });
-  return `| Road | Leg | Longer | Charge | At the gate | From the gate's opening to there | The hands rest |\n|---|---|---|---|---|---|---|\n${rows.join('\n')}`;
+  return `| Road | Leg | Longer | Charge | At the gate | From the gate's opening to there | The hands rest | In the bright light |\n|---|---|---|---|---|---|---|---|\n${rows.join('\n')}`;
 }

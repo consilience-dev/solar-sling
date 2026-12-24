@@ -26,6 +26,8 @@ export interface Watched {
   dive: number;
   /** The longest time that the hands did nothing after the ship had light enough to open the gate, even deep in the light, s. */
   idle: number;
+  /** What the hands do inside the bright line of the star that the gate asks for, s: an engine that does not brake, a brake, or none. */
+  inLight: { engine: number; brake: number; coast: number };
 }
 
 /** The longest stretch of a flight in which the pilot has nothing to do. */
@@ -63,6 +65,8 @@ export function watch(
   let isBusy = false;
   let isBurning = false;
   let idle = 0;
+  const inLight = { engine: 0, brake: 0, coast: 0 };
+  const lamp = stars[place.charging]!;
   let still = 0;
   let aside = { seconds: 0, most: 0 };
   let off = 0;
@@ -71,7 +75,10 @@ export function watch(
   for (let i = 1; s.outcome === null && s.seconds < LONGEST; i++) {
     momentum.stepFlight(s, pilot(s), dt);
     const against = s.push[0] * s.vx + s.push[1] * s.vy + s.push[2] * s.vz;
-    if (s.sling || s.stall > 0 || s.reverse > 0 || (s.thrusting && against < 0)) isBusy = true;
+    const isBraking = s.stall > 0 || s.reverse > 0 || (s.thrusting && against < 0);
+    if (s.sling || isBraking) isBusy = true;
+    if (length(fromStar(lamp, s)) <= lamp.bright)
+      inLight[isBraking ? 'brake' : s.thrusting ? 'engine' : 'coast'] += dt;
     if (s.thrusting) isBurning = true;
     if (i % TUNING.look !== 0) continue;
     const seconds = TUNING.look * dt;
@@ -111,6 +118,7 @@ export function watch(
     aside,
     dive: Math.max(lit, nearest.at),
     idle,
+    inLight,
   };
 }
 

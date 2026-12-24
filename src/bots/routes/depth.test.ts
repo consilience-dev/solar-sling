@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { crossingSeconds } from './clocks';
-import { depthChecks, depthLadder, type Rung } from './depth';
+import { depthChecks, depthLadder, kindOf, type Rung } from './depth';
 import { makeOneWay } from './one-way';
 import type { Plan } from './pilot';
 import { alone, depthOf, type Effort, FULL, score, type Tried, tryPlan } from './search';
@@ -26,21 +26,30 @@ const NEAR: Plan = {
 };
 const SMALL: Effort = { ...FULL, climbs: 2, tries: 15, finals: 2, finalTries: 15, leaders: 1 };
 
+const inLight = { engine: 1, brake: 0, coast: 0 };
+
 describe('the depth ladder', () => {
   it('holds a ship outside each distance, and never does better farther out', async () => {
     const near = tryPlan(place, NEAR);
     const rungs = await depthLadder(place, alone(place), SMALL, [near]);
-    expect(rungs.map((r) => r.radii)).toEqual([null, 1.3, 1.7, 2.5, 3.5]);
+    expect(rungs.map((r) => r.radii)).toEqual([null, 1.1, 1.3, 1.7, 2.5, 3.5]);
     const { radius } = place.stars[0]!;
     for (const { radii, tried } of rungs)
       if (radii !== null && tried)
         expect(depthOf(tried)).toBeGreaterThanOrEqual((radii - 1) * radius);
     // The one plan that it began with is too deep for the outer rungs, so they had to be found.
     expect(depthOf(near)).toBeLessThan(1.5 * radius);
-    expect(rungs[3]!.tried).not.toBeNull();
+    expect(rungs[4]!.tried).not.toBeNull();
     const legs = rungs.map((r) => (r.tried ? score('ship', r.tried) : Number.POSITIVE_INFINITY));
     expect(legs).toEqual([...legs].sort((a, b) => a - b));
   }, 60_000);
+
+  it('names a line by what the hands do in the light for the longest time', () => {
+    expect(kindOf({ engine: 1.5, brake: 0.5, coast: 1 })).toMatch(/^engine \(1.50 s engine/);
+    expect(kindOf({ engine: 0.2, brake: 0.5, coast: 0.1 })).toMatch(/^braking/);
+    expect(kindOf({ engine: 0.2, brake: 0.5, coast: 0.8 })).toMatch(/^coasting/);
+    expect(kindOf({ engine: 0, brake: 0, coast: 0 })).toBe('never in the bright light');
+  });
 
   it('knows when the gate opens', () => {
     const [f] = tryPlan(place, { ...NEAR, charge: 3 }).flights;
@@ -53,25 +62,37 @@ describe('the depth ladder', () => {
     const near = tryPlan(place, NEAR);
     const rung = (radii: number | null, leg: number, idle = 0): Rung => {
       const flight = { ...near.flights[0]!, seconds: leg - crossingSeconds(1, 4), charge: 1 };
-      return { radii, idle, tried: { ...near, flights: [flight] } as Tried };
+      return { radii, idle, inLight, tried: { ...near, flights: [flight] } as Tried };
     };
     const ladder = (legs: number[], idle = 0) =>
       Object.fromEntries(
         depthChecks([
           rung(null, legs[0]!),
-          ...[1.3, 1.7, 2.5, 3.5].map((r, i) => rung(r, legs[i + 1]!, i === 3 ? idle : 0)),
+          ...[1.1, 1.3, 1.7, 2.5, 3.5].map((r, i) => rung(r, legs[i + 1]!, i === 4 ? idle : 0)),
         ]).map((c) => [c.id, c.verdict]),
       );
-    expect(ladder([20, 20, 21, 22, 23])).toEqual({ C5a: 'pass', C5b: 'pass', C5c: 'pass' });
-    expect(ladder([20, 20, 21, 21.7, 23]).C5a).toBe('fail');
-    expect(ladder([20, 20, 20.5, 22, 23]).C5b).toBe('fail');
-    expect(ladder([20, 20, 21, 22, 23], 3.1).C5c).toBe('fail');
+    expect(ladder([19, 19, 20, 21, 22, 23])).toEqual({ C5a: 'pass', C5b: 'pass', C5c: 'pass' });
+    expect(ladder([20, 20, 20, 21, 21.7, 23]).C5a).toBe('fail');
+    expect(ladder([19, 19, 20, 20.5, 22, 23]).C5b).toBe('fail');
+    expect(ladder([19, 19, 20, 21, 22, 23], 3.1).C5c).toBe('fail');
   });
 
   it('passes when nobody arrives from far out', () => {
     const near = tryPlan(place, NEAR);
-    const at = (radii: number | null, tried: Tried | null): Rung => ({ radii, tried, idle: 0 });
-    const rungs = [at(null, near), at(1.3, near), at(1.7, null), at(2.5, null), at(3.5, null)];
+    const at = (radii: number | null, tried: Tried | null): Rung => ({
+      radii,
+      tried,
+      idle: 0,
+      inLight,
+    });
+    const rungs = [
+      at(null, near),
+      at(1.1, near),
+      at(1.3, near),
+      at(1.7, null),
+      at(2.5, null),
+      at(3.5, null),
+    ];
     const [a, b] = depthChecks(rungs);
     expect([a!.verdict, a!.says]).toEqual(['pass', 'no road out there arrives']);
     expect(b!.verdict).toBe('pass');
