@@ -46,16 +46,14 @@ body {
 .instruments {
   position: fixed;
   bottom: 18px;
-  left: 50%;
+  left: 24px;
   display: grid;
   gap: 2px;
-  text-align: center;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
   text-shadow:
     0 0 4px rgb(0 0 0 / 90%),
     0 1px 2px rgb(0 0 0 / 90%);
-  transform: translateX(-50%);
   pointer-events: none;
 }
 .instruments b {
