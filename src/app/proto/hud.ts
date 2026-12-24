@@ -361,7 +361,7 @@ export class Hud {
       return [
         'Too fast for this ring. Hold ',
         { key: this.nameOf('drift') },
-        this.prompted === 'sling' ? ' to swing round' : ' to swing round, costs speed',
+        this.prompted === 'sling' ? ' to swing round' : ' to swing, costs speed',
       ];
     if (this.prompted === 'stall')
       return [
