@@ -8,8 +8,17 @@ import type { Labels } from './labels';
 const star = { x: 0, y: 0, z: 0, radius: 240, light: { at: 300, rate: 1 } };
 const system = { gates: [star] } as unknown as Pick<momentum.FlightLeg, 'gates'>;
 
+type Outcome = momentum.FlightState['outcome'];
+
 /** The rings and the words of one frame. */
-function drawn(dial: ChargeDial, charge: number, light = 0.5, dt = 1 / 60, leg = system) {
+function drawn(
+  dial: ChargeDial,
+  charge: number,
+  light = 0.5,
+  dt = 1 / 60,
+  leg = system,
+  outcome: Outcome = null,
+) {
   const hoops: { radius: number; fill: number }[] = [];
   const words: string[] = [];
   const marks = {
@@ -17,7 +26,15 @@ function drawn(dial: ChargeDial, charge: number, light = 0.5, dt = 1 / 60, leg =
       hoops.push({ radius: a[3] as number, fill: (a.at(-1) as HoopStyle).fill ?? 1 }),
   } as unknown as Marks;
   const labels = { add: (text: string) => words.push(text) } as unknown as Labels;
-  dial.draw(leg, { charge, light }, new Vector3(), new PerspectiveCamera(), dt, marks, labels);
+  dial.draw(
+    leg,
+    { charge, light, outcome },
+    new Vector3(),
+    new PerspectiveCamera(),
+    dt,
+    marks,
+    labels,
+  );
   return { hoops, words };
 }
 
@@ -50,4 +67,12 @@ it('is no event on a page that is opened, or a flight that is watched, with the 
   expect(drawn(new ChargeDial(), 1.4).words).toEqual([]);
   const rings = { gates: [] } as unknown as typeof system;
   expect(drawn(new ChargeDial(), 0.8, 0.5, 0.1, rings)).toEqual({ hoops: [], words: [] });
+});
+
+it('is gone once the flight has ended, when the result has the word', () => {
+  const dial = new ChargeDial();
+  dial.saves = 0.2;
+  expect(drawn(dial, 1.2).words).toHaveLength(1);
+  for (const charge of [1.2, 0.84])
+    expect(drawn(dial, charge, 0.5, 1 / 60, system, 'arrived')).toEqual({ hoops: [], words: [] });
 });

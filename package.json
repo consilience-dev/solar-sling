@@ -27,6 +27,8 @@
     "pass:build": "vite build --config vite.pass.config.ts && node tools/check-dist.mjs dist-pass",
     "crossing": "vite --config vite.crossing.config.ts",
     "crossing:build": "vite build --config vite.crossing.config.ts && node tools/check-dist.mjs dist-crossing",
+    "voyage": "vite --config vite.voyage.config.ts",
+    "voyage:build": "vite build --config vite.voyage.config.ts && node tools/check-dist.mjs dist-voyage",
     "run": "vite --config vite.run.config.ts",
     "run:build": "vite build --config vite.run.config.ts && node tools/check-dist.mjs dist-run",
     "run:frames": "npm run -s run:build && node tools/run-frames.mjs",

@@ -1,4 +1,4 @@
-import type { ghosts, momentum } from '@/sim';
+import type { bodies, ghosts, momentum } from '@/sim';
 
 /** What a list shows of a piece and what picking it needs. It holds no content, so a list costs next to nothing. */
 export interface Card {
@@ -32,12 +32,15 @@ export interface MapFile {
   lines?(): Readonly<Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line>>;
 }
 
+/** A body or a system of bodies in the shared list, so that no map can name one that is not there. */
+export type BodyName = bodies.CatalogueId | keyof typeof bodies.SYSTEMS;
+
 export interface MapPiece extends Card {
   /** How far one unit of it is, km. */
   readonly kmPerCu: number;
   readonly has: readonly MapHas[];
   /** The stars and planets that are in it whatever its seed. */
-  readonly bodies: readonly string[];
+  readonly bodies: readonly BodyName[];
   /** The seeds it knows. None named: any whole number from 1. */
   readonly seeds?: readonly number[];
   readonly options: Readonly<Record<string, OptionRule>>;

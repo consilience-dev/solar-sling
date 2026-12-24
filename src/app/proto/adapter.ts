@@ -99,12 +99,15 @@ export function gasRound(s: Readonly<Flight>): 'stream' | 'dust' | 'mist' {
   const dust = all.filter(({ look }) => look === 'dust');
   return map.gasAt(dust, s) ? 'dust' : 'mist';
 }
-/** Which of the course's bodies of gas the ship is deepest in, by its number, or -1. */
-export function thickestGas(s: Readonly<Flight>): number {
-  const thick = (s.leg.mist ?? []).map((m) => momentum.thicknessAt(m, s));
-  const most = Math.max(0, ...thick);
-  return most > 0 ? thick.indexOf(most) : -1;
+/**
+ * A ship that can no longer be steered through what is ahead is told that it is too fast. At the gate of a system a
+ * slow one only points the wrong way, so it is told nothing.
+ */
+export function isTooFast(s: Readonly<Flight>, approach: string | null, isGate: boolean): boolean {
+  return approach === 'fast' && (!isGate || Math.hypot(s.vx, s.vy, s.vz) > FAST_AT_GATE);
 }
+/** cu/s. */
+const FAST_AT_GATE = 300;
 
 /** Slower gas than this is mist, cu/s. */
 const STREAM = 10;
