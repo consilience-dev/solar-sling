@@ -1,5 +1,6 @@
 import { clamp, lerp } from '@/core/dmath';
 import type { Dir, Point } from '../flight/index';
+import { placeAt } from './orbit';
 import type { Disc, Mist, Pull } from './types';
 
 /**
@@ -89,19 +90,38 @@ export function gasAt(mist: readonly Mist[], at: Place): Gas | null {
   return gas;
 }
 
-/** Adds the pull of a heavy thing at a place to `out`, cu/s². */
-export function addPull({ x, y, z, pull, near, fade, reach }: Pull, at: Place, out: Dir): void {
-  const dx = x - at.x;
-  const dy = y - at.y;
-  const dz = z - at.z;
+const middle: Dir = [0, 0, 0];
+
+/**
+ * Adds the pull of a heavy thing at a place to `out`, cu/s². `v` is how fast the ship goes, which only a spinning hole
+ * asks for.
+ */
+export function addPull(p: Pull, at: Place, out: Dir, t = 0, v?: Readonly<Dir>): void {
+  const { pull, near, fade, reach, horizon = 0, whirl } = p;
+  placeAt(p, t, middle);
+  const dx = middle[0] - at.x;
+  const dy = middle[1] - at.y;
+  const dz = middle[2] - at.z;
   const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
   if (far === 0 || far >= reach) return;
-  const share = Math.min(1, near / far);
+  const share = far <= near ? 1 : (near - horizon) / (far - horizon);
   const left = far > fade ? smooth((reach - far) / (reach - fade)) : 1;
   const force = (pull * share * share * left) / far;
   out[0] += dx * force;
   out[1] += dy * force;
   out[2] += dz * force;
+  if (whirl && v) addWhirl([-dx, -dy, -dz], Math.max(far, near), left, whirl, v, out);
+}
+
+/** The Lense-Thirring push at `r` from a spinning hole, `whirl` being 2 G J / c². */
+function addWhirl(r: Dir, far: number, left: number, w: Dir, v: Readonly<Dir>, out: Dir): void {
+  const along = (3 * (r[0] * w[0] + r[1] * w[1] + r[2] * w[2])) / (far * far);
+  const by = left / (far * far * far);
+  // 3 (r . w) (r x v) / r² + v x w, over r³
+  const a: Dir = [w[0] - along * r[0], w[1] - along * r[1], w[2] - along * r[2]];
+  out[0] += (v[1] * a[2] - v[2] * a[1]) * by;
+  out[1] += (v[2] * a[0] - v[0] * a[2]) * by;
+  out[2] += (v[0] * a[1] - v[1] * a[0]) * by;
 }
 
 /** Pulls a velocity toward that of the gas, by its rate and cap. */

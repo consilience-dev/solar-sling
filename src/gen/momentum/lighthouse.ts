@@ -1,0 +1,253 @@
+import type { momentum } from '@/sim';
+import { type Giant, type GiantKind, giantRocks } from './giants';
+
+type Vec = [x: number, y: number, z: number];
+
+/**
+ * Seen from the middle of the star: +z is the way the ship comes in. The whirlpool is tilted, so that it is low where
+ * the river comes in on the left and high on the right, where the way out leaves it. 1 cu is 25 km.
+ */
+const TUNING = {
+  /** Where the ship enters. The course is moved so that this is its origin, as in every course. */
+  start: [-720, -260, -2100] as Vec,
+  /** A white dwarf at its true size and weight: the Earth's size and the Sun's mass. */
+  star: {
+    radius: 240,
+    pull: 147,
+    fade: 1200,
+    reach: 2000,
+    /** Throws a ship that touches it clear of the strong pull, cu/s. */
+    shove: 270,
+  },
+  /** One pass at full speed 60 cu over the star gathers just about all of it. */
+  light: { at: 300, rate: 0.66 },
+  /**
+   * The safe road, first part. With thrust held a ship settles below 190 cu/s in it.
+   */
+  river: {
+    line: [
+      [-720, -260, -2300],
+      [-720, -260, -1300],
+      [-690, -250, -700],
+      [-640, -233, -200],
+    ] as Vec[],
+    flow: [110, 110, 110, 115],
+    radius: 140,
+    gas: { drag: 1.6, pull: 200, fuel: 2, edge: 70 },
+  },
+  whirlpool: {
+    normal: [-0.342, 0.9397, 0] as Vec,
+    inner: 290,
+    outer: 860,
+    half: 60,
+    /** Round at the speed of an orbit, and slowly inward as far as the shelf, where the pull is half an engine. */
+    rounds: [
+      { at: 300, round: 168, inward: -20 },
+      { at: 376, round: 150, inward: 0 },
+      { at: 420, round: 142, inward: 25 },
+      { at: 600, round: 119, inward: 25 },
+      { at: 860, round: 99, inward: 25 },
+    ],
+    /** Thinner than the river: against thicker gas no engine gets out of it on the side where it comes back. */
+    gas: { drag: 0.7, pull: 220, fuel: 2, edge: 30 },
+  },
+  /** The safe road, last part: off the far side of the whirlpool to the gate. */
+  plume: {
+    from: [460, 167, 500] as Vec,
+    flow: [100, 130],
+    radius: 230,
+    gas: { drag: 1.2, pull: 200, fuel: 2, edge: 90 },
+  },
+  /**
+   * Gas behind the gate, which drifts back to it. It returns whoever shot past, and costs nobody anything who went
+   * through.
+   */
+  harbour: { long: 380, flow: 70, radius: 420, gas: { drag: 1.2, pull: 260, fuel: 2, edge: 120 } },
+  /**
+   * It faces the next star. Round the far side of the star the pull helps with the turn and the light is strong. In front
+   * of the star the way is shorter, against the pull.
+   */
+  gate: { at: [2050, 800, 500] as Vec, along: [0.92, 0.36, 0.1] as Vec, radius: 160 },
+  /**
+   * The big rocks to find the way by. They stand still, off the gas, each where the way bends or a short cut would be,
+   * and what lies behind one gets no light.
+   */
+  giants: [
+    // In front of the star, where the short way goes: it stands in the way and in the light.
+    { kind: 'split', at: [760, 450, -20], radius: 210, along: [0.2, 0.5, -0.84] },
+    // Low on the right of the way in, and high on its left.
+    { kind: 'rubble', at: [40, -760, -1450], radius: 180, along: [1, 0, 0] },
+    { kind: 'long', at: [-1400, 260, -900], radius: 260, along: [0.2, 0.95, 0.25] },
+    // Beyond the star, where a wide turn goes.
+    { kind: 'rubble', at: [250, -450, 1350], radius: 300, along: [1, 0, 0] },
+    // Beside the gate.
+    { kind: 'long', at: [1850, 1330, -500], radius: 180, along: [0.8, 0.3, -0.5] },
+  ] as { kind: GiantKind; at: Vec; radius: number; along: Vec }[],
+  /** The careful pilot's 35 s and a quarter more, s. */
+  par: 44,
+  /** The safe way as the ship's computer draws it, round the far side of the star where the gas goes. */
+  guide: [
+    [-720, -260, -1800],
+    [-720, -260, -1400],
+    [-710, -255, -1000],
+    [-670, -243, -600],
+    [-560, -204, -260],
+    [-450, -164, 0],
+    [-350, -127, 260],
+    [-150, -55, 420],
+    [90, 33, 460],
+    [330, 130, 480],
+    [640, 270, 490],
+    [1000, 410, 495],
+    [1400, 560, 500],
+    [1750, 690, 500],
+  ] as Vec[],
+  /**
+   * How the game's own four fly it: three on the way behind the star, each with a surer hand than the one before, and
+   * the first from buoy to buoy. There are quicker ways, which are for people to find.
+   */
+  lines: {
+    behind: {
+      first: [-302, 95, -224] as Vec,
+      second: [166, 328, 222] as Vec,
+      speeds: [458, 475, 544],
+    },
+    legend: { share: 1, delay: 0 },
+    ace: { share: 0.92, delay: 0.1 },
+    pilot: { share: 0.8, delay: 0.1 },
+    cadet: { speed: 300, delay: 0.25, room: 150 },
+  },
+  /** Room round everything before the current carries a ship back in, cu. */
+  room: 900,
+};
+
+type Ring = momentum.FlightGate & Required<Pick<momentum.FlightGate, 'normal'>>;
+type Point = momentum.FlightPickup;
+
+export interface LighthouseMap extends momentum.FlightLeg {
+  id: string;
+  /** Goes up with any change to the system. */
+  version: number;
+  destination: Ring & { name: string; isShut: true };
+  bounds: momentum.FlightBounds;
+  /** The star, which is also the rock at `landmark.rock` and what `gates` asks for. */
+  landmark: Point & { radius: number; kind: 'star'; look: 'dwarf'; rock: number };
+  giants: Giant[];
+  par: number;
+  /** Places for the buoys of the ship's computer, from the start to the gate: a safe way and never the quickest. */
+  guide: Point[];
+  /** From the start past the star to the gate, straight, cu. */
+  lineLength: number;
+}
+
+const place = ([x, y, z]: Vec): Point => ({
+  x: x - TUNING.start[0],
+  y: y - TUNING.start[1],
+  z: z - TUNING.start[2],
+});
+const length = ([x, y, z]: Vec): number => Math.sqrt(x * x + y * y + z * z);
+const unit = (v: Vec): Vec => {
+  const long = length(v);
+  return [v[0] / long, v[1] / long, v[2] / long];
+};
+const still = { vx: 0, vy: 0, vz: 0 };
+
+/**
+ * An open system: a start, a white dwarf and a gate, and no way that is drawn for the pilot. The gate opens once the
+ * ship has gathered enough of the star's light, which falls with the square of distance. A road of gas goes all the way
+ * for somebody who has never flown. Everything else is clear space, where the star bends the way of a ship that is
+ * slow or close. It is a fixed place, so it takes no seed.
+ */
+export function makeLighthouse(): LighthouseMap {
+  const { start, star, light, river, whirlpool, plume, harbour, gate, giants, room } = TUNING;
+  const middle = place([0, 0, 0]);
+  const normal = unit(gate.along);
+  const end = place(gate.at);
+  /** So far past the gate. The round ends of the gas reach just up to it. */
+  const beyond = (far: number): Point => ({
+    x: end.x + normal[0] * far,
+    y: end.y + normal[1] * far,
+    z: end.z + normal[2] * far,
+  });
+  const { gas, normal: tilt, ...disc } = whirlpool;
+  const rocks = [
+    { ...middle, radius: star.radius, ...still, shove: star.shove },
+  ] as momentum.FlightRock[];
+  const shapes = giants.map(({ kind, at, radius, along }): Giant => {
+    const balls = giantRocks(kind, place(at), radius, unit(along));
+    const first = rocks.length;
+    rocks.push(...balls);
+    return { kind, rocks: balls.map((_, i) => first + i) };
+  });
+  const span = (axis: 'x' | 'y' | 'z'): [number, number] => {
+    const all = [place(start), middle, end].map((p) => p[axis]);
+    return [Math.min(...all) - room, Math.max(...all) + room];
+  };
+  return {
+    id: 'lighthouse',
+    version: 1,
+    seed: 0,
+    length: middle.z,
+    lineLength: length(start) + length(gate.at),
+    par: TUNING.par,
+    guide: [...TUNING.guide.map(place), { ...end }],
+    isSafe: true,
+    bounds: { x: span('x'), y: span('y'), z: span('z') },
+    gates: [{ ...middle, radius: star.radius, light: { ...light } }],
+    destination: { ...end, radius: gate.radius, normal, name: 'The Lighthouse', isShut: true },
+    rocks,
+    giants: shapes,
+    landmark: { ...middle, radius: star.radius, kind: 'star', look: 'dwarf', rock: 0 },
+    wisps: [],
+    orbs: [],
+    pulls: [{ ...middle, pull: star.pull, near: star.radius, fade: star.fade, reach: star.reach }],
+    mist: [
+      {
+        ...river.gas,
+        tube: { line: river.line.map(place), radius: river.radius },
+        flow: [...river.flow],
+      },
+      {
+        ...gas,
+        disc: {
+          ...middle,
+          ...disc,
+          normal: unit(tilt),
+          rounds: disc.rounds.map((r) => ({ ...r })),
+        },
+      },
+      {
+        ...plume.gas,
+        tube: { line: [place(plume.from), beyond(-plume.radius)], radius: plume.radius },
+        flow: [...plume.flow],
+      },
+      {
+        ...harbour.gas,
+        tube: {
+          line: [beyond(harbour.radius + harbour.long), beyond(harbour.radius)],
+          radius: harbour.radius,
+        },
+        flow: [harbour.flow, harbour.flow],
+      },
+    ],
+  };
+}
+
+/** What `momentum.linePilot` flies for each of the four ghosts, from the slowest to the quickest. */
+export function lighthouseLines(): Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line> {
+  const { behind, cadet } = TUNING.lines;
+  const { guide, destination: gate } = makeLighthouse();
+  const { x, y, z } = gate;
+  const line = (who: 'pilot' | 'ace' | 'legend'): momentum.Line => {
+    const { share, delay } = TUNING.lines[who];
+    const places = [place(behind.first), place(behind.second), { x, y, z }];
+    return { delay, stops: places.map((p, i) => ({ ...p, speed: behind.speeds[i]! * share })) };
+  };
+  const { speed, delay, room } = cadet;
+  return {
+    cadet: { delay, room, stops: guide.map((p) => ({ ...p, speed })) },
+    pilot: line('pilot'),
+    ace: line('ace'),
+    legend: line('legend'),
+  };
+}

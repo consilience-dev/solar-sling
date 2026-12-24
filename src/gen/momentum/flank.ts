@@ -1,4 +1,5 @@
 import { momentum } from '@/sim';
+import type { TrackOptions } from './options';
 
 /** In cu from where the ship enters. The way goes ahead (+z). */
 const TUNING = {
@@ -31,6 +32,8 @@ const TUNING = {
   air: { radius: 200, off: 150, before: 200, after: 150 },
   /** The careful pilot's time and a quarter more, s. */
   par: 35,
+  /** The engine pilot's time on a ship with a keel, and a quarter more, s. */
+  parWithKeel: 33.5,
   /** Room round everything before the current carries a ship back in, cu. */
   room: 900,
 };
@@ -64,7 +67,7 @@ const way = (a: Point, b: Point): Point => ({ x: b.x - a.x, y: b.y - a.y, z: b.z
 const length = ({ x, y, z }: Point): number => Math.sqrt(x * x + y * y + z * z);
 
 /** A fixed track along the side of a giant planet, lowest at the ring in its middle. */
-export function makeFlankMap(): FlankMap {
+export function makeFlankMap({ hasKeel = false }: TrackOptions = {}): FlankMap {
   const { out, planet, rings, gate, wisps, air, room } = TUNING;
   const lowest = rings[1]!;
   /** So far away from the planet, along its ground and ahead, from where the ship enters. */
@@ -118,7 +121,7 @@ export function makeFlankMap(): FlankMap {
     seed: 0,
     length: gate.z,
     lineLength: stops.slice(1).reduce((sum, p, i) => sum + length(way(stops[i]!, p)), 0),
-    par: TUNING.par,
+    par: hasKeel ? TUNING.parWithKeel : TUNING.par,
     bounds: { x: span('x'), y: span('y'), z: span('z') },
     gates,
     destination: { ...last!, name: 'The Flank' },

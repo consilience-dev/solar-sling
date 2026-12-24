@@ -23,20 +23,24 @@ const HANDS_OFF: Omit<ShipInput, 'engine'> = {
   dirY: 0,
 };
 
-/**
- * Where the ship goes from here with hands off, by the rules it flies by, one place after the other, so that the work
- * can be spread over several frames. It begins at the ship as it is at the first `next` and ends after `seconds`, or
- * where the ship runs into something or reaches the destination. The ship is not touched.
- */
-export function* flyAhead(s: Readonly<Visitor>, seconds: number): Generator<PathPoint> {
-  const ahead: Visitor = {
+/** The pilot who does nothing but hold on to what is held: the engine's kind and the drift. */
+export const handsOff = ({ engine, drifting }: Readonly<Visitor>): ShipInput => {
+  return { ...HANDS_OFF, engine, drift: drifting };
+};
+
+/** A copy of the ship on its map, to fly ahead with. */
+export function copyOf(s: Readonly<Visitor>): Visitor {
+  return {
     ...s,
     nose: [...s.nose],
     up: [...s.up],
     right: [...s.right],
     push: [...s.push],
+    keel: [...s.keel],
     hangV: [...s.hangV],
     gas: [...s.gas],
+    travel: [...s.travel],
+    sling: s.sling && { ...s.sling },
     wispTaken: s.wispTaken.slice(),
     orbTaken: s.orbTaken.slice(),
     gateTaken: s.gateTaken.slice(),
@@ -44,11 +48,20 @@ export function* flyAhead(s: Readonly<Visitor>, seconds: number): Generator<Path
     skimmed: s.skimmed.slice(),
     glided: s.glided.slice(),
   };
+}
+
+/**
+ * Where the ship goes from here with hands off but for a held drift, and so with the sling let go, by the rules it flies by, one place after the other, so that the work
+ * can be spread over several frames. It begins at the ship as it is at the first `next` and ends after `seconds`, or
+ * where the ship runs into something or reaches the destination. The ship is not touched.
+ */
+export function* flyAhead(s: Readonly<Visitor>, seconds: number): Generator<PathPoint> {
+  const ahead = copyOf(s);
   const place = (steps: number): PathPoint => {
     return { x: ahead.x, y: ahead.y, z: ahead.z, seconds: steps * STEP_SECONDS };
   };
   yield place(0);
-  const hands = { ...HANDS_OFF, engine: s.engine };
+  const hands = handsOff(s);
   const steps = Math.round(seconds / STEP_SECONDS);
   let isOver = false;
   for (let i = 1; i <= steps && !isOver; i++) {

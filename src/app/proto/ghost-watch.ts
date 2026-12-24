@@ -77,6 +77,8 @@ export class GhostWatch {
   }
 
   get prev(): Flight {
+    // A ship that was set back to its last ring did not fly there.
+    if (this.flight.events.some(({ type }) => type === 'back')) return this.flight;
     return this.before.flight;
   }
 
@@ -126,6 +128,7 @@ export class GhostWatch {
       this.events.push(...this.flight.events);
       this.carry -= TUNING.step;
     }
+    this.hasJumped = this.events.some(({ type }) => type === 'back');
     this.alpha = this.isOver ? 1 : this.carry / TUNING.step;
   }
 

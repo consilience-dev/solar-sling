@@ -4,6 +4,8 @@ import { momentum } from '@/sim';
 import { makeCourse } from './index';
 
 const SEEDS = Array.from({ length: 100 }, (_, i) => i + 1);
+/** The ship as it is with its keel folded for good. The page offers both, and this course has to work for both. */
+const FREE = { ...momentum.FLIGHT_TUNING, keelBite: 0 };
 const ENTRY_W = 0.8;
 /** Nobody is watched for longer than this, s. */
 const LONG = 120;
@@ -13,7 +15,7 @@ const SLOW = 60_000;
 const flyAll = (createPilot: () => momentum.Pilot, density: number) =>
   SEEDS.map((seed) => {
     const s = momentum.createFlight(makeCourse(seed, density), ENTRY_W, {
-      ...momentum.FLIGHT_TUNING,
+      ...FREE,
     });
     const pilot = createPilot();
     while (s.outcome === null && s.seconds < LONG) momentum.stepFlight(s, pilot(s), DT);
@@ -90,7 +92,7 @@ describe('makeCourse', () => {
 
   it('leaves a ship in empty space only for a few seconds at a time', { timeout: SLOW }, () => {
     const longest = SEEDS.map((seed) => {
-      const s = momentum.createFlight(makeCourse(seed), ENTRY_W, { ...momentum.FLIGHT_TUNING });
+      const s = momentum.createFlight(makeCourse(seed), ENTRY_W, { ...FREE });
       const pilot = momentum.casualPilot();
       let [alone, most] = [0, 0];
       while (s.outcome === null && s.seconds < LONG) {

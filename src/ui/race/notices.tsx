@@ -1,6 +1,6 @@
 import type { Signal } from '@preact/signals';
 import type { Notice } from './model';
-import { gapText, noticeText } from './text';
+import { gapText, gapTone, noticeText } from './text';
 
 export interface Shown {
   id: number;
@@ -9,6 +9,7 @@ export interface Shown {
 
 const TONES: Record<Notice['kind'], string> = {
   ring: 'good',
+  split: 'good',
   missed: 'bad',
   hit: 'bad',
   charge: 'good',
@@ -20,13 +21,21 @@ const TONES: Record<Notice['kind'], string> = {
 };
 
 const Line = ({ notice }: { notice: Notice }) => {
-  const gap = notice.kind === 'ring' ? notice.gap : undefined;
-  if (!gap) return <>{noticeText(notice)}</>;
+  const isSplit = notice.kind === 'split';
+  const gap = isSplit || notice.kind === 'ring' ? notice.gap : undefined;
+  const saved = isSplit ? notice.saved : undefined;
+  if (!gap && !saved) return <>{noticeText(notice)}</>;
   return (
     <>
-      <b class={gap.seconds > 0 ? 'race-behind' : 'race-ahead'}>{gapText(gap.seconds)}</b>
-      <span class="race-dot" style={{ background: gap.color }} />
-      <small>{gap.name}</small>
+      {isSplit && <span>{notice.name}</span>}
+      {saved !== undefined && <small>saves {saved.toFixed(1)} s of the crossing</small>}
+      {gap && (
+        <>
+          <b class={gapTone(gap.seconds)}>{gapText(gap.seconds)}</b>
+          <span class="race-dot" style={{ background: gap.color }} />
+          <small>{gap.name}</small>
+        </>
+      )}
     </>
   );
 };

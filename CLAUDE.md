@@ -49,6 +49,7 @@ Each `src/*` folder has a `README.md` with its purpose and import rules. The ful
 | `src/gen`       | galaxy, system and leg generators                   |
 | `src/bots`      | solvers, skill bots, certification                  |
 | `src/content`   | codex, crew lines, strings                          |
+| `src/pieces`    | lists of the race's maps, each fetched when picked  |
 | `src/render`    | everything drawn in WebGL, including shots          |
 | `src/audio`     | synthesized sound and music                         |
 | `src/ui`        | Preact screens and HUD                              |

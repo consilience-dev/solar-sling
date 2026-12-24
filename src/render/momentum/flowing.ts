@@ -90,7 +90,7 @@ export class FlowingGas {
   constructor(
     ctx: RenderContext,
     leg: momentum.FlightLeg,
-    private readonly star: LandmarkStar | null = null,
+    private readonly star: Pick<LandmarkStar, 'gas' | 'lightAt'> | null = null,
   ) {
     this.rng = makeRng(leg.seed).fork('flowing-gas');
     for (const mist of leg.mist?.filter(isFlowing) ?? [])
@@ -103,6 +103,7 @@ export class FlowingGas {
           this.drops.push(drop);
         }
     this.object = wispMesh(ctx, 'flowing-gas');
+    if (star?.gas) this.object.material.uniforms.uWarm!.value = star.gas;
     this.pool = new Instances(this.object.geometry, Math.max(1, this.drops.length), WISP_LAYOUT);
   }
 
