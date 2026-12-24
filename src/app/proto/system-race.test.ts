@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { lighthouseLines, makeLighthouse } from '@/gen/momentum';
 import { ghosts, momentum } from '@/sim';
-import { LIGHTHOUSE } from './adapter';
+import { LIGHTHOUSE } from './courses';
 import { defaultTuning, GhostRace, type SplitNews } from './ghost-race';
 import { deviceHome, type RunHome, runKey } from './run-home';
 

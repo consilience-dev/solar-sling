@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
-import { courseFor } from './adapter';
 import { Ahead, approachTo, takenOn, wayAhead } from './approach';
+import { courseFor } from './courses';
 
 /** What the engine alone can do, and where a drift leads, is asked of a ship whose keel is folded. */
 const FREE = { ...momentum.FLIGHT_TUNING, keelBite: 0 };
 /** A course without gas, which would slow a drift. */
-const CLEAR = 5;
+const CLEAR = 6;
 const ring = { x: 0, y: 0, z: 0, radius: 60 };
 
 const isTooLate = (...of: Parameters<typeof approachTo>): boolean => approachTo(...of) === 'fast';

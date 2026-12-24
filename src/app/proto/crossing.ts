@@ -12,8 +12,6 @@ const TUNING = {
   drive: 1 / 3,
   /** With the charge that opens the gate the drive ends so many levels short of the full burn. */
   levelsShort: 4,
-  /** Less charge than this says nothing yet: the crossing would take minutes. */
-  least: 0.1,
   /** The change since the ship came into the light stays so long after it has left it, s. */
   stay: 2.5,
 };
@@ -32,7 +30,7 @@ export function crossingSeconds(charge: number, lightYears = TUNING.distance): n
   return 2 * drive * top + (distance - 2 * burn) / Math.sinh(top);
 }
 
-/** What the display says of the crossing ahead, from frame to frame. */
+/** What the display says of the crossing ahead, from frame to frame. Nothing before the gate is open. */
 export class CrossingAhead {
   /** Seconds of the crossing as the ship came into the light. */
   private before: number | null = null;
@@ -43,13 +41,13 @@ export class CrossingAhead {
     { charge, light }: Readonly<{ charge: number; light: number }>,
     dt: number,
   ): NonNullable<FlightData['crossing']> {
-    const seconds = charge < TUNING.least ? null : crossingSeconds(charge);
+    const seconds = charge < 1 ? null : crossingSeconds(charge);
     if (light > 0) {
       if (this.darkFor > TUNING.stay) this.before = this.last;
       this.darkFor = 0;
     } else this.darkFor += dt;
     this.last = seconds;
-    // Coming into the light with next to no charge there is nothing yet to compare with.
+    // While the gate was shut there was nothing to compare with.
     this.before ??= seconds;
     const isShown = this.darkFor <= TUNING.stay && seconds !== null && this.before !== null;
     const step = 1e-3;

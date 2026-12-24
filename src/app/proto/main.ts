@@ -12,21 +12,13 @@ import {
   nothingHeld,
 } from '../controls/input';
 import {
-  buildCourse,
-  CORNER_AT,
-  chooseCourse,
-  FLANK_AT,
   type Flight,
-  FREE_FLIGHT,
-  GLIDE_AT,
   gasRound,
   gaugesOf,
-  HAIRPIN_AT,
   HULL,
   isFreeFlight,
   isPastEdge,
   keepFresh,
-  ROW,
   ringsOf,
   ringWorth,
   slingOffer,
@@ -35,8 +27,23 @@ import {
 } from './adapter';
 import { Ahead } from './approach';
 import { Coach, Drills } from './coach';
-import { CrossingAhead, crossingSeconds } from './crossing';
 import { type Command, commandsFor, SHAKES } from './commands';
+import {
+  buildCourse,
+  CORNER_AT,
+  chooseCourse,
+  courseTitle,
+  FIRST_RINGS,
+  FLANK_AT,
+  FREE_FLIGHT,
+  GLIDE_AT,
+  HAIRPIN_AT,
+  LADDER,
+  LIGHTHOUSE_AT,
+  nextCourse,
+  ROW,
+} from './courses';
+import { CrossingAhead, crossingSeconds } from './crossing';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 import { Hud, type Readout } from './hud';
@@ -74,8 +81,6 @@ const TUNING = {
   /** Seconds to read why the ship is being carried back, in the middle of flying. */
   edgeToast: 4,
   chargeToast: 6,
-  /** The first courses without mist, where a new pilot finds out that nothing slows the ship. */
-  teachesToLetGo: [2, 3] as readonly number[],
   /** The way to a surface is flown ahead once in so many frames. */
   landingEvery: 3,
   /** And why a line has parted, s. */
@@ -674,7 +679,7 @@ class Page {
     );
     this.hud.prompt(move);
     // A prompt covers a line of words, so this one waits for its end.
-    if (isFlying && TUNING.teachesToLetGo.includes(this.seed)) {
+    if (isFlying && LADDER.includes(this.seed)) {
       const speed = Math.hypot(s.vx, s.vy, s.vz);
       if (this.coach.letGo(this.hands.thrust > 0, speed, dt, move === null))
         this.hud.toast(LET_GO_TOAST, now, TUNING.edgeToast);
@@ -868,7 +873,8 @@ class Page {
   report(): FlightReport {
     const s = this.flight;
     return {
-      seed: this.seed,
+      course: courseTitle(this.seed),
+      charge: ghosts.isSystem(s.leg) ? s.charge : null,
       outcome: s.outcome ?? 'flying',
       seconds: s.seconds,
       par: momentum.parOf(s),
@@ -927,7 +933,6 @@ class Page {
         when: Math.floor(Date.now() / 1000),
       }) ?? null;
     const report = this.report();
-    const charge = ghosts.isSystem(s.leg) ? s.charge : null;
     const rivals = this.race.rivals();
     const race = this.race.finish(this.lastRun, !uncounted(report));
     const { splits } = this;
@@ -935,7 +940,7 @@ class Page {
       const run = this.race.runOf(id);
       return run !== null && GhostWatch.of(run, s.leg) !== null;
     };
-    this.lastResult = resultData({ report, flight: s, rivals, race, splits, charge, canWatch });
+    this.lastResult = resultData({ report, flight: s, rivals, race, splits, canWatch });
     this.hud.showResult(this.lastResult);
   }
 

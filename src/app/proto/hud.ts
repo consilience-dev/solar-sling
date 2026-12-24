@@ -537,7 +537,7 @@ export class Hud {
 
   /** The way into free flight, on both cards. */
   private freeButton(): HTMLButtonElement {
-    const free = el('button', '', 'Free flight: moves to try, no clock');
+    const free = el('button', '', 'Free flight: moves to try');
     free.type = 'button';
     free.addEventListener('click', () => this.actions.free());
     return free;

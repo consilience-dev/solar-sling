@@ -65,7 +65,7 @@ export function crossingText({
   rate,
 }: Readonly<NonNullable<FlightData['crossing']>>): CrossingText {
   const text = {
-    seconds: seconds === null ? '…' : `${seconds.toFixed(1)} s`,
+    seconds: seconds === null ? '' : `${seconds.toFixed(1)} s`,
     change: Math.abs(change) < 0.05 ? '' : gapText(change),
     rate: rate === null ? '' : `saves ${rate.toFixed(1)} s each second`,
     tone: rate === null ? '' : rate > 1 ? 'pays' : 'costs',

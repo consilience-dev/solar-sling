@@ -23,7 +23,6 @@ const ended = {
   rivals: [rival('cadet', 52), rival('pilot', 42, true), rival('ace', 39)],
   race: { isBest: true, before: { seconds: 44, missed: 0, arrived: true }, lines: [], splits: [] },
   splits: [],
-  charge: null,
   canWatch: () => false,
 };
 
@@ -70,7 +69,11 @@ describe('the result of a flight', () => {
       { name: 'Charge ×2', seconds: 33, gaps: [] },
       { name: 'Through the gate', seconds: 41, gaps: [gap('PILOT', -1)] },
     ];
-    const { system } = resultData({ ...ended, race: { ...ended.race, splits }, charge: 2 });
+    const { system } = resultData({
+      ...ended,
+      race: { ...ended.race, splits },
+      report: { ...report, charge: 2 },
+    });
     expect(system).toMatchObject({
       charge: 2,
       splits: [

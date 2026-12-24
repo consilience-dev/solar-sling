@@ -96,7 +96,7 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
     {
       ...SYSTEM,
       charge: { level: 0.62, light: 0.08, isFolded: false },
-      crossing: { seconds: 26.7, change: -18.4, rate: 2.9 },
+      crossing: { seconds: null, change: 0, rate: null },
     },
     (d) => d.prompt(['Fly close to the star to charge. Then the gate opens']),
   ),
@@ -104,7 +104,7 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
     {
       ...SYSTEM,
       charge: { level: 0.62, light: 0, isFolded: true },
-      crossing: { seconds: 26.7, change: 0, rate: null },
+      crossing: { seconds: null, change: 0, rate: null },
     },
     (d) => d.notice({ kind: 'hit' }),
   ),

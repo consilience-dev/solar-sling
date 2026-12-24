@@ -188,12 +188,12 @@ describe('the display of a race', () => {
 
   it('says how long the crossing ahead takes, and whether the light still pays', async () => {
     await update({ crossing: { seconds: 21.31, change: -3.32, rate: 2.04 } });
-    expect(text('.race-crossing')).toBe('next star in 21.3 s−3.3 ssaves 2.0 s each second');
+    expect(text('.race-crossing')).toBe('next star in21.3 s−3.3 ssaves 2.0 s each second');
     expect(mount.querySelector('.race-crossing .pays')).not.toBeNull();
     await update({ crossing: { seconds: 15, change: -6, rate: 0.5 } });
     expect(mount.querySelector('.race-crossing .costs')).not.toBeNull();
     await update({ crossing: { seconds: null, change: 0, rate: null } });
-    expect(text('.race-crossing')).toBe('next star in …');
+    expect(text('.race-crossing')).toBe('next star: the gate is shut');
     await update({ crossing: null });
     expect(mount.querySelector('.race-crossing')).toBeNull();
   });

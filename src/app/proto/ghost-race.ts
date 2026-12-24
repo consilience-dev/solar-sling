@@ -1,7 +1,8 @@
 import { lighthouseLines } from '@/gen/momentum';
 import { GHOST_COLORS, type GhostShip } from '@/render/momentum/ghosts';
 import { ghosts, momentum } from '@/sim';
-import { chooseCourse, courseOf, isFreeFlight, LIGHTHOUSE, ringWorth } from './adapter';
+import { isFreeFlight, ringWorth } from './adapter';
+import { chooseCourse, courseOf, LIGHTHOUSE } from './courses';
 import { deviceHome, type RunHome, runKey } from './run-home';
 import { applySettings, DEFAULTS } from './tune';
 

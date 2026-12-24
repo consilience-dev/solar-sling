@@ -8,18 +8,19 @@ describe('The crossing ahead', () => {
     expect(crossingSeconds(40, 4)).toBe(crossingSeconds(16, 4));
   });
 
-  it('says nothing before there is some charge, then what the light saves', () => {
+  it('says nothing while the gate is shut, then what the light saves', () => {
     const ahead = new CrossingAhead();
     expect(ahead.update({ charge: 0, light: 0.2 }, 0.1)).toEqual({
       seconds: null,
       change: 0,
       rate: null,
     });
-    const first = ahead.update({ charge: 0.9, light: 0.2 }, 0.1);
-    const later = ahead.update({ charge: 1, light: 0.2 }, 0.5);
-    expect(later.change).toBeCloseTo(crossingSeconds(1) - first.seconds!, 9);
+    expect(ahead.update({ charge: 0.99, light: 0.2 }, 0.1).seconds).toBeNull();
+    const first = ahead.update({ charge: 1.01, light: 0.2 }, 0.1);
+    const later = ahead.update({ charge: 1.1, light: 0.2 }, 0.5);
+    expect(later.change).toBeCloseTo(crossingSeconds(1.1) - first.seconds!, 9);
     // The rate is the change of a second in this light.
-    const next = ahead.update({ charge: 1.002, light: 0.2 }, 0.01);
+    const next = ahead.update({ charge: 1.102, light: 0.2 }, 0.01);
     expect((later.seconds! - next.seconds!) / 0.01).toBeCloseTo(later.rate!, 1);
   });
 

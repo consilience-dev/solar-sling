@@ -52,22 +52,12 @@ interface Ended {
   rivals: readonly RivalLine[];
   race: Readonly<RaceResult>;
   splits: readonly Split[];
-  /** On a course with a star: what the ship had gathered at its end. */
-  charge: number | null;
   canWatch(id: string): boolean;
 }
 
 /** The end of a flight as the result card wants it. */
-export function resultData({
-  report,
-  flight,
-  rivals,
-  race,
-  splits,
-  charge,
-  canWatch,
-}: Ended): ResultData {
-  const { seconds, gates, gatesOf, hits, isSafe, par } = report;
+export function resultData({ report, flight, rivals, race, splits, canWatch }: Ended): ResultData {
+  const { seconds, gates, gatesOf, hits, isSafe, par, charge } = report;
   const missed = gatesOf - gates;
   const outcome = report.outcome === 'flying' ? 'wrecked' : report.outcome;
   const mine = { arrived: outcome === 'arrived', seconds, missed };
@@ -91,7 +81,7 @@ export function resultData({
         : {
             charge,
             crossing: crossingSeconds(charge),
-      // The gate is the last, and its time is the flight's.
+            // The gate is the last, and its time is the flight's.
             splits: race.splits.slice(0, -1).map(({ name, seconds, gaps }) => ({
               name,
               seconds,
