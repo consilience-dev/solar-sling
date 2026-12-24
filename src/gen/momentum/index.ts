@@ -12,7 +12,12 @@ export {
   type LessonId,
   makeLessons,
 } from './lessons';
-export { type LighthouseMap, lighthouseLines, makeLighthouse } from './lighthouse';
+export {
+  type LighthouseMap,
+  lighthouseLines,
+  lighthouseRaceLines,
+  makeLighthouse,
+} from './lighthouse';
 export { makeOpenSpace, type OpenSpace } from './open-space';
 export type { TrackOptions } from './options';
 export { makePair, type PairMap, pairLines, pairRaceLines } from './pair';

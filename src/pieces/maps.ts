@@ -52,8 +52,14 @@ export const MAPS: readonly MapPiece[] = [
     seeds: [1],
     options: {},
     async load() {
-      const { makeLighthouse, lighthouseLines } = await import('../gen/momentum/lighthouse');
-      return { build: () => makeLighthouse(), lines: lighthouseLines };
+      const { makeLighthouse, lighthouseLines, lighthouseRaceLines } = await import(
+        '../gen/momentum/lighthouse'
+      );
+      return {
+        build: () => makeLighthouse(),
+        lines: lighthouseLines,
+        raceLines: lighthouseRaceLines,
+      };
     },
   },
   {
