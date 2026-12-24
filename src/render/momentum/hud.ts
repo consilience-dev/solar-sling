@@ -6,6 +6,7 @@ import type { AheadRims, TakenKind } from './ahead';
 import { AIM_DIM, type Aim, drawAim } from './aim';
 import type { ApproachRim } from './approach';
 import { ChargeDial } from './charge-dial';
+import { drawHeld, type HeldWay } from './held-way';
 import type { Labels } from './labels';
 import { landmarkOf } from './landmark';
 import { systemName } from './landmark-system';
@@ -474,6 +475,7 @@ export class FlightHud {
   landing: Landing | null = null;
   /** Where the ship crosses the plane of the next ring. */
   ringAim: Aim | null = null;
+  held: HeldWay | null = null;
   /** The flash of the swirl at the edge as the line parts, 1 to 0. */
   private snap = 0;
 
@@ -917,8 +919,16 @@ export class FlightHud {
     const moving = speed > slowest;
     const hue = this.isLate ? NOSE : WHITE;
     const swings = this.sling(s, pose, camera, time);
+    const { held } = this;
+    if (swings && held && s.sling) {
+      const colors = { way: hue, warns: NOSE, knot: KNOT };
+      drawHeld(this.own, marks, held, s.sling, camera, colors, (at) => {
+        const seen = onScreen(at, camera, TUNING.edge, this.other);
+        return seen.held ? null : seen;
+      });
+    }
     if (moving) {
-      const steps = path.ticks * path.between;
+      const steps = swings && held ? 0 : path.ticks * path.between;
       for (let i = 1; i <= steps; i++) {
         const k = i / steps;
         if (swings) {

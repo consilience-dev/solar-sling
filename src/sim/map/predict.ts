@@ -7,9 +7,10 @@ const TUNING = {
   every: 6,
 };
 
-/** A place on the way ahead, so many seconds from now. */
+/** A place on the way ahead, so many seconds from now, and the pull on the line of the sling there, cu/s². */
 export interface PathPoint extends Point {
   seconds: number;
+  pull?: number;
 }
 
 const HANDS_OFF: Omit<ShipInput, 'engine'> = {
@@ -40,7 +41,7 @@ export function copyOf(s: Readonly<Visitor>): Visitor {
     hangV: [...s.hangV],
     gas: [...s.gas],
     travel: [...s.travel],
-    sling: s.sling && { ...s.sling },
+    sling: s.sling && { ...s.sling, gas: [...s.sling.gas], slip: [...s.sling.slip] },
     wispTaken: s.wispTaken.slice(),
     orbTaken: s.orbTaken.slice(),
     gateTaken: s.gateTaken.slice(),
@@ -52,16 +53,21 @@ export function copyOf(s: Readonly<Visitor>): Visitor {
 
 /**
  * Where the ship goes from here with hands off but for a held drift, and so with the sling let go, by the rules it flies by, one place after the other, so that the work
- * can be spread over several frames. It begins at the ship as it is at the first `next` and ends after `seconds`, or
+ * can be spread over several frames. With `held` the pilot goes on holding that, such as the sling. It begins at the ship as it is at the first `next` and ends after `seconds`, or
  * where the ship runs into something or reaches the destination. The ship is not touched.
  */
-export function* flyAhead(s: Readonly<Visitor>, seconds: number): Generator<PathPoint> {
+export function* flyAhead(
+  s: Readonly<Visitor>,
+  seconds: number,
+  held: Partial<ShipInput> = {},
+): Generator<PathPoint> {
   const ahead = copyOf(s);
   const place = (steps: number): PathPoint => {
-    return { x: ahead.x, y: ahead.y, z: ahead.z, seconds: steps * STEP_SECONDS };
+    const { x, y, z, sling } = ahead;
+    return { x, y, z, seconds: steps * STEP_SECONDS, ...(sling && { pull: sling.pull }) };
   };
   yield place(0);
-  const hands = handsOff(s);
+  const hands = { ...handsOff(s), ...held };
   const steps = Math.round(seconds / STEP_SECONDS);
   let isOver = false;
   for (let i = 1; i <= steps && !isOver; i++) {

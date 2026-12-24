@@ -37,6 +37,7 @@ import { type GhostShip, GhostShips } from './ghosts';
 import { Giants } from './giants';
 import { GuideLine } from './guide';
 import { Haze } from './haze';
+import type { HeldWay } from './held-way';
 import { FlightHud, type Landing } from './hud';
 import { Hulls } from './hulls';
 import { hasKeel, Keel, keelOut } from './keel';
@@ -117,6 +118,8 @@ export interface FlightView extends SceneSource {
   setApproach(state: Approach): void;
   /** Where the ship crosses the plane of the next ring with hands off. The ring shows it until the next call. */
   setAim(aim: Aim | null): void;
+  /** The way with the sling held on, drawn in place of the next quarter of its circle until the next call. */
+  setHeld(way: HeldWay | null): void;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
   setDriftWarning(on: boolean): void;
   /**
@@ -201,6 +204,7 @@ export function createFlightView(host: ViewHost): FlightView {
   let sawAt: number | null | undefined;
   let landing: Landing | null = null;
   let aim: Aim | null = null;
+  let held: HeldWay | null = null;
   let told: Approach = null;
   let edgeRush = true;
   let hasWheels = true;
@@ -510,6 +514,7 @@ export function createFlightView(host: ViewHost): FlightView {
       hud.isLate = late;
       hud.landing = landing;
       hud.ringAim = aim;
+      hud.held = held;
       hud.hasPushMark = hasPushMark;
       hud.isPaying = parts.sling.isPaying;
       hud.handle(events, curr, dt, leg);
@@ -540,7 +545,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts?.shell.settle();
       parts?.shutter.settle();
       parts?.ship.settle();
-      lock = skyW = landing = aim = told = null;
+      lock = skyW = landing = aim = held = told = null;
     },
 
     bodies() {
@@ -559,6 +564,9 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     setAim(next) {
       aim = next;
+    },
+    setHeld(next) {
+      held = next;
     },
     setShips(ships) {
       others = ships;

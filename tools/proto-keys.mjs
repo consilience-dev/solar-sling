@@ -80,6 +80,12 @@ const lineOf = (b) => {
     words.push(
       `sling ${whole(sling.length)} long, pull ${whole(sling.pull)}, at ${whole(sling.x, sling.y, sling.z)}`,
     );
+  if (b.held) {
+    const { endsIn, pass } = b.held;
+    words.push(
+      `held on: grip ${endsIn === null ? 'holds' : `ends in ${endsIn.toFixed(1)} s`}, ${pass ? `passes ${whole(pass.room)} cu off in ${pass.seconds.toFixed(1)} s` : 'no pass'}`,
+    );
+  }
   if (aim)
     words.push(
       `aim ${aim.isThrough ? 'through' : 'beside'}, ${whole(aim.aside)} from the middle in ${aim.seconds.toFixed(1)} s`,

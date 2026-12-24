@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { fetchAllMaps } from '@/pieces/test-kit';
+import { momentum } from '@/sim';
+import { fitTuning, roomOf } from './adapter';
+import { courseFor, LIGHTHOUSE_AT } from './courses';
+import { HeldAhead, loopOf } from './loop';
+import { uncounted } from './results';
+
+await fetchAllMaps();
+
+const DT = 1 / 120;
+const LOOP = loopOf(['manual', 'loop'])!;
+
+/** A ship at the star's side at full speed that has just thrown its sling away from the star. */
+function slung(speed: number, aside: number) {
+  const leg = courseFor(LIGHTHOUSE_AT, 1);
+  const tuning = { ...momentum.FLIGHT_TUNING };
+  fitTuning(tuning, leg);
+  const s = momentum.createFlight(leg, 0.8, Object.assign(tuning, LOOP));
+  const star = leg.gates.find((gate) => gate.light)!;
+  Object.assign(s, { x: star.x + aside, y: star.y, z: star.z - 200, vx: 0, vy: 0, vz: speed });
+  const hands = { ...momentum.idle(), sling: true };
+  for (let i = 0; i < 6; i++) momentum.stepFlight(s, hands, DT);
+  return { s, hands };
+}
+
+describe('the test page with a sling that holds at full speed', () => {
+  it('is only there by its address, which can move both of its numbers', () => {
+    expect(loopOf(['manual', 'pair'])).toBeNull();
+    expect(LOOP).toEqual({ slingGrip: 20, slingPull: 2100 });
+    expect(loopOf(['loop', 'grip10', 'pull1800'])).toEqual({ slingGrip: 10, slingPull: 1800 });
+  });
+
+  it('gives no medals and no crew times', () => {
+    const flown = { isPractice: false, stabiliser: false, seconds: 20 };
+    expect(uncounted({ ...flown, isTest: true })).toContain('Test page');
+    expect(uncounted(flown)).toBe('');
+  });
+
+  it('turns a ship round at 550 cu/s, where the sling of the race pays out and stops it', () => {
+    const { s, hands } = slung(550, 700);
+    for (let i = 0; i < 0.7 / DT; i++) momentum.stepFlight(s, hands, DT);
+    expect(s.sling).not.toBeNull();
+    expect(Math.hypot(s.vx, s.vy, s.vz)).toBeGreaterThan(400);
+    expect(s.vz).toBeLessThan(0);
+  });
+
+  it('tells the way with the sling held on, and does not touch the flight', () => {
+    const { s, hands } = slung(450, 460);
+    expect(s.sling).not.toBeNull();
+    const before = JSON.stringify([s.x, s.vx, s.fuel, s.sling]);
+    const ahead = new HeldAhead();
+    for (let i = 0; i < 10; i++) ahead.update(s, 0.01);
+    expect(JSON.stringify([s.x, s.vx, s.fuel, s.sling])).toBe(before);
+    const { places, pass } = ahead.way!;
+    const at = places.find(({ seconds }) => seconds > 1.4)!;
+    let nearest = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < Math.round(at.seconds / DT); i++) {
+      momentum.stepFlight(s, hands, DT);
+      nearest = Math.min(nearest, roomOf(s));
+    }
+    expect(Math.hypot(s.x - at.x, s.y - at.y, s.z - at.z)).toBeLessThan(0.5);
+    if (pass && pass.seconds <= at.seconds)
+      expect(Math.abs(pass.room + s.tuning.radius - nearest)).toBeLessThan(3);
+  });
+
+  it('says when the grip ends before it does, and is silent without a sling', () => {
+    const { s, hands } = slung(450, 460);
+    const ahead = new HeldAhead();
+    let first = 0;
+    let most = 0;
+    let told: number | null = null;
+    let real: number | null = null;
+    for (let i = 0; i < 5 / DT && s.sling; i++) {
+      momentum.stepFlight(s, hands, DT);
+      ahead.update(s, DT);
+      most = Math.max(most, s.sling?.pull ?? 0);
+      const ends = ahead.way?.endsIn ?? null;
+      if (told === null && ends !== null) {
+        first = s.seconds;
+        told = s.seconds + ends;
+      }
+      if (real === null && (s.sling?.pull ?? 0) < 0.4 * most) real = s.seconds;
+    }
+    expect(real).not.toBeNull();
+    expect(real! - first).toBeGreaterThan(1);
+    expect(Math.abs(told! - real!)).toBeLessThan(0.3);
+    s.sling = null;
+    ahead.update(s, DT);
+    expect(ahead.way).toBeNull();
+  });
+});

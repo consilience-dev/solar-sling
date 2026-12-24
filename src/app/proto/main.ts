@@ -26,7 +26,6 @@ import {
   isTooFast,
   keepFresh,
   lightShareOf,
-  loopTest,
   ringsOf,
   roomOf,
   sideOfGate,
@@ -56,7 +55,6 @@ import {
   isFetched,
   LADDER,
   LESSONS_AT,
-  LIGHTHOUSE,
   LIGHTHOUSE_AT,
   nextCourse,
   otherSystem,
@@ -71,6 +69,7 @@ import { Hints } from './hints';
 import { Hud, type Readout } from './hud';
 import { flyLesson, LessonDesk } from './lessons';
 import { GATE, RingLock } from './lock';
+import { HeldAhead, loopOf } from './loop';
 import { resultData, type Split } from './race-result';
 import { openRealView } from './real-view';
 import { type FlightReport, uncounted } from './results';
@@ -141,6 +140,8 @@ const TUNING = {
    * starts with the first lesson and shows the way to the others. Without it nothing leads to them.
    */
   lessons: 'lessons',
+  /** The end of the sling's grip is told so long before, s. */
+  gripTold: 1.2,
   /** With one of these endings to its address the page starts with that course. */
   courses: {
     rings: FIRST_RINGS,
@@ -195,7 +196,9 @@ const WATCH_KEYS: ReadonlySet<string> = new Set(['Space', 'ArrowLeft', 'Escape']
 const NO_KEYS: ReadonlySet<string> = new Set();
 
 /** What the page's address ends in. A check may ask for more than one thing, as in `#manual-pair`. */
-const ENDINGS = window.location.hash.slice(1).split('-');
+const PAGE: string = import.meta.env.VITE_PROTO_PAGE ?? '';
+const ENDINGS = (window.location.hash.slice(1) || PAGE).split('-');
+const LOOP = loopOf(ENDINGS);
 const HAS_LESSONS = ENDINGS.includes(TUNING.lessons);
 /** The course that the page opens with. */
 const FIRST_SEED = HAS_LESSONS
@@ -293,6 +296,9 @@ class Page {
   private drilled = 0;
   /** The rules changed in the middle of this flight. */
   private isPractice = false;
+  /** This course is flown with the sling of the test page. */
+  private isTest = false;
+  private readonly heldAhead = new HeldAhead();
   /** The other ships, and the best on each course since the page was opened. */
   private readonly race = new GhostRace(TUNING.entryW, TUNING.model);
   /** The course of this flight. */
@@ -382,13 +388,19 @@ class Page {
   }
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
+  /** The sling of the test page, in a system, whatever the sliders say. */
+  private fitSling(): void {
+    this.tuning.slingGrip = 0;
+    this.tuning.slingPull = this.settings.slingPull;
+    if (this.isTest) Object.assign(this.tuning, LOOP);
+  }
+
   private newFlight(): Flight {
     const course = chooseCourse(this.seed, this.settings.rocks);
     const leg = buildCourse(course);
     fitTuning(this.tuning, leg);
-    this.tuning.slingGrip = 0;
-    this.tuning.slingPull = this.settings.slingPull;
-    if (course.kind === LIGHTHOUSE.kind) loopTest(this.tuning, window.location.hash);
+    this.isTest = LOOP !== null && ghosts.isSystem(leg);
+    this.fitSling();
     this.hud.hasBoosts = hasBoosts(leg);
     this.lessons.start(this.seed);
     this.isLearning ||= this.lessons.current !== null;
@@ -407,12 +419,13 @@ class Page {
       });
     const flight = momentum.createFlight(leg, TUNING.entryW, this.tuning);
     // The pilot of a lesson shows its move before the flight, and nobody flies along.
-    if (this.lessons.current) this.race.leave();
+    if (this.lessons.current || this.isTest) this.race.leave();
     else this.race.start(course, flight);
     // Free flight never ends, so there is no run to keep.
-    this.recorder = isFreeFlight(leg)
-      ? null
-      : new ghosts.FlightRecorder(flight, course, this.pilotView());
+    this.recorder =
+      isFreeFlight(leg) || this.isTest
+        ? null
+        : new ghosts.FlightRecorder(flight, course, this.pilotView());
     return flight;
   }
 
@@ -526,6 +539,7 @@ class Page {
   private applyRules(): void {
     const { outcome, seconds } = this.flight;
     const isChanged = applySettings(this.settings, this.tuning, this.device);
+    this.fitSling();
     if (isChanged && seconds > 0 && outcome === null) this.isPractice = true;
   }
 
@@ -712,6 +726,7 @@ class Page {
       this.view.setDriftWarning(false);
       this.view.setApproach(null);
       this.view.setAim(null);
+      this.view.setHeld(null);
       // It is the teacher of the glide, and so belongs to the showing.
       this.view.setLanding(this.lessons.current ? momentum.landingAhead(flight) : null);
       this.view.setAhead(this.ahead.taken);
@@ -812,6 +827,15 @@ class Page {
     const hasAim = isFlying && !this.loading && !isFreeFlight(leg) && !this.lessons.hasPushMark;
     this.aim = hasAim ? ahead.aimAt(this.flight, hasRing ? ring : leg.destination) : null;
     this.view.setAim(this.aim && { ...this.aim, ring: next });
+    this.heldAhead.update(this.isTest && isFlying && !this.loading ? this.flight : null, dt);
+    this.view.setHeld(this.heldAhead.way);
+  }
+
+  /** Before the sling of the test page lets the ship go wide. */
+  private gripLine(): string | null {
+    const ends = this.heldAhead.way?.endsIn ?? null;
+    if (ends === null || ends > TUNING.gripTold) return null;
+    return ends > 0.1 ? `The grip ends in ${ends.toFixed(1)} s` : 'The gas has given way. Let go';
   }
 
   /** What the ship will do at a surface ahead, and how to glide on it the first times that there is one. */
@@ -959,7 +983,9 @@ class Page {
     this.failedFor = Math.max(0, this.failedFor - dt);
     const { isWaiting, wanted } = this.picker;
     const failed = this.failedFor > 0 ? NO_COURSE : null;
-    this.hud.say(isWaiting ? `Loading ${courseTitle(wanted)}` : (failed ?? this.hold.line));
+    this.hud.say(
+      isWaiting ? `Loading ${courseTitle(wanted)}` : (failed ?? this.hold.line ?? this.gripLine()),
+    );
     if (watching) {
       this.controls.settle();
       this.frameWatch(watching, dt, now, draw);
@@ -1123,6 +1149,7 @@ class Page {
       camera: this.settings.camera,
       misses: [...this.lock.misses],
       isPractice: this.isPractice,
+      isTest: this.isTest,
       picture: this.settings.picture,
       device: this.padTicks > this.ticks / 2 ? 'pad' : 'keys',
       turning: turningFor(this.settings, this.device),
@@ -1203,6 +1230,10 @@ class Page {
       out: roomOf(s),
       aim: this.aim && { ...this.aim },
       sling: s.sling && { ...s.sling },
+      held: this.heldAhead.way && {
+        ...this.heldAhead.way,
+        places: this.heldAhead.way.places.length,
+      },
       ...gaugesOf(s, { fuel: 0, boosts: 0 }),
     };
   }

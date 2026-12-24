@@ -59,6 +59,7 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
       buoySide: () => view.buoySide(),
       setApproach: (state) => view.setApproach(state),
       setAim: (aim) => view.setAim(aim),
+      setHeld: (way) => view.setHeld(way),
       setGuide: (on) => view.setGuide(on),
       setLanding: (landing) => view.setLanding(landing),
       setDriftWarning: (on) => view.setDriftWarning(on),

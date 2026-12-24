@@ -57,7 +57,13 @@ export function swingsToward(
 }
 
 /** cu from the middle of the ship to the nearest skin of anything solid, as far as it is hit: below 0 it is inside. */
-export function roomOf({ x, y, z, t, leg }: Readonly<Flight>): number {
+export function roomOf({
+  x,
+  y,
+  z,
+  t,
+  leg,
+}: Readonly<Pick<Flight, 'x' | 'y' | 'z' | 't' | 'leg'>>): number {
   const at: momentum.Dir = [0, 0, 0];
   let least = Number.POSITIVE_INFINITY;
   for (const rock of leg.rocks) {
@@ -100,20 +106,6 @@ export function lightShareOf(s: Readonly<Flight>): number {
 const KM_PER_CU = mapOf('lighthouse')!.kmPerCu;
 
 /** Puts the rules that hang on the course into the tuning, for the player and for every ghost alike. */
-/** A test: the sling of the Lighthouse, by the page's address. `loop` is the test, `grip20` and `pull1000` move it. */
-export function loopTest(tuning: momentum.FlightTuning, address: string): void {
-  const endings = address.replace('#', '').split('-');
-  if (!endings.includes('loop')) return;
-  const of = (name: string, usual: number): number => {
-    const found = endings.find((ending) => new RegExp(`^${name}\\d+$`).test(ending));
-    return found ? Number(found.slice(name.length)) : usual;
-  };
-  tuning.slingGrip = of('grip', LOOP.grip);
-  tuning.slingPull = of('pull', LOOP.pull);
-}
-/** Ship masses of gas that the anchor holds, and the pull that holds 500 cu/s on a circle of 120 cu, cu/s². */
-const LOOP = { grip: 20, pull: 2100 };
-
 export function fitTuning(tuning: momentum.FlightTuning, leg: Readonly<momentum.FlightLeg>): void {
   tuning.gateW = ringWorth(leg);
   tuning.startCharges = hasBoosts(leg) ? momentum.FLIGHT_TUNING.startCharges : 0;

@@ -90,7 +90,11 @@ describe('too late for the engine', () => {
 
   it('says on the sling when to let go, at once, and never that it is too fast', () => {
     const s = ship(400, 100, 400);
-    const sling = { x: 0, y: 0, z: -400, pull: 900, length: 100, gas: [0, 0, 0] as momentum.Dir };
+    const [gas, slip]: momentum.Dir[] = [
+      [0, 0, 0],
+      [0, 0, 0],
+    ];
+    const sling = { x: 0, y: 0, z: -400, pull: 900, length: 100, gas, slip };
     const ahead = new Ahead();
     Object.assign(s, { sling });
     ahead.update(s, ring, 1 / 60);

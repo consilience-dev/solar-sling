@@ -61,6 +61,8 @@ export interface FlightReport {
   misses: readonly Miss[];
   /** A slider was moved or the device changed on the way, so the flight had more than one set of rules. */
   isPractice: boolean;
+  /** The page tries another rule, so its times stand apart from those of the race. */
+  isTest?: boolean;
   picture: 'high' | 'medium';
   /** What flew most of it, and how the turning faded at the end. */
   device: 'keys' | 'pad';
@@ -105,7 +107,11 @@ const missText = (misses: readonly Miss[]): string =>
     : `flew past ${misses.map(({ ring, camera }) => `ring ${ring} (${camera} camera)`).join(', ')}`;
 
 /** Why this time is not kept as a best, or nothing. */
-export function uncounted(r: Pick<FlightReport, 'isPractice' | 'stabiliser' | 'seconds'>): string {
+export function uncounted(
+  r: Pick<FlightReport, 'isPractice' | 'isTest' | 'stabiliser' | 'seconds'>,
+): string {
+  if (r.isTest)
+    return 'Test page: the sling is another one, so there are no crew times and no medals.';
   if (r.isPractice) return 'Practice: the settings changed on the way, so the time does not count.';
   if (r.stabiliser) return 'The stabiliser was on, so the time does not count as a best.';
   if (r.seconds > TUNING.longest) return 'Over 5 minutes: this flight is not kept.';
