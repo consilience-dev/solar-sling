@@ -46,7 +46,10 @@ export interface Flown {
   depth: number;
   /** The cu that it kept to spare over the height that hands can hold at every star. Less than 0 where it grazed one. */
   spare: number;
-  /** How fast it was where it came nearest to the last star on its way, cu/s. */
+  /**
+   * Its slowest speed while the light was at least half as strong as the strongest on its way, cu/s. The speed at the
+   * nearest point would call a ship fast that dives in at full speed and brakes there to stay.
+   */
   passing: number;
   hits: number;
   fuel: number;
@@ -69,6 +72,8 @@ const TUNING = {
   most: 100,
   /** Steps from one look at the way past the star to the next, and from one point of the path to the next. */
   look: 6,
+  /** The light is strong from this share of the strongest on the way. */
+  strong: 0.5,
   trace: 12,
   /** The speed falls when it does so by more than this, cu/s². */
   falls: 5,
@@ -111,6 +116,8 @@ export function fly(
   const passes = place.stars.map((star) => passOf(star, s));
   const gaps = gapsOf(place);
   let was = length([s.vx, s.vy, s.vz]);
+  const light: Light[] = [];
+  let { charge } = s;
   for (let i = 0; s.outcome === null && s.seconds < most; i++) {
     if (i % TUNING.trace === 0) path.push({ x: s.x, y: s.y, z: s.z });
     momentum.stepFlight(s, pilot(s), dt);
@@ -123,6 +130,8 @@ export function fly(
     if (s.reverse > 0) reversed += dt;
     was = speed;
     if (i % TUNING.look !== 0) continue;
+    light.push({ gain: s.charge - charge, speed });
+    charge = s.charge;
     for (const pass of passes) pass.look(s, speed);
     for (const gap of gaps) gap.look(s, speed);
   }
@@ -136,7 +145,7 @@ export function fly(
     spare: Math.min(
       ...passes.map((p, i) => p.tell().height - TUNING.graze * place.stars[i]!.radius),
     ),
-    passing: passes[lastPass(passes)]!.tell().speed,
+    passing: slowestIn(light),
     hits: s.hits,
     fuel: s.fuel,
     top,
@@ -148,6 +157,20 @@ export function fly(
     reversed,
     path,
   };
+}
+
+/** What a ship took in between two looks, and how fast it was. */
+interface Light {
+  gain: number;
+  speed: number;
+}
+
+/** The slowest speed in the strong light, or 0 for a ship that took in none. */
+function slowestIn(light: readonly Light[]): number {
+  const strongest = light.reduce((most, { gain }) => Math.max(most, gain), 0);
+  if (strongest === 0) return 0;
+  const strong = light.filter(({ gain }) => gain >= strongest * TUNING.strong);
+  return Math.min(...strong.map(({ speed }) => speed));
 }
 
 /** Keeps an eye on how a ship goes past a star. */

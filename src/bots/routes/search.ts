@@ -142,7 +142,7 @@ const TUNING = {
   outside: 4,
   /** What a cu too near to the star counts for in a climb that has to stay out, s. */
   tooDeep: 0.05,
-  /** What a cu/s too slow past the last star counts for in a climb that has to be fast there, s. */
+  /** What a cu/s too slow in the strong light counts for in a climb that has to be fast there, s. */
   tooSlow: 0.02,
   /** Plans in a job, and how fast a flight of the coarse grid has to be on the straight lines past the star, cu/s. */
   batch: 16,
@@ -183,7 +183,7 @@ export const score = (clock: Clock, { flights }: Tried): number =>
 
 /** The nearest that its flights came to the surface of the star that the gate asks for, on the average, cu. */
 export const depthOf = ({ flights }: Tried): number => mean(flights.map((f) => f.depth));
-/** How fast its flights went past the last star, on the average, cu/s. */
+/** Their slowest speed in the strong light, on the average, cu/s. */
 export const passingOf = ({ flights }: Tried): number => mean(flights.map((f) => f.passing));
 /** The nearest that they came to any star, over the height that hands can hold there. The flight that speaks for the rest may not graze one either. */
 export function spareOf({ flights, shape }: Tried): number {
@@ -615,7 +615,7 @@ export type Job =
       within?: number;
       /** It should come no nearer than this to the surface of the star that the gate asks for, cu, and graze no star. */
       above?: number;
-      /** It should pass the last star at least so fast, cu/s. */
+      /** It should never be slower than this in the strong light, cu/s. */
       passing?: number;
     };
 

@@ -35,7 +35,7 @@ const SMALL: Effort = {
   steadyTries: 15,
 };
 
-describe('roads at full speed past the last star', () => {
+describe('roads that keep full speed in the light', () => {
   it('are found from a slow one, and no slow one is among them', async () => {
     const known = { perfect: [tryPlan(place, SLOW)], steady: [trySteady(place, SLOW)] };
     expect(passingOf(known.perfect[0]!)).toBeLessThan(400);
@@ -43,6 +43,15 @@ describe('roads at full speed past the last star', () => {
     expect(perfect.length).toBeGreaterThan(0);
     for (const t of [...perfect, ...steady]) expect(passingOf(t)).toBeGreaterThanOrEqual(500);
   }, 60_000);
+
+  it('are none that brake in the light, however fast they are at the nearest point', () => {
+    const dive = tryPlan(place, { ...SLOW, speeds: [600, 560, 600] });
+    const brakes = tryPlan(place, { ...SLOW, speeds: [600, 560, 600], charge: 4 });
+    const { speed } = brakes.shape;
+    expect(passingOf(dive)).toBeGreaterThan(500);
+    expect(speed).toBeGreaterThan(500);
+    expect(passingOf(brakes)).toBeLessThan(speed - 100);
+  });
 
   it('have to come within 3% of the best on the leg, and are there to read on the finish clock', () => {
     const run = (seconds: number, passing: number): Run => ({

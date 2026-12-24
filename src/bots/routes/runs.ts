@@ -7,7 +7,7 @@ export interface Run extends Record<Clock, number> {
   shape: Shape;
   /** At the gate. The seconds on the ship's clock are with the shortest crossing. */
   charge: number;
-  /** How fast it went past the last star, cu/s. */
+  /** Its slowest speed in the strong light, cu/s. */
   passing: number;
 }
 

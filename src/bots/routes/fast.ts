@@ -15,7 +15,7 @@ import {
 
 /** FB4, Z24a: whether a pilot who flies past the star at full speed is nearly as well off as one who slows down for it. */
 const TUNING = {
-  /** Full speed past the last star is at least this, cu/s. */
+  /** Full speed is never less than this in the strong light, cu/s. */
   speed: 500,
   /** So little behind the pilot's own best is near enough. */
   behind: 0.03,
@@ -39,7 +39,7 @@ function quickened(plan: Plan): Plan {
   };
 }
 
-/** Searches once more, from all that was found, for the best that either pilot does at full speed past the last star. */
+/** Searches once more, from all that was found, for the best that either pilot does without slowing down in the light. */
 export async function fastRoads(
   crew: Crew,
   effort: Effort,
@@ -120,12 +120,12 @@ export const fastChecks = (runs: Runs): Check[] =>
       const fast = all.filter((r) => r.passing >= TUNING.speed);
       const base = {
         id: 'Z24a',
-        asks: `Is the ${who} pilot's best run at ${TUNING.speed} cu/s or more past the last star within ${bar(TUNING.behind)} of their best of all, on the ${clockName[clock]}?`,
+        asks: `Is the ${who} pilot's best run that never falls below ${TUNING.speed} cu/s in the strong light within ${bar(TUNING.behind)} of their best of all, on the ${clockName[clock]}?`,
         isHeld: clock === 'ship',
       };
       if (all.length === 0) return { ...base, verdict: 'fail', says: 'no run arrives' };
       const best = least(all, clock);
-      const own = `${secs(best[clock])} past it at ${best.passing.toFixed(0)} cu/s (${best.name})`;
+      const own = `${secs(best[clock])}, down to ${best.passing.toFixed(0)} cu/s (${best.name})`;
       if (fast.length === 0)
         return { ...base, verdict: 'fail', says: `no fast run arrives. The best takes ${own}` };
       const quick = least(fast, clock);
@@ -133,7 +133,7 @@ export const fastChecks = (runs: Runs): Check[] =>
       return {
         ...base,
         verdict: behind <= TUNING.behind ? 'pass' : 'fail',
-        says: `${secs(quick[clock])} at ${quick.passing.toFixed(0)} cu/s, with ${quick.charge.toFixed(2)} at the gate after ${secs(quick.finish)} (${quick.name}), ${percent(behind)} behind the best, ${own}. ${fast.length} of ${all.length} runs are fast`,
+        says: `${secs(quick[clock])}, down to ${quick.passing.toFixed(0)} cu/s, with ${quick.charge.toFixed(2)} at the gate after ${secs(quick.finish)} (${quick.name}), ${percent(behind)} behind the best, ${own}. ${fast.length} of ${all.length} runs are fast`,
       };
     }),
   );
