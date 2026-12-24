@@ -47,30 +47,36 @@ export function gapText(seconds: number): string {
   return `${seconds < 0 ? MINUS : '+'}${size} s`;
 }
 
-/** The line of the crossing ahead, in words. */
+/** The crossing ahead, in words. */
 export interface CrossingText {
+  what: string;
   seconds: string;
-  /** How much the light has changed it, and what it saves now. Empty where there is nothing to say. */
-  change: string;
+  /** What the light saves now. Empty in the dark. */
   rate: string;
   /** Whether a second in this light saves more than a second of the crossing. */
   tone: string;
-  /** Two lines with the same key read the same. */
+  /** Two with the same key read the same. */
   key: string;
 }
 
 export function crossingText({
   seconds,
-  change,
   rate,
 }: Readonly<NonNullable<FlightData['crossing']>>): CrossingText {
+  const isShut = seconds === null;
   const text = {
-    seconds: seconds === null ? '' : `${seconds.toFixed(1)} s`,
-    change: Math.abs(change) < 0.05 ? '' : gapText(change),
-    rate: rate === null ? '' : `saves ${rate.toFixed(1)} s each second`,
+    what: isShut ? 'The gate to the next star is shut' : 'Crossing to the next star:',
+    seconds: isShut ? '' : `${seconds.toFixed(1)} s`,
+    rate: rate === null ? '' : `Each second in this light saves ${rate.toFixed(1)} s`,
     tone: rate === null ? '' : rate > 1 ? 'pays' : 'costs',
   };
   return { ...text, key: Object.values(text).join() };
+}
+
+/** Its colour. A gap that reads as nothing has none. */
+export function gapTone(seconds: number): string {
+  if (gapText(seconds) === '0.0 s') return '';
+  return seconds > 0 ? 'race-behind' : 'race-ahead';
 }
 
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;

@@ -180,9 +180,7 @@ const CrossingLine = ({ line }: { line: Signal<CrossingText | null> }) =>
   line.value && (
     <div class="race-crossing">
       <p>
-        {line.value.seconds ? 'next star in' : 'next star: the gate is shut'}
-        {line.value.seconds && <b>{line.value.seconds}</b>}
-        {line.value.change && <span class={line.value.tone}>{line.value.change}</span>}
+        {line.value.what} {line.value.seconds && <b>{line.value.seconds}</b>}
       </p>
       <p class={line.value.tone}>{line.value.rate}</p>
     </div>

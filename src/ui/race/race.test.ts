@@ -6,6 +6,7 @@ import {
   bestText,
   clockText,
   gapText,
+  gapTone,
   headline,
   hitsText,
   lightRange,
@@ -56,6 +57,10 @@ const RESULT: ResultData = {
 };
 
 describe('the words of a race', () => {
+  it('gives a gap that reads as nothing no colour', () => {
+    expect([-0.04, 0.04, -0.06, 0.06].map(gapTone)).toEqual(['', '', 'race-ahead', 'race-behind']);
+  });
+
   it('says the hits first where a ship cannot be wrecked, and a clean flight as one', () => {
     expect(titleOf({ ...RESULT, hits: 5 })).toBe('You arrived');
     expect(titleOf({ ...RESULT, hits: 5, isSafe: true })).toBe('You arrived with 5 hits');
@@ -187,13 +192,15 @@ describe('the display of a race', () => {
   });
 
   it('says how long the crossing ahead takes, and whether the light still pays', async () => {
-    await update({ crossing: { seconds: 21.31, change: -3.32, rate: 2.04 } });
-    expect(text('.race-crossing')).toBe('next star in21.3 s−3.3 ssaves 2.0 s each second');
+    await update({ crossing: { seconds: 21.31, rate: 2.04 } });
+    expect(text('.race-crossing')).toBe(
+      'Crossing to the next star: 21.3 sEach second in this light saves 2.0 s',
+    );
     expect(mount.querySelector('.race-crossing .pays')).not.toBeNull();
-    await update({ crossing: { seconds: 15, change: -6, rate: 0.5 } });
+    await update({ crossing: { seconds: 15, rate: 0.5 } });
     expect(mount.querySelector('.race-crossing .costs')).not.toBeNull();
-    await update({ crossing: { seconds: null, change: 0, rate: null } });
-    expect(text('.race-crossing')).toBe('next star: the gate is shut');
+    await update({ crossing: { seconds: null, rate: null } });
+    expect(text('.race-crossing')).toBe('The gate to the next star is shut');
     await update({ crossing: null });
     expect(mount.querySelector('.race-crossing')).toBeNull();
   });

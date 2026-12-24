@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CrossingAhead, crossingSeconds } from './crossing';
+import { crossingAhead, crossingSeconds } from './crossing';
 
 describe('The crossing ahead', () => {
   it('takes the seconds of the planner’s table for 4 light-years', () => {
@@ -8,36 +8,16 @@ describe('The crossing ahead', () => {
     expect(crossingSeconds(40, 4)).toBe(crossingSeconds(16, 4));
   });
 
-  it('says nothing while the gate is shut, then what the light saves', () => {
-    const ahead = new CrossingAhead();
-    expect(ahead.update({ charge: 0, light: 0.2 }, 0.1)).toEqual({
-      seconds: null,
-      change: 0,
-      rate: null,
-    });
-    expect(ahead.update({ charge: 0.99, light: 0.2 }, 0.1).seconds).toBeNull();
-    const first = ahead.update({ charge: 1.01, light: 0.2 }, 0.1);
-    const later = ahead.update({ charge: 1.1, light: 0.2 }, 0.5);
-    expect(later.change).toBeCloseTo(crossingSeconds(1.1) - first.seconds!, 9);
-    // The rate is the change of a second in this light.
-    const next = ahead.update({ charge: 1.102, light: 0.2 }, 0.01);
-    expect((later.seconds! - next.seconds!) / 0.01).toBeCloseTo(later.rate!, 1);
-  });
-
-  it('keeps the change for a moment out of the light, and starts again with the next pass', () => {
-    const ahead = new CrossingAhead();
-    ahead.update({ charge: 1, light: 0.2 }, 0.1);
-    ahead.update({ charge: 2, light: 0.2 }, 0.1);
-    const out = ahead.update({ charge: 2, light: 0 }, 1);
-    expect(out.rate).toBeNull();
-    expect(out.change).toBeCloseTo(crossingSeconds(2) - crossingSeconds(1), 9);
-    expect(ahead.update({ charge: 2, light: 0 }, 2).change).toBe(0);
-    expect(ahead.update({ charge: 2, light: 0.1 }, 0.1).change).toBe(0);
+  it('says nothing while the gate is shut, then the seconds and what a second in the light saves', () => {
+    expect(crossingAhead({ charge: 0.99, light: 0.2 })).toEqual({ seconds: null, rate: null });
+    const { seconds, rate } = crossingAhead({ charge: 1.1, light: 0.2 });
+    expect(seconds).toBe(crossingSeconds(1.1));
+    expect((seconds! - crossingSeconds(1.1 + 0.2 * 0.01)) / 0.01).toBeCloseTo(rate!, 1);
+    expect(crossingAhead({ charge: 1.1, light: 0 }).rate).toBeNull();
   });
 
   it('pays less than its own time once the charge is high', () => {
-    const rate = (charge: number) => new CrossingAhead().update({ charge, light: 0.3 }, 0.1).rate!;
-    expect(rate(1)).toBeGreaterThan(1);
-    expect(rate(4)).toBeLessThan(1);
+    expect(crossingAhead({ charge: 1, light: 0.3 }).rate).toBeGreaterThan(1);
+    expect(crossingAhead({ charge: 4, light: 0.3 }).rate).toBeLessThan(1);
   });
 });

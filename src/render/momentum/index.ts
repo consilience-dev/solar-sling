@@ -33,6 +33,7 @@ import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
 import { type GhostShip, GhostShips } from './ghosts';
 import { Giants } from './giants';
+import { GuideLine } from './guide';
 import { Haze } from './haze';
 import { FlightHud, type Landing } from './hud';
 import { Hulls } from './hulls';
@@ -107,6 +108,8 @@ export interface FlightView extends SceneSource {
   setWorldIsDown(on: boolean): void;
   /** Whether the saucer shows the wheels that it turns against. At the start it does. */
   setWheels(on: boolean): void;
+  /** Whether the line of the ship's computer is drawn, on a course that has one. It is, until this says no. */
+  setGuide(on: boolean): void;
   /** The stream rushing by, far out at its edge. */
   setEdgeRush(on: boolean): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
@@ -148,6 +151,7 @@ export function createFlightView(host: ViewHost): FlightView {
   let edgeRush = true;
   let hasWheels = true;
   let worldIsDown = true;
+  let hasGuide = true;
   // Kept from one flight to the next: their shaders would be compiled again if nothing used them for a moment.
   const labels = new Labels();
   const ghosts = new GhostShips(ctx);
@@ -190,6 +194,7 @@ export function createFlightView(host: ViewHost): FlightView {
       hulls: new Hulls(ctx, leg),
       shutter: new Shutter(ctx, leg),
       giants: new Giants(ctx, leg, star?.object.position),
+      guide: new GuideLine(ctx, leg),
       field: new BellyField(ctx),
       dish: new StallDish(ctx),
       keel: new Keel(ctx),
@@ -215,6 +220,7 @@ export function createFlightView(host: ViewHost): FlightView {
       made.hulls.object,
       made.giants.object,
       made.shutter.object,
+      made.guide.object,
       made.field.object,
       made.dish.object,
       made.keel.object,
@@ -246,6 +252,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.hulls.dispose();
     parts.giants.dispose();
     parts.shutter.dispose();
+    parts.guide.dispose();
     parts.field.dispose();
     parts.dish.dispose();
     parts.keel.dispose();
@@ -381,6 +388,8 @@ export function createFlightView(host: ViewHost): FlightView {
       mist.update(pose.position);
       gas.update(pose.position, dt);
       parts.giants.update(dt);
+      parts.guide.isOn = hasGuide;
+      parts.guide.update(pose.position);
       parts.shutter.update(leg, curr, dt);
       parts.ringDust.update(pose.velocity, camera.fov);
       star?.update(camera, time, dt);
@@ -462,6 +471,9 @@ export function createFlightView(host: ViewHost): FlightView {
     setWheels(on) {
       hasWheels = on;
       parts?.ship.setWheels(on);
+    },
+    setGuide(on) {
+      hasGuide = on;
     },
     setWorldIsDown(on) {
       worldIsDown = on;

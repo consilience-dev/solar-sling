@@ -338,9 +338,12 @@ export class Hud {
   private readonly capOf = (action: 'dodge' | 'drift'): HTMLElement =>
     el('span', 'cap on', this.nameOf(action));
 
+  private target = 'this ring';
+
   /** While it is up it takes the place of a teaching line. */
-  prompt(move: Move | null): void {
+  prompt(move: Move | null, isGate = false): void {
     this.prompted = move;
+    this.target = isGate ? 'the gate' : 'this ring';
   }
 
   private promptOf(now: number): Prompt | null {
@@ -354,13 +357,15 @@ export class Hud {
       ];
     if (this.prompted === 'sling' || this.prompted === 'costlySling')
       return [
-        'Too fast for this ring. Hold ',
+        `Too fast for ${this.target}. Hold `,
         { key: this.nameOf('drift') },
         this.prompted === 'sling' ? ' to swing round' : ' to swing, costs speed',
       ];
     if (this.prompted === 'stall')
       return [
-        isPad ? 'Too fast for this ring. Let go of the stick and ' : 'Too fast for this ring. ',
+        isPad
+          ? `Too fast for ${this.target}. Let go of the stick and `
+          : `Too fast for ${this.target}. `,
         cap,
         ' to stall',
       ];
@@ -905,6 +910,9 @@ export class Hud {
         ),
         this.tick('Show the turning wheels', this.settings.wheels, (wheels) =>
           this.change({ wheels }),
+        ),
+        this.tick('Show a safe way round a star', this.settings.guide !== 'off', (isOn) =>
+          this.change({ guide: isOn ? 'on' : 'off' }),
         ),
         this.tick('The stream rushes by at the edge', this.settings.edgeRush, (edgeRush) =>
           this.change({ edgeRush }),

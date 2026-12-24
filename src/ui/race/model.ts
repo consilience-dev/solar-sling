@@ -24,11 +24,10 @@ export interface FlightData {
    */
   charge?: { level: number; light: number; isFolded: boolean } | null;
   /**
-   * There too: the crossing to the next star with the charge there is now, in seconds aboard, or null for one too long
-   * to name. How much the light has changed it, below zero for shorter, and how many seconds it saves for each second
-   * in the light, or null in the dark.
+   * There too: the crossing to the next star with the charge there is now, in seconds aboard, or null while the gate
+   * is shut. And how many of them each second in the light saves, or null in the dark.
    */
-  crossing?: { seconds: number | null; change: number; rate: number | null } | null;
+  crossing?: { seconds: number | null; rate: number | null } | null;
   /** Race time. Null in free flight. */
   seconds: number | null;
   /** Share of the tank that is full, 0 to 1. */

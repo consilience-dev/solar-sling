@@ -156,7 +156,8 @@ const TUNING = {
     least: 0.35,
     seconds: 2,
     digits: { px: 13, x: -176, y: -78 },
-    arrow: { px: 50, gain: 5, below: 170 },
+    /** The arrow for the nose stands across from the number. Under the arc the words of the page cover it. */
+    arrow: { px: 50, gain: 5, x: 176, y: -78 },
     /** With less than this to roll it is the nose that must turn, rad. */
     roll: 0.35,
   },
@@ -646,6 +647,8 @@ export class FlightHud {
   private course(leg: FlightLeg, camera: PerspectiveCamera): void {
     const { every, clear, look, size, minPx, maxPx, alpha } = TUNING.course;
     const { a, side, rise, marks } = this;
+    // In an open system the pilot finds the way, and the computer has a line of its own.
+    if (leg.gates.some(isLight)) return;
     const stops = [...leg.gates.filter((g) => !g.isBonus), leg.destination];
     for (let i = 0; i + 1 < stops.length; i++) {
       const from = stops[i]!;
@@ -974,7 +977,7 @@ export class FlightHud {
     const { side, turn } = bellyTurn(pose, to.normal);
     if (side === 0)
       marks.screenGlyph(
-        ...([Glyph.Arrow, x, midY - arrow.below * k, arrow.px] as const),
+        ...([Glyph.Arrow, x + arrow.x * k, midY + arrow.y * k, arrow.px] as const),
         ...([color, arrow.gain, 1, 0, turn] as const),
       );
     // Round the end of the arc, the way that the ship has to roll.

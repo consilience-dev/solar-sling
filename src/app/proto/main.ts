@@ -43,7 +43,7 @@ import {
   nextCourse,
   ROW,
 } from './courses';
-import { CrossingAhead, crossingSeconds } from './crossing';
+import { crossingAhead, crossingSeconds } from './crossing';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 import { Hud, type Readout } from './hud';
@@ -132,6 +132,8 @@ const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
 const LANDING_TOAST = 'Come down slower than 40, belly first, to glide';
 const LET_GO_TOAST = 'Let go of the trigger. Out here nothing slows you down';
 const CHARGE_TOAST = 'Fly close to the star to charge. Then the gate opens';
+const GUIDE_TIP =
+  'You know the safe way now, so its arrows are gone. There are faster ones. Sliders bring the arrows back.';
 const GLIDE_TOAST = 'Glide. Keep the belly toward the hull';
 const BOUNCE_TOAST = 'Bounce. Come down on the hull more softly to glide';
 const GAS_TOASTS = {
@@ -244,7 +246,6 @@ class Page {
   /** Frames since the last look at a surface ahead, and whether there was one. */
   private readonly landing = { frames: 0, isAhead: false };
   private readonly ahead = new Ahead();
-  private crossing = new CrossingAhead();
   private hasBegun = false;
   private readonly drills = new Drills();
   /** How the race stood at each ring. */
@@ -398,7 +399,6 @@ class Page {
     this.frameWorst = 0;
     this.splits.length = 0;
     this.coach.newFlight();
-    this.crossing = new CrossingAhead();
     this.sound.reset();
     this.lastRun = null;
     this.lastResult = null;
@@ -424,6 +424,7 @@ class Page {
     view.setEdgeRush(settings.edgeRush);
     view.setWorldIsDown(settings.worldIsDown);
     view.setWheels(settings.wheels);
+    view.setGuide(settings.guide !== 'off');
   }
 
   /** The camera button: the ring ahead, or free. */
@@ -684,7 +685,7 @@ class Page {
       { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, line: slingOffer(s) },
       dt,
     );
-    this.hud.prompt(move);
+    this.hud.prompt(move, this.lock.index === GATE);
     // A prompt covers a line of words, so this one waits for its end.
     if (isFlying && LADDER.includes(this.seed)) {
       const speed = Math.hypot(s.vx, s.vy, s.vz);
@@ -837,7 +838,7 @@ class Page {
       this.heard = 0;
     }
     const isSystem = ghosts.isSystem(s.leg);
-    this.hud.update(readout(s, isSystem ? this.crossing.update(s, dt) : null), now);
+    this.hud.update(readout(s, isSystem ? crossingAhead(s) : null), now);
     if (isSystem) this.tellMarks(s, now);
     this.hud.refreshGhosts();
     this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
@@ -949,7 +950,15 @@ class Page {
       const run = this.race.runOf(id);
       return run !== null && GhostWatch.of(run, s.leg) !== null;
     };
-    this.lastResult = resultData({ report, flight: s, rivals, race, splits, canWatch });
+    const result = resultData({ report, flight: s, rivals, race, splits, canWatch });
+    // The next flights are for finding a better way.
+    const isShown =
+      report.charge !== null && s.outcome === 'arrived' && this.settings.guide === 'first';
+    if (isShown) {
+      this.change({ ...this.settings, guide: 'off' });
+      this.hud.setSettings(this.settings);
+    }
+    this.lastResult = isShown ? { ...result, tip: GUIDE_TIP } : result;
     this.hud.showResult(this.lastResult);
   }
 
