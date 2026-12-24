@@ -259,6 +259,15 @@ describe('the join of a flight to the crossing', () => {
     expect(pose.nose.angleTo(COURSE)).toBe(0);
     expect(camera.fov).toBe(80);
   });
+  it('turns a ship that arrives tail first round its own roof', () => {
+    const up = new Vector3(0, 1, 0);
+    const join = new Join({ ...from, nose: COURSE.clone().negate(), up });
+    for (let t = 0; t < 1; t += 0.05) {
+      const { pose } = at(t, join);
+      expect(pose.up.angleTo(up)).toBeLessThan(1e-3);
+    }
+    expect(at(1, join).pose.nose.angleTo(COURSE)).toBeLessThan(1e-6);
+  });
   it('never jumps: the ship goes as fast as it says, and turns as fast as it says', () => {
     const dt = 1e-4;
     for (let t = 0.05; t < 1.6; t += 0.05) {

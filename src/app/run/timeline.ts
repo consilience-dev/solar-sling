@@ -16,6 +16,11 @@ function stretchesOf(run: starRun.StarRun, result: starRun.SectionResult, i: num
   ];
 }
 
+/** The name of a place within a sentence. */
+const inWords = (name: string) => name.replace(/^The /, 'the ');
+const hasOneCrossing = ({ plan }: starRun.StarRun) =>
+  plan.sections.filter(({ type }) => type === 'crossing').length === 1;
+
 function partOf(run: starRun.StarRun, before: Results | null, i: number): RunPart {
   const section = run.plan.sections[i]!;
   const result = run.results[i]!;
@@ -33,17 +38,18 @@ function partOf(run: starRun.StarRun, before: Results | null, i: number): RunPar
   };
   if (section.type === 'system') {
     const name = mapOf(section.map)?.name ?? section.map;
-    const where = `at ${name.replace(/^The /, 'the ')}`;
+    const where = `at ${inWords(name)}`;
     return { name, where, note: `left with charge ${result.charge.toFixed(1)}`, ...shared };
   }
-  const isOnly = run.plan.sections.filter(({ type }) => type === 'crossing').length === 1;
+  const isOnly = hasOneCrossing(run);
   const name = `${section.lightYears.toLocaleString('en-US')} light-years`;
-  const where = isOnly ? 'on the crossing' : `on the ${name}`;
+  const where = isOnly ? 'on the crossing' : `on the way to ${inWords(section.to)}`;
   return { name, where, note: `top level ${result.topLevel!.toFixed(1)}`, ...shared };
 }
 
 /** The crossing that twice the charge would have shortened most, or nothing after full burns. */
-function tipOf({ plan, results, drive }: starRun.StarRun): string {
+function tipOf(run: starRun.StarRun): string {
+  const { plan, results, drive } = run;
   let most = 0;
   let tip = '';
   for (const [i, section] of plan.sections.entries()) {
@@ -52,8 +58,10 @@ function tipOf({ plan, results, drive }: starRun.StarRun): string {
     const withTwice = crossing.secondsAboard(section.lightYears, 2 * charge, drive);
     if (seconds - withTwice <= most) continue;
     most = seconds - withTwice;
-    const name = section.lightYears.toLocaleString('en-US');
-    tip = `With twice the charge, the ${name} light-years take ${withTwice.toFixed(1)} s.`;
+    const name = hasOneCrossing(run)
+      ? `${section.lightYears.toLocaleString('en-US')} light-years take`
+      : `way to ${inWords(section.to)} takes`;
+    tip = `With twice the charge, the ${name} ${withTwice.toFixed(1)} s.`;
   }
   return tip;
 }

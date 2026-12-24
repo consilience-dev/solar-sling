@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { fetchedMap } from '@/pieces';
 import { fetchAllMaps } from '@/pieces/test-kit';
+import { TURN } from '@/render/crossing/depart';
 import { crossing, momentum, starRun } from '@/sim';
-import { NEXT_SHELL } from '../crossing/next-star';
+import { arrivalOf } from '../crossing/next-star';
 import { applySettings, DEFAULTS } from '../proto/tune';
-import { buildSystem, FIRST_RUN, RunSession, runLine, runTuning } from './session';
+import { buildSystem, FIRST_RUN, RACE, RunSession, runLine, runTuning, setDown } from './session';
 
 const FRAME = 1 / 60;
 type Hands = (s: momentum.Flight) => momentum.FlightInput;
@@ -124,30 +125,118 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
     expect(session.run.results[1]!.seconds).toBe(aboard);
   });
 
-  it('arrives where the pilot put the mark, or on the one of the computer', () => {
-    const fly = (stick: { x: number; y: number }) => {
-      const session = new RunSession(FIRST_RUN, runTuning());
-      const pilot = momentum.linePilot(lines.legend);
-      while (!starRun.isOver(session.run)) {
-        session.steer({ ...stick, back: false });
-        session.advance(FRAME, pilot);
-      }
-      return session.run.results[1]!;
-    };
-    const own = fly({ x: 0, y: 0 });
-    expect(own.mark!.right).toBeCloseTo(NEXT_SHELL.own.right, 2);
-    expect(own.markAt).toBe(0.5);
-    const moved = fly({ x: 1, y: 0 });
-    expect(moved.mark).toEqual({ right: 1, up: 0 });
-    // At once, as the ship turned.
-    expect(moved.markAt).toBeGreaterThan(2);
-    // Where it arrives changes neither clock.
-    expect(moved.seconds).toBe(own.seconds);
-    expect(JSON.parse(JSON.stringify(moved))).toEqual(moved);
-  });
-
   it('knows its systems by id and version', () => {
     expect(() => buildSystem({ type: 'system', map: 'lighthouse', version: 99 })).toThrow();
     expect(() => buildSystem({ type: 'system', map: 'elsewhere', version: 1 })).toThrow();
+  });
+});
+
+describe('the race of two systems', () => {
+  /** From one Lighthouse to another, which leaves the pilot every side to pick. */
+  const FREE: starRun.RunPlan = {
+    ...RACE,
+    sections: [RACE.sections[0]!, RACE.sections[1]!, RACE.sections[0]!, RACE.sections[3]!],
+  };
+  /** Flies to the second system, with the stick held so in the crossing. */
+  const toSecond = (stick: { x: number; y: number }, plan = FREE) => {
+    const session = new RunSession(plan, runTuning());
+    const pilot = momentum.linePilot(lines.legend);
+    while (!(session.run.system && session.run.results.length > 0)) {
+      session.steer({ ...stick, back: false });
+      session.advance(FRAME, pilot);
+    }
+    return session;
+  };
+  const shellOf = (id: string) => arrivalOf(fetchedMap(id)!.build(1, {}))!;
+
+  it('sets the ship down where the pilot chose, or on the mark of the computer', () => {
+    const own = toSecond({ x: 0, y: 0 });
+    const ownResult = own.run.results[1]!;
+    expect(Math.abs(ownResult.mark!.right - shellOf('lighthouse').own.right)).toBeLessThan(0.002);
+    expect(ownResult.markAt).toBe(0.5);
+    const left = toSecond({ x: -1, y: 0 });
+    const result = left.run.results[1]!;
+    expect(result.mark).toEqual({ right: -1, up: 0 });
+    // At once, as the ship turned.
+    expect(result.markAt).toBeGreaterThan(2);
+    // Where it arrives changes neither clock.
+    expect(result.seconds).toBe(ownResult.seconds);
+    expect(JSON.parse(JSON.stringify(result))).toEqual(result);
+    const { x, y, z, vx, vy, vz } = left.flight;
+    expect({ x, y, z, vx, vy, vz }).toEqual(
+      crossing.arrivalAt(shellOf('lighthouse'), { right: -1, up: 0 }),
+    );
+    expect(left.flight.seconds).toBe(0);
+    expect(left.flight.charge).toBe(0);
+  });
+
+  it('leaves the arrival at the Pair to the computer, whatever the stick does', () => {
+    const [pushed, left] = [toSecond({ x: 0, y: 1 }, RACE), toSecond({ x: 0, y: 0 }, RACE)];
+    expect(pushed.run.results[1]).toEqual(left.run.results[1]);
+  });
+
+  it('starts the second system again on the same mark', () => {
+    const session = toSecond({ x: 0, y: 1 });
+    const { x, y, z } = session.flight;
+    session.advance(1, momentum.idle);
+    session.restartSection();
+    session.advance(0, momentum.idle);
+    expect(session.flight).toMatchObject({ x, y, z, seconds: 0 });
+    expect(session.run.results.length).toBe(2);
+  });
+
+  it.each([
+    ['right', 1, 0],
+    ['over', 0, 1],
+    ['under', 0, -1],
+    ['left', -1, 0],
+  ])('carries idle hands on to the end from the %s side', (_, x, y) => {
+    const session = toSecond({ x, y });
+    for (let t = 0; !starRun.isOver(session.run) && t < 90; t += FRAME)
+      session.advance(FRAME, momentum.idle);
+    expect(starRun.isOver(session.run)).toBe(true);
+    expect(session.run.results.map(({ type }) => type)).toEqual([
+      ...['system', 'crossing', 'system', 'crossing'],
+    ]);
+    // Nothing is chosen where the race ends.
+    expect(session.run.results[3]!.mark).toBeUndefined();
+    expect(starRun.galaxyClock(session.run).years).toBeCloseTo(8.4, 9);
+  });
+
+  it.each(['lighthouse', 'pair'])(
+    'brings a ship that nobody flies through the gate from every side: %s',
+    (id) => {
+      const leg = fetchedMap(id)!.build(1, {});
+      for (let side = 0; side < 360; side += 15) {
+        const angle = (side * Math.PI) / 180;
+        const flight = setDown(leg, runTuning(), { right: Math.cos(angle), up: Math.sin(angle) });
+        while (flight.outcome === null && flight.seconds < 40)
+          momentum.stepFlight(flight, momentum.idle(), 1 / 120);
+        expect([side, flight.outcome, flight.hits]).toEqual([side, 'arrived', 0]);
+      }
+    },
+  );
+
+  it('gives the hands the ship as soon as it has come round, and not before', () => {
+    const second = () => {
+      const session = new RunSession(RACE, runTuning());
+      const pilot = momentum.linePilot(lines.legend);
+      while (session.run.results.length < 2) session.advance(FRAME, pilot);
+      return session;
+    };
+    const [flown, idle] = [second(), second()];
+    const pushes = () => ({ ...momentum.idle(), thrust: true, yaw: 1 });
+    while (flown.flight.seconds < TURN - FRAME) {
+      flown.advance(FRAME, pushes);
+      idle.advance(FRAME, momentum.idle);
+      expect(flown.flight.nose).toEqual(idle.flight.nose);
+      expect(flown.flight.vx).toBe(idle.flight.vx);
+    }
+    for (let i = 0; i < 3; i++) flown.advance(FRAME, pushes);
+    expect(flown.flight.thrusting).toBe(true);
+    // Begun again it stands with its nose ahead, so there is nothing to wait for.
+    flown.restartSection();
+    flown.advance(FRAME, pushes);
+    expect(flown.flight.thrusting).toBe(true);
   });
 });

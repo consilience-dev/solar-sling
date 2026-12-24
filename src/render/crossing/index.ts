@@ -49,6 +49,12 @@ import { Stream } from './stream';
 export type { Departure } from './depart';
 export type { CrossingMoment } from './moment';
 
+/** A white dwarf. */
+export const STAR_LOOK: StarVisual = {
+  ...{ type: 'star', tempK: 25_000, lumClass: 'whiteDwarf', activity: 0.2 },
+  ...{ coronaScale: 1.5, seed: 5 },
+};
+
 const TUNING = {
   /** The ship is never damaged here. Full marks out of this many. */
   hull: 4,
@@ -62,10 +68,6 @@ const TUNING = {
   newSkyLy: 100,
   /** Without a star given: a white dwarf like the Lighthouse, so far from the place where the ship arrives, cu. */
   star: { radius: 240, tempK: 25_000, at: 2600 },
-  starLook: {
-    ...{ type: 'star', tempK: 25_000, lumClass: 'whiteDwarf', activity: 0.2 },
-    ...{ coronaScale: 1.5, seed: 5 },
-  } satisfies StarVisual,
   /** Farthest that the star's body is drawn, cu. Beyond it is drawn here, smaller. */
   farStar: 30_000,
   /** The star's glare gives way to its body while its radius grows between these tangents. */
@@ -121,6 +123,8 @@ export interface CrossingScene {
   course?: Vector3;
   /** Its roof at the gate. */
   up?: Vector3;
+  /** The same way and roof in the axes of the next system, which was drawn with axes of its own. Without them, as here. */
+  arrival?: { course: Vector3; up: Vector3 };
 }
 
 export interface CrossingView extends SceneSource {
@@ -134,8 +138,12 @@ export interface CrossingView extends SceneSource {
    */
   arriveAt(
     mark: Readonly<{ right: number; up: number }>,
-    disc: Readonly<{ before: number; radius: number }>,
+    disc: Readonly<{ before: number; radius: number; middle: readonly number[] }>,
   ): void;
+  /** Whether the next star's body is drawn, or only its light because something else draws it. */
+  hasStar: boolean;
+  /** The last picture that `update` made, in the axes of the next system, for a flight there that goes on from it. */
+  arrival(): Departure;
   /**
    * The next `update` goes on from the last picture of a flight: at `seconds` 0 ship and camera are where they were
    * there, and in the first second and a half they come onto the crossing's own line. Call it in place of `jump`.
@@ -220,6 +228,10 @@ export function createCrossingView(host: ViewHost): CrossingView {
 
   const course = new Vector3(0, 0, -1);
   const roof = new Vector3(0, 1, 0);
+  /** The two from the gate on, and as they are from the middle on. */
+  const gate = { course: course.clone(), roof: roof.clone() };
+  const there = { course: course.clone(), roof: roof.clone() };
+  let wasThere = false;
   const start = new Vector3();
   const end = new Vector3();
   const offset = new Vector3();
@@ -246,9 +258,9 @@ export function createCrossingView(host: ViewHost): CrossingView {
     if (!to) from.moveOn(asked.distance, course);
     const { star } = TUNING;
     const next: ArrivalStar = asked.star ?? {
-      offset: course.clone().multiplyScalar(star.at),
+      offset: (asked.arrival?.course ?? course).clone().multiplyScalar(star.at),
       radius: star.radius,
-      look: TUNING.starLook,
+      look: STAR_LOOK,
     };
     // At the speed where its body shows, its colour hardly shifts. Its place is worked out here and not in its shader.
     const shared = { ...host.ctx.shared, uRelBeta: { value: 0 }, uRelGamma: { value: 1 } };
@@ -296,7 +308,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
     const drawn = Math.min(away, farStar);
     body.object.position.copy(pose.position).addScaledVector(seen, drawn);
     const radius = Math.sin(2 * Math.atan(wide)) * drawn;
-    body.object.visible = tangent > grown[0] * 0.25;
+    body.object.visible = view.hasStar && tangent > grown[0] * 0.25;
     body.object.scale.setScalar(radius / next.radius);
     body.update({ time: frame.time, dt: frame.dt, lights: [], camera, modeBlend: 1 }, next.radius);
     const light = pointStar(next.look.tempK, Math.PI * (next.radius / away) ** 2, shift);
@@ -365,12 +377,17 @@ export function createCrossingView(host: ViewHost): CrossingView {
   const view: CrossingView = {
     scene,
     camera,
+    hasStar: true,
 
     async load(asked) {
       unload();
       course.copy(asked.course ?? course.set(0, 0, -1)).normalize();
       roof.copy(asked.up ?? roof.set(0, 1, 0));
       roof.addScaledVector(course, -roof.dot(course)).normalize();
+      gate.course.copy(course);
+      gate.roof.copy(roof);
+      there.course.copy(asked.arrival?.course ?? course);
+      there.roof.copy(asked.arrival?.up ?? roof);
       start.copy(asked.start ?? start.set(0, 0, 0));
       end.copy(asked.end ?? end.set(0, 0, 0));
       parts = build(asked);
@@ -389,6 +406,15 @@ export function createCrossingView(host: ViewHost): CrossingView {
       seenBoost.value = boostOf(isDot ? level : seenLevel(level));
       const half = total / 2;
       const isThere = seconds > half;
+      const now = isThere ? there : gate;
+      // Everything that is seen in the middle goes with the ship, so nobody sees the axes change.
+      if (isThere !== wasThere && gate.course.distanceToSquared(there.course) > 0) {
+        chase.reset();
+        chase.snapLook();
+      }
+      wasThere = isThere;
+      course.copy(now.course);
+      roof.copy(now.roof);
       // Around the ship lie only things of a system. It leaves one and comes to the other at the same 160 cu/s, and in
       // the middle, where nothing of either is seen, it changes from the one to the other.
       pose.position
@@ -473,16 +499,25 @@ export function createCrossingView(host: ViewHost): CrossingView {
       chase.reset();
       ship.settle();
       last = null;
+      wasThere = false;
+      view.hasStar = true;
       join = null;
       left.giveBack();
     },
-    arriveAt({ right, up }, { before, radius }) {
+    arriveAt({ right, up }, { before, radius, middle }) {
       if (!parts) return;
       parts.next.offset
-        .copy(course)
+        .copy(there.course)
         .multiplyScalar(before)
-        .addScaledVector(side.crossVectors(course, roof), -right * radius)
-        .addScaledVector(roof, -up * radius);
+        .addScaledVector(side.crossVectors(there.course, there.roof), -right * radius)
+        .addScaledVector(there.roof, -up * radius);
+      // The world's z runs against the map's.
+      const [x = 0, y = 0, z = 0] = middle;
+      end.set(x, y, -z).sub(parts.next.offset);
+    },
+    arrival() {
+      const { position, velocity, nose, up } = pose;
+      return { position, velocity, nose, up, camera };
     },
     depart(from) {
       view.jump();

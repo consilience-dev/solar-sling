@@ -11,6 +11,7 @@ import {
 // Brings in the sky and nebula layers. This file then puts its own view in place of today's.
 import '../cruise';
 import type { momentum } from '@/sim';
+import { type Departure, Join } from '../crossing/depart';
 import { cruiseLayerMakers } from '../cruise/layers';
 import { Marks } from '../cruise/marks';
 import { CruiseMotes } from '../cruise/motes';
@@ -90,6 +91,11 @@ export interface FlightView extends SceneSource {
    * it bends the sky of this view.
    */
   bodies(): readonly CourseBody[];
+  /**
+   * The next `update` goes on from the last picture of a crossing: ship and camera are where they were there, and come
+   * round to the flight's own within a second. Call it in place of `jump`.
+   */
+  enter(from: Departure): void;
   /** The next `update` shows another moment of a flight: the camera, the trails and the sparks begin anew. */
   jump(): void;
   /** What the ship takes in the next seconds with hands off. It gets a white rim. Call it whenever that changes. */
@@ -129,6 +135,10 @@ export interface FlightView extends SceneSource {
   rockAhead(): boolean;
   /** What stands in the system or drifts there, but for `bodies`, the sky, the ship and its marks. */
   things(): Object3D[];
+  /** `things` and the star, for a ship that comes in: the system as it is at the start of the flight. */
+  arriving(): Object3D[];
+  /** Turns the glare of the stars in `arriving` to a camera in the axes of this system, which draws them elsewhere. */
+  faceStars(camera: PerspectiveCamera, time: number, dt: number): void;
   /** The marks round the ship and on what it aims at. The next `update` draws them in full again. */
   marks(): Object3D[];
   /** What is left of the marks as they were drawn last, 0 to 1. */
@@ -141,6 +151,8 @@ const TUNING = {
   eye: { from: 0.5, full: -0.6, most: 3, rate: 2.5 },
   /** How fast the sky follows a new speed, 1/s. */
   skyRate: 3,
+  /** A ship that comes out of a crossing flies as in every flight after this long, s. */
+  enter: 1.4,
   near: 0.5,
   far: 60_000,
   /** More than any screen, in reference pixels from its centre. */
@@ -158,6 +170,9 @@ export function createFlightView(host: ViewHost): FlightView {
   const chase = new FlightCamera(camera);
   const pose = createFlightPose();
   const old = createPose();
+  /** From the crossing's last picture to the flight's own, and how long ago that was, s. */
+  let join: Join | null = null;
+  let entered = 0;
   const velocity = new Vector3();
   const target = new Vector3();
   /** What the page asked for, and what the camera last looked at. */
@@ -317,6 +332,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts = build(leg, maxHull, system);
       parts.ship.setWheels(hasWheels);
       chase.reset();
+      join = null;
       asked = lock = skyW = null;
     },
 
@@ -373,6 +389,11 @@ export function createFlightView(host: ViewHost): FlightView {
       chase.floor = (worldIsDown && parts.world?.floorAt(pose.position)) || null;
       chase.isSwinging = curr.sling !== null && hasKeel(curr);
       chase.update(pose, target, dt, time, ctx.quality.shake);
+      if (join) {
+        entered += dt;
+        join.apply(entered, pose, camera);
+        if (entered > TUNING.enter) join = null;
+      }
 
       // The sky bends along the stream that carries everything, not along the ship's own way in it.
       skyW ??= pose.w;
@@ -454,7 +475,14 @@ export function createFlightView(host: ViewHost): FlightView {
       hud.draw(leg, curr, pose, camera, time, lock, ahead, approach, dt);
     },
 
+    enter(from) {
+      this.jump();
+      join = new Join(from);
+      entered = 0;
+    },
+
     jump() {
+      join = null;
       chase.reset();
       parts?.trail.clear();
       parts?.hud.dial.reset();
@@ -530,8 +558,17 @@ export function createFlightView(host: ViewHost): FlightView {
     things() {
       if (!parts) return [];
       const { solids, motes, mist, gas, ringDust, hulls, giants, rings, sparks, world } = parts;
-      const all = [solids, motes, mist, gas, ringDust, hulls, giants, rings, sparks];
+      const { system } = parts;
+      const all = [solids, motes, mist, gas, ringDust, hulls, giants, rings, sparks, system];
       return [...all, world?.isHole ? world : null].flatMap((thing) => thing?.object ?? []);
+    },
+    arriving() {
+      const star = parts?.star;
+      return [...this.things(), ...(star ? [star.object] : [])];
+    },
+    faceStars(eyeAt, time, dt) {
+      parts?.star?.update(eyeAt, time, dt);
+      parts?.system?.update(eyeAt, 0, dt);
     },
     marks: () => (parts ? [parts.marks.object, parts.own.object] : []),
     fadeMarks(left) {

@@ -62,12 +62,12 @@ describe('the timeline of a run', () => {
     const far = { type: 'crossing', lightYears: 9000, to: 'Far' } as const;
     const plan = { ...FIRST_RUN, sections: [...FIRST_RUN.sections, FIRST_RUN.sections[0]!, far] };
     const { parts, tip } = timelineOf(fly(plan, [14, 8], [14, 1]), null);
-    expect(tip).toContain('the 9,000 light-years');
+    expect(tip).toContain('the way to Far takes');
     expect(parts.map(({ where }) => where)).toEqual([
       'at the Lighthouse',
-      'on the 4.2 light-years',
+      'on the way to the next star',
       'at the Lighthouse',
-      'on the 9,000 light-years',
+      'on the way to Far',
     ]);
   });
 

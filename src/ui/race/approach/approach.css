@@ -54,10 +54,6 @@
   margin-left: 0.3em;
 }
 
-.chart-gas {
-  fill: var(--c-fuel);
-  opacity: 0.22;
-}
 .chart-road {
   fill: none;
   stroke: var(--c-fuel);
@@ -113,8 +109,13 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.chart-flow.is-far {
-  opacity: 0.5;
+.chart-way {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-width: 2;
+  stroke-dasharray: 2 6;
+  stroke-linecap: round;
+  opacity: 0.75;
 }
 .chart-own {
   color: var(--c-text-2);
