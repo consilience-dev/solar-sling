@@ -36,9 +36,9 @@ const at = (
 
 export default [
   flight('pair-start', { leg, seconds: 1.5, lock: 0 }),
-  flight('pair-choice', at(3, [780, -40, -900], [300, 40, -100], 450, 0.4)),
-  flight('pair-bridge', at(4, [380, 60, -420], [-560, 0, 150], 500, 0.6)),
-  flight('pair-dive', at(6, [-330, 20, 60], [-560, 20, 480], 420, 1.4)),
-  flight('pair-limb', at(5, [800, 60, -650], [650, 80, 600], 480, 0.7)),
-  flight('pair-gate', at(8, [600, 60, 300], [950, 80, 1200], 480, 1.2, 'ring')),
+  flight('pair-limb', at(5, [-240, 0, -2100], [-420, 60, 200], 480, 0.2)),
+  flight('pair-bridge', at(7, [-420, 160, -900], [-500, 20, 700], 560, 0.4)),
+  flight('pair-whip', at(8, [-880, 60, 560], [-640, 60, 1300], 480, 0.8, 'ring')),
+  flight('pair-back', at(9, [-820, 80, 1250], [-930, 80, -200], 480, 1.2)),
+  flight('pair-gate', at(10, [-900, 90, 500], [-923, 80, -206], 520, 1.3, 'ring')),
 ];
