@@ -1,6 +1,6 @@
 import { atan2, lerp, PI } from '@/core/dmath';
-import { type Dir, dodged, type ShipInput, STEP_SECONDS } from '../../flight/index';
-import { addPull, rockAt } from '../../map/index';
+import { type Dir, dodged, type ShipInput, STEP_SECONDS, slingAt } from '../../flight/index';
+import { addPull, approachTo, rockAt } from '../../map/index';
 import { nextRing } from './step';
 import type { Race, Ring } from './types';
 
@@ -115,6 +115,20 @@ const TUNING = {
   /** The racer comes to a sling this fast, though the line then pays out. Faster gains it nothing. */
   racerCruise: 450,
   slingRoom: 1.2,
+  /** Whoever mends the line after a swing does so once it leads past more than this share of the ring's radius. */
+  mendFrom: 0.5,
+  /**
+   * The one who listens: does what it is told so many seconds late. It is told to let go of the trigger after so many
+   * seconds on end at more than this speed, cu/s, and takes it up again below the other.
+   */
+  listenLate: 0.5,
+  /** Seconds between two looks at the way ahead, as on the page. */
+  listenEvery: 0.15,
+  listenHeld: 3,
+  listenFast: 350,
+  listenSlow: 250,
+  /** Farther aside than this (cosine) a ring is not what the ship is on its way to, and nothing is said of it. */
+  listenToward: 0.64,
   inFront: 1,
   edge: 0.05,
   sideSeconds: 1.2,
@@ -322,6 +336,138 @@ export function slingerPilot(speed = TUNING.slingCruise): Pilot {
 /** The slinger who uses the engine between the rings, and gives some of that speed away in every swing. */
 export function racerPilot(speed = TUNING.racerCruise): Pilot {
   return slingerPilot(speed);
+}
+
+/** The racer who also mends its line: if a swing has left it a little off, it dodges once to where it wants to go. */
+export function menderPilot(speed = TUNING.racerCruise): Pilot {
+  const race = racerPilot(speed);
+  let isOff = false;
+  return (s) => {
+    const hands = race(s);
+    if (s.sling) isOff = true;
+    if (!isOff || s.sling || hands.sling) return hands;
+    const mend = s.dodgeReady === 1 && !s.dodgeWasDown ? mendingDodge(s, speed) : null;
+    if (!mend) return hands;
+    isOff = false;
+    return { ...idle(), dodge: true, ...mend };
+  };
+}
+
+/** The dodge after which the ship goes through the ring ahead, past no rock too near, when without it it would not. */
+function mendingDodge(s: Race, speed: number): Stick | null {
+  const ring = nextRing(s);
+  const { way } = wayTo(s, ring, speed);
+  const now = velocity(s);
+  let least = TUNING.mendFrom * ring.radius;
+  if (dot(way, now) <= 0 || missOf(way, now) < least) return null;
+  let best: Stick | null = null;
+  const among = rocksNear(s, TUNING.aceSight, TUNING.aceRoom);
+  for (const [x, y] of ROUND) {
+    const dir = plus(times(s.right, x), s.up, y);
+    const after = plus(now, dodged(s, dir, s.tuning).change);
+    const miss = missOf(way, after);
+    if (dot(way, after) <= 0 || miss >= least) continue;
+    if (straightHit(s, after, among) < length(way) / length(after)) continue;
+    least = miss;
+    best = { yaw: x, pitch: y, dirX: dir[0], dirY: dir[1], dirZ: dir[2] };
+  }
+  return best;
+}
+
+/** How far a ship at this velocity passes from where `way` leads. */
+function missOf(way: Dir, v: Dir): number {
+  const ahead = unit(v);
+  return length(plus(way, ahead, -dot(way, ahead)));
+}
+
+/** What a page says to a pilot, as it is in one step. */
+interface Said {
+  /** What to do about a ring that they come to too fast. */
+  move: 'sling' | 'stall' | null;
+  /** The swing, by its number, that may be let go now, as the way then leads through the ring. */
+  letGo: number;
+  /** To let go of the trigger. */
+  isTooFast: boolean;
+}
+
+/** How somebody listens, and what the page says. Seconds and cu/s. */
+interface Listener {
+  late?: number;
+  /** For the end of a swing. */
+  releaseLate?: number;
+  /** Whether the page also speaks up when a fast ship is not on its way to the ring, as after a sharp corner. */
+  isCalledBack?: boolean;
+  /** Told to let go of the trigger after it was held so long at more than this speed, until below the other. */
+  held?: number;
+  tooFast?: number;
+  slowAgain?: number;
+}
+
+/**
+ * Somebody who has never flown and holds the trigger, but does what the page says, a little late: lets go of the
+ * trigger when they are too fast, and swings or stalls when they come to a ring too fast. The end of a swing they see
+ * coming, so there they may be quicker.
+ */
+export function listeningPilot({
+  late = TUNING.listenLate,
+  releaseLate = TUNING.listenLate,
+  isCalledBack = false,
+  tooFast = TUNING.listenFast,
+  slowAgain = TUNING.listenSlow,
+  held: longest = TUNING.listenHeld,
+}: Listener = {}): Pilot {
+  const flies = firstTimer();
+  const said: Said[] = [];
+  let held = 0;
+  let isOff = false;
+  let move: Said['move'] = null;
+  let wait = 0;
+  const heard = (delay: number) => said.at(-1 - Math.round(delay / STEP_SECONDS));
+  return (s) => {
+    const speed = length(minus(velocity(s), s.gas));
+    held = s.thrusting ? held + STEP_SECONDS : 0;
+    wait -= STEP_SECONDS;
+    if (s.sling) move = null;
+    else if (wait <= 0) {
+      wait = TUNING.listenEvery;
+      move = moveFor(s, speed, isCalledBack);
+    }
+    said.push({
+      move,
+      letGo: isLetGo(s) ? s.slings : 0,
+      isTooFast: held > longest && speed > tooFast,
+    });
+    if (heard(late)?.isTooFast) isOff = true;
+    if (speed < slowAgain) isOff = false;
+    const flown = flies(s);
+    const hands = { ...flown, thrust: flown.thrust && !isOff && s.stall <= 0 };
+    if (s.sling) return { ...hands, sling: heard(releaseLate)?.letGo !== s.slings };
+    const told = heard(late)?.move;
+    if (told === 'sling') return { ...hands, sling: !s.slingWasDown };
+    // The stick has to be let go for the press that stalls.
+    if (told === 'stall' && s.dodgeReady === 1 && !s.dodgeWasDown)
+      return { ...idle(), dodge: true };
+    return hands;
+  };
+}
+
+/** The swing may end, as the ship would go through the ring from here. */
+function isLetGo(s: Race): boolean {
+  const ring = nextRing(s);
+  const way = minus(at(ring), at(s));
+  const v = velocity(s);
+  return s.sling !== null && dot(way, v) > 0 && missOf(way, v) < ring.radius;
+}
+
+function moveFor(s: Race, speed: number, isCalledBack: boolean): Said['move'] {
+  const ring = nextRing(s);
+  const way = minus(at(ring), at(s));
+  const v = velocity(s);
+  const isBound = dot(way, v) > TUNING.listenToward * length(way) * length(v);
+  const isLost = isCalledBack && !isBound && speed > TUNING.cruise;
+  if (!isLost && !(isBound && approachTo(s, ring) === 'fast')) return null;
+  const line = s.slingWait > 0 ? 'none' : slingAt(speed, s.tuning);
+  return line === 'holds' || line === 'pays' ? 'sling' : 'stall';
 }
 
 /** No rock lies on the first half of the circle that the sling would take. */

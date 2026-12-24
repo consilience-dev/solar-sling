@@ -53,4 +53,49 @@ describe('the sling on ring maps without mist', () => {
     expect(racer.middle).toBeLessThan(0.9 * slinger.middle);
     expect(slinger.flights.reduce((sum, s) => sum + s.hits, 0)).toBeLessThanOrEqual(3);
   });
+
+  it('has a racer who mends a swing with one dodge, onto the ring', () => {
+    const seeds = Array.from({ length: 6 }, (_, i) => i + 1);
+    let dodges = 0;
+    for (const seed of seeds) {
+      const s = momentum.createFlight(makeRingMap(seed, { hasHairpin: false }), 0.8, { ...FREE });
+      const pilot = momentum.menderPilot(346);
+      while (s.outcome === null && s.seconds < LONG) {
+        momentum.stepFlight(s, pilot(s), DT);
+        if (!s.events.some((e) => e.type === 'dodge')) continue;
+        dodges += 1;
+        const ring = s.leg.gates.find((g, i) => !g.isBonus && s.gateTaken[i] === 0)!;
+        const [x, y, z] = [ring.x - s.x, ring.y - s.y, ring.z - s.z];
+        const along = (x * s.vx + y * s.vy + z * s.vz) / Math.hypot(s.vx, s.vy, s.vz);
+        expect(along).toBeGreaterThan(0);
+      }
+      expect(s.dodges).toBeLessThanOrEqual(s.slings);
+    }
+    expect(dodges).toBeGreaterThan(0);
+  });
+});
+
+describe('the pilot who listens', () => {
+  it('holds the trigger until it is told, half a second late, and does not touch it while too fast', () => {
+    const far = 1e6;
+    const s = momentum.createFlight(
+      {
+        ...{ seed: 0, length: far, rocks: [], wisps: [], orbs: [], gates: [] },
+        destination: { x: 0, y: 0, z: far, radius: 130, name: 'Test' },
+      },
+      0.8,
+      { ...FREE },
+    );
+    const pilot = momentum.listeningPilot();
+    let off = 0;
+    while (s.seconds < 10) {
+      const hands = pilot(s);
+      if (!hands.thrust && off === 0) off = s.seconds;
+      if (off > 0) expect(hands.thrust).toBe(false);
+      momentum.stepFlight(s, hands, DT);
+    }
+    // It is past 350 by then, so the three seconds decide.
+    expect(off).toBeGreaterThan(3.4);
+    expect(off).toBeLessThan(3.7);
+  });
 });
