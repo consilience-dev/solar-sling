@@ -14,11 +14,11 @@ export class Joins {
     this.gate = this.arrival = 0;
   }
 
-  /** `seconds` since the gate, and how long the frame before this one took, s. */
-  see({ aboard }: crossing.Crossing, seconds: number, took: number): void {
+  /** `seconds` on the screen since the gate, and how long the frame before this one took, s. */
+  see({ total }: crossing.Showing, seconds: number, took: number): void {
     if (seconds < 0) return;
     if (seconds <= TUNING.window) this.gate = Math.max(this.gate, took);
-    if (seconds >= aboard - TUNING.window) this.arrival = Math.max(this.arrival, took);
+    if (seconds >= total - TUNING.window) this.arrival = Math.max(this.arrival, took);
   }
 
   toString(): string {

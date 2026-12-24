@@ -1,5 +1,5 @@
 import { defaultQuality } from '@/render/core/quality';
-import { type CrossingMoment, openCrossing } from '@/render/crossing';
+import { type CrossingMoment, type CrossingView, openCrossing } from '@/render/crossing';
 import { openSketch } from './sketch';
 
 const TUNING = {
@@ -13,6 +13,8 @@ export interface CrossingPicture {
   load(lightYears: number): Promise<void>;
   /** The next frame starts a crossing. */
   restart(): void;
+  /** Where the ship arrives beside the next star, as in the crossing's view. */
+  arriveAt: CrossingView['arriveAt'];
   /** Draws one frame. `look` is the camera stick, right and pulled back positive, -1 to 1. */
   update(moment: CrossingMoment, look: readonly [number, number], dt: number): void;
   resize(): void;
@@ -34,6 +36,7 @@ async function openReal(host: HTMLElement): Promise<CrossingPicture> {
     return {
       load: (distance) => view.load({ distance }),
       restart: () => view.jump(),
+      arriveAt: (mark, disc) => view.arriveAt(mark, disc),
       resize,
       update(moment, [x, y], dt) {
         time += dt;

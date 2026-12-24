@@ -7,12 +7,15 @@
  */
 import { asinh, clamp, cosh, exp, log, sinh, tanh } from '@/core/dmath';
 
+export * from './approach';
+export * from './cruise';
+
 /** Starting values (planner). The crossing page has sliders for the first two. */
 export const CROSSING_TUNING = {
-  /** s: the speed of light divided by the main drive's push, here 9e8 m/s². Each k seconds of burn adds 1 rapidity. */
-  k: 1 / 3,
+  /** s: the speed of light divided by the main drive's push, here 1.5e9 m/s². Each k seconds of burn adds 1 rapidity. */
+  k: 0.2,
   /** How many levels short of the full burn a crossing is with charge 1, which just opens the gate. */
-  mark: 4,
+  mark: 4.7,
   /**
    * s: how long the ship takes to turn end for end, in the middle of the crossing. Within 1.3 levels of the full
    * burn the coast is shorter than this, and the turn is shown a little into the burns on either side.

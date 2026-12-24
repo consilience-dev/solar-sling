@@ -31,8 +31,9 @@
     "vite.worlds.config.ts",
     "vite.light.config.ts",
     "vite.pass.config.ts",
-    "vite.bodies.config.ts",
     "vite.crossing.config.ts",
+    "vite.run.config.ts",
+    "vite.bodies.config.ts",
     "vitest.config.ts"
   ],
   "exclude": ["tools/fixtures"]

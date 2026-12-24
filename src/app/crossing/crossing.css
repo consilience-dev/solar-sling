@@ -180,14 +180,18 @@ body {
   display: none;
 }
 
-/* On a low screen the computer's words reach down to the buttons, so these go to the top. */
+/* On a low screen the buttons are small, to stand between the computer's words and the edge, under the chart. */
 @media (min-aspect-ratio: 1) and (max-height: 560px) {
   .again {
-    top: 16px;
-    bottom: auto;
+    gap: 6px;
+  }
+  #page .again button {
+    min-height: 34px;
+    padding: 4px 9px;
+    font-size: 12px;
   }
   .result {
-    bottom: 48px;
+    bottom: 58px;
   }
 }
 
