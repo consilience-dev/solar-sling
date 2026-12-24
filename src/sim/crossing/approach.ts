@@ -10,7 +10,7 @@ export const APPROACH_TUNING = {
   lock: 0.5,
   /** With the stick held right over, shell radii a second. */
   pace: 0.9,
-  /** A mark is written down in whole steps of one part in so many of the shell's radius, 1.3 cu at 1,300. */
+  /** A mark is written down in whole steps of one part in so many of the shell's radius, 1.45 cu at 1,450. */
   steps: 1000,
   /** cu/s along the crossing's line at the arrival. */
   speed: 160,
@@ -106,8 +106,8 @@ export function arrivalAt(shell: ArrivalShell, mark: Readonly<Mark>) {
 }
 
 /**
- * cu between the shell and the nearest solid body, below 0 if one reaches through it. The drive's last quarter second
- * covers 1,200 cu at the usual push, so the computer aims at no point that is nearer than that.
+ * cu between the shell and the nearest surface of a solid body, below 0 if one reaches through it. It must be 1,200 or
+ * more: the drive covers that much in its last 0.19 s at a push of k = 0.2 s, so the computer aims no nearer.
  */
 export function nearestSolid(
   { middle, radius, course }: ArrivalShell,

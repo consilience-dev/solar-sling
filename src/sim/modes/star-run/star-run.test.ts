@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planCrossing, secondsAboard } from '../../crossing/index';
+import { CROSSING_TUNING, planCrossing, secondsAboard } from '../../crossing/index';
 import {
   awaitedSystem,
   createRun,
@@ -62,7 +62,7 @@ describe('a run', () => {
       expect(Math.abs(shipClock(run) - flown - secondsAboard(4.2, charge))).toBeLessThan(0.01);
       const { years, seconds } = galaxyClock(run);
       expect(years).toBe(4.2);
-      expect(Math.abs(seconds - flown - 2 / 3)).toBeLessThan(0.01);
+      expect(Math.abs(seconds - flown - 2 * CROSSING_TUNING.k)).toBeLessThan(0.01);
     },
   );
 

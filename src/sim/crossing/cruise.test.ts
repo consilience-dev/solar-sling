@@ -30,7 +30,7 @@ describe('the cruise', () => {
       expect(one.coast).toBeLessThan(2);
       const shown = showingOf(one);
       expect(shown.rate).toBe(1);
-      for (const t of [0, 3, 6.6, 9]) expect(aboardAfter(one, shown, t)).toBeCloseTo(t, 12);
+      for (const t of [0, 3, 4.1, 7]) expect(aboardAfter(one, shown, t)).toBeCloseTo(t, 12);
     }
   });
 

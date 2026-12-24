@@ -29,7 +29,7 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
     expect(over!.charge).toBe(system!.charge);
     const { years, seconds } = starRun.galaxyClock(run);
     expect(years).toBe(4.2);
-    expect(Math.abs(seconds - system!.seconds - 2 / 3)).toBeLessThan(0.01);
+    expect(Math.abs(seconds - system!.seconds - 2 * crossing.CROSSING_TUNING.k)).toBeLessThan(0.01);
   });
 
   it('gives the same result again from the same hands, at another frame rate', () => {
@@ -122,7 +122,7 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
       return session.run.results[1]!;
     };
     const own = fly({ x: 0, y: 0 });
-    expect(own.mark!.right).toBeCloseTo(-720 / 1300, 2);
+    expect(own.mark!.right).toBeCloseTo(-720 / 1450, 2);
     expect(own.markAt).toBe(0.5);
     const moved = fly({ x: 1, y: 0 });
     expect(moved.mark!.right).toBeGreaterThan(0.9);

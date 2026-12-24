@@ -28,8 +28,8 @@ export const markFor = (k: number, usual: Readonly<{ k: number; mark: number }>)
 
 /** Two pushes to choose between without the slider. */
 export const PUSHES = [
-  { k: 1 / 3, name: 'As now' },
   { k: 0.2, name: 'Harder' },
+  { k: 1 / 3, name: 'Softer' },
 ] as const;
 
 /**

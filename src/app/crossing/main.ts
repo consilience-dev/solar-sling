@@ -42,7 +42,7 @@ const COMMANDS: Commands<Command> = {
 };
 
 const QUESTIONS = [
-  'Fly it with the usual push and with the harder one. Which feels right?',
+  'Fly it with the harder push and with the softer one. Which feels right?',
   'Is the coast better in two seconds, or as long as it is aboard?',
   'After three crossings: what is a level?',
   'Fly one at charge 1 and one at charge 4. Do the two boards say why more charge was worth it?',
@@ -207,7 +207,7 @@ const card = make(
   make(
     'p',
     { className: 'keys' },
-    'Enter or A to go, again at any time with R. In the brake W, A, S and D or the left stick move the mark where you arrive. Drag or the right stick looks around.',
+    'Enter or A to go, again at any time with R. In the brake W, A, S and D or the left stick move the mark where you arrive. Drag or the right stick looks around. The ships on the two boards are examples.',
   ),
   make('h2', {}, 'To tell us'),
   make('ol', {}, ...QUESTIONS.map((q) => make('li', {}, q))),

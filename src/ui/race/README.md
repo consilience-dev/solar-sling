@@ -50,6 +50,14 @@ const display = createCrossingDisplay(host);
   begun is shown: "6 hours", "40 days".
 - The arrival line stands at the top in the middle. In a system it belongs in the same place (`race-arrive`).
 - To look at it: `node tools/ui-shots.mjs --filter crossing- --size 1280x720,800x450,390x844`.
+- `racers` in the plan puts up two boards in the coast: the order to the gate, and the order on the ship's clock, which
+  takes its own places as the ship turns.
+
+## The chart of the approach
+
+`approach/` is the plain chart of the system ahead, on which the pilot moves one mark. `start(plan)` puts it up,
+`update(now)` on every frame, `show(false)` takes it away. It never tells a time for a mark.
+To look at it: `node tools/ui-shots.mjs --filter approach- --size 1280x720,800x450,390x844`.
 
 ## The timeline of a run
 

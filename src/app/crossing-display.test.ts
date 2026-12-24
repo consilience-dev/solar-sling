@@ -71,7 +71,7 @@ describe('the display of a crossing, fed by its sums', () => {
       'Energy spent. Coasting at level 24.5.',
       'Turning to brake.',
       'Braking.',
-      'Arrived. 21.3 seconds for us. 4.0 years outside.',
+      'Arrived. 16.8 seconds for us. 4.0 years outside.',
       'The drive is empty. This star will fill it.',
     ]);
   });
@@ -79,7 +79,7 @@ describe('the display of a crossing, fed by its sums', () => {
   it('keeps to what can be read when the coast is short, or there is none', async () => {
     const short = await fly(planCrossing(4, 8));
     expect(short.slice(1, 3)).toEqual(['Energy spent. Coasting at level 27.5.', 'Braking.']);
-    const full = await fly(planCrossing(4, 16));
+    const full = await fly(planCrossing(4, 30));
     expect(full[1]).toBe('Braking.');
   });
 
@@ -87,10 +87,10 @@ describe('the display of a crossing, fed by its sums', () => {
     const c = planCrossing(4, 1);
     await act(() => display.start(planOf(c)));
     await act(() => display.card(true));
-    expect(text('.crossing-card header')).toBe('aboard21.3 soutside4.0 yearstop speedlevel 24.5');
+    expect(text('.crossing-card header')).toBe('aboard16.8 soutside4.0 yearstop speedlevel 24.5');
     expect(text('.crossing-parts .is-coast')).toBe('Coast10.0 s aboard3.8 years outside');
-    expect(text('.race-tip')).toBe('With twice the charge: 16.4 s');
-    await act(() => display.start(planOf(planCrossing(4, 16))));
+    expect(text('.race-tip')).toBe('With twice the charge: 11.9 s');
+    await act(() => display.start(planOf(planCrossing(4, 30))));
     await act(() => display.card(true));
     expect(mount.querySelector('.race-tip')).toBeNull();
   });
