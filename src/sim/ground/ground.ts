@@ -1,5 +1,5 @@
 import { asin, atan2, cos, PI, sin, smoothstep } from '@/core/dmath';
-import { type HeightMap, heightOn, insideBy } from './grid';
+import { type HeightMap, halved, heightOn, insideBy } from './grid';
 import { craters, gullies, newSlope, noise } from './noise';
 
 /** What a planet's ground is made of. Lengths in metres. */
@@ -45,14 +45,26 @@ const TUNING = {
   layers: { every: [310, 83, 19] as const, bite: 0.72, steep: [0.22, 0.6] as const },
   /** Narrowest hills of a planet without a map, and the share of the height from one size to the next. */
   lands: { to: 9000, step: 0.5, gain: 0.5 },
-  /** A finer map fades in over so many of its steps. */
-  edge: 14,
+  maps: {
+    /** A finer map fades in over so many of its steps, if it does not say so itself. */
+    edge: 14,
+    /** It is halved until it has fewer columns than this, and each size serves points up to so many of its steps apart. */
+    least: 48,
+    serves: 1.5,
+    /** The narrowest hills, craters, gullies and ledges that a map shows, in its steps. Narrower ones are made up. */
+    shows: { hills: 2.2, craters: 5.4, gullies: 12, layers: 3 },
+  },
 };
 
 const DEG = 180 / PI;
 
 /** The ground of one planet. Not safe to share between threads: it keeps its working space. */
 export class Ground {
+  /** Each map with its smaller and smaller copies, so that a mountain has one shape from far and from near. */
+  private readonly sizes: readonly (readonly HeightMap[])[];
+  /** How much of the ground here is measured by each finer map, and the width of its steps, m. */
+  private readonly shares: Float64Array;
+  private readonly steps: Float64Array;
   private readonly place = { h: 0, east: 0, north: 0 };
   private readonly fine = { h: 0, east: 0, north: 0 };
   private readonly bit = newSlope();
@@ -62,7 +74,25 @@ export class Ground {
   /** How far down a gully the last place is, -1 to 1 on a spur, 0 on flat ground. */
   gully = 0;
 
-  constructor(readonly spec: GroundSpec) {}
+  constructor(readonly spec: GroundSpec) {
+    this.sizes = spec.maps.map((map, i) => {
+      const list = [map];
+      // The map of the whole planet is coarse enough for any height.
+      while (i > 0 && list.at(-1)!.columns >= 2 * TUNING.maps.least)
+        list.push(halved(list.at(-1)!));
+      return list;
+    });
+    this.shares = new Float64Array(spec.maps.length);
+    this.steps = Float64Array.from(spec.maps, (m) => (m.step / DEG) * spec.radius);
+  }
+
+  /** How much of what is `wide` metres wide nobody measured here, for things that take `shown` steps to show. */
+  private unknown(wide: number, shown: number): number {
+    let left = 1;
+    for (let i = 1; i < this.shares.length; i++)
+      if (wide > shown * this.steps[i]!) left *= 1 - this.shares[i]!;
+    return left;
+  }
 
   /**
    * Height over the planet's radius, m, in the unit direction `x, y, z`. North is +y, and longitude runs from +z toward
@@ -82,24 +112,31 @@ export class Ground {
     let sx = 0;
     let sy = 0;
     let sz = 0;
-    /** How much of the ground at hill sizes is measured here. */
-    let known = 0;
+    const { shows } = TUNING.maps;
     if (maps.length > 0) {
       const latitude = asin(Math.max(-1, Math.min(1, y))) * DEG;
       const longitude = atan2(x, z) * DEG;
       heightOn(maps[0]!, longitude, latitude, place);
       for (let i = 1; i < maps.length; i++) {
         const map = maps[i]!;
-        const inside = insideBy(map, longitude, latitude);
-        const step = (map.step / DEG) * radius;
-        if (inside <= 0 || cell > 8 * step) continue;
-        const share =
-          smoothstep(0, TUNING.edge, inside) * (1 - smoothstep(3 * step, 8 * step, cell));
-        heightOn(map, longitude, latitude, fine);
+        const share = smoothstep(
+          0,
+          map.edge ?? TUNING.maps.edge,
+          insideBy(map, longitude, latitude),
+        );
+        this.shares[i] = 0;
+        if (share <= 0) continue;
+        const sizes = this.sizes[i]!;
+        let size = 0;
+        let serves = TUNING.maps.serves * this.steps[i]!;
+        for (; cell > serves && size < sizes.length; size++) serves *= 2;
+        // From very far the whole map is a few points wide.
+        if (size === sizes.length) continue;
+        this.shares[i] = share;
+        heightOn(sizes[size]!, longitude, latitude, fine);
         place.h += (fine.h - place.h) * share;
         place.east += (fine.east - place.east) * share;
         place.north += (fine.north - place.north) * share;
-        known = Math.max(known, share);
       }
       h = place.h;
       const level = Math.max(1e-6, Math.sqrt(x * x + z * z));
@@ -171,7 +208,8 @@ export class Ground {
         const ay = (z * sx - x * sz) / s;
         const az = (x * sy - y * sx) / s;
         const n = gullies(px / w, py / w, pz / w, ax, ay, az, g.often, seed + 577 + i, bit);
-        const deep = g.deep * w * wear * share * Math.min(1, slope * 1.6);
+        const made = this.unknown(w, shows.gullies);
+        const deep = g.deep * w * wear * share * made * Math.min(1, slope * 1.6);
         h += deep * (n - 0.35);
         if (i < 3) this.gully += (n * wear) / 3;
         sx += (bit.x * deep) / w;
@@ -189,12 +227,12 @@ export class Ground {
         // The bowl is about a third of its cell wide.
         const share = smoothstep(TUNING.seen[0], TUNING.seen[1], w / cell / 2);
         if (share <= 0) break;
-        const measured = w > 2500 ? 1 - known : 1;
-        if (measured <= 0) continue;
+        const made = this.unknown(w, shows.craters);
+        if (made <= 0) continue;
         // Small ones are soon worn away or buried.
         const few = spec.craters * (w < 600 ? 0.35 + 0.65 * (w / 600) : 1);
         craters(px / w, py / w, pz / w, up, seed + 919 + i, few, bit);
-        const k = share * room * measured;
+        const k = share * room * made;
         h += bit.h * w * k;
         sx += bit.x * k;
         sy += bit.y * k;
@@ -208,11 +246,11 @@ export class Ground {
     for (let w = from; w > to; w *= step, high *= fade, i++) {
       const share = smoothstep(TUNING.seen[0], TUNING.seen[1], w / cell);
       if (share <= 0) break;
-      const measured = w > 1000 ? 1 - known : 1;
-      if (measured <= 0) continue;
+      const made = this.unknown(w, shows.hills);
+      if (made <= 0) continue;
       noise(px / w, py / w, pz / w, seed + 31 * i, bit);
       const calm = 1 / (1 + TUNING.calm * (sx * sx + sy * sy + sz * sz));
-      const k = high * share * measured * calm;
+      const k = high * share * made * calm;
       h += bit.h * w * k;
       sx += bit.x * k;
       sy += bit.y * k;
@@ -228,7 +266,8 @@ export class Ground {
           if (share <= 0) break;
           // Hard rock stands steep and soft rock lies in benches. No ledge hangs over.
           const turn = (2 * PI * h) / tall;
-          h += ((bite * on * share * tall) / (2 * PI)) * sin(turn + 0.6 * cos(turn * 0.37));
+          const made = this.unknown(tall, shows.layers);
+          h += ((bite * on * share * made * tall) / (2 * PI)) * sin(turn + 0.6 * cos(turn * 0.37));
         }
       }
     }

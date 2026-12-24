@@ -1,6 +1,6 @@
 import { Color, type PerspectiveCamera, type Texture, Vector3, type Vector4 } from 'three';
 import type { BodySpec, FrameInfo, StarVisual } from '@/contracts';
-import type { voyage } from '@/sim';
+import type { ground, voyage } from '@/sim';
 import { createStarView } from '../bodies/star';
 import type { BodyView, RenderContext } from '../core/types';
 import { dopplerOf, seenDirection } from '../crossing/boost';
@@ -10,6 +10,7 @@ import { blackbodyLinearRGB } from '../luts/blackbody';
 import { World } from '../worlds/world';
 import { AirSky, type AirUniforms, airUniforms, sunThrough } from './air';
 import { BALL_LOOKS, GROUND_LOOKS, type GroundLook } from './looks';
+import { Relief } from './relief';
 import { METRES } from './scale';
 import { Terrain } from './terrain';
 
@@ -145,6 +146,7 @@ export class Planet {
     star: voyage.Body,
     map: Texture | null,
     depth: { value: Vector4 },
+    heights: readonly ground.HeightMap[] = [],
   ) {
     const { at, id, radius } = body;
     this.sun.set(-at[0], -at[1], -at[2]);
@@ -163,7 +165,8 @@ export class Planet {
     this.glare = new Glare(ctx, `glare-${id}`);
     this.parts = [this.glare.object as Glare['object'] | World['object']];
     if (this.look) {
-      this.terrain = new Terrain(ctx, body, this.look, this.air, map, starK, depth);
+      const relief = heights.length > 0 ? new Relief(heights, radius) : null;
+      this.terrain = new Terrain(ctx, body, this.look, this.air, map, starK, depth, relief);
       this.parts.push(this.terrain.object as never);
       if (this.look.air) {
         this.sky = new AirSky(ctx, id, this.air);

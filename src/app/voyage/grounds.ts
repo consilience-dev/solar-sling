@@ -19,6 +19,8 @@ export interface Loaded {
   planets: Planetary[];
   grounds: voyage.Grounds;
   maps: Record<string, Texture>;
+  /** The measured heights, by body. */
+  heights: Record<string, readonly ground.HeightMap[]>;
 }
 
 /**
@@ -57,5 +59,6 @@ export async function loadGrounds(tell: (share: number) => void): Promise<Loaded
     }),
   );
   const own = new Map(planets.map((p) => [p.body, new ground.Ground(p.spec)]));
-  return { planets, maps, grounds: (id) => own.get(id) };
+  const heights = Object.fromEntries(planets.map((p) => [p.body, p.spec.maps]));
+  return { planets, maps, heights, grounds: (id) => own.get(id) };
 }

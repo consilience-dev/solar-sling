@@ -20,7 +20,7 @@ const TUNING = {
   pixelRatio: 1.5,
   start: 'mars',
   /** The ship looks at the wall of the canyon. */
-  toward: [-1, -0.25, -0.3] as voyage.Vec,
+  toward: [-0.2, -0.8, -0.8] as voyage.Vec,
   target: 'proxima-b',
   /** The hands take over from the computer when they push further than this. */
   hands: 0.35,

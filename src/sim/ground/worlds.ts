@@ -36,7 +36,9 @@ export const WORLD_GROUNDS: Readonly<Record<string, WorldGround>> = {
       ...{ rock: [0.2, 0.122, 0.08], rock2: [0.1, 0.07, 0.056] },
     },
     // Measured by the laser of NASA's Mars Global Surveyor (MOLA), mosaic by the USGS, public domain. The whole planet
-    // at 4.6 km, and the Valles Marineris canyons as fine as they were measured, 463 m.
+    // at 4.6 km, and the Valles Marineris canyons as fine as they were measured, 463 m. The south wall of Ius Chasma, where
+    // the ship starts, has a height every 20 m: 28 models that the USGS made from pairs of pictures of NASA's Context
+    // Camera (CC0), laid over each other.
     files: [
       {
         ...{ file: 'mars.txt', west: -180 + 180 / 4608, north: 90 - 90 / 2304 },
@@ -45,6 +47,10 @@ export const WORLD_GROUNDS: Readonly<Record<string, WorldGround>> = {
       {
         ...{ file: 'valles.txt', west: -105 + 0.5 / 128, north: 1 - 0.5 / 128 },
         ...{ step: 1 / 128, columns: 6400, rows: 2112, unit: 2 },
+      },
+      {
+        ...{ file: 'ius.txt', west: -75.36487214, north: -11.19988845, step: 0.0003374120972 },
+        ...{ columns: 2415, rows: 3200, unit: 0.25, edge: 120 },
       },
     ],
   },

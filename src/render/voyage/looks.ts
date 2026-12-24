@@ -16,6 +16,8 @@ export interface GroundLook {
   air: AirLook | null;
   /** Roughness of the finest ground, and how much its colour differs from stone to stone. */
   grain: readonly [number, number];
+  /** Slopes where bare rock begins and is all there is, m to the m, and how clearly its beds stand out. */
+  wall: readonly [number, number, number];
   /** A picture of the whole planet from orbit for the wide colours, and its mean colour, linear. */
   map?: { url: string; mean: readonly [number, number, number] };
   /** How bright it looks from so far that it is a point: the share of light that it gives back. */
@@ -25,13 +27,14 @@ export interface GroundLook {
 const NONE: readonly [number, number, number] = [0, 0, 0];
 
 export const GROUND_LOOKS: Readonly<Record<string, GroundLook>> = {
-  // Dust with an optical depth of 0.2 and grains of 1.5 micrometres, as the rovers measure on a clear day.
+  // Dust with an optical depth of 0.1 and grains of 1.5 micrometres: half of what the rovers measure on a clear day.
   mars: {
     air: {
       ...{ height: 11.1, top: 95, gas: [0.00006, 0.00014, 0.0003] },
-      ...{ dust: [0.017, 0.0174, 0.0178], kept: [0.97, 0.87, 0.67], throws: [0.63, 0.66, 0.74] },
+      ...{ dust: [0.0088, 0.009, 0.0092], kept: [0.97, 0.85, 0.66], throws: [0.63, 0.66, 0.74] },
     },
     grain: [0.5, 0.85],
+    wall: [0.3, 0.75, 1.5],
     map: { url: 'ground/mars-color.jpg', mean: [0.36, 0.2, 0.115] },
     albedo: 0.17,
   },
@@ -42,13 +45,14 @@ export const GROUND_LOOKS: Readonly<Record<string, GroundLook>> = {
       ...{ dust: [0.006, 0.0062, 0.0066], kept: [0.95, 0.93, 0.9], throws: [0.7, 0.7, 0.7] },
     },
     grain: [0.55, 0.9],
+    wall: [0.35, 0.8, 1],
     albedo: 0.2,
   },
-  moon: { air: null, grain: [0.5, 0.5], albedo: 0.12 },
-  mercury: { air: null, grain: [0.5, 0.5], albedo: 0.14 },
-  'proxima-d': { air: null, grain: [0.5, 0.6], albedo: 0.14 },
-  europa: { air: null, grain: [0.3, 0.35], albedo: 0.67 },
-  phobos: { air: null, grain: [0.5, 0.5], albedo: 0.07 },
+  moon: { air: null, grain: [0.5, 0.5], wall: [0.5, 1, 0.3], albedo: 0.12 },
+  mercury: { air: null, grain: [0.5, 0.5], wall: [0.5, 1, 0.3], albedo: 0.14 },
+  'proxima-d': { air: null, grain: [0.5, 0.6], wall: [0.5, 1, 0.3], albedo: 0.14 },
+  europa: { air: null, grain: [0.3, 0.35], wall: [0.5, 1, 0.3], albedo: 0.67 },
+  phobos: { air: null, grain: [0.5, 0.5], wall: [0.5, 1, 0.3], albedo: 0.07 },
 };
 export const NO_AIR: AirLook = {
   ...{ height: 8, top: 1, gas: NONE, dust: NONE, kept: NONE, throws: NONE },
