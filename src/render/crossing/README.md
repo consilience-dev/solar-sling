@@ -30,6 +30,10 @@ Everything is in world axes, as `interpolateFlight` gives it. At 0 s the ship, t
 
 Nothing else of the system is drawn from 0 s on: rocks, rings, dust streaks, the trail and the marks. `shots/gate.shot.ts` has both views in one renderer.
 
+## Going on into a flight
+
+`load({ …, arrival: { course, up } })` gives the way in and the roof in the axes of the next system. In the dark middle of the crossing everything changes to those axes. `arriveAt` sets the place. After the `update` at `total`, `arrival()` is what `FlightView.enter` takes: at its first frame ship and camera are where they were. `../run` does all of it, and lets the next system come up in the last moments.
+
 ## Which file draws what
 
 | Thing                                                  | File                                                        |

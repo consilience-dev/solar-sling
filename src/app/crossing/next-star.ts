@@ -1,5 +1,5 @@
 import { fetchedMap, fetchMap, mapOf } from '@/pieces';
-import type { crossing, momentum } from '@/sim';
+import { type crossing, map, type momentum } from '@/sim';
 import type { SystemChart } from '@/ui/race/approach';
 import { chartOf } from './chart';
 
@@ -20,6 +20,18 @@ export interface NextStar {
 export function nextStarOf(name: string, leg: momentum.FlightLeg): NextStar | null {
   const shell = arrivalOf(leg);
   return shell && { shell, chart: chartOf(name, leg, shell) };
+}
+
+/** The radius of the star that the ring stands round, cu. */
+export function starBeside(
+  { rocks }: momentum.FlightLeg,
+  { middle: [x, y, z] }: crossing.ArrivalShell,
+): number {
+  const away = (rock: map.Rock) => {
+    const [a, b, c] = map.rockAt(rock, 0, [0, 0, 0]);
+    return Math.hypot(a - x, b - y, c - z);
+  };
+  return rocks.reduce((best, rock) => (away(rock) < away(best) ? rock : best)).radius;
 }
 
 export async function fetchNextStar(): Promise<NextStar> {

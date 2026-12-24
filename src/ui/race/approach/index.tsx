@@ -9,17 +9,21 @@ import type { ApproachNow, ApproachPlan, ChartMark, Round, Spot, SystemChart } f
 export type * from './model';
 
 const TUNING = {
-  /** Units of the drawing in one shell radius, and its width in them. The star is in the middle. */
+  /** Units of the drawing in one shell radius, and its width in them. The ring is in the middle. It is smaller where another star would be cut off, which stays so far inside the edge. */
   unit: 98,
   width: 340,
+  starInside: 8,
+  leastZoom: 0.45,
+  /** Arrows are at least so far apart, units. */
+  arrows: 23,
   /** A gate beyond the edge is shown by an arrow so far inside it. */
   inside: 26,
   /** The drawing is so much wider than high. */
   aspect: 1.2,
   mark: { ring: 9, dot: 2.5, tick: 6 },
   other: 5,
-  /** The words for a side stand so far out, shell radii. Beside the star they take a line each for the first and the rest. */
-  side: { out: 1.28, line: 14, middle: 5, beside: 0.7 },
+  /** The words for a side stand so far beyond the ring, units. Beside the star they take a line each for the first and the rest. */
+  side: { out: 27, line: 14, middle: 5, beside: 0.7 },
   /** So near to the word for the gate, units, they go below it, and so near to the edge, clear of a mark. */
   clearOfGate: { x: 60, y: 44, edge: 34 },
   /** The computer's own mark shows once the pilot's is so far from it, shell radii. */
@@ -33,6 +37,7 @@ interface Shows {
   isLocked: Signal<boolean>;
   others: Signal<readonly string[]>;
   hasMoved: Signal<boolean>;
+  zoom: Signal<number>;
 }
 
 export interface ApproachDisplay {
@@ -49,8 +54,48 @@ const high = width / TUNING.aspect;
 const BOX = [-width / 2, -high / 2, width, high].join(' ');
 /** On a drawing y runs down. */
 const at = ({ x, y }: Spot) => ({ cx: x * unit, cy: -y * unit });
-const placed = (mark: Readonly<ChartMark> | null): string =>
-  mark ? `translate(${(mark.right * unit).toFixed(1)} ${(-mark.up * unit).toFixed(1)})` : '';
+const placed = (mark: Readonly<ChartMark> | null, zoom: number): string =>
+  mark
+    ? `translate(${(mark.right * unit * zoom).toFixed(1)} ${(-mark.up * unit * zoom).toFixed(1)})`
+    : '';
+
+/** How much smaller than usual a chart is drawn, so that every star is on it whole. */
+function zoomOf({ stars }: SystemChart): number {
+  const { starInside, leastZoom } = TUNING;
+  const fits = stars.map(({ x, y, radius }) =>
+    Math.min(
+      (width / 2 - starInside) / ((Math.abs(x) + radius) * unit),
+      (high / 2 - starInside) / ((Math.abs(y) + radius) * unit),
+    ),
+  );
+  return Math.max(leastZoom, Math.min(1, ...fits));
+}
+
+/** Leaves out arrows that would lie on one another. */
+function apart(flows: SystemChart['flows']): SystemChart['flows'] {
+  const kept: SystemChart['flows'][number][] = [];
+  for (const flow of flows) {
+    const isNear = kept.some(
+      ({ x, y }) => Math.hypot(x - flow.x, y - flow.y) * unit < TUNING.arrows,
+    );
+    if (!isNear) kept.push(flow);
+  }
+  return kept;
+}
+
+function zoomed(chart: SystemChart, by: number): SystemChart {
+  const spot = <T extends Spot>(s: T): T => ({ ...s, x: s.x * by, y: s.y * by });
+  const round = <T extends Round>(s: T): T => ({ ...spot(s), radius: s.radius * by });
+  return {
+    ...chart,
+    stars: chart.stars.map((s) => ({ ...round(s), light: s.light * by })),
+    gate: chart.gate && round(chart.gate),
+    rocks: chart.rocks.map(round),
+    roads: chart.roads.map(({ line, radius }) => ({ line: line.map(spot), radius: radius * by })),
+    discs: chart.discs.map((d) => ({ ...spot(d), long: d.long * by, short: d.short * by })),
+    flows: apart(chart.flows.map(spot)),
+  };
+}
 
 /** Where the gate is drawn: at its place, or at the edge on the way to it. */
 function gatePlace(gate: Round) {
@@ -94,14 +139,15 @@ const Flows = ({ flows }: Pick<SystemChart, 'flows'>) => (
   </>
 );
 
-const Sides = ({ chart: { sides, gate } }: { chart: SystemChart }) => {
+const Sides = ({ chart: { sides, gate }, zoom }: { chart: SystemChart; zoom: number }) => {
   const { side, clearOfGate } = TUNING;
   const { out, line, middle, beside } = side;
   const taken = gate && gatePlace(gate);
   return (
     <>
       {sides.map(({ x, y, text }, i) => {
-        const { cx, cy } = at({ x: x * out, y: y * out });
+        const far = unit * zoom + out;
+        const [cx, cy] = [x * far, -y * far];
         const isNear =
           taken && Math.abs(cx - taken.x) < clearOfGate.x && Math.abs(cy - taken.y) < clearOfGate.y;
         const [x1, y1] = isNear
@@ -165,6 +211,8 @@ const Chart = ({ shows, plan }: { shows: Shows; plan: ApproachPlan }) => {
   const { mark, other } = TUNING;
   const { ring, dot, tick } = mark;
   const isLocked = shows.isLocked.value;
+  const zoom = shows.zoom.value;
+  const chart = zoomed(plan.chart, zoom);
   return (
     <section
       class={`approach-card race-plate ${isLocked ? 'is-locked' : ''}`}
@@ -175,11 +223,11 @@ const Chart = ({ shows, plan }: { shows: Shows; plan: ApproachPlan }) => {
         <span class="race-label">{plan.chart.name}</span>
       </h2>
       <svg viewBox={BOX} aria-hidden="true">
-        <Bodies chart={plan.chart} />
-        <circle class="chart-shell" r={unit} />
-        <Sides chart={plan.chart} />
+        <Bodies chart={chart} />
+        <circle class="chart-shell" r={unit * zoom} />
+        <Sides chart={chart} zoom={zoom} />
         {shows.hasMoved.value && (
-          <g class="chart-own" transform={placed(plan.own)}>
+          <g class="chart-own" transform={placed(plan.own, zoom)}>
             <circle r={ring} />
             <text y={-ring - 5}>{isLocked ? 'computer' : `computer (${plan.back})`}</text>
           </g>
@@ -235,6 +283,7 @@ export function createApproachDisplay(mount: HTMLElement): ApproachDisplay {
     isLocked: signal(false),
     others: signal([]),
     hasMoved: signal(false),
+    zoom: signal(1),
   };
   const root = document.createElement('div');
   root.className = 'ui-root race approach';
@@ -244,16 +293,17 @@ export function createApproachDisplay(mount: HTMLElement): ApproachDisplay {
   return {
     start(plan) {
       shows.plan.value = plan;
+      shows.zoom.value = zoomOf(plan.chart);
       shows.others.value = [];
       shows.isLocked.value = false;
       shows.isUp.value = true;
     },
     update({ mark, isLocked, others }) {
-      shows.mark.value = placed(mark);
+      shows.mark.value = placed(mark, shows.zoom.value);
       shows.isLocked.value = isLocked;
       const own = shows.plan.value?.own ?? mark;
       shows.hasMoved.value = Math.hypot(mark.right - own.right, mark.up - own.up) > TUNING.moved;
-      const places = others.map(placed);
+      const places = others.map((other) => placed(other, shows.zoom.value));
       if (places.join() !== shows.others.value.join()) shows.others.value = places;
     },
     show(isUp) {
