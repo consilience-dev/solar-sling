@@ -1,6 +1,7 @@
 // The big bodies to find the way by. Each kind has its own shape, and its own colours after that.
 #include <common>
 #include <noise>
+#include <scars>
 uniform float uTime;
 uniform vec4 uSun; // the way to the light, or with w = 1 its place
 uniform vec3 uSunColor;
@@ -87,6 +88,8 @@ void main() {
     c = mix(vec3(0.17, 0.13, 0.12), vec3(0.42, 0.34, 0.29), smoothstep(0.3, 0.7, worn)) * (1.0 + 0.45 * bowls);
   }
   c *= (0.65 + 0.7 * worn) * (0.72 + 0.56 * fine) * (1.0 - 0.45 * cracks);
+
+  scarAt(vWorld, normalize(vSmooth), c, n, glow);
 
   vec3 way = uSun.xyz - vWorld * uSun.w;
   float key = smoothstep(0.0, 0.85, dot(n, normalize(way)));

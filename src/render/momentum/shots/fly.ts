@@ -39,6 +39,8 @@ export interface Take {
   landing?: Landing;
   /** What the flight says of the locked ring. */
   approach?: Approach;
+  /** Changes the flight before it begins. */
+  start?: (s: FlightState) => void;
   /** Changes the state just before the picture, for flights that the model cannot do yet. */
   pose?: (s: FlightState) => void;
   fuel?: number;
@@ -59,6 +61,7 @@ function fly(take: Take) {
   const s = momentum.createFlight(take.leg ?? momentum.makeLeg(SEED), take.w ?? 0.8);
   if (take.speed !== undefined) s.vz = take.speed;
   if (take.fuel !== undefined) s.fuel = take.fuel;
+  take.start?.(s);
   const frames: Array<{ prev: FlightState; curr: FlightState; events: FlightEvent[] }> = [];
   const freeze = (): FlightState => ({
     ...s,

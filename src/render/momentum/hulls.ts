@@ -11,6 +11,7 @@ import type { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import hullFrag from './glsl/hull.frag.glsl?raw';
 import hullVert from './glsl/hull.vert.glsl?raw';
+import { Scars } from './scars';
 
 type FlightSurface = momentum.FlightSurface;
 
@@ -156,7 +157,7 @@ export class Hulls {
   private readonly ship = new Vector3();
   private readonly press = { value: 0 };
 
-  constructor(ctx: RenderContext, leg: momentum.FlightLeg) {
+  constructor(ctx: RenderContext, leg: momentum.FlightLeg, scars = new Scars()) {
     const build = new Builder();
     for (const surface of leg.surfaces ?? []) build.add(surface);
     const geometry = new BufferGeometry();
@@ -178,8 +179,10 @@ export class Hulls {
           uTime: ctx.shared.uTime,
           uShip: { value: this.ship },
           uPress: this.press,
+          ...scars.uniforms,
         },
         defines: {
+          ...scars.defines,
           ...{ PANEL: pair(panel), SPOT: pair(spot), WINDOW: pair(window) },
           ...{ BAR: float(bar), LAMP: float(lamp) },
         },

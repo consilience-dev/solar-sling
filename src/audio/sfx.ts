@@ -135,6 +135,12 @@ class Kit {
     return this.note(degrees[step % 5]! + 7 * Math.floor(step / 5));
   }
 
+  /** The same sounds at this share of their level. */
+  softer(share: number): Kit {
+    const { synth, bus, time, trim, priority, mood } = this;
+    return new Kit(synth, bus, time, trim * share, priority, mood);
+  }
+
   private voice(src: VoiceSpec['src'], o: Tone): void {
     const { at = 0, attack = 0.004, release = 0.2, sustain = 0.7, level = 1, dur = 0.05 } = o;
     this.synth.play(
@@ -688,7 +694,8 @@ export const EVENT_SOUNDS: { [T in GameEventType]: Recipe<EventOf<T>> | null } =
       verb: 0.3,
     });
   },
-  damage: (k, e) => damageVoices[e.cause](k),
+  // Less than one whole piece of the hull is a light knock.
+  damage: (k, e) => damageVoices[e.cause](k.softer(clamp(e.amount, 0, 1))),
   bumper: (k) =>
     k.osc('sine', 190, {
       glide: [

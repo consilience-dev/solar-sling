@@ -18,7 +18,7 @@ const star: Answers = {
   touched: {
     rule: 'yes: The ship is thrown clear.',
     look: 'part: Gas that falls on it from another star lights up a spot. A ship leaves no mark.',
-    sound: 'part: The hit sounds as on any rock.',
+    sound: 'yes: A hiss over the blow.',
   },
   broken: 'no: Nothing destroys a star, and there is no picture or sound of its end.',
   moved: FIXED,
@@ -33,7 +33,7 @@ const cold: Answers = {
   touched: {
     rule: 'yes: The ship is thrown clear.',
     look: 'no: No crater, and no scar in the clouds.',
-    sound: 'part: The hit sounds as on any rock.',
+    sound: 'yes: A deep blow, louder for a harder hit.',
   },
   broken: 'no: Nothing breaks it, and there is no picture or sound of it.',
   heated: 'no: Its ground never glows or melts.',
@@ -55,7 +55,7 @@ const BY_KIND: Readonly<Record<bodies.BodyKind, Answers>> = {
     touched: {
       rule: 'yes: The ship is thrown clear.',
       look: 'no: It leaves no mark.',
-      sound: 'part: The hit sounds as on any rock.',
+      sound: 'yes: A hiss over the blow.',
     },
   },
   blackHole: {
@@ -67,7 +67,7 @@ const BY_KIND: Readonly<Record<bodies.BodyKind, Answers>> = {
     touched: {
       rule: 'part: The ship is thrown clear, where a true hole would keep it.',
       look: 'no: Whatever falls in should flare up in its gas.',
-      sound: 'part: The hit sounds as on any rock.',
+      sound: 'part: It sounds as on any large rock.',
     },
     broken: 'never: Nothing destroys a black hole. It swallows what is shot at it, and grows.',
     heated: 'no: The heat of its gas is fixed.',

@@ -1,5 +1,6 @@
 import type { Dir, Point, Ship, ShipTuning } from '../flight/index';
 import type { Moves } from './orbit';
+import type { Scar } from './scars';
 
 /**
  * What is where, as plain data that can be written out and read back, and what it does to any ship. Nothing here
@@ -191,19 +192,21 @@ export interface Visitor extends Ship {
   orbs: number;
   /** 1 once a rock has been passed close by, so that it counts only once. */
   skimmed: Uint8Array;
+  /** Where it ran into things, the latest last. No rule of the flight reads them. */
+  scars: readonly Scar[];
 }
 
 /**
- * What the world did. `crash`: the ship ran into a rock or a surface. `break`: a rock burst on its field. `pass`: it passed one close by, `isBelly` with its
+ * What the world did. `crash`: the ship ran into a rock or a surface, straight at it at `speed`, cu/s. `break`: a rock burst on its field. `pass`: it passed one close by, `isBelly` with its
  * underside turned to it. `target`: it flew through one for the first time, or has gathered all of its light. `mistIn`, `mistOut`: it entered or
  * left the mist.
  */
 export type MapEvent = Point &
   (
     | { type: 'wisp' | 'orb'; index: number }
-    | { type: 'crash'; index: number }
+    | { type: 'crash'; index: number; speed: number }
     | { type: 'break'; index: number }
-    | { type: 'crash'; surface: number }
+    | { type: 'crash'; surface: number; speed: number }
     | { type: 'target'; index: number }
     | { type: 'pass'; index: number; isBelly: boolean }
     | { type: 'mistIn' | 'mistOut' }
