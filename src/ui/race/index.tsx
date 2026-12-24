@@ -1,8 +1,9 @@
 import '../tokens.css';
 import '../base.css';
 import './race.css';
-import { type ReadonlySignal, type Signal, signal } from '@preact/signals';
+import { type Signal, signal } from '@preact/signals';
 import { type ComponentChildren, render } from 'preact';
+import { Digits } from './digits';
 import type {
   FlightData,
   KeyRow,
@@ -92,17 +93,6 @@ export interface RaceDisplay {
   show(isUp: boolean): void;
   dispose(): void;
 }
-
-/** Orbitron has no digits of one width, so each character gets a cell and nothing shakes. */
-const Digits = ({ text }: { text: ReadonlySignal<string> }) => (
-  <span class="ui-bignum">
-    {[...text.value].map((c, i) => (
-      <i key={i} class={/\d/.test(c) ? '' : 'race-point'}>
-        {c}
-      </i>
-    ))}
-  </span>
-);
 
 const Pips = ({ on, of, kind }: { on: Signal<number>; of: Signal<number>; kind: string }) => (
   <span class={`race-pips race-pips--${kind}`} aria-hidden="true">

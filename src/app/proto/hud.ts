@@ -34,6 +34,7 @@ import { DelayPanel } from './delay-panel';
 import { type Child, el } from './dom';
 import type { RivalLine } from './ghost-race';
 import type { GhostWatch } from './ghost-watch';
+import type { HandNames, LessonDesk } from './lessons';
 import type { RowMove } from './row';
 import { type Picture, type Settings, SLIDERS, type Turning } from './tune';
 import { type WatchActions, WatchBar } from './watch-bar';
@@ -185,6 +186,8 @@ export interface HudActions {
   next(): void;
   /** Open space without rings, clock or score. */
   free(): void;
+  /** The lessons, at the first that is still to be passed. */
+  learn(): void;
   /** The course with a star to charge at, and the first of those with rings. */
   system(): void;
   rings(): void;
@@ -282,6 +285,7 @@ export class Hud {
     private readonly actions: HudActions,
     /** Offer the gravity drive beside Rocket League pointing. */
     private readonly bothEngines: boolean,
+    private readonly lessons: LessonDesk,
   ) {
     const { again, next, watch } = actions;
     this.race = createRaceDisplay(root, { again, next, watch });
@@ -289,6 +293,7 @@ export class Hud {
     tune.type = 'button';
     tune.addEventListener('click', () => this.togglePanel());
     root.append(
+      this.lessons.root,
       this.drills,
       this.frames,
       this.pause,
@@ -304,6 +309,30 @@ export class Hud {
     this.frames.hidden = true;
     this.pause.hidden = true;
     this.buildPanel();
+  }
+
+  /** In a lesson only its own words are on the screen. */
+  isQuiet = false;
+
+  /** The first key or button for each hand that a lesson names. */
+  handNames(): HandNames {
+    const { keys, buttons, againButton } = this.settings;
+    if (this.device === 'pad') {
+      const names = this.names();
+      const one = (button: number): string[] => [padName(button, names)];
+      return {
+        ...{ nose: ['stick'], side: ['stick'], right: ['stick →'] },
+        ...{ thrust: one(buttons.thrust[0]!), sling: one(buttons.drift[0]!) },
+        ...{ dodge: one(buttons.dodge[0]!), next: one(0), skip: one(0) },
+        ...{ again: one(againButton), show: one(14) },
+      };
+    }
+    const all = (...actions: KeyAction[]): string[] => actions.map((a) => keyName(keys[a][0]!));
+    return {
+      ...{ nose: all('up', 'left', 'down', 'right'), side: all('left', 'right') },
+      ...{ right: all('right'), thrust: all('thrust'), sling: all('drift'), dodge: all('dodge') },
+      ...{ next: ['N'], again: ['R'], show: ['O'], skip: ['Enter'] },
+    };
   }
 
   /** The list of keys folds away at the first thing that the hands do. */
@@ -347,6 +376,7 @@ export class Hud {
     el('span', 'cap on', this.nameOf(action));
 
   private target = 'this ring';
+  private said: string | null = null;
   private lost: Parameters<typeof backPrompt>[0] | null = null;
 
   /** While it is up it takes the place of a teaching line. */
@@ -360,7 +390,13 @@ export class Hud {
     this.lost = s;
   }
 
+  /** What the page itself has to say, before any other line, until it is null again. */
+  say(line: string | null): void {
+    this.said = line;
+  }
+
   private promptOf(now: number): Prompt | null {
+    if (this.said) return [this.said];
     if (this.lost?.offer) return backPrompt(this.lost, this.nameOf('back'));
     const isPad = this.device === 'pad';
     const cap = { key: this.nameOf('dodge') };
@@ -564,6 +600,14 @@ export class Hud {
     return free;
   }
 
+  /** The way to the lessons, for somebody who has never flown. */
+  private learnButton(): HTMLButtonElement {
+    const learn = el('button', '', 'Learn to fly');
+    learn.type = 'button';
+    learn.addEventListener('click', () => this.actions.learn());
+    return learn;
+  }
+
   /** From the star to the rings, or back. */
   private wayButton(isSystem: boolean): HTMLButtonElement {
     const way = el('button', '', isSystem ? 'Ring courses' : 'The Lighthouse');
@@ -601,13 +645,14 @@ export class Hud {
 
   /** Something that has just happened, for about two seconds. */
   notice(notice: Notice): void {
+    if (this.isQuiet && notice.kind !== 'note' && notice.kind !== 'camera') return;
     this.race.notice(notice);
   }
 
   /** The same in a few words. With `seconds` it is a line that teaches, low in the middle, and stays so long. */
   toast(text: string, now: number, seconds?: number): void {
     if (seconds === undefined) this.race.notice({ kind: 'note', text });
-    else {
+    else if (!this.isQuiet) {
       this.line = text;
       this.lineUntil = now + seconds;
     }
@@ -615,7 +660,7 @@ export class Hud {
 
   /** How far behind or ahead of a ghost the ship was at a ring. */
   ring(gap?: Gap): void {
-    this.race.notice({ kind: 'ring', gap });
+    this.notice({ kind: 'ring', gap });
   }
 
   showFrames(visible: boolean, mean = 0, worst = 0): void {
@@ -632,14 +677,20 @@ export class Hud {
     const says = el('p', 'small');
     go.type = 'button';
     go.addEventListener('click', () => this.actions.start());
+    const lessons = this.lessons.list();
+    const learn = this.learnButton();
+    learn.className = 'learn';
+    lessons.prepend(learn);
     this.card.replaceChildren(
       el('h1', '', isSystem ? 'The Lighthouse' : 'Momentum flight'),
       el('p', 'lead', isSystem ? SYSTEM_LEAD : RINGS_LEAD),
       says,
+      el('h2', '', 'New here? Nine short lessons'),
+      lessons,
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
-      el('div', 'buttons main', go, this.wayButton(isSystem), this.freeButton()),
+      el('div', 'buttons main', ...[go, this.wayButton(isSystem), this.freeButton()]),
       this.ghostBox(0),
     );
     this.fillCard = () => {
@@ -766,7 +817,10 @@ export class Hud {
     this.lineUntil = 0;
     this.race.result(null);
     this.race.show(true);
-    this.listKeys();
+    if (this.isQuiet) {
+      this.keysUp = false;
+      this.race.keys(null);
+    } else this.listKeys();
     this.fillCard = () => {};
     (document.activeElement as HTMLElement | null)?.blur?.();
   }
@@ -891,6 +945,7 @@ export class Hud {
       ),
     );
     this.panel.replaceChildren(
+      this.learnButton(),
       this.wayButton(false),
       this.wayButton(true),
       this.freeButton(),

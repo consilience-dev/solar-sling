@@ -22,8 +22,8 @@ const RULES = {
 
 /** The racing game's own folders. */
 const RACE = [
-  ...['app/proto/', 'gen/momentum/', 'pieces/', 'render/momentum/', 'ui/race/'],
-  ...['render/celestial/', 'sim/bodies/'],
+  ...['app/crossing/', 'app/proto/', 'gen/momentum/', 'pieces/', 'sim/bodies/'],
+  ...['render/celestial/', 'render/crossing/', 'render/momentum/', 'ui/race/'],
   ...['sim/crossing/', 'sim/flight/', 'sim/ghosts/', 'sim/map/', 'sim/modes/', 'sim/momentum/'],
 ];
 /**
@@ -47,6 +47,7 @@ const RACE_MAY_IMPORT = [
     'render/bodies/',
     'render/post/',
     'render/core/',
+    'render/luts/',
     'render/cruise/',
     'render/relativity/',
     'render/ship/',

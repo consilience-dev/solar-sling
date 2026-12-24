@@ -1,4 +1,4 @@
-export { pushWay } from './back';
+export { pushTo, pushWay } from './back';
 export { type Line, linePilot } from './line-pilot';
 export {
   carefulPilot,

@@ -29,8 +29,9 @@ export const spentOf = (
   emptySeconds: s.emptySeconds,
 });
 
-/** No rings, so no clock and no race: open space, or the row. */
-export const isFreeFlight = (leg: Readonly<momentum.FlightLeg>): boolean => leg.gates.length === 0;
+/** No rings, so no clock and no race: open space, or the row. A lesson may have nothing but its last gate. */
+export const isFreeFlight = (leg: Readonly<momentum.FlightLeg>): boolean =>
+  leg.gates.length === 0 && !leg.isSafe;
 
 /** What the line of a sling that is thrown now would do: hold, pay out and take speed, or null for no use at all. */
 export type SlingOffer = 'holds' | 'pays' | null;

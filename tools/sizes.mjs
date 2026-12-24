@@ -16,8 +16,19 @@ export function filesOf(manifest, sources) {
   return files;
 }
 
-/** The id of every entry in the text of a list, and the source that its `load` names. */
-export const loadsOf = (text) =>
+/**
+ * The id of every entry in the text of a list, and the source that its `load` names. The lessons share one file, and
+ * their entries are one line of ids each.
+ */
+export const loadsOf = (text) => [...mapsOf(text), ...lessonsOf(text)];
+
+const LESSONS = 'src/gen/momentum/lessons.ts';
+const lessonsOf = (text) =>
+  [...text.matchAll(/^ {2}lesson\(\s*'([a-z])([a-z]*)'/gm)].map(([, first, rest]) => [
+    `lesson${first.toUpperCase()}${rest}`,
+    LESSONS,
+  ]);
+const mapsOf = (text) =>
   [...text.matchAll(/^ {4}id: '([a-z-]+)',$[\s\S]*?\bimport\('\.\.\/([^']+)'\)/gm)].map(
     ([, id, source]) => [id, `src/${source}.ts`],
   );

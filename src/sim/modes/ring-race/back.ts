@@ -41,7 +41,16 @@ const speedOf = ({ vx, vy, vz }: Race): number => Math.sqrt(vx * vx + vy * vy + 
  * there, on the far side of the ring from the drift. At the ring itself it only leads round it.
  */
 export function pushWay(s: Readonly<Race>, speed = s.tuning.entrySpeed): Dir {
-  const [x, y, z] = wayToRing(s);
+  return pushTo(nextRing(s), s, speed);
+}
+
+/** The same for any ring, of a ship at a place with a velocity. */
+export function pushTo(
+  ring: Readonly<Pick<Ring, 'x' | 'y' | 'z'>>,
+  s: Readonly<Pick<Race, 'x' | 'y' | 'z' | 'vx' | 'vy' | 'vz'>>,
+  speed: number,
+): Dir {
+  const [x, y, z] = [ring.x - s.x, ring.y - s.y, ring.z - s.z];
   const share = speed / (Math.sqrt(x * x + y * y + z * z) || 1);
   return [x * share - s.vx, y * share - s.vy, z * share - s.vz];
 }
