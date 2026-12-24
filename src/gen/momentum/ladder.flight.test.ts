@@ -64,9 +64,9 @@ describe('the first three courses', () => {
     expect(strip(makeLadderMap(2, { hasKeel: true }))).toEqual(
       strip(makeRingMap(1, { isGentle: true, hasKeel: true })),
     );
-    expect(strip(makeLadderMap(3, { hasKeel: true }))).toEqual(
-      strip(makeRingMap(2, { hasHairpin: false, hasKeel: true })),
-    );
+    // One rock of the third is moved with a keel. Another test looks at that, and that no other moves.
+    const { rocks: _, ...third } = strip(makeLadderMap(3, { hasKeel: true }));
+    expect(strip(makeRingMap(2, { hasHairpin: false, hasKeel: true }))).toMatchObject(third);
     expect(JSON.parse(JSON.stringify(makeLadderMap(3)))).toEqual(makeLadderMap(3));
   });
 
