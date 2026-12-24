@@ -152,6 +152,25 @@ describe('the Pair', () => {
       }
   });
 
+  it('carries a ship that lies in the falling gas onto the small star, unless it uses its engine', () => {
+    for (const from of [
+      [400, 0, -20],
+      [100, 0, -60],
+      [-200, 0, -110],
+    ] as Vec[]) {
+      const hitsAfter = (thrust: boolean): number => {
+        const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
+        const [x, y, z] = plus(at(HOME), from);
+        Object.assign(s, { x, y, z, vx: 0, vy: 0, vz: 0, t: 5 });
+        const began = s.seconds;
+        while (s.hits === 0 && s.seconds - began < 10)
+          momentum.stepFlight(s, { ...idle(), thrust }, DT);
+        return s.hits;
+      };
+      expect([from, hitsAfter(false), hitsAfter(true)]).toEqual([from, 1, 0]);
+    }
+  });
+
   it('brings back whoever misses the gate, as far as 1,500 cu to the side', () => {
     const [nx, , nz] = gate.normal!;
     const right: Vec = unit([nz, 0, -nx]);

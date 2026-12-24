@@ -21,6 +21,11 @@ const TUNING = {
    */
   aim: [1750, 0] as [x: number, y: number],
   arrival: 950,
+  /**
+   * From over the star by the left to under it, degrees. On the right the star stands between the ship and the gate, and
+   * the best way out takes more than 15% longer than the best from the left.
+   */
+  sides: [90, 270] as [from: number, to: number],
   /** The safe road: past the inner side of the large star, over the bridge of gas, and wide of the small one. */
   river: {
     line: [
@@ -180,7 +185,7 @@ export function makePair(): PairMap {
   const middle = place([aim[0], aim[1], 0]);
   return {
     id: 'pair',
-    version: 2,
+    version: 3,
     seed: 0,
     length: at.z,
     par: TUNING.par,
@@ -190,6 +195,7 @@ export function makePair(): PairMap {
       middle: [middle.x, middle.y, middle.z],
       before: -start[2],
       least: TUNING.arrival,
+      sides: [[...TUNING.sides]],
       radius: TUNING.arrival,
       course: [0, 0, 1],
       up: [0, 1, 0],
