@@ -112,10 +112,13 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
 
 - **The trigger alone never meets a star.** The ship arrives high on the left of the large star, already on the line: straight
   on it passes 250 cu or more over both. Whoever holds nothing else flies out behind, and the gas there brings the ship back.
-- **The gate is beside the small star, as high as the ship, and it is entered heading back.** So the way is a burn, a flip to the left over
+- **The gate is beside the small star, as high as the ship, and it is entered heading back.** So the way is a burn, a flip to the right over
   the small star, a second on the sling, and the gate ahead. It opens a second before a hand gets there.
+- **A lean to the large star pays.** The gate is on its side, so the way close by it is shorter and has more light: about a
+  second at the gate with the same swing. A touch costs three seconds or more. By light alone it could not pay: with the
+  gate on the other side a pass 150 cu from the star gave five points of charge and took longer than it saved.
 - **The safe road goes over the race line, not along it.** It is strong enough to turn a drifting ship, so where it lay on the
-  race line it also turned a racer too far. A drifting ship is through the gate in 30 s, at its first pass.
+  race line it also turned a racer too far. A drifting ship is through the gate in 28 s, at its first pass, and `par` is a little less than that.
 - **`mouth`** is a funnel: three streams that run together before the gate. It gathers a ship that comes out of the swing up to
   300 cu and 40° off. It ends short of the gate, since a slow ship came to rest where it met the gas from behind.
 - **The choice is how close.** Lower over the small star takes about a second longer to the gate and brings 1.5 times the light
@@ -124,12 +127,13 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
 - **Both stars shine** (`lamps`), and both move. The gas, the gate and the big rocks stand still.
 - **`gates[0]`** marks the small star where it is 5 s into the flight. Its `lamp` says which of `lamps` it is, for a camera
   or a mark that follows it.
-- **`arrival.sides`** offers the sides from which a drifting ship touches nothing: 115 to 170 degrees. The large star is drawn
+- **`arrival.sides`** offers the sides from which a drifting ship touches nothing: 115 to 165 degrees. The large star is drawn
   as a drop that stands out of the ball a ship hits, so all lanes keep clear of the drop.
 - **The falling gas is the danger.** A ship that lies in it with the engine off falls onto the small star within ten
   seconds. Turning aside with the engine on gets it out.
-- **The ghosts:** the Legend and the Ace turn on the sling, the Pilot on the engine alone, and the Cadet flies along the buoys.
-  `pairLines()` has their quickest ways to the gate, and `pairRaceLines()` their best in a race of systems.
+- **The ghosts** fly as well as hands do, and each is within a sixth of the next. The Legend leans to the large star and
+  turns on the sling, the Ace turns on it from straight on, the Pilot turns on the engine alone, and the Cadet flies along
+  the buoys. `pairLines()` has their ways to the gate. In `pairRaceLines()` the Legend flies lower over the small star.
 - `system` is what the view draws the stars from. There is no `landmark`.
 
 ## The straight

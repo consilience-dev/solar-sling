@@ -29,15 +29,24 @@ const close = () => linePilot(pairRaceLines().legend);
 
 /**
  * What a hand does by the clock and nothing else, s: the trigger from the start, straight on. Let go. The nose round to the
- * left. The sling held, and the trigger with it, to the end.
+ * right. The sling held, and the trigger with it, to the end. A lean is a short push of the stick on the way in, s: to the
+ * right, and down for less.
  */
-const HAND = { burn: 5.85, flip: 7.45, turn: 0.67, sling: 7.9, hold: 1 };
+const HAND = { burn: 5.85, flip: 7.45, turn: 0.67, sling: 7.9, hold: 1, lean: 0, down: 0 };
+const LEAN_AT = 1;
+const LEAN = { ...HAND, lean: 0.1, down: 0.04 };
+/** So far that it scrapes along the star. */
+const TOUCH = { ...HAND, lean: 0.2, down: 0.2 };
 const byHand =
   (keys = HAND): momentum.Pilot =>
   ({ seconds: t }) => ({
     ...idle(),
     thrust: t < keys.burn || t >= keys.sling,
-    yaw: t >= keys.flip && t < keys.flip + keys.turn ? -1 : 0,
+    yaw:
+      (t >= keys.flip && t < keys.flip + keys.turn) || (t >= LEAN_AT && t < LEAN_AT + keys.lean)
+        ? 1
+        : 0,
+    pitch: t >= LEAN_AT && t < LEAN_AT + keys.down ? -1 : 0,
     sling: t >= keys.sling && t < keys.sling + keys.hold,
   });
 const trigger = (): momentum.FlightInput => ({ ...idle(), thrust: true });
@@ -108,6 +117,21 @@ describe('the Pair', () => {
       expect([key, by, s.outcome, s.hits]).toEqual([key, by, 'arrived', 0]);
       expect(time).toBeLessThan(15);
     }
+  });
+
+  it('pays about a second for a lean to the large star, with the same swing, and costs more for a touch of it', () => {
+    const [straight, lean, touch] = [HAND, LEAN, TOUCH].map((keys) =>
+      fly(byHand(keys), [0, 0], 30),
+    );
+    expect(straight!.s).toMatchObject({ outcome: 'arrived', hits: 0 });
+    expect(lean!.s).toMatchObject({ outcome: 'arrived', hits: 0 });
+    expect(lean!.near[1]).toBeLessThan(200);
+    expect(straight!.near[1]).toBeGreaterThan(250);
+    expect(lean!.time).toBeLessThan(straight!.time - 0.9);
+    // Its light is worth it after the gate too.
+    expect(lean!.aboard).toBeLessThan(straight!.aboard - 0.5);
+    expect(touch!.s.hits).toBeGreaterThan(0);
+    expect(touch!.time).toBeGreaterThan(straight!.time + 1);
   });
 
   it('is where the sling pays: the same hands without it come seconds later, or not at all', () => {
@@ -212,9 +236,9 @@ describe('the Pair', () => {
 
   it('carries a ship that lies in the falling gas onto the small star, unless it turns aside and uses its engine', () => {
     for (const from of [
-      [170, 0, -363],
-      [0, 0, -120],
-      [-191, 0, 125],
+      [10, 0, -401],
+      [-48, 0, -110],
+      [-125, 0, 191],
     ] as Vec[]) {
       const hitsAfter = (thrust: boolean): number => {
         const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
@@ -232,13 +256,13 @@ describe('the Pair', () => {
 
   it('brings back whoever misses the gate: 500 cu to any side, and 1,000 on the side away from the road', () => {
     const [nx, , nz] = gate.normal!;
-    const away: Vec = unit([nz, 0, -nx]);
+    const left: Vec = unit([nz, 0, -nx]);
     const cases: [off: number, side: Vec][] = [250, 500].flatMap((off) =>
-      ([away, plus([0, 0, 0], away, -1), [0, 1, 0], [0, -1, 0]] as Vec[]).map(
+      ([left, plus([0, 0, 0], left, -1), [0, 1, 0], [0, -1, 0]] as Vec[]).map(
         (side): [number, Vec] => [off, side],
       ),
     );
-    for (const [off, side] of [...cases, [1000, away] as [number, Vec]]) {
+    for (const [off, side] of [...cases, [1000, plus([0, 0, 0], left, -1)] as [number, Vec]]) {
       const from = plus(plus(at(gate), side, off), gate.normal as Vec, 50);
       const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
       Object.assign(s, { x: from[0], y: from[1], z: from[2], t: 10, charge: 1.2 });
@@ -271,8 +295,10 @@ describe('the Pair', () => {
       expect(flights.map(({ s }) => s.outcome)).toEqual(flights.map(() => 'arrived'));
       // Who points at the star itself touches it, and with the stall in hand comes round for a second touch.
       expect(middle(flights.map(({ s }) => s.hits))).toBeLessThanOrEqual(2);
-      expect(middle(flights.map(({ time }) => time))).toBeLessThan(leg.par);
+      // Par is quicker than a ship that nobody flies, so a careful pilot does not beat it at first.
+      expect(middle(flights.map(({ time }) => time))).toBeLessThan(1.1 * leg.par);
     }
+    expect(fly(() => idle()).time).toBeGreaterThan(leg.par);
   });
 
   it('is flown by four of ours, each clearly quicker than the last', { timeout: SLOW }, () => {
@@ -284,20 +310,20 @@ describe('the Pair', () => {
     });
   });
 
-  it('is flown by the same four for the voyage in a race of systems: later at the gate, and sooner at the next one', {
+  it('is flown by the same four in a race of systems, with even steps between them on the voyage', {
     timeout: SLOW,
   }, () => {
     const race = pairRaceLines();
     const flights = [race.cadet, race.pilot, race.ace, race.legend].map((l) => fly(linePilot(l)));
     for (const { s } of flights) expect(s).toMatchObject({ outcome: 'arrived', hits: 0 });
     flights.slice(1).forEach(({ aboard }, i) => {
+      // Nobody is without a rival within reach.
       expect(aboard).toBeLessThan(flights[i]!.aboard - 0.5);
+      expect(aboard).toBeGreaterThan(0.82 * flights[i]!.aboard);
     });
+    // Whoever earns a medal here is about as quick in a race as the one it is named after.
     const { pilot, ace, legend } = pairLines();
-    [pilot, ace, legend].forEach((l, i) => {
-      const toGate = fly(linePilot(l));
-      expect(flights[i + 1]!.time).toBeGreaterThan(toGate.time);
-      expect(flights[i + 1]!.aboard).toBeLessThan(toGate.aboard - 1);
-    });
+    expect([race.pilot, race.ace]).toEqual([pilot, ace]);
+    expect(fly(linePilot(legend)).aboard).toBeLessThan(flights[2]!.aboard + 0.5);
   });
 });

@@ -62,9 +62,10 @@ describe('makePair', () => {
     expect(own).toBeGreaterThan(from + 15);
     expect(own).toBeLessThan(to - 15);
     expect(apart(placeAt(own), START)).toBeLessThan(60);
+    // A second of flight at 600 cu/s, and more than six at the speed of arrival. The large star is wider than a ball.
     for (let turn = 0; turn < 360; turn += 5)
       for (const rock of rocks)
-        expect(apart(placeAt(turn), where(rock, 0)) - rock.radius).toBeGreaterThanOrEqual(1200);
+        expect(apart(placeAt(turn), where(rock, 0)) - rock.radius).toBeGreaterThanOrEqual(1000);
     // And the ship flies past the star, not at it.
     expect(arrival.radius).toBeGreaterThan(large.radius + 80);
   });

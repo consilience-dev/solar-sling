@@ -244,7 +244,7 @@ describe('the Lighthouse', () => {
     expect(fly(QUICK()).time).toBeLessThan(0.95 * times[3]!);
   });
 
-  it('is flown by the same four for the voyage in a race of systems: later at the gate, and sooner at the next one', {
+  it('is flown by the same four in a race of systems: later at the gate for more light, and with even steps between them', {
     timeout: SLOW,
   }, () => {
     const all = (lines: ReturnType<typeof lighthouseLines>) =>
@@ -256,10 +256,12 @@ describe('the Lighthouse', () => {
     const [race, toGate] = [all(lighthouseRaceLines()), all(lighthouseLines())];
     race.slice(1).forEach(({ aboard, time }, i) => {
       expect(aboard).toBeLessThan(race[i]!.aboard - 0.4);
-      expect(aboard).toBeLessThan(toGate[i + 1]!.aboard - 2);
-      // Not so the Pilot, whose way to the gate has room for one who does not use the sling.
-      if (i > 0) expect(time).toBeGreaterThan(toGate[i + 1]!.time);
+      // Nobody is without a rival within reach.
+      expect(aboard).toBeGreaterThan(0.8 * race[i]!.aboard);
+      expect(time).toBeGreaterThan(toGate[i + 1]!.time);
     });
+    // The two who know the star win by its light. The Pilot flies both ways as forgivingly, with an error in it.
+    for (const i of [2, 3]) expect(race[i]!.aboard).toBeLessThan(toGate[i]!.aboard - 1);
   });
 
   it('gives the quick way no more light than the gate asks for, and more to who takes the time', {

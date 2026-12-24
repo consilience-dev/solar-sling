@@ -192,13 +192,13 @@ const TUNING = {
       delay: 0,
     },
     ace: {
-      by: [{ to: [-327, -115, -250] as Vec, speed: 383, sling: false }],
-      out: 450,
+      by: [{ to: [-227, -243, -664] as Vec, speed: 251, sling: false }],
+      out: 358,
       delay: 0.1,
     },
     pilot: {
-      by: [{ to: [-302, -116, -178] as Vec, speed: 330, sling: false }],
-      out: 330,
+      by: [{ to: [-526, 147, -299] as Vec, speed: 256, sling: false }],
+      out: 325,
       delay: 0.1,
     },
   },

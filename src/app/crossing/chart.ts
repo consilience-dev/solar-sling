@@ -71,7 +71,8 @@ export function chartOf(
     name,
     stars: [...lights].map(([i, light]) => ({ ...round(still[i]!), light: light / radius })),
     gate,
-    rocks: still.filter((_, i) => !lights.has(i)).map(round),
+    // The parts of a drawn-out star are no rocks of their own.
+    rocks: still.filter((_, i) => !lights.has(i) && rocks[i]!.of === undefined).map(round),
     roads: mist.flatMap(({ tube }) =>
       tube ? [{ line: tube.line.map(spot), radius: tube.radius / radius }] : [],
     ),
