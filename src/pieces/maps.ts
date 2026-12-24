@@ -52,13 +52,11 @@ export const MAPS: readonly MapPiece[] = [
     seeds: [1],
     options: {},
     async load() {
-      const { makeLighthouse, lighthouseLines, lighthouseRaceLines } = await import(
-        '../gen/momentum/lighthouse'
-      );
+      const map = await import('../gen/momentum/lighthouse');
       return {
-        build: () => makeLighthouse(),
-        lines: lighthouseLines,
-        raceLines: lighthouseRaceLines,
+        build: () => map.makeLighthouse(),
+        lines: map.lighthouseLines,
+        raceLines: map.lighthouseRaceLines,
       };
     },
   },
