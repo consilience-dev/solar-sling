@@ -39,6 +39,8 @@ const TUNING = {
   looseRoutes: 6,
   /** How the pilot on the computer's line flies: cu/s, s, cu. */
   line: { speed: 200, delay: 0.25, room: 150 },
+  /** And somebody new, who follows the gas and the arrows. */
+  newcomer: { speed: 220, delay: 0.5, room: 150 },
   /** Charges that each ghost tries to leave with. 0 is as the plan has it. */
   charges: [0, 1, 1.5, 2, 3, 4, 6, 8, 12, 16],
   /** More than this is more than the gate's mark. */
@@ -228,14 +230,18 @@ async function stillWins(found: Found, crew: Crew, effort: Effort): Promise<Chec
 /** Z4 and Z16: always something to do, and after a good pass the ship points where it flies. */
 function alwaysBusy(place: Place, found: Found): Check[] {
   const { quiet, aside } = TUNING;
-  const line = linePilotOf(place);
+  const [line, newcomer] = [linePilotOf(place), linePilotOf(place, TUNING.newcomer)];
   const best = found.perfect.finish.slice(0, 3).map((t) => ({
     name: describe(t),
-    ...watch(place, routePilot(place, t.plan), aside.degrees),
+    ...watch(place, routePilot(place, t.plan), aside.degrees, t.plan.mark),
   }));
-  const all = line
-    ? [{ name: "the computer's line", ...watch(place, line(), aside.degrees) }, ...best]
-    : best;
+  const roads = [
+    { name: "the computer's line", pilot: line },
+    { name: "the newcomer's road", pilot: newcomer },
+  ].flatMap(({ name, pilot }) =>
+    pilot ? [{ name, ...watch(place, pilot(), aside.degrees) }] : [],
+  );
+  const all = [...roads, ...best];
   const stretches = all.map(({ name, quiet: { from, to, heights, isBefore } }) => {
     const where = isBefore ? 'on the way in' : 'once past the star';
     const [a, b] = heights.map((h) => h.toFixed(0));
@@ -244,7 +250,7 @@ function alwaysBusy(place: Place, found: Found): Check[] {
   return [
     check(
       'Z4',
-      `Is there never more than ${quiet} s with nothing to do, on the computer's line and the three best routes?`,
+      `Is there never more than ${quiet} s with nothing to do, on the computer's line, the newcomer's road and the three best routes?`,
       all.length > 0 && all.every((w) => w.quiet.to - w.quiet.from <= quiet),
       stretches.join('. '),
     ),
@@ -263,9 +269,11 @@ function alwaysBusy(place: Place, found: Found): Check[] {
 }
 
 /** Somebody who only follows the computer's line. Null when the map has none. */
-function linePilotOf({ track: { guide } }: Place): (() => momentum.Pilot) | null {
+function linePilotOf(
+  { track: { guide } }: Place,
+  { speed, delay, room } = TUNING.line,
+): (() => momentum.Pilot) | null {
   if (!guide) return null;
-  const { speed, delay, room } = TUNING.line;
   const stops = guide.map(({ x, y, z }) => ({ x, y, z, speed }));
   return () => momentum.linePilot({ stops, delay, room });
 }

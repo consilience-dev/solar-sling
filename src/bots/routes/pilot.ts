@@ -2,10 +2,12 @@ import { acos, clamp, cos, PI, sin, TAU } from '@/core/dmath';
 import { flight, map, momentum } from '@/sim';
 import { push } from '@/sim/modes/ring-race/pilots';
 import { across, beside, dot, length, minus, plus, swung, times, unit, type Vec } from './maths';
-import { fromStar, type Place, toMap } from './track';
+import { fromStar, type Mark, type Place, toMap } from './track';
 
 /** One way to fly a track, as a few numbers that a search can change. Places are seen from the star, cu. */
 export interface Plan {
+  /** Where it arrives, or null for the computer's own place. */
+  mark: Mark | null;
   /** Where the ship comes to the star, and where it leaves it. In between it goes round in an arc. */
   first: Vec;
   last: Vec;

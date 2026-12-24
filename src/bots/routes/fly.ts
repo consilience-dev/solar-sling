@@ -1,7 +1,7 @@
 import { acos, atan2, clamp, PI } from '@/core/dmath';
 import { flight, momentum } from '@/sim';
 import { dot, length, times, unit, type Vec } from './maths';
-import { ENTRY_W, fromStar, type Place } from './track';
+import { ENTRY_W, fromStar, type Mark, type Place, shifted } from './track';
 
 /** How a flight went past its star. */
 export interface Shape {
@@ -44,13 +44,27 @@ const TUNING = {
 };
 export const LONGEST = TUNING.most;
 
-/** One flight from so many cu beside the start. */
+/** A ship that has just arrived. */
+export function startAt(place: Place, mark: Mark | null): momentum.Flight {
+  const s = momentum.createFlight(place.track, ENTRY_W, { ...place.ship });
+  const [x, y, z] = shifted(place, mark);
+  s.x += x;
+  s.y += y;
+  s.z += z;
+  return s;
+}
+
+/** One flight from so many cu beside the start, or beside the mark that the pilot set. */
 export function fly(
   place: Place,
   pilot: momentum.Pilot,
-  { aside = [0, 0], most = TUNING.most }: { aside?: readonly [number, number]; most?: number } = {},
+  {
+    aside = [0, 0],
+    most = TUNING.most,
+    mark = null,
+  }: { aside?: readonly [number, number]; most?: number; mark?: Mark | null } = {},
 ): Flown {
-  const s = momentum.createFlight(place.track, ENTRY_W, { ...place.ship });
+  const s = startAt(place, mark);
   s.x += aside[0];
   s.y += aside[1];
   const dt = flight.STEP_SECONDS;

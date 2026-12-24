@@ -7,6 +7,28 @@ export interface Track extends momentum.FlightLeg {
   version: number;
   /** The way that the ship's computer draws, from the start to the gate. */
   guide?: momentum.FlightPickup[];
+  /** Where a ship may come out of a crossing, if the pilot can choose. */
+  arrival?: Arrival;
+}
+
+/** A flat disc before the star. The computer's own place on it, in shares of its radius, is where the map begins. */
+export interface Arrival {
+  radius: number;
+  /** The way the ship flies in, and its roof: unit vectors, square to each other. */
+  course: Vec;
+  up: Vec;
+  own: { right: number; up: number };
+}
+
+/** A place on the disc, in shares of its radius: right of the star and above it. */
+export type Mark = readonly [right: number, up: number];
+
+/** So far from the computer's own place does a ship arrive that was sent to a mark, cu. Without a mark it is there. */
+export function shifted({ track: { arrival } }: Place, mark: Mark | null): Vec {
+  if (!arrival || !mark) return [0, 0, 0];
+  const { radius, course, up, own } = arrival;
+  const right = times(cross(up, course), (mark[0] - own.right) * radius);
+  return plus(right, up, (mark[1] - own.up) * radius);
 }
 
 /** The chosen ship: it keeps its drift, has the sling and no keel. */

@@ -279,8 +279,16 @@ function drawView(
 const HEAD =
   "| | Way past the star | Flying | Charge | Crossing aboard | Finish clock | Ship's clock | Hits | Fuel left | Arrives |\n|---|---|---|---|---|---|---|---|---|---|";
 
+/** Where the pilot set the mark to arrive at, in shares of the disc's radius. */
+function markText({ tried }: Row): string {
+  const { mark } = tried.plan;
+  if (!mark) return '';
+  const [right, up] = mark.map((share) => Math.round(share * 100)) as [number, number];
+  return `, arrives ${Math.abs(right)}% ${right < 0 ? 'left' : 'right'} and ${Math.abs(up)}% ${up < 0 ? 'down' : 'up'}`;
+}
+
 const rowText = (r: Row, name = r.name): string =>
-  `| ${r.letter} | ${name} | ${r.seconds.toFixed(2)} s | ${r.charge.toFixed(2)} | ${r.aboard.toFixed(2)} s | ${r.both.finish.toFixed(2)} s | ${r.both.ship.toFixed(2)} s | ${r.hits.toFixed(1)} | ${r.fuel.toFixed(0)} | ${Math.round(100 * r.arrived)}% |`;
+  `| ${r.letter} | ${name}${markText(r)} | ${r.seconds.toFixed(2)} s | ${r.charge.toFixed(2)} | ${r.aboard.toFixed(2)} s | ${r.both.finish.toFixed(2)} s | ${r.both.ship.toFixed(2)} s | ${r.hits.toFixed(1)} | ${r.fuel.toFixed(0)} | ${Math.round(100 * r.arrived)}% |`;
 
 const waysOf = (rows: Row[]): string =>
   ['in front', 'over', 'behind', 'under']
@@ -309,7 +317,7 @@ Flown with flight rules version ${rules}, the ship with the sling and no keel, $
 
 ## 1. The routes
 
-The perfect pilot, one flight each. The crossing is 4 light-years. "In front" is the inside of the bend from the start to the gate, and "behind" is round the far side of the star.
+The perfect pilot, one flight each. The crossing is 4 light-years. "In front" is the inside of the bend from the start to the gate, and "behind" is round the far side of the star.${place.track.arrival ? ' Where a pilot chose to arrive is given in shares of the disc, seen from the ship as it comes in. The obvious way starts where the computer would.' : ''}
 
 ${HEAD}
 ${perfect.map((r) => rowText(r)).join('\n')}

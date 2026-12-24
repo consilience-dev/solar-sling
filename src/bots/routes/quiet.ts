@@ -1,8 +1,8 @@
 import { acos, clamp, PI } from '@/core/dmath';
 import { flight, map, momentum } from '@/sim';
-import { LONGEST } from './fly';
+import { LONGEST, startAt } from './fly';
 import { dot, length, minus, unit, type Vec } from './maths';
-import { ENTRY_W, fromStar, type Place } from './track';
+import { fromStar, type Mark, type Place } from './track';
 
 const TUNING = {
   /** The four-second rule looks at a flight every so many steps. */
@@ -39,8 +39,13 @@ export interface Quiet {
  * Flies once more, and finds the longest time without a turn, a sling, a brake, light, or anything near, and the
  * longest burn with the nose more than so many degrees off the way that the ship flies.
  */
-export function watch(place: Place, pilot: momentum.Pilot, degrees = 30): Watched {
-  const s = momentum.createFlight(place.track, ENTRY_W, { ...place.ship });
+export function watch(
+  place: Place,
+  pilot: momentum.Pilot,
+  degrees = 30,
+  mark: Mark | null = null,
+): Watched {
+  const s = startAt(place, mark);
   const dt = flight.STEP_SECONDS;
   const above = (): number => length(fromStar(place, s)) - place.star.radius;
   let best: Omit<Quiet, 'isBefore'> = { from: 0, to: 0, heights: [above(), above()] };

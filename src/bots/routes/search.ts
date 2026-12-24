@@ -3,9 +3,9 @@ import { makeRng } from '@/core/prng';
 import { map } from '@/sim';
 import { crossingSeconds } from './clocks';
 import { FEW_STARTS, type Flown, fly, LONGEST, type Shape, STARTS } from './fly';
-import { beside, dot, length, mean, plus, swung, times, unit, type Vec } from './maths';
+import { beside, cross, dot, length, mean, plus, swung, times, unit, type Vec } from './maths';
 import { FLAT_OUT, PERFECT, type Plan, routePilot, type Skill } from './pilot';
-import { type Place, SHIP } from './track';
+import { type Mark, type Place, SHIP } from './track';
 
 /** The two clocks: `finish` counts the flying, `ship` the flying and the crossing after it. */
 export type Clock = 'finish' | 'ship';
@@ -95,6 +95,11 @@ const TUNING = {
   slowest: 60,
   fastest: FLAT_OUT,
   mostCharge: 16,
+  /** How often a climb moves the mark where the ship arrives, and the cu of a stride that move it by a whole radius. */
+  marks: 0.15,
+  markStride: 260,
+  /** The coarse grid also arrives so far out on the side of the star that it is bound for, in shares of the radius. */
+  markOut: 0.7,
   /** What a second too many on the ship's clock counts for in a climb that has a limit there. */
   outside: 4,
   /** Plans in a job, and how fast a flight of the coarse grid has to be on the straight lines past the star, cu/s. */
@@ -135,18 +140,20 @@ export const score = (clock: Clock, { flights }: Tried): number =>
   mean(flights.map((f) => secondsOn(clock, f)));
 
 export function tryPlan(place: Place, plan: Plan, skill: Skill = PERFECT, most = LONGEST): Tried {
-  const flown = fly(place, routePilot(place, plan, skill), { most });
+  const flown = fly(place, routePilot(place, plan, skill), { most, mark: plan.mark });
   return { plan, flights: [flown], shape: flown.shape };
 }
 
 export function trySkills(place: Place, plan: Plan, skills: readonly Skill[]): Tried {
-  const flights = skills.map((skill) => fly(place, routePilot(place, plan, skill)));
+  const flights = skills.map((skill) =>
+    fly(place, routePilot(place, plan, skill), { mark: plan.mark }),
+  );
   return { plan, flights, shape: flights[0]!.shape };
 }
 
 export function trySteady(place: Place, plan: Plan, starts: typeof STARTS = STARTS): Tried {
   const flights = starts.map(({ aside, turn }) =>
-    fly(place, routePilot(place, plan, { ...STEADY, turn }), { aside }),
+    fly(place, routePilot(place, plan, { ...STEADY, turn }), { aside, mark: plan.mark }),
   );
   // The flight from the middle of the starts speaks for the rest.
   return { plan, flights, shape: flights[starts.findIndex((s) => dotOf(s.aside) === 0)]!.shape };
@@ -195,11 +202,23 @@ export function arc(
   return { first: times(out, radius), last: times(last, radius), isLong: angle > PI };
 }
 
-const PLAIN: Pick<Plan, 'laps' | 'brake' | 'slings'> = {
+const PLAIN: Pick<Plan, 'mark' | 'laps' | 'brake' | 'slings'> = {
+  mark: null,
   laps: 0,
   brake: 'engine',
   slings: [false, false],
 };
+
+/** Where to arrive for a pass on this side of the star: at the computer's own place, or out on that side. */
+function marksToward({ track: { arrival } }: Place, aside: Vec): (Mark | null)[] {
+  if (!arrival) return [null];
+  const { course, up, own } = arrival;
+  const out = times(aside, TUNING.markOut);
+  return [
+    [own.right, own.up],
+    [dot(out, cross(up, course)), dot(out, up)],
+  ];
+}
 
 /** Every plan of the coarse grid. */
 export function* grid(place: Place): Generator<Plan> {
@@ -210,28 +229,30 @@ export function* grid(place: Place): Generator<Plan> {
   for (let i = 0; i < T.sides; i++) {
     const turn = (i * TAU) / T.sides;
     const aside = unit(plus(times(right, cos(turn)), up, sin(turn)));
-    for (const early of T.early)
-      for (const height of T.heights)
-        for (const isLong of [false, true]) {
-          const way = arc(
-            place,
-            swung(aside, beside(aside, back), (early * PI) / 180),
-            height,
-            isLong,
-          );
-          for (const into of T.speedsIn)
-            for (const round of T.speedsRound)
-              for (const charge of T.charges)
-                for (const boosts of T.boosts)
-                  yield {
-                    ...PLAIN,
-                    ...way,
-                    speeds: [into, round, T.speedOut],
-                    charge,
-                    isEarly: round < into,
-                    boosts,
-                  };
-        }
+    for (const mark of marksToward(place, aside))
+      for (const early of T.early)
+        for (const height of T.heights)
+          for (const isLong of [false, true]) {
+            const way = arc(
+              place,
+              swung(aside, beside(aside, back), (early * PI) / 180),
+              height,
+              isLong,
+            );
+            for (const into of T.speedsIn)
+              for (const round of T.speedsRound)
+                for (const charge of T.charges)
+                  for (const boosts of T.boosts)
+                    yield {
+                      ...PLAIN,
+                      ...way,
+                      mark,
+                      speeds: [into, round, T.speedOut],
+                      charge,
+                      isEarly: round < into,
+                      boosts,
+                    };
+          }
   }
 }
 
@@ -294,6 +315,13 @@ function climb(
   return best;
 }
 
+/** Moves a mark by so much of the disc's radius, and keeps it on the disc. */
+function movedMark([right, up]: Mark, by: () => number): Mark {
+  const [x, y] = [right + by(), up + by()];
+  const far = Math.max(1, Math.sqrt(x * x + y * y));
+  return [x / far, y / far];
+}
+
 function changed(plan: Plan, clock: Clock, stride: number, random: () => number): Plan {
   const T = TUNING;
   const some = () => 2 * random() - 1;
@@ -304,6 +332,10 @@ function changed(plan: Plan, clock: Clock, stride: number, random: () => number)
   ];
   const share = 1 + some() * T.share * (stride / 100);
   const next: Plan = { ...plan };
+  if (plan.mark && random() < T.marks) {
+    next.mark = movedMark(plan.mark, () => (some() * stride) / T.markStride);
+    return next;
+  }
   const what = random();
   if (what < 0.25) next.first = moved(plan.first);
   else if (what < 0.5) next.last = moved(plan.last);
