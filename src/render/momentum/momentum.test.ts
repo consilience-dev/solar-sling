@@ -23,7 +23,7 @@ import { ApproachRim } from './approach';
 import { bankLight, StreamBanks } from './banks';
 import { CAMERA_VALUES, FlightCamera, followSeconds } from './camera';
 import { BellyField, StallDish } from './field';
-import { FlowingGas, placeIn } from './flowing';
+import { FlowingGas, neighboursOf, placeIn } from './flowing';
 import { FlightFx } from './fx';
 import { Haze, hazeIsOn } from './haze';
 import {
@@ -879,6 +879,35 @@ describe('flowing gas', () => {
       if (angle > 0.95 && after.some((d) => d.at.distanceTo(next) < 0.05)) followed++;
     }
     expect(followed / before.length).toBeGreaterThan(0.9);
+  });
+
+  it('follows the one flow that the ship feels where three streams cross', () => {
+    const stream = (x: number, y: number) => ({
+      ...gas,
+      tube: { line: [at(-x, -y, 0), at(x, y, 600)], radius: 200 },
+      flow: [300, 300],
+    });
+    const far = {
+      ...stream(0, 0),
+      tube: { line: [at(9000, 0, 0), at(9000, 0, 600)], radius: 200 },
+    };
+    const mist = [stream(300, 0), stream(-300, 0), stream(0, 300), far];
+    expect(neighboursOf(mist[0]!, mist)).toEqual([mist[1], mist[2]]);
+    const drawn = new FlowingGas(ctx, { ...leg, mist });
+    drawn.update(new Vector3(9e4, 0, 0), 0);
+    const place = drawn.object.geometry.getAttribute('iPlace');
+    const way = drawn.object.geometry.getAttribute('iWay');
+    let crossed = 0;
+    for (let i = 0; i < drawn.object.geometry.instanceCount; i++) {
+      const [x, y, z] = [place.getX(i), place.getY(i), -place.getZ(i)];
+      if (mist.filter((m) => momentum.thicknessAt(m, { x, y, z }) > 0).length < 2) continue;
+      crossed++;
+      const flow = new Vector3(...momentum.gasAt(mist, { x, y, z })!.flow).normalize();
+      expect(flow.x * way.getX(i) + flow.y * way.getY(i) - flow.z * way.getZ(i)).toBeGreaterThan(
+        0.999,
+      );
+    }
+    expect(crossed).toBeGreaterThan(200);
   });
 
   it('leaves still mist to the threads, and a star is not drawn as a rock', () => {
