@@ -4,6 +4,7 @@ export * as flight from './flight/index';
 export * as ghosts from './ghosts/index';
 export * as map from './map/index';
 export * as freeFlight from './modes/free-flight/index';
+export * as lessons from './modes/lessons/index';
 export * as ringRace from './modes/ring-race/index';
 export * as momentum from './momentum/index';
 export * as run from './run/index';
