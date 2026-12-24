@@ -162,6 +162,19 @@ describe('the display of a race', () => {
     expect(text('.race-fuel')).toBe('reserve');
   });
 
+  it('shows the charge in place of the rings where the ship charges at a star, and no hull that cannot break', async () => {
+    await update({ charge: { level: 0.999, light: 0.1 }, hullOf: 0 });
+    expect(mount.querySelector('.race-rings, .race-hull')).toBeNull();
+    expect(text('.race-charge')).toBe('charge99%');
+    expect(mount.querySelector('.race-charge.is-lit')).not.toBeNull();
+    await update({ charge: { level: 0.5, light: 0 } });
+    expect(mount.querySelector('.race-charge.is-lit')).toBeNull();
+    await update({ charge: { level: 1, light: 0.1 } });
+    expect(text('.race-charge')).toBe('gate open');
+    await update({ charge: null });
+    expect(mount.querySelector('.race-rings')).not.toBeNull();
+  });
+
   it('counts nothing in free flight', async () => {
     await update({ rings: null, seconds: null });
     expect(mount.querySelector('.race-top')).toBeNull();

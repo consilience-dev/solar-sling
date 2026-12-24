@@ -21,6 +21,7 @@ import {
   GLIDE_AT,
   gasRound,
   gaugesOf,
+  HAIRPIN_AT,
   HULL,
   isFreeFlight,
   isPastEdge,
@@ -28,12 +29,22 @@ import {
   ROW,
   ringsOf,
   ringWorth,
+  slingOffer,
   spentOf,
   toModel,
 } from './adapter';
 import { Ahead } from './approach';
 import { Coach, Drills } from './coach';
-import { type Command, commandsFor, SHAKES } from './commands';
+import {
+  type Command,
+  commandsFor,
+  hasKeel,
+  hasSling,
+  isShip,
+  SHAKES,
+  type Ship,
+  shipAfter,
+} from './commands';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 import { Hud, type Readout } from './hud';
@@ -70,6 +81,12 @@ const TUNING = {
   firstSeed: 1,
   /** Seconds to read why the ship is being carried back, in the middle of flying. */
   edgeToast: 4,
+  /** And why a line has parted, s. */
+  partedToast: 1.5,
+  /** A race that takes so many times its par has gone wrong: the page says how to start over. */
+  lostAfterPars: 2,
+  /** In a small window the text of the moves folds away after so long in flight, s. */
+  readDrills: 6,
   /** Seconds a card ignores the controller, so that a last dodge does not skip the results. */
   cardGuard: 0.7,
   /** Stick travel that counts as a press in the delay check. */
@@ -88,9 +105,12 @@ const TUNING = {
   /** With this ending to its address the page draws the plain sketch, as it does where WebGL is missing. */
   sketch: '#sketch',
   /** With one of these endings to its address the page starts with that course. */
-  courses: { '#corner': CORNER_AT, '#glide': GLIDE_AT, '#flank': FLANK_AT } as Readonly<
-    Record<string, number>
-  >,
+  courses: {
+    '#corner': CORNER_AT,
+    '#glide': GLIDE_AT,
+    '#flank': FLANK_AT,
+    '#hairpin': HAIRPIN_AT,
+  } as Readonly<Record<string, number>>,
 };
 
 const ENGINE_TOAST: Record<Engine, string> = {
@@ -99,6 +119,13 @@ const ENGINE_TOAST: Record<Engine, string> = {
 };
 
 const SKIM_TOAST = 'Belly skim. Dodge is back';
+const BREAK_TOAST = 'Rock broken. The dodge is back, and there is fuel in it';
+const PARTED_TOAST = 'The line parted: too fast to hold';
+const SLING_TOASTS = {
+  dry: 'Tank empty. The line let go',
+  none: 'Tank empty. The sling holds only when you are slow',
+  slow: 'Too slow for the sling. It turns speed, and there is none',
+};
 const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
 const GLIDE_TOAST = 'Glide. The field carries you while the belly faces the hull';
 const BOUNCE_TOAST = 'Bounce. Come down on the hull more softly to glide';
@@ -133,7 +160,7 @@ function ownList<T extends { length: number; set(from: T): void; slice(): T }>(
 
 /** A copy of the state that the model will not touch, for drawing between two ticks. */
 function copyState(into: Flight, from: Readonly<Flight>): void {
-  const { nose, up, right, push } = into;
+  const { nose, up, right, push, keel, gas } = into;
   const taken = [into.wispTaken, into.orbTaken, into.gateTaken, into.rockHit, into.glided] as const;
   Object.assign(into, from);
   into.wispTaken = ownList(taken[0], from.wispTaken);
@@ -146,11 +173,16 @@ function copyState(into: Flight, from: Readonly<Flight>): void {
     up[i] = from.up[i]!;
     right[i] = from.right[i]!;
     push[i] = from.push[i]!;
+    keel[i] = from.keel[i]!;
+    gas[i] = from.gas[i]!;
   }
   into.nose = nose;
   into.up = up;
   into.right = right;
   into.push = push;
+  into.keel = keel;
+  into.gas = gas;
+  into.sling = from.sling && { ...from.sling };
 }
 
 /** The numbers of a flight for the display. */
@@ -180,6 +212,8 @@ class Page {
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
   /** A test pilot that flies in place of the hands, for checks and pictures. */
   private pilot: momentum.Pilot | null = null;
+  /** The ship that the player chose for the next flight in the middle of this one. */
+  private nextShip: Ship | null = null;
   private seed = TUNING.courses[window.location.hash] ?? TUNING.firstSeed;
   private flight: Flight;
   private readonly prev: Flight;
@@ -198,8 +232,6 @@ class Page {
   private device: Device = 'keys';
   private padTicks = 0;
   private ticks = 0;
-  /** The engine alone will not bring the ship through the next ring, and how long ago that was looked at. */
-  private isTooLate = false;
   private readonly ahead = new Ahead();
   private readonly drills = new Drills();
   /** How the race stood at each ring. */
@@ -207,10 +239,14 @@ class Page {
   private missed = 0;
   /** This flight has been past the edge, and the player was told what it does. */
   private edgeTold = false;
+  private lostTold = false;
+  /** Seconds flown since free flight or the row was chosen. */
+  private drilled = 0;
   /** The rules changed in the middle of this flight. */
   private isPractice = false;
   /** The other ships, and the best on each course since the page was opened. */
   private readonly race = new GhostRace(TUNING.entryW, TUNING.model);
+  /** The course of this flight. */
   private recorder: ghosts.FlightRecorder | null = null;
   /** The flight that ended last, written down. */
   private lastRun: ghosts.GhostRun | null = null;
@@ -263,6 +299,8 @@ class Page {
       up: [0, 1, 0],
       right: [1, 0, 0],
       push: [0, 0, 0],
+      keel: [0, 0, 0],
+      gas: [0, 0, 0],
     };
     copyState(this.prev, this.flight);
     this.showCamera();
@@ -289,7 +327,7 @@ class Page {
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
-    const course = chooseCourse(this.seed, this.settings.rocks);
+    const course = chooseCourse(this.seed, this.settings.rocks, hasKeel(this.settings.ship));
     const leg = buildCourse(course);
     this.tuning.gateW = ringWorth(leg);
     // Without rings there is nothing for the camera to look at but where the nose points.
@@ -325,6 +363,8 @@ class Page {
   }
 
   private restart(seed: number): void {
+    if (seed !== this.seed) this.drilled = 0;
+    if (this.nextShip) this.boardNext(this.nextShip);
     this.seed = seed;
     this.flight = this.newFlight();
     this.lock.reset(this.flight.leg);
@@ -332,6 +372,7 @@ class Page {
     this.carry = 0;
     this.endedFor = 0;
     this.edgeTold = false;
+    this.lostTold = false;
     this.isPractice = false;
     this.paused = false;
     this.pointing = { rocket: 0, drive: 0 };
@@ -387,12 +428,42 @@ class Page {
   }
 
   private change(settings: Settings): void {
+    const isOther = settings.ship !== this.settings.ship;
     this.settings = settings;
     this.applyRules();
+    if (isOther) {
+      this.nextShip = null;
+      this.changeShip();
+    }
     this.setControls();
     this.showCamera();
     this.view.setPicture(settings.picture);
     saveSettings(settings);
+  }
+
+  /**
+   * A ship with a keel has courses, ghosts and a best of its own. Between flights they change with the ship. In the
+   * middle of one they wait for the next.
+   */
+  private changeShip(): void {
+    const { outcome, seconds } = this.flight;
+    if (seconds === 0) {
+      this.flight = this.newFlight();
+      this.lock.reset(this.flight.leg);
+      copyState(this.prev, this.flight);
+    } else if (outcome !== null) {
+      const course = chooseCourse(this.seed, this.settings.rocks, hasKeel(this.settings.ship));
+      this.race.start(course, { leg: buildCourse(course), tuning: this.tuning });
+    }
+  }
+
+  /** Before a new flight, which then takes its course and its ghosts by the ship. */
+  private boardNext(ship: Ship): void {
+    this.nextShip = null;
+    this.settings = { ...this.settings, ship };
+    this.applyRules();
+    this.hud.setSettings(this.settings);
+    saveSettings(this.settings);
   }
 
   private command(now: number): void {
@@ -417,10 +488,15 @@ class Page {
           if (this.flight.seconds > 0) this.restart(this.seed);
           else this.begin();
         } else if (command === 'next') this.restart(this.seed + 1);
+        else if (command === 'back') this.hud.setShip(shipAfter(this.settings.ship));
+        else if (isShip(command)) this.hud.setShip(command);
       } else if (command === 'go') continue;
       else if (command === 'again') this.restart(this.seed);
       else if (command === 'next') this.restart(this.seed + 1);
-      else if (command === 'camera') {
+      else if (isShip(command)) {
+        this.nextShip = command === this.settings.ship ? null : command;
+        this.hud.nextShip(command, now);
+      } else if (command === 'camera') {
         if (isFreeFlight(this.flight.leg)) continue;
         this.pressCamera();
       } else if (command === 'engine' && this.bothEngines) {
@@ -520,6 +596,7 @@ class Page {
       this.view.setShips([]);
       this.view.setLock(watch.lock.index);
       this.view.setDriftWarning(false);
+      this.view.setApproach(null);
       this.view.setAhead(this.ahead.taken);
       const [x, y] = view ? [view.lookX, view.lookY] : this.controls.look();
       this.view.look(x, y);
@@ -543,6 +620,7 @@ class Page {
       this.held,
       {
         engine: this.settings.engine,
+        hasSling: hasSling(this.settings.ship),
         invertPitch: this.settings.invertPitch,
         cameraRight: this.view.cameraRight(),
         cameraUp: this.view.cameraUp(),
@@ -583,9 +661,9 @@ class Page {
     const { ahead } = this;
     const hasRing = !isFreeFlight(leg);
     ahead.update(isFlying && !this.loading ? this.flight : null, hasRing ? ring : null, dt);
-    this.isTooLate = ahead.isTooLate;
     this.view.setAhead(ahead.taken);
-    this.view.setDriftWarning(this.isTooLate);
+    this.view.setApproach(this.settings.approach ? ahead.approach : null);
+    this.view.setDriftWarning(ahead.approach === 'fast');
   }
 
   /** Points out what a dodge is for and what brings it back. */
@@ -594,7 +672,14 @@ class Page {
     const isFlying = this.flying && !this.paused && s.outcome === null;
     const isRinged = isFlying && !this.loading && this.view.rockAhead();
     this.watchApproach(isFlying, dt);
-    this.hud.prompt(this.coach.prompt(isRinged, this.isTooLate, s.dodgeReady >= 1, dt));
+    this.hud.prompt(
+      this.coach.prompt(
+        // On the sling the ship does not go straight on, so no rock ahead is one to dodge.
+        { isRocked: isRinged && !s.sling, isTooLate: this.ahead.approach === 'fast' },
+        { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, line: slingOffer(s) },
+        dt,
+      ),
+    );
     for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {
       const { type, cause } = event;
       if (type === 'flipReset' || type === 'dodgeReady') this.hud.notice({ kind: 'charge' });
@@ -618,8 +703,18 @@ class Page {
       }
       if (type === 'empty') {
         this.hud.notice({ kind: 'empty' });
-        this.hud.toast(EMPTY_TOAST, now, TUNING.edgeToast);
+        const over = isFreeFlight(this.flight.leg) ? '' : `. ${this.hud.startsOver()}`;
+        this.hud.toast(`${EMPTY_TOAST}${over}`, now, TUNING.edgeToast);
       }
+      if (type === 'break' && this.coach.explain('break')) {
+        this.hud.toast(BREAK_TOAST, now, TUNING.edgeToast);
+      }
+      if (type === 'slingEnd' && cause === 'dry')
+        this.hud.toast(SLING_TOASTS.dry, now, TUNING.edgeToast);
+      if (type === 'slingEnd' && cause === 'parted' && this.coach.explain('parted'))
+        this.hud.toast(PARTED_TOAST, now, TUNING.partedToast);
+      if (type === 'slingNo' && event.why && event.why !== 'wait')
+        this.hud.toast(SLING_TOASTS[event.why === 'dry' ? 'none' : 'slow'], now);
       if (type === 'dodgeEmpty') this.hud.toast('Dodge is not back yet', now);
       else if (type === 'flipReset' && cause === 'skim' && this.coach.explain('skim')) {
         this.hud.toast(SKIM_TOAST, now, TUNING.edgeToast);
@@ -682,6 +777,15 @@ class Page {
         this.edgeTold = true;
         this.hud.toast(EDGE_TOAST, now, TUNING.edgeToast);
       }
+      if (
+        !this.lostTold &&
+        !isFreeFlight(s.leg) &&
+        s.seconds > TUNING.lostAfterPars * momentum.parOf(s)
+      ) {
+        this.lostTold = true;
+        this.hud.toast(`Twice the par. ${this.hud.startsOver()}`, now, TUNING.edgeToast);
+      }
+      this.drilled += dt;
       if (++this.frames > TUNING.warmFrames) {
         this.frameSum += dt * 1000;
         this.frameWorst = Math.max(this.frameWorst, dt * 1000);
@@ -725,6 +829,7 @@ class Page {
     this.hud.showDrills(
       isFreeFlight(s.leg) && !this.hud.cardUp ? this.drills.done : null,
       this.seed === ROW ? { taken: s.wisps, of: s.leg.wisps.length } : null,
+      this.drilled > TUNING.readDrills && !this.paused,
     );
     this.hud.showKeys(this.controls.seen(), this.controls.stick());
   }
@@ -762,6 +867,25 @@ class Page {
       dodges: s.dodges,
       stalls: s.stalls,
       driftRemoved: s.driftRemoved,
+      keel:
+        s.tuning.keelBite > 0
+          ? {
+              bite: s.tuning.keelBite,
+              grip: s.tuning.keelGrip,
+              scrubbed: s.scrubbed,
+              drifted: s.driftSeconds,
+            }
+          : null,
+      sling:
+        s.tuning.slingPull > 0
+          ? {
+              pull: s.tuning.slingPull,
+              reach: s.tuning.slingReach,
+              slings: s.slings,
+              fuel: s.slingFuel,
+            }
+          : null,
+      rocksBroken: s.rocksBroken,
       flipResets: s.flipResets,
       gateResets: s.gateResets,
       distanceResets: s.distanceResets,

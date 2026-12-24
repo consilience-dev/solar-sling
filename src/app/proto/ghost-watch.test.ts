@@ -28,7 +28,7 @@ beforeAll(() => {
   path.push([flight.x, flight.y, flight.z]);
   while (flight.outcome === null) {
     const hands = { ...pilot(flight) };
-    if (path.length > 200 && path.length < 206) hands.dodge = true;
+    if (path.length > 200 && path.length < 206) Object.assign(hands, { dodge: true, yaw: 1 });
     const input = ghosts.roundInput(hands, tuning);
     momentum.stepFlight(flight, input, DT);
     recorder.step(input, viewAt(flight.seconds));

@@ -1,4 +1,5 @@
 import type { momentum } from '@/sim';
+import type { TrackOptions } from './options';
 
 /** In cu from where the ship enters. The way goes ahead (+z), turns a quarter to the right, and ends along +x. */
 const TUNING = {
@@ -20,6 +21,8 @@ const TUNING = {
   gate: { after: 900, radius: 90 },
   /** The careful pilot takes 21.9 s; this is a quarter more, s. */
   par: 27,
+  /** The engine pilot's time on a ship with a keel, and a quarter more, s. */
+  parWithKeel: 13.5,
   /** Room round everything before the current carries a ship back in, cu. */
   room: 600,
 };
@@ -41,7 +44,7 @@ export interface GlideMap extends momentum.FlightLeg {
 }
 
 /** A small fixed map to try gliding on. Every ring can be taken without going near a surface. */
-export function makeGlideMap(): GlideMap {
+export function makeGlideMap({ hasKeel = false }: TrackOptions = {}): GlideMap {
   const { low, first, second, slab, hollow, runUp, third, roof, gate, room } = TUNING;
   // The wall bends round an upright axis on the inside of the turn.
   const axis = { x: hollow.radius - hollow.left, z: hollow.from };
@@ -119,7 +122,7 @@ export function makeGlideMap(): GlideMap {
       const [dx, dy, dz] = [x - from.x, y - from.y, z - from.z];
       return sum + Math.sqrt(dx * dx + dy * dy + dz * dz);
     }, 0),
-    par: TUNING.par,
+    par: hasKeel ? TUNING.parWithKeel : TUNING.par,
     bounds: { x: span('x'), y: span('y'), z: span('z') },
     gates,
     destination,

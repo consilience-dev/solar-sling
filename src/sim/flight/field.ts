@@ -13,6 +13,8 @@ const TUNING = {
   leaving: 5,
   /** In a glide it also resists being pressed quickly, 1/s, so that the ship settles and does not bob. */
   damp: 6,
+  /** Pressed in by more than this share it stiffens. */
+  stiff: 0.8,
 };
 
 /** A surface near the ship. */
@@ -43,7 +45,7 @@ export function pressField(
   if (s.landing === 'none' || s.landing === 'through') return;
 
   s.fieldPress = Math.min(1, 1 - ground.height / fieldReach);
-  const push = fieldForce * s.fieldPress * dt;
+  const push = (fieldForce * s.fieldPress + stiffening(s)) * dt;
   if (s.landing === 'bounce') {
     const most = s.landedAt * fieldBounce;
     pushShip(s, (v) => add(v, normal, Math.min(push, Math.max(0, most - out(v, normal)))));
@@ -70,6 +72,14 @@ export function pressField(
   if (before >= glideSeconds || s.glideTime < glideSeconds) return;
   s.glides += 1;
   tell({ type: 'glide', surface, x: s.x, y: s.y, z: s.z });
+}
+
+/** The last of its reach gives way least, as the hull is about to touch. */
+function stiffening({ fieldPress, tuning }: Ship): number {
+  const { fieldForce, fieldMost, fieldReach, radius } = tuning;
+  const touching = 1 - radius / fieldReach;
+  const share = Math.min(1, Math.max(0, (fieldPress - TUNING.stiff) / (touching - TUNING.stiff)));
+  return Math.max(0, fieldMost - fieldForce * touching) * share * share;
 }
 
 /** The speed at which the ship comes in decides all, once, as it meets the field. */

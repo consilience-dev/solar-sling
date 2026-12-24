@@ -41,11 +41,17 @@ export interface Held {
   thrust: number;
   boost: boolean;
   dodge: boolean;
+  /** Held to slide free, with the keel folded, or to swing on the sling. */
+  drift: boolean;
+  /** How hard the jets at the nose push back, 0 to 1. */
+  reverse: number;
 }
 
 /** How the hands are read: which engine, and which way the player is looking. */
 export interface Pointing {
   engine: Engine;
+  /** The ship throws a sling with the button that slides free on others. */
+  hasSling: boolean;
   invertPitch: boolean;
   /** The camera's right and up in the axes of the world. */
   cameraRight: Readonly<Dir>;
@@ -65,6 +71,12 @@ export interface Hands {
   thrust: number;
   boost: boolean;
   dodge: boolean;
+  /** Held to slide free, with the keel folded. */
+  drift: boolean;
+  /** How hard the jets at the nose push back, 0 to 1. */
+  reverse: number;
+  /** Held to swing round an anchor. The ship has a sling or a keel, and the same button serves both. */
+  sling: boolean;
   engine: Engine;
 }
 
@@ -78,6 +90,9 @@ export const noHands = (): Hands => ({
   thrust: 0,
   boost: false,
   dodge: false,
+  drift: false,
+  reverse: 0,
+  sling: false,
   engine: 'rocket',
 });
 
@@ -88,6 +103,8 @@ export const nothingHeld = (): Held => ({
   thrust: 0,
   boost: false,
   dodge: false,
+  drift: false,
+  reverse: 0,
 });
 
 const clampUnit = (v: number): number => Math.max(-1, Math.min(1, v));
@@ -120,6 +137,9 @@ export function aim(held: Readonly<Held>, pointing: Readonly<Pointing>, out: Han
   out.thrust = held.thrust;
   out.boost = held.boost;
   out.dodge = held.dodge;
+  out.drift = held.drift && !pointing.hasSling;
+  out.sling = held.drift && pointing.hasSling;
+  out.reverse = held.reverse;
   out.engine = pointing.engine;
   return out;
 }
@@ -139,6 +159,8 @@ export function heldFromKeys(
   out.thrust = any(down, keys.thrust) ? 1 : 0;
   out.boost = any(down, keys.boost);
   out.dodge = any(down, keys.dodge);
+  out.drift = any(down, keys.drift);
+  out.reverse = any(down, keys.reverse) ? 1 : 0;
   return out;
 }
 

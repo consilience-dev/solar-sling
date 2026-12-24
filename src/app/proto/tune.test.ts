@@ -63,6 +63,38 @@ describe('settings', () => {
     expect(tuning.rollDampingHeld).toBe(1);
   });
 
+  it('fold the keel away for free flight, and take the shorter way to a charge where it was never moved', () => {
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    applySettings(DEFAULTS, tuning);
+    expect(tuning.keelBite).toBe(300);
+    expect(applySettings({ ...DEFAULTS, ship: 'free' }, tuning)).toBe(true);
+    expect(tuning.keelBite).toBe(0);
+    expect(tuning.slingPull).toBe(0);
+    applySettings({ ...DEFAULTS, ship: 'sling' }, tuning);
+    expect(tuning).toMatchObject({ keelBite: 0, slingPull: 1000 });
+    applySettings({ ...DEFAULTS, ship: 'both' }, tuning);
+    expect(tuning).toMatchObject({ keelBite: 300, slingPull: 1000 });
+    expect(cleanSettings({ ship: 'sling' }).ship).toBe('sling');
+    expect(cleanSettings({ keel: false, keelBite: 200 })).toMatchObject({
+      ship: 'free',
+      keelBite: 200,
+    });
+    // A choice stays. The tick for the keel was no choice of a ship: it was on unless one took it off.
+    expect(cleanSettings({ ship: 'keel' }).ship).toBe('keel');
+    expect(cleanSettings({ keel: true }).ship).toBe('both');
+    expect(cleanSettings(null).ship).toBe('both');
+    expect(cleanSettings({ revision: 3, dodgeKick: 70 }).dodgeKick).toBe(90);
+    expect(cleanSettings({ revision: 4, dodgeKick: 70 }).dodgeKick).toBe(70);
+    expect(cleanSettings({ revision: 4, stiffness: 0.45 }).stiffness).toBe(0.65);
+    expect(cleanSettings({ revision: 4, stiffness: 1, noseSeconds: 0.7 })).toEqual({
+      ...DEFAULTS,
+      stiffness: 1,
+    });
+    expect(cleanSettings({ revision: 2, dodgeDistance: 2000 }).dodgeDistance).toBe(1000);
+    expect(cleanSettings({ revision: 2, dodgeDistance: 3000 }).dodgeDistance).toBe(3000);
+    expect(cleanSettings({ revision: 3, dodgeDistance: 2000 }).dodgeDistance).toBe(2000);
+  });
+
   it('turn as in Rocket League on a controller and stop quickly on keys, unless one is chosen', () => {
     expect(turningFor(DEFAULTS, 'pad')).toBe('steady');
     expect(turningFor(DEFAULTS, 'keys')).toBe('tidy');

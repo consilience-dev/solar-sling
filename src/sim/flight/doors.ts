@@ -21,6 +21,16 @@ export function setGas(s: Ship, [x, y, z]: Readonly<Dir>): void {
   s.gas[2] = z;
 }
 
+/** Says where the ship is bound for. */
+export function setGoal(s: Ship, goal: Readonly<Point> | null): void {
+  s.goal = goal;
+}
+
+/** Says how the gas moves that the anchor of the sling is in. */
+export function setAnchorGas(s: Ship, [x, y, z]: Readonly<Dir>): void {
+  if (s.sling) s.sling.gas = [x, y, z];
+}
+
 /** A blow, all at once. */
 export function shoveShip(s: Ship, [x, y, z]: Readonly<Dir>): void {
   s.vx += x;

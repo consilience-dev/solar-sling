@@ -4,6 +4,7 @@ import { aim, heldFromKeys, noHands, nothingHeld, type Pointing } from './input'
 
 const level: Pointing = {
   engine: 'rocket',
+  hasSling: false,
   invertPitch: false,
   cameraRight: [1, 0, 0],
   cameraUp: [0, 1, 0],
@@ -12,6 +13,14 @@ const level: Pointing = {
 const keys = (...codes: string[]) => heldFromKeys(new Set(codes), DEFAULT_KEYS, nothingHeld());
 
 describe('keys', () => {
+  it('throw the sling with the drift on a ship that has one, and never do both', () => {
+    const out = aim(keys('KeyV'), level, noHands());
+    expect(out).toMatchObject({ drift: true, sling: false });
+    aim(keys('KeyV'), { ...level, hasSling: true }, out);
+    expect(out).toMatchObject({ drift: false, sling: true });
+    expect(aim(keys(), { ...level, hasSling: true }, out).sling).toBe(false);
+  });
+
   it('reads W A S D and the arrows as the same directions', () => {
     expect(keys('KeyW')).toMatchObject({ x: 0, y: 1 });
     expect(keys('ArrowUp')).toMatchObject({ x: 0, y: 1 });

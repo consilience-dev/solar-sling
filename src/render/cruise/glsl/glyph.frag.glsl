@@ -127,6 +127,12 @@ void draw() {
     outColor = vec4(vec3(0.002, 0.004, 0.014), vColor.a * (1.0 - smoothstep(-0.15, 0.3, e)));
     return;
   }
+  if (id == 17) {
+    // A knot of gas: three arms that wind into a bright middle.
+    float r = length(p);
+    float arm = abs(fract(atan(p.y, p.x) * 0.4774648 + 0.9 * log(r + 0.05)) - 0.5);
+    d = min(max((arm - 0.16) * r * 1.6, r - 0.94), r - 0.24);
+  }
   float px = d * vPx;
   float a = max(1.0 - smoothstep(-0.6, 0.6, px), fill);
   // A thin dark edge keeps icons readable on bright clouds.

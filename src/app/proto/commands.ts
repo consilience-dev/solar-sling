@@ -1,10 +1,22 @@
 import { type Commands, canBindPad, type PadBindings } from '../controls/bindings';
 import type { Shake } from '../controls/input';
 
+/**
+ * What the pilot has against being flung on by every turn: a sling to swing round an anchor, a keel that brings the
+ * way round after the nose, both, or neither.
+ */
+export const SHIPS = ['sling', 'keel', 'free', 'both'] as const;
+export type Ship = (typeof SHIPS)[number];
+export const hasKeel = (ship: Ship): boolean => ship === 'keel' || ship === 'both';
+export const hasSling = (ship: Ship): boolean => ship === 'sling' || ship === 'both';
+export const isShip = (it: unknown): it is Ship => SHIPS.some((ship) => ship === it);
+export const shipAfter = (ship: Ship): Ship => SHIPS[(SHIPS.indexOf(ship) + 1) % SHIPS.length]!;
+
 /** What this page does besides flying. `go` starts a flight from a card and means nothing during
- * one, and `back` goes back among the buttons of the result. */
+ * one, `back` goes back among the buttons of the result, and the ships are chosen for
+ * the next flight. */
 export type Command =
-  'go' | 'back' | 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute';
+  'go' | 'back' | 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute' | Ship;
 
 /** They stay where they are, so that there is always a way back. */
 export const COMMANDS: Readonly<Commands<Command>> = {
@@ -17,6 +29,10 @@ export const COMMANDS: Readonly<Commands<Command>> = {
     KeyP: 'frames',
     KeyT: 'tune',
     KeyM: 'mute',
+    Digit1: 'sling',
+    Digit2: 'keel',
+    Digit3: 'free',
+    Digit4: 'both',
   },
   pad: { 3: 'camera', 14: 'back', 15: 'next', 9: 'tune' },
   shared: { 0: 'go' },
@@ -39,5 +55,6 @@ export const canBeAgain = (button: number, bound: Readonly<PadBindings>): boolea
 export const SHAKES: Readonly<Record<string, Shake>> = {
   hit: { milliseconds: 200, strong: 1, weak: 0.6 },
   boost: { milliseconds: 130, strong: 0, weak: 0.5 },
+  break: { milliseconds: 110, strong: 0.5, weak: 0.4 },
   gate: { milliseconds: 90, strong: 0, weak: 0.35 },
 };
